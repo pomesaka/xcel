@@ -16,6 +16,12 @@ pub(all) enum ModelError {
   DuplicateDefinedName(String)
   /// 条件付き書式か入力規則の範囲が空。
   EmptyRanges
+  /// ブックにその名前のシートが無い。
+  NoSheet(String)
+  /// 行の編集が、配列数式の範囲の一部だけを動かす。(式のあるセル, 配列数式の範囲)
+  SplitsArray(String, Range)
+  /// 行の編集で参照をずらす式が読めない。(式のある場所, 式)
+  UnreadableFormula(String, String)
 }
 
 ///|

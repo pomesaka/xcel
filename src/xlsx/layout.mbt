@@ -23,7 +23,10 @@ priv struct CellSpan {
 
 ///|
 priv struct RowSpan {
+  /// 書き戻す位置の行。行の編集を当て直すと、部品の中の行（from）と違う
   row : Int32
+  /// 部品の中の行
+  from : Int32
   span : Span
 }
 
@@ -71,7 +74,8 @@ fn SheetLayout::row_cells(
     match ev {
       StartTag(tag) if parent_depth(tag, depth) == 1 &&
         local_name(tag.name) == "c" => {
-        let at = cell_ref(part, tag, rs.row, col)
+        // r は部品の中の行（rs.from）を指す。行の編集を当て直した行では、書き戻す行（rs.row）に置く
+        let at = { ..cell_ref(part, tag, rs.from, col), row: rs.row, }
         col = at.col
         out.push({
           at,

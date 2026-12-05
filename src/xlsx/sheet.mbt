@@ -140,6 +140,7 @@ fn[P : PartSource] read_sheet(
               if layout is Some(l) {
                 l.rows.push({
                   row,
+                  from: row,
                   span: {
                     start: r.event_start(),
                     tag_end: r.event_end(),
@@ -390,6 +391,10 @@ fn[T] model(
     DuplicateSheetName(n) => "duplicate sheet name \{n}"
     DuplicateDefinedName(n) => "duplicate defined name \{n}"
     EmptyRanges => "empty ranges"
+    NoSheet(n) => "no sheet \{n}"
+    SplitsArray(at, r) =>
+      "the edit splits the array formula at \{at} (\{r.to_a1()})"
+    UnreadableFormula(at, f) => "cannot read the formula at \{at}: \{f}"
   }
   raise fail(part, message)
 }
