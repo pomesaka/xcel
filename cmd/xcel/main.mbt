@@ -1,21 +1,24 @@
 ///|
-/// xcel の CLI の入口。コマンドの解釈と出力だけを持ち、処理は src/ のパッケージに置く。
+/// xcel の CLI の入口。ファイルの読み書きだけをし、引数の解釈は parse_command、
+/// 出力の組み立ては execute に任せる（どちらもファイルに触れないので、テストで直に呼べる）。
 async fn main {
-  let args = @env.args()
-  match args[1:] {
-    ["resave", input, output] => {
-      let bytes = @fs.read_binary(input)
-      let archive = @zip.read_all(bytes)
-      let out = @zip.write(archive, preserve=true)
-      let f = @fs.create(output, allow_existing=true)
-      f.write(out)
+  let args = @env.args()[1:].to_owned()
+  let result = try {
+    let command = parse_command(args)
+    let out = execute(command, @fs.read_binary(command.input()))
+    if out.file is Some((path, bytes)) {
+      let f = @fs.create(path, allow_existing=true)
+      f.write(bytes)
       f.close()
-      println(
-        "{\"entries\": \{archive.entries().length()}, \"in\": \{bytes.length()}, \"out\": \{out.length()}}",
-      )
     }
-    _ => {
-      eprintln("{\"error\": \"usage: xcel resave <in> <out>\"}")
+    Ok(out.stdout)
+  } catch {
+    e => Err(e)
+  }
+  match result {
+    Ok(stdout) => println(stdout)
+    Err(e) => {
+      eprintln(error_json(e))
       @env.exit(1)
     }
   }
