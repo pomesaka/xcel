@@ -322,6 +322,34 @@ async test "行の編集の後、保存せずに開き直すと、コメント�
 }
 
 ///|
+async test "保存した後に保存せずに行を消して開き直すと、縮んだか消えたコメントはディスクの xlsx の番地で戻る" {
+  let (path, s, hub) = comment_book()
+  let e = Edits::new()
+  let r = (a1 : String) => @core.Range::parse(a1).unwrap()
+  let _ = hub.comments.add(sheet="S", range=r("B2:C3"), text="t", at="t1")
+  let _ = hub.comments.add(sheet="S", range=r("A2"), text="u", at="t2")
+  assert_eq(save_reply(s, e, hub).0, 200)
+  // 2 行目を消す。保存はしない。main.mbt の口と同じく、編集の後にコメントのファイルを書く
+  let (status, reply, _) = send_rows(
+    s,
+    e,
+    hub.comments,
+    "delete",
+    "{\"sheet\":\"S\",\"at\":1}",
+  )
+  assert_eq(status, 200)
+  assert_eq(get(reply, "comments_removed"), ["c2"])
+  hub.save(s.unsaved_line_edits())
+  assert_eq(hub.comments.get("c1").map(c => c.range.to_a1()), Some("B2:C2"))
+  // 起動し直すと、ディスクの xlsx には 2 行目が残っているので、コメントも元の番地
+  assert_eq(reopened_comments(path), [
+    ("c1", "B2:C3", false),
+    ("c2", "A2", false),
+  ])
+  @fs.remove(path.rev_split_once("/").unwrap().0.to_string(), recursive=true)
+}
+
+///|
 async test "行の編集の後に保存して開き直すと、コメントは今の番地にあり、寄せた印は立たない" {
   let (path, s, hub) = comment_book()
   let e = Edits::new()
