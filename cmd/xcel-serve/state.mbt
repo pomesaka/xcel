@@ -51,6 +51,15 @@ fn Opened::path(self : Opened) -> String? {
 }
 
 ///|
+/// 開いたときに選ばれていたシートの名前（xlsx の activeTab）。手で組み立てたブックは None。
+fn Opened::active_sheet(self : Opened) -> String? {
+  match self {
+    Built(_) => None
+    File(book~, ..) => book.active_sheet()
+  }
+}
+
+///|
 /// 書き込みで書式を足してよいか。styles.xml の無いブックで足すと、保存が断られて、ほかの変更も保存できなくなる。
 fn Opened::can_add_formats(self : Opened) -> Bool {
   match self {
@@ -128,11 +137,32 @@ fn State::book_json(self : State) -> Json {
       "hidden": Json::boolean(!(s.visibility() is Visible)),
     })
   }
-  {
+  let o : Map[String, Json] = {
     "file": Json::string(self.file),
     "sheets": Json::array(sheets),
     "circular": self.circular_json(),
   }
+  // 画面は、URL にシートの指定が無ければ、このシートを開く
+  if self.opened.active_sheet() is Some(name) &&
+    active_after_edits(name, self.book.sheet_edits().map(e => e.1)) is Some(now) {
+    o["active"] = Json::string(now)
+  }
+  Json::object(o)
+}
+
+///|
+/// 開いたときに選ばれていたシート name が、開いた後のシートの編集 edits の後に持つ名前。消されていれば None。
+/// 選ばれていたシートを状態に持たず、ブックが記録したシートの編集から導く。
+fn active_after_edits(name : String, edits : Array[@core.SheetEdit]) -> String? {
+  let mut cur = name
+  for e in edits {
+    match e {
+      Rename(from~, to~) if from.to_lower() == cur.to_lower() => cur = to
+      Delete(name=gone) if gone.to_lower() == cur.to_lower() => return None
+      _ => ()
+    }
+  }
+  Some(cur)
 }
 
 ///|

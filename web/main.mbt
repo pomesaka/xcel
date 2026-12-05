@@ -1235,10 +1235,11 @@ fn main {
       fn(kind, arg) { format_action(app, kind, arg) },
     )
     load_comments(app)
-    let wanted = hash_param("s")
-    let start = match app.names.search(wanted) {
+    // URL の指定、ブックで選ばれていたシート（activeTab）、先頭の順に開く
+    let start = match app.names.search(hash_param("s")) {
       Some(i) => i
-      None => 0
+      None =>
+        str(field(j, "active")).bind(a => app.names.search(a)).unwrap_or(0)
     }
     open_sheet(app, start)
   })

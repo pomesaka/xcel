@@ -13,6 +13,9 @@ pub struct Book {
   /// 書き戻しに使う、開いたときの部品の名前と、セルの外の写し（シートの名前、定義された名前、書式の表）。
   /// セルの写しは持たない。書き戻しは、元の部品を読み直したシートを元の値として、モデルと比べて変わったセルだけを書く。
   priv parts : BookParts
+  /// 開いたときに選ばれていたシート（workbook.xml の最初の workbookView の activeTab が指すシート）の名前。
+  /// activeTab が無いか、シートの数の外を指していれば None。
+  priv active_sheet : String?
 }
 
 ///|
@@ -174,7 +177,19 @@ pub fn Book::open(bytes : BytesView) -> Book raise XlsxError {
     dynamic,
   }
   archive.verify_rest()
-  { workbook: wb, zip: archive, shared, warnings, parts, }
+  let active_sheet = child(root, "bookViews")
+    .bind(v => child(v, "workbookView"))
+    .bind(v => attr_int(workbook_part, v, "activeTab") catch { _ => None })
+    .bind(k => wb.sheets().get(k))
+    .map(s => s.name())
+  { workbook: wb, zip: archive, shared, warnings, parts, active_sheet, }
+}
+
+///|
+/// 開いたときに選ばれていたシートの名前（workbook.xml の activeTab）。書かれていないか、指す先が無ければ None。
+/// 開いた後のシートの名前の変更と削除は映さない。使う側（xcel-serve）が追う。
+pub fn Book::active_sheet(self : Book) -> String? {
+  self.active_sheet
 }
 
 ///|

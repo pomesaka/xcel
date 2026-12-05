@@ -59,7 +59,11 @@ const INDEX_TAIL : String =
   #|  #tabs button:hover, .band-btn:hover { color: var(--header-foreground); }
   #|  #tabs button[aria-selected="true"], .band-btn[aria-expanded="true"] { background: var(--header-accent); color: var(--header-accent-foreground); }
   #|  #tabs button:focus-visible, .band-btn:focus-visible { outline: var(--focus-outline-width) solid var(--ring); outline-offset: calc(var(--focus-outline-width) * -1); }
-  #|  #status { flex: 1 1 4rem; margin: 0; padding: var(--space-2) 0; align-self: center; text-align: right; }
+  #|  /* 状態と断りの文は帯の流れに入れず、帯の下の右に重ねる。長い文で帯が伸びて格子がずれないように */
+  #|  #status { position: absolute; top: calc(100% + var(--space-1)); right: var(--space-3); z-index: 4; box-sizing: border-box;
+  #|    max-width: min(40rem, calc(100% - 2 * var(--space-3))); margin: 0; padding: var(--space-2) var(--space-3);
+  #|    border: 1px solid var(--border); border-radius: var(--radius-card); background: var(--popover); color: var(--popover-foreground);
+  #|    box-shadow: var(--shadow-md); }
   #|  #status:empty { display: none; }
   #|  #comments-toggle { height: var(--control-hit-size); margin-left: auto; }
   #|  #comments-toggle .ico { font-size: var(--icon-size-action); }
@@ -87,7 +91,6 @@ const INDEX_TAIL : String =
   #|    #comments-toggle { order: 1; }
   #|    #comments-toggle .label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
   #|    #tabs-wrap { order: 2; flex: 1 0 100%; }
-  #|    #status { order: 3; }
   #|    #bar { order: 4; }
   #|  }
   #|  /* セルの上に重ねる入力欄。編集していない間も選んだセルの上に見えない形で置き、打った文字と変換を受ける */

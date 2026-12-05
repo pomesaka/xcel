@@ -437,3 +437,30 @@ test "unsaved_edits: 保存の後の行の編集とシートの編集を当て�
   s.saved_sheet_edits = 1
   assert_eq(s.unsaved_edits().to_owned(), [Sheet(Add(name="N"))])
 }
+
+///|
+test "active_after_edits: 選ばれていたシートの名前を、開いた後のシートの編集に合わせる" {
+  // (名前, 編集, 期待)
+  let cases : Array[(String, Array[@core.SheetEdit], String?)] = [
+    ("編集が無い", [], Some("A")),
+    (
+      "名前を変えた（大文字小文字を問わない）",
+      [Rename(from="a", to="B")],
+      Some("B"),
+    ),
+    (
+      "2 回名前を変えた",
+      [Rename(from="A", to="B"), Rename(from="B", to="C")],
+      Some("C"),
+    ),
+    (
+      "ほかのシートを足して消した",
+      [Add(name="X"), Delete(name="X")],
+      Some("A"),
+    ),
+    ("消した", [Rename(from="A", to="B"), Delete(name="b")], None),
+  ]
+  for c in cases {
+    assert_eq(active_after_edits("A", c.1), c.2, msg=c.0)
+  }
+}
