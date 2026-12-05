@@ -1,12 +1,19 @@
 ///|
-/// 画面の試作のサーバー。xlsx の読み込みが入るまでは、手で組み立てたブックを返す。
+/// 画面のサーバー。`xcel-serve <book.xlsx>` でブックを開き、ブラウザに見せる。
+/// `xcel-serve --demo` は手で組み立てた試作のブック（XCEL_DEMO_ROWS、XCEL_DEMO_COLS、XCEL_DEMO_DENSE）。
 /// - GET /            画面の HTML（秘密が無いのでトークン無し）
 /// - GET /app.js      画面のスクリプト（web/ を js でビルドしたもの）
-/// - GET /api/sheet   シートを JSON で（@view.sheet_grid の形）
+/// - GET /api/book    ファイル名とシートの一覧
+/// - GET /api/sheet?name=S        シートの形（@view.sheet_layout）
+/// - GET /api/cells?name=S&r=R&c=C  塊 (R, C) のセル（@view.grid_chunk）
 /// - GET /api/events  SSE。セルが変わると change を流す
-/// - POST /api/set?at=A1&v=文字  1 つのセルを書き換える（書き込みはここを通る形の骨組み）
+/// - POST /api/set?sheet=S&at=A1&v=文字  1 つのセルを書き換えて再計算する
 /// API はトークン（ヘッダー x-xcel-token か、EventSource のためにクエリの k）を求める。
 async fn main {
+  let source = match parse_args(@env.args()[1:].to_owned()) {
+    Ok(s) => s
+    Err(msg) => die(msg)
+  }
   let port = match @env.get_env_var("XCEL_PORT") {
     Some(p) => @string.parse_int(p) catch { _ => 4848 }
     None => 4848
@@ -15,16 +22,47 @@ async fn main {
     Some(p) => p
     None => "_build/js/release/build/web/web.js"
   }
-  let rows = env_int("XCEL_DEMO_ROWS", 1200)
-  let cols = env_int("XCEL_DEMO_COLS", 700)
+  let today = match @env.get_env_var("XCEL_TODAY") {
+    Some(d) =>
+      match parse_iso_date(d) {
+        Some(n) => n
+        None =>
+          die("XCEL_TODAY は暦にある日を yyyy-mm-dd で書く: " + d)
+      }
+    None => local_today()
+  }
   let token = load_token()
-  let state = State::new(demo_book(rows, cols))
+  let t0 = @env.now()
+  let (file, book) = match source {
+    Demo =>
+      (
+        "demo.xlsx",
+        demo_book(
+          env_int("XCEL_DEMO_ROWS", 1200),
+          env_int("XCEL_DEMO_COLS", 700),
+        ),
+      )
+    Path(path) => {
+      let bytes = @fs.read_binary(path) catch {
+        e => die("ブックのファイルを読めない: \{e}")
+      }
+      let opened = @xlsx.Book::open(bytes) catch {
+        e => die("xlsx として読めない: \{e}")
+      }
+      (base_name(path), opened.workbook)
+    }
+  }
+  let t1 = @env.now()
+  let state = State::new(file, book, today)
+  let t2 = @env.now()
   let hosts = ["127.0.0.1:\{port}", "localhost:\{port}"]
   let server = @http.Server(
     @socket.Addr::parse("127.0.0.1:\{port}"),
     reuse_addr=true,
   )
   @stdio.stdout.write(@utf8.encode("http://127.0.0.1:\{port}/#k=\{token}\n"))
+  // 速さを比べるための記録。ファイル名や値は出さない
+  @stdio.stdout.write(@utf8.encode("open_ms=\{t1 - t0} recalc_ms=\{t2 - t1}\n"))
   server.run_forever(allow_failure=true, async fn(req, conn) {
     // WHY Host と Origin を見る: ほかのサイトのページが、ブラウザ越しにこのサーバーを使えないようにする（xwb と同じ）
     let host = req.headers.get("host").unwrap_or("")
@@ -58,6 +96,12 @@ async fn main {
         return
       }
     }
+    let sheet_of = fn() {
+      match query.get("name") {
+        Some(n) => state.book.sheet(n)
+        None => state.book.sheet_at(0)
+      }
+    }
     match (req.meth, path) {
       (Get, "/") => send_text(conn, 200, "text/html; charset=utf-8", INDEX_HTML)
       (Get, "/app.js") =>
@@ -73,27 +117,57 @@ async fn main {
             conn, 404, "{\"error\": \"画面のスクリプトが無い。moon build --target js --release で作る\"}",
           )
         }
-      (Get, "/api/sheet") => {
-        let wb = state.book
-        let sheet = match query.get("name") {
-          Some(n) => wb.sheet(n)
-          None => wb.sheet_at(0)
-        }
-        match sheet {
-          Some(s) =>
-            send_json(
-              conn,
-              200,
-              @view.sheet_grid(wb, s, demo_colors()).stringify(),
-            )
+      (Get, "/api/book") => send_json(conn, 200, state.book_json().stringify())
+      (Get, "/api/sheet") =>
+        match sheet_of() {
+          Some(s) => send_json(conn, 200, @view.sheet_layout(s).stringify())
           None => send_json(conn, 404, "{\"error\": \"シートが無い\"}")
+        }
+      (Get, "/api/cells") => {
+        let num = fn(key : String) -> Int32? {
+          match query.get(key) {
+            Some(v) => Some(@string.parse_int(v)) catch { _ => None }
+            None => None
+          }
+        }
+        match (sheet_of(), num("r"), num("c")) {
+          (None, _, _) =>
+            send_json(conn, 404, "{\"error\": \"シートが無い\"}")
+          (Some(s), Some(r), Some(c)) =>
+            match state.chunk_json(s, r, c) {
+              Some(j) => send_json(conn, 200, j.stringify())
+              None =>
+                send_json(
+                  conn, 400, "{\"error\": \"r と c がシートの範囲の外\"}",
+                )
+            }
+          _ =>
+            send_json(
+              conn, 400, "{\"error\": \"r と c に塊の番号（0 からの整数）を渡す\"}",
+            )
         }
       }
       (Get, "/api/events") => state.subscribe(conn)
       (Post, "/api/set") => {
         conn.skip_request_body()
+        let sheet_name = match query.get("sheet") {
+          Some(n) => n
+          None =>
+            match state.book.sheet_at(0) {
+              Some(s) => s.name()
+              None => ""
+            }
+        }
+        if state.book.sheet(sheet_name) is None {
+          send_json(conn, 404, "{\"error\": \"シートが無い\"}")
+          return
+        }
         match
-          state.set(query.get("at").unwrap_or(""), query.get("v").unwrap_or("")) {
+          state.set(
+            sheet_name,
+            query.get("at").unwrap_or(""),
+            query.get("v").unwrap_or(""),
+          ) {
           Ok(change) => send_json(conn, 200, change)
           Err(e) =>
             send_json(
@@ -106,6 +180,89 @@ async fn main {
       _ => send_json(conn, 404, "{\"error\": \"無い\"}")
     }
   })
+}
+
+///|
+/// 起動を断る。CLI と同じく、標準エラーに {"error": …} を書き、終了コード 1 で終わる。
+async fn[T] die(msg : String) -> T {
+  @stdio.stderr.write(
+    @utf8.encode("{\"error\": " + Json::string(msg).stringify() + "}\n"),
+  )
+  @env.exit(1)
+}
+
+///|
+/// 開くブック。
+priv enum Source {
+  Demo
+  Path(String)
+}
+
+///|
+/// 引数はブックのパス 1 つか --demo だけ。余った引数と知らないフラグは断る。
+fn parse_args(args : Array[String]) -> Result[Source, String] {
+  match args {
+    ["--demo"] => Ok(Demo)
+    [a] if a.has_prefix("-") => Err("知らないフラグ: " + a)
+    [path] => Ok(Path(path))
+    [] =>
+      Err("開く .xlsx のパスを渡す（試作のブックは --demo）")
+    _ => Err("引数が多い。ブックのパスを 1 つだけ渡す")
+  }
+}
+
+///|
+/// パスの最後の部分。
+fn base_name(path : String) -> String {
+  match path.rev_find("/") {
+    Some(i) => path[i + 1:].to_owned()
+    None => path
+  }
+}
+
+///|
+/// `yyyy-mm-dd` を 1900 年基準のシリアル値に。読めない日付と、暦に無い日付は None。
+fn parse_iso_date(s : String) -> Int32? {
+  let parts = s.split("-").collect()
+  guard parts.length() == 3 else { return None }
+  let n = fn(p : StringView) -> Int32? {
+    Some(@string.parse_int(p.to_owned())) catch {
+      _ => None
+    }
+  }
+  match (n(parts[0]), n(parts[1]), n(parts[2])) {
+    (Some(y), Some(m), Some(d)) =>
+      // date_to_serial は 2 月 30 日のような日を翌月へ繰り越すので、戻して同じ日かを確かめる
+      match @core.date_to_serial(y, m, d) {
+        Some(n) =>
+          match @core.serial_to_date(n) {
+            Some(back) if back.year == y && back.month == m && back.day == d =>
+              Some(n)
+            _ => None
+          }
+        None => None
+      }
+    _ => None
+  }
+}
+
+///|
+/// 手元の時間帯での今日。TODAY() を Excel と同じ日にするため、UTC でなく date コマンドの日付を使う。
+async fn local_today() -> Int32 {
+  let mut text = ""
+  @async.with_task_group(async fn(g) {
+    let child = @process.spawn(g, "/bin/date", ["+%Y-%m-%d"], stdout=Collect)
+    defer child.stdout.close()
+    text = child.stdout.text.read_all()
+  })
+  match parse_iso_date(text.trim().to_owned()) {
+    Some(n) => n
+    None =>
+      die(
+        "今日の日付を読めない。XCEL_TODAY=yyyy-mm-dd で渡す: " +
+        text,
+      )
+  }
 }
 
 ///|

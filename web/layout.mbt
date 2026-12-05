@@ -103,3 +103,48 @@ fn col_letters(col : Int32) -> String {
   chars.rev_in_place()
   String::from_array(chars)
 }
+
+///|
+/// 左揃えの文字が、右の空いたセルへはみ出して届く最後の列（含む）。収まるなら c。
+/// - need: 文字を描くのに要る幅（左右の余白を含む）
+/// - occupied: 文字があるか結合の一部で、はみ出しを止める列
+/// - limit: はみ出してよい列の上限（含まない）。描く範囲の端や固定の境目
+/// 幅 0 の列（非表示）は越えて続ける。
+fn overflow_end(
+  c : Int32,
+  need : Double,
+  cols : Axis,
+  occupied : (Int32) -> Bool,
+  limit : Int32,
+) -> Int32 {
+  let start = cols.start(c)
+  let mut end = c
+  while start + need > cols.start(end + 1) &&
+        end + 1 < limit &&
+        !occupied(end + 1) {
+    end = end + 1
+  }
+  end
+}
+
+///|
+/// 見える行 [r0, r1) と列 [c0, c1) に掛かる塊の番号 (行の塊, 列の塊)。行の塊の順、その中で列の塊の順。
+fn chunks_in_view(
+  r0 : Int32,
+  r1 : Int32,
+  c0 : Int32,
+  c1 : Int32,
+  chunk_rows : Int32,
+  chunk_cols : Int32,
+) -> Array[(Int32, Int32)] {
+  let out = []
+  if r0 >= r1 || c0 >= c1 {
+    return out
+  }
+  for cr in (r0 / chunk_rows)..<=((r1 - 1) / chunk_rows) {
+    for cc in (c0 / chunk_cols)..<=((c1 - 1) / chunk_cols) {
+      out.push((cr, cc))
+    }
+  }
+  out
+}

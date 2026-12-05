@@ -8,6 +8,18 @@ import {
 }
 
 // Values
+pub const CHUNK_COLS : Int32 = 32
+
+pub const CHUNK_ROWS : Int32 = 64
+
+pub const FLAG_ALIGN_SHIFT : Int32 = 2
+
+pub const FLAG_BOLD : Int32 = 1
+
+pub const FLAG_ITALIC : Int32 = 2
+
+pub const FLAG_NUMBER : Int32 = 16
+
 pub fn cell_view(@core.Workbook, @core.Sheet, @core.CellRef) -> CellView?
 
 pub fn diff_keyed(@core.Workbook, @core.Workbook, String, String, header? : HeaderRows) -> Result[KeyedDiff, ViewError]
@@ -26,15 +38,26 @@ pub fn first_row_with_value(@core.Workbook, @core.Sheet, @core.Range) -> Int32?
 
 pub fn formula_text(@core.Formula) -> String
 
+pub fn general_align(@core.Value) -> Align
+
+pub fn grid_chunk(@core.Workbook, @core.Sheet, @core.Range, @core.ColorContext, (@core.CfPlan, @core.CfEvaluator)?) -> @json.Json
+
 pub fn header_value(@core.Workbook, @core.Sheet, @core.CellRef) -> String?
 
-pub fn sheet_grid(@core.Workbook, @core.Sheet, @core.ColorContext) -> @json.Json
+pub fn sheet_layout(@core.Sheet) -> @json.Json
 
 pub fn table(@core.Workbook, @core.Sheet, header? : HeaderRows, range? : @core.Range, key? : String) -> Result[Table, ViewError]
 
 // Errors
 
 // Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) enum Align {
+  Left
+  Right
+  Center
+}
+
 #derive(Eq, @debug.Debug)
 pub(all) struct CellChange {
   sheet : String

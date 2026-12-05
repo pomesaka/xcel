@@ -3,6 +3,10 @@ import {
   "moonbitlang/core/cmp",
 }
 
+import {
+  "moonbitlang/core/random",
+} for "wbtest"
+
 supported_targets = "+js"
 
 pkgtype(kind: "executable")

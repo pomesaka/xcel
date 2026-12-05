@@ -1,5 +1,5 @@
 ///|
-test "画面に送るシートの形" {
+test "sheet_layout: 大きさ、固定、結合" {
   let wb = @core.Workbook::new()
   let st = wb.styles
   st.fonts.push({ bold: true, italic: false, color: None, })
@@ -40,22 +40,241 @@ test "画面に送るシートの形" {
   )
   .unwrap()
   s.set_freeze(Some({ rows: 5, cols: 1, })).unwrap()
+  s.add_merge(@core.Range::parse("A7:C8").unwrap()).unwrap()
   let _ = wb.add_sheet(s)
-  let j = @view.sheet_grid(wb, s, { theme: [], indexed: None, })
   let want : Json = {
     "name": "S",
-    "rows": 5, // 固定した行が、セルのある最後の行より下まで
-    "cols": 2,
+    "rows": 8, // 結合の最後の行まで
+    "cols": 3,
     "default_row_height": 15,
     "default_col_width": null,
     "col_widths": [[1, 2, 20]],
     "row_heights": [[2, 30]],
+    "hidden_rows": [],
+    "hidden_cols": [],
     "freeze": [5, 1],
+    "merges": [[6, 0, 7, 2]],
+    "chunk": [64, 32],
+  }
+  assert_eq(@view.sheet_layout(s), want)
+}
+
+///|
+test "sheet_layout: 空のシート、非表示の行と列" {
+  let empty = @core.Sheet::new("E")
+  let j = @view.sheet_layout(empty)
+  assert_eq((field(j, "rows"), field(j, "cols")), (Some(0), Some(0)))
+  let s = @core.Sheet::new("S")
+  s.set({ row: 0, col: 0, }, @core.Cell::of_value(Text("a"))).unwrap()
+  s
+  .set_row_info(
+    3,
+    Some({
+      height: None,
+      hidden: true,
+      style: None,
+      outline_level: 0,
+      collapsed: false,
+    }),
+  )
+  .unwrap()
+  s
+  .add_columns({
+    min: 2,
+    max: 4,
+    width: None,
+    hidden: true,
+    style: None,
+    outline_level: 0,
+    collapsed: false,
+  })
+  .unwrap()
+  let j = @view.sheet_layout(s)
+  assert_eq(field(j, "hidden_rows"), Some([3]))
+  assert_eq(field(j, "hidden_cols"), Some([[2, 4]]))
+  assert_eq(field(j, "merges"), Some([]))
+}
+
+///|
+test "general_align: 値の型で揃える" {
+  let cases : Array[(@core.Value, @view.Align)] = [
+    (Number(1.0), Right),
+    (Text("a"), Left),
+    (Bool(true), Center),
+    (Error(NA), Center),
+    (Empty, Left),
+  ]
+  for c in cases {
+    assert_eq((c.0, @view.general_align(c.0)), (c.0, c.1))
+  }
+}
+
+///|
+/// grid_chunk のテストのブック。書式 1 は太字で斜体、2 は赤の塗り、3 は日付、4 は文字の色が青。
+fn chunk_book() -> (@core.Workbook, @core.Sheet) {
+  let wb = @core.Workbook::new()
+  let st = wb.styles
+  st.fonts.push({ bold: true, italic: true, color: None, }) // 1
+  st.fonts.push({ bold: false, italic: false, color: Some(Rgb(0x0000FF)), }) // 2
+  st.fills.push(Solid(Rgb(0xFF0000))) // 2
+  st.cell_formats.push({ num_fmt_id: 0, font_id: 1, fill_id: 0, }) // 1
+  st.cell_formats.push({ num_fmt_id: 0, font_id: 0, fill_id: 2, }) // 2
+  st.cell_formats.push({ num_fmt_id: 14, font_id: 0, fill_id: 0, }) // 3
+  st.cell_formats.push({ num_fmt_id: 0, font_id: 2, fill_id: 0, }) // 4
+  st.dxfs.push({
+    num_fmt: None,
+    bold: Some(true),
+    italic: None,
+    font_color: Some(Rgb(0x00FF00)),
+    fill: Some(Solid(Rgb(0x0000FF))),
+  })
+  let s = @core.Sheet::new("S")
+  let _ = wb.add_sheet(s)
+  (wb, s)
+}
+
+///|
+fn cell_of(j : Json, r : Int32, c : Int32) -> Json? {
+  guard field(j, "cells") is Some(Array(cells)) else { return None }
+  for x in cells {
+    if x is Array(a) &&
+      a[0] == Json::number(r.to_double()) &&
+      a[1] == Json::number(c.to_double()) {
+      return Some(x)
+    }
+  }
+  None
+}
+
+///|
+test "grid_chunk: 1 つのセルの文字、塗り、文字の色、flags" {
+  let (wb, s) = chunk_book()
+  let put = fn(a1 : String, v : @core.Value, f : String?, style : Int32) {
+    s
+    .set(@core.CellRef::parse(a1).unwrap(), {
+      value: v,
+      formula: f.map(@core.Formula::normal),
+      style,
+    })
+    .unwrap()
+  }
+  // (番地, 値, 式, 書式, 期待する [文字, 塗り, 文字の色, flags])
+  let cases : Array[(String, @core.Value, String?, Int32, Json)] = [
+    ("A1", Text("見出し"), None, 1, ["見出し", null, null, 3]),
+    ("A2", Number(1.5), None, 0, ["1.5", null, null, 20]),
+    ("A3", Number(46441.0), None, 3, ["2/23/2027", null, null, 20]),
+    ("A4", Bool(true), None, 0, ["TRUE", null, null, 8]),
+    ("A5", Error(Div0), None, 0, ["#DIV/0!", null, null, 8]),
+    ("A6", Text("x"), Some("\"x\""), 0, ["x", null, null, 0]),
+    ("A7", Number(2.0), Some("1+1"), 0, ["2", null, null, 20]),
+    ("A8", Text("青"), None, 4, ["青", null, "#0000FF", 0]),
+    ("A9", Empty, None, 2, ["", "#FF0000", null, 0]),
+  ]
+  for c in cases {
+    put(c.0, c.1, c.2, c.3)
+  }
+  put("A10", Empty, None, 1) // 太字だけで値も塗りも無い
+  let j = @view.grid_chunk(
+    wb,
+    s,
+    @core.Range::parse("A1:A10").unwrap(),
+    { theme: [], indexed: None, },
+    None,
+  )
+  for i, c in cases {
+    let got = match cell_of(j, i, 0) {
+      Some(Array(a)) => Some(Json::array(a[2:].to_owned()))
+      _ => None
+    }
+    assert_eq((c.0, got), (c.0, Some(c.4)))
+  }
+  assert_eq(cell_of(j, 9, 0), None)
+}
+
+///|
+test "grid_chunk: range の外のセルは入れない" {
+  let (wb, s) = chunk_book()
+  for a1 in ["B2", "C3", "D2", "B4"] {
+    s
+    .set(@core.CellRef::parse(a1).unwrap(), @core.Cell::of_value(Text(a1)))
+    .unwrap()
+  }
+  // 範囲は B2:C3。右下の端は入り、1 つ外（列の D2、行の B4）は入らない
+  let j = @view.grid_chunk(
+    wb,
+    s,
+    @core.Range::parse("B2:C3").unwrap(),
+    { theme: [], indexed: None, },
+    None,
+  )
+  let got = match field(j, "cells") {
+    Some(Array(a)) => a.map(fn(x) { if x is Array(y) { y[2] } else { null } })
+    _ => []
+  }
+  assert_eq(got, ["B2", "C3"])
+}
+
+///|
+test "grid_chunk: 条件付き書式をセルの書式より優先して重ねる" {
+  let (wb, s) = chunk_book()
+  s
+  .set(@core.CellRef::parse("A1").unwrap(), {
+    value: Text("a"),
+    formula: None,
+    style: 2,
+  })
+  .unwrap() // 赤の塗り
+  s
+  .set(@core.CellRef::parse("A2").unwrap(), {
+    value: Text("b"),
+    formula: None,
+    style: 0,
+  })
+  .unwrap()
+  s
+  .add_conditional_format({
+    ranges: [@core.Range::parse("A1:A3").unwrap()],
+    rules: [
+      {
+        kind: Expression("TRUE"),
+        priority: 1,
+        stop_if_true: false,
+        dxf: Some(0),
+      },
+    ],
+  })
+  .unwrap()
+  let ev : @core.CfEvaluator = { eval: fn(_f, _o, _a) { Ok(Bool(true)) }, }
+  let range = @core.Range::parse("A1:B3").unwrap()
+  let colors : @core.ColorContext = { theme: [], indexed: None, }
+  let j = @view.grid_chunk(
+    wb,
+    s,
+    range,
+    colors,
+    Some((@core.CfPlan::new(s), ev)),
+  )
+  let want : Json = {
     "cells": [
-      [0, 0, "見出し", "#FF0000", 1],
-      [1, 1, "", "#FF0000", 1],
-      [2, 1, "1.5", null, 0],
+      [0, 0, "a", "#0000FF", "#00FF00", 1], // 赤の上に青、太字が立つ
+      [1, 0, "b", "#0000FF", "#00FF00", 1],
+      [2, 0, "", "#0000FF", "#00FF00", 1], // 値も書式も無いセルにも塗りが付く
     ],
   }
   assert_eq(j, want)
+  // cf が None ならセルの書式だけ
+  let j = @view.grid_chunk(wb, s, range, colors, None)
+  let want : Json = {
+    "cells": [[0, 0, "a", "#FF0000", null, 0], [1, 0, "b", null, null, 0]],
+  }
+  assert_eq(j, want)
+}
+
+///|
+fn field(j : Json, key : String) -> Json? {
+  if j is Object(o) {
+    o.get(key)
+  } else {
+    None
+  }
 }

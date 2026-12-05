@@ -1,19 +1,78 @@
 ///|
+/// 1 つのセルの見た目。サーバーの /api/cells の 1 件（@view.grid_chunk の形）を写したもの。
 priv struct CellData {
-  mut text : String
+  text : String
   fill : String?
-  bold : Bool
+  color : String?
+  /// @view.grid_chunk の flags。
+  flags : Int32
+  /// 文字の幅。初めて描くときに測って持つ。負なら未だ測っていない。
+  mut width : Double
 }
 
 ///|
-/// 画面が持つシート。サーバーの /api/sheet の JSON（@view.sheet_grid の形）を写したもの。
+/// 結合セルの範囲（両端を含む）。
+priv struct Merge {
+  r0 : Int32
+  c0 : Int32
+  r1 : Int32
+  c1 : Int32
+}
+
+///|
+/// 画面が持つシート。形は /api/sheet から、セルは塊ごとに /api/cells から取る。
 priv struct SheetView {
+  name : String
   rows : Axis
   cols : Axis
   freeze_rows : Int32
   freeze_cols : Int32
-  /// 行ごとの、列の番号からセル。
-  cells : Array[Map[Int32, CellData]]
+  merges : Array[Merge]
+  chunk_rows : Int32
+  chunk_cols : Int32
+  /// 行の番号から、列の番号からセル。取った塊の分だけ入る。
+  cells : Map[Int32, Map[Int32, CellData]]
+  /// 塊の番号（chunk_key）から、取り終えたら true、取りにいっている間は false。
+  /// 取れなかった塊も false のまま残し、取り直さない（失敗は帯に出す）。
+  chunks : Map[Int32, Bool]
+  /// change で塊を捨てるたびに増やす。古い要求の返事を捨てるのに使う。
+  mut generation : Int32
+}
+
+///|
+priv struct App {
+  token : String
+  ctx : Ctx
+  /// タブに出すシートの名前（非表示のシートは入れない）。
+  names : Array[String]
+  mut sheet : SheetView?
+  mut frame_pending : Bool
+  /// シートを開いてから、見える範囲の塊がそろうまでを測る。
+  mut opened_at : Double
+  mut in_flight : Int32
+  mut measured : Bool
+  /// シートを開くたびに増やす。古い /api/sheet の返事を捨てるのに使う。
+  mut open_seq : Int32
+  /// 帯に出す失敗。つながりの失敗と、読み込みの失敗を別に持ち、片方が直っても他方を消さない。
+  mut conn_error : String
+  mut load_error : String
+}
+
+///|
+fn show_errors(app : App) -> Unit {
+  set_status(
+    if app.load_error != "" && app.conn_error != "" {
+      app.conn_error + " " + app.load_error
+    } else {
+      app.conn_error + app.load_error
+    },
+  )
+}
+
+///|
+fn load_failed(app : App, msg : String) -> Unit {
+  app.load_error = msg
+  show_errors(app)
 }
 
 ///|
@@ -21,6 +80,40 @@ let gutter_w = 46.0
 
 ///|
 let gutter_h = 22.0
+
+///|
+/// セルの左右の余白（CSS ピクセル）。列の幅の換算（col_px）が左右で 5 ピクセルを余白にとるのに合わせる。
+let pad = 2.5
+
+///|
+/// セルの文字の大きさ。列の幅の換算（col_px）は数字の幅を 7 ピクセル（Calibri 11）とするので、
+/// Hiragino Sans の数字がそれに近くなる大きさにした（11px で 7.4、12px で 8.1）。
+/// 大きくすると、Excel で収まる日付が ### になる。
+let font_px = 11.0
+
+///|
+/// grid_chunk の flags の読み方。値は src/view の FLAG_* と同じ（web は js を小さく保つため src/view を読み込まない）。
+/// 値は src/view/grid_test.mbt の grid_chunk のテストが固定している。
+let flag_bold = 1
+
+///|
+let flag_italic = 2
+
+///|
+let flag_number = 16
+
+///|
+/// 横の揃え（0 左、1 右、2 中央）。
+fn align_of(flags : Int32) -> Int32 {
+  (flags >> 2) & 3
+}
+
+///|
+fn font_of(flags : Int32) -> String {
+  (if (flags & flag_italic) != 0 { "italic " } else { "" }) +
+  (if (flags & flag_bold) != 0 { "bold " } else { "" }) +
+  "\{font_px}px 'Hiragino Sans', 'Yu Gothic UI', sans-serif"
+}
 
 ///|
 fn field(j : Json, key : String) -> Json? {
@@ -49,6 +142,14 @@ fn num(j : Json?) -> Double {
 }
 
 ///|
+fn str(j : Json?) -> String? {
+  match j {
+    Some(String(s)) => Some(s)
+    _ => None
+  }
+}
+
+///|
 fn SheetView::from_json(j : Json) -> SheetView {
   let n_rows = num(field(j, "rows")).to_int()
   let n_cols = num(field(j, "cols")).to_int()
@@ -68,6 +169,16 @@ fn SheetView::from_json(j : Json) -> SheetView {
       }
     _ => ()
   }
+  match field(j, "hidden_rows") {
+    Some(Array(list)) =>
+      for p in list {
+        let r = num(Some(p)).to_int()
+        if r < n_rows {
+          heights[r] = 0.0
+        }
+      }
+    _ => ()
+  }
   let widths = Array::make(n_cols, col_px(def_w))
   match field(j, "col_widths") {
     Some(Array(list)) =>
@@ -81,62 +192,198 @@ fn SheetView::from_json(j : Json) -> SheetView {
       }
     _ => ()
   }
-  let cells = Array::makei(n_rows, fn(_) { Map([]) })
-  match field(j, "cells") {
+  match field(j, "hidden_cols") {
     Some(Array(list)) =>
-      for c in list {
-        guard c is Array(a) && a.length() == 5 else { continue }
-        let text = match a[2] {
-          String(s) => s
-          _ => ""
-        }
-        let fill = match a[3] {
-          String(s) => Some(s)
-          _ => None
-        }
-        let r = num(Some(a[0])).to_int()
-        if r < n_rows {
-          cells[r].set(num(Some(a[1])).to_int(), {
-            text,
-            fill,
-            bold: num(Some(a[4])) == 1.0,
-          })
+      for p in list {
+        for c in num(item(p, 0)).to_int()..<=num(item(p, 1)).to_int() {
+          if c < n_cols {
+            widths[c] = 0.0
+          }
         }
       }
     _ => ()
   }
+  let merges = []
+  match field(j, "merges") {
+    Some(Array(list)) =>
+      for m in list {
+        merges.push({
+          r0: num(item(m, 0)).to_int(),
+          c0: num(item(m, 1)).to_int(),
+          r1: num(item(m, 2)).to_int(),
+          c1: num(item(m, 3)).to_int(),
+        })
+      }
+    _ => ()
+  }
+  let chunk = field(j, "chunk")
   {
+    name: str(field(j, "name")).unwrap_or(""),
     rows: Axis::new(heights),
     cols: Axis::new(widths),
-    freeze_rows: num(field(j, "freeze").bind(fn(f) { item(f, 0) })).to_int(),
-    freeze_cols: num(field(j, "freeze").bind(fn(f) { item(f, 1) })).to_int(),
-    cells,
+    freeze_rows: @cmp.minimum(
+      num(field(j, "freeze").bind(fn(f) { item(f, 0) })).to_int(),
+      n_rows,
+    ),
+    freeze_cols: @cmp.minimum(
+      num(field(j, "freeze").bind(fn(f) { item(f, 1) })).to_int(),
+      n_cols,
+    ),
+    merges,
+    chunk_rows: @cmp.maximum(1, num(chunk.bind(fn(c) { item(c, 0) })).to_int()),
+    chunk_cols: @cmp.maximum(1, num(chunk.bind(fn(c) { item(c, 1) })).to_int()),
+    cells: Map([]),
+    chunks: Map([]),
+    generation: 0,
   }
 }
 
 ///|
-/// 数に見える文字は右に寄せる（Excel と同じ）。表示の文字しか届かないので、見た目から決める仮の判断。
-fn looks_numeric(s : String) -> Bool {
-  if s == "" {
-    return false
+/// 塊の番号を 1 つの数に。列の塊は 16384 / 32 = 512 個までなので、1024 倍で重ならない。
+fn chunk_key(cr : Int32, cc : Int32) -> Int32 {
+  cr * 1024 + cc
+}
+
+///|
+/// 見える範囲の左から長い文字がはみ出してくるのを拾うため、左へさかのぼって見る列の数。
+/// 描く側と塊を取る側で同じ幅を使う（違うと、取っていない塊の文字が描かれない）。
+/// まだ取っていない塊の列は空として扱うので、届くまでの間、文字がその上へはみ出して描かれることがある。
+fn SheetView::lookback(self : SheetView) -> Int32 {
+  self.chunk_cols
+}
+
+///|
+fn SheetView::cell(self : SheetView, r : Int32, c : Int32) -> CellData? {
+  match self.cells.get(r) {
+    Some(row) => row.get(c)
+    None => None
   }
-  for c in s {
-    if !((c >= '0' && c <= '9') ||
-      c == '.' ||
-      c == ',' ||
-      c == '-' ||
-      c == '/' ||
-      c == '%' ||
-      c == ':') {
-      return false
+}
+
+///|
+/// 届いた塊を入れる。前に持っていた同じ範囲のセルは捨てる（値が消えたセルを残さない）。
+fn SheetView::put_chunk(
+  self : SheetView,
+  cr : Int32,
+  cc : Int32,
+  j : Json,
+) -> Unit {
+  let r_from = cr * self.chunk_rows
+  let c_from = cc * self.chunk_cols
+  for r in r_from..<(r_from + self.chunk_rows) {
+    match self.cells.get(r) {
+      Some(row) =>
+        for c in c_from..<(c_from + self.chunk_cols) {
+          row.remove(c)
+        }
+      None => ()
     }
   }
-  true
+  match field(j, "cells") {
+    Some(Array(list)) =>
+      for x in list {
+        guard x is Array(a) && a.length() == 6 else { continue }
+        let r = num(Some(a[0])).to_int()
+        let c = num(Some(a[1])).to_int()
+        let row = match self.cells.get(r) {
+          Some(m) => m
+          None => {
+            let m = Map([])
+            self.cells.set(r, m)
+            m
+          }
+        }
+        row.set(c, {
+          text: str(Some(a[2])).unwrap_or(""),
+          fill: str(Some(a[3])),
+          color: str(Some(a[4])),
+          flags: num(Some(a[5])).to_int(),
+          width: -1.0,
+        })
+      }
+    _ => ()
+  }
+  self.chunks.set(chunk_key(cr, cc), true)
+}
+
+///|
+fn merge_at(ms : Array[Merge], r : Int32, c : Int32) -> Merge? {
+  for m in ms {
+    if r >= m.r0 && r <= m.r1 && c >= m.c0 && c <= m.c1 {
+      return Some(m)
+    }
+  }
+  None
+}
+
+///|
+/// 描く 1 つの文字。
+priv struct TextItem {
+  text : String
+  x : Double
+  y : Double
+  align : Int32
+  font : String
+  color : String
+  /// はみ出す分を切る範囲。None なら切らない。
+  clip : (Double, Double, Double, Double)?
+}
+
+///|
+/// 罫線を、止める所を飛ばしながら線分にする。
+/// 縦の線は列の境目 b（列 b の左端）ごとに、行の向きにつながる所を 1 本にまとめる。横も同じ。
+fn grid_segments(
+  sv : SheetView,
+  r0 : Int32,
+  r1 : Int32,
+  c0 : Int32,
+  c1 : Int32,
+  ox : Double,
+  oy : Double,
+  vsup : FixedArray[Bool],
+  hsup : FixedArray[Bool],
+) -> FixedArray[Double] {
+  let nc = c1 - c0
+  let segs : Array[Double] = []
+  for b in c0..<=c1 {
+    let x = ox + sv.cols.start(b)
+    let mut run_from = -1
+    for r in r0..<=r1 {
+      let on = r < r1 && !vsup[(r - r0) * (nc + 1) + (b - c0)]
+      if on && run_from < 0 {
+        run_from = r
+      } else if !on && run_from >= 0 {
+        segs.push(x)
+        segs.push(oy + sv.rows.start(run_from))
+        segs.push(x)
+        segs.push(oy + sv.rows.start(r))
+        run_from = -1
+      }
+    }
+  }
+  for b in r0..<=r1 {
+    let y = oy + sv.rows.start(b)
+    let mut run_from = -1
+    for c in c0..<=c1 {
+      let on = c < c1 && !hsup[(b - r0) * nc + (c - c0)]
+      if on && run_from < 0 {
+        run_from = c
+      } else if !on && run_from >= 0 {
+        segs.push(ox + sv.cols.start(run_from))
+        segs.push(y)
+        segs.push(ox + sv.cols.start(c))
+        segs.push(y)
+        run_from = -1
+      }
+    }
+  }
+  FixedArray::from_array(segs)
 }
 
 ///|
 /// 行 [r0, r1) と列 [c0, c1) を、画面の (ox, oy) を原点にした位置へ描く。
 /// ox と oy は、その範囲の軸の 0 の位置が画面のどこに来るか。
+/// 文字は列 [cmin, limit) の中ではみ出す（固定した列とスクロールする列の間ではみ出さない）。
 fn draw_block(
   ctx : Ctx,
   sv : SheetView,
@@ -147,6 +394,8 @@ fn draw_block(
   ox : Double,
   oy : Double,
   clip : (Double, Double, Double, Double),
+  cmin : Int32,
+  limit : Int32,
 ) -> Unit {
   if r0 >= r1 || c0 >= c1 {
     return
@@ -154,63 +403,190 @@ fn draw_block(
   let (cx, cy, cw, ch) = clip
   clip_begin(ctx, cx, cy, cw, ch)
   fill_rect(ctx, cx, cy, cw, ch, "#ffffff")
-  // 塗り
+  let nc = c1 - c0
+  let vsup = FixedArray::make((r1 - r0) * (nc + 1), false)
+  let hsup = FixedArray::make((r1 - r0 + 1) * nc, false)
+  let ms = sv.merges.filter(fn(m) {
+    m.r1 >= r0 && m.r0 < r1 && m.c1 >= c0 && m.c0 < c1
+  })
+  // 塗り。結合の中のセルは、結合ごとに後で塗る
   for r in r0..<r1 {
-    let y = oy + sv.rows.start(r)
     let h = sv.rows.size(r)
+    guard h > 0.0 && sv.cells.get(r) is Some(row) else { continue }
+    let y = oy + sv.rows.start(r)
     for c in c0..<c1 {
-      match sv.cells[r].get(c) {
+      match row.get(c) {
         Some({ fill: Some(f), .. }) =>
-          fill_rect(ctx, ox + sv.cols.start(c), y, sv.cols.size(c), h, f)
+          if ms.is_empty() || merge_at(ms, r, c) is None {
+            fill_rect(ctx, ox + sv.cols.start(c), y, sv.cols.size(c), h, f)
+            // 塗ったセルの四辺の罫線は描かない（Excel と同じ。続いた塗りがガントの 1 本の棒に見える）
+            vsup[(r - r0) * (nc + 1) + (c - c0)] = true
+            vsup[(r - r0) * (nc + 1) + (c - c0 + 1)] = true
+            hsup[(r - r0) * nc + (c - c0)] = true
+            hsup[(r - r0 + 1) * nc + (c - c0)] = true
+          }
         _ => ()
       }
     }
   }
-  let xs = []
-  for c in c0..<=c1 {
-    xs.push(ox + sv.cols.start(@cmp.minimum(c, sv.cols.count())))
-  }
-  let ys = []
-  for r in r0..<=r1 {
-    ys.push(oy + sv.rows.start(@cmp.minimum(r, sv.rows.count())))
-  }
-  grid_lines(
-    ctx,
-    FixedArray::from_array(xs),
-    FixedArray::from_array(ys),
-    cx,
-    cy,
-    cx + cw,
-    cy + ch,
-    "#e1e1e1",
-  )
-  for r in r0..<r1 {
-    let y = oy + sv.rows.start(r)
-    let h = sv.rows.size(r)
-    for c in c0..<c1 {
-      match sv.cells[r].get(c) {
-        Some(d) =>
-          if d.text != "" {
-            cell_text(
-              ctx,
-              d.text,
-              ox + sv.cols.start(c),
-              y,
-              sv.cols.size(c),
-              h,
-              d.bold,
-              looks_numeric(d.text),
-            )
-          }
-        None => ()
+  let texts : Array[TextItem] = []
+  for m in ms {
+    let x = ox + sv.cols.start(m.c0)
+    let y = oy + sv.rows.start(m.r0)
+    let w = sv.cols.start(m.c1 + 1) - sv.cols.start(m.c0)
+    let h = sv.rows.start(m.r1 + 1) - sv.rows.start(m.r0)
+    for r in @cmp.maximum(m.r0, r0)..<=@cmp.minimum(m.r1, r1 - 1) {
+      for b in @cmp.maximum(m.c0 + 1, c0)..<=@cmp.minimum(m.c1, c1) {
+        vsup[(r - r0) * (nc + 1) + (b - c0)] = true
       }
     }
+    for b in @cmp.maximum(m.r0 + 1, r0)..<=@cmp.minimum(m.r1, r1) {
+      for c in @cmp.maximum(m.c0, c0)..<=@cmp.minimum(m.c1, c1 - 1) {
+        hsup[(b - r0) * nc + (c - c0)] = true
+      }
+    }
+    match sv.cell(m.r0, m.c0) {
+      Some(d) => {
+        match d.fill {
+          Some(f) => fill_rect(ctx, x, y, w, h, f)
+          None => ()
+        }
+        if d.text != "" && w > 0.0 && h > 0.0 {
+          let align = align_of(d.flags)
+          texts.push({
+            text: d.text,
+            x: if align == 1 {
+              x + w - pad
+            } else if align == 2 {
+              x + w / 2.0
+            } else {
+              x + pad
+            },
+            y: y + h - 5.0,
+            align,
+            font: font_of(d.flags),
+            color: d.color.unwrap_or("#1f1f1f"),
+            clip: Some((x, y, w, h)),
+          })
+        }
+      }
+      None => ()
+    }
+  }
+  // 文字。左にある長い文字が見える範囲へはみ出してくるので、1 つ前の塊の幅だけ左から見る
+  let scan_from = @cmp.maximum(cmin, c0 - sv.lookback())
+  for r in r0..<r1 {
+    let h = sv.rows.size(r)
+    guard h > 0.0 && sv.cells.get(r) is Some(row) else { continue }
+    let y = oy + sv.rows.start(r)
+    let occupied = fn(c : Int32) {
+      (match row.get(c) {
+        Some(d) => d.text != ""
+        None => false
+      }) ||
+      (!ms.is_empty() && merge_at(ms, r, c) is Some(_))
+    }
+    for c in scan_from..<c1 {
+      guard row.get(c) is Some(d) && d.text != "" else { continue }
+      let w = sv.cols.size(c)
+      if w <= 0.0 || (!ms.is_empty() && merge_at(ms, r, c) is Some(_)) {
+        continue
+      }
+      let font = font_of(d.flags)
+      if d.width < 0.0 {
+        d.width = measure_text(ctx, d.text, font)
+      }
+      let x = ox + sv.cols.start(c)
+      let avail = w - 2.0 * pad
+      let align = align_of(d.flags)
+      let color = d.color.unwrap_or("#1f1f1f")
+      if (d.flags & flag_number) != 0 && d.width > avail {
+        // 数は切らずに # で埋める（Excel と同じ）
+        if c >= c0 {
+          let n = (avail / measure_text(ctx, "#", font)).to_int()
+          texts.push({
+            text: "#".repeat(@cmp.maximum(n, 1)),
+            x: x + pad,
+            y: y + h - 5.0,
+            align: 0,
+            font,
+            color,
+            clip: Some((x, y, w, h)),
+          })
+        }
+      } else if align == 0 && d.width > avail {
+        let end = overflow_end(c, d.width + 2.0 * pad, sv.cols, occupied, limit)
+        if end < c0 {
+          continue
+        }
+        for b in @cmp.maximum(c + 1, c0)..<=@cmp.minimum(end, c1) {
+          vsup[(r - r0) * (nc + 1) + (b - c0)] = true
+        }
+        let span = sv.cols.start(end + 1) - sv.cols.start(c)
+        texts.push({
+          text: d.text,
+          x: x + pad,
+          y: y + h - 5.0,
+          align: 0,
+          font,
+          color,
+          clip: if d.width + 2.0 * pad > span {
+            Some((x, y, span, h))
+          } else {
+            None
+          },
+        })
+      } else if c >= c0 {
+        texts.push({
+          text: d.text,
+          x: if align == 1 {
+            x + w - pad
+          } else if align == 2 {
+            x + w / 2.0
+          } else {
+            x + pad
+          },
+          y: y + h - 5.0,
+          align,
+          font,
+          color,
+          clip: if d.width > avail {
+            Some((x, y, w, h))
+          } else {
+            None
+          },
+        })
+      }
+    }
+  }
+  stroke_segments(
+    ctx,
+    grid_segments(sv, r0, r1, c0, c1, ox, oy, vsup, hsup),
+    "#e1e1e1",
+  )
+  for t in texts {
+    let (kx, ky, kw, kh) = t.clip.unwrap_or((0.0, 0.0, 0.0, 0.0))
+    draw_text(
+      ctx,
+      t.text,
+      t.x,
+      t.y,
+      t.align,
+      t.font,
+      t.color,
+      t.clip is Some(_),
+      kx,
+      ky,
+      kw,
+      kh,
+    )
   }
   clip_end(ctx)
 }
 
 ///|
-fn draw(ctx : Ctx, sv : SheetView) -> Unit {
+fn draw(app : App, sv : SheetView) -> Unit {
+  let ctx = app.ctx
   let t0 = now()
   let size = fit_canvas(ctx)
   let (vw, vh) = (size[0], size[1])
@@ -222,9 +598,12 @@ fn draw(ctx : Ctx, sv : SheetView) -> Unit {
   let body_h = vh - gutter_h - fh
   let (r0, r1) = sv.rows.visible(sv.freeze_rows, sy, body_h)
   let (c0, c1) = sv.cols.visible(sv.freeze_cols, sx, body_w)
+  request_chunks(app, sv, r0, r1, c0, c1)
   // スクロールする部分の原点。固定した部分の直後から、スクロールした分だけ戻す。
-  let bx = gutter_w + fw - fw - sx
-  let by = gutter_h + fh - fh - sy
+  let bx = gutter_w - sx
+  let by = gutter_h - sy
+  let n_cols = sv.cols.count()
+  let fc = sv.freeze_cols
   draw_block(
     ctx,
     sv,
@@ -235,6 +614,8 @@ fn draw(ctx : Ctx, sv : SheetView) -> Unit {
     bx,
     by,
     (gutter_w + fw, gutter_h + fh, body_w, body_h),
+    fc,
+    n_cols,
   )
   draw_block(
     ctx,
@@ -246,6 +627,8 @@ fn draw(ctx : Ctx, sv : SheetView) -> Unit {
     bx,
     gutter_h,
     (gutter_w + fw, gutter_h, body_w, fh),
+    fc,
+    n_cols,
   )
   draw_block(
     ctx,
@@ -253,10 +636,12 @@ fn draw(ctx : Ctx, sv : SheetView) -> Unit {
     r0,
     r1,
     0,
-    sv.freeze_cols,
+    fc,
     gutter_w,
     by,
     (gutter_w, gutter_h + fh, fw, body_h),
+    0,
+    fc,
   )
   draw_block(
     ctx,
@@ -264,121 +649,322 @@ fn draw(ctx : Ctx, sv : SheetView) -> Unit {
     0,
     sv.freeze_rows,
     0,
-    sv.freeze_cols,
+    fc,
     gutter_w,
     gutter_h,
     (gutter_w, gutter_h, fw, fh),
+    0,
+    fc,
   )
   // 行と列の見出し
   fill_rect(ctx, 0.0, 0.0, vw, gutter_h, "#f3f3f3")
   fill_rect(ctx, 0.0, 0.0, gutter_w, vh, "#f3f3f3")
-  let heads = fn(
-    r_from : Int32,
-    r_to : Int32,
-    oy : Double,
-    c_from : Int32,
-    c_to : Int32,
-    ox : Double,
-  ) {
+  let head_font = font_of(0)
+  let col_heads = fn(c_from : Int32, c_to : Int32, ox : Double) {
     for c in c_from..<c_to {
-      cell_text(
-        ctx,
-        col_letters(c),
-        ox + sv.cols.start(c),
-        0.0,
-        sv.cols.size(c),
-        gutter_h,
-        false,
-        false,
-      )
+      let w = sv.cols.size(c)
+      if w > 0.0 {
+        draw_text(
+          ctx,
+          col_letters(c),
+          ox + sv.cols.start(c) + w / 2.0,
+          gutter_h - 6.0,
+          2,
+          head_font,
+          "#555555",
+          false,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+        )
+      }
     }
+  }
+  let row_heads = fn(r_from : Int32, r_to : Int32, oy : Double) {
     for r in r_from..<r_to {
-      cell_text(
-        ctx,
-        (r + 1).to_string(),
-        0.0,
-        oy + sv.rows.start(r),
-        gutter_w,
-        sv.rows.size(r),
-        false,
-        true,
-      )
+      let h = sv.rows.size(r)
+      if h > 0.0 {
+        draw_text(
+          ctx,
+          (r + 1).to_string(),
+          gutter_w - pad - 2.0,
+          oy + sv.rows.start(r) + h - 5.0,
+          1,
+          head_font,
+          "#555555",
+          false,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+        )
+      }
     }
   }
   clip_begin(ctx, gutter_w + fw, 0.0, body_w, gutter_h)
-  heads(0, 0, 0.0, c0, c1, bx)
+  col_heads(c0, c1, bx)
   clip_end(ctx)
   clip_begin(ctx, 0.0, gutter_h + fh, gutter_w, body_h)
-  heads(r0, r1, by, 0, 0, 0.0)
+  row_heads(r0, r1, by)
   clip_end(ctx)
-  heads(0, sv.freeze_rows, gutter_h, 0, sv.freeze_cols, gutter_w)
-  // 固定の境目
-  grid_lines(
+  col_heads(0, fc, gutter_w)
+  row_heads(0, sv.freeze_rows, gutter_h)
+  // 見出しの下と右の線、固定の境目
+  stroke_segments(
     ctx,
-    FixedArray::from_array([gutter_w + fw]),
-    FixedArray::from_array([gutter_h + fh]),
-    0.0,
-    0.0,
-    vw,
-    vh,
-    "#9e9e9e",
+    FixedArray::from_array([
+      0.0, gutter_h, vw, gutter_h, gutter_w, 0.0, gutter_w, vh,
+    ]),
+    "#c8c8c8",
   )
+  if fw > 0.0 || fh > 0.0 {
+    stroke_segments(
+      ctx,
+      FixedArray::from_array([
+        gutter_w + fw,
+        0.0,
+        gutter_w + fw,
+        vh,
+        0.0,
+        gutter_h + fh,
+        vw,
+        gutter_h + fh,
+      ]),
+      "#9e9e9e",
+    )
+  }
   report("draw", now() - t0)
 }
 
 ///|
-fn main {
-  let token = hash_token()
+/// 見える範囲（固定した行と列、左からはみ出してくる文字の分、少し先の行）の塊のうち、
+/// まだ取っていないものを取りにいく。
+fn request_chunks(
+  app : App,
+  sv : SheetView,
+  r0 : Int32,
+  r1 : Int32,
+  c0 : Int32,
+  c1 : Int32,
+) -> Unit {
+  let n_rows = sv.rows.count()
+  let n_cols = sv.cols.count()
+  let rr = [
+    (0, sv.freeze_rows),
+    (
+      @cmp.maximum(sv.freeze_rows, r0 - sv.chunk_rows / 4),
+      @cmp.minimum(n_rows, r1 + sv.chunk_rows / 2),
+    ),
+  ]
+  let cr = [
+    (0, sv.freeze_cols),
+    (@cmp.maximum(sv.freeze_cols, c0 - sv.lookback()), @cmp.minimum(n_cols, c1)),
+  ]
+  let want = []
+  for a in rr {
+    for b in cr {
+      for k in chunks_in_view(a.0, a.1, b.0, b.1, sv.chunk_rows, sv.chunk_cols) {
+        want.push(k)
+      }
+    }
+  }
+  // 見える結合の左上のセルは、別の塊にあることがある
+  for m in sv.merges {
+    if m.r1 >= r0 && m.r0 < r1 && m.c1 >= c0 && m.c0 < c1 {
+      want.push((m.r0 / sv.chunk_rows, m.c0 / sv.chunk_cols))
+    }
+  }
+  for k in want {
+    let key = chunk_key(k.0, k.1)
+    if sv.chunks.contains(key) {
+      continue
+    }
+    sv.chunks.set(key, false)
+    app.in_flight += 1
+    let generation = sv.generation
+    fetch_text(
+      "/api/cells?name=" + encode_component(sv.name) + "&r=\{k.0}&c=\{k.1}",
+      app.token,
+      fn(status, body) {
+        app.in_flight -= 1
+        guard app.sheet is Some(cur) &&
+          physical_equal(cur, sv) &&
+          sv.generation == generation else {
+          return
+        }
+        // 取れなかった塊は false のまま残し、つなぎ直したとき（listen_events）にまとめて取り直す
+        if status != 200 {
+          load_failed(
+            app,
+            "セルを読めない（\{status}）。xcel-serve を起動し直すと、つなぎ直したときに取り直す",
+          )
+          return
+        }
+        let j = @json.parse(body) catch {
+          _ => {
+            load_failed(
+              app, "セルの JSON を読めない。xcel-serve と画面を同じ版でビルドし直す",
+            )
+            return
+          }
+        }
+        sv.put_chunk(k.0, k.1, j)
+        if app.in_flight == 0 && !app.measured {
+          app.measured = true
+          report("cells_ready_ms", now() - app.opened_at)
+        }
+        schedule(app)
+      },
+    )
+  }
+}
+
+///|
+/// 今のシートの塊を捨て、見える範囲を取り直す。持っているセルは届くまで描き続ける。
+fn refetch_chunks(app : App) -> Unit {
+  guard app.sheet is Some(sv) else { return }
+  sv.generation += 1
+  sv.chunks.clear()
+  schedule(app)
+}
+
+///|
+fn schedule(app : App) -> Unit {
+  if !app.frame_pending {
+    app.frame_pending = true
+    request_frame(fn() {
+      app.frame_pending = false
+      match app.sheet {
+        Some(sv) => draw(app, sv)
+        None => ()
+      }
+    })
+  }
+}
+
+///|
+/// タブの i 番目のシートを開く。
+fn open_sheet(app : App, i : Int32) -> Unit {
+  guard app.names.get(i) is Some(name) else { return }
+  render_tabs(FixedArray::from_array(app.names), i, fn(j) { open_sheet(app, j) })
+  set_hash_param("s", name)
   let t0 = now()
-  fetch_text("/api/sheet", token, fn(status, body) {
-    let t1 = now()
+  app.open_seq += 1
+  let seq = app.open_seq
+  fetch_text("/api/sheet?name=" + encode_component(name), app.token, fn(
+    status,
+    body,
+  ) {
+    // 続けてタブを押したとき、先に押したシートの返事が後から届いても描かない
+    if seq != app.open_seq {
+      return
+    }
     if status != 200 {
-      show_error("シートを読めない（\{status}）: " + body)
+      load_failed(
+        app,
+        "シートを読めない（\{status}）。xcel-serve が動いているかを確かめて、タブを押し直す",
+      )
       return
     }
     let j = @json.parse(body) catch {
-      e => {
-        show_error("JSON を読めない: \{e}")
+      _ => {
+        load_failed(
+          app, "シートの形を読めない。xcel-serve と画面を同じ版でビルドし直す",
+        )
         return
       }
     }
-    let t2 = now()
+    app.load_error = ""
+    show_errors(app)
     let sv = SheetView::from_json(j)
-    let t3 = now()
-    report("fetch_ms", t1 - t0)
-    report("parse_ms", t2 - t1)
-    report("build_ms", t3 - t2)
-    report("json_bytes", body.length().to_double())
+    report("layout_ms", now() - t0)
+    report("layout_bytes", body.length().to_double())
+    app.sheet = Some(sv)
+    app.opened_at = t0
+    app.measured = false
     set_spacer(gutter_w + sv.cols.total(), gutter_h + sv.rows.total())
-    let ctx = canvas_ctx()
-    let mut pending = false
-    let schedule = fn() {
-      if !pending {
-        pending = true
-        request_frame(fn() {
-          pending = false
-          draw(ctx, sv)
-        })
+    scroll_to_origin()
+    draw(app, sv)
+    report("first_paint_ms", now() - t0)
+  })
+}
+
+///|
+fn main {
+  let app : App = {
+    token: hash_param("k"),
+    ctx: canvas_ctx(),
+    names: [],
+    sheet: None,
+    frame_pending: false,
+    opened_at: 0.0,
+    in_flight: 0,
+    measured: false,
+    open_seq: 0,
+    conn_error: "",
+    load_error: "",
+  }
+  fetch_text("/api/book", app.token, fn(status, body) {
+    if status != 200 {
+      load_failed(
+        app,
+        "ブックを読めない（\{status}）。xcel-serve を起動したときに表示された URL で開き直す",
+      )
+      return
+    }
+    let j = @json.parse(body) catch {
+      _ => {
+        load_failed(
+          app, "ブックの JSON を読めない。xcel-serve と画面を同じ版でビルドし直す",
+        )
+        return
       }
     }
-    on_scroll_and_resize(schedule)
-    listen_events("/api/events?k=" + token, fn(data) {
-      let j = @json.parse(data) catch { _ => return }
-      let r = num(field(j, "row")).to_int()
-      let c = num(field(j, "col")).to_int()
-      let text = match field(j, "text") {
-        Some(String(s)) => s
-        _ => ""
-      }
-      if r < sv.cells.length() {
-        match sv.cells[r].get(c) {
-          Some(d) => d.text = text
-          None => sv.cells[r].set(c, { text, fill: None, bold: false, })
+    set_file_name(str(field(j, "file")).unwrap_or(""))
+    match field(j, "sheets") {
+      Some(Array(list)) =>
+        for s in list {
+          if !(field(s, "hidden") is Some(True)) {
+            app.names.push(str(field(s, "name")).unwrap_or(""))
+          }
         }
-        schedule()
-      }
-    })
-    draw(ctx, sv)
-    report("first_paint_ms", now() - t0)
+      _ => ()
+    }
+    if app.names.is_empty() {
+      load_failed(
+        app, "表示できるシートが無い。Excel でシートを再表示してから開き直す",
+      )
+      return
+    }
+    on_scroll_and_resize(fn() { schedule(app) })
+    listen_events(
+      "/api/events?k=" + app.token,
+      fn(_data) {
+        // どのシートのセルが変わっても、今のシートの塊を全部取り直す。条件付き書式の塗りは、
+        // 別のシートのセルを読む式でも変わるので、変わったセルの一覧からは決められない。
+        // FIXME: 書いたセルがシートの形（rows、cols）の外なら、/api/sheet も取り直す
+        refetch_chunks(app)
+      },
+      fn(connected) {
+        if connected {
+          // 切れている間の変更と、取れなかった塊を拾うため、つなぎ直したら取り直す（最初につないだときは取り直さない）
+          if app.conn_error != "" {
+            app.conn_error = ""
+            app.load_error = ""
+            refetch_chunks(app)
+          }
+        } else {
+          app.conn_error = "サーバーとつながっていない。xcel-serve を起動し直すと、自動でつなぎ直す"
+        }
+        show_errors(app)
+      },
+    )
+    let wanted = hash_param("s")
+    let start = match app.names.search(wanted) {
+      Some(i) => i
+      None => 0
+    }
+    open_sheet(app, start)
   })
 }

@@ -1,28 +1,67 @@
 ---
 name: verify
-description: xcel の画面の試作（cmd/xcel-serve と web/）を起動し、ブラウザで開いて確かめる手順。
+description: xcel の画面（cmd/xcel-serve と web/）を起動し、ブラウザで開いて確かめる手順。
 ---
 
-# 画面の試作を動かして確かめる
+# 画面を動かして確かめる
 
-xlsx の読み込みが入るまでは、サーバーは手で組み立てた 1,200 行 × 700 列の WBS に似たブックを返す。
+`xcel-serve <book.xlsx>` で実際のブックを、`xcel-serve --demo` で手で組み立てた 1,200 行 × 700 列の WBS に似たブックを開く。
 
 ## 起動
 
 ```sh
 moon build --target js --release       # web/ → _build/js/release/build/web/web.js
 moon build --target native --release
-XCEL_PORT=4861 ./_build/native/release/build/cmd/xcel-serve/xcel-serve.exe > ~/.claude/tmp/xcel-serve.log 2>&1 &
+XCEL_PORT=4861 ./_build/native/release/build/cmd/xcel-serve/xcel-serve.exe --demo > ~/.claude/tmp/xcel-serve.log 2>&1 &
 echo $!                                 # 止めるときはこの PID だけを kill する
 ```
 
 - 既定のポートは 4848。確かめでは別のポート（4861 など）を使う
-- 1 行目に `http://127.0.0.1:<port>/#k=<トークン>` が出る。トークンは `~/.cache/xcel/token` にある。会話、ファイル、ログに書き写さない
-- `XCEL_DEMO_DENSE=1` で全部のセルに文字を入れる（いちばん重い場合）。`XCEL_DEMO_ROWS`、`XCEL_DEMO_COLS` で大きさを変える
+- 1 行目に `http://127.0.0.1:<port>/#k=<トークン>` が出る。トークンは `~/.cache/xcel/token` にある。会話、ファイル、ログに書き写さない。2 行目は `open_ms`（読み込み）と `recalc_ms`（開いたときの再計算）
+- `XCEL_TODAY=yyyy-mm-dd` で TODAY() の日を決める。無ければ手元の日付
+- `--demo` の大きさは `XCEL_DEMO_ROWS`、`XCEL_DEMO_COLS`。`XCEL_DEMO_DENSE=1` で全部のセルに文字を入れる（いちばん重い場合。このときガントの塗りは条件付き書式でなくセルの書式）
+- 能力の確かめのブックは `XCEL_CAPABILITY_XLSX` のパスで開く。取引先の資料なので、スクリーンショットはスクラッチの場所に置き、見た後に消す。値、シート名、人の名前を報告やコミットに写さない
+- サーバーは `GET /app.js` のたびに、起動したフォルダからの相対パス `_build/js/release/build/web/web.js`（`XCEL_WEB_JS` で変えられる）を読み直す。リポジトリの直下で起動する
+- 同じ作業コピーで別のセッションが `moon build` すると、動いているサーバーが返す `app.js` と、次に起動するバイナリが入れ替わる。版を止めて確かめるときは、作業コピーをスクラッチへ写してそこでビルドし、そのフォルダで起動する
+
+```sh
+jj log -r @ --no-graph -T 'commit_id.short()'      # 写す版を控える
+rsync -a --delete --exclude _build --exclude .jj --exclude .git ./ <スクラッチ>/snap/
+cd <スクラッチ>/snap && moon build --target js --release && moon build --target native --release
+```
+
+## 状態の確認
+
+操作の前と、思わぬ結果が出た後に見る。
+
+```sh
+ps -o pid=,lstart=,command= -p <PID>                # 自分が起動したサーバーが動いている。lstart がビルドより後か
+lsof -nP -iTCP:<port> -sTCP:LISTEN                  # ポートを持つのがその PID
+stat -f '%Sm %N' _build/native/release/build/cmd/xcel-serve/xcel-serve.exe _build/js/release/build/web/web.js   # 起動の後に作り直されていないか
+curl -s -o /dev/null -w '%{http_code}\n' -H "x-xcel-token: $(cat ~/.cache/xcel/token)" http://127.0.0.1:<port>/api/book   # 200
+```
 
 ## 確かめること
 
-- API: トークン無しは 401、Host か Origin が違えば 403、`GET /api/sheet` は 200
-- SSE: `curl -N "http://127.0.0.1:<port>/api/events?k=<トークン>"` をつないだまま、`curl -X POST -H "x-xcel-token: <トークン>" "http://127.0.0.1:<port>/api/set?at=B3&v=abc"` を送ると `event: change` が届き、開いている画面のセルが変わる
-- 画面: `playwright-cli -s=xcel open <URL>` で開き、`resize 1440 900`。固定した行と列、列の幅、行の高さが描かれているかを screenshot で見る
-- 速さ: スクロールしながら `window.__xcel.draws`（1 回の描画の ms）と requestAnimationFrame の間隔を集める。読み込みの時間は `window.__xcel` の `fetch_ms`、`parse_ms`、`build_ms`、`first_paint_ms`
+- API: トークン無しは 401、Host か Origin が違えば 403。`GET /api/book`（ファイル名とシート）、`GET /api/sheet?name=S`（形。無いシートは 404）、`GET /api/cells?name=S&r=0&c=0`（塊。負の番号は 400）
+- 書き込みと SSE: `curl -N "http://127.0.0.1:<port>/api/events?k=<トークン>"` をつないだまま、`curl -X POST -H "x-xcel-token: <トークン>" "http://127.0.0.1:<port>/api/set?sheet=WBS&at=B3&v=abc"` を送ると、返事と同じ JSON の `event: change` が届く。開いている画面は、どのシートの change でも今のシートの見える塊を取り直す（条件付き書式は別のシートのセルを読むことがある）。SSE をつなぎ直したときも取り直す
+- 切れた SSE: SSE を 2 本つなぎ、1 本の curl を kill してから POST を送っても、返事が返り、残りの 1 本に change が届く（以前は返事が無く接続が切られていた）
+- 画面: `playwright-cli -s=xcel open <URL>` で開き、`resize 1440 900`。screenshot で次を見る。サーバーを起動し直した後や、ビルドし直した後は、`goto <URL>` の後に `reload` も打つ。URL が `#` の後だけ違う `goto` はページを読み込み直さず、古い `app.js` が動き続ける
+  - 上の帯にファイル名とシートのタブ。非表示のシートはタブに出ない。タブを押すか、左右の矢印で切り替わる
+  - 固定した行と列、列の幅、行の高さ、非表示の列
+  - `--demo` の 10 行ごと（4、14、24 …行目）の長いメモが右の空いたセルへはみ出し、はみ出した先に縦の罫線が無い
+  - 条件付き書式の塗り（`--demo` は開始と終了の日の間）。塗ったセルの間に罫線が無い
+  - 幅に収まらない数と日付は `###`
+  - 結合セル（能力の確かめのブックの見出し）が 1 つのセルとして描かれる
+- 塊の取り方: `performance.getEntriesByType('resource')` で `/api/cells` の数を数える。開いた直後は見える塊だけ、スクロールして戻っても増えない、POST の後は見える塊の分だけ増える
+- devicePixelRatio 2: `run-code` で CDP の `Emulation.setDeviceMetricsOverride`（`deviceScaleFactor: 2`）を送る。CSS の幅が変わらないので resize が起きず、次に描くまで canvas は 1 倍のまま。`scroller.scrollTop = 1` で描き直させてから、`canvas.width` が `scroller.clientWidth` の 2 倍かを見る。`playwright-cli screenshot` は 1 倍で撮るので、にじみは `eval '() => document.getElementById("grid").toDataURL("image/png")'` の出力を PNG に戻して見る
+- 速さ: 1 フレームごとに scrollTop か scrollLeft を足しながら、requestAnimationFrame の間隔と `window.__xcel.draws`（1 回の描画の ms）を集める。読み込みは `window.__xcel` の `layout_ms`、`first_paint_ms`（形を取ってから最初の描画まで）、`cells_ready_ms`（見える塊がそろうまで）。サーバーのメモリは `ps -o rss= -p <PID>`
+
+## 片付け
+
+```sh
+kill <起動したときに控えた PID>                       # 名前やポートで止めない
+playwright-cli -s=<自分のセッション> close
+```
+
+スクリーンショットとログは消さない（能力の確かめのブックの画像だけは見た後に消す）。置いた場所を報告に書く。

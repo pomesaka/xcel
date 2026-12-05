@@ -1,14 +1,18 @@
 import {
   "pomesaka/xcel/src/core",
+  "pomesaka/xcel/src/calc",
   "pomesaka/xcel/src/view",
+  "pomesaka/xcel/src/xlsx",
   "moonbitlang/core/async",
   "moonbitlang/core/async/fs",
   "moonbitlang/core/async/http",
+  "moonbitlang/core/async/process",
   "moonbitlang/core/async/socket",
   "moonbitlang/core/async/stdio",
   "moonbitlang/core/env",
   "moonbitlang/core/string",
   "moonbitlang/core/debug",
+  "moonbitlang/core/cmp",
   "moonbitlang/core/encoding/utf8",
 }
 
