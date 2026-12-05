@@ -39,9 +39,15 @@ fn row_y(sv : SheetView, r : Int32, scroll : Double) -> Double {
 }
 
 ///|
-/// 今の選んだ範囲。選んだセル（打つ先）と、範囲の動く角を角にする。
+/// 今の選んだ範囲。範囲の起点と、範囲の動く角を角にする。
 fn App::range(self : App, sv : SheetView) -> Merge {
-  selection_range(sv.merges, self.sel_r, self.sel_c, self.end_r, self.end_c)
+  selection_range(
+    sv.merges,
+    self.anchor_r,
+    self.anchor_c,
+    self.end_r,
+    self.end_c,
+  )
 }
 
 ///|
@@ -114,6 +120,8 @@ fn select_cell(app : App, r : Int32, c : Int32) -> Unit {
   }
   app.sel_r = r
   app.sel_c = c
+  app.anchor_r = r
+  app.anchor_c = c
   app.end_r = r
   app.end_c = c
   show_cell(app, sv, r, c)
@@ -140,10 +148,12 @@ fn select_range(
 
 ///|
 /// 選んだセルを残して、範囲の動く角を (r, c) にする（Shift と矢印、Shift を押しながら押す、ドラッグ）。
-/// Excel と同じく、打つ先と数式バーは選んだセルのまま。
-/// FIXME: Excel は範囲の中で打って Enter を押すと、範囲を残して打つ先だけを範囲の中で動かす。今は 1 つのセルに縮む
+/// Excel と同じく、打つ先と数式バーは選んだセルのまま。範囲の中で打つ先を送った後なら、起点を選んだセルに戻してから広げる
+/// （選んだセルがいつも範囲の中にあるように）。
 fn extend_selection(app : App, r : Int32, c : Int32) -> Unit {
   guard app.sheet is Some(sv) else { return }
+  app.anchor_r = app.sel_r
+  app.anchor_c = app.sel_c
   app.end_r = r
   app.end_c = c
   show_cell(app, sv, r, c)
@@ -269,7 +279,38 @@ fn commit(app : App, dr : Int32, dc : Int32) -> Unit {
       date_system=if app.date1904 { Date1904 } else { Date1900 },
     ),
   )
-  move_selection(app, dr, dc)
+  advance(app, dr, dc)
+}
+
+///|
+/// Enter と Tab。範囲を選んでいれば、範囲を残して打つ先だけを範囲の中で送る。1 つのセルなら move_selection と同じ。
+fn advance(app : App, dr : Int32, dc : Int32) -> Unit {
+  guard app.sheet is Some(sv) else { return }
+  if dr == 0 && dc == 0 {
+    return
+  }
+  match
+    next_in_range(
+      sv.rows,
+      sv.cols,
+      sv.merges,
+      app.range(sv),
+      app.sel_r,
+      app.sel_c,
+      dr,
+      dc,
+    ) {
+    Some((r, c)) => {
+      app.sel_r = r
+      app.sel_c = c
+      show_cell(app, sv, r, c)
+      load_input(app)
+      // 番地の右のコメントの印は、打つ先のセルのコメントを出す
+      render_comments(app, "")
+      schedule(app)
+    }
+    None => move_selection(app, dr, dc)
+  }
 }
 
 ///|
@@ -446,6 +487,10 @@ fn on_key(
   match key_action(key, shift, cmd, app.editing) {
     Move(dr, dc) => {
       move_selection(app, dr, dc)
+      true
+    }
+    Advance(dr, dc) => {
+      advance(app, dr, dc)
       true
     }
     Extend(dr, dc) => {

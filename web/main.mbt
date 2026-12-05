@@ -68,7 +68,11 @@ priv struct App {
   /// 選んだセル（打つ先、数式バーの中身）。結合したセルでは左上。
   mut sel_r : Int32
   mut sel_c : Int32
-  /// 選んだ範囲の、選んだセルと向かい合う角。範囲が選んだセル 1 つなら選んだセルと同じ。
+  /// 選んだ範囲の起点の角。ふつうは選んだセルと同じ。範囲の中で Enter と Tab を押して打つ先を送ると、選んだセルと離れる。
+  /// 選んだセルはいつも、起点と動く角が作る範囲の中にある。
+  mut anchor_r : Int32
+  mut anchor_c : Int32
+  /// 選んだ範囲の、起点と向かい合う動く角。範囲が 1 つのセルなら起点と同じ。
   mut end_r : Int32
   mut end_c : Int32
   /// セルか数式バーで編集している間。
@@ -985,8 +989,10 @@ fn refit_selection(app : App, sv : SheetView) -> Unit {
     @cmp.maximum(0, @cmp.minimum(i, n - 1))
   }
   app.sel_r = clamp(app.sel_r, sv.rows.count())
+  app.anchor_r = clamp(app.anchor_r, sv.rows.count())
   app.end_r = clamp(app.end_r, sv.rows.count())
   app.sel_c = clamp(app.sel_c, sv.cols.count())
+  app.anchor_c = clamp(app.anchor_c, sv.cols.count())
   app.end_c = clamp(app.end_c, sv.cols.count())
   if !app.editing {
     set_address(range_address(sv.merges, app.range(sv)))
@@ -1084,6 +1090,8 @@ fn main {
     version: 0,
     sel_r: 0,
     sel_c: 0,
+    anchor_r: 0,
+    anchor_c: 0,
     end_r: 0,
     end_c: 0,
     editing: false,
@@ -1246,11 +1254,13 @@ fn on_rows(app : App, j : Json) -> Unit {
         Rows => {
           let n = sv.rows.count() + delta
           app.sel_r = shift_selected(edit, app.sel_r, n)
+          app.anchor_r = shift_selected(edit, app.anchor_r, n)
           app.end_r = shift_selected(edit, app.end_r, n)
         }
         Cols => {
           let n = sv.cols.count() + delta
           app.sel_c = shift_selected(edit, app.sel_c, n)
+          app.anchor_c = shift_selected(edit, app.anchor_c, n)
           app.end_c = shift_selected(edit, app.end_c, n)
         }
       }
