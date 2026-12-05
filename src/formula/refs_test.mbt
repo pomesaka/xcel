@@ -157,3 +157,16 @@ test "A1# は持ち主のセルを読み、評価で決まる参照として範�
   @formula.eval_value(e, env) |> ignore
   assert_eq(got, [("Sheet1", @core.Range::parse("A1:B3").unwrap())])
 }
+
+///|
+test "defined_names は LET が束縛した名前を除く" {
+  let cases : Array[(String, Array[String])] = [
+    ("LET(x,1,x+Rate)", ["Rate"]),
+    ("LET(x,x,x)", ["x"]),
+    ("LET(x,1,x)+x", ["x"]),
+    ("LET(x,1,y,X,y)", []),
+  ]
+  for c in cases {
+    assert_eq(@formula.parse(c.0).defined_names(), c.1, msg=c.0)
+  }
+}

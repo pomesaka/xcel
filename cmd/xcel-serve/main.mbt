@@ -279,6 +279,28 @@ async fn main {
         }
         send_json(conn, status, reply.stringify())
       }
+      (Post, "/api/validations" | "/api/cf") => {
+        let body = @utf8.decode(conn.read_all()) catch {
+          _ => {
+            send_json(
+              conn, 400, "{\"error\": \"本文を UTF-8 で読めない\"}",
+            )
+            return
+          }
+        }
+        // 口はこの match で 2 つに絞っている
+        guard @view.rule_route(path) is Some(op) else {
+          send_json(conn, 404, "{\"error\": \"無い\"}")
+          return
+        }
+        let (status, reply, changed) = handle_rules(state, edits, op, body)
+        // /api/set と同じく、先に流してから返事を書く
+        // FIXME: 画面（web/）は event: rules をまだ聞いていない。受けたら、見えている塊を取り直す（塗りと選択肢が変わる）
+        if changed {
+          state.broadcast("event: rules\ndata: " + reply.stringify() + "\n\n")
+        }
+        send_json(conn, status, reply.stringify())
+      }
       (Post, "/api/rows/height" | "/api/cols/width") => {
         let body = @utf8.decode(conn.read_all()) catch {
           _ => {

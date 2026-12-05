@@ -1,5 +1,6 @@
 ///|
-/// 動いている xcel-serve を通すコマンド（set、format、row-height、col-width、merge、unmerge、add-sheet、rename-sheet、delete-sheet、insert-rows、delete-rows、insert-cols、delete-cols、changes、save、comments、reply、resolve）。
+/// 動いている xcel-serve を通すコマンド（set、format、row-height、col-width、merge、unmerge、set-validation、
+/// delete-validation、set-cf、delete-cf、add-sheet、rename-sheet、delete-sheet、insert-rows、delete-rows、insert-cols、delete-cols、changes、save、comments、reply、resolve）。
 /// 書き込みはサーバーの 1 点を通すので、CLI はファイルを直に書かない。サーバーが無ければ断る。
 priv enum RemoteOp {
   /// input は打ったままの文字。ブックの日付の基準が分かってから @view.parse_entry で読む
@@ -18,6 +19,8 @@ priv enum RemoteOp {
   Sheet(op~ : @view.SheetOp, body~ : @view.SheetBody)
   /// 結合か解除
   Merge(sheet~ : String?, op~ : @view.MergeOp, range~ : @core.Range)
+  /// 入力規則か条件付き書式の規則を足す、置き換える、消す
+  Rule(sheet~ : String?, op~ : @view.RuleOp, action~ : @view.RuleAction)
   /// 範囲の書式を変える
   Format(sheet~ : String?, range~ : @core.Range, patch~ : @core.FormatPatch)
   Changes(clear~ : Bool)
@@ -193,6 +196,50 @@ fn parse_remote(args : Array[String]) -> RemoteCommand? raise UsageError {
       }
       let op : @view.MergeOp = if name == "merge" { Merge } else { Unmerge }
       Some({ path, op: Merge(sheet=flags.get("sheet"), op~, range~), })
+    }
+    "set-validation" | "delete-validation" | "set-cf" | "delete-cf" => {
+      let op : @view.RuleOp = if name.has_suffix("validation") {
+        Validation
+      } else {
+        Cf
+      }
+      let key = @view.rule_key(op)
+      let (pos, flags) = parse_flags(rest, ["sheet", key])
+      let at = match flags.get(key) {
+        Some(s) =>
+          Some(
+            match op {
+              Validation => parse_index(key, s)
+              Cf => parse_count(key, s)
+            },
+          )
+        None => None
+      }
+      match (name.has_prefix("delete"), pos) {
+        (true, [path]) => {
+          guard at is Some(i) else {
+            raise UsageError("--\{key} で消す規則を指す")
+          }
+          Some({
+            path,
+            op: Rule(sheet=flags.get("sheet"), op~, action=Delete(i)),
+          })
+        }
+        (false, [path, text]) => {
+          let rule = @json.parse(text) catch {
+            _ => raise UsageError("規則が JSON でない: " + text)
+          }
+          guard rule is Object(_) else {
+            raise UsageError("規則は JSON のオブジェクトで書く")
+          }
+          let action : @view.RuleAction = match at {
+            Some(i) => Replace(i, rule)
+            None => Add(rule)
+          }
+          Some({ path, op: Rule(sheet=flags.get("sheet"), op~, action~), })
+        }
+        _ => raise bad()
+      }
     }
     "format" => {
       let (pos, flags) = parse_flags(
@@ -426,6 +473,14 @@ fn remote_request(
       }
       let body : @view.MergeBody = { sheet: name, range, base: None, }
       Ok((POST, @view.merge_path(op), Some(body.to_json())))
+    }
+    Rule(sheet~, op~, action~) => {
+      let name = match sheet_name(sheet) {
+        Ok(n) => n
+        Err(m) => return Err(m)
+      }
+      let body : @view.RuleBody = { sheet: name, action, base: None, }
+      Ok((POST, @view.rule_path(op), Some(body.to_json(op))))
     }
     Format(sheet~, range~, patch~) => {
       let name = match sheet_name(sheet) {

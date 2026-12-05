@@ -6,13 +6,58 @@ pub(all) suberror ParseError {
 }
 
 ///|
-/// xlsx が `_xlfn.` を付けて保存する関数。Excel 2010 以降に足された関数は、古い版との互換のため
-/// 接頭辞を付けて書かれる。構文木では外して持ち、文字列に戻すときに付け直す。
+/// xlsx が `_xlfn.` を付けて保存する関数（新しい版の Excel で足された関数）。構文木では接頭辞を外して持ち、
+/// 文字列に戻すときに付け直す。根拠: [MS-XLSX] 2.2.2 Formulas の future-function-list と、2.2.3 Functions の表
+/// （https://learn.microsoft.com/en-us/openspecs/office_standards/ms-xlsx/3d025add-118d-4413-9856-ab65712ec1b0 、
+/// https://learn.microsoft.com/en-us/openspecs/office_standards/ms-xlsx/5d1b6d44-6fc1-4ecd-8fef-0b27406cc2bf 、
+/// 2026-12-06 に読んだ）。文法と表の両方の名前を入れた。
+/// ANCHORARRAY（`A1#`）と SINGLE（`@`）は文書の一覧に無いが、`_xlfn.` を付けて書くとほかの道具（Telerik）の文書にある
+/// （検索の要約で見ただけ。FIXME: Excel の保存したファイルで確かめる）。
+/// NETWORKDAYS.INTL と WORKDAY.INTL は文法では接頭辞の外に並ぶが、前から付けて書いているので残す。
+/// FIXME: この 2 つを Excel が `_xlfn.` を付けて書くかを、Excel の保存したファイルで確かめる。
 let xlfn_functions : Array[String] = [
-  "TEXTJOIN", "CONCAT", "IFS", "IFNA", "SWITCH", "MAXIFS", "MINIFS", "XLOOKUP", "XMATCH",
-  "DAYS", "ISOWEEKNUM", "AGGREGATE", "NETWORKDAYS.INTL", "WORKDAY.INTL", "STDEV.S",
-  "STDEV.P", "VAR.S", "VAR.P", "ANCHORARRAY",
+  "AGGREGATE", "ACOT", "ACOTH", "ARABIC", "BASE", "BETA.DIST", "BETA.INV", "BINOM.DIST",
+  "BINOM.DIST.RANGE", "BINOM.INV", "BITAND", "BITLSHIFT", "BITOR", "BITRSHIFT", "BITXOR",
+  "BYCOL", "BYROW", "CEILING.MATH", "CEILING.PRECISE", "CHISQ.DIST", "CHISQ.DIST.RT",
+  "CHISQ.INV", "CHISQ.INV.RT", "CHISQ.TEST", "CHOOSECOLS", "CHOOSEROWS", "COMBINA",
+  "CONFIDENCE.NORM", "CONFIDENCE.T", "COPILOT", "COT", "COTH", "COVARIANCE.P", "COVARIANCE.S",
+  "CSC", "CSCH", "DAYS", "DECIMAL", "DROP", "ERF.PRECISE", "ERFC.PRECISE", "EXPAND",
+  "EXPON.DIST", "F.DIST", "F.DIST.RT", "F.INV", "F.INV.RT", "F.TEST", "FIELDVALUE",
+  "FILTERXML", "FLOOR.MATH", "FLOOR.PRECISE", "FORMULATEXT", "GAMMA", "GAMMA.DIST",
+  "GAMMA.INV", "GAMMALN.PRECISE", "GAUSS", "HSTACK", "HYPGEOM.DIST", "IFNA", "IMCOSH",
+  "IMCOT", "IMCSC", "IMCSCH", "IMSEC", "IMSECH", "IMSINH", "IMTAN", "ISFORMULA",
+  "ISOMITTED", "ISOWEEKNUM", "LAMBDA", "LET", "LOGNORM.DIST", "LOGNORM.INV", "LONGTEXT",
+  "MAKEARRAY", "MAP", "MODE.MULT", "MODE.SNGL", "MUNIT", "NEGBINOM.DIST", "NORM.DIST",
+  "NORM.INV", "NORM.S.DIST", "NORM.S.INV", "NUMBERVALUE", "PDURATION", "PERCENTILE.EXC",
+  "PERCENTILE.INC", "PERCENTRANK.EXC", "PERCENTRANK.INC", "PERMUTATIONA", "PHI",
+  "POISSON.DIST", "PQSOURCE", "PYTHON_STR", "PYTHON_TYPE", "PYTHON_TYPENAME", "QUARTILE.EXC",
+  "QUARTILE.INC", "QUERYSTRING", "RANDARRAY", "RANK.AVG", "RANK.EQ", "REDUCE", "RRI",
+  "SCAN", "SEC", "SECH", "SEQUENCE", "SHEET", "SHEETS", "SKEW.P", "SORTBY", "STDEV.P",
+  "STDEV.S", "T.DIST", "T.DIST.2T", "T.DIST.RT", "T.INV", "T.INV.2T", "T.TEST", "TAKE",
+  "TEXTAFTER", "TEXTBEFORE", "TEXTSPLIT", "TOCOL", "TOROW", "UNICHAR", "UNICODE",
+  "UNIQUE", "VAR.P", "VAR.S", "VSTACK", "WEBSERVICE", "WEIBULL.DIST", "WRAPCOLS",
+  "WRAPROWS", "XLOOKUP", "XOR", "Z.TEST", "FORECAST.ETS", "FORECAST.ETS.CONFINT",
+  "FORECAST.ETS.SEASONALITY", "FORECAST.ETS.STAT", "FORECAST.LINEAR", "CONCAT", "IFS",
+  "MAXIFS", "MINIFS", "SWITCH", "TEXTJOIN", "XMATCH", "NETWORKDAYS.INTL", "WORKDAY.INTL",
+  "ANCHORARRAY", "SINGLE",
 ]
+
+///|
+/// xlsx が `_xlfn._xlws.` を付けて保存する関数（シートの式だけで使える関数）。根拠は xlfn_functions と同じ
+/// [MS-XLSX] の worksheet-only-function-list。
+let xlws_functions : Array[String] = ["FILTER", "PY", "SORT"]
+
+///|
+/// 関数の名前の、xlsx に書くときの接頭辞。付けない関数は空。
+fn function_prefix(name : String) -> String {
+  if xlws_functions.contains(name) {
+    "_xlfn._xlws."
+  } else if xlfn_functions.contains(name) {
+    "_xlfn."
+  } else {
+    ""
+  }
+}
 
 ///|
 priv struct Parser {
@@ -576,7 +621,7 @@ fn Parser::word(self : Parser) -> Expr raise ParseError {
   // 関数の名前と `(` の間に空白は入らない
   if self.peek() == Some('(') {
     self.pos += 1
-    return Call(function_name(w), self.args())
+    return self.apply_suffix(Call(function_name(w), self.args()))
   }
   let up = w.to_upper()
   if up == "TRUE" {
@@ -595,15 +640,34 @@ fn Parser::word(self : Parser) -> Expr raise ParseError {
     self.pos = start
     self.fail("参照が読めない")
   }
-  Name(w)
+  // LET が束縛した名前は、xlsx では `_xlpm.` を付けて書かれる。外して持ち、印字で付け直す
+  match w.to_lower().strip_prefix("_xlpm.") {
+    Some(_) => Name(String::from_array(w.to_array()[6:]))
+    None => Name(w)
+  }
+}
+
+///|
+/// 関数の値を返す式の後ろの `(...)`（`LAMBDA(x,x+1)(5)`）を読む。続けて書けば続けて呼ぶ。
+fn Parser::apply_suffix(self : Parser, callee : Expr) -> Expr raise ParseError {
+  let mut e = callee
+  while self.peek() == Some('(') {
+    self.pos += 1
+    e = Apply(e, self.args())
+  }
+  e
 }
 
 ///|
 fn function_name(w : String) -> String {
+  // LET と LAMBDA が束縛した名前で呼ぶ関数（`_xlpm.f(3)`）は、接頭辞を外した綴りのまま持つ
+  if w.to_lower().strip_prefix("_xlpm.") is Some(_) {
+    return String::from_array(w.to_array()[6:])
+  }
   let up = w.to_upper()
   for prefix in ["_XLFN._XLWS.", "_XLFN.", "_XLWS."] {
     if up.strip_prefix(prefix) is Some(rest) &&
-      xlfn_functions.contains(rest.to_owned()) {
+      function_prefix(rest.to_owned()) != "" {
       return rest.to_owned()
     }
   }

@@ -18,19 +18,27 @@ fn Edits::new() -> Edits {
 
 ///|
 /// POST /api/set の本文を読む（形は @view.parse_set_body）。式が読めるかもここで確かめ、読めなければ断る。
+/// 式はファイルの綴りに直す。
 fn parse_set_request(j : Json) -> Result[@view.SetBody, String] {
   let body = match @view.parse_set_body(j) {
     Ok(b) => b
     Err(m) => return Err(m)
   }
+  // 打った式は、ブックのモデルにファイルの綴り（`_xlfn.` の接頭辞、`A1#` は `_xlfn.ANCHORARRAY(A1)`）で持つ。
+  // 綴りを直すのはこの 1 点だけで、保存は持っている綴りのまま書く。見せるときは @view.display_formula で外す
+  let cells = []
   for w in body.cells {
-    if w.entry is Formula(f) {
-      ignore(@formula.parse(f)) catch {
-        _ => return Err(w.at.to_a1() + ": 式を読めない: =" + f)
+    match w.entry {
+      Formula(f) => {
+        let e = @formula.parse(f) catch {
+          _ => return Err(w.at.to_a1() + ": 式を読めない: =" + f)
+        }
+        cells.push({ ..w, entry: Formula(e.to_formula()), })
       }
+      _ => cells.push(w)
     }
   }
-  Ok(body)
+  Ok({ ..body, cells, })
 }
 
 ///|

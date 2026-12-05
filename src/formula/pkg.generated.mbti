@@ -67,6 +67,15 @@ pub(all) struct CellAddr {
 }
 pub fn CellAddr::to_cell_ref(Self) -> @core.CellRef
 
+#derive(Eq, @debug.Debug)
+pub(all) struct Closure {
+  params : Array[String]
+  body : Expr
+  locals : Array[(String, Val)]
+  drow : Int32
+  dcol : Int32
+}
+
 pub(all) struct Env {
   sheet : String
   cell : @core.CellRef
@@ -93,6 +102,7 @@ pub(all) enum Expr {
   Percent(Expr)
   Binary(BinaryOp, Expr, Expr)
   Call(String, Array[Expr])
+  Apply(Expr, Array[Expr])
   ArrayConst(Array[Array[@core.Value]])
   Paren(Expr)
   Missing
@@ -141,6 +151,7 @@ pub(all) enum Val {
   Scalar(@core.Value)
   Ref(String, @core.Range)
   Arr(Array[Array[@core.Value]])
+  Lambda(Closure)
 }
 
 // Type aliases

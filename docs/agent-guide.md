@@ -14,7 +14,7 @@
 - 空のセルは出さない
 - 日付の表示の形式が付いたセルは、`value`（シリアル値）に加えて`date`（`yyyy-mm-dd`、時刻があれば`yyyy-mm-ddThh:mm:ss`）を出す
 - `text`は、表示の形式を当てた文字。Excel の画面に出る文字と同じになることを目指す
-- 式（`formula`、`dump`の式の欄）は Excel の画面に近い綴りで出す。ファイルの式に付く`_xlfn.` `_xlws.` `_xlpm.`の接頭辞を、大文字と小文字を問わず外す（文字列の定数`"…"`、引用したシート名`'…'`、構造化参照`[…]`の中は外さない）。`_xlfn.SINGLE(x)`と`_xlfn.ANCHORARRAY(x)`は、Excel の画面の`@x`と`x#`に直さず`SINGLE(x)`と`ANCHORARRAY(x)`で出す。`resave`はファイルの式を元の文字のまま書く
+- 式（`formula`、`dump`の式の欄）は Excel の画面に近い綴りで出す。ファイルの式に付く`_xlfn.` `_xlws.` `_xlpm.`の接頭辞を、大文字と小文字を問わず外す（文字列の定数`"…"`、引用したシート名`'…'`、構造化参照`[…]`の中は外さない）。`_xlfn.SINGLE(x)`と`_xlfn.ANCHORARRAY(x)`は、Excel の画面の`@x`と`x#`に直さず`SINGLE(x)`と`ANCHORARRAY(x)`で出す。`resave`はファイルの式を元の文字のまま書く。`set`で打った式は、空白を詰め、関数の名前を大文字にした綴りで持つので、読み直すと打った文字と違うことがある（`=sum( a1 )`は`SUM(A1)`、`=A1#`は`ANCHORARRAY(A1)`で出る）
 - 式を評価するコマンド（`cf`、`validations`）は、ファイルに保存された値を読んで評価する。計算の結果が保存されていない式と、`TODAY()`と`NOW()`を使う式とその下流を、先に xcel で計算する。条件付き書式と入力規則の式の`TODAY()`と`NOW()`は`--today yyyy-mm-dd`で固定でき（`NOW()`はその日の0時）、省くと手元の時刻帯の今日と今の時刻
 - 値を読むコマンド（`read`、`table`、`diff`、`dump`）は、ファイルの値を読む。ほかの道具で書いたファイルで、式のセルに計算の結果が保存されていなければ、xcel で計算した値で埋める。`TODAY()`と`NOW()`を使う式とその下流は、保存された値があっても、手元の今日と今の時刻で計算し直す。ほかの保存された値は xcel の計算で上書きしない。`read`は埋めたセルと計算し直したセルに`"computed": true`を付ける。xcel の計算は Excel に合わせているので、ほかの表計算で作ったブックでは、埋めた値が元の道具の値と違いうる
 
@@ -27,7 +27,8 @@
 | `xcel table <book> [--sheet S] [--header-rows N\|N:M] [--range …] [--key 見出し]` | シートを見出し付きの表として読む。下の「表の読み方」を見る |
 | `xcel table <book> … --as xwb` | 同じ表を、xwb のボードに貼る表の要素で出す。下の「xwb のボードに貼る」を見る |
 | `xcel cf <book> [--sheet S] [--range …] [--header-row N] [--rule P] [--today yyyy-mm-dd]` | 条件付き書式を評価した塗り。下の「条件付き書式の塗り」を見る |
-| `xcel validations <book> [--sheet S] [--today yyyy-mm-dd]` | 入力規則。`{"sheet", "rules": [...]}`。各規則は`ranges`、`type`（`any` `list` `whole` `decimal` `date` `time` `text_length` `custom`）、`allow_blank`、あれば`prompt`と`error`（`title`、`text`）。`list`は`source`（書かれた式）と`choices`（選択肢の値。別のシートの範囲や名前は展開する。空のセルは入れない）。比べる種類は`operator`と`formulas`。`custom`は`formula`。選択肢を展開できなければ`choices`の代わりに`choices_error`（理由） |
+| `xcel cf <book> --rules [--sheet S]` | 条件付き書式の規則そのもの。`{"sheet", "x14", "rules": [...]}`。各規則は`priority`、`ranges`、`type`（`expression` `cell_is` `duplicate_values` `unique_values` `other`）と種類ごとの式、`stop_if_true`、`dxf`（ブックの書式の番号）と`format`（その中身）。`other`は`xlsx_type`（`dataBar`など）を持つ。`x14`はシートの拡張に規則があるか。書く形は下の「入力規則と条件付き書式の規則を変える」にある |
+| `xcel validations <book> [--sheet S] [--today yyyy-mm-dd]` | 入力規則。`{"sheet", "rules": [...]}`。各規則は`index`（0 から。書くときに規則を指す番号）、`ranges`、`type`（`any` `list` `whole` `decimal` `date` `time` `text_length` `custom`）、`allow_blank`、`show_dropdown`、`error_style`（`stop` `warning` `information`）、`show_prompt`、`show_error`、あれば`prompt`と`error`（`title`、`text`）。`list`は`source`（書かれた式）と`choices`（選択肢の値。別のシートの範囲や名前は展開する。空のセルは入れない）。比べる種類は`operator`と`formulas`。`custom`は`formula`。選択肢を展開できなければ`choices`の代わりに`choices_error`（理由） |
 
 ### 表の読み方
 
@@ -205,6 +206,42 @@ xcel table plan.xlsx --sheet WBS --header-rows 3 --range A3:F40 --as xwb \
 - 結合した後は、結合の中の左上のほかのセルに`xcel set`で書けない（`skipped`の`why`が`merged`）
 - 結合の変更は`xcel changes`に入らない。保存は`<mergeCells>`だけを書き直す
 - HTTP は`POST /api/merge`と`POST /api/unmerge`（`{"sheet", "range", "base"?}`）。SSE は`event: merge`（返事に`"op": "merge"|"unmerge"`を足したもの）
+
+## 入力規則と条件付き書式の規則を変える
+
+規則は、読む形（`xcel validations`の各規則、`xcel cf --rules`の各規則）と同じ JSON で書く。読んだ規則を直して送り返せばよい。
+
+| コマンド | すること |
+|---|---|
+| `xcel set-validation <book> [--sheet S] [--index I] '<規則>'` | 入力規則を足す。`--index`があれば、その規則を置き換える |
+| `xcel delete-validation <book> [--sheet S] --index I` | 入力規則を消す。後ろの規則の`index`は 1 つ詰まる |
+| `xcel set-cf <book> [--sheet S] [--priority P] '<規則>'` | 条件付き書式の規則を足す。`--priority`があれば、その規則を置き換える |
+| `xcel delete-cf <book> [--sheet S] --priority P` | 条件付き書式の規則を消す。ほかの規則の priority は詰めない |
+
+入力規則の書く形:
+
+- `ranges`と`type`は要る。`list`は`source`（`"\"未着手,着手,完了\""`のように引用符で囲んだ並び、`一覧!$A$1:$A$3`のような範囲、名前）、`custom`は`formula`、`whole` `decimal` `date` `time` `text_length`は`operator`（`between` `notBetween` `equal` `notEqual` `greaterThan` `greaterThanOrEqual` `lessThan` `lessThanOrEqual`。省くと`between`）と`formulas`（`between`と`notBetween`は 2 つ、ほかは 1 つ）。`type`に合わない欄は断る
+- 省いた欄は Excel の画面で規則を作ったときと同じにする。`allow_blank`、`show_dropdown`、`show_prompt`、`show_error`は`true`、`error_style`は`stop`。`index`と`choices`は読むだけの欄で、書いても見ない
+- 範囲がほかの入力規則と 1 セルでも重なれば断る（409）。置き換えるときは、置き換える規則とは重なってよい
+
+条件付き書式の規則の書く形:
+
+- `ranges`と`type`は要る。`expression`は`formula`、`cell_is`は`operator`（入力規則と同じ）と`formulas`、`duplicate_values`と`unique_values`は式を持たない。`stop_if_true`は省くと`false`
+- `type`が`other`（`xlsx_type`が`dataBar`、`colorScale`、`iconSet`など）の規則は、消せるが、書けない。`type: "other"`で書くと 400、`other`の規則をほかの`type`で置き換えると 409
+- `priority`は小さいほど先に当たる。省いて足すと最後になる。既にある priority を指して足すと、その番号以上の規則を 1 つずつ後ろへずらす。置き換えで`--priority`と違う`priority`を書くと断る（400）。並べ替えるなら消してから足す
+- 範囲を変えずに置き換えると、規則は元の組（同じ`ranges`の`<conditionalFormatting>`）に残る。範囲を変えると、組から抜けて自分の組になる
+- 書式は`dxf`か`format`で指す。`dxf`はブックの書式（styles.xml の dxfs）の番号で、その書式を罫線のような`format`に出ない項目も含めてそのまま使う。`dxf`を書いたときの`format`は、省くか、読んだ中身のままにする。`format`を変えたのに`dxf`を残すと断る（400）。書式を変えるときは`dxf`を`null`にして`format`を書く
+- `format`は`fill`、`font_color`（`#RRGGBB`）、`bold`、`italic`（真偽）、`num_fmt`（表示の形式の文字）の 5 つの欄。`null`の欄と省いた欄は、その書式を付けない。新しい書式は dxfs の後ろに足す。同じ中身の書式をこのサーバーが既に足していればそれを使うが、ファイルから読んだ書式は、中身が同じに見えても使わない（`format`に出ない項目が違うことがあるため）。`num_fmt`を持つ新しい書式は書けない（400）。styles.xml の無いブックには新しい書式を足せない（409）
+- 同じ priority の規則が 2 つ以上あるシートでは、priority で規則を指せないので、どの編集も断る（409）
+
+どちらにも当てはまること:
+
+- 式は先頭の`=`があってもなくてもよい。読めない式は断る（400）。置き換えた規則の式が、元の式と表示で同じなら、元の綴りのまま残す
+- 読んだ規則（`dxf`も含めて）をそのまま送り返すと、同じ中身なので通り、版は上がらない
+- シートの拡張（x14）に入力規則か条件付き書式があれば、そのシートの規則は書けない（409）。`xcel cf --rules`の`x14`が`true`のシート
+- 返事は`{"version", "sheet", "kind": "validation"|"cf", "op": "add"|"replace"|"delete", "before"?, "rule"?}`。`before`は変える前の規則、`rule`は書いた後の規則で、どちらも読む形。元に戻すときは`before`をそのまま送り返す。同じ中身への置き換えは版を上げない
+- 規則の変更は`xcel changes`に入らない。保存は、変わった`<conditionalFormatting>`と`<dataValidations>`だけを書き直し、書式を足したときは styles.xml の`<dxfs>`の後ろに足す
+- HTTP は`POST /api/validations`（`{"sheet", "index"?, "rule", "base"?}`）と`POST /api/cf`（`{"sheet", "priority"?, "rule", "base"?}`）。`rule`が`null`なら消す。SSE は`event: rules`（返事と同じ形）
 
 ## 行の高さと列の幅
 

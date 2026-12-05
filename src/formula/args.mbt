@@ -106,6 +106,7 @@ fn grid(v : Val, ctx : Ctx) -> Array[Array[@core.Value]] raise Fail {
     Arr(rows) => rows
     Scalar(Error(e)) => raise Fail(e)
     Scalar(x) => [[x]]
+    Lambda(_) => raise Fail(Calc)
   }
 }
 
@@ -138,6 +139,7 @@ fn each_item(
           }
         }
       Scalar(x) => f(x, false)
+      Lambda(_) => raise Fail(Calc)
     }
   }
 }

@@ -527,3 +527,37 @@ pub fn StyleTable::custom_num_fmts(self : StyleTable) -> Array[(Int32, String)] 
   out.sort_by_key(fn(p) { p.0 })
   out
 }
+
+///|
+/// 番号 reuse_from から後ろの dxf のうち、中身が d と同じものの番号。
+/// reuse_from より前（ファイルから読んだ dxf）は比べない。DiffFormat は 5 つの項目しか持たず、罫線や下線を
+/// 読み落とすので、同じに見えても違う書式のことがある。
+pub fn StyleTable::find_dxf(
+  self : StyleTable,
+  d : DiffFormat,
+  reuse_from~ : Int32,
+) -> Int32? {
+  for i in reuse_from..<self.dxfs.length() {
+    if self.dxfs[i] == d {
+      return Some(i)
+    }
+  }
+  None
+}
+
+///|
+/// 条件付き書式の書式の番号。find_dxf で見つかればその番号、無ければ後ろに足す（保存は styles.xml の dxfs の
+/// 後ろに足し、元の dxf を書き換えない）。
+pub fn StyleTable::with_dxf(
+  self : StyleTable,
+  d : DiffFormat,
+  reuse_from~ : Int32,
+) -> Int32 {
+  match self.find_dxf(d, reuse_from~) {
+    Some(i) => i
+    None => {
+      self.dxfs.push(d)
+      self.dxfs.length() - 1
+    }
+  }
+}

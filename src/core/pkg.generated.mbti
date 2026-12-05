@@ -28,6 +28,8 @@ pub fn col_to_letters(Int32) -> String
 
 pub fn column_spans(Array[(Int32, Int32)], LineEdit) -> Array[ColumnSpan]
 
+pub let comparison_operators : Array[String]
+
 pub fn date_to_serial(Int32, Int32, Int32) -> Int32?
 
 pub fn days_in_month(Int32, Int32) -> Int32
@@ -147,6 +149,12 @@ pub(all) struct CfBar {
   priority : Int32
 }
 
+#derive(Eq, @debug.Debug)
+pub(all) struct CfEntry {
+  ranges : Array[Range]
+  rule : CfRule
+}
+
 pub(all) struct CfEvaluator {
   eval : (String, CellRef, CellRef) -> Result[Value, String]
 }
@@ -165,6 +173,8 @@ pub(all) enum CfKind {
   UniqueValues
   Unsupported(String)
 }
+pub fn CfKind::formulas(Self) -> Array[String]
+pub fn[E : Error] CfKind::map_formulas(Self, (String) -> String raise E) -> Self raise E
 
 #derive(Eq, @debug.Debug)
 pub(all) struct CfOutcome {
@@ -242,6 +252,10 @@ pub(all) enum Comparison {
   LessThan(String)
   LessThanOrEqual(String)
 }
+pub fn Comparison::formulas(Self) -> Array[String]
+pub fn[E : Error] Comparison::map_formulas(Self, (String) -> String raise E) -> Self raise E
+pub fn Comparison::of_operator(String, ArrayView[String]) -> Self?
+pub fn Comparison::operator(Self) -> String
 
 #derive(Eq, @debug.Debug)
 pub(all) struct ConditionalFormat {
@@ -467,6 +481,8 @@ pub(all) enum ModelError {
   SplitsArray(String, Range)
   UnreadableFormula(String, String)
   LastVisibleSheet(String)
+  OverlappingValidation(Range, Range)
+  NoRule(String)
 }
 
 pub struct NumFmt {
@@ -543,6 +559,7 @@ pub fn Sheet::apply_line_edit(Self, String, LineEdit, (String, String, Int32, In
 pub fn Sheet::auto_filter(Self) -> AutoFilter?
 pub fn Sheet::cell_count(Self) -> Int32
 pub fn Sheet::cells(Self) -> Iter[(CellRef, Cell)]
+pub fn Sheet::cf_rules(Self) -> Array[CfEntry]
 pub fn Sheet::column_info(Self, Int32) -> ColumnInfo?
 pub fn Sheet::column_width(Self, Int32) -> Double?
 pub fn Sheet::columns(Self) -> Array[ColumnInfo]
@@ -551,6 +568,7 @@ pub fn Sheet::custom_column_width(Self, Int32) -> Double?
 pub fn Sheet::custom_row_height(Self, Int32) -> Double?
 pub fn Sheet::default_col_width(Self) -> Double?
 pub fn Sheet::default_row_height(Self) -> Double
+pub fn Sheet::duplicate_cf_priorities(Self) -> Array[Int32]
 pub fn Sheet::freeze(Self) -> Freeze?
 pub fn Sheet::get(Self, CellRef) -> Cell?
 pub fn Sheet::kind(Self) -> SheetKind
@@ -558,8 +576,13 @@ pub fn Sheet::merge_at(Self, CellRef) -> Range?
 pub fn Sheet::merges(Self) -> Array[Range]
 pub fn Sheet::name(Self) -> String
 pub fn Sheet::new(String) -> Self
+pub fn Sheet::next_cf_priority(Self) -> Int32
+pub fn Sheet::put_cf_rule(Self, Int32?, CfEntry) -> Result[CfEntry?, ModelError]
+pub fn Sheet::put_validation(Self, Int32?, DataValidation) -> Result[DataValidation?, ModelError]
 pub fn Sheet::remove(Self, CellRef) -> Unit
+pub fn Sheet::remove_cf_rule(Self, Int32) -> Result[CfEntry, ModelError]
 pub fn Sheet::remove_merge(Self, Range) -> Unit
+pub fn Sheet::remove_validation(Self, Int32) -> Result[DataValidation, ModelError]
 pub fn Sheet::rewrite_formulas(Self, (String, String, Int32, Int32) -> String?) -> Result[Array[CellRef], ModelError]
 pub fn Sheet::row_cells(Self, Int32) -> Array[(Int32, Cell)]
 pub fn Sheet::row_height(Self, Int32) -> Double
@@ -620,6 +643,7 @@ pub struct StyleTable {
 pub fn StyleTable::colors(Self) -> ColorContext
 pub fn StyleTable::custom_num_fmts(Self) -> Array[(Int32, String)]
 pub fn StyleTable::derived_from(Self, Int32) -> Int32?
+pub fn StyleTable::find_dxf(Self, DiffFormat, reuse_from~ : Int32) -> Int32?
 pub fn StyleTable::font_derived_from(Self, Int32) -> Int32?
 pub fn StyleTable::in_table(Self, Int32) -> Int32
 pub fn StyleTable::locale(Self) -> Locale
@@ -630,6 +654,7 @@ pub fn StyleTable::set_colors(Self, ColorContext) -> Unit
 pub fn StyleTable::set_kin(Self, xfs~ : Array[Int32], fonts~ : Array[Int32]) -> Unit
 pub fn StyleTable::set_locale(Self, Locale) -> Unit
 pub fn StyleTable::set_num_fmt(Self, Int32, String) -> Unit
+pub fn StyleTable::with_dxf(Self, DiffFormat, reuse_from~ : Int32) -> Int32
 pub fn StyleTable::with_format(Self, Int32, FormatPatch) -> Result[Int32, NumFmtError]
 pub fn StyleTable::with_num_fmt(Self, Int32, Int32) -> Int32
 
@@ -656,6 +681,8 @@ pub(all) enum ValidationKind {
   TextLength(Comparison)
   Custom(String)
 }
+pub fn ValidationKind::formulas(Self) -> Array[String]
+pub fn[E : Error] ValidationKind::map_formulas(Self, (String) -> String raise E) -> Self raise E
 
 #derive(Eq, @debug.Debug)
 pub(all) struct ValidationMessage {

@@ -144,7 +144,7 @@ fn value_type(v : @core.Value) -> String {
 ///|
 /// セルの見え方の欄（value、text、text_error、formula、array、date）。read と diff の before/after が共有する。
 fn cell_fields(obj : Map[String, Json], v : @view.CellView) -> Unit {
-  obj["value"] = value_json(v.value)
+  obj["value"] = @view.value_json(v.value)
   obj["text"] = Json::string(v.text)
   if v.format_error is Some(e) {
     obj["text_error"] = Json::string(e)
@@ -191,17 +191,6 @@ fn view_error(e : @view.ViewError) -> UsageError {
     NoHeaderRow => UsageError("no header row: the range has no cell")
     BadHeaderRows(h) =>
       UsageError("bad header rows \{h.first + 1}:\{h.last + 1}")
-  }
-}
-
-///|
-fn value_json(v : @core.Value) -> Json {
-  match v {
-    Empty => Json::null()
-    Number(x) => Json::number(x)
-    Text(s) => Json::string(s)
-    Bool(b) => Json::boolean(b)
-    Error(e) => Json::string(e.to_excel())
   }
 }
 
@@ -432,25 +421,7 @@ fn cf_json(
 }
 
 ///|
-fn comparison_json(obj : Map[String, Json], c : @core.Comparison) -> Unit {
-  let (op, fs) = match c {
-    Between(a, b) => ("between", [a, b])
-    NotBetween(a, b) => ("notBetween", [a, b])
-    Equal(a) => ("equal", [a])
-    NotEqual(a) => ("notEqual", [a])
-    GreaterThan(a) => ("greaterThan", [a])
-    GreaterThanOrEqual(a) => ("greaterThanOrEqual", [a])
-    LessThan(a) => ("lessThan", [a])
-    LessThanOrEqual(a) => ("lessThanOrEqual", [a])
-  }
-  obj["operator"] = Json::string(op)
-  obj["formulas"] = Json::array(
-    fs.map(f => Json::string(@view.display_formula(f))),
-  )
-}
-
-///|
-/// `xcel validations` の出力。
+/// `xcel validations` の出力。各規則は @view.validation_json の形（書く形と同じ）。
 fn validations_json(
   book : @xlsx.Book,
   sheet_name : String?,
@@ -458,69 +429,28 @@ fn validations_json(
 ) -> Json raise UsageError {
   let sheet = sheet_of(book, sheet_name)
   let rules = sheet.validations()
-  let ev = if rules.length() > 0 {
-    Some(recalculated(book, now).validation_evaluator(sheet.name()))
+  let out = if rules.length() > 0 {
+    let ev = recalculated(book, now).validation_evaluator(sheet.name())
+    rules.mapi((i, v) => @view.validation_json(v, i, ev~))
   } else {
-    None
+    []
   }
-  let out = rules.map(v => {
-    let obj : Map[String, Json] = {
-      "ranges": Json::array(v.ranges.map(r => Json::string(r.to_a1()))),
-    }
-    match v.kind {
-      AnyValue => obj["type"] = Json::string("any")
-      List(src) => {
-        obj["type"] = Json::string("list")
-        obj["source"] = Json::string(@view.display_formula(src))
-      }
-      Whole(c) => {
-        obj["type"] = Json::string("whole")
-        comparison_json(obj, c)
-      }
-      Decimal(c) => {
-        obj["type"] = Json::string("decimal")
-        comparison_json(obj, c)
-      }
-      Date(c) => {
-        obj["type"] = Json::string("date")
-        comparison_json(obj, c)
-      }
-      Time(c) => {
-        obj["type"] = Json::string("time")
-        comparison_json(obj, c)
-      }
-      TextLength(c) => {
-        obj["type"] = Json::string("text_length")
-        comparison_json(obj, c)
-      }
-      Custom(f) => {
-        obj["type"] = Json::string("custom")
-        obj["formula"] = Json::string(@view.display_formula(f))
-      }
-    }
-    if ev is Some(ev) {
-      match v.choices(ev) {
-        Some(Ok(values)) => obj["choices"] = Json::array(values.map(value_json))
-        Some(Err(reason)) => obj["choices_error"] = Json::string(reason)
-        None => ()
-      }
-    }
-    obj["allow_blank"] = Json::boolean(v.allow_blank)
-    if v.prompt is Some(m) {
-      obj["prompt"] = {
-        "title": Json::string(m.title),
-        "text": Json::string(m.text),
-      }
-    }
-    if v.error is Some(m) {
-      obj["error"] = {
-        "title": Json::string(m.title),
-        "text": Json::string(m.text),
-      }
-    }
-    Json::object(obj)
-  })
   { "sheet": Json::string(sheet.name()), "rules": Json::array(out) }
+}
+
+///|
+/// `xcel cf --rules` の出力。各規則は @view.cf_rule_json の形（書く形と同じ）で、priority の順。
+fn cf_rules_json(book : @xlsx.Book, sheet_name : String?) -> Json raise {
+  let sheet = sheet_of(book, sheet_name)
+  // 拡張の部品が読めないのはブックの誤りで、ブックを開けないときと同じに返す
+  let x14 = book.rule_extensions(sheet.name())
+  {
+    "sheet": Json::string(sheet.name()),
+    "x14": Json::boolean(x14),
+    "rules": Json::array(
+      sheet.cf_rules().map(e => @view.cf_rule_json(e, book.workbook.styles)),
+    ),
+  }
 }
 
 ///|

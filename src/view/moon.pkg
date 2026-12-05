@@ -7,4 +7,6 @@ import {
 import {
   "moonbitlang/core/random",
   "moonbitlang/core/json",
+  "pomesaka/xcel/src/xlsx",
+  "pomesaka/xcel/src/testbook",
 } for "test"

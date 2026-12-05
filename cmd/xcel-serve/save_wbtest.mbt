@@ -181,3 +181,45 @@ test "set: styles.xml の無いブックでは日付の形式を当てず、保�
   assert_eq(s.book.styles.cell_formats.length(), 1)
   assert_true(save_bytes(s) is Ok(_))
 }
+
+///|
+test "set: 打った式はファイルの綴りで持って保存し、見せるときは接頭辞を外す" {
+  let (s, _) = file_state("<row r=\"1\"><c r=\"A1\"><v>1</v></c></row>")
+  let e = Edits::new()
+  // (セル, 打った式, ファイルの綴り, 見せる綴り)
+  let cases = [
+    (
+      "B1", "textjoin(\",\", TRUE, A1:A1)", "_xlfn.TEXTJOIN(\",\",TRUE,A1:A1)", "TEXTJOIN(\",\",TRUE,A1:A1)",
+    ),
+    ("D1", "SEQUENCE(2)", "_xlfn.SEQUENCE(2)", "SEQUENCE(2)"),
+    ("E1", "SUM(D1#)", "SUM(_xlfn.ANCHORARRAY(D1))", "SUM(ANCHORARRAY(D1))"),
+    (
+      "F1", "SORT(D1:D2,1,-1)", "_xlfn._xlws.SORT(D1:D2,1,-1)", "SORT(D1:D2,1,-1)",
+    ),
+    ("G1", "LET(x,A1,x+1)", "_xlfn.LET(_xlpm.x,A1,_xlpm.x+1)", "LET(x,A1,x+1)"),
+    ("H1", "SUM( A1 , 2 )", "SUM(A1,2)", "SUM(A1,2)"),
+  ]
+  for c in cases {
+    let body : Json = {
+      "sheet": "S",
+      "cells": [{ "at": Json::string(c.0), "formula": Json::string(c.1) }],
+    }
+    let (status, reply, _) = handle_set(s, e, body.stringify())
+    assert_eq(status, 200, msg=c.1)
+    let after = get(reply, "written").stringify()
+    assert_true(
+      after.contains(Json::string(c.3).stringify()),
+      msg="\{c.1}: \{after}",
+    )
+  }
+  let book = @xlsx.Book::open(saved_bytes(s)) catch { e => abort("\{e}") }
+  let sheet = book.workbook.sheet_at(0).unwrap()
+  for c in cases {
+    let text = match sheet.get(@core.CellRef::parse(c.0).unwrap()) {
+      Some({ formula: Some(f), .. }) => f.text
+      _ => ""
+    }
+    assert_eq(text, c.2, msg=c.1)
+  }
+  assert_eq(cell_value(saved_bytes(s), "E1"), Number(3.0))
+}

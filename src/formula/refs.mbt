@@ -22,6 +22,10 @@ fn Expr::each_node(self : Expr, f : (Expr) -> Unit) -> Unit {
   f(self)
   match self {
     Call(_, args) => args.each(a => a.each_node(f))
+    Apply(callee, args) => {
+      callee.each_node(f)
+      args.each(a => a.each_node(f))
+    }
     Unary(_, x) | Percent(x) | Paren(x) => x.each_node(f)
     Binary(_, l, r) => {
       l.each_node(f)
@@ -87,6 +91,10 @@ fn Expr::each_value_node(self : Expr, f : (Expr) -> Unit) -> Unit {
         }
         a.each_value_node(f)
       }
+    Apply(callee, args) => {
+      callee.each_value_node(f)
+      args.each(a => a.each_value_node(f))
+    }
     Unary(_, x) | Percent(x) | Paren(x) => x.each_value_node(f)
     Binary(_, l, r) => {
       l.each_value_node(f)
@@ -169,10 +177,11 @@ fn area_bounds(area : AreaRef) -> (@core.CellRef, @core.CellRef) {
 }
 
 ///|
-/// 式が使う定義された名前（出た順、重複なし、書かれた綴りのまま）。
+/// 式が使う定義された名前（出た順、重複なし、書かれた綴りのまま）。LET と LAMBDA が束縛した名前は入らない。
+/// 名前で呼ぶ関数（名前の管理に置いた LAMBDA の `F(3)`）は入らない。それは unimplemented_functions に入る。
 pub fn Expr::defined_names(self : Expr) -> Array[String] {
   let out : Array[String] = []
-  self.each_node(e => if e is Name(n) && !out.contains(n) { out.push(n) })
+  self.each_free_name([], n => if !out.contains(n) { out.push(n) })
   out
 }
 

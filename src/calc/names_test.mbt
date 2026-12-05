@@ -18,3 +18,61 @@ test "定義された名前は大文字小文字を区別せず、シートに�
     assert_eq(value(book, at), want, msg=f + " @" + at)
   }
 }
+
+///|
+test "LET の名前は定義された名前の依存にならず、値の式が読むセルを書けば計算し直す" {
+  // x は B1 を読む定義された名前。LET の x はそれを隠すので、B1 を書いても A2 は計算し直さない
+  let book = book_of([("A1", V(n(2.0))), ("B1", V(n(5.0)))], names=[
+    ("x", None, "Sheet1!$B$1"),
+  ])
+  let calc = @calc.Calc::new(book, today=0)
+  set_formula(calc, "A2", "LET(x,A1,y,x*10,y+x)") |> ignore
+  set_formula(calc, "A3", "LET(a,1,a)+x") |> ignore
+  assert_eq(value(book, "A2"), n(22.0))
+  assert_eq(value(book, "A3"), n(6.0))
+  let r = set_value(calc, "A1", n(3.0))
+  assert_eq(value(book, "A2"), n(33.0))
+  assert_eq(r.changed, keys(["A2"]))
+  let r = set_value(calc, "B1", n(7.0))
+  assert_eq(value(book, "A3"), n(8.0))
+  assert_eq(r.changed, keys(["A3"]))
+}
+
+///|
+test "名前の LAMBDA を呼ぶ式は計算し、本体が読むセルを書けば計算し直す。名前の式が読めないか未実装の関数を使えば計算しない" {
+  let book = book_of(
+    [
+      ("A1", V(n(104.0))),
+      ("B1", V(n(5.0))),
+      ("C1", F("TOCELSIUS(A1)", n(0.0))),
+      ("C2", F("ADDB(1)", n(0.0))),
+      ("C3", F("BROKEN(1)", n(7.0))),
+      ("C4", F("WEB(1)", n(8.0))),
+      ("C5", F("LET(f,LAMBDA(x,x*2),f(A1))", n(0.0))),
+    ],
+    names=[
+      ("TOCELSIUS", None, "_xlfn.LAMBDA(_xlpm.temp,(5/9)*(_xlpm.Temp-32))"),
+      ("ADDB", None, "LAMBDA(x,x+Sheet1!$B$1)"),
+      ("BROKEN", None, "LAMBDA(x,"),
+      ("WEB", None, "LAMBDA(x,WEBSERVICE(x))"),
+    ],
+  )
+  let calc = @calc.Calc::new(book, today=0)
+  let r = calc.recalc_all()
+  assert_eq(value(book, "C1"), n(40.0))
+  assert_eq(value(book, "C2"), n(6.0))
+  assert_eq(value(book, "C5"), n(208.0))
+  // 読めない名前は呼ぶ名前のまま、名前の中の未実装の関数はその名前で知らせ、保存された値を残す
+  assert_eq(r.skipped, [
+    (key("C3"), Unimplemented(["BROKEN"])),
+    (key("C4"), Unimplemented(["WEBSERVICE"])),
+  ])
+  assert_eq(value(book, "C3"), n(7.0))
+  // 本体が読むセルを書けば、名前を呼ぶ式も計算し直す
+  let r = set_value(calc, "B1", n(10.0))
+  assert_eq(value(book, "C2"), n(11.0))
+  assert_eq(r.changed, keys(["C2"]))
+  let r = set_value(calc, "A1", n(32.0))
+  assert_eq(value(book, "C1"), n(0.0))
+  assert_eq(r.changed, keys(["C1", "C5"]))
+}
