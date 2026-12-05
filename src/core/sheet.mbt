@@ -19,13 +19,37 @@ pub(all) enum ModelError {
 }
 
 ///|
+/// 式の種類。
+#derive(Eq, Debug)
+pub(all) enum FormulaKind {
+  Normal
+  /// 配列数式（xlsx の `t="array"` と ref）。式は範囲の左上のセルだけが持ち、範囲のほかのセルは
+  /// 計算した値だけを持つ。再計算は、この範囲に結果を広げる。
+  Array(Range)
+}
+
+///|
+/// セルの式。共有の式のまとまり（xlsx の si と ref）は書き方の都合なので持たない。
+#derive(Eq, Debug)
+pub(all) struct Formula {
+  /// `=` を付けない式。
+  text : String
+  kind : FormulaKind
+}
+
+///|
+pub fn Formula::normal(text : String) -> Formula {
+  { text, kind: Normal, }
+}
+
+///|
 /// セル。値と式と書式の番号。値も式も無く書式だけ持つセルもある（ガントの塗りの枠など）。
 #derive(Eq, Debug)
 pub(all) struct Cell {
   /// 式があれば、最後に計算した値（xlsx の `<v>`）。
   value : Value
-  /// `=` を付けない式。共有の式は、読む側がセルごとの式に展開して入れる。
-  formula : String?
+  /// 式。共有の式は、読む側がセルごとの式に展開して入れる。
+  formula : Formula?
   /// StyleTable::cell_formats の番号。0 は既定の書式。
   style : Int32
 }

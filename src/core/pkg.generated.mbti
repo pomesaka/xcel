@@ -55,7 +55,7 @@ pub(all) struct AutoFilter {
 #derive(Eq, @debug.Debug)
 pub(all) struct Cell {
   value : Value
-  formula : String?
+  formula : Formula?
   style : Int32
 }
 pub fn Cell::of_value(Value) -> Self
@@ -268,6 +268,19 @@ pub(all) struct Font {
   color : Color?
 }
 pub fn Font::default() -> Self
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Formula {
+  text : String
+  kind : FormulaKind
+}
+pub fn Formula::normal(String) -> Self
+
+#derive(Eq, @debug.Debug)
+pub(all) enum FormulaKind {
+  Normal
+  Array(Range)
+}
 
 #derive(Eq, @debug.Debug)
 pub(all) struct Freeze {

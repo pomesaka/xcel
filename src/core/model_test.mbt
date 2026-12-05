@@ -356,3 +356,17 @@ test "条件付き書式と入力規則の範囲を確かめる" {
   assert_eq(s.conditional_formats().length(), 1)
   assert_eq(s.validations().length(), 1)
 }
+
+///|
+test "式を種類と一緒に持つ" {
+  let s = @core.Sheet::new("S")
+  let cases : Array[(String, @core.Formula)] = [
+    ("A1", @core.Formula::normal("B1+1")),
+    ("C1", { text: "TRANSPOSE(A1:A3)", kind: Array(rng("C1:E1")), }),
+  ]
+  for case in cases {
+    let (a1, f) = case
+    let _ = s.set(at(a1), { value: Number(1.0), formula: Some(f), style: 0, })
+    assert_eq(s.get(at(a1)).map(fn(c) { c.formula }), Some(Some(f)))
+  }
+}
