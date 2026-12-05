@@ -23,6 +23,8 @@ mise を有効にしていないシェルでは、`mise exec -- moon …`の形�
 | パッケージ | 持つもの |
 |---|---|
 | `cmd/xcel` | CLI。引数の解釈、ファイルの読み書き、JSONの出力。native |
+| `cmd/xcel-serve` | ローカルのHTTPサーバー。画面のjs、シートのJSON、SSEの変更の口。トークンは`~/.cache/xcel/token`。native |
+| `web/` | ブラウザの画面。canvasに見える範囲だけを描く格子。DOMはextern "js"の薄い束縛で触る。js |
 | `cmd/calc-bench` | 手元の計測。合成のブックで再計算の時間を測る。native |
 | `cmd/xml-roundtrip` | 手元の確かめ。xlsxのXMLの部品を全部往復させ、元と比べる。native |
 | `src/view` | 人の見方で読む形（`table`、`diff`、`dump`、セルの表示）。CLIとサーバーが共有する。依存はcoreだけ |
