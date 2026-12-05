@@ -4,6 +4,8 @@
 
 ///|
 /// 帯の 1 つの操作。
+// derive はテストの assert_eq だけが使う（本体のビルドでは使わないと出る）
+#warnings("-unused_value")
 #derive(Eq, Debug)
 priv enum FormatAction {
   /// 太字を切り替える（⌘B）。打つ先のセルが太字なら外し、そうでなければ付ける（Excel と同じ）
@@ -30,6 +32,8 @@ fn FormatAction::parse(kind : String, arg : String) -> FormatAction? {
 
 ///|
 /// 打つ先のセルの書式。GET /api/cell の format（@view.CellFormatView::to_json）を読んだもの。
+// derive はテストの assert_eq だけが使う（本体のビルドでは使わないと出る）
+#warnings("-unused_value")
 #derive(Eq, Debug)
 priv struct FormatState {
   bold : Bool
@@ -227,7 +231,7 @@ fn format_selection(app : App, action : FormatAction) -> Unit {
 /// 0 以上の数を、3 桁ごとに , で区切る（65,536）。断りの文で、桁の多い数を読み違えないように。
 fn group_digits(n : Int32) -> String {
   let s = n.to_string()
-  let b = StringBuilder::new()
+  let b = StringBuilder()
   for i, ch in s {
     if i > 0 && (s.length() - i) % 3 == 0 {
       b.write_char(',')

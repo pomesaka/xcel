@@ -4,6 +4,8 @@
 
 ///|
 /// 一覧と格子の印で見せる、コメントの状態。
+// derive はテストの assert_eq だけが使う（本体のビルドでは使わないと出る）
+#warnings("-unused_value")
 #derive(Eq, Debug)
 priv enum CommentStatus {
   /// 送ったのに届け先（Claude Code のセッション）が無かった。送り直す

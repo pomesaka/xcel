@@ -87,7 +87,11 @@ test "hit_index: 見出しの上は None、固定した部分はスクロール�
     (0, 0.0, 500.0, Some(4)),
   ]
   for c in cases {
-    assert_eq(hit_index(axis, c.0, 10.0, c.1, c.2), c.3, msg="\{c}")
+    assert_eq(
+      hit_index(axis, c.0, 10.0, c.1, c.2),
+      c.3,
+      msg=@debug.to_string(c),
+    )
   }
 }
 
@@ -104,7 +108,11 @@ test "scroll_to_show: 見えていれば動かさず、外なら最小限だけ�
     (1, 25.0, 0.0),
   ]
   for c in cases {
-    assert_eq(scroll_to_show(axis, 1, c.0, 30.0, c.1), c.2, msg="\{c}")
+    assert_eq(
+      scroll_to_show(axis, 1, c.0, 30.0, c.1),
+      c.2,
+      msg=@debug.to_string(c),
+    )
   }
 }
 

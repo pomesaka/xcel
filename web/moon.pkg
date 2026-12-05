@@ -9,6 +9,7 @@ import {
 
 import {
   "moonbitlang/core/random",
+  "moonbitlang/core/debug",
 } for "wbtest"
 
 supported_targets = "+js"

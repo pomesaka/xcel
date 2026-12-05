@@ -541,6 +541,8 @@ fn on_input(app : App, from_bar : Bool) -> Unit {
 
 ///|
 /// 格子の押し方。
+// derive はテストの assert_eq だけが使う（本体のビルドでは使わないと出る）
+#warnings("-unused_value")
 #derive(Eq, Debug)
 priv enum PointerKind {
   Press

@@ -4,6 +4,8 @@
 
 ///|
 /// パネルに出しているもの。
+// derive はテストの assert_eq だけが使う（本体のビルドでは使わないと出る）
+#warnings("-unused_value")
 #derive(Eq, Debug)
 priv enum PanelView {
   /// コメントの一覧
@@ -16,6 +18,8 @@ priv enum PanelView {
 
 ///|
 /// コメントの全部を読んだか。
+// derive はテストの assert_eq だけが使う（本体のビルドでは使わないと出る）
+#warnings("-unused_value")
 #derive(Eq, Debug)
 priv enum CommentsLoad {
   Loading
@@ -26,6 +30,8 @@ priv enum CommentsLoad {
 
 ///|
 /// 送っている途中の書き込み。同時には 1 つだけ送る（二度押しで同じ文を 2 回送らない）。
+// derive はテストの assert_eq だけが使う（本体のビルドでは使わないと出る）
+#warnings("-unused_value")
 #derive(Eq, Debug)
 priv enum Sending {
   NewComment
@@ -293,6 +299,8 @@ fn thread_model(c : @comment.Comment, today : String) -> Json {
 
 ///|
 /// パネルの DOM から届く操作。dom_comments.mbt の setup_comment_panel の kind と arg を、境界で読む。
+// derive はテストの assert_eq だけが使う（本体のビルドでは使わないと出る）
+#warnings("-unused_value")
 #derive(Eq, Debug)
 priv enum CommentAction {
   Toggle

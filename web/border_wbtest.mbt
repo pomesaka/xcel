@@ -63,11 +63,7 @@ test "border_segments: 辺の位置、外隣のセル、結合の中と非表示
       "見た目ごとに分ける",
       [
         (0, 0, { ..all, right: None, bottom: None, left: None, }),
-        (
-          0,
-          1,
-          { ..all, top: Some(red), right: None, bottom: None, left: None, },
-        ),
+        (0, 1, { top: Some(red), right: None, bottom: None, left: None, }),
       ],
       [],
       (0, 4, 0, 4),

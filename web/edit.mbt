@@ -4,6 +4,8 @@
 
 ///|
 /// キーを押したときの動き。
+// derive はテストの assert_eq だけが使う（本体のビルドでは使わないと出る）
+#warnings("-unused_value")
 #derive(Eq, Debug)
 priv enum KeyAction {
   /// 選んだセルを動かす（行, 列）。範囲は選んだセル 1 つに縮める。
@@ -223,6 +225,8 @@ fn scroll_to_show(
 
 ///|
 /// 書式を変えた 1 つのセル。before と after は書式の番号（POST /api/format の返事の style_before と style_after）。
+// derive はテストの assert_eq だけが使う（本体のビルドでは使わないと出る）
+#warnings("-unused_value")
 #derive(Eq, Debug)
 priv struct Restyled {
   at : @core.CellRef
@@ -441,7 +445,7 @@ fn History::shift_lines(
     }
   }
   // 編集したシートのセルの番地をずらす。消えた行か列なら None
-  let move = fn(home : String, at : @core.CellRef) -> @core.CellRef? {
+  let shifted = fn(home : String, at : @core.CellRef) -> @core.CellRef? {
     if home == sheet {
       shift_cell(edit, at)
     } else {
@@ -455,7 +459,7 @@ fn History::shift_lines(
         Write(sheet=home, written~) => {
           let moved = []
           for w in written {
-            guard move(home, w.at) is Some(at) else { break }
+            guard shifted(home, w.at) is Some(at) else { break }
             moved.push({
               ..w,
               at,
@@ -470,7 +474,7 @@ fn History::shift_lines(
         Format(sheet=home, restyled~) => {
           let moved = []
           for r in restyled {
-            guard move(home, r.at) is Some(at) else { break }
+            guard shifted(home, r.at) is Some(at) else { break }
             moved.push({ ..r, at, })
           }
           if moved.length() == restyled.length() {
