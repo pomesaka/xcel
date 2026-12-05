@@ -270,7 +270,7 @@ pub(all) struct StyleRestore {
 #derive(Eq, @debug.Debug)
 pub(all) enum StyleWrite {
   Typed(Int32)
-  Restore(Int32)
+  Restore(to~ : Int32, expect~ : Int32)
 }
 
 #derive(Eq, @debug.Debug)
@@ -311,6 +311,7 @@ pub(all) struct Written {
   before : Entry
   after : Entry
   style_before : Int32?
+  style_after : Int32?
 }
 pub fn Written::to_json(Self) -> @json.Json
 

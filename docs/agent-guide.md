@@ -152,7 +152,7 @@ xcel table plan.xlsx --sheet WBS --header-rows 3 --range A3:F40 --as xwb \
 - 1 つ以上書いた要求のたびに、ブックの版 `version` が 1 増える
 - サーバーが断った返事（シートが無い、式が読めない、保存できない）は、ほかのコマンドの誤りと同じく、終了コード 1 と標準エラーの `{"error"}`。`skipped` で終了コード 1 になるときは、返事を標準出力に出す
 - 日付は、サーバーが開いたブックの基準（1900 年か 1904 年）のシリアル値にして書く
-- `style_before` は、書き込みでセルの書式を変えたとき（標準のセルに日付を打った）だけ付く、書く前の書式の番号。画面の元に戻すは、これで書式も戻す
+- `style_before` と `style_after` は、書き込みでセルの書式を変えたとき（標準のセルに日付を打った）だけ付く、書く前と書いた後の書式の番号。画面の元に戻すは、本文の `"style": style_before, "style_expect": style_after` で書式も戻す。今の書式が `style_expect` と違えば（書いた後に `xcel format` などで替わった）、値も書式も戻さず `skipped` の `why` を `changed` にし、今の書式を `style_now` に入れる
 
 ## 書式を変える
 
@@ -162,7 +162,7 @@ xcel table plan.xlsx --sheet WBS --header-rows 3 --range A3:F40 --as xwb \
 - 範囲の空のセルも、書式だけのセルにする。範囲は 65,536 セルまで
 - 返事は `{"version", "sheet", "range", "formatted": [{"at", "style_before", "style_after"}], "skipped": [], "cells": [{"at", "text"}]}`。`formatted`は書式が変わったセル、`cells`は表示の形式が変わって表示の文字が変わった、値のあるセル。何も変わらなければ版は上がらない
 - 書式の変更は`xcel changes`（人の変更の記録）に入らない
-- styles.xml の無いブックは断る。保存は、足した書式、フォント、塗り、表示の形式を styles.xml の後ろに足し、元の項目は書き換えない
+- styles.xml の無いブックは断る。保存は、足した書式、フォント、塗り、表示の形式を styles.xml の後ろに足し、元の項目は書き換えない。ブックに同じ中身の書式（前の保存で足したものも）があればそれを使うので、開き直して同じ書式を当てても styles.xml は増えない
 - HTTP の`POST /api/format`は、同じ本文（`{"sheet", "range", "num_fmt"?, "bold"?, "fill"?, "align"?, "base"?}`）を受ける。元に戻すは`{"sheet", "restore": [{"at", "style": style_before, "expect": style_after}]}`で、今の書式の番号が`expect`と違うセルは戻さず`skipped`（`{"at", "why": "changed", "now"}`）に入れる
 
 ## 行と列の挿入と削除

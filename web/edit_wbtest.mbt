@@ -154,6 +154,7 @@ test "History: 新しく書くとやり直しの列を消し、やり直しで�
             before: Value(Empty),
             after: Value(Empty),
             style_before: None,
+            style_after: None,
           },
         ],
       } : Step)
@@ -212,6 +213,7 @@ fn step_at(sheet : String, rows : Array[Int32]) -> Step {
       before: Value(Empty),
       after: Value(Empty),
       style_before: None,
+      style_after: None,
     }),
   }
 }
@@ -285,7 +287,13 @@ test "History::shift_lines: 戻す中身の式の参照も書き換える。ほ�
     before : @view.Entry,
     after : @view.Entry,
   ) -> @view.Written {
-    { at: { row, col: 0, }, before, after, style_before: None, }
+    {
+      at: { row, col: 0, },
+      before,
+      after,
+      style_before: None,
+      style_after: None,
+    }
   }
   let h : History = {
     undo: [
@@ -333,6 +341,7 @@ test "History::shift_lines: 列の編集は列をずらし、消えた列を書�
       before: Formula("A1"),
       after: Value(Empty),
       style_before: None,
+      style_after: None,
     }
   }
   let h : History = {

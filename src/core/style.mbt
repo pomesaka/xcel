@@ -183,6 +183,12 @@ pub struct StyleTable {
   priv derived : Map[Int32, Int32]
   /// with_format で足したフォントの番号から、元にしたフォントの番号へ。保存は元の `<font>` を写して太字だけを替える
   priv derived_fonts : Map[Int32, Int32]
+  /// 読んだ xf ごとの組の番号。モデルが持たない部分（保護、縦の揃え、折り返し）が同じ xf は同じ組。
+  /// 足す前に、同じ組の中に同じ中身の xf があればそれを使う（開き直すたびに同じ xf を足して styles.xml が膨らまないため）。
+  /// 読み込む側（xlsx）が set_kin で入れる。空なら、どの xf も自分だけの組
+  priv mut xf_kin : Array[Int32]
+  /// 読んだフォントごとの組の番号。太字のほか（大きさ、名前、下線など）が同じフォントは同じ組
+  priv mut font_kin : Array[Int32]
   /// 色を #RRGGBB に直す表。theme1.xml の clrScheme と styles.xml の indexedColors の写し。
   priv mut colors : ColorContext
 }
@@ -201,6 +207,8 @@ pub fn StyleTable::new() -> StyleTable {
     parsed: Map([]),
     derived: Map([]),
     derived_fonts: Map([]),
+    xf_kin: [],
+    font_kin: [],
     colors: { theme: [], indexed: None, },
   }
 }
@@ -316,15 +324,12 @@ pub(all) struct FormatPatch {
 ///|
 /// 書式 style の、patch に書いた項目だけを替えた書式の番号。何も変わらなければ style（表に無ければ 0）を返す。
 /// - 表示の形式は、言語に依らない組み込みの番号か numFmts に同じ文字があればその番号、無ければ 164 以上の空いた番号に足す
-/// - 太字は、元のフォントを写して太字だけ替えたフォントを足す。フォントの大きさと名前をモデルが持たないので、読んだ表の中から探さない
+/// - 太字は、読んだフォントのうち同じ組（set_kin）で同じ中身のものがあればそれ、無ければ元のフォントを写して太字だけ替えたフォントを足す
 /// - 塗りは、同じ値の塗りが表にあればそれを使い、無ければ足す
-/// - 書式は、同じ元から同じ結果を前に足していればその番号を使い、無ければ足す（with_num_fmt と同じ）
+/// - 書式は、読んだ書式のうち元と同じ組で同じ中身のもの、同じ元から前に足したものの順に探し、無ければ足す（with_num_fmt と同じ）
 ///
 /// 表示の形式の文字が読めなければ Err（何も足さない）。
 ///
-/// FIXME: 使い回すのは、開いてから足した書式とフォントの間だけ。開き直すと、前の保存で足したものと同じ書式とフォントを
-/// また足すので、書式を当てて保存するたびに styles.xml が少しずつ膨らむ（モデルがフォントの大きさや xf の保護を持たず、
-/// 読んだ表の中の同じものを見分けられないため）
 pub fn StyleTable::with_format(
   self : StyleTable,
   style : Int32,
@@ -359,11 +364,7 @@ pub fn StyleTable::with_format(
   if next == cur {
     return Ok(cur_style)
   }
-  let base = self.base_of(cur_style)
-  if next == self.cell_formats[base] {
-    return Ok(base)
-  }
-  Ok(self.add_derived(base, next))
+  Ok(self.add_derived(self.base_of(cur_style), next))
 }
 
 ///|
@@ -384,12 +385,38 @@ fn StyleTable::base_of(self : StyleTable, style : Int32) -> Int32 {
 }
 
 ///|
-/// base を元にした書式 f の番号。同じ元から同じ書式を前に足していればそれを返し、無ければ後ろに足す。
+/// 読んだ xf と読んだフォントの組の番号を入れる。xfs と fonts は、読んだ順の各項目の組の番号（同じ番号は同じ組）。
+pub fn StyleTable::set_kin(
+  self : StyleTable,
+  xfs~ : Array[Int32],
+  fonts~ : Array[Int32],
+) -> Unit {
+  self.xf_kin = xfs
+  self.font_kin = fonts
+}
+
+///|
+/// 読んだ項目 a と b が同じ組か。組の番号の無い項目は、自分だけの組。
+fn same_kin(kin : Array[Int32], a : Int32, b : Int32) -> Bool {
+  match (kin.get(a), kin.get(b)) {
+    (Some(x), Some(y)) => x == y
+    _ => a == b
+  }
+}
+
+///|
+/// base を元にした書式 f の番号。読んだ書式のうち base と同じ組で f と同じもの、同じ元から前に足したものの順に探し、
+/// 無ければ後ろに足す。
 fn StyleTable::add_derived(
   self : StyleTable,
   base : Int32,
   f : CellFormat,
 ) -> Int32 {
+  for i, g in self.cell_formats {
+    if g == f && !self.derived.contains(i) && same_kin(self.xf_kin, i, base) {
+      return i
+    }
+  }
   for i, b in self.derived {
     if b == base && self.cell_formats[i] == f {
       return i
@@ -440,8 +467,12 @@ fn StyleTable::font_with_bold(
   }
   let base = self.derived_fonts.get(id).unwrap_or(id)
   let f = { ..self.fonts[id], bold, }
-  if self.fonts[base] == f {
-    return base
+  for i, g in self.fonts {
+    if g == f &&
+      !self.derived_fonts.contains(i) &&
+      same_kin(self.font_kin, i, base) {
+      return i
+    }
   }
   for i, b in self.derived_fonts {
     if b == base && self.fonts[i] == f {

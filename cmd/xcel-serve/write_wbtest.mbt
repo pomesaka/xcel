@@ -430,7 +430,7 @@ test "set: 標準のセルにだけ打った形の形式を当て、元に戻す
   assert_eq(s.book.styles.cell_formats[derived].num_fmt_id, 14)
   assert_eq(
     get(reply, "written").stringify(),
-    "[{\"at\":\"D1\",\"before\":{\"value\":null},\"after\":{\"value\":46441},\"style_before\":0}]",
+    "[{\"at\":\"D1\",\"before\":{\"value\":null},\"after\":{\"value\":46441},\"style_before\":0,\"style_after\":\{derived}}]",
   )
   assert_eq(shown(s, "Zeta", "D1"), "2/23/2027")
   // 同じ形式をもう一度当てても、書式は増えない
@@ -448,10 +448,33 @@ test "set: 標準のセルにだけ打った形の形式を当て、元に戻す
 }
 
 ///|
+test "set: 書いた後に書式が替わったセルは、元に戻すで値も書式も戻さない" {
+  let s = write_state()
+  let e = Edits::new()
+  let (_, reply, _) = send(
+    s, e, "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"D1\",\"value\":46441,\"num_fmt\":14}],\"client\":\"c1\"}",
+  )
+  // 間にエージェントが同じセルを太字にした
+  assert_eq(
+    handle_format(s, e, "{\"sheet\":\"Zeta\",\"range\":\"D1\",\"bold\":true}").0,
+    200,
+  )
+  let bold = style_at(s, "D1").unwrap()
+  let (status, back, changed) = send(s, e, revert_body(reply, "c1"))
+  assert_eq((status, changed), (200, false))
+  assert_eq(
+    get(back, "skipped").stringify(),
+    "[{\"at\":\"D1\",\"why\":\"changed\",\"now\":{\"value\":46441},\"style_now\":\{bold}}]",
+  )
+  assert_eq(style_at(s, "D1"), Some(bold))
+  assert_eq(entry_at(s, "Zeta", "D1"), Value(Number(46441.0)))
+}
+
+///|
 test "set: 書式の表に無い style と、無い表示の形式の num_fmt は書かず、invalid で返す" {
   // (書式の欄, 断るか)
   let cases : Array[(String, Bool)] = [
-    ("\"style\":99", true),
+    ("\"style\":99,\"style_expect\":0", true),
     ("\"num_fmt\":9999", true),
     ("\"num_fmt\":14", false),
   ]
