@@ -20,7 +20,7 @@ pub struct Book {
   // private fields
 }
 pub fn Book::open(BytesView) -> Self raise XlsxError
-pub fn Book::save(Self) -> Bytes raise XlsxError
+pub fn Book::save(Self, full_calc_on_load? : Bool) -> Bytes raise XlsxError
 pub fn Book::shared_formula(Self, Int32, @core.CellRef) -> SharedFormula?
 pub fn Book::warnings(Self) -> Array[String]
 

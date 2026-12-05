@@ -149,14 +149,14 @@ pub fn Quote::to_char(self : Quote) -> Char {
 /// 意味の文字列を、文字データとして書ける形にする。`&`、`<`、`>` を参照にし、`\r` を `&#13;` にする。
 /// `>` は、文字データに `]]>` を作らないために参照にする。
 /// XML 1.0 で書けない文字は参照にもできないので、XmlError。
-fn escape_text(value : StringView) -> String raise XmlError {
+pub fn escape_text(value : StringView) -> String raise XmlError {
   escape(value, None)
 }
 
 ///|
 /// 意味の文字列を、`quote` で囲む属性の値として書ける形にする。
 /// 読み戻したときに値が変わらないように、タブと改行も参照にする。
-fn escape_attr(value : StringView, quote : Quote) -> String raise XmlError {
+pub fn escape_attr(value : StringView, quote : Quote) -> String raise XmlError {
   escape(value, Some(quote))
 }
 

@@ -8,6 +8,10 @@ import {
 // Values
 pub fn decode_utf8(BytesView) -> (Bool, String) raise XmlError
 
+pub fn escape_attr(StringView, Quote) -> String raise XmlError
+
+pub fn escape_text(StringView) -> String raise XmlError
+
 pub fn parse(String) -> Document raise XmlError
 
 pub fn parse_bytes(BytesView) -> Document raise XmlError

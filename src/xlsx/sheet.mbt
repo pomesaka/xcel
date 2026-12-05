@@ -59,11 +59,18 @@ fn read_sheet(
   sheet : @core.Sheet,
   strings : Array[String],
   date_system : @core.DateSystem,
+  layout? : SheetLayout,
 ) -> SharedFormulas raise XlsxError {
   guard part_bytes(archive, part) is Some(bytes) else {
     raise fail(part, "part not found")
   }
-  let (_, src) = @xml.decode_utf8(bytes) catch { e => raise fail(part, "\{e}") }
+  let (bom, src) = @xml.decode_utf8(bytes) catch {
+    e => raise fail(part, "\{e}")
+  }
+  if layout is Some(l) {
+    l.src = src
+    l.bom = bom
+  }
   let shared : SharedFormulas = { groups: {}, members: {}, }
   let r = @xml.Reader(src)
   let mut row = -1
@@ -88,7 +95,14 @@ fn read_sheet(
       // worksheet の直下の子
       StartTag(tag) if parent_depth(tag, depth) == 1 =>
         if local_name(tag.name) == "sheetData" {
-          ()
+          if layout is Some(l) {
+            l.data = Some({
+              start: r.event_start(),
+              tag_end: r.event_end(),
+              close: None,
+              end: r.event_end(),
+            })
+          }
         } else if tag.self_closing {
           apply_subtree(part, sheet, src, r.event_start(), r.event_end())
         } else {
@@ -106,6 +120,18 @@ fn read_sheet(
               }
               col = -1
               read_row_info(part, sheet, tag, row)
+              if layout is Some(l) {
+                l.rows.push({
+                  row,
+                  span: {
+                    start: r.event_start(),
+                    tag_end: r.event_end(),
+                    close: None,
+                    end: r.event_end(),
+                  },
+                  cells: [],
+                })
+              }
             } else if name == "c" {
               let at = match raw_attr(tag, "r") {
                 Some(v) =>
@@ -116,6 +142,9 @@ fn read_sheet(
                 None => { row, col: col + 1, }
               }
               col = at.col
+              if layout is Some(l) {
+                l.open_cell(at, r.event_start(), r.event_end())
+              }
               let c : CellState = {
                 at,
                 style: match raw_attr(tag, "s") {
@@ -135,6 +164,10 @@ fn read_sheet(
             }
         }
         if cell is Some(c) && name == "f" {
+          // 位置を取るのは <c> の直下の <f> だけ（開いた <f> は path に入っている）
+          if layout is Some(l) && (c.path is [] || c.path is ["f"]) {
+            l.open_formula(r.event_start(), r.event_end())
+          }
           c.formula = Some({
             kind: match raw_attr(tag, "t") {
               None | Some("normal") => Normal
@@ -160,12 +193,25 @@ fn read_sheet(
         match cell {
           Some(c) =>
             if local_name(name) == "c" && c.path.is_empty() {
+              if layout is Some(l) {
+                l.close_cell(r.event_end())
+              }
               finish_cell(part, sheet, c, strings, shared, date_system)
               cell = None
             } else {
+              if c.path is ["f"] && layout is Some(l) {
+                l.close_formula(r.event_end())
+              }
               c.path.pop() |> ignore
             }
-          None => ()
+          None =>
+            if layout is Some(l) {
+              match local_name(name) {
+                "row" => l.close_last(l.rows.last().map(x => x.span), r)
+                "sheetData" => l.close_last(l.data, r)
+                _ => ()
+              }
+            }
         }
       Text(raw) | CData(raw) =>
         if cell is Some(c) {
