@@ -214,7 +214,7 @@ fn save_sheet_list(
   }
   // 足したシートの部品と関係
   let prefix = match sheets_el.name.split_once(":") {
-    Some((p, _)) => p.to_string() + ":"
+    Some((p, _)) => p.to_owned() + ":"
     None => ""
   }
   let id_attr = match originals.get(0).bind(el => rel_attr(el)) {

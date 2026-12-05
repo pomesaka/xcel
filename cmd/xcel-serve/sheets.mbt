@@ -215,7 +215,7 @@ fn deleted_readers(
   names_before : Array[@core.DefinedName],
   rewritten : Array[(String, @core.CellRef)],
 ) -> Array[(String, @core.CellRef)] {
-  let before : Map[String, Array[String]] = {}
+  let before : Map[String, Array[String]] = Map([])
   for n in names_before {
     let k = n.name.to_lower()
     match before.get(k) {
@@ -229,10 +229,10 @@ fn deleted_readers(
     .defined_names()
     .map(x => x.to_lower())
   }
-  let affected : Set[String] = Set::new()
+  let affected : Set[String] = Set([])
   for n in names {
     if before.get(n.name.to_lower()) is Some(a) && !a.contains(n.formula) {
-      affected.add(n.name.to_lower())
+      affected.insert(n.name.to_lower())
     }
   }
   // 変わった名前を読む名前も、変わった名前とみなす
@@ -243,7 +243,7 @@ fn deleted_readers(
       let k = n.name.to_lower()
       if !affected.contains(k) &&
         uses(n.formula).iter().any(x => affected.contains(x)) {
-        affected.add(k)
+        affected.insert(k)
         grew = true
       }
     }

@@ -32,7 +32,7 @@ pub fn text_table(
       match c {
         None => ""
         Some(fc) => {
-          let b = StringBuilder::new()
+          let b = StringBuilder()
           for _ in 0..<fc.level {
             b.write_string(level_indent)
           }

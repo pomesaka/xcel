@@ -322,7 +322,7 @@ async test "行の編集の後、保存せずに開き直すと、コメント�
     Some(Number(7.0)),
   )
   assert_eq(reopened_comments(path), [("c1", "A1", true), ("c2", "A3", false)])
-  @fs.remove(path.rev_split_once("/").unwrap().0.to_string(), recursive=true)
+  @fs.remove(path.rev_split_once("/").unwrap().0.to_owned(), recursive=true)
 }
 
 ///|
@@ -350,7 +350,7 @@ async test "保存した後に保存せずに行を消して開き直すと、�
     ("c1", "B2:C3", false),
     ("c2", "A2", false),
   ])
-  @fs.remove(path.rev_split_once("/").unwrap().0.to_string(), recursive=true)
+  @fs.remove(path.rev_split_once("/").unwrap().0.to_owned(), recursive=true)
 }
 
 ///|
@@ -372,7 +372,7 @@ async test "行の編集の後に保存して開き直すと、コメントは�
     Some(Number(7.0)),
   )
   assert_eq(reopened_comments(path), [("c1", "A1", false), ("c2", "A5", false)])
-  @fs.remove(path.rev_split_once("/").unwrap().0.to_string(), recursive=true)
+  @fs.remove(path.rev_split_once("/").unwrap().0.to_owned(), recursive=true)
 }
 
 ///|

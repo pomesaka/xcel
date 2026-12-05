@@ -439,7 +439,7 @@ test "set: 標準のセルにだけ打った形の形式を当て、元に戻す
   // 形式が標準でないセルには当てない（日付の形式のまま）
   let (_, again, _) = send(s, e, date("E1", "+1,\"num_fmt\":22"))
   assert_eq(style_at(s, "E1"), Some(derived))
-  assert_true(get(again, "written").stringify().contains("style_before") |> not)
+  assert_true(!get(again, "written").stringify().contains("style_before"))
   // 元に戻すと、中身と書式が書く前に戻る
   let (_, back, _) = send(s, e, revert_body(reply, "c1"))
   assert_eq(get(back, "skipped").stringify(), "[]")

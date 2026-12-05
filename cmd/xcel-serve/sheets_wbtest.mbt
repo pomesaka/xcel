@@ -432,8 +432,8 @@ test "unsaved_edits: 保存の後の行の編集とシートの編集を当て�
     Lines("T", ins),
     Sheet(Add(name="N")),
   ]
-  assert_eq(s.unsaved_edits().to_array(), want)
+  assert_eq(s.unsaved_edits().to_owned(), want)
   s.saved_line_edits = 3
   s.saved_sheet_edits = 1
-  assert_eq(s.unsaved_edits().to_array(), [Sheet(Add(name="N"))])
+  assert_eq(s.unsaved_edits().to_owned(), [Sheet(Add(name="N"))])
 }

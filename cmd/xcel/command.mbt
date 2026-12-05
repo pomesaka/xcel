@@ -443,7 +443,7 @@ fn parse_range(s : String?) -> @core.Range? raise UsageError {
 ///|
 /// 列の文字（`C`、`AB`。小文字も読む）を、0 からの列の番号にする。
 fn parse_col(s : StringView) -> Int32 raise UsageError {
-  guard @core.letters_to_col(s.to_string().to_upper()) is Some(col) else {
+  guard @core.letters_to_col(s.to_owned().to_upper()) is Some(col) else {
     raise UsageError("bad column \{s}")
   }
   col

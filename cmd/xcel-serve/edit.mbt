@@ -146,7 +146,7 @@ fn apply_set(
   let name = sheet.name()
   let written : Array[Json] = []
   let skipped : Array[Json] = []
-  let touched : @hashset.HashSet[@core.CellRef] = @hashset.new()
+  let touched : @hashset.HashSet[@core.CellRef] = @hashset.HashSet([])
   for w in req.cells {
     let current = sheet.get(w.at)
     let before = human_entry(state, sheet, w.at)
@@ -248,10 +248,10 @@ fn apply_set(
         }
         for k in report.changed {
           if k.sheet == name {
-            touched.add(k.at)
+            touched.insert(k.at)
           }
         }
-        touched.add(w.at)
+        touched.insert(w.at)
         if req.client != "" {
           track_human(edits.pending, { sheet: name, at: w.at, }, before)
         }
