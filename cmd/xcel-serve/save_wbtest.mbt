@@ -234,7 +234,7 @@ test "set: 打った式はファイルの綴りで持って保存し、見せる
       "B1", "textjoin(\",\", TRUE, A1:A1)", "_xlfn.TEXTJOIN(\",\",TRUE,A1:A1)", "TEXTJOIN(\",\",TRUE,A1:A1)",
     ),
     ("D1", "SEQUENCE(2)", "_xlfn.SEQUENCE(2)", "SEQUENCE(2)"),
-    ("E1", "SUM(D1#)", "SUM(_xlfn.ANCHORARRAY(D1))", "SUM(ANCHORARRAY(D1))"),
+    ("E1", "SUM(D1#)", "SUM(_xlfn.ANCHORARRAY(D1))", "SUM(D1#)"),
     (
       "F1", "SORT(D1:D2,1,-1)", "_xlfn._xlws.SORT(D1:D2,1,-1)", "SORT(D1:D2,1,-1)",
     ),

@@ -339,8 +339,8 @@ fn move_undo(
         r.before_sheet,
         {
           at: r.before_at,
-          entry: Formula(@view.display_formula(r.before)),
-          expect: Some(Formula(@view.display_formula(undone))),
+          entry: Formula(@formula.display_formula(r.before)),
+          expect: Some(Formula(@formula.display_formula(undone))),
           style: None,
         },
       ),

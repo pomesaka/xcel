@@ -8,7 +8,7 @@
 fn comparison_fields(obj : Map[String, Json], c : @core.Comparison) -> Unit {
   obj["operator"] = Json::string(c.operator())
   obj["formulas"] = Json::array(
-    c.formulas().map(f => Json::string(display_formula(f))),
+    c.formulas().map(f => Json::string(@formula.display_formula(f))),
   )
 }
 
@@ -47,7 +47,7 @@ pub fn validation_json(
     AnyValue => obj["type"] = Json::string("any")
     List(src) => {
       obj["type"] = Json::string("list")
-      obj["source"] = Json::string(display_formula(src))
+      obj["source"] = Json::string(@formula.display_formula(src))
     }
     Whole(c) => {
       obj["type"] = Json::string("whole")
@@ -71,7 +71,7 @@ pub fn validation_json(
     }
     Custom(f) => {
       obj["type"] = Json::string("custom")
-      obj["formula"] = Json::string(display_formula(f))
+      obj["formula"] = Json::string(@formula.display_formula(f))
     }
   }
   obj["allow_blank"] = Json::boolean(v.allow_blank)
@@ -138,7 +138,7 @@ pub fn cf_rule_json(e : @core.CfEntry, styles : @core.StyleTable) -> Json {
   match r.kind {
     Expression(f) => {
       obj["type"] = Json::string("expression")
-      obj["formula"] = Json::string(display_formula(f))
+      obj["formula"] = Json::string(@formula.display_formula(f))
     }
     CellIs(c) => {
       obj["type"] = Json::string("cell_is")

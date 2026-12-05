@@ -25,7 +25,7 @@ fn parse_set_request(j : Json) -> Result[@view.SetBody, String] {
     Err(m) => return Err(m)
   }
   // 打った式は、ブックのモデルにファイルの綴り（`_xlfn.` の接頭辞、`A1#` は `_xlfn.ANCHORARRAY(A1)`）で持つ。
-  // 綴りを直すのはこの 1 点だけで、保存は持っている綴りのまま書く。見せるときは @view.display_formula で外す
+  // 綴りを直すのはこの 1 点だけで、保存は持っている綴りのまま書く。見せるときは @formula.display_formula で外す
   let cells = []
   for w in body.cells {
     match w.entry {

@@ -332,7 +332,7 @@ fn small_int(s : String) -> Int32? {
 /// セルの中身。式があれば式、無ければ値。セルが無ければ空。
 pub fn entry_of_cell(cell : @core.Cell?) -> Entry {
   match cell {
-    Some({ formula: Some(f), .. }) => Formula(display_formula(f.text))
+    Some({ formula: Some(f), .. }) => Formula(@formula.display_formula(f.text))
     Some(c) => Value(c.value)
     None => Value(Empty)
   }

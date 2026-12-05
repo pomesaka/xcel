@@ -80,7 +80,7 @@ priv suberror RuleRefused {
 /// （`_xlfn.` などの接頭辞を外して読んだ規則をそのまま書き戻したときに、ファイルの式を変えないため）。
 fn rule_formula(text : String, old : Array[String]) -> String raise RuleRefused {
   for o in old {
-    if @view.display_formula(o) == text {
+    if @formula.display_formula(o) == text {
       return o
     }
   }
