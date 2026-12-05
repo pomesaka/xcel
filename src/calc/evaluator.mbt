@@ -56,7 +56,12 @@ fn Calc::eval_shifted(
     Err(e) => Err(e)
     Ok(e) => {
       let e = e.shift(at.row - origin.row, at.col - origin.col)
-      Ok(@formula.eval_value(e, self.read_only().env({ sheet: name, at, })))
+      Ok(
+        @formula.eval_value(
+          e,
+          self.read_only().env({ sheet: name, at, }, (_, _) => ()),
+        ),
+      )
     }
   }
 }
@@ -94,7 +99,7 @@ fn Calc::expand(
     Ok(e) => e
     Err(e) => return Err(e)
   }
-  let env = self.read_only().env({ sheet: name, at: origin, })
+  let env = self.read_only().env({ sheet: name, at: origin, }, (_, _) => ())
   match @formula.evaluate(e, env) {
     Scalar(v) => Ok([v])
     Arr(rows) => Ok(rows.iter().flat_map(r => r.iter()).collect())

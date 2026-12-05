@@ -73,3 +73,22 @@ test "配列数式の範囲の一部は書けず、持ち主を書くと配列�
   // 範囲が外れたので、B2 は書ける
   assert_true(set_value(calc, "B2", n(9.0)).changed == keys(["C1"]))
 }
+
+///|
+test "配列数式の OFFSET の範囲を書くと計算し、範囲の外なら計算しない" {
+  let book = book_of([("A1", V(n(1.0))), ("A2", V(n(2.0))), ("A3", V(n(3.0)))])
+  let calc = @calc.Calc::new(book, today=0)
+  calc
+  .set_cell(
+    "Sheet1",
+    key("B1").at,
+    array_formula("OFFSET(A1,0,0,3,1)*10", "B1:B3"),
+  )
+  .unwrap()
+  |> ignore
+  assert_eq(value(book, "B3"), n(30.0))
+  let r = set_value(calc, "A3", n(4.0))
+  assert_eq(r.changed, keys(["B3"]))
+  assert_eq(value(book, "B3"), n(40.0))
+  assert_eq(set_value(calc, "A4", n(9.0)).changed, [])
+}

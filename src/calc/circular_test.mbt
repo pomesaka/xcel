@@ -6,6 +6,7 @@ test "循環参照を見つけ、値を変えずに circular に載せる" {
     ([("A1", F("B1", n(7.0))), ("B1", F("A1", n(7.0)))], ["A1", "B1"]),
     ([("A2", F("SUM(A1:A3)", n(7.0)))], ["A2"]),
     ([("A1", F("自分", n(7.0)))], ["A1"]),
+    ([("A3", F("SUM(OFFSET(A1,0,0,3,1))", n(7.0)))], ["A3"]),
     (
       [("A1", F("Sheet2!A1", n(7.0))), ("Sheet2!A1", F("Sheet1!A1", n(7.0)))],
       ["A1", "Sheet2!A1"],
@@ -35,4 +36,23 @@ test "書いて循環ができる、消える" {
   let r = set_value(calc, "A1", n(5.0))
   assert_eq(r.circular, [])
   assert_eq(value(book, "B1"), n(6.0))
+}
+
+///|
+test "評価で決まった範囲が自分を含むと循環になり、外れると計算する" {
+  let book = book_of([
+    ("A1", V(n(1.0))),
+    ("B1", V(n(2.0))),
+    ("A3", F("SUM(OFFSET(A1,0,0,B1,1))", Empty)),
+  ])
+  let calc = @calc.Calc::new(book, today=0)
+  calc.recalc_all() |> ignore
+  assert_eq(value(book, "A3"), n(1.0))
+  let r = set_value(calc, "B1", n(3.0))
+  assert_eq(r.circular, keys(["A3"]))
+  assert_eq(value(book, "A3"), n(1.0))
+  let r = set_value(calc, "B1", n(1.0))
+  assert_eq(r.circular, [])
+  set_value(calc, "A1", n(4.0)) |> ignore
+  assert_eq(value(book, "A3"), n(4.0))
 }

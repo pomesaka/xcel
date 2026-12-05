@@ -14,11 +14,17 @@ test "書いたセルから、参照の種類ごとに依存がつながる" {
     // `:` でつないだ範囲は、間のセルも読む
     ("SUM(A1:B1:A3)", "A2", 5.0, 5.0),
     ("SUM(A1:INDEX(B:B,3))", "A2", 5.0, 5.0),
+    // 評価で決まった範囲（式に書かれた参照の外）
+    ("SUM(OFFSET(A1,0,0,3,1))", "A3", 5.0, 5.0),
+    ("SUM(OFFSET(Sheet2!A1,0,0,3,1))", "Sheet2!A3", 5.0, 5.0),
+    ("SUM(OFFSET(sheet2!A1,0,0,3,1))", "Sheet2!A3", 5.0, 5.0),
+    ("SUM(動的)", "A3", 5.0, 5.0),
   ]
   for c in cases {
     let (f, at, v, want) = c
     let book = book_of([("Z1", F(f, Empty))], names=[
       ("範囲", None, "Sheet1!$A$1:$A$2"),
+      ("動的", None, "OFFSET(Sheet1!$A$1,0,0,3,1)"),
     ])
     let calc = @calc.Calc::new(book, today=0)
     calc.recalc_all() |> ignore
@@ -100,4 +106,97 @@ test "set_cell の誤り" {
   )
   assert_true(r is Err(Model(OutOfBounds(_))))
   assert_eq(value(book, "A1"), n(1.0))
+}
+
+///|
+/// 計算した後に、式のセルへ古い値（-1）を置き直す。計算されなければ -1 が残る。
+fn stale(book : @core.Workbook, at : String) -> Unit {
+  let k = key(at)
+  let sheet = book.sheet(k.sheet).unwrap()
+  let c = sheet.get(k.at).unwrap()
+  sheet.set(k.at, { ..c, value: n(-1.0), }).unwrap()
+}
+
+///|
+test "書いたセルが評価で決まった範囲の外なら、計算しない" {
+  // (式, 書くセル)
+  let cases : Array[(String, String)] = [
+    ("SUM(OFFSET(A1,0,0,3,1))", "A4"),
+    ("SUM(OFFSET(A1,0,0,3,1))", "Sheet2!A3"),
+    // B1 が 0 なので OFFSET の枝を通らない
+    ("IF(B1>0,SUM(OFFSET(A1,0,0,3,1)),0)", "A2"),
+    ("IFERROR(OFFSET(A1,-1,0),0)", "A2"),
+  ]
+  for c in cases {
+    let (f, at) = c
+    let book = book_of([("B1", V(n(0.0))), ("Z1", F(f, Empty))])
+    let calc = @calc.Calc::new(book, today=0)
+    calc.recalc_all() |> ignore
+    stale(book, "Z1")
+    let r = set_value(calc, at, n(5.0))
+    assert_eq(r.changed, [], msg=f + " " + at)
+    assert_eq(value(book, "Z1"), n(-1.0), msg=f + " " + at)
+  }
+}
+
+///|
+test "引数が変わると評価で決まった範囲を覚え直し、古い範囲を忘れる" {
+  let book = book_of([
+    ("B1", V(n(3.0))),
+    ("C1", V(n(1.0))),
+    ("Z1", F("SUM(OFFSET(A1,0,0,B1,1))", Empty)),
+    ("Y1", F("IF(C1>0,SUM(OFFSET(A1,0,0,2,1)),0)", Empty)),
+  ])
+  let calc = @calc.Calc::new(book, today=0)
+  calc.recalc_all() |> ignore
+  // 範囲が A1:A2 に縮むと、A3 を書いても Z1 は計算しない
+  set_value(calc, "B1", n(2.0)) |> ignore
+  stale(book, "Z1")
+  set_value(calc, "A3", n(5.0)) |> ignore
+  assert_eq(value(book, "Z1"), n(-1.0))
+  // 範囲が A1:A4 に広がると、A4 を書けば計算する
+  set_value(calc, "B1", n(4.0)) |> ignore
+  assert_eq(value(book, "Z1"), n(5.0))
+  set_value(calc, "A4", n(1.0)) |> ignore
+  assert_eq(value(book, "Z1"), n(6.0))
+  // IF の枝が OFFSET を通らなくなると、範囲を忘れる。通るようになると覚え直す
+  set_value(calc, "C1", n(0.0)) |> ignore
+  stale(book, "Y1")
+  set_value(calc, "A2", n(1.0)) |> ignore
+  assert_eq(value(book, "Y1"), n(-1.0))
+  set_value(calc, "C1", n(1.0)) |> ignore
+  assert_eq(value(book, "Y1"), n(1.0))
+  set_value(calc, "A1", n(2.0)) |> ignore
+  assert_eq(value(book, "Y1"), n(3.0))
+  // 式を書き換えると、前の式の範囲を忘れる
+  set_formula(calc, "Z1", "SUM(OFFSET(C1,0,0,3,1))") |> ignore
+  stale(book, "Z1")
+  set_value(calc, "A2", n(7.0)) |> ignore
+  assert_eq(value(book, "Z1"), n(-1.0))
+}
+
+///|
+test "同じ書き込みで計算し直したセルを、評価で決まった範囲が読む" {
+  // 範囲は変わらず、範囲の中の式が変わる
+  let book = book_of([
+    ("A1", V(n(1.0))),
+    ("B2", F("A1*10", Empty)),
+    ("Z1", F("SUM(OFFSET(B1,0,0,3,1))", Empty)),
+  ])
+  let calc = @calc.Calc::new(book, today=0)
+  calc.recalc_all() |> ignore
+  set_value(calc, "A1", n(2.0)) |> ignore
+  assert_eq(value(book, "Z1"), n(20.0))
+  // 範囲が広がり、前の範囲（B1:B2）に無い B3 を読むようになる。B3 も同じ書き込みで変わる
+  let book = book_of([
+    ("A1", V(n(2.0))),
+    ("B3", F("A1*10", Empty)),
+    ("Z1", F("SUM(OFFSET(B1,0,0,A1,1))", Empty)),
+  ])
+  let calc = @calc.Calc::new(book, today=0)
+  calc.recalc_all() |> ignore
+  assert_eq(value(book, "Z1"), n(0.0))
+  set_value(calc, "A1", n(3.0)) |> ignore
+  assert_eq(value(book, "B3"), n(30.0))
+  assert_eq(value(book, "Z1"), n(30.0))
 }

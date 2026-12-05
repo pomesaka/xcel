@@ -67,6 +67,7 @@ pub(all) struct Env {
   sheet_extent : (String) -> Extent?
   number_format : (String, @core.CellRef) -> Result[@core.NumFmt, @core.NumFmtError]
   defined_name : (String) -> Expr?
+  dynamic_ref : (String, @core.Range) -> Unit
 }
 
 #derive(Eq, @debug.Debug)
@@ -88,6 +89,7 @@ pub(all) enum Expr {
 }
 pub fn Expr::defined_names(Self) -> Array[String]
 pub fn Expr::function_names(Self) -> Array[String]
+pub fn Expr::has_dynamic_refs(Self) -> Bool
 pub fn Expr::is_volatile(Self) -> Bool
 pub fn Expr::references(Self) -> Array[RefUse]
 pub fn Expr::shift(Self, Int32, Int32) -> Self

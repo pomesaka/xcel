@@ -46,6 +46,21 @@ priv struct FormulaCell {
   is_volatile : Bool
   /// 値を読む範囲（定義された名前の中の参照も含む）。シート名はブックの綴りに直してある
   precedents : Array[(String, @core.Range)]
+  /// 評価で決まる参照（OFFSET の結果など）の、いま覚えている範囲
+  mut dynamic : Dynamic
+}
+
+///|
+/// 式の、評価で決まる参照（@formula.Expr::has_dynamic_refs）の状態。
+priv enum Dynamic {
+  /// 評価で決まる参照を作らない式
+  NoDynamic
+  /// まだ評価していない。読む先が分からないので、揮発性の式と同じに毎回計算する
+  Unevaluated
+  /// 前の評価で作った範囲。シート名はブックの綴り。範囲は引数の値だけで決まり、引数が読む範囲は
+  /// precedents か、同じ評価で作った範囲（入れ子の OFFSET）にあるので、引数が変われば式が計算し直されて、
+  /// ここも差し替わる
+  Evaluated(Array[(String, @core.Range)])
 }
 
 ///|
@@ -70,21 +85,27 @@ priv struct SheetIndex {
 /// ブックの再計算。式を読み、依存の逆引きを持ち、変えたセルから下流だけを計算し直す。
 /// 計算した値は、ブックのセルの value に書く。
 ///
-/// 依存は式に書かれた参照から読む。OFFSET のように参照の先を計算で決める関数は揮発性として
-/// 毎回計算するので、式に書かれていない参照の先が変わっても計算し直される。
+/// 依存は、式に書かれた参照と、OFFSET のように評価で決まった参照の範囲（前の評価の結果）から読む。
+/// INDIRECT のように読む先が引数の値の外で決まる関数は、揮発性として毎回計算する。
 pub struct Calc {
   priv book : @core.Workbook
   priv today : Int32
   priv formulas : Map[CellKey, FormulaCell]
   priv skipped : Map[CellKey, Skip]
   priv index : Map[String, SheetIndex]
-  /// 小文字にしたシート名から、ブックの綴りへ
+  /// 評価で決まった参照の逆引き。静的な参照と分けて持ち、式を評価するたびに差し替える
+  priv dynamic_index : Map[String, SheetIndex]
+  /// ブックの綴りのシート名から、シート。Workbook::sheet は名前を小文字にして探すので、読むたびに使わない
+  priv sheets : Map[String, @core.Sheet]
+  /// 小文字にしたシート名（と、式に書かれて一度引いた綴り）から、ブックの綴りへ
   priv sheet_names : Map[String, String]
   priv extents : Map[String, @formula.Extent?]
   /// 配列数式が値を配る範囲。範囲のセルを読むときに、先に持ち主の式を計算するのに使う
   priv arrays : Array[ArraySpan]
   /// 条件付き書式と入力規則の式を、綴りから読んだ結果。同じ式を範囲のセルの数だけ読まないため
   priv parsed : Map[String, Result[@formula.Expr, String]]
+  /// 定義された名前の式を、綴りから読んだ結果。読めない式は None
+  priv names_parsed : Map[String, @formula.Expr?]
 }
 
 ///|
@@ -103,14 +124,19 @@ pub fn Calc::new(book : @core.Workbook, today~ : Int32) -> Calc {
     formulas: Map([]),
     skipped: Map([]),
     index: Map([]),
+    dynamic_index: Map([]),
+    sheets: Map([]),
     sheet_names: Map([]),
     extents: Map([]),
     arrays: [],
     parsed: Map([]),
+    names_parsed: Map([]),
   }
   for sheet in book.sheets() {
+    calc.sheets[sheet.name()] = sheet
     calc.sheet_names[sheet.name().to_lower()] = sheet.name()
     calc.index[sheet.name()] = { by_col: Map([]), wide: [], }
+    calc.dynamic_index[sheet.name()] = { by_col: Map([]), wide: [], }
   }
   for sheet in book.sheets() {
     for entry in sheet.cells() {
@@ -129,7 +155,15 @@ fn Calc::canonical(self : Calc, sheet : String) -> String? {
   if self.index.contains(sheet) {
     return Some(sheet)
   }
-  self.sheet_names.get(sheet.to_lower())
+  if self.sheet_names.get(sheet) is Some(name) {
+    return Some(name)
+  }
+  let name = self.sheet_names.get(sheet.to_lower())
+  // 式に書かれた綴りでも引けるように覚える。どの綴りも、小文字にすれば同じシートを指す
+  if name is Some(n) {
+    self.sheet_names[sheet] = n
+  }
+  name
 }
 
 ///|
@@ -148,32 +182,35 @@ fn Calc::register(self : Calc, key : CellKey, formula : @core.Formula) -> Unit {
   }
   let precedents = []
   let mut is_volatile = expr.is_volatile()
-  self.collect_precedents(key.sheet, expr, precedents, [], v => {
-    is_volatile = is_volatile || v
+  let mut has_dynamic = expr.has_dynamic_refs()
+  self.collect_precedents(key.sheet, expr, precedents, [], e => {
+    is_volatile = is_volatile || e.is_volatile()
+    has_dynamic = has_dynamic || e.has_dynamic_refs()
   })
   let array = match formula.kind {
     Normal => None
     Array(r) => Some(r)
   }
-  let fc = { expr, array, is_volatile, precedents, }
+  let dynamic = if has_dynamic { Unevaluated } else { NoDynamic }
+  let fc = { expr, array, is_volatile, precedents, dynamic, }
   if array is Some(r) {
     self.arrays.push({ sheet: key.sheet, range: r, owner: key, })
   }
   self.formulas[key] = fc
   for p in precedents {
-    self.index_add(p.0, { range: p.1, target: key, })
+    index_add(self.index, p.0, { range: p.1, target: key, })
   }
 }
 
 ///|
-/// 式の参照と、使う定義された名前の中の参照を集める。名前の中に揮発性の関数があれば on_volatile に知らせる。
+/// 式の参照と、使う定義された名前の中の参照を集める。たどった名前の式を on_name に知らせる。
 fn Calc::collect_precedents(
   self : Calc,
   sheet : String,
   expr : @formula.Expr,
   out : Array[(String, @core.Range)],
   seen : Array[String],
-  on_volatile : (Bool) -> Unit,
+  on_name : (@formula.Expr) -> Unit,
 ) -> Unit {
   for r in expr.references() {
     let s = match r.sheet {
@@ -191,8 +228,8 @@ fn Calc::collect_precedents(
     }
     seen.push(lower)
     if self.defined_name(sheet, name) is Some(e) {
-      on_volatile(e.is_volatile())
-      self.collect_precedents(sheet, e, out, seen, on_volatile)
+      on_name(e)
+      self.collect_precedents(sheet, e, out, seen, on_name)
     }
   }
 }
@@ -213,21 +250,35 @@ fn Calc::defined_name(
       continue
     }
     match d.local_sheet {
-      Some(i) if Some(i) == here =>
-        return Some(@formula.parse(d.formula)) catch { _ => None }
+      Some(i) if Some(i) == here => return self.parse_name(d.formula)
       Some(_) => ()
       None => global = Some(d.formula)
     }
   }
   match global {
-    Some(f) => Some(@formula.parse(f)) catch { _ => None }
+    Some(f) => self.parse_name(f)
     None => None
   }
 }
 
 ///|
-fn Calc::index_add(self : Calc, sheet : String, d : Dependent) -> Unit {
-  guard self.index.get(sheet) is Some(ix) else { return }
+/// 名前の式を読む。名前を使う式は評価のたびに名前を引くので、読んだ結果を控える。
+fn Calc::parse_name(self : Calc, formula : String) -> @formula.Expr? {
+  if self.names_parsed.get(formula) is Some(e) {
+    return e
+  }
+  let e = Some(@formula.parse(formula)) catch { _ => None }
+  self.names_parsed[formula] = e
+  e
+}
+
+///|
+fn index_add(
+  index : Map[String, SheetIndex],
+  sheet : String,
+  d : Dependent,
+) -> Unit {
+  guard index.get(sheet) is Some(ix) else { return }
   let r = d.range
   if r.end.col - r.start.col + 1 > WIDE_COLS {
     ix.wide.push(d)
@@ -242,10 +293,14 @@ fn Calc::index_add(self : Calc, sheet : String, d : Dependent) -> Unit {
 }
 
 ///|
-fn Calc::index_remove(self : Calc, key : CellKey) -> Unit {
-  guard self.formulas.get(key) is Some(fc) else { return }
-  for p in fc.precedents {
-    guard self.index.get(p.0) is Some(ix) else { continue }
+/// ranges を読む key の項目を、逆引きから外す。
+fn index_remove(
+  index : Map[String, SheetIndex],
+  key : CellKey,
+  ranges : Array[(String, @core.Range)],
+) -> Unit {
+  for p in ranges {
+    guard index.get(p.0) is Some(ix) else { continue }
     let r = p.1
     if r.end.col - r.start.col + 1 > WIDE_COLS {
       ix.wide.retain(d => d.target != key)
@@ -260,13 +315,57 @@ fn Calc::index_remove(self : Calc, key : CellKey) -> Unit {
 }
 
 ///|
+/// 式のセルを外す前に、key を読む項目を逆引きから外す。
+fn Calc::unindex(self : Calc, key : CellKey) -> Unit {
+  guard self.formulas.get(key) is Some(fc) else { return }
+  index_remove(self.index, key, fc.precedents)
+  if fc.dynamic is Evaluated(found) {
+    index_remove(self.dynamic_index, key, found)
+  }
+}
+
+///|
+/// 評価で作った範囲を覚え直す。前と同じなら逆引きに触らない。
+fn Calc::remember_dynamic(
+  self : Calc,
+  key : CellKey,
+  fc : FormulaCell,
+  found : Array[(String, @core.Range)],
+) -> Unit {
+  match fc.dynamic {
+    NoDynamic => return
+    Evaluated(old) => {
+      if old == found {
+        return
+      }
+      index_remove(self.dynamic_index, key, old)
+    }
+    Unevaluated => ()
+  }
+  for f in found {
+    index_add(self.dynamic_index, f.0, { range: f.1, target: key, })
+  }
+  fc.dynamic = Evaluated(found)
+}
+
+///|
 /// key のセルを読む式。
 fn Calc::dependents_of(
   self : Calc,
   key : CellKey,
   f : (CellKey) -> Unit,
 ) -> Unit {
-  guard self.index.get(key.sheet) is Some(ix) else { return }
+  dependents_in(self.index, key, f)
+  dependents_in(self.dynamic_index, key, f)
+}
+
+///|
+fn dependents_in(
+  index : Map[String, SheetIndex],
+  key : CellKey,
+  f : (CellKey) -> Unit,
+) -> Unit {
+  guard index.get(key.sheet) is Some(ix) else { return }
   if ix.by_col.get(key.at.col) is Some(list) {
     for d in list {
       if d.range.contains(key.at) {
@@ -311,13 +410,14 @@ pub fn Calc::recalc_all(self : Calc) -> Report {
 
 ///|
 /// セルを書き、そのセルから下流の式と、揮発性の式とその下流を計算し直す。
+/// 評価で決まる参照を持つ式は、前の評価で作った範囲を読む式として下流に入る。まだ評価していなければ揮発性と同じに扱う。
 pub fn Calc::set_cell(
   self : Calc,
   sheet : String,
   at : @core.CellRef,
   cell : @core.Cell,
 ) -> Result[Report, CalcError] {
-  guard self.canonical(sheet) is Some(name) && self.book.sheet(name) is Some(s) else {
+  guard self.canonical(sheet) is Some(name) && self.sheets.get(name) is Some(s) else {
     return Err(NoSheet(sheet))
   }
   let key = { sheet: name, at, }
@@ -331,12 +431,20 @@ pub fn Calc::set_cell(
   if s.set(at, cell) is Err(e) {
     return Err(Model(e))
   }
-  // 置き換えた配列数式が値を配っていた、持ち主の外のセルを空にする
+  // 置き換えた配列数式が値を配っていた、持ち主の外のセルを空にする。新しい配列数式が配るセルは、
+  // 計算で上書きするので残す（同じ値になったセルを changed に載せないため）
   let cleared : Array[CellKey] = []
+  let next_range = match cell.formula {
+    Some({ kind: Array(nr), .. }) => Some(nr)
+    _ => None
+  }
   if self.formulas.get(key) is Some({ array: Some(r), .. }) {
     for i = r.start.row; i <= r.end.row; i = i + 1 {
       for j = r.start.col; j <= r.end.col; j = j + 1 {
         let k = { sheet: name, at: { row: i, col: j, }, }
+        if next_range is Some(nr) && nr.contains(k.at) {
+          continue
+        }
         if k != key && s.get(k.at) is Some(c) && c.value != Empty {
           s.set(k.at, { ..c, value: Empty, }) |> ignore
           cleared.push(k)
@@ -344,11 +452,14 @@ pub fn Calc::set_cell(
       }
     }
   }
-  self.index_remove(key)
+  self.unindex(key)
   self.arrays.retain(a => a.owner != key)
   self.formulas.remove(key)
   self.skipped.remove(key)
-  self.extents.clear()
+  self.touch_extent(name, at)
+  for k in cleared {
+    self.touch_extent(name, k.at)
+  }
   if cell.formula is Some(f) {
     self.register(key, f)
   }
@@ -362,7 +473,7 @@ pub fn Calc::set_cell(
   }
   mark(key)
   for entry in self.formulas {
-    if entry.1.is_volatile {
+    if entry.1.is_volatile || entry.1.dynamic is Unevaluated {
       mark(entry.0)
     }
   }
@@ -474,7 +585,7 @@ fn Calc::dirty_dependents(
 
 ///|
 fn Calc::stored(self : Calc, key : CellKey) -> @core.Value {
-  match self.book.sheet(key.sheet) {
+  match self.sheets.get(key.sheet) {
     Some(s) =>
       match s.get(key.at) {
         Some(c) => c.value
@@ -487,7 +598,10 @@ fn Calc::stored(self : Calc, key : CellKey) -> @core.Value {
 ///|
 /// セルの値。計算し直す式なら、まだなら計算する。
 fn Pass::value_of(self : Pass, key : CellKey) -> @core.Value {
-  if self.dirty.contains(key) {
+  guard self.calc.sheets.get(key.sheet) is Some(s) else { return Empty }
+  let cell = s.get(key.at)
+  // 計算し直すのは式のセルだけなので、値のセルは dirty を引かずに返す（範囲を読む式で多く通る）
+  if cell is Some({ formula: Some(_), .. }) && self.dirty.contains(key) {
     return self.compute(key)
   }
   for a in self.calc.arrays {
@@ -496,10 +610,13 @@ fn Pass::value_of(self : Pass, key : CellKey) -> @core.Value {
       a.owner != key &&
       self.dirty.contains(a.owner) {
       self.compute(a.owner) |> ignore
-      break
+      return self.calc.stored(key)
     }
   }
-  self.calc.stored(key)
+  match cell {
+    Some(c) => c.value
+    None => Empty
+  }
 }
 
 ///|
@@ -524,7 +641,12 @@ fn Pass::compute(self : Pass, key : CellKey) -> @core.Value {
   }
   self.marks[key] = Visiting
   self.stack.push(key)
-  let env = self.env(key)
+  let found : Array[(String, @core.Range)] = []
+  let env = self.env(key, (sheet, r) => {
+    if self.calc.canonical(sheet) is Some(name) && !found.contains((name, r)) {
+      found.push((name, r))
+    }
+  })
   let results : Array[(CellKey, @core.Value)] = match fc.array {
     None => [(key, @formula.eval_value(fc.expr, env))]
     Some(r) =>
@@ -532,6 +654,7 @@ fn Pass::compute(self : Pass, key : CellKey) -> @core.Value {
   }
   self.stack.pop() |> ignore
   self.marks[key] = Done
+  self.calc.remember_dynamic(key, fc, found)
   if self.circular.contains(key) {
     return self.calc.stored(key)
   }
@@ -547,7 +670,7 @@ fn Pass::write(self : Pass, key : CellKey, v : @core.Value) -> Unit {
   if self.calc.stored(key) == v {
     return
   }
-  guard self.calc.book.sheet(key.sheet) is Some(s) else { return }
+  guard self.calc.sheets.get(key.sheet) is Some(s) else { return }
   let cell = match s.get(key.at) {
     Some(c) => { ..c, value: v, }
     None => {
@@ -612,13 +735,22 @@ fn spread(
 }
 
 ///|
-fn Pass::env(self : Pass, key : CellKey) -> @formula.Env {
+/// key のセルで式を評価する口。評価で作った参照は dynamic_ref に知らせる。
+fn Pass::env(
+  self : Pass,
+  key : CellKey,
+  dynamic_ref : (String, @core.Range) -> Unit,
+) -> @formula.Env {
   let calc = self.calc
   {
     sheet: key.sheet,
     cell: key.at,
     today: calc.today,
     get_cell: (sheet, at) => {
+      // シートを書かない参照は、式のシートの名前（env の sheet）がそのまま来る
+      if physical_equal(sheet, key.sheet) {
+        return self.value_of({ sheet: key.sheet, at, })
+      }
       match calc.canonical(sheet) {
         Some(name) => self.value_of({ sheet: name, at, })
         None => Empty
@@ -627,7 +759,21 @@ fn Pass::env(self : Pass, key : CellKey) -> @formula.Env {
     sheet_extent: sheet => calc.extent(sheet),
     number_format: (sheet, at) => calc.number_format(sheet, at),
     defined_name: name => calc.defined_name(key.sheet, name),
+    dynamic_ref,
   }
+}
+
+///|
+/// at のセルを書いた後に、控えたシートの大きさを捨てるか決める。Sheet::set はセルを消さないので、
+/// 大きさは外に書いたときだけ広がり、縮まない。それ以外は、シートの全部のセルをなめ直さないように
+/// 控えを残す（列全体の参照は大きさで切るので、控えは正確でなければならない）。
+fn Calc::touch_extent(self : Calc, sheet : String, at : @core.CellRef) -> Unit {
+  if self.extents.get(sheet) is Some(Some(e)) &&
+    at.row < e.rows &&
+    at.col < e.cols {
+    return
+  }
+  self.extents.remove(sheet)
 }
 
 ///|
@@ -636,7 +782,7 @@ fn Calc::extent(self : Calc, sheet : String) -> @formula.Extent? {
   if self.extents.get(name) is Some(e) {
     return e
   }
-  let e : @formula.Extent? = match self.book.sheet(name) {
+  let e : @formula.Extent? = match self.sheets.get(name) {
     None => None
     Some(s) =>
       match s.used_range() {
@@ -657,7 +803,7 @@ fn Calc::number_format(
   // セルが無ければ書式の番号 0（cellXfs の最初の xf）を使う
   let style = match self.canonical(sheet) {
     Some(name) =>
-      match self.book.sheet(name) {
+      match self.sheets.get(name) {
         Some(s) =>
           match s.get(at) {
             Some(c) => c.style

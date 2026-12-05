@@ -8,10 +8,12 @@ pub(all) struct RefUse {
 
 ///|
 /// 値が、参照の先のセルのほかに、計算する時点の状態で変わる関数。これを含む式は毎回計算する。
-/// OFFSET と INDIRECT は、引数から作る参照の先が式から読めないので入れる（Excel も揮発性として扱う）。
+/// INDIRECT は、文字から作る参照の先が式から読めないので入れる（Excel も揮発性として扱う）。
 /// CELL は reference を省くと式のあるセルの情報を返すが、Excel に合わせて入れる。
+/// OFFSET は Excel では揮発性だが、ここでは入れない。参照の先は引数の値だけで決まるので、
+/// 評価で決まった範囲を依存として覚えれば足りる（has_dynamic_refs と Env の dynamic_ref）。
 let volatile_functions : Array[String] = [
-  "OFFSET", "INDIRECT", "TODAY", "NOW", "RAND", "RANDBETWEEN", "CELL", "INFO",
+  "INDIRECT", "TODAY", "NOW", "RAND", "RANDBETWEEN", "CELL", "INFO",
 ]
 
 ///|
@@ -118,17 +120,30 @@ pub fn Expr::defined_names(self : Expr) -> Array[String] {
 }
 
 ///|
-/// 式が揮発性の関数を含むか。読む範囲が評価するまで決まらない `:`（`A1:INDEX(B:B,3)`）も含める。
+/// 式が揮発性の関数を含むか。
 pub fn Expr::is_volatile(self : Expr) -> Bool {
   let mut v = false
   self.each_node(e => {
-    // `:` の片側が関数か名前なら、読む範囲は評価するまで決まらないので、OFFSET と同じに扱う
-    if (e is Call(name, _) && volatile_functions.contains(name)) ||
-      (e is Binary(Range, _, _) && static_ref(e) is None) {
+    if e is Call(name, _) && volatile_functions.contains(name) {
       v = true
     }
   })
   v
+}
+
+///|
+/// 式が、評価するまで決まらない参照を作るか。OFFSET と、片側が関数か名前の `:`（`A1:INDEX(B:B,3)`）。
+/// 作った範囲は評価のたびに Env の dynamic_ref で知らせる。範囲は引数の値だけで決まるので、
+/// 引数の参照（references）と、前の評価で作った範囲を依存にすれば、毎回計算しなくてよい。
+pub fn Expr::has_dynamic_refs(self : Expr) -> Bool {
+  let mut d = false
+  self.each_node(e => if is_dynamic_ref(e) { d = true })
+  d
+}
+
+///|
+fn is_dynamic_ref(e : Expr) -> Bool {
+  e is Call("OFFSET", _) || (e is Binary(Range, _, _) && static_ref(e) is None)
 }
 
 ///|

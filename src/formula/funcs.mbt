@@ -812,7 +812,12 @@ fn fn_offset(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
   if top < 0 || left < 0 || bottom >= @core.MAX_ROWS || right >= @core.MAX_COLS {
     raise Fail(Ref)
   }
-  Ref(s, { start: { row: top, col: left, }, end: { row: bottom, col: right, }, })
+  let out : @core.Range = {
+    start: { row: top, col: left, },
+    end: { row: bottom, col: right, },
+  }
+  (ctx.env.dynamic_ref)(s, out)
+  Ref(s, out)
 }
 
 ///|

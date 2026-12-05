@@ -122,6 +122,10 @@ fn round15(x : Double) -> Double {
   if x == 0.0 || x.is_nan() || x.is_inf() {
     return x
   }
+  // 15 桁に収まる整数はそのまま（日付と件数が多く、log10 と pow を避ける）
+  if x.abs() < 1.0e15 && x == x.floor() {
+    return x
+  }
   let e = @math.floor(@math.log10(x.abs())).to_int()
   let scale = 14 - e
   if scale > 300 || scale < -300 {

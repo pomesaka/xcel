@@ -178,6 +178,33 @@ async fn main {
     None => 0
   }
   let t_one = @bench.monotonic_clock_end(t2) / 1000.0
+  // 式が読む値のセルを、最大 200 個、偏らないように選んで 1 つずつ書く（同じ値を書き直す）。
+  // 書くセルによって下流の大きさが違うので、中央値と 90 パーセンタイルも出す
+  let cells = readers.keys().collect()
+  cells.sort()
+  let step = @cmp.maximum(1, cells.length() / 200)
+  let times : Array[Double] = []
+  for i = 0; i < cells.length(); i = i + step {
+    let k = cells[i]
+    let cell = wb
+      .sheet(k.sheet)
+      .bind(s => s.get(k.at))
+      .unwrap_or(@core.Cell::of_value(Empty))
+    let t = @bench.monotonic_clock_start()
+    let r = calc.set_cell(k.sheet, k.at, cell)
+    let dt = @bench.monotonic_clock_end(t) / 1000.0
+    if r is Ok(_) {
+      times.push(dt)
+    }
+  }
+  times.sort()
+  let pick = (q : Double) => {
+    if times.is_empty() {
+      0.0
+    } else {
+      times[((times.length() - 1).to_double() * q).to_int()]
+    }
+  }
   println("式のセル: \{saved.length()}")
   println("一致: \{matched}")
   println("食い違い: \{mismatched.length()}（うち根 \{roots}）")
@@ -194,7 +221,10 @@ async fn main {
   print_counts("根の食い違いの式の形", shapes)
   print_counts("実装していない関数", unimplemented)
   println(
-    "時間: Calc::new \{t_new} ms、recalc_all \{t_full} ms、1 セルの書き換え \{t_one} ms（値の変わった式 \{one}）",
+    "時間: Calc::new \{t_new} ms、recalc_all \{t_full} ms、1 セルの書き換え \{t_one} ms（読む式のいちばん多いセル。値の変わった式 \{one}）",
+  )
+  println(
+    "値のセルの書き換え \{times.length()} 回: 中央値 \{pick(0.5)} ms、90% \{pick(0.9)} ms、最大 \{pick(1.0)} ms",
   )
 }
 

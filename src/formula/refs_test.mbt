@@ -1,12 +1,13 @@
 ///|
-test "式が読む範囲、名前、揮発性" {
+test "式が読む範囲、名前、揮発性、評価で決まる参照" {
   let r = (s : String) => @core.Range::parse(s).unwrap()
-  // (式, 読む範囲, 名前, 揮発性)
-  let cases : Array[(String, Array[@formula.RefUse], Array[String], Bool)] = [
+  // (式, 読む範囲, 名前, 揮発性, 評価で決まる参照)
+  let cases : Array[(String, Array[@formula.RefUse], Array[String], Bool, Bool)] = [
     (
       "A1+B2",
       [{ sheet: None, range: r("A1"), }, { sheet: None, range: r("B2"), }],
       [],
+      false,
       false,
     ),
     (
@@ -14,12 +15,20 @@ test "式が読む範囲、名前、揮発性" {
       [{ sheet: Some("Sheet2"), range: r("A1:B3"), }],
       [],
       false,
+      false,
     ),
-    ("COUNTA($A:$B)", [{ sheet: None, range: r("A1:B1048576"), }], [], false),
-    ("SUM(2:3)", [{ sheet: None, range: r("A2:XFD3"), }], [], false),
-    ("OFFSET(A1,1,1)", [{ sheet: None, range: r("A1"), }], [], true),
-    ("IF(x,today(),Rate+x)", [], ["x", "Rate"], true),
-    ("{1,2}*\"A1\"", [], [], false),
+    (
+      "COUNTA($A:$B)",
+      [{ sheet: None, range: r("A1:B1048576"), }],
+      [],
+      false,
+      false,
+    ),
+    ("SUM(2:3)", [{ sheet: None, range: r("A2:XFD3"), }], [], false, false),
+    ("OFFSET(A1,1,1)", [{ sheet: None, range: r("A1"), }], [], false, true),
+    ("IF(x,today(),Rate+x)", [], ["x", "Rate"], true, false),
+    ("OFFSET(INDIRECT(\"A1\"),1,0)", [], [], true, true),
+    ("{1,2}*\"A1\"", [], [], false, false),
     (
       "SUM(B1:A1:A3)",
       [
@@ -30,6 +39,7 @@ test "式が読む範囲、名前、揮発性" {
       ],
       [],
       false,
+      false,
     ),
     (
       "SUM(A1:INDEX(B:B,3))",
@@ -38,15 +48,25 @@ test "式が読む範囲、名前、揮発性" {
         { sheet: None, range: r("B1:B1048576"), },
       ],
       [],
+      false,
       true,
     ),
-    ("SUM(start_at:end_at)", [], ["start_at", "end_at"], true),
+    ("SUM(start_at:end_at)", [], ["start_at", "end_at"], false, true),
   ]
+  // 揮発性の関数は、どれも評価で決まる参照を作らない
+  for
+    f in [
+      "TODAY()", "NOW()", "RAND()", "RANDBETWEEN(1,2)", "CELL(\"row\")", "INFO(\"osversion\")",
+      "INDIRECT(\"A1\")",
+    ] {
+    cases.push((f, [], [], true, false))
+  }
   for c in cases {
     let e = @formula.parse(c.0)
     assert_eq(e.references(), c.1, msg=c.0)
     assert_eq(e.defined_names(), c.2, msg=c.0)
     assert_eq(e.is_volatile(), c.3, msg=c.0)
+    assert_eq(e.has_dynamic_refs(), c.4, msg=c.0)
   }
 }
 
@@ -60,5 +80,42 @@ test "式が呼ぶ関数の名前" {
   ]
   for c in cases {
     assert_eq(@formula.parse(c.0).function_names(), c.1, msg=c.0)
+  }
+}
+
+///|
+test "評価で作った参照の範囲を dynamic_ref に知らせる" {
+  let r = (s : String) => @core.Range::parse(s).unwrap()
+  // (式, 知らせる範囲（シート, 範囲）のうち必ず含むもの)。知らせた範囲は、どれも期待の範囲の中に収まる
+  let cases : Array[(String, Array[(String, @core.Range)])] = [
+    ("OFFSET(A1,1,1,2,2)", [("Sheet1", r("B2:C3"))]),
+    ("OFFSET(Sheet2!A1,0,0)", [("Sheet2", r("A1"))]),
+    ("SUM(A1:INDEX(B:B,3))", [("Sheet1", r("A1:B3"))]),
+    ("SUM(A1:OFFSET(A1,2,2))", [("Sheet1", r("A1:C3"))]),
+    ("SUM(動的)", [("Sheet1", r("A1:A2"))]),
+    ("IF(TRUE,OFFSET(A1,1,0),0)", [("Sheet1", r("A2"))]),
+    // 選ばれなかった枝、エラーになった OFFSET、書かれたとおりの範囲は知らせない
+    ("IF(FALSE,OFFSET(A1,1,0),0)", []),
+    ("OFFSET(A1,-1,0)", []),
+    ("SUM(A1:B2)", []),
+  ]
+  for c in cases {
+    let got : Array[(String, @core.Range)] = []
+    let env = {
+      ..env_of([], names=[("動的", "OFFSET(Sheet1!$A$1,0,0,2,1)")]),
+      dynamic_ref: (s, x) => got.push((s, x)),
+    }
+    @formula.eval_value(@formula.parse(c.0), env) |> ignore
+    for want in c.1 {
+      assert_true(got.contains(want), msg=c.0)
+    }
+    for g in got {
+      assert_true(
+        c.1
+        .iter()
+        .any(w => w.0 == g.0 && w.1.contains(g.1.start) && w.1.contains(g.1.end)),
+        msg=c.0,
+      )
+    }
   }
 }

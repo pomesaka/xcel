@@ -3,7 +3,7 @@ test "揮発性の関数を含む式は、どのセルを書いても下流ま�
   let book = book_of(
     [
       ("A2", V(n(1.0))),
-      ("B1", F("OFFSET(A1,1,0)", Empty)),
+      ("B1", F("OFFSET(A1,1,0)+TODAY()*0", Empty)),
       ("C1", F("B1+1", Empty)),
       ("D1", F("A2*1", n(-1.0))),
       ("E1", F("揮発", Empty)),
@@ -33,14 +33,28 @@ test "揮発性の関数を含む式は、どのセルを書いても下流ま�
 }
 
 ///|
-test "OFFSET の参照の先を書くと、静的な参照に無くても計算される" {
+test "OFFSET に揮発性の関数が混ざると、範囲の外を書いても計算する" {
   let book = book_of([
-    ("A5", V(n(1.0))),
-    ("B1", F("SUM(OFFSET(A1,0,0,COUNTA(A:A)+4,1))", Empty)),
+    ("A2", V(n(1.0))),
+    ("B1", F("OFFSET(A1,1,0)+TODAY()*0", Empty)),
   ])
   let calc = @calc.Calc::new(book, today=0)
   calc.recalc_all() |> ignore
+  stale(book, "B1")
+  set_value(calc, "Z9", n(1.0)) |> ignore
   assert_eq(value(book, "B1"), n(1.0))
-  set_value(calc, "A3", n(5.0)) |> ignore
-  assert_eq(value(book, "B1"), n(6.0))
+}
+
+///|
+test "まだ評価していない OFFSET の式は、どこを書いても計算し、その後は範囲に従う" {
+  let book = book_of([
+    ("A1", V(n(1.0))),
+    ("Z1", F("SUM(OFFSET(A1,0,0,2,1))", n(-1.0))),
+  ])
+  let calc = @calc.Calc::new(book, today=0)
+  set_value(calc, "Z9", n(1.0)) |> ignore
+  assert_eq(value(book, "Z1"), n(1.0))
+  stale(book, "Z1")
+  set_value(calc, "Z9", n(2.0)) |> ignore
+  assert_eq(value(book, "Z1"), n(-1.0))
 }

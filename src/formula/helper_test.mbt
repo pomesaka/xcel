@@ -42,6 +42,7 @@ fn env_of(
         None => None
       }
     },
+    dynamic_ref: (_, _) => (),
   }
 }
 

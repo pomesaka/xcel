@@ -30,6 +30,9 @@ pub(all) struct Env {
   /// 引く側が大文字小文字を区別せずに引く（Excel の名前は大文字小文字を区別しない）。
   /// シートに限った名前と、ブック全体の名前のどちらを返すかも、引く側が sheet を見て決める
   defined_name : (String) -> Expr?
+  /// 評価で作った参照の範囲（OFFSET の結果と、片側が関数か名前の `:`）を知らせる。シート名は書かれた綴りのまま。
+  /// 再計算は、これを次の評価までの依存として覚える（Expr::has_dynamic_refs）。使わないなら何もしない関数を渡す
+  dynamic_ref : (String, @core.Range) -> Unit
 }
 
 ///|
@@ -101,7 +104,7 @@ fn eval(e : Expr, ctx : Ctx) -> Val {
     Binary(Range, l, r) =>
       match (eval(l, ctx), eval(r, ctx)) {
         (Ref(s1, a), Ref(s2, b)) if s1 == s2 =>
-          Ref(s1, {
+          dynamic(ctx, e, s1, {
             start: {
               row: @cmp.minimum(a.start.row, b.start.row),
               col: @cmp.minimum(a.start.col, b.start.col),
@@ -119,6 +122,15 @@ fn eval(e : Expr, ctx : Ctx) -> Val {
     ArrayConst(rows) => Arr(rows)
     Call(name, args) => call(name, args, ctx)
   }
+}
+
+///|
+/// 評価で作った参照を返す。書かれたとおりに決まる `:`（`A1:B2`）は知らせない。
+fn dynamic(ctx : Ctx, e : Expr, sheet : String, r : @core.Range) -> Val {
+  if is_dynamic_ref(e) {
+    (ctx.env.dynamic_ref)(sheet, r)
+  }
+  Ref(sheet, r)
 }
 
 ///|
