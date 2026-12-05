@@ -1,0 +1,160 @@
+///|
+/// 選んでいるセルと範囲。DOM に触れない。出来事（押す、広げる、送る、行と列の編集、つなぎ直し）ごとに、
+/// 前の Selection から次の Selection を作る純粋な関数を持つ。
+/// 守る決まり: 打つ先（cursor）はいつも、起点（anchor）と動く角（corner）が作る範囲（range）の中にある。
+/// どの関数もこの決まりを保った値を返す。
+
+///|
+/// (行, 列)。どちらも 0 から数える。
+#derive(Eq, Debug)
+priv struct Selection {
+  /// 打つ先。数式バーの中身と、番地の右のコメントの印はこのセル。押して選んだとき（at）は結合の左上。
+  /// 行と列の編集とつなぎ直しの後は、結合の途中のセルになることがある（shift_lines、clamp）。
+  cursor : (Int32, Int32)
+  /// 範囲の起点の角。ふつうは打つ先と同じで、範囲の中で Enter と Tab で打つ先を送ると離れる。
+  anchor : (Int32, Int32)
+  /// 範囲の、起点と向かい合う動く角。範囲が 1 つのセルなら起点と同じ。
+  corner : (Int32, Int32)
+}
+
+///|
+/// (r, c) の 1 つのセルを選ぶ（押す、矢印、開いた直後）。結合の中なら結合の左上にする。
+fn Selection::at(merges : Array[Merge], r : Int32, c : Int32) -> Selection {
+  let p = match merge_at(merges, r, c) {
+    Some(m) => (m.r0, m.c0)
+    None => (r, c)
+  }
+  { cursor: p, anchor: p, corner: p, }
+}
+
+///|
+/// 範囲（両端を含む行と列）。結合に掛かれば結合の全体まで広げる。
+fn Selection::range(self : Selection, merges : Array[Merge]) -> Merge {
+  selection_range(
+    merges,
+    self.anchor.0,
+    self.anchor.1,
+    self.corner.0,
+    self.corner.1,
+  )
+}
+
+///|
+/// 打つ先を残して、動く角を (r, c) にする（Shift と矢印、Shift を押しながら押す、ドラッグ）。
+/// 範囲の中で打つ先を送った後なら、起点を打つ先に戻してから広げる（打つ先がいつも範囲の中にあるように）。
+/// FIXME: Excel で打つ先を送った後に Shift と矢印を押したとき、どこを起点に広げるかを Microsoft の文書で確かめられていない
+fn Selection::widen_to(self : Selection, r : Int32, c : Int32) -> Selection {
+  { cursor: self.cursor, anchor: self.cursor, corner: (r, c), }
+}
+
+///|
+/// Shift と矢印。動く角を (dr, dc) だけ動かして広げる。
+fn Selection::widen_by(
+  self : Selection,
+  rows : Axis,
+  cols : Axis,
+  merges : Array[Merge],
+  dr : Int32,
+  dc : Int32,
+) -> Selection {
+  let (r, c) = move_cell(
+    rows,
+    cols,
+    merges,
+    self.corner.0,
+    self.corner.1,
+    dr,
+    dc,
+  )
+  self.widen_to(r, c)
+}
+
+///|
+/// 矢印。打つ先を (dr, dc) だけ動かし、範囲は 1 つのセルに縮める。
+fn Selection::move_by(
+  self : Selection,
+  rows : Axis,
+  cols : Axis,
+  merges : Array[Merge],
+  dr : Int32,
+  dc : Int32,
+) -> Selection {
+  let (r, c) = move_cell(
+    rows,
+    cols,
+    merges,
+    self.cursor.0,
+    self.cursor.1,
+    dr,
+    dc,
+  )
+  Selection::at(merges, r, c)
+}
+
+///|
+/// Enter と Tab。範囲を選んでいれば、範囲を残して打つ先だけを範囲の中で送る（next_in_range）。
+/// 1 つのセルか 1 つの結合なら move_by と同じ。
+fn Selection::advance(
+  self : Selection,
+  rows : Axis,
+  cols : Axis,
+  merges : Array[Merge],
+  dr : Int32,
+  dc : Int32,
+) -> Selection {
+  if dr == 0 && dc == 0 {
+    return self
+  }
+  match
+    next_in_range(
+      rows,
+      cols,
+      merges,
+      self.range(merges),
+      self.cursor.0,
+      self.cursor.1,
+      dr,
+      dc,
+    ) {
+    Some(p) => { ..self, cursor: p, }
+    None => self.move_by(rows, cols, merges, dr, dc)
+  }
+}
+
+///|
+/// 開いているシートの行か列の編集の後。3 つの点を、編集の軸の番号だけずらす（shift_selected）。count は編集の後の行か列の数。
+/// 消えた行か列にあった点は、消した所のすぐ後に来たものへ寄せる。3 つを同じ規則でずらすので、打つ先は範囲の中に残る。
+fn Selection::shift_lines(
+  self : Selection,
+  edit : @core.LineEdit,
+  count : Int32,
+) -> Selection {
+  let shift = fn(p : (Int32, Int32)) {
+    match axis_of(edit) {
+      Rows => (shift_selected(edit, p.0, count), p.1)
+      Cols => (p.0, shift_selected(edit, p.1, count))
+    }
+  }
+  {
+    cursor: shift(self.cursor),
+    anchor: shift(self.anchor),
+    corner: shift(self.corner),
+  }
+}
+
+///|
+/// サーバーを起動し直した後（つなぎ直し）。保存していない編集は消え、どこへずれたかは分からないので、番地はそのままにして
+/// rows 行と cols 列のシートの中へ収める。3 つを同じく端へ寄せるので、打つ先は範囲の中に残る。
+fn Selection::clamp(self : Selection, rows : Int32, cols : Int32) -> Selection {
+  let fit = fn(p : (Int32, Int32)) {
+    (
+      @cmp.maximum(0, @cmp.minimum(p.0, rows - 1)),
+      @cmp.maximum(0, @cmp.minimum(p.1, cols - 1)),
+    )
+  }
+  {
+    cursor: fit(self.cursor),
+    anchor: fit(self.anchor),
+    corner: fit(self.corner),
+  }
+}

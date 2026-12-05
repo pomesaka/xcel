@@ -8,7 +8,8 @@
 /// - 新しい文字は sharedStrings.xml の後ろに足し、新しい書式（cellXfs、fonts、fills、numFmts）は styles.xml の後ろに足す
 /// - セルを変えたら、calcChain.xml（と関係、[Content_Types].xml の項目）を消す。Excel は開いたときに作り直す
 /// - 行の高さは `<row>` の ht と customHeight を、列の幅は `<cols>` の `<col>` の範囲と幅を書き直す（ほかの属性は元のまま）
-/// - セルと足した書式、行の高さ、列の幅のほか（シートの名前と数、行と列のほかの情報、結合、条件付き書式、定義された名前、
+/// - 結合が変われば `<mergeCells>` を書き直す（無ければ CT_Worksheet の順の位置に足す）
+/// - セルと足した書式、行の高さ、列の幅、結合のほか（シートの名前と数、行と列のほかの情報、条件付き書式、定義された名前、
 ///   元の書式とフォントと塗りの書き換え）は書けないので、モデルで変わっていれば断る
 ///
 /// 元のセルを Book に写して持たず、保存のたびに全部のシートの部品を読み直す。写しはセルの数だけメモリを食い
@@ -136,9 +137,8 @@ fn check_sheet_unchanged(
   orig : @core.Sheet,
   cur : @core.Sheet,
 ) -> Unit raise XlsxError {
-  // 行の高さと列の情報は書ける（sheet_data_edits と cols_rewrite）ので、ここでは比べない
+  // 行の高さ、列の情報、結合は書ける（sheet_data_edits、cols_rewrite、merges_rewrite）ので、ここでは比べない
   let same = rows_but_height(orig) == rows_but_height(cur) &&
-    orig.merges() == cur.merges() &&
     orig.freeze() == cur.freeze() &&
     orig.auto_filter() == cur.auto_filter() &&
     orig.default_row_height() == cur.default_row_height() &&
@@ -147,7 +147,7 @@ fn check_sheet_unchanged(
     orig.validations() == cur.validations()
   guard same else {
     raise fail(
-      part, "only cells, row heights and column widths can be saved; other row and column information, merges, views and rules are not written",
+      part, "only cells, row heights, column widths and merges can be saved; other row and column information, views and rules are not written",
     )
   }
 }
@@ -203,6 +203,9 @@ fn save_sheet(
   check_sheet_unchanged(part, orig, cur)
   if orig.columns() != cur.columns() {
     cols_rewrite(part, layout, all, cur.columns())
+  }
+  if orig.merges() != cur.merges() {
+    merges_rewrite(part, layout, all, cur.merges())
   }
   let removed = if moves.is_empty() { [] } else { move_layout(layout, moves) }
   layout.col_moves.append(col_moves)
@@ -659,6 +662,10 @@ fn CellWriter::cell(
     Empty => (None, None)
     Number(x) => (None, Some(number_text(self.part, at, x)))
     Bool(b) => (Some("b"), Some(if b { "1" } else { "0" }))
+    // #SPILL! と #CALC! は、Excel はリッチな値（vm と rdrichvalue.xml）で持ち、<v> には #VALUE! を書くとされる
+    // （IronCalc の PR #1797 https://github.com/ironcalc/IronCalc/pull/1797 の記述。Excel で確かめていない）。リッチな値を書かないので、古いエラーの #VALUE! だけを書く
+    // FIXME: vm とリッチな値の部品を書けば、Excel でも #SPILL! と #CALC! に見える
+    Error(Spill | Calc) => (Some("e"), Some(@core.ErrorValue::Value.to_excel()))
     Error(e) => (Some("e"), Some(e.to_excel()))
     Text(s) =>
       if f is Some(_) {
@@ -715,7 +722,12 @@ fn formula_xml(
   let text = xml_text(part, f.text)
   match f.kind {
     Normal => "<\{p}f>" + text + "</\{p}f>"
-    Array(r) => "<\{p}f t=\"array\" ref=\"\{r.to_a1()}\">" + text + "</\{p}f>"
+    // 持ち主だけのこぼれる式は、普通の式として書く（古い配列数式にすると、Excel が {=式} と見せるため）
+    Spill(r) if r.start == r.end => "<\{p}f>" + text + "</\{p}f>"
+    // FIXME: cm と metadata.xml の動的配列の印を書かないので、Excel は古い配列数式（範囲の大きさが固定）として開く。
+    // docs/requirements.md の「Excelとの互換の範囲」
+    Array(r) | Spill(r) =>
+      "<\{p}f t=\"array\" ref=\"\{r.to_a1()}\">" + text + "</\{p}f>"
   }
 }
 
@@ -1374,6 +1386,55 @@ fn set_full_calc_on_load(
     }
   }
   put_text(archive, part, bom, apply_edits(src, [edit]))
+}
+
+///|
+/// CT_Worksheet で mergeCells より後に来る子。mergeCells が無いシートでは、この最初の子の前に足す。
+let after_merge_cells : Array[String] = [
+  "phoneticPr", "conditionalFormatting", "dataValidations", "hyperlinks", "printOptions",
+  "pageMargins", "pageSetup", "headerFooter", "rowBreaks", "colBreaks", "customProperties",
+  "cellWatches", "ignoredErrors", "smartTags", "drawing", "legacyDrawing", "legacyDrawingHF",
+  "drawingHF", "picture", "oleObjects", "controls", "webPublishItems", "tableParts",
+  "extLst",
+]
+
+///|
+/// `<mergeCells>` を今の結合の一覧で書き直す編集を all に入れる。行と列の編集で part_edits が書き直していれば、
+/// その編集を置き換える。元の開始タグの属性は残し、count だけを直す。結合が無くなれば要素を消す。
+fn merges_rewrite(
+  part : String,
+  layout : SheetLayout,
+  all : Array[(Int32, Int32, String)],
+  merges : Array[@core.Range],
+) -> Unit raise XlsxError {
+  let src = layout.src
+  let top = top_level(part, src)
+  let p = layout.prefix
+  match top.children.search_by(c => c.name == "mergeCells") {
+    Some(i) => {
+      let span = top.children[i].span
+      if all.search_by(e => e.0 == span.start && e.1 == span.end) is Some(j) {
+        all.remove(j) |> ignore
+      }
+      let tag = src.unsafe_substring(start=span.start, end=span.tag_end)
+      all.push((span.start, span.end, merge_cells_text(part, tag, merges, p)))
+    }
+    None => {
+      if merges.is_empty() {
+        return
+      }
+      let at = match
+        top.children.search_by(c => after_merge_cells.contains(c.name)) {
+        Some(k) => top.children[k].span.start
+        None =>
+          match top.children.last() {
+            Some(c) => c.span.end
+            None => raise fail(part, "no sheetData")
+          }
+      }
+      all.push((at, at, merge_cells_text(part, "<\{p}mergeCells>", merges, p)))
+    }
+  }
 }
 
 ///|

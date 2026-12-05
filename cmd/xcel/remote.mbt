@@ -1,5 +1,5 @@
 ///|
-/// 動いている xcel-serve を通すコマンド（set、format、row-height、col-width、insert-rows、delete-rows、insert-cols、delete-cols、changes、save、comments、reply、resolve）。
+/// 動いている xcel-serve を通すコマンド（set、format、row-height、col-width、merge、unmerge、insert-rows、delete-rows、insert-cols、delete-cols、changes、save、comments、reply、resolve）。
 /// 書き込みはサーバーの 1 点を通すので、CLI はファイルを直に書かない。サーバーが無ければ断る。
 priv enum RemoteOp {
   /// input は打ったままの文字。ブックの日付の基準が分かってから @view.parse_entry で読む
@@ -14,6 +14,8 @@ priv enum RemoteOp {
     count~ : Int32,
     size~ : Double?,
   )
+  /// 結合か解除
+  Merge(sheet~ : String?, op~ : @view.MergeOp, range~ : @core.Range)
   /// 範囲の書式を変える
   Format(sheet~ : String?, range~ : @core.Range, patch~ : @core.FormatPatch)
   Changes(clear~ : Bool)
@@ -158,6 +160,16 @@ fn parse_remote(args : Array[String]) -> RemoteCommand? raise UsageError {
           size~,
         ),
       })
+    }
+    "merge" | "unmerge" => {
+      let (pos, flags) = parse_flags(rest, ["sheet"])
+      guard pos is [path, r] else { raise bad() }
+      // 番地は Excel と同じく小文字でも受ける
+      guard @core.Range::parse(r.to_upper()) is Some(range) else {
+        raise UsageError("not a range: " + r)
+      }
+      let op : @view.MergeOp = if name == "merge" { Merge } else { Unmerge }
+      Some({ path, op: Merge(sheet=flags.get("sheet"), op~, range~), })
     }
     "format" => {
       let (pos, flags) = parse_flags(
@@ -382,6 +394,14 @@ fn remote_request(
         base: None,
       }
       Ok((POST, @view.size_path(axis), Some(body.to_json())))
+    }
+    Merge(sheet~, op~, range~) => {
+      let name = match sheet_name(sheet) {
+        Ok(n) => n
+        Err(m) => return Err(m)
+      }
+      let body : @view.MergeBody = { sheet: name, range, base: None, }
+      Ok((POST, @view.merge_path(op), Some(body.to_json())))
     }
     Format(sheet~, range~, patch~) => {
       let name = match sheet_name(sheet) {

@@ -65,16 +65,8 @@ priv struct App {
   client : String
   /// 知っている中で最新のブックの版。書き込みに base として付ける。
   mut version : Int32
-  /// 選んだセル（打つ先、数式バーの中身）。結合したセルでは左上。
-  mut sel_r : Int32
-  mut sel_c : Int32
-  /// 選んだ範囲の起点の角。ふつうは選んだセルと同じ。範囲の中で Enter と Tab を押して打つ先を送ると、選んだセルと離れる。
-  /// 選んだセルはいつも、起点と動く角が作る範囲の中にある。
-  mut anchor_r : Int32
-  mut anchor_c : Int32
-  /// 選んだ範囲の、起点と向かい合う動く角。範囲が 1 つのセルなら起点と同じ。
-  mut end_r : Int32
-  mut end_c : Int32
+  /// 選んでいるセル（打つ先）と範囲。変えるのは selection.mbt の関数の結果を入れるときだけ。
+  mut sel : Selection
   /// セルか数式バーで編集している間。
   mut editing : Bool
   /// 数式バーに出している、選んだセルの中身（/api/cell の input）。
@@ -940,9 +932,16 @@ fn schedule(app : App) -> Unit {
 }
 
 ///|
+/// 番地の欄に、今の形の結合で広げた選んだ範囲の番地を出す。
+fn show_range_address(app : App) -> Unit {
+  guard app.sheet is Some(sv) else { return }
+  set_address(range_address(sv.merges, app.range(sv)))
+}
+
+///|
 /// 開いているシートの形を取り直す。作り直した SheetView は塊を持たないので、次に描くときに見える塊を取り直す。
-/// 選んでいるセル、スクロール、編集はそのまま残す。
-/// 書いたセルで値のある範囲が広がり、格子の端が近づいたときに使う。
+/// 選んでいるセル、スクロール、編集はそのまま残す。after は形を入れた後、番地の欄を出し直す前に呼ぶ。
+/// 書いたセルで値のある範囲が広がり、格子の端が近づいたとき、行と列の編集の後、つなぎ直した後に使う。
 fn reload_layout(
   app : App,
   name : String,
@@ -967,8 +966,9 @@ fn reload_layout(
       None
     }
     guard parsed is Some(j) else {
-      // 形が取れなくても、今の格子のまま中身だけは取り直す
+      // 形が取れなくても、今の格子のまま中身だけは取り直す。番地の欄も今の形で出し直す
       refetch_chunks(app)
+      show_range_address(app)
       return
     }
     let sv = SheetView::from_json(j)
@@ -977,25 +977,20 @@ fn reload_layout(
     if after is Some(f) {
       f(app, sv)
     }
+    // 選んだ範囲は結合に掛かれば結合の全体まで広げるので、番地の欄は取り直した形の結合で出し直す
+    // （行の編集の後に前の結合で出すと、ずれる前の結合の位置まで広がる）
+    show_range_address(app)
     schedule(app)
   })
 }
 
 ///|
 /// サーバーを起動し直した後の形に、選んだ範囲を合わせる。保存していない行の編集は消えているので、どこへずれたかは
-/// 分からない。番地はそのままにしてシートの中へ収め、番地の欄と数式バーをそのセルの今の中身で出し直す。
+/// 分からない。番地はそのままにしてシートの中へ収め、数式バーをそのセルの今の中身で出し直す（番地の欄は reload_layout が出す）。
+/// スクロールはしない（つなぎ直しは人の操作でないので、見ている所を動かさない）。
 fn refit_selection(app : App, sv : SheetView) -> Unit {
-  let clamp = fn(i : Int32, n : Int32) {
-    @cmp.maximum(0, @cmp.minimum(i, n - 1))
-  }
-  app.sel_r = clamp(app.sel_r, sv.rows.count())
-  app.anchor_r = clamp(app.anchor_r, sv.rows.count())
-  app.end_r = clamp(app.end_r, sv.rows.count())
-  app.sel_c = clamp(app.sel_c, sv.cols.count())
-  app.anchor_c = clamp(app.anchor_c, sv.cols.count())
-  app.end_c = clamp(app.end_c, sv.cols.count())
+  app.sel = app.sel.clamp(sv.rows.count(), sv.cols.count())
   if !app.editing {
-    set_address(range_address(sv.merges, app.range(sv)))
     load_input(app)
   }
 }
@@ -1088,12 +1083,7 @@ fn main {
     load_error: "",
     client: new_client_id(),
     version: 0,
-    sel_r: 0,
-    sel_c: 0,
-    anchor_r: 0,
-    anchor_c: 0,
-    end_r: 0,
-    end_c: 0,
+    sel: Selection::at([], 0, 0),
     editing: false,
     input: "",
     select_seq: 0,
@@ -1246,29 +1236,18 @@ fn on_rows(app : App, j : Json) -> Unit {
         Delete(count~, ..) => -count
       }
       // 編集中のセルの行か列が消えたら、書く先が無いので編集をやめる。残れば、ずれた先のセルに書く
-      if app.editing &&
-        shift_cell(edit, { row: app.sel_r, col: app.sel_c, }) is None {
+      if app.editing && shift_cell(edit, app.cursor()) is None {
         end_edit(app)
       }
-      match axis_of(edit) {
-        Rows => {
-          let n = sv.rows.count() + delta
-          app.sel_r = shift_selected(edit, app.sel_r, n)
-          app.anchor_r = shift_selected(edit, app.anchor_r, n)
-          app.end_r = shift_selected(edit, app.end_r, n)
-        }
-        Cols => {
-          let n = sv.cols.count() + delta
-          app.sel_c = shift_selected(edit, app.sel_c, n)
-          app.anchor_c = shift_selected(edit, app.anchor_c, n)
-          app.end_c = shift_selected(edit, app.end_c, n)
-        }
+      let n = match axis_of(edit) {
+        Rows => sv.rows.count()
+        Cols => sv.cols.count()
       }
-      // 編集中も、番地の欄は打っているセルのずれた先を出す
-      set_address(range_address(sv.merges, app.range(sv)))
+      app.sel = app.sel.shift_lines(edit, n + delta)
       if !app.editing {
         load_input(app)
       }
+      // 編集中も、番地の欄は打っているセルのずれた先を出す。出すのは形を取り直した後（reload_layout）
       reload_layout(app, sheet)
     }
     _ => ()

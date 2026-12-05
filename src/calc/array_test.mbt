@@ -69,7 +69,8 @@ test "配列数式の範囲の一部は書けず、持ち主を書くと配列�
   let r = set_value(calc, "B1", n(5.0))
   assert_eq(value(book, "B2"), Empty)
   assert_eq(value(book, "C1"), n(1.0))
-  assert_eq(r.changed, keys(["C1"]))
+  // 空にした範囲のセルも、値が変わったので changed に入る
+  assert_eq(r.changed, keys(["C1", "B2"]))
   // 範囲が外れたので、B2 は書ける
   assert_true(set_value(calc, "B2", n(9.0)).changed == keys(["C1"]))
 }

@@ -148,6 +148,12 @@ let commands : Array[(String, String, String)] = [
     "動いている xcel-serve を通して、列の幅（文字の幅、255 まで）を変える。default でシートの既定の幅に戻す",
   ),
   (
+    "merge", "xcel merge <book> [--sheet S] <範囲>", "動いている xcel-serve を通して、範囲を結合する。左上のほかのセルに値か式があれば断る",
+  ),
+  (
+    "unmerge", "xcel unmerge <book> [--sheet S] <範囲>", "動いている xcel-serve を通して、範囲に掛かる結合を全部外す",
+  ),
+  (
     "insert-rows", "xcel insert-rows <book> [--sheet S] <行> [<行の数>]", "動いている xcel-serve を通して、<行> の前に行を足す。式の参照、結合、条件付き書式などもずらす",
   ),
   (
@@ -192,7 +198,7 @@ fn usage_of(name : String) -> String {
 }
 
 ///|
-let usage : String = "usage: xcel <sheets|read|table|cf|validations|diff|dump|resave|set|format|row-height|col-width|insert-rows|delete-rows|insert-cols|delete-cols|changes|save|comments|reply|resolve|channels|channel> …  (xcel --help)"
+let usage : String = "usage: xcel <sheets|read|table|cf|validations|diff|dump|resave|set|format|row-height|col-width|merge|unmerge|insert-rows|delete-rows|insert-cols|delete-cols|changes|save|comments|reply|resolve|channels|channel> …  (xcel --help)"
 
 ///|
 /// --help の文。

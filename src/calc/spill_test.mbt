@@ -1,0 +1,415 @@
+///|
+/// こぼれる式を書く。渡す範囲は持ち主だけで、計算が決め直す。
+fn set_spill(calc : @calc.Calc, s : String, f : String) -> @calc.Report {
+  let k = key(s)
+  calc
+  .set_cell(k.sheet, k.at, {
+    value: Empty,
+    formula: Some({ text: f, kind: Spill({ start: k.at, end: k.at, }), }),
+    style: 0,
+  })
+  .unwrap()
+}
+
+///|
+/// 持ち主のセルの、こぼした範囲。
+fn spill_range(book : @core.Workbook, s : String) -> String {
+  let k = key(s)
+  match book.sheet(k.sheet).unwrap().get(k.at) {
+    Some({ formula: Some({ kind: Spill(r), .. }), .. }) => r.to_a1()
+    _ => "(こぼれる式でない)"
+  }
+}
+
+///|
+fn check_values(
+  book : @core.Workbook,
+  cases : Array[(String, @core.Value)],
+  label : String,
+) -> Unit raise {
+  for c in cases {
+    assert_eq(value(book, c.0), c.1, msg="\{label}: \{c.0}")
+  }
+}
+
+///|
+test "こぼれる式は、結果の大きさで範囲を決めてこぼし、空は 0 にする" {
+  // (式, こぼした範囲, 期待する値)
+  let cases : Array[(String, String, Array[(String, @core.Value)])] = [
+    (
+      "SEQUENCE(2,3)",
+      "C1:E2",
+      [("C1", n(1.0)), ("E1", n(3.0)), ("C2", n(4.0)), ("E2", n(6.0))],
+    ),
+    // 範囲の参照は、その大きさでこぼす。空のセルは 0
+    ("A1:A3", "C1:C3", [("C1", n(1.0)), ("C2", n(0.0)), ("C3", n(3.0))]),
+    ("{1,2;3,4}", "C1:D2", [("D1", n(2.0)), ("C2", n(3.0))]),
+    // 単一の値とエラー値は持ち主だけ
+    ("A1+1", "C1", [("C1", n(2.0))]),
+    ("1/0", "C1", [("C1", Error(Div0))]),
+    ("FILTER(A1:A3,A1:A3>5)", "C1", [("C1", Error(Calc))]),
+  ]
+  for c in cases {
+    let book = book_of([("A1", V(n(1.0))), ("A3", V(n(3.0)))])
+    let calc = @calc.Calc::new(book, today=0)
+    set_spill(calc, "C1", c.0) |> ignore
+    assert_eq(spill_range(book, "C1"), c.1, msg=c.0)
+    check_values(book, c.2, c.0)
+  }
+}
+
+///|
+test "範囲が変われば、前の範囲の外のセルを空にし、そのセルを読む式も計算し直す" {
+  let book = book_of([("A1", V(n(3.0))), ("D1", F("C3+100", Empty))])
+  let calc = @calc.Calc::new(book, today=0)
+  set_spill(calc, "C1", "SEQUENCE(A1)") |> ignore
+  assert_eq(value(book, "D1"), n(103.0))
+  // (A1 に書く数, 範囲, C3, D1)
+  let cases : Array[(Double, String, @core.Value, @core.Value)] = [
+    (1.0, "C1", Empty, n(100.0)),
+    (3.0, "C1:C3", n(3.0), n(103.0)),
+    // 結果がエラーなら持ち主だけ
+    (-1.0, "C1", Empty, n(100.0)),
+    (2.0, "C1:C2", Empty, n(100.0)),
+  ]
+  for c in cases {
+    let r = set_value(calc, "A1", n(c.0))
+    let label = "A1=\{c.0}"
+    assert_eq(spill_range(book, "C1"), c.1, msg=label)
+    assert_eq(value(book, "C3"), c.2, msg=label)
+    assert_eq(value(book, "D1"), c.3, msg=label)
+    // 値の変わったセルを読む式は changed に入る
+    assert_eq(r.changed.contains(key("D1")), c.0 != 2.0, msg=label)
+  }
+  let r = set_value(calc, "A1", n(3.0))
+  assert_eq(r.changed, keys(["D1", "C3"]))
+}
+
+///|
+test "塞がれていれば #SPILL! で、ほかにこぼさず、塞いだ値は残す" {
+  // (塞ぐセル, 塞ぐ中身)
+  let cases : Array[(String, Spec)] = [
+    ("C3", V(n(9.0))),
+    ("C2", V(@core.Value::Text("x"))),
+    ("C3", F("1+1", n(2.0))),
+  ]
+  for c in cases {
+    let book = book_of([c])
+    let calc = @calc.Calc::new(book, today=0)
+    set_spill(calc, "C1", "SEQUENCE(3)") |> ignore
+    assert_eq(value(book, "C1"), Error(Spill), msg=c.0)
+    assert_eq(spill_range(book, "C1"), "C1", msg=c.0)
+    let other = if c.0 == "C2" { "C3" } else { "C2" }
+    assert_eq(value(book, other), Empty, msg=c.0)
+    assert_eq(value(book, c.0) != Empty, true, msg=c.0)
+  }
+  // シートの端を越えても #SPILL!
+  let book = book_of([])
+  let calc = @calc.Calc::new(book, today=0)
+  set_spill(calc, "A1048576", "SEQUENCE(2)") |> ignore
+  assert_eq(value(book, "A1048576"), Error(Spill))
+}
+
+///|
+test "こぼれたセルに書いても断らず、持ち主は #SPILL!。空に戻すと再びこぼす" {
+  // (書く中身, 説明)
+  let cases : Array[(@core.Cell, String)] = [
+    (@core.Cell::of_value(n(7.0)), "値"),
+    (
+      { value: Empty, formula: Some(@core.Formula::normal("1+6")), style: 0, },
+      "式",
+    ),
+  ]
+  for c in cases {
+    let book = book_of([("D1", F("C3+100", Empty))])
+    let calc = @calc.Calc::new(book, today=0)
+    set_spill(calc, "C1", "SEQUENCE(3)") |> ignore
+    assert_eq(
+      calc.set_cell("Sheet1", key("C2").at, c.0) is Ok(_),
+      true,
+      msg=c.1,
+    )
+    // 持ち主のセルの範囲も、持ち主だけに縮む（保存と read が古い範囲を出さない）
+    assert_eq(spill_range(book, "C1"), "C1", msg=c.1)
+    check_values(
+      book,
+      [("C1", Error(Spill)), ("C2", n(7.0)), ("C3", Empty), ("D1", n(100.0))],
+      c.1,
+    )
+    set_value(calc, "C2", Empty) |> ignore
+    assert_eq(spill_range(book, "C1"), "C1:C3", msg=c.1)
+    check_values(
+      book,
+      [("C1", n(1.0)), ("C2", n(2.0)), ("C3", n(3.0)), ("D1", n(103.0))],
+      c.1,
+    )
+  }
+}
+
+///|
+test "別のこぼれる式に塞がれた式は、塞いだ側が縮むと再びこぼす" {
+  let book = book_of([("D1", V(n(5.0)))])
+  let calc = @calc.Calc::new(book, today=0)
+  set_spill(calc, "B1", "SEQUENCE(D1)") |> ignore
+  set_spill(calc, "A4", "SEQUENCE(1,2)") |> ignore
+  assert_eq(value(book, "A4"), Error(Spill))
+  assert_eq(value(book, "B4"), n(4.0))
+  set_value(calc, "D1", n(2.0)) |> ignore
+  assert_eq(spill_range(book, "B1"), "B1:B2")
+  assert_eq(spill_range(book, "A4"), "A4:B4")
+  check_values(
+    book,
+    [("A4", n(1.0)), ("B4", n(2.0)), ("B5", Empty)],
+    "縮んだ後",
+  )
+  // 逆に、先にこぼした式が塞ぐ
+  set_value(calc, "D1", n(5.0)) |> ignore
+  assert_eq(value(book, "B1"), Error(Spill))
+  assert_eq(value(book, "B4"), n(2.0))
+}
+
+///|
+test "持ち主を置き換えると、前にこぼした値は消える" {
+  // (置き換える中身, 残る範囲の値)
+  let cases : Array[(Spec, Array[(String, @core.Value)])] = [
+    (V(n(9.0)), [("C1", n(9.0)), ("C2", Empty), ("C3", Empty)]),
+    (V(Empty), [("C1", Empty), ("C2", Empty), ("C3", Empty)]),
+    (F("1+1", Empty), [("C1", n(2.0)), ("C2", Empty), ("C3", Empty)]),
+  ]
+  for i, c in cases {
+    let book = book_of([("D1", F("C3+100", Empty))])
+    let calc = @calc.Calc::new(book, today=0)
+    set_spill(calc, "C1", "SEQUENCE(3)") |> ignore
+    match c.0 {
+      V(v) => set_value(calc, "C1", v) |> ignore
+      F(f, _) => set_formula(calc, "C1", f) |> ignore
+    }
+    check_values(book, [..c.1, ("D1", n(100.0))], "置き換え \{i}")
+  }
+  // 評価しない式（実装していない関数）のこぼれる式で置き換えても、前の値は消え、範囲は持ち主だけ
+  let book = book_of([])
+  let calc = @calc.Calc::new(book, today=0)
+  set_spill(calc, "C1", "SEQUENCE(3)") |> ignore
+  set_spill(calc, "C1", "WEBSERVICE(1)") |> ignore
+  check_values(book, [("C2", Empty), ("C3", Empty)], "評価しない式")
+  assert_eq(spill_range(book, "C1"), "C1")
+  // 小さいこぼれる式で置き換える
+  let book = book_of([])
+  let calc = @calc.Calc::new(book, today=0)
+  set_spill(calc, "C1", "SEQUENCE(3)") |> ignore
+  set_spill(calc, "C1", "SEQUENCE(2)") |> ignore
+  check_values(book, [("C2", n(2.0)), ("C3", Empty)], "小さい式")
+}
+
+///|
+test "こぼれたセルを読む式は、持ち主を先に計算してから読む" {
+  let book = book_of([("A1", V(n(2.0))), ("A2", F("C2*10", Empty))])
+  let calc = @calc.Calc::new(book, today=0)
+  set_spill(calc, "C1", "SEQUENCE(3,1,A1)") |> ignore
+  // 2 段にこぼす
+  set_spill(calc, "E1", "C1:C3*2") |> ignore
+  check_values(book, [("A2", n(30.0)), ("E3", n(8.0))], "書いた後")
+  set_value(calc, "A1", n(10.0)) |> ignore
+  check_values(
+    book,
+    [("A2", n(110.0)), ("E3", n(24.0))],
+    "入力を変えた後",
+  )
+  calc.recalc_all() |> ignore
+  check_values(book, [("A2", n(110.0)), ("E3", n(24.0))], "recalc_all")
+}
+
+///|
+test "開いたときは、値のあるこぼれる式を残し、値の無い式だけをこぼす" {
+  let book = book_of([("A1", V(n(2.0)))])
+  let sheet = book.sheet("Sheet1").unwrap()
+  let put = (s : String, f : String, r : String, v : @core.Value) => {
+    sheet
+    .set(key(s).at, {
+      value: v,
+      formula: Some({ text: f, kind: Spill(@core.Range::parse(r).unwrap()), }),
+      style: 0,
+    })
+    .unwrap()
+  }
+  // 保存された値は、xcel の計算と違っても残す
+  put("C1", "SEQUENCE(A1)", "C1:C2", n(5.0))
+  sheet.set(key("C2").at, @core.Cell::of_value(n(6.0))).unwrap()
+  // 値の無い式はこぼす
+  put("E1", "SEQUENCE(A1,1,10)", "E1", Empty)
+  let calc = @calc.Calc::new(book, today=0)
+  let r = calc.recalc_missing()
+  assert_eq(r.changed, keys(["E1", "E2"]))
+  assert_eq(spill_range(book, "E1"), "E1:E2")
+  check_values(
+    book,
+    [("C1", n(5.0)), ("C2", n(6.0)), ("E1", n(10.0)), ("E2", n(11.0))],
+    "開いた後",
+  )
+  // 開いた後に入力を書けば、保存された範囲も決め直す
+  set_value(calc, "A1", n(3.0)) |> ignore
+  assert_eq(spill_range(book, "C1"), "C1:C3")
+  check_values(
+    book,
+    [("C1", n(1.0)), ("C3", n(3.0)), ("E3", n(12.0))],
+    "書いた後",
+  )
+}
+
+///|
+test "行と列の編集: 範囲の外ならずらし、範囲の中なら計算し直し、持ち主が消えればこぼした値も消す" {
+  // (説明, 軸, 挿入か, 位置, 数, 持ち主, 範囲, 期待する値)
+  let cases : Array[
+    (
+      String,
+      @core.Axis,
+      Bool,
+      Int32,
+      String,
+      String,
+      Array[(String, @core.Value)],
+    ),
+  ] = [
+    (
+      "上に行を足す",
+      Rows,
+      true,
+      0,
+      "B3",
+      "B3:B5",
+      [("B3", n(1.0)), ("B5", n(3.0)), ("B2", Empty)],
+    ),
+    (
+      "中に行を足す",
+      Rows,
+      true,
+      2,
+      "B2",
+      "B2:B4",
+      [("B3", n(2.0)), ("B4", n(3.0)), ("B5", Empty)],
+    ),
+    (
+      "中の行を消す",
+      Rows,
+      false,
+      2,
+      "B2",
+      "B2:B4",
+      [("B3", n(2.0)), ("B4", n(3.0))],
+    ),
+    (
+      "範囲の直後に行を足す",
+      Rows,
+      true,
+      4,
+      "B2",
+      "B2:B4",
+      [("B4", n(3.0)), ("B5", Empty)],
+    ),
+    (
+      "持ち主の行を消す",
+      Rows,
+      false,
+      1,
+      "",
+      "",
+      [("B2", Empty), ("B3", Empty)],
+    ),
+    (
+      "左に列を足す",
+      Cols,
+      true,
+      0,
+      "C2",
+      "C2:E2",
+      [("C2", n(1.0)), ("E2", n(3.0)), ("B2", Empty)],
+    ),
+    (
+      "中に列を足す",
+      Cols,
+      true,
+      2,
+      "B2",
+      "B2:D2",
+      [("C2", n(2.0)), ("D2", n(3.0)), ("E2", Empty)],
+    ),
+    (
+      "中の列を消す",
+      Cols,
+      false,
+      2,
+      "B2",
+      "B2:D2",
+      [("C2", n(2.0)), ("D2", n(3.0))],
+    ),
+    (
+      "範囲の直後に列を足す",
+      Cols,
+      true,
+      4,
+      "B2",
+      "B2:D2",
+      [("D2", n(3.0)), ("E2", Empty)],
+    ),
+    (
+      "持ち主の列を消す",
+      Cols,
+      false,
+      1,
+      "",
+      "",
+      [("B2", Empty), ("C2", Empty)],
+    ),
+  ]
+  for c in cases {
+    let (label, axis, insert, at, owner, range, want) = c
+    let book = book_of([])
+    let calc = @calc.Calc::new(book, today=0)
+    let f = if axis is Rows { "SEQUENCE(3)" } else { "SEQUENCE(1,3)" }
+    set_spill(calc, "B2", f) |> ignore
+    let edit : @core.LineEdit = if insert {
+      Insert(axis~, at~, count=1)
+    } else {
+      Delete(axis~, at~, count=1)
+    }
+    calc.edit_lines("Sheet1", edit).unwrap() |> ignore
+    if owner != "" {
+      assert_eq(spill_range(book, owner), range, msg=label)
+      assert_eq(value(book, owner), n(1.0), msg=label)
+    }
+    check_values(book, want, label)
+  }
+}
+
+///|
+test "行の編集で作り直した後も、塞いでいたセルを空ければこぼし直す" {
+  let book = book_of([("C3", V(n(9.0)))])
+  let calc = @calc.Calc::new(book, today=0)
+  set_spill(calc, "C1", "SEQUENCE(3)") |> ignore
+  assert_eq(value(book, "C1"), Error(Spill))
+  calc.edit_lines("Sheet1", Insert(axis=Rows, at=9, count=1)).unwrap() |> ignore
+  set_value(calc, "C3", Empty) |> ignore
+  assert_eq(spill_range(book, "C1"), "C1:C3")
+  assert_eq(value(book, "C3"), n(3.0))
+}
+
+///|
+test "持ち主を同じ結果の式で置き換えても、こぼれたセルは changed に入らない" {
+  let book = book_of([])
+  let calc = @calc.Calc::new(book, today=0)
+  set_spill(calc, "C1", "SEQUENCE(3)") |> ignore
+  // 持ち主は、普通の式を書いたときと同じく入る
+  let r = set_spill(calc, "C1", "SEQUENCE(3,1,1,1)")
+  assert_eq(r.changed, keys(["C1"]))
+  // 小さくすれば、空にしたセルが入る
+  let r = set_spill(calc, "C1", "SEQUENCE(2)")
+  assert_eq(r.changed, keys(["C1", "C3"]))
+}
+
+///|
+test "持ち主が自分のこぼす範囲を読む式は、循環参照として知らせる" {
+  let book = book_of([])
+  let calc = @calc.Calc::new(book, today=0)
+  let r = set_spill(calc, "L1", "SEQUENCE(L2+2)")
+  assert_true(r.circular.contains(key("L1")), msg="\{r.circular.length()}")
+}

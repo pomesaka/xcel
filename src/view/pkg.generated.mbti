@@ -68,6 +68,12 @@ pub fn line_edit_route(String) -> ((Int32, Int32) -> @core.LineEdit)?
 
 pub fn locate_by_key(@core.Workbook, @core.Sheet, key~ : String, value~ : String, column~ : String, header? : HeaderRows) -> Result[@core.CellRef, String]
 
+pub fn merge_op_name(MergeOp) -> String
+
+pub fn merge_path(MergeOp) -> String
+
+pub fn merge_route(String) -> MergeOp?
+
 pub fn parse_align(String) -> @core.HAlign?
 
 pub fn parse_entry(String, date_system? : @core.DateSystem) -> Entry
@@ -79,6 +85,8 @@ pub fn parse_format_body(@json.Json) -> Result[FormatBody, String]
 pub fn parse_input(String, date_system? : @core.DateSystem) -> Input
 
 pub fn parse_line_edit(@json.Json) -> Result[@core.LineEdit, String]
+
+pub fn parse_merge_body(@json.Json, MergeOp) -> Result[MergeBody, String]
 
 pub fn parse_row_number(StringView) -> Int32?
 
@@ -246,6 +254,20 @@ pub(all) struct KeyedRow {
   row_index : Int32
   cells : Array[(String, CellView)]
   levels : Array[(String, Int32)]
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct MergeBody {
+  sheet : String
+  range : @core.Range
+  base : Int32?
+}
+pub fn MergeBody::to_json(Self) -> @json.Json
+
+#derive(Eq, @debug.Debug)
+pub(all) enum MergeOp {
+  Merge
+  Unmerge
 }
 
 #derive(Eq, @debug.Debug)

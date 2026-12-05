@@ -317,6 +317,28 @@ priv struct SheetBefore {
 }
 
 ///|
+/// 結合の一覧を書いた `<mergeCells>` の文字。tag は元の開始タグ（count だけを直す）。結合が無ければ空の文字。
+fn merge_cells_text(
+  part : String,
+  tag : String,
+  merges : Array[@core.Range],
+  prefix : String,
+) -> String raise XlsxError {
+  if merges.is_empty() {
+    return ""
+  }
+  let buf = StringBuilder()
+  let tag = start_tag(part, tag, [("count", Some(merges.length().to_string()))])
+  let (open, close) = open_close(tag)
+  buf.write_string(open)
+  for m in merges {
+    buf.write_string("<\{prefix}mergeCell ref=\"\{m.to_a1()}\"/>")
+  }
+  buf.write_string(close)
+  buf.to_string()
+}
+
+///|
 /// 行の編集で変わる、sheetData の外の要素の書き直し。sheet は当て直した後のシート。
 fn part_edits(
   archive : Overlay,
@@ -345,24 +367,12 @@ fn part_edits(
     match c.name {
       "mergeCells" =>
         if sheet.merges() != before.merges {
-          let merges = sheet.merges()
-          let text = if merges.is_empty() {
-            ""
-          } else {
-            let buf = StringBuilder()
-            let tag = start_tag(
-              part,
-              src.unsafe_substring(start=c.span.start, end=c.span.tag_end),
-              [("count", Some(merges.length().to_string()))],
-            )
-            let (open, close) = open_close(tag)
-            buf.write_string(open)
-            for m in merges {
-              buf.write_string("<\{prefix}mergeCell ref=\"\{m.to_a1()}\"/>")
-            }
-            buf.write_string(close)
-            buf.to_string()
-          }
+          let text = merge_cells_text(
+            part,
+            src.unsafe_substring(start=c.span.start, end=c.span.tag_end),
+            sheet.merges(),
+            prefix,
+          )
           out.push((c.span.start, c.span.end, text))
         }
       "autoFilter" => {

@@ -151,8 +151,10 @@ fn cell_fields(obj : Map[String, Json], v : @view.CellView) -> Unit {
   }
   if v.formula is Some(f) {
     obj["formula"] = Json::string(f.text)
-    if f.kind is Array(r) {
-      obj["array"] = Json::string(r.to_a1())
+    match f.kind {
+      Array(r) => obj["array"] = Json::string(r.to_a1())
+      Spill(r) if r.start != r.end => obj["spill"] = Json::string(r.to_a1())
+      _ => ()
     }
   }
   if v.date is Some(d) {

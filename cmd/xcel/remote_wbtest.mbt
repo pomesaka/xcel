@@ -52,6 +52,14 @@ test "parse_remote: set、changes、save の引数" {
       "b.xlsx POST /api/cols/delete {\"sheet\":\"S\",\"at\":27,\"count\":3}",
     ),
     (
+      ["merge", "b.xlsx", "b2:d4"],
+      "b.xlsx POST /api/merge {\"sheet\":\"First\",\"range\":\"B2:D4\"}",
+    ),
+    (
+      ["unmerge", "b.xlsx", "--sheet", "S", "A1:Z9"],
+      "b.xlsx POST /api/unmerge {\"sheet\":\"S\",\"range\":\"A1:Z9\"}",
+    ),
+    (
       ["row-height", "b.xlsx", "3", "24.5"],
       "b.xlsx POST /api/rows/height {\"sheet\":\"First\",\"at\":2,\"count\":1,\"height\":24.5}",
     ),
@@ -125,6 +133,9 @@ test "parse_remote: 引数の誤りを断る" {
     ["insert-cols", "b", "C1"],
     ["insert-cols", "b", "XFE"],
     ["delete-cols", "b", "A", "0"],
+    ["merge", "b"],
+    ["merge", "b", "B2:"],
+    ["unmerge", "b", "A1:B2", "x"],
     ["row-height", "b", "3"],
     ["row-height", "b", "0", "10"],
     ["row-height", "b", "5:3", "10"],
