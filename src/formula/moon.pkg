@@ -3,6 +3,7 @@ import {
   "moonbitlang/core/cmp",
   "moonbitlang/core/hashset",
   "moonbitlang/core/math",
+  "moonbitlang/core/random",
   "moonbitlang/core/string",
 }
 

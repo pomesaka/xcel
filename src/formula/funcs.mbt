@@ -44,6 +44,9 @@ let implemented_functions : Array[String] = [
    "WEEKNUM", "ISOWEEKNUM", "YEARFRAC", "DAYS360", "TIMEVALUE", "CHAR", "CODE", "CLEAN",
   "REPLACE", "T", "N", "UNICHAR", "UNICODE", "FIXED", "NUMBERVALUE", "ISERR", "ISNONTEXT",
   "ISREF", "TYPE", "ERROR.TYPE", "TRANSPOSE", "ADDRESS",
+  // 番号で選ぶ集計（aggregate.mbt）、乱数と行列（matrix.mbt）
+   "SUBTOTAL", "AGGREGATE", "RAND", "RANDBETWEEN", "RANDARRAY", "MMULT", "MDETERM",
+  "MINVERSE", "MUNIT",
 ]
 
 ///|
@@ -485,6 +488,7 @@ fn dispatch_more(
   for
     f in [
       dispatch_stats, dispatch_distrib, dispatch_finance, dispatch_math, dispatch_info,
+      dispatch_aggregate, dispatch_matrix,
     ] {
     if f(name, args, ctx) is Some(v) {
       return Some(v)
