@@ -1,0 +1,9 @@
+# 取引先の資料をコミットしない。テスト用のブックは testdata/ に、値の無い複製を置く
+*.xlsx
+*.xlsm
+!testdata/**/*.xlsx
+
+# MoonBit
+_build/
+target/
+.mooncakes/

@@ -1,0 +1,76 @@
+# CLAUDE.md
+
+xcelは、ローカルで動くExcel互換の表計算。`.xlsx`を正本として開き、人とClaude Codeが同じブックで一緒に作業する。エージェントはCLIで読み書きし、人はブラウザで見て直し、画面のコメントをClaude Codeへ送る。何を作るかは[README.md](README.md)、守る振る舞いは[docs/requirements.md](docs/requirements.md)にある。
+
+最初の到達点は、READMEの「到達点」の1（読む）。
+
+## コマンド
+
+```sh
+mise install                         # MoonBit を入れる
+moon test --target native            # テスト（js は --target js）
+moon test -p pomesaka/xcel/src/core  # 1パッケージだけ
+moon run cmd/xcel -- <引数>           # CLI を動かす
+./scripts/check.sh                   # マージの前に通す。整形、.mbti の更新、native と js のテスト
+```
+
+mise を有効にしていないシェルでは、`mise exec -- moon …`の形で打つ。MoonBitの書き方は、雛形が置く`AGENTS.md`の決め（`///|`で区切るブロック、`_test.mbt`と`_wbtest.mbt`、`moon info`で`.mbti`を更新）に従う。
+
+## パッケージの分け方
+
+依存は上から下へだけ向く。`src/`の下は、ブラウザでも動かすので、native専用のAPI（ファイル、プロセス、ソケット）を使わない。ファイルを読むのは`cmd/`だけで、`src/`はバイト列を受け取る。
+
+| パッケージ | 持つもの |
+|---|---|
+| `cmd/xcel` | CLI。引数の解釈、ファイルの読み書き、JSONの出力。native |
+| `src/xlsx` | xlsxの部品（ブック、シート、共有文字列、スタイル、条件付き書式、入力規則）と`core`のモデルの間の変換。解釈しない部品の保持 |
+| `src/formula` | 数式の字句、構文、評価。関数の実装 |
+| `src/core` | ブックのモデル（セルのアドレス、値、エラー値、日付のシリアル値、表示の形式） |
+| `src/xml` | XMLの読み書き。読んだものを、書き戻したときに意味が変わらない形で持つ |
+
+zipとdeflateは、標準ライブラリの`moonbitlang/core/archive/zip`（実験的なパッケージ）を使う。`write(preserve=true)`で、変えていないエントリーを圧縮したバイト列のまま写せる。
+
+## 並行して作業するときの決まり
+
+このリポジトリは、PMのセッション（エイリアス`xcel-pm`）が作業を振り、ほかのセッションがjjのワークスペースで実装する。リモートは無く、`main`のブックマークがtrunk。
+
+- 担当のパッケージの外を直すときは、先にPMに知らせる。2つのセッションが同じファイルを直すと、取り込むときに衝突する
+- 終わったら`./scripts/check.sh`を通し、`jj commit`で区切り、変更IDと、何を確かめたかをPMにSendMessageで送る。`main`は動かさない。PMがレビューしてから`main`に入れる
+- テスト用のxlsxは、テストのコードの中で組み立てるか、値の無い複製を`testdata/`に置く
+
+## 道具
+
+- MoonBitは`mise install`で入れる。mise の公式の登録に無いので、第三者製のvfoxプラグイン（`vfox:maya0513/vfox-moonbit`）を使う。版は`mise.toml`で`1.0.0-rc1`に固定している。`latest`は安定版の0.10系を入れる。正式な1.0.0が出たら固定を上げる
+- CLIはnative、ブラウザの画面はjsでビルドする。`src/`の下は両方で通す（`./scripts/check.sh`が両方を走らせる）
+- MoonBitは1.0の直前で、ネットの記事は古い文法のことが多い。言語と標準ライブラリは、公式の文書（https://docs.moonbitlang.com）と、`~/.local/share/mise/installs/vfox-maya0513-vfox-moonbit/*/lib/core`の標準ライブラリのソースで確かめる
+- 作りは、同じ作者のホワイトボードxwb（`~/github.com/pomesaka/xwhiteboard`）にならう。CLI、サーバー、画面の分け方、人の変更の記録、コメントをClaude Codeへ送るチャネルは、xwbの`CLAUDE.md`と`docs/agent-guide.md`を読んでから設計する。xwbの作業コピーは直さない
+
+## 作りの決めごと
+
+コードを書き始める前に決めたこと。理由は[docs/requirements.md](docs/requirements.md)にある。
+
+- **データの形と操作の置き場を1つのモジュールにする**。サーバー、CLI、ブラウザが同じMoonBitのコードを通す。数式の評価もここに置く
+- **書き込みはサーバーの1点を通す**。CLIも画面も、直接ファイルに書かない
+- **xlsxの解釈しない部品は、読んだバイト列のまま書き戻す**。解釈する部品を増やすときは、何も変えずに保存したファイルが元と同じに見えることを、テストのブックで確かめる
+- **機能を足すときは、検査とエージェント向けの文書も同じ変更で直す**。エージェントが間違えそうな使い方（指す先が無い、矛盾する指定）を挙げ、読み込みで断るか検査に足す
+
+## 取引先の資料の扱い
+
+- 能力の確かめに使う実際のブックは、取引先の資料で、リポジトリに入れない。手元のパスを環境変数`XCEL_CAPABILITY_XLSX`で渡して読む
+- テスト、文書、コミット、PRに、そのブックの値（セルの文字、シート名、人の名前）を写さない。使っている機能と件数は書いてよい
+- テスト用のブックは、同じ機能を使い値を差し替えた複製を作り、`testdata/`に置く。`.gitignore`は`testdata/`の外の`.xlsx`を除外している
+
+## Documentation Map
+
+`/setup-docs` で作り直せる。
+
+- 何を作るか、到達点: README.md
+- 守る振る舞い、互換の範囲、能力の確かめ: docs/requirements.md
+
+### 変更 → ドキュメント更新
+
+| 変更の種類 | 更新する文書 |
+|---|---|
+| 正本の扱い、互換の範囲、一緒に作業する決まりを変えた | docs/requirements.md |
+| 到達点を変えた、終えた | README.md |
+| CLIのコマンドや出力の形を変えた | エージェント向けの文書（最初のCLIと一緒に作る） |
