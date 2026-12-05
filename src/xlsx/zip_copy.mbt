@@ -173,18 +173,13 @@ fn single_entry(
 ///|
 /// 元の zip に、changed（部品の名前から新しい中身、None は消す）を当てたバイト列。
 /// 同じ名前の部品が 2 つあれば、前のものに当てる（Package::get が読むもの）。
-/// 元の目次に無い名前を書き換えると XlsxError（足す部品を書く道は無い）。無い名前を消すのは何もしない。
+/// 元の目次に無い名前の部品は、元の部品の後ろに足す（日時は 0）。無い名前を消すのは何もしない。
 /// 読めない形の zip なら None。
 fn copy_zip(
   b : BytesView,
   changed : Map[String, Bytes?],
 ) -> Bytes? raise XlsxError {
   guard central_records(b) is Some((records, end)) else { return None }
-  for name, v in changed {
-    guard v is None || records.iter().any(r => r.name == name) else {
-      raise fail(name, "zip: adding a part is not supported")
-    }
-  }
   let out = @buffer.Buffer(capacity=b.length())
   let central = @buffer.Buffer()
   let seen : Map[String, Bool] = Map([])
@@ -214,6 +209,26 @@ fn copy_zip(
         central.write_bytesview(b[r.start + 46:r.end])
       }
     }
+    count += 1
+  }
+  // 元の目次に無い部品を後ろに足す。名前の順にして、同じ変更から同じバイト列を作る
+  let added = changed
+    .iter()
+    .filter_map(p => {
+      match p.1 {
+        Some(data) if !seen.contains(p.0) => Some((p.0, data))
+        _ => None
+      }
+    })
+    .collect()
+  added.sort_by_key(p => p.0)
+  for p in added {
+    let offset = out.length()
+    let (local, rec) = single_entry(p.0, p.1)
+    out.write_bytesview(local[:])
+    central.write_bytesview(rec[:42])
+    put_u32(central, offset)
+    central.write_bytesview(rec[46:])
     count += 1
   }
   let central_offset = out.length()

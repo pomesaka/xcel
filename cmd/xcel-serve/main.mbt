@@ -210,6 +210,34 @@ async fn main {
         }
         send_json(conn, status, reply.stringify())
       }
+      (Post, "/api/sheets/add" | "/api/sheets/rename" | "/api/sheets/delete") => {
+        let body = @utf8.decode(conn.read_all()) catch {
+          _ => {
+            send_json(
+              conn, 400, "{\"error\": \"本文を UTF-8 で読めない\"}",
+            )
+            return
+          }
+        }
+        // 口はこの match で 3 つに絞っている
+        guard @view.sheet_route(path) is Some(op) else {
+          send_json(conn, 404, "{\"error\": \"無い\"}")
+          return
+        }
+        let (status, reply, changed) = handle_sheet(
+          state,
+          edits,
+          comments.comments,
+          op,
+          body,
+        )
+        // /api/set と同じく、先に流してから返事を書く。画面は /api/book（シートの並び）を取り直す
+        // FIXME: 画面（web/）は event: sheets をまだ聞いていない
+        if changed {
+          state.broadcast("event: sheets\ndata: " + reply.stringify() + "\n\n")
+        }
+        send_json(conn, status, reply.stringify())
+      }
       (Post, "/api/merge" | "/api/unmerge") => {
         let body = @utf8.decode(conn.read_all()) catch {
           _ => {

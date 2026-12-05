@@ -9,7 +9,8 @@
 /// - セルを変えたら、calcChain.xml（と関係、[Content_Types].xml の項目）を消す。Excel は開いたときに作り直す
 /// - 行の高さは `<row>` の ht と customHeight を、列の幅は `<cols>` の `<col>` の範囲と幅を書き直す（ほかの属性は元のまま）
 /// - 結合が変われば `<mergeCells>` を書き直す（無ければ CT_Worksheet の順の位置に足す）
-/// - セルと足した書式、行の高さ、列の幅、結合のほか（シートの名前と数、行と列のほかの情報、条件付き書式、定義された名前、
+/// - シートの足し、名前の変更、削除は sheets.mbt が書く
+/// - セルと足した書式、行の高さ、列の幅、結合、シートの編集のほか（シートの表示、行と列のほかの情報、条件付き書式、定義された名前、
 ///   元の書式とフォントと塗りの書き換え）は書けないので、モデルで変わっていれば断る
 ///
 /// 元のセルを Book に写して持たず、保存のたびに全部のシートの部品を読み直す。写しはセルの数だけメモリを食い
@@ -23,15 +24,18 @@ pub fn Book::save(
   self : Book,
   full_calc_on_load~ : Bool = false,
 ) -> Bytes raise XlsxError {
-  let edits = self.workbook.line_edits()
-  let names = check_unwritable(self, edits)
+  let history = sheet_history(self)
+  let edits = history.lines
+  let names = check_unwritable(self, history)
   let archive = Overlay::new(self.zip)
   if !edits.is_empty() {
     check_outside_refs(archive, edits)
   }
+  check_renamed_refs(archive, self, history)
   let strings = StringTable::new(self.parts)
   let mut changed = false
-  if names != self.parts.defined_names {
+  // 当て直した名前の定義が開いたときと違えば書く
+  if names.map(p => p.1) != self.parts.defined_names {
     save_defined_names(
       archive,
       self.parts.workbook,
@@ -40,11 +44,23 @@ pub fn Book::save(
     )
     changed = true
   }
-  for i, p in self.parts.sheets {
-    guard p is Some(part) && self.workbook.sheet_at(i) is Some(cur) else {
-      continue
+  // シートの部品の足し外しは、シートごとの保存より先にする（足したシートの部品を save_sheet が読む）
+  let parts = if history.edited {
+    changed = true
+    save_sheet_list(archive, self, history)
+  } else {
+    self.parts.sheets
+  }
+  let replay : Replay = { lines: edits, renames: history.renames, }
+  for i, cur in self.workbook.sheets() {
+    guard parts.get(i) is Some(Some(part)) else { continue }
+    // 足したシートは空の部品と比べる。元のシートの行の編集とシートの編集を当てない（同じ名前の元のシートを消したか
+    // 名前を変えた後に足しても、その編集を拾わないため）
+    let (origin_name, replay) = match history.origins[i] {
+      Some(k) => (self.parts.sheet_names[k].0, replay)
+      None => (cur.name(), { lines: [], renames: [], })
     }
-    if save_sheet(archive, part, cur, self, strings, edits) {
+    if save_sheet(archive, part, cur, origin_name, self, strings, replay) {
       changed = true
     }
   }
@@ -65,29 +81,28 @@ pub fn Book::save(
 /// ブックの、シートの部品の外で書けない変更を断る。書くべき定義された名前（開いたときの名前に行の編集を当て直したもの）を返す。
 fn check_unwritable(
   book : Book,
-  edits : Array[(String, @core.LineEdit)],
-) -> Array[@core.DefinedName] raise XlsxError {
+  history : SheetHistory,
+) -> Array[(Int32, @core.DefinedName)] raise XlsxError {
   let wb = book.workbook
   let part = book.parts.workbook
-  guard wb.sheets().map(s => (s.name(), s.visibility())) ==
-    book.parts.sheet_names else {
+  // 名前はシートの編集で書くので、表示の状態だけを比べる（足したシートは見える）
+  let visibility = history.origins.map(o => {
+    match o {
+      Some(k) => book.parts.sheet_names[k].1
+      None => @core.SheetVisibility::Visible
+    }
+  })
+  // シートの名前は Workbook::apply_sheet_edit で変えたものだけを書ける
+  guard wb.sheets().map(s => s.name()) == history.names else {
     raise fail(
-      part, "adding, removing, renaming, hiding or showing sheets is not supported",
+      part, "adding, removing or renaming sheets without Workbook::apply_sheet_edit is not supported",
     )
   }
-  let mut names = book.parts.defined_names
-  let sheet_names = book.parts.sheet_names.map(p => p.0)
-  for e in edits {
-    names = model(
-      part,
-      @core.rewrite_defined_names(
-        names,
-        sheet_names,
-        @formula.line_edit_rewrite(e.0, e.1),
-      ),
-    )
+  guard wb.sheets().map(s => s.visibility()) == visibility else {
+    raise fail(part, "hiding or showing sheets is not supported")
   }
-  guard wb.defined_names() == names else {
+  let names = names_after(book, history)
+  guard wb.defined_names() == names.map(p => p.1) else {
     raise fail(part, "changing defined names is not supported")
   }
   let styles = wb.styles
@@ -154,17 +169,20 @@ fn check_sheet_unchanged(
 
 ///|
 /// 1 枚のシートを書き戻す。書き換えるものが無ければ部品に触れず false。
-/// 行の編集があれば、開いたときの部品に同じ編集を当て直してから比べる（rows.mbt）。
+/// 行の編集かシートの名前の変更か削除があれば、開いたときの部品に同じ編集を当て直してから比べる（lines.mbt）。
+/// origin_name は開いたときのシートの名前（足したシートは今の名前）。
 fn save_sheet(
   archive : Overlay,
   part : String,
   cur : @core.Sheet,
+  origin_name : String,
   book : Book,
   strings : StringTable,
-  edits : Array[(String, @core.LineEdit)],
+  edits : Replay,
 ) -> Bool raise XlsxError {
   let layout = SheetLayout::new()
-  let orig = @core.Sheet::new(cur.name())
+  // 元の部品の式は開いたときのシートの名前で書かれているので、当て直しは開いたときの名前で行う
+  let orig = @core.Sheet::new(origin_name)
   let shared = read_sheet(
     archive,
     part,
@@ -173,7 +191,7 @@ fn save_sheet(
     book.workbook.date_system(),
     layout~,
   )
-  let moves = moves_of(edits, cur.name())
+  let moves = moves_of(edits.lines, origin_name)
   // 列を動かすか（どれかのセルの列が変わるか）は、編集を当て直す前のセルで決める
   let col_moves = cols_moving(orig, moves)
   // セルの差分の元。行の編集があれば、行だけを動かした写し（orig は下で編集を当て直すので、同じものを使わない）

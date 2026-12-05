@@ -19,6 +19,10 @@ pub fn line_edit_rewrite(String, @core.LineEdit) -> (String, String, Int32, Int3
 
 pub fn parse(String) -> Expr raise ParseError
 
+pub fn sheet_edit_rewrite(@core.SheetEdit) -> (String, String, Int32, Int32) -> String?
+
+pub fn sheet_rewrite(String, String?) -> (String, String, Int32, Int32) -> String?
+
 pub fn shift_formula(String, @core.CellRef, @core.CellRef) -> String raise ParseError
 
 pub fn text_may_read_clock(String) -> Bool
@@ -101,6 +105,7 @@ pub fn Expr::is_volatile(Self) -> Bool
 pub fn Expr::may_return_reference(Self) -> Bool
 pub fn Expr::reads_clock(Self) -> Bool
 pub fn Expr::references(Self) -> Array[RefUse]
+pub fn Expr::rename_sheet(Self, String, String?) -> Self
 pub fn Expr::shift(Self, Int32, Int32) -> Self
 pub fn Expr::to_formula(Self) -> String
 pub fn Expr::unimplemented_functions(Self) -> Array[String]
