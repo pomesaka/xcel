@@ -7,7 +7,7 @@
 /// - POST /api/comment/resolve          {id, reopen}。解決済みにする（reopen: true で戻す）
 /// - GET  /api/channel?root=&pid=&listening=  SSE。チャネルのプロセスがつなぎ、feedback を受ける
 /// - GET  /api/channels                 つながっているチャネル
-/// CLI は本文かクエリに book（ブックの絶対パス）を付ける。このサーバーが開いているブックと違えば断る。
+/// CLI は、先に GET /api/book の path で、渡されたブックをこのサーバーが開いているかを確かめてから呼ぶ（cmd/xcel の check_server）。
 /// 変わったコメントは、画面の SSE（/api/events）に event: comment（data は {"comment": …}）で流す。画面は id で置き換える。
 /// 消す口を足すときは、event: comment でなく別の名前で流す（置き換えでは消えないため）。
 
@@ -25,8 +25,8 @@ priv struct Channel {
 ///|
 /// サーバーが持つコメントと、つながっているチャネル。
 priv struct CommentHub {
-  /// 開いたブックの絶対パス。--demo では空で、ファイルに書かず、どのチャネルにも届けない
-  book_path : String
+  /// 開いたブックの絶対パス（@local.resolve）。--demo では None で、ファイルに書かず、どのチャネルにも届けない
+  book_path : String?
   comments : @comment.Comments
   channels : Array[Channel]
   /// 手元の時刻帯の UTC からのずれ（秒）。やりとりの時刻に付ける
@@ -42,17 +42,16 @@ fn comments_path(book_path : String) -> String {
 
 ///|
 /// ブックの横のコメントを読む。ファイルが無ければ空。読めないファイルは起動を断る（上書きしてやりとりを消さないため）。
-async fn CommentHub::open(book_path : String, utc_offset : Int32) -> CommentHub {
-  let comments = if book_path != "" && @fs.exists(comments_path(book_path)) {
-    @comment.Comments::parse(@fs.read_text(comments_path(book_path))) catch {
+async fn CommentHub::open(
+  book_path : String?,
+  utc_offset : Int32,
+) -> CommentHub {
+  let file = book_path.map(comments_path)
+  let comments = if file is Some(f) && @fs.exists(f) {
+    @comment.Comments::parse(@fs.read_text(f)) catch {
       @comment.CommentError(m) =>
-        die(
-          "コメントのファイルを読めない（\{comments_path(book_path)}）: \{m}",
-        )
-      e =>
-        die(
-          "コメントのファイルを読めない（\{comments_path(book_path)}）: \{e}",
-        )
+        die("コメントのファイルを読めない（\{f}）: \{m}")
+      e => die("コメントのファイルを読めない（\{f}）: \{e}")
     }
   } else {
     @comment.Comments::new()
@@ -63,10 +62,8 @@ async fn CommentHub::open(book_path : String, utc_offset : Int32) -> CommentHub 
 ///|
 /// コメントをファイルに書く。書きかけのファイルを残さないよう、隣に書いてから置き換える。
 async fn CommentHub::save(self : CommentHub) -> Unit {
-  if self.book_path == "" {
-    return
-  }
-  let path = comments_path(self.book_path)
+  guard self.book_path is Some(book) else { return }
+  let path = comments_path(book)
   let tmp = path + ".tmp"
   @fs.write_text(tmp, self.comments.to_json().stringify(indent=2) + "\n")
   @fs.rename(tmp, path, replace=true)
@@ -80,9 +77,9 @@ fn CommentHub::targets(self : CommentHub) -> Array[Channel] {
 
 ///|
 /// root で聞いているチャネルへ、book_path のコメントを届けるか。`/w/a` は `/w/ab/b.xlsx` を受けない。
-fn routes_to(root : String, listening : Bool, book_path : String) -> Bool {
+fn routes_to(root : String, listening : Bool, book_path : String?) -> Bool {
+  guard book_path is Some(book_path) else { return false }
   listening &&
-  book_path != "" &&
   root != "" &&
   book_path.has_prefix(if root.has_suffix("/") { root } else { root + "/" })
 }
@@ -178,13 +175,13 @@ async fn CommentHub::deliver(
     None => ([], false)
   }
   let line = c.payload(
-    book=self.book_path,
+    book=self.book_path.unwrap_or(""),
     at=self.now(),
     cells~,
     cells_truncated=truncated,
   )
   let data : Json = {
-    "book": Json::string(self.book_path),
+    "book": Json::string(self.book_path.unwrap_or("")),
     "title": Json::string(state.file),
     "meta": {
       "kind": Json::string("comment"),
@@ -304,12 +301,11 @@ async fn comment_route(
     }
     (Get, "/api/comments") => {
       conn.skip_request_body()
-      if !same_book(hub, query.get("book").unwrap_or("")) {
-        error(409, other_book_message(hub, query.get("book").unwrap_or("")))
-        return true
-      }
       let out : Json = {
-        "book": Json::string(hub.book_path),
+        "book": match hub.book_path {
+          Some(p) => Json::string(p)
+          None => Json::null()
+        },
         "comments": Json::array(hub.comments.items.map(c => c.to_json())),
       }
       send_json(conn, 200, out.stringify())
@@ -326,10 +322,6 @@ async fn comment_route(
       error(400, "本文が読めない: \{e}")
       return true
     }
-  }
-  if !same_book(hub, body_string(body, "book")) {
-    error(409, other_book_message(hub, body_string(body, "book")))
-    return true
   }
   let (c, send) = apply_comment_op(
     hub.comments,
@@ -421,20 +413,5 @@ fn apply_comment_op(
     "/api/comment/resolve" =>
       (comments.set_resolved(id, !(body.get("reopen") is Some(True))), false)
     _ => raise @comment.CommentError("知らない口: " + path)
-  }
-}
-
-///|
-/// 要求の book が、このサーバーのブックか。画面は book を付けないので、空なら通す。
-fn same_book(hub : CommentHub, given : String) -> Bool {
-  given == "" || given == hub.book_path
-}
-
-///|
-fn other_book_message(hub : CommentHub, given : String) -> String {
-  if hub.book_path == "" {
-    "このサーバーは --demo で動いていて、\{given} を開いていない"
-  } else {
-    "このサーバーが開いているのは別のブック（\{hub.book_path}）。\{given} を xcel-serve で開くか、XCEL_PORT でそのサーバーを指す"
   }
 }

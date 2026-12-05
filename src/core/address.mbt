@@ -52,34 +52,38 @@ pub fn letters_to_col(s : StringView) -> Int32? {
 ///|
 /// `B3` の形を CellRef にする。`$` は読み飛ばす（絶対参照かどうかは式の側が持つ）。
 pub fn CellRef::parse(s : StringView) -> CellRef? {
-  let letters = StringBuilder()
-  let digits = StringBuilder()
-  let mut seen_digit = false
+  // xlsx を開くときにセルの数だけ呼ぶので、文字列を作らずに数で数える
+  let mut col = 0
+  let mut letters = 0
+  let mut row = 0
+  let mut digits = 0
   for c in s {
     if c == '$' {
       continue
-    } else if c >= 'A' && c <= 'Z' && !seen_digit {
-      letters.write_char(c)
-    } else if c >= '0' && c <= '9' && letters.to_string().length() > 0 {
-      seen_digit = true
-      digits.write_char(c)
+    } else if c >= 'A' && c <= 'Z' && digits == 0 {
+      col = col * 26 + (c.to_int() - 64)
+      letters += 1
+      if col > MAX_COLS {
+        return None
+      }
+    } else if c >= '0' && c <= '9' && letters > 0 {
+      // 先頭の 0 は断る
+      if digits == 0 && c == '0' {
+        return None
+      }
+      row = row * 10 + (c.to_int() - 48)
+      digits += 1
+      if row > MAX_ROWS {
+        return None
+      }
     } else {
       return None
     }
   }
-  let col = match letters_to_col(letters.to_string()) {
-    Some(c) => c
-    None => return None
-  }
-  let d = digits.to_string()
-  if d.length() == 0 || d.has_prefix("0") {
+  if letters == 0 || digits == 0 {
     return None
   }
-  let row = @string.parse_int(d) catch { _ => return None }
-  if row < 1 || row > MAX_ROWS {
-    return None
-  }
-  Some({ row: row - 1, col, })
+  Some({ row: row - 1, col: col - 1, })
 }
 
 ///|

@@ -72,6 +72,9 @@ fn read_sheet(
     l.bom = bom
   }
   let shared : SharedFormulas = { groups: {}, members: {}, }
+  // 書式だけのセル（値も式も無いセル）を、書式の番号ごとに 1 つの Cell で共有する。
+  // 実際のブックでは、セルの大半が塗りや罫線だけのセルだった。Cell は書き換えられないので、共有しても見え方は変わらない
+  let blanks : Map[Int32, @core.Cell] = Map([])
   let r = @xml.Reader(src)
   let mut row = -1
   let mut col = -1
@@ -128,7 +131,7 @@ fn read_sheet(
           Some(c) => if !tag.self_closing { c.path.push(name) }
           None =>
             if name == "row" {
-              row = match raw_attr(tag, "r") {
+              row = match attr_view(tag, "r") {
                 Some(v) => parse_index(part, v) - 1
                 None => row + 1
               }
@@ -147,7 +150,7 @@ fn read_sheet(
                 })
               }
             } else if name == "c" {
-              let at = match raw_attr(tag, "r") {
+              let at = match attr_view(tag, "r") {
                 Some(v) =>
                   match @core.CellRef::parse(v) {
                     Some(a) => a
@@ -166,7 +169,7 @@ fn read_sheet(
               }
               let c : CellState = {
                 at,
-                style: match raw_attr(tag, "s") {
+                style: match attr_view(tag, "s") {
                   Some(v) => parse_index(part, v)
                   None => 0
                 },
@@ -176,7 +179,9 @@ fn read_sheet(
                 path: [],
               }
               if tag.self_closing {
-                finish_cell(part, sheet, c, strings, shared, date_system)
+                finish_cell(
+                  part, sheet, c, strings, shared, date_system, blanks,
+                )
               } else {
                 cell = Some(c)
               }
@@ -215,7 +220,7 @@ fn read_sheet(
               if layout is Some(l) {
                 l.close_cell(r.event_end())
               }
-              finish_cell(part, sheet, c, strings, shared, date_system)
+              finish_cell(part, sheet, c, strings, shared, date_system, blanks)
               cell = None
             } else {
               if c.path is ["f"] && layout is Some(l) {
@@ -264,15 +269,27 @@ fn expand_shared(
   sheet : @core.Sheet,
   shared : SharedFormulas,
 ) -> Unit raise XlsxError {
+  // 組の式は組ごとに 1 度だけ読む（子のセルの数だけ読み直さない）。読めない式は None
+  let parsed : Map[Int32, @formula.Expr?] = Map([])
   for at, si in shared.members {
     guard shared.groups.get(si) is Some(g) else {
       raise fail(part, "shared formula si=\{si} at \{at.to_a1()} has no anchor")
     }
     guard g.anchor != at else { continue }
     guard sheet.get(at) is Some(cell) && cell.formula is None else { continue }
-    let formula = @formula.shift_formula(g.formula, g.anchor, at) catch {
-      _ => continue
+    let expr = match parsed.get(si) {
+      Some(e) => e
+      None => {
+        let e = Some(@formula.parse(g.formula)) catch { _ => None }
+        parsed[si] = e
+        e
+      }
     }
+    // @formula.shift_formula と同じ（読み、ずらし、綴りに戻す）
+    guard expr is Some(e) else { continue }
+    let formula = e
+      .shift(at.row - g.anchor.row, at.col - g.anchor.col)
+      .to_formula()
     sheet.set(at, { ..cell, formula: Some(@core.Formula::normal(formula)), })
     |> ignore
   }
@@ -286,6 +303,17 @@ fn parent_depth(tag : @xml.RawTag, depth : Int32) -> Int32 {
   } else {
     depth - 1
   }
+}
+
+///|
+/// 属性の値を、逃がし（`&amp;` など）が無ければ書かれたまま切り出す。セルの数だけ呼ぶ r と s に使い、文字列を作らない。
+fn attr_view(tag : @xml.RawTag, name : StringView) -> StringView? {
+  for a in tag.attrs {
+    if a.name == name {
+      return Some(if a.raw.contains("&") { a.value()[:] } else { a.raw })
+    }
+  }
+  None
 }
 
 ///|
@@ -381,9 +409,10 @@ fn finish_cell(
   strings : Array[String],
   shared : SharedFormulas,
   date_system : @core.DateSystem,
+  blanks : Map[Int32, @core.Cell],
 ) -> Unit raise XlsxError {
   let v = c.value.to_string()
-  guard ["n", "s", "b", "e", "str", "inlineStr", "d"].contains(c.kind) else {
+  guard c.kind is ("n" | "s" | "b" | "e" | "str" | "inlineStr" | "d") else {
     raise fail(part, "unknown cell type t=\"\{c.kind}\" at \{c.at.to_a1()}")
   }
   let value : @core.Value = match c.kind {
@@ -450,7 +479,19 @@ fn finish_cell(
     Some({ kind: Normal, text, .. }) =>
       Some(@core.Formula::normal(text.to_string()))
   }
-  model(part, sheet.set(c.at, { value, formula, style: c.style, }))
+  let cell : @core.Cell = match (value, formula) {
+    (Empty, None) =>
+      match blanks.get(c.style) {
+        Some(b) => b
+        None => {
+          let b : @core.Cell = { value: Empty, formula: None, style: c.style, }
+          blanks[c.style] = b
+          b
+        }
+      }
+    _ => { value, formula, style: c.style, }
+  }
+  model(part, sheet.set(c.at, cell))
 }
 
 ///|

@@ -22,9 +22,10 @@ mise を有効にしていないシェルでは、`mise exec -- moon …`の形�
 
 | パッケージ | 持つもの |
 |---|---|
-| `cmd/xcel` | CLI。引数の解釈、ファイルの読み書き、JSONの出力。コメントのコマンド（`comments`、`reply`、`resolve`）は動いている`xcel-serve`を通す。`xcel channel`はClaude CodeのチャネルのMCP stdioのサーバー。native |
-| `cmd/xcel-serve` | ローカルのHTTPサーバー。`xcel-serve <book.xlsx>`でブックを開いて再計算し、画面のjs、シートの形、64行×32列の塊ごとのセル、SSEの変更の口、コメントの口とチャネルの届け先（`comments.mbt`）を出す。`--demo`は手で組み立てたブック。トークンは`~/.cache/xcel/token`。native |
-| `web/` | ブラウザの画面。上の帯のシートのタブと、canvasに見える範囲の塊だけを取って描く格子。DOMはextern "js"の薄い束縛で触る。js |
+| `cmd/xcel` | CLI。引数の解釈、ファイルの読み書き、JSONの出力。`set`、`changes`、`save`、`comments`、`reply`、`resolve`は動いている`xcel-serve`を通す。`xcel channel`はClaude CodeのチャネルのMCP stdioのサーバー。native |
+| `cmd/xcel-serve` | ローカルのHTTPサーバー。`xcel-serve <book.xlsx>`でブックを開いて再計算し、画面のjs、シートの形、64行×32列の塊ごとのセル、SSEの変更の口を出す。書き込みの1点（`POST /api/set`）で、版と人の変更の記録を持つ。コメントの口とチャネルの届け先は`comments.mbt`。`--demo`は手で組み立てたブック。native |
+| `cmd/local` | CLIとサーバーが同じに決める手元の決め（ポート、`~/.cache/xcel/token`の置き場、ブックの絶対パスの比べ方）。native |
+| `web/` | ブラウザの画面。上の帯のシートのタブと数式バー、canvasに見える範囲の塊だけを取って描く格子。セルを選んで直し、元に戻す。DOMはextern "js"の薄い束縛で触る。js |
 | `cmd/calc-bench` | 手元の計測。合成のブックで再計算の時間を測る。native |
 | `cmd/calc-compare` | 手元の確かめ。実際のブックの保存された値と再計算の値を比べ、件数と関数の名前だけを出す。native |
 | `cmd/xml-roundtrip` | 手元の確かめ。xlsxのXMLの部品を全部往復させ、元と比べる。native |
@@ -47,7 +48,8 @@ zipとdeflateは、標準ライブラリの`moonbitlang/core/archive/zip`（実�
 - 担当のパッケージの外を直すときは、先にPMに知らせる。2つのセッションが同じファイルを直すと、取り込むときに衝突する
 - 終わったら`./scripts/check.sh`を通し、`jj commit`で区切り、変更IDと、何を確かめたかをPMにSendMessageで送る。`main`は動かさない。PMがレビューしてから`scripts/land.sh <変更ID>`で`main`に入れる
 - テスト用のxlsxは、テストのコードの中で組み立てるか、値の無い複製を`testdata/`に置く
-- 担当は自分で`main`の上へ載せ直さない（`jj rebase`を打たない）。PMの`scripts/land.sh`が、取り込むときに担当の作業コピーごと`main`の上へ載せる。担当が同時にrebaseすると、同じ変更が2つに分かれる（divergent）。jjがstaleと言ったら`jj workspace update-stale`だけを打つ。分かれたら、直さずにPMに知らせる
+- PMの取り込みと`main`への文書のコミットは、gitと同じ場所にある既定のワークスペースでなく、PM用のワークスペース（`pm-land`）で行う。既定のワークスペースで`jj`を打つとgitのHEADが動き、ほかのワークスペースの`jj`がそれを取り込んで作業コピーの親を付け替え、同じ変更が2つに分かれた
+- 担当は自分で`main`の上へ載せ直さない（`jj rebase`を打たない）。PMの`scripts/land.sh`は、担当のコミットを書き換えず、`main`とのマージのコミットを作って入れる。担当は自分のコミットの上で続けてよい。`main`の新しい変更が要るときは、PMに言えば、作業コピーの親に`main`を足す（`jj new <自分の変更> main`）。分かれた（divergent）ときは、直さずにPMに知らせる
 
 ## 道具
 

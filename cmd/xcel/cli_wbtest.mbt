@@ -874,42 +874,59 @@ test "table: --key の見出しを key に返し、キーが続くうちは表�
 }
 
 ///|
-test "parse_invocation: サーバーを通すコマンドの引数" {
+test "parse_remote と parse_channel_command: コメントとチャネルのコマンドの引数" {
+  let show = (args : Array[String]) => {
+    let ch = parse_channel_command(args)
+    if ch is Some(c) {
+      return @debug.to_string(c)
+    }
+    match parse_remote(args) {
+      Some(cmd) => {
+        let (meth, path, body) = remote_request(cmd.op, {
+          sheets: ["S"],
+          date_system: Date1900,
+        }).unwrap()
+        let m = match meth {
+          GET => "GET"
+          POST => "POST"
+        }
+        "\{cmd.path} \{m} \{path} \{body.map(b => b.stringify()).unwrap_or("-")}"
+      }
+      None => "local"
+    }
+  }
   let cases : Array[(Array[String], String)] = [
-    (["comments", "b.xlsx"], "Remote(Comments(path=\"b.xlsx\"))"),
+    (["comments", "b.xlsx"], "b.xlsx GET /api/comments -"),
     (
       ["reply", "b.xlsx", "c1", "見ました"],
-      "Remote(Reply(path=\"b.xlsx\", id=\"c1\", text=\"見ました\"))",
+      "b.xlsx POST /api/comment/reply {\"id\":\"c1\",\"text\":\"見ました\"}",
     ),
     (
       ["resolve", "b.xlsx", "c1"],
-      "Remote(Resolve(path=\"b.xlsx\", id=\"c1\", reopen=false))",
+      "b.xlsx POST /api/comment/resolve {\"id\":\"c1\",\"reopen\":false}",
     ),
     (
       ["resolve", "b.xlsx", "c1", "--reopen"],
-      "Remote(Resolve(path=\"b.xlsx\", id=\"c1\", reopen=true))",
+      "b.xlsx POST /api/comment/resolve {\"id\":\"c1\",\"reopen\":true}",
     ),
-    (["channels"], "Remote(Channels)"),
-    (["channel"], "Remote(Channel(root=None))"),
-    (["channel", "--root", "/w"], "Remote(Channel(root=Some(\"/w\")))"),
-    (["reply", "--help"], "Local(Help(Some(\"reply\")))"),
-    (["sheets", "b.xlsx"], "Local(Sheets(path=\"b.xlsx\"))"),
+    (["channels"], "Channels"),
+    (["channel"], "Run(root=None)"),
+    (["channel", "--root", "/w"], "Run(root=Some(\"/w\"))"),
+    (["channel", "--help"], "local"),
     (["comments"], "usage: xcel comments <book>"),
     (["comments", "a", "b"], "usage: xcel comments <book>"),
     (
       ["reply", "b.xlsx", "c1"],
       "usage: xcel reply <book> <コメントの id> <本文>",
     ),
-    (["reply", "b.xlsx", "c1", "  "], "the reply text is empty"),
+    (["reply", "b.xlsx", "c1", "  "], "返事の本文が空"),
     (["resolve", "b.xlsx", "c1", "--reopen=1"], "--reopen takes no value"),
     (["resolve", "b.xlsx", "c1", "--x"], "unknown flag --x"),
     (["channels", "x"], "usage: xcel channels"),
     (["channel", "--root"], "--root needs a value"),
   ]
   for c in cases {
-    let got = @debug.to_string(parse_invocation(c.0)) catch {
-      UsageError(m) => m
-    }
+    let got = show(c.0) catch { UsageError(m) => m }
     assert_eq((c.0, got), (c.0, c.1))
   }
 }

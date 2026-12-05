@@ -33,6 +33,14 @@ test "CellRef を読む" {
     ("1A", None),
     ("A1048577", None),
     ("", None),
+    ("AB12", Some({ row: 11, col: 27, })),
+    ("A$1", Some({ row: 0, col: 0, })),
+    ("a1", None),
+    ("XFE1", None),
+    ("A", None),
+    ("12", None),
+    ("A1B", None),
+    ("A99999999999", None),
   ]
   for case in cases {
     let (s, want) = case

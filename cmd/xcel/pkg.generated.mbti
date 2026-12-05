@@ -14,13 +14,7 @@ type UsageError
 #derive(Eq, @debug.Debug)
 type Command
 
-#derive(Eq, @debug.Debug)
-type Invocation
-
 type Output
-
-#derive(Eq, @debug.Debug)
-type Remote
 
 // Type aliases
 

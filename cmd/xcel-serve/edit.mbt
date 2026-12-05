@@ -1,0 +1,321 @@
+///|
+/// 書き込みの記録。ブックの版と、人の変更の記録。
+/// - version: 書き込みが 1 つでも通るたびに 1 増える。起動したときは 0。読んだ側は、書くときに読んだ版（base）を付ける。
+///   FIXME: 行と列の挿入、削除を足したら、base の後にそれがあった書き込みを断る（docs/requirements.md の「アドレスがずれる問題」）
+/// - pending: 人（client を名乗る画面）が書いたセルごとに、記録を消してから初めて書く直前の中身。xwb の pending と同じ考え方。
+///   再計算で変わった下流のセルは記録しない（人が変えたのは書いたセルだけ）
+priv struct Edits {
+  mut version : Int32
+  pending : Map[@calc.CellKey, @view.Entry]
+}
+
+///|
+fn Edits::new() -> Edits {
+  { version: 0, pending: Map([]), }
+}
+
+///|
+/// POST /api/set の本文を読む（形は @view.parse_set_body）。式が読めるかもここで確かめ、読めなければ断る。
+fn parse_set_request(j : Json) -> Result[@view.SetBody, String] {
+  let body = match @view.parse_set_body(j) {
+    Ok(b) => b
+    Err(m) => return Err(m)
+  }
+  for w in body.cells {
+    if w.entry is Formula(f) {
+      ignore(@formula.parse(f)) catch {
+        _ => return Err(w.at.to_a1() + ": 式を読めない: =" + f)
+      }
+    }
+  }
+  Ok(body)
+}
+
+///|
+/// 人が書いたセルを記録する。記録にまだ無いときだけ、書く直前の中身を残す（2 回目からは最初の中身のまま）。
+fn track_human(
+  pending : Map[@calc.CellKey, @view.Entry],
+  key : @calc.CellKey,
+  before : @view.Entry,
+) -> Unit {
+  if !pending.contains(key) {
+    pending[key] = before
+  }
+}
+
+///|
+/// 人の変更の一覧。記録した中身と今の中身が同じセル（書いてから元に戻した）は入れない。
+/// order はセルの並べ順（シートの並び、行、列）。シートが無くなったセルは None を返し、一覧に入れない。
+fn pending_changes(
+  pending : Map[@calc.CellKey, @view.Entry],
+  order : (@calc.CellKey) -> Int32?,
+  now : (@calc.CellKey) -> @view.Entry,
+) -> Array[(@calc.CellKey, @view.Entry, @view.Entry)] {
+  let out : Array[(Int32, @calc.CellKey, @view.Entry, @view.Entry)] = []
+  for key, before in pending {
+    guard order(key) is Some(i) else { continue }
+    let after = now(key)
+    if after != before {
+      out.push((i, key, before, after))
+    }
+  }
+  out.sort_by((a, b) => {
+    let c = a.0.compare(b.0)
+    if c != 0 {
+      return c
+    }
+    let r = a.1.at.row.compare(b.1.at.row)
+    if r != 0 {
+      r
+    } else {
+      a.1.at.col.compare(b.1.at.col)
+    }
+  })
+  out.map(x => (x.1, x.2, x.3))
+}
+
+///|
+/// 書き込みの失敗。status は HTTP の状態の番号。
+priv struct Refused {
+  status : Int32
+  message : String
+}
+
+///|
+/// POST /api/set の本文を読んで書く。返すのは（状態の番号, 返事, change で流すか）。
+/// 流すときの data は返事と同じ。断るとき（4xx）は 1 つも書かない。
+fn handle_set(
+  state : State,
+  edits : Edits,
+  body : String,
+) -> (Int32, Json, Bool) {
+  let j = @json.parse(body) catch {
+    _ => return (400, error_json("本文が JSON でない"), false)
+  }
+  let req = match parse_set_request(j) {
+    Ok(r) => r
+    Err(m) => return (400, error_json(m), false)
+  }
+  match apply_set(state, edits, req) {
+    Ok((data, wrote)) => (200, data, wrote)
+    Err(r) => (r.status, error_json(r.message), false)
+  }
+}
+
+///|
+fn error_json(message : String) -> Json {
+  { "error": Json::string(message) }
+}
+
+///|
+/// 書き込みを適用して再計算し、返事と、1 つでも書いたかを返す。
+/// 1 つも書かなければ版は増えない。
+fn apply_set(
+  state : State,
+  edits : Edits,
+  req : @view.SetBody,
+) -> Result[(Json, Bool), Refused] {
+  if req.base is Some(b) && b > edits.version {
+    return Err({
+      status: 400,
+      message: "base（\{b}）が今の版（\{edits.version}）より新しい。読み直してから書く",
+    })
+  }
+  guard state.book.sheet(req.sheet) is Some(sheet) else {
+    return Err({ status: 404, message: "シートが無い: " + req.sheet, })
+  }
+  let name = sheet.name()
+  let written : Array[Json] = []
+  let skipped : Array[Json] = []
+  let touched : @hashset.HashSet[@core.CellRef] = @hashset.new()
+  for w in req.cells {
+    let current = sheet.get(w.at)
+    let before = @view.entry_of_cell(current)
+    if w.expect is Some(e) && e != before {
+      skipped.push({
+        "at": Json::string(w.at.to_a1()),
+        "why": "changed",
+        "now": before.to_json(),
+      })
+      continue
+    }
+    // 中身の変わらない書き込み（空のセルを消す、F2 の後に Enter だけ）は、書かず、版も上げない
+    if w.entry == before {
+      continue
+    }
+    // 配列数式の持ち主（左上）も書かない。Entry は配列の範囲を持てず、書くと普通の式に変わる（範囲の一部は calc が断る）
+    if current is Some({ formula: Some({ kind: Array(_), .. }), .. }) {
+      skipped.push({
+        "at": Json::string(w.at.to_a1()),
+        "why": "array",
+        "now": before.to_json(),
+        "owner": Json::string(w.at.to_a1()),
+      })
+      continue
+    }
+    let style = match current {
+      Some(c) => c.style
+      None => 0
+    }
+    let cell : @core.Cell = match w.entry {
+      Formula(f) =>
+        { value: Empty, formula: Some(@core.Formula::normal(f)), style, }
+      Value(v) => { value: v, formula: None, style, }
+    }
+    match state.calc.set_cell(name, w.at, cell) {
+      Ok(report) => {
+        for k in report.changed {
+          if k.sheet == name {
+            touched.add(k.at)
+          }
+        }
+        touched.add(w.at)
+        if req.client != "" {
+          track_human(edits.pending, { sheet: name, at: w.at, }, before)
+        }
+        written.push(
+          @view.Written::{
+            at: w.at,
+            before,
+            after: @view.entry_of_cell(sheet.get(w.at)),
+          }.to_json(),
+        )
+      }
+      Err(PartOfArray(owner)) =>
+        skipped.push({
+          "at": Json::string(w.at.to_a1()),
+          "why": "array",
+          "now": before.to_json(),
+          "owner": Json::string(owner.at.to_a1()),
+        })
+      // 番地とシートは確かめてあるので、ここに来るのはモデルが断ったときだけ（message はその理由）
+      Err(e) =>
+        skipped.push({
+          "at": Json::string(w.at.to_a1()),
+          "why": "invalid",
+          "now": before.to_json(),
+          "message": Json::string(@debug.to_string(e)),
+        })
+    }
+  }
+  if !written.is_empty() {
+    edits.version += 1
+  }
+  let touched = touched.iter().collect()
+  touched.sort_by((a, b) => {
+    let r = a.row.compare(b.row)
+    if r != 0 {
+      r
+    } else {
+      a.col.compare(b.col)
+    }
+  })
+  let cells = touched.map(at => {
+    let text = match @view.cell_view(state.book, sheet, at) {
+      Some(v) => v.text
+      None => ""
+    }
+    let j : Json = {
+      "at": Json::string(at.to_a1()),
+      "text": Json::string(text),
+    }
+    j
+  })
+  let data : Json = {
+    "version": Json::number(edits.version.to_double()),
+    "sheet": Json::string(name),
+    "written": Json::array(written),
+    "skipped": Json::array(skipped),
+    "cells": Json::array(cells),
+  }
+  Ok((data, !written.is_empty()))
+}
+
+///|
+/// GET /api/changes の中身。clear なら返した後に記録を消す。
+fn changes_json(state : State, edits : Edits, clear : Bool) -> Json {
+  let sheets = state.book.sheets()
+  let order = fn(key : @calc.CellKey) -> Int32? {
+    sheets.search_by(s => s.name() == key.sheet)
+  }
+  let now = fn(key : @calc.CellKey) -> @view.Entry {
+    match state.book.sheet(key.sheet) {
+      Some(s) => @view.entry_of_cell(s.get(key.at))
+      None => Value(Empty)
+    }
+  }
+  let list = pending_changes(edits.pending, order, now).map(c => {
+    let (key, before, after) = c
+    let text = match state.book.sheet(key.sheet) {
+      Some(s) =>
+        match @view.cell_view(state.book, s, key.at) {
+          Some(v) => v.text
+          None => ""
+        }
+      None => ""
+    }
+    let j : Json = {
+      "sheet": Json::string(key.sheet),
+      "at": Json::string(key.at.to_a1()),
+      "before": before.to_json(),
+      "after": after.to_json(),
+      "text": Json::string(text),
+    }
+    j
+  })
+  if clear {
+    edits.pending.clear()
+  }
+  {
+    "version": Json::number(edits.version.to_double()),
+    "changes": Json::array(list),
+  }
+}
+
+///|
+/// GET /api/cell の中身。数式バーに出す文字。
+fn cell_input_json(
+  state : State,
+  edits : Edits,
+  sheet : @core.Sheet,
+  at : @core.CellRef,
+) -> Json {
+  {
+    "at": Json::string(at.to_a1()),
+    "input": Json::string(@view.input_text(state.book, sheet.get(at))),
+    "version": Json::number(edits.version.to_double()),
+  }
+}
+
+///|
+/// GET /api/book の中身に、開いたファイルの絶対パス（--demo は null）と版を足す。
+/// CLI は path を見て、渡されたブックを開いているサーバーかを確かめる。
+fn book_reply(state : State, edits : Edits, path : String?) -> Json {
+  let j = state.book_json()
+  match j {
+    Object(o) => {
+      o["path"] = match path {
+        Some(p) => Json::string(p)
+        None => Json::null()
+      }
+      o["version"] = Json::number(edits.version.to_double())
+      // 画面と CLI は、打った日付をこの基準のシリアル値にする（@view.parse_entry の date_system）
+      o["date1904"] = Json::boolean(state.book.date_system() is Date1904)
+      Json::object(o)
+    }
+    _ => j
+  }
+}
+
+///|
+/// POST /api/save の返事（状態の番号, 本文）。
+/// FIXME: xlsx の書き戻し（変えたセルの <c> だけ差し替える Book の保存）が main に入ったら、
+/// 開いたファイルに書いて {"saved": 絶対パス, "version": 版} を返す
+fn save_reply() -> (Int32, Json) {
+  (
+    501,
+    error_json(
+      "保存はまだ作っていない。変更はサーバーの中にだけあり、xcel-serve を止めると消える",
+    ),
+  )
+}

@@ -1,0 +1,220 @@
+///|
+/// 画面でセルを直すときの、DOM に触れない決まり。キーから動きを決める、選んだセルを動かす、
+/// 押した位置からセルを決める、見せるためのスクロール量、元に戻すの列。main.mbt がこれを呼んで DOM に当てる。
+
+///|
+/// キーを押したときの動き。
+#derive(Eq, Debug)
+priv enum KeyAction {
+  /// 選んだセルを動かす（行, 列）。
+  Move(Int32, Int32)
+  /// 編集を確定して、選んだセルを動かす。
+  Commit(Int32, Int32)
+  /// 編集を取り消す（書かない）。
+  Cancel
+  /// 今の中身で編集を始める（F2）。
+  Edit
+  /// 選んだセルの中身を消す。
+  Clear
+  Undo
+  Redo
+  /// 上の帯（シートのタブ）へ focus を移す（Excel の F6）。格子の中では Tab がセルを動かすので、キーだけで帯へ出る道。
+  FocusBand
+  /// 何もしない（ブラウザの既定の動きに任せる。文字を打てば編集が始まる）。
+  Pass
+}
+
+///|
+/// 押したキーの動き。key は KeyboardEvent.key、shift と cmd（Mac の ⌘ か Ctrl）は修飾キー。
+/// editing は、セルか数式バーで編集している間。
+fn key_action(
+  key : String,
+  shift : Bool,
+  cmd : Bool,
+  editing : Bool,
+) -> KeyAction {
+  let back = if shift { -1 } else { 1 }
+  if editing {
+    return match key {
+      "Enter" => Commit(back, 0)
+      "Tab" => Commit(0, back)
+      "Escape" => Cancel
+      _ => Pass
+    }
+  }
+  if cmd {
+    return match key {
+      "z" | "Z" => if shift { Redo } else { Undo }
+      "y" | "Y" => Redo
+      _ => Pass
+    }
+  }
+  match key {
+    "ArrowUp" => Move(-1, 0)
+    "ArrowDown" => Move(1, 0)
+    "ArrowLeft" => Move(0, -1)
+    "ArrowRight" => Move(0, 1)
+    "Enter" => Move(back, 0)
+    "Tab" => Move(0, back)
+    "F2" => Edit
+    "F6" => FocusBand
+    "Delete" | "Backspace" => Clear
+    _ => Pass
+  }
+}
+
+///|
+/// 番号 i から d（-1 か 1）の向きへ 1 つ進んだ番号。大きさ 0 の行と列（非表示）は飛ばし、端の外へは出ない。
+fn step_index(axis : Axis, i : Int32, d : Int32) -> Int32 {
+  let n = axis.count()
+  let mut j = i + d
+  while j >= 0 && j < n && axis.size(j) == 0.0 {
+    j += d
+  }
+  if j < 0 || j >= n {
+    i
+  } else {
+    j
+  }
+}
+
+///|
+/// 選んだセル (r, c) を (dr, dc) だけ動かした先。結合したセルからは、結合の端から出る。
+/// 行き先が結合の中なら、結合の左上にする。
+fn move_cell(
+  rows : Axis,
+  cols : Axis,
+  merges : Array[Merge],
+  r : Int32,
+  c : Int32,
+  dr : Int32,
+  dc : Int32,
+) -> (Int32, Int32) {
+  let (from_r, from_c) = match merge_at(merges, r, c) {
+    Some(m) =>
+      (if dr > 0 { m.r1 } else { m.r0 }, if dc > 0 { m.c1 } else { m.c0 })
+    None => (r, c)
+  }
+  let nr = if dr == 0 { r } else { step_index(rows, from_r, dr) }
+  let nc = if dc == 0 { c } else { step_index(cols, from_c, dc) }
+  // 動けなかった向きは元のセルのまま（結合の端に寄せない）
+  let nr = if dr != 0 && nr == from_r { r } else { nr }
+  let nc = if dc != 0 && nc == from_c { c } else { nc }
+  match merge_at(merges, nr, nc) {
+    Some(m) => (m.r0, m.c0)
+    None => (nr, nc)
+  }
+}
+
+///|
+/// 画面の上の位置 pos（格子の左上からのピクセル）にある番号。見出しの上なら None。
+/// frozen 個までは固定でスクロールしない。それより後ろはスクロール量 scroll だけずらす。
+fn hit_index(
+  axis : Axis,
+  frozen : Int32,
+  gutter : Double,
+  scroll : Double,
+  pos : Double,
+) -> Int32? {
+  if pos < gutter || axis.count() == 0 {
+    return None
+  }
+  let p = pos - gutter
+  if p < axis.start(frozen) {
+    Some(axis.index_at(p))
+  } else {
+    Some(axis.index_at(p + scroll))
+  }
+}
+
+///|
+/// 番号 i を見せるためのスクロール量。固定した部分（frozen_px）の後ろ、長さ view の中に収まるよう、cur から最小限だけ動かす。
+/// 固定した番号はスクロールに依らず見えるので cur のまま。
+fn scroll_to_show(
+  axis : Axis,
+  frozen : Int32,
+  i : Int32,
+  view : Double,
+  cur : Double,
+) -> Double {
+  if i < frozen {
+    return cur
+  }
+  let fpx = axis.start(frozen)
+  let s = axis.start(i) - fpx
+  let e = axis.start(i + 1) - fpx
+  let room = view - fpx
+  if s < cur {
+    s
+  } else if e > cur + room {
+    @cmp.minimum(s, e - room)
+  } else {
+    cur
+  }
+}
+
+///|
+/// 書き込み 1 回の分。書いたセルごとに、書く前と書いた後の中身。
+priv struct Step {
+  sheet : String
+  written : Array[@view.Written]
+}
+
+///|
+/// POST /api/set の返事の written から作る。1 つも書いていなければ None。
+fn step_of_reply(reply : Json) -> Step? {
+  let (sheet, written) = @view.written_of_reply(reply)
+  if written.is_empty() {
+    None
+  } else {
+    Some({ sheet, written, })
+  }
+}
+
+///|
+/// step を書く前に戻す要求の本文（@view.revert_body）。ほかで変わったセルはサーバーが書かずに skipped で返す。
+/// 元に戻した返事の step を渡すと、やり直しになる。
+fn revert_request(step : Step, client : String) -> Json {
+  @view.revert_body(step.sheet, step.written, client).to_json()
+}
+
+///|
+/// 元に戻すとやり直すの列。
+priv struct History {
+  undo : Array[Step]
+  redo : Array[Step]
+}
+
+///|
+/// 新しく書いた。やり直しの列は消す（戻した後に書くと、古い後の中身へ飛ぶやり直しは意味を持たない）。
+fn History::wrote(self : History, step : Step) -> Unit {
+  self.undo.push(step)
+  self.redo.clear()
+}
+
+///|
+/// 元に戻した返事の step を、やり直しの列に積む。
+fn History::undone(self : History, step : Step) -> Unit {
+  self.redo.push(step)
+}
+
+///|
+/// やり直した返事の step を、元に戻すの列に積む（やり直しの列は残す）。
+fn History::redone(self : History, step : Step) -> Unit {
+  self.undo.push(step)
+}
+
+///|
+/// 返事の skipped の番地。帯に「戻さなかったセル」として出す。
+fn skipped_cells(reply : Json) -> Array[String] {
+  match field(reply, "skipped") {
+    Some(Array(list)) =>
+      list.filter_map(s => {
+        match field(s, "at") {
+          Some(String(a)) => Some(a)
+          _ => None
+        }
+      })
+    _ => []
+  }
+}

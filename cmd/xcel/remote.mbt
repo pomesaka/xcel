@@ -1,226 +1,239 @@
 ///|
-/// 動いている xcel-serve を通すコマンド。ブックのファイルを読まず、サーバーの口を呼ぶ。
-/// 書き込みはサーバーの 1 点を通す決まりなので、コメントのファイルも CLI からは直に書かない。
-#derive(Eq, Debug)
-enum Remote {
-  Comments(path~ : String)
-  Reply(path~ : String, id~ : String, text~ : String)
-  Resolve(path~ : String, id~ : String, reopen~ : Bool)
-  Channels
-  /// Claude Code が .mcp.json から起動する、チャネルの MCP サーバー。root は届け先にするフォルダ
-  Channel(root~ : String?)
+/// 動いている xcel-serve を通すコマンド（set、changes、save、comments、reply、resolve）。
+/// 書き込みはサーバーの 1 点を通すので、CLI はファイルを直に書かない。サーバーが無ければ断る。
+priv enum RemoteOp {
+  /// input は打ったままの文字。ブックの日付の基準が分かってから @view.parse_entry で読む
+  Set(sheet~ : String?, at~ : @core.CellRef, input~ : String)
+  Changes(clear~ : Bool)
+  Save
+  Comments
+  Reply(id~ : String, text~ : String)
+  Resolve(id~ : String, reopen~ : Bool)
 }
 
 ///|
-/// 解釈した呼び出し。ブックを読むコマンドか、サーバーを通すコマンドか。
-#derive(Eq, Debug)
-enum Invocation {
-  Local(Command)
-  Remote(Remote)
+priv struct RemoteCommand {
+  path : String
+  op : RemoteOp
 }
 
 ///|
-let remote_names : Array[String] = [
-  "comments", "reply", "resolve", "channels", "channel",
-]
-
-///|
-/// 引数を解釈する。サーバーを通すコマンドの --help は、ほかのコマンドと同じく parse_command が返す。
-fn parse_invocation(args : Array[String]) -> Invocation raise UsageError {
-  match args {
-    [name, .. rest] if remote_names.contains(name) &&
-      !rest.contains("--help") &&
-      !rest.contains("-h") => Remote(parse_remote(name, rest))
-    _ => Local(parse_command(args))
-  }
-}
-
-///|
-fn parse_remote(
-  name : String,
-  rest : ArrayView[String],
-) -> Remote raise UsageError {
+/// args がサーバーを通すコマンドなら読む。ほかのコマンドなら None（parse_command に任せる）。
+fn parse_remote(args : Array[String]) -> RemoteCommand? raise UsageError {
+  guard args is [name, .. rest] else { return None }
   let bad = () => UsageError(usage_of(name))
   match name {
+    "set" => {
+      let (pos, flags) = parse_flags(rest, ["sheet"])
+      guard pos is [path, a1, input] else { raise bad() }
+      // 番地は Excel と同じく小文字でも受ける
+      guard @core.CellRef::parse(a1.to_upper()) is Some(at) else {
+        raise UsageError("not a cell address: " + a1)
+      }
+      Some({ path, op: Set(sheet=flags.get("sheet"), at~, input~), })
+    }
+    "changes" => {
+      let (pos, flags) = parse_flags(rest, [], switches=["clear"])
+      guard pos is [path] else { raise bad() }
+      Some({ path, op: Changes(clear=flags.has("clear")), })
+    }
+    "save" => {
+      let (pos, _) = parse_flags(rest, [])
+      guard pos is [path] else { raise bad() }
+      Some({ path, op: Save, })
+    }
     "comments" => {
       let (pos, _) = parse_flags(rest, [])
       guard pos is [path] else { raise bad() }
-      Comments(path~)
+      Some({ path, op: Comments, })
     }
     "reply" => {
       let (pos, _) = parse_flags(rest, [])
       guard pos is [path, id, text] else { raise bad() }
-      guard text.trim() != "" else {
-        raise UsageError("the reply text is empty")
-      }
-      Reply(path~, id~, text~)
+      guard text.trim() != "" else { raise UsageError("返事の本文が空") }
+      Some({ path, op: Reply(id~, text~), })
     }
     "resolve" => {
       let (pos, flags) = parse_flags(rest, [], switches=["reopen"])
       guard pos is [path, id] else { raise bad() }
-      Resolve(path~, id~, reopen=flags.has("reopen"))
+      Some({ path, op: Resolve(id~, reopen=flags.has("reopen")), })
     }
-    "channels" => {
-      let (pos, _) = parse_flags(rest, [])
-      guard pos is [] else { raise bad() }
-      Channels
+    _ => None
+  }
+}
+
+///|
+/// サーバーが開いているブックについて、CLI が知る要のあること。
+priv struct ServedBook {
+  sheets : Array[String]
+  date_system : @core.DateSystem
+}
+
+///|
+/// GET /api/book の返事から、渡したブック（絶対パス）を開いているサーバーかを確かめる。
+fn check_server(book : Json, want : String) -> Result[ServedBook, String] {
+  let start = "xcel-serve \{want} を起動してから打つ"
+  match book {
+    Object(o) =>
+      match o.get("path") {
+        Some(String(p)) if p == want => {
+          let names = []
+          if o.get("sheets") is Some(Array(list)) {
+            for s in list {
+              if s is Object(so) && so.get("name") is Some(String(n)) {
+                names.push(n)
+              }
+            }
+          }
+          Ok({
+            sheets: names,
+            date_system: if o.get("date1904") is Some(True) {
+              Date1904
+            } else {
+              Date1900
+            },
+          })
+        }
+        Some(String(p)) =>
+          Err(
+            "動いている xcel-serve は別のブック（\{p}）を開いている。" +
+            start,
+          )
+        _ =>
+          Err(
+            "動いている xcel-serve はファイルを開いていない（--demo）。" +
+            start,
+          )
+      }
+    _ => Err("xcel-serve の返事を読めない。" + start)
+  }
+}
+
+///|
+priv enum Method {
+  GET
+  POST
+}
+
+///|
+/// 送る要求（方法, API のパス, 本文）。--sheet を省いた set は、最初のシートに書く。
+fn remote_request(
+  op : RemoteOp,
+  book : ServedBook,
+) -> Result[(Method, String, Json?), String] {
+  match op {
+    Set(sheet~, at~, input~) => {
+      let name = match sheet {
+        Some(s) => s
+        None =>
+          match book.sheets {
+            [first, ..] => first
+            [] => return Err("ブックにシートが無い")
+          }
+      }
+      let entry = @view.parse_entry(input, date_system=book.date_system)
+      let body : @view.SetBody = {
+        sheet: name,
+        cells: [{ at, entry, expect: None, }],
+        client: "",
+        base: None,
+      }
+      Ok((POST, "/api/set", Some(body.to_json())))
     }
-    _ => {
-      let (pos, flags) = parse_flags(rest, ["root"])
-      guard pos is [] else { raise bad() }
-      Channel(root=flags.get("root"))
-    }
-  }
-}
-
-///|
-/// サーバーの番地。xcel-serve と同じく XCEL_PORT（既定 4848）。
-fn server_base() -> String {
-  let port = match @env.get_env_var("XCEL_PORT") {
-    Some(p) => p
-    None => "4848"
-  }
-  "http://127.0.0.1:" + port
-}
-
-///|
-/// xcel-serve が置いたトークン（~/.cache/xcel/token）。
-async fn read_token() -> String {
-  guard @env.get_env_var("HOME") is Some(home) else {
-    raise UsageError("HOME is not set; cannot find the xcel-serve token")
-  }
-  let path = home + "/.cache/xcel/token"
-  guard @fs.exists(path) else {
-    raise UsageError(
-      "no xcel-serve token at \{path}; start the server with xcel-serve <book>",
-    )
-  }
-  @fs.read_text(path).trim().to_owned()
-}
-
-///|
-fn token_headers(token : String) -> Map[@http.CaseInsensitiveString, String] {
-  Map([(@http.CaseInsensitiveString("x-xcel-token"), token)])
-}
-
-///|
-/// サーバーの返事を、標準出力に出す JSON の文字にする。200 でなければ、サーバーの error を誤りにする。
-fn server_reply(
-  head : @http.ResponseHeader,
-  body : @http.MessageBody,
-) -> String raise UsageError {
-  let text = @utf8.decode_lossy(body.binary())
-  if head.code == 200 {
-    return text
-  }
-  let msg = match (Some(@json.parse(text)) catch { _ => None }) {
-    Some(Object({ "error": String(m), .. })) => m
-    _ => "xcel-serve answered \{head.code}: \{text}"
-  }
-  raise UsageError(msg)
-}
-
-///|
-/// サーバーにつながらない誤りを、起動のしかたを添えた文にする。
-async fn[T] call_server(f : async () -> T) -> T {
-  f() catch {
-    UsageError(m) => raise UsageError(m)
-    e =>
-      raise UsageError(
-        "cannot reach xcel-serve at \{server_base()} (\{e}); start it with xcel-serve <book>, or set XCEL_PORT",
+    Changes(clear=false) => Ok((GET, "/api/changes", None))
+    Changes(clear=true) => Ok((POST, "/api/changes/clear", None))
+    Save => Ok((POST, "/api/save", None))
+    Comments => Ok((GET, "/api/comments", None))
+    Reply(id~, text~) =>
+      Ok(
+        (
+          POST,
+          "/api/comment/reply",
+          Some({ "id": Json::string(id), "text": Json::string(text) }),
+        ),
+      )
+    Resolve(id~, reopen~) =>
+      Ok(
+        (
+          POST,
+          "/api/comment/resolve",
+          Some({ "id": Json::string(id), "reopen": Json::boolean(reopen) }),
+        ),
       )
   }
 }
 
 ///|
-/// ブックの絶対パス。サーバーが開いているブックかを、サーバーがこれで確かめる。
-async fn book_path(path : String) -> String {
-  @fs.realpath(path) catch {
-    _ => raise UsageError("cannot open \{path}")
+/// 返事から終了コードを決める。2xx でないか、set で書けなかったセル（skipped）があれば 1。
+fn exit_code(status : Int32, reply : Json) -> Int32 {
+  if status < 200 || status >= 300 {
+    return 1
+  }
+  match reply {
+    Object(o) =>
+      match o.get("skipped") {
+        Some(Array(list)) if !list.is_empty() => 1
+        _ => 0
+      }
+    _ => 0
   }
 }
 
 ///|
-/// サーバーを通すコマンドを実行し、標準出力に出す文字を返す。
-async fn run_remote(r : Remote) -> String {
-  match r {
-    Channel(root~) => {
-      run_channel(root)
-      ""
-    }
-    Channels => {
-      let token = read_token()
-      call_server(async fn() {
-        let (head, body) = @http.get(
-          server_base() + "/api/channels",
-          headers=token_headers(token),
-        )
-        server_reply(head, body)
-      })
-    }
-    Comments(path~) => {
-      let book = book_path(path)
-      let token = read_token()
-      call_server(async fn() {
-        let (head, body) = @http.get(
-          server_base() + "/api/comments?book=" + encode_query(book),
-          headers=token_headers(token),
-        )
-        server_reply(head, body)
-      })
-    }
-    Reply(path~, id~, text~) =>
-      post(path, "/api/comment/reply", {
-        "id": Json::string(id),
-        "text": Json::string(text),
-      })
-    Resolve(path~, id~, reopen~) =>
-      post(path, "/api/comment/resolve", {
-        "id": Json::string(id),
-        "reopen": Json::boolean(reopen),
-      })
-  }
+/// 2xx でない返事は、ほかのコマンドの誤りと同じく標準エラーに出す（docs/agent-guide.md の決まり）。
+fn stderr_reply(status : Int32) -> Bool {
+  status < 200 || status >= 300
 }
 
 ///|
-async fn post(
-  path : String,
-  endpoint : String,
-  fields : Map[String, Json],
-) -> String {
-  fields["book"] = Json::string(book_path(path))
-  let token = read_token()
-  call_server(async fn() {
-    let (head, body) = @http.post_json(
-      server_base() + endpoint,
-      Json::object(fields),
-      headers=token_headers(token),
+/// サーバーを通して実行し、（出す JSON, 終了コード, 標準エラーに出すか）を返す。
+/// サーバーにつながらないか、別のブックを開いていれば UsageError。
+async fn run_remote(cmd : RemoteCommand) -> (String, Int32, Bool) {
+  let want = @local.resolve(cmd.path)
+  let start = "xcel-serve \{want} を起動してから打つ"
+  guard @local.read_token() is Some(token) else {
+    raise UsageError(
+      "xcel-serve が動いたことが無い（トークンが無い）。" +
+      start,
     )
-    server_reply(head, body)
-  })
-}
-
-///|
-/// クエリの値を %xx に逃がす（英数字と -_.~ と / はそのまま）。
-fn encode_query(s : String) -> String {
-  let out = StringBuilder()
-  let digits = "0123456789ABCDEF"
-  for b in @utf8.encode(s) {
-    let c = b.to_int()
-    if (c >= 48 && c <= 57) ||
-      (c >= 65 && c <= 90) ||
-      (c >= 97 && c <= 122) ||
-      c == 45 ||
-      c == 95 ||
-      c == 46 ||
-      c == 126 ||
-      c == 47 {
-      out.write_char(Int32::unsafe_to_char(c))
-    } else {
-      out.write_char('%')
-      out.write_char(digits.get_char(c / 16).unwrap())
-      out.write_char(digits.get_char(c % 16).unwrap())
-    }
   }
-  out.to_string()
+  let base = "http://127.0.0.1:\{@local.port()}"
+  let headers : Map[@http.CaseInsensitiveString, String] = Map([])
+  headers[@http.CaseInsensitiveString("x-xcel-token")] = token
+  let (_, book_body) = @http.get(base + "/api/book", headers~) catch {
+    _ =>
+      raise UsageError(
+        "xcel-serve につながらない（ポート \{@local.port()}）。" +
+        start,
+      )
+  }
+  let book = book_body.json() catch {
+    _ => raise UsageError("xcel-serve の返事を読めない。" + start)
+  }
+  let served = match check_server(book, want) {
+    Ok(s) => s
+    Err(m) => raise UsageError(m)
+  }
+  let (meth, path, body) = match remote_request(cmd.op, served) {
+    Ok(r) => r
+    Err(m) => raise UsageError(m)
+  }
+  let (head, reply) = try {
+    match (meth, body) {
+      (GET, _) => @http.get(base + path, headers~)
+      (POST, Some(j)) => @http.post_json(base + path, j, headers~)
+      (POST, None) => @http.post_text(base + path, "", headers~)
+    }
+  } catch {
+    _ =>
+      raise UsageError(
+        "xcel-serve との通信が途中で切れた（ポート \{@local.port()}）。" +
+        start,
+      )
+  }
+  let j = reply.json() catch {
+    _ =>
+      raise UsageError("xcel-serve の返事を読めない（\{head.code}）")
+  }
+  (j.stringify(), exit_code(head.code, j), stderr_reply(head.code))
 }

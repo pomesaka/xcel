@@ -196,12 +196,14 @@ async fn run_channel(root_flag : String?) -> Unit {
     None =>
       match @env.current_dir() {
         Some(d) => d
-        None => raise UsageError("cannot read the current folder; pass --root")
+        None =>
+          raise UsageError(
+            "作業フォルダを読めない。--root で渡す",
+          )
       }
   }
-  let root = @fs.realpath(root) catch {
-    _ => raise UsageError("cannot open --root \{root}")
-  }
+  // サーバーがブックのパスを決めるのと同じ形にする（届け先は前方一致で比べるので、/tmp と /private/tmp を揃える）
+  let root = @local.resolve(root)
   let (me, parent) = own_pids()
   let listening = session_listens(parent)
   channel_log("root=\{root} listening=\{listening}")
@@ -209,7 +211,7 @@ async fn run_channel(root_flag : String?) -> Unit {
     g.spawn_bg(no_wait=true, async fn() {
       while true {
         try {
-          let token = read_token()
+          let token = local_token()
           let url = server_base() +
             "/api/channel?root=" +
             encode_query(root) +
@@ -245,4 +247,106 @@ async fn run_channel(root_flag : String?) -> Unit {
     // セッションが終わったら、サーバーとの接続を残さずに終わる（残ると、届け先に数え続ける）
     @env.exit(0)
   })
+}
+
+///|
+/// ブックに依らない、チャネルのコマンド。
+#derive(Debug)
+priv enum ChannelCommand {
+  /// サーバーにつながっているチャネルの一覧
+  Channels
+  /// Claude Code が .mcp.json から起動する、チャネルの MCP サーバー。root は届け先にするフォルダ
+  Run(root~ : String?)
+}
+
+///|
+/// args が channel か channels なら読む。ほかのコマンドなら None。--help は parse_command に任せる。
+fn parse_channel_command(
+  args : Array[String],
+) -> ChannelCommand? raise UsageError {
+  guard args is [name, .. rest] &&
+    (name == "channel" || name == "channels") &&
+    !rest.contains("--help") &&
+    !rest.contains("-h") else {
+    return None
+  }
+  let bad = UsageError(usage_of(name))
+  if name == "channels" {
+    let (pos, _) = parse_flags(rest, [])
+    guard pos is [] else { raise bad }
+    Some(Channels)
+  } else {
+    let (pos, flags) = parse_flags(rest, ["root"])
+    guard pos is [] else { raise bad }
+    Some(Run(root=flags.get("root")))
+  }
+}
+
+///|
+async fn run_channel_command(c : ChannelCommand) -> Unit {
+  match c {
+    Run(root~) => run_channel(root)
+    Channels => {
+      let token = local_token()
+      let (head, body) = @http.get(
+        server_base() + "/api/channels",
+        headers=token_headers(token),
+      ) catch {
+        _ =>
+          raise UsageError(
+            "xcel-serve につながらない（ポート \{@local.port()}）",
+          )
+      }
+      guard head.code == 200 else {
+        raise UsageError("xcel-serve の返事が \{head.code}")
+      }
+      println(@utf8.decode_lossy(body.binary()))
+    }
+  }
+}
+
+///|
+fn server_base() -> String {
+  "http://127.0.0.1:\{@local.port()}"
+}
+
+///|
+async fn local_token() -> String {
+  match @local.read_token() {
+    Some(t) => t
+    None =>
+      raise UsageError(
+        "xcel-serve が動いたことが無い（トークンが無い）。xcel-serve <book> で起動する",
+      )
+  }
+}
+
+///|
+fn token_headers(token : String) -> Map[@http.CaseInsensitiveString, String] {
+  Map([(@http.CaseInsensitiveString("x-xcel-token"), token)])
+}
+
+///|
+/// クエリの値を %xx に逃がす（英数字と -_.~ と / はそのまま）。サーバーの decode（cmd/xcel-serve/main.mbt）が戻す。
+fn encode_query(s : String) -> String {
+  let out = StringBuilder()
+  let digits = "0123456789ABCDEF"
+  for b in @utf8.encode(s) {
+    let c = b.to_int()
+    if (c >= 48 && c <= 57) ||
+      (c >= 65 && c <= 90) ||
+      (c >= 97 && c <= 122) ||
+      c == 45 ||
+      c == 95 ||
+      c == 46 ||
+      c == 126 ||
+      c == 47 {
+      out.write_char(Int32::unsafe_to_char(c))
+    } else {
+      out.write_char('%')
+      out.write_char(digits.get_char(c / 16).unwrap())
+      out.write_char(digits.get_char(c % 16).unwrap())
+    }
+  }
+  out.to_string()
 }

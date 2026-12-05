@@ -39,6 +39,7 @@ pub(all) struct Report {
   changed : Array[CellKey]
   circular : Array[CellKey]
   skipped : Array[(CellKey, Skip)]
+  stale : Array[(CellKey, Skip)]
 }
 
 #derive(Eq, @debug.Debug)

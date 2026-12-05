@@ -75,7 +75,18 @@ pub fn CfPlan::rules_at(
   self : CfPlan,
   at : CellRef,
 ) -> Array[(ConditionalFormat, CfRule)] {
-  self.entries.filter(fn(e) { e.0.ranges.iter().any(fn(r) { r.contains(at) }) })
+  self.entries.filter(fn(e) { covers(e.0.ranges, at) })
+}
+
+///|
+/// ranges のどれかが at を含むか。範囲のセルの数だけ呼ぶので、クロージャを作らずにたどる。
+fn covers(ranges : Array[Range], at : CellRef) -> Bool {
+  for r in ranges {
+    if r.contains(at) {
+      return true
+    }
+  }
+  false
 }
 
 ///|
@@ -204,7 +215,7 @@ pub fn CfPlan::evaluate(
   }
   for i, e in self.entries {
     let (cf, rule) = e
-    if !cf.ranges.iter().any(fn(r) { r.contains(at) }) {
+    if !covers(cf.ranges, at) {
       continue
     }
     let origin = cf.origin()

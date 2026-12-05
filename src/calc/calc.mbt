@@ -24,8 +24,15 @@ pub(all) struct Report {
   changed : Array[CellKey]
   /// 循環参照に関わるセル。値は変えずに残す。シートの順、行、列の順
   circular : Array[CellKey]
-  /// 評価しなかったセル
+  /// ブックにある、計算できない式の全部。値は保存されたまま残す
   skipped : Array[(CellKey, Skip)]
+  /// skipped のうち、今回の計算で計算し直すはずだったのに、計算できずに値を変えなかった式。値は古いかもしれない。
+  /// set_cell では書いたセルの下流（計算できない式を経由した先も含む）、recalc_all では skipped の全部、
+  /// recalc_missing では保存された値の無いもの。読む先の分からない式（読めない式、揮発性の関数か評価で決まる参照を含む式）は、
+  /// どのセルを書いても下流とみなす。保存で、開いた Excel に計算し直させるかを決めるのに使う。順は skipped と同じ。
+  /// FIXME: 計算できない配列数式は範囲を覚えないので、範囲の持ち主でないセルを読む式から先は下流に入らない。
+  /// 読めない定義された名前の中の参照も、読む先に入らない（Anything にするのが安全）
+  stale : Array[(CellKey, Skip)]
 }
 
 ///|
@@ -91,7 +98,7 @@ pub struct Calc {
   priv book : @core.Workbook
   priv today : Int32
   priv formulas : Map[CellKey, FormulaCell]
-  priv skipped : Map[CellKey, Skip]
+  priv skipped : Map[CellKey, SkippedCell]
   priv index : Map[String, SheetIndex]
   /// 評価で決まった参照の逆引き。静的な参照と分けて持ち、式を評価するたびに差し替える
   priv dynamic_index : Map[String, SheetIndex]
@@ -106,6 +113,21 @@ pub struct Calc {
   priv parsed : Map[String, Result[@formula.Expr, String]]
   /// 定義された名前の式を、綴りから読んだ結果。読めない式は None
   priv names_parsed : Map[String, @formula.Expr?]
+}
+
+///|
+/// 計算できない式。読む先が分かれば逆引き（index）に載せ、書いたセルの下流かを決めるのに使う。
+priv struct SkippedCell {
+  reason : Skip
+  reads : Reads
+}
+
+///|
+priv enum Reads {
+  /// 式に書かれた参照と、使う名前の中の参照
+  Known(Array[(String, @core.Range)])
+  /// 読めない式か、揮発性の関数か評価で決まる参照を含む式。どのセルを書いても下流とみなす
+  Anything
 }
 
 ///|
@@ -171,14 +193,12 @@ fn Calc::canonical(self : Calc, sheet : String) -> String? {
 fn Calc::register(self : Calc, key : CellKey, formula : @core.Formula) -> Unit {
   let expr = @formula.parse(formula.text) catch {
     @formula.ParseError(pos~, message~) => {
-      self.skipped[key] = Unparsable("\{pos}: \{message}")
+      self.skipped[key] = {
+        reason: Unparsable("\{pos}: \{message}"),
+        reads: Anything,
+      }
       return
     }
-  }
-  let missing = expr.unimplemented_functions()
-  if missing.length() > 0 {
-    self.skipped[key] = Unimplemented(missing)
-    return
   }
   let precedents = []
   let mut is_volatile = expr.is_volatile()
@@ -187,6 +207,19 @@ fn Calc::register(self : Calc, key : CellKey, formula : @core.Formula) -> Unit {
     is_volatile = is_volatile || e.is_volatile()
     has_dynamic = has_dynamic || e.has_dynamic_refs()
   })
+  let missing = expr.unimplemented_functions()
+  if missing.length() > 0 {
+    let reads = if is_volatile || has_dynamic {
+      Anything
+    } else {
+      for p in precedents {
+        index_add(self.index, p.0, { range: p.1, target: key, })
+      }
+      Known(precedents)
+    }
+    self.skipped[key] = { reason: Unimplemented(missing), reads, }
+    return
+  }
   let array = match formula.kind {
     Normal => None
     Array(r) => Some(r)
@@ -317,6 +350,9 @@ fn index_remove(
 ///|
 /// 式のセルを外す前に、key を読む項目を逆引きから外す。
 fn Calc::unindex(self : Calc, key : CellKey) -> Unit {
+  if self.skipped.get(key) is Some({ reads: Known(precedents), .. }) {
+    index_remove(self.index, key, precedents)
+  }
   guard self.formulas.get(key) is Some(fc) else { return }
   index_remove(self.index, key, fc.precedents)
   if fc.dynamic is Evaluated(found) {
@@ -405,7 +441,7 @@ pub fn Calc::recalc_all(self : Calc) -> Report {
   for entry in self.formulas {
     dirty.insert(entry.0)
   }
-  self.run(dirty)
+  self.run(dirty, self.skipped.keys().collect())
 }
 
 ///|
@@ -433,7 +469,8 @@ pub fn Calc::recalc_missing(self : Calc) -> Report {
       dirty.insert(entry.0)
     }
   }
-  self.run(dirty)
+  let stale = self.skipped.keys().filter(k => self.stored(k) is Empty).collect()
+  self.run(dirty, stale)
 }
 
 ///|
@@ -505,16 +542,27 @@ pub fn Calc::set_cell(
     self.register(key, f)
   }
   let dirty : @hashset.HashSet[CellKey] = @hashset.HashSet([])
+  // 下流にある計算できない式。値は変えないので、その先の計算できる式は計算し直さない（後でたどるだけ）
+  let stale : @hashset.HashSet[CellKey] = @hashset.HashSet([])
   let queue : Array[CellKey] = []
   fn mark(k : CellKey) {
-    if self.formulas.contains(k) && !dirty.contains(k) {
-      dirty.insert(k)
-      queue.push(k)
+    if self.formulas.contains(k) {
+      if !dirty.contains(k) {
+        dirty.insert(k)
+        queue.push(k)
+      }
+    } else if self.skipped.contains(k) {
+      stale.insert(k)
     }
   }
   mark(key)
   for entry in self.formulas {
     if entry.1.is_volatile || entry.1.dynamic is Unevaluated {
+      mark(entry.0)
+    }
+  }
+  for entry in self.skipped {
+    if entry.1.reads is Anything {
       mark(entry.0)
     }
   }
@@ -526,7 +574,25 @@ pub fn Calc::set_cell(
   while queue.pop() is Some(k) {
     self.each_dependent(k, mark)
   }
-  Ok(self.run(dirty))
+  // 計算できない式の先にある、計算できない式を探す。間の計算できる式は、値が変わらないので dirty に入れない
+  let through : @hashset.HashSet[CellKey] = @hashset.HashSet([])
+  let trail = stale.iter().collect()
+  while trail.pop() is Some(k) {
+    self.each_dependent(k, d => {
+      if self.skipped.contains(d) {
+        if !stale.contains(d) {
+          stale.insert(d)
+          trail.push(d)
+        }
+      } else if self.formulas.contains(d) &&
+        !dirty.contains(d) &&
+        !through.contains(d) {
+        through.insert(d)
+        trail.push(d)
+      }
+    })
+  }
+  Ok(self.run(dirty, stale.iter().collect()))
 }
 
 ///|
@@ -549,7 +615,11 @@ priv struct Pass {
 ///|
 /// dirty の式を、シートの順と行の順に計算する。前のセルを読む式が多いので、この順にすると
 /// 読む先がたいてい計算済みで、たどる深さが浅くなる。
-fn Calc::run(self : Calc, dirty : @hashset.HashSet[CellKey]) -> Report {
+fn Calc::run(
+  self : Calc,
+  dirty : @hashset.HashSet[CellKey],
+  stale : Array[CellKey],
+) -> Report {
   let pass = {
     calc: self,
     dirty,
@@ -570,9 +640,11 @@ fn Calc::run(self : Calc, dirty : @hashset.HashSet[CellKey]) -> Report {
   pass.changed.sort_by_key(rank)
   let circular = pass.circular.iter().collect()
   circular.sort_by_key(rank)
-  let skipped = self.skipped.iter().collect()
+  let skipped = self.skipped.iter().map(e => (e.0, e.1.reason)).collect()
   skipped.sort_by_key(e => rank(e.0))
-  { changed: pass.changed, circular, skipped, }
+  let stale = stale.map(k => (k, self.skipped.get(k).unwrap().reason))
+  stale.sort_by_key(e => rank(e.0))
+  { changed: pass.changed, circular, skipped, stale, }
 }
 
 ///|
@@ -639,7 +711,15 @@ fn Calc::stored(self : Calc, key : CellKey) -> @core.Value {
 ///|
 /// セルの値。計算し直す式なら、まだなら計算する。
 fn Pass::value_of(self : Pass, key : CellKey) -> @core.Value {
-  guard self.calc.sheets.get(key.sheet) is Some(s) else { return Empty }
+  match self.calc.sheets.get(key.sheet) {
+    Some(s) => self.value_in(s, key)
+    None => Empty
+  }
+}
+
+///|
+/// key のセルの値。s は key のシート（引き直さないために呼ぶ側が渡す）。
+fn Pass::value_in(self : Pass, s : @core.Sheet, key : CellKey) -> @core.Value {
   let cell = s.get(key.at)
   // 計算し直すのは式のセルだけなので、値のセルは dirty を引かずに返す（範囲を読む式で多く通る）
   if cell is Some({ formula: Some(_), .. }) && self.dirty.contains(key) {
@@ -779,14 +859,15 @@ fn Pass::env(
   dynamic_ref : (String, @core.Range) -> Unit,
 ) -> @formula.Env {
   let calc = self.calc
+  let own = calc.sheets.get(key.sheet)
   {
     sheet: key.sheet,
     cell: key.at,
     today: calc.today,
     get_cell: (sheet, at) => {
       // シートを書かない参照は、式のシートの名前（env の sheet）がそのまま来る
-      if physical_equal(sheet, key.sheet) {
-        return self.value_of({ sheet: key.sheet, at, })
+      if physical_equal(sheet, key.sheet) && own is Some(s) {
+        return self.value_in(s, { sheet: key.sheet, at, })
       }
       match calc.canonical(sheet) {
         Some(name) => self.value_of({ sheet: name, at, })

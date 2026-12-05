@@ -74,16 +74,16 @@ async test "deliver: 書けなかった接続を外し、例外を外へ出さ�
 
 ///|
 test "routes_to: 聞いているチャネルのうち、root の下にブックがあるもの" {
-  let cases : Array[(String, Bool, String, Bool)] = [
-    ("/w", true, "/w/a/b.xlsx", true),
-    ("/w/", true, "/w/b.xlsx", true),
-    ("/w/a", true, "/w/ab/b.xlsx", false),
-    ("/w", false, "/w/b.xlsx", false),
-    ("/w", true, "", false),
-    ("", true, "/w/b.xlsx", false),
+  let cases : Array[(String, Bool, String?, Bool)] = [
+    ("/w", true, Some("/w/a/b.xlsx"), true),
+    ("/w/", true, Some("/w/b.xlsx"), true),
+    ("/w/a", true, Some("/w/ab/b.xlsx"), false),
+    ("/w", false, Some("/w/b.xlsx"), false),
+    ("/w", true, None, false),
+    ("", true, Some("/w/b.xlsx"), false),
   ]
   for c in cases {
-    assert_eq((c.0, c.2, routes_to(c.0, c.1, c.2)), (c.0, c.2, c.3))
+    assert_eq((c.0, routes_to(c.0, c.1, c.2)), (c.0, c.3))
   }
 }
 
