@@ -3,15 +3,18 @@ package "pomesaka/xcel/src/view"
 
 import {
   "moonbitlang/core/debug",
+  "moonbitlang/core/json",
   "pomesaka/xcel/src/core",
 }
 
 // Values
 pub fn cell_view(@core.Workbook, @core.Sheet, @core.CellRef) -> CellView?
 
-pub fn diff_keyed(@core.Workbook, @core.Workbook, String, String, header_row? : Int32?) -> Result[KeyedDiff, ViewError]
+pub fn diff_keyed(@core.Workbook, @core.Workbook, String, String, header? : HeaderRows) -> Result[KeyedDiff, ViewError]
 
 pub fn diff_positional(@core.Workbook, @core.Workbook) -> PositionalDiff
+
+pub fn display_formula(String) -> String
 
 pub fn dump(@core.Workbook) -> String
 
@@ -19,13 +22,15 @@ pub fn escape_field(String) -> String
 
 pub fn fallback_text(@core.Value) -> String
 
+pub fn first_row_with_value(@core.Workbook, @core.Sheet, @core.Range) -> Int32?
+
 pub fn formula_text(@core.Formula) -> String
 
-pub fn iso_date(Double) -> String?
+pub fn header_value(@core.Workbook, @core.Sheet, @core.CellRef) -> String?
 
-pub fn leading_spaces(String) -> Int32
+pub fn sheet_grid(@core.Workbook, @core.Sheet, @core.ColorContext) -> @json.Json
 
-pub fn table(@core.Workbook, @core.Sheet, header_row? : Int32?, range? : @core.Range?) -> Result[Table, ViewError]
+pub fn table(@core.Workbook, @core.Sheet, header? : HeaderRows, range? : @core.Range) -> Result[Table, ViewError]
 
 // Errors
 
@@ -58,15 +63,25 @@ pub(all) struct ChangedRow {
 
 #derive(Eq, @debug.Debug)
 pub(all) struct Column {
-  col : Int32
+  from_col : Int32
+  to_col : Int32
   header : String
 }
+pub fn Column::spans(Self) -> Bool
 
 #derive(Eq, @debug.Debug)
 pub(all) struct ColumnChange {
   header : String
   before : CellView?
   after : CellView?
+  before_level : Int32?
+  after_level : Int32?
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct FieldCell {
+  view : CellView
+  level : Int32
 }
 
 #derive(Eq, @debug.Debug)
@@ -78,6 +93,12 @@ pub(all) enum FlatValue {
   FlatError(@core.ErrorValue)
 }
 pub fn FlatValue::key_text(Self) -> String
+
+#derive(Eq, @debug.Debug)
+pub(all) struct HeaderRows {
+  first : Int32
+  last : Int32
+}
 
 #derive(Eq, @debug.Debug)
 pub(all) struct KeyedDiff {
@@ -96,6 +117,7 @@ pub(all) struct KeyedRow {
   key : String
   row_index : Int32
   cells : Array[(String, CellView)]
+  levels : Array[(String, Int32)]
 }
 
 #derive(Eq, @debug.Debug)
@@ -107,7 +129,7 @@ pub(all) struct PositionalDiff {
 
 #derive(Eq, @debug.Debug)
 pub(all) struct Table {
-  header_row : Int32
+  header : HeaderRows
   columns : Array[Column]
   rows : Array[TableRow]
 }
@@ -116,7 +138,7 @@ pub(all) struct Table {
 pub(all) struct TableRow {
   row_index : Int32
   cells : Array[(String, FlatValue)]
-  indent : Array[(String, Int32)]
+  levels : Array[(String, Int32)]
 }
 
 #derive(Eq, @debug.Debug)
@@ -124,6 +146,7 @@ pub(all) enum ViewError {
   SheetNotFound(String)
   KeyNotFound(String, String)
   NoHeaderRow
+  BadHeaderRows(HeaderRows)
 }
 
 // Type aliases

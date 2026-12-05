@@ -1,8 +1,0 @@
-import {
-  "moonbitlang/core/json",
-  "moonbitlang/core/cmp",
-}
-
-supported_targets = "+js"
-
-pkgtype(kind: "executable")
