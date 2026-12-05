@@ -245,3 +245,30 @@ test "共有の式の組が全部同じだけ列で動き、ずらした式と�
   assert_true(s.contains("<c r=\"F1\"><f t=\"shared\" si=\"0\"/>"))
   assert_eq(model_view(reopened.workbook), model_view(book.workbook))
 }
+
+///|
+test "同じブックで続けて確かめても、行の編集と列の編集の断り方は 1 回目と同じ" {
+  // 列の改ページは、列の編集だけが断る。部品の確かめは 1 回目に覚えるので、2 回目も同じ答えになるかを見る
+  let book = @xlsx.Book::open(
+    @testbook.build(
+      cols_parts(
+        s_after="<colBreaks count=\"1\"><brk id=\"3\" max=\"1048575\" man=\"1\"/></colBreaks>",
+      ),
+    ),
+  )
+  let edits : Array[@core.LineEdit] = [
+    Insert(axis=Rows, at=1, count=1),
+    Insert(axis=Cols, at=1, count=1),
+    Insert(axis=Rows, at=1, count=1),
+    Insert(axis=Cols, at=1, count=1),
+  ]
+  let ok = edits.map(e => {
+    try {
+      book.check_line_edit("S", e)
+      true
+    } catch {
+      _ => false
+    }
+  })
+  assert_eq(ok, [true, false, true, false])
+}
