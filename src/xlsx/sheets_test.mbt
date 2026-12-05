@@ -40,6 +40,52 @@ test "シートの名前を変えて保存すると、<sheet> の name、式、�
 }
 
 ///|
+/// XML の実体参照になる文字（& < > "）、式で引用符が要る文字（' と空白）、日本語の名前のシートを、名前で引き、
+/// 式と名前の定義で指し、保存して開き直しても同じ名前で指せる。
+test "XML や式で特別な文字を含むシートの名前を、保存の前後とも同じ名前で引き、式と名前で指せる" {
+  // (名前, T!A1 の式のファイルの綴り)
+  let cases : Array[(String, String)] = [
+    ("A&B", "<f>'A&amp;B'!C1+1</f>"),
+    ("x<y>", "<f>'x&lt;y&gt;'!C1+1</f>"),
+    ("it's", "<f>'it''s'!C1+1</f>"),
+    ("a b", "<f>'a b'!C1+1</f>"),
+    ("日本語", "<f>'日本語'!C1+1</f>"),
+    ("q\"t", "<f>'q\"t'!C1+1</f>"),
+    ("&amp;", "<f>'&amp;amp;'!C1+1</f>"),
+  ]
+  for c in cases {
+    let (name, f) = c
+    // cols_parts: S と T。T!A1 は S!C1+1、名前 top は S!$C$1
+    let book = @xlsx.Book::open(@testbook.build(cols_parts()))
+    sheet_edit(book, Rename(from="S", to=name))
+    let out = book.save()
+    let t = unzip(out).get("xl/worksheets/sheet2.xml").unwrap()
+    assert_true(t.contains(f), msg="\{name}: \{t}")
+    let wb = @xlsx.Book::open(out).workbook
+    assert_eq(wb.sheets().map(s => s.name()), [name, "T"], msg=name)
+    let s = wb.sheet(name).unwrap()
+    s.set(
+      @core.CellRef::parse("C1").unwrap(),
+      @core.Cell::of_value(Number(10.0)),
+    )
+    |> ignore
+    let calc = @calc.Calc::new(wb, today=46000)
+    calc.recalc_all() |> ignore
+    let a1 = @core.CellRef::parse("A1").unwrap()
+    assert_eq(
+      wb.sheet("T").unwrap().get(a1).unwrap().value,
+      Number(11.0),
+      msg=name,
+    )
+    // 名前の定義と、新しく打った式も同じ名前で指す
+    let quoted = "'" + name.replace_all(old="'", new="''") + "'"
+    let ev = calc.validation_evaluator("T")
+    assert_eq((ev.eval)("top*2", a1, a1), Ok(Number(20.0)), msg=name)
+    assert_eq((ev.eval)(quoted + "!C1*3", a1, a1), Ok(Number(30.0)), msg=name)
+  }
+}
+
+///|
 test "シートを消して保存すると、<sheet>、部品、関係、項目を外し、指す式は #REF! にする" {
   let parts = cols_parts()
   let book = @xlsx.Book::open(@testbook.build(parts))
