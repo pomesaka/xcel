@@ -101,7 +101,17 @@ fn draw_selection(app : App, sv : SheetView, vw : Double, vh : Double) -> Unit {
     app.editing,
     "セル " + address(app.sel.cursor.0, app.sel.cursor.1),
   )
+  // ▼ は格子の見える所（見出しと固定した行と列の外、画面の内）に収まるときだけ出す。DOM なので canvas の切り抜きが効かない
+  let (ox, oy) = clip_origin(sv, app.sel.cursor.0, app.sel.cursor.1)
+  let fits = x + w >= ox && y >= oy && x + w + dropdown_w <= vw && y + h <= vh
+  place_dropdown(x + w, y, h, fits && app.dropdown_choices() is Some(_), () => {
+    open_dropdown(app)
+  })
 }
+
+///|
+/// ▼ の幅（CSS ピクセル）。dom_validation.mbt の place_dropdown が同じ幅で置く。
+let dropdown_w : Double = 16.0
 
 ///|
 /// 選んだ範囲の塗り（selection_color を薄くしたもの）。
@@ -198,6 +208,8 @@ fn load_input(app : App) -> Unit {
   app.select_seq += 1
   app.input_ready = false
   app.format_now = None
+  app.rule = None
+  app.rule_stale = false
   if !app.editing {
     set_bar_text("")
   }
@@ -220,6 +232,16 @@ fn load_input(app : App) -> Unit {
     if status == 200 {
       app.format_now = FormatState::of_reply(j)
       render_format(app)
+      app.rule = CellRule::of_json(
+        field(j, "validation"),
+        if app.date1904 {
+          Date1904
+        } else {
+          Date1900
+        },
+      )
+      // ▼ を出し直す
+      schedule(app)
     }
     if app.edit_when_ready {
       app.edit_when_ready = false
@@ -240,6 +262,9 @@ fn load_input(app : App) -> Unit {
 /// 編集を始める。keep なら今の中身から（F2、ダブルクリック）、そうでなければ空から。
 /// 中身がまだ届いていなければ、空で始めて、届いたときに前へ足す（load_input）。
 fn start_edit(app : App, keep : Bool) -> Unit {
+  if app.checking {
+    return
+  }
   app.editing = true
   app.edit_in_bar = false
   if keep && !app.input_ready {
@@ -274,18 +299,20 @@ fn commit(app : App, dr : Int32, dc : Int32) -> Unit {
   }
   let text = input_text_now()
   let at = app.cursor()
+  // 規則が掛かっているか、まだ分からない（/api/cell が届く前に打った）なら、書く前にサーバーで確かめる
+  let check = !app.input_ready || app.rule is Some(_) || app.rule_stale
   // 打ったものを先に数式バーの中身にしておく（返事が来て取り直すまでの間）
   app.input = text
   end_edit(app)
-  write_entry(
-    app,
-    sv.name,
-    at,
-    @view.parse_input(
-      text,
-      date_system=if app.date1904 { Date1904 } else { Date1900 },
-    ),
+  let input = @view.parse_input(
+    text,
+    date_system=if app.date1904 { Date1904 } else { Date1900 },
   )
+  if check {
+    check_then_write(app, sv.name, at, text, input)
+  } else {
+    write_entry(app, sv.name, at, input)
+  }
   advance(app, dr, dc)
 }
 
@@ -348,6 +375,7 @@ fn write_entry(
   sheet : String,
   at : @core.CellRef,
   input : @view.Input,
+  note? : String,
 ) -> Unit {
   let body : @view.SetBody = {
     sheet,
@@ -362,9 +390,13 @@ fn write_entry(
     client: app.client,
     base: Some(app.version),
   }
-  send_set(app, body.to_json(), fn(step) { app.history.wrote(step) }, fn() {
-    ()
-  })
+  send_set(
+    app,
+    body.to_json(),
+    fn(step) { app.history.wrote(step) },
+    fn() { () },
+    note?,
+  )
 }
 
 ///|
@@ -529,6 +561,11 @@ fn on_key(
 /// editor か数式バーの文字が変わった。編集していなければ、打った文字から編集を始める。
 /// 数式バーは focus しただけでは編集にしない（Tab で通り抜けたときに、確定して選んだセルを動かさないため）。
 fn on_input(app : App, from_bar : Bool) -> Unit {
+  // 前に打った値を確かめている間は、打った文字を捨てる（start_edit と同じ理由）
+  if app.checking && !app.editing {
+    set_input_text("")
+    return
+  }
   if !app.editing {
     app.editing = true
     // セルに打つのは中身を置き換える。数式バーに打つのは中身を直すので、届いていなければ届いた中身の後ろへ足す

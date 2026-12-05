@@ -298,3 +298,90 @@ test "POST /api/cf: 同じ priority の規則が 2 つ以上あるシートは�
   }
   assert_eq(sheet.cf_rules(), before)
 }
+
+///|
+test "GET /api/cell: 入力規則の掛かるセルだけ validation に規則と展開した選択肢を返す" {
+  let s = rules_state()
+  let e = Edits::new()
+  let sheet = s.book.sheet("タスク").unwrap()
+  let cell = at => {
+    cell_input_json(s, e, sheet, @core.CellRef::parse(at).unwrap())
+  }
+  let v = get(cell("F3"), "validation")
+  assert_eq((get(v, "index"), get(v, "type")), (0, "list"))
+  assert_eq(get(v, "choices"), ["未着手", "着手", "完了"])
+  assert_eq(get(get(cell("B2"), "validation"), "type"), "custom")
+  guard cell("A2") is Object(o) else { fail("オブジェクトでない") }
+  assert_eq(o.get("validation"), None)
+}
+
+///|
+test "GET /api/validate: 打った文字が入力規則に合うか" {
+  let s = rules_state()
+  // 断る custom の規則を C2:C4 に足す
+  let (status, reply, _) = send_rule(
+    s,
+    Edits::new(),
+    Validation,
+    "{\"sheet\":\"タスク\",\"rule\":{\"ranges\":[\"C2:C4\"],\"type\":\"custom\",\"formula\":\"C2>0\"}}",
+  )
+  assert_eq(status, 200, msg=reply.stringify())
+  // 1 から 5 の整数の規則を G2:G4 に足す
+  let (status, reply, _) = send_rule(
+    s,
+    Edits::new(),
+    Validation,
+    "{\"sheet\":\"タスク\",\"rule\":{\"ranges\":[\"G2:G4\"],\"type\":\"whole\",\"formulas\":[\"1\",\"5\"]}}",
+  )
+  assert_eq(status, 200, msg=reply.stringify())
+  let sheet = s.book.sheet("タスク").unwrap()
+  let g2 = @core.CellRef::parse("G2").unwrap()
+  let before = sheet.get(g2)
+  let cases : Array[(String, String, Json)] = [
+    // 選択肢の 1 つ。大文字小文字と数と文字の違いは core の accepts が見る
+    ("F2", "着手", { "ok": true }),
+    // 選択肢を指す式は、評価した値で確かめる
+    ("F2", "=一覧!A1", { "ok": true }),
+    // allow_blank
+    ("F2", "", { "ok": true }),
+    // 規則の無いセル
+    ("A2", "何でも", { "ok": true }),
+    // 打った文字は数に読んでから比べる
+    ("G2", "5", { "ok": true }),
+    ("G2", "6", { "ok": false, "rule": get(reply, "rule") }),
+    // 式は評価した値で比べる。エラー値は合わない
+    ("G2", "=2*3", { "ok": false, "rule": get(reply, "rule") }),
+    ("G2", "=1/0", { "ok": false, "rule": get(reply, "rule") }),
+    // 規則の show_error が偽なら、Excel と同じく何でも受ける
+    ("B2", "abc", { "ok": true }),
+    (
+      "C2",
+      "abc",
+      {
+        "ok": null,
+        "error": "ユーザー設定（custom）の規則は、まだ確かめられない",
+      },
+    ),
+  ]
+  for c in cases {
+    let (at, input, want) = c
+    assert_eq(
+      validate_reply(s, sheet, @core.CellRef::parse(at).unwrap(), input),
+      want,
+      msg="\{at} \{input}",
+    )
+  }
+  // 確かめるだけで書かない
+  assert_eq(sheet.get(g2), before)
+  // 合わなければ、画面が断り方を決める規則を返す
+  let r = validate_reply(
+    s,
+    sheet,
+    @core.CellRef::parse("F2").unwrap(),
+    "無い値",
+  )
+  assert_eq(get(r, "ok"), false)
+  assert_eq(get(get(r, "rule"), "error_style"), "stop")
+  // 確かめた規則と同じ番号の規則を返す
+  assert_eq(get(get(r, "rule"), "index"), 0)
+}

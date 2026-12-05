@@ -149,6 +149,25 @@ async fn main {
               cell_input_json(state, edits, s, at).stringify(),
             )
         }
+      (Get, "/api/validate") =>
+        match
+          (
+            sheet_of(),
+            @core.CellRef::parse(query.get("at").unwrap_or("").to_upper()),
+          ) {
+          (None, _) =>
+            send_json(conn, 404, "{\"error\": \"シートが無い\"}")
+          (_, None) =>
+            send_json(
+              conn, 400, "{\"error\": \"at にセルの番地（B3 など）を渡す\"}",
+            )
+          (Some(s), Some(at)) =>
+            send_json(
+              conn,
+              200,
+              validate_reply(state, s, at, query.get("input").unwrap_or("")).stringify(),
+            )
+        }
       (Get, "/api/table") => {
         let (status, j) = table_reply(state.book, sheet_of(), query)
         send_json(conn, status, j.stringify())
