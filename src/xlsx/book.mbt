@@ -29,9 +29,10 @@ priv struct BookParts {
   strings : SharedStrings
   styles : String?
   cell_formats : Array[@core.CellFormat]
-  fonts : Int32
+  /// 元の styles.xml のフォントと塗り（元の順）。保存は、これが書き換わっていないことを確かめ、後ろに足した分だけを書く
+  fonts : Array[@core.Font]
   borders : Int32
-  fills : Int32
+  fills : Array[@core.Fill]
   /// 元の styles.xml にある、組み込みでない表示の形式
   num_fmts : Array[(Int32, String)]
 }
@@ -155,9 +156,9 @@ pub fn Book::open(bytes : BytesView) -> Book raise XlsxError {
       [] => None
     },
     cell_formats: wb.styles.cell_formats.copy(),
-    fonts: wb.styles.fonts.length(),
+    fonts: wb.styles.fonts.copy(),
     borders: wb.styles.borders.length(),
-    fills: wb.styles.fills.length(),
+    fills: wb.styles.fills.copy(),
     num_fmts: wb.styles.custom_num_fmts(),
   }
   archive.verify_rest()

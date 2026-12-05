@@ -178,8 +178,11 @@ pub struct StyleTable {
   priv mut locale : Locale
   /// num_fmt_id ごとに読んだ NumFmt。セルごとに読み直さないための写し。
   priv parsed : Map[Int32, Result[NumFmt, NumFmtError]]
-  /// with_num_fmt で足した書式の番号から、元にした書式の番号へ。保存は元の xf を写して表示の形式だけを替える
+  /// with_num_fmt と with_format で足した書式の番号から、元にした書式の番号へ。元はいつも足す前からあった書式
+  /// （足した書式を元にしたときは、その元までたどる）。保存は元の xf を写して、モデルの項目だけを替える
   priv derived : Map[Int32, Int32]
+  /// with_format で足したフォントの番号から、元にしたフォントの番号へ。保存は元の `<font>` を写して太字だけを替える
+  priv derived_fonts : Map[Int32, Int32]
   /// 色を #RRGGBB に直す表。theme1.xml の clrScheme と styles.xml の indexedColors の写し。
   priv mut colors : ColorContext
 }
@@ -197,6 +200,7 @@ pub fn StyleTable::new() -> StyleTable {
     locale: Locale::en_us(),
     parsed: Map([]),
     derived: Map([]),
+    derived_fonts: Map([]),
     colors: { theme: [], indexed: None, },
   }
 }
@@ -268,35 +272,210 @@ pub fn StyleTable::set_locale(self : StyleTable, locale : Locale) -> Unit {
 }
 
 ///|
-/// 書式 style の表示の形式だけを num_fmt_id に替えた書式の番号。同じ元と形式で前に足した書式があればそれを返し、
-/// 無ければ cell_formats の後ろに足す。cell_formats に無い style は 0 番を元にする。
-/// 罫線や配置のうちモデルが持たない項目（縦の揃え、折り返し、保護）も元と同じにするため、
-/// 読んだ表の中の同じ見た目の書式は探さず、元を derived_from に覚える。
+/// 書式 style の表示の形式だけを num_fmt_id に替えた書式の番号。with_format と同じく足す。
+/// cell_formats に無い style は 0 番を元にする。
 pub fn StyleTable::with_num_fmt(
   self : StyleTable,
   style : Int32,
   num_fmt_id : Int32,
 ) -> Int32 {
-  let base = if style >= 0 && style < self.cell_formats.length() {
+  let cur = self.in_table(style)
+  // 写すのは今の書式（with_format で足した太字や塗りを残す）、覚える元は開いたときの書式
+  self.add_derived(self.base_of(cur), { ..self.cell_formats[cur], num_fmt_id, })
+}
+
+///|
+/// 塗りの替え方。足せる塗りは単色だけなので、Fill（模様とグラデーションも持つ）と分ける。
+#derive(Eq, Debug)
+pub(all) enum FillPatch {
+  /// 塗りを外す（patternType="none"）
+  ClearFill
+  /// 単色で塗る
+  SolidFill(Color)
+}
+
+///|
+pub fn FillPatch::to_fill(self : FillPatch) -> Fill {
+  match self {
+    ClearFill => NoFill
+    SolidFill(c) => Solid(c)
+  }
+}
+
+///|
+/// 書式の一部を替える指定。None の項目は替えない。
+#derive(Eq, Debug)
+pub(all) struct FormatPatch {
+  /// 表示の形式の文字（`0.00`、`yyyy/mm/dd`）
+  num_fmt : String?
+  bold : Bool?
+  fill : FillPatch?
+  horizontal : HAlign?
+}
+
+///|
+/// 書式 style の、patch に書いた項目だけを替えた書式の番号。何も変わらなければ style（表に無ければ 0）を返す。
+/// - 表示の形式は、言語に依らない組み込みの番号か numFmts に同じ文字があればその番号、無ければ 164 以上の空いた番号に足す
+/// - 太字は、元のフォントを写して太字だけ替えたフォントを足す。フォントの大きさと名前をモデルが持たないので、読んだ表の中から探さない
+/// - 塗りは、同じ値の塗りが表にあればそれを使い、無ければ足す
+/// - 書式は、同じ元から同じ結果を前に足していればその番号を使い、無ければ足す（with_num_fmt と同じ）
+///
+/// 表示の形式の文字が読めなければ Err（何も足さない）。
+///
+/// FIXME: 使い回すのは、開いてから足した書式とフォントの間だけ。開き直すと、前の保存で足したものと同じ書式とフォントを
+/// また足すので、書式を当てて保存するたびに styles.xml が少しずつ膨らむ（モデルがフォントの大きさや xf の保護を持たず、
+/// 読んだ表の中の同じものを見分けられないため）
+pub fn StyleTable::with_format(
+  self : StyleTable,
+  style : Int32,
+  patch : FormatPatch,
+) -> Result[Int32, NumFmtError] {
+  let cur_style = self.in_table(style)
+  let cur = self.cell_formats[cur_style]
+  let num_fmt_id = match patch.num_fmt {
+    Some(code) => {
+      if NumFmt::parse(code) is Err(e) {
+        return Err(e)
+      }
+      self.num_fmt_id_for(code)
+    }
+    None => cur.num_fmt_id
+  }
+  let font_id = match patch.bold {
+    Some(b) => self.font_with_bold(cur.font_id, b)
+    None => cur.font_id
+  }
+  let fill_id = match patch.fill {
+    Some(f) => self.fill_id_for(f.to_fill())
+    None => cur.fill_id
+  }
+  let next = {
+    ..cur,
+    num_fmt_id,
+    font_id,
+    fill_id,
+    horizontal: patch.horizontal.unwrap_or(cur.horizontal),
+  }
+  if next == cur {
+    return Ok(cur_style)
+  }
+  let base = self.base_of(cur_style)
+  if next == self.cell_formats[base] {
+    return Ok(base)
+  }
+  Ok(self.add_derived(base, next))
+}
+
+///|
+/// 書式の番号。表に無い番号（xlsx のセルの s が cellXfs の外を指す）は 0 番として扱う。
+pub fn StyleTable::in_table(self : StyleTable, style : Int32) -> Int32 {
+  if style >= 0 && style < self.cell_formats.length() {
     style
   } else {
     0
   }
+}
+
+///|
+/// 足した書式なら元にした書式、ほかはそのまま。表に無い番号は 0。
+fn StyleTable::base_of(self : StyleTable, style : Int32) -> Int32 {
+  let style = self.in_table(style)
+  self.derived.get(style).unwrap_or(style)
+}
+
+///|
+/// base を元にした書式 f の番号。同じ元から同じ書式を前に足していればそれを返し、無ければ後ろに足す。
+fn StyleTable::add_derived(
+  self : StyleTable,
+  base : Int32,
+  f : CellFormat,
+) -> Int32 {
   for i, b in self.derived {
-    if b == base && self.cell_formats[i].num_fmt_id == num_fmt_id {
+    if b == base && self.cell_formats[i] == f {
       return i
     }
   }
   let i = self.cell_formats.length()
-  self.cell_formats.push({ ..self.cell_formats[base], num_fmt_id, })
+  self.cell_formats.push(f)
   self.derived.set(i, base)
   i
 }
 
 ///|
-/// with_num_fmt で足した書式なら、元にした書式の番号。
+/// 表示の形式の文字の番号。言語に依らない組み込みの番号か、numFmts の同じ文字。無ければ 164 以上の空いた番号に足す。
+fn StyleTable::num_fmt_id_for(self : StyleTable, code : String) -> Int32 {
+  // 14、22 と通貨（5〜8）はロケールで文字が変わるので、組み込みとして使わない
+  for id in [0, 1, 2, 3, 4, 9, 10, 11, 12, 13, 20, 21, 45, 46, 47, 48, 49] {
+    if self.num_fmts.get(id) is None && builtin_numfmt(id) == Some(code) {
+      return id
+    }
+  }
+  let mut next = 164
+  for id, c in self.num_fmts {
+    if c == code {
+      return id
+    }
+    if id >= next {
+      next = id + 1
+    }
+  }
+  self.set_num_fmt(next, code)
+  next
+}
+
+///|
+/// フォント font_id の太字だけを bold にしたフォントの番号。
+fn StyleTable::font_with_bold(
+  self : StyleTable,
+  font_id : Int32,
+  bold : Bool,
+) -> Int32 {
+  let id = if font_id >= 0 && font_id < self.fonts.length() {
+    font_id
+  } else {
+    0
+  }
+  if self.fonts[id].bold == bold {
+    return id
+  }
+  let base = self.derived_fonts.get(id).unwrap_or(id)
+  let f = { ..self.fonts[id], bold, }
+  if self.fonts[base] == f {
+    return base
+  }
+  for i, b in self.derived_fonts {
+    if b == base && self.fonts[i] == f {
+      return i
+    }
+  }
+  let i = self.fonts.length()
+  self.fonts.push(f)
+  self.derived_fonts.set(i, base)
+  i
+}
+
+///|
+/// 塗り f の番号。表に同じ値の塗りがあればそれ、無ければ後ろに足す。
+fn StyleTable::fill_id_for(self : StyleTable, f : Fill) -> Int32 {
+  match self.fills.search(f) {
+    Some(i) => i
+    None => {
+      self.fills.push(f)
+      self.fills.length() - 1
+    }
+  }
+}
+
+///|
+/// with_num_fmt と with_format で足した書式なら、元にした書式の番号。
 pub fn StyleTable::derived_from(self : StyleTable, style : Int32) -> Int32? {
   self.derived.get(style)
+}
+
+///|
+/// with_format で足したフォントなら、元にしたフォントの番号。
+pub fn StyleTable::font_derived_from(self : StyleTable, font : Int32) -> Int32? {
+  self.derived_fonts.get(font)
 }
 
 ///|
