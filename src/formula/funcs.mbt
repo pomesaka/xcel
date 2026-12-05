@@ -47,6 +47,9 @@ let implemented_functions : Array[String] = [
   // 番号で選ぶ集計（aggregate.mbt）、乱数と行列（matrix.mbt）
    "SUBTOTAL", "AGGREGATE", "RAND", "RANDBETWEEN", "RANDARRAY", "MMULT", "MDETERM",
   "MINVERSE", "MUNIT",
+  // データベース（database.mbt）
+   "DAVERAGE", "DCOUNT", "DCOUNTA", "DGET", "DMAX", "DMIN", "DPRODUCT", "DSTDEV",
+  "DSTDEVP", "DSUM", "DVAR", "DVARP",
 ]
 
 ///|
@@ -488,7 +491,7 @@ fn dispatch_more(
   for
     f in [
       dispatch_stats, dispatch_distrib, dispatch_finance, dispatch_math, dispatch_info,
-      dispatch_aggregate, dispatch_matrix,
+      dispatch_aggregate, dispatch_matrix, dispatch_database,
     ] {
     if f(name, args, ctx) is Some(v) {
       return Some(v)

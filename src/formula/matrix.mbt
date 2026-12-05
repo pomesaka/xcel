@@ -2,7 +2,8 @@
 /// 乱数（RAND、RANDBETWEEN、RANDARRAY）と行列の関数（MMULT、MDETERM、MINVERSE、MUNIT）。
 /// 乱数の関数は揮発性で、refs.mbt の volatile_functions にある。
 /// 根拠: RAND の文書「0 以上 1 未満の一様な乱数」（https://support.microsoft.com/en-us/office/rand-function-4cbfa695-8869-4788-8d90-021ea9f5be73、
-/// 2026-12-06 に読んだ）。ほかの関数の文書は 2026-12-06 に取れなかった（support.microsoft.com が 403 を返した）。
+/// 2026-12-06 に読んだ）。行列の関数は VBA の WorksheetFunction の文書（https://learn.microsoft.com/en-us/office/vba/api/excel.worksheetfunction.mmult
+/// など、2026-12-06 に読んだ）の Remarks による。RANDARRAY の文書は読めなかった（support.microsoft.com が 403 を返した）。
 
 ///|
 /// 乱数の元。起動ごとに環境のエントロピーで種を決める。
@@ -131,7 +132,10 @@ fn fn_randarray(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
 
 ///|
 /// 数の行列として読む引数。空のセル、文字列、論理値があれば #VALUE!、エラー値はそのエラー。
-/// FIXME: 空のセルと論理値の #VALUE! は、文書が読めず、実機で確かめていない。
+/// 根拠: MMULT、MDETERM、MINVERSE の文書「空のセルか文字列があれば #VALUE!」「行と列の数が合わなければ #VALUE!」。
+/// 文書にある大きさの限り（MMULT の結果が 5,461 セル以上、MDETERM が 73 行 73 列、MINVERSE が 52 行 52 列を超えると
+/// #VALUE!）は、古い版の限りと考えられるので入れていない。
+/// FIXME: 論理値の #VALUE! と、大きさの限りが今の版に無いことは、実機で確かめていない。
 fn matrix_arg(
   args : Array[Expr],
   i : Int32,
@@ -197,6 +201,7 @@ fn determinant(m : Array[Array[Double]]) -> Double raise Fail {
 
 ///|
 /// 逆行列。ガウス・ジョルダンの消去法（部分ピボット）。逆行列が無ければ #NUM!。
+/// 根拠: MINVERSE の文書「逆行列の無い正方の行列は #NUM!」。
 /// FIXME: 逆行列の無い行列を、ピボットがちょうど 0 になったときだけ #NUM! にしている。丸めの誤差で 0 にならない
 /// 行列（Excel は #NUM! にするかもしれない）は、大きな値の逆行列を返す。実機で確かめていない。
 fn inverse(m : Array[Array[Double]]) -> Array[Array[Double]] raise Fail {
