@@ -106,7 +106,18 @@ fn State::book_json(self : State) -> Json {
       "hidden": Json::boolean(!(s.visibility() is Visible)),
     })
   }
-  { "file": Json::string(self.file), "sheets": Json::array(sheets) }
+  {
+    "file": Json::string(self.file),
+    "sheets": Json::array(sheets),
+    "circular": self.circular_json(),
+  }
+}
+
+///|
+/// ブックで今、循環参照になっているセル（@view.circular_json の形）。書き込みと行の編集の返事、GET /api/book に入れる。
+/// 直さないと壊れたままなので、頼まれなくてもいつも出す（docs/requirements.md の「検査は2段にする」）。
+fn State::circular_json(self : State) -> Json {
+  @view.circular_json(self.calc.circular().map(k => (k.sheet, k.at)))
 }
 
 ///|

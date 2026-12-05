@@ -16,6 +16,7 @@ pub struct Calc {
   // private fields
 }
 pub fn Calc::cf_evaluator(Self, String) -> @core.CfEvaluator
+pub fn Calc::circular(Self) -> Array[CellKey]
 pub fn Calc::edit_lines(Self, String, @core.LineEdit) -> Result[Report, CalcError]
 pub fn Calc::is_spilled(Self, String, @core.CellRef) -> Bool
 pub fn Calc::new(@core.Workbook, today~ : Int32, now? : Double) -> Self

@@ -307,6 +307,7 @@ fn apply_set(
     "written": Json::array(written),
     "skipped": Json::array(skipped),
     "cells": Json::array(cells),
+    "circular": state.circular_json(),
   }
   Ok((data, !written.is_empty()))
 }
