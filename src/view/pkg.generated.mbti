@@ -20,6 +20,8 @@ pub const FLAG_ITALIC : Int32 = 2
 
 pub const FLAG_NUMBER : Int32 = 16
 
+pub fn axis_name(@core.Axis) -> String
+
 pub fn border_json(@core.Border, @core.ColorContext) -> @json.Json
 
 pub fn cell_align(@core.HAlign, @core.Value) -> Align
@@ -84,11 +86,19 @@ pub fn parse_rows_body(@json.Json, (Int32, Int32) -> @core.LineEdit) -> Result[R
 
 pub fn parse_set_body(@json.Json) -> Result[SetBody, String]
 
+pub fn parse_size_body(@json.Json, @core.Axis) -> Result[SizeBody, String]
+
 pub fn resolve_keyed_cells(@core.Workbook, @json.Json) -> Result[@json.Json, String]
 
 pub fn revert_body(String, Array[Written], String) -> SetBody
 
 pub fn sheet_layout(@core.Sheet) -> @json.Json
+
+pub let size_line_limit : Int32
+
+pub fn size_path(@core.Axis) -> String
+
+pub fn size_route(String) -> @core.Axis?
 
 pub fn table(@core.Workbook, @core.Sheet, header? : HeaderRows, range? : @core.Range, key? : String) -> Result[Table, ViewError]
 
@@ -259,6 +269,17 @@ pub(all) struct SetBody {
   base : Int32?
 }
 pub fn SetBody::to_json(Self) -> @json.Json
+
+#derive(Eq, @debug.Debug)
+pub(all) struct SizeBody {
+  sheet : String
+  axis : @core.Axis
+  at : Int32
+  count : Int32
+  size : Double?
+  base : Int32?
+}
+pub fn SizeBody::to_json(Self) -> @json.Json
 
 #derive(Eq, @debug.Debug)
 pub(all) struct StyleRestore {
