@@ -1008,7 +1008,12 @@ fn patch(
   fill? : @core.FillPatch,
   horizontal? : @core.HAlign,
 ) -> @core.FormatPatch {
-  { num_fmt, bold, fill, horizontal, }
+  {
+    num_fmt: num_fmt.map(c => @core.NumFmtSpec::Code(c)),
+    bold,
+    fill,
+    horizontal,
+  }
 }
 
 ///|

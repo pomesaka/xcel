@@ -115,8 +115,8 @@ pub fn Calc::validation_evaluator(
 pub(all) struct TypedInput {
   at : @core.CellRef
   value : @core.Value
-  /// 打った形が表す表示の形式（組み込みの番号）。書けばセルの形式が標準のときだけ当たる
-  num_fmt : Int32?
+  /// 打った形が表す表示の形式。書けばセルの形式が標準のときだけ当たる
+  num_fmt : @core.NumFmtSpec?
 }
 
 ///|
@@ -134,8 +134,8 @@ fn Calc::with_input(
   guard input is Some({ at, value, num_fmt, }) else { return env }
   let here = (s : String) => self.canonical(s) == Some(sheet)
   let typed_format = match num_fmt {
-    Some(id) if self.num_fmt_id_at(sheet, at) == 0 =>
-      self.book.styles.num_fmt_code(id).map(@core.NumFmt::parse)
+    Some(spec) if self.num_fmt_id_at(sheet, at) == 0 =>
+      self.book.styles.num_fmt_spec_code(spec).map(@core.NumFmt::parse)
     _ => None
   }
   {

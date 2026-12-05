@@ -11,13 +11,46 @@ fn table() -> @core.StyleTable {
 }
 
 ///|
+test "num_fmt_id_of: 番号は表にあるものだけ、文字は組み込みか numFmts の同じ文字、無ければ 164 から足す" {
+  let st = table()
+  // (指定, 期待する番号。None は Err)
+  let cases : Array[(@core.NumFmtSpec, Int32?)] = [
+    (Builtin(14), Some(14)),
+    (Builtin(49), Some(49)),
+    (Builtin(164), Some(164)),
+    (Builtin(165), None),
+    (Builtin(9999), None),
+    (Code("h:mm"), Some(20)),
+    (Code("0.0"), Some(164)),
+    // 言語で文字の変わる 14 の文字は組み込みにせず足す
+    (Code("m/d/yyyy"), Some(165)),
+    (Code("\"$\"#,##0"), Some(166)),
+    // 同じ文字は 1 つだけ足す
+    (Code("\"$\"#,##0"), Some(166)),
+    (Code("[Red"), None),
+  ]
+  for i, c in cases {
+    let (spec, want) = c
+    assert_eq(st.num_fmt_id_of(spec).to_option(), want, msg="#\{i}")
+  }
+  assert_eq(st.num_fmt_code(166), Some("\"$\"#,##0"))
+  // 断った文字は足さない
+  assert_eq(st.num_fmt_code(167), None)
+}
+
+///|
 fn patch(
   num_fmt? : String,
   bold? : Bool,
   fill? : @core.FillPatch,
   horizontal? : @core.HAlign,
 ) -> @core.FormatPatch {
-  { num_fmt, bold, fill, horizontal, }
+  {
+    num_fmt: num_fmt.map(c => @core.NumFmtSpec::Code(c)),
+    bold,
+    fill,
+    horizontal,
+  }
 }
 
 ///|
@@ -204,7 +237,7 @@ test "with_format: 同じ指定を 2 回当てても 1 回と同じ番号で、�
     assert_eq(
       st.num_fmt_code(f.num_fmt_id),
       match p.num_fmt {
-        Some(code) => Some(code)
+        Some(spec) => st.num_fmt_spec_code(spec)
         None => st.num_fmt_code(before.num_fmt_id)
       },
       msg="step \{step}",

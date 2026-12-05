@@ -477,6 +477,9 @@ test "set: 書式の表に無い style と、無い表示の形式の num_fmt �
     ("\"style\":99,\"style_expect\":0", true),
     ("\"num_fmt\":9999", true),
     ("\"num_fmt\":14", false),
+    // 書式の文字は、読めなければ断る。読めれば numFmts に足して当てる
+    ("\"num_fmt\":\"[Red\"", true),
+    ("\"num_fmt\":\"\\\"$\\\"#,##0\"", false),
   ]
   for c in cases {
     let s = write_state()

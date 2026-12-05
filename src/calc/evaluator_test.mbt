@@ -127,7 +127,7 @@ test "入力規則の式を、評価するセルが打った値を持つとし�
   assert_eq((ev.expand)("$O$7:$O$8", cr("A1")), Ok([n(1.0), n(9.0)]))
   // 日付と打った数（打った形の形式 14）は、標準のセルでは日付の形式として CELL("format") が読む。
   // 形式の付いたセルでは、書き込みと同じく打った形の形式を当てない
-  let typed = (at : String, fmt : Int32?) => {
+  let typed = (at : String, fmt : @core.NumFmtSpec?) => {
     let ev = calc.validation_evaluator("Sheet1", input={
       at: cr(at),
       value: n(46024.0),
@@ -135,7 +135,10 @@ test "入力規則の式を、評価するセルが打った値を持つとし�
     })
     (ev.eval)("CELL(\"format\",\{at})", cr(at), cr(at))
   }
-  assert_eq(typed("O8", Some(14)), Ok(Text("D4")))
+  assert_eq(typed("O8", Some(Builtin(14))), Ok(Text("D4")))
+  // 書式の文字（$ を打った形）も同じ。ブックの numFmts には足さない
+  assert_eq(typed("O8", Some(Code("\"$\"#,##0"))), Ok(Text("C0")))
+  assert_eq(book.styles.num_fmt_code(164), None)
   assert_eq(typed("O8", None), Ok(Text("G")))
   assert_eq(sheet.get(cr("O8")).unwrap().style, 0)
   // 確かめるだけで書かない
