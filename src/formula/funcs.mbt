@@ -15,7 +15,8 @@ let implemented_functions : Array[String] = [
   "MEDIAN", "LARGE", "SMALL", "RANK.EQ", "PRODUCT", "SQRT", "POWER", "CEILING.MATH",
   "FLOOR.MATH", "MROUND", "PROPER", "REPT", "EXACT", "TIME", "HOUR", "MINUTE", "SECOND",
   "DAYS", "ISEVEN", "ISODD", "SEQUENCE", "UNIQUE", "FILTER", "SORT", "SORTBY", "ANCHORARRAY",
-  "LET",
+  "LET", "VSTACK", "HSTACK", "TAKE", "DROP", "CHOOSECOLS", "CHOOSEROWS", "TOCOL",
+  "TOROW", "WRAPROWS", "WRAPCOLS", "EXPAND", "TEXTSPLIT", "TEXTBEFORE", "TEXTAFTER",
 ]
 
 ///|
@@ -399,6 +400,17 @@ fn dispatch(name : String, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
     "OFFSET" => fn_offset(args, ctx)
     "ANCHORARRAY" => fn_anchorarray(args, ctx)
     "LET" => fn_let(args, ctx)
+    // 配列の形を変える
+    "VSTACK" | "HSTACK" => fn_stack(name == "VSTACK", args, ctx)
+    "TAKE" | "DROP" => fn_take_drop(name == "TAKE", args, ctx)
+    "CHOOSEROWS" | "CHOOSECOLS" =>
+      fn_choose_lines(name == "CHOOSEROWS", args, ctx)
+    "TOCOL" | "TOROW" => fn_to_line(name == "TOCOL", args, ctx)
+    "WRAPROWS" | "WRAPCOLS" => fn_wrap(name == "WRAPROWS", args, ctx)
+    "EXPAND" => fn_expand(args, ctx)
+    "TEXTSPLIT" => fn_textsplit(args, ctx)
+    "TEXTBEFORE" | "TEXTAFTER" =>
+      fn_text_around(name == "TEXTBEFORE", args, ctx)
     "INDEX" => fn_index(args, ctx)
     "MATCH" => fn_match(args, ctx)
     "VLOOKUP" | "HLOOKUP" => fn_lookup_table(name == "VLOOKUP", args, ctx)
