@@ -548,3 +548,31 @@ test "A1# を読む式は、行の編集の後も持ち主を指す" {
     assert_eq(value(book, "Sheet2!A1"), want, msg=label)
   }
 }
+
+///|
+test "形を変える関数と TEXTSPLIT の結果をこぼし、空のセルは 0、足りない所は #N/A にする" {
+  let book = book_of([("A1", V(n(1.0))), ("A3", V(n(3.0)))])
+  let calc = @calc.Calc::new(book, today=0)
+  // (持ち主, 式, こぼした範囲, 期待する値)
+  let cases : Array[(String, String, String, Array[(String, @core.Value)])] = [
+    (
+      "C1",
+      "TEXTSPLIT(\"a,b\",\",\")",
+      "C1:D1",
+      [("C1", Text("a")), ("D1", Text("b"))],
+    ),
+    (
+      "C3",
+      "HSTACK(A1:A3,{9})",
+      "C3:D5",
+      [("C4", n(0.0)), ("D3", n(9.0)), ("D4", Error(NA))],
+    ),
+    ("F1", "SUM(TAKE(C3#,-1))", "F1", [("F1", Error(NA))]),
+    ("F2", "SUM(TAKE(C3#,-1,1))", "F2", [("F2", n(3.0))]),
+  ]
+  for c in cases {
+    set_spill(calc, c.0, c.1) |> ignore
+    assert_eq(spill_range(book, c.0), c.2, msg=c.1)
+    check_values(book, c.3, c.1)
+  }
+}
