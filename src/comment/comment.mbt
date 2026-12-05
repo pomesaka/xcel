@@ -34,8 +34,8 @@ pub struct Message {
 /// unsent は、人が送ったのに届け先（チャネル）が無かった印。送り直すか、Claude が返事を書くと外れる。
 /// resolved と unsent は別々に立つ。両方が立つのは、届かなかったまま人が解決にしたコメントで、解決が勝つ（waiting でない）。
 /// 外からは読むだけにし、変えるのは Comments の add、say、set_resolved、set_unsent を通す（決まりをそこに置くため）。
-/// range は A1 の番地で持つ。行の挿入と削除では Comments::edit_lines でずらす。
-/// FIXME: 列の挿入と削除を実装したら、列もずらす
+/// range は今のブックの A1 の番地で持ち、行と列の挿入と削除では Comments::edit_lines でずらす。
+/// ファイルに書く番地は place が持つ（保存していない編集では変わらない）。
 #derive(Eq, Debug)
 pub struct Comment {
   id : String
@@ -47,6 +47,21 @@ pub struct Comment {
   /// 保存していない挿入の行にだけあったまま、サーバーが止まったコメント。ファイルには挿入の直前の行に寄せて
   /// 書いたので、人が付けた行とずれているかもしれない（Comments::to_file_json）。一度立ったら下ろさない
   snapped : Bool
+  /// ディスクの xlsx の番地での置き場。ファイルに書く番地
+  priv mut place : FilePlace
+}
+
+///|
+/// コメントの、ディスクの xlsx（最後に保存したブック）の番地での置き場。
+/// 守る決まりは「ファイルの番地は、いつもディスクの xlsx の番地と合う」。
+/// WHY 今の範囲から逆に求めない: 保存していない削除で縮んだか消えた範囲は、逆に当てても元の広さに戻らない
+#derive(Eq, Debug)
+priv enum FilePlace {
+  /// 保存したブックの番地。保存していない行と列の編集では変わらない。保存したら今の範囲に揃える
+  OnDisk(@core.Range)
+  /// 最後の保存の後に足したコメント。ディスクの番地を持たないので、保存していない編集を今の範囲に
+  /// 逆に当てて書く（@core.range_before）
+  Added
 }
 
 ///|
@@ -62,6 +77,9 @@ pub fn Comment::waiting(self : Comment) -> Bool {
 #derive(Eq, Debug)
 pub struct Comments {
   items : Array[Comment]
+  /// 保存していない行か列の削除で範囲が全部消えたコメント。ディスクの xlsx にはまだその行か列があるので、
+  /// 保存するまではファイルに残す（起動し直すとディスクの番地で戻る）。画面と API には出さない
+  priv gone : Array[Comment]
 }
 
 ///|
@@ -71,8 +89,9 @@ pub(all) suberror CommentError {
 }
 
 ///|
-/// シートの行の編集に合わせて、コメントの範囲をずらす。範囲が全部消えたコメントは、やりとりごと消す
+/// シートの行か列の編集に合わせて、コメントの範囲をずらす。範囲が全部消えたコメントは、やりとりごと消す
 /// （Excel も、消した行のメモを消す）。消したコメントの id を返す。sheet は大文字小文字を区別しない。
+/// 消したコメントのうちディスクの番地を持つものは、保存するまでファイルに残す（gone）。
 pub fn Comments::edit_lines(
   self : Comments,
   sheet : String,
@@ -88,7 +107,12 @@ pub fn Comments::edit_lines(
     }
     match edit.range(c.range) {
       Some(r) => kept.push({ ..c, range: r, })
-      None => removed.push(c.id)
+      None => {
+        removed.push(c.id)
+        if c.place is OnDisk(_) {
+          self.gone.push(c)
+        }
+      }
     }
   }
   self.items.clear()
@@ -98,7 +122,36 @@ pub fn Comments::edit_lines(
 
 ///|
 pub fn Comments::new() -> Comments {
-  { items: [], }
+  { items: [], gone: [], }
+}
+
+///|
+/// xlsx を保存した。ディスクの番地を今の範囲に揃え、保存していない削除で消えたコメントをファイルからも除く。
+/// unsaved は、保存したバイト列に入らなかった行と列の編集（当てた順）。ふつうは空。保存を書いている間に
+/// 届いた編集だけが入り、その分は今の範囲に逆に当ててディスクの番地にする。
+pub fn Comments::saved(
+  self : Comments,
+  unsaved : ArrayView[(String, @core.LineEdit)],
+) -> Unit {
+  for c in self.items {
+    c.place = OnDisk(range_on_disk(c, unsaved).0)
+  }
+  self.gone.clear()
+}
+
+///|
+/// 保存していない編集を、コメントの今の範囲に逆に当てた番地と、足した行か列の直前に寄せたか。
+fn range_on_disk(
+  c : Comment,
+  unsaved : ArrayView[(String, @core.LineEdit)],
+) -> (@core.Range, Bool) {
+  let lower = c.sheet.to_lower()
+  let edits = unsaved
+    .iter()
+    .filter(e => e.0.to_lower() == lower)
+    .map(e => e.1)
+    .collect()
+  @core.range_before(edits[:], c.range)
 }
 
 ///|
@@ -123,7 +176,7 @@ fn Comments::find(self : Comments, id : String) -> Comment raise CommentError {
 /// 次の id。`c` と数で、今ある最大の数の次。数え直さないので、後で消す口を足しても、消した id を使い回さない。
 fn Comments::next_id(self : Comments) -> String {
   let mut max = 0
-  for c in self.items {
+  for c in self.items.iter().concat(self.gone.iter()) {
     if c.id.strip_prefix("c") is Some(rest) &&
       rest.length() > 0 &&
       rest.iter().all(ch => ch >= '0' && ch <= '9') {
@@ -161,6 +214,7 @@ pub fn Comments::add(
     resolved: false,
     unsent: false,
     snapped: false,
+    place: Added,
   }
   self.items.push(c)
   c
@@ -234,26 +288,40 @@ pub fn Comment::to_json(self : Comment) -> Json {
 }
 
 ///|
-/// ファイルに書く形。守る決まりは「ファイルの番地は、いつもディスクの xlsx の番地と合う」。
-/// サーバーはずらした番地で持つので、保存していない行の編集（unsaved、当てた順）を逆に当てて書く
-/// （@core.range_before）。保存していない挿入の行にだけあるコメントは、挿入の直前の行に寄せて snapped を立てる。
-/// xlsx を保存した後に unsaved を空にして書き直せば、寄せたコメントは元の行に戻り、snapped も立たない。
+/// ファイルに書く形。守る決まりは「ファイルの番地は、いつもディスクの xlsx の番地と合う」（FilePlace）。
+/// ディスクの番地を持つコメントはその番地で書く。保存していない削除で消えたコメント（gone）も書く。
+/// 最後の保存の後に足したコメントだけは、保存していない行と列の編集（unsaved、当てた順）を今の範囲に逆に当てて
+/// 書く（@core.range_before）。保存していない挿入の行か列にだけあるものは、直前に寄せて snapped を立てる。
 /// sheet は大文字小文字を区別しない。
 pub fn Comments::to_file_json(
   self : Comments,
   unsaved : ArrayView[(String, @core.LineEdit)],
 ) -> Json {
-  let items = self.items.map(c => {
-    let lower = c.sheet.to_lower()
-    let edits = unsaved
-      .iter()
-      .filter(e => e.0.to_lower() == lower)
-      .map(e => e.1)
-      .collect()
-    let (range, snapped) = @core.range_before(edits[:], c.range)
-    { ..c, range, snapped: c.snapped || snapped, }.to_json()
-  })
+  let file = (c : Comment) => {
+    match c.place {
+      OnDisk(range) => { ..c, range, }.to_json()
+      Added => {
+        let (range, snapped) = range_on_disk(c, unsaved)
+        { ..c, range, snapped: c.snapped || snapped, }.to_json()
+      }
+    }
+  }
+  let items = self.items.iter().concat(self.gone.iter()).map(file).collect()
+  items.sort_by_key(j => id_number(j))
   { "version": Json::number(1), "comments": Json::array(items) }
+}
+
+///|
+/// ファイルに並べる順の鍵（id の数）。
+fn id_number(j : Json) -> Int32 {
+  guard j is Object(o) &&
+    o.get("id") is Some(String(id)) &&
+    id.strip_prefix("c") is Some(rest) else {
+    return 0
+  }
+  @string.parse_int(rest) catch {
+    _ => 0
+  }
 }
 
 ///|
@@ -284,7 +352,7 @@ pub fn Comments::parse(text : StringView) -> Comments raise CommentError {
   }
   let out = Comments::new()
   for item in list {
-    let c = parse_comment(item)
+    let c = Comment::from_json(item)
     guard out.get(c.id) is None else {
       raise CommentError("コメントの id が重なっている: " + c.id)
     }
@@ -294,7 +362,9 @@ pub fn Comments::parse(text : StringView) -> Comments raise CommentError {
 }
 
 ///|
-fn parse_comment(j : Json) -> Comment raise CommentError {
+/// 1 つのコメントの JSON（Comment::to_json の形）を読む。waiting は導いた値なので見ない。
+/// ファイルを読むときと、画面が API の返事を読むときに使う。
+pub fn Comment::from_json(j : Json) -> Comment raise CommentError {
   guard j is Object(o) else {
     raise CommentError("コメントが object でない")
   }
@@ -355,6 +425,7 @@ fn parse_comment(j : Json) -> Comment raise CommentError {
     resolved: flag("resolved"),
     unsent: flag("unsent"),
     snapped: flag("snapped"),
+    place: OnDisk(range),
   }
 }
 

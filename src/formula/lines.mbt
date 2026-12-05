@@ -1,8 +1,8 @@
 ///|
-/// 行の挿入と削除で、式の参照をずらす。edited のシートを指す参照だけを、相対か絶対かに依らず、
-/// 行が移る先へ動かす（@core.LineEdit の決まり）。シート名の無い参照は、式のある home のシートを指す。
+/// 行か列の挿入と削除で、式の参照をずらす。edited のシートを指す参照だけを、相対か絶対かに依らず、
+/// 編集の軸に沿って移る先へ動かす（@core.LineEdit の決まり）。シート名の無い参照は、式のある home のシートを指す。
 /// 単独のセルの参照が消えたら #REF!、範囲は残った部分に縮み、全部が消えたら #REF! にする。
-/// 列全体の参照（`A:A`）は行に依らないので変えない。
+/// 軸に沿わない全体の参照（行の編集の `A:A`、列の編集の `1:1`）は変えない。
 pub fn Expr::edit_lines(
   self : Expr,
   edit : @core.LineEdit,
@@ -16,41 +16,61 @@ pub fn Expr::edit_lines(
       None => home.to_lower() == target
     }
   }
+  let by_rows = edit.axis() is @core.Axis::Rows
+  // 軸の座標を CellAddr から読み、書く
+  let pos = (a : CellAddr) => if by_rows { a.row } else { a.col }
+  let put = (a : CellAddr, i : Int32) => {
+    if by_rows {
+      { ..a, row: i, }
+    } else {
+      { ..a, col: i, }
+    }
+  }
+  // 列だけか行だけの範囲の端（`A:C` か `1:3`）。軸に沿うものだけをずらす
+  let line_area = (
+    sheet : String?,
+    a : LineRef,
+    b : LineRef,
+    make : (LineRef, LineRef) -> AreaRef,
+  ) => {
+    let (lo, hi) = if a.index <= b.index {
+      (a.index, b.index)
+    } else {
+      (b.index, a.index)
+    }
+    match edit.span(lo, hi) {
+      Some((f, l)) =>
+        if a.index <= b.index {
+          Area(sheet, make({ ..a, index: f, }, { ..b, index: l, }))
+        } else {
+          Area(sheet, make({ ..a, index: l, }, { ..b, index: f, }))
+        }
+      None => Error(Ref)
+    }
+  }
   fn go(e : Expr) -> Expr {
     match e {
       Cell(sheet, a) if hits(sheet) =>
-        match edit.index(a.row) {
-          Some(r) => Cell(sheet, { ..a, row: r, })
+        match edit.index(pos(a)) {
+          Some(i) => Cell(sheet, put(a, i))
           None => Error(Ref)
         }
       Area(sheet, Cells(a, b)) if hits(sheet) => {
-        let (first, last) = if a.row <= b.row { (a, b) } else { (b, a) }
-        match edit.span(first.row, last.row) {
+        let (first, last) = if pos(a) <= pos(b) { (a, b) } else { (b, a) }
+        match edit.span(pos(first), pos(last)) {
           Some((f, l)) =>
-            if a.row <= b.row {
-              Area(sheet, Cells({ ..a, row: f, }, { ..b, row: l, }))
+            if pos(a) <= pos(b) {
+              Area(sheet, Cells(put(a, f), put(b, l)))
             } else {
-              Area(sheet, Cells({ ..a, row: l, }, { ..b, row: f, }))
+              Area(sheet, Cells(put(a, l), put(b, f)))
             }
           None => Error(Ref)
         }
       }
-      Area(sheet, Rows(a, b)) if hits(sheet) => {
-        let (lo, hi) = if a.index <= b.index {
-          (a.index, b.index)
-        } else {
-          (b.index, a.index)
-        }
-        match edit.span(lo, hi) {
-          Some((f, l)) =>
-            if a.index <= b.index {
-              Area(sheet, Rows({ ..a, index: f, }, { ..b, index: l, }))
-            } else {
-              Area(sheet, Rows({ ..a, index: l, }, { ..b, index: f, }))
-            }
-          None => Error(Ref)
-        }
-      }
+      Area(sheet, Rows(a, b)) if hits(sheet) && by_rows =>
+        line_area(sheet, a, b, (x, y) => Rows(x, y))
+      Area(sheet, Cols(a, b)) if hits(sheet) && !by_rows =>
+        line_area(sheet, a, b, (x, y) => Cols(x, y))
       Cell(_) | Area(_) => e
       Unary(op, x) => Unary(op, go(x))
       Percent(x) => Percent(go(x))

@@ -43,6 +43,14 @@ test "parse_remote: set、changes、save の引数" {
       ["delete-rows", "b.xlsx", "--sheet", "S", "1", "4"],
       "b.xlsx POST /api/rows/delete {\"sheet\":\"S\",\"at\":0,\"count\":4}",
     ),
+    (
+      ["insert-cols", "b.xlsx", "c"],
+      "b.xlsx POST /api/cols/insert {\"sheet\":\"First\",\"at\":2,\"count\":1}",
+    ),
+    (
+      ["delete-cols", "b.xlsx", "--sheet", "S", "AB", "3"],
+      "b.xlsx POST /api/cols/delete {\"sheet\":\"S\",\"at\":27,\"count\":3}",
+    ),
   ]
   for c in ok {
     let cmd = parse_remote(c.0).unwrap()
@@ -85,6 +93,11 @@ test "parse_remote: 引数の誤りを断る" {
     ["insert-rows", "b", "0"],
     ["delete-rows", "b", "1", "0"],
     ["delete-rows", "b", "1", "2", "3"],
+    // 列は列の文字で書く
+    ["insert-cols", "b", "3"],
+    ["insert-cols", "b", "C1"],
+    ["insert-cols", "b", "XFE"],
+    ["delete-cols", "b", "A", "0"],
   ]
   for args in bad {
     let r = Ok(parse_remote(args)) catch { e => Err(e) }

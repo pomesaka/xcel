@@ -7,16 +7,28 @@
 ///
 /// 行の挿入か削除を当てて保存し、読み直したモデルが今のモデルと同じかを数える形もある。
 /// `moon run cmd/write-check --target native --release -- <xlsx> <out> <シートの位置> insert|delete <行（1 から）> <行の数>`
+/// 列は insert-cols|delete-cols <列（1 から）> <列の数>。
 async fn main {
   let args = @env.args()
   if args
-    is [_, path, out, sheet_index, "insert" | "delete" as kind, row, count] {
+    is [
+      _,
+      path,
+      out,
+      sheet_index,
+      "insert"
+      | "delete"
+      | "insert-cols"
+      | "delete-cols" as kind,
+      row,
+      count,
+    ] {
     row_edit(path, out, sheet_index, kind, row, count)
     return
   }
   guard args is [_, path, out, sheet_index, a1, number] else {
     println(
-      "usage: write-check <xlsx> <out> <sheet index> <A1> <number>\n       write-check <xlsx> <out> <sheet index> insert|delete <row> <count>",
+      "usage: write-check <xlsx> <out> <sheet index> <A1> <number>\n       write-check <xlsx> <out> <sheet index> insert|delete|insert-cols|delete-cols <row or column from 1> <count>",
     )
     @env.exit(2)
   }
@@ -85,10 +97,11 @@ async fn row_edit(
   let n = @string.parse_int(count) catch {
     _ => die("行の数が数でない")
   }
-  let edit : @core.LineEdit = if kind == "insert" {
-    Insert(axis=Rows, at~, count=n)
+  let axis : @core.Axis = if kind.has_suffix("-cols") { Cols } else { Rows }
+  let edit : @core.LineEdit = if kind.has_prefix("insert") {
+    Insert(axis~, at~, count=n)
   } else {
-    Delete(axis=Rows, at~, count=n)
+    Delete(axis~, at~, count=n)
   }
   book.check_line_edit(sheet.name(), edit) catch {
     e => die("編集の前の確かめで断る: \{e}")

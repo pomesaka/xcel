@@ -1370,6 +1370,17 @@ pub fn Calc::edit_lines(
   edit : @core.LineEdit,
 ) -> Result[Report, CalcError] {
   guard self.canonical(sheet) is Some(name) else { return Err(NoSheet(sheet)) }
+  // 持ち主が消えるこぼれる式。こぼした値が残るので、編集の後に空にする（編集の後の番地で控える）。
+  // 範囲の中を編集したこぼれる式は、core が範囲をずらして式が書き換わる（rewritten）ので、持ち主を計算し直して範囲を決め直す
+  let orphaned : Array[@core.Range] = []
+  for a in self.arrays {
+    if a.spill &&
+      a.sheet == name &&
+      edit.cell(a.owner.at) is None &&
+      edit.range(a.range) is Some(r) {
+      orphaned.push(r)
+    }
+  }
   let done = self.book.apply_line_edit(
     name,
     edit,
@@ -1382,6 +1393,21 @@ pub fn Calc::edit_lines(
   // FIXME: 依存を作り直さず、持っている式の読んだ結果（Expr）と逆引きのキーをずらせば、実際のブック
   // （式 6091、1 行の挿入）で build の約 50ms が無くなる見込み（2026-12-06 に測った内訳。計 200ms、PM と確認して今はやらない）。
   // apply_line_edit の書き直しも、ここの Expr を使えば式の読み直しの約 35ms が減る
+  let cleared : Array[CellKey] = []
+  if self.sheets.get(name) is Some(s) {
+    for r in orphaned {
+      for i = r.start.row; i <= r.end.row; i = i + 1 {
+        for j = r.start.col; j <= r.end.col; j = j + 1 {
+          let at : @core.CellRef = { row: i, col: j, }
+          if s.get(at) is Some({ formula: None, value: v, .. } as cell) &&
+            v != Empty {
+            s.set(at, { ..cell, value: Empty, }) |> ignore
+            cleared.push({ sheet: name, at, })
+          }
+        }
+      }
+    }
+  }
   self.build()
   let seeds : Array[CellKey] = edited.rewritten.map(p => {
     sheet: p.0,
@@ -1393,7 +1419,7 @@ pub fn Calc::edit_lines(
       seeds.push(key)
     }
   }
-  Ok(self.recalc_from(seeds, [], changed_ranges=edited.shifted))
+  Ok(self.recalc_from(seeds, cleared, changed_ranges=edited.shifted))
 }
 
 ///|

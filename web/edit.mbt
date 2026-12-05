@@ -6,8 +6,10 @@
 /// キーを押したときの動き。
 #derive(Eq, Debug)
 priv enum KeyAction {
-  /// 選んだセルを動かす（行, 列）。
+  /// 選んだセルを動かす（行, 列）。範囲は選んだセル 1 つに縮める。
   Move(Int32, Int32)
+  /// 範囲の起点を残して、選んだセルを動かす（Shift と矢印）。
+  Extend(Int32, Int32)
   /// 編集を確定して、選んだセルを動かす。
   Commit(Int32, Int32)
   /// 編集を取り消す（書かない）。
@@ -49,11 +51,12 @@ fn key_action(
       _ => Pass
     }
   }
+  let arrow = fn(dr, dc) { if shift { Extend(dr, dc) } else { Move(dr, dc) } }
   match key {
-    "ArrowUp" => Move(-1, 0)
-    "ArrowDown" => Move(1, 0)
-    "ArrowLeft" => Move(0, -1)
-    "ArrowRight" => Move(0, 1)
+    "ArrowUp" => arrow(-1, 0)
+    "ArrowDown" => arrow(1, 0)
+    "ArrowLeft" => arrow(0, -1)
+    "ArrowRight" => arrow(0, 1)
     "Enter" => Move(back, 0)
     "Tab" => Move(0, back)
     "F2" => Edit
@@ -217,4 +220,131 @@ fn skipped_cells(reply : Json) -> Array[String] {
       })
     _ => []
   }
+}
+
+///|
+/// 選んだ範囲（両端を含む行と列）。起点のセル (ar, ac) と選んだセル (r, c) を角にした長方形を、
+/// 一部でも重なる結合の全体が入るまで広げる（Excel と同じく、結合を途中で切る範囲は選べない）。
+fn selection_range(
+  merges : Array[Merge],
+  ar : Int32,
+  ac : Int32,
+  r : Int32,
+  c : Int32,
+) -> Merge {
+  let mut r0 = @cmp.minimum(ar, r)
+  let mut r1 = @cmp.maximum(ar, r)
+  let mut c0 = @cmp.minimum(ac, c)
+  let mut c1 = @cmp.maximum(ac, c)
+  let mut grew = true
+  while grew {
+    grew = false
+    for m in merges {
+      if m.r0 <= r1 && m.r1 >= r0 && m.c0 <= c1 && m.c1 >= c0 {
+        if m.r0 < r0 || m.r1 > r1 || m.c0 < c0 || m.c1 > c1 {
+          r0 = @cmp.minimum(r0, m.r0)
+          r1 = @cmp.maximum(r1, m.r1)
+          c0 = @cmp.minimum(c0, m.c0)
+          c1 = @cmp.maximum(c1, m.c1)
+          grew = true
+        }
+      }
+    }
+  }
+  { r0, c0, r1, c1, }
+}
+
+///|
+/// 範囲の番地（1 つのセルか 1 つの結合なら B3、ほかは B3:D5）。
+fn range_address(merges : Array[Merge], m : Merge) -> String {
+  let one = (m.r0 == m.r1 && m.c0 == m.c1) || merges.iter().any(x => x == m)
+  if one {
+    address(m.r0, m.c0)
+  } else {
+    address(m.r0, m.c0) + ":" + address(m.r1, m.c1)
+  }
+}
+
+///|
+/// シート sheet の行か列の編集に合わせて、履歴をずらす。サーバーが編集でしたのと同じことを、戻す中身にもする。
+/// - 書いた式の参照は、どのシートの 1 歩でも @formula.line_edit_rewrite で書き換える（ほかのシートの式も、編集したシートを指していればずれる）
+/// - 編集したシートの 1 歩は、書いたセルの番地をずらす。消えた行か列のセルを書いた 1 歩は、戻す先が無いので捨てる
+///   （1 歩の一部だけを戻すと、まとめて書いたものが半端に戻る）
+fn History::shift_lines(
+  self : History,
+  sheet : String,
+  edit : @core.LineEdit,
+) -> Unit {
+  let rewrite = @formula.line_edit_rewrite(sheet, edit)
+  let entry = fn(home : String, e : @view.Entry) -> @view.Entry {
+    match e {
+      Formula(text) =>
+        // 読めない式はサーバーも書き換えないので、そのまま残す
+        match rewrite(text, home, 0, 0) {
+          Some(t) => Formula(t)
+          None => e
+        }
+      Value(_) => e
+    }
+  }
+  let shift = fn(list : Array[Step]) -> Array[Step] {
+    let out = []
+    for step in list {
+      let written = []
+      for w in step.written {
+        let at = if step.sheet == sheet {
+          guard shift_cell(edit, w.at) is Some(at) else { break }
+          at
+        } else {
+          w.at
+        }
+        written.push({
+          ..w,
+          at,
+          before: entry(step.sheet, w.before),
+          after: entry(step.sheet, w.after),
+        })
+      }
+      if written.length() == step.written.length() {
+        out.push({ ..step, written, })
+      }
+    }
+    out
+  }
+  let undo = shift(self.undo)
+  let redo = shift(self.redo)
+  self.undo.clear()
+  self.undo.append(undo)
+  self.redo.clear()
+  self.redo.append(redo)
+}
+
+///|
+/// 編集の軸の番号。
+fn axis_of(edit : @core.LineEdit) -> @core.Axis {
+  match edit {
+    Insert(axis~, ..) | Delete(axis~, ..) => axis
+  }
+}
+
+///|
+/// 行か列の編集の後の、セルの番地。消えた行か列なら None。
+fn shift_cell(edit : @core.LineEdit, at : @core.CellRef) -> @core.CellRef? {
+  match axis_of(edit) {
+    Rows => edit.index(at.row).map(row => { ..at, row, })
+    Cols => edit.index(at.col).map(col => { ..at, col, })
+  }
+}
+
+///|
+/// 行か列の編集の後の、選んでいた番号（編集の軸の行か列）。消えた行か列なら、消した所のすぐ後に来たもの（Excel と同じ）にし、
+/// それがシートの外なら最後にする。count は編集の後の行か列の数。
+fn shift_selected(edit : @core.LineEdit, i : Int32, count : Int32) -> Int32 {
+  let r = match (edit.index(i), edit) {
+    (Some(r), _) => r
+    (None, Delete(at~, ..)) => at
+    // 挿入で None になるのは、ずれた先がシートの外のときだけ。最後に寄せる
+    (None, Insert(..)) => count - 1
+  }
+  @cmp.maximum(0, @cmp.minimum(r, count - 1))
 }

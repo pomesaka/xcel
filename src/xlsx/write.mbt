@@ -148,6 +148,8 @@ fn save_sheet(
     layout~,
   )
   let moves = moves_of(edits, cur.name())
+  // 列を動かすか（どれかのセルの列が変わるか）は、編集を当て直す前のセルで決める
+  let col_moves = cols_moving(orig, moves)
   // セルの差分の元。行の編集があれば、行だけを動かした写し（orig は下で編集を当て直すので、同じものを使わない）
   let base = if edits.is_empty() { orig } else { moved_copy(orig, moves) }
   let all : Array[(Int32, Int32, String)] = []
@@ -174,6 +176,7 @@ fn save_sheet(
   }
   check_sheet_unchanged(part, orig, cur)
   let removed = if moves.is_empty() { [] } else { move_layout(layout, moves) }
+  layout.col_moves.append(col_moves)
   let plan = shared_plan(part, layout, shared, base, cur, moves)
   let cells = changed_cells(base, cur, plan)
   // 行の情報が変わった行（挿入した行に上の行の書式を写したもの）
@@ -181,9 +184,10 @@ fn save_sheet(
     .rows_with_info()
     .filter(p => base.row_info(p.0) != Some(p.1))
     .map(p => p.0)
-  // 部品の中の行が実際に動いたか（編集が全部の行より下なら動かない）
+  // 部品の中の行かセルの列が実際に動いたか（編集が全部の行と列より外なら動かない）
   let shifted = !removed.is_empty() ||
-    layout.rows.iter().any(rs => rs.row != rs.from)
+    layout.rows.iter().any(rs => rs.row != rs.from) ||
+    !layout.col_moves.is_empty()
   if !cells.is_empty() || !info_rows.is_empty() || shifted {
     all.append(
       sheet_data_edits(
@@ -320,7 +324,7 @@ fn sheet_data_edits(
     if k < rows.length() && rows[k].0 == rs.row {
       edits.push((rs.span.start, rs.span.end, w.row(rs, rows[k].1)))
       k += 1
-    } else if rs.row != rs.from {
+    } else if rs.row != rs.from || !layout.col_moves.is_empty() {
       edits.push((rs.span.start, rs.span.end, w.row(rs, [])))
     }
   }
@@ -480,14 +484,18 @@ fn CellWriter::row(
 ) -> String raise XlsxError {
   let l = self.layout
   let cells = l.row_cells(self.part, rs)
-  let added = cols.iter().any(col => !cells.iter().any(c => c.at.col == col))
-  let moved = rs.row != rs.from
+  let added = cols
+    .iter()
+    .any(col => !cells.iter().any(c => c.to.map(t => t.col) == Some(col)))
+  // 列を動かしたシートでは、どのセルの r も書き直す（列が変わったか、前のセルが消えて r の無いセルの列がずれる）
+  let cols_moved = !l.col_moves.is_empty()
+  let moved = rs.row != rs.from || cols_moved
   let tag = l.slice(rs.span.start, rs.span.tag_end)
   let line_edits : Array[(String, String?)] = []
-  if added {
+  if added || cols_moved {
     line_edits.push(("spans", None))
   }
-  if moved {
+  if rs.row != rs.from {
     line_edits.push(("r", Some((rs.row + 1).to_string())))
   }
   let tag = if line_edits.is_empty() {
@@ -505,19 +513,25 @@ fn CellWriter::row(
   let mut pos = rs.span.tag_end
   let mut j = 0
   for c in cells {
-    while j < cols.length() && cols[j] < c.at.col {
+    guard c.to is Some(at) else {
+      // 列の編集で消えたセル
+      buf.write_string(l.slice(pos, c.span.start))
+      pos = c.span.end
+      continue
+    }
+    while j < cols.length() && cols[j] < at.col {
       buf.write_string(self.cell({ row: rs.row, col: cols[j], }, None))
       j += 1
     }
     buf.write_string(l.slice(pos, c.span.start))
-    if j < cols.length() && cols[j] == c.at.col {
-      buf.write_string(self.cell(c.at, Some(c)))
+    if j < cols.length() && cols[j] == at.col {
+      buf.write_string(self.cell(at, Some(c)))
       j += 1
     } else if c.has_ref && !moved {
       buf.write_string(l.slice(c.span.start, c.span.end))
     } else {
       let tag = l.slice(c.span.start, c.span.tag_end)
-      buf.write_string(start_tag(self.part, tag, [("r", Some(c.at.to_a1()))]))
+      buf.write_string(start_tag(self.part, tag, [("r", Some(at.to_a1()))]))
       buf.write_string(l.slice(c.span.tag_end, c.span.end))
     }
     pos = c.span.end

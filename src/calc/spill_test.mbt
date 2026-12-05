@@ -246,3 +246,128 @@ test "開いたときは、値のあるこぼれる式を残し、値の無い�
     "書いた後",
   )
 }
+
+///|
+test "行と列の編集: 範囲の外ならずらし、範囲の中なら計算し直し、持ち主が消えればこぼした値も消す" {
+  // (説明, 軸, 挿入か, 位置, 数, 持ち主, 範囲, 期待する値)
+  let cases : Array[
+    (
+      String,
+      @core.Axis,
+      Bool,
+      Int32,
+      String,
+      String,
+      Array[(String, @core.Value)],
+    ),
+  ] = [
+    (
+      "上に行を足す",
+      Rows,
+      true,
+      0,
+      "B3",
+      "B3:B5",
+      [("B3", n(1.0)), ("B5", n(3.0)), ("B2", Empty)],
+    ),
+    (
+      "中に行を足す",
+      Rows,
+      true,
+      2,
+      "B2",
+      "B2:B4",
+      [("B3", n(2.0)), ("B4", n(3.0)), ("B5", Empty)],
+    ),
+    (
+      "中の行を消す",
+      Rows,
+      false,
+      2,
+      "B2",
+      "B2:B4",
+      [("B3", n(2.0)), ("B4", n(3.0))],
+    ),
+    (
+      "範囲の直後に行を足す",
+      Rows,
+      true,
+      4,
+      "B2",
+      "B2:B4",
+      [("B4", n(3.0)), ("B5", Empty)],
+    ),
+    (
+      "持ち主の行を消す",
+      Rows,
+      false,
+      1,
+      "",
+      "",
+      [("B2", Empty), ("B3", Empty)],
+    ),
+    (
+      "左に列を足す",
+      Cols,
+      true,
+      0,
+      "C2",
+      "C2:E2",
+      [("C2", n(1.0)), ("E2", n(3.0)), ("B2", Empty)],
+    ),
+    (
+      "中に列を足す",
+      Cols,
+      true,
+      2,
+      "B2",
+      "B2:D2",
+      [("C2", n(2.0)), ("D2", n(3.0)), ("E2", Empty)],
+    ),
+    (
+      "中の列を消す",
+      Cols,
+      false,
+      2,
+      "B2",
+      "B2:D2",
+      [("C2", n(2.0)), ("D2", n(3.0))],
+    ),
+    (
+      "範囲の直後に列を足す",
+      Cols,
+      true,
+      4,
+      "B2",
+      "B2:D2",
+      [("D2", n(3.0)), ("E2", Empty)],
+    ),
+    (
+      "持ち主の列を消す",
+      Cols,
+      false,
+      1,
+      "",
+      "",
+      [("B2", Empty), ("C2", Empty)],
+    ),
+  ]
+  for c in cases {
+    let (label, axis, insert, at, owner, range, want) = c
+    let book = book_of([])
+    let calc = @calc.Calc::new(book, today=0)
+    let f = if axis is Rows { "SEQUENCE(3)" } else { "SEQUENCE(1,3)" }
+    set_spill(calc, "B2", f) |> ignore
+    let edit : @core.LineEdit = if insert {
+      Insert(axis~, at~, count=1)
+    } else {
+      Delete(axis~, at~, count=1)
+    }
+    calc.edit_lines("Sheet1", edit).unwrap() |> ignore
+    if owner != "" {
+      assert_eq(spill_range(book, owner), range, msg=label)
+      assert_eq(value(book, owner), n(1.0), msg=label)
+    }
+    check_values(book, want, label)
+  }
+}

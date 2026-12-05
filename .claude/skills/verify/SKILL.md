@@ -30,6 +30,8 @@ rsync -a --delete --exclude _build --exclude .jj --exclude .git ./ <スクラッ
 cd <スクラッチ>/snap && moon build --target js --release && moon build --target native --release
 ```
 
+写した先では `mise.toml` が信頼されておらず、`mise exec -- moon` は `Config files ... are not trusted` で止まる。リポジトリの中で `mise exec -- which moon` を打ってバイナリのパスを控え、写した先ではそのフォルダを `PATH` の先頭に足して `moon build` を打つ。
+
 ## 状態の確認
 
 操作の前と、思わぬ結果が出た後に見る。
@@ -60,6 +62,9 @@ curl -s -o /dev/null -w '%{http_code}\n' -H "x-xcel-token: $(cat ~/.cache/xcel/t
   - 罫線: 罫線のあるセルだけ 7 つ目に、塊の `borders`（異なる罫線を 1 回ずつ並べた `[上, 右, 下, 左]` の表）の位置が付き、罫線だけのセル（B5、D5、H5、J5、L5、B11）も送られる。罫線の無いセルは 6 つのまま。下に挙げる `[3,0]` などは、`borders` の表の中の 1 辺の形。5 行目は B5 細線、D5 太線 `[3,0]`、F5 下だけ二重線 `[3,5]`、H5 点線 `[1,1]`、J5 マゼンタの中線 `[2,0,"#FF00FF"]`、L5 テーマ色の細線（styled は `#00AA00`）。B8:D9 の結合は外周だけが描かれる。細い線は screenshot を `sips -c <高さ> <幅> --cropOffset <y> <x>` で切り出し、`sips -Z <幅>` で拡大して見る
   - 日付の形式: 画面で、標準の D11 に `2026/12/5` を打つと `12/5/2026`、セルの無い E11 に `2026/12/5 9:30` を打つと 22 の形式（列が狭いと `###`）、0.00 の C11 に打つと `46361.00` のまま。打った後の Cmd+Z で空と元の書式に戻り、Cmd+Shift+Z で日付の形式も戻る。戻したセルに `42` を打つと `42`。セルの位置は、列の中心の x が A 90、B 180、C 268、D 357、E 446、F 535、行 r の y が 110 + (r-1)*20
   - 日付を打って保存: `XCEL_PORT=<port> xcel set notheme.xlsx B11 2026/12/5`（B11 は細線、`vertical="top"`、`wrapText` の xf 12）の後に `xcel save`。`unzip -p <ブック> xl/styles.xml | grep -o '<cellXfs.*</cellXfs>' | sed 's#<xf #\n<xf #g'` で、末尾に xf 12 を写して `numFmtId="14"` と `applyNumberFormat="1"` だけが違う xf が足され、元の 17 個は変わらない。2 つめの標準のセルに日付を打っても、同じ xf を使い回す。`xcel diff <複製> <ブック>` には書いたセルだけが出る
+- 行と列の挿入と削除: `python3 -I .claude/skills/verify/make_cols_book.py <スクラッチ>/work` で `cols.xlsx`（S1 に値と式と `<cols>` の幅、S2 に S1 を指す式と `SUM(S1!B:B)`、Edge の XFD1 に値）と `cols.orig.xlsx` を作り、`xcel-serve` で開く。`xcel insert-cols <ブック> --sheet S1 C 2`、`xcel delete-cols <ブック> --sheet S1 B`、`xcel insert-rows <ブック> --sheet S1 1` を打ち、返事の `edit.axis`、`/api/events` の `event: rows` を見る
+  - `xcel read` と `xcel dump` はファイルを直に読むので、`save` するまで編集の前の中身を返す。編集の後の値は `GET /api/cells?name=S&r=0&c=0` で見て、式と `<cols>` は `xcel save` の後に `xcel dump <ブック>` と `unzip -p <ブック> xl/worksheets/sheet1.xml` で見る
+  - 断る例: `insert-cols <ブック> 3`（列の文字でない）と `XFE` は使い方の誤りで終了コード 1。小文字の `c` は C 列として通る。`insert-cols <ブック> --sheet Edge A` は XFD1 を押し出すので終了コード 1 で、`GET /api/book` の `version` が上がらない
 - 人の変更: 画面でセルを直すと `xcel changes <ブック>` に `before` と `after` が出る。`xcel set` で書いたセルは出ない。画面で書いて元に戻したセルも出ない
 - 切れた SSE: SSE を 2 本つなぎ、1 本の curl を kill してから POST を送っても、返事が返り、残りの 1 本に change が届く（以前は返事が無く接続が切られていた）
 - 画面: `playwright-cli -s=xcel open <URL>` で開き、`resize 1440 900`。`playwright-cli` は今のフォルダに `.playwright-cli/`（トークン入りの URL が載るログ）を書き、セッションもそのフォルダに結び付く。リポジトリの直下でなく、スクラッチのフォルダで打つ。screenshot で次を見る。サーバーを起動し直した後や、ビルドし直した後は、`goto <URL>` の後に `reload` も打つ。URL が `#` の後だけ違う `goto` はページを読み込み直さず、古い `app.js` が動き続ける。`playwright-cli mousewheel` は、`--help` の順と違い、1 つめの数が縦、2 つめが横に効く。負の数は `mousewheel -- -9000 0` と `--` の後に書く。続けて打つと前のスクロールが効く前に次が届くことがあるので、間に `sleep 0.5` を置き、`scrollTop` を読んで確かめる
@@ -74,6 +79,13 @@ curl -s -o /dev/null -w '%{http_code}\n' -H "x-xcel-token: $(cat ~/.cache/xcel/t
   - 文字を打つとセルの上で編集が始まり、Enter で確定して下へ、Tab で右へ、Esc で取り消す。F2 とダブルクリックは今の中身から直す。数式バーを押しても直せる。Delete で消える
   - Cmd+Z（Ctrl+Z）で元に戻し、Cmd+Shift+Z でやり直す。画面で書いた後に `xcel set` で同じセルを書いてから Cmd+Z を押すと、戻さずに帯に「ほかで変わったので、書かなかったセル」が出る
   - 日本語の入力: playwright の `keyboard.type` は変換を通らない。変換は手で確かめるか、`compositionstart` を出して editor が見える形になるかだけを見る
+- 範囲の選択と行の編集: `python3 -I .claude/skills/verify/make_comment_book.py <スクラッチ>/work cb` で、2 シート（One は A1:F12 に値、B6:C7 が結合。Two は A1:D6）の `cb.xlsx` とコメントの `cb.xlsx.xcel.json` を作り、`resize 1280 800` で開く。One の列の中心の x は A 78、B 142、C 206、D 270、E 334、F 398、行 r の y は 112 + (r-1)*20。Shift を押しながら押すは `keydown Shift`、押す、`keyup Shift`。ドラッグは `mousedown`、`mousemove` を 2 回、`mouseup`
+  - 範囲: B3 から Shift+→→↓↓ で `#addr` が `B3:D5`、範囲は薄く塗られ、B3 だけ白い。数式バーは B3 の中身のまま。A5 から Shift+→↓ で結合に掛かると `A5:C7` に広がる。D9:F11 をドラッグして Delete で 9 個が消え、Cmd+Z の 1 回で全部戻る。範囲で打った文字は打つ先のセルにだけ入る
+  - 行の編集: `POST /api/rows/insert`、`/api/rows/delete`（本文 `{"sheet":"One","at":0 から数えた行,"count"}`）を curl で送る。格子、結合、コメントの印、選んだセルがずれ、`/api/comments` の取得が 1 増える。挿入の前に画面で書いたセルも Cmd+Z で戻る。範囲が全部消えたコメントは返事の `comments_removed` に出て、帯の件数から消える。編集中のセルの行を消すと編集が止まる。編集中のセルより上の行を消すか足すと、editor と `#addr` がずれた先へ動く（B10 で打っている途中に 2 行目を消すと B9）
+  - 保存せずに起動し直す: 行を挿入し（例 `{"sheet":"One","at":6,"count":1}`）、足した行に `POST /api/comments`（`{"sheet":"One","range":"D7","text":…}`）でコメントを書く。`GET /api/comments` はずれた番地（D7）、ディスクの `cb.xlsx.xcel.json` は xlsx の番地で、足した行にだけあるコメントは前の行に寄って `"snapped": true`（D1）。xcel-serve を kill して同じブックで起動し直すと、`/api/comments` もディスクの番地に戻る。画面はつなぎ直して `/api/sheet` を取り直し、結合 B6:C7 が元の位置に描かれる。保存していない削除で縮んだ範囲（B2:C3 から 2 行目を消すと B3:C3）は、起動し直しても縮んだまま
+  - 式の元に戻す: `xcel set cb.xlsx --sheet One A5 =A1` の後に、画面で A5 に 3 を打ち、`{"at":0,"count":1}` で挿入してから Cmd+Z を押すと、A6 に `=A2` が入る（`GET /api/cell?sheet=One&at=A6` の `input`）
+- 範囲を消す上限: `--demo` で C2 を押し、`mousewheel 12000 0` と `mousewheel 0 3000` の後に Shift を押しながら右下を押す（C2:DG624 ほど）。Delete で帯（`#status`）に「消せるのは 10000 セルまで」が出て、版は変わらない
+- 固定の境: `python3 -I .claude/skills/verify/make_freeze_book.py <スクラッチ>/work fz`（1 行と 1 列を固定したシート F、コメント C3、C5:E7、D12）。c2 を開き、`scrollLeft` を 124、`scrollTop` を 24 ほどにすると、C3 の三角と c2 の破線は固定の行と列の側に描かれず、境で切れる。screenshot を `sips` で切り出して見る
 - 塊の取り方: `performance.getEntriesByType('resource')` で `/api/cells` の数を数える。開いた直後は見える塊だけ、スクロールして戻っても増えない、POST の後は見える塊の分だけ増える
 - devicePixelRatio 2: `run-code` で CDP の `Emulation.setDeviceMetricsOverride`（`deviceScaleFactor: 2`）を送る。CSS の幅が変わらないので resize が起きず、次に描くまで canvas は 1 倍のまま。`scroller.scrollTop = 1` で描き直させてから、`canvas.width` が `scroller.clientWidth` の 2 倍かを見る。`playwright-cli screenshot` は 1 倍で撮るので、にじみは `eval '() => document.getElementById("grid").toDataURL("image/png")'` の出力を PNG に戻して見る
 - 速さ: 1 フレームごとに scrollTop か scrollLeft を足しながら、requestAnimationFrame の間隔と `window.__xcel.draws`（1 回の描画の ms）を集める。読み込みは `window.__xcel` の `layout_ms`、`first_paint_ms`（形を取ってから最初の描画まで）、`cells_ready_ms`（見える塊がそろうまで）。サーバーのメモリは `ps -o rss= -p <PID>`
@@ -93,6 +105,21 @@ XCEL_PORT=4861 XCEL_CHANNEL_FORCE=1 ./_build/native/release/build/cmd/xcel/xcel.
 - `xcel comments <book>`、`xcel reply <book> c1 本文`、`xcel resolve <book> c1`が通り、別のブックを渡すと断る
 - チャネルを kill した直後に送ると、`xcel channels`が空で、返事は`sessions: 0`と`unsent: true`（サーバーは落ちない）。サーバーを起動し直すと、チャネルは 2 秒ほどでつなぎ直す。標準入力を閉じると（`sleep`を kill）、チャネルは終わる
 - 壊れた`<book>.xlsx.xcel.json`（`{"version":2}`）では、サーバーは起動を断り、ファイルを書き換えない
+
+### コメントのパネル（画面）
+
+`make_comment_book.py` の `cb.xlsx` を、チャネル無しで開く。コメントは c1 One B2:C3 返事あり、c2 One B3 返事待ち（B3 は c1 と重なる）、c3 One E8 届いていない、c4 Two A1 解決済み、c5 Two C4 返事あり。送った本文は、開く前に `run-code 'async page => { await page.addInitScript(() => { const f = window.fetch; window.__posts = []; window.fetch = (u, o) => { if (o && o.method === "POST") window.__posts.push([String(u), o.body]); return f(u, o); }; }); }'` を張って `reload` し、`window.__posts` で読む。
+
+- 帯の `#comments-toggle` に返事あり 2、届いていない 1。C2、B3（白抜き）、E8 の右上に三角があり、Two の A1 には無い
+- B2:C3 を選んで `press Meta+Alt+KeyM` で `#view-new` が開く。D4 を選び直すと `#new-title` が D4 になる。`#new-text` に打って `Meta+Enter` で、`/api/comments` の本文の range が D4、やりとりに「届いていない」と「送り直す」、帯の届いていないが 2。「送り直す」の本文は `{"id","text":""}`
+- `XCEL_PORT=<port> xcel reply cb.xlsx <id> <文>` で、開いているやりとりに返事が出て、帯が変わる。一覧（`#list [data-id]`）の並びは変わらない
+- 1 件のセル（E8）でアドレスの右の `#cell-comment` に状態が出て、押すとやりとり。2 件のセル（B3）は「2件」で、押すと「このシートだけ」の一覧
+- やりとりの「解決にする」で一覧に戻り、`#undo` に「〈範囲〉を解決にした 元に戻す」、印が消える。「元に戻す」で `{"id","reopen":true}` が送られ、印が戻る。一覧から Two のコメントを押すと、タブが Two に替わる
+- 編集中の `Meta+Alt+KeyM` と `Meta+Alt+Shift+KeyM` は何もしない。`Control+Alt+KeyM` は開く
+- 失敗: `route '**/api/comments' --status 500 --body '{"error":"x"}'` で新しいコメントを送ると、`#new-error` に「送れなかった x」が出て文が残る。続けて書くは `**/api/comment/send` で同じ。`unroute` で外す。サーバーを kill すると `#panel-banner` に「返事を受け取れていない」が出て、送ると「xcel-serve とつながっていない」。`GET /api/comments` に 500 を返して `reload` すると、一覧の場所に「コメントを読み込めなかった」と「読み込み直す」。サーバーを止めたまま `reload` すると、画面そのものが読めないので、読み込めない場合はこの route で作る
+- 幅: 1280 と 768 はパネルが格子の右に並ぶ（768 は 320px）。390 は下から 480px のシートで、格子の上に重なる
+- 1 セルを選ぶと、三角は選択の枠の上に描かれる。やりとりを開くと範囲に破線が出て、一覧に戻ると消える
+- 送っている間の印: 返事を遅らせるには、上の fetch を包む init script に `if (window.__delay && String(u).includes(window.__delay)) return new Promise(r => setTimeout(r, 4000)).then(() => f(u, o));` を足し、`eval '() => { window.__delay = "/api/comment/resolve"; return 1; }'` を打つ。「解決にする」を押した直後に `#resolve` だけが `aria-busy="true"` で、`#reply-send` は付かない。`run-code` の `page.route` で `setTimeout` を待つ書き方は、セッションごと閉じたので使わない
 
 ## 片付け
 

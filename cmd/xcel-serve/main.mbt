@@ -113,7 +113,7 @@ async fn main {
       }
     }
     match (req.meth, path) {
-      (Get, "/") => send_text(conn, 200, "text/html; charset=utf-8", INDEX_HTML)
+      (Get, "/") => send_text(conn, 200, "text/html; charset=utf-8", index_html)
       (Get, "/app.js") =>
         if @fs.exists(js_path) {
           send_text(
@@ -205,7 +205,13 @@ async fn main {
         }
         send_json(conn, status, reply.stringify())
       }
-      (Post, "/api/rows/insert" | "/api/rows/delete") => {
+      (
+        Post,
+        "/api/rows/insert"
+        | "/api/rows/delete"
+        | "/api/cols/insert"
+        | "/api/cols/delete",
+      ) => {
         let body = @utf8.decode(conn.read_all()) catch {
           _ => {
             send_json(
@@ -214,11 +220,10 @@ async fn main {
             return
           }
         }
-        let make : (Int32, Int32) -> @core.LineEdit = if path ==
-          "/api/rows/insert" {
-          (at, count) => Insert(axis=Rows, at~, count~)
-        } else {
-          (at, count) => Delete(axis=Rows, at~, count~)
+        // 口はこの match で 4 つに絞っている
+        guard @view.line_edit_route(path) is Some(make) else {
+          send_json(conn, 404, "{\"error\": \"無い\"}")
+          return
         }
         let (status, reply, changed) = handle_rows(
           state,

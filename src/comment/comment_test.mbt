@@ -29,7 +29,11 @@ fn sample() -> @comment.Comments raise {
 ///|
 test "ファイルの形に書いて読み直すと同じ" {
   let cs = sample()
-  assert_eq(@comment.Comments::parse(cs.to_json().stringify()), cs)
+  // ディスクの番地（place）はファイルの中の持ち方なので、外に見える形で比べる
+  assert_eq(
+    @comment.Comments::parse(cs.to_json().stringify()).to_json(),
+    cs.to_json(),
+  )
 }
 
 ///|
@@ -273,5 +277,77 @@ test "to_file_json: 保存していない行の編集を逆に当てた番地で
     ("c4", "A1", true),
   ])
   // 保存していない編集が無ければ、今の番地のまま
-  assert_eq(@comment.Comments::parse(cs.to_file_json([][:]).stringify()), cs)
+  assert_eq(
+    @comment.Comments::parse(cs.to_file_json([][:]).stringify()).to_json(),
+    cs.to_json(),
+  )
+}
+
+///|
+test "Comment::from_json: to_json の形を読み戻す" {
+  let cs = @comment.Comments::new()
+  let c = cs.add(
+    sheet="S",
+    range=@core.Range::parse("B3:C5").unwrap(),
+    at="2026-12-05T21:03:00+09:00",
+    text="見て",
+  )
+  assert_eq(@comment.Comment::from_json(c.to_json()).to_json(), c.to_json())
+}
+
+///|
+test "to_file_json: 保存していない列の編集も逆に当て、足した列だけのコメントは手前の列に寄せる" {
+  let cs = sample()
+  // sample は c1 タスク!B3:C5、c3 タスク!D4。保存していない編集は、タスクの B の前に 1 列。
+  // c1 は足した列 B から始まるので、元の B（今の C）からの範囲に縮む
+  let _ = cs.add(
+    sheet="タスク",
+    range=range("B1"),
+    text="足した列",
+    at="t5",
+  )
+  let unsaved : Array[(String, @core.LineEdit)] = [
+    ("タスク", Insert(axis=Cols, at=1, count=1)),
+  ]
+  let back = @comment.Comments::parse(cs.to_file_json(unsaved[:]).stringify())
+  let got = ["c1", "c3", "c4"].map(id => {
+    let c = back.get(id).unwrap()
+    (id, c.range.to_a1(), c.snapped)
+  })
+  assert_eq(got, [
+    ("c1", "B3:B5", false),
+    ("c3", "C4", false),
+    ("c4", "A1", true),
+  ])
+}
+
+///|
+test "ファイルから読んだコメントは、保存していない削除で縮んでも消えても、保存するまでファイルに元の番地で書く" {
+  let file = "{\"version\":1,\"comments\":[" +
+    "{\"id\":\"c1\",\"sheet\":\"S\",\"range\":\"B2:C3\",\"thread\":[{\"by\":\"human\",\"at\":\"t\",\"text\":\"x\"}]}," +
+    "{\"id\":\"c2\",\"sheet\":\"S\",\"range\":\"A2\",\"thread\":[{\"by\":\"human\",\"at\":\"t\",\"text\":\"y\"}]}]}"
+  let cs = @comment.Comments::parse(file)
+  let del : @core.LineEdit = Delete(axis=Rows, at=1, count=1)
+  assert_eq(cs.edit_lines("S", del), ["c2"])
+  // 画面と API には今の番地で、消えたコメントは出ない
+  assert_eq(cs.get("c1").map(c => c.range.to_a1()), Some("B2:C2"))
+  assert_eq(cs.get("c2"), None)
+  let ranges = (j : Json) => {
+    let back = @comment.Comments::parse(j.stringify())
+    back.items.map(c => (c.id, c.range.to_a1()))
+  }
+  // ファイルには、ディスクの xlsx の番地で書く（起動し直すと元の広さで戻る）
+  let unsaved : Array[(String, @core.LineEdit)] = [("S", del)]
+  assert_eq(ranges(cs.to_file_json(unsaved[:])), [("c1", "B2:C3"), ("c2", "A2")])
+  // 消えたコメントの id は使い回さない
+  let added = cs.add(
+    sheet="S",
+    range=@core.Range::parse("D1").unwrap(),
+    text="z",
+    at="t",
+  )
+  assert_eq(added.id, "c3")
+  // 保存したら今の番地に揃え、消えたコメントをファイルからも除く
+  cs.saved([][:])
+  assert_eq(ranges(cs.to_file_json([][:])), [("c1", "B2:C2"), ("c3", "D1")])
 }

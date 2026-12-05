@@ -39,6 +39,70 @@ test "行の編集は、セルと式をずらし、版を上げ、返事に編�
 }
 
 ///|
+test "line_edit_route は口の path から行か列、挿入か削除を決める" {
+  let cases : Array[(String, @core.LineEdit?)] = [
+    ("/api/rows/insert", Some(Insert(axis=Rows, at=3, count=2))),
+    ("/api/rows/delete", Some(Delete(axis=Rows, at=3, count=2))),
+    ("/api/cols/insert", Some(Insert(axis=Cols, at=3, count=2))),
+    ("/api/cols/delete", Some(Delete(axis=Cols, at=3, count=2))),
+    ("/api/cols/move", None),
+  ]
+  for c in cases {
+    assert_eq(@view.line_edit_route(c.0).map(make => make(3, 2)), c.1, msg=c.0)
+  }
+}
+
+///|
+test "列の編集は、/api/cols の口でセルと式を列でずらし、人の変更の記録とコメントの番地も列でずらす" {
+  let s = write_state()
+  let e = Edits::new()
+  let cs = @comment.Comments::new()
+  let _ = cs.add(
+    sheet="Zeta",
+    range=@core.Range::parse("B1").unwrap(),
+    text="t",
+    at="t1",
+  )
+  let _ = cs.add(
+    sheet="Zeta",
+    range=@core.Range::parse("A1").unwrap(),
+    text="u",
+    at="t2",
+  )
+  let body = "{\"sheet\":\"Zeta\",\"client\":\"web\",\"cells\":[{\"at\":\"C9\",\"value\":4}]}"
+  assert_eq(send(s, e, body).0, 200)
+  let make = (at, count) => @core.LineEdit::Insert(axis=Cols, at~, count~)
+  let (status, reply, changed) = handle_rows(
+    s, e, cs, make, "{\"sheet\":\"zeta\",\"at\":0,\"count\":2}",
+  )
+  assert_eq(status, 200)
+  assert_true(changed)
+  assert_eq(get(reply, "edit"), {
+    "axis": "cols",
+    "kind": "insert",
+    "at": 0,
+    "count": 2,
+  })
+  assert_eq(entry_at(s, "Zeta", "C1"), Value(Number(1.0)))
+  assert_eq(entry_at(s, "Zeta", "D1"), Formula("C1+1"))
+  assert_eq(entry_at(s, "Alpha", "A1"), Formula("Zeta!C1*10"))
+  assert_eq(cs.get("c1").map(c => c.range.to_a1()), Some("D1"))
+  let changes = get(changes_json(s, e, false), "changes")
+  guard changes is Array(list) else { fail("changes が配列でない") }
+  assert_eq(list.map(c => get(c, "at")), ["E9"])
+  // 列 C（元の A）を消すと、そこのコメントを除き、消えたセルを読む式は #REF! になる
+  let del = (at, count) => @core.LineEdit::Delete(axis=Cols, at~, count~)
+  let (status, reply, _) = handle_rows(
+    s, e, cs, del, "{\"sheet\":\"Zeta\",\"at\":2}",
+  )
+  assert_eq(status, 200)
+  assert_eq(get(reply, "comments_removed"), ["c2"])
+  assert_eq(cs.get("c1").map(c => c.range.to_a1()), Some("C1"))
+  assert_eq(entry_at(s, "Zeta", "C1"), Formula("#REF!+1"))
+  assert_eq(e.rows_version, 3)
+}
+
+///|
 test "読んだ版の後に行の編集があった書き込みは 409 で断り、後の版か版の無い書き込みは通す" {
   // (書き込みの base, 状態の番号)
   let cases : Array[(String, Int32)] = [
@@ -254,6 +318,34 @@ async test "行の編集の後、保存せずに開き直すと、コメント�
     Some(Number(7.0)),
   )
   assert_eq(reopened_comments(path), [("c1", "A1", true), ("c2", "A3", false)])
+  @fs.remove(path.rev_split_once("/").unwrap().0.to_string(), recursive=true)
+}
+
+///|
+async test "保存した後に保存せずに行を消して開き直すと、縮んだか消えたコメントはディスクの xlsx の番地で戻る" {
+  let (path, s, hub) = comment_book()
+  let e = Edits::new()
+  let r = (a1 : String) => @core.Range::parse(a1).unwrap()
+  let _ = hub.comments.add(sheet="S", range=r("B2:C3"), text="t", at="t1")
+  let _ = hub.comments.add(sheet="S", range=r("A2"), text="u", at="t2")
+  assert_eq(save_reply(s, e, hub).0, 200)
+  // 2 行目を消す。保存はしない。main.mbt の口と同じく、編集の後にコメントのファイルを書く
+  let (status, reply, _) = send_rows(
+    s,
+    e,
+    hub.comments,
+    "delete",
+    "{\"sheet\":\"S\",\"at\":1}",
+  )
+  assert_eq(status, 200)
+  assert_eq(get(reply, "comments_removed"), ["c2"])
+  hub.save(s.unsaved_line_edits())
+  assert_eq(hub.comments.get("c1").map(c => c.range.to_a1()), Some("B2:C2"))
+  // 起動し直すと、ディスクの xlsx には 2 行目が残っているので、コメントも元の番地
+  assert_eq(reopened_comments(path), [
+    ("c1", "B2:C3", false),
+    ("c2", "A2", false),
+  ])
   @fs.remove(path.rev_split_once("/").unwrap().0.to_string(), recursive=true)
 }
 
