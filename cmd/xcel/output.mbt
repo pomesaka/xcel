@@ -279,6 +279,10 @@ fn table_json(
     "header_rows": [row_number(t.header.first), row_number(t.header.last)],
     "columns": Json::array(columns),
     "rows": Json::array(rows),
+    "key": match t.key {
+      Some(k) => Json::string(k)
+      None => Json::null()
+    },
     "end_row": opt_row(t.end),
   }
 }
@@ -552,7 +556,8 @@ fn diff_keyed_json(
   let rows = (xs : Array[Int32]) => Json::array(xs.map(row_number))
   {
     "sheet": Json::string(name),
-    "key": Json::string(key),
+    "key": Json::string(d.key_before),
+    "key_after": Json::string(d.key_after),
     "added": Json::array(d.added.map(keyed_row)),
     "removed": Json::array(d.removed.map(keyed_row)),
     "unmatched_before": Json::array(d.unmatched_before.map(keyed_row)),

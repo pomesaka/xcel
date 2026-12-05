@@ -772,6 +772,7 @@ test "--help: コマンドの一覧と、コマンドごとの使い方" {
     (["help", "cf"], Help(Some("cf"))),
     (["cf", "--help"], Help(Some("cf"))),
     (["cf", "b", "--rule", "3", "--help"], Help(Some("cf"))),
+    (["--help", "cf"], Help(Some("cf"))),
   ]
   for c in cases {
     assert_eq(parse_command(c.0), c.1, msg=c.0.join(" "))
@@ -790,6 +791,15 @@ test "--help: コマンドの一覧と、コマンドごとの使い方" {
     _ => "accepted"
   }
   assert_true(msg.contains("xcel cf <book>"))
+  // 知らないコマンドは、--help を付けても誤り
+  for args in [["foo", "--help"], ["help", "foo"]] {
+    let r = try parse_command(args) catch {
+      UsageError(_) => "error"
+    } noraise {
+      _ => "accepted"
+    }
+    assert_eq(r, "error", msg=args.join(" "))
+  }
 }
 
 ///|
@@ -850,11 +860,15 @@ test "cf: テーマが読めなくても開き、warnings に出す" {
 }
 
 ///|
-test "table: --key で表の終わりを決め、子の名前でも受ける" {
+test "table: --key の見出しを key に返し、キーが続くうちは表を終えない" {
+  // 表の終わりと子の名前での解決は view の表のテストで確かめる。ここは出力の欄
   let t = run_sample([
     "table", "book.xlsx", "--sheet", "タスク", "--range", "A1:G4", "--key", "タスク",
   ])
   guard field(t, "rows") is Some(Array(rows)) else { fail("no rows") }
   assert_eq(rows.length(), 3)
+  assert_eq(field(t, "key"), Some(Json::string("タスク")))
   assert_eq(field(t, "end_row"), Some(Json::null()))
+  let no_key = run_sample(["table", "book.xlsx", "--sheet", "タスク"])
+  assert_eq(field(no_key, "key"), Some(Json::null()))
 }

@@ -127,6 +127,8 @@ pub(all) struct HeaderRows {
 
 #derive(Eq, @debug.Debug)
 pub(all) struct KeyedDiff {
+  key_before : String
+  key_after : String
   added : Array[KeyedRow]
   removed : Array[KeyedRow]
   changed : Array[ChangedRow]
@@ -166,6 +168,7 @@ pub(all) struct Table {
   columns : Array[Column]
   rows : Array[TableRow]
   end : Int32?
+  key : String?
 }
 
 #derive(Eq, @debug.Debug)

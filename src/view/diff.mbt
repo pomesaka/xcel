@@ -1,122 +1,59 @@
 ///|
 /// 2 つのセルが違うか。値、表示の文字、式のどれかが違えば変わったとみなす。
 /// 表示の形式だけを変えた（値は同じで文字が変わった）セルも、人の見え方が変わるので出す。
-fn cell_changed(a : CellView?, b : CellView?) -> Bool {
+/// same_formula は、2 つの式を同じと見るか。省けば文字と種類が同じとき。
+fn cell_changed(
+  a : CellView?,
+  b : CellView?,
+  same_formula~ : (@core.Formula, @core.Formula) -> Bool = (x, y) => x == y,
+) -> Bool {
   match (a, b) {
     (None, None) => false
     (Some(x), Some(y)) =>
-      x.value != y.value || x.text != y.text || x.formula != y.formula
+      x.value != y.value ||
+      x.text != y.text ||
+      (match (x.formula, y.formula) {
+        (Some(fx), Some(fy)) => !same_formula(fx, fy)
+        (None, None) => false
+        _ => true
+      })
     _ => true
   }
 }
 
 ///|
 /// キーで対応させた 2 つのセルが違うか。行や列の挿入で位置がずれただけの式（`B3*2` が `B4*2` になる）は、
-/// 同じ式と見る。式は、それぞれのセルからの相対の位置に直して比べる。
-fn field_changed(a : FieldCell?, b : FieldCell?) -> Bool {
+/// 同じ式と見る。式は、それぞれのセルからの相対の位置に直して比べる。sheet は比べているシートの名前。
+fn field_changed(a : FieldCell?, b : FieldCell?, sheet : String) -> Bool {
   match (a, b) {
     (Some(x), Some(y)) =>
-      match (x.view.formula, y.view.formula) {
-        (Some(fx), Some(fy)) =>
-          x.view.value != y.view.value ||
-          x.view.text != y.view.text ||
-          fx.kind != fy.kind ||
-          relative_formula(fx.text, x.at) != relative_formula(fy.text, y.at)
-        _ => cell_changed(Some(x.view), Some(y.view))
-      }
+      cell_changed(Some(x.view), Some(y.view), same_formula=(fx, fy) => {
+        relative_kind(fx.kind, x.at) == relative_kind(fy.kind, y.at) &&
+        relative_formula(fx.text, x.at, sheet) ==
+        relative_formula(fy.text, y.at, sheet)
+      })
     _ => cell_changed(a.map(c => c.view), b.map(c => c.view))
   }
 }
 
 ///|
-/// 式の中のセルの参照を、at からの相対の形（`R[1]C[-2]`、`$` の付いた側は `R5`、`C3` の絶対の番号）に直す。
-/// 文字列の定数、引用したシート名、構造化参照の中は変えない。行だけの参照（`3:5`）と列だけの参照（`A:C`）は
-/// そのまま残す。
-/// FIXME: 配列の式の kind が持つ範囲（Array(r)）はずれを直さないので、挿入の下の配列の式は changed に出る
-fn relative_formula(text : String, at : @core.CellRef) -> String {
-  let chars = text.to_array()
-  let n = chars.length()
-  let is_upper = (c : Char) => (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z')
-  let is_digit = (c : Char) => c >= '0' && c <= '9'
-  let is_word = (c : Char) => is_upper(c) || is_digit(c) || c == '_' || c == '.'
-  let buf = StringBuilder(capacity=n)
-  let mut quote : Char? = None
-  let mut depth = 0
-  let mut i = 0
-  while i < n {
-    let c = chars[i]
-    if quote is Some(q) {
-      if c == q {
-        quote = None
-      }
-    } else if depth > 0 {
-      if c == '[' {
-        depth += 1
-      } else if c == ']' {
-        depth -= 1
-      }
-    } else if c == '"' || c == '\'' {
-      quote = Some(c)
-    } else if c == '[' {
-      depth = 1
-    } else if (c == '$' || is_upper(c)) && (i == 0 || !is_word(chars[i - 1])) {
-      // $?英字{1,3}$?数字+ で、後ろに語の文字、`(`、`!`（シート名）が続かないものを参照と見る
-      let mut j = i
-      let col_abs = chars[j] == '$'
-      if col_abs {
-        j += 1
-      }
-      let letters_from = j
-      while j < n && j - letters_from < 4 && is_upper(chars[j]) {
-        j += 1
-      }
-      let letters = String::from_array(chars[letters_from:j])
-      let row_abs = j < n && chars[j] == '$'
-      if row_abs {
-        j += 1
-      }
-      let digits_from = j
-      while j < n && is_digit(chars[j]) {
-        j += 1
-      }
-      let digits = String::from_array(chars[digits_from:j])
-      if letters.length() >= 1 &&
-        letters.length() <= 3 &&
-        digits.length() >= 1 &&
-        !(j < n && (is_word(chars[j]) || chars[j] == '(' || chars[j] == '!')) &&
-        @core.CellRef::parse(letters.to_upper() + digits) is Some(r) {
-        buf.write_string(
-          if row_abs {
-            "R\{r.row + 1}"
-          } else {
-            "R[\{r.row - at.row}]"
-          },
-        )
-        buf.write_string(
-          if col_abs {
-            "C\{r.col + 1}"
-          } else {
-            "C[\{r.col - at.col}]"
-          },
-        )
-        i = j
-        continue
-      }
-      // 参照でなければ、語の終わりまでそのまま写す（`LOG10(` の 10 などを読み直さない）
-      let mut k = i
-      while k < n && (is_word(chars[k]) || chars[k] == '$') {
-        k += 1
-      }
-      for m in i..<k {
-        buf.write_char(chars[m])
-      }
-      i = k
-      continue
-    }
-    buf.write_char(c)
-    i += 1
+/// 式の種類を、配列数式の範囲を at からのずれにして比べられる形にする。
+fn relative_kind(
+  kind : @core.FormulaKind,
+  at : @core.CellRef,
+) -> (Int32, Int32, Int32, Int32)? {
+  match kind {
+    Normal => None
+    Array(r) =>
+      Some(
+        (
+          r.start.row - at.row,
+          r.start.col - at.col,
+          r.end.row - at.row,
+          r.end.col - at.col,
+        ),
+      )
   }
-  buf.to_string()
 }
 
 ///|
@@ -156,6 +93,9 @@ pub(all) struct ChangedRow {
 /// キーで行を対応させた差分。
 #derive(Eq, Debug)
 pub(all) struct KeyedDiff {
+  /// --key を解決した見出し（a と b）。子の名前で渡しても、行の cells のキーと同じ見出しの全体になる。
+  key_before : String
+  key_after : String
   added : Array[KeyedRow]
   removed : Array[KeyedRow]
   changed : Array[ChangedRow]
@@ -184,6 +124,8 @@ pub(all) struct KeyedDiff {
 
 ///|
 priv struct KeyedSide {
+  /// --key を解決した見出し
+  key : String
   columns : Array[Column]
   /// キーの文字ごとの (行の番号, セル) を、出た順に。
   by_key : Map[String, Array[(Int32, Array[FieldCell?])]]
@@ -206,13 +148,15 @@ fn keyed_side(
   guard wb.sheet(sheet_name) is Some(sheet) else {
     return Err(SheetNotFound(sheet_name, side))
   }
-  let g = match grid(wb, sheet, header, None, Some((key, side))) {
-    Ok(g) => g
+  let (header, columns, area) = match grid_columns(wb, sheet, header, None) {
+    Ok(c) => c
     Err(e) => return Err(e)
   }
-  guard g.key is Some(key_i) else {
-    abort("grid は key を渡すと位置を返す")
+  let key_i = match key_index(columns, key, side) {
+    Ok(i) => i
+    Err(e) => return Err(e)
   }
+  let g = grid_rows(wb, sheet, header, columns, area, Some(key_i))
   let by_key : Map[String, Array[(Int32, Array[FieldCell?])]] = Map([])
   let order = []
   let unkeyed = []
@@ -245,6 +189,7 @@ fn keyed_side(
     }
   }
   Ok({
+    key: columns[key_i].header,
     columns: g.columns,
     by_key,
     order,
@@ -339,7 +284,7 @@ pub fn diff_keyed(
             let after_level = level_of(sb.columns[j], cells_b[j])
             let before = cells_a[i].map(fc => fc.view)
             let after = cells_b[j].map(fc => fc.view)
-            if field_changed(cells_a[i], cells_b[j]) ||
+            if field_changed(cells_a[i], cells_b[j], sheet) ||
               before_level != after_level {
               cols.push({ header: h, before, after, before_level, after_level, })
             }
@@ -389,6 +334,8 @@ pub fn diff_keyed(
     (added, [])
   }
   Ok({
+    key_before: sa.key,
+    key_after: sb.key,
     unmatched_before,
     unmatched_after,
     added,

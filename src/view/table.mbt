@@ -70,6 +70,8 @@ pub(all) struct Table {
   rows : Array[TableRow]
   /// キーの欄が続けて空になり、表を終えた行（0 から数える。この行から下は読まない）。終えなければ None。
   end : Int32?
+  /// --key を解決した見出し（子の名前で渡しても、cells のキーと同じ見出しの全体）。キーを渡さなければ None。
+  key : String?
 }
 
 ///|
@@ -79,8 +81,6 @@ priv struct Grid {
   columns : Array[Column]
   /// (行の番号, 欄ごとのセル（columns と同じ位置。空のセルは None）)。すべて空の行は入れない。
   rows : Array[(Int32, Array[FieldCell?])]
-  /// キーの欄の位置。キーを渡さなければ None。
-  key : Int32?
   end : Int32?
   /// キーの欄が、計算の結果を持たない式の行。
   uncomputed_keys : Array[Int32]
@@ -184,20 +184,27 @@ fn header_columns(
         }
       _ => col
     }
+    // 親: 上の段の、横に結合して子の列をまたぐ見出し。同じ結合が縦に続く段は 1 回だけ数える
     let parts = []
+    let mut last_parent : @core.CellRef? = None
+    let is_parent = (m : @core.Range) => {
+      m.end.col > m.start.col && m.end.row < header.last
+    }
     for row in header.first..<header.last {
       match sheet.merge_at({ row, col, }) {
-        // 最下段まで続く結合は、最下段の文字として 1 回だけ数える
-        Some(m) if m.end.col > m.start.col && m.end.row < header.last => {
+        Some(m) if is_parent(m) && last_parent != Some(m.start) => {
+          last_parent = Some(m.start)
           let t = header_text(wb, sheet, m.start)
-          if t != "" && parts.last() != Some(t) {
+          if t != "" {
             parts.push(t)
           }
         }
         _ => ()
       }
     }
-    let leaf = header_text(
+    // 子: 最下段の文字。最下段が空なら、親でない上の段の文字のうち最も下のもの（2 段の見出しで、
+    // 縦に結合せずに上の段にだけ書いた `ID` など）。親の段より上は見ない
+    let mut leaf = header_text(
       wb,
       sheet,
       match bottom_merge {
@@ -205,6 +212,16 @@ fn header_columns(
         None => bottom
       },
     )
+    let mut row = header.last - 1
+    while leaf == "" && row >= header.first {
+      let at : @core.CellRef = { row, col, }
+      match sheet.merge_at(at) {
+        Some(m) if is_parent(m) => break
+        Some(m) => leaf = header_text(wb, sheet, m.start)
+        None => leaf = header_text(wb, sheet, at)
+      }
+      row -= 1
+    }
     if leaf != "" {
       parts.push(leaf)
     }
@@ -307,13 +324,13 @@ fn field_values(
 let key_empty_run_to_end : Int32 = 2
 
 ///|
-fn grid(
+/// 見出しの段と欄と、読む範囲。table と diff_keyed が、キーの位置を決める前に呼ぶ。
+fn grid_columns(
   wb : @core.Workbook,
   sheet : @core.Sheet,
   header : HeaderRows?,
   range : @core.Range?,
-  key : (String, String)?,
-) -> Result[Grid, ViewError] {
+) -> Result[(HeaderRows, Array[Column], @core.Range), ViewError] {
   let area = match range {
     Some(r) => r
     None =>
@@ -350,14 +367,19 @@ fn grid(
     area.end.col,
     limit_col,
   )
-  let key_i = match key {
-    None => None
-    Some((k, side)) =>
-      match key_index(columns, k, side) {
-        Ok(i) => Some(i)
-        Err(e) => return Err(e)
-      }
-  }
+  Ok((header, columns, area))
+}
+
+///|
+/// 見出しより下の行のセルを欄ごとに読む。key（欄の位置）を渡すと、キーの欄が続けて空になった所で終える。
+fn grid_rows(
+  wb : @core.Workbook,
+  sheet : @core.Sheet,
+  header : HeaderRows,
+  columns : Array[Column],
+  area : @core.Range,
+  key : Int32?,
+) -> Grid {
   let rows = []
   // キーの欄が空の行が続いている間、表に入れるかを決めずに置いておく。
   let pending = []
@@ -369,7 +391,7 @@ fn grid(
   }
   for row in first_row..<=area.end.row {
     let cells = columns.map(c => field_cell(wb, sheet, row, c))
-    match key_i {
+    match key {
       Some(k) if cells[k] is None && !uncomputed(sheet, row, columns[k]) => {
         pending.push((row, cells))
         if pending.length() >= key_empty_run_to_end {
@@ -396,14 +418,14 @@ fn grid(
       rows.push(p)
     }
   }
-  let uncomputed_keys = match key_i {
+  let uncomputed_keys = match key {
     Some(k) =>
       rows
       .filter(r => r.1[k] is None && uncomputed(sheet, r.0, columns[k]))
       .map(r => r.0)
     None => []
   }
-  Ok({ header, columns, rows, key: key_i, end, uncomputed_keys, })
+  { header, columns, rows, end, uncomputed_keys, }
 }
 
 ///|
@@ -419,10 +441,19 @@ pub fn table(
   range? : @core.Range,
   key? : String,
 ) -> Result[Table, ViewError] {
-  let g = match grid(wb, sheet, header, range, key.map(k => (k, ""))) {
-    Ok(g) => g
+  let (header, columns, area) = match grid_columns(wb, sheet, header, range) {
+    Ok(c) => c
     Err(e) => return Err(e)
   }
+  let key_i = match key {
+    None => None
+    Some(k) =>
+      match key_index(columns, k, "") {
+        Ok(i) => Some(i)
+        Err(e) => return Err(e)
+      }
+  }
+  let g = grid_rows(wb, sheet, header, columns, area, key_i)
   let rows = g.rows.map(r => {
     let (row_index, cells) = r
     let (values, levels) = field_values(g.columns, cells)
@@ -434,5 +465,11 @@ pub fn table(
     }
     { row_index, cells: flat, levels, }
   })
-  Ok({ header: g.header, columns: g.columns, rows, end: g.end, })
+  Ok({
+    header: g.header,
+    columns: g.columns,
+    rows,
+    end: g.end,
+    key: key_i.map(i => columns[i].header),
+  })
 }

@@ -852,3 +852,40 @@ test "キーがエラーの値の行は対応に使わず、error_keys に入れ
   let d2 = @view.diff_keyed(b, a, "S", "ID").unwrap()
   assert_eq((d2.added.length(), d2.unmatched_after.length()), (0, 2))
 }
+
+///|
+test "最下段が空なら、親でない上の段の文字を子の名前にする" {
+  let wb = book([
+    (
+      "S",
+      [
+        ("A1", Text("ID"), 0), // 縦に結合せず、上の段にだけ書いた見出し
+        ("B1", Text("予定"), 0), // B1:C1
+        ("B2", Text("開始"), 0),
+        ("C2", Text("終了"), 0),
+        ("D1", Text("計画"), 0), // D1:E1 と D2:E2 の別々の結合が同じ文字を持つ
+        ("D2", Text("計画"), 0),
+        ("F1", Text("期間"), 0), // F1:G1。最下段が空でも親を子にしない
+        ("A3", Text("T1"), 0),
+        ("B3", Number(1.0), 0),
+      ],
+    ),
+  ])
+  merged(wb, "S", ["B1:C1", "D1:E1", "D2:E2", "F1:G1"])
+  let s = wb.sheet("S").unwrap()
+  let h : @view.HeaderRows = { first: 0, last: 1, }
+  let t = @view.table(wb, s, header=h, key="ID").unwrap()
+  assert_eq(t.columns.map(c => (c.header, c.leaf)), [
+    ("ID", "ID"),
+    ("予定/開始", "開始"),
+    ("予定/終了", "終了"),
+    ("計画/計画", "計画"),
+    ("期間", ""), // 子の無い親は親の文字だけ
+  ])
+  assert_eq(t.key, Some("ID"))
+  // 子の名前で渡しても、key は見出しの全体
+  assert_eq(
+    @view.table(wb, s, header=h, key="開始").unwrap().key,
+    Some("予定/開始"),
+  )
+}

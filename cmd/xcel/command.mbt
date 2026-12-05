@@ -177,10 +177,12 @@ fn Flags::has(self : Flags, name : String) -> Bool {
 /// 引数（コマンドの名前から）を解釈する。余った引数、知らないフラグ、値の無いフラグ、
 /// 同じフラグの重複、矛盾する指定は断る。`--help` は、ほかの引数に依らず使い方を返す。
 fn parse_command(args : Array[String]) -> Command raise UsageError {
+  let known = (name : String) => commands.search_by(c => c.0 == name) is Some(_)
   match args {
     ["--help" | "-h" | "help"] => return Help(None)
-    ["help", name] => return Help(Some(name))
-    [name, .. rest] if rest.contains("--help") => return Help(Some(name))
+    ["help" | "--help" | "-h", name] if known(name) => return Help(Some(name))
+    [name, .. rest] if known(name) && rest.contains("--help") =>
+      return Help(Some(name))
     _ => ()
   }
   guard args is [name, .. rest] else { raise UsageError(usage) }
