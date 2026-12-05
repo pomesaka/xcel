@@ -221,3 +221,37 @@ fn average_or_sum(is_average : Bool, sum : Double, n : Int32) -> Val raise Fail 
   }
   num(sum / n.to_double())
 }
+
+///|
+/// MAXIFS(max_range, criteria_range1, criteria1, ...) と MINIFS。条件に当たるセルの数の最大（最小）。
+/// 数でない値（文字列、論理値、空）は飛ばし、当たるセルに数が無ければ 0。範囲はどれも max_range と同じ大きさ。
+/// 根拠: MAXIFS の文書（https://support.microsoft.com/en-us/office/maxifs-function-dfd611e6-da2c-488a-919b-9b6376b28883）。
+/// FIXME: 当たるセルが無いときの 0 と、大きさが違うときの #VALUE! は、実機で確かめていない。
+fn fn_maxifs(is_max : Bool, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
+  if args.length() < 3 {
+    raise Fail(Value)
+  }
+  let (s, r) = ref_arg(args, 0, ctx)
+  let (h, w) = range_shape(r)
+  let conds = cond_ranges(args, 1, h, w, ctx)
+  let mut acc : Double? = None
+  let _ = each_match(ctx, h, w, conds, [(s, r.start)], (i, j) => {
+    match cell_value(ctx, s, offset_ref(r.start, i, j)) {
+      Number(x) =>
+        acc = Some(
+          match acc {
+            None => x
+            Some(a) =>
+              if is_max {
+                @cmp.maximum(a, x)
+              } else {
+                @cmp.minimum(a, x)
+              }
+          },
+        )
+      Error(e) => raise Fail(e)
+      _ => ()
+    }
+  })
+  num(acc.unwrap_or(0.0))
+}

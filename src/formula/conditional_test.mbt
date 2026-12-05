@@ -101,6 +101,12 @@ test "AVERAGEIF と AVERAGEIFS" {
       // 根拠: AVERAGEIFS の文書。当たるセルが無ければ #DIV/0!、範囲は average_range と同じ大きさ
       ("AVERAGEIFS(B1:B5,C1:C5,\"z\")", err(Div0)),
       ("AVERAGEIFS(B1:B5,C1:C3,\"a\")", err(Value)),
+      ("MAXIFS(B1:B5,C1:C5,\"a\")", n(50.0)),
+      ("MINIFS(B1:B5,C1:C5,\"a\")", n(10.0)),
+      ("MAXIFS(B1:B5,C1:C5,\"z\")", n(0.0)),
+      ("MAXIFS(B1:B5,C1:C4,\"a\")", err(Value)),
+      // 数でない値は飛ばす
+      ("MAXIFS(D1:D3,B1:B3,\">0\")", n(5.0)),
     ],
     conditional_env(),
   )
