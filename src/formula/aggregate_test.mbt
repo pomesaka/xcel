@@ -183,3 +183,49 @@ test "乱数の関数" {
   )
   assert_true(@formula.parse("1+RANDARRAY(2)").is_volatile())
 }
+
+///|
+/// 範囲の中の SUBTOTAL と AGGREGATE の式のセルと、隠れた行を除く。
+/// 根拠: SUBTOTAL の文書「入れ子の小計は無視する」「1〜11 は手で隠した行を含め、101〜111 は除く」、
+/// AGGREGATE の文書の options の表。
+test "SUBTOTAL と AGGREGATE: 入れ子の集計と隠れた行を除く" {
+  // A1:A6 は 1, 2, 小計 3, 4, 5, 小計 9。行 4（値 4）を隠す
+  let env = env_of(
+    [
+      ..column_of("A", 1, nums([1.0, 2.0, 3.0, 4.0, 5.0, 9.0])),
+      ("B1", n(10.0)),
+      ("B2", n(20.0)),
+      ("C1", err(Div0)),
+      ("C2", n(7.0)),
+    ],
+    formulas=[
+      ("A3", "SUBTOTAL(9,A1:A2)"),
+      ("A6", "AGGREGATE(9,0,A4:A5)"),
+      ("B2", "SUM(B1)*2"),
+    ],
+    hidden_rows=[4],
+  )
+  check_table(
+    [
+      ("SUBTOTAL(9,A1:A6)", n(12.0)),
+      ("SUBTOTAL(109,A1:A6)", n(8.0)),
+      ("SUBTOTAL(103,A1:A6)", n(3.0)),
+      // ほかの関数の式は除かない
+      ("SUBTOTAL(9,B1:B2)", n(30.0)),
+      // SUM は除かない
+      ("SUM(A1:A6)", n(24.0)),
+      // 配列は除かない
+      ("SUBTOTAL(109,{1,2})", n(3.0)),
+      // options: 0 は入れ子を除き、隠れた行は数える。1 は両方を除く。4 は何も除かない。5 は隠れた行だけを除く
+      ("AGGREGATE(9,0,A1:A6)", n(12.0)),
+      ("AGGREGATE(9,1,A1:A6)", n(8.0)),
+      ("AGGREGATE(9,4,A1:A6)", n(24.0)),
+      ("AGGREGATE(9,5,A1:A6)", n(20.0)),
+      ("AGGREGATE(9,3,A1:A6,C1:C2)", n(15.0)),
+      ("AGGREGATE(9,7,A1:A6,C1:C2)", n(27.0)),
+      // 配列の形は隠れた行を見ない
+      ("AGGREGATE(14,7,A1:A6,1)", n(9.0)),
+    ],
+    env,
+  )
+}

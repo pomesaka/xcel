@@ -635,6 +635,24 @@ fn Calc::each_dependent(
 }
 
 ///|
+/// 行が隠れているか。シートが無ければ false。
+fn Calc::row_hidden(self : Calc, sheet : String, row : Int32) -> Bool {
+  guard self.canonical(sheet) is Some(name) else { return false }
+  self.sheets.get(name).bind(s => s.row_info(row)) is Some({ hidden: true, .. })
+}
+
+///|
+/// セルの式。式の無いセルとシートの無いセルは None。
+fn Calc::formula_expr(
+  self : Calc,
+  sheet : String,
+  at : @core.CellRef,
+) -> @formula.Expr? {
+  guard self.canonical(sheet) is Some(name) else { return None }
+  self.formulas.get({ sheet: name, at, }).map(fc => fc.expr)
+}
+
+///|
 /// key が配列数式かこぼれる式の持ち主なら、その範囲。
 fn Calc::span_of(self : Calc, key : CellKey) -> ArraySpan? {
   match self.formulas.get(key) {
@@ -1714,6 +1732,8 @@ fn Pass::env(
     defined_name: name => calc.defined_name(key.sheet, name),
     dynamic_ref,
     spill_range: (sheet, at) => self.spill_range(sheet, at),
+    row_hidden: (sheet, row) => calc.row_hidden(sheet, row),
+    cell_formula: (sheet, at) => calc.formula_expr(sheet, at),
   }
 }
 

@@ -97,6 +97,8 @@ pub(all) struct Env {
   defined_name : (String) -> Expr?
   dynamic_ref : (String, @core.Range) -> Unit
   spill_range : (String, @core.CellRef) -> @core.Range?
+  row_hidden : (String, Int32) -> Bool
+  cell_formula : (String, @core.CellRef) -> Expr?
 }
 
 #derive(Eq, @debug.Debug)

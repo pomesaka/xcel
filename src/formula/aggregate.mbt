@@ -3,9 +3,11 @@
 /// 根拠: SUBTOTAL の文書（https://support.microsoft.com/en-us/office/subtotal-function-7b027003-f060-4ade-9040-e478765b9939、
 /// 2026-12-06 に読んだ）。AGGREGATE は VBA の WorksheetFunction の文書（https://learn.microsoft.com/en-us/office/vba/api/excel.worksheetfunction.aggregate、
 /// 2026-12-06 に読んだ。support.microsoft.com の頁は 403 で読めなかった）による。
-/// FIXME: 範囲の中の SUBTOTAL と AGGREGATE の式のセルを除くこと、手で隠した行を除くこと（SUBTOTAL の 101〜111、
-/// AGGREGATE の options）、フィルターで隠れた行を除くことをしていない。Env がセルの式と行の非表示を渡さないため。
-/// 行の非表示は core の RowInfo.hidden にあるので、Env に足せば除ける（calc が Env を組む所を直す）。
+/// 範囲の中の SUBTOTAL と AGGREGATE の式のセル（入れ子の集計）と、隠れた行は、Env の cell_formula と row_hidden で除く。
+/// FIXME: フィルターで隠れた行は、xlsx では手で隠した行と同じ `hidden="1"` で、見分けていない。SUBTOTAL の 1〜11 は
+/// フィルターで隠れた行も除くはずだが、ここでは数える。
+/// FIXME: 行を隠す、見せる口がまだ無いので、行の非表示が変わったときに SUBTOTAL を計算し直す依存は持たない。
+/// 口を足すときは、そのシートの SUBTOTAL と AGGREGATE を計算し直す。
 
 ///|
 /// aggregate.mbt の関数を呼ぶ。名前が無ければ None。
@@ -38,7 +40,8 @@ fn fn_subtotal(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
   } else {
     raise Fail(Value)
   }
-  num(aggregate_values(code, ref_values(args, 1, ctx), false, None))
+  let vals = ref_values(args, 1, ctx, skip_nested=true, skip_hidden=f > 100)
+  num(aggregate_values(code, vals, false, None))
 }
 
 ///|
@@ -70,19 +73,69 @@ fn fn_aggregate(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
     let k = num_arg(args, 3, ctx)
     return num(aggregate_values(f, vals, skip_errors, Some(k)))
   }
-  num(aggregate_values(f, ref_values(args, 2, ctx), skip_errors, None))
+  let vals = ref_values(
+    args,
+    2,
+    ctx,
+    skip_nested=opt <= 3,
+    skip_hidden=opt % 2 == 1,
+  )
+  num(aggregate_values(f, vals, skip_errors, None))
 }
 
 ///|
 /// from 番目からの引数の値を並べる。どれも参照の中の値として扱う（直接の数も数を表す文字列も変換しない）。
+/// 参照の中の、skip_nested なら SUBTOTAL か AGGREGATE を含む式のセルを、skip_hidden なら隠れた行を除く。
+/// 配列と直接の値は除かない。
 fn ref_values(
   args : Array[Expr],
   from : Int32,
   ctx : Ctx,
+  skip_nested~ : Bool,
+  skip_hidden~ : Bool,
 ) -> Array[@core.Value] raise Fail {
   let vals = []
-  each_item(args, from, ctx, (v, _) => vals.push(v))
+  for i = from; i < args.length(); i = i + 1 {
+    if args[i] is Missing {
+      continue
+    }
+    match eval(args[i], ctx) {
+      Ref(s, r) => {
+        let r = clip(ctx, s, r)
+        for row = r.start.row; row <= r.end.row; row = row + 1 {
+          if skip_hidden && (ctx.env.row_hidden)(s, row) {
+            continue
+          }
+          for col = r.start.col; col <= r.end.col; col = col + 1 {
+            let at : @core.CellRef = { row, col, }
+            if skip_nested && is_nested_aggregate((ctx.env.cell_formula)(s, at)) {
+              continue
+            }
+            vals.push(cell_value(ctx, s, at))
+          }
+        }
+      }
+      Arr(rows) =>
+        for row in rows {
+          vals.append(row)
+        }
+      Scalar(x) => vals.push(x)
+      Lambda(_) => raise Fail(Calc)
+    }
+  }
   vals
+}
+
+///|
+/// 式が SUBTOTAL か AGGREGATE を呼ぶか。
+/// 根拠: SUBTOTAL の文書「ref の中に別の小計（入れ子の小計）があれば、二重に数えないように無視する」。
+/// FIXME: 式のどこかで呼べば除いている。式の一部で呼ぶだけのセル（=SUBTOTAL(9,A1:A3)*2 など）も除くかは、
+/// 実機で確かめていない。
+fn is_nested_aggregate(e : Expr?) -> Bool {
+  guard e is Some(e) else { return false }
+  let mut found = false
+  e.each_node(n => if n is Call("SUBTOTAL" | "AGGREGATE", _) { found = true })
+  found
 }
 
 ///|
