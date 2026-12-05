@@ -40,6 +40,8 @@ pub fn letters_to_col(StringView) -> Int32?
 
 pub fn parse_list_literal(String) -> Array[String]?
 
+pub fn rewrite_defined_names(Array[DefinedName], Array[String], (String, String, Int32) -> String?) -> Result[Array[DefinedName], ModelError]
+
 pub fn serial_to_date(Int32) -> Date?
 
 pub fn serial_to_datetime(Double, subsecond_digits? : Int32) -> DateTime?
@@ -333,6 +335,9 @@ pub(all) enum ModelError {
   DuplicateSheetName(String)
   DuplicateDefinedName(String)
   EmptyRanges
+  NoSheet(String)
+  SplitsArray(String, Range)
+  UnreadableFormula(String, String)
 }
 
 pub struct NumFmt {
@@ -389,6 +394,24 @@ pub fn Range::parse(StringView) -> Self?
 pub fn Range::to_a1(Self) -> String
 
 #derive(Eq, @debug.Debug)
+pub(all) enum RowEdit {
+  Insert(at~ : Int32, count~ : Int32)
+  Delete(at~ : Int32, count~ : Int32)
+}
+pub fn RowEdit::check(Self) -> Result[Unit, ModelError]
+pub fn RowEdit::range(Self, Range) -> Range?
+pub fn RowEdit::row(Self, Int32) -> Int32?
+pub fn RowEdit::span(Self, Int32, Int32) -> (Int32, Int32)?
+pub fn RowEdit::splits(Self, Range) -> Bool
+
+#derive(Eq, @debug.Debug)
+pub(all) struct RowEditReport {
+  rewritten : Array[(String, CellRef)]
+  moved : Array[(String, CellRef)]
+  shifted : Array[(String, CellRef)]
+}
+
+#derive(Eq, @debug.Debug)
 pub(all) struct RowInfo {
   height : Double?
   hidden : Bool
@@ -404,6 +427,7 @@ pub fn Sheet::add_columns(Self, ColumnInfo) -> Result[Unit, ModelError]
 pub fn Sheet::add_conditional_format(Self, ConditionalFormat) -> Result[Unit, ModelError]
 pub fn Sheet::add_merge(Self, Range) -> Result[Unit, ModelError]
 pub fn Sheet::add_validation(Self, DataValidation) -> Result[Unit, ModelError]
+pub fn Sheet::apply_row_edit(Self, String, RowEdit, (String, String, Int32) -> String?) -> Result[Unit, ModelError]
 pub fn Sheet::auto_filter(Self) -> AutoFilter?
 pub fn Sheet::cell_count(Self) -> Int32
 pub fn Sheet::cells(Self) -> Iter[(CellRef, Cell)]
@@ -529,11 +553,13 @@ pub struct Workbook {
 }
 pub fn Workbook::add_defined_name(Self, DefinedName) -> Result[Unit, ModelError]
 pub fn Workbook::add_sheet(Self, Sheet) -> Result[Int32, ModelError]
+pub fn Workbook::apply_row_edit(Self, String, RowEdit, (String, String, Int32) -> String?) -> Result[RowEditReport, ModelError]
 pub fn Workbook::date_system(Self) -> DateSystem
 pub fn Workbook::defined_names(Self) -> Array[DefinedName]
 pub fn Workbook::display(Self, Sheet, CellRef) -> Result[Display, NumFmtError]
 pub fn Workbook::new() -> Self
 pub fn Workbook::rename_sheet(Self, Int32, String) -> Result[Unit, ModelError]
+pub fn Workbook::row_edits(Self) -> Array[(String, RowEdit)]
 pub fn Workbook::set_date_system(Self, DateSystem) -> Unit
 pub fn Workbook::sheet(Self, String) -> Sheet?
 pub fn Workbook::sheet_at(Self, Int32) -> Sheet?
@@ -543,5 +569,6 @@ pub fn Workbook::sheets(Self) -> Array[Sheet]
 pub fn Workbook::to_1900_serial(Self, Double) -> Double
 
 // Type aliases
+pub type FormulaRewrite = (String, String, Int32) -> String?
 
 // Traits

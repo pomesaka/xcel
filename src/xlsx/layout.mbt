@@ -23,7 +23,10 @@ priv struct CellSpan {
 
 ///|
 priv struct RowSpan {
+  /// 書き戻す位置の行。行の編集を当て直すと、部品の中の行（from）と違う
   row : Int32
+  /// 部品の中の行
+  from : Int32
   span : Span
   cells : Array[CellSpan]
 }

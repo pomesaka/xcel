@@ -154,21 +154,37 @@ pub fn Calc::new(book : @core.Workbook, today~ : Int32) -> Calc {
     parsed: Map([]),
     names_parsed: Map([]),
   }
-  for sheet in book.sheets() {
-    calc.sheets[sheet.name()] = sheet
-    calc.sheet_names[sheet.name().to_lower()] = sheet.name()
-    calc.index[sheet.name()] = { by_col: Map([]), wide: [], }
-    calc.dynamic_index[sheet.name()] = { by_col: Map([]), wide: [], }
+  calc.build()
+  calc
+}
+
+///|
+/// ブックの式を読み、依存の逆引きを作り直す。今の持ち物は捨てる。
+fn Calc::build(self : Calc) -> Unit {
+  self.formulas.clear()
+  self.skipped.clear()
+  self.index.clear()
+  self.dynamic_index.clear()
+  self.sheets.clear()
+  self.sheet_names.clear()
+  self.extents.clear()
+  self.arrays.clear()
+  self.parsed.clear()
+  self.names_parsed.clear()
+  for sheet in self.book.sheets() {
+    self.sheets[sheet.name()] = sheet
+    self.sheet_names[sheet.name().to_lower()] = sheet.name()
+    self.index[sheet.name()] = { by_col: Map([]), wide: [], }
+    self.dynamic_index[sheet.name()] = { by_col: Map([]), wide: [], }
   }
-  for sheet in book.sheets() {
+  for sheet in self.book.sheets() {
     for entry in sheet.cells() {
       let (at, cell) = entry
       if cell.formula is Some(f) {
-        calc.register({ sheet: sheet.name(), at, }, f)
+        self.register({ sheet: sheet.name(), at, }, f)
       }
     }
   }
-  calc
 }
 
 ///|
@@ -541,6 +557,17 @@ pub fn Calc::set_cell(
   if cell.formula is Some(f) {
     self.register(key, f)
   }
+  Ok(self.recalc_from([key], cleared))
+}
+
+///|
+/// seeds の式と、seeds と changed_values（式でなく値が変わったセル）の下流を計算し直す。
+/// 揮発性の関数と、評価で決まる参照をまだ覚えていない式も計算する。
+fn Calc::recalc_from(
+  self : Calc,
+  seeds : Array[CellKey],
+  changed_values : Array[CellKey],
+) -> Report {
   let dirty : @hashset.HashSet[CellKey] = @hashset.HashSet([])
   // 下流にある計算できない式。値は変えないので、その先の計算できる式は計算し直さない（後でたどるだけ）
   let stale : @hashset.HashSet[CellKey] = @hashset.HashSet([])
@@ -555,7 +582,9 @@ pub fn Calc::set_cell(
       stale.insert(k)
     }
   }
-  mark(key)
+  for k in seeds {
+    mark(k)
+  }
   for entry in self.formulas {
     if entry.1.is_volatile || entry.1.dynamic is Unevaluated {
       mark(entry.0)
@@ -567,8 +596,10 @@ pub fn Calc::set_cell(
     }
   }
   // 値を読む式は、書いたセルが式でなくても下流になる
-  self.dependents_of(key, mark)
-  for k in cleared {
+  for k in seeds {
+    self.dependents_of(k, mark)
+  }
+  for k in changed_values {
     self.dependents_of(k, mark)
   }
   while queue.pop() is Some(k) {
@@ -592,7 +623,7 @@ pub fn Calc::set_cell(
       }
     })
   }
-  Ok(self.run(dirty, stale.iter().collect()))
+  self.run(dirty, stale.iter().collect())
 }
 
 ///|
@@ -932,4 +963,39 @@ fn Calc::number_format(
     None => 0
   }
   self.book.styles.num_fmt_of(style)
+}
+
+///|
+/// 行の挿入か削除（@core.RowEdit）を当て、依存を作り直し、要る式だけを計算し直す。
+/// 計算し直すのは、参照がずれて綴りの変わった式と、位置で値の変わる式（ROW() のような）が動いたものと、
+/// それらの下流。ほかの式は保存された値を残す（requirements の「開いたときは保存された値を信じる」と同じ理由）。
+pub fn Calc::edit_rows(
+  self : Calc,
+  sheet : String,
+  edit : @core.RowEdit,
+) -> Result[Report, CalcError] {
+  guard self.canonical(sheet) is Some(name) else { return Err(NoSheet(sheet)) }
+  let done = self.book.apply_row_edit(
+    name,
+    edit,
+    @formula.row_edit_rewrite(name, edit),
+  )
+  let edited = match done {
+    Ok(r) => r
+    Err(e) => return Err(Model(e))
+  }
+  self.build()
+  let seeds : Array[CellKey] = edited.rewritten.map(p => { sheet: p.0, at: p.1 })
+  for p in edited.moved {
+    let key = { sheet: p.0, at: p.1 }
+    if self.formulas.get(key) is Some(f) && f.expr.depends_on_position() {
+      seeds.push(key)
+    }
+  }
+  Ok(
+    self.recalc_from(
+      seeds,
+      edited.shifted.map(p => { sheet: p.0, at: p.1 }),
+    ),
+  )
 }
