@@ -148,10 +148,12 @@ pub const FLAG_NUMBER : Int32 = 16
 
 ///|
 /// range の中のセルを、画面が描く形にする。
-/// 戻りは {"cells": [[行, 列, 表示の文字, 塗り, 文字の色, flags], ...]}。行、列の順。
+/// 戻りは {"cells": [[行, 列, 表示の文字, 塗り, 文字の色, flags], ...], "borders": [border_json, ...]}。cells は行、列の順。
 /// - 塗りと文字の色は #RRGGBB か null（null は塗り無し、文字は既定の色）
 /// - flags は FLAG_BOLD、FLAG_ITALIC、揃え（FLAG_ALIGN_SHIFT から 2 ビット）、FLAG_NUMBER の和
-/// - 罫線のあるセルだけ、7 つ目に border_json の形を足す
+/// - 罫線のあるセルだけ、7 つ目に borders の位置を足す。borders は塊の中の罫線を、書式の表の番号ごとに、初めて出た順に 1 回ずつ持つ
+///   WHY 罫線をセルごとに書かない: 実際のブックで、塊の JSON の 6 割がセルごとに同じ罫線を繰り返した形だった
+///   （左上の塊で 164KB のうち 101KB、異なる罫線は 15 個。2026-12-06）
 /// - cf を渡すと、条件付き書式が当てる塗り、太字、斜体、文字の色を、セルの書式より優先して重ねる
 /// 文字も塗りも罫線も無いセルは入れない。
 pub fn grid_chunk(
@@ -163,6 +165,9 @@ pub fn grid_chunk(
 ) -> Json {
   let st = wb.styles
   let cells : Array[Json] = []
+  // 塊で送る罫線の表と、書式の表の罫線の番号（border_id）から表の位置
+  let borders : Array[Json] = []
+  let border_pos : Map[Int32, Int32] = Map([])
   for row in range.start.row..<=range.end.row {
     for col in range.start.col..<=range.end.col {
       let at : @core.CellRef = { row, col, }
@@ -267,12 +272,22 @@ pub fn grid_chunk(
       ]
       // 罫線の無いセルは 6 つで終える（塊の大きさを増やさない）
       if has_border {
-        item.push(border_json(border, colors))
+        // 罫線があるのは、書式の表にある xf の border_id を引けたときだけ
+        let id = st.cell_formats[style].border_id
+        let i = match border_pos.get(id) {
+          Some(i) => i
+          None => {
+            borders.push(border_json(border, colors))
+            border_pos.set(id, borders.length() - 1)
+            borders.length() - 1
+          }
+        }
+        item.push(Json::number(i.to_double()))
       }
       cells.push(Json::array(item))
     }
   }
-  { "cells": Json::array(cells) }
+  { "cells": Json::array(cells), "borders": Json::array(borders) }
 }
 
 ///|

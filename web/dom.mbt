@@ -91,14 +91,16 @@ extern "js" fn fetch_text(
   #|}
 
 ///|
+/// SSE をつなぎ、names の名前の event ごとに on_event(名前, data) を呼ぶ。
 extern "js" fn listen_events(
   url : String,
-  on_change : (String) -> Unit,
+  names : Array[String],
+  on_event : (String, String) -> Unit,
   on_state : (Bool) -> Unit,
 ) -> Unit =
-  #|(url, on_change, on_state) => {
+  #|(url, names, on_event, on_state) => {
   #|  const es = new EventSource(url);
-  #|  es.addEventListener("change", (e) => on_change(e.data));
+  #|  for (const n of names) es.addEventListener(n, (e) => on_event(n, e.data));
   #|  es.addEventListener("open", () => on_state(true));
   #|  es.addEventListener("error", () => on_state(false));
   #|}

@@ -1,5 +1,6 @@
 import {
   "moonbitlang/core/archive/zip",
+  "moonbitlang/core/buffer",
   "moonbitlang/core/cmp",
   "moonbitlang/core/encoding/utf8",
   "moonbitlang/core/string",
@@ -17,3 +18,7 @@ import {
   "pomesaka/xcel/src/calc",
   "pomesaka/xcel/src/testbook",
 } for "test"
+
+import {
+  "moonbitlang/core/random",
+} for "wbtest"

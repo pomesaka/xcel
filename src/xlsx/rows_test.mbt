@@ -1,0 +1,472 @@
+///|
+/// 行の編集の書き戻しのテスト用のブック。シート S と T。
+/// S: A1:A3 は 1..3、B1:B3 は B1 を基準にした共有の式 `A1*2`、C5 は `SUM(A1:A3)`、行 6 は高さ 30 で A6 は書式 1。
+///    結合 A8:B9、条件付き書式 A1:A3（`A1>1`）、入力規則 C1:C4（`$A$1:$A$3`）、オートフィルター A1:C6、
+///    固定 2 行、ハイパーリンク A2
+/// T: A1 は `S!A3+1`、B1 は 5
+/// 名前 top は `S!$A$3`
+fn rows_parts(
+  s_after~ : String = "",
+  t_after~ : String = "",
+) -> Array[(String, String)] {
+  let parts = @testbook.minimal_parts(
+    styles="<fonts count=\"1\"><font/></fonts><fills count=\"1\"><fill/></fills>" +
+      "<cellXfs count=\"2\"><xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\"/><xf numFmtId=\"14\" fontId=\"0\" fillId=\"0\"/></cellXfs>",
+  )
+  let ns = "xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\""
+  let s = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\r\n" +
+    "<worksheet \{ns}><dimension ref=\"A1:C9\"/>" +
+    "<sheetViews><sheetView workbookViewId=\"0\"><pane ySplit=\"2\" topLeftCell=\"A3\" activePane=\"bottomLeft\" state=\"frozen\"/></sheetView></sheetViews>" +
+    "<sheetData>" +
+    "<row r=\"1\" spans=\"1:3\"><c r=\"A1\"><v>1</v></c><c r=\"B1\"><f t=\"shared\" ref=\"B1:B3\" si=\"0\">A1*2</f><v>2</v></c></row>" +
+    "<row r=\"2\"><c r=\"A2\"><v>2</v></c><c r=\"B2\"><f t=\"shared\" si=\"0\"/><v>4</v></c></row>" +
+    "<row r=\"3\"><c r=\"A3\"><v>3</v></c><c r=\"B3\"><f t=\"shared\" si=\"0\"/><v>6</v></c></row>" +
+    "<row r=\"5\"><c r=\"C5\"><f>SUM(A1:A3)</f><v>6</v></c></row>" +
+    "<row r=\"6\" ht=\"30\" customHeight=\"1\"><c r=\"A6\" s=\"1\"><v>6</v></c></row>" +
+    "<row r=\"8\"><c r=\"A8\"><v>8</v></c></row>" +
+    "</sheetData>" +
+    "<autoFilter ref=\"A1:C6\"/>" +
+    "<mergeCells count=\"1\"><mergeCell ref=\"A8:B9\"/></mergeCells>" +
+    "<conditionalFormatting sqref=\"A1:A3\"><cfRule type=\"expression\" priority=\"1\"><formula>A1&gt;1</formula></cfRule></conditionalFormatting>" +
+    "<dataValidations count=\"1\"><dataValidation type=\"list\" sqref=\"C1:C4\"><formula1>$A$1:$A$3</formula1></dataValidation></dataValidations>" +
+    "<hyperlinks><hyperlink ref=\"A2\" location=\"T!A1\"/></hyperlinks>" +
+    s_after +
+    "</worksheet>"
+  let t = @testbook.sheet_xml(
+    "<row r=\"1\"><c r=\"A1\"><f>S!A3+1</f><v>4</v></c><c r=\"B1\"><v>5</v></c></row>",
+    after=t_after,
+  )
+  let parts = @testbook.with_part(parts, "xl/worksheets/sheet1.xml", Some(s))
+  let parts = @testbook.with_part(parts, "xl/worksheets/sheet2.xml", Some(t))
+  let parts = @testbook.with_part(
+    parts,
+    "xl/workbook.xml",
+    Some(
+      @testbook.workbook_xml(
+        "<sheets><sheet name=\"S\" sheetId=\"1\" r:id=\"rId1\"/><sheet name=\"T\" sheetId=\"2\" r:id=\"rId2\"/></sheets>" +
+        "<definedNames><definedName name=\"top\">S!$A$3</definedName></definedNames>",
+      ),
+    ),
+  )
+  let rels = part_of(parts, "xl/_rels/workbook.xml.rels").replace(
+    old="</Relationships>",
+    new="<Relationship Id=\"rId2\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet\" Target=\"worksheets/sheet2.xml\"/></Relationships>",
+  )
+  @testbook.with_part(parts, "xl/_rels/workbook.xml.rels", Some(rels))
+}
+
+///|
+/// 行の編集を当てて保存し、(保存した部品, 開き直したブック, 当てたブック) を返す。
+fn row_edited(
+  edits : Array[(String, @core.RowEdit)],
+  parts? : Array[(String, String)],
+) -> (Map[String, String], @xlsx.Book, @xlsx.Book) raise {
+  let book = @xlsx.Book::open(@testbook.build(parts.unwrap_or(rows_parts())))
+  let calc = @calc.Calc::new(book.workbook, today=0)
+  for e in edits {
+    calc.edit_rows(e.0, e.1).unwrap() |> ignore
+  }
+  let out = book.save()
+  (unzip(out), @xlsx.Book::open(out), book)
+}
+
+///|
+/// 比べるためのモデルの写し（セル、行の情報、結合、規則、固定、オートフィルター、名前）。
+fn model_view(
+  book : @core.Workbook,
+) -> (
+  Array[(String, @core.CellRef, @core.Cell)],
+  Array[(String, Int32, @core.RowInfo)],
+  Array[(String, Array[@core.Range])],
+  Array[(String, Array[@core.ConditionalFormat])],
+  Array[(String, Array[@core.DataValidation])],
+  Array[(String, @core.Freeze?, @core.AutoFilter?)],
+  Array[@core.DefinedName],
+) {
+  let cells = []
+  let rows = []
+  let merges = []
+  let cfs = []
+  let dvs = []
+  let views = []
+  for s in book.sheets() {
+    let n = s.name()
+    for p in s.cells() {
+      cells.push((n, p.0, p.1))
+    }
+    for p in s.rows_with_info() {
+      rows.push((n, p.0, p.1))
+    }
+    merges.push((n, s.merges()))
+    cfs.push((n, s.conditional_formats()))
+    dvs.push((n, s.validations()))
+    views.push((n, s.freeze(), s.auto_filter()))
+  }
+  (cells, rows, merges, cfs, dvs, views, book.defined_names())
+}
+
+///|
+test "行の編集を保存すると、部品の行、セル、範囲、式、名前を書き直し、読み直すと今のモデルと同じ" {
+  let (out, reopened, book) = row_edited([("S", Insert(at=1, count=1))])
+  let s = out.get("xl/worksheets/sheet1.xml").unwrap()
+  // (含む文字, 含むか)
+  let cases : Array[(String, Bool)] = [
+    ("<dimension ref=\"A1:C9\"/>", true),
+    ("<row r=\"3\"><c r=\"A3\"><v>2</v></c>", true),
+    (
+      "<row r=\"7\" ht=\"30\" customHeight=\"1\"><c r=\"A7\" s=\"1\"><v>6</v></c></row>",
+      true,
+    ),
+    ("<c r=\"C6\"><f>SUM(A1:A4)</f>", true),
+    // 組の途中に入れたので、組は展開する
+    ("<f t=\"shared\"", false),
+    ("<c r=\"B3\"><f>A3*2</f>", true),
+    ("<c r=\"B4\"><f>A4*2</f>", true),
+    ("<autoFilter ref=\"A1:C7\"/>", true),
+    ("<mergeCells count=\"1\"><mergeCell ref=\"A9:B10\"/></mergeCells>", true),
+    ("<conditionalFormatting sqref=\"A1:A4\">", true),
+    ("<formula>A1&gt;1</formula>", true),
+    (
+      "<dataValidation type=\"list\" sqref=\"C1:C5\"><formula1>$A$1:$A$4</formula1>",
+      true,
+    ),
+    ("ySplit=\"3\" topLeftCell=\"A4\"", true),
+    ("<hyperlink ref=\"A3\" location=\"T!A1\"/>", true),
+  ]
+  for c in cases {
+    assert_eq(s.contains(c.0), c.1, msg=c.0)
+  }
+  assert_true(
+    out.get("xl/worksheets/sheet2.xml").unwrap().contains("<f>S!A4+1</f>"),
+  )
+  // ユーザー設定のビューのオートフィルターもずらす
+  let (views, _, _) = row_edited(
+    [("S", Insert(at=1, count=1))],
+    parts=rows_parts(
+      s_after="<customSheetViews><customSheetView guid=\"{0}\"><autoFilter ref=\"A1:C6\"/></customSheetView></customSheetViews>",
+    ),
+  )
+  assert_true(
+    views
+    .get("xl/worksheets/sheet1.xml")
+    .unwrap()
+    .contains("<customSheetView guid=\"{0}\"><autoFilter ref=\"A1:C7\"/>"),
+  )
+  assert_true(
+    out
+    .get("xl/workbook.xml")
+    .unwrap()
+    .contains("<definedName name=\"top\">S!$A$4</definedName>"),
+  )
+  assert_eq(model_view(reopened.workbook), model_view(book.workbook))
+}
+
+///|
+test "共有の式の組は、全部が同じだけ動き、ずらした式と合えば保ち、合わなければ展開する" {
+  // (編集, 含む文字)
+  let cases : Array[(@core.RowEdit, Array[String])] = [
+    // 組の上に入れる: 基準の式と ref を書き直し、ほかのセルは si だけのまま
+    (
+      Insert(at=0, count=1),
+      [
+        "<c r=\"B2\"><f t=\"shared\" ref=\"B2:B4\" si=\"0\">A2*2</f>", "<c r=\"B3\"><f t=\"shared\" si=\"0\"/>",
+      ],
+    ),
+    // 組より下を消す: 組はそのまま
+    (
+      Delete(at=6, count=1),
+      ["<c r=\"B1\"><f t=\"shared\" ref=\"B1:B3\" si=\"0\">A1*2</f>"],
+    ),
+    // 基準の行を消す: 展開する
+    (
+      Delete(at=0, count=1),
+      ["<c r=\"B1\"><f>A1*2</f>", "<c r=\"B2\"><f>A2*2</f>"],
+    ),
+    // 組の途中を消す: 読む先が消えたセルは無いが、全部が同じだけ動かないので展開する
+    (
+      Delete(at=1, count=1),
+      ["<c r=\"B1\"><f>A1*2</f>", "<c r=\"B2\"><f>A2*2</f>"],
+    ),
+  ]
+  for c in cases {
+    let (out, reopened, book) = row_edited([("S", c.0)])
+    let s = out.get("xl/worksheets/sheet1.xml").unwrap()
+    for want in c.1 {
+      assert_true(s.contains(want), msg=want)
+    }
+    assert_eq(model_view(reopened.workbook), model_view(book.workbook))
+  }
+}
+
+///|
+test "読む先が組の中で違うだけ動く共有の式は、セルが動かなくても展開する" {
+  // A2:A4 の組が B4..B6 を読み、行 5（0 から数えて 4）の前に入れる。A2 は B4 のまま、A3 は B6、A4 は B7
+  let sheet = @testbook.sheet_xml(
+    "<row r=\"2\"><c r=\"A2\"><f t=\"shared\" ref=\"A2:A4\" si=\"0\">B4</f><v>0</v></c></row>" +
+    "<row r=\"3\"><c r=\"A3\"><f t=\"shared\" si=\"0\"/><v>0</v></c></row>" +
+    "<row r=\"4\"><c r=\"A4\"><f t=\"shared\" si=\"0\"/><v>0</v></c></row>",
+  )
+  let parts = @testbook.with_part(
+    @testbook.minimal_parts(),
+    "xl/worksheets/sheet1.xml",
+    Some(sheet),
+  )
+  let (out, reopened, book) = row_edited([("S", Insert(at=4, count=1))], parts~)
+  let s = out.get("xl/worksheets/sheet1.xml").unwrap()
+  assert_true(!s.contains("t=\"shared\""))
+  assert_true(s.contains("<c r=\"A3\"><f>B6</f>"))
+  assert_eq(model_view(reopened.workbook), model_view(book.workbook))
+}
+
+///|
+test "ずらせない部品のある行を動かすシートは、編集の前の確かめと保存で断る。動かさないシートにあれば断らない" {
+  // (S に足す部品, T に足す部品, 断るか)
+  let cases : Array[(String, String, Bool)] = [
+    (
+      "<tableParts count=\"1\"><tablePart r:id=\"rId9\"/></tableParts>", "", true,
+    ),
+    ("<legacyDrawing r:id=\"rId9\"/>", "", true),
+    ("<drawing r:id=\"rId9\"/>", "", true),
+    ("<rowBreaks count=\"1\"><brk id=\"3\"/></rowBreaks>", "", true),
+    (
+      "<ignoredErrors><ignoredError sqref=\"A1\" numberStoredAsText=\"1\"/></ignoredErrors>",
+      "", true,
+    ),
+    (
+      "<extLst><ext uri=\"x\"><x14:conditionalFormattings xmlns:x14=\"y\"><x14:conditionalFormatting><xm:sqref xmlns:xm=\"z\">A1</xm:sqref></x14:conditionalFormatting></x14:conditionalFormattings></ext></extLst>",
+      "", true,
+    ),
+    (
+      "<conditionalFormatting sqref=\"D1:D3\"><cfRule type=\"colorScale\" priority=\"2\"><colorScale><cfvo type=\"formula\" val=\"$A$1\"/><cfvo type=\"max\"/><color rgb=\"FF000000\"/><color rgb=\"FFFFFFFF\"/></colorScale></cfRule></conditionalFormatting>",
+      "", true,
+    ),
+    (
+      "", "<tableParts count=\"1\"><tablePart r:id=\"rId9\"/></tableParts>", false,
+    ),
+    (
+      "<customSheetViews><customSheetView guid=\"{0}\"><selection activeCell=\"A5\" sqref=\"A5\"/><autoFilter ref=\"A1:C6\"/></customSheetView></customSheetViews>",
+      "", false,
+    ),
+    (
+      "<customSheetViews><customSheetView guid=\"{0}\"><rowBreaks count=\"1\"><brk id=\"3\"/></rowBreaks></customSheetView></customSheetViews>",
+      "", true,
+    ),
+  ]
+  for c in cases {
+    let parts = rows_parts(s_after=c.0, t_after=c.1)
+    let book = @xlsx.Book::open(@testbook.build(parts))
+    let checked = (Ok(book.check_row_edit("S", Insert(at=0, count=1))) catch {
+        @xlsx.XlsxError(_) => Err(())
+        e => raise e
+      })
+      is Err(_)
+    assert_eq(checked, c.2, msg="check " + c.0 + c.1)
+    let refused = (Ok(row_edited([("S", Insert(at=0, count=1))], parts~)) catch {
+        @xlsx.XlsxError(_) => Err(())
+        e => raise e
+      })
+      is Err(_)
+    assert_eq(refused, c.2, msg="save " + c.0 + c.1)
+  }
+}
+
+///|
+test "データテーブルと、シートを指すシートの外の部品と、固定した行を全部消す編集は、編集の前に断る" {
+  // データテーブルのあるシート
+  let data_table = @testbook.sheet_xml(
+    "<row r=\"1\"><c r=\"A1\"><f t=\"dataTable\" ref=\"A1:A2\" dt2D=\"0\" dtr=\"0\" r1=\"B1\"/><v>1</v></c></row>",
+  )
+  let dt_parts = @testbook.with_part(
+    @testbook.minimal_parts(),
+    "xl/worksheets/sheet1.xml",
+    Some(data_table),
+  )
+  // (部品, シート, 編集, 断るか)
+  let cases : Array[(Array[(String, String)], String, @core.RowEdit, Bool)] = [
+    (dt_parts, "S", Insert(at=5, count=1), true),
+    // 表の計算列が S を指す。名前が S で始まるだけのシート（Sx）なら断らない
+    (
+      @testbook.with_part(
+        rows_parts(),
+        "xl/tables/table1.xml",
+        Some(
+          "<table><tableColumns><tableColumn><calculatedColumnFormula>S!A1*2</calculatedColumnFormula></tableColumn></tableColumns></table>",
+        ),
+      ),
+      "S",
+      Insert(at=0, count=1),
+      true,
+    ),
+    (
+      @testbook.with_part(
+        rows_parts(),
+        "xl/tables/table1.xml",
+        Some(
+          "<table><calculatedColumnFormula>Sx!A1</calculatedColumnFormula></table>",
+        ),
+      ),
+      "S",
+      Insert(at=0, count=1),
+      false,
+    ),
+    (
+      @testbook.with_part(
+        rows_parts(),
+        "xl/charts/chart1.xml",
+        Some("<c:f>&apos;S&apos;!$A$1:$A$3</c:f>"),
+      ),
+      "S",
+      Insert(at=0, count=1),
+      true,
+    ),
+    // 固定した 2 行を全部消す
+    (rows_parts(), "S", Delete(at=0, count=2), true),
+    (rows_parts(), "S", Delete(at=1, count=2), false),
+  ]
+  for i, c in cases {
+    let book = @xlsx.Book::open(@testbook.build(c.0))
+    let refused = (Ok(book.check_row_edit(c.1, c.2)) catch {
+        @xlsx.XlsxError(_) => Err(())
+        e => raise e
+      })
+      is Err(_)
+    assert_eq(refused, c.3, msg="case \{i}")
+  }
+}
+
+///|
+test "書式を持つ行が多いシートの上に入れても、行を足す編集と行の書き直しの順が崩れない" {
+  // 40 行、どの行も高さと書式のセルを持つ。行 1 の前に入れると、写した行 2 と、元の行 2 の書き直しが同じ位置から始まる
+  let rows = StringBuilder()
+  for r in 1..<=40 {
+    rows.write_string(
+      "<row r=\"\{r}\" ht=\"20\" customHeight=\"1\"><c r=\"A\{r}\" s=\"1\"><v>\{r}</v></c></row>",
+    )
+  }
+  let parts = @testbook.with_part(
+    @testbook.minimal_parts(
+      styles="<fonts count=\"1\"><font/></fonts><fills count=\"1\"><fill/></fills>" +
+        "<cellXfs count=\"2\"><xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\"/><xf numFmtId=\"14\" fontId=\"0\" fillId=\"0\"/></cellXfs>",
+    ),
+    "xl/worksheets/sheet1.xml",
+    Some(@testbook.sheet_xml(rows.to_string())),
+  )
+  let (_, reopened, book) = row_edited([("S", Insert(at=1, count=1))], parts~)
+  assert_eq(model_view(reopened.workbook), model_view(book.workbook))
+  assert_eq(
+    reopened.workbook.sheet("S").unwrap().row_info(1).bind(i => i.height),
+    Some(20.0),
+  )
+}
+
+///|
+test "編集を重ねたら、開いたときの部品に順に当て直す" {
+  let (out, reopened, book) = row_edited([
+    ("S", Insert(at=2, count=3)),
+    ("S", Delete(at=0, count=1)),
+  ])
+  let s = out.get("xl/worksheets/sheet1.xml").unwrap()
+  assert_true(s.contains("<row r=\"1\"><c r=\"A1\"><v>2</v></c>"))
+  assert_true(s.contains("<row r=\"5\"><c r=\"A5\"><v>3</v></c>"))
+  assert_eq(model_view(reopened.workbook), model_view(book.workbook))
+}
+
+///|
+test "どの部品にも触れない行の編集は、元と同じバイト列で保存する" {
+  let bytes = @testbook.build(rows_parts())
+  let book = @xlsx.Book::open(bytes)
+  @calc.Calc::new(book.workbook, today=0)
+  .edit_rows("S", Insert(at=100, count=2))
+  .unwrap()
+  |> ignore
+  assert_eq(book.save(), bytes)
+}
+
+///|
+test "乱数の行の編集を保存して読み直すと、今のモデルと同じ" {
+  let rng = @random.Rand::chacha8(seed=b"xcel-xlsx-row-edits-roundtrip-32")
+  let mut saved = 0
+  for _ in 0..<50 {
+    let book = @xlsx.Book::open(@testbook.build(rows_parts()))
+    let calc = @calc.Calc::new(book.workbook, today=0)
+    for _ in 0..<(1 + rng.int(limit=3)) {
+      let sheet = if rng.int(limit=4) == 0 { "T" } else { "S" }
+      let at = rng.int(limit=10)
+      let count = 1 + rng.int(limit=2)
+      let edit : @core.RowEdit = if rng.boolean() {
+        Insert(at~, count~)
+      } else {
+        Delete(at~, count~)
+      }
+      calc.edit_rows(sheet, edit).unwrap() |> ignore
+    }
+    // 固定した行を全部消した編集だけは、保存を断る（rows.mbt の freeze_views）
+    let frozen = book.workbook.sheet("S").unwrap().freeze()
+    match (Ok(book.save()) catch { e => Err(e) }) {
+      Ok(out) => {
+        saved += 1
+        assert_eq(
+          model_view(@xlsx.Book::open(out).workbook),
+          model_view(book.workbook),
+        )
+      }
+      Err(e) => assert_true(frozen is None, msg="\{e}")
+    }
+  }
+  assert_true(saved > 30)
+}
+
+///|
+test "アンカーの無い図だけを持つシートは、行を動かして保存できる。アンカーがあるか図が見つからなければ断る" {
+  let ns = "xmlns:xdr=\"http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing\""
+  let empty = "<xdr:wsDr \{ns}/>"
+  let anchored = "<xdr:wsDr \{ns}><xdr:twoCellAnchor><xdr:from><xdr:row>3</xdr:row></xdr:from></xdr:twoCellAnchor></xdr:wsDr>"
+  let rels = "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"rId9\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/drawing\" Target=\"../drawings/drawing1.xml\"/></Relationships>"
+  // (図の部品, 関係を置くか, 断るか)
+  let cases : Array[(String, Bool, Bool)] = [
+    (empty, true, false),
+    (anchored, true, true),
+    (empty, false, true),
+  ]
+  for i, c in cases {
+    let parts = rows_parts(s_after="<drawing r:id=\"rId9\"/>")
+    let parts = @testbook.with_part(
+      parts,
+      "xl/drawings/drawing1.xml",
+      Some(c.0),
+    )
+    let parts = if c.1 {
+      @testbook.with_part(
+        parts,
+        "xl/worksheets/_rels/sheet1.xml.rels",
+        Some(rels),
+      )
+    } else {
+      parts
+    }
+    let book = @xlsx.Book::open(@testbook.build(parts))
+    let checked = (Ok(book.check_row_edit("S", Insert(at=0, count=1))) catch {
+        @xlsx.XlsxError(_) => Err(())
+        e => raise e
+      })
+      is Err(_)
+    assert_eq(checked, c.2, msg="check \{i}")
+    match
+      (Ok(row_edited([("S", Insert(at=0, count=1))], parts~)) catch {
+        @xlsx.XlsxError(_) => Err(())
+        e => raise e
+      }) {
+      Ok((out, reopened, edited)) => {
+        assert_eq(c.2, false, msg="save \{i}")
+        assert_true(
+          out
+          .get("xl/worksheets/sheet1.xml")
+          .unwrap()
+          .contains("<drawing r:id=\"rId9\"/>"),
+        )
+        assert_eq(model_view(reopened.workbook), model_view(edited.workbook))
+      }
+      Err(_) => assert_eq(c.2, true, msg="save \{i}")
+    }
+  }
+}

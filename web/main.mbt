@@ -333,6 +333,11 @@ fn SheetView::put_chunk(
       None => ()
     }
   }
+  // 塊の罫線の表。セルの 7 つ目はこの表の位置で、同じ罫線のセルは同じ Sides を指す
+  let borders : Array[Sides?] = match field(j, "borders") {
+    Some(Array(list)) => list.map(parse_sides)
+    _ => []
+  }
   match field(j, "cells") {
     Some(Array(list)) =>
       for x in list {
@@ -352,7 +357,10 @@ fn SheetView::put_chunk(
           fill: str(Some(a[3])),
           color: str(Some(a[4])),
           flags: num(Some(a[5])).to_int(),
-          borders: a.get(6).bind(parse_sides),
+          borders: match a.get(6) {
+            Some(Number(i, ..)) => borders.get(i.to_int()).bind(x => x)
+            _ => None
+          },
           width: -1.0,
         })
       }
@@ -1092,9 +1100,14 @@ fn main {
     )
     listen_events(
       "/api/events?k=" + app.token,
-      fn(data) {
+      ["change", "rows"],
+      fn(name, data) {
         let j = @json.parse(data) catch { _ => Json::null() }
         note_version(app, j)
+        if name == "rows" {
+          on_rows(app, j)
+          return
+        }
         if !app.editing {
           load_input(app)
         }
@@ -1131,6 +1144,41 @@ fn main {
     }
     open_sheet(app, start)
   })
+}
+
+///|
+/// ほかから行を挿入か削除した（event: rows）。開いているシートなら、形と塊を取り直し、
+/// 選んだセルと元に戻すの履歴の番地をずらす。どのシートでも、コメントの範囲はサーバーがずらすので読み直す。
+/// 塊は refetch_chunks でなく形から取り直す（ずれた行のセルが、届くまで古い位置に残らないように）。
+fn on_rows(app : App, j : Json) -> Unit {
+  guard field(j, "sheet") is Some(String(sheet)) &&
+    field(j, "edit") is Some(e) &&
+    @view.parse_row_edit(e) is Ok(edit) else {
+    refetch_chunks(app)
+    return
+  }
+  app.history.shift_rows(sheet, edit)
+  match app.sheet {
+    Some(sv) if sv.name == sheet => {
+      let rows = sv.rows.count() +
+        (match edit {
+          Insert(count~, ..) => count
+          Delete(count~, ..) => -count
+        })
+      // 編集中のセルの行が消えたら、書く先が無いので編集をやめる。残れば、ずれた先のセルに書く
+      if app.editing && edit.row(app.sel_r) is None {
+        end_edit(app)
+      }
+      app.sel_r = shift_selected_row(edit, app.sel_r, rows)
+      app.end_r = shift_selected_row(edit, app.end_r, rows)
+      if !app.editing {
+        set_address(range_address(sv.merges, app.range(sv)))
+        load_input(app)
+      }
+      reload_layout(app, sheet)
+    }
+    _ => ()
+  }
 }
 
 ///|

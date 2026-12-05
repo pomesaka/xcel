@@ -202,3 +202,78 @@ test "selection_range: 2 つの角の長方形を、重なる結合の全体ま�
     assert_eq(range_address(merges, m), c.3, msg="case \{i}")
   }
 }
+
+///|
+fn step_at(sheet : String, rows : Array[Int32]) -> Step {
+  {
+    sheet,
+    written: rows.map(r => {
+      at: { row: r, col: 0, },
+      before: Value(Empty),
+      after: Value(Empty),
+      style_before: None,
+    }),
+  }
+}
+
+///|
+fn step_rows(list : Array[Step]) -> Array[(String, Array[Int32])] {
+  list.map(s => (s.sheet, s.written.map(w => w.at.row)))
+}
+
+///|
+test "History::shift_rows: 同じシートの番地をずらし、消えた行を書いた 1 歩は捨てる" {
+  // 元に戻すの列は、S の 2 行目と 3 行目、S の 4 行目、T の 3 行目を書いた 3 歩。やり直すの列は S の 1 行目
+  // (名前, 編集, 元に戻すの列の期待, やり直すの列の期待)
+  let cases : Array[
+    (
+      String,
+      @core.RowEdit,
+      Array[(String, Array[Int32])],
+      Array[(String, Array[Int32])],
+    ),
+  ] = [
+    (
+      "3 行目に 3 行足すと、3 行目から下が 3 つ下がる",
+      Insert(at=2, count=3),
+      [("S", [1, 5]), ("S", [6]), ("T", [2])],
+      [("S", [0])],
+    ),
+    (
+      "3 行目から 2 行消すと、そこを書いた 1 歩は一部でも捨てる",
+      Delete(at=2, count=2),
+      [("T", [2])],
+      [("S", [0])],
+    ),
+    (
+      "1 行目を消すと、下の行が上がり、1 行目を書いたやり直しは捨てる",
+      Delete(at=0, count=1),
+      [("S", [0, 1]), ("S", [2]), ("T", [2])],
+      [],
+    ),
+  ]
+  for c in cases {
+    let h : History = {
+      undo: [step_at("S", [1, 2]), step_at("S", [3]), step_at("T", [2])],
+      redo: [step_at("S", [0])],
+    }
+    h.shift_rows("S", c.1)
+    assert_eq(step_rows(h.undo), c.2, msg=c.0)
+    assert_eq(step_rows(h.redo), c.3, msg=c.0)
+  }
+}
+
+///|
+test "shift_selected_row: ずらし、消えたら消した所の行、シートの外なら最後の行" {
+  // (編集, 選んでいた行, 編集の後の行の数, 期待)
+  let cases : Array[(@core.RowEdit, Int32, Int32, Int32)] = [
+    (Insert(at=2, count=3), 1, 20, 1),
+    (Insert(at=2, count=3), 2, 20, 5),
+    (Delete(at=2, count=2), 5, 20, 3),
+    (Delete(at=2, count=2), 3, 20, 2),
+    (Delete(at=8, count=2), 9, 8, 7),
+  ]
+  for i, c in cases {
+    assert_eq(shift_selected_row(c.0, c.1, c.2), c.3, msg="case \{i}")
+  }
+}

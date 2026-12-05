@@ -21,15 +21,28 @@ pub fn Book::save(
   self : Book,
   full_calc_on_load~ : Bool = false,
 ) -> Bytes raise XlsxError {
-  check_unwritable(self)
+  let edits = self.workbook.row_edits()
+  let names = check_unwritable(self, edits)
   let archive = Overlay::new(self.zip)
+  if !edits.is_empty() {
+    check_outside_refs(archive, edits)
+  }
   let strings = StringTable::new(self.parts)
   let mut changed = false
+  if names != self.parts.defined_names {
+    save_defined_names(
+      archive,
+      self.parts.workbook,
+      self.parts.defined_names,
+      names,
+    )
+    changed = true
+  }
   for i, p in self.parts.sheets {
     guard p is Some(part) && self.workbook.sheet_at(i) is Some(cur) else {
       continue
     }
-    if save_sheet(archive, part, cur, self, strings) {
+    if save_sheet(archive, part, cur, self, strings, edits) {
       changed = true
     }
   }
@@ -47,8 +60,11 @@ pub fn Book::save(
 }
 
 ///|
-/// ブックの、シートの部品の外で書けない変更を断る。
-fn check_unwritable(book : Book) -> Unit raise XlsxError {
+/// ブックの、シートの部品の外で書けない変更を断る。書くべき定義された名前（開いたときの名前に行の編集を当て直したもの）を返す。
+fn check_unwritable(
+  book : Book,
+  edits : Array[(String, @core.RowEdit)],
+) -> Array[@core.DefinedName] raise XlsxError {
   let wb = book.workbook
   let part = book.parts.workbook
   guard wb.sheets().map(s => (s.name(), s.visibility())) ==
@@ -57,7 +73,19 @@ fn check_unwritable(book : Book) -> Unit raise XlsxError {
       part, "adding, removing, renaming, hiding or showing sheets is not supported",
     )
   }
-  guard wb.defined_names() == book.parts.defined_names else {
+  let mut names = book.parts.defined_names
+  let sheet_names = book.parts.sheet_names.map(p => p.0)
+  for e in edits {
+    names = model(
+      part,
+      @core.rewrite_defined_names(
+        names,
+        sheet_names,
+        @formula.row_edit_rewrite(e.0, e.1),
+      ),
+    )
+  }
+  guard wb.defined_names() == names else {
     raise fail(part, "changing defined names is not supported")
   }
   let styles = wb.styles
@@ -72,6 +100,7 @@ fn check_unwritable(book : Book) -> Unit raise XlsxError {
       raise fail("", "changing existing number formats is not supported")
     }
   }
+  names
 }
 
 ///|
@@ -98,13 +127,15 @@ fn check_sheet_unchanged(
 }
 
 ///|
-/// 1 枚のシートを書き戻す。変わったセルが無ければ部品に触れず false。
+/// 1 枚のシートを書き戻す。書き換えるものが無ければ部品に触れず false。
+/// 行の編集があれば、開いたときの部品に同じ編集を当て直してから比べる（rows.mbt）。
 fn save_sheet(
   archive : Overlay,
   part : String,
   cur : @core.Sheet,
   book : Book,
   strings : StringTable,
+  edits : Array[(String, @core.RowEdit)],
 ) -> Bool raise XlsxError {
   let layout = SheetLayout::new()
   let orig = @core.Sheet::new(cur.name())
@@ -116,12 +147,75 @@ fn save_sheet(
     book.workbook.date_system(),
     layout~,
   )
+  let moves = moves_of(edits, cur.name())
+  // セルの差分の元。行の編集があれば、行だけを動かした写し（orig は下で編集を当て直すので、同じものを使わない）
+  let base = if edits.is_empty() { orig } else { moved_copy(orig, moves) }
+  let all : Array[(Int32, Int32, String)] = []
+  if !edits.is_empty() {
+    let before : SheetBefore = {
+      merges: orig.merges(),
+      freeze: orig.freeze(),
+      auto_filter: orig.auto_filter(),
+    }
+    // orig を、当て直した後のシートにする（セルの外の比べと書き直しに使う）
+    replay(part, orig, edits)
+    all.append(
+      part_edits(
+        archive,
+        part,
+        layout.src,
+        orig,
+        before,
+        edits,
+        moves,
+        layout.prefix,
+      ),
+    )
+  }
   check_sheet_unchanged(part, orig, cur)
-  let (cells, forced) = changed_cells(orig, cur, shared)
-  if cells.is_empty() {
+  let removed = if moves.is_empty() { [] } else { move_layout(layout, moves) }
+  let plan = shared_plan(part, layout, shared, base, cur, moves)
+  let cells = changed_cells(base, cur, plan)
+  // 行の情報が変わった行（挿入した行に上の行の書式を写したもの）
+  let info_rows = cur
+    .rows_with_info()
+    .filter(p => base.row_info(p.0) != Some(p.1))
+    .map(p => p.0)
+  // 部品の中の行が実際に動いたか（編集が全部の行より下なら動かない）
+  let shifted = !removed.is_empty() ||
+    layout.rows.iter().any(rs => rs.row != rs.from)
+  if !cells.is_empty() || !info_rows.is_empty() || shifted {
+    all.append(
+      sheet_data_edits(
+        part,
+        layout,
+        base,
+        cur,
+        cells,
+        plan,
+        strings,
+        removed~,
+        info_rows~,
+        moved=shifted,
+      ),
+    )
+  }
+  if all.is_empty() {
     return false
   }
-  let text = rewrite_sheet(part, layout, orig, cur, cells, forced, strings)
+  // 始まりが同じ編集（行を足す (始まり, 始まり) と、その行の書き直し (始まり, 終わり)）の順を決めるため、
+  // 終わりも比べる。sort_by_key は安定でない
+  all.sort_by((x, y) => {
+    if x.0 != y.0 {
+      x.0.compare(y.0)
+    } else {
+      x.1.compare(y.1)
+    }
+  })
+  let text = apply_edits(layout.src, all)
+  if text == layout.src {
+    return false
+  }
   let body = @utf8.encode(text)
   let bytes = if layout.bom { b"\xEF\xBB\xBF" + body } else { body }
   archive.replace(part, bytes)
@@ -129,14 +223,13 @@ fn save_sheet(
 }
 
 ///|
-/// 元と今で違うセル（行、列の順）と、共有の式の組を展開して書くセル。
-/// 基準のセルの式が変わった組は、組のほかのセルの `<f t="shared" si>` が指す式が無くなるので、
-/// 組のセルを全部、それぞれの式で書き直す。
+/// 元と今で違うセル（行、列の順）。共有の式の組を展開するセル（plan.forced）と、
+/// 組の `<f>` を書き直すセル（plan.fixed）も、書き直すセルに入れる。
 fn changed_cells(
   orig : @core.Sheet,
   cur : @core.Sheet,
-  shared : SharedFormulas,
-) -> (Array[@core.CellRef], Map[@core.CellRef, Bool]) {
+  plan : SharedPlan,
+) -> Array[@core.CellRef] {
   let set : Map[@core.CellRef, Bool] = Map([])
   for p in cur.cells() {
     if orig.get(p.0) != Some(p.1) {
@@ -148,21 +241,11 @@ fn changed_cells(
       set.set(p.0, true)
     }
   }
-  let broken : Map[Int32, Bool] = Map([])
-  for g in shared.groups {
-    let (si, group) = g
-    let before = orig.get(group.anchor).bind(c => c.formula)
-    let after = cur.get(group.anchor).bind(c => c.formula)
-    if before != after {
-      broken.set(si, true)
-    }
+  for at, _ in plan.forced {
+    set.set(at, true)
   }
-  let forced : Map[@core.CellRef, Bool] = Map([])
-  for m in shared.members {
-    if broken.contains(m.1) {
-      forced.set(m.0, true)
-      set.set(m.0, true)
-    }
+  for at, _ in plan.fixed {
+    set.set(at, true)
   }
   let cells = set.keys().collect()
   cells.sort_by((a, b) => {
@@ -172,34 +255,57 @@ fn changed_cells(
       a.col.compare(b.col)
     }
   })
-  (cells, forced)
+  cells
 }
 
 ///|
-/// sheetData の中の、変わったセルを持つ行を書き換え、無かった行を行の番号の順の位置に足す。
+/// sheetData の中の、変わったセルを持つ行を書き換え、無かった行を行の番号の順の位置に足す編集。
 /// セルが `<dimension>` の範囲の外に出たら、範囲を広げる。
-fn rewrite_sheet(
+/// 行を動かしたとき（moved）は、消えた行（removed）を除き、動いた行の r を書き直し、行の情報だけを持つ
+/// 新しい行（info_rows）を足し、`<dimension>` を今の範囲に書き直す。
+fn sheet_data_edits(
   part : String,
   layout : SheetLayout,
   orig : @core.Sheet,
   cur : @core.Sheet,
   cells : Array[@core.CellRef],
-  forced : Map[@core.CellRef, Bool],
+  plan : SharedPlan,
   strings : StringTable,
-) -> String raise XlsxError {
+  removed~ : Array[Span],
+  info_rows~ : Array[Int32],
+  moved~ : Bool,
+) -> Array[(Int32, Int32, String)] raise XlsxError {
   guard layout.data is Some(data) else { raise fail(part, "no sheetData") }
-  // 行ごとの、変わったセルの列（小さい順）
-  let rows : Array[(Int32, Array[Int32])] = []
+  // 行ごとの、変わったセルの列（小さい順）。行の情報だけが変わった行は、列が空
+  let by_row : Map[Int32, Array[Int32]] = Map([])
   for at in cells {
-    match rows.last() {
-      Some((r, cols)) if r == at.row => cols.push(at.col)
-      _ => rows.push((at.row, [at.col]))
+    match by_row.get(at.row) {
+      Some(cols) => cols.push(at.col)
+      None => by_row[at.row] = [at.col]
     }
   }
-  let w : CellWriter = { part, layout, orig, cur, forced, strings, }
+  for r in info_rows {
+    if !by_row.contains(r) {
+      by_row[r] = []
+    }
+  }
+  let rows : Array[(Int32, Array[Int32])] = by_row
+    .iter()
+    .map(p => (p.0, p.1))
+    .collect()
+  rows.sort_by_key(p => p.0)
+  let w : CellWriter = { part, layout, orig, cur, plan, strings, }
   let edits : Array[(Int32, Int32, String)] = []
-  if dimension_edit(part, layout, cur) is Some(e) {
+  let dim = if moved {
+    dimension_reset(part, layout, cur)
+  } else {
+    dimension_edit(part, layout, cur)
+  }
+  if dim is Some(e) {
     edits.push(e)
+  }
+  for s in removed {
+    edits.push((s.start, s.end, ""))
   }
   let mut k = 0
   for rs in layout.rows {
@@ -214,6 +320,8 @@ fn rewrite_sheet(
     if k < rows.length() && rows[k].0 == rs.row {
       edits.push((rs.span.start, rs.span.end, w.row(rs, rows[k].1)))
       k += 1
+    } else if rs.row != rs.from {
+      edits.push((rs.span.start, rs.span.end, w.row(rs, [])))
     }
   }
   let tail = StringBuilder()
@@ -231,7 +339,7 @@ fn rewrite_sheet(
       }
     }
   }
-  apply_edits(layout.src, edits)
+  edits
 }
 
 ///|
@@ -334,7 +442,7 @@ priv struct CellWriter {
   layout : SheetLayout
   orig : @core.Sheet
   cur : @core.Sheet
-  forced : Map[@core.CellRef, Bool]
+  plan : SharedPlan
   strings : StringTable
 }
 
@@ -349,11 +457,16 @@ fn CellWriter::new_row(
   for col in cols {
     buf.write_string(self.cell({ row, col, }, None))
   }
-  if buf.to_string() == "" {
-    return ""
-  }
   let p = self.layout.prefix
-  "<\{p}row r=\"\{row + 1}\">" + buf.to_string() + "</\{p}row>"
+  let attrs = row_attrs(row, self.cur.row_info(row))
+  if buf.to_string() == "" {
+    return if self.cur.row_info(row) is Some(_) {
+      "<\{p}row\{attrs}/>"
+    } else {
+      ""
+    }
+  }
+  "<\{p}row\{attrs}>" + buf.to_string() + "</\{p}row>"
 }
 
 ///|
@@ -368,11 +481,19 @@ fn CellWriter::row(
   let l = self.layout
   let cells = l.row_cells(self.part, rs)
   let added = cols.iter().any(col => !cells.iter().any(c => c.at.col == col))
+  let moved = rs.row != rs.from
   let tag = l.slice(rs.span.start, rs.span.tag_end)
-  let tag = if added {
-    start_tag(self.part, tag, [("spans", None)])
-  } else {
+  let row_edits : Array[(String, String?)] = []
+  if added {
+    row_edits.push(("spans", None))
+  }
+  if moved {
+    row_edits.push(("r", Some((rs.row + 1).to_string())))
+  }
+  let tag = if row_edits.is_empty() {
     tag
+  } else {
+    start_tag(self.part, tag, row_edits)
   }
   let (open, close) = match rs.span.close {
     Some(c) => (tag, l.slice(c, rs.span.end))
@@ -392,7 +513,7 @@ fn CellWriter::row(
     if j < cols.length() && cols[j] == c.at.col {
       buf.write_string(self.cell(c.at, Some(c)))
       j += 1
-    } else if c.has_ref {
+    } else if c.has_ref && !moved {
       buf.write_string(l.slice(c.span.start, c.span.end))
     } else {
       let tag = l.slice(c.span.start, c.span.tag_end)
@@ -435,10 +556,14 @@ fn CellWriter::plan_formula(
     Some({ formula: Some(f), .. }) => Some(self.layout.slice(f.start, f.end))
     _ => None
   }
+  if self.plan.fixed.get(at) is Some(f) {
+    return KeepRaw(f)
+  }
   let orig = self.orig.get(at)
   let same_formula = orig.map(o => o.formula) == Some(cell.formula)
+  let forced = self.plan.forced
   match (raw, cell.formula) {
-    (Some(_), None) if self.forced.contains(at) =>
+    (Some(_), None) if forced.contains(at) =>
       raise fail(self.part, "cannot expand the shared formula at \{at.to_a1()}")
     (Some(raw), None) if same_formula =>
       if orig.map(o => o.value) == Some(cell.value) {
@@ -449,8 +574,7 @@ fn CellWriter::plan_formula(
           "the formula at \{at.to_a1()} (data table or shared formula) is not read, so a value cannot be written over it",
         )
       }
-    (Some(raw), Some(_)) if same_formula && !self.forced.contains(at) =>
-      KeepRaw(raw)
+    (Some(raw), Some(_)) if same_formula && !forced.contains(at) => KeepRaw(raw)
     (_, Some(f)) => Write(f)
     (_, None) => NoFormula
   }

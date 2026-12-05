@@ -264,3 +264,51 @@ fn range_address(merges : Array[Merge], m : Merge) -> String {
     address(m.r0, m.c0) + ":" + address(m.r1, m.c1)
   }
 }
+
+///|
+/// シート sheet の行の編集に合わせて、履歴の番地をずらす。ほかのシートの 1 歩はそのまま。
+/// 消えた行のセルを書いた 1 歩は、戻す先が無いので捨てる（1 歩の一部だけを戻すと、まとめて書いたものが半端に戻る）。
+fn History::shift_rows(
+  self : History,
+  sheet : String,
+  edit : @core.RowEdit,
+) -> Unit {
+  let shift = fn(list : Array[Step]) -> Array[Step] {
+    let out = []
+    for step in list {
+      if step.sheet != sheet {
+        out.push(step)
+        continue
+      }
+      let written = []
+      for w in step.written {
+        guard edit.row(w.at.row) is Some(row) else { break }
+        written.push({ ..w, at: { ..w.at, row, }, })
+      }
+      if written.length() == step.written.length() {
+        out.push({ ..step, written, })
+      }
+    }
+    out
+  }
+  let undo = shift(self.undo)
+  let redo = shift(self.redo)
+  self.undo.clear()
+  self.undo.append(undo)
+  self.redo.clear()
+  self.redo.append(redo)
+}
+
+///|
+/// 行の編集の後の、選んでいたセルの行。消えた行なら、消した所のすぐ下に来た行（Excel と同じ）にし、
+/// それがシートの外なら最後の行にする。rows は編集の後の行の数。
+fn shift_selected_row(edit : @core.RowEdit, row : Int32, rows : Int32) -> Int32 {
+  let r = match edit.row(row) {
+    Some(r) => r
+    None =>
+      match edit {
+        Delete(at~, ..) | Insert(at~, ..) => at
+      }
+  }
+  @cmp.maximum(0, @cmp.minimum(r, rows - 1))
+}

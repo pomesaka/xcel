@@ -64,6 +64,9 @@ fn[P : PartSource] read_sheet(
   guard part_bytes(archive, part) is Some(bytes) else {
     raise fail(part, "part not found")
   }
+  // FIXME: シートの部品を UTF-16 の String にしてから読むので、展開したバイト列の 2 倍を一時に取る
+  // （実際のブックの 9.6MB のシートで 19MB。開くときと、保存で読み直すとき）。@xml.Reader がバイト列を
+  // 読めれば消せるが、src/xml の大きな変更になり、待機の常駐への効きが小さいので後に回している
   let (bom, src) = @xml.decode_utf8(bytes) catch {
     e => raise fail(part, "\{e}")
   }
@@ -140,6 +143,7 @@ fn[P : PartSource] read_sheet(
               if layout is Some(l) {
                 l.rows.push({
                   row,
+                  from: row,
                   span: {
                     start: r.event_start(),
                     tag_end: r.event_end(),
@@ -390,6 +394,10 @@ fn[T] model(
     DuplicateSheetName(n) => "duplicate sheet name \{n}"
     DuplicateDefinedName(n) => "duplicate defined name \{n}"
     EmptyRanges => "empty ranges"
+    NoSheet(n) => "no sheet \{n}"
+    SplitsArray(at, r) =>
+      "the edit splits the array formula at \{at} (\{r.to_a1()})"
+    UnreadableFormula(at, f) => "cannot read the formula at \{at}: \{f}"
   }
   raise fail(part, message)
 }

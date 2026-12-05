@@ -139,3 +139,29 @@ test "border_segments: 辺の位置、外隣のセル、結合の中と非表示
     assert_eq(got, want, msg=c.0)
   }
 }
+
+///|
+test "SheetView::put_chunk: セルの 7 つ目は borders の表の位置で、無いか表の外なら罫線無し" {
+  let sv = SheetView::from_json(
+    @json.parse("{\"rows\":1,\"cols\":4,\"chunk\":[64,32]}"),
+  )
+  sv.put_chunk(
+    0,
+    0,
+    @json.parse(
+      (
+        #|{"cells":[[0,0,"",null,null,0,1],[0,1,"",null,null,0,0],[0,2,"x",null,null,0],[0,3,"",null,null,0,9]],
+        #| "borders":[[[1,0,"#000000"],null,null,null],[null,null,[3,5,"#ff0000"],null]]}
+      ),
+    ),
+  )
+  let thin : Line = { weight: 1, dash: 0, color: "#000000", }
+  let double : Line = { weight: 3, dash: 5, color: "#ff0000", }
+  let sides = fn(c : Int32) -> (Line?, Line?)? {
+    sv.cell(0, c).bind(d => d.borders).map(s => (s.top, s.bottom))
+  }
+  assert_eq(sides(0), Some((None, Some(double))))
+  assert_eq(sides(1), Some((Some(thin), None)))
+  assert_eq(sides(2), None)
+  assert_eq(sides(3), None)
+}
