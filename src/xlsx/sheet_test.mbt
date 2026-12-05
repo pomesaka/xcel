@@ -294,14 +294,43 @@ test "要素に接頭辞が付いていても、局所名で読む" {
 }
 
 ///|
-test "cm の付いた配列数式（Excel の動的配列）は、こぼれる式として読む" {
-  let book = open_sheet(
-    "<row r=\"1\"><c r=\"A1\" cm=\"1\"><f t=\"array\" ref=\"A1:A2\">_xlfn.SEQUENCE(2)</f><v>1</v></c>" +
-    "<c r=\"B1\"><f t=\"array\" ref=\"B1:B2\">ROW(B1:B2)</f><v>1</v></c></row>",
+test "cm が metadata.xml の動的配列の印を指す配列数式だけを、こぼれる式として読む" {
+  // XLRICHVALUE（別の型）を 1 番目、XLDAPR を 2 番目に置き、cm="2" だけが動的配列を指す
+  let two_types = @testbook.dynamic_metadata
+    .replace(
+      old="<metadataTypes count=\"1\">",
+      new="<metadataTypes count=\"2\"><metadataType name=\"XLRICHVALUE\" minSupportedVersion=\"120000\"/>",
+    )
+    .replace(
+      old="<cellMetadata count=\"1\"><bk><rc t=\"1\" v=\"0\"/></bk>",
+      new="<cellMetadata count=\"2\"><bk><rc t=\"1\" v=\"0\"/></bk><bk><rc t=\"2\" v=\"0\"/></bk>",
+    )
+  let not_dynamic = @testbook.dynamic_metadata.replace(
+    old="fDynamic=\"1\"",
+    new="fDynamic=\"0\"",
   )
-  let kind = (a1 : String) => {
-    cell_at(book, a1).bind(c => c.formula).map(f => f.kind)
+  let spill : @core.FormulaKind = Spill(range_("A1:A2"))
+  let array : @core.FormulaKind = Array(range_("A1:A2"))
+  // (metadata.xml, cm, A1 の種類)
+  let cases : Array[(String?, String, @core.FormulaKind)] = [
+    (Some(@testbook.dynamic_metadata), "1", spill),
+    // metadata.xml が無い、番号の項目が無い、別の型を指す、fDynamic が立っていない
+    (None, "1", array),
+    (Some(@testbook.dynamic_metadata), "2", array),
+    (Some(two_types), "1", array),
+    (Some(two_types), "2", spill),
+    (Some(not_dynamic), "1", array),
+  ]
+  for c in cases {
+    let book = open_sheet(
+      "<row r=\"1\"><c r=\"A1\" cm=\"\{c.1}\"><f t=\"array\" ref=\"A1:A2\">_xlfn.SEQUENCE(2)</f><v>1</v></c>" +
+      "<c r=\"B1\"><f t=\"array\" ref=\"B1:B2\">ROW(B1:B2)</f><v>1</v></c></row>",
+      metadata?=c.0,
+    )
+    let kind = (a1 : String) => {
+      cell_at(book, a1).bind(c => c.formula).map(f => f.kind)
+    }
+    assert_eq(kind("A1"), Some(c.2), msg="cm=\{c.1} \{c.0 is Some(_)}")
+    assert_eq(kind("B1"), Some(Array(range_("B1:B2"))))
   }
-  assert_eq(kind("A1"), Some(Spill(range_("A1:A2"))))
-  assert_eq(kind("B1"), Some(Array(range_("B1:B2"))))
 }
