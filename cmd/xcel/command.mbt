@@ -517,28 +517,8 @@ fn fill_uncached(
 ) -> Map[(Int32, @core.CellRef), Bool] {
   let filled : Map[(Int32, @core.CellRef), Bool] = Map([])
   let wb = book.workbook
-  // 値の無い式も、時計を読みそうな式も無ければ、依存のグラフを作らずに返す（多くのブックはこれで済む）。
-  // 時計を読むかは綴りで粗く見る。TODAY や NOW を含む名前やシート名で外れても、計算の手間が増えるだけで値は変わらない
-  let may_read_clock = (text : String) => {
-    let t = text.to_upper()
-    t.contains("TODAY") || t.contains("NOW")
-  }
-  let missing = wb
-    .sheets()
-    .iter()
-    .any(s => {
-      s
-      .cells()
-      .any(p => {
-        match p.1 {
-          { formula: Some(_), value: Empty, .. } => true
-          { formula: Some(f), .. } => may_read_clock(f.text)
-          _ => false
-        }
-      })
-    }) ||
-    wb.defined_names().iter().any(d => may_read_clock(d.formula))
-  if !missing {
+  // 計算する式が無ければ、依存のグラフを作らずに返す（多くのブックはこれで済む）
+  if !@calc.needs_recalc_on_open(wb) {
     return filled
   }
   for k in recalculated_with_report(book, now).1.changed {

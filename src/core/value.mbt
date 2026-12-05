@@ -9,6 +9,10 @@ pub(all) enum ErrorValue {
   Name
   Num
   NA
+  /// こぼれる式の範囲が、値か式のセルで塞がれている
+  Spill
+  /// 配列を返す関数の結果が空（FILTER で 1 行も残らないなど）
+  Calc
 }
 
 ///|
@@ -22,6 +26,8 @@ pub fn ErrorValue::to_excel(self : ErrorValue) -> String {
     Name => "#NAME?"
     Num => "#NUM!"
     NA => "#N/A"
+    Spill => "#SPILL!"
+    Calc => "#CALC!"
   }
 }
 
@@ -36,6 +42,8 @@ pub fn ErrorValue::from_excel(s : StringView) -> ErrorValue? {
     "#NAME?" => Some(Name)
     "#NUM!" => Some(Num)
     "#N/A" => Some(NA)
+    "#SPILL!" => Some(Spill)
+    "#CALC!" => Some(Calc)
     _ => None
   }
 }

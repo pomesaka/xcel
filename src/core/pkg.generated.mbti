@@ -306,6 +306,8 @@ pub(all) enum ErrorValue {
   Name
   Num
   NA
+  Spill
+  Calc
 }
 pub fn ErrorValue::from_excel(StringView) -> Self?
 pub fn ErrorValue::to_excel(Self) -> String

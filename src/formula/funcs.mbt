@@ -14,7 +14,7 @@ let implemented_functions : Array[String] = [
   "TEXT", "EDATE", "DATEDIF", "NOW", "MAXIFS", "MINIFS", "CHOOSE", "LOOKUP", "INDIRECT",
   "MEDIAN", "LARGE", "SMALL", "RANK.EQ", "PRODUCT", "SQRT", "POWER", "CEILING.MATH",
   "FLOOR.MATH", "MROUND", "PROPER", "REPT", "EXACT", "TIME", "HOUR", "MINUTE", "SECOND",
-  "DAYS", "ISEVEN", "ISODD",
+  "DAYS", "ISEVEN", "ISODD", "SEQUENCE", "UNIQUE", "FILTER", "SORT", "SORTBY",
 ]
 
 ///|
@@ -171,6 +171,11 @@ fn dispatch(name : String, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
     "SUMIFS" | "AVERAGEIFS" => fn_sumifs(name == "AVERAGEIFS", args, ctx)
     "MAXIFS" | "MINIFS" => fn_maxifs(name == "MAXIFS", args, ctx)
     "MEDIAN" => fn_median(args, ctx)
+    "SEQUENCE" => fn_sequence(args, ctx)
+    "UNIQUE" => fn_unique(args, ctx)
+    "FILTER" => fn_filter(args, ctx)
+    "SORT" => fn_sort(args, ctx)
+    "SORTBY" => fn_sortby(args, ctx)
     "LARGE" | "SMALL" => fn_large_small(name == "LARGE", args, ctx)
     "RANK.EQ" => fn_rank(args, ctx)
     "PRODUCT" => fn_product(args, ctx)
