@@ -63,7 +63,7 @@ fn unzip(bytes : Bytes) -> Map[String, String] raise {
 }
 
 ///|
-fn ref(a1 : String) -> @core.CellRef {
+fn cell_ref(a1 : String) -> @core.CellRef {
   @core.CellRef::parse(a1).unwrap()
 }
 
@@ -87,7 +87,7 @@ fn sheet_of(book : @xlsx.Book) -> @core.Sheet {
 
 ///|
 fn set(book : @xlsx.Book, a1 : String, cell : @core.Cell) -> Unit {
-  sheet_of(book).set(ref(a1), cell).unwrap()
+  sheet_of(book).set(cell_ref(a1), cell).unwrap()
 }
 
 ///|
@@ -117,7 +117,7 @@ test "変えたセルの <c> だけが変わり、ほかの部品と文字は元
     }
   }
   assert_eq(
-    sheet_of(reopened).get(ref("A2")).map(c => c.value),
+    sheet_of(reopened).get(cell_ref("A2")).map(c => c.value),
     Some(Number(2.5)),
   )
 }
@@ -177,7 +177,7 @@ test "書いた値を開き直すと同じ値と式に戻る" {
     }
   })
   for c in cases {
-    assert_eq(sheet_of(reopened).get(ref(c.0)), Some(c.1), msg=c.0)
+    assert_eq(sheet_of(reopened).get(cell_ref(c.0)), Some(c.1), msg=c.0)
   }
   // 足した文字は表の後ろに 1 回だけ足し、uniqueCount を直す
   let sst = after.get("xl/sharedStrings.xml").unwrap()
@@ -215,14 +215,14 @@ test "行の無い所のセルは、行の番号の順の位置に行を足す" 
     ),
   )
   for a1 in ["A4", "C9", "A6", "C2"] {
-    assert_true(sheet_of(reopened).get(ref(a1)) is Some(_), msg=a1)
+    assert_true(sheet_of(reopened).get(cell_ref(a1)) is Some(_), msg=a1)
   }
 }
 
 ///|
 test "共有の式: 値だけを変えたセルは元の <f> を写し、基準の式を変えた組はセルごとの式に展開する" {
   let (_, after, reopened) = edited(book => {
-    let c = sheet_of(book).get(ref("B2")).unwrap()
+    let c = sheet_of(book).get(cell_ref("B2")).unwrap()
     set(book, "B2", { ..c, value: Number(40.0), })
   })
   let sheet = after.get("xl/worksheets/sheet1.xml").unwrap()
@@ -231,7 +231,7 @@ test "共有の式: 値だけを変えたセルは元の <f> を写し、基準�
   )
   assert_true(sheet.contains("<f t=\"shared\" ref=\"B1:B3\" si=\"0\">A1*2</f>"))
   assert_eq(
-    sheet_of(reopened).get(ref("B3")).bind(c => c.formula).map(f => f.text),
+    sheet_of(reopened).get(cell_ref("B3")).bind(c => c.formula).map(f => f.text),
     Some("A3*2"),
   )
   // 基準を変える
@@ -245,7 +245,7 @@ test "共有の式: 値だけを変えたセルは元の <f> を写し、基準�
   let sheet = after.get("xl/worksheets/sheet1.xml").unwrap()
   assert_true(!sheet.contains("t=\"shared\""))
   let formulas = ["B1", "B2", "B3"].map(a1 => {
-    sheet_of(reopened).get(ref(a1)).bind(c => c.formula).map(f => f.text)
+    sheet_of(reopened).get(cell_ref(a1)).bind(c => c.formula).map(f => f.text)
   })
   assert_eq(formulas, [Some("A1*3"), Some("A2*2"), Some("A3*2")])
 }
@@ -253,13 +253,13 @@ test "共有の式: 値だけを変えたセルは元の <f> を写し、基準�
 ///|
 test "セルを消す。書式の残るセルは書式だけ残す" {
   let (_, after, reopened) = edited(book => {
-    sheet_of(book).remove(ref("A7"))
+    sheet_of(book).remove(cell_ref("A7"))
     set(book, "C3", { value: Empty, formula: None, style: 1, })
   })
   let sheet = after.get("xl/worksheets/sheet1.xml").unwrap()
   assert_true(sheet.contains("<row r=\"7\"></row>"))
   assert_true(sheet.contains("<c r=\"C3\" s=\"1\"/>"))
-  assert_eq(sheet_of(reopened).get(ref("A7")), None)
+  assert_eq(sheet_of(reopened).get(cell_ref("A7")), None)
 }
 
 ///|
@@ -277,7 +277,7 @@ test "足した書式を cellXfs と numFmts の後ろに足す" {
     styles.contains("<numFmt numFmtId=\"165\" formatCode=\"0.000\"/></numFmts>"),
   )
   assert_eq(reopened.workbook.styles.num_fmt_code(165), Some("0.000"))
-  assert_eq(sheet_of(reopened).get(ref("A1")).map(c => c.style), Some(2))
+  assert_eq(sheet_of(reopened).get(cell_ref("A1")).map(c => c.style), Some(2))
 }
 
 ///|
@@ -287,7 +287,11 @@ test "Calc で変えたセルと下流だけを計算し、保存した値を開
   let calc = @calc.Calc::new(book.workbook, today=0)
   calc.recalc_missing() |> ignore
   let report = calc
-    .set_cell("S", ref("A1"), { value: Number(10.0), formula: None, style: 0, })
+    .set_cell("S", cell_ref("A1"), {
+      value: Number(10.0),
+      formula: None,
+      style: 0,
+    })
     .unwrap()
   assert_eq(report.skipped, [])
   let after = unzip(book.save())
@@ -351,7 +355,287 @@ test "共有の文字の部品が無いブックは、文字をセルの中に�
     ),
   )
   assert_eq(
-    sheet_of(@xlsx.Book::open(out)).get(ref("A1")).map(c => c.value),
+    sheet_of(@xlsx.Book::open(out)).get(cell_ref("A1")).map(c => c.value),
     Some(Text("a")),
+  )
+}
+
+///|
+/// sheet1.xml を sheet にした最小のブックを開き、change で変えて保存し、(保存したシートの部品, 開き直したブック)。
+fn edited_sheet(
+  sheet : String,
+  change : (@xlsx.Book) -> Unit,
+  shared_strings? : String,
+) -> (String, @xlsx.Book) raise {
+  let parts = @testbook.with_part(
+    @testbook.minimal_parts(shared_strings?),
+    "xl/worksheets/sheet1.xml",
+    Some(sheet),
+  )
+  let book = @xlsx.Book::open(@testbook.build(parts))
+  change(book)
+  let out = book.save()
+  (unzip(out).get("xl/worksheets/sheet1.xml").unwrap(), @xlsx.Book::open(out))
+}
+
+///|
+test "モデルが読まない <f>（データテーブル、ずらせない共有の式）の上に値を書くと断り、書式だけなら元の <f> を写す" {
+  let sheets = [
+    "<row r=\"1\"><c r=\"A1\"><f t=\"dataTable\" ref=\"A1:A2\" dt2D=\"0\" dtr=\"0\" r1=\"B1\"/><v>1</v></c></row>",
+    // 基準の式が読めないので、組の A2 は式を持たない
+     "<row r=\"1\"><c r=\"A1\"><f t=\"shared\" ref=\"A1:A2\" si=\"0\">B1</f><v>0</v></c></row><row r=\"2\"><c r=\"A2\"><f t=\"shared\" si=\"0\"/><v>1</v></c></row>",
+  ]
+  for i, rows in sheets {
+    let at = if i == 0 { "A1" } else { "A2" }
+    let sheet = @testbook.sheet_xml(rows)
+    let sheet = if i == 1 {
+      sheet.replace(old=">B1</f>", new=">1+(</f>")
+    } else {
+      sheet
+    }
+    let refused = try {
+      edited_sheet(sheet, book => {
+        let c = sheet_of(book).get(cell_ref(at)).unwrap()
+        set(book, at, { ..c, value: Number(9.0), })
+      })
+      |> ignore
+      false
+    } catch {
+      _ => true
+    }
+    assert_true(refused, msg=at)
+    let (out, _) = edited_sheet(sheet, book => {
+      let c = sheet_of(book).get(cell_ref(at)).unwrap()
+      set(book, at, { ..c, style: 1, })
+    })
+    assert_true(out.contains("s=\"1\"><f t="), msg=at)
+  }
+}
+
+///|
+test "書き直す <c> の属性: cm は元の <f> を写すときだけ、vm は値が変わらないときだけ残す" {
+  let sheet = @testbook.sheet_xml(
+    "<row r=\"1\"><c r=\"A1\" cm=\"1\"><f t=\"array\" ref=\"A1:A1\">1+1</f><v>2</v></c>" +
+    "<c r=\"B1\" vm=\"1\" t=\"e\"><v>#VALUE!</v></c><c r=\"C1\" vm=\"2\" t=\"e\"><v>#VALUE!</v></c></row>",
+  )
+  let (out, _) = edited_sheet(sheet, book => {
+    let a = sheet_of(book).get(cell_ref("A1")).unwrap()
+    set(book, "A1", { ..a, value: Number(3.0), })
+    set(book, "B1", { value: Number(1.0), formula: None, style: 0, })
+    let c = sheet_of(book).get(cell_ref("C1")).unwrap()
+    set(book, "C1", { ..c, style: 1, })
+  })
+  assert_true(
+    out.contains(
+      "<c r=\"A1\" cm=\"1\"><f t=\"array\" ref=\"A1:A1\">1+1</f><v>3</v></c>",
+    ),
+  )
+  assert_true(out.contains("<c r=\"B1\"><v>1</v></c>"))
+  assert_true(
+    out.contains("<c r=\"C1\" vm=\"2\" t=\"e\" s=\"1\"><v>#VALUE!</v></c>"),
+  )
+  // 式を書き換えると cm を外す
+  let (out, _) = edited_sheet(sheet, book => {
+    set(book, "A1", {
+      value: Number(4.0),
+      formula: Some(@core.Formula::normal("2+2")),
+      style: 0,
+    })
+  })
+  assert_true(out.contains("<c r=\"A1\"><f>2+2</f><v>4</v></c>"))
+}
+
+///|
+test "接頭辞の付いたシートには、足す要素にも同じ接頭辞を付け、dimension を広げる" {
+  let sheet = "<?xml version=\"1.0\"?><x:worksheet xmlns:x=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\">" +
+    "<x:dimension ref=\"A1\"/><x:sheetData><x:row r=\"1\"><x:c r=\"A1\"><x:v>1</x:v></x:c></x:row></x:sheetData></x:worksheet>"
+  let (out, reopened) = edited_sheet(sheet, book => {
+    set(book, "B1", { value: Number(2.0), formula: None, style: 0, })
+    set(book, "A3", {
+      value: Number(3.0),
+      formula: Some(@core.Formula::normal("A1+B1")),
+      style: 0,
+    })
+  })
+  assert_true(
+    out.contains(
+      "<x:row r=\"1\"><x:c r=\"A1\"><x:v>1</x:v></x:c><x:c r=\"B1\"><x:v>2</x:v></x:c></x:row>" +
+      "<x:row r=\"3\"><x:c r=\"A3\"><x:f>A1+B1</x:f><x:v>3</x:v></x:c></x:row>",
+    ),
+  )
+  assert_true(out.contains("<x:dimension ref=\"A1:B3\"/>"))
+  assert_eq(
+    sheet_of(reopened).get(cell_ref("B1")).map(c => c.value),
+    Some(Number(2.0)),
+  )
+}
+
+///|
+test "行にセルを足すと spans を外し、範囲の中の dimension は元のまま" {
+  let (_, after, _) = edited(book => {
+    set(book, "C1", { value: Number(1.0), formula: None, style: 0, })
+  })
+  let sheet = after.get("xl/worksheets/sheet1.xml").unwrap()
+  assert_true(sheet.contains("<row r=\"1\"><c r=\"A1\">"))
+  // 既にある行のセルを変えるだけなら spans は残す
+  let (_, after, _) = edited(book => {
+    set(book, "A1", { value: Number(5.0), formula: None, style: 0, })
+  })
+  assert_true(
+    after
+    .get("xl/worksheets/sheet1.xml")
+    .unwrap()
+    .contains("<row r=\"1\" spans=\"1:3\">"),
+  )
+}
+
+///|
+test "r の無い <c> の前のセルを消しても、後ろのセルの列は変わらない" {
+  let sheet = @testbook.sheet_xml(
+    "<row r=\"1\"><c r=\"A1\"><v>1</v></c><c><v>2</v></c><c><v>3</v></c></row>",
+  )
+  let (out, reopened) = edited_sheet(sheet, book => {
+    sheet_of(book).remove(cell_ref("A1"))
+  })
+  assert_true(
+    out.contains(
+      "<row r=\"1\"><c r=\"B1\"><v>2</v></c><c r=\"C1\"><v>3</v></c></row>",
+    ),
+  )
+  assert_eq(sheet_of(reopened).get(cell_ref("A1")), None)
+  assert_eq(
+    sheet_of(reopened).get(cell_ref("C1")).map(c => c.value),
+    Some(Number(3.0)),
+  )
+}
+
+///|
+test "書式付きの共有の文字は、同じ文字の新しいセルに使い回さず、値の変わらないセルは元の項目を指したまま" {
+  let sst = "<si><r><rPr><b/></rPr><t>x</t></r></si><si><t>y</t></si>"
+  let sheet = @testbook.sheet_xml(
+    "<row r=\"1\"><c r=\"A1\" t=\"s\"><v>0</v></c></row>",
+  )
+  let (out, reopened) = edited_sheet(
+    sheet,
+    book => {
+      set(book, "B1", { value: Text("x"), formula: None, style: 0, })
+      set(book, "C1", { value: Text("y"), formula: None, style: 0, })
+      let a = sheet_of(book).get(cell_ref("A1")).unwrap()
+      set(book, "A1", { ..a, style: 1, })
+    },
+    shared_strings=sst,
+  )
+  assert_true(
+    out.contains(
+      "<c r=\"A1\" t=\"s\" s=\"1\"><v>0</v></c><c r=\"B1\" t=\"s\"><v>2</v></c><c r=\"C1\" t=\"s\"><v>1</v></c>",
+    ),
+  )
+  assert_eq(
+    sheet_of(reopened).get(cell_ref("B1")).map(c => c.value),
+    Some(Text("x")),
+  )
+}
+
+///|
+test "セルと足した書式のほかのモデルの変更は、保存で断る" {
+  let cases : Array[(String, (@xlsx.Book) -> Unit raise)] = [
+    ("シートの名前", book => book.workbook.rename_sheet(0, "T").unwrap()),
+    ("シートの表示", book => sheet_of(book).set_visibility(Hidden)),
+    (
+      "結合",
+      book => {
+        sheet_of(book).add_merge(@core.Range::parse("D1:E1").unwrap()).unwrap()
+      },
+    ),
+    (
+      "定義された名前",
+      book => {
+        book.workbook
+        .add_defined_name({
+          name: "N",
+          local_sheet: None,
+          formula: "S!$A$1",
+          hidden: false,
+        })
+        .unwrap()
+      },
+    ),
+    (
+      "元の書式",
+      book => {
+        book.workbook.styles.cell_formats[1] = {
+          num_fmt_id: 0,
+          font_id: 0,
+          fill_id: 0,
+        }
+      },
+    ),
+    (
+      "元の表示の形式",
+      book => book.workbook.styles.set_num_fmt(164, "0.00"),
+    ),
+  ]
+  for c in cases {
+    let book = @xlsx.Book::open(@testbook.build(wb_parts()))
+    (c.1)(book)
+    let refused = try {
+      book.save() |> ignore
+      false
+    } catch {
+      _ => true
+    }
+    assert_true(refused, msg=c.0)
+  }
+}
+
+///|
+test "セルを変えずに書式だけを足すと、calcChain を残す。numFmts の無い styles には最初の子として足す" {
+  let parts = @testbook.with_part(
+    wb_parts(),
+    "xl/styles.xml",
+    Some(
+      @testbook.styles_xml(
+        "<fonts count=\"1\"><font/></fonts><fills count=\"1\"><fill/></fills><cellXfs count=\"1\"><xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\"/></cellXfs>",
+      ),
+    ),
+  )
+  let book = @xlsx.Book::open(@testbook.build(parts))
+  book.workbook.styles.set_num_fmt(170, "0.0000")
+  book.workbook.styles.cell_formats.push({
+    num_fmt_id: 170,
+    font_id: 0,
+    fill_id: 0,
+  })
+  let after = unzip(book.save())
+  assert_true(after.get("xl/calcChain.xml") is Some(_))
+  assert_true(
+    after
+    .get("xl/styles.xml")
+    .unwrap()
+    .contains(
+      "<numFmts count=\"1\"><numFmt numFmtId=\"170\" formatCode=\"0.0000\"/></numFmts><fonts",
+    ),
+  )
+}
+
+///|
+test "calcPr の無い workbook では、calcPr より後に来る子の前に足す" {
+  let parts = @testbook.with_part(
+    wb_parts(),
+    "xl/workbook.xml",
+    Some(
+      @testbook.workbook_xml(
+        "<sheets><sheet name=\"S\" sheetId=\"1\" r:id=\"rId1\"/></sheets><fileRecoveryPr/><extLst/>",
+      ),
+    ),
+  )
+  let out = @xlsx.Book::open(@testbook.build(parts)).save(
+    full_calc_on_load=true,
+  )
+  assert_true(
+    unzip(out)
+    .get("xl/workbook.xml")
+    .unwrap()
+    .contains("</sheets><calcPr fullCalcOnLoad=\"1\"/><fileRecoveryPr/>"),
   )
 }

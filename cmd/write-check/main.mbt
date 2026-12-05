@@ -33,6 +33,7 @@ async fn main {
         "書けない（シートが無いか、配列数式の範囲の中）",
       )
   }
+  // FIXME: Report.skipped は下流でなく、ブックの全部の計算できない式を含む。下流だけを返す欄が calc に入ったら、それで決める
   let bytes = book.save(full_calc_on_load=!report.skipped.is_empty()) catch {
     e => die("保存できない: \{e}")
   }

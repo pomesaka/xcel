@@ -9,8 +9,8 @@ pub struct Book {
   priv shared : Array[SharedFormulas]
   /// 開くのは止めないが、読めなかった部品（テーマの色など）。使う側（cf の塗り）が結果に添える。
   priv warnings : Array[String]
-  /// 書き戻しに使う、開いたときの部品の名前と数。書き戻しは、元の部品を読み直したシートを元の値として、
-  /// モデルと比べて変わったセルだけを書くので、セルの写しは持たない。
+  /// 書き戻しに使う、開いたときの部品の名前と、セルの外の写し（シートの名前、定義された名前、書式の表）。
+  /// セルの写しは持たない。書き戻しは、元の部品を読み直したシートを元の値として、モデルと比べて変わったセルだけを書く。
   priv parts : BookParts
 }
 
@@ -20,15 +20,18 @@ priv struct BookParts {
   workbook : String
   /// シートの位置ごとの部品。worksheet でないシートは None
   sheets : Array[String?]
+  /// シートの名前と表示の状態（元の順）
+  sheet_names : Array[(String, @core.SheetVisibility)]
+  defined_names : Array[@core.DefinedName]
   shared_strings : String?
-  /// sharedStrings.xml の文字（元の順）
-  strings : Array[String]
+  /// sharedStrings.xml の項目（元の順）
+  strings : SharedStrings
   styles : String?
-  cell_formats : Int32
+  cell_formats : Array[@core.CellFormat]
   fonts : Int32
   fills : Int32
-  /// 元の styles.xml にある、組み込みでない表示の形式の番号
-  num_fmts : Array[Int32]
+  /// 元の styles.xml にある、組み込みでない表示の形式
+  num_fmts : Array[(Int32, String)]
 }
 
 ///|
@@ -76,7 +79,7 @@ pub fn Book::open(bytes : BytesView) -> Book raise XlsxError {
   }
   let strings = match sst_part {
     Some(p) => read_shared_strings(archive, p)
-    None => []
+    None => { texts: [], plain: [], }
   }
   let sheet_parts = []
   let root = parse_part(archive, workbook_part)
@@ -118,7 +121,7 @@ pub fn Book::open(bytes : BytesView) -> Book raise XlsxError {
     let part = if kind is Worksheet { Some(rels[i].target) } else { None }
     sheet_parts.push(part)
     let formulas = match part {
-      Some(p) => read_sheet(archive, p, sheet, strings, wb.date_system())
+      Some(p) => read_sheet(archive, p, sheet, strings.texts, wb.date_system())
       None => { groups: {}, members: {}, }
     }
     model(workbook_part, wb.add_sheet(sheet)) |> ignore
@@ -143,16 +146,18 @@ pub fn Book::open(bytes : BytesView) -> Book raise XlsxError {
   let parts : BookParts = {
     workbook: workbook_part,
     sheets: sheet_parts,
+    sheet_names: wb.sheets().map(s => (s.name(), s.visibility())),
+    defined_names: wb.defined_names(),
     shared_strings: sst_part,
     strings,
     styles: match rel_of("styles") {
       [r, ..] => Some(r.target)
       [] => None
     },
-    cell_formats: wb.styles.cell_formats.length(),
+    cell_formats: wb.styles.cell_formats.copy(),
     fonts: wb.styles.fonts.length(),
     fills: wb.styles.fills.length(),
-    num_fmts: wb.styles.custom_num_fmts().map(p => p.0),
+    num_fmts: wb.styles.custom_num_fmts(),
   }
   { workbook: wb, archive, shared, warnings, parts, }
 }
