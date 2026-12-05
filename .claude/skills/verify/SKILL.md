@@ -64,6 +64,22 @@ curl -s -o /dev/null -w '%{http_code}\n' -H "x-xcel-token: $(cat ~/.cache/xcel/t
 - devicePixelRatio 2: `run-code` で CDP の `Emulation.setDeviceMetricsOverride`（`deviceScaleFactor: 2`）を送る。CSS の幅が変わらないので resize が起きず、次に描くまで canvas は 1 倍のまま。`scroller.scrollTop = 1` で描き直させてから、`canvas.width` が `scroller.clientWidth` の 2 倍かを見る。`playwright-cli screenshot` は 1 倍で撮るので、にじみは `eval '() => document.getElementById("grid").toDataURL("image/png")'` の出力を PNG に戻して見る
 - 速さ: 1 フレームごとに scrollTop か scrollLeft を足しながら、requestAnimationFrame の間隔と `window.__xcel.draws`（1 回の描画の ms）を集める。読み込みは `window.__xcel` の `layout_ms`、`first_paint_ms`（形を取ってから最初の描画まで）、`cells_ready_ms`（見える塊がそろうまで）。サーバーのメモリは `ps -o rss= -p <PID>`
 
+## コメントとチャネル
+
+コメントは`--demo`では保存も届けもしないので、xlsx のファイルを開いて確かめる（中身の無い小さなブックで足りる）。
+
+```sh
+mkfifo <スクラッチ>/in; (sleep 300 > <スクラッチ>/in) &          # チャネルの標準入力を開いたままにする。この PID を控える
+XCEL_PORT=4861 XCEL_CHANNEL_FORCE=1 ./_build/native/release/build/cmd/xcel/xcel.exe channel --root <ブックのフォルダ> < <スクラッチ>/in > <スクラッチ>/chan.out &
+```
+
+- 標準入力に`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}`の 1 行を書くと、`chan.out`に`capabilities.experimental["claude/channel"]`と`instructions`の返事が出る
+- `XCEL_PORT=4861 xcel channels`に`listening: true`のチャネルが出る。`XCEL_CHANNEL_FORCE`を外すと`false`
+- `POST /api/comments`（本文`{"sheet","range","text"}`）で、返事の`sessions`が 1、`chan.out`に`notifications/claude/channel`が 1 行、`/api/events`に`event: comment`が届く。ブックの横に`<book>.xlsx.xcel.json`ができる
+- `xcel comments <book>`、`xcel reply <book> c1 本文`、`xcel resolve <book> c1`が通り、別のブックを渡すと断る
+- チャネルを kill した直後に送ると、`xcel channels`が空で、返事は`sessions: 0`と`unsent: true`（サーバーは落ちない）。サーバーを起動し直すと、チャネルは 2 秒ほどでつなぎ直す。標準入力を閉じると（`sleep`を kill）、チャネルは終わる
+- 壊れた`<book>.xlsx.xcel.json`（`{"version":2}`）では、サーバーは起動を断り、ファイルを書き換えない
+
 ## 片付け
 
 ```sh
