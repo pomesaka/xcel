@@ -58,9 +58,15 @@ pub fn parse_entry(String, date_system? : @core.DateSystem) -> Entry
 
 pub fn parse_input(String, date_system? : @core.DateSystem) -> Input
 
+pub fn parse_row_edit(@json.Json) -> Result[@core.RowEdit, String]
+
+pub fn parse_rows_body(String, @json.Json) -> Result[RowsBody, String]
+
 pub fn parse_set_body(@json.Json) -> Result[SetBody, String]
 
 pub fn revert_body(String, Array[Written], String) -> SetBody
+
+pub fn row_edit_json(@core.RowEdit) -> @json.Json
 
 pub fn sheet_layout(@core.Sheet) -> @json.Json
 
@@ -201,6 +207,12 @@ pub(all) struct PositionalDiff {
   added_sheets : Array[String]
   removed_sheets : Array[String]
   cells : Array[CellChange]
+}
+
+pub(all) struct RowsBody {
+  sheet : String
+  edit : @core.RowEdit
+  base : Int32?
 }
 
 #derive(Eq, @debug.Debug)
