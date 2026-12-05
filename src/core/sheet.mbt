@@ -104,6 +104,33 @@ pub(all) struct ColumnInfo {
 }
 
 ///|
+/// 既定のほか何も持たない行の情報か（持つ意味の無い情報）。
+pub fn RowInfo::is_plain(self : RowInfo) -> Bool {
+  self
+  is {
+    height: None,
+    hidden: false,
+    style: None,
+    outline_level: 0,
+    collapsed: false,
+  }
+}
+
+///|
+/// 範囲（min と max）のほか、既定のほか何も持たない列の情報か。
+pub fn ColumnInfo::is_plain(self : ColumnInfo) -> Bool {
+  self
+  is {
+    width: None,
+    hidden: false,
+    style: None,
+    outline_level: 0,
+    collapsed: false,
+    ..
+  }
+}
+
+///|
 /// シートの見え方。xlsx の `<sheet state="…">`。
 #derive(Eq, Debug)
 pub(all) enum SheetVisibility {
@@ -435,6 +462,24 @@ pub fn Sheet::set_row_info(
 }
 
 ///|
+/// 行の情報に書かれた高さ（ポイント）。無ければ None（シートの既定の高さ）。
+pub fn Sheet::custom_row_height(self : Sheet, row : Int32) -> Double? {
+  match self.row_info(row) {
+    Some({ height, .. }) => height
+    None => None
+  }
+}
+
+///|
+/// 列の情報に書かれた幅。無ければ None（シートの既定の幅）。
+pub fn Sheet::custom_column_width(self : Sheet, col : Int32) -> Double? {
+  match self.column_info(col) {
+    Some({ width, .. }) => width
+    None => None
+  }
+}
+
+///|
 /// 行の高さ（ポイント）。行の情報に高さが無ければ、シートの既定の高さ。
 pub fn Sheet::row_height(self : Sheet, row : Int32) -> Double {
   match self.row_info(row) {
@@ -512,6 +557,91 @@ pub fn Sheet::column_width(self : Sheet, col : Int32) -> Double? {
     Some({ width: Some(w), .. }) => Some(w)
     _ => self.default_col_width
   }
+}
+
+///|
+/// 行 first から last（0 から数え、両端を含む）の高さを height（ポイント。None はシートの既定の高さ）にする。
+/// ほかの行の情報（隠す、書式、グループ）は残す。情報が既定だけになった行は、情報を持たない。
+pub fn Sheet::set_row_height(
+  self : Sheet,
+  first : Int32,
+  last : Int32,
+  height : Double?,
+) -> Result[Unit, ModelError] {
+  guard first >= 0 && first <= last && last < MAX_ROWS else {
+    return Err(OutOfBounds("row=\{first}..\{last}"))
+  }
+  for row = first; row <= last; row = row + 1 {
+    let info = match self.row_info(row) {
+      Some(i) => { ..i, height, }
+      None if height is None => continue
+      None =>
+        {
+          height,
+          hidden: false,
+          style: None,
+          outline_level: 0,
+          collapsed: false,
+        }
+    }
+    self.set_row_info(row, if info.is_plain() { None } else { Some(info) })
+    |> ignore
+  }
+  Ok(())
+}
+
+///|
+/// 列 min から max（0 から数え、両端を含む）の幅を width（文字の幅が単位。None はシートの既定の幅）にする。
+/// 範囲に掛かる列の情報は、範囲の内と外に分け、内の側の幅だけを替える（隠す、書式、グループは残す）。
+/// 列の情報の無い列には、幅だけの情報を足す。情報が既定だけになった範囲は持たない。
+pub fn Sheet::set_column_width(
+  self : Sheet,
+  min : Int32,
+  max : Int32,
+  width : Double?,
+) -> Result[Unit, ModelError] {
+  guard min >= 0 && min <= max && max < MAX_COLS else {
+    return Err(OutOfBounds("col=\{min}..\{max}"))
+  }
+  let out : Array[ColumnInfo] = []
+  let keep = (c : ColumnInfo) => if !c.is_plain() { out.push(c) }
+  // 範囲の中で、まだ情報の無い列の始まり
+  let mut next = min
+  let fill_gap = (upto : Int32) => {
+    if width is Some(_) && next <= upto {
+      out.push({
+        min: next,
+        max: upto,
+        width,
+        hidden: false,
+        style: None,
+        outline_level: 0,
+        collapsed: false,
+      })
+    }
+  }
+  for c in self.columns {
+    if c.max < min || c.min > max {
+      out.push(c)
+      continue
+    }
+    if c.min < min {
+      out.push({ ..c, max: min - 1, })
+    }
+    let lo = @cmp.maximum(c.min, min)
+    let hi = @cmp.minimum(c.max, max)
+    fill_gap(lo - 1)
+    keep({ ..c, min: lo, max: hi, width, })
+    next = hi + 1
+    if c.max > max {
+      out.push({ ..c, min: max + 1, })
+    }
+  }
+  fill_gap(max)
+  out.sort_by_key(c => c.min)
+  self.columns.clear()
+  self.columns.append(out)
+  Ok(())
 }
 
 ///|

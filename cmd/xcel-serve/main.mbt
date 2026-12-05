@@ -210,6 +210,28 @@ async fn main {
         }
         send_json(conn, status, reply.stringify())
       }
+      (Post, "/api/rows/height" | "/api/cols/width") => {
+        let body = @utf8.decode(conn.read_all()) catch {
+          _ => {
+            send_json(
+              conn, 400, "{\"error\": \"本文を UTF-8 で読めない\"}",
+            )
+            return
+          }
+        }
+        // 口はこの match で 2 つに絞っている
+        guard @view.size_route(path) is Some(axis) else {
+          send_json(conn, 404, "{\"error\": \"無い\"}")
+          return
+        }
+        let (status, reply, changed) = handle_size(state, edits, axis, body)
+        // /api/set と同じく、先に流してから返事を書く
+        // FIXME: 画面（web/）は event: size をまだ聞いていない。受けたら /api/sheet（行の高さと列の幅）を取り直す
+        if changed {
+          state.broadcast("event: size\ndata: " + reply.stringify() + "\n\n")
+        }
+        send_json(conn, status, reply.stringify())
+      }
       (Post, "/api/format") => {
         let body = @utf8.decode(conn.read_all()) catch {
           _ => {

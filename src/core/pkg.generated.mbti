@@ -217,6 +217,7 @@ pub(all) struct ColumnInfo {
   outline_level : Int32
   collapsed : Bool
 }
+pub fn ColumnInfo::is_plain(Self) -> Bool
 
 #derive(Eq, @debug.Debug)
 pub(all) struct ColumnSpan {
@@ -524,6 +525,7 @@ pub(all) struct RowInfo {
   outline_level : Int32
   collapsed : Bool
 }
+pub fn RowInfo::is_plain(Self) -> Bool
 
 pub struct Sheet {
   // private fields
@@ -540,6 +542,8 @@ pub fn Sheet::column_info(Self, Int32) -> ColumnInfo?
 pub fn Sheet::column_width(Self, Int32) -> Double?
 pub fn Sheet::columns(Self) -> Array[ColumnInfo]
 pub fn Sheet::conditional_formats(Self) -> Array[ConditionalFormat]
+pub fn Sheet::custom_column_width(Self, Int32) -> Double?
+pub fn Sheet::custom_row_height(Self, Int32) -> Double?
 pub fn Sheet::default_col_width(Self) -> Double?
 pub fn Sheet::default_row_height(Self) -> Double
 pub fn Sheet::freeze(Self) -> Freeze?
@@ -557,10 +561,12 @@ pub fn Sheet::row_info(Self, Int32) -> RowInfo?
 pub fn Sheet::rows_with_info(Self) -> Array[(Int32, RowInfo)]
 pub fn Sheet::set(Self, CellRef, Cell) -> Result[Unit, ModelError]
 pub fn Sheet::set_auto_filter(Self, AutoFilter?) -> Result[Unit, ModelError]
+pub fn Sheet::set_column_width(Self, Int32, Int32, Double?) -> Result[Unit, ModelError]
 pub fn Sheet::set_default_col_width(Self, Double?) -> Unit
 pub fn Sheet::set_default_row_height(Self, Double) -> Unit
 pub fn Sheet::set_freeze(Self, Freeze?) -> Result[Unit, ModelError]
 pub fn Sheet::set_kind(Self, SheetKind) -> Unit
+pub fn Sheet::set_row_height(Self, Int32, Int32, Double?) -> Result[Unit, ModelError]
 pub fn Sheet::set_row_info(Self, Int32, RowInfo?) -> Result[Unit, ModelError]
 pub fn Sheet::set_style(Self, CellRef, Int32) -> Result[Unit, ModelError]
 pub fn Sheet::set_visibility(Self, SheetVisibility) -> Unit

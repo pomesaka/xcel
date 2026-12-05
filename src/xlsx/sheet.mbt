@@ -573,22 +573,7 @@ fn apply_subtree(
       }
     "cols" =>
       for c in children(e, "col") {
-        guard attr_int(part, c, "min") is Some(min) &&
-          attr_int(part, c, "max") is Some(max) else {
-          raise fail(part, "col without min or max")
-        }
-        model(
-          part,
-          sheet.add_columns({
-            min: min - 1,
-            max: max - 1,
-            width: attr_double(part, c, "width"),
-            hidden: attr_bool(part, c, "hidden", false),
-            style: attr_int(part, c, "style"),
-            outline_level: attr_int(part, c, "outlineLevel").unwrap_or(0),
-            collapsed: attr_bool(part, c, "collapsed", false),
-          }),
-        )
+        model(part, sheet.add_columns(read_col(part, c)))
       }
     "mergeCells" =>
       for m in children(e, "mergeCell") {
@@ -796,5 +781,26 @@ fn validation(
     show_error: attr_bool(part, dv, "showErrorMessage", false),
     prompt: message("promptTitle", "prompt"),
     error: message("errorTitle", "error"),
+  }
+}
+
+///|
+/// `<col>` を列の情報にする。保存で `<cols>` を書き直すときも、元の `<col>` をこれで読んで比べる。
+fn read_col(
+  part : String,
+  c : @xml.Element,
+) -> @core.ColumnInfo raise XlsxError {
+  guard attr_int(part, c, "min") is Some(min) &&
+    attr_int(part, c, "max") is Some(max) else {
+    raise fail(part, "col without min or max")
+  }
+  {
+    min: min - 1,
+    max: max - 1,
+    width: attr_double(part, c, "width"),
+    hidden: attr_bool(part, c, "hidden", false),
+    style: attr_int(part, c, "style"),
+    outline_level: attr_int(part, c, "outlineLevel").unwrap_or(0),
+    collapsed: attr_bool(part, c, "collapsed", false),
   }
 }

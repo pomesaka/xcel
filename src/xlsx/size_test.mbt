@@ -1,0 +1,194 @@
+///|
+/// cols_parts のシート S を開き、change を当てて保存した S の部品の文字と、保存を読み直したブック。
+fn sized(
+  change : (@core.Sheet) -> Unit raise,
+) -> (String, @core.Workbook) raise {
+  let book = @xlsx.Book::open(@testbook.build(cols_parts()))
+  change(book.workbook.sheet("S").unwrap())
+  let out = book.save()
+  (
+    unzip(out).get("xl/worksheets/sheet1.xml").unwrap(),
+    @xlsx.Book::open(out).workbook,
+  )
+}
+
+///|
+test "列の幅を替えて保存すると、元の <col> を写して範囲と幅だけを替え、読み直すと今のモデルと同じ" {
+  // (名前, 替え方, S の部品に含む文字)
+  let cases : Array[(String, (@core.Sheet) -> Unit raise, String)] = [
+    (
+      "元の <col> の幅",
+      s => s.set_column_width(1, 1, Some(30.5)).unwrap(),
+      "<cols><col min=\"2\" max=\"2\" width=\"30.5\" customWidth=\"1\"/><col min=\"4\" max=\"5\" width=\"9\" style=\"1\"/></cols>",
+    ),
+    (
+      "<col> の一部だけ。書式は残す",
+      s => s.set_column_width(4, 4, Some(12.0)).unwrap(),
+      "<col min=\"4\" max=\"4\" width=\"9\" style=\"1\"/><col min=\"5\" max=\"5\" width=\"12\" style=\"1\" customWidth=\"1\"/></cols>",
+    ),
+    (
+      "情報の無い列",
+      s => s.set_column_width(6, 7, Some(4.0)).unwrap(),
+      "<col min=\"4\" max=\"5\" width=\"9\" style=\"1\"/><col min=\"7\" max=\"8\" width=\"4\" customWidth=\"1\"/></cols>",
+    ),
+    (
+      "既定の幅に戻すと、幅だけの <col> は消える",
+      s => s.set_column_width(0, 2, None).unwrap(),
+      "<cols><col min=\"4\" max=\"5\" width=\"9\" style=\"1\"/></cols>",
+    ),
+  ]
+  for c in cases {
+    let mut want = []
+    let (xml, reopened) = sized(s => {
+      (c.1)(s)
+      want = s.columns()
+    })
+    assert_true(xml.contains(c.2), msg=c.0 + ": " + xml)
+    assert_eq(reopened.sheet("S").unwrap().columns(), want, msg=c.0)
+  }
+}
+
+///|
+test "<cols> の無いシートに幅を足すと、sheetData の前に <cols> を書く" {
+  let book = @xlsx.Book::open(@testbook.build(wb_parts()))
+  sheet_of(book).set_column_width(2, 2, Some(15.0)).unwrap()
+  let xml = unzip(book.save()).get("xl/worksheets/sheet1.xml").unwrap()
+  assert_true(
+    xml.contains(
+      "<cols><col min=\"3\" max=\"3\" width=\"15\" customWidth=\"1\"/></cols><sheetData>",
+    ),
+    msg=xml,
+  )
+}
+
+///|
+test "行の高さを替えて保存すると、行の ht と customHeight だけを書き、ほかの属性とセルは元のまま" {
+  // (名前, 替え方, S の部品に含む文字)
+  let cases : Array[(String, (@core.Sheet) -> Unit raise, String)] = [
+    (
+      "元の行",
+      s => s.set_row_height(0, 0, Some(30.0)).unwrap(),
+      "<row r=\"1\" spans=\"1:6\" ht=\"30\" customHeight=\"1\"><c r=\"A1\"><v>1</v></c>",
+    ),
+    (
+      "元に無い行",
+      s => s.set_row_height(4, 5, Some(7.5)).unwrap(),
+      "</row><row r=\"5\" ht=\"7.5\" customHeight=\"1\"/><row r=\"6\" ht=\"7.5\" customHeight=\"1\"/></sheetData>",
+    ),
+  ]
+  for c in cases {
+    let (xml, reopened) = sized(c.1)
+    assert_true(xml.contains(c.2), msg=c.0 + ": " + xml)
+    let book = @xlsx.Book::open(@testbook.build(cols_parts()))
+    (c.1)(book.workbook.sheet("S").unwrap())
+    assert_eq(
+      reopened.sheet("S").unwrap().rows_with_info(),
+      book.workbook.sheet("S").unwrap().rows_with_info(),
+      msg=c.0,
+    )
+  }
+  // 高さを既定に戻すと、ht と customHeight を外し、元と同じ文字になる
+  let book = @xlsx.Book::open(@testbook.build(cols_parts()))
+  let s = book.workbook.sheet("S").unwrap()
+  s.set_row_height(0, 0, Some(30.0)).unwrap()
+  let once = @xlsx.Book::open(book.save())
+  once.workbook.sheet("S").unwrap().set_row_height(0, 0, None).unwrap()
+  assert_eq(
+    unzip(once.save()).get("xl/worksheets/sheet1.xml"),
+    unzip(@testbook.build(cols_parts())).get("xl/worksheets/sheet1.xml"),
+  )
+}
+
+///|
+test "幅のほかの列の情報の変更は、保存で断る" {
+  let hidden = (min : Int32, max : Int32) => {
+    let c : @core.ColumnInfo = {
+      min,
+      max,
+      width: None,
+      hidden: true,
+      style: None,
+      outline_level: 0,
+      collapsed: false,
+    }
+    c
+  }
+  // (名前, 替え方, 断りの文に含む語)
+  let cases : Array[(String, (@core.Sheet) -> Unit raise, String)] = [
+    (
+      "元の <col> を隠す",
+      s => {
+        s.set_column_width(1, 1, None).unwrap()
+        s.add_columns(hidden(1, 1)) |> ignore
+      },
+      "only column widths can be changed",
+    ),
+    (
+      "元に無い列を隠す",
+      s => s.add_columns(hidden(9, 9)) |> ignore,
+      "only column widths can be added",
+    ),
+  ]
+  for c in cases {
+    let book = @xlsx.Book::open(@testbook.build(cols_parts()))
+    (c.1)(book.workbook.sheet("S").unwrap())
+    let why = try {
+      book.save() |> ignore
+      ""
+    } catch {
+      e => "\{e}"
+    }
+    assert_true(why.contains(c.2), msg=c.0 + ": " + why)
+  }
+}
+
+///|
+test "乱数の幅と高さと、行と列の編集を混ぜて保存して読み直すと、今のモデルと同じ" {
+  let rng = @random.Rand::chacha8(seed=b"xcel-xlsx-sizes-roundtrip-000032")
+  for round in 0..<60 {
+    let parts = if round % 2 == 0 { cols_parts() } else { rows_parts() }
+    let book = @xlsx.Book::open(@testbook.build(parts))
+    let calc = @calc.Calc::new(book.workbook, today=0)
+    let s = book.workbook.sheet("S").unwrap()
+    for _ in 0..<(1 + rng.int(limit=4)) {
+      let a = rng.int(limit=8)
+      let b = a + rng.int(limit=3)
+      let size = if rng.int(limit=4) == 0 {
+        None
+      } else {
+        Some((1 + rng.int(limit=40)).to_double() / 2.0)
+      }
+      match rng.int(limit=3) {
+        0 => s.set_column_width(a, b, size).unwrap()
+        1 => s.set_row_height(a, b, size).unwrap()
+        _ => {
+          let axis : @core.Axis = if rng.boolean() { Rows } else { Cols }
+          let edit : @core.LineEdit = if rng.boolean() {
+            Insert(axis~, at=a, count=1)
+          } else {
+            Delete(axis~, at=a, count=1)
+          }
+          calc.edit_lines("S", edit).unwrap() |> ignore
+        }
+      }
+    }
+    match (Ok(book.save()) catch { e => Err(e) }) {
+      Ok(out) => {
+        let reopened = @xlsx.Book::open(out).workbook
+        assert_eq(
+          model_view(reopened),
+          model_view(book.workbook),
+          msg="round \{round}",
+        )
+        assert_eq(
+          column_view(reopened),
+          column_view(book.workbook),
+          msg="round \{round}",
+        )
+      }
+      // 固定した行か列を全部消した編集だけは、保存を断る
+      Err(e) =>
+        assert_true("\{e}".contains("frozen"), msg="round \{round}: \{e}")
+    }
+  }
+}
