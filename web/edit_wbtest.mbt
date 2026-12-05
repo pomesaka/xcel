@@ -235,13 +235,14 @@ fn step_rows(list : Array[Step]) -> Array[(String, Array[Int32])] {
 ///|
 test "History::shift_lines: 同じシートの番地をずらし、消えた行を書いた 1 歩は捨てる" {
   // 元に戻すの列は、S の 2 行目と 3 行目、S の 4 行目、T の 3 行目を書いた 3 歩。やり直すの列は S の 1 行目
-  // (名前, 編集, 元に戻すの列の期待, やり直すの列の期待)
+  // (名前, 編集, 元に戻すの列の期待, やり直すの列の期待, 捨てた歩の数)
   let cases : Array[
     (
       String,
       @core.LineEdit,
       Array[(String, Array[Int32])],
       Array[(String, Array[Int32])],
+      Int32,
     ),
   ] = [
     (
@@ -249,18 +250,21 @@ test "History::shift_lines: 同じシートの番地をずらし、消えた行�
       Insert(axis=Rows, at=2, count=3),
       [("S", [1, 5]), ("S", [6]), ("T", [2])],
       [("S", [0])],
+      0,
     ),
     (
       "3 行目から 2 行消すと、そこを書いた 1 歩は一部でも捨てる",
       Delete(axis=Rows, at=2, count=2),
       [("T", [2])],
       [("S", [0])],
+      2,
     ),
     (
       "1 行目を消すと、下の行が上がり、1 行目を書いたやり直しは捨てる",
       Delete(axis=Rows, at=0, count=1),
       [("S", [0, 1]), ("S", [2]), ("T", [2])],
       [],
+      1,
     ),
   ]
   for c in cases {
@@ -268,7 +272,7 @@ test "History::shift_lines: 同じシートの番地をずらし、消えた行�
       undo: [step_at("S", [1, 2]), step_at("S", [3]), step_at("T", [2])],
       redo: [step_at("S", [0])],
     }
-    h.shift_lines("S", c.1)
+    assert_eq(h.shift_lines("S", c.1), c.4, msg=c.0)
     assert_eq(step_rows(h.undo), c.2, msg=c.0)
     assert_eq(step_rows(h.redo), c.3, msg=c.0)
   }
@@ -315,7 +319,7 @@ test "History::shift_lines: 戻す中身の式の参照も書き換える。ほ�
     ],
     redo: [],
   }
-  h.shift_lines("S", Insert(axis=Rows, at=0, count=1))
+  h.shift_lines("S", Insert(axis=Rows, at=0, count=1)) |> ignore
   let got = h.undo.map(s => {
     let x = written_of(s)[0]
     (sheet_of(s), x.at.row, x.before, x.after)
@@ -334,7 +338,9 @@ test "PointerKind::of_code: setup_editing の番号を読み、知らない番�
     (1, Some(Double)),
     (2, Some(ShiftPress)),
     (3, Some(Drag)),
-    (4, None),
+    (4, Some(Release)),
+    (5, Some(Hover)),
+    (6, None),
     (-1, None),
   ]
   for c in cases {
@@ -361,7 +367,7 @@ test "History::shift_lines: 列の編集は列をずらし、消えた列を書�
     ],
     redo: [],
   }
-  h.shift_lines("S", Delete(axis=Cols, at=1, count=1))
+  assert_eq(h.shift_lines("S", Delete(axis=Cols, at=1, count=1)), 1)
   let got = h.undo.map(s => {
     let x = written_of(s)[0]
     (sheet_of(s), x.at.col, x.before)
@@ -516,7 +522,7 @@ test "History::shift_lines: 書式の 1 歩も番地をずらし、消えた行�
     undo: [f("S", [1, 2]), step_at("S", [3]), f("S", [5]), f("T", [2])],
     redo: [],
   }
-  h.shift_lines("S", Delete(axis=Rows, at=2, count=1))
+  assert_eq(h.shift_lines("S", Delete(axis=Rows, at=2, count=1)), 1)
   assert_eq(step_rows(h.undo), [("S", [2]), ("S", [4]), ("T", [2])])
   assert_true(h.undo[1] is Format(..))
 }
@@ -669,4 +675,17 @@ test "group_digits: 3 桁ごとに区切る" {
   for c in cases {
     assert_eq(group_digits(c.0), c.1)
   }
+}
+
+///|
+test "format_refusal と dropped_steps_text: 帯に出す断りと知らせ" {
+  assert_eq(format_refusal(true), None)
+  assert_true(format_refusal(false) is Some(_))
+  assert_eq(dropped_steps_text(0), None)
+  assert_eq(
+    dropped_steps_text(3),
+    Some(
+      "ほかで行か列が消されたので、そこに書いた 3 件の操作を元に戻せなくなった",
+    ),
+  )
 }

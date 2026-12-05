@@ -114,6 +114,8 @@ pub fn sheet_path(SheetOp) -> String
 
 pub fn sheet_route(String) -> SheetOp?
 
+pub fn size_limit(@core.Axis) -> Double
+
 pub let size_line_limit : Int32
 
 pub fn size_path(@core.Axis) -> String

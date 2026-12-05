@@ -265,7 +265,8 @@ extern "js" fn encode_component(s : String) -> String = "(s) => encodeURICompone
 ///   日本語の変換の途中（isComposing）のキーは渡さない
 /// - on_input(from_bar): editor か数式バーの文字が変わった（打った、変換を確定した）。もう一方へ同じ文字を写してから呼ぶ
 /// - on_pointer(x, y, kind): 格子を押した。x、y は格子の左上からの CSS ピクセル。スクロールバーの上は渡さない。
-///   kind は 0 押した、1 ダブルクリック、2 Shift を押しながら押した、3 押したまま動かした（ドラッグ）
+///   kind は 0 押した、1 ダブルクリック、2 Shift を押しながら押した、3 押したまま動かした（ドラッグ）、4 離した、
+///   5 押さずに格子の上で動かした
 extern "js" fn setup_editing(
   on_key : (String, Bool, Bool, Bool) -> Bool,
   on_input : (Bool) -> Unit,
@@ -292,6 +293,11 @@ extern "js" fn setup_editing(
   #|    return x < sc.clientWidth && y < sc.clientHeight ? [x, y] : null;
   #|  };
   #|  let dragging = false;
+  #|  const clamped = (e) => {
+  #|    const r = sc.getBoundingClientRect();
+  #|    return [Math.min(Math.max(e.clientX - r.left, 0), sc.clientWidth - 1), Math.min(Math.max(e.clientY - r.top, 0), sc.clientHeight - 1)];
+  #|  };
+  #|  const release = (e) => { if (!dragging) return; dragging = false; const p = clamped(e); on_pointer(p[0], p[1], 4); };
   #|  sc.addEventListener("mousedown", (e) => {
   #|    const p = at(e); if (!p || e.button !== 0) return;
   #|    // 押しても editor から focus を外さない（キーを受け続けるため）
@@ -300,16 +306,15 @@ extern "js" fn setup_editing(
   #|    dragging = true;
   #|    ed.focus({ preventScroll: true });
   #|  });
-  #|  // 格子の外へ出ても範囲を広げ続け、どこで離しても終える
+  #|  // 格子の外へ出ても範囲を広げ続け（見出しの境は大きさを変え続け）、どこで離しても終える
   #|  window.addEventListener("mousemove", (e) => {
-  #|    if (!dragging) return;
-  #|    if ((e.buttons & 1) === 0) { dragging = false; return; }
-  #|    const r = sc.getBoundingClientRect();
-  #|    const x = Math.min(Math.max(e.clientX - r.left, 0), sc.clientWidth - 1);
-  #|    const y = Math.min(Math.max(e.clientY - r.top, 0), sc.clientHeight - 1);
-  #|    on_pointer(x, y, 3);
+  #|    if (!dragging) { const p = at(e); if (p) on_pointer(p[0], p[1], 5); return; }
+  #|    // 窓の外で離した（mouseup が届かない）
+  #|    if ((e.buttons & 1) === 0) { release(e); return; }
+  #|    const p = clamped(e);
+  #|    on_pointer(p[0], p[1], 3);
   #|  });
-  #|  window.addEventListener("mouseup", () => { dragging = false; });
+  #|  window.addEventListener("mouseup", release);
   #|  sc.addEventListener("dblclick", (e) => { const p = at(e); if (p) on_pointer(p[0], p[1], 1); });
   #|}
 
@@ -405,3 +410,8 @@ extern "js" fn focus_active_tab() -> Unit =
 /// 数式バーの文字の終わりにカーソルを置く。
 extern "js" fn caret_to_end_in_bar() -> Unit =
   #|() => { const b = document.getElementById("input"); b.focus({ preventScroll: true }); b.setSelectionRange(b.value.length, b.value.length); }
+
+///|
+/// 格子の上のカーソル。"" は既定（見出しの境の上だけ col-resize か row-resize にする）。
+extern "js" fn set_grid_cursor(cursor : String) -> Unit =
+  #|(cursor) => { const s = document.getElementById("scroller"); if (s.style.cursor !== cursor) s.style.cursor = cursor; }

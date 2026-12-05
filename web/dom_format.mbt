@@ -4,7 +4,8 @@
 
 ///|
 /// 帯を組む。swatches は塗りの見本の [[名前, #RRGGBB], ...] の JSON。
-/// on_action(kind, arg): kind は bold、fill（arg は #RRGGBB か none）、align（left、center、right）、num（表示の形式の文字）。
+/// on_action(kind, arg): kind は bold、fill（arg は #RRGGBB か none）、align（left、center、right）、num（表示の形式の文字）、
+/// merge と unmerge（arg は空）。
 /// ボタンは押しても focus を取らない（格子の選択と、打っている文字を残す）。帯の上で Esc を押すと格子へ戻る。
 extern "js" fn setup_format_bar(
   swatches : String,
@@ -22,7 +23,7 @@ extern "js" fn setup_format_bar(
   #|  const disabled = () => $("#fmt-bold").getAttribute("aria-disabled") === "true";
   #|  const editor = () => $("#editor");
   #|  // 帯の上のボタン（Tab で止まるのは 1 つ）
-  #|  const stops = () => $$("#fmt-bold, #fmt-fill, [data-align], #fmt-num", tools);
+  #|  const stops = () => $$("#fmt-bold, #fmt-fill, [data-align], #fmt-num, [data-merge]", tools);
   #|  const rove = (b) => { stops().forEach((x) => x.tabIndex = x === b ? 0 : -1); b.focus(); };
   #|  let open = null; // 開いているメニューのボタン
   #|  let byKey = false; // キーで開いたか。項目を当てた後、キーで開いたなら focus をボタンへ戻す
@@ -50,13 +51,16 @@ extern "js" fn setup_format_bar(
   #|  // 押しても focus を動かさない
   #|  fmt.addEventListener("mousedown", (e) => { if (e.target.closest("button")) e.preventDefault(); });
   #|  $("#fmt-toggle").addEventListener("click", () => {
-  #|    if (disabled()) return;
+  #|    // 書式を押せないブックでも、結合と解除に届くよう開く。止めるのはシートを開いていない間だけ
+  #|    if ($("#fmt-toggle").getAttribute("aria-disabled") === "true") return;
   #|    const on = !fmt.classList.contains("open");
   #|    fmt.classList.toggle("open", on);
   #|    $("#fmt-toggle").setAttribute("aria-expanded", String(on));
   #|  });
   #|  $("#fmt-bold").addEventListener("click", () => act("bold", ""));
   #|  $$("[data-align]", tools).forEach((b) => b.addEventListener("click", () => act("align", b.dataset.align)));
+  #|  // 結合と解除は書式でないので、styles.xml の無いブックでも押せる。押せるかはボタンごとに render_merge_buttons が決める
+  #|  $$("[data-merge]", tools).forEach((b) => b.addEventListener("click", () => { if (b.getAttribute("aria-disabled") !== "true") on_action(b.dataset.merge, ""); }));
   #|  for (const id of ["#fmt-fill", "#fmt-num"]) {
   #|    const b = $(id);
   #|    b.addEventListener("click", (e) => show(b, e.detail === 0));
@@ -99,19 +103,26 @@ extern "js" fn setup_format_bar(
   #|}
 
 ///|
-/// 帯のボタンに、打つ先のセルの書式を写す。disabled はシートを開いていない間。
+/// 帯のボタンに、打つ先のセルの書式を写す。no_sheet はシートを開いていない間（狭い画面の「書式」も押せない）。
+/// why が空でなければ、書式のボタンを押せなくし、title をその理由にする（結合と解除は render_merge_buttons が決める）。
 /// fill は #RRGGBB か ""（塗りなし）、align は left、center、right か ""（標準）。fill_label は塗りのボタンの読み上げの名前。
 extern "js" fn render_format_bar(
-  disabled : Bool,
+  no_sheet : Bool,
+  why : String,
   bold : Bool,
   fill : String,
   align : String,
   fill_label : String,
 ) -> Unit =
-  #|(disabled, bold, fill, align, fill_label) => {
+  #|(no_sheet, why, bold, fill, align, fill_label) => {
   #|  const $ = (s) => document.querySelector(s);
   #|  const $$ = (s) => [...document.querySelectorAll(s)];
-  #|  $$("#fmt-tools .fmt-btn, #fmt-toggle").forEach((b) => b.setAttribute("aria-disabled", String(disabled)));
+  #|  $("#fmt-toggle").setAttribute("aria-disabled", String(no_sheet));
+  #|  $$("#fmt-tools .fmt-btn:not([data-merge])").forEach((b) => {
+  #|    b.setAttribute("aria-disabled", String(no_sheet || why !== ""));
+  #|    if (b.dataset.title === undefined) b.dataset.title = b.title;
+  #|    b.title = why !== "" ? why : b.dataset.title;
+  #|  });
   #|  $("#fmt-bold").setAttribute("aria-pressed", String(bold));
   #|  const f = $("#fmt-fill");
   #|  f.dataset.fill = fill === "" ? "none" : "";
@@ -120,4 +131,18 @@ extern "js" fn render_format_bar(
   #|  $$("#fmt-fill-menu [data-fill]").forEach((x) =>
   #|    x.setAttribute("aria-checked", String(x.dataset.fill.toUpperCase() === (fill === "" ? "NONE" : fill.toUpperCase()))));
   #|  $$("#fmt-tools [data-align]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.align === align)));
+  #|}
+
+///|
+/// 帯の「結合」と「解除」を押せるかを写す。merge_title は「結合」の title（押せない理由か、押したときの結果）。
+extern "js" fn render_merge_buttons(
+  can_merge : Bool,
+  can_unmerge : Bool,
+  merge_title : String,
+) -> Unit =
+  #|(can_merge, can_unmerge, merge_title) => {
+  #|  const m = document.getElementById("fmt-merge");
+  #|  m.setAttribute("aria-disabled", String(!can_merge));
+  #|  m.title = merge_title;
+  #|  document.getElementById("fmt-unmerge").setAttribute("aria-disabled", String(!can_unmerge));
   #|}
