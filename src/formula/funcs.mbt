@@ -59,6 +59,8 @@ let implemented_functions : Array[String] = [
   "F.DIST.RT", "F.INV", "F.INV.RT", "FDIST", "FINV", "LOGNORM.DIST", "LOGNORM.INV",
   "LOGNORMDIST", "LOGINV", "WEIBULL.DIST", "WEIBULL", "HYPGEOM.DIST", "HYPGEOMDIST",
   "NEGBINOM.DIST", "NEGBINOMDIST",
+  // 回帰（regress.mbt）
+   "LINEST", "LOGEST", "TREND", "GROWTH",
 ]
 
 ///|
@@ -501,6 +503,7 @@ fn dispatch_more(
     f in [
       dispatch_stats, dispatch_distrib, dispatch_finance, dispatch_math, dispatch_info,
       dispatch_aggregate, dispatch_matrix, dispatch_database, dispatch_probability,
+      dispatch_regress,
     ] {
     if f(name, args, ctx) is Some(v) {
       return Some(v)
