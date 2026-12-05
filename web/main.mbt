@@ -824,6 +824,8 @@ fn draw(app : App, sv : SheetView) -> Unit {
   }
   draw_comment_marks(app, sv, vw, vh)
   draw_selection(app, sv, vw, vh)
+  // 三角は選択の枠の上に描く（1 セルを選んでいると、枠が角の三角を覆うため）
+  draw_comment_corners(app, sv, vw, vh)
   report("draw", now() - t0)
 }
 
@@ -1156,7 +1158,11 @@ fn main {
           if app.conn_error != "" {
             app.conn_error = ""
             app.load_error = ""
-            refetch_chunks(app)
+            // サーバーを起動し直していれば、行の数や結合も変わりうるので、塊だけでなく形から取り直す
+            match app.sheet {
+              Some(sv) => reload_layout(app, sv.name)
+              None => refetch_chunks(app)
+            }
             reload_version(app)
             load_comments(app)
           }
@@ -1224,8 +1230,9 @@ fn on_rows(app : App, j : Json) -> Unit {
           app.end_c = shift_selected(edit, app.end_c, n)
         }
       }
+      // 編集中も、番地の欄は打っているセルのずれた先を出す
+      set_address(range_address(sv.merges, app.range(sv)))
       if !app.editing {
-        set_address(range_address(sv.merges, app.range(sv)))
         load_input(app)
       }
       reload_layout(app, sheet)

@@ -190,6 +190,8 @@ fn open_comment(app : App, id : String) -> Unit {
 /// パネルの DOM から届いた操作。kind と arg は render_comment_panel の説明にある。
 fn comment_action(app : App, kind : String, arg : String) -> Unit {
   guard CommentAction::parse(kind, arg) is Some(action) else { return }
+  // 開いているやりとりの範囲の破線と、パネルの開け閉めで変わる格子の幅を描き直す
+  schedule(app)
   let p = app.comments
   match action {
     Toggle => {
@@ -375,7 +377,7 @@ fn clip_origin(sv : SheetView, r : Int32, c : Int32) -> (Double, Double) {
 }
 
 ///|
-/// 未解決のコメントの範囲の右上の角に三角を描き、開いているコメントの範囲を破線で囲む。draw_selection の前に呼ぶ。
+/// 開いているコメントの範囲を破線で囲む。draw_selection の前に呼ぶ。
 /// FIXME: 固定した行か列をまたぐ範囲の破線は、draw_selection と同じく、固定の側とずれた 1 つの長方形で描く
 fn draw_comment_marks(
   app : App,
@@ -383,17 +385,6 @@ fn draw_comment_marks(
   vw : Double,
   vh : Double,
 ) -> Unit {
-  for k in app.comments.book.corners(sv.name) {
-    let (x, y, w, h) = cell_rect(sv, k.0, k.1)
-    // 非表示の行か列にある角は描かない
-    if w <= 0.0 || h <= 0.0 {
-      continue
-    }
-    let (cx, cy) = clip_origin(sv, k.0, k.1)
-    clip_begin(app.ctx, cx, cy, vw - cx, vh - cy)
-    fill_corner(app.ctx, x + w, y, 7.0, mark_color(k.2), k.2 is Waiting)
-    clip_end(app.ctx)
-  }
   match app.comments.thread() {
     Some(c) if c.sheet == sv.name => {
       let pos = scroll_pos()
@@ -414,5 +405,26 @@ fn draw_comment_marks(
       clip_end(app.ctx)
     }
     _ => ()
+  }
+}
+
+///|
+/// 未解決のコメントの範囲の右上の角に三角を描く。draw_selection の後に呼ぶ。
+fn draw_comment_corners(
+  app : App,
+  sv : SheetView,
+  vw : Double,
+  vh : Double,
+) -> Unit {
+  for k in app.comments.book.corners(sv.name) {
+    let (x, y, w, h) = cell_rect(sv, k.0, k.1)
+    // 非表示の行か列にある角は描かない
+    if w <= 0.0 || h <= 0.0 {
+      continue
+    }
+    let (cx, cy) = clip_origin(sv, k.0, k.1)
+    clip_begin(app.ctx, cx, cy, vw - cx, vh - cy)
+    fill_corner(app.ctx, x + w, y, 7.0, mark_color(k.2), k.2 is Waiting)
+    clip_end(app.ctx)
   }
 }

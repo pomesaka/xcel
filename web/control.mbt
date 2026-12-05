@@ -141,6 +141,7 @@ fn select_range(
 ///|
 /// 選んだセルを残して、範囲の動く角を (r, c) にする（Shift と矢印、Shift を押しながら押す、ドラッグ）。
 /// Excel と同じく、打つ先と数式バーは選んだセルのまま。
+/// FIXME: Excel は範囲の中で打って Enter を押すと、範囲を残して打つ先だけを範囲の中で動かす。今は 1 つのセルに縮む
 fn extend_selection(app : App, r : Int32, c : Int32) -> Unit {
   guard app.sheet is Some(sv) else { return }
   app.end_r = r
