@@ -119,3 +119,25 @@ test "評価で作った参照の範囲を dynamic_ref に知らせる" {
     }
   }
 }
+
+///|
+test "value_references は、位置だけを使う引数に直に書かれた参照を除く" {
+  // (式, 値を読む参照の範囲)
+  let cases : Array[(String, Array[String])] = [
+    ("OFFSET(A2,-1,0)+B1", ["B1"]),
+    ("INDEX(A1:A9,C1)", ["C1"]),
+    ("ROW(A2)+COLUMN(B2)+ROWS(A1:A3)+COLUMNS(A1:C1)+AREAS(D1)", []),
+    ("ISREF(A1)", []),
+    ("CELL(\"address\",A1)", []),
+    ("CELL(\"Contents\",A1)", ["A1"]),
+    // 引数が関数の呼び出しなら、中の参照は値を読むものとして残す
+    ("ROW(IF(B1,A1,A2))", ["B1", "A1", "A2"]),
+    ("SUM(OFFSET(A1:A3,1,0))", []),
+    ("OFFSET((A1),D1,0)", ["D1"]),
+    ("A1:A3", ["A1:A3"]),
+  ]
+  for c in cases {
+    let got = @formula.parse(c.0).value_references().map(u => u.range.to_a1())
+    assert_eq(got, c.1, msg=c.0 + " got=" + got.join(","))
+  }
+}
