@@ -41,27 +41,39 @@ fn Calc::read_only(self : Calc) -> Pass {
 }
 
 ///|
-/// origin のセルに書かれた式を、at のセルへずらして評価する。
-fn Calc::eval_shifted(
+/// sheet のセルで式を評価する関数を作る。返す関数は、origin のセルに書かれた式を at のセルへずらして評価する。
+/// 範囲のセルの数だけ呼ばれるので、読むだけの計算の状態と評価の口は 1 度だけ作り、式は木を作り直さずにずらす。
+fn Calc::shifted_evaluator(
   self : Calc,
   sheet : String,
-  formula : String,
-  origin : @core.CellRef,
-  at : @core.CellRef,
-) -> Result[@core.Value, String] {
+) -> (String, @core.CellRef, @core.CellRef) -> Result[@core.Value, String] {
   guard self.canonical(sheet) is Some(name) else {
-    return Err("シートが無い: " + sheet)
+    return (_, _, _) => Err("シートが無い: " + sheet)
   }
-  match self.parse_cached(formula) {
-    Err(e) => Err(e)
-    Ok(e) => {
-      let e = e.shift(at.row - origin.row, at.col - origin.col)
-      Ok(
-        @formula.eval_value(
-          e,
-          self.read_only().env({ sheet: name, at, }, (_, _) => ()),
-        ),
-      )
+  let base = self
+    .read_only()
+    .env({ sheet: name, at: { row: 0, col: 0, }, }, (_, _) => ())
+  // 同じ規則の式は同じ文字列のまま続けて来るので、直前の式は綴りを引き直さずに使う
+  let mut last : (String, Result[@formula.Expr, String])? = None
+  (formula, origin, at) => {
+    let parsed = match last {
+      Some((f, r)) if physical_equal(f, formula) => r
+      _ => {
+        let r = self.parse_cached(formula)
+        last = Some((formula, r))
+        r
+      }
+    }
+    match parsed {
+      Err(e) => Err(e)
+      Ok(e) =>
+        Ok(
+          @formula.eval_value(
+            e,
+            { ..base, cell: at, },
+            shift=(at.row - origin.row, at.col - origin.col),
+          ),
+        )
     }
   }
 }
@@ -69,7 +81,7 @@ fn Calc::eval_shifted(
 ///|
 /// sheet の条件付き書式の式を評価する口。
 pub fn Calc::cf_evaluator(self : Calc, sheet : String) -> @core.CfEvaluator {
-  { eval: (f, origin, at) => self.eval_shifted(sheet, f, origin, at), }
+  { eval: self.shifted_evaluator(sheet), }
 }
 
 ///|
@@ -80,7 +92,7 @@ pub fn Calc::validation_evaluator(
   sheet : String,
 ) -> @core.ValidationEvaluator {
   {
-    eval: (f, origin, at) => self.eval_shifted(sheet, f, origin, at),
+    eval: self.shifted_evaluator(sheet),
     expand: (f, origin) => self.expand(sheet, f, origin),
   }
 }

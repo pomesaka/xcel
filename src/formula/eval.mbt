@@ -58,19 +58,28 @@ priv struct Ctx {
   array : Bool
   /// 定義された名前をたどった深さ。自分を指す名前で止まらなくなるのを防ぐ
   depth : Int32
+  /// 式の相対参照をずらす行と列の数（Expr::shift と同じずらし方）。名前の中の参照はずらさない
+  drow : Int32
+  dcol : Int32
 }
 
 ///|
 /// 式を評価する。array は xlsx の `t="array"` の式（配列数式）で true にする。
 pub fn evaluate(expr : Expr, env : Env, array~ : Bool = false) -> Val {
-  eval(expr, { env, array, depth: 0, })
+  eval(expr, { env, array, depth: 0, drow: 0, dcol: 0, })
 }
 
 ///|
 /// セルに入る値を出す。範囲の結果は暗黙の交差か左上の値にし、空のセルを指す結果は 0 にする
 /// （`=A1` の A1 が空なら Excel は 0 を表示する）。
-pub fn eval_value(expr : Expr, env : Env) -> @core.Value {
-  let ctx = { env, array: false, depth: 0, }
+/// shift を渡すと、式を `expr.shift(shift.0, shift.1)` にしてから評価したのと同じ値を、木を作り直さずに出す
+/// （条件付き書式の式は、範囲のセルの数だけずらして評価するため）。
+pub fn eval_value(
+  expr : Expr,
+  env : Env,
+  shift~ : (Int32, Int32) = (0, 0),
+) -> @core.Value {
+  let ctx = { env, array: false, depth: 0, drow: shift.0, dcol: shift.1, }
   let v = scalar(eval(expr, ctx), ctx) catch { Fail(e) => Error(e) }
   match v {
     Empty => Number(0.0)
@@ -87,14 +96,23 @@ fn eval(e : Expr, ctx : Ctx) -> Val {
     Error(err) => Scalar(Error(err))
     Missing => Scalar(Empty)
     Paren(x) => eval(x, ctx)
-    Cell(sheet, a) => make_ref(ctx, sheet, a.to_cell_ref(), a.to_cell_ref())
-    Area(sheet, area) => {
-      let (s, t) = area_bounds(area)
-      make_ref(ctx, sheet, s, t)
-    }
+    Cell(sheet, a) =>
+      match shift_addr(a, ctx.drow, ctx.dcol) {
+        Some(a) => make_ref(ctx, sheet, a.to_cell_ref(), a.to_cell_ref())
+        None => Scalar(Error(Ref))
+      }
+    Area(sheet, area) =>
+      match shift_area(area, ctx.drow, ctx.dcol) {
+        Some(area) => {
+          let (s, t) = area_bounds(area)
+          make_ref(ctx, sheet, s, t)
+        }
+        None => Scalar(Error(Ref))
+      }
     Name(n) =>
       match (ctx.env.defined_name)(n) {
-        Some(x) if ctx.depth < 32 => eval(x, { ..ctx, depth: ctx.depth + 1, })
+        Some(x) if ctx.depth < 32 =>
+          eval(x, { ..ctx, depth: ctx.depth + 1, drow: 0, dcol: 0, })
         _ => Scalar(Error(Name))
       }
     Unary(Plus, x) => eval(x, ctx)

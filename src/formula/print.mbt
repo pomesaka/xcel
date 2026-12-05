@@ -257,28 +257,10 @@ pub fn Expr::shift(self : Expr, drow : Int32, dcol : Int32) -> Expr {
         Some(b) => Cell(sheet, b)
         None => Error(Ref)
       }
-    Area(sheet, Cells(a, b)) =>
-      match (shift_addr(a, drow, dcol), shift_addr(b, drow, dcol)) {
-        (Some(a2), Some(b2)) => Area(sheet, Cells(a2, b2))
-        _ => Error(Ref)
-      }
-    Area(sheet, Cols(a, b)) =>
-      match
-        (
-          shift_line(a, dcol, @core.MAX_COLS),
-          shift_line(b, dcol, @core.MAX_COLS),
-        ) {
-        (Some(a2), Some(b2)) => Area(sheet, Cols(a2, b2))
-        _ => Error(Ref)
-      }
-    Area(sheet, Rows(a, b)) =>
-      match
-        (
-          shift_line(a, drow, @core.MAX_ROWS),
-          shift_line(b, drow, @core.MAX_ROWS),
-        ) {
-        (Some(a2), Some(b2)) => Area(sheet, Rows(a2, b2))
-        _ => Error(Ref)
+    Area(sheet, area) =>
+      match shift_area(area, drow, dcol) {
+        Some(a2) => Area(sheet, a2)
+        None => Error(Ref)
       }
     Unary(op, x) => Unary(op, x.shift(drow, dcol))
     Percent(x) => Percent(x.shift(drow, dcol))
@@ -296,7 +278,43 @@ pub fn Expr::shift(self : Expr, drow : Int32, dcol : Int32) -> Expr {
 }
 
 ///|
+/// 範囲の相対の端をずらす。シートの外へ出れば None。
+fn shift_area(area : AreaRef, drow : Int32, dcol : Int32) -> AreaRef? {
+  if drow == 0 && dcol == 0 {
+    return Some(area)
+  }
+  match area {
+    Cells(a, b) =>
+      match (shift_addr(a, drow, dcol), shift_addr(b, drow, dcol)) {
+        (Some(a2), Some(b2)) => Some(Cells(a2, b2))
+        _ => None
+      }
+    Cols(a, b) =>
+      match
+        (
+          shift_line(a, dcol, @core.MAX_COLS),
+          shift_line(b, dcol, @core.MAX_COLS),
+        ) {
+        (Some(a2), Some(b2)) => Some(Cols(a2, b2))
+        _ => None
+      }
+    Rows(a, b) =>
+      match
+        (
+          shift_line(a, drow, @core.MAX_ROWS),
+          shift_line(b, drow, @core.MAX_ROWS),
+        ) {
+        (Some(a2), Some(b2)) => Some(Rows(a2, b2))
+        _ => None
+      }
+  }
+}
+
+///|
 fn shift_addr(a : CellAddr, drow : Int32, dcol : Int32) -> CellAddr? {
+  if drow == 0 && dcol == 0 {
+    return Some(a)
+  }
   let row = if a.row_abs { a.row } else { a.row + drow }
   let col = if a.col_abs { a.col } else { a.col + dcol }
   if row < 0 || row >= @core.MAX_ROWS || col < 0 || col >= @core.MAX_COLS {

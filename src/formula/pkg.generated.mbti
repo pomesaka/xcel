@@ -9,7 +9,7 @@ import {
 // Values
 pub fn cell_format_code(@core.NumFmt) -> String
 
-pub fn eval_value(Expr, Env) -> @core.Value
+pub fn eval_value(Expr, Env, shift? : (Int32, Int32)) -> @core.Value
 
 pub fn evaluate(Expr, Env, array? : Bool) -> Val
 
