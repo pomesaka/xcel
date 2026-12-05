@@ -479,10 +479,31 @@ pub(all) enum ModelError {
   EmptyRanges
   NoSheet(String)
   SplitsArray(String, Range)
+  SplitsMerge(String, Range)
   UnreadableFormula(String, String)
   LastVisibleSheet(String)
   OverlappingValidation(Range, Range)
   NoRule(String)
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct MoveReport {
+  rewritten : Array[MovedFormula]
+  changed : Array[(String, Range)]
+}
+
+pub(all) struct MoveRewrite {
+  stay : (String, String, Int32, Int32) -> String?
+  moving : (String, String, Int32, Int32) -> String?
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct MovedFormula {
+  sheet : String
+  at : CellRef
+  before_sheet : String
+  before_at : CellRef
+  before : String
 }
 
 pub struct NumFmt {
@@ -534,9 +555,26 @@ pub(all) struct Range {
   end : CellRef
 }
 pub fn Range::contains(Self, CellRef) -> Bool
+pub fn Range::intersect(Self, Self) -> Self?
 pub fn Range::overlaps(Self, Self) -> Bool
 pub fn Range::parse(StringView) -> Self?
+pub fn Range::subtract(Self, Self) -> Array[Self]
 pub fn Range::to_a1(Self) -> String
+
+#derive(Eq, @debug.Debug)
+pub(all) struct RangeMove {
+  from_sheet : String
+  from : Range
+  to_sheet : String
+  to : CellRef
+}
+pub fn RangeMove::check(Self) -> Result[Unit, ModelError]
+pub fn RangeMove::delta(Self) -> (Int32, Int32)
+pub fn RangeMove::dest(Self) -> Range
+pub fn RangeMove::moved(Self, String, CellRef) -> CellRef?
+pub fn RangeMove::moved_range(Self, String, Range) -> Range?
+pub fn RangeMove::overwritten(Self, String, CellRef) -> Bool
+pub fn RangeMove::same_sheet(Self) -> Bool
 
 #derive(Eq, @debug.Debug)
 pub(all) struct RowInfo {
@@ -718,6 +756,7 @@ pub struct Workbook {
 pub fn Workbook::add_defined_name(Self, DefinedName) -> Result[Unit, ModelError]
 pub fn Workbook::add_sheet(Self, Sheet) -> Result[Int32, ModelError]
 pub fn Workbook::apply_line_edit(Self, String, LineEdit, (String, String, Int32, Int32) -> String?) -> Result[LineEditReport, ModelError]
+pub fn Workbook::apply_move(Self, RangeMove, MoveRewrite) -> Result[MoveReport, ModelError]
 pub fn Workbook::apply_sheet_edit(Self, SheetEdit, (String, String, Int32, Int32) -> String?) -> Result[SheetEditReport, ModelError]
 pub fn Workbook::date_system(Self) -> DateSystem
 pub fn Workbook::defined_names(Self) -> Array[DefinedName]

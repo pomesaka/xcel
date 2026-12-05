@@ -20,6 +20,8 @@ pub(all) enum ModelError {
   NoSheet(String)
   /// 行の編集が、配列数式の範囲の一部だけを動かす。(式のあるセル, 配列数式の範囲)
   SplitsArray(String, Range)
+  /// 範囲の移動が、結合の一部だけを動かすか上書きする。(シートの名前, 結合の範囲)
+  SplitsMerge(String, Range)
   /// 行の編集で参照をずらす式が読めない。(式のある場所, 式)
   UnreadableFormula(String, String)
   /// 消すと見えるシートが無くなる（最後の 1 枚か、ほかが全部隠れている）。消そうとしたシートの名前

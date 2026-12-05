@@ -1,0 +1,120 @@
+///|
+/// 範囲の移動（@core.RangeMove。Excel の切り取りと貼り付け）を当て、依存を作り直し、要る式だけを計算し直す。
+/// 計算し直すのは、参照が動いて綴りの変わった式、動いた式、先の範囲とこぼれた範囲が重なる式（塞がれて #SPILL! になる）、
+/// 元の範囲と先の範囲を読む式と、それらの下流。依存を作り直すので、評価で決まる参照と揮発性の関数は全部計算し直す。
+/// 書き戻せない移動（表やメモのあるシートなど）も通るので、受ける口（サーバー）は先に src/xlsx の Book::check_move で確かめる。
+pub fn Calc::move_range(
+  self : Calc,
+  mv : @core.RangeMove,
+) -> Result[(Report, @core.MoveReport), CalcError] {
+  guard self.canonical(mv.from_sheet) is Some(from_sheet) else {
+    return Err(NoSheet(mv.from_sheet))
+  }
+  guard self.canonical(mv.to_sheet) is Some(to_sheet) else {
+    return Err(NoSheet(mv.to_sheet))
+  }
+  let mv = { ..mv, from_sheet, to_sheet, }
+  let dest = mv.dest()
+  // 元の範囲の中のこぼれる式は、前にこぼした値（持ち主の外）を先に空にする。動いた先で計算し直してこぼし直す。
+  // 空にするのは、apply_move が断らないと分かってから（断るならブックを変えない）
+  let spills = self.arrays.filter(a => {
+    a.is_spill() && a.sheet == from_sheet && mv.from.contains(a.owner.at)
+  })
+  let done = self.book.apply_move(mv, @formula.move_rewrite(mv))
+  let report = match done {
+    Ok(r) => r
+    Err(e) => return Err(Model(e))
+  }
+  let cleared : Array[(CellKey, @core.Value)] = []
+  if self.sheets.get(from_sheet) is Some(s) {
+    for a in spills {
+      let r = a.range
+      for i = r.start.row; i <= r.end.row; i = i + 1 {
+        for j = r.start.col; j <= r.end.col; j = j + 1 {
+          let at : @core.CellRef = { row: i, col: j, }
+          // 元の範囲のセルは動き、同じシートの先の範囲のセルは置いたセルなので、どちらも触らない
+          if at == a.owner.at ||
+            mv.from.contains(at) ||
+            (mv.same_sheet() && dest.contains(at)) {
+            continue
+          }
+          if s.get(at) is Some({ formula: None, value: v, .. } as cell) &&
+            v != Empty {
+            s.set(at, { ..cell, value: Empty, }) |> ignore
+            cleared.push(({ sheet: from_sheet, at, }, v))
+          }
+        }
+      }
+    }
+  }
+  // 動いたこぼれる式のこぼした値は、先の範囲へ一緒に動いた。持ち主を計算し直すときに塞ぐセルと見ないよう空にする
+  if self.sheets.get(to_sheet) is Some(s) {
+    for a in spills {
+      let (dr, dc) = mv.delta()
+      let owner : @core.CellRef = {
+        row: a.owner.at.row + dr,
+        col: a.owner.at.col + dc,
+      }
+      for i = a.range.start.row; i <= a.range.end.row; i = i + 1 {
+        for j = a.range.start.col; j <= a.range.end.col; j = j + 1 {
+          let at : @core.CellRef = { row: i + dr, col: j + dc, }
+          if at == owner || !mv.from.contains({ row: i, col: j, }) {
+            continue
+          }
+          if s.get(at) is Some({ formula: None, value: v, .. } as cell) &&
+            v != Empty {
+            s.set(at, { ..cell, value: Empty, }) |> ignore
+            cleared.push(({ sheet: to_sheet, at, }, v))
+          }
+        }
+      }
+    }
+  }
+  // 先の範囲とこぼれた範囲が重なる、元の範囲の外の持ち主。先に置いたセルが塞ぐので計算し直す
+  let blocked = self.arrays
+    .filter(a => {
+      a.is_spill() &&
+      a.sheet == to_sheet &&
+      a.range.overlaps(dest) &&
+      !(mv.same_sheet() && mv.from.contains(a.owner.at)) &&
+      !dest.contains(a.owner.at)
+    })
+    .map(a => a.owner)
+  self.extents.clear()
+  self.build()
+  // 循環のセルの控えを、移動の後の番地に移す。上書きされたセルは外す。式が変わったセルは下の計算が決め直す
+  let circular = self.circular
+    .iter()
+    .filter_map(k => {
+      match mv.moved(k.sheet, k.at) {
+        Some(at) => Some({ sheet: to_sheet, at, })
+        None => if mv.overwritten(k.sheet, k.at) { None } else { Some(k) }
+      }
+    })
+    .collect()
+  self.circular.clear()
+  for k in circular {
+    self.circular.insert(k)
+  }
+  let seeds : Array[CellKey] = report.rewritten.map(p => {
+    sheet: p.sheet,
+    at: p.at,
+  })
+  for k, _ in self.formulas {
+    if k.sheet == to_sheet && dest.contains(k.at) && !seeds.contains(k) {
+      seeds.push(k)
+    }
+  }
+  for k in blocked {
+    if !seeds.contains(k) {
+      seeds.push(k)
+    }
+  }
+  let changed_values : Array[CellKey] = cleared.map(c => c.0)
+  let recalc = self.recalc_from(
+    seeds,
+    changed_values,
+    changed_ranges=report.changed,
+  )
+  Ok((self.with_cleared(recalc, cleared), report))
+}

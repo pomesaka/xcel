@@ -17,6 +17,8 @@ pub fn implemented_function_names() -> Array[String]
 
 pub fn line_edit_rewrite(String, @core.LineEdit) -> (String, String, Int32, Int32) -> String?
 
+pub fn move_rewrite(@core.RangeMove) -> @core.MoveRewrite
+
 pub fn parse(String) -> Expr raise ParseError
 
 pub fn sheet_edit_rewrite(@core.SheetEdit) -> (String, String, Int32, Int32) -> String?
@@ -104,6 +106,7 @@ pub fn Expr::function_names(Self) -> Array[String]
 pub fn Expr::has_dynamic_refs(Self) -> Bool
 pub fn Expr::is_volatile(Self) -> Bool
 pub fn Expr::may_return_reference(Self) -> Bool
+pub fn Expr::move_range(Self, @core.RangeMove, home~ : String, out_home~ : String) -> Self
 pub fn Expr::reads_clock(Self) -> Bool
 pub fn Expr::references(Self) -> Array[RefUse]
 pub fn Expr::rename_sheet(Self, String, String?) -> Self
