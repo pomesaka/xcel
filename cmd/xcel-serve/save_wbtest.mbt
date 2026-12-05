@@ -1,0 +1,168 @@
+///|
+/// シート S の sheetData の中身 rows から、ファイルから開いたブックの State を作る。
+fn file_state(rows : String) -> (State, Bytes) {
+  let bytes = @testbook.build(
+    @testbook.with_part(
+      @testbook.minimal_parts(),
+      "xl/worksheets/sheet1.xml",
+      Some(@testbook.sheet_xml(rows)),
+    ),
+  )
+  let book = @xlsx.Book::open(bytes) catch { e => abort("\{e}") }
+  (State::new("b.xlsx", File(path="/w/b.xlsx", book~), 46024), bytes)
+}
+
+///|
+/// A1=1、B1==A1+1、C1 は計算できない式 c1 を、保存された値と一緒に持つ。
+fn calc_rows(c1 : String) -> String {
+  "<row r=\"1\"><c r=\"A1\"><v>1</v></c><c r=\"B1\"><f>A1+1</f><v>2</v></c>" +
+  "<c r=\"C1\"><f>\{c1}</f><v>7</v></c></row>"
+}
+
+///|
+fn write_s(s : State, e : Edits, a1 : String, value : Json) -> Unit raise {
+  let body : Json = {
+    "sheet": "S",
+    "cells": [{ "at": Json::string(a1), "value": value }],
+  }
+  let (status, _, _) = handle_set(s, e, body.stringify())
+  assert_eq(status, 200)
+}
+
+///|
+fn saved_bytes(s : State) -> Bytes {
+  match save_bytes(s) {
+    Ok((_, b)) => b
+    Err(r) => abort(r.message)
+  }
+}
+
+///|
+fn cell_value(bytes : Bytes, a1 : String) -> @core.Value {
+  let book = @xlsx.Book::open(bytes) catch { e => abort("\{e}") }
+  match
+    book.workbook.sheet_at(0).unwrap().get(@core.CellRef::parse(a1).unwrap()) {
+    Some(c) => c.value
+    None => Empty
+  }
+}
+
+///|
+test "save: full_calc_on_load は、計算できない式の値が古いまま残ったら立ち、下りない" {
+  // (名前, シート, 順に書くセル, 期待する full_calc_on_load)
+  let cases : Array[(String, String, Array[(String, Json)], Bool)] = [
+    ("どちらも無い", calc_rows("Z9+1"), [], false),
+    (
+      "開いたときに値の無い計算できない式",
+      "<row r=\"1\"><c r=\"A1\"><f>NOSUCHFN(1)</f></c></row>",
+      [],
+      true,
+    ),
+    (
+      "下流が全部計算できる書き込み",
+      calc_rows("NOSUCHFN(Z9)"),
+      [("A1", Json::number(2.0))],
+      false,
+    ),
+    (
+      "下流に計算できない式がある書き込み",
+      calc_rows("NOSUCHFN(A1)"),
+      [("A1", Json::number(2.0))],
+      true,
+    ),
+    (
+      "その後で計算できない式を数で上書きしても下りない",
+      calc_rows("NOSUCHFN(A1)"),
+      [("A1", Json::number(2.0)), ("C1", Json::number(5.0))],
+      true,
+    ),
+  ]
+  for c in cases {
+    let (s, _) = file_state(c.1)
+    let e = Edits::new()
+    for w in c.2 {
+      write_s(s, e, w.0, w.1)
+    }
+    assert_eq(s.stale, c.3, msg=c.0)
+    let (status, j) = match save_bytes(s) {
+      Ok((path, _)) => (200, saved_json(path, e.version, s.stale))
+      Err(r) => (r.status, error_json(r.message))
+    }
+    assert_eq(status, 200, msg=c.0)
+    assert_eq(get(j, "full_calc_on_load"), Json::boolean(c.3), msg=c.0)
+  }
+}
+
+///|
+test "save: 何も書いていなければ、開いたときと同じバイト列を書く" {
+  let (s, original) = file_state(calc_rows("Z9+1"))
+  let e = Edits::new()
+  let (path, bytes) = save_bytes(s).unwrap()
+  assert_eq(path, "/w/b.xlsx")
+  assert_eq(bytes, original)
+  assert_eq(
+    saved_json(path, e.version, s.stale).stringify(),
+    "{\"saved\":\"/w/b.xlsx\",\"version\":0,\"full_calc_on_load\":false}",
+  )
+}
+
+///|
+test "save: 書いたセルと下流だけが変わり、保存しても版と人の変更の記録は変わらない" {
+  let (s, original) = file_state(calc_rows("Z9+1"))
+  let e = Edits::new()
+  let body : Json = {
+    "sheet": "S",
+    "cells": [{ "at": "A1", "value": 5 }],
+    "client": "c1",
+  }
+  handle_set(s, e, body.stringify()) |> ignore
+  let changes = changes_json(s, e, false).stringify()
+  let first = saved_bytes(s)
+  let second = saved_bytes(s)
+  assert_eq(first, second)
+  assert_eq(e.version, 1)
+  assert_eq(changes_json(s, e, false).stringify(), changes)
+  // (セル, 元の値, 保存した値)
+  let cells : Array[(String, @core.Value, @core.Value)] = [
+    ("A1", Number(1.0), Number(5.0)),
+    ("B1", Number(2.0), Number(6.0)),
+    ("C1", Number(7.0), Number(7.0)),
+  ]
+  for c in cells {
+    assert_eq(cell_value(original, c.0), c.1, msg=c.0)
+    assert_eq(cell_value(first, c.0), c.2, msg=c.0)
+  }
+}
+
+///|
+test "save: 保存できないブックは 409 で断る" {
+  let demo = write_state()
+  assert_true(save_bytes(demo) is Err({ status: 409, .. }))
+  // Book::save が書けない変更（シートを足す）
+  let (s, _) = file_state(calc_rows("Z9+1"))
+  s.book.add_sheet(@core.Sheet::new("Added")) |> ignore
+  match save_bytes(s) {
+    Err(r) => {
+      assert_eq(r.status, 409)
+      assert_true(r.message.contains("sheets"), msg=r.message)
+    }
+    Ok(_) => fail("保存できてしまった")
+  }
+}
+
+///|
+async test "write_atomic: 書けたら中身が変わり、書けなければ元のファイルを残す" {
+  let dir = @fs.tmpdir(prefix="xcel-save")
+  let path = dir + "/b.xlsx"
+  @fs.write_binary(path, b"old")
+  assert_true(write_atomic(path, b"new") is Ok(_))
+  assert_eq(@fs.read_binary(path), b"new")
+  assert_false(@fs.exists(path + ".xcel-saving"))
+  // フォルダに書けなければ、一時ファイルを作れずに断る
+  @fs.chmod(dir, 0o555)
+  let refused = write_atomic(path, b"next")
+  @fs.chmod(dir, 0o755)
+  assert_true(refused is Err(_))
+  assert_eq(@fs.read_binary(path), b"new")
+  @fs.remove(dir, recursive=true)
+}

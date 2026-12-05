@@ -10,7 +10,7 @@
 /// - GET /api/events  SSE。セルが変わると change を流す
 /// - POST /api/set    本文の JSON のセルを書いて再計算する（edit.mbt の handle_set）
 /// - GET /api/changes、POST /api/changes/clear  人の変更の記録
-/// - POST /api/save   ファイルに書く（まだ 501）
+/// - POST /api/save   開いたファイルに上書きする（edit.mbt の save_reply）
 /// API はトークン（ヘッダー x-xcel-token か、EventSource のためにクエリの k）を求める。
 async fn main {
   let source = match parse_args(@env.args()[1:].to_owned()) {
@@ -33,31 +33,29 @@ async fn main {
   }
   let token = load_token()
   let t0 = @env.now()
-  let book_path = match source {
-    Demo => None
-    Path(p) => Some(@local.resolve(p))
-  }
-  let (file, book) = match source {
+  let (file, opened) = match source {
     Demo =>
       (
         "demo.xlsx",
-        demo_book(
-          env_int("XCEL_DEMO_ROWS", 1200),
-          env_int("XCEL_DEMO_COLS", 700),
+        Opened::Built(
+          demo_book(
+            env_int("XCEL_DEMO_ROWS", 1200),
+            env_int("XCEL_DEMO_COLS", 700),
+          ),
         ),
       )
     Path(path) => {
       let bytes = @fs.read_binary(path) catch {
         e => die("ブックのファイルを読めない: \{e}")
       }
-      let opened = @xlsx.Book::open(bytes) catch {
+      let book = @xlsx.Book::open(bytes) catch {
         e => die("xlsx として読めない: \{e}")
       }
-      (base_name(path), opened.workbook)
+      (base_name(path), Opened::File(path=@local.resolve(path), book~))
     }
   }
   let t1 = @env.now()
-  let state = State::new(file, book, today)
+  let state = State::new(file, opened, today)
   let edits = Edits::new()
   let t2 = @env.now()
   let hosts = ["127.0.0.1:\{port}", "localhost:\{port}"]
@@ -123,7 +121,7 @@ async fn main {
           )
         }
       (Get, "/api/book") =>
-        send_json(conn, 200, book_reply(state, edits, book_path).stringify())
+        send_json(conn, 200, book_reply(state, edits).stringify())
       (Get, "/api/cell") =>
         match
           (
@@ -151,7 +149,7 @@ async fn main {
       }
       (Post, "/api/save") => {
         conn.skip_request_body()
-        let (status, j) = save_reply()
+        let (status, j) = save_reply(state, edits)
         send_json(conn, status, j.stringify())
       }
       (Get, "/api/sheet") =>

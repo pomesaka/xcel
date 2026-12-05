@@ -30,7 +30,7 @@ fn write_state() -> State {
   |> ignore
   wb.add_sheet(z) |> ignore
   wb.add_sheet(a) |> ignore
-  State::new("t.xlsx", wb, 46024)
+  State::new("t.xlsx", Built(wb), 46024)
 }
 
 ///|
@@ -355,27 +355,19 @@ test "元に戻す: before を書き戻すと元の中身に戻り、ほかで�
 }
 
 ///|
-test "book と cell の返事に version と、book には path" {
+test "book と cell の返事に version。--demo の path は null" {
   let s = write_state()
   let e = Edits::new()
   send(s, e, "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"A1\",\"value\":2}]}")
   |> ignore
-  let b = book_reply(s, e, Some("/w/t.xlsx"))
-  assert_eq(get(b, "path"), Json::string("/w/t.xlsx"))
+  let b = book_reply(s, e)
   assert_eq(get(b, "version"), Json::number(1.0))
-  assert_eq(get(book_reply(s, e, None), "path"), Json::null())
+  assert_eq(get(b, "path"), Json::null())
   let sheet = s.book.sheet("Zeta").unwrap()
   let c = cell_input_json(s, e, sheet, @core.CellRef::parse("B1").unwrap())
   assert_eq(get(c, "input"), Json::string("=A1+1"))
   assert_eq(get(c, "version"), Json::number(1.0))
   assert_eq(get(changes_json(s, e, false), "version"), Json::number(1.0))
-}
-
-///|
-test "save: 書き戻しが入るまでは 501 と error" {
-  let (status, j) = save_reply()
-  assert_eq(status, 501)
-  assert_true(get(j, "error") is String(_))
 }
 
 ///|

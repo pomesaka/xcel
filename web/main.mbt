@@ -890,6 +890,38 @@ fn schedule(app : App) -> Unit {
 }
 
 ///|
+/// 開いているシートの形を取り直し、塊も取り直す。選んでいるセル、スクロール、編集はそのまま残す。
+/// 書いたセルで値のある範囲が広がり、格子の端が近づいたときに使う。
+fn reload_layout(app : App, name : String) -> Unit {
+  let seq = app.open_seq
+  fetch_text("/api/sheet?name=" + encode_component(name), app.token, fn(
+    status,
+    body,
+  ) {
+    // 取っている間にほかのシートを開いたら捨てる
+    if seq != app.open_seq {
+      return
+    }
+    let parsed = if status == 200 {
+      Some(@json.parse(body)) catch {
+        _ => None
+      }
+    } else {
+      None
+    }
+    guard parsed is Some(j) else {
+      // 形が取れなくても、今の格子のまま中身だけは取り直す
+      refetch_chunks(app)
+      return
+    }
+    let sv = SheetView::from_json(j)
+    app.sheet = Some(sv)
+    set_spacer(gutter_w + sv.cols.total(), gutter_h + sv.rows.total())
+    schedule(app)
+  })
+}
+
+///|
 /// タブの i 番目のシートを開く。
 fn open_sheet(app : App, i : Int32) -> Unit {
   guard app.names.get(i) is Some(name) else { return }
@@ -1030,8 +1062,14 @@ fn main {
         }
         // どのシートのセルが変わっても、今のシートの塊を全部取り直す。条件付き書式の塗りは、
         // 別のシートのセルを読む式でも変わるので、変わったセルの一覧からは決められない。
-        // FIXME: 書いたセルがシートの形（rows、cols）の外なら、/api/sheet も取り直す
-        refetch_chunks(app)
+        match app.sheet {
+          Some(sv) if outgrows(
+              sv.rows.count(),
+              sv.cols.count(),
+              changed_cells(j, sv.name),
+            ) => reload_layout(app, sv.name)
+          _ => refetch_chunks(app)
+        }
       },
       fn(connected) {
         if connected {

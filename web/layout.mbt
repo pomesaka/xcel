@@ -148,3 +148,33 @@ fn chunks_in_view(
   }
   out
 }
+
+///|
+/// change の本文の cells のうち、シート sheet のセルの番地。番地が読めないものは除く。
+/// 書いたシートでないシートを見ているときは空（返事の cells は書いたシートのセルだけ）。
+fn changed_cells(change : Json, sheet : String) -> Array[@core.CellRef] {
+  guard change is Object(o) &&
+    o.get("sheet") is Some(String(s)) &&
+    s == sheet &&
+    o.get("cells") is Some(Array(list)) else {
+    return []
+  }
+  let out = []
+  for c in list {
+    if c is Object(cell) &&
+      cell.get("at") is Some(String(a1)) &&
+      @core.CellRef::parse(a1) is Some(at) {
+      out.push(at)
+    }
+  }
+  out
+}
+
+///|
+/// 変わったセルが、描いている格子（rows 行、cols 列）の先に足した余白（extra_rows、extra_cols）に
+/// 食い込んだか。食い込んだら形を取り直し、値のある範囲の先にいつも余白が残るように格子を伸ばす。
+fn outgrows(rows : Int32, cols : Int32, cells : Array[@core.CellRef]) -> Bool {
+  cells
+  .iter()
+  .any(at => at.row + 1 + extra_rows > rows || at.col + 1 + extra_cols > cols)
+}
