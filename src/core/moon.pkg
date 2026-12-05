@@ -4,3 +4,7 @@ import {
   "moonbitlang/core/sorted_map",
   "moonbitlang/core/string",
 }
+
+import {
+  "moonbitlang/core/random",
+} for "test"

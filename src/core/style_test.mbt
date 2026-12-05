@@ -1,0 +1,275 @@
+///|
+/// フォント 2 つ（1 は太字）、塗り 3 つ（2 は赤）、numFmts に 164 の `0.0`、書式 3 つ（2 は中央の揃えで太字）の表。
+fn table() -> @core.StyleTable {
+  let st = @core.StyleTable::new()
+  st.fonts.push({ ..@core.Font::default(), bold: true, })
+  st.fills.push(Solid(Rgb(0xFFFF0000)))
+  st.set_num_fmt(164, "0.0")
+  st.cell_formats.push(@core.CellFormat::new(fill_id=2))
+  st.cell_formats.push(@core.CellFormat::new(font_id=1, horizontal=Center))
+  st
+}
+
+///|
+fn patch(
+  num_fmt? : String,
+  bold? : Bool,
+  fill? : @core.FillPatch,
+  horizontal? : @core.HAlign,
+) -> @core.FormatPatch {
+  { num_fmt, bold, fill, horizontal, }
+}
+
+///|
+test "with_format: 書いた項目だけを替えた書式の番号" {
+  // (名前, 元, 指定, 期待する番号, 期待する書式)
+  let cases : Array[(String, Int32, @core.FormatPatch, Int32, @core.CellFormat)] = [
+    ("何も書かない", 1, patch(), 1, @core.CellFormat::new(fill_id=2)),
+    (
+      "もう太字",
+      2,
+      patch(bold=true),
+      2,
+      @core.CellFormat::new(font_id=1, horizontal=Center),
+    ),
+    (
+      "同じ揃え",
+      2,
+      patch(horizontal=Center),
+      2,
+      @core.CellFormat::new(font_id=1, horizontal=Center),
+    ),
+    (
+      "組み込みの表示の形式",
+      0,
+      patch(num_fmt="0.00"),
+      3,
+      @core.CellFormat::new(num_fmt_id=2),
+    ),
+    (
+      "numFmts にある表示の形式",
+      0,
+      patch(num_fmt="0.0"),
+      3,
+      @core.CellFormat::new(num_fmt_id=164),
+    ),
+    (
+      "無い表示の形式は 164 の次",
+      0,
+      patch(num_fmt="0.000"),
+      3,
+      @core.CellFormat::new(num_fmt_id=165),
+    ),
+    (
+      "ロケールで変わる組み込み（14）の文字は numFmts に足す",
+      0,
+      patch(num_fmt="m/d/yyyy"),
+      3,
+      @core.CellFormat::new(num_fmt_id=165),
+    ),
+    (
+      "表にある塗り",
+      0,
+      patch(fill=SolidFill(Rgb(0xFFFF0000))),
+      3,
+      @core.CellFormat::new(fill_id=2),
+    ),
+    (
+      "無い塗りは足す",
+      0,
+      patch(fill=SolidFill(Rgb(0xFF00FF00))),
+      3,
+      @core.CellFormat::new(fill_id=3),
+    ),
+    // 結果が 0 番と同じでも、元（1）の xf の、モデルが持たない項目を残すため 0 番は使わない
+    ("塗りを外す", 1, patch(fill=ClearFill), 3, @core.CellFormat::new()),
+    (
+      "太字を外す",
+      2,
+      patch(bold=false),
+      3,
+      @core.CellFormat::new(font_id=2, horizontal=Center),
+    ),
+    (
+      "表に無い番号は 0 番を元にする",
+      99,
+      patch(horizontal=Right),
+      3,
+      @core.CellFormat::new(horizontal=Right),
+    ),
+    ("負の番号", -1, patch(), 0, @core.CellFormat::new()),
+  ]
+  for c in cases {
+    let st = table()
+    let got = st.with_format(c.1, c.2).unwrap()
+    assert_eq(got, c.3, msg=c.0)
+    assert_eq(st.cell_formats[got], c.4, msg=c.0)
+  }
+}
+
+///|
+test "with_format: 同じ元と結果は番号を使い回し、元は開いたときの書式までたどる" {
+  let st = table()
+  let a = st.with_format(0, patch(bold=true)).unwrap()
+  assert_eq(st.with_format(0, patch(bold=true)).unwrap(), a)
+  assert_eq(st.derived_from(a), Some(0))
+  // 足した書式に塗りを足すと、元は足した書式でなく 0
+  let b = st.with_format(a, patch(fill=SolidFill(Rgb(0xFFFF0000)))).unwrap()
+  assert_eq(st.derived_from(b), Some(0))
+  assert_eq(
+    st.cell_formats[b],
+    @core.CellFormat::new(font_id=a_font(st, a), fill_id=2),
+  )
+  // 元へ戻す指定は、元の番号
+  assert_eq(st.with_format(a, patch(bold=false)).unwrap(), 0)
+  assert_eq(st.derived_from(0), None)
+  // 同じフォントを使う別の書式に太字を当てても、フォントは 1 つだけ足す
+  let fonts = st.fonts.length()
+  let c = st.with_format(1, patch(bold=true)).unwrap()
+  assert_eq(st.fonts.length(), fonts)
+  assert_eq(st.cell_formats[c].font_id, a_font(st, a))
+  assert_eq(st.font_derived_from(a_font(st, a)), Some(0))
+  // 太字を外すと、元のフォントに戻る
+  assert_eq(st.with_format(c, patch(bold=false)).unwrap(), 1)
+  // 同じ無い表示の形式を別の元に当てても、同じ番号
+  let d = st.with_format(1, patch(num_fmt="0.000")).unwrap()
+  let e = st.with_format(2, patch(num_fmt="0.000")).unwrap()
+  assert_eq(st.cell_formats[d].num_fmt_id, st.cell_formats[e].num_fmt_id)
+}
+
+///|
+test "with_num_fmt: 足した書式に当てても、太字と塗りを残し、元は開いたときの書式" {
+  let st = table()
+  let a = st
+    .with_format(0, patch(bold=true, fill=SolidFill(Rgb(0xFFFF0000))))
+    .unwrap()
+  let b = st.with_num_fmt(a, 14)
+  assert_eq(st.cell_formats[b], { ..st.cell_formats[a], num_fmt_id: 14, })
+  assert_eq(st.derived_from(b), Some(0))
+  // 表に無い番号は 0 番として扱う
+  assert_eq(
+    st.cell_formats[st.with_num_fmt(99, 22)],
+    @core.CellFormat::new(num_fmt_id=22),
+  )
+}
+
+///|
+fn a_font(st : @core.StyleTable, style : Int32) -> Int32 {
+  st.cell_formats[style].font_id
+}
+
+///|
+test "with_format: 読めない表示の形式は Err で、何も足さない" {
+  let st = table()
+  let n = st.cell_formats.length()
+  assert_true(st.with_format(0, patch(num_fmt="[Red")) is Err(_))
+  assert_eq(st.cell_formats.length(), n)
+  assert_eq(st.custom_num_fmts(), [(164, "0.0")])
+}
+
+///|
+test "with_format: 同じ指定を 2 回当てても 1 回と同じ番号で、書かない項目は元のまま" {
+  let rand = @random.Rand::chacha8()
+  let fmts = ["0.000", "0.00", "0.0", "yyyy/mm/dd"]
+  let aligns : Array[@core.HAlign] = [General, Left, Center, Right]
+  let st = table()
+  for step = 0; step < 300; step = step + 1 {
+    let p = patch(
+      num_fmt?=if rand.int(limit=2) == 0 {
+        None
+      } else {
+        Some(fmts[rand.int(limit=fmts.length())])
+      },
+      bold?=if rand.int(limit=2) == 0 {
+        None
+      } else {
+        Some(rand.int(limit=2) == 0)
+      },
+      fill?=match rand.int(limit=3) {
+        0 => None
+        1 => Some(ClearFill)
+        _ => Some(SolidFill(Rgb(0xFF000000 | rand.uint(limit=4))))
+      },
+      horizontal?=if rand.int(limit=2) == 0 {
+        None
+      } else {
+        Some(aligns[rand.int(limit=aligns.length())])
+      },
+    )
+    let base = rand.int(limit=st.cell_formats.length())
+    let before = st.cell_formats[base]
+    let once = st.with_format(base, p).unwrap()
+    assert_eq(st.with_format(once, p).unwrap(), once, msg="step \{step}")
+    let f = st.cell_formats[once]
+    assert_eq(
+      st.num_fmt_code(f.num_fmt_id),
+      match p.num_fmt {
+        Some(code) => Some(code)
+        None => st.num_fmt_code(before.num_fmt_id)
+      },
+      msg="step \{step}",
+    )
+    assert_eq(
+      st.fonts[f.font_id].bold,
+      p.bold.unwrap_or(st.fonts[before.font_id].bold),
+      msg="step \{step}",
+    )
+    assert_eq(
+      st.fills[f.fill_id],
+      p.fill.map(f => f.to_fill()).unwrap_or(st.fills[before.fill_id]),
+      msg="step \{step}",
+    )
+    assert_eq(
+      f.horizontal,
+      p.horizontal.unwrap_or(before.horizontal),
+      msg="step \{step}",
+    )
+    // 足した書式の元は、いつも初めからあった書式（0〜2）
+    if st.derived_from(once) is Some(b) {
+      assert_true(b <= 2, msg="step \{step}")
+    }
+  }
+}
+
+///|
+test "Sheet::set_style: 書式だけを替え、値と式は変えない" {
+  let at = (a1 : String) => @core.CellRef::parse(a1).unwrap()
+  // (名前, 元のセル, 書式, 期待するセル)
+  let cases : Array[(String, @core.Cell?, Int32, @core.Cell?)] = [
+    (
+      "値のセル",
+      Some({ value: Number(1.0), formula: None, style: 0, }),
+      3,
+      Some({ value: Number(1.0), formula: None, style: 3, }),
+    ),
+    (
+      "式のセルを 0 に",
+      Some({
+        value: Number(2.0),
+        formula: Some(@core.Formula::normal("A1*2")),
+        style: 3,
+      }),
+      0,
+      Some({
+        value: Number(2.0),
+        formula: Some(@core.Formula::normal("A1*2")),
+        style: 0,
+      }),
+    ),
+    ("無いセル", None, 3, Some({ value: Empty, formula: None, style: 3, })),
+    (
+      "書式だけのセルを 0 に",
+      Some({ value: Empty, formula: None, style: 3, }),
+      0,
+      None,
+    ),
+  ]
+  for c in cases {
+    let s = @core.Sheet::new("S")
+    if c.1 is Some(cell) {
+      s.set(at("B2"), cell).unwrap()
+    }
+    s.set_style(at("B2"), c.2).unwrap()
+    assert_eq(s.get(at("B2")), c.3, msg=c.0)
+  }
+}

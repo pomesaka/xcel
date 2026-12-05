@@ -126,6 +126,9 @@ test "読んだ版の後に行の編集があった書き込みは 409 で断り
     )
     let body = "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"A9\",\"value\":2}]\{c.0}}"
     assert_eq(send(s, e, body).0, c.1, msg=c.0)
+    // 書式も同じ決まりで断る
+    let format = "{\"sheet\":\"Zeta\",\"range\":\"A1\",\"bold\":true\{c.0}}"
+    assert_eq(handle_format(s, e, format).0, c.1, msg="format " + c.0)
     // 行の編集も同じ決まりで断る
     let rows = "{\"sheet\":\"Zeta\",\"at\":3\{c.0}}"
     assert_eq(send_rows(s, e, cs, "delete", rows).0, c.1, msg="rows " + c.0)

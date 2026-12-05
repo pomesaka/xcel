@@ -122,13 +122,7 @@ fn apply_set(
   edits : Edits,
   req : @view.SetBody,
 ) -> Result[(Json, Bool), Refused] {
-  if req.base is Some(b) && b > edits.version {
-    return Err({
-      status: 400,
-      message: "base（\{b}）が今の版（\{edits.version}）より新しい。読み直してから書く",
-    })
-  }
-  if stale_base(edits, req.base) is Some(r) {
+  if check_base(edits, req.base) is Some(r) {
     return Err(r)
   }
   guard state.book.sheet(req.sheet) is Some(sheet) else {
@@ -190,6 +184,8 @@ fn apply_set(
             styles.with_num_fmt(old_style, n)
           Some(_) => old_style
         }
+      // FIXME: 書式の戻しは、書いた後の書式を期待として確かめない。書いた後に POST /api/format で同じセルの書式が
+      // 替わっていても、元に戻すがそれを消す（/api/format の restore は expect で確かめる）
       Some(Restore(n)) =>
         if n >= 0 && n < styles.cell_formats.length() {
           n

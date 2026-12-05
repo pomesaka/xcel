@@ -1,0 +1,239 @@
+///|
+/// POST /api/format で 1 回に書式を変えられるセルの数の上限。列全体の選択（約 100 万セル）で、
+/// 書式だけのセルをセルの数だけ作り、返事も同じ数だけ並べるのを避ける。
+pub let format_cell_limit : Int32 = 65536
+
+///|
+/// POST /api/format の本文。書式を当てるか、元に戻すかのどちらか。client と base は /api/set と同じ。
+#derive(Eq, Debug)
+pub(all) enum FormatBody {
+  /// `{"sheet", "range", "num_fmt"?, "bold"?, "fill"?, "align"?}`。範囲の全部のセルに、書いた項目だけを当てる
+  Apply(
+    sheet~ : String,
+    range~ : @core.Range,
+    patch~ : @core.FormatPatch,
+    client~ : String,
+    base~ : Int32?,
+  )
+  /// `{"sheet", "restore": [{"at", "style", "expect"}]}`。今の書式の番号が expect のセルだけを style に戻す
+  Restore(
+    sheet~ : String,
+    items~ : Array[StyleRestore],
+    client~ : String,
+    base~ : Int32?,
+  )
+}
+
+///|
+/// 元に戻す 1 つのセル。style は戻す先の書式の番号、expect は書式を当てた後の番号（返事の style_after）。
+#derive(Eq, Debug)
+pub(all) struct StyleRestore {
+  at : @core.CellRef
+  style : Int32
+  expect : Int32
+}
+
+///|
+/// `"align"` の綴りから。受けるのは画面のボタンにある 4 つだけ。
+pub fn parse_align(s : String) -> @core.HAlign? {
+  match s {
+    "general" => Some(General)
+    "left" => Some(Left)
+    "center" => Some(Center)
+    "right" => Some(Right)
+    _ => None
+  }
+}
+
+///|
+/// `"fill"` の綴りから。`#RRGGBB`（大文字小文字を問わない）か `none`。
+pub fn parse_fill(s : String) -> @core.FillPatch? {
+  if s == "none" {
+    return Some(ClearFill)
+  }
+  guard s.has_prefix("#") && s.length() == 7 else { return None }
+  match @core.parse_argb_hex(s.view(start_offset=1)) {
+    Some(v) => Some(SolidFill(Rgb(v)))
+    None => None
+  }
+}
+
+///|
+/// 本文を読む。範囲の大きさ、項目の綴り、書式の文字が読めるかをここで確かめる。
+pub fn parse_format_body(j : Json) -> Result[FormatBody, String] {
+  guard j is Object(o) else {
+    return Err("本文は JSON のオブジェクトで書く")
+  }
+  guard o.get("sheet") is Some(String(sheet)) else {
+    return Err("sheet にシートの名前を書く")
+  }
+  let client = match o.get("client") {
+    Some(String(c)) => c
+    _ => ""
+  }
+  let base = match o.get("base") {
+    None | Some(Null) => None
+    Some(_) =>
+      match int_field(o, "base") {
+        Some(b) => Some(b)
+        None =>
+          return Err("base に読んだ版（0 以上の整数）を書く")
+      }
+  }
+  let patch_keys = ["num_fmt", "bold", "fill", "align"]
+  let has_patch = patch_keys.iter().any(k => o.contains(k))
+  match (o.get("restore"), o.get("range")) {
+    (Some(_), Some(_)) => Err("range と restore は一緒に書けない")
+    (Some(Array(list)), None) => {
+      if has_patch {
+        return Err(
+          "restore には num_fmt、bold、fill、align を書けない",
+        )
+      }
+      guard list.length() <= format_cell_limit else {
+        return Err("restore は \{format_cell_limit} セルまで")
+      }
+      let items = []
+      let seen : Map[(Int32, Int32), Bool] = Map([])
+      for e in list {
+        guard e is Object(r) &&
+          r.get("at") is Some(String(a1)) &&
+          @core.CellRef::parse(a1) is Some(at) &&
+          int_field(r, "style") is Some(style) &&
+          int_field(r, "expect") is Some(expect) else {
+          return Err(
+            "restore の項目は {\"at\": \"B2\", \"style\": 番号, \"expect\": 番号}",
+          )
+        }
+        // 同じセルを 2 回戻す指定は、どちらを当てるかが決まらないので断る
+        if seen.contains((at.row, at.col)) {
+          return Err("restore に同じセル \{at.to_a1()} が 2 回ある")
+        }
+        seen.set((at.row, at.col), true)
+        items.push({ at, style, expect, })
+      }
+      Ok(Restore(sheet~, items~, client~, base~))
+    }
+    (Some(_), None) => Err("restore は配列で書く")
+    (None, Some(String(r))) => {
+      guard @core.Range::parse(r) is Some(range) else {
+        return Err("range に範囲（B2:D4 か B2）を書く")
+      }
+      let n = (range.end.row - range.start.row + 1).to_int64() *
+        (range.end.col - range.start.col + 1).to_int64()
+      guard n <= format_cell_limit.to_int64() else {
+        return Err(
+          "range は \{format_cell_limit} セルまで（\{n} セルある）",
+        )
+      }
+      guard has_patch else {
+        return Err("num_fmt、bold、fill、align のどれかを書く")
+      }
+      let num_fmt = match o.get("num_fmt") {
+        None => None
+        Some(String(code)) if code != "" => {
+          if @core.NumFmt::parse(code) is Err(Unsupported(m) | Invalid(m)) {
+            return Err("num_fmt の書式を読めない: \{code}（\{m}）")
+          }
+          Some(code)
+        }
+        Some(_) =>
+          return Err(
+            "num_fmt に表示の形式の文字（0.00 など）を書く",
+          )
+      }
+      let bold = match o.get("bold") {
+        None => None
+        Some(True) => Some(true)
+        Some(False) => Some(false)
+        Some(_) => return Err("bold は true か false")
+      }
+      let fill = match o.get("fill") {
+        None => None
+        Some(String(s)) =>
+          match parse_fill(s) {
+            Some(f) => Some(f)
+            None => return Err("fill は #RRGGBB か none: \{s}")
+          }
+        Some(_) => return Err("fill は #RRGGBB か none")
+      }
+      let horizontal = match o.get("align") {
+        None => None
+        Some(String(s)) =>
+          match parse_align(s) {
+            Some(h) => Some(h)
+            None =>
+              return Err(
+                "align は general、left、center、right のどれか: \{s}",
+              )
+          }
+        Some(_) =>
+          return Err("align は general、left、center、right のどれか")
+      }
+      Ok(
+        Apply(
+          sheet~,
+          range~,
+          patch={ num_fmt, bold, fill, horizontal, },
+          client~,
+          base~,
+        ),
+      )
+    }
+    (None, Some(_)) => Err("range に範囲（B2:D4 か B2）を書く")
+    (None, None) => Err("range か restore を書く")
+  }
+}
+
+///|
+/// 本文の JSON。parse_format_body と対にする（CLI と画面が送る形）。
+pub fn FormatBody::to_json(self : FormatBody) -> Json {
+  let o : Map[String, Json] = Map([])
+  let (sheet, client, base) = match self {
+    Apply(sheet~, client~, base~, ..) | Restore(sheet~, client~, base~, ..) =>
+      (sheet, client, base)
+  }
+  o["sheet"] = Json::string(sheet)
+  if client != "" {
+    o["client"] = Json::string(client)
+  }
+  if base is Some(b) {
+    o["base"] = Json::number(b.to_double())
+  }
+  match self {
+    Apply(range~, patch~, ..) => {
+      o["range"] = Json::string(range.to_a1())
+      if patch.num_fmt is Some(code) {
+        o["num_fmt"] = Json::string(code)
+      }
+      if patch.bold is Some(b) {
+        o["bold"] = Json::boolean(b)
+      }
+      match patch.fill {
+        Some(ClearFill) => o["fill"] = Json::string("none")
+        Some(SolidFill(Rgb(v))) => o["fill"] = Json::string(@core.rgb_hex(v))
+        // parse_fill が作らない色（テーマの色など）は送らない
+        _ => ()
+      }
+      match patch.horizontal {
+        Some(General) => o["align"] = Json::string("general")
+        Some(Left) => o["align"] = Json::string("left")
+        Some(Center) => o["align"] = Json::string("center")
+        Some(Right) => o["align"] = Json::string("right")
+        _ => ()
+      }
+    }
+    Restore(items~, ..) =>
+      o["restore"] = Json::array(
+        items.map(r => {
+          let j : Json = {
+            "at": Json::string(r.at.to_a1()),
+            "style": Json::number(r.style.to_double()),
+            "expect": Json::number(r.expect.to_double()),
+          }
+          j
+        }),
+      )
+  }
+  Json::object(o)
+}
