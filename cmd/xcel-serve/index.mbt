@@ -91,7 +91,7 @@ const INDEX_TAIL : String =
   #|  #comments[hidden] { display: none; }
   #|  @media (max-width: 639px) {
   #|    body.comments-open { --panel-open: 0px; }
-  #|    #comments { position: fixed; top: auto; left: 0; right: 0; bottom: 0; width: auto; height: 60dvh; z-index: 4; border-left: 0;
+  #|    #comments { position: fixed; top: auto; left: 0; right: 0; bottom: 0; width: auto; height: min(85dvh, max(60dvh, 26rem)); z-index: 4; border-left: 0;
   #|      border-top: 1px solid var(--border); border-radius: var(--radius-drawer) var(--radius-drawer) 0 0; box-shadow: var(--shadow-lg); }
   #|  }
   #|  .view { display: flex; flex-direction: column; min-height: 0; flex: 1; }
@@ -195,6 +195,12 @@ const INDEX_TAIL : String =
   #|  .composer.sticky { position: sticky; bottom: 0; background: var(--card); }
   #|  #reply-unsent:not(:empty) { padding: 0 var(--space-4) var(--space-4); }
   #|  #reply-unsent .msgbox { margin: 0; }
+  #|  /* 狭い幅の下から出るシートでは、下に留めた書く欄がやりとりを覆わないよう、送るを書く欄の横に置いて低くする */
+  #|  @media (max-width: 639px) {
+  #|    #reply-form { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; column-gap: var(--space-2); }
+  #|    #reply-form > #reply-error, #reply-form > label { grid-column: 1 / -1; }
+  #|    #reply-form textarea { height: 3.5rem; min-height: var(--control-hit-size); max-height: 25dvh; }
+  #|  }
   #|</style>
   #|</head>
   #|<body>

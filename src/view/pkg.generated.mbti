@@ -70,6 +70,8 @@ pub fn parse_input(String, date_system? : @core.DateSystem) -> Input
 
 pub fn parse_line_edit(@json.Json) -> Result[@core.LineEdit, String]
 
+pub fn parse_row_number(StringView) -> Int32?
+
 pub fn parse_rows_body(@json.Json, (Int32, Int32) -> @core.LineEdit) -> Result[RowsBody, String]
 
 pub fn parse_set_body(@json.Json) -> Result[SetBody, String]
@@ -81,6 +83,8 @@ pub fn revert_body(String, Array[Written], String) -> SetBody
 pub fn sheet_layout(@core.Sheet) -> @json.Json
 
 pub fn table(@core.Workbook, @core.Sheet, header? : HeaderRows, range? : @core.Range, key? : String) -> Result[Table, ViewError]
+
+pub fn text_table(@core.Workbook, @core.Sheet, header? : HeaderRows, range? : @core.Range, key? : String) -> Result[TextTable, ViewError]
 
 pub fn written_of_reply(@json.Json) -> (String, Array[Written])
 
@@ -175,6 +179,13 @@ pub(all) struct HeaderRows {
   first : Int32
   last : Int32
 }
+pub fn HeaderRows::parse(String) -> Result[Self, HeaderRowsError]
+
+#derive(Eq, @debug.Debug)
+pub(all) enum HeaderRowsError {
+  BadRow(String)
+  Reversed
+}
 
 #derive(Eq, @debug.Debug)
 pub(all) struct Input {
@@ -255,6 +266,13 @@ pub(all) struct TableRow {
   cells : Array[(String, FlatValue)]
   levels : Array[(String, Int32)]
 }
+
+#derive(Eq, @debug.Debug)
+pub(all) struct TextTable {
+  head : Array[String]
+  rows : Array[Array[String]]
+}
+pub fn TextTable::to_xwb_json(Self) -> @json.Json
 
 #derive(Eq, @debug.Debug)
 pub(all) enum ViewError {

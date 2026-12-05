@@ -895,3 +895,135 @@ test "最下段が空なら、親でない上の段の文字を子の名前に�
     Some("予定/開始"),
   )
 }
+
+///|
+test "text_table: table と同じ見出しと行を、表示の文字で読む" {
+  let wb = book([
+    (
+      "S",
+      [
+        ("A1", Text("No"), 0),
+        ("B1", Text("開始"), 0),
+        ("C1", Text("数"), 0),
+        ("D1", Text("印"), 0),
+        ("A2", Number(1.0), 0),
+        ("B2", Number(45292.0), 1),
+        ("C2", Number(1.25), 2),
+        ("D2", Bool(true), 0),
+        ("A3", Number(2.0), 0),
+        ("C3", Number(1.5), 3), // 読めない書式は General
+        ("D3", Error(NA), 0),
+        ("A4", Text(""), 0), // 空の文字列だけの行は入れない
+        ("B5", Empty, 2), // 書式だけの行は入れない
+        ("A6", Text("\u{3000}x"), 0), // 先頭の全角空白は削らない
+      ],
+    ),
+  ])
+  let s = wb.sheet("S").unwrap()
+  let t = @view.text_table(wb, s).unwrap()
+  assert_eq(t, {
+    head: ["No", "開始", "数", "印"],
+    rows: [
+      ["1", "1/1/2024", "1.3", "TRUE"],
+      ["2", "", "1.5", "#N/A"],
+      ["\u{3000}x", "", "", ""],
+    ],
+  })
+  assert_eq(t.head, @view.table(wb, s).unwrap().columns.map(c => c.header))
+}
+
+///|
+test "text_table: 断る場合は table と同じ" {
+  let wb = book([("S", [("A1", Text("ID"), 0), ("B1", Text("ID"), 0)])])
+  let s = wb.sheet("S").unwrap()
+  let cases : Array[
+    (String, Result[Unit, @view.ViewError], Result[Unit, @view.ViewError]),
+  ] = [
+    (
+      "空のシート",
+      @view.text_table(wb, @core.Sheet::new("e")).map(_ => ()),
+      @view.table(wb, @core.Sheet::new("e")).map(_ => ()),
+    ),
+    (
+      "逆の段",
+      @view.text_table(wb, s, header={ first: 1, last: 0, }).map(_ => ()),
+      @view.table(wb, s, header={ first: 1, last: 0, }).map(_ => ()),
+    ),
+    (
+      "無いキー",
+      @view.text_table(wb, s, key="X").map(_ => ()),
+      @view.table(wb, s, key="X").map(_ => ()),
+    ),
+  ]
+  for c in cases {
+    assert_true(c.1 is Err(_), msg=c.0)
+    assert_eq(c.1, c.2, msg=c.0)
+  }
+}
+
+///|
+test "text_table: 複数の列にまたがる欄は level の数だけ全角の空白で字下げし、キーで表を終える" {
+  let wb = book([
+    (
+      "S",
+      [
+        ("A1", Text("ID"), 0),
+        ("B1", Text("名前"), 0),
+        ("A2", Text("1"), 0),
+        ("B2", Text("全体"), 0),
+        ("A3", Text("2"), 0),
+        ("C3", Text("画面"), 0),
+        ("A4", Text("3"), 0),
+        ("E4", Text("詳細"), 0),
+        ("B7", Text("表の外"), 0), // キーが 2 行続けて空の後
+      ],
+    ),
+  ])
+  let s = wb.sheet("S").unwrap()
+  s.add_merge(@core.Range::parse("B1:E1").unwrap()).unwrap()
+  let t = @view.text_table(wb, s, key="ID").unwrap()
+  assert_eq(t, {
+    head: ["ID", "名前"],
+    rows: [
+      ["1", "全体"],
+      ["2", "\u{3000}画面"],
+      ["3", "\u{3000}\u{3000}\u{3000}詳細"],
+    ],
+  })
+}
+
+///|
+test "TextTable::to_xwb_json: type、head、rows だけ" {
+  let cases : Array[(@view.TextTable, String)] = [
+    (
+      { head: ["a", "b"], rows: [["1", ""]], },
+      "{\"type\":\"table\",\"head\":[\"a\",\"b\"],\"rows\":[[\"1\",\"\"]]}",
+    ),
+    (
+      { head: ["a"], rows: [], },
+      "{\"type\":\"table\",\"head\":[\"a\"],\"rows\":[]}",
+    ),
+  ]
+  for c in cases {
+    assert_eq(c.0.to_xwb_json().stringify(), c.1)
+  }
+}
+
+///|
+test "HeaderRows::parse: 1 から数える N か N:M を 0 からの段にし、読めない綴りと逆の段を断る" {
+  let cases : Array[(String, Result[@view.HeaderRows, @view.HeaderRowsError])] = [
+    ("3", Ok({ first: 2, last: 2, })),
+    ("3:4", Ok({ first: 2, last: 3, })),
+    ("4:3", Err(Reversed)),
+    ("0", Err(BadRow("0"))),
+    ("+3", Err(BadRow("+3"))),
+    ("0x3", Err(BadRow("0x3"))),
+    ("2:", Err(BadRow(""))),
+    ("", Err(BadRow(""))),
+    ("1048577", Err(BadRow("1048577"))),
+    ("1048576", Ok({ first: 1048575, last: 1048575, })),
+  ]
+  for c in cases {
+    assert_eq(@view.HeaderRows::parse(c.0), c.1, msg=c.0)
+  }
+}

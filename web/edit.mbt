@@ -8,9 +8,11 @@
 priv enum KeyAction {
   /// 選んだセルを動かす（行, 列）。範囲は選んだセル 1 つに縮める。
   Move(Int32, Int32)
+  /// Enter と Tab で、打つ先を次へ送る（行, 列）。範囲を選んでいれば範囲を残し、範囲の中で送る（next_in_range）。
+  Advance(Int32, Int32)
   /// 範囲の起点を残して、選んだセルを動かす（Shift と矢印）。
   Extend(Int32, Int32)
-  /// 編集を確定して、選んだセルを動かす。
+  /// 編集を確定して、打つ先を Advance と同じく次へ送る。
   Commit(Int32, Int32)
   /// 編集を取り消す（書かない）。
   Cancel
@@ -57,8 +59,8 @@ fn key_action(
     "ArrowDown" => arrow(1, 0)
     "ArrowLeft" => arrow(0, -1)
     "ArrowRight" => arrow(0, 1)
-    "Enter" => Move(back, 0)
-    "Tab" => Move(0, back)
+    "Enter" => Advance(back, 0)
+    "Tab" => Advance(0, back)
     "F2" => Edit
     "F6" => FocusBand
     "Delete" | "Backspace" => Clear
@@ -107,6 +109,64 @@ fn move_cell(
     Some(m) => (m.r0, m.c0)
     None => (nr, nc)
   }
+}
+
+///|
+/// 範囲 m の中で、打つ先 (r, c) を Enter（dr が ±1）か Tab（dc が ±1）で送った先。Excel と同じ順に送る。
+/// Enter は列の中を下へ、範囲の下の端を越えたら次の列の上へ、最後の列を越えたら最初の列へ戻る。Tab は行の中を右へ同じく回る。
+/// 非表示の行と列のセル、結合の左上でないセルは飛ばす。範囲が 1 つのセルか 1 つの結合なら None（範囲の外へふつうに動く）。
+fn next_in_range(
+  rows : Axis,
+  cols : Axis,
+  merges : Array[Merge],
+  m : Merge,
+  r : Int32,
+  c : Int32,
+  dr : Int32,
+  dc : Int32,
+) -> (Int32, Int32)? {
+  if (m.r0 == m.r1 && m.c0 == m.c1) || merges.iter().any(x => x == m) {
+    return None
+  }
+  let height = m.r1 - m.r0 + 1
+  let width = m.c1 - m.c0 + 1
+  let total = height.to_int64() * width.to_int64()
+  // 範囲のセルを送る順に並べたときの位置。Enter は列ごと、Tab は行ごと
+  let by_col = dr != 0
+  let d = if dr != 0 { dr } else { dc }
+  let pos = fn(r : Int32, c : Int32) -> Int64 {
+    if by_col {
+      (c - m.c0).to_int64() * height.to_int64() + (r - m.r0).to_int64()
+    } else {
+      (r - m.r0).to_int64() * width.to_int64() + (c - m.c0).to_int64()
+    }
+  }
+  let mut p = pos(r, c)
+  // 1 周しても見つからなければ（全部が非表示か結合の中）、動かない。
+  // 列全体を選んで非表示の行が続くと 1 周が長いので、飛ばす数に上限を置く
+  let tries = @cmp.minimum(total, 1000000L)
+  for _ in 0L..<tries {
+    p = (p + d.to_int64() + total) % total
+    let (nr, nc) = if by_col {
+      (
+        m.r0 + (p % height.to_int64()).to_int(),
+        m.c0 + (p / height.to_int64()).to_int(),
+      )
+    } else {
+      (
+        m.r0 + (p / width.to_int64()).to_int(),
+        m.c0 + (p % width.to_int64()).to_int(),
+      )
+    }
+    if rows.size(nr) == 0.0 || cols.size(nc) == 0.0 {
+      continue
+    }
+    match merge_at(merges, nr, nc) {
+      Some(x) if x.r0 != nr || x.c0 != nc => continue
+      _ => return Some((nr, nc))
+    }
+  }
+  Some((r, c))
 }
 
 ///|
