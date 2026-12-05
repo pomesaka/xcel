@@ -17,6 +17,8 @@ priv struct CellSpan {
   at : @core.CellRef
   span : Span
   mut formula : Span?
+  /// 元の `<c>` が r を持つか。r の無い `<c>` の列は直前の `<c>` の次の列なので、前のセルを消すとずれる
+  has_ref : Bool
 }
 
 ///|
@@ -31,13 +33,17 @@ priv struct RowSpan {
 priv struct SheetLayout {
   mut src : String
   mut bom : Bool
+  /// 根の要素の名前の接頭辞（`x:worksheet` なら `x:`）。足す要素にも同じ接頭辞を付ける
+  mut prefix : String
   mut data : Span?
+  /// `<dimension>`
+  mut dimension : Span?
   rows : Array[RowSpan]
 }
 
 ///|
 fn SheetLayout::new() -> SheetLayout {
-  { src: "", bom: false, data: None, rows: [], }
+  { src: "", bom: false, prefix: "", data: None, dimension: None, rows: [], }
 }
 
 ///|
@@ -71,6 +77,7 @@ fn SheetLayout::row_cells(
           at,
           span: { start, tag_end: end, close: None, end, },
           formula: None,
+          has_ref: raw_attr(tag, "r") is Some(_),
         })
       }
       StartTag(tag) if parent_depth(tag, depth) == 2 &&
@@ -96,11 +103,7 @@ fn SheetLayout::row_cells(
 
 ///|
 /// 直前の終了タグで、span の要素を閉じる。
-fn SheetLayout::close_last(
-  _self : SheetLayout,
-  span : Span?,
-  r : @xml.Reader,
-) -> Unit {
+fn close_span(span : Span?, r : @xml.Reader) -> Unit {
   guard span is Some(s) else { return }
   s.close = Some(r.event_start())
   s.end = r.event_end()

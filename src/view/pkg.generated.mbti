@@ -30,6 +30,10 @@ pub fn display_formula(String) -> String
 
 pub fn dump(@core.Workbook) -> String
 
+pub fn entry_of_cell(@core.Cell?) -> Entry
+
+pub fn entry_of_json(@json.Json) -> Result[Entry, String]
+
 pub fn escape_field(String) -> String
 
 pub fn fallback_text(@core.Value) -> String
@@ -44,9 +48,19 @@ pub fn grid_chunk(@core.Workbook, @core.Sheet, @core.Range, @core.ColorContext, 
 
 pub fn header_value(@core.Workbook, @core.Sheet, @core.CellRef) -> String?
 
+pub fn input_text(@core.Workbook, @core.Cell?) -> String
+
+pub fn parse_entry(String, date_system? : @core.DateSystem) -> Entry
+
+pub fn parse_set_body(@json.Json) -> Result[SetBody, String]
+
+pub fn revert_body(String, Array[Written], String) -> SetBody
+
 pub fn sheet_layout(@core.Sheet) -> @json.Json
 
 pub fn table(@core.Workbook, @core.Sheet, header? : HeaderRows, range? : @core.Range, key? : String) -> Result[Table, ViewError]
+
+pub fn written_of_reply(@json.Json) -> (String, Array[Written])
 
 // Errors
 
@@ -77,6 +91,13 @@ pub(all) struct CellView {
 pub fn CellView::flat(Self) -> FlatValue?
 
 #derive(Eq, @debug.Debug)
+pub(all) struct CellWrite {
+  at : @core.CellRef
+  entry : Entry
+  expect : Entry?
+}
+
+#derive(Eq, @debug.Debug)
 pub(all) struct ChangedRow {
   key : String
   before_row_index : Int32
@@ -101,6 +122,13 @@ pub(all) struct ColumnChange {
   before_level : Int32?
   after_level : Int32?
 }
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Entry {
+  Formula(String)
+  Value(@core.Value)
+}
+pub fn Entry::to_json(Self) -> @json.Json
 
 #derive(Eq, @debug.Debug)
 pub(all) struct FieldCell {
@@ -163,6 +191,15 @@ pub(all) struct PositionalDiff {
 }
 
 #derive(Eq, @debug.Debug)
+pub(all) struct SetBody {
+  sheet : String
+  cells : Array[CellWrite]
+  client : String
+  base : Int32?
+}
+pub fn SetBody::to_json(Self) -> @json.Json
+
+#derive(Eq, @debug.Debug)
 pub(all) struct Table {
   header : HeaderRows
   columns : Array[Column]
@@ -186,6 +223,14 @@ pub(all) enum ViewError {
   NoHeaderRow
   BadHeaderRows(HeaderRows)
 }
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Written {
+  at : @core.CellRef
+  before : Entry
+  after : Entry
+}
+pub fn Written::to_json(Self) -> @json.Json
 
 // Type aliases
 

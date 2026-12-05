@@ -4,9 +4,21 @@
 fn[P : PartSource] read_shared_strings(
   archive : P,
   part : String,
-) -> Array[String] raise XlsxError {
+) -> SharedStrings raise XlsxError {
   let root = parse_part(archive, part)
-  children(root, "si").map(rich_text).to_array()
+  let items = children(root, "si").to_array()
+  {
+    texts: items.map(rich_text),
+    // 書式（`<r>`）や読み（`<rPh>`）を持つ項目は、文字が同じでも別のものとして扱う
+    plain: items.map(si => si.elements().all(c => named(c, "t"))),
+  }
+}
+
+///|
+/// sharedStrings.xml の項目の文字と、`<t>` だけの項目か。
+priv struct SharedStrings {
+  texts : Array[String]
+  plain : Array[Bool]
 }
 
 ///|

@@ -1,6 +1,12 @@
 import {
   "moonbitlang/core/async/fs",
+  "moonbitlang/core/async/http",
+  "pomesaka/xcel/cmd/local",
   "moonbitlang/core/async/process",
+  "moonbitlang/core/async",
+  "moonbitlang/core/async/stdio",
+  "moonbitlang/core/encoding/utf8",
+  "moonbitlang/core/json",
   "moonbitlang/core/env",
   "moonbitlang/core/string",
   "pomesaka/xcel/src/calc",
@@ -14,6 +20,6 @@ supported_targets = "-all+native"
 pkgtype(kind: "executable")
 
 import {
-  "moonbitlang/core/json",
   "pomesaka/xcel/src/testbook",
+  "moonbitlang/core/debug",
 } for "wbtest"

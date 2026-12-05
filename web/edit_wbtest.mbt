@@ -1,0 +1,173 @@
+///|
+test "key_action: 編集していない間と、編集中のキー" {
+  let cases : Array[(String, Bool, Bool, Bool, KeyAction)] = [
+    ("ArrowUp", false, false, false, Move(-1, 0)),
+    ("ArrowDown", false, false, false, Move(1, 0)),
+    ("ArrowLeft", false, false, false, Move(0, -1)),
+    ("ArrowRight", false, false, false, Move(0, 1)),
+    ("Enter", false, false, false, Move(1, 0)),
+    ("Enter", true, false, false, Move(-1, 0)),
+    ("Tab", false, false, false, Move(0, 1)),
+    ("Tab", true, false, false, Move(0, -1)),
+    ("F2", false, false, false, Edit),
+    ("F6", false, false, false, FocusBand),
+    ("Delete", false, false, false, Clear),
+    ("Backspace", false, false, false, Clear),
+    ("z", false, true, false, Undo),
+    ("z", true, true, false, Redo),
+    ("Z", true, true, false, Redo),
+    ("y", false, true, false, Redo),
+    ("c", false, true, false, Pass),
+    ("a", false, false, false, Pass),
+    ("Enter", false, false, true, Commit(1, 0)),
+    ("Enter", true, false, true, Commit(-1, 0)),
+    ("Tab", false, false, true, Commit(0, 1)),
+    ("Tab", true, false, true, Commit(0, -1)),
+    ("Escape", false, false, true, Cancel),
+    ("ArrowUp", false, false, true, Pass),
+    ("Delete", false, false, true, Pass),
+    ("z", false, true, true, Pass),
+  ]
+  for c in cases {
+    assert_eq(
+      key_action(c.0, c.1, c.2, c.3),
+      c.4,
+      msg="\{c.0} shift=\{c.1} cmd=\{c.2} editing=\{c.3}",
+    )
+  }
+}
+
+///|
+test "move_cell: 端で止まり、非表示を飛ばし、結合から出る" {
+  // 行 4 本（2 本目は非表示）、列 3 本
+  let rows = Axis::new([20.0, 0.0, 20.0, 20.0])
+  let cols = Axis::new([64.0, 64.0, 64.0])
+  let merges : Array[Merge] = [{ r0: 2, c0: 1, r1: 3, c1: 2, }]
+  let cases : Array[(Int32, Int32, Int32, Int32, (Int32, Int32))] = [
+    (0, 0, -1, 0, (0, 0)),
+    (0, 0, 0, -1, (0, 0)),
+    (0, 0, 1, 0, (2, 0)),
+    (3, 0, 1, 0, (3, 0)),
+    (0, 2, 0, 1, (0, 2)),
+    (0, 1, 1, 0, (2, 1)),
+    (2, 1, 0, -1, (2, 0)),
+    (2, 0, 0, 1, (2, 1)),
+    (2, 1, 1, 0, (2, 1)),
+    (2, 1, 0, 1, (2, 1)),
+  ]
+  for c in cases {
+    assert_eq(
+      move_cell(rows, cols, merges, c.0, c.1, c.2, c.3),
+      c.4,
+      msg="(\{c.0},\{c.1}) + (\{c.2},\{c.3})",
+    )
+  }
+}
+
+///|
+test "hit_index: 見出しの上は None、固定した部分はスクロールしない" {
+  let axis = Axis::new([10.0, 10.0, 10.0, 10.0, 10.0])
+  let cases : Array[(Int32, Double, Double, Int32?)] = [
+    (0, 0.0, 5.0, None),
+    (0, 0.0, 15.0, Some(0)),
+    (0, 0.0, 25.0, Some(1)),
+    (0, 20.0, 15.0, Some(2)),
+    (1, 20.0, 15.0, Some(0)),
+    (1, 20.0, 25.0, Some(3)),
+    (0, 0.0, 500.0, Some(4)),
+  ]
+  for c in cases {
+    assert_eq(hit_index(axis, c.0, 10.0, c.1, c.2), c.3, msg="\{c}")
+  }
+}
+
+///|
+test "scroll_to_show: 見えていれば動かさず、外なら最小限だけ動かす" {
+  let axis = Axis::new([10.0, 10.0, 10.0, 10.0, 10.0, 10.0])
+  // 固定 1 本（10px）、見える長さ 30px（固定の後ろに 20px）
+  let cases : Array[(Int32, Double, Double)] = [
+    (0, 25.0, 25.0),
+    (1, 0.0, 0.0),
+    (2, 0.0, 0.0),
+    (3, 0.0, 10.0),
+    (5, 0.0, 30.0),
+    (1, 25.0, 0.0),
+  ]
+  for c in cases {
+    assert_eq(scroll_to_show(axis, 1, c.0, 30.0, c.1), c.2, msg="\{c}")
+  }
+}
+
+///|
+/// 返事の形（POST /api/set の written）。
+fn reply_of(cells : Array[(String, String, String)]) -> Json {
+  let written = cells.map(c => {
+    let j : Json = {
+      "at": Json::string(c.0),
+      "before": @json.parse(c.1),
+      "after": @json.parse(c.2),
+    }
+    j
+  }) catch {
+    _ => []
+  }
+  { "sheet": "S", "written": Json::array(written), "skipped": [] }
+}
+
+///|
+test "revert_request: before を after の expect 付きで送る。やり直しも同じ形" {
+  let step = step_of_reply(
+    reply_of([
+      ("A1", "{\"value\":1}", "{\"formula\":\"B1\"}"),
+      ("A2", "{\"value\":null}", "{\"value\":\"x\"}"),
+    ]),
+  ).unwrap()
+  assert_eq(
+    revert_request(step, "c1").stringify(),
+    "{\"sheet\":\"S\",\"cells\":[{\"at\":\"A1\",\"value\":1,\"expect\":{\"formula\":\"B1\"}},{\"at\":\"A2\",\"value\":null,\"expect\":{\"value\":\"x\"}}],\"client\":\"c1\"}",
+  )
+  // 戻した返事（before と after が入れ替わる）を戻すと、やり直しになる
+  let undone = step_of_reply(
+    reply_of([("A1", "{\"formula\":\"B1\"}", "{\"value\":1}")]),
+  ).unwrap()
+  assert_eq(
+    revert_request(undone, "c1").stringify(),
+    "{\"sheet\":\"S\",\"cells\":[{\"at\":\"A1\",\"formula\":\"B1\",\"expect\":{\"value\":1}}],\"client\":\"c1\"}",
+  )
+  assert_true(step_of_reply(reply_of([])) is None)
+}
+
+///|
+test "History: 新しく書くとやり直しの列を消し、やり直しでは消さない" {
+  let step = (at : String) => {
+    (
+      {
+        sheet: "S",
+        written: [
+          {
+            at: @core.CellRef::parse(at).unwrap(),
+            before: Value(Empty),
+            after: Value(Empty),
+          },
+        ],
+      } : Step)
+  }
+  let h : History = { undo: [], redo: [], }
+  h.wrote(step("A1"))
+  h.undone(h.undo.pop().unwrap())
+  assert_eq(h.redo.length(), 1)
+  h.redone(h.redo.pop().unwrap())
+  assert_eq((h.undo.length(), h.redo.length()), (1, 0))
+  h.undone(h.undo.pop().unwrap())
+  h.wrote(step("B1"))
+  assert_eq((h.undo.length(), h.redo.length()), (1, 0))
+}
+
+///|
+test "skipped_cells: 書かなかったセルの番地" {
+  let j = @json.parse("{\"skipped\":[{\"at\":\"A1\"},{\"at\":\"B2\"}]}") catch {
+    _ => Json::null()
+  }
+  assert_eq(skipped_cells(j), ["A1", "B2"])
+  assert_eq(skipped_cells(Json::null()), [])
+}

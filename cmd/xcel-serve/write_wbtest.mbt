@@ -1,0 +1,416 @@
+///|
+/// テスト用のブック。シートの並びは Zeta、Alpha（名前の順と逆）。
+/// Zeta: A1=1、B1==A1+1、C1:C2 は配列数式 =A1:A2。Alpha: A1==Zeta!A1*10。
+fn write_state() -> State {
+  let wb = @core.Workbook::new()
+  let z = @core.Sheet::new("Zeta")
+  let at = (a : String) => @core.CellRef::parse(a).unwrap()
+  z.set(at("A1"), @core.Cell::of_value(Number(1.0))) |> ignore
+  z.set(at("B1"), {
+    value: Empty,
+    formula: Some(@core.Formula::normal("A1+1")),
+    style: 0,
+  })
+  |> ignore
+  z.set(at("C1"), {
+    value: Empty,
+    formula: Some({
+      text: "A1:A2",
+      kind: Array(@core.Range::parse("C1:C2").unwrap()),
+    }),
+    style: 0,
+  })
+  |> ignore
+  let a = @core.Sheet::new("Alpha")
+  a.set(at("A1"), {
+    value: Empty,
+    formula: Some(@core.Formula::normal("Zeta!A1*10")),
+    style: 0,
+  })
+  |> ignore
+  wb.add_sheet(z) |> ignore
+  wb.add_sheet(a) |> ignore
+  State::new("t.xlsx", wb, 46024)
+}
+
+///|
+/// 本文を送り、（状態の番号, 返事, change を流すか）。
+fn send(s : State, e : Edits, body : String) -> (Int32, Json, Bool) {
+  handle_set(s, e, body)
+}
+
+///|
+fn get(j : Json, key : String) -> Json {
+  match j {
+    Object(o) => o.get(key).unwrap_or(Json::null())
+    _ => Json::null()
+  }
+}
+
+///|
+/// シート sheet のセル a1 の中身。
+fn entry_at(s : State, sheet : String, a1 : String) -> @view.Entry {
+  @view.entry_of_cell(
+    s.book.sheet(sheet).unwrap().get(@core.CellRef::parse(a1).unwrap()),
+  )
+}
+
+///|
+fn shown(s : State, sheet : String, a1 : String) -> String {
+  match
+    @view.cell_view(
+      s.book,
+      s.book.sheet(sheet).unwrap(),
+      @core.CellRef::parse(a1).unwrap(),
+    ) {
+    Some(v) => v.text
+    None => ""
+  }
+}
+
+///|
+test "set: 書いて版を 1 上げ、written と、同じシートで変わったセルの表示を返す" {
+  let s = write_state()
+  let e = Edits::new()
+  let (status, reply, changed) = send(
+    s, e, "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"A1\",\"value\":2}]}",
+  )
+  assert_eq(status, 200)
+  assert_true(changed)
+  assert_eq(e.version, 1)
+  assert_eq(
+    get(reply, "written").stringify(),
+    "[{\"at\":\"A1\",\"before\":{\"value\":1},\"after\":{\"value\":2}}]",
+  )
+  let cells = get(reply, "cells").stringify()
+  assert_true(cells.contains("{\"at\":\"A1\",\"text\":\"2\"}"), msg=cells)
+  assert_true(cells.contains("{\"at\":\"B1\",\"text\":\"3\"}"), msg=cells)
+  // 別のシートで変わったセル（Alpha!A1）は cells に入れない
+  assert_eq(shown(s, "Alpha", "A1"), "20")
+  assert_false(cells.contains("20"), msg=cells)
+}
+
+///|
+test "set: 式は = が付いていてもいなくても、= を除いて持つ" {
+  for f in ["=A1*2", "A1*2"] {
+    let s = write_state()
+    let e = Edits::new()
+    let (status, _, _) = send(
+      s,
+      e,
+      "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"D1\",\"formula\":\"\{f}\"}]}",
+    )
+    assert_eq(status, 200, msg=f)
+    assert_eq(entry_at(s, "Zeta", "D1"), Formula("A1*2"), msg=f)
+    assert_eq(shown(s, "Zeta", "D1"), "2", msg=f)
+  }
+}
+
+///|
+test "set: 1 つの要求の中は順に書き、版は 1 だけ上がる" {
+  let s = write_state()
+  let e = Edits::new()
+  let (_, reply, changed) = send(
+    s, e, "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"A1\",\"value\":2},{\"at\":\"A1\",\"value\":3}]}",
+  )
+  assert_true(changed)
+  assert_eq(e.version, 1)
+  assert_eq(
+    get(reply, "written").stringify(),
+    "[{\"at\":\"A1\",\"before\":{\"value\":1},\"after\":{\"value\":2}},{\"at\":\"A1\",\"before\":{\"value\":2},\"after\":{\"value\":3}}]",
+  )
+}
+
+///|
+test "set: 断るときは 1 つも書かず、版も上げない" {
+  let ok = "{\"at\":\"A1\",\"value\":9}"
+  let cases : Array[(String, Int32)] = [
+    ("not json", 400),
+    ("{\"sheet\":\"Zeta\",\"cells\":[]}", 400),
+    ("{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"A1\"}]}", 400),
+    ("{\"sheet\":\"Zeta\",\"cells\":[\{ok},{\"at\":\"ZZZ\",\"value\":1}]}", 400),
+    (
+      "{\"sheet\":\"Zeta\",\"cells\":[\{ok},{\"at\":\"B2\",\"formula\":\"=1+\"}]}",
+      400,
+    ),
+    ("{\"sheet\":\"Nope\",\"cells\":[\{ok}]}", 404),
+    ("{\"sheet\":\"Zeta\",\"cells\":[\{ok}],\"base\":1}", 400),
+    ("{\"sheet\":\"Zeta\",\"cells\":[\{ok}],\"base\":-1}", 400),
+  ]
+  for c in cases {
+    let s = write_state()
+    let e = Edits::new()
+    let (status, reply, changed) = send(s, e, c.0)
+    assert_eq(status, c.1, msg=c.0)
+    assert_true(get(reply, "error") is String(_), msg=c.0)
+    assert_false(changed, msg=c.0)
+    assert_eq(e.version, 0, msg=c.0)
+    assert_eq(entry_at(s, "Zeta", "A1"), Value(Number(1.0)), msg=c.0)
+  }
+}
+
+///|
+test "set: base が今の版と同じか古ければ書く" {
+  let s = write_state()
+  let e = Edits::new()
+  let body = (base : Int32, v : Int32) => {
+    "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"A1\",\"value\":\{v}}],\"base\":\{base}}"
+  }
+  assert_eq(send(s, e, body(0, 5)).0, 200)
+  assert_eq(send(s, e, body(1, 6)).0, 200)
+  assert_eq(send(s, e, body(0, 7)).0, 200)
+  assert_eq(e.version, 3)
+}
+
+///|
+test "set: expect が今と違うセルと、配列数式の範囲の一部は書かずに skipped" {
+  let cases : Array[(String, String, Bool)] = [
+    // (cells, skipped の JSON, 書いたか)
+    ("{\"at\":\"A1\",\"value\":2,\"expect\":{\"value\":1}}", "[]", true),
+    (
+      "{\"at\":\"A1\",\"value\":2,\"expect\":{\"value\":7}}", "[{\"at\":\"A1\",\"why\":\"changed\",\"now\":{\"value\":1}}]",
+      false,
+    ),
+    ("{\"at\":\"D9\",\"value\":2,\"expect\":{\"value\":null}}", "[]", true),
+    (
+      "{\"at\":\"C2\",\"value\":2}", "[{\"at\":\"C2\",\"why\":\"array\",\"now\":{\"value\":0},\"owner\":\"C1\"}]",
+      false,
+    ),
+  ]
+  for c in cases {
+    let s = write_state()
+    let e = Edits::new()
+    let (status, reply, changed) = send(
+      s,
+      e,
+      "{\"sheet\":\"Zeta\",\"cells\":[\{c.0}]}",
+    )
+    assert_eq(status, 200, msg=c.0)
+    assert_eq(
+      get(reply, "skipped").stringify(),
+      c.1,
+      msg=c.0 + " " + reply.stringify(),
+    )
+    assert_eq(changed, c.2, msg=c.0)
+    assert_eq(e.version, if c.2 { 1 } else { 0 }, msg=c.0)
+  }
+  // 配列数式の持ち主（左上）も書かない（書くと普通の式に変わる）
+  let s0 = write_state()
+  let e0 = Edits::new()
+  let (_, reply, changed) = send(
+    s0, e0, "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"C1\",\"value\":2}]}",
+  )
+  assert_false(changed)
+  assert_eq(
+    get(reply, "skipped").stringify(),
+    "[{\"at\":\"C1\",\"why\":\"array\",\"now\":{\"formula\":\"A1:A2\"},\"owner\":\"C1\"}]",
+  )
+  // 書いたセルと skipped が混ざると、版は 1 上がり、change は流す
+  let s = write_state()
+  let e = Edits::new()
+  let (_, reply, changed) = send(
+    s, e, "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"A1\",\"value\":2},{\"at\":\"C2\",\"value\":2}]}",
+  )
+  assert_true(changed)
+  assert_eq(e.version, 1)
+  assert_eq(get(reply, "skipped").stringify().contains("array"), true)
+}
+
+///|
+/// changes の [[シート, 番地, before, after], ...]。
+fn change_list(s : State, e : Edits, clear~ : Bool = false) -> String {
+  match get(changes_json(s, e, clear), "changes") {
+    Array(list) =>
+      list
+      .map(c => {
+        "\{get(c, "sheet").stringify()} \{get(c, "at").stringify()} \{get(c, "before").stringify()} \{get(c, "after").stringify()}"
+      })
+      .join("\n")
+    _ => "?"
+  }
+}
+
+///|
+test "changes: client のある書き込みだけを、セルごとに最初の before で記録する" {
+  let s = write_state()
+  let e = Edits::new()
+  let human = (a1 : String, v : String) => {
+    send(
+      s,
+      e,
+      "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"\{a1}\",\"value\":\{v}}],\"client\":\"c1\"}",
+    )
+  }
+  let agent = (a1 : String, v : String, client : String) => {
+    send(
+      s,
+      e,
+      "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"\{a1}\",\"value\":\{v}}]\{client}}",
+    )
+  }
+  human("A1", "2") |> ignore
+  human("A1", "3") |> ignore
+  agent("D1", "5", "") |> ignore
+  agent("D2", "5", ",\"client\":\"\"") |> ignore
+  // 下流の B1 は再計算で変わったが、人が書いたのは A1 だけ
+  assert_eq(change_list(s, e), "\"Zeta\" \"A1\" {\"value\":1} {\"value\":3}")
+  // 人の後にエージェントが同じセルを書いても、before は人の前の値のまま
+  agent("A1", "4", "") |> ignore
+  assert_eq(change_list(s, e), "\"Zeta\" \"A1\" {\"value\":1} {\"value\":4}")
+}
+
+///|
+test "changes: 元に戻したセルは出さず、シートの並び、行、列の順に出す" {
+  let s = write_state()
+  let e = Edits::new()
+  let human = (sheet : String, a1 : String, v : String) => {
+    send(
+      s,
+      e,
+      "{\"sheet\":\"\{sheet}\",\"cells\":[{\"at\":\"\{a1}\",\"value\":\{v}}],\"client\":\"c1\"}",
+    )
+  }
+  human("Zeta", "A1", "2") |> ignore
+  human("Zeta", "A1", "1") |> ignore
+  assert_eq(change_list(s, e), "")
+  human("Alpha", "A1", "7") |> ignore
+  human("Zeta", "A2", "7") |> ignore
+  human("Zeta", "B1", "7") |> ignore
+  assert_eq(
+    change_list(s, e),
+    "\"Zeta\" \"B1\" {\"formula\":\"A1+1\"} {\"value\":7}\n\"Zeta\" \"A2\" {\"value\":null} {\"value\":7}\n\"Alpha\" \"A1\" {\"formula\":\"Zeta!A1*10\"} {\"value\":7}",
+  )
+}
+
+///|
+test "changes の clear: 返してから記録を消す。その後の before は clear した時点の中身" {
+  let s = write_state()
+  let e = Edits::new()
+  let human = (v : String) => {
+    send(
+      s,
+      e,
+      "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"A1\",\"value\":\{v}}],\"client\":\"c1\"}",
+    )
+  }
+  human("2") |> ignore
+  assert_eq(
+    change_list(s, e, clear=true),
+    "\"Zeta\" \"A1\" {\"value\":1} {\"value\":2}",
+  )
+  assert_eq(change_list(s, e), "")
+  assert_eq(e.version, 1)
+  human("3") |> ignore
+  assert_eq(change_list(s, e), "\"Zeta\" \"A1\" {\"value\":2} {\"value\":3}")
+}
+
+///|
+/// 返事の written を戻す本文（画面の元に戻すと同じ @view.revert_body を通す）。
+fn revert_body(reply : Json, client : String) -> String {
+  let (sheet, written) = @view.written_of_reply(reply)
+  @view.revert_body(sheet, written, client).to_json().stringify()
+}
+
+///|
+test "元に戻す: before を書き戻すと元の中身に戻り、ほかで変わっていれば戻さない" {
+  // 式のセルを値で書いて戻すと、式に戻り、下流も再計算される
+  let s = write_state()
+  let e = Edits::new()
+  let (_, reply, _) = send(
+    s, e, "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"B1\",\"value\":50}],\"client\":\"c1\"}",
+  )
+  assert_eq(shown(s, "Zeta", "B1"), "50")
+  let (status, back, _) = send(s, e, revert_body(reply, "c1"))
+  assert_eq(status, 200)
+  assert_eq(get(back, "skipped").stringify(), "[]")
+  assert_eq(entry_at(s, "Zeta", "B1"), Formula("A1+1"))
+  assert_eq(shown(s, "Zeta", "B1"), "2")
+  assert_eq(change_list(s, e), "")
+  // 空だったセルに書いて戻すと、input は ""
+  let (_, reply, _) = send(
+    s, e, "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"E5\",\"value\":\"x\"}],\"client\":\"c1\"}",
+  )
+  send(s, e, revert_body(reply, "c1")) |> ignore
+  let sheet = s.book.sheet("Zeta").unwrap()
+  assert_eq(
+    get(
+      cell_input_json(s, e, sheet, @core.CellRef::parse("E5").unwrap()),
+      "input",
+    ),
+    Json::string(""),
+  )
+  // 戻す前にエージェントが書き換えていれば、戻さずに skipped で返す
+  let (_, reply, _) = send(
+    s, e, "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"A1\",\"value\":2}],\"client\":\"c1\"}",
+  )
+  send(s, e, "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"A1\",\"value\":8}]}")
+  |> ignore
+  let (_, back, changed) = send(s, e, revert_body(reply, "c1"))
+  assert_false(changed)
+  assert_eq(
+    get(back, "skipped").stringify(),
+    "[{\"at\":\"A1\",\"why\":\"changed\",\"now\":{\"value\":8}}]",
+  )
+  assert_eq(entry_at(s, "Zeta", "A1"), Value(Number(8.0)))
+}
+
+///|
+test "book と cell の返事に version と、book には path" {
+  let s = write_state()
+  let e = Edits::new()
+  send(s, e, "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"A1\",\"value\":2}]}")
+  |> ignore
+  let b = book_reply(s, e, Some("/w/t.xlsx"))
+  assert_eq(get(b, "path"), Json::string("/w/t.xlsx"))
+  assert_eq(get(b, "version"), Json::number(1.0))
+  assert_eq(get(book_reply(s, e, None), "path"), Json::null())
+  let sheet = s.book.sheet("Zeta").unwrap()
+  let c = cell_input_json(s, e, sheet, @core.CellRef::parse("B1").unwrap())
+  assert_eq(get(c, "input"), Json::string("=A1+1"))
+  assert_eq(get(c, "version"), Json::number(1.0))
+  assert_eq(get(changes_json(s, e, false), "version"), Json::number(1.0))
+}
+
+///|
+test "save: 書き戻しが入るまでは 501 と error" {
+  let (status, j) = save_reply()
+  assert_eq(status, 501)
+  assert_true(get(j, "error") is String(_))
+}
+
+///|
+test "pending_changes: 並び順の無いセル（シートが無い）は出さない" {
+  let p : Map[@calc.CellKey, @view.Entry] = Map([])
+  let k = (sheet : String) => {
+    ({ sheet, at: { row: 0, col: 0, }, } : @calc.CellKey)
+  }
+  track_human(p, k("A"), Value(Number(1.0)))
+  track_human(p, k("A"), Value(Number(2.0)))
+  track_human(p, k("Gone"), Value(Number(1.0)))
+  let out = pending_changes(
+    p,
+    key => if key.sheet == "A" { Some(0) } else { None },
+    _ => Value(Number(5.0)),
+  )
+  assert_eq(out.length(), 1)
+  assert_eq(out[0].1, Value(Number(1.0)))
+}
+
+///|
+test "set: 中身の変わらない書き込みは書かず、版も上げない" {
+  let s = write_state()
+  let e = Edits::new()
+  for
+    body in [
+      "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"A1\",\"value\":1}],\"client\":\"c1\"}",
+      "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"D4\",\"value\":null}]}", "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"B1\",\"formula\":\"=A1+1\"}]}",
+    ] {
+    let (status, reply, changed) = send(s, e, body)
+    assert_eq(status, 200, msg=body)
+    assert_false(changed, msg=body)
+    assert_eq(get(reply, "written").stringify(), "[]", msg=body)
+    assert_eq(get(reply, "skipped").stringify(), "[]", msg=body)
+  }
+  assert_eq(e.version, 0)
+  assert_eq(change_list(s, e), "")
+}

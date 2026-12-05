@@ -8,6 +8,8 @@ import {
 // Values
 pub fn decode_utf8(BytesView) -> (Bool, String) raise XmlError
 
+pub fn edit_start_tag(String, Array[(String, String?)]) -> String raise XmlError
+
 pub fn escape_attr(StringView, Quote) -> String raise XmlError
 
 pub fn escape_text(StringView) -> String raise XmlError

@@ -3,6 +3,49 @@
 /// 出力の組み立ては execute に任せる（どちらもファイルに触れないので、テストで直に呼べる）。
 async fn main {
   let args = @env.args()[1:].to_owned()
+  // channel と channels は、ブックに依らずサーバーのチャネルを扱う
+  match (Ok(parse_channel_command(args)) catch { e => Err(e) }) {
+    Ok(Some(c)) => {
+      run_channel_command(c) catch {
+        e => {
+          eprintln(error_json(e))
+          @env.exit(1)
+        }
+      }
+      return
+    }
+    Ok(None) => ()
+    Err(e) => {
+      eprintln(error_json(e))
+      @env.exit(1)
+    }
+  }
+  // set、changes、save は動いているサーバーを通す。返事は 2xx でなくても標準出力に出し、終了コードで成否を返す
+  let remote = Ok(parse_remote(args)) catch { e => Err(e) }
+  match remote {
+    Ok(Some(cmd)) => {
+      let (out, code, to_stderr) = run_remote(cmd) catch {
+        e => {
+          eprintln(error_json(e))
+          @env.exit(1)
+        }
+      }
+      if to_stderr {
+        eprintln(out)
+      } else {
+        println(out)
+      }
+      if code != 0 {
+        @env.exit(code)
+      }
+      return
+    }
+    Err(e) => {
+      eprintln(error_json(e))
+      @env.exit(1)
+    }
+    Ok(None) => ()
+  }
   let result = try {
     let command = parse_command(args)
     let inputs : Map[String, Bytes] = Map([])
