@@ -365,7 +365,7 @@ fn changes_json(state : State, edits : Edits, clear : Bool) -> Json {
 }
 
 ///|
-/// GET /api/cell の中身。数式バーに出す文字。
+/// GET /api/cell の中身。数式バーに出す文字と、書式の帯に出すセルの書式（@view.cell_format）。
 fn cell_input_json(
   state : State,
   edits : Edits,
@@ -375,6 +375,8 @@ fn cell_input_json(
   {
     "at": Json::string(at.to_a1()),
     "input": Json::string(@view.input_text(state.book, sheet.get(at))),
+    // 画面の書式の帯が、打つ先のセルの今の書式として出す
+    "format": @view.cell_format(state.book, sheet.get(at), state.colors).to_json(),
     "version": Json::number(edits.version.to_double()),
   }
 }

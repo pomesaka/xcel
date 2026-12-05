@@ -23,6 +23,11 @@ test "key_action: 編集していない間と、編集中のキー" {
     ("Z", true, true, false, Redo),
     ("y", false, true, false, Redo),
     ("c", false, true, false, Pass),
+    ("b", false, true, false, Bold),
+    ("B", false, true, false, Bold),
+    ("b", true, true, false, Pass),
+    ("b", false, true, true, Bold),
+    ("b", false, false, true, Pass),
     ("a", false, false, false, Pass),
     ("Enter", false, false, true, Commit(1, 0)),
     ("Enter", true, false, true, Commit(-1, 0)),
@@ -122,6 +127,7 @@ fn reply_of(cells : Array[(String, String, String)]) -> Json {
 ///|
 test "revert_request: before を after の expect 付きで送る。やり直しも同じ形" {
   let step = step_of_reply(
+    SetApi,
     reply_of([
       ("A1", "{\"value\":1}", "{\"formula\":\"B1\"}"),
       ("A2", "{\"value\":null}", "{\"value\":\"x\"}"),
@@ -133,31 +139,28 @@ test "revert_request: before を after の expect 付きで送る。やり直し
   )
   // 戻した返事（before と after が入れ替わる）を戻すと、やり直しになる
   let undone = step_of_reply(
+    SetApi,
     reply_of([("A1", "{\"formula\":\"B1\"}", "{\"value\":1}")]),
   ).unwrap()
   assert_eq(
     revert_request(undone, "c1").stringify(),
     "{\"sheet\":\"S\",\"cells\":[{\"at\":\"A1\",\"formula\":\"B1\",\"expect\":{\"value\":1}}],\"client\":\"c1\"}",
   )
-  assert_true(step_of_reply(reply_of([])) is None)
+  assert_true(step_of_reply(SetApi, reply_of([])) is None)
 }
 
 ///|
 test "History: 新しく書くとやり直しの列を消し、やり直しでは消さない" {
   let step = (at : String) => {
-    (
+    Step::Write(sheet="S", written=[
       {
-        sheet: "S",
-        written: [
-          {
-            at: @core.CellRef::parse(at).unwrap(),
-            before: Value(Empty),
-            after: Value(Empty),
-            style_before: None,
-            style_after: None,
-          },
-        ],
-      } : Step)
+        at: @core.CellRef::parse(at).unwrap(),
+        before: Value(Empty),
+        after: Value(Empty),
+        style_before: None,
+        style_after: None,
+      },
+    ])
   }
   let h : History = { undo: [], redo: [], }
   h.wrote(step("A1"))
@@ -206,21 +209,27 @@ test "selection_range: 2 つの角の長方形を、重なる結合の全体ま�
 
 ///|
 fn step_at(sheet : String, rows : Array[Int32]) -> Step {
-  {
-    sheet,
-    written: rows.map(r => {
+  Write(
+    sheet~,
+    written=rows.map(r => {
       at: { row: r, col: 0, },
       before: Value(Empty),
       after: Value(Empty),
       style_before: None,
       style_after: None,
     }),
-  }
+  )
 }
 
 ///|
+/// 1 歩ごとの (シート, 変えたセルの行)。
 fn step_rows(list : Array[Step]) -> Array[(String, Array[Int32])] {
-  list.map(s => (s.sheet, s.written.map(w => w.at.row)))
+  list.map(s => {
+    match s {
+      Write(sheet~, written~) => (sheet, written.map(w => w.at.row))
+      Format(sheet~, restyled~) => (sheet, restyled.map(r => r.at.row))
+    }
+  })
 }
 
 ///|
@@ -298,18 +307,18 @@ test "History::shift_lines: 戻す中身の式の参照も書き換える。ほ�
   let h : History = {
     undo: [
       // S の A5 の =A1 を 3 に変えた
-      { sheet: "S", written: [w(4, Formula("A1"), Value(Number(3.0)))], },
+      Write(sheet="S", written=[w(4, Formula("A1"), Value(Number(3.0)))]),
       // T の A1 に =S!A2 を書いた
-      { sheet: "T", written: [w(0, Value(Empty), Formula("S!A2"))], },
+      Write(sheet="T", written=[w(0, Value(Empty), Formula("S!A2"))]),
       // T の A2 の =A1 は T の中だけを指す
-      { sheet: "T", written: [w(1, Formula("A1"), Value(Empty))], },
+      Write(sheet="T", written=[w(1, Formula("A1"), Value(Empty))]),
     ],
     redo: [],
   }
   h.shift_lines("S", Insert(axis=Rows, at=0, count=1))
   let got = h.undo.map(s => {
-    let x = s.written[0]
-    (s.sheet, x.at.row, x.before, x.after)
+    let x = written_of(s)[0]
+    (sheet_of(s), x.at.row, x.before, x.after)
   })
   assert_eq(got, [
     ("S", 5, Formula("A2"), Value(Number(3.0))),
@@ -346,16 +355,16 @@ test "History::shift_lines: 列の編集は列をずらし、消えた列を書�
   }
   let h : History = {
     undo: [
-      { sheet: "S", written: [w(2)], },
-      { sheet: "S", written: [w(1)], },
-      { sheet: "T", written: [w(1)], },
+      Write(sheet="S", written=[w(2)]),
+      Write(sheet="S", written=[w(1)]),
+      Write(sheet="T", written=[w(1)]),
     ],
     redo: [],
   }
   h.shift_lines("S", Delete(axis=Cols, at=1, count=1))
   let got = h.undo.map(s => {
-    let x = s.written[0]
-    (s.sheet, x.at.col, x.before)
+    let x = written_of(s)[0]
+    (sheet_of(s), x.at.col, x.before)
   })
   // S の C1 は B1 へ。B1 を書いた 1 歩は消える。T は T の A1 を指す式なので変わらない
   assert_eq(got, [("S", 1, Formula("A1")), ("T", 1, Formula("A1"))])
@@ -442,5 +451,222 @@ test "next_in_range: Enter は列の中を下へ、Tab は行の中を右へ回�
       c.4,
       msg=c.0,
     )
+  }
+}
+
+///|
+/// 書き込みの 1 歩の written。書式の 1 歩なら空。
+fn written_of(s : Step) -> Array[@view.Written] {
+  match s {
+    Write(written~, ..) => written
+    Format(..) => []
+  }
+}
+
+///|
+test "書式の 1 歩: 返事から作り、restore で戻し、戻した返事はやり直しになる" {
+  let parse = (s : String) => @json.parse(s) catch { _ => Json::null() }
+  let reply = parse(
+    "{\"version\":3,\"sheet\":\"S\",\"range\":\"A1:B1\",\"formatted\":[{\"at\":\"A1\",\"style_before\":0,\"style_after\":5},{\"at\":\"B1\",\"style_before\":2,\"style_after\":6}],\"skipped\":[],\"cells\":[]}",
+  )
+  let step = step_of_reply(FormatApi, reply).unwrap()
+  assert_eq(step.api().path(), "/api/format")
+  assert_eq(
+    revert_request(step, "c1").stringify(),
+    "{\"sheet\":\"S\",\"client\":\"c1\",\"restore\":[{\"at\":\"A1\",\"style\":0,\"expect\":5},{\"at\":\"B1\",\"style\":2,\"expect\":6}]}",
+  )
+  // 戻した返事（前と後が入れ替わる）から作った 1 歩を戻すと、やり直しになる
+  let undone = step_of_reply(
+    FormatApi,
+    parse(
+      "{\"sheet\":\"S\",\"formatted\":[{\"at\":\"A1\",\"style_before\":5,\"style_after\":0}]}",
+    ),
+  ).unwrap()
+  assert_eq(
+    revert_request(undone, "c1").stringify(),
+    "{\"sheet\":\"S\",\"client\":\"c1\",\"restore\":[{\"at\":\"A1\",\"style\":5,\"expect\":0}]}",
+  )
+  // (名前, 返事) 1 歩にならない返事
+  let cases : Array[(String, String)] = [
+    ("何も変わらない", "{\"sheet\":\"S\",\"formatted\":[]}"),
+    (
+      "番地が読めない", "{\"sheet\":\"S\",\"formatted\":[{\"at\":\"?\",\"style_before\":0,\"style_after\":1}]}",
+    ),
+    (
+      "番号が無い", "{\"sheet\":\"S\",\"formatted\":[{\"at\":\"A1\",\"style_before\":0}]}",
+    ),
+    (
+      "シートが無い", "{\"formatted\":[{\"at\":\"A1\",\"style_before\":0,\"style_after\":1}]}",
+    ),
+  ]
+  for c in cases {
+    assert_true(step_of_reply(FormatApi, parse(c.1)) is None, msg=c.0)
+  }
+}
+
+///|
+test "History::shift_lines: 書式の 1 歩も番地をずらし、消えた行を含む 1 歩は捨てる" {
+  let f = (sheet : String, rows : Array[Int32]) => {
+    Step::Format(
+      sheet~,
+      restyled=rows.map(r => { at: { row: r, col: 0, }, before: 0, after: 1, }),
+    )
+  }
+  let h : History = {
+    undo: [f("S", [1, 2]), step_at("S", [3]), f("S", [5]), f("T", [2])],
+    redo: [],
+  }
+  h.shift_lines("S", Delete(axis=Rows, at=2, count=1))
+  assert_eq(step_rows(h.undo), [("S", [2]), ("S", [4]), ("T", [2])])
+  assert_true(h.undo[1] is Format(..))
+}
+
+///|
+test "format_patch: 操作を書式の差分にし、太字と揃えは打つ先の今の書式から決める" {
+  let none : @core.FormatPatch = {
+    num_fmt: None,
+    bold: None,
+    fill: None,
+    horizontal: None,
+  }
+  let plain : FormatState = { bold: false, fill: None, align: Some(General), }
+  let cases : Array[(String, FormatAction, FormatState?, @core.FormatPatch)] = [
+    (
+      "太字でないセルで切り替えると付ける",
+      ToggleBold,
+      Some(plain),
+      { ..none, bold: Some(true), },
+    ),
+    (
+      "太字のセルで切り替えると外す",
+      ToggleBold,
+      Some({ ..plain, bold: true, }),
+      { ..none, bold: Some(false), },
+    ),
+    (
+      "書式が届く前の切り替えは付ける",
+      ToggleBold,
+      None,
+      { ..none, bold: Some(true), },
+    ),
+    (
+      "塗りを外す",
+      Fill(ClearFill),
+      Some(plain),
+      { ..none, fill: Some(ClearFill), },
+    ),
+    (
+      "標準のセルを中央に揃える",
+      Align(Center),
+      Some(plain),
+      { ..none, horizontal: Some(Center), },
+    ),
+    (
+      "左のセルを中央に揃える",
+      Align(Center),
+      Some({ ..plain, align: Some(Left), }),
+      { ..none, horizontal: Some(Center), },
+    ),
+    (
+      "中央のセルでもう一度中央を押すと標準に戻す",
+      Align(Center),
+      Some({ ..plain, align: Some(Center), }),
+      { ..none, horizontal: Some(General), },
+    ),
+    (
+      "帯に無い揃えのセルは押した揃えにする",
+      Align(Left),
+      Some({ ..plain, align: None, }),
+      { ..none, horizontal: Some(Left), },
+    ),
+    (
+      "書式が届く前の揃えは押した揃えにする",
+      Align(Right),
+      None,
+      { ..none, horizontal: Some(Right), },
+    ),
+    (
+      "表示の形式",
+      NumFmt("0.00"),
+      Some(plain),
+      { ..none, num_fmt: Some("0.00"), },
+    ),
+  ]
+  for c in cases {
+    assert_eq(format_patch(c.1, c.2), c.3, msg=c.0)
+  }
+}
+
+///|
+test "FormatAction::parse: 帯のボタンの綴りを読み、読めないものは None" {
+  let cases : Array[(String, String, FormatAction?)] = [
+    ("bold", "", Some(ToggleBold)),
+    ("fill", "#fff2cc", Some(Fill(SolidFill(Rgb(0xFFFFF2CC))))),
+    ("fill", "none", Some(Fill(ClearFill))),
+    ("fill", "red", None),
+    ("align", "center", Some(Align(Center))),
+    ("align", "justify", None),
+    ("num", "0.00", Some(NumFmt("0.00"))),
+    ("num", "", None),
+    ("italic", "", None),
+  ]
+  for c in cases {
+    assert_eq(FormatAction::parse(c.0, c.1), c.2, msg="\{c.0} \{c.1}")
+  }
+}
+
+///|
+test "FormatState::of_reply: /api/cell の format を読む" {
+  let parse = (s : String) => @json.parse(s) catch { _ => Json::null() }
+  let cases : Array[(String, String, FormatState?)] = [
+    (
+      "太字で塗りで中央",
+      "{\"input\":\"x\",\"format\":{\"bold\":true,\"fill\":\"#FFFF00\",\"align\":\"center\"}}",
+      Some({ bold: true, fill: Some("#FFFF00"), align: Some(Center), }),
+    ),
+    (
+      "塗りなしで標準",
+      "{\"format\":{\"bold\":false,\"fill\":null,\"align\":\"general\"}}",
+      Some({ bold: false, fill: None, align: Some(General), }),
+    ),
+    (
+      "帯に無い揃え",
+      "{\"format\":{\"bold\":false,\"fill\":null,\"align\":null}}",
+      Some({ bold: false, fill: None, align: None, }),
+    ),
+    ("format が無い（古いサーバー）", "{\"input\":\"x\"}", None),
+    ("bold が無い", "{\"format\":{\"fill\":null}}", None),
+  ]
+  for c in cases {
+    assert_eq(FormatState::of_reply(parse(c.1)), c.2, msg=c.0)
+  }
+}
+
+///|
+test "fill_label: 見本の色は名前で、ほかの色は番号で言う" {
+  assert_eq(fill_label(None), "塗りの色、今は塗りなし")
+  assert_eq(fill_label(Some("#fff2cc")), "塗りの色、今は薄い黄")
+  assert_eq(fill_label(Some("#123456")), "塗りの色、今は #123456")
+}
+
+///|
+/// 1 歩のシート。
+fn sheet_of(s : Step) -> String {
+  match s {
+    Write(sheet~, ..) | Format(sheet~, ..) => sheet
+  }
+}
+
+///|
+test "group_digits: 3 桁ごとに区切る" {
+  let cases : Array[(Int32, String)] = [
+    (0, "0"),
+    (999, "999"),
+    (1000, "1,000"),
+    (65536, "65,536"),
+    (1234567, "1,234,567"),
+  ]
+  for c in cases {
+    assert_eq(group_digits(c.0), c.1)
   }
 }

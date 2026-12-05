@@ -265,7 +265,6 @@ async fn main {
         }
         let (status, reply, changed) = handle_format(state, edits, body)
         // /api/set と同じく、先に流してから返事を書く
-        // FIXME: 画面（web/）は event: format をまだ聞いていない。受けたら range（restore では formatted の番地）の塊を取り直す
         if changed {
           state.broadcast("event: format\ndata: " + reply.stringify() + "\n\n")
         }

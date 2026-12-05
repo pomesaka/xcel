@@ -26,7 +26,7 @@ mise を有効にしていないシェルでは、`mise exec -- moon …`の形�
 | `cmd/xcel` | CLI。引数の解釈、ファイルの読み書き、JSONの出力。`set`、`changes`、`save`、`comments`、`reply`、`resolve`は動いている`xcel-serve`を通す。`xcel channel`はClaude CodeのチャネルのMCP stdioのサーバー。native |
 | `cmd/xcel-serve` | ローカルのHTTPサーバー。`xcel-serve <book.xlsx>`でブックを開いて再計算し、画面のjs、シートの形、64行×32列の塊ごとのセル、SSEの変更の口を出す。書き込みの口（`POST /api/set`、書式の`/api/format`、行と列の口、行の高さと列の幅の口、結合の`/api/merge`と`/api/unmerge`）を持ち、版と人の変更の記録を持つ。書式の口は`format.mbt`、大きさの口は`size.mbt`、結合の口は`merge.mbt`。コメントの口とチャネルの届け先は`comments.mbt`。`--demo`は手で組み立てたブック。native |
 | `cmd/local` | CLIとサーバーが同じに決める手元の決め（ポート、`~/.cache/xcel/token`の置き場、ブックの絶対パスの比べ方）。native |
-| `web/` | ブラウザの画面。上の帯のシートのタブと数式バー、canvasに見える範囲の塊だけを取って描く格子。セルと範囲を選んで直し、元に戻す。コメントのパネル（範囲に書いてClaude Codeへ送る、返事を読む、解決にする）。状態はMoonBitが持ち、DOMはextern "js"の薄い束縛で触る（パネルはMoonBitが作ったJSONのとおりに組む）。帯とパネルの色と寸法はui-designのlumaのテーマのtoken（`cmd/xcel-serve/theme/`を`scripts/gen-theme.sh`で`theme.mbt`に写す）。js |
+| `web/` | ブラウザの画面。上の帯のシートのタブと数式バー、canvasに見える範囲の塊だけを取って描く格子。セルと範囲を選んで直し、元に戻す。コメントのパネル（範囲に書いてClaude Codeへ送る、返事を読む、解決にする）。数式バーの右の書式の帯（太字、塗り、揃え、表示の形式を`POST /api/format`で当てる。ボタンには打つ先のセルの書式（`/api/cell`の`format`）を出す）。状態はMoonBitが持ち、DOMはextern "js"の薄い束縛で触る（パネルはMoonBitが作ったJSONのとおりに組む）。帯とパネルの色と寸法はui-designのlumaのテーマのtoken（`cmd/xcel-serve/theme/`を`scripts/gen-theme.sh`で`theme.mbt`に写す）。js |
 | `cmd/calc-bench` | 手元の計測。合成のブックで再計算の時間を測る。native |
 | `cmd/calc-compare` | 手元の確かめ。実際のブックの保存された値と再計算の値を比べ、件数と関数の名前だけを出す。native |
 | `cmd/xml-roundtrip` | 手元の確かめ。xlsxのXMLの部品を全部往復させ、元と比べる。native |
