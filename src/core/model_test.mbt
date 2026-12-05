@@ -245,9 +245,15 @@ test "セルを書式で表示する" {
   let wb = @core.Workbook::new()
   let st = wb.styles
   st.set_num_fmt(164, "m\"/\"d\"(\"ddd\")\"")
-  st.cell_formats.push(CellFormat::new(num_fmt_id=164, font_id=0, fill_id=0)) // 1
-  st.cell_formats.push(CellFormat::new(num_fmt_id=3, font_id=0, fill_id=0)) // 2
-  st.cell_formats.push(CellFormat::new(num_fmt_id=200, font_id=0, fill_id=0)) // 3: 無い番号
+  st.cell_formats.push(
+    @core.CellFormat::new(num_fmt_id=164, font_id=0, fill_id=0),
+  ) // 1
+  st.cell_formats.push(
+    @core.CellFormat::new(num_fmt_id=3, font_id=0, fill_id=0),
+  ) // 2
+  st.cell_formats.push(
+    @core.CellFormat::new(num_fmt_id=200, font_id=0, fill_id=0),
+  ) // 3: 無い番号
   let s = @core.Sheet::new("S")
   let _ = wb.add_sheet(s)
   let put = fn(a1, v, style) {
@@ -302,8 +308,12 @@ test "1904 年基準でも経過時間はずらさない" {
   let wb = @core.Workbook::new()
   wb.set_date_system(Date1904)
   let st = wb.styles
-  st.cell_formats.push(CellFormat::new(num_fmt_id=46, font_id=0, fill_id=0)) // 1: [h]:mm:ss
-  st.cell_formats.push(CellFormat::new(num_fmt_id=14, font_id=0, fill_id=0)) // 2: m/d/yyyy
+  st.cell_formats.push(
+    @core.CellFormat::new(num_fmt_id=46, font_id=0, fill_id=0),
+  ) // 1: [h]:mm:ss
+  st.cell_formats.push(
+    @core.CellFormat::new(num_fmt_id=14, font_id=0, fill_id=0),
+  ) // 2: m/d/yyyy
   let s = @core.Sheet::new("S")
   let _ = wb.add_sheet(s)
   let _ = s.set(at("A1"), { value: Number(1.5), formula: None, style: 1, })
@@ -328,7 +338,9 @@ test "東アジアの組み込みの番号は未対応として返す" {
   ]
   for case in cases {
     let (id, unsupported) = case
-    st.cell_formats.push(CellFormat::new(num_fmt_id=id, font_id=0, fill_id=0))
+    st.cell_formats.push(
+      @core.CellFormat::new(num_fmt_id=id, font_id=0, fill_id=0),
+    )
     let r = st.num_fmt_of(st.cell_formats.length() - 1)
     assert_eq((id, r is Err(Unsupported(_))), (id, unsupported))
     assert_eq((id, r is Err(Invalid(_))), (id, !unsupported))

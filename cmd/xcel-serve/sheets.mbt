@@ -2,12 +2,12 @@
 /// POST /api/sheets/add、/api/sheets/rename、/api/sheets/delete。本文の形は @view.parse_sheet_body。
 /// 返すのは（状態の番号, 返事, event: sheets で流すか）。
 /// 返事は `{"version", "op": "add"|"rename"|"delete", "sheet": 足したか名前を変えた後か消したシートの名前, "from"?: 変える前の名前,
-/// "sheets": [今のシートの名前], "changed": 値の変わったセルの数}`。
+/// "sheets": [今のシートの名前], "changed": 値の変わったセルの数, "comments_removed": [消したシートにあった解決済みのコメントの id]}`。
 /// 値は保存された値（今の値）を使い、ブックを計算し直さない。Calc はシートの名前で式を引くので作り直すが、計算はしない。
 /// 計算し直すのは、削除で #REF! になった式とその下流だけ。名前の変更は参照の先が変わらないので計算しない。
 /// FIXME: INDIRECT のように文字でシートを指す式は、名前の変更と削除で計算し直さない
-/// 保存で書き戻せない編集（書き換えない部品が指す、消すシートに図などがある）と、コメントのあるシートの名前の変更と
-/// 削除は、モデルに当てる前に断る（当てると戻せないため）。
+/// 保存で書き戻せない編集（書き換えない部品が指す、消すシートに図などがある）と、未解決のコメントのあるシートの
+/// 削除は、モデルに当てる前に断る（当てると戻せないため）。名前を変えたシートのコメントは新しい名前に付け替える。
 fn handle_sheet(
   state : State,
   edits : Edits,
@@ -65,15 +65,11 @@ fn apply_sheet(
   if edit is Rename(from~, to~) && from == to {
     return Ok((unchanged_reply(edits, book, from), false))
   }
-  match edit {
-    Rename(from=name, ..) | Delete(name~) =>
-      if comments.on_sheet(name) {
-        return Err({
-          status: 409,
-          message: "コメントのあるシート \{name} の名前の変更と削除は、まだできない",
-        })
-      }
-    Add(..) => ()
+  if edit is Delete(name~) && comments.open_on_sheet(name) {
+    return Err({
+      status: 409,
+      message: "未解決のコメントのあるシート \{name} は消せない。コメントを解決にしてから消す",
+    })
   }
   if state.opened is File(book~, ..) {
     book.check_sheet_edit(edit) catch {
@@ -146,6 +142,7 @@ fn apply_sheet(
   }
   state.cf.clear()
   rename_pending(edits.pending, edit)
+  let removed = comments.edit_sheet(edit)
   edits.version += 1
   edits.rows_version = edits.version
   // op、sheet、from は画面が @view.sheet_edit_of_reply で読み戻すので、同じ所で組む
@@ -153,6 +150,7 @@ fn apply_sheet(
   reply["version"] = Json::number(edits.version.to_double())
   reply["sheets"] = Json::array(book.sheets().map(s => Json::string(s.name())))
   reply["changed"] = Json::number(changed.to_double())
+  reply["comments_removed"] = Json::array(removed.map(id => Json::string(id)))
   Ok((Json::object(reply), true))
 }
 
@@ -166,6 +164,7 @@ fn unchanged_reply(edits : Edits, book : @core.Workbook, name : String) -> Json 
     "from": Json::string(name),
     "sheets": Json::array(book.sheets().map(s => Json::string(s.name()))),
     "changed": Json::number(0),
+    "comments_removed": Json::array([]),
   }
 }
 
@@ -203,7 +202,7 @@ fn deleted_readers(
   names_before : Array[@core.DefinedName],
   rewritten : Array[(String, @core.CellRef)],
 ) -> Array[(String, @core.CellRef)] {
-  let before : Map[String, Array[String]] = {}
+  let before : Map[String, Array[String]] = Map([])
   for n in names_before {
     let k = n.name.to_lower()
     match before.get(k) {
@@ -217,10 +216,10 @@ fn deleted_readers(
     .defined_names()
     .map(x => x.to_lower())
   }
-  let affected : Set[String] = Set::new()
+  let affected : Set[String] = Set([])
   for n in names {
     if before.get(n.name.to_lower()) is Some(a) && !a.contains(n.formula) {
-      affected.add(n.name.to_lower())
+      affected.insert(n.name.to_lower())
     }
   }
   // 変わった名前を読む名前も、変わった名前とみなす
@@ -231,7 +230,7 @@ fn deleted_readers(
       let k = n.name.to_lower()
       if !affected.contains(k) &&
         uses(n.formula).iter().any(x => affected.contains(x)) {
-        affected.add(k)
+        affected.insert(k)
         grew = true
       }
     }

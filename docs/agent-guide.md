@@ -23,7 +23,7 @@
 | コマンド | 返すもの |
 |---|---|
 | `xcel sheets <book>` | シートの一覧の配列。`name`、`index`（0 から）、`used_range`（値か書式を持つセルを含む最小の範囲。無ければ`null`）、`kind`（`worksheet` `chart` `dialog` `macro`。知らない種類は関係の種類の名前）、`visibility`（`visible` `hidden` `very_hidden`）、固定があれば`freeze`（`{"rows": 1, "cols": 2}`）。`worksheet`でないシートはセルを読まず、空のシートとして返す |
-| `xcel read <book> [--sheet S] [--range A1:Z99] [--with-empty-formulas]` | `{"sheet": 名前, "cells": [...], "merged": ["A6:C6", ...]}`。`cells`は値か式を持つセルを行の順に並べ、書式だけのセルは出さない。式の結果が空の文字列のセルも、既定では出さない（補助の列の式が中身を埋もれさせるため）。`--with-empty-formulas`で出す。各セルは`ref`、`value`、`type`（`number` `text` `bool` `error`、式だけで値が無ければ`empty`で`value`は`null`）、`text`（表示の形式が読めなければ General で出し、理由を`text_error`に入れる）、日付なら`date`、式があれば`formula`（先頭の`=`は付けない。共有の式も各セルの式に展開する）。配列数式は、範囲の左上のセルが`formula`と`array`（範囲）を持つ。範囲へこぼれた式は、持ち主のセルが`formula`と`spill`（こぼした範囲）を持ち、範囲のほかのセルは値だけを持つ。xcel の保存は Excel の動的配列の印（`cm`）を書かないので、保存したファイルを開き直すと、こぼれた式は`array`（固定の配列数式）になる。範囲の中への書き込みは断られ、範囲も伸び縮みしない。エラー値の`value`は`#N/A`などの文字。`merged`は範囲に掛かる結合 |
+| `xcel read <book> [--sheet S] [--range A1:Z99] [--with-empty-formulas]` | `{"sheet": 名前, "cells": [...], "merged": ["A6:C6", ...]}`。`cells`は値か式を持つセルを行の順に並べ、書式だけのセルは出さない。式の結果が空の文字列のセルも、既定では出さない（補助の列の式が中身を埋もれさせるため）。`--with-empty-formulas`で出す。各セルは`ref`、`value`、`type`（`number` `text` `bool` `error`、式だけで値が無ければ`empty`で`value`は`null`）、`text`（表示の形式が読めなければ General で出し、理由を`text_error`に入れる）、日付なら`date`、式があれば`formula`（先頭の`=`は付けない。共有の式も各セルの式に展開する）。配列数式は、範囲の左上のセルが`formula`と`array`（範囲）を持つ。範囲へこぼれた式は、持ち主のセルが`formula`と`spill`（こぼした範囲）を持ち、範囲のほかのセルは値だけを持つ。xcel の保存は、範囲が 2 つ以上のセルか `#SPILL!` のこぼれる式に Excel の動的配列の印（`cm`）を付けるので、開き直してもこぼれる式のまま。結果が 1 つのセルのこぼれる式は、開き直すと普通の式になる。エラー値の`value`は`#N/A`などの文字。`merged`は範囲に掛かる結合 |
 | `xcel table <book> [--sheet S] [--header-rows N\|N:M] [--range …] [--key 見出し]` | シートを見出し付きの表として読む。下の「表の読み方」を見る |
 | `xcel table <book> … --as xwb` | 同じ表を、xwb のボードに貼る表の要素で出す。下の「xwb のボードに貼る」を見る |
 | `xcel cf <book> [--sheet S] [--range …] [--header-row N] [--rule P] [--today yyyy-mm-dd]` | 条件付き書式を評価した塗り。下の「条件付き書式の塗り」を見る |
@@ -181,10 +181,11 @@ xcel table plan.xlsx --sheet WBS --header-rows 3 --range A3:F40 --as xwb \
 - 名前は 1〜31 文字で、`\ / ? * [ ] :`を含まず、`'`で始まらず終わらない。Excel が取っておく`History`と、ほかのシートと同じ名前（どちらも大文字小文字を区別しない）は断る。同じ綴りへの変更は何もせず、版も上げない
 - `rename-sheet`は、ブック中の式、条件付き書式と入力規則の式、定義された名前、ハイパーリンクの行き先のシートの名前を書き換える。参照の先は変わらないので計算し直さない。INDIRECT のように文字でシートを指す式は書き換えない
 - `delete-sheet`は、ほかの式でこのシートを指す参照を`#REF!`にし、その式と下流だけを計算し直す。このシートだけの名前の定義は消える。元に戻せない
-- 返事は`{"version", "op": "add"|"rename"|"delete", "sheet", "from"?: 変える前の名前, "sheets": [今のシートの名前], "changed": 値の変わったセルの数}`
+- `rename-sheet`は、そのシートのコメントを新しい名前に付け替える。`delete-sheet`は、そのシートの解決済みのコメントを消す
+- 返事は`{"version", "op": "add"|"rename"|"delete", "sheet", "from"?: 変える前の名前, "sheets": [今のシートの名前], "changed": 値の変わったセルの数, "comments_removed": [消したコメントの id]}`
 - 断るとき（終了コード 1）
   - 見えるシートが無くなる削除
-  - コメントのあるシートの名前の変更と削除
+  - 未解決のコメントのあるシートの削除。先に`xcel resolve`で解決にする
   - 保存で書き戻せない編集。グラフ、ピボット、表、シートの拡張がそのシートを指す名前の変更と削除と、コメント、表、図などを持つシートの削除（アンカーの無い空の図は一緒に消す）
 - シートの編集は`xcel changes`に入らない。消したシートの変更の記録は消え、名前を変えたシートの記録は新しい名前になる
 - HTTP は`POST /api/sheets/add`（`{"name"}`）、`/api/sheets/rename`（`{"sheet", "name"}`）、`/api/sheets/delete`（`{"sheet"}`）。どれも`"base"?`を受ける。SSE は`event: sheets`（data は返事と同じ）

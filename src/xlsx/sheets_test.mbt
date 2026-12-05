@@ -1,5 +1,5 @@
 ///|
-fn sheet_edit(book : @xlsx.Book, edit : @core.SheetEdit) -> Unit raise {
+fn sheet_edit(book : @xlsx.Book, edit : @core.SheetEdit) -> Unit {
   book.workbook
   .apply_sheet_edit(edit, @formula.sheet_edit_rewrite(edit))
   .unwrap()

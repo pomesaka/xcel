@@ -41,11 +41,12 @@ pub fn with_part(
 
 ///|
 /// 最小のブックの部品。シートは1枚（名前は `S`、部品は `xl/worksheets/sheet1.xml`）。
-/// sharedStrings と styles は、中身を渡したときだけ部品と関係（rels）を足す。
-/// テストは with_part で部品を1つ差し替えて使う。
+/// sharedStrings と styles は、中身を渡したときだけ部品と関係（rels）を足す。metadata（セルの付加情報）は
+/// with_metadata で足す。テストは with_part で部品を1つ差し替えて使う。
 pub fn minimal_parts(
   shared_strings? : String,
   styles? : String,
+  metadata? : String,
 ) -> Array[(String, String)] {
   let rels = StringBuilder()
   rels.write_string(
@@ -86,8 +87,53 @@ pub fn minimal_parts(
   }
   rels.write_string("</Relationships>")
   parts.push(("xl/_rels/workbook.xml.rels", rels.to_string()))
-  parts
+  match metadata {
+    Some(m) => with_metadata(parts, m)
+    None => parts
+  }
 }
+
+///|
+/// 部品の並びに xl/metadata.xml（中身は metadata）を足し、workbook の関係（rId50）と [Content_Types].xml の項目も足す。
+pub fn with_metadata(
+  parts : Array[(String, String)],
+  metadata : String,
+) -> Array[(String, String)] {
+  let get = (name : String) => {
+    parts.iter().filter(p => p.0 == name).map(p => p.1).head().unwrap()
+  }
+  let parts = with_part(parts, "xl/metadata.xml", Some(metadata))
+  let parts = with_part(
+    parts,
+    "xl/_rels/workbook.xml.rels",
+    Some(
+      get("xl/_rels/workbook.xml.rels").replace(
+        old="</Relationships>",
+        new="<Relationship Id=\"rId50\" Type=\"\{rel_ns}/sheetMetadata\" Target=\"metadata.xml\"/></Relationships>",
+      ),
+    ),
+  )
+  with_part(
+    parts,
+    "[Content_Types].xml",
+    Some(
+      get("[Content_Types].xml").replace(
+        old="</Types>",
+        new="<Override PartName=\"/xl/metadata.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.sheetMetadata+xml\"/></Types>",
+      ),
+    ),
+  )
+}
+
+///|
+/// 動的配列の印だけを持つ metadata の部品。セルの cm="1" が動的配列を指す。文字は、SheetJS 0.18.5 の
+/// xlsx.mjs の write_xlmeta_xml（2026-12-06 に読んだ）が書く文字と同じ。
+pub let dynamic_metadata : String = decl +
+  "<metadata xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\" xmlns:xlrd=\"http://schemas.microsoft.com/office/spreadsheetml/2017/richdata\" xmlns:xda=\"http://schemas.microsoft.com/office/spreadsheetml/2017/dynamicarray\">" +
+  "<metadataTypes count=\"1\"><metadataType name=\"XLDAPR\" minSupportedVersion=\"120000\" copy=\"1\" pasteAll=\"1\" pasteValues=\"1\" merge=\"1\" splitFirst=\"1\" rowColShift=\"1\" clearFormats=\"1\" clearComments=\"1\" assign=\"1\" coerce=\"1\" cellMeta=\"1\"/></metadataTypes>" +
+  "<futureMetadata name=\"XLDAPR\" count=\"1\"><bk><extLst><ext uri=\"{bdbb8cdc-fa1e-496e-a857-3c3f30c029c3}\"><xda:dynamicArrayProperties fDynamic=\"1\" fCollapsed=\"0\"/></ext></extLst></bk></futureMetadata>" +
+  "<cellMetadata count=\"1\"><bk><rc t=\"1\" v=\"0\"/></bk></cellMetadata>" +
+  "</metadata>"
 
 ///|
 /// sheetData の中身から、シートの部品を作る。

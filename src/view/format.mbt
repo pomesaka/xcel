@@ -52,7 +52,7 @@ pub fn parse_fill(s : String) -> @core.FillPatch? {
     return Some(ClearFill)
   }
   guard s.has_prefix("#") && s.length() == 7 else { return None }
-  match @core.parse_argb_hex(s.view(start_offset=1)) {
+  match @core.parse_argb_hex(s.exact_view(start=1)) {
     Some(v) => Some(SolidFill(Rgb(v)))
     None => None
   }

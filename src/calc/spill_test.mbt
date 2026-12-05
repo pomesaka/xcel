@@ -413,3 +413,64 @@ test "持ち主が自分のこぼす範囲を読む式は、循環参照とし�
   let r = set_spill(calc, "L1", "SEQUENCE(L2+2)")
   assert_true(r.circular.contains(key("L1")), msg="\{r.circular.length()}")
 }
+
+///|
+test "結果の大きさの範囲に結合のセルがあれば #SPILL! にし、結合が外れればこぼす" {
+  // (結合, 式, 範囲, C1 の値)
+  let cases : Array[(String, String, String, @core.Value)] = [
+    // 範囲の中の結合（Microsoft の "Spilled array formulas cannot spill into merged cells."）
+    ("C2:D2", "SEQUENCE(3)", "C1", Error(Spill)),
+    // 持ち主のセル自身が結合に入る
+    ("C1:D1", "SEQUENCE(3)", "C1", Error(Spill)),
+    // 範囲のすぐ外の結合は塞がない
+    ("C4:D4", "SEQUENCE(3)", "C1:C3", n(1.0)),
+    // 結果が 1 つのセルなら、持ち主が結合に入っていてもこぼさないので #SPILL! にしない
+    ("C1:D1", "1+1", "C1", n(2.0)),
+  ]
+  for c in cases {
+    let book = book_of([])
+    book
+    .sheet("Sheet1")
+    .unwrap()
+    .add_merge(@core.Range::parse(c.0).unwrap())
+    .unwrap()
+    let calc = @calc.Calc::new(book, today=0)
+    set_spill(calc, "C1", c.1) |> ignore
+    let label = "\{c.0} \{c.1}"
+    assert_eq(spill_range(book, "C1"), c.2, msg=label)
+    assert_eq(value(book, "C1"), c.3, msg=label)
+  }
+  // 結合の範囲を変えたら、持ち主を計算し直すと結果に合わせてこぼす
+  let book = book_of([("A1", V(n(3.0)))])
+  let sheet = book.sheet("Sheet1").unwrap()
+  sheet.add_merge(@core.Range::parse("C3:D3").unwrap()).unwrap()
+  let calc = @calc.Calc::new(book, today=0)
+  set_spill(calc, "C1", "SEQUENCE(A1)") |> ignore
+  assert_eq(value(book, "C1"), Error(Spill))
+  calc
+  .set_cell(
+    "Sheet1",
+    @core.CellRef::parse("A1").unwrap(),
+    @core.Cell::of_value(n(2.0)),
+  )
+  .unwrap()
+  |> ignore
+  assert_eq(spill_range(book, "C1"), "C1:C2")
+  assert_eq(value(book, "C2"), n(2.0))
+}
+
+///|
+test "互いのこぼれたセルを読んで範囲を押し合う式は、計算の中で循環参照として見つけ、押し合いを解けば外す" {
+  // A1 は C1 に値があれば A2 へこぼし、B1 は A2 が空なら C1 へこぼす。A2 が埋まると C1 が空き、A2 が空くと C1 が埋まる。
+  // こぼれたセルを読むのは持ち主を読むことなので、A1 → C1（B1）→ A2（A1）の輪として、範囲の決め直しの回数の限りより先に止まる
+  let book = book_of([])
+  let calc = @calc.Calc::new(book, today=0)
+  set_spill(calc, "A1", "SEQUENCE(IF(ISBLANK(C1),1,2))") |> ignore
+  let r = set_spill(calc, "B1", "SEQUENCE(1,IF(ISBLANK(A2),2,1))")
+  assert_eq(r.circular, keys(["A1", "B1"]))
+  assert_eq(calc.circular(), keys(["A1", "B1"]))
+  let r = set_spill(calc, "B1", "SEQUENCE(1,1)")
+  assert_eq(r.circular, [])
+  assert_eq(calc.circular(), [])
+  assert_eq(spill_range(book, "A1"), "A1")
+}

@@ -33,6 +33,7 @@ pub fn Book::save(
   }
   check_renamed_refs(archive, self, history)
   let strings = StringTable::new(self.parts)
+  let dynamic = DynamicPlan::new(self.parts.dynamic)
   let mut changed = false
   // 当て直した名前の定義が開いたときと違えば書く
   if names.map(p => p.1) != self.parts.defined_names {
@@ -60,7 +61,9 @@ pub fn Book::save(
       Some(k) => (self.parts.sheet_names[k].0, replay)
       None => (cur.name(), { lines: [], renames: [], })
     }
-    if save_sheet(archive, part, cur, origin_name, self, strings, replay) {
+    if save_sheet(
+        archive, part, cur, origin_name, self, strings, dynamic, replay,
+      ) {
       changed = true
     }
   }
@@ -68,6 +71,7 @@ pub fn Book::save(
   if strings.added.length() > 0 {
     save_shared_strings(archive, self.parts, strings)
   }
+  save_dynamic_meta(archive, self.parts.workbook, self.parts.dynamic, dynamic)
   if changed {
     remove_calc_chain(archive, self.parts.workbook)
   }
@@ -178,6 +182,7 @@ fn save_sheet(
   origin_name : String,
   book : Book,
   strings : StringTable,
+  dynamic : DynamicPlan,
   edits : Replay,
 ) -> Bool raise XlsxError {
   let layout = SheetLayout::new()
@@ -189,6 +194,7 @@ fn save_sheet(
     orig,
     book.parts.strings.texts,
     book.workbook.date_system(),
+    book.parts.dynamic.cells,
     layout~,
   )
   let moves = moves_of(edits.lines, origin_name)
@@ -253,6 +259,7 @@ fn save_sheet(
         cells,
         plan,
         strings,
+        dynamic,
         removed~,
         info_rows~,
         moved=shifted,
@@ -330,6 +337,7 @@ fn sheet_data_edits(
   cells : Array[@core.CellRef],
   plan : SharedPlan,
   strings : StringTable,
+  dynamic : DynamicPlan,
   removed~ : Array[Span],
   info_rows~ : Array[Int32],
   moved~ : Bool,
@@ -353,7 +361,7 @@ fn sheet_data_edits(
     .map(p => (p.0, p.1))
     .collect()
   rows.sort_by_key(p => p.0)
-  let w : CellWriter = { part, layout, orig, cur, plan, strings, }
+  let w : CellWriter = { part, layout, orig, cur, plan, strings, dynamic, }
   let edits : Array[(Int32, Int32, String)] = []
   let dim = if moved {
     dimension_reset(part, layout, cur)
@@ -503,6 +511,7 @@ priv struct CellWriter {
   cur : @core.Sheet
   plan : SharedPlan
   strings : StringTable
+  dynamic : DynamicPlan
 }
 
 ///|
@@ -670,19 +679,31 @@ fn CellWriter::cell(
   let plan = self.plan_formula(at, cell, span)
   let orig = self.orig.get(at)
   let same_value = orig.map(o => o.value) == Some(cell.value)
-  let f = match plan {
-    KeepRaw(raw) => Some(raw)
-    Write(formula) => Some(formula_xml(self.part, p, formula))
-    NoFormula => None
+  let form = match plan {
+    Write(formula) => Some(formula_form(formula, cell.value, self.dynamic.cm))
+    KeepRaw(_) | NoFormula => None
+  }
+  let cm = match form {
+    Some(DynamicArray(_, n)) => {
+      self.dynamic.used = true
+      Some(n)
+    }
+    _ => None
+  }
+  let f = match (plan, form) {
+    (KeepRaw(raw), _) => Some(raw)
+    (Write(formula), Some(form)) =>
+      Some(formula_xml(self.part, p, formula.text, form))
+    _ => None
   }
   let orig_tag = span.map(c => self.layout.slice(c.span.start, c.span.tag_end))
   let (kind, value) : (String?, String?) = match cell.value {
     Empty => (None, None)
     Number(x) => (None, Some(number_text(self.part, at, x)))
     Bool(b) => (Some("b"), Some(if b { "1" } else { "0" }))
-    // #SPILL! と #CALC! は、Excel はリッチな値（vm と rdrichvalue.xml）で持ち、<v> には #VALUE! を書くとされる
-    // （IronCalc の PR #1797 https://github.com/ironcalc/IronCalc/pull/1797 の記述。Excel で確かめていない）。リッチな値を書かないので、古いエラーの #VALUE! だけを書く
-    // FIXME: vm とリッチな値の部品を書けば、Excel でも #SPILL! と #CALC! に見える
+    // Office は <v> のエラーの文字を 7 種に限り（[MS-OI29500] 2.1 の v）、#SPILL! と #CALC! はリッチな値
+    // （vm と xl/richData/、[MS-XLSX] 2.3.6.1.3 の errorType 8 と 13）で持つ。リッチな値を書かないので、古いエラーの #VALUE! だけを書く
+    // FIXME: Excel が書く vm とリッチな値の部品の形を実物で確かめてから書けば、Excel でも #SPILL! と #CALC! に見える
     Error(Spill | Calc) => (Some("e"), Some(@core.ErrorValue::Value.to_excel()))
     Error(e) => (Some("e"), Some(e.to_excel()))
     Text(s) =>
@@ -705,7 +726,7 @@ fn CellWriter::cell(
     ("t", kind),
   ]
   if !(plan is KeepRaw(_)) {
-    attrs.push(("cm", None))
+    attrs.push(("cm", cm.map(n => n.to_string())))
   }
   if !same_value {
     attrs.push(("vm", None))
@@ -732,19 +753,47 @@ fn CellWriter::cell(
 }
 
 ///|
+/// 式を書く形。`<f>` と、セルの cm の両方をこの値から作る。
+priv enum FormulaForm {
+  Plain
+  /// 古い配列数式（範囲の大きさが固定）
+  LegacyArray(@core.Range)
+  /// こぼれる式。cm は metadata.xml の動的配列の印を指す番号
+  DynamicArray(@core.Range, Int32)
+}
+
+///|
+/// 式の書き方。こぼれる式は、範囲が 2 つ以上のセルか、持ち主が #SPILL!（範囲を塞がれた）なら、動的配列の印を付ける。
+/// 結果が 1 つのセルなら普通の式にする（打った式は全部こぼれる式なので、全部に印を付けると、動的配列を知らない
+/// Excel が {=A1+1} と見せる）。印を付けられない（cm が None）ときは古い配列数式にする。
+fn formula_form(
+  f : @core.Formula,
+  value : @core.Value,
+  cm : Int32?,
+) -> FormulaForm {
+  match f.kind {
+    Normal => Plain
+    Array(r) => LegacyArray(r)
+    Spill(r) =>
+      match cm {
+        Some(n) if r.start != r.end || value is Error(Spill) =>
+          DynamicArray(r, n)
+        _ => if r.start == r.end { Plain } else { LegacyArray(r) }
+      }
+  }
+}
+
+///|
 fn formula_xml(
   part : String,
   p : String,
-  f : @core.Formula,
+  text : String,
+  form : FormulaForm,
 ) -> String raise XlsxError {
-  let text = xml_text(part, f.text)
-  match f.kind {
-    Normal => "<\{p}f>" + text + "</\{p}f>"
-    // 持ち主だけのこぼれる式は、普通の式として書く（古い配列数式にすると、Excel が {=式} と見せるため）
-    Spill(r) if r.start == r.end => "<\{p}f>" + text + "</\{p}f>"
-    // FIXME: cm と metadata.xml の動的配列の印を書かないので、Excel は古い配列数式（範囲の大きさが固定）として開く。
-    // docs/requirements.md の「Excelとの互換の範囲」
-    Array(r) | Spill(r) =>
+  let text = xml_text(part, text)
+  match form {
+    Plain => "<\{p}f>" + text + "</\{p}f>"
+    LegacyArray(r) | DynamicArray(r, _) =>
       "<\{p}f t=\"array\" ref=\"\{r.to_a1()}\">" + text + "</\{p}f>"
   }
 }
@@ -934,6 +983,29 @@ priv struct TopLevel {
 }
 
 ///|
+/// 根の直下の子 c の後ろに items を足し、count の属性を count にする編集。空の要素（`<x/>`）は開いて閉じ直す。
+fn append_to_child(
+  part : String,
+  src : String,
+  c : TopChild,
+  items : String,
+  count : Int32,
+) -> Array[(Int32, Int32, String)] raise XlsxError {
+  let tag = start_tag(
+    part,
+    src.unsafe_substring(start=c.span.start, end=c.span.tag_end),
+    [("count", Some(count.to_string()))],
+  )
+  match c.span.close {
+    Some(close) => [(c.span.start, c.span.tag_end, tag), (close, close, items)]
+    None => {
+      let (open, end_tag) = open_close(tag)
+      [(c.span.start, c.span.end, open + items + end_tag)]
+    }
+  }
+}
+
+///|
 fn top_level(part : String, src : String) -> TopLevel raise XlsxError {
   let r = @xml.Reader(src)
   let mut root : Span? = None
@@ -1072,22 +1144,7 @@ fn save_styles(
   let append = (name : String, items : String, count : Int32) => {
     match top.children.search_by(c => c.name == name) {
       Some(i) => {
-        let c = top.children[i]
-        let tag = start_tag(
-          part,
-          src.unsafe_substring(start=c.span.start, end=c.span.tag_end),
-          [("count", Some(count.to_string()))],
-        )
-        match c.span.close {
-          Some(close) => {
-            edits.push((c.span.start, c.span.tag_end, tag))
-            edits.push((close, close, items))
-          }
-          None => {
-            let (open, end_tag) = open_close(tag)
-            edits.push((c.span.start, c.span.end, open + items + end_tag))
-          }
-        }
+        edits.append(append_to_child(part, src, top.children[i], items, count))
         true
       }
       None => false

@@ -138,12 +138,82 @@ fn put_array(book : @core.Workbook, slot : Int32, f : String) -> Unit {
 }
 
 ///|
-/// 比べるセルの値の写し。
+/// こぼれる式の持ち主と、こぼせる最も大きい高さと幅。範囲は N1:O3 と N5:P6 で重ならない
+/// （2 つの式が同じ空のセルへこぼすときの決め方は、計算の順で変わるため）。
+let spill_slots : Array[(String, Int32, Int32)] = [("N1", 3, 2), ("N5", 2, 3)]
+
+///|
+/// こぼれる範囲を塞いだり空けたりするセル
+let spill_blockers : Array[String] = ["O2", "P6"]
+
+///|
+/// こぼれる式の置き場 slot に入れる式。6×6 の値で大きさが変わる式、決まった大きさの範囲、1 つの値。
+fn random_spill(rng : Rng, slot : Int32) -> String {
+  let (_, h, w) = spill_slots[slot]
+  match rng.next(3) {
+    0 =>
+      "SEQUENCE(1+MOD(ABS(Sheet1!" +
+      addr(rng.next(36)) +
+      ")," +
+      h.to_string() +
+      "),1+MOD(ABS(Sheet1!" +
+      addr(rng.next(36)) +
+      ")," +
+      w.to_string() +
+      "))"
+    1 => {
+      let t = rng.next(7 - h) * 6 + rng.next(7 - w)
+      "Sheet1!" + addr(t) + ":" + addr(t + (h - 1) * 6 + w - 1) + "*2"
+    }
+    _ => "Sheet1!" + addr(rng.next(36)) + "+1"
+  }
+}
+
+///|
+fn spill_cell(at : @core.CellRef, f : String) -> @core.Cell {
+  {
+    value: Empty,
+    formula: Some({ text: f, kind: Spill({ start: at, end: at, }), }),
+    style: 0,
+  }
+}
+
+///|
+/// こぼれる式と塞ぐセルを、計算する前のブックに置く。
+fn put_spills(
+  book : @core.Workbook,
+  spills : Array[String],
+  blockers : Array[@core.Value],
+) -> Unit {
+  let sheet = book.sheet("Sheet1").unwrap()
+  for s, f in spills {
+    let at = @core.CellRef::parse(spill_slots[s].0).unwrap()
+    sheet.set(at, spill_cell(at, f)).unwrap()
+  }
+  for b, v in blockers {
+    sheet
+    .set(
+      @core.CellRef::parse(spill_blockers[b]).unwrap(),
+      @core.Cell::of_value(v),
+    )
+    .unwrap()
+  }
+}
+
+///|
+/// 比べるセルの値の写し。こぼれる範囲は、こぼれたセルと塞ぐセルを含む N1:P6 の全部。
 fn snapshot(book : @core.Workbook) -> Array[(String, @core.Value)] {
   let out = (0).until(72).map(i => (addr(i), value(book, addr(i)))).collect()
   for c in array_cells {
     out.push((c, value(book, c)))
   }
+  for col in ["N", "O", "P"] {
+    for row in 1..<=6 {
+      let c = col + row.to_string()
+      out.push((c, value(book, c)))
+    }
+  }
+  out.push(("L2", value(book, "L2")))
   out
 }
 
@@ -153,17 +223,46 @@ test "書き換えを重ねても、下流だけの計算は全部の計算し�
     let rng = { state: seed.to_uint64(), }
     let specs = (0).until(72).map(i => (addr(i), random_spec(rng, i))).collect()
     specs.push(("L1", F("SUM(H1:K6)", Empty)))
+    specs.push(("L2", F("SUM(N1:P6)", Empty)))
     let arrays = (0).until(3).map(s => random_array(rng, s)).collect()
+    let spills = (0).until(2).map(s => random_spill(rng, s)).collect()
+    let blockers : Array[@core.Value] = spill_blockers.map(_ => {
+      if rng.next(2) == 0 {
+        Empty
+      } else {
+        n(rng.next(10).to_double())
+      }
+    })
     let book = book_of(specs, names=property_names)
     for s in 0..<3 {
       put_array(book, s, arrays[s])
     }
+    put_spills(book, spills, blockers)
     let calc = @calc.Calc::new(book, today=0)
     calc.recalc_all() |> ignore
     let final_specs = specs.copy()
     for step in 0..<10 {
       let before = snapshot(book)
       let (written, r) = if rng.next(4) == 0 {
+        // こぼれる式を書き換えるか、塞ぐセルに書く（空にもする）
+        if rng.next(2) == 0 {
+          let s = rng.next(2)
+          spills[s] = random_spill(rng, s)
+          let at = @core.CellRef::parse(spill_slots[s].0).unwrap()
+          (
+            at.to_a1(),
+            calc.set_cell("Sheet1", at, spill_cell(at, spills[s])).unwrap(),
+          )
+        } else {
+          let b = rng.next(2)
+          blockers[b] = if rng.next(2) == 0 {
+            Empty
+          } else {
+            n(rng.next(10).to_double())
+          }
+          (spill_blockers[b], set_value(calc, spill_blockers[b], blockers[b]))
+        }
+      } else if rng.next(4) == 0 {
         let s = rng.next(3)
         arrays[s] = random_array(rng, s)
         let at = @core.Range::parse(array_slots[s]).unwrap().start
@@ -194,13 +293,14 @@ test "書き換えを重ねても、下流だけの計算は全部の計算し�
       assert_eq(
         got,
         want,
-        msg="seed=\{seed} step=\{step} \{written} got=\{got.map(k => k.sheet + "!" + k.at.to_a1())} want=\{want.map(k => k.sheet + "!" + k.at.to_a1())}",
+        msg="seed=\{seed} step=\{step} \{written} got=\{got.map(k => k.sheet + "!" + k.at.to_a1()).join(",")} want=\{want.map(k => k.sheet + "!" + k.at.to_a1()).join(",")}",
       )
     }
     let fresh = book_of(final_specs, names=property_names)
     for s in 0..<3 {
       put_array(fresh, s, arrays[s])
     }
+    put_spills(fresh, spills, blockers)
     let r = @calc.Calc::new(fresh, today=0).recalc_all()
     assert_eq(r.circular, [])
     for e in snapshot(fresh) {

@@ -85,7 +85,7 @@ fn comment_on(
   unsent : Bool,
 ) -> @comment.Comment raise {
   let j = comment_json(id, range, by, resolved, unsent)
-  guard j is Object(o)
+  guard j is Object(o) else { abort("形が違う") }
   o["sheet"] = Json::string(sheet)
   @comment.Comment::from_json(Json::object(o))
 }
@@ -132,7 +132,7 @@ test "listed: シートの順、行、列の順。絞り込みと、名前に無
   ]
   for c in cases {
     let got = book.listed(names, resolved=c.0, sheet?=c.1).map(x => x.id)
-    assert_eq(got, c.2, msg="resolved=\{c.0} sheet=\{c.1}")
+    assert_eq(got, c.2, msg="resolved=\{c.0} sheet=\{@debug.to_string(c.1)}")
   }
   // 状態が変わっても並びは変わらない
   book.put(comment_on("c3", "S", "A3", ["human", "claude"], false, false))
@@ -238,8 +238,8 @@ test "model: アドレスの右は 0 件なら null、1 件なら id と状態�
   ]
   for c in cases {
     let m = p.model(around_at(c.0.0, c.0.1))
-    guard m is Object({ "cell": cell, .. })
-    assert_eq(cell.stringify(), c.1, msg="\{c.0}")
+    guard m is Object({ "cell": cell, .. }) else { abort("形が違う") }
+    assert_eq(cell.stringify(), c.1, msg=@debug.to_string(c.0))
   }
 }
 
@@ -259,9 +259,11 @@ test "model: 一覧はシートごとにまとめ、このシートだけなら�
     guard p.model(around_at(0, 0)) is Object({ "list": Object(l), .. }) else {
       return []
     }
-    guard l.get("groups") is Some(Array(gs))
+    guard l.get("groups") is Some(Array(gs)) else { abort("形が違う") }
     gs.map(g => {
-      guard g is Object({ "sheet": s, "rows": Array(rows), .. })
+      guard g is Object({ "sheet": s, "rows": Array(rows), .. }) else {
+        abort("形が違う")
+      }
       (s.stringify(), rows.length())
     })
   }
@@ -269,7 +271,9 @@ test "model: 一覧はシートごとにまとめ、このシートだけなら�
   p.this_sheet = true
   assert_eq(groups(), [("null", 1)])
   p.view = Thread("c9")
-  guard p.model(around_at(0, 0)) is Object({ "view": String(v), .. })
+  guard p.model(around_at(0, 0)) is Object({ "view": String(v), .. }) else {
+    abort("形が違う")
+  }
   assert_eq(v, "list")
 }
 
@@ -302,7 +306,11 @@ test "next_after: 解決にした行のすぐ下、無ければすぐ上、無�
     (["a", "b"], "x", None),
   ]
   for c in cases {
-    assert_eq(next_after(c.0, c.1), c.2, msg="\{c.0} \{c.1}")
+    assert_eq(
+      next_after(c.0, c.1),
+      c.2,
+      msg="\{@debug.to_string(c.0)} \{@debug.to_string(c.1)}",
+    )
   }
 }
 

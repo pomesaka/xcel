@@ -1330,6 +1330,7 @@ fn Pass::compute(self : Pass, key : CellKey) -> @core.Value {
         rows.length(),
         rows[0].length(),
         self.calc.occupied(a.sheet),
+        merged=self.calc.merged(a.sheet),
       )
       resize = Some((a, plan))
       spill_values(a, plan, rows)
@@ -1369,7 +1370,9 @@ priv struct SpillPlan {
 ///|
 /// こぼれる式の範囲を、結果の大きさ（h×w）で決め直す。ブックを読まない。
 /// 結果の大きさの範囲の、持ち主のほかのセルが、前の範囲（old）の外にあって occupied（値か式がある）なら、塞がれている。
-/// シートの端を越えても塞がれている扱い。
+/// シートの端を越えても塞がれている扱い。結果が 2 つ以上のセルで、結果の大きさの範囲（持ち主を含む）に merged（結合の
+/// 範囲に入る）セルがあっても塞がれている。Microsoft の "How to correct a #SPILL! error" の
+/// "Spilled array formulas cannot spill into merged cells."。持ち主のセル自身が結合に入る場合は文書に無く、同じに扱う。
 /// FIXME: 2 つのこぼれる式が、同じ空のセルへ同時にこぼすときは、先に計算した方が取る。Excel の決め方は確かめていない
 fn spill_plan(
   owner : @core.CellRef,
@@ -1377,6 +1380,7 @@ fn spill_plan(
   h : Int32,
   w : Int32,
   occupied : (@core.CellRef) -> Bool,
+  merged~ : (@core.CellRef) -> Bool = _ => false,
 ) -> SpillPlan {
   let only : @core.Range = { start: owner, end: owner, }
   if owner.row + h > @core.MAX_ROWS || owner.col + w > @core.MAX_COLS {
@@ -1389,12 +1393,20 @@ fn spill_plan(
   for i = want.start.row; i <= want.end.row; i = i + 1 {
     for j = want.start.col; j <= want.end.col; j = j + 1 {
       let at : @core.CellRef = { row: i, col: j, }
-      if at != owner && !old.contains(at) && occupied(at) {
+      if (at != owner && !old.contains(at) && occupied(at)) ||
+        (want.start != want.end && merged(at)) {
         return { range: only, want, blocked: true, }
       }
     }
   }
   { range: want, want, blocked: false, }
+}
+
+///|
+/// シートのセルが、結合の範囲に入るか（こぼす先を塞ぐか）。
+fn Calc::merged(self : Calc, sheet : String) -> (@core.CellRef) -> Bool {
+  let merges = self.sheets.get(sheet).map(s => s.merges()).unwrap_or([])
+  at => merges.iter().any(m => m.contains(at))
 }
 
 ///|

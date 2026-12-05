@@ -264,7 +264,6 @@ test "ずらせない部品のある行を動かすシートは、編集の前�
         book.check_line_edit("S", Insert(axis=Rows, at=0, count=1)),
       ) catch {
         @xlsx.XlsxError(_) => Err(())
-        e => raise e
       })
       is Err(_)
     assert_eq(checked, c.2, msg="check " + c.0 + c.1)
@@ -336,7 +335,6 @@ test "データテーブルと、シートを指すシートの外の部品と�
     let book = @xlsx.Book::open(@testbook.build(c.0))
     let refused = (Ok(book.check_line_edit(c.1, c.2)) catch {
         @xlsx.XlsxError(_) => Err(())
-        e => raise e
       })
       is Err(_)
     assert_eq(refused, c.3, msg="case \{i}")
@@ -461,7 +459,6 @@ test "アンカーの無い図だけを持つシートは、行を動かして�
         book.check_line_edit("S", Insert(axis=Rows, at=0, count=1)),
       ) catch {
         @xlsx.XlsxError(_) => Err(())
-        e => raise e
       })
       is Err(_)
     assert_eq(checked, c.2, msg="check \{i}")
