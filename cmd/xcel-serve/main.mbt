@@ -295,7 +295,6 @@ async fn main {
         }
         let (status, reply, changed) = handle_rules(state, edits, op, body)
         // /api/set と同じく、先に流してから返事を書く
-        // FIXME: 画面（web/）は event: rules をまだ聞いていない。受けたら、見えている塊を取り直す（塗りと選択肢が変わる）
         if changed {
           state.broadcast("event: rules\ndata: " + reply.stringify() + "\n\n")
         }

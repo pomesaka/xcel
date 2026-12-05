@@ -1169,7 +1169,7 @@ fn main {
     listen_events(
       "/api/events?k=" + app.token,
       FixedArray::from_array([
-        "change", "rows", "comment", "format", "size", "merge", "sheets",
+        "change", "rows", "comment", "format", "size", "merge", "sheets", "rules",
       ]),
       fn(name, data) {
         if name == "comment" {
@@ -1195,6 +1195,16 @@ fn main {
         }
         if name == "size" || name == "merge" {
           on_layout_event(app, j)
+          return
+        }
+        // 条件付き書式か入力規則が変わった。開いているシートなら、塗りが変わりうるので塊を取り直す。
+        // 画面は入力規則の選択肢をまだ出していないので、ほかに取り直すものは無い
+        if name == "rules" {
+          if app.sheet is Some(sv) &&
+            field(j, "sheet") is Some(String(s)) &&
+            s == sv.name {
+            refetch_chunks(app)
+          }
           return
         }
         if !app.editing {

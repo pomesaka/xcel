@@ -305,3 +305,48 @@ fn apply_cf(
   reply["rule"] = @view.cf_rule_json(entry, styles)
   Ok((reply, true))
 }
+
+///|
+/// セル at に掛かる入力規則の読む形（@view.validation_json。選択肢を展開した choices を持つ）。規則が無ければ None。
+/// GET /api/cell が返し、画面は選択肢の ▼ と、打った値を確かめるかを決めるのに使う。
+fn validation_at_json(
+  state : State,
+  sheet : @core.Sheet,
+  at : @core.CellRef,
+) -> Json? {
+  for i, v in sheet.validations() {
+    if v.ranges.iter().any(r => r.contains(at)) {
+      let ev = state.calc.validation_evaluator(sheet.name())
+      return Some(@view.validation_json(v, i, ev~))
+    }
+  }
+  None
+}
+
+///|
+/// GET /api/validate。打った文字 input をセル at に書いたとしたら、掛かる入力規則に合うかを返す。書きはしない。
+/// 画面が、打った値を書く前に、規則の error_style に従って断るか知らせるかを決める。Excel と同じく、規則を見るのは
+/// 人がセルに打ったときだけで、貼り付け、フィル、CLI の書き込みは見ない。
+/// 返事は `{"ok": true}`（合う。規則が無いか、show_error が偽で断らない規則も同じ）か `{"ok": false}`。
+/// 式は、セル at で評価した値を確かめる（Excel と同じ）。確かめられなければ `{"ok": null, "error": 理由}`。
+fn validate_reply(
+  state : State,
+  sheet : @core.Sheet,
+  at : @core.CellRef,
+  input : String,
+) -> Json {
+  guard sheet.validation_at(at) is Some(v) && v.show_error else {
+    return { "ok": true }
+  }
+  let ev = state.calc.validation_evaluator(sheet.name())
+  let value = match
+    @view.parse_entry(input, date_system=state.book.date_system()) {
+    Value(x) => Ok(x)
+    // 基準のセルを at にして、式の相対参照をずらさずに評価する
+    Formula(f) => (ev.eval)(f, at, at)
+  }
+  match value.bind(x => v.accepts(x, at, ev)) {
+    Ok(ok) => { "ok": Json::boolean(ok) }
+    Err(e) => { "ok": Json::null(), "error": Json::string(e) }
+  }
+}
