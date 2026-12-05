@@ -178,6 +178,8 @@ pub struct StyleTable {
   priv mut locale : Locale
   /// num_fmt_id ごとに読んだ NumFmt。セルごとに読み直さないための写し。
   priv parsed : Map[Int32, Result[NumFmt, NumFmtError]]
+  /// with_num_fmt で足した書式の番号から、元にした書式の番号へ。保存は元の xf を写して表示の形式だけを替える
+  priv derived : Map[Int32, Int32]
   /// 色を #RRGGBB に直す表。theme1.xml の clrScheme と styles.xml の indexedColors の写し。
   priv mut colors : ColorContext
 }
@@ -194,6 +196,7 @@ pub fn StyleTable::new() -> StyleTable {
     dxfs: [],
     locale: Locale::en_us(),
     parsed: Map([]),
+    derived: Map([]),
     colors: { theme: [], indexed: None, },
   }
 }
@@ -262,6 +265,38 @@ pub fn StyleTable::locale(self : StyleTable) -> Locale {
 pub fn StyleTable::set_locale(self : StyleTable, locale : Locale) -> Unit {
   self.locale = locale
   self.parsed.clear()
+}
+
+///|
+/// 書式 style の表示の形式だけを num_fmt_id に替えた書式の番号。同じ元と形式で前に足した書式があればそれを返し、
+/// 無ければ cell_formats の後ろに足す。cell_formats に無い style は 0 番を元にする。
+/// 罫線や配置のうちモデルが持たない項目（縦の揃え、折り返し、保護）も元と同じにするため、
+/// 読んだ表の中の同じ見た目の書式は探さず、元を derived_from に覚える。
+pub fn StyleTable::with_num_fmt(
+  self : StyleTable,
+  style : Int32,
+  num_fmt_id : Int32,
+) -> Int32 {
+  let base = if style >= 0 && style < self.cell_formats.length() {
+    style
+  } else {
+    0
+  }
+  for i, b in self.derived {
+    if b == base && self.cell_formats[i].num_fmt_id == num_fmt_id {
+      return i
+    }
+  }
+  let i = self.cell_formats.length()
+  self.cell_formats.push({ ..self.cell_formats[base], num_fmt_id, })
+  self.derived.set(i, base)
+  i
+}
+
+///|
+/// with_num_fmt で足した書式なら、元にした書式の番号。
+pub fn StyleTable::derived_from(self : StyleTable, style : Int32) -> Int32? {
+  self.derived.get(style)
 }
 
 ///|

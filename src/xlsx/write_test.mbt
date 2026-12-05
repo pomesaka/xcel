@@ -685,3 +685,38 @@ test "足した書式の borderId を書き、罫線を足したブックは断�
   }
   assert_true(refused)
 }
+
+///|
+test "with_num_fmt で足した書式は、元の xf を写して表示の形式だけを替える" {
+  let parts = @testbook.with_part(
+    wb_parts(),
+    "xl/styles.xml",
+    Some(
+      @testbook.styles_xml(
+        "<fonts count=\"1\"><font/></fonts><fills count=\"1\"><fill/></fills>" +
+        "<borders count=\"2\"><border/><border><left style=\"thin\"/></border></borders>" +
+        "<cellXfs count=\"2\"><xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\"/>" +
+        "<xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"1\" xfId=\"0\" applyBorder=\"1\" applyAlignment=\"1\"><alignment vertical=\"top\" wrapText=\"1\"/><protection locked=\"0\"/></xf></cellXfs>",
+      ),
+    ),
+  )
+  let book = @xlsx.Book::open(@testbook.build(parts))
+  let st = book.workbook.styles
+  assert_eq(st.with_num_fmt(1, 14), 2)
+  assert_eq(st.with_num_fmt(0, 22), 3)
+  let styles = unzip(book.save()).get("xl/styles.xml").unwrap()
+  assert_true(
+    styles.contains(
+      "<xf numFmtId=\"14\" fontId=\"0\" fillId=\"0\" borderId=\"1\" xfId=\"0\" applyBorder=\"1\" applyAlignment=\"1\" applyNumberFormat=\"1\"><alignment vertical=\"top\" wrapText=\"1\"/><protection locked=\"0\"/></xf>" +
+      "<xf numFmtId=\"22\" fontId=\"0\" fillId=\"0\" applyNumberFormat=\"1\"/></cellXfs>",
+    ),
+    msg=styles,
+  )
+  // 元の xf は書き換えない
+  assert_true(
+    styles.contains(
+      "<cellXfs count=\"4\"><xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\"/><xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"1\"",
+    ),
+    msg=styles,
+  )
+}

@@ -406,3 +406,55 @@ test "set: 中身の変わらない書き込みは書かず、版も上げない
   assert_eq(e.version, 0)
   assert_eq(change_list(s, e), "")
 }
+
+///|
+/// シート Zeta のセル a1 の書式の番号。セルが無ければ None。
+fn style_at(s : State, a1 : String) -> Int32? {
+  s.book
+  .sheet("Zeta")
+  .unwrap()
+  .get(@core.CellRef::parse(a1).unwrap())
+  .map(c => c.style)
+}
+
+///|
+test "set: 標準のセルにだけ打った形の形式を当て、元に戻すと書式も戻る" {
+  let s = write_state()
+  let e = Edits::new()
+  let date = (a1 : String, extra : String) => {
+    "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"\{a1}\",\"value\":46441\{extra}}],\"client\":\"c1\"}"
+  }
+  let (_, reply, _) = send(s, e, date("D1", ",\"num_fmt\":14"))
+  let derived = style_at(s, "D1").unwrap()
+  assert_true(derived != 0)
+  assert_eq(s.book.styles.cell_formats[derived].num_fmt_id, 14)
+  assert_eq(
+    get(reply, "written").stringify(),
+    "[{\"at\":\"D1\",\"before\":{\"value\":null},\"after\":{\"value\":46441},\"style_before\":0}]",
+  )
+  assert_eq(shown(s, "Zeta", "D1"), "2/23/2027")
+  // 同じ形式をもう一度当てても、書式は増えない
+  send(s, e, date("E1", ",\"num_fmt\":14")) |> ignore
+  assert_eq(style_at(s, "E1"), Some(derived))
+  // 形式が標準でないセルには当てない（日付の形式のまま）
+  let (_, again, _) = send(s, e, date("E1", "+1,\"num_fmt\":22"))
+  assert_eq(style_at(s, "E1"), Some(derived))
+  assert_true(get(again, "written").stringify().contains("style_before") |> not)
+  // 元に戻すと、中身と書式が書く前に戻る
+  let (_, back, _) = send(s, e, revert_body(reply, "c1"))
+  assert_eq(get(back, "skipped").stringify(), "[]")
+  assert_eq(entry_at(s, "Zeta", "D1"), Value(Empty))
+  assert_eq(style_at(s, "D1"), Some(0))
+}
+
+///|
+test "set: 書式の表に無い style へは戻さず、invalid で返す" {
+  let s = write_state()
+  let e = Edits::new()
+  let (_, reply, changed) = send(
+    s, e, "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"D1\",\"value\":1,\"style\":99}]}",
+  )
+  assert_false(changed)
+  assert_true(get(reply, "skipped").stringify().contains("\"why\":\"invalid\""))
+  assert_eq(style_at(s, "D1"), None)
+}

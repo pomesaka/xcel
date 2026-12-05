@@ -194,3 +194,84 @@ test "1904 年基準のブックでも、input_text と parse_entry が往復す
     msg=text,
   )
 }
+
+///|
+test "parse_input: 日付は 14、時刻の付いた日付は 22 の形式を添え、ほかは添えない" {
+  // (打った文字, 期待する中身, 期待する形式)
+  let cases : Array[(String, @view.Entry, Int32?)] = [
+    ("2027/2/23", Value(Number(46441.0)), Some(14)),
+    (" 2027-02-23 ", Value(Number(46441.0)), Some(14)),
+    ("2027/2/23 12:00", Value(Number(46441.5)), Some(22)),
+    ("2027/2/23 0:00", Value(Number(46441.0)), Some(22)),
+    ("'2027/2/23", Value(Text("2027/2/23")), None),
+    ("=2027/2/23", Formula("2027/2/23"), None),
+    ("2027/2/30", Value(Text("2027/2/30")), None),
+    ("12", Value(Number(12.0)), None),
+    ("abc", Value(Text("abc")), None),
+  ]
+  for c in cases {
+    let got = @view.parse_input(c.0)
+    assert_eq(got, { entry: c.1, num_fmt: c.2, }, msg=c.0)
+    // parse_entry は同じ中身を返す
+    assert_eq(@view.parse_entry(c.0), c.1, msg=c.0)
+  }
+  assert_eq(@view.parse_input("2027/2/23", date_system=Date1904), {
+    entry: Value(Number(46441.0 - 1462.0)),
+    num_fmt: Some(14),
+  })
+}
+
+///|
+test "SetBody: num_fmt と style を往復し、両方書くか整数でなければ断る" {
+  let at = @core.CellRef::parse("B3").unwrap()
+  let body : @view.SetBody = {
+    sheet: "S",
+    cells: [
+      { at, entry: Value(Number(1.0)), expect: None, style: Some(Typed(14)), },
+      { at, entry: Value(Number(2.0)), expect: None, style: Some(Restore(3)), },
+      { at, entry: Value(Number(3.0)), expect: None, style: None, },
+    ],
+    client: "",
+    base: None,
+  }
+  assert_eq(@view.parse_set_body(body.to_json()), Ok(body))
+  // (本文の cells の要素, 断るか)
+  let cases : Array[(String, Bool)] = [
+    ("{\"at\":\"A1\",\"value\":1,\"num_fmt\":14,\"style\":2}", true),
+    ("{\"at\":\"A1\",\"value\":1,\"num_fmt\":1.5}", true),
+    ("{\"at\":\"A1\",\"value\":1,\"style\":-1}", true),
+    ("{\"at\":\"A1\",\"value\":1,\"style\":\"2\"}", true),
+    ("{\"at\":\"A1\",\"value\":1,\"style\":0}", false),
+  ]
+  for c in cases {
+    let j = @json.parse("{\"sheet\":\"S\",\"cells\":[\{c.0}]}")
+    assert_eq(@view.parse_set_body(j) is Err(_), c.1, msg=c.0)
+  }
+}
+
+///|
+test "revert_body: 書式を変えたセルは、書く前の書式に戻す" {
+  let at = @core.CellRef::parse("A1").unwrap()
+  let reply : Json = {
+    "sheet": "S",
+    "written": [
+      {
+        "at": "A1",
+        "before": { "value": null },
+        "after": { "value": 46441 },
+        "style_before": 0,
+      },
+      { "at": "A2", "before": { "value": 1 }, "after": { "value": 2 } },
+    ],
+  }
+  let (sheet, written) = @view.written_of_reply(reply)
+  assert_eq(written[0].style_before, Some(0))
+  let body = @view.revert_body(sheet, written, "c")
+  assert_eq(body.cells[0], {
+    at,
+    entry: Value(Empty),
+    expect: Some(Value(Number(46441.0))),
+    style: Some(Restore(0)),
+  })
+  assert_eq(body.cells[1].style, None)
+}

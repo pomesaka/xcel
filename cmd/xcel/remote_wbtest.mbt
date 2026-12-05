@@ -71,7 +71,7 @@ test "remote_request: シートの無いブックへ --sheet を省いた set �
 }
 
 ///|
-test "remote_request: 1904 年基準のブックへは、日付を 1904 年基準で送る" {
+test "remote_request: 1904 年基準のブックへは、日付を 1904 年基準で送り、日付の形式を添える" {
   let cmd = parse_remote(["set", "b.xlsx", "A1", "2026/1/2"]).unwrap()
   let (_, _, body) = remote_request(cmd.op, {
     sheets: ["S"],
@@ -79,7 +79,7 @@ test "remote_request: 1904 年基準のブックへは、日付を 1904 年基�
   }).unwrap()
   assert_eq(
     body.unwrap().stringify(),
-    "{\"sheet\":\"S\",\"cells\":[{\"at\":\"A1\",\"value\":44562}]}",
+    "{\"sheet\":\"S\",\"cells\":[{\"at\":\"A1\",\"value\":44562,\"num_fmt\":14}]}",
   )
 }
 

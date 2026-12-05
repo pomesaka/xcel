@@ -920,7 +920,34 @@ fn save_styles(
   }
   if new_xfs > 0 {
     let items = StringBuilder()
-    for f in styles.cell_formats[parts.cell_formats.length():] {
+    let n_old = parts.cell_formats.length()
+    // 元の cellXfs の xf の文字。表示の形式だけを替えて足す書式（StyleTable::with_num_fmt）が写す
+    let old_xfs = match top.children.search_by(c => c.name == "cellXfs") {
+      Some(i) => {
+        let span = top.children[i].span
+        let text = src.unsafe_substring(start=span.start, end=span.end)
+        top_level(part, text).children.map(c => {
+          (
+            text.unsafe_substring(start=c.span.start, end=c.span.tag_end),
+            text.unsafe_substring(start=c.span.tag_end, end=c.span.end),
+          )
+        })
+      }
+      None => []
+    }
+    for i, f in styles.cell_formats[n_old:] {
+      if styles.derived_from(n_old + i) is Some(base) &&
+        old_xfs.get(base) is Some((tag, rest)) {
+        // 元の xf を写すので、モデルが持たない配置（縦の揃え、折り返し）と保護も元と同じになる
+        items.write_string(
+          start_tag(part, tag, [
+            ("numFmtId", Some(f.num_fmt_id.to_string())),
+            ("applyNumberFormat", Some("1")),
+          ]) +
+          rest,
+        )
+        continue
+      }
       // FIXME: core の CellFormat は横の揃えのほかの配置（縦の揃え、折り返し）と保護を持たないので、足した xf には書かない
       items.write_string(
         "<\{p}xf numFmtId=\"\{f.num_fmt_id}\" fontId=\"\{f.font_id}\" fillId=\"\{f.fill_id}\" borderId=\"\{f.border_id}\" xfId=\"0\"" +

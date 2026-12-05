@@ -153,9 +153,32 @@ fn apply_set(
       })
       continue
     }
-    let style = match current {
+    let old_style = match current {
       Some(c) => c.style
       None => 0
+    }
+    let styles = state.book.styles
+    let style = match w.style {
+      // Excel と同じく、形式が標準のセルにだけ、打った形の形式を当てる
+      Some(Typed(n)) =>
+        match styles.cell_formats.get(old_style) {
+          Some({ num_fmt_id: 0, .. }) | None =>
+            styles.with_num_fmt(old_style, n)
+          Some(_) => old_style
+        }
+      Some(Restore(n)) =>
+        if n >= 0 && n < styles.cell_formats.length() {
+          n
+        } else {
+          skipped.push({
+            "at": Json::string(w.at.to_a1()),
+            "why": "invalid",
+            "now": before.to_json(),
+            "message": Json::string("style \{n} が書式の表に無い"),
+          })
+          continue
+        }
+      None => old_style
     }
     let cell : @core.Cell = match w.entry {
       Formula(f) =>
@@ -181,6 +204,11 @@ fn apply_set(
             at: w.at,
             before,
             after: @view.entry_of_cell(sheet.get(w.at)),
+            style_before: if style != old_style {
+              Some(old_style)
+            } else {
+              None
+            },
           }.to_json(),
         )
       }

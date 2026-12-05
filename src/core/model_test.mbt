@@ -405,3 +405,37 @@ test "式を種類と一緒に持つ" {
     assert_eq(s.get(at(a1)).map(fn(c) { c.formula }), Some(Some(f)))
   }
 }
+
+///|
+test "StyleTable::with_num_fmt: 表示の形式だけを替えた書式を足し、同じ元と形式なら同じ番号" {
+  let st = @core.StyleTable::new()
+  st.cell_formats.push(
+    @core.CellFormat::new(font_id=1, border_id=2, horizontal=Center),
+  )
+  let a = st.with_num_fmt(1, 14)
+  assert_eq(a, 2)
+  assert_eq(
+    st.cell_formats[a],
+    @core.CellFormat::new(
+      num_fmt_id=14,
+      font_id=1,
+      border_id=2,
+      horizontal=Center,
+    ),
+  )
+  assert_eq(st.derived_from(a), Some(1))
+  // (元, 形式, 期待する番号)
+  let cases : Array[(Int32, Int32, Int32)] = [
+    (1, 14, 2),
+    (1, 22, 3),
+    (0, 14, 4),
+    // 表に無い番号は 0 番を元にする
+    (99, 14, 4),
+    (-1, 22, 5),
+  ]
+  for c in cases {
+    assert_eq(st.with_num_fmt(c.0, c.1), c.2, msg="\{c.0} \{c.1}")
+  }
+  assert_eq(st.derived_from(0), None)
+  assert_eq(st.derived_from(1), None)
+}

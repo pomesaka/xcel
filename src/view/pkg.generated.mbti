@@ -56,6 +56,8 @@ pub fn input_text(@core.Workbook, @core.Cell?) -> String
 
 pub fn parse_entry(String, date_system? : @core.DateSystem) -> Entry
 
+pub fn parse_input(String, date_system? : @core.DateSystem) -> Input
+
 pub fn parse_set_body(@json.Json) -> Result[SetBody, String]
 
 pub fn revert_body(String, Array[Written], String) -> SetBody
@@ -99,6 +101,7 @@ pub(all) struct CellWrite {
   at : @core.CellRef
   entry : Entry
   expect : Entry?
+  style : StyleWrite?
 }
 
 #derive(Eq, @debug.Debug)
@@ -158,6 +161,12 @@ pub(all) struct HeaderRows {
 }
 
 #derive(Eq, @debug.Debug)
+pub(all) struct Input {
+  entry : Entry
+  num_fmt : Int32?
+}
+
+#derive(Eq, @debug.Debug)
 pub(all) struct KeyedDiff {
   key_before : String
   key_after : String
@@ -204,6 +213,12 @@ pub(all) struct SetBody {
 pub fn SetBody::to_json(Self) -> @json.Json
 
 #derive(Eq, @debug.Debug)
+pub(all) enum StyleWrite {
+  Typed(Int32)
+  Restore(Int32)
+}
+
+#derive(Eq, @debug.Debug)
 pub(all) struct Table {
   header : HeaderRows
   columns : Array[Column]
@@ -233,6 +248,7 @@ pub(all) struct Written {
   at : @core.CellRef
   before : Entry
   after : Entry
+  style_before : Int32?
 }
 pub fn Written::to_json(Self) -> @json.Json
 

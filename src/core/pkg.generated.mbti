@@ -514,6 +514,7 @@ pub struct StyleTable {
 }
 pub fn StyleTable::colors(Self) -> ColorContext
 pub fn StyleTable::custom_num_fmts(Self) -> Array[(Int32, String)]
+pub fn StyleTable::derived_from(Self, Int32) -> Int32?
 pub fn StyleTable::locale(Self) -> Locale
 pub fn StyleTable::new() -> Self
 pub fn StyleTable::num_fmt_code(Self, Int32) -> String?
@@ -521,6 +522,7 @@ pub fn StyleTable::num_fmt_of(Self, Int32) -> Result[NumFmt, NumFmtError]
 pub fn StyleTable::set_colors(Self, ColorContext) -> Unit
 pub fn StyleTable::set_locale(Self, Locale) -> Unit
 pub fn StyleTable::set_num_fmt(Self, Int32, String) -> Unit
+pub fn StyleTable::with_num_fmt(Self, Int32, Int32) -> Int32
 
 #derive(Eq, @debug.Debug)
 pub(all) enum TemporalKind {
