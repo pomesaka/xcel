@@ -328,6 +328,11 @@ fn SheetView::put_chunk(
       None => ()
     }
   }
+  // 塊の罫線の表。セルの 7 つ目はこの表の位置で、同じ罫線のセルは同じ Sides を指す
+  let borders : Array[Sides?] = match field(j, "borders") {
+    Some(Array(list)) => list.map(parse_sides)
+    _ => []
+  }
   match field(j, "cells") {
     Some(Array(list)) =>
       for x in list {
@@ -347,7 +352,10 @@ fn SheetView::put_chunk(
           fill: str(Some(a[3])),
           color: str(Some(a[4])),
           flags: num(Some(a[5])).to_int(),
-          borders: a.get(6).bind(parse_sides),
+          borders: match a.get(6) {
+            Some(Number(i, ..)) => borders.get(i.to_int()).bind(x => x)
+            _ => None
+          },
           width: -1.0,
         })
       }
