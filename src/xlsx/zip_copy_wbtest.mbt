@@ -188,7 +188,7 @@ test "copy_zip: 同じ名前の部品は、前のものだけを書き換え、�
 }
 
 ///|
-test "copy_zip と Overlay: 元に無い部品は、書き換えれば断り、消すなら何もしない" {
+test "copy_zip と Overlay: 元に無い部品は、書けば後ろに足し、消すなら何もしない" {
   let archive = @zip.Archive()
   archive.insert("a", b"x")
   let plain = @zip.write(archive)
@@ -204,13 +204,7 @@ test "copy_zip と Overlay: 元に無い部品は、書き換えれば断り、�
   for bytes in [plain, zip64] {
     let o = Overlay::new(Package::open(bytes))
     o.replace("new", b"y")
-    let err = try {
-      o.to_bytes() |> ignore
-      None
-    } catch {
-      XlsxError(part~, message~) => Some((part, message))
-    }
-    assert_eq(err, Some(("new", "zip: adding a part is not supported")))
+    assert_eq(entries_of(o.to_bytes()), [("a", b"x"), ("new", b"y")])
     let o = Overlay::new(Package::open(bytes))
     o.remove("missing")
     assert_eq(entries_of(o.to_bytes()), [("a", b"x")])

@@ -125,6 +125,9 @@ xcel table plan.xlsx --sheet WBS --header-rows 3 --range A3:F40 --as xwb \
 | `xcel set <book> [--sheet S] <A1> <入力>` | 1 つのセルに書き、再計算する。入力の読み方は下の表。返事は `{"version", "sheet", "written": [{"at", "before", "after", "style_before"?}], "skipped": [...], "cells": [{"at", "text"}]}`。`cells` は、書いたシートで書いたセルと再計算で変わったセルの表示の文字（別のシートで変わったセルは入らないので、要れば `read` で読む）。書けなかったセル（`skipped`）があれば終了コード 1 |
 | `xcel set <book> [--sheet S] --key 見出し=値 --column 見出し [--header-rows N\|N:M] <入力>` | キーの欄がその値の行の、`--column` の欄のセルに書く。見出しとキーの探し方は `xcel table --key` と同じ（見出しの全体か、一意な最下段の見出し。値は `table` が出す文字で比べる）。サーバーが書くときに番地を決めるので、読んだ後に人が行を足しても、書くときの行に当たる。当たる行が無いか 2 つ以上あるとき、欄が複数の列にまたがるときは断る。返事は番地で書いたときと同じで、書いた番地は `written[].at` にある |
 | `xcel format <book> [--sheet S] <範囲> [--num-fmt 書式] [--bold\|--no-bold] [--fill #RRGGBB\|none] [--align general\|left\|center\|right]` | 範囲（`B2:D4` か `B2`）の全部のセルの書式を変える。下の「書式を変える」を見る |
+| `xcel add-sheet <book> <名前>` | 空のシートを末尾に足す。下の「シートの足し、名前の変更、削除」を見る |
+| `xcel rename-sheet <book> <シート> <新しい名前>` | シートの名前を変え、ブック中の式と名前の定義のシートの名前も書き換える |
+| `xcel delete-sheet <book> <シート>` | シートを消す。ほかの式でこのシートを指す参照は `#REF!` になる |
 | `xcel merge <book> [--sheet S] <範囲>` | 範囲を結合する。下の「結合と解除」を見る |
 | `xcel unmerge <book> [--sheet S] <範囲>` | 範囲に掛かる結合を全部外す。下の「結合と解除」を見る |
 | `xcel row-height <book> [--sheet S] <行>[:<行>] <高さ\|default>` | 行の高さ（ポイント、0 より大きく 409 まで）を変える。`default` でシートの既定の高さに戻す。下の「行の高さと列の幅」を見る |
@@ -134,7 +137,7 @@ xcel table plan.xlsx --sheet WBS --header-rows 3 --range A3:F40 --as xwb \
 | `xcel insert-cols <book> [--sheet S] <列> [<列の数>]` | `<列>`（`C` のような列の文字）の前に列を足す（列の数の既定は 1）。下の「行と列の挿入と削除」を見る |
 | `xcel delete-cols <book> [--sheet S] <列> [<列の数>]` | `<列>` から列を消す。下の「行と列の挿入と削除」を見る |
 | `xcel changes <book> [--clear]` | 人がブラウザで変えたセルの一覧。下の「人が画面で変えたこと」を見る |
-| `xcel save <book>` | サーバーの変更を、開いているファイルに上書きする。`{"saved": 絶対パス, "version", "full_calc_on_load": 真偽}` を返す。何度保存してもよく、版と人の変更の記録は変わらない。`--demo` のサーバーと、xcel で書けない変更（シートの名前、列を隠すなど）があるブックは断る。行と列の挿入と削除は書ける |
+| `xcel save <book>` | サーバーの変更を、開いているファイルに上書きする。`{"saved": 絶対パス, "version", "full_calc_on_load": 真偽}` を返す。何度保存してもよく、版と人の変更の記録は変わらない。`--demo` のサーバーと、xcel で書けない変更（シートを隠す、列を隠すなど）があるブックは断る。行と列の挿入と削除は書ける |
 
 入力の読み方（画面のセルと数式バーに打ったときと同じ）。上から順に当てる。
 
@@ -169,6 +172,21 @@ xcel table plan.xlsx --sheet WBS --header-rows 3 --range A3:F40 --as xwb \
 - 書式の変更は`xcel changes`（人の変更の記録）に入らない
 - styles.xml の無いブックは断る。保存は、足した書式、フォント、塗り、表示の形式を styles.xml の後ろに足し、元の項目は書き換えない。ブックに同じ中身の書式（前の保存で足したものも）があればそれを使うので、開き直して同じ書式を当てても styles.xml は増えない
 - HTTP の`POST /api/format`は、同じ本文（`{"sheet", "range", "num_fmt"?, "bold"?, "fill"?, "align"?, "base"?}`）を受ける。元に戻すは`{"sheet", "restore": [{"at", "style": style_before, "expect": style_after}]}`で、今の書式の番号が`expect`と違うセルは戻さず`skipped`（`{"at", "why": "changed", "now"}`）に入れる
+
+## シートの足し、名前の変更、削除
+
+`xcel add-sheet`、`xcel rename-sheet`、`xcel delete-sheet`はシートの並びを変える。値はブックの今の値を使い、ブックを計算し直さない。
+
+- 名前は 1〜31 文字で、`\ / ? * [ ] :`を含まず、`'`で始まらず終わらない。Excel が取っておく`History`と、ほかのシートと同じ名前（どちらも大文字小文字を区別しない）は断る。同じ綴りへの変更は何もせず、版も上げない
+- `rename-sheet`は、ブック中の式、条件付き書式と入力規則の式、定義された名前、ハイパーリンクの行き先のシートの名前を書き換える。参照の先は変わらないので計算し直さない。INDIRECT のように文字でシートを指す式は書き換えない
+- `delete-sheet`は、ほかの式でこのシートを指す参照を`#REF!`にし、その式と下流だけを計算し直す。このシートだけの名前の定義は消える。元に戻せない
+- 返事は`{"version", "op": "add"|"rename"|"delete", "sheet", "from"?: 変える前の名前, "sheets": [今のシートの名前], "changed": 値の変わったセルの数}`
+- 断るとき（終了コード 1）
+  - 見えるシートが無くなる削除
+  - コメントのあるシートの名前の変更と削除
+  - 保存で書き戻せない編集。グラフ、ピボット、表、シートの拡張がそのシートを指す名前の変更と削除と、コメント、表、図などを持つシートの削除（アンカーの無い空の図は一緒に消す）
+- シートの編集は`xcel changes`に入らない。消したシートの変更の記録は消え、名前を変えたシートの記録は新しい名前になる
+- HTTP は`POST /api/sheets/add`（`{"name"}`）、`/api/sheets/rename`（`{"sheet", "name"}`）、`/api/sheets/delete`（`{"sheet"}`）。どれも`"base"?`を受ける。SSE は`event: sheets`（data は返事と同じ）
 
 ## 結合と解除
 

@@ -351,3 +351,21 @@ test "ファイルから読んだコメントは、保存していない削除�
   cs.saved([][:])
   assert_eq(ranges(cs.to_file_json([][:])), [("c1", "B2:C2"), ("c3", "D1")])
 }
+
+///|
+test "on_sheet は、範囲が行の削除で消えて保存を待つコメントでも true" {
+  let c = @comment.Comments::new()
+  let _ = c.add(
+    sheet="S",
+    range=@core.Range::parse("A2").unwrap(),
+    text="見て",
+    at="2026-12-06T10:00:00+09:00",
+  )
+  assert_true(c.on_sheet("s"))
+  assert_true(!c.on_sheet("T"))
+  // 保存したコメントだけが、範囲が消えても保存までファイルに残る
+  c.saved([][:])
+  let removed = c.edit_lines("S", Delete(axis=Rows, at=1, count=1))
+  assert_eq(removed.length(), 1)
+  assert_true(c.on_sheet("S"))
+}

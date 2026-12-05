@@ -29,6 +29,8 @@ pub struct Workbook {
   priv mut date_system : DateSystem
   /// apply_line_edit で当てた行の編集（シートの名前と編集）。当てた順
   priv line_edits : Array[(String, LineEdit)]
+  /// apply_sheet_edit で当てたシートの編集と、その時点の line_edits の数。当てた順
+  priv sheet_edits : Array[(Int32, SheetEdit)]
 }
 
 ///|
@@ -39,6 +41,7 @@ pub fn Workbook::new() -> Workbook {
     defined_names: [],
     date_system: Date1900,
     line_edits: [],
+    sheet_edits: [],
   }
 }
 

@@ -1,0 +1,338 @@
+///|
+fn sheet_edit(book : @xlsx.Book, edit : @core.SheetEdit) -> Unit raise {
+  book.workbook
+  .apply_sheet_edit(edit, @formula.sheet_edit_rewrite(edit))
+  .unwrap()
+  |> ignore
+}
+
+///|
+fn workbook_xml(out : Bytes) -> String raise {
+  unzip(out).get("xl/workbook.xml").unwrap()
+}
+
+///|
+test "シートの名前を変えて保存すると、<sheet> の name、式、名前の定義、条件付き書式と入力規則の式を書き直す" {
+  // cols_parts: S と T。T!A1 は S!C1+1、名前 top は S!$C$1
+  let parts = cols_parts()
+  let book = @xlsx.Book::open(@testbook.build(parts))
+  sheet_edit(book, Rename(from="S", to="My S"))
+  let out = book.save()
+  let wb = workbook_xml(out)
+  assert_true(
+    wb.contains("<sheet name=\"My S\" sheetId=\"1\" r:id=\"rId1\"/>"),
+    msg=wb,
+  )
+  assert_true(
+    wb.contains("<definedName name=\"top\">'My S'!$C$1</definedName>"),
+    msg=wb,
+  )
+  let t = unzip(out).get("xl/worksheets/sheet2.xml").unwrap()
+  assert_true(t.contains("<f>'My S'!C1+1</f>"), msg=t)
+  // S の部品はセルの外を含めて元のまま（自分を名前で指す式が無い）
+  assert_eq(
+    unzip(out).get("xl/worksheets/sheet1.xml"),
+    unzip(@testbook.build(parts)).get("xl/worksheets/sheet1.xml"),
+  )
+  let reopened = @xlsx.Book::open(out).workbook
+  assert_eq(model_view(reopened), model_view(book.workbook))
+  assert_eq(reopened.sheets().map(s => s.name()), ["My S", "T"])
+}
+
+///|
+test "シートを消して保存すると、<sheet>、部品、関係、項目を外し、指す式は #REF! にする" {
+  let parts = cols_parts()
+  let book = @xlsx.Book::open(@testbook.build(parts))
+  sheet_edit(book, Delete(name="S"))
+  let out = book.save()
+  let files = unzip(out)
+  assert_eq(files.get("xl/worksheets/sheet1.xml"), None)
+  let wb = workbook_xml(out)
+  assert_true(!wb.contains("name=\"S\""), msg=wb)
+  assert_true(
+    wb.contains("<definedName name=\"top\">#REF!</definedName>"),
+    msg=wb,
+  )
+  let rels = files.get("xl/_rels/workbook.xml.rels").unwrap()
+  assert_true(!rels.contains("sheet1.xml"), msg=rels)
+  let types = files.get("[Content_Types].xml").unwrap()
+  assert_true(!types.contains("sheet1.xml"), msg=types)
+  let t = files.get("xl/worksheets/sheet2.xml").unwrap()
+  assert_true(t.contains("<f>#REF!+1</f>"), msg=t)
+  let reopened = @xlsx.Book::open(out).workbook
+  assert_eq(reopened.sheets().map(s => s.name()), ["T"])
+  assert_eq(model_view(reopened), model_view(book.workbook))
+}
+
+///|
+test "シートを足して保存すると、空の部品と項目を作り、書いたセルも保存する" {
+  let parts = cols_parts()
+  let book = @xlsx.Book::open(@testbook.build(parts))
+  sheet_edit(book, Add(name="New"))
+  let s = book.workbook.sheet("New").unwrap()
+  s.set(@core.CellRef::parse("B2").unwrap(), @core.Cell::of_value(Number(7.0)))
+  |> ignore
+  s.add_merge(@core.Range::parse("C3:D3").unwrap()).unwrap()
+  let out = book.save()
+  let files = unzip(out)
+  let wb = workbook_xml(out)
+  assert_true(
+    wb.contains("<sheet name=\"New\" sheetId=\"3\" r:id=\"rId"),
+    msg=wb,
+  )
+  assert_true(files.get("xl/worksheets/sheet3.xml") is Some(_))
+  let types = files.get("[Content_Types].xml").unwrap()
+  assert_true(types.contains("/xl/worksheets/sheet3.xml"), msg=types)
+  let reopened = @xlsx.Book::open(out).workbook
+  assert_eq(reopened.sheets().map(s => s.name()), ["S", "T", "New"])
+  assert_eq(model_view(reopened), model_view(book.workbook))
+  // 開き直したブックを何も変えずに保存すると同じバイト列
+  assert_eq(@xlsx.Book::open(out).save(), out)
+}
+
+///|
+test "行の編集とシートの編集を混ぜて保存しても、読み直すと今のモデルと同じ" {
+  // (名前, 編集の並び)
+  let cases : Array[
+    (String, Array[(@core.SheetEdit?, (String, @core.LineEdit)?)]),
+  ] = [
+    (
+      "名前を変えてから、新しい名前で行を足す",
+      [
+        (Some(Rename(from="S", to="R")), None),
+        (None, Some(("R", Insert(axis=Rows, at=0, count=2)))),
+      ],
+    ),
+    (
+      "行を足してから名前を変える",
+      [
+        (None, Some(("S", Insert(axis=Cols, at=1, count=1)))),
+        (Some(Rename(from="S", to="R")), None),
+        (None, Some(("T", Delete(axis=Rows, at=5, count=1)))),
+      ],
+    ),
+    (
+      "名前を入れ替える",
+      [
+        (Some(Rename(from="S", to="X")), None),
+        (Some(Rename(from="T", to="S")), None),
+        (None, Some(("S", Insert(axis=Rows, at=0, count=1)))),
+        (Some(Rename(from="X", to="T")), None),
+      ],
+    ),
+    (
+      "足したシートに行を足し、元のシートを消す",
+      [
+        (Some(Add(name="N")), None),
+        (None, Some(("N", Insert(axis=Rows, at=0, count=1)))),
+        (None, Some(("S", Insert(axis=Rows, at=0, count=1)))),
+        (Some(Delete(name="T")), None),
+      ],
+    ),
+  ]
+  for c in cases {
+    let book = @xlsx.Book::open(@testbook.build(cols_parts()))
+    // シートの編集の後は、サーバーと同じく Calc を作り直す
+    let mut calc = @calc.Calc::new(book.workbook, today=0)
+    for step in c.1 {
+      match step {
+        (Some(e), _) => {
+          sheet_edit(book, e)
+          calc = @calc.Calc::new(book.workbook, today=0)
+        }
+        (_, Some((name, e))) => calc.edit_lines(name, e).unwrap() |> ignore
+        _ => ()
+      }
+    }
+    let out = book.save()
+    let reopened = @xlsx.Book::open(out).workbook
+    assert_eq(
+      reopened.sheets().map(s => s.name()),
+      book.workbook.sheets().map(s => s.name()),
+      msg=c.0,
+    )
+    assert_eq(model_view(reopened), model_view(book.workbook), msg=c.0)
+    assert_eq(column_view(reopened), column_view(book.workbook), msg=c.0)
+  }
+}
+
+///|
+test "書き換えない部品が名前を変えたシートを指せば、保存で断る" {
+  let parts = @testbook.with_part(
+    cols_parts(),
+    "xl/charts/chart1.xml",
+    Some("<c:chartSpace><c:f>S!$A$1:$A$3</c:f></c:chartSpace>"),
+  )
+  let book = @xlsx.Book::open(@testbook.build(parts))
+  sheet_edit(book, Rename(from="S", to="R"))
+  let why = try {
+    book.save() |> ignore
+    ""
+  } catch {
+    e => "\{e}"
+  }
+  assert_true(why.contains("renamed or deleted"), msg=why)
+  // T を指さないので、T の名前の変更は書ける
+  let book = @xlsx.Book::open(@testbook.build(parts))
+  sheet_edit(book, Rename(from="T", to="R"))
+  book.save() |> ignore
+}
+
+///|
+test "シートの編集を足して戻すと、元と同じバイト列" {
+  let orig = @testbook.build(cols_parts())
+  let book = @xlsx.Book::open(orig)
+  sheet_edit(book, Rename(from="S", to="R"))
+  sheet_edit(book, Rename(from="R", to="S"))
+  assert_eq(book.save(), orig)
+}
+
+///|
+test "アンカーの無い空の図だけを持つシートは消せ、図の部品と項目も外す。ほかの関係があれば断る" {
+  // (名前, 図の部品の中身, 消せるか)
+  let cases : Array[(String, String, Bool)] = [
+    (
+      "空の図", "<xdr:wsDr xmlns:xdr=\"http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing\"/>",
+      true,
+    ),
+    (
+      "図がある", "<xdr:wsDr xmlns:xdr=\"http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing\"><xdr:twoCellAnchor/></xdr:wsDr>",
+      false,
+    ),
+  ]
+  for c in cases {
+    let parts = cols_parts(s_after="<drawing r:id=\"rId9\"/>")
+    let parts = @testbook.with_part(
+      parts,
+      "xl/worksheets/_rels/sheet1.xml.rels",
+      Some(
+        "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\r\n<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"rId9\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/drawing\" Target=\"../drawings/drawing1.xml\"/></Relationships>",
+      ),
+    )
+    let parts = @testbook.with_part(
+      parts,
+      "xl/drawings/drawing1.xml",
+      Some(c.1),
+    )
+    let types = part_of(parts, "[Content_Types].xml").replace(
+      old="</Types>",
+      new="<Override PartName=\"/xl/drawings/drawing1.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.drawing+xml\"/></Types>",
+    )
+    let parts = @testbook.with_part(parts, "[Content_Types].xml", Some(types))
+    let book = @xlsx.Book::open(@testbook.build(parts))
+    sheet_edit(book, Delete(name="S"))
+    match (Ok(book.save()) catch { e => Err(e) }) {
+      Ok(out) => {
+        assert_true(c.2, msg=c.0)
+        let files = unzip(out)
+        assert_eq(files.get("xl/drawings/drawing1.xml"), None, msg=c.0)
+        assert_eq(
+          files.get("xl/worksheets/_rels/sheet1.xml.rels"),
+          None,
+          msg=c.0,
+        )
+        assert_true(
+          !files.get("[Content_Types].xml").unwrap().contains("drawing1.xml"),
+          msg=c.0,
+        )
+      }
+      Err(e) =>
+        assert_true(
+          !c.2 && "\{e}".contains("related parts"),
+          msg=c.0 + ": \{e}",
+        )
+    }
+  }
+}
+
+///|
+test "名前を変えたシートを指すハイパーリンクの行き先を書き換える" {
+  let book = @xlsx.Book::open(@testbook.build(cols_parts()))
+  sheet_edit(book, Rename(from="T", to="Ret"))
+  let s = unzip(book.save()).get("xl/worksheets/sheet1.xml").unwrap()
+  assert_true(s.contains("<hyperlink ref=\"B2\" location=\"Ret!A1\"/>"), msg=s)
+}
+
+///|
+test "シートを消すと、そのシートだけの名前を外し、後ろのシートの localSheetId と activeTab を詰める" {
+  // (名前, 名前の定義, 消した後の workbook.xml にあるはずの文字, 無いはずの文字)
+  let cases : Array[(String, String, Array[String], Array[String])] = [
+    (
+      "シートだけの名前と、ブックの名前",
+      "<definedNames><definedName name=\"a\" localSheetId=\"0\">S!$A$1</definedName>" +
+      "<definedName name=\"b\" localSheetId=\"1\">T!$A$1</definedName>" +
+      "<definedName name=\"top\">S!$C$1</definedName></definedNames>",
+      [
+        "<definedName name=\"b\" localSheetId=\"0\">T!$A$1</definedName>", "<definedName name=\"top\">#REF!</definedName>",
+        "activeTab=\"0\"",
+      ],
+      ["name=\"a\""],
+    ),
+    (
+      "名前が全部消える",
+      "<definedNames><definedName name=\"a\" localSheetId=\"0\">S!$A$1</definedName></definedNames>",
+      ["activeTab=\"0\""],
+      ["definedNames"],
+    ),
+  ]
+  for c in cases {
+    let parts = @testbook.with_part(
+      cols_parts(),
+      "xl/workbook.xml",
+      Some(
+        @testbook.workbook_xml(
+          "<bookViews><workbookView activeTab=\"1\"/></bookViews>" +
+          "<sheets><sheet name=\"S\" sheetId=\"1\" r:id=\"rId1\"/><sheet name=\"T\" sheetId=\"2\" r:id=\"rId2\"/></sheets>" +
+          c.1,
+        ),
+      ),
+    )
+    let book = @xlsx.Book::open(@testbook.build(parts))
+    sheet_edit(book, Delete(name="S"))
+    let out = book.save()
+    let wb = workbook_xml(out)
+    for t in c.2 {
+      assert_true(wb.contains(t), msg=c.0 + ": " + wb)
+    }
+    for t in c.3 {
+      assert_true(!wb.contains(t), msg=c.0 + ": " + wb)
+    }
+    let reopened = @xlsx.Book::open(out).workbook
+    assert_eq(
+      reopened.defined_names().map(n => (n.name, n.local_sheet, n.formula)),
+      book.workbook.defined_names().map(n => (n.name, n.local_sheet, n.formula)),
+      msg=c.0,
+    )
+  }
+}
+
+///|
+test "消したシートを指すハイパーリンクは、後で同じ名前を別のシートに付けても書き換えない" {
+  let book = @xlsx.Book::open(@testbook.build(cols_parts()))
+  sheet_edit(book, Add(name="U"))
+  sheet_edit(book, Delete(name="T"))
+  sheet_edit(book, Rename(from="U", to="T"))
+  let s = unzip(book.save()).get("xl/worksheets/sheet1.xml").unwrap()
+  assert_true(s.contains("<hyperlink ref=\"B2\" location=\"T!A1\"/>"), msg=s)
+}
+
+///|
+test "check_line_edit は、足したシートを通し、名前を変えたシートは開いたときの部品で確かめる" {
+  let book = @xlsx.Book::open(@testbook.build(cols_parts()))
+  sheet_edit(book, Add(name="New"))
+  book.check_line_edit("New", Insert(axis=Rows, at=0, count=1))
+  sheet_edit(book, Rename(from="T", to="R"))
+  book.check_line_edit("R", Insert(axis=Rows, at=0, count=1))
+  // 名前の変更の前の位置で部品を引くと、消したシートの後ろでずれる
+  sheet_edit(book, Delete(name="S"))
+  book.check_line_edit("R", Insert(axis=Cols, at=0, count=1))
+}
+
+///|
+test "足して消しただけのシートは、元と同じバイト列で保存する" {
+  let orig = @testbook.build(cols_parts())
+  let book = @xlsx.Book::open(orig)
+  sheet_edit(book, Add(name="X"))
+  sheet_edit(book, Delete(name="X"))
+  assert_eq(book.save(), orig)
+}

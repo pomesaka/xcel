@@ -186,6 +186,15 @@ fn Overlay::remove(self : Overlay, name : String) -> Unit {
 }
 
 ///|
+/// 書き換えと消すことを当てた後に、部品があるか。
+fn Overlay::has(self : Overlay, name : String) -> Bool {
+  match self.changed.get(name) {
+    Some(v) => v is Some(_)
+    None => self.base.index.contains(name)
+  }
+}
+
+///|
 impl PartSource for Overlay with fn part(self, name) {
   match self.changed.get(name) {
     Some(Some(bytes)) => Some(bytes)
@@ -213,9 +222,9 @@ fn Overlay::to_bytes(self : Overlay) -> Bytes raise XlsxError {
       Some(bytes) => archive.replace(name, bytes)
       None => archive.remove(name)
     }
-    // 無い部品を消すのは何もしない。無い部品を書き換えるのは、足す部品を書く道が無いので断る
-    guard found || v is None else {
-      raise fail(name, "zip: adding a part is not supported")
+    // 無い部品を消すのは何もしない。無い部品を書き換えるのは、部品を足す
+    if !found && v is Some(bytes) {
+      archive.insert(name, bytes)
     }
   }
   @zip.write(archive, preserve=true) catch {

@@ -6,7 +6,8 @@ priv struct State {
   file : String
   opened : Opened
   book : @core.Workbook
-  calc : @calc.Calc
+  /// シートの編集の後は作り直す（Calc はシートの名前で式を引くため）
+  mut calc : @calc.Calc
   colors : @core.ColorContext
   /// シートの名前から、条件付き書式の表と式の評価器。初めて塊を取ったときに作る。
   cf : Map[String, (@core.CfPlan, @core.CfEvaluator)]
@@ -18,6 +19,8 @@ priv struct State {
   /// ディスクの xlsx に入っている行の編集の数（ブックの line_edits の先頭から）。xcel save が通るたびに今の数にする。
   /// コメントのファイルを、ディスクの xlsx の番地で書くのに使う（unsaved_line_edits）
   mut saved_line_edits : Int32
+  /// 起動したときの今の日付と時刻。シートの編集で Calc を作り直すときに同じ値を渡す
+  now : Double
 }
 
 ///|
@@ -73,6 +76,7 @@ fn State::new(file : String, opened : Opened, now : Double) -> State {
     listeners: [],
     stale: !report.stale.is_empty(),
     saved_line_edits: 0,
+    now,
   }
 }
 

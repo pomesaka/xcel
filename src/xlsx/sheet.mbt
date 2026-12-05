@@ -401,6 +401,7 @@ fn[T] model(
     SplitsArray(at, r) =>
       "the edit splits the array formula at \{at} (\{r.to_a1()})"
     UnreadableFormula(at, f) => "cannot read the formula at \{at}: \{f}"
+    LastVisibleSheet(n) => "deleting \{n} leaves no visible sheet"
   }
   raise fail(part, message)
 }
