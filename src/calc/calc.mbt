@@ -1852,9 +1852,11 @@ pub fn Calc::edit_lines(
     Ok(r) => r
     Err(e) => return Err(Model(e))
   }
-  // FIXME: 依存を作り直さず、持っている式の読んだ結果（Expr）と逆引きのキーをずらせば、実際のブック
-  // （式 6091、1 行の挿入）で build の約 50ms が無くなる見込み（2026-12-06 に測った内訳。計 200ms、PM と確認して今はやらない）。
-  // 書き換えと build で式を読む回数は、控え（exprs）で 1 回にした
+  // FIXME: 実際のブック（式 6040、1 行の挿入、計 約 110ms。2026-12-06 に測った内訳）で、build（依存の作り直し）が約 4 割、
+  // 書き換わった式を全部計算し直す recalc_from が約 3 割（式を読む回数は控え exprs で 1 回にした）。直すなら、
+  // build は依存を作り直さず、持っている Expr と逆引きのキーを編集に合わせてずらす。計算し直しは、書き換わった式のうち
+  // 範囲の大きさが変わった式、#REF! になった式、位置で値の変わる式（depends_on_position）だけにする（平行に動いただけの式は
+  // 同じセルを読むので値が変わらない）。calc の作りを変える危うさに見合わないので、PM と確認して今はやらない
   let cleared : Array[(CellKey, @core.Value)] = []
   if self.sheets.get(name) is Some(s) {
     for r in orphaned {
