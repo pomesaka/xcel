@@ -133,18 +133,18 @@ fn compare_values(a : Value, b : Value) -> Int32? {
 }
 
 ///|
-/// cellIs の規則をセルの値に当てる。比べる式を評価できなければ Err。
-fn eval_cell_is(
+/// 値 subject が比べる式の条件に合うか。cellIs と入力規則が使う。
+/// eval は比べる式を評価する関数で、評価できなければ Err を返す（そのまま返す）。
+/// 式がエラー値になったときと、値の種類が違って比べられないときは、合わない。
+fn eval_comparison(
   cmp : Comparison,
-  cell_value : Value,
-  origin : CellRef,
-  at : CellRef,
-  ev : CfEvaluator,
+  subject : Value,
+  eval : (String) -> Result[Value, String],
 ) -> Result[Bool, String] {
   let one = fn(f : String) -> Result[Int32?, String] {
-    match (ev.eval)(f, origin, at) {
+    match eval(f) {
       Ok(Error(_)) => Ok(None)
-      Ok(v) => Ok(compare_values(cell_value, v))
+      Ok(v) => Ok(compare_values(subject, v))
       Err(e) => Err(e)
     }
   }
@@ -163,7 +163,7 @@ fn eval_cell_is(
     LessThan(f) => test1(f, fn(c) { c < 0 })
     LessThanOrEqual(f) => test1(f, fn(c) { c <= 0 })
     Between(lo, hi) | NotBetween(lo, hi) => {
-      // 下限と上限が逆に書かれていても、Excel は間として扱う（未検証）。
+      // 下限と上限が逆に書かれていても、間として扱う（Excel の振る舞いは未検証）。
       let a = match one(lo) {
         Ok(x) => x
         Err(e) => return Err(e)
@@ -206,7 +206,8 @@ pub fn CfPlan::evaluate(
           Ok(v) => Ok(is_truthy(v))
           Err(reason) => Err(reason)
         }
-      CellIs(cmp) => eval_cell_is(cmp, cell_value, origin, at, ev)
+      CellIs(cmp) =>
+        eval_comparison(cmp, cell_value, fn(f) { (ev.eval)(f, origin, at) })
       Unsupported(kind) => Err("未対応の規則の種類 " + kind)
     }
     match result {
