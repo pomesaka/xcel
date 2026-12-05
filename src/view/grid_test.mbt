@@ -290,12 +290,14 @@ test "grid_chunk: 条件付き書式をセルの書式より優先して重ね�
       [1, 0, "b", "#0000FF", "#00FF00", 1],
       [2, 0, "", "#0000FF", "#00FF00", 1], // 値も書式も無いセルにも塗りが付く
     ],
+    "borders": [],
   }
   assert_eq(j, want)
   // cf が None ならセルの書式だけ
   let j = @view.grid_chunk(wb, s, range, colors, None)
   let want : Json = {
     "cells": [[0, 0, "a", "#FF0000", null, 0], [1, 0, "b", null, null, 0]],
+    "borders": [],
   }
   assert_eq(j, want)
 }
@@ -310,7 +312,7 @@ fn field(j : Json, key : String) -> Json? {
 }
 
 ///|
-test "grid_chunk: 罫線のあるセルは、値が無くても 7 つ目に罫線を足す" {
+test "grid_chunk: 罫線のあるセルは、値が無くても 7 つ目に borders の位置を足し、同じ罫線は 1 回だけ送る" {
   let (wb, s) = chunk_book()
   let st = wb.styles
   st.borders.push({
@@ -320,26 +322,47 @@ test "grid_chunk: 罫線のあるセルは、値が無くても 7 つ目に罫�
     bottom: Some({ style: Double, color: Some(Rgb(0xFF00FF00)), }),
   })
   st.cell_formats.push(@core.CellFormat::new(border_id=st.borders.length() - 1))
-  let style = st.cell_formats.length() - 1
-  s
-  .set(@core.CellRef::parse("A1").unwrap(), {
-    value: Empty,
-    formula: None,
-    style,
+  let double = st.cell_formats.length() - 1
+  st.borders.push({
+    left: Some({ style: Medium, color: None, }),
+    right: None,
+    top: None,
+    bottom: None,
   })
-  .unwrap()
+  st.cell_formats.push(@core.CellFormat::new(border_id=st.borders.length() - 1))
+  let medium = st.cell_formats.length() - 1
+  // A1 と C1 は同じ罫線、B1 は別の罫線、D1 は罫線が無い
+  for p in [("A1", double), ("B1", medium), ("C1", double), ("D1", 1)] {
+    s
+    .set(@core.CellRef::parse(p.0).unwrap(), {
+      value: Text("x"),
+      formula: None,
+      style: p.1,
+    })
+    .unwrap()
+  }
   let j = @view.grid_chunk(
     wb,
     s,
-    @core.Range::parse("A1:A1").unwrap(),
+    @core.Range::parse("A1:D1").unwrap(),
     { theme: [], indexed: None, },
     None,
   )
-  let got = match cell_of(j, 0, 0) {
-    Some(Array(a)) => a.get(6)
-    _ => None
+  let at = fn(c : Int32) -> Json? {
+    match cell_of(j, 0, c) {
+      Some(Array(a)) => a.get(6)
+      _ => None
+    }
   }
-  assert_eq(got, Some([[1, 0, "#000000"], null, [3, 5, "#00FF00"], null]))
+  assert_eq([at(0), at(1), at(2), at(3)], [Some(0), Some(1), Some(0), None])
+  guard j is Object(o) else { fail("not an object") }
+  assert_eq(
+    o.get("borders"),
+    Some([
+      [[1, 0, "#000000"], null, [3, 5, "#00FF00"], null],
+      [null, null, null, [2, 0, "#000000"]],
+    ]),
+  )
 }
 
 ///|
