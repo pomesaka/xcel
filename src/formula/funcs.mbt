@@ -50,6 +50,15 @@ let implemented_functions : Array[String] = [
   // データベース（database.mbt）
    "DAVERAGE", "DCOUNT", "DCOUNTA", "DGET", "DMAX", "DMIN", "DPRODUCT", "DSTDEV",
   "DSTDEVP", "DSUM", "DVAR", "DVARP",
+  // 正規分布のほかの分布（probability.mbt）
+   "T.DIST", "T.DIST.2T", "T.DIST.RT", "T.INV", "T.INV.2T", "TDIST", "TINV", "CHISQ.DIST",
+  "CHISQ.DIST.RT", "CHISQ.INV", "CHISQ.INV.RT", "CHIDIST", "CHIINV", "BINOM.DIST",
+  "BINOM.DIST.RANGE", "BINOM.INV", "BINOMDIST", "CRITBINOM", "POISSON.DIST", "POISSON",
+  "EXPON.DIST", "EXPONDIST", "GAMMA", "GAMMA.DIST", "GAMMA.INV", "GAMMALN", "GAMMALN.PRECISE",
+  "GAMMADIST", "GAMMAINV", "BETA.DIST", "BETA.INV", "BETADIST", "BETAINV", "F.DIST",
+  "F.DIST.RT", "F.INV", "F.INV.RT", "FDIST", "FINV", "LOGNORM.DIST", "LOGNORM.INV",
+  "LOGNORMDIST", "LOGINV", "WEIBULL.DIST", "WEIBULL", "HYPGEOM.DIST", "HYPGEOMDIST",
+  "NEGBINOM.DIST", "NEGBINOMDIST",
 ]
 
 ///|
@@ -491,7 +500,7 @@ fn dispatch_more(
   for
     f in [
       dispatch_stats, dispatch_distrib, dispatch_finance, dispatch_math, dispatch_info,
-      dispatch_aggregate, dispatch_matrix, dispatch_database,
+      dispatch_aggregate, dispatch_matrix, dispatch_database, dispatch_probability,
     ] {
     if f(name, args, ctx) is Some(v) {
       return Some(v)
