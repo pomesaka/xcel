@@ -114,7 +114,7 @@ fn read_sheet(
           Some(c) => if !tag.self_closing { c.path.push(name) }
           None =>
             if name == "row" {
-              row = match raw_attr(tag, "r") {
+              row = match attr_view(tag, "r") {
                 Some(v) => parse_index(part, v) - 1
                 None => row + 1
               }
@@ -133,7 +133,7 @@ fn read_sheet(
                 })
               }
             } else if name == "c" {
-              let at = match raw_attr(tag, "r") {
+              let at = match attr_view(tag, "r") {
                 Some(v) =>
                   match @core.CellRef::parse(v) {
                     Some(a) => a
@@ -147,7 +147,7 @@ fn read_sheet(
               }
               let c : CellState = {
                 at,
-                style: match raw_attr(tag, "s") {
+                style: match attr_view(tag, "s") {
                   Some(v) => parse_index(part, v)
                   None => 0
                 },
@@ -245,15 +245,27 @@ fn expand_shared(
   sheet : @core.Sheet,
   shared : SharedFormulas,
 ) -> Unit raise XlsxError {
+  // 組の式は組ごとに 1 度だけ読む（子のセルの数だけ読み直さない）。読めない式は None
+  let parsed : Map[Int32, @formula.Expr?] = Map([])
   for at, si in shared.members {
     guard shared.groups.get(si) is Some(g) else {
       raise fail(part, "shared formula si=\{si} at \{at.to_a1()} has no anchor")
     }
     guard g.anchor != at else { continue }
     guard sheet.get(at) is Some(cell) && cell.formula is None else { continue }
-    let formula = @formula.shift_formula(g.formula, g.anchor, at) catch {
-      _ => continue
+    let expr = match parsed.get(si) {
+      Some(e) => e
+      None => {
+        let e = Some(@formula.parse(g.formula)) catch { _ => None }
+        parsed[si] = e
+        e
+      }
     }
+    // @formula.shift_formula と同じ（読み、ずらし、綴りに戻す）
+    guard expr is Some(e) else { continue }
+    let formula = e
+      .shift(at.row - g.anchor.row, at.col - g.anchor.col)
+      .to_formula()
     sheet.set(at, { ..cell, formula: Some(@core.Formula::normal(formula)), })
     |> ignore
   }
@@ -267,6 +279,17 @@ fn parent_depth(tag : @xml.RawTag, depth : Int32) -> Int32 {
   } else {
     depth - 1
   }
+}
+
+///|
+/// 属性の値を、逃がし（`&amp;` など）が無ければ書かれたまま切り出す。セルの数だけ呼ぶ r と s に使い、文字列を作らない。
+fn attr_view(tag : @xml.RawTag, name : StringView) -> StringView? {
+  for a in tag.attrs {
+    if a.name == name {
+      return Some(if a.raw.contains("&") { a.value()[:] } else { a.raw })
+    }
+  }
+  None
 }
 
 ///|
@@ -364,7 +387,7 @@ fn finish_cell(
   date_system : @core.DateSystem,
 ) -> Unit raise XlsxError {
   let v = c.value.to_string()
-  guard ["n", "s", "b", "e", "str", "inlineStr", "d"].contains(c.kind) else {
+  guard c.kind is ("n" | "s" | "b" | "e" | "str" | "inlineStr" | "d") else {
     raise fail(part, "unknown cell type t=\"\{c.kind}\" at \{c.at.to_a1()}")
   }
   let value : @core.Value = match c.kind {
