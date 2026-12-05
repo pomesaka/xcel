@@ -37,6 +37,7 @@ fn Calc::read_only(self : Calc) -> Pass {
     stack: [],
     circular: @hashset.HashSet([]),
     changed: [],
+    resized: [],
   }
 }
 

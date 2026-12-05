@@ -333,11 +333,13 @@ pub(all) struct Formula {
   kind : FormulaKind
 }
 pub fn Formula::normal(String) -> Self
+pub fn Formula::spill(String, CellRef) -> Self
 
 #derive(Eq, @debug.Debug)
 pub(all) enum FormulaKind {
   Normal
   Array(Range)
+  Spill(Range)
 }
 
 #derive(Eq, @debug.Debug)

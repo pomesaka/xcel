@@ -23,7 +23,7 @@
 | コマンド | 返すもの |
 |---|---|
 | `xcel sheets <book>` | シートの一覧の配列。`name`、`index`（0 から）、`used_range`（値か書式を持つセルを含む最小の範囲。無ければ`null`）、`kind`（`worksheet` `chart` `dialog` `macro`。知らない種類は関係の種類の名前）、`visibility`（`visible` `hidden` `very_hidden`）、固定があれば`freeze`（`{"rows": 1, "cols": 2}`）。`worksheet`でないシートはセルを読まず、空のシートとして返す |
-| `xcel read <book> [--sheet S] [--range A1:Z99] [--with-empty-formulas]` | `{"sheet": 名前, "cells": [...], "merged": ["A6:C6", ...]}`。`cells`は値か式を持つセルを行の順に並べ、書式だけのセルは出さない。式の結果が空の文字列のセルも、既定では出さない（補助の列の式が中身を埋もれさせるため）。`--with-empty-formulas`で出す。各セルは`ref`、`value`、`type`（`number` `text` `bool` `error`、式だけで値が無ければ`empty`で`value`は`null`）、`text`（表示の形式が読めなければ General で出し、理由を`text_error`に入れる）、日付なら`date`、式があれば`formula`（先頭の`=`は付けない。共有の式も各セルの式に展開する）。配列数式は、範囲の左上のセルが`formula`と`array`（範囲）を持つ。エラー値の`value`は`#N/A`などの文字。`merged`は範囲に掛かる結合 |
+| `xcel read <book> [--sheet S] [--range A1:Z99] [--with-empty-formulas]` | `{"sheet": 名前, "cells": [...], "merged": ["A6:C6", ...]}`。`cells`は値か式を持つセルを行の順に並べ、書式だけのセルは出さない。式の結果が空の文字列のセルも、既定では出さない（補助の列の式が中身を埋もれさせるため）。`--with-empty-formulas`で出す。各セルは`ref`、`value`、`type`（`number` `text` `bool` `error`、式だけで値が無ければ`empty`で`value`は`null`）、`text`（表示の形式が読めなければ General で出し、理由を`text_error`に入れる）、日付なら`date`、式があれば`formula`（先頭の`=`は付けない。共有の式も各セルの式に展開する）。配列数式は、範囲の左上のセルが`formula`と`array`（範囲）を持つ。範囲へこぼれた式は、持ち主のセルが`formula`と`spill`（こぼした範囲）を持ち、範囲のほかのセルは値だけを持つ。エラー値の`value`は`#N/A`などの文字。`merged`は範囲に掛かる結合 |
 | `xcel table <book> [--sheet S] [--header-rows N\|N:M] [--range …] [--key 見出し]` | シートを見出し付きの表として読む。下の「表の読み方」を見る |
 | `xcel cf <book> [--sheet S] [--range …] [--header-row N] [--rule P] [--today yyyy-mm-dd]` | 条件付き書式を評価した塗り。下の「条件付き書式の塗り」を見る |
 | `xcel validations <book> [--sheet S] [--today yyyy-mm-dd]` | 入力規則。`{"sheet", "rules": [...]}`。各規則は`ranges`、`type`（`any` `list` `whole` `decimal` `date` `time` `text_length` `custom`）、`allow_blank`、あれば`prompt`と`error`（`title`、`text`）。`list`は`source`（書かれた式）と`choices`（選択肢の値。別のシートの範囲や名前は展開する。空のセルは入れない）。比べる種類は`operator`と`formulas`。`custom`は`formula`。選択肢を展開できなければ`choices`の代わりに`choices_error`（理由） |
@@ -111,7 +111,7 @@
 |---|---|
 | 空の文字 `""` | セルを空にする（書式は残す） |
 | `'` で始まる | 残りを文字のまま。`'12` は文字の 12、`'=A1` は文字の =A1 |
-| `=` で始まる | 式。`=A1+1`。`TODAY`、`DATE`、`NOW`、`TIME`を頭に置いた式（`=TODAY()+7`）は、セルの表示の形式が標準なら、Excel と同じく日付、日時、時刻の形式を当てる |
+| `=` で始まる | 式。`=A1+1`。結果が配列（`=SEQUENCE(3)`、`=FILTER(A2:A9,B2:B9>0)`、`=A1:A3`）なら、Excel 365 と同じく右下へこぼす。こぼす先に値か式があれば`#SPILL!`。こぼれた範囲のセルに書くと、持ち主が`#SPILL!`になる。`TODAY`、`DATE`、`NOW`、`TIME`を頭に置いた式（`=TODAY()+7`）は、セルの表示の形式が標準なら、Excel と同じく日付、日時、時刻の形式を当てる |
 | 数に読める（前後の空白は除く） | 数。`12`、`-3.5`、`1e3` |
 | `TRUE`、`FALSE`（大文字小文字を問わない） | 真偽 |
 | `#N/A` などエラー値の綴り | エラー値 |
