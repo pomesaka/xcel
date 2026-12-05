@@ -1,8 +1,8 @@
 ///|
 /// sharedStrings.xml の文字を順に読む。リッチテキスト（`<r>`）は文字をつなぎ、
 /// ふりがな（`<rPh>`）は読まない。`_xHHHH_` は文字に戻す。
-fn read_shared_strings(
-  archive : @zip.Archive,
+fn[P : PartSource] read_shared_strings(
+  archive : P,
   part : String,
 ) -> Array[String] raise XlsxError {
   let root = parse_part(archive, part)

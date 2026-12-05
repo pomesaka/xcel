@@ -12,6 +12,7 @@ moon test --target native            # テスト（js は --target js）
 moon test -p pomesaka/xcel/src/core  # 1パッケージだけ
 moon run cmd/xcel -- <引数>           # CLI を動かす
 ./scripts/check.sh                   # マージの前に通す。整形、.mbti の更新、native と js のテスト
+scripts/serve-bench.sh <book.xlsx>   # サーバーを実際のブックで測る（開く時間、常駐、塊を返す時間）。release でビルドしてから
 ```
 
 mise を有効にしていないシェルでは、`mise exec -- moon …`の形で打つ。MoonBitの書き方は、雛形が置く`AGENTS.md`の決め（`///|`で区切るブロック、`_test.mbt`と`_wbtest.mbt`、`moon info`で`.mbti`を更新）に従う。

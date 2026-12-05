@@ -355,3 +355,23 @@ test "共有の文字の部品が無いブックは、文字をセルの中に�
     Some(Text("a")),
   )
 }
+
+///|
+test "r の無い <c> の行も、変えたセルの <c> だけを書き換える（列は行の中で数える）" {
+  let sheet = "xl/worksheets/sheet1.xml"
+  let xml = @testbook.sheet_xml(
+    "<row r=\"1\"><c><v>1</v></c><c><v>2</v></c></row>" +
+    "<row r=\"2\"><c><v>3</v></c><c><f>A2*2</f><v>6</v></c><c><v>5</v></c></row>",
+  )
+  let bytes = @testbook.build(
+    @testbook.with_part(@testbook.minimal_parts(), sheet, Some(xml)),
+  )
+  let book = @xlsx.Book::open(bytes)
+  // 2 行目の 3 列目（C2）。r が無いので、行の中の数え方を誤ると別の <c> を書き換える
+  set(book, "C2", { value: Number(7.0), formula: None, style: 0, })
+  let after = unzip(book.save())
+  assert_eq(
+    after.get(sheet),
+    Some(xml.replace(old="<c><v>5</v></c>", new="<c r=\"C2\"><v>7</v></c>")),
+  )
+}

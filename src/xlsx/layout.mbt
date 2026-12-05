@@ -23,11 +23,10 @@ priv struct CellSpan {
 priv struct RowSpan {
   row : Int32
   span : Span
-  cells : Array[CellSpan]
 }
 
 ///|
-/// シートの部品の、sheetData と行と `<c>` の位置。read_sheet が読みながら埋める。
+/// シートの部品の、sheetData と行の位置。read_sheet が読みながら埋める。`<c>` の位置は row_cells で行ごとに取る。
 /// 書き戻しは、変えたセルの `<c>` だけを差し替え、ほかの文字は元のまま写す。
 priv struct SheetLayout {
   mut src : String
@@ -42,47 +41,57 @@ fn SheetLayout::new() -> SheetLayout {
 }
 
 ///|
-fn SheetLayout::open_cell(
+/// 行の中の `<c>` と、その直下の `<f>` の位置。行の文字だけを読み直して取る。
+/// WHY 読むときに全部のセルの位置を持たない: 書き換えるのは変わったセルを持つ行だけで、
+/// 実際のブック（`<c>` が 42 万）では、全部のセルの位置が保存の最大常駐の半分ほどを占めていた。
+fn SheetLayout::row_cells(
   self : SheetLayout,
-  at : @core.CellRef,
-  start : Int32,
-  tag_end : Int32,
-) -> Unit {
-  guard self.rows.last() is Some(row) else { return }
-  row.cells.push({
-    at,
-    span: { start, tag_end, close: None, end: tag_end, },
-    formula: None,
-  })
-}
-
-///|
-fn SheetLayout::close_cell(self : SheetLayout, end : Int32) -> Unit {
-  guard self.rows.last() is Some(row) && row.cells.last() is Some(c) else {
-    return
+  part : String,
+  rs : RowSpan,
+) -> Array[CellSpan] raise XlsxError {
+  let out : Array[CellSpan] = []
+  if rs.span.close is None {
+    return out
   }
-  c.span.end = end
-}
-
-///|
-fn SheetLayout::open_formula(
-  self : SheetLayout,
-  start : Int32,
-  tag_end : Int32,
-) -> Unit {
-  guard self.rows.last() is Some(row) && row.cells.last() is Some(c) else {
-    return
+  let base = rs.span.start
+  let r = @xml.Reader(self.slice(rs.span.start, rs.span.end))
+  let mut col = -1
+  while true {
+    let ev = r.next() catch { e => raise fail(part, "\{e}") }
+    guard ev is Some(ev) else { break }
+    let depth = r.depth()
+    let start = base + r.event_start()
+    let end = base + r.event_end()
+    match ev {
+      StartTag(tag) if parent_depth(tag, depth) == 1 &&
+        local_name(tag.name) == "c" => {
+        let at = cell_ref(part, tag, rs.row, col)
+        col = at.col
+        out.push({
+          at,
+          span: { start, tag_end: end, close: None, end, },
+          formula: None,
+        })
+      }
+      StartTag(tag) if parent_depth(tag, depth) == 2 &&
+        local_name(tag.name) == "f" =>
+        if out.last() is Some(c) {
+          c.formula = Some({ start, tag_end: end, close: None, end, })
+        }
+      EndTag(name~, ..) if depth == 1 && local_name(name) == "c" =>
+        if out.last() is Some(c) {
+          c.span.close = Some(start)
+          c.span.end = end
+        }
+      EndTag(name~, ..) if depth == 2 && local_name(name) == "f" =>
+        if out.last() is Some({ formula: Some(f), .. }) {
+          f.close = Some(start)
+          f.end = end
+        }
+      _ => ()
+    }
   }
-  c.formula = Some({ start, tag_end, close: None, end: tag_end, })
-}
-
-///|
-fn SheetLayout::close_formula(self : SheetLayout, end : Int32) -> Unit {
-  guard self.rows.last() is Some(row) &&
-    row.cells.last() is Some({ formula: Some(f), .. }) else {
-    return
-  }
-  f.end = end
+  out
 }
 
 ///|

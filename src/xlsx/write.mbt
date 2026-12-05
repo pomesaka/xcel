@@ -16,7 +16,7 @@ pub fn Book::save(
   self : Book,
   full_calc_on_load~ : Bool = false,
 ) -> Bytes raise XlsxError {
-  let archive = self.archive.copy()
+  let archive = Overlay::new(self.zip)
   let strings = StringTable::new(self.parts)
   let mut changed = false
   for i, p in self.parts.sheets {
@@ -33,7 +33,7 @@ pub fn Book::save(
       "adding or removing sheets is not supported",
     )
   }
-  let styles_changed = save_styles(archive, self.parts, self.workbook.styles)
+  save_styles(archive, self.parts, self.workbook.styles) |> ignore
   if strings.added.length() > 0 {
     save_shared_strings(archive, self.parts, strings)
   }
@@ -43,21 +43,13 @@ pub fn Book::save(
   if full_calc_on_load {
     set_full_calc_on_load(archive, self.parts.workbook)
   }
-  if !changed && !styles_changed && !full_calc_on_load {
-    // 何も変えていなければ、開いたときの zip をそのまま書く
-    return @zip.write(self.archive, preserve=true) catch {
-      e => raise fail("", "zip: \{e}")
-    }
-  }
-  @zip.write(archive, preserve=true) catch {
-    e => raise fail("", "zip: \{e}")
-  }
+  archive.to_bytes()
 }
 
 ///|
 /// 1 枚のシートを書き戻す。変わったセルが無ければ部品に触れず false。
 fn save_sheet(
-  archive : @zip.Archive,
+  archive : Overlay,
   part : String,
   cur : @core.Sheet,
   book : Book,
@@ -80,7 +72,7 @@ fn save_sheet(
   let text = rewrite_sheet(part, layout, orig, cur, cells, forced, strings)
   let body = @utf8.encode(text)
   let bytes = if layout.bom { b"\xEF\xBB\xBF" + body } else { body }
-  archive.replace(part, bytes) |> ignore
+  archive.replace(part, bytes)
   true
 }
 
@@ -265,7 +257,7 @@ fn CellWriter::row(
   buf.write_string(open)
   let mut pos = rs.span.tag_end
   let mut j = 0
-  for c in rs.cells {
+  for c in l.row_cells(self.part, rs) {
     while j < cols.length() && cols[j] < c.at.col {
       buf.write_string(self.cell({ row: rs.row, col: cols[j], }, None))
       j += 1
@@ -482,7 +474,7 @@ fn StringTable::index(self : StringTable, s : String) -> Int32 {
 ///|
 /// 部品の文字（BOM の有無と、BOM を外した文字）。
 fn part_text(
-  archive : @zip.Archive,
+  archive : Overlay,
   part : String,
 ) -> (Bool, String) raise XlsxError {
   guard part_bytes(archive, part) is Some(bytes) else {
@@ -495,14 +487,13 @@ fn part_text(
 
 ///|
 fn put_text(
-  archive : @zip.Archive,
+  archive : Overlay,
   part : String,
   bom : Bool,
   text : String,
 ) -> Unit {
   let body = @utf8.encode(text)
   archive.replace(part, if bom { b"\xEF\xBB\xBF" + body } else { body })
-  |> ignore
 }
 
 ///|
@@ -620,7 +611,7 @@ fn prefix_of(name : String) -> String {
 ///|
 /// 足した文字を sharedStrings.xml の後ろに足し、uniqueCount を直す。count（参照の数）は数え直せないので外す。
 fn save_shared_strings(
-  archive : @zip.Archive,
+  archive : Overlay,
   parts : BookParts,
   strings : StringTable,
 ) -> Unit raise XlsxError {
@@ -684,7 +675,7 @@ fn remove_attr(tag : String, name : String) -> String {
 /// モデルに足した書式（cellXfs の xf と、組み込みでない表示の形式）を styles.xml の後ろに足す。
 /// 足すものが無ければ false。フォントと塗りを足したモデルは書けないので断る。
 fn save_styles(
-  archive : @zip.Archive,
+  archive : Overlay,
   parts : BookParts,
   styles : @core.StyleTable,
 ) -> Bool raise XlsxError {
@@ -781,7 +772,7 @@ fn save_styles(
 ///|
 /// calcChain.xml と、それを指す関係と [Content_Types].xml の項目を消す。無ければ何もしない。
 fn remove_calc_chain(
-  archive : @zip.Archive,
+  archive : Overlay,
   workbook_part : String,
 ) -> Unit raise XlsxError {
   let rels = read_rels(archive, workbook_part)
@@ -789,7 +780,7 @@ fn remove_calc_chain(
     return
   }
   let rel = rels[i]
-  archive.remove(rel.target) |> ignore
+  archive.remove(rel.target)
   let rels_part = rels_name(workbook_part)
   remove_children(archive, rels_part, c => {
     c.name == "Relationship" && c.attrs.get("Id") == Some(rel.id)
@@ -802,7 +793,7 @@ fn remove_calc_chain(
 ///|
 /// 部品の根の直下の子のうち、pick に当たるものを消す。
 fn remove_children(
-  archive : @zip.Archive,
+  archive : Overlay,
   part : String,
   pick : (TopChild) -> Bool,
 ) -> Unit raise XlsxError {
@@ -817,7 +808,7 @@ fn remove_children(
 ///|
 /// workbook.xml の calcPr に fullCalcOnLoad="1" を立てる。calcPr が無ければ、スキーマの順の位置に足す。
 fn set_full_calc_on_load(
-  archive : @zip.Archive,
+  archive : Overlay,
   part : String,
 ) -> Unit raise XlsxError {
   let (bom, src) = part_text(archive, part)
