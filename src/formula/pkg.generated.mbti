@@ -87,6 +87,7 @@ pub(all) enum Expr {
   Missing
 }
 pub fn Expr::defined_names(Self) -> Array[String]
+pub fn Expr::function_names(Self) -> Array[String]
 pub fn Expr::is_volatile(Self) -> Bool
 pub fn Expr::references(Self) -> Array[RefUse]
 pub fn Expr::shift(Self, Int32, Int32) -> Self

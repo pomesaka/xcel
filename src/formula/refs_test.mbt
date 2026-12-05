@@ -49,3 +49,16 @@ test "式が読む範囲、名前、揮発性" {
     assert_eq(e.is_volatile(), c.3, msg=c.0)
   }
 }
+
+///|
+test "式が呼ぶ関数の名前" {
+  // (式, 期待)
+  let cases : Array[(String, Array[String])] = [
+    ("A1+1", []),
+    ("sum(A1,if(B1,Sum(C1),now()))", ["SUM", "IF", "NOW"]),
+    ("-ROUND(A1,0)%", ["ROUND"]),
+  ]
+  for c in cases {
+    assert_eq(@formula.parse(c.0).function_names(), c.1, msg=c.0)
+  }
+}

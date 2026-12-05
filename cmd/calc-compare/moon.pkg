@@ -1,0 +1,16 @@
+import {
+  "moonbitlang/core/async/fs",
+  "moonbitlang/core/bench",
+  "moonbitlang/core/env",
+  "moonbitlang/core/hashset",
+  "moonbitlang/core/string",
+  "moonbitlang/core/cmp",
+  "pomesaka/xcel/src/core",
+  "pomesaka/xcel/src/formula",
+  "pomesaka/xcel/src/calc",
+  "pomesaka/xcel/src/xlsx",
+}
+
+supported_targets = "+native"
+
+pkgtype(kind: "executable")

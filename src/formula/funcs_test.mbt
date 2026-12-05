@@ -369,6 +369,10 @@ test "参照と検索の関数" {
     [
       ("SUM(OFFSET(A1,1,0,2,1))", n(8.0)),
       ("OFFSET(A1,2,1)", t("five")),
+      ("OFFSET(A1,1,0)+1", n(4.0)),
+      ("OFFSET(A1,5,0)+1", n(1.0)),
+      ("OFFSET($A$1,0,0)+1", n(2.0)),
+      ("OFFSET(D1,1,0)+1", n(1.0)),
       ("SUM(OFFSET(A1:A3,0,2))", n(60.0)),
       ("SUM(OFFSET($A$1,0,0,COUNTA($A:$A),1))", n(9.0)),
       ("OFFSET(A1,-1,0)", err(Ref)),

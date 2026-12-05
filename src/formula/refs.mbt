@@ -130,3 +130,11 @@ pub fn Expr::is_volatile(self : Expr) -> Bool {
   })
   v
 }
+
+///|
+/// 式が呼ぶ関数の名前（出た順、重複なし、大文字）。
+pub fn Expr::function_names(self : Expr) -> Array[String] {
+  let out : Array[String] = []
+  self.each_node(e => if e is Call(n, _) && !out.contains(n) { out.push(n) })
+  out
+}
