@@ -31,7 +31,13 @@ pub fn RangeMove::delta(self : RangeMove) -> (Int32, Int32) {
 ///|
 /// 元と先が同じシートか（大文字と小文字は区別しない）。
 pub fn RangeMove::same_sheet(self : RangeMove) -> Bool {
-  self.from_sheet.to_lower() == self.to_sheet.to_lower()
+  same_name(self.from_sheet, self.to_sheet)
+}
+
+///|
+/// シート名が同じか（大文字と小文字を区別しない）。多くは同じ綴りで来るので、小文字にする前に比べる。
+fn same_name(a : String, b : String) -> Bool {
+  a == b || a.to_lower() == b.to_lower()
 }
 
 ///|
@@ -41,7 +47,8 @@ pub fn RangeMove::moved(
   sheet : String,
   c : CellRef,
 ) -> CellRef? {
-  guard sheet.to_lower() == self.from_sheet.to_lower() && self.from.contains(c) else {
+  // 範囲を先に見る。全部のセルについて呼ばれるので、シート名を小文字にするのは範囲に入るときだけ
+  guard self.from.contains(c) && same_name(sheet, self.from_sheet) else {
     return None
   }
   let (dr, dc) = self.delta()
@@ -55,9 +62,9 @@ pub fn RangeMove::moved_range(
   sheet : String,
   r : Range,
 ) -> Range? {
-  guard sheet.to_lower() == self.from_sheet.to_lower() &&
-    self.from.contains(r.start) &&
-    self.from.contains(r.end) else {
+  guard self.from.contains(r.start) &&
+    self.from.contains(r.end) &&
+    same_name(sheet, self.from_sheet) else {
     return None
   }
   let (dr, dc) = self.delta()
@@ -75,9 +82,9 @@ pub fn RangeMove::overwritten(
   sheet : String,
   c : CellRef,
 ) -> Bool {
-  sheet.to_lower() == self.to_sheet.to_lower() &&
   self.dest().contains(c) &&
-  !(self.same_sheet() && self.from.contains(c))
+  same_name(sheet, self.to_sheet) &&
+  !(self.from.contains(c) && self.same_sheet())
 }
 
 ///|
@@ -87,10 +94,10 @@ pub fn RangeMove::overwritten_range(
   sheet : String,
   r : Range,
 ) -> Bool {
-  sheet.to_lower() == self.to_sheet.to_lower() &&
   self.dest().contains(r.start) &&
   self.dest().contains(r.end) &&
-  !(self.same_sheet() && self.from.overlaps(r))
+  same_name(sheet, self.to_sheet) &&
+  !(self.from.overlaps(r) && self.same_sheet())
 }
 
 ///|
@@ -288,7 +295,8 @@ pub fn Workbook::apply_move(
     for p in s.cells() {
       let (at, cell) = p
       let moving = k == fi && mv.from.contains(at)
-      let place = "\{s.name}!\{at.to_a1()}"
+      // 断るときだけ使う。セルの数だけ文字を作らない
+      let place = () => "\{s.name}!\{at.to_a1()}"
       if moving {
         let to = shift(at)
         let cell = match cell.formula {
@@ -296,7 +304,7 @@ pub fn Workbook::apply_move(
           Some(f) => {
             let text = match (rewrite.moving)(f.text, s.name, 0, 0) {
               Some(t) => t
-              None => return Err(UnreadableFormula(place, f.text))
+              None => return Err(UnreadableFormula(place(), f.text))
             }
             let kind = match f.kind {
               Normal => Normal
@@ -326,7 +334,7 @@ pub fn Workbook::apply_move(
       guard cell.formula is Some(f) else { continue }
       let text = match (rewrite.stay)(f.text, s.name, 0, 0) {
         Some(t) => t
-        None => return Err(UnreadableFormula(place, f.text))
+        None => return Err(UnreadableFormula(place(), f.text))
       }
       if text != f.text {
         stays.push((k, at, { ..f, text, }))
@@ -531,19 +539,11 @@ pub fn Workbook::apply_move(
       s.set(at, { ..c, formula: Some(f), }).unwrap()
     }
   }
-  let block_cells = src
-    .cells()
-    .filter(p => mv.from.contains(p.0))
-    .map(p => p.0)
-    .collect()
+  let block_cells = src.cells_in(mv.from)
   for at in block_cells {
     src.remove(at)
   }
-  let dest_cells = dst
-    .cells()
-    .filter(p => dest.contains(p.0))
-    .map(p => p.0)
-    .collect()
+  let dest_cells = dst.cells_in(dest)
   for at in dest_cells {
     dst.remove(at)
   }

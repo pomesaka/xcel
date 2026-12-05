@@ -394,6 +394,22 @@ pub fn Sheet::cells(self : Sheet) -> Iter[(CellRef, Cell)] {
 }
 
 ///|
+/// 範囲 r の中にあるセルの番地。範囲の行だけを見るので、シートの全部のセルをなめない。
+fn Sheet::cells_in(self : Sheet, r : Range) -> Array[CellRef] {
+  let out = []
+  self.rows
+  .range(r.start.row, r.end.row)
+  .each((row, data) => {
+    for col in data.cells.cols {
+      if col >= r.start.col && col <= r.end.col {
+        out.push({ row, col, })
+      }
+    }
+  })
+  out
+}
+
+///|
 pub fn Sheet::cell_count(self : Sheet) -> Int32 {
   let mut n = 0
   self.rows.each(fn(_, r) { n = n + r.cells.length() })
