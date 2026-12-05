@@ -621,7 +621,7 @@ fn Parser::word(self : Parser) -> Expr raise ParseError {
   // 関数の名前と `(` の間に空白は入らない
   if self.peek() == Some('(') {
     self.pos += 1
-    return Call(function_name(w), self.args())
+    return self.apply_suffix(Call(function_name(w), self.args()))
   }
   let up = w.to_upper()
   if up == "TRUE" {
@@ -648,7 +648,22 @@ fn Parser::word(self : Parser) -> Expr raise ParseError {
 }
 
 ///|
+/// 関数の値を返す式の後ろの `(...)`（`LAMBDA(x,x+1)(5)`）を読む。続けて書けば続けて呼ぶ。
+fn Parser::apply_suffix(self : Parser, callee : Expr) -> Expr raise ParseError {
+  let mut e = callee
+  while self.peek() == Some('(') {
+    self.pos += 1
+    e = Apply(e, self.args())
+  }
+  e
+}
+
+///|
 fn function_name(w : String) -> String {
+  // LET と LAMBDA が束縛した名前で呼ぶ関数（`_xlpm.f(3)`）は、接頭辞を外した綴りのまま持つ
+  if w.to_lower().strip_prefix("_xlpm.") is Some(_) {
+    return String::from_array(w.to_array()[6:])
+  }
   let up = w.to_upper()
   for prefix in ["_XLFN._XLWS.", "_XLFN.", "_XLWS."] {
     if up.strip_prefix(prefix) is Some(rest) &&

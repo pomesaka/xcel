@@ -8,6 +8,7 @@ fn ev_rows(
     Arr(rows) => rows
     Scalar(v) => [[v]]
     Ref(_, _) => fail("参照が返った")
+    Lambda(_) => fail("関数の値が返った")
   }
 }
 

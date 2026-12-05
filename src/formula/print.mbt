@@ -54,7 +54,8 @@ fn expr_prec(e : Expr) -> Int32 {
 
 ///|
 /// min_prec より弱い式は括弧で囲む。
-/// scope は、囲む LET が束縛した名前（小文字）。束縛した名前には xlsx の `_xlpm.` を付ける。
+/// scope は、囲む LET と LAMBDA が束縛した名前。束縛した名前には xlsx の `_xlpm.` を付ける。
+/// 束縛した名前で呼ぶ関数は、構文解析が名前を大文字にしているので、束縛した綴りで書く。
 fn write_expr(
   buf : StringBuilder,
   e : Expr,
@@ -99,7 +100,7 @@ fn write_expr(
       }
     }
     Name(n) => {
-      if scope.contains(n.to_lower()) {
+      if bound_spelling(scope, n) is Some(_) {
         buf.write_string("_xlpm.")
       }
       buf.write_string(n)
@@ -120,8 +121,17 @@ fn write_expr(
       write_expr(buf, r, p + 1, scope)
     }
     Call(name, args) => {
-      buf.write_string(function_prefix(name))
-      buf.write_string(name)
+      // 束縛した名前で呼ぶ関数（`f(3)`）は、名前と同じく `_xlpm.` を付ける
+      match bound_spelling(scope, name) {
+        Some(b) => {
+          buf.write_string("_xlpm.")
+          buf.write_string(b)
+        }
+        None => {
+          buf.write_string(function_prefix(name))
+          buf.write_string(name)
+        }
+      }
       buf.write_char('(')
       for i, a in args {
         if i > 0 {
@@ -133,6 +143,17 @@ fn write_expr(
         } else {
           write_expr(buf, a, 0, scope_at(name, args, i, scope))
         }
+      }
+      buf.write_char(')')
+    }
+    Apply(callee, args) => {
+      write_expr(buf, callee, 9, scope)
+      buf.write_char('(')
+      for i, a in args {
+        if i > 0 {
+          buf.write_char(',')
+        }
+        write_expr(buf, a, 0, scope)
       }
       buf.write_char(')')
     }
@@ -280,6 +301,8 @@ pub fn Expr::shift(self : Expr, drow : Int32, dcol : Int32) -> Expr {
     Percent(x) => Percent(x.shift(drow, dcol))
     Binary(op, l, r) => Binary(op, l.shift(drow, dcol), r.shift(drow, dcol))
     Call(name, args) => Call(name, args.map(fn(a) { a.shift(drow, dcol) }))
+    Apply(f, args) =>
+      Apply(f.shift(drow, dcol), args.map(fn(a) { a.shift(drow, dcol) }))
     Paren(x) => Paren(x.shift(drow, dcol))
     Number(_)
     | Text(_)
