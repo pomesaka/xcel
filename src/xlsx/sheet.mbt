@@ -599,6 +599,23 @@ fn cf_rule(part : String, r : @xml.Element) -> @core.CfRule raise XlsxError {
           fs.get(1),
         ),
       )
+    "duplicateValues" => DuplicateValues
+    "uniqueValues" => UniqueValues
+    // Excel は、これらの種類に同じ意味の式（notContainsBlanks なら LEN(TRIM(A1))>0）を
+    // <formula> に書くので、式の規則として評価する。式の無いものは解釈しない種類として残す。
+    "containsBlanks"
+    | "notContainsBlanks"
+    | "containsText"
+    | "notContainsText"
+    | "beginsWith"
+    | "endsWith"
+    | "containsErrors"
+    | "notContainsErrors"
+    | "timePeriod" as other =>
+      match fs.get(0) {
+        Some(f) => Expression(f)
+        None => Unsupported(other)
+      }
     other => Unsupported(other)
   }
   {

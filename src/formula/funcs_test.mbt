@@ -269,6 +269,27 @@ test "日付の関数" {
       ("NETWORKDAYS(A1,A1+28)", n(21.0)),
       ("NETWORKDAYS(A1+5,A1+6)", n(0.0)),
       ("NETWORKDAYS(A1,A1+6,H3)", err(Value)),
+      // A1 は 2024-01-01（月）。根拠: WORKDAY と NETWORKDAYS.INTL の文書の決まり
+      ("WORKDAY(A1,1)", n(45293.0)),
+      ("WORKDAY(A1,5)", n(45299.0)), // 金曜の次は月曜
+      ("WORKDAY(A1,0)", n(45292.0)),
+      ("WORKDAY(A1,-1)", n(45289.0)), // 前の金曜
+      ("WORKDAY(A1+5,1)", n(45299.0)), // 土曜から数え始める
+      ("WORKDAY(A1,1.9)", n(45293.0)), // 小数は切り捨て
+      ("WORKDAY(A1,-1.9)", n(45289.0)),
+      ("WORKDAY(A1,1,{45293})", n(45294.0)), // 休日を飛ばす
+      ("WORKDAY(-1,1)", err(Num)),
+      ("WORKDAY.INTL(A1,1,1)", n(45293.0)),
+      ("WORKDAY.INTL(A1,5,11)", n(45297.0)), // 日曜だけ休み: 5 日めは土曜
+      ("WORKDAY.INTL(A1,1,\"0100000\")", n(45294.0)), // 火曜が休み
+      ("WORKDAY.INTL(A1,1,\"1111111\")", err(Value)),
+      ("WORKDAY.INTL(A1,1,\"01\")", err(Value)),
+      ("WORKDAY.INTL(A1,1,8)", err(Num)),
+      ("NETWORKDAYS.INTL(A1,A1+6)", n(5.0)),
+      ("NETWORKDAYS.INTL(A1,A1+6,7)", n(5.0)), // 金土が休み
+      ("NETWORKDAYS.INTL(A1,A1+6,11)", n(6.0)),
+      ("NETWORKDAYS.INTL(A1,A1+6,2,{45292})", n(5.0)), // 日月が休み。月曜の休日は週末と重なるので引かない
+      ("NETWORKDAYS.INTL(A1,A1+6,\"0000011\",H1:H2)", n(4.0)),
       // 根拠: DATEVALUE の文書の例 DATEVALUE("2011/02/23") は 40597、"8/22/2011" は 40777、
       // "22-MAY-2011" は 40685。年を省くと今年。時刻は無視する
       ("DATEVALUE(\"2011/02/23\")", n(40597.0)),

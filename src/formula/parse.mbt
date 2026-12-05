@@ -10,7 +10,8 @@ pub(all) suberror ParseError {
 /// 接頭辞を付けて書かれる。構文木では外して持ち、文字列に戻すときに付け直す。
 let xlfn_functions : Array[String] = [
   "TEXTJOIN", "CONCAT", "IFS", "IFNA", "SWITCH", "MAXIFS", "MINIFS", "XLOOKUP", "XMATCH",
-  "DAYS", "ISOWEEKNUM", "AGGREGATE", "STDEV.S", "STDEV.P", "VAR.S", "VAR.P",
+  "DAYS", "ISOWEEKNUM", "AGGREGATE", "NETWORKDAYS.INTL", "WORKDAY.INTL", "STDEV.S",
+  "STDEV.P", "VAR.S", "VAR.P",
 ]
 
 ///|

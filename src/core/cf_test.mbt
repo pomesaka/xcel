@@ -363,3 +363,52 @@ fn styles_with_dxfs() -> @core.StyleTable {
 fn add_cf(s : @core.Sheet, cf : @core.ConditionalFormat) -> Unit {
   s.add_conditional_format(cf).unwrap()
 }
+
+///|
+test "duplicateValues と uniqueValues" {
+  let s = @core.Sheet::new("S")
+  let cells : Array[(String, @core.Value)] = [
+    ("A1", Text("a")),
+    ("A2", Text("A")), // 大文字と小文字は区別しない
+    ("A3", Number(1.0)),
+    ("A4", Text("1")), // 数と文字は別の値
+    ("A5", Text("")), // 空の文字列は数えない
+    ("A6", Text("")),
+    ("B1", Text("b")), // 範囲の外の B1 とは比べない
+    ("B2", Text("b")),
+    ("C1", Number(1.0)), // 2 つめの範囲
+  ]
+  for c in cells {
+    s.set(cref(c.0), @core.Cell::of_value(c.1)).unwrap()
+  }
+  // 範囲が重なっても、A1 は 1 回だけ数える
+  let ranges = [
+    @core.Range::parse("A1:A7").unwrap(),
+    @core.Range::parse("A1:A1").unwrap(),
+    @core.Range::parse("C1").unwrap(),
+  ]
+  s
+  .add_conditional_format({
+    ranges,
+    rules: [rule(DuplicateValues, 1, Some(0))],
+  })
+  .unwrap()
+  s
+  .add_conditional_format({ ranges, rules: [rule(UniqueValues, 2, Some(1))], })
+  .unwrap()
+  let plan = @core.CfPlan::new(s)
+  // (セル, 当たった priority)
+  let want : Array[(String, Array[Int32])] = [
+    ("A1", [1]),
+    ("A2", [1]),
+    ("A3", [1]),
+    ("A4", [2]),
+    ("A5", []),
+    ("A7", []), // 空のセル
+    ("C1", [1]),
+  ]
+  for w in want {
+    let out = plan.evaluate(s, dxfs, cref(w.0), fake([]))
+    assert_eq((w.0, out.matched), w)
+  }
+}

@@ -101,6 +101,8 @@ pub(all) struct CfFailure {
 pub(all) enum CfKind {
   Expression(String)
   CellIs(Comparison)
+  DuplicateValues
+  UniqueValues
   Unsupported(String)
 }
 

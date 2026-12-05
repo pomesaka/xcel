@@ -157,3 +157,65 @@ test "入力規則: ドロップダウン、空を許すか、強さ、メッセ
     Information,
   )
 }
+
+///|
+test "条件付き書式: 式を持つ種類は式の規則として読む" {
+  // (type, 子の XML, 読んだ種類)
+  let cases : Array[(String, String, @core.CfKind)] = [
+    (
+      "notContainsBlanks",
+      "<formula>LEN(TRIM(A1))&gt;0</formula>",
+      Expression("LEN(TRIM(A1))>0"),
+    ),
+    (
+      "containsBlanks",
+      "<formula>LEN(TRIM(A1))=0</formula>",
+      Expression("LEN(TRIM(A1))=0"),
+    ),
+    (
+      "containsText",
+      "<formula>NOT(ISERROR(SEARCH(\"x\",A1)))</formula>",
+      Expression("NOT(ISERROR(SEARCH(\"x\",A1)))"),
+    ),
+    (
+      "notContainsText",
+      "<formula>ISERROR(SEARCH(\"x\",A1))</formula>",
+      Expression("ISERROR(SEARCH(\"x\",A1))"),
+    ),
+    (
+      "beginsWith",
+      "<formula>LEFT(A1,1)=\"x\"</formula>",
+      Expression("LEFT(A1,1)=\"x\""),
+    ),
+    (
+      "endsWith",
+      "<formula>RIGHT(A1,1)=\"x\"</formula>",
+      Expression("RIGHT(A1,1)=\"x\""),
+    ),
+    (
+      "containsErrors",
+      "<formula>ISERROR(A1)</formula>",
+      Expression("ISERROR(A1)"),
+    ),
+    (
+      "notContainsErrors",
+      "<formula>NOT(ISERROR(A1))</formula>",
+      Expression("NOT(ISERROR(A1))"),
+    ),
+    (
+      "timePeriod",
+      "<formula>FLOOR(A1,1)=TODAY()</formula>",
+      Expression("FLOOR(A1,1)=TODAY()"),
+    ),
+    ("containsText", "", Unsupported("containsText")), // 式が無ければ解釈しない
+    ("duplicateValues", "", DuplicateValues),
+    ("uniqueValues", "", UniqueValues),
+  ]
+  for c in cases {
+    let (t, body, want) = c
+    let cfs = cf_of(
+      "<conditionalFormatting sqref=\"A1:A3\"><cfRule type=\"\{t}\" priority=\"1\">\{body}</cfRule></conditionalFormatting>",
+    )
+    assert_eq(cfs[0].rules[0].kind, want, msg=t)
+  }
+}

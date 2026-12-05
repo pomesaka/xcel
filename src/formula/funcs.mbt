@@ -7,8 +7,9 @@ let implemented_functions : Array[String] = [
   "MAX", "COUNT", "COUNTA", "COUNTBLANK", "COUNTIF", "SUMIF", "SUMPRODUCT", "ABS",
   "INT", "MOD", "ROUND", "ROUNDUP", "ROUNDDOWN", "LEN", "LEFT", "RIGHT", "MID", "UPPER",
   "LOWER", "TRIM", "CONCATENATE", "CONCAT", "TEXTJOIN", "VALUE", "TODAY", "DATE",
-  "YEAR", "MONTH", "DAY", "WEEKDAY", "EOMONTH", "NETWORKDAYS", "DATEVALUE", "ROW",
-  "COLUMN", "ROWS", "COLUMNS", "OFFSET", "INDEX", "MATCH", "VLOOKUP",
+  "YEAR", "MONTH", "DAY", "WEEKDAY", "EOMONTH", "NETWORKDAYS", "NETWORKDAYS.INTL",
+  "WORKDAY", "WORKDAY.INTL", "DATEVALUE", "ROW", "COLUMN", "ROWS", "COLUMNS", "OFFSET",
+  "INDEX", "MATCH", "VLOOKUP",
 ]
 
 ///|
@@ -298,7 +299,22 @@ fn dispatch(name : String, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
         None => raise Fail(Num)
       }
     }
-    "NETWORKDAYS" => fn_networkdays(args, ctx)
+    "NETWORKDAYS" => {
+      check_argc(args, 2, 3)
+      networkdays(args, ctx, weekend_mask(None), 2)
+    }
+    "NETWORKDAYS.INTL" => {
+      check_argc(args, 2, 4)
+      networkdays(args, ctx, weekend_arg(args, 2, ctx), 3)
+    }
+    "WORKDAY" => {
+      check_argc(args, 2, 3)
+      workday(args, ctx, weekend_mask(None), 2)
+    }
+    "WORKDAY.INTL" => {
+      check_argc(args, 2, 4)
+      workday(args, ctx, weekend_arg(args, 2, ctx), 3)
+    }
     "DATEVALUE" => {
       check_argc(args, 1, 1)
       match value_arg(args, 0, ctx) {
@@ -586,17 +602,69 @@ fn fn_weekday(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
 }
 
 ///|
-/// 開始日から終了日まで（両端を含む）の月曜から金曜の日数から、休日を引く。
-/// 開始日が終了日より後なら負の数にする。
-/// FIXME: 負の数になることは公式の文書に無く、実機で確かめていない。
-fn fn_networkdays(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
-  check_argc(args, 2, 3)
-  let a = date_serial_arg(args, 0, ctx)
-  let b = date_serial_arg(args, 1, ctx)
-  let (lo, hi, sign) = if a <= b { (a, b, 1) } else { (b, a, -1) }
+/// 週末の曜日。日曜を 0 とする曜日の番号（core の Weekday::index）ごとに、休みなら true。
+/// None は土曜と日曜。
+fn weekend_mask(days : Array[Int32]?) -> Array[Bool] {
+  let mask = Array::make(7, false)
+  for d in days.unwrap_or([0, 6]) {
+    mask[d] = true
+  }
+  mask
+}
+
+///|
+/// NETWORKDAYS.INTL と WORKDAY.INTL の週末の引数。根拠: NETWORKDAYS.INTL の文書。
+/// - 省くと土曜と日曜
+/// - 1〜7 は続く 2 日（1 は土日、2 は日月、…、7 は金土）、11〜17 は 1 日（11 は日、12 は月、…、17 は土）。ほかの数は #NUM!
+/// - 月曜から日曜の順の 7 文字の "0" と "1"（1 が休み）。長さか文字が違うか、"1111111" なら #VALUE!
+fn weekend_arg(
+  args : Array[Expr],
+  i : Int32,
+  ctx : Ctx,
+) -> Array[Bool] raise Fail {
+  if absent(args, i) {
+    return weekend_mask(None)
+  }
+  match value_arg(args, i, ctx) {
+    Text(s) => {
+      let cs = s.to_array()
+      guard cs.length() == 7 &&
+        cs.iter().all(c => c == '0' || c == '1') &&
+        s != "1111111" else {
+        raise Fail(Value)
+      }
+      // 文字は月曜から。日曜を 0 とする番号に直す
+      let mask = Array::make(7, false)
+      for k, c in cs {
+        mask[(k + 1) % 7] = c == '1'
+      }
+      mask
+    }
+    v => {
+      let n = to_number(v, ctx).floor().to_int()
+      if n >= 1 && n <= 7 {
+        // 1 は土（6）と日（0）。n が 1 増えるごとに 1 日ずつ前へずれる
+        let first = (6 + n - 1) % 7
+        weekend_mask(Some([first, (first + 1) % 7]))
+      } else if n >= 11 && n <= 17 {
+        weekend_mask(Some([n - 11]))
+      } else {
+        raise Fail(Num)
+      }
+    }
+  }
+}
+
+///|
+/// 休日の引数（i 番目）。範囲、配列、1 つの値。空のセルは飛ばし、負の値は #NUM!。
+fn holidays_arg(
+  args : Array[Expr],
+  i : Int32,
+  ctx : Ctx,
+) -> @hashset.HashSet[Int32] raise Fail {
   let holidays : @hashset.HashSet[Int32] = @hashset.HashSet([])
-  if !absent(args, 2) {
-    each_item([args[2]], 0, ctx, (v, _) => {
+  if !absent(args, i) {
+    each_item([args[i]], 0, ctx, (v, _) => {
       match v {
         Empty => ()
         _ => {
@@ -609,9 +677,34 @@ fn fn_networkdays(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
       }
     })
   }
-  let mut n = count_weekdays(lo, hi)
+  holidays
+}
+
+///|
+fn is_workday(serial : Int32, weekend : Array[Bool]) -> Bool {
+  match @core.weekday(serial) {
+    Some(w) => !weekend[w.index()]
+    None => false
+  }
+}
+
+///|
+/// NETWORKDAYS と NETWORKDAYS.INTL。開始日から終了日まで（両端を含む）の稼働日の数から休日を引く。
+/// 開始日が終了日より後なら負の数にする。
+/// FIXME: 負の数になることは公式の文書に無く、実機で確かめていない。
+fn networkdays(
+  args : Array[Expr],
+  ctx : Ctx,
+  weekend : Array[Bool],
+  holidays_at : Int32,
+) -> Val raise Fail {
+  let a = date_serial_arg(args, 0, ctx)
+  let b = date_serial_arg(args, 1, ctx)
+  let (lo, hi, sign) = if a <= b { (a, b, 1) } else { (b, a, -1) }
+  let holidays = holidays_arg(args, holidays_at, ctx)
+  let mut n = count_workdays(lo, hi, weekend)
   for h in holidays {
-    if h >= lo && h <= hi && is_workday(h) {
+    if h >= lo && h <= hi && is_workday(h, weekend) {
       n -= 1
     }
   }
@@ -619,20 +712,44 @@ fn fn_networkdays(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
 }
 
 ///|
-fn is_workday(serial : Int32) -> Bool {
-  match @core.weekday(serial) {
-    Some(Saturday | Sunday) | None => false
-    _ => true
+/// WORKDAY と WORKDAY.INTL。開始日から days 日（負なら前へ）進んだ稼働日。開始日は数えない。
+/// days の小数は 0 の側へ切り捨てる。根拠: WORKDAY の文書。
+fn workday(
+  args : Array[Expr],
+  ctx : Ctx,
+  weekend : Array[Bool],
+  holidays_at : Int32,
+) -> Val raise Fail {
+  let start = date_serial_arg(args, 0, ctx)
+  let days = num_arg(args, 1, ctx)
+  let holidays = holidays_arg(args, holidays_at, ctx)
+  let days = if days < 0.0 { days.ceil() } else { days.floor() }
+  if days.abs() > @core.MAX_DATE_SERIAL.to_double() {
+    raise Fail(Num)
   }
+  let step = if days < 0.0 { -1 } else { 1 }
+  let mut left = days.abs().to_int()
+  let mut d = start
+  while left > 0 {
+    d += step
+    if d < 0 || d > @core.MAX_DATE_SERIAL {
+      raise Fail(Num)
+    }
+    if is_workday(d, weekend) && !holidays.contains(d) {
+      left -= 1
+    }
+  }
+  num(d.to_double())
 }
 
 ///|
-/// lo から hi まで（両端を含む）の月曜から金曜の日数。
-fn count_weekdays(lo : Int32, hi : Int32) -> Int32 {
+/// lo から hi まで（両端を含む）の、週末でない日の日数。
+fn count_workdays(lo : Int32, hi : Int32, weekend : Array[Bool]) -> Int32 {
+  let per_week = weekend.iter().filter(w => !w).count()
   let days = hi - lo + 1
-  let mut n = days / 7 * 5
+  let mut n = days / 7 * per_week
   for d = lo + days / 7 * 7; d <= hi; d = d + 1 {
-    if is_workday(d) {
+    if is_workday(d, weekend) {
       n += 1
     }
   }

@@ -47,6 +47,8 @@ pub(all) struct CfOutcome {
 /// シートの条件付き書式を、priority の順に並べた表。セルごとに並べ直さないために 1 度だけ作る。
 pub struct CfPlan {
   priv entries : Array[(ConditionalFormat, CfRule)]
+  /// duplicateValues と uniqueValues の規則（entries の位置）ごとの、範囲の値の数。初めて要るときに数える。
+  priv counts : Map[Int32, Map[String, Int32]]
 }
 
 ///|
@@ -62,7 +64,7 @@ pub fn CfPlan::new(sheet : Sheet) -> CfPlan {
   }
   // priority が同じなら、書かれた順。
   numbered.sort_by_key(fn(e) { (e.0, e.1) })
-  { entries: numbered.map(fn(e) { (e.2, e.3) }), }
+  { entries: numbered.map(fn(e) { (e.2, e.3) }), counts: Map([]), }
 }
 
 ///|
@@ -197,8 +199,11 @@ pub fn CfPlan::evaluate(
     Some(c) => c.value
     None => Empty
   }
-  for e in self.rules_at(at) {
+  for i, e in self.entries {
     let (cf, rule) = e
+    if !cf.ranges.iter().any(fn(r) { r.contains(at) }) {
+      continue
+    }
     let origin = cf.origin()
     let result : Result[Bool, String] = match rule.kind {
       Expression(f) =>
@@ -208,6 +213,14 @@ pub fn CfPlan::evaluate(
         }
       CellIs(cmp) =>
         eval_comparison(cmp, cell_value, fn(f) { (ev.eval)(f, origin, at) })
+      DuplicateValues | UniqueValues =>
+        match duplicate_key(cell_value) {
+          None => Ok(false)
+          Some(k) => {
+            let n = self.value_counts(i, sheet).get(k).unwrap_or(0)
+            Ok(if rule.kind is DuplicateValues { n >= 2 } else { n == 1 })
+          }
+        }
       Unsupported(kind) => Err("未対応の規則の種類 " + kind)
     }
     match result {
@@ -234,6 +247,47 @@ pub fn CfPlan::evaluate(
     }
   }
   { format, matched, failures, }
+}
+
+///|
+/// duplicateValues と uniqueValues で同じ値とみなすための文字。空のセルと空の文字列は数えない（None）。
+/// 文字は大文字と小文字を区別しない。数と、数に見える文字は別の値とする（Excel の振る舞いは未検証）。
+fn duplicate_key(v : Value) -> String? {
+  match v {
+    Empty | Text("") => None
+    Number(x) => Some("n" + x.to_string())
+    Text(s) => Some("t" + s.to_lower())
+    Bool(b) => Some(if b { "b1" } else { "b0" })
+    Error(e) => Some("e" + e.to_excel())
+  }
+}
+
+///|
+/// entries の i 番目の規則の範囲にある値の数。範囲が重なっていても、セルは 1 回だけ数える。
+fn CfPlan::value_counts(
+  self : CfPlan,
+  i : Int32,
+  sheet : Sheet,
+) -> Map[String, Int32] {
+  match self.counts.get(i) {
+    Some(m) => return m
+    None => ()
+  }
+  let m : Map[String, Int32] = Map([])
+  let seen : Map[CellRef, Bool] = Map([])
+  for r in self.entries[i].0.ranges {
+    for p in sheet.cells() {
+      let (at, cell) = p
+      if r.contains(at) && !seen.contains(at) {
+        seen.set(at, true)
+        if duplicate_key(cell.value) is Some(k) {
+          m.set(k, m.get(k).unwrap_or(0) + 1)
+        }
+      }
+    }
+  }
+  self.counts.set(i, m)
+  m
 }
 
 ///|

@@ -24,6 +24,10 @@ pub(all) enum CfKind {
   Expression(String)
   /// `type="cellIs"`。セルの値を比べる。
   CellIs(Comparison)
+  /// `type="duplicateValues"`。規則の範囲の中で、同じ値が 2 つ以上あるセルに当てる。
+  DuplicateValues
+  /// `type="uniqueValues"`。規則の範囲の中で、値が 1 つしか無いセルに当てる。
+  UniqueValues
   /// まだ解釈しない種類（colorScale、dataBar、iconSet、top10 など）。xlsx の type の綴りを持つ。
   /// 評価では当たらない扱いにせず、評価できないと返すこと。
   Unsupported(String)
