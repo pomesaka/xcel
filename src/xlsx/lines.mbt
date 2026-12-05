@@ -1,5 +1,5 @@
 ///|
-/// 行の挿入と削除の書き戻し。モデルは編集を記録し（@core.Workbook::row_edits）、保存は開いたときの部品を読み直して、
+/// 行の挿入と削除の書き戻し。モデルは編集を記録し（@core.Workbook::line_edits）、保存は開いたときの部品を読み直して、
 /// 同じ編集を当て直す。ずらし方の決まりは core と formula だけが持ち、ここはその結果を部品の文字に写す。
 ///
 /// - セル: 元のシートの行だけを動かした写し（式の綴りは変えない）を元の値として、今のモデルと比べる。
@@ -22,20 +22,23 @@ let movable_children : Array[String] = [
 ///|
 /// そのシートの行を動かす編集（当てた順）。
 fn moves_of(
-  edits : Array[(String, @core.RowEdit)],
+  edits : Array[(String, @core.LineEdit)],
   sheet : String,
-) -> Array[@core.RowEdit] {
+) -> Array[@core.LineEdit] {
   let name = sheet.to_lower()
   edits.filter(e => e.0.to_lower() == name).map(e => e.1)
 }
 
 ///|
-fn map_row(moves : Array[@core.RowEdit], row : Int32) -> Int32? {
-  @core.rows_after(moves[:], row)
+fn map_row(moves : Array[@core.LineEdit], row : Int32) -> Int32? {
+  @core.index_after(moves[:], row)
 }
 
 ///|
-fn map_range(moves : Array[@core.RowEdit], range : @core.Range) -> @core.Range? {
+fn map_range(
+  moves : Array[@core.LineEdit],
+  range : @core.Range,
+) -> @core.Range? {
   @core.range_after(moves[:], range)
 }
 
@@ -44,19 +47,19 @@ fn map_range(moves : Array[@core.RowEdit], range : @core.Range) -> @core.Range? 
 fn replay(
   part : String,
   sheet : @core.Sheet,
-  edits : Array[(String, @core.RowEdit)],
+  edits : Array[(String, @core.LineEdit)],
 ) -> Unit raise XlsxError {
   for e in edits {
     model(
       part,
-      sheet.apply_row_edit(e.0, e.1, @formula.row_edit_rewrite(e.0, e.1)),
+      sheet.apply_line_edit(e.0, e.1, @formula.line_edit_rewrite(e.0, e.1)),
     )
   }
 }
 
 ///|
 /// 元のシートの、セルと行の情報だけを動かした写し。式の綴りは変えない。セルの差分の元にする。
-fn moved_copy(orig : @core.Sheet, moves : Array[@core.RowEdit]) -> @core.Sheet {
+fn moved_copy(orig : @core.Sheet, moves : Array[@core.LineEdit]) -> @core.Sheet {
   let out = @core.Sheet::new(orig.name())
   for p in orig.cells() {
     if map_row(moves, p.0.row) is Some(r) {
@@ -75,7 +78,7 @@ fn moved_copy(orig : @core.Sheet, moves : Array[@core.RowEdit]) -> @core.Sheet {
 /// 部品の中の行を、書き戻す位置へ動かす。消える行の位置を返す。
 fn move_layout(
   layout : SheetLayout,
-  moves : Array[@core.RowEdit],
+  moves : Array[@core.LineEdit],
 ) -> Array[Span] {
   let kept : Array[RowSpan] = []
   let removed : Array[Span] = []
@@ -111,7 +114,7 @@ fn shared_plan(
   shared : SharedFormulas,
   base : @core.Sheet,
   cur : @core.Sheet,
-  moves : Array[@core.RowEdit],
+  moves : Array[@core.LineEdit],
 ) -> SharedPlan raise XlsxError {
   let plan : SharedPlan = { forced: Map([]), fixed: Map([]), }
   // 組ごとの、残ったセル（書き戻す位置）
@@ -291,8 +294,8 @@ fn part_edits(
   src : String,
   sheet : @core.Sheet,
   before : SheetBefore,
-  edits : Array[(String, @core.RowEdit)],
-  moves : Array[@core.RowEdit],
+  edits : Array[(String, @core.LineEdit)],
+  moves : Array[@core.LineEdit],
   prefix : String,
 ) -> Array[(Int32, Int32, String)] raise XlsxError {
   let top = top_level(part, src)
@@ -391,7 +394,7 @@ fn part_edits(
 
 ///|
 /// 行の編集を書き戻せないシートの部品を断る。moving は行を動かすシートか、edited は行を動かすシートの名前。
-/// 保存（part_edits）と、編集の前の確かめ（Book::check_row_edit）が同じ決まりで断るよう、ここに寄せる。
+/// 保存（part_edits）と、編集の前の確かめ（Book::check_line_edit）が同じ決まりで断るよう、ここに寄せる。
 /// - 行を動かすシートの、セルの位置を持つのにずらさない子（movable_children の外）
 /// - データテーブル（`<f t="dataTable">` の r1、r2 をずらさない）と、色のスケールなどの式の閾値（`<cfvo type="formula">`）
 /// - 拡張（x14 の条件付き書式と入力規則、スパークライン）の範囲と式。ほかのシートの拡張も、編集したシートを指せば断る
@@ -543,7 +546,7 @@ fn conditional_edit(
   src : String,
   span : Span,
   sheet_name : String,
-  edits : Array[(String, @core.RowEdit)],
+  edits : Array[(String, @core.LineEdit)],
 ) -> String? raise XlsxError {
   let tmp = @core.Sheet::new(sheet_name)
   apply_subtree(part, tmp, src, span.start, span.end)
@@ -569,7 +572,7 @@ fn validations_edit(
   part : String,
   text : String,
   sheet_name : String,
-  edits : Array[(String, @core.RowEdit)],
+  edits : Array[(String, @core.LineEdit)],
 ) -> String? raise XlsxError {
   let e = element_of(part, text)
   let kept : Array[@xml.Node] = []
@@ -627,7 +630,7 @@ fn validations_edit(
 fn custom_views_edit(
   part : String,
   text : String,
-  moves : Array[@core.RowEdit],
+  moves : Array[@core.LineEdit],
 ) -> String? raise XlsxError {
   let e = element_of(part, text)
   let mut changed = false
@@ -670,7 +673,7 @@ fn custom_views_edit(
 fn hyperlinks_edit(
   part : String,
   text : String,
-  moves : Array[@core.RowEdit],
+  moves : Array[@core.LineEdit],
 ) -> String? raise XlsxError {
   let e = element_of(part, text)
   let kept : Array[@xml.Node] = []
@@ -836,7 +839,7 @@ fn set_formulas_self(
 /// これらはシートの名前付きの参照を持つが、ずらさないので、書けば指す先が食い違う。
 fn check_outside_refs(
   archive : Overlay,
-  edits : Array[(String, @core.RowEdit)],
+  edits : Array[(String, @core.LineEdit)],
 ) -> Unit raise XlsxError {
   let names = edits.map(e => e.0)
   for name, _ in archive.base.index {
@@ -859,14 +862,14 @@ fn check_outside_refs(
 
 ///|
 /// 行の編集を当てる前に、保存で断ることになる編集かを確かめる。断るなら XlsxError。
-/// 編集はモデルに当てると元に戻せないので、編集を受ける口（サーバー）は、Calc::edit_rows の前にこれを呼ぶ。
+/// 編集はモデルに当てると元に戻せないので、編集を受ける口（サーバー）は、Calc::edit_lines の前にこれを呼ぶ。
 /// 確かめるのは、編集するシートの部品（check_sheet_movable）、シートの外の部品（check_outside_refs）、
 /// 固定した行を全部消す編集。ほかのシートの拡張が編集したシートを指すかは、保存のときに確かめる
 /// （全部のシートの部品を読むことになるため）。
-pub fn Book::check_row_edit(
+pub fn Book::check_line_edit(
   self : Book,
   sheet : String,
-  edit : @core.RowEdit,
+  edit : @core.LineEdit,
 ) -> Unit raise XlsxError {
   let wb = self.workbook
   guard wb.sheet_index(sheet) is Some(i) && wb.sheet_at(i) is Some(s) else {

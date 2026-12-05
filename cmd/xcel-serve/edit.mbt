@@ -394,11 +394,11 @@ async fn save_reply(
     Err(r) => return (r.status, error_json(r.message))
   }
   // 書くバイト列に入れた行の編集の数。書けたときだけ、ディスクの xlsx に入ったとみなす
-  let saving = state.book.row_edits().length()
+  let saving = state.book.line_edits().length()
   match write_atomic(path, bytes) {
     Ok(_) => {
-      state.saved_row_edits = saving
-      hub.save(state.unsaved_row_edits()) catch {
+      state.saved_line_edits = saving
+      hub.save(state.unsaved_line_edits()) catch {
         e =>
           return (
             500,

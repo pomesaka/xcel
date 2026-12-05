@@ -65,7 +65,7 @@ fn[T] die(message : String) -> T {
 ///|
 /// 行の編集を当て、保存して読み直し、セル（値、式、書式）と行の情報が今のモデルと食い違う数を出す。
 /// 断られたら理由を出す。理由は部品の名前と要素の名前で、セルの値とシート名は含まない
-/// （シートは位置で指し、式の読めないセルは edit_rows の Err の種類だけを出す）。
+/// （シートは位置で指し、式の読めないセルは edit_lines の Err の種類だけを出す）。
 async fn row_edit(
   path : String,
   out : String,
@@ -85,16 +85,16 @@ async fn row_edit(
   let n = @string.parse_int(count) catch {
     _ => die("行の数が数でない")
   }
-  let edit : @core.RowEdit = if kind == "insert" {
-    Insert(at~, count=n)
+  let edit : @core.LineEdit = if kind == "insert" {
+    Insert(axis=Rows, at~, count=n)
   } else {
-    Delete(at~, count=n)
+    Delete(axis=Rows, at~, count=n)
   }
-  book.check_row_edit(sheet.name(), edit) catch {
+  book.check_line_edit(sheet.name(), edit) catch {
     e => die("編集の前の確かめで断る: \{e}")
   }
   let calc = @calc.Calc::new(book.workbook, today=0)
-  let report = match calc.edit_rows(sheet.name(), edit) {
+  let report = match calc.edit_lines(sheet.name(), edit) {
     Ok(r) => r
     Err(Model(SplitsArray(_, _))) =>
       die("断る: 配列数式の一部を動かす")

@@ -1,9 +1,10 @@
 ///|
-test "parse_row_edit は row_edit_json の形を読み、範囲の外と形の違いを断る" {
-  // (JSON, 読めるか。読めたら row_edit_json で同じ JSON に戻る)
+test "parse_line_edit は line_edit_json の形を読み、範囲の外と形の違いを断る" {
+  // (JSON, 読めるか。読めたら line_edit_json で同じ JSON に戻る)
   let cases : Array[(Json, Bool)] = [
-    ({ "kind": "insert", "at": 0, "count": 1 }, true),
-    ({ "kind": "delete", "at": 4, "count": 3 }, true),
+    ({ "axis": "rows", "kind": "insert", "at": 0, "count": 1 }, true),
+    ({ "axis": "rows", "kind": "delete", "at": 4, "count": 3 }, true),
+    ({ "axis": "diagonal", "kind": "insert", "at": 0, "count": 1 }, false),
     ({ "kind": "insert", "at": 0, "count": 0 }, false),
     ({ "kind": "insert", "at": -1, "count": 1 }, false),
     ({ "kind": "insert", "at": 1.5, "count": 1 }, false),
@@ -13,10 +14,10 @@ test "parse_row_edit は row_edit_json の形を読み、範囲の外と形の�
     ("insert", false),
   ]
   for c in cases {
-    match @view.parse_row_edit(c.0) {
+    match @view.parse_line_edit(c.0) {
       Ok(e) => {
         assert_true(c.1, msg=c.0.stringify())
-        assert_eq(@view.row_edit_json(e), c.0)
+        assert_eq(@view.line_edit_json(e), c.0)
       }
       Err(_) => assert_false(c.1, msg=c.0.stringify())
     }
@@ -30,27 +31,41 @@ test "parse_rows_body は口の作り方で編集を作り、count の既定は 
     (
       true,
       { "sheet": "S", "at": 2 },
-      Ok(("S", { "kind": "insert", "at": 2, "count": 1 }, None)),
+      Ok(("S", { "axis": "rows", "kind": "insert", "at": 2, "count": 1 }, None)),
     ),
     (
       false,
       { "sheet": "S", "at": 2, "count": 3, "base": 7 },
-      Ok(("S", { "kind": "delete", "at": 2, "count": 3 }, Some(7))),
+      Ok(
+        (
+          "S",
+          { "axis": "rows", "kind": "delete", "at": 2, "count": 3 },
+          Some(7),
+        ),
+      ),
     ),
     (true, { "at": 2 }, Err(())),
     (true, { "sheet": "S" }, Err(())),
     (true, { "sheet": "S", "at": 2, "base": -1 }, Err(())),
   ]
   for c in cases {
-    let make : (Int32, Int32) -> @core.RowEdit = if c.0 {
-      (at, count) => Insert(at~, count~)
+    let make : (Int32, Int32) -> @core.LineEdit = if c.0 {
+      (at, count) => Insert(axis=Rows, at~, count~)
     } else {
-      (at, count) => Delete(at~, count~)
+      (at, count) => Delete(axis=Rows, at~, count~)
     }
     let got = match @view.parse_rows_body(c.1, make) {
-      Ok(b) => Ok((b.sheet, @view.row_edit_json(b.edit), b.base))
+      Ok(b) => Ok((b.sheet, @view.line_edit_json(b.edit), b.base))
       Err(_) => Err(())
     }
     assert_eq(got, c.2, msg=c.1.stringify())
   }
+}
+
+///|
+test "parse_line_edit は axis が無ければ行の編集にする" {
+  assert_eq(
+    @view.parse_line_edit({ "kind": "insert", "at": 2, "count": 1 }),
+    Ok(Insert(axis=Rows, at=2, count=1)),
+  )
 }

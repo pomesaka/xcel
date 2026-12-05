@@ -214,11 +214,11 @@ async fn main {
             return
           }
         }
-        let make : (Int32, Int32) -> @core.RowEdit = if path ==
+        let make : (Int32, Int32) -> @core.LineEdit = if path ==
           "/api/rows/insert" {
-          (at, count) => Insert(at~, count~)
+          (at, count) => Insert(axis=Rows, at~, count~)
         } else {
-          (at, count) => Delete(at~, count~)
+          (at, count) => Delete(axis=Rows, at~, count~)
         }
         let (status, reply, changed) = handle_rows(
           state,
@@ -234,7 +234,7 @@ async fn main {
         send_json(conn, status, reply.stringify())
         // 範囲が全部消えたコメントをファイルから除く。ずらしたコメントは、ディスクの xlsx の番地で書くので変わらない
         if changed {
-          comments.save(state.unsaved_row_edits()) catch {
+          comments.save(state.unsaved_line_edits()) catch {
             e =>
               eprintln(
                 "xcel-serve: 行の編集の後にコメントのファイルを書けない: \{e}",

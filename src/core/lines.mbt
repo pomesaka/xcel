@@ -11,11 +11,19 @@
 /// - 挿入した行は、すぐ上の行（at が 0 なら下の行）の書式（行の情報と、セルの書式の番号）を写す。値と式は写さない。
 ///   Excel の挿入の既定（上と同じ書式を適用）に合わせる
 #derive(Eq, Debug)
-pub(all) enum RowEdit {
-  /// at（0 から数えた行）の前に count 行を入れる
-  Insert(at~ : Int32, count~ : Int32)
-  /// at から count 行を消す
-  Delete(at~ : Int32, count~ : Int32)
+pub(all) enum LineEdit {
+  /// at（0 から数えた行か列）の前に count 行か列を入れる
+  Insert(axis~ : Axis, at~ : Int32, count~ : Int32)
+  /// at から count 行か列を消す
+  Delete(axis~ : Axis, at~ : Int32, count~ : Int32)
+}
+
+///|
+/// 編集の軸。行の挿入と削除は Rows、列は Cols。ずらし方の決まりは軸の座標に同じく当てる。
+#derive(Eq, Debug)
+pub(all) enum Axis {
+  Rows
+  Cols
 }
 
 ///|
@@ -23,9 +31,9 @@ pub(all) enum RowEdit {
 /// 戻す先が無いので、挿入の直前の行（1 行目への挿入なら 1 行目）に寄せたか。
 /// 範囲の一部が足した行にかかるときは、足した行を除いた部分に縮める。消した行を挟む範囲は、消した行の分だけ伸ばす
 /// （編集で縮んだ範囲を元に戻す）。range（編集を当てる向き）の逆。
-pub fn RowEdit::range_before(self : RowEdit, r : Range) -> (Range, Bool) {
+pub fn LineEdit::range_before(self : LineEdit, r : Range) -> (Range, Bool) {
   match self {
-    Delete(at~, count~) => {
+    Delete(at~, count~, ..) => {
       let back = (row : Int32) => if row >= at { row + count } else { row }
       let start_row = back(r.start.row)
       // 消した行の直後から始まる範囲の終わりと、消した行を挟む範囲の終わりは、どちらも count だけ戻す
@@ -37,7 +45,7 @@ pub fn RowEdit::range_before(self : RowEdit, r : Range) -> (Range, Bool) {
         false,
       )
     }
-    Insert(at~, count~) => {
+    Insert(at~, count~, ..) => {
       let added_end = at + count
       let start_row = if r.start.row < at {
         r.start.row
@@ -71,8 +79,8 @@ pub fn RowEdit::range_before(self : RowEdit, r : Range) -> (Range, Bool) {
 
 ///|
 /// 編集を全部当てた後の範囲を、編集の前の番地に戻す。edits は当てた順で、後ろから逆に当てる。
-/// Bool は、どこかで足した行に寄せたか（RowEdit::range_before）。
-pub fn range_before(edits : ArrayView[RowEdit], r : Range) -> (Range, Bool) {
+/// Bool は、どこかで足した行に寄せたか（LineEdit::range_before）。
+pub fn range_before(edits : ArrayView[LineEdit], r : Range) -> (Range, Bool) {
   let mut out = r
   let mut snapped = false
   for i = edits.length() - 1; i >= 0; i = i - 1 {
@@ -85,7 +93,7 @@ pub fn range_before(edits : ArrayView[RowEdit], r : Range) -> (Range, Bool) {
 
 ///|
 /// 編集で中身が動くか消える行の全部（編集の行からシートの下の端まで、全部の列）。
-pub fn RowEdit::below(self : RowEdit) -> Range {
+pub fn LineEdit::below(self : LineEdit) -> Range {
   let at = match self {
     Insert(at~, ..) | Delete(at~, ..) => at
   }
@@ -97,9 +105,13 @@ pub fn RowEdit::below(self : RowEdit) -> Range {
 
 ///|
 /// 編集が行の範囲の中か。count は 1 以上、行は MAX_ROWS の中。
-pub fn RowEdit::check(self : RowEdit) -> Result[Unit, ModelError] {
+pub fn LineEdit::check(self : LineEdit) -> Result[Unit, ModelError] {
+  // FIXME: 列の挿入と削除を実装したら外す。それまで、式とブックの部品を列でずらす道が無いので断る
+  if self is (Insert(axis=Cols, ..) | Delete(axis=Cols, ..)) {
+    return Err(OutOfBounds("列の挿入と削除はまだ扱わない"))
+  }
   let (at, count) = match self {
-    Insert(at~, count~) | Delete(at~, count~) => (at, count)
+    Insert(at~, count~, ..) | Delete(at~, count~, ..) => (at, count)
   }
   guard count >= 1 && at >= 0 && at < MAX_ROWS && count <= MAX_ROWS else {
     return Err(OutOfBounds("行の編集 at=\{at} count=\{count}"))
@@ -112,9 +124,9 @@ pub fn RowEdit::check(self : RowEdit) -> Result[Unit, ModelError] {
 
 ///|
 /// 行が移る先。消える行と、挿入でシートの端の外へ出る行は None。
-pub fn RowEdit::row(self : RowEdit, row : Int32) -> Int32? {
+pub fn LineEdit::index(self : LineEdit, row : Int32) -> Int32? {
   match self {
-    Insert(at~, count~) =>
+    Insert(at~, count~, ..) =>
       if row < at {
         Some(row)
       } else if row + count < MAX_ROWS {
@@ -122,7 +134,7 @@ pub fn RowEdit::row(self : RowEdit, row : Int32) -> Int32? {
       } else {
         None
       }
-    Delete(at~, count~) =>
+    Delete(at~, count~, ..) =>
       if row < at {
         Some(row)
       } else if row < at + count {
@@ -136,15 +148,15 @@ pub fn RowEdit::row(self : RowEdit, row : Int32) -> Int32? {
 ///|
 /// 行の範囲（first から last、両端を含む）が移る先。全部が消えるか、全部がシートの端の外へ出れば None。
 /// 挿入で終わりが端を越える範囲は、端で止める（`A1:A1048576` は、上に入れてもそのまま）。
-pub fn RowEdit::span(
-  self : RowEdit,
+pub fn LineEdit::span(
+  self : LineEdit,
   first : Int32,
   last : Int32,
 ) -> (Int32, Int32)? {
   let max = MAX_ROWS - 1
   let clamp = (n : Int32) => if n > max { max } else { n }
   match self {
-    Insert(at~, count~) =>
+    Insert(at~, count~, ..) =>
       if first >= at {
         if first + count > max {
           None
@@ -156,7 +168,7 @@ pub fn RowEdit::span(
       } else {
         Some((first, last))
       }
-    Delete(at~, count~) => {
+    Delete(at~, count~, ..) => {
       let gone_last = at + count - 1
       if last < at {
         Some((first, last))
@@ -176,10 +188,10 @@ pub fn RowEdit::span(
 }
 
 ///|
-/// 編集の後の行が、編集の前にいた行（RowEdit::row の逆）。挿入した行は None。
-pub fn RowEdit::row_before(self : RowEdit, row : Int32) -> Int32? {
+/// 編集の後の行が、編集の前にいた行（LineEdit::row の逆）。挿入した行は None。
+pub fn LineEdit::index_before(self : LineEdit, row : Int32) -> Int32? {
   match self {
-    Insert(at~, count~) =>
+    Insert(at~, count~, ..) =>
       if row < at {
         Some(row)
       } else if row < at + count {
@@ -187,16 +199,21 @@ pub fn RowEdit::row_before(self : RowEdit, row : Int32) -> Int32? {
       } else {
         Some(row - count)
       }
-    Delete(at~, count~) => if row < at { Some(row) } else { Some(row + count) }
+    Delete(at~, count~, ..) =>
+      if row < at {
+        Some(row)
+      } else {
+        Some(row + count)
+      }
   }
 }
 
 ///|
 /// 編集の並びを順に当てた後に、行が移る先。途中で消えれば None。
-pub fn rows_after(edits : ArrayView[RowEdit], row : Int32) -> Int32? {
+pub fn index_after(edits : ArrayView[LineEdit], row : Int32) -> Int32? {
   let mut r = row
   for e in edits {
-    match e.row(r) {
+    match e.index(r) {
       Some(x) => r = x
       None => return None
     }
@@ -206,7 +223,7 @@ pub fn rows_after(edits : ArrayView[RowEdit], row : Int32) -> Int32? {
 
 ///|
 /// 編集の並びを順に当てた後に、範囲が移る先。途中で全部消えれば None。
-pub fn range_after(edits : ArrayView[RowEdit], range : Range) -> Range? {
+pub fn range_after(edits : ArrayView[LineEdit], range : Range) -> Range? {
   let mut r = range
   for e in edits {
     match e.range(r) {
@@ -219,7 +236,7 @@ pub fn range_after(edits : ArrayView[RowEdit], range : Range) -> Range? {
 
 ///|
 /// 範囲が移る先。列は変えない。
-pub fn RowEdit::range(self : RowEdit, r : Range) -> Range? {
+pub fn LineEdit::range(self : LineEdit, r : Range) -> Range? {
   self
   .span(r.start.row, r.end.row)
   .map(s => {
@@ -230,17 +247,17 @@ pub fn RowEdit::range(self : RowEdit, r : Range) -> Range? {
 
 ///|
 /// 範囲の並び（条件付き書式と入力規則の sqref）を移す。消えた範囲は落とす。
-fn RowEdit::ranges(self : RowEdit, rs : Array[Range]) -> Array[Range] {
+fn LineEdit::ranges(self : LineEdit, rs : Array[Range]) -> Array[Range] {
   rs.filter_map(r => self.range(r))
 }
 
 ///|
 /// 範囲が編集で切れるか（配列数式の範囲は、Excel と同じく一部だけを動かさない）。
 /// 挿入は範囲の中（始まりの下から終わりまで）に入れるとき、削除は範囲の一部だけを消すとき。
-pub fn RowEdit::splits(self : RowEdit, r : Range) -> Bool {
+pub fn LineEdit::splits(self : LineEdit, r : Range) -> Bool {
   match self {
     Insert(at~, ..) => r.start.row < at && at <= r.end.row
-    Delete(at~, count~) => {
+    Delete(at~, count~, ..) => {
       let gone_last = at + count - 1
       let overlaps = r.start.row <= gone_last && r.end.row >= at
       let whole = r.start.row >= at && r.end.row <= gone_last
@@ -259,7 +276,7 @@ pub type FormulaRewrite = (String, String, Int32, Int32) -> String?
 ///|
 /// 行の編集で変わった式のセル。計算し直す式を決めるのに使う。位置は編集の後。
 #derive(Eq, Debug)
-pub(all) struct RowEditReport {
+pub(all) struct LineEditReport {
   /// 式の綴りが変わったセル（参照がずれたか、#REF! になった）
   rewritten : Array[(String, CellRef)]
   /// 位置が変わった式のセル（綴りは変わらないこともある。ROW() のように位置で値の変わる式がある）
@@ -274,13 +291,13 @@ pub(all) struct RowEditReport {
 /// ブックの行の編集。sheet のシートの行を動かし、ブック中の式の参照をずらす。
 /// 確かめてから一度に変えるので、断るときはブックを変えない。断るのは、シートが無い、編集が範囲の外、
 /// 配列数式の範囲を切る、値か式のあるセルが挿入でシートの端の外へ出る、読めない式がある、のとき。
-/// 編集は記録し（row_edits）、xlsx の書き戻しが、開いたときの部品に同じ編集を当て直すのに使う。
-pub fn Workbook::apply_row_edit(
+/// 編集は記録し（line_edits）、xlsx の書き戻しが、開いたときの部品に同じ編集を当て直すのに使う。
+pub fn Workbook::apply_line_edit(
   self : Workbook,
   sheet : String,
-  edit : RowEdit,
+  edit : LineEdit,
   rewrite : FormulaRewrite,
-) -> Result[RowEditReport, ModelError] {
+) -> Result[LineEditReport, ModelError] {
   guard self.find_index(sheet) is Some(i) else { return Err(NoSheet(sheet)) }
   if edit.check() is Err(e) {
     return Err(e)
@@ -290,7 +307,7 @@ pub fn Workbook::apply_row_edit(
   let plans : Array[SheetPlan] = []
   for s in self.sheets {
     match
-      (Ok(s.plan_row_edit(name, edit, rewrite)) catch {
+      (Ok(s.plan_line_edit(name, edit, rewrite)) catch {
         EditRefused(e) => Err(e)
       }) {
       Ok(p) => plans.push(p)
@@ -308,18 +325,18 @@ pub fn Workbook::apply_row_edit(
   }
   let report = { rewritten: [], moved: [], shifted: [], }
   for k, s in self.sheets {
-    s.commit_row_edit(plans[k], report)
+    s.commit_line_edit(plans[k], report)
   }
   self.defined_names.clear()
   self.defined_names.append(names)
-  self.row_edits.push((name, edit))
+  self.line_edits.push((name, edit))
   Ok(report)
 }
 
 ///|
 /// これまでに当てた行の編集（シートの名前と編集）を当てた順に。
-pub fn Workbook::row_edits(self : Workbook) -> Array[(String, RowEdit)] {
-  self.row_edits.copy()
+pub fn Workbook::line_edits(self : Workbook) -> Array[(String, LineEdit)] {
+  self.line_edits.copy()
 }
 
 ///|
@@ -373,7 +390,7 @@ fn rewrite_with(
 }
 
 ///|
-/// 1 枚のシートに当てる変更。plan_row_edit が確かめながら作り、commit_row_edit が当てる。
+/// 1 枚のシートに当てる変更。plan_line_edit が確かめながら作り、commit_line_edit が当てる。
 priv struct SheetPlan {
   /// 行を動かすシートか（編集したシート）
   moves : Bool
@@ -395,14 +412,14 @@ priv struct SheetPlan {
 ///|
 /// このシートに行の編集を当てた結果を作る（シートは変えない）。edited は行を動かすシートの名前。
 /// 編集の当て直し（xlsx の書き戻し）からも呼ぶので、ブックに属さないシートにも使える。
-fn Sheet::plan_row_edit(
+fn Sheet::plan_line_edit(
   self : Sheet,
   edited : String,
-  edit : RowEdit,
+  edit : LineEdit,
   rewrite : FormulaRewrite,
 ) -> SheetPlan raise EditRefused {
   let moves = self.name.to_lower() == edited.to_lower()
-  let at_row = (row : Int32) => if moves { edit.row(row) } else { Some(row) }
+  let at_row = (row : Int32) => if moves { edit.index(row) } else { Some(row) }
   let rows : Array[(Int32, RowData)] = []
   let formulas : Array[(CellRef, Formula)] = []
   let moved : Array[CellRef] = []
@@ -469,9 +486,9 @@ fn Sheet::plan_row_edit(
   if failure is Some(e) {
     raise EditRefused(e)
   }
-  if moves && edit is Insert(at~, count~) {
+  if moves && edit is Insert(at~, count~, ..) {
     // 挿入した行に、上の行（at が 0 なら、動いた後の下の行）の書式を写す
-    let from = if at > 0 { Some(at - 1) } else { edit.row(0) }
+    let from = if at > 0 { Some(at - 1) } else { edit.index(0) }
     let source = from.bind(r => {
       rows.search_by(p => p.0 == r).map(i => rows[i].1)
     })
@@ -511,7 +528,7 @@ fn Sheet::plan_row_edit(
     }
     // 新しい左上のセルが、編集の前にいた場所。そこから見た式に直してからずらす
     let new_origin = top_left(ranges)
-    let before = edit.row_before(new_origin.row).unwrap_or(new_origin.row)
+    let before = edit.index_before(new_origin.row).unwrap_or(new_origin.row)
     rewrite_with(
       rewrite,
       text,
@@ -644,10 +661,10 @@ fn top_left(ranges : Array[Range]) -> CellRef {
 /// FIXME: 動く行のセルを 1 つずつ写すので、実際のブック（437k セルの大半が書式だけのセル、1 行の挿入）で
 /// セルと行の移動に約 58ms かかる（2026-12-06 に測った。PM と確認して今はやらない）。行の番号をキーにせず、
 /// 行を動かすときにセルを写さない持ち方にすれば、40〜50ms 減る見込み
-fn Sheet::commit_row_edit(
+fn Sheet::commit_line_edit(
   self : Sheet,
   plan : SheetPlan,
-  report : RowEditReport,
+  report : LineEditReport,
 ) -> Unit {
   if plan.moves {
     self.rows.clear()
@@ -681,15 +698,15 @@ fn Sheet::commit_row_edit(
 ///|
 /// ブックに属さないシート（xlsx の書き戻しが読み直した、開いたときのシート）に、行の編集を当てる。
 /// edited は行を動かすシートの名前。このシートでなければ、式の参照だけをずらす。
-pub fn Sheet::apply_row_edit(
+pub fn Sheet::apply_line_edit(
   self : Sheet,
   edited : String,
-  edit : RowEdit,
+  edit : LineEdit,
   rewrite : FormulaRewrite,
 ) -> Result[Unit, ModelError] {
-  let plan = self.plan_row_edit(edited, edit, rewrite) catch {
+  let plan = self.plan_line_edit(edited, edit, rewrite) catch {
     EditRefused(e) => return Err(e)
   }
-  self.commit_row_edit(plan, { rewritten: [], moved: [], shifted: [], })
+  self.commit_line_edit(plan, { rewritten: [], moved: [], shifted: [], })
   Ok(())
 }
