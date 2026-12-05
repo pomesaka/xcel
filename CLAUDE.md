@@ -26,6 +26,7 @@ mise を有効にしていないシェルでは、`mise exec -- moon …`の形�
 | `cmd/xcel-serve` | ローカルのHTTPサーバー。画面のjs、シートのJSON、SSEの変更の口。トークンは`~/.cache/xcel/token`。native |
 | `web/` | ブラウザの画面。canvasに見える範囲だけを描く格子。DOMはextern "js"の薄い束縛で触る。js |
 | `cmd/calc-bench` | 手元の計測。合成のブックで再計算の時間を測る。native |
+| `cmd/calc-compare` | 手元の確かめ。実際のブックの保存された値と再計算の値を比べ、件数と関数の名前だけを出す。native |
 | `cmd/xml-roundtrip` | 手元の確かめ。xlsxのXMLの部品を全部往復させ、元と比べる。native |
 | `src/view` | 人の見方で読む形（`table`、`diff`、`dump`、セルの表示）。CLIとサーバーが共有する。依存はcoreだけ |
 | `src/xlsx` | xlsxの部品（ブック、シート、共有文字列、スタイル、条件付き書式、入力規則）と`core`のモデルの間の変換。解釈しない部品の保持 |
