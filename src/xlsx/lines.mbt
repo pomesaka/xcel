@@ -75,14 +75,71 @@ fn map_range(
 fn replay(
   part : String,
   sheet : @core.Sheet,
-  edits : Array[(String, @core.LineEdit)],
+  edits : Replay,
 ) -> Unit raise XlsxError {
-  for e in edits {
+  for e in edits.lines {
     model(
       part,
       sheet.apply_line_edit(e.0, e.1, @formula.line_edit_rewrite(e.0, e.1)),
     )
   }
+  for r in edits.renames {
+    model(part, sheet.rewrite_formulas(@formula.sheet_rewrite(r.0, r.1)))
+    |> ignore
+  }
+}
+
+///|
+/// `<hyperlinks>` の location（ブックの中の行き先 `シート!A1`）の、名前を変えたシートの名前を書き換える。
+/// 消したシートを指す location は、Excel と同じく行き先の無いリンクとして残す（未検証）。変わらなければ None。
+/// FIXME: Excel がシートの名前の変更でハイパーリンクの行き先を書き換えるかは、実機で確かめていない
+fn hyperlink_renames(
+  part : String,
+  text : String,
+  renames : Array[(String, String?)],
+) -> String? raise XlsxError {
+  if renames.iter().all(r => r.1 is None) {
+    return None
+  }
+  let e = element_of(part, text)
+  let mut changed = false
+  for h in children(e, "hyperlink") {
+    guard h.attr("location") is Some(loc) else { continue }
+    let mut now = loc
+    for r in renames {
+      let t = @formula.sheet_rewrite(r.0, r.1)(now, "", 0, 0)
+      guard t is Some(t) && t != now else { continue }
+      // 消したシートを指すリンクは元のまま残し、後の名前の変更（消した名前を別のシートに付ける）でも書き換えない
+      if r.1 is None {
+        now = loc
+        break
+      }
+      now = t
+    }
+    if now != loc {
+      set_attr(part, h, "location", now)
+      changed = true
+    }
+  }
+  if changed {
+    Some(e.to_string())
+  } else {
+    None
+  }
+}
+
+///|
+/// 開いたときの部品に当て直す編集。行の編集（シートの名前は開いたときの名前）を当ててから、シートの名前の変更と
+/// 削除（元の名前, 新しい名前。消したら None）を当てた順に当てる。名前の変更と削除は行を動かさないので、
+/// 行の編集との順を入れ替えても結果は同じ（sheets.mbt の sheet_history）。
+priv struct Replay {
+  lines : Array[(String, @core.LineEdit)]
+  renames : Array[(String, String?)]
+}
+
+///|
+fn Replay::is_empty(self : Replay) -> Bool {
+  self.lines.is_empty() && self.renames.is_empty()
 }
 
 ///|
@@ -317,6 +374,28 @@ priv struct SheetBefore {
 }
 
 ///|
+/// 結合の一覧を書いた `<mergeCells>` の文字。tag は元の開始タグ（count だけを直す）。結合が無ければ空の文字。
+fn merge_cells_text(
+  part : String,
+  tag : String,
+  merges : Array[@core.Range],
+  prefix : String,
+) -> String raise XlsxError {
+  if merges.is_empty() {
+    return ""
+  }
+  let buf = StringBuilder()
+  let tag = start_tag(part, tag, [("count", Some(merges.length().to_string()))])
+  let (open, close) = open_close(tag)
+  buf.write_string(open)
+  for m in merges {
+    buf.write_string("<\{prefix}mergeCell ref=\"\{m.to_a1()}\"/>")
+  }
+  buf.write_string(close)
+  buf.to_string()
+}
+
+///|
 /// 行の編集で変わる、sheetData の外の要素の書き直し。sheet は当て直した後のシート。
 fn part_edits(
   archive : Overlay,
@@ -324,7 +403,7 @@ fn part_edits(
   src : String,
   sheet : @core.Sheet,
   before : SheetBefore,
-  edits : Array[(String, @core.LineEdit)],
+  edits : Replay,
   moves : Array[@core.LineEdit],
   prefix : String,
 ) -> Array[(Int32, Int32, String)] raise XlsxError {
@@ -339,30 +418,18 @@ fn part_edits(
     top,
     !moves.is_empty(),
     cols_move,
-    edits.map(e => e.0),
+    edits.lines.map(e => e.0),
   )
   for c in top.children {
     match c.name {
       "mergeCells" =>
         if sheet.merges() != before.merges {
-          let merges = sheet.merges()
-          let text = if merges.is_empty() {
-            ""
-          } else {
-            let buf = StringBuilder()
-            let tag = start_tag(
-              part,
-              src.unsafe_substring(start=c.span.start, end=c.span.tag_end),
-              [("count", Some(merges.length().to_string()))],
-            )
-            let (open, close) = open_close(tag)
-            buf.write_string(open)
-            for m in merges {
-              buf.write_string("<\{prefix}mergeCell ref=\"\{m.to_a1()}\"/>")
-            }
-            buf.write_string(close)
-            buf.to_string()
-          }
+          let text = merge_cells_text(
+            part,
+            src.unsafe_substring(start=c.span.start, end=c.span.tag_end),
+            sheet.merges(),
+            prefix,
+          )
           out.push((c.span.start, c.span.end, text))
         }
       "autoFilter" => {
@@ -431,13 +498,21 @@ fn part_edits(
             None => ()
           }
         }
-      "hyperlinks" =>
-        if !moves.is_empty() {
-          match hyperlinks_edit(part, slice(c.span), moves) {
-            Some(t) => out.push((c.span.start, c.span.end, t))
-            None => ()
-          }
+      "hyperlinks" => {
+        let moved = if moves.is_empty() {
+          None
+        } else {
+          hyperlinks_edit(part, slice(c.span), moves)
         }
+        let text = moved.unwrap_or(slice(c.span))
+        match hyperlink_renames(part, text, edits.renames) {
+          Some(t) => out.push((c.span.start, c.span.end, t))
+          None =>
+            if moved is Some(t) {
+              out.push((c.span.start, c.span.end, t))
+            }
+        }
+      }
       _ => ()
     }
   }
@@ -626,7 +701,7 @@ fn conditional_edit(
   src : String,
   span : Span,
   sheet_name : String,
-  edits : Array[(String, @core.LineEdit)],
+  edits : Replay,
 ) -> String? raise XlsxError {
   let tmp = @core.Sheet::new(sheet_name)
   apply_subtree(part, tmp, src, span.start, span.end)
@@ -652,7 +727,7 @@ fn validations_edit(
   part : String,
   text : String,
   sheet_name : String,
-  edits : Array[(String, @core.LineEdit)],
+  edits : Replay,
 ) -> String? raise XlsxError {
   let e = element_of(part, text)
   let kept : Array[@xml.Node] = []
@@ -975,7 +1050,7 @@ fn save_defined_names(
   archive : Overlay,
   part : String,
   before : Array[@core.DefinedName],
-  after : Array[@core.DefinedName],
+  after : Array[(Int32, @core.DefinedName)],
 ) -> Unit raise XlsxError {
   let (bom, src) = part_text(archive, part)
   let top = top_level(part, src)
@@ -983,11 +1058,29 @@ fn save_defined_names(
     raise fail(part, "no definedNames")
   }
   let span = top.children[i].span
-  let e = element_of(part, src.unsafe_substring(start=span.start, end=span.end))
-  for k, d in children(e, "definedName").to_array() {
-    guard before.get(k) is Some(b) && after.get(k) is Some(a) else { break }
-    set_formulas_self(part, d, b.formula, a.formula)
+  if after.is_empty() {
+    put_text(archive, part, bom, apply_edits(src, [(span.start, span.end, "")]))
+    return
   }
+  let e = element_of(part, src.unsafe_substring(start=span.start, end=span.end))
+  let removed : Array[@xml.Element] = []
+  for k, d in children(e, "definedName").to_array() {
+    guard before.get(k) is Some(b) else { break }
+    match after.search_by(p => p.0 == k) {
+      Some(j) => {
+        let a = after[j].1
+        set_formulas_self(part, d, b.formula, a.formula)
+        if a.local_sheet != b.local_sheet && a.local_sheet is Some(n) {
+          set_attr(part, d, "localSheetId", n.to_string())
+        }
+      }
+      // 消したシートだけの名前
+      None => removed.push(d)
+    }
+  }
+  e.children.retain(n => {
+    !(n is Element(x) && removed.iter().any(r => physical_equal(r, x)))
+  })
   put_text(
     archive,
     part,
@@ -1024,7 +1117,15 @@ fn check_outside_refs(
   archive : Overlay,
   edits : Array[(String, @core.LineEdit)],
 ) -> Unit raise XlsxError {
-  let names = edits.map(e => e.0)
+  check_outside_names(archive, edits.map(e => e.0))
+}
+
+///|
+/// シートの外の部品（グラフ、ピボットのキャッシュ、表の計算列）が、names のどれかのシートを指していれば断る。
+fn check_outside_names(
+  archive : Overlay,
+  names : Array[String],
+) -> Unit raise XlsxError {
   for name, _ in archive.base.index {
     guard name.has_prefix("xl/charts/") ||
       name.has_prefix("xl/pivotCache/") ||
@@ -1036,7 +1137,7 @@ fn check_outside_refs(
     for n in names {
       if mentions_sheet(text, n) {
         raise fail(
-          name, "a chart, pivot cache or table refers to a sheet whose rows were edited",
+          name, "a chart, pivot cache or table refers to a sheet whose rows were edited, or that was renamed or deleted",
         )
       }
     }
@@ -1058,10 +1159,18 @@ pub fn Book::check_line_edit(
   guard wb.sheet_index(sheet) is Some(i) && wb.sheet_at(i) is Some(s) else {
     raise fail(self.parts.workbook, "no sheet \{sheet}")
   }
-  guard self.parts.sheets.get(i) is Some(Some(part)) else {
-    raise fail(self.parts.workbook, "the sheet \{sheet} is not a worksheet")
+  // シートの編集の後は、今の位置と開いたときの部品の位置が違う。足したシートは部品が無く、保存で空の部品と比べるので
+  // 部品の決まりを確かめない
+  let history = sheet_history(self)
+  guard history.origins[i] is Some(k) else {
+    check_freeze(self.parts.workbook, s, edit)
+    return
   }
-  let name = s.name()
+  guard self.parts.sheets.get(k) is Some(Some(part)) else {
+    raise fail(self.parts.workbook, "the sheet \{sheet} is a chart sheet")
+  }
+  // 部品と、部品の外の参照は、開いたときの名前で書かれている
+  let name = self.parts.sheet_names[k].0
   let archive = Overlay::new(self.zip)
   let (_, src) = part_text(archive, part)
   check_sheet_movable(
@@ -1074,6 +1183,16 @@ pub fn Book::check_line_edit(
     [name],
   )
   check_outside_refs(archive, [(name, edit)])
+  check_freeze(part, s, edit)
+}
+
+///|
+/// 固定した行か列を全部消す編集を断る。
+fn check_freeze(
+  part : String,
+  s : @core.Sheet,
+  edit : @core.LineEdit,
+) -> Unit raise XlsxError {
   if s.freeze() is Some(fz) {
     let frozen = match edit.axis() {
       Rows => fz.rows

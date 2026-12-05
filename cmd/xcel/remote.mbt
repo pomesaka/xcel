@@ -1,11 +1,23 @@
 ///|
-/// 動いている xcel-serve を通すコマンド（set、format、insert-rows、delete-rows、insert-cols、delete-cols、changes、save、comments、reply、resolve）。
+/// 動いている xcel-serve を通すコマンド（set、format、row-height、col-width、merge、unmerge、add-sheet、rename-sheet、delete-sheet、insert-rows、delete-rows、insert-cols、delete-cols、changes、save、comments、reply、resolve）。
 /// 書き込みはサーバーの 1 点を通すので、CLI はファイルを直に書かない。サーバーが無ければ断る。
 priv enum RemoteOp {
   /// input は打ったままの文字。ブックの日付の基準が分かってから @view.parse_entry で読む
   Set(sheet~ : String?, target~ : SetTarget, input~ : String)
   /// 行か列の挿入と削除。送る先の口は @view.line_edit_path が編集から決める
   Lines(sheet~ : String?, edit~ : @core.LineEdit)
+  /// 行の高さか列の幅。size が None なら既定に戻す
+  Size(
+    sheet~ : String?,
+    axis~ : @core.Axis,
+    at~ : Int32,
+    count~ : Int32,
+    size~ : Double?,
+  )
+  /// シートの足し、名前の変更、削除。本文はそのまま送る
+  Sheet(op~ : @view.SheetOp, body~ : @view.SheetBody)
+  /// 結合か解除
+  Merge(sheet~ : String?, op~ : @view.MergeOp, range~ : @core.Range)
   /// 範囲の書式を変える
   Format(sheet~ : String?, range~ : @core.Range, patch~ : @core.FormatPatch)
   Changes(clear~ : Bool)
@@ -99,6 +111,88 @@ fn parse_remote(args : Array[String]) -> RemoteCommand? raise UsageError {
         Delete(axis~, at~, count~)
       }
       Some({ path, op: Lines(sheet=flags.get("sheet"), edit~), })
+    }
+    "row-height" | "col-width" => {
+      let (pos, flags) = parse_flags(rest, ["sheet"])
+      guard pos is [path, lines, size] else { raise bad() }
+      let axis : @core.Axis = if name == "row-height" { Rows } else { Cols }
+      let one = (t : StringView) => {
+        match axis {
+          Rows =>
+            parse_row("row", t) catch {
+              _ => raise UsageError("bad <行> \{t}: a row number from 1")
+            }
+          Cols =>
+            parse_col(t) catch {
+              _ => raise UsageError("bad <列> \{t}: column letters such as C")
+            }
+        }
+      }
+      let (first, last) = match lines.split_once(":") {
+        Some((a, b)) => (one(a), one(b))
+        None => {
+          let n = one(lines)
+          (n, n)
+        }
+      }
+      guard first <= last else {
+        raise UsageError(
+          "bad range \{lines}: the first must not be after the last",
+        )
+      }
+      let size = if size == "default" {
+        None
+      } else {
+        // 10 進の数だけを受ける（1e3 や 0x10 は断る）。上限はサーバーが確かめる
+        guard size != "" &&
+          size.iter().all(c => (c >= '0' && c <= '9') || c == '.') else {
+          raise UsageError("bad size \{size}: a number or default")
+        }
+        Some(@string.parse_double(size)) catch {
+          _ => raise UsageError("bad size \{size}: a number or default")
+        }
+      }
+      Some({
+        path,
+        op: Size(
+          sheet=flags.get("sheet"),
+          axis~,
+          at=first,
+          count=last - first + 1,
+          size~,
+        ),
+      })
+    }
+    "add-sheet" => {
+      guard rest is [path, sheet_name] else { raise bad() }
+      Some({
+        path,
+        op: Sheet(op=AddSheet, body=Add(name=sheet_name, base=None)),
+      })
+    }
+    "rename-sheet" => {
+      guard rest is [path, sheet, sheet_name] else { raise bad() }
+      Some({
+        path,
+        op: Sheet(
+          op=RenameSheet,
+          body=Rename(sheet~, name=sheet_name, base=None),
+        ),
+      })
+    }
+    "delete-sheet" => {
+      guard rest is [path, sheet] else { raise bad() }
+      Some({ path, op: Sheet(op=DeleteSheet, body=Delete(sheet~, base=None)), })
+    }
+    "merge" | "unmerge" => {
+      let (pos, flags) = parse_flags(rest, ["sheet"])
+      guard pos is [path, r] else { raise bad() }
+      // 番地は Excel と同じく小文字でも受ける
+      guard @core.Range::parse(r.to_upper()) is Some(range) else {
+        raise UsageError("not a range: " + r)
+      }
+      let op : @view.MergeOp = if name == "merge" { Merge } else { Unmerge }
+      Some({ path, op: Merge(sheet=flags.get("sheet"), op~, range~), })
     }
     "format" => {
       let (pos, flags) = parse_flags(
@@ -308,6 +402,30 @@ fn remote_request(
         base: None,
       }
       Ok((POST, "/api/set", Some(body.to_json())))
+    }
+    Size(sheet~, axis~, at~, count~, size~) => {
+      let name = match sheet_name(sheet) {
+        Ok(n) => n
+        Err(m) => return Err(m)
+      }
+      let body : @view.SizeBody = {
+        sheet: name,
+        axis,
+        at,
+        count,
+        size,
+        base: None,
+      }
+      Ok((POST, @view.size_path(axis), Some(body.to_json())))
+    }
+    Sheet(op~, body~) => Ok((POST, @view.sheet_path(op), Some(body.to_json())))
+    Merge(sheet~, op~, range~) => {
+      let name = match sheet_name(sheet) {
+        Ok(n) => n
+        Err(m) => return Err(m)
+      }
+      let body : @view.MergeBody = { sheet: name, range, base: None, }
+      Ok((POST, @view.merge_path(op), Some(body.to_json())))
     }
     Format(sheet~, range~, patch~) => {
       let name = match sheet_name(sheet) {

@@ -462,3 +462,14 @@ pub fn Comment::payload(
     "cells_truncated": Json::boolean(cells_truncated),
   }
 }
+
+///|
+/// sheet のシートに付いたコメントがあるか（保存するまでファイルに残す、範囲の消えたコメントも含む）。
+/// 大文字小文字を区別しない。シートの名前の変更と削除を断るのに使う。
+/// FIXME: コメントはディスクの xlsx のシートの名前で持つので、保存していない名前の変更と削除に合わせて付け替えられない。
+/// 付け替えるには、FilePlace と同じくディスクの名前と今の名前を分けて持つ
+pub fn Comments::on_sheet(self : Comments, sheet : String) -> Bool {
+  let lower = sheet.to_lower()
+  self.items.iter().any(c => c.sheet.to_lower() == lower) ||
+  self.gone.iter().any(c => c.sheet.to_lower() == lower)
+}

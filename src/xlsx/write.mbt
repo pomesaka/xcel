@@ -7,7 +7,10 @@
 /// - 共有の式の基準のセルの式が変わったら、その組のほかのセルを、それぞれのセルの式に展開して書く
 /// - 新しい文字は sharedStrings.xml の後ろに足し、新しい書式（cellXfs、fonts、fills、numFmts）は styles.xml の後ろに足す
 /// - セルを変えたら、calcChain.xml（と関係、[Content_Types].xml の項目）を消す。Excel は開いたときに作り直す
-/// - セルと足した書式のほか（シートの名前と数、行と列の情報、結合、条件付き書式、定義された名前、
+/// - 行の高さは `<row>` の ht と customHeight を、列の幅は `<cols>` の `<col>` の範囲と幅を書き直す（ほかの属性は元のまま）
+/// - 結合が変われば `<mergeCells>` を書き直す（無ければ CT_Worksheet の順の位置に足す）
+/// - シートの足し、名前の変更、削除は sheets.mbt が書く
+/// - セルと足した書式、行の高さ、列の幅、結合、シートの編集のほか（シートの表示、行と列のほかの情報、条件付き書式、定義された名前、
 ///   元の書式とフォントと塗りの書き換え）は書けないので、モデルで変わっていれば断る
 ///
 /// 元のセルを Book に写して持たず、保存のたびに全部のシートの部品を読み直す。写しはセルの数だけメモリを食い
@@ -21,16 +24,19 @@ pub fn Book::save(
   self : Book,
   full_calc_on_load~ : Bool = false,
 ) -> Bytes raise XlsxError {
-  let edits = self.workbook.line_edits()
-  let names = check_unwritable(self, edits)
+  let history = sheet_history(self)
+  let edits = history.lines
+  let names = check_unwritable(self, history)
   let archive = Overlay::new(self.zip)
   if !edits.is_empty() {
     check_outside_refs(archive, edits)
   }
+  check_renamed_refs(archive, self, history)
   let strings = StringTable::new(self.parts)
   let dynamic = DynamicPlan::new(self.parts.dynamic)
   let mut changed = false
-  if names != self.parts.defined_names {
+  // 当て直した名前の定義が開いたときと違えば書く
+  if names.map(p => p.1) != self.parts.defined_names {
     save_defined_names(
       archive,
       self.parts.workbook,
@@ -39,11 +45,25 @@ pub fn Book::save(
     )
     changed = true
   }
-  for i, p in self.parts.sheets {
-    guard p is Some(part) && self.workbook.sheet_at(i) is Some(cur) else {
-      continue
+  // シートの部品の足し外しは、シートごとの保存より先にする（足したシートの部品を save_sheet が読む）
+  let parts = if history.edited {
+    changed = true
+    save_sheet_list(archive, self, history)
+  } else {
+    self.parts.sheets
+  }
+  let replay : Replay = { lines: edits, renames: history.renames, }
+  for i, cur in self.workbook.sheets() {
+    guard parts.get(i) is Some(Some(part)) else { continue }
+    // 足したシートは空の部品と比べる。元のシートの行の編集とシートの編集を当てない（同じ名前の元のシートを消したか
+    // 名前を変えた後に足しても、その編集を拾わないため）
+    let (origin_name, replay) = match history.origins[i] {
+      Some(k) => (self.parts.sheet_names[k].0, replay)
+      None => (cur.name(), { lines: [], renames: [], })
     }
-    if save_sheet(archive, part, cur, self, strings, dynamic, edits) {
+    if save_sheet(
+        archive, part, cur, origin_name, self, strings, dynamic, replay,
+      ) {
       changed = true
     }
   }
@@ -51,7 +71,7 @@ pub fn Book::save(
   if strings.added.length() > 0 {
     save_shared_strings(archive, self.parts, strings)
   }
-  save_dynamic_meta(archive, self.parts.dynamic, dynamic)
+  save_dynamic_meta(archive, self.parts.workbook, self.parts.dynamic, dynamic)
   if changed {
     remove_calc_chain(archive, self.parts.workbook)
   }
@@ -65,29 +85,28 @@ pub fn Book::save(
 /// ブックの、シートの部品の外で書けない変更を断る。書くべき定義された名前（開いたときの名前に行の編集を当て直したもの）を返す。
 fn check_unwritable(
   book : Book,
-  edits : Array[(String, @core.LineEdit)],
-) -> Array[@core.DefinedName] raise XlsxError {
+  history : SheetHistory,
+) -> Array[(Int32, @core.DefinedName)] raise XlsxError {
   let wb = book.workbook
   let part = book.parts.workbook
-  guard wb.sheets().map(s => (s.name(), s.visibility())) ==
-    book.parts.sheet_names else {
+  // 名前はシートの編集で書くので、表示の状態だけを比べる（足したシートは見える）
+  let visibility = history.origins.map(o => {
+    match o {
+      Some(k) => book.parts.sheet_names[k].1
+      None => @core.SheetVisibility::Visible
+    }
+  })
+  // シートの名前は Workbook::apply_sheet_edit で変えたものだけを書ける
+  guard wb.sheets().map(s => s.name()) == history.names else {
     raise fail(
-      part, "adding, removing, renaming, hiding or showing sheets is not supported",
+      part, "adding, removing or renaming sheets without Workbook::apply_sheet_edit is not supported",
     )
   }
-  let mut names = book.parts.defined_names
-  let sheet_names = book.parts.sheet_names.map(p => p.0)
-  for e in edits {
-    names = model(
-      part,
-      @core.rewrite_defined_names(
-        names,
-        sheet_names,
-        @formula.line_edit_rewrite(e.0, e.1),
-      ),
-    )
+  guard wb.sheets().map(s => s.visibility()) == visibility else {
+    raise fail(part, "hiding or showing sheets is not supported")
   }
-  guard wb.defined_names() == names else {
+  let names = names_after(book, history)
+  guard wb.defined_names() == names.map(p => p.1) else {
     raise fail(part, "changing defined names is not supported")
   }
   let styles = wb.styles
@@ -116,15 +135,29 @@ fn check_unwritable(
 }
 
 ///|
+/// 行の情報から高さを除いたもの。高さだけを持つ行は入れない。
+fn rows_but_height(sheet : @core.Sheet) -> Array[(Int32, @core.RowInfo)] {
+  sheet
+  .rows_with_info()
+  .filter_map(p => {
+    let i = { ..p.1, height: None, }
+    if i.is_plain() {
+      None
+    } else {
+      Some((p.0, i))
+    }
+  })
+}
+
+///|
 /// シートの、セルの外のモデルが元と同じかを確かめる。違えば断る。
 fn check_sheet_unchanged(
   part : String,
   orig : @core.Sheet,
   cur : @core.Sheet,
 ) -> Unit raise XlsxError {
-  let same = orig.rows_with_info() == cur.rows_with_info() &&
-    orig.columns() == cur.columns() &&
-    orig.merges() == cur.merges() &&
+  // 行の高さ、列の情報、結合は書ける（sheet_data_edits、cols_rewrite、merges_rewrite）ので、ここでは比べない
+  let same = rows_but_height(orig) == rows_but_height(cur) &&
     orig.freeze() == cur.freeze() &&
     orig.auto_filter() == cur.auto_filter() &&
     orig.default_row_height() == cur.default_row_height() &&
@@ -133,25 +166,28 @@ fn check_sheet_unchanged(
     orig.validations() == cur.validations()
   guard same else {
     raise fail(
-      part, "only cell changes can be saved; rows, columns, merges, views and rules are not written",
+      part, "only cells, row heights, column widths and merges can be saved; other row and column information, views and rules are not written",
     )
   }
 }
 
 ///|
 /// 1 枚のシートを書き戻す。書き換えるものが無ければ部品に触れず false。
-/// 行の編集があれば、開いたときの部品に同じ編集を当て直してから比べる（rows.mbt）。
+/// 行の編集かシートの名前の変更か削除があれば、開いたときの部品に同じ編集を当て直してから比べる（lines.mbt）。
+/// origin_name は開いたときのシートの名前（足したシートは今の名前）。
 fn save_sheet(
   archive : Overlay,
   part : String,
   cur : @core.Sheet,
+  origin_name : String,
   book : Book,
   strings : StringTable,
   dynamic : DynamicPlan,
-  edits : Array[(String, @core.LineEdit)],
+  edits : Replay,
 ) -> Bool raise XlsxError {
   let layout = SheetLayout::new()
-  let orig = @core.Sheet::new(cur.name())
+  // 元の部品の式は開いたときのシートの名前で書かれているので、当て直しは開いたときの名前で行う
+  let orig = @core.Sheet::new(origin_name)
   let shared = read_sheet(
     archive,
     part,
@@ -161,7 +197,7 @@ fn save_sheet(
     book.parts.dynamic.cells,
     layout~,
   )
-  let moves = moves_of(edits, cur.name())
+  let moves = moves_of(edits.lines, origin_name)
   // 列を動かすか（どれかのセルの列が変わるか）は、編集を当て直す前のセルで決める
   let col_moves = cols_moving(orig, moves)
   // セルの差分の元。行の編集があれば、行だけを動かした写し（orig は下で編集を当て直すので、同じものを使わない）
@@ -189,15 +225,26 @@ fn save_sheet(
     )
   }
   check_sheet_unchanged(part, orig, cur)
+  if orig.columns() != cur.columns() {
+    cols_rewrite(part, layout, all, cur.columns())
+  }
+  if orig.merges() != cur.merges() {
+    merges_rewrite(part, layout, all, cur.merges())
+  }
   let removed = if moves.is_empty() { [] } else { move_layout(layout, moves) }
   layout.col_moves.append(col_moves)
   let plan = shared_plan(part, layout, shared, base, cur, moves)
   let cells = changed_cells(base, cur, plan)
-  // 行の情報が変わった行（挿入した行に上の行の書式を写したもの）
+  // 行の情報が変わった行（挿入した行に上の行の書式を写したもの、高さを替えた行）。情報が無くなった行も入れる
   let info_rows = cur
     .rows_with_info()
     .filter(p => base.row_info(p.0) != Some(p.1))
     .map(p => p.0)
+  for p in base.rows_with_info() {
+    if cur.row_info(p.0) is None {
+      info_rows.push(p.0)
+    }
+  }
   // 部品の中の行かセルの列が実際に動いたか（編集が全部の行と列より外なら動かない）
   let shifted = !removed.is_empty() ||
     layout.rows.iter().any(rs => rs.row != rs.from) ||
@@ -514,6 +561,11 @@ fn CellWriter::row(
   }
   if rs.row != rs.from {
     line_edits.push(("r", Some((rs.row + 1).to_string())))
+  }
+  let h = self.cur.custom_row_height(rs.row)
+  if h != self.orig.custom_row_height(rs.row) {
+    line_edits.push(("ht", h.map(number_text_plain)))
+    line_edits.push(("customHeight", h.map(_ => "1")))
   }
   let tag = if line_edits.is_empty() {
     tag
@@ -1409,4 +1461,146 @@ fn set_full_calc_on_load(
     }
   }
   put_text(archive, part, bom, apply_edits(src, [edit]))
+}
+
+///|
+/// CT_Worksheet で mergeCells より後に来る子。mergeCells が無いシートでは、この最初の子の前に足す。
+let after_merge_cells : Array[String] = [
+  "phoneticPr", "conditionalFormatting", "dataValidations", "hyperlinks", "printOptions",
+  "pageMargins", "pageSetup", "headerFooter", "rowBreaks", "colBreaks", "customProperties",
+  "cellWatches", "ignoredErrors", "smartTags", "drawing", "legacyDrawing", "legacyDrawingHF",
+  "drawingHF", "picture", "oleObjects", "controls", "webPublishItems", "tableParts",
+  "extLst",
+]
+
+///|
+/// `<mergeCells>` を今の結合の一覧で書き直す編集を all に入れる。行と列の編集で part_edits が書き直していれば、
+/// その編集を置き換える。元の開始タグの属性は残し、count だけを直す。結合が無くなれば要素を消す。
+fn merges_rewrite(
+  part : String,
+  layout : SheetLayout,
+  all : Array[(Int32, Int32, String)],
+  merges : Array[@core.Range],
+) -> Unit raise XlsxError {
+  let src = layout.src
+  let top = top_level(part, src)
+  let p = layout.prefix
+  match top.children.search_by(c => c.name == "mergeCells") {
+    Some(i) => {
+      let span = top.children[i].span
+      if all.search_by(e => e.0 == span.start && e.1 == span.end) is Some(j) {
+        all.remove(j) |> ignore
+      }
+      let tag = src.unsafe_substring(start=span.start, end=span.tag_end)
+      all.push((span.start, span.end, merge_cells_text(part, tag, merges, p)))
+    }
+    None => {
+      if merges.is_empty() {
+        return
+      }
+      let at = match
+        top.children.search_by(c => after_merge_cells.contains(c.name)) {
+        Some(k) => top.children[k].span.start
+        None =>
+          match top.children.last() {
+            Some(c) => c.span.end
+            None => raise fail(part, "no sheetData")
+          }
+      }
+      all.push((at, at, merge_cells_text(part, "<\{p}mergeCells>", merges, p)))
+    }
+  }
+}
+
+///|
+/// `<cols>` を、今の列の情報 cols に書き直す編集を all に入れる。行と列の編集で part_edits が `<cols>` を書き直していれば、
+/// その文字を元にする（all のその編集を置き換える）。
+/// 各 `<col>` は、元の `<col>` のうちその範囲の始まりを含むものを写し、範囲と幅だけを替える。元の `<col>` と幅のほか
+/// （隠す、書式、グループ）が違う範囲と、元の `<col>` の無い列で幅のほかを持つ範囲は書けないので断る。
+fn cols_rewrite(
+  part : String,
+  layout : SheetLayout,
+  all : Array[(Int32, Int32, String)],
+  cols : Array[@core.ColumnInfo],
+) -> Unit raise XlsxError {
+  let src = layout.src
+  let top = top_level(part, src)
+  let p = layout.prefix
+  // 元にする <cols> の文字と、置き換える位置
+  let (start, end, base) = match top.children.search_by(c => c.name == "cols") {
+    Some(i) => {
+      let span = top.children[i].span
+      let text = match
+        all.search_by(e => e.0 == span.start && e.1 == span.end) {
+        Some(j) => all.remove(j).2
+        None => src.unsafe_substring(start=span.start, end=span.end)
+      }
+      (span.start, span.end, text)
+    }
+    None => {
+      // CT_Worksheet で cols は sheetData の直前
+      guard top.children.search_by(c => c.name == "sheetData") is Some(i) else {
+        raise fail(part, "no sheetData")
+      }
+      let at = top.children[i].span.start
+      (at, at, "")
+    }
+  }
+  let sources = if base == "" {
+    []
+  } else {
+    element_of(part, base)
+    .elements()
+    .filter(c => local_name(c.name) == "col")
+    .collect()
+  }
+  let infos = sources.map(c => read_col(part, c))
+  let out = StringBuilder()
+  for c in cols {
+    let plain = { ..c, width: None, }
+    match infos.search_by(i => i.min <= c.min && c.min <= i.max) {
+      Some(k) => {
+        let src_info = infos[k]
+        guard { ..src_info, min: c.min, max: c.max, width: None, } == plain else {
+          raise fail(
+            part, "only column widths can be changed; hiding, styles and outline levels are not written",
+          )
+        }
+        let e = element_of(part, sources[k].to_string())
+        set_attr(part, e, "min", (c.min + 1).to_string())
+        set_attr(part, e, "max", (c.max + 1).to_string())
+        if c.width != src_info.width {
+          match c.width {
+            Some(w) => {
+              set_attr(part, e, "width", number_text_plain(w))
+              set_attr(part, e, "customWidth", "1")
+            }
+            // 書式のある列を既定の幅に戻すと、width の無い <col> になる。ECMA-376 の CT_Col で width は省ける属性。
+            // FIXME: Excel がこの <col> をシートの既定の幅で描くかは、実機で確かめていない
+            None => {
+              e.remove_attr("width") |> ignore
+              e.remove_attr("customWidth") |> ignore
+            }
+          }
+        }
+        out.write_string(e.to_string())
+      }
+      None => {
+        guard c.width is Some(w) && plain.is_plain() else {
+          raise fail(
+            part, "only column widths can be added to columns without information",
+          )
+        }
+        out.write_string(
+          "<\{p}col min=\"\{c.min + 1}\" max=\"\{c.max + 1}\" width=\"\{number_text_plain(w)}\" customWidth=\"1\"/>",
+        )
+      }
+    }
+  }
+  let text = if cols.is_empty() {
+    ""
+  } else {
+    "<\{p}cols>" + out.to_string() + "</\{p}cols>"
+  }
+  all.push((start, end, text))
 }

@@ -162,6 +162,18 @@ fn apply_set(
     if w.entry == before {
       continue
     }
+    // 結合の中の左上のほかのセルには、値も式も書かない（人に見えない値になる）。空にするのは受ける
+    if sheet.merge_at(w.at) is Some(m) &&
+      m.start != w.at &&
+      w.entry != Value(Empty) {
+      skipped.push({
+        "at": Json::string(w.at.to_a1()),
+        "why": "merged",
+        "now": before.to_json(),
+        "merge": Json::string(m.to_a1()),
+      })
+      continue
+    }
     // 配列数式の持ち主（左上）も書かない。Entry は配列の範囲を持てず、書くと普通の式に変わる（範囲の一部は calc が断る）
     if current is Some({ formula: Some({ kind: Array(_), .. }), .. }) {
       skipped.push({
@@ -354,7 +366,7 @@ fn changes_json(state : State, edits : Edits, clear : Bool) -> Json {
 }
 
 ///|
-/// GET /api/cell の中身。数式バーに出す文字。
+/// GET /api/cell の中身。数式バーに出す文字と、書式の帯に出すセルの書式（@view.cell_format）。
 fn cell_input_json(
   state : State,
   edits : Edits,
@@ -364,6 +376,8 @@ fn cell_input_json(
   {
     "at": Json::string(at.to_a1()),
     "input": Json::string(@view.input_text(state.book, sheet.get(at))),
+    // 画面の書式の帯が、打つ先のセルの今の書式として出す
+    "format": @view.cell_format(state.book, sheet.get(at), state.colors).to_json(),
     "version": Json::number(edits.version.to_double()),
   }
 }

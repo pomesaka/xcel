@@ -196,6 +196,7 @@ fn load_input(app : App) -> Unit {
   guard app.sheet is Some(sv) else { return }
   app.select_seq += 1
   app.input_ready = false
+  app.format_now = None
   if !app.editing {
     set_bar_text("")
   }
@@ -215,6 +216,10 @@ fn load_input(app : App) -> Unit {
       ""
     }
     app.input_ready = true
+    if status == 200 {
+      app.format_now = FormatState::of_reply(j)
+      render_format(app)
+    }
     if app.edit_when_ready {
       app.edit_when_ready = false
       set_input_text(app.input + input_text_now())
@@ -362,16 +367,29 @@ fn write_entry(
 }
 
 ///|
-/// POST /api/set を送り、書けた分を on_step に渡す。失敗したら on_fail を呼ぶ。失敗と、書かなかったセルは帯に出す。
-/// 送っている間は writing が正で、その間の元に戻すとやり直すは受けない（返事の前に戻すと、1 つ前の書き込みを戻すため）。
+/// POST /api/set を送る。send_step の書き込みの口。
 fn send_set(
   app : App,
   body : Json,
   on_step : (Step) -> Unit,
   on_fail : () -> Unit,
 ) -> Unit {
+  send_step(app, SetApi, body, on_step, on_fail)
+}
+
+///|
+/// 書き込みか書式の口（api）へ送り、変えた分を 1 歩にして on_step に渡す。失敗したら on_fail を呼ぶ。
+/// 失敗と、ほかで変わって変えなかったセルは帯に出す。
+/// 送っている間は writing が正で、その間の元に戻すとやり直すは受けない（返事の前に戻すと、1 つ前の 1 歩を戻すため）。
+fn send_step(
+  app : App,
+  api : Api,
+  body : Json,
+  on_step : (Step) -> Unit,
+  on_fail : () -> Unit,
+) -> Unit {
   app.writing += 1
-  post_json("/api/set", app.token, body.stringify(), fn(status, text) {
+  post_json(api.path(), app.token, body.stringify(), fn(status, text) {
     app.writing -= 1
     // 待たせていた元に戻すとやり直すを、この返事を列に積んだ後で 1 つずつ流す
     defer (if app.writing == 0 && !app.queued_reverts.is_empty() {
@@ -379,22 +397,23 @@ fn send_set(
     })
     let reply = @json.parse(text) catch { _ => Json::null() }
     if status != 200 {
-      app.edit_error = "書けなかった（\{status}）: " +
-        str(field(reply, "error")).unwrap_or(text) +
-        "。F2 で打った文字から直して、Enter で打ち直す"
+      app.edit_error = api.fail_text(
+        status,
+        str(field(reply, "error")).unwrap_or(text),
+      )
       show_errors(app)
       on_fail()
       return
     }
     note_version(app, reply)
-    if step_of_reply(reply) is Some(step) {
+    if step_of_reply(api, reply) is Some(step) {
       on_step(step)
     }
     let skipped = skipped_cells(reply)
     app.edit_error = if skipped.is_empty() {
       ""
     } else {
-      "ほかで変わったので、書かなかったセル: " +
+      "ほかで変わったので、変えなかったセル: " +
       skipped.join("、")
     }
     show_errors(app)
@@ -423,8 +442,9 @@ fn revert(app : App, undo : Bool) -> Unit {
   }
   let list = if undo { app.history.undo } else { app.history.redo }
   guard list.pop() is Some(step) else { return }
-  send_set(
+  send_step(
     app,
+    step.api(),
     revert_request(step, app.client),
     fn(back) {
       if undo {
@@ -447,11 +467,13 @@ fn on_key(
   from_bar : Bool,
 ) -> Bool {
   guard app.sheet is Some(sv) else { return false }
-  // 編集していない数式バーのキーはブラウザに任せる（Tab で格子へ出る。セルは動かさない）
-  if from_bar && !app.editing {
+  let action = key_action(key, shift, cmd, app.editing)
+  // 編集していない数式バーのキーはブラウザに任せる（Tab で格子へ出る。セルは動かさない）。
+  // ⌘B だけは、どこからでも書式を当てる
+  if from_bar && !app.editing && !(action is Bold) {
     return false
   }
-  match key_action(key, shift, cmd, app.editing) {
+  match action {
     Move(dr, dc) => {
       move_selection(app, dr, dc)
       true
@@ -487,6 +509,10 @@ fn on_key(
     }
     Redo => {
       revert(app, false)
+      true
+    }
+    Bold => {
+      format_selection(app, ToggleBold)
       true
     }
     FocusBand => {

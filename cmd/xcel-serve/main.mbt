@@ -210,6 +210,78 @@ async fn main {
         }
         send_json(conn, status, reply.stringify())
       }
+      (Post, "/api/sheets/add" | "/api/sheets/rename" | "/api/sheets/delete") => {
+        let body = @utf8.decode(conn.read_all()) catch {
+          _ => {
+            send_json(
+              conn, 400, "{\"error\": \"本文を UTF-8 で読めない\"}",
+            )
+            return
+          }
+        }
+        // 口はこの match で 3 つに絞っている
+        guard @view.sheet_route(path) is Some(op) else {
+          send_json(conn, 404, "{\"error\": \"無い\"}")
+          return
+        }
+        let (status, reply, changed) = handle_sheet(
+          state,
+          edits,
+          comments.comments,
+          op,
+          body,
+        )
+        // /api/set と同じく、先に流してから返事を書く。画面は /api/book（シートの並び）を取り直す
+        // FIXME: 画面（web/）は event: sheets をまだ聞いていない
+        if changed {
+          state.broadcast("event: sheets\ndata: " + reply.stringify() + "\n\n")
+        }
+        send_json(conn, status, reply.stringify())
+      }
+      (Post, "/api/merge" | "/api/unmerge") => {
+        let body = @utf8.decode(conn.read_all()) catch {
+          _ => {
+            send_json(
+              conn, 400, "{\"error\": \"本文を UTF-8 で読めない\"}",
+            )
+            return
+          }
+        }
+        // 口はこの match で 2 つに絞っている
+        guard @view.merge_route(path) is Some(op) else {
+          send_json(conn, 404, "{\"error\": \"無い\"}")
+          return
+        }
+        let (status, reply, changed) = handle_merge(state, edits, op, body)
+        // /api/set と同じく、先に流してから返事を書く
+        // FIXME: 画面（web/）は event: merge をまだ聞いていない。受けたら /api/sheet（merges）を取り直す
+        if changed {
+          state.broadcast(merge_event(reply, op))
+        }
+        send_json(conn, status, reply.stringify())
+      }
+      (Post, "/api/rows/height" | "/api/cols/width") => {
+        let body = @utf8.decode(conn.read_all()) catch {
+          _ => {
+            send_json(
+              conn, 400, "{\"error\": \"本文を UTF-8 で読めない\"}",
+            )
+            return
+          }
+        }
+        // 口はこの match で 2 つに絞っている
+        guard @view.size_route(path) is Some(axis) else {
+          send_json(conn, 404, "{\"error\": \"無い\"}")
+          return
+        }
+        let (status, reply, changed) = handle_size(state, edits, axis, body)
+        // /api/set と同じく、先に流してから返事を書く
+        // FIXME: 画面（web/）は event: size をまだ聞いていない。受けたら /api/sheet（行の高さと列の幅）を取り直す
+        if changed {
+          state.broadcast("event: size\ndata: " + reply.stringify() + "\n\n")
+        }
+        send_json(conn, status, reply.stringify())
+      }
       (Post, "/api/format") => {
         let body = @utf8.decode(conn.read_all()) catch {
           _ => {
@@ -221,7 +293,6 @@ async fn main {
         }
         let (status, reply, changed) = handle_format(state, edits, body)
         // /api/set と同じく、先に流してから返事を書く
-        // FIXME: 画面（web/）は event: format をまだ聞いていない。受けたら range（restore では formatted の番地）の塊を取り直す
         if changed {
           state.broadcast("event: format\ndata: " + reply.stringify() + "\n\n")
         }

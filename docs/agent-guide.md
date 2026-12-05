@@ -23,7 +23,7 @@
 | コマンド | 返すもの |
 |---|---|
 | `xcel sheets <book>` | シートの一覧の配列。`name`、`index`（0 から）、`used_range`（値か書式を持つセルを含む最小の範囲。無ければ`null`）、`kind`（`worksheet` `chart` `dialog` `macro`。知らない種類は関係の種類の名前）、`visibility`（`visible` `hidden` `very_hidden`）、固定があれば`freeze`（`{"rows": 1, "cols": 2}`）。`worksheet`でないシートはセルを読まず、空のシートとして返す |
-| `xcel read <book> [--sheet S] [--range A1:Z99] [--with-empty-formulas]` | `{"sheet": 名前, "cells": [...], "merged": ["A6:C6", ...]}`。`cells`は値か式を持つセルを行の順に並べ、書式だけのセルは出さない。式の結果が空の文字列のセルも、既定では出さない（補助の列の式が中身を埋もれさせるため）。`--with-empty-formulas`で出す。各セルは`ref`、`value`、`type`（`number` `text` `bool` `error`、式だけで値が無ければ`empty`で`value`は`null`）、`text`（表示の形式が読めなければ General で出し、理由を`text_error`に入れる）、日付なら`date`、式があれば`formula`（先頭の`=`は付けない。共有の式も各セルの式に展開する）。配列数式は、範囲の左上のセルが`formula`と`array`（範囲）を持つ。範囲へこぼれた式は、持ち主のセルが`formula`と`spill`（こぼした範囲）を持ち、範囲のほかのセルは値だけを持つ。xcel の保存は、範囲が 2 つ以上のセルか `#SPILL!` のこぼれる式に Excel の動的配列の印（`cm`）を付けるので、開き直してもこぼれる式のまま。ただし `metadata.xml` の無いブックでは印を書けず、開き直すと`array`（固定の配列数式）になり、範囲の中への書き込みは断られ、範囲も伸び縮みしない。結果が 1 つのセルのこぼれる式は、開き直すと普通の式になる。エラー値の`value`は`#N/A`などの文字。`merged`は範囲に掛かる結合 |
+| `xcel read <book> [--sheet S] [--range A1:Z99] [--with-empty-formulas]` | `{"sheet": 名前, "cells": [...], "merged": ["A6:C6", ...]}`。`cells`は値か式を持つセルを行の順に並べ、書式だけのセルは出さない。式の結果が空の文字列のセルも、既定では出さない（補助の列の式が中身を埋もれさせるため）。`--with-empty-formulas`で出す。各セルは`ref`、`value`、`type`（`number` `text` `bool` `error`、式だけで値が無ければ`empty`で`value`は`null`）、`text`（表示の形式が読めなければ General で出し、理由を`text_error`に入れる）、日付なら`date`、式があれば`formula`（先頭の`=`は付けない。共有の式も各セルの式に展開する）。配列数式は、範囲の左上のセルが`formula`と`array`（範囲）を持つ。範囲へこぼれた式は、持ち主のセルが`formula`と`spill`（こぼした範囲）を持ち、範囲のほかのセルは値だけを持つ。xcel の保存は、範囲が 2 つ以上のセルか `#SPILL!` のこぼれる式に Excel の動的配列の印（`cm`）を付けるので、開き直してもこぼれる式のまま。結果が 1 つのセルのこぼれる式は、開き直すと普通の式になる。エラー値の`value`は`#N/A`などの文字。`merged`は範囲に掛かる結合 |
 | `xcel table <book> [--sheet S] [--header-rows N\|N:M] [--range …] [--key 見出し]` | シートを見出し付きの表として読む。下の「表の読み方」を見る |
 | `xcel table <book> … --as xwb` | 同じ表を、xwb のボードに貼る表の要素で出す。下の「xwb のボードに貼る」を見る |
 | `xcel cf <book> [--sheet S] [--range …] [--header-row N] [--rule P] [--today yyyy-mm-dd]` | 条件付き書式を評価した塗り。下の「条件付き書式の塗り」を見る |
@@ -126,12 +126,19 @@ xcel table plan.xlsx --sheet WBS --header-rows 3 --range A3:F40 --as xwb \
 | `xcel set <book> [--sheet S] <A1> <入力>` | 1 つのセルに書き、再計算する。入力の読み方は下の表。返事は `{"version", "sheet", "written": [{"at", "before", "after", "style_before"?}], "skipped": [...], "cells": [{"at", "text"}], "circular": [{"sheet", "at"}]}`。`circular` はブック全体で今、循環参照になっている式（書いたセルと関係が無くても出す。無ければ `[]`）。`cells` は、書いたシートで書いたセルと再計算で変わったセルの表示の文字（別のシートで変わったセルは入らないので、要れば `read` で読む）。書けなかったセル（`skipped`）があれば終了コード 1 |
 | `xcel set <book> [--sheet S] --key 見出し=値 --column 見出し [--header-rows N\|N:M] <入力>` | キーの欄がその値の行の、`--column` の欄のセルに書く。見出しとキーの探し方は `xcel table --key` と同じ（見出しの全体か、一意な最下段の見出し。値は `table` が出す文字で比べる）。サーバーが書くときに番地を決めるので、読んだ後に人が行を足しても、書くときの行に当たる。当たる行が無いか 2 つ以上あるとき、欄が複数の列にまたがるときは断る。返事は番地で書いたときと同じで、書いた番地は `written[].at` にある |
 | `xcel format <book> [--sheet S] <範囲> [--num-fmt 書式] [--bold\|--no-bold] [--fill #RRGGBB\|none] [--align general\|left\|center\|right]` | 範囲（`B2:D4` か `B2`）の全部のセルの書式を変える。下の「書式を変える」を見る |
+| `xcel add-sheet <book> <名前>` | 空のシートを末尾に足す。下の「シートの足し、名前の変更、削除」を見る |
+| `xcel rename-sheet <book> <シート> <新しい名前>` | シートの名前を変え、ブック中の式と名前の定義のシートの名前も書き換える |
+| `xcel delete-sheet <book> <シート>` | シートを消す。ほかの式でこのシートを指す参照は `#REF!` になる |
+| `xcel merge <book> [--sheet S] <範囲>` | 範囲を結合する。下の「結合と解除」を見る |
+| `xcel unmerge <book> [--sheet S] <範囲>` | 範囲に掛かる結合を全部外す。下の「結合と解除」を見る |
+| `xcel row-height <book> [--sheet S] <行>[:<行>] <高さ\|default>` | 行の高さ（ポイント、0 より大きく 409 まで）を変える。`default` でシートの既定の高さに戻す。下の「行の高さと列の幅」を見る |
+| `xcel col-width <book> [--sheet S] <列>[:<列>] <幅\|default>` | 列の幅（文字の幅、0 より大きく 255 まで）を変える。`default` でシートの既定の幅に戻す。下の「行の高さと列の幅」を見る |
 | `xcel insert-rows <book> [--sheet S] <行> [<行の数>]` | `<行>`（1 から数える）の前に行を足す（行の数の既定は 1）。下の「行と列の挿入と削除」を見る |
 | `xcel delete-rows <book> [--sheet S] <行> [<行の数>]` | `<行>` から行を消す。下の「行と列の挿入と削除」を見る |
 | `xcel insert-cols <book> [--sheet S] <列> [<列の数>]` | `<列>`（`C` のような列の文字）の前に列を足す（列の数の既定は 1）。下の「行と列の挿入と削除」を見る |
 | `xcel delete-cols <book> [--sheet S] <列> [<列の数>]` | `<列>` から列を消す。下の「行と列の挿入と削除」を見る |
 | `xcel changes <book> [--clear]` | 人がブラウザで変えたセルの一覧。下の「人が画面で変えたこと」を見る |
-| `xcel save <book>` | サーバーの変更を、開いているファイルに上書きする。`{"saved": 絶対パス, "version", "full_calc_on_load": 真偽}` を返す。何度保存してもよく、版と人の変更の記録は変わらない。`--demo` のサーバーと、xcel で書けない変更（シートの名前、列の幅、結合など）があるブックは断る。行と列の挿入と削除は書ける |
+| `xcel save <book>` | サーバーの変更を、開いているファイルに上書きする。`{"saved": 絶対パス, "version", "full_calc_on_load": 真偽}` を返す。何度保存してもよく、版と人の変更の記録は変わらない。`--demo` のサーバーと、xcel で書けない変更（シートを隠す、列を隠すなど）があるブックは断る。行と列の挿入と削除は書ける |
 
 入力の読み方（画面のセルと数式バーに打ったときと同じ）。上から順に当てる。
 
@@ -148,7 +155,7 @@ xcel table plan.xlsx --sheet WBS --header-rows 3 --range A3:F40 --as xwb \
 
 `-` で始まる数は引数としてそのまま渡せる。`--` で始まる文字はフラグと読まれるので、`'--x` と書く。
 
-- `skipped` の `why`: `array` は配列数式のセル（範囲の一部も、持ち主の左上も書かない。持ち主を `owner` に書く）、`changed` は `expect`（画面の元に戻すが付ける）が今の中身と違った、`invalid` はブックのモデルが断ったか、本文の書式の番号（`num_fmt`、`style`）がブックに無い（理由を `message` に書く）
+- `skipped` の `why`: `array` は配列数式のセル（範囲の一部も、持ち主の左上も書かない。持ち主を `owner` に書く）、`changed` は `expect`（画面の元に戻すが付ける）が今の中身と違った、`merged` は結合の中の左上のほかのセル（値と式は書かず、空にするのは受ける。結合を `merge` に書く）、`invalid` はブックのモデルが断ったか、本文の書式の番号（`num_fmt`、`style`）がブックに無い（理由を `message` に書く）
 - 今と同じ中身を書いても、書かない（`written` にも `skipped` にも入らず、版も上がらない）
 - 1 つ以上書いた要求のたびに、ブックの版 `version` が 1 増える
 - サーバーが断った返事（シートが無い、式が読めない、保存できない）は、ほかのコマンドの誤りと同じく、終了コード 1 と標準エラーの `{"error"}`。`skipped` で終了コード 1 になるときは、返事を標準出力に出す
@@ -166,6 +173,45 @@ xcel table plan.xlsx --sheet WBS --header-rows 3 --range A3:F40 --as xwb \
 - 書式の変更は`xcel changes`（人の変更の記録）に入らない
 - styles.xml の無いブックは断る。保存は、足した書式、フォント、塗り、表示の形式を styles.xml の後ろに足し、元の項目は書き換えない。ブックに同じ中身の書式（前の保存で足したものも）があればそれを使うので、開き直して同じ書式を当てても styles.xml は増えない
 - HTTP の`POST /api/format`は、同じ本文（`{"sheet", "range", "num_fmt"?, "bold"?, "fill"?, "align"?, "base"?}`）を受ける。元に戻すは`{"sheet", "restore": [{"at", "style": style_before, "expect": style_after}]}`で、今の書式の番号が`expect`と違うセルは戻さず`skipped`（`{"at", "why": "changed", "now"}`）に入れる
+
+## シートの足し、名前の変更、削除
+
+`xcel add-sheet`、`xcel rename-sheet`、`xcel delete-sheet`はシートの並びを変える。値はブックの今の値を使い、ブックを計算し直さない。
+
+- 名前は 1〜31 文字で、`\ / ? * [ ] :`を含まず、`'`で始まらず終わらない。Excel が取っておく`History`と、ほかのシートと同じ名前（どちらも大文字小文字を区別しない）は断る。同じ綴りへの変更は何もせず、版も上げない
+- `rename-sheet`は、ブック中の式、条件付き書式と入力規則の式、定義された名前、ハイパーリンクの行き先のシートの名前を書き換える。参照の先は変わらないので計算し直さない。INDIRECT のように文字でシートを指す式は書き換えない
+- `delete-sheet`は、ほかの式でこのシートを指す参照を`#REF!`にし、その式と下流だけを計算し直す。このシートだけの名前の定義は消える。元に戻せない
+- 返事は`{"version", "op": "add"|"rename"|"delete", "sheet", "from"?: 変える前の名前, "sheets": [今のシートの名前], "changed": 値の変わったセルの数}`
+- 断るとき（終了コード 1）
+  - 見えるシートが無くなる削除
+  - コメントのあるシートの名前の変更と削除
+  - 保存で書き戻せない編集。グラフ、ピボット、表、シートの拡張がそのシートを指す名前の変更と削除と、コメント、表、図などを持つシートの削除（アンカーの無い空の図は一緒に消す）
+- シートの編集は`xcel changes`に入らない。消したシートの変更の記録は消え、名前を変えたシートの記録は新しい名前になる
+- HTTP は`POST /api/sheets/add`（`{"name"}`）、`/api/sheets/rename`（`{"sheet", "name"}`）、`/api/sheets/delete`（`{"sheet"}`）。どれも`"base"?`を受ける。SSE は`event: sheets`（data は返事と同じ）
+
+## 結合と解除
+
+`xcel merge`と`xcel unmerge`は結合だけを変え、値、式、書式は変えない。
+
+- `merge`は 2 セル以上の範囲を受ける。次のときは断り（終了コード 1）、`{"error", "blocking": [番地, ...]}`を返す。`blocking`は塞いでいるセルの先頭 20 個
+  - 左上のほかのセルに値か式がある。Excel は左上のほかの値を消して結合するが、xcel は消さずに断る。消すなら先に`xcel set`で空にする
+  - 配列数式かこぼれる式の範囲に掛かる。`blocking`は式の持ち主のセル
+  - 既にある結合と重なる（`blocking`は無い）。先に`unmerge`する
+- `merge`の返事は`{"version", "sheet", "merged": "B2:D4"}`
+- `unmerge`の返事は`{"version", "sheet", "removed": ["B2:D4", ...]}`。何も外れなければ版は上がらない
+- 結合した後は、結合の中の左上のほかのセルに`xcel set`で書けない（`skipped`の`why`が`merged`）
+- 結合の変更は`xcel changes`に入らない。保存は`<mergeCells>`だけを書き直す
+- HTTP は`POST /api/merge`と`POST /api/unmerge`（`{"sheet", "range", "base"?}`）。SSE は`event: merge`（返事に`"op": "merge"|"unmerge"`を足したもの）
+
+## 行の高さと列の幅
+
+`xcel row-height`と`xcel col-width`は、範囲の行か列の大きさだけを変え、隠す、書式、グループは残す。値と式は変えない。
+
+- 行は`3`か`3:8`（1 から数える）、列は`C`か`C:F`で渡す。1 回に 65,536 本まで。大きさは 10 進の数だけを受ける
+- 返事は `{"version", "sheet", "axis": "rows"|"cols", "at": 0 から数えた行か列, "count", "size", "before": [{"at", "count", "size"}]}`。`before`は変える前の大きさを、同じ大きさが続く範囲にまとめたもの（`null`は既定）。何も変わらなければ版は上がらない
+- 大きさの変更は`xcel changes`に入らない
+- 保存は、行の`ht`と`customHeight`、`<cols>`の`<col>`の範囲と`width`と`customWidth`だけを書き、ほかの属性は元のまま残す
+- HTTP は`POST /api/rows/height`（`{"sheet", "at", "count"?, "height": 数 | null, "base"?}`）と`POST /api/cols/width`（`"width"`）
 
 ## 行と列の挿入と削除
 

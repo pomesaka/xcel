@@ -542,14 +542,11 @@ test "書式付きの共有の文字は、同じ文字の新しいセルに使�
 ///|
 test "セルと足した書式のほかのモデルの変更は、保存で断る" {
   let cases : Array[(String, (@xlsx.Book) -> Unit raise)] = [
-    ("シートの名前", book => book.workbook.rename_sheet(0, "T").unwrap()),
-    ("シートの表示", book => sheet_of(book).set_visibility(Hidden)),
     (
-      "結合",
-      book => {
-        sheet_of(book).add_merge(@core.Range::parse("D1:E1").unwrap()).unwrap()
-      },
+      "記録の無いシートの名前",
+      book => book.workbook.rename_sheet(0, "T").unwrap(),
     ),
+    ("シートの表示", book => sheet_of(book).set_visibility(Hidden)),
     (
       "定義された名前",
       book => {
@@ -771,8 +768,22 @@ test "こぼれる式は動的配列の印（cm）を付けた配列数式で書
   let cases : Array[
     (String, String?, String?, String, @core.FormulaKind, @core.FormulaKind),
   ] = [
-    // FIXME の道: metadata.xml の無いブックには部品を足せないので、cm を付けず古い配列数式で書く
-    ("metadata.xml が無い", None, None, "", Array(r("J1:J2")), Normal),
+    (
+      "metadata.xml が無ければ部品ごと足す",
+      None,
+      Some(
+        "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n" +
+        "<metadata xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\" xmlns:xda=\"http://schemas.microsoft.com/office/spreadsheetml/2017/dynamicarray\">" +
+        "<metadataTypes count=\"1\">" +
+        dapr_type("") +
+        "</metadataTypes>" +
+        "<futureMetadata name=\"XLDAPR\" count=\"1\"><bk><extLst><ext uri=\"{bdbb8cdc-fa1e-496e-a857-3c3f30c029c3}\"><xda:dynamicArrayProperties fDynamic=\"1\" fCollapsed=\"0\"/></ext></extLst></bk></futureMetadata>" +
+        "<cellMetadata count=\"1\"><bk><rc t=\"1\" v=\"0\"/></bk></cellMetadata></metadata>",
+      ),
+      " cm=\"1\"",
+      Spill(r("J1:J2")),
+      Spill(r("K1")),
+    ),
     (
       "動的配列の印がある",
       Some(@testbook.dynamic_metadata),
@@ -906,6 +917,16 @@ test "こぼれる式は動的配列の印（cm）を付けた配列数式で書
       assert_true(xml.contains(w.0), msg=c.0 + ": " + w.1 + "\n" + xml)
     }
     assert_eq(after.get("xl/metadata.xml"), c.2, msg=c.0)
+    // 開き直したブックが印を読めるのは、関係があるため。種類の項目も Excel が部品を開くのに要る
+    assert_true(
+      after
+      .get("[Content_Types].xml")
+      .unwrap()
+      .contains(
+        "<Override PartName=\"/xl/metadata.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.sheetMetadata+xml\"/>",
+      ),
+      msg=c.0,
+    )
     let kind = (a1 : String) => {
       sheet_of(reopened).get(cell_ref(a1)).bind(c => c.formula).map(f => f.kind)
     }

@@ -46,6 +46,7 @@ pub fn Comments::add(Self, sheet~ : String, range~ : @core.Range, text~ : String
 pub fn Comments::edit_lines(Self, String, @core.LineEdit) -> Array[String]
 pub fn Comments::get(Self, String) -> Comment?
 pub fn Comments::new() -> Self
+pub fn Comments::on_sheet(Self, String) -> Bool
 pub fn Comments::parse(StringView) -> Self raise CommentError
 pub fn Comments::saved(Self, ArrayView[(String, @core.LineEdit)]) -> Unit
 pub fn Comments::say(Self, String, by~ : Author, text~ : String, at~ : String) -> Comment raise CommentError
