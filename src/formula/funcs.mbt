@@ -18,6 +18,28 @@ let implemented_functions : Array[String] = [
   "LET", "VSTACK", "HSTACK", "TAKE", "DROP", "CHOOSECOLS", "CHOOSEROWS", "TOCOL",
   "TOROW", "WRAPROWS", "WRAPCOLS", "EXPAND", "TEXTSPLIT", "TEXTBEFORE", "TEXTAFTER",
   "LAMBDA", "BYROW", "BYCOL", "MAP", "REDUCE", "SCAN", "MAKEARRAY",
+  // 統計（stats.mbt）
+   "VAR.S", "VAR", "VAR.P", "VARP", "STDEV.S", "STDEV", "STDEV.P", "STDEVP", "VARA",
+  "VARPA", "STDEVA", "STDEVPA", "AVERAGEA", "MAXA", "MINA", "MODE.SNGL", "MODE",
+  "MODE.MULT", "RANK", "RANK.AVG", "PERCENTILE.INC", "PERCENTILE", "PERCENTILE.EXC",
+  "QUARTILE.INC", "QUARTILE", "QUARTILE.EXC", "PERCENTRANK.INC", "PERCENTRANK", "PERCENTRANK.EXC",
+  "GEOMEAN", "HARMEAN", "DEVSQ", "AVEDEV", "TRIMMEAN", "STANDARDIZE", "KURT", "SKEW",
+  "SKEW.P", "CORREL", "PEARSON", "RSQ", "SLOPE", "INTERCEPT", "FORECAST.LINEAR",
+  "FORECAST", "STEYX", "COVARIANCE.P", "COVAR", "COVARIANCE.S", "FREQUENCY",
+  // 分布（distrib.mbt）
+   "NORM.DIST", "NORMDIST", "NORM.S.DIST", "NORMSDIST", "NORM.INV", "NORMINV", "NORM.S.INV",
+  "NORMSINV",
+  // 財務（finance.mbt）
+   "PMT", "FV", "PV", "NPER", "RATE", "IPMT", "PPMT", "CUMIPMT", "CUMPRINC", "NPV",
+  "IRR", "XNPV", "XIRR", "MIRR", "SLN", "SYD", "DDB", "DB", "EFFECT", "NOMINAL",
+  "PDURATION", "RRI", "ISPMT", "FVSCHEDULE",
+  // 数学と三角（mathfn.mbt）
+   "TRUNC", "SIGN", "PI", "EXP", "LN", "LOG10", "LOG", "SIN", "COS", "TAN", "ATAN",
+  "SINH", "COSH", "TANH", "ASINH", "ASIN", "ACOS", "ACOSH", "ATANH", "ATAN2", "COT",
+  "CSC", "SEC", "COTH", "CSCH", "SECH", "ACOT", "ACOTH", "DEGREES", "RADIANS", "EVEN",
+  "ODD", "FACT", "FACTDOUBLE", "COMBIN", "PERMUT", "COMBINA", "PERMUTATIONA", "GCD",
+  "LCM", "QUOTIENT", "SUMSQ", "SUMX2MY2", "SUMX2PY2", "SUMXMY2", "CEILING", "FLOOR",
+  "CEILING.PRECISE", "ISO.CEILING", "FLOOR.PRECISE",
 ]
 
 ///|
@@ -439,10 +461,29 @@ fn dispatch(name : String, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
     "LOOKUP" => fn_lookup(args, ctx)
     "INDIRECT" => fn_indirect(args, ctx)
     _ =>
-      abort(
-        "implemented_functions にあって dispatch に枝の無い関数: \{name}",
-      )
+      match dispatch_more(name, args, ctx) {
+        Some(v) => v
+        None =>
+          abort(
+            "implemented_functions にあって dispatch に枝の無い関数: \{name}",
+          )
+      }
   }
+}
+
+///|
+/// 分けたファイルの関数を順に引く。
+fn dispatch_more(
+  name : String,
+  args : Array[Expr],
+  ctx : Ctx,
+) -> Val? raise Fail {
+  for f in [dispatch_stats, dispatch_distrib, dispatch_finance, dispatch_math] {
+    if f(name, args, ctx) is Some(v) {
+      return Some(v)
+    }
+  }
+  None
 }
 
 ///|
