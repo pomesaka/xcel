@@ -6,8 +6,10 @@
 /// キーを押したときの動き。
 #derive(Eq, Debug)
 priv enum KeyAction {
-  /// 選んだセルを動かす（行, 列）。
+  /// 選んだセルを動かす（行, 列）。範囲は選んだセル 1 つに縮める。
   Move(Int32, Int32)
+  /// 範囲の起点を残して、選んだセルを動かす（Shift と矢印）。
+  Extend(Int32, Int32)
   /// 編集を確定して、選んだセルを動かす。
   Commit(Int32, Int32)
   /// 編集を取り消す（書かない）。
@@ -49,11 +51,12 @@ fn key_action(
       _ => Pass
     }
   }
+  let arrow = fn(dr, dc) { if shift { Extend(dr, dc) } else { Move(dr, dc) } }
   match key {
-    "ArrowUp" => Move(-1, 0)
-    "ArrowDown" => Move(1, 0)
-    "ArrowLeft" => Move(0, -1)
-    "ArrowRight" => Move(0, 1)
+    "ArrowUp" => arrow(-1, 0)
+    "ArrowDown" => arrow(1, 0)
+    "ArrowLeft" => arrow(0, -1)
+    "ArrowRight" => arrow(0, 1)
     "Enter" => Move(back, 0)
     "Tab" => Move(0, back)
     "F2" => Edit
@@ -216,5 +219,48 @@ fn skipped_cells(reply : Json) -> Array[String] {
         }
       })
     _ => []
+  }
+}
+
+///|
+/// 選んだ範囲（両端を含む行と列）。起点のセル (ar, ac) と選んだセル (r, c) を角にした長方形を、
+/// 一部でも重なる結合の全体が入るまで広げる（Excel と同じく、結合を途中で切る範囲は選べない）。
+fn selection_range(
+  merges : Array[Merge],
+  ar : Int32,
+  ac : Int32,
+  r : Int32,
+  c : Int32,
+) -> Merge {
+  let mut r0 = @cmp.minimum(ar, r)
+  let mut r1 = @cmp.maximum(ar, r)
+  let mut c0 = @cmp.minimum(ac, c)
+  let mut c1 = @cmp.maximum(ac, c)
+  let mut grew = true
+  while grew {
+    grew = false
+    for m in merges {
+      if m.r0 <= r1 && m.r1 >= r0 && m.c0 <= c1 && m.c1 >= c0 {
+        if m.r0 < r0 || m.r1 > r1 || m.c0 < c0 || m.c1 > c1 {
+          r0 = @cmp.minimum(r0, m.r0)
+          r1 = @cmp.maximum(r1, m.r1)
+          c0 = @cmp.minimum(c0, m.c0)
+          c1 = @cmp.maximum(c1, m.c1)
+          grew = true
+        }
+      }
+    }
+  }
+  { r0, c0, r1, c1, }
+}
+
+///|
+/// 範囲の番地（1 つのセルか 1 つの結合なら B3、ほかは B3:D5）。
+fn range_address(merges : Array[Merge], m : Merge) -> String {
+  let one = (m.r0 == m.r1 && m.c0 == m.c1) || merges.iter().any(x => x == m)
+  if one {
+    address(m.r0, m.c0)
+  } else {
+    address(m.r0, m.c0) + ":" + address(m.r1, m.c1)
   }
 }

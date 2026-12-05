@@ -13,7 +13,8 @@ priv struct CellData {
 }
 
 ///|
-/// 結合セルの範囲（両端を含む）。
+/// 結合セルの範囲（両端を含む）。選んだ範囲（selection_range）も同じ形で持つ。
+#derive(Eq, Debug)
 priv struct Merge {
   r0 : Int32
   c0 : Int32
@@ -65,8 +66,12 @@ priv struct App {
   /// 知っている中で最新のブックの版。書き込みに base として付ける。
   mut version : Int32
   /// 選んだセル。結合したセルでは左上。
+  /// 選んだセル（打つ先、数式バーの中身）。
   mut sel_r : Int32
   mut sel_c : Int32
+  /// 選んだ範囲の、選んだセルと向かい合う角。範囲が選んだセル 1 つなら選んだセルと同じ。
+  mut end_r : Int32
+  mut end_c : Int32
   /// セルか数式バーで編集している間。
   mut editing : Bool
   /// 数式バーに出している、選んだセルの中身（/api/cell の input）。
@@ -1031,6 +1036,8 @@ fn main {
     version: 0,
     sel_r: 0,
     sel_c: 0,
+    end_r: 0,
+    end_c: 0,
     editing: false,
     input: "",
     select_seq: 0,

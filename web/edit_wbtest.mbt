@@ -5,6 +5,11 @@ test "key_action: 編集していない間と、編集中のキー" {
     ("ArrowDown", false, false, false, Move(1, 0)),
     ("ArrowLeft", false, false, false, Move(0, -1)),
     ("ArrowRight", false, false, false, Move(0, 1)),
+    ("ArrowUp", true, false, false, Extend(-1, 0)),
+    ("ArrowDown", true, false, false, Extend(1, 0)),
+    ("ArrowLeft", true, false, false, Extend(0, -1)),
+    ("ArrowRight", true, false, false, Extend(0, 1)),
+    ("ArrowRight", true, false, true, Pass),
     ("Enter", false, false, false, Move(1, 0)),
     ("Enter", true, false, false, Move(-1, 0)),
     ("Tab", false, false, false, Move(0, 1)),
@@ -171,4 +176,29 @@ test "skipped_cells: 書かなかったセルの番地" {
   }
   assert_eq(skipped_cells(j), ["A1", "B2"])
   assert_eq(skipped_cells(Json::null()), [])
+}
+
+///|
+test "selection_range: 2 つの角の長方形を、重なる結合の全体まで広げる" {
+  // B2:C3 と E2:E5 が結合
+  let merges : Array[Merge] = [
+    { r0: 1, c0: 1, r1: 2, c1: 2, },
+    { r0: 1, c0: 4, r1: 4, c1: 4, },
+  ]
+  // (選んだセル, 動く角, 期待する範囲, 番地)
+  let cases : Array[((Int32, Int32), (Int32, Int32), Merge, String)] = [
+    ((0, 0), (0, 0), { r0: 0, c0: 0, r1: 0, c1: 0, }, "A1"),
+    ((3, 3), (0, 0), { r0: 0, c0: 0, r1: 3, c1: 3, }, "A1:D4"),
+    // 結合の一部に掛かると、結合の全体まで広げる
+    ((0, 0), (1, 1), { r0: 0, c0: 0, r1: 2, c1: 2, }, "A1:C3"),
+    // 広げた先で別の結合に掛かれば、それも入れる
+    ((2, 2), (2, 4), { r0: 1, c0: 1, r1: 4, c1: 4, }, "B2:E5"),
+    // 結合 1 つだけなら番地は左上
+    ((1, 1), (2, 2), { r0: 1, c0: 1, r1: 2, c1: 2, }, "B2"),
+  ]
+  for i, c in cases {
+    let m = selection_range(merges, c.0.0, c.0.1, c.1.0, c.1.1)
+    assert_eq(m, c.2, msg="case \{i}")
+    assert_eq(range_address(merges, m), c.3, msg="case \{i}")
+  }
 }

@@ -34,24 +34,68 @@ fn cell_rect(
 }
 
 ///|
-/// 選んだセルの枠を描き、editor をその上に置く。draw の最後に呼ぶ。
+/// 格子の左上からの、列 c の左端（行 r の上端）の位置。固定していない列（行）はスクロールした分だけずらす。
+fn col_x(sv : SheetView, c : Int32, scroll : Double) -> Double {
+  gutter_w + sv.cols.start(c) - (if c >= sv.freeze_cols { scroll } else { 0.0 })
+}
+
+///|
+fn row_y(sv : SheetView, r : Int32, scroll : Double) -> Double {
+  gutter_h + sv.rows.start(r) - (if r >= sv.freeze_rows { scroll } else { 0.0 })
+}
+
+///|
+/// 今の選んだ範囲。選んだセル（打つ先）と、範囲の動く角を角にする。
+fn App::range(self : App, sv : SheetView) -> Merge {
+  selection_range(sv.merges, self.sel_r, self.sel_c, self.end_r, self.end_c)
+}
+
+///|
+/// 選んだ範囲を薄く塗り（選んだセルは塗らない）、範囲と選んだセルの枠を描き、editor を選んだセルの上に置く。draw の最後に呼ぶ。
+/// FIXME: 固定した行か列をまたぐ範囲は、スクロールすると固定の側とずれた 1 つの長方形で描く
 fn draw_selection(app : App, sv : SheetView, vw : Double, vh : Double) -> Unit {
   let (x, y, w, h) = cell_rect(sv, app.sel_r, app.sel_c)
-  // スクロールする側のセルは、固定した行と列の下に隠れる所を描かない
+  let m = app.range(sv)
+  let pos = scroll_pos()
+  // スクロールする側の範囲は、固定した行と列の下に隠れる所を描かない
   let cx = gutter_w +
-    (if app.sel_c >= sv.freeze_cols {
-      sv.cols.start(sv.freeze_cols)
-    } else {
-      0.0
-    })
+    (if m.c0 >= sv.freeze_cols { sv.cols.start(sv.freeze_cols) } else { 0.0 })
   let cy = gutter_h +
-    (if app.sel_r >= sv.freeze_rows {
-      sv.rows.start(sv.freeze_rows)
-    } else {
-      0.0
-    })
+    (if m.r0 >= sv.freeze_rows { sv.rows.start(sv.freeze_rows) } else { 0.0 })
   clip_begin(app.ctx, cx, cy, vw - cx, vh - cy)
-  stroke_rect(app.ctx, x + 1.0, y + 1.0, w - 1.0, h - 1.0, selection_color, 2.0)
+  let rx = col_x(sv, m.c0, pos[0])
+  let ry = row_y(sv, m.r0, pos[1])
+  let rw = col_x(sv, m.c1 + 1, pos[0]) - rx
+  let rh = row_y(sv, m.r1 + 1, pos[1]) - ry
+  let single = rw <= w && rh <= h
+  if !single {
+    // 選んだセルの周りの 4 つの帯を塗る（選んだセルは白のまま、どこに打つかが分かる）
+    let ctx = app.ctx
+    fill_rect(ctx, rx, ry, rw, y - ry, range_fill)
+    fill_rect(ctx, rx, y + h, rw, ry + rh - y - h, range_fill)
+    fill_rect(ctx, rx, y, x - rx, h, range_fill)
+    fill_rect(ctx, x + w, y, rx + rw - x - w, h, range_fill)
+    stroke_rect(
+      ctx,
+      rx + 1.0,
+      ry + 1.0,
+      rw - 1.0,
+      rh - 1.0,
+      selection_color,
+      2.0,
+    )
+    stroke_rect(ctx, x + 0.5, y + 0.5, w - 1.0, h - 1.0, selection_color, 1.0)
+  } else {
+    stroke_rect(
+      app.ctx,
+      x + 1.0,
+      y + 1.0,
+      w - 1.0,
+      h - 1.0,
+      selection_color,
+      2.0,
+    )
+  }
   clip_end(app.ctx)
   place_editor(
     x,
@@ -62,6 +106,10 @@ fn draw_selection(app : App, sv : SheetView, vw : Double, vh : Double) -> Unit {
     "セル " + address(app.sel_r, app.sel_c),
   )
 }
+
+///|
+/// 選んだ範囲の塗り（selection_color を薄くしたもの）。
+let range_fill = "rgba(31, 122, 77, 0.12)"
 
 ///|
 let selection_color = "#1f7a4d"
@@ -76,6 +124,29 @@ fn select_cell(app : App, r : Int32, c : Int32) -> Unit {
   }
   app.sel_r = r
   app.sel_c = c
+  app.end_r = r
+  app.end_c = c
+  show_cell(app, sv, r, c)
+  set_address(address(r, c))
+  load_input(app)
+  schedule(app)
+}
+
+///|
+/// 選んだセルを残して、範囲の動く角を (r, c) にする（Shift と矢印、Shift を押しながら押す、ドラッグ）。
+/// Excel と同じく、打つ先と数式バーは選んだセルのまま。
+fn extend_selection(app : App, r : Int32, c : Int32) -> Unit {
+  guard app.sheet is Some(sv) else { return }
+  app.end_r = r
+  app.end_c = c
+  show_cell(app, sv, r, c)
+  set_address(range_address(sv.merges, app.range(sv)))
+  schedule(app)
+}
+
+///|
+/// セル (r, c) が見えるようにスクロールする。
+fn show_cell(app : App, sv : SheetView, r : Int32, c : Int32) -> Unit {
   let size = fit_canvas(app.ctx)
   let pos = scroll_pos()
   let nx = scroll_to_show(
@@ -95,9 +166,6 @@ fn select_cell(app : App, r : Int32, c : Int32) -> Unit {
   if nx != pos[0] || ny != pos[1] {
     set_scroll(nx, ny)
   }
-  set_address(address(r, c))
-  load_input(app)
-  schedule(app)
 }
 
 ///|
@@ -213,6 +281,43 @@ fn move_selection(app : App, dr : Int32, dc : Int32) -> Unit {
   )
   select_cell(app, r, c)
 }
+
+///|
+/// 選んだ範囲のセルを全部消す。1 つの書き込みにまとめるので、元に戻すも 1 回で全部戻る。
+/// 空のセルはサーバーが書かずに飛ばす。広すぎる範囲は送らず、帯に断りを出す。
+fn clear_range(app : App, sv : SheetView) -> Unit {
+  let m = app.range(sv)
+  let area = (m.r1 - m.r0 + 1).to_int64() * (m.c1 - m.c0 + 1).to_int64()
+  if area > clear_max.to_int64() {
+    app.load_error = "消せるのは \{clear_max} セルまで。範囲を狭めて消し直す"
+    show_errors(app)
+    return
+  }
+  let cells : Array[@view.CellWrite] = []
+  for r in m.r0..<=m.r1 {
+    for c in m.c0..<=m.c1 {
+      cells.push({
+        at: { row: r, col: c, },
+        entry: Value(Empty),
+        expect: None,
+        style: None,
+      })
+    }
+  }
+  let body : @view.SetBody = {
+    sheet: sv.name,
+    cells,
+    client: app.client,
+    base: Some(app.version),
+  }
+  send_set(app, body.to_json(), fn(step) { app.history.wrote(step) }, fn() {
+    ()
+  })
+}
+
+///|
+/// 一度に消せるセルの数。全部の行や列を選んで消すと、本文が何 MB にもなるため。
+let clear_max : Int32 = 10000
 
 ///|
 /// 1 つのセルを書く。
@@ -335,6 +440,19 @@ fn on_key(
       move_selection(app, dr, dc)
       true
     }
+    Extend(dr, dc) => {
+      let (r, c) = move_cell(
+        sv.rows,
+        sv.cols,
+        sv.merges,
+        app.end_r,
+        app.end_c,
+        dr,
+        dc,
+      )
+      extend_selection(app, r, c)
+      true
+    }
     Commit(dr, dc) => {
       commit(app, dr, dc)
       true
@@ -348,12 +466,7 @@ fn on_key(
       true
     }
     Clear => {
-      write_entry(
-        app,
-        sv.name,
-        @core.CellRef::{ row: app.sel_r, col: app.sel_c, },
-        { entry: Value(Empty), num_fmt: None, },
-      )
+      clear_range(app, sv)
       true
     }
     Undo => {
@@ -389,7 +502,8 @@ fn on_input(app : App, from_bar : Bool) -> Unit {
 
 ///|
 /// 格子を押した。編集中なら確定してから選ぶ。ダブルクリックは今の中身から編集を始める。
-fn on_pointer(app : App, x : Double, y : Double, dbl : Bool) -> Unit {
+/// kind は押し方。0 は押した、1 はダブルクリック、2 は Shift を押しながら押した、3 は押したまま動かした。
+fn on_pointer(app : App, x : Double, y : Double, kind : Int32) -> Unit {
   guard app.sheet is Some(sv) else { return }
   let pos = scroll_pos()
   match
@@ -398,8 +512,15 @@ fn on_pointer(app : App, x : Double, y : Double, dbl : Bool) -> Unit {
       hit_index(sv.cols, sv.freeze_cols, gutter_w, pos[0], x),
     ) {
     (Some(r), Some(c)) => {
-      if dbl {
+      if kind == 1 {
         start_edit(app, true)
+        return
+      }
+      // 範囲を広げる操作は、編集中なら受けない（打っている式に範囲を入れる操作は、まだ無い）
+      if kind == 2 || kind == 3 {
+        if !app.editing && (r != app.end_r || c != app.end_c) {
+          extend_selection(app, r, c)
+        }
         return
       }
       if app.editing {
