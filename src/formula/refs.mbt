@@ -169,10 +169,10 @@ fn area_bounds(area : AreaRef) -> (@core.CellRef, @core.CellRef) {
 }
 
 ///|
-/// 式が使う定義された名前（出た順、重複なし、書かれた綴りのまま）。
+/// 式が使う定義された名前（出た順、重複なし、書かれた綴りのまま）。LET が束縛した名前は入らない。
 pub fn Expr::defined_names(self : Expr) -> Array[String] {
   let out : Array[String] = []
-  self.each_node(e => if e is Name(n) && !out.contains(n) { out.push(n) })
+  self.each_free_name([], n => if !out.contains(n) { out.push(n) })
   out
 }
 

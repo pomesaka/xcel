@@ -245,3 +245,81 @@ test "こぼれた範囲の参照 A1# は、持ち主の今の範囲を参照と
     assert_eq(ev(c.0, env), c.1, msg=c.0)
   }
 }
+
+///|
+test "LET は名前に値を束縛して最後の式を評価し、定義された名前より優先する" {
+  let env = env_of([("A1", n(1.0)), ("A2", n(2.0)), ("A3", n(3.0))], names=[
+    ("x", "100"),
+    ("uses_x", "x+1"),
+  ])
+  let cases : Array[(String, @core.Value)] = [
+    // 根拠: LET の文書の例
+    ("LET(x,5,SUM(x,1))", n(6.0)),
+    ("LET(x,2,y,x*3,x+y)", n(8.0)),
+    ("LET(X,2,x*10)", n(20.0)),
+    ("_xlfn.LET(_xlpm.x,1,_xlpm.x+1)", n(2.0)),
+    // 範囲は参照のまま束縛する
+    ("LET(rng,A1:A3,ROWS(rng)*10+SUM(rng))", n(36.0)),
+    // 内側の LET が外側の名前を隠す
+    ("LET(a,1,LET(a,2,a)+a)", n(3.0)),
+    // 値の式からは、その組の名前でなく定義された名前が見える
+    ("LET(x,x+1,x)", n(101.0)),
+    // LET の外と、定義された名前の中からは見えない
+    ("LET(a,1,a)+x", n(101.0)),
+    ("LET(x,1,uses_x)", n(101.0)),
+    ("LET(a,1,b)", Error(Name)),
+    // 決まりに合わない LET
+    ("LET(a,1)", Error(Value)),
+    ("LET(a,1,b,2)", Error(Value)),
+    ("LET(A1,1,A1)", Error(Value)),
+    ("LET(c,1,c)", Error(Value)),
+    ("LET(1,1,2)", Error(Value)),
+    // 値のエラーはそのまま束縛する
+    ("LET(a,1/0,IFERROR(a,7))", n(7.0)),
+  ]
+  for c in cases {
+    assert_eq(ev(c.0, env), c.1, msg=c.0)
+  }
+}
+
+///|
+test "LET の文書の例 2: FILTER の結果を名前に束縛する" {
+  let rows : Array[(String, String, String, Double)] = [
+    ("Amy", "East", "Apple", 1.33),
+    ("Fred", "South", "Banana", 0.09),
+    ("Amy", "West", "Mango", 1.85),
+    ("Fred", "North", "", 0.82),
+    ("Fred", "West", "Banana", 1.25),
+    ("Amy", "East", "Apple", 0.72),
+    ("Fred", "North", "Mango", 0.54),
+  ]
+  let cells : Array[(String, @core.Value)] = []
+  for i, row in rows {
+    let r = (i + 2).to_string()
+    cells.push(("A" + r, t(row.0)))
+    cells.push(("B" + r, t(row.1)))
+    if row.2 != "" {
+      cells.push(("C" + r, t(row.2)))
+    }
+    cells.push(("D" + r, n(row.3)))
+  }
+  let env = env_of(cells)
+  let got = @formula.evaluate(
+    @formula.parse(
+      // 文書の式の最後は IF(ISBLANK(filteredRange),"-",filteredRange)。IS の関数が配列を要素ごとに見ないので
+      // （is_fn の FIXME）、束縛した値をそのまま返す形で確かめる
+      "LET(filterCriteria,\"Fred\", filteredRange, FILTER(A2:D8,A2:A8=filterCriteria), filteredRange)",
+    ),
+    env,
+    array=true,
+  )
+  assert_eq(
+    got,
+    Arr([
+      [t("Fred"), t("South"), t("Banana"), n(0.09)],
+      [t("Fred"), t("North"), Empty, n(0.82)],
+      [t("Fred"), t("West"), t("Banana"), n(1.25)],
+      [t("Fred"), t("North"), t("Mango"), n(0.54)],
+    ]),
+  )
+}

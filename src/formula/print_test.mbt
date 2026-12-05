@@ -92,3 +92,22 @@ test "読んで書いて読むと同じ式になる" {
     assert_eq(@formula.parse(e.to_formula()), e, msg=src)
   }
 }
+
+///|
+test "LET が束縛した名前には _xlpm. を付けて書き、ほかの名前はそのまま" {
+  let cases = [
+    ("LET(x,1,x+1)", "_xlfn.LET(_xlpm.x,1,_xlpm.x+1)"),
+    ("_xlfn.LET(_xlpm.x,1,_xlpm.x+1)", "_xlfn.LET(_xlpm.x,1,_xlpm.x+1)"),
+    ("LET(X,1,x+Rate)", "_xlfn.LET(_xlpm.X,1,_xlpm.x+Rate)"),
+    // 値の式からは、その組の名前は見えない
+    ("LET(x,x,x)", "_xlfn.LET(_xlpm.x,x,_xlpm.x)"),
+    (
+      "LET(x,1,y,x*2,LET(z,y,x+z))", "_xlfn.LET(_xlpm.x,1,_xlpm.y,_xlpm.x*2,_xlfn.LET(_xlpm.z,_xlpm.y,_xlpm.x+_xlpm.z))",
+    ),
+    // LET の外の同じ綴りは束縛されていない
+    ("LET(x,1,x)+x", "_xlfn.LET(_xlpm.x,1,_xlpm.x)+x"),
+  ]
+  for c in cases {
+    assert_eq(@formula.parse(c.0).to_formula(), c.1, msg=c.0)
+  }
+}

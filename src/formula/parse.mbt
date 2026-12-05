@@ -11,7 +11,7 @@ pub(all) suberror ParseError {
 let xlfn_functions : Array[String] = [
   "TEXTJOIN", "CONCAT", "IFS", "IFNA", "SWITCH", "MAXIFS", "MINIFS", "XLOOKUP", "XMATCH",
   "DAYS", "ISOWEEKNUM", "AGGREGATE", "NETWORKDAYS.INTL", "WORKDAY.INTL", "STDEV.S",
-  "STDEV.P", "VAR.S", "VAR.P", "ANCHORARRAY",
+  "STDEV.P", "VAR.S", "VAR.P", "ANCHORARRAY", "LET",
 ]
 
 ///|
@@ -595,7 +595,11 @@ fn Parser::word(self : Parser) -> Expr raise ParseError {
     self.pos = start
     self.fail("参照が読めない")
   }
-  Name(w)
+  // LET が束縛した名前は、xlsx では `_xlpm.` を付けて書かれる。外して持ち、印字で付け直す
+  match w.to_lower().strip_prefix("_xlpm.") {
+    Some(_) => Name(String::from_array(w.to_array()[6:]))
+    None => Name(w)
+  }
 }
 
 ///|

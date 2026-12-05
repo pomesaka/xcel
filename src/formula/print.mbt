@@ -6,7 +6,7 @@
 /// 変えていない式は xlsx の `<f>` の文字列のまま書き戻し、これは新しく書いた式とずらした式にだけ使う。
 pub fn Expr::to_formula(self : Expr) -> String {
   let buf = StringBuilder()
-  write_expr(buf, self, 0)
+  write_expr(buf, self, 0, [])
   buf.to_string()
 }
 
@@ -54,7 +54,13 @@ fn expr_prec(e : Expr) -> Int32 {
 
 ///|
 /// min_prec より弱い式は括弧で囲む。
-fn write_expr(buf : StringBuilder, e : Expr, min_prec : Int32) -> Unit {
+/// scope は、囲む LET が束縛した名前（小文字）。束縛した名前には xlsx の `_xlpm.` を付ける。
+fn write_expr(
+  buf : StringBuilder,
+  e : Expr,
+  min_prec : Int32,
+  scope : Array[String],
+) -> Unit {
   let wrap = expr_prec(e) < min_prec
   if wrap {
     buf.write_char('(')
@@ -92,21 +98,26 @@ fn write_expr(buf : StringBuilder, e : Expr, min_prec : Int32) -> Unit {
         }
       }
     }
-    Name(n) => buf.write_string(n)
+    Name(n) => {
+      if scope.contains(n.to_lower()) {
+        buf.write_string("_xlpm.")
+      }
+      buf.write_string(n)
+    }
     Unary(op, x) => {
       buf.write_char(if op is Neg { '-' } else { '+' })
-      write_expr(buf, x, 6)
+      write_expr(buf, x, 6, scope)
     }
     Percent(x) => {
-      write_expr(buf, x, 7)
+      write_expr(buf, x, 7, scope)
       buf.write_char('%')
     }
     Binary(op, l, r) => {
       let p = binary_prec(op)
       // 左から結合するので、右に同じ強さの式が来たら括弧が要る
-      write_expr(buf, l, p)
+      write_expr(buf, l, p, scope)
       buf.write_string(binary_symbol(op))
-      write_expr(buf, r, p + 1)
+      write_expr(buf, r, p + 1, scope)
     }
     Call(name, args) => {
       if xlfn_functions.contains(name) {
@@ -118,7 +129,12 @@ fn write_expr(buf : StringBuilder, e : Expr, min_prec : Int32) -> Unit {
         if i > 0 {
           buf.write_char(',')
         }
-        write_expr(buf, a, 0)
+        if binds_name(name, args, i) && a is Name(n) {
+          buf.write_string("_xlpm.")
+          buf.write_string(n)
+        } else {
+          write_expr(buf, a, 0, scope_at(name, args, i, scope))
+        }
       }
       buf.write_char(')')
     }
@@ -139,7 +155,7 @@ fn write_expr(buf : StringBuilder, e : Expr, min_prec : Int32) -> Unit {
     }
     Paren(x) => {
       buf.write_char('(')
-      write_expr(buf, x, 0)
+      write_expr(buf, x, 0, scope)
       buf.write_char(')')
     }
     Missing => ()
@@ -240,8 +256,8 @@ fn write_line(buf : StringBuilder, l : LineRef, is_col : Bool) -> Unit {
 fn write_value(buf : StringBuilder, v : @core.Value) -> Unit {
   match v {
     Number(n) => buf.write_string(number_literal(n))
-    Text(s) => write_expr(buf, Text(s), 0)
-    Bool(b) => write_expr(buf, Bool(b), 0)
+    Text(s) => write_expr(buf, Text(s), 0, [])
+    Bool(b) => write_expr(buf, Bool(b), 0, [])
     Error(e) => buf.write_string(e.to_excel())
     Empty => ()
   }

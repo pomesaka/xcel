@@ -66,12 +66,15 @@ priv struct Ctx {
   /// 式の相対参照をずらす行と列の数（Expr::shift と同じずらし方）。名前の中の参照はずらさない
   drow : Int32
   dcol : Int32
+  /// 囲む LET が束縛した名前（小文字）と値。後ろのほうが内側で、同じ名前なら後ろを使う。
+  /// 定義された名前の中へ入るときは空にする（名前の式からは、使う側の LET の名前は見えない）
+  locals : Array[(String, Val)]
 }
 
 ///|
 /// 式を評価する。array は xlsx の `t="array"` の式（配列数式）で true にする。
 pub fn evaluate(expr : Expr, env : Env, array~ : Bool = false) -> Val {
-  eval(expr, { env, array, depth: 0, drow: 0, dcol: 0, })
+  eval(expr, { env, array, depth: 0, drow: 0, dcol: 0, locals: [], })
 }
 
 ///|
@@ -84,7 +87,14 @@ pub fn eval_value(
   env : Env,
   shift~ : (Int32, Int32) = (0, 0),
 ) -> @core.Value {
-  let ctx = { env, array: false, depth: 0, drow: shift.0, dcol: shift.1, }
+  let ctx = {
+    env,
+    array: false,
+    depth: 0,
+    drow: shift.0,
+    dcol: shift.1,
+    locals: [],
+  }
   let v = scalar(eval(expr, ctx), ctx) catch { Fail(e) => Error(e) }
   match v {
     Empty => Number(0.0)
@@ -114,12 +124,16 @@ fn eval(e : Expr, ctx : Ctx) -> Val {
         }
         None => Scalar(Error(Ref))
       }
-    Name(n) =>
+    Name(n) => {
+      if bound_value(ctx, n) is Some(v) {
+        return v
+      }
       match (ctx.env.defined_name)(n) {
         Some(x) if ctx.depth < 32 =>
-          eval(x, { ..ctx, depth: ctx.depth + 1, drow: 0, dcol: 0, })
+          eval(x, { ..ctx, depth: ctx.depth + 1, drow: 0, dcol: 0, locals: [], })
         _ => Scalar(Error(Name))
       }
+    }
     Unary(Plus, x) => eval(x, ctx)
     Unary(Neg, x) => lift1(eval(x, ctx), ctx, v => Number(-to_number(v, ctx)))
     Percent(x) =>
@@ -145,6 +159,21 @@ fn eval(e : Expr, ctx : Ctx) -> Val {
     ArrayConst(rows) => Arr(rows)
     Call(name, args) => call(name, args, ctx)
   }
+}
+
+///|
+/// 囲む LET が束縛した名前の値。
+fn bound_value(ctx : Ctx, name : String) -> Val? {
+  if ctx.locals.is_empty() {
+    return None
+  }
+  let lower = name.to_lower()
+  for i = ctx.locals.length() - 1; i >= 0; i = i - 1 {
+    if ctx.locals[i].0 == lower {
+      return Some(ctx.locals[i].1)
+    }
+  }
+  None
 }
 
 ///|
