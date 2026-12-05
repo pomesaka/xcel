@@ -621,7 +621,7 @@ fn CellWriter::cell(
     Number(x) => (None, Some(number_text(self.part, at, x)))
     Bool(b) => (Some("b"), Some(if b { "1" } else { "0" }))
     // #SPILL! と #CALC! は、Excel はリッチな値（vm と rdrichvalue.xml）で持ち、<v> には #VALUE! を書くとされる
-    // （第三者の実装の記述。Excel で確かめていない）。リッチな値を書かないので、古いエラーの #VALUE! だけを書く
+    // （IronCalc の PR #1797 https://github.com/ironcalc/IronCalc/pull/1797 の記述。Excel で確かめていない）。リッチな値を書かないので、古いエラーの #VALUE! だけを書く
     // FIXME: vm とリッチな値の部品を書けば、Excel でも #SPILL! と #CALC! に見える
     Error(Spill | Calc) => (Some("e"), Some(@core.ErrorValue::Value.to_excel()))
     Error(e) => (Some("e"), Some(e.to_excel()))

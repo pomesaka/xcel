@@ -129,6 +129,8 @@ test "こぼれたセルに書いても断らず、持ち主は #SPILL!。空に
       true,
       msg=c.1,
     )
+    // 持ち主のセルの範囲も、持ち主だけに縮む（保存と read が古い範囲を出さない）
+    assert_eq(spill_range(book, "C1"), "C1", msg=c.1)
     check_values(
       book,
       [("C1", Error(Spill)), ("C2", n(7.0)), ("C3", Empty), ("D1", n(100.0))],
@@ -370,4 +372,37 @@ test "行と列の編集: 範囲の外ならずらし、範囲の中なら計算
     }
     check_values(book, want, label)
   }
+}
+
+///|
+test "行の編集で作り直した後も、塞いでいたセルを空ければこぼし直す" {
+  let book = book_of([("C3", V(n(9.0)))])
+  let calc = @calc.Calc::new(book, today=0)
+  set_spill(calc, "C1", "SEQUENCE(3)") |> ignore
+  assert_eq(value(book, "C1"), Error(Spill))
+  calc.edit_lines("Sheet1", Insert(axis=Rows, at=9, count=1)).unwrap() |> ignore
+  set_value(calc, "C3", Empty) |> ignore
+  assert_eq(spill_range(book, "C1"), "C1:C3")
+  assert_eq(value(book, "C3"), n(3.0))
+}
+
+///|
+test "持ち主を同じ結果の式で置き換えても、こぼれたセルは changed に入らない" {
+  let book = book_of([])
+  let calc = @calc.Calc::new(book, today=0)
+  set_spill(calc, "C1", "SEQUENCE(3)") |> ignore
+  // 持ち主は、普通の式を書いたときと同じく入る
+  let r = set_spill(calc, "C1", "SEQUENCE(3,1,1,1)")
+  assert_eq(r.changed, keys(["C1"]))
+  // 小さくすれば、空にしたセルが入る
+  let r = set_spill(calc, "C1", "SEQUENCE(2)")
+  assert_eq(r.changed, keys(["C1", "C3"]))
+}
+
+///|
+test "持ち主が自分のこぼす範囲を読む式は、循環参照として知らせる" {
+  let book = book_of([])
+  let calc = @calc.Calc::new(book, today=0)
+  let r = set_spill(calc, "L1", "SEQUENCE(L2+2)")
+  assert_true(r.circular.contains(key("L1")), msg="\{r.circular.length()}")
 }

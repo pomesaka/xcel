@@ -140,7 +140,12 @@ fn apply_set(
   let touched : @hashset.HashSet[@core.CellRef] = @hashset.new()
   for w in req.cells {
     let current = sheet.get(w.at)
-    let before = @view.entry_of_cell(current)
+    // こぼれる式がこぼした値のセルは、書く前を空とする。元に戻すで値を書き戻すと、範囲を塞ぐため
+    let before = if state.calc.is_spilled(name, w.at) {
+      @view.Entry::Value(Empty)
+    } else {
+      @view.entry_of_cell(current)
+    }
     if w.expect is Some(e) && e != before {
       skipped.push({
         "at": Json::string(w.at.to_a1()),
