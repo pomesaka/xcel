@@ -209,7 +209,7 @@ test "規則を priority の順に当て、書式を重ねる" {
     let (cfs, want_matched, want_fill, want_bold) = case
     let s = @core.Sheet::new("S")
     for cf in cfs {
-      s.conditional_formats.push(cf)
+      add_cf(s, cf)
     }
     let out = @core.CfPlan::new(s).evaluate(s, dxfs, cref("B2"), fake([]))
     assert_eq(out.matched, want_matched)
@@ -222,7 +222,7 @@ test "規則を priority の順に当て、書式を重ねる" {
 ///|
 test "評価できなかった規則を当たらなかった規則と分ける" {
   let s = @core.Sheet::new("S")
-  s.conditional_formats.push({
+  add_cf(s, {
     ranges: [rng("A1:C3")],
     rules: [
       rule(Expression("X"), 1, Some(0)),
@@ -244,7 +244,7 @@ test "評価できなかった規則を当たらなかった規則と分ける" 
 ///|
 test "式は規則の範囲の左上を基準にして評価する" {
   let s = @core.Sheet::new("S")
-  s.conditional_formats.push({
+  add_cf(s, {
     ranges: [rng("C3:D4"), rng("F1")],
     rules: [rule(Expression("TRUE"), 1, Some(0))],
   })
@@ -282,10 +282,7 @@ test "cellIs でセルの値を比べる" {
     let (v, cmp, want) = case
     let s = @core.Sheet::new("S")
     let _ = s.set(cref("A1"), @core.Cell::of_value(v))
-    s.conditional_formats.push({
-      ranges: [rng("A1")],
-      rules: [rule(CellIs(cmp), 1, Some(0))],
-    })
+    add_cf(s, { ranges: [rng("A1")], rules: [rule(CellIs(cmp), 1, Some(0))], })
     let out = @core.CfPlan::new(s).evaluate(s, dxfs, cref("A1"), fake([]))
     assert_eq((v, cmp, out.matched.length() == 1), (v, cmp, want))
   }
@@ -295,14 +292,14 @@ test "cellIs でセルの値を比べる" {
 test "塗りを行ごとの棒にまとめる" {
   let s = @core.Sheet::new("S")
   // B〜D 列（基準 B からのずれ 0〜2）は赤、E〜F 列は緑、G 列は塗らない。行 2 は規則の外。
-  s.conditional_formats.push({
+  add_cf(s, {
     ranges: [rng("B1:F1"), rng("B3:F3")],
     rules: [
       rule(Expression("dx<3"), 1, Some(0), stop=true),
       rule(Expression("dx>=3"), 2, Some(1)),
     ],
   })
-  s.conditional_formats.push({
+  add_cf(s, {
     ranges: [rng("H1")],
     rules: [rule(Unsupported("iconSet"), 3, None)],
   })
@@ -338,7 +335,7 @@ test "塗りを行ごとの棒にまとめる" {
 ///|
 test "棒が範囲の右端まで続く" {
   let s = @core.Sheet::new("S")
-  s.conditional_formats.push({
+  add_cf(s, {
     ranges: [rng("A1:C1")],
     rules: [rule(Expression("TRUE"), 1, Some(0))],
   })
@@ -360,4 +357,9 @@ fn styles_with_dxfs() -> @core.StyleTable {
   let st = @core.StyleTable::new()
   st.dxfs.append(dxfs)
   st
+}
+
+///|
+fn add_cf(s : @core.Sheet, cf : @core.ConditionalFormat) -> Unit {
+  s.add_conditional_format(cf).unwrap()
 }

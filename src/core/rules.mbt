@@ -45,7 +45,7 @@ pub(all) struct CfRule {
 /// 1 つの `<conditionalFormatting>`。同じ範囲に当てる規則の並び。
 #derive(Eq, Debug)
 pub(all) struct ConditionalFormat {
-  /// sqref。空白で区切られた範囲を順に持つ。空にしない。
+  /// sqref。空白で区切られた範囲を順に持つ。空にしない（Sheet::add_conditional_format が断る）。
   ranges : Array[Range]
   rules : Array[CfRule]
 }
@@ -93,6 +93,10 @@ pub(all) struct DataValidation {
   /// 選択肢のドロップダウンを出すか。xlsx の showDropDown は「出さない」の意味なので、読む側で反転する。
   show_dropdown : Bool
   error_style : ErrorStyle
+  /// 入力のときにメッセージを出すか（showInputMessage）。文があっても出さない設定がある。
+  show_prompt : Bool
+  /// 規則に合わない値を断るときにメッセージを出すか（showErrorMessage）。
+  show_error : Bool
   prompt : ValidationMessage?
   error : ValidationMessage?
 }

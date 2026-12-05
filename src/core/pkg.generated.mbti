@@ -152,16 +152,8 @@ pub(all) struct ColumnInfo {
   width : Double?
   hidden : Bool
   style : Int32?
-}
-
-#derive(Eq, @debug.Debug)
-pub(all) enum CompareOp {
-  Lt
-  Le
-  Gt
-  Ge
-  Eq
-  Ne
+  outline_level : Int32
+  collapsed : Bool
 }
 
 #derive(Eq, @debug.Debug)
@@ -190,6 +182,8 @@ pub(all) struct DataValidation {
   allow_blank : Bool
   show_dropdown : Bool
   error_style : ErrorStyle
+  show_prompt : Bool
+  show_error : Bool
   prompt : ValidationMessage?
   error : ValidationMessage?
 }
@@ -281,7 +275,7 @@ pub(all) struct Freeze {
   cols : Int32
 }
 
-pub(all) struct Locale {
+pub struct Locale {
   month_names : Array[String]
   month_abbrs : Array[String]
   day_names : Array[String]
@@ -300,14 +294,16 @@ pub(all) enum ModelError {
   OverlappingColumns(Int32, Int32)
   InvalidSheetName(String)
   DuplicateSheetName(String)
+  DuplicateDefinedName(String)
+  EmptyRanges
 }
 
 pub struct NumFmt {
   // private fields
 }
 pub fn NumFmt::format(Self, Value, locale? : Locale) -> Display
-pub fn NumFmt::is_date(Self) -> Bool
 pub fn NumFmt::parse(String) -> Result[Self, NumFmtError]
+pub fn NumFmt::temporal(Self) -> TemporalKind?
 
 #derive(Eq, @debug.Debug)
 pub(all) enum NumFmtError {
@@ -329,27 +325,24 @@ pub(all) struct RowInfo {
   height : Double?
   hidden : Bool
   style : Int32?
-}
-
-#derive(Eq, @debug.Debug)
-pub(all) struct SectionCondition {
-  op : CompareOp
-  value : Double
+  outline_level : Int32
+  collapsed : Bool
 }
 
 pub struct Sheet {
-  conditional_formats : Array[ConditionalFormat]
-  validations : Array[DataValidation]
   // private fields
 }
 pub fn Sheet::add_columns(Self, ColumnInfo) -> Result[Unit, ModelError]
+pub fn Sheet::add_conditional_format(Self, ConditionalFormat) -> Result[Unit, ModelError]
 pub fn Sheet::add_merge(Self, Range) -> Result[Unit, ModelError]
+pub fn Sheet::add_validation(Self, DataValidation) -> Result[Unit, ModelError]
 pub fn Sheet::auto_filter(Self) -> AutoFilter?
 pub fn Sheet::cell_count(Self) -> Int32
 pub fn Sheet::cells(Self) -> Iter[(CellRef, Cell)]
 pub fn Sheet::column_info(Self, Int32) -> ColumnInfo?
 pub fn Sheet::column_width(Self, Int32) -> Double?
 pub fn Sheet::columns(Self) -> Array[ColumnInfo]
+pub fn Sheet::conditional_formats(Self) -> Array[ConditionalFormat]
 pub fn Sheet::default_col_width(Self) -> Double?
 pub fn Sheet::default_row_height(Self) -> Double
 pub fn Sheet::freeze(Self) -> Freeze?
@@ -372,6 +365,7 @@ pub fn Sheet::set_freeze(Self, Freeze?) -> Result[Unit, ModelError]
 pub fn Sheet::set_row_info(Self, Int32, RowInfo?) -> Result[Unit, ModelError]
 pub fn Sheet::set_visibility(Self, SheetVisibility) -> Unit
 pub fn Sheet::used_range(Self) -> Range?
+pub fn Sheet::validations(Self) -> Array[DataValidation]
 pub fn Sheet::visibility(Self) -> SheetVisibility
 
 #derive(Eq, @debug.Debug)
@@ -389,10 +383,19 @@ pub struct StyleTable {
   // private fields
 }
 pub fn StyleTable::custom_num_fmts(Self) -> Array[(Int32, String)]
+pub fn StyleTable::locale(Self) -> Locale
 pub fn StyleTable::new() -> Self
-pub fn StyleTable::num_fmt_code(Self, Int32, locale? : Locale) -> String?
+pub fn StyleTable::num_fmt_code(Self, Int32) -> String?
 pub fn StyleTable::num_fmt_of(Self, Int32) -> Result[NumFmt, NumFmtError]
+pub fn StyleTable::set_locale(Self, Locale) -> Unit
 pub fn StyleTable::set_num_fmt(Self, Int32, String) -> Unit
+
+#derive(Eq, @debug.Debug)
+pub(all) enum TemporalKind {
+  DateValue
+  TimeOfDay
+  Duration
+}
 
 #derive(Eq, @debug.Debug)
 pub(all) enum ValidationKind {
@@ -435,12 +438,13 @@ pub fn Weekday::index(Self) -> Int32
 
 pub struct Workbook {
   styles : StyleTable
-  defined_names : Array[DefinedName]
   // private fields
 }
+pub fn Workbook::add_defined_name(Self, DefinedName) -> Result[Unit, ModelError]
 pub fn Workbook::add_sheet(Self, Sheet) -> Result[Int32, ModelError]
 pub fn Workbook::date_system(Self) -> DateSystem
-pub fn Workbook::display(Self, Sheet, CellRef, locale? : Locale) -> Result[Display, NumFmtError]
+pub fn Workbook::defined_names(Self) -> Array[DefinedName]
+pub fn Workbook::display(Self, Sheet, CellRef) -> Result[Display, NumFmtError]
 pub fn Workbook::new() -> Self
 pub fn Workbook::rename_sheet(Self, Int32, String) -> Result[Unit, ModelError]
 pub fn Workbook::set_date_system(Self, DateSystem) -> Unit

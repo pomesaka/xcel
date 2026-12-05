@@ -24,7 +24,8 @@ pub(all) struct DefinedName {
 pub struct Workbook {
   priv sheets : Array[Sheet]
   styles : StyleTable
-  defined_names : Array[DefinedName]
+  /// add_defined_name で足す。
+  priv defined_names : Array[DefinedName]
   priv mut date_system : DateSystem
 }
 
@@ -141,12 +142,11 @@ pub fn Workbook::to_1900_serial(self : Workbook, serial : Double) -> Double {
 
 ///|
 /// セルを、セルの書式の表示の形式で表示の文字にする。セルが無ければ空の文字。
-/// 書式の番号が無いか、表示の形式が読めなければ Err。
+/// ロケールは StyleTable::locale を使う。書式の番号が無いか、表示の形式が読めなければ Err。
 pub fn Workbook::display(
   self : Workbook,
   sheet : Sheet,
   at : CellRef,
-  locale~ : Locale = Locale::en_us(),
 ) -> Result[Display, NumFmtError] {
   guard sheet.get(at) is Some(cell) else {
     return Ok({ text: "", color: None, })
@@ -154,11 +154,12 @@ pub fn Workbook::display(
   match self.styles.num_fmt_of(cell.style) {
     Err(e) => Err(e)
     Ok(nf) => {
-      let v = match cell.value {
-        Number(x) if nf.is_date() => Value::Number(self.to_1900_serial(x))
-        v => v
+      // 1904 年基準でずらすのは日付だけ。経過時間（[h]）は長さなのでずらさない。
+      let v = match (cell.value, nf.temporal()) {
+        (Number(x), Some(DateValue)) => Value::Number(self.to_1900_serial(x))
+        (v, _) => v
       }
-      Ok(nf.format(v, locale~))
+      Ok(nf.format(v, locale=self.styles.locale()))
     }
   }
 }
@@ -171,4 +172,31 @@ pub fn Workbook::date_system(self : Workbook) -> DateSystem {
 ///|
 pub fn Workbook::set_date_system(self : Workbook, d : DateSystem) -> Unit {
   self.date_system = d
+}
+
+///|
+/// 名前の定義を足す。local_sheet がシートの範囲の外か、同じ範囲（ブック全体か同じシート）に
+/// 同じ名前（大文字と小文字は区別しない）があれば断る。
+pub fn Workbook::add_defined_name(
+  self : Workbook,
+  d : DefinedName,
+) -> Result[Unit, ModelError] {
+  match d.local_sheet {
+    Some(i) if i < 0 || i >= self.sheets.length() =>
+      return Err(OutOfBounds("definedName \{d.name} の localSheetId \{i}"))
+    _ => ()
+  }
+  let lower = d.name.to_lower()
+  for e in self.defined_names {
+    if e.local_sheet == d.local_sheet && e.name.to_lower() == lower {
+      return Err(DuplicateDefinedName(d.name))
+    }
+  }
+  self.defined_names.push(d)
+  Ok(())
+}
+
+///|
+pub fn Workbook::defined_names(self : Workbook) -> Array[DefinedName] {
+  self.defined_names.copy()
 }

@@ -54,11 +54,29 @@ test "行の情報と高さ" {
   let s = @core.Sheet::new("S")
   s.set_default_row_height(18.0)
   assert_eq(
-    s.set_row_info(2, Some({ height: Some(30.0), hidden: false, style: None, })),
+    s.set_row_info(
+      2,
+      Some({
+        height: Some(30.0),
+        hidden: false,
+        style: None,
+        outline_level: 0,
+        collapsed: false,
+      }),
+    ),
     Ok(()),
   )
   assert_eq(
-    s.set_row_info(4, Some({ height: None, hidden: true, style: None, })),
+    s.set_row_info(
+      4,
+      Some({
+        height: None,
+        hidden: true,
+        style: None,
+        outline_level: 1,
+        collapsed: true,
+      }),
+    ),
     Ok(()),
   )
   let cases = [(0, 18.0), (2, 30.0), (4, 18.0)]
@@ -78,7 +96,15 @@ test "行の情報と高さ" {
 test "列の情報と幅" {
   let s = @core.Sheet::new("S")
   let col = fn(min, max, w) -> @core.ColumnInfo {
-    { min, max, width: w, hidden: false, style: None, }
+    {
+      min,
+      max,
+      width: w,
+      hidden: false,
+      style: None,
+      outline_level: 0,
+      collapsed: false,
+    }
   }
   assert_eq(s.add_columns(col(5, 699, Some(2.5))), Ok(()))
   assert_eq(s.add_columns(col(0, 0, Some(12.0))), Ok(()))
@@ -122,7 +148,9 @@ test "結合" {
     s.add_merge(rng("B2:C3")),
     Err(OverlappingMerge(rng("B2:C3"), rng("A1:B2"))),
   )
-  assert_true(s.add_merge(rng("H8")) is Err(OutOfBounds(_)))
+  // 1 セルの結合は受ける（ほかの道具が書くことがある）。
+  assert_eq(s.add_merge(rng("H8")), Ok(()))
+  s.remove_merge(rng("H8"))
   s.remove_merge(rng("A1:B2"))
   assert_eq(s.merges(), [rng("D1:F1")])
 }
@@ -132,7 +160,10 @@ test "固定とオートフィルター" {
   let s = @core.Sheet::new("S")
   assert_eq(s.set_freeze(Some({ rows: 3, cols: 2, })), Ok(()))
   assert_eq(s.freeze(), Some({ rows: 3, cols: 2, }))
-  assert_true(s.set_freeze(Some({ rows: -1, cols: 0, })) is Err(_))
+  for bad in [(-1, 0), (0, -1), (0, 0)] {
+    let (rows, cols) = bad
+    assert_true(s.set_freeze(Some({ rows, cols, })) is Err(_))
+  }
   assert_eq(s.freeze(), Some({ rows: 3, cols: 2, }))
   assert_eq(s.set_auto_filter(Some({ range: rng("A3:F100"), })), Ok(()))
   assert_eq(s.auto_filter(), Some({ range: rng("A3:F100"), }))
@@ -229,4 +260,99 @@ test "1,200 行 × 700 列のシートを持つ" {
   assert_eq(s.used_range().map(fn(r) { r.to_a1() }), Some("A1:ZX1200"))
   assert_eq(s.get({ row: 1199, col: 699, }).map(fn(c) { c.style }), Some(1))
   assert_eq(s.cells().count(), 840000)
+}
+
+///|
+test "1904 年基準でも経過時間はずらさない" {
+  let wb = @core.Workbook::new()
+  wb.set_date_system(Date1904)
+  let st = wb.styles
+  st.cell_formats.push({ num_fmt_id: 46, font_id: 0, fill_id: 0, }) // 1: [h]:mm:ss
+  st.cell_formats.push({ num_fmt_id: 14, font_id: 0, fill_id: 0, }) // 2: m/d/yyyy
+  let s = @core.Sheet::new("S")
+  let _ = wb.add_sheet(s)
+  let _ = s.set(at("A1"), { value: Number(1.5), formula: None, style: 1, })
+  let _ = s.set(at("A2"), { value: Number(0.0), formula: None, style: 2, })
+  let cases = [("A1", "36:00:00"), ("A2", "1/1/1904")]
+  for case in cases {
+    let (a1, want) = case
+    assert_eq(wb.display(s, at(a1)).map(fn(d) { d.text }), Ok(want))
+  }
+}
+
+///|
+test "東アジアの組み込みの番号は未対応として返す" {
+  let st = @core.StyleTable::new()
+  let cases : Array[(Int32, Bool)] = [
+    (27, true),
+    (36, true),
+    (50, true),
+    (81, true),
+    (82, false),
+    (200, false),
+  ]
+  for case in cases {
+    let (id, unsupported) = case
+    st.cell_formats.push({ num_fmt_id: id, font_id: 0, fill_id: 0, })
+    let r = st.num_fmt_of(st.cell_formats.length() - 1)
+    assert_eq((id, r is Err(Unsupported(_))), (id, unsupported))
+    assert_eq((id, r is Err(Invalid(_))), (id, !unsupported))
+  }
+}
+
+///|
+test "名前の定義" {
+  let wb = @core.Workbook::new()
+  let _ = wb.add_sheet(@core.Sheet::new("A"))
+  let _ = wb.add_sheet(@core.Sheet::new("B"))
+  let name = fn(n : String, scope : Int32?) -> @core.DefinedName {
+    { name: n, local_sheet: scope, formula: "A!$A$1", hidden: false, }
+  }
+  let cases : Array[(@core.DefinedName, Result[Unit, @core.ModelError])] = [
+    (name("List", None), Ok(())),
+    (name("list", None), Err(DuplicateDefinedName("list"))),
+    (name("List", Some(0)), Ok(())), // シートの名前は、ブックの名前と同じでもよい
+    (name("LIST", Some(0)), Err(DuplicateDefinedName("LIST"))),
+    (name("List", Some(1)), Ok(())),
+    (name("X", Some(2)), Err(OutOfBounds("definedName X の localSheetId 2"))),
+  ]
+  for case in cases {
+    let (d, want) = case
+    assert_eq(wb.add_defined_name(d), want)
+  }
+  assert_eq(wb.defined_names().length(), 3)
+}
+
+///|
+test "条件付き書式と入力規則の範囲を確かめる" {
+  let s = @core.Sheet::new("S")
+  let bad : @core.Range = {
+    start: { row: 0, col: 0, },
+    end: { row: @core.MAX_ROWS, col: 0, },
+  }
+  let cases : Array[(Array[@core.Range], Result[Unit, @core.ModelError])] = [
+    ([rng("A1:B2")], Ok(())),
+    ([], Err(EmptyRanges)),
+    ([rng("A1"), bad], Err(OutOfBounds(bad.to_a1()))),
+  ]
+  for case in cases {
+    let (ranges, want) = case
+    assert_eq(s.add_conditional_format({ ranges, rules: [], }), want)
+    assert_eq(
+      s.add_validation({
+        ranges,
+        kind: AnyValue,
+        allow_blank: true,
+        show_dropdown: true,
+        error_style: Stop,
+        show_prompt: false,
+        show_error: false,
+        prompt: None,
+        error: None,
+      }),
+      want,
+    )
+  }
+  assert_eq(s.conditional_formats().length(), 1)
+  assert_eq(s.validations().length(), 1)
 }

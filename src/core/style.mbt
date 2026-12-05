@@ -36,6 +36,10 @@ pub(all) struct CellFormat {
 
 ///|
 /// 条件付き書式が当てる差分の書式（xlsx の dxfs の `<dxf>`）。書かれた項目だけ持つ。
+///
+/// fill の色の読み方がセルの書式と違う。dxf の塗りは、patternType を省いて solid とし、
+/// 色を fgColor でなく bgColor に書くことが多い（ECMA-376 の patternFill の記述と openpyxl の文書による。
+/// このリポジトリの実物では未検証）。読む側は、dxf では bgColor を Solid の色にする。
 #derive(Eq, Debug)
 pub(all) struct DiffFormat {
   num_fmt : String?
@@ -55,40 +59,42 @@ pub struct StyleTable {
   fills : Array[Fill]
   cell_formats : Array[CellFormat]
   dxfs : Array[DiffFormat]
+  /// 番号 14 と 22 の書式と、月と曜日の名前を決めるロケール。読んだ写しと食い違わないよう、
+  /// ロケールはここだけに持ち、set_locale で変える。
+  priv mut locale : Locale
   /// num_fmt_id ごとに読んだ NumFmt。セルごとに読み直さないための写し。
   priv parsed : Map[Int32, Result[NumFmt, NumFmtError]]
 }
 
 ///|
-/// 書式が 1 つも無いブック。xlsx は少なくとも 1 つの font、2 つの fill、1 つの xf を持つので、それに合わせる。
+/// 書式が 1 つも無いブック。Excel が新しいブックに書く styles.xml（font 1 つ、fill 2 つ、xf 1 つ）に合わせる（未検証）。
 pub fn StyleTable::new() -> StyleTable {
   {
-    num_fmts: {},
+    num_fmts: Map([]),
     fonts: [Font::default()],
     fills: [NoFill, Other("gray125")],
     cell_formats: [{ num_fmt_id: 0, font_id: 0, fill_id: 0, }],
     dxfs: [],
-    parsed: {},
+    locale: Locale::en_us(),
+    parsed: Map([]),
   }
 }
 
 ///|
 /// 表示の形式の番号を書式の文字列にする。組み込みでも num_fmts にも無い番号は None。
 /// ブックに書かれた番号が組み込みの番号と重なるときは、ブックの書式を使う。
-pub fn StyleTable::num_fmt_code(
-  self : StyleTable,
-  id : Int32,
-  locale~ : Locale = Locale::en_us(),
-) -> String? {
+pub fn StyleTable::num_fmt_code(self : StyleTable, id : Int32) -> String? {
   match self.num_fmts.get(id) {
     Some(code) => Some(code)
-    None => builtin_numfmt(id, locale~)
+    None => builtin_numfmt(id, locale=self.locale)
   }
 }
 
 ///|
-/// セルの書式の番号から、読んだ表示の形式を引く。番号が範囲の外か、表示の形式の番号が
-/// どこにも無ければ Err(Invalid)。
+/// セルの書式の番号から、読んだ表示の形式を引く。
+/// - 番号が cellXfs の範囲の外か、表示の形式の番号がどこにも無ければ Err(Invalid)
+/// - 東アジアの組み込みの番号（27〜36、50〜81）は、styles.xml に書かれずに使われることがあり、
+///   まだ持っていないので Err(Unsupported)
 pub fn StyleTable::num_fmt_of(
   self : StyleTable,
   style : Int32,
@@ -103,12 +109,30 @@ pub fn StyleTable::num_fmt_of(
       let r = match self.num_fmt_code(id) {
         Some(code) => NumFmt::parse(code)
         None =>
-          Err(Invalid("表示の形式の番号 \{id} が numFmts に無い"))
+          if (id >= 27 && id <= 36) || (id >= 50 && id <= 81) {
+            Err(
+              Unsupported("東アジアの組み込みの表示の形式 \{id}"),
+            )
+          } else {
+            Err(Invalid("表示の形式の番号 \{id} が numFmts に無い"))
+          }
       }
       self.parsed.set(id, r)
       r
     }
   }
+}
+
+///|
+pub fn StyleTable::locale(self : StyleTable) -> Locale {
+  self.locale
+}
+
+///|
+/// ロケールを変える。番号 14 と 22 の書式が変わるので、読んだ写しを捨てる。
+pub fn StyleTable::set_locale(self : StyleTable, locale : Locale) -> Unit {
+  self.locale = locale
+  self.parsed.clear()
 }
 
 ///|

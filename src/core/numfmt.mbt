@@ -15,8 +15,7 @@ pub(all) enum NumFmtError {
 }
 
 ///|
-#derive(Eq, Debug)
-pub(all) enum CompareOp {
+priv enum CompareOp {
   Lt
   Le
   Gt
@@ -27,8 +26,7 @@ pub(all) enum CompareOp {
 
 ///|
 /// 節の条件。`[>=100]` なら { op: Ge, value: 100.0 }。
-#derive(Eq, Debug)
-pub(all) struct SectionCondition {
+priv struct SectionCondition {
   op : CompareOp
   value : Double
 }
@@ -55,8 +53,9 @@ pub(all) struct Display {
 
 ///|
 /// 月と曜日の名前、午前と午後、組み込みの番号のうちロケールで変わる書式。
-/// Excel の既定（en-US）から始め、ほかのロケールは同じ形で足す。
-pub(all) struct Locale {
+/// Excel の既定（en-US）から始め、ほかのロケールは同じ形で足す。配列の長さ（月 12、曜日 7）を
+/// 守るため、外からは組み立てず、Locale::en_us() のような構築子で作る。
+pub struct Locale {
   month_names : Array[String]
   month_abbrs : Array[String]
   /// 日曜から。
@@ -228,7 +227,8 @@ pub fn NumFmt::parse(s : String) -> Result[NumFmt, NumFmtError] {
     } else if c == '"' {
       in_quote = true
       raw[raw.length() - 1].push(c)
-    } else if (c == '\\' || c == '_' || c == '*') && i + 1 < chars.length() {
+    } else if (c == '\\' || c == '!' || c == '_' || c == '*') &&
+      i + 1 < chars.length() {
       raw[raw.length() - 1].push(c)
       raw[raw.length() - 1].push(chars[i + 1])
       i = i + 1
@@ -268,7 +268,7 @@ fn named_color(name : String) -> Color? {
     "cyan" => Some(Indexed(15))
     n =>
       if n.has_prefix("color") {
-        // [Color1]〜[Color56] は、既定のパレットの 8 番から数える。
+        // [Color1]〜[Color56] は、既定のパレットの 8 番から数える（未検証）。
         let num = slice(n, 5, n.length())
         let k = @string.parse_int(num) catch { _ => return None }
         if k >= 1 && k <= 56 {
@@ -310,13 +310,17 @@ fn parse_bracket(
   tokens : Array[Tok],
   color : Ref[Color?],
   cond : Ref[SectionCondition?],
+  locale_code : Ref[String?],
 ) -> NumFmtError? {
   let lower = body.to_lower()
   if body.has_prefix("$") {
-    // [$€-407]、[$-411]。`-` の前が出す文字、後ろはロケールの番号（表示の言葉はまだ切り替えない）。
+    // [$€-407]、[$-411]、[$-x-sysdate]。`-` の前が出す文字、後ろはロケールの番号。
     let inner = slice(body, 1, body.length())
     let sym = match inner.find("-") {
-      Some(k) => slice(inner, 0, k)
+      Some(k) => {
+        locale_code.val = Some(slice(inner, k + 1, inner.length()).to_lower())
+        slice(inner, 0, k)
+      }
       None => inner
     }
     if sym.length() > 0 {
@@ -367,6 +371,7 @@ fn parse_section(chars : Array[Char]) -> Result[Section, NumFmtError] {
   let tokens : Array[Tok] = []
   let color : Ref[Color?] = { val: None, }
   let cond : Ref[SectionCondition?] = { val: None, }
+  let locale_code : Ref[String?] = { val: None, }
   let n = chars.length()
   let lit = fn(s : String) { tokens.push(Lit(s)) }
   // 同じ文字（大文字小文字を問わない）が何個続くか。
@@ -428,7 +433,7 @@ fn parse_section(chars : Array[Char]) -> Result[Section, NumFmtError] {
           return Err(Invalid("閉じていない ["))
         }
         i = i + 1
-        match parse_bracket(buf.to_string(), tokens, color, cond) {
+        match parse_bracket(buf.to_string(), tokens, color, cond, locale_code) {
           Some(e) => return Err(e)
           None => ()
         }
@@ -489,7 +494,7 @@ fn parse_section(chars : Array[Char]) -> Result[Section, NumFmtError] {
           tokens.push(AmPm(String::from_array(chars[i:i + 3].to_owned())))
           i = i + 3
         } else {
-          let lc = c.to_string().to_lower().get_char(0).unwrap()
+          let lc = c.to_ascii_lowercase()
           match lc {
             'y' => {
               let k = run(i, 'y')
@@ -527,7 +532,7 @@ fn parse_section(chars : Array[Char]) -> Result[Section, NumFmtError] {
         }
     }
   }
-  Ok(finish_section(tokens, color.val, cond.val))
+  finish_section(tokens, color.val, cond.val, locale_code.val)
 }
 
 ///|
@@ -550,8 +555,17 @@ fn finish_section(
   tokens : Array[Tok],
   color : Color?,
   cond : SectionCondition?,
-) -> Section {
+  locale_code : String?,
+) -> Result[Section, NumFmtError] {
   let is_date = tokens.iter().any(is_date_tok)
+  if is_date {
+    // F800、F400、x-sysdate、x-systime は、OS の設定の長い日付と時刻。字句を見ても書式が決まらない。
+    match locale_code {
+      Some("f800" | "f400" | "x-sysdate" | "x-systime") =>
+        return Err(Unsupported("システムの日付と時刻の書式"))
+      _ => ()
+    }
+  }
   if is_date {
     let out : Array[Tok] = []
     let mut i = 0
@@ -614,17 +628,36 @@ fn finish_section(
             break
           }
         }
-        let minute = (prev is Some(Hour(_)) || prev is Some(Elapsed(Hours, _))) ||
-          next is Some(Second(_)) ||
-          next is Some(Elapsed(Seconds, _))
-        out[j] = if minute {
-          Minute(k)
-        } else {
-          Month(if k > 5 { 5 } else { k })
-        }
+        // 3 文字以上の m は、時と秒に挟まれても月として出す（未検証）。
+        let minute = k <= 2 &&
+          (
+            prev is Some(Hour(_)) ||
+            prev is Some(Elapsed(Hours, _)) ||
+            next is Some(Second(_)) ||
+            next is Some(Elapsed(Seconds, _))
+          )
+        out[j] = if minute { Minute(k) } else { Month(k) }
       }
     }
-    return { tokens: out, color, cond, kind: DateSection, }
+    // 月と曜日の名前、AM/PM は、en-US（409）以外のロケールの指定があれば、その言葉で出せないので断る。
+    let has_names = out
+      .iter()
+      .any(fn(t) {
+        match t {
+          Month(k) => k >= 3
+          Day(k) => k >= 3
+          AmPm(sp) => sp.length() == 5
+          _ => false
+        }
+      })
+    match locale_code {
+      Some(code) if has_names && code != "409" && code != "" =>
+        return Err(
+          Unsupported("ロケール " + code + " の月と曜日の名前"),
+        )
+      _ => ()
+    }
+    return Ok({ tokens: out, color, cond, kind: DateSection, })
   }
   // 数の節。`,` は、両側が桁の字句なら桁の区切り、桁の後で次に桁が来なければ 1,000 で割る。
   let out = tokens.copy()
@@ -657,13 +690,34 @@ fn finish_section(
   } else {
     TextSection
   }
-  { tokens: out, color, cond, kind, }
+  Ok({ tokens: out, color, cond, kind, })
 }
 
 ///|
-/// 1 つめの節が日付か時刻の書式か。CLI が値を日付として返すかを決めるのに使う。
-pub fn NumFmt::is_date(self : NumFmt) -> Bool {
-  self.sections.length() > 0 && self.sections[0].kind is DateSection
+/// 日付と時刻の書式の種類。
+#derive(Eq, Debug)
+pub(all) enum TemporalKind {
+  /// 年、月、日のどれかを出す（時刻も出してよい）。値は日付のシリアル値。
+  DateValue
+  /// 時、分、秒だけを出す。値は 1 日に対する割合。
+  TimeOfDay
+  /// `[h]` などの経過時間。値は日の数で表した長さで、日付ではない。
+  Duration
+}
+
+///|
+/// 1 つめの節が日付か時刻の書式なら、その種類。CLI が値を日付として返すかを決めるのに使う。
+pub fn NumFmt::temporal(self : NumFmt) -> TemporalKind? {
+  guard self.sections.get(0) is Some(sec) && sec.kind is DateSection else {
+    return None
+  }
+  if sec.tokens.iter().any(fn(t) { t is Elapsed(_, _) }) {
+    Some(Duration)
+  } else if sec.tokens.iter().any(fn(t) { t is (Year(_) | Month(_) | Day(_)) }) {
+    Some(DateValue)
+  } else {
+    Some(TimeOfDay)
+  }
 }
 
 ///|
@@ -715,6 +769,10 @@ let overflow_text = "########"
 
 ///|
 fn NumFmt::format_number(self : NumFmt, x : Double, locale : Locale) -> Display {
+  // xlsx のセルの値には NaN と無限大が入らない。計算の途中で出たら、もっともらしい数にせず #NUM! にする。
+  if x.is_nan() || x.is_inf() {
+    return { text: "#NUM!", color: None, }
+  }
   // 4 つめの節は文字列のためのもの。数に使う節は前の 3 つまで。
   let secs = if self.sections.length() == 4 {
     self.sections[0:3].to_owned()
@@ -741,7 +799,7 @@ fn NumFmt::format_number(self : NumFmt, x : Double, locale : Locale) -> Display 
     }
   } else {
     // 条件の付いた節は書かれた順に当て、どれにも当たらなければ条件の無い残りの節を使う。
-    // 条件の節で負の値に符号を付けるかは未検証で、付ける。
+    // FIXME: 条件の節で負の値に符号を付けるかを Excel で確かめる。いまは付ける。
     let mut found : (Section, Bool)? = None
     for s in secs {
       match s.cond {
@@ -769,7 +827,7 @@ fn NumFmt::format_number(self : NumFmt, x : Double, locale : Locale) -> Display 
           for t in sec.tokens {
             match t {
               Lit(l) => buf.write_string(l)
-              General => buf.write_string(general_number(ax))
+              General => buf.write_string(general_digits(ax, neg))
               _ => ()
             }
           }
@@ -781,7 +839,7 @@ fn NumFmt::format_number(self : NumFmt, x : Double, locale : Locale) -> Display 
           for t in sec.tokens {
             match t {
               Lit(l) => buf.write_string(l)
-              At => buf.write_string(general_number(ax))
+              At => buf.write_string(general_digits(ax, neg))
               _ => ()
             }
           }
@@ -815,9 +873,12 @@ fn decimal_digits(x : Double) -> (Array[Int32], Int32) {
   }
   let mut e = @math.log10(x).floor().to_int()
   let scaled = fn(e : Int32) -> Double {
-    // x / 10^(e-14) を、10 の累乗の誤差が少ない向きで計算する。
+    // x / 10^(e-14) を、10 の累乗の誤差が少ない向きで計算する。10^k は k が 308 を超えると
+    // 無限大になるので（1e-300 の k は 314）、2 回に分けて掛ける。
     let k = 14 - e
-    if k >= 0 {
+    if k > 300 {
+      x * @math.pow(10.0, 300.0) * @math.pow(10.0, (k - 300).to_double())
+    } else if k >= 0 {
       x * @math.pow(10.0, k.to_double())
     } else {
       x / @math.pow(10.0, (-k).to_double())
@@ -894,6 +955,16 @@ fn round_decimal(
     (slice(s, start, int_count), slice(s, int_count, s.length()))
   } else {
     ("0", "0".repeat(-int_count) + s)
+  }
+}
+
+///|
+/// 桁の字句に当てる数字が無いときに出す文字。0 は 0、? は空白、# は何も出さない。
+fn pad_of(k : DigitKind) -> String {
+  match k {
+    Zero => "0"
+    Question => " "
+    Hash => ""
   }
 }
 
@@ -975,15 +1046,7 @@ fn format_digits(tokens : Array[Tok], x0 : Double) -> String {
     }
   }
   for k = int_kinds.length() - 1; k >= 0; k = k - 1 {
-    let ch = if di >= 0 {
-      idc[di].to_string()
-    } else {
-      match int_kinds[k] {
-        Zero => "0"
-        Question => " "
-        Hash => ""
-      }
-    }
+    let ch = if di >= 0 { idc[di].to_string() } else { pad_of(int_kinds[k]) }
     int_out[k] = with_sep(ch, pos)
     di = di - 1
     pos = pos + 1
@@ -1013,11 +1076,7 @@ fn format_digits(tokens : Array[Tok], x0 : Double) -> String {
       if j <= last_sig {
         fc[j].to_string()
       } else {
-        match frac_kinds[j] {
-          Zero => "0"
-          Question => " "
-          Hash => ""
-        }
+        pad_of(frac_kinds[j])
       },
     )
   }
@@ -1080,7 +1139,12 @@ pub fn general_number(x : Double) -> String {
     return "#NUM!"
   }
   let sign = if x < 0.0 { "-" } else { "" }
-  let ax = x.abs()
+  sign + general_digits(x.abs(), x < 0.0)
+}
+
+///|
+/// 0 以上の ax の General の文字。符号を付ける分（negative）だけ、桁を 1 つ減らす。
+fn general_digits(ax : Double, negative : Bool) -> String {
   let (ds, point) = decimal_digits(ax)
   if ds.length() == 0 {
     return "0"
@@ -1098,13 +1162,19 @@ pub fn general_number(x : Double) -> String {
     let f = trim_zeros(f)
     let mant = if f == "" { i } else { i + "." + f }
     let es = if e < 0 { "-" } else { "+" }
-    return sign + mant + "E" + es + e.abs().to_string().pad_start(2, '0')
+    return mant + "E" + es + e.abs().to_string().pad_start(2, '0')
   }
-  let decimals = if e >= 0 { 10 - (e + 1) } else { 9 }
+  // 11 文字に、符号と小数点と整数部（e < 0 なら "0"）が入る。
+  let width = if negative { 10 } else { 11 }
+  let decimals = if e >= 0 { width - 1 - (e + 1) } else { width - 2 }
   let decimals = if decimals < 0 { 0 } else { decimals }
   let (i, f) = round_decimal(ds, point, decimals)
   let f = trim_zeros(f)
-  sign + (if f == "" { i } else { i + "." + f })
+  if f == "" {
+    i
+  } else {
+    i + "." + f
+  }
 }
 
 ///|
@@ -1131,21 +1201,21 @@ fn format_datetime(tokens : Array[Tok], x : Double, locale : Locale) -> String? 
   let has_ampm = tokens.iter().any(fn(t) { t is AmPm(_) })
   let total_secs = dt.serial.to_int64() * 86400L +
     (dt.hour * 3600 + dt.minute * 60 + dt.second).to_int64()
-  let pad2 = fn(n : Int32, w : Int32) -> String {
+  let zero_pad = fn(n : Int32, w : Int32) -> String {
     n.to_string().pad_start(w, '0')
   }
   let buf = StringBuilder()
   for t in tokens {
     match t {
       Lit(l) => buf.write_string(l)
-      Year(2) => buf.write_string(pad2(dt.date.year % 100, 2))
+      Year(2) => buf.write_string(zero_pad(dt.date.year % 100, 2))
       Year(_) => buf.write_string(dt.date.year.to_string())
       Month(k) => {
         let m = dt.date.month
         buf.write_string(
           match k {
             1 => m.to_string()
-            2 => pad2(m, 2)
+            2 => zero_pad(m, 2)
             3 => locale.month_abbrs[m - 1]
             4 => locale.month_names[m - 1]
             _ => slice(locale.month_names[m - 1], 0, 1)
@@ -1161,7 +1231,7 @@ fn format_datetime(tokens : Array[Tok], x : Double, locale : Locale) -> String? 
         buf.write_string(
           match k {
             1 => dd.to_string()
-            2 => pad2(dd, 2)
+            2 => zero_pad(dd, 2)
             3 => locale.day_abbrs[wd]
             _ => locale.day_names[wd]
           },
@@ -1178,10 +1248,10 @@ fn format_datetime(tokens : Array[Tok], x : Double, locale : Locale) -> String? 
         } else {
           dt.hour
         }
-        buf.write_string(pad2(h, k))
+        buf.write_string(zero_pad(h, k))
       }
-      Minute(k) => buf.write_string(pad2(dt.minute, k))
-      Second(k) => buf.write_string(pad2(dt.second, k))
+      Minute(k) => buf.write_string(zero_pad(dt.minute, k))
+      Second(k) => buf.write_string(zero_pad(dt.second, k))
       SubSecond(k) => {
         // 丸めた桁より短い指定は、上の桁を使う。
         let v = dt.subsecond.to_string().pad_start(digits, '0')

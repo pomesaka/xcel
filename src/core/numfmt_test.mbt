@@ -2,7 +2,8 @@
 fn fmt(f : String, v : @core.Value) -> String {
   match @core.NumFmt::parse(f) {
     Ok(nf) => nf.format(v).text
-    Err(_) => "ERR"
+    Err(Unsupported(m)) => "Unsupported: " + m
+    Err(Invalid(m)) => "Invalid: " + m
   }
 }
 
@@ -161,6 +162,15 @@ test "読めない書式" {
     ("[Red0", Invalid("閉じていない [")),
     ("0;0;0;@;0", Invalid("節が 4 つより多い")),
     ("[>x]0", Invalid("読めない条件 [>x]")),
+    (
+      "[$-F800]dddd, mmmm dd, yyyy",
+      Unsupported("システムの日付と時刻の書式"),
+    ),
+    (
+      "[$-x-sysdate]dddd",
+      Unsupported("システムの日付と時刻の書式"),
+    ),
+    ("[$-411]dddd", Unsupported("ロケール 411 の月と曜日の名前")),
   ]
   for case in cases {
     let (f, want) = case
@@ -169,16 +179,64 @@ test "読めない書式" {
 }
 
 ///|
-test "日付の書式か" {
-  let cases = [
-    ("yyyy/mm/dd", true),
-    ("[h]:mm", true),
-    ("0.00", false),
-    ("General", false),
-    ("@", false),
+test "日付と時刻の書式の種類" {
+  let cases : Array[(String, @core.TemporalKind?)] = [
+    ("yyyy/mm/dd", Some(DateValue)),
+    ("ddd", Some(DateValue)),
+    ("yyyy/mm/dd h:mm", Some(DateValue)),
+    ("h:mm AM/PM", Some(TimeOfDay)),
+    ("mm:ss", Some(TimeOfDay)),
+    ("[h]:mm", Some(Duration)),
+    ("0.00", None),
+    ("General", None),
+    ("@", None),
   ]
   for case in cases {
     let (f, want) = case
-    assert_eq(@core.NumFmt::parse(f).unwrap().is_date(), want)
+    assert_eq((f, @core.NumFmt::parse(f).unwrap().temporal()), (f, want))
   }
+}
+
+///|
+test "レビューで直した振る舞い" {
+  let nan = 0.0 / 0.0
+  let inf = 1.0 / 0.0
+  let cases : Array[(String, Double, String)] = [
+    ("0.00", nan, "#NUM!"),
+    ("0.00", inf, "#NUM!"),
+    ("General", -inf, "#NUM!"),
+    ("0.000E+00", 1.0e-300, "1.000E-300"),
+    ("General", 1.0e-300, "1E-300"),
+    ("h:mmm", 0.5 + 5.0 / 1440.0, "12:Jan"), // 3 文字以上の m は月
+    ("General", -0.123456789012, "-0.12345679"), // 符号を含めて 11 文字
+    ("General", 0.123456789012, "0.123456789"),
+    ("0!;0", -5.0, "-0;5"), // `!` の後の `;` は文字。節は 1 つで、0 の位置が 2 つ
+    ("[$-411]yyyy/m/d", 45292.0, "2024/1/1"), // 名前を出さない日付の書式は読める
+    ("[$-409]dddd", 45292.0, "Monday"),
+    ("0,,", 1234567890.0, "1235"),
+    ("#,##0.0,,", 1234567890.0, "1,234.6"),
+    ("??,??0", 1234.0, " 1,234"),
+  ]
+  for case in cases {
+    let (f, x, want) = case
+    assert_eq((f, fmt(f, Number(x))), (f, want))
+  }
+}
+
+///|
+test "条件と節の選び方" {
+  let cases : Array[(String, Double, String)] = [
+    // 3 節とも条件付きで、どれにも当たらなければ # で埋める。
+    ("[>10]\"big\";[<-10]\"small\";[=0]\"zero\"", 5.0, "########"),
+    ("[>10]\"big\";[<-10]\"small\";[=0]\"zero\"", 0.0, "zero"),
+    ("[>10]\"big\";[<-10]\"small\";[=0]\"zero\"", 11.0, "big"),
+    // 4 つめの節は文字のためだけに使い、数には使わない。
+    ("0;-0;\"z\";[Red]@", 0.0, "z"),
+  ]
+  for case in cases {
+    let (f, x, want) = case
+    assert_eq((f, fmt(f, Number(x))), (f, want))
+  }
+  let nf = @core.NumFmt::parse("0;-0;0;[Red]\"<\"@").unwrap()
+  assert_eq(nf.format(Text("a")), { text: "<a", color: Some(Indexed(10)), })
 }

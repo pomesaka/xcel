@@ -12,6 +12,10 @@ pub(all) enum ModelError {
   InvalidSheetName(String)
   /// 同じ名前のシートがある（大文字と小文字は区別しない）。
   DuplicateSheetName(String)
+  /// 同じ範囲（ブック全体か同じシート）に、同じ名前の定義がある。
+  DuplicateDefinedName(String)
+  /// 条件付き書式か入力規則の範囲が空。
+  EmptyRanges
 }
 
 ///|
@@ -40,6 +44,9 @@ pub(all) struct RowInfo {
   height : Double?
   hidden : Bool
   style : Int32?
+  /// グループ化の深さ（0〜7）と、畳んでいるか。xlsx の outlineLevel と collapsed。
+  outline_level : Int32
+  collapsed : Bool
 }
 
 ///|
@@ -52,6 +59,8 @@ pub(all) struct ColumnInfo {
   width : Double?
   hidden : Bool
   style : Int32?
+  outline_level : Int32
+  collapsed : Bool
 }
 
 ///|
@@ -82,8 +91,10 @@ pub struct Sheet {
   /// 重ならない。add_merge で足す。
   priv merges : Array[Range]
   priv mut freeze : Freeze?
-  conditional_formats : Array[ConditionalFormat]
-  validations : Array[DataValidation]
+  /// add_conditional_format で足す。
+  priv conditional_formats : Array[ConditionalFormat]
+  /// add_validation で足す。
+  priv validations : Array[DataValidation]
   priv mut auto_filter : AutoFilter?
   /// ポイント。xlsx の sheetFormatPr の defaultRowHeight。
   priv mut default_row_height : Double
@@ -350,14 +361,12 @@ pub fn Sheet::column_width(self : Sheet, col : Int32) -> Double? {
 }
 
 ///|
-/// 結合を足す。すでにある結合と重なれば断る。1 セルだけの範囲も断る。
+/// 結合を足す。すでにある結合と重なれば断る。1 セルだけの結合（ほかの道具が書くことがある）は、
+/// 表示に影響しないので受ける。
 pub fn Sheet::add_merge(self : Sheet, r : Range) -> Result[Unit, ModelError] {
   match check_range(r) {
     Err(e) => return Err(e)
     Ok(_) => ()
-  }
-  if r.start == r.end {
-    return Err(OutOfBounds("1 セルの結合 " + r.to_a1()))
   }
   for m in self.merges {
     if ranges_overlap(m, r) {
@@ -422,6 +431,9 @@ pub fn Sheet::freeze(self : Sheet) -> Freeze? {
 /// 行と列を固定する。None で固定を外す。負の数と上限を超える数は断る。
 pub fn Sheet::set_freeze(self : Sheet, f : Freeze?) -> Result[Unit, ModelError] {
   match f {
+    Some({ rows: 0, cols: 0, }) =>
+      // 「固定しない」は None だけで表す。
+      Err(OutOfBounds("freeze rows=0 cols=0"))
     Some({ rows, cols, }) if rows < 0 ||
       rows >= MAX_ROWS ||
       cols < 0 ||
@@ -473,4 +485,59 @@ pub fn Sheet::default_col_width(self : Sheet) -> Double? {
 ///|
 pub fn Sheet::set_default_col_width(self : Sheet, w : Double?) -> Unit {
   self.default_col_width = w
+}
+
+///|
+fn check_ranges(ranges : Array[Range]) -> Result[Unit, ModelError] {
+  if ranges.length() == 0 {
+    return Err(EmptyRanges)
+  }
+  for r in ranges {
+    match check_range(r) {
+      Err(e) => return Err(e)
+      Ok(_) => ()
+    }
+  }
+  Ok(())
+}
+
+///|
+/// 条件付き書式を足す。範囲が空か、上限の外なら断る。dxf の番号はブックの書式の表にあるので、
+/// ここでは確かめず、評価のときに CfFailure として返す。
+pub fn Sheet::add_conditional_format(
+  self : Sheet,
+  cf : ConditionalFormat,
+) -> Result[Unit, ModelError] {
+  match check_ranges(cf.ranges) {
+    Err(e) => Err(e)
+    Ok(_) => {
+      self.conditional_formats.push(cf)
+      Ok(())
+    }
+  }
+}
+
+///|
+pub fn Sheet::conditional_formats(self : Sheet) -> Array[ConditionalFormat] {
+  self.conditional_formats.copy()
+}
+
+///|
+/// 入力規則を足す。範囲が空か、上限の外なら断る。
+pub fn Sheet::add_validation(
+  self : Sheet,
+  v : DataValidation,
+) -> Result[Unit, ModelError] {
+  match check_ranges(v.ranges) {
+    Err(e) => Err(e)
+    Ok(_) => {
+      self.validations.push(v)
+      Ok(())
+    }
+  }
+}
+
+///|
+pub fn Sheet::validations(self : Sheet) -> Array[DataValidation] {
+  self.validations.copy()
 }
