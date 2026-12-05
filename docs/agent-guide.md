@@ -125,6 +125,8 @@ xcel table plan.xlsx --sheet WBS --header-rows 3 --range A3:F40 --as xwb \
 | `xcel set <book> [--sheet S] <A1> <入力>` | 1 つのセルに書き、再計算する。入力の読み方は下の表。返事は `{"version", "sheet", "written": [{"at", "before", "after", "style_before"?}], "skipped": [...], "cells": [{"at", "text"}]}`。`cells` は、書いたシートで書いたセルと再計算で変わったセルの表示の文字（別のシートで変わったセルは入らないので、要れば `read` で読む）。書けなかったセル（`skipped`）があれば終了コード 1 |
 | `xcel set <book> [--sheet S] --key 見出し=値 --column 見出し [--header-rows N\|N:M] <入力>` | キーの欄がその値の行の、`--column` の欄のセルに書く。見出しとキーの探し方は `xcel table --key` と同じ（見出しの全体か、一意な最下段の見出し。値は `table` が出す文字で比べる）。サーバーが書くときに番地を決めるので、読んだ後に人が行を足しても、書くときの行に当たる。当たる行が無いか 2 つ以上あるとき、欄が複数の列にまたがるときは断る。返事は番地で書いたときと同じで、書いた番地は `written[].at` にある |
 | `xcel format <book> [--sheet S] <範囲> [--num-fmt 書式] [--bold\|--no-bold] [--fill #RRGGBB\|none] [--align general\|left\|center\|right]` | 範囲（`B2:D4` か `B2`）の全部のセルの書式を変える。下の「書式を変える」を見る |
+| `xcel merge <book> [--sheet S] <範囲>` | 範囲を結合する。下の「結合と解除」を見る |
+| `xcel unmerge <book> [--sheet S] <範囲>` | 範囲に掛かる結合を全部外す。下の「結合と解除」を見る |
 | `xcel row-height <book> [--sheet S] <行>[:<行>] <高さ\|default>` | 行の高さ（ポイント、0 より大きく 409 まで）を変える。`default` でシートの既定の高さに戻す。下の「行の高さと列の幅」を見る |
 | `xcel col-width <book> [--sheet S] <列>[:<列>] <幅\|default>` | 列の幅（文字の幅、0 より大きく 255 まで）を変える。`default` でシートの既定の幅に戻す。下の「行の高さと列の幅」を見る |
 | `xcel insert-rows <book> [--sheet S] <行> [<行の数>]` | `<行>`（1 から数える）の前に行を足す（行の数の既定は 1）。下の「行と列の挿入と削除」を見る |
@@ -132,7 +134,7 @@ xcel table plan.xlsx --sheet WBS --header-rows 3 --range A3:F40 --as xwb \
 | `xcel insert-cols <book> [--sheet S] <列> [<列の数>]` | `<列>`（`C` のような列の文字）の前に列を足す（列の数の既定は 1）。下の「行と列の挿入と削除」を見る |
 | `xcel delete-cols <book> [--sheet S] <列> [<列の数>]` | `<列>` から列を消す。下の「行と列の挿入と削除」を見る |
 | `xcel changes <book> [--clear]` | 人がブラウザで変えたセルの一覧。下の「人が画面で変えたこと」を見る |
-| `xcel save <book>` | サーバーの変更を、開いているファイルに上書きする。`{"saved": 絶対パス, "version", "full_calc_on_load": 真偽}` を返す。何度保存してもよく、版と人の変更の記録は変わらない。`--demo` のサーバーと、xcel で書けない変更（シートの名前、結合、列を隠すなど）があるブックは断る。行と列の挿入と削除は書ける |
+| `xcel save <book>` | サーバーの変更を、開いているファイルに上書きする。`{"saved": 絶対パス, "version", "full_calc_on_load": 真偽}` を返す。何度保存してもよく、版と人の変更の記録は変わらない。`--demo` のサーバーと、xcel で書けない変更（シートの名前、列を隠すなど）があるブックは断る。行と列の挿入と削除は書ける |
 
 入力の読み方（画面のセルと数式バーに打ったときと同じ）。上から順に当てる。
 
@@ -149,7 +151,7 @@ xcel table plan.xlsx --sheet WBS --header-rows 3 --range A3:F40 --as xwb \
 
 `-` で始まる数は引数としてそのまま渡せる。`--` で始まる文字はフラグと読まれるので、`'--x` と書く。
 
-- `skipped` の `why`: `array` は配列数式のセル（範囲の一部も、持ち主の左上も書かない。持ち主を `owner` に書く）、`changed` は `expect`（画面の元に戻すが付ける）が今の中身と違った、`invalid` はブックのモデルが断ったか、本文の書式の番号（`num_fmt`、`style`）がブックに無い（理由を `message` に書く）
+- `skipped` の `why`: `array` は配列数式のセル（範囲の一部も、持ち主の左上も書かない。持ち主を `owner` に書く）、`changed` は `expect`（画面の元に戻すが付ける）が今の中身と違った、`merged` は結合の中の左上のほかのセル（値と式は書かず、空にするのは受ける。結合を `merge` に書く）、`invalid` はブックのモデルが断ったか、本文の書式の番号（`num_fmt`、`style`）がブックに無い（理由を `message` に書く）
 - 今と同じ中身を書いても、書かない（`written` にも `skipped` にも入らず、版も上がらない）
 - 1 つ以上書いた要求のたびに、ブックの版 `version` が 1 増える
 - サーバーが断った返事（シートが無い、式が読めない、保存できない）は、ほかのコマンドの誤りと同じく、終了コード 1 と標準エラーの `{"error"}`。`skipped` で終了コード 1 になるときは、返事を標準出力に出す
@@ -167,6 +169,20 @@ xcel table plan.xlsx --sheet WBS --header-rows 3 --range A3:F40 --as xwb \
 - 書式の変更は`xcel changes`（人の変更の記録）に入らない
 - styles.xml の無いブックは断る。保存は、足した書式、フォント、塗り、表示の形式を styles.xml の後ろに足し、元の項目は書き換えない。ブックに同じ中身の書式（前の保存で足したものも）があればそれを使うので、開き直して同じ書式を当てても styles.xml は増えない
 - HTTP の`POST /api/format`は、同じ本文（`{"sheet", "range", "num_fmt"?, "bold"?, "fill"?, "align"?, "base"?}`）を受ける。元に戻すは`{"sheet", "restore": [{"at", "style": style_before, "expect": style_after}]}`で、今の書式の番号が`expect`と違うセルは戻さず`skipped`（`{"at", "why": "changed", "now"}`）に入れる
+
+## 結合と解除
+
+`xcel merge`と`xcel unmerge`は結合だけを変え、値、式、書式は変えない。
+
+- `merge`は 2 セル以上の範囲を受ける。次のときは断り（終了コード 1）、`{"error", "blocking": [番地, ...]}`を返す。`blocking`は塞いでいるセルの先頭 20 個
+  - 左上のほかのセルに値か式がある。Excel は左上のほかの値を消して結合するが、xcel は消さずに断る。消すなら先に`xcel set`で空にする
+  - 配列数式かこぼれる式の範囲に掛かる。`blocking`は式の持ち主のセル
+  - 既にある結合と重なる（`blocking`は無い）。先に`unmerge`する
+- `merge`の返事は`{"version", "sheet", "merged": "B2:D4"}`
+- `unmerge`の返事は`{"version", "sheet", "removed": ["B2:D4", ...]}`。何も外れなければ版は上がらない
+- 結合した後は、結合の中の左上のほかのセルに`xcel set`で書けない（`skipped`の`why`が`merged`）
+- 結合の変更は`xcel changes`に入らない。保存は`<mergeCells>`だけを書き直す
+- HTTP は`POST /api/merge`と`POST /api/unmerge`（`{"sheet", "range", "base"?}`）。SSE は`event: merge`（返事に`"op": "merge"|"unmerge"`を足したもの）
 
 ## 行の高さと列の幅
 

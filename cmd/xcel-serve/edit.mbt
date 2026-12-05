@@ -162,6 +162,18 @@ fn apply_set(
     if w.entry == before {
       continue
     }
+    // 結合の中の左上のほかのセルには、値も式も書かない（人に見えない値になる）。空にするのは受ける
+    if sheet.merge_at(w.at) is Some(m) &&
+      m.start != w.at &&
+      w.entry != Value(Empty) {
+      skipped.push({
+        "at": Json::string(w.at.to_a1()),
+        "why": "merged",
+        "now": before.to_json(),
+        "merge": Json::string(m.to_a1()),
+      })
+      continue
+    }
     // 配列数式の持ち主（左上）も書かない。Entry は配列の範囲を持てず、書くと普通の式に変わる（範囲の一部は calc が断る）
     if current is Some({ formula: Some({ kind: Array(_), .. }), .. }) {
       skipped.push({

@@ -544,12 +544,6 @@ test "セルと足した書式のほかのモデルの変更は、保存で断�
     ("シートの名前", book => book.workbook.rename_sheet(0, "T").unwrap()),
     ("シートの表示", book => sheet_of(book).set_visibility(Hidden)),
     (
-      "結合",
-      book => {
-        sheet_of(book).add_merge(@core.Range::parse("D1:E1").unwrap()).unwrap()
-      },
-    ),
-    (
       "定義された名前",
       book => {
         book.workbook
