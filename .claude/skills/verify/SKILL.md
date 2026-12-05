@@ -46,9 +46,17 @@ curl -s -o /dev/null -w '%{http_code}\n' -H "x-xcel-token: $(cat ~/.cache/xcel/t
 - API: トークン無しは 401、Host か Origin が違えば 403。`GET /api/book`（ファイル名とシート）、`GET /api/sheet?name=S`（形。無いシートは 404）、`GET /api/cells?name=S&r=0&c=0`（塊。負の番号は 400）
 - 書き込みと SSE: `curl -N "http://127.0.0.1:<port>/api/events?k=<トークン>"` をつないだまま、`curl -X POST -H "x-xcel-token: <トークン>" -H 'content-type: application/json' --data-binary '{"sheet":"WBS","cells":[{"at":"B3","value":"abc"}]}' http://127.0.0.1:<port>/api/set` を送ると、返事と同じ JSON の `event: change` が届き、`version` が 1 増える。本文の形と断る場合は `docs/agent-guide.md` の「書く」と `cmd/xcel-serve/edit.mbt` の `parse_set_request` にある。開いている画面は、どのシートの change でも今のシートの見える塊を取り直す（条件付き書式は別のシートのセルを読むことがある）。SSE をつなぎ直したときも取り直す
 - CLI の書き込み: ファイルから開いたサーバー（`--demo` は断る）に、`XCEL_PORT=<port> ./_build/native/release/build/cmd/xcel/xcel.exe set <同じブック> A1 =1+2`。開いている画面のセルが変わる。別のブックのパスか、サーバーを止めてから打つと、終了コード 1 と `{"error"}`
+- 保存: テスト用のブックは python3 の `zipfile` で最小の xlsx（`[Content_Types].xml`、`_rels/.rels`、`xl/workbook.xml`（`<calcPr calcId="191029"/>` 付き）、`xl/_rels/workbook.xml.rels`、`xl/worksheets/sheet1.xml`）を組み、複製を `<名前>.orig.xlsx` に残す。計算できない式（`<f>NOSUCHFN(A1)</f><v>7</v>`）を持つブックと持たないブックを作る。ブックを相対パスで `xcel-serve` に開き、`XCEL_PORT=<port> xcel set <ブック> A1 5` の後に `XCEL_PORT=<port> xcel save <ブック>` を打つ
+  - 終了コード 0、`{"saved": 絶対パス, "version", "full_calc_on_load"}`。同じフォルダに `<ブック>.xcel-saving` が残らない
+  - `xcel diff <複製> <ブック>` に、書いたセルと下流の式のセルだけが出る。何も書かずに save したファイルは `cmp` で複製と同じ
+  - `full_calc_on_load` は、計算できない式を持つブック（開いたときか、`set` でそういう式を書いたとき）で true、無ければ false。`unzip -p <ブック> xl/workbook.xml | grep -o '<calcPr[^>]*>'` で `fullCalcOnLoad="1"` の有無を見る。一度 true になったら、式を直しても下りない
+  - 続けてもう 1 回 save すると `cmp` で同じバイト列。`xcel changes` の中身と `GET /api/book` の `version` は save の前後で変わらない
+  - サーバーを止めて同じブックで開き直すと、書いた値が `GET /api/cells` と `xcel read` に出る
+  - `--demo` に `POST /api/save` は 409 と `{"error"}`。`xcel save` は、サーバーへ送る前に「ファイルを開いていない」で終了コード 1。書けないフォルダ（`chmod a-w`）では 500 と `{"error"}` で、一時ファイルは残らない
+- 格子が伸びる: 格子はシートの値のある範囲の先に 200 行と 26 列を足して描く（値が数行のブックでは 202 行）。最後の近くのセルに書くと（画面からでも `xcel set` からでも）、`#spacer` の高さか幅が伸び、`#addr`（選んでいるセル）、`scroller.scrollTop`、編集中の `#editor` の値は残る。`#spacer` の高さは行の高さの合計 + 22px、幅は列の幅の合計 + 46px
 - 人の変更: 画面でセルを直すと `xcel changes <ブック>` に `before` と `after` が出る。`xcel set` で書いたセルは出ない。画面で書いて元に戻したセルも出ない
 - 切れた SSE: SSE を 2 本つなぎ、1 本の curl を kill してから POST を送っても、返事が返り、残りの 1 本に change が届く（以前は返事が無く接続が切られていた）
-- 画面: `playwright-cli -s=xcel open <URL>` で開き、`resize 1440 900`。`playwright-cli` は今のフォルダに `.playwright-cli/`（トークン入りの URL が載るログ）を書き、セッションもそのフォルダに結び付く。リポジトリの直下でなく、スクラッチのフォルダで打つ。screenshot で次を見る。サーバーを起動し直した後や、ビルドし直した後は、`goto <URL>` の後に `reload` も打つ。URL が `#` の後だけ違う `goto` はページを読み込み直さず、古い `app.js` が動き続ける
+- 画面: `playwright-cli -s=xcel open <URL>` で開き、`resize 1440 900`。`playwright-cli` は今のフォルダに `.playwright-cli/`（トークン入りの URL が載るログ）を書き、セッションもそのフォルダに結び付く。リポジトリの直下でなく、スクラッチのフォルダで打つ。screenshot で次を見る。サーバーを起動し直した後や、ビルドし直した後は、`goto <URL>` の後に `reload` も打つ。URL が `#` の後だけ違う `goto` はページを読み込み直さず、古い `app.js` が動き続ける。`playwright-cli mousewheel` は、`--help` の順と違い、1 つめの数が縦、2 つめが横に効く。負の数は `mousewheel -- -9000 0` と `--` の後に書く。続けて打つと前のスクロールが効く前に次が届くことがあるので、間に `sleep 0.5` を置き、`scrollTop` を読んで確かめる
   - 上の帯にファイル名とシートのタブ。非表示のシートはタブに出ない。タブを押すか、左右の矢印で切り替わる
   - 固定した行と列、列の幅、行の高さ、非表示の列
   - `--demo` の 10 行ごと（4、14、24 …行目）の長いメモが右の空いたセルへはみ出し、はみ出した先に縦の罫線が無い
