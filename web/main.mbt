@@ -14,6 +14,8 @@ priv struct CellData {
 
 ///|
 /// 結合セルの範囲（両端を含む）。選んだ範囲（selection_range）も同じ形で持つ。
+/// Debug は wbtest の assert_eq だけが使うので、本体のビルドの「使っていない実装」の警告を止める。
+#warnings("-unused_value")
 #derive(Eq, Debug)
 priv struct Merge {
   r0 : Int32
@@ -48,6 +50,12 @@ priv struct App {
   ctx : Ctx
   /// タブに出すシートの名前（非表示のシートは入れない）。
   names : Array[String]
+  /// 非表示も含めた全部のシートの名前。足すシートの既定の名前を、これと重ならないように決める。
+  all_sheets : Array[String]
+  /// タブを取り直した後に開くシート（足したシート、今のシートが消えたときの隣）。
+  mut open_after_tabs : String?
+  /// タブで選んでいるシート。開く途中は、まだ app.sheet でなくこちらだけが新しいシートを指す。
+  mut tab : String
   mut sheet : SheetView?
   mut frame_pending : Bool
   /// シートを開いてから、見える範囲の塊がそろうまでを測る。
@@ -1007,10 +1015,8 @@ fn refit_selection(app : App, sv : SheetView) -> Unit {
 fn open_sheet(app : App, i : Int32) -> Unit {
   guard app.names.get(i) is Some(name) else { return }
   // タブで開くときは、前に頼んだ「開いた後に選ぶ範囲」を使わない（開き直す前に別のシートのコメントを開いていた場合）
-  render_tabs(FixedArray::from_array(app.names), i, fn(j) {
-    app.select_after_open = None
-    open_sheet(app, j)
-  })
+  app.tab = name
+  show_tabs(app)
   set_hash_param("s", name)
   let t0 = now()
   app.open_seq += 1
@@ -1079,6 +1085,9 @@ fn main {
     token: hash_param("k"),
     ctx: canvas_ctx(),
     names: [],
+    all_sheets: [],
+    open_after_tabs: None,
+    tab: "",
     sheet: None,
     frame_pending: false,
     opened_at: 0.0,
@@ -1129,15 +1138,7 @@ fn main {
     app.date1904 = field(j, "date1904") is Some(True)
     // 欄が無ければ押せるとし、断るかはサーバーの 409 に任せる（理由を取り違えて出さない）
     app.can_format = !(field(j, "can_format") is Some(False))
-    match field(j, "sheets") {
-      Some(Array(list)) =>
-        for s in list {
-          if !(field(s, "hidden") is Some(True)) {
-            app.names.push(str(field(s, "name")).unwrap_or(""))
-          }
-        }
-      _ => ()
-    }
+    take_sheet_list(app, j)
     if app.names.is_empty() {
       load_failed(
         app, "表示できるシートが無い。Excel でシートを再表示してから開き直す",
@@ -1158,7 +1159,7 @@ fn main {
     listen_events(
       "/api/events?k=" + app.token,
       FixedArray::from_array([
-        "change", "rows", "comment", "format", "size", "merge",
+        "change", "rows", "comment", "format", "size", "merge", "sheets",
       ]),
       fn(name, data) {
         if name == "comment" {
@@ -1176,6 +1177,10 @@ fn main {
         }
         if name == "format" {
           on_format(app, j)
+          return
+        }
+        if name == "sheets" {
+          on_sheets(app, j)
           return
         }
         if name == "size" || name == "merge" {
@@ -1209,6 +1214,8 @@ fn main {
             }
             reload_version(app)
             load_comments(app)
+            // 切れている間にシートが足されたか、名前が変わったか、消されたかもしれない
+            reload_tabs(app)
           }
         } else {
           app.conn_error = "サーバーとつながっていない。xcel-serve を起動し直すと、自動でつなぎ直す"
@@ -1218,6 +1225,7 @@ fn main {
       },
     )
     setup_comment_panel(fn(kind, arg) { comment_action(app, kind, arg) })
+    setup_sheet_add(fn() { add_sheet(app) })
     setup_format_bar(
       Json::array(
         fill_swatches.map(s => {

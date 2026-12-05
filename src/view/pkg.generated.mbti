@@ -106,6 +106,10 @@ pub fn resolve_keyed_cells(@core.Workbook, @json.Json) -> Result[@json.Json, Str
 
 pub fn revert_body(String, Array[Written], String) -> SetBody
 
+pub fn sheet_edit_fields(@core.SheetEdit) -> Map[String, @json.Json]
+
+pub fn sheet_edit_of_reply(@json.Json) -> @core.SheetEdit?
+
 pub fn sheet_layout(@core.Sheet) -> @json.Json
 
 pub fn sheet_op_name(SheetOp) -> String

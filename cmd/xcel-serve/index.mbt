@@ -33,7 +33,26 @@ const INDEX_TAIL : String =
   #|    background: var(--header); color: var(--header-foreground); box-shadow: var(--shadow-sm); z-index: 3; }
   #|  #file { margin: 0; align-self: center; font: var(--weight-control) var(--text-action)/var(--text-action-line-height) var(--font-control);
   #|    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 30ch; min-width: 0; flex: 0 1 auto; }
-  #|  #tabs { display: flex; align-items: stretch; gap: var(--space-1); overflow-x: auto; min-width: 0; flex: 1 1 0; height: var(--control-hit-size); }
+  #|  #tabs-wrap { display: flex; align-items: stretch; min-width: 0; flex: 1 1 0; }
+  #|  #tabs { display: flex; align-items: stretch; gap: var(--space-1); overflow-x: auto; min-width: 0; flex: 0 1 auto; height: var(--control-hit-size); }
+  #|  #sheet-add { height: var(--control-hit-size); padding: 0; }
+  #|  #sheet-add .ico { font-size: var(--icon-size-action); }
+  #|  .tab-rename { box-sizing: border-box; width: 12ch; height: var(--space-8); align-self: center; padding: 0 var(--space-2); border: 0;
+  #|    border-radius: var(--radius-field); background: var(--header-foreground); color: var(--header); font: inherit; }
+  #|  .tab-rename:focus-visible { outline: var(--focus-outline-width) solid var(--ring); outline-offset: 1px; }
+  #|  #tab-menu { position: fixed; top: 0; left: 0; right: auto; min-width: 10rem; }
+  #|  .menu-sep { height: 1px; margin: var(--space-1) 0; border: 0; background: var(--border); }
+  #|  .fmt-item.danger { color: var(--destructive); }
+  #|  .fmt-item.danger:hover, .fmt-item.danger:focus-visible { background: var(--destructive-subtle); color: var(--destructive-subtle-foreground); }
+  #|  #sheet-dialog { box-sizing: border-box; width: min(28rem, calc(100vw - 2 * var(--space-4))); padding: var(--space-6); border: 1px solid var(--border);
+  #|    border-radius: var(--radius-dialog); background: var(--popover); color: var(--popover-foreground); box-shadow: var(--shadow-lg); }
+  #|  #sheet-dialog::backdrop { background: rgb(0 0 0 / 0.32); }
+  #|  #sheet-dialog h2 { margin: 0 0 var(--space-2); font: var(--weight-heading) var(--text-action)/var(--text-action-line-height) var(--font-control); }
+  #|  #sheet-dialog p { margin: 0 0 var(--space-6); }
+  #|  #sheet-dialog .actions { display: flex; justify-content: flex-end; gap: var(--space-2); }
+  #|  .btn.destructive { background: var(--destructive); color: var(--destructive-foreground); }
+  #|  .btn.destructive:hover { background: var(--destructive-hover); }
+  #|  .btn:focus-visible { outline: var(--focus-outline-width) solid var(--ring); outline-offset: 2px; }
   #|  #tabs button, .band-btn { all: unset; box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2);
   #|    padding: 0 var(--space-3); white-space: nowrap; min-width: var(--control-hit-size); cursor: pointer; flex: none;
   #|    color: var(--header-muted-foreground); font-weight: var(--weight-control); }
@@ -67,7 +86,7 @@ const INDEX_TAIL : String =
   #|    #file { flex: 1 1 0; max-width: none; }
   #|    #comments-toggle { order: 1; }
   #|    #comments-toggle .label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
-  #|    #tabs { order: 2; flex: 1 0 100%; }
+  #|    #tabs-wrap { order: 2; flex: 1 0 100%; }
   #|    #status { order: 3; }
   #|    #bar { order: 4; }
   #|  }
@@ -274,7 +293,7 @@ const INDEX_TAIL : String =
   #|</style>
   #|</head>
   #|<body>
-  #|<header id="band"><h1 id="file"></h1><nav id="tabs" role="tablist" aria-label="シート"></nav><p id="status" role="status"></p>
+  #|<header id="band"><h1 id="file"></h1><div id="tabs-wrap"><nav id="tabs" role="tablist" aria-label="シート"></nav><button id="sheet-add" class="band-btn" type="button" aria-label="シートを足す" title="シートを足す"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/><path d="M12 5v14"/></svg></button></div><p id="status" role="status"></p>
   #|<button id="comments-toggle" class="band-btn" type="button" aria-controls="comments" aria-expanded="false" aria-keyshortcuts="Meta+Alt+M Control+Alt+M"></button>
   #|<div id="bar"><span id="addr" aria-hidden="true"></span><button id="cell-comment" type="button" hidden></button><input id="input" aria-label="数式バー" autocomplete="off" spellcheck="false">
   #|<div id="fmt" class="fmt">
@@ -297,6 +316,8 @@ const INDEX_TAIL : String =
   #|</div></div></div></header>
   #|<div id="scroller" data-theme="luma-light" role="tabpanel" tabindex="-1"><div id="spacer"></div></div><canvas id="grid"></canvas>
   #|<input id="editor" autocomplete="off" spellcheck="false">
+  #|<div id="tab-menu" class="fmt-pop" role="menu" aria-label="シート" hidden><button class="fmt-item" role="menuitem" data-act="rename" type="button" tabindex="-1">名前を変える</button><hr class="menu-sep"><button class="fmt-item danger" role="menuitem" data-act="delete" type="button" tabindex="-1">削除</button></div>
+  #|<dialog id="sheet-dialog" aria-labelledby="sheet-dialog-title" aria-describedby="sheet-dialog-text"><form method="dialog"><h2 id="sheet-dialog-title"></h2><p id="sheet-dialog-text"></p><div class="actions"><button class="btn secondary" value="cancel" autofocus>やめる</button><button class="btn destructive" value="delete">シートを削除</button></div></form></dialog>
   #|<aside id="comments" aria-label="コメント" hidden>
   #|  <div id="panel-banner"></div>
   #|  <section id="view-list" class="view" aria-label="コメントの一覧">

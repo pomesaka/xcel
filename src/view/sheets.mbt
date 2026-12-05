@@ -102,3 +102,48 @@ pub fn SheetBody::to_json(self : SheetBody) -> Json {
   }
   Json::object(o)
 }
+
+///|
+/// シートの口の返事と event: sheets の data のうち、当てた編集を表す欄（`op`、`sheet`、名前の変更なら `from`）。
+/// サーバーが返事を組むときと、画面が sheet_edit_of_reply で読み戻すときの形を、ここ 1 か所で決める。
+pub fn sheet_edit_fields(edit : @core.SheetEdit) -> Map[String, Json] {
+  match edit {
+    Add(name~) =>
+      {
+        "op": Json::string(sheet_op_name(AddSheet)),
+        "sheet": Json::string(name),
+      }
+    Rename(from~, to~) =>
+      {
+        "op": Json::string(sheet_op_name(RenameSheet)),
+        "sheet": Json::string(to),
+        "from": Json::string(from),
+      }
+    Delete(name~) =>
+      {
+        "op": Json::string(sheet_op_name(DeleteSheet)),
+        "sheet": Json::string(name),
+      }
+  }
+}
+
+///|
+/// sheet_edit_fields の逆。返事か event: sheets の data から、当てた編集を読む。読めなければ None。
+pub fn sheet_edit_of_reply(j : Json) -> @core.SheetEdit? {
+  guard j is Object(o) && o.get("sheet") is Some(String(sheet)) else {
+    return None
+  }
+  let op = match o.get("op") {
+    Some(String(name)) =>
+      [AddSheet, RenameSheet, DeleteSheet]
+      .iter()
+      .find_first(op => sheet_op_name(op) == name)
+    _ => None
+  }
+  match (op, o.get("from")) {
+    (Some(AddSheet), _) => Some(Add(name=sheet))
+    (Some(RenameSheet), Some(String(from))) => Some(Rename(from~, to=sheet))
+    (Some(DeleteSheet), _) => Some(Delete(name=sheet))
+    _ => None
+  }
+}
