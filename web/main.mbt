@@ -6,6 +6,8 @@ priv struct CellData {
   color : String?
   /// @view.grid_chunk の flags。
   flags : Int32
+  /// 罫線。無ければ None。
+  borders : Sides?
   /// 文字の幅。初めて描くときに測って持つ。負なら未だ測っていない。
   mut width : Double
 }
@@ -53,6 +55,8 @@ priv struct App {
   mut measured : Bool
   /// シートを開くたびに増やす。古い /api/sheet の返事を捨てるのに使う。
   mut open_seq : Int32
+  /// 形を取り直すたびに増やす。続けて取り直したとき、先に頼んだ小さい形の返事が後から届いても使わない。
+  mut layout_seq : Int32
   /// 帯に出す失敗。つながりの失敗と、読み込みの失敗を別に持ち、片方が直っても他方を消さない。
   mut conn_error : String
   mut load_error : String
@@ -327,7 +331,7 @@ fn SheetView::put_chunk(
   match field(j, "cells") {
     Some(Array(list)) =>
       for x in list {
-        guard x is Array(a) && a.length() == 6 else { continue }
+        guard x is Array(a) && a.length() >= 6 else { continue }
         let r = num(Some(a[0])).to_int()
         let c = num(Some(a[1])).to_int()
         let row = match self.cells.get(r) {
@@ -343,6 +347,7 @@ fn SheetView::put_chunk(
           fill: str(Some(a[3])),
           color: str(Some(a[4])),
           flags: num(Some(a[5])).to_int(),
+          borders: a.get(6).bind(parse_sides),
           width: -1.0,
         })
       }
@@ -609,6 +614,28 @@ fn draw_block(
     grid_segments(sv, r0, r1, c0, c1, ox, oy, vsup, hsup),
     "#e1e1e1",
   )
+  // セルの罫線は格子の線の上に描く
+  let lines = border_segments(
+    sv.rows,
+    sv.cols,
+    ms,
+    fn(r, c) { sv.cell(r, c).bind(d => d.borders) },
+    r0,
+    r1,
+    c0,
+    c1,
+    ox,
+    oy,
+  )
+  for line, segs in lines {
+    stroke_border(
+      ctx,
+      FixedArray::from_array(segs),
+      line.color,
+      line.weight,
+      line.dash,
+    )
+  }
   for t in texts {
     let (kx, ky, kw, kh) = t.clip.unwrap_or((0.0, 0.0, 0.0, 0.0))
     draw_text(
@@ -890,6 +917,41 @@ fn schedule(app : App) -> Unit {
 }
 
 ///|
+/// 開いているシートの形を取り直す。作り直した SheetView は塊を持たないので、次に描くときに見える塊を取り直す。
+/// 選んでいるセル、スクロール、編集はそのまま残す。
+/// 書いたセルで値のある範囲が広がり、格子の端が近づいたときに使う。
+fn reload_layout(app : App, name : String) -> Unit {
+  let seq = app.open_seq
+  app.layout_seq += 1
+  let lseq = app.layout_seq
+  fetch_text("/api/sheet?name=" + encode_component(name), app.token, fn(
+    status,
+    body,
+  ) {
+    // 取っている間にほかのシートを開いたか、後からもう一度取り直していたら捨てる
+    if seq != app.open_seq || lseq != app.layout_seq {
+      return
+    }
+    let parsed = if status == 200 {
+      Some(@json.parse(body)) catch {
+        _ => None
+      }
+    } else {
+      None
+    }
+    guard parsed is Some(j) else {
+      // 形が取れなくても、今の格子のまま中身だけは取り直す
+      refetch_chunks(app)
+      return
+    }
+    let sv = SheetView::from_json(j)
+    app.sheet = Some(sv)
+    set_spacer(gutter_w + sv.cols.total(), gutter_h + sv.rows.total())
+    schedule(app)
+  })
+}
+
+///|
 /// タブの i 番目のシートを開く。
 fn open_sheet(app : App, i : Int32) -> Unit {
   guard app.names.get(i) is Some(name) else { return }
@@ -962,6 +1024,7 @@ fn main {
     in_flight: 0,
     measured: false,
     open_seq: 0,
+    layout_seq: 0,
     conn_error: "",
     load_error: "",
     client: new_client_id(),
@@ -1030,8 +1093,14 @@ fn main {
         }
         // どのシートのセルが変わっても、今のシートの塊を全部取り直す。条件付き書式の塗りは、
         // 別のシートのセルを読む式でも変わるので、変わったセルの一覧からは決められない。
-        // FIXME: 書いたセルがシートの形（rows、cols）の外なら、/api/sheet も取り直す
-        refetch_chunks(app)
+        match app.sheet {
+          Some(sv) if outgrows(
+              sv.rows.count(),
+              sv.cols.count(),
+              changed_cells(j, sv.name),
+            ) => reload_layout(app, sv.name)
+          _ => refetch_chunks(app)
+        }
       },
       fn(connected) {
         if connected {

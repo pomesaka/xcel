@@ -9,11 +9,19 @@ fn demo_book(rows : Int32, cols : Int32) -> @core.Workbook {
   st.fonts.push({ bold: true, italic: false, color: None, })
   st.fills.push(Solid(Rgb(0xDDEBF7)))
   st.fills.push(Solid(Theme(4, 0.4)))
-  st.cell_formats.push({ num_fmt_id: 0, font_id: 1, fill_id: 2, }) // 1: 見出し
-  st.cell_formats.push({ num_fmt_id: 0, font_id: 0, fill_id: 3, }) // 2: ガントの塗り
-  st.cell_formats.push({ num_fmt_id: 14, font_id: 0, fill_id: 0, }) // 3: 日付
+  st.cell_formats.push(
+    @core.CellFormat::new(num_fmt_id=0, font_id=1, fill_id=2),
+  ) // 1: 見出し
+  st.cell_formats.push(
+    @core.CellFormat::new(num_fmt_id=0, font_id=0, fill_id=3),
+  ) // 2: ガントの塗り
+  st.cell_formats.push(
+    @core.CellFormat::new(num_fmt_id=14, font_id=0, fill_id=0),
+  ) // 3: 日付
   st.set_num_fmt(164, "d")
-  st.cell_formats.push({ num_fmt_id: 164, font_id: 1, fill_id: 2, }) // 4: 日ごとの列の見出し
+  st.cell_formats.push(
+    @core.CellFormat::new(num_fmt_id=164, font_id=1, fill_id=2),
+  ) // 4: 日ごとの列の見出し
   let s = @core.Sheet::new("WBS")
   let dense = @env.get_env_var("XCEL_DEMO_DENSE") == Some("1")
   let set = fn(r : Int32, c : Int32, v : @core.Value, style : Int32) {

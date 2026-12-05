@@ -153,9 +153,46 @@ fn apply_set(
       })
       continue
     }
-    let style = match current {
+    let old_style = match current {
       Some(c) => c.style
       None => 0
+    }
+    let styles = state.book.styles
+    let style = match w.style {
+      // 組み込みにも numFmts にも無い番号は、書くと Excel が修復を求めうるので断る
+      Some(Typed(n)) if styles.num_fmt_code(n) is None => {
+        skipped.push({
+          "at": Json::string(w.at.to_a1()),
+          "why": "invalid",
+          "now": before.to_json(),
+          "message": Json::string(
+            "num_fmt \{n} は組み込みにも numFmts にも無い表示の形式",
+          ),
+        })
+        continue
+      }
+      // 書式を足せないブック（styles.xml が無い）では、形式を当てずに値だけを書く
+      Some(Typed(_)) if !state.opened.can_add_formats() => old_style
+      // Excel と同じく、形式が標準のセルにだけ、打った形の形式を当てる
+      Some(Typed(n)) =>
+        match styles.cell_formats.get(old_style) {
+          Some({ num_fmt_id: 0, .. }) | None =>
+            styles.with_num_fmt(old_style, n)
+          Some(_) => old_style
+        }
+      Some(Restore(n)) =>
+        if n >= 0 && n < styles.cell_formats.length() {
+          n
+        } else {
+          skipped.push({
+            "at": Json::string(w.at.to_a1()),
+            "why": "invalid",
+            "now": before.to_json(),
+            "message": Json::string("style \{n} が書式の表に無い"),
+          })
+          continue
+        }
+      None => old_style
     }
     let cell : @core.Cell = match w.entry {
       Formula(f) =>
@@ -164,6 +201,9 @@ fn apply_set(
     }
     match state.calc.set_cell(name, w.at, cell) {
       Ok(report) => {
+        if !report.stale.is_empty() {
+          state.stale = true
+        }
         for k in report.changed {
           if k.sheet == name {
             touched.add(k.at)
@@ -178,6 +218,11 @@ fn apply_set(
             at: w.at,
             before,
             after: @view.entry_of_cell(sheet.get(w.at)),
+            style_before: if style != old_style {
+              Some(old_style)
+            } else {
+              None
+            },
           }.to_json(),
         )
       }
@@ -290,12 +335,12 @@ fn cell_input_json(
 ///|
 /// GET /api/book の中身に、開いたファイルの絶対パス（--demo は null）と版を足す。
 /// CLI は path を見て、渡されたブックを開いているサーバーかを確かめる。
-fn book_reply(state : State, edits : Edits, path : String?) -> Json {
+fn book_reply(state : State, edits : Edits) -> Json {
   let j = state.book_json()
   match j {
     Object(o) => {
-      o["path"] = match path {
-        Some(p) => Json::string(p)
+      o["path"] = match state.opened.path() {
+        Some(path) => Json::string(path)
         None => Json::null()
       }
       o["version"] = Json::number(edits.version.to_double())
@@ -308,14 +353,60 @@ fn book_reply(state : State, edits : Edits, path : String?) -> Json {
 }
 
 ///|
-/// POST /api/save の返事（状態の番号, 本文）。
-/// FIXME: xlsx の書き戻し（変えたセルの <c> だけ差し替える Book の保存）が main に入ったら、
-/// 開いたファイルに書いて {"saved": 絶対パス, "version": 版} を返す
-fn save_reply() -> (Int32, Json) {
-  (
-    501,
-    error_json(
-      "保存はまだ作っていない。変更はサーバーの中にだけあり、xcel-serve を止めると消える",
-    ),
-  )
+/// POST /api/save で書くもの（書く先の絶対パス, バイト列）。
+/// --demo と、Book::save が書けない変更（シートの名前など）は 409 で断る。
+fn save_bytes(state : State) -> Result[(String, Bytes), Refused] {
+  match state.opened {
+    Built(_) =>
+      Err({
+        status: 409,
+        message: "--demo のブックはファイルが無いので保存できない",
+      })
+    File(path~, book~) => {
+      let bytes = book.save(full_calc_on_load=state.stale) catch {
+        e => return Err({ status: 409, message: "保存できない: \{e}", })
+      }
+      Ok((path, bytes))
+    }
+  }
+}
+
+///|
+/// POST /api/save の返事（状態の番号, 本文）。開いたファイルに上書きする。版と人の変更の記録は変えない。
+async fn save_reply(state : State, edits : Edits) -> (Int32, Json) {
+  let (path, bytes) = match save_bytes(state) {
+    Ok(p) => p
+    Err(r) => return (r.status, error_json(r.message))
+  }
+  match write_atomic(path, bytes) {
+    Ok(_) => (200, saved_json(path, edits.version, state.stale))
+    Err(m) => (500, error_json("ファイルに書けない: " + m))
+  }
+}
+
+///|
+/// 同じフォルダの一時ファイルに書いてから置き換える。途中で失敗しても元のファイルは壊れず、一時ファイルも残さない。
+async fn write_atomic(path : String, bytes : Bytes) -> Result[Unit, String] {
+  let tmp = path + ".xcel-saving"
+  try {
+    @fs.write_binary(tmp, bytes)
+    @fs.rename(tmp, path)
+  } catch {
+    e => {
+      @fs.remove(tmp, allow_missing=true) catch {
+        _ => ()
+      }
+      return Err("\{e}")
+    }
+  }
+  Ok(())
+}
+
+///|
+fn saved_json(path : String, version : Int32, full_calc_on_load : Bool) -> Json {
+  {
+    "saved": Json::string(path),
+    "version": Json::number(version.to_double()),
+    "full_calc_on_load": Json::boolean(full_calc_on_load),
+  }
 }

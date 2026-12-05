@@ -57,6 +57,21 @@ pub(all) struct AutoFilter {
 }
 
 #derive(Eq, @debug.Debug)
+pub(all) struct Border {
+  left : BorderSide?
+  right : BorderSide?
+  top : BorderSide?
+  bottom : BorderSide?
+}
+pub fn Border::none() -> Self
+
+#derive(Eq, @debug.Debug)
+pub(all) struct BorderSide {
+  style : LineStyle
+  color : Color?
+}
+
+#derive(Eq, @debug.Debug)
 pub(all) struct Cell {
   value : Value
   formula : Formula?
@@ -69,7 +84,10 @@ pub(all) struct CellFormat {
   num_fmt_id : Int32
   font_id : Int32
   fill_id : Int32
+  border_id : Int32
+  horizontal : HAlign
 }
+pub fn CellFormat::new(num_fmt_id? : Int32, font_id? : Int32, fill_id? : Int32, border_id? : Int32, horizontal? : HAlign) -> Self
 
 #derive(Compare, Eq, Hash, @debug.Debug)
 pub(all) struct CellRef {
@@ -312,6 +330,37 @@ pub(all) struct Freeze {
   cols : Int32
 }
 
+#derive(Eq, @debug.Debug)
+pub(all) enum HAlign {
+  General
+  Left
+  Center
+  Right
+  Fill
+  Justify
+  CenterContinuous
+  Distributed
+}
+pub fn HAlign::parse(StringView) -> Self?
+
+#derive(Eq, @debug.Debug)
+pub(all) enum LineStyle {
+  Thin
+  Medium
+  Thick
+  Hair
+  Dotted
+  Dashed
+  DashDot
+  DashDotDot
+  Double
+  MediumDashed
+  MediumDashDot
+  MediumDashDotDot
+  SlantDashDot
+}
+pub fn LineStyle::parse(StringView) -> Self?
+
 pub struct Locale {
   month_names : Array[String]
   month_abbrs : Array[String]
@@ -458,12 +507,14 @@ pub(all) enum SheetVisibility {
 pub struct StyleTable {
   fonts : Array[Font]
   fills : Array[Fill]
+  borders : Array[Border]
   cell_formats : Array[CellFormat]
   dxfs : Array[DiffFormat]
   // private fields
 }
 pub fn StyleTable::colors(Self) -> ColorContext
 pub fn StyleTable::custom_num_fmts(Self) -> Array[(Int32, String)]
+pub fn StyleTable::derived_from(Self, Int32) -> Int32?
 pub fn StyleTable::locale(Self) -> Locale
 pub fn StyleTable::new() -> Self
 pub fn StyleTable::num_fmt_code(Self, Int32) -> String?
@@ -471,6 +522,7 @@ pub fn StyleTable::num_fmt_of(Self, Int32) -> Result[NumFmt, NumFmtError]
 pub fn StyleTable::set_colors(Self, ColorContext) -> Unit
 pub fn StyleTable::set_locale(Self, Locale) -> Unit
 pub fn StyleTable::set_num_fmt(Self, Int32, String) -> Unit
+pub fn StyleTable::with_num_fmt(Self, Int32, Int32) -> Int32
 
 #derive(Eq, @debug.Debug)
 pub(all) enum TemporalKind {

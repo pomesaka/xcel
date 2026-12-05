@@ -188,7 +188,7 @@ fn commit(app : App, dr : Int32, dc : Int32) -> Unit {
     app,
     sv.name,
     at,
-    @view.parse_entry(
+    @view.parse_input(
       text,
       date_system=if app.date1904 { Date1904 } else { Date1900 },
     ),
@@ -220,11 +220,18 @@ fn write_entry(
   app : App,
   sheet : String,
   at : @core.CellRef,
-  entry : @view.Entry,
+  input : @view.Input,
 ) -> Unit {
   let body : @view.SetBody = {
     sheet,
-    cells: [{ at, entry, expect: None, }],
+    cells: [
+      {
+        at,
+        entry: input.entry,
+        expect: None,
+        style: input.num_fmt.map(n => @view.StyleWrite::Typed(n)),
+      },
+    ],
     client: app.client,
     base: Some(app.version),
   }
@@ -345,7 +352,7 @@ fn on_key(
         app,
         sv.name,
         @core.CellRef::{ row: app.sel_r, col: app.sel_c, },
-        Value(Empty),
+        { entry: Value(Empty), num_fmt: None, },
       )
       true
     }

@@ -148,6 +148,7 @@ test "History: 新しく書くとやり直しの列を消し、やり直しで�
             at: @core.CellRef::parse(at).unwrap(),
             before: Value(Empty),
             after: Value(Empty),
+            style_before: None,
           },
         ],
       } : Step)
