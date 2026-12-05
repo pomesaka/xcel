@@ -61,8 +61,9 @@ async fn CommentHub::open(
 
 ///|
 /// コメントをファイルに書く。書きかけのファイルを残さないよう、隣に書いてから置き換える。
-/// 守る決まり: ファイルの番地は、いつもディスクの xlsx の番地と合う。保存していない行の編集（unsaved）は
-/// Comments::to_file_json が逆に当てる。xlsx を保存したら、unsaved を空にしてもう一度書く。
+/// 守る決まり: ファイルの番地は、いつもディスクの xlsx の番地と合う。コメントがディスクの番地を持ち
+/// （Comments::to_file_json）、unsaved は保存の後に足したコメントにだけ逆に当てる。xlsx を保存したら、
+/// Comments::saved で番地を揃えてからもう一度書く。
 async fn CommentHub::save(
   self : CommentHub,
   unsaved : ArrayView[(String, @core.LineEdit)],
