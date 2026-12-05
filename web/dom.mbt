@@ -184,8 +184,13 @@ extern "js" fn render_tabs(
   #|    b.setAttribute("aria-controls", "scroller");
   #|    b.setAttribute("aria-selected", String(i === active));
   #|    b.tabIndex = i === active ? 0 : -1;
-  #|    // 押すとタブを作り直すので、作り直した同じタブへ focus を移す（矢印キーで続けて移れるように）
-  #|    b.addEventListener("click", () => { on_select(i); nav.children[i]?.focus(); });
+  #|    // マウスで押したら格子へ focus を移す（Excel と同じく、続けて打った文字は選んだセルに入る）。
+  #|    // キー（Enter、Space。detail が 0）で押したら、作り直した同じタブへ focus を移す（矢印キーで続けて移れるように）
+  #|    b.addEventListener("click", (e) => {
+  #|      on_select(i);
+  #|      if (e.detail > 0) document.getElementById("editor").focus({ preventScroll: true });
+  #|      else nav.children[i]?.focus();
+  #|    });
   #|    b.addEventListener("keydown", (e) => {
   #|      const n = names.length;
   #|      const to = e.key === "ArrowRight" ? (i + 1) % n : e.key === "ArrowLeft" ? (i + n - 1) % n
@@ -219,3 +224,137 @@ extern "js" fn set_hash_param(key : String, value : String) -> Unit =
 
 ///|
 extern "js" fn encode_component(s : String) -> String = "(s) => encodeURIComponent(s)"
+
+///|
+/// セルを直す操作の受け口をつなぐ。
+/// - on_key(key, shift, cmd, from_bar): セルの editor か数式バーでキーを押した。true を返すと、ブラウザの既定の動きを止める。
+///   日本語の変換の途中（isComposing）のキーは渡さない
+/// - on_input(from_bar): editor か数式バーの文字が変わった（打った、変換を確定した）。もう一方へ同じ文字を写してから呼ぶ
+/// - on_pointer(x, y, dbl): 格子を押した。x、y は格子の左上からの CSS ピクセル。スクロールバーの上は渡さない
+extern "js" fn setup_editing(
+  on_key : (String, Bool, Bool, Bool) -> Bool,
+  on_input : (Bool) -> Unit,
+  on_pointer : (Double, Double, Bool) -> Unit,
+) -> Unit =
+  #|(on_key, on_input, on_pointer) => {
+  #|  const ed = document.getElementById("editor"), bar = document.getElementById("input");
+  #|  const sc = document.getElementById("scroller");
+  #|  for (const [el, from_bar] of [[ed, false], [bar, true]]) {
+  #|    el.addEventListener("keydown", (e) => {
+  #|      if (e.isComposing || e.keyCode === 229) return;
+  #|      if (on_key(e.key, e.shiftKey, e.metaKey || e.ctrlKey, from_bar)) e.preventDefault();
+  #|    });
+  #|    el.addEventListener("input", () => {
+  #|      (from_bar ? ed : bar).value = el.value;
+  #|      on_input(from_bar);
+  #|    });
+  #|    // 変換を始めた時点で編集に入り、editor をセルの上に見せる（打った文字が見える所に出る）
+  #|    el.addEventListener("compositionstart", () => on_input(from_bar));
+  #|  }
+  #|  const at = (e) => {
+  #|    const r = sc.getBoundingClientRect();
+  #|    const x = e.clientX - r.left, y = e.clientY - r.top;
+  #|    return x < sc.clientWidth && y < sc.clientHeight ? [x, y] : null;
+  #|  };
+  #|  sc.addEventListener("mousedown", (e) => {
+  #|    const p = at(e); if (!p || e.button !== 0) return;
+  #|    // 押しても editor から focus を外さない（キーを受け続けるため）
+  #|    e.preventDefault();
+  #|    on_pointer(p[0], p[1], false);
+  #|    ed.focus({ preventScroll: true });
+  #|  });
+  #|  sc.addEventListener("dblclick", (e) => { const p = at(e); if (p) on_pointer(p[0], p[1], true); });
+  #|}
+
+///|
+/// editor（セルの上に重ねる入力欄）を置く。x、y、w、h は格子の左上からの CSS ピクセル。
+/// 編集していない間も、選んだセルの上に見えない形で置き、focus を持たせる（打った文字と変換をここで受ける）。
+extern "js" fn place_editor(
+  x : Double,
+  y : Double,
+  w : Double,
+  h : Double,
+  visible : Bool,
+  label : String,
+) -> Unit =
+  #|(x, y, w, h, visible, label) => {
+  #|  const ed = document.getElementById("editor");
+  #|  ed.style.left = x + "px"; ed.style.top = `calc(var(--band-h) + ${y}px)`;
+  #|  ed.style.minWidth = w + "px"; ed.style.height = h + "px";
+  #|  ed.classList.toggle("editing", visible);
+  #|  ed.setAttribute("aria-label", label);
+  #|}
+
+///|
+/// editor と数式バーの文字を同じに書く。
+extern "js" fn set_input_text(text : String) -> Unit =
+  #|(text) => { document.getElementById("editor").value = text; document.getElementById("input").value = text; }
+
+///|
+/// 今打っている文字（editor と数式バーは同じ文字を持つ）。
+extern "js" fn input_text_now() -> String =
+  #|() => document.getElementById("editor").value
+
+///|
+/// 数式バーの左に、選んだセルの番地を出す。
+extern "js" fn set_address(text : String) -> Unit =
+  #|(text) => { document.getElementById("addr").textContent = text; }
+
+///|
+/// editor に focus を戻す。編集を終えた後と、数式バーで取り消した後に呼ぶ。
+extern "js" fn focus_editor() -> Unit =
+  #|() => document.getElementById("editor").focus({ preventScroll: true })
+
+///|
+/// editor の文字の終わりにカーソルを置く（F2 とダブルクリックで、今の中身の後ろから直す）。
+extern "js" fn caret_to_end() -> Unit =
+  #|() => { const ed = document.getElementById("editor"); ed.focus({ preventScroll: true }); ed.setSelectionRange(ed.value.length, ed.value.length); }
+
+///|
+extern "js" fn set_scroll(x : Double, y : Double) -> Unit =
+  #|(x, y) => { const s = document.getElementById("scroller"); s.scrollLeft = x; s.scrollTop = y; }
+
+///|
+extern "js" fn post_json(
+  url : String,
+  token : String,
+  body : String,
+  done : (Int32, String) -> Unit,
+) -> Unit =
+  #|(url, token, body, done) => {
+  #|  fetch(url, { method: "POST", headers: { "x-xcel-token": token, "content-type": "application/json" }, body })
+  #|    .then(async (r) => done(r.status, await r.text()))
+  #|    .catch((e) => done(0, String(e)));
+  #|}
+
+///|
+/// 書き込みで名乗る id。読み込むたびに作る。
+extern "js" fn new_client_id() -> String = "() => crypto.randomUUID()"
+
+///|
+/// 線の幅 lw の枠。選んだセルに使う。
+extern "js" fn stroke_rect(
+  ctx : Ctx,
+  x : Double,
+  y : Double,
+  w : Double,
+  h : Double,
+  color : String,
+  lw : Double,
+) -> Unit =
+  #|(ctx, x, y, w, h, color, lw) => { ctx.strokeStyle = color; ctx.lineWidth = lw; ctx.strokeRect(x, y, w, h); }
+
+///|
+/// 数式バーの文字だけを書く。編集していない間、editor は空のまま置く（打った文字で中身を置き換えるため）。
+extern "js" fn set_bar_text(text : String) -> Unit =
+  #|(text) => { document.getElementById("input").value = text; }
+
+///|
+/// 選んでいるシートのタブへ focus を移す。
+extern "js" fn focus_active_tab() -> Unit =
+  #|() => document.querySelector('#tabs button[aria-selected="true"]')?.focus()
+
+///|
+/// 数式バーの文字の終わりにカーソルを置く。
+extern "js" fn caret_to_end_in_bar() -> Unit =
+  #|() => { const b = document.getElementById("input"); b.focus({ preventScroll: true }); b.setSelectionRange(b.value.length, b.value.length); }

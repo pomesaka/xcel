@@ -3,21 +3,21 @@
 /// `xcel-serve --demo` は手で組み立てた試作のブック（XCEL_DEMO_ROWS、XCEL_DEMO_COLS、XCEL_DEMO_DENSE）。
 /// - GET /            画面の HTML（秘密が無いのでトークン無し）
 /// - GET /app.js      画面のスクリプト（web/ を js でビルドしたもの）
-/// - GET /api/book    ファイル名とシートの一覧
+/// - GET /api/book    ファイル名、絶対パス、版、シートの一覧
 /// - GET /api/sheet?name=S        シートの形（@view.sheet_layout）
 /// - GET /api/cells?name=S&r=R&c=C  塊 (R, C) のセル（@view.grid_chunk）
+/// - GET /api/cell?name=S&at=B3   数式バーに出す文字
 /// - GET /api/events  SSE。セルが変わると change を流す
-/// - POST /api/set?sheet=S&at=A1&v=文字  1 つのセルを書き換えて再計算する
+/// - POST /api/set    本文の JSON のセルを書いて再計算する（edit.mbt の handle_set）
+/// - GET /api/changes、POST /api/changes/clear  人の変更の記録
+/// - POST /api/save   ファイルに書く（まだ 501）
 /// API はトークン（ヘッダー x-xcel-token か、EventSource のためにクエリの k）を求める。
 async fn main {
   let source = match parse_args(@env.args()[1:].to_owned()) {
     Ok(s) => s
     Err(msg) => die(msg)
   }
-  let port = match @env.get_env_var("XCEL_PORT") {
-    Some(p) => @string.parse_int(p) catch { _ => 4848 }
-    None => 4848
-  }
+  let port = @local.port()
   let js_path = match @env.get_env_var("XCEL_WEB_JS") {
     Some(p) => p
     None => "_build/js/release/build/web/web.js"
@@ -33,6 +33,10 @@ async fn main {
   }
   let token = load_token()
   let t0 = @env.now()
+  let book_path = match source {
+    Demo => None
+    Path(p) => Some(@local.resolve(p))
+  }
   let (file, book) = match source {
     Demo =>
       (
@@ -54,6 +58,7 @@ async fn main {
   }
   let t1 = @env.now()
   let state = State::new(file, book, today)
+  let edits = Edits::new()
   let t2 = @env.now()
   let hosts = ["127.0.0.1:\{port}", "localhost:\{port}"]
   let server = @http.Server(
@@ -117,7 +122,38 @@ async fn main {
             conn, 404, "{\"error\": \"画面のスクリプトが無い。moon build --target js --release で作る\"}",
           )
         }
-      (Get, "/api/book") => send_json(conn, 200, state.book_json().stringify())
+      (Get, "/api/book") =>
+        send_json(conn, 200, book_reply(state, edits, book_path).stringify())
+      (Get, "/api/cell") =>
+        match
+          (
+            sheet_of(),
+            @core.CellRef::parse(query.get("at").unwrap_or("").to_upper()),
+          ) {
+          (None, _) =>
+            send_json(conn, 404, "{\"error\": \"シートが無い\"}")
+          (_, None) =>
+            send_json(
+              conn, 400, "{\"error\": \"at にセルの番地（B3 など）を渡す\"}",
+            )
+          (Some(s), Some(at)) =>
+            send_json(
+              conn,
+              200,
+              cell_input_json(state, edits, s, at).stringify(),
+            )
+        }
+      (Get, "/api/changes") =>
+        send_json(conn, 200, changes_json(state, edits, false).stringify())
+      (Post, "/api/changes/clear") => {
+        conn.skip_request_body()
+        send_json(conn, 200, changes_json(state, edits, true).stringify())
+      }
+      (Post, "/api/save") => {
+        conn.skip_request_body()
+        let (status, j) = save_reply()
+        send_json(conn, status, j.stringify())
+      }
       (Get, "/api/sheet") =>
         match sheet_of() {
           Some(s) => send_json(conn, 200, @view.sheet_layout(s).stringify())
@@ -149,33 +185,20 @@ async fn main {
       }
       (Get, "/api/events") => state.subscribe(conn)
       (Post, "/api/set") => {
-        conn.skip_request_body()
-        let sheet_name = match query.get("sheet") {
-          Some(n) => n
-          None =>
-            match state.book.sheet_at(0) {
-              Some(s) => s.name()
-              None => ""
-            }
-        }
-        if state.book.sheet(sheet_name) is None {
-          send_json(conn, 404, "{\"error\": \"シートが無い\"}")
-          return
-        }
-        match
-          state.set(
-            sheet_name,
-            query.get("at").unwrap_or(""),
-            query.get("v").unwrap_or(""),
-          ) {
-          Ok(change) => send_json(conn, 200, change)
-          Err(e) =>
+        let body = @utf8.decode(conn.read_all()) catch {
+          _ => {
             send_json(
-              conn,
-              400,
-              "{\"error\": " + Json::string(e).stringify() + "}",
+              conn, 400, "{\"error\": \"本文を UTF-8 で読めない\"}",
             )
+            return
+          }
         }
+        let (status, reply, changed) = handle_set(state, edits, body)
+        // 先に流してから返事を書く。返事を受けた書き手が続けて読んでも、画面と同じ版を見る
+        if changed {
+          state.broadcast("event: change\ndata: " + reply.stringify() + "\n\n")
+        }
+        send_json(conn, status, reply.stringify())
       }
       _ => send_json(conn, 404, "{\"error\": \"無い\"}")
     }

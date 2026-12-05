@@ -3,20 +3,13 @@
 /// 無ければ作る。起動し直しても、開いたままの画面が使えるように、起動のたびには作り直さない。
 /// ブラウザには URL の # の後ろ（#k=…）で渡す。# の後ろはサーバーに送られず、履歴のリファラーにも乗らない。
 async fn load_token() -> String {
-  let home = match @env.get_env_var("HOME") {
-    Some(h) => h
-    None =>
-      fail(
-        "HOME が無いので、トークンの置き場所を決められない",
-      )
+  guard @local.token_path() is Some(path) else {
+    fail(
+      "HOME が無いので、トークンの置き場所を決められない",
+    )
   }
-  let dir = home + "/.cache/xcel"
-  let path = dir + "/token"
-  if @fs.exists(path) {
-    let saved = @fs.read_text(path).trim().to_owned()
-    if saved.length() >= 32 {
-      return saved
-    }
+  if @local.read_token() is Some(saved) {
+    return saved
   }
   guard @env.rand(24) is Some(bytes) else { fail("乱数を取れない") }
   let hex = StringBuilder()
@@ -27,6 +20,7 @@ async fn load_token() -> String {
     hex.write_char(digits.get_char(n % 16).unwrap())
   }
   let token = hex.to_string()
+  let dir = path[:path.rev_find("/").unwrap()].to_owned()
   @fs.mkdir(dir, permission=0o700, recursive=true, allow_existing=true)
   @fs.write_text(path, token, permission=0o600)
   token

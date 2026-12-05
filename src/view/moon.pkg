@@ -3,3 +3,8 @@ import {
   "moonbitlang/core/cmp",
   "moonbitlang/core/string",
 }
+
+import {
+  "moonbitlang/core/random",
+  "moonbitlang/core/json",
+} for "test"

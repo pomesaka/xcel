@@ -120,6 +120,15 @@ let commands : Array[(String, String, String)] = [
   (
     "resave", "xcel resave <in> <out>", "読んで何も変えずに書く（往復の確かめ）",
   ),
+  (
+    "set", "xcel set <book> [--sheet S] <A1> <値|=式>", "動いている xcel-serve を通して 1 つのセルに書く（'12 は文字の 12）",
+  ),
+  (
+    "changes", "xcel changes <book> [--clear]", "人が画面で変えたセルの一覧。--clear で返してから記録を消す",
+  ),
+  (
+    "save", "xcel save <book>", "動いている xcel-serve の変更をファイルに書く",
+  ),
 ]
 
 ///|
@@ -132,7 +141,7 @@ fn usage_of(name : String) -> String {
 }
 
 ///|
-let usage : String = "usage: xcel <sheets|read|table|cf|validations|diff|dump|resave> …  (xcel --help)"
+let usage : String = "usage: xcel <sheets|read|table|cf|validations|diff|dump|resave|set|changes|save> …  (xcel --help)"
 
 ///|
 /// --help の文。

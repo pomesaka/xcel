@@ -44,14 +44,27 @@ const INDEX_HTML : String =
   #|  #tabs button:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
   #|  #status { flex: 1 1 16rem; margin: 0; padding: 0.5rem 0; align-self: center; text-align: right; }
   #|  #status:empty { display: none; }
+  #|  /* 数式バー。帯の 2 行目に置き、帯の高さ（--band-h）に入れる */
+  #|  #bar { flex: 1 0 100%; display: flex; align-items: center; gap: 0.5rem; padding: 0 0 0.375rem; }
+  #|  #addr { min-width: 4.5rem; font: 500 0.8125rem/1 var(--font-control); font-variant-numeric: tabular-nums; color: var(--header-muted-foreground); }
+  #|  #input { flex: 1; min-width: 0; height: 1.75rem; box-sizing: border-box; padding: 0 0.5rem; border: 0; border-radius: 0.25rem;
+  #|    background: var(--header-foreground); color: var(--header); font: 13px var(--font-control); }
+  #|  #input:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
+  #|  /* セルの上に重ねる入力欄。編集していない間も選んだセルの上に見えない形で置き、打った文字と変換を受ける */
+  #|  #editor { position: absolute; z-index: 2; box-sizing: border-box; margin: 0; padding: 0 2px; border: 2px solid #1f7a4d;
+  #|    font: 11px ui-sans-serif, system-ui, "Hiragino Sans", sans-serif; background: #fff; color: #000; outline: none;
+  #|    opacity: 0; pointer-events: none; }
+  #|  #editor.editing { opacity: 1; pointer-events: auto; }
   #|  #scroller { position: absolute; top: var(--band-h); left: 0; right: 0; bottom: 0; overflow: auto; }
   #|  /* canvas は見える大きさだけ。スクロールは下の scroller が受け、canvas は描き直すだけ */
   #|  #grid { position: absolute; top: var(--band-h); left: 0; pointer-events: none; }
   #|</style>
   #|</head>
   #|<body>
-  #|<header id="band"><h1 id="file"></h1><nav id="tabs" role="tablist" aria-label="シート"></nav><p id="status" role="status"></p></header>
-  #|<div id="scroller" role="tabpanel"><div id="spacer"></div></div><canvas id="grid"></canvas>
+  #|<header id="band"><h1 id="file"></h1><nav id="tabs" role="tablist" aria-label="シート"></nav><p id="status" role="status"></p>
+  #|<div id="bar"><span id="addr" aria-hidden="true"></span><input id="input" aria-label="数式バー" autocomplete="off" spellcheck="false"></div></header>
+  #|<div id="scroller" role="tabpanel" tabindex="-1"><div id="spacer"></div></div><canvas id="grid"></canvas>
+  #|<input id="editor" autocomplete="off" spellcheck="false">
   #|<script src="/app.js"></script>
   #|</body>
   #|</html>
