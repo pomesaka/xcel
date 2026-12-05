@@ -263,6 +263,9 @@ test "引数の誤りと読めないブックは UsageError か XlsxError" {
     ["table", "b", "--header-rows", "1_0"],
     ["cf", "b", "--rule", "0"],
     ["cf", "b", "--rule", "a"],
+    ["cf", "b", "--rules", "--rule", "1"],
+    ["cf", "b", "--rules", "--range", "A1"],
+    ["cf", "b", "--rules=1"],
     ["cf", "b", "--today", "2027-+2-22"],
     ["read", "b", "--key", "ID"],
     ["table", "b", "--as"],
@@ -792,18 +795,28 @@ test "validations: 範囲、種類、選択肢" {
     "sheet": "タスク",
     "rules": [
       {
+        "index": 0,
         "ranges": ["F2:F4"],
         "type": "list",
         "source": "一覧!$A$1:$A$3",
         "choices": ["未着手", "着手", "完了"],
         "allow_blank": true,
+        "show_dropdown": true,
+        "error_style": "stop",
+        "show_prompt": true,
+        "show_error": true,
         "prompt": { "title": "状態", "text": "一覧から選ぶ" },
       },
       {
+        "index": 1,
         "ranges": ["B2:B4"],
         "type": "custom",
         "formula": "NOT(ISERROR(DATEVALUE(TEXT(B2,\"yyyy/mm/dd\"))))",
         "allow_blank": false,
+        "show_dropdown": false,
+        "error_style": "warning",
+        "show_prompt": false,
+        "show_error": false,
         "error": { "title": "日付", "text": "日付を入れる" },
       },
     ],
@@ -1107,4 +1120,42 @@ test "check は保存された値のある循環をファイルから見つけ�
     assert_eq(out.stdout, c.1, msg=c.0)
     assert_eq(out.failed, c.2, msg=c.0)
   }
+}
+
+///|
+test "cf --rules: 規則そのものを priority の順に、書く形と同じ形で出す" {
+  let out = @json.parse(
+    execute(parse_command(["cf", "b", "--rules"]), _ => @testbook.sample()).stdout,
+  )
+  let rules = match out {
+    Object(
+      { "sheet": String("タスク"), "x14": False, "rules": Array(rs), .. },
+    ) => rs
+    _ => fail("形が違う: \{out.stringify()}")
+  }
+  assert_eq(rules.length(), 4)
+  assert_eq(rules[0], {
+    "priority": 1,
+    "ranges": ["H2:J4"],
+    "type": "expression",
+    "formula": "H$1=TODAY()",
+    "stop_if_true": false,
+    "dxf": 1,
+    "format": {
+      "fill": null,
+      "font_color": null,
+      "bold": true,
+      "italic": null,
+      "num_fmt": "0.0",
+    },
+  })
+  assert_eq(rules[3], {
+    "priority": 4,
+    "ranges": ["B2:B4", "D2:D4"],
+    "type": "other",
+    "xlsx_type": "dataBar",
+    "stop_if_true": false,
+    "dxf": null,
+    "format": null,
+  })
 }

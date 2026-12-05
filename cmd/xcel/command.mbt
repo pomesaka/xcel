@@ -37,6 +37,8 @@ enum Command {
     rule~ : Int32?,
     today~ : Int32?,
   )
+  /// `cf --rules`。規則そのものの一覧
+  CfRules(path~ : String, sheet~ : String?)
   Validations(path~ : String, sheet~ : String?, today~ : Int32?)
   DiffKeyed(
     a~ : String,
@@ -61,6 +63,7 @@ fn Command::inputs(self : Command) -> Array[String] {
     | Read(path~, ..)
     | Table(path~, ..)
     | Cf(path~, ..)
+    | CfRules(path~, ..)
     | Validations(path~, ..)
     | Dump(path~)
     | Check(path~) => [path]
@@ -74,7 +77,7 @@ fn Command::inputs(self : Command) -> Array[String] {
 /// 値を読むコマンドが計算の結果の無い式を計算して埋めるときに使う。
 fn Command::needs_today(self : Command) -> Bool {
   match self {
-    Help(_) | Sheets(..) | Resave(..) => false
+    Help(_) | Sheets(..) | Resave(..) | CfRules(..) => false
     Cf(today~, ..) | Validations(today~, ..) => today is None
     Read(..)
     | Table(..)
@@ -125,8 +128,8 @@ let commands : Array[(String, String, String)] = [
     "見出し付きの表として読む",
   ),
   (
-    "cf", "xcel cf <book> [--sheet S] [--range A1:Z99] [--header-row N] [--rule P] [--today yyyy-mm-dd]",
-    "条件付き書式の塗り（ガントの棒と、全行に同じく出る帯）",
+    "cf", "xcel cf <book> [--sheet S] [--range A1:Z99] [--header-row N] [--rule P] [--today yyyy-mm-dd] | xcel cf <book> --rules [--sheet S]",
+    "条件付き書式の塗り（ガントの棒と、全行に同じく出る帯）。--rules は規則そのもの",
   ),
   (
     "validations", "xcel validations <book> [--sheet S] [--today yyyy-mm-dd]", "入力規則と選択肢",
@@ -176,6 +179,20 @@ let commands : Array[(String, String, String)] = [
     "unmerge", "xcel unmerge <book> [--sheet S] <範囲>", "動いている xcel-serve を通して、範囲に掛かる結合を全部外す",
   ),
   (
+    "set-validation", "xcel set-validation <book> [--sheet S] [--index N] '<規則の JSON>'",
+    "動いている xcel-serve を通して、入力規則を足す（--index で置き換える）。JSON は xcel validations の規則 1 つと同じ形",
+  ),
+  (
+    "delete-validation", "xcel delete-validation <book> [--sheet S] --index N", "動いている xcel-serve を通して、入力規則を消す",
+  ),
+  (
+    "set-cf", "xcel set-cf <book> [--sheet S] [--priority P] '<規則の JSON>'",
+    "動いている xcel-serve を通して、条件付き書式の規則を足す（--priority で置き換える）。JSON は xcel cf --rules の規則 1 つと同じ形",
+  ),
+  (
+    "delete-cf", "xcel delete-cf <book> [--sheet S] --priority P", "動いている xcel-serve を通して、条件付き書式の規則を消す",
+  ),
+  (
     "insert-rows", "xcel insert-rows <book> [--sheet S] <行> [<行の数>]", "動いている xcel-serve を通して、<行> の前に行を足す。式の参照、結合、条件付き書式などもずらす",
   ),
   (
@@ -220,7 +237,7 @@ fn usage_of(name : String) -> String {
 }
 
 ///|
-let usage : String = "usage: xcel <sheets|read|table|cf|validations|diff|dump|resave|set|format|row-height|col-width|merge|unmerge|add-sheet|rename-sheet|delete-sheet|insert-rows|delete-rows|insert-cols|delete-cols|changes|save|comments|reply|resolve|channels|channel> …  (xcel --help)"
+let usage : String = "usage: xcel <sheets|read|table|cf|validations|diff|dump|resave|set|format|row-height|col-width|merge|unmerge|set-validation|delete-validation|set-cf|delete-cf|add-sheet|rename-sheet|delete-sheet|insert-rows|delete-rows|insert-cols|delete-cols|changes|save|comments|reply|resolve|channels|channel> …  (xcel --help)"
 
 ///|
 /// --help の文。
@@ -313,10 +330,22 @@ fn parse_command(args : Array[String]) -> Command raise UsageError {
       )
     }
     "cf" => {
-      let (pos, flags) = parse_flags(rest, [
-        "sheet", "range", "header-row", "rule", "today",
-      ])
+      let (pos, flags) = parse_flags(
+        rest,
+        ["sheet", "range", "header-row", "rule", "today"],
+        switches=["rules"],
+      )
       guard pos is [path] else { raise bad() }
+      if flags.has("rules") {
+        for f in ["range", "header-row", "rule", "today"] {
+          guard flags.get(f) is None else {
+            raise UsageError(
+              "--rules は --\{f} と一緒に使えない（--rules は評価しない）",
+            )
+          }
+        }
+        return CfRules(path~, sheet=flags.get("sheet"))
+      }
       Cf(
         path~,
         sheet=flags.get("sheet"),
@@ -499,6 +528,20 @@ fn parse_today(s : String) -> Int32 raise UsageError {
 }
 
 ///|
+/// 10 進の数字だけの 0 以上の数（入力規則の index）。
+fn parse_index(flag : String, s : StringView) -> Int32 raise UsageError {
+  let bad = UsageError("bad --\{flag} \{s}: a number from 0")
+  guard s.length() > 0 &&
+    s.length() <= 9 &&
+    s.iter().all(c => c >= '0' && c <= '9') else {
+    raise bad
+  }
+  @string.parse_int(s, radix=10) catch {
+    _ => raise bad
+  }
+}
+
+///|
 /// 10 進の数字だけの 1 以上の数。`0x3` や `+3` を受けないよう、標準ライブラリの基数の推し量りを使わない。
 fn parse_count(flag : String, s : StringView) -> Int32 raise UsageError {
   let bad = UsageError("bad --\{flag} \{s}: a number from 1")
@@ -551,6 +594,7 @@ fn execute(
           t.map(d => d.to_double()).unwrap_or(now),
         ),
       )
+    CfRules(path~, sheet~) => json(cf_rules_json(open_book(path), sheet))
     Validations(path~, sheet~, today=t) =>
       json(
         validations_json(

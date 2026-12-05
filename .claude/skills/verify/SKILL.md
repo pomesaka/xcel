@@ -159,6 +159,13 @@ XCEL_PORT=4861 XCEL_CHANNEL_FORCE=1 ./_build/native/release/build/cmd/xcel/xcel.
 - 1 セルを選ぶと、三角は選択の枠の上に描かれる。やりとりを開くと範囲に破線が出て、一覧に戻ると消える
 - 送っている間の印: 返事を遅らせるには、上の fetch を包む init script に `if (window.__delay && String(u).includes(window.__delay)) return new Promise(r => setTimeout(r, 4000)).then(() => f(u, o));` を足し、`eval '() => { window.__delay = "/api/comment/resolve"; return 1; }'` を打つ。「解決にする」を押した直後に `#resolve` だけが `aria-busy="true"` で、`#reply-send` は付かない。`run-code` の `page.route` で `setTimeout` を待つ書き方は、セッションごと閉じたので使わない
 
+## 入力規則と条件付き書式の規則
+
+- 見本のブック（`@testbook.sample()`）をファイルにするには、スクラッチの写しに `cmd/mkbook` を足す。`moon.pkg` は `moonbitlang/async/fs`、`moonbitlang/core/env`、`pomesaka/xcel/src/testbook` を import し、`supported_targets = "-all+native"` と `pkgtype(kind: "executable")` にする。`main` で `@fs.create(@env.args()[1], allow_existing=true)` に `@testbook.sample()` を書き、`mkbook.exe <スクラッチ>/work/sample.xlsx` を打つ。リポジトリには足さない
+- サーバーに規則を読む GET の口は無い。書いた後の状態は、返事の `rule`、`/api/cells` の塗り、`xcel save` の後の `xcel validations` と `xcel cf --rules` で見る
+- `cf --rules` の規則をそのまま `set-cf --priority P` で送り返すと通り、version が上がらない
+- `dxf` を残したまま `format` を変えると 400、`dxf: null` にすると通る。ファイルから読んだ dxf と同じ中身の `format` を足すと新しい dxf になり、2 回目からはそれを使い回す。dxf の数は `unzip -p <ブック> xl/styles.xml | grep -o '<dxfs count="[0-9]*"'` で見る
+
 ## 片付け
 
 ```sh

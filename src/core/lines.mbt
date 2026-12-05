@@ -658,17 +658,9 @@ fn Sheet::plan_line_edit(
     }
     let rules = []
     for r in cf.rules {
-      let kind = match r.kind {
-        Expression(t) =>
-          Expression(rule(t, cf.origin(), ranges, "条件付き書式"))
-        CellIs(c) =>
-          CellIs(
-            map_comparison(c, t => {
-              rule(t, cf.origin(), ranges, "条件付き書式")
-            }),
-          )
-        other => other
-      }
+      let kind = r.kind.map_formulas(t => {
+        rule(t, cf.origin(), ranges, "条件付き書式")
+      })
       rules.push({ ..r, kind, })
     }
     cfs.push({ ranges, rules, })
@@ -680,16 +672,7 @@ fn Sheet::plan_line_edit(
       continue
     }
     let f = (t : String) => rule(t, dv.origin(), ranges, "入力規則")
-    let kind = match dv.kind {
-      List(t) => List(f(t))
-      Custom(t) => Custom(f(t))
-      Whole(c) => Whole(map_comparison(c, f))
-      Decimal(c) => Decimal(map_comparison(c, f))
-      Date(c) => Date(map_comparison(c, f))
-      Time(c) => Time(map_comparison(c, f))
-      TextLength(c) => TextLength(map_comparison(c, f))
-      AnyValue => AnyValue
-    }
+    let kind = dv.kind.map_formulas(f)
     dvs.push({ ..dv, ranges, kind, })
   }
   let merges = if moves {
@@ -805,23 +788,6 @@ pub fn column_spans(
   }
   out.sort_by_key(c => c.min)
   out
-}
-
-///|
-fn map_comparison(
-  c : Comparison,
-  f : (String) -> String raise EditRefused,
-) -> Comparison raise EditRefused {
-  match c {
-    Between(a, b) => Between(f(a), f(b))
-    NotBetween(a, b) => NotBetween(f(a), f(b))
-    Equal(a) => Equal(f(a))
-    NotEqual(a) => NotEqual(f(a))
-    GreaterThan(a) => GreaterThan(f(a))
-    GreaterThanOrEqual(a) => GreaterThanOrEqual(f(a))
-    LessThan(a) => LessThan(f(a))
-    LessThanOrEqual(a) => LessThanOrEqual(f(a))
-  }
 }
 
 ///|

@@ -449,3 +449,30 @@ fn add_override(
     "<Override PartName=\"/\{part}\" ContentType=\"\{content_type}\"/>",
   )
 }
+
+///|
+/// シートの拡張（`<extLst>`）に、x14 の条件付き書式か入力規則があるか。足したシート（開いたときに無かったもの）は false。
+/// 規則の編集の口が、この規則を見ないまま範囲の重なりと priority を決めないよう、編集を断るのに使う。
+pub fn Book::rule_extensions(
+  self : Book,
+  sheet : String,
+) -> Bool raise XlsxError {
+  let history = sheet_history(self)
+  let lower = sheet.to_lower()
+  guard history.names.search_by(n => n.to_lower() == lower) is Some(i) &&
+    history.origins[i] is Some(k) &&
+    self.parts.sheets[k] is Some(part) else {
+    return false
+  }
+  let (_, src) = part_text(Overlay::new(self.zip), part)
+  let top = top_level(part, src)
+  top.children
+  .iter()
+  .any(c => {
+    if c.name != "extLst" {
+      return false
+    }
+    let text = src.unsafe_substring(start=c.span.start, end=c.span.end)
+    text.contains("conditionalFormatting") || text.contains("dataValidation")
+  })
+}
