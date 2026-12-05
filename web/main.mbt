@@ -939,7 +939,11 @@ fn schedule(app : App) -> Unit {
 /// 開いているシートの形を取り直す。作り直した SheetView は塊を持たないので、次に描くときに見える塊を取り直す。
 /// 選んでいるセル、スクロール、編集はそのまま残す。
 /// 書いたセルで値のある範囲が広がり、格子の端が近づいたときに使う。
-fn reload_layout(app : App, name : String) -> Unit {
+fn reload_layout(
+  app : App,
+  name : String,
+  after? : (App, SheetView) -> Unit,
+) -> Unit {
   let seq = app.open_seq
   app.layout_seq += 1
   let lseq = app.layout_seq
@@ -966,8 +970,28 @@ fn reload_layout(app : App, name : String) -> Unit {
     let sv = SheetView::from_json(j)
     app.sheet = Some(sv)
     set_spacer(gutter_w + sv.cols.total(), gutter_h + sv.rows.total())
+    if after is Some(f) {
+      f(app, sv)
+    }
     schedule(app)
   })
+}
+
+///|
+/// サーバーを起動し直した後の形に、選んだ範囲を合わせる。保存していない行の編集は消えているので、どこへずれたかは
+/// 分からない。番地はそのままにしてシートの中へ収め、番地の欄と数式バーをそのセルの今の中身で出し直す。
+fn refit_selection(app : App, sv : SheetView) -> Unit {
+  let clamp = fn(i : Int32, n : Int32) {
+    @cmp.maximum(0, @cmp.minimum(i, n - 1))
+  }
+  app.sel_r = clamp(app.sel_r, sv.rows.count())
+  app.end_r = clamp(app.end_r, sv.rows.count())
+  app.sel_c = clamp(app.sel_c, sv.cols.count())
+  app.end_c = clamp(app.end_c, sv.cols.count())
+  if !app.editing {
+    set_address(range_address(sv.merges, app.range(sv)))
+    load_input(app)
+  }
 }
 
 ///|
@@ -1160,7 +1184,7 @@ fn main {
             app.load_error = ""
             // サーバーを起動し直していれば、行の数や結合も変わりうるので、塊だけでなく形から取り直す
             match app.sheet {
-              Some(sv) => reload_layout(app, sv.name)
+              Some(sv) => reload_layout(app, sv.name, after=refit_selection)
               None => refetch_chunks(app)
             }
             reload_version(app)

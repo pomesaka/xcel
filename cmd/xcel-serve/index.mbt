@@ -50,7 +50,8 @@ const INDEX_TAIL : String =
   #|  .count-unsent { background: var(--warning); color: var(--warning-foreground); }
   #|  .count .ico { width: 0.875em; height: 0.875em; }
   #|  /* 数式バー。帯の 2 行目に置き、帯の高さ（--band-h）に入れる */
-  #|  #bar { flex: 1 0 100%; min-width: 0; display: flex; align-items: center; gap: var(--space-2); padding: 0 0 var(--space-2); }
+  #|  /* 狭い幅と文字の拡大では、数式バーをコメントの入口の下へ折り返す（入力欄の幅が 0 まで縮んで見えなくならないように） */
+  #|  #bar { flex: 1 0 100%; min-width: 0; display: flex; flex-wrap: wrap; row-gap: var(--space-1); align-items: center; gap: var(--space-2); padding: 0 0 var(--space-2); }
   #|  #addr { min-width: 4.5rem; font-variant-numeric: tabular-nums; color: var(--header-muted-foreground); font-weight: var(--weight-control); }
   #|  /* 選んだセルにコメントがあるときだけ出る。高さは数式バーに合わせ、帯の 2 行目を高くしない */
   #|  #cell-comment { all: unset; box-sizing: border-box; display: inline-flex; align-items: center; gap: var(--space-1); height: 1.75rem;

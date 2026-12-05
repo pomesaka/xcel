@@ -76,7 +76,11 @@ curl -s -o /dev/null -w '%{http_code}\n' -H "x-xcel-token: $(cat ~/.cache/xcel/t
   - 日本語の入力: playwright の `keyboard.type` は変換を通らない。変換は手で確かめるか、`compositionstart` を出して editor が見える形になるかだけを見る
 - 範囲の選択と行の編集: `python3 -I .claude/skills/verify/make_comment_book.py <スクラッチ>/work cb` で、2 シート（One は A1:F12 に値、B6:C7 が結合。Two は A1:D6）の `cb.xlsx` とコメントの `cb.xlsx.xcel.json` を作り、`resize 1280 800` で開く。One の列の中心の x は A 78、B 142、C 206、D 270、E 334、F 398、行 r の y は 112 + (r-1)*20。Shift を押しながら押すは `keydown Shift`、押す、`keyup Shift`。ドラッグは `mousedown`、`mousemove` を 2 回、`mouseup`
   - 範囲: B3 から Shift+→→↓↓ で `#addr` が `B3:D5`、範囲は薄く塗られ、B3 だけ白い。数式バーは B3 の中身のまま。A5 から Shift+→↓ で結合に掛かると `A5:C7` に広がる。D9:F11 をドラッグして Delete で 9 個が消え、Cmd+Z の 1 回で全部戻る。範囲で打った文字は打つ先のセルにだけ入る
-  - 行の編集: `POST /api/rows/insert`、`/api/rows/delete`（本文 `{"sheet":"One","at":0 から数えた行,"count"}`）を curl で送る。格子、結合、コメントの印、選んだセルがずれ、`/api/comments` の取得が 1 増える。挿入の前に画面で書いたセルも Cmd+Z で戻る。範囲が全部消えたコメントは返事の `comments_removed` に出て、帯の件数から消える。編集中のセルの行を消すと編集が止まる。行の編集はコメントのファイルにすぐ書かれるが、xlsx には `xcel save` まで書かれない。保存せずにサーバーを起動し直すと、コメントの範囲がブックとずれる
+  - 行の編集: `POST /api/rows/insert`、`/api/rows/delete`（本文 `{"sheet":"One","at":0 から数えた行,"count"}`）を curl で送る。格子、結合、コメントの印、選んだセルがずれ、`/api/comments` の取得が 1 増える。挿入の前に画面で書いたセルも Cmd+Z で戻る。範囲が全部消えたコメントは返事の `comments_removed` に出て、帯の件数から消える。編集中のセルの行を消すと編集が止まる。編集中のセルより上の行を消すか足すと、editor と `#addr` がずれた先へ動く（B10 で打っている途中に 2 行目を消すと B9）
+  - 保存せずに起動し直す: 行を挿入し（例 `{"sheet":"One","at":6,"count":1}`）、足した行に `POST /api/comments`（`{"sheet":"One","range":"D7","text":…}`）でコメントを書く。`GET /api/comments` はずれた番地（D7）、ディスクの `cb.xlsx.xcel.json` は xlsx の番地で、足した行にだけあるコメントは前の行に寄って `"snapped": true`（D1）。xcel-serve を kill して同じブックで起動し直すと、`/api/comments` もディスクの番地に戻る。画面はつなぎ直して `/api/sheet` を取り直し、結合 B6:C7 が元の位置に描かれる。保存していない削除で縮んだ範囲（B2:C3 から 2 行目を消すと B3:C3）は、起動し直しても縮んだまま
+  - 式の元に戻す: `xcel set cb.xlsx --sheet One A5 =A1` の後に、画面で A5 に 3 を打ち、`{"at":0,"count":1}` で挿入してから Cmd+Z を押すと、A6 に `=A2` が入る（`GET /api/cell?sheet=One&at=A6` の `input`）
+- 範囲を消す上限: `--demo` で C2 を押し、`mousewheel 12000 0` と `mousewheel 0 3000` の後に Shift を押しながら右下を押す（C2:DG624 ほど）。Delete で帯（`#status`）に「消せるのは 10000 セルまで」が出て、版は変わらない
+- 固定の境: `python3 -I .claude/skills/verify/make_freeze_book.py <スクラッチ>/work fz`（1 行と 1 列を固定したシート F、コメント C3、C5:E7、D12）。c2 を開き、`scrollLeft` を 124、`scrollTop` を 24 ほどにすると、C3 の三角と c2 の破線は固定の行と列の側に描かれず、境で切れる。screenshot を `sips` で切り出して見る
 - 塊の取り方: `performance.getEntriesByType('resource')` で `/api/cells` の数を数える。開いた直後は見える塊だけ、スクロールして戻っても増えない、POST の後は見える塊の分だけ増える
 - devicePixelRatio 2: `run-code` で CDP の `Emulation.setDeviceMetricsOverride`（`deviceScaleFactor: 2`）を送る。CSS の幅が変わらないので resize が起きず、次に描くまで canvas は 1 倍のまま。`scroller.scrollTop = 1` で描き直させてから、`canvas.width` が `scroller.clientWidth` の 2 倍かを見る。`playwright-cli screenshot` は 1 倍で撮るので、にじみは `eval '() => document.getElementById("grid").toDataURL("image/png")'` の出力を PNG に戻して見る
 - 速さ: 1 フレームごとに scrollTop か scrollLeft を足しながら、requestAnimationFrame の間隔と `window.__xcel.draws`（1 回の描画の ms）を集める。読み込みは `window.__xcel` の `layout_ms`、`first_paint_ms`（形を取ってから最初の描画まで）、`cells_ready_ms`（見える塊がそろうまで）。サーバーのメモリは `ps -o rss= -p <PID>`
@@ -109,6 +113,8 @@ XCEL_PORT=4861 XCEL_CHANNEL_FORCE=1 ./_build/native/release/build/cmd/xcel/xcel.
 - 編集中の `Meta+Alt+KeyM` と `Meta+Alt+Shift+KeyM` は何もしない。`Control+Alt+KeyM` は開く
 - 失敗: `route '**/api/comments' --status 500 --body '{"error":"x"}'` で新しいコメントを送ると、`#new-error` に「送れなかった x」が出て文が残る。続けて書くは `**/api/comment/send` で同じ。`unroute` で外す。サーバーを kill すると `#panel-banner` に「返事を受け取れていない」が出て、送ると「xcel-serve とつながっていない」。`GET /api/comments` に 500 を返して `reload` すると、一覧の場所に「コメントを読み込めなかった」と「読み込み直す」。サーバーを止めたまま `reload` すると、画面そのものが読めないので、読み込めない場合はこの route で作る
 - 幅: 1280 と 768 はパネルが格子の右に並ぶ（768 は 320px）。390 は下から 480px のシートで、格子の上に重なる
+- 1 セルを選ぶと、三角は選択の枠の上に描かれる。やりとりを開くと範囲に破線が出て、一覧に戻ると消える
+- 送っている間の印: 返事を遅らせるには、上の fetch を包む init script に `if (window.__delay && String(u).includes(window.__delay)) return new Promise(r => setTimeout(r, 4000)).then(() => f(u, o));` を足し、`eval '() => { window.__delay = "/api/comment/resolve"; return 1; }'` を打つ。「解決にする」を押した直後に `#resolve` だけが `aria-busy="true"` で、`#reply-send` は付かない。`run-code` の `page.route` で `setTimeout` を待つ書き方は、セッションごと閉じたので使わない
 
 ## 片付け
 
