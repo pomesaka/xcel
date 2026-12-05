@@ -30,6 +30,8 @@ pub fn cell_format(@core.Workbook, @core.Cell?, @core.ColorContext) -> CellForma
 
 pub fn cell_view(@core.Workbook, @core.Sheet, @core.CellRef) -> CellView?
 
+pub let cell_write_limit : Int32
+
 pub fn cf_rule_json(@core.CfEntry, @core.StyleTable) -> @json.Json
 
 pub fn circular_json(Array[(String, @core.CellRef)]) -> @json.Json
@@ -51,8 +53,6 @@ pub fn escape_field(String) -> String
 pub fn fallback_text(@core.Value) -> String
 
 pub fn first_row_with_value(@core.Workbook, @core.Sheet, @core.Range) -> Int32?
-
-pub let format_cell_limit : Int32
 
 pub fn formula_text(@core.Formula) -> String
 
@@ -411,6 +411,7 @@ pub(all) struct StyleRestore {
 pub(all) enum StyleWrite {
   Typed(Int32)
   Restore(to~ : Int32, expect~ : Int32)
+  Set(Int32)
 }
 
 #derive(Eq, @debug.Debug)
