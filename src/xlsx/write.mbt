@@ -224,7 +224,8 @@ fn save_sheet(
       freeze: orig.freeze(),
       auto_filter: orig.auto_filter(),
     }
-    // orig を、当て直した後のシートにする（セルの外の比べと書き直しに使う）
+    // orig を、当て直した後のシートにする（セルの外の比べと書き直しに使う）。セルの比べは base で済んでいる
+    drop_cell_formulas(orig)
     replay(part, orig, edits)
     all.append(
       part_edits(

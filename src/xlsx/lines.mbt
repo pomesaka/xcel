@@ -90,6 +90,28 @@ fn replay(
 }
 
 ///|
+/// 当て直しの前に、セルのふつうの式を外し、値のある印にする。配列数式とこぼれる式はそのまま残す。
+/// WHY: 当て直した元のシートは、断る理由（配列数式を割る、値を端の外へ押し出す）と、シート全体の情報（行の情報、結合、
+/// 規則など）を比べるのにだけ使い、セルの式は使わない（セルの比べは当て直す前の写しで行う）。式を残すと、編集の数だけ
+/// 全部の式を読んで書き換え、実際のブック（式 6040、行の編集 20 回）で保存が 1.8 秒かかった。
+/// 値が空の式のセルも、端の外へ押し出せば断るよう、空でない値にする
+fn drop_cell_formulas(sheet : @core.Sheet) -> Unit {
+  let plain = sheet
+    .cells()
+    .filter(p => p.1.formula is Some({ kind: Normal, .. }))
+    .to_array()
+  for p in plain {
+    let (at, cell) = p
+    let value : @core.Value = if cell.value == Empty {
+      Number(0.0)
+    } else {
+      cell.value
+    }
+    sheet.set(at, { ..cell, formula: None, value, }) |> ignore
+  }
+}
+
+///|
 /// `<hyperlinks>` の location（ブックの中の行き先 `シート!A1`）の、名前を変えたシートの名前を書き換える。
 /// 消したシートを指す location は、Excel と同じく行き先の無いリンクとして残す（未検証）。変わらなければ None。
 /// FIXME: Excel がシートの名前の変更でハイパーリンクの行き先を書き換えるかは、実機で確かめていない
@@ -1164,6 +1186,7 @@ pub fn Book::check_line_edit(
     |> ignore
     let lines = history.lines.copy()
     lines.push((name, edit))
+    drop_cell_formulas(orig)
     replay(part, orig, { lines, renames: [], })
   }
 }
