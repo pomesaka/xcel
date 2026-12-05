@@ -1,0 +1,4 @@
+import {
+  "pomesaka/xcel/src/core",
+  "moonbitlang/core/cmp",
+}

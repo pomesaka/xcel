@@ -1,0 +1,325 @@
+///|
+/// 条件付き書式の評価。式の評価は呼ぶ側から CfEvaluator で受け取る（数式は src/formula が持ち、
+/// core はそれに依存しない）。ここが決めるのは、セルごとに「どの規則を、どの順に、どのセルを
+/// 基準に評価するか」と、当たった規則の書式の重ね方、行ごとの棒へのまとめ方。
+
+///|
+/// 式を 1 つ評価する関数。
+/// - formula: `=` の付かない式。相対参照は origin のセルに書かれた式として読む
+/// - origin: 式が書かれた基準のセル（規則の範囲の左上）
+/// - at: 評価するセル。相対参照は at - origin だけずらして読む
+///
+/// 評価できない（未実装の関数など）ときは Err に理由を入れる。Excel のエラー値（#N/A など）は
+/// 評価できた結果なので Ok(Error(_)) で返す。2 つを分けるのは、評価できなかった規則を
+/// 「当たらなかった」と見せないため。
+pub(all) struct CfEvaluator {
+  eval : (String, CellRef, CellRef) -> Result[Value, String]
+}
+
+///|
+/// 規則の式の基準のセル。sqref の最初の範囲の左上とする。
+/// Excel が範囲を複数持つ sqref で何を基準にするかは未検証。
+pub fn ConditionalFormat::origin(self : ConditionalFormat) -> CellRef {
+  self.ranges[0].start
+}
+
+///|
+/// 評価できなかった規則と、その理由。
+#derive(Eq, Debug)
+pub(all) struct CfFailure {
+  priority : Int32
+  reason : String
+}
+
+///|
+/// 1 つのセルの評価の結果。
+#derive(Eq, Debug)
+pub(all) struct CfOutcome {
+  /// 当たった規則の書式を重ねた結果。項目ごとに、priority が小さい規則の指定を使う。
+  format : DiffFormat
+  /// 当たった規則の priority（小さい順）。
+  matched : Array[Int32]
+  /// 評価できなかった規則。
+  failures : Array[CfFailure]
+}
+
+///|
+/// シートの条件付き書式を、priority の順に並べた表。セルごとに並べ直さないために 1 度だけ作る。
+pub struct CfPlan {
+  priv entries : Array[(ConditionalFormat, CfRule)]
+}
+
+///|
+pub fn CfPlan::new(sheet : Sheet) -> CfPlan {
+  let numbered : Array[(Int32, Int32, ConditionalFormat, CfRule)] = []
+  for cf in sheet.conditional_formats {
+    if cf.ranges.length() == 0 {
+      continue
+    }
+    for rule in cf.rules {
+      numbered.push((rule.priority, numbered.length(), cf, rule))
+    }
+  }
+  // priority が同じなら、書かれた順。
+  numbered.sort_by_key(fn(e) { (e.0, e.1) })
+  { entries: numbered.map(fn(e) { (e.2, e.3) }), }
+}
+
+///|
+/// セルに掛かる規則を、評価する順に返す。
+pub fn CfPlan::rules_at(
+  self : CfPlan,
+  at : CellRef,
+) -> Array[(ConditionalFormat, CfRule)] {
+  self.entries.filter(fn(e) { e.0.ranges.iter().any(fn(r) { r.contains(at) }) })
+}
+
+///|
+/// 範囲のどれかに、規則の掛かるセルがあるか。無ければ評価を飛ばせる。
+pub fn CfPlan::is_empty(self : CfPlan) -> Bool {
+  self.entries.length() == 0
+}
+
+///|
+fn empty_diff() -> DiffFormat {
+  { num_fmt: None, bold: None, italic: None, font_color: None, fill: None, }
+}
+
+///|
+fn[T] first_some(a : T?, b : T?) -> T? {
+  match a {
+    Some(_) => a
+    None => b
+  }
+}
+
+///|
+/// 先に当たった規則の指定を残し、まだ決まっていない項目だけを後の規則の指定で埋める。
+fn merge_diff(base : DiffFormat, next : DiffFormat) -> DiffFormat {
+  {
+    num_fmt: first_some(base.num_fmt, next.num_fmt),
+    bold: first_some(base.bold, next.bold),
+    italic: first_some(base.italic, next.italic),
+    font_color: first_some(base.font_color, next.font_color),
+    fill: first_some(base.fill, next.fill),
+  }
+}
+
+///|
+/// Excel が式の結果を真とみなすか。数は 0 でなければ真、真偽値はそのまま、文字とエラーと空は偽。
+fn is_truthy(v : Value) -> Bool {
+  match v {
+    Number(x) => x != 0.0
+    Bool(b) => b
+    _ => false
+  }
+}
+
+///|
+/// cellIs の比べ方。数どうしは数で、文字どうしは大文字小文字を区別せずに比べる。
+/// 空のセルは、相手が数なら 0、文字なら空の文字として比べる。種類が違えば比べられず None。
+fn compare_values(a : Value, b : Value) -> Int32? {
+  match (a, b) {
+    (Number(x), Number(y)) => Some(x.compare(y))
+    (Empty, Number(y)) => Some(0.0.compare(y))
+    (Number(x), Empty) => Some(x.compare(0.0))
+    (Text(x), Text(y)) => Some(x.to_lower().compare(y.to_lower()))
+    (Empty, Text(y)) => Some("".compare(y.to_lower()))
+    (Text(x), Empty) => Some(x.to_lower().compare(""))
+    (Bool(x), Bool(y)) => Some(x.compare(y))
+    (Empty, Empty) => Some(0)
+    _ => None
+  }
+}
+
+///|
+/// 値 subject が比べる式の条件に合うか。cellIs と入力規則が使う。
+/// eval は比べる式を評価する関数で、評価できなければ Err を返す（そのまま返す）。
+/// 式がエラー値になったときと、値の種類が違って比べられないときは、合わない。
+fn eval_comparison(
+  cmp : Comparison,
+  subject : Value,
+  eval : (String) -> Result[Value, String],
+) -> Result[Bool, String] {
+  let one = fn(f : String) -> Result[Int32?, String] {
+    match eval(f) {
+      Ok(Error(_)) => Ok(None)
+      Ok(v) => Ok(compare_values(subject, v))
+      Err(e) => Err(e)
+    }
+  }
+  let test1 = fn(f : String, pred : (Int32) -> Bool) -> Result[Bool, String] {
+    match one(f) {
+      Ok(Some(c)) => Ok(pred(c))
+      Ok(None) => Ok(false)
+      Err(e) => Err(e)
+    }
+  }
+  match cmp {
+    Equal(f) => test1(f, fn(c) { c == 0 })
+    NotEqual(f) => test1(f, fn(c) { c != 0 })
+    GreaterThan(f) => test1(f, fn(c) { c > 0 })
+    GreaterThanOrEqual(f) => test1(f, fn(c) { c >= 0 })
+    LessThan(f) => test1(f, fn(c) { c < 0 })
+    LessThanOrEqual(f) => test1(f, fn(c) { c <= 0 })
+    Between(lo, hi) | NotBetween(lo, hi) => {
+      // 下限と上限が逆に書かれていても、間として扱う（Excel の振る舞いは未検証）。
+      let a = match one(lo) {
+        Ok(x) => x
+        Err(e) => return Err(e)
+      }
+      let b = match one(hi) {
+        Ok(x) => x
+        Err(e) => return Err(e)
+      }
+      let inside = match (a, b) {
+        (Some(ca), Some(cb)) => (ca >= 0 && cb <= 0) || (ca <= 0 && cb >= 0)
+        _ => false
+      }
+      Ok(if cmp is Between(_, _) { inside } else { !inside })
+    }
+  }
+}
+
+///|
+/// 1 つのセルに条件付き書式を当てる。stop_if_true の規則が当たったら、後の規則は評価しない。
+pub fn CfPlan::evaluate(
+  self : CfPlan,
+  sheet : Sheet,
+  dxfs : Array[DiffFormat],
+  at : CellRef,
+  ev : CfEvaluator,
+) -> CfOutcome {
+  let mut format = empty_diff()
+  let matched = []
+  let failures = []
+  let cell_value = match sheet.get(at) {
+    Some(c) => c.value
+    None => Empty
+  }
+  for e in self.rules_at(at) {
+    let (cf, rule) = e
+    let origin = cf.origin()
+    let result : Result[Bool, String] = match rule.kind {
+      Expression(f) =>
+        match (ev.eval)(f, origin, at) {
+          Ok(v) => Ok(is_truthy(v))
+          Err(reason) => Err(reason)
+        }
+      CellIs(cmp) =>
+        eval_comparison(cmp, cell_value, fn(f) { (ev.eval)(f, origin, at) })
+      Unsupported(kind) => Err("未対応の規則の種類 " + kind)
+    }
+    match result {
+      Err(reason) => failures.push({ priority: rule.priority, reason, })
+      Ok(false) => ()
+      Ok(true) => {
+        matched.push(rule.priority)
+        match rule.dxf {
+          Some(i) =>
+            match dxfs.get(i) {
+              Some(d) => format = merge_diff(format, d)
+              None =>
+                failures.push({
+                  priority: rule.priority,
+                  reason: "dxf \{i} が dxfs に無い",
+                })
+            }
+          None => ()
+        }
+        if rule.stop_if_true {
+          break
+        }
+      }
+    }
+  }
+  { format, matched, failures, }
+}
+
+///|
+/// 行の中で、同じ塗りが続くセルを 1 つにまとめたもの。ガントの棒。
+#derive(Eq, Debug)
+pub(all) struct CfBar {
+  row : Int32
+  from : CellRef
+  to : CellRef
+  /// その列の見出しの値（ガントなら日付）。見出しの無い列は None。
+  from_header : String?
+  to_header : String?
+  /// #RRGGBB。
+  fill : String
+}
+
+///|
+/// 範囲の評価の結果。棒と、評価できなかった規則（priority ごとに、最初のセルと理由）。
+#derive(Eq, Debug)
+pub(all) struct CfReport {
+  bars : Array[CfBar]
+  failures : Array[(Int32, CellRef, String)]
+}
+
+///|
+/// 範囲の条件付き書式を評価して、塗りを行ごとの棒にまとめる。
+/// header は列の番号から見出しの値を返す関数で、見出しの行をどれにするかは呼ぶ側が決める。
+/// 棒にするのは条件付き書式の塗りだけで、セルにもともと付いた塗りは含めない。
+pub fn cf_bars(
+  sheet : Sheet,
+  styles : StyleTable,
+  range : Range,
+  ev : CfEvaluator,
+  colors : ColorContext,
+  header : (Int32) -> String?,
+) -> CfReport {
+  let plan = CfPlan::new(sheet)
+  let bars = []
+  let failures : Array[(Int32, CellRef, String)] = []
+  let seen_failure : Map[Int32, Bool] = Map([])
+  if plan.is_empty() {
+    return { bars, failures, }
+  }
+  for row in range.start.row..<=range.end.row {
+    // 続いている棒の (始まりの列, 塗り)。
+    let mut open : (Int32, String)? = None
+    let close = fn(start : Int32, end : Int32, fill : String) {
+      bars.push({
+        row,
+        from: { row, col: start, },
+        to: { row, col: end, },
+        from_header: header(start),
+        to_header: header(end),
+        fill,
+      })
+    }
+    for col in range.start.col..<=range.end.col {
+      let at : CellRef = { row, col, }
+      let out = plan.evaluate(sheet, styles.dxfs, at, ev)
+      for f in out.failures {
+        if seen_failure.get(f.priority) is None {
+          seen_failure.set(f.priority, true)
+          failures.push((f.priority, at, f.reason))
+        }
+      }
+      let fill = match out.format.fill {
+        Some(Solid(c)) => c.to_hex(colors)
+        _ => None
+      }
+      match (open, fill) {
+        (Some((_, f0)), Some(f1)) if f0 == f1 => ()
+        (Some((s, f0)), _) => {
+          close(s, col - 1, f0)
+          open = match fill {
+            Some(f1) => Some((col, f1))
+            None => None
+          }
+        }
+        (None, Some(f1)) => open = Some((col, f1))
+        (None, None) => ()
+      }
+    }
+    match open {
+      Some((s, f0)) => close(s, range.end.col, f0)
+      None => ()
+    }
+  }
+  { bars, failures, }
+}

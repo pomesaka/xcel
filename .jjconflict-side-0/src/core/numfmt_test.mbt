@@ -1,0 +1,305 @@
+///|
+fn fmt(f : String, v : @core.Value) -> String {
+  match @core.NumFmt::parse(f) {
+    Ok(nf) => nf.format(v).text
+    Err(Unsupported(m)) => "Unsupported: " + m
+    Err(Invalid(m)) => "Invalid: " + m
+  }
+}
+
+///|
+test "数の書式" {
+  let cases : Array[(String, Double, String)] = [
+    ("General", 0.0, "0"),
+    ("General", 1234.5, "1234.5"),
+    ("General", 0.1 + 0.2, "0.3"),
+    ("General", -5.0, "-5"),
+    ("General", 123456789012.0, "1.23457E+11"),
+    ("General", 1.0e-10, "1E-10"),
+    ("General", 2.0 / 3.0, "0.666666667"),
+    ("", 42.0, "42"),
+    ("0", 1.5, "2"),
+    ("0", -1.5, "-2"),
+    ("0", 0.4, "0"),
+    ("0.00", 1.005, "1.01"), // 有効数字 15 桁で見ると 1.00500…なので繰り上がる
+    ("0.00", 3.14159, "3.14"),
+    ("0.00", -0.001, "-0.00"),
+    ("#,##0", 1234567.0, "1,234,567"),
+    ("#,##0", 0.0, "0"),
+    ("#,##0", -1234.0, "-1,234"),
+    ("#,##0", 999.5, "1,000"),
+    ("#,##0.00", 1234.567, "1,234.57"),
+    ("#,##0,", 1234567.0, "1,235"),
+    ("0.00%", 0.1234, "12.34%"),
+    ("0%", 0.07, "7%"),
+    ("0.00E+00", 12345.0, "1.23E+04"),
+    ("0.00E+00", 0.000123, "1.23E-04"),
+    ("0.00E+00", 0.0, "0.00E+00"),
+    ("0.00E+00", 9.999, "1.00E+01"),
+    ("##0.0E+0", 12345.0, "12.3E+3"),
+    ("##0.0E+0", 1234567.0, "1.2E+6"),
+    ("#.##", 0.5, ".5"),
+    ("#.##", 2.0, "2."),
+    ("0.0#", 1.5, "1.5"),
+    ("0.0#", 1.25, "1.25"),
+    ("???.??", 1.5, "  1.5 "),
+    (".00", 1.5, "1.50"),
+    ("000-0000", 1234567.0, "123-4567"),
+    ("00000", 42.0, "00042"),
+    ("0;(0)", -5.0, "(5)"),
+    ("0;(0)", 5.0, "5"),
+    ("0;-0;\"zero\"", 0.0, "zero"),
+    ("\"$\"#,##0.00", 1234.5, "$1,234.50"),
+    ("\"$\"#,##0.00", -1.0, "-$1.00"),
+    ("[$€-407]#,##0", 5.0, "€5"),
+    ("[$-411]0", 5.0, "5"),
+    ("0\" kg\"", 3.0, "3 kg"),
+    ("0\\ \\k\\g", 3.0, "3 kg"),
+    ("[>=100]0\"+\";0", 150.0, "150+"),
+    ("[>=100]0\"+\";0", 5.0, "5"),
+    ("@", 5.0, "5"),
+    ("General\" pcs\"", 3.0, "3 pcs"),
+  ]
+  for case in cases {
+    let (f, x, want) = case
+    assert_eq((f, x, fmt(f, Number(x))), (f, x, want))
+  }
+}
+
+///|
+test "組み込みの番号" {
+  let cases : Array[(Int32, @core.Value, String)] = [
+    (0, Number(1.5), "1.5"),
+    (3, Number(1234.0), "1,234"),
+    (10, Number(0.5), "50.00%"),
+    (14, Number(45292.0), "1/1/2024"),
+    (22, Number(45292.5), "1/1/2024 12:00"),
+    (37, Number(-1234.0), "(1,234)"),
+    (41, Number(1234.0), " 1,234 "),
+    (41, Number(0.0), " - "),
+    (41, Number(-1234.0), " (1,234)"),
+    (41, Text("ab"), " ab "),
+    (46, Number(1.5), "36:00:00"),
+    (49, Text("ab"), "ab"),
+  ]
+  for case in cases {
+    let (id, v, want) = case
+    let f = @core.builtin_numfmt(id).unwrap()
+    assert_eq((id, fmt(f, v)), (id, want))
+  }
+  for id in [27, 36, 50, -1] {
+    assert_eq(@core.builtin_numfmt(id), None)
+  }
+}
+
+///|
+test "日付と時刻の書式" {
+  // 45292 は 2024-01-01（月曜）
+  let cases : Array[(String, Double, String)] = [
+    ("m/d", 45292.0, "1/1"),
+    ("yyyy/mm/dd", 45292.0, "2024/01/01"),
+    ("yy/m/d", 45351.0, "24/2/29"),
+    ("ddd", 45292.0, "Mon"),
+    ("dddd", 45292.0, "Monday"),
+    ("m\"/\"d\"(\"ddd\")\"", 45292.0, "1/1(Mon)"),
+    ("mmm-yy", 45292.0, "Jan-24"),
+    ("mmmm", 45292.0, "January"),
+    ("mmmmm", 45292.0, "J"),
+    ("d-mmm", 60.0, "29-Feb"),
+    ("yyyy-mm-dd", 0.0, "1900-01-00"),
+    ("yyyy-mm-dd hh:mm:ss", 45292.75, "2024-01-01 18:00:00"),
+    ("h:mm", 0.999999, "0:00"), // 秒で丸めて翌日の 0 時
+    ("h:mm AM/PM", 0.75, "6:00 PM"),
+    ("h:mm AM/PM", 0.0, "12:00 AM"),
+    ("h:mm a/p", 0.75, "6:00 p"),
+    ("H:MM", 0.5 + 5.0 / 1440.0, "12:05"),
+    ("mm:ss", 125.0 / 86400.0, "02:05"),
+    ("mm:ss.0", 1.26 / 86400.0, "00:01.3"),
+    ("[h]:mm:ss", 1.5, "36:00:00"),
+    ("[mm]:ss", 1.0 / 24.0, "60:00"),
+    ("yyyy", -1.0, "########"),
+    ("yyyy", 2958466.0, "########"),
+  ]
+  for case in cases {
+    let (f, x, want) = case
+    assert_eq((f, x, fmt(f, Number(x))), (f, x, want))
+  }
+}
+
+///|
+test "色" {
+  let nf = @core.NumFmt::parse("[Blue]0;[Red]-0").unwrap()
+  assert_eq(nf.format(Number(3.0)), { text: "3", color: Some(Indexed(12)), })
+  assert_eq(nf.format(Number(-3.0)), { text: "-3", color: Some(Indexed(10)), })
+  let nf = @core.NumFmt::parse("[Color3]0").unwrap()
+  assert_eq(nf.format(Number(1.0)).color, Some(Indexed(10)))
+}
+
+///|
+test "数でない値" {
+  let cases : Array[(String, @core.Value, String)] = [
+    ("0.00", Text("abc"), "abc"),
+    ("\"x\"@", Text("abc"), "xabc"),
+    ("0;-0;0;\"<\"@\">\"", Text("abc"), "<abc>"),
+    ("0.00", Bool(true), "TRUE"),
+    ("0.00", Error(NA), "#N/A"),
+    ("0.00", Empty, ""),
+  ]
+  for case in cases {
+    let (f, v, want) = case
+    assert_eq(fmt(f, v), want)
+  }
+}
+
+///|
+test "読めない書式" {
+  let cases : Array[(String, @core.NumFmtError)] = [
+    ("# ?/?", Unsupported("分数の書式")),
+    ("[DBNum1]0", Unsupported("[DBNum1]")),
+    ("aaa", Unsupported("a の日付の書式")),
+    ("ggge", Unsupported("g の日付の書式")),
+    ("\"abc", Invalid("閉じていない引用符")),
+    ("[Red0", Invalid("閉じていない [")),
+    ("0;0;0;@;0", Invalid("節が 4 つより多い")),
+    ("[>x]0", Invalid("読めない条件 [>x]")),
+    (
+      "[$-F800]dddd, mmmm dd, yyyy",
+      Unsupported("システムの日付と時刻の書式"),
+    ),
+    (
+      "[$-x-sysdate]dddd",
+      Unsupported("システムの日付と時刻の書式"),
+    ),
+    ("[$-411]dddd", Unsupported("ロケール 411 の月と曜日の名前")),
+  ]
+  for case in cases {
+    let (f, want) = case
+    assert_eq(@core.NumFmt::parse(f).map(fn(_) { () }), Err(want))
+  }
+}
+
+///|
+test "日付と時刻の書式の種類" {
+  let cases : Array[(String, @core.TemporalKind?)] = [
+    ("yyyy/mm/dd", Some(DateValue)),
+    ("ddd", Some(DateValue)),
+    ("yyyy/mm/dd h:mm", Some(DateValue)),
+    ("h:mm AM/PM", Some(TimeOfDay)),
+    ("mm:ss", Some(TimeOfDay)),
+    ("[h]:mm", Some(Duration)),
+    ("0.00", None),
+    ("General", None),
+    ("@", None),
+  ]
+  for case in cases {
+    let (f, want) = case
+    assert_eq((f, @core.NumFmt::parse(f).unwrap().temporal()), (f, want))
+  }
+}
+
+///|
+test "レビューで直した振る舞い" {
+  let nan = 0.0 / 0.0
+  let inf = 1.0 / 0.0
+  let cases : Array[(String, Double, String)] = [
+    ("0.00", nan, "#NUM!"),
+    ("0.00", inf, "#NUM!"),
+    ("General", -inf, "#NUM!"),
+    ("0.000E+00", 1.0e-300, "1.000E-300"),
+    ("General", 1.0e-300, "1E-300"),
+    ("h:mmm", 0.5 + 5.0 / 1440.0, "12:Jan"), // 3 文字以上の m は月
+    ("General", -0.123456789012, "-0.12345679"), // 符号を含めて 11 文字
+    ("General", 0.123456789012, "0.123456789"),
+    ("0!;0", -5.0, "-0;5"), // `!` の後の `;` は文字。節は 1 つで、0 の位置が 2 つ
+    ("[$-411]yyyy/m/d", 45292.0, "2024/1/1"), // 名前を出さない日付の書式は読める
+    ("[$-409]dddd", 45292.0, "Monday"),
+    ("0,,", 1234567890.0, "1235"),
+    ("#,##0.0,,", 1234567890.0, "1,234.6"),
+    ("??,??0", 1234.0, " 1,234"),
+  ]
+  for case in cases {
+    let (f, x, want) = case
+    assert_eq((f, fmt(f, Number(x))), (f, want))
+  }
+}
+
+///|
+test "条件と節の選び方" {
+  let cases : Array[(String, Double, String)] = [
+    // 3 節とも条件付きで、どれにも当たらなければ # で埋める。
+    ("[>10]\"big\";[<-10]\"small\";[=0]\"zero\"", 5.0, "########"),
+    ("[>10]\"big\";[<-10]\"small\";[=0]\"zero\"", 0.0, "zero"),
+    ("[>10]\"big\";[<-10]\"small\";[=0]\"zero\"", 11.0, "big"),
+    // 4 つめの節は文字のためだけに使い、数には使わない。
+    ("0;-0;\"z\";[Red]@", 0.0, "z"),
+  ]
+  for case in cases {
+    let (f, x, want) = case
+    assert_eq((f, fmt(f, Number(x))), (f, want))
+  }
+  let nf = @core.NumFmt::parse("0;-0;0;[Red]\"<\"@").unwrap()
+  assert_eq(nf.format(Text("a")), { text: "<a", color: Some(Indexed(10)), })
+}
+
+///|
+/// 要約のうち、真になる項目の名前を並べる。表で比べやすくするため。
+fn summary_flags(s : @core.NumFmtSummary) -> Array[String] {
+  let out = []
+  let flags = [
+    ("thousands", s.thousands),
+    ("percent", s.percent),
+    ("scientific", s.scientific),
+    ("currency", s.currency),
+    ("year", s.year),
+    ("month_number", s.month_number),
+    ("month_name", s.month_name),
+    ("day", s.day),
+    ("weekday", s.weekday),
+    ("hour", s.hour),
+    ("minute", s.minute),
+    ("second", s.second),
+    ("ampm", s.ampm),
+    ("negative_red", s.negative_red),
+    ("negative_parens", s.negative_parens),
+  ]
+  for f in flags {
+    if f.1 {
+      out.push(f.0)
+    }
+  }
+  out
+}
+
+///|
+test "表示の形式の要約" {
+  let cases : Array[(String, @core.NumFmtKind, Int32, Array[String])] = [
+    ("General", GeneralKind, 0, []),
+    ("0", NumberKind, 0, []),
+    ("0.00", NumberKind, 2, []),
+    ("#,##0", NumberKind, 0, ["thousands"]),
+    ("0.0%", NumberKind, 1, ["percent"]),
+    ("0.00E+00", NumberKind, 2, ["scientific"]),
+    (
+      "\"$\"#,##0.00_);[Red]\\(\"$\"#,##0.00\\)",
+      NumberKind,
+      2,
+      ["thousands", "currency", "negative_red", "negative_parens"],
+    ),
+    ("[$¥-411]#,##0", NumberKind, 0, ["thousands", "currency"]),
+    ("#,##0;(#,##0)", NumberKind, 0, ["thousands", "negative_parens"]),
+    ("m/d/yyyy", DateKind, 0, ["year", "month_number", "day"]),
+    ("d-mmm", DateKind, 0, ["month_name", "day"]),
+    ("ddd", DateKind, 0, ["weekday"]),
+    ("h:mm:ss AM/PM", DateKind, 0, ["hour", "minute", "second", "ampm"]),
+    ("[h]:mm", DateKind, 0, ["hour", "minute"]),
+    ("@", TextKind, 0, []),
+  ]
+  for case in cases {
+    let (f, kind, decimals, flags) = case
+    let s = @core.NumFmt::parse(f).unwrap().summary()
+    assert_eq(
+      (f, s.kind, s.decimals, summary_flags(s)),
+      (f, kind, decimals, flags),
+    )
+  }
+}

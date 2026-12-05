@@ -1,0 +1,887 @@
+///|
+/// 実装した関数。dispatch はこの一覧に無い名前を #NAME? にし、一覧にあって枝の無い名前で止まる
+/// （テストが一覧の全部を呼んで確かめる）。
+let implemented_functions : Array[String] = [
+  "IF", "IFERROR", "IFNA", "AND", "OR", "NOT", "TRUE", "FALSE", "ISNUMBER", "ISTEXT",
+  "ISBLANK", "ISERROR", "ISNA", "ISLOGICAL", "NA", "CELL", "SUM", "AVERAGE", "MIN",
+  "MAX", "COUNT", "COUNTA", "COUNTBLANK", "COUNTIF", "SUMIF", "SUMPRODUCT", "ABS",
+  "INT", "MOD", "ROUND", "ROUNDUP", "ROUNDDOWN", "LEN", "LEFT", "RIGHT", "MID", "UPPER",
+  "LOWER", "TRIM", "CONCATENATE", "CONCAT", "TEXTJOIN", "VALUE", "TODAY", "DATE",
+  "YEAR", "MONTH", "DAY", "WEEKDAY", "EOMONTH", "NETWORKDAYS", "DATEVALUE", "ROW",
+  "COLUMN", "ROWS", "COLUMNS", "OFFSET", "INDEX", "MATCH", "VLOOKUP",
+]
+
+///|
+/// 実装した関数の名前の一覧。
+pub fn implemented_function_names() -> Array[String] {
+  implemented_functions.copy()
+}
+
+///|
+/// 式の中の、まだ実装していない関数の名前（出た順、重複なし）。
+/// 評価するとこれらは #NAME? になり、Excel が知らない関数に返す #NAME? と見分けがつかない。
+/// 呼ぶ側は、これが空でない式を評価せず、xlsx に保存された値を残す。
+pub fn Expr::unimplemented_functions(self : Expr) -> Array[String] {
+  let out : Array[String] = []
+  self.each_node(e => {
+    if e is Call(name, _) &&
+      !implemented_functions.contains(name) &&
+      !out.contains(name) {
+      out.push(name)
+    }
+  })
+  out
+}
+
+///|
+/// 関数を呼ぶ。名前は大文字で来る。実装していない関数は #NAME?。
+fn call(name : String, args : Array[Expr], ctx : Ctx) -> Val {
+  dispatch(name, args, ctx) catch {
+    Fail(e) => Scalar(Error(e))
+  }
+}
+
+///|
+fn num(x : Double) -> Val raise Fail {
+  Scalar(Number(finite(x)))
+}
+
+///|
+fn dispatch(name : String, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
+  if !implemented_functions.contains(name) {
+    raise Fail(Name)
+  }
+  match name {
+    // 論理
+    "IF" => fn_if(args, ctx)
+    "IFERROR" => {
+      check_argc(args, 2, 2)
+      let v = eval(args[0], ctx)
+      match operand(v, ctx) {
+        Scalar(Error(_)) => eval(args[1], ctx)
+        _ => v
+      }
+    }
+    "IFNA" => {
+      check_argc(args, 2, 2)
+      let v = eval(args[0], ctx)
+      match operand(v, ctx) {
+        Scalar(Error(NA)) => eval(args[1], ctx)
+        _ => v
+      }
+    }
+    "AND" | "OR" => fn_and_or(name == "AND", args, ctx)
+    "NOT" => {
+      check_argc(args, 1, 1)
+      Scalar(Bool(!bool_arg(args, 0, ctx)))
+    }
+    "TRUE" => Scalar(Bool(true))
+    "FALSE" => Scalar(Bool(false))
+    // 情報
+    "ISNUMBER" => is_fn(args, ctx, v => v is Number(_))
+    "ISTEXT" => is_fn(args, ctx, v => v is Text(_))
+    "ISBLANK" => is_fn(args, ctx, v => v is Empty)
+    "ISERROR" => is_fn(args, ctx, v => v is Error(_))
+    "ISNA" => is_fn(args, ctx, v => v is Error(NA))
+    "ISLOGICAL" => is_fn(args, ctx, v => v is Bool(_))
+    "NA" => Scalar(Error(NA))
+    "CELL" => fn_cell(args, ctx)
+    // 集計
+    "SUM" => {
+      let mut s = 0.0
+      each_number(args, ctx, n => s += n)
+      num(s)
+    }
+    "AVERAGE" => {
+      let mut s = 0.0
+      let mut n = 0
+      each_number(args, ctx, x => {
+        s += x
+        n += 1
+      })
+      if n == 0 {
+        raise Fail(Div0)
+      }
+      num(s / n.to_double())
+    }
+    "MIN" | "MAX" => {
+      let is_min = name == "MIN"
+      let mut acc : Double? = None
+      each_number(args, ctx, x => {
+        acc = match acc {
+          None => Some(x)
+          Some(a) =>
+            Some(if is_min { @cmp.minimum(a, x) } else { @cmp.maximum(a, x) })
+        }
+      })
+      num(acc.unwrap_or(0.0))
+    }
+    "COUNT" => {
+      let mut n = 0
+      // 根拠: COUNT の文書「直接の引数の論理値と数値を表す文字列は数え、配列と参照の中では数値だけを数える」
+      // （https://support.microsoft.com/en-us/office/count-function-a59cd7fc-b623-4d93-87a4-d23bf411294c）
+      each_item(args, 0, ctx, (v, from_ref) => {
+        match v {
+          Number(_) => n += 1
+          Bool(_) if !from_ref => n += 1
+          Text(s) if !from_ref && text_to_number(s, ctx.env.today) is Some(_) =>
+            n += 1
+          _ => ()
+        }
+      })
+      num(n.to_double())
+    }
+    "COUNTA" => {
+      let mut n = 0
+      // 根拠: COUNTA の文書「エラー値と空の文字列を含め、空でないセルを数える」
+      // （https://support.microsoft.com/en-us/office/counta-function-7dc98875-d5c1-46f1-9a82-53f3219e2509）
+      each_item(args, 0, ctx, (v, _) => if !(v is Empty) { n += 1 })
+      num(n.to_double())
+    }
+    "COUNTBLANK" => {
+      check_argc(args, 1, 1)
+      let (s, r) = ref_arg(args, 0, ctx)
+      let total = (r.end.row - r.start.row + 1).to_double() *
+        (r.end.col - r.start.col + 1).to_double()
+      // シートの大きさの外は空なので、中で空でないものを数えて引く
+      let c = clip(ctx, s, r)
+      let mut filled = 0.0
+      for i = c.start.row; i <= c.end.row; i = i + 1 {
+        for j = c.start.col; j <= c.end.col; j = j + 1 {
+          match cell_value(ctx, s, { row: i, col: j, }) {
+            Empty | Text("") => ()
+            _ => filled += 1.0
+          }
+        }
+      }
+      num(total - filled)
+    }
+    "COUNTIF" => {
+      check_argc(args, 2, 2)
+      let crit = parse_criteria(value_arg(args, 1, ctx), ctx.env.today)
+      let mut n = 0
+      each_item([args[0]], 0, ctx, (v, _) => {
+        if crit.matches(v, ctx.env.today) {
+          n += 1
+        }
+      })
+      num(n.to_double())
+    }
+    "SUMIF" => fn_sumif(args, ctx)
+    "SUMPRODUCT" => fn_sumproduct(args, ctx)
+    // 数
+    "ABS" => {
+      check_argc(args, 1, 1)
+      num(num_arg(args, 0, ctx).abs())
+    }
+    "INT" => {
+      check_argc(args, 1, 1)
+      num(num_arg(args, 0, ctx).floor())
+    }
+    "MOD" => {
+      check_argc(args, 2, 2)
+      let n = num_arg(args, 0, ctx)
+      let d = num_arg(args, 1, ctx)
+      if d == 0.0 {
+        raise Fail(Div0)
+      }
+      // 結果の符号は除数に合わせる
+      num(n - d * (n / d).floor())
+    }
+    "ROUND" | "ROUNDUP" | "ROUNDDOWN" => {
+      check_argc(args, 2, 2)
+      num(round_digits(name, num_arg(args, 0, ctx), int_arg(args, 1, ctx)))
+    }
+    // 文字列
+    "LEN" => {
+      check_argc(args, 1, 1)
+      num(text_arg(args, 0, ctx).length().to_double())
+    }
+    "LEFT" | "RIGHT" => {
+      check_argc(args, 1, 2)
+      let s = text_arg(args, 0, ctx)
+      let n = to_int(opt_num(args, 1, 1.0, ctx))
+      if n < 0 {
+        raise Fail(Value)
+      }
+      let n = @cmp.minimum(n, s.length())
+      Scalar(
+        Text(
+          if name == "LEFT" {
+            s[:n].to_owned()
+          } else {
+            s[s.length() - n:].to_owned()
+          },
+        ),
+      )
+    }
+    "MID" => {
+      check_argc(args, 3, 3)
+      let s = text_arg(args, 0, ctx)
+      let start = int_arg(args, 1, ctx)
+      let n = int_arg(args, 2, ctx)
+      // 根拠: MID の文書「start_num が 1 より小さいか num_chars が負なら #VALUE!、長さより大きければ ""」
+      // （https://support.microsoft.com/office/mid-midb-functions-d5f9e25c-d7d6-472e-b568-4ecb12433028）
+      if start < 1 || n < 0 {
+        raise Fail(Value)
+      }
+      if start > s.length() {
+        return Scalar(Text(""))
+      }
+      let end = @cmp.minimum(s.length(), start - 1 + n)
+      Scalar(Text(s[start - 1:end].to_owned()))
+    }
+    "UPPER" => {
+      check_argc(args, 1, 1)
+      Scalar(Text(text_arg(args, 0, ctx).to_upper()))
+    }
+    "LOWER" => {
+      check_argc(args, 1, 1)
+      Scalar(Text(text_arg(args, 0, ctx).to_lower()))
+    }
+    "TRIM" => {
+      check_argc(args, 1, 1)
+      let words = text_arg(args, 0, ctx)
+        .split(" ")
+        .filter(w => w.length() > 0)
+        .map(w => w.to_owned())
+        .collect()
+      Scalar(Text(words.join(" ")))
+    }
+    "CONCATENATE" | "CONCAT" => {
+      let buf = StringBuilder()
+      if name == "CONCAT" {
+        each_item(args, 0, ctx, (v, _) => buf.write_string(to_text(v)))
+      } else {
+        for i in 0..<args.length() {
+          buf.write_string(text_arg(args, i, ctx))
+        }
+      }
+      Scalar(Text(buf.to_string()))
+    }
+    "TEXTJOIN" => fn_textjoin(args, ctx)
+    "VALUE" => {
+      check_argc(args, 1, 1)
+      match value_arg(args, 0, ctx) {
+        Text(s) =>
+          match text_to_number(s, ctx.env.today) {
+            Some(n) => num(n)
+            None => raise Fail(Value)
+          }
+        v => num(to_number(v, ctx))
+      }
+    }
+    // 日付
+    "TODAY" => {
+      check_argc(args, 0, 0)
+      num(ctx.env.today.to_double())
+    }
+    "DATE" => fn_date(args, ctx)
+    "YEAR" | "MONTH" | "DAY" => {
+      check_argc(args, 1, 1)
+      let d = date_of(date_serial_arg(args, 0, ctx))
+      num(
+        (match name {
+          "YEAR" => d.year
+          "MONTH" => d.month
+          _ => d.day
+        }).to_double(),
+      )
+    }
+    "WEEKDAY" => fn_weekday(args, ctx)
+    "EOMONTH" => {
+      check_argc(args, 2, 2)
+      let s = date_serial_arg(args, 0, ctx)
+      let m = int_trunc(num_arg(args, 1, ctx))
+      match @core.end_of_month(s, m) {
+        Some(r) => num(r.to_double())
+        None => raise Fail(Num)
+      }
+    }
+    "NETWORKDAYS" => fn_networkdays(args, ctx)
+    "DATEVALUE" => {
+      check_argc(args, 1, 1)
+      match value_arg(args, 0, ctx) {
+        Text(s) =>
+          match
+            parse_datetime_text(s.trim(chars=" ").to_owned(), ctx.env.today) {
+            Some(x) if x >= 1.0 => num(x.floor())
+            _ => raise Fail(Value)
+          }
+        _ => raise Fail(Value)
+      }
+    }
+    // 参照と検索
+    "ROW" | "COLUMN" => fn_row_col(name == "ROW", args, ctx)
+    "ROWS" | "COLUMNS" => {
+      check_argc(args, 1, 1)
+      let (h, w) = match eval(args[0], ctx) {
+        Ref(_, r) => (r.end.row - r.start.row + 1, r.end.col - r.start.col + 1)
+        Arr(rows) => (rows.length(), rows[0].length())
+        Scalar(Error(e)) => raise Fail(e)
+        Scalar(_) => (1, 1)
+      }
+      num((if name == "ROWS" { h } else { w }).to_double())
+    }
+    "OFFSET" => fn_offset(args, ctx)
+    "INDEX" => fn_index(args, ctx)
+    "MATCH" => fn_match(args, ctx)
+    "VLOOKUP" => fn_vlookup(args, ctx)
+    _ =>
+      abort(
+        "implemented_functions にあって dispatch に枝の無い関数: \{name}",
+      )
+  }
+}
+
+///|
+/// FIXME: 配列数式で条件が配列のとき、要素ごとに枝を選ぶ（いまは左上の値で 1 つの枝を選ぶ）。
+fn fn_if(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
+  check_argc(args, 1, 3)
+  let c = bool_arg(args, 0, ctx)
+  if c {
+    if args.length() < 2 {
+      Scalar(Bool(true))
+    } else if args[1] is Missing {
+      // 省略した枝は 0 になる（IF(TRUE,,2) は 0）
+      Scalar(Number(0.0))
+    } else {
+      eval(args[1], ctx)
+    }
+  } else if args.length() < 3 {
+    Scalar(Bool(false))
+  } else if args[2] is Missing {
+    Scalar(Number(0.0))
+  } else {
+    eval(args[2], ctx)
+  }
+}
+
+///|
+/// 根拠: AND の文書「配列と参照の中の文字列と空のセルは無視し、論理値が無ければ #VALUE!」
+/// （https://support.microsoft.com/office/and-function-5f19b2e8-e1df-4408-897a-ce285a19e9d9）。
+/// 参照の中の数値は、0 を FALSE、それ以外を TRUE として数える（文書に記載なし）。
+fn fn_and_or(is_and : Bool, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
+  let mut seen = false
+  let mut acc = is_and
+  each_item(args, 0, ctx, (v, from_ref) => {
+    let b = match v {
+      Bool(b) => Some(b)
+      Number(n) => Some(n != 0.0)
+      Error(e) => raise Fail(e)
+      Empty => None
+      Text(_) if from_ref => None
+      Text(_) => Some(to_bool(v))
+    }
+    if b is Some(b) {
+      seen = true
+      acc = if is_and { acc && b } else { acc || b }
+    }
+  })
+  if !seen {
+    raise Fail(Value)
+  }
+  Scalar(Bool(acc))
+}
+
+///|
+/// IS の関数。引数を変換せずに型を見る。エラーでも投げない。
+fn is_fn(
+  args : Array[Expr],
+  ctx : Ctx,
+  f : (@core.Value) -> Bool,
+) -> Val raise Fail {
+  check_argc(args, 1, 1)
+  Scalar(Bool(f(arg_value(args[0], ctx))))
+}
+
+///|
+fn fn_sumif(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
+  check_argc(args, 2, 3)
+  let (s, r) = ref_arg(args, 0, ctx)
+  let crit = parse_criteria(value_arg(args, 1, ctx), ctx.env.today)
+  // sum_range は左上だけを使い、大きさは range に合わせる
+  let (ss, sr) = if absent(args, 2) { (s, r) } else { ref_arg(args, 2, ctx) }
+  let r = clip(ctx, s, r)
+  let mut total = 0.0
+  for i = r.start.row; i <= r.end.row; i = i + 1 {
+    for j = r.start.col; j <= r.end.col; j = j + 1 {
+      if crit.matches(cell_value(ctx, s, { row: i, col: j, }), ctx.env.today) {
+        let at : @core.CellRef = {
+          row: sr.start.row + (i - r.start.row),
+          col: sr.start.col + (j - r.start.col),
+        }
+        match cell_value(ctx, ss, at) {
+          Number(n) => total += n
+          Error(e) => raise Fail(e)
+          _ => ()
+        }
+      }
+    }
+  }
+  num(total)
+}
+
+///|
+/// 引数は配列として評価する。数値でない要素は 0 として掛ける。
+fn fn_sumproduct(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
+  if args.length() == 0 {
+    raise Fail(Value)
+  }
+  let actx = { ..ctx, array: true, }
+  let grids = args.map(a => grid(eval(a, actx), actx))
+  let h = grids[0].length()
+  let w = grids[0][0].length()
+  for g in grids {
+    if g.length() != h || g[0].length() != w {
+      raise Fail(Value)
+    }
+  }
+  let mut total = 0.0
+  for i in 0..<h {
+    for j in 0..<w {
+      let mut p = 1.0
+      for g in grids {
+        match g[i][j] {
+          Number(n) => p *= n
+          Error(e) => raise Fail(e)
+          _ => p = 0.0
+        }
+      }
+      total += p
+    }
+  }
+  num(total)
+}
+
+///|
+/// ROUND は 0 から遠い方へ、ROUNDUP は 0 から遠い方へ切り上げ、ROUNDDOWN は 0 の方へ切り捨てる。
+/// 丸める前に 15 桁に揃え、2 進の誤差で 1.005 が 1.00 に落ちないようにする。
+/// 根拠: ROUND の文書の例 ROUND(2.15,1)=2.2、ROUND(-1.475,2)=-1.48、ROUND(-50.55,-2)=-100
+/// （https://support.microsoft.com/en-us/office/round-function-c018c5d8-40fb-4053-90b1-b3e7f61a213c）。
+fn round_digits(name : String, x : Double, digits : Int32) -> Double {
+  if digits > 15 {
+    return x
+  }
+  if digits < -308 {
+    return 0.0
+  }
+  let p = @math.pow(10.0, digits.abs().to_double())
+  let scaled = round15(if digits >= 0 { x * p } else { x / p })
+  let a = scaled.abs()
+  let r = match name {
+    "ROUND" => (a + 0.5).floor()
+    "ROUNDUP" => a.ceil()
+    _ => a.floor()
+  }
+  let r = if scaled < 0.0 { -r } else { r }
+  if digits >= 0 {
+    r / p
+  } else {
+    r * p
+  }
+}
+
+///|
+/// 根拠: TEXTJOIN の文書「ignore_empty が TRUE なら空のセルを無視する。結果が 32767 文字を超えると #VALUE!」
+/// （https://support.microsoft.com/en-us/office/textjoin-function-357b449a-ec91-49d0-80c3-0e8fc845691c）。
+fn fn_textjoin(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
+  if args.length() < 3 {
+    raise Fail(Value)
+  }
+  // 区切りは範囲でもよく、順に繰り返して使う
+  let delims : Array[String] = []
+  each_item([args[0]], 0, ctx, (v, _) => delims.push(to_text(v)))
+  let ignore_empty = bool_arg(args, 1, ctx)
+  let parts : Array[String] = []
+  each_item(args, 2, ctx, (v, _) => {
+    let s = to_text(v)
+    if !(ignore_empty && s == "") {
+      parts.push(s)
+    }
+  })
+  let buf = StringBuilder()
+  for i, p in parts {
+    if i > 0 && delims.length() > 0 {
+      buf.write_string(delims[(i - 1) % delims.length()])
+    }
+    buf.write_string(p)
+  }
+  let s = buf.to_string()
+  if s.length() > 32767 {
+    raise Fail(Value)
+  }
+  Scalar(Text(s))
+}
+
+///|
+fn int_trunc(x : Double) -> Int32 raise Fail {
+  to_int(if x < 0.0 { x.ceil() } else { x.floor() })
+}
+
+///|
+/// 日付の引数。小数部（時刻）を捨てた 0 以上のシリアル値。負と範囲の外は #NUM!。
+fn date_serial_arg(
+  args : Array[Expr],
+  i : Int32,
+  ctx : Ctx,
+) -> Int32 raise Fail {
+  let x = num_arg(args, i, ctx)
+  if x < 0.0 || x >= (@core.MAX_DATE_SERIAL + 1).to_double() {
+    raise Fail(Num)
+  }
+  x.floor().to_int()
+}
+
+///|
+fn date_of(serial : Int32) -> @core.Date raise Fail {
+  match @core.serial_to_date(serial) {
+    Some(d) => d
+    None => raise Fail(Num)
+  }
+}
+
+///|
+/// 年の 0〜1899 は 1900 を足す。根拠: DATE の文書
+/// （https://support.microsoft.com/en-us/office/date-function-e36c0c8c-4104-49da-ab83-82328b832349）。
+fn fn_date(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
+  check_argc(args, 3, 3)
+  let y = int_trunc(num_arg(args, 0, ctx))
+  let m = int_trunc(num_arg(args, 1, ctx))
+  let d = int_trunc(num_arg(args, 2, ctx))
+  if y < 0 || y >= 10000 {
+    raise Fail(Num)
+  }
+  let y = if y < 1900 { y + 1900 } else { y }
+  match @core.date_to_serial(y, m, d) {
+    Some(s) => num(s.to_double())
+    None => raise Fail(Num)
+  }
+}
+
+///|
+/// 根拠: WEEKDAY の文書の return_type の表（1、2、3、11〜17）。表に無い値は #NUM!
+/// （https://support.microsoft.com/en-us/office/weekday-function-60e44483-2ed1-439f-8bd0-e404c190949a）。
+fn fn_weekday(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
+  check_argc(args, 1, 2)
+  let s = date_serial_arg(args, 0, ctx)
+  let t = to_int(opt_num(args, 1, 1.0, ctx))
+  let w = match @core.weekday(s) {
+    Some(w) => w.index() // 日曜 0
+    None => raise Fail(Num)
+  }
+  // 週の始まりの曜日（日曜 0）と、始まりの日の番号
+  let (first, base) = match t {
+    1 | 17 => (0, 1)
+    2 | 11 => (1, 1)
+    3 => (1, 0)
+    12 => (2, 1)
+    13 => (3, 1)
+    14 => (4, 1)
+    15 => (5, 1)
+    16 => (6, 1)
+    _ => raise Fail(Num)
+  }
+  num(((w - first + 7) % 7 + base).to_double())
+}
+
+///|
+/// 開始日から終了日まで（両端を含む）の月曜から金曜の日数から、休日を引く。
+/// 開始日が終了日より後なら負の数にする。
+/// FIXME: 負の数になることは公式の文書に無く、実機で確かめていない。
+fn fn_networkdays(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
+  check_argc(args, 2, 3)
+  let a = date_serial_arg(args, 0, ctx)
+  let b = date_serial_arg(args, 1, ctx)
+  let (lo, hi, sign) = if a <= b { (a, b, 1) } else { (b, a, -1) }
+  let holidays : @hashset.HashSet[Int32] = @hashset.HashSet([])
+  if !absent(args, 2) {
+    each_item([args[2]], 0, ctx, (v, _) => {
+      match v {
+        Empty => ()
+        _ => {
+          let x = to_number(v, ctx)
+          if x < 0.0 {
+            raise Fail(Num)
+          }
+          holidays.insert(x.floor().to_int())
+        }
+      }
+    })
+  }
+  let mut n = count_weekdays(lo, hi)
+  for h in holidays {
+    if h >= lo && h <= hi && is_workday(h) {
+      n -= 1
+    }
+  }
+  num((n * sign).to_double())
+}
+
+///|
+fn is_workday(serial : Int32) -> Bool {
+  match @core.weekday(serial) {
+    Some(Saturday | Sunday) | None => false
+    _ => true
+  }
+}
+
+///|
+/// lo から hi まで（両端を含む）の月曜から金曜の日数。
+fn count_weekdays(lo : Int32, hi : Int32) -> Int32 {
+  let days = hi - lo + 1
+  let mut n = days / 7 * 5
+  for d = lo + days / 7 * 7; d <= hi; d = d + 1 {
+    if is_workday(d) {
+      n += 1
+    }
+  }
+  n
+}
+
+///|
+fn fn_row_col(is_row : Bool, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
+  check_argc(args, 0, 1)
+  if absent(args, 0) {
+    let c = ctx.env.cell
+    return num(((if is_row { c.row } else { c.col }) + 1).to_double())
+  }
+  let (_, r) = ref_arg(args, 0, ctx)
+  if ctx.array {
+    // 配列数式では、範囲の行（列）の番号の並びを返す
+    if is_row {
+      let rows = []
+      for i = r.start.row; i <= r.end.row; i = i + 1 {
+        rows.push([@core.Value::Number((i + 1).to_double())])
+      }
+      return Arr(rows)
+    } else {
+      let row = []
+      for j = r.start.col; j <= r.end.col; j = j + 1 {
+        row.push(@core.Value::Number((j + 1).to_double()))
+      }
+      return Arr([row])
+    }
+  }
+  num(((if is_row { r.start.row } else { r.start.col }) + 1).to_double())
+}
+
+///|
+/// 範囲を返す。height と width を省くと元の範囲の大きさ。シートの外へ出れば #REF!。
+/// 根拠: OFFSET の文書（https://support.microsoft.com/en-us/office/offset-function-c8de19ae-dd79-4b9b-a14e-b4d906d11b66）。
+/// FIXME: height と width の 0 と負の値は、文書に「正の数」とあるだけなので #REF! にしている。実機で確かめていない。
+fn fn_offset(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
+  check_argc(args, 3, 5)
+  let (s, r) = ref_arg(args, 0, ctx)
+  let dr = int_trunc(num_arg(args, 1, ctx))
+  let dc = int_trunc(num_arg(args, 2, ctx))
+  let h = if absent(args, 3) {
+    r.end.row - r.start.row + 1
+  } else {
+    int_trunc(num_arg(args, 3, ctx))
+  }
+  let w = if absent(args, 4) {
+    r.end.col - r.start.col + 1
+  } else {
+    int_trunc(num_arg(args, 4, ctx))
+  }
+  if h < 1 || w < 1 {
+    raise Fail(Ref)
+  }
+  let top = r.start.row + dr
+  let left = r.start.col + dc
+  let bottom = top + h - 1
+  let right = left + w - 1
+  if top < 0 || left < 0 || bottom >= @core.MAX_ROWS || right >= @core.MAX_COLS {
+    raise Fail(Ref)
+  }
+  Ref(s, { start: { row: top, col: left, }, end: { row: bottom, col: right, }, })
+}
+
+///|
+/// 参照に使えば参照を、配列に使えば値を返す。row か col の 0 は、列全体か行全体。
+/// 根拠: INDEX の文書（https://support.microsoft.com/en-gb/office/index-function-a5dcf0dd-996d-40a4-a822-b56b061328bd）。
+fn fn_index(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
+  check_argc(args, 2, 3)
+  let v = eval(args[0], ctx)
+  let (h, w) = match v {
+    Ref(_, r) => (r.end.row - r.start.row + 1, r.end.col - r.start.col + 1)
+    Arr(rows) => (rows.length(), rows[0].length())
+    Scalar(Error(e)) => raise Fail(e)
+    Scalar(_) => (1, 1)
+  }
+  let mut row = to_int(opt_num(args, 1, 0.0, ctx))
+  let mut col = to_int(opt_num(args, 2, 0.0, ctx))
+  // 1 行か 1 列の範囲は、番号を 1 つだけ書けばその向きに数える
+  if absent(args, 2) && h == 1 && w > 1 {
+    col = row
+    row = 1
+  } else if absent(args, 2) && w == 1 {
+    col = 1
+  }
+  if row < 0 || col < 0 || row > h || col > w {
+    raise Fail(Ref)
+  }
+  let (r0, r1) = if row == 0 { (0, h - 1) } else { (row - 1, row - 1) }
+  let (c0, c1) = if col == 0 { (0, w - 1) } else { (col - 1, col - 1) }
+  match v {
+    Ref(s, r) =>
+      Ref(s, {
+        start: { row: r.start.row + r0, col: r.start.col + c0, },
+        end: { row: r.start.row + r1, col: r.start.col + c1, },
+      })
+    Arr(rows) => {
+      let out = []
+      for i = r0; i <= r1; i = i + 1 {
+        out.push(rows[i][c0:c1 + 1].to_owned())
+      }
+      if out.length() == 1 && out[0].length() == 1 {
+        Scalar(out[0][0])
+      } else {
+        Arr(out)
+      }
+    }
+    Scalar(x) => Scalar(x)
+  }
+}
+
+///|
+/// 1 行か 1 列の値の並び。
+fn vector(g : Array[Array[@core.Value]]) -> Array[@core.Value] raise Fail {
+  if g.length() == 1 {
+    g[0]
+  } else if g[0].length() == 1 {
+    g.map(row => row[0])
+  } else {
+    raise Fail(NA)
+  }
+}
+
+///|
+/// 並びの中で lookup の位置（0 から）を探す。mode は 0 が完全一致（文字列はワイルドカード）、
+/// 1 が lookup 以下で最大、-1 が lookup 以上で最小。1 と -1 は並びが整列している前提で、
+/// lookup と同じ型の値だけを見て、越えた所で止まる。
+/// 根拠: MATCH の文書（https://support.microsoft.com/office/match-function-e8dffd45-c762-47d6-bf89-533f4a37673a）。
+/// FIXME: Excel は 1 と -1 を二分探索で探すので、整列していない並びでは結果が違うことがある。
+fn lookup_index(
+  lookup : @core.Value,
+  items : Array[@core.Value],
+  mode : Int32,
+) -> Int32? {
+  if mode == 0 {
+    for i, v in items {
+      let hit = match (lookup, v) {
+        (Text(p), Text(t)) => wildcard_match(p, t)
+        (Error(_), _) | (_, Error(_)) | (_, Empty) => false
+        _ => type_rank(lookup) == type_rank(v) && compare(lookup, v) == 0
+      }
+      if hit {
+        return Some(i)
+      }
+    }
+    return None
+  }
+  let mut found : Int32? = None
+  for i, v in items {
+    if v is (Empty | Error(_)) || type_rank(v) != type_rank(lookup) {
+      continue
+    }
+    let c = compare(v, lookup)
+    if mode > 0 {
+      if c <= 0 {
+        found = Some(i)
+      } else {
+        break
+      }
+    } else if c >= 0 {
+      found = Some(i)
+    } else {
+      break
+    }
+  }
+  found
+}
+
+///|
+fn fn_match(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
+  check_argc(args, 2, 3)
+  let lookup = value_arg(args, 0, ctx)
+  let items = vector(grid_arg(args, 1, ctx))
+  let t = to_int(opt_num(args, 2, 1.0, ctx))
+  let mode = if t > 0 { 1 } else if t < 0 { -1 } else { 0 }
+  match lookup_index(lookup, items, mode) {
+    Some(i) => num((i + 1).to_double())
+    None => raise Fail(NA)
+  }
+}
+
+///|
+/// 根拠: VLOOKUP の文書「col_index_num が列数より大きければ #REF!、1 より小さければ #VALUE!」
+/// （https://support.microsoft.com/en-us/office/vlookup-function-0bbc8083-26fe-4963-8ab8-93a18ad188a1）。
+fn fn_vlookup(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
+  check_argc(args, 3, 4)
+  let lookup = value_arg(args, 0, ctx)
+  let table = grid_arg(args, 1, ctx)
+  let col = int_trunc(num_arg(args, 2, ctx))
+  let approx = if absent(args, 3) { true } else { bool_arg(args, 3, ctx) }
+  if col < 1 {
+    raise Fail(Value)
+  }
+  if col > table[0].length() {
+    raise Fail(Ref)
+  }
+  let first = table.map(row => row[0])
+  match lookup_index(lookup, first, if approx { 1 } else { 0 }) {
+    Some(i) => Scalar(table[i][col - 1])
+    None => raise Fail(NA)
+  }
+}
+
+///|
+/// CELL(info_type, [reference])。reference を省くと式のあるセル。
+/// Excel は省いたとき、計算した時点で選んでいたセルを使う。選んでいるセルは画面の状態で
+/// CLI とサーバーには無く、計算の結果が画面の操作で変わるのを避けるため、式のあるセルにした。
+/// 根拠: CELL の文書（https://support.microsoft.com/en-us/office/cell-function-51bd39a5-f338-4dbe-a33f-955d67c2b2cf）。
+/// FIXME: filename、width、color、parentheses、prefix、protect は、Env にその情報が無いので #VALUE! にしている。
+/// address は別のシートでもシート名を付けない（Excel はブックとシートの名前を付ける）。
+fn fn_cell(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
+  check_argc(args, 1, 2)
+  let info = text_arg(args, 0, ctx).to_lower()
+  let (sheet, at) = if absent(args, 1) {
+    (ctx.env.sheet, ctx.env.cell)
+  } else {
+    let (s, r) = ref_arg(args, 1, ctx)
+    (s, r.start)
+  }
+  match info {
+    "address" =>
+      Scalar(
+        Text(
+          "$" + @core.col_to_letters(at.col) + "$" + (at.row + 1).to_string(),
+        ),
+      )
+    "row" => num((at.row + 1).to_double())
+    "col" => num((at.col + 1).to_double())
+    "contents" => Scalar(cell_value(ctx, sheet, at))
+    "type" =>
+      Scalar(
+        Text(
+          match cell_value(ctx, sheet, at) {
+            Empty => "b"
+            Text(_) => "l"
+            _ => "v"
+          },
+        ),
+      )
+    "format" =>
+      match (ctx.env.number_format)(sheet, at) {
+        Ok(f) => Scalar(Text(cell_format_code(f)))
+        // CELL の文書の表で、分数の書式（# ?/?）は G。NumFmt は分数を Unsupported で断る。
+        // FIXME: 分数でない Unsupported（東アジアの組み込みの形式など）も G にしている。実機で確かめていない
+        Err(Unsupported(_)) => Scalar(Text("G"))
+        // 壊れた書式は Excel が保存したブックでは起きないので、分類を作らずにエラーにする
+        Err(Invalid(_)) => raise Fail(Value)
+      }
+    _ => raise Fail(Value)
+  }
+}

@@ -1,0 +1,202 @@
+///|
+/// 日付のシリアル値の基準。xlsx の `<workbookPr date1904="1">`。
+#derive(Eq, Debug)
+pub(all) enum DateSystem {
+  Date1900
+  /// 1904-01-01 をシリアル値 0 とする。1900 年基準のシリアル値は、これに 1462 を足した値。
+  Date1904
+}
+
+///|
+/// 名前の定義。xlsx の `<definedName>`。
+#derive(Eq, Debug)
+pub(all) struct DefinedName {
+  name : String
+  /// シートだけで使える名前なら、そのシートの位置（0 から）。ブック全体なら None。
+  local_sheet : Int32?
+  /// `=` を付けない式。`Sheet1!$A$1:$A$9` など。
+  formula : String
+  hidden : Bool
+}
+
+///|
+/// ブック。シートの並び、書式の表、名前の定義を持つ。
+pub struct Workbook {
+  priv sheets : Array[Sheet]
+  styles : StyleTable
+  /// add_defined_name で足す。
+  priv defined_names : Array[DefinedName]
+  priv mut date_system : DateSystem
+}
+
+///|
+pub fn Workbook::new() -> Workbook {
+  {
+    sheets: [],
+    styles: StyleTable::new(),
+    defined_names: [],
+    date_system: Date1900,
+  }
+}
+
+///|
+/// Excel がシートの名前に許さない文字。
+let forbidden_sheet_chars : Array[Char] = ['\\', '/', '?', '*', '[', ']', ':']
+
+///|
+/// シートの名前が Excel の決まりに合うか。
+pub fn is_valid_sheet_name(name : String) -> Bool {
+  let n = name.length()
+  n >= 1 &&
+  n <= 31 &&
+  !name.has_prefix("'") &&
+  !name.has_suffix("'") &&
+  !name.iter().any(fn(c) { forbidden_sheet_chars.contains(c) })
+}
+
+///|
+fn Workbook::find_index(self : Workbook, name : String) -> Int32? {
+  let lower = name.to_lower()
+  for i, s in self.sheets {
+    if s.name().to_lower() == lower {
+      return Some(i)
+    }
+  }
+  None
+}
+
+///|
+/// シートを末尾に足し、その位置を返す。名前が決まりに合わないか、ほかのシートと重なれば断る。
+pub fn Workbook::add_sheet(
+  self : Workbook,
+  sheet : Sheet,
+) -> Result[Int32, ModelError] {
+  guard is_valid_sheet_name(sheet.name()) else {
+    return Err(InvalidSheetName(sheet.name()))
+  }
+  guard self.find_index(sheet.name()) is None else {
+    return Err(DuplicateSheetName(sheet.name()))
+  }
+  self.sheets.push(sheet)
+  Ok(self.sheets.length() - 1)
+}
+
+///|
+/// シートの名前を変える。式の中のシートの名前は書き換えない（数式の担当がする）。
+pub fn Workbook::rename_sheet(
+  self : Workbook,
+  index : Int32,
+  name : String,
+) -> Result[Unit, ModelError] {
+  guard index >= 0 && index < self.sheets.length() else {
+    return Err(OutOfBounds("sheet=\{index}"))
+  }
+  guard is_valid_sheet_name(name) else { return Err(InvalidSheetName(name)) }
+  match self.find_index(name) {
+    Some(i) if i != index => return Err(DuplicateSheetName(name))
+    _ => ()
+  }
+  self.sheets[index].name = name
+  Ok(())
+}
+
+///|
+pub fn Workbook::sheet_count(self : Workbook) -> Int32 {
+  self.sheets.length()
+}
+
+///|
+pub fn Workbook::sheet_at(self : Workbook, index : Int32) -> Sheet? {
+  self.sheets.get(index)
+}
+
+///|
+/// 名前でシートを引く。大文字と小文字は区別しない（Excel と同じ）。
+pub fn Workbook::sheet(self : Workbook, name : String) -> Sheet? {
+  match self.find_index(name) {
+    Some(i) => Some(self.sheets[i])
+    None => None
+  }
+}
+
+///|
+/// シートの位置。
+pub fn Workbook::sheet_index(self : Workbook, name : String) -> Int32? {
+  self.find_index(name)
+}
+
+///|
+/// シートを並びの順に返す。
+pub fn Workbook::sheets(self : Workbook) -> Array[Sheet] {
+  self.sheets.copy()
+}
+
+///|
+/// 1904 年基準のブックの日付を、date.mbt の関数が読む 1900 年基準のシリアル値にする。
+pub fn Workbook::to_1900_serial(self : Workbook, serial : Double) -> Double {
+  match self.date_system {
+    Date1900 => serial
+    Date1904 => serial + 1462.0
+  }
+}
+
+///|
+/// セルを、セルの書式の表示の形式で表示の文字にする。セルが無ければ空の文字。
+/// ロケールは StyleTable::locale を使う。書式の番号が無いか、表示の形式が読めなければ Err。
+pub fn Workbook::display(
+  self : Workbook,
+  sheet : Sheet,
+  at : CellRef,
+) -> Result[Display, NumFmtError] {
+  guard sheet.get(at) is Some(cell) else {
+    return Ok({ text: "", color: None, })
+  }
+  match self.styles.num_fmt_of(cell.style) {
+    Err(e) => Err(e)
+    Ok(nf) => {
+      // 1904 年基準でずらすのは日付だけ。経過時間（[h]）は長さなのでずらさない。
+      let v = match (cell.value, nf.temporal()) {
+        (Number(x), Some(DateValue)) => Value::Number(self.to_1900_serial(x))
+        (v, _) => v
+      }
+      Ok(nf.format(v, locale=self.styles.locale()))
+    }
+  }
+}
+
+///|
+pub fn Workbook::date_system(self : Workbook) -> DateSystem {
+  self.date_system
+}
+
+///|
+pub fn Workbook::set_date_system(self : Workbook, d : DateSystem) -> Unit {
+  self.date_system = d
+}
+
+///|
+/// 名前の定義を足す。local_sheet がシートの範囲の外か、同じ範囲（ブック全体か同じシート）に
+/// 同じ名前（大文字と小文字は区別しない）があれば断る。
+pub fn Workbook::add_defined_name(
+  self : Workbook,
+  d : DefinedName,
+) -> Result[Unit, ModelError] {
+  match d.local_sheet {
+    Some(i) if i < 0 || i >= self.sheets.length() =>
+      return Err(OutOfBounds("definedName \{d.name} の localSheetId \{i}"))
+    _ => ()
+  }
+  let lower = d.name.to_lower()
+  for e in self.defined_names {
+    if e.local_sheet == d.local_sheet && e.name.to_lower() == lower {
+      return Err(DuplicateDefinedName(d.name))
+    }
+  }
+  self.defined_names.push(d)
+  Ok(())
+}
+
+///|
+pub fn Workbook::defined_names(self : Workbook) -> Array[DefinedName] {
+  self.defined_names.copy()
+}

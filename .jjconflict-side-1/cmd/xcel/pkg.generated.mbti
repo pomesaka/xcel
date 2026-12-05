@@ -1,0 +1,21 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "pomesaka/xcel/cmd/xcel"
+
+import {
+  "moonbitlang/core/debug",
+}
+
+// Values
+
+// Errors
+type UsageError
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+type Command
+
+type Output
+
+// Type aliases
+
+// Traits

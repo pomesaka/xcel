@@ -1,0 +1,58 @@
+///|
+test "列の綴りと番号の往復" {
+  let cases = [
+    (0, "A"),
+    (25, "Z"),
+    (26, "AA"),
+    (701, "ZZ"),
+    (702, "AAA"),
+    (16383, "XFD"),
+  ]
+  for case in cases {
+    let (n, s) = case
+    assert_eq(@core.col_to_letters(n), s)
+    assert_eq(@core.letters_to_col(s), Some(n))
+  }
+}
+
+///|
+test "列の綴りで読めないもの" {
+  for s in ["", "a", "XFE", "A1"] {
+    assert_eq(@core.letters_to_col(s), None)
+  }
+}
+
+///|
+test "CellRef を読む" {
+  let cases : Array[(String, @core.CellRef?)] = [
+    ("A1", Some({ row: 0, col: 0, })),
+    ("$B$3", Some({ row: 2, col: 1, })),
+    ("XFD1048576", Some({ row: 1048575, col: 16383, })),
+    ("A0", None),
+    ("A01", None),
+    ("1A", None),
+    ("A1048577", None),
+    ("", None),
+  ]
+  for case in cases {
+    let (s, want) = case
+    assert_eq(@core.CellRef::parse(s), want)
+  }
+}
+
+///|
+test "Range を読んで左上と右下に揃える" {
+  let r = @core.Range::parse("C3:A1").unwrap()
+  assert_eq(r.to_a1(), "A1:C3")
+  assert_true(r.contains({ row: 1, col: 1, }))
+  assert_true(!r.contains({ row: 3, col: 0, }))
+  assert_eq(@core.Range::parse("B2").unwrap().to_a1(), "B2")
+  assert_eq(@core.Range::parse("A1:B2:C3"), None)
+}
+
+///|
+test "エラー値の綴りの往復" {
+  for e in [@core.ErrorValue::Null, Div0, Value, Ref, Name, Num, NA] {
+    assert_eq(@core.ErrorValue::from_excel(e.to_excel()), Some(e))
+  }
+}

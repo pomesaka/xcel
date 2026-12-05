@@ -1,0 +1,9 @@
+import {
+  "pomesaka/xcel/src/core",
+  "pomesaka/xcel/src/calc",
+  "moonbitlang/core/bench",
+}
+
+pkgtype(kind: "executable")
+
+supported_targets = "-all+native"

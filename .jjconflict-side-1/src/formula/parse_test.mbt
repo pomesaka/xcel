@@ -1,0 +1,161 @@
+///|
+fn a(
+  row : Int32,
+  col : Int32,
+  row_abs~ : Bool = false,
+  col_abs~ : Bool = false,
+) -> @formula.CellAddr {
+  { row, col, row_abs, col_abs, }
+}
+
+///|
+fn l(index : Int32, abs~ : Bool = false) -> @formula.LineRef {
+  { index, abs, }
+}
+
+///|
+test "値と参照の字句を読む" {
+  let cases : Array[(String, @formula.Expr)] = [
+    ("1.5", Number(1.5)),
+    (".5", Number(0.5)),
+    ("1E3", Number(1000.0)),
+    ("1e-3", Number(0.001)),
+    ("\"a\"\"b\"", Text("a\"b")),
+    ("\"\"", Text("")),
+    ("TRUE", Bool(true)),
+    ("false", Bool(false)),
+    ("#N/A", Error(NA)),
+    ("#DIV/0!", Error(Div0)),
+    ("#REF!", Error(Ref)),
+    ("A1", Cell(None, a(0, 0))),
+    ("$A1", Cell(None, a(0, 0, col_abs=true))),
+    ("A$1", Cell(None, a(0, 0, row_abs=true))),
+    ("$B$3", Cell(None, a(2, 1, row_abs=true, col_abs=true))),
+    ("b3", Cell(None, a(2, 1))),
+    ("XFD1048576", Cell(None, a(1048575, 16383))),
+    ("XFE1", Name("XFE1")),
+    ("A1:B2", Area(None, Cells(a(0, 0), a(1, 1)))),
+    ("A:C", Area(None, Cols(l(0), l(2)))),
+    ("$A:C", Area(None, Cols(l(0, abs=true), l(2)))),
+    ("1:3", Area(None, Rows(l(0), l(2)))),
+    ("$2:$2", Area(None, Rows(l(1, abs=true), l(1, abs=true)))),
+    ("Sheet1!A1", Cell(Some("Sheet1"), a(0, 0))),
+    ("'My Sheet'!A1:B2", Area(Some("My Sheet"), Cells(a(0, 0), a(1, 1)))),
+    ("'It''s'!A1", Cell(Some("It's"), a(0, 0))),
+    ("'シート'!A:C", Area(Some("シート"), Cols(l(0), l(2)))),
+    ("シート!B2", Cell(Some("シート"), a(1, 1))),
+    ("Sheet1!1:2", Area(Some("Sheet1"), Rows(l(0), l(1)))),
+    ("売上", Name("売上")),
+    ("_xlnm._FilterDatabase", Name("_xlnm._FilterDatabase")),
+  ]
+  for c in cases {
+    let (src, want) = c
+    let got = @formula.parse(src) catch {
+      @formula.ParseError(pos~, message~) => fail("\{src}: \{pos} \{message}")
+    }
+    assert_eq(got, want, msg=src)
+  }
+}
+
+///|
+test "先頭の = と空白を許す" {
+  let cases = [
+    ("=1", "1"),
+    ("SUM( A1 , 2 )", "SUM(A1,2)"),
+    (" 1 + 2 ", "1+2"),
+    ("=\n1+\n2", "1+2"),
+  ]
+  for c in cases {
+    assert_eq(@formula.parse(c.0), @formula.parse(c.1), msg=c.0)
+  }
+}
+
+///|
+test "演算子の優先順位と結合" {
+  let one : @formula.Expr = Number(1.0)
+  let two : @formula.Expr = Number(2.0)
+  let three : @formula.Expr = Number(3.0)
+  let cases : Array[(String, @formula.Expr)] = [
+    // 根拠: 演算子の文書の優先順位の表で、否定は ^ より上（-2^2 は (-2)^2）
+    ("-2^2", Binary(Pow, Unary(Neg, two), two)),
+    // 同じ順位は左から（2^3^2 は (2^3)^2）
+    ("2^3^2", Binary(Pow, Binary(Pow, two, three), two)),
+    ("1+2*3", Binary(Add, one, Binary(Mul, two, three))),
+    ("1-2-3", Binary(Sub, Binary(Sub, one, two), three)),
+    ("1+2&3", Binary(Concat, Binary(Add, one, two), three)),
+    ("1&2=\"12\"", Binary(Eq, Binary(Concat, one, two), Text("12"))),
+    ("50%^2", Binary(Pow, Percent(Number(50.0)), two)),
+    ("-A1:B2", Unary(Neg, Area(None, Cells(a(0, 0), a(1, 1))))),
+    ("1<=2", Binary(Le, one, two)),
+    ("1<>2", Binary(Ne, one, two)),
+    ("1>=2", Binary(Ge, one, two)),
+    ("1<2", Binary(Lt, one, two)),
+    ("(1+2)*3", Binary(Mul, Paren(Binary(Add, one, two)), three)),
+    ("--1", Unary(Neg, Unary(Neg, one))),
+    (
+      "A1:OFFSET(A1,1,1)",
+      Binary(
+        Range,
+        Cell(None, a(0, 0)),
+        Call("OFFSET", [Cell(None, a(0, 0)), one, one]),
+      ),
+    ),
+  ]
+  for c in cases {
+    assert_eq(@formula.parse(c.0), c.1, msg=c.0)
+  }
+}
+
+///|
+test "関数の呼び出しと省略した引数" {
+  let cases : Array[(String, @formula.Expr)] = [
+    ("IF(A1,,2)", Call("IF", [Cell(None, a(0, 0)), Missing, Number(2.0)])),
+    ("TODAY()", Call("TODAY", [])),
+    ("F(,)", Call("F", [Missing, Missing])),
+    ("sum(1)", Call("SUM", [Number(1.0)])),
+    (
+      "_xlfn.TEXTJOIN(\",\",TRUE,A1)",
+      Call("TEXTJOIN", [Text(","), Bool(true), Cell(None, a(0, 0))]),
+    ),
+    ("_xlfn.FUTUREFN(1)", Call("_xlfn.FUTUREFN", [Number(1.0)])),
+    (
+      "{1,2;3,4}",
+      ArrayConst([[Number(1.0), Number(2.0)], [Number(3.0), Number(4.0)]]),
+    ),
+    (
+      "{-1,\"a\",TRUE,#N/A}",
+      ArrayConst([[Number(-1.0), Text("a"), Bool(true), Error(NA)]]),
+    ),
+  ]
+  for c in cases {
+    assert_eq(@formula.parse(c.0), c.1, msg=c.0)
+  }
+}
+
+///|
+test "読めない式を断る" {
+  let cases = [
+    "1+", "(1", "SUM(1", "\"abc", "#FOO!", "A1 B1", "(A1,B1)", "{1,A1}", "{1,2;3}",
+    "", "=", "Sheet1!", "'Sheet1'A1", "1..2", "A1:",
+  ]
+  for src in cases {
+    let ok = try {
+      @formula.parse(src) |> ignore
+      true
+    } catch {
+      _ => false
+    }
+    assert_true(!ok, msg=src)
+  }
+}
+
+///|
+test "読めない位置を返す" {
+  let r : Result[@formula.Expr, Error] = Ok(@formula.parse("1+)")) catch {
+    e => Err(e)
+  }
+  match r {
+    Err(@formula.ParseError(pos~, ..)) => assert_eq(pos, 2)
+    _ => fail("ParseError が要る")
+  }
+}

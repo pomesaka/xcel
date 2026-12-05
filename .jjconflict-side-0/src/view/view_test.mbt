@@ -1,0 +1,614 @@
+///|
+/// 書式 1 は日付（m/d/yyyy）、書式 2 は "0.0"、書式 3 は読めない番号（東アジアの組み込み 30）。
+fn book(
+  sheets : Array[(String, Array[(String, @core.Value, Int32)])],
+) -> @core.Workbook {
+  let wb = @core.Workbook::new()
+  wb.styles.cell_formats.push({ num_fmt_id: 14, font_id: 0, fill_id: 0, })
+  wb.styles.cell_formats.push({ num_fmt_id: 164, font_id: 0, fill_id: 0, })
+  wb.styles.cell_formats.push({ num_fmt_id: 30, font_id: 0, fill_id: 0, })
+  wb.styles.set_num_fmt(164, "0.0")
+  for sh in sheets {
+    let (name, cells) = sh
+    let s = @core.Sheet::new(name)
+    for c in cells {
+      let (a1, v, style) = c
+      s
+      .set(@core.CellRef::parse(a1).unwrap(), {
+        value: v,
+        formula: None,
+        style,
+      })
+      .unwrap()
+    }
+    let _ = wb.add_sheet(s)
+  }
+  wb
+}
+
+///|
+fn cref(a1 : String) -> @core.CellRef {
+  @core.CellRef::parse(a1).unwrap()
+}
+
+///|
+test "セルの見え方" {
+  let wb = book([
+    (
+      "S",
+      [
+        ("A1", Number(45292.0), 1),
+        ("A2", Number(45292.75), 1),
+        ("A3", Number(1.25), 2),
+        ("A4", Number(1.5), 3),
+        ("A5", Empty, 2),
+        ("A6", Text("x"), 0),
+      ],
+    ),
+  ])
+  let s = wb.sheet("S").unwrap()
+  // (セル, 表示の文字, 日付, 表示の形式のエラーがあるか)
+  let cases : Array[(String, String?, String?, Bool)] = [
+    ("A1", Some("1/1/2024"), Some("2024-01-01"), false),
+    ("A2", Some("1/1/2024"), Some("2024-01-01T18:00:00"), false),
+    ("A3", Some("1.3"), None, false),
+    ("A4", Some("1.5"), None, true), // 読めない書式は General で出し、エラーを添える
+    ("A5", None, None, false), // 書式だけのセルは出さない
+    ("A6", Some("x"), None, false),
+    ("B1", None, None, false),
+  ]
+  for case in cases {
+    let (a1, text, date, has_err) = case
+    let v = @view.cell_view(wb, s, cref(a1))
+    assert_eq(
+      (
+        a1,
+        v.map(fn(v) { v.text }),
+        v.bind(fn(v) { v.date }),
+        v.bind(fn(v) { v.format_error }) is Some(_),
+      ),
+      (a1, text, date, has_err),
+    )
+  }
+}
+
+///|
+test "表として読む" {
+  let wb = book([
+    (
+      "WBS",
+      [
+        ("A1", Text("タイトル"), 0),
+        ("A3", Text("No"), 0),
+        ("B3", Text("タスク"), 0),
+        ("C3", Text("開始"), 0),
+        ("E3", Text("開始"), 0), // 同じ見出し
+        ("A4", Number(1.0), 0),
+        ("B4", Text("設計"), 0),
+        ("C4", Number(45292.0), 1),
+        ("D4", Bool(true), 0),
+        ("A5", Number(2.0), 0),
+        ("B5", Text("\u{3000}\u{3000}画面"), 0),
+        ("E5", Error(NA), 0),
+        ("D5", Text(""), 0), // 式の結果が空の文字列のセルは入れない
+        ("B6", Empty, 2), // 書式だけの行は出さない
+      ],
+    ),
+  ])
+  let s = wb.sheet("WBS").unwrap()
+  let t = @view.table(wb, s, header={ first: 2, last: 2, }).unwrap()
+  assert_eq(t.columns.map(fn(c) { c.header }), [
+    "No", "タスク", "開始", "(D)", "開始 (E)",
+  ])
+  assert_eq(t.rows, [
+    {
+      row_index: 3,
+      cells: [
+        ("No", FlatNumber(1.0)),
+        ("タスク", FlatText("設計")),
+        ("開始", FlatDate("2024-01-01")),
+        ("(D)", FlatBool(true)),
+      ],
+      levels: [],
+    },
+    {
+      row_index: 4,
+      cells: [
+        ("No", FlatNumber(2.0)),
+        ("タスク", FlatText("\u{3000}\u{3000}画面")),
+        ("開始 (E)", FlatError(NA)),
+      ],
+      levels: [],
+    },
+  ])
+  // 見出しの行を省くと、最初に空でないセルの行（ここではタイトルの行）。
+  assert_eq(@view.table(wb, s).unwrap().header, { first: 0, last: 0, })
+  // 範囲で絞ると、範囲の中の最初の行。
+  let r = @core.Range::parse("A3:B5").unwrap()
+  let t2 = @view.table(wb, s, range=r).unwrap()
+  assert_eq((t2.header.first, t2.columns.length(), t2.rows.length()), (2, 2, 2))
+  assert_eq(@view.table(wb, @core.Sheet::new("empty")), Err(NoHeaderRow))
+  assert_eq(
+    @view.table(wb, s, header={ first: 3, last: 2, }).map(_ => ()),
+    Err(BadHeaderRows({ first: 3, last: 2, })),
+  )
+}
+
+///|
+test "結合した見出し" {
+  let wb = book([
+    (
+      "S",
+      [
+        ("A1", Text("期間"), 0),
+        ("C1", Text("担当"), 0),
+        ("A2", Number(1.0), 0),
+        ("B2", Number(2.0), 0),
+      ],
+    ),
+  ])
+  let s = wb.sheet("S").unwrap()
+  s.add_merge(@core.Range::parse("A1:B1").unwrap()).unwrap()
+  let t = @view.table(wb, s).unwrap()
+  // 横に結合した見出しは 1 つの欄になる。
+  assert_eq(t.columns.map(fn(c) { (c.header, c.from_col, c.to_col) }), [
+    ("期間", 0, 1),
+    ("担当", 2, 2),
+  ])
+}
+
+///|
+fn wbs(rows : Array[(String, @core.Value, @core.Value)]) -> @core.Workbook {
+  let cells = [
+    ("A1", @core.Value::Text("ID"), 0),
+    ("B1", Text("名前"), 0),
+    ("C1", Text("終了"), 0),
+  ]
+  for i, r in rows {
+    let (id, name, fin) = r
+    let n = (i + 2).to_string()
+    if id != "" {
+      cells.push(("A" + n, Text(id), 0))
+    }
+    cells.push(("B" + n, name, 0))
+    cells.push(("C" + n, fin, 1))
+  }
+  book([("WBS", cells)])
+}
+
+///|
+test "キーで行を対応させて比べる" {
+  let a = wbs([
+    ("T1", Text("設計"), Number(45292.0)),
+    ("T2", Text("実装"), Number(45300.0)),
+    ("T3", Text("試験"), Number(45310.0)),
+    ("", Text("メモ"), Empty),
+  ])
+  // T0 を先頭に挿入（下の行がずれる）、T2 の終了を変え、T3 を消す。
+  let b = wbs([
+    ("T0", Text("要件"), Number(45290.0)),
+    ("T1", Text("設計"), Number(45292.0)),
+    ("T2", Text("実装"), Number(45301.0)),
+  ])
+  let d = @view.diff_keyed(a, b, "WBS", "ID").unwrap()
+  assert_eq(d.added.map(fn(r) { (r.key, r.row_index) }), [("T0", 1)])
+  assert_eq(d.removed.map(fn(r) { (r.key, r.row_index) }), [("T3", 3)])
+  assert_eq(
+    d.changed.map(fn(r) {
+      (
+        r.key,
+        r.before_row_index,
+        r.after_row_index,
+        r.columns.map(fn(c) {
+          (
+            c.header,
+            c.before.bind(fn(v) { v.date }),
+            c.after.bind(fn(v) { v.date }),
+          )
+        }),
+      )
+    }),
+    [("T2", 2, 3, [("終了", Some("2024-01-09"), Some("2024-01-10"))])],
+  )
+  assert_eq(d.unkeyed_rows_before, [4])
+  assert_eq(d.unkeyed_rows_after, [])
+  assert_eq(d.duplicate_keys, [])
+}
+
+///|
+test "キーが重なる行と、列の増減" {
+  let a = wbs([("T1", Text("a"), Empty), ("T1", Text("b"), Empty)])
+  let b = book([
+    (
+      "WBS",
+      [
+        ("A1", Text("ID"), 0),
+        ("B1", Text("担当"), 0), // 名前の列の前に挿入
+        ("C1", Text("名前"), 0),
+        ("A2", Text("T1"), 0),
+        ("B2", Text("x"), 0),
+        ("C2", Text("a"), 0),
+        ("A3", Text("T1"), 0),
+        ("C3", Text("c"), 0),
+      ],
+    ),
+  ])
+  let d = @view.diff_keyed(a, b, "WBS", "ID").unwrap()
+  assert_eq(d.added_columns, ["担当"])
+  assert_eq(d.removed_columns, ["終了"])
+  assert_eq(d.duplicate_keys, ["T1"])
+  // 重なるキーは出た順に対応させる。2 つめの行だけ名前が変わった。
+  assert_eq(
+    d.changed.map(fn(r) {
+      (r.before_row_index, r.columns.map(fn(c) { c.header }))
+    }),
+    [(2, ["名前"])],
+  )
+}
+
+///|
+test "比べられない指定" {
+  let a = wbs([])
+  let cases : Array[(String, String, @view.ViewError)] = [
+    ("X", "ID", SheetNotFound("X")),
+    ("WBS", "番号", KeyNotFound("番号", "a")),
+  ]
+  for case in cases {
+    let (sheet, key, want) = case
+    assert_eq(@view.diff_keyed(a, a, sheet, key).map(fn(_) { () }), Err(want))
+  }
+}
+
+///|
+test "位置で比べる" {
+  let a = book([
+    (
+      "S",
+      [("A1", Number(1.0), 0), ("B2", Text("x"), 0), ("C3", Number(5.0), 0)],
+    ),
+    ("Old", [("A1", Number(1.0), 0)]),
+  ])
+  let b = book([
+    (
+      "s",
+      [
+        ("A1", Number(1.0), 0),
+        ("B2", Text("y"), 0),
+        ("A3", Number(2.0), 0),
+        ("C3", Number(5.0), 2),
+      ],
+    ),
+    ("New", []),
+  ])
+  let d = @view.diff_positional(a, b)
+  assert_eq(d.added_sheets, ["New"])
+  assert_eq(d.removed_sheets, ["Old"])
+  assert_eq(
+    d.cells.map(fn(c) {
+      (
+        c.at.to_a1(),
+        c.before.map(fn(v) { v.text }),
+        c.after.map(fn(v) { v.text }),
+      )
+    }),
+    [
+      ("B2", Some("x"), Some("y")),
+      ("A3", None, Some("2")),
+      ("C3", Some("5"), Some("5.0")), // 表示の形式だけが変わったセルも出す
+    ],
+  )
+}
+
+///|
+test "dump の逃がし方" {
+  let cases = [
+    ("a\tb", "a\\tb"),
+    ("1行\n2行", "1行\\n2行"),
+    ("C:\\x", "C:\\\\x"),
+    ("\r", "\\r"),
+    ("普通", "普通"),
+  ]
+  for case in cases {
+    let (s, want) = case
+    assert_eq(@view.escape_field(s), want)
+  }
+}
+
+///|
+test "dump" {
+  let wb = book([
+    (
+      "B\tS",
+      [("B1", Text("x\ny"), 0), ("A1", Number(45292.0), 1), ("A2", Empty, 2)],
+    ),
+    ("C", [("A1", Number(3.0), 0)]),
+  ])
+  let c = wb.sheet("C").unwrap()
+  c
+  .set(cref("A2"), {
+    value: Number(6.0),
+    formula: Some(@core.Formula::normal("A1*2")),
+    style: 0,
+  })
+  .unwrap()
+  c
+  .set(cref("B1"), {
+    value: Number(1.0),
+    formula: Some({
+      text: "TRANSPOSE(A1:A2)",
+      kind: Array(@core.Range::parse("B1:C1").unwrap()),
+    }),
+    style: 0,
+  })
+  .unwrap()
+  let want =
+    #|B\tS!A1	1/1/2024
+    #|B\tS!B1	x\ny
+    #|C!A1	3
+    #|C!B1	1	{=TRANSPOSE(A1:A2)}
+    #|C!A2	6	=A1*2
+    #|
+  assert_eq(@view.dump(wb), want)
+  // 同じブックなら同じ文字。
+  assert_eq(@view.dump(wb), @view.dump(wb))
+}
+
+///|
+fn merged(wb : @core.Workbook, sheet : String, ranges : Array[String]) -> Unit {
+  let s = wb.sheet(sheet).unwrap()
+  for r in ranges {
+    s.add_merge(@core.Range::parse(r).unwrap()).unwrap()
+  }
+}
+
+///|
+test "見出しを複数の段で読む" {
+  let wb = book([
+    (
+      "S",
+      [
+        ("A1", Text("期間"), 0), // A1:C1 に結合
+        ("A2", Text("x"), 0),
+        ("B2", Text("y"), 0),
+        ("C2", Text("z"), 0),
+        ("D1", Text("No"), 0), // D1:D2 に縦の結合
+        ("E2", Text("子"), 0), // 上の段が空
+        // F は全段が空
+        ("G1", Text("期間"), 0),
+        ("G2", Text("x"), 0), // 「期間/x」の 2 回目
+        ("A3", Number(1.0), 0),
+      ],
+    ),
+  ])
+  merged(wb, "S", ["A1:C1", "D1:D2"])
+  let s = wb.sheet("S").unwrap()
+  let t = @view.table(wb, s, header={ first: 0, last: 1, }).unwrap()
+  assert_eq(t.columns.map(c => c.header), [
+    "期間/x", "期間/y", "期間/z", "No", "子", "(F)", "期間/x (G)",
+  ])
+  // 3 段。縦の結合は 1 回だけ数える。
+  let wb3 = book([
+    (
+      "S",
+      [
+        ("A1", Text("a"), 0),
+        ("A2", Text("b"), 0),
+        ("A3", Text("c"), 0),
+        ("B1", Text("d"), 0),
+        ("A4", Number(1.0), 0),
+      ],
+    ),
+  ])
+  merged(wb3, "S", ["B1:B3"])
+  let t3 = @view.table(wb3, wb3.sheet("S").unwrap(), header={
+    first: 0,
+    last: 2,
+  }).unwrap()
+  assert_eq(t3.columns.map(c => c.header), ["a/b/c", "d"])
+  assert_eq(t3.rows.map(r => r.row_index), [3])
+}
+
+///|
+test "階層の欄" {
+  // B1:E1 に結合した「タスク」。どの列に名前があるかが階層を表す。
+  let wb = book([
+    (
+      "S",
+      [
+        ("A1", Text("ID"), 0),
+        ("B1", Text("タスク"), 0),
+        ("F1", Text("担当"), 0),
+        ("A2", Text("1"), 0),
+        ("B2", Text("設計"), 0),
+        ("A3", Text("2"), 0),
+        ("E3", Text("詳細"), 0), // 右端
+        ("A4", Text("3"), 0),
+        ("C4", Text("画面"), 0),
+        ("D4", Text("メモ"), 0), // 2 つあれば左を取る
+        ("A5", Text("4"), 0),
+        ("F5", Text("pm"), 0), // 欄の全列が空
+        ("A6", Text("5"), 0),
+        ("C6", Text(""), 0), // 空の文字列は値に数えない
+        ("D6", Text("試験"), 0),
+      ],
+    ),
+  ])
+  merged(wb, "S", ["B1:E1"])
+  let t = @view.table(wb, wb.sheet("S").unwrap()).unwrap()
+  assert_eq(t.columns.map(c => (c.header, c.from_col, c.to_col)), [
+    ("ID", 0, 0),
+    ("タスク", 1, 4),
+    ("担当", 5, 5),
+  ])
+  // (ID, タスクの値, levels)
+  let got = t.rows.map(r => {
+    let task = r.cells.search_by(c => c.0 == "タスク").map(i => r.cells[i].1)
+    (r.cells[0].1, task, r.levels)
+  })
+  assert_eq(got, [
+    (FlatText("1"), Some(FlatText("設計")), [("タスク", 0)]),
+    (FlatText("2"), Some(FlatText("詳細")), [("タスク", 3)]),
+    (FlatText("3"), Some(FlatText("画面")), [("タスク", 1)]),
+    (FlatText("4"), None, []),
+    (FlatText("5"), Some(FlatText("試験")), [("タスク", 2)]),
+  ])
+  // 上の段だけの横の結合では欄にしない。
+  let wb2 = book([
+    (
+      "S",
+      [
+        ("A1", Text("親"), 0),
+        ("A2", Text("x"), 0),
+        ("B2", Text("y"), 0),
+        ("A3", Number(1.0), 0),
+      ],
+    ),
+  ])
+  merged(wb2, "S", ["A1:B1"])
+  let t2 = @view.table(wb2, wb2.sheet("S").unwrap(), header={
+    first: 0,
+    last: 1,
+  }).unwrap()
+  assert_eq(t2.columns.map(c => (c.header, c.from_col, c.to_col)), [
+    ("親/x", 0, 0),
+    ("親/y", 1, 1),
+  ])
+  assert_eq(t2.rows[0].levels, [])
+}
+
+///|
+fn tree(rows : Array[(String, Int32, String)]) -> @core.Workbook {
+  let cells = [("A1", @core.Value::Text("ID"), 0), ("B1", Text("タスク"), 0)]
+  for i, r in rows {
+    let (id, level, name) = r
+    let n = (i + 2).to_string()
+    cells.push(("A" + n, Text(id), 0))
+    cells.push((@core.col_to_letters(1 + level) + n, Text(name), 0))
+  }
+  let wb = book([("S", cells)])
+  merged(wb, "S", ["B1:D1"])
+  wb
+}
+
+///|
+test "階層の欄の差分" {
+  let a = tree([("T1", 0, "設計"), ("T2", 1, "画面"), ("T3", 1, "帳票")])
+  let b = tree([("T1", 0, "設計"), ("T2", 2, "画面"), ("T3", 2, "帳票2")])
+  let d = @view.diff_keyed(a, b, "S", "ID").unwrap()
+  assert_eq(
+    d.changed.map(r => {
+      (
+        r.key,
+        r.columns.map(c => {
+          (
+            c.header,
+            c.before.map(v => v.text),
+            c.after.map(v => v.text),
+            c.before_level,
+            c.after_level,
+          )
+        }),
+      )
+    }),
+    [
+      // 値は同じで level だけが変わった行も出す
+      ("T2", [("タスク", Some("画面"), Some("画面"), Some(1), Some(2))]),
+      ("T3", [("タスク", Some("帳票"), Some("帳票2"), Some(1), Some(2))]),
+    ],
+  )
+  // 1 列の欄は level を持たない
+  let c = tree([("T1", 0, "設計")])
+  let c2 = book([
+    (
+      "S",
+      [
+        ("A1", Text("ID"), 0),
+        ("B1", Text("名前"), 0),
+        ("A2", Text("T1"), 0),
+        ("B2", Text("a"), 0),
+      ],
+    ),
+  ])
+  let c3 = book([
+    (
+      "S",
+      [
+        ("A1", Text("ID"), 0),
+        ("B1", Text("名前"), 0),
+        ("A2", Text("T1"), 0),
+        ("B2", Text("b"), 0),
+      ],
+    ),
+  ])
+  let d2 = @view.diff_keyed(c2, c3, "S", "ID").unwrap()
+  assert_eq(d2.changed[0].columns.map(c => (c.before_level, c.after_level)), [
+    (None, None),
+  ])
+  assert_eq(@view.diff_keyed(c, c, "S", "ID").unwrap().changed, [])
+  // added と removed の行も levels を持つ
+  let d3 = @view.diff_keyed(tree([]), c, "S", "ID").unwrap()
+  assert_eq(d3.added.map(r => r.levels), [[("タスク", 0)]])
+}
+
+///|
+test "式の接頭辞を外す" {
+  let cases = [
+    ("_xlfn.XLOOKUP(A1,B:B,C:C)", "XLOOKUP(A1,B:B,C:C)"),
+    ("_xlfn._xlws.SORT(A1:A3)", "SORT(A1:A3)"),
+    ("_xlfn.LET(_xlpm.x,1,_xlpm.x+1)", "LET(x,1,x+1)"),
+    ("\"_xlfn.X\"&A1", "\"_xlfn.X\"&A1"),
+    ("'_xlfn.S'!A1", "'_xlfn.S'!A1"),
+    ("'it''s _xlfn.'!A1+_xlfn.DAYS(1,2)", "'it''s _xlfn.'!A1+DAYS(1,2)"),
+    ("\"a\"\"_xlfn.\"&_xlfn.CONCAT(A1)", "\"a\"\"_xlfn.\"&CONCAT(A1)"),
+    ("SUM(A1:A3)", "SUM(A1:A3)"),
+  ]
+  for case in cases {
+    let (f, want) = case
+    assert_eq(@view.display_formula(f), want)
+  }
+  // cell_view も外す。配列数式でも同じ。
+  let wb = book([("S", [])])
+  let s = wb.sheet("S").unwrap()
+  s
+  .set(cref("A1"), {
+    value: Number(1.0),
+    formula: Some({
+      text: "_xlfn._xlws.SORT(B1:B2)",
+      kind: Array(@core.Range::parse("A1:A2").unwrap()),
+    }),
+    style: 0,
+  })
+  .unwrap()
+  assert_eq(
+    @view.cell_view(wb, s, cref("A1")).bind(v => v.formula).map(f => f.text),
+    Some("SORT(B1:B2)"),
+  )
+  // 元のセルの式は変えない
+  assert_eq(
+    s.get(cref("A1")).bind(c => c.formula).map(f => f.text),
+    Some("_xlfn._xlws.SORT(B1:B2)"),
+  )
+}
+
+///|
+test "同じブックの差分は空" {
+  let wb = book([
+    (
+      "S",
+      [
+        ("A1", Text("ID"), 0),
+        ("B1", Text("v"), 0),
+        ("A2", Text("k"), 0),
+        ("B2", Number(45292.0), 1),
+        ("A3", Text("k"), 0), // 重複のキー
+        ("B3", Error(NA), 0),
+        ("B4", Text(""), 0), // 空のキー
+        ("B5", Text("x"), 0),
+      ],
+    ),
+  ])
+  let d = @view.diff_keyed(wb, wb, "S", "ID").unwrap()
+  assert_eq((d.added, d.removed, d.changed), ([], [], []))
+  let p = @view.diff_positional(wb, wb)
+  assert_eq((p.added_sheets, p.removed_sheets, p.cells), ([], [], []))
+}

@@ -1,0 +1,86 @@
+///|
+/// 式の中のセルの位置。row と col は 0 から数え、`$` の付いた方を abs で持つ。
+/// 共有の式をずらすとき、abs でない方だけが動く。
+#derive(Eq, Debug)
+pub(all) struct CellAddr {
+  row : Int32
+  col : Int32
+  row_abs : Bool
+  col_abs : Bool
+}
+
+///|
+pub fn CellAddr::to_cell_ref(self : CellAddr) -> @core.CellRef {
+  { row: self.row, col: self.col, }
+}
+
+///|
+/// 列だけか行だけの範囲の端。`$C` は index=2、abs=true。`3` は index=2、abs=false。
+#derive(Eq, Debug)
+pub(all) struct LineRef {
+  index : Int32
+  abs : Bool
+}
+
+///|
+/// 範囲。`A1:B2` はセルの端、`A:C` は列の端、`1:3` は行の端を持つ。
+/// 列の端と行の端は、セルの端と組まない（Excel にその書き方は無い）。
+#derive(Eq, Debug)
+pub(all) enum AreaRef {
+  Cells(CellAddr, CellAddr)
+  Cols(LineRef, LineRef)
+  Rows(LineRef, LineRef)
+}
+
+///|
+#derive(Eq, Debug)
+pub(all) enum UnaryOp {
+  Neg
+  Plus
+}
+
+///|
+/// 2 項の演算子。Range は `:` で、両側の参照を囲む範囲を作る。
+#derive(Eq, Debug)
+pub(all) enum BinaryOp {
+  Range
+  Pow
+  Mul
+  Div
+  Add
+  Sub
+  Concat
+  Eq
+  Ne
+  Lt
+  Le
+  Gt
+  Ge
+}
+
+///|
+/// 数式の構文木。sheet が None の参照は、式のあるシートを指す。
+/// Paren は書かれた括弧をそのまま持ち、文字列に戻したときに元の綴りに近づける。
+#derive(Eq, Debug)
+pub(all) enum Expr {
+  Number(Double)
+  Text(String)
+  Bool(Bool)
+  Error(@core.ErrorValue)
+  /// `A1`、`Sheet1!$B$2`
+  Cell(String?, CellAddr)
+  /// `A1:B2`、`A:C`、`1:3`
+  Area(String?, AreaRef)
+  /// 定義された名前
+  Name(String)
+  Unary(UnaryOp, Expr)
+  Percent(Expr)
+  Binary(BinaryOp, Expr, Expr)
+  /// 関数の名前は大文字で持ち、xlsx の `_xlfn.` の接頭辞は外す
+  Call(String, Array[Expr])
+  /// `{1,2;3,4}`。行の並びで、どの行も同じ長さ。要素は数値、文字列、真偽値、エラー値（Empty は入らない）
+  ArrayConst(Array[Array[@core.Value]])
+  Paren(Expr)
+  /// 関数の省略した引数（`IF(A1,,2)` の 2 番目）。構文解析は関数の引数にだけ置く
+  Missing
+}

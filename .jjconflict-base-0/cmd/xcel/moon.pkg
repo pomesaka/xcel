@@ -1,0 +1,19 @@
+import {
+  "moonbitlang/core/async/fs",
+  "moonbitlang/core/async/process",
+  "moonbitlang/core/env",
+  "moonbitlang/core/string",
+  "pomesaka/xcel/src/calc",
+  "pomesaka/xcel/src/core",
+  "pomesaka/xcel/src/view",
+  "pomesaka/xcel/src/xlsx",
+}
+
+supported_targets = "-all+native"
+
+pkgtype(kind: "executable")
+
+import {
+  "moonbitlang/core/json",
+  "pomesaka/xcel/src/testbook",
+} for "wbtest"

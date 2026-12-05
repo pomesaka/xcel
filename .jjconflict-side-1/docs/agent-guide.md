@@ -1,0 +1,71 @@
+# エージェント向けの使い方
+
+エージェントはこの文書だけを読んで xcel を使う。CLI のコマンドと出力の形の仕様書を兼ねるので、コマンドを変えたら同じ変更でここを直す。
+
+まだ実装していないコマンドには「未実装」と書く。
+
+## 決まり
+
+- 出力は JSON（`dump`だけはテキスト）。エラーは終了コード 1 と、標準エラーに `{"error": "…"}`
+- 余った引数と知らないフラグは断る。知らないフラグは、値を付けても付けなくても`unknown flag --x`。値の要るフラグの後に`--`で始まる引数が来たら、値の欠けとして断る
+- セルの位置は A1 形式。シートは`--sheet`に名前で渡す。省くと最初のシート
+- 行の番号（`--header-rows`、`--header-row`、出力の`row`）は Excel と同じ 1 から数える
+- 空のセルは出さない
+- 日付の表示の形式が付いたセルは、`value`（シリアル値）に加えて`date`（`yyyy-mm-dd`、時刻があれば`yyyy-mm-ddThh:mm:ss`）を出す
+- `text`は、表示の形式を当てた文字。Excel の画面に出る文字と同じになることを目指す
+- 式（`formula`、`dump`の式の欄）は Excel の画面と同じ綴りで出す。ファイルの式に付く`_xlfn.` `_xlws.` `_xlpm.`の接頭辞は外す（文字列の定数`"…"`と引用したシート名`'…'`の中は外さない）。`resave`はファイルの式を元の文字のまま書く
+- 式を評価するコマンド（`cf`、`validations`）は、ブックを計算し直してから評価する。`TODAY()`は`--today yyyy-mm-dd`で固定でき、省くと手元の時刻帯の今日
+
+## 読む
+
+| コマンド | 返すもの |
+|---|---|
+| `xcel sheets <book>` | シートの一覧の配列。`name`、`index`（0 から）、`used_range`（値か書式を持つセルを含む最小の範囲。無ければ`null`）、`kind`（`worksheet` `chart` `dialog` `macro`。知らない種類は関係の種類の名前）、`visibility`（`visible` `hidden` `very_hidden`）、固定があれば`freeze`（`{"rows": 1, "cols": 2}`）。`worksheet`でないシートはセルを読まず、空のシートとして返す |
+| `xcel read <book> [--sheet S] [--range A1:Z99] [--with-empty-formulas]` | `{"sheet": 名前, "cells": [...], "merged": ["A6:C6", ...]}`。`cells`は値か式を持つセルを行の順に並べ、書式だけのセルは出さない。式の結果が空の文字列のセルも、既定では出さない（補助の列の式が中身を埋もれさせるため）。`--with-empty-formulas`で出す。各セルは`ref`、`value`、`type`（`number` `text` `bool` `error`、式だけで値が無ければ`empty`で`value`は`null`）、`text`、日付なら`date`、式があれば`formula`（先頭の`=`は付けない。共有の式も各セルの式に展開する）。配列数式は、範囲の左上のセルが`formula`と`array`（範囲）を持つ。エラー値の`value`は`#N/A`などの文字。`merged`は範囲に掛かる結合 |
+| `xcel table <book> [--sheet S] [--header-rows N\|N:M] [--range …]` | シートを見出し付きの表として読む。下の「表の読み方」を見る |
+| `xcel cf <book> [--sheet S] [--range …] [--header-row N] [--today yyyy-mm-dd]` | 条件付き書式を評価した塗り。`{"sheet", "header_row", "bars": [...], "failures": [...]}`。`bars`は、行ごとに同じ塗りが続くセルを1つにまとめた棒（`{"row": 5, "from": "M5", "to": "T5", "from_header": "2027-02-22", "to_header": "2027-02-26", "fill": "#4472C4"}`）。`fill`は`#RRGGBB`で、テーマの色はブックの theme1.xml の色で引く。`from_header`と`to_header`は、`--header-row`の行のその列の値（日付なら`yyyy-mm-dd`、結合の中なら結合の左上の値、空なら`null`）。`--header-row`を省くと、範囲の列でシートの上から最初に値のある行。ガントは日付の行を`--header-row`で指す。範囲を省くとシートの使っている範囲。棒にするのは条件付き書式の塗りだけで、セルにもともと付いた塗りは含めない。`failures`は評価できなかった規則（`priority`、最初のセル`ref`、`reason`）。そこの規則の塗りは`bars`に入っていない。タスクの期間は`table`で日付の列から読み、`cf`は棒と日付の列が合っているかを確かめるのに使う |
+| `xcel validations <book> [--sheet S] [--today yyyy-mm-dd]` | 入力規則。`{"sheet", "rules": [...]}`。各規則は`ranges`、`type`（`any` `list` `whole` `decimal` `date` `time` `text_length` `custom`）、`allow_blank`、あれば`prompt`と`error`（`title`、`text`）。`list`は`source`（書かれた式）と`choices`（選択肢の値。別のシートの範囲や名前は展開する。空のセルは入れない）。比べる種類は`operator`と`formulas`。`custom`は`formula`。選択肢を展開できなければ`choices`の代わりに`choices_error`（理由） |
+
+### 表の読み方
+
+`table`は`{"sheet", "header_rows": [3, 4], "columns": [...], "rows": [...]}`を返す。
+
+- `rows`の各行は`{"row": 5, "cells": {"タスク": "…", "予定/開始": "2027-02-22"}, "levels": {"タスク": 2}}`。値は jq で扱いやすいよう平らにする。日付のセルは`yyyy-mm-dd`の文字、エラーは`#N/A`などの文字、ほかは数値、文字、真偽値。空のセルと、式の結果が空の文字列のセルは入れない。すべて空の行は出さない
+- 見出しの段は`--header-rows`で渡す。`3`なら1段、`3:4`なら3行目から4行目の2段。省くと、範囲の中で最初に値のある行を1段の見出しにする。見出しより上のタイトルの行は、`--header-rows`で飛ばす
+- 見出しの文字（`cells`のキー）は、上の段から順に各段の文字を`/`でつないだもの（「親/子」）。結合の中のセルは結合の左上の文字を使い、縦に結合して同じ結合が続く段は1回だけ数え、空の段は飛ばす。日付の見出しは`yyyy-mm-dd`
+- 見出しがどの段も空の列は、列の綴りを括弧に入れた`(F)`。同じ見出しが2回目以降に出たら、列の綴りを足す（`開始 (G)`）
+- 見出しの最下段のセルが横に結合されていれば、結合の幅の列を1つの欄にする。`columns`のその欄は`{"header", "col": "B", "to_col": "E"}`。WBS で階層を表す列（どの列に名前があるかが階層）がこれに当たる。行の値は、欄の列を左から見て最初に値のある列から取り、その列の欄の中での位置（0 から）を`levels`に入れる。`levels`は複数の列にまたがる欄だけに出す。文字の先頭の空白は削らない
+- `--range`を省くと、シートの使っている範囲。省いたときは、見出しの結合が使っている範囲の右へはみ出しても、欄を結合の幅まで取る
+
+## 比べる
+
+| コマンド | 返すもの |
+|---|---|
+| `xcel diff <a> <b> --key 見出し [--sheet S] [--header-rows N\|N:M]` | キーの欄の値で行を対応させた差分。版の上がった WBS はこれで読む。下の「キーで比べた差分」を見る |
+| `xcel diff <a> <b>` | キーの無い比べ方。`{"added_sheets", "removed_sheets", "cells": [{"sheet", "ref", "before", "after"}]}`。シートは名前で対応させ（大文字と小文字は区別しない）、同じ位置のセルを比べる。表示の形式だけが変わったセルも出す。`--sheet`と`--header-rows`は`--key`と一緒にだけ使える |
+| `xcel dump <book>` | ブック全体を、1セル1行のテキストで出す（`シート名!A1<TAB>表示の文字<TAB>=式`）。式の無いセルは3つめの欄を持たない。配列数式は`{=式}`。欄の中の`\` タブ 改行 復帰は`\\` `\t` `\n` `\r`に逃がす。値も式も無いセルは出さないが、式の結果が空の文字列のセルは出す。出力は決定的で、jj や Git の差分で読むのに使う |
+
+### キーで比べた差分
+
+`{"sheet", "key", "added", "removed", "changed", "added_columns", "removed_columns", "unkeyed_rows_before", "unkeyed_rows_after", "duplicate_keys"}`を返す。見出しと欄の決め方は`table`と同じで、`--key`には`table`の見出しの文字（2段なら「親/子」）を渡す。シートを省くと`a`の最初のシートで、`b`では同じ名前のシートを比べる。
+
+- 列は見出しの文字で対応させ、行はキーの値で対応させる。列や行の挿入で位置がずれても、ずれただけの列と行は出ない
+- `added`と`removed`は片方にしか無い行（`{"key", "row", "cells": {見出し: before/after の形}, "levels"}`）。`added`は`b`の行の順、`removed`と`changed`は`a`の行の順
+- `changed`は`{"key", "before_row", "after_row", "columns": [{"header", "before", "after"}]}`。複数の列にまたがる欄は`before_level`と`after_level`も持ち、値が同じで level だけ変わった（階層を付け替えた）欄も出す
+- `added_columns`と`removed_columns`は片方にしか無い見出し。その欄のセルは行の差分に入れない
+- `unkeyed_rows_before`と`unkeyed_rows_after`は、キーが空なのにほかの欄に値がある行の番号。対応させられないので差分に入れない
+- `duplicate_keys`は、同じブックの中で2回以上出たキー。出た順に対応させるので、行が入れ替わると違う行どうしを比べうる
+
+`before`と`after`は、`value`、`text`、式があれば`formula`（配列数式なら`array`も）、日付なら`date`、表示の形式が読めなければ`text_error`を持つ。片方に無ければ`null`。
+
+`read`の細部:
+
+- 表示の形式が読めないセルは、`text`の代わりに`text_error`（理由）を返す
+- 共有の式の展開に失敗したセルは、`formula`の代わりに`shared_from`（式を持つ基準のセル）を返す
+- `text`の曜日と月の名前は英語（`ddd`は`Mon`）で出す
+
+## 保存し直す
+
+| コマンド | すること |
+|---|---|
+| `xcel resave <in> <out>` | 読んで何も変えずに書く。往復で壊れないかを確かめるのに使う。ブックを開いて解釈した後、元の部品をそのまま写すので、元とバイト単位で同じファイルを書く。`{"in": バイト数, "out": バイト数, "same": true}`を返す |

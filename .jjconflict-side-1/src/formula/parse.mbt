@@ -1,0 +1,680 @@
+///|
+/// 数式を読めなかったときのエラー。pos は文字の位置（0 から）。
+#derive(Eq, Debug)
+pub(all) suberror ParseError {
+  ParseError(pos~ : Int32, message~ : String)
+}
+
+///|
+/// xlsx が `_xlfn.` を付けて保存する関数。Excel 2010 以降に足された関数は、古い版との互換のため
+/// 接頭辞を付けて書かれる。構文木では外して持ち、文字列に戻すときに付け直す。
+let xlfn_functions : Array[String] = [
+  "TEXTJOIN", "CONCAT", "IFS", "IFNA", "SWITCH", "MAXIFS", "MINIFS", "XLOOKUP", "XMATCH",
+  "DAYS", "ISOWEEKNUM", "AGGREGATE", "STDEV.S", "STDEV.P", "VAR.S", "VAR.P",
+]
+
+///|
+priv struct Parser {
+  src : Array[Char]
+  mut pos : Int32
+}
+
+///|
+/// 数式を読む。先頭の `=` はあってもなくてもよい（xlsx の `<f>` には `=` が無い）。
+/// 空白の交差の演算子と、`,` の合併の演算子（括弧の中の `(A1,B1)`）は読まない。
+pub fn parse(formula : String) -> Expr raise ParseError {
+  let p = Parser::{ src: formula.to_array(), pos: 0, }
+  p.skip_ws()
+  if p.peek() == Some('=') {
+    p.pos += 1
+  }
+  let e = p.expr()
+  p.skip_ws()
+  if p.pos < p.src.length() {
+    if p.pos > 0 && is_ws(p.src[p.pos - 1]) {
+      p.fail("空白の交差の演算子は未対応")
+    }
+    p.fail("読めない文字 '\{p.src[p.pos]}'")
+  }
+  e
+}
+
+///|
+fn is_ws(c : Char) -> Bool {
+  c == ' ' || c == '\n' || c == '\r' || c == '\t'
+}
+
+///|
+fn Parser::fail(self : Parser, message : String) -> Unit raise ParseError {
+  raise ParseError(pos=self.pos, message~)
+}
+
+///|
+fn Parser::peek(self : Parser) -> Char? {
+  if self.pos < self.src.length() {
+    Some(self.src[self.pos])
+  } else {
+    None
+  }
+}
+
+///|
+fn Parser::peek_at(self : Parser, i : Int32) -> Char? {
+  if i < self.src.length() {
+    Some(self.src[i])
+  } else {
+    None
+  }
+}
+
+///|
+fn Parser::skip_ws(self : Parser) -> Unit {
+  while self.pos < self.src.length() && is_ws(self.src[self.pos]) {
+    self.pos += 1
+  }
+}
+
+///|
+/// 空白を飛ばし、s が続いていれば読み進めて true。
+fn Parser::eat(self : Parser, s : String) -> Bool {
+  self.skip_ws()
+  let cs = s.to_array()
+  for i, c in cs {
+    if self.peek_at(self.pos + i) != Some(c) {
+      return false
+    }
+  }
+  self.pos += cs.length()
+  true
+}
+
+///|
+fn Parser::expect(self : Parser, s : String) -> Unit raise ParseError {
+  if !self.eat(s) {
+    self.fail("'\{s}' が要る")
+  }
+}
+
+///|
+fn Parser::expr(self : Parser) -> Expr raise ParseError {
+  self.comparison()
+}
+
+///|
+fn Parser::comparison(self : Parser) -> Expr raise ParseError {
+  let mut left = self.concat()
+  while true {
+    // 2 文字の演算子を先に見る
+    let op = if self.eat("<>") {
+      Ne
+    } else if self.eat("<=") {
+      Le
+    } else if self.eat(">=") {
+      Ge
+    } else if self.eat("=") {
+      Eq
+    } else if self.eat("<") {
+      Lt
+    } else if self.eat(">") {
+      Gt
+    } else {
+      break
+    }
+    left = Binary(op, left, self.concat())
+  }
+  left
+}
+
+///|
+fn Parser::concat(self : Parser) -> Expr raise ParseError {
+  let mut left = self.additive()
+  while self.eat("&") {
+    left = Binary(Concat, left, self.additive())
+  }
+  left
+}
+
+///|
+fn Parser::additive(self : Parser) -> Expr raise ParseError {
+  let mut left = self.multiplicative()
+  while true {
+    if self.eat("+") {
+      left = Binary(Add, left, self.multiplicative())
+    } else if self.eat("-") {
+      left = Binary(Sub, left, self.multiplicative())
+    } else {
+      break
+    }
+  }
+  left
+}
+
+///|
+fn Parser::multiplicative(self : Parser) -> Expr raise ParseError {
+  let mut left = self.power()
+  while true {
+    if self.eat("*") {
+      left = Binary(Mul, left, self.power())
+    } else if self.eat("/") {
+      left = Binary(Div, left, self.power())
+    } else {
+      break
+    }
+  }
+  left
+}
+
+///|
+/// `^` は左から結合する（Excel では 2^3^2 は 64）。単項の `-` は `^` より強く、-2^2 は 4。
+fn Parser::power(self : Parser) -> Expr raise ParseError {
+  let mut left = self.unary()
+  while self.eat("^") {
+    left = Binary(Pow, left, self.unary())
+  }
+  left
+}
+
+///|
+fn Parser::unary(self : Parser) -> Expr raise ParseError {
+  if self.eat("-") {
+    Unary(Neg, self.unary())
+  } else if self.eat("+") {
+    Unary(Plus, self.unary())
+  } else {
+    self.postfix()
+  }
+}
+
+///|
+fn Parser::postfix(self : Parser) -> Expr raise ParseError {
+  let mut e = self.range()
+  while self.eat("%") {
+    e = Percent(e)
+  }
+  e
+}
+
+///|
+/// `:` の演算子。`A1:B2` の形はセルどうしを Area にまとめ、それ以外（`A1:OFFSET(…)`）は Binary にする。
+fn Parser::range(self : Parser) -> Expr raise ParseError {
+  let mut left = self.primary()
+  while self.eat(":") {
+    let right = self.primary()
+    left = match (left, right) {
+      (Cell(sheet, a), Cell(None, b)) => Area(sheet, Cells(a, b))
+      _ => Binary(Range, left, right)
+    }
+  }
+  left
+}
+
+///|
+fn Parser::primary(self : Parser) -> Expr raise ParseError {
+  self.skip_ws()
+  match self.peek() {
+    None => {
+      self.fail("式が途中で終わっている")
+      Missing
+    }
+    Some('(') => {
+      self.pos += 1
+      let e = self.expr()
+      self.expect(")")
+      Paren(e)
+    }
+    Some('"') => Text(self.string_lit())
+    Some('#') => Error(self.error_lit())
+    Some('{') => self.array_const()
+    Some('\'') => {
+      let sheet = self.quoted_sheet()
+      self.reference_after_sheet(sheet)
+    }
+    Some(c) if (c >= '0' && c <= '9') || c == '.' =>
+      match self.try_row_area(None) {
+        Some(e) => e
+        None => Number(self.number_lit())
+      }
+    Some('$') if self.try_row_area(None) is Some(e) => e
+    Some(c) if is_word_char(c) => self.word()
+    Some(c) => {
+      self.fail("読めない文字 '\{c}'")
+      Missing
+    }
+  }
+}
+
+///|
+fn is_word_char(c : Char) -> Bool {
+  (c >= 'A' && c <= 'Z') ||
+  (c >= 'a' && c <= 'z') ||
+  (c >= '0' && c <= '9') ||
+  c == '_' ||
+  c == '.' ||
+  c == '$' ||
+  c == '\\' ||
+  c.to_int() >= 0x80
+}
+
+///|
+fn Parser::read_word(self : Parser) -> String {
+  let start = self.pos
+  while self.pos < self.src.length() && is_word_char(self.src[self.pos]) {
+    self.pos += 1
+  }
+  String::from_array(self.src[start:self.pos])
+}
+
+///|
+fn Parser::string_lit(self : Parser) -> String raise ParseError {
+  self.pos += 1
+  let buf = StringBuilder()
+  while true {
+    match self.peek() {
+      None => {
+        self.fail("文字列が閉じていない")
+        break
+      }
+      Some('"') =>
+        if self.peek_at(self.pos + 1) == Some('"') {
+          buf.write_char('"')
+          self.pos += 2
+        } else {
+          self.pos += 1
+          break
+        }
+      Some(c) => {
+        buf.write_char(c)
+        self.pos += 1
+      }
+    }
+  }
+  buf.to_string()
+}
+
+///|
+let error_spellings : Array[@core.ErrorValue] = [
+  Null,
+  Div0,
+  Value,
+  Ref,
+  Name,
+  Num,
+  NA,
+]
+
+///|
+fn Parser::error_lit(self : Parser) -> @core.ErrorValue raise ParseError {
+  for e in error_spellings {
+    let s = e.to_excel()
+    let cs = s.to_array()
+    let mut ok = true
+    for i, c in cs {
+      match self.peek_at(self.pos + i) {
+        Some(d) if upper(d) == c => ()
+        _ => {
+          ok = false
+          break
+        }
+      }
+    }
+    if ok {
+      self.pos += cs.length()
+      return e
+    }
+  }
+  self.fail("知らないエラー値")
+  Null
+}
+
+///|
+fn upper(c : Char) -> Char {
+  if c >= 'a' && c <= 'z' {
+    Int32::unsafe_to_char(c.to_int() - 32)
+  } else {
+    c
+  }
+}
+
+///|
+fn Parser::number_lit(self : Parser) -> Double raise ParseError {
+  let start = self.pos
+  while self.peek() is Some(c) && ((c >= '0' && c <= '9') || c == '.') {
+    self.pos += 1
+  }
+  if self.peek() is Some('e' | 'E') {
+    let save = self.pos
+    self.pos += 1
+    if self.peek() is Some('+' | '-') {
+      self.pos += 1
+    }
+    let digits_start = self.pos
+    while self.peek() is Some(c) && c >= '0' && c <= '9' {
+      self.pos += 1
+    }
+    if self.pos == digits_start {
+      self.pos = save
+    }
+  }
+  let s = String::from_array(self.src[start:self.pos])
+  let dots = s.to_array().filter(fn(c) { c == '.' }).length()
+  if dots > 1 || s == "." {
+    self.pos = start
+    self.fail("数値が読めない")
+  }
+  @string.parse_double(s) catch {
+    _ => {
+      self.pos = start
+      self.fail("数値が読めない")
+      0.0
+    }
+  }
+}
+
+///|
+fn Parser::quoted_sheet(self : Parser) -> String raise ParseError {
+  self.pos += 1
+  let buf = StringBuilder()
+  while true {
+    match self.peek() {
+      None => {
+        self.fail("シート名の引用が閉じていない")
+        break
+      }
+      Some('\'') =>
+        if self.peek_at(self.pos + 1) == Some('\'') {
+          buf.write_char('\'')
+          self.pos += 2
+        } else {
+          self.pos += 1
+          break
+        }
+      Some(c) => {
+        buf.write_char(c)
+        self.pos += 1
+      }
+    }
+  }
+  if self.peek() != Some('!') {
+    self.fail("シート名の後に '!' が要る")
+  }
+  self.pos += 1
+  buf.to_string()
+}
+
+///|
+/// `Sheet1!` の後の参照。`#REF!` も受ける（参照先を消したシートの参照）。
+fn Parser::reference_after_sheet(
+  self : Parser,
+  sheet : String,
+) -> Expr raise ParseError {
+  match self.peek() {
+    Some('#') => Error(self.error_lit())
+    Some(c) if (c >= '0' && c <= '9') || c == '$' => {
+      if self.try_row_area(Some(sheet)) is Some(e) {
+        return e
+      }
+      self.sheet_ref_word(sheet)
+    }
+    _ => self.sheet_ref_word(sheet)
+  }
+}
+
+///|
+fn Parser::sheet_ref_word(
+  self : Parser,
+  sheet : String,
+) -> Expr raise ParseError {
+  let start = self.pos
+  let w = self.read_word()
+  if self.try_col_area(Some(sheet), w) is Some(e) {
+    return e
+  }
+  match parse_cell_addr(w) {
+    Some(a) => Cell(Some(sheet), a)
+    None => {
+      // FIXME: シートで絞った定義された名前（`Sheet1!名前`）を読む
+      self.pos = start
+      self.fail("シート名の後に参照が要る")
+      Missing
+    }
+  }
+}
+
+///|
+/// `1:3`、`$2:$2` の形なら行の範囲として読む。違えば位置を戻して None。
+fn Parser::try_row_area(self : Parser, sheet : String?) -> Expr? {
+  let start = self.pos
+  let a = self.row_part()
+  if a is Some((r1, abs1)) && self.peek() == Some(':') {
+    self.pos += 1
+    if self.row_part() is Some((r2, abs2)) &&
+      !(self.peek() is Some(c) && is_word_char(c)) {
+      return Some(
+        Area(sheet, Rows({ index: r1, abs: abs1, }, { index: r2, abs: abs2, })),
+      )
+    }
+  }
+  self.pos = start
+  None
+}
+
+///|
+fn Parser::row_part(self : Parser) -> (Int32, Bool)? {
+  let abs = self.peek() == Some('$')
+  if abs {
+    self.pos += 1
+  }
+  let start = self.pos
+  while self.peek() is Some(c) && c >= '0' && c <= '9' {
+    self.pos += 1
+  }
+  if self.pos == start {
+    return None
+  }
+  let n = @string.parse_int(String::from_array(self.src[start:self.pos])) catch {
+    _ => return None
+  }
+  if n < 1 || n > @core.MAX_ROWS {
+    None
+  } else {
+    Some((n - 1, abs))
+  }
+}
+
+///|
+/// w が `A`、`$C` の形で、`:` と列の綴りが続けば、列の範囲として読む。違えば位置を戻して None。
+fn Parser::try_col_area(self : Parser, sheet : String?, w : String) -> Expr? {
+  guard parse_col_part(w) is Some((c1, abs1)) else { return None }
+  let save = self.pos
+  if self.peek() != Some(':') {
+    return None
+  }
+  self.pos += 1
+  let w2 = self.read_word()
+  if parse_col_part(w2) is Some((c2, abs2)) && self.peek() != Some('(') {
+    return Some(
+      Area(sheet, Cols({ index: c1, abs: abs1, }, { index: c2, abs: abs2, })),
+    )
+  }
+  self.pos = save
+  None
+}
+
+///|
+fn parse_col_part(w : String) -> (Int32, Bool)? {
+  let abs = w.has_prefix("$")
+  let letters : StringView = if abs { w[1:] } else { w[:] }
+  if letters.length() == 0 || letters.length() > 3 {
+    return None
+  }
+  match @core.letters_to_col(letters.to_upper()) {
+    Some(c) => Some((c, abs))
+    None => None
+  }
+}
+
+///|
+/// `A1`、`$B$2`、`c3` を読む。小文字も受け、Excel と同じく大文字に直して持つ。
+fn parse_cell_addr(w : String) -> CellAddr? {
+  let cs = w.to_array()
+  let mut i = 0
+  let col_abs = cs.get(i) == Some('$')
+  if col_abs {
+    i += 1
+  }
+  let ls = i
+  while i < cs.length() && upper(cs[i]) >= 'A' && upper(cs[i]) <= 'Z' {
+    i += 1
+  }
+  if i == ls || i - ls > 3 {
+    return None
+  }
+  let letters = String::from_array(cs[ls:i]).to_upper()
+  let row_abs = cs.get(i) == Some('$')
+  if row_abs {
+    i += 1
+  }
+  let ds = i
+  while i < cs.length() && cs[i] >= '0' && cs[i] <= '9' {
+    i += 1
+  }
+  if i == ds || i != cs.length() || cs[ds] == '0' {
+    return None
+  }
+  guard @core.letters_to_col(letters) is Some(col) else { return None }
+  let n = @string.parse_int(String::from_array(cs[ds:i])) catch {
+    _ => return None
+  }
+  if n > @core.MAX_ROWS {
+    return None
+  }
+  Some({ row: n - 1, col, row_abs, col_abs, })
+}
+
+///|
+/// 引用の要らない語。関数、真偽値、セル、列の範囲、シート名、定義された名前のどれか。
+fn Parser::word(self : Parser) -> Expr raise ParseError {
+  let start = self.pos
+  let w = self.read_word()
+  if self.peek() == Some('!') {
+    self.pos += 1
+    return self.reference_after_sheet(w)
+  }
+  // 関数の名前と `(` の間に空白は入らない
+  if self.peek() == Some('(') {
+    self.pos += 1
+    return Call(function_name(w), self.args())
+  }
+  let up = w.to_upper()
+  if up == "TRUE" {
+    return Bool(true)
+  }
+  if up == "FALSE" {
+    return Bool(false)
+  }
+  if self.try_col_area(None, w) is Some(e) {
+    return e
+  }
+  if parse_cell_addr(w) is Some(a) {
+    return Cell(None, a)
+  }
+  if w.has_prefix("$") || w.length() == 0 {
+    self.pos = start
+    self.fail("参照が読めない")
+  }
+  Name(w)
+}
+
+///|
+fn function_name(w : String) -> String {
+  let up = w.to_upper()
+  for prefix in ["_XLFN._XLWS.", "_XLFN.", "_XLWS."] {
+    if up.strip_prefix(prefix) is Some(rest) &&
+      xlfn_functions.contains(rest.to_owned()) {
+      return rest.to_owned()
+    }
+  }
+  if up.has_prefix("_XL") {
+    // 知らない接頭辞付きの関数は、書かれた綴りのまま持って書き戻す
+    w
+  } else {
+    up
+  }
+}
+
+///|
+fn Parser::args(self : Parser) -> Array[Expr] raise ParseError {
+  let args : Array[Expr] = []
+  if self.eat(")") {
+    return args
+  }
+  while true {
+    self.skip_ws()
+    let arg = if self.peek() is Some(',' | ')') { Missing } else { self.expr() }
+    args.push(arg)
+    if self.eat(",") {
+      continue
+    }
+    self.expect(")")
+    break
+  }
+  args
+}
+
+///|
+fn Parser::array_const(self : Parser) -> Expr raise ParseError {
+  self.pos += 1
+  let rows : Array[Array[@core.Value]] = []
+  let row : Array[@core.Value] = []
+  while true {
+    row.push(self.array_item())
+    if self.eat(",") {
+      continue
+    }
+    if self.eat(";") {
+      rows.push(row.copy())
+      row.clear()
+      continue
+    }
+    self.expect("}")
+    rows.push(row.copy())
+    break
+  }
+  let width = rows[0].length()
+  if rows.iter().any(r => r.length() != width) {
+    self.fail("配列の定数の行の長さが揃っていない")
+  }
+  ArrayConst(rows)
+}
+
+///|
+fn Parser::array_item(self : Parser) -> @core.Value raise ParseError {
+  self.skip_ws()
+  match self.peek() {
+    Some('"') => Text(self.string_lit())
+    Some('#') => Error(self.error_lit())
+    Some('-') => {
+      self.pos += 1
+      Number(-self.number_lit())
+    }
+    Some('+') => {
+      self.pos += 1
+      Number(self.number_lit())
+    }
+    Some(c) if (c >= '0' && c <= '9') || c == '.' => Number(self.number_lit())
+    _ => {
+      let start = self.pos
+      match self.read_word().to_upper() {
+        "TRUE" => Bool(true)
+        "FALSE" => Bool(false)
+        _ => {
+          self.pos = start
+          self.fail(
+            "配列の定数に書けるのは数値、文字列、真偽値、エラー値だけ",
+          )
+          Empty
+        }
+      }
+    }
+  }
+}

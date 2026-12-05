@@ -1,0 +1,667 @@
+///|
+/// 共有の式（`<f t="shared" si="…">`）の1つの組。基準のセルが式の文字を持ち、ほかのセルは si だけを持つ。
+/// ほかのセルの式は、基準の式を、基準のセルからそのセルまでずらして作る（展開は src/formula の関数でする）。
+#derive(Eq, Debug)
+pub(all) struct SharedFormula {
+  si : Int32
+  /// 式の文字を持つセル
+  anchor : @core.CellRef
+  /// `ref` 属性。組が掛かる範囲
+  range : @core.Range?
+  /// `=` を付けない、基準のセルの式
+  formula : String
+}
+
+///|
+/// 1枚のシートの共有の式。セルから組の番号を引く。
+priv struct SharedFormulas {
+  groups : Map[Int32, SharedFormula]
+  members : Map[@core.CellRef, Int32]
+}
+
+///|
+/// 読んでいるセル。`<c>` の開始で作り、`</c>` でシートに置く。
+priv struct CellState {
+  at : @core.CellRef
+  style : Int32
+  kind : String
+  value : StringBuilder
+  /// `<f>` があれば、その属性と中身
+  mut formula : RawFormula?
+  /// `<c>` の中で開いている要素の局所名（`v`、`f`、`is`、`r`、`t`、`rPh` …）
+  path : Array[StringView]
+}
+
+///|
+/// `<f>` の `t`。
+priv enum FormulaType {
+  Normal
+  Shared
+  ArrayFormula
+  DataTable
+}
+
+///|
+/// 読んでいる `<f>`。
+priv struct RawFormula {
+  kind : FormulaType
+  si : Int32?
+  ref_ : String?
+  text : StringBuilder
+}
+
+///|
+/// シートの部品を読む。sheetData は引き出し型で読み、ほかの子（cols、mergeCells など）は木にして読む。
+/// 10MB ほどのシートで、セルごとに木を作らないため。
+fn read_sheet(
+  archive : @zip.Archive,
+  part : String,
+  sheet : @core.Sheet,
+  strings : Array[String],
+  date_system : @core.DateSystem,
+) -> SharedFormulas raise XlsxError {
+  guard part_bytes(archive, part) is Some(bytes) else {
+    raise fail(part, "part not found")
+  }
+  let (_, src) = @xml.decode_utf8(bytes) catch { e => raise fail(part, "\{e}") }
+  let shared : SharedFormulas = { groups: {}, members: {}, }
+  let r = @xml.Reader(src)
+  let mut row = -1
+  let mut col = -1
+  let mut cell : CellState? = None
+  // sheetData の外の子を木にするときの始まり
+  let mut subtree_start = -1
+  while true {
+    let ev = r.next() catch { e => raise fail(part, "\{e}") }
+    guard ev is Some(ev) else { break }
+    let depth = r.depth()
+    if subtree_start >= 0 {
+      if ev is EndTag(_) && depth == 1 {
+        apply_subtree(part, sheet, src, subtree_start, r.event_end())
+        subtree_start = -1
+      }
+      continue
+    }
+    match ev {
+      // 根の worksheet
+      StartTag(tag) if parent_depth(tag, depth) == 0 => ()
+      // worksheet の直下の子
+      StartTag(tag) if parent_depth(tag, depth) == 1 =>
+        if local_name(tag.name) == "sheetData" {
+          ()
+        } else if tag.self_closing {
+          apply_subtree(part, sheet, src, r.event_start(), r.event_end())
+        } else {
+          subtree_start = r.event_start()
+        }
+      StartTag(tag) => {
+        let name = local_name(tag.name)
+        match cell {
+          Some(c) => if !tag.self_closing { c.path.push(name) }
+          None =>
+            if name == "row" {
+              row = match raw_attr(tag, "r") {
+                Some(v) => parse_index(part, v) - 1
+                None => row + 1
+              }
+              col = -1
+              read_row_info(part, sheet, tag, row)
+            } else if name == "c" {
+              let at = match raw_attr(tag, "r") {
+                Some(v) =>
+                  match @core.CellRef::parse(v) {
+                    Some(a) => a
+                    None => raise fail(part, "bad cell reference \{v}")
+                  }
+                None => { row, col: col + 1, }
+              }
+              col = at.col
+              let c : CellState = {
+                at,
+                style: match raw_attr(tag, "s") {
+                  Some(v) => parse_index(part, v)
+                  None => 0
+                },
+                kind: raw_attr(tag, "t").unwrap_or("n"),
+                value: StringBuilder(),
+                formula: None,
+                path: [],
+              }
+              if tag.self_closing {
+                finish_cell(part, sheet, c, strings, shared, date_system)
+              } else {
+                cell = Some(c)
+              }
+            }
+        }
+        if cell is Some(c) && name == "f" {
+          c.formula = Some({
+            kind: match raw_attr(tag, "t") {
+              None | Some("normal") => Normal
+              Some("shared") => Shared
+              Some("array") => ArrayFormula
+              Some("dataTable") => DataTable
+              Some(other) =>
+                raise fail(
+                  part,
+                  "unknown formula type t=\"\{other}\" at \{c.at.to_a1()}",
+                )
+            },
+            si: match raw_attr(tag, "si") {
+              Some(v) => Some(parse_index(part, v))
+              None => None
+            },
+            ref_: raw_attr(tag, "ref"),
+            text: StringBuilder(),
+          })
+        }
+      }
+      EndTag(name~, ..) =>
+        match cell {
+          Some(c) =>
+            if local_name(name) == "c" && c.path.is_empty() {
+              finish_cell(part, sheet, c, strings, shared, date_system)
+              cell = None
+            } else {
+              c.path.pop() |> ignore
+            }
+          None => ()
+        }
+      Text(raw) | CData(raw) =>
+        if cell is Some(c) {
+          let text = match ev {
+            Text(_) => @xml.unescape_text(raw)
+            _ => raw.to_owned()
+          }
+          // inlineStr の規則（r/t をつなぎ、rPh を除く）は shared_strings.mbt の rich_text と同じ。
+          // セルごとに木を作らないよう、ここは引き出し型で同じ規則を書く。
+          match c.path {
+            ["v"] => c.value.write_string(text)
+            ["f"] => if c.formula is Some(f) { f.text.write_string(text) }
+            ["is", "t"] | ["is", "r", "t"] => c.value.write_string(text)
+            _ => ()
+          }
+        }
+      _ => ()
+    }
+  }
+  expand_shared(part, sheet, shared)
+  shared
+}
+
+///|
+/// 共有の式の、基準でないセルの式を、基準の式をずらして入れる。基準は子より後に書かれていてもよい。
+/// ずらせない式（src/formula が読めない式）のセルは式を None のまま残す。
+/// そのセルは Book::shared_formula で組を引けるので、式が無いセルとは区別できる。
+/// 基準の無い組の子は、式を作れず区別もできないので断る。
+fn expand_shared(
+  part : String,
+  sheet : @core.Sheet,
+  shared : SharedFormulas,
+) -> Unit raise XlsxError {
+  for at, si in shared.members {
+    guard shared.groups.get(si) is Some(g) else {
+      raise fail(part, "shared formula si=\{si} at \{at.to_a1()} has no anchor")
+    }
+    guard g.anchor != at else { continue }
+    guard sheet.get(at) is Some(cell) && cell.formula is None else { continue }
+    let formula = @formula.shift_formula(g.formula, g.anchor, at) catch {
+      _ => continue
+    }
+    sheet.set(at, { ..cell, formula: Some(@core.Formula::normal(formula)), })
+    |> ignore
+  }
+}
+
+///|
+/// 開始タグを返した直後の depth から、その要素の親の深さを出す。空要素は depth を増やさない。
+fn parent_depth(tag : @xml.RawTag, depth : Int32) -> Int32 {
+  if tag.self_closing {
+    depth
+  } else {
+    depth - 1
+  }
+}
+
+///|
+fn raw_attr(tag : @xml.RawTag, name : StringView) -> String? {
+  for a in tag.attrs {
+    if a.name == name {
+      return Some(a.value())
+    }
+  }
+  None
+}
+
+///|
+fn parse_index(part : String, s : StringView) -> Int32 raise XlsxError {
+  @string.parse_int(s) catch {
+    _ => raise fail(part, "\"\{s}\" is not an integer")
+  }
+}
+
+///|
+fn read_row_info(
+  part : String,
+  sheet : @core.Sheet,
+  tag : @xml.RawTag,
+  row : Int32,
+) -> Unit raise XlsxError {
+  let height = match raw_attr(tag, "ht") {
+    Some(v) => Some(parse_number(part, v))
+    None => None
+  }
+  let flag = (name : StringView) => {
+    match raw_attr(tag, name) {
+      Some(v) => parse_bool(part, v)
+      None => false
+    }
+  }
+  let hidden = flag("hidden")
+  let style = if flag("customFormat") {
+    match raw_attr(tag, "s") {
+      Some(v) => Some(parse_index(part, v))
+      None => None
+    }
+  } else {
+    None
+  }
+  let outline_level = match raw_attr(tag, "outlineLevel") {
+    Some(v) => parse_index(part, v)
+    None => 0
+  }
+  let collapsed = flag("collapsed")
+  if height is Some(_) ||
+    hidden ||
+    style is Some(_) ||
+    outline_level > 0 ||
+    collapsed {
+    model(
+      part,
+      sheet.set_row_info(
+        row,
+        Some({ height, hidden, style, outline_level, collapsed, }),
+      ),
+    )
+  }
+}
+
+///|
+fn[T] model(
+  part : String,
+  r : Result[T, @core.ModelError],
+) -> T raise XlsxError {
+  let e = match r {
+    Ok(v) => return v
+    Err(e) => e
+  }
+  let message = match e {
+    OutOfBounds(what) => "out of bounds: \{what}"
+    OverlappingMerge(a, b) => "merge \{a.to_a1()} overlaps \{b.to_a1()}"
+    OverlappingColumns(min, max) =>
+      "col \{min + 1}..\{max + 1} overlaps another col"
+    InvalidSheetName(n) => "invalid sheet name \{n}"
+    DuplicateSheetName(n) => "duplicate sheet name \{n}"
+    DuplicateDefinedName(n) => "duplicate defined name \{n}"
+    EmptyRanges => "empty ranges"
+  }
+  raise fail(part, message)
+}
+
+///|
+fn finish_cell(
+  part : String,
+  sheet : @core.Sheet,
+  c : CellState,
+  strings : Array[String],
+  shared : SharedFormulas,
+  date_system : @core.DateSystem,
+) -> Unit raise XlsxError {
+  let v = c.value.to_string()
+  guard ["n", "s", "b", "e", "str", "inlineStr", "d"].contains(c.kind) else {
+    raise fail(part, "unknown cell type t=\"\{c.kind}\" at \{c.at.to_a1()}")
+  }
+  let value : @core.Value = match c.kind {
+    _ if v.is_empty() && c.kind != "inlineStr" && c.kind != "str" => Empty
+    "n" => Number(parse_number(part, v))
+    "s" => {
+      let i = parse_index(part, v)
+      guard i >= 0 && i < strings.length() else {
+        raise fail(part, "shared string \{i} at \{c.at.to_a1()} does not exist")
+      }
+      Text(strings[i])
+    }
+    "b" => Bool(parse_bool(part, v))
+    "e" =>
+      match @core.ErrorValue::from_excel(v) {
+        Some(e) => Error(e)
+        None => raise fail(part, "unknown error value \{v} at \{c.at.to_a1()}")
+      }
+    "str" | "inlineStr" => Text(decode_xstring(v))
+    "d" =>
+      // シリアル値はブックの基準で持つ。1904 年基準なら 1462 日を引く
+      Number(
+        iso_to_serial(part, v) -
+        (if date_system is Date1904 { 1462.0 } else { 0.0 }),
+      )
+    other =>
+      raise fail(part, "unknown cell type t=\"\{other}\" at \{c.at.to_a1()}")
+  }
+  let formula : @core.Formula? = match c.formula {
+    None => None
+    // 表の計算（What-If 分析のデータテーブル）の値は Excel が置く結果で、式は TABLE() を表す。
+    // core の式の文法に無いので式として持たず、値だけのセルにする
+    Some({ kind: DataTable, .. }) => None
+    Some({ kind: Normal | ArrayFormula, text, .. }) if text.is_empty() => None
+    Some({ kind: Shared, si, ref_, text, }) => {
+      let text = text.to_string()
+      guard si is Some(si) else {
+        raise fail(part, "shared formula without si at \{c.at.to_a1()}")
+      }
+      shared.members.set(c.at, si)
+      if text.is_empty() {
+        None
+      } else {
+        let range = match ref_ {
+          Some(r) => @core.Range::parse(r)
+          None => None
+        }
+        shared.groups.set(si, { si, anchor: c.at, range, formula: text, })
+        Some(@core.Formula::normal(text))
+      }
+    }
+    // 配列数式は範囲の左上のセルが式を持つ。ref が無ければそのセルだけの範囲
+    Some({ kind: ArrayFormula, ref_, text, .. }) => {
+      let range = match ref_ {
+        Some(r) =>
+          match @core.Range::parse(r) {
+            Some(range) => range
+            None => raise fail(part, "bad array formula ref \{r}")
+          }
+        None => { start: c.at, end: c.at, }
+      }
+      Some({ text: text.to_string(), kind: Array(range), })
+    }
+    Some({ kind: Normal, text, .. }) =>
+      Some(@core.Formula::normal(text.to_string()))
+  }
+  model(part, sheet.set(c.at, { value, formula, style: c.style, }))
+}
+
+///|
+/// `t="d"` の ISO 8601 の日付（`2027-02-22` か `2027-02-22T09:30:00`）を、1900 年基準のシリアル値にする。
+/// 範囲の外の日付と、時刻の範囲の外（25 時など）は断る。
+fn iso_to_serial(part : String, s : String) -> Double raise XlsxError {
+  let bad = fail(part, "bad ISO date \{s}")
+  let (date, time) = match s.split_once("T") {
+    Some((d, t)) => (d, t)
+    None => (s[:], ""[:])
+  }
+  let ds = date.split("-").to_array()
+  guard ds.length() == 3 else { raise bad }
+  let y = @string.parse_int(ds[0]) catch { _ => raise bad }
+  let m = @string.parse_int(ds[1]) catch { _ => raise bad }
+  let d = @string.parse_int(ds[2]) catch { _ => raise bad }
+  guard m >= 1 &&
+    m <= 12 &&
+    d >= 1 &&
+    d <= @core.days_in_month(y, m) &&
+    @core.date_to_serial(y, m, d) is Some(serial) else {
+    raise bad
+  }
+  if time.is_empty() {
+    return serial.to_double()
+  }
+  let ts = time.split(":").to_array()
+  guard ts.length() >= 2 else { raise bad }
+  let h = @string.parse_int(ts[0]) catch { _ => raise bad }
+  let mi = @string.parse_int(ts[1]) catch { _ => raise bad }
+  let sec = if ts.length() >= 3 {
+    @string.parse_double(ts[2].trim_end(chars="Z")) catch {
+      _ => raise bad
+    }
+  } else {
+    0.0
+  }
+  guard h >= 0 && h < 24 && mi >= 0 && mi < 60 && sec >= 0.0 && sec < 60.0 else {
+    raise bad
+  }
+  serial.to_double() + @core.time_to_fraction(h, mi, sec)
+}
+
+///|
+/// worksheet の直下の、sheetData でない子を読む。src[start:end] がその要素の書かれたままの形。
+fn apply_subtree(
+  part : String,
+  sheet : @core.Sheet,
+  src : String,
+  start : Int32,
+  end : Int32,
+) -> Unit raise XlsxError {
+  let e = (@xml.parse(src.unsafe_substring(start~, end~)) catch {
+    err => raise fail(part, "\{err}")
+  }).root()
+  match local_name(e.name) {
+    "sheetFormatPr" => {
+      if attr_double(part, e, "defaultRowHeight") is Some(h) {
+        sheet.set_default_row_height(h)
+      }
+      sheet.set_default_col_width(attr_double(part, e, "defaultColWidth"))
+    }
+    "sheetViews" =>
+      if child(e, "sheetView").bind(v => child(v, "pane")) is Some(pane) &&
+        pane.attr("state") is Some("frozen" | "frozenSplit") {
+        let rows = attr_double(part, pane, "ySplit").unwrap_or(0.0).to_int()
+        let cols = attr_double(part, pane, "xSplit").unwrap_or(0.0).to_int()
+        model(part, sheet.set_freeze(Some({ rows, cols, })))
+      }
+    "cols" =>
+      for c in children(e, "col") {
+        guard attr_int(part, c, "min") is Some(min) &&
+          attr_int(part, c, "max") is Some(max) else {
+          raise fail(part, "col without min or max")
+        }
+        model(
+          part,
+          sheet.add_columns({
+            min: min - 1,
+            max: max - 1,
+            width: attr_double(part, c, "width"),
+            hidden: attr_bool(part, c, "hidden", false),
+            style: attr_int(part, c, "style"),
+            outline_level: attr_int(part, c, "outlineLevel").unwrap_or(0),
+            collapsed: attr_bool(part, c, "collapsed", false),
+          }),
+        )
+      }
+    "mergeCells" =>
+      for m in children(e, "mergeCell") {
+        model(part, sheet.add_merge(range_attr(part, m, "ref")))
+      }
+    "autoFilter" =>
+      model(
+        part,
+        sheet.set_auto_filter(Some({ range: range_attr(part, e, "ref"), })),
+      )
+    "conditionalFormatting" =>
+      model(
+        part,
+        sheet.add_conditional_format({
+          ranges: sqref(part, e),
+          rules: {
+            let rules = []
+            for r in children(e, "cfRule") {
+              rules.push(cf_rule(part, r))
+            }
+            rules
+          },
+        }),
+      )
+    "dataValidations" =>
+      for dv in children(e, "dataValidation") {
+        model(part, sheet.add_validation(validation(part, dv)))
+      }
+    _ => ()
+  }
+}
+
+///|
+fn range_attr(
+  part : String,
+  e : @xml.Element,
+  name : StringView,
+) -> @core.Range raise XlsxError {
+  guard e.attr(name) is Some(s) else {
+    raise fail(part, "<\{e.name}> without \{name}")
+  }
+  match @core.Range::parse(s) {
+    Some(r) => r
+    None => raise fail(part, "bad range \{s} in <\{e.name}>")
+  }
+}
+
+///|
+/// 空白で区切った範囲の並び。
+fn sqref(part : String, e : @xml.Element) -> Array[@core.Range] raise XlsxError {
+  guard e.attr("sqref") is Some(s) else {
+    raise fail(part, "<\{e.name}> without sqref")
+  }
+  let out = []
+  for piece in s.split(" ") {
+    if piece.is_empty() {
+      continue
+    }
+    match @core.Range::parse(piece) {
+      Some(r) => out.push(r)
+      None => raise fail(part, "bad range \{piece} in sqref")
+    }
+  }
+  guard out.length() > 0 else { raise fail(part, "empty sqref") }
+  out
+}
+
+///|
+fn formulas(e : @xml.Element, name : StringView) -> Array[String] {
+  children(e, name).map(f => f.text()).to_array()
+}
+
+///|
+fn comparison(
+  part : String,
+  operator : String,
+  f1 : String?,
+  f2 : String?,
+) -> @core.Comparison raise XlsxError {
+  guard f1 is Some(a) else {
+    raise fail(part, "operator \{operator} without a formula")
+  }
+  match operator {
+    "between" | "notBetween" => {
+      guard f2 is Some(b) else {
+        raise fail(part, "operator \{operator} needs two formulas")
+      }
+      if operator == "between" {
+        Between(a, b)
+      } else {
+        NotBetween(a, b)
+      }
+    }
+    "equal" => Equal(a)
+    "notEqual" => NotEqual(a)
+    "greaterThan" => GreaterThan(a)
+    "greaterThanOrEqual" => GreaterThanOrEqual(a)
+    "lessThan" => LessThan(a)
+    "lessThanOrEqual" => LessThanOrEqual(a)
+    other => raise fail(part, "unknown operator \{other}")
+  }
+}
+
+///|
+fn cf_rule(part : String, r : @xml.Element) -> @core.CfRule raise XlsxError {
+  let fs = formulas(r, "formula")
+  let kind : @core.CfKind = match r.attr("type").unwrap_or("") {
+    "expression" => {
+      guard fs.get(0) is Some(f) else {
+        raise fail(part, "expression rule without a formula")
+      }
+      Expression(f)
+    }
+    "cellIs" =>
+      CellIs(
+        comparison(
+          part,
+          // cfRule の operator には既定値が無い（入力規則と違う）
+          match r.attr("operator") {
+            Some(op) => op
+            None => raise fail(part, "cellIs rule without an operator")
+          },
+          fs.get(0),
+          fs.get(1),
+        ),
+      )
+    other => Unsupported(other)
+  }
+  {
+    kind,
+    priority: match attr_int(part, r, "priority") {
+      Some(p) => p
+      None => raise fail(part, "cfRule without a priority")
+    },
+    stop_if_true: attr_bool(part, r, "stopIfTrue", false),
+    dxf: attr_int(part, r, "dxfId"),
+  }
+}
+
+///|
+fn validation(
+  part : String,
+  dv : @xml.Element,
+) -> @core.DataValidation raise XlsxError {
+  let f1 = formulas(dv, "formula1").get(0)
+  let f2 = formulas(dv, "formula2").get(0)
+  let op = dv.attr("operator").unwrap_or("between")
+  let need = () => {
+    match f1 {
+      Some(f) => f
+      None => raise fail(part, "dataValidation without formula1")
+    }
+  }
+  let kind : @core.ValidationKind = match dv.attr("type").unwrap_or("none") {
+    "none" => AnyValue
+    "list" => List(need())
+    "custom" => Custom(need())
+    "whole" => Whole(comparison(part, op, f1, f2))
+    "decimal" => Decimal(comparison(part, op, f1, f2))
+    "date" => Date(comparison(part, op, f1, f2))
+    "time" => Time(comparison(part, op, f1, f2))
+    "textLength" => TextLength(comparison(part, op, f1, f2))
+    other => raise fail(part, "unknown dataValidation type \{other}")
+  }
+  fn message(
+    title : StringView,
+    text : StringView,
+  ) -> @core.ValidationMessage? {
+    match (dv.attr(title), dv.attr(text)) {
+      (None, None) => None
+      (t, x) => Some({ title: t.unwrap_or(""), text: x.unwrap_or(""), })
+    }
+  }
+
+  {
+    ranges: sqref(part, dv),
+    kind,
+    allow_blank: attr_bool(part, dv, "allowBlank", false),
+    // showDropDown="1" は「ドロップダウンを出さない」の意味
+    show_dropdown: !attr_bool(part, dv, "showDropDown", false),
+    error_style: match dv.attr("errorStyle").unwrap_or("stop") {
+      "warning" => Warning
+      "information" => Information
+      "stop" => Stop
+      other => raise fail(part, "unknown errorStyle \{other}")
+    },
+    show_prompt: attr_bool(part, dv, "showInputMessage", false),
+    show_error: attr_bool(part, dv, "showErrorMessage", false),
+    prompt: message("promptTitle", "prompt"),
+    error: message("errorTitle", "error"),
+  }
+}
