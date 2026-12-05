@@ -1,6 +1,6 @@
 ///|
 /// styles.xml を @core.StyleTable に読む。表示に使う項目（表示の形式、文字の太字と斜体と色、塗り、
-/// セルの書式と横の揃え、条件付き書式の差分の書式）だけを読み、罫線と、横の揃えのほかの配置は読まない（部品のバイト列は残る）。
+/// 罫線、セルの書式と横の揃え、条件付き書式の差分の書式）だけを読み、横の揃えのほかの配置は読まない（部品のバイト列は残る）。
 fn read_styles(
   archive : @zip.Archive,
   part : String,
@@ -38,6 +38,12 @@ fn read_styles(
       table.fills.push(read_fill(part, f, false))
     }
   }
+  if child(root, "borders") is Some(borders) {
+    table.borders.clear()
+    for b in children(borders, "border") {
+      table.borders.push(read_border(part, b))
+    }
+  }
   if child(root, "cellXfs") is Some(xfs) {
     table.cell_formats.clear()
     for xf in children(xfs, "xf") {
@@ -45,6 +51,7 @@ fn read_styles(
         num_fmt_id: attr_int(part, xf, "numFmtId").unwrap_or(0),
         font_id: attr_int(part, xf, "fontId").unwrap_or(0),
         fill_id: attr_int(part, xf, "fillId").unwrap_or(0),
+        border_id: attr_int(part, xf, "borderId").unwrap_or(0),
         horizontal: read_horizontal(part, xf, warnings),
       })
     }
@@ -88,6 +95,43 @@ fn read_horizontal(
       General
     }
   }
+}
+
+///|
+/// `<border>`。左右は left と right か、start と end（Strict と新しい Excel の綴り）で書かれる。
+fn read_border(part : String, b : @xml.Element) -> @core.Border raise XlsxError {
+  let side = (names : Array[String]) => {
+    for n in names {
+      if child(b, n) is Some(e) {
+        return read_border_side(part, e)
+      }
+    }
+    None
+  }
+  {
+    left: side(["left", "start"]),
+    right: side(["right", "end"]),
+    top: side(["top"]),
+    bottom: side(["bottom"]),
+  }
+}
+
+///|
+/// 罫線の辺。style が無いか none なら None（Excel の空の `<left/>`）。
+fn read_border_side(
+  part : String,
+  e : @xml.Element,
+) -> @core.BorderSide? raise XlsxError {
+  guard e.attr("style").bind(s => @core.LineStyle::parse(s)) is Some(style) else {
+    return None
+  }
+  Some({
+    style,
+    color: match child(e, "color") {
+      Some(c) => Some(read_color(part, c))
+      None => None
+    },
+  })
 }
 
 ///|

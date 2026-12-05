@@ -6,6 +6,8 @@ priv struct CellData {
   color : String?
   /// @view.grid_chunk の flags。
   flags : Int32
+  /// 罫線。無ければ None。
+  borders : Sides?
   /// 文字の幅。初めて描くときに測って持つ。負なら未だ測っていない。
   mut width : Double
 }
@@ -327,7 +329,7 @@ fn SheetView::put_chunk(
   match field(j, "cells") {
     Some(Array(list)) =>
       for x in list {
-        guard x is Array(a) && a.length() == 6 else { continue }
+        guard x is Array(a) && a.length() >= 6 else { continue }
         let r = num(Some(a[0])).to_int()
         let c = num(Some(a[1])).to_int()
         let row = match self.cells.get(r) {
@@ -343,6 +345,7 @@ fn SheetView::put_chunk(
           fill: str(Some(a[3])),
           color: str(Some(a[4])),
           flags: num(Some(a[5])).to_int(),
+          borders: a.get(6).bind(parse_sides),
           width: -1.0,
         })
       }
@@ -609,6 +612,28 @@ fn draw_block(
     grid_segments(sv, r0, r1, c0, c1, ox, oy, vsup, hsup),
     "#e1e1e1",
   )
+  // セルの罫線は格子の線の上に描く
+  let lines = border_segments(
+    sv.rows,
+    sv.cols,
+    ms,
+    fn(r, c) { sv.cell(r, c).bind(d => d.borders) },
+    r0,
+    r1,
+    c0,
+    c1,
+    ox,
+    oy,
+  )
+  for line, segs in lines {
+    stroke_border(
+      ctx,
+      FixedArray::from_array(segs),
+      line.color,
+      line.weight,
+      line.dash,
+    )
+  }
   for t in texts {
     let (kx, ky, kw, kh) = t.clip.unwrap_or((0.0, 0.0, 0.0, 0.0))
     draw_text(

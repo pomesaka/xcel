@@ -32,6 +32,8 @@ pub(all) struct CellFormat {
   num_fmt_id : Int32
   font_id : Int32
   fill_id : Int32
+  /// StyleTable::borders の番号。
+  border_id : Int32
   /// 横の揃え（`<alignment horizontal>`）。書かれていなければ General。
   horizontal : HAlign
 }
@@ -42,9 +44,74 @@ pub fn CellFormat::new(
   num_fmt_id~ : Int32 = 0,
   font_id~ : Int32 = 0,
   fill_id~ : Int32 = 0,
+  border_id~ : Int32 = 0,
   horizontal~ : HAlign = General,
 ) -> CellFormat {
-  { num_fmt_id, font_id, fill_id, horizontal, }
+  { num_fmt_id, font_id, fill_id, border_id, horizontal, }
+}
+
+///|
+/// 罫線（xlsx の `<border>`）。辺ごとに、線が無ければ None。斜めの線は持たない。
+#derive(Eq, Debug)
+pub(all) struct Border {
+  left : BorderSide?
+  right : BorderSide?
+  top : BorderSide?
+  bottom : BorderSide?
+}
+
+///|
+/// 線の無い罫線。
+pub fn Border::none() -> Border {
+  { left: None, right: None, top: None, bottom: None, }
+}
+
+///|
+/// 罫線の 1 つの辺。color が None なら自動の色（黒）。
+#derive(Eq, Debug)
+pub(all) struct BorderSide {
+  style : LineStyle
+  color : Color?
+}
+
+///|
+/// 罫線の線の種類。xlsx の ST_BorderStyle から none を除いたもの。
+#derive(Eq, Debug)
+pub(all) enum LineStyle {
+  Thin
+  Medium
+  Thick
+  Hair
+  Dotted
+  Dashed
+  DashDot
+  DashDotDot
+  Double
+  MediumDashed
+  MediumDashDot
+  MediumDashDotDot
+  SlantDashDot
+}
+
+///|
+/// `style` の属性の値から。none と知らない綴りは None（線を引かない）。
+pub fn LineStyle::parse(s : StringView) -> LineStyle? {
+  match s {
+    "thin" => Some(Thin)
+    "medium" => Some(Medium)
+    "thick" => Some(Thick)
+    "hair" => Some(Hair)
+    "dotted" => Some(Dotted)
+    "dashed" => Some(Dashed)
+    "dashDot" => Some(DashDot)
+    "dashDotDot" => Some(DashDotDot)
+    "double" => Some(Double)
+    "mediumDashed" => Some(MediumDashed)
+    "mediumDashDot" => Some(MediumDashDot)
+    "mediumDashDotDot" => Some(MediumDashDotDot)
+    "slantDashDot" => Some(SlantDashDot)
+    _ => None
+  }
 }
 
 ///|
@@ -103,6 +170,7 @@ pub struct StyleTable {
   priv num_fmts : Map[Int32, String]
   fonts : Array[Font]
   fills : Array[Fill]
+  borders : Array[Border]
   cell_formats : Array[CellFormat]
   dxfs : Array[DiffFormat]
   /// 番号 14 と 22 の書式と、月と曜日の名前を決めるロケール。読んだ写しと食い違わないよう、
@@ -121,6 +189,7 @@ pub fn StyleTable::new() -> StyleTable {
     num_fmts: Map([]),
     fonts: [Font::default()],
     fills: [NoFill, Other("gray125")],
+    borders: [Border::none()],
     cell_formats: [CellFormat::new()],
     dxfs: [],
     locale: Locale::en_us(),

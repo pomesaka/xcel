@@ -105,3 +105,31 @@ test "styles: xf の横の揃え。無い、知らない綴りは標準" {
     )
   }
 }
+
+///|
+test "styles: 罫線の辺、start と end の綴り、線の無い辺、xf の borderId" {
+  let book = open_sheet(
+    "",
+    styles="<borders count=\"3\"><border><left/><right/><top/><bottom/><diagonal/></border>" +
+      "<border><left style=\"thin\"><color indexed=\"64\"/></left><right style=\"none\"/><top style=\"double\"><color rgb=\"FFFF0000\"/></top><bottom style=\"bogus\"/></border>" +
+      "<border><start style=\"medium\"/><end style=\"dashDot\"/></border></borders>" +
+      "<cellXfs><xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\"/><xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"2\"/></cellXfs>",
+  )
+  let st = book.workbook.styles
+  assert_eq(st.borders, [
+    @core.Border::none(),
+    {
+      left: Some({ style: Thin, color: Some(Indexed(64)), }),
+      right: None,
+      top: Some({ style: Double, color: Some(Rgb(0xFFFF0000)), }),
+      bottom: None,
+    },
+    {
+      left: Some({ style: Medium, color: None, }),
+      right: Some({ style: DashDot, color: None, }),
+      top: None,
+      bottom: None,
+    },
+  ])
+  assert_eq(st.cell_formats.map(f => f.border_id), [0, 2])
+}

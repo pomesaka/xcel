@@ -859,8 +859,9 @@ fn save_styles(
     raise fail("", "the workbook has no styles part to add formats to")
   }
   guard styles.fonts.length() == parts.fonts &&
-    styles.fills.length() == parts.fills else {
-    raise fail(part, "adding fonts or fills is not supported")
+    styles.fills.length() == parts.fills &&
+    styles.borders.length() == parts.borders else {
+    raise fail(part, "adding fonts, fills or borders is not supported")
   }
   let (bom, src) = part_text(archive, part)
   let top = top_level(part, src)
@@ -920,12 +921,13 @@ fn save_styles(
   if new_xfs > 0 {
     let items = StringBuilder()
     for f in styles.cell_formats[parts.cell_formats.length():] {
-      // FIXME: core の CellFormat は罫線と配置を持たないので、足した xf は罫線 0 になる
+      // FIXME: core の CellFormat は横の揃えのほかの配置（縦の揃え、折り返し）と保護を持たないので、足した xf には書かない
       items.write_string(
-        "<\{p}xf numFmtId=\"\{f.num_fmt_id}\" fontId=\"\{f.font_id}\" fillId=\"\{f.fill_id}\" borderId=\"0\" xfId=\"0\"" +
+        "<\{p}xf numFmtId=\"\{f.num_fmt_id}\" fontId=\"\{f.font_id}\" fillId=\"\{f.fill_id}\" borderId=\"\{f.border_id}\" xfId=\"0\"" +
         (if f.num_fmt_id != 0 { " applyNumberFormat=\"1\"" } else { "" }) +
         (if f.font_id != 0 { " applyFont=\"1\"" } else { "" }) +
         (if f.fill_id != 0 { " applyFill=\"1\"" } else { "" }) +
+        (if f.border_id != 0 { " applyBorder=\"1\"" } else { "" }) +
         (match horizontal_attr(f.horizontal) {
           Some(h) =>
             " applyAlignment=\"1\"><\{p}alignment horizontal=\"\{h}\"/></\{p}xf>"

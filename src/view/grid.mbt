@@ -151,8 +151,9 @@ pub const FLAG_NUMBER : Int32 = 16
 /// 戻りは {"cells": [[行, 列, 表示の文字, 塗り, 文字の色, flags], ...]}。行、列の順。
 /// - 塗りと文字の色は #RRGGBB か null（null は塗り無し、文字は既定の色）
 /// - flags は FLAG_BOLD、FLAG_ITALIC、揃え（FLAG_ALIGN_SHIFT から 2 ビット）、FLAG_NUMBER の和
+/// - 罫線のあるセルだけ、7 つ目に border_json の形を足す
 /// - cf を渡すと、条件付き書式が当てる塗り、太字、斜体、文字の色を、セルの書式より優先して重ねる
-/// 文字も塗りも無いセルは入れない。
+/// 文字も塗りも罫線も無いセルは入れない。
 pub fn grid_chunk(
   wb : @core.Workbook,
   sheet : @core.Sheet,
@@ -182,7 +183,8 @@ pub fn grid_chunk(
         Some(c) => c.style
         None => 0
       }
-      let (base_fill, font, horizontal) = match st.cell_formats.get(style) {
+      let (base_fill, font, horizontal, border) = match
+        st.cell_formats.get(style) {
         Some(xf) =>
           (
             match st.fills.get(xf.fill_id) {
@@ -191,8 +193,15 @@ pub fn grid_chunk(
             },
             st.fonts.get(xf.font_id).unwrap_or(@core.Font::default()),
             xf.horizontal,
+            st.borders.get(xf.border_id).unwrap_or(@core.Border::none()),
           )
-        None => (None, @core.Font::default(), @core.HAlign::General)
+        None =>
+          (
+            None,
+            @core.Font::default(),
+            @core.HAlign::General,
+            @core.Border::none(),
+          )
       }
       let mut fill = base_fill
       let mut bold = font.bold
@@ -229,7 +238,8 @@ pub fn grid_chunk(
         Some(v) => v.text
         None => ""
       }
-      if text == "" && fill is None {
+      let has_border = border != @core.Border::none()
+      if text == "" && fill is None && !has_border {
         continue
       }
       let align = match cell_align(horizontal, value) {
@@ -247,15 +257,59 @@ pub fn grid_chunk(
           None => Json::null()
         }
       }
-      cells.push([
+      let item = [
         Json::number(row.to_double()),
         Json::number(col.to_double()),
         Json::string(text),
         opt(fill),
         opt(color),
         Json::number(flags.to_double()),
-      ])
+      ]
+      // 罫線の無いセルは 6 つで終える（塊の大きさを増やさない）
+      if has_border {
+        item.push(border_json(border, colors))
+      }
+      cells.push(Json::array(item))
     }
   }
   { "cells": Json::array(cells) }
+}
+
+///|
+/// 罫線を画面に送る形。[上, 右, 下, 左] の辺ごとに、線が無ければ null、あれば [太さ, 線の種類, 色]。
+/// 太さは画面のピクセル（1〜3）。線の種類は 0 実線、1 点線、2 破線、3 一点鎖線、4 二点鎖線、5 二重線。
+/// 色は #RRGGBB で、自動の色と読めない色は黒。
+pub fn border_json(b : @core.Border, colors : @core.ColorContext) -> Json {
+  let side = fn(s : @core.BorderSide?) -> Json {
+    guard s is Some(s) else { return Json::null() }
+    let (weight, dash) = line_look(s.style)
+    let color = match s.color {
+      Some(c) => c.to_hex(colors).unwrap_or("#000000")
+      None => "#000000"
+    }
+    [
+      Json::number(weight.to_double()),
+      Json::number(dash.to_double()),
+      Json::string(color),
+    ]
+  }
+  [side(b.top), side(b.right), side(b.bottom), side(b.left)]
+}
+
+///|
+/// 線の種類を、画面で描く（太さ, 線の種類）にする。斜めの一点鎖線は一点鎖線で描く。
+fn line_look(style : @core.LineStyle) -> (Int32, Int32) {
+  match style {
+    Thin => (1, 0)
+    Medium => (2, 0)
+    Thick => (3, 0)
+    Hair | Dotted => (1, 1)
+    Dashed => (1, 2)
+    DashDot => (1, 3)
+    DashDotDot => (1, 4)
+    Double => (3, 5)
+    MediumDashed => (2, 2)
+    MediumDashDot | SlantDashDot => (2, 3)
+    MediumDashDotDot => (2, 4)
+  }
 }

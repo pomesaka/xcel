@@ -308,3 +308,68 @@ fn field(j : Json, key : String) -> Json? {
     None
   }
 }
+
+///|
+test "grid_chunk: 罫線のあるセルは、値が無くても 7 つ目に罫線を足す" {
+  let (wb, s) = chunk_book()
+  let st = wb.styles
+  st.borders.push({
+    left: None,
+    right: None,
+    top: Some({ style: Thin, color: None, }),
+    bottom: Some({ style: Double, color: Some(Rgb(0xFF00FF00)), }),
+  })
+  st.cell_formats.push(@core.CellFormat::new(border_id=st.borders.length() - 1))
+  let style = st.cell_formats.length() - 1
+  s
+  .set(@core.CellRef::parse("A1").unwrap(), {
+    value: Empty,
+    formula: None,
+    style,
+  })
+  .unwrap()
+  let j = @view.grid_chunk(
+    wb,
+    s,
+    @core.Range::parse("A1:A1").unwrap(),
+    { theme: [], indexed: None, },
+    None,
+  )
+  let got = match cell_of(j, 0, 0) {
+    Some(Array(a)) => a.get(6)
+    _ => None
+  }
+  assert_eq(got, Some([[1, 0, "#000000"], null, [3, 5, "#00FF00"], null]))
+}
+
+///|
+test "border_json: 線の種類ごとの太さと描き方" {
+  // (線の種類, 太さ, 描き方)
+  let cases : Array[(@core.LineStyle, Int32, Int32)] = [
+    (Thin, 1, 0),
+    (Medium, 2, 0),
+    (Thick, 3, 0),
+    (Hair, 1, 1),
+    (Dotted, 1, 1),
+    (Dashed, 1, 2),
+    (DashDot, 1, 3),
+    (DashDotDot, 1, 4),
+    (Double, 3, 5),
+    (MediumDashed, 2, 2),
+    (MediumDashDot, 2, 3),
+    (SlantDashDot, 2, 3),
+    (MediumDashDotDot, 2, 4),
+  ]
+  for i, c in cases {
+    let b = {
+      ..@core.Border::none(),
+      left: Some({ style: c.0, color: None, }),
+    }
+    let j = @view.border_json(b, { theme: [], indexed: None, })
+    assert_eq(
+      j,
+      [null, null, null, [c.1.to_double(), c.2.to_double(), "#000000"]],
+      msg="case \{i}",
+    )
+  }
+}

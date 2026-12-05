@@ -651,3 +651,37 @@ test "足した書式の横の揃えを alignment に書き、標準なら書か
   assert_eq(formats[2].horizontal, Center)
   assert_eq(formats[3].horizontal, General)
 }
+
+///|
+test "足した書式の borderId を書き、罫線を足したブックは断る" {
+  let parts = @testbook.with_part(
+    wb_parts(),
+    "xl/styles.xml",
+    Some(
+      @testbook.styles_xml(
+        "<fonts count=\"1\"><font/></fonts><fills count=\"1\"><fill/></fills>" +
+        "<borders count=\"2\"><border/><border><left style=\"thin\"/></border></borders>" +
+        "<cellXfs count=\"1\"><xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\"/></cellXfs>",
+      ),
+    ),
+  )
+  let book = @xlsx.Book::open(@testbook.build(parts))
+  book.workbook.styles.cell_formats.push(@core.CellFormat::new(border_id=1))
+  let styles = unzip(book.save()).get("xl/styles.xml").unwrap()
+  assert_true(
+    styles.contains(
+      "<xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"1\" xfId=\"0\" applyBorder=\"1\"/></cellXfs>",
+    ),
+    msg=styles,
+  )
+  let book = @xlsx.Book::open(@testbook.build(parts))
+  book.workbook.styles.borders.push(@core.Border::none())
+  book.workbook.styles.cell_formats.push(@core.CellFormat::new(border_id=2))
+  let refused = try {
+    book.save() |> ignore
+    false
+  } catch {
+    e => "\{e}".contains("borders")
+  }
+  assert_true(refused)
+}
