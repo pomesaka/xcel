@@ -25,6 +25,8 @@ priv struct CellState {
   at : @core.CellRef
   style : Int32
   kind : String
+  /// `cm` がある（Excel の動的配列の印。t="array" の式なら、こぼれる式）
+  dynamic : Bool
   value : StringBuilder
   /// `<f>` があれば、その属性と中身
   mut formula : RawFormula?
@@ -162,6 +164,7 @@ fn[P : PartSource] read_sheet(
                   None => 0
                 },
                 kind: raw_attr(tag, "t").unwrap_or("n"),
+                dynamic: attr_view(tag, "cm") is Some(_),
                 value: StringBuilder(),
                 formula: None,
                 path: [],
@@ -475,7 +478,13 @@ fn finish_cell(
           }
         None => { start: c.at, end: c.at, }
       }
-      Some({ text: text.to_string(), kind: Array(range), })
+      // FIXME: cm が metadata.xml の XLDAPR（fDynamic）を指すかは確かめず、cm があればこぼれる式とする
+      let kind : @core.FormulaKind = if c.dynamic {
+        Spill(range)
+      } else {
+        Array(range)
+      }
+      Some({ text: text.to_string(), kind, })
     }
     Some({ kind: Normal, text, .. }) =>
       Some(@core.Formula::normal(text.to_string()))

@@ -21,6 +21,7 @@ pub fn formula_text(f : @core.Formula) -> String {
   match f.kind {
     Normal => "=" + f.text
     Array(_) => "{=" + f.text + "}"
+    Spill(_) => "=" + f.text
   }
 }
 

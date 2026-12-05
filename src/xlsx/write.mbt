@@ -630,6 +630,10 @@ fn CellWriter::cell(
     Empty => (None, None)
     Number(x) => (None, Some(number_text(self.part, at, x)))
     Bool(b) => (Some("b"), Some(if b { "1" } else { "0" }))
+    // #SPILL! と #CALC! は、Excel はリッチな値（vm と rdrichvalue.xml）で持ち、<v> には #VALUE! を書くとされる
+    // （IronCalc の PR #1797 https://github.com/ironcalc/IronCalc/pull/1797 の記述。Excel で確かめていない）。リッチな値を書かないので、古いエラーの #VALUE! だけを書く
+    // FIXME: vm とリッチな値の部品を書けば、Excel でも #SPILL! と #CALC! に見える
+    Error(Spill | Calc) => (Some("e"), Some(@core.ErrorValue::Value.to_excel()))
     Error(e) => (Some("e"), Some(e.to_excel()))
     Text(s) =>
       if f is Some(_) {
@@ -686,7 +690,12 @@ fn formula_xml(
   let text = xml_text(part, f.text)
   match f.kind {
     Normal => "<\{p}f>" + text + "</\{p}f>"
-    Array(r) => "<\{p}f t=\"array\" ref=\"\{r.to_a1()}\">" + text + "</\{p}f>"
+    // 持ち主だけのこぼれる式は、普通の式として書く（古い配列数式にすると、Excel が {=式} と見せるため）
+    Spill(r) if r.start == r.end => "<\{p}f>" + text + "</\{p}f>"
+    // FIXME: cm と metadata.xml の動的配列の印を書かないので、Excel は古い配列数式（範囲の大きさが固定）として開く。
+    // docs/requirements.md の「Excelとの互換の範囲」
+    Array(r) | Spill(r) =>
+      "<\{p}f t=\"array\" ref=\"\{r.to_a1()}\">" + text + "</\{p}f>"
   }
 }
 

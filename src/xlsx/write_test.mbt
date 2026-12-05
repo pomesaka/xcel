@@ -757,6 +757,40 @@ test "r の無い <c> の行で、行の中で数えた列のセルを書き換�
 }
 
 ///|
+test "こぼれる式は配列数式の形で書き、持ち主だけなら普通の式、#SPILL! と #CALC! は #VALUE! で書く" {
+  fn spill(r : String, v : @core.Value) -> @core.Cell {
+    let f : @core.Formula = {
+      text: "SEQUENCE(2)",
+      kind: Spill(@core.Range::parse(r).unwrap()),
+    }
+    { value: v, formula: Some(f), style: 0, }
+  }
+  let (_, after, reopened) = edited(book => {
+    set(book, "J1", spill("J1:J2", Number(1.0)))
+    set(book, "J2", { value: Number(2.0), formula: None, style: 0, })
+    set(book, "K1", spill("K1", Error(Spill)))
+    set(book, "L1", { value: Error(Calc), formula: None, style: 0, })
+  })
+  let xml = after.get("xl/worksheets/sheet1.xml").unwrap()
+  // (含む文字, 説明)
+  let cases = [
+    ("<f t=\"array\" ref=\"J1:J2\">SEQUENCE(2)</f>", "範囲のある式"),
+    (
+      "<c r=\"K1\" t=\"e\"><f>SEQUENCE(2)</f><v>#VALUE!</v></c>", "持ち主だけの式",
+    ),
+    ("<c r=\"L1\" t=\"e\"><v>#VALUE!</v></c>", "#CALC!"),
+  ]
+  for c in cases {
+    assert_true(xml.contains(c.0), msg=c.1)
+  }
+  // cm を書かないので、開き直すと古い配列数式になる（docs/requirements.md の互換の範囲）
+  assert_eq(
+    sheet_of(reopened).get(cell_ref("J1")).bind(c => c.formula).map(f => f.kind),
+    Some(Array(@core.Range::parse("J1:J2").unwrap())),
+  )
+}
+
+///|
 /// 書式の追加のテスト用の styles.xml。フォント 2 つ（1 は太字）、塗り 2 つ、xf 3 つ
 /// （1 は縦の揃えと折り返しと保護、2 は中央の揃え）。
 fn format_parts() -> Array[(String, String)] {

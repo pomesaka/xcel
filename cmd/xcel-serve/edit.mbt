@@ -34,6 +34,21 @@ fn parse_set_request(j : Json) -> Result[@view.SetBody, String] {
 }
 
 ///|
+/// 人から見たセルの中身。こぼれる式がこぼした値のセルは空とする（人が書いた中身でなく、元に戻すで値を書き戻すと
+/// 範囲を塞ぐため）。書き込みの before と、人の変更の一覧の今の中身は、どちらもこれで決める。
+fn human_entry(
+  state : State,
+  sheet : @core.Sheet,
+  at : @core.CellRef,
+) -> @view.Entry {
+  if state.calc.is_spilled(sheet.name(), at) {
+    Value(Empty)
+  } else {
+    @view.entry_of_cell(sheet.get(at))
+  }
+}
+
+///|
 /// 人が書いたセルを記録する。記録にまだ無いときだけ、書く直前の中身を残す（2 回目からは最初の中身のまま）。
 fn track_human(
   pending : Map[@calc.CellKey, @view.Entry],
@@ -134,7 +149,7 @@ fn apply_set(
   let touched : @hashset.HashSet[@core.CellRef] = @hashset.new()
   for w in req.cells {
     let current = sheet.get(w.at)
-    let before = @view.entry_of_cell(current)
+    let before = human_entry(state, sheet, w.at)
     if w.expect is Some(e) && e != before {
       skipped.push({
         "at": Json::string(w.at.to_a1()),
@@ -210,7 +225,8 @@ fn apply_set(
     }
     let cell : @core.Cell = match w.entry {
       Formula(f) =>
-        { value: Empty, formula: Some(@core.Formula::normal(f)), style, }
+        // Excel 365 と同じく、打った式は結果が配列なら範囲へこぼす
+        { value: Empty, formula: Some(@core.Formula::spill(f, w.at)), style, }
       Value(v) => { value: v, formula: None, style, }
     }
     match state.calc.set_cell(name, w.at, cell) {
@@ -304,7 +320,7 @@ fn changes_json(state : State, edits : Edits, clear : Bool) -> Json {
   }
   let now = fn(key : @calc.CellKey) -> @view.Entry {
     match state.book.sheet(key.sheet) {
-      Some(s) => @view.entry_of_cell(s.get(key.at))
+      Some(s) => human_entry(state, s, key.at)
       None => Value(Empty)
     }
   }

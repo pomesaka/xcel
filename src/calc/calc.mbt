@@ -48,8 +48,8 @@ pub(all) enum CalcError {
 /// 評価する式のセル。
 priv struct FormulaCell {
   expr : @formula.Expr
-  /// 配列数式なら、値を配る範囲（左上がこの式のセル）。普通の式なら None
-  array : @core.Range?
+  /// 結果を配る形
+  shape : Shape
   is_volatile : Bool
   /// 時計を読む関数（TODAY、NOW）を、式か使う名前の中に含むか。開いたときに計算し直す
   reads_clock : Bool
@@ -134,10 +134,38 @@ priv enum Reads {
 }
 
 ///|
+/// 式の結果を配る形。
+priv enum Shape {
+  /// 普通の式。結果は式のセルだけに入る
+  Single
+  /// 配列数式かこぼれる式。arrays に載せたのと同じ ArraySpan を指す
+  Spans(ArraySpan)
+}
+
+///|
+priv enum SpanKind {
+  /// 配列数式（xlsx の t="array"）。範囲は変わらない
+  Fixed
+  /// こぼれる式。範囲は評価のたびに結果の大きさで決め直す
+  Spill
+}
+
+///|
+/// 配列数式とこぼれる式が値を配る範囲。左上が持ち主（owner）の式のセル。範囲はここだけが持つ
+/// （こぼれる式の範囲を変えるときは Calc::set_spill_range を通し、持ち主のセルの式の種類もそろえる）。
+/// 配列数式は range と want が同じで変わらない。こぼれる式の range は最後にこぼした範囲（塞がれていれば持ち主だけ）、
+/// want は結果の大きさの範囲。want のセルを書けば、塞いだか空けたかもしれないので持ち主を計算し直す。
 priv struct ArraySpan {
   sheet : String
-  range : @core.Range
   owner : CellKey
+  kind : SpanKind
+  mut range : @core.Range
+  mut want : @core.Range
+}
+
+///|
+fn ArraySpan::is_spill(self : ArraySpan) -> Bool {
+  self.kind is Spill
 }
 
 ///|
@@ -243,15 +271,18 @@ fn Calc::register(self : Calc, key : CellKey, formula : @core.Formula) -> Unit {
     self.skipped[key] = { reason: Unimplemented(missing), reads, }
     return
   }
-  let array = match formula.kind {
-    Normal => None
-    Array(r) => Some(r)
+  let span = (kind : SpanKind, r : @core.Range) => {
+    let a = { sheet: key.sheet, owner: key, kind, range: r, want: r, }
+    self.arrays.push(a)
+    Spans(a)
+  }
+  let shape = match formula.kind {
+    Normal => Single
+    Array(r) => span(Fixed, r)
+    Spill(r) => span(Spill, r)
   }
   let dynamic = if has_dynamic { Unevaluated } else { NoDynamic }
-  let fc = { expr, array, is_volatile, reads_clock, precedents, dynamic, }
-  if array is Some(r) {
-    self.arrays.push({ sheet: key.sheet, range: r, owner: key, })
-  }
+  let fc = { expr, shape, is_volatile, reads_clock, precedents, dynamic, }
   self.formulas[key] = fc
   for p in precedents {
     index_add(self.index, p.0, { range: p.1, target: key, })
@@ -471,15 +502,59 @@ fn Calc::each_dependent(
   key : CellKey,
   f : (CellKey) -> Unit,
 ) -> Unit {
-  match self.formulas.get(key) {
-    Some({ array: Some(r), .. }) =>
+  match self.span_of(key) {
+    Some(a) => {
+      let r = a.range
       for i = r.start.row; i <= r.end.row; i = i + 1 {
         for j = r.start.col; j <= r.end.col; j = j + 1 {
           self.dependents_of({ sheet: key.sheet, at: { row: i, col: j, }, }, f)
         }
       }
-    _ => self.dependents_of(key, f)
+    }
+    None => self.dependents_of(key, f)
   }
+}
+
+///|
+/// key が配列数式かこぼれる式の持ち主なら、その範囲。
+fn Calc::span_of(self : Calc, key : CellKey) -> ArraySpan? {
+  match self.formulas.get(key) {
+    Some({ shape: Spans(a), .. }) => Some(a)
+    _ => None
+  }
+}
+
+///|
+/// at のセルが、こぼれる式がこぼした値のセル（持ち主でない、範囲の中のセル）か。人の書き込みの前の中身は、
+/// こぼした値でなく空として扱う（元に戻すで値を書き戻すと、範囲を塞いでしまうため）。
+pub fn Calc::is_spilled(
+  self : Calc,
+  sheet : String,
+  at : @core.CellRef,
+) -> Bool {
+  guard self.canonical(sheet) is Some(name) else { return false }
+  self.arrays
+  .iter()
+  .any(a => {
+    a.is_spill() && a.sheet == name && a.owner.at != at && a.range.contains(at)
+  })
+}
+
+///|
+/// こぼれる式の範囲を変える。持ち主のセルの式の種類（Spill の範囲）も同じに直す。
+fn Calc::set_spill_range(
+  self : Calc,
+  a : ArraySpan,
+  range : @core.Range,
+) -> Unit {
+  a.range = range
+  guard self.sheets.get(a.sheet) is Some(s) &&
+    s.get(a.owner.at) is Some({ formula: Some(f), .. } as c) &&
+    f.kind != Spill(range) else {
+    return
+  }
+  s.set(a.owner.at, { ..c, formula: Some({ ..f, kind: Spill(range), }), })
+  |> ignore
 }
 
 ///|
@@ -507,9 +582,9 @@ pub fn Calc::recalc_missing(self : Calc) -> Report {
     guard fc.dynamic is Unevaluated else { continue }
     let found = []
     let env = reader.env(key, self.dynamic_sink(found))
-    match fc.array {
-      None => @formula.eval_value(fc.expr, env) |> ignore
-      Some(_) => @formula.evaluate(fc.expr, env, array=true) |> ignore
+    match fc.shape {
+      Single => @formula.eval_value(fc.expr, env) |> ignore
+      Spans(_) => @formula.evaluate(fc.expr, env, array=true) |> ignore
     }
     self.remember_dynamic(key, fc, found)
   }
@@ -528,7 +603,12 @@ pub fn Calc::recalc_missing(self : Calc) -> Report {
     .keys()
     .filter(k => self.stored(k) is Empty)
     .collect()
-  self.recalc_from(clock, [], volatile=false, only=(missing, missing_skipped))
+  self.recalc_from(
+    clock,
+    [],
+    with_volatile=false,
+    only=(missing, missing_skipped),
+  )
 }
 
 ///|
@@ -557,35 +637,42 @@ pub fn Calc::set_cell(
     return Err(NoSheet(sheet))
   }
   let key = { sheet: name, at, }
-  // Excel と同じく、配列数式の範囲の一部だけは書き換えさせない。持ち主（左上）のセルを書くと、配列数式ごと置き換える
+  // Excel と同じく、配列数式の範囲の一部だけは書き換えさせない（こぼれる式は書かせる）。持ち主（左上）のセルを書くと、配列数式ごと置き換える
   if self.arrays.search_by(a => {
-      a.sheet == name && a.range.contains(at) && a.owner != key
+      !a.is_spill() && a.sheet == name && a.range.contains(at) && a.owner != key
     })
     is Some(i) {
     return Err(PartOfArray(self.arrays[i].owner))
   }
+  // こぼれる式をこぼれる式で置き換えるときは、前の範囲を引き継ぐ。前にこぼした値は、新しい結果で上書きするか
+  // 計算が空にする（残したセルを塞ぐセルと見ない。同じ値になったセルを changed に載せない）
+  let old_span = self.span_of(key)
+  let cell = match (old_span, cell.formula) {
+    (Some({ kind: Spill, range, .. }), Some({ kind: Spill(_), .. } as f)) =>
+      { ..cell, formula: Some({ ..f, kind: Spill(range), }), }
+    _ => cell
+  }
   if s.set(at, cell) is Err(e) {
     return Err(Model(e))
   }
-  // 置き換えた配列数式が値を配っていた、持ち主の外のセルを空にする。新しい配列数式が配るセルは、
+  // 置き換えた配列数式かこぼれる式が値を配っていた、持ち主の外のセルを空にする。新しい配列数式が配るセルは、
   // 計算で上書きするので残す（同じ値になったセルを changed に載せないため）
-  let cleared : Array[CellKey] = []
+  let cleared : Array[(CellKey, @core.Value)] = []
   let next_range = match cell.formula {
-    Some({ kind: Array(nr), .. }) => Some(nr)
+    Some({ kind: Array(nr) | Spill(nr), .. }) => Some(nr)
     _ => None
   }
-  if self.formulas.get(key) is Some({ array: Some(r), .. }) {
-    for i = r.start.row; i <= r.end.row; i = i + 1 {
-      for j = r.start.col; j <= r.end.col; j = j + 1 {
-        let k = { sheet: name, at: { row: i, col: j, }, }
-        if next_range is Some(nr) && nr.contains(k.at) {
-          continue
-        }
-        if k != key && s.get(k.at) is Some(c) && c.value != Empty {
-          s.set(k.at, { ..c, value: Empty, }) |> ignore
-          cleared.push(k)
-        }
-      }
+  if self.span_of(key) is Some(a) {
+    clear_span(s, a, k => next_range is Some(nr) && nr.contains(k), cleared)
+  }
+  // こぼれた範囲のセルを書いた。Excel と同じく、こぼした値を先に消して範囲を持ち主だけにし、持ち主を計算し直す
+  // （書いた中身が塞ぐので #SPILL! になる）。こぼした範囲の外の、こぼしたい範囲のセルは recalc_from が見る
+  let owners : Array[CellKey] = []
+  for a in self.arrays {
+    if a.is_spill() && a.sheet == name && a.owner != key && a.range.contains(at) {
+      owners.push(a.owner)
+      clear_span(s, a, k => k == at, cleared)
+      self.set_spill_range(a, { start: a.owner.at, end: a.owner.at, })
     }
   }
   self.unindex(key)
@@ -594,26 +681,107 @@ pub fn Calc::set_cell(
   self.skipped.remove(key)
   self.touch_extent(name, at)
   for k in cleared {
-    self.touch_extent(name, k.at)
+    self.touch_extent(name, k.0.at)
   }
   if cell.formula is Some(f) {
     self.register(key, f)
   }
-  Ok(self.recalc_from([key], cleared))
+  // こぼれる式を、評価しない式（読めない式、実装していない関数）で置き換えた。範囲を引き継いだが配る式が無いので、
+  // 前にこぼした値を空にし、式の範囲を持ち主だけに戻す
+  if old_span is Some({ kind: Spill, .. } as a) &&
+    self.span_of(key) is None &&
+    s.get(at) is Some({ formula: Some({ kind: Spill(_), .. } as f), .. } as c) {
+    clear_span(s, a, _ => false, cleared)
+    s.set(at, {
+      ..c,
+      formula: Some({ ..f, kind: Spill({ start: at, end: at, }), }),
+    })
+    |> ignore
+  }
+  let report = self.recalc_from([key, ..owners], cleared.map(c => c.0))
+  Ok(self.with_cleared(report, cleared))
+}
+
+///|
+/// 計算の前に空にしたセル（cleared。前の値と組）を、知らせの changed に入れる。計算が前と同じ値に戻したセルは外す。
+fn Calc::with_cleared(
+  self : Calc,
+  report : Report,
+  cleared : Array[(CellKey, @core.Value)],
+) -> Report {
+  if cleared.length() == 0 {
+    return report
+  }
+  let changed : @hashset.HashSet[CellKey] = @hashset.HashSet(report.changed)
+  for c in cleared {
+    if self.stored(c.0) == c.1 {
+      changed.remove(c.0)
+    } else {
+      changed.insert(c.0)
+    }
+  }
+  let out = changed.iter().collect()
+  out.sort_by_key(self.rank())
+  { ..report, changed: out, }
+}
+
+///|
+/// 配列数式かこぼれる式の範囲の、持ち主と keep のほかのセルの値を空にし、空にしたセルを cleared に足す。
+fn clear_span(
+  s : @core.Sheet,
+  a : ArraySpan,
+  keep : (@core.CellRef) -> Bool,
+  cleared : Array[(CellKey, @core.Value)],
+) -> Unit {
+  let r = a.range
+  for i = r.start.row; i <= r.end.row; i = i + 1 {
+    for j = r.start.col; j <= r.end.col; j = j + 1 {
+      let k = { sheet: a.sheet, at: { row: i, col: j, }, }
+      if k == a.owner || keep(k.at) {
+        continue
+      }
+      if s.get(k.at) is Some(c) && c.value != Empty {
+        s.set(k.at, { ..c, value: Empty, }) |> ignore
+        cleared.push((k, c.value))
+      }
+    }
+  }
 }
 
 ///|
 /// seeds の式と、seeds と changed_values（式でなく値が変わったセル）の下流を計算し直す。
-/// volatile なら、揮発性の関数と、評価で決まる参照をまだ覚えていない式も計算する。
+/// with_volatile なら、揮発性の関数と、評価で決まる参照をまだ覚えていない式も計算する。
 /// only の式（計算できる式と、計算できない式）は、下流をたどらずにその式だけを計算する（stale に入れる）。
 fn Calc::recalc_from(
   self : Calc,
   seeds : Array[CellKey],
   changed_values : Array[CellKey],
   changed_ranges~ : Array[(String, @core.Range)] = [],
-  volatile~ : Bool = true,
+  with_volatile~ : Bool = true,
   only~ : (Array[CellKey], Array[CellKey]) = ([], []),
 ) -> Report {
+  let (dirty, stale) = self.downstream(
+    seeds, changed_values, changed_ranges, with_volatile,
+  )
+  // 下流をたどった後に足す（先に dirty に入れると、mark がその先をたどらない）
+  for k in only.0 {
+    dirty.insert(k)
+  }
+  for k in only.1 {
+    stale.insert(k)
+  }
+  self.run(dirty, stale.iter().collect())
+}
+
+///|
+/// recalc_from の、計算し直す式（dirty）と、下流にある計算できない式（stale）。
+fn Calc::downstream(
+  self : Calc,
+  seeds : Array[CellKey],
+  changed_values : Array[CellKey],
+  changed_ranges : Array[(String, @core.Range)],
+  with_volatile : Bool,
+) -> (@hashset.HashSet[CellKey], @hashset.HashSet[CellKey]) {
   let dirty : @hashset.HashSet[CellKey] = @hashset.HashSet([])
   // 下流にある計算できない式。値は変えないので、その先の計算できる式は計算し直さない（後でたどるだけ）
   let stale : @hashset.HashSet[CellKey] = @hashset.HashSet([])
@@ -631,7 +799,7 @@ fn Calc::recalc_from(
   for k in seeds {
     mark(k)
   }
-  if volatile {
+  if with_volatile {
     for entry in self.formulas {
       if entry.1.is_volatile || entry.1.dynamic is Unevaluated {
         mark(entry.0)
@@ -639,7 +807,7 @@ fn Calc::recalc_from(
     }
   }
   // 読む先の分からない計算できない式は、何かが変われば下流とみなす
-  if volatile || seeds.length() > 0 || changed_values.length() > 0 {
+  if with_volatile || seeds.length() > 0 || changed_values.length() > 0 {
     for entry in self.skipped {
       if entry.1.reads is Anything {
         mark(entry.0)
@@ -652,6 +820,27 @@ fn Calc::recalc_from(
   }
   for k in changed_values {
     self.dependents_of(k, mark)
+  }
+  // こぼしたい範囲の、こぼした範囲の外のセルが変わった。塞いだか空けたかもしれないので、持ち主を計算し直す。
+  // #SPILL! の持ち主は、want を知らないことがある（ブックから読んだか、行の編集で作り直した）。そのときは、
+  // 持ち主から右下のセルが変われば計算し直す
+  for k in [..seeds, ..changed_values] {
+    for a in self.arrays {
+      if a.is_spill() &&
+        a.sheet == k.sheet &&
+        k != a.owner &&
+        !a.range.contains(k.at) &&
+        (
+          a.want.contains(k.at) ||
+          (
+            self.stored(a.owner) is Error(Spill) &&
+            k.at.row >= a.owner.at.row &&
+            k.at.col >= a.owner.at.col
+          )
+        ) {
+        mark(a.owner)
+      }
+    }
   }
   for r in changed_ranges {
     dependents_in_range(self.index, r.0, r.1, mark)
@@ -678,14 +867,7 @@ fn Calc::recalc_from(
       }
     })
   }
-  // 下流をたどった後に足す（先に dirty に入れると、mark がその先をたどらない）
-  for k in only.0 {
-    dirty.insert(k)
-  }
-  for k in only.1 {
-    stale.insert(k)
-  }
-  self.run(dirty, stale.iter().collect())
+  (dirty, stale)
 }
 
 ///|
@@ -703,6 +885,8 @@ priv struct Pass {
   stack : Array[CellKey]
   circular : @hashset.HashSet[CellKey]
   changed : Array[CellKey]
+  /// こぼれる式の範囲が変わって、値が入ったか空になったセル。読む式は、この計算の後でもう一度計算する
+  resized : @hashset.HashSet[CellKey]
 }
 
 ///|
@@ -713,6 +897,91 @@ fn Calc::run(
   dirty : @hashset.HashSet[CellKey],
   stale : Array[CellKey],
 ) -> Report {
+  let (report, resized) = self.run_once(dirty, stale)
+  let mut report = report
+  let mut resized = resized
+  // こぼれる式の範囲が変わったら、値が入ったか空になったセルを読む式を計算し直す。
+  // 範囲が互いに押し合う式が止まらないときのために、回数を限る
+  let mut rounds = 0
+  while resized.length() > 0 && rounds < spill_rounds {
+    let (d, s) = self.downstream([], resized, [], false)
+    if d.length() == 0 && s.length() == 0 {
+      break
+    }
+    let (next, more) = self.run_once(d, s.iter().collect())
+    report = merge_reports(report, next)
+    resized = more
+    rounds += 1
+  }
+  // 限りに達しても範囲が決まらない。その範囲のこぼれる式の持ち主を、循環参照として知らせる（値は最後の計算のまま）
+  if resized.length() > 0 {
+    let owners : @hashset.HashSet[CellKey] = @hashset.HashSet(report.circular)
+    for k in resized {
+      for a in self.arrays {
+        if a.is_spill() && a.sheet == k.sheet && a.want.contains(k.at) {
+          owners.insert(a.owner)
+        }
+      }
+    }
+    report = { ..report, circular: owners.iter().collect(), }
+  }
+  if rounds > 0 {
+    let rank = self.rank()
+    report.changed.sort_by_key(rank)
+    report.circular.sort_by_key(rank)
+    report.stale.sort_by_key(e => rank(e.0))
+  }
+  report
+}
+
+///|
+/// こぼれる式の範囲が変わった後に、続けて計算する回数の限り。
+let spill_rounds : Int32 = 16
+
+///|
+/// 知らせのセルの並べ方。シートの順、行、列の順。
+fn Calc::rank(self : Calc) -> (CellKey) -> (Int32, Int32, Int32) {
+  let sheet_order = self.book.sheets().map(s => s.name())
+  k => (sheet_order.search(k.sheet).unwrap_or(0), k.at.row, k.at.col)
+}
+
+///|
+/// 続けて計算した 2 つの知らせを 1 つにする。skipped はブックの全部なので後の方を使う。
+fn merge_reports(a : Report, b : Report) -> Report {
+  let union = (x : Array[CellKey], y : Array[CellKey]) => {
+    let seen : @hashset.HashSet[CellKey] = @hashset.HashSet(x)
+    let out = x.copy()
+    for k in y {
+      if !seen.contains(k) {
+        seen.insert(k)
+        out.push(k)
+      }
+    }
+    out
+  }
+  let seen : @hashset.HashSet[CellKey] = @hashset.HashSet(a.stale.map(e => e.0))
+  let stale = a.stale.copy()
+  for e in b.stale {
+    if !seen.contains(e.0) {
+      seen.insert(e.0)
+      stale.push(e)
+    }
+  }
+  {
+    changed: union(a.changed, b.changed),
+    circular: union(a.circular, b.circular),
+    skipped: b.skipped,
+    stale,
+  }
+}
+
+///|
+/// dirty の式を 1 回計算し、知らせと、こぼれる式の範囲が変わったセルを返す。
+fn Calc::run_once(
+  self : Calc,
+  dirty : @hashset.HashSet[CellKey],
+  stale : Array[CellKey],
+) -> (Report, Array[CellKey]) {
   let pass = {
     calc: self,
     dirty,
@@ -720,11 +989,9 @@ fn Calc::run(
     stack: [],
     circular: @hashset.HashSet([]),
     changed: [],
+    resized: @hashset.HashSet([]),
   }
-  let sheet_order = self.book.sheets().map(s => s.name())
-  let rank = (k : CellKey) => {
-    (sheet_order.search(k.sheet).unwrap_or(0), k.at.row, k.at.col)
-  }
+  let rank = self.rank()
   let start = dirty.iter().collect()
   start.sort_by_key(rank)
   for k in self.topo_order(start, dirty) {
@@ -737,7 +1004,10 @@ fn Calc::run(
   skipped.sort_by_key(e => rank(e.0))
   let stale = stale.map(k => (k, self.skipped.get(k).unwrap().reason))
   stale.sort_by_key(e => rank(e.0))
-  { changed: pass.changed, circular, skipped, stale, }
+  (
+    { changed: pass.changed, circular, skipped, stale, },
+    pass.resized.iter().collect(),
+  )
 }
 
 ///|
@@ -857,10 +1127,23 @@ fn Pass::compute(self : Pass, key : CellKey) -> @core.Value {
   self.stack.push(key)
   let found : Array[(String, @core.Range)] = []
   let env = self.env(key, self.calc.dynamic_sink(found))
-  let results : Array[(CellKey, @core.Value)] = match fc.array {
-    None => [(key, @formula.eval_value(fc.expr, env))]
-    Some(r) =>
-      spread(key.sheet, r, @formula.evaluate(fc.expr, env, array=true), env)
+  let mut resize : (ArraySpan, SpillPlan)? = None
+  let results : Array[(CellKey, @core.Value)] = match fc.shape {
+    Single => [(key, @formula.eval_value(fc.expr, env))]
+    Spans({ kind: Fixed, range, .. }) =>
+      spread(key.sheet, range, @formula.evaluate(fc.expr, env, array=true), env)
+    Spans({ kind: Spill, .. } as a) => {
+      let rows = spill_rows(@formula.evaluate(fc.expr, env, array=true), env)
+      let plan = spill_plan(
+        a.owner.at,
+        a.range,
+        rows.length(),
+        rows[0].length(),
+        self.calc.occupied(a.sheet),
+      )
+      resize = Some((a, plan))
+      spill_values(a, plan, rows)
+    }
   }
   self.stack.pop() |> ignore
   self.marks[key] = Done
@@ -871,7 +1154,152 @@ fn Pass::compute(self : Pass, key : CellKey) -> @core.Value {
   for e in results {
     self.write(e.0, e.1)
   }
+  if resize is Some((a, plan)) {
+    self.resize(a, plan)
+  }
   results[0].1
+}
+
+///|
+/// こぼれる式の範囲の決め方（spill_plan の結果）。
+priv struct SpillPlan {
+  /// こぼす範囲。塞がれていれば持ち主だけ
+  range : @core.Range
+  /// 結果の大きさの範囲。シートの端を越えれば持ち主だけ
+  want : @core.Range
+  /// 塞がれているか、シートの端を越える。持ち主を #SPILL! にする
+  blocked : Bool
+}
+
+///|
+/// こぼれる式の範囲を、結果の大きさ（h×w）で決め直す。ブックを読まない。
+/// 結果の大きさの範囲の、持ち主のほかのセルが、前の範囲（old）の外にあって occupied（値か式がある）なら、塞がれている。
+/// シートの端を越えても塞がれている扱い。
+/// FIXME: 2 つのこぼれる式が、同じ空のセルへ同時にこぼすときは、先に計算した方が取る。Excel の決め方は確かめていない
+fn spill_plan(
+  owner : @core.CellRef,
+  old : @core.Range,
+  h : Int32,
+  w : Int32,
+  occupied : (@core.CellRef) -> Bool,
+) -> SpillPlan {
+  let only : @core.Range = { start: owner, end: owner, }
+  if owner.row + h > @core.MAX_ROWS || owner.col + w > @core.MAX_COLS {
+    return { range: only, want: only, blocked: true, }
+  }
+  let want : @core.Range = {
+    start: owner,
+    end: { row: owner.row + h - 1, col: owner.col + w - 1, },
+  }
+  for i = want.start.row; i <= want.end.row; i = i + 1 {
+    for j = want.start.col; j <= want.end.col; j = j + 1 {
+      let at : @core.CellRef = { row: i, col: j, }
+      if at != owner && !old.contains(at) && occupied(at) {
+        return { range: only, want, blocked: true, }
+      }
+    }
+  }
+  { range: want, want, blocked: false, }
+}
+
+///|
+/// シートのセルが、値か式を持つか（こぼす先を塞ぐか）。
+fn Calc::occupied(self : Calc, sheet : String) -> (@core.CellRef) -> Bool {
+  let s = self.sheets.get(sheet)
+  at => {
+    s.bind(s => s.get(at)) is Some(c) &&
+    (c.formula is Some(_) || c.value != Empty)
+  }
+}
+
+///|
+/// 決めた範囲に書く値。持ち主が先で、前の範囲で新しい範囲の外のセルは Empty。
+/// 塞がれていれば持ち主だけを #SPILL! にする。結果の空のセルは 0 にする（配列数式と同じ）。
+fn spill_values(
+  a : ArraySpan,
+  plan : SpillPlan,
+  rows : Array[Array[@core.Value]],
+) -> Array[(CellKey, @core.Value)] {
+  let owner = a.owner.at
+  let range = plan.range
+  let values = []
+  for i = range.start.row; i <= range.end.row; i = i + 1 {
+    for j = range.start.col; j <= range.end.col; j = j + 1 {
+      let x : @core.Value = if plan.blocked {
+        Error(Spill)
+      } else {
+        match rows[i - owner.row][j - owner.col] {
+          Empty => Number(0.0)
+          x => x
+        }
+      }
+      values.push(({ sheet: a.sheet, at: { row: i, col: j, }, }, x))
+    }
+  }
+  let old = a.range
+  for i = old.start.row; i <= old.end.row; i = i + 1 {
+    for j = old.start.col; j <= old.end.col; j = j + 1 {
+      let at : @core.CellRef = { row: i, col: j, }
+      if !range.contains(at) {
+        values.push(({ sheet: a.sheet, at, }, Empty))
+      }
+    }
+  }
+  values
+}
+
+///|
+/// こぼれる式の結果の並び。範囲の参照は、使っている範囲で切ってから読む（`=A:A` で 1,048,576 行を読まない）。
+/// FIXME: 列全体の参照は、Excel は列の全部をこぼす。使っている範囲で切ると、下の空のセルの 0 がこぼれない
+fn spill_rows(
+  v : @formula.Val,
+  env : @formula.Env,
+) -> Array[Array[@core.Value]] {
+  match v {
+    Arr(rows) if rows.length() > 0 && rows[0].length() > 0 => rows
+    Arr(_) => [[Error(Calc)]]
+    Scalar(x) => [[x]]
+    Ref(s, rr) => {
+      let (last_row, last_col) = match (env.sheet_extent)(s) {
+        Some(e) =>
+          (
+            @cmp.maximum(rr.start.row, @cmp.minimum(rr.end.row, e.rows - 1)),
+            @cmp.maximum(rr.start.col, @cmp.minimum(rr.end.col, e.cols - 1)),
+          )
+        None => (rr.start.row, rr.start.col)
+      }
+      let out = []
+      for i = rr.start.row; i <= last_row; i = i + 1 {
+        let row = []
+        for j = rr.start.col; j <= last_col; j = j + 1 {
+          row.push((env.get_cell)(s, { row: i, col: j, }))
+        }
+        out.push(row)
+      }
+      out
+    }
+  }
+}
+
+///|
+/// こぼれる式の範囲を書き戻す。範囲が変わったら、値が入ったか空になったセルを resized に足す。
+fn Pass::resize(self : Pass, a : ArraySpan, plan : SpillPlan) -> Unit {
+  a.want = plan.want
+  if a.range == plan.range {
+    return
+  }
+  let old = a.range
+  self.calc.set_spill_range(a, plan.range)
+  for r in [old, plan.range] {
+    for i = r.start.row; i <= r.end.row; i = i + 1 {
+      for j = r.start.col; j <= r.end.col; j = j + 1 {
+        let k = { sheet: a.sheet, at: { row: i, col: j, }, }
+        if k != a.owner {
+          self.resized.insert(k)
+        }
+      }
+    }
+  }
 }
 
 ///|
@@ -1041,6 +1469,17 @@ pub fn Calc::edit_lines(
   edit : @core.LineEdit,
 ) -> Result[Report, CalcError] {
   guard self.canonical(sheet) is Some(name) else { return Err(NoSheet(sheet)) }
+  // 持ち主が消えるこぼれる式。こぼした値が残るので、編集の後に空にする（編集の後の番地で控える）。
+  // 範囲の中を編集したこぼれる式は、core が範囲をずらして式が書き換わる（rewritten）ので、持ち主を計算し直して範囲を決め直す
+  let orphaned : Array[@core.Range] = []
+  for a in self.arrays {
+    if a.is_spill() &&
+      a.sheet == name &&
+      edit.cell(a.owner.at) is None &&
+      edit.range(a.range) is Some(r) {
+      orphaned.push(r)
+    }
+  }
   let done = self.book.apply_line_edit(
     name,
     edit,
@@ -1053,6 +1492,21 @@ pub fn Calc::edit_lines(
   // FIXME: 依存を作り直さず、持っている式の読んだ結果（Expr）と逆引きのキーをずらせば、実際のブック
   // （式 6091、1 行の挿入）で build の約 50ms が無くなる見込み（2026-12-06 に測った内訳。計 200ms、PM と確認して今はやらない）。
   // apply_line_edit の書き直しも、ここの Expr を使えば式の読み直しの約 35ms が減る
+  let cleared : Array[(CellKey, @core.Value)] = []
+  if self.sheets.get(name) is Some(s) {
+    for r in orphaned {
+      for i = r.start.row; i <= r.end.row; i = i + 1 {
+        for j = r.start.col; j <= r.end.col; j = j + 1 {
+          let at : @core.CellRef = { row: i, col: j, }
+          if s.get(at) is Some({ formula: None, value: v, .. } as cell) &&
+            v != Empty {
+            s.set(at, { ..cell, value: Empty, }) |> ignore
+            cleared.push(({ sheet: name, at, }, v))
+          }
+        }
+      }
+    }
+  }
   self.build()
   let seeds : Array[CellKey] = edited.rewritten.map(p => {
     sheet: p.0,
@@ -1064,7 +1518,12 @@ pub fn Calc::edit_lines(
       seeds.push(key)
     }
   }
-  Ok(self.recalc_from(seeds, [], changed_ranges=edited.shifted))
+  let report = self.recalc_from(
+    seeds,
+    cleared.map(c => c.0),
+    changed_ranges=edited.shifted,
+  )
+  Ok(self.with_cleared(report, cleared))
 }
 
 ///|

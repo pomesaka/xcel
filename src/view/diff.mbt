@@ -43,7 +43,8 @@ fn relative_kind(
   at : @core.CellRef,
 ) -> (Int32, Int32, Int32, Int32)? {
   match kind {
-    Normal => None
+    // こぼれる式の範囲は、計算の結果で変わるので比べない
+    Normal | Spill(_) => None
     Array(r) =>
       Some(
         (

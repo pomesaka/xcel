@@ -32,6 +32,9 @@ pub(all) enum FormulaKind {
   /// 配列数式（xlsx の `t="array"` と ref）。式は範囲の左上のセルだけが持ち、範囲のほかのセルは
   /// 計算した値だけを持つ。再計算は、この範囲に結果を広げる。
   Array(Range)
+  /// こぼれる式（動的配列）。範囲は最後にこぼした範囲で、左上がこの式のセル。範囲のほかのセルは、こぼした値だけを持つ。
+  /// 配列数式と違い、範囲は評価のたびに結果の大きさで決め直す（src/calc）。
+  Spill(Range)
 }
 
 ///|
@@ -46,6 +49,13 @@ pub(all) struct Formula {
 ///|
 pub fn Formula::normal(text : String) -> Formula {
   { text, kind: Normal, }
+}
+
+///|
+/// at のセルに書く、こぼれる式。範囲は持ち主だけで、計算が結果の大きさで決め直す。
+/// 画面と CLI で打った式はこれにする（Excel 365 は、打った式の結果が配列なら範囲へこぼす）。
+pub fn Formula::spill(text : String, at : CellRef) -> Formula {
+  { text, kind: Spill({ start: at, end: at, }), }
 }
 
 ///|
