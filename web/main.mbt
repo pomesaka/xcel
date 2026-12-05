@@ -55,6 +55,8 @@ priv struct App {
   mut measured : Bool
   /// シートを開くたびに増やす。古い /api/sheet の返事を捨てるのに使う。
   mut open_seq : Int32
+  /// 形を取り直すたびに増やす。続けて取り直したとき、先に頼んだ小さい形の返事が後から届いても使わない。
+  mut layout_seq : Int32
   /// 帯に出す失敗。つながりの失敗と、読み込みの失敗を別に持ち、片方が直っても他方を消さない。
   mut conn_error : String
   mut load_error : String
@@ -915,16 +917,19 @@ fn schedule(app : App) -> Unit {
 }
 
 ///|
-/// 開いているシートの形を取り直し、塊も取り直す。選んでいるセル、スクロール、編集はそのまま残す。
+/// 開いているシートの形を取り直す。作り直した SheetView は塊を持たないので、次に描くときに見える塊を取り直す。
+/// 選んでいるセル、スクロール、編集はそのまま残す。
 /// 書いたセルで値のある範囲が広がり、格子の端が近づいたときに使う。
 fn reload_layout(app : App, name : String) -> Unit {
   let seq = app.open_seq
+  app.layout_seq += 1
+  let lseq = app.layout_seq
   fetch_text("/api/sheet?name=" + encode_component(name), app.token, fn(
     status,
     body,
   ) {
-    // 取っている間にほかのシートを開いたら捨てる
-    if seq != app.open_seq {
+    // 取っている間にほかのシートを開いたか、後からもう一度取り直していたら捨てる
+    if seq != app.open_seq || lseq != app.layout_seq {
       return
     }
     let parsed = if status == 200 {
@@ -1019,6 +1024,7 @@ fn main {
     in_flight: 0,
     measured: false,
     open_seq: 0,
+    layout_seq: 0,
     conn_error: "",
     load_error: "",
     client: new_client_id(),
