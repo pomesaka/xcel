@@ -13,7 +13,8 @@ priv struct CellData {
 }
 
 ///|
-/// 結合セルの範囲（両端を含む）。
+/// 結合セルの範囲（両端を含む）。選んだ範囲（selection_range）も同じ形で持つ。
+#derive(Eq, Debug)
 priv struct Merge {
   r0 : Int32
   c0 : Int32
@@ -64,9 +65,12 @@ priv struct App {
   client : String
   /// 知っている中で最新のブックの版。書き込みに base として付ける。
   mut version : Int32
-  /// 選んだセル。結合したセルでは左上。
+  /// 選んだセル（打つ先、数式バーの中身）。結合したセルでは左上。
   mut sel_r : Int32
   mut sel_c : Int32
+  /// 選んだ範囲の、選んだセルと向かい合う角。範囲が選んだセル 1 つなら選んだセルと同じ。
+  mut end_r : Int32
+  mut end_c : Int32
   /// セルか数式バーで編集している間。
   mut editing : Bool
   /// 数式バーに出している、選んだセルの中身（/api/cell の input）。
@@ -87,6 +91,10 @@ priv struct App {
   history : History
   /// 帯に出す、書き込みの失敗と、戻さなかったセル。
   mut edit_error : String
+  /// コメントのパネル。
+  comments : CommentPanel
+  /// シートを開いた後に選ぶ範囲（行0, 列0, 行1, 列1）。別のシートのコメントを開いたときに使う。
+  mut select_after_open : (Int32, Int32, Int32, Int32)?
 }
 
 ///|
@@ -814,7 +822,10 @@ fn draw(app : App, sv : SheetView) -> Unit {
       "#9e9e9e",
     )
   }
+  draw_comment_marks(app, sv, vw, vh)
   draw_selection(app, sv, vw, vh)
+  // 三角は選択の枠の上に描く（1 セルを選んでいると、枠が角の三角を覆うため）
+  draw_comment_corners(app, sv, vw, vh)
   report("draw", now() - t0)
 }
 
@@ -928,7 +939,11 @@ fn schedule(app : App) -> Unit {
 /// 開いているシートの形を取り直す。作り直した SheetView は塊を持たないので、次に描くときに見える塊を取り直す。
 /// 選んでいるセル、スクロール、編集はそのまま残す。
 /// 書いたセルで値のある範囲が広がり、格子の端が近づいたときに使う。
-fn reload_layout(app : App, name : String) -> Unit {
+fn reload_layout(
+  app : App,
+  name : String,
+  after? : (App, SheetView) -> Unit,
+) -> Unit {
   let seq = app.open_seq
   app.layout_seq += 1
   let lseq = app.layout_seq
@@ -955,15 +970,39 @@ fn reload_layout(app : App, name : String) -> Unit {
     let sv = SheetView::from_json(j)
     app.sheet = Some(sv)
     set_spacer(gutter_w + sv.cols.total(), gutter_h + sv.rows.total())
+    if after is Some(f) {
+      f(app, sv)
+    }
     schedule(app)
   })
+}
+
+///|
+/// サーバーを起動し直した後の形に、選んだ範囲を合わせる。保存していない行の編集は消えているので、どこへずれたかは
+/// 分からない。番地はそのままにしてシートの中へ収め、番地の欄と数式バーをそのセルの今の中身で出し直す。
+fn refit_selection(app : App, sv : SheetView) -> Unit {
+  let clamp = fn(i : Int32, n : Int32) {
+    @cmp.maximum(0, @cmp.minimum(i, n - 1))
+  }
+  app.sel_r = clamp(app.sel_r, sv.rows.count())
+  app.end_r = clamp(app.end_r, sv.rows.count())
+  app.sel_c = clamp(app.sel_c, sv.cols.count())
+  app.end_c = clamp(app.end_c, sv.cols.count())
+  if !app.editing {
+    set_address(range_address(sv.merges, app.range(sv)))
+    load_input(app)
+  }
 }
 
 ///|
 /// タブの i 番目のシートを開く。
 fn open_sheet(app : App, i : Int32) -> Unit {
   guard app.names.get(i) is Some(name) else { return }
-  render_tabs(FixedArray::from_array(app.names), i, fn(j) { open_sheet(app, j) })
+  // タブで開くときは、前に頼んだ「開いた後に選ぶ範囲」を使わない（開き直す前に別のシートのコメントを開いていた場合）
+  render_tabs(FixedArray::from_array(app.names), i, fn(j) {
+    app.select_after_open = None
+    open_sheet(app, j)
+  })
   set_hash_param("s", name)
   let t0 = now()
   app.open_seq += 1
@@ -977,6 +1016,7 @@ fn open_sheet(app : App, i : Int32) -> Unit {
       return
     }
     if status != 200 {
+      app.select_after_open = None
       load_failed(
         app,
         "シートを読めない（\{status}）。xcel-serve が動いているかを確かめて、タブを押し直す",
@@ -985,6 +1025,7 @@ fn open_sheet(app : App, i : Int32) -> Unit {
     }
     let j = @json.parse(body) catch {
       _ => {
+        app.select_after_open = None
         load_failed(
           app, "シートの形を読めない。xcel-serve と画面を同じ版でビルドし直す",
         )
@@ -1008,9 +1049,13 @@ fn open_sheet(app : App, i : Int32) -> Unit {
     app.editing = false
     app.edit_when_ready = false
     set_input_text("")
-    app.sel_r = 0
-    app.sel_c = 0
-    select_cell(app, 0, 0)
+    match app.select_after_open {
+      Some((r0, c0, r1, c1)) => {
+        app.select_after_open = None
+        select_range(app, r0, c0, r1, c1)
+      }
+      None => select_cell(app, 0, 0)
+    }
     // 最初に開いたときだけ格子に focus を置く。タブをキーで切り替えたときは、タブに focus を残す
     if first {
       focus_editor()
@@ -1039,6 +1084,8 @@ fn main {
     version: 0,
     sel_r: 0,
     sel_c: 0,
+    end_r: 0,
+    end_c: 0,
     editing: false,
     input: "",
     select_seq: 0,
@@ -1050,6 +1097,8 @@ fn main {
     date1904: false,
     history: { undo: [], redo: [], },
     edit_error: "",
+    comments: CommentPanel::new(),
+    select_after_open: None,
   }
   fetch_text("/api/book", app.token, fn(status, body) {
     if status != 200 {
@@ -1089,13 +1138,30 @@ fn main {
     setup_editing(
       fn(key, shift, cmd, from_bar) { on_key(app, key, shift, cmd, from_bar) },
       fn(from_bar) { on_input(app, from_bar) },
-      fn(x, y, dbl) { on_pointer(app, x, y, dbl) },
+      fn(x, y, code) {
+        match PointerKind::of_code(code) {
+          Some(kind) => on_pointer(app, x, y, kind)
+          None => ()
+        }
+      },
     )
     listen_events(
       "/api/events?k=" + app.token,
-      fn(data) {
+      FixedArray::from_array(["change", "rows", "comment"]),
+      fn(name, data) {
+        if name == "comment" {
+          match read_comment_reply(data) {
+            Some(c) => take_comment(app, c)
+            None => ()
+          }
+          return
+        }
         let j = @json.parse(data) catch { _ => Json::null() }
         note_version(app, j)
+        if name == "rows" {
+          on_rows(app, j)
+          return
+        }
         if !app.editing {
           load_input(app)
         }
@@ -1116,15 +1182,23 @@ fn main {
           if app.conn_error != "" {
             app.conn_error = ""
             app.load_error = ""
-            refetch_chunks(app)
+            // サーバーを起動し直していれば、行の数や結合も変わりうるので、塊だけでなく形から取り直す
+            match app.sheet {
+              Some(sv) => reload_layout(app, sv.name, after=refit_selection)
+              None => refetch_chunks(app)
+            }
             reload_version(app)
+            load_comments(app)
           }
         } else {
           app.conn_error = "サーバーとつながっていない。xcel-serve を起動し直すと、自動でつなぎ直す"
         }
         show_errors(app)
+        render_comments(app, "")
       },
     )
+    setup_comment_panel(fn(kind, arg) { comment_action(app, kind, arg) })
+    load_comments(app)
     let wanted = hash_param("s")
     let start = match app.names.search(wanted) {
       Some(i) => i
@@ -1132,6 +1206,63 @@ fn main {
     }
     open_sheet(app, start)
   })
+}
+
+///|
+/// ほかから行か列を挿入か削除した（event: rows。edit の axis が rows か cols）。開いているシートなら、形と塊を取り直し、
+/// 選んだセルと元に戻すの履歴の番地をずらす。どのシートでも、コメントの範囲はサーバーがずらすので読み直す。
+/// 塊は refetch_chunks でなく形から取り直す（ずれた行のセルが、届くまで古い位置に残らないように）。
+fn on_rows(app : App, j : Json) -> Unit {
+  guard field(j, "sheet") is Some(String(sheet)) &&
+    field(j, "edit") is Some(e) &&
+    @view.parse_line_edit(e) is Ok(edit) else {
+    // どの行が動いたか分からない。形とコメントは取り直し、ずらせない履歴は捨てる
+    app.history.undo.clear()
+    app.history.redo.clear()
+    app.edit_error = "ほかから行が動いたが、どの行かを読めなかった。元に戻すの履歴を消した。xcel-serve と画面を同じ版でビルドし直す"
+    show_errors(app)
+    load_comments(app)
+    match app.sheet {
+      Some(sv) => reload_layout(app, sv.name)
+      None => ()
+    }
+    return
+  }
+  app.history.shift_lines(sheet, edit)
+  // コメントの範囲はサーバーがずらし（消えたものは消し）、ファイルに書いてから流すので、読み直す
+  load_comments(app)
+  match app.sheet {
+    Some(sv) if sv.name == sheet => {
+      let delta = match edit {
+        Insert(count~, ..) => count
+        Delete(count~, ..) => -count
+      }
+      // 編集中のセルの行か列が消えたら、書く先が無いので編集をやめる。残れば、ずれた先のセルに書く
+      if app.editing &&
+        shift_cell(edit, { row: app.sel_r, col: app.sel_c, }) is None {
+        end_edit(app)
+      }
+      match axis_of(edit) {
+        Rows => {
+          let n = sv.rows.count() + delta
+          app.sel_r = shift_selected(edit, app.sel_r, n)
+          app.end_r = shift_selected(edit, app.end_r, n)
+        }
+        Cols => {
+          let n = sv.cols.count() + delta
+          app.sel_c = shift_selected(edit, app.sel_c, n)
+          app.end_c = shift_selected(edit, app.end_c, n)
+        }
+      }
+      // 編集中も、番地の欄は打っているセルのずれた先を出す
+      set_address(range_address(sv.merges, app.range(sv)))
+      if !app.editing {
+        load_input(app)
+      }
+      reload_layout(app, sheet)
+    }
+    _ => ()
+  }
 }
 
 ///|

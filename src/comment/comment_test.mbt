@@ -275,3 +275,15 @@ test "to_file_json: 保存していない行の編集を逆に当てた番地で
   // 保存していない編集が無ければ、今の番地のまま
   assert_eq(@comment.Comments::parse(cs.to_file_json([][:]).stringify()), cs)
 }
+
+///|
+test "Comment::from_json: to_json の形を読み戻す" {
+  let cs = @comment.Comments::new()
+  let c = cs.add(
+    sheet="S",
+    range=@core.Range::parse("B3:C5").unwrap(),
+    at="2026-12-05T21:03:00+09:00",
+    text="見て",
+  )
+  assert_eq(@comment.Comment::from_json(c.to_json()), c)
+}

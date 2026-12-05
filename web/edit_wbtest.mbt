@@ -5,6 +5,11 @@ test "key_action: 編集していない間と、編集中のキー" {
     ("ArrowDown", false, false, false, Move(1, 0)),
     ("ArrowLeft", false, false, false, Move(0, -1)),
     ("ArrowRight", false, false, false, Move(0, 1)),
+    ("ArrowUp", true, false, false, Extend(-1, 0)),
+    ("ArrowDown", true, false, false, Extend(1, 0)),
+    ("ArrowLeft", true, false, false, Extend(0, -1)),
+    ("ArrowRight", true, false, false, Extend(0, 1)),
+    ("ArrowRight", true, false, true, Pass),
     ("Enter", false, false, false, Move(1, 0)),
     ("Enter", true, false, false, Move(-1, 0)),
     ("Tab", false, false, false, Move(0, 1)),
@@ -171,4 +176,178 @@ test "skipped_cells: 書かなかったセルの番地" {
   }
   assert_eq(skipped_cells(j), ["A1", "B2"])
   assert_eq(skipped_cells(Json::null()), [])
+}
+
+///|
+test "selection_range: 2 つの角の長方形を、重なる結合の全体まで広げる" {
+  // B2:C3 と E2:E5 が結合
+  let merges : Array[Merge] = [
+    { r0: 1, c0: 1, r1: 2, c1: 2, },
+    { r0: 1, c0: 4, r1: 4, c1: 4, },
+  ]
+  // (選んだセル, 動く角, 期待する範囲, 番地)
+  let cases : Array[((Int32, Int32), (Int32, Int32), Merge, String)] = [
+    ((0, 0), (0, 0), { r0: 0, c0: 0, r1: 0, c1: 0, }, "A1"),
+    ((3, 3), (0, 0), { r0: 0, c0: 0, r1: 3, c1: 3, }, "A1:D4"),
+    // 結合の一部に掛かると、結合の全体まで広げる
+    ((0, 0), (1, 1), { r0: 0, c0: 0, r1: 2, c1: 2, }, "A1:C3"),
+    // 広げた先で別の結合に掛かれば、それも入れる
+    ((2, 2), (2, 4), { r0: 1, c0: 1, r1: 4, c1: 4, }, "B2:E5"),
+    // 結合 1 つだけなら番地は左上
+    ((1, 1), (2, 2), { r0: 1, c0: 1, r1: 2, c1: 2, }, "B2"),
+  ]
+  for i, c in cases {
+    let m = selection_range(merges, c.0.0, c.0.1, c.1.0, c.1.1)
+    assert_eq(m, c.2, msg="case \{i}")
+    assert_eq(range_address(merges, m), c.3, msg="case \{i}")
+  }
+}
+
+///|
+fn step_at(sheet : String, rows : Array[Int32]) -> Step {
+  {
+    sheet,
+    written: rows.map(r => {
+      at: { row: r, col: 0, },
+      before: Value(Empty),
+      after: Value(Empty),
+      style_before: None,
+    }),
+  }
+}
+
+///|
+fn step_rows(list : Array[Step]) -> Array[(String, Array[Int32])] {
+  list.map(s => (s.sheet, s.written.map(w => w.at.row)))
+}
+
+///|
+test "History::shift_lines: 同じシートの番地をずらし、消えた行を書いた 1 歩は捨てる" {
+  // 元に戻すの列は、S の 2 行目と 3 行目、S の 4 行目、T の 3 行目を書いた 3 歩。やり直すの列は S の 1 行目
+  // (名前, 編集, 元に戻すの列の期待, やり直すの列の期待)
+  let cases : Array[
+    (
+      String,
+      @core.LineEdit,
+      Array[(String, Array[Int32])],
+      Array[(String, Array[Int32])],
+    ),
+  ] = [
+    (
+      "3 行目に 3 行足すと、3 行目から下が 3 つ下がる",
+      Insert(axis=Rows, at=2, count=3),
+      [("S", [1, 5]), ("S", [6]), ("T", [2])],
+      [("S", [0])],
+    ),
+    (
+      "3 行目から 2 行消すと、そこを書いた 1 歩は一部でも捨てる",
+      Delete(axis=Rows, at=2, count=2),
+      [("T", [2])],
+      [("S", [0])],
+    ),
+    (
+      "1 行目を消すと、下の行が上がり、1 行目を書いたやり直しは捨てる",
+      Delete(axis=Rows, at=0, count=1),
+      [("S", [0, 1]), ("S", [2]), ("T", [2])],
+      [],
+    ),
+  ]
+  for c in cases {
+    let h : History = {
+      undo: [step_at("S", [1, 2]), step_at("S", [3]), step_at("T", [2])],
+      redo: [step_at("S", [0])],
+    }
+    h.shift_lines("S", c.1)
+    assert_eq(step_rows(h.undo), c.2, msg=c.0)
+    assert_eq(step_rows(h.redo), c.3, msg=c.0)
+  }
+}
+
+///|
+test "shift_selected: ずらし、消えたら消した所の行、シートの外なら最後の行" {
+  // (編集, 選んでいた行, 編集の後の行の数, 期待)
+  let cases : Array[(@core.LineEdit, Int32, Int32, Int32)] = [
+    (Insert(axis=Rows, at=2, count=3), 1, 20, 1),
+    (Insert(axis=Rows, at=2, count=3), 2, 20, 5),
+    (Delete(axis=Rows, at=2, count=2), 5, 20, 3),
+    (Delete(axis=Rows, at=2, count=2), 3, 20, 2),
+    (Delete(axis=Rows, at=8, count=2), 9, 8, 7),
+  ]
+  for i, c in cases {
+    assert_eq(shift_selected(c.0, c.1, c.2), c.3, msg="case \{i}")
+  }
+}
+
+///|
+test "History::shift_lines: 戻す中身の式の参照も書き換える。ほかのシートの式も、編集したシートを指していれば" {
+  let w = fn(
+    row : Int32,
+    before : @view.Entry,
+    after : @view.Entry,
+  ) -> @view.Written {
+    { at: { row, col: 0, }, before, after, style_before: None, }
+  }
+  let h : History = {
+    undo: [
+      // S の A5 の =A1 を 3 に変えた
+      { sheet: "S", written: [w(4, Formula("A1"), Value(Number(3.0)))], },
+      // T の A1 に =S!A2 を書いた
+      { sheet: "T", written: [w(0, Value(Empty), Formula("S!A2"))], },
+      // T の A2 の =A1 は T の中だけを指す
+      { sheet: "T", written: [w(1, Formula("A1"), Value(Empty))], },
+    ],
+    redo: [],
+  }
+  h.shift_lines("S", Insert(axis=Rows, at=0, count=1))
+  let got = h.undo.map(s => {
+    let x = s.written[0]
+    (s.sheet, x.at.row, x.before, x.after)
+  })
+  assert_eq(got, [
+    ("S", 5, Formula("A2"), Value(Number(3.0))),
+    ("T", 0, Value(Empty), Formula("S!A3")),
+    ("T", 1, Formula("A1"), Value(Empty)),
+  ])
+}
+
+///|
+test "PointerKind::of_code: setup_editing の番号を読み、知らない番号は None" {
+  let cases : Array[(Int32, PointerKind?)] = [
+    (0, Some(Press)),
+    (1, Some(Double)),
+    (2, Some(ShiftPress)),
+    (3, Some(Drag)),
+    (4, None),
+    (-1, None),
+  ]
+  for c in cases {
+    assert_eq(PointerKind::of_code(c.0), c.1, msg="\{c.0}")
+  }
+}
+
+///|
+test "History::shift_lines: 列の編集は列をずらし、消えた列を書いた 1 歩は捨てる" {
+  let w = fn(col : Int32) -> @view.Written {
+    {
+      at: { row: 0, col, },
+      before: Formula("A1"),
+      after: Value(Empty),
+      style_before: None,
+    }
+  }
+  let h : History = {
+    undo: [
+      { sheet: "S", written: [w(2)], },
+      { sheet: "S", written: [w(1)], },
+      { sheet: "T", written: [w(1)], },
+    ],
+    redo: [],
+  }
+  h.shift_lines("S", Delete(axis=Cols, at=1, count=1))
+  let got = h.undo.map(s => {
+    let x = s.written[0]
+    (s.sheet, x.at.col, x.before)
+  })
+  // S の C1 は B1 へ。B1 を書いた 1 歩は消える。T は T の A1 を指す式なので変わらない
+  assert_eq(got, [("S", 1, Formula("A1")), ("T", 1, Formula("A1"))])
 }

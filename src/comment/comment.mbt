@@ -284,7 +284,7 @@ pub fn Comments::parse(text : StringView) -> Comments raise CommentError {
   }
   let out = Comments::new()
   for item in list {
-    let c = parse_comment(item)
+    let c = Comment::from_json(item)
     guard out.get(c.id) is None else {
       raise CommentError("コメントの id が重なっている: " + c.id)
     }
@@ -294,7 +294,9 @@ pub fn Comments::parse(text : StringView) -> Comments raise CommentError {
 }
 
 ///|
-fn parse_comment(j : Json) -> Comment raise CommentError {
+/// 1 つのコメントの JSON（Comment::to_json の形）を読む。waiting は導いた値なので見ない。
+/// ファイルを読むときと、画面が API の返事を読むときに使う。
+pub fn Comment::from_json(j : Json) -> Comment raise CommentError {
   guard j is Object(o) else {
     raise CommentError("コメントが object でない")
   }

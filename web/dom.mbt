@@ -85,20 +85,23 @@ extern "js" fn fetch_text(
   done : (Int32, String) -> Unit,
 ) -> Unit =
   #|(url, token, done) => {
+  #|  // 通信の失敗だけを 0 にする。done の中で投げた例外まで通信の失敗にすると、done を 2 回呼び、原因も隠れる
   #|  fetch(url, { headers: { "x-xcel-token": token } })
-  #|    .then(async (r) => done(r.status, await r.text()))
-  #|    .catch((e) => done(0, String(e)));
+  #|    .then(async (r) => [r.status, await r.text()], (e) => [0, String(e)])
+  #|    .then(([s, t]) => done(s, t));
   #|}
 
 ///|
+/// SSE をつなぎ、names の名前の event ごとに on_event(名前, data) を呼ぶ。
 extern "js" fn listen_events(
   url : String,
-  on_change : (String) -> Unit,
+  names : FixedArray[String],
+  on_event : (String, String) -> Unit,
   on_state : (Bool) -> Unit,
 ) -> Unit =
-  #|(url, on_change, on_state) => {
+  #|(url, names, on_event, on_state) => {
   #|  const es = new EventSource(url);
-  #|  es.addEventListener("change", (e) => on_change(e.data));
+  #|  for (const n of names) es.addEventListener(n, (e) => on_event(n, e.data));
   #|  es.addEventListener("open", () => on_state(true));
   #|  es.addEventListener("error", () => on_state(false));
   #|}
@@ -261,11 +264,12 @@ extern "js" fn encode_component(s : String) -> String = "(s) => encodeURICompone
 /// - on_key(key, shift, cmd, from_bar): セルの editor か数式バーでキーを押した。true を返すと、ブラウザの既定の動きを止める。
 ///   日本語の変換の途中（isComposing）のキーは渡さない
 /// - on_input(from_bar): editor か数式バーの文字が変わった（打った、変換を確定した）。もう一方へ同じ文字を写してから呼ぶ
-/// - on_pointer(x, y, dbl): 格子を押した。x、y は格子の左上からの CSS ピクセル。スクロールバーの上は渡さない
+/// - on_pointer(x, y, kind): 格子を押した。x、y は格子の左上からの CSS ピクセル。スクロールバーの上は渡さない。
+///   kind は 0 押した、1 ダブルクリック、2 Shift を押しながら押した、3 押したまま動かした（ドラッグ）
 extern "js" fn setup_editing(
   on_key : (String, Bool, Bool, Bool) -> Bool,
   on_input : (Bool) -> Unit,
-  on_pointer : (Double, Double, Bool) -> Unit,
+  on_pointer : (Double, Double, Int32) -> Unit,
 ) -> Unit =
   #|(on_key, on_input, on_pointer) => {
   #|  const ed = document.getElementById("editor"), bar = document.getElementById("input");
@@ -287,14 +291,26 @@ extern "js" fn setup_editing(
   #|    const x = e.clientX - r.left, y = e.clientY - r.top;
   #|    return x < sc.clientWidth && y < sc.clientHeight ? [x, y] : null;
   #|  };
+  #|  let dragging = false;
   #|  sc.addEventListener("mousedown", (e) => {
   #|    const p = at(e); if (!p || e.button !== 0) return;
   #|    // 押しても editor から focus を外さない（キーを受け続けるため）
   #|    e.preventDefault();
-  #|    on_pointer(p[0], p[1], false);
+  #|    on_pointer(p[0], p[1], e.shiftKey ? 2 : 0);
+  #|    dragging = true;
   #|    ed.focus({ preventScroll: true });
   #|  });
-  #|  sc.addEventListener("dblclick", (e) => { const p = at(e); if (p) on_pointer(p[0], p[1], true); });
+  #|  // 格子の外へ出ても範囲を広げ続け、どこで離しても終える
+  #|  window.addEventListener("mousemove", (e) => {
+  #|    if (!dragging) return;
+  #|    if ((e.buttons & 1) === 0) { dragging = false; return; }
+  #|    const r = sc.getBoundingClientRect();
+  #|    const x = Math.min(Math.max(e.clientX - r.left, 0), sc.clientWidth - 1);
+  #|    const y = Math.min(Math.max(e.clientY - r.top, 0), sc.clientHeight - 1);
+  #|    on_pointer(x, y, 3);
+  #|  });
+  #|  window.addEventListener("mouseup", () => { dragging = false; });
+  #|  sc.addEventListener("dblclick", (e) => { const p = at(e); if (p) on_pointer(p[0], p[1], 1); });
   #|}
 
 ///|
@@ -354,8 +370,8 @@ extern "js" fn post_json(
 ) -> Unit =
   #|(url, token, body, done) => {
   #|  fetch(url, { method: "POST", headers: { "x-xcel-token": token, "content-type": "application/json" }, body })
-  #|    .then(async (r) => done(r.status, await r.text()))
-  #|    .catch((e) => done(0, String(e)));
+  #|    .then(async (r) => [r.status, await r.text()], (e) => [0, String(e)])
+  #|    .then(([s, t]) => done(s, t));
   #|}
 
 ///|
