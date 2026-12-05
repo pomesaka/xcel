@@ -18,6 +18,8 @@ pub fn add_months(Int32, Int32) -> Int32?
 
 pub fn builtin_numfmt(Int32, locale? : Locale) -> String?
 
+pub fn cf_bars(Sheet, StyleTable, Range, CfEvaluator, ColorContext, (Int32) -> String?) -> CfReport
+
 pub fn col_to_letters(Int32) -> String
 
 pub fn date_to_serial(Int32, Int32, Int32) -> Int32?
@@ -74,10 +76,51 @@ pub fn CellRef::parse(StringView) -> Self?
 pub fn CellRef::to_a1(Self) -> String
 
 #derive(Eq, @debug.Debug)
+pub(all) struct CfBar {
+  row : Int32
+  from : CellRef
+  to : CellRef
+  from_header : String?
+  to_header : String?
+  fill : String
+}
+
+pub(all) struct CfEvaluator {
+  eval : (String, CellRef, CellRef) -> Result[Value, String]
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct CfFailure {
+  priority : Int32
+  reason : String
+}
+
+#derive(Eq, @debug.Debug)
 pub(all) enum CfKind {
   Expression(String)
   CellIs(Comparison)
   Unsupported(String)
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct CfOutcome {
+  format : DiffFormat
+  matched : Array[Int32]
+  failures : Array[CfFailure]
+}
+
+pub struct CfPlan {
+  // private fields
+}
+pub fn CfPlan::evaluate(Self, Sheet, Array[DiffFormat], CellRef, CfEvaluator) -> CfOutcome
+pub fn CfPlan::is_empty(Self) -> Bool
+pub fn CfPlan::new(Sheet) -> Self
+pub fn CfPlan::rules_at(Self, CellRef) -> Array[(ConditionalFormat, CfRule)]
+
+#derive(Eq, @debug.Debug)
+pub(all) struct CfReport {
+  bars : Array[CfBar]
+  failures : Array[(Int32, CellRef, String)]
 }
 
 #derive(Eq, @debug.Debug)
@@ -94,6 +137,12 @@ pub(all) enum Color {
   Rgb(UInt32)
   Indexed(Int32)
   Theme(Int32, Double)
+}
+pub fn Color::to_hex(Self, ColorContext) -> String?
+
+pub(all) struct ColorContext {
+  theme : Array[UInt32]
+  indexed : Array[UInt32]?
 }
 
 #derive(Eq, @debug.Debug)
@@ -132,6 +181,7 @@ pub(all) struct ConditionalFormat {
   ranges : Array[Range]
   rules : Array[CfRule]
 }
+pub fn ConditionalFormat::origin(Self) -> CellRef
 
 #derive(Eq, @debug.Debug)
 pub(all) struct DataValidation {
