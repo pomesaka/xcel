@@ -184,9 +184,17 @@ fn apply_set(
             styles.with_num_fmt(old_style, n)
           Some(_) => old_style
         }
-      // FIXME: 書式の戻しは、書いた後の書式を期待として確かめない。書いた後に POST /api/format で同じセルの書式が
-      // 替わっていても、元に戻すがそれを消す（/api/format の restore は expect で確かめる）
-      Some(Restore(n)) =>
+      // 後の書き込みが勝つ: 書いた後に書式が替わっていれば（POST /api/format など）、値も書式も戻さない
+      Some(Restore(expect~, ..)) if expect != old_style => {
+        skipped.push({
+          "at": Json::string(w.at.to_a1()),
+          "why": "changed",
+          "now": before.to_json(),
+          "style_now": Json::number(old_style.to_double()),
+        })
+        continue
+      }
+      Some(Restore(to=n, ..)) =>
         if n >= 0 && n < styles.cell_formats.length() {
           n
         } else {
@@ -226,6 +234,11 @@ fn apply_set(
             after: @view.entry_of_cell(sheet.get(w.at)),
             style_before: if style != old_style {
               Some(old_style)
+            } else {
+              None
+            },
+            style_after: if style != old_style {
+              Some(style)
             } else {
               None
             },
