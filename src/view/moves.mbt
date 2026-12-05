@@ -1,0 +1,120 @@
+///|
+/// POST /api/move の本文。画面、CLI、サーバーが、ここの関数で作って読む。
+/// 本文の JSON: {"sheet": 元のシート, "from": "A1:B3", "to": "D5"（先の左上）, "to_sheet"?: 先のシート（省けば sheet）,
+/// "restore"?: [{"sheet": シート, "at": "B3", Entry の JSON の欄, "expect"?, "style"?, "style_expect"?}], "client"?, "base"?}
+/// restore は、動かした後に同じ版で書くセル（元に戻すときに、上書きしたセルと #REF! にした式を戻す）。
+/// 1 つのセルの形は POST /api/set の cells と同じ（@view.parse_set_body）。
+#derive(Eq, Debug)
+pub(all) struct MoveBody {
+  mv : @core.RangeMove
+  restore : Array[(String, CellWrite)]
+  client : String
+  base : Int32?
+}
+
+///|
+pub fn MoveBody::to_json(self : MoveBody) -> Json {
+  let o : Map[String, Json] = Map([])
+  o["sheet"] = Json::string(self.mv.from_sheet)
+  o["from"] = Json::string(self.mv.from.to_a1())
+  o["to"] = Json::string(self.mv.to.to_a1())
+  if self.mv.to_sheet != self.mv.from_sheet {
+    o["to_sheet"] = Json::string(self.mv.to_sheet)
+  }
+  if !self.restore.is_empty() {
+    o["restore"] = Json::array(
+      self.restore.map(p => {
+        let body = { sheet: p.0, cells: [p.1], client: "", base: None, }
+        guard body.to_json() is Object(b) &&
+          b.get("cells") is Some(Array([Object(cell)])) else {
+          abort("SetBody::to_json の形が変わった")
+        }
+        let item : Map[String, Json] = Map([])
+        item["sheet"] = Json::string(p.0)
+        for k, v in cell {
+          item[k] = v
+        }
+        Json::object(item)
+      }),
+    )
+  }
+  if self.client != "" {
+    o["client"] = Json::string(self.client)
+  }
+  if self.base is Some(b) {
+    o["base"] = Json::number(b.to_double())
+  }
+  Json::object(o)
+}
+
+///|
+/// 本文を読む。番地の形と範囲の上限までを確かめる（シートの有無と、動かせるかはサーバーが見る）。
+pub fn parse_move_body(j : Json) -> Result[MoveBody, String] {
+  guard j is Object(o) else {
+    return Err("本文は JSON のオブジェクトで書く")
+  }
+  guard o.get("sheet") is Some(String(sheet)) else {
+    return Err("sheet に動かす範囲のあるシートの名前を書く")
+  }
+  // 番地は Excel と同じく小文字でも受ける
+  guard o.get("from") is Some(String(f)) &&
+    @core.Range::parse(f.to_upper()) is Some(from) else {
+    return Err("from に動かす範囲（A1:B3 など）を書く")
+  }
+  guard o.get("to") is Some(String(t)) &&
+    @core.CellRef::parse(t.to_upper()) is Some(to) else {
+    return Err("to に移す先の左上のセル（D5 など）を書く")
+  }
+  let to_sheet = match o.get("to_sheet") {
+    None | Some(Null) => sheet
+    Some(String(s)) => s
+    Some(_) => return Err("to_sheet はシートの名前を文字で書く")
+  }
+  let mv : @core.RangeMove = { from_sheet: sheet, from, to_sheet, to, }
+  if mv.check() is Err(_) {
+    return Err(
+      "移す先 \{to.to_a1()} から \{from.to_a1()} と同じ大きさの範囲が、シートの外に出る",
+    )
+  }
+  let restore = []
+  match o.get("restore") {
+    None | Some(Null) => ()
+    Some(Array(items)) =>
+      for item in items {
+        guard item is Object(c) && c.get("sheet") is Some(String(s)) else {
+          return Err(
+            "restore の項目は {\"sheet\": …, \"at\": …, \"value\" か \"formula\": …}",
+          )
+        }
+        let cell : Map[String, Json] = Map([])
+        for k, v in c {
+          if k != "sheet" {
+            cell[k] = v
+          }
+        }
+        let one : Json = {
+          "sheet": Json::string(s),
+          "cells": [Json::object(cell)],
+        }
+        match parse_set_body(one) {
+          Ok(b) => restore.push((s, b.cells[0]))
+          Err(m) => return Err("restore: " + m)
+        }
+      }
+    Some(_) => return Err("restore は配列で書く")
+  }
+  let client = match o.get("client") {
+    Some(String(c)) => c
+    _ => ""
+  }
+  let base = match o.get("base") {
+    None | Some(Null) => None
+    Some(_) =>
+      match int_field(o, "base") {
+        Some(b) => Some(b)
+        None =>
+          return Err("base に読んだ版（0 以上の整数）を書く")
+      }
+  }
+  Ok({ mv, restore, client, base, })
+}

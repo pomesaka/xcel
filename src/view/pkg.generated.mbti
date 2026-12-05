@@ -96,6 +96,8 @@ pub fn parse_line_edit(@json.Json) -> Result[@core.LineEdit, String]
 
 pub fn parse_merge_body(@json.Json, MergeOp) -> Result[MergeBody, String]
 
+pub fn parse_move_body(@json.Json) -> Result[MoveBody, String]
+
 pub fn parse_row_number(StringView) -> Int32?
 
 pub fn parse_rows_body(@json.Json, (Int32, Int32) -> @core.LineEdit) -> Result[RowsBody, String]
@@ -329,6 +331,15 @@ pub(all) enum MergeOp {
   Merge
   Unmerge
 }
+
+#derive(Eq, @debug.Debug)
+pub(all) struct MoveBody {
+  mv : @core.RangeMove
+  restore : Array[(String, CellWrite)]
+  client : String
+  base : Int32?
+}
+pub fn MoveBody::to_json(Self) -> @json.Json
 
 #derive(Eq, @debug.Debug)
 pub(all) struct PositionalDiff {

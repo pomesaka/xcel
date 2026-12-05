@@ -1,6 +1,6 @@
 ///|
 /// 動いている xcel-serve を通すコマンド（set、format、row-height、col-width、merge、unmerge、set-validation、
-/// delete-validation、set-cf、delete-cf、add-sheet、rename-sheet、delete-sheet、insert-rows、delete-rows、insert-cols、delete-cols、changes、save、comments、reply、resolve）。
+/// delete-validation、set-cf、delete-cf、add-sheet、rename-sheet、delete-sheet、insert-rows、delete-rows、insert-cols、delete-cols、move、changes、save、comments、reply、resolve）。
 /// 書き込みはサーバーの 1 点を通すので、CLI はファイルを直に書かない。サーバーが無ければ断る。
 priv enum RemoteOp {
   /// input は打ったままの文字。ブックの日付の基準が分かってから @view.parse_entry で読む
@@ -21,6 +21,13 @@ priv enum RemoteOp {
   Merge(sheet~ : String?, op~ : @view.MergeOp, range~ : @core.Range)
   /// 入力規則か条件付き書式の規則を足す、置き換える、消す
   Rule(sheet~ : String?, op~ : @view.RuleOp, action~ : @view.RuleAction)
+  /// 範囲を動かす（切り取りと貼り付け）。to_sheet が None なら sheet と同じシート
+  Move(
+    sheet~ : String?,
+    from~ : @core.Range,
+    to_sheet~ : String?,
+    to~ : @core.CellRef,
+  )
   /// 範囲の書式を変える
   Format(sheet~ : String?, range~ : @core.Range, patch~ : @core.FormatPatch)
   Changes(clear~ : Bool)
@@ -186,6 +193,26 @@ fn parse_remote(args : Array[String]) -> RemoteCommand? raise UsageError {
     "delete-sheet" => {
       guard rest is [path, sheet] else { raise bad() }
       Some({ path, op: Sheet(op=DeleteSheet, body=Delete(sheet~, base=None)), })
+    }
+    "move" => {
+      let (pos, flags) = parse_flags(rest, ["sheet", "to-sheet"])
+      guard pos is [path, r, t] else { raise bad() }
+      // 番地は Excel と同じく小文字でも受ける
+      guard @core.Range::parse(r.to_upper()) is Some(from) else {
+        raise UsageError("not a range: " + r)
+      }
+      guard @core.CellRef::parse(t.to_upper()) is Some(to) else {
+        raise UsageError("not a cell address: " + t)
+      }
+      Some({
+        path,
+        op: Move(
+          sheet=flags.get("sheet"),
+          from~,
+          to_sheet=flags.get("to-sheet"),
+          to~,
+        ),
+      })
     }
     "merge" | "unmerge" => {
       let (pos, flags) = parse_flags(rest, ["sheet"])
@@ -481,6 +508,19 @@ fn remote_request(
       }
       let body : @view.RuleBody = { sheet: name, action, base: None, }
       Ok((POST, @view.rule_path(op), Some(body.to_json(op))))
+    }
+    Move(sheet~, from~, to_sheet~, to~) => {
+      let name = match sheet_name(sheet) {
+        Ok(n) => n
+        Err(m) => return Err(m)
+      }
+      let body : @view.MoveBody = {
+        mv: { from_sheet: name, from, to_sheet: to_sheet.unwrap_or(name), to, },
+        restore: [],
+        client: "",
+        base: None,
+      }
+      Ok((POST, "/api/move", Some(body.to_json())))
     }
     Format(sheet~, range~, patch~) => {
       let name = match sheet_name(sheet) {
