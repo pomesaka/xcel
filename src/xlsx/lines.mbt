@@ -716,7 +716,7 @@ fn conditional_edit(
   set_attr(part, e, "sqref", sqref_text(cf.ranges))
   for i, r in children(e, "cfRule").to_array() {
     guard cf.rules.get(i) is Some(rule) else { break }
-    set_formulas(part, r, "formula", cf_texts(rule.kind))
+    set_formulas(part, r, "formula", rule.kind.formulas())
   }
   Some(e.to_string())
 }
@@ -747,7 +747,7 @@ fn validations_edit(
         if [v] != orig {
           changed = true
           set_attr(part, dv, "sqref", sqref_text(v.ranges))
-          let fs = dv_texts(v.kind)
+          let fs = v.kind.formulas()
           set_formulas(
             part,
             dv,
@@ -1007,40 +1007,6 @@ fn set_formulas(
 ///|
 fn sqref_text(ranges : Array[@core.Range]) -> String {
   ranges.map(r => r.to_a1()).join(" ")
-}
-
-///|
-fn comparison_texts(c : @core.Comparison) -> Array[String] {
-  match c {
-    Between(a, b) | NotBetween(a, b) => [a, b]
-    Equal(a)
-    | NotEqual(a)
-    | GreaterThan(a)
-    | GreaterThanOrEqual(a)
-    | LessThan(a)
-    | LessThanOrEqual(a) => [a]
-  }
-}
-
-///|
-/// 条件付き書式の規則の `<formula>` の並び（cf_rule が読んだ順）。
-fn cf_texts(kind : @core.CfKind) -> Array[String] {
-  match kind {
-    Expression(t) => [t]
-    CellIs(c) => comparison_texts(c)
-    DuplicateValues | UniqueValues | Unsupported(_) => []
-  }
-}
-
-///|
-/// 入力規則の formula1 と formula2（validation が読んだ順）。
-fn dv_texts(kind : @core.ValidationKind) -> Array[String] {
-  match kind {
-    AnyValue => []
-    List(t) | Custom(t) => [t]
-    Whole(c) | Decimal(c) | Date(c) | Time(c) | TextLength(c) =>
-      comparison_texts(c)
-  }
 }
 
 ///|

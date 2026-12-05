@@ -18,6 +18,22 @@ test "parse_remote: set、changes、save の引数" {
       "b.xlsx POST /api/set {\"sheet\":\"First\",\"cells\":[{\"at\":\"B2\",\"value\":-3}]}",
     ),
     (["changes", "b.xlsx"], "b.xlsx GET /api/changes -"),
+    (
+      ["set-validation", "b.xlsx", "--index", "0", "{\"type\":\"any\"}"],
+      "b.xlsx POST /api/validations {\"sheet\":\"First\",\"rule\":{\"type\":\"any\"},\"index\":0}",
+    ),
+    (
+      ["delete-validation", "b.xlsx", "--sheet", "S", "--index", "2"],
+      "b.xlsx POST /api/validations {\"sheet\":\"S\",\"rule\":null,\"index\":2}",
+    ),
+    (
+      ["set-cf", "b.xlsx", "{\"type\":\"unique_values\"}"],
+      "b.xlsx POST /api/cf {\"sheet\":\"First\",\"rule\":{\"type\":\"unique_values\"}}",
+    ),
+    (
+      ["delete-cf", "b.xlsx", "--priority", "3"],
+      "b.xlsx POST /api/cf {\"sheet\":\"First\",\"rule\":null,\"priority\":3}",
+    ),
     (["changes", "b.xlsx", "--clear"], "b.xlsx POST /api/changes/clear -"),
     (["save", "b.xlsx"], "b.xlsx POST /api/save -"),
     (
@@ -136,6 +152,13 @@ test "parse_remote: 引数の誤りを断る" {
     ["set", "b", "--key", "ID", "--column", "担当", "x"],
     ["set", "b", "--key", "=1", "--column", "担当", "x"],
     ["set", "b", "--header-rows", "1", "A1", "x"],
+    ["delete-cf", "b"],
+    ["delete-validation", "b", "--index", "+1"],
+    ["delete-cf", "b", "--priority", "0"],
+    ["set-cf", "b", "--index", "1", "{}"],
+    ["set-cf", "b", "{}", "x"],
+    ["set-cf", "b", "{"],
+    ["set-validation", "b", "[1]"],
     ["insert-rows", "b"],
     ["insert-rows", "b", "0"],
     ["delete-rows", "b", "1", "0"],

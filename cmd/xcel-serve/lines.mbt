@@ -132,7 +132,9 @@ fn apply_rows(
         | DuplicateSheetName(_)
         | DuplicateDefinedName(_)
         | EmptyRanges
-        | LastVisibleSheet(_),
+        | LastVisibleSheet(_)
+        | OverlappingValidation(_, _)
+        | NoRule(_),
       ),
     ) as e =>
       return Err({

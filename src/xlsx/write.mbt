@@ -125,6 +125,13 @@ fn check_unwritable(
     styles.fills[:fills.length()] == fills[:] else {
     raise fail("", "changing existing fills is not supported")
   }
+  let dxfs = book.parts.dxfs
+  guard styles.dxfs.length() >= dxfs.length() &&
+    styles.dxfs[:dxfs.length()] == dxfs[:] else {
+    raise fail(
+      "", "changing existing conditional formats (dxf) is not supported",
+    )
+  }
   let fmts = styles.custom_num_fmts()
   for f in book.parts.num_fmts {
     guard fmts.contains(f) else {
@@ -156,17 +163,15 @@ fn check_sheet_unchanged(
   orig : @core.Sheet,
   cur : @core.Sheet,
 ) -> Unit raise XlsxError {
-  // 行の高さ、列の情報、結合は書ける（sheet_data_edits、cols_rewrite、merges_rewrite）ので、ここでは比べない
+  // 行の高さ、列の情報、結合、規則は書ける（sheet_data_edits、cols_rewrite、merges_rewrite、rules_write.mbt）ので、ここでは比べない
   let same = rows_but_height(orig) == rows_but_height(cur) &&
     orig.freeze() == cur.freeze() &&
     orig.auto_filter() == cur.auto_filter() &&
     orig.default_row_height() == cur.default_row_height() &&
-    orig.default_col_width() == cur.default_col_width() &&
-    orig.conditional_formats() == cur.conditional_formats() &&
-    orig.validations() == cur.validations()
+    orig.default_col_width() == cur.default_col_width()
   guard same else {
     raise fail(
-      part, "only cells, row heights, column widths and merges can be saved; other row and column information, views and rules are not written",
+      part, "only cells, row heights, column widths, merges and rules can be saved; other row and column information and views are not written",
     )
   }
 }
@@ -230,6 +235,24 @@ fn save_sheet(
   }
   if orig.merges() != cur.merges() {
     merges_rewrite(part, layout, all, cur.merges())
+  }
+  if orig.conditional_formats() != cur.conditional_formats() {
+    cf_rewrite(
+      part,
+      layout,
+      all,
+      orig.conditional_formats(),
+      cur.conditional_formats(),
+    )
+  }
+  if orig.validations() != cur.validations() {
+    validations_rewrite(
+      part,
+      layout,
+      all,
+      orig.validations(),
+      cur.validations(),
+    )
   }
   let removed = if moves.is_empty() { [] } else { move_layout(layout, moves) }
   layout.col_moves.append(col_moves)
@@ -1112,7 +1135,7 @@ fn save_shared_strings(
 }
 
 ///|
-/// モデルに足した書式（cellXfs の xf、フォント、塗り、組み込みでない表示の形式）を styles.xml の後ろに足す。
+/// モデルに足した書式（cellXfs の xf、フォント、塗り、組み込みでない表示の形式、条件付き書式の dxf）を styles.xml の後ろに足す。
 /// 足すものが無ければ何もしない（部品は元のバイト列のまま）。元の項目は書き換えない（check_unwritable が確かめる）。
 /// 罫線を足したモデルと、元の無いフォントは書けないので断る。
 fn save_styles(
@@ -1127,7 +1150,12 @@ fn save_styles(
   let new_fmts = styles
     .custom_num_fmts()
     .filter(p => !parts.num_fmts.contains(p))
-  if new_xfs <= 0 && new_fonts <= 0 && new_fills <= 0 && new_fmts.is_empty() {
+  let new_dxfs = styles.dxfs.length() - parts.dxfs.length()
+  if new_xfs <= 0 &&
+    new_fonts <= 0 &&
+    new_fills <= 0 &&
+    new_fmts.is_empty() &&
+    new_dxfs <= 0 {
     return
   }
   guard parts.styles is Some(part) else {
@@ -1233,6 +1261,23 @@ fn save_styles(
     }
     if !append("cellXfs", items.to_string(), styles.cell_formats.length()) {
       raise fail(part, "no cellXfs")
+    }
+  }
+  if new_dxfs > 0 {
+    let items = StringBuilder()
+    for d in styles.dxfs[parts.dxfs.length():] {
+      items.write_string(dxf_xml(part, p, d))
+    }
+    let count = styles.dxfs.length()
+    if !append("dxfs", items.to_string(), count) {
+      // dxfs は cellStyles の後、tableStyles の前
+      let at = match top.children.search_by(c => after_dxfs.contains(c.name)) {
+        Some(k) => top.children[k].span.start
+        None => top.root.close.unwrap_or(top.root.tag_end)
+      }
+      edits.push(
+        (at, at, "<\{p}dxfs count=\"\{count}\">\{items.to_string()}</\{p}dxfs>"),
+      )
     }
   }
   edits.sort_by_key(e => e.0)
@@ -1603,4 +1648,60 @@ fn cols_rewrite(
     "<\{p}cols>" + out.to_string() + "</\{p}cols>"
   }
   all.push((start, end, text))
+}
+
+///|
+/// styleSheet の子のうち、dxfs より後ろに来るもの（ECMA-376 の CT_Stylesheet の順）。
+let after_dxfs : Array[String] = ["tableStyles", "colors", "extLst"]
+
+///|
+/// 足した条件付き書式の書式 `<dxf>`。子の順は font、numFmt、fill（CT_Dxf）。塗りは dxf の書き方に合わせて色を bgColor に書く。
+/// 表示の形式は番号を割り当てる要るので、足す dxf には書かない（呼ぶ側が断る）。
+fn dxf_xml(
+  part : String,
+  p : String,
+  d : @core.DiffFormat,
+) -> String raise XlsxError {
+  let out = StringBuilder()
+  out.write_string("<\{p}dxf>")
+  if d.bold is Some(_) || d.italic is Some(_) || d.font_color is Some(_) {
+    out.write_string("<\{p}font>")
+    match d.bold {
+      Some(true) => out.write_string("<\{p}b/>")
+      Some(false) => out.write_string("<\{p}b val=\"0\"/>")
+      None => ()
+    }
+    match d.italic {
+      Some(true) => out.write_string("<\{p}i/>")
+      Some(false) => out.write_string("<\{p}i val=\"0\"/>")
+      None => ()
+    }
+    if d.font_color is Some(c) {
+      out.write_string("<\{p}color \{color_attrs(c)}/>")
+    }
+    out.write_string("</\{p}font>")
+  }
+  if d.num_fmt is Some(_) {
+    raise fail(
+      part, "adding a conditional format with a number format is not supported",
+    )
+  }
+  match d.fill {
+    Some(Solid(c)) =>
+      out.write_string(
+        "<\{p}fill><\{p}patternFill><\{p}bgColor \{color_attrs(c)}/></\{p}patternFill></\{p}fill>",
+      )
+    Some(NoFill) =>
+      out.write_string(
+        "<\{p}fill><\{p}patternFill patternType=\"none\"/></\{p}fill>",
+      )
+    Some(Other(kind)) =>
+      raise fail(
+        part,
+        "adding a \{kind} fill to a conditional format is not supported",
+      )
+    None => ()
+  }
+  out.write_string("</\{p}dxf>")
+  out.to_string()
 }

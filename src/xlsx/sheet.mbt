@@ -406,6 +406,9 @@ fn[T] model(
       "the edit splits the array formula at \{at} (\{r.to_a1()})"
     UnreadableFormula(at, f) => "cannot read the formula at \{at}: \{f}"
     LastVisibleSheet(n) => "deleting \{n} leaves no visible sheet"
+    OverlappingValidation(a, b) =>
+      "data validation \{a.to_a1()} overlaps \{b.to_a1()}"
+    NoRule(r) => "no rule \{r}"
   }
   raise fail(part, message)
 }
@@ -660,25 +663,16 @@ fn comparison(
   guard f1 is Some(a) else {
     raise fail(part, "operator \{operator} without a formula")
   }
-  match operator {
-    "between" | "notBetween" => {
-      guard f2 is Some(b) else {
-        raise fail(part, "operator \{operator} needs two formulas")
-      }
-      if operator == "between" {
-        Between(a, b)
-      } else {
-        NotBetween(a, b)
-      }
-    }
-    "equal" => Equal(a)
-    "notEqual" => NotEqual(a)
-    "greaterThan" => GreaterThan(a)
-    "greaterThanOrEqual" => GreaterThanOrEqual(a)
-    "lessThan" => LessThan(a)
-    "lessThanOrEqual" => LessThanOrEqual(a)
-    other => raise fail(part, "unknown operator \{other}")
+  let fs = match (operator, f2) {
+    ("between" | "notBetween", Some(b)) => [a, b]
+    ("between" | "notBetween", None) =>
+      raise fail(part, "operator \{operator} needs two formulas")
+    _ => [a]
   }
+  guard @core.Comparison::of_operator(operator, fs) is Some(c) else {
+    raise fail(part, "unknown operator \{operator}")
+  }
+  c
 }
 
 ///|

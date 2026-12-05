@@ -17,6 +17,74 @@ pub(all) enum Comparison {
 }
 
 ///|
+/// xlsx の operator 属性の名前。
+pub fn Comparison::operator(self : Comparison) -> String {
+  match self {
+    Between(_, _) => "between"
+    NotBetween(_, _) => "notBetween"
+    Equal(_) => "equal"
+    NotEqual(_) => "notEqual"
+    GreaterThan(_) => "greaterThan"
+    GreaterThanOrEqual(_) => "greaterThanOrEqual"
+    LessThan(_) => "lessThan"
+    LessThanOrEqual(_) => "lessThanOrEqual"
+  }
+}
+
+///|
+/// 比べる式。between と notBetween は 2 つ、ほかは 1 つ。
+pub fn Comparison::formulas(self : Comparison) -> Array[String] {
+  match self {
+    Between(a, b) | NotBetween(a, b) => [a, b]
+    Equal(a)
+    | NotEqual(a)
+    | GreaterThan(a)
+    | GreaterThanOrEqual(a)
+    | LessThan(a)
+    | LessThanOrEqual(a) => [a]
+  }
+}
+
+///|
+/// operator の名前と式から作る。名前を知らないか、式の数が名前に合わなければ None。
+pub fn Comparison::of_operator(
+  op : String,
+  formulas : ArrayView[String],
+) -> Comparison? {
+  match (op, formulas) {
+    ("between", [a, b]) => Some(Between(a, b))
+    ("notBetween", [a, b]) => Some(NotBetween(a, b))
+    ("equal", [a]) => Some(Equal(a))
+    ("notEqual", [a]) => Some(NotEqual(a))
+    ("greaterThan", [a]) => Some(GreaterThan(a))
+    ("greaterThanOrEqual", [a]) => Some(GreaterThanOrEqual(a))
+    ("lessThan", [a]) => Some(LessThan(a))
+    ("lessThanOrEqual", [a]) => Some(LessThanOrEqual(a))
+    _ => None
+  }
+}
+
+///|
+/// operator の名前の全部（of_operator が受ける名前）。
+pub let comparison_operators : Array[String] = [
+  "between", "notBetween", "equal", "notEqual", "greaterThan", "greaterThanOrEqual",
+  "lessThan", "lessThanOrEqual",
+]
+
+///|
+/// 式だけを f で替える。
+pub fn[E : Error] Comparison::map_formulas(
+  self : Comparison,
+  f : (String) -> String raise E,
+) -> Comparison raise E {
+  let fs = []
+  for x in self.formulas() {
+    fs.push(f(x))
+  }
+  Comparison::of_operator(self.operator(), fs).unwrap()
+}
+
+///|
 /// 条件付き書式の規則の種類。xlsx の `<cfRule type="…">`。
 #derive(Eq, Debug)
 pub(all) enum CfKind {
@@ -118,4 +186,55 @@ pub(all) struct AutoFilter {
 pub(all) struct Freeze {
   rows : Int32
   cols : Int32
+}
+
+///|
+/// 条件付き書式の規則の式（xlsx の `<formula>` の順）。
+pub fn CfKind::formulas(self : CfKind) -> Array[String] {
+  match self {
+    Expression(t) => [t]
+    CellIs(c) => c.formulas()
+    DuplicateValues | UniqueValues | Unsupported(_) => []
+  }
+}
+
+///|
+/// 式だけを f で替える。
+pub fn[E : Error] CfKind::map_formulas(
+  self : CfKind,
+  f : (String) -> String raise E,
+) -> CfKind raise E {
+  match self {
+    Expression(t) => Expression(f(t))
+    CellIs(c) => CellIs(c.map_formulas(f))
+    other => other
+  }
+}
+
+///|
+/// 入力規則の式（xlsx の formula1、formula2 の順）。
+pub fn ValidationKind::formulas(self : ValidationKind) -> Array[String] {
+  match self {
+    AnyValue => []
+    List(t) | Custom(t) => [t]
+    Whole(c) | Decimal(c) | Date(c) | Time(c) | TextLength(c) => c.formulas()
+  }
+}
+
+///|
+/// 式だけを f で替える。
+pub fn[E : Error] ValidationKind::map_formulas(
+  self : ValidationKind,
+  f : (String) -> String raise E,
+) -> ValidationKind raise E {
+  match self {
+    AnyValue => AnyValue
+    List(t) => List(f(t))
+    Custom(t) => Custom(f(t))
+    Whole(c) => Whole(c.map_formulas(f))
+    Decimal(c) => Decimal(c.map_formulas(f))
+    Date(c) => Date(c.map_formulas(f))
+    Time(c) => Time(c.map_formulas(f))
+    TextLength(c) => TextLength(c.map_formulas(f))
+  }
 }

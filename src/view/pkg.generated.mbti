@@ -30,6 +30,8 @@ pub fn cell_format(@core.Workbook, @core.Cell?, @core.ColorContext) -> CellForma
 
 pub fn cell_view(@core.Workbook, @core.Sheet, @core.CellRef) -> CellView?
 
+pub fn cf_rule_json(@core.CfEntry, @core.StyleTable) -> @json.Json
+
 pub fn circular_json(Array[(String, @core.CellRef)]) -> @json.Json
 
 pub fn diff_keyed(@core.Workbook, @core.Workbook, String, String, header? : HeaderRows) -> Result[KeyedDiff, ViewError]
@@ -80,6 +82,8 @@ pub fn merge_route(String) -> MergeOp?
 
 pub fn parse_align(String) -> @core.HAlign?
 
+pub fn parse_cf_rule(@json.Json, @core.StyleTable) -> Result[CfRuleSpec, String]
+
 pub fn parse_entry(String, date_system? : @core.DateSystem) -> Entry
 
 pub fn parse_fill(String) -> @core.FillPatch?
@@ -96,15 +100,25 @@ pub fn parse_row_number(StringView) -> Int32?
 
 pub fn parse_rows_body(@json.Json, (Int32, Int32) -> @core.LineEdit) -> Result[RowsBody, String]
 
+pub fn parse_rule_body(@json.Json, RuleOp) -> Result[RuleBody, String]
+
 pub fn parse_set_body(@json.Json) -> Result[SetBody, String]
 
 pub fn parse_sheet_body(@json.Json, SheetOp) -> Result[SheetBody, String]
 
 pub fn parse_size_body(@json.Json, @core.Axis) -> Result[SizeBody, String]
 
+pub fn parse_validation(@json.Json) -> Result[@core.DataValidation, String]
+
 pub fn resolve_keyed_cells(@core.Workbook, @json.Json) -> Result[@json.Json, String]
 
 pub fn revert_body(String, Array[Written], String) -> SetBody
+
+pub fn rule_key(RuleOp) -> String
+
+pub fn rule_path(RuleOp) -> String
+
+pub fn rule_route(String) -> RuleOp?
 
 pub fn sheet_edit_fields(@core.SheetEdit) -> Map[String, @json.Json]
 
@@ -129,6 +143,10 @@ pub fn size_route(String) -> @core.Axis?
 pub fn table(@core.Workbook, @core.Sheet, header? : HeaderRows, range? : @core.Range, key? : String) -> Result[Table, ViewError]
 
 pub fn text_table(@core.Workbook, @core.Sheet, header? : HeaderRows, range? : @core.Range, key? : String) -> Result[TextTable, ViewError]
+
+pub fn validation_json(@core.DataValidation, Int32, ev? : @core.ValidationEvaluator) -> @json.Json
+
+pub fn value_json(@core.Value) -> @json.Json
 
 pub fn written_of_reply(@json.Json) -> (String, Array[Written])
 
@@ -174,6 +192,22 @@ pub(all) struct CellWrite {
   entry : Entry
   expect : Entry?
   style : StyleWrite?
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum CfFormat {
+  NoFormat
+  Dxf(Int32)
+  New(@core.DiffFormat)
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct CfRuleSpec {
+  ranges : Array[@core.Range]
+  kind : @core.CfKind
+  priority : Int32?
+  stop_if_true : Bool
+  format : CfFormat
 }
 
 #derive(Eq, @debug.Debug)
@@ -307,6 +341,28 @@ pub(all) struct RowsBody {
   sheet : String
   edit : @core.LineEdit
   base : Int32?
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum RuleAction {
+  Add(@json.Json)
+  Replace(Int32, @json.Json)
+  Delete(Int32)
+}
+pub fn RuleAction::name(Self) -> String
+
+#derive(Eq, @debug.Debug)
+pub(all) struct RuleBody {
+  sheet : String
+  action : RuleAction
+  base : Int32?
+}
+pub fn RuleBody::to_json(Self, RuleOp) -> @json.Json
+
+#derive(Eq, @debug.Debug)
+pub(all) enum RuleOp {
+  Validation
+  Cf
 }
 
 #derive(Eq, @debug.Debug)

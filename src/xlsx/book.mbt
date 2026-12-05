@@ -38,6 +38,8 @@ priv struct BookParts {
   fills : Array[@core.Fill]
   /// 元の styles.xml にある、組み込みでない表示の形式
   num_fmts : Array[(Int32, String)]
+  /// 元の styles.xml の条件付き書式の書式（dxfs、元の順）。保存は後ろに足した分だけを書く
+  dxfs : Array[@core.DiffFormat]
   /// metadata.xml の動的配列の印
   dynamic : DynamicMeta
 }
@@ -174,6 +176,7 @@ pub fn Book::open(bytes : BytesView) -> Book raise XlsxError {
     borders: wb.styles.borders.length(),
     fills: wb.styles.fills.copy(),
     num_fmts: wb.styles.custom_num_fmts(),
+    dxfs: wb.styles.dxfs.copy(),
     dynamic,
   }
   archive.verify_rest()
@@ -248,4 +251,16 @@ pub fn Book::can_add_formats(self : Book) -> Bool {
 /// 開くときに読めなかった部品の知らせ。
 pub fn Book::warnings(self : Book) -> Array[String] {
   self.warnings.copy()
+}
+
+///|
+/// ファイルの styles.xml から読んだ dxf の数。これより後ろの番号は、開いた後に足した dxf。
+pub fn Book::dxfs_read(self : Book) -> Int32 {
+  self.parts.dxfs.length()
+}
+
+///|
+/// ブックに styles.xml があるか。無いブックには書式（条件付き書式の dxf も）を足して保存できない。
+pub fn Book::has_styles(self : Book) -> Bool {
+  self.parts.styles is Some(_)
 }
