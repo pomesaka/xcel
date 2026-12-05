@@ -448,13 +448,36 @@ test "set: 標準のセルにだけ打った形の形式を当て、元に戻す
 }
 
 ///|
-test "set: 書式の表に無い style へは戻さず、invalid で返す" {
-  let s = write_state()
-  let e = Edits::new()
-  let (_, reply, changed) = send(
-    s, e, "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"D1\",\"value\":1,\"style\":99}]}",
-  )
-  assert_false(changed)
-  assert_true(get(reply, "skipped").stringify().contains("\"why\":\"invalid\""))
-  assert_eq(style_at(s, "D1"), None)
+test "set: 書式の表に無い style と、無い表示の形式の num_fmt は書かず、invalid で返す" {
+  // (書式の欄, 断るか)
+  let cases : Array[(String, Bool)] = [
+    ("\"style\":99", true),
+    ("\"num_fmt\":9999", true),
+    ("\"num_fmt\":14", false),
+  ]
+  for c in cases {
+    let s = write_state()
+    let e = Edits::new()
+    let (_, reply, changed) = send(
+      s,
+      e,
+      "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"D1\",\"value\":1,\{c.0}}]}",
+    )
+    assert_eq(changed, !c.1, msg=c.0)
+    assert_eq(
+      get(reply, "skipped").stringify().contains("\"why\":\"invalid\""),
+      c.1,
+      msg=c.0,
+    )
+    assert_eq(style_at(s, "D1") is None, c.1, msg=c.0)
+    assert_eq(
+      s.book.styles.cell_formats.length(),
+      if c.1 {
+        1
+      } else {
+        2
+      },
+      msg=c.0,
+    )
+  }
 }

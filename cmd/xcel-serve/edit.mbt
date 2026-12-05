@@ -159,6 +159,18 @@ fn apply_set(
     }
     let styles = state.book.styles
     let style = match w.style {
+      // 組み込みにも numFmts にも無い番号は、書くと Excel が修復を求めうるので断る
+      Some(Typed(n)) if styles.num_fmt_code(n) is None => {
+        skipped.push({
+          "at": Json::string(w.at.to_a1()),
+          "why": "invalid",
+          "now": before.to_json(),
+          "message": Json::string(
+            "num_fmt \{n} は組み込みにも numFmts にも無い表示の形式",
+          ),
+        })
+        continue
+      }
       // Excel と同じく、形式が標準のセルにだけ、打った形の形式を当てる
       Some(Typed(n)) =>
         match styles.cell_formats.get(old_style) {
