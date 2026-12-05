@@ -91,7 +91,13 @@ fn read_sheet(
     }
     match ev {
       // 根の worksheet
-      StartTag(tag) if parent_depth(tag, depth) == 0 => ()
+      StartTag(tag) if parent_depth(tag, depth) == 0 =>
+        if layout is Some(l) {
+          l.prefix = match tag.name.split_once(":") {
+            Some((p, _)) => p.to_owned() + ":"
+            None => ""
+          }
+        }
       // worksheet の直下の子
       StartTag(tag) if parent_depth(tag, depth) == 1 =>
         if local_name(tag.name) == "sheetData" {
@@ -104,6 +110,14 @@ fn read_sheet(
             })
           }
         } else if tag.self_closing {
+          if layout is Some(l) && local_name(tag.name) == "dimension" {
+            l.dimension = Some({
+              start: r.event_start(),
+              tag_end: r.event_end(),
+              close: None,
+              end: r.event_end(),
+            })
+          }
           apply_subtree(part, sheet, src, r.event_start(), r.event_end())
         } else {
           subtree_start = r.event_start()
@@ -143,7 +157,12 @@ fn read_sheet(
               }
               col = at.col
               if layout is Some(l) {
-                l.open_cell(at, r.event_start(), r.event_end())
+                l.open_cell(
+                  at,
+                  r.event_start(),
+                  r.event_end(),
+                  raw_attr(tag, "r") is Some(_),
+                )
               }
               let c : CellState = {
                 at,
@@ -207,8 +226,8 @@ fn read_sheet(
           None =>
             if layout is Some(l) {
               match local_name(name) {
-                "row" => l.close_last(l.rows.last().map(x => x.span), r)
-                "sheetData" => l.close_last(l.data, r)
+                "row" => close_span(l.rows.last().map(x => x.span), r)
+                "sheetData" => close_span(l.data, r)
                 _ => ()
               }
             }

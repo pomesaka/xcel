@@ -7,15 +7,21 @@
 /// - 共有の式の基準のセルの式が変わったら、その組のほかのセルを、それぞれのセルの式に展開して書く
 /// - 新しい文字は sharedStrings.xml の後ろに足し、新しい書式（cellXfs と numFmts）は styles.xml の後ろに足す
 /// - セルを変えたら、calcChain.xml（と関係、[Content_Types].xml の項目）を消す。Excel は開いたときに作り直す
+/// - セルと足した書式のほか（シートの名前と数、行と列の情報、結合、条件付き書式、定義された名前、
+///   元の書式の書き換え、フォントと塗りの追加）は書けないので、モデルで変わっていれば断る
+///
+/// 元のセルを Book に写して持たず、保存のたびに全部のシートの部品を読み直す。写しはセルの数だけメモリを食い
+/// （能力の確かめのブックで約 42 万セル）、保存は開くより少ないので、時間の方を払う。
 ///
 /// 値は、呼ぶ側が計算した値を書く（src/calc の Calc::set_cell で、変えたセルと下流だけを計算する）。
 /// full_calc_on_load を true にすると、workbook.xml の calcPr に fullCalcOnLoad="1" を立て、Excel が開いたときに
-/// 全部を計算し直させる。下流に計算できない式（Report.skipped）が残ったときだけ立てる。保存された値を作った
-/// 道具と Excel の計算が違うブックで、変えていない式の値まで変わるため。
+/// 全部を計算し直させる。下流に計算できなかった式が残ったときだけ立てる。保存された値を作った道具と
+/// Excel の計算が違うブックで、変えていない式の値まで変わるため。
 pub fn Book::save(
   self : Book,
   full_calc_on_load~ : Bool = false,
 ) -> Bytes raise XlsxError {
+  check_unwritable(self)
   let archive = self.archive.copy()
   let strings = StringTable::new(self.parts)
   let mut changed = false
@@ -26,12 +32,6 @@ pub fn Book::save(
     if save_sheet(archive, part, cur, self, strings) {
       changed = true
     }
-  }
-  if self.workbook.sheets().length() != self.parts.sheets.length() {
-    raise fail(
-      self.parts.workbook,
-      "adding or removing sheets is not supported",
-    )
   }
   let styles_changed = save_styles(archive, self.parts, self.workbook.styles)
   if strings.added.length() > 0 {
@@ -55,6 +55,57 @@ pub fn Book::save(
 }
 
 ///|
+/// ブックの、シートの部品の外で書けない変更を断る。
+fn check_unwritable(book : Book) -> Unit raise XlsxError {
+  let wb = book.workbook
+  let part = book.parts.workbook
+  guard wb.sheets().map(s => (s.name(), s.visibility())) ==
+    book.parts.sheet_names else {
+    raise fail(
+      part, "adding, removing, renaming, hiding or showing sheets is not supported",
+    )
+  }
+  guard wb.defined_names() == book.parts.defined_names else {
+    raise fail(part, "changing defined names is not supported")
+  }
+  let styles = wb.styles
+  let n = book.parts.cell_formats.length()
+  guard styles.cell_formats.length() >= n &&
+    styles.cell_formats[:n] == book.parts.cell_formats[:] else {
+    raise fail("", "changing existing cell formats is not supported")
+  }
+  let fmts = styles.custom_num_fmts()
+  for f in book.parts.num_fmts {
+    guard fmts.contains(f) else {
+      raise fail("", "changing existing number formats is not supported")
+    }
+  }
+}
+
+///|
+/// シートの、セルの外のモデルが元と同じかを確かめる。違えば断る。
+fn check_sheet_unchanged(
+  part : String,
+  orig : @core.Sheet,
+  cur : @core.Sheet,
+) -> Unit raise XlsxError {
+  let same = orig.rows_with_info() == cur.rows_with_info() &&
+    orig.columns() == cur.columns() &&
+    orig.merges() == cur.merges() &&
+    orig.freeze() == cur.freeze() &&
+    orig.auto_filter() == cur.auto_filter() &&
+    orig.default_row_height() == cur.default_row_height() &&
+    orig.default_col_width() == cur.default_col_width() &&
+    orig.conditional_formats() == cur.conditional_formats() &&
+    orig.validations() == cur.validations()
+  guard same else {
+    raise fail(
+      part, "only cell changes can be saved; rows, columns, merges, views and rules are not written",
+    )
+  }
+}
+
+///|
 /// 1 枚のシートを書き戻す。変わったセルが無ければ部品に触れず false。
 fn save_sheet(
   archive : @zip.Archive,
@@ -69,10 +120,11 @@ fn save_sheet(
     archive,
     part,
     orig,
-    book.parts.strings,
+    book.parts.strings.texts,
     book.workbook.date_system(),
     layout~,
   )
+  check_sheet_unchanged(part, orig, cur)
   let (cells, forced) = changed_cells(orig, cur, shared)
   if cells.is_empty() {
     return false
@@ -133,6 +185,7 @@ fn changed_cells(
 
 ///|
 /// sheetData の中の、変わったセルを持つ行を書き換え、無かった行を行の番号の順の位置に足す。
+/// セルが `<dimension>` の範囲の外に出たら、範囲を広げる。
 fn rewrite_sheet(
   part : String,
   layout : SheetLayout,
@@ -153,6 +206,9 @@ fn rewrite_sheet(
   }
   let w : CellWriter = { part, layout, orig, cur, forced, strings, }
   let edits : Array[(Int32, Int32, String)] = []
+  if dimension_edit(part, layout, cur) is Some(e) {
+    edits.push(e)
+  }
   let mut k = 0
   for rs in layout.rows {
     let before = StringBuilder()
@@ -187,6 +243,56 @@ fn rewrite_sheet(
 }
 
 ///|
+/// `<dimension ref>` の範囲の外にセルがあれば、範囲を広げる編集。範囲の中なら None（元の文字のまま）。
+fn dimension_edit(
+  part : String,
+  layout : SheetLayout,
+  cur : @core.Sheet,
+) -> (Int32, Int32, String)? raise XlsxError {
+  guard layout.dimension is Some(d) && cur.used_range() is Some(used) else {
+    return None
+  }
+  let tag = layout.slice(d.start, d.tag_end)
+  let r = @xml.Reader(tag)
+  guard (r.next() catch { _ => None }) is Some(StartTag(t)) else { return None }
+  let old = t.attrs
+    .iter()
+    .find_first(a => a.name == "ref")
+    .bind(a => @core.Range::parse(a.value()))
+  guard old is Some(old) else { return None }
+  if old.contains(used.start) && old.contains(used.end) {
+    return None
+  }
+  let min = (a : Int32, b : Int32) => if a < b { a } else { b }
+  let max = (a : Int32, b : Int32) => if a > b { a } else { b }
+  let grown : @core.Range = {
+    start: {
+      row: min(old.start.row, used.start.row),
+      col: min(old.start.col, used.start.col),
+    },
+    end: {
+      row: max(old.end.row, used.end.row),
+      col: max(old.end.col, used.end.col),
+    },
+  }
+  Some(
+    (d.start, d.tag_end, start_tag(part, tag, [("ref", Some(grown.to_a1()))])),
+  )
+}
+
+///|
+/// 開始タグの属性を書き換える（@xml.edit_start_tag）。
+fn start_tag(
+  part : String,
+  tag : String,
+  edits : Array[(String, String?)],
+) -> String raise XlsxError {
+  @xml.edit_start_tag(tag, edits) catch {
+    e => raise fail(part, "cannot edit a start tag: \{e}")
+  }
+}
+
+///|
 /// 空の要素のタグ（`<x a="1"/>`）を、開始タグと終了タグ（`<x a="1">` と `</x>`）にする。
 /// 開始タグ（`<x>`）を渡すと、そのまま返す。
 fn open_close(tag : String) -> (String, String) {
@@ -202,6 +308,16 @@ fn open_close(tag : String) -> (String, String) {
     tag
   }
   (open, "</" + name + ">")
+}
+
+///|
+/// 開始タグ（`<x a="1">`）を、空の要素のタグ（`<x a="1"/>`）にする。空の要素のタグはそのまま返す。
+fn as_empty(tag : String) -> String {
+  if tag.has_suffix("/>") {
+    tag
+  } else {
+    tag.unsafe_substring(start=0, end=tag.length() - 1) + "/>"
+  }
 }
 
 ///|
@@ -244,21 +360,30 @@ fn CellWriter::new_row(
   if buf.to_string() == "" {
     return ""
   }
-  "<row r=\"\{row + 1}\">" + buf.to_string() + "</row>"
+  let p = self.layout.prefix
+  "<\{p}row r=\"\{row + 1}\">" + buf.to_string() + "</\{p}row>"
 }
 
 ///|
 /// 元にあった行。変わったセルだけを書き換え、無かったセルを列の順の位置に足す。ほかの文字は元のまま。
+/// r の無い `<c>` は、前のセルを消すか足すと列がずれるので、r を付けて写す。
+/// セルを足した行は、行の spans（セルのある列の範囲の手がかり）が合わなくなるので外す。
 fn CellWriter::row(
   self : CellWriter,
   rs : RowSpan,
   cols : Array[Int32],
 ) -> String raise XlsxError {
   let l = self.layout
+  let added = cols.iter().any(col => !rs.cells.iter().any(c => c.at.col == col))
+  let tag = l.slice(rs.span.start, rs.span.tag_end)
+  let tag = if added {
+    start_tag(self.part, tag, [("spans", None)])
+  } else {
+    tag
+  }
   let (open, close) = match rs.span.close {
-    Some(c) =>
-      (l.slice(rs.span.start, rs.span.tag_end), l.slice(c, rs.span.end))
-    None => open_close(l.slice(rs.span.start, rs.span.tag_end))
+    Some(c) => (tag, l.slice(c, rs.span.end))
+    None => open_close(tag)
   }
   let inner_end = rs.span.close.unwrap_or(rs.span.tag_end)
   let buf = StringBuilder()
@@ -274,8 +399,12 @@ fn CellWriter::row(
     if j < cols.length() && cols[j] == c.at.col {
       buf.write_string(self.cell(c.at, Some(c)))
       j += 1
-    } else {
+    } else if c.has_ref {
       buf.write_string(l.slice(c.span.start, c.span.end))
+    } else {
+      let tag = l.slice(c.span.start, c.span.tag_end)
+      buf.write_string(start_tag(self.part, tag, [("r", Some(c.at.to_a1()))]))
+      buf.write_string(l.slice(c.span.tag_end, c.span.end))
     }
     pos = c.span.end
   }
@@ -289,36 +418,73 @@ fn CellWriter::row(
 }
 
 ///|
+/// セルに書く式の決め方。
+priv enum FormulaPlan {
+  /// 元の `<f>` の文字を写す
+  KeepRaw(String)
+  /// モデルの式を書く
+  Write(@core.Formula)
+  /// 式を書かない
+  NoFormula
+}
+
+///|
+/// セルに書く式を決める。
+/// モデルが式を持たないのに元に `<f>` があるセル（データテーブル、組の式をずらせなかった共有の式のセル）は、
+/// 値を変えると `<f>` と値が食い違うので断る。書式だけを変えたなら元の `<f>` を写す。
+fn CellWriter::plan_formula(
+  self : CellWriter,
+  at : @core.CellRef,
+  cell : @core.Cell,
+  span : CellSpan?,
+) -> FormulaPlan raise XlsxError {
+  let raw = match span {
+    Some({ formula: Some(f), .. }) => Some(self.layout.slice(f.start, f.end))
+    _ => None
+  }
+  let orig = self.orig.get(at)
+  let same_formula = orig.map(o => o.formula) == Some(cell.formula)
+  match (raw, cell.formula) {
+    (Some(_), None) if self.forced.contains(at) =>
+      raise fail(self.part, "cannot expand the shared formula at \{at.to_a1()}")
+    (Some(raw), None) if same_formula =>
+      if orig.map(o => o.value) == Some(cell.value) {
+        KeepRaw(raw)
+      } else {
+        raise fail(
+          self.part,
+          "the formula at \{at.to_a1()} (data table or shared formula) is not read, so a value cannot be written over it",
+        )
+      }
+    (Some(raw), Some(_)) if same_formula && !self.forced.contains(at) =>
+      KeepRaw(raw)
+    (_, Some(f)) => Write(f)
+    (_, None) => NoFormula
+  }
+}
+
+///|
 /// 1 つのセルの `<c>`。消えたセルと、値も式も書式も無いセルは空の文字。
-/// 元の `<c>` の属性は r、s、t だけを書き直し、ほかの属性（cm、vm、ph）は書かない。
+/// 元の `<c>` があれば、開始タグの r、s、t を書き直し、ほかの属性は残す。ただし、cm（動的配列の印）は
+/// 元の `<f>` を写すときだけ、vm（値の付加情報）は値が変わらないときだけ残す。`<c>` の子は作り直すので、
+/// 子の extLst は落ちる。
+/// 元が t="d"（ISO の日付）のセルも、値は数（シリアル値）で書く。core の値は日付を数で持ち、表示は書式で決まる。
 fn CellWriter::cell(
   self : CellWriter,
   at : @core.CellRef,
   span : CellSpan?,
 ) -> String raise XlsxError {
   guard self.cur.get(at) is Some(cell) else { return "" }
+  let p = self.layout.prefix
+  let plan = self.plan_formula(at, cell, span)
   let orig = self.orig.get(at)
-  let raw_f = match span {
-    Some({ formula: Some(f), .. }) => Some(self.layout.slice(f.start, f.end))
-    _ => None
+  let same_value = orig.map(o => o.value) == Some(cell.value)
+  let f = match plan {
+    KeepRaw(raw) => Some(raw)
+    Write(formula) => Some(formula_xml(self.part, p, formula))
+    NoFormula => None
   }
-  let same_formula = orig.map(o => o.formula) == Some(cell.formula)
-  let f = match raw_f {
-    Some(raw) if same_formula && !self.forced.contains(at) => Some(raw)
-    _ =>
-      match cell.formula {
-        Some(formula) => Some(formula_xml(self.part, formula))
-        None if raw_f is Some(_) && same_formula =>
-          // 共有の式の組を展開するセルで、組の式をずらせなかったもの。書く式が無い
-          raise fail(
-            self.part,
-            "cannot expand the shared formula at \{at.to_a1()}",
-          )
-        None => None
-      }
-  }
-  let ref_attr = "<c r=\"\{at.to_a1()}\"" +
-    (if cell.style != 0 { " s=\"\{cell.style}\"" } else { "" })
+  let orig_tag = span.map(c => self.layout.slice(c.span.start, c.span.tag_end))
   let (kind, value) : (String?, String?) = match cell.value {
     Empty => (None, None)
     Number(x) => (None, Some(number_text(self.part, at, x)))
@@ -327,41 +493,87 @@ fn CellWriter::cell(
     Text(s) =>
       if f is Some(_) {
         (Some("str"), Some(xml_text(self.part, encode_xstring(s))))
+      } else if same_value &&
+        span.bind(c => shared_index(self.layout.slice(c.span.start, c.span.end)))
+        is Some(i) {
+        // 値が変わらないセルは、元の項目（書式付きの文字かもしれない）を指したままにする
+        (Some("s"), Some(i.to_string()))
       } else if self.strings.has_part {
         (Some("s"), Some(self.strings.index(s).to_string()))
       } else {
-        return ref_attr +
-          " t=\"inlineStr\"><is><t xml:space=\"preserve\">" +
-          xml_text(self.part, encode_xstring(s)) +
-          "</t></is></c>"
+        (Some("inlineStr"), None)
       }
   }
-  if f is None && value is None {
-    return if cell.style != 0 { ref_attr + "/>" } else { "" }
+  let attrs : Array[(String, String?)] = [
+    ("r", Some(at.to_a1())),
+    ("s", if cell.style != 0 { Some(cell.style.to_string()) } else { None }),
+    ("t", kind),
+  ]
+  if !(plan is KeepRaw(_)) {
+    attrs.push(("cm", None))
   }
+  if !same_value {
+    attrs.push(("vm", None))
+  }
+  let tag = start_tag(self.part, orig_tag.unwrap_or("<\{p}c>"), attrs)
   let buf = StringBuilder()
-  buf.write_string(ref_attr)
-  if kind is Some(t) {
-    buf.write_string(" t=\"\{t}\"")
-  }
-  buf.write_string(">")
   if f is Some(f) {
     buf.write_string(f)
   }
-  if value is Some(v) {
-    buf.write_string("<v>\{v}</v>")
+  match (kind, cell.value) {
+    (Some("inlineStr"), Text(s)) =>
+      buf.write_string(
+        "<\{p}is><\{p}t xml:space=\"preserve\">" +
+        xml_text(self.part, encode_xstring(s)) +
+        "</\{p}t></\{p}is>",
+      )
+    _ => if value is Some(v) { buf.write_string("<\{p}v>\{v}</\{p}v>") }
   }
-  buf.write_string("</c>")
-  buf.to_string()
+  if buf.to_string() == "" {
+    return if cell.style != 0 { as_empty(tag) } else { "" }
+  }
+  let (open, close) = open_close(tag)
+  open + buf.to_string() + close
 }
 
 ///|
-fn formula_xml(part : String, f : @core.Formula) -> String raise XlsxError {
+fn formula_xml(
+  part : String,
+  p : String,
+  f : @core.Formula,
+) -> String raise XlsxError {
   let text = xml_text(part, f.text)
   match f.kind {
-    Normal => "<f>" + text + "</f>"
-    Array(r) => "<f t=\"array\" ref=\"\{r.to_a1()}\">" + text + "</f>"
+    Normal => "<\{p}f>" + text + "</\{p}f>"
+    Array(r) => "<\{p}f t=\"array\" ref=\"\{r.to_a1()}\">" + text + "</\{p}f>"
   }
+}
+
+///|
+/// 元の `<c>` の文字から、共有の文字を指すセル（t="s"）の番号を読む。違えば None。
+fn shared_index(src : String) -> Int32? {
+  let r = @xml.Reader(src)
+  let mut in_v = false
+  let mut first = true
+  while true {
+    let ev = r.next() catch { _ => None }
+    guard ev is Some(ev) else { break }
+    match ev {
+      StartTag(tag) if first => {
+        first = false
+        guard tag.attrs.iter().any(a => a.name == "t" && a.value() == "s") else {
+          return None
+        }
+      }
+      StartTag(tag) => in_v = local_name(tag.name) == "v"
+      Text(t) if in_v =>
+        return Some(@string.parse_int(t.to_owned(), radix=10)) catch {
+          _ => None
+        }
+      _ => ()
+    }
+  }
+  None
 }
 
 ///|
@@ -436,7 +648,7 @@ fn hex4(n : Int32) -> String {
 /// 共有の文字の表。元の文字と、保存で足した文字。
 priv struct StringTable {
   has_part : Bool
-  base : Array[String]
+  base : SharedStrings
   added : Array[String]
   /// 文字から番号。初めて引くときに作る
   mut lookup : Map[String, Int32]?
@@ -459,8 +671,9 @@ fn StringTable::index(self : StringTable, s : String) -> Int32 {
     Some(m) => m
     None => {
       let m : Map[String, Int32] = Map([])
-      for i, t in self.base {
-        if !m.contains(t) {
+      // 書式付きの項目は、同じ文字の新しいセルに書式が付くので使い回さない
+      for i, t in self.base.texts {
+        if self.base.plain[i] && !m.contains(t) {
           m.set(t, i)
         }
       }
@@ -471,7 +684,7 @@ fn StringTable::index(self : StringTable, s : String) -> Int32 {
   match lookup.get(s) {
     Some(i) => i
     None => {
-      let i = self.base.length() + self.added.length()
+      let i = self.base.texts.length() + self.added.length()
       self.added.push(s)
       lookup.set(s, i)
       i
@@ -579,36 +792,6 @@ fn top_level(part : String, src : String) -> TopLevel raise XlsxError {
 }
 
 ///|
-/// 開始タグの文字の属性を、value に置き換えるか足す。属性の名前は前に空白のあるものだけを探す。
-fn set_attr(tag : String, name : String, value : String) -> String {
-  for q in ["\"", "'"] {
-    let key = name + "=" + q
-    for sp in [" ", "\n", "\t", "\r"] {
-      match tag.find(sp + key) {
-        Some(i) => {
-          let start = i + sp.length() + key.length()
-          let rest = tag.unsafe_substring(start~, end=tag.length())
-          guard rest.find(q) is Some(len) else { return tag }
-          return tag.unsafe_substring(start=0, end=start) +
-            value +
-            rest.unsafe_substring(start=len, end=rest.length())
-        }
-        None => ()
-      }
-    }
-  }
-  let close = if tag.has_suffix("/>") { 2 } else { 1 }
-  let head = tag.unsafe_substring(start=0, end=tag.length() - close)
-  head.trim_end().to_owned() +
-  " " +
-  name +
-  "=\"" +
-  value +
-  "\"" +
-  tag.unsafe_substring(start=tag.length() - close, end=tag.length())
-}
-
-///|
 /// 根の要素の名前の接頭辞（`x:workbook` なら `x:`）。
 fn prefix_of(name : String) -> String {
   match name.split_once(":") {
@@ -618,7 +801,8 @@ fn prefix_of(name : String) -> String {
 }
 
 ///|
-/// 足した文字を sharedStrings.xml の後ろに足し、uniqueCount を直す。count（参照の数）は数え直せないので外す。
+/// 足した文字を sharedStrings.xml の後ろに足し、uniqueCount を直す。count（参照の数）は数え直せないので外す
+/// （count は省ける属性。ECMA-376 Part 1 の CT_Sst で use="optional"）。
 fn save_shared_strings(
   archive : @zip.Archive,
   parts : BookParts,
@@ -636,14 +820,11 @@ fn save_shared_strings(
       "</\{p}t></\{p}si>",
     )
   }
-  let total = (strings.base.length() + strings.added.length()).to_string()
-  let root_tag = remove_attr(
-    set_attr(
-      src.unsafe_substring(start=top.root.start, end=top.root.tag_end),
-      "uniqueCount",
-      total,
-    ),
-    "count",
+  let total = (strings.base.texts.length() + strings.added.length()).to_string()
+  let root_tag = start_tag(
+    part,
+    src.unsafe_substring(start=top.root.start, end=top.root.tag_end),
+    [("uniqueCount", Some(total)), ("count", None)],
   )
   let (open, close) = match top.root.close {
     Some(c) => (root_tag, src.unsafe_substring(start=c, end=top.root.end))
@@ -660,27 +841,6 @@ fn save_shared_strings(
 }
 
 ///|
-/// 開始タグの文字から属性を外す。無ければそのまま。
-fn remove_attr(tag : String, name : String) -> String {
-  for q in ["\"", "'"] {
-    for sp in [" ", "\n", "\t", "\r"] {
-      let key = sp + name + "=" + q
-      match tag.find(key) {
-        Some(i) => {
-          let rest_start = i + key.length()
-          let rest = tag.unsafe_substring(start=rest_start, end=tag.length())
-          guard rest.find(q) is Some(len) else { return tag }
-          return tag.unsafe_substring(start=0, end=i) +
-            rest.unsafe_substring(start=len + 1, end=rest.length())
-        }
-        None => ()
-      }
-    }
-  }
-  tag
-}
-
-///|
 /// モデルに足した書式（cellXfs の xf と、組み込みでない表示の形式）を styles.xml の後ろに足す。
 /// 足すものが無ければ false。フォントと塗りを足したモデルは書けないので断る。
 fn save_styles(
@@ -688,10 +848,10 @@ fn save_styles(
   parts : BookParts,
   styles : @core.StyleTable,
 ) -> Bool raise XlsxError {
-  let new_xfs = styles.cell_formats.length() - parts.cell_formats
+  let new_xfs = styles.cell_formats.length() - parts.cell_formats.length()
   let new_fmts = styles
     .custom_num_fmts()
-    .filter(p => !parts.num_fmts.contains(p.0))
+    .filter(p => !parts.num_fmts.contains(p))
   if new_xfs <= 0 && new_fmts.is_empty() {
     return false
   }
@@ -711,10 +871,10 @@ fn save_styles(
     match top.children.search_by(c => c.name == name) {
       Some(i) => {
         let c = top.children[i]
-        let tag = set_attr(
+        let tag = start_tag(
+          part,
           src.unsafe_substring(start=c.span.start, end=c.span.tag_end),
-          "count",
-          count.to_string(),
+          [("count", Some(count.to_string()))],
         )
         match c.span.close {
           Some(close) => {
@@ -759,7 +919,7 @@ fn save_styles(
   }
   if new_xfs > 0 {
     let items = StringBuilder()
-    for f in styles.cell_formats[parts.cell_formats:] {
+    for f in styles.cell_formats[parts.cell_formats.length():] {
       // FIXME: core の CellFormat は罫線と配置を持たないので、足した xf は罫線 0 になる
       items.write_string(
         "<\{p}xf numFmtId=\"\{f.num_fmt_id}\" fontId=\"\{f.font_id}\" fillId=\"\{f.fill_id}\" borderId=\"0\" xfId=\"0\"" +
@@ -828,10 +988,10 @@ fn set_full_calc_on_load(
       (
         c.span.start,
         c.span.tag_end,
-        set_attr(
+        start_tag(
+          part,
           src.unsafe_substring(start=c.span.start, end=c.span.tag_end),
-          "fullCalcOnLoad",
-          "1",
+          [("fullCalcOnLoad", Some("1"))],
         ),
       )
     }
