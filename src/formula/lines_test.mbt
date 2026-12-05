@@ -26,6 +26,17 @@ test "line_edit_rewrite は編集したシートを指す参照をずらし、�
     ("Sheet1", del, "A5:A5", "Sheet1", 0, Some("#REF!")),
     ("Sheet1", del, "5:5", "Sheet1", 0, Some("#REF!")),
     ("Sheet1", del, "SUM(A5,1)", "Sheet1", 0, Some("SUM(#REF!,1)")),
+    // こぼれた範囲の参照は、持ち主のセルの参照としてずれ、xlsx の綴りに直る
+    ("Sheet1", ins, "SUM(A5#)", "Sheet1", 0, Some("SUM(_xlfn.ANCHORARRAY(A6))")),
+    ("Sheet1", ins, "SUM(A3#)", "Sheet1", 0, Some("SUM(A3#)")),
+    (
+      "Sheet1",
+      del,
+      "SUM(A5#)",
+      "Sheet1",
+      0,
+      Some("SUM(_xlfn.ANCHORARRAY(#REF!))"),
+    ),
     ("Sheet1", top, "A1048576", "Sheet1", 0, Some("#REF!")),
     ("Sheet1", top, "A1:A1048576", "Sheet1", 0, Some("A2:A1048576")),
     // 条件付き書式: 範囲の左上が 1 行下へ動いたものとして読み直してから、ずらす

@@ -7,6 +7,7 @@ fn env_of(
   formats~ : Array[(String, String)] = [],
   names~ : Array[(String, String)] = [],
   sheet2_rows~ : Int32 = 100,
+  spills~ : Array[(String, String)] = [],
 ) -> @formula.Env {
   let m : Map[String, @core.Value] = Map([])
   for c in cells {
@@ -17,6 +18,11 @@ fn env_of(
   let fm : Map[String, String] = Map([])
   for f in formats {
     fm["Sheet1!" + f.0] = f.1
+  }
+  // こぼれる式の持ち主（"A1" か "Sheet2!A1"）から、こぼした範囲（"A1:B3"）
+  let sp : Map[String, String] = Map([])
+  for x in spills {
+    sp[if x.0.contains("!") { x.0 } else { "Sheet1!" + x.0 }] = x.1
   }
   let nm : Map[String, String] = Map([])
   for n in names {
@@ -47,6 +53,9 @@ fn env_of(
       }
     },
     dynamic_ref: (_, _) => (),
+    spill_range: (s, c) => {
+      sp.get(s + "!" + c.to_a1()).map(r => @core.Range::parse(r).unwrap())
+    },
   }
 }
 

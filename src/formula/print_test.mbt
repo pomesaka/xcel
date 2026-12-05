@@ -25,6 +25,10 @@ test "読んだ式を元の綴りに戻す" {
     ("-2^2", "-2^2"),
     ("1-(2-3)", "1-(2-3)"),
     ("OFFSET($A$1,0,0,COUNTA($A:$A),1)", "OFFSET($A$1,0,0,COUNTA($A:$A),1)"),
+    // こぼれた範囲の参照は、xlsx の綴りで書く
+    ("SUM(A1#)", "SUM(_xlfn.ANCHORARRAY(A1))"),
+    ("'My Sheet'!$B$3#*2", "_xlfn.ANCHORARRAY('My Sheet'!$B$3)*2"),
+    ("_xlfn.ANCHORARRAY(A1)", "_xlfn.ANCHORARRAY(A1)"),
   ]
   for c in cases {
     let got = @formula.parse(c.0).to_formula()

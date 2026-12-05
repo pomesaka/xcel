@@ -212,3 +212,36 @@ test "範囲の演算子は両側を囲む" {
     env,
   )
 }
+
+///|
+test "こぼれた範囲の参照 A1# は、持ち主の今の範囲を参照として返す" {
+  let env = env_of(
+    [
+      ("A1", n(1.0)),
+      ("A2", n(2.0)),
+      ("A3", n(3.0)),
+      ("C1", n(5.0)),
+      ("Sheet2!B2", n(10.0)),
+      ("Sheet2!C2", n(20.0)),
+    ],
+    spills=[("A1", "A1:A3"), ("C1", "C1"), ("Sheet2!B2", "B2:C2")],
+  )
+  let cases : Array[(String, @core.Value)] = [
+    ("SUM(A1#)", n(6.0)),
+    ("ROWS(A1#)", n(3.0)),
+    ("INDEX(A1#,2)", n(2.0)),
+    ("SUM(_xlfn.ANCHORARRAY(A1))", n(6.0)),
+    ("SUM($A$1#)", n(6.0)),
+    // 結果が 1 つの値のこぼれる式は、持ち主だけ
+    ("ROWS(C1#)", n(1.0)),
+    ("SUM(Sheet2!B2#)", n(30.0)),
+    ("COLUMNS(Sheet2!$B$2#)", n(2.0)),
+    // こぼれる式でないセル（spills に無いセル。塞がれた持ち主も None で来る）
+    ("A2#", Error(Ref)),
+    ("SUM(A2#)", Error(Ref)),
+    ("ANCHORARRAY(A1:A2)", Error(Value)),
+  ]
+  for c in cases {
+    assert_eq(ev(c.0, env), c.1, msg=c.0)
+  }
+}

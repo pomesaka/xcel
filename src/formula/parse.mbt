@@ -11,7 +11,7 @@ pub(all) suberror ParseError {
 let xlfn_functions : Array[String] = [
   "TEXTJOIN", "CONCAT", "IFS", "IFNA", "SWITCH", "MAXIFS", "MINIFS", "XLOOKUP", "XMATCH",
   "DAYS", "ISOWEEKNUM", "AGGREGATE", "NETWORKDAYS.INTL", "WORKDAY.INTL", "STDEV.S",
-  "STDEV.P", "VAR.S", "VAR.P",
+  "STDEV.P", "VAR.S", "VAR.P", "ANCHORARRAY",
 ]
 
 ///|
@@ -431,13 +431,25 @@ fn Parser::sheet_ref_word(
     return e
   }
   match parse_cell_addr(w) {
-    Some(a) => Cell(Some(sheet), a)
+    Some(a) => self.spill_suffix(Cell(Some(sheet), a))
     None => {
       // FIXME: シートで絞った定義された名前（`Sheet1!名前`）を読む
       self.pos = start
       self.fail("シート名の後に参照が要る")
       Missing
     }
+  }
+}
+
+///|
+/// セルの参照の後の `#`（こぼれた範囲の参照 `A1#`）を読む。xlsx は `_xlfn.ANCHORARRAY(A1)` と書くので、
+/// 構文木も同じ関数の呼び出しで持つ（ずらす、行の編集、シート名の変更が引数のセルの参照のまま効く）。
+fn Parser::spill_suffix(self : Parser, cell : Expr) -> Expr {
+  if self.peek() == Some('#') {
+    self.pos += 1
+    Call("ANCHORARRAY", [cell])
+  } else {
+    cell
   }
 }
 
@@ -577,7 +589,7 @@ fn Parser::word(self : Parser) -> Expr raise ParseError {
     return e
   }
   if parse_cell_addr(w) is Some(a) {
-    return Cell(None, a)
+    return self.spill_suffix(Cell(None, a))
   }
   if w.has_prefix("$") || w.length() == 0 {
     self.pos = start

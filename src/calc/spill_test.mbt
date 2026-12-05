@@ -474,3 +474,77 @@ test "互いのこぼれたセルを読んで範囲を押し合う式は、計�
   assert_eq(calc.circular(), [])
   assert_eq(spill_range(book, "A1"), "A1")
 }
+
+///|
+test "A1# を読む式は、こぼれる範囲が変わるたびに計算し直す" {
+  let book = book_of([("A1", V(n(3.0)))])
+  let calc = @calc.Calc::new(book, today=0)
+  set_spill(calc, "C1", "SEQUENCE(A1)") |> ignore
+  // 持ち主より前の行に書いた式も、持ち主を先に計算してから範囲を読む
+  set_formula(calc, "B1", "SUM(C1#)") |> ignore
+  set_spill(calc, "E1", "C1#*10") |> ignore
+  assert_eq(value(book, "B1"), n(6.0))
+  assert_eq(spill_range(book, "E1"), "E1:E3")
+  // (説明, 書くセル, 書く値, B1, E1 の範囲)
+  let cases : Array[(String, String, @core.Value, @core.Value, String)] = [
+    ("広げる", "A1", n(4.0), n(10.0), "E1:E4"),
+    ("1 つの値に縮める", "A1", n(1.0), n(1.0), "E1"),
+    ("広げ直す", "A1", n(2.0), n(3.0), "E1:E2"),
+    ("塞ぐと #REF!", "C2", n(9.0), Error(Ref), "E1"),
+    ("塞ぎを外せば戻る", "C2", Empty, n(3.0), "E1:E2"),
+  ]
+  for c in cases {
+    let (label, at, v, b1, e_range) = c
+    set_value(calc, at, v) |> ignore
+    assert_eq(value(book, "B1"), b1, msg=label)
+    assert_eq(spill_range(book, "E1"), e_range, msg=label)
+  }
+  // こぼれる式でないセルを指せば #REF!
+  set_formula(calc, "B2", "SUM(A1#)") |> ignore
+  assert_eq(value(book, "B2"), Error(Ref))
+}
+
+///|
+test "A1# を読む式は、行の編集の後も持ち主を指す" {
+  // 読む式は編集しないシートに置く
+  let cases : Array[(String, @core.LineEdit, String, @core.Value)] = [
+    (
+      "持ち主の上に行を足す",
+      Insert(axis=Rows, at=0, count=1),
+      "SUM(_xlfn.ANCHORARRAY(Sheet1!A2))",
+      n(6.0),
+    ),
+    (
+      "範囲の中に行を足す",
+      Insert(axis=Rows, at=1, count=1),
+      "SUM(Sheet1!A1#)",
+      n(6.0),
+    ),
+    (
+      "持ち主の行を消す",
+      Delete(axis=Rows, at=0, count=1),
+      "SUM(_xlfn.ANCHORARRAY(#REF!))",
+      Error(Ref),
+    ),
+    (
+      "持ち主の前に列を足す",
+      Insert(axis=Cols, at=0, count=1),
+      "SUM(_xlfn.ANCHORARRAY(Sheet1!B1))",
+      n(6.0),
+    ),
+  ]
+  for c in cases {
+    let (label, edit, formula, want) = c
+    let book = book_of([])
+    let calc = @calc.Calc::new(book, today=0)
+    set_spill(calc, "A1", "SEQUENCE(3)") |> ignore
+    set_formula(calc, "Sheet2!A1", "SUM(Sheet1!A1#)") |> ignore
+    calc.edit_lines("Sheet1", edit).unwrap() |> ignore
+    let got = match book.sheet("Sheet2").unwrap().get(key("A1").at) {
+      Some({ formula: Some(f), .. }) => f.text
+      _ => ""
+    }
+    assert_eq(got, formula, msg=label)
+    assert_eq(value(book, "Sheet2!A1"), want, msg=label)
+  }
+}

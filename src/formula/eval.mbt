@@ -35,6 +35,9 @@ pub(all) struct Env {
   /// 評価で作った参照の範囲（OFFSET の結果と、片側が関数か名前の `:`）を知らせる。シート名は書かれた綴りのまま。
   /// 再計算は、これを次の評価までの依存として覚える（Expr::has_dynamic_refs）。使わないなら何もしない関数を渡す
   dynamic_ref : (String, @core.Range) -> Unit
+  /// こぼれた範囲の参照（`A1#`）の範囲。セルがこぼれる式の持ち主でないか、範囲を塞がれて #SPILL! なら None。
+  /// シート名は書かれた綴りのまま。持ち主がまだ計算されていなければ、先に計算してから返す
+  spill_range : (String, @core.CellRef) -> @core.Range?
 }
 
 ///|

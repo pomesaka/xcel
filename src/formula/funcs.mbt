@@ -14,7 +14,7 @@ let implemented_functions : Array[String] = [
   "TEXT", "EDATE", "DATEDIF", "NOW", "MAXIFS", "MINIFS", "CHOOSE", "LOOKUP", "INDIRECT",
   "MEDIAN", "LARGE", "SMALL", "RANK.EQ", "PRODUCT", "SQRT", "POWER", "CEILING.MATH",
   "FLOOR.MATH", "MROUND", "PROPER", "REPT", "EXACT", "TIME", "HOUR", "MINUTE", "SECOND",
-  "DAYS", "ISEVEN", "ISODD", "SEQUENCE", "UNIQUE", "FILTER", "SORT", "SORTBY",
+  "DAYS", "ISEVEN", "ISODD", "SEQUENCE", "UNIQUE", "FILTER", "SORT", "SORTBY", "ANCHORARRAY",
 ]
 
 ///|
@@ -396,6 +396,7 @@ fn dispatch(name : String, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
       num((if name == "ROWS" { h } else { w }).to_double())
     }
     "OFFSET" => fn_offset(args, ctx)
+    "ANCHORARRAY" => fn_anchorarray(args, ctx)
     "INDEX" => fn_index(args, ctx)
     "MATCH" => fn_match(args, ctx)
     "VLOOKUP" | "HLOOKUP" => fn_lookup_table(name == "VLOOKUP", args, ctx)
@@ -964,6 +965,29 @@ fn fn_offset(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
   }
   (ctx.env.dynamic_ref)(s, out)
   Ref(s, out)
+}
+
+///|
+/// こぼれた範囲の参照（`A1#`、xlsx では `_xlfn.ANCHORARRAY(A1)`）。持ち主のセルが今こぼしている範囲を返す。
+/// 結果が 1 つの値のこぼれる式は、持ち主のセルだけの範囲になる。範囲は評価のたびに決め直すので、
+/// dynamic_ref で知らせ、再計算は次の評価までの依存として覚える。
+/// 根拠: "Dynamic array formulas and spilled array behavior" の "Spilled range operator"
+/// （https://support.microsoft.com/en-us/office/dynamic-array-formulas-and-spilled-array-behavior-205c6b06-03ba-4151-89a1-87a7eb36e531）。
+/// FIXME: 持ち主がこぼれる式でないときと、#SPILL! で塞がれているときの #REF! は、実機で確かめていない。
+/// 範囲（`A1:B2`）を渡したときの #VALUE! も同じ。
+fn fn_anchorarray(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
+  check_argc(args, 1, 1)
+  let (s, r) = ref_arg(args, 0, ctx)
+  if r.start != r.end {
+    raise Fail(Value)
+  }
+  match (ctx.env.spill_range)(s, r.start) {
+    Some(out) => {
+      (ctx.env.dynamic_ref)(s, out)
+      Ref(s, out)
+    }
+    None => raise Fail(Ref)
+  }
 }
 
 ///|
