@@ -422,11 +422,12 @@ fn range_address(merges : Array[Merge], m : Merge) -> String {
 /// - 書いた式の参照は、どのシートの 1 歩でも @formula.line_edit_rewrite で書き換える（ほかのシートの式も、編集したシートを指していればずれる）
 /// - 編集したシートの 1 歩は、書いたセル（書式の 1 歩なら書式を変えたセル）の番地をずらす。消えた行か列のセルを含む 1 歩は、戻す先が無いので捨てる
 ///   （1 歩の一部だけを戻すと、まとめて書いたものが半端に戻る）
+/// 返すのは、元に戻すとやり直すの列から捨てた歩の数（どちらも人が戻せなくなった操作なので足す）。
 fn History::shift_lines(
   self : History,
   sheet : String,
   edit : @core.LineEdit,
-) -> Unit {
+) -> Int32 {
   let rewrite = @formula.line_edit_rewrite(sheet, edit)
   let entry = fn(home : String, e : @view.Entry) -> @view.Entry {
     match e {
@@ -482,10 +483,27 @@ fn History::shift_lines(
   }
   let undo = shift(self.undo)
   let redo = shift(self.redo)
+  let dropped = self.undo.length() -
+    undo.length() +
+    self.redo.length() -
+    redo.length()
   self.undo.clear()
   self.undo.append(undo)
   self.redo.clear()
   self.redo.append(redo)
+  dropped
+}
+
+///|
+/// 行か列の編集で、元に戻すの歩を捨てたときに帯に出す文。捨てていなければ None。
+fn dropped_steps_text(dropped : Int32) -> String? {
+  if dropped <= 0 {
+    None
+  } else {
+    Some(
+      "ほかで行か列が消されたので、そこに書いた \{dropped} 件の操作を元に戻せなくなった",
+    )
+  }
 }
 
 ///|

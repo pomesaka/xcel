@@ -529,6 +529,13 @@ fn Sheet::plan_line_edit(
               } else {
                 Array(range)
               }
+            // こぼれる式は、範囲の中の編集も断らない。ずらした範囲は calc が持ち主を計算し直して決め直す
+            Spill(range) =>
+              if moves {
+                Spill(edit.range(range).unwrap_or({ start: t, end: t, }))
+              } else {
+                Spill(range)
+              }
           }
           match rewrite(f.text, self.name, 0, 0) {
             Some(text) => {

@@ -439,3 +439,107 @@ test "StyleTable::with_num_fmt: 表示の形式だけを替えた書式を足し
   assert_eq(st.derived_from(0), None)
   assert_eq(st.derived_from(1), None)
 }
+
+///|
+test "Sheet::set_column_width: 掛かる列の情報を分けて幅だけを替え、情報の無い列には幅だけを足す" {
+  let col = (min : Int32, max : Int32, width : Double?, style : Int32?) => {
+    let c : @core.ColumnInfo = {
+      min,
+      max,
+      width,
+      hidden: false,
+      style,
+      outline_level: 0,
+      collapsed: false,
+    }
+    c
+  }
+  // (名前, min, max, 幅, 期待する列の情報)。元は B:D（幅 10、書式 1）と F（幅 8）
+  let cases : Array[(String, Int32, Int32, Double?, Array[@core.ColumnInfo])] = [
+    (
+      "内側",
+      2,
+      2,
+      Some(20.0),
+      [
+        col(1, 1, Some(10.0), Some(1)),
+        col(2, 2, Some(20.0), Some(1)),
+        col(3, 3, Some(10.0), Some(1)),
+        col(5, 5, Some(8.0), None),
+      ],
+    ),
+    (
+      "またぐ",
+      3,
+      6,
+      Some(5.0),
+      [
+        col(1, 2, Some(10.0), Some(1)),
+        col(3, 3, Some(5.0), Some(1)),
+        col(4, 4, Some(5.0), None),
+        col(5, 5, Some(5.0), None),
+        col(6, 6, Some(5.0), None),
+      ],
+    ),
+    (
+      "既定に戻すと、幅だけの情報は消え、書式のある列は残す",
+      0,
+      5,
+      None,
+      [col(1, 3, None, Some(1))],
+    ),
+  ]
+  for c in cases {
+    let s = @core.Sheet::new("S")
+    s.add_columns(col(1, 3, Some(10.0), Some(1))).unwrap()
+    s.add_columns(col(5, 5, Some(8.0), None)).unwrap()
+    s.set_column_width(c.1, c.2, c.3).unwrap()
+    assert_eq(s.columns(), c.4, msg=c.0)
+  }
+  assert_true(@core.Sheet::new("S").set_column_width(3, 2, Some(1.0)) is Err(_))
+  assert_true(
+    @core.Sheet::new("S").set_column_width(0, @core.MAX_COLS, Some(1.0))
+    is Err(_),
+  )
+}
+
+///|
+test "Sheet::set_row_height: 高さだけを替え、既定だけになった行は情報を持たない" {
+  let s = @core.Sheet::new("S")
+  s
+  .set_row_info(
+    1,
+    Some({
+      height: Some(20.0),
+      hidden: true,
+      style: None,
+      outline_level: 0,
+      collapsed: false,
+    }),
+  )
+  .unwrap()
+  s
+  .set_row_info(
+    2,
+    Some({
+      height: Some(20.0),
+      hidden: false,
+      style: None,
+      outline_level: 0,
+      collapsed: false,
+    }),
+  )
+  .unwrap()
+  s.set_row_height(0, 3, Some(30.0)).unwrap()
+  assert_eq(s.rows_with_info().map(p => (p.0, p.1.height, p.1.hidden)), [
+    (0, Some(30.0), false),
+    (1, Some(30.0), true),
+    (2, Some(30.0), false),
+    (3, Some(30.0), false),
+  ])
+  s.set_row_height(0, 3, None).unwrap()
+  assert_eq(s.rows_with_info().map(p => (p.0, p.1.height, p.1.hidden)), [
+    (1, None, true),
+  ])
+  assert_true(s.set_row_height(2, 1, None) is Err(_))
+}

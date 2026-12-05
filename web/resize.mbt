@@ -1,0 +1,307 @@
+///|
+/// 列と行の見出しの境をドラッグして大きさを変える。ドラッグの間は画面の軸だけを変えて描き、離したときに
+/// POST /api/cols/width か /api/rows/height を 1 回送る。届いた event: size で形を取り直す（main.mbt の on_layout_event）。
+/// 境のダブルクリックは、列なら文字の幅を画面で測った幅に、行なら既定の高さにする。
+/// FIXME: ドラッグとダブルクリックのほかに、キーとタッチで大きさを変える道が無い（ui-design の DESIGN.md「drag には代替を残す」）。
+/// Excel の「列の幅」のように数を打つ欄を足す
+
+///|
+/// 見出しの境を掴める、境からの距離（CSS ピクセル）。
+let border_grip = 4.0
+
+///|
+/// ドラッグで縮められる最小の大きさ（ピクセル）。0 にすると隠すことになるが、隠すのは大きさの口の役目でないので止める。
+fn min_line_px(axis : @core.Axis) -> Double {
+  match axis {
+    Cols => 12.0
+    Rows => 8.0
+  }
+}
+
+///|
+/// 画面の上の位置 pos（格子の左上からのピクセル）の近くにある境の、手前の番号（境はその番号の右端か下端）。
+/// 近くに境が無ければ None。境に大きさ 0 の番号（非表示）が重なるときは、その手前の見える番号にする。
+/// frozen 個までは固定でスクロールしない。固定の境目のすぐ後ろは、スクロールした番号の境より固定の最後の番号を選ぶ。
+fn border_hit(
+  axis : Axis,
+  frozen : Int32,
+  gutter : Double,
+  scroll : Double,
+  pos : Double,
+) -> Int32? {
+  let p = pos - gutter
+  if p < 0.0 || axis.count() == 0 {
+    return None
+  }
+  let fpx = axis.start(frozen)
+  let in_frozen = frozen > 0 && p <= fpx + border_grip
+  let q = if in_frozen || p < fpx { p } else { p + scroll }
+  let i = axis.index_at(q)
+  // 狭い番号では両方の境が届くので、近い方を選ぶ。同じ距離なら、押した番号の右か下の境
+  let to_end = (axis.start(i + 1) - q).abs()
+  let to_start = q - axis.start(i)
+  let found = if to_end <= border_grip && (i == 0 || to_end <= to_start) {
+    Some(i)
+  } else if i > 0 && to_start <= border_grip {
+    let mut j = i - 1
+    while j > 0 && axis.size(j) == 0.0 {
+      j -= 1
+    }
+    if axis.size(j) > 0.0 {
+      Some(j)
+    } else {
+      None
+    }
+  } else {
+    None
+  }
+  match found {
+    // 固定の部分では固定した番号の境だけ、スクロールする部分では固定の後ろの番号の境だけを掴む
+    Some(j) if (in_frozen || p < fpx) == (j < frozen) => Some(j)
+    _ => None
+  }
+}
+
+///|
+/// 画面のピクセルから、サーバーに送る列の幅（文字の幅）。col_px に戻すと同じピクセルになるよう、1/256 の単位で切り上げる。
+fn col_width_of_px(px : Double) -> Double {
+  let w = ((px - 5.0) / 7.0 * 256.0).ceil() / 256.0
+  @cmp.minimum(@view.size_limit(Cols), @cmp.maximum(1.0 / 256.0, w))
+}
+
+///|
+/// 画面のピクセルから、サーバーに送る行の高さ（ポイント、96 dpi）。row_px に戻すと同じピクセルになる。
+fn row_height_of_px(px : Double) -> Double {
+  @cmp.minimum(@view.size_limit(Rows), @cmp.maximum(0.75, px * 0.75))
+}
+
+///|
+/// サーバーに送る大きさ（列は文字の幅、行はポイント）。
+fn size_of_px(axis : @core.Axis, px : Double) -> Double {
+  match axis {
+    Cols => col_width_of_px(px)
+    Rows => row_height_of_px(px)
+  }
+}
+
+///|
+/// 文字の幅の最大 widest（CSS ピクセル）が収まる、サーバーに送る列の幅。描くときと同じ左右の余白を足すので、
+/// 数も # にならない。文字が無ければ（widest が 0）None で、幅を変えない。
+fn fit_col_width(widest : Double) -> Double? {
+  if widest <= 0.0 {
+    return None
+  }
+  Some(
+    col_width_of_px(
+      @cmp.maximum(min_line_px(Cols), (widest + 2.0 * pad).ceil()),
+    ),
+  )
+}
+
+///|
+/// 見出しの境を掴んでいる間の状態。
+priv struct Resizing {
+  axis : @core.Axis
+  /// 大きさを変えている行か列
+  index : Int32
+  /// 押したときのポインタの位置（軸の向き。格子の左上からのピクセル）
+  origin : Double
+  /// 押したときの大きさ（ピクセル）
+  from_px : Double
+}
+
+///|
+/// ポインタが pos まで動いたときの大きさ（ピクセル）。最小の大きさで止める。
+fn Resizing::px_at(self : Resizing, pos : Double) -> Double {
+  @cmp.maximum(min_line_px(self.axis), self.from_px + pos - self.origin)
+}
+
+///|
+/// 見出しの上の (x, y) が掴める境なら、その軸と手前の番号。列の見出しは上の帯、行の見出しは左の帯。
+fn header_border(
+  sv : SheetView,
+  x : Double,
+  y : Double,
+  scroll : (Double, Double),
+) -> (@core.Axis, Int32)? {
+  if y < gutter_h && x >= gutter_w {
+    border_hit(sv.cols, sv.freeze_cols, gutter_w, scroll.0, x).map(i => {
+      (Cols, i)
+    })
+  } else if x < gutter_w && y >= gutter_h {
+    border_hit(sv.rows, sv.freeze_rows, gutter_h, scroll.1, y).map(i => {
+      (Rows, i)
+    })
+  } else {
+    None
+  }
+}
+
+///|
+fn axis_view(sv : SheetView, axis : @core.Axis) -> Axis {
+  match axis {
+    Cols => sv.cols
+    Rows => sv.rows
+  }
+}
+
+///|
+/// 境を押した。動かさずに離せば何も送らない。
+fn start_resize(
+  app : App,
+  sv : SheetView,
+  axis : @core.Axis,
+  i : Int32,
+  x : Double,
+  y : Double,
+) -> Unit {
+  app.resizing = Some({
+    axis,
+    index: i,
+    origin: if axis is Cols {
+      x
+    } else {
+      y
+    },
+    from_px: axis_view(sv, axis).size(i),
+  })
+}
+
+///|
+/// 掴んだ境を (x, y) まで動かした。画面の軸だけを変えて描き直す。
+fn drag_resize(
+  app : App,
+  sv : SheetView,
+  rz : Resizing,
+  x : Double,
+  y : Double,
+) -> Unit {
+  let px = rz.px_at(if rz.axis is Cols { x } else { y })
+  let ax = axis_view(sv, rz.axis)
+  if rz.index >= ax.count() || ax.size(rz.index) == px {
+    return
+  }
+  ax.set_size(rz.index, px)
+  set_spacer(gutter_w + sv.cols.total(), gutter_h + sv.rows.total())
+  schedule(app)
+}
+
+///|
+/// 掴んだ境を離した。大きさが変わっていれば送る。
+fn finish_resize(app : App, sv : SheetView, rz : Resizing) -> Unit {
+  let ax = axis_view(sv, rz.axis)
+  guard rz.index < ax.count() else { return }
+  let px = ax.size(rz.index)
+  if px != rz.from_px {
+    send_size(app, sv, rz.axis, rz.index, Some(size_of_px(rz.axis, px)))
+  }
+}
+
+///|
+/// 境をダブルクリックした。列は文字の幅に合わせ、行は既定の高さに戻す。
+fn fit_line(app : App, sv : SheetView, axis : @core.Axis, i : Int32) -> Unit {
+  match axis {
+    Rows => send_size(app, sv, Rows, i, None)
+    Cols => fit_column(app, sv, i)
+  }
+}
+
+///|
+/// 幅を合わせるときに文字を測る行の数の上限。列の塊を全部取りにいくので、1 回のダブルクリックで頼むのを
+/// 256 個（64 行の塊）までにする。それより下の行の文字は測らない。
+let fit_rows_limit : Int32 = 16384
+
+///|
+/// 列 c の文字を測るのに要る塊を取り、そろったら一番長い文字に合わせた幅を送る。
+/// 文字はサーバーでなく画面で測る（サーバーは文字から大きさを見積もらない）。
+/// 取り終えていない塊（取りにいっている途中と、取れなかったもの）も取り直し、1 つでも取れなければ送らない
+/// （欠けた文字で測った狭い幅を、正しい幅として残さない）。
+fn fit_column(app : App, sv : SheetView, c : Int32) -> Unit {
+  let n = @cmp.minimum(sv.rows.count(), fit_rows_limit)
+  let cc = c / sv.chunk_cols
+  let missing = []
+  for cr in 0..<=((n - 1) / sv.chunk_rows) {
+    if !(sv.chunks.get(chunk_key(cr, cc)) is Some(true)) {
+      missing.push((cr, cc))
+    }
+  }
+  let measure = fn() {
+    // 取っている間にシートを開き直していたら送らない
+    guard app.sheet is Some(cur) && physical_equal(cur, sv) else { return }
+    let mut widest = 0.0
+    for r in 0..<n {
+      guard sv.rows.size(r) > 0.0 && sv.cell(r, c) is Some(d) && d.text != "" else {
+        continue
+      }
+      if merge_at(sv.merges, r, c) is Some(_) {
+        continue
+      }
+      if d.width < 0.0 {
+        d.width = measure_text(app.ctx, d.text, font_of(d.flags))
+      }
+      widest = @cmp.maximum(widest, d.width)
+    }
+    if fit_col_width(widest) is Some(w) {
+      send_size(app, sv, Cols, c, Some(w))
+    }
+  }
+  if missing.is_empty() {
+    measure()
+    return
+  }
+  let mut left = missing.length()
+  let mut failed = false
+  for k in missing {
+    fetch_chunk(app, sv, k, fn(ok) {
+      left -= 1
+      failed = failed || !ok
+      if left == 0 {
+        if failed {
+          app.edit_error = "列の文字を読めなかったので、幅を合わせなかった。もう一度ダブルクリックする"
+          show_errors(app)
+        } else {
+          measure()
+        }
+      }
+    })
+  }
+}
+
+///|
+/// 行か列の大きさを送る。size が None なら既定に戻す。断られたら形を取り直して元の大きさに戻し、帯に理由を出す。
+/// 通った後の形は、届いた event: size で取り直す。
+fn send_size(
+  app : App,
+  sv : SheetView,
+  axis : @core.Axis,
+  i : Int32,
+  size : Double?,
+) -> Unit {
+  let body : @view.SizeBody = {
+    sheet: sv.name,
+    axis,
+    at: i,
+    count: 1,
+    size,
+    base: Some(app.version),
+  }
+  post_json(@view.size_path(axis), app.token, body.to_json().stringify(), fn(
+    status,
+    text,
+  ) {
+    let reply = @json.parse(text) catch { _ => Json::null() }
+    if status != 200 {
+      let what = if axis is Cols { "列の幅" } else { "行の高さ" }
+      app.edit_error = "\{what}を変えられなかった（\{status}）: " +
+        str(field(reply, "error")).unwrap_or(text)
+      show_errors(app)
+      reload_layout(app, sv.name)
+      return
+    }
+    note_version(app, reply)
+    if app.edit_error != "" {
+      app.edit_error = ""
+      show_errors(app)
+    }
+  })
+}

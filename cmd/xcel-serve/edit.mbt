@@ -34,6 +34,21 @@ fn parse_set_request(j : Json) -> Result[@view.SetBody, String] {
 }
 
 ///|
+/// 人から見たセルの中身。こぼれる式がこぼした値のセルは空とする（人が書いた中身でなく、元に戻すで値を書き戻すと
+/// 範囲を塞ぐため）。書き込みの before と、人の変更の一覧の今の中身は、どちらもこれで決める。
+fn human_entry(
+  state : State,
+  sheet : @core.Sheet,
+  at : @core.CellRef,
+) -> @view.Entry {
+  if state.calc.is_spilled(sheet.name(), at) {
+    Value(Empty)
+  } else {
+    @view.entry_of_cell(sheet.get(at))
+  }
+}
+
+///|
 /// 人が書いたセルを記録する。記録にまだ無いときだけ、書く直前の中身を残す（2 回目からは最初の中身のまま）。
 fn track_human(
   pending : Map[@calc.CellKey, @view.Entry],
@@ -134,7 +149,7 @@ fn apply_set(
   let touched : @hashset.HashSet[@core.CellRef] = @hashset.new()
   for w in req.cells {
     let current = sheet.get(w.at)
-    let before = @view.entry_of_cell(current)
+    let before = human_entry(state, sheet, w.at)
     if w.expect is Some(e) && e != before {
       skipped.push({
         "at": Json::string(w.at.to_a1()),
@@ -145,6 +160,18 @@ fn apply_set(
     }
     // 中身の変わらない書き込み（空のセルを消す、F2 の後に Enter だけ）は、書かず、版も上げない
     if w.entry == before {
+      continue
+    }
+    // 結合の中の左上のほかのセルには、値も式も書かない（人に見えない値になる）。空にするのは受ける
+    if sheet.merge_at(w.at) is Some(m) &&
+      m.start != w.at &&
+      w.entry != Value(Empty) {
+      skipped.push({
+        "at": Json::string(w.at.to_a1()),
+        "why": "merged",
+        "now": before.to_json(),
+        "merge": Json::string(m.to_a1()),
+      })
       continue
     }
     // 配列数式の持ち主（左上）も書かない。Entry は配列の範囲を持てず、書くと普通の式に変わる（範囲の一部は calc が断る）
@@ -210,7 +237,8 @@ fn apply_set(
     }
     let cell : @core.Cell = match w.entry {
       Formula(f) =>
-        { value: Empty, formula: Some(@core.Formula::normal(f)), style, }
+        // Excel 365 と同じく、打った式は結果が配列なら範囲へこぼす
+        { value: Empty, formula: Some(@core.Formula::spill(f, w.at)), style, }
       Value(v) => { value: v, formula: None, style, }
     }
     match state.calc.set_cell(name, w.at, cell) {
@@ -304,7 +332,7 @@ fn changes_json(state : State, edits : Edits, clear : Bool) -> Json {
   }
   let now = fn(key : @calc.CellKey) -> @view.Entry {
     match state.book.sheet(key.sheet) {
-      Some(s) => @view.entry_of_cell(s.get(key.at))
+      Some(s) => human_entry(state, s, key.at)
       None => Value(Empty)
     }
   }
@@ -367,6 +395,8 @@ fn book_reply(state : State, edits : Edits) -> Json {
       o["version"] = Json::number(edits.version.to_double())
       // 画面と CLI は、打った日付をこの基準のシリアル値にする（@view.parse_entry の date_system）
       o["date1904"] = Json::boolean(state.book.date_system() is Date1904)
+      // 書式の口（handle_format）が styles.xml の無さで断るかと同じ条件。画面は false なら書式の帯を押せなくする
+      o["can_format"] = Json::boolean(state.opened.can_add_formats())
       Json::object(o)
     }
     _ => j

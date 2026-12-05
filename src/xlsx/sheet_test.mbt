@@ -292,3 +292,16 @@ test "要素に接頭辞が付いていても、局所名で読む" {
     plain.workbook.styles.cell_formats,
   )
 }
+
+///|
+test "cm の付いた配列数式（Excel の動的配列）は、こぼれる式として読む" {
+  let book = open_sheet(
+    "<row r=\"1\"><c r=\"A1\" cm=\"1\"><f t=\"array\" ref=\"A1:A2\">_xlfn.SEQUENCE(2)</f><v>1</v></c>" +
+    "<c r=\"B1\"><f t=\"array\" ref=\"B1:B2\">ROW(B1:B2)</f><v>1</v></c></row>",
+  )
+  let kind = (a1 : String) => {
+    cell_at(book, a1).bind(c => c.formula).map(f => f.kind)
+  }
+  assert_eq(kind("A1"), Some(Spill(range_("A1:A2"))))
+  assert_eq(kind("B1"), Some(Array(range_("B1:B2"))))
+}

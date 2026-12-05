@@ -93,6 +93,10 @@ priv struct App {
   mut select_after_open : (Int32, Int32, Int32, Int32)?
   /// 打つ先のセルの書式（/api/cell の format）。選び直してから届くまでは None。
   mut format_now : FormatState?
+  /// 見出しの境を掴んでいる間（resize.mbt）。
+  mut resizing : Resizing?
+  /// 書式を変えられるブックか（/api/book の can_format。styles.xml を持たないブックは偽）。
+  mut can_format : Bool
 }
 
 ///|
@@ -855,48 +859,58 @@ fn request_chunks(
     }
   }
   for k in want {
-    let key = chunk_key(k.0, k.1)
-    if sv.chunks.contains(key) {
-      continue
+    if !sv.chunks.contains(chunk_key(k.0, k.1)) {
+      fetch_chunk(app, sv, k, fn(_) { () })
     }
-    sv.chunks.set(key, false)
-    app.in_flight += 1
-    let generation = sv.generation
-    fetch_text(
-      "/api/cells?name=" + encode_component(sv.name) + "&r=\{k.0}&c=\{k.1}",
-      app.token,
-      fn(status, body) {
-        app.in_flight -= 1
-        guard app.sheet is Some(cur) &&
-          physical_equal(cur, sv) &&
-          sv.generation == generation else {
-          return
-        }
-        // 取れなかった塊は false のまま残し、つなぎ直したとき（listen_events）にまとめて取り直す
-        if status != 200 {
+  }
+}
+
+///|
+/// 塊 k を取りにいく。届いたら入れて描き直し、done(true) を呼ぶ。取れなかったときと、届く前に塊を捨てたときは done(false)。
+fn fetch_chunk(
+  app : App,
+  sv : SheetView,
+  k : (Int32, Int32),
+  done : (Bool) -> Unit,
+) -> Unit {
+  sv.chunks.set(chunk_key(k.0, k.1), false)
+  app.in_flight += 1
+  let generation = sv.generation
+  fetch_text(
+    "/api/cells?name=" + encode_component(sv.name) + "&r=\{k.0}&c=\{k.1}",
+    app.token,
+    fn(status, body) {
+      app.in_flight -= 1
+      defer done(sv.chunks.get(chunk_key(k.0, k.1)) is Some(true))
+      guard app.sheet is Some(cur) &&
+        physical_equal(cur, sv) &&
+        sv.generation == generation else {
+        return
+      }
+      // 取れなかった塊は false のまま残し、つなぎ直したとき（listen_events）にまとめて取り直す
+      if status != 200 {
+        load_failed(
+          app,
+          "セルを読めない（\{status}）。xcel-serve を起動し直すと、つなぎ直したときに取り直す",
+        )
+        return
+      }
+      let j = @json.parse(body) catch {
+        _ => {
           load_failed(
-            app,
-            "セルを読めない（\{status}）。xcel-serve を起動し直すと、つなぎ直したときに取り直す",
+            app, "セルの JSON を読めない。xcel-serve と画面を同じ版でビルドし直す",
           )
           return
         }
-        let j = @json.parse(body) catch {
-          _ => {
-            load_failed(
-              app, "セルの JSON を読めない。xcel-serve と画面を同じ版でビルドし直す",
-            )
-            return
-          }
-        }
-        sv.put_chunk(k.0, k.1, j)
-        if app.in_flight == 0 && !app.measured {
-          app.measured = true
-          report("cells_ready_ms", now() - app.opened_at)
-        }
-        schedule(app)
-      },
-    )
-  }
+      }
+      sv.put_chunk(k.0, k.1, j)
+      if app.in_flight == 0 && !app.measured {
+        app.measured = true
+        report("cells_ready_ms", now() - app.opened_at)
+      }
+      schedule(app)
+    },
+  )
 }
 
 ///|
@@ -923,10 +937,12 @@ fn schedule(app : App) -> Unit {
 }
 
 ///|
-/// 番地の欄に、今の形の結合で広げた選んだ範囲の番地を出す。
+/// 番地の欄に、今の形の結合で広げた選んだ範囲の番地を出し、帯の結合と解除を押せるかを合わせる。
 fn show_range_address(app : App) -> Unit {
   guard app.sheet is Some(sv) else { return }
   set_address(range_address(sv.merges, app.range(sv)))
+  // 結合が変わると、同じ選択でも結合と解除を押せるかが変わる
+  render_merge(app)
 }
 
 ///|
@@ -1089,6 +1105,8 @@ fn main {
     comments: CommentPanel::new(),
     select_after_open: None,
     format_now: None,
+    resizing: None,
+    can_format: false,
   }
   fetch_text("/api/book", app.token, fn(status, body) {
     if status != 200 {
@@ -1109,6 +1127,8 @@ fn main {
     set_file_name(str(field(j, "file")).unwrap_or(""))
     note_version(app, j)
     app.date1904 = field(j, "date1904") is Some(True)
+    // 欄が無ければ押せるとし、断るかはサーバーの 409 に任せる（理由を取り違えて出さない）
+    app.can_format = !(field(j, "can_format") is Some(False))
     match field(j, "sheets") {
       Some(Array(list)) =>
         for s in list {
@@ -1137,7 +1157,9 @@ fn main {
     )
     listen_events(
       "/api/events?k=" + app.token,
-      FixedArray::from_array(["change", "rows", "comment", "format"]),
+      FixedArray::from_array([
+        "change", "rows", "comment", "format", "size", "merge",
+      ]),
       fn(name, data) {
         if name == "comment" {
           match read_comment_reply(data) {
@@ -1154,6 +1176,10 @@ fn main {
         }
         if name == "format" {
           on_format(app, j)
+          return
+        }
+        if name == "size" || name == "merge" {
+          on_layout_event(app, j)
           return
         }
         if !app.editing {
@@ -1230,7 +1256,11 @@ fn on_rows(app : App, j : Json) -> Unit {
     }
     return
   }
-  app.history.shift_lines(sheet, edit)
+  let dropped = app.history.shift_lines(sheet, edit)
+  if dropped_steps_text(dropped) is Some(text) {
+    app.edit_error = text
+    show_errors(app)
+  }
   // コメントの範囲はサーバーがずらし（消えたものは消し）、ファイルに書いてから流すので、読み直す
   load_comments(app)
   match app.sheet {
@@ -1269,6 +1299,9 @@ fn reload_version(app : App) -> Unit {
     let j = @json.parse(body) catch { _ => return }
     app.version = num(field(j, "version")).to_int()
     app.date1904 = field(j, "date1904") is Some(True)
+    // 起動し直したサーバーは別のブックを開いていることがある
+    app.can_format = !(field(j, "can_format") is Some(False))
+    render_format(app)
   })
 }
 
@@ -1289,6 +1322,17 @@ fn on_format(app : App, j : Json) -> Unit {
         load_input(app)
       }
     }
+    _ => ()
+  }
+}
+
+///|
+/// 行の高さか列の幅（event: size）、結合（event: merge）が変わった。自分の変更も、ほかの画面や CLI の変更も届く。
+/// 開いているシートなら形を取り直す。値は変わらないが、作り直した形は塊を持たないので、見える塊も取り直す。
+fn on_layout_event(app : App, j : Json) -> Unit {
+  match (app.sheet, field(j, "sheet")) {
+    (Some(sv), Some(String(sheet))) if sv.name == sheet =>
+      reload_layout(app, sheet)
     _ => ()
   }
 }

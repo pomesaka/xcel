@@ -1,4 +1,13 @@
 ///|
+/// 軸の名前（JSON と口の path に書く `rows` か `cols`）。
+pub fn axis_name(axis : @core.Axis) -> String {
+  match axis {
+    Rows => "rows"
+    Cols => "cols"
+  }
+}
+
+///|
 /// 行か列の編集の JSON の形。`{"axis": "rows"|"cols", "kind": "insert"|"delete", "at": 0 から数えた行か列, "count": 数}`。
 /// サーバーの SSE（event: rows）と、画面が読む形を 1 つにするため、ここに置く。
 pub fn line_edit_json(edit : @core.LineEdit) -> Json {
@@ -7,12 +16,7 @@ pub fn line_edit_json(edit : @core.LineEdit) -> Json {
     Delete(axis~, at~, count~) => ("delete", axis, at, count)
   }
   {
-    "axis": Json::string(
-      match axis {
-        Rows => "rows"
-        Cols => "cols"
-      },
-    ),
+    "axis": Json::string(axis_name(axis)),
     "kind": Json::string(kind),
     "at": Json::number(at.to_double()),
     "count": Json::number(count.to_double()),
@@ -113,10 +117,7 @@ pub fn parse_rows_body(
 /// 行か列の編集を受ける口の path（`/api/rows/insert` など）。CLI が送る先と、サーバーが受ける口を
 /// line_edit_route と対にして 1 か所で決める。
 pub fn line_edit_path(edit : @core.LineEdit) -> String {
-  let axis = match edit.axis() {
-    Rows => "rows"
-    Cols => "cols"
-  }
+  let axis = axis_name(edit.axis())
   let kind = match edit {
     Insert(..) => "insert"
     Delete(..) => "delete"

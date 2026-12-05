@@ -7,7 +7,9 @@
 /// - 共有の式の基準のセルの式が変わったら、その組のほかのセルを、それぞれのセルの式に展開して書く
 /// - 新しい文字は sharedStrings.xml の後ろに足し、新しい書式（cellXfs、fonts、fills、numFmts）は styles.xml の後ろに足す
 /// - セルを変えたら、calcChain.xml（と関係、[Content_Types].xml の項目）を消す。Excel は開いたときに作り直す
-/// - セルと足した書式のほか（シートの名前と数、行と列の情報、結合、条件付き書式、定義された名前、
+/// - 行の高さは `<row>` の ht と customHeight を、列の幅は `<cols>` の `<col>` の範囲と幅を書き直す（ほかの属性は元のまま）
+/// - 結合が変われば `<mergeCells>` を書き直す（無ければ CT_Worksheet の順の位置に足す）
+/// - セルと足した書式、行の高さ、列の幅、結合のほか（シートの名前と数、行と列のほかの情報、条件付き書式、定義された名前、
 ///   元の書式とフォントと塗りの書き換え）は書けないので、モデルで変わっていれば断る
 ///
 /// 元のセルを Book に写して持たず、保存のたびに全部のシートの部品を読み直す。写しはセルの数だけメモリを食い
@@ -114,15 +116,29 @@ fn check_unwritable(
 }
 
 ///|
+/// 行の情報から高さを除いたもの。高さだけを持つ行は入れない。
+fn rows_but_height(sheet : @core.Sheet) -> Array[(Int32, @core.RowInfo)] {
+  sheet
+  .rows_with_info()
+  .filter_map(p => {
+    let i = { ..p.1, height: None, }
+    if i.is_plain() {
+      None
+    } else {
+      Some((p.0, i))
+    }
+  })
+}
+
+///|
 /// シートの、セルの外のモデルが元と同じかを確かめる。違えば断る。
 fn check_sheet_unchanged(
   part : String,
   orig : @core.Sheet,
   cur : @core.Sheet,
 ) -> Unit raise XlsxError {
-  let same = orig.rows_with_info() == cur.rows_with_info() &&
-    orig.columns() == cur.columns() &&
-    orig.merges() == cur.merges() &&
+  // 行の高さ、列の情報、結合は書ける（sheet_data_edits、cols_rewrite、merges_rewrite）ので、ここでは比べない
+  let same = rows_but_height(orig) == rows_but_height(cur) &&
     orig.freeze() == cur.freeze() &&
     orig.auto_filter() == cur.auto_filter() &&
     orig.default_row_height() == cur.default_row_height() &&
@@ -131,7 +147,7 @@ fn check_sheet_unchanged(
     orig.validations() == cur.validations()
   guard same else {
     raise fail(
-      part, "only cell changes can be saved; rows, columns, merges, views and rules are not written",
+      part, "only cells, row heights, column widths and merges can be saved; other row and column information, views and rules are not written",
     )
   }
 }
@@ -185,15 +201,26 @@ fn save_sheet(
     )
   }
   check_sheet_unchanged(part, orig, cur)
+  if orig.columns() != cur.columns() {
+    cols_rewrite(part, layout, all, cur.columns())
+  }
+  if orig.merges() != cur.merges() {
+    merges_rewrite(part, layout, all, cur.merges())
+  }
   let removed = if moves.is_empty() { [] } else { move_layout(layout, moves) }
   layout.col_moves.append(col_moves)
   let plan = shared_plan(part, layout, shared, base, cur, moves)
   let cells = changed_cells(base, cur, plan)
-  // 行の情報が変わった行（挿入した行に上の行の書式を写したもの）
+  // 行の情報が変わった行（挿入した行に上の行の書式を写したもの、高さを替えた行）。情報が無くなった行も入れる
   let info_rows = cur
     .rows_with_info()
     .filter(p => base.row_info(p.0) != Some(p.1))
     .map(p => p.0)
+  for p in base.rows_with_info() {
+    if cur.row_info(p.0) is None {
+      info_rows.push(p.0)
+    }
+  }
   // 部品の中の行かセルの列が実際に動いたか（編集が全部の行と列より外なら動かない）
   let shifted = !removed.is_empty() ||
     layout.rows.iter().any(rs => rs.row != rs.from) ||
@@ -508,6 +535,11 @@ fn CellWriter::row(
   if rs.row != rs.from {
     line_edits.push(("r", Some((rs.row + 1).to_string())))
   }
+  let h = self.cur.custom_row_height(rs.row)
+  if h != self.orig.custom_row_height(rs.row) {
+    line_edits.push(("ht", h.map(number_text_plain)))
+    line_edits.push(("customHeight", h.map(_ => "1")))
+  }
   let tag = if line_edits.is_empty() {
     tag
   } else {
@@ -630,6 +662,10 @@ fn CellWriter::cell(
     Empty => (None, None)
     Number(x) => (None, Some(number_text(self.part, at, x)))
     Bool(b) => (Some("b"), Some(if b { "1" } else { "0" }))
+    // #SPILL! と #CALC! は、Excel はリッチな値（vm と rdrichvalue.xml）で持ち、<v> には #VALUE! を書くとされる
+    // （IronCalc の PR #1797 https://github.com/ironcalc/IronCalc/pull/1797 の記述。Excel で確かめていない）。リッチな値を書かないので、古いエラーの #VALUE! だけを書く
+    // FIXME: vm とリッチな値の部品を書けば、Excel でも #SPILL! と #CALC! に見える
+    Error(Spill | Calc) => (Some("e"), Some(@core.ErrorValue::Value.to_excel()))
     Error(e) => (Some("e"), Some(e.to_excel()))
     Text(s) =>
       if f is Some(_) {
@@ -686,7 +722,12 @@ fn formula_xml(
   let text = xml_text(part, f.text)
   match f.kind {
     Normal => "<\{p}f>" + text + "</\{p}f>"
-    Array(r) => "<\{p}f t=\"array\" ref=\"\{r.to_a1()}\">" + text + "</\{p}f>"
+    // 持ち主だけのこぼれる式は、普通の式として書く（古い配列数式にすると、Excel が {=式} と見せるため）
+    Spill(r) if r.start == r.end => "<\{p}f>" + text + "</\{p}f>"
+    // FIXME: cm と metadata.xml の動的配列の印を書かないので、Excel は古い配列数式（範囲の大きさが固定）として開く。
+    // docs/requirements.md の「Excelとの互換の範囲」
+    Array(r) | Spill(r) =>
+      "<\{p}f t=\"array\" ref=\"\{r.to_a1()}\">" + text + "</\{p}f>"
   }
 }
 
@@ -1345,4 +1386,146 @@ fn set_full_calc_on_load(
     }
   }
   put_text(archive, part, bom, apply_edits(src, [edit]))
+}
+
+///|
+/// CT_Worksheet で mergeCells より後に来る子。mergeCells が無いシートでは、この最初の子の前に足す。
+let after_merge_cells : Array[String] = [
+  "phoneticPr", "conditionalFormatting", "dataValidations", "hyperlinks", "printOptions",
+  "pageMargins", "pageSetup", "headerFooter", "rowBreaks", "colBreaks", "customProperties",
+  "cellWatches", "ignoredErrors", "smartTags", "drawing", "legacyDrawing", "legacyDrawingHF",
+  "drawingHF", "picture", "oleObjects", "controls", "webPublishItems", "tableParts",
+  "extLst",
+]
+
+///|
+/// `<mergeCells>` を今の結合の一覧で書き直す編集を all に入れる。行と列の編集で part_edits が書き直していれば、
+/// その編集を置き換える。元の開始タグの属性は残し、count だけを直す。結合が無くなれば要素を消す。
+fn merges_rewrite(
+  part : String,
+  layout : SheetLayout,
+  all : Array[(Int32, Int32, String)],
+  merges : Array[@core.Range],
+) -> Unit raise XlsxError {
+  let src = layout.src
+  let top = top_level(part, src)
+  let p = layout.prefix
+  match top.children.search_by(c => c.name == "mergeCells") {
+    Some(i) => {
+      let span = top.children[i].span
+      if all.search_by(e => e.0 == span.start && e.1 == span.end) is Some(j) {
+        all.remove(j) |> ignore
+      }
+      let tag = src.unsafe_substring(start=span.start, end=span.tag_end)
+      all.push((span.start, span.end, merge_cells_text(part, tag, merges, p)))
+    }
+    None => {
+      if merges.is_empty() {
+        return
+      }
+      let at = match
+        top.children.search_by(c => after_merge_cells.contains(c.name)) {
+        Some(k) => top.children[k].span.start
+        None =>
+          match top.children.last() {
+            Some(c) => c.span.end
+            None => raise fail(part, "no sheetData")
+          }
+      }
+      all.push((at, at, merge_cells_text(part, "<\{p}mergeCells>", merges, p)))
+    }
+  }
+}
+
+///|
+/// `<cols>` を、今の列の情報 cols に書き直す編集を all に入れる。行と列の編集で part_edits が `<cols>` を書き直していれば、
+/// その文字を元にする（all のその編集を置き換える）。
+/// 各 `<col>` は、元の `<col>` のうちその範囲の始まりを含むものを写し、範囲と幅だけを替える。元の `<col>` と幅のほか
+/// （隠す、書式、グループ）が違う範囲と、元の `<col>` の無い列で幅のほかを持つ範囲は書けないので断る。
+fn cols_rewrite(
+  part : String,
+  layout : SheetLayout,
+  all : Array[(Int32, Int32, String)],
+  cols : Array[@core.ColumnInfo],
+) -> Unit raise XlsxError {
+  let src = layout.src
+  let top = top_level(part, src)
+  let p = layout.prefix
+  // 元にする <cols> の文字と、置き換える位置
+  let (start, end, base) = match top.children.search_by(c => c.name == "cols") {
+    Some(i) => {
+      let span = top.children[i].span
+      let text = match
+        all.search_by(e => e.0 == span.start && e.1 == span.end) {
+        Some(j) => all.remove(j).2
+        None => src.unsafe_substring(start=span.start, end=span.end)
+      }
+      (span.start, span.end, text)
+    }
+    None => {
+      // CT_Worksheet で cols は sheetData の直前
+      guard top.children.search_by(c => c.name == "sheetData") is Some(i) else {
+        raise fail(part, "no sheetData")
+      }
+      let at = top.children[i].span.start
+      (at, at, "")
+    }
+  }
+  let sources = if base == "" {
+    []
+  } else {
+    element_of(part, base)
+    .elements()
+    .filter(c => local_name(c.name) == "col")
+    .collect()
+  }
+  let infos = sources.map(c => read_col(part, c))
+  let out = StringBuilder()
+  for c in cols {
+    let plain = { ..c, width: None, }
+    match infos.search_by(i => i.min <= c.min && c.min <= i.max) {
+      Some(k) => {
+        let src_info = infos[k]
+        guard { ..src_info, min: c.min, max: c.max, width: None, } == plain else {
+          raise fail(
+            part, "only column widths can be changed; hiding, styles and outline levels are not written",
+          )
+        }
+        let e = element_of(part, sources[k].to_string())
+        set_attr(part, e, "min", (c.min + 1).to_string())
+        set_attr(part, e, "max", (c.max + 1).to_string())
+        if c.width != src_info.width {
+          match c.width {
+            Some(w) => {
+              set_attr(part, e, "width", number_text_plain(w))
+              set_attr(part, e, "customWidth", "1")
+            }
+            // 書式のある列を既定の幅に戻すと、width の無い <col> になる。ECMA-376 の CT_Col で width は省ける属性。
+            // FIXME: Excel がこの <col> をシートの既定の幅で描くかは、実機で確かめていない
+            None => {
+              e.remove_attr("width") |> ignore
+              e.remove_attr("customWidth") |> ignore
+            }
+          }
+        }
+        out.write_string(e.to_string())
+      }
+      None => {
+        guard c.width is Some(w) && plain.is_plain() else {
+          raise fail(
+            part, "only column widths can be added to columns without information",
+          )
+        }
+        out.write_string(
+          "<\{p}col min=\"\{c.min + 1}\" max=\"\{c.max + 1}\" width=\"\{number_text_plain(w)}\" customWidth=\"1\"/>",
+        )
+      }
+    }
+  }
+  let text = if cols.is_empty() {
+    ""
+  } else {
+    "<\{p}cols>" + out.to_string() + "</\{p}cols>"
+  }
+  all.push((start, end, text))
 }

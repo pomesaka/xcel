@@ -210,6 +210,48 @@ async fn main {
         }
         send_json(conn, status, reply.stringify())
       }
+      (Post, "/api/merge" | "/api/unmerge") => {
+        let body = @utf8.decode(conn.read_all()) catch {
+          _ => {
+            send_json(
+              conn, 400, "{\"error\": \"本文を UTF-8 で読めない\"}",
+            )
+            return
+          }
+        }
+        // 口はこの match で 2 つに絞っている
+        guard @view.merge_route(path) is Some(op) else {
+          send_json(conn, 404, "{\"error\": \"無い\"}")
+          return
+        }
+        let (status, reply, changed) = handle_merge(state, edits, op, body)
+        // /api/set と同じく、先に流してから返事を書く
+        if changed {
+          state.broadcast(merge_event(reply, op))
+        }
+        send_json(conn, status, reply.stringify())
+      }
+      (Post, "/api/rows/height" | "/api/cols/width") => {
+        let body = @utf8.decode(conn.read_all()) catch {
+          _ => {
+            send_json(
+              conn, 400, "{\"error\": \"本文を UTF-8 で読めない\"}",
+            )
+            return
+          }
+        }
+        // 口はこの match で 2 つに絞っている
+        guard @view.size_route(path) is Some(axis) else {
+          send_json(conn, 404, "{\"error\": \"無い\"}")
+          return
+        }
+        let (status, reply, changed) = handle_size(state, edits, axis, body)
+        // /api/set と同じく、先に流してから返事を書く
+        if changed {
+          state.broadcast("event: size\ndata: " + reply.stringify() + "\n\n")
+        }
+        send_json(conn, status, reply.stringify())
+      }
       (Post, "/api/format") => {
         let body = @utf8.decode(conn.read_all()) catch {
           _ => {
