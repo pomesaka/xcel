@@ -72,8 +72,9 @@ fn cell_ref(a1 : String) -> @core.CellRef {
 fn edited(
   change : (@xlsx.Book) -> Unit,
   full_calc_on_load~ : Bool = false,
+  parts~ : Array[(String, String)] = wb_parts(),
 ) -> (Map[String, String], Map[String, String], @xlsx.Book) raise {
-  let bytes = @testbook.build(wb_parts())
+  let bytes = @testbook.build(parts)
   let book = @xlsx.Book::open(bytes)
   change(book)
   let out = book.save(full_calc_on_load~)
@@ -757,7 +758,7 @@ test "r の無い <c> の行で、行の中で数えた列のセルを書き換�
 }
 
 ///|
-test "こぼれる式は配列数式の形で書き、持ち主だけなら普通の式、#SPILL! と #CALC! は #VALUE! で書く" {
+test "こぼれる式は動的配列の印（cm）を付けた配列数式で書き、結果が 1 つのセルなら普通の式、#SPILL! と #CALC! は #VALUE! で書く" {
   fn spill(r : String, v : @core.Value) -> @core.Cell {
     let f : @core.Formula = {
       text: "SEQUENCE(2)",
@@ -765,29 +766,197 @@ test "こぼれる式は配列数式の形で書き、持ち主だけなら普�
     }
     { value: v, formula: Some(f), style: 0, }
   }
-  let (_, after, reopened) = edited(book => {
-    set(book, "J1", spill("J1:J2", Number(1.0)))
-    set(book, "J2", { value: Number(2.0), formula: None, style: 0, })
-    set(book, "K1", spill("K1", Error(Spill)))
-    set(book, "L1", { value: Error(Calc), formula: None, style: 0, })
-  })
-  let xml = after.get("xl/worksheets/sheet1.xml").unwrap()
-  // (含む文字, 説明)
-  let cases = [
-    ("<f t=\"array\" ref=\"J1:J2\">SEQUENCE(2)</f>", "範囲のある式"),
+  let r = (a1 : String) => @core.Range::parse(a1).unwrap()
+  // (説明, 開く前の metadata.xml, 保存した metadata.xml, J1 と K1 の開始タグの cm の属性, 開き直した J1, K1 の種類)
+  let cases : Array[
+    (String, String?, String?, String, @core.FormulaKind, @core.FormulaKind),
+  ] = [
+    // FIXME の道: metadata.xml の無いブックには部品を足せないので、cm を付けず古い配列数式で書く
+    ("metadata.xml が無い", None, None, "", Array(r("J1:J2")), Normal),
     (
-      "<c r=\"K1\" t=\"e\"><f>SEQUENCE(2)</f><v>#VALUE!</v></c>", "持ち主だけの式",
+      "動的配列の印がある",
+      Some(@testbook.dynamic_metadata),
+      Some(@testbook.dynamic_metadata),
+      " cm=\"1\"",
+      Spill(r("J1:J2")),
+      Spill(r("K1")),
     ),
-    ("<c r=\"L1\" t=\"e\"><v>#VALUE!</v></c>", "#CALC!"),
+    (
+      "型も cellMetadata も無い",
+      Some(meta_xml("", rich_type("") + "</metadataTypes>" + rich_values)),
+      Some(
+        meta_xml(
+          "",
+          rich_type("") +
+          dapr_type("") +
+          "</metadataTypes>" +
+          future("", 1, dapr_bk("")) +
+          "<cellMetadata count=\"1\"><bk><rc t=\"2\" v=\"0\"/></bk></cellMetadata>" +
+          rich_values,
+          types=2,
+        ),
+      ),
+      " cm=\"1\"",
+      Spill(r("J1:J2")),
+      Spill(r("K1")),
+    ),
+    (
+      "別の型を指す cellMetadata の後ろに足し、前の番号は変えない",
+      Some(
+        meta_xml(
+          "",
+          rich_type("") +
+          "</metadataTypes><cellMetadata count=\"1\"><bk><rc t=\"1\" v=\"0\"/></bk></cellMetadata>",
+        ),
+      ),
+      Some(
+        meta_xml(
+          "",
+          rich_type("") +
+          dapr_type("") +
+          "</metadataTypes>" +
+          future("", 1, dapr_bk("")) +
+          "<cellMetadata count=\"2\"><bk><rc t=\"1\" v=\"0\"/></bk><bk><rc t=\"2\" v=\"0\"/></bk></cellMetadata>",
+          types=2,
+        ),
+      ),
+      " cm=\"2\"",
+      Spill(r("J1:J2")),
+      Spill(r("K1")),
+    ),
+    (
+      "XLDAPR の型と fDynamic の無い bk があり、cellMetadata が空",
+      Some(
+        meta_xml(
+          "",
+          dapr_type("") +
+          "</metadataTypes>" +
+          future("", 1, dapr_bk("", dynamic=false)) +
+          "<cellMetadata count=\"0\"/>",
+        ),
+      ),
+      Some(
+        meta_xml(
+          "",
+          dapr_type("") +
+          "</metadataTypes>" +
+          future("", 2, dapr_bk("", dynamic=false) + dapr_bk("")) +
+          "<cellMetadata count=\"1\"><bk><rc t=\"1\" v=\"1\"/></bk></cellMetadata>",
+        ),
+      ),
+      " cm=\"1\"",
+      Spill(r("J1:J2")),
+      Spill(r("K1")),
+    ),
+    (
+      "根に接頭辞がある",
+      Some(meta_xml("x:", rich_type("x:") + "</x:metadataTypes>")),
+      Some(
+        meta_xml(
+          "x:",
+          rich_type("x:") +
+          dapr_type("x:") +
+          "</x:metadataTypes>" +
+          future("x:", 1, dapr_bk("x:")) +
+          "<x:cellMetadata count=\"1\"><x:bk><x:rc t=\"2\" v=\"0\"/></x:bk></x:cellMetadata>",
+          types=2,
+        ),
+      ),
+      " cm=\"1\"",
+      Spill(r("J1:J2")),
+      Spill(r("K1")),
+    ),
   ]
   for c in cases {
-    assert_true(xml.contains(c.0), msg=c.1)
+    let parts = match c.1 {
+      Some(m) => @testbook.with_metadata(wb_parts(), m)
+      None => wb_parts()
+    }
+    let (_, after, reopened) = edited(
+      book => {
+        set(book, "J1", spill("J1:J2", Number(1.0)))
+        set(book, "J2", { value: Number(2.0), formula: None, style: 0, })
+        set(book, "K1", spill("K1", Error(Spill)))
+        set(book, "L1", { value: Error(Calc), formula: None, style: 0, })
+        set(book, "M1", spill("M1", Number(3.0)))
+      },
+      parts~,
+    )
+    let xml = after.get("xl/worksheets/sheet1.xml").unwrap()
+    let k1_f = match c.5 {
+      Normal => "<f>SEQUENCE(2)</f>"
+      _ => "<f t=\"array\" ref=\"K1\">SEQUENCE(2)</f>"
+    }
+    // (含む文字, 説明)
+    let want = [
+      (
+        "<c r=\"J1\"\{c.3}><f t=\"array\" ref=\"J1:J2\">SEQUENCE(2)</f>",
+        "範囲のある式",
+      ),
+      (
+        "<c r=\"K1\" t=\"e\"\{c.3}>\{k1_f}<v>#VALUE!</v></c>",
+        "#SPILL! の持ち主だけの式",
+      ),
+      ("<c r=\"L1\" t=\"e\"><v>#VALUE!</v></c>", "#CALC!"),
+      (
+        "<c r=\"M1\"><f>SEQUENCE(2)</f><v>3</v></c>", "結果が 1 つのセルの式",
+      ),
+    ]
+    for w in want {
+      assert_true(xml.contains(w.0), msg=c.0 + ": " + w.1 + "\n" + xml)
+    }
+    assert_eq(after.get("xl/metadata.xml"), c.2, msg=c.0)
+    let kind = (a1 : String) => {
+      sheet_of(reopened).get(cell_ref(a1)).bind(c => c.formula).map(f => f.kind)
+    }
+    assert_eq(kind("J1"), Some(c.4), msg=c.0)
+    assert_eq(kind("K1"), Some(c.5), msg=c.0)
+    assert_eq(kind("M1"), Some(Normal), msg=c.0)
   }
-  // cm を書かないので、開き直すと古い配列数式になる（docs/requirements.md の互換の範囲）
-  assert_eq(
-    sheet_of(reopened).get(cell_ref("J1")).bind(c => c.formula).map(f => f.kind),
-    Some(Array(@core.Range::parse("J1:J2").unwrap())),
+}
+
+///|
+test "こぼれる式に印を付けない保存では、metadata.xml を変えない" {
+  let m = meta_xml("", rich_type("") + "</metadataTypes>" + rich_values)
+  let (_, after, _) = edited(
+    book => set(book, "A1", { value: Number(5.0), formula: None, style: 0, }),
+    parts=@testbook.with_metadata(wb_parts(), m),
   )
+  assert_eq(after.get("xl/metadata.xml"), Some(m))
+}
+
+///|
+/// metadata.xml の全文。body は metadataTypes の子から後ろ（metadataTypes の閉じタグを含む）。p は要素の接頭辞。
+fn meta_xml(p : String, body : String, types~ : Int32 = 1) -> String {
+  let ns = if p == "" { "xmlns" } else { "xmlns:x" }
+  "<?xml version=\"1.0\"?><\{p}metadata \{ns}=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\">" +
+  "<\{p}metadataTypes count=\"\{types}\">" +
+  body +
+  "</\{p}metadata>"
+}
+
+///|
+fn rich_type(p : String) -> String {
+  "<\{p}metadataType name=\"XLRICHVALUE\" minSupportedVersion=\"120000\"/>"
+}
+
+///|
+let rich_values : String = "<valueMetadata count=\"1\"><bk><rc t=\"1\" v=\"0\"/></bk></valueMetadata>"
+
+///|
+fn dapr_type(p : String) -> String {
+  "<\{p}metadataType name=\"XLDAPR\" minSupportedVersion=\"120000\" copy=\"1\" pasteAll=\"1\" pasteValues=\"1\" merge=\"1\" splitFirst=\"1\" rowColShift=\"1\" clearFormats=\"1\" clearComments=\"1\" assign=\"1\" coerce=\"1\" cellMeta=\"1\"/>"
+}
+
+///|
+fn dapr_bk(p : String, dynamic~ : Bool = true) -> String {
+  let f = if dynamic { "1" } else { "0" }
+  "<\{p}bk><\{p}extLst><\{p}ext uri=\"{bdbb8cdc-fa1e-496e-a857-3c3f30c029c3}\"><xda:dynamicArrayProperties xmlns:xda=\"http://schemas.microsoft.com/office/spreadsheetml/2017/dynamicarray\" fDynamic=\"\{f}\" fCollapsed=\"0\"/></\{p}ext></\{p}extLst></\{p}bk>"
+}
+
+///|
+fn future(p : String, count : Int32, bks : String) -> String {
+  "<\{p}futureMetadata name=\"XLDAPR\" count=\"\{count}\">\{bks}</\{p}futureMetadata>"
 }
 
 ///|

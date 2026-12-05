@@ -25,7 +25,7 @@ priv struct CellState {
   at : @core.CellRef
   style : Int32
   kind : String
-  /// `cm` がある（Excel の動的配列の印。t="array" の式なら、こぼれる式）
+  /// `cm` が metadata.xml の動的配列の印（XLDAPR）を指す。t="array" の式なら、こぼれる式
   dynamic : Bool
   value : StringBuilder
   /// `<f>` があれば、その属性と中身
@@ -61,6 +61,7 @@ fn[P : PartSource] read_sheet(
   sheet : @core.Sheet,
   strings : Array[String],
   date_system : @core.DateSystem,
+  dynamic_cm : Array[Int32],
   layout? : SheetLayout,
 ) -> SharedFormulas raise XlsxError {
   guard part_bytes(archive, part) is Some(bytes) else {
@@ -164,7 +165,10 @@ fn[P : PartSource] read_sheet(
                   None => 0
                 },
                 kind: raw_attr(tag, "t").unwrap_or("n"),
-                dynamic: attr_view(tag, "cm") is Some(_),
+                dynamic: match attr_view(tag, "cm") {
+                  Some(v) => dynamic_cm.contains(parse_index(part, v))
+                  None => false
+                },
                 value: StringBuilder(),
                 formula: None,
                 path: [],
@@ -478,7 +482,6 @@ fn finish_cell(
           }
         None => { start: c.at, end: c.at, }
       }
-      // FIXME: cm が metadata.xml の XLDAPR（fDynamic）を指すかは確かめず、cm があればこぼれる式とする
       let kind : @core.FormulaKind = if c.dynamic {
         Spill(range)
       } else {
