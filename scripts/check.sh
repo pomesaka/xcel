@@ -5,6 +5,13 @@
 set -eu
 cd "$(dirname "$0")/.."
 moon fmt --check
+# theme.mbt は theme/ の CSS から作る。CSS だけを直して作り直し忘れたら落とす
+before=$(cat cmd/xcel-serve/theme.mbt)
+scripts/gen-theme.sh
+if [ "$before" != "$(cat cmd/xcel-serve/theme.mbt)" ]; then
+  echo "cmd/xcel-serve/theme.mbt が theme/ の CSS と合わない。scripts/gen-theme.sh で作り直した。差分をコミットする" >&2
+  exit 1
+fi
 moon info
 moon test --target native
 moon test --target js

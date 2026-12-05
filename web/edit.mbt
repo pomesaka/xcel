@@ -266,24 +266,44 @@ fn range_address(merges : Array[Merge], m : Merge) -> String {
 }
 
 ///|
-/// シート sheet の行の編集に合わせて、履歴の番地をずらす。ほかのシートの 1 歩はそのまま。
-/// 消えた行のセルを書いた 1 歩は、戻す先が無いので捨てる（1 歩の一部だけを戻すと、まとめて書いたものが半端に戻る）。
+/// シート sheet の行の編集に合わせて、履歴をずらす。サーバーが行の編集でしたのと同じことを、戻す中身にもする。
+/// - 書いた式の参照は、どのシートの 1 歩でも @formula.row_edit_rewrite で書き換える（ほかのシートの式も、編集したシートを指していればずれる）
+/// - 編集したシートの 1 歩は、書いたセルの番地をずらす。消えた行のセルを書いた 1 歩は、戻す先が無いので捨てる
+///   （1 歩の一部だけを戻すと、まとめて書いたものが半端に戻る）
 fn History::shift_rows(
   self : History,
   sheet : String,
   edit : @core.RowEdit,
 ) -> Unit {
+  let rewrite = @formula.row_edit_rewrite(sheet, edit)
+  let entry = fn(home : String, e : @view.Entry) -> @view.Entry {
+    match e {
+      Formula(text) =>
+        // 読めない式はサーバーも書き換えないので、そのまま残す
+        match rewrite(text, home, 0, 0) {
+          Some(t) => Formula(t)
+          None => e
+        }
+      Value(_) => e
+    }
+  }
   let shift = fn(list : Array[Step]) -> Array[Step] {
     let out = []
     for step in list {
-      if step.sheet != sheet {
-        out.push(step)
-        continue
-      }
       let written = []
       for w in step.written {
-        guard edit.row(w.at.row) is Some(row) else { break }
-        written.push({ ..w, at: { ..w.at, row, }, })
+        let row = if step.sheet == sheet {
+          guard edit.row(w.at.row) is Some(row) else { break }
+          row
+        } else {
+          w.at.row
+        }
+        written.push({
+          ..w,
+          at: { ..w.at, row, },
+          before: entry(step.sheet, w.before),
+          after: entry(step.sheet, w.after),
+        })
       }
       if written.length() == step.written.length() {
         out.push({ ..step, written, })
@@ -303,12 +323,11 @@ fn History::shift_rows(
 /// 行の編集の後の、選んでいたセルの行。消えた行なら、消した所のすぐ下に来た行（Excel と同じ）にし、
 /// それがシートの外なら最後の行にする。rows は編集の後の行の数。
 fn shift_selected_row(edit : @core.RowEdit, row : Int32, rows : Int32) -> Int32 {
-  let r = match edit.row(row) {
-    Some(r) => r
-    None =>
-      match edit {
-        Delete(at~, ..) | Insert(at~, ..) => at
-      }
+  let r = match (edit.row(row), edit) {
+    (Some(r), _) => r
+    (None, Delete(at~, ..)) => at
+    // 挿入で None になるのは、ずれた先がシートの外のときだけ。最後の行に寄せる
+    (None, Insert(..)) => rows - 1
   }
   @cmp.maximum(0, @cmp.minimum(r, rows - 1))
 }

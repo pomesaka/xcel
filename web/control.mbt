@@ -19,15 +19,9 @@ fn cell_rect(
     None => (r, c, r, c)
   }
   let pos = scroll_pos()
-  let x = gutter_w +
-    sv.cols.start(c0) -
-    (if c0 >= sv.freeze_cols { pos[0] } else { 0.0 })
-  let y = gutter_h +
-    sv.rows.start(r0) -
-    (if r0 >= sv.freeze_rows { pos[1] } else { 0.0 })
   (
-    x,
-    y,
+    col_x(sv, c0, pos[0]),
+    row_y(sv, r0, pos[1]),
     sv.cols.start(c1 + 1) - sv.cols.start(c0),
     sv.rows.start(r1 + 1) - sv.rows.start(r0),
   )
@@ -57,11 +51,7 @@ fn draw_selection(app : App, sv : SheetView, vw : Double, vh : Double) -> Unit {
   let (x, y, w, h) = cell_rect(sv, app.sel_r, app.sel_c)
   let m = app.range(sv)
   let pos = scroll_pos()
-  // スクロールする側の範囲は、固定した行と列の下に隠れる所を描かない
-  let cx = gutter_w +
-    (if m.c0 >= sv.freeze_cols { sv.cols.start(sv.freeze_cols) } else { 0.0 })
-  let cy = gutter_h +
-    (if m.r0 >= sv.freeze_rows { sv.rows.start(sv.freeze_rows) } else { 0.0 })
+  let (cx, cy) = clip_origin(sv, m.r0, m.c0)
   clip_begin(app.ctx, cx, cy, vw - cx, vh - cy)
   let rx = col_x(sv, m.c0, pos[0])
   let ry = row_y(sv, m.r0, pos[1])
@@ -306,7 +296,7 @@ fn clear_range(app : App, sv : SheetView) -> Unit {
   let m = app.range(sv)
   let area = (m.r1 - m.r0 + 1).to_int64() * (m.c1 - m.c0 + 1).to_int64()
   if area > clear_max.to_int64() {
-    app.load_error = "消せるのは \{clear_max} セルまで。範囲を狭めて消し直す"
+    app.edit_error = "消せるのは \{clear_max} セルまで。範囲を狭めて消し直す"
     show_errors(app)
     return
   }
@@ -518,9 +508,32 @@ fn on_input(app : App, from_bar : Bool) -> Unit {
 }
 
 ///|
+/// 格子の押し方。
+#derive(Eq, Debug)
+priv enum PointerKind {
+  Press
+  Double
+  /// Shift を押しながら押した
+  ShiftPress
+  /// 押したまま動かした
+  Drag
+}
+
+///|
+/// setup_editing が渡す押し方の番号（0 押した、1 ダブルクリック、2 Shift、3 ドラッグ）。知らない番号は None。
+fn PointerKind::of_code(code : Int32) -> PointerKind? {
+  match code {
+    0 => Some(Press)
+    1 => Some(Double)
+    2 => Some(ShiftPress)
+    3 => Some(Drag)
+    _ => None
+  }
+}
+
+///|
 /// 格子を押した。編集中なら確定してから選ぶ。ダブルクリックは今の中身から編集を始める。
-/// kind は押し方。0 は押した、1 はダブルクリック、2 は Shift を押しながら押した、3 は押したまま動かした。
-fn on_pointer(app : App, x : Double, y : Double, kind : Int32) -> Unit {
+fn on_pointer(app : App, x : Double, y : Double, kind : PointerKind) -> Unit {
   guard app.sheet is Some(sv) else { return }
   let pos = scroll_pos()
   match
@@ -529,16 +542,19 @@ fn on_pointer(app : App, x : Double, y : Double, kind : Int32) -> Unit {
       hit_index(sv.cols, sv.freeze_cols, gutter_w, pos[0], x),
     ) {
     (Some(r), Some(c)) => {
-      if kind == 1 {
-        start_edit(app, true)
-        return
-      }
-      // 範囲を広げる操作は、編集中なら受けない（打っている式に範囲を入れる操作は、まだ無い）
-      if kind == 2 || kind == 3 {
-        if !app.editing && (r != app.end_r || c != app.end_c) {
-          extend_selection(app, r, c)
+      match kind {
+        Double => {
+          start_edit(app, true)
+          return
         }
-        return
+        // 範囲を広げる操作は、編集中なら受けない（打っている式に範囲を入れる操作は、まだ無い）
+        ShiftPress | Drag => {
+          if !app.editing && (r != app.end_r || c != app.end_c) {
+            extend_selection(app, r, c)
+          }
+          return
+        }
+        Press => ()
       }
       if app.editing {
         commit(app, 0, 0)

@@ -36,8 +36,15 @@ fn load_comments(app : App) -> Unit {
       return
     }
     let j = @json.parse(body) catch { _ => Json::null() }
-    let _ = p.book.reset(j)
-    p.load = Loaded
+    // 形が違うか、読めないコメントがあれば、読めなかったと出す（壊れた返事を「コメントはまだ無い」と見せない）
+    let bad = p.book.reset(j)
+    p.load = if !(j is Object({ "comments": Array(_), .. })) || bad > 0 {
+      Failed(
+        "コメントを読めなかった。xcel-serve と画面を同じ版でビルドし直してから、読み込み直す",
+      )
+    } else {
+      Loaded
+    }
     render_comments(app, "")
     schedule(app)
   })
@@ -58,8 +65,9 @@ fn load_reason(status : Int32, body : String) -> String {
 }
 
 ///|
-/// SSE の event: comment の data から、変わったコメントを読む。読めなければ None（今の中身を残す）。
-fn comment_of_event(data : String) -> @comment.Comment? {
+/// {"comment": {...}} の形（SSE の event: comment の data と、コメントの書き込みの返事）から、変わったコメントを読む。
+/// 読めなければ None（今の中身を残す）。
+fn read_comment_reply(data : String) -> @comment.Comment? {
   let j = @json.parse(data) catch { _ => return None }
   guard j is Object({ "comment": c, .. }) else { return None }
   Some(@comment.Comment::from_json(c)) catch {
@@ -74,7 +82,7 @@ fn take_comment(app : App, c : @comment.Comment) -> Unit {
     .search_by(x => x.id == c.id)
     .map(i => comment_status(app.comments.book.items[i]))
   app.comments.book.put(c)
-  if comment_status(c) is Replied && !(before is Some(Replied)) {
+  if newly_replied(before, comment_status(c)) {
     announce("\{c.range.to_a1()} に Claude の返事が付いた", false)
   }
   render_comments(app, "")
@@ -98,7 +106,7 @@ fn send_comment(
   render_comments(app, "")
   post_json(url, app.token, body.stringify(), fn(status, text) {
     p.sending = None
-    let c = if status == 200 { comment_of_event(text) } else { None }
+    let c = if status == 200 { read_comment_reply(text) } else { None }
     match c {
       Some(c) => {
         p.book.put(c)
@@ -181,21 +189,22 @@ fn open_comment(app : App, id : String) -> Unit {
 ///|
 /// パネルの DOM から届いた操作。kind と arg は render_comment_panel の説明にある。
 fn comment_action(app : App, kind : String, arg : String) -> Unit {
+  guard CommentAction::parse(kind, arg) is Some(action) else { return }
   let p = app.comments
-  match kind {
-    "toggle" => {
+  match action {
+    Toggle => {
       p.open = !p.open
       render_comments(app, if p.open { "close" } else { "toggle" })
       schedule(app)
     }
-    "close" => {
+    Close => {
       p.open = false
       render_comments(app, "toggle")
       schedule(app)
     }
-    "esc" => focus_editor()
-    "open" => open_comment(app, arg)
-    "back" => {
+    Esc => focus_editor()
+    Open(id) => open_comment(app, id)
+    Back => {
       let from = match p.view {
         Thread(id) => "row:" + id
         _ => ""
@@ -204,16 +213,16 @@ fn comment_action(app : App, kind : String, arg : String) -> Unit {
       p.send_error = None
       render_comments(app, from)
     }
-    "filter" => {
-      p.show_resolved = arg == "resolved"
+    Filter(resolved~) => {
+      p.show_resolved = resolved
       p.undo = None
       render_comments(app, "seg")
     }
-    "this_sheet" => {
+    ThisSheet => {
       p.this_sheet = !p.this_sheet
       render_comments(app, "this-sheet")
     }
-    "new" => {
+    New => {
       // 編集中は受けない（打っている途中の文を確定するか捨てるかを、コメントの操作で決めない）
       if app.editing || app.sheet is None {
         return
@@ -224,18 +233,18 @@ fn comment_action(app : App, kind : String, arg : String) -> Unit {
       render_comments(app, "new-text")
       schedule(app)
     }
-    "cancel_new" => {
+    CancelNew => {
       p.view = List
       p.send_error = None
       render_comments(app, "", clear="new-text")
       focus_editor()
     }
-    "send_new" => {
+    SendNew(text) => {
       guard comment_around(app) is Some(around) else { return }
       send_comment(
         app,
         "/api/comments",
-        new_comment_body(around.sheet, around.range, arg),
+        new_comment_body(around.sheet, around.range, text),
         NewComment,
         fn(c) {
           p.view = Thread(c.id)
@@ -245,9 +254,9 @@ fn comment_action(app : App, kind : String, arg : String) -> Unit {
         },
       )
     }
-    "send_reply" =>
+    SendReply(text) =>
       if p.view is Thread(id) {
-        send_comment(app, "/api/comment/send", send_body(id, arg), Reply, fn(
+        send_comment(app, "/api/comment/send", send_body(id, text), Reply, fn(
           c,
         ) {
           let (note, loud) = sent_note(c)
@@ -255,13 +264,13 @@ fn comment_action(app : App, kind : String, arg : String) -> Unit {
           render_comments(app, "reply-text", clear="reply-text")
         })
       }
-    "resend" =>
-      send_comment(app, "/api/comment/send", send_body(arg, ""), Resend, fn(c) {
+    Resend(id) =>
+      send_comment(app, "/api/comment/send", send_body(id, ""), Resend, fn(c) {
         let (note, loud) = sent_note(c)
         announce(note, loud)
         render_comments(app, if c.unsent { "resend" } else { "reply-text" })
       })
-    "resolve" => {
+    ResolveIt(id) => {
       // 解決の後は一覧へ戻り、一覧で次にあった行へ focus を移す
       let ids = match comment_around(app) {
         Some(a) =>
@@ -277,20 +286,13 @@ fn comment_action(app : App, kind : String, arg : String) -> Unit {
       send_comment(
         app,
         "/api/comment/resolve",
-        resolve_body(arg, false),
-        Reply,
+        resolve_body(id, false),
+        Resolve,
         fn(c) {
           p.undo = Some(c.id)
           p.view = List
           p.show_resolved = false
-          let next : String? = match ids.search(c.id) {
-            Some(i) =>
-              match ids.get(i + 1) {
-                Some(n) => Some(n)
-                None => if i > 0 { ids.get(i - 1) } else { None }
-              }
-            None => None
-          }
+          let next = next_after(ids, c.id)
           announce("\{c.range.to_a1()} を解決にした", false)
           render_comments(
             app,
@@ -302,13 +304,13 @@ fn comment_action(app : App, kind : String, arg : String) -> Unit {
         },
       )
     }
-    "reopen" => {
-      let from_undo = p.undo == Some(arg)
+    Reopen(id) => {
+      let from_undo = p.undo == Some(id)
       send_comment(
         app,
         "/api/comment/resolve",
-        resolve_body(arg, true),
-        Reply,
+        resolve_body(id, true),
+        Resolve,
         fn(c) {
           p.undo = None
           announce("\{c.range.to_a1()} を未解決に戻した", false)
@@ -321,11 +323,11 @@ fn comment_action(app : App, kind : String, arg : String) -> Unit {
         },
       )
     }
-    "undo_close" => {
+    UndoClose => {
       p.undo = None
       render_comments(app, "seg")
     }
-    "cell" => {
+    Cell => {
       guard comment_around(app) is Some(a) else { return }
       match p.book.at(a.sheet, a.at.0, a.at.1) {
         [] => ()
@@ -340,54 +342,67 @@ fn comment_action(app : App, kind : String, arg : String) -> Unit {
         }
       }
     }
-    "reload" => {
+    Reload => {
       p.load = Loading
       render_comments(app, "")
       load_comments(app)
     }
-    _ => ()
   }
 }
 
 ///|
-/// 印の色。格子は明暗で変えない白地なので、ui-design の luma-light の値を写した。
+/// 印の色の token。格子は明暗で変えない白地なので、明のテーマの値を grid_theme_color で読む。
 fn mark_color(st : CommentStatus) -> String {
-  match st {
-    Unsent => "#855716"
-    Replied => "#0062bd"
-    Waiting | Resolved => "#4d665f"
-  }
+  grid_theme_color(
+    match st {
+      Unsent => "--warning"
+      Replied => "--info"
+      Waiting | Resolved => "--reading-secondary"
+    },
+  )
+}
+
+///|
+/// セル (r, c) を描くときに切る範囲の左上。スクロールする側のセルは、固定した行と列の下に隠れる所を描かない
+/// （draw_selection と同じ決め方）。
+fn clip_origin(sv : SheetView, r : Int32, c : Int32) -> (Double, Double) {
+  (
+    gutter_w +
+    (if c >= sv.freeze_cols { sv.cols.start(sv.freeze_cols) } else { 0.0 }),
+    gutter_h +
+    (if r >= sv.freeze_rows { sv.rows.start(sv.freeze_rows) } else { 0.0 }),
+  )
 }
 
 ///|
 /// 未解決のコメントの範囲の右上の角に三角を描き、開いているコメントの範囲を破線で囲む。draw_selection の前に呼ぶ。
+/// FIXME: 固定した行か列をまたぐ範囲の破線は、draw_selection と同じく、固定の側とずれた 1 つの長方形で描く
 fn draw_comment_marks(
   app : App,
   sv : SheetView,
   vw : Double,
   vh : Double,
 ) -> Unit {
-  let corners = app.comments.book.corners(sv.name)
-  let open = app.comments.thread().filter(c => c.sheet == sv.name)
-  if corners.is_empty() && open is None {
-    return
-  }
-  clip_begin(app.ctx, gutter_w, gutter_h, vw - gutter_w, vh - gutter_h)
-  for k in corners {
+  for k in app.comments.book.corners(sv.name) {
     let (x, y, w, h) = cell_rect(sv, k.0, k.1)
     // 非表示の行か列にある角は描かない
     if w <= 0.0 || h <= 0.0 {
       continue
     }
+    let (cx, cy) = clip_origin(sv, k.0, k.1)
+    clip_begin(app.ctx, cx, cy, vw - cx, vh - cy)
     fill_corner(app.ctx, x + w, y, 7.0, mark_color(k.2), k.2 is Waiting)
+    clip_end(app.ctx)
   }
-  match open {
-    Some(c) => {
+  match app.comments.thread() {
+    Some(c) if c.sheet == sv.name => {
       let pos = scroll_pos()
       let x0 = col_x(sv, c.range.start.col, pos[0])
       let y0 = row_y(sv, c.range.start.row, pos[1])
       let x1 = col_x(sv, c.range.end.col + 1, pos[0])
       let y1 = row_y(sv, c.range.end.row + 1, pos[1])
+      let (cx, cy) = clip_origin(sv, c.range.start.row, c.range.start.col)
+      clip_begin(app.ctx, cx, cy, vw - cx, vh - cy)
       stroke_dashed(
         app.ctx,
         x0 + 1.0,
@@ -396,8 +411,8 @@ fn draw_comment_marks(
         y1 - y0 - 2.0,
         mark_color(comment_status(c)),
       )
+      clip_end(app.ctx)
     }
-    None => ()
+    _ => ()
   }
-  clip_end(app.ctx)
 }

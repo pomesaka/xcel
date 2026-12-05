@@ -277,3 +277,50 @@ test "shift_selected_row: ずらし、消えたら消した所の行、シート
     assert_eq(shift_selected_row(c.0, c.1, c.2), c.3, msg="case \{i}")
   }
 }
+
+///|
+test "History::shift_rows: 戻す中身の式の参照も書き換える。ほかのシートの式も、編集したシートを指していれば" {
+  let w = fn(
+    row : Int32,
+    before : @view.Entry,
+    after : @view.Entry,
+  ) -> @view.Written {
+    { at: { row, col: 0, }, before, after, style_before: None, }
+  }
+  let h : History = {
+    undo: [
+      // S の A5 の =A1 を 3 に変えた
+      { sheet: "S", written: [w(4, Formula("A1"), Value(Number(3.0)))], },
+      // T の A1 に =S!A2 を書いた
+      { sheet: "T", written: [w(0, Value(Empty), Formula("S!A2"))], },
+      // T の A2 の =A1 は T の中だけを指す
+      { sheet: "T", written: [w(1, Formula("A1"), Value(Empty))], },
+    ],
+    redo: [],
+  }
+  h.shift_rows("S", Insert(at=0, count=1))
+  let got = h.undo.map(s => {
+    let x = s.written[0]
+    (s.sheet, x.at.row, x.before, x.after)
+  })
+  assert_eq(got, [
+    ("S", 5, Formula("A2"), Value(Number(3.0))),
+    ("T", 0, Value(Empty), Formula("S!A3")),
+    ("T", 1, Formula("A1"), Value(Empty)),
+  ])
+}
+
+///|
+test "PointerKind::of_code: setup_editing の番号を読み、知らない番号は None" {
+  let cases : Array[(Int32, PointerKind?)] = [
+    (0, Some(Press)),
+    (1, Some(Double)),
+    (2, Some(ShiftPress)),
+    (3, Some(Drag)),
+    (4, None),
+    (-1, None),
+  ]
+  for c in cases {
+    assert_eq(PointerKind::of_code(c.0), c.1, msg="\{c.0}")
+  }
+}

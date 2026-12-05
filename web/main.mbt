@@ -65,8 +65,7 @@ priv struct App {
   client : String
   /// 知っている中で最新のブックの版。書き込みに base として付ける。
   mut version : Int32
-  /// 選んだセル。結合したセルでは左上。
-  /// 選んだセル（打つ先、数式バーの中身）。
+  /// 選んだセル（打つ先、数式バーの中身）。結合したセルでは左上。
   mut sel_r : Int32
   mut sel_c : Int32
   /// 選んだ範囲の、選んだセルと向かい合う角。範囲が選んだセル 1 つなら選んだセルと同じ。
@@ -973,7 +972,11 @@ fn reload_layout(app : App, name : String) -> Unit {
 /// タブの i 番目のシートを開く。
 fn open_sheet(app : App, i : Int32) -> Unit {
   guard app.names.get(i) is Some(name) else { return }
-  render_tabs(FixedArray::from_array(app.names), i, fn(j) { open_sheet(app, j) })
+  // タブで開くときは、前に頼んだ「開いた後に選ぶ範囲」を使わない（開き直す前に別のシートのコメントを開いていた場合）
+  render_tabs(FixedArray::from_array(app.names), i, fn(j) {
+    app.select_after_open = None
+    open_sheet(app, j)
+  })
   set_hash_param("s", name)
   let t0 = now()
   app.open_seq += 1
@@ -987,6 +990,7 @@ fn open_sheet(app : App, i : Int32) -> Unit {
       return
     }
     if status != 200 {
+      app.select_after_open = None
       load_failed(
         app,
         "シートを読めない（\{status}）。xcel-serve が動いているかを確かめて、タブを押し直す",
@@ -995,6 +999,7 @@ fn open_sheet(app : App, i : Int32) -> Unit {
     }
     let j = @json.parse(body) catch {
       _ => {
+        app.select_after_open = None
         load_failed(
           app, "シートの形を読めない。xcel-serve と画面を同じ版でビルドし直す",
         )
@@ -1107,14 +1112,19 @@ fn main {
     setup_editing(
       fn(key, shift, cmd, from_bar) { on_key(app, key, shift, cmd, from_bar) },
       fn(from_bar) { on_input(app, from_bar) },
-      fn(x, y, dbl) { on_pointer(app, x, y, dbl) },
+      fn(x, y, code) {
+        match PointerKind::of_code(code) {
+          Some(kind) => on_pointer(app, x, y, kind)
+          None => ()
+        }
+      },
     )
     listen_events(
       "/api/events?k=" + app.token,
       FixedArray::from_array(["change", "rows", "comment"]),
       fn(name, data) {
         if name == "comment" {
-          match comment_of_event(data) {
+          match read_comment_reply(data) {
             Some(c) => take_comment(app, c)
             None => ()
           }
@@ -1176,7 +1186,16 @@ fn on_rows(app : App, j : Json) -> Unit {
   guard field(j, "sheet") is Some(String(sheet)) &&
     field(j, "edit") is Some(e) &&
     @view.parse_row_edit(e) is Ok(edit) else {
-    refetch_chunks(app)
+    // どの行が動いたか分からない。形とコメントは取り直し、ずらせない履歴は捨てる
+    app.history.undo.clear()
+    app.history.redo.clear()
+    app.edit_error = "ほかから行が動いたが、どの行かを読めなかった。元に戻すの履歴を消した。xcel-serve と画面を同じ版でビルドし直す"
+    show_errors(app)
+    load_comments(app)
+    match app.sheet {
+      Some(sv) => reload_layout(app, sv.name)
+      None => ()
+    }
     return
   }
   app.history.shift_rows(sheet, edit)

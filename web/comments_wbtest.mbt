@@ -195,13 +195,13 @@ test "書き込みの本文: 1 セルは B2、送り直すは空、解決と戻�
 }
 
 ///|
-test "comment_of_event: comment が無いか読めなければ None" {
+test "read_comment_reply: comment が無いか読めなければ None" {
   let ok : Json = {
     "comment": comment_json("c1", "A1", ["human"], false, false),
   }
-  assert_eq(comment_of_event(ok.stringify()).map(c => c.id), Some("c1"))
+  assert_eq(read_comment_reply(ok.stringify()).map(c => c.id), Some("c1"))
   for bad in ["{}", "{\"comment\":{\"id\":\"x\"}}", "not json"] {
-    assert_true(comment_of_event(bad) is None, msg=bad)
+    assert_true(read_comment_reply(bad) is None, msg=bad)
   }
 }
 
@@ -271,4 +271,52 @@ test "model: 一覧はシートごとにまとめ、このシートだけなら�
   p.view = Thread("c9")
   guard p.model(around_at(0, 0)) is Object({ "view": String(v), .. })
   assert_eq(v, "list")
+}
+
+///|
+test "CommentAction::parse: DOM の kind と arg を操作に読み、知らない kind は None" {
+  let cases : Array[(String, String, CommentAction?)] = [
+    ("toggle", "", Some(Toggle)),
+    ("open", "c1", Some(Open("c1"))),
+    ("filter", "resolved", Some(Filter(resolved=true))),
+    ("filter", "open", Some(Filter(resolved=false))),
+    ("send_new", "見て", Some(SendNew("見て"))),
+    ("resolve", "c2", Some(ResolveIt("c2"))),
+    ("reopen", "c2", Some(Reopen("c2"))),
+    ("cell", "", Some(Cell)),
+    ("Toggle", "", None),
+    ("", "", None),
+  ]
+  for c in cases {
+    assert_eq(CommentAction::parse(c.0, c.1), c.2, msg=c.0)
+  }
+}
+
+///|
+test "next_after: 解決にした行のすぐ下、無ければすぐ上、無ければ None" {
+  let cases : Array[(Array[String], String, String?)] = [
+    (["a", "b", "c"], "a", Some("b")),
+    (["a", "b", "c"], "b", Some("c")),
+    (["a", "b", "c"], "c", Some("b")),
+    (["a"], "a", None),
+    (["a", "b"], "x", None),
+  ]
+  for c in cases {
+    assert_eq(next_after(c.0, c.1), c.2, msg="\{c.0} \{c.1}")
+  }
+}
+
+///|
+test "newly_replied: 返事ありに変わったときだけ。新しく来た返事ありも" {
+  let cases : Array[(CommentStatus?, CommentStatus, Bool)] = [
+    (Some(Waiting), Replied, true),
+    (Some(Unsent), Replied, true),
+    (None, Replied, true),
+    (Some(Replied), Replied, false),
+    (Some(Replied), Resolved, false),
+    (None, Waiting, false),
+  ]
+  for i, c in cases {
+    assert_eq(newly_replied(c.0, c.1), c.2, msg="case \{i}")
+  }
 }

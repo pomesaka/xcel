@@ -200,7 +200,7 @@ const INDEX_TAIL : String =
   #|<header id="band"><h1 id="file"></h1><nav id="tabs" role="tablist" aria-label="シート"></nav><p id="status" role="status"></p>
   #|<button id="comments-toggle" class="band-btn" type="button" aria-controls="comments" aria-expanded="false" aria-keyshortcuts="Meta+Alt+M Control+Alt+M"></button>
   #|<div id="bar"><span id="addr" aria-hidden="true"></span><button id="cell-comment" type="button" hidden></button><input id="input" aria-label="数式バー" autocomplete="off" spellcheck="false"></div></header>
-  #|<div id="scroller" role="tabpanel" tabindex="-1"><div id="spacer"></div></div><canvas id="grid"></canvas>
+  #|<div id="scroller" data-theme="luma-light" role="tabpanel" tabindex="-1"><div id="spacer"></div></div><canvas id="grid"></canvas>
   #|<input id="editor" autocomplete="off" spellcheck="false">
   #|<aside id="comments" aria-label="コメント" hidden>
   #|  <div id="panel-banner"></div>

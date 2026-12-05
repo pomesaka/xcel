@@ -16,6 +16,15 @@ extern "js" fn announce(text : String, assertive : Bool) -> Unit =
   #|}
 
 ///|
+/// 格子の上で使う、テーマの色の token（--info など）の値。格子は明暗で変えないので、#scroller に付けた
+/// data-theme="luma-light" の値を読み、1 回読んだら覚える。
+extern "js" fn grid_theme_color(name : String) -> String =
+  #|(name) => {
+  #|  const c = (window.__xcelGridColors ??= {});
+  #|  return c[name] ??= getComputedStyle(document.getElementById("scroller")).getPropertyValue(name).trim() || "#000000";
+  #|}
+
+///|
 /// セルの右上の角 (x, y) から左と下へ size の三角。hollow は白抜き（返事待ち）。
 extern "js" fn fill_corner(
   ctx : Ctx,
@@ -168,7 +177,8 @@ extern "js" fn render_comment_panel(
   #|    $("seg").replaceChildren(opt("open", "未解決", L.n_open), opt("resolved", "解決済み", L.n_resolved));
   #|    $("this-sheet").replaceChildren(icon("check"), "このシートだけ");
   #|    $("this-sheet").setAttribute("aria-pressed", String(L.this_sheet));
-  #|    $("undo").replaceChildren(L.undo ? msgbox("info", `${L.undo.range} を解決にした`, null, [
+  #|    // 一覧で送れなかったこと（元に戻すの失敗）は、一覧の上に出す
+  #|    $("undo").replaceChildren(sendErr(), L.undo ? msgbox("info", `${L.undo.range} を解決にした`, null, [
   #|      h("button", { class: "btn secondary", type: "button", onclick: () => act("reopen", L.undo.id) }, "元に戻す"),
   #|      h("button", { class: "btn ghost icon", type: "button", "aria-label": "閉じる", onclick: () => act("undo_close", "") }, icon("x"))]) : "");
   #|    const list = $("list");
@@ -190,7 +200,7 @@ extern "js" fn render_comment_panel(
   #|    $("thread-title").replaceChildren(...titleKids(T.sheet, T.range));
   #|    $("back").replaceChildren(icon("back"));
   #|    const res = $("resolve");
-  #|    res.textContent = T.resolved ? "未解決に戻す" : "解決にする";
+  #|    busy(res, m.sending === "resolve", T.resolved ? "未解決に戻す" : "解決にする");
   #|    res.onclick = () => act(T.resolved ? "reopen" : "resolve", T.id);
   #|    const items = T.messages.map((x) => h("li", { class: "msg " + x.by },
   #|      h("div", { class: "meta" }, x.by === "claude" ? h("span", { class: "who" }, "Claude") : h("span", { class: "sr-only" }, "あなた"),

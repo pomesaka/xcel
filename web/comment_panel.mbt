@@ -31,6 +31,8 @@ priv enum Sending {
   NewComment
   Reply
   Resend
+  /// 解決にするか、未解決に戻す
+  Resolve
 }
 
 ///|
@@ -151,6 +153,7 @@ fn CommentPanel::model(self : CommentPanel, around : Around) -> Json {
       Some(NewComment) => Json::string("new")
       Some(Reply) => Json::string("reply")
       Some(Resend) => Json::string("resend")
+      Some(Resolve) => Json::string("resolve")
     },
     "send_error": match self.send_error {
       Some(e) => Json::string(e)
@@ -286,4 +289,70 @@ fn thread_model(c : @comment.Comment, today : String) -> Json {
     "resolved": Json::boolean(c.resolved),
     "messages": Json::array(messages),
   }
+}
+
+///|
+/// パネルの DOM から届く操作。dom_comments.mbt の setup_comment_panel の kind と arg を、境界で読む。
+#derive(Eq, Debug)
+priv enum CommentAction {
+  Toggle
+  Close
+  /// パネルの中で Esc。格子へ focus を戻す（パネルは開いたまま）
+  Esc
+  Open(String)
+  Back
+  Filter(resolved~ : Bool)
+  ThisSheet
+  New
+  CancelNew
+  SendNew(String)
+  SendReply(String)
+  Resend(String)
+  ResolveIt(String)
+  Reopen(String)
+  UndoClose
+  /// 帯の 2 行目の、選んだセルのコメントの入口
+  Cell
+  Reload
+}
+
+///|
+/// DOM の kind と arg を操作に読む。知らない kind は None。
+fn CommentAction::parse(kind : String, arg : String) -> CommentAction? {
+  match kind {
+    "toggle" => Some(Toggle)
+    "close" => Some(Close)
+    "esc" => Some(Esc)
+    "open" => Some(Open(arg))
+    "back" => Some(Back)
+    "filter" => Some(Filter(resolved=arg == "resolved"))
+    "this_sheet" => Some(ThisSheet)
+    "new" => Some(New)
+    "cancel_new" => Some(CancelNew)
+    "send_new" => Some(SendNew(arg))
+    "send_reply" => Some(SendReply(arg))
+    "resend" => Some(Resend(arg))
+    "resolve" => Some(ResolveIt(arg))
+    "reopen" => Some(Reopen(arg))
+    "undo_close" => Some(UndoClose)
+    "cell" => Some(Cell)
+    "reload" => Some(Reload)
+    _ => None
+  }
+}
+
+///|
+/// 解決にした後に focus を移す行。一覧（ids）で、解決にした id のすぐ下、無ければすぐ上。どちらも無ければ None。
+fn next_after(ids : Array[String], id : String) -> String? {
+  guard ids.search(id) is Some(i) else { return None }
+  match ids.get(i + 1) {
+    Some(n) => Some(n)
+    None => if i > 0 { ids.get(i - 1) } else { None }
+  }
+}
+
+///|
+/// 届いたコメントで、Claude の返事が新しく付いたか（読み上げる）。前の状態が無ければ、新しく来たコメント。
+fn newly_replied(before : CommentStatus?, after : CommentStatus) -> Bool {
+  after is Replied && !(before is Some(Replied))
 }
