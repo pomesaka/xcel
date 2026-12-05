@@ -306,6 +306,25 @@ pub fn Sheet::set(
 }
 
 ///|
+/// セルの書式の番号だけを替える。値と式は変えないので、再計算の依存（src/calc）を通さなくてよい。
+/// セルが無ければ、値の無い書式だけのセルを作る。値も式も無く書式が 0 になったセルは消す。
+pub fn Sheet::set_style(
+  self : Sheet,
+  at : CellRef,
+  style : Int32,
+) -> Result[Unit, ModelError] {
+  let cell = match self.get(at) {
+    Some(c) => { ..c, style, }
+    None => { value: Empty, formula: None, style, }
+  }
+  if cell is { value: Empty, formula: None, style: 0, } {
+    self.remove(at)
+    return Ok(())
+  }
+  self.set(at, cell)
+}
+
+///|
 /// セルを消す。行の情報が無く、セルも無くなった行は持たない。
 pub fn Sheet::remove(self : Sheet, at : CellRef) -> Unit {
   match self.rows.get(at.row) {

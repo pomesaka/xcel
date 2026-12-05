@@ -7,6 +7,7 @@
 /// - GET /api/sheet?name=S        シートの形（@view.sheet_layout）
 /// - GET /api/cells?name=S&r=R&c=C  塊 (R, C) のセル（@view.grid_chunk）
 /// - GET /api/cell?name=S&at=B3   数式バーに出す文字
+/// - GET /api/table?name=S&range=A1:F9&header_rows=3:4&key=K  範囲を xwb の表の要素にしたもの（table_reply）
 /// - GET /api/events  SSE。セルが変わると change を流す
 /// - POST /api/set    本文の JSON のセルを書いて再計算する（edit.mbt の handle_set）
 /// - GET /api/changes、POST /api/changes/clear  人の変更の記録
@@ -148,6 +149,10 @@ async fn main {
               cell_input_json(state, edits, s, at).stringify(),
             )
         }
+      (Get, "/api/table") => {
+        let (status, j) = table_reply(state.book, sheet_of(), query)
+        send_json(conn, status, j.stringify())
+      }
       (Get, "/api/changes") =>
         send_json(conn, 200, changes_json(state, edits, false).stringify())
       (Post, "/api/changes/clear") => {
@@ -202,6 +207,23 @@ async fn main {
         // 先に流してから返事を書く。返事を受けた書き手が続けて読んでも、画面と同じ版を見る
         if changed {
           state.broadcast("event: change\ndata: " + reply.stringify() + "\n\n")
+        }
+        send_json(conn, status, reply.stringify())
+      }
+      (Post, "/api/format") => {
+        let body = @utf8.decode(conn.read_all()) catch {
+          _ => {
+            send_json(
+              conn, 400, "{\"error\": \"本文を UTF-8 で読めない\"}",
+            )
+            return
+          }
+        }
+        let (status, reply, changed) = handle_format(state, edits, body)
+        // /api/set と同じく、先に流してから返事を書く
+        // FIXME: 画面（web/）は event: format をまだ聞いていない。受けたら range（restore では formatted の番地）の塊を取り直す
+        if changed {
+          state.broadcast("event: format\ndata: " + reply.stringify() + "\n\n")
         }
         send_json(conn, status, reply.stringify())
       }
@@ -449,4 +471,56 @@ async fn send_json(
   body : String,
 ) -> Unit {
   send_text(conn, status, "application/json; charset=utf-8", body)
+}
+
+///|
+/// GET /api/table の返事（状態, 本文）。書き込みの入った今の値で、`xcel table --as xwb` と同じ形を返す。
+/// range、header_rows（`3` か `3:4`、1 から数える）、key は省ける。省いたときの決めは `xcel table` と同じ。
+fn table_reply(
+  wb : @core.Workbook,
+  sheet : @core.Sheet?,
+  query : Map[String, String],
+) -> (Int32, Json) {
+  let bad = (msg : String) => (400, ({ "error": Json::string(msg) } : Json))
+  guard sheet is Some(sheet) else {
+    return (404, { "error": "シートが無い" })
+  }
+  let range = match query.get("range") {
+    None => None
+    Some(r) =>
+      match @core.Range::parse(r.to_upper()) {
+        Some(r) => Some(r)
+        None => return bad("range に範囲（A1:F9 など）を渡す")
+      }
+  }
+  let header = match query.get("header_rows") {
+    None => None
+    Some(h) =>
+      match @view.HeaderRows::parse(h) {
+        Ok(h) => Some(h)
+        Err(BadRow(t)) =>
+          return bad(
+            "header_rows の \{t} は 1 から数える行の番号でない",
+          )
+        Err(Reversed) =>
+          return bad(
+            "header_rows の始まりの行が終わりの行より後",
+          )
+      }
+  }
+  match @view.text_table(wb, sheet, header?, range?, key?=query.get("key")) {
+    Ok(t) => (200, t.to_xwb_json())
+    Err(KeyNotFound(k, _)) => bad("見出しに \{k} が無い")
+    Err(AmbiguousKey(k, _, hits)) =>
+      bad(
+        "key の \{k} が 2 つ以上の見出しに当たる: \{hits.join(", ")}",
+      )
+    Err(NoHeaderRow) =>
+      bad(
+        "見出しの行を決められない（範囲に値のあるセルが無い）",
+      )
+    Err(BadHeaderRows(h)) =>
+      bad("見出しの段 \{h.first + 1}:\{h.last + 1} が読めない")
+    Err(SheetNotFound(_, _)) => (404, { "error": "シートが無い" })
+  }
 }

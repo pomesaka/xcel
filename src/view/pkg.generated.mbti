@@ -44,6 +44,8 @@ pub fn fallback_text(@core.Value) -> String
 
 pub fn first_row_with_value(@core.Workbook, @core.Sheet, @core.Range) -> Int32?
 
+pub let format_cell_limit : Int32
+
 pub fn formula_text(@core.Formula) -> String
 
 pub fn general_align(@core.Value) -> Align
@@ -64,11 +66,19 @@ pub fn line_edit_route(String) -> ((Int32, Int32) -> @core.LineEdit)?
 
 pub fn locate_by_key(@core.Workbook, @core.Sheet, key~ : String, value~ : String, column~ : String, header? : HeaderRows) -> Result[@core.CellRef, String]
 
+pub fn parse_align(String) -> @core.HAlign?
+
 pub fn parse_entry(String, date_system? : @core.DateSystem) -> Entry
+
+pub fn parse_fill(String) -> @core.FillPatch?
+
+pub fn parse_format_body(@json.Json) -> Result[FormatBody, String]
 
 pub fn parse_input(String, date_system? : @core.DateSystem) -> Input
 
 pub fn parse_line_edit(@json.Json) -> Result[@core.LineEdit, String]
+
+pub fn parse_row_number(StringView) -> Int32?
 
 pub fn parse_rows_body(@json.Json, (Int32, Int32) -> @core.LineEdit) -> Result[RowsBody, String]
 
@@ -81,6 +91,8 @@ pub fn revert_body(String, Array[Written], String) -> SetBody
 pub fn sheet_layout(@core.Sheet) -> @json.Json
 
 pub fn table(@core.Workbook, @core.Sheet, header? : HeaderRows, range? : @core.Range, key? : String) -> Result[Table, ViewError]
+
+pub fn text_table(@core.Workbook, @core.Sheet, header? : HeaderRows, range? : @core.Range, key? : String) -> Result[TextTable, ViewError]
 
 pub fn written_of_reply(@json.Json) -> (String, Array[Written])
 
@@ -171,9 +183,23 @@ pub(all) enum FlatValue {
 pub fn FlatValue::key_text(Self) -> String
 
 #derive(Eq, @debug.Debug)
+pub(all) enum FormatBody {
+  Apply(sheet~ : String, range~ : @core.Range, patch~ : @core.FormatPatch, client~ : String, base~ : Int32?)
+  Restore(sheet~ : String, items~ : Array[StyleRestore], client~ : String, base~ : Int32?)
+}
+pub fn FormatBody::to_json(Self) -> @json.Json
+
+#derive(Eq, @debug.Debug)
 pub(all) struct HeaderRows {
   first : Int32
   last : Int32
+}
+pub fn HeaderRows::parse(String) -> Result[Self, HeaderRowsError]
+
+#derive(Eq, @debug.Debug)
+pub(all) enum HeaderRowsError {
+  BadRow(String)
+  Reversed
 }
 
 #derive(Eq, @debug.Debug)
@@ -235,9 +261,16 @@ pub(all) struct SetBody {
 pub fn SetBody::to_json(Self) -> @json.Json
 
 #derive(Eq, @debug.Debug)
+pub(all) struct StyleRestore {
+  at : @core.CellRef
+  style : Int32
+  expect : Int32
+}
+
+#derive(Eq, @debug.Debug)
 pub(all) enum StyleWrite {
   Typed(Int32)
-  Restore(Int32)
+  Restore(to~ : Int32, expect~ : Int32)
 }
 
 #derive(Eq, @debug.Debug)
@@ -257,6 +290,13 @@ pub(all) struct TableRow {
 }
 
 #derive(Eq, @debug.Debug)
+pub(all) struct TextTable {
+  head : Array[String]
+  rows : Array[Array[String]]
+}
+pub fn TextTable::to_xwb_json(Self) -> @json.Json
+
+#derive(Eq, @debug.Debug)
 pub(all) enum ViewError {
   SheetNotFound(String, String)
   KeyNotFound(String, String)
@@ -271,6 +311,7 @@ pub(all) struct Written {
   before : Entry
   after : Entry
   style_before : Int32?
+  style_after : Int32?
 }
 pub fn Written::to_json(Self) -> @json.Json
 

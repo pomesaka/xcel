@@ -25,6 +25,7 @@
 | `xcel sheets <book>` | シートの一覧の配列。`name`、`index`（0 から）、`used_range`（値か書式を持つセルを含む最小の範囲。無ければ`null`）、`kind`（`worksheet` `chart` `dialog` `macro`。知らない種類は関係の種類の名前）、`visibility`（`visible` `hidden` `very_hidden`）、固定があれば`freeze`（`{"rows": 1, "cols": 2}`）。`worksheet`でないシートはセルを読まず、空のシートとして返す |
 | `xcel read <book> [--sheet S] [--range A1:Z99] [--with-empty-formulas]` | `{"sheet": 名前, "cells": [...], "merged": ["A6:C6", ...]}`。`cells`は値か式を持つセルを行の順に並べ、書式だけのセルは出さない。式の結果が空の文字列のセルも、既定では出さない（補助の列の式が中身を埋もれさせるため）。`--with-empty-formulas`で出す。各セルは`ref`、`value`、`type`（`number` `text` `bool` `error`、式だけで値が無ければ`empty`で`value`は`null`）、`text`（表示の形式が読めなければ General で出し、理由を`text_error`に入れる）、日付なら`date`、式があれば`formula`（先頭の`=`は付けない。共有の式も各セルの式に展開する）。配列数式は、範囲の左上のセルが`formula`と`array`（範囲）を持つ。範囲へこぼれた式は、持ち主のセルが`formula`と`spill`（こぼした範囲）を持ち、範囲のほかのセルは値だけを持つ。xcel の保存は Excel の動的配列の印（`cm`）を書かないので、保存したファイルを開き直すと、こぼれた式は`array`（固定の配列数式）になる。範囲の中への書き込みは断られ、範囲も伸び縮みしない。エラー値の`value`は`#N/A`などの文字。`merged`は範囲に掛かる結合 |
 | `xcel table <book> [--sheet S] [--header-rows N\|N:M] [--range …] [--key 見出し]` | シートを見出し付きの表として読む。下の「表の読み方」を見る |
+| `xcel table <book> … --as xwb` | 同じ表を、xwb のボードに貼る表の要素で出す。下の「xwb のボードに貼る」を見る |
 | `xcel cf <book> [--sheet S] [--range …] [--header-row N] [--rule P] [--today yyyy-mm-dd]` | 条件付き書式を評価した塗り。下の「条件付き書式の塗り」を見る |
 | `xcel validations <book> [--sheet S] [--today yyyy-mm-dd]` | 入力規則。`{"sheet", "rules": [...]}`。各規則は`ranges`、`type`（`any` `list` `whole` `decimal` `date` `time` `text_length` `custom`）、`allow_blank`、あれば`prompt`と`error`（`title`、`text`）。`list`は`source`（書かれた式）と`choices`（選択肢の値。別のシートの範囲や名前は展開する。空のセルは入れない）。比べる種類は`operator`と`formulas`。`custom`は`formula`。選択肢を展開できなければ`choices`の代わりに`choices_error`（理由） |
 
@@ -40,6 +41,29 @@
 - `--range`を省くと、シートの使っている範囲。省いたときは、見出しの結合が使っている範囲の右へはみ出しても、欄を結合の幅まで取る
 - `--key`には、見出しの文字か、最下段の文字（子の名前）だけを渡せる。見出しの文字が一致する欄があれば、それを先に使う。無ければ子の名前で探し、それを最下段に持つ見出しが1つだけのときに受ける。2つ以上あれば、候補の見出しを並べて断る（`--key 開始 matches several headers: 予定/開始, 実績/開始`）。解決した見出しの全体を出力の`key`に返す（`--key`を省けば`null`）。行の`cells`はこの見出しで引く
 - 表の終わり: `--key`を渡すと、キーの欄が**2行続けて空**になった行で表を終え、その行を`end_row`に返す。表の下に置いた別の表（休日の一覧など）や、表の外の行を`rows`に入れないためだ。キーが1行だけ空の行（工程の見出しの行など）は表に残す。計算の結果の無い式のキーは、空と数えない。`--key`を省くと終えず、`end_row`は`null`で、範囲の最後の行まで読む
+
+### xwb のボードに貼る
+
+`--as xwb`を付けると、`table`は`{"type": "table", "head": [見出し…], "rows": [[文字…]…]}`だけを返す。xwb の表の要素で、`xwb add <board> -`にそのまま渡せる。値の写しで、ブックを変えてもボードの表は変わらない。
+
+- 見出し、欄、表の終わり、`--sheet`、`--header-rows`、`--range`、`--key`、断る場合は、上の「表の読み方」と同じ
+- セルは表示の文字（`text`。画面に出る`1,234`や`12/5/2026`）。空のセルは`""`で、行はどれも欄と同じ数の文字を持つ。複数の列にまたがる欄（WBS の階層）は、`levels`の数だけ全角の空白で字下げする
+- ほかの読むコマンドと同じく、ファイルの値を読む。`xcel-serve`で書いて保存していない値は入らない。それも貼るなら、先に`xcel save`する。HTTP の`GET /api/table?name=シート&range=…&header_rows=…&key=…`は、サーバーの今の値（保存前の書き込みも入る）で同じ形を返す（トークンが要るので、ふつうは CLI を使う）
+- 行の数に上限は無い。xwb も断らないが、数百行の表はボードの上で読めない。`--range`で、話す所の 50 行くらいまでに絞る
+- 貼った表の値は、ボードのファイル（`.board.json`）に入る。取引先のブックは、そのボードのリポジトリに値を入れてよいときだけ貼る
+- xwb は、セルの`**`、`*`、`==`、`[…](…)`、行頭の`- `を装飾として描き、URL は`xwb check`が`bare-url`で知らせる。xcel は逃がさないので、そういう文字のセルは貼った後に画面で見る
+- `xwb add`は足した要素をそのまま返す。大きな表では出力を捨てるか、`jq`で id だけを取る
+
+出どころ（ブック、シート、範囲）は、表の外に書き添える。表をセクションに入れ、題名に書くと、表と一緒に動く。
+
+```sh
+xwb add board.board.json '{"id":"wbs","type":"container","title":"出典 plan.xlsx WBS!A3:F40","w":960,"cols":1}' > /dev/null
+xcel table plan.xlsx --sheet WBS --header-rows 3 --range A3:F40 --as xwb \
+  | jq '.id = "wbs-table"' \
+  | xwb add board.board.json --in wbs - > /dev/null
+```
+
+取り直すときは、同じ指定で出し直して、`xwb set board.board.json wbs-table -`で`head`と`rows`を書き換える（`type`は`set`で書けないので`jq '{head, rows}'`で外す）。
 
 ### 条件付き書式の塗り
 
@@ -100,6 +124,7 @@
 |---|---|
 | `xcel set <book> [--sheet S] <A1> <入力>` | 1 つのセルに書き、再計算する。入力の読み方は下の表。返事は `{"version", "sheet", "written": [{"at", "before", "after", "style_before"?}], "skipped": [...], "cells": [{"at", "text"}]}`。`cells` は、書いたシートで書いたセルと再計算で変わったセルの表示の文字（別のシートで変わったセルは入らないので、要れば `read` で読む）。書けなかったセル（`skipped`）があれば終了コード 1 |
 | `xcel set <book> [--sheet S] --key 見出し=値 --column 見出し [--header-rows N\|N:M] <入力>` | キーの欄がその値の行の、`--column` の欄のセルに書く。見出しとキーの探し方は `xcel table --key` と同じ（見出しの全体か、一意な最下段の見出し。値は `table` が出す文字で比べる）。サーバーが書くときに番地を決めるので、読んだ後に人が行を足しても、書くときの行に当たる。当たる行が無いか 2 つ以上あるとき、欄が複数の列にまたがるときは断る。返事は番地で書いたときと同じで、書いた番地は `written[].at` にある |
+| `xcel format <book> [--sheet S] <範囲> [--num-fmt 書式] [--bold\|--no-bold] [--fill #RRGGBB\|none] [--align general\|left\|center\|right]` | 範囲（`B2:D4` か `B2`）の全部のセルの書式を変える。下の「書式を変える」を見る |
 | `xcel insert-rows <book> [--sheet S] <行> [<行の数>]` | `<行>`（1 から数える）の前に行を足す（行の数の既定は 1）。下の「行と列の挿入と削除」を見る |
 | `xcel delete-rows <book> [--sheet S] <行> [<行の数>]` | `<行>` から行を消す。下の「行と列の挿入と削除」を見る |
 | `xcel insert-cols <book> [--sheet S] <列> [<列の数>]` | `<列>`（`C` のような列の文字）の前に列を足す（列の数の既定は 1）。下の「行と列の挿入と削除」を見る |
@@ -128,7 +153,18 @@
 - サーバーが断った返事（シートが無い、式が読めない、保存できない）は、ほかのコマンドの誤りと同じく、終了コード 1 と標準エラーの `{"error"}`。`skipped` で終了コード 1 になるときは、返事を標準出力に出す
 - 日付は、サーバーが開いたブックの基準（1900 年か 1904 年）のシリアル値にして書く
 - こぼれる式がこぼした値のセル（持ち主でない、範囲の中のセル）の `before` と、人の変更の一覧の中身は空（`{"value": null}`）。こぼした値を書き戻すと範囲を塞ぐので、人が書いた中身と見ない
-- `style_before` は、書き込みでセルの書式を変えたとき（標準のセルに日付を打った）だけ付く、書く前の書式の番号。画面の元に戻すは、これで書式も戻す
+- `style_before` と `style_after` は、書き込みでセルの書式を変えたとき（標準のセルに日付を打った）だけ付く、書く前と書いた後の書式の番号。画面の元に戻すは、本文の `"style": style_before, "style_expect": style_after` で書式も戻す。今の書式が `style_expect` と違えば（書いた後に `xcel format` などで替わった）、値も書式も戻さず `skipped` の `why` を `changed` にし、今の書式を `style_now` に入れる
+
+## 書式を変える
+
+`xcel format`は、渡した項目だけを変え、ほかの書式（フォントの大きさ、罫線、縦の揃え、折り返し）は元のまま残す。値と式は変えない。
+
+- `--num-fmt`は表示の形式の文字（`0.00`、`yyyy/mm/dd`、`#,##0`）。読めない文字は断る。`--bold`と`--no-bold`は太字を付けるか外す。`--fill`は塗りの色か`none`（塗りを外す）。`--align`は横の揃え
+- 範囲の空のセルも、書式だけのセルにする。範囲は 65,536 セルまで
+- 返事は `{"version", "sheet", "range", "formatted": [{"at", "style_before", "style_after"}], "skipped": [], "cells": [{"at", "text"}]}`。`formatted`は書式が変わったセル、`cells`は表示の形式が変わって表示の文字が変わった、値のあるセル。何も変わらなければ版は上がらない
+- 書式の変更は`xcel changes`（人の変更の記録）に入らない
+- styles.xml の無いブックは断る。保存は、足した書式、フォント、塗り、表示の形式を styles.xml の後ろに足し、元の項目は書き換えない。ブックに同じ中身の書式（前の保存で足したものも）があればそれを使うので、開き直して同じ書式を当てても styles.xml は増えない
+- HTTP の`POST /api/format`は、同じ本文（`{"sheet", "range", "num_fmt"?, "bold"?, "fill"?, "align"?, "base"?}`）を受ける。元に戻すは`{"sheet", "restore": [{"at", "style": style_before, "expect": style_after}]}`で、今の書式の番号が`expect`と違うセルは戻さず`skipped`（`{"at", "why": "changed", "now"}`）に入れる
 
 ## 行と列の挿入と削除
 

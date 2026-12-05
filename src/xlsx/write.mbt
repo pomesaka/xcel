@@ -5,10 +5,10 @@
 /// - 変わっていない `<c>`、行、部品は、元の文字（圧縮したバイト列）のまま写す。何も変えていなければ元と同じバイト列
 /// - 式の文字が変わっていないセルは、元の `<f>` をそのまま写す（共有の式の si と ref も残る）
 /// - 共有の式の基準のセルの式が変わったら、その組のほかのセルを、それぞれのセルの式に展開して書く
-/// - 新しい文字は sharedStrings.xml の後ろに足し、新しい書式（cellXfs と numFmts）は styles.xml の後ろに足す
+/// - 新しい文字は sharedStrings.xml の後ろに足し、新しい書式（cellXfs、fonts、fills、numFmts）は styles.xml の後ろに足す
 /// - セルを変えたら、calcChain.xml（と関係、[Content_Types].xml の項目）を消す。Excel は開いたときに作り直す
 /// - セルと足した書式のほか（シートの名前と数、行と列の情報、結合、条件付き書式、定義された名前、
-///   元の書式の書き換え、フォントと塗りの追加）は書けないので、モデルで変わっていれば断る
+///   元の書式とフォントと塗りの書き換え）は書けないので、モデルで変わっていれば断る
 ///
 /// 元のセルを Book に写して持たず、保存のたびに全部のシートの部品を読み直す。写しはセルの数だけメモリを食い
 /// （能力の確かめのブックで約 42 万セル）、保存は開くより少ないので、時間の方を払う。
@@ -93,6 +93,16 @@ fn check_unwritable(
   guard styles.cell_formats.length() >= n &&
     styles.cell_formats[:n] == book.parts.cell_formats[:] else {
     raise fail("", "changing existing cell formats is not supported")
+  }
+  let fonts = book.parts.fonts
+  guard styles.fonts.length() >= fonts.length() &&
+    styles.fonts[:fonts.length()] == fonts[:] else {
+    raise fail("", "changing existing fonts is not supported")
+  }
+  let fills = book.parts.fills
+  guard styles.fills.length() >= fills.length() &&
+    styles.fills[:fills.length()] == fills[:] else {
+    raise fail("", "changing existing fills is not supported")
   }
   let fmts = styles.custom_num_fmts()
   for f in book.parts.num_fmts {
@@ -980,27 +990,29 @@ fn save_shared_strings(
 }
 
 ///|
-/// モデルに足した書式（cellXfs の xf と、組み込みでない表示の形式）を styles.xml の後ろに足す。
-/// 足すものが無ければ何もしない。フォント、塗り、罫線を足したモデルは書けないので断る。
+/// モデルに足した書式（cellXfs の xf、フォント、塗り、組み込みでない表示の形式）を styles.xml の後ろに足す。
+/// 足すものが無ければ何もしない（部品は元のバイト列のまま）。元の項目は書き換えない（check_unwritable が確かめる）。
+/// 罫線を足したモデルと、元の無いフォントは書けないので断る。
 fn save_styles(
   archive : Overlay,
   parts : BookParts,
   styles : @core.StyleTable,
 ) -> Unit raise XlsxError {
-  let new_xfs = styles.cell_formats.length() - parts.cell_formats.length()
+  let n_old = parts.cell_formats.length()
+  let new_xfs = styles.cell_formats.length() - n_old
+  let new_fonts = styles.fonts.length() - parts.fonts.length()
+  let new_fills = styles.fills.length() - parts.fills.length()
   let new_fmts = styles
     .custom_num_fmts()
     .filter(p => !parts.num_fmts.contains(p))
-  if new_xfs <= 0 && new_fmts.is_empty() {
+  if new_xfs <= 0 && new_fonts <= 0 && new_fills <= 0 && new_fmts.is_empty() {
     return
   }
   guard parts.styles is Some(part) else {
     raise fail("", "the workbook has no styles part to add formats to")
   }
-  guard styles.fonts.length() == parts.fonts &&
-    styles.fills.length() == parts.fills &&
-    styles.borders.length() == parts.borders else {
-    raise fail(part, "adding fonts, fills or borders is not supported")
+  guard styles.borders.length() == parts.borders else {
+    raise fail(part, "adding borders is not supported")
   }
   let (bom, src) = part_text(archive, part)
   let top = top_level(part, src)
@@ -1057,34 +1069,45 @@ fn save_styles(
       )
     }
   }
+  if new_fonts > 0 {
+    let old_fonts = child_texts(part, src, top, "fonts")
+    let items = StringBuilder()
+    let n = parts.fonts.length()
+    for i, f in styles.fonts[n:] {
+      // フォントの大きさと名前をモデルが持たないので、元の <font> を写して太字だけを替える
+      guard styles.font_derived_from(n + i) is Some(base) &&
+        old_fonts.get(base) is Some(text) else {
+        raise fail(
+          part, "adding a font that is not based on an existing font is not supported",
+        )
+      }
+      items.write_string(
+        set_child(part, text, "b", if f.bold { Some("<\{p}b/>") } else { None }),
+      )
+    }
+    if !append("fonts", items.to_string(), styles.fonts.length()) {
+      raise fail(part, "no fonts")
+    }
+  }
+  if new_fills > 0 {
+    let items = StringBuilder()
+    for f in styles.fills[parts.fills.length():] {
+      items.write_string(fill_xml(part, p, f))
+    }
+    if !append("fills", items.to_string(), styles.fills.length()) {
+      raise fail(part, "no fills")
+    }
+  }
   if new_xfs > 0 {
     let items = StringBuilder()
-    let n_old = parts.cell_formats.length()
-    // 元の cellXfs の xf の文字。表示の形式だけを替えて足す書式（StyleTable::with_num_fmt）が写す
-    let old_xfs = match top.children.search_by(c => c.name == "cellXfs") {
-      Some(i) => {
-        let span = top.children[i].span
-        let text = src.unsafe_substring(start=span.start, end=span.end)
-        top_level(part, text).children.map(c => {
-          (
-            text.unsafe_substring(start=c.span.start, end=c.span.tag_end),
-            text.unsafe_substring(start=c.span.tag_end, end=c.span.end),
-          )
-        })
-      }
-      None => []
-    }
+    // 元の cellXfs の xf の文字。with_num_fmt と with_format で足した書式が写す
+    let old_xfs = child_texts(part, src, top, "cellXfs")
     for i, f in styles.cell_formats[n_old:] {
       if styles.derived_from(n_old + i) is Some(base) &&
-        old_xfs.get(base) is Some((tag, rest)) {
+        old_xfs.get(base) is Some(text) &&
+        parts.cell_formats.get(base) is Some(orig) {
         // 元の xf を写すので、モデルが持たない配置（縦の揃え、折り返し）と保護も元と同じになる
-        items.write_string(
-          start_tag(part, tag, [
-            ("numFmtId", Some(f.num_fmt_id.to_string())),
-            ("applyNumberFormat", Some("1")),
-          ]) +
-          rest,
-        )
+        items.write_string(derived_xf(part, p, text, orig, f))
         continue
       }
       // FIXME: core の CellFormat は横の揃えのほかの配置（縦の揃え、折り返し）と保護を持たないので、足した xf には書かない
@@ -1107,6 +1130,142 @@ fn save_styles(
   }
   edits.sort_by_key(e => e.0)
   put_text(archive, part, bom, apply_edits(src, edits))
+}
+
+///|
+/// 根の直下の子 name（fonts、cellXfs など）の、子の要素の文字を順に。name が無ければ空。
+fn child_texts(
+  part : String,
+  src : String,
+  top : TopLevel,
+  name : String,
+) -> Array[String] raise XlsxError {
+  guard top.children.search_by(c => c.name == name) is Some(i) else {
+    return []
+  }
+  let span = top.children[i].span
+  let text = src.unsafe_substring(start=span.start, end=span.end)
+  top_level(part, text).children.map(c => {
+    text.unsafe_substring(start=c.span.start, end=c.span.end)
+  })
+}
+
+///|
+/// 要素の文字 elem の、直下の子 name を child に替える。child が None なら消す。
+/// name が無く child があれば、最初の子として足す（CT_Xf の alignment と、Excel が書く <font> の <b> の位置）。
+fn set_child(
+  part : String,
+  elem : String,
+  name : String,
+  child : String?,
+) -> String raise XlsxError {
+  let top = top_level(part, elem)
+  match top.children.search_by(c => c.name == name) {
+    Some(i) => {
+      let c = top.children[i]
+      apply_edits(elem, [(c.span.start, c.span.end, child.unwrap_or(""))])
+    }
+    None =>
+      match child {
+        None => elem
+        Some(text) =>
+          match top.root.close {
+            Some(_) =>
+              apply_edits(elem, [(top.root.tag_end, top.root.tag_end, text)])
+            None => {
+              let (open, end_tag) = open_close(
+                elem.unsafe_substring(start=0, end=top.root.tag_end),
+              )
+              open + text + end_tag
+            }
+          }
+      }
+  }
+}
+
+///|
+/// 元の xf の文字 text を写し、元の書式 orig から変わった項目（表示の形式、フォント、塗り、横の揃え）だけを替える。
+fn derived_xf(
+  part : String,
+  p : String,
+  text : String,
+  orig : @core.CellFormat,
+  f : @core.CellFormat,
+) -> String raise XlsxError {
+  let attrs : Array[(String, String?)] = []
+  if f.num_fmt_id != orig.num_fmt_id {
+    attrs.push(("numFmtId", Some(f.num_fmt_id.to_string())))
+    attrs.push(("applyNumberFormat", Some("1")))
+  }
+  if f.font_id != orig.font_id {
+    attrs.push(("fontId", Some(f.font_id.to_string())))
+    attrs.push(("applyFont", Some("1")))
+  }
+  if f.fill_id != orig.fill_id {
+    attrs.push(("fillId", Some(f.fill_id.to_string())))
+    attrs.push(("applyFill", Some("1")))
+  }
+  if f.border_id != orig.border_id {
+    attrs.push(("borderId", Some(f.border_id.to_string())))
+    attrs.push(("applyBorder", Some("1")))
+  }
+  if f.horizontal != orig.horizontal {
+    attrs.push(("applyAlignment", Some("1")))
+  }
+  let top = top_level(part, text)
+  let tag_end = top.root.tag_end
+  let out = start_tag(part, text.unsafe_substring(start=0, end=tag_end), attrs) +
+    text.unsafe_substring(start=tag_end, end=text.length())
+  if f.horizontal != orig.horizontal {
+    let h = horizontal_attr(f.horizontal)
+    let align = match top.children.search_by(c => c.name == "alignment") {
+      Some(i) => {
+        let c = top.children[i]
+        // 縦の揃えと折り返しは残し、横の揃えだけを替える
+        as_empty(
+          start_tag(
+            part,
+            text.unsafe_substring(start=c.span.start, end=c.span.tag_end),
+            [("horizontal", h)],
+          ),
+        )
+      }
+      None => "<\{p}alignment horizontal=\"\{h.unwrap_or("general")}\"/>"
+    }
+    return set_child(part, out, "alignment", Some(align))
+  }
+  out
+}
+
+///|
+/// 足した塗りの `<fill>`。Excel が単色の塗りに書く形（前景色と、indexed 64 の背景色）。
+fn fill_xml(
+  part : String,
+  p : String,
+  f : @core.Fill,
+) -> String raise XlsxError {
+  match f {
+    NoFill => "<\{p}fill><\{p}patternFill patternType=\"none\"/></\{p}fill>"
+    Solid(c) =>
+      "<\{p}fill><\{p}patternFill patternType=\"solid\"><\{p}fgColor \{color_attrs(c)}/><\{p}bgColor indexed=\"64\"/></\{p}patternFill></\{p}fill>"
+    Other(kind) => raise fail(part, "adding a \{kind} fill is not supported")
+  }
+}
+
+///|
+/// 色の要素の属性（`rgb="FFRRGGBB"` など）。
+fn color_attrs(c : @core.Color) -> String {
+  match c {
+    Auto => "auto=\"1\""
+    Rgb(v) => "rgb=\"\{@core.argb_hex(v)}\""
+    Indexed(n) => "indexed=\"\{n}\""
+    Theme(t, tint) =>
+      if tint == 0.0 {
+        "theme=\"\{t}\""
+      } else {
+        "theme=\"\{t}\" tint=\"\{tint}\""
+      }
+  }
 }
 
 ///|

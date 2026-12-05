@@ -241,7 +241,12 @@ test "SetBody: num_fmt と style を往復し、両方書くか整数でなけ�
     sheet: "S",
     cells: [
       { at, entry: Value(Number(1.0)), expect: None, style: Some(Typed(14)), },
-      { at, entry: Value(Number(2.0)), expect: None, style: Some(Restore(3)), },
+      {
+        at,
+        entry: Value(Number(2.0)),
+        expect: None,
+        style: Some(Restore(to=3, expect=5)),
+      },
       { at, entry: Value(Number(3.0)), expect: None, style: None, },
     ],
     client: "",
@@ -254,7 +259,11 @@ test "SetBody: num_fmt と style を往復し、両方書くか整数でなけ�
     ("{\"at\":\"A1\",\"value\":1,\"num_fmt\":1.5}", true),
     ("{\"at\":\"A1\",\"value\":1,\"style\":-1}", true),
     ("{\"at\":\"A1\",\"value\":1,\"style\":\"2\"}", true),
-    ("{\"at\":\"A1\",\"value\":1,\"style\":0}", false),
+    ("{\"at\":\"A1\",\"value\":1,\"style\":0,\"style_expect\":2}", false),
+    // style には書いた後の書式の番号を付ける
+    ("{\"at\":\"A1\",\"value\":1,\"style\":0}", true),
+    ("{\"at\":\"A1\",\"value\":1,\"style_expect\":0}", true),
+    ("{\"at\":\"A1\",\"value\":1,\"num_fmt\":14,\"style_expect\":0}", true),
   ]
   for c in cases {
     let j = @json.parse("{\"sheet\":\"S\",\"cells\":[\{c.0}]}")
@@ -273,6 +282,7 @@ test "revert_body: 書式を変えたセルは、書く前の書式に戻す" {
         "before": { "value": null },
         "after": { "value": 46441 },
         "style_before": 0,
+        "style_after": 3,
       },
       { "at": "A2", "before": { "value": 1 }, "after": { "value": 2 } },
     ],
@@ -284,7 +294,7 @@ test "revert_body: 書式を変えたセルは、書く前の書式に戻す" {
     at,
     entry: Value(Empty),
     expect: Some(Value(Number(46441.0))),
-    style: Some(Restore(0)),
+    style: Some(Restore(to=0, expect=3)),
   })
   assert_eq(body.cells[1].style, None)
 }

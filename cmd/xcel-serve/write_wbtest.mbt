@@ -430,7 +430,7 @@ test "set: 標準のセルにだけ打った形の形式を当て、元に戻す
   assert_eq(s.book.styles.cell_formats[derived].num_fmt_id, 14)
   assert_eq(
     get(reply, "written").stringify(),
-    "[{\"at\":\"D1\",\"before\":{\"value\":null},\"after\":{\"value\":46441},\"style_before\":0}]",
+    "[{\"at\":\"D1\",\"before\":{\"value\":null},\"after\":{\"value\":46441},\"style_before\":0,\"style_after\":\{derived}}]",
   )
   assert_eq(shown(s, "Zeta", "D1"), "2/23/2027")
   // 同じ形式をもう一度当てても、書式は増えない
@@ -448,10 +448,33 @@ test "set: 標準のセルにだけ打った形の形式を当て、元に戻す
 }
 
 ///|
+test "set: 書いた後に書式が替わったセルは、元に戻すで値も書式も戻さない" {
+  let s = write_state()
+  let e = Edits::new()
+  let (_, reply, _) = send(
+    s, e, "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"D1\",\"value\":46441,\"num_fmt\":14}],\"client\":\"c1\"}",
+  )
+  // 間にエージェントが同じセルを太字にした
+  assert_eq(
+    handle_format(s, e, "{\"sheet\":\"Zeta\",\"range\":\"D1\",\"bold\":true}").0,
+    200,
+  )
+  let bold = style_at(s, "D1").unwrap()
+  let (status, back, changed) = send(s, e, revert_body(reply, "c1"))
+  assert_eq((status, changed), (200, false))
+  assert_eq(
+    get(back, "skipped").stringify(),
+    "[{\"at\":\"D1\",\"why\":\"changed\",\"now\":{\"value\":46441},\"style_now\":\{bold}}]",
+  )
+  assert_eq(style_at(s, "D1"), Some(bold))
+  assert_eq(entry_at(s, "Zeta", "D1"), Value(Number(46441.0)))
+}
+
+///|
 test "set: 書式の表に無い style と、無い表示の形式の num_fmt は書かず、invalid で返す" {
   // (書式の欄, 断るか)
   let cases : Array[(String, Bool)] = [
-    ("\"style\":99", true),
+    ("\"style\":99,\"style_expect\":0", true),
     ("\"num_fmt\":9999", true),
     ("\"num_fmt\":14", false),
   ]
@@ -479,5 +502,47 @@ test "set: 書式の表に無い style と、無い表示の形式の num_fmt �
       },
       msg=c.0,
     )
+  }
+}
+
+///|
+test "table_reply: 保存前の書き込みと再計算の入った今の値で、xwb の表の要素を返す" {
+  let s = write_state()
+  let e = Edits::new()
+  let (status, _, _) = send(
+    s, e, "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"A1\",\"value\":5}]}",
+  )
+  assert_eq(status, 200)
+  let q = (pairs : Array[(String, String)]) => Map::from_array(pairs)
+  // (クエリ, 状態, 本文)
+  let cases : Array[(Map[String, String], Int32, String)] = [
+    (
+      q([("name", "Zeta"), ("range", "A1:B2"), ("header_rows", "1")]),
+      200,
+      "{\"type\":\"table\",\"head\":[\"5\",\"6\"],\"rows\":[]}",
+    ),
+    (
+      q([("name", "Zeta"), ("range", "a1:b2")]),
+      200,
+      "{\"type\":\"table\",\"head\":[\"5\",\"6\"],\"rows\":[]}",
+    ),
+    (q([("name", "Nope")]), 404, ""),
+    (q([("name", "Zeta"), ("range", "A1:")]), 400, ""),
+    (q([("name", "Zeta"), ("header_rows", "3:2")]), 400, ""),
+    (q([("name", "Zeta"), ("header_rows", "0")]), 400, ""),
+    (q([("name", "Zeta"), ("key", "X")]), 400, ""),
+  ]
+  for i, c in cases {
+    let sheet = match c.0.get("name") {
+      Some(n) => s.book.sheet(n)
+      None => s.book.sheet_at(0)
+    }
+    let (st, j) = table_reply(s.book, sheet, c.0)
+    assert_eq(st, c.1, msg="case \{i}")
+    if c.2 != "" {
+      assert_eq(j.stringify(), c.2, msg="case \{i}")
+    } else {
+      assert_true(get(j, "error") is String(_), msg="case \{i}")
+    }
   }
 }

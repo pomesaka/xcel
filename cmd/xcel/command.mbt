@@ -1,4 +1,14 @@
 ///|
+/// `xcel table` の出力の形。
+#derive(Eq, Debug)
+enum TableFormat {
+  /// 見出しと値の JSON（agent-guide の「表の読み方」）。
+  Values
+  /// xwb のボードに貼る表の要素（`--as xwb`）。セルは表示の文字。
+  Xwb
+}
+
+///|
 /// 引数を解釈したコマンド。行の番号は Excel の 1 から数える綴りを、ここで 0 からの番号に直して持つ。
 #derive(Eq, Debug)
 enum Command {
@@ -17,6 +27,7 @@ enum Command {
     header~ : @view.HeaderRows?,
     range~ : @core.Range?,
     key~ : String?,
+    format~ : TableFormat,
   )
   Cf(
     path~ : String,
@@ -100,7 +111,7 @@ let commands : Array[(String, String, String)] = [
     "セルの値、表示の文字、式、結合",
   ),
   (
-    "table", "xcel table <book> [--sheet S] [--header-rows N|N:M] [--range A1:Z99] [--key 見出し]",
+    "table", "xcel table <book> [--sheet S] [--header-rows N|N:M] [--range A1:Z99] [--key 見出し] [--as xwb]",
     "見出し付きの表として読む",
   ),
   (
@@ -123,6 +134,10 @@ let commands : Array[(String, String, String)] = [
   (
     "set", "xcel set <book> [--sheet S] <A1> <値|=式> | xcel set <book> [--sheet S] --key 見出し=値 --column 見出し [--header-rows N|N:M] <値|=式>",
     "動いている xcel-serve を通して 1 つのセルに書く（'12 は文字の 12）。--key は、キーの欄がその値の行の、--column の欄に書く",
+  ),
+  (
+    "format", "xcel format <book> [--sheet S] <A1:B2> [--num-fmt 書式] [--bold|--no-bold] [--fill #RRGGBB|none] [--align general|left|center|right]",
+    "動いている xcel-serve を通して、範囲のセルの書式（表示の形式、太字、塗り、横の揃え）を変える。渡した項目だけ変える",
   ),
   (
     "insert-rows", "xcel insert-rows <book> [--sheet S] <行> [<行の数>]", "動いている xcel-serve を通して、<行> の前に行を足す。式の参照、結合、条件付き書式などもずらす",
@@ -169,7 +184,7 @@ fn usage_of(name : String) -> String {
 }
 
 ///|
-let usage : String = "usage: xcel <sheets|read|table|cf|validations|diff|dump|resave|set|insert-rows|delete-rows|insert-cols|delete-cols|changes|save|comments|reply|resolve|channels|channel> …  (xcel --help)"
+let usage : String = "usage: xcel <sheets|read|table|cf|validations|diff|dump|resave|set|format|insert-rows|delete-rows|insert-cols|delete-cols|changes|save|comments|reply|resolve|channels|channel> …  (xcel --help)"
 
 ///|
 /// --help の文。
@@ -244,15 +259,21 @@ fn parse_command(args : Array[String]) -> Command raise UsageError {
     }
     "table" => {
       let (pos, flags) = parse_flags(rest, [
-        "sheet", "header-rows", "range", "key",
+        "sheet", "header-rows", "range", "key", "as",
       ])
       guard pos is [path] else { raise bad() }
+      let format = match flags.get("as") {
+        None => Values
+        Some("xwb") => Xwb
+        Some(other) => raise UsageError("bad --as \{other}: only xwb")
+      }
       Table(
         path~,
         sheet=flags.get("sheet"),
         header=parse_header_rows(flags.get("header-rows")),
         range=parse_range(flags.get("range")),
         key=flags.get("key"),
+        format~,
       )
     }
     "cf" => {
@@ -390,30 +411,25 @@ fn parse_col(s : StringView) -> Int32 raise UsageError {
 ///|
 /// Excel の 1 から数える行の番号を、0 からの番号にする。
 fn parse_row(flag : String, s : StringView) -> Int32 raise UsageError {
-  let n = parse_count(flag, s) catch {
-    _ => raise UsageError("bad --\{flag} \{s}: a row number from 1")
+  match @view.parse_row_number(s) {
+    Some(n) => n
+    None => raise UsageError("bad --\{flag} \{s}: a row number from 1")
   }
-  guard n <= @core.MAX_ROWS else {
-    raise UsageError("bad --\{flag} \{s}: a row number from 1")
-  }
-  n - 1
 }
 
 ///|
 /// `N` か `N:M`（N <= M）。
 fn parse_header_rows(s : String?) -> @view.HeaderRows? raise UsageError {
   guard s is Some(s) else { return None }
-  let (first, last) = match s.split_once(":") {
-    Some((a, b)) => (parse_row("header-rows", a), parse_row("header-rows", b))
-    None => {
-      let r = parse_row("header-rows", s)
-      (r, r)
-    }
+  match @view.HeaderRows::parse(s) {
+    Ok(h) => Some(h)
+    Err(BadRow(t)) =>
+      raise UsageError("bad --header-rows \{t}: a row number from 1")
+    Err(Reversed) =>
+      raise UsageError(
+        "bad --header-rows \{s}: the first row is after the last",
+      )
   }
-  guard first <= last else {
-    raise UsageError("bad --header-rows \{s}: the first row is after the last")
-  }
-  Some({ first, last, })
 }
 
 ///|
@@ -479,8 +495,10 @@ fn execute(
       let (book, filled) = open_filled(path)
       json(read_json(book, filled, sheet, range, with_empty_formulas))
     }
-    Table(path~, sheet~, header~, range~, key~) =>
+    Table(path~, sheet~, header~, range~, key~, format=Values) =>
       json(table_json(open_filled(path), sheet, header, range, key))
+    Table(path~, sheet~, header~, range~, key~, format=Xwb) =>
+      json(xwb_table_json(open_filled(path).0, sheet, header, range, key))
     Cf(path~, sheet~, range~, header_row~, rule~, today=t) =>
       json(
         cf_json(

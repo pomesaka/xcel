@@ -39,16 +39,22 @@ fn row_y(sv : SheetView, r : Int32, scroll : Double) -> Double {
 }
 
 ///|
-/// 今の選んだ範囲。選んだセル（打つ先）と、範囲の動く角を角にする。
+/// 今の選んだ範囲。
 fn App::range(self : App, sv : SheetView) -> Merge {
-  selection_range(sv.merges, self.sel_r, self.sel_c, self.end_r, self.end_c)
+  self.sel.range(sv.merges)
+}
+
+///|
+/// 打つ先のセル。
+fn App::cursor(self : App) -> @core.CellRef {
+  { row: self.sel.cursor.0, col: self.sel.cursor.1, }
 }
 
 ///|
 /// 選んだ範囲を薄く塗り（選んだセルは塗らない）、範囲と選んだセルの枠を描き、editor を選んだセルの上に置く。draw の最後に呼ぶ。
 /// FIXME: 固定した行か列をまたぐ範囲は、スクロールすると固定の側とずれた 1 つの長方形で描く
 fn draw_selection(app : App, sv : SheetView, vw : Double, vh : Double) -> Unit {
-  let (x, y, w, h) = cell_rect(sv, app.sel_r, app.sel_c)
+  let (x, y, w, h) = cell_rect(sv, app.sel.cursor.0, app.sel.cursor.1)
   let m = app.range(sv)
   let pos = scroll_pos()
   let (cx, cy) = clip_origin(sv, m.r0, m.c0)
@@ -93,7 +99,7 @@ fn draw_selection(app : App, sv : SheetView, vw : Double, vh : Double) -> Unit {
     w,
     h,
     app.editing,
-    "セル " + address(app.sel_r, app.sel_c),
+    "セル " + address(app.sel.cursor.0, app.sel.cursor.1),
   )
 }
 
@@ -105,22 +111,34 @@ let range_fill = "rgba(31, 122, 77, 0.12)"
 let selection_color = "#1f7a4d"
 
 ///|
+/// 次の選択を画面に当てる。shown のセルが見えるようスクロールし、番地の欄を範囲の番地にする。
+/// load なら数式バーに打つ先の中身を取り直す（範囲を広げるだけの操作は打つ先が変わらないので取らない）。
+/// 番地の右のコメントの印は打つ先に、パネルは範囲に合わせて描き直す。
+/// 人の操作（押す、キー）で選択を変えるときは、selection.mbt の関数で次の Selection を作ってから、ここを通す。
+/// 行と列の編集とつなぎ直しは人の操作でないので、スクロールせずに app.sel を入れ替え、番地の欄は reload_layout が出す。
+fn apply_selection(
+  app : App,
+  sv : SheetView,
+  next : Selection,
+  shown : (Int32, Int32),
+  load~ : Bool,
+) -> Unit {
+  app.sel = next
+  show_cell(app, sv, shown.0, shown.1)
+  set_address(range_address(sv.merges, app.range(sv)))
+  if load {
+    load_input(app)
+  }
+  render_comments(app, "")
+  schedule(app)
+}
+
+///|
 /// セルを選ぶ。見えない所ならスクロールして見せ、数式バーに中身を出す。
 fn select_cell(app : App, r : Int32, c : Int32) -> Unit {
   guard app.sheet is Some(sv) else { return }
-  let (r, c) = match merge_at(sv.merges, r, c) {
-    Some(m) => (m.r0, m.c0)
-    None => (r, c)
-  }
-  app.sel_r = r
-  app.sel_c = c
-  app.end_r = r
-  app.end_c = c
-  show_cell(app, sv, r, c)
-  set_address(address(r, c))
-  load_input(app)
-  render_comments(app, "")
-  schedule(app)
+  let next = Selection::at(sv.merges, r, c)
+  apply_selection(app, sv, next, next.cursor, load=true)
 }
 
 ///|
@@ -139,17 +157,10 @@ fn select_range(
 }
 
 ///|
-/// 選んだセルを残して、範囲の動く角を (r, c) にする（Shift と矢印、Shift を押しながら押す、ドラッグ）。
-/// Excel と同じく、打つ先と数式バーは選んだセルのまま。
-/// FIXME: Excel は範囲の中で打って Enter を押すと、範囲を残して打つ先だけを範囲の中で動かす。今は 1 つのセルに縮む
+/// 打つ先を残して、範囲の動く角を (r, c) にする（Shift を押しながら押す、ドラッグ）。
 fn extend_selection(app : App, r : Int32, c : Int32) -> Unit {
   guard app.sheet is Some(sv) else { return }
-  app.end_r = r
-  app.end_c = c
-  show_cell(app, sv, r, c)
-  set_address(range_address(sv.merges, app.range(sv)))
-  render_comments(app, "")
-  schedule(app)
+  apply_selection(app, sv, app.sel.widen_to(r, c), (r, c), load=false)
 }
 
 ///|
@@ -192,7 +203,7 @@ fn load_input(app : App) -> Unit {
   let url = "/api/cell?name=" +
     encode_component(sv.name) +
     "&at=" +
-    address(app.sel_r, app.sel_c)
+    address(app.sel.cursor.0, app.sel.cursor.1)
   fetch_text(url, app.token, fn(status, body) {
     if seq != app.select_seq {
       return
@@ -256,7 +267,7 @@ fn commit(app : App, dr : Int32, dc : Int32) -> Unit {
     return
   }
   let text = input_text_now()
-  let at = @core.CellRef::{ row: app.sel_r, col: app.sel_c, }
+  let at = app.cursor()
   // 打ったものを先に数式バーの中身にしておく（返事が来て取り直すまでの間）
   app.input = text
   end_edit(app)
@@ -269,25 +280,22 @@ fn commit(app : App, dr : Int32, dc : Int32) -> Unit {
       date_system=if app.date1904 { Date1904 } else { Date1900 },
     ),
   )
-  move_selection(app, dr, dc)
+  advance(app, dr, dc)
+}
+
+///|
+/// Enter と Tab。範囲を選んでいれば、範囲を残して打つ先だけを範囲の中で送る。1 つのセルなら move_selection と同じ。
+fn advance(app : App, dr : Int32, dc : Int32) -> Unit {
+  guard app.sheet is Some(sv) else { return }
+  let next = app.sel.advance(sv.rows, sv.cols, sv.merges, dr, dc)
+  apply_selection(app, sv, next, next.cursor, load=true)
 }
 
 ///|
 fn move_selection(app : App, dr : Int32, dc : Int32) -> Unit {
   guard app.sheet is Some(sv) else { return }
-  if dr == 0 && dc == 0 {
-    return
-  }
-  let (r, c) = move_cell(
-    sv.rows,
-    sv.cols,
-    sv.merges,
-    app.sel_r,
-    app.sel_c,
-    dr,
-    dc,
-  )
-  select_cell(app, r, c)
+  let next = app.sel.move_by(sv.rows, sv.cols, sv.merges, dr, dc)
+  apply_selection(app, sv, next, next.cursor, load=true)
 }
 
 ///|
@@ -448,17 +456,13 @@ fn on_key(
       move_selection(app, dr, dc)
       true
     }
+    Advance(dr, dc) => {
+      advance(app, dr, dc)
+      true
+    }
     Extend(dr, dc) => {
-      let (r, c) = move_cell(
-        sv.rows,
-        sv.cols,
-        sv.merges,
-        app.end_r,
-        app.end_c,
-        dr,
-        dc,
-      )
-      extend_selection(app, r, c)
+      let next = app.sel.widen_by(sv.rows, sv.cols, sv.merges, dr, dc)
+      apply_selection(app, sv, next, next.corner, load=false)
       true
     }
     Commit(dr, dc) => {
@@ -550,7 +554,7 @@ fn on_pointer(app : App, x : Double, y : Double, kind : PointerKind) -> Unit {
         }
         // 範囲を広げる操作は、編集中なら受けない（打っている式に範囲を入れる操作は、まだ無い）
         ShiftPress | Drag => {
-          if !app.editing && (r != app.end_r || c != app.end_c) {
+          if !app.editing && (r, c) != app.sel.corner {
             extend_selection(app, r, c)
           }
           return

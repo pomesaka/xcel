@@ -570,6 +570,16 @@ test "セルと足した書式のほかのモデルの変更は、保存で断�
       "元の表示の形式",
       book => book.workbook.styles.set_num_fmt(164, "0.00"),
     ),
+    (
+      "元のフォント",
+      book => {
+        book.workbook.styles.fonts[0] = { ..@core.Font::default(), bold: true, }
+      },
+    ),
+    (
+      "元の塗り",
+      book => book.workbook.styles.fills[0] = Solid(Rgb(0xFFFF0000)),
+    ),
   ]
   for c in cases {
     let book = @xlsx.Book::open(@testbook.build(wb_parts()))
@@ -778,4 +788,222 @@ test "こぼれる式は配列数式の形で書き、持ち主だけなら普�
     sheet_of(reopened).get(cell_ref("J1")).bind(c => c.formula).map(f => f.kind),
     Some(Array(@core.Range::parse("J1:J2").unwrap())),
   )
+}
+
+///|
+/// 書式の追加のテスト用の styles.xml。フォント 2 つ（1 は太字）、塗り 2 つ、xf 3 つ
+/// （1 は縦の揃えと折り返しと保護、2 は中央の揃え）。
+fn format_parts() -> Array[(String, String)] {
+  @testbook.with_part(
+    wb_parts(),
+    "xl/styles.xml",
+    Some(
+      @testbook.styles_xml(
+        "<numFmts count=\"1\"><numFmt numFmtId=\"164\" formatCode=\"0.0\"/></numFmts>" +
+        "<fonts count=\"2\"><font><sz val=\"11\"/><color theme=\"1\"/><name val=\"Calibri\"/></font><font><b/><sz val=\"11\"/><name val=\"Calibri\"/></font></fonts>" +
+        "<fills count=\"2\"><fill><patternFill patternType=\"none\"/></fill><fill><patternFill patternType=\"gray125\"/></fill></fills>" +
+        "<borders count=\"1\"><border/></borders>" +
+        "<cellXfs count=\"3\"><xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\" xfId=\"0\"/>" +
+        "<xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\" xfId=\"0\" applyAlignment=\"1\"><alignment vertical=\"top\" wrapText=\"1\"/><protection locked=\"0\"/></xf>" +
+        "<xf numFmtId=\"0\" fontId=\"1\" fillId=\"0\" borderId=\"0\" xfId=\"0\" applyAlignment=\"1\"><alignment horizontal=\"center\"/></xf></cellXfs>",
+      ),
+    ),
+  )
+}
+
+///|
+fn patch(
+  num_fmt? : String,
+  bold? : Bool,
+  fill? : @core.FillPatch,
+  horizontal? : @core.HAlign,
+) -> @core.FormatPatch {
+  { num_fmt, bold, fill, horizontal, }
+}
+
+///|
+test "with_format で足した書式は、元の xf を写して変わった項目だけを替える" {
+  // (元の書式, 指定, 足した xf の文字)
+  let cases : Array[(Int32, @core.FormatPatch, String)] = [
+    (
+      1,
+      patch(horizontal=Center),
+      "<xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\" xfId=\"0\" applyAlignment=\"1\"><alignment vertical=\"top\" wrapText=\"1\" horizontal=\"center\"/><protection locked=\"0\"/></xf>",
+    ),
+    (
+      2,
+      patch(horizontal=General),
+      "<xf numFmtId=\"0\" fontId=\"1\" fillId=\"0\" borderId=\"0\" xfId=\"0\" applyAlignment=\"1\"><alignment/></xf>",
+    ),
+    (
+      0,
+      patch(horizontal=Right),
+      "<xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\" xfId=\"0\" applyAlignment=\"1\"><alignment horizontal=\"right\"/></xf>",
+    ),
+    // 揃えを変えなければ alignment を書かない
+    (
+      0,
+      patch(bold=true),
+      "<xf numFmtId=\"0\" fontId=\"2\" fillId=\"0\" borderId=\"0\" xfId=\"0\" applyFont=\"1\"/>",
+    ),
+    (
+      0,
+      patch(num_fmt="0.000", fill=SolidFill(Rgb(0xFFFF8800))),
+      "<xf numFmtId=\"165\" fontId=\"0\" fillId=\"2\" borderId=\"0\" xfId=\"0\" applyNumberFormat=\"1\" applyFill=\"1\"/>",
+    ),
+  ]
+  for c in cases {
+    let book = @xlsx.Book::open(@testbook.build(format_parts()))
+    let style = book.workbook.styles.with_format(c.0, c.1).unwrap()
+    assert_eq(style, 3)
+    let styles = unzip(book.save()).get("xl/styles.xml").unwrap()
+    assert_true(
+      styles.contains("<cellXfs count=\"4\">") &&
+      styles.contains(c.2 + "</cellXfs>"),
+      msg=styles,
+    )
+    // 元の xf は書き換えない
+    assert_true(
+      styles.contains(
+        "<xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\" xfId=\"0\" applyAlignment=\"1\"><alignment vertical=\"top\" wrapText=\"1\"/><protection locked=\"0\"/></xf>",
+      ),
+      msg=styles,
+    )
+  }
+}
+
+///|
+test "足したフォントは元の <font> を写して <b/> だけを替え、足した塗りは solid で書く" {
+  let book = @xlsx.Book::open(@testbook.build(format_parts()))
+  let st = book.workbook.styles
+  assert_eq(st.with_format(0, patch(bold=true)).unwrap(), 3)
+  assert_eq(st.with_format(2, patch(bold=false)).unwrap(), 4)
+  assert_eq(
+    st.with_format(0, patch(fill=SolidFill(Rgb(0xFFFF8800)))).unwrap(),
+    5,
+  )
+  assert_eq(st.with_format(0, patch(num_fmt="0.000")).unwrap(), 6)
+  let styles = unzip(book.save()).get("xl/styles.xml").unwrap()
+  assert_true(
+    styles.contains(
+      "<fonts count=\"4\"><font><sz val=\"11\"/><color theme=\"1\"/><name val=\"Calibri\"/></font><font><b/><sz val=\"11\"/><name val=\"Calibri\"/></font>" +
+      "<font><b/><sz val=\"11\"/><color theme=\"1\"/><name val=\"Calibri\"/></font><font><sz val=\"11\"/><name val=\"Calibri\"/></font></fonts>",
+    ),
+    msg=styles,
+  )
+  assert_true(
+    styles.contains(
+      "<fills count=\"3\"><fill><patternFill patternType=\"none\"/></fill><fill><patternFill patternType=\"gray125\"/></fill>" +
+      "<fill><patternFill patternType=\"solid\"><fgColor rgb=\"FFFF8800\"/><bgColor indexed=\"64\"/></patternFill></fill></fills>",
+    ),
+    msg=styles,
+  )
+  assert_true(
+    styles.contains(
+      "<numFmts count=\"2\"><numFmt numFmtId=\"164\" formatCode=\"0.0\"/><numFmt numFmtId=\"165\" formatCode=\"0.000\"/></numFmts>",
+    ),
+    msg=styles,
+  )
+  assert_true(styles.contains("<cellXfs count=\"7\">"), msg=styles)
+}
+
+///|
+test "with_format で足した書式は、保存して開き直すと同じ書式に読める" {
+  let rand = @random.Rand::chacha8()
+  let fmts = ["0.000", "yyyy/mm/dd", "0.00", "#,##0"]
+  let aligns : Array[@core.HAlign] = [General, Left, Center, Right]
+  for round = 0; round < 20; round = round + 1 {
+    let book = @xlsx.Book::open(@testbook.build(format_parts()))
+    let st = book.workbook.styles
+    let added = []
+    for i = 0; i < 6; i = i + 1 {
+      let p = patch(
+        num_fmt?=if rand.int(limit=2) == 0 {
+          None
+        } else {
+          Some(fmts[rand.int(limit=fmts.length())])
+        },
+        bold?=if rand.int(limit=2) == 0 {
+          None
+        } else {
+          Some(rand.int(limit=2) == 0)
+        },
+        fill?=match rand.int(limit=3) {
+          0 => None
+          1 => Some(ClearFill)
+          _ => Some(SolidFill(Rgb(0xFF000000 | rand.uint(limit=0x1000000))))
+        },
+        horizontal?=if rand.int(limit=2) == 0 {
+          None
+        } else {
+          Some(aligns[rand.int(limit=aligns.length())])
+        },
+      )
+      let base = rand.int(limit=st.cell_formats.length())
+      added.push(st.with_format(base, p).unwrap())
+    }
+    let look = (st : @core.StyleTable, i : Int32) => {
+      let f = st.cell_formats[i]
+      (
+        st.num_fmt_code(f.num_fmt_id),
+        st.fonts[f.font_id].bold,
+        st.fills[f.fill_id],
+        f.horizontal,
+      )
+    }
+    let want = added.map(i => look(st, i))
+    let reopened = @xlsx.Book::open(book.save())
+    let got = added.map(i => look(reopened.workbook.styles, i))
+    assert_eq(got, want, msg="round \{round}")
+  }
+}
+
+///|
+test "開き直して同じ書式を当てても、前の保存で足した xf とフォントを使い、styles.xml は増えない" {
+  let p = patch(
+    num_fmt="0.000",
+    bold=true,
+    fill=SolidFill(Rgb(0xFFFF8800)),
+    horizontal=Center,
+  )
+  let book = @xlsx.Book::open(@testbook.build(format_parts()))
+  let first = book.workbook.styles.with_format(1, p).unwrap()
+  let saved = book.save()
+  let again = @xlsx.Book::open(saved)
+  assert_eq(again.workbook.styles.with_format(1, p).unwrap(), first)
+  // 太字を外すと元のフォントの組に戻り、元の xf 1 を使う
+  assert_eq(
+    again.workbook.styles
+    .with_format(
+      first,
+      patch(num_fmt="General", bold=false, fill=ClearFill, horizontal=General),
+    )
+    .unwrap(),
+    1,
+  )
+  let styles = (b : Bytes) => unzip(b).get("xl/styles.xml").unwrap()
+  assert_eq(styles(again.save()), styles(saved))
+}
+
+///|
+test "組はモデルが持たない部分で分ける。下線や保護の違うフォントと xf は使わない" {
+  let parts = @testbook.with_part(
+    wb_parts(),
+    "xl/styles.xml",
+    Some(
+      @testbook.styles_xml(
+        "<fonts count=\"2\"><font><sz val=\"11\"/></font><font><b/><u/><sz val=\"11\"/></font></fonts>" +
+        "<fills count=\"1\"><fill/></fills><borders count=\"1\"><border/></borders>" +
+        "<cellXfs count=\"2\"><xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\" xfId=\"0\"/>" +
+        "<xf numFmtId=\"2\" fontId=\"0\" fillId=\"0\" borderId=\"0\" xfId=\"0\"><protection locked=\"0\"/></xf></cellXfs>",
+      ),
+    ),
+  )
+  let st = @xlsx.Book::open(@testbook.build(parts)).workbook.styles
+  // 下線の付いた太字のフォント 1 は、フォント 0 の太字にしない
+  let b = st.with_format(0, patch(bold=true)).unwrap()
+  assert_eq(st.cell_formats[b].font_id, 2)
+  // 保護の違う xf 1 は、xf 0 に 0.00 を当てた書式にしない
+  let n = st.with_format(0, patch(num_fmt="0.00")).unwrap()
+  assert_true(n != 1 && n >= 2)
 }

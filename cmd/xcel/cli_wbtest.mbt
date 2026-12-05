@@ -262,6 +262,11 @@ test "引数の誤りと読めないブックは UsageError か XlsxError" {
     ["cf", "b", "--rule", "a"],
     ["cf", "b", "--today", "2027-+2-22"],
     ["read", "b", "--key", "ID"],
+    ["table", "b", "--as"],
+    ["table", "b", "--as", "csv"],
+    ["table", "b", "--as", ""],
+    ["table", "b", "--as", "xwb", "--as", "xwb"],
+    ["read", "b", "--as", "xwb"],
   ]
   for args in bad_args {
     let _ = parse_command(args) catch {
@@ -356,6 +361,7 @@ test "知らないフラグは値の有無に依らず unknown flag" {
       header=Some({ first: 0, last: 2, }),
       range=None,
       key=None,
+      format=Values,
     ),
   )
   assert_eq(
@@ -366,6 +372,7 @@ test "知らないフラグは値の有無に依らず unknown flag" {
       header=Some({ first: 1, last: 1, }),
       range=None,
       key=None,
+      format=Values,
     ),
   )
   assert_eq(
@@ -433,6 +440,43 @@ test "マクロとダイアログのシートは、種類を返し空のシー�
     execute(parse_command(["read", "b", "--sheet", "M"]), _ => book).stdout,
   )
   assert_eq(field(read, "cells"), Some([]))
+}
+
+///|
+test "table --as xwb: xwb の表の要素だけを、表示の文字で出す" {
+  for args in [["--as", "xwb"], ["--as=xwb"]] {
+    let t = run_sample(
+      ["table", "book.xlsx", "--sheet", "タスク", "--range", "A1:G4"] + args,
+    )
+    guard t is Object(o) else { fail("not an object") }
+    assert_eq(o.keys().collect(), ["type", "head", "rows"])
+    assert_eq(field(t, "type"), Some("table"))
+    let plain = run_sample([
+      "table", "book.xlsx", "--sheet", "タスク", "--range", "A1:G4",
+    ])
+    guard (
+        field(t, "head"),
+        field(plain, "columns"),
+        field(t, "rows"),
+        field(plain, "rows"),
+      )
+      is (
+        Some(Array(head)),
+        Some(Array(cols)),
+        Some(Array(rows)),
+        Some(Array(prows)),
+      ) else {
+      fail("no head or rows")
+    }
+    assert_eq(head, cols.map(c => field(c, "header").unwrap()))
+    assert_eq(rows.length(), prows.length())
+    // 行はどれも欄と同じ数の文字
+    for r in rows {
+      guard r is Array(cells) else { fail("row is not an array") }
+      assert_eq(cells.length(), head.length())
+      assert_true(cells.iter().all(c => c is String(_)))
+    }
+  }
 }
 
 ///|

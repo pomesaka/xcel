@@ -137,13 +137,7 @@ fn apply_set(
   edits : Edits,
   req : @view.SetBody,
 ) -> Result[(Json, Bool), Refused] {
-  if req.base is Some(b) && b > edits.version {
-    return Err({
-      status: 400,
-      message: "base（\{b}）が今の版（\{edits.version}）より新しい。読み直してから書く",
-    })
-  }
-  if stale_base(edits, req.base) is Some(r) {
+  if check_base(edits, req.base) is Some(r) {
     return Err(r)
   }
   guard state.book.sheet(req.sheet) is Some(sheet) else {
@@ -205,7 +199,17 @@ fn apply_set(
             styles.with_num_fmt(old_style, n)
           Some(_) => old_style
         }
-      Some(Restore(n)) =>
+      // 後の書き込みが勝つ: 書いた後に書式が替わっていれば（POST /api/format など）、値も書式も戻さない
+      Some(Restore(expect~, ..)) if expect != old_style => {
+        skipped.push({
+          "at": Json::string(w.at.to_a1()),
+          "why": "changed",
+          "now": before.to_json(),
+          "style_now": Json::number(old_style.to_double()),
+        })
+        continue
+      }
+      Some(Restore(to=n, ..)) =>
         if n >= 0 && n < styles.cell_formats.length() {
           n
         } else {
@@ -246,6 +250,11 @@ fn apply_set(
             after: @view.entry_of_cell(sheet.get(w.at)),
             style_before: if style != old_style {
               Some(old_style)
+            } else {
+              None
+            },
+            style_after: if style != old_style {
+              Some(style)
             } else {
               None
             },

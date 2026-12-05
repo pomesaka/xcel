@@ -26,10 +26,12 @@ fn[P : PartSource] read_styles(
       table.set_num_fmt(id, code)
     }
   }
+  let font_keys = []
   if child(root, "fonts") is Some(fonts) {
     table.fonts.clear()
     for f in children(fonts, "font") {
       table.fonts.push(read_font(part, f))
+      font_keys.push(canonical(f, skip_child=c => local_name(c.name) == "b"))
     }
   }
   if child(root, "fills") is Some(fills) {
@@ -44,9 +46,28 @@ fn[P : PartSource] read_styles(
       table.borders.push(read_border(part, b))
     }
   }
+  let xf_keys = []
   if child(root, "cellXfs") is Some(xfs) {
     table.cell_formats.clear()
     for xf in children(xfs, "xf") {
+      xf_keys.push(
+        canonical(xf, skip_attr=(e, a) => {
+          match (local_name(e), a) {
+            (
+              "xf",
+              "numFmtId"
+              | "fontId"
+              | "fillId"
+              | "applyNumberFormat"
+              | "applyFont"
+              | "applyFill"
+              | "applyAlignment",
+            ) => true
+            ("alignment", "horizontal") => true
+            _ => false
+          }
+        }),
+      )
       table.cell_formats.push({
         num_fmt_id: attr_int(part, xf, "numFmtId").unwrap_or(0),
         font_id: attr_int(part, xf, "fontId").unwrap_or(0),
@@ -56,6 +77,7 @@ fn[P : PartSource] read_styles(
       })
     }
   }
+  table.set_kin(xfs=kin_of(xf_keys), fonts=kin_of(font_keys))
   if child(root, "dxfs") is Some(dxfs) {
     for d in children(dxfs, "dxf") {
       let font = child(d, "font")
@@ -217,23 +239,10 @@ fn read_color(part : String, c : @xml.Element) -> @core.Color raise XlsxError {
 ///|
 /// `FFRRGGBB`（ARGB）か `RRGGBB` を数にする。6 桁ならアルファを FF とする。
 fn parse_argb(part : String, rgb : String) -> UInt32 raise XlsxError {
-  guard rgb.length() == 8 || rgb.length() == 6 else {
-    raise fail(part, "color \"\{rgb}\" is not ARGB")
+  match @core.parse_argb_hex(rgb) {
+    Some(v) => v
+    None => raise fail(part, "color \"\{rgb}\" is not ARGB")
   }
-  let mut v : UInt32 = 0
-  for ch in rgb {
-    let d = match ch {
-      '0'..<='9' => ch.to_int() - '0'.to_int()
-      'a'..<='f' => ch.to_int() - 'a'.to_int() + 10
-      'A'..<='F' => ch.to_int() - 'A'.to_int() + 10
-      _ => raise fail(part, "color \"\{rgb}\" is not hex")
-    }
-    v = v * 16 + d.reinterpret_as_uint()
-  }
-  if rgb.length() == 6 {
-    v = v | 0xFF000000
-  }
-  v
 }
 
 ///|
@@ -288,4 +297,57 @@ fn[P : PartSource] read_theme_colors(
     }
     parse_argb(part, rgb)
   })
+}
+
+///|
+/// 項目ごとの組の番号。同じ鍵の項目は、最初にその鍵を持つ項目の位置を組の番号にする。
+fn kin_of(keys : Array[String]) -> Array[Int32] {
+  let first : Map[String, Int32] = Map([])
+  keys.mapi((i, k) => {
+    match first.get(k) {
+      Some(j) => j
+      None => {
+        first.set(k, i)
+        i
+      }
+    }
+  })
+}
+
+///|
+/// 要素を、属性の順と子の順に依らない文字にする。組の鍵に使う（モデルが持たない部分が同じかを見る）。
+/// skip_attr は (要素の局所名, 属性の名前) で落とす属性、skip_child は落とす子。属性を持っていたのに全部落ちて、
+/// 子も無い子（horizontal だけの `<alignment>`）は無いものとして扱う（`<u/>` のような空の子は残す）。空白だけの文字は落とす。
+fn canonical(
+  e : @xml.Element,
+  skip_attr~ : (StringView, String) -> Bool = (_, _) => false,
+  skip_child~ : (@xml.Element) -> Bool = _ => false,
+) -> String {
+  fn go(e : @xml.Element, top : Bool) -> String {
+    let name = local_name(e.name)
+    let attrs = e.attrs
+      .filter(a => !skip_attr(name, a.name))
+      .map(a => a.name + "=" + a.value())
+    attrs.sort()
+    let kids = []
+    for n in e.children {
+      match n {
+        Element(c) =>
+          if !(top && skip_child(c)) {
+            let k = go(c, false)
+            if k != "" {
+              kids.push(k)
+            }
+          }
+        Text(t) => if t.value().trim() != "" { kids.push("\"" + t.value()) }
+        _ => ()
+      }
+    }
+    kids.sort()
+    if !top && !e.attrs.is_empty() && attrs.is_empty() && kids.is_empty() {
+      return ""
+    }
+    "<" + name.to_string() + " " + attrs.join(" ") + ">" + kids.join("") + "</>"
+  }
+  go(e, true)
 }

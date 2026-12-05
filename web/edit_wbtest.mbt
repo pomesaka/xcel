@@ -10,10 +10,10 @@ test "key_action: 編集していない間と、編集中のキー" {
     ("ArrowLeft", true, false, false, Extend(0, -1)),
     ("ArrowRight", true, false, false, Extend(0, 1)),
     ("ArrowRight", true, false, true, Pass),
-    ("Enter", false, false, false, Move(1, 0)),
-    ("Enter", true, false, false, Move(-1, 0)),
-    ("Tab", false, false, false, Move(0, 1)),
-    ("Tab", true, false, false, Move(0, -1)),
+    ("Enter", false, false, false, Advance(1, 0)),
+    ("Enter", true, false, false, Advance(-1, 0)),
+    ("Tab", false, false, false, Advance(0, 1)),
+    ("Tab", true, false, false, Advance(0, -1)),
     ("F2", false, false, false, Edit),
     ("F6", false, false, false, FocusBand),
     ("Delete", false, false, false, Clear),
@@ -154,6 +154,7 @@ test "History: 新しく書くとやり直しの列を消し、やり直しで�
             before: Value(Empty),
             after: Value(Empty),
             style_before: None,
+            style_after: None,
           },
         ],
       } : Step)
@@ -212,6 +213,7 @@ fn step_at(sheet : String, rows : Array[Int32]) -> Step {
       before: Value(Empty),
       after: Value(Empty),
       style_before: None,
+      style_after: None,
     }),
   }
 }
@@ -285,7 +287,13 @@ test "History::shift_lines: 戻す中身の式の参照も書き換える。ほ�
     before : @view.Entry,
     after : @view.Entry,
   ) -> @view.Written {
-    { at: { row, col: 0, }, before, after, style_before: None, }
+    {
+      at: { row, col: 0, },
+      before,
+      after,
+      style_before: None,
+      style_after: None,
+    }
   }
   let h : History = {
     undo: [
@@ -333,6 +341,7 @@ test "History::shift_lines: 列の編集は列をずらし、消えた列を書�
       before: Formula("A1"),
       after: Value(Empty),
       style_before: None,
+      style_after: None,
     }
   }
   let h : History = {
@@ -350,4 +359,88 @@ test "History::shift_lines: 列の編集は列をずらし、消えた列を書�
   })
   // S の C1 は B1 へ。B1 を書いた 1 歩は消える。T は T の A1 を指す式なので変わらない
   assert_eq(got, [("S", 1, Formula("A1")), ("T", 1, Formula("A1"))])
+}
+
+///|
+test "next_in_range: Enter は列の中を下へ、Tab は行の中を右へ回り、非表示と結合の中を飛ばす" {
+  // 行 4 本（3 本目は非表示）、列 4 本。C1:D2 が結合
+  let rows = Axis::new([20.0, 20.0, 0.0, 20.0])
+  let cols = Axis::new([64.0, 64.0, 64.0, 64.0])
+  let merges : Array[Merge] = [{ r0: 0, c0: 2, r1: 1, c1: 3, }]
+  let ab : Merge = { r0: 0, c0: 0, r1: 3, c1: 1, } // A1:B4
+  let ad : Merge = { r0: 0, c0: 0, r1: 1, c1: 3, } // A1:D2
+  // (名前, 範囲, 打つ先, 向き, 期待)
+  let cases : Array[
+    (String, Merge, (Int32, Int32), (Int32, Int32), (Int32, Int32)?),
+  ] = [
+    ("Enter は下へ", ab, (0, 0), (1, 0), Some((1, 0))),
+    ("非表示の行を飛ばす", ab, (1, 0), (1, 0), Some((3, 0))),
+    (
+      "下の端を越えたら次の列の上へ",
+      ab,
+      (3, 0),
+      (1, 0),
+      Some((0, 1)),
+    ),
+    (
+      "最後のセルの次は最初のセル",
+      ab,
+      (3, 1),
+      (1, 0),
+      Some((0, 0)),
+    ),
+    ("Shift+Enter は逆へ回る", ab, (0, 0), (-1, 0), Some((3, 1))),
+    ("Tab は右へ、端で次の行へ", ab, (0, 1), (0, 1), Some((1, 0))),
+    (
+      "Shift+Tab は左へ、端で前の行へ",
+      ab,
+      (1, 0),
+      (0, -1),
+      Some((0, 1)),
+    ),
+    (
+      "結合の左上に止まり、中は飛ばす",
+      ad,
+      (0, 1),
+      (0, 1),
+      Some((0, 2)),
+    ),
+    (
+      "結合の中を飛ばして次の行へ",
+      ad,
+      (0, 2),
+      (0, 1),
+      Some((1, 0)),
+    ),
+    (
+      "Enter で結合の下の段を飛ばす",
+      ad,
+      (1, 1),
+      (1, 0),
+      Some((0, 2)),
+    ),
+    // 3 行目は非表示なので、3:4 行目の範囲で送れるのは 4 行目だけ。1 周して元のセルに戻る
+    (
+      "ほかが全部飛ばされるなら動かない",
+      { r0: 2, c0: 0, r1: 3, c1: 0, },
+      (3, 0),
+      (1, 0),
+      Some((3, 0)),
+    ),
+    (
+      "1 つのセルの範囲は None",
+      { r0: 0, c0: 0, r1: 0, c1: 0, },
+      (0, 0),
+      (1, 0),
+      None,
+    ),
+    ("1 つの結合の範囲は None", merges[0], (0, 2), (1, 0), None),
+  ]
+  for c in cases {
+    assert_eq(
+      next_in_range(rows, cols, merges, c.1, c.2.0, c.2.1, c.3.0, c.3.1),
+      c.4,
+      msg=c.0,
+    )
+  }
 }
