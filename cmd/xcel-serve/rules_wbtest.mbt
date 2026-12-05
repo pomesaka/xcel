@@ -326,6 +326,7 @@ test "GET /api/validate: 打った文字が入力規則に合うか" {
     "{\"sheet\":\"タスク\",\"rule\":{\"ranges\":[\"C2:C4\"],\"type\":\"custom\",\"formula\":\"C2>0\"}}",
   )
   assert_eq(status, 200, msg=reply.stringify())
+  let custom = reply
   // 1 から 5 の整数の規則を G2:G4 に足す
   let (status, reply, _) = send_rule(
     s,
@@ -354,14 +355,10 @@ test "GET /api/validate: 打った文字が入力規則に合うか" {
     ("G2", "=1/0", { "ok": false, "rule": get(reply, "rule") }),
     // 規則の show_error が偽なら、Excel と同じく何でも受ける
     ("B2", "abc", { "ok": true }),
-    (
-      "C2",
-      "abc",
-      {
-        "ok": null,
-        "error": "ユーザー設定（custom）の規則は、まだ確かめられない",
-      },
-    ),
+    // custom の式（C2>0）は、打ったセルが打った値を持つとして評価する。今の C2 の値では決めない
+    ("C2", "3", { "ok": true }),
+    ("C3", "-1", { "ok": false, "rule": get(custom, "rule") }),
+    ("C4", "=2-5", { "ok": false, "rule": get(custom, "rule") }),
   ]
   for c in cases {
     let (at, input, want) = c

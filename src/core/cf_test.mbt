@@ -242,7 +242,8 @@ test "評価できなかった規則を当たらなかった規則と分ける" 
 }
 
 ///|
-test "式は規則の範囲の左上を基準にして評価する" {
+/// 基準は範囲の並びの左上（行が最も上の範囲。ここでは 2 つ目の F1）。sqref に書いた順の最初の範囲ではない
+test "式は規則の範囲の並びの左上を基準にして評価する" {
   let s = @core.Sheet::new("S")
   add_cf(s, {
     ranges: [rng("C3:D4"), rng("F1")],
@@ -254,9 +255,9 @@ test "式は規則の範囲の左上を基準にして評価する" {
     let _ = plan.evaluate(s, dxfs, cref(a1), fake(calls))
   }
   assert_eq(calls, [
-    ("TRUE", "C3", "C3"),
-    ("TRUE", "C3", "D4"),
-    ("TRUE", "C3", "F1"),
+    ("TRUE", "F1", "C3"),
+    ("TRUE", "F1", "D4"),
+    ("TRUE", "F1", "F1"),
   ])
 }
 

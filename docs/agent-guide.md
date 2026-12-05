@@ -225,6 +225,7 @@ xcel table plan.xlsx --sheet WBS --header-rows 3 --range A3:F40 --as xwb \
 - `ranges`と`type`は要る。`list`は`source`（`"\"未着手,着手,完了\""`のように引用符で囲んだ並び、`一覧!$A$1:$A$3`のような範囲、名前）、`custom`は`formula`、`whole` `decimal` `date` `time` `text_length`は`operator`（`between` `notBetween` `equal` `notEqual` `greaterThan` `greaterThanOrEqual` `lessThan` `lessThanOrEqual`。省くと`between`）と`formulas`（`between`と`notBetween`は 2 つ、ほかは 1 つ）。`type`に合わない欄は断る
 - 省いた欄は Excel の画面で規則を作ったときと同じにする。`allow_blank`、`show_dropdown`、`show_prompt`、`show_error`は`true`、`error_style`は`stop`。`index`と`choices`は読むだけの欄で、書いても見ない
 - 範囲がほかの入力規則と 1 セルでも重なれば断る（409）。置き換えるときは、置き換える規則とは重なってよい
+- 入力規則と条件付き書式の式（`formula`、`formulas`）は、`ranges`の並びの左上（行が最も上の範囲の、その中で列が最も左のセル）に書いた式として読む。`ranges`に書いた順の最初の範囲ではない。`["R6:S6", "O5:P9"]`なら O5 を指す式で書く
 
 条件付き書式の規則の書く形:
 

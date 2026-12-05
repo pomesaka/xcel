@@ -24,7 +24,7 @@ pub fn Calc::new(@core.Workbook, today~ : Int32, now? : Double) -> Self
 pub fn Calc::recalc_all(Self) -> Report
 pub fn Calc::recalc_missing(Self) -> Report
 pub fn Calc::set_cell(Self, String, @core.CellRef, @core.Cell) -> Result[Report, CalcError]
-pub fn Calc::validation_evaluator(Self, String) -> @core.ValidationEvaluator
+pub fn Calc::validation_evaluator(Self, String, input? : TypedInput) -> @core.ValidationEvaluator
 
 #derive(Eq, @debug.Debug)
 pub(all) enum CalcError {
@@ -51,6 +51,13 @@ pub(all) struct Report {
 pub(all) enum Skip {
   Unimplemented(Array[String])
   Unparsable(String)
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct TypedInput {
+  at : @core.CellRef
+  value : @core.Value
+  num_fmt : Int32?
 }
 
 // Type aliases

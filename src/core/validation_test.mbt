@@ -130,3 +130,18 @@ test "セルに掛かる入力規則" {
     assert_eq((a1, s.validation_at(cref(a1)) is Some(_)), (a1, want))
   }
 }
+
+///|
+/// 能力の確かめのブックの入力規則と同じ形（sqref の 2 つ目の範囲が上にあり、式はその左上を基準に書かれる）。
+test "規則の式の基準は、sqref に書いた順でなく、範囲の並びの左上" {
+  let cases : Array[(Array[String], String)] = [
+    (["B2:C9"], "B2"),
+    (["R6:S6", "O5:P556"], "O5"),
+    (["C3:D4", "F1"], "F1"),
+    (["D5", "B5:B9"], "B5"),
+  ]
+  for c in cases {
+    let v = { ..dv(Custom("IS1")), ranges: c.0.map(rng), }
+    assert_eq(v.origin().to_a1(), c.1, msg=c.0.join(" "))
+  }
+}

@@ -1777,8 +1777,27 @@ fn Calc::number_format(
   sheet : String,
   at : @core.CellRef,
 ) -> Result[@core.NumFmt, @core.NumFmtError] {
+  self.book.styles.num_fmt_of(self.style_at(sheet, at))
+}
+
+///|
+/// セルの表示の形式の番号（numFmtId）。0 は標準。
+fn Calc::num_fmt_id_at(
+  self : Calc,
+  sheet : String,
+  at : @core.CellRef,
+) -> Int32 {
+  match self.book.styles.cell_formats.get(self.style_at(sheet, at)) {
+    Some(f) => f.num_fmt_id
+    None => 0
+  }
+}
+
+///|
+/// セルの書式の番号（cellXfs の位置）。
+fn Calc::style_at(self : Calc, sheet : String, at : @core.CellRef) -> Int32 {
   // セルが無ければ書式の番号 0（cellXfs の最初の xf）を使う
-  let style = match self.canonical(sheet) {
+  match self.canonical(sheet) {
     Some(name) =>
       match self.sheets.get(name) {
         Some(s) =>
@@ -1790,7 +1809,6 @@ fn Calc::number_format(
       }
     None => 0
   }
-  self.book.styles.num_fmt_of(style)
 }
 
 ///|

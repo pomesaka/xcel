@@ -70,3 +70,74 @@ test "入力規則の選択肢の式を値の並びにする" {
     Ok(Bool(false)),
   )
 }
+
+///|
+/// 能力の確かめのブックの custom の規則と同じ形（値は作り物）。規則を掛けたセル自身を読み、日付の文字か、
+/// 日付の形式のセルの数なら受ける。sqref の範囲は 2 つで、式は並びの左上（O5）を基準に書かれる。
+test "入力規則の式を、評価するセルが打った値を持つとして評価する。ブックは書き換えない" {
+  let book = book_of([
+    ("O7", V(n(1.0))),
+    ("O8", V(n(1.0))),
+    ("Q5", F("O8*2", n(2.0))),
+    ("A1", V(Text("x"))),
+    ("A2", V(Text("y"))),
+  ])
+  book.styles.cell_formats.push(
+    @core.CellFormat::new(num_fmt_id=14, font_id=0, fill_id=0),
+  )
+  let date_style = book.styles.cell_formats.length() - 1
+  let sheet = book.sheet("Sheet1").unwrap()
+  let o7 = @core.CellRef::parse("O7").unwrap()
+  sheet.set(o7, { ..sheet.get(o7).unwrap(), style: date_style, }).unwrap()
+  let calc = @calc.Calc::new(book, today=46000)
+  calc.recalc_all() |> ignore
+  let cr = (s : String) => @core.CellRef::parse(s).unwrap()
+  let rule = "OR(NOT(ISERROR(DATEVALUE(O5))),AND(ISNUMBER(O5),LEFT(CELL(\"format\",O5))=\"D\"))"
+  // (式, 基準, 評価するセル, 打った値, 期待)
+  let cases : Array[(String, String, String, @core.Value, @core.Value)] = [
+    (rule, "O5", "O8", Text("2026/1/2"), Bool(true)),
+    (rule, "O5", "O8", Text("abc"), Bool(false)),
+    // 数は、セルの形式が日付のときだけ受ける
+    (rule, "O5", "O7", n(46024.0), Bool(true)),
+    (rule, "O5", "O8", n(46024.0), Bool(false)),
+    // 範囲を読む式も、打ったセルは打った値で読む（使っている範囲の外のセルでも）
+    ("COUNTIF($A$1:$A$9,A1)=1", "A1", "A9", Text("x"), Bool(false)),
+    ("COUNTIF($A$1:$A$9,A1)=1", "A1", "A9", Text("z"), Bool(true)),
+    // 打ったセルを読む式（Q5 = O8*2）の値は、今の値のまま
+    ("$Q$5", "O5", "O8", n(100.0), n(2.0)),
+  ]
+  for c in cases {
+    let (f, origin, at, input, want) = c
+    let ev = calc.validation_evaluator("Sheet1", input={
+      at: cr(at),
+      value: input,
+      num_fmt: None,
+    })
+    assert_eq((ev.eval)(f, cr(origin), cr(at)), Ok(want), msg="\{at} \{f}")
+  }
+  // 別のシートの同じ番地は差し替えない
+  let ev = calc.validation_evaluator("Sheet1", input={
+    at: cr("O8"),
+    value: n(9.0),
+    num_fmt: None,
+  })
+  assert_eq((ev.eval)("Sheet2!O8", cr("A1"), cr("A1")), Ok(n(0.0)))
+  assert_eq((ev.eval)("Sheet1!O8", cr("A1"), cr("A1")), Ok(n(9.0)))
+  // 選択肢の展開も、打った値で読む
+  assert_eq((ev.expand)("$O$7:$O$8", cr("A1")), Ok([n(1.0), n(9.0)]))
+  // 日付と打った数（打った形の形式 14）は、標準のセルでは日付の形式として CELL("format") が読む。
+  // 形式の付いたセルでは、書き込みと同じく打った形の形式を当てない
+  let typed = (at : String, fmt : Int32?) => {
+    let ev = calc.validation_evaluator("Sheet1", input={
+      at: cr(at),
+      value: n(46024.0),
+      num_fmt: fmt,
+    })
+    (ev.eval)("CELL(\"format\",\{at})", cr(at), cr(at))
+  }
+  assert_eq(typed("O8", Some(14)), Ok(Text("D4")))
+  assert_eq(typed("O8", None), Ok(Text("G")))
+  assert_eq(sheet.get(cr("O8")).unwrap().style, 0)
+  // 確かめるだけで書かない
+  assert_eq(sheet.get(cr("O8")).unwrap().value, n(1.0))
+}

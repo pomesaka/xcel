@@ -17,10 +17,9 @@ pub(all) struct CfEvaluator {
 }
 
 ///|
-/// 規則の式の基準のセル。sqref の最初の範囲の左上とする。
-/// Excel が範囲を複数持つ sqref で何を基準にするかは未検証。
+/// 規則の式の基準のセル。sqref の範囲の並びの左上（top_left）。
 pub fn ConditionalFormat::origin(self : ConditionalFormat) -> CellRef {
-  self.ranges[0].start
+  top_left(self.ranges)
 }
 
 ///|

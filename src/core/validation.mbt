@@ -15,9 +15,9 @@ pub(all) struct ValidationEvaluator {
 }
 
 ///|
-/// 規則の式の基準のセル。sqref の最初の範囲の左上とする（条件付き書式と同じ。Excel では未検証）。
+/// 規則の式の基準のセル。sqref の範囲の並びの左上（top_left。条件付き書式と同じ）。
 pub fn DataValidation::origin(self : DataValidation) -> CellRef {
-  self.ranges[0].start
+  top_left(self.ranges)
 }
 
 ///|
