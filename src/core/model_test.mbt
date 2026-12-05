@@ -27,6 +27,41 @@ test "セルを置いて、行と列の順に読む" {
 }
 
 ///|
+test "行の中で、前、間、後ろに置き、置き換え、消しても列の順を保つ" {
+  let s = @core.Sheet::new("S")
+  // (操作, 列, 値)。値が None なら消す
+  let ops : Array[(Int32, Int32?)] = [
+    (5, Some(5)),
+    (1, Some(1)),
+    (3, Some(3)),
+    (7, Some(7)),
+    (3, Some(30)),
+    (0, Some(0)),
+    (5, None),
+    (9, None),
+  ]
+  for op in ops {
+    let at : @core.CellRef = { row: 4, col: op.0, }
+    match op.1 {
+      Some(v) => s.set(at, @core.Cell::of_value(Number(v.to_double()))).unwrap()
+      None => s.remove(at)
+    }
+  }
+  assert_eq(s.row_cells(4).map(fn(p) { (p.0, p.1.value) }), [
+    (0, Number(0.0)),
+    (1, Number(1.0)),
+    (3, Number(30.0)),
+    (7, Number(7.0)),
+  ])
+  assert_eq(s.get({ row: 4, col: 5, }), None)
+  assert_eq(
+    s.get({ row: 4, col: 3, }).map(fn(c) { c.value }),
+    Some(Number(30.0)),
+  )
+  assert_eq(s.used_range().map(fn(r) { r.to_a1() }), Some("A5:H5"))
+}
+
+///|
 test "範囲の外のセルを断る" {
   let s = @core.Sheet::new("S")
   let cases : Array[@core.CellRef] = [

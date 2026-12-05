@@ -113,7 +113,86 @@ pub(all) enum SheetKind {
 ///|
 priv struct RowData {
   mut info : RowInfo?
-  cells : @sorted_map.SortedMap[Int32, Cell]
+  cells : RowCells
+}
+
+///|
+/// 行の中のセル。列の番号の昇順に並べた 2 つの配列で持ち、二分探索で引く。xlsx は列の順にセルを書くので、
+/// 読むときの挿入はたいてい末尾に足すだけで済む。木（SortedMap）より、開く時間とメモリが小さい。
+priv struct RowCells {
+  cols : Array[Int32]
+  cells : Array[Cell]
+}
+
+///|
+fn RowCells::new() -> RowCells {
+  { cols: [], cells: [], }
+}
+
+///|
+/// col のある位置か、無ければ入れる位置。
+fn RowCells::search(self : RowCells, col : Int32) -> (Bool, Int32) {
+  let n = self.cols.length()
+  if n == 0 || self.cols[n - 1] < col {
+    return (false, n)
+  }
+  let mut lo = 0
+  let mut hi = n
+  while lo < hi {
+    let mid = (lo + hi) / 2
+    if self.cols[mid] < col {
+      lo = mid + 1
+    } else {
+      hi = mid
+    }
+  }
+  (lo < n && self.cols[lo] == col, lo)
+}
+
+///|
+fn RowCells::get(self : RowCells, col : Int32) -> Cell? {
+  match self.search(col) {
+    (true, i) => Some(self.cells[i])
+    _ => None
+  }
+}
+
+///|
+fn RowCells::set(self : RowCells, col : Int32, cell : Cell) -> Unit {
+  match self.search(col) {
+    (true, i) => self.cells[i] = cell
+    (false, i) =>
+      if i == self.cols.length() {
+        self.cols.push(col)
+        self.cells.push(cell)
+      } else {
+        self.cols.insert(i, col)
+        self.cells.insert(i, cell)
+      }
+  }
+}
+
+///|
+fn RowCells::remove(self : RowCells, col : Int32) -> Unit {
+  if self.search(col) is (true, i) {
+    self.cols.remove(i) |> ignore
+    self.cells.remove(i) |> ignore
+  }
+}
+
+///|
+fn RowCells::length(self : RowCells) -> Int32 {
+  self.cols.length()
+}
+
+///|
+fn RowCells::is_empty(self : RowCells) -> Bool {
+  self.cols.is_empty()
+}
+
+///|
+fn RowCells::iter(self : RowCells) -> Iter[(Int32, Cell)] {
+  (0).until(self.cols.length()).map(i => (self.cols[i], self.cells[i]))
 }
 
 ///|
@@ -201,7 +280,7 @@ pub fn Sheet::set(
   let row = match self.rows.get(at.row) {
     Some(r) => r
     None => {
-      let r : RowData = { info: None, cells: @sorted_map.SortedMap([]), }
+      let r : RowData = { info: None, cells: RowCells::new(), }
       self.rows.set(at.row, r)
       r
     }
@@ -228,7 +307,7 @@ pub fn Sheet::remove(self : Sheet, at : CellRef) -> Unit {
 /// 行の、列の順のセル。
 pub fn Sheet::row_cells(self : Sheet, row : Int32) -> Array[(Int32, Cell)] {
   match self.rows.get(row) {
-    Some(r) => r.cells.to_array()
+    Some(r) => r.cells.iter().collect()
     None => []
   }
 }
@@ -259,8 +338,8 @@ pub fn Sheet::used_range(self : Sheet) -> Range? {
   let mut min_col = MAX_COLS
   let mut max_col = -1
   self.rows.each(fn(row, data) {
-    match (data.cells.first(), data.cells.last()) {
-      (Some((c0, _)), Some((c1, _))) => {
+    match (data.cells.cols.get(0), data.cells.cols.last()) {
+      (Some(c0), Some(c1)) => {
         if row < min_row {
           min_row = row
         }
@@ -314,7 +393,7 @@ pub fn Sheet::set_row_info(
     }
     None =>
       if info is Some(_) {
-        self.rows.set(row, { info, cells: @sorted_map.SortedMap([]), })
+        self.rows.set(row, { info, cells: RowCells::new(), })
       }
   }
   Ok(())
