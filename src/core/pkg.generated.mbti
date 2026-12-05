@@ -303,12 +303,42 @@ pub struct NumFmt {
 }
 pub fn NumFmt::format(Self, Value, locale? : Locale) -> Display
 pub fn NumFmt::parse(String) -> Result[Self, NumFmtError]
+pub fn NumFmt::summary(Self) -> NumFmtSummary
 pub fn NumFmt::temporal(Self) -> TemporalKind?
 
 #derive(Eq, @debug.Debug)
 pub(all) enum NumFmtError {
   Unsupported(String)
   Invalid(String)
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum NumFmtKind {
+  GeneralKind
+  NumberKind
+  DateKind
+  TextKind
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct NumFmtSummary {
+  kind : NumFmtKind
+  decimals : Int32
+  thousands : Bool
+  percent : Bool
+  scientific : Bool
+  currency : Bool
+  year : Bool
+  month_number : Bool
+  month_name : Bool
+  day : Bool
+  weekday : Bool
+  hour : Bool
+  minute : Bool
+  second : Bool
+  ampm : Bool
+  negative_red : Bool
+  negative_parens : Bool
 }
 
 #derive(Eq, @debug.Debug)

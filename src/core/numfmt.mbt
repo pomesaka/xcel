@@ -201,6 +201,8 @@ priv struct Section {
   color : Color?
   cond : SectionCondition?
   kind : SectionKind
+  /// 通貨の記号（`$`、`[$¥-411]` の ¥）を持つか。
+  currency : Bool
 }
 
 ///|
@@ -311,6 +313,7 @@ fn parse_bracket(
   color : Ref[Color?],
   cond : Ref[SectionCondition?],
   locale_code : Ref[String?],
+  currency : Ref[Bool],
 ) -> NumFmtError? {
   let lower = body.to_lower()
   if body.has_prefix("$") {
@@ -325,6 +328,7 @@ fn parse_bracket(
     }
     if sym.length() > 0 {
       tokens.push(Lit(sym))
+      currency.val = true
     }
     return None
   }
@@ -372,6 +376,7 @@ fn parse_section(chars : Array[Char]) -> Result[Section, NumFmtError] {
   let color : Ref[Color?] = { val: None, }
   let cond : Ref[SectionCondition?] = { val: None, }
   let locale_code : Ref[String?] = { val: None, }
+  let currency : Ref[Bool] = { val: false, }
   let n = chars.length()
   let lit = fn(s : String) { tokens.push(Lit(s)) }
   // 同じ文字（大文字小文字を問わない）が何個続くか。
@@ -433,7 +438,15 @@ fn parse_section(chars : Array[Char]) -> Result[Section, NumFmtError] {
           return Err(Invalid("閉じていない ["))
         }
         i = i + 1
-        match parse_bracket(buf.to_string(), tokens, color, cond, locale_code) {
+        match
+          parse_bracket(
+            buf.to_string(),
+            tokens,
+            color,
+            cond,
+            locale_code,
+            currency,
+          ) {
           Some(e) => return Err(e)
           None => ()
         }
@@ -532,7 +545,15 @@ fn parse_section(chars : Array[Char]) -> Result[Section, NumFmtError] {
         }
     }
   }
-  finish_section(tokens, color.val, cond.val, locale_code.val)
+  // `$` は引用符の中でも外でも通貨の記号として数える（CELL("format") の C の判定に使う）。
+  let has_dollar = tokens.iter().any(fn(t) { t is Lit(l) && l.contains("$") })
+  finish_section(
+    tokens,
+    color.val,
+    cond.val,
+    locale_code.val,
+    currency.val || has_dollar,
+  )
 }
 
 ///|
@@ -556,6 +577,7 @@ fn finish_section(
   color : Color?,
   cond : SectionCondition?,
   locale_code : String?,
+  currency : Bool,
 ) -> Result[Section, NumFmtError] {
   let is_date = tokens.iter().any(is_date_tok)
   if is_date {
@@ -657,7 +679,7 @@ fn finish_section(
         )
       _ => ()
     }
-    return Ok({ tokens: out, color, cond, kind: DateSection, })
+    return Ok({ tokens: out, color, cond, kind: DateSection, currency, })
   }
   // 数の節。`,` は、両側が桁の字句なら桁の区切り、桁の後で次に桁が来なければ 1,000 で割る。
   let out = tokens.copy()
@@ -690,7 +712,7 @@ fn finish_section(
   } else {
     TextSection
   }
-  Ok({ tokens: out, color, cond, kind, })
+  Ok({ tokens: out, color, cond, kind, currency, })
 }
 
 ///|
@@ -1289,4 +1311,96 @@ fn format_datetime(tokens : Array[Tok], x : Double, locale : Locale) -> String? 
 /// 文字列の [start, end) を、UTF-16 の位置で切り出す。
 fn slice(s : String, start : Int32, end : Int32) -> String {
   s[start:end].to_owned()
+}
+
+///|
+/// 表示の形式の 1 つめの節の種類。
+#derive(Eq, Debug)
+pub(all) enum NumFmtKind {
+  GeneralKind
+  NumberKind
+  DateKind
+  TextKind
+}
+
+///|
+/// 読んだ表示の形式の要約。CELL("format") のように、書式の種類だけを知りたい側が使う。
+/// 分数の書式は NumFmt::parse が Err(Unsupported("分数の書式")) を返すので、ここには来ない。
+#derive(Eq, Debug)
+pub(all) struct NumFmtSummary {
+  kind : NumFmtKind
+  /// 1 つめの節の、小数点より後（指数より前）の桁の字句の数。
+  decimals : Int32
+  thousands : Bool
+  percent : Bool
+  scientific : Bool
+  currency : Bool
+  year : Bool
+  /// m、mm の月。
+  month_number : Bool
+  /// mmm 以上の月の名前。
+  month_name : Bool
+  /// d、dd の日。ddd 以上の曜日は数えない。
+  day : Bool
+  weekday : Bool
+  hour : Bool
+  minute : Bool
+  second : Bool
+  ampm : Bool
+  /// 2 つめの節（負の数）が [Red] を持つか。
+  negative_red : Bool
+  /// 2 つめの節（負の数）が `(` を持つか。
+  negative_parens : Bool
+}
+
+///|
+pub fn NumFmt::summary(self : NumFmt) -> NumFmtSummary {
+  let first = self.sections[0]
+  let has = fn(p : (Tok) -> Bool) -> Bool { first.tokens.iter().any(p) }
+  let mut decimals = 0
+  let mut after_point = false
+  for t in first.tokens {
+    match t {
+      Point => after_point = true
+      Exp(_) => break
+      Digit(_) if after_point => decimals = decimals + 1
+      _ => ()
+    }
+  }
+  let (negative_red, negative_parens) = match self.sections.get(1) {
+    Some(sec) =>
+      (
+        sec.color == Some(Indexed(10)),
+        sec.tokens.iter().any(fn(t) { t is Lit(l) && l.contains("(") }),
+      )
+    None => (false, false)
+  }
+  {
+    kind: match first.kind {
+      GeneralSection => GeneralKind
+      NumberSection => NumberKind
+      DateSection => DateKind
+      TextSection => TextKind
+    },
+    decimals: if first.kind is NumberSection {
+      decimals
+    } else {
+      0
+    },
+    thousands: has(fn(t) { t is ThousandsSep }),
+    percent: has(fn(t) { t is Percent }),
+    scientific: has(fn(t) { t is Exp(_) }),
+    currency: first.currency,
+    year: has(fn(t) { t is Year(_) }),
+    month_number: has(fn(t) { t is Month(k) && k <= 2 }),
+    month_name: has(fn(t) { t is Month(k) && k >= 3 }),
+    day: has(fn(t) { t is Day(k) && k <= 2 }),
+    weekday: has(fn(t) { t is Day(k) && k >= 3 }),
+    hour: has(fn(t) { t is (Hour(_) | Elapsed(Hours, _)) }),
+    minute: has(fn(t) { t is (Minute(_) | Elapsed(Minutes, _)) }),
+    second: has(fn(t) { t is (Second(_) | Elapsed(Seconds, _)) }),
+    ampm: has(fn(t) { t is AmPm(_) }),
+    negative_red,
+    negative_parens,
+  }
 }

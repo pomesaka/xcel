@@ -240,3 +240,66 @@ test "条件と節の選び方" {
   let nf = @core.NumFmt::parse("0;-0;0;[Red]\"<\"@").unwrap()
   assert_eq(nf.format(Text("a")), { text: "<a", color: Some(Indexed(10)), })
 }
+
+///|
+/// 要約のうち、真になる項目の名前を並べる。表で比べやすくするため。
+fn summary_flags(s : @core.NumFmtSummary) -> Array[String] {
+  let out = []
+  let flags = [
+    ("thousands", s.thousands),
+    ("percent", s.percent),
+    ("scientific", s.scientific),
+    ("currency", s.currency),
+    ("year", s.year),
+    ("month_number", s.month_number),
+    ("month_name", s.month_name),
+    ("day", s.day),
+    ("weekday", s.weekday),
+    ("hour", s.hour),
+    ("minute", s.minute),
+    ("second", s.second),
+    ("ampm", s.ampm),
+    ("negative_red", s.negative_red),
+    ("negative_parens", s.negative_parens),
+  ]
+  for f in flags {
+    if f.1 {
+      out.push(f.0)
+    }
+  }
+  out
+}
+
+///|
+test "表示の形式の要約" {
+  let cases : Array[(String, @core.NumFmtKind, Int32, Array[String])] = [
+    ("General", GeneralKind, 0, []),
+    ("0", NumberKind, 0, []),
+    ("0.00", NumberKind, 2, []),
+    ("#,##0", NumberKind, 0, ["thousands"]),
+    ("0.0%", NumberKind, 1, ["percent"]),
+    ("0.00E+00", NumberKind, 2, ["scientific"]),
+    (
+      "\"$\"#,##0.00_);[Red]\\(\"$\"#,##0.00\\)",
+      NumberKind,
+      2,
+      ["thousands", "currency", "negative_red", "negative_parens"],
+    ),
+    ("[$¥-411]#,##0", NumberKind, 0, ["thousands", "currency"]),
+    ("#,##0;(#,##0)", NumberKind, 0, ["thousands", "negative_parens"]),
+    ("m/d/yyyy", DateKind, 0, ["year", "month_number", "day"]),
+    ("d-mmm", DateKind, 0, ["month_name", "day"]),
+    ("ddd", DateKind, 0, ["weekday"]),
+    ("h:mm:ss AM/PM", DateKind, 0, ["hour", "minute", "second", "ampm"]),
+    ("[h]:mm", DateKind, 0, ["hour", "minute"]),
+    ("@", TextKind, 0, []),
+  ]
+  for case in cases {
+    let (f, kind, decimals, flags) = case
+    let s = @core.NumFmt::parse(f).unwrap().summary()
+    assert_eq(
+      (f, s.kind, s.decimals, summary_flags(s)),
+      (f, kind, decimals, flags),
+    )
+  }
+}
