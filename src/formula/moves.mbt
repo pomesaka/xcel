@@ -122,10 +122,14 @@ pub fn Expr::move_range(
 /// 範囲の移動に合わせて式の綴りを書き換える関数の組（@core.Workbook::apply_move に渡す）。
 /// 参照の変わらない式は、元の綴りのまま返す（綴りを作り直すと、空白や `_xlfn.` が変わり、書き戻しで変えたセルになるため）。
 /// 読めない式は None。drow と dcol は、先に相対の参照を動かす行と列の数（条件付き書式と入力規則の式で、範囲の始まりが変わったとき）。
-pub fn move_rewrite(mv : @core.RangeMove) -> @core.MoveRewrite {
+/// read は綴りを読む関数（line_edit_rewrite と同じ）。
+pub fn move_rewrite(
+  mv : @core.RangeMove,
+  read~ : (String) -> Expr? = read_or_none,
+) -> @core.MoveRewrite {
   let make = (moving : Bool) => {
     fn(text : String, home : String, drow : Int32, dcol : Int32) -> String? {
-      let e = parse(text) catch { _ => return None }
+      guard read(text) is Some(e) else { return None }
       let rebased = drow != 0 || dcol != 0
       let base = if rebased { e.shift(drow, dcol) } else { e }
       let out_home = if moving { mv.to_sheet } else { home }

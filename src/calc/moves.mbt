@@ -35,7 +35,10 @@ pub fn Calc::move_range(
     dependents_in_range(self.index, r.0, r.1, add_reader)
     dependents_in_range(self.dynamic_index, r.0, r.1, add_reader)
   }
-  let done = self.book.apply_move(mv, @formula.move_rewrite(mv))
+  let done = self.book.apply_move(
+    mv,
+    @formula.move_rewrite(mv, read=self.reader()),
+  )
   let report = match done {
     Ok(r) => r
     Err(e) => return Err(Model(e))
