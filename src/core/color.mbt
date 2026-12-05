@@ -80,6 +80,44 @@ pub fn Color::to_hex(self : Color, ctx : ColorContext) -> String? {
 }
 
 ///|
+/// `#RRGGBB`。色の数の下 24 ビット。
+pub fn rgb_hex(c : UInt32) -> String {
+  hex6(c)
+}
+
+///|
+/// `AARRGGBB`（xlsx の `rgb` の属性の形）。
+pub fn argb_hex(c : UInt32) -> String {
+  let digits = "0123456789ABCDEF"
+  let buf = StringBuilder()
+  for shift in [28, 24, 20, 16, 12, 8, 4, 0] {
+    let d = ((c >> shift) & 0xF).reinterpret_as_int()
+    buf.write_char(digits.get_char(d).unwrap())
+  }
+  buf.to_string()
+}
+
+///|
+/// `AARRGGBB` か `RRGGBB`（大文字小文字を問わない）を数にする。6 桁ならアルファを FF とする。ほかの形は None。
+pub fn parse_argb_hex(s : StringView) -> UInt32? {
+  guard s.length() == 8 || s.length() == 6 else { return None }
+  let mut v : UInt32 = 0
+  for ch in s {
+    let d = match ch {
+      '0'..<='9' => ch.to_int() - '0'.to_int()
+      'a'..<='f' => ch.to_int() - 'a'.to_int() + 10
+      'A'..<='F' => ch.to_int() - 'A'.to_int() + 10
+      _ => return None
+    }
+    v = v * 16 + d.reinterpret_as_uint()
+  }
+  if s.length() == 6 {
+    v = v | 0xFF000000
+  }
+  Some(v)
+}
+
+///|
 fn hex6(c : UInt32) -> String {
   let digits = "0123456789ABCDEF"
   let buf = StringBuilder()

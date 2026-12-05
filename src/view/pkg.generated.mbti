@@ -44,6 +44,8 @@ pub fn fallback_text(@core.Value) -> String
 
 pub fn first_row_with_value(@core.Workbook, @core.Sheet, @core.Range) -> Int32?
 
+pub let format_cell_limit : Int32
+
 pub fn formula_text(@core.Formula) -> String
 
 pub fn general_align(@core.Value) -> Align
@@ -64,7 +66,13 @@ pub fn line_edit_route(String) -> ((Int32, Int32) -> @core.LineEdit)?
 
 pub fn locate_by_key(@core.Workbook, @core.Sheet, key~ : String, value~ : String, column~ : String, header? : HeaderRows) -> Result[@core.CellRef, String]
 
+pub fn parse_align(String) -> @core.HAlign?
+
 pub fn parse_entry(String, date_system? : @core.DateSystem) -> Entry
+
+pub fn parse_fill(String) -> @core.FillPatch?
+
+pub fn parse_format_body(@json.Json) -> Result[FormatBody, String]
 
 pub fn parse_input(String, date_system? : @core.DateSystem) -> Input
 
@@ -175,6 +183,13 @@ pub(all) enum FlatValue {
 pub fn FlatValue::key_text(Self) -> String
 
 #derive(Eq, @debug.Debug)
+pub(all) enum FormatBody {
+  Apply(sheet~ : String, range~ : @core.Range, patch~ : @core.FormatPatch, client~ : String, base~ : Int32?)
+  Restore(sheet~ : String, items~ : Array[StyleRestore], client~ : String, base~ : Int32?)
+}
+pub fn FormatBody::to_json(Self) -> @json.Json
+
+#derive(Eq, @debug.Debug)
 pub(all) struct HeaderRows {
   first : Int32
   last : Int32
@@ -244,6 +259,13 @@ pub(all) struct SetBody {
   base : Int32?
 }
 pub fn SetBody::to_json(Self) -> @json.Json
+
+#derive(Eq, @debug.Debug)
+pub(all) struct StyleRestore {
+  at : @core.CellRef
+  style : Int32
+  expect : Int32
+}
 
 #derive(Eq, @debug.Debug)
 pub(all) enum StyleWrite {

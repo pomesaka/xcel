@@ -51,6 +51,21 @@ test "parse_remote: set、changes、save の引数" {
       ["delete-cols", "b.xlsx", "--sheet", "S", "AB", "3"],
       "b.xlsx POST /api/cols/delete {\"sheet\":\"S\",\"at\":27,\"count\":3}",
     ),
+    (
+      ["format", "b.xlsx", "a1:b2", "--bold"],
+      "b.xlsx POST /api/format {\"sheet\":\"First\",\"range\":\"A1:B2\",\"bold\":true}",
+    ),
+    (
+      [
+        "format", "b.xlsx", "--sheet", "S", "C3", "--num-fmt", "0.00", "--no-bold",
+        "--fill", "#ff8800", "--align", "center",
+      ],
+      "b.xlsx POST /api/format {\"sheet\":\"S\",\"range\":\"C3\",\"num_fmt\":\"0.00\",\"bold\":false,\"fill\":\"#FF8800\",\"align\":\"center\"}",
+    ),
+    (
+      ["format", "b.xlsx", "B2:A1", "--fill", "none"],
+      "b.xlsx POST /api/format {\"sheet\":\"First\",\"range\":\"A1:B2\",\"fill\":\"none\"}",
+    ),
   ]
   for c in ok {
     let cmd = parse_remote(c.0).unwrap()
@@ -98,6 +113,13 @@ test "parse_remote: 引数の誤りを断る" {
     ["insert-cols", "b", "C1"],
     ["insert-cols", "b", "XFE"],
     ["delete-cols", "b", "A", "0"],
+    ["format", "b", "--bold"],
+    ["format", "b", "ZZZ", "--bold"],
+    ["format", "b", "A1", "--bold", "--no-bold"],
+    ["format", "b", "A1", "--fill"],
+    ["format", "b", "A1", "--fill", "red"],
+    ["format", "b", "A1", "--align", "middle"],
+    ["format", "b", "A1"],
   ]
   for args in bad {
     let r = Ok(parse_remote(args)) catch { e => Err(e) }

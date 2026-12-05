@@ -1145,7 +1145,7 @@ fn main {
     )
     listen_events(
       "/api/events?k=" + app.token,
-      FixedArray::from_array(["change", "rows", "comment"]),
+      FixedArray::from_array(["change", "rows", "comment", "format"]),
       fn(name, data) {
         if name == "comment" {
           match read_comment_reply(data) {
@@ -1158,6 +1158,10 @@ fn main {
         note_version(app, j)
         if name == "rows" {
           on_rows(app, j)
+          return
+        }
+        if name == "format" {
+          on_format(app, j)
           return
         }
         if !app.editing {
@@ -1266,4 +1270,20 @@ fn reload_version(app : App) -> Unit {
     app.version = num(field(j, "version")).to_int()
     app.date1904 = field(j, "date1904") is Some(True)
   })
+}
+
+///|
+/// 書式が変わった（event: format。自分の変更も、ほかの画面や CLI の変更も届く）。開いているシートなら塊を取り直す。
+/// 塗り、太字、揃え、表示の文字は塊の中にあり、値と式は変わらないので、ほかのシートと数式バーの中身は取り直さない。
+/// 表示の形式で日付の打ち方（数式バーの中身）が変わることがあるので、編集していなければ打つ先の中身は取り直す。
+fn on_format(app : App, j : Json) -> Unit {
+  match (app.sheet, field(j, "sheet")) {
+    (Some(sv), Some(String(sheet))) if sv.name == sheet => {
+      refetch_chunks(app)
+      if !app.editing {
+        load_input(app)
+      }
+    }
+    _ => ()
+  }
 }

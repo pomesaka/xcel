@@ -1,0 +1,224 @@
+///|
+test "POST /api/format: 範囲の書式を替え、版を 1 上げ、変わったセルを返す" {
+  let s = write_state()
+  let e = Edits::new()
+  // A1 は値、B1 は式、A2 と B2 は空
+  let (status, reply, changed) = handle_format(
+    s, e, "{\"sheet\":\"Zeta\",\"range\":\"A1:B2\",\"bold\":true}",
+  )
+  assert_eq(status, 200)
+  assert_true(changed)
+  assert_eq(e.version, 1)
+  assert_eq(get(reply, "range"), "A1:B2")
+  let st = s.book.styles
+  let bold = st.cell_formats.length() - 1
+  assert_true(st.fonts[st.cell_formats[bold].font_id].bold)
+  let formatted = ["A1", "B1", "A2", "B2"].map(a1 => {
+    let j : Json = {
+      "at": Json::string(a1),
+      "style_before": 0,
+      "style_after": Json::number(bold.to_double()),
+    }
+    j
+  })
+  assert_eq(get(reply, "formatted"), Json::array(formatted))
+  assert_eq(get(reply, "skipped"), [])
+  // 表示の形式は変えていないので、文字は返さない
+  assert_eq(get(reply, "cells"), [])
+  // 値と式は変わらない
+  assert_eq(entry_at(s, "Zeta", "A1"), Value(Number(1.0)))
+  assert_eq(entry_at(s, "Zeta", "B1"), Formula("A1+1"))
+  assert_eq(style_at(s, "B2"), Some(bold))
+  // 同じ要求をもう一度送ると、何も変わらず、版も上がらず、流さない
+  let (status, reply, changed) = handle_format(
+    s, e, "{\"sheet\":\"Zeta\",\"range\":\"A1:B2\",\"bold\":true}",
+  )
+  assert_eq((status, changed, e.version), (200, false, 1))
+  assert_eq(get(reply, "formatted"), [])
+}
+
+///|
+test "POST /api/format: 表示の形式を替えて表示の文字が変わったセルだけ、今の文字を返す" {
+  let s = write_state()
+  let e = Edits::new()
+  // 文字のセルは表示の形式で文字が変わらない
+  s.book
+  .sheet("Zeta")
+  .unwrap()
+  .set(@core.CellRef::parse("A2").unwrap(), @core.Cell::of_value(Text("x")))
+  |> ignore
+  let (status, reply, _) = handle_format(
+    s, e, "{\"sheet\":\"Zeta\",\"range\":\"A1:A2\",\"num_fmt\":\"0.00\"}",
+  )
+  assert_eq(status, 200)
+  assert_eq(get(reply, "cells"), [{ "at": "A1", "text": "1.00" }])
+}
+
+///|
+test "POST /api/format: 塗りを外して書式が 0 に戻った書式だけのセルは消える。色は小文字も受ける" {
+  let s = write_state()
+  let e = Edits::new()
+  assert_eq(
+    handle_format(
+      s, e, "{\"sheet\":\"Zeta\",\"range\":\"D4\",\"fill\":\"#ff8800\"}",
+    ).0,
+    200,
+  )
+  let st = s.book.styles
+  let filled = style_at(s, "D4").unwrap()
+  assert_eq(st.fills[st.cell_formats[filled].fill_id], Solid(Rgb(0xFFFF8800)))
+  assert_eq(
+    handle_format(
+      s, e, "{\"sheet\":\"Zeta\",\"range\":\"D4\",\"fill\":\"none\"}",
+    ).0,
+    200,
+  )
+  assert_eq(style_at(s, "D4"), None)
+}
+
+///|
+test "POST /api/format: 範囲は 65,536 セルまで" {
+  let s = write_state()
+  let e = Edits::new()
+  assert_eq(
+    handle_format(
+      s, e, "{\"sheet\":\"Zeta\",\"range\":\"A1:A65536\",\"align\":\"center\"}",
+    ).0,
+    200,
+  )
+  assert_eq(
+    handle_format(
+      s, e, "{\"sheet\":\"Zeta\",\"range\":\"A1:A65537\",\"align\":\"right\"}",
+    ).0,
+    400,
+  )
+}
+
+///|
+test "POST /api/format: 誤った要求は断り、何も変えない" {
+  // (本文, 状態の番号)
+  let cases : Array[(String, Int32)] = [
+    ("{", 400),
+    ("{\"sheet\":\"Zeta\",\"range\":\"A1\"}", 400),
+    ("{\"sheet\":\"Zeta\"}", 400),
+    ("{\"sheet\":\"Zeta\",\"range\":\"A1\",\"bold\":true,\"restore\":[]}", 400),
+    ("{\"sheet\":\"Zeta\",\"restore\":[],\"bold\":true}", 400),
+    ("{\"sheet\":\"Zeta\",\"range\":\"A1\",\"align\":\"middle\"}", 400),
+    ("{\"sheet\":\"Zeta\",\"range\":\"A1\",\"fill\":\"#FF880\"}", 400),
+    ("{\"sheet\":\"Zeta\",\"range\":\"A1\",\"fill\":\"FF8800\"}", 400),
+    ("{\"sheet\":\"Zeta\",\"range\":\"A1\",\"fill\":\"red\"}", 400),
+    ("{\"sheet\":\"Zeta\",\"range\":\"A1\",\"bold\":1}", 400),
+    ("{\"sheet\":\"Zeta\",\"range\":\"ZZZ\",\"bold\":true}", 400),
+    ("{\"sheet\":\"Zeta\",\"range\":\"A1\",\"num_fmt\":\"[Red\"}", 400),
+    ("{\"sheet\":\"Zeta\",\"range\":\"A1\",\"num_fmt\":\"\"}", 400),
+    (
+      "{\"sheet\":\"Zeta\",\"restore\":[{\"at\":\"A1\",\"style\":99,\"expect\":0}]}",
+      400,
+    ),
+    ("{\"sheet\":\"Zeta\",\"restore\":[{\"at\":\"A1\"}]}", 400),
+    (
+      "{\"sheet\":\"Zeta\",\"restore\":[{\"at\":\"A1\",\"style\":0,\"expect\":0},{\"at\":\"A1\",\"style\":0,\"expect\":0}]}",
+      400,
+    ),
+    ("{\"sheet\":\"Nope\",\"range\":\"A1\",\"bold\":true}", 404),
+  ]
+  for c in cases {
+    let s = write_state()
+    let e = Edits::new()
+    let n = s.book.styles.cell_formats.length()
+    let (status, _, changed) = handle_format(s, e, c.0)
+    assert_eq((status, changed, e.version), (c.1, false, 0), msg=c.0)
+    assert_eq(s.book.styles.cell_formats.length(), n, msg=c.0)
+    assert_eq(style_at(s, "A1"), Some(0), msg=c.0)
+  }
+}
+
+///|
+test "POST /api/format: styles.xml の無いブックは 409 で断る" {
+  let (s, _) = file_state("<row r=\"1\"><c r=\"A1\"><v>1</v></c></row>")
+  let e = Edits::new()
+  let (status, _, changed) = handle_format(
+    s, e, "{\"sheet\":\"S\",\"range\":\"A1\",\"bold\":true}",
+  )
+  assert_eq((status, changed, e.version), (409, false, 0))
+}
+
+///|
+test "POST /api/format: restore は、今の番号が expect のセルだけを戻す" {
+  let s = write_state()
+  let e = Edits::new()
+  let (_, reply, _) = handle_format(
+    s, e, "{\"sheet\":\"Zeta\",\"range\":\"A1:B1\",\"bold\":true}",
+  )
+  let restore = match get(reply, "formatted") {
+    Array(list) =>
+      list.map(f => {
+        let j : Json = {
+          "at": get(f, "at"),
+          "style": get(f, "style_before"),
+          "expect": get(f, "style_after"),
+        }
+        j
+      })
+    _ => abort("formatted が配列でない")
+  }
+  let body = Json::object({
+    "sheet": Json::string("Zeta"),
+    "restore": Json::array(restore),
+  }).stringify()
+  // 間に B1 の書式が替わった
+  assert_eq(
+    handle_format(
+      s, e, "{\"sheet\":\"Zeta\",\"range\":\"B1\",\"align\":\"right\"}",
+    ).0,
+    200,
+  )
+  let b1 = style_at(s, "B1").unwrap()
+  let (status, reply, changed) = handle_format(s, e, body)
+  assert_eq((status, changed, e.version), (200, true, 3))
+  assert_eq(style_at(s, "A1"), Some(0))
+  assert_eq(style_at(s, "B1"), Some(b1))
+  assert_eq(get(reply, "skipped"), [
+    { "at": "B1", "why": "changed", "now": Json::number(b1.to_double()) },
+  ])
+  // 全部 skipped なら版は上がらない
+  let (status, _, changed) = handle_format(s, e, body)
+  assert_eq((status, changed, e.version), (200, false, 3))
+}
+
+///|
+test "POST /api/format の後に保存でき、開き直すと同じ書式に読める" {
+  let styles = "<fonts count=\"1\"><font><sz val=\"11\"/></font></fonts>" +
+    "<fills count=\"2\"><fill><patternFill patternType=\"none\"/></fill><fill><patternFill patternType=\"gray125\"/></fill></fills>" +
+    "<borders count=\"1\"><border/></borders>" +
+    "<cellXfs count=\"1\"><xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\" xfId=\"0\"/></cellXfs>"
+  let bytes = @testbook.build(
+    @testbook.with_part(
+      @testbook.minimal_parts(styles~),
+      "xl/worksheets/sheet1.xml",
+      Some(@testbook.sheet_xml("<row r=\"1\"><c r=\"A1\"><v>1.5</v></c></row>")),
+    ),
+  )
+  let book = @xlsx.Book::open(bytes) catch { e => abort("\{e}") }
+  let s = State::new("b.xlsx", File(path="/w/b.xlsx", book~), 46024.0)
+  let e = Edits::new()
+  let (status, _, _) = handle_format(
+    s, e, "{\"sheet\":\"S\",\"range\":\"A1:B1\",\"num_fmt\":\"0.000\",\"bold\":true,\"fill\":\"#00FF00\",\"align\":\"center\"}",
+  )
+  assert_eq(status, 200)
+  let reopened = @xlsx.Book::open(saved_bytes(s)) catch { e => abort("\{e}") }
+  let wb = reopened.workbook
+  let sheet = wb.sheet("S").unwrap()
+  for a1 in ["A1", "B1"] {
+    let style = sheet.get(@core.CellRef::parse(a1).unwrap()).unwrap().style
+    let f = wb.styles.cell_formats[style]
+    assert_eq(wb.styles.num_fmt_code(f.num_fmt_id), Some("0.000"), msg=a1)
+    assert_true(wb.styles.fonts[f.font_id].bold, msg=a1)
+    assert_eq(wb.styles.fills[f.fill_id], Solid(Rgb(0xFF00FF00)), msg=a1)
+    assert_eq(f.horizontal, Center, msg=a1)
+  }
+  assert_eq(
+    sheet.get(@core.CellRef::parse("A1").unwrap()).map(c => c.value),
+    Some(Number(1.5)),
+  )
+}

@@ -1,4 +1,17 @@
 ///|
+/// 書き手が付けた読んだ版（base）を確かめ、断るなら理由。今の版より新しい base は 400、
+/// 読んだ後に行か列の挿入か削除があった base は 409（stale_base）。base が無ければ確かめない。
+fn check_base(edits : Edits, base : Int32?) -> Refused? {
+  if base is Some(b) && b > edits.version {
+    return Some({
+      status: 400,
+      message: "base（\{b}）が今の版（\{edits.version}）より新しい。読み直してから書く",
+    })
+  }
+  stale_base(edits, base)
+}
+
+///|
 /// 読んだ版（base）の後に行か列の挿入か削除があったら、断る理由。base が無ければ確かめない。
 /// 409 にするのは、書き手が読み直せば通るため（版が新しすぎる 400 とは違う）。
 /// WHY ブック全体の版で比べる: ほかのシートの式も、行を動かしたシートを指せば綴りが変わる。
@@ -72,13 +85,7 @@ fn apply_rows(
   comments : @comment.Comments,
   req : @view.RowsBody,
 ) -> Result[Json, Refused] {
-  if req.base is Some(b) && b > edits.version {
-    return Err({
-      status: 400,
-      message: "base（\{b}）が今の版（\{edits.version}）より新しい。読み直してから書く",
-    })
-  }
-  if stale_base(edits, req.base) is Some(r) {
+  if check_base(edits, req.base) is Some(r) {
     return Err(r)
   }
   guard state.book.sheet(req.sheet) is Some(sheet) else {

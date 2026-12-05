@@ -1,11 +1,13 @@
 ///|
-/// 動いている xcel-serve を通すコマンド（set、insert-rows、delete-rows、insert-cols、delete-cols、changes、save、comments、reply、resolve）。
+/// 動いている xcel-serve を通すコマンド（set、format、insert-rows、delete-rows、insert-cols、delete-cols、changes、save、comments、reply、resolve）。
 /// 書き込みはサーバーの 1 点を通すので、CLI はファイルを直に書かない。サーバーが無ければ断る。
 priv enum RemoteOp {
   /// input は打ったままの文字。ブックの日付の基準が分かってから @view.parse_entry で読む
   Set(sheet~ : String?, target~ : SetTarget, input~ : String)
   /// 行か列の挿入と削除。送る先の口は @view.line_edit_path が編集から決める
   Lines(sheet~ : String?, edit~ : @core.LineEdit)
+  /// 範囲の書式を変える
+  Format(sheet~ : String?, range~ : @core.Range, patch~ : @core.FormatPatch)
   Changes(clear~ : Bool)
   Save
   Comments
@@ -97,6 +99,57 @@ fn parse_remote(args : Array[String]) -> RemoteCommand? raise UsageError {
         Delete(axis~, at~, count~)
       }
       Some({ path, op: Lines(sheet=flags.get("sheet"), edit~), })
+    }
+    "format" => {
+      let (pos, flags) = parse_flags(
+        rest,
+        ["sheet", "num-fmt", "fill", "align"],
+        switches=["bold", "no-bold"],
+      )
+      guard pos is [path, r] else { raise bad() }
+      // 番地は Excel と同じく小文字でも受ける
+      guard @core.Range::parse(r.to_upper()) is Some(range) else {
+        raise UsageError("not a range: " + r)
+      }
+      let bold = match (flags.has("bold"), flags.has("no-bold")) {
+        (true, true) =>
+          raise UsageError("--bold と --no-bold は一緒に使えない")
+        (true, false) => Some(true)
+        (false, true) => Some(false)
+        (false, false) => None
+      }
+      let fill = match flags.get("fill") {
+        Some(f) =>
+          match @view.parse_fill(f) {
+            Some(x) => Some(x)
+            None => raise UsageError("bad --fill \{f}: #RRGGBB or none")
+          }
+        None => None
+      }
+      let horizontal = match flags.get("align") {
+        Some(a) =>
+          match @view.parse_align(a) {
+            Some(x) => Some(x)
+            None =>
+              raise UsageError(
+                "bad --align \{a}: general, left, center or right",
+              )
+          }
+        None => None
+      }
+      let patch : @core.FormatPatch = {
+        num_fmt: flags.get("num-fmt"),
+        bold,
+        fill,
+        horizontal,
+      }
+      guard patch !=
+        { num_fmt: None, bold: None, fill: None, horizontal: None, } else {
+        raise UsageError(
+          "--num-fmt、--bold、--no-bold、--fill、--align のどれかを渡す",
+        )
+      }
+      Some({ path, op: Format(sheet=flags.get("sheet"), range~, patch~), })
     }
     "changes" => {
       let (pos, flags) = parse_flags(rest, [], switches=["clear"])
@@ -255,6 +308,20 @@ fn remote_request(
         base: None,
       }
       Ok((POST, "/api/set", Some(body.to_json())))
+    }
+    Format(sheet~, range~, patch~) => {
+      let name = match sheet_name(sheet) {
+        Ok(n) => n
+        Err(m) => return Err(m)
+      }
+      let body : @view.FormatBody = Apply(
+        sheet=name,
+        range~,
+        patch~,
+        client="",
+        base=None,
+      )
+      Ok((POST, "/api/format", Some(body.to_json())))
     }
     Changes(clear=false) => Ok((GET, "/api/changes", None))
     Changes(clear=true) => Ok((POST, "/api/changes/clear", None))

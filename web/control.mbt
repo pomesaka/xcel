@@ -362,16 +362,29 @@ fn write_entry(
 }
 
 ///|
-/// POST /api/set を送り、書けた分を on_step に渡す。失敗したら on_fail を呼ぶ。失敗と、書かなかったセルは帯に出す。
-/// 送っている間は writing が正で、その間の元に戻すとやり直すは受けない（返事の前に戻すと、1 つ前の書き込みを戻すため）。
+/// POST /api/set を送る。send_step の書き込みの口。
 fn send_set(
   app : App,
   body : Json,
   on_step : (Step) -> Unit,
   on_fail : () -> Unit,
 ) -> Unit {
+  send_step(app, "/api/set", body, on_step, on_fail)
+}
+
+///|
+/// 書き込みか書式の口（path）へ送り、変えた分を 1 歩にして on_step に渡す。失敗したら on_fail を呼ぶ。
+/// 失敗と、ほかで変わって変えなかったセルは帯に出す。
+/// 送っている間は writing が正で、その間の元に戻すとやり直すは受けない（返事の前に戻すと、1 つ前の 1 歩を戻すため）。
+fn send_step(
+  app : App,
+  path : String,
+  body : Json,
+  on_step : (Step) -> Unit,
+  on_fail : () -> Unit,
+) -> Unit {
   app.writing += 1
-  post_json("/api/set", app.token, body.stringify(), fn(status, text) {
+  post_json(path, app.token, body.stringify(), fn(status, text) {
     app.writing -= 1
     // 待たせていた元に戻すとやり直すを、この返事を列に積んだ後で 1 つずつ流す
     defer (if app.writing == 0 && !app.queued_reverts.is_empty() {
@@ -379,22 +392,27 @@ fn send_set(
     })
     let reply = @json.parse(text) catch { _ => Json::null() }
     if status != 200 {
-      app.edit_error = "書けなかった（\{status}）: " +
-        str(field(reply, "error")).unwrap_or(text) +
+      let why = str(field(reply, "error")).unwrap_or(text)
+      app.edit_error = if path == "/api/format" {
+        "書式を変えられなかった（\{status}）: " + why
+      } else {
+        "書けなかった（\{status}）: " +
+        why +
         "。F2 で打った文字から直して、Enter で打ち直す"
+      }
       show_errors(app)
       on_fail()
       return
     }
     note_version(app, reply)
-    if step_of_reply(reply) is Some(step) {
+    if step_of_reply(path, reply) is Some(step) {
       on_step(step)
     }
     let skipped = skipped_cells(reply)
     app.edit_error = if skipped.is_empty() {
       ""
     } else {
-      "ほかで変わったので、書かなかったセル: " +
+      "ほかで変わったので、変えなかったセル: " +
       skipped.join("、")
     }
     show_errors(app)
@@ -423,8 +441,9 @@ fn revert(app : App, undo : Bool) -> Unit {
   }
   let list = if undo { app.history.undo } else { app.history.redo }
   guard list.pop() is Some(step) else { return }
-  send_set(
+  send_step(
     app,
+    step.path(),
     revert_request(step, app.client),
     fn(back) {
       if undo {
@@ -487,6 +506,10 @@ fn on_key(
     }
     Redo => {
       revert(app, false)
+      true
+    }
+    Bold => {
+      format_selection(app, ToggleBold)
       true
     }
     FocusBand => {

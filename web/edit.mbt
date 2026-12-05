@@ -22,6 +22,8 @@ priv enum KeyAction {
   Clear
   Undo
   Redo
+  /// 選んだ範囲の太字を切り替える（⌘B）。
+  Bold
   /// 上の帯（シートのタブ）へ focus を移す（Excel の F6）。格子の中では Tab がセルを動かすので、キーだけで帯へ出る道。
   FocusBand
   /// 何もしない（ブラウザの既定の動きに任せる。文字を打てば編集が始まる）。
@@ -50,6 +52,7 @@ fn key_action(
     return match key {
       "z" | "Z" => if shift { Redo } else { Undo }
       "y" | "Y" => Redo
+      "b" | "B" if !shift => Bold
       _ => Pass
     }
   }
@@ -217,28 +220,93 @@ fn scroll_to_show(
 }
 
 ///|
-/// 書き込み 1 回の分。書いたセルごとに、書く前と書いた後の中身。
-priv struct Step {
-  sheet : String
-  written : Array[@view.Written]
+/// 書式を変えた 1 つのセル。before と after は書式の番号（POST /api/format の返事の style_before と style_after）。
+#derive(Eq, Debug)
+priv struct Restyled {
+  at : @core.CellRef
+  before : Int32
+  after : Int32
 }
 
 ///|
-/// POST /api/set の返事の written から作る。1 つも書いていなければ None。
-fn step_of_reply(reply : Json) -> Step? {
-  let (sheet, written) = @view.written_of_reply(reply)
-  if written.is_empty() {
-    None
-  } else {
-    Some({ sheet, written, })
+/// 元に戻すの 1 歩。書き込みか書式の変更の 1 回の分で、どちらも変えたセルごとの前と後を持つ。
+/// 戻すときは、その種類の口へ、後の中身を期待（expect）として付けて前の中身を送る。ほかで変わったセルはサーバーが戻さない。
+priv enum Step {
+  /// 値と式の書き込み（POST /api/set の返事の written）。
+  Write(sheet~ : String, written~ : Array[@view.Written])
+  /// 書式の変更（POST /api/format の返事の formatted）。
+  Format(sheet~ : String, restyled~ : Array[Restyled])
+}
+
+///|
+fn Step::sheet(self : Step) -> String {
+  match self {
+    Write(sheet~, ..) | Format(sheet~, ..) => sheet
   }
 }
 
 ///|
-/// step を書く前に戻す要求の本文（@view.revert_body）。ほかで変わったセルはサーバーが書かずに skipped で返す。
+/// この 1 歩を送る口。
+fn Step::path(self : Step) -> String {
+  match self {
+    Write(..) => "/api/set"
+    Format(..) => "/api/format"
+  }
+}
+
+///|
+/// 返事から 1 歩を作る。path は送った口。1 つも変えていなければ None。
+fn step_of_reply(path : String, reply : Json) -> Step? {
+  if path == "/api/format" {
+    return format_step_of_reply(reply)
+  }
+  let (sheet, written) = @view.written_of_reply(reply)
+  if written.is_empty() {
+    None
+  } else {
+    Some(Write(sheet~, written~))
+  }
+}
+
+///|
+/// POST /api/format の返事の formatted から作る。読めない項目は飛ばさずに None（半端な 1 歩を積まない）。
+fn format_step_of_reply(reply : Json) -> Step? {
+  guard field(reply, "sheet") is Some(String(sheet)) &&
+    field(reply, "formatted") is Some(Array(list)) else {
+    return None
+  }
+  let restyled = []
+  for f in list {
+    guard field(f, "at") is Some(String(a)) &&
+      @core.CellRef::parse(a) is Some(at) &&
+      field(f, "style_before") is Some(Number(b, ..)) &&
+      field(f, "style_after") is Some(Number(af, ..)) else {
+      return None
+    }
+    restyled.push({ at, before: b.to_int(), after: af.to_int(), })
+  }
+  if restyled.is_empty() {
+    None
+  } else {
+    Some(Format(sheet~, restyled~))
+  }
+}
+
+///|
+/// step を前に戻す要求の本文。書き込みは @view.revert_body、書式は restore。ほかで変わったセルはサーバーが戻さずに skipped で返す。
 /// 元に戻した返事の step を渡すと、やり直しになる。
 fn revert_request(step : Step, client : String) -> Json {
-  @view.revert_body(step.sheet, step.written, client).to_json()
+  match step {
+    Write(sheet~, written~) =>
+      @view.revert_body(sheet, written, client).to_json()
+    Format(sheet~, restyled~) =>
+      @view.FormatBody::Restore(
+        sheet~,
+        items=restyled.map(r => { at: r.at, style: r.before, expect: r.after, }),
+        client~,
+        base=None,
+      ).to_json()
+  }
 }
 
 ///|
@@ -328,7 +396,7 @@ fn range_address(merges : Array[Merge], m : Merge) -> String {
 ///|
 /// シート sheet の行か列の編集に合わせて、履歴をずらす。サーバーが編集でしたのと同じことを、戻す中身にもする。
 /// - 書いた式の参照は、どのシートの 1 歩でも @formula.line_edit_rewrite で書き換える（ほかのシートの式も、編集したシートを指していればずれる）
-/// - 編集したシートの 1 歩は、書いたセルの番地をずらす。消えた行か列のセルを書いた 1 歩は、戻す先が無いので捨てる
+/// - 編集したシートの 1 歩は、書いたセル（書式の 1 歩なら書式を変えたセル）の番地をずらす。消えた行か列のセルを含む 1 歩は、戻す先が無いので捨てる
 ///   （1 歩の一部だけを戻すと、まとめて書いたものが半端に戻る）
 fn History::shift_lines(
   self : History,
@@ -347,26 +415,43 @@ fn History::shift_lines(
       Value(_) => e
     }
   }
+  // 編集したシートのセルの番地をずらす。消えた行か列なら None
+  let move = fn(home : String, at : @core.CellRef) -> @core.CellRef? {
+    if home == sheet {
+      shift_cell(edit, at)
+    } else {
+      Some(at)
+    }
+  }
   let shift = fn(list : Array[Step]) -> Array[Step] {
     let out = []
     for step in list {
-      let written = []
-      for w in step.written {
-        let at = if step.sheet == sheet {
-          guard shift_cell(edit, w.at) is Some(at) else { break }
-          at
-        } else {
-          w.at
+      match step {
+        Write(sheet=home, written~) => {
+          let moved = []
+          for w in written {
+            guard move(home, w.at) is Some(at) else { break }
+            moved.push({
+              ..w,
+              at,
+              before: entry(home, w.before),
+              after: entry(home, w.after),
+            })
+          }
+          if moved.length() == written.length() {
+            out.push(Write(sheet=home, written=moved))
+          }
         }
-        written.push({
-          ..w,
-          at,
-          before: entry(step.sheet, w.before),
-          after: entry(step.sheet, w.after),
-        })
-      }
-      if written.length() == step.written.length() {
-        out.push({ ..step, written, })
+        Format(sheet=home, restyled~) => {
+          let moved = []
+          for r in restyled {
+            guard move(home, r.at) is Some(at) else { break }
+            moved.push({ ..r, at, })
+          }
+          if moved.length() == restyled.length() {
+            out.push(Format(sheet=home, restyled=moved))
+          }
+        }
       }
     }
     out

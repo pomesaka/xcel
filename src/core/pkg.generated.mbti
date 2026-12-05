@@ -16,6 +16,8 @@ pub const MAX_ROWS : Int32 = 1048576
 
 pub fn add_months(Int32, Int32) -> Int32?
 
+pub fn argb_hex(UInt32) -> String
+
 pub fn builtin_numfmt(Int32, locale? : Locale) -> String?
 
 pub fn cell_after(ArrayView[LineEdit], CellRef) -> CellRef?
@@ -44,6 +46,8 @@ pub fn is_valid_sheet_name(String) -> Bool
 
 pub fn letters_to_col(StringView) -> Int32?
 
+pub fn parse_argb_hex(StringView) -> UInt32?
+
 pub fn parse_list_literal(String) -> Array[String]?
 
 pub fn range_after(ArrayView[LineEdit], Range) -> Range?
@@ -51,6 +55,8 @@ pub fn range_after(ArrayView[LineEdit], Range) -> Range?
 pub fn range_before(ArrayView[LineEdit], Range) -> (Range, Bool)
 
 pub fn rewrite_defined_names(Array[DefinedName], Array[String], (String, String, Int32, Int32) -> String?) -> Result[Array[DefinedName], ModelError]
+
+pub fn rgb_hex(UInt32) -> String
 
 pub fn serial_to_date(Int32) -> Date?
 
@@ -332,12 +338,27 @@ pub(all) enum Fill {
 }
 
 #derive(Eq, @debug.Debug)
+pub(all) enum FillPatch {
+  ClearFill
+  SolidFill(Color)
+}
+pub fn FillPatch::to_fill(Self) -> Fill
+
+#derive(Eq, @debug.Debug)
 pub(all) struct Font {
   bold : Bool
   italic : Bool
   color : Color?
 }
 pub fn Font::default() -> Self
+
+#derive(Eq, @debug.Debug)
+pub(all) struct FormatPatch {
+  num_fmt : String?
+  bold : Bool?
+  fill : FillPatch?
+  horizontal : HAlign?
+}
 
 #derive(Eq, @debug.Debug)
 pub(all) struct Formula {
@@ -539,6 +560,7 @@ pub fn Sheet::set_default_row_height(Self, Double) -> Unit
 pub fn Sheet::set_freeze(Self, Freeze?) -> Result[Unit, ModelError]
 pub fn Sheet::set_kind(Self, SheetKind) -> Unit
 pub fn Sheet::set_row_info(Self, Int32, RowInfo?) -> Result[Unit, ModelError]
+pub fn Sheet::set_style(Self, CellRef, Int32) -> Result[Unit, ModelError]
 pub fn Sheet::set_visibility(Self, SheetVisibility) -> Unit
 pub fn Sheet::used_range(Self) -> Range?
 pub fn Sheet::validation_at(Self, CellRef) -> DataValidation?
@@ -572,6 +594,8 @@ pub struct StyleTable {
 pub fn StyleTable::colors(Self) -> ColorContext
 pub fn StyleTable::custom_num_fmts(Self) -> Array[(Int32, String)]
 pub fn StyleTable::derived_from(Self, Int32) -> Int32?
+pub fn StyleTable::font_derived_from(Self, Int32) -> Int32?
+pub fn StyleTable::in_table(Self, Int32) -> Int32
 pub fn StyleTable::locale(Self) -> Locale
 pub fn StyleTable::new() -> Self
 pub fn StyleTable::num_fmt_code(Self, Int32) -> String?
@@ -579,6 +603,7 @@ pub fn StyleTable::num_fmt_of(Self, Int32) -> Result[NumFmt, NumFmtError]
 pub fn StyleTable::set_colors(Self, ColorContext) -> Unit
 pub fn StyleTable::set_locale(Self, Locale) -> Unit
 pub fn StyleTable::set_num_fmt(Self, Int32, String) -> Unit
+pub fn StyleTable::with_format(Self, Int32, FormatPatch) -> Result[Int32, NumFmtError]
 pub fn StyleTable::with_num_fmt(Self, Int32, Int32) -> Int32
 
 #derive(Eq, @debug.Debug)

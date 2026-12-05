@@ -217,23 +217,10 @@ fn read_color(part : String, c : @xml.Element) -> @core.Color raise XlsxError {
 ///|
 /// `FFRRGGBB`（ARGB）か `RRGGBB` を数にする。6 桁ならアルファを FF とする。
 fn parse_argb(part : String, rgb : String) -> UInt32 raise XlsxError {
-  guard rgb.length() == 8 || rgb.length() == 6 else {
-    raise fail(part, "color \"\{rgb}\" is not ARGB")
+  match @core.parse_argb_hex(rgb) {
+    Some(v) => v
+    None => raise fail(part, "color \"\{rgb}\" is not ARGB")
   }
-  let mut v : UInt32 = 0
-  for ch in rgb {
-    let d = match ch {
-      '0'..<='9' => ch.to_int() - '0'.to_int()
-      'a'..<='f' => ch.to_int() - 'a'.to_int() + 10
-      'A'..<='F' => ch.to_int() - 'A'.to_int() + 10
-      _ => raise fail(part, "color \"\{rgb}\" is not hex")
-    }
-    v = v * 16 + d.reinterpret_as_uint()
-  }
-  if rgb.length() == 6 {
-    v = v | 0xFF000000
-  }
-  v
 }
 
 ///|
