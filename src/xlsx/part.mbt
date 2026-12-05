@@ -8,18 +8,29 @@ fn fail(part : String, message : String) -> XlsxError {
 
 ///|
 /// zip の部品の名前は先頭の `/` を付けずに持つ。
-fn part_bytes(archive : @zip.Archive, name : String) -> BytesView? {
-  archive.get(name)
+fn[P : PartSource] part_bytes(
+  archive : P,
+  name : String,
+) -> BytesView? raise XlsxError {
+  archive.part(name)
 }
 
 ///|
-fn parse_part(
-  archive : @zip.Archive,
+fn[P : PartSource] parse_part(
+  archive : P,
   name : String,
 ) -> @xml.Element raise XlsxError {
   guard part_bytes(archive, name) is Some(bytes) else {
     raise fail(name, "part not found")
   }
+  parse_bytes(name, bytes)
+}
+
+///|
+fn parse_bytes(
+  name : String,
+  bytes : BytesView,
+) -> @xml.Element raise XlsxError {
   let doc = @xml.parse_bytes(bytes) catch { e => raise fail(name, "\{e}") }
   doc.root()
 }
@@ -130,13 +141,13 @@ priv struct Rel {
 
 ///|
 /// 部品の関係を読む。関係の部品が無ければ空。
-fn read_rels(
-  archive : @zip.Archive,
+fn[P : PartSource] read_rels(
+  archive : P,
   part : String,
 ) -> Array[Rel] raise XlsxError {
   let name = rels_name(part)
-  guard part_bytes(archive, name) is Some(_) else { return [] }
-  let root = parse_part(archive, name)
+  guard part_bytes(archive, name) is Some(bytes) else { return [] }
+  let root = parse_bytes(name, bytes)
   let base = match part.rev_split_once("/") {
     Some((dir, _)) => dir.to_owned()
     None => ""

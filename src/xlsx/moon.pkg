@@ -1,5 +1,6 @@
 import {
   "moonbitlang/core/archive/zip",
+  "moonbitlang/core/cmp",
   "moonbitlang/core/encoding/utf8",
   "moonbitlang/core/string",
   "pomesaka/xcel/src/core",

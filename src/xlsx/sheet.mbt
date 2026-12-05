@@ -53,8 +53,8 @@ priv struct RawFormula {
 ///|
 /// シートの部品を読む。sheetData は引き出し型で読み、ほかの子（cols、mergeCells など）は木にして読む。
 /// 10MB ほどのシートで、セルごとに木を作らないため。
-fn read_sheet(
-  archive : @zip.Archive,
+fn[P : PartSource] read_sheet(
+  archive : P,
   part : String,
   sheet : @core.Sheet,
   strings : Array[String],
@@ -146,27 +146,11 @@ fn read_sheet(
                     close: None,
                     end: r.event_end(),
                   },
-                  cells: [],
                 })
               }
             } else if name == "c" {
-              let at = match attr_view(tag, "r") {
-                Some(v) =>
-                  match @core.CellRef::parse(v) {
-                    Some(a) => a
-                    None => raise fail(part, "bad cell reference \{v}")
-                  }
-                None => { row, col: col + 1, }
-              }
+              let at = cell_ref(part, tag, row, col)
               col = at.col
-              if layout is Some(l) {
-                l.open_cell(
-                  at,
-                  r.event_start(),
-                  r.event_end(),
-                  raw_attr(tag, "r") is Some(_),
-                )
-              }
               let c : CellState = {
                 at,
                 style: match attr_view(tag, "s") {
@@ -188,10 +172,6 @@ fn read_sheet(
             }
         }
         if cell is Some(c) && name == "f" {
-          // 位置を取るのは <c> の直下の <f> だけ（開いた <f> は path に入っている）
-          if layout is Some(l) && (c.path is [] || c.path is ["f"]) {
-            l.open_formula(r.event_start(), r.event_end())
-          }
           c.formula = Some({
             kind: match raw_attr(tag, "t") {
               None | Some("normal") => Normal
@@ -217,15 +197,9 @@ fn read_sheet(
         match cell {
           Some(c) =>
             if local_name(name) == "c" && c.path.is_empty() {
-              if layout is Some(l) {
-                l.close_cell(r.event_end())
-              }
               finish_cell(part, sheet, c, strings, shared, date_system, blanks)
               cell = None
             } else {
-              if c.path is ["f"] && layout is Some(l) {
-                l.close_formula(r.event_end())
-              }
               c.path.pop() |> ignore
             }
           None =>
@@ -302,6 +276,25 @@ fn parent_depth(tag : @xml.RawTag, depth : Int32) -> Int32 {
     depth
   } else {
     depth - 1
+  }
+}
+
+///|
+/// `<c>` の番地。r が無ければ、同じ行の直前のセルの次の列（prev_col は行の始めで -1）。
+/// 読むとき（read_sheet）と書き戻すとき（SheetLayout::row_cells）で同じ数え方にするため、ここだけで決める。
+fn cell_ref(
+  part : String,
+  tag : @xml.RawTag,
+  row : Int32,
+  prev_col : Int32,
+) -> @core.CellRef raise XlsxError {
+  match attr_view(tag, "r") {
+    Some(v) =>
+      match @core.CellRef::parse(v) {
+        Some(a) => a
+        None => raise fail(part, "bad cell reference \{v}")
+      }
+    None => { row, col: prev_col + 1, }
   }
 }
 
