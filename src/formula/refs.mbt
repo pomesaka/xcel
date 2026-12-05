@@ -13,7 +13,7 @@ pub(all) struct RefUse {
 /// OFFSET は Excel では揮発性だが、ここでは入れない。参照の先は引数の値だけで決まるので、
 /// 評価で決まった範囲を依存として覚えれば足りる（has_dynamic_refs と Env の dynamic_ref）。
 let volatile_functions : Array[String] = [
-  "INDIRECT", "TODAY", "NOW", "RAND", "RANDBETWEEN", "CELL", "INFO",
+  "INDIRECT", "TODAY", "NOW", "RAND", "RANDBETWEEN", "RANDARRAY", "CELL", "INFO",
 ]
 
 ///|

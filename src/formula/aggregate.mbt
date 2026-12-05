@@ -1,0 +1,201 @@
+///|
+/// 集計を番号で選ぶ関数（SUBTOTAL、AGGREGATE）。
+/// 根拠: SUBTOTAL の文書（https://support.microsoft.com/en-us/office/subtotal-function-7b027003-f060-4ade-9040-e478765b9939、
+/// 2026-12-06 に読んだ）。AGGREGATE の文書は 2026-12-06 に取れなかった（support.microsoft.com が 403 を返した）。
+/// FIXME: 範囲の中の SUBTOTAL と AGGREGATE の式のセルを除くこと、手で隠した行を除くこと（SUBTOTAL の 101〜111、
+/// AGGREGATE の options）、フィルターで隠れた行を除くことをしていない。Env がセルの式と行の非表示を渡さないため。
+/// 行の非表示は core の RowInfo.hidden にあるので、Env に足せば除ける（calc が Env を組む所を直す）。
+
+///|
+/// aggregate.mbt の関数を呼ぶ。名前が無ければ None。
+fn dispatch_aggregate(
+  name : String,
+  args : Array[Expr],
+  ctx : Ctx,
+) -> Val? raise Fail {
+  let v = match name {
+    "SUBTOTAL" => fn_subtotal(args, ctx)
+    "AGGREGATE" => fn_aggregate(args, ctx)
+    _ => return None
+  }
+  Some(v)
+}
+
+///|
+/// SUBTOTAL(function_num, ref1, ...)。function_num は 1〜11 か 101〜111（AVERAGE、COUNT、COUNTA、MAX、MIN、
+/// PRODUCT、STDEV、STDEVP、SUM、VAR、VARP の順）。ほかの番号は #VALUE!。
+/// FIXME: 番号の範囲の外を #VALUE! にすることは、文書に無く、実機で確かめていない。
+fn fn_subtotal(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
+  if args.length() < 2 {
+    raise Fail(Value)
+  }
+  let f = int_arg(args, 0, ctx)
+  let code = if f >= 1 && f <= 11 {
+    f
+  } else if f >= 101 && f <= 111 {
+    f - 100
+  } else {
+    raise Fail(Value)
+  }
+  num(aggregate_values(code, ref_values(args, 1, ctx), false, None))
+}
+
+///|
+/// AGGREGATE(function_num, options, ref1, ...) と AGGREGATE(function_num, options, array, k)。
+/// function_num の 1〜11 は SUBTOTAL と同じ、12 MEDIAN、13 MODE.SNGL、14 LARGE、15 SMALL、16 PERCENTILE.INC、
+/// 17 QUARTILE.INC、18 PERCENTILE.EXC、19 QUARTILE.EXC。14〜19 は配列の形で、4 番目の引数 k が要る（無ければ #VALUE!）。
+/// options は 0〜7 で、省けば 0。2、3、6、7 はエラー値を飛ばす（ほかの意味は上の FIXME）。
+/// FIXME: 番号の表と options の表は、文書が読めなかったので覚えに頼った。実機で確かめていない。
+fn fn_aggregate(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
+  if args.length() < 3 {
+    raise Fail(Value)
+  }
+  let f = int_arg(args, 0, ctx)
+  let opt = if absent(args, 1) { 0 } else { int_arg(args, 1, ctx) }
+  if f < 1 || f > 19 || opt < 0 || opt > 7 {
+    raise Fail(Value)
+  }
+  let skip_errors = opt == 2 || opt == 3 || opt == 6 || opt == 7
+  if f >= 14 {
+    if args.length() != 4 || absent(args, 3) {
+      raise Fail(Value)
+    }
+    let vals = []
+    for row in grid_arg(args, 2, ctx) {
+      vals.append(row)
+    }
+    let k = num_arg(args, 3, ctx)
+    return num(aggregate_values(f, vals, skip_errors, Some(k)))
+  }
+  num(aggregate_values(f, ref_values(args, 2, ctx), skip_errors, None))
+}
+
+///|
+/// from 番目からの引数の値を並べる。どれも参照の中の値として扱う（直接の数も数を表す文字列も変換しない）。
+fn ref_values(
+  args : Array[Expr],
+  from : Int32,
+  ctx : Ctx,
+) -> Array[@core.Value] raise Fail {
+  let vals = []
+  each_item(args, from, ctx, (v, _) => vals.push(v))
+  vals
+}
+
+///|
+/// 番号の集計を値の並びにかける。数値だけを使い、文字列、論理値、空は飛ばす。COUNTA は空でない値を数える。
+/// skip_errors でなければ、エラー値は COUNT と COUNTA を除いて結果のエラーになる。
+fn aggregate_values(
+  code : Int32,
+  vals : Array[@core.Value],
+  skip_errors : Bool,
+  k : Double?,
+) -> Double raise Fail {
+  if code == 3 {
+    let mut n = 0
+    for v in vals {
+      match v {
+        Empty => ()
+        Error(_) if skip_errors => ()
+        _ => n += 1
+      }
+    }
+    return n.to_double()
+  }
+  let xs = []
+  for v in vals {
+    match v {
+      Number(x) => xs.push(x)
+      Error(e) if !skip_errors && code != 2 => raise Fail(e)
+      _ => ()
+    }
+  }
+  match code {
+    1 => {
+      if xs.length() == 0 {
+        raise Fail(Div0)
+      }
+      mean(xs)
+    }
+    2 => xs.length().to_double()
+    4 | 5 => {
+      if xs.length() == 0 {
+        return 0.0
+      }
+      let mut acc = xs[0]
+      for x in xs {
+        acc = if code == 4 {
+          @cmp.maximum(acc, x)
+        } else {
+          @cmp.minimum(acc, x)
+        }
+      }
+      acc
+    }
+    6 => {
+      if xs.length() == 0 {
+        return 0.0
+      }
+      let mut p = 1.0
+      for x in xs {
+        p *= x
+      }
+      p
+    }
+    7 => variance(xs, sample=true).sqrt()
+    8 => variance(xs, sample=false).sqrt()
+    9 => sum_of(xs)
+    10 => variance(xs, sample=true)
+    11 => variance(xs, sample=false)
+    12 => {
+      if xs.length() == 0 {
+        raise Fail(Num)
+      }
+      xs.sort()
+      let n = xs.length()
+      if n % 2 == 1 {
+        xs[n / 2]
+      } else {
+        (xs[n / 2 - 1] + xs[n / 2]) / 2.0
+      }
+    }
+    13 => {
+      guard modes_of(xs).get(0) is Some(m) else { raise Fail(NA) }
+      m
+    }
+    _ => {
+      let k = k.unwrap_or(0.0)
+      xs.sort()
+      match code {
+        14 | 15 => {
+          let k = k.ceil()
+          if k < 1.0 || k > xs.length().to_double() {
+            raise Fail(Num)
+          }
+          let k = k.to_int()
+          if code == 14 {
+            xs[xs.length() - k]
+          } else {
+            xs[k - 1]
+          }
+        }
+        16 => percentile_inc(xs, k)
+        17 => {
+          let q = k.floor()
+          if q < 0.0 || q > 4.0 {
+            raise Fail(Num)
+          }
+          percentile_inc(xs, q / 4.0)
+        }
+        18 => percentile_exc(xs, k)
+        _ => {
+          let q = k.floor()
+          if q <= 0.0 || q >= 4.0 {
+            raise Fail(Num)
+          }
+          percentile_exc(xs, q / 4.0)
+        }
+      }
+    }
+  }
+}
