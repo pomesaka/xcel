@@ -22,6 +22,7 @@ pub struct Book {
 pub fn Book::active_sheet(Self) -> String?
 pub fn Book::can_add_formats(Self) -> Bool
 pub fn Book::check_line_edit(Self, String, @core.LineEdit) -> Unit raise XlsxError
+pub fn Book::check_move(Self, @core.RangeMove) -> Unit raise XlsxError
 pub fn Book::check_sheet_edit(Self, @core.SheetEdit) -> Unit raise XlsxError
 pub fn Book::dxfs_read(Self) -> Int32
 pub fn Book::has_styles(Self) -> Bool

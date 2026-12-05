@@ -105,10 +105,20 @@ fn check_unwritable(
   guard wb.sheets().map(s => s.visibility()) == visibility else {
     raise fail(part, "hiding or showing sheets is not supported")
   }
-  let names = names_after(book, history)
-  guard wb.defined_names() == names.map(p => p.1) else {
+  let replayed = names_after(book, history)
+  // 名前の足し外しと付け替えは書けない。式は、記録しない編集（範囲の移動）でも書き換わるので、今のモデルの式を書く
+  let model_names = wb.defined_names()
+  let same_names = model_names.length() == replayed.length() &&
+    (0)
+    .until(model_names.length())
+    .all(k => {
+      let (d, r) = (model_names[k], replayed[k].1)
+      d.name == r.name && d.local_sheet == r.local_sheet && d.hidden == r.hidden
+    })
+  guard same_names else {
     raise fail(part, "changing defined names is not supported")
   }
+  let names = replayed.mapi((k, p) => (p.0, model_names[k]))
   let styles = wb.styles
   let n = book.parts.cell_formats.length()
   guard styles.cell_formats.length() >= n &&
