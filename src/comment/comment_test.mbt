@@ -1,0 +1,198 @@
+///|
+fn range(a1 : String) -> @core.Range {
+  @core.Range::parse(a1).unwrap()
+}
+
+///|
+/// 人の文、Claude の返事、解決済みを持つコメントの組。
+fn sample() -> @comment.Comments raise {
+  let cs = @comment.Comments::new()
+  let _ = cs.add(
+    sheet="タスク",
+    range=range("B3:C5"),
+    text="これは何？",
+    at="t1",
+  )
+  let _ = cs.say("c1", by=Claude, text="担当の列です", at="t2")
+  let _ = cs.add(
+    sheet="一覧",
+    range=range("A1"),
+    text="確かめて",
+    at="t3",
+  )
+  let _ = cs.set_unsent("c2", true)
+  let _ = cs.add(sheet="タスク", range=range("D4"), text="済み", at="t4")
+  let _ = cs.set_resolved("c3", true)
+  cs
+}
+
+///|
+test "ファイルの形に書いて読み直すと同じ" {
+  let cs = sample()
+  assert_eq(@comment.Comments::parse(cs.to_json().stringify()), cs)
+}
+
+///|
+test "add: id は今ある最大の数の次で、数で比べる" {
+  let cs = @comment.Comments::parse(
+    (
+      {
+        "version": 1,
+        "comments": [
+          {
+            "id": "c2",
+            "sheet": "S",
+            "range": "A1",
+            "thread": [{ "by": "human", "at": "t", "text": "x" }],
+          },
+          {
+            "id": "c10",
+            "sheet": "S",
+            "range": "A1:A1",
+            "thread": [{ "by": "human", "at": "t", "text": "x" }],
+          },
+        ],
+      } : Json).stringify(),
+  )
+  let c = cs.add(sheet="S", range=range("A2"), text="y", at="t")
+  assert_eq(c.id, "c11")
+  // A1:A1 は A1 にそろえて書き出す
+  assert_eq(
+    cs.get("c10").unwrap().to_json().stringify().contains("\"range\":\"A1\""),
+    true,
+  )
+}
+
+///|
+test "形の違うファイルは読み込みで断る" {
+  let one = (c : Json) => ({ "version": 1, "comments": [c] } : Json).stringify()
+  let ok_thread : Json = [{ "by": "human", "at": "t", "text": "x" }]
+  let cases : Array[(String, String)] = [
+    ("JSON でない", "{"),
+    ("version が 1 でない", "{\"version\": 2, \"comments\": []}"),
+    ("comments が無い", "{\"version\": 1}"),
+    (
+      "id の重なり",
+      (
+        {
+          "version": 1,
+          "comments": [
+            { "id": "c1", "sheet": "S", "range": "A1", "thread": ok_thread },
+            { "id": "c1", "sheet": "S", "range": "B1", "thread": ok_thread },
+          ],
+        } : Json).stringify(),
+    ),
+    (
+      "範囲が読めない",
+      one({ "id": "c1", "sheet": "S", "range": "A1:", "thread": ok_thread }),
+    ),
+    (
+      "thread が空",
+      one({ "id": "c1", "sheet": "S", "range": "A1", "thread": [] }),
+    ),
+    (
+      "by が違う",
+      one({
+        "id": "c1",
+        "sheet": "S",
+        "range": "A1",
+        "thread": [{ "by": "bot", "at": "t", "text": "x" }],
+      }),
+    ),
+    (
+      "最初が Claude の文",
+      one({
+        "id": "c1",
+        "sheet": "S",
+        "range": "A1",
+        "thread": [{ "by": "claude", "at": "t", "text": "x" }],
+      }),
+    ),
+    (
+      "シートが空",
+      one({ "id": "c1", "sheet": "", "range": "A1", "thread": ok_thread }),
+    ),
+  ]
+  for c in cases {
+    let got = try {
+      let _ = @comment.Comments::parse(c.1)
+      "accepted"
+    } catch {
+      @comment.CommentError(_) => "rejected"
+    }
+    assert_eq((c.0, got), (c.0, "rejected"))
+  }
+}
+
+///|
+test "waiting: 最後が人の文で、届いていて、未解決のときだけ" {
+  let cs = sample()
+  let _ = cs.add(sheet="S", range=range("A1"), text="待ち", at="t")
+  let cases : Array[(String, String, Bool)] = [
+    ("c1", "最後が Claude の返事", false),
+    ("c2", "届け先が無かった", false),
+    ("c3", "解決済み", false),
+    ("c4", "届いて返事待ち", true),
+  ]
+  for c in cases {
+    assert_eq((c.1, cs.get(c.0).unwrap().waiting()), (c.1, c.2))
+  }
+}
+
+///|
+test "空白だけの本文と、無いコメントへの書き込みは断る" {
+  let cs = sample()
+  let attempts : Array[(String, () -> Unit raise)] = [
+    (
+      "add の空白",
+      () => ignore(cs.add(sheet="S", range=range("A1"), text="  \n", at="t")),
+    ),
+    ("say の空", () => ignore(cs.say("c1", by=Human, text="", at="t"))),
+    ("無い id", () => ignore(cs.say("c9", by=Claude, text="x", at="t"))),
+    ("無い id の解決", () => ignore(cs.set_resolved("c9", true))),
+  ]
+  for a in attempts {
+    let got = try {
+      (a.1)()
+      "accepted"
+    } catch {
+      _ => "rejected"
+    }
+    assert_eq((a.0, got), (a.0, "rejected"))
+  }
+  assert_eq(cs.items.length(), 3)
+}
+
+///|
+test "say: Claude の返事は unsent を外し、人の文は解決済みを戻す" {
+  let cs = sample()
+  assert_eq(cs.say("c2", by=Claude, text="見ました", at="t").unsent, false)
+  assert_eq(cs.say("c3", by=Human, text="まだ", at="t").resolved, false)
+}
+
+///|
+test "payload: text は最後の人の文、thread はそれより前" {
+  let cs = sample()
+  let _ = cs.say("c1", by=Human, text="ありがとう、次は？", at="t3")
+  let _ = cs.say("c1", by=Claude, text="次はこれ", at="t4")
+  let p = cs
+    .get("c1")
+    .unwrap()
+    .payload(book="/w/b.xlsx", at="now", cells=[], cells_truncated=false)
+  assert_eq(p, {
+    "at": "now",
+    "kind": "comment",
+    "id": "c1",
+    "book": "/w/b.xlsx",
+    "sheet": "タスク",
+    "range": "B3:C5",
+    "text": "ありがとう、次は？",
+    "thread": [
+      { "by": "human", "at": "t1", "text": "これは何？" },
+      { "by": "claude", "at": "t2", "text": "担当の列です" },
+    ],
+    "resolved": false,
+    "cells": [],
+    "cells_truncated": false,
+  })
+}

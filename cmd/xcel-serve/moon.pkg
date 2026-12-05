@@ -3,6 +3,8 @@ import {
   "pomesaka/xcel/src/calc",
   "pomesaka/xcel/src/view",
   "pomesaka/xcel/src/xlsx",
+  "pomesaka/xcel/src/comment",
+  "moonbitlang/core/json",
   "moonbitlang/core/async",
   "moonbitlang/core/async/fs",
   "moonbitlang/core/async/http",

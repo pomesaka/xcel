@@ -120,6 +120,21 @@ let commands : Array[(String, String, String)] = [
   (
     "resave", "xcel resave <in> <out>", "読んで何も変えずに書く（往復の確かめ）",
   ),
+  (
+    "comments", "xcel comments <book>", "人がセルや範囲に付けたコメントの一覧（動いている xcel-serve を通す）",
+  ),
+  (
+    "reply", "xcel reply <book> <コメントの id> <本文>", "コメントに返事を書く（xcel-serve を通す）",
+  ),
+  (
+    "resolve", "xcel resolve <book> <コメントの id> [--reopen]", "コメントを解決済みにする。--reopen で戻す（xcel-serve を通す）",
+  ),
+  (
+    "channels", "xcel channels", "xcel-serve につながっている Claude Code のチャネル",
+  ),
+  (
+    "channel", "xcel channel [--root フォルダ]", "Claude Code のチャネルとして動く（.mcp.json から起動される）",
+  ),
 ]
 
 ///|
@@ -132,7 +147,7 @@ fn usage_of(name : String) -> String {
 }
 
 ///|
-let usage : String = "usage: xcel <sheets|read|table|cf|validations|diff|dump|resave> …  (xcel --help)"
+let usage : String = "usage: xcel <sheets|read|table|cf|validations|diff|dump|resave|comments|reply|resolve|channels|channel> …  (xcel --help)"
 
 ///|
 /// --help の文。

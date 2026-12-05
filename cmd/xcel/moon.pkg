@@ -1,6 +1,11 @@
 import {
   "moonbitlang/core/async/fs",
   "moonbitlang/core/async/process",
+  "moonbitlang/core/async",
+  "moonbitlang/core/async/http",
+  "moonbitlang/core/async/stdio",
+  "moonbitlang/core/encoding/utf8",
+  "moonbitlang/core/json",
   "moonbitlang/core/env",
   "moonbitlang/core/string",
   "pomesaka/xcel/src/calc",
@@ -16,4 +21,5 @@ pkgtype(kind: "executable")
 import {
   "moonbitlang/core/json",
   "pomesaka/xcel/src/testbook",
+  "moonbitlang/core/debug",
 } for "wbtest"

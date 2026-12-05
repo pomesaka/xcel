@@ -8,6 +8,7 @@
 /// - GET /api/cells?name=S&r=R&c=C  塊 (R, C) のセル（@view.grid_chunk）
 /// - GET /api/events  SSE。セルが変わると change を流す
 /// - POST /api/set?sheet=S&at=A1&v=文字  1 つのセルを書き換えて再計算する
+/// - コメントとチャネルの口は comments.mbt（comment_route）
 /// API はトークン（ヘッダー x-xcel-token か、EventSource のためにクエリの k）を求める。
 async fn main {
   let source = match parse_args(@env.args()[1:].to_owned()) {
@@ -33,7 +34,7 @@ async fn main {
   }
   let token = load_token()
   let t0 = @env.now()
-  let (file, book) = match source {
+  let (file, book, book_path) = match source {
     Demo =>
       (
         "demo.xlsx",
@@ -41,6 +42,7 @@ async fn main {
           env_int("XCEL_DEMO_ROWS", 1200),
           env_int("XCEL_DEMO_COLS", 700),
         ),
+        "",
       )
     Path(path) => {
       let bytes = @fs.read_binary(path) catch {
@@ -49,11 +51,12 @@ async fn main {
       let opened = @xlsx.Book::open(bytes) catch {
         e => die("xlsx として読めない: \{e}")
       }
-      (base_name(path), opened.workbook)
+      (base_name(path), opened.workbook, @fs.realpath(path))
     }
   }
   let t1 = @env.now()
   let state = State::new(file, book, today)
+  let comments = CommentHub::open(book_path, local_utc_offset())
   let t2 = @env.now()
   let hosts = ["127.0.0.1:\{port}", "localhost:\{port}"]
   let server = @http.Server(
@@ -95,6 +98,9 @@ async fn main {
         )
         return
       }
+    }
+    if comment_route(state, comments, req, path, query, conn) {
+      return
     }
     let sheet_of = fn() {
       match query.get("name") {
@@ -262,6 +268,21 @@ async fn local_today() -> Int32 {
         "今日の日付を読めない。XCEL_TODAY=yyyy-mm-dd で渡す: " +
         text,
       )
+  }
+}
+
+///|
+/// 手元の時刻帯の UTC からのずれ（秒）。コメントのやりとりの時刻に付ける。local_today と同じく date コマンドに聞く。
+async fn local_utc_offset() -> Int32 {
+  let mut text = ""
+  @async.with_task_group(async fn(g) {
+    let child = @process.spawn(g, "/bin/date", ["+%z"], stdout=Collect)
+    defer child.stdout.close()
+    text = child.stdout.text.read_all()
+  })
+  match parse_utc_offset(text.trim().to_owned()) {
+    Some(n) => n
+    None => die("手元の時刻帯を読めない: " + text)
   }
 }
 

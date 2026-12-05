@@ -872,3 +872,140 @@ test "table: --key の見出しを key に返し、キーが続くうちは表�
   let no_key = run_sample(["table", "book.xlsx", "--sheet", "タスク"])
   assert_eq(field(no_key, "key"), Some(Json::null()))
 }
+
+///|
+test "parse_invocation: サーバーを通すコマンドの引数" {
+  let cases : Array[(Array[String], String)] = [
+    (["comments", "b.xlsx"], "Remote(Comments(path=\"b.xlsx\"))"),
+    (
+      ["reply", "b.xlsx", "c1", "見ました"],
+      "Remote(Reply(path=\"b.xlsx\", id=\"c1\", text=\"見ました\"))",
+    ),
+    (
+      ["resolve", "b.xlsx", "c1"],
+      "Remote(Resolve(path=\"b.xlsx\", id=\"c1\", reopen=false))",
+    ),
+    (
+      ["resolve", "b.xlsx", "c1", "--reopen"],
+      "Remote(Resolve(path=\"b.xlsx\", id=\"c1\", reopen=true))",
+    ),
+    (["channels"], "Remote(Channels)"),
+    (["channel"], "Remote(Channel(root=None))"),
+    (["channel", "--root", "/w"], "Remote(Channel(root=Some(\"/w\")))"),
+    (["reply", "--help"], "Local(Help(Some(\"reply\")))"),
+    (["sheets", "b.xlsx"], "Local(Sheets(path=\"b.xlsx\"))"),
+    (["comments"], "usage: xcel comments <book>"),
+    (["comments", "a", "b"], "usage: xcel comments <book>"),
+    (
+      ["reply", "b.xlsx", "c1"],
+      "usage: xcel reply <book> <コメントの id> <本文>",
+    ),
+    (["reply", "b.xlsx", "c1", "  "], "the reply text is empty"),
+    (["resolve", "b.xlsx", "c1", "--reopen=1"], "--reopen takes no value"),
+    (["resolve", "b.xlsx", "c1", "--x"], "unknown flag --x"),
+    (["channels", "x"], "usage: xcel channels"),
+    (["channel", "--root"], "--root needs a value"),
+  ]
+  for c in cases {
+    let got = @debug.to_string(parse_invocation(c.0)) catch {
+      UsageError(m) => m
+    }
+    assert_eq((c.0, got), (c.0, c.1))
+  }
+}
+
+///|
+test "rpc_answer: initialize にチャネルの宣言、ping に空、知らない要求に誤り、知らせには返さない" {
+  let init = rpc_answer(
+    "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-03-26\"}}",
+  ).unwrap()
+  guard init is Object({ "id": Number(1, ..), "result": Object(r), .. }) else {
+    fail("initialize の返事の形が違う: \{init.stringify()}")
+  }
+  assert_eq(r.get("protocolVersion"), Some(Json::string("2025-03-26")))
+  assert_eq(
+    r.get("capabilities"),
+    Some({ "experimental": { "claude/channel": Json::empty_object() } }),
+  )
+  assert_eq(r.get("serverInfo"), Some({ "name": "xcel", "version": "0.1.0" }))
+  assert_eq(
+    rpc_answer("{\"jsonrpc\":\"2.0\",\"id\":\"a\",\"method\":\"ping\"}"),
+    Some({ "jsonrpc": "2.0", "id": "a", "result": Json::empty_object() }),
+  )
+  assert_eq(
+    rpc_answer("{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/list\"}").map(a => {
+      a is Object({ "error": Object({ "code": Number(-32601, ..), .. }), .. })
+    }),
+    Some(true),
+  )
+  assert_eq(
+    rpc_answer("{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}"),
+    None,
+  )
+  assert_eq(rpc_answer("not json"), None)
+}
+
+///|
+test "channel_notification: feedback を notifications/claude/channel にする" {
+  let data : Json = {
+    "book": "/w/b.xlsx",
+    "title": "b.xlsx",
+    "meta": {
+      "kind": "comment",
+      "comment": "c1",
+      "sheet": "S",
+      "range": "A1",
+      "n": 3,
+    },
+    "line": { "id": "c1", "text": "何？" },
+  }
+  assert_eq(
+    channel_notification(data.stringify()),
+    Some({
+      "jsonrpc": "2.0",
+      "method": "notifications/claude/channel",
+      "params": {
+        "content": Json::string(
+          ({ "id": "c1", "text": "何？" } : Json).stringify(),
+        ),
+        "meta": {
+          "book": "/w/b.xlsx",
+          "title": "b.xlsx",
+          "kind": "comment",
+          "comment": "c1",
+          "sheet": "S",
+          "range": "A1",
+        },
+      },
+    }),
+  )
+  assert_eq(channel_notification("{\"book\": \"x\"}"), None)
+}
+
+///|
+test "listens_in_args と sse_block" {
+  let cases : Array[(String, Bool)] = [
+    ("claude --dangerously-load-development-channels server:xcel", true),
+    ("claude --channels server:xwb server:xcel", true),
+    ("claude --channels server:xwb", false),
+    ("claude --channels server:xwb --add-dir /w/xcel", false),
+    ("claude --channels plugin:xcel", true),
+    ("xcel claude", false),
+    ("claude", false),
+  ]
+  for c in cases {
+    assert_eq((c.0, listens_in_args(c.0)), (c.0, c.1))
+  }
+  assert_eq(
+    sse_block("event: feedback\ndata: {\"a\":1}\n\n"),
+    Some(("feedback", "{\"a\":1}")),
+  )
+  assert_eq(sse_block(": beat\n\n"), None)
+  assert_eq(sse_block("data: x\n"), Some(("message", "x")))
+}
+
+///|
+test "decode: encode_query は空白、+、日本語を逃がす" {
+  // サーバーの decode（serve_wbtest の同じ名前のテスト）が、これを "/a b+あ" に戻す
+  assert_eq(encode_query("/a b+あ"), "/a%20b%2B%E3%81%82")
+}

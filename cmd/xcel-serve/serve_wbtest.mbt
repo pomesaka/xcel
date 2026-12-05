@@ -71,3 +71,125 @@ async test "deliver: 書けなかった接続を外し、例外を外へ出さ�
     assert_eq((c.0, alive, written), (c.0, c.1, c.1))
   }
 }
+
+///|
+test "routes_to: 聞いているチャネルのうち、root の下にブックがあるもの" {
+  let cases : Array[(String, Bool, String, Bool)] = [
+    ("/w", true, "/w/a/b.xlsx", true),
+    ("/w/", true, "/w/b.xlsx", true),
+    ("/w/a", true, "/w/ab/b.xlsx", false),
+    ("/w", false, "/w/b.xlsx", false),
+    ("/w", true, "", false),
+    ("", true, "/w/b.xlsx", false),
+  ]
+  for c in cases {
+    assert_eq((c.0, c.2, routes_to(c.0, c.1, c.2)), (c.0, c.2, c.3))
+  }
+}
+
+///|
+test "apply_comment_op: 口ごとの書き込みと、Claude へ届けるか" {
+  // 行は上から順に同じ Comments に当てる。2 行目より後は、1 行目で作った c1 を前提にする
+  let cs = @comment.Comments::new()
+  let has_sheet = (n : String) => n == "S"
+  let run = (path : String, body : Map[String, Json]) => {
+    let (c, send) = apply_comment_op(cs, has_sheet, path, body, "t") catch {
+      @comment.CommentError(m) => return "error: " + m
+    }
+    "\{c.id} send=\{send} n=\{c.thread.length()} resolved=\{c.resolved}"
+  }
+  let cases : Array[(String, Map[String, Json], String)] = [
+    (
+      "/api/comments",
+      { "sheet": "S", "range": "B2:C3", "text": "何？" },
+      "c1 send=true n=1 resolved=false",
+    ),
+    (
+      "/api/comments",
+      { "sheet": "X", "range": "A1", "text": "何？" },
+      "error: シートが無い: X",
+    ),
+    (
+      "/api/comments",
+      { "sheet": "S", "range": "A0", "text": "何？" },
+      "error: 範囲が読めない: A0",
+    ),
+    (
+      "/api/comments",
+      { "sheet": "S", "range": "A1", "text": " " },
+      "error: 本文が空",
+    ),
+    (
+      "/api/comment/reply",
+      { "id": "c1", "text": "答え" },
+      "c1 send=false n=2 resolved=false",
+    ),
+    (
+      "/api/comment/send",
+      { "id": "c1", "text": "続き" },
+      "c1 send=true n=3 resolved=false",
+    ),
+    ("/api/comment/send", { "id": "c1" }, "c1 send=true n=3 resolved=false"),
+    ("/api/comment/send", { "id": "c9" }, "error: コメントが無い: c9"),
+    ("/api/comment/resolve", { "id": "c1" }, "c1 send=false n=3 resolved=true"),
+    (
+      "/api/comment/resolve",
+      { "id": "c1", "reopen": true },
+      "c1 send=false n=3 resolved=false",
+    ),
+    ("/api/comment/reply", { "id": "c1", "text": "" }, "error: 本文が空"),
+  ]
+  for c in cases {
+    assert_eq((c.0, run(c.0, c.1)), (c.0, c.2))
+  }
+}
+
+///|
+test "local_iso と parse_utc_offset: 手元の時刻の ISO 8601" {
+  assert_eq(parse_utc_offset("+0900"), Some(32400))
+  assert_eq(parse_utc_offset("-0530"), Some(-19800))
+  assert_eq(parse_utc_offset("0900"), None)
+  assert_eq(parse_utc_offset("+09:00"), None)
+  // 2026-12-05T12:03:04Z
+  let ms : UInt64 = 1796472184000
+  assert_eq(local_iso(ms, 32400), "2026-12-05T21:03:04+09:00")
+  assert_eq(local_iso(ms, -19800), "2026-12-05T06:33:04-05:30")
+  assert_eq(local_iso(ms, 0), "2026-12-05T12:03:04+00:00")
+}
+
+///|
+test "range_cells: 値か式のあるセルだけを、上限まで" {
+  let book = @core.Workbook::new()
+  let sheet = @core.Sheet::new("S")
+  for row in 0..<(PAYLOAD_CELLS_MAX + 1) {
+    sheet
+    .set({ row, col: 0, }, {
+      value: Number(row.to_double()),
+      formula: None,
+      style: 0,
+    })
+    .unwrap()
+  }
+  ignore(book.add_sheet(sheet))
+  let small = range_cells(book, sheet, @core.Range::parse("A1:B2").unwrap())
+  assert_eq(small.0.length(), 2)
+  assert_eq(small.1, false)
+  let exact = range_cells(
+    book,
+    sheet,
+    @core.Range::parse("A1:A\{PAYLOAD_CELLS_MAX}").unwrap(),
+  )
+  assert_eq((exact.0.length(), exact.1), (PAYLOAD_CELLS_MAX, false))
+  let over = range_cells(
+    book,
+    sheet,
+    @core.Range::parse("A1:A\{PAYLOAD_CELLS_MAX + 1}").unwrap(),
+  )
+  assert_eq((over.0.length(), over.1), (PAYLOAD_CELLS_MAX, true))
+}
+
+///|
+test "decode: CLI の encode_query が逃がした文字を戻す" {
+  // cmd/xcel の encode_query("/a b+あ") の出力（cli_wbtest の同じ名前のテストと組）
+  assert_eq(decode("/a%20b%2B%E3%81%82"), "/a b+あ")
+}

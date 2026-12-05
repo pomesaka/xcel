@@ -4,7 +4,13 @@
 async fn main {
   let args = @env.args()[1:].to_owned()
   let result = try {
-    let command = parse_command(args)
+    let command = match parse_invocation(args) {
+      Local(c) => c
+      Remote(r) => {
+        println(run_remote(r))
+        return
+      }
+    }
     let inputs : Map[String, Bytes] = Map([])
     for path in command.inputs() {
       inputs[path] = @fs.read_binary(path)
