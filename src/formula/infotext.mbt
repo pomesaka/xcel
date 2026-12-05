@@ -10,6 +10,27 @@ fn dispatch_info(
   ctx : Ctx,
 ) -> Val? raise Fail {
   let v = match name {
+    // 根拠: ISFORMULA の文書「reference は、セルの参照か、式か、セルを指す名前。参照でなければ #VALUE!」
+    // （https://support.microsoft.com/en-us/office/isformula-function-e4d1355f-7121-4ef2-801e-3839bfd6b1e5）。
+    // 範囲は左上のセルを見る。FIXME: 範囲の左上を見ること、こぼした値のセルを偽にすることは、実機で確かめていない
+    "ISFORMULA" => {
+      check_argc(args, 1, 1)
+      let (s, r) = ref_arg(args, 0, ctx)
+      Scalar(Bool((ctx.env.cell_formula)(s, r.start) is Some(_)))
+    }
+    // 根拠: FORMULATEXT の文書「式の入っていないセルを指せば #N/A」
+    // （https://support.microsoft.com/en-us/office/formulatext-function-0a786771-54fd-4ae2-96ee-09cda35439c8）。
+    // 範囲は左上のセルを見る。xlsx の接頭辞（_xlfn. など）を付けない画面の綴りで、先頭に = を付ける。
+    // FIXME: 配列数式の { } と、ANCHORARRAY と SINGLE を x# と @x に直すことはしていない。空白と大文字小文字は
+    // 書いたとおりでなく、読んだ式を書き直した綴りになる
+    "FORMULATEXT" => {
+      check_argc(args, 1, 1)
+      let (s, r) = ref_arg(args, 0, ctx)
+      match (ctx.env.cell_formula)(s, r.start) {
+        Some(e) => Scalar(Text("=" + e.to_display_formula()))
+        None => raise Fail(NA)
+      }
+    }
     "WEEKNUM" => fn_weeknum(args, ctx)
     "ISOWEEKNUM" => {
       check_argc(args, 1, 1)

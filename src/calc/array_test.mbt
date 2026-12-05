@@ -93,3 +93,36 @@ test "配列数式の OFFSET の範囲を書くと計算し、範囲の外なら
   assert_eq(value(book, "B3"), n(40.0))
   assert_eq(set_value(calc, "A4", n(9.0)).changed, [])
 }
+
+///|
+/// 配列数式の範囲のセルは、持ち主の式を持つとみなす（ISFORMULA と FORMULATEXT、SUBTOTAL の入れ子の判定）。
+/// こぼれる式のこぼした値のセルは式を持たない。
+test "ISFORMULA は配列数式の範囲のセルを真に、こぼした値のセルを偽にする" {
+  let book = book_of([
+    ("A1", V(n(1.0))),
+    ("A2", V(n(2.0))),
+    ("D1", F("ISFORMULA(B2)", Empty)),
+    ("D2", F("FORMULATEXT(B2)", Empty)),
+    ("D3", F("ISFORMULA(C2)", Empty)),
+    ("D4", F("ISFORMULA(C1)", Empty)),
+  ])
+  let calc = @calc.Calc::new(book, today=0)
+  calc
+  .set_cell("Sheet1", key("B1").at, array_formula("A1:A2*10", "B1:B2"))
+  .unwrap()
+  |> ignore
+  calc
+  .set_cell("Sheet1", key("C1").at, {
+    value: Empty,
+    formula: Some(@core.Formula::spill("A1:A2+1", key("C1").at)),
+    style: 0,
+  })
+  .unwrap()
+  |> ignore
+  calc.recalc_all() |> ignore
+  assert_eq(value(book, "C2"), n(3.0))
+  assert_eq(value(book, "D1"), Bool(true))
+  assert_eq(value(book, "D2"), Text("=A1:A2*10"))
+  assert_eq(value(book, "D3"), Bool(false))
+  assert_eq(value(book, "D4"), Bool(true))
+}

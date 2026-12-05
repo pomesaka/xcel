@@ -142,3 +142,33 @@ test "日付、文字、情報、検索の関数: エラーと境目" {
     env_of([]),
   )
 }
+
+///|
+/// ISFORMULA と FORMULATEXT は、Env の cell_formula でセルの式を見る。
+test "ISFORMULA と FORMULATEXT" {
+  let env = env_of(
+    [("A1", n(3.0)), ("A2", n(5.0)), ("B1", n(4.0)), ("Sheet2!C3", n(1.0))],
+    formulas=[
+      ("A2", "A1+2"),
+      ("B1", "TEXTJOIN(\",\",TRUE,A1:A2)&\"_xlfn.\""),
+      ("Sheet2!C3", "LET(x,1,x)"),
+    ],
+  )
+  check_table(
+    [
+      ("ISFORMULA(A2)", b(true)),
+      ("ISFORMULA(A1)", b(false)),
+      ("ISFORMULA(Z9)", b(false)),
+      ("ISFORMULA(A2:A3)", b(true)),
+      ("ISFORMULA(Sheet2!C3)", b(true)),
+      ("ISFORMULA(1)", err(Value)),
+      ("FORMULATEXT(A2)", t("=A1+2")),
+      // xlsx の接頭辞は付けず、文字列の中は変えない
+      ("FORMULATEXT(B1)", t("=TEXTJOIN(\",\",TRUE,A1:A2)&\"_xlfn.\"")),
+      ("FORMULATEXT(Sheet2!C3)", t("=LET(x,1,x)")),
+      ("FORMULATEXT(A1)", err(NA)),
+      ("FORMULATEXT(\"A2\")", err(Value)),
+    ],
+    env,
+  )
+}
