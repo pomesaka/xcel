@@ -7,6 +7,11 @@ set -eu
 cd "$(dirname "$0")/.."
 rev="$1"
 jj rebase -s "roots(main..$rev)" -d main
+# WHY: check.sh の moon info が衝突した .mbti を作り直すので、検査だけでは衝突に気づかない。
+if [ -n "$(jj log --no-graph -r "main..$rev & conflicts()" -T 'change_id.short()')" ]; then
+  echo "land: 載せ直した $rev に衝突がある。解いてから入れる" >&2
+  exit 1
+fi
 jj new "$rev" -m "land-check"
 if ! ./scripts/check.sh; then
   jj abandon @
