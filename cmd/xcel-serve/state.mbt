@@ -18,7 +18,7 @@ priv struct State {
 /// FIXME: today は起動したときに決める。日をまたいで動かし続けると TODAY() が前の日のまま。
 fn State::new(file : String, book : @core.Workbook, today : Int32) -> State {
   let calc = @calc.Calc::new(book, today~)
-  let _ = calc.recalc_all()
+  let _ = calc.recalc_missing()
   { file, book, calc, colors: office_colors(), cf: Map([]), listeners: [], }
 }
 
