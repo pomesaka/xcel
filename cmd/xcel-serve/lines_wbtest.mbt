@@ -292,7 +292,7 @@ async fn insert_and_comment(s : State, e : Edits, hub : CommentHub) -> Unit {
   let r = (a1 : String) => @core.Range::parse(a1).unwrap()
   let _ = hub.comments.add(sheet="S", range=r("A1"), text="new", at="t1")
   let _ = hub.comments.add(sheet="S", range=r("A5"), text="old", at="t2")
-  hub.save(s.unsaved_line_edits())
+  hub.save(s.unsaved_edits())
 }
 
 ///|
@@ -343,7 +343,7 @@ async test "保存した後に保存せずに行を消して開き直すと、�
   )
   assert_eq(status, 200)
   assert_eq(get(reply, "comments_removed"), ["c2"])
-  hub.save(s.unsaved_line_edits())
+  hub.save(s.unsaved_edits())
   assert_eq(hub.comments.get("c1").map(c => c.range.to_a1()), Some("B2:C2"))
   // 起動し直すと、ディスクの xlsx には 2 行目が残っているので、コメントも元の番地
   assert_eq(reopened_comments(path), [

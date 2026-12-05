@@ -34,8 +34,9 @@ pub struct Message {
 /// unsent は、人が送ったのに届け先（チャネル）が無かった印。送り直すか、Claude が返事を書くと外れる。
 /// resolved と unsent は別々に立つ。両方が立つのは、届かなかったまま人が解決にしたコメントで、解決が勝つ（waiting でない）。
 /// 外からは読むだけにし、変えるのは Comments の add、say、set_resolved、set_unsent を通す（決まりをそこに置くため）。
-/// range は今のブックの A1 の番地で持ち、行と列の挿入と削除では Comments::edit_lines でずらす。
-/// ファイルに書く番地は place が持つ（保存していない編集では変わらない）。
+/// sheet と range は今のブックの名前と A1 の番地で持ち、行と列の挿入と削除では Comments::edit_lines でずらし、
+/// シートの名前の変更では Comments::edit_sheet で付け替える。
+/// ファイルに書く名前と番地は place が持つ（保存していない編集では変わらない）。
 #derive(Eq, Debug)
 pub struct Comment {
   id : String
@@ -47,21 +48,31 @@ pub struct Comment {
   /// 保存していない挿入の行にだけあったまま、サーバーが止まったコメント。ファイルには挿入の直前の行に寄せて
   /// 書いたので、人が付けた行とずれているかもしれない（Comments::to_file_json）。一度立ったら下ろさない
   snapped : Bool
-  /// ディスクの xlsx の番地での置き場。ファイルに書く番地
+  /// ディスクの xlsx のシートの名前と番地での置き場。ファイルに書く名前と番地
   priv mut place : FilePlace
 }
 
 ///|
-/// コメントの、ディスクの xlsx（最後に保存したブック）の番地での置き場。
-/// 守る決まりは「ファイルの番地は、いつもディスクの xlsx の番地と合う」。
+/// コメントの、ディスクの xlsx（最後に保存したブック）のシートの名前と番地での置き場。
+/// 守る決まりは「ファイルの名前と番地は、いつもディスクの xlsx と合う」。
 /// WHY 今の範囲から逆に求めない: 保存していない削除で縮んだか消えた範囲は、逆に当てても元の広さに戻らない
 #derive(Eq, Debug)
 priv enum FilePlace {
-  /// 保存したブックの番地。保存していない行と列の編集では変わらない。保存したら今の範囲に揃える
-  OnDisk(@core.Range)
-  /// 最後の保存の後に足したコメント。ディスクの番地を持たないので、保存していない編集を今の範囲に
-  /// 逆に当てて書く（@core.range_before）
+  /// 保存したブックのシートの名前と番地。保存していない行と列の編集とシートの名前の変更では変わらない。
+  /// 保存したら今の名前と範囲に揃える
+  OnDisk(String, @core.Range)
+  /// 最後の保存の後に足したコメント。ディスクの名前と番地を持たないので、保存していない編集を今の名前と範囲に
+  /// 逆に当てて書く（place_on_disk）
   Added
+}
+
+///|
+/// 保存していないブックの編集の 1 つ。コメントのディスクの名前と番地を、今の名前と範囲から逆にたどるのに、
+/// 行と列の編集とシートの編集を当てた順に並べて渡す。Lines のシートの名前は、当てた時点の名前。
+#derive(Eq, Debug)
+pub(all) enum BookEdit {
+  Lines(String, @core.LineEdit)
+  Sheet(@core.SheetEdit)
 }
 
 ///|
@@ -109,7 +120,7 @@ pub fn Comments::edit_lines(
       Some(r) => kept.push({ ..c, range: r, })
       None => {
         removed.push(c.id)
-        if c.place is OnDisk(_) {
+        if c.place is OnDisk(_, _) {
           self.gone.push(c)
         }
       }
@@ -126,32 +137,46 @@ pub fn Comments::new() -> Comments {
 }
 
 ///|
-/// xlsx を保存した。ディスクの番地を今の範囲に揃え、保存していない削除で消えたコメントをファイルからも除く。
-/// unsaved は、保存したバイト列に入らなかった行と列の編集（当てた順）。ふつうは空。保存を書いている間に
-/// 届いた編集だけが入り、その分は今の範囲に逆に当ててディスクの番地にする。
-pub fn Comments::saved(
-  self : Comments,
-  unsaved : ArrayView[(String, @core.LineEdit)],
-) -> Unit {
+/// xlsx を保存した。ディスクの名前と番地を今の名前と範囲に揃え、保存していない削除で消えたコメントをファイルからも除く。
+/// unsaved は、保存したバイト列に入らなかったブックの編集（当てた順）。ふつうは空。保存を書いている間に
+/// 届いた編集だけが入り、その分は今の名前と範囲から逆にたどってディスクの名前と番地にする。
+pub fn Comments::saved(self : Comments, unsaved : ArrayView[BookEdit]) -> Unit {
   for c in self.items {
-    c.place = OnDisk(range_on_disk(c, unsaved).0)
+    let (sheet, range, _) = place_on_disk(c, unsaved)
+    c.place = OnDisk(sheet, range)
   }
   self.gone.clear()
 }
 
 ///|
-/// 保存していない編集を、コメントの今の範囲に逆に当てた番地と、足した行か列の直前に寄せたか。
-fn range_on_disk(
+/// 保存していない編集を、コメントの今の名前と範囲から逆にたどった（シートの名前, 番地, 足した行か列の直前に寄せたか）。
+/// 保存の後に足したシートのコメントは、今の名前と範囲を返す（ディスクにそのシートは無い）。
+fn place_on_disk(
   c : Comment,
-  unsaved : ArrayView[(String, @core.LineEdit)],
-) -> (@core.Range, Bool) {
-  let lower = c.sheet.to_lower()
-  let edits = unsaved
-    .iter()
-    .filter(e => e.0.to_lower() == lower)
-    .map(e => e.1)
-    .collect()
-  @core.range_before(edits[:], c.range)
+  unsaved : ArrayView[BookEdit],
+) -> (String, @core.Range, Bool) {
+  let mut sheet = c.sheet
+  let mut range = c.range
+  let mut snapped = false
+  for i = unsaved.length() - 1; i >= 0; i = i - 1 {
+    let lower = sheet.to_lower()
+    match unsaved[i] {
+      Lines(s, edit) =>
+        if s.to_lower() == lower {
+          let (back, s) = edit.range_before(range)
+          range = back
+          snapped = snapped || s
+        }
+      Sheet(Rename(from~, to~)) => if to.to_lower() == lower { sheet = from }
+      // ディスクにそのシートは無いので、今の名前と範囲で書く
+      Sheet(Add(name~)) =>
+        if name.to_lower() == lower {
+          return (c.sheet, c.range, false)
+        }
+      Sheet(Delete(..)) => ()
+    }
+  }
+  (sheet, range, snapped)
 }
 
 ///|
@@ -288,21 +313,21 @@ pub fn Comment::to_json(self : Comment) -> Json {
 }
 
 ///|
-/// ファイルに書く形。守る決まりは「ファイルの番地は、いつもディスクの xlsx の番地と合う」（FilePlace）。
-/// ディスクの番地を持つコメントはその番地で書く。保存していない削除で消えたコメント（gone）も書く。
-/// 最後の保存の後に足したコメントだけは、保存していない行と列の編集（unsaved、当てた順）を今の範囲に逆に当てて
-/// 書く（@core.range_before）。保存していない挿入の行か列にだけあるものは、直前に寄せて snapped を立てる。
-/// sheet は大文字小文字を区別しない。
+/// ファイルに書く形。守る決まりは「ファイルの名前と番地は、いつもディスクの xlsx と合う」（FilePlace）。
+/// ディスクの名前と番地を持つコメントはそれで書く。保存していない削除で消えたコメント（gone）も書く。
+/// 最後の保存の後に足したコメントだけは、保存していないブックの編集（unsaved、当てた順）を今の名前と範囲から
+/// 逆にたどって書く（place_on_disk）。保存していない挿入の行か列にだけあるものは、直前に寄せて snapped を立てる。
+/// シートの名前は大文字小文字を区別しない。
 pub fn Comments::to_file_json(
   self : Comments,
-  unsaved : ArrayView[(String, @core.LineEdit)],
+  unsaved : ArrayView[BookEdit],
 ) -> Json {
   let file = (c : Comment) => {
     match c.place {
-      OnDisk(range) => { ..c, range, }.to_json()
+      OnDisk(sheet, range) => { ..c, sheet, range, }.to_json()
       Added => {
-        let (range, snapped) = range_on_disk(c, unsaved)
-        { ..c, range, snapped: c.snapped || snapped, }.to_json()
+        let (sheet, range, snapped) = place_on_disk(c, unsaved)
+        { ..c, sheet, range, snapped: c.snapped || snapped, }.to_json()
       }
     }
   }
@@ -425,7 +450,7 @@ pub fn Comment::from_json(j : Json) -> Comment raise CommentError {
     resolved: flag("resolved"),
     unsent: flag("unsent"),
     snapped: flag("snapped"),
-    place: OnDisk(range),
+    place: OnDisk(sheet, range),
   }
 }
 
@@ -464,12 +489,49 @@ pub fn Comment::payload(
 }
 
 ///|
-/// sheet のシートに付いたコメントがあるか（保存するまでファイルに残す、範囲の消えたコメントも含む）。
-/// 大文字小文字を区別しない。シートの名前の変更と削除を断るのに使う。
-/// FIXME: コメントはディスクの xlsx のシートの名前で持つので、保存していない名前の変更と削除に合わせて付け替えられない。
-/// 付け替えるには、FilePlace と同じくディスクの名前と今の名前を分けて持つ
-pub fn Comments::on_sheet(self : Comments, sheet : String) -> Bool {
+/// sheet のシートに未解決のコメントがあるか。大文字小文字を区別しない。シートの削除を断るのに使う。
+/// 行か列の削除で範囲が消えて保存を待つコメント（gone）は数えない（画面と API に無く、人が読めないため）。
+pub fn Comments::open_on_sheet(self : Comments, sheet : String) -> Bool {
   let lower = sheet.to_lower()
-  self.items.iter().any(c => c.sheet.to_lower() == lower) ||
-  self.gone.iter().any(c => c.sheet.to_lower() == lower)
+  self.items.iter().any(c => c.sheet.to_lower() == lower && !c.resolved)
+}
+
+///|
+/// シートの編集に合わせて、コメントのシートを付け替える。名前を変えたシートのコメントは新しい名前にし、
+/// 消したシートのコメントは消して、その id を返す。消すのは呼ぶ側が open_on_sheet で断った後の、解決済みのコメントだけ。
+/// 消したコメントのうちディスクの番地を持つものは、保存するまでファイルに残す（gone）。
+/// ファイルに書く名前（place）は変えない。シートの名前は大文字小文字を区別しない。
+pub fn Comments::edit_sheet(
+  self : Comments,
+  edit : @core.SheetEdit,
+) -> Array[String] {
+  let removed = []
+  match edit {
+    Add(..) => ()
+    Rename(from~, to~) => {
+      let lower = from.to_lower()
+      for i, c in self.items {
+        if c.sheet.to_lower() == lower {
+          self.items[i] = { ..c, sheet: to, }
+        }
+      }
+    }
+    Delete(name~) => {
+      let lower = name.to_lower()
+      let kept = []
+      for c in self.items {
+        if c.sheet.to_lower() != lower {
+          kept.push(c)
+          continue
+        }
+        removed.push(c.id)
+        if c.place is OnDisk(_, _) {
+          self.gone.push(c)
+        }
+      }
+      self.items.clear()
+      self.items.append(kept)
+    }
+  }
+  removed
 }

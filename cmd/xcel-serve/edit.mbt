@@ -423,7 +423,7 @@ fn save_bytes(state : State) -> Result[(String, Bytes), Refused] {
 
 ///|
 /// POST /api/save の返事（状態の番号, 本文）。開いたファイルに上書きする。版と人の変更の記録は変えない。
-/// 行と列の編集が xlsx に入ったので、コメントのディスクの番地を今の範囲に揃え、ファイルを書き直す。
+/// 行と列の編集とシートの編集が xlsx に入ったので、コメントのディスクの名前と番地を今の名前と範囲に揃え、ファイルを書き直す。
 async fn save_reply(
   state : State,
   edits : Edits,
@@ -435,11 +435,13 @@ async fn save_reply(
   }
   // 書くバイト列に入れた行の編集の数。書けたときだけ、ディスクの xlsx に入ったとみなす
   let saving = state.book.line_edits().length()
+  let saving_sheets = state.book.sheet_edits().length()
   match write_atomic(path, bytes) {
     Ok(_) => {
       state.saved_line_edits = saving
-      hub.comments.saved(state.unsaved_line_edits())
-      hub.save(state.unsaved_line_edits()) catch {
+      state.saved_sheet_edits = saving_sheets
+      hub.comments.saved(state.unsaved_edits())
+      hub.save(state.unsaved_edits()) catch {
         e =>
           return (
             500,
