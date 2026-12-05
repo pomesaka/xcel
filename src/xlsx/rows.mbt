@@ -286,6 +286,7 @@ priv struct SheetBefore {
 ///|
 /// 行の編集で変わる、sheetData の外の要素の書き直し。sheet は当て直した後のシート。
 fn part_edits(
+  archive : Overlay,
   part : String,
   src : String,
   sheet : @core.Sheet,
@@ -297,7 +298,14 @@ fn part_edits(
   let top = top_level(part, src)
   let out : Array[(Int32, Int32, String)] = []
   let slice = (s : Span) => src.unsafe_substring(start=s.start, end=s.end)
-  check_sheet_movable(part, src, top, !moves.is_empty(), edits.map(e => e.0))
+  check_sheet_movable(
+    archive,
+    part,
+    src,
+    top,
+    !moves.is_empty(),
+    edits.map(e => e.0),
+  )
   for c in top.children {
     match c.name {
       "mergeCells" =>
@@ -361,6 +369,13 @@ fn part_edits(
           Some(t) => out.push((c.span.start, c.span.end, t))
           None => ()
         }
+      "customSheetViews" =>
+        if !moves.is_empty() {
+          match custom_views_edit(part, slice(c.span), moves) {
+            Some(t) => out.push((c.span.start, c.span.end, t))
+            None => ()
+          }
+        }
       "hyperlinks" =>
         if !moves.is_empty() {
           match hyperlinks_edit(part, slice(c.span), moves) {
@@ -380,7 +395,11 @@ fn part_edits(
 /// - 行を動かすシートの、セルの位置を持つのにずらさない子（movable_children の外）
 /// - データテーブル（`<f t="dataTable">` の r1、r2 をずらさない）と、色のスケールなどの式の閾値（`<cfvo type="formula">`）
 /// - 拡張（x14 の条件付き書式と入力規則、スパークライン）の範囲と式。ほかのシートの拡張も、編集したシートを指せば断る
+/// 図（`<drawing>`）は、アンカーが 1 つも無い（中身の無い）ものだけを通す。
+/// ユーザー設定のビュー（`<customSheetViews>`）は、改ページと並べ替えの状態を持たないものだけを通す。
+/// FIXME: アンカーのある図は、図の部品の xdr:from と xdr:to の行をずらせば書ける
 fn check_sheet_movable(
+  archive : Overlay,
   part : String,
   src : String,
   top : TopLevel,
@@ -389,6 +408,17 @@ fn check_sheet_movable(
 ) -> Unit raise XlsxError {
   let slice = (s : Span) => src.unsafe_substring(start=s.start, end=s.end)
   for c in top.children {
+    if moving && c.name == "drawing" && empty_drawing(archive, part, c) {
+      continue
+    }
+    // ユーザー設定のビューは通す。オートフィルターの範囲は part_edits がずらす。選んだセルと表示の左上
+    // （selection、pane の topLeftCell）はずらさないが、ずれても表示の位置が変わるだけで、ブックの中身は食い違わない。
+    // 改ページと並べ替えの状態を持てば断る
+    if moving &&
+      c.name == "customSheetViews" &&
+      !(slice(c.span).contains("Breaks") || slice(c.span).contains("sortState")) {
+      continue
+    }
     if moving && !movable_children.contains(c.name) {
       raise fail(
         part,
@@ -415,6 +445,28 @@ fn check_sheet_movable(
       _ => ()
     }
   }
+}
+
+///|
+/// シートの `<drawing r:id>` が指す図の部品に、アンカー（図や画像の置き場所）が 1 つも無いか。
+/// 図の部品が見つからなければ false（断る側にする）。
+fn empty_drawing(
+  archive : Overlay,
+  part : String,
+  child : TopChild,
+) -> Bool raise XlsxError {
+  let id = child.attrs
+    .iter()
+    .find_first(a => a.0 == "id" || a.0.has_suffix(":id"))
+    .map(a => a.1)
+  guard id is Some(id) else { return false }
+  let rels = read_rels(archive, part)
+  guard rels.search_by(r => r.id == id) is Some(i) else { return false }
+  guard part_bytes(archive, rels[i].target) is Some(bytes) else { return false }
+  let text = (@xml.decode_utf8(bytes) catch { _ => return false }).1
+  !(text.contains("twoCellAnchor") ||
+  text.contains("oneCellAnchor") ||
+  text.contains("absoluteAnchor"))
 }
 
 ///|
@@ -567,6 +619,49 @@ fn validations_edit(
   e.children.append(kept)
   set_attr(part, e, "count", count.to_string())
   Some(e.to_string())
+}
+
+///|
+/// ユーザー設定のビューの、オートフィルターの ref を動かした文字。変わらなければ None。
+/// 範囲が全部消えたオートフィルターは除く。
+fn custom_views_edit(
+  part : String,
+  text : String,
+  moves : Array[@core.RowEdit],
+) -> String? raise XlsxError {
+  let e = element_of(part, text)
+  let mut changed = false
+  for view in e.elements() {
+    let kept : Array[@xml.Node] = []
+    for node in view.children {
+      guard node is Element(af) &&
+        local_name(af.name) == "autoFilter" &&
+        af.attr("ref") is Some(text_ref) else {
+        kept.push(node)
+        continue
+      }
+      guard @core.Range::parse(text_ref) is Some(r) else {
+        raise fail(part, "bad autoFilter ref \{text_ref}")
+      }
+      match map_range(moves, r) {
+        Some(moved) => {
+          if moved != r {
+            changed = true
+            set_attr(part, af, "ref", moved.to_a1())
+          }
+          kept.push(node)
+        }
+        None => changed = true
+      }
+    }
+    view.children.clear()
+    view.children.append(kept)
+  }
+  if changed {
+    Some(e.to_string())
+  } else {
+    None
+  }
 }
 
 ///|
@@ -783,7 +878,7 @@ pub fn Book::check_row_edit(
   let name = s.name()
   let archive = Overlay::new(self.zip)
   let (_, src) = part_text(archive, part)
-  check_sheet_movable(part, src, top_level(part, src), true, [name])
+  check_sheet_movable(archive, part, src, top_level(part, src), true, [name])
   check_outside_refs(archive, [(name, edit)])
   if s.freeze() is Some(fz) && fz.rows > 0 && edit.span(0, fz.rows - 1) is None {
     raise fail(part, "a row edit that removes all frozen rows is not supported")
