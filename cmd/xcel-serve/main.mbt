@@ -3,7 +3,7 @@
 /// `xcel-serve --demo` は手で組み立てた試作のブック（XCEL_DEMO_ROWS、XCEL_DEMO_COLS、XCEL_DEMO_DENSE）。
 /// - GET /            画面の HTML（秘密が無いのでトークン無し）
 /// - GET /app.js      画面のスクリプト（web/ を js でビルドしたもの）
-/// - GET /api/book    ファイル名、絶対パス、版、シートの一覧
+/// - GET /api/book    ファイル名、絶対パス、版、シートの一覧、ブックの循環参照（State::circular_json）
 /// - GET /api/sheet?name=S        シートの形（@view.sheet_layout）
 /// - GET /api/cells?name=S&r=R&c=C  塊 (R, C) のセル（@view.grid_chunk）
 /// - GET /api/cell?name=S&at=B3   数式バーに出す文字
@@ -207,6 +207,34 @@ async fn main {
         // 先に流してから返事を書く。返事を受けた書き手が続けて読んでも、画面と同じ版を見る
         if changed {
           state.broadcast("event: change\ndata: " + reply.stringify() + "\n\n")
+        }
+        send_json(conn, status, reply.stringify())
+      }
+      (Post, "/api/sheets/add" | "/api/sheets/rename" | "/api/sheets/delete") => {
+        let body = @utf8.decode(conn.read_all()) catch {
+          _ => {
+            send_json(
+              conn, 400, "{\"error\": \"本文を UTF-8 で読めない\"}",
+            )
+            return
+          }
+        }
+        // 口はこの match で 3 つに絞っている
+        guard @view.sheet_route(path) is Some(op) else {
+          send_json(conn, 404, "{\"error\": \"無い\"}")
+          return
+        }
+        let (status, reply, changed) = handle_sheet(
+          state,
+          edits,
+          comments.comments,
+          op,
+          body,
+        )
+        // /api/set と同じく、先に流してから返事を書く。画面は /api/book（シートの並び）を取り直す
+        // FIXME: 画面（web/）は event: sheets をまだ聞いていない
+        if changed {
+          state.broadcast("event: sheets\ndata: " + reply.stringify() + "\n\n")
         }
         send_json(conn, status, reply.stringify())
       }

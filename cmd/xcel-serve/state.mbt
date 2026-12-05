@@ -6,7 +6,8 @@ priv struct State {
   file : String
   opened : Opened
   book : @core.Workbook
-  calc : @calc.Calc
+  /// シートの編集の後は作り直す（Calc はシートの名前で式を引くため）
+  mut calc : @calc.Calc
   colors : @core.ColorContext
   /// シートの名前から、条件付き書式の表と式の評価器。初めて塊を取ったときに作る。
   cf : Map[String, (@core.CfPlan, @core.CfEvaluator)]
@@ -18,6 +19,8 @@ priv struct State {
   /// ディスクの xlsx に入っている行の編集の数（ブックの line_edits の先頭から）。xcel save が通るたびに今の数にする。
   /// コメントのファイルを、ディスクの xlsx の番地で書くのに使う（unsaved_line_edits）
   mut saved_line_edits : Int32
+  /// 起動したときの今の日付と時刻。シートの編集で Calc を作り直すときに同じ値を渡す
+  now : Double
 }
 
 ///|
@@ -73,6 +76,7 @@ fn State::new(file : String, opened : Opened, now : Double) -> State {
     listeners: [],
     stale: !report.stale.is_empty(),
     saved_line_edits: 0,
+    now,
   }
 }
 
@@ -106,7 +110,18 @@ fn State::book_json(self : State) -> Json {
       "hidden": Json::boolean(!(s.visibility() is Visible)),
     })
   }
-  { "file": Json::string(self.file), "sheets": Json::array(sheets) }
+  {
+    "file": Json::string(self.file),
+    "sheets": Json::array(sheets),
+    "circular": self.circular_json(),
+  }
+}
+
+///|
+/// ブックで今、循環参照になっているセル（@view.circular_json の形）。書き込みと行の編集の返事、GET /api/book に入れる。
+/// 直さないと壊れたままなので、頼まれなくてもいつも出す（docs/requirements.md の「検査は2段にする」）。
+fn State::circular_json(self : State) -> Json {
+  @view.circular_json(self.calc.circular().map(k => (k.sheet, k.at)))
 }
 
 ///|

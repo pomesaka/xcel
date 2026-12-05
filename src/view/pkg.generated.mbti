@@ -30,6 +30,8 @@ pub fn cell_format(@core.Workbook, @core.Cell?, @core.ColorContext) -> CellForma
 
 pub fn cell_view(@core.Workbook, @core.Sheet, @core.CellRef) -> CellView?
 
+pub fn circular_json(Array[(String, @core.CellRef)]) -> @json.Json
+
 pub fn diff_keyed(@core.Workbook, @core.Workbook, String, String, header? : HeaderRows) -> Result[KeyedDiff, ViewError]
 
 pub fn diff_positional(@core.Workbook, @core.Workbook) -> PositionalDiff
@@ -96,6 +98,8 @@ pub fn parse_rows_body(@json.Json, (Int32, Int32) -> @core.LineEdit) -> Result[R
 
 pub fn parse_set_body(@json.Json) -> Result[SetBody, String]
 
+pub fn parse_sheet_body(@json.Json, SheetOp) -> Result[SheetBody, String]
+
 pub fn parse_size_body(@json.Json, @core.Axis) -> Result[SizeBody, String]
 
 pub fn resolve_keyed_cells(@core.Workbook, @json.Json) -> Result[@json.Json, String]
@@ -103,6 +107,12 @@ pub fn resolve_keyed_cells(@core.Workbook, @json.Json) -> Result[@json.Json, Str
 pub fn revert_body(String, Array[Written], String) -> SetBody
 
 pub fn sheet_layout(@core.Sheet) -> @json.Json
+
+pub fn sheet_op_name(SheetOp) -> String
+
+pub fn sheet_path(SheetOp) -> String
+
+pub fn sheet_route(String) -> SheetOp?
 
 pub fn size_limit(@core.Axis) -> Double
 
@@ -303,6 +313,21 @@ pub(all) struct SetBody {
   base : Int32?
 }
 pub fn SetBody::to_json(Self) -> @json.Json
+
+#derive(Eq, @debug.Debug)
+pub(all) enum SheetBody {
+  Add(name~ : String, base~ : Int32?)
+  Rename(sheet~ : String, name~ : String, base~ : Int32?)
+  Delete(sheet~ : String, base~ : Int32?)
+}
+pub fn SheetBody::to_json(Self) -> @json.Json
+
+#derive(Eq, @debug.Debug)
+pub(all) enum SheetOp {
+  AddSheet
+  RenameSheet
+  DeleteSheet
+}
 
 #derive(Eq, @debug.Debug)
 pub(all) struct SizeBody {

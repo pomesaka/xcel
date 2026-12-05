@@ -24,7 +24,7 @@ mise を有効にしていないシェルでは、`mise exec -- moon …`の形�
 | パッケージ | 持つもの |
 |---|---|
 | `cmd/xcel` | CLI。引数の解釈、ファイルの読み書き、JSONの出力。`set`、`changes`、`save`、`comments`、`reply`、`resolve`は動いている`xcel-serve`を通す。`xcel channel`はClaude CodeのチャネルのMCP stdioのサーバー。native |
-| `cmd/xcel-serve` | ローカルのHTTPサーバー。`xcel-serve <book.xlsx>`でブックを開いて再計算し、画面のjs、シートの形、64行×32列の塊ごとのセル、SSEの変更の口を出す。書き込みの口（`POST /api/set`、書式の`/api/format`、行と列の口、行の高さと列の幅の口、結合の`/api/merge`と`/api/unmerge`）を持ち、版と人の変更の記録を持つ。書式の口は`format.mbt`、大きさの口は`size.mbt`、結合の口は`merge.mbt`。コメントの口とチャネルの届け先は`comments.mbt`。`--demo`は手で組み立てたブック。native |
+| `cmd/xcel-serve` | ローカルのHTTPサーバー。`xcel-serve <book.xlsx>`でブックを開いて再計算し、画面のjs、シートの形、64行×32列の塊ごとのセル、SSEの変更の口を出す。書き込みの口（`POST /api/set`、書式の`/api/format`、行と列の口、行の高さと列の幅の口、結合の`/api/merge`と`/api/unmerge`、シートの`/api/sheets/*`）を持ち、版と人の変更の記録を持つ。書式の口は`format.mbt`、大きさの口は`size.mbt`、結合の口は`merge.mbt`、シートの口は`sheets.mbt`。コメントの口とチャネルの届け先は`comments.mbt`。`--demo`は手で組み立てたブック。native |
 | `cmd/local` | CLIとサーバーが同じに決める手元の決め（ポート、`~/.cache/xcel/token`の置き場、ブックの絶対パスの比べ方）。native |
 | `web/` | ブラウザの画面。上の帯のシートのタブと数式バー、canvasに見える範囲の塊だけを取って描く格子。セルと範囲を選んで直し、元に戻す。コメントのパネル（範囲に書いてClaude Codeへ送る、返事を読む、解決にする）。数式バーの右の書式の帯（太字、塗り、揃え、表示の形式を`POST /api/format`で当てる。ボタンには打つ先のセルの書式（`/api/cell`の`format`）を出す。styles.xml の無いブック（`/api/book`の`can_format`が偽）では押せない）と、結合と解除のボタン（`merge_ui.mbt`）。列と行の見出しの境のドラッグとダブルクリックで大きさを変える（`resize.mbt`。文字の幅は画面で測る）。状態はMoonBitが持ち、DOMはextern "js"の薄い束縛で触る（パネルはMoonBitが作ったJSONのとおりに組む）。帯とパネルの色と寸法はui-designのlumaのテーマのtoken（`cmd/xcel-serve/theme/`を`scripts/gen-theme.sh`で`theme.mbt`に写す）。js |
 | `cmd/calc-bench` | 手元の計測。合成のブックで再計算の時間を測る。native |
@@ -33,7 +33,7 @@ mise を有効にしていないシェルでは、`mise exec -- moon …`の形�
 | `cmd/write-check` | 手元の確かめ。実際のブックの1つのセルに数を書き、変えたセルと下流だけを計算して保存する。件数だけを出す。native |
 | `src/comment` | 人がセルや範囲に付けたコメントと、人とClaudeのやりとり。ファイルの形（`<book>.xlsx.xcel.json`）の読み書きと、Claudeへ届ける中身。置き場とチャネルはサーバー（`cmd/xcel-serve/comments.mbt`）が持つ |
 | `src/view` | 人の見方で読む形（`table`、`diff`、`dump`、セルの表示）。CLIとサーバーが共有する。依存はcoreだけ |
-| `src/xlsx` | xlsxの部品（ブック、シート、共有文字列、スタイル、条件付き書式、入力規則）と`core`のモデルの間の変換。解釈しない部品の保持。保存は、元の部品を読み直したシートとモデルを比べ、変わった`<c>`だけを書き換える。行の挿入と削除は、ブックが記録した編集を読み直した部品に当て直してから比べる（`rows.mbt`） |
+| `src/xlsx` | xlsxの部品（ブック、シート、共有文字列、スタイル、条件付き書式、入力規則）と`core`のモデルの間の変換。解釈しない部品の保持。保存は、元の部品を読み直したシートとモデルを比べ、変わった`<c>`だけを書き換える。行の挿入と削除とシートの編集は、ブックが記録した編集を読み直した部品に当て直してから比べる（`lines.mbt`、`sheets.mbt`） |
 | `src/calc` | ブックの再計算。依存のグラフ、変えたセルから下流だけの再計算、揮発性の関数、評価で決まる参照（OFFSET などが評価で作った範囲を、前の評価の結果として依存に覚え、評価のたびに差し替える）、循環参照の検出。条件付き書式と入力規則の評価器も作る。式のセルへの書き込みは`Calc::set_cell`だけを通し、行の挿入と削除は`Calc::edit_lines`だけを通す（`Sheet::set`や`Workbook::apply_line_edit`を直に呼ぶと依存の逆引きが古くなる） |
 | `src/formula` | 数式の字句、構文、評価。関数の実装 |
 | `src/core` | ブックのモデル（セルのアドレス、値、エラー値、日付のシリアル値、表示の形式） |
@@ -57,6 +57,7 @@ zipとdeflateは、標準ライブラリの`moonbitlang/core/archive/zip`（実�
 - MoonBitは`mise install`で入れる。mise の公式の登録に無いので、第三者製のvfoxプラグイン（`vfox:maya0513/vfox-moonbit`）を使う。版は`mise.toml`で`1.0.0-rc1`に固定している。`latest`は安定版の0.10系を入れる。正式な1.0.0が出たら固定を上げる
 - CLIはnative、ブラウザの画面はjsでビルドする。`src/`の下は両方で通す（`./scripts/check.sh`が両方を走らせる）
 - MoonBitは1.0の直前で、ネットの記事は古い文法のことが多い。言語と標準ライブラリは、公式の文書（https://docs.moonbitlang.com）と、`~/.local/share/mise/installs/vfox-maya0513-vfox-moonbit/*/lib/core`の標準ライブラリのソースで確かめる
+- `String`と`StringView`の`compare`（`<`、`Array::sort`も同じ）は辞書順でなく、長さを先に比べる。`"Zed" < "Alpha"`になる。辞書順が要る所（数式の文字列の比較、名前で並べた出力）は`lexical_compare`を使う。テストの期待値を辞書順のつもりで手で並べると食い違う（MoonBit 1.0.0-rc1の`lib/core/builtin/string.mbt`、2026-12に確認）
 - 作りは、同じ作者のホワイトボードxwb（`~/github.com/pomesaka/xwhiteboard`）にならう。CLI、サーバー、画面の分け方、人の変更の記録、コメントをClaude Codeへ送るチャネルは、xwbの`CLAUDE.md`と`docs/agent-guide.md`を読んでから設計する。xwbの作業コピーは直さない
 
 ## 作りの決めごと

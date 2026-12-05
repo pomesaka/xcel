@@ -22,6 +22,8 @@ pub(all) enum ModelError {
   SplitsArray(String, Range)
   /// 行の編集で参照をずらす式が読めない。(式のある場所, 式)
   UnreadableFormula(String, String)
+  /// 消すと見えるシートが無くなる（最後の 1 枚か、ほかが全部隠れている）。消そうとしたシートの名前
+  LastVisibleSheet(String)
 }
 
 ///|

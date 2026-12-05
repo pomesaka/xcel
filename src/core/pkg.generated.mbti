@@ -42,9 +42,13 @@ pub fn index_after(ArrayView[LineEdit], Axis, Int32) -> Int32?
 
 pub fn is_leap_year(Int32) -> Bool
 
+pub fn is_reserved_sheet_name(String) -> Bool
+
 pub fn is_valid_sheet_name(String) -> Bool
 
 pub fn letters_to_col(StringView) -> Int32?
+
+pub fn names_after_sheet_delete(Array[DefinedName], Int32) -> Array[DefinedName]
 
 pub fn parse_argb_hex(StringView) -> UInt32?
 
@@ -462,6 +466,7 @@ pub(all) enum ModelError {
   NoSheet(String)
   SplitsArray(String, Range)
   UnreadableFormula(String, String)
+  LastVisibleSheet(String)
 }
 
 pub struct NumFmt {
@@ -555,6 +560,7 @@ pub fn Sheet::name(Self) -> String
 pub fn Sheet::new(String) -> Self
 pub fn Sheet::remove(Self, CellRef) -> Unit
 pub fn Sheet::remove_merge(Self, Range) -> Unit
+pub fn Sheet::rewrite_formulas(Self, (String, String, Int32, Int32) -> String?) -> Result[Array[CellRef], ModelError]
 pub fn Sheet::row_cells(Self, Int32) -> Array[(Int32, Cell)]
 pub fn Sheet::row_height(Self, Int32) -> Double
 pub fn Sheet::row_info(Self, Int32) -> RowInfo?
@@ -574,6 +580,18 @@ pub fn Sheet::used_range(Self) -> Range?
 pub fn Sheet::validation_at(Self, CellRef) -> DataValidation?
 pub fn Sheet::validations(Self) -> Array[DataValidation]
 pub fn Sheet::visibility(Self) -> SheetVisibility
+
+#derive(Eq, @debug.Debug)
+pub(all) enum SheetEdit {
+  Add(name~ : String)
+  Rename(from~ : String, to~ : String)
+  Delete(name~ : String)
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct SheetEditReport {
+  rewritten : Array[(String, CellRef)]
+}
 
 #derive(Eq, @debug.Debug)
 pub(all) enum SheetKind {
@@ -673,6 +691,7 @@ pub struct Workbook {
 pub fn Workbook::add_defined_name(Self, DefinedName) -> Result[Unit, ModelError]
 pub fn Workbook::add_sheet(Self, Sheet) -> Result[Int32, ModelError]
 pub fn Workbook::apply_line_edit(Self, String, LineEdit, (String, String, Int32, Int32) -> String?) -> Result[LineEditReport, ModelError]
+pub fn Workbook::apply_sheet_edit(Self, SheetEdit, (String, String, Int32, Int32) -> String?) -> Result[SheetEditReport, ModelError]
 pub fn Workbook::date_system(Self) -> DateSystem
 pub fn Workbook::defined_names(Self) -> Array[DefinedName]
 pub fn Workbook::display(Self, Sheet, CellRef) -> Result[Display, NumFmtError]
@@ -683,6 +702,7 @@ pub fn Workbook::set_date_system(Self, DateSystem) -> Unit
 pub fn Workbook::sheet(Self, String) -> Sheet?
 pub fn Workbook::sheet_at(Self, Int32) -> Sheet?
 pub fn Workbook::sheet_count(Self) -> Int32
+pub fn Workbook::sheet_edits(Self) -> Array[(Int32, SheetEdit)]
 pub fn Workbook::sheet_index(Self, String) -> Int32?
 pub fn Workbook::sheets(Self) -> Array[Sheet]
 pub fn Workbook::to_1900_serial(Self, Double) -> Double

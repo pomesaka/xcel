@@ -21,7 +21,7 @@ fn stale_base(edits : Edits, base : Int32?) -> Refused? {
     Some(b) if b < edits.rows_version =>
       Some({
         status: 409,
-        message: "base（\{b}）の後に行か列の挿入か削除があり（版 \{edits.rows_version}）、番地がずれている。読み直してから書く",
+        message: "base（\{b}）の後に行か列の挿入か削除、シートの編集があり（版 \{edits.rows_version}）、番地がずれている。読み直してから書く",
       })
     _ => None
   }
@@ -55,7 +55,8 @@ fn shift_pending(
 /// POST /api/rows/insert、/api/rows/delete、/api/cols/insert、/api/cols/delete。
 /// make は口で決まる編集の作り方（行か列と数から LineEdit）。
 /// 返すのは（状態の番号, 返事, 流すか）。返事は event: rows の data と同じで、
-/// `{"version", "sheet", "edit": line_edit_json, "changed": 値の変わったセルの数, "comments_removed": [id]}`。
+/// `{"version", "sheet", "edit": line_edit_json, "changed": 値の変わったセルの数, "comments_removed": [id],
+/// "circular": State::circular_json}`。
 /// 断るとき（4xx）は何も変えない。
 fn handle_rows(
   state : State,
@@ -130,7 +131,8 @@ fn apply_rows(
         | InvalidSheetName(_)
         | DuplicateSheetName(_)
         | DuplicateDefinedName(_)
-        | EmptyRanges,
+        | EmptyRanges
+        | LastVisibleSheet(_),
       ),
     ) as e =>
       return Err({
@@ -153,5 +155,6 @@ fn apply_rows(
     "edit": @view.line_edit_json(req.edit),
     "changed": Json::number(report.changed.length().to_double()),
     "comments_removed": Json::array(removed.map(id => Json::string(id))),
+    "circular": state.circular_json(),
   })
 }

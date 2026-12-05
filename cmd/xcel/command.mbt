@@ -47,6 +47,8 @@ enum Command {
   )
   DiffPositional(a~ : String, b~ : String)
   Dump(path~ : String)
+  /// 直さないと壊れたままのもの（今は循環参照）を出す
+  Check(path~ : String)
   Resave(input~ : String, output~ : String)
 }
 
@@ -60,7 +62,8 @@ fn Command::inputs(self : Command) -> Array[String] {
     | Table(path~, ..)
     | Cf(path~, ..)
     | Validations(path~, ..)
-    | Dump(path~) => [path]
+    | Dump(path~)
+    | Check(path~) => [path]
     DiffKeyed(a~, b~, ..) | DiffPositional(a~, b~) => [a, b]
     Resave(input~, ..) => [input]
   }
@@ -73,7 +76,12 @@ fn Command::needs_today(self : Command) -> Bool {
   match self {
     Help(_) | Sheets(..) | Resave(..) => false
     Cf(today~, ..) | Validations(today~, ..) => today is None
-    Read(..) | Table(..) | DiffKeyed(..) | DiffPositional(..) | Dump(..) => true
+    Read(..)
+    | Table(..)
+    | DiffKeyed(..)
+    | DiffPositional(..)
+    | Dump(..)
+    | Check(..) => true
   }
 }
 
@@ -82,6 +90,8 @@ fn Command::needs_today(self : Command) -> Bool {
 struct Output {
   stdout : String
   file : (String, Bytes)?
+  /// 終了コードを 1 にするか。出力は標準出力に出す（xcel check が壊れたものを見つけたとき）
+  failed : Bool
 }
 
 ///|
@@ -129,6 +139,9 @@ let commands : Array[(String, String, String)] = [
     "dump", "xcel dump <book>", "ブック全体を 1 セル 1 行のテキストにする",
   ),
   (
+    "check", "xcel check <book>", "直さないと壊れたままのもの（循環参照）",
+  ),
+  (
     "resave", "xcel resave <in> <out>", "読んで何も変えずに書く（往復の確かめ）",
   ),
   (
@@ -146,6 +159,15 @@ let commands : Array[(String, String, String)] = [
   (
     "col-width", "xcel col-width <book> [--sheet S] <列>[:<列>] <幅|default>",
     "動いている xcel-serve を通して、列の幅（文字の幅、255 まで）を変える。default でシートの既定の幅に戻す",
+  ),
+  (
+    "add-sheet", "xcel add-sheet <book> <名前>", "動いている xcel-serve を通して、空のシートを末尾に足す",
+  ),
+  (
+    "rename-sheet", "xcel rename-sheet <book> <シート> <新しい名前>", "動いている xcel-serve を通して、シートの名前を変える。ブック中の式と名前の定義のシートの名前も書き換える",
+  ),
+  (
+    "delete-sheet", "xcel delete-sheet <book> <シート>", "動いている xcel-serve を通して、シートを消す。ほかの式でこのシートを指す参照は #REF! になる",
   ),
   (
     "merge", "xcel merge <book> [--sheet S] <範囲>", "動いている xcel-serve を通して、範囲を結合する。左上のほかのセルに値か式があれば断る",
@@ -198,7 +220,7 @@ fn usage_of(name : String) -> String {
 }
 
 ///|
-let usage : String = "usage: xcel <sheets|read|table|cf|validations|diff|dump|resave|set|format|row-height|col-width|merge|unmerge|insert-rows|delete-rows|insert-cols|delete-cols|changes|save|comments|reply|resolve|channels|channel> …  (xcel --help)"
+let usage : String = "usage: xcel <sheets|read|table|cf|validations|diff|dump|resave|set|format|row-height|col-width|merge|unmerge|add-sheet|rename-sheet|delete-sheet|insert-rows|delete-rows|insert-cols|delete-cols|changes|save|comments|reply|resolve|channels|channel> …  (xcel --help)"
 
 ///|
 /// --help の文。
@@ -338,6 +360,11 @@ fn parse_command(args : Array[String]) -> Command raise UsageError {
       let (pos, _) = parse_flags(rest, [])
       guard pos is [path] else { raise bad() }
       Dump(path~)
+    }
+    "check" => {
+      let (pos, _) = parse_flags(rest, [])
+      guard pos is [path] else { raise bad() }
+      Check(path~)
     }
     "resave" => {
       let (pos, _) = parse_flags(rest, [])
@@ -501,9 +528,9 @@ fn execute(
     let filled = fill_uncached(book, now)
     (book, filled)
   }
-  let json = (j : Json) => { stdout: j.stringify(), file: None, }
+  let json = (j : Json) => { stdout: j.stringify(), file: None, failed: false, }
   match command {
-    Help(name) => { stdout: help_text(name), file: None, }
+    Help(name) => { stdout: help_text(name), file: None, failed: false, }
     Sheets(path~) => json(sheets_json(open_book(path)))
     Read(path~, sheet~, range~, with_empty_formulas~) => {
       let (book, filled) = open_filled(path)
@@ -537,7 +564,15 @@ fn execute(
     DiffPositional(a~, b~) =>
       json(diff_positional_json(open_filled(a).0, open_filled(b).0))
     Dump(path~) =>
-      { stdout: @view.dump(open_filled(path).0.workbook), file: None, }
+      {
+        stdout: @view.dump(open_filled(path).0.workbook),
+        file: None,
+        failed: false,
+      }
+    Check(path~) => {
+      let (j, found) = check_json(open_book(path), now)
+      { stdout: j.stringify(), file: None, failed: found, }
+    }
     Resave(input~, output~) => {
       let bytes = read(input)
       let out = @xlsx.Book::open(bytes).save()
@@ -548,6 +583,7 @@ fn execute(
           "same": Json::boolean(bytes == out),
         }).stringify(),
         file: Some((output, out)),
+        failed: false,
       }
     }
   }

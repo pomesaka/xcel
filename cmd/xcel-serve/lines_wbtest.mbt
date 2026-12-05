@@ -31,6 +31,7 @@ test "行の編集は、セルと式をずらし、版を上げ、返事に編�
     "edit": { "axis": "rows", "kind": "insert", "at": 0, "count": 2 },
     "changed": 0,
     "comments_removed": [],
+    "circular": [],
   })
   assert_eq(entry_at(s, "Zeta", "A3"), Value(Number(1.0)))
   assert_eq(entry_at(s, "Zeta", "B3"), Formula("A3+1"))
@@ -372,4 +373,22 @@ async test "行の編集の後に保存して開き直すと、コメントは�
   )
   assert_eq(reopened_comments(path), [("c1", "A1", false), ("c2", "A5", false)])
   @fs.remove(path.rev_split_once("/").unwrap().0.to_string(), recursive=true)
+}
+
+///|
+test "行の編集の返事の circular は、ずれた後の番地でブック全体の循環を返す" {
+  let s = write_state()
+  let e = Edits::new()
+  let cs = @comment.Comments::new()
+  send(
+    s, e, "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"A1\",\"formula\":\"B1\"}]}",
+  )
+  |> ignore
+  let (_, reply, _) = send_rows(
+    s, e, cs, "insert", "{\"sheet\":\"Zeta\",\"at\":0,\"count\":1}",
+  )
+  assert_eq(get(reply, "circular"), [
+    { "sheet": "Zeta", "at": "A2" },
+    { "sheet": "Zeta", "at": "B2" },
+  ])
 }

@@ -541,7 +541,10 @@ test "書式付きの共有の文字は、同じ文字の新しいセルに使�
 ///|
 test "セルと足した書式のほかのモデルの変更は、保存で断る" {
   let cases : Array[(String, (@xlsx.Book) -> Unit raise)] = [
-    ("シートの名前", book => book.workbook.rename_sheet(0, "T").unwrap()),
+    (
+      "記録の無いシートの名前",
+      book => book.workbook.rename_sheet(0, "T").unwrap(),
+    ),
     ("シートの表示", book => sheet_of(book).set_visibility(Hidden)),
     (
       "定義された名前",

@@ -1,5 +1,5 @@
 ///|
-/// 動いている xcel-serve を通すコマンド（set、format、row-height、col-width、merge、unmerge、insert-rows、delete-rows、insert-cols、delete-cols、changes、save、comments、reply、resolve）。
+/// 動いている xcel-serve を通すコマンド（set、format、row-height、col-width、merge、unmerge、add-sheet、rename-sheet、delete-sheet、insert-rows、delete-rows、insert-cols、delete-cols、changes、save、comments、reply、resolve）。
 /// 書き込みはサーバーの 1 点を通すので、CLI はファイルを直に書かない。サーバーが無ければ断る。
 priv enum RemoteOp {
   /// input は打ったままの文字。ブックの日付の基準が分かってから @view.parse_entry で読む
@@ -14,6 +14,8 @@ priv enum RemoteOp {
     count~ : Int32,
     size~ : Double?,
   )
+  /// シートの足し、名前の変更、削除。本文はそのまま送る
+  Sheet(op~ : @view.SheetOp, body~ : @view.SheetBody)
   /// 結合か解除
   Merge(sheet~ : String?, op~ : @view.MergeOp, range~ : @core.Range)
   /// 範囲の書式を変える
@@ -160,6 +162,27 @@ fn parse_remote(args : Array[String]) -> RemoteCommand? raise UsageError {
           size~,
         ),
       })
+    }
+    "add-sheet" => {
+      guard rest is [path, sheet_name] else { raise bad() }
+      Some({
+        path,
+        op: Sheet(op=AddSheet, body=Add(name=sheet_name, base=None)),
+      })
+    }
+    "rename-sheet" => {
+      guard rest is [path, sheet, sheet_name] else { raise bad() }
+      Some({
+        path,
+        op: Sheet(
+          op=RenameSheet,
+          body=Rename(sheet~, name=sheet_name, base=None),
+        ),
+      })
+    }
+    "delete-sheet" => {
+      guard rest is [path, sheet] else { raise bad() }
+      Some({ path, op: Sheet(op=DeleteSheet, body=Delete(sheet~, base=None)), })
     }
     "merge" | "unmerge" => {
       let (pos, flags) = parse_flags(rest, ["sheet"])
@@ -395,6 +418,7 @@ fn remote_request(
       }
       Ok((POST, @view.size_path(axis), Some(body.to_json())))
     }
+    Sheet(op~, body~) => Ok((POST, @view.sheet_path(op), Some(body.to_json())))
     Merge(sheet~, op~, range~) => {
       let name = match sheet_name(sheet) {
         Ok(n) => n
