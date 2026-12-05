@@ -18,6 +18,13 @@ test "読んだ式を元の綴りに戻す" {
     ("_xlfn.TEXTJOIN(\",\",TRUE,A1:A3)", "_xlfn.TEXTJOIN(\",\",TRUE,A1:A3)"),
     ("TEXTJOIN(\",\",TRUE,A1)", "_xlfn.TEXTJOIN(\",\",TRUE,A1)"),
     ("_xlfn.FUTUREFN(1)", "_xlfn.FUTUREFN(1)"),
+    // 新しい関数の接頭辞。シートの式だけの関数は _xlws. も付く
+    ("SEQUENCE(2)", "_xlfn.SEQUENCE(2)"),
+    ("sort(A1:A3)", "_xlfn._xlws.SORT(A1:A3)"),
+    ("_xlfn._xlws.FILTER(A1:A3,A1:A3>0)", "_xlfn._xlws.FILTER(A1:A3,A1:A3>0)"),
+    (
+      "_xlfn.UNIQUE(A1:A3)+_xlfn.SINGLE(A1)", "_xlfn.UNIQUE(A1:A3)+_xlfn.SINGLE(A1)",
+    ),
     ("1.5E-07", "1.5E-07"),
     ("1E+20", "100000000000000000000"),
     ("0.1", "0.1"),

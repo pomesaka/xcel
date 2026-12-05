@@ -120,9 +120,7 @@ fn write_expr(
       write_expr(buf, r, p + 1, scope)
     }
     Call(name, args) => {
-      if xlfn_functions.contains(name) {
-        buf.write_string("_xlfn.")
-      }
+      buf.write_string(function_prefix(name))
       buf.write_string(name)
       buf.write_char('(')
       for i, a in args {
