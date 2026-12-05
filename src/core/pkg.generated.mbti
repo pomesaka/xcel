@@ -14,6 +14,8 @@ pub const MAX_ROWS : Int32 = 1048576
 
 pub fn add_months(Int32, Int32) -> Int32?
 
+pub fn builtin_numfmt(Int32, locale? : Locale) -> String?
+
 pub fn col_to_letters(Int32) -> String
 
 pub fn date_to_serial(Int32, Int32, Int32) -> Int32?
@@ -21,6 +23,8 @@ pub fn date_to_serial(Int32, Int32, Int32) -> Int32?
 pub fn days_in_month(Int32, Int32) -> Int32
 
 pub fn end_of_month(Int32, Int32) -> Int32?
+
+pub fn general_number(Double) -> String
 
 pub fn is_leap_year(Int32) -> Bool
 
@@ -45,6 +49,24 @@ pub(all) struct CellRef {
 pub fn CellRef::parse(StringView) -> Self?
 pub fn CellRef::to_a1(Self) -> String
 
+#derive(Eq, @debug.Debug)
+pub(all) enum Color {
+  Auto
+  Rgb(UInt32)
+  Indexed(Int32)
+  Theme(Int32, Double)
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum CompareOp {
+  Lt
+  Le
+  Gt
+  Ge
+  Eq
+  Ne
+}
+
 #derive(Compare, Eq, @debug.Debug)
 pub(all) struct Date {
   year : Int32
@@ -63,6 +85,12 @@ pub(all) struct DateTime {
 }
 
 #derive(Eq, @debug.Debug)
+pub(all) struct Display {
+  text : String
+  color : Color?
+}
+
+#derive(Eq, @debug.Debug)
 pub(all) enum ErrorValue {
   Null
   Div0
@@ -75,6 +103,31 @@ pub(all) enum ErrorValue {
 pub fn ErrorValue::from_excel(StringView) -> Self?
 pub fn ErrorValue::to_excel(Self) -> String
 
+pub(all) struct Locale {
+  month_names : Array[String]
+  month_abbrs : Array[String]
+  day_names : Array[String]
+  day_abbrs : Array[String]
+  am : String
+  pm : String
+  builtin_date : String
+  builtin_datetime : String
+}
+pub fn Locale::en_us() -> Self
+
+pub struct NumFmt {
+  // private fields
+}
+pub fn NumFmt::format(Self, Value, locale? : Locale) -> Display
+pub fn NumFmt::is_date(Self) -> Bool
+pub fn NumFmt::parse(String) -> Result[Self, NumFmtError]
+
+#derive(Eq, @debug.Debug)
+pub(all) enum NumFmtError {
+  Unsupported(String)
+  Invalid(String)
+}
+
 #derive(Eq, @debug.Debug)
 pub(all) struct Range {
   start : CellRef
@@ -83,6 +136,12 @@ pub(all) struct Range {
 pub fn Range::contains(Self, CellRef) -> Bool
 pub fn Range::parse(StringView) -> Self?
 pub fn Range::to_a1(Self) -> String
+
+#derive(Eq, @debug.Debug)
+pub(all) struct SectionCondition {
+  op : CompareOp
+  value : Double
+}
 
 #derive(Eq, @debug.Debug)
 pub(all) enum Value {

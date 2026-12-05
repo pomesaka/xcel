@@ -1,0 +1,184 @@
+///|
+fn fmt(f : String, v : @core.Value) -> String {
+  match @core.NumFmt::parse(f) {
+    Ok(nf) => nf.format(v).text
+    Err(_) => "ERR"
+  }
+}
+
+///|
+test "数の書式" {
+  let cases : Array[(String, Double, String)] = [
+    ("General", 0.0, "0"),
+    ("General", 1234.5, "1234.5"),
+    ("General", 0.1 + 0.2, "0.3"),
+    ("General", -5.0, "-5"),
+    ("General", 123456789012.0, "1.23457E+11"),
+    ("General", 1.0e-10, "1E-10"),
+    ("General", 2.0 / 3.0, "0.666666667"),
+    ("", 42.0, "42"),
+    ("0", 1.5, "2"),
+    ("0", -1.5, "-2"),
+    ("0", 0.4, "0"),
+    ("0.00", 1.005, "1.01"), // 有効数字 15 桁で見ると 1.00500…なので繰り上がる
+    ("0.00", 3.14159, "3.14"),
+    ("0.00", -0.001, "-0.00"),
+    ("#,##0", 1234567.0, "1,234,567"),
+    ("#,##0", 0.0, "0"),
+    ("#,##0", -1234.0, "-1,234"),
+    ("#,##0", 999.5, "1,000"),
+    ("#,##0.00", 1234.567, "1,234.57"),
+    ("#,##0,", 1234567.0, "1,235"),
+    ("0.00%", 0.1234, "12.34%"),
+    ("0%", 0.07, "7%"),
+    ("0.00E+00", 12345.0, "1.23E+04"),
+    ("0.00E+00", 0.000123, "1.23E-04"),
+    ("0.00E+00", 0.0, "0.00E+00"),
+    ("0.00E+00", 9.999, "1.00E+01"),
+    ("##0.0E+0", 12345.0, "12.3E+3"),
+    ("##0.0E+0", 1234567.0, "1.2E+6"),
+    ("#.##", 0.5, ".5"),
+    ("#.##", 2.0, "2."),
+    ("0.0#", 1.5, "1.5"),
+    ("0.0#", 1.25, "1.25"),
+    ("???.??", 1.5, "  1.5 "),
+    (".00", 1.5, "1.50"),
+    ("000-0000", 1234567.0, "123-4567"),
+    ("00000", 42.0, "00042"),
+    ("0;(0)", -5.0, "(5)"),
+    ("0;(0)", 5.0, "5"),
+    ("0;-0;\"zero\"", 0.0, "zero"),
+    ("\"$\"#,##0.00", 1234.5, "$1,234.50"),
+    ("\"$\"#,##0.00", -1.0, "-$1.00"),
+    ("[$€-407]#,##0", 5.0, "€5"),
+    ("[$-411]0", 5.0, "5"),
+    ("0\" kg\"", 3.0, "3 kg"),
+    ("0\\ \\k\\g", 3.0, "3 kg"),
+    ("[>=100]0\"+\";0", 150.0, "150+"),
+    ("[>=100]0\"+\";0", 5.0, "5"),
+    ("@", 5.0, "5"),
+    ("General\" pcs\"", 3.0, "3 pcs"),
+  ]
+  for case in cases {
+    let (f, x, want) = case
+    assert_eq((f, x, fmt(f, Number(x))), (f, x, want))
+  }
+}
+
+///|
+test "組み込みの番号" {
+  let cases : Array[(Int32, @core.Value, String)] = [
+    (0, Number(1.5), "1.5"),
+    (3, Number(1234.0), "1,234"),
+    (10, Number(0.5), "50.00%"),
+    (14, Number(45292.0), "1/1/2024"),
+    (22, Number(45292.5), "1/1/2024 12:00"),
+    (37, Number(-1234.0), "(1,234)"),
+    (41, Number(1234.0), " 1,234 "),
+    (41, Number(0.0), " - "),
+    (41, Number(-1234.0), " (1,234)"),
+    (41, Text("ab"), " ab "),
+    (46, Number(1.5), "36:00:00"),
+    (49, Text("ab"), "ab"),
+  ]
+  for case in cases {
+    let (id, v, want) = case
+    let f = @core.builtin_numfmt(id).unwrap()
+    assert_eq((id, fmt(f, v)), (id, want))
+  }
+  for id in [27, 36, 50, -1] {
+    assert_eq(@core.builtin_numfmt(id), None)
+  }
+}
+
+///|
+test "日付と時刻の書式" {
+  // 45292 は 2024-01-01（月曜）
+  let cases : Array[(String, Double, String)] = [
+    ("m/d", 45292.0, "1/1"),
+    ("yyyy/mm/dd", 45292.0, "2024/01/01"),
+    ("yy/m/d", 45351.0, "24/2/29"),
+    ("ddd", 45292.0, "Mon"),
+    ("dddd", 45292.0, "Monday"),
+    ("m\"/\"d\"(\"ddd\")\"", 45292.0, "1/1(Mon)"),
+    ("mmm-yy", 45292.0, "Jan-24"),
+    ("mmmm", 45292.0, "January"),
+    ("mmmmm", 45292.0, "J"),
+    ("d-mmm", 60.0, "29-Feb"),
+    ("yyyy-mm-dd", 0.0, "1900-01-00"),
+    ("yyyy-mm-dd hh:mm:ss", 45292.75, "2024-01-01 18:00:00"),
+    ("h:mm", 0.999999, "0:00"), // 秒で丸めて翌日の 0 時
+    ("h:mm AM/PM", 0.75, "6:00 PM"),
+    ("h:mm AM/PM", 0.0, "12:00 AM"),
+    ("h:mm a/p", 0.75, "6:00 p"),
+    ("H:MM", 0.5 + 5.0 / 1440.0, "12:05"),
+    ("mm:ss", 125.0 / 86400.0, "02:05"),
+    ("mm:ss.0", 1.26 / 86400.0, "00:01.3"),
+    ("[h]:mm:ss", 1.5, "36:00:00"),
+    ("[mm]:ss", 1.0 / 24.0, "60:00"),
+    ("yyyy", -1.0, "########"),
+    ("yyyy", 2958466.0, "########"),
+  ]
+  for case in cases {
+    let (f, x, want) = case
+    assert_eq((f, x, fmt(f, Number(x))), (f, x, want))
+  }
+}
+
+///|
+test "色" {
+  let nf = @core.NumFmt::parse("[Blue]0;[Red]-0").unwrap()
+  assert_eq(nf.format(Number(3.0)), { text: "3", color: Some(Indexed(12)), })
+  assert_eq(nf.format(Number(-3.0)), { text: "-3", color: Some(Indexed(10)), })
+  let nf = @core.NumFmt::parse("[Color3]0").unwrap()
+  assert_eq(nf.format(Number(1.0)).color, Some(Indexed(10)))
+}
+
+///|
+test "数でない値" {
+  let cases : Array[(String, @core.Value, String)] = [
+    ("0.00", Text("abc"), "abc"),
+    ("\"x\"@", Text("abc"), "xabc"),
+    ("0;-0;0;\"<\"@\">\"", Text("abc"), "<abc>"),
+    ("0.00", Bool(true), "TRUE"),
+    ("0.00", Error(NA), "#N/A"),
+    ("0.00", Empty, ""),
+  ]
+  for case in cases {
+    let (f, v, want) = case
+    assert_eq(fmt(f, v), want)
+  }
+}
+
+///|
+test "読めない書式" {
+  let cases : Array[(String, @core.NumFmtError)] = [
+    ("# ?/?", Unsupported("分数の書式")),
+    ("[DBNum1]0", Unsupported("[DBNum1]")),
+    ("aaa", Unsupported("a の日付の書式")),
+    ("ggge", Unsupported("g の日付の書式")),
+    ("\"abc", Invalid("閉じていない引用符")),
+    ("[Red0", Invalid("閉じていない [")),
+    ("0;0;0;@;0", Invalid("節が 4 つより多い")),
+    ("[>x]0", Invalid("読めない条件 [>x]")),
+  ]
+  for case in cases {
+    let (f, want) = case
+    assert_eq(@core.NumFmt::parse(f).map(fn(_) { () }), Err(want))
+  }
+}
+
+///|
+test "日付の書式か" {
+  let cases = [
+    ("yyyy/mm/dd", true),
+    ("[h]:mm", true),
+    ("0.00", false),
+    ("General", false),
+    ("@", false),
+  ]
+  for case in cases {
+    let (f, want) = case
+    assert_eq(@core.NumFmt::parse(f).unwrap().is_date(), want)
+  }
+}
