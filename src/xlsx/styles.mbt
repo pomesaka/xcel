@@ -1,8 +1,8 @@
 ///|
 /// styles.xml を @core.StyleTable に読む。表示に使う項目（表示の形式、文字の太字と斜体と色、塗り、
 /// 罫線、セルの書式と横の揃え、条件付き書式の差分の書式）だけを読み、横の揃えのほかの配置は読まない（部品のバイト列は残る）。
-fn read_styles(
-  archive : @zip.Archive,
+fn[P : PartSource] read_styles(
+  archive : P,
   part : String,
   table : @core.StyleTable,
   warnings : Array[String],
@@ -265,8 +265,8 @@ let theme_color_names : Array[String] = [
 ///|
 /// theme1.xml の clrScheme の 12 色。色は `srgbClr val` か、システムの色 `sysClr` の `lastClr`。
 /// 12 色のどれかが無いか、ほかの色の書き方（hslClr など）なら XlsxError。番号がずれた表を返さないため。
-fn read_theme_colors(
-  archive : @zip.Archive,
+fn[P : PartSource] read_theme_colors(
+  archive : P,
   part : String,
 ) -> Array[UInt32] raise XlsxError {
   let root = parse_part(archive, part)

@@ -1,11 +1,14 @@
 ///|
-/// 動いている xcel-serve を通すコマンド（set、changes、save）。
+/// 動いている xcel-serve を通すコマンド（set、changes、save、comments、reply、resolve）。
 /// 書き込みはサーバーの 1 点を通すので、CLI はファイルを直に書かない。サーバーが無ければ断る。
 priv enum RemoteOp {
   /// input は打ったままの文字。ブックの日付の基準が分かってから @view.parse_entry で読む
   Set(sheet~ : String?, at~ : @core.CellRef, input~ : String)
   Changes(clear~ : Bool)
   Save
+  Comments
+  Reply(id~ : String, text~ : String)
+  Resolve(id~ : String, reopen~ : Bool)
 }
 
 ///|
@@ -38,6 +41,22 @@ fn parse_remote(args : Array[String]) -> RemoteCommand? raise UsageError {
       let (pos, _) = parse_flags(rest, [])
       guard pos is [path] else { raise bad() }
       Some({ path, op: Save, })
+    }
+    "comments" => {
+      let (pos, _) = parse_flags(rest, [])
+      guard pos is [path] else { raise bad() }
+      Some({ path, op: Comments, })
+    }
+    "reply" => {
+      let (pos, _) = parse_flags(rest, [])
+      guard pos is [path, id, text] else { raise bad() }
+      guard text.trim() != "" else { raise UsageError("返事の本文が空") }
+      Some({ path, op: Reply(id~, text~), })
+    }
+    "resolve" => {
+      let (pos, flags) = parse_flags(rest, [], switches=["reopen"])
+      guard pos is [path, id] else { raise bad() }
+      Some({ path, op: Resolve(id~, reopen=flags.has("reopen")), })
     }
     _ => None
   }
@@ -131,6 +150,23 @@ fn remote_request(
     Changes(clear=false) => Ok((GET, "/api/changes", None))
     Changes(clear=true) => Ok((POST, "/api/changes/clear", None))
     Save => Ok((POST, "/api/save", None))
+    Comments => Ok((GET, "/api/comments", None))
+    Reply(id~, text~) =>
+      Ok(
+        (
+          POST,
+          "/api/comment/reply",
+          Some({ "id": Json::string(id), "text": Json::string(text) }),
+        ),
+      )
+    Resolve(id~, reopen~) =>
+      Ok(
+        (
+          POST,
+          "/api/comment/resolve",
+          Some({ "id": Json::string(id), "reopen": Json::boolean(reopen) }),
+        ),
+      )
   }
 }
 

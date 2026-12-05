@@ -11,6 +11,7 @@
 /// - POST /api/set    本文の JSON のセルを書いて再計算する（edit.mbt の handle_set）
 /// - GET /api/changes、POST /api/changes/clear  人の変更の記録
 /// - POST /api/save   開いたファイルに上書きする（edit.mbt の save_reply）
+/// - コメントとチャネルの口は comments.mbt（comment_route）
 /// API はトークン（ヘッダー x-xcel-token か、EventSource のためにクエリの k）を求める。
 async fn main {
   let source = match parse_args(@env.args()[1:].to_owned()) {
@@ -57,6 +58,7 @@ async fn main {
   let t1 = @env.now()
   let state = State::new(file, opened, today)
   let edits = Edits::new()
+  let comments = CommentHub::open(opened.path(), local_utc_offset())
   let t2 = @env.now()
   let hosts = ["127.0.0.1:\{port}", "localhost:\{port}"]
   let server = @http.Server(
@@ -98,6 +100,9 @@ async fn main {
         )
         return
       }
+    }
+    if comment_route(state, comments, req, path, query, conn) {
+      return
     }
     let sheet_of = fn() {
       match query.get("name") {
@@ -283,6 +288,21 @@ async fn local_today() -> Int32 {
         "今日の日付を読めない。XCEL_TODAY=yyyy-mm-dd で渡す: " +
         text,
       )
+  }
+}
+
+///|
+/// 手元の時刻帯の UTC からのずれ（秒）。コメントのやりとりの時刻に付ける。local_today と同じく date コマンドに聞く。
+async fn local_utc_offset() -> Int32 {
+  let mut text = ""
+  @async.with_task_group(async fn(g) {
+    let child = @process.spawn(g, "/bin/date", ["+%z"], stdout=Collect)
+    defer child.stdout.close()
+    text = child.stdout.text.read_all()
+  })
+  match parse_utc_offset(text.trim().to_owned()) {
+    Some(n) => n
+    None => die("手元の時刻帯を読めない: " + text)
   }
 }
 

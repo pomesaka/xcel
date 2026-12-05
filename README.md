@@ -37,3 +37,28 @@ MoonBitの道具は[mise](https://mise.jdx.dev/)で入れる。
 mise install
 moon version --all
 ```
+
+## コメントを Claude に届ける（Claude Code のチャネル）
+
+人が画面でセルや範囲に付けたコメントは、Claude Code の[チャネル](https://code.claude.com/docs/en/channels-reference.md)（研究プレビューの機能）を通ってセッションに届く。Claude は`xcel reply`でそのコメントに返事を書く。形は xwb と同じ。
+
+`moon build --target native --release`で`xcel`を作り、届けたいセッションのプロジェクトの`.mcp.json`に足す。
+
+```json
+{
+  "mcpServers": {
+    "xcel": { "command": "<xcel のリポジトリ>/_build/native/release/build/cmd/xcel/xcel.exe", "args": ["channel"] }
+  }
+}
+```
+
+セッションは旗を付けて起動する。
+
+```sh
+claude --dangerously-load-development-channels server:xcel
+```
+
+- 届け先は、作業フォルダの下にそのブックがあるセッション。フォルダを変えるなら`"args": ["channel", "--root", "<フォルダ>"]`。`xcel-serve`を既定でないポートで動かすなら、`env`に`XCEL_PORT`を入れる
+- 旗なしで起動したセッションは、届いた知らせを捨てる。`xcel channel`は親のプロセスの引数に旗があるかを見て、無ければ届け先に数えない。引数を読めない起動のしかたで届け先にならないときは、`env`に`XCEL_CHANNEL_FORCE=1`を入れる
+- コメントは xlsx に書かず、ブックの横の`<book>.xlsx.xcel.json`に置く
+- つながっているチャネルは`xcel channels`で見られる

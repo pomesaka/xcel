@@ -35,6 +35,24 @@ fn Opened::workbook(self : Opened) -> @core.Workbook {
 }
 
 ///|
+/// 開いたファイルの絶対パス。手で組み立てたブックは None。
+fn Opened::path(self : Opened) -> String? {
+  match self {
+    Built(_) => None
+    File(path~, ..) => Some(path)
+  }
+}
+
+///|
+/// 書き込みで書式を足してよいか。styles.xml の無いブックで足すと、保存が断られて、ほかの変更も保存できなくなる。
+fn Opened::can_add_formats(self : Opened) -> Bool {
+  match self {
+    Built(_) => true
+    File(book~, ..) => book.can_add_formats()
+  }
+}
+
+///|
 /// ブックを再計算してから持つ。today は TODAY() の日（1900 年基準のシリアル値）。
 /// FIXME: today は起動したときに決める。日をまたいで動かし続けると TODAY() が前の日のまま。
 fn State::new(file : String, opened : Opened, today : Int32) -> State {

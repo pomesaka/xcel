@@ -1,9 +1,10 @@
 ///|
 /// 開いた xlsx。読んだモデル（workbook）と、元の zip の部品を持つ。
 /// 保存するときは元の部品を写すので、解釈しない部品（drawing、テーマ、拡張）も読んだバイト列のまま残る。
+/// 元の zip は圧縮したまま持ち、展開した部品は持たない（Package）。
 pub struct Book {
   workbook : @core.Workbook
-  priv archive : @zip.Archive
+  priv zip : Package
   /// シートの位置ごとの共有の式の組。workbook のシートの順と対応する。
   /// FIXME: シートを足すか消すと位置がずれる。書き戻しを作るときに、シートとの対応を1か所に寄せる
   priv shared : Array[SharedFormulas]
@@ -46,9 +47,7 @@ let workbook_content_types : Array[String] = [
 ///|
 /// xlsx のバイト列を開く。zip として読めないか、必要な部品が無いか壊れていれば XlsxError。
 pub fn Book::open(bytes : BytesView) -> Book raise XlsxError {
-  let archive = @zip.read_all(bytes) catch {
-    e => raise fail("", "not a zip: \{e}")
-  }
+  let archive = Package::open(bytes)
   let workbook_part = match
     read_rels(archive, "").filter(r => rel_kind(r) == "officeDocument") {
     [r, ..] => r.target
@@ -161,7 +160,8 @@ pub fn Book::open(bytes : BytesView) -> Book raise XlsxError {
     fills: wb.styles.fills.length(),
     num_fmts: wb.styles.custom_num_fmts(),
   }
-  { workbook: wb, archive, shared, warnings, parts, }
+  archive.verify_rest()
+  { workbook: wb, zip: archive, shared, warnings, parts, }
 }
 
 ///|
@@ -176,8 +176,8 @@ fn relationship_id(e : @xml.Element) -> String? {
 }
 
 ///|
-fn check_content_type(
-  archive : @zip.Archive,
+fn[P : PartSource] check_content_type(
+  archive : P,
   workbook_part : String,
 ) -> Unit raise XlsxError {
   let part = "[Content_Types].xml"
@@ -208,6 +208,12 @@ pub fn Book::shared_formula(
     Some(si) => s.groups.get(si)
     None => None
   }
+}
+
+///|
+/// 保存で書式（cellXfs の xf と表示の形式）を足せるか。styles.xml の無いブックは足せず、足したモデルの保存を断る。
+pub fn Book::can_add_formats(self : Book) -> Bool {
+  self.parts.styles is Some(_)
 }
 
 ///|

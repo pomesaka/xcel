@@ -720,3 +720,28 @@ test "with_num_fmt で足した書式は、元の xf を写して表示の形式
     msg=styles,
   )
 }
+
+///|
+test "r の無い <c> の行で、行の中で数えた列のセルを書き換える" {
+  let sheet = "xl/worksheets/sheet1.xml"
+  let xml = @testbook.sheet_xml(
+    "<row r=\"1\"><c><v>1</v></c><c><v>2</v></c></row>" +
+    "<row r=\"2\"><c><v>3</v></c><c><f>A2*2</f><v>6</v></c><c><v>5</v></c></row>",
+  )
+  let bytes = @testbook.build(
+    @testbook.with_part(@testbook.minimal_parts(), sheet, Some(xml)),
+  )
+  let book = @xlsx.Book::open(bytes)
+  // 2 行目の 3 列目（C2）。r が無いので、行の中の数え方を誤ると別の <c> を書き換える
+  set(book, "C2", { value: Number(7.0), formula: None, style: 0, })
+  let after = unzip(book.save())
+  assert_eq(
+    after.get(sheet),
+    Some(
+      xml.replace(
+        old="<c><v>3</v></c><c><f>A2*2</f><v>6</v></c><c><v>5</v></c>",
+        new="<c r=\"A2\"><v>3</v></c><c r=\"B2\"><f>A2*2</f><v>6</v></c><c r=\"C2\"><v>7</v></c>",
+      ),
+    ),
+  )
+}

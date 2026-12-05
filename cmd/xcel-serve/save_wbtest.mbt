@@ -166,3 +166,18 @@ async test "write_atomic: 書けたら中身が変わり、書けなければ元
   assert_eq(@fs.read_binary(path), b"new")
   @fs.remove(dir, recursive=true)
 }
+
+///|
+test "set: styles.xml の無いブックでは日付の形式を当てず、保存できるままにする" {
+  let (s, _) = file_state(calc_rows("Z9+1"))
+  let e = Edits::new()
+  let body : Json = {
+    "sheet": "S",
+    "cells": [{ "at": "A1", "value": 46441, "num_fmt": 14 }],
+  }
+  let (status, reply, _) = handle_set(s, e, body.stringify())
+  assert_eq(status, 200)
+  assert_false(get(reply, "written").stringify().contains("style_before"))
+  assert_eq(s.book.styles.cell_formats.length(), 1)
+  assert_true(save_bytes(s) is Ok(_))
+}

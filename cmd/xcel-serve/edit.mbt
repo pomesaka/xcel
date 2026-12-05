@@ -171,6 +171,8 @@ fn apply_set(
         })
         continue
       }
+      // 書式を足せないブック（styles.xml が無い）では、形式を当てずに値だけを書く
+      Some(Typed(_)) if !state.opened.can_add_formats() => old_style
       // Excel と同じく、形式が標準のセルにだけ、打った形の形式を当てる
       Some(Typed(n)) =>
         match styles.cell_formats.get(old_style) {
@@ -337,9 +339,9 @@ fn book_reply(state : State, edits : Edits) -> Json {
   let j = state.book_json()
   match j {
     Object(o) => {
-      o["path"] = match state.opened {
-        File(path~, ..) => Json::string(path)
-        Built(_) => Json::null()
+      o["path"] = match state.opened.path() {
+        Some(path) => Json::string(path)
+        None => Json::null()
       }
       o["version"] = Json::number(edits.version.to_double())
       // 画面と CLI は、打った日付をこの基準のシリアル値にする（@view.parse_entry の date_system）
