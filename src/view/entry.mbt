@@ -29,14 +29,14 @@ pub fn parse_entry(
 }
 
 ///|
-/// 打った文字を読んだもの。num_fmt は、打った形が表す表示の形式（組み込みの番号）。
+/// 打った文字を読んだもの。num_fmt は、打った形が表す表示の形式（組み込みの番号か書式の文字）。
 /// Excel と同じく、書くセルの形式が標準のときだけ、書く側（サーバー）がこの形式を当てる。
 #derive(Eq, Debug)
 pub(all) struct Input {
   entry : Entry
   /// 日付は 14、時刻の付いた日付は 22。日付か時刻を返す関数を頭に置いた式も同じ（formula_num_fmt）。
   /// 桁区切り、%、$、指数を書いた数は、その形（parse_typed_number）。ほかは None
-  num_fmt : Int32?
+  num_fmt : @core.NumFmtSpec?
 }
 
 ///|
@@ -59,12 +59,12 @@ pub fn parse_input(
         ),
       ),
       // 時刻を書いたら（0:00 でも）日時の形式
-      num_fmt: Some(if t.contains(" ") { 22 } else { 14 }),
+      num_fmt: Some(Builtin(if t.contains(" ") { 22 } else { 14 })),
     }
   }
   let entry = read_entry(text)
   let num_fmt = match entry {
-    Formula(f) => formula_num_fmt(f)
+    Formula(f) => formula_num_fmt(f).map(n => @core.NumFmtSpec::Builtin(n))
     Value(Number(_)) if !text.has_prefix("'") =>
       parse_typed_number(text.trim().to_owned()).bind(n => n.num_fmt)
     _ => None
@@ -118,16 +118,16 @@ fn read_entry(text : String) -> Entry {
 /// 打った数の値と、打った形が表す表示の形式。
 priv struct TypedNumber {
   value : Double
-  num_fmt : Int32?
+  num_fmt : @core.NumFmtSpec?
 }
 
 ///|
 /// Excel（en-US）が数として受ける打ち方を読む。読めなければ None（文字として入れる）。
 /// - 符号は先頭に 1 つまで。括弧で囲めば負の数（`(1,234)`）。括弧の中には符号を書けない
-/// - 先頭の `$` は通貨（`$1,234`、`-$5`、`$-5`）。形式は桁区切りと同じ 3（小数があれば 4）。組み込みの通貨の 5〜8 は、
-///   ISO/IEC 29500-1 の numFmt の表に無く（"Ids not specified in the listing, such as 5, 6, 7, and 8, shall follow the
-///   number format specified by the formatCode attribute"）、開く Excel のロケールで記号が変わりうるので当てない。
-///   FIXME: `"$"#,##0` を書式の文字で当てる（書き込みの num_fmt が組み込みの番号しか運べない）
+/// - 先頭の `$` は通貨（`$1,234`、`-$5`、`$-5`）。形式は書式の文字 `"$"#,##0`（小数があれば `"$"#,##0.00`）。組み込みの
+///   通貨の 5〜8 は、ISO/IEC 29500-1 の numFmt の表に無く（"Ids not specified in the listing, such as 5, 6, 7, and 8, shall
+///   follow the number format specified by the formatCode attribute"）、開く Excel のロケールで記号が変わりうるので当てない。
+///   FIXME: Excel（en-US）が負の数に当てる形（`$#,##0_);($#,##0)` など）は確かめていない。負の数も同じ文字にしている
 /// - 後ろの `%` はパーセント（値は 100 で割る）。組み込みの 9（小数があれば 10）
 /// - 桁区切りの `,` は、先頭の組が 1〜3 桁、続く組がちょうど 3 桁。組み込みの 3（小数があれば 4）
 /// - 指数（`1e3`）。組み込みの 11（`0.00E+00`）
@@ -191,12 +191,14 @@ fn parse_typed_number(text : String) -> TypedNumber? {
     return None
   }
   let v = if percent { v / 100.0 } else { v }
-  let num_fmt = if exponent {
-    Some(11)
+  let num_fmt : @core.NumFmtSpec? = if exponent {
+    Some(Builtin(11))
   } else if percent {
-    Some(if decimals { 10 } else { 9 })
-  } else if grouped || currency {
-    Some(if decimals { 4 } else { 3 })
+    Some(Builtin(if decimals { 10 } else { 9 }))
+  } else if currency {
+    Some(Code(if decimals { "\"$\"#,##0.00" } else { "\"$\"#,##0" }))
+  } else if grouped {
+    Some(Builtin(if decimals { 4 } else { 3 }))
   } else {
     None
   }

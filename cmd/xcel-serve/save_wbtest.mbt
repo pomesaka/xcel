@@ -183,6 +183,48 @@ test "set: styles.xml の無いブックでは日付の形式を当てず、保�
 }
 
 ///|
+test "set: 書式の文字の num_fmt は numFmts に 1 つだけ足して当て、保存して開き直しても同じ文字" {
+  let s = rules_state()
+  let e = Edits::new()
+  let dollar = "\"$\"#,##0"
+  let set = (a1 : String) => {
+    let body : Json = {
+      "sheet": "タスク",
+      "cells": [{ "at": Json::string(a1), "value": 1234, "num_fmt": dollar }],
+    }
+    handle_set(s, e, body.stringify())
+  }
+  let styles = s.book.styles
+  let before = styles.cell_formats.length()
+  assert_eq(set("Z50").0, 200)
+  assert_eq(set("Z51").0, 200)
+  let sheet = s.book.sheet("タスク").unwrap()
+  let style = (a1 : String) => {
+    sheet.get(@core.CellRef::parse(a1).unwrap()).unwrap().style
+  }
+  // 2 つのセルは同じ書式で、書式は 1 つだけ増える
+  assert_eq(style("Z50"), style("Z51"))
+  assert_eq(styles.cell_formats.length(), before + 1)
+  let id = styles.cell_formats[style("Z50")].num_fmt_id
+  assert_true(id >= 164, msg="\{id}")
+  assert_eq(styles.num_fmt_code(id), Some(dollar))
+  assert_eq(shown(s, "タスク", "Z50"), "$1,234")
+  let book = @xlsx.Book::open(saved_bytes(s)) catch { e => abort("\{e}") }
+  let reopened = book.workbook
+  let cell = reopened
+    .sheet("タスク")
+    .unwrap()
+    .get(@core.CellRef::parse("Z50").unwrap())
+    .unwrap()
+  assert_eq(
+    reopened.styles.num_fmt_code(
+      reopened.styles.cell_formats[cell.style].num_fmt_id,
+    ),
+    Some(dollar),
+  )
+}
+
+///|
 test "set: 打った式はファイルの綴りで持って保存し、見せるときは接頭辞を外す" {
   let (s, _) = file_state("<row r=\"1\"><c r=\"A1\"><v>1</v></c></row>")
   let e = Edits::new()

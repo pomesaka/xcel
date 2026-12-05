@@ -57,7 +57,7 @@ pub(all) enum Skip {
 pub(all) struct TypedInput {
   at : @core.CellRef
   value : @core.Value
-  num_fmt : Int32?
+  num_fmt : @core.NumFmtSpec?
 }
 
 // Type aliases

@@ -619,7 +619,7 @@ test "format_patch: 操作を書式の差分にし、太字と揃えは打つ先
       "表示の形式",
       NumFmt("0.00"),
       Some(plain),
-      { ..none, num_fmt: Some("0.00"), },
+      { ..none, num_fmt: Some(@core.NumFmtSpec::Code("0.00")), },
     ),
   ]
   for c in cases {

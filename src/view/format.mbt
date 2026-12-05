@@ -7,7 +7,7 @@ pub let cell_write_limit : Int32 = 65536
 /// POST /api/format の本文。書式を当てるか、元に戻すかのどちらか。client と base は /api/set と同じ。
 #derive(Eq, Debug)
 pub(all) enum FormatBody {
-  /// `{"sheet", "range", "num_fmt"?, "bold"?, "fill"?, "align"?}`。範囲の全部のセルに、書いた項目だけを当てる
+  /// `{"sheet", "range", "num_fmt"?（書式の文字か番号）, "bold"?, "fill"?, "align"?}`。範囲の全部のセルに、書いた項目だけを当てる
   Apply(
     sheet~ : String,
     range~ : @core.Range,
@@ -129,17 +129,19 @@ pub fn parse_format_body(j : Json) -> Result[FormatBody, String] {
       guard has_patch else {
         return Err("num_fmt、bold、fill、align のどれかを書く")
       }
-      let num_fmt = match o.get("num_fmt") {
+      // 番号が組み込みか numFmts にあるかは、ブックを見るサーバーが確かめる
+      let num_fmt = match o.get("num_fmt").map(@core.NumFmtSpec::from_json) {
         None => None
-        Some(String(code)) if code != "" => {
+        Some(Some(Code(code))) if code != "" => {
           if @core.NumFmt::parse(code) is Err(Unsupported(m) | Invalid(m)) {
             return Err("num_fmt の書式を読めない: \{code}（\{m}）")
           }
-          Some(code)
+          Some(@core.NumFmtSpec::Code(code))
         }
+        Some(Some(Builtin(n))) => Some(@core.NumFmtSpec::Builtin(n))
         Some(_) =>
           return Err(
-            "num_fmt に表示の形式の文字（0.00 など）を書く",
+            "num_fmt に表示の形式の文字（0.00 など）か番号を書く",
           )
       }
       let bold = match o.get("bold") {
@@ -203,8 +205,8 @@ pub fn FormatBody::to_json(self : FormatBody) -> Json {
   match self {
     Apply(range~, patch~, ..) => {
       o["range"] = Json::string(range.to_a1())
-      if patch.num_fmt is Some(code) {
-        o["num_fmt"] = Json::string(code)
+      if patch.num_fmt is Some(spec) {
+        o["num_fmt"] = spec.to_json()
       }
       if patch.bold is Some(b) {
         o["bold"] = Json::boolean(b)

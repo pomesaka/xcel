@@ -230,13 +230,17 @@ test "parse_input: 日付は 14、時刻の付いた日付は 22、日付か時�
   ]
   for c in cases {
     let got = @view.parse_input(c.0)
-    assert_eq(got, { entry: c.1, num_fmt: c.2, }, msg=c.0)
+    assert_eq(
+      got,
+      { entry: c.1, num_fmt: c.2.map(n => @core.NumFmtSpec::Builtin(n)), },
+      msg=c.0,
+    )
     // parse_entry は同じ中身を返す
     assert_eq(@view.parse_entry(c.0), c.1, msg=c.0)
   }
   assert_eq(@view.parse_input("2027/2/23", date_system=Date1904), {
     entry: Value(Number(46441.0 - 1462.0)),
-    num_fmt: Some(14),
+    num_fmt: Some(Builtin(14)),
   })
 }
 
@@ -246,7 +250,18 @@ test "SetBody: num_fmt と style を往復し、両方書くか整数でなけ�
   let body : @view.SetBody = {
     sheet: "S",
     cells: [
-      { at, entry: Value(Number(1.0)), expect: None, style: Some(Typed(14)), },
+      {
+        at,
+        entry: Value(Number(1.0)),
+        expect: None,
+        style: Some(Typed(Builtin(14))),
+      },
+      {
+        at,
+        entry: Value(Number(1.5)),
+        expect: None,
+        style: Some(Typed(Code("\"$\"#,##0"))),
+      },
       {
         at,
         entry: Value(Number(2.0)),
@@ -263,6 +278,10 @@ test "SetBody: num_fmt と style を往復し、両方書くか整数でなけ�
   let cases : Array[(String, Bool)] = [
     ("{\"at\":\"A1\",\"value\":1,\"num_fmt\":14,\"style\":2}", true),
     ("{\"at\":\"A1\",\"value\":1,\"num_fmt\":1.5}", true),
+    ("{\"at\":\"A1\",\"value\":1,\"num_fmt\":true}", true),
+    // 書式の文字は、読めるかをブックを見るサーバーが確かめる
+    ("{\"at\":\"A1\",\"value\":1,\"num_fmt\":\"0.00\"}", false),
+    ("{\"at\":\"A1\",\"value\":1,\"num_fmt\":\"0.00\",\"style\":2}", true),
     ("{\"at\":\"A1\",\"value\":1,\"style\":-1}", true),
     ("{\"at\":\"A1\",\"value\":1,\"style\":\"2\"}", true),
     ("{\"at\":\"A1\",\"value\":1,\"style\":0,\"style_expect\":2}", false),
@@ -306,9 +325,9 @@ test "revert_body: 書式を変えたセルは、書く前の書式に戻す" {
 }
 
 ///|
-/// Excel（en-US）が数として受ける打ち方と、打った形が表す表示の形式（組み込みの番号）。
+/// Excel（en-US）が数として受ける打ち方と、打った形が表す表示の形式（組み込みの番号か書式の文字）。
 test "parse_input: 桁区切り、%、$、括弧の負の数、指数を数に読み、形式を返す" {
-  let cases : Array[(String, @view.Entry, Int32?)] = [
+  let cases : Array[(String, @view.Entry, @core.NumFmtSpec?)] = [
     ("12", Value(Number(12.0)), None),
     ("-3.5", Value(Number(-3.5)), None),
     ("+5", Value(Number(5.0)), None),
@@ -316,42 +335,43 @@ test "parse_input: 桁区切り、%、$、括弧の負の数、指数を数に�
     ("5.", Value(Number(5.0)), None),
     ("(5)", Value(Number(-5.0)), None),
     // 桁区切り
-    ("1,234", Value(Number(1234.0)), Some(3)),
-    ("1,234,567.5", Value(Number(1234567.5)), Some(4)),
-    ("-1,234", Value(Number(-1234.0)), Some(3)),
-    ("(1,234)", Value(Number(-1234.0)), Some(3)),
-    (" 1,234 ", Value(Number(1234.0)), Some(3)),
+    ("1,234", Value(Number(1234.0)), Some(Builtin(3))),
+    ("1,234,567.5", Value(Number(1234567.5)), Some(Builtin(4))),
+    ("-1,234", Value(Number(-1234.0)), Some(Builtin(3))),
+    ("(1,234)", Value(Number(-1234.0)), Some(Builtin(3))),
+    (" 1,234 ", Value(Number(1234.0)), Some(Builtin(3))),
     ("12,34", Value(Text("12,34")), None),
     (",123", Value(Text(",123")), None),
     ("1,,234", Value(Text("1,,234")), None),
     ("1234,", Value(Text("1234,")), None),
     ("1234,567", Value(Text("1234,567")), None),
     // パーセント
-    ("10%", Value(Number(0.1)), Some(9)),
-    ("12.5%", Value(Number(0.125)), Some(10)),
-    ("-10%", Value(Number(-0.1)), Some(9)),
-    ("(5%)", Value(Number(-0.05)), Some(9)),
-    ("1,000%", Value(Number(10.0)), Some(9)),
+    ("10%", Value(Number(0.1)), Some(Builtin(9))),
+    ("12.5%", Value(Number(0.125)), Some(Builtin(10))),
+    ("-10%", Value(Number(-0.1)), Some(Builtin(9))),
+    ("(5%)", Value(Number(-0.05)), Some(Builtin(9))),
+    ("1,000%", Value(Number(10.0)), Some(Builtin(9))),
     ("10 %", Value(Text("10 %")), None),
     ("%10", Value(Text("%10")), None),
     ("10%%", Value(Text("10%%")), None),
-    // 通貨。形式は桁区切りと同じ（組み込みの通貨の 5〜8 はロケールで記号が変わるので当てない）
-    ("$1,234", Value(Number(1234.0)), Some(3)),
-    ("$1,234.50", Value(Number(1234.5)), Some(4)),
-    ("-$5", Value(Number(-5.0)), Some(3)),
-    ("$-5", Value(Number(-5.0)), Some(3)),
-    ("($5)", Value(Number(-5.0)), Some(3)),
+    // 通貨。書式の文字で当てる（組み込みの通貨の 5〜8 はロケールで記号が変わるので当てない）
+    ("$1,234", Value(Number(1234.0)), Some(Code("\"$\"#,##0"))),
+    ("$1,234.50", Value(Number(1234.5)), Some(Code("\"$\"#,##0.00"))),
+    ("-$5", Value(Number(-5.0)), Some(Code("\"$\"#,##0"))),
+    ("$-5", Value(Number(-5.0)), Some(Code("\"$\"#,##0"))),
+    ("($5)", Value(Number(-5.0)), Some(Code("\"$\"#,##0"))),
+    ("($1,234)", Value(Number(-1234.0)), Some(Code("\"$\"#,##0"))),
     ("$5%", Value(Text("$5%")), None),
     ("1234$", Value(Text("1234$")), None),
     ("€5", Value(Text("€5")), None),
     // 指数
-    ("1e3", Value(Number(1000.0)), Some(11)),
+    ("1e3", Value(Number(1000.0)), Some(Builtin(11))),
     // Excel が組み込みの形式で見せた文字も、打ち直せば同じ値と形式になる
-    ("1.00E+03", Value(Number(1000.0)), Some(11)),
-    ("1,234.00", Value(Number(1234.0)), Some(4)),
-    ("12.50%", Value(Number(0.125)), Some(10)),
-    ("1.5E-3", Value(Number(0.0015)), Some(11)),
-    ("2E+05", Value(Number(200000.0)), Some(11)),
+    ("1.00E+03", Value(Number(1000.0)), Some(Builtin(11))),
+    ("1,234.00", Value(Number(1234.0)), Some(Builtin(4))),
+    ("12.50%", Value(Number(0.125)), Some(Builtin(10))),
+    ("1.5E-3", Value(Number(0.0015)), Some(Builtin(11))),
+    ("2E+05", Value(Number(200000.0)), Some(Builtin(11))),
     ("1e", Value(Text("1e")), None),
     ("E3", Value(Text("E3")), None),
     ("1,234e3", Value(Text("1,234e3")), None),

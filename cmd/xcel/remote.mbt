@@ -306,7 +306,8 @@ fn parse_remote(args : Array[String]) -> RemoteCommand? raise UsageError {
         None => None
       }
       let patch : @core.FormatPatch = {
-        num_fmt: flags.get("num-fmt"),
+        // --num-fmt は書式の文字だけ（"0" は番号でなく、整数の書式の文字）
+        num_fmt: flags.get("num-fmt").map(c => @core.NumFmtSpec::Code(c)),
         bold,
         fill,
         horizontal,

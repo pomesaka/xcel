@@ -209,25 +209,25 @@ fn apply_set(
     let styles = state.book.styles
     let style = match w.style {
       // 組み込みにも numFmts にも無い番号は、書くと Excel が修復を求めうるので断る
-      Some(Typed(n)) if styles.num_fmt_code(n) is None => {
+      Some(Typed(spec)) if styles.check_num_fmt(spec)
+        is Err(Unsupported(m) | Invalid(m)) => {
         skipped.push({
           "at": Json::string(w.at.to_a1()),
           "why": "invalid",
           "now": before.to_json(),
-          "message": Json::string(
-            "num_fmt \{n} は組み込みにも numFmts にも無い表示の形式",
-          ),
+          "message": Json::string("num_fmt: \{m}"),
         })
         continue
       }
       // 書式を足せないブック（styles.xml が無い）では、形式を当てずに値だけを書く
       Some(Typed(_)) if !state.opened.can_add_formats() => old_style
       // Excel と同じく、形式が標準のセルにだけ、打った形の形式を当てる
-      Some(Typed(n)) =>
-        match styles.cell_formats.get(old_style) {
-          Some({ num_fmt_id: 0, .. }) | None =>
-            styles.with_num_fmt(old_style, n)
-          Some(_) => old_style
+      Some(Typed(spec)) =>
+        match (styles.cell_formats.get(old_style), styles.num_fmt_id_of(spec)) {
+          // 書式の文字は、numFmts に無ければここで足す（上で読めることを確かめた）
+          (Some({ num_fmt_id: 0, .. }) | None, Ok(id)) =>
+            styles.with_num_fmt(old_style, id)
+          _ => old_style
         }
       // 後の書き込みが勝つ: 書いた後に書式が替わっていれば（POST /api/format など）、値も書式も戻さない
       Some(Restore(expect~, ..)) if expect != old_style => {
