@@ -926,7 +926,11 @@ fn save_styles(
         (if f.num_fmt_id != 0 { " applyNumberFormat=\"1\"" } else { "" }) +
         (if f.font_id != 0 { " applyFont=\"1\"" } else { "" }) +
         (if f.fill_id != 0 { " applyFill=\"1\"" } else { "" }) +
-        "/>",
+        (match horizontal_attr(f.horizontal) {
+          Some(h) =>
+            " applyAlignment=\"1\"><\{p}alignment horizontal=\"\{h}\"/></\{p}xf>"
+          None => "/>"
+        }),
       )
     }
     if !append("cellXfs", items.to_string(), styles.cell_formats.length()) {
@@ -936,6 +940,21 @@ fn save_styles(
   edits.sort_by_key(e => e.0)
   put_text(archive, part, bom, apply_edits(src, edits))
   true
+}
+
+///|
+/// 横の揃えの属性の値。General は書かないので None。
+fn horizontal_attr(h : @core.HAlign) -> String? {
+  match h {
+    General => None
+    Left => Some("left")
+    Center => Some("center")
+    Right => Some("right")
+    Fill => Some("fill")
+    Justify => Some("justify")
+    CenterContinuous => Some("centerContinuous")
+    Distributed => Some("distributed")
+  }
 }
 
 ///|

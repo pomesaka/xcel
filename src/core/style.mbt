@@ -32,6 +32,52 @@ pub(all) struct CellFormat {
   num_fmt_id : Int32
   font_id : Int32
   fill_id : Int32
+  /// 横の揃え（`<alignment horizontal>`）。書かれていなければ General。
+  horizontal : HAlign
+}
+
+///|
+/// 書かなかった項目を既定（組み込みの番号 0、既定の文字と塗り、標準の揃え）にした書式。
+pub fn CellFormat::new(
+  num_fmt_id~ : Int32 = 0,
+  font_id~ : Int32 = 0,
+  fill_id~ : Int32 = 0,
+  horizontal~ : HAlign = General,
+) -> CellFormat {
+  { num_fmt_id, font_id, fill_id, horizontal, }
+}
+
+///|
+/// 横の揃え。xlsx の ST_HorizontalAlignment。
+#derive(Eq, Debug)
+pub(all) enum HAlign {
+  /// 値の型で決める（数は右、文字は左、真偽値とエラー値は中央）
+  General
+  Left
+  Center
+  Right
+  /// 幅いっぱいまで文字を繰り返す
+  Fill
+  Justify
+  /// 選択範囲内で中央
+  CenterContinuous
+  Distributed
+}
+
+///|
+/// `horizontal` の属性の値から。知らない綴りは None。
+pub fn HAlign::parse(s : StringView) -> HAlign? {
+  match s {
+    "general" => Some(General)
+    "left" => Some(Left)
+    "center" => Some(Center)
+    "right" => Some(Right)
+    "fill" => Some(Fill)
+    "justify" => Some(Justify)
+    "centerContinuous" => Some(CenterContinuous)
+    "distributed" => Some(Distributed)
+    _ => None
+  }
 }
 
 ///|
@@ -75,7 +121,7 @@ pub fn StyleTable::new() -> StyleTable {
     num_fmts: Map([]),
     fonts: [Font::default()],
     fills: [NoFill, Other("gray125")],
-    cell_formats: [{ num_fmt_id: 0, font_id: 0, fill_id: 0, }],
+    cell_formats: [CellFormat::new()],
     dxfs: [],
     locale: Locale::en_us(),
     parsed: Map([]),

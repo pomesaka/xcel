@@ -17,9 +17,21 @@ pub(all) enum Align {
 }
 
 ///|
+/// 画面に描く横の揃え。書式の揃えが標準なら値の型で決める（general_align）。
+/// 描き分けない揃えは近いものにする。中央（選択範囲内）は中央、両端揃え、均等割り付け、繰り返しは左。
+/// FIXME: 選択範囲内で中央は、右の空いたセルにまたがって中央に置く。今はそのセルの中だけで中央
+pub fn cell_align(h : @core.HAlign, v : @core.Value) -> Align {
+  match h {
+    General => general_align(v)
+    Left | Fill | Justify | Distributed => Left
+    Center | CenterContinuous => Center
+    Right => Right
+  }
+}
+
+///|
 /// Excel の「標準」の横の揃え。値の型で決める。数（日付も数）は右、文字は左、真偽値とエラー値は中央。
 /// 式のセルは、計算した値の型で決まる。
-/// FIXME: セルの書式の横の揃え（xf の alignment）を core が読んだら、それを優先する。今は中央揃えの見出しも左に寄る
 pub fn general_align(v : @core.Value) -> Align {
   match v {
     Number(_) => Right
@@ -170,7 +182,7 @@ pub fn grid_chunk(
         Some(c) => c.style
         None => 0
       }
-      let (base_fill, font) = match st.cell_formats.get(style) {
+      let (base_fill, font, horizontal) = match st.cell_formats.get(style) {
         Some(xf) =>
           (
             match st.fills.get(xf.fill_id) {
@@ -178,8 +190,9 @@ pub fn grid_chunk(
               _ => None
             },
             st.fonts.get(xf.font_id).unwrap_or(@core.Font::default()),
+            xf.horizontal,
           )
-        None => (None, @core.Font::default())
+        None => (None, @core.Font::default(), @core.HAlign::General)
       }
       let mut fill = base_fill
       let mut bold = font.bold
@@ -219,7 +232,7 @@ pub fn grid_chunk(
       if text == "" && fill is None {
         continue
       }
-      let align = match general_align(value) {
+      let align = match cell_align(horizontal, value) {
         Left => 0
         Right => 1
         Center => 2

@@ -1,6 +1,6 @@
 ///|
 /// styles.xml を @core.StyleTable に読む。表示に使う項目（表示の形式、文字の太字と斜体と色、塗り、
-/// セルの書式、条件付き書式の差分の書式）だけを読み、罫線や配置は読まない（部品のバイト列は残る）。
+/// セルの書式と横の揃え、条件付き書式の差分の書式）だけを読み、罫線と、横の揃えのほかの配置は読まない（部品のバイト列は残る）。
 fn read_styles(
   archive : @zip.Archive,
   part : String,
@@ -45,6 +45,7 @@ fn read_styles(
         num_fmt_id: attr_int(part, xf, "numFmtId").unwrap_or(0),
         font_id: attr_int(part, xf, "fontId").unwrap_or(0),
         fill_id: attr_int(part, xf, "fillId").unwrap_or(0),
+        horizontal: read_horizontal(part, xf, warnings),
       })
     }
   }
@@ -64,6 +65,27 @@ fn read_styles(
           None => None
         },
       })
+    }
+  }
+}
+
+///|
+/// xf の `<alignment horizontal>`。無ければ General。知らない綴りは開くのを止めず、General にして warnings に書く。
+fn read_horizontal(
+  part : String,
+  xf : @xml.Element,
+  warnings : Array[String],
+) -> @core.HAlign {
+  guard child(xf, "alignment").bind(a => a.attr("horizontal")) is Some(h) else {
+    return General
+  }
+  match @core.HAlign::parse(h) {
+    Some(a) => a
+    None => {
+      warnings.push(
+        "\{part}: unknown horizontal alignment \{h}, shown as general",
+      )
+      General
     }
   }
 }

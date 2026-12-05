@@ -69,7 +69,9 @@ pub(all) struct CellFormat {
   num_fmt_id : Int32
   font_id : Int32
   fill_id : Int32
+  horizontal : HAlign
 }
+pub fn CellFormat::new(num_fmt_id? : Int32, font_id? : Int32, fill_id? : Int32, horizontal? : HAlign) -> Self
 
 #derive(Compare, Eq, Hash, @debug.Debug)
 pub(all) struct CellRef {
@@ -311,6 +313,19 @@ pub(all) struct Freeze {
   rows : Int32
   cols : Int32
 }
+
+#derive(Eq, @debug.Debug)
+pub(all) enum HAlign {
+  General
+  Left
+  Center
+  Right
+  Fill
+  Justify
+  CenterContinuous
+  Distributed
+}
+pub fn HAlign::parse(StringView) -> Self?
 
 pub struct Locale {
   month_names : Array[String]

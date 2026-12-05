@@ -2,7 +2,9 @@
 /// 日付の書式（num_fmt 14）のセルを使えるブック。戻りは（ブック, 日付の書式の style の番号）。
 fn date_book() -> (@core.Workbook, Int32) {
   let wb = @core.Workbook::new()
-  wb.styles.cell_formats.push({ num_fmt_id: 14, font_id: 0, fill_id: 0, })
+  wb.styles.cell_formats.push(
+    @core.CellFormat::new(num_fmt_id=14, font_id=0, fill_id=0),
+  )
   (wb, wb.styles.cell_formats.length() - 1)
 }
 

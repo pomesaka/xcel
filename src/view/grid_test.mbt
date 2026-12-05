@@ -4,8 +4,12 @@ test "sheet_layout: 大きさ、固定、結合" {
   let st = wb.styles
   st.fonts.push({ bold: true, italic: false, color: None, })
   st.fills.push(Solid(Rgb(0xFF0000)))
-  st.cell_formats.push({ num_fmt_id: 0, font_id: 1, fill_id: 2, }) // 1: 太字で赤
-  st.cell_formats.push({ num_fmt_id: 0, font_id: 1, fill_id: 0, }) // 2: 太字だけ
+  st.cell_formats.push(
+    @core.CellFormat::new(num_fmt_id=0, font_id=1, fill_id=2),
+  ) // 1: 太字で赤
+  st.cell_formats.push(
+    @core.CellFormat::new(num_fmt_id=0, font_id=1, fill_id=0),
+  ) // 2: 太字だけ
   let s = @core.Sheet::new("S")
   let put = fn(a1 : String, v : @core.Value, style : Int32) {
     s
@@ -96,6 +100,24 @@ test "sheet_layout: 空のシート、非表示の行と列" {
 }
 
 ///|
+test "cell_align: 書式の揃えが標準なら値の型、ほかは近い揃え" {
+  let cases : Array[(@core.HAlign, @core.Value, @view.Align)] = [
+    (General, Number(1.0), Right),
+    (General, Text("a"), Left),
+    (Left, Number(1.0), Left),
+    (Center, Number(1.0), Center),
+    (CenterContinuous, Text("a"), Center),
+    (Right, Text("a"), Right),
+    (Fill, Number(1.0), Left),
+    (Justify, Text("a"), Left),
+    (Distributed, Text("a"), Left),
+  ]
+  for i, c in cases {
+    assert_eq(@view.cell_align(c.0, c.1), c.2, msg="case \{i}")
+  }
+}
+
+///|
 test "general_align: 値の型で揃える" {
   let cases : Array[(@core.Value, @view.Align)] = [
     (Number(1.0), Right),
@@ -117,10 +139,18 @@ fn chunk_book() -> (@core.Workbook, @core.Sheet) {
   st.fonts.push({ bold: true, italic: true, color: None, }) // 1
   st.fonts.push({ bold: false, italic: false, color: Some(Rgb(0x0000FF)), }) // 2
   st.fills.push(Solid(Rgb(0xFF0000))) // 2
-  st.cell_formats.push({ num_fmt_id: 0, font_id: 1, fill_id: 0, }) // 1
-  st.cell_formats.push({ num_fmt_id: 0, font_id: 0, fill_id: 2, }) // 2
-  st.cell_formats.push({ num_fmt_id: 14, font_id: 0, fill_id: 0, }) // 3
-  st.cell_formats.push({ num_fmt_id: 0, font_id: 2, fill_id: 0, }) // 4
+  st.cell_formats.push(
+    @core.CellFormat::new(num_fmt_id=0, font_id=1, fill_id=0),
+  ) // 1
+  st.cell_formats.push(
+    @core.CellFormat::new(num_fmt_id=0, font_id=0, fill_id=2),
+  ) // 2
+  st.cell_formats.push(
+    @core.CellFormat::new(num_fmt_id=14, font_id=0, fill_id=0),
+  ) // 3
+  st.cell_formats.push(
+    @core.CellFormat::new(num_fmt_id=0, font_id=2, fill_id=0),
+  ) // 4
   st.dxfs.push({
     num_fmt: None,
     bold: Some(true),

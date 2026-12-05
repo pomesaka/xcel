@@ -267,7 +267,9 @@ test "足した書式を cellXfs と numFmts の後ろに足す" {
   let (_, after, reopened) = edited(book => {
     let st = book.workbook.styles
     st.set_num_fmt(165, "0.000")
-    st.cell_formats.push({ num_fmt_id: 165, font_id: 0, fill_id: 0, })
+    st.cell_formats.push(
+      @core.CellFormat::new(num_fmt_id=165, font_id=0, fill_id=0),
+    )
     set(book, "A1", { value: Number(1.0), formula: None, style: 2, })
   })
   let styles = after.get("xl/styles.xml").unwrap()
@@ -562,13 +564,7 @@ test "セルと足した書式のほかのモデルの変更は、保存で断�
     ),
     (
       "元の書式",
-      book => {
-        book.workbook.styles.cell_formats[1] = {
-          num_fmt_id: 0,
-          font_id: 0,
-          fill_id: 0,
-        }
-      },
+      book => book.workbook.styles.cell_formats[1] = @core.CellFormat::new(),
     ),
     (
       "元の表示の形式",
@@ -601,11 +597,7 @@ test "セルを変えずに書式だけを足すと、calcChain を残す。numF
   )
   let book = @xlsx.Book::open(@testbook.build(parts))
   book.workbook.styles.set_num_fmt(170, "0.0000")
-  book.workbook.styles.cell_formats.push({
-    num_fmt_id: 170,
-    font_id: 0,
-    fill_id: 0,
-  })
+  book.workbook.styles.cell_formats.push(@core.CellFormat::new(num_fmt_id=170))
   let after = unzip(book.save())
   assert_true(after.get("xl/calcChain.xml") is Some(_))
   assert_true(
@@ -638,4 +630,24 @@ test "calcPr の無い workbook では、calcPr より後に来る子の前に�
     .unwrap()
     .contains("</sheets><calcPr fullCalcOnLoad=\"1\"/><fileRecoveryPr/>"),
   )
+}
+
+///|
+test "足した書式の横の揃えを alignment に書き、標準なら書かない" {
+  let (_, after, reopened) = edited(book => {
+    let st = book.workbook.styles
+    st.cell_formats.push(@core.CellFormat::new(horizontal=Center))
+    st.cell_formats.push(@core.CellFormat::new())
+    set(book, "A1", { value: Number(1.0), formula: None, style: 2, })
+  })
+  let styles = after.get("xl/styles.xml").unwrap()
+  assert_true(
+    styles.contains(
+      "<xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\" xfId=\"0\" applyAlignment=\"1\"><alignment horizontal=\"center\"/></xf><xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\" xfId=\"0\"/></cellXfs>",
+    ),
+    msg=styles,
+  )
+  let formats = reopened.workbook.styles.cell_formats
+  assert_eq(formats[2].horizontal, Center)
+  assert_eq(formats[3].horizontal, General)
 }
