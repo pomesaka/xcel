@@ -264,7 +264,7 @@ fn Calc::register(self : Calc, key : CellKey, formula : @core.Formula) -> Unit {
     reads_clock = reads_clock || e.reads_clock()
     has_dynamic = has_dynamic || e.has_dynamic_refs()
   })
-  let missing = expr.unimplemented_functions()
+  let missing = self.missing_functions(key.sheet, expr, [])
   if missing.length() > 0 {
     let reads = if is_volatile || has_dynamic {
       Anything
@@ -328,7 +328,8 @@ fn Calc::collect_precedents(
       out.push((s, r.range))
     }
   }
-  for name in expr.defined_names() {
+  // 名前で呼ぶ関数（名前の管理に置いた LAMBDA）も、定義された名前としてたどる
+  for name in [..expr.defined_names(), ..expr.unimplemented_functions()] {
     let lower = name.to_lower()
     if seen.contains(lower) {
       continue
@@ -339,6 +340,35 @@ fn Calc::collect_precedents(
       self.collect_precedents(sheet, e, out, seen, on_name, refs~)
     }
   }
+}
+
+///|
+/// 式が使う、実装していない関数。名前で呼ぶ関数がブックの定義された名前（名前の管理に置いた LAMBDA）で、
+/// その式を読めれば、実装していない関数でなく、名前の式の中の実装していない関数を数える。
+/// 読めない名前の式は defined_name が None を返すので、その名前は実装していない関数に残る（計算しない式にする）。
+fn Calc::missing_functions(
+  self : Calc,
+  sheet : String,
+  expr : @formula.Expr,
+  seen : Array[String],
+) -> Array[String] {
+  let out = []
+  for name in expr.unimplemented_functions() {
+    let lower = name.to_lower()
+    match self.defined_name(sheet, name) {
+      Some(e) if !seen.contains(lower) => {
+        seen.push(lower)
+        for m in self.missing_functions(sheet, e, seen) {
+          if !out.contains(m) {
+            out.push(m)
+          }
+        }
+      }
+      Some(_) => ()
+      None => if !out.contains(name) { out.push(name) }
+    }
+  }
+  out
 }
 
 ///|
@@ -1466,6 +1496,8 @@ fn spill_rows(
     Arr(rows) if rows.length() > 0 && rows[0].length() > 0 => rows
     Arr(_) => [[Error(Calc)]]
     Scalar(x) => [[x]]
+    // 関数の値（呼ばない LAMBDA）はセルの値にならない
+    Lambda(_) => [[Error(Calc)]]
     Ref(s, rr) => {
       let (last_row, last_col) = match (env.sheet_extent)(s) {
         Some(e) =>
@@ -1539,6 +1571,7 @@ fn spread(
   let rows : Array[Array[@core.Value]] = match v {
     Arr(rows) => rows
     Scalar(x) => [[x]]
+    Lambda(_) => [[Error(Calc)]]
     Ref(s, rr) => {
       // 配る先の大きさの分だけ読む（`{=A:A}` で 1,048,576 行を読まない）
       let last_row = @cmp.minimum(

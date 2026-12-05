@@ -48,6 +48,20 @@ pub(all) enum Val {
   Ref(String, @core.Range)
   /// 配列の定数か、配列の演算の結果。行の並びで、どの行も同じ長さ
   Arr(Array[Array[@core.Value]])
+  /// LAMBDA が作った関数の値。評価の途中にだけあり、セルの値にはならない（セルに入れば #CALC!）
+  Lambda(Closure)
+}
+
+///|
+/// 関数の値。params は引数の名前（小文字）、locals は作ったときに見えていた LET と LAMBDA の束縛。
+/// drow と dcol は、作ったときの式のずらし方（本体の相対参照を同じにずらす）。
+#derive(Eq, Debug)
+pub(all) struct Closure {
+  params : Array[String]
+  body : Expr
+  locals : Array[(String, Val)]
+  drow : Int32
+  dcol : Int32
 }
 
 ///|
@@ -66,15 +80,17 @@ priv struct Ctx {
   /// 式の相対参照をずらす行と列の数（Expr::shift と同じずらし方）。名前の中の参照はずらさない
   drow : Int32
   dcol : Int32
-  /// 囲む LET が束縛した名前（小文字）と値。後ろのほうが内側で、同じ名前なら後ろを使う。
+  /// 囲む LET と LAMBDA が束縛した名前（小文字）と値。後ろのほうが内側で、同じ名前なら後ろを使う。
   /// 定義された名前の中へ入るときは空にする（名前の式からは、使う側の LET の名前は見えない）
   locals : Array[(String, Val)]
+  /// 関数の値を呼んだ深さ。自分を呼ぶ LAMBDA が止まらなくなるのを防ぐ
+  calls : Int32
 }
 
 ///|
 /// 式を評価する。array は xlsx の `t="array"` の式（配列数式）で true にする。
 pub fn evaluate(expr : Expr, env : Env, array~ : Bool = false) -> Val {
-  eval(expr, { env, array, depth: 0, drow: 0, dcol: 0, locals: [], })
+  eval(expr, { env, array, depth: 0, drow: 0, dcol: 0, locals: [], calls: 0, })
 }
 
 ///|
@@ -94,6 +110,7 @@ pub fn eval_value(
     drow: shift.0,
     dcol: shift.1,
     locals: [],
+    calls: 0,
   }
   let v = scalar(eval(expr, ctx), ctx) catch { Fail(e) => Error(e) }
   match v {
@@ -158,6 +175,16 @@ fn eval(e : Expr, ctx : Ctx) -> Val {
       lift2(eval(l, ctx), eval(r, ctx), ctx, fn(a, b) { binary(op, a, b, ctx) })
     ArrayConst(rows) => Arr(rows)
     Call(name, args) => call(name, args, ctx)
+    Apply(callee, args) =>
+      try {
+        match eval(callee, ctx) {
+          Lambda(c) => apply_closure(c, args, ctx)
+          Scalar(Error(e)) => raise Fail(e)
+          _ => raise Fail(Value)
+        }
+      } catch {
+        Fail(e) => Scalar(Error(e))
+      }
   }
 }
 
@@ -220,6 +247,8 @@ fn scalar(v : Val, ctx : Ctx) -> @core.Value raise Fail {
   match v {
     Scalar(x) => x
     Arr(rows) => rows[0][0]
+    // 関数の値はセルの値にならない
+    Lambda(_) => raise Fail(Calc)
     Ref(sheet, r) => {
       let here = ctx.env.cell
       if r.start == r.end {
@@ -338,6 +367,7 @@ fn lift1(
     Arr(rows) => Arr(rows.map(fn(row) { row.map(fn(x) { apply1(x, f) }) }))
     Scalar(x) => Scalar(apply1(x, f))
     Ref(_, _) => Scalar(Error(Value))
+    Lambda(_) => Scalar(Error(Calc))
   }
 }
 
@@ -381,6 +411,7 @@ fn to_rows(v : Val) -> Array[Array[@core.Value]] {
     Arr(rows) => rows
     Scalar(x) => [[x]]
     Ref(_, _) => [[Error(Value)]]
+    Lambda(_) => [[Error(Calc)]]
   }
 }
 

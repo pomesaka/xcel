@@ -22,6 +22,7 @@ pub fn Expr::rename_sheet(self : Expr, from : String, to : String?) -> Expr {
       Percent(x) => Percent(go(x))
       Binary(op, l, r) => Binary(op, go(l), go(r))
       Call(name, args) => Call(name, args.map(go))
+      Apply(f, args) => Apply(go(f), args.map(go))
       Paren(x) => Paren(go(x))
       Number(_)
       | Text(_)

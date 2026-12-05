@@ -401,6 +401,7 @@ fn shape(x : @formula.Expr) -> String {
     Unary(_, y) | Percent(y) | Paren(y) => shape(y)
     Binary(op, l, r) => "(\{shape(l)} \{op_text(op)} \{shape(r)})"
     Call(n, args) => n + "(" + args.map(shape).join(",") + ")"
+    Apply(f, args) => shape(f) + "(" + args.map(shape).join(",") + ")"
     ArrayConst(_) => "配列"
     Missing => "省略"
   }

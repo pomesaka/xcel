@@ -5,3 +5,11 @@ import {
   "moonbitlang/core/math",
   "moonbitlang/core/string",
 }
+
+options(
+  targets: {
+    "calls_limit_js.mbt": [ "js" ],
+    "calls_limit_native.mbt": [ "native", "llvm", "wasm", "wasm-gc" ],
+    "calls_limit_native_test.mbt": [ "native", "llvm" ],
+  },
+)
