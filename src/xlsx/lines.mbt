@@ -1150,6 +1150,24 @@ pub fn Book::check_line_edit(
   )
   check_outside_refs(archive, [(name, edit)])
   check_freeze(part, s, edit)
+  // 範囲の移動は当て直さない（比べで書く）ので、移動の後の行の編集は、保存で移動の前の位置に当て直す。
+  // 移動の前の位置で断る編集（配列数式を割る、値を端の外へ押し出す）は、保存で初めて断ることになるので、ここで試す
+  if wb.range_moves() > 0 {
+    let orig = @core.Sheet::new(name)
+    read_sheet(
+      archive,
+      part,
+      orig,
+      self.parts.strings.texts,
+      wb.date_system(),
+      self.parts.dynamic.cells,
+      layout=SheetLayout::new(),
+    )
+    |> ignore
+    let lines = history.lines.copy()
+    lines.push((name, edit))
+    replay(part, orig, { lines, renames: [], })
+  }
 }
 
 ///|

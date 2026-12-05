@@ -52,6 +52,7 @@ pub fn Comments::add(Self, sheet~ : String, range~ : @core.Range, text~ : String
 pub fn Comments::edit_lines(Self, String, @core.LineEdit) -> Array[String]
 pub fn Comments::edit_sheet(Self, @core.SheetEdit) -> Array[String]
 pub fn Comments::get(Self, String) -> Comment?
+pub fn Comments::move_range(Self, @core.RangeMove) -> Array[String]
 pub fn Comments::new() -> Self
 pub fn Comments::open_on_sheet(Self, String) -> Bool
 pub fn Comments::parse(StringView) -> Self raise CommentError

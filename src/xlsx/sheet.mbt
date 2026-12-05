@@ -404,6 +404,8 @@ fn[T] model(
     NoSheet(n) => "no sheet \{n}"
     SplitsArray(at, r) =>
       "the edit splits the array formula at \{at} (\{r.to_a1()})"
+    SplitsMerge(sheet, r) =>
+      "the move splits the merge \{r.to_a1()} on \{sheet}"
     UnreadableFormula(at, f) => "cannot read the formula at \{at}: \{f}"
     LastVisibleSheet(n) => "deleting \{n} leaves no visible sheet"
     OverlappingValidation(a, b) =>

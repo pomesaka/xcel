@@ -132,6 +132,30 @@ pub fn Comments::edit_lines(
 }
 
 ///|
+/// 範囲の移動（Excel の切り取りと貼り付け）に合わせて、全部が元の範囲の中にあるコメントを先へ動かす。
+/// 動かしたコメントの id を返す。一部だけ重なるコメントと、先の範囲で上書きされたセルのコメントは変えない
+/// （コメントは人と Claude のやりとりなので、セルの中身と一緒に消さない）。
+/// ファイルに書く置き場（place）は変えない。ディスクの xlsx では、保存するまで中身は元の番地にある。
+/// FIXME: 保存の後に足したコメント（Added）を動かすと、保存の前にファイルへ書く番地が、ディスクの xlsx の中身の番地とずれる
+/// （移動は保存していない編集の並び BookEdit に入らないため）
+pub fn Comments::move_range(
+  self : Comments,
+  mv : @core.RangeMove,
+) -> Array[String] {
+  let moved = []
+  for i, c in self.items {
+    match mv.moved_range(c.sheet, c.range) {
+      Some(r) => {
+        self.items[i] = { ..c, sheet: mv.to_sheet, range: r, }
+        moved.push(c.id)
+      }
+      None => ()
+    }
+  }
+  moved
+}
+
+///|
 pub fn Comments::new() -> Comments {
   { items: [], gone: [], }
 }

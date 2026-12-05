@@ -205,6 +205,10 @@ let commands : Array[(String, String, String)] = [
     "delete-cols", "xcel delete-cols <book> [--sheet S] <列> [<列の数>]", "動いている xcel-serve を通して、<列> から列を消す。消えたセルを指す参照は #REF! になる",
   ),
   (
+    "move", "xcel move <book> [--sheet S] [--to-sheet T] <範囲> <先の左上>",
+    "動いている xcel-serve を通して、範囲を動かす（Excel の切り取りと貼り付け）。動いたセルを指す式は動いた先を指し、上書きしたセルを指す参照は #REF! になる",
+  ),
+  (
     "changes", "xcel changes <book> [--clear]", "人が画面で変えたセルの一覧。--clear で返してから記録を消す",
   ),
   (
@@ -237,7 +241,7 @@ fn usage_of(name : String) -> String {
 }
 
 ///|
-let usage : String = "usage: xcel <sheets|read|table|cf|validations|diff|dump|resave|set|format|row-height|col-width|merge|unmerge|set-validation|delete-validation|set-cf|delete-cf|add-sheet|rename-sheet|delete-sheet|insert-rows|delete-rows|insert-cols|delete-cols|changes|save|comments|reply|resolve|channels|channel> …  (xcel --help)"
+let usage : String = "usage: xcel <sheets|read|table|cf|validations|diff|dump|resave|set|format|row-height|col-width|merge|unmerge|set-validation|delete-validation|set-cf|delete-cf|add-sheet|rename-sheet|delete-sheet|insert-rows|delete-rows|insert-cols|delete-cols|move|changes|save|comments|reply|resolve|channels|channel> …  (xcel --help)"
 
 ///|
 /// --help の文。

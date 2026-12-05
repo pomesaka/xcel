@@ -14,6 +14,7 @@
 /// - POST /api/save   開いたファイルに上書きする（edit.mbt の save_reply）
 /// - コメントとチャネルの口は comments.mbt（comment_route）
 /// - 行の挿入と削除の口は rows.mbt（handle_rows）
+/// - 範囲の移動の口は moves.mbt（handle_move）
 /// API はトークン（ヘッダー x-xcel-token か、EventSource のためにクエリの k）を求める。
 async fn main {
   let source = match parse_args(@env.args()[1:].to_owned()) {
@@ -376,6 +377,36 @@ async fn main {
             e =>
               eprintln(
                 "xcel-serve: 行の編集の後にコメントのファイルを書けない: \{e}",
+              )
+          }
+        }
+      }
+      (Post, "/api/move") => {
+        let body = @utf8.decode(conn.read_all()) catch {
+          _ => {
+            send_json(
+              conn, 400, "{\"error\": \"本文を UTF-8 で読めない\"}",
+            )
+            return
+          }
+        }
+        let (status, reply, changed) = handle_move(
+          state,
+          edits,
+          comments.comments,
+          body,
+        )
+        // /api/set と同じく、先に流してから返事を書く
+        if changed {
+          state.broadcast("event: move\ndata: " + reply.stringify() + "\n\n")
+        }
+        send_json(conn, status, reply.stringify())
+        // 動いたコメントの今の番地を書く。ファイルの番地（ディスクの xlsx の番地）は変わらない
+        if changed {
+          comments.save(state.unsaved_edits()) catch {
+            e =>
+              eprintln(
+                "xcel-serve: 範囲の移動の後にコメントのファイルを書けない: \{e}",
               )
           }
         }

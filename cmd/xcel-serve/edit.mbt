@@ -170,12 +170,16 @@ fn apply_set(
       continue
     }
     // 中身の変わらない書き込み（空のセルを消す、F2 の後に Enter だけ）は、書かず、版も上げない。
-    // 書式を当てる貼り付け（style_set）は、値が同じでも書式が違えば書く
+    // 書式の番号を当てる書き込み（貼り付けの style_set と、範囲の移動の元に戻すが書式だけのセルを戻す style）は、
+    // 値が同じでも書式が違えば書く
     let style_now = match current {
       Some(c) => c.style
       None => 0
     }
-    let restyles = w.style is Some(Set(n)) && n != style_now
+    let restyles = match w.style {
+      Some(Set(n)) | Some(Restore(to=n, ..)) => n != style_now
+      _ => false
+    }
     if w.entry == before && !restyles {
       continue
     }
