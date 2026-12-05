@@ -375,7 +375,7 @@ pub fn Workbook::apply_move(
   let moved_ranges = (ranges : Array[Range]) => {
     ranges.filter_map(r => r.intersect(mv.from).map(shift_range))
   }
-  // 式は ranges[0].start に書いたものとして読む。新しい始まり（動く前の番地）から見た式に直してから書き換える
+  // 式は origin（範囲の並びの左上）に書いたものとして読む。新しい左上（動く前の番地）から見た式に直してから書き換える
   let rebase = (
     f : FormulaRewrite,
     text : String,
@@ -403,7 +403,7 @@ pub fn Workbook::apply_move(
     for cf in s.conditional_formats {
       let kept = if touched { cut_ranges(k, cf.ranges) } else { cf.ranges }
       if !kept.is_empty() {
-        let start = kept[0].start
+        let start = top_left(kept)
         let rules = []
         for r in cf.rules {
           let kind = r.kind.map_formulas(t => {
@@ -425,7 +425,7 @@ pub fn Workbook::apply_move(
       if k == fi {
         let moved = moved_ranges(cf.ranges)
         if !moved.is_empty() {
-          let start = unshift(moved[0].start)
+          let start = unshift(top_left(moved))
           let rules = []
           for r in cf.rules {
             let kind = r.kind.map_formulas(t => {
@@ -450,7 +450,7 @@ pub fn Workbook::apply_move(
     for dv in s.validations {
       let kept = if touched { cut_ranges(k, dv.ranges) } else { dv.ranges }
       if !kept.is_empty() {
-        let start = kept[0].start
+        let start = top_left(kept)
         let kind = dv.kind.map_formulas(t => {
           rebase(rewrite.stay, t, s.name, dv.origin(), start, "入力規則")
         }) catch {
@@ -461,7 +461,7 @@ pub fn Workbook::apply_move(
       if k == fi {
         let moved = moved_ranges(dv.ranges)
         if !moved.is_empty() {
-          let start = unshift(moved[0].start)
+          let start = unshift(top_left(moved))
           let kind = dv.kind.map_formulas(t => {
             rebase(
               rewrite.moving,
