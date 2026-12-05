@@ -1000,22 +1000,22 @@ fn Calc::number_format(
 }
 
 ///|
-/// 行の挿入か削除（@core.RowEdit）を当て、依存を作り直し、要る式だけを計算し直す。
+/// 行の挿入か削除（@core.LineEdit）を当て、依存を作り直し、要る式だけを計算し直す。
 /// 計算し直すのは、参照がずれて綴りの変わった式、位置で値の変わる式（ROW() のような）が動いたもの、
 /// 動いたか消えたセルの位置を読む式（`SUM(A:A)` のように綴りの変わらない式も）と、それらの下流。
 /// 依存を作り直すので、評価で決まる参照（OFFSET など）を持つ式と揮発性の関数は、読む先をまだ覚えていない式として
 /// 編集のたびに全部計算し直す。ほかの式は今の値を残す。
-/// 書き戻せない編集（表のあるシートなど）は通るので、受ける口（サーバー）は先に src/xlsx の Book::check_row_edit で確かめる。
-pub fn Calc::edit_rows(
+/// 書き戻せない編集（表のあるシートなど）は通るので、受ける口（サーバー）は先に src/xlsx の Book::check_line_edit で確かめる。
+pub fn Calc::edit_lines(
   self : Calc,
   sheet : String,
-  edit : @core.RowEdit,
+  edit : @core.LineEdit,
 ) -> Result[Report, CalcError] {
   guard self.canonical(sheet) is Some(name) else { return Err(NoSheet(sheet)) }
-  let done = self.book.apply_row_edit(
+  let done = self.book.apply_line_edit(
     name,
     edit,
-    @formula.row_edit_rewrite(name, edit),
+    @formula.line_edit_rewrite(name, edit),
   )
   let edited = match done {
     Ok(r) => r
@@ -1023,7 +1023,7 @@ pub fn Calc::edit_rows(
   }
   // FIXME: 依存を作り直さず、持っている式の読んだ結果（Expr）と逆引きのキーをずらせば、実際のブック
   // （式 6091、1 行の挿入）で build の約 50ms が無くなる見込み（2026-12-06 に測った内訳。計 200ms、PM と確認して今はやらない）。
-  // apply_row_edit の書き直しも、ここの Expr を使えば式の読み直しの約 35ms が減る
+  // apply_line_edit の書き直しも、ここの Expr を使えば式の読み直しの約 35ms が減る
   self.build()
   let seeds : Array[CellKey] = edited.rewritten.map(p => {
     sheet: p.0,

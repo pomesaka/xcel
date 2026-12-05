@@ -19,7 +19,7 @@ fn stale_base(edits : Edits, base : Int32?) -> Refused? {
 fn shift_pending(
   pending : Map[@calc.CellKey, @view.Entry],
   sheet : String,
-  edit : @core.RowEdit,
+  edit : @core.LineEdit,
 ) -> Unit {
   let moved : Array[(@calc.CellKey, @view.Entry)] = []
   for key, before in pending {
@@ -27,7 +27,7 @@ fn shift_pending(
       moved.push((key, before))
       continue
     }
-    match edit.row(key.at.row) {
+    match edit.index(key.at.row) {
       Some(row) => moved.push(({ ..key, at: { ..key.at, row, }, }, before))
       None => ()
     }
@@ -39,15 +39,15 @@ fn shift_pending(
 }
 
 ///|
-/// POST /api/rows/insert と /api/rows/delete。make は口で決まる編集の作り方（行と数から RowEdit）。
+/// POST /api/rows/insert と /api/rows/delete。make は口で決まる編集の作り方（行と数から LineEdit）。
 /// 返すのは（状態の番号, 返事, 流すか）。返事は event: rows の data と同じで、
-/// `{"version", "sheet", "edit": row_edit_json, "changed": 値の変わったセルの数, "comments_removed": [id]}`。
+/// `{"version", "sheet", "edit": line_edit_json, "changed": 値の変わったセルの数, "comments_removed": [id]}`。
 /// 断るとき（4xx）は何も変えない。
 fn handle_rows(
   state : State,
   edits : Edits,
   hub : @comment.Comments,
-  make : (Int32, Int32) -> @core.RowEdit,
+  make : (Int32, Int32) -> @core.LineEdit,
   body : String,
 ) -> (Int32, Json, Bool) {
   let j = @json.parse(body) catch {
@@ -85,7 +85,7 @@ fn apply_rows(
   }
   let name = sheet.name()
   if state.opened is File(book~, ..) {
-    book.check_row_edit(name, req.edit) catch {
+    book.check_line_edit(name, req.edit) catch {
       e =>
         return Err({
           status: 409,
@@ -93,7 +93,7 @@ fn apply_rows(
         })
     }
   }
-  let report = match state.calc.edit_rows(name, req.edit) {
+  let report = match state.calc.edit_lines(name, req.edit) {
     Ok(r) => r
     Err(Model(SplitsArray(_, range))) =>
       return Err({
@@ -136,13 +136,13 @@ fn apply_rows(
   // 条件付き書式の範囲と式が変わる。ほかのシートの式もこのシートを指しうるので、全部作り直す
   state.cf.clear()
   shift_pending(edits.pending, name, req.edit)
-  let removed = comments.edit_rows(name, req.edit)
+  let removed = comments.edit_lines(name, req.edit)
   edits.version += 1
   edits.rows_version = edits.version
   Ok({
     "version": Json::number(edits.version.to_double()),
     "sheet": Json::string(name),
-    "edit": @view.row_edit_json(req.edit),
+    "edit": @view.line_edit_json(req.edit),
     "changed": Json::number(report.changed.length().to_double()),
     "comments_removed": Json::array(removed.map(id => Json::string(id))),
   })

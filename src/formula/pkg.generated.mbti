@@ -15,9 +15,9 @@ pub fn evaluate(Expr, Env, array? : Bool) -> Val
 
 pub fn implemented_function_names() -> Array[String]
 
-pub fn parse(String) -> Expr raise ParseError
+pub fn line_edit_rewrite(String, @core.LineEdit) -> (String, String, Int32, Int32) -> String?
 
-pub fn row_edit_rewrite(String, @core.RowEdit) -> (String, String, Int32, Int32) -> String?
+pub fn parse(String) -> Expr raise ParseError
 
 pub fn shift_formula(String, @core.CellRef, @core.CellRef) -> String raise ParseError
 
@@ -92,7 +92,7 @@ pub(all) enum Expr {
 }
 pub fn Expr::defined_names(Self) -> Array[String]
 pub fn Expr::depends_on_position(Self) -> Bool
-pub fn Expr::edit_rows(Self, @core.RowEdit, home~ : String, edited~ : String) -> Self
+pub fn Expr::edit_lines(Self, @core.LineEdit, home~ : String, edited~ : String) -> Self
 pub fn Expr::function_names(Self) -> Array[String]
 pub fn Expr::has_dynamic_refs(Self) -> Bool
 pub fn Expr::is_volatile(Self) -> Bool

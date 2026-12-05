@@ -198,35 +198,40 @@ test "payload: text は最後の人の文、thread はそれより前" {
 }
 
 ///|
-test "edit_rows: 編集したシートのコメントの範囲だけをずらし、全部消えたものは消す" {
+test "edit_lines: 編集したシートのコメントの範囲だけをずらし、全部消えたものは消す" {
   // sample は c1 タスク!B3:C5、c2 一覧!A1、c3 タスク!D4
   // (シート, 編集, 残る (id, 範囲), 消える id)
   let cases : Array[
-    (String, @core.RowEdit, Array[(String, String)], Array[String]),
+    (String, @core.LineEdit, Array[(String, String)], Array[String]),
   ] = [
     (
       "タスク",
-      Insert(at=0, count=2),
+      Insert(axis=Rows, at=0, count=2),
       [("c1", "B5:C7"), ("c2", "A1"), ("c3", "D6")],
       [],
     ),
     (
       "タスク",
-      Delete(at=3, count=1),
+      Delete(axis=Rows, at=3, count=1),
       [("c1", "B3:C4"), ("c2", "A1")],
       ["c3"],
     ),
-    ("一覧", Delete(at=0, count=1), [("c1", "B3:C5"), ("c3", "D4")], ["c2"]),
     (
       "一覧",
-      Insert(at=5, count=1),
+      Delete(axis=Rows, at=0, count=1),
+      [("c1", "B3:C5"), ("c3", "D4")],
+      ["c2"],
+    ),
+    (
+      "一覧",
+      Insert(axis=Rows, at=5, count=1),
       [("c1", "B3:C5"), ("c2", "A1"), ("c3", "D4")],
       [],
     ),
   ]
   for i, c in cases {
     let cs = sample()
-    let removed = cs.edit_rows(c.0, c.1)
+    let removed = cs.edit_lines(c.0, c.1)
     assert_eq(removed, c.3, msg="case \{i}")
     let ids = ["c1", "c2", "c3"]
     let left = ids.filter_map(id => cs.get(id).map(x => (id, x.range.to_a1())))
@@ -235,10 +240,10 @@ test "edit_rows: 編集したシートのコメントの範囲だけをずらし
 }
 
 ///|
-test "edit_rows: シートの名前は大文字小文字を区別しない" {
+test "edit_lines: シートの名前は大文字小文字を区別しない" {
   let cs = @comment.Comments::new()
   let _ = cs.add(sheet="Sheet1", range=range("A2"), text="x", at="t1")
-  let _ = cs.edit_rows("SHEET1", Insert(at=0, count=1))
+  let _ = cs.edit_lines("SHEET1", Insert(axis=Rows, at=0, count=1))
   assert_eq(cs.get("c1").map(c => c.range.to_a1()), Some("A3"))
 }
 
@@ -252,9 +257,9 @@ test "to_file_json: 保存していない行の編集を逆に当てた番地で
     text="足した行",
     at="t5",
   )
-  let unsaved : Array[(String, @core.RowEdit)] = [
-    ("タスク", Insert(at=0, count=1)),
-    ("一覧", Delete(at=1, count=1)),
+  let unsaved : Array[(String, @core.LineEdit)] = [
+    ("タスク", Insert(axis=Rows, at=0, count=1)),
+    ("一覧", Delete(axis=Rows, at=1, count=1)),
   ]
   let back = @comment.Comments::parse(cs.to_file_json(unsaved[:]).stringify())
   let got = ["c1", "c2", "c3", "c4"].map(id => {
