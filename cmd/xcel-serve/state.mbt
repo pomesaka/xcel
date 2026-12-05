@@ -15,6 +15,9 @@ priv struct State {
   /// 書き込みの set_cell の Report.stale）。保存で fullCalcOnLoad を立てるかを決める。
   /// 一度立ったら下ろさない。Book::save は毎回、開いたときの元の zip から書くので、前の保存で立てた印は残らない。
   mut stale : Bool
+  /// ディスクの xlsx に入っている行の編集の数（ブックの line_edits の先頭から）。xcel save が通るたびに今の数にする。
+  /// コメントのファイルを、ディスクの xlsx の番地で書くのに使う（unsaved_line_edits）
+  mut saved_line_edits : Int32
 }
 
 ///|
@@ -53,11 +56,12 @@ fn Opened::can_add_formats(self : Opened) -> Bool {
 }
 
 ///|
-/// ブックを再計算してから持つ。today は TODAY() の日（1900 年基準のシリアル値）。
-/// FIXME: today は起動したときに決める。日をまたいで動かし続けると TODAY() が前の日のまま。
-fn State::new(file : String, opened : Opened, today : Int32) -> State {
+/// ブックを再計算してから持つ。now は NOW() が返す今の日付と時刻（1900 年基準のシリアル値）で、
+/// TODAY() はその整数部。
+/// FIXME: now は起動したときに決める。動かし続けると NOW() は起動した時刻のまま、日をまたぐと TODAY() が前の日のまま。
+fn State::new(file : String, opened : Opened, now : Double) -> State {
   let book = opened.workbook()
-  let calc = @calc.Calc::new(book, today~)
+  let calc = @calc.Calc::new(book, today=now.floor().to_int(), now~)
   let report = calc.recalc_missing()
   {
     file,
@@ -68,7 +72,17 @@ fn State::new(file : String, opened : Opened, today : Int32) -> State {
     cf: Map([]),
     listeners: [],
     stale: !report.stale.is_empty(),
+    saved_line_edits: 0,
   }
+}
+
+///|
+/// まだディスクの xlsx に入っていない行の編集。当てた順。
+fn State::unsaved_line_edits(
+  self : State,
+) -> ArrayView[(String, @core.LineEdit)] {
+  let all = self.book.line_edits()
+  all[self.saved_line_edits:]
 }
 
 ///|

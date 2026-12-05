@@ -121,7 +121,14 @@ let commands : Array[(String, String, String)] = [
     "resave", "xcel resave <in> <out>", "読んで何も変えずに書く（往復の確かめ）",
   ),
   (
-    "set", "xcel set <book> [--sheet S] <A1> <値|=式>", "動いている xcel-serve を通して 1 つのセルに書く（'12 は文字の 12）",
+    "set", "xcel set <book> [--sheet S] <A1> <値|=式> | xcel set <book> [--sheet S] --key 見出し=値 --column 見出し [--header-rows N|N:M] <値|=式>",
+    "動いている xcel-serve を通して 1 つのセルに書く（'12 は文字の 12）。--key は、キーの欄がその値の行の、--column の欄に書く",
+  ),
+  (
+    "insert-rows", "xcel insert-rows <book> [--sheet S] <行> [<行の数>]", "動いている xcel-serve を通して、<行> の前に行を足す。式の参照、結合、条件付き書式などもずらす",
+  ),
+  (
+    "delete-rows", "xcel delete-rows <book> [--sheet S] <行> [<行の数>]", "動いている xcel-serve を通して、<行> から行を消す。消えたセルを指す参照は #REF! になる",
   ),
   (
     "changes", "xcel changes <book> [--clear]", "人が画面で変えたセルの一覧。--clear で返してから記録を消す",
@@ -156,7 +163,7 @@ fn usage_of(name : String) -> String {
 }
 
 ///|
-let usage : String = "usage: xcel <sheets|read|table|cf|validations|diff|dump|resave|set|changes|save|comments|reply|resolve|channels|channel> …  (xcel --help)"
+let usage : String = "usage: xcel <sheets|read|table|cf|validations|diff|dump|resave|set|insert-rows|delete-rows|changes|save|comments|reply|resolve|channels|channel> …  (xcel --help)"
 
 ///|
 /// --help の文。
@@ -434,18 +441,19 @@ fn parse_count(flag : String, s : StringView) -> Int32 raise UsageError {
 }
 
 ///|
-/// コマンドを実行する。read はパスからブックのバイト列を引く関数、today は TODAY() のシリアル値
-/// （--today を省いたコマンドと、計算の結果の無い式を埋めるときに使う）。ファイルの読み書きはしない。
+/// コマンドを実行する。read はパスからブックのバイト列を引く関数、now は今の日付と時刻のシリアル値
+/// （--today を省いたコマンドと、計算の結果の無い式を埋めるときに使う。TODAY() はその整数部）。
+/// --today を渡すと、NOW() はその日の 0 時になる。ファイルの読み書きはしない。
 fn execute(
   command : Command,
   read : (String) -> Bytes raise,
-  today~ : Int32 = 0,
+  now~ : Double = 0.0,
 ) -> Output raise {
   let open_book = (path : String) => @xlsx.Book::open(read(path))
   // 値を読むコマンドは、計算の結果を持たない式を計算した値で埋めてから読む。
   let open_filled = (path : String) => {
     let book = @xlsx.Book::open(read(path))
-    let filled = fill_uncached(book, today)
+    let filled = fill_uncached(book, now)
     (book, filled)
   }
   let json = (j : Json) => { stdout: j.stringify(), file: None, }
@@ -466,11 +474,17 @@ fn execute(
           range,
           header_row,
           rule,
-          t.unwrap_or(today),
+          t.map(d => d.to_double()).unwrap_or(now),
         ),
       )
     Validations(path~, sheet~, today=t) =>
-      json(validations_json(open_book(path), sheet, t.unwrap_or(today)))
+      json(
+        validations_json(
+          open_book(path),
+          sheet,
+          t.map(d => d.to_double()).unwrap_or(now),
+        ),
+      )
     DiffKeyed(a~, b~, sheet~, key~, header~) =>
       json(diff_keyed_json(open_filled(a), open_filled(b), sheet, key, header))
     DiffPositional(a~, b~) =>
@@ -496,10 +510,10 @@ fn execute(
 /// 計算の結果を持たない式のセル（ほかの道具で書いたファイルで起きる）を、src/calc で計算した値で埋める。
 /// 計算の結果を持つセルは、ファイルの値のまま残す（Excel の値を xcel の計算で上書きしない）。
 /// 埋めたセル（配列数式は範囲のセルも）を、シートの位置とセルで返す。
-/// FIXME: today は 1900 年基準のシリアル値。1904 年基準のブックの TODAY() は 1462 日ずれる
+/// FIXME: now は 1900 年基準のシリアル値。1904 年基準のブックの TODAY() と NOW() は 1462 日ずれる
 fn fill_uncached(
   book : @xlsx.Book,
-  today : Int32,
+  now : Double,
 ) -> Map[(Int32, @core.CellRef), Bool] {
   let filled : Map[(Int32, @core.CellRef), Bool] = Map([])
   let wb = book.workbook
@@ -511,7 +525,7 @@ fn fill_uncached(
   if !missing {
     return filled
   }
-  for k in recalculated_with_report(book, today).1.changed {
+  for k in recalculated_with_report(book, now).1.changed {
     if wb.sheet_index(k.sheet) is Some(i) &&
       wb.sheet_at(i).bind(s => s.get(k.at)) is Some(c) &&
       !(c.value is Empty) {

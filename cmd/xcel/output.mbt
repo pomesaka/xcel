@@ -296,18 +296,19 @@ fn opt_row(row : Int32?) -> Json {
 }
 
 ///|
-/// 式を評価するための計算。保存された値を信じ、値の無い式だけを today で計算してブックに書く。
-fn recalculated(book : @xlsx.Book, today : Int32) -> @calc.Calc {
-  recalculated_with_report(book, today).0
+/// 式を評価するための計算。保存された値を信じ、値の無い式だけを now で計算してブックに書く。
+/// now は今の日付と時刻のシリアル値で、TODAY() はその整数部、NOW() はそのまま返す。
+fn recalculated(book : @xlsx.Book, now : Double) -> @calc.Calc {
+  recalculated_with_report(book, now).0
 }
 
 ///|
 /// recalculated と同じ。計算で値の入ったセルの知らせも返す。
 fn recalculated_with_report(
   book : @xlsx.Book,
-  today : Int32,
+  now : Double,
 ) -> (@calc.Calc, @calc.Report) {
-  let calc = @calc.Calc::new(book.workbook, today~)
+  let calc = @calc.Calc::new(book.workbook, today=now.floor().to_int(), now~)
   let report = calc.recalc_missing()
   (calc, report)
 }
@@ -320,12 +321,12 @@ fn cf_json(
   range : @core.Range?,
   header_row : Int32?,
   rule : Int32?,
-  today : Int32,
+  now : Double,
 ) -> Json raise UsageError {
   let sheet = sheet_of(book, sheet_name)
   let wb = book.workbook
   // 見出しの値も計算し直した値で読むので、先に計算する。
-  let calc = recalculated(book, today)
+  let calc = recalculated(book, now)
   let area = match range {
     Some(r) => Some(r)
     None => sheet.used_range()
@@ -440,12 +441,12 @@ fn comparison_json(obj : Map[String, Json], c : @core.Comparison) -> Unit {
 fn validations_json(
   book : @xlsx.Book,
   sheet_name : String?,
-  today : Int32,
+  now : Double,
 ) -> Json raise UsageError {
   let sheet = sheet_of(book, sheet_name)
   let rules = sheet.validations()
   let ev = if rules.length() > 0 {
-    Some(recalculated(book, today).validation_evaluator(sheet.name()))
+    Some(recalculated(book, now).validation_evaluator(sheet.name()))
   } else {
     None
   }

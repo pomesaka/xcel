@@ -1179,13 +1179,13 @@ fn main {
 }
 
 ///|
-/// ほかから行を挿入か削除した（event: rows）。開いているシートなら、形と塊を取り直し、
+/// ほかから行か列を挿入か削除した（event: rows。edit の axis が rows か cols）。開いているシートなら、形と塊を取り直し、
 /// 選んだセルと元に戻すの履歴の番地をずらす。どのシートでも、コメントの範囲はサーバーがずらすので読み直す。
 /// 塊は refetch_chunks でなく形から取り直す（ずれた行のセルが、届くまで古い位置に残らないように）。
 fn on_rows(app : App, j : Json) -> Unit {
   guard field(j, "sheet") is Some(String(sheet)) &&
     field(j, "edit") is Some(e) &&
-    @view.parse_row_edit(e) is Ok(edit) else {
+    @view.parse_line_edit(e) is Ok(edit) else {
     // どの行が動いたか分からない。形とコメントは取り直し、ずらせない履歴は捨てる
     app.history.undo.clear()
     app.history.redo.clear()
@@ -1198,22 +1198,32 @@ fn on_rows(app : App, j : Json) -> Unit {
     }
     return
   }
-  app.history.shift_rows(sheet, edit)
+  app.history.shift_lines(sheet, edit)
   // コメントの範囲はサーバーがずらし（消えたものは消し）、ファイルに書いてから流すので、読み直す
   load_comments(app)
   match app.sheet {
     Some(sv) if sv.name == sheet => {
-      let rows = sv.rows.count() +
-        (match edit {
-          Insert(count~, ..) => count
-          Delete(count~, ..) => -count
-        })
-      // 編集中のセルの行が消えたら、書く先が無いので編集をやめる。残れば、ずれた先のセルに書く
-      if app.editing && edit.row(app.sel_r) is None {
+      let delta = match edit {
+        Insert(count~, ..) => count
+        Delete(count~, ..) => -count
+      }
+      // 編集中のセルの行か列が消えたら、書く先が無いので編集をやめる。残れば、ずれた先のセルに書く
+      if app.editing &&
+        shift_cell(edit, { row: app.sel_r, col: app.sel_c, }) is None {
         end_edit(app)
       }
-      app.sel_r = shift_selected_row(edit, app.sel_r, rows)
-      app.end_r = shift_selected_row(edit, app.end_r, rows)
+      match axis_of(edit) {
+        Rows => {
+          let n = sv.rows.count() + delta
+          app.sel_r = shift_selected(edit, app.sel_r, n)
+          app.end_r = shift_selected(edit, app.end_r, n)
+        }
+        Cols => {
+          let n = sv.cols.count() + delta
+          app.sel_c = shift_selected(edit, app.sel_c, n)
+          app.end_c = shift_selected(edit, app.end_c, n)
+        }
+      }
       if !app.editing {
         set_address(range_address(sv.merges, app.range(sv)))
         load_input(app)

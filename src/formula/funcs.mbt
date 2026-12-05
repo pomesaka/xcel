@@ -9,7 +9,9 @@ let implemented_functions : Array[String] = [
   "LOWER", "TRIM", "CONCATENATE", "CONCAT", "TEXTJOIN", "VALUE", "TODAY", "DATE",
   "YEAR", "MONTH", "DAY", "WEEKDAY", "EOMONTH", "NETWORKDAYS", "NETWORKDAYS.INTL",
   "WORKDAY", "WORKDAY.INTL", "DATEVALUE", "ROW", "COLUMN", "ROWS", "COLUMNS", "OFFSET",
-  "INDEX", "MATCH", "VLOOKUP",
+  "INDEX", "MATCH", "VLOOKUP", "SUMIFS", "COUNTIFS", "AVERAGEIF", "AVERAGEIFS", "XOR",
+  "IFS", "SWITCH", "HLOOKUP", "XLOOKUP", "XMATCH", "FIND", "SEARCH", "SUBSTITUTE",
+  "TEXT", "EDATE", "DATEDIF", "NOW",
 ]
 
 ///|
@@ -71,7 +73,11 @@ fn dispatch(name : String, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
         _ => v
       }
     }
-    "AND" | "OR" => fn_and_or(name == "AND", args, ctx)
+    "AND" => fn_logical(And, args, ctx)
+    "OR" => fn_logical(Or, args, ctx)
+    "XOR" => fn_logical(Xor, args, ctx)
+    "IFS" => fn_ifs(args, ctx)
+    "SWITCH" => fn_switch(args, ctx)
     "NOT" => {
       check_argc(args, 1, 1)
       Scalar(Bool(!bool_arg(args, 0, ctx)))
@@ -157,18 +163,9 @@ fn dispatch(name : String, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
       }
       num(total - filled)
     }
-    "COUNTIF" => {
-      check_argc(args, 2, 2)
-      let crit = parse_criteria(value_arg(args, 1, ctx), ctx.env.today)
-      let mut n = 0
-      each_item([args[0]], 0, ctx, (v, _) => {
-        if crit.matches(v, ctx.env.today) {
-          n += 1
-        }
-      })
-      num(n.to_double())
-    }
-    "SUMIF" => fn_sumif(args, ctx)
+    "COUNTIF" | "COUNTIFS" => fn_countifs(name == "COUNTIF", args, ctx)
+    "SUMIF" | "AVERAGEIF" => fn_sumif(name == "AVERAGEIF", args, ctx)
+    "SUMIFS" | "AVERAGEIFS" => fn_sumifs(name == "AVERAGEIFS", args, ctx)
     "SUMPRODUCT" => fn_sumproduct(args, ctx)
     // 数
     "ABS" => {
@@ -261,6 +258,9 @@ fn dispatch(name : String, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
       Scalar(Text(buf.to_string()))
     }
     "TEXTJOIN" => fn_textjoin(args, ctx)
+    "FIND" | "SEARCH" => fn_find(name == "SEARCH", args, ctx)
+    "SUBSTITUTE" => fn_substitute(args, ctx)
+    "TEXT" => fn_text(args, ctx)
     "VALUE" => {
       check_argc(args, 1, 1)
       match value_arg(args, 0, ctx) {
@@ -276,6 +276,12 @@ fn dispatch(name : String, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
     "TODAY" => {
       check_argc(args, 0, 0)
       num(ctx.env.today.to_double())
+    }
+    "NOW" => {
+      // 根拠: NOW の文書「今の日付と時刻のシリアル値を返す。小数部が時刻」
+      // （https://support.microsoft.com/en-us/office/now-function-3337fd29-145a-4347-b2e6-20c904739c46）
+      check_argc(args, 0, 0)
+      num(ctx.env.now)
     }
     "DATE" => fn_date(args, ctx)
     "YEAR" | "MONTH" | "DAY" => {
@@ -299,6 +305,18 @@ fn dispatch(name : String, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
         None => raise Fail(Num)
       }
     }
+    "EDATE" => {
+      // 根拠: EDATE の文書「months が整数でなければ切り捨てる」
+      // （https://support.microsoft.com/en-us/office/edate-function-3c920eb2-6e66-44e7-a1f5-753ae47ee4f5）
+      check_argc(args, 2, 2)
+      let s = date_serial_arg(args, 0, ctx)
+      let m = int_trunc(num_arg(args, 1, ctx))
+      match @core.add_months(s, m) {
+        Some(r) => num(r.to_double())
+        None => raise Fail(Num)
+      }
+    }
+    "DATEDIF" => fn_datedif(args, ctx)
     "NETWORKDAYS" => {
       check_argc(args, 2, 3)
       networkdays(args, ctx, weekend_mask(None), 2)
@@ -342,7 +360,9 @@ fn dispatch(name : String, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
     "OFFSET" => fn_offset(args, ctx)
     "INDEX" => fn_index(args, ctx)
     "MATCH" => fn_match(args, ctx)
-    "VLOOKUP" => fn_vlookup(args, ctx)
+    "VLOOKUP" | "HLOOKUP" => fn_lookup_table(name == "VLOOKUP", args, ctx)
+    "XLOOKUP" => fn_xlookup(args, ctx)
+    "XMATCH" => fn_xmatch(args, ctx)
     _ =>
       abort(
         "implemented_functions にあって dispatch に枝の無い関数: \{name}",
@@ -374,12 +394,21 @@ fn fn_if(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
 }
 
 ///|
+priv enum Logical {
+  And
+  Or
+  Xor
+}
+
+///|
+/// AND、OR、XOR。XOR は TRUE の数が奇数なら TRUE。
 /// 根拠: AND の文書「配列と参照の中の文字列と空のセルは無視し、論理値が無ければ #VALUE!」
-/// （https://support.microsoft.com/office/and-function-5f19b2e8-e1df-4408-897a-ce285a19e9d9）。
+/// （https://support.microsoft.com/office/and-function-5f19b2e8-e1df-4408-897a-ce285a19e9d9）、
+/// XOR の文書（https://support.microsoft.com/en-us/office/xor-function-1548d4c2-5e47-4f77-9a92-0533bba14f37）。
 /// 参照の中の数値は、0 を FALSE、それ以外を TRUE として数える（文書に記載なし）。
-fn fn_and_or(is_and : Bool, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
+fn fn_logical(op : Logical, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
   let mut seen = false
-  let mut acc = is_and
+  let mut acc = op is And
   each_item(args, 0, ctx, (v, from_ref) => {
     let b = match v {
       Bool(b) => Some(b)
@@ -391,13 +420,61 @@ fn fn_and_or(is_and : Bool, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
     }
     if b is Some(b) {
       seen = true
-      acc = if is_and { acc && b } else { acc || b }
+      acc = match op {
+        And => acc && b
+        Or => acc || b
+        Xor => acc != b
+      }
     }
   })
   if !seen {
     raise Fail(Value)
   }
   Scalar(Bool(acc))
+}
+
+///|
+/// IFS(test1, value1, ...)。最初に TRUE になった条件の値。どれも TRUE でなければ #N/A。
+/// 根拠: IFS の文書「TRUE の条件が無ければ #N/A、条件が TRUE と FALSE 以外になれば #VALUE!」
+/// （https://support.microsoft.com/en-us/office/ifs-function-36329a26-37b2-467c-972b-4a39bd951d45）。
+/// FIXME: 条件の数値を IF と同じく 0 以外を TRUE にしている。文書の「TRUE と FALSE 以外」に数値が入るかは実機で確かめていない。
+fn fn_ifs(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
+  if args.length() < 2 || args.length() % 2 != 0 {
+    raise Fail(Value)
+  }
+  for i = 0; i < args.length(); i = i + 2 {
+    if bool_arg(args, i, ctx) {
+      return eval(args[i + 1], ctx)
+    }
+  }
+  raise Fail(NA)
+}
+
+///|
+/// SWITCH(expression, value1, result1, ..., [default])。expression と等しい最初の value の result。
+/// 等しさは = の演算子と同じ（文字列は大文字小文字を区別しない、型が違えば等しくない）。
+/// 根拠: SWITCH の文書「一致が無く default も無ければ #N/A。default は対になる result の無い最後の引数」
+/// （https://support.microsoft.com/en-us/office/switch-function-47ab33c0-28ce-4530-8a45-d532ec4aa25e）。
+fn fn_switch(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
+  if args.length() < 3 {
+    raise Fail(Value)
+  }
+  let x = value_arg(args, 0, ctx)
+  let pairs_end = if args.length() % 2 == 0 {
+    args.length() - 1
+  } else {
+    args.length()
+  }
+  for i = 1; i < pairs_end; i = i + 2 {
+    if compare(x, value_arg(args, i, ctx)) == 0 {
+      return eval(args[i + 1], ctx)
+    }
+  }
+  if pairs_end < args.length() {
+    eval(args[pairs_end], ctx)
+  } else {
+    raise Fail(NA)
+  }
 }
 
 ///|
@@ -409,33 +486,6 @@ fn is_fn(
 ) -> Val raise Fail {
   check_argc(args, 1, 1)
   Scalar(Bool(f(arg_value(args[0], ctx))))
-}
-
-///|
-fn fn_sumif(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
-  check_argc(args, 2, 3)
-  let (s, r) = ref_arg(args, 0, ctx)
-  let crit = parse_criteria(value_arg(args, 1, ctx), ctx.env.today)
-  // sum_range は左上だけを使い、大きさは range に合わせる
-  let (ss, sr) = if absent(args, 2) { (s, r) } else { ref_arg(args, 2, ctx) }
-  let r = clip(ctx, s, r)
-  let mut total = 0.0
-  for i = r.start.row; i <= r.end.row; i = i + 1 {
-    for j = r.start.col; j <= r.end.col; j = j + 1 {
-      if crit.matches(cell_value(ctx, s, { row: i, col: j, }), ctx.env.today) {
-        let at : @core.CellRef = {
-          row: sr.start.row + (i - r.start.row),
-          col: sr.start.col + (j - r.start.col),
-        }
-        match cell_value(ctx, ss, at) {
-          Number(n) => total += n
-          Error(e) => raise Fail(e)
-          _ => ()
-        }
-      }
-    }
-  }
-  num(total)
 }
 
 ///|
@@ -573,6 +623,61 @@ fn fn_date(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
     Some(s) => num(s.to_double())
     None => raise Fail(Num)
   }
+}
+
+///|
+/// DATEDIF(start_date, end_date, unit)。根拠: DATEDIF の文書の unit の表と「start_date が end_date より後なら #NUM!」
+/// （https://support.microsoft.com/en-us/office/datedif-function-25dba1a4-2812-480b-84dd-8b32a451b35c）。
+/// FIXME: 次の 3 つは文書に無く、実機で確かめていない。
+/// - 表に無い unit を #NUM! にしている
+/// - "MD" は文書に「負の数、0、不正確な結果になりうる」とあるだけなので、終わりの日が始まりの日より小さければ
+///   終わりの前の月の日数を足す形にした
+/// - "YD" で始まりが 2 月 29 日、終わりの年が平年なら、DATE と同じく 3 月 1 日として数えている
+fn fn_datedif(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
+  check_argc(args, 3, 3)
+  let s = date_serial_arg(args, 0, ctx)
+  let e = date_serial_arg(args, 1, ctx)
+  let unit = text_arg(args, 2, ctx).to_upper()
+  if s > e {
+    raise Fail(Num)
+  }
+  let a = date_of(s)
+  let b = date_of(e)
+  // 満了した月の数
+  let months = (b.year - a.year) * 12 +
+    (b.month - a.month) -
+    (if b.day < a.day { 1 } else { 0 })
+  let r = match unit {
+    "D" => e - s
+    "M" => months
+    "Y" => months / 12
+    "YM" => months % 12
+    "MD" =>
+      if b.day >= a.day {
+        b.day - a.day
+      } else {
+        let (py, pm) = if b.month == 1 {
+          (b.year - 1, 12)
+        } else {
+          (b.year, b.month - 1)
+        }
+        @core.days_in_month(py, pm) - a.day + b.day
+      }
+    "YD" => {
+      // 始まりの月日を、終わりの日以前で最も近い年に置き直して日数を数える
+      let same_year = @core.date_to_serial(b.year, a.month, a.day)
+      let start = match same_year {
+        Some(x) if x <= e => Some(x)
+        _ => @core.date_to_serial(b.year - 1, a.month, a.day)
+      }
+      match start {
+        Some(x) => e - x
+        None => raise Fail(Num)
+      }
+    }
+    _ => raise Fail(Num)
+  }
+  num(r.to_double())
 }
 
 ///|
@@ -846,11 +951,18 @@ fn fn_index(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
   }
   let (r0, r1) = if row == 0 { (0, h - 1) } else { (row - 1, row - 1) }
   let (c0, c1) = if col == 0 { (0, w - 1) } else { (col - 1, col - 1) }
+  sub_val(v, r0, r1, c0, c1)
+}
+
+///|
+/// 範囲か配列の、行 r0〜r1、列 c0〜c1（左上から 0 で数え、両端を含む）の部分。参照は参照のまま返し、
+/// 配列は切り出して、1 つの要素になれば単一の値にする。INDEX と XLOOKUP が使う。
+fn sub_val(v : Val, r0 : Int32, r1 : Int32, c0 : Int32, c1 : Int32) -> Val {
   match v {
     Ref(s, r) =>
       Ref(s, {
-        start: { row: r.start.row + r0, col: r.start.col + c0, },
-        end: { row: r.start.row + r1, col: r.start.col + c1, },
+        start: offset_ref(r.start, r0, c0),
+        end: offset_ref(r.start, r1, c1),
       })
     Arr(rows) => {
       let out = []
@@ -868,14 +980,14 @@ fn fn_index(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
 }
 
 ///|
-/// 1 行か 1 列の値の並び。
-fn vector(g : Array[Array[@core.Value]]) -> Array[@core.Value] raise Fail {
-  if g.length() == 1 {
-    g[0]
-  } else if g[0].length() == 1 {
-    g.map(row => row[0])
+/// 1 行か 1 列の値の並びと、その向き（縦なら true。1 つのセルは縦とみなす）。2 次元なら None。
+fn vector_of(g : Array[Array[@core.Value]]) -> (Array[@core.Value], Bool)? {
+  if g[0].length() == 1 {
+    Some((g.map(row => row[0]), true))
+  } else if g.length() == 1 {
+    Some((g[0], false))
   } else {
-    raise Fail(NA)
+    None
   }
 }
 
@@ -928,7 +1040,9 @@ fn lookup_index(
 fn fn_match(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
   check_argc(args, 2, 3)
   let lookup = value_arg(args, 0, ctx)
-  let items = vector(grid_arg(args, 1, ctx))
+  guard vector_of(grid_arg(args, 1, ctx)) is Some((items, _)) else {
+    raise Fail(NA)
+  }
   let t = to_int(opt_num(args, 2, 1.0, ctx))
   let mode = if t > 0 { 1 } else if t < 0 { -1 } else { 0 }
   match lookup_index(lookup, items, mode) {
@@ -938,23 +1052,31 @@ fn fn_match(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
 }
 
 ///|
+/// VLOOKUP と HLOOKUP。VLOOKUP は表の 1 列目を探して col 列目を、HLOOKUP は 1 行目を探して row 行目を返す。
 /// 根拠: VLOOKUP の文書「col_index_num が列数より大きければ #REF!、1 より小さければ #VALUE!」
-/// （https://support.microsoft.com/en-us/office/vlookup-function-0bbc8083-26fe-4963-8ab8-93a18ad188a1）。
-fn fn_vlookup(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
+/// （https://support.microsoft.com/en-us/office/vlookup-function-0bbc8083-26fe-4963-8ab8-93a18ad188a1）、
+/// HLOOKUP の文書の row_index_num の同じ決まり
+/// （https://support.microsoft.com/en-us/office/hlookup-function-a3034eec-b719-4ba3-bb65-e1ad662ed95f）。
+fn fn_lookup_table(
+  vertical : Bool,
+  args : Array[Expr],
+  ctx : Ctx,
+) -> Val raise Fail {
   check_argc(args, 3, 4)
   let lookup = value_arg(args, 0, ctx)
   let table = grid_arg(args, 1, ctx)
-  let col = int_trunc(num_arg(args, 2, ctx))
+  let k = int_trunc(num_arg(args, 2, ctx))
   let approx = if absent(args, 3) { true } else { bool_arg(args, 3, ctx) }
-  if col < 1 {
+  let size = if vertical { table[0].length() } else { table.length() }
+  if k < 1 {
     raise Fail(Value)
   }
-  if col > table[0].length() {
+  if k > size {
     raise Fail(Ref)
   }
-  let first = table.map(row => row[0])
-  match lookup_index(lookup, first, if approx { 1 } else { 0 }) {
-    Some(i) => Scalar(table[i][col - 1])
+  let keys = if vertical { table.map(row => row[0]) } else { table[0] }
+  match lookup_index(lookup, keys, if approx { 1 } else { 0 }) {
+    Some(i) => Scalar(if vertical { table[i][k - 1] } else { table[k - 1][i] })
     None => raise Fail(NA)
   }
 }

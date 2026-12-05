@@ -72,12 +72,12 @@ test "行の編集と書き込みを重ねても、要る式だけの計算は�
         let at = rng.next(8)
         let count = 1 + rng.next(2)
         let insert = rng.next(2) == 0
-        let edit : @core.RowEdit = if insert {
-          Insert(at~, count~)
+        let edit : @core.LineEdit = if insert {
+          Insert(axis=Rows, at~, count~)
         } else {
-          Delete(at~, count~)
+          Delete(axis=Rows, at~, count~)
         }
-        calc.edit_rows(sheet, edit).unwrap() |> ignore
+        calc.edit_lines(sheet, edit).unwrap() |> ignore
         "\{sheet} \{if insert { "insert" } else { "delete" }} \{at} \{count}"
       } else {
         let i = rng.next(72)
@@ -97,7 +97,7 @@ test "行の編集と書き込みを重ねても、要る式だけの計算は�
 }
 
 ///|
-test "edit_rows は綴りの変わった式、動いた ROW()、動いたか消えたセルを読む式とその下流を計算し直し、ほかは残す" {
+test "edit_lines は綴りの変わった式、動いた ROW()、動いたか消えたセルを読む式とその下流を計算し直し、ほかは残す" {
   // 保存された値（999 など）をわざと違えておき、計算し直さなかったセルは値が残ることで見る
   let book = book_of([
     ("A1", V(n(1.0))),
@@ -115,7 +115,7 @@ test "edit_rows は綴りの変わった式、動いた ROW()、動いたか消�
     ("Sheet2!B1", F("Sheet1!A1+0", n(555.0))),
   ])
   let calc = @calc.Calc::new(book, today=0)
-  calc.edit_rows("Sheet1", Delete(at=1, count=1)).unwrap() |> ignore
+  calc.edit_lines("Sheet1", Delete(axis=Rows, at=1, count=1)).unwrap() |> ignore
   // (セル, 値)
   let cases : Array[(String, @core.Value)] = [
     ("B1", n(13.0)),
@@ -132,10 +132,10 @@ test "edit_rows は綴りの変わった式、動いた ROW()、動いたか消�
 }
 
 ///|
-test "edit_rows の後の書き込みは、新しい依存でつながる" {
+test "edit_lines の後の書き込みは、新しい依存でつながる" {
   let book = book_of([("A5", V(n(1.0))), ("C1", F("A5*2", n(2.0)))])
   let calc = @calc.Calc::new(book, today=0)
-  calc.edit_rows("Sheet1", Insert(at=0, count=1)).unwrap() |> ignore
+  calc.edit_lines("Sheet1", Insert(axis=Rows, at=0, count=1)).unwrap() |> ignore
   let f = book.sheet("Sheet1").unwrap().get(key("C2").at).bind(c => c.formula)
   assert_eq(f.map(f => f.text), Some("A6*2"))
   // (書くセル, 値, C2 が changed に入るか)
@@ -151,11 +151,11 @@ test "edit_rows の後の書き込みは、新しい依存でつながる" {
 }
 
 ///|
-test "edit_rows が断るときは、値も式も記録も変えない" {
+test "edit_lines が断るときは、値も式も記録も変えない" {
   // (シート, 編集, 断る理由の印)
-  let cases : Array[(String, @core.RowEdit, String)] = [
-    ("Nope", Insert(at=0, count=1), "NoSheet"),
-    ("Sheet1", Insert(at=3, count=1), "SplitsArray"),
+  let cases : Array[(String, @core.LineEdit, String)] = [
+    ("Nope", Insert(axis=Rows, at=0, count=1), "NoSheet"),
+    ("Sheet1", Insert(axis=Rows, at=3, count=1), "SplitsArray"),
   ]
   for c in cases {
     let book = book_of([("A1", V(n(1.0))), ("C9", F("A1+1", n(2.0)))])
@@ -165,7 +165,7 @@ test "edit_rows が断るときは、値も式も記録も変えない" {
     .set(key("B3").at, array_formula("A1:A3", "B3:B5"))
     .unwrap()
     let calc = @calc.Calc::new(book, today=0)
-    let kind = match calc.edit_rows(c.0, c.1) {
+    let kind = match calc.edit_lines(c.0, c.1) {
       Err(NoSheet(_)) => "NoSheet"
       Err(Model(SplitsArray(_))) => "SplitsArray"
       _ => "other"
@@ -176,6 +176,6 @@ test "edit_rows が断るときは、値も式も記録も変えない" {
       s.get(key("C9").at).bind(c => c.formula).map(f => f.text),
       Some("A1+1"),
     )
-    assert_eq(book.row_edits(), [])
+    assert_eq(book.line_edits(), [])
   }
 }

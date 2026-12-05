@@ -34,7 +34,8 @@ pub struct Message {
 /// unsent は、人が送ったのに届け先（チャネル）が無かった印。送り直すか、Claude が返事を書くと外れる。
 /// resolved と unsent は別々に立つ。両方が立つのは、届かなかったまま人が解決にしたコメントで、解決が勝つ（waiting でない）。
 /// 外からは読むだけにし、変えるのは Comments の add、say、set_resolved、set_unsent を通す（決まりをそこに置くため）。
-/// FIXME: range は A1 の番地で持つ。行や列の挿入と削除を実装したら、コメントの範囲もずらす
+/// range は A1 の番地で持つ。行の挿入と削除では Comments::edit_lines でずらす。
+/// FIXME: 列の挿入と削除を実装したら、列もずらす
 #derive(Eq, Debug)
 pub struct Comment {
   id : String
@@ -43,6 +44,9 @@ pub struct Comment {
   thread : Array[Message]
   mut resolved : Bool
   mut unsent : Bool
+  /// 保存していない挿入の行にだけあったまま、サーバーが止まったコメント。ファイルには挿入の直前の行に寄せて
+  /// 書いたので、人が付けた行とずれているかもしれない（Comments::to_file_json）。一度立ったら下ろさない
+  snapped : Bool
 }
 
 ///|
@@ -64,6 +68,32 @@ pub struct Comments {
 /// コメントの読み書きの誤り。
 pub(all) suberror CommentError {
   CommentError(String)
+}
+
+///|
+/// シートの行の編集に合わせて、コメントの範囲をずらす。範囲が全部消えたコメントは、やりとりごと消す
+/// （Excel も、消した行のメモを消す）。消したコメントの id を返す。sheet は大文字小文字を区別しない。
+pub fn Comments::edit_lines(
+  self : Comments,
+  sheet : String,
+  edit : @core.LineEdit,
+) -> Array[String] {
+  let lower = sheet.to_lower()
+  let removed = []
+  let kept = []
+  for c in self.items {
+    if c.sheet.to_lower() != lower {
+      kept.push(c)
+      continue
+    }
+    match edit.range(c.range) {
+      Some(r) => kept.push({ ..c, range: r, })
+      None => removed.push(c.id)
+    }
+  }
+  self.items.clear()
+  self.items.append(kept)
+  removed
 }
 
 ///|
@@ -130,6 +160,7 @@ pub fn Comments::add(
     thread: [{ by: Human, at, text: require_text(text), }],
     resolved: false,
     unsent: false,
+    snapped: false,
   }
   self.items.push(c)
   c
@@ -198,7 +229,31 @@ pub fn Comment::to_json(self : Comment) -> Json {
     "resolved": Json::boolean(self.resolved),
     "unsent": Json::boolean(self.unsent),
     "waiting": Json::boolean(self.waiting()),
+    "snapped": Json::boolean(self.snapped),
   }
+}
+
+///|
+/// ファイルに書く形。守る決まりは「ファイルの番地は、いつもディスクの xlsx の番地と合う」。
+/// サーバーはずらした番地で持つので、保存していない行の編集（unsaved、当てた順）を逆に当てて書く
+/// （@core.range_before）。保存していない挿入の行にだけあるコメントは、挿入の直前の行に寄せて snapped を立てる。
+/// xlsx を保存した後に unsaved を空にして書き直せば、寄せたコメントは元の行に戻り、snapped も立たない。
+/// sheet は大文字小文字を区別しない。
+pub fn Comments::to_file_json(
+  self : Comments,
+  unsaved : ArrayView[(String, @core.LineEdit)],
+) -> Json {
+  let items = self.items.map(c => {
+    let lower = c.sheet.to_lower()
+    let edits = unsaved
+      .iter()
+      .filter(e => e.0.to_lower() == lower)
+      .map(e => e.1)
+      .collect()
+    let (range, snapped) = @core.range_before(edits[:], c.range)
+    { ..c, range, snapped: c.snapped || snapped, }.to_json()
+  })
+  { "version": Json::number(1), "comments": Json::array(items) }
 }
 
 ///|
@@ -301,6 +356,7 @@ pub fn Comment::from_json(j : Json) -> Comment raise CommentError {
     thread,
     resolved: flag("resolved"),
     unsent: flag("unsent"),
+    snapped: flag("snapped"),
   }
 }
 

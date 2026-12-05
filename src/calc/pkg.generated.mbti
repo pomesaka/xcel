@@ -15,8 +15,8 @@ pub struct Calc {
   // private fields
 }
 pub fn Calc::cf_evaluator(Self, String) -> @core.CfEvaluator
-pub fn Calc::edit_rows(Self, String, @core.RowEdit) -> Result[Report, CalcError]
-pub fn Calc::new(@core.Workbook, today~ : Int32) -> Self
+pub fn Calc::edit_lines(Self, String, @core.LineEdit) -> Result[Report, CalcError]
+pub fn Calc::new(@core.Workbook, today~ : Int32, now? : Double) -> Self
 pub fn Calc::recalc_all(Self) -> Report
 pub fn Calc::recalc_missing(Self) -> Report
 pub fn Calc::set_cell(Self, String, @core.CellRef, @core.Cell) -> Result[Report, CalcError]

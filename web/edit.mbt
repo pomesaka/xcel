@@ -266,16 +266,16 @@ fn range_address(merges : Array[Merge], m : Merge) -> String {
 }
 
 ///|
-/// シート sheet の行の編集に合わせて、履歴をずらす。サーバーが行の編集でしたのと同じことを、戻す中身にもする。
-/// - 書いた式の参照は、どのシートの 1 歩でも @formula.row_edit_rewrite で書き換える（ほかのシートの式も、編集したシートを指していればずれる）
-/// - 編集したシートの 1 歩は、書いたセルの番地をずらす。消えた行のセルを書いた 1 歩は、戻す先が無いので捨てる
+/// シート sheet の行か列の編集に合わせて、履歴をずらす。サーバーが編集でしたのと同じことを、戻す中身にもする。
+/// - 書いた式の参照は、どのシートの 1 歩でも @formula.line_edit_rewrite で書き換える（ほかのシートの式も、編集したシートを指していればずれる）
+/// - 編集したシートの 1 歩は、書いたセルの番地をずらす。消えた行か列のセルを書いた 1 歩は、戻す先が無いので捨てる
 ///   （1 歩の一部だけを戻すと、まとめて書いたものが半端に戻る）
-fn History::shift_rows(
+fn History::shift_lines(
   self : History,
   sheet : String,
-  edit : @core.RowEdit,
+  edit : @core.LineEdit,
 ) -> Unit {
-  let rewrite = @formula.row_edit_rewrite(sheet, edit)
+  let rewrite = @formula.line_edit_rewrite(sheet, edit)
   let entry = fn(home : String, e : @view.Entry) -> @view.Entry {
     match e {
       Formula(text) =>
@@ -292,15 +292,15 @@ fn History::shift_rows(
     for step in list {
       let written = []
       for w in step.written {
-        let row = if step.sheet == sheet {
-          guard edit.row(w.at.row) is Some(row) else { break }
-          row
+        let at = if step.sheet == sheet {
+          guard shift_cell(edit, w.at) is Some(at) else { break }
+          at
         } else {
-          w.at.row
+          w.at
         }
         written.push({
           ..w,
-          at: { ..w.at, row, },
+          at,
           before: entry(step.sheet, w.before),
           after: entry(step.sheet, w.after),
         })
@@ -320,14 +320,31 @@ fn History::shift_rows(
 }
 
 ///|
-/// 行の編集の後の、選んでいたセルの行。消えた行なら、消した所のすぐ下に来た行（Excel と同じ）にし、
-/// それがシートの外なら最後の行にする。rows は編集の後の行の数。
-fn shift_selected_row(edit : @core.RowEdit, row : Int32, rows : Int32) -> Int32 {
-  let r = match (edit.row(row), edit) {
+/// 編集の軸の番号。
+fn axis_of(edit : @core.LineEdit) -> @core.Axis {
+  match edit {
+    Insert(axis~, ..) | Delete(axis~, ..) => axis
+  }
+}
+
+///|
+/// 行か列の編集の後の、セルの番地。消えた行か列なら None。
+fn shift_cell(edit : @core.LineEdit, at : @core.CellRef) -> @core.CellRef? {
+  match axis_of(edit) {
+    Rows => edit.index(at.row).map(row => { ..at, row, })
+    Cols => edit.index(at.col).map(col => { ..at, col, })
+  }
+}
+
+///|
+/// 行か列の編集の後の、選んでいた番号（編集の軸の行か列）。消えた行か列なら、消した所のすぐ後に来たもの（Excel と同じ）にし、
+/// それがシートの外なら最後にする。count は編集の後の行か列の数。
+fn shift_selected(edit : @core.LineEdit, i : Int32, count : Int32) -> Int32 {
+  let r = match (edit.index(i), edit) {
     (Some(r), _) => r
     (None, Delete(at~, ..)) => at
-    // 挿入で None になるのは、ずれた先がシートの外のときだけ。最後の行に寄せる
-    (None, Insert(..)) => rows - 1
+    // 挿入で None になるのは、ずれた先がシートの外のときだけ。最後に寄せる
+    (None, Insert(..)) => count - 1
   }
-  @cmp.maximum(0, @cmp.minimum(r, rows - 1))
+  @cmp.maximum(0, @cmp.minimum(r, count - 1))
 }

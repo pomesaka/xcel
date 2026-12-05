@@ -29,6 +29,7 @@ pub struct Comment {
   thread : Array[Message]
   mut resolved : Bool
   mut unsent : Bool
+  snapped : Bool
 }
 pub fn Comment::from_json(@json.Json) -> Self raise CommentError
 pub fn Comment::payload(Self, book~ : String, at~ : String, cells~ : Array[@json.Json], cells_truncated~ : Bool) -> @json.Json raise CommentError
@@ -40,12 +41,14 @@ pub struct Comments {
   items : Array[Comment]
 }
 pub fn Comments::add(Self, sheet~ : String, range~ : @core.Range, text~ : String, at~ : String) -> Comment raise CommentError
+pub fn Comments::edit_lines(Self, String, @core.LineEdit) -> Array[String]
 pub fn Comments::get(Self, String) -> Comment?
 pub fn Comments::new() -> Self
 pub fn Comments::parse(StringView) -> Self raise CommentError
 pub fn Comments::say(Self, String, by~ : Author, text~ : String, at~ : String) -> Comment raise CommentError
 pub fn Comments::set_resolved(Self, String, Bool) -> Comment raise CommentError
 pub fn Comments::set_unsent(Self, String, Bool) -> Comment raise CommentError
+pub fn Comments::to_file_json(Self, ArrayView[(String, @core.LineEdit)]) -> @json.Json
 pub fn Comments::to_json(Self) -> @json.Json
 
 #derive(Eq, @debug.Debug)

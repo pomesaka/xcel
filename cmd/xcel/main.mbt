@@ -52,8 +52,8 @@ async fn main {
     for path in command.inputs() {
       inputs[path] = @fs.read_binary(path)
     }
-    let today = if command.needs_today() { local_today() } else { 0 }
-    let out = execute(command, path => inputs.get(path).unwrap(), today~)
+    let now = if command.needs_today() { local_now() } else { 0.0 }
+    let out = execute(command, path => inputs.get(path).unwrap(), now~)
     if out.file is Some((path, bytes)) {
       let f = @fs.create(path, allow_existing=true)
       f.write(bytes)
@@ -73,15 +73,20 @@ async fn main {
 }
 
 ///|
-/// 手元の時刻帯での今日の日付のシリアル値。Excel の TODAY() も手元の日付を返す。
+/// 手元の時刻帯での今の日付と時刻のシリアル値。Excel の TODAY() と NOW() も手元の時刻を返す。
 /// 標準ライブラリに時刻帯を読む関数が無いので、`date` コマンドに聞く（UTC で数えると、日本の朝 9 時までは前の日になる）。
-async fn local_today() -> Int32 {
-  let r = @process.run("date", ["+%Y-%m-%d"], stdout=Collect)
-  guard r.exit_code == 0 else {
-    raise UsageError("could not read today's date; pass --today yyyy-mm-dd")
+async fn local_now() -> Double {
+  let bad = UsageError("could not read today's date; pass --today yyyy-mm-dd")
+  let r = @process.run("date", ["+%Y-%m-%d %H %M %S"], stdout=Collect)
+  guard r.exit_code == 0 else { raise bad }
+  guard r.stdout_text().trim().split(" ").to_array() is [d, h, mi, s] else {
+    raise bad
   }
-  parse_today(r.stdout_text().trim().to_owned()) catch {
-    _ =>
-      raise UsageError("could not read today's date; pass --today yyyy-mm-dd")
+  let day = parse_today(d.to_owned()) catch { _ => raise bad }
+  let int = fn(v : StringView) raise UsageError {
+    @string.parse_int(v, radix=10) catch {
+      _ => raise bad
+    }
   }
+  day.to_double() + @core.time_to_fraction(int(h), int(mi), int(s).to_double())
 }

@@ -97,6 +97,7 @@ priv struct SheetIndex {
 pub struct Calc {
   priv book : @core.Workbook
   priv today : Int32
+  priv now : Double
   priv formulas : Map[CellKey, FormulaCell]
   priv skipped : Map[CellKey, SkippedCell]
   priv index : Map[String, SheetIndex]
@@ -138,11 +139,13 @@ priv struct ArraySpan {
 }
 
 ///|
-/// 式を読み、依存の逆引きを作る。まだ計算しない。today は TODAY() が返すシリアル値。
-pub fn Calc::new(book : @core.Workbook, today~ : Int32) -> Calc {
+/// 式を読み、依存の逆引きを作る。まだ計算しない。today は TODAY() が返すシリアル値、
+/// now は NOW() が返すシリアル値（小数部が時刻）。now を省くと today の 0 時。
+pub fn Calc::new(book : @core.Workbook, today~ : Int32, now? : Double) -> Calc {
   let calc = {
     book,
     today,
+    now: now.unwrap_or(today.to_double()),
     formulas: Map([]),
     skipped: Map([]),
     index: Map([]),
@@ -433,6 +436,31 @@ fn dependents_in(
 }
 
 ///|
+/// 範囲と重なる範囲を読む式。dependents_in を範囲に広げたもの。
+fn dependents_in_range(
+  index : Map[String, SheetIndex],
+  sheet : String,
+  range : @core.Range,
+  f : (CellKey) -> Unit,
+) -> Unit {
+  guard index.get(sheet) is Some(ix) else { return }
+  for col, list in ix.by_col {
+    if col >= range.start.col && col <= range.end.col {
+      for d in list {
+        if d.range.overlaps(range) {
+          f(d.target)
+        }
+      }
+    }
+  }
+  for d in ix.wide {
+    if d.range.overlaps(range) {
+      f(d.target)
+    }
+  }
+}
+
+///|
 /// 式のセル key の値を読む式。配列数式は範囲の全部のセルに値を配るので、範囲のセルを読む式も入れる。
 fn Calc::each_dependent(
   self : Calc,
@@ -567,6 +595,7 @@ fn Calc::recalc_from(
   self : Calc,
   seeds : Array[CellKey],
   changed_values : Array[CellKey],
+  changed_ranges~ : Array[(String, @core.Range)] = [],
 ) -> Report {
   let dirty : @hashset.HashSet[CellKey] = @hashset.HashSet([])
   // 下流にある計算できない式。値は変えないので、その先の計算できる式は計算し直さない（後でたどるだけ）
@@ -601,6 +630,10 @@ fn Calc::recalc_from(
   }
   for k in changed_values {
     self.dependents_of(k, mark)
+  }
+  for r in changed_ranges {
+    dependents_in_range(self.index, r.0, r.1, mark)
+    dependents_in_range(self.dynamic_index, r.0, r.1, mark)
   }
   while queue.pop() is Some(k) {
     self.each_dependent(k, mark)
@@ -895,6 +928,7 @@ fn Pass::env(
     sheet: key.sheet,
     cell: key.at,
     today: calc.today,
+    now: calc.now,
     get_cell: (sheet, at) => {
       // シートを書かない参照は、式のシートの名前（env の sheet）がそのまま来る
       if physical_equal(sheet, key.sheet) && own is Some(s) {
@@ -966,27 +1000,30 @@ fn Calc::number_format(
 }
 
 ///|
-/// 行の挿入か削除（@core.RowEdit）を当て、依存を作り直し、要る式だけを計算し直す。
+/// 行の挿入か削除（@core.LineEdit）を当て、依存を作り直し、要る式だけを計算し直す。
 /// 計算し直すのは、参照がずれて綴りの変わった式、位置で値の変わる式（ROW() のような）が動いたもの、
 /// 動いたか消えたセルの位置を読む式（`SUM(A:A)` のように綴りの変わらない式も）と、それらの下流。
 /// 依存を作り直すので、評価で決まる参照（OFFSET など）を持つ式と揮発性の関数は、読む先をまだ覚えていない式として
 /// 編集のたびに全部計算し直す。ほかの式は今の値を残す。
-/// 書き戻せない編集（表のあるシートなど）は通るので、受ける口（サーバー）は先に src/xlsx の Book::check_row_edit で確かめる。
-pub fn Calc::edit_rows(
+/// 書き戻せない編集（表のあるシートなど）は通るので、受ける口（サーバー）は先に src/xlsx の Book::check_line_edit で確かめる。
+pub fn Calc::edit_lines(
   self : Calc,
   sheet : String,
-  edit : @core.RowEdit,
+  edit : @core.LineEdit,
 ) -> Result[Report, CalcError] {
   guard self.canonical(sheet) is Some(name) else { return Err(NoSheet(sheet)) }
-  let done = self.book.apply_row_edit(
+  let done = self.book.apply_line_edit(
     name,
     edit,
-    @formula.row_edit_rewrite(name, edit),
+    @formula.line_edit_rewrite(name, edit),
   )
   let edited = match done {
     Ok(r) => r
     Err(e) => return Err(Model(e))
   }
+  // FIXME: 依存を作り直さず、持っている式の読んだ結果（Expr）と逆引きのキーをずらせば、実際のブック
+  // （式 6091、1 行の挿入）で build の約 50ms が無くなる見込み（2026-12-06 に測った内訳。計 200ms、PM と確認して今はやらない）。
+  // apply_line_edit の書き直しも、ここの Expr を使えば式の読み直しの約 35ms が減る
   self.build()
   let seeds : Array[CellKey] = edited.rewritten.map(p => {
     sheet: p.0,
@@ -998,5 +1035,5 @@ pub fn Calc::edit_rows(
       seeds.push(key)
     }
   }
-  Ok(self.recalc_from(seeds, edited.shifted.map(p => { sheet: p.0, at: p.1, })))
+  Ok(self.recalc_from(seeds, [], changed_ranges=edited.shifted))
 }

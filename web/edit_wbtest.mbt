@@ -222,32 +222,32 @@ fn step_rows(list : Array[Step]) -> Array[(String, Array[Int32])] {
 }
 
 ///|
-test "History::shift_rows: 同じシートの番地をずらし、消えた行を書いた 1 歩は捨てる" {
+test "History::shift_lines: 同じシートの番地をずらし、消えた行を書いた 1 歩は捨てる" {
   // 元に戻すの列は、S の 2 行目と 3 行目、S の 4 行目、T の 3 行目を書いた 3 歩。やり直すの列は S の 1 行目
   // (名前, 編集, 元に戻すの列の期待, やり直すの列の期待)
   let cases : Array[
     (
       String,
-      @core.RowEdit,
+      @core.LineEdit,
       Array[(String, Array[Int32])],
       Array[(String, Array[Int32])],
     ),
   ] = [
     (
       "3 行目に 3 行足すと、3 行目から下が 3 つ下がる",
-      Insert(at=2, count=3),
+      Insert(axis=Rows, at=2, count=3),
       [("S", [1, 5]), ("S", [6]), ("T", [2])],
       [("S", [0])],
     ),
     (
       "3 行目から 2 行消すと、そこを書いた 1 歩は一部でも捨てる",
-      Delete(at=2, count=2),
+      Delete(axis=Rows, at=2, count=2),
       [("T", [2])],
       [("S", [0])],
     ),
     (
       "1 行目を消すと、下の行が上がり、1 行目を書いたやり直しは捨てる",
-      Delete(at=0, count=1),
+      Delete(axis=Rows, at=0, count=1),
       [("S", [0, 1]), ("S", [2]), ("T", [2])],
       [],
     ),
@@ -257,29 +257,29 @@ test "History::shift_rows: 同じシートの番地をずらし、消えた行�
       undo: [step_at("S", [1, 2]), step_at("S", [3]), step_at("T", [2])],
       redo: [step_at("S", [0])],
     }
-    h.shift_rows("S", c.1)
+    h.shift_lines("S", c.1)
     assert_eq(step_rows(h.undo), c.2, msg=c.0)
     assert_eq(step_rows(h.redo), c.3, msg=c.0)
   }
 }
 
 ///|
-test "shift_selected_row: ずらし、消えたら消した所の行、シートの外なら最後の行" {
+test "shift_selected: ずらし、消えたら消した所の行、シートの外なら最後の行" {
   // (編集, 選んでいた行, 編集の後の行の数, 期待)
-  let cases : Array[(@core.RowEdit, Int32, Int32, Int32)] = [
-    (Insert(at=2, count=3), 1, 20, 1),
-    (Insert(at=2, count=3), 2, 20, 5),
-    (Delete(at=2, count=2), 5, 20, 3),
-    (Delete(at=2, count=2), 3, 20, 2),
-    (Delete(at=8, count=2), 9, 8, 7),
+  let cases : Array[(@core.LineEdit, Int32, Int32, Int32)] = [
+    (Insert(axis=Rows, at=2, count=3), 1, 20, 1),
+    (Insert(axis=Rows, at=2, count=3), 2, 20, 5),
+    (Delete(axis=Rows, at=2, count=2), 5, 20, 3),
+    (Delete(axis=Rows, at=2, count=2), 3, 20, 2),
+    (Delete(axis=Rows, at=8, count=2), 9, 8, 7),
   ]
   for i, c in cases {
-    assert_eq(shift_selected_row(c.0, c.1, c.2), c.3, msg="case \{i}")
+    assert_eq(shift_selected(c.0, c.1, c.2), c.3, msg="case \{i}")
   }
 }
 
 ///|
-test "History::shift_rows: 戻す中身の式の参照も書き換える。ほかのシートの式も、編集したシートを指していれば" {
+test "History::shift_lines: 戻す中身の式の参照も書き換える。ほかのシートの式も、編集したシートを指していれば" {
   let w = fn(
     row : Int32,
     before : @view.Entry,
@@ -298,7 +298,7 @@ test "History::shift_rows: 戻す中身の式の参照も書き換える。ほ�
     ],
     redo: [],
   }
-  h.shift_rows("S", Insert(at=0, count=1))
+  h.shift_lines("S", Insert(axis=Rows, at=0, count=1))
   let got = h.undo.map(s => {
     let x = s.written[0]
     (s.sheet, x.at.row, x.before, x.after)
@@ -323,4 +323,31 @@ test "PointerKind::of_code: setup_editing の番号を読み、知らない番�
   for c in cases {
     assert_eq(PointerKind::of_code(c.0), c.1, msg="\{c.0}")
   }
+}
+
+///|
+test "History::shift_lines: 列の編集は列をずらし、消えた列を書いた 1 歩は捨てる" {
+  let w = fn(col : Int32) -> @view.Written {
+    {
+      at: { row: 0, col, },
+      before: Formula("A1"),
+      after: Value(Empty),
+      style_before: None,
+    }
+  }
+  let h : History = {
+    undo: [
+      { sheet: "S", written: [w(2)], },
+      { sheet: "S", written: [w(1)], },
+      { sheet: "T", written: [w(1)], },
+    ],
+    redo: [],
+  }
+  h.shift_lines("S", Delete(axis=Cols, at=1, count=1))
+  let got = h.undo.map(s => {
+    let x = s.written[0]
+    (s.sheet, x.at.col, x.before)
+  })
+  // S の C1 は B1 へ。B1 を書いた 1 歩は消える。T は T の A1 を指す式なので変わらない
+  assert_eq(got, [("S", 1, Formula("A1")), ("T", 1, Formula("A1"))])
 }

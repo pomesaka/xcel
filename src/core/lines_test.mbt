@@ -1,18 +1,18 @@
 ///|
-fn ins(at : Int32, count : Int32) -> @core.RowEdit {
-  Insert(at~, count~)
+fn ins(at : Int32, count : Int32) -> @core.LineEdit {
+  Insert(axis=Rows, at~, count~)
 }
 
 ///|
-fn del(at : Int32, count : Int32) -> @core.RowEdit {
-  Delete(at~, count~)
+fn del(at : Int32, count : Int32) -> @core.LineEdit {
+  Delete(axis=Rows, at~, count~)
 }
 
 ///|
-fn label(e : @core.RowEdit) -> String {
+fn label(e : @core.LineEdit) -> String {
   match e {
-    Insert(at~, count~) => "Insert(\{at}, \{count})"
-    Delete(at~, count~) => "Delete(\{at}, \{count})"
+    Insert(at~, count~, ..) => "Insert(\{at}, \{count})"
+    Delete(at~, count~, ..) => "Delete(\{at}, \{count})"
   }
 }
 
@@ -28,9 +28,9 @@ fn keep_formulas(
 }
 
 ///|
-test "RowEdit::row は行の移る先を返し、消える行と端の外へ出る行は None" {
+test "LineEdit::row は行の移る先を返し、消える行と端の外へ出る行は None" {
   let last = @core.MAX_ROWS - 1
-  let cases : Array[(@core.RowEdit, Int32, Int32?)] = [
+  let cases : Array[(@core.LineEdit, Int32, Int32?)] = [
     (ins(5, 2), 4, Some(4)),
     (ins(5, 2), 5, Some(7)),
     (ins(0, 1), last, None),
@@ -41,14 +41,14 @@ test "RowEdit::row は行の移る先を返し、消える行と端の外へ出�
     (del(3, 2), 5, Some(3)),
   ]
   for c in cases {
-    assert_eq(c.0.row(c.1), c.2, msg="\{label(c.0)} row \{c.1.to_string()}")
+    assert_eq(c.0.index(c.1), c.2, msg="\{label(c.0)} row \{c.1.to_string()}")
   }
 }
 
 ///|
-test "RowEdit::span は範囲を伸ばし、動かし、縮め、全部消えたら None" {
+test "LineEdit::span は範囲を伸ばし、動かし、縮め、全部消えたら None" {
   let last = @core.MAX_ROWS - 1
-  let cases : Array[(@core.RowEdit, (Int32, Int32), (Int32, Int32)?)] = [
+  let cases : Array[(@core.LineEdit, (Int32, Int32), (Int32, Int32)?)] = [
     // 始まり < at <= 終わりなら伸びる
     (ins(5, 2), (2, 5), Some((2, 7))),
     (ins(5, 2), (2, 4), Some((2, 4))),
@@ -76,10 +76,10 @@ test "RowEdit::span は範囲を伸ばし、動かし、縮め、全部消えた
 }
 
 ///|
-test "RowEdit::splits は配列数式の範囲の一部だけを動かす編集を見分ける" {
+test "LineEdit::splits は配列数式の範囲の一部だけを動かす編集を見分ける" {
   // 範囲は行 2..4（A3:A5）
   let r = rng("A3:A5")
-  let cases : Array[(@core.RowEdit, Bool)] = [
+  let cases : Array[(@core.LineEdit, Bool)] = [
     (ins(3, 1), true),
     (ins(4, 1), true),
     (ins(2, 1), false),
@@ -95,9 +95,9 @@ test "RowEdit::splits は配列数式の範囲の一部だけを動かす編集�
 }
 
 ///|
-test "RowEdit::check は範囲の外の編集を断る" {
+test "LineEdit::check は範囲の外の編集を断る" {
   let last = @core.MAX_ROWS - 1
-  let cases : Array[(@core.RowEdit, Bool)] = [
+  let cases : Array[(@core.LineEdit, Bool)] = [
     (ins(0, 1), true),
     (ins(last, 1), true),
     (del(last, 1), true),
@@ -185,7 +185,7 @@ test "シートの行の編集で、セル、行の情報、結合、規則の�
   // (編集, セルの番地, 結合, 条件付き書式の範囲, 入力規則の範囲, オートフィルター, 固定の行の数)
   let cases : Array[
     (
-      @core.RowEdit,
+      @core.LineEdit,
       Array[String],
       Array[String],
       Array[String],
@@ -225,7 +225,7 @@ test "シートの行の編集で、セル、行の情報、結合、規則の�
   ]
   for c in cases {
     let s = edit_sheet()
-    s.apply_row_edit("s", c.0, keep_formulas).unwrap()
+    s.apply_line_edit("s", c.0, keep_formulas).unwrap()
     let cells = s
       .cells()
       .filter(p => p.1.value != Empty)
@@ -277,24 +277,24 @@ test "シートの行の編集で、セル、行の情報、結合、規則の�
 test "挿入した行は、上の行の情報とセルの書式の番号を写し、値と式は写さない" {
   let s = edit_sheet()
   // 行 4（0 から数えて 3）の前に 2 行。上の行 3（B3 の書式 2 だけ）を写す
-  s.apply_row_edit("S", ins(3, 2), keep_formulas).unwrap()
+  s.apply_line_edit("S", ins(3, 2), keep_formulas).unwrap()
   assert_eq(s.get(at("B4")), Some({ value: Empty, formula: None, style: 2, }))
   assert_eq(s.get(at("B5")), Some({ value: Empty, formula: None, style: 2, }))
   assert_eq(s.row_info(3), None)
   // 行 4 の情報（高さ 30）の行を写す: 行 5 の前に入れる
   let s = edit_sheet()
-  s.apply_row_edit("S", ins(4, 1), keep_formulas).unwrap()
+  s.apply_line_edit("S", ins(4, 1), keep_formulas).unwrap()
   assert_eq(s.row_info(3).bind(i => i.height), Some(30.0))
   assert_eq(s.row_info(4).bind(i => i.height), Some(30.0))
   assert_eq(s.row_info(5), None)
   // 値は写さない: C5 の行（4）の下に入れても C6 は空
   let s = edit_sheet()
-  s.apply_row_edit("S", ins(5, 1), keep_formulas).unwrap()
+  s.apply_line_edit("S", ins(5, 1), keep_formulas).unwrap()
   assert_eq(s.get(at("C6")), None)
   assert_eq(s.get(at("C5")).map(c => c.value), Some(Number(5.0)))
   // at が 0 なら、動いた後の下の行（元の行 0）を写す。A1 は書式 0 の値なので、何も写さない
   let s = edit_sheet()
-  s.apply_row_edit("S", ins(0, 1), keep_formulas).unwrap()
+  s.apply_line_edit("S", ins(0, 1), keep_formulas).unwrap()
   assert_eq(s.get(at("A1")), None)
   assert_eq(s.row_info(0), None)
 }
@@ -305,19 +305,19 @@ test "挿入で端の外へ出るセルは、値か式があれば断り、書�
   let s = @core.Sheet::new("S")
   s.set(last, @core.Cell::of_value(Number(1.0))).unwrap()
   assert_true(
-    s.apply_row_edit("S", ins(0, 1), keep_formulas) is Err(OutOfBounds(_)),
+    s.apply_line_edit("S", ins(0, 1), keep_formulas) is Err(OutOfBounds(_)),
   )
   assert_eq(s.get(last).map(c => c.value), Some(Number(1.0)))
   let s = @core.Sheet::new("S")
   s.set(last, { value: Empty, formula: None, style: 3, }).unwrap()
-  s.apply_row_edit("S", ins(0, 1), keep_formulas).unwrap()
+  s.apply_line_edit("S", ins(0, 1), keep_formulas).unwrap()
   assert_eq(s.cells().count(), 0)
 }
 
 ///|
 test "条件付き書式の式は、範囲の左上が変わると新しい左上から見た行と列の数を添えて書き換える" {
   // (範囲, 編集, rewrite に渡る相対の行の数)
-  let cases : Array[(String, @core.RowEdit, Int32, Int32)] = [
+  let cases : Array[(String, @core.LineEdit, Int32, Int32)] = [
     ("A3:A10", del(2, 1), 1, 0),
     // 新しい左上 A2 は、編集の前の A5（元の左上の 2 行下）
     ("A3:A10", del(1, 3), 2, 0),
@@ -340,7 +340,7 @@ test "条件付き書式の式は、範囲の左上が変わると新しい左�
     .unwrap()
     let seen = []
     s
-    .apply_row_edit("S", c.1, (t, home, drow, dcol) => {
+    .apply_line_edit("S", c.1, (t, home, drow, dcol) => {
       seen.push((t, home, drow, dcol))
       Some(t)
     })
@@ -403,7 +403,7 @@ fn mark(text : String, _home : String, _drow : Int32, _dcol : Int32) -> String? 
 ///|
 test "ブックの行の編集は、全部のシートの式と名前を書き換え、報告と記録を残す" {
   let book = edit_book()
-  let report = book.apply_row_edit("sheet1", ins(5, 1), mark).unwrap()
+  let report = book.apply_line_edit("sheet1", ins(5, 1), mark).unwrap()
   let s1 = book.sheet("Sheet1").unwrap()
   // C7 は C8 に動き、式は書き換わる
   assert_eq(s1.get(at("C8")).bind(c => c.formula).map(f => f.text), Some("#A1"))
@@ -416,15 +416,16 @@ test "ブックの行の編集は、全部のシートの式と名前を書き�
   assert_true(report.rewritten.contains(("Sheet1", at("C8"))))
   assert_true(report.rewritten.contains(("Sheet2", at("A1"))))
   assert_eq(report.moved, [("Sheet1", at("C8"))])
-  assert_true(report.shifted.contains(("Sheet1", at("C7"))))
-  assert_true(report.shifted.contains(("Sheet1", at("C8"))))
-  assert_eq(book.row_edits(), [("Sheet1", ins(5, 1))])
+  assert_eq(report.shifted, [
+    ("Sheet1", @core.Range::parse("A6:XFD1048576").unwrap()),
+  ])
+  assert_eq(book.line_edits(), [("Sheet1", ins(5, 1))])
 }
 
 ///|
 test "ブックの行の編集を断るときは、何も変えず記録もしない" {
   // (シート, 編集, 断る理由の印)
-  let cases : Array[(String, @core.RowEdit, String)] = [
+  let cases : Array[(String, @core.LineEdit, String)] = [
     ("Nope", ins(0, 1), "NoSheet"),
     ("Sheet1", ins(3, 1), "SplitsArray"),
     // 配列数式の式のある先頭の行だけを消す
@@ -445,7 +446,7 @@ test "ブックの行の編集を断るときは、何も変えず記録もし�
       })
       .unwrap()
     }
-    let r = book.apply_row_edit(c.0, c.1, mark)
+    let r = book.apply_line_edit(c.0, c.1, mark)
     let kind = match r {
       Err(NoSheet(_)) => "NoSheet"
       Err(SplitsArray(_)) => "SplitsArray"
@@ -464,7 +465,7 @@ test "ブックの行の編集を断るときは、何も変えず記録もし�
       Some("A1"),
     )
     assert_eq(book.defined_names()[0].formula, "Sheet1!$A$1")
-    assert_eq(book.row_edits(), [])
+    assert_eq(book.line_edits(), [])
   }
 }
 
@@ -486,4 +487,55 @@ test "rewrite_defined_names はシートに限った名前に、そのシート�
     @core.rewrite_defined_names(names, ["S1", "S2"], (_, _, _, _) => None)
     is Err(UnreadableFormula(_)),
   )
+}
+
+///|
+test "range_before は編集の後の範囲を前の番地に戻し、足した行の中だけの範囲は直前の行に寄せる" {
+  let r = (a1 : String) => @core.Range::parse(a1).unwrap()
+  // (編集, 後の範囲, 前の範囲, 寄せたか)。ins と del は 0 から数えた行
+  let cases : Array[(@core.LineEdit, String, String, Bool)] = [
+    (ins(4, 2), "B2:C3", "B2:C3", false),
+    (ins(4, 2), "B7:C8", "B5:C6", false),
+    (ins(4, 2), "B3:C9", "B3:C7", false),
+    // 足した行 5:6 にかかる範囲は、足した行を除く
+    (ins(4, 2), "B5:C8", "B5:C6", false),
+    (ins(4, 2), "B3:C6", "B3:C4", false),
+    // 足した行の中だけ
+    (ins(4, 2), "B5:C6", "B4:C4", true),
+    (ins(0, 1), "A1", "A1", true),
+    (del(4, 2), "B2:C3", "B2:C3", false),
+    (del(4, 2), "B5:C6", "B7:C8", false),
+    (del(4, 2), "B3:C6", "B3:C8", false),
+  ]
+  for i, c in cases {
+    let (back, snapped) = c.0.range_before(r(c.1))
+    assert_eq((back.to_a1(), snapped), (c.2, c.3), msg="case \{i}")
+  }
+  // 当てた順の逆に戻す。1 行目の前に 2 行足してから 3 行目を消した後の A5 は、元の A4
+  let edits : Array[@core.LineEdit] = [ins(0, 2), del(2, 1)]
+  assert_eq(@core.range_before(edits[:], r("A5")), (r("A4"), false))
+  assert_eq(@core.range_before(edits[:], r("A1")), (r("A1"), true))
+}
+
+///|
+test "range_before は挿入の range の逆になる" {
+  for at in 0..<8 {
+    for count in 1..<=3 {
+      for s in 0..<8 {
+        for e in s..<10 {
+          let before : @core.Range = {
+            start: { row: s, col: 1, },
+            end: { row: e, col: 2, },
+          }
+          let edit : @core.LineEdit = Insert(axis=Rows, at~, count~)
+          guard edit.range(before) is Some(after) else { continue }
+          assert_eq(
+            edit.range_before(after),
+            (before, false),
+            msg="\{at} \{count} \{s}:\{e}",
+          )
+        }
+      }
+    }
+  }
 }

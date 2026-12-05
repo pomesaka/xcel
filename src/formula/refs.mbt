@@ -147,6 +147,18 @@ fn is_dynamic_ref(e : Expr) -> Bool {
 }
 
 ///|
+/// 参照を返しうる関数。単一の値として使うと、範囲は暗黙の交差になり、交わらなければ #VALUE! になる。
+let reference_functions : Array[String] = [
+  "OFFSET", "INDEX", "INDIRECT", "XLOOKUP",
+]
+
+///|
+/// 式のいちばん外側が、参照を返しうる関数の呼び出しか。
+pub fn Expr::may_return_reference(self : Expr) -> Bool {
+  self is Call(name, _) && reference_functions.contains(name)
+}
+
+///|
 /// 式が呼ぶ関数の名前（出た順、重複なし、大文字）。
 pub fn Expr::function_names(self : Expr) -> Array[String] {
   let out : Array[String] = []

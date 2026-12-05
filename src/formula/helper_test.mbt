@@ -6,6 +6,7 @@ fn env_of(
   today~ : Int32 = 46000,
   formats~ : Array[(String, String)] = [],
   names~ : Array[(String, String)] = [],
+  sheet2_rows~ : Int32 = 100,
 ) -> @formula.Env {
   let m : Map[String, @core.Value] = Map([])
   for c in cells {
@@ -25,10 +26,13 @@ fn env_of(
     sheet: "Sheet1",
     cell: @core.CellRef::parse(at).unwrap(),
     today,
+    now: today.to_double() + 0.75,
     get_cell: (s, c) => m.get(s + "!" + c.to_a1()).unwrap_or(Empty),
     sheet_extent: s => {
-      if s == "Sheet1" || s == "Sheet2" {
+      if s == "Sheet1" {
         Some({ rows: 100, cols: 30, })
+      } else if s == "Sheet2" {
+        Some({ rows: sheet2_rows, cols: 30, })
       } else {
         None
       }

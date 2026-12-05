@@ -26,7 +26,7 @@ mise を有効にしていないシェルでは、`mise exec -- moon …`の形�
 | `cmd/xcel` | CLI。引数の解釈、ファイルの読み書き、JSONの出力。`set`、`changes`、`save`、`comments`、`reply`、`resolve`は動いている`xcel-serve`を通す。`xcel channel`はClaude CodeのチャネルのMCP stdioのサーバー。native |
 | `cmd/xcel-serve` | ローカルのHTTPサーバー。`xcel-serve <book.xlsx>`でブックを開いて再計算し、画面のjs、シートの形、64行×32列の塊ごとのセル、SSEの変更の口を出す。書き込みの1点（`POST /api/set`）で、版と人の変更の記録を持つ。コメントの口とチャネルの届け先は`comments.mbt`。`--demo`は手で組み立てたブック。native |
 | `cmd/local` | CLIとサーバーが同じに決める手元の決め（ポート、`~/.cache/xcel/token`の置き場、ブックの絶対パスの比べ方）。native |
-| `web/` | ブラウザの画面。上の帯のシートのタブと数式バー、canvasに見える範囲の塊だけを取って描く格子。セルを選んで直し、元に戻す。DOMはextern "js"の薄い束縛で触る。js |
+| `web/` | ブラウザの画面。上の帯のシートのタブと数式バー、canvasに見える範囲の塊だけを取って描く格子。セルと範囲を選んで直し、元に戻す。コメントのパネル（範囲に書いてClaude Codeへ送る、返事を読む、解決にする）。状態はMoonBitが持ち、DOMはextern "js"の薄い束縛で触る（パネルはMoonBitが作ったJSONのとおりに組む）。帯とパネルの色と寸法はui-designのlumaのテーマのtoken（`cmd/xcel-serve/theme/`を`scripts/gen-theme.sh`で`theme.mbt`に写す）。js |
 | `cmd/calc-bench` | 手元の計測。合成のブックで再計算の時間を測る。native |
 | `cmd/calc-compare` | 手元の確かめ。実際のブックの保存された値と再計算の値を比べ、件数と関数の名前だけを出す。native |
 | `cmd/xml-roundtrip` | 手元の確かめ。xlsxのXMLの部品を全部往復させ、元と比べる。native |
@@ -34,7 +34,7 @@ mise を有効にしていないシェルでは、`mise exec -- moon …`の形�
 | `src/comment` | 人がセルや範囲に付けたコメントと、人とClaudeのやりとり。ファイルの形（`<book>.xlsx.xcel.json`）の読み書きと、Claudeへ届ける中身。置き場とチャネルはサーバー（`cmd/xcel-serve/comments.mbt`）が持つ |
 | `src/view` | 人の見方で読む形（`table`、`diff`、`dump`、セルの表示）。CLIとサーバーが共有する。依存はcoreだけ |
 | `src/xlsx` | xlsxの部品（ブック、シート、共有文字列、スタイル、条件付き書式、入力規則）と`core`のモデルの間の変換。解釈しない部品の保持。保存は、元の部品を読み直したシートとモデルを比べ、変わった`<c>`だけを書き換える。行の挿入と削除は、ブックが記録した編集を読み直した部品に当て直してから比べる（`rows.mbt`） |
-| `src/calc` | ブックの再計算。依存のグラフ、変えたセルから下流だけの再計算、揮発性の関数、評価で決まる参照（OFFSET などが評価で作った範囲を、前の評価の結果として依存に覚え、評価のたびに差し替える）、循環参照の検出。条件付き書式と入力規則の評価器も作る。式のセルへの書き込みは`Calc::set_cell`だけを通し、行の挿入と削除は`Calc::edit_rows`だけを通す（`Sheet::set`や`Workbook::apply_row_edit`を直に呼ぶと依存の逆引きが古くなる） |
+| `src/calc` | ブックの再計算。依存のグラフ、変えたセルから下流だけの再計算、揮発性の関数、評価で決まる参照（OFFSET などが評価で作った範囲を、前の評価の結果として依存に覚え、評価のたびに差し替える）、循環参照の検出。条件付き書式と入力規則の評価器も作る。式のセルへの書き込みは`Calc::set_cell`だけを通し、行の挿入と削除は`Calc::edit_lines`だけを通す（`Sheet::set`や`Workbook::apply_line_edit`を直に呼ぶと依存の逆引きが古くなる） |
 | `src/formula` | 数式の字句、構文、評価。関数の実装 |
 | `src/core` | ブックのモデル（セルのアドレス、値、エラー値、日付のシリアル値、表示の形式） |
 | `src/testbook` | テストだけが使う。値が作り物のテスト用のブックを組み立てる |
