@@ -214,7 +214,7 @@ pub fn Expr::is_volatile(self : Expr) -> Bool {
 }
 
 ///|
-/// 式が、評価するまで決まらない参照を作るか。OFFSET と、片側が関数か名前の `:`（`A1:INDEX(B:B,3)`）。
+/// 式が、評価するまで決まらない参照を作るか。OFFSET、こぼれた範囲の参照（`A1#`）、片側が関数か名前の `:`（`A1:INDEX(B:B,3)`）。
 /// 作った範囲は評価のたびに Env の dynamic_ref で知らせる。範囲は引数の値だけで決まるので、
 /// 引数の参照（references）と、前の評価で作った範囲を依存にすれば、毎回計算しなくてよい。
 pub fn Expr::has_dynamic_refs(self : Expr) -> Bool {
@@ -225,13 +225,14 @@ pub fn Expr::has_dynamic_refs(self : Expr) -> Bool {
 
 ///|
 fn is_dynamic_ref(e : Expr) -> Bool {
-  e is Call("OFFSET", _) || (e is Binary(Range, _, _) && static_ref(e) is None)
+  e is Call("OFFSET" | "ANCHORARRAY", _) ||
+  (e is Binary(Range, _, _) && static_ref(e) is None)
 }
 
 ///|
 /// 参照を返しうる関数。単一の値として使うと、範囲は暗黙の交差になり、交わらなければ #VALUE! になる。
 let reference_functions : Array[String] = [
-  "OFFSET", "INDEX", "INDIRECT", "XLOOKUP", "CHOOSE",
+  "OFFSET", "INDEX", "INDIRECT", "XLOOKUP", "CHOOSE", "ANCHORARRAY",
 ]
 
 ///|

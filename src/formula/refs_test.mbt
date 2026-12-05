@@ -141,3 +141,19 @@ test "value_references は、位置だけを使う引数に直に書かれた参
     assert_eq(got, c.1, msg=c.0 + " got=" + got.join(","))
   }
 }
+
+///|
+test "A1# は持ち主のセルを読み、評価で決まる参照として範囲を知らせる" {
+  let e = @formula.parse("SUM(A1#)")
+  assert_eq(e.references(), [
+    { sheet: None, range: @core.Range::parse("A1").unwrap(), },
+  ])
+  assert_true(e.has_dynamic_refs())
+  let got : Array[(String, @core.Range)] = []
+  let env = {
+    ..env_of([], spills=[("A1", "A1:B3")]),
+    dynamic_ref: (s, x) => got.push((s, x)),
+  }
+  @formula.eval_value(e, env) |> ignore
+  assert_eq(got, [("Sheet1", @core.Range::parse("A1:B3").unwrap())])
+}

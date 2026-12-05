@@ -1607,6 +1607,30 @@ fn Pass::env(
     number_format: (sheet, at) => calc.number_format(sheet, at),
     defined_name: name => calc.defined_name(key.sheet, name),
     dynamic_ref,
+    spill_range: (sheet, at) => self.spill_range(sheet, at),
+  }
+}
+
+///|
+/// こぼれた範囲の参照（`A1#`）の範囲。持ち主がこの計算でまだ計算されていなければ、先に計算する
+/// （範囲は計算で決まるため）。塞がれた（#SPILL! の）持ち主と、こぼれる式でないセルは None。
+fn Pass::spill_range(
+  self : Pass,
+  sheet : String,
+  at : @core.CellRef,
+) -> @core.Range? {
+  guard self.calc.canonical(sheet) is Some(name) else { return None }
+  let key = { sheet: name, at, }
+  guard self.calc.span_of(key) is Some(a) && a.is_spill() else { return None }
+  let v = if self.dirty.contains(key) {
+    self.compute(key)
+  } else {
+    self.calc.stored(key)
+  }
+  if v is Error(Spill) {
+    None
+  } else {
+    Some(a.range)
   }
 }
 
