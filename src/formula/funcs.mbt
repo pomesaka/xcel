@@ -11,7 +11,10 @@ let implemented_functions : Array[String] = [
   "WORKDAY", "WORKDAY.INTL", "DATEVALUE", "ROW", "COLUMN", "ROWS", "COLUMNS", "OFFSET",
   "INDEX", "MATCH", "VLOOKUP", "SUMIFS", "COUNTIFS", "AVERAGEIF", "AVERAGEIFS", "XOR",
   "IFS", "SWITCH", "HLOOKUP", "XLOOKUP", "XMATCH", "FIND", "SEARCH", "SUBSTITUTE",
-  "TEXT", "EDATE", "DATEDIF", "NOW",
+  "TEXT", "EDATE", "DATEDIF", "NOW", "MAXIFS", "MINIFS", "CHOOSE", "LOOKUP", "INDIRECT",
+  "MEDIAN", "LARGE", "SMALL", "RANK.EQ", "PRODUCT", "SQRT", "POWER", "CEILING.MATH",
+  "FLOOR.MATH", "MROUND", "PROPER", "REPT", "EXACT", "TIME", "HOUR", "MINUTE", "SECOND",
+  "DAYS", "ISEVEN", "ISODD",
 ]
 
 ///|
@@ -166,6 +169,11 @@ fn dispatch(name : String, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
     "COUNTIF" | "COUNTIFS" => fn_countifs(name == "COUNTIF", args, ctx)
     "SUMIF" | "AVERAGEIF" => fn_sumif(name == "AVERAGEIF", args, ctx)
     "SUMIFS" | "AVERAGEIFS" => fn_sumifs(name == "AVERAGEIFS", args, ctx)
+    "MAXIFS" | "MINIFS" => fn_maxifs(name == "MAXIFS", args, ctx)
+    "MEDIAN" => fn_median(args, ctx)
+    "LARGE" | "SMALL" => fn_large_small(name == "LARGE", args, ctx)
+    "RANK.EQ" => fn_rank(args, ctx)
+    "PRODUCT" => fn_product(args, ctx)
     "SUMPRODUCT" => fn_sumproduct(args, ctx)
     // 数
     "ABS" => {
@@ -186,6 +194,25 @@ fn dispatch(name : String, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
       // 結果の符号は除数に合わせる
       num(n - d * (n / d).floor())
     }
+    "SQRT" => {
+      // 根拠: SQRT の文書「負の数なら #NUM!」
+      // （https://support.microsoft.com/en-us/office/sqrt-function-654975c2-05c4-4831-9a24-2c65e4040fdf）
+      check_argc(args, 1, 1)
+      let x = num_arg(args, 0, ctx)
+      if x < 0.0 {
+        raise Fail(Num)
+      }
+      num(x.sqrt())
+    }
+    "POWER" => {
+      // ^ の演算子と同じ（0 の 0 乗は #NUM!、0 の負の乗は #DIV/0!）
+      check_argc(args, 2, 2)
+      num(power(num_arg(args, 0, ctx), num_arg(args, 1, ctx)))
+    }
+    "CEILING.MATH" | "FLOOR.MATH" =>
+      fn_ceiling_floor(name == "CEILING.MATH", args, ctx)
+    "MROUND" => fn_mround(args, ctx)
+    "ISEVEN" | "ISODD" => fn_is_even_odd(name == "ISEVEN", args, ctx)
     "ROUND" | "ROUNDUP" | "ROUNDDOWN" => {
       check_argc(args, 2, 2)
       num(round_digits(name, num_arg(args, 0, ctx), int_arg(args, 1, ctx)))
@@ -261,6 +288,9 @@ fn dispatch(name : String, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
     "FIND" | "SEARCH" => fn_find(name == "SEARCH", args, ctx)
     "SUBSTITUTE" => fn_substitute(args, ctx)
     "TEXT" => fn_text(args, ctx)
+    "PROPER" => fn_proper(args, ctx)
+    "REPT" => fn_rept(args, ctx)
+    "EXACT" => fn_exact(args, ctx)
     "VALUE" => {
       check_argc(args, 1, 1)
       match value_arg(args, 0, ctx) {
@@ -317,6 +347,9 @@ fn dispatch(name : String, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
       }
     }
     "DATEDIF" => fn_datedif(args, ctx)
+    "DAYS" => fn_days(args, ctx)
+    "TIME" => fn_time(args, ctx)
+    "HOUR" | "MINUTE" | "SECOND" => fn_time_part(name, args, ctx)
     "NETWORKDAYS" => {
       check_argc(args, 2, 3)
       networkdays(args, ctx, weekend_mask(None), 2)
@@ -363,6 +396,9 @@ fn dispatch(name : String, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
     "VLOOKUP" | "HLOOKUP" => fn_lookup_table(name == "VLOOKUP", args, ctx)
     "XLOOKUP" => fn_xlookup(args, ctx)
     "XMATCH" => fn_xmatch(args, ctx)
+    "CHOOSE" => fn_choose(args, ctx)
+    "LOOKUP" => fn_lookup(args, ctx)
+    "INDIRECT" => fn_indirect(args, ctx)
     _ =>
       abort(
         "implemented_functions にあって dispatch に枝の無い関数: \{name}",

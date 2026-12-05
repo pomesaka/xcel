@@ -90,3 +90,55 @@ fn fn_text(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
     Err(_) => raise Fail(Value)
   }
 }
+
+///|
+/// PROPER(text)。英字の並びの最初の文字を大文字に、ほかを小文字にする。英字でない文字（数字、記号、空白、
+/// アポストロフィ）の後の英字は、並びの最初とみなす。
+/// 根拠: PROPER の文書の例 "76BudGet" は "76Budget"、"this is a TITLE" は "This Is A Title"
+/// （https://support.microsoft.com/en-us/office/proper-function-52a5a283-e8b2-49be-8506-b2887b889f94）。
+/// FIXME: 英字は、大文字と小文字の区別のある文字（to_upper と to_lower で変わる文字）とした。実機で確かめていない。
+fn fn_proper(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
+  check_argc(args, 1, 1)
+  let buf = StringBuilder()
+  let mut after_letter = false
+  for c in text_arg(args, 0, ctx) {
+    let s = c.to_string()
+    let upper = s.to_upper()
+    let lower = s.to_lower()
+    let is_letter = upper != lower
+    buf.write_string(
+      if !is_letter {
+        s
+      } else if after_letter {
+        lower
+      } else {
+        upper
+      },
+    )
+    after_letter = is_letter
+  }
+  Scalar(Text(buf.to_string()))
+}
+
+///|
+/// REPT(text, number_times)。number_times の小数部は切り捨てる。0 なら ""、負なら #VALUE!。
+/// 根拠: REPT の文書「number_times が 0 なら ""。結果は 32767 文字まで（超えると #VALUE!）」
+/// （https://support.microsoft.com/en-us/office/rept-function-04c4d778-e712-43b4-9c15-d656582bb061）。
+/// FIXME: 負の number_times の #VALUE! は、文書に無く、実機で確かめていない。
+fn fn_rept(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
+  check_argc(args, 2, 2)
+  let s = text_arg(args, 0, ctx)
+  let n = num_arg(args, 1, ctx).floor()
+  if n < 0.0 || s.length().to_double() * n > 32767.0 {
+    raise Fail(Value)
+  }
+  Scalar(Text(s.repeat(n.to_int())))
+}
+
+///|
+/// EXACT(text1, text2)。大文字小文字を区別して、文字列として等しいか。
+/// 根拠: EXACT の文書（https://support.microsoft.com/en-us/office/exact-function-d3087698-fc15-4a15-9631-12575cf29926）。
+fn fn_exact(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
+  check_argc(args, 2, 2)
+  Scalar(Bool(text_arg(args, 0, ctx) == text_arg(args, 1, ctx)))
+}

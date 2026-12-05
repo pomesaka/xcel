@@ -44,6 +44,21 @@ test "SUBSTITUTE" {
       ("SUBSTITUTE(\"ABC\",\"b\",\"x\")", t("ABC")),
       ("SUBSTITUTE(\"abc\",\"b\",\"x\",0)", err(Value)),
       ("SUBSTITUTE(1231,1,9)", t("9239")),
+      // 根拠: PROPER の文書の例
+      ("PROPER(\"this is a TITLE\")", t("This Is A Title")),
+      ("PROPER(\"76BudGet\")", t("76Budget")),
+      ("PROPER(\"2-way street\")", t("2-Way Street")),
+      ("PROPER(\"o'neil\")", t("O'Neil")),
+      // 根拠: REPT の文書。0 回なら ""、32767 文字を超えると #VALUE!
+      ("REPT(\"ab\",3)", t("ababab")),
+      ("REPT(\"a\",0)", t("")),
+      ("REPT(\"a\",2.9)", t("aa")),
+      ("REPT(\"a\",-1)", err(Value)),
+      ("REPT(\"a\",32768)", err(Value)),
+      // 根拠: EXACT の文書。大文字小文字を区別する
+      ("EXACT(\"a\",\"A\")", b(false)),
+      ("EXACT(\"a\",\"a\")", b(true)),
+      ("EXACT(1,\"1\")", b(true)),
     ],
     env_of([]),
   )

@@ -149,7 +149,7 @@ fn is_dynamic_ref(e : Expr) -> Bool {
 ///|
 /// 参照を返しうる関数。単一の値として使うと、範囲は暗黙の交差になり、交わらなければ #VALUE! になる。
 let reference_functions : Array[String] = [
-  "OFFSET", "INDEX", "INDIRECT", "XLOOKUP",
+  "OFFSET", "INDEX", "INDIRECT", "XLOOKUP", "CHOOSE",
 ]
 
 ///|
