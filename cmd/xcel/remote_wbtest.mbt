@@ -24,6 +24,25 @@ test "parse_remote: set、changes、save の引数" {
       ["set", "b.xlsx", "c3", "1"],
       "b.xlsx POST /api/set {\"sheet\":\"First\",\"cells\":[{\"at\":\"C3\",\"value\":1}]}",
     ),
+    (
+      ["set", "b.xlsx", "--key", "ID=T-1", "--column", "担当", "x"],
+      "b.xlsx POST /api/set {\"sheet\":\"First\",\"cells\":[{\"key\":{\"ID\":\"T-1\"},\"column\":\"担当\",\"value\":\"x\"}]}",
+    ),
+    (
+      [
+        "set", "b.xlsx", "--sheet", "S", "--key", "No=a=b", "--column", "数", "--header-rows",
+        "2:3", "=1+1",
+      ],
+      "b.xlsx POST /api/set {\"sheet\":\"S\",\"cells\":[{\"key\":{\"No\":\"a=b\"},\"column\":\"数\",\"formula\":\"1+1\"}],\"header_rows\":{\"first\":1,\"last\":2}}",
+    ),
+    (
+      ["insert-rows", "b.xlsx", "3"],
+      "b.xlsx POST /api/rows/insert {\"sheet\":\"First\",\"at\":2,\"count\":1}",
+    ),
+    (
+      ["delete-rows", "b.xlsx", "--sheet", "S", "1", "4"],
+      "b.xlsx POST /api/rows/delete {\"sheet\":\"S\",\"at\":0,\"count\":4}",
+    ),
   ]
   for c in ok {
     let cmd = parse_remote(c.0).unwrap()
@@ -55,6 +74,17 @@ test "parse_remote: 引数の誤りを断る" {
     ["set", "b", "ZZZ", "1"],
     ["changes", "b", "c"],
     ["save", "b", "--clear"],
+    // --key と --column は両方そろえ、番地と一緒に書かない
+    ["set", "b", "--key", "ID=1", "x"],
+    ["set", "b", "--column", "担当", "x"],
+    ["set", "b", "--key", "ID=1", "--column", "担当", "A1", "x"],
+    ["set", "b", "--key", "ID", "--column", "担当", "x"],
+    ["set", "b", "--key", "=1", "--column", "担当", "x"],
+    ["set", "b", "--header-rows", "1", "A1", "x"],
+    ["insert-rows", "b"],
+    ["insert-rows", "b", "0"],
+    ["delete-rows", "b", "1", "0"],
+    ["delete-rows", "b", "1", "2", "3"],
   ]
   for args in bad {
     let r = Ok(parse_remote(args)) catch { e => Err(e) }

@@ -39,6 +39,7 @@ pub struct Comments {
   items : Array[Comment]
 }
 pub fn Comments::add(Self, sheet~ : String, range~ : @core.Range, text~ : String, at~ : String) -> Comment raise CommentError
+pub fn Comments::edit_rows(Self, String, @core.RowEdit) -> Array[String]
 pub fn Comments::get(Self, String) -> Comment?
 pub fn Comments::new() -> Self
 pub fn Comments::parse(StringView) -> Self raise CommentError

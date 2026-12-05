@@ -196,3 +196,40 @@ test "payload: text は最後の人の文、thread はそれより前" {
     "cells_truncated": false,
   })
 }
+
+///|
+test "edit_rows: 編集したシートのコメントの範囲だけをずらし、全部消えたものは消す" {
+  // sample は c1 タスク!B3:C5、c2 一覧!A1、c3 タスク!D4
+  // (シート, 編集, 残る (id, 範囲), 消える id)
+  let cases : Array[
+    (String, @core.RowEdit, Array[(String, String)], Array[String]),
+  ] = [
+    (
+      "タスク",
+      Insert(at=0, count=2),
+      [("c1", "B5:C7"), ("c2", "A1"), ("c3", "D6")],
+      [],
+    ),
+    (
+      "タスク",
+      Delete(at=3, count=1),
+      [("c1", "B3:C4"), ("c2", "A1")],
+      ["c3"],
+    ),
+    ("一覧", Delete(at=0, count=1), [("c1", "B3:C5"), ("c3", "D4")], ["c2"]),
+    (
+      "一覧",
+      Insert(at=5, count=1),
+      [("c1", "B3:C5"), ("c2", "A1"), ("c3", "D4")],
+      [],
+    ),
+  ]
+  for i, c in cases {
+    let cs = sample()
+    let removed = cs.edit_rows(c.0, c.1)
+    assert_eq(removed, c.3, msg="case \{i}")
+    let ids = ["c1", "c2", "c3"]
+    let left = ids.filter_map(id => cs.get(id).map(x => (id, x.range.to_a1())))
+    assert_eq(left, c.2, msg="case \{i}")
+  }
+}
