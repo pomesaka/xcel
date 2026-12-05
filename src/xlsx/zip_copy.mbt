@@ -119,13 +119,16 @@ fn central_records(b : BytesView) -> (Array[CentralRecord], Int32)? {
     let rec_end = at + 46 + n + zip_u16(b, at + 30) + zip_u16(b, at + 32)
     guard zip_u32(b, at + 20) is Some(compressed) &&
       zip_u32(b, at + 24) is Some(_) &&
-      zip_u32(b, at + 42) is Some(local) &&
+      zip_u32(b, at + 42) is Some(local_at) &&
       rec_end <= end &&
-      local + 30 <= offset &&
-      has_sig(b, local, SIG_LOCAL) else {
+      local_at + 30 <= offset &&
+      has_sig(b, local_at, SIG_LOCAL) else {
       return None
     }
-    let data = local + 30 + zip_u16(b, local + 26) + zip_u16(b, local + 28)
+    let data = local_at +
+      30 +
+      zip_u16(b, local_at + 26) +
+      zip_u16(b, local_at + 28)
     let mut local_end = data + compressed
     if (flags & 0x8) != 0 {
       // データ記述子: 署名（任意）、CRC、圧縮した大きさ、展開した大きさ。
@@ -134,7 +137,13 @@ fn central_records(b : BytesView) -> (Array[CentralRecord], Int32)? {
     }
     guard local_end <= offset else { return None }
     let name = @utf8.decode(b[at + 46:at + 46 + n]) catch { _ => return None }
-    out.push({ name, start: at, end: rec_end, local_start: local, local_end, })
+    out.push({
+      name,
+      start: at,
+      end: rec_end,
+      local_start: local_at,
+      local_end,
+    })
     at = rec_end
   }
   guard at == end else { return None }
@@ -191,11 +200,11 @@ fn copy_zip(
     match (if first { changed.get(r.name) } else { None }) {
       Some(None) => continue
       Some(Some(data)) => {
-        let (local, rec) = single_entry(r.name, data)
+        let (head, rec) = single_entry(r.name, data)
         // 更新の日時（ローカルヘッダーの 10 から、目次の項目の 12 から、それぞれ 4 バイト）は元のものを写す
-        out.write_bytesview(local[:10])
+        out.write_bytesview(head[:10])
         out.write_bytesview(b[r.start + 12:r.start + 16])
-        out.write_bytesview(local[14:])
+        out.write_bytesview(head[14:])
         central.write_bytesview(rec[:12])
         central.write_bytesview(b[r.start + 12:r.start + 16])
         central.write_bytesview(rec[16:42])
@@ -224,8 +233,8 @@ fn copy_zip(
   added.sort_by_key(p => p.0)
   for p in added {
     let offset = out.length()
-    let (local, rec) = single_entry(p.0, p.1)
-    out.write_bytesview(local[:])
+    let (head, rec) = single_entry(p.0, p.1)
+    out.write_bytesview(head[:])
     central.write_bytesview(rec[:42])
     put_u32(central, offset)
     central.write_bytesview(rec[46:])

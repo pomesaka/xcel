@@ -62,8 +62,8 @@ fn parse_remote(args : Array[String]) -> RemoteCommand? raise UsageError {
             raise UsageError("bad --key \{k}: 見出し=値")
           }
           let target = Key(
-            key=key.to_string(),
-            value=value.to_string(),
+            key=key.to_owned(),
+            value=value.to_owned(),
             column~,
             header=parse_header_rows(flags.get("header-rows")),
           )

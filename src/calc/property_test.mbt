@@ -194,7 +194,7 @@ test "書き換えを重ねても、下流だけの計算は全部の計算し�
       assert_eq(
         got,
         want,
-        msg="seed=\{seed} step=\{step} \{written} got=\{got.map(k => k.sheet + "!" + k.at.to_a1())} want=\{want.map(k => k.sheet + "!" + k.at.to_a1())}",
+        msg="seed=\{seed} step=\{step} \{written} got=\{got.map(k => k.sheet + "!" + k.at.to_a1()).join(",")} want=\{want.map(k => k.sheet + "!" + k.at.to_a1()).join(",")}",
       )
     }
     let fresh = book_of(final_specs, names=property_names)

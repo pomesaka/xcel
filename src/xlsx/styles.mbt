@@ -347,7 +347,7 @@ fn canonical(
     if !top && !e.attrs.is_empty() && attrs.is_empty() && kids.is_empty() {
       return ""
     }
-    "<" + name.to_string() + " " + attrs.join(" ") + ">" + kids.join("") + "</>"
+    "<" + name.to_owned() + " " + attrs.join(" ") + ">" + kids.join("") + "</>"
   }
   go(e, true)
 }

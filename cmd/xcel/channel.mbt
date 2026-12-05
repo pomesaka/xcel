@@ -251,7 +251,6 @@ async fn run_channel(root_flag : String?) -> Unit {
 
 ///|
 /// ブックに依らない、チャネルのコマンド。
-#derive(Debug)
 priv enum ChannelCommand {
   /// サーバーにつながっているチャネルの一覧
   Channels

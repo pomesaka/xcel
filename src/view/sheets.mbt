@@ -81,7 +81,7 @@ pub fn parse_sheet_body(j : Json, op : SheetOp) -> Result[SheetBody, String] {
 
 ///|
 pub fn SheetBody::to_json(self : SheetBody) -> Json {
-  let o : Map[String, Json] = {}
+  let o : Map[String, Json] = Map([])
   let base = match self {
     Add(name~, base~) => {
       o["name"] = Json::string(name)
