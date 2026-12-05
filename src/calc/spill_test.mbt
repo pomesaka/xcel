@@ -186,6 +186,13 @@ test "持ち主を置き換えると、前にこぼした値は消える" {
     }
     check_values(book, [..c.1, ("D1", n(100.0))], "置き換え \{i}")
   }
+  // 評価しない式（実装していない関数）のこぼれる式で置き換えても、前の値は消え、範囲は持ち主だけ
+  let book = book_of([])
+  let calc = @calc.Calc::new(book, today=0)
+  set_spill(calc, "C1", "SEQUENCE(3)") |> ignore
+  set_spill(calc, "C1", "WEBSERVICE(1)") |> ignore
+  check_values(book, [("C2", Empty), ("C3", Empty)], "評価しない式")
+  assert_eq(spill_range(book, "C1"), "C1")
   // 小さいこぼれる式で置き換える
   let book = book_of([])
   let calc = @calc.Calc::new(book, today=0)

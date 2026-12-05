@@ -646,7 +646,8 @@ pub fn Calc::set_cell(
   }
   // こぼれる式をこぼれる式で置き換えるときは、前の範囲を引き継ぐ。前にこぼした値は、新しい結果で上書きするか
   // 計算が空にする（残したセルを塞ぐセルと見ない。同じ値になったセルを changed に載せない）
-  let cell = match (self.span_of(key), cell.formula) {
+  let old_span = self.span_of(key)
+  let cell = match (old_span, cell.formula) {
     (Some({ kind: Spill, range, .. }), Some({ kind: Spill(_), .. } as f)) =>
       { ..cell, formula: Some({ ..f, kind: Spill(range), }), }
     _ => cell
@@ -684,6 +685,18 @@ pub fn Calc::set_cell(
   }
   if cell.formula is Some(f) {
     self.register(key, f)
+  }
+  // こぼれる式を、評価しない式（読めない式、実装していない関数）で置き換えた。範囲を引き継いだが配る式が無いので、
+  // 前にこぼした値を空にし、式の範囲を持ち主だけに戻す
+  if old_span is Some({ kind: Spill, .. } as a) &&
+    self.span_of(key) is None &&
+    s.get(at) is Some({ formula: Some({ kind: Spill(_), .. } as f), .. } as c) {
+    clear_span(s, a, _ => false, cleared)
+    s.set(at, {
+      ..c,
+      formula: Some({ ..f, kind: Spill({ start: at, end: at, }), }),
+    })
+    |> ignore
   }
   let report = self.recalc_from([key, ..owners], cleared.map(c => c.0))
   Ok(self.with_cleared(report, cleared))

@@ -28,4 +28,6 @@ test "set: 打った式はこぼれ、こぼれたセルへの書き込みは断
   for c in [("E1", "1"), ("E2", "2"), ("E3", "3")] {
     assert_eq(shown(s, "Zeta", c.0), c.1, msg=c.0)
   }
+  // 元に戻したセルは、人の変更の一覧に出ない
+  assert_eq(change_list(s, e), "")
 }
