@@ -1,7 +1,8 @@
 ///|
 /// 集計を番号で選ぶ関数（SUBTOTAL、AGGREGATE）。
 /// 根拠: SUBTOTAL の文書（https://support.microsoft.com/en-us/office/subtotal-function-7b027003-f060-4ade-9040-e478765b9939、
-/// 2026-12-06 に読んだ）。AGGREGATE の文書は 2026-12-06 に取れなかった（support.microsoft.com が 403 を返した）。
+/// 2026-12-06 に読んだ）。AGGREGATE は VBA の WorksheetFunction の文書（https://learn.microsoft.com/en-us/office/vba/api/excel.worksheetfunction.aggregate、
+/// 2026-12-06 に読んだ。support.microsoft.com の頁は 403 で読めなかった）による。
 /// FIXME: 範囲の中の SUBTOTAL と AGGREGATE の式のセルを除くこと、手で隠した行を除くこと（SUBTOTAL の 101〜111、
 /// AGGREGATE の options）、フィルターで隠れた行を除くことをしていない。Env がセルの式と行の非表示を渡さないため。
 /// 行の非表示は core の RowInfo.hidden にあるので、Env に足せば除ける（calc が Env を組む所を直す）。
@@ -45,7 +46,9 @@ fn fn_subtotal(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
 /// function_num の 1〜11 は SUBTOTAL と同じ、12 MEDIAN、13 MODE.SNGL、14 LARGE、15 SMALL、16 PERCENTILE.INC、
 /// 17 QUARTILE.INC、18 PERCENTILE.EXC、19 QUARTILE.EXC。14〜19 は配列の形で、4 番目の引数 k が要る（無ければ #VALUE!）。
 /// options は 0〜7 で、省けば 0。2、3、6、7 はエラー値を飛ばす（ほかの意味は上の FIXME）。
-/// FIXME: 番号の表と options の表は、文書が読めなかったので覚えに頼った。実機で確かめていない。
+/// 根拠: AGGREGATE の文書の function_num と options の表、「2 番目の ref が要るのに無ければ #VALUE!」。
+/// FIXME: 番号と options の範囲の外を #VALUE! にすること、1〜13 に配列を渡したときの扱い（文書は使えないとだけ書く。
+/// ここでは参照と同じに集計する）は、実機で確かめていない。
 fn fn_aggregate(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
   if args.length() < 3 {
     raise Fail(Value)
