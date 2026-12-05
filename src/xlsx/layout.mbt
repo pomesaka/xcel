@@ -14,7 +14,8 @@ priv struct Span {
 ///|
 /// 元の部品の中の `<c>` と、その直下の `<f>` の位置。
 priv struct CellSpan {
-  at : @core.CellRef
+  /// 書き戻す位置。行と列の編集を当て直した後の位置で、列の編集で消えるセルは None（書き戻さない）
+  to : @core.CellRef?
   span : Span
   mut formula : Span?
   /// 元の `<c>` が r を持つか。r の無い `<c>` の列は直前の `<c>` の次の列なので、前のセルを消すとずれる
@@ -42,11 +43,21 @@ priv struct SheetLayout {
   /// `<dimension>`
   mut dimension : Span?
   rows : Array[RowSpan]
+  /// 書き戻す列を決める列の編集（当てた順）。セルの列が動かなければ空
+  col_moves : Array[@core.LineEdit]
 }
 
 ///|
 fn SheetLayout::new() -> SheetLayout {
-  { src: "", bom: false, prefix: "", data: None, dimension: None, rows: [], }
+  {
+    src: "",
+    bom: false,
+    prefix: "",
+    data: None,
+    dimension: None,
+    rows: [],
+    col_moves: [],
+  }
 }
 
 ///|
@@ -74,11 +85,16 @@ fn SheetLayout::row_cells(
     match ev {
       StartTag(tag) if parent_depth(tag, depth) == 1 &&
         local_name(tag.name) == "c" => {
-        // r は部品の中の行（rs.from）を指す。行の編集を当て直した行では、書き戻す行（rs.row）に置く
-        let at = { ..cell_ref(part, tag, rs.from, col), row: rs.row, }
-        col = at.col
+        // r は部品の中の行（rs.from）と列を指す。行と列の編集を当て直したセルは、書き戻す位置に置く
+        let orig = cell_ref(part, tag, rs.from, col)
+        col = orig.col
+        let to_col = if self.col_moves.is_empty() {
+          Some(orig.col)
+        } else {
+          @core.index_after(self.col_moves[:], Cols, orig.col)
+        }
         out.push({
-          at,
+          to: to_col.map(c => { row: rs.row, col: c, }),
           span: { start, tag_end: end, close: None, end, },
           formula: None,
           has_ref: raw_attr(tag, "r") is Some(_),

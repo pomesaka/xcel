@@ -58,6 +58,10 @@ pub fn keyed_set_json(sheet~ : String, key~ : String, value~ : String, column~ :
 
 pub fn line_edit_json(@core.LineEdit) -> @json.Json
 
+pub fn line_edit_path(@core.LineEdit) -> String
+
+pub fn line_edit_route(String) -> ((Int32, Int32) -> @core.LineEdit)?
+
 pub fn locate_by_key(@core.Workbook, @core.Sheet, key~ : String, value~ : String, column~ : String, header? : HeaderRows) -> Result[@core.CellRef, String]
 
 pub fn parse_entry(String, date_system? : @core.DateSystem) -> Entry

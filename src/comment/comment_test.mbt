@@ -287,3 +287,29 @@ test "Comment::from_json: to_json の形を読み戻す" {
   )
   assert_eq(@comment.Comment::from_json(c.to_json()), c)
 }
+
+///|
+test "to_file_json: 保存していない列の編集も逆に当て、足した列だけのコメントは手前の列に寄せる" {
+  let cs = sample()
+  // sample は c1 タスク!B3:C5、c3 タスク!D4。保存していない編集は、タスクの B の前に 1 列。
+  // c1 は足した列 B から始まるので、元の B（今の C）からの範囲に縮む
+  let _ = cs.add(
+    sheet="タスク",
+    range=range("B1"),
+    text="足した列",
+    at="t5",
+  )
+  let unsaved : Array[(String, @core.LineEdit)] = [
+    ("タスク", Insert(axis=Cols, at=1, count=1)),
+  ]
+  let back = @comment.Comments::parse(cs.to_file_json(unsaved[:]).stringify())
+  let got = ["c1", "c3", "c4"].map(id => {
+    let c = back.get(id).unwrap()
+    (id, c.range.to_a1(), c.snapped)
+  })
+  assert_eq(got, [
+    ("c1", "B3:B5", false),
+    ("c3", "C4", false),
+    ("c4", "A1", true),
+  ])
+}

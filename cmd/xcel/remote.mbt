@@ -1,11 +1,11 @@
 ///|
-/// 動いている xcel-serve を通すコマンド（set、insert-rows、delete-rows、changes、save、comments、reply、resolve）。
+/// 動いている xcel-serve を通すコマンド（set、insert-rows、delete-rows、insert-cols、delete-cols、changes、save、comments、reply、resolve）。
 /// 書き込みはサーバーの 1 点を通すので、CLI はファイルを直に書かない。サーバーが無ければ断る。
 priv enum RemoteOp {
   /// input は打ったままの文字。ブックの日付の基準が分かってから @view.parse_entry で読む
   Set(sheet~ : String?, target~ : SetTarget, input~ : String)
-  /// row は 0 から数えた行
-  Rows(sheet~ : String?, kind~ : String, row~ : Int32, count~ : Int32)
+  /// 行か列の挿入と削除。送る先の口は @view.line_edit_path が編集から決める
+  Lines(sheet~ : String?, edit~ : @core.LineEdit)
   Changes(clear~ : Bool)
   Save
   Comments
@@ -65,27 +65,38 @@ fn parse_remote(args : Array[String]) -> RemoteCommand? raise UsageError {
         _ => raise bad()
       }
     }
-    "insert-rows" | "delete-rows" => {
+    "insert-rows" | "delete-rows" | "insert-cols" | "delete-cols" => {
       let (pos, flags) = parse_flags(rest, ["sheet"])
-      let (path, row, count) = match pos {
-        [path, row] => (path, row, "1")
-        [path, row, count] => (path, row, count)
+      let (path, at, count) = match pos {
+        [path, at] => (path, at, "1")
+        [path, at, count] => (path, at, count)
         _ => raise bad()
       }
-      let kind = if name == "insert-rows" { "insert" } else { "delete" }
-      Some({
-        path,
-        op: Rows(
-          sheet=flags.get("sheet"),
-          kind~,
-          row=parse_row("row", row) catch {
-            _ => raise UsageError("bad <行> \{row}: a row number from 1")
+      let kind = if name.has_prefix("insert") { "insert" } else { "delete" }
+      let (axis, at) : (@core.Axis, Int32) = if name.has_suffix("-rows") {
+        (
+          Rows,
+          parse_row("row", at) catch {
+            _ => raise UsageError("bad <行> \{at}: a row number from 1")
           },
-          count=parse_count("count", count) catch {
-            _ => raise UsageError("bad <行の数> \{count}: a number from 1")
+        )
+      } else {
+        (
+          Cols,
+          parse_col(at) catch {
+            _ => raise UsageError("bad <列> \{at}: column letters such as C")
           },
-        ),
-      })
+        )
+      }
+      let count = parse_count("count", count) catch {
+        _ => raise UsageError("bad <数> \{count}: a number from 1")
+      }
+      let edit : @core.LineEdit = if kind == "insert" {
+        Insert(axis~, at~, count~)
+      } else {
+        Delete(axis~, at~, count~)
+      }
+      Some({ path, op: Lines(sheet=flags.get("sheet"), edit~), })
     }
     "changes" => {
       let (pos, flags) = parse_flags(rest, [], switches=["clear"])
@@ -187,7 +198,10 @@ fn remote_request(
     }
   }
   match op {
-    Rows(sheet~, kind~, row~, count~) => {
+    Lines(sheet~, edit~) => {
+      let (at, count) = match edit {
+        Insert(at~, count~, ..) | Delete(at~, count~, ..) => (at, count)
+      }
       let name = match sheet_name(sheet) {
         Ok(n) => n
         Err(m) => return Err(m)
@@ -195,10 +209,10 @@ fn remote_request(
       Ok(
         (
           POST,
-          "/api/rows/" + kind,
+          @view.line_edit_path(edit),
           Some({
             "sheet": Json::string(name),
-            "at": Json::number(row.to_double()),
+            "at": Json::number(at.to_double()),
             "count": Json::number(count.to_double()),
           }),
         ),

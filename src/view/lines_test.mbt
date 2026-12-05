@@ -4,6 +4,11 @@ test "parse_line_edit は line_edit_json の形を読み、範囲の外と形の
   let cases : Array[(Json, Bool)] = [
     ({ "axis": "rows", "kind": "insert", "at": 0, "count": 1 }, true),
     ({ "axis": "rows", "kind": "delete", "at": 4, "count": 3 }, true),
+    ({ "axis": "cols", "kind": "insert", "at": 16383, "count": 1 }, true),
+    ({ "axis": "cols", "kind": "delete", "at": 2, "count": 3 }, true),
+    // 列は 16384 列まで。行なら通る位置でも断る
+    ({ "axis": "cols", "kind": "insert", "at": 16384, "count": 1 }, false),
+    ({ "axis": "cols", "kind": "delete", "at": 16383, "count": 2 }, false),
     ({ "axis": "diagonal", "kind": "insert", "at": 0, "count": 1 }, false),
     ({ "kind": "insert", "at": 0, "count": 0 }, false),
     ({ "kind": "insert", "at": -1, "count": 1 }, false),

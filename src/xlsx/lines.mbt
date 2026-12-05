@@ -31,7 +31,35 @@ fn moves_of(
 
 ///|
 fn map_row(moves : Array[@core.LineEdit], row : Int32) -> Int32? {
-  @core.index_after(moves[:], row)
+  @core.index_after(moves[:], Rows, row)
+}
+
+///|
+fn map_cell(
+  moves : Array[@core.LineEdit],
+  at : @core.CellRef,
+) -> @core.CellRef? {
+  @core.cell_after(moves[:], at)
+}
+
+///|
+/// 列の編集のうち、セルの列を実際に動かすもの。どのセルの列も変わらなければ空（行を書き直さず、元のバイト列を保つ）。
+fn cols_moving(
+  orig : @core.Sheet,
+  moves : Array[@core.LineEdit],
+) -> Array[@core.LineEdit] {
+  let cols = moves.filter(e => e.axis() is Cols)
+  if cols.is_empty() {
+    return []
+  }
+  let moved = orig
+    .cells()
+    .any(p => @core.index_after(cols[:], Cols, p.0.col) != Some(p.0.col))
+  if moved {
+    cols
+  } else {
+    []
+  }
 }
 
 ///|
@@ -59,11 +87,12 @@ fn replay(
 
 ///|
 /// 元のシートの、セルと行の情報だけを動かした写し。式の綴りは変えない。セルの差分の元にする。
+/// 列の情報は写さない（列の編集の書き戻しは <cols> を part_edits が書く）。
 fn moved_copy(orig : @core.Sheet, moves : Array[@core.LineEdit]) -> @core.Sheet {
   let out = @core.Sheet::new(orig.name())
   for p in orig.cells() {
-    if map_row(moves, p.0.row) is Some(r) {
-      out.set({ ..p.0, row: r, }, p.1) |> ignore
+    if map_cell(moves, p.0) is Some(at) {
+      out.set(at, p.1) |> ignore
     }
   }
   for p in orig.rows_with_info() {
@@ -120,10 +149,10 @@ fn shared_plan(
   // 組ごとの、残ったセル（書き戻す位置）
   let members : Map[Int32, Array[(@core.CellRef, @core.CellRef)]] = Map([])
   for at, si in shared.members {
-    match map_row(moves, at.row) {
-      Some(r) => {
+    match map_cell(moves, at) {
+      Some(to) => {
         let list = members.get(si).unwrap_or([])
-        list.push((at, { ..at, row: r, }))
+        list.push((at, to))
         members[si] = list
       }
       None => ()
@@ -147,7 +176,7 @@ fn shared_plan(
         cs
       }
     }
-    cells.iter().find_first(c => c.at.col == at.col)
+    cells.iter().find_first(c => c.to == Some(at))
   }
   for si, g in shared.groups {
     let list = members.get(si).unwrap_or([])
@@ -156,12 +185,11 @@ fn shared_plan(
         plan.forced[m.1] = true
       }
     }
-    guard map_row(moves, g.anchor.row) is Some(anchor_row) else {
+    guard map_cell(moves, g.anchor) is Some(anchor) else {
       expand()
       continue
     }
-    let anchor : @core.CellRef = { ..g.anchor, row: anchor_row, }
-    let delta = anchor_row - g.anchor.row
+    let (drow, dcol) = (anchor.row - g.anchor.row, anchor.col - g.anchor.col)
     let before = base.get(anchor).bind(c => c.formula)
     let after = cur.get(anchor).bind(c => c.formula)
     if moves.is_empty() {
@@ -170,7 +198,9 @@ fn shared_plan(
       }
       continue
     }
-    guard list.iter().all(m => m.1.row - m.0.row == delta) &&
+    guard list
+      .iter()
+      .all(m => m.1.row - m.0.row == drow && m.1.col - m.0.col == dcol) &&
       after is Some({ text, kind: Normal, }) &&
       span_of(anchor) is Some({ formula: Some(fspan), .. }) else {
       expand()
@@ -301,12 +331,14 @@ fn part_edits(
   let top = top_level(part, src)
   let out : Array[(Int32, Int32, String)] = []
   let slice = (s : Span) => src.unsafe_substring(start=s.start, end=s.end)
+  let cols_move = moves.iter().any(e => e.axis() is Cols)
   check_sheet_movable(
     archive,
     part,
     src,
     top,
     !moves.is_empty(),
+    cols_move,
     edits.map(e => e.0),
   )
   for c in top.children {
@@ -333,25 +365,38 @@ fn part_edits(
           }
           out.push((c.span.start, c.span.end, text))
         }
-      "autoFilter" =>
-        if sheet.auto_filter() != before.auto_filter {
-          match sheet.auto_filter() {
-            None => out.push((c.span.start, c.span.end, ""))
-            Some(af) => {
-              if slice(c.span).contains("sortState") {
+      "autoFilter" => {
+        let text = slice(c.span)
+        // 絞り込みの列の番号は、範囲が変わらなくても列が動けばずれる（足して消す、範囲が端で止まる）
+        let refilter = cols_move && text.contains("filterColumn")
+        if sheet.auto_filter() != before.auto_filter || refilter {
+          match (sheet.auto_filter(), before.auto_filter) {
+            (None, _) => out.push((c.span.start, c.span.end, ""))
+            (Some(af), old) => {
+              if text.contains("sortState") {
                 raise fail(
-                  part, "the sort state of the auto filter cannot be moved by a row edit",
+                  part, "the sort state of the auto filter cannot be moved by a row or column edit",
                 )
               }
-              let tag = start_tag(
-                part,
-                src.unsafe_substring(start=c.span.start, end=c.span.tag_end),
-                [("ref", Some(af.range.to_a1()))],
-              )
-              out.push((c.span.start, c.span.tag_end, tag))
+              match old {
+                Some(o) if refilter =>
+                  if filter_columns_edit(part, text, o.range, af.range, moves)
+                    is Some(edited) {
+                    out.push((c.span.start, c.span.end, edited))
+                  }
+                _ => {
+                  let tag = start_tag(
+                    part,
+                    src.unsafe_substring(start=c.span.start, end=c.span.tag_end),
+                    [("ref", Some(af.range.to_a1()))],
+                  )
+                  out.push((c.span.start, c.span.tag_end, tag))
+                }
+              }
             }
           }
         }
+      }
       "sheetViews" =>
         if sheet.freeze() != before.freeze {
           out.push(
@@ -375,6 +420,13 @@ fn part_edits(
       "customSheetViews" =>
         if !moves.is_empty() {
           match custom_views_edit(part, slice(c.span), moves) {
+            Some(t) => out.push((c.span.start, c.span.end, t))
+            None => ()
+          }
+        }
+      "cols" =>
+        if cols_move {
+          match cols_edit(part, slice(c.span), moves) {
             Some(t) => out.push((c.span.start, c.span.end, t))
             None => ()
           }
@@ -407,10 +459,22 @@ fn check_sheet_movable(
   src : String,
   top : TopLevel,
   moving : Bool,
+  cols : Bool,
   edited : Array[String],
 ) -> Unit raise XlsxError {
   let slice = (s : Span) => src.unsafe_substring(start=s.start, end=s.end)
   for c in top.children {
+    // 列の改ページは列の位置を持ち、ずらさない。ユーザー設定のビューのオートフィルターの絞り込みは、列の番号（colId）を持つ
+    if cols &&
+      (
+        c.name == "colBreaks" ||
+        (c.name == "customSheetViews" && slice(c.span).contains("filterColumn"))
+      ) {
+      raise fail(
+        part,
+        "<\{c.name}> holds column positions that a column edit cannot move",
+      )
+    }
     if moving && c.name == "drawing" && empty_drawing(archive, part, c) {
       continue
     }
@@ -425,23 +489,23 @@ fn check_sheet_movable(
     if moving && !movable_children.contains(c.name) {
       raise fail(
         part,
-        "<\{c.name}> holds cell positions that a row edit cannot move",
+        "<\{c.name}> holds cell positions that a row or column edit cannot move",
       )
     }
     match c.name {
       "sheetData" if moving && slice(c.span).contains("dataTable") =>
-        raise fail(part, "a data table cannot be moved by a row edit")
+        raise fail(part, "a data table cannot be moved by a row or column edit")
       "conditionalFormatting" if moving &&
         slice(c.span).contains("type=\"formula\"") =>
         raise fail(
-          part, "a formula threshold of a color scale, data bar or icon set cannot be moved by a row edit",
+          part, "a formula threshold of a color scale, data bar or icon set cannot be moved by a row or column edit",
         )
       "extLst" => {
         let text = slice(c.span)
         let refers = moving || edited.iter().any(n => mentions_sheet(text, n))
         if refers && (text.contains("sqref") || text.contains("xm:f")) {
           raise fail(
-            part, "the extension list (x14 rules or sparklines) holds cell positions that a row edit cannot move",
+            part, "the extension list (x14 rules or sparklines) holds cell positions that a row or column edit cannot move",
           )
         }
       }
@@ -509,7 +573,7 @@ fn element_of(part : String, text : String) -> @xml.Element raise XlsxError {
 }
 
 ///|
-/// 固定した行の数を書き直した sheetViews。固定した行が無くなる（列だけを固定していた）変更は、
+/// 固定した行と列の数を書き直した sheetViews。固定した行か列が無くなる変更は、
 /// 枠の種類（activePane、selection の pane）も変わるので断る。
 fn freeze_views(
   part : String,
@@ -517,8 +581,13 @@ fn freeze_views(
   before : @core.Freeze?,
   after : @core.Freeze?,
 ) -> String raise XlsxError {
-  guard before is Some(b) && after is Some(a) && a.rows > 0 && b.rows > 0 else {
-    raise fail(part, "a row edit that removes all frozen rows is not supported")
+  guard before is Some(b) &&
+    after is Some(a) &&
+    !(b.rows > 0 && a.rows == 0) &&
+    !(b.cols > 0 && a.cols == 0) else {
+    raise fail(
+      part, "an edit that removes all frozen rows or columns is not supported",
+    )
   }
   let e = element_of(part, text)
   guard child(e, "sheetView").bind(v => child(v, "pane")) is Some(pane) else {
@@ -529,10 +598,21 @@ fn freeze_views(
       err => raise fail(part, "cannot edit the pane: \{err}")
     }
   }
-  set("ySplit", a.rows.to_string())
+  if a.rows != b.rows {
+    set("ySplit", a.rows.to_string())
+  }
+  if a.cols != b.cols {
+    set("xSplit", a.cols.to_string())
+  }
   match pane.attr("topLeftCell").bind(t => @core.CellRef::parse(t)) {
     Some(tl) =>
-      set("topLeftCell", { ..tl, row: tl.row + a.rows - b.rows, }.to_a1())
+      set(
+        "topLeftCell",
+        @core.CellRef::{
+          row: tl.row + a.rows - b.rows,
+          col: tl.col + a.cols - b.cols,
+        }.to_a1(),
+      )
     None => ()
   }
   e.to_string()
@@ -665,6 +745,109 @@ fn custom_views_edit(
   } else {
     None
   }
+}
+
+///|
+/// `<cols>` に列の編集を当てた文字。変わらなければ None、全部の列の情報が消えれば空の文字。
+/// 範囲の動かし方と、挿入した列に写す情報は @core.column_spans が決める（モデルと同じ決まり）。
+fn cols_edit(
+  part : String,
+  text : String,
+  moves : Array[@core.LineEdit],
+) -> String? raise XlsxError {
+  let e = element_of(part, text)
+  let mut changed = false
+  for edit in moves {
+    guard edit.axis() is Cols else { continue }
+    let cols = e.elements().filter(c => local_name(c.name) == "col").collect()
+    let spans = []
+    for c in cols {
+      guard attr_int(part, c, "min") is Some(min) &&
+        attr_int(part, c, "max") is Some(max) else {
+        raise fail(part, "col without min or max")
+      }
+      spans.push((min - 1, max - 1))
+    }
+    let after = @core.column_spans(spans, edit)
+    let same = after.length() == spans.length() &&
+      (0)
+      .until(after.length())
+      .all(i => {
+        let s = after[i]
+        s.source == i && !s.copied && (s.min, s.max) == spans[i]
+      })
+    if same {
+      continue
+    }
+    changed = true
+    let nodes : Array[@xml.Node] = []
+    for s in after {
+      let c = if s.copied {
+        // 写した列の情報は、隠すとグループの畳みの印を外す（見出しの列の印で、入れた列には付かない）
+        let c = element_of(part, cols[s.source].to_string())
+        c.remove_attr("hidden") |> ignore
+        c.remove_attr("collapsed") |> ignore
+        c
+      } else {
+        cols[s.source]
+      }
+      set_attr(part, c, "min", (s.min + 1).to_string())
+      set_attr(part, c, "max", (s.max + 1).to_string())
+      nodes.push(@xml.Node::element(c))
+    }
+    e.children.clear()
+    e.children.append(nodes)
+  }
+  if !changed {
+    None
+  } else if e.elements().any(c => local_name(c.name) == "col") {
+    Some(e.to_string())
+  } else {
+    Some("")
+  }
+}
+
+///|
+/// オートフィルターの絞り込み（`<filterColumn colId>`）の列の番号を、列の編集に合わせて直した文字。
+/// colId は範囲の左の列から数えるので、元の範囲で列に戻し、編集を当て、新しい範囲の左から数え直す。
+/// 列が消えた絞り込みは除く。範囲も絞り込みの列も変わらなければ None（元の文字を保つ）。
+fn filter_columns_edit(
+  part : String,
+  text : String,
+  old : @core.Range,
+  new : @core.Range,
+  moves : Array[@core.LineEdit],
+) -> String? raise XlsxError {
+  let e = element_of(part, text)
+  let mut changed = old != new
+  set_attr(part, e, "ref", new.to_a1())
+  let kept : Array[@xml.Node] = []
+  for node in e.children {
+    guard node is Element(fc) && local_name(fc.name) == "filterColumn" else {
+      kept.push(node)
+      continue
+    }
+    guard attr_int(part, fc, "colId") is Some(id) else {
+      raise fail(part, "filterColumn without colId")
+    }
+    match @core.index_after(moves[:], Cols, old.start.col + id) {
+      Some(col) => {
+        let new_id = col - new.start.col
+        if new_id != id {
+          changed = true
+          set_attr(part, fc, "colId", new_id.to_string())
+        }
+        kept.push(node)
+      }
+      None => changed = true
+    }
+  }
+  if !changed {
+    return None
+  }
+  e.children.clear()
+  e.children.append(kept)
+  Some(e.to_string())
 }
 
 ///|
@@ -881,9 +1064,25 @@ pub fn Book::check_line_edit(
   let name = s.name()
   let archive = Overlay::new(self.zip)
   let (_, src) = part_text(archive, part)
-  check_sheet_movable(archive, part, src, top_level(part, src), true, [name])
+  check_sheet_movable(
+    archive,
+    part,
+    src,
+    top_level(part, src),
+    true,
+    edit.axis() is Cols,
+    [name],
+  )
   check_outside_refs(archive, [(name, edit)])
-  if s.freeze() is Some(fz) && fz.rows > 0 && edit.span(0, fz.rows - 1) is None {
-    raise fail(part, "a row edit that removes all frozen rows is not supported")
+  if s.freeze() is Some(fz) {
+    let frozen = match edit.axis() {
+      Rows => fz.rows
+      Cols => fz.cols
+    }
+    if frozen > 0 && edit.span(0, frozen - 1) is None {
+      raise fail(
+        part, "an edit that removes all frozen rows or columns is not supported",
+      )
+    }
   }
 }
