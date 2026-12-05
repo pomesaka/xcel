@@ -160,7 +160,16 @@ fn save_sheet(
     // orig を、当て直した後のシートにする（セルの外の比べと書き直しに使う）
     replay(part, orig, edits)
     all.append(
-      part_edits(part, layout.src, orig, before, edits, moves, layout.prefix),
+      part_edits(
+        archive,
+        part,
+        layout.src,
+        orig,
+        before,
+        edits,
+        moves,
+        layout.prefix,
+      ),
     )
   }
   check_sheet_unchanged(part, orig, cur)

@@ -139,6 +139,19 @@ test "行の編集を保存すると、部品の行、セル、範囲、式、�
   assert_true(
     out.get("xl/worksheets/sheet2.xml").unwrap().contains("<f>S!A4+1</f>"),
   )
+  // ユーザー設定のビューのオートフィルターもずらす
+  let (views, _, _) = row_edited(
+    [("S", Insert(at=1, count=1))],
+    parts=rows_parts(
+      s_after="<customSheetViews><customSheetView guid=\"{0}\"><autoFilter ref=\"A1:C6\"/></customSheetView></customSheetViews>",
+    ),
+  )
+  assert_true(
+    views
+    .get("xl/worksheets/sheet1.xml")
+    .unwrap()
+    .contains("<customSheetView guid=\"{0}\"><autoFilter ref=\"A1:C7\"/>"),
+  )
   assert_true(
     out
     .get("xl/workbook.xml")
@@ -229,6 +242,14 @@ test "ずらせない部品のある行を動かすシートは、編集の前�
     ),
     (
       "", "<tableParts count=\"1\"><tablePart r:id=\"rId9\"/></tableParts>", false,
+    ),
+    (
+      "<customSheetViews><customSheetView guid=\"{0}\"><selection activeCell=\"A5\" sqref=\"A5\"/><autoFilter ref=\"A1:C6\"/></customSheetView></customSheetViews>",
+      "", false,
+    ),
+    (
+      "<customSheetViews><customSheetView guid=\"{0}\"><rowBreaks count=\"1\"><brk id=\"3\"/></rowBreaks></customSheetView></customSheetViews>",
+      "", true,
     ),
   ]
   for c in cases {
@@ -393,4 +414,59 @@ test "乱数の行の編集を保存して読み直すと、今のモデルと�
     }
   }
   assert_true(saved > 30)
+}
+
+///|
+test "アンカーの無い図だけを持つシートは、行を動かして保存できる。アンカーがあるか図が見つからなければ断る" {
+  let ns = "xmlns:xdr=\"http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing\""
+  let empty = "<xdr:wsDr \{ns}/>"
+  let anchored = "<xdr:wsDr \{ns}><xdr:twoCellAnchor><xdr:from><xdr:row>3</xdr:row></xdr:from></xdr:twoCellAnchor></xdr:wsDr>"
+  let rels = "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"rId9\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/drawing\" Target=\"../drawings/drawing1.xml\"/></Relationships>"
+  // (図の部品, 関係を置くか, 断るか)
+  let cases : Array[(String, Bool, Bool)] = [
+    (empty, true, false),
+    (anchored, true, true),
+    (empty, false, true),
+  ]
+  for i, c in cases {
+    let parts = rows_parts(s_after="<drawing r:id=\"rId9\"/>")
+    let parts = @testbook.with_part(
+      parts,
+      "xl/drawings/drawing1.xml",
+      Some(c.0),
+    )
+    let parts = if c.1 {
+      @testbook.with_part(
+        parts,
+        "xl/worksheets/_rels/sheet1.xml.rels",
+        Some(rels),
+      )
+    } else {
+      parts
+    }
+    let book = @xlsx.Book::open(@testbook.build(parts))
+    let checked = (Ok(book.check_row_edit("S", Insert(at=0, count=1))) catch {
+        @xlsx.XlsxError(_) => Err(())
+        e => raise e
+      })
+      is Err(_)
+    assert_eq(checked, c.2, msg="check \{i}")
+    match
+      (Ok(row_edited([("S", Insert(at=0, count=1))], parts~)) catch {
+        @xlsx.XlsxError(_) => Err(())
+        e => raise e
+      }) {
+      Ok((out, reopened, edited)) => {
+        assert_eq(c.2, false, msg="save \{i}")
+        assert_true(
+          out
+          .get("xl/worksheets/sheet1.xml")
+          .unwrap()
+          .contains("<drawing r:id=\"rId9\"/>"),
+        )
+        assert_eq(model_view(reopened.workbook), model_view(edited.workbook))
+      }
+      Err(_) => assert_eq(c.2, true, msg="save \{i}")
+    }
+  }
 }
