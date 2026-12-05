@@ -153,3 +153,17 @@ test "計算できない式を、別のセルを読む式に書き換えると�
   assert_eq(stale_keys(set_value(calc, "B1", n(5.0))), [])
   assert_eq(stale_keys(set_value(calc, "C1", n(5.0))), keys(["S1"]))
 }
+
+///|
+test "式の限りを超える式は、読めない式として値を残し、接頭辞を除いて限りの内なら計算する" {
+  // 括弧を 4,000 段重ねた式。限りが無ければ、読むときにスタックが溢れる
+  let deep = "(".repeat(4000) + "1" + ")".repeat(4000)
+  // 接頭辞を除いて 8,192 文字。接頭辞を数えれば長さの限りを超える
+  let text = "a".repeat(8192 - 16)
+  let long = "_xlfn.LET(_xlpm.x,\"" + text + "\",LEN(_xlpm.x))"
+  let book = book_of([("A1", F(deep, n(7.0))), ("A2", F(long, n(0.0)))])
+  let r = @calc.Calc::new(book, today=0).recalc_all()
+  assert_eq(value(book, "A1"), n(7.0))
+  assert_true(r.skipped is [(k, Unparsable(_))] && k == key("A1"))
+  assert_eq(value(book, "A2"), n(text.length().to_double()))
+}

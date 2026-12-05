@@ -17,6 +17,14 @@ pub fn implemented_function_names() -> Array[String]
 
 pub fn line_edit_rewrite(String, @core.LineEdit) -> (String, String, Int32, Int32) -> String?
 
+pub let max_arguments : Int32
+
+pub let max_expr_depth : Int32
+
+pub let max_formula_length : Int32
+
+pub let max_function_nesting : Int32
+
 pub fn parse(String) -> Expr raise ParseError
 
 pub fn sheet_edit_rewrite(@core.SheetEdit) -> (String, String, Int32, Int32) -> String?

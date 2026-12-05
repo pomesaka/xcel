@@ -31,7 +31,10 @@ fn parse_set_request(j : Json) -> Result[@view.SetBody, String] {
     match w.entry {
       Formula(f) => {
         let e = @formula.parse(f) catch {
-          _ => return Err(w.at.to_a1() + ": 式を読めない: =" + f)
+          @formula.ParseError(message~, ..) =>
+            return Err(
+              w.at.to_a1() + ": 式を読めない（" + message + "）: =" + f,
+            )
         }
         cells.push({ ..w, entry: Formula(e.to_formula()), })
       }
