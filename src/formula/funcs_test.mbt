@@ -449,15 +449,79 @@ test "参照と検索の関数" {
 test "実装した関数の一覧と分岐が揃っている" {
   // 一覧の関数を引数なしで呼び、#NAME? にならない（分岐が無ければ abort で止まる）ことを確かめる
   let env = env_of([])
-  let names = ["SUM", "XLOOKUP", "IFS", "TEXTJOIN", "OFFSET", "CELL", "NOSUCH"]
+  let names = ["SUM", "FILTER", "SORT", "TEXTJOIN", "OFFSET", "CELL", "NOSUCH"]
   let expr = @formula.parse(names.map(n => n + "(1)").join("+"))
-  assert_eq(expr.unimplemented_functions(), ["XLOOKUP", "IFS", "NOSUCH"])
+  assert_eq(expr.unimplemented_functions(), ["FILTER", "SORT", "NOSUCH"])
   assert_eq(
-    @formula.parse("IF(A1,SUMIFS(B:B),SUMIFS(C:C))").unimplemented_functions(),
-    ["SUMIFS"],
+    @formula.parse("IF(A1,FILTER(B:B),FILTER(C:C))").unimplemented_functions(),
+    ["FILTER"],
   )
   for name in @formula.implemented_function_names() {
     let v = ev(name + "()", env)
     assert_true(v != err(Name), msg=name)
   }
+}
+
+///|
+test "XOR、IFS、SWITCH" {
+  let env = env_of([("A1", b(true)), ("A2", b(false)), ("A3", t("x"))])
+  check_table(
+    [
+      // 根拠: XOR の文書。TRUE の数が奇数なら TRUE、論理値が無ければ #VALUE!、参照の中の文字列と空は無視する
+      ("XOR(TRUE,FALSE)", b(true)),
+      ("XOR(TRUE,TRUE)", b(false)),
+      ("XOR(TRUE,TRUE,TRUE)", b(true)),
+      ("XOR(A1:A4,TRUE)", b(false)),
+      ("XOR(A3:A4)", err(Value)),
+      ("XOR(1/0)", err(Div0)),
+      ("XOR({TRUE,TRUE,FALSE})", b(false)),
+      // 根拠: IFS の文書。TRUE の条件が無ければ #N/A、TRUE と FALSE 以外なら #VALUE!
+      ("IFS(FALSE,1,TRUE,2)", n(2.0)),
+      ("IFS(FALSE,1)", err(NA)),
+      ("IFS(FALSE,1,\"x\",2)", err(Value)),
+      ("IFS(TRUE)", err(Value)),
+      // 選ばれない値は評価しない
+      ("IFS(FALSE,1/0,TRUE,\"ok\")", t("ok")),
+      // 根拠: SWITCH の文書。一致が無く既定値も無ければ #N/A。既定値は最後の対の無い引数
+      ("SWITCH(2,1,\"a\",2,\"b\")", t("b")),
+      ("SWITCH(3,1,\"a\",2,\"b\",\"z\")", t("z")),
+      ("SWITCH(3,1,\"a\")", err(NA)),
+      ("SWITCH(\"B\",\"a\",1,\"b\",2)", n(2.0)),
+      ("SWITCH(\"1\",1,\"num\",\"s\")", t("s")),
+      ("SWITCH(1/0,1,2)", err(Div0)),
+      ("SWITCH(1,1)", err(Value)),
+      ("SWITCH(1,1,\"a\",1/0,\"b\")", t("a")),
+    ],
+    env,
+  )
+}
+
+///|
+test "EDATE と DATEDIF" {
+  // 45322 は 2024-01-31
+  check_table(
+    [
+      // 行き先の月に同じ日が無ければ月末
+      ("EDATE(45322,1)", n(45351.0)),
+      // 根拠: EDATE の文書。months の小数は切り捨てる
+      ("EDATE(45322,1.9)", n(45351.0)),
+      ("EDATE(45322,-1)", n(45291.0)),
+      ("EDATE(-1,1)", err(Num)),
+      ("EDATE(\"x\",1)", err(Value)),
+      // 根拠: DATEDIF の文書の unit の表
+      ("DATEDIF(DATE(2020,1,15),DATE(2024,3,10),\"Y\")", n(4.0)),
+      ("DATEDIF(DATE(2020,1,15),DATE(2024,3,10),\"M\")", n(49.0)),
+      ("DATEDIF(DATE(2020,1,15),DATE(2024,3,10),\"D\")", n(1516.0)),
+      ("DATEDIF(DATE(2020,1,15),DATE(2024,3,10),\"YM\")", n(1.0)),
+      ("DATEDIF(DATE(2020,1,15),DATE(2024,3,10),\"MD\")", n(24.0)),
+      ("DATEDIF(DATE(2020,1,15),DATE(2024,3,10),\"YD\")", n(55.0)),
+      ("DATEDIF(DATE(2023,12,20),DATE(2024,1,5),\"YD\")", n(16.0)),
+      ("DATEDIF(DATE(2020,1,15),DATE(2024,3,10),\"y\")", n(4.0)),
+      ("DATEDIF(DATE(2024,1,15),DATE(2024,1,15),\"D\")", n(0.0)),
+      // 根拠: DATEDIF の文書。start_date が end_date より後なら #NUM!
+      ("DATEDIF(DATE(2024,3,10),DATE(2020,1,15),\"D\")", err(Num)),
+      ("DATEDIF(DATE(2020,1,15),DATE(2024,3,10),\"X\")", err(Num)),
+    ],
+    env_of([]),
+  )
 }

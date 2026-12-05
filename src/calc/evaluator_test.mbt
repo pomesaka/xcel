@@ -26,7 +26,7 @@ test "条件付き書式の式を、基準のセルから評価するセルへ�
     assert_eq((ev.eval)(f, cr(origin), cr(at)), want, msg=f + " @" + at)
   }
   // 評価できない式は Err
-  assert_true((ev.eval)("XLOOKUP(1,A:A,B:B)", cr("A1"), cr("A1")) is Err(_))
+  assert_true((ev.eval)("WEBSERVICE(1,A:A,B:B)", cr("A1"), cr("A1")) is Err(_))
   assert_true((ev.eval)("SUM(", cr("A1"), cr("A1")) is Err(_))
   assert_true(
     (calc.cf_evaluator("無い").eval)("1", cr("A1"), cr("A1")) is Err(_),

@@ -105,11 +105,11 @@ test "長い鎖も計算できる" {
 ///|
 test "recalc_missing の stale は、計算できない式のうち保存された値の無いもの" {
   let book = book_of([
-    ("A1", F("XLOOKUP(1,B1,B1)", Empty)),
+    ("A1", F("WEBSERVICE(1,B1,B1)", Empty)),
     ("A2", F("SUM(", Empty)),
-    ("A3", F("XLOOKUP(1,B1,B1)", n(1.0))),
-    ("A4", F("XLOOKUP(TODAY(),B1,B1)", n(1.0))),
-    ("A5", F("XLOOKUP(1,B1,B1)", Error(NA))),
+    ("A3", F("WEBSERVICE(1,B1,B1)", n(1.0))),
+    ("A4", F("WEBSERVICE(TODAY(),B1,B1)", n(1.0))),
+    ("A5", F("WEBSERVICE(1,B1,B1)", Error(NA))),
   ])
   let r = @calc.Calc::new(book, today=0).recalc_missing()
   assert_eq(r.stale.map(e => e.0), keys(["A1", "A2"]))

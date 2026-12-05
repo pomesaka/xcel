@@ -17,14 +17,16 @@ priv enum Criteria {
 /// 条件の値を読む。文字列なら先頭の比較の演算子を外し、残りを数値、真偽値、エラー値、文字列の順に読む。
 /// 根拠: COUNTIF の文書「? は任意の 1 文字、* は任意の並び、? や * そのものは ~ を前に付ける。
 /// 条件は大文字小文字を区別しない」（https://support.microsoft.com/en-us/office/countif-function-e0de10c6-f885-4e71-abb4-1f464816df34）。
-/// FIXME: `""`、`"="`、`"<>"` の違い、数値の条件が数値に読める文字列のセルに当たること、空のセルを条件に
-/// 渡したときの扱いは、公式の文書に無く、Excel の実機でも確かめていない。
+/// 空のセルを条件に渡すと 0 として扱う。根拠: COUNTIFS の文書「criteria が空のセルへの参照なら、
+/// 空のセルを 0 として扱う」（https://support.microsoft.com/en-us/office/countifs-function-dda3dc6e-f74e-4aee-88bc-aa8c2a866842）。
+/// FIXME: `""`、`"="`、`"<>"` の違いと、数値の条件が数値に読める文字列のセルに当たることは、
+/// 公式の文書に無く、Excel の実機でも確かめていない。
 fn parse_criteria(c : @core.Value, today : Int32) -> Criteria {
   match c {
     Number(n) => Num(Eq, n)
     Bool(b) => BoolC(Eq, b)
     Error(e) => Err(Eq, e)
-    Empty => Str(Eq, "")
+    Empty => Num(Eq, 0.0)
     Text(s) => {
       let (op, rest) = if s.has_prefix("<>") {
         (Ne, s[2:].to_owned())
@@ -132,6 +134,18 @@ fn wildcard_match(pattern : String, text : String) -> Bool {
   if !pattern.contains_any(chars="*?~") {
     return text_compare(pattern, text) == 0
   }
+  wildcard_match_at(pattern, text, prefix=false)
+}
+
+///|
+/// ワイルドカードの照合。text の先頭の部分が一致するか（SEARCH が使う）。大文字小文字を区別しない。
+fn wildcard_prefix_match(pattern : String, text : String) -> Bool {
+  wildcard_match_at(pattern, text, prefix=true)
+}
+
+///|
+/// prefix が true なら、pattern を使い切った時点で text が残っていても一致とする。
+fn wildcard_match_at(pattern : String, text : String, prefix~ : Bool) -> Bool {
   let p = pattern.to_lower().to_array()
   let t = text.to_lower().to_array()
   // p の位置 i 以降が t の位置 j 以降に一致するか、を後ろから埋める
@@ -143,7 +157,7 @@ fn wildcard_match(pattern : String, text : String) -> Bool {
       return b
     }
     let r = if i == p.length() {
-      j == t.length()
+      prefix || j == t.length()
     } else {
       match p[i] {
         '*' => go(i + 1, j) || (j < t.length() && go(i, j + 1))
