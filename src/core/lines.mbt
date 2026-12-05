@@ -497,9 +497,15 @@ fn Sheet::plan_line_edit(
     }
     let row_to = if moves && by_rows { edit.index(row) } else { Some(row) }
     let cells = RowCells::new()
+    // 式の無いセルで見ることは、消えるか端の外へ出るときに断ることと、列の編集で並べ直すことだけ。
+    // 動かさないシートと、行の行き先がある行（行の編集は行を丸ごと動かす）では、式の無いセルを見なくてよい
+    let skip_values = !moves || (by_rows && row_to is Some(_))
     for i in 0..<data.cells.length() {
-      let col = data.cells.cols[i]
       let cell = data.cells.cells[i]
+      if skip_values && cell.formula is None {
+        continue
+      }
+      let col = data.cells.cols[i]
       let at : CellRef = { row, col, }
       // 断るときだけ使う。セルの数だけ文字を作らない
       let place = () => "\{self.name}!\{at.to_a1()}"
