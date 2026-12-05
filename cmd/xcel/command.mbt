@@ -420,9 +420,8 @@ fn execute(
   let open_book = (path : String) => @xlsx.Book::open(read(path))
   // 値を読むコマンドは、計算の結果を持たない式を計算した値で埋めてから読む。
   let open_filled = (path : String) => {
-    let bytes = read(path)
-    let book = @xlsx.Book::open(bytes)
-    let filled = fill_uncached(book, bytes, today)
+    let book = @xlsx.Book::open(read(path))
+    let filled = fill_uncached(book, today)
     (book, filled)
   }
   let json = (j : Json) => { stdout: j.stringify(), file: None, }
@@ -472,38 +471,28 @@ fn execute(
 ///|
 /// 計算の結果を持たない式のセル（ほかの道具で書いたファイルで起きる）を、src/calc で計算した値で埋める。
 /// 計算の結果を持つセルは、ファイルの値のまま残す（Excel の値を xcel の計算で上書きしない）。
-/// 同じバイト列をもう 1 度開いた写しを計算し、埋めるセルだけ値を写す。埋めたセルを返す。
+/// 埋めたセル（配列数式は範囲のセルも）を、シートの位置とセルで返す。
 /// FIXME: today は 1900 年基準のシリアル値。1904 年基準のブックの TODAY() は 1462 日ずれる
 fn fill_uncached(
   book : @xlsx.Book,
-  bytes : Bytes,
   today : Int32,
-) -> Map[(Int32, @core.CellRef), Bool] raise {
+) -> Map[(Int32, @core.CellRef), Bool] {
   let filled : Map[(Int32, @core.CellRef), Bool] = Map([])
-  let missing = []
-  for i, sheet in book.workbook.sheets() {
-    for p in sheet.cells() {
-      if p.1 is { formula: Some(_), value: Empty, .. } {
-        missing.push((i, p.0))
-      }
-    }
-  }
-  if missing.is_empty() {
+  let wb = book.workbook
+  // 値の無い式が無ければ、依存のグラフを作らずに返す（多くのブックはこれで済む）
+  let missing = wb
+    .sheets()
+    .iter()
+    .any(s => s.cells().any(p => p.1 is { formula: Some(_), value: Empty, .. }))
+  if !missing {
     return filled
   }
-  let copy = @xlsx.Book::open(bytes)
-  @calc.Calc::new(copy.workbook, today~).recalc_all() |> ignore
-  for m in missing {
-    let (i, at) = m
-    guard book.workbook.sheet_at(i) is Some(sheet) &&
-      copy.workbook.sheet_at(i) is Some(src) &&
-      src.get(at) is Some(computed) &&
-      !(computed.value is Empty) &&
-      sheet.get(at) is Some(cell) else {
-      continue
+  for k in recalculated_with_report(book, today).1.changed {
+    if wb.sheet_index(k.sheet) is Some(i) &&
+      wb.sheet_at(i).bind(s => s.get(k.at)) is Some(c) &&
+      !(c.value is Empty) {
+      filled.set((i, k.at), true)
     }
-    sheet.set(at, { ..cell, value: computed.value, }) |> ignore
-    filled.set((i, at), true)
   }
   filled
 }

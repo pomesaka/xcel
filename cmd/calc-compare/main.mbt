@@ -205,6 +205,17 @@ async fn main {
       times[((times.length() - 1).to_double() * q).to_int()]
     }
   }
+  // 開いたときの計算（保存された値を信じ、値の無い式だけを計算する）の時間。別に開き直して測る
+  let fresh = @xlsx.Book::open(@fs.read_binary(path)) catch {
+    e => {
+      println("読めない: \{e}")
+      @env.exit(1)
+    }
+  }
+  let t3 = @bench.monotonic_clock_start()
+  let calc_missing = @calc.Calc::new(fresh.workbook, today~)
+  let missing = calc_missing.recalc_missing()
+  let t_missing = @bench.monotonic_clock_end(t3) / 1000.0
   println("式のセル: \{saved.length()}")
   println("一致: \{matched}")
   println("食い違い: \{mismatched.length()}（うち根 \{roots}）")
@@ -222,6 +233,9 @@ async fn main {
   print_counts("実装していない関数", unimplemented)
   println(
     "時間: Calc::new \{t_new} ms、recalc_all \{t_full} ms、1 セルの書き換え \{t_one} ms（読む式のいちばん多いセル。値の変わった式 \{one}）",
+  )
+  println(
+    "開いたときの計算: Calc::new と recalc_missing で \{t_missing} ms（値の無い式 \{missing.changed.length()}）",
   )
   println(
     "値のセルの書き換え \{times.length()} 回: 中央値 \{pick(0.5)} ms、90% \{pick(0.9)} ms、最大 \{pick(1.0)} ms",

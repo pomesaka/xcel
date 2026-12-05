@@ -409,6 +409,47 @@ pub fn Calc::recalc_all(self : Calc) -> Report {
 }
 
 ///|
+/// 保存された値を信じ、保存された値の無い式（ほかの道具で書いたファイルで起きる）だけを計算する。
+/// ブックを開いたときに、recalc_all の代わりに使う。保存された値のある式は値を変えない。
+/// 評価で決まる参照（OFFSET など）は、保存された値の上で式を評価して範囲だけを覚え、値は書かない。
+/// こうすると、後の set_cell は、書いたセルの下流だけを計算する（まだ評価していない式を毎回計算しない）。
+/// changed は計算で値の入ったセル（配列数式は範囲のセルも）。
+pub fn Calc::recalc_missing(self : Calc) -> Report {
+  let reader = self.read_only()
+  for entry in self.formulas {
+    let (key, fc) = entry
+    guard fc.dynamic is Unevaluated else { continue }
+    let found = []
+    let env = reader.env(key, self.dynamic_sink(found))
+    match fc.array {
+      None => @formula.eval_value(fc.expr, env) |> ignore
+      Some(_) => @formula.evaluate(fc.expr, env, array=true) |> ignore
+    }
+    self.remember_dynamic(key, fc, found)
+  }
+  let dirty : @hashset.HashSet[CellKey] = @hashset.HashSet([])
+  for entry in self.formulas {
+    if self.stored(entry.0) is Empty {
+      dirty.insert(entry.0)
+    }
+  }
+  self.run(dirty)
+}
+
+///|
+/// 評価で作った範囲を found に集める口。シート名はブックの綴りに直し、同じ範囲は 1 度だけ入れる。
+fn Calc::dynamic_sink(
+  self : Calc,
+  found : Array[(String, @core.Range)],
+) -> (String, @core.Range) -> Unit {
+  (sheet, r) => {
+    if self.canonical(sheet) is Some(name) && !found.contains((name, r)) {
+      found.push((name, r))
+    }
+  }
+}
+
+///|
 /// セルを書き、そのセルから下流の式と、揮発性の式とその下流を計算し直す。
 /// 評価で決まる参照を持つ式は、前の評価で作った範囲を読む式として下流に入る。まだ評価していなければ揮発性と同じに扱う。
 pub fn Calc::set_cell(
@@ -642,11 +683,7 @@ fn Pass::compute(self : Pass, key : CellKey) -> @core.Value {
   self.marks[key] = Visiting
   self.stack.push(key)
   let found : Array[(String, @core.Range)] = []
-  let env = self.env(key, (sheet, r) => {
-    if self.calc.canonical(sheet) is Some(name) && !found.contains((name, r)) {
-      found.push((name, r))
-    }
-  })
+  let env = self.env(key, self.calc.dynamic_sink(found))
   let results : Array[(CellKey, @core.Value)] = match fc.array {
     None => [(key, @formula.eval_value(fc.expr, env))]
     Some(r) =>

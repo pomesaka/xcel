@@ -296,11 +296,20 @@ fn opt_row(row : Int32?) -> Json {
 }
 
 ///|
-/// 式を評価するために、ブックを today で計算し直す。計算はブックの値を書き換える。
+/// 式を評価するための計算。保存された値を信じ、値の無い式だけを today で計算してブックに書く。
 fn recalculated(book : @xlsx.Book, today : Int32) -> @calc.Calc {
+  recalculated_with_report(book, today).0
+}
+
+///|
+/// recalculated と同じ。計算で値の入ったセルの知らせも返す。
+fn recalculated_with_report(
+  book : @xlsx.Book,
+  today : Int32,
+) -> (@calc.Calc, @calc.Report) {
   let calc = @calc.Calc::new(book.workbook, today~)
-  calc.recalc_all() |> ignore
-  calc
+  let report = calc.recalc_missing()
+  (calc, report)
 }
 
 ///|

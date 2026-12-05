@@ -101,3 +101,65 @@ test "長い鎖も計算できる" {
     assert_eq(value(book, tail), n((depth + 1).to_double()), msg=name)
   }
 }
+
+///|
+test "recalc_missing は保存された値を残し、値の無い式だけを計算する" {
+  let book = book_of([
+    ("A1", V(n(1.0))),
+    // 保存された値は、xcel で計算した値（2）と違っても残す
+    ("B1", F("A1+1", n(9.0))),
+    // 値の無い式は計算する。値の無い式を読む式も、読む先を先に計算する
+    ("C1", F("D1*2", Empty)),
+    ("D1", F("A1+10", Empty)),
+    // 値の無い式の下流でも、保存された値があれば計算し直さない
+    ("E1", F("D1+1", n(-1.0))),
+    // 揮発性の式も、保存された値があれば残す
+    ("F1", F("TODAY()", n(1.0))),
+  ])
+  let calc = @calc.Calc::new(book, today=46000)
+  let r = calc.recalc_missing()
+  assert_eq(r.changed, keys(["C1", "D1"]))
+  let cases = [
+    ("B1", n(9.0)),
+    ("C1", n(22.0)),
+    ("D1", n(11.0)),
+    ("E1", n(-1.0)),
+    ("F1", n(1.0)),
+  ]
+  for c in cases {
+    assert_eq(value(book, c.0), c.1, msg=c.0)
+  }
+  // 書いたセルの下流は、保存された値の上で計算する
+  set_value(calc, "A1", n(2.0)) |> ignore
+  assert_eq(value(book, "B1"), n(3.0))
+  assert_eq(value(book, "E1"), n(13.0))
+}
+
+///|
+test "recalc_missing は値の無い配列数式の範囲を埋める" {
+  let book = book_of([("A1", V(n(1.0))), ("A2", V(n(2.0)))])
+  book
+  .sheet("Sheet1")
+  .unwrap()
+  .set(key("B1").at, array_formula("A1:A2*10", "B1:B2"))
+  .unwrap()
+  let r = @calc.Calc::new(book, today=0).recalc_missing()
+  assert_eq(r.changed, keys(["B1", "B2"]))
+  assert_eq(value(book, "B2"), n(20.0))
+}
+
+///|
+test "recalc_missing の後は、OFFSET の式も範囲の中を書いたときだけ計算する" {
+  let book = book_of([
+    ("A1", V(n(1.0))),
+    ("A2", V(n(2.0))),
+    ("Z1", F("SUM(OFFSET(A1,0,0,2,1))", n(-1.0))),
+  ])
+  let calc = @calc.Calc::new(book, today=0)
+  assert_eq(calc.recalc_missing().changed, [])
+  assert_eq(value(book, "Z1"), n(-1.0))
+  set_value(calc, "A3", n(5.0)) |> ignore
+  assert_eq(value(book, "Z1"), n(-1.0))
+  set_value(calc, "A2", n(5.0)) |> ignore
+  assert_eq(value(book, "Z1"), n(6.0))
+}
