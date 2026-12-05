@@ -290,20 +290,16 @@ fn Calc::build(self : Calc) -> Unit {
     self.index[sheet.name()] = SheetIndex::new()
     self.dynamic_index[sheet.name()] = SheetIndex::new()
   }
+  // 控えは、今のセルの式の綴りだけに作り直す。消えた式と書き換わる前の綴りを持ち続けない
+  let kept = Map([])
   for sheet in self.book.sheets() {
     for entry in sheet.cells() {
       let (at, cell) = entry
       if cell.formula is Some(f) {
         self.register({ sheet: sheet.name(), at, }, f)
-      }
-    }
-  }
-  // 控えを、今のセルの式の綴りだけにする。消えた式と書き換わる前の綴りを持ち続けない
-  let kept = Map([])
-  for sheet in self.book.sheets() {
-    for entry in sheet.cells() {
-      if entry.1.formula is Some(f) && self.exprs.get(f.text) is Some(r) {
-        kept[f.text] = r
+        if self.exprs.get(f.text) is Some(r) {
+          kept[f.text] = r
+        }
       }
     }
   }
