@@ -176,6 +176,10 @@ pub(all) struct KeyedDiff {
   /// unkeyed_rows のうち、キーの欄がエラーの値（#VALUE! など）の行。
   error_keys_before : Array[Int32]
   error_keys_after : Array[Int32]
+  /// 相手のブックにキーの使えない行があるときの、相手に同じキーの無い行。相手の行のキーが使えなくなっただけかも
+  /// しれないので、removed と added に入れずにここに置く。before は a の行の順、after は b の行の順。
+  unmatched_before : Array[KeyedRow]
+  unmatched_after : Array[KeyedRow]
 }
 
 ///|
@@ -370,7 +374,23 @@ pub fn diff_keyed(
     }
   }
   added.sort_by_key(fn(r) { r.row_index })
+  let unusable = (side : KeyedSide) => {
+    side.uncomputed.length() + side.error_keys.length() > 0
+  }
+  // 相手にキーの使えない行があれば、対応の無い行は消えたか足したかを決められない
+  let (removed, unmatched_before) = if unusable(sb) {
+    ([], removed)
+  } else {
+    (removed, [])
+  }
+  let (added, unmatched_after) = if unusable(sa) {
+    ([], added)
+  } else {
+    (added, [])
+  }
   Ok({
+    unmatched_before,
+    unmatched_after,
     added,
     removed,
     changed,

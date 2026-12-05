@@ -46,7 +46,7 @@
 `cf`は`{"sheet", "header_row", "bands": [...], "bars": [...], "failures": [...], "warnings": [...]}`を返す。
 
 - `bars`は、行ごとに同じ塗りが続くセルを1つにまとめた棒（`{"row": 5, "from": "M5", "to": "T5", "from_header": "2027-02-22", "to_header": "2027-02-26", "fill": "#4472C4", "rule": 3}`）。`rule`は、その塗りを決めた規則の priority。同じ色の棒でも、規則が変われば棒を分ける
-- `bands`は、どの行でも同じ列に出る規則の塗り（ガントの土日や祝日の列）を、行ごとの棒でなく1つにまとめたもの（`{"rule": 1, "from_col": "Q", "to_col": "R", "from_header", "to_header", "fill", "first_row": 5, "last_row": 533, "row_count": 529}`）。ある規則の棒が2行以上に出て、その全部の行で同じ並び（始まり、終わり、塗り）なら帯にし、その規則の棒は`bars`に出さない。1行でも並びが違えば、その規則は帯にせず棒のまま出す。帯は`first_row`から`last_row`までの間の`row_count`行に出る（間に出ない行がありうる）
+- `bands`は、どの行でも同じ列に出る規則の塗り（ガントの土日や祝日の列）を、行ごとの棒でなく1つにまとめたもの（`{"rule": 1, "from_col": "Q", "to_col": "R", "from_header", "to_header", "fill", "first_row": 5, "last_row": 533, "row_count": 529}`）。帯にするのは、範囲の中で規則の範囲が掛かるすべての行（2行以上）に棒が出て、どの行でも同じ並び（始まり、終わり、塗り）の規則だけで、その規則の棒は`bars`に出さない。棒の無い行か並びの違う行が1行でもあれば、その規則は帯にせず棒のまま出す。行によって付いたり付かなかったりする塗り（期限切れの印、状態の色）は、どの行に付いたかが要るので、帯にならない。帯は`first_row`から`last_row`までの`row_count`行に出る（規則の範囲が飛び飛びなら、間に出ない行がありうる）
 - `--rule P`で、priority が P の規則の棒と帯だけを返す。帯の色に埋もれた棒（タスクの期間）を見るには、`bands`で背景の規則を見つけ、棒の`rule`で絞る
 - `fill`は`#RRGGBB`で、テーマの色はブックの theme1.xml の色で引く。`from_header`と`to_header`は、`--header-row`の行のその列の値（日付なら`yyyy-mm-dd`、結合の中なら結合の左上の値、空なら`null`）。`--header-row`を省くと、範囲の列でシートの上から最初に値のある行。ガントは日付の行を`--header-row`で指す。範囲を省くとシートの使っている範囲。棒にするのは条件付き書式の塗りだけで、セルにもともと付いた塗りは含めない。
 - `failures`は評価できなかった規則（`rule`、最初のセル`ref`、`reason`）。そこの規則の塗りは`bars`に入っていない。タスクの期間は`table`で日付の列から読み、`cf`は棒と日付の列が合っているかを確かめるのに使う
@@ -63,14 +63,14 @@
 
 ### キーで比べた差分
 
-`{"sheet", "key", "added", "removed", "changed", "added_columns", "removed_columns", "unkeyed_rows_before", "unkeyed_rows_after", "duplicate_keys", "end_row_before", "end_row_after", "uncomputed_keys_before", "uncomputed_keys_after", "error_keys_before", "error_keys_after", "warnings"}`を返す。見出し、欄、`--key`の受け方、表の終わりは`table --key`と同じ。シートを省くと`a`の最初のシートで、`b`では同じ名前のシートを比べる。
+`{"sheet", "key", "added", "removed", "changed", "added_columns", "removed_columns", "unkeyed_rows_before", "unkeyed_rows_after", "duplicate_keys", "end_row_before", "end_row_after", "uncomputed_keys_before", "uncomputed_keys_after", "error_keys_before", "error_keys_after", "unmatched_before", "unmatched_after", "warnings"}`を返す。見出し、欄、`--key`の受け方、表の終わりは`table --key`と同じ。シートを省くと`a`の最初のシートで、`b`では同じ名前のシートを比べる。
 
 - 列は見出しの文字で対応させ、行はキーの値で対応させる。列や行の挿入で位置がずれても、ずれただけの列と行は出ない。式は、そのセルからの相対の位置に直して比べるので、挿入で参照がずれただけの式（`B3*2`が`B4*2`）も出ない
 - `added`と`removed`は片方にしか無い行（`{"key", "row", "cells": {見出し: before/after の形}, "levels"}`）。`added`は`b`の行の順、`removed`と`changed`は`a`の行の順
 - `changed`は`{"key", "before_row", "after_row", "columns": [{"header", "before", "after"}]}`。複数の列にまたがる欄は`before_level`と`after_level`も持ち、値が同じで level だけ変わった（階層を付け替えた）欄も出す。`before_level`と`after_level`は、値のある側にだけ出る
 - `added_columns`と`removed_columns`は片方にしか無い見出し。その欄のセルは行の差分に入れない
 - `unkeyed_rows_before`と`unkeyed_rows_after`は、キーが使えないのにほかの欄に値がある行の番号。対応させられないので差分に入れない。キーが空の行に加えて、キーが計算の結果の無い式の行（`uncomputed_keys_*`）と、エラーの値の行（`error_keys_*`）も入る
-- `warnings`は、キーが使えない行が片方にでもあれば出る。そのときの`added`と`removed`は、本当に足した行と消した行と限らない（キーの式が計算できずに対応できなかった行が、もう片方で`added`や`removed`に出る）
+- 片方のブックにキーの使えない行があると、もう片方で同じキーの無い行は、消えた（足した）のか、相手のキーが使えなくなっただけなのかを決められない。その行は`removed`（`added`）に入れず、`unmatched_before`（`unmatched_after`）に`removed`と同じ形で入れる。`warnings`がそのことを知らせる
 - `duplicate_keys`は、同じブックの中で2回以上出たキー。出た順に対応させるので、行が入れ替わると違う行どうしを比べうる
 
 `before`と`after`は、`value`、`text`、式があれば`formula`（配列数式なら`array`も）、日付なら`date`、表示の形式が読めなければ`text_error`を持つ。片方に無ければ`null`。

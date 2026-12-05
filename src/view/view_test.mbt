@@ -844,4 +844,11 @@ test "キーがエラーの値の行は対応に使わず、error_keys に入れ
   assert_eq(d.unkeyed_rows_after, [1, 2])
   assert_eq(d.duplicate_keys, [])
   assert_eq(d.added.length(), 0)
+  // a の行は b に同じキーが無いが、b のキーが使えなくなっただけかもしれないので removed に入れない
+  assert_eq(d.removed.length(), 0)
+  assert_eq(d.unmatched_before.map(r => r.key), ["T1", "T2"])
+  assert_eq(d.unmatched_after.length(), 0)
+  // 向きを変えると added でなく unmatched_after
+  let d2 = @view.diff_keyed(b, a, "S", "ID").unwrap()
+  assert_eq((d2.added.length(), d2.unmatched_after.length()), (0, 2))
 }

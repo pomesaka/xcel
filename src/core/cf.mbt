@@ -320,6 +320,8 @@ pub(all) struct CfBar {
 pub(all) struct CfReport {
   bars : Array[CfBar]
   failures : Array[(Int32, CellRef, String)]
+  /// 規則（priority）ごとの、評価した範囲の中で規則の範囲が掛かる行の数。帯にできるかを決めるのに使う。
+  rule_rows : Map[Int32, Int32]
 }
 
 ///|
@@ -339,7 +341,7 @@ pub fn cf_bars(
   let failures : Array[(Int32, CellRef, String)] = []
   let seen_failure : Map[Int32, Bool] = Map([])
   if plan.is_empty() {
-    return { bars, failures, }
+    return { bars, failures, rule_rows: Map([]), }
   }
   for row in range.start.row..<=range.end.row {
     // 続いている棒の (始まりの列, (塗り, priority))。
@@ -386,7 +388,46 @@ pub fn cf_bars(
       None => ()
     }
   }
-  { bars, failures, }
+  { bars, failures, rule_rows: plan.rule_rows(range), }
+}
+
+///|
+/// 規則ごとの、range の中で規則の範囲が掛かる行の数。同じ priority の規則が何回出ても（ありえないが）足し合わせない。
+fn CfPlan::rule_rows(self : CfPlan, range : Range) -> Map[Int32, Int32] {
+  let out : Map[Int32, Int32] = Map([])
+  for e in self.entries {
+    let (cf, rule) = e
+    // 範囲ごとの行の区間を range で切り、重なりをまとめて数える
+    let spans = cf.ranges
+      .filter(r => r.overlaps(range))
+      .map(r => {
+        (
+          if r.start.row > range.start.row {
+            r.start.row
+          } else {
+            range.start.row
+          },
+          if r.end.row < range.end.row {
+            r.end.row
+          } else {
+            range.end.row
+          },
+        )
+      })
+    spans.sort()
+    let mut n = 0
+    let mut last = -1
+    for sp in spans {
+      let (a, b) = sp
+      let a = if a > last { a } else { last + 1 }
+      if b >= a {
+        n += b - a + 1
+        last = b
+      }
+    }
+    out.set(rule.priority, n)
+  }
+  out
 }
 
 ///|
@@ -404,10 +445,14 @@ pub(all) struct CfBand {
 }
 
 ///|
-/// 棒を、規則ごとに帯と残りの棒に分ける。ある規則の棒が 2 行以上に出て、その全部の行で同じ列の並び
-/// （始まり、終わり、塗り）なら、その規則の棒を帯にする。1 行でも並びが違えば、その規則は棒のまま返す。
-/// 棒の順は変えない。
-pub fn fold_bands(bars : Array[CfBar]) -> (Array[CfBar], Array[CfBand]) {
+/// 棒を、規則ごとに帯と残りの棒に分ける。帯にするのは、評価した範囲の中で規則の範囲が掛かるすべての行
+/// （rule_rows、2 行以上）に棒が出て、どの行でも同じ列の並び（始まり、終わり、塗り）の規則だけ。
+/// 1 行でも棒の無い行か並びの違う行があれば、どの行に付いたかが要る塗り（期限切れの印、状態の色）なので、
+/// 棒のまま返す。棒の順は変えない。
+pub fn fold_bands(
+  bars : Array[CfBar],
+  rule_rows : Map[Int32, Int32],
+) -> (Array[CfBar], Array[CfBand]) {
   // priority ごとに、行ごとの並び。
   let by_rule : Map[Int32, Map[Int32, Array[CfBar]]] = Map([])
   let order = []
@@ -430,7 +475,7 @@ pub fn fold_bands(bars : Array[CfBar]) -> (Array[CfBar], Array[CfBand]) {
   let bands = []
   for p in order {
     let rows = by_rule.get(p).unwrap()
-    if rows.length() < 2 {
+    if rows.length() < 2 || Some(rows.length()) != rule_rows.get(p) {
       continue
     }
     let shape = (list : Array[CfBar]) => {

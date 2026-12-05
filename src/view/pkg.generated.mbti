@@ -141,6 +141,8 @@ pub(all) struct KeyedDiff {
   uncomputed_keys_after : Array[Int32]
   error_keys_before : Array[Int32]
   error_keys_after : Array[Int32]
+  unmatched_before : Array[KeyedRow]
+  unmatched_after : Array[KeyedRow]
 }
 
 #derive(Eq, @debug.Debug)

@@ -356,7 +356,7 @@ fn cf_json(
     Some(p) => report.bars.filter(b => b.priority == p)
     None => report.bars
   }
-  let (bars, bands) = @core.fold_bands(picked)
+  let (bars, bands) = @core.fold_bands(picked, report.rule_rows)
   let opt = (s : String?) => {
     match s {
       Some(s) => Json::string(s)
@@ -555,6 +555,8 @@ fn diff_keyed_json(
     "key": Json::string(key),
     "added": Json::array(d.added.map(keyed_row)),
     "removed": Json::array(d.removed.map(keyed_row)),
+    "unmatched_before": Json::array(d.unmatched_before.map(keyed_row)),
+    "unmatched_after": Json::array(d.unmatched_after.map(keyed_row)),
     "changed": Json::array(changed),
     "added_columns": strings(d.added_columns),
     "removed_columns": strings(d.removed_columns),
@@ -600,7 +602,7 @@ fn uncomputed_warnings(d : @view.KeyedDiff) -> Array[Json] {
     if n > 0 {
       out.push(
         Json::string(
-          "book \{side}: the key is not usable in \{n} rows (\{uncomputed.length()} formulas without a value, \{errors.length()} error values); they are in unkeyed_rows, not in added or removed",
+          "book \{side}: the key is not usable in \{n} rows (\{uncomputed.length()} formulas without a value, \{errors.length()} error values); they are in unkeyed_rows_\{if side == "a" { "before" } else { "after" }}. Rows of book \{if side == "a" { "b" } else { "a" }} with no matching key are in unmatched_\{if side == "a" { "after" } else { "before" }}, not in \{if side == "a" { "added" } else { "removed" }}",
         ),
       )
     }
