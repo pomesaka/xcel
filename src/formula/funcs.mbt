@@ -40,6 +40,10 @@ let implemented_functions : Array[String] = [
   "ODD", "FACT", "FACTDOUBLE", "COMBIN", "PERMUT", "COMBINA", "PERMUTATIONA", "GCD",
   "LCM", "QUOTIENT", "SUMSQ", "SUMX2MY2", "SUMX2PY2", "SUMXMY2", "CEILING", "FLOOR",
   "CEILING.PRECISE", "ISO.CEILING", "FLOOR.PRECISE",
+  // 日付、文字、情報、検索の残り（infotext.mbt）
+   "WEEKNUM", "ISOWEEKNUM", "YEARFRAC", "DAYS360", "TIMEVALUE", "CHAR", "CODE", "CLEAN",
+  "REPLACE", "T", "N", "UNICHAR", "UNICODE", "FIXED", "NUMBERVALUE", "ISERR", "ISNONTEXT",
+  "ISREF", "TYPE", "ERROR.TYPE", "TRANSPOSE", "ADDRESS",
 ]
 
 ///|
@@ -478,7 +482,10 @@ fn dispatch_more(
   args : Array[Expr],
   ctx : Ctx,
 ) -> Val? raise Fail {
-  for f in [dispatch_stats, dispatch_distrib, dispatch_finance, dispatch_math] {
+  for
+    f in [
+      dispatch_stats, dispatch_distrib, dispatch_finance, dispatch_math, dispatch_info,
+    ] {
     if f(name, args, ctx) is Some(v) {
       return Some(v)
     }

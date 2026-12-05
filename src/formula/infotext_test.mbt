@@ -1,0 +1,144 @@
+///|
+/// 日付、文字、情報、検索の関数の Microsoft の文書の例（2026-12-06 に読んだ）。
+test "日付、文字、情報、検索の関数: 文書の例" {
+  let env = env_of(
+    [
+      // 2012/3/9、2012/1/1、2012/7/30
+      ("A2", n(40977.0)),
+      ("B2", n(40909.0)),
+      ("B3", n(41120.0)),
+      // DAYS360 の例: 2011/1/1、2011/1/30、2011/2/1、2011/12/31
+      ..column_of("C", 2, nums([40544.0, 40573.0, 40575.0, 40908.0])),
+      // REPLACE の例
+      ..column_of("D", 2, [t("abcdefghijk"), n(2009.0), n(123456.0)]),
+      // T と N の例
+      ..column_of("E", 2, [t("Rainfall"), n(19.0), b(true)]),
+      ..column_of("F", 2, [n(7.0), t("Even"), b(true), n(40650.0)]),
+      // FIXED の例
+      ..column_of("G", 2, nums([1234.567, -1234.567, 44.332])),
+      // IS 関数の例
+      ..column_of("H", 2, [
+        t("Gold"),
+        t("Region1"),
+        err(Ref),
+        n(330.92),
+        err(NA),
+      ]),
+      // TYPE と ERROR.TYPE の例
+      ("I2", t("Smith")),
+      ..column_of("J", 2, [err(Null), err(Div0)]),
+      // TRANSPOSE を確かめる 2 行 3 列
+      ..column_of("K", 1, nums([1.0, 4.0])),
+      ..column_of("L", 1, nums([2.0, 5.0])),
+      ..column_of("M", 1, nums([3.0, 6.0])),
+    ],
+  )
+  check_table(
+    [
+      ("WEEKNUM(A2)", n(10.0)),
+      ("WEEKNUM(A2,2)", n(11.0)),
+      ("ISOWEEKNUM(A2)", n(10.0)),
+      ("ROUND(YEARFRAC(B2,B3),8)", n(0.58055556)),
+      ("ROUND(YEARFRAC(B2,B3,1),8)", n(0.57650273)),
+      ("ROUND(YEARFRAC(B2,B3,3),8)", n(0.57808219)),
+      ("DAYS360(C3,C4)", n(1.0)),
+      ("DAYS360(C2,C5)", n(360.0)),
+      ("DAYS360(C2,C4)", n(30.0)),
+      ("ROUND(TIMEVALUE(\"2:24 AM\"),2)", n(0.1)),
+      ("ROUND(TIMEVALUE(\"22-Aug-2011 6:35 AM\"),4)", n(0.2743)),
+      ("CHAR(65)", t("A")),
+      ("CHAR(33)", t("!")),
+      ("CODE(\"A\")", n(65.0)),
+      ("CODE(\"!\")", n(33.0)),
+      ("CLEAN(CHAR(9)&\"Monthly report\"&CHAR(10))", t("Monthly report")),
+      ("REPLACE(D2,6,5,\"*\")", t("abcde*k")),
+      ("REPLACE(D3,3,2,\"10\")", t("2010")),
+      ("REPLACE(D4,1,3,\"@\")", t("@456")),
+      ("T(E2)", t("Rainfall")),
+      ("T(E3)", t("")),
+      ("T(E4)", t("")),
+      ("N(F2)", n(7.0)),
+      ("N(F3)", n(0.0)),
+      ("N(F4)", n(1.0)),
+      ("N(F5)", n(40650.0)),
+      ("N(\"7\")", n(0.0)),
+      ("UNICHAR(66)", t("B")),
+      ("UNICHAR(32)", t(" ")),
+      ("UNICHAR(0)", err(Value)),
+      ("UNICODE(\" \")", n(32.0)),
+      ("UNICODE(\"B\")", n(66.0)),
+      ("FIXED(G2,1)", t("1,234.6")),
+      ("FIXED(G2,-1)", t("1,230")),
+      ("FIXED(G3,-1,TRUE)", t("-1230")),
+      ("FIXED(G4)", t("44.33")),
+      ("NUMBERVALUE(\"2.500,27\",\",\",\".\")", n(2500.27)),
+      ("NUMBERVALUE(\"3.5%\")", n(0.035)),
+      ("ISREF(G8)", b(true)),
+      ("ISREF(XYZ1)", b(false)),
+      ("ISERR(H6)", b(false)),
+      ("ISERR(H4)", b(true)),
+      ("ISNONTEXT(H2)", b(false)),
+      ("ISNONTEXT(H5)", b(true)),
+      ("ISNONTEXT(Z1)", b(true)),
+      ("TYPE(I2)", n(2.0)),
+      ("TYPE(\"Mr. \"&I2)", n(2.0)),
+      ("TYPE(2+I2)", n(16.0)),
+      ("TYPE({1,2;3,4})", n(64.0)),
+      ("TYPE(1)", n(1.0)),
+      ("TYPE(TRUE)", n(4.0)),
+      ("ERROR.TYPE(J2)", n(1.0)),
+      (
+        "IF(ERROR.TYPE(J3)<3,CHOOSE(ERROR.TYPE(J3),\"Ranges do not intersect\",\"The divisor is zero\"))",
+        t("The divisor is zero"),
+      ),
+      ("ERROR.TYPE(1)", err(NA)),
+      ("ROWS(TRANSPOSE(K1:M2))", n(3.0)),
+      ("COLUMNS(TRANSPOSE(K1:M2))", n(2.0)),
+      ("INDEX(TRANSPOSE(K1:M2),3,1)", n(3.0)),
+      ("INDEX(TRANSPOSE(K1:M2),1,2)", n(4.0)),
+      ("ADDRESS(2,3)", t("$C$2")),
+      ("ADDRESS(2,3,2)", t("C$2")),
+      ("ADDRESS(2,3,2,FALSE)", t("R2C[3]")),
+      ("ADDRESS(2,3,1,FALSE,\"[Book1]Sheet1\")", t("'[Book1]Sheet1'!R2C3")),
+      ("ADDRESS(2,3,1,FALSE,\"EXCEL SHEET\")", t("'EXCEL SHEET'!R2C3")),
+      ("ADDRESS(1,1,,,\"Sheet2\")", t("Sheet2!$A$1")),
+    ],
+    env,
+  )
+}
+
+///|
+/// 文書の Remarks に書かれたエラーの条件と、境目の値。
+test "日付、文字、情報、検索の関数: エラーと境目" {
+  check_table(
+    [
+      ("WEEKNUM(40977,3)", err(Num)),
+      // 2021/1/1（金）は ISO では前の年の第 53 週
+      ("ISOWEEKNUM(44197)", n(53.0)),
+      ("WEEKNUM(44197,21)", n(53.0)),
+      ("YEARFRAC(40909,41120,5)", err(Num)),
+      // 順を入れ替えても同じ
+      ("YEARFRAC(41120,40909,2)=YEARFRAC(40909,41120,2)", b(true)),
+      ("DAYS360(DATE(2011,1,31),DATE(2011,3,31),TRUE)", n(60.0)),
+      ("TIMEVALUE(\"abc\")", err(Value)),
+      ("TIMEVALUE(0.5)", err(Value)),
+      ("CHAR(0)", err(Value)),
+      ("CHAR(256)", err(Value)),
+      ("CODE(\"\")", err(Value)),
+      ("CODE(CHAR(128))", n(128.0)),
+      ("CLEAN(CHAR(127))", t("\u{7f}")),
+      ("UNICHAR(55296)", err(NA)),
+      ("NUMBERVALUE(\"\")", n(0.0)),
+      ("NUMBERVALUE(\" 3 000 \")", n(3000.0)),
+      ("NUMBERVALUE(\"9%%\")", n(0.0009)),
+      ("NUMBERVALUE(\"1.2.3\")", err(Value)),
+      ("NUMBERVALUE(\"1.2,3\")", err(Value)),
+      ("FIXED(-0.004,2)", t("0.00")),
+      ("FIXED(999.996,2)", t("1,000.00")),
+      ("ADDRESS(0,1)", err(Value)),
+      ("ADDRESS(1,1,5)", err(Value)),
+      ("ADDRESS(1,1,4,TRUE,\"it's\")", t("'it''s'!A1")),
+    ],
+    env_of([]),
+  )
+}
