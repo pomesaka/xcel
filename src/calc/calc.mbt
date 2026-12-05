@@ -188,6 +188,9 @@ pub struct Calc {
   priv parsed : Map[String, Result[@formula.Expr, String]]
   /// 定義された名前の式を、綴りから読んだ結果。読めない式は None
   priv names_parsed : Map[String, @formula.Expr?]
+  /// セルの式を、綴りから読んだ結果（読めなければ理由）。行の編集と範囲の移動は、式の書き換えと依存の作り直しで
+  /// 同じ式を 2 回読むので、1 回で済ませる。build が今のセルの式の綴りだけに作り直す（書き込みで足した綴りは次の build まで残る）
+  priv mut exprs : Map[String, Result[@formula.Expr, String]]
   /// ブックで今、循環参照になっている式のセル。計算のたびに、計算したセルの分だけ Report.circular で差し替える。
   /// build は作り直さない（edit_lines が番地をずらす）
   priv circular : @hashset.HashSet[CellKey]
@@ -261,6 +264,7 @@ pub fn Calc::new(book : @core.Workbook, today~ : Int32, now? : Double) -> Calc {
     arrays: [],
     parsed: Map([]),
     names_parsed: Map([]),
+    exprs: Map([]),
     circular: @hashset.HashSet([]),
   }
   calc.build()
@@ -294,6 +298,38 @@ fn Calc::build(self : Calc) -> Unit {
       }
     }
   }
+  // 控えを、今のセルの式の綴りだけにする。消えた式と書き換わる前の綴りを持ち続けない
+  let kept = Map([])
+  for sheet in self.book.sheets() {
+    for entry in sheet.cells() {
+      if entry.1.formula is Some(f) && self.exprs.get(f.text) is Some(r) {
+        kept[f.text] = r
+      }
+    }
+  }
+  self.exprs = kept
+}
+
+///|
+/// セルの式の綴りを読む。控え（exprs）にあればそれを返し、無ければ読んで控える。
+fn Calc::read_formula(
+  self : Calc,
+  text : String,
+) -> Result[@formula.Expr, String] {
+  if self.exprs.get(text) is Some(r) {
+    return r
+  }
+  let r = Ok(@formula.parse(text)) catch {
+    @formula.ParseError(pos~, message~) => Err("\{pos}: \{message}")
+  }
+  self.exprs[text] = r
+  r
+}
+
+///|
+/// 式の書き換え（@formula.line_edit_rewrite、move_rewrite）に渡す読み方。控えを通す。
+fn Calc::reader(self : Calc) -> (String) -> @formula.Expr? {
+  text => self.read_formula(text).to_option()
 }
 
 ///|
@@ -316,12 +352,10 @@ fn Calc::canonical(self : Calc, sheet : String) -> String? {
 ///|
 /// 式のセルを登録する。読めない式と、実装していない関数を使う式は、評価しない一覧に入れる。
 fn Calc::register(self : Calc, key : CellKey, formula : @core.Formula) -> Unit {
-  let expr = @formula.parse(formula.text) catch {
-    @formula.ParseError(pos~, message~) => {
-      self.skipped[key] = {
-        reason: Unparsable("\{pos}: \{message}"),
-        reads: Anything,
-      }
+  let expr = match self.read_formula(formula.text) {
+    Ok(e) => e
+    Err(why) => {
+      self.skipped[key] = { reason: Unparsable(why), reads: Anything, }
       return
     }
   }
@@ -1816,7 +1850,7 @@ pub fn Calc::edit_lines(
   let done = self.book.apply_line_edit(
     name,
     edit,
-    @formula.line_edit_rewrite(name, edit),
+    @formula.line_edit_rewrite(name, edit, read=self.reader()),
   )
   let edited = match done {
     Ok(r) => r
@@ -1824,7 +1858,7 @@ pub fn Calc::edit_lines(
   }
   // FIXME: 依存を作り直さず、持っている式の読んだ結果（Expr）と逆引きのキーをずらせば、実際のブック
   // （式 6091、1 行の挿入）で build の約 50ms が無くなる見込み（2026-12-06 に測った内訳。計 200ms、PM と確認して今はやらない）。
-  // apply_line_edit の書き直しも、ここの Expr を使えば式の読み直しの約 35ms が減る
+  // 書き換えと build で式を読む回数は、控え（exprs）で 1 回にした
   let cleared : Array[(CellKey, @core.Value)] = []
   if self.sheets.get(name) is Some(s) {
     for r in orphaned {
