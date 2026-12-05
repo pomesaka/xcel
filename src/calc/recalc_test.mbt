@@ -253,3 +253,26 @@ test "needs_recalc_on_open は、値の無い式か、時計を読みそうな�
     assert_eq(@calc.needs_recalc_on_open(book_of(c.1, names=c.2)), c.3, msg=c.0)
   }
 }
+
+///|
+/// 逆引きは列を 64 行ずつの塊に分け、塊の多い範囲は列ごと、列の多い範囲はまとめて持つ。
+/// どの持ち方の範囲も、範囲の中のどのセルを書いても下流になり、外を書いても下流にならない。
+test "範囲を読む式は、逆引きの持ち方によらず、範囲の中のセルを書けば計算し直す" {
+  let cases : Array[(String, String, String)] = [
+    // (式, 中のセル, 外のセル)
+    ("SUM(B60:B70)", "B64", "B71"), // 塊の境目（64 行目と 65 行目）をまたぐ
+    ("SUM(B60:B70)", "B65", "B59"),
+    ("SUM(C1:C100000)", "C99999", "D5"), // 長い範囲は列ごと
+    ("SUM(C:C)", "C70000", "D5"),
+    ("SUM(5:5)", "XFD5", "A6"), // 列の多い範囲はまとめて
+  ]
+  for c in cases {
+    let (f, inside, outside) = c
+    let calc = @calc.Calc::new(book_of([("A1", F(f, Empty))]), today=0)
+    calc.recalc_all() |> ignore
+    let r = set_value(calc, inside, n(5.0))
+    assert_eq(r.changed, keys(["A1"]), msg="\{f} \{inside}")
+    let r = set_value(calc, outside, n(7.0))
+    assert_eq(r.changed, [], msg="\{f} \{outside}")
+  }
+}
