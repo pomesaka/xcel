@@ -1,25 +1,74 @@
 ///|
 /// サーバーが持つブックと、SSE でつないでいる画面。
-/// FIXME: 保存を足すときは、読んだ @xlsx.Book（解釈しない部品を持つ）を持ち、その save で書く。今は workbook だけを持つ
 /// 非同期の実行は 1 本のスレッドで順に進むので、書き換えと配信の間に、ほかの要求は割り込まない。
 priv struct State {
   /// 画面の上の帯に出すファイル名。
   file : String
+  opened : Opened
   book : @core.Workbook
   calc : @calc.Calc
   colors : @core.ColorContext
   /// シートの名前から、条件付き書式の表と式の評価器。初めて塊を取ったときに作る。
   cf : Map[String, (@core.CfPlan, @core.CfEvaluator)]
   listeners : Array[@http.ServerConnection]
+  /// 開いてから、計算できない式の値が古いまま残ったことがあるか（開いたときの recalc_missing か、
+  /// 書き込みの set_cell の Report.stale）。保存で fullCalcOnLoad を立てるかを決める。
+  /// 一度立ったら下ろさない。Book::save は毎回、開いたときの元の zip から書くので、前の保存で立てた印は残らない。
+  mut stale : Bool
+}
+
+///|
+/// ブックをどこから開いたか。
+priv enum Opened {
+  /// 手で組み立てたブック。ファイルが無いので保存できない
+  Built(@core.Workbook)
+  /// path は開いたファイルの絶対パス。保存はここへ上書きする
+  File(path~ : String, book~ : @xlsx.Book)
+}
+
+///|
+fn Opened::workbook(self : Opened) -> @core.Workbook {
+  match self {
+    Built(wb) => wb
+    File(book~, ..) => book.workbook
+  }
+}
+
+///|
+/// 開いたファイルの絶対パス。手で組み立てたブックは None。
+fn Opened::path(self : Opened) -> String? {
+  match self {
+    Built(_) => None
+    File(path~, ..) => Some(path)
+  }
+}
+
+///|
+/// 書き込みで書式を足してよいか。styles.xml の無いブックで足すと、保存が断られて、ほかの変更も保存できなくなる。
+fn Opened::can_add_formats(self : Opened) -> Bool {
+  match self {
+    Built(_) => true
+    File(book~, ..) => book.can_add_formats()
+  }
 }
 
 ///|
 /// ブックを再計算してから持つ。today は TODAY() の日（1900 年基準のシリアル値）。
 /// FIXME: today は起動したときに決める。日をまたいで動かし続けると TODAY() が前の日のまま。
-fn State::new(file : String, book : @core.Workbook, today : Int32) -> State {
+fn State::new(file : String, opened : Opened, today : Int32) -> State {
+  let book = opened.workbook()
   let calc = @calc.Calc::new(book, today~)
-  let _ = calc.recalc_missing()
-  { file, book, calc, colors: office_colors(), cf: Map([]), listeners: [], }
+  let report = calc.recalc_missing()
+  {
+    file,
+    opened,
+    book,
+    calc,
+    colors: book_colors(book),
+    cf: Map([]),
+    listeners: [],
+    stale: !report.stale.is_empty(),
+  }
 }
 
 ///|
@@ -161,14 +210,19 @@ async fn[C] deliver(subs : Array[C], write : async (C) -> Unit) -> Array[C] {
 }
 
 ///|
-/// テーマの色の既定（Office の 2013 以降の配色）。
-/// FIXME: ブックの theme1.xml を読む（src/xlsx の担当）。読むまでは、既定と違うテーマのブックで色がずれる。
-fn office_colors() -> @core.ColorContext {
-  {
-    theme: [
-      0x000000, 0xFFFFFF, 0x44546A, 0xE7E6E6, 0x4472C4, 0xED7D31, 0xA5A5A5, 0xFFC000,
-      0x5B9BD5, 0x70AD47, 0x0563C1, 0x954F72,
-    ],
-    indexed: None,
+/// 塗りと文字の色を #RRGGBB にするときの配色。ブックの theme1.xml と indexedColors（src/xlsx が読む）を使い、
+/// テーマの無いブック（--demo、テーマの部品の無い xlsx）だけ、Office の 2013 以降の既定の配色にする。
+fn book_colors(book : @core.Workbook) -> @core.ColorContext {
+  let colors = book.styles.colors()
+  if colors.theme.is_empty() {
+    { ..colors, theme: office_theme, }
+  } else {
+    colors
   }
 }
+
+///|
+let office_theme : Array[UInt32] = [
+  0x000000, 0xFFFFFF, 0x44546A, 0xE7E6E6, 0x4472C4, 0xED7D31, 0xA5A5A5, 0xFFC000,
+  0x5B9BD5, 0x70AD47, 0x0563C1, 0x954F72,
+]

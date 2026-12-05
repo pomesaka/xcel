@@ -20,11 +20,53 @@ pub(all) enum Entry {
 /// 7. yyyy/m/d か yyyy-m-d（暦に無い日は除く）、後ろに h:mm か h:mm:ss が付いてもよい → 日付のシリアル値。
 ///    date_system が Date1904 のブックでは 1904 年基準で返す
 /// 8. ほか → 打ったままの文字
-/// FIXME: 標準の書式のセルに日付を打つと、Excel は日付の書式を当てるが、今は書式を変えないのでシリアル値で出る
+/// 打った文字が表す表示の形式は parse_input が返す。
 pub fn parse_entry(
   text : String,
   date_system~ : @core.DateSystem = Date1900,
 ) -> Entry {
+  parse_input(text, date_system~).entry
+}
+
+///|
+/// 打った文字を読んだもの。num_fmt は、打った形が表す表示の形式（組み込みの番号）。
+/// Excel と同じく、書くセルの形式が標準のときだけ、書く側（サーバー）がこの形式を当てる。
+#derive(Eq, Debug)
+pub(all) struct Input {
+  entry : Entry
+  /// 日付は 14、時刻の付いた日付は 22。ほかは None
+  num_fmt : Int32?
+}
+
+///|
+/// parse_entry と同じ順に読み、打った形が表す表示の形式も返す。
+pub fn parse_input(
+  text : String,
+  date_system~ : @core.DateSystem = Date1900,
+) -> Input {
+  let t = text.trim().to_owned()
+  if parse_date(t) is Some(serial) &&
+    !text.has_prefix("'") &&
+    !text.has_prefix("=") {
+    return {
+      entry: Value(
+        Number(
+          match date_system {
+            Date1900 => serial
+            Date1904 => serial - 1462.0
+          },
+        ),
+      ),
+      // 時刻を書いたら（0:00 でも）日時の形式
+      num_fmt: Some(if t.contains(" ") { 22 } else { 14 }),
+    }
+  }
+  { entry: read_entry(text), num_fmt: None, }
+}
+
+///|
+/// 日付のほかの読み方（parse_entry の 1〜6 と 8）。
+fn read_entry(text : String) -> Entry {
   if text == "" {
     return Value(Empty)
   }
@@ -45,16 +87,6 @@ pub fn parse_entry(
   }
   if @core.ErrorValue::from_excel(t.to_upper()) is Some(e) {
     return Value(Error(e))
-  }
-  if parse_date(t) is Some(serial) {
-    return Value(
-      Number(
-        match date_system {
-          Date1900 => serial
-          Date1904 => serial - 1462.0
-        },
-      ),
-    )
   }
   Value(Text(text))
 }

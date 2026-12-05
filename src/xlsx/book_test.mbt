@@ -213,3 +213,15 @@ test "workbook.xml: 隠し、r の接頭辞、名前の定義、日付の基準"
     )
   }
 }
+
+///|
+test "can_add_formats: styles.xml のあるブックだけ" {
+  let without = @xlsx.Book::open(@testbook.build(@testbook.minimal_parts()))
+  let with_styles = @xlsx.Book::open(
+    @testbook.build(
+      @testbook.minimal_parts(styles="<cellXfs count=\"1\"><xf/></cellXfs>"),
+    ),
+  )
+  assert_false(without.can_add_formats())
+  assert_true(with_styles.can_add_formats())
+}

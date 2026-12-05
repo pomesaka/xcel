@@ -138,8 +138,8 @@ fn Package::get(
 
 ///|
 /// まだ展開していない部品を展開し、CRC と大きさを確かめる。展開したものは持たない。
-/// WHY: 開くときに読まない部品（drawing など）が壊れていると、保存（Overlay::to_bytes の read_all）で初めて断ることになる。
-/// 人が編集した後で保存だけが失敗しないよう、開き終えるときに確かめる（read_all で開いていた頃と同じ）。
+/// WHY: 開くときに読まない部品（drawing など）は、保存でも展開せずに写す（copy_zip）。
+/// 開くときに確かめないと、壊れた部品に気づかないまま書き戻す。壊れたブックは開くときに断る（read_all で開いていた頃と同じ）。
 fn Package::verify_rest(self : Package) -> Unit raise XlsxError {
   let scratch = FixedArray::make(64 * 1024, b'\x00')
   for i, e in self.directory.entries() {
@@ -162,11 +162,11 @@ impl PartSource for Package with fn part(self, name) {
 
 ///|
 /// 保存で書き換える部品の表。元の部品は Package から読み、書き換えた部品と消した部品だけを持つ。
-/// WHY 保存の始めに read_all しない: シートを読み直して比べる間も全部の部品の展開を持ち続けると、
-/// その分だけ保存の最大常駐が増える。全部の部品を展開するのは、変えた部品が決まった後の to_bytes の 1 度だけにする。
+/// WHY 保存の始めに全部の部品を展開しない: シートを読み直して比べる間も全部の展開を持ち続けると、その分だけ
+/// 保存の最大常駐が増える。zip は to_bytes で、変えていない部品を圧縮したまま写して組み立てる。
 priv struct Overlay {
   base : Package
-  /// 部品の名前から、書き換えた中身。None は消した部品。足した順に zip へ当てる
+  /// 部品の名前から、書き換えた中身。None は消した部品
   changed : Map[String, Bytes?]
 }
 
@@ -196,21 +196,26 @@ impl PartSource for Overlay with fn part(self, name) {
 
 ///|
 /// 書き換えを当てた zip のバイト列。何も変えていなければ元のバイト列のまま。
-/// 変えていない部品は、元の圧縮したバイト列のまま写す（@zip.write の preserve）。
-/// FIXME: 1 つでも変えると read_all で全部の部品を展開する（実際のブックで約 30MB の一時の割り当て）。
-/// 標準ライブラリの Archive は展開したバイト列を持つ形で、圧縮したまま写す口が無い。
-/// 目次と元のローカルヘッダーを写す zip の書き手を src/xlsx に持てば、変えた部品だけを圧縮して済む。
+/// 変えていない部品は、元の圧縮したバイト列のまま写す（copy_zip）。copy_zip が読めない形の zip（ZIP64 など）は、
+/// 全部の部品を展開して @zip.write(preserve) で書く。
 fn Overlay::to_bytes(self : Overlay) -> Bytes raise XlsxError {
   if self.changed.is_empty() {
     return self.base.bytes.to_owned()
+  }
+  if copy_zip(self.base.bytes, self.changed) is Some(out) {
+    return out
   }
   let archive = @zip.read_all(self.base.bytes) catch {
     e => raise fail("", "not a zip: \{e}")
   }
   for name, v in self.changed {
-    match v {
-      Some(bytes) => archive.replace(name, bytes) |> ignore
-      None => archive.remove(name) |> ignore
+    let found = match v {
+      Some(bytes) => archive.replace(name, bytes)
+      None => archive.remove(name)
+    }
+    // 無い部品を消すのは何もしない。無い部品を書き換えるのは、足す部品を書く道が無いので断る
+    guard found || v is None else {
+      raise fail(name, "zip: adding a part is not supported")
     }
   }
   @zip.write(archive, preserve=true) catch {

@@ -19,6 +19,7 @@ pub struct Book {
   workbook : @core.Workbook
   // private fields
 }
+pub fn Book::can_add_formats(Self) -> Bool
 pub fn Book::check_row_edit(Self, String, @core.RowEdit) -> Unit raise XlsxError
 pub fn Book::open(BytesView) -> Self raise XlsxError
 pub fn Book::save(Self, full_calc_on_load? : Bool) -> Bytes raise XlsxError

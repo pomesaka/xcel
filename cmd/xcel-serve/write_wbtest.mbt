@@ -30,7 +30,7 @@ fn write_state() -> State {
   |> ignore
   wb.add_sheet(z) |> ignore
   wb.add_sheet(a) |> ignore
-  State::new("t.xlsx", wb, 46024)
+  State::new("t.xlsx", Built(wb), 46024)
 }
 
 ///|
@@ -355,27 +355,19 @@ test "元に戻す: before を書き戻すと元の中身に戻り、ほかで�
 }
 
 ///|
-test "book と cell の返事に version と、book には path" {
+test "book と cell の返事に version。--demo の path は null" {
   let s = write_state()
   let e = Edits::new()
   send(s, e, "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"A1\",\"value\":2}]}")
   |> ignore
-  let b = book_reply(s, e, Some("/w/t.xlsx"))
-  assert_eq(get(b, "path"), Json::string("/w/t.xlsx"))
+  let b = book_reply(s, e)
   assert_eq(get(b, "version"), Json::number(1.0))
-  assert_eq(get(book_reply(s, e, None), "path"), Json::null())
+  assert_eq(get(b, "path"), Json::null())
   let sheet = s.book.sheet("Zeta").unwrap()
   let c = cell_input_json(s, e, sheet, @core.CellRef::parse("B1").unwrap())
   assert_eq(get(c, "input"), Json::string("=A1+1"))
   assert_eq(get(c, "version"), Json::number(1.0))
   assert_eq(get(changes_json(s, e, false), "version"), Json::number(1.0))
-}
-
-///|
-test "save: 書き戻しが入るまでは 501 と error" {
-  let (status, j) = save_reply()
-  assert_eq(status, 501)
-  assert_true(get(j, "error") is String(_))
 }
 
 ///|
@@ -413,4 +405,79 @@ test "set: 中身の変わらない書き込みは書かず、版も上げない
   }
   assert_eq(e.version, 0)
   assert_eq(change_list(s, e), "")
+}
+
+///|
+/// シート Zeta のセル a1 の書式の番号。セルが無ければ None。
+fn style_at(s : State, a1 : String) -> Int32? {
+  s.book
+  .sheet("Zeta")
+  .unwrap()
+  .get(@core.CellRef::parse(a1).unwrap())
+  .map(c => c.style)
+}
+
+///|
+test "set: 標準のセルにだけ打った形の形式を当て、元に戻すと書式も戻る" {
+  let s = write_state()
+  let e = Edits::new()
+  let date = (a1 : String, extra : String) => {
+    "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"\{a1}\",\"value\":46441\{extra}}],\"client\":\"c1\"}"
+  }
+  let (_, reply, _) = send(s, e, date("D1", ",\"num_fmt\":14"))
+  let derived = style_at(s, "D1").unwrap()
+  assert_true(derived != 0)
+  assert_eq(s.book.styles.cell_formats[derived].num_fmt_id, 14)
+  assert_eq(
+    get(reply, "written").stringify(),
+    "[{\"at\":\"D1\",\"before\":{\"value\":null},\"after\":{\"value\":46441},\"style_before\":0}]",
+  )
+  assert_eq(shown(s, "Zeta", "D1"), "2/23/2027")
+  // 同じ形式をもう一度当てても、書式は増えない
+  send(s, e, date("E1", ",\"num_fmt\":14")) |> ignore
+  assert_eq(style_at(s, "E1"), Some(derived))
+  // 形式が標準でないセルには当てない（日付の形式のまま）
+  let (_, again, _) = send(s, e, date("E1", "+1,\"num_fmt\":22"))
+  assert_eq(style_at(s, "E1"), Some(derived))
+  assert_true(get(again, "written").stringify().contains("style_before") |> not)
+  // 元に戻すと、中身と書式が書く前に戻る
+  let (_, back, _) = send(s, e, revert_body(reply, "c1"))
+  assert_eq(get(back, "skipped").stringify(), "[]")
+  assert_eq(entry_at(s, "Zeta", "D1"), Value(Empty))
+  assert_eq(style_at(s, "D1"), Some(0))
+}
+
+///|
+test "set: 書式の表に無い style と、無い表示の形式の num_fmt は書かず、invalid で返す" {
+  // (書式の欄, 断るか)
+  let cases : Array[(String, Bool)] = [
+    ("\"style\":99", true),
+    ("\"num_fmt\":9999", true),
+    ("\"num_fmt\":14", false),
+  ]
+  for c in cases {
+    let s = write_state()
+    let e = Edits::new()
+    let (_, reply, changed) = send(
+      s,
+      e,
+      "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"D1\",\"value\":1,\{c.0}}]}",
+    )
+    assert_eq(changed, !c.1, msg=c.0)
+    assert_eq(
+      get(reply, "skipped").stringify().contains("\"why\":\"invalid\""),
+      c.1,
+      msg=c.0,
+    )
+    assert_eq(style_at(s, "D1") is None, c.1, msg=c.0)
+    assert_eq(
+      s.book.styles.cell_formats.length(),
+      if c.1 {
+        1
+      } else {
+        2
+      },
+      msg=c.0,
+    )
+  }
 }

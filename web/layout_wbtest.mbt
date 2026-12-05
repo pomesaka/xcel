@@ -149,3 +149,35 @@ test "chunks_in_view: 見えるセルを含む塊がちょうど 1 回出て、�
     }
   }
 }
+
+///|
+test "changed_cells: 見ているシートの cells の番地だけ" {
+  let change = @json.parse(
+    "{\"sheet\":\"S\",\"cells\":[{\"at\":\"B3\",\"text\":\"x\"},{\"at\":\"bad\"},{\"at\":\"A1\"}]}",
+  )
+  // (見ているシート, 期待する番地)
+  let cases : Array[(String, Array[String])] = [("S", ["B3", "A1"]), ("T", [])]
+  for c in cases {
+    assert_eq(changed_cells(change, c.0).map(a => a.to_a1()), c.1, msg=c.0)
+  }
+  assert_eq(changed_cells(Json::null(), "S"), [])
+}
+
+///|
+test "outgrows: 書いたセルが格子の先の余白に食い込んだら true" {
+  let at = (a : String) => @core.CellRef::parse(a).unwrap()
+  // (行の数, 列の数, 変わったセル, 期待)
+  let cases : Array[(Int32, Int32, Array[String], Bool)] = [
+    (300, 40, [], false),
+    // 100 行目まで + 余白 200 = 300 行に収まる
+    (300, 40, ["A100"], false),
+    (300, 40, ["A101"], true),
+    // N 列（14 列目）まで + 余白 26 = 40 列に収まる
+    (300, 40, ["N1"], false),
+    (300, 40, ["O1"], true),
+    (300, 40, ["A1", "A500"], true),
+  ]
+  for c in cases {
+    assert_eq(outgrows(c.0, c.1, c.2.map(at)), c.3, msg="\{c.2}")
+  }
+}

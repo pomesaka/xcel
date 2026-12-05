@@ -151,6 +151,37 @@ extern "js" fn draw_text(
   #|}
 
 ///|
+/// 罫線の線分（x0, y0, x1, y1 の並び。縦か横）を描く。dash は @view.border_json の線の種類。
+/// 二重線（5）は、1 ピクセルの線を 2 本、間を 1 ピクセル空けて引く。
+extern "js" fn stroke_border(
+  ctx : Ctx,
+  segs : FixedArray[Double],
+  color : String,
+  weight : Int32,
+  dash : Int32,
+) -> Unit =
+  #|(ctx, segs, color, weight, dash) => {
+  #|  const patterns = [[], [1, 1], [3, 1], [6, 2, 2, 2], [6, 2, 2, 2, 2, 2]];
+  #|  const double = dash === 5;
+  #|  const w = double ? 1 : weight;
+  #|  const offsets = double ? [-1, 1] : [0];
+  #|  // 奇数の太さは 0.5 ずらしてピクセルに合わせる
+  #|  const snap = (v) => Math.round(v) + (w % 2 === 1 ? 0.5 : 0);
+  #|  ctx.save();
+  #|  ctx.beginPath();
+  #|  for (let i = 0; i < segs.length; i += 4) {
+  #|    const vertical = segs[i] === segs[i + 2];
+  #|    for (const o of offsets) {
+  #|      if (vertical) { const x = snap(segs[i]) + o; ctx.moveTo(x, segs[i + 1]); ctx.lineTo(x, segs[i + 3]); }
+  #|      else { const y = snap(segs[i + 1]) + o; ctx.moveTo(segs[i], y); ctx.lineTo(segs[i + 2], y); }
+  #|    }
+  #|  }
+  #|  ctx.setLineDash((patterns[dash] || []).map((n) => n * w));
+  #|  ctx.strokeStyle = color; ctx.lineWidth = w; ctx.stroke();
+  #|  ctx.restore();
+  #|}
+
+///|
 /// 線分をまとめて 1 本の path で引く。segs は x0, y0, x1, y1 の繰り返し。
 /// 位置は整数に丸めて 0.5 ずらし、1 CSS ピクセルの線を画素の境目に合わせる。
 extern "js" fn stroke_segments(

@@ -30,6 +30,7 @@ priv struct BookParts {
   styles : String?
   cell_formats : Array[@core.CellFormat]
   fonts : Int32
+  borders : Int32
   fills : Int32
   /// 元の styles.xml にある、組み込みでない表示の形式
   num_fmts : Array[(Int32, String)]
@@ -155,6 +156,7 @@ pub fn Book::open(bytes : BytesView) -> Book raise XlsxError {
     },
     cell_formats: wb.styles.cell_formats.copy(),
     fonts: wb.styles.fonts.length(),
+    borders: wb.styles.borders.length(),
     fills: wb.styles.fills.length(),
     num_fmts: wb.styles.custom_num_fmts(),
   }
@@ -206,6 +208,12 @@ pub fn Book::shared_formula(
     Some(si) => s.groups.get(si)
     None => None
   }
+}
+
+///|
+/// 保存で書式（cellXfs の xf と表示の形式）を足せるか。styles.xml の無いブックは足せず、足したモデルの保存を断る。
+pub fn Book::can_add_formats(self : Book) -> Bool {
+  self.parts.styles is Some(_)
 }
 
 ///|

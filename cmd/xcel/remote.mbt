@@ -131,10 +131,17 @@ fn remote_request(
             [] => return Err("ブックにシートが無い")
           }
       }
-      let entry = @view.parse_entry(input, date_system=book.date_system)
+      let typed = @view.parse_input(input, date_system=book.date_system)
       let body : @view.SetBody = {
         sheet: name,
-        cells: [{ at, entry, expect: None, }],
+        cells: [
+          {
+            at,
+            entry: typed.entry,
+            expect: None,
+            style: typed.num_fmt.map(n => @view.StyleWrite::Typed(n)),
+          },
+        ],
         client: "",
         base: None,
       }

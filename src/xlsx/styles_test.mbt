@@ -26,8 +26,8 @@ test "styles: 表示の形式、文字、塗り、セルの書式、差分の書
     Other("gradient"),
   ])
   assert_eq(st.cell_formats, [
-    { num_fmt_id: 0, font_id: 0, fill_id: 0, },
-    { num_fmt_id: 164, font_id: 1, fill_id: 2, },
+    @core.CellFormat::new(num_fmt_id=0, font_id=0, fill_id=0),
+    @core.CellFormat::new(num_fmt_id=164, font_id=1, fill_id=2),
   ])
   let none : @core.DiffFormat = {
     num_fmt: None,
@@ -79,4 +79,57 @@ test "色の書き方" {
     }),
     Some("xl/styles.xml"),
   )
+}
+
+///|
+test "styles: xf の横の揃え。無い、知らない綴りは標準" {
+  // (alignment の書き方, 期待する揃え, warnings に出るか)
+  let cases : Array[(String, @core.HAlign, Bool)] = [
+    ("", General, false),
+    ("<alignment vertical=\"top\"/>", General, false),
+    ("<alignment horizontal=\"center\"/>", Center, false),
+    ("<alignment horizontal=\"centerContinuous\"/>", CenterContinuous, false),
+    ("<alignment horizontal=\"right\" wrapText=\"1\"/>", Right, false),
+    ("<alignment horizontal=\"bogus\"/>", General, true),
+  ]
+  for c in cases {
+    let book = open_sheet(
+      "",
+      styles="<cellXfs><xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\">\{c.0}</xf></cellXfs>",
+    )
+    assert_eq(book.workbook.styles.cell_formats[0].horizontal, c.1, msg=c.0)
+    assert_eq(
+      book.warnings().iter().any(w => w.contains("alignment")),
+      c.2,
+      msg=c.0,
+    )
+  }
+}
+
+///|
+test "styles: 罫線の辺、start と end の綴り、線の無い辺、xf の borderId" {
+  let book = open_sheet(
+    "",
+    styles="<borders count=\"3\"><border><left/><right/><top/><bottom/><diagonal/></border>" +
+      "<border><left style=\"thin\"><color indexed=\"64\"/></left><right style=\"none\"/><top style=\"double\"><color rgb=\"FFFF0000\"/></top><bottom style=\"bogus\"/></border>" +
+      "<border><start style=\"medium\"/><end style=\"dashDot\"/></border></borders>" +
+      "<cellXfs><xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\"/><xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"2\"/></cellXfs>",
+  )
+  let st = book.workbook.styles
+  assert_eq(st.borders, [
+    @core.Border::none(),
+    {
+      left: Some({ style: Thin, color: Some(Indexed(64)), }),
+      right: None,
+      top: Some({ style: Double, color: Some(Rgb(0xFFFF0000)), }),
+      bottom: None,
+    },
+    {
+      left: Some({ style: Medium, color: None, }),
+      right: Some({ style: DashDot, color: None, }),
+      top: None,
+      bottom: None,
+    },
+  ])
+  assert_eq(st.cell_formats.map(f => f.border_id), [0, 2])
 }

@@ -20,6 +20,10 @@ pub const FLAG_ITALIC : Int32 = 2
 
 pub const FLAG_NUMBER : Int32 = 16
 
+pub fn border_json(@core.Border, @core.ColorContext) -> @json.Json
+
+pub fn cell_align(@core.HAlign, @core.Value) -> Align
+
 pub fn cell_view(@core.Workbook, @core.Sheet, @core.CellRef) -> CellView?
 
 pub fn diff_keyed(@core.Workbook, @core.Workbook, String, String, header? : HeaderRows) -> Result[KeyedDiff, ViewError]
@@ -51,6 +55,8 @@ pub fn header_value(@core.Workbook, @core.Sheet, @core.CellRef) -> String?
 pub fn input_text(@core.Workbook, @core.Cell?) -> String
 
 pub fn parse_entry(String, date_system? : @core.DateSystem) -> Entry
+
+pub fn parse_input(String, date_system? : @core.DateSystem) -> Input
 
 pub fn parse_set_body(@json.Json) -> Result[SetBody, String]
 
@@ -95,6 +101,7 @@ pub(all) struct CellWrite {
   at : @core.CellRef
   entry : Entry
   expect : Entry?
+  style : StyleWrite?
 }
 
 #derive(Eq, @debug.Debug)
@@ -154,6 +161,12 @@ pub(all) struct HeaderRows {
 }
 
 #derive(Eq, @debug.Debug)
+pub(all) struct Input {
+  entry : Entry
+  num_fmt : Int32?
+}
+
+#derive(Eq, @debug.Debug)
 pub(all) struct KeyedDiff {
   key_before : String
   key_after : String
@@ -200,6 +213,12 @@ pub(all) struct SetBody {
 pub fn SetBody::to_json(Self) -> @json.Json
 
 #derive(Eq, @debug.Debug)
+pub(all) enum StyleWrite {
+  Typed(Int32)
+  Restore(Int32)
+}
+
+#derive(Eq, @debug.Debug)
 pub(all) struct Table {
   header : HeaderRows
   columns : Array[Column]
@@ -229,6 +248,7 @@ pub(all) struct Written {
   at : @core.CellRef
   before : Entry
   after : Entry
+  style_before : Int32?
 }
 pub fn Written::to_json(Self) -> @json.Json
 

@@ -46,7 +46,7 @@ pub fn Book::save(
       changed = true
     }
   }
-  save_styles(archive, self.parts, self.workbook.styles) |> ignore
+  save_styles(archive, self.parts, self.workbook.styles)
   if strings.added.length() > 0 {
     save_shared_strings(archive, self.parts, strings)
   }
@@ -949,25 +949,26 @@ fn save_shared_strings(
 
 ///|
 /// モデルに足した書式（cellXfs の xf と、組み込みでない表示の形式）を styles.xml の後ろに足す。
-/// 足すものが無ければ false。フォントと塗りを足したモデルは書けないので断る。
+/// 足すものが無ければ何もしない。フォント、塗り、罫線を足したモデルは書けないので断る。
 fn save_styles(
   archive : Overlay,
   parts : BookParts,
   styles : @core.StyleTable,
-) -> Bool raise XlsxError {
+) -> Unit raise XlsxError {
   let new_xfs = styles.cell_formats.length() - parts.cell_formats.length()
   let new_fmts = styles
     .custom_num_fmts()
     .filter(p => !parts.num_fmts.contains(p))
   if new_xfs <= 0 && new_fmts.is_empty() {
-    return false
+    return
   }
   guard parts.styles is Some(part) else {
     raise fail("", "the workbook has no styles part to add formats to")
   }
   guard styles.fonts.length() == parts.fonts &&
-    styles.fills.length() == parts.fills else {
-    raise fail(part, "adding fonts or fills is not supported")
+    styles.fills.length() == parts.fills &&
+    styles.borders.length() == parts.borders else {
+    raise fail(part, "adding fonts, fills or borders is not supported")
   }
   let (bom, src) = part_text(archive, part)
   let top = top_level(part, src)
@@ -1026,14 +1027,46 @@ fn save_styles(
   }
   if new_xfs > 0 {
     let items = StringBuilder()
-    for f in styles.cell_formats[parts.cell_formats.length():] {
-      // FIXME: core の CellFormat は罫線と配置を持たないので、足した xf は罫線 0 になる
+    let n_old = parts.cell_formats.length()
+    // 元の cellXfs の xf の文字。表示の形式だけを替えて足す書式（StyleTable::with_num_fmt）が写す
+    let old_xfs = match top.children.search_by(c => c.name == "cellXfs") {
+      Some(i) => {
+        let span = top.children[i].span
+        let text = src.unsafe_substring(start=span.start, end=span.end)
+        top_level(part, text).children.map(c => {
+          (
+            text.unsafe_substring(start=c.span.start, end=c.span.tag_end),
+            text.unsafe_substring(start=c.span.tag_end, end=c.span.end),
+          )
+        })
+      }
+      None => []
+    }
+    for i, f in styles.cell_formats[n_old:] {
+      if styles.derived_from(n_old + i) is Some(base) &&
+        old_xfs.get(base) is Some((tag, rest)) {
+        // 元の xf を写すので、モデルが持たない配置（縦の揃え、折り返し）と保護も元と同じになる
+        items.write_string(
+          start_tag(part, tag, [
+            ("numFmtId", Some(f.num_fmt_id.to_string())),
+            ("applyNumberFormat", Some("1")),
+          ]) +
+          rest,
+        )
+        continue
+      }
+      // FIXME: core の CellFormat は横の揃えのほかの配置（縦の揃え、折り返し）と保護を持たないので、足した xf には書かない
       items.write_string(
-        "<\{p}xf numFmtId=\"\{f.num_fmt_id}\" fontId=\"\{f.font_id}\" fillId=\"\{f.fill_id}\" borderId=\"0\" xfId=\"0\"" +
+        "<\{p}xf numFmtId=\"\{f.num_fmt_id}\" fontId=\"\{f.font_id}\" fillId=\"\{f.fill_id}\" borderId=\"\{f.border_id}\" xfId=\"0\"" +
         (if f.num_fmt_id != 0 { " applyNumberFormat=\"1\"" } else { "" }) +
         (if f.font_id != 0 { " applyFont=\"1\"" } else { "" }) +
         (if f.fill_id != 0 { " applyFill=\"1\"" } else { "" }) +
-        "/>",
+        (if f.border_id != 0 { " applyBorder=\"1\"" } else { "" }) +
+        (match horizontal_attr(f.horizontal) {
+          Some(h) =>
+            " applyAlignment=\"1\"><\{p}alignment horizontal=\"\{h}\"/></\{p}xf>"
+          None => "/>"
+        }),
       )
     }
     if !append("cellXfs", items.to_string(), styles.cell_formats.length()) {
@@ -1042,7 +1075,21 @@ fn save_styles(
   }
   edits.sort_by_key(e => e.0)
   put_text(archive, part, bom, apply_edits(src, edits))
-  true
+}
+
+///|
+/// 横の揃えの属性の値。General は書かないので None。
+fn horizontal_attr(h : @core.HAlign) -> String? {
+  match h {
+    General => None
+    Left => Some("left")
+    Center => Some("center")
+    Right => Some("right")
+    Fill => Some("fill")
+    Justify => Some("justify")
+    CenterContinuous => Some("centerContinuous")
+    Distributed => Some("distributed")
+  }
 }
 
 ///|
