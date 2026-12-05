@@ -250,7 +250,7 @@ test "キーが重なる行と、列の増減" {
 test "比べられない指定" {
   let a = wbs([])
   let cases : Array[(String, String, @view.ViewError)] = [
-    ("X", "ID", SheetNotFound("X")),
+    ("X", "ID", SheetNotFound("X", "a")),
     ("WBS", "番号", KeyNotFound("番号", "a")),
   ]
   for case in cases {
@@ -374,37 +374,46 @@ test "見出しを複数の段で読む" {
         ("D1", Text("No"), 0), // D1:D2 に縦の結合
         ("E2", Text("子"), 0), // 上の段が空
         // F は全段が空
-        ("G1", Text("期間"), 0),
-        ("G2", Text("x"), 0), // 「期間/x」の 2 回目
+        ("G1", Text("注記"), 0), // 結合していない上の段は親にしない
+        ("G2", Text("x"), 0),
+        ("H1", Text("期間"), 0), // H1:I1 に結合
+        ("H2", Text("x"), 0), // 「期間/x」の 2 回目
         ("A3", Number(1.0), 0),
       ],
     ),
   ])
-  merged(wb, "S", ["A1:C1", "D1:D2"])
+  merged(wb, "S", ["A1:C1", "D1:D2", "H1:I1"])
   let s = wb.sheet("S").unwrap()
   let t = @view.table(wb, s, header={ first: 0, last: 1, }).unwrap()
-  assert_eq(t.columns.map(c => c.header), [
-    "期間/x", "期間/y", "期間/z", "No", "子", "(F)", "期間/x (G)",
+  assert_eq(t.columns.map(c => (c.header, c.leaf)), [
+    ("期間/x", "x"),
+    ("期間/y", "y"),
+    ("期間/z", "z"),
+    ("No", "No"),
+    ("子", "子"),
+    ("(F)", ""),
+    ("x", "x"),
+    ("期間/x (H)", "x"),
   ])
   // 3 段。縦の結合は 1 回だけ数える。
   let wb3 = book([
     (
       "S",
       [
-        ("A1", Text("a"), 0),
-        ("A2", Text("b"), 0),
+        ("A1", Text("a"), 0), // A1:C1
+        ("A2", Text("b"), 0), // A2:B2
         ("A3", Text("c"), 0),
-        ("B1", Text("d"), 0),
+        ("D1", Text("d"), 0), // D1:D3 の縦の結合は最下段の文字として 1 回
         ("A4", Number(1.0), 0),
       ],
     ),
   ])
-  merged(wb3, "S", ["B1:B3"])
+  merged(wb3, "S", ["A1:C1", "A2:B2", "D1:D3"])
   let t3 = @view.table(wb3, wb3.sheet("S").unwrap(), header={
     first: 0,
     last: 2,
   }).unwrap()
-  assert_eq(t3.columns.map(c => c.header), ["a/b/c", "d"])
+  assert_eq(t3.columns.map(c => c.header), ["a/b/c", "a/b", "a", "d"])
   assert_eq(t3.rows.map(r => r.row_index), [3])
 }
 
@@ -561,6 +570,11 @@ test "式の接頭辞を外す" {
     ("'it''s _xlfn.'!A1+_xlfn.DAYS(1,2)", "'it''s _xlfn.'!A1+DAYS(1,2)"),
     ("\"a\"\"_xlfn.\"&_xlfn.CONCAT(A1)", "\"a\"\"_xlfn.\"&CONCAT(A1)"),
     ("SUM(A1:A3)", "SUM(A1:A3)"),
+    ("_XLFN.DAYS(1,2)", "DAYS(1,2)"), // 大文字も外す
+    ("SUM(T[['#a]])+_xlfn.DAYS(1,2)", "SUM(T[['#a]])+DAYS(1,2)"), // 構造化参照の中の ' は逃がしの印
+    (
+      "T[[#This Row],[x]]&_xlfn.CONCAT(\"'\")", "T[[#This Row],[x]]&CONCAT(\"'\")",
+    ),
   ]
   for case in cases {
     let (f, want) = case
@@ -611,4 +625,223 @@ test "同じブックの差分は空" {
   assert_eq((d.added, d.removed, d.changed), ([], [], []))
   let p = @view.diff_positional(wb, wb)
   assert_eq((p.added_sheets, p.removed_sheets, p.cells), ([], [], []))
+}
+
+///|
+/// 2 段の見出し（1 行目は表のタイトルの注記、2 行目が見出し）と、下に別の表を持つシート。
+fn two_tables() -> @core.Workbook {
+  let wb = book([
+    (
+      "S",
+      [
+        ("A1", Text("（自動採番）"), 0), // 結合していない注記は親にしない
+        ("A2", Text("ID"), 0),
+        ("B2", Text("名前"), 0),
+        ("A3", Text("T1"), 0),
+        ("B3", Text("a"), 0),
+        ("B4", Text("工程"), 0), // キーが 1 行だけ空の行は残す
+        ("A5", Text("T2"), 0),
+        ("B5", Text("b"), 0),
+        ("B6", Text("x"), 0), // ここから 2 行キーが空なので、表はここで終わる
+        ("B7", Text("y"), 0),
+        ("A8", Text("休日"), 0), // 下の別の表
+        ("A9", Number(45292.0), 1),
+      ],
+    ),
+  ])
+  wb
+}
+
+///|
+test "キーを渡すと、キーの欄が 2 行続けて空になった所で表を終える" {
+  let wb = two_tables()
+  let s = wb.sheet("S").unwrap()
+  let h : @view.HeaderRows = { first: 0, last: 1, }
+  let t = @view.table(wb, s, header=h, key="ID").unwrap()
+  assert_eq(t.columns.map(c => c.header), ["ID", "名前"])
+  assert_eq(t.rows.map(r => r.row_index), [2, 3, 4])
+  assert_eq(t.end, Some(5))
+  // キーを渡さなければ終えない
+  let all = @view.table(wb, s, header=h).unwrap()
+  assert_eq((all.end, all.rows.length()), (None, 7))
+  // 差分も同じ所で終える
+  let d = @view.diff_keyed(wb, wb, "S", "ID", header=h).unwrap()
+  assert_eq(
+    (d.end_before, d.end_after, d.unkeyed_rows_before),
+    (Some(5), Some(5), [3]),
+  )
+}
+
+///|
+test "--key は見出しの全体か、一意な最下段の見出しで受ける" {
+  let wb = book([
+    (
+      "S",
+      [
+        ("A1", Text("予定"), 0), // A1:B1
+        ("A2", Text("開始"), 0),
+        ("B2", Text("終了"), 0),
+        ("C1", Text("実績"), 0), // C1:D1
+        ("C2", Text("開始"), 0),
+        ("D2", Text("ID"), 0),
+        ("A3", Number(1.0), 0),
+        ("D3", Text("T1"), 0),
+      ],
+    ),
+  ])
+  merged(wb, "S", ["A1:B1", "C1:D1"])
+  let s = wb.sheet("S").unwrap()
+  let h : @view.HeaderRows = { first: 0, last: 1, }
+  let cases : Array[(String, Result[String, @view.ViewError])] = [
+    ("実績/ID", Ok("実績/ID")),
+    ("ID", Ok("実績/ID")), // 最下段だけで一意
+    (
+      "開始",
+      Err(AmbiguousKey("開始", "", ["予定/開始", "実績/開始"])),
+    ),
+    ("無い", Err(KeyNotFound("無い", ""))),
+  ]
+  for c in cases {
+    let got = @view.table(wb, s, header=h, key=c.0).map(t => t.rows.length())
+    match (got, c.1) {
+      (Ok(n), Ok(_)) => assert_eq((c.0, n), (c.0, 1))
+      (Err(e), Err(w)) => assert_eq(e, w)
+      _ => fail("\{c.0}: got the other side of Ok/Err")
+    }
+  }
+}
+
+///|
+test "値として数えないセルと、範囲の始まり" {
+  let wb = book([
+    (
+      "S",
+      [
+        ("A1", Text("ID"), 0),
+        ("B1", Text("タスク"), 0), // B1:C1
+        ("A2", Text("T1"), 0),
+        ("C2", Text("画面"), 0),
+        ("A3", Text("T2"), 0),
+        ("A4", Text("T3"), 0),
+      ],
+    ),
+  ])
+  merged(wb, "S", ["B1:C1"])
+  let s = wb.sheet("S").unwrap()
+  // B2 は計算の結果の無い式。値として数えず、右の C2 から取る
+  s
+  .set(cref("B2"), {
+    value: Empty,
+    formula: Some(@core.Formula::normal("X()")),
+    style: 0,
+  })
+  .unwrap()
+  let t = @view.table(wb, s).unwrap()
+  assert_eq(t.rows[0].cells[1], ("タスク", FlatText("画面")))
+  assert_eq(t.rows[0].levels, [("タスク", 1)])
+  // 範囲の始まりが見出しより下なら、範囲より上の行は読まない
+  let r = @core.Range::parse("A3:C4").unwrap()
+  let t2 = @view.table(wb, s, header={ first: 0, last: 0, }, range=r).unwrap()
+  assert_eq(t2.rows.map(r => r.row_index), [2, 3])
+}
+
+///|
+test "キーが計算の結果の無い式なら、空と数えず表を続ける" {
+  let wb = book([
+    (
+      "S",
+      [
+        ("A1", Text("ID"), 0),
+        ("B1", Text("名前"), 0),
+        ("B2", Text("a"), 0),
+        ("B3", Text("b"), 0),
+        ("B4", Text("c"), 0),
+      ],
+    ),
+  ])
+  let s = wb.sheet("S").unwrap()
+  for a1 in ["A2", "A3", "A4"] {
+    s
+    .set(cref(a1), {
+      value: Empty,
+      formula: Some(@core.Formula::normal("ROW()")),
+      style: 0,
+    })
+    .unwrap()
+  }
+  let d = @view.diff_keyed(wb, wb, "S", "ID").unwrap()
+  assert_eq(d.end_before, None)
+  assert_eq(d.uncomputed_keys_before, [1, 2, 3])
+  assert_eq(d.unkeyed_rows_before, [1, 2, 3])
+}
+
+///|
+test "見出しの綴りを足しても重なれば番号を足す" {
+  let wb = book([
+    (
+      "S",
+      [
+        ("A1", Text("開始"), 0),
+        ("B1", Text("開始 (C)"), 0),
+        ("C1", Text("開始"), 0),
+        ("A2", Number(1.0), 0),
+      ],
+    ),
+  ])
+  let t = @view.table(wb, wb.sheet("S").unwrap()).unwrap()
+  assert_eq(t.columns.map(c => c.header), [
+    "開始", "開始 (C)", "開始 (C 2)",
+  ])
+}
+
+///|
+/// ID、数、数を 2 倍する式（計算の結果を持つ）の表。rows は (ID, 数)。
+fn priced(rows : Array[(String, Double)]) -> @core.Workbook {
+  let cells : Array[(String, @core.Value, Int32)] = [
+    ("A1", Text("ID"), 0),
+    ("B1", Text("数"), 0),
+    ("C1", Text("倍"), 0),
+  ]
+  for i, r in rows {
+    let n = (i + 2).to_string()
+    cells.push(("A" + n, Text(r.0), 0))
+    cells.push(("B" + n, Number(r.1), 0))
+    cells.push(("C" + n, Number(r.1 * 2.0), 0))
+  }
+  let wb = book([("S", cells)])
+  let s = wb.sheet("S").unwrap()
+  for i in 0..<rows.length() {
+    let at = cref("C" + (i + 2).to_string())
+    let c = s.get(at).unwrap()
+    s
+    .set(at, { ..c, formula: Some(@core.Formula::normal("B\{i + 2}*2")), })
+    .unwrap()
+  }
+  wb
+}
+
+///|
+test "行を挿入した版との差分は、挿入した行だけを added に出す" {
+  let a = priced([("T1", 1.0), ("T2", 2.0), ("T3", 3.0)])
+  // T2 の上に 1 行入れる。下の行の式は参照の行がずれる（B3*2 が B4*2 になる）
+  let b = priced([("T1", 1.0), ("T9", 9.0), ("T2", 2.0), ("T3", 3.0)])
+  let d = @view.diff_keyed(a, b, "S", "ID").unwrap()
+  assert_eq(d.added.map(r => (r.key, r.row_index)), [("T9", 2)])
+  assert_eq(d.removed.length(), 0)
+  assert_eq(d.changed.map(c => c.key), [])
+}
+
+///|
+test "キーがエラーの値の行は対応に使わず、error_keys に入れる" {
+  let a = priced([("T1", 1.0), ("T2", 2.0)])
+  let b = priced([("T1", 1.0), ("T2", 2.0)])
+  let s = b.sheet("S").unwrap()
+  for a1 in ["A2", "A3"] {
+    s.set(cref(a1), { value: Error(Value), formula: None, style: 0, }).unwrap()
+  }
+  let d = @view.diff_keyed(a, b, "S", "ID").unwrap()
+  assert_eq(d.error_keys_after, [1, 2])
+  assert_eq(d.unkeyed_rows_after, [1, 2])
+  assert_eq(d.duplicate_keys, [])
+  assert_eq(d.added.length(), 0)
 }

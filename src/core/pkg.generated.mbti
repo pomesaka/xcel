@@ -28,6 +28,8 @@ pub fn days_in_month(Int32, Int32) -> Int32
 
 pub fn end_of_month(Int32, Int32) -> Int32?
 
+pub fn fold_bands(Array[CfBar]) -> (Array[CfBar], Array[CfBand])
+
 pub fn general_number(Double) -> String
 
 pub fn is_leap_year(Int32) -> Bool
@@ -78,6 +80,17 @@ pub fn CellRef::parse(StringView) -> Self?
 pub fn CellRef::to_a1(Self) -> String
 
 #derive(Eq, @debug.Debug)
+pub(all) struct CfBand {
+  priority : Int32
+  fill : String
+  from_col : Int32
+  to_col : Int32
+  from_header : String?
+  to_header : String?
+  rows : Array[Int32]
+}
+
+#derive(Eq, @debug.Debug)
 pub(all) struct CfBar {
   row : Int32
   from : CellRef
@@ -85,6 +98,7 @@ pub(all) struct CfBar {
   from_header : String?
   to_header : String?
   fill : String
+  priority : Int32
 }
 
 pub(all) struct CfEvaluator {
@@ -110,6 +124,7 @@ pub(all) enum CfKind {
 pub(all) struct CfOutcome {
   format : DiffFormat
   matched : Array[Int32]
+  fill_priority : Int32?
   failures : Array[CfFailure]
 }
 

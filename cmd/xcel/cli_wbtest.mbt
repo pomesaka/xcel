@@ -133,12 +133,14 @@ test "read: セルの出力の形" {
     ),
     (
       "D7",
+      // 計算の結果の無い式は、計算した値で埋めて computed を付ける
       Some({
         "ref": "D7",
-        "value": null,
-        "type": "empty",
-        "text": "",
+        "value": 2469134,
+        "type": "number",
+        "text": "2469134",
         "formula": "C7*2",
+        "computed": true,
       }),
     ),
     (
@@ -157,9 +159,9 @@ test "read: セルの出力の形" {
   for c in cases {
     assert_eq(cell_of(read, c.0), c.1, msg=c.0)
   }
-  // 表示の形式の番号がどこにも無いセルは、text の代わりに text_error
+  // 表示の形式の番号がどこにも無いセルは、General の text と、理由の text_error
   guard cell_of(read, "E7") is Some(e7) else { fail("no E7") }
-  assert_true(field(e7, "text") is None)
+  assert_eq(field(e7, "text"), Some(Json::string("1")))
   assert_true(field(e7, "text_error") is Some(String(_)))
   assert_eq(field(read, "merged"), Some(["A6:C6"]))
 }
@@ -253,6 +255,13 @@ test "引数の誤りと読めないブックは UsageError か XlsxError" {
     ["read", "b", "--sheet", "A", "--sheet", "A"],
     ["resave", "in"],
     ["sheets", "b", "--sheet", "x"],
+    ["table", "b", "--header-rows", "+3"],
+    ["table", "b", "--header-rows", "0x3"],
+    ["table", "b", "--header-rows", "1_0"],
+    ["cf", "b", "--rule", "0"],
+    ["cf", "b", "--rule", "a"],
+    ["cf", "b", "--today", "2027-+2-22"],
+    ["read", "b", "--key", "ID"],
   ]
   for args in bad_args {
     let _ = parse_command(args) catch {
@@ -272,6 +281,10 @@ test "引数の誤りと読めないブックは UsageError か XlsxError" {
       @testbook.sample(),
     ),
     (["read", "b", "--range", "A1:"], @testbook.sample()),
+    (
+      ["table", "b", "--sheet", "タスク", "--key", "無い見出し"],
+      @testbook.sample(),
+    ),
     (["read", "b"], b"not a zip"),
   ]
   for c in exec_errors {
@@ -337,15 +350,34 @@ test "知らないフラグは値の有無に依らず unknown flag" {
   // 受け付ける指定
   assert_eq(
     parse_command(["table", "b", "--header-rows=1:3"]),
-    Table(path="b", sheet=None, header=Some({ first: 0, last: 2, }), range=None),
+    Table(
+      path="b",
+      sheet=None,
+      header=Some({ first: 0, last: 2, }),
+      range=None,
+      key=None,
+    ),
   )
   assert_eq(
     parse_command(["table", "b", "--header-rows", "2:2"]),
-    Table(path="b", sheet=None, header=Some({ first: 1, last: 1, }), range=None),
+    Table(
+      path="b",
+      sheet=None,
+      header=Some({ first: 1, last: 1, }),
+      range=None,
+      key=None,
+    ),
   )
   assert_eq(
     parse_command(["cf", "b", "--today", "2027-02-22"]),
-    Cf(path="b", sheet=None, range=None, header_row=None, today=Some(46440)),
+    Cf(
+      path="b",
+      sheet=None,
+      range=None,
+      header_row=None,
+      rule=None,
+      today=Some(46440),
+    ),
   )
 }
 
@@ -729,4 +761,100 @@ test "validations: 範囲、種類、選択肢" {
       },
     ],
   })
+}
+
+///|
+test "--help: コマンドの一覧と、コマンドごとの使い方" {
+  let cases : Array[(Array[String], Command)] = [
+    (["--help"], Help(None)),
+    (["-h"], Help(None)),
+    (["help"], Help(None)),
+    (["help", "cf"], Help(Some("cf"))),
+    (["cf", "--help"], Help(Some("cf"))),
+    (["cf", "b", "--rule", "3", "--help"], Help(Some("cf"))),
+  ]
+  for c in cases {
+    assert_eq(parse_command(c.0), c.1, msg=c.0.join(" "))
+  }
+  let all = execute(Help(None), _ => b"").stdout
+  for c in commands {
+    assert_true(all.contains(c.1), msg=c.0)
+  }
+  let one = execute(Help(Some("cf")), _ => b"").stdout
+  assert_true(one.has_prefix("xcel cf <book>"))
+  assert_true(!one.contains("xcel read"))
+  // 引数の誤りの文は、そのコマンドの使い方
+  let msg = try parse_command(["cf"]) catch {
+    e => error_json(e)
+  } noraise {
+    _ => "accepted"
+  }
+  assert_true(msg.contains("xcel cf <book>"))
+}
+
+///|
+test "cf: 棒に規則の priority を付け、--rule で絞る" {
+  let cf = (args : Array[String]) => {
+    @json.parse(
+      execute(parse_command(args), _ => @testbook.sample(), today=0).stdout,
+    )
+  }
+  let base = [
+    "cf", "b", "--sheet", "タスク", "--range", "H2:J4", "--today", "2027-02-22",
+  ]
+  let out = cf(base)
+  guard field(out, "bars") is Some(Array(bars)) else { fail("no bars") }
+  let rules = bars.map(b => field(b, "rule"))
+  assert_true(rules.iter().all(r => r is Some(Number(_, ..))))
+  guard rules[0] is Some(Number(p, ..)) else { fail("no rule") }
+  // 行 3 と行 4 は同じ並びだが、行 2 が違うので、規則は帯にならない
+  assert_eq(field(out, "bands"), Some([]))
+  assert_eq(field(out, "warnings"), Some([]))
+  let p = p.to_int().to_string()
+  guard field(cf(base + ["--rule", p]), "bars") is Some(Array(same)) else {
+    fail("no bars")
+  }
+  assert_eq(same.length(), bars.length())
+  assert_eq(field(cf(base + ["--rule", "99"]), "bars"), Some([]))
+}
+
+///|
+test "cf: テーマが読めなくても開き、warnings に出す" {
+  let parts = @testbook.sample_parts()
+  let j = parts.search_by(p => p.0 == "xl/_rels/workbook.xml.rels").unwrap()
+  let rels = parts[j].1.replace(
+    old="</Relationships>",
+    new="<Relationship Id=\"rId9\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/theme\" Target=\"theme/theme1.xml\"/></Relationships>",
+  )
+  let parts = @testbook.with_part(
+    parts,
+    "xl/_rels/workbook.xml.rels",
+    Some(rels),
+  )
+  // clrScheme の枠が足りないテーマ
+  let theme = "<?xml version=\"1.0\"?><a:theme xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\"><a:themeElements><a:clrScheme name=\"t\"></a:clrScheme></a:themeElements></a:theme>"
+  let parts = @testbook.with_part(parts, "xl/theme/theme1.xml", Some(theme))
+  let book = @testbook.build(parts)
+  let out = @json.parse(
+    execute(
+      parse_command(["cf", "b", "--range", "H2:J2", "--today", "2027-02-22"]),
+      _ => book,
+    ).stdout,
+  )
+  guard field(out, "warnings") is Some(Array([String(w)])) else {
+    fail("no warning")
+  }
+  assert_true(w.has_prefix("theme colors are not read"))
+  // RGB の塗りは出る
+  guard field(out, "bars") is Some(Array([_])) else { fail("no bar") }
+}
+
+///|
+test "table: --key で表の終わりを決め、子の名前でも受ける" {
+  let t = run_sample([
+    "table", "book.xlsx", "--sheet", "タスク", "--range", "A1:G4", "--key", "タスク",
+  ])
+  guard field(t, "rows") is Some(Array(rows)) else { fail("no rows") }
+  assert_eq(rows.length(), 3)
+  assert_eq(field(t, "end_row"), Some(Json::null()))
 }

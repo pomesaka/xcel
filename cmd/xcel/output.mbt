@@ -66,8 +66,10 @@ fn pick_sheet(book : @xlsx.Book, name : String?) -> Int32 raise UsageError {
 
 ///|
 /// `xcel read` の出力。範囲の中の、値か式を持つセルと、範囲に掛かる結合。
+/// filled は、計算の結果を持たない式を計算して埋めたセル（シートの位置, セル）。
 fn read_json(
   book : @xlsx.Book,
+  filled : Map[(Int32, @core.CellRef), Bool],
   sheet_name : String?,
   range : @core.Range?,
   with_empty_formulas : Bool,
@@ -83,16 +85,34 @@ fn read_json(
     if range is Some(r) && !r.contains(at) {
       continue
     }
-    let has_formula = cell.formula is Some(_) ||
-      book.shared_formula(index, at) is Some(_)
-    if cell.value is Empty && !has_formula {
-      continue
-    }
+    let shared = book.shared_formula(index, at)
+    let has_formula = cell.formula is Some(_) || shared is Some(_)
     // 式の結果が空の文字列のセルは、画面では空に見える。補助の列の式が並ぶと中身が埋もれるので、既定では出さない。
     if !with_empty_formulas && has_formula && cell.value is Text("") {
       continue
     }
-    cells.push(cell_json(book, index, sheet, at, cell))
+    let obj : Map[String, Json] = { "ref": Json::string(at.to_a1()) }
+    match @view.cell_view(wb, sheet, at) {
+      Some(v) => {
+        cell_fields(obj, v)
+        obj["type"] = Json::string(value_type(v.value))
+      }
+      // 値が無く、式もずらせなかった共有の式のセル。下で shared_from を付ける
+      None if shared is Some(_) => {
+        obj["value"] = Json::null()
+        obj["type"] = Json::string("empty")
+        obj["text"] = Json::string("")
+      }
+      None => continue
+    }
+    if cell.formula is None && shared is Some(sf) {
+      // 共有の式の基準でないセルで、式をずらせなかったもの。式の代わりに基準のセルを返す
+      obj["shared_from"] = Json::string(sf.anchor.to_a1())
+    }
+    if filled.contains((index, at)) {
+      obj["computed"] = Json::boolean(true)
+    }
+    cells.push(Json::object(obj))
   }
   let merged = sheet
     .merges()
@@ -111,48 +131,33 @@ fn read_json(
 }
 
 ///|
-fn cell_json(
-  book : @xlsx.Book,
-  index : Int32,
-  sheet : @core.Sheet,
-  at : @core.CellRef,
-  cell : @core.Cell,
-) -> Json {
-  let wb = book.workbook
-  let obj : Map[String, Json] = { "ref": Json::string(at.to_a1()) }
-  let (value, kind) = match cell.value {
-    Empty => (Json::null(), "empty")
-    Number(x) => (Json::number(x), "number")
-    Text(s) => (Json::string(s), "text")
-    Bool(b) => (Json::boolean(b), "bool")
-    Error(e) => (Json::string(e.to_excel()), "error")
+fn value_type(v : @core.Value) -> String {
+  match v {
+    Empty => "empty"
+    Number(_) => "number"
+    Text(_) => "text"
+    Bool(_) => "bool"
+    Error(_) => "error"
   }
-  obj["value"] = value
-  obj["type"] = Json::string(kind)
-  match wb.display(sheet, at) {
-    Ok(d) => obj["text"] = Json::string(d.text)
-    Err(Unsupported(m) | Invalid(m)) => obj["text_error"] = Json::string(m)
+}
+
+///|
+/// セルの見え方の欄（value、text、text_error、formula、array、date）。read と diff の before/after が共有する。
+fn cell_fields(obj : Map[String, Json], v : @view.CellView) -> Unit {
+  obj["value"] = value_json(v.value)
+  obj["text"] = Json::string(v.text)
+  if v.format_error is Some(e) {
+    obj["text_error"] = Json::string(e)
   }
-  if cell.value is Number(x) &&
-    wb.styles.num_fmt_of(cell.style) is Ok(nf) &&
-    nf.temporal() is Some(DateValue) &&
-    @core.serial_to_datetime(wb.to_1900_serial(x)) is Some(dt) {
-    obj["date"] = Json::string(dt.to_iso())
-  }
-  match cell.formula {
-    Some(f) => {
-      obj["formula"] = Json::string(@view.display_formula(f.text))
-      if f.kind is Array(r) {
-        obj["array"] = Json::string(r.to_a1())
-      }
+  if v.formula is Some(f) {
+    obj["formula"] = Json::string(f.text)
+    if f.kind is Array(r) {
+      obj["array"] = Json::string(r.to_a1())
     }
-    None =>
-      if book.shared_formula(index, at) is Some(sf) {
-        // 共有の式の基準でないセルで、式をずらせなかったもの。式の代わりに基準のセルを返す
-        obj["shared_from"] = Json::string(sf.anchor.to_a1())
-      }
   }
-  Json::object(obj)
+  if v.date is Some(d) {
+    obj["date"] = Json::string(d)
+  }
 }
 
 ///|
@@ -167,9 +172,20 @@ fn sheet_of(book : @xlsx.Book, name : String?) -> @core.Sheet raise UsageError {
 
 ///|
 fn view_error(e : @view.ViewError) -> UsageError {
+  let in_book = (side : String) => {
+    if side == "" {
+      ""
+    } else {
+      " in book " + side
+    }
+  }
   match e {
-    SheetNotFound(n) => UsageError("no sheet named \{n}")
-    KeyNotFound(k, side) => UsageError("no header \{k} in book \{side}")
+    SheetNotFound(n, side) => UsageError("no sheet named \{n}\{in_book(side)}")
+    KeyNotFound(k, side) => UsageError("no header \{k}\{in_book(side)}")
+    AmbiguousKey(k, side, hits) =>
+      UsageError(
+        "--key \{k} matches several headers\{in_book(side)}: \{hits.join(", ")}",
+      )
     NoHeaderRow => UsageError("no header row: the range has no cell")
     BadHeaderRows(h) =>
       UsageError("bad header rows \{h.first + 1}:\{h.last + 1}")
@@ -198,25 +214,11 @@ fn flat_json(f : @view.FlatValue) -> Json {
 }
 
 ///|
-/// 差分の before と after。value、text（読めない表示の形式なら text_error も）、式、日付。
+/// 差分の before と after。片方に無ければ null。
 fn cell_view_json(v : @view.CellView?) -> Json {
   guard v is Some(v) else { return Json::null() }
-  let obj : Map[String, Json] = {
-    "value": value_json(v.value),
-    "text": Json::string(v.text),
-  }
-  if v.format_error is Some(e) {
-    obj["text_error"] = Json::string(e)
-  }
-  if v.formula is Some(f) {
-    obj["formula"] = Json::string(f.text)
-    if f.kind is Array(r) {
-      obj["array"] = Json::string(r.to_a1())
-    }
-  }
-  if v.date is Some(d) {
-    obj["date"] = Json::string(d)
-  }
+  let obj : Map[String, Json] = Map([])
+  cell_fields(obj, v)
   Json::object(obj)
 }
 
@@ -240,13 +242,15 @@ fn row_number(row : Int32) -> Json {
 ///|
 /// `xcel table` の出力。
 fn table_json(
-  book : @xlsx.Book,
+  opened : (@xlsx.Book, Map[(Int32, @core.CellRef), Bool]),
   sheet_name : String?,
   header : @view.HeaderRows?,
   range : @core.Range?,
+  key : String?,
 ) -> Json raise UsageError {
+  let book = opened.0
   let sheet = sheet_of(book, sheet_name)
-  let t = match @view.table(book.workbook, sheet, header?, range?) {
+  let t = match @view.table(book.workbook, sheet, header?, range?, key?) {
     Ok(t) => t
     Err(e) => raise view_error(e)
   }
@@ -275,6 +279,15 @@ fn table_json(
     "header_rows": [row_number(t.header.first), row_number(t.header.last)],
     "columns": Json::array(columns),
     "rows": Json::array(rows),
+    "end_row": opt_row(t.end),
+  }
+}
+
+///|
+fn opt_row(row : Int32?) -> Json {
+  match row {
+    Some(r) => row_number(r)
+    None => Json::null()
   }
 }
 
@@ -293,19 +306,26 @@ fn cf_json(
   sheet_name : String?,
   range : @core.Range?,
   header_row : Int32?,
+  rule : Int32?,
   today : Int32,
 ) -> Json raise UsageError {
   let sheet = sheet_of(book, sheet_name)
   let wb = book.workbook
+  // 見出しの値も計算し直した値で読むので、先に計算する。
+  let calc = recalculated(book, today)
   let area = match range {
     Some(r) => Some(r)
     None => sheet.used_range()
   }
+  let warnings = book.warnings().map(w => Json::string(w))
   guard area is Some(area) else {
     return {
       "sheet": Json::string(sheet.name()),
+      "header_row": Json::null(),
+      "bands": Json::array([]),
       "bars": Json::array([]),
       "failures": Json::array([]),
+      "warnings": Json::array(warnings),
     }
   }
   // 見出しの行を省けば、範囲の列で、シートの上から最初に値のある行。ガントの棒の範囲だけを
@@ -324,7 +344,6 @@ fn cf_json(
       None => None
     }
   }
-  let calc = recalculated(book, today)
   let report = @core.cf_bars(
     sheet,
     wb.styles,
@@ -333,13 +352,18 @@ fn cf_json(
     wb.styles.colors(),
     header,
   )
+  let picked = match rule {
+    Some(p) => report.bars.filter(b => b.priority == p)
+    None => report.bars
+  }
+  let (bars, bands) = @core.fold_bands(picked)
   let opt = (s : String?) => {
     match s {
       Some(s) => Json::string(s)
       None => Json::null()
     }
   }
-  let bars = report.bars.map(b => {
+  let bars = bars.map(b => {
     Json::object({
       "row": row_number(b.row),
       "from": Json::string(b.from.to_a1()),
@@ -347,23 +371,36 @@ fn cf_json(
       "from_header": opt(b.from_header),
       "to_header": opt(b.to_header),
       "fill": Json::string(b.fill),
+      "rule": Json::number(b.priority.to_double()),
+    })
+  })
+  let bands = bands.map(b => {
+    Json::object({
+      "rule": Json::number(b.priority.to_double()),
+      "from_col": Json::string(@core.col_to_letters(b.from_col)),
+      "to_col": Json::string(@core.col_to_letters(b.to_col)),
+      "from_header": opt(b.from_header),
+      "to_header": opt(b.to_header),
+      "fill": Json::string(b.fill),
+      "first_row": row_number(b.rows[0]),
+      "last_row": row_number(b.rows[b.rows.length() - 1]),
+      "row_count": Json::number(b.rows.length().to_double()),
     })
   })
   let failures = report.failures.map(f => {
     Json::object({
-      "priority": Json::number(f.0.to_double()),
+      "rule": Json::number(f.0.to_double()),
       "ref": Json::string(f.1.to_a1()),
       "reason": Json::string(f.2),
     })
   })
   {
     "sheet": Json::string(sheet.name()),
-    "header_row": match header_row {
-      Some(r) => row_number(r)
-      None => Json::null()
-    },
+    "header_row": opt_row(header_row),
+    "bands": Json::array(bands),
     "bars": Json::array(bars),
     "failures": Json::array(failures),
+    "warnings": Json::array(warnings),
   }
 }
 
@@ -462,12 +499,14 @@ fn validations_json(
 ///|
 /// `xcel diff --key` の出力。
 fn diff_keyed_json(
-  a : @xlsx.Book,
-  b : @xlsx.Book,
+  opened_a : (@xlsx.Book, Map[(Int32, @core.CellRef), Bool]),
+  opened_b : (@xlsx.Book, Map[(Int32, @core.CellRef), Bool]),
   sheet_name : String?,
   key : String,
   header : @view.HeaderRows?,
 ) -> Json raise UsageError {
+  let a = opened_a.0
+  let b = opened_b.0
   // シートを省けば a の最初のシート。b では同じ名前のシートを比べる。
   let name = sheet_of(a, sheet_name).name()
   let d = match @view.diff_keyed(a.workbook, b.workbook, name, key, header?) {
@@ -522,6 +561,13 @@ fn diff_keyed_json(
     "unkeyed_rows_before": rows(d.unkeyed_rows_before),
     "unkeyed_rows_after": rows(d.unkeyed_rows_after),
     "duplicate_keys": strings(d.duplicate_keys),
+    "end_row_before": opt_row(d.end_before),
+    "end_row_after": opt_row(d.end_after),
+    "uncomputed_keys_before": rows(d.uncomputed_keys_before),
+    "uncomputed_keys_after": rows(d.uncomputed_keys_after),
+    "error_keys_before": rows(d.error_keys_before),
+    "error_keys_after": rows(d.error_keys_after),
+    "warnings": Json::array(uncomputed_warnings(d)),
   }
 }
 
@@ -542,4 +588,24 @@ fn diff_positional_json(a : @xlsx.Book, b : @xlsx.Book) -> Json {
     "removed_sheets": Json::array(d.removed_sheets.map(x => Json::string(x))),
     "cells": Json::array(cells),
   }
+}
+
+///|
+/// キーの欄が計算できない式かエラーの値の行があれば、本当に足した行と消した行と見分けるために警告する。
+/// その行は unkeyed_rows に入り、added と removed に出ない。
+fn uncomputed_warnings(d : @view.KeyedDiff) -> Array[Json] {
+  let out = []
+  let check = (side : String, uncomputed : Array[Int32], errors : Array[Int32]) => {
+    let n = uncomputed.length() + errors.length()
+    if n > 0 {
+      out.push(
+        Json::string(
+          "book \{side}: the key is not usable in \{n} rows (\{uncomputed.length()} formulas without a value, \{errors.length()} error values); they are in unkeyed_rows, not in added or removed",
+        ),
+      )
+    }
+  }
+  check("a", d.uncomputed_keys_before, d.error_keys_before)
+  check("b", d.uncomputed_keys_after, d.error_keys_after)
+  out
 }

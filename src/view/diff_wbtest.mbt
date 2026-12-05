@@ -1,0 +1,46 @@
+///|
+test "式は相対の位置に直して比べる" {
+  // (説明, 前の式, 前のセル, 後の式, 後のセル, 同じと見るか)
+  let cases : Array[(String, String, String, String, String, Bool)] = [
+    ("行がずれただけ", "B3*2", "C3", "B4*2", "C4", true),
+    (
+      "範囲も同じくずれる", "SUM(A1:B3)+C3", "D3", "SUM(A2:B4)+C4", "D4",
+      true,
+    ),
+    ("列がずれただけ", "B3*2", "C3", "C3*2", "D3", true),
+    ("絶対の行は動かない", "$B$1*B3", "C3", "$B$1*B4", "C4", true),
+    (
+      "絶対の行が変われば違う", "$B$1*B3", "C3", "$B$2*B4", "C4", false,
+    ),
+    ("参照先が変われば違う", "B3*2", "C3", "B3*2", "C4", false),
+    (
+      "文字列の中は参照と見ない", "\"B3\"&B3", "C3", "\"B4\"&B4", "C4",
+      false,
+    ),
+    (
+      "関数の名前の数字は参照と見ない", "LOG10(B3)", "C3", "LOG10(B4)",
+      "C4", true,
+    ),
+    (
+      "シート名付きの参照", "'S x'!B3+S2!B3", "C3", "'S x'!B4+S2!B4", "C4",
+      true,
+    ),
+  ]
+  let cell = (f : String, a1 : String) => {
+    let fc : FieldCell = {
+      view: {
+        value: Number(1.0),
+        text: "1",
+        format_error: None,
+        formula: Some(@core.Formula::normal(f)),
+        date: None,
+      },
+      level: 0,
+      at: @core.CellRef::parse(a1).unwrap(),
+    }
+    Some(fc)
+  }
+  for c in cases {
+    assert_eq(field_changed(cell(c.1, c.2), cell(c.3, c.4)), !c.5, msg=c.0)
+  }
+}

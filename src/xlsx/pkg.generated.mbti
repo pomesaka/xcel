@@ -22,6 +22,7 @@ pub struct Book {
 pub fn Book::open(BytesView) -> Self raise XlsxError
 pub fn Book::save(Self) -> Bytes raise XlsxError
 pub fn Book::shared_formula(Self, Int32, @core.CellRef) -> SharedFormula?
+pub fn Book::warnings(Self) -> Array[String]
 
 #derive(Eq, @debug.Debug)
 pub(all) struct SharedFormula {

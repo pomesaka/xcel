@@ -30,7 +30,7 @@ pub fn header_value(@core.Workbook, @core.Sheet, @core.CellRef) -> String?
 
 pub fn sheet_grid(@core.Workbook, @core.Sheet, @core.ColorContext) -> @json.Json
 
-pub fn table(@core.Workbook, @core.Sheet, header? : HeaderRows, range? : @core.Range) -> Result[Table, ViewError]
+pub fn table(@core.Workbook, @core.Sheet, header? : HeaderRows, range? : @core.Range, key? : String) -> Result[Table, ViewError]
 
 // Errors
 
@@ -66,6 +66,7 @@ pub(all) struct Column {
   from_col : Int32
   to_col : Int32
   header : String
+  leaf : String
 }
 pub fn Column::spans(Self) -> Bool
 
@@ -82,6 +83,7 @@ pub(all) struct ColumnChange {
 pub(all) struct FieldCell {
   view : CellView
   level : Int32
+  at : @core.CellRef
 }
 
 #derive(Eq, @debug.Debug)
@@ -110,6 +112,12 @@ pub(all) struct KeyedDiff {
   unkeyed_rows_before : Array[Int32]
   unkeyed_rows_after : Array[Int32]
   duplicate_keys : Array[String]
+  end_before : Int32?
+  end_after : Int32?
+  uncomputed_keys_before : Array[Int32]
+  uncomputed_keys_after : Array[Int32]
+  error_keys_before : Array[Int32]
+  error_keys_after : Array[Int32]
 }
 
 #derive(Eq, @debug.Debug)
@@ -132,6 +140,7 @@ pub(all) struct Table {
   header : HeaderRows
   columns : Array[Column]
   rows : Array[TableRow]
+  end : Int32?
 }
 
 #derive(Eq, @debug.Debug)
@@ -143,8 +152,9 @@ pub(all) struct TableRow {
 
 #derive(Eq, @debug.Debug)
 pub(all) enum ViewError {
-  SheetNotFound(String)
+  SheetNotFound(String, String)
   KeyNotFound(String, String)
+  AmbiguousKey(String, String, Array[String])
   NoHeaderRow
   BadHeaderRows(HeaderRows)
 }

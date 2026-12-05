@@ -11,6 +11,115 @@ fn cell_changed(a : CellView?, b : CellView?) -> Bool {
 }
 
 ///|
+/// キーで対応させた 2 つのセルが違うか。行や列の挿入で位置がずれただけの式（`B3*2` が `B4*2` になる）は、
+/// 同じ式と見る。式は、それぞれのセルからの相対の位置に直して比べる。
+fn field_changed(a : FieldCell?, b : FieldCell?) -> Bool {
+  match (a, b) {
+    (Some(x), Some(y)) =>
+      match (x.view.formula, y.view.formula) {
+        (Some(fx), Some(fy)) =>
+          x.view.value != y.view.value ||
+          x.view.text != y.view.text ||
+          fx.kind != fy.kind ||
+          relative_formula(fx.text, x.at) != relative_formula(fy.text, y.at)
+        _ => cell_changed(Some(x.view), Some(y.view))
+      }
+    _ => cell_changed(a.map(c => c.view), b.map(c => c.view))
+  }
+}
+
+///|
+/// 式の中のセルの参照を、at からの相対の形（`R[1]C[-2]`、`$` の付いた側は `R5`、`C3` の絶対の番号）に直す。
+/// 文字列の定数、引用したシート名、構造化参照の中は変えない。行だけの参照（`3:5`）と列だけの参照（`A:C`）は
+/// そのまま残す。
+/// FIXME: 配列の式の kind が持つ範囲（Array(r)）はずれを直さないので、挿入の下の配列の式は changed に出る
+fn relative_formula(text : String, at : @core.CellRef) -> String {
+  let chars = text.to_array()
+  let n = chars.length()
+  let is_upper = (c : Char) => (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z')
+  let is_digit = (c : Char) => c >= '0' && c <= '9'
+  let is_word = (c : Char) => is_upper(c) || is_digit(c) || c == '_' || c == '.'
+  let buf = StringBuilder(capacity=n)
+  let mut quote : Char? = None
+  let mut depth = 0
+  let mut i = 0
+  while i < n {
+    let c = chars[i]
+    if quote is Some(q) {
+      if c == q {
+        quote = None
+      }
+    } else if depth > 0 {
+      if c == '[' {
+        depth += 1
+      } else if c == ']' {
+        depth -= 1
+      }
+    } else if c == '"' || c == '\'' {
+      quote = Some(c)
+    } else if c == '[' {
+      depth = 1
+    } else if (c == '$' || is_upper(c)) && (i == 0 || !is_word(chars[i - 1])) {
+      // $?英字{1,3}$?数字+ で、後ろに語の文字、`(`、`!`（シート名）が続かないものを参照と見る
+      let mut j = i
+      let col_abs = chars[j] == '$'
+      if col_abs {
+        j += 1
+      }
+      let letters_from = j
+      while j < n && j - letters_from < 4 && is_upper(chars[j]) {
+        j += 1
+      }
+      let letters = String::from_array(chars[letters_from:j])
+      let row_abs = j < n && chars[j] == '$'
+      if row_abs {
+        j += 1
+      }
+      let digits_from = j
+      while j < n && is_digit(chars[j]) {
+        j += 1
+      }
+      let digits = String::from_array(chars[digits_from:j])
+      if letters.length() >= 1 &&
+        letters.length() <= 3 &&
+        digits.length() >= 1 &&
+        !(j < n && (is_word(chars[j]) || chars[j] == '(' || chars[j] == '!')) &&
+        @core.CellRef::parse(letters.to_upper() + digits) is Some(r) {
+        buf.write_string(
+          if row_abs {
+            "R\{r.row + 1}"
+          } else {
+            "R[\{r.row - at.row}]"
+          },
+        )
+        buf.write_string(
+          if col_abs {
+            "C\{r.col + 1}"
+          } else {
+            "C[\{r.col - at.col}]"
+          },
+        )
+        i = j
+        continue
+      }
+      // 参照でなければ、語の終わりまでそのまま写す（`LOG10(` の 10 などを読み直さない）
+      let mut k = i
+      while k < n && (is_word(chars[k]) || chars[k] == '$') {
+        k += 1
+      }
+      for m in i..<k {
+        buf.write_char(chars[m])
+      }
+      i = k
+      continue
+    }
+    buf.write_char(c)
+    i += 1
+  }
+  buf.to_string()
+}
+
+///|
 /// 変わった欄。複数の列にまたがる欄では、値を取った列の位置（level）も比べる。
 #derive(Eq, Debug)
 pub(all) struct ColumnChange {
@@ -58,6 +167,15 @@ pub(all) struct KeyedDiff {
   unkeyed_rows_after : Array[Int32]
   /// 同じブックの中で 2 回以上出たキー。出た順に対応させているので、行が入れ替わると違う行どうしを比べうる。
   duplicate_keys : Array[String]
+  /// キーの欄が続けて空になり、表を終えた行（table の end と同じ）。
+  end_before : Int32?
+  end_after : Int32?
+  /// unkeyed_rows のうち、キーの欄が計算の結果を持たない式の行。本当にキーの無い行と見分けるため。
+  uncomputed_keys_before : Array[Int32]
+  uncomputed_keys_after : Array[Int32]
+  /// unkeyed_rows のうち、キーの欄がエラーの値（#VALUE! など）の行。
+  error_keys_before : Array[Int32]
+  error_keys_after : Array[Int32]
 }
 
 ///|
@@ -68,6 +186,9 @@ priv struct KeyedSide {
   /// キーの初出の順。
   order : Array[String]
   unkeyed : Array[Int32]
+  end : Int32?
+  uncomputed : Array[Int32]
+  error_keys : Array[Int32]
 }
 
 ///|
@@ -79,30 +200,29 @@ fn keyed_side(
   side : String,
 ) -> Result[KeyedSide, ViewError] {
   guard wb.sheet(sheet_name) is Some(sheet) else {
-    return Err(SheetNotFound(sheet_name))
+    return Err(SheetNotFound(sheet_name, side))
   }
-  let g = match grid(wb, sheet, header, None) {
+  let g = match grid(wb, sheet, header, None, Some((key, side))) {
     Ok(g) => g
     Err(e) => return Err(e)
   }
-  let mut key_i = -1
-  for i, c in g.columns {
-    if c.header == key {
-      key_i = i
-      break
-    }
-  }
-  if key_i < 0 {
-    return Err(KeyNotFound(key, side))
+  guard g.key is Some(key_i) else {
+    abort("grid は key を渡すと位置を返す")
   }
   let by_key : Map[String, Array[(Int32, Array[FieldCell?])]] = Map([])
   let order = []
   let unkeyed = []
+  let error_keys = []
   for r in g.rows {
     let (row, cells) = r
+    // エラーの値（#VALUE! など）は、行ごとに違う値でないので、行の対応に使わない
     let k = match cells[key_i] {
       Some(fc) =>
         match fc.view.flat() {
+          Some(FlatError(_)) => {
+            error_keys.push(row)
+            ""
+          }
           Some(f) => f.key_text()
           None => ""
         }
@@ -120,7 +240,15 @@ fn keyed_side(
       }
     }
   }
-  Ok({ columns: g.columns, by_key, order, unkeyed, })
+  Ok({
+    columns: g.columns,
+    by_key,
+    order,
+    unkeyed,
+    end: g.end,
+    uncomputed: g.uncomputed_keys,
+    error_keys,
+  })
 }
 
 ///|
@@ -130,17 +258,8 @@ fn KeyedSide::keyed_row(
   row_index : Int32,
   cells : Array[FieldCell?],
 ) -> KeyedRow {
-  let out = []
-  let levels = []
-  for i, c in cells {
-    guard c is Some(fc) else { continue }
-    let col = self.columns[i]
-    out.push((col.header, fc.view))
-    if col.spans() {
-      levels.push((col.header, fc.level))
-    }
-  }
-  { key, row_index, cells: out, levels, }
+  let (values, levels) = field_values(self.columns, cells)
+  { key, row_index, cells: values, levels, }
 }
 
 ///|
@@ -216,7 +335,8 @@ pub fn diff_keyed(
             let after_level = level_of(sb.columns[j], cells_b[j])
             let before = cells_a[i].map(fc => fc.view)
             let after = cells_b[j].map(fc => fc.view)
-            if cell_changed(before, after) || before_level != after_level {
+            if field_changed(cells_a[i], cells_b[j]) ||
+              before_level != after_level {
               cols.push({ header: h, before, after, before_level, after_level, })
             }
           }
@@ -259,6 +379,12 @@ pub fn diff_keyed(
     unkeyed_rows_before: sa.unkeyed,
     unkeyed_rows_after: sb.unkeyed,
     duplicate_keys,
+    end_before: sa.end,
+    end_after: sb.end,
+    uncomputed_keys_before: sa.uncomputed,
+    uncomputed_keys_after: sb.uncomputed,
+    error_keys_before: sa.error_keys,
+    error_keys_after: sb.error_keys,
   })
 }
 

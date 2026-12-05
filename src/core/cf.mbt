@@ -39,6 +39,8 @@ pub(all) struct CfOutcome {
   format : DiffFormat
   /// 当たった規則の priority（小さい順）。
   matched : Array[Int32]
+  /// format.fill を決めた規則の priority。塗りが無ければ None。
+  fill_priority : Int32?
   /// 評価できなかった規則。
   failures : Array[CfFailure]
 }
@@ -193,6 +195,7 @@ pub fn CfPlan::evaluate(
   ev : CfEvaluator,
 ) -> CfOutcome {
   let mut format = empty_diff()
+  let mut fill_priority = None
   let matched = []
   let failures = []
   let cell_value = match sheet.get(at) {
@@ -231,7 +234,12 @@ pub fn CfPlan::evaluate(
         match rule.dxf {
           Some(i) =>
             match dxfs.get(i) {
-              Some(d) => format = merge_diff(format, d)
+              Some(d) => {
+                if format.fill is None && d.fill is Some(_) {
+                  fill_priority = Some(rule.priority)
+                }
+                format = merge_diff(format, d)
+              }
               None =>
                 failures.push({
                   priority: rule.priority,
@@ -246,7 +254,7 @@ pub fn CfPlan::evaluate(
       }
     }
   }
-  { format, matched, failures, }
+  { format, matched, fill_priority, failures, }
 }
 
 ///|
@@ -302,6 +310,8 @@ pub(all) struct CfBar {
   to_header : String?
   /// #RRGGBB。
   fill : String
+  /// 塗りを決めた規則の priority。
+  priority : Int32
 }
 
 ///|
@@ -332,16 +342,17 @@ pub fn cf_bars(
     return { bars, failures, }
   }
   for row in range.start.row..<=range.end.row {
-    // 続いている棒の (始まりの列, 塗り)。
-    let mut open : (Int32, String)? = None
-    let close = fn(start : Int32, end : Int32, fill : String) {
+    // 続いている棒の (始まりの列, (塗り, priority))。
+    let mut open : (Int32, (String, Int32))? = None
+    let close = fn(start : Int32, end : Int32, paint : (String, Int32)) {
       bars.push({
         row,
         from: { row, col: start, },
         to: { row, col: end, },
         from_header: header(start),
         to_header: header(end),
-        fill,
+        fill: paint.0,
+        priority: paint.1,
       })
     }
     for col in range.start.col..<=range.end.col {
@@ -353,8 +364,8 @@ pub fn cf_bars(
           failures.push((f.priority, at, f.reason))
         }
       }
-      let fill = match out.format.fill {
-        Some(Solid(c)) => c.to_hex(colors)
+      let fill = match (out.format.fill, out.fill_priority) {
+        (Some(Solid(c)), Some(p)) => c.to_hex(colors).map(hex => (hex, p))
         _ => None
       }
       match (open, fill) {
@@ -376,4 +387,74 @@ pub fn cf_bars(
     }
   }
   { bars, failures, }
+}
+
+///|
+/// 全行で同じ列に出る規則の塗り（ガントの土日や祝日の列）を、行ごとの棒でなく 1 つの帯にまとめたもの。
+#derive(Eq, Debug)
+pub(all) struct CfBand {
+  priority : Int32
+  fill : String
+  from_col : Int32
+  to_col : Int32
+  from_header : String?
+  to_header : String?
+  /// 帯の出る行（0 から数える、小さい順）。
+  rows : Array[Int32]
+}
+
+///|
+/// 棒を、規則ごとに帯と残りの棒に分ける。ある規則の棒が 2 行以上に出て、その全部の行で同じ列の並び
+/// （始まり、終わり、塗り）なら、その規則の棒を帯にする。1 行でも並びが違えば、その規則は棒のまま返す。
+/// 棒の順は変えない。
+pub fn fold_bands(bars : Array[CfBar]) -> (Array[CfBar], Array[CfBand]) {
+  // priority ごとに、行ごとの並び。
+  let by_rule : Map[Int32, Map[Int32, Array[CfBar]]] = Map([])
+  let order = []
+  for b in bars {
+    let rows = match by_rule.get(b.priority) {
+      Some(m) => m
+      None => {
+        let m = Map([])
+        by_rule.set(b.priority, m)
+        order.push(b.priority)
+        m
+      }
+    }
+    match rows.get(b.row) {
+      Some(list) => list.push(b)
+      None => rows.set(b.row, [b])
+    }
+  }
+  let folded : Map[Int32, Bool] = Map([])
+  let bands = []
+  for p in order {
+    let rows = by_rule.get(p).unwrap()
+    if rows.length() < 2 {
+      continue
+    }
+    let shape = (list : Array[CfBar]) => {
+      list.map(b => (b.from.col, b.to.col, b.fill))
+    }
+    let lists = rows.values().collect()
+    let first = shape(lists[0])
+    if !lists.iter().all(l => shape(l) == first) {
+      continue
+    }
+    folded.set(p, true)
+    let row_numbers = rows.keys().collect()
+    row_numbers.sort()
+    for b in lists[0] {
+      bands.push({
+        priority: p,
+        fill: b.fill,
+        from_col: b.from.col,
+        to_col: b.to.col,
+        from_header: b.from_header,
+        to_header: b.to_header,
+        rows: row_numbers,
+      })
+    }
+  }
+  (bars.filter(b => !folded.contains(b.priority)), bands)
 }

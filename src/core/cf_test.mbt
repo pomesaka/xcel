@@ -330,6 +330,57 @@ test "塗りを行ごとの棒にまとめる" {
   assert_eq(report.failures, [
     (3, cref("H1"), "未対応の規則の種類 iconSet"),
   ])
+  // 棒は塗りを決めた規則を持つ。行 1 と行 3 で同じ並びなので、規則ごとに帯にまとまる
+  assert_eq(report.bars.map(b => b.priority), [1, 2, 1, 2])
+  let (rest, bands) = @core.fold_bands(report.bars)
+  assert_eq(rest, [])
+  assert_eq(
+    bands.map(b => (b.priority, b.from_col, b.to_col, b.fill, b.rows)),
+    [(1, 1, 3, "#FF0000", [0, 2]), (2, 4, 5, "#00FF00", [0, 2])],
+  )
+}
+
+///|
+test "帯にまとめるのは、2 行以上の全部で同じ並びの規則だけ" {
+  let bar = (row : Int32, from : Int32, to : Int32, priority : Int32) => {
+    let b : @core.CfBar = {
+      row,
+      from: { row, col: from, },
+      to: { row, col: to, },
+      from_header: None,
+      to_header: None,
+      fill: "#CCCCCC",
+      priority,
+    }
+    b
+  }
+  let cases : Array[(String, Array[@core.CfBar], Array[Int32], Array[Int32])] = [
+    // (説明, 棒, 帯になった規則, 棒のまま残った棒の行)
+    ("1 行だけの規則は棒のまま", [bar(0, 1, 2, 1)], [], [0]),
+    (
+      "行で並びが違えば棒のまま",
+      [bar(0, 1, 2, 1), bar(1, 1, 3, 1)],
+      [],
+      [0, 1],
+    ),
+    (
+      "同じ並びの規則だけを帯にし、ほかの規則の棒は残す",
+      [bar(0, 1, 2, 1), bar(0, 5, 6, 2), bar(1, 1, 2, 1), bar(1, 7, 7, 2)],
+      [1],
+      [0, 1],
+    ),
+    (
+      "1 行に 2 本の棒の規則も、全行で同じなら帯",
+      [bar(0, 1, 1, 1), bar(0, 3, 3, 1), bar(4, 1, 1, 1), bar(4, 3, 3, 1)],
+      [1, 1],
+      [],
+    ),
+  ]
+  for c in cases {
+    let (rest, bands) = @core.fold_bands(c.1)
+    assert_eq(bands.map(b => b.priority), c.2, msg=c.0)
+    assert_eq(rest.map(b => b.row), c.3, msg=c.0)
+  }
 }
 
 ///|

@@ -2,6 +2,8 @@
 /// 引数を解釈したコマンド。行の番号は Excel の 1 から数える綴りを、ここで 0 からの番号に直して持つ。
 #derive(Eq, Debug)
 enum Command {
+  /// `--help`。コマンドの名前を渡せば、そのコマンドの使い方。
+  Help(String?)
   Sheets(path~ : String)
   Read(
     path~ : String,
@@ -14,12 +16,14 @@ enum Command {
     sheet~ : String?,
     header~ : @view.HeaderRows?,
     range~ : @core.Range?,
+    key~ : String?,
   )
   Cf(
     path~ : String,
     sheet~ : String?,
     range~ : @core.Range?,
     header_row~ : Int32?,
+    rule~ : Int32?,
     today~ : Int32?,
   )
   Validations(path~ : String, sheet~ : String?, today~ : Int32?)
@@ -39,6 +43,7 @@ enum Command {
 /// コマンドが読むブックのパス。
 fn Command::inputs(self : Command) -> Array[String] {
   match self {
+    Help(_) => []
     Sheets(path~)
     | Read(path~, ..)
     | Table(path~, ..)
@@ -51,9 +56,14 @@ fn Command::inputs(self : Command) -> Array[String] {
 }
 
 ///|
-/// 式を評価するコマンドが、--today を省いたか。省いたら、呼ぶ側が手元の日付を渡す。
+/// 呼ぶ側が手元の今日の日付を渡す要があるか。式を評価するコマンド（cf、validations）で --today を省いたときと、
+/// 値を読むコマンドが計算の結果の無い式を計算して埋めるときに使う。
 fn Command::needs_today(self : Command) -> Bool {
-  self is (Cf(today=None, ..) | Validations(today=None, ..))
+  match self {
+    Help(_) | Sheets(..) | Resave(..) => false
+    Cf(today~, ..) | Validations(today~, ..) => today is None
+    Read(..) | Table(..) | DiffKeyed(..) | DiffPositional(..) | Dump(..) => true
+  }
 }
 
 ///|
@@ -80,7 +90,71 @@ fn error_json(e : Error) -> String {
 }
 
 ///|
-let usage : String = "usage: xcel <sheets|read|table|cf|validations|diff|dump|resave> …  (see docs/agent-guide.md)"
+/// コマンドの一覧。(名前, 使い方, 1 行の説明)。--help と、引数の誤りの文が使う。
+let commands : Array[(String, String, String)] = [
+  (
+    "sheets", "xcel sheets <book>", "シートの一覧（名前、使っている範囲、種類、見え方、固定）",
+  ),
+  (
+    "read", "xcel read <book> [--sheet S] [--range A1:Z99] [--with-empty-formulas]",
+    "セルの値、表示の文字、式、結合",
+  ),
+  (
+    "table", "xcel table <book> [--sheet S] [--header-rows N|N:M] [--range A1:Z99] [--key 見出し]",
+    "見出し付きの表として読む",
+  ),
+  (
+    "cf", "xcel cf <book> [--sheet S] [--range A1:Z99] [--header-row N] [--rule P] [--today yyyy-mm-dd]",
+    "条件付き書式の塗り（ガントの棒と、全行に同じく出る帯）",
+  ),
+  (
+    "validations", "xcel validations <book> [--sheet S] [--today yyyy-mm-dd]", "入力規則と選択肢",
+  ),
+  (
+    "diff", "xcel diff <a> <b> [--key 見出し [--sheet S] [--header-rows N|N:M]]",
+    "2 つの版の差分。--key でキーの欄の値で行を対応させる",
+  ),
+  (
+    "dump", "xcel dump <book>", "ブック全体を 1 セル 1 行のテキストにする",
+  ),
+  (
+    "resave", "xcel resave <in> <out>", "読んで何も変えずに書く（往復の確かめ）",
+  ),
+]
+
+///|
+/// コマンドの使い方の 1 行。
+fn usage_of(name : String) -> String {
+  match commands.search_by(c => c.0 == name) {
+    Some(i) => "usage: " + commands[i].1
+    None => usage
+  }
+}
+
+///|
+let usage : String = "usage: xcel <sheets|read|table|cf|validations|diff|dump|resave> …  (xcel --help)"
+
+///|
+/// --help の文。
+fn help_text(name : String?) -> String {
+  let lines = []
+  match name.bind(n => commands.search_by(c => c.0 == n)) {
+    Some(i) => {
+      lines.push(commands[i].1)
+      lines.push("  " + commands[i].2)
+    }
+    None => {
+      lines.push(
+        "xcel: Excel 互換の表計算の CLI。出力は JSON（dump はテキスト）。詳しくは docs/agent-guide.md",
+      )
+      for c in commands {
+        lines.push("  " + c.1)
+        lines.push("      " + c.2)
+      }
+    }
+  }
+  lines.join("\n")
+}
 
 ///|
 /// 解釈したフラグ。値を取るフラグと、値を取らないフラグ（スイッチ）。
@@ -101,24 +175,27 @@ fn Flags::has(self : Flags, name : String) -> Bool {
 
 ///|
 /// 引数（コマンドの名前から）を解釈する。余った引数、知らないフラグ、値の無いフラグ、
-/// 同じフラグの重複、矛盾する指定は断る。
+/// 同じフラグの重複、矛盾する指定は断る。`--help` は、ほかの引数に依らず使い方を返す。
 fn parse_command(args : Array[String]) -> Command raise UsageError {
+  match args {
+    ["--help" | "-h" | "help"] => return Help(None)
+    ["help", name] => return Help(Some(name))
+    [name, .. rest] if rest.contains("--help") => return Help(Some(name))
+    _ => ()
+  }
   guard args is [name, .. rest] else { raise UsageError(usage) }
+  let bad = () => UsageError(usage_of(name))
   match name {
     "sheets" => {
       let (pos, _) = parse_flags(rest, [])
-      guard pos is [path] else { raise UsageError("usage: xcel sheets <book>") }
+      guard pos is [path] else { raise bad() }
       Sheets(path~)
     }
     "read" => {
       let (pos, flags) = parse_flags(rest, ["sheet", "range"], switches=[
         "with-empty-formulas",
       ])
-      guard pos is [path] else {
-        raise UsageError(
-          "usage: xcel read <book> [--sheet S] [--range A1:Z99] [--with-empty-formulas]",
-        )
-      }
+      guard pos is [path] else { raise bad() }
       Read(
         path~,
         sheet=flags.get("sheet"),
@@ -127,43 +204,35 @@ fn parse_command(args : Array[String]) -> Command raise UsageError {
       )
     }
     "table" => {
-      let (pos, flags) = parse_flags(rest, ["sheet", "header-rows", "range"])
-      guard pos is [path] else {
-        raise UsageError(
-          "usage: xcel table <book> [--sheet S] [--header-rows N|N:M] [--range A1:Z99]",
-        )
-      }
+      let (pos, flags) = parse_flags(rest, [
+        "sheet", "header-rows", "range", "key",
+      ])
+      guard pos is [path] else { raise bad() }
       Table(
         path~,
         sheet=flags.get("sheet"),
         header=parse_header_rows(flags.get("header-rows")),
         range=parse_range(flags.get("range")),
+        key=flags.get("key"),
       )
     }
     "cf" => {
       let (pos, flags) = parse_flags(rest, [
-        "sheet", "range", "header-row", "today",
+        "sheet", "range", "header-row", "rule", "today",
       ])
-      guard pos is [path] else {
-        raise UsageError(
-          "usage: xcel cf <book> [--sheet S] [--range A1:Z99] [--header-row N] [--today yyyy-mm-dd]",
-        )
-      }
+      guard pos is [path] else { raise bad() }
       Cf(
         path~,
         sheet=flags.get("sheet"),
         range=parse_range(flags.get("range")),
         header_row=flags.get("header-row").map(s => parse_row("header-row", s)),
+        rule=flags.get("rule").map(s => parse_count("rule", s)),
         today=flags.get("today").map(parse_today),
       )
     }
     "validations" => {
       let (pos, flags) = parse_flags(rest, ["sheet", "today"])
-      guard pos is [path] else {
-        raise UsageError(
-          "usage: xcel validations <book> [--sheet S] [--today yyyy-mm-dd]",
-        )
-      }
+      guard pos is [path] else { raise bad() }
       Validations(
         path~,
         sheet=flags.get("sheet"),
@@ -172,11 +241,7 @@ fn parse_command(args : Array[String]) -> Command raise UsageError {
     }
     "diff" => {
       let (pos, flags) = parse_flags(rest, ["sheet", "key", "header-rows"])
-      guard pos is [a, b] else {
-        raise UsageError(
-          "usage: xcel diff <a> <b> [--sheet S --key 見出し [--header-rows N|N:M]]",
-        )
-      }
+      guard pos is [a, b] else { raise bad() }
       match flags.get("key") {
         Some(key) =>
           DiffKeyed(
@@ -197,14 +262,12 @@ fn parse_command(args : Array[String]) -> Command raise UsageError {
     }
     "dump" => {
       let (pos, _) = parse_flags(rest, [])
-      guard pos is [path] else { raise UsageError("usage: xcel dump <book>") }
+      guard pos is [path] else { raise bad() }
       Dump(path~)
     }
     "resave" => {
       let (pos, _) = parse_flags(rest, [])
-      guard pos is [input, output] else {
-        raise UsageError("usage: xcel resave <in> <out>")
-      }
+      guard pos is [input, output] else { raise bad() }
       Resave(input~, output~)
     }
     _ => raise UsageError(usage)
@@ -279,8 +342,10 @@ fn parse_range(s : String?) -> @core.Range? raise UsageError {
 ///|
 /// Excel の 1 から数える行の番号を、0 からの番号にする。
 fn parse_row(flag : String, s : StringView) -> Int32 raise UsageError {
-  let n = Some(@string.parse_int(s)) catch { _ => None }
-  guard n is Some(n) && n >= 1 && n <= @core.MAX_ROWS else {
+  let n = parse_count(flag, s) catch {
+    _ => raise UsageError("bad --\{flag} \{s}: a row number from 1")
+  }
+  guard n <= @core.MAX_ROWS else {
     raise UsageError("bad --\{flag} \{s}: a row number from 1")
   }
   n - 1
@@ -314,7 +379,8 @@ fn parse_today(s : String) -> Int32 raise UsageError {
     raise bad
   }
   let num = fn(v : StringView) raise UsageError {
-    @string.parse_int(v) catch {
+    guard v.iter().all(c => c >= '0' && c <= '9') else { raise bad }
+    @string.parse_int(v, radix=10) catch {
       _ => raise bad
     }
   }
@@ -328,32 +394,64 @@ fn parse_today(s : String) -> Int32 raise UsageError {
 }
 
 ///|
+/// 10 進の数字だけの 1 以上の数。`0x3` や `+3` を受けないよう、標準ライブラリの基数の推し量りを使わない。
+fn parse_count(flag : String, s : StringView) -> Int32 raise UsageError {
+  let bad = UsageError("bad --\{flag} \{s}: a number from 1")
+  guard s.length() > 0 &&
+    s.length() <= 9 &&
+    s.iter().all(c => c >= '0' && c <= '9') else {
+    raise bad
+  }
+  let n = @string.parse_int(s, radix=10) catch { _ => raise bad }
+  guard n >= 1 else { raise bad }
+  n
+}
+
+///|
 /// コマンドを実行する。read はパスからブックのバイト列を引く関数、today は TODAY() のシリアル値
-/// （--today を省いたコマンドに使う）。ファイルの読み書きはしない。
+/// （--today を省いたコマンドと、計算の結果の無い式を埋めるときに使う）。ファイルの読み書きはしない。
 fn execute(
   command : Command,
   read : (String) -> Bytes raise,
   today~ : Int32 = 0,
 ) -> Output raise {
   let open_book = (path : String) => @xlsx.Book::open(read(path))
+  // 値を読むコマンドは、計算の結果を持たない式を計算した値で埋めてから読む。
+  let open_filled = (path : String) => {
+    let bytes = read(path)
+    let book = @xlsx.Book::open(bytes)
+    let filled = fill_uncached(book, bytes, today)
+    (book, filled)
+  }
   let json = (j : Json) => { stdout: j.stringify(), file: None, }
   match command {
+    Help(name) => { stdout: help_text(name), file: None, }
     Sheets(path~) => json(sheets_json(open_book(path)))
-    Read(path~, sheet~, range~, with_empty_formulas~) =>
-      json(read_json(open_book(path), sheet, range, with_empty_formulas))
-    Table(path~, sheet~, header~, range~) =>
-      json(table_json(open_book(path), sheet, header, range))
-    Cf(path~, sheet~, range~, header_row~, today=t) =>
+    Read(path~, sheet~, range~, with_empty_formulas~) => {
+      let (book, filled) = open_filled(path)
+      json(read_json(book, filled, sheet, range, with_empty_formulas))
+    }
+    Table(path~, sheet~, header~, range~, key~) =>
+      json(table_json(open_filled(path), sheet, header, range, key))
+    Cf(path~, sheet~, range~, header_row~, rule~, today=t) =>
       json(
-        cf_json(open_book(path), sheet, range, header_row, t.unwrap_or(today)),
+        cf_json(
+          open_book(path),
+          sheet,
+          range,
+          header_row,
+          rule,
+          t.unwrap_or(today),
+        ),
       )
     Validations(path~, sheet~, today=t) =>
       json(validations_json(open_book(path), sheet, t.unwrap_or(today)))
     DiffKeyed(a~, b~, sheet~, key~, header~) =>
-      json(diff_keyed_json(open_book(a), open_book(b), sheet, key, header))
+      json(diff_keyed_json(open_filled(a), open_filled(b), sheet, key, header))
     DiffPositional(a~, b~) =>
-      json(diff_positional_json(open_book(a), open_book(b)))
-    Dump(path~) => { stdout: @view.dump(open_book(path).workbook), file: None, }
+      json(diff_positional_json(open_filled(a).0, open_filled(b).0))
+    Dump(path~) =>
+      { stdout: @view.dump(open_filled(path).0.workbook), file: None, }
     Resave(input~, output~) => {
       let bytes = read(input)
       let out = @xlsx.Book::open(bytes).save()
@@ -367,4 +465,43 @@ fn execute(
       }
     }
   }
+}
+
+///|
+/// 計算の結果を持たない式のセル（ほかの道具で書いたファイルで起きる）を、src/calc で計算した値で埋める。
+/// 計算の結果を持つセルは、ファイルの値のまま残す（Excel の値を xcel の計算で上書きしない）。
+/// 同じバイト列をもう 1 度開いた写しを計算し、埋めるセルだけ値を写す。埋めたセルを返す。
+/// FIXME: today は 1900 年基準のシリアル値。1904 年基準のブックの TODAY() は 1462 日ずれる
+fn fill_uncached(
+  book : @xlsx.Book,
+  bytes : Bytes,
+  today : Int32,
+) -> Map[(Int32, @core.CellRef), Bool] raise {
+  let filled : Map[(Int32, @core.CellRef), Bool] = Map([])
+  let missing = []
+  for i, sheet in book.workbook.sheets() {
+    for p in sheet.cells() {
+      if p.1 is { formula: Some(_), value: Empty, .. } {
+        missing.push((i, p.0))
+      }
+    }
+  }
+  if missing.is_empty() {
+    return filled
+  }
+  let copy = @xlsx.Book::open(bytes)
+  @calc.Calc::new(copy.workbook, today~).recalc_all() |> ignore
+  for m in missing {
+    let (i, at) = m
+    guard book.workbook.sheet_at(i) is Some(sheet) &&
+      copy.workbook.sheet_at(i) is Some(src) &&
+      src.get(at) is Some(computed) &&
+      !(computed.value is Empty) &&
+      sheet.get(at) is Some(cell) else {
+      continue
+    }
+    sheet.set(at, { ..cell, value: computed.value, }) |> ignore
+    filled.set((i, at), true)
+  }
+  filled
 }

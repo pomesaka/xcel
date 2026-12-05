@@ -99,11 +99,12 @@ pub fn FlatValue::key_text(self : FlatValue) -> String {
 let hidden_prefixes : Array[String] = ["_xlfn.", "_xlws.", "_xlpm."]
 
 ///|
-/// 式を Excel の画面と同じ綴りにする。`_xlfn.` `_xlws.` `_xlpm.` の接頭辞を外す。
-/// 文字列の定数 `"…"` と、引用したシート名 `'…'` の中は変えない。
-/// 見せるためだけの綴りで、ファイルに書き戻す式は元の文字のまま持つ。
+/// 式を Excel の画面に近い綴りにする。`_xlfn.` `_xlws.` `_xlpm.` の接頭辞を外す（大文字と小文字を区別しない）。
+/// 文字列の定数 `"…"`、引用したシート名 `'…'`、構造化参照の `[…]` の中は変えない。構造化参照の中の `'` は
+/// 次の文字を逃がす印で、引用の始まりではない。`_xlfn.SINGLE(x)` と `_xlfn.ANCHORARRAY(x)` は、Excel の画面の
+/// `@x` と `x#` に直さず、接頭辞だけを外す。見せるためだけの綴りで、ファイルに書き戻す式は元の文字のまま持つ。
 pub fn display_formula(text : String) -> String {
-  guard text.contains("_xl") else { return text }
+  guard text.to_lower().contains("_xl") else { return text }
   let chars = text.to_array()
   let prefixes = hidden_prefixes.map(p => p.to_array())
   let starts_at = fn(i : Int32, p : Array[Char]) -> Bool {
@@ -111,7 +112,7 @@ pub fn display_formula(text : String) -> String {
       return false
     }
     for k, c in p {
-      if chars[i + k] != c {
+      if chars[i + k].to_string().to_lower() != c.to_string() {
         return false
       }
     }
@@ -119,19 +120,35 @@ pub fn display_formula(text : String) -> String {
   }
   let buf = StringBuilder(capacity=text.length())
   let mut quote : Char? = None
+  let mut depth = 0
   let mut i = 0
   while i < chars.length() {
     let c = chars[i]
-    match quote {
+    if quote is Some(q) {
       // 閉じの引用符。2 つ続けば引用符そのもので、次の周回でまた開く。
-      Some(q) => if c == q { quote = None }
-      None =>
-        if c == '"' || c == '\'' {
-          quote = Some(c)
-        } else if prefixes.search_by(p => starts_at(i, p)) is Some(k) {
-          i += prefixes[k].length()
-          continue
-        }
+      if c == q {
+        quote = None
+      }
+    } else if depth > 0 {
+      if c == '\'' && i + 1 < chars.length() {
+        // 構造化参照の中の逃がしの印と、逃がした文字をそのまま写す
+        buf.write_char(c)
+        i += 1
+        buf.write_char(chars[i])
+        i += 1
+        continue
+      } else if c == '[' {
+        depth += 1
+      } else if c == ']' {
+        depth -= 1
+      }
+    } else if c == '"' || c == '\'' {
+      quote = Some(c)
+    } else if c == '[' {
+      depth = 1
+    } else if prefixes.search_by(p => starts_at(i, p)) is Some(k) {
+      i += prefixes[k].length()
+      continue
     }
     buf.write_char(c)
     i += 1

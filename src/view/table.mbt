@@ -2,9 +2,12 @@
 /// 人の見方で読むときに、指定が合わないエラー。
 #derive(Eq, Debug)
 pub(all) enum ViewError {
-  SheetNotFound(String)
-  /// 見出しの行に、キーに指定した見出しが無い。(見出し, どちらのブックか "a" か "b")
+  /// (シート名, どちらのブックか。比べないときは "")
+  SheetNotFound(String, String)
+  /// 見出しの行に、キーに指定した見出しが無い。(見出し, どちらのブックか "a" か "b"。比べないときは "")
   KeyNotFound(String, String)
+  /// キーに指定した文字が、複数の欄の最下段の見出しに当たる。(キー, どちらのブックか, 当たった見出し)
+  AmbiguousKey(String, String, Array[String])
   /// 見出しの行を決められない（範囲にセルが無い）。
   NoHeaderRow
   /// 見出しの段の指定が逆か、負の行。
@@ -27,8 +30,10 @@ pub(all) struct Column {
   /// 0 から数えた列の番号。1 列の欄は from_col == to_col。
   from_col : Int32
   to_col : Int32
-  /// キーにする見出しの文字。段が 2 つ以上なら、上の段から "/" でつないだ文字。
+  /// キーにする見出しの文字。上の段に、横に結合して列をまたぐ見出しがあれば、それを親として "/" でつなぐ。
   header : String
+  /// 最下段の見出しの文字（親を付けない）。最下段が空なら ""。
+  leaf : String
 }
 
 ///|
@@ -42,6 +47,8 @@ pub fn Column::spans(self : Column) -> Bool {
 pub(all) struct FieldCell {
   view : CellView
   level : Int32
+  /// 値を取ったセルの位置。差分で、式をこのセルからの相対の位置に直して比べるのに使う。
+  at : @core.CellRef
 }
 
 ///|
@@ -61,6 +68,8 @@ pub(all) struct Table {
   header : HeaderRows
   columns : Array[Column]
   rows : Array[TableRow]
+  /// キーの欄が続けて空になり、表を終えた行（0 から数える。この行から下は読まない）。終えなければ None。
+  end : Int32?
 }
 
 ///|
@@ -70,30 +79,36 @@ priv struct Grid {
   columns : Array[Column]
   /// (行の番号, 欄ごとのセル（columns と同じ位置。空のセルは None）)。すべて空の行は入れない。
   rows : Array[(Int32, Array[FieldCell?])]
+  /// キーの欄の位置。キーを渡さなければ None。
+  key : Int32?
+  end : Int32?
+  /// キーの欄が、計算の結果を持たない式の行。
+  uncomputed_keys : Array[Int32]
 }
 
 ///|
-/// 表で値の無いものとして扱うセル。式の結果が空の文字列のセルは、画面では空に見え、
-/// 補助の列の式が並ぶと中身が埋もれるので、表とキーの差分では空のセルと同じにする。
-fn table_cell(
+/// 表で値として数えるセル。値の無いセル、式の結果の無いセル（保存された計算の結果が無い式）、
+/// 空の文字列のセルは数えない。空の文字列は画面では空に見え、補助の列の式が並ぶと中身が埋もれるため。
+/// 表の行、欄の値、見出しの行の探し方、キーの空の判定は、どれもこの関数を通す。
+fn value_cell(
   wb : @core.Workbook,
   sheet : @core.Sheet,
   at : @core.CellRef,
 ) -> CellView? {
   match cell_view(wb, sheet, at) {
-    Some({ value: Text(""), .. }) => None
+    Some({ value: Empty | Text(""), .. }) => None
     other => other
   }
 }
 
 ///|
-/// 見出しの 1 つの段の文字。結合の中のセルは結合の左上のセルの文字、日付は `yyyy-mm-dd`。
+/// 見出しの 1 つの段の文字。日付は `yyyy-mm-dd`。
 fn header_text(
   wb : @core.Workbook,
   sheet : @core.Sheet,
   src : @core.CellRef,
 ) -> String {
-  match cell_view(wb, sheet, src) {
+  match value_cell(wb, sheet, src) {
     Some(v) =>
       match v.flat() {
         Some(FlatDate(d)) => d
@@ -104,7 +119,7 @@ fn header_text(
 }
 
 ///|
-/// 範囲の中で、最初に値のあるセル（空の文字列は数えない）を持つ行。見出しの行を省いたときに使う。
+/// 範囲の中で、最初に値のあるセルを持つ行。見出しの行を省いたときに使う。
 pub fn first_row_with_value(
   wb : @core.Workbook,
   sheet : @core.Sheet,
@@ -112,7 +127,7 @@ pub fn first_row_with_value(
 ) -> Int32? {
   for row in area.start.row..<=area.end.row {
     for col in area.start.col..<=area.end.col {
-      if table_cell(wb, sheet, { row, col, }) is Some(_) {
+      if value_cell(wb, sheet, { row, col, }) is Some(_) {
         return Some(row)
       }
     }
@@ -141,9 +156,11 @@ pub fn header_value(
 ///|
 /// 欄と見出しの文字を決める。
 /// - 見出しの最下段のセルを含む結合が横に 2 列以上あれば、その列を 1 つの欄にする。欄は limit_col の列で切る
-/// - 見出しの文字は、上の段から順に各段の文字を "/" でつなぐ。縦に結合して同じ結合が続く段は 1 回だけ数え、空の段は飛ばす
+/// - 最下段の文字（縦に結合していれば結合の左上の文字）を leaf にする
+/// - 上の段のセルは、横に結合して 2 列以上をまたぐときだけ親として前に "/" でつなぐ。結合していない文字や、
+///   1 列だけの縦の結合は、上にあっても親にしない（表のタイトルや注記が名前に混ざらないように）
 /// - 見出しが空の欄は、最初の列の綴りを括弧に入れたもの（`(F)`）
-/// - 同じ見出しが 2 回目以降に出たら、最初の列の綴りを足す（`開始 (G)`）。1 つめはそのまま
+/// - ほかの欄と同じ見出しになれば、最初の列の綴りを足す（`開始 (G)`）。それでも重なれば番号も足す
 fn header_columns(
   wb : @core.Workbook,
   sheet : @core.Sheet,
@@ -152,12 +169,13 @@ fn header_columns(
   to_col : Int32,
   limit_col : Int32,
 ) -> Array[Column] {
-  let seen : Map[String, Bool] = Map([])
+  let taken : Map[String, Bool] = Map([])
   let out = []
   let mut col = from_col
   while col <= to_col {
-    let last_cell : @core.CellRef = { row: header.last, col, }
-    let end = match sheet.merge_at(last_cell) {
+    let bottom : @core.CellRef = { row: header.last, col, }
+    let bottom_merge = sheet.merge_at(bottom)
+    let end = match bottom_merge {
       Some(m) if m.end.col > col =>
         if m.end.col < limit_col {
           m.end.col
@@ -167,36 +185,74 @@ fn header_columns(
       _ => col
     }
     let parts = []
-    let mut prev : @core.CellRef? = None
-    for row in header.first..<=header.last {
-      let at : @core.CellRef = { row, col, }
-      let src = match sheet.merge_at(at) {
+    for row in header.first..<header.last {
+      match sheet.merge_at({ row, col, }) {
+        // 最下段まで続く結合は、最下段の文字として 1 回だけ数える
+        Some(m) if m.end.col > m.start.col && m.end.row < header.last => {
+          let t = header_text(wb, sheet, m.start)
+          if t != "" && parts.last() != Some(t) {
+            parts.push(t)
+          }
+        }
+        _ => ()
+      }
+    }
+    let leaf = header_text(
+      wb,
+      sheet,
+      match bottom_merge {
         Some(m) => m.start
-        None => at
-      }
-      if prev == Some(src) {
-        continue
-      }
-      prev = Some(src)
-      let t = header_text(wb, sheet, src)
-      if t != "" {
-        parts.push(t)
-      }
+        None => bottom
+      },
+    )
+    if leaf != "" {
+      parts.push(leaf)
     }
-    let base = parts.join("/")
     let letters = @core.col_to_letters(col)
-    let text = if base == "" {
+    let base = if parts.is_empty() {
       "(" + letters + ")"
-    } else if seen.contains(base) {
-      base + " (" + letters + ")"
     } else {
-      base
+      parts.join("/")
     }
-    seen.set(base, true)
-    out.push({ from_col: col, to_col: end, header: text, })
+    let mut name = base
+    if taken.contains(name) {
+      name = base + " (" + letters + ")"
+    }
+    let mut n = 2
+    while taken.contains(name) {
+      name = base + " (" + letters + " " + n.to_string() + ")"
+      n += 1
+    }
+    taken.set(name, true)
+    out.push({ from_col: col, to_col: end, header: name, leaf, })
     col = end + 1
   }
   out
+}
+
+///|
+/// キーの欄の位置。見出しの全体が同じ欄を先に探し、無ければ最下段の見出し（leaf）が同じ欄が 1 つだけなら、それを使う。
+fn key_index(
+  columns : Array[Column],
+  key : String,
+  side : String,
+) -> Result[Int32, ViewError] {
+  for i, c in columns {
+    if c.header == key {
+      return Ok(i)
+    }
+  }
+  let hits = []
+  for i, c in columns {
+    if c.leaf == key {
+      hits.push(i)
+    }
+  }
+  match hits {
+    [i] => Ok(i)
+    [] => Err(KeyNotFound(key, side))
+    _ => Err(AmbiguousKey(key, side, hits.map(i => columns[i].header)))
+  }
 }
 
 ///|
@@ -208,12 +264,47 @@ fn field_cell(
   c : Column,
 ) -> FieldCell? {
   for col in c.from_col..<=c.to_col {
-    if table_cell(wb, sheet, { row, col, }) is Some(view) {
-      return Some({ view, level: col - c.from_col, })
+    if value_cell(wb, sheet, { row, col, }) is Some(view) {
+      return Some({ view, level: col - c.from_col, at: { row, col, }, })
     }
   }
   None
 }
+
+///|
+/// 欄の列に、計算の結果を持たない式のセル（保存されたファイルに値が無い式）があるか。
+/// その欄の値は空でなく「分からない」ので、キーが空とは数えない。
+fn uncomputed(sheet : @core.Sheet, row : Int32, c : Column) -> Bool {
+  for col in c.from_col..<=c.to_col {
+    if sheet.get({ row, col, }) is Some({ formula: Some(_), value: Empty, .. }) {
+      return true
+    }
+  }
+  false
+}
+
+///|
+/// 欄ごとのセルを、(見出し, セル) の並びと、複数の列にまたがる欄の level の並びにする。表とキーの差分が共有する。
+fn field_values(
+  columns : Array[Column],
+  cells : Array[FieldCell?],
+) -> (Array[(String, CellView)], Array[(String, Int32)]) {
+  let values = []
+  let levels = []
+  for i, c in cells {
+    guard c is Some(fc) else { continue }
+    let col = columns[i]
+    values.push((col.header, fc.view))
+    if col.spans() {
+      levels.push((col.header, fc.level))
+    }
+  }
+  (values, levels)
+}
+
+///|
+/// キーの欄が、この行数だけ続けて空になったら表の終わりとする。1 行だけ空の行（工程の見出しの行など）は表に残す。
+let key_empty_run_to_end : Int32 = 2
 
 ///|
 fn grid(
@@ -221,6 +312,7 @@ fn grid(
   sheet : @core.Sheet,
   header : HeaderRows?,
   range : @core.Range?,
+  key : (String, String)?,
 ) -> Result[Grid, ViewError] {
   let area = match range {
     Some(r) => r
@@ -258,44 +350,89 @@ fn grid(
     area.end.col,
     limit_col,
   )
+  let key_i = match key {
+    None => None
+    Some((k, side)) =>
+      match key_index(columns, k, side) {
+        Ok(i) => Some(i)
+        Err(e) => return Err(e)
+      }
+  }
   let rows = []
-  for row in (header.last + 1)..<=area.end.row {
+  // キーの欄が空の行が続いている間、表に入れるかを決めずに置いておく。
+  let pending = []
+  let mut end = None
+  let first_row = if area.start.row > header.last {
+    area.start.row
+  } else {
+    header.last + 1
+  }
+  for row in first_row..<=area.end.row {
     let cells = columns.map(c => field_cell(wb, sheet, row, c))
+    match key_i {
+      Some(k) if cells[k] is None && !uncomputed(sheet, row, columns[k]) => {
+        pending.push((row, cells))
+        if pending.length() >= key_empty_run_to_end {
+          end = Some(pending[0].0)
+          pending.clear()
+          break
+        }
+        continue
+      }
+      _ => ()
+    }
+    for p in pending {
+      if p.1.iter().any(c => c is Some(_)) {
+        rows.push(p)
+      }
+    }
+    pending.clear()
     if cells.iter().any(c => c is Some(_)) {
       rows.push((row, cells))
     }
   }
-  Ok({ header, columns, rows, })
+  for p in pending {
+    if p.1.iter().any(c => c is Some(_)) {
+      rows.push(p)
+    }
+  }
+  let uncomputed_keys = match key_i {
+    Some(k) =>
+      rows
+      .filter(r => r.1[k] is None && uncomputed(sheet, r.0, columns[k]))
+      .map(r => r.0)
+    None => []
+  }
+  Ok({ header, columns, rows, key: key_i, end, uncomputed_keys, })
 }
 
 ///|
 /// シートを見出し付きの表として読む。header（0 から数える）を省くと、範囲の中で最初に
-/// 空でないセルがある行を 1 段の見出しにする。range を省くと、シートのセルを含む最小の範囲。
+/// 値のあるセルがある行を 1 段の見出しにする。range を省くと、シートのセルを含む最小の範囲。
+/// key（見出しの全体か、一意な最下段の見出し）を渡すと、キーの欄が 2 行続けて空になった所で表を終える。
 /// すべて空の行は返さない。縦に結合したセルは、左上のセルだけが値を持つ。
-/// 空のセルと、式の結果が空の文字列のセルは入れない。
+/// 値として数えないセル（value_cell）は入れない。
 pub fn table(
   wb : @core.Workbook,
   sheet : @core.Sheet,
   header? : HeaderRows,
   range? : @core.Range,
+  key? : String,
 ) -> Result[Table, ViewError] {
-  let g = match grid(wb, sheet, header, range) {
+  let g = match grid(wb, sheet, header, range, key.map(k => (k, ""))) {
     Ok(g) => g
     Err(e) => return Err(e)
   }
   let rows = g.rows.map(r => {
     let (row_index, cells) = r
+    let (values, levels) = field_values(g.columns, cells)
     let flat = []
-    let levels = []
-    for i, c in cells {
-      guard c is Some(fc) && fc.view.flat() is Some(f) else { continue }
-      let col = g.columns[i]
-      flat.push((col.header, f))
-      if col.spans() {
-        levels.push((col.header, fc.level))
+    for v in values {
+      if v.1.flat() is Some(f) {
+        flat.push((v.0, f))
       }
     }
     { row_index, cells: flat, levels, }
   })
-  Ok({ header: g.header, columns: g.columns, rows, })
+  Ok({ header: g.header, columns: g.columns, rows, end: g.end, })
 }

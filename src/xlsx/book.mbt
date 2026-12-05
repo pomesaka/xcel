@@ -7,6 +7,8 @@ pub struct Book {
   /// シートの位置ごとの共有の式の組。workbook のシートの順と対応する。
   /// FIXME: シートを足すか消すと位置がずれる。書き戻しを作るときに、シートとの対応を1か所に寄せる
   priv shared : Array[SharedFormulas]
+  /// 開くのは止めないが、読めなかった部品（テーマの色など）。使う側（cf の塗り）が結果に添える。
+  priv warnings : Array[String]
 }
 
 ///|
@@ -32,14 +34,21 @@ pub fn Book::open(bytes : BytesView) -> Book raise XlsxError {
   let wb = @core.Workbook::new()
   let rels = read_rels(archive, workbook_part)
   let rel_of = (kind : StringView) => rels.filter(r => rel_kind(r) == kind)
+  let warnings = []
   if rel_of("styles") is [r, ..] {
-    read_styles(archive, r.target, wb.styles)
+    read_styles(archive, r.target, wb.styles, warnings)
   }
   if rel_of("theme") is [r, ..] {
-    wb.styles.set_colors({
-      ..wb.styles.colors(),
-      theme: read_theme_colors(archive, r.target),
-    })
+    // テーマの色は塗りを #RRGGBB にするときだけ使うので、読めなくても開くのは止めない。
+    // 表は空のままにし、テーマの色は None（塗りが無い）になる。
+    try read_theme_colors(archive, r.target) catch {
+      e =>
+        warnings.push(
+          "theme colors are not read, so theme fills are missing: \{e}",
+        )
+    } noraise {
+      theme => wb.styles.set_colors({ ..wb.styles.colors(), theme, })
+    }
   }
   let strings = match rel_of("sharedStrings") {
     [r, ..] => read_shared_strings(archive, r.target)
@@ -105,7 +114,7 @@ pub fn Book::open(bytes : BytesView) -> Book raise XlsxError {
       )
     }
   }
-  { workbook: wb, archive, shared, }
+  { workbook: wb, archive, shared, warnings, }
 }
 
 ///|
@@ -152,6 +161,12 @@ pub fn Book::shared_formula(
     Some(si) => s.groups.get(si)
     None => None
   }
+}
+
+///|
+/// 開くときに読めなかった部品の知らせ。
+pub fn Book::warnings(self : Book) -> Array[String] {
+  self.warnings.copy()
 }
 
 ///|

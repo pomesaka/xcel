@@ -5,12 +5,18 @@ fn read_styles(
   archive : @zip.Archive,
   part : String,
   table : @core.StyleTable,
+  warnings : Array[String],
 ) -> Unit raise XlsxError {
   let root = parse_part(archive, part)
-  table.set_colors({
-    ..table.colors(),
-    indexed: read_indexed_colors(part, root),
-  })
+  // indexedColors は塗りを #RRGGBB にするときだけ使うので、読めなくても開くのは止めず、既定のパレットにする。
+  try read_indexed_colors(part, root) catch {
+    e =>
+      warnings.push(
+        "indexedColors are not read, so the default palette is used: \{e}",
+      )
+  } noraise {
+    indexed => table.set_colors({ ..table.colors(), indexed, })
+  }
   if child(root, "numFmts") is Some(nfs) {
     for nf in children(nfs, "numFmt") {
       guard attr_int(part, nf, "numFmtId") is Some(id) &&
