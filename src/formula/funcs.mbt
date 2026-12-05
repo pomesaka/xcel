@@ -11,7 +11,7 @@ let implemented_functions : Array[String] = [
   "WORKDAY", "WORKDAY.INTL", "DATEVALUE", "ROW", "COLUMN", "ROWS", "COLUMNS", "OFFSET",
   "INDEX", "MATCH", "VLOOKUP", "SUMIFS", "COUNTIFS", "AVERAGEIF", "AVERAGEIFS", "XOR",
   "IFS", "SWITCH", "HLOOKUP", "XLOOKUP", "XMATCH", "FIND", "SEARCH", "SUBSTITUTE",
-  "TEXT", "EDATE", "DATEDIF",
+  "TEXT", "EDATE", "DATEDIF", "NOW",
 ]
 
 ///|
@@ -73,7 +73,9 @@ fn dispatch(name : String, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
         _ => v
       }
     }
-    "AND" | "OR" | "XOR" => fn_logical(name, args, ctx)
+    "AND" => fn_logical(And, args, ctx)
+    "OR" => fn_logical(Or, args, ctx)
+    "XOR" => fn_logical(Xor, args, ctx)
     "IFS" => fn_ifs(args, ctx)
     "SWITCH" => fn_switch(args, ctx)
     "NOT" => {
@@ -275,6 +277,12 @@ fn dispatch(name : String, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
       check_argc(args, 0, 0)
       num(ctx.env.today.to_double())
     }
+    "NOW" => {
+      // 根拠: NOW の文書「今の日付と時刻のシリアル値を返す。小数部が時刻」
+      // （https://support.microsoft.com/en-us/office/now-function-3337fd29-145a-4347-b2e6-20c904739c46）
+      check_argc(args, 0, 0)
+      num(ctx.env.now)
+    }
     "DATE" => fn_date(args, ctx)
     "YEAR" | "MONTH" | "DAY" => {
       check_argc(args, 1, 1)
@@ -386,14 +394,21 @@ fn fn_if(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
 }
 
 ///|
+priv enum Logical {
+  And
+  Or
+  Xor
+}
+
+///|
 /// AND、OR、XOR。XOR は TRUE の数が奇数なら TRUE。
 /// 根拠: AND の文書「配列と参照の中の文字列と空のセルは無視し、論理値が無ければ #VALUE!」
 /// （https://support.microsoft.com/office/and-function-5f19b2e8-e1df-4408-897a-ce285a19e9d9）、
 /// XOR の文書（https://support.microsoft.com/en-us/office/xor-function-1548d4c2-5e47-4f77-9a92-0533bba14f37）。
 /// 参照の中の数値は、0 を FALSE、それ以外を TRUE として数える（文書に記載なし）。
-fn fn_logical(name : String, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
+fn fn_logical(op : Logical, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
   let mut seen = false
-  let mut acc = name == "AND"
+  let mut acc = op is And
   each_item(args, 0, ctx, (v, from_ref) => {
     let b = match v {
       Bool(b) => Some(b)
@@ -405,10 +420,10 @@ fn fn_logical(name : String, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
     }
     if b is Some(b) {
       seen = true
-      acc = match name {
-        "AND" => acc && b
-        "OR" => acc || b
-        _ => acc != b
+      acc = match op {
+        And => acc && b
+        Or => acc || b
+        Xor => acc != b
       }
     }
   })
@@ -613,8 +628,11 @@ fn fn_date(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
 ///|
 /// DATEDIF(start_date, end_date, unit)。根拠: DATEDIF の文書の unit の表と「start_date が end_date より後なら #NUM!」
 /// （https://support.microsoft.com/en-us/office/datedif-function-25dba1a4-2812-480b-84dd-8b32a451b35c）。
-/// FIXME: 表に無い unit を #NUM! にしている（文書に無い）。"MD" は文書に「負の数、0、不正確な結果になりうる」と
-/// あるだけなので、終わりの日が始まりの日より小さければ終わりの前の月の日数を足す形にした。実機で確かめていない。
+/// FIXME: 次の 3 つは文書に無く、実機で確かめていない。
+/// - 表に無い unit を #NUM! にしている
+/// - "MD" は文書に「負の数、0、不正確な結果になりうる」とあるだけなので、終わりの日が始まりの日より小さければ
+///   終わりの前の月の日数を足す形にした
+/// - "YD" で始まりが 2 月 29 日、終わりの年が平年なら、DATE と同じく 3 月 1 日として数えている
 fn fn_datedif(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
   check_argc(args, 3, 3)
   let s = date_serial_arg(args, 0, ctx)
@@ -933,11 +951,18 @@ fn fn_index(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
   }
   let (r0, r1) = if row == 0 { (0, h - 1) } else { (row - 1, row - 1) }
   let (c0, c1) = if col == 0 { (0, w - 1) } else { (col - 1, col - 1) }
+  sub_val(v, r0, r1, c0, c1)
+}
+
+///|
+/// 範囲か配列の、行 r0〜r1、列 c0〜c1（左上から 0 で数え、両端を含む）の部分。参照は参照のまま返し、
+/// 配列は切り出して、1 つの要素になれば単一の値にする。INDEX と XLOOKUP が使う。
+fn sub_val(v : Val, r0 : Int32, r1 : Int32, c0 : Int32, c1 : Int32) -> Val {
   match v {
     Ref(s, r) =>
       Ref(s, {
-        start: { row: r.start.row + r0, col: r.start.col + c0, },
-        end: { row: r.start.row + r1, col: r.start.col + c1, },
+        start: offset_ref(r.start, r0, c0),
+        end: offset_ref(r.start, r1, c1),
       })
     Arr(rows) => {
       let out = []
@@ -955,14 +980,14 @@ fn fn_index(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
 }
 
 ///|
-/// 1 行か 1 列の値の並び。
-fn vector(g : Array[Array[@core.Value]]) -> Array[@core.Value] raise Fail {
-  if g.length() == 1 {
-    g[0]
-  } else if g[0].length() == 1 {
-    g.map(row => row[0])
+/// 1 行か 1 列の値の並びと、その向き（縦なら true。1 つのセルは縦とみなす）。2 次元なら None。
+fn vector_of(g : Array[Array[@core.Value]]) -> (Array[@core.Value], Bool)? {
+  if g[0].length() == 1 {
+    Some((g.map(row => row[0]), true))
+  } else if g.length() == 1 {
+    Some((g[0], false))
   } else {
-    raise Fail(NA)
+    None
   }
 }
 
@@ -1015,7 +1040,9 @@ fn lookup_index(
 fn fn_match(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
   check_argc(args, 2, 3)
   let lookup = value_arg(args, 0, ctx)
-  let items = vector(grid_arg(args, 1, ctx))
+  guard vector_of(grid_arg(args, 1, ctx)) is Some((items, _)) else {
+    raise Fail(NA)
+  }
   let t = to_int(opt_num(args, 2, 1.0, ctx))
   let mode = if t > 0 { 1 } else if t < 0 { -1 } else { 0 }
   match lookup_index(lookup, items, mode) {

@@ -17,6 +17,8 @@ pub(all) struct Env {
   cell : @core.CellRef
   /// 今日の日付のシリアル値。TODAY() が返す
   today : Int32
+  /// 今の日付と時刻のシリアル値（小数部が時刻）。NOW() が返す。整数部は today と同じ日にする
+  now : Double
   /// シートと位置からセルの値を引く。空のセルは Empty
   get_cell : (String, @core.CellRef) -> @core.Value
   /// シートの大きさ。None はそのシートが無いことを表し、参照は #REF! になる

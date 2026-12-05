@@ -30,7 +30,7 @@ fn write_state() -> State {
   |> ignore
   wb.add_sheet(z) |> ignore
   wb.add_sheet(a) |> ignore
-  State::new("t.xlsx", Built(wb), 46024)
+  State::new("t.xlsx", Built(wb), 46024.0)
 }
 
 ///|

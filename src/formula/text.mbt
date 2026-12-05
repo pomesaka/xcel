@@ -23,12 +23,10 @@ fn fn_find(is_search : Bool, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
       None => raise Fail(Value)
     }
   }
-  for p = start - 1; p < within.length(); p = p + 1 {
-    if wildcard_prefix_match(pattern, within[p:].to_owned()) {
-      return num((p + 1).to_double())
-    }
+  match wildcard_search(pattern, within, start - 1) {
+    Some(p) => num((p + 1).to_double())
+    None => raise Fail(Value)
   }
-  raise Fail(Value)
 }
 
 ///|

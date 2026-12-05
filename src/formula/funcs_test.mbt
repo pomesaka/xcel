@@ -230,6 +230,10 @@ test "日付の関数" {
   check_table(
     [
       ("TODAY()", n(46027.0)),
+      // 根拠: NOW の文書。今の日付と時刻のシリアル値で、小数部が時刻（env_of は today の 18 時）
+      ("NOW()", n(46027.75)),
+      ("INT(NOW())=TODAY()", b(true)),
+      ("NOW(1)", err(Value)),
       ("MONTH(60)", n(2.0)),
       ("DAY(60)", n(29.0)),
       ("YEAR(0)", n(1900.0)),
@@ -449,12 +453,18 @@ test "参照と検索の関数" {
 test "実装した関数の一覧と分岐が揃っている" {
   // 一覧の関数を引数なしで呼び、#NAME? にならない（分岐が無ければ abort で止まる）ことを確かめる
   let env = env_of([])
-  let names = ["SUM", "FILTER", "SORT", "TEXTJOIN", "OFFSET", "CELL", "NOSUCH"]
+  // 実装しない関数の例は、ネットワークや Windows が要る WEBSERVICE と FILTERXML にする
+  // （よく使う関数を例にすると、実装したときにテストを書き換えることになる）
+  let names = [
+    "SUM", "WEBSERVICE", "FILTERXML", "TEXTJOIN", "OFFSET", "CELL", "NOSUCH",
+  ]
   let expr = @formula.parse(names.map(n => n + "(1)").join("+"))
-  assert_eq(expr.unimplemented_functions(), ["FILTER", "SORT", "NOSUCH"])
+  assert_eq(expr.unimplemented_functions(), [
+    "WEBSERVICE", "FILTERXML", "NOSUCH",
+  ])
   assert_eq(
-    @formula.parse("IF(A1,FILTER(B:B),FILTER(C:C))").unimplemented_functions(),
-    ["FILTER"],
+    @formula.parse("IF(A1,WEBSERVICE(B:B),WEBSERVICE(C:C))").unimplemented_functions(),
+    ["WEBSERVICE"],
   )
   for name in @formula.implemented_function_names() {
     let v = ev(name + "()", env)

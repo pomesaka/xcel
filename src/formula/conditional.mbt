@@ -186,12 +186,14 @@ fn fn_sumif(is_average : Bool, args : Array[Expr], ctx : Ctx) -> Val raise Fail 
 
 ///|
 /// SUMIFS(sum_range, criteria_range1, criteria1, ...) と AVERAGEIFS。どの範囲も sum_range と同じ大きさ。
-/// SUMIFS は sum_range の TRUE を 1、FALSE を 0 として足す。根拠: SUMIFS の文書「Sum_range の TRUE は 1、
-/// FALSE は 0 と評価する」（https://support.microsoft.com/en-us/office/sumifs-function-c9e748f5-7ea7-455d-9406-611cebce642b）。
-/// FIXME: SUMIF と AVERAGEIFS の範囲の論理値は飛ばしている。AVERAGEIFS の文書の「range の TRUE は 1」が
-/// average_range を指すかは読み取れず、実機で確かめていない。
-/// 根拠: AVERAGEIFS の文書「AVERAGEIF と違い、criteria_range は average_range と同じ大きさと形でなければならない」
+/// SUMIFS は sum_range の TRUE を 1、FALSE を 0 として足す。
+/// 根拠: SUMIFS の文書「Sum_range の TRUE は 1、FALSE は 0 と評価する」
+/// （https://support.microsoft.com/en-us/office/sumifs-function-c9e748f5-7ea7-455d-9406-611cebce642b）、
+/// AVERAGEIFS の文書「AVERAGEIF と違い、criteria_range は average_range と同じ大きさと形でなければならない」
 /// （https://support.microsoft.com/en-us/office/averageifs-function-48910c45-1fc0-4389-a028-f7c5c3001690）。
+/// FIXME: 論理値の扱いは実機で確かめていない。SUMIFS が TRUE を足すことは文書の 1 文だけが根拠で、
+/// SUMIF と AVERAGEIFS は論理値を飛ばしている（AVERAGEIFS の文書の「range の TRUE は 1」が
+/// average_range を指すかは読み取れない）。
 fn fn_sumifs(
   is_average : Bool,
   args : Array[Expr],

@@ -78,6 +78,9 @@ test "XLOOKUP" {
       // 根拠: XLOOKUP の文書の例。参照を返すので `:` でつなげる
       ("SUM(XLOOKUP(20,R1:R4,Q1:Q4):XLOOKUP(40,R1:R4,Q1:Q4))", n(9.0)),
       ("XLOOKUP(20,{40;30;20;10},{4;3;2;1},,0,-2)", n(2.0)),
+      // if_not_found は見つからないときだけ評価する
+      ("XLOOKUP(2,{1,2},{\"a\",\"b\"},1/0)", t("b")),
+      ("XLOOKUP(3,{1,2},{\"a\",\"b\"},1/0)", err(Div0)),
     ],
     lookup_env(),
   )
@@ -103,5 +106,23 @@ test "XMATCH" {
       ("XMATCH(\"x\",{\"x\",\"y\",\"x\"},0,-1)", n(3.0)),
     ],
     lookup_env(),
+  )
+}
+
+///|
+test "XLOOKUP は、大きさの違うシートの列全体どうしを、切る前の形で比べる" {
+  // Sheet2 は 40 行。Sheet1 の列全体と Sheet2 の列全体は、どちらも 1048576 行の形
+  let env = env_of(
+    [("A3", n(7.0)), ("Sheet2!B3", t("seven")), ("Sheet2!C3", n(70.0))],
+    sheet2_rows=40,
+  )
+  check_table(
+    [
+      ("XLOOKUP(7,A:A,Sheet2!B:B)", t("seven")),
+      ("XMATCH(7,A:A)", n(3.0)),
+      ("SUM(XLOOKUP(7,A:A,Sheet2!B:C))", n(70.0)),
+      ("XLOOKUP(7,A:A,Sheet2!B1:B40)", err(Value)),
+    ],
+    env,
   )
 }

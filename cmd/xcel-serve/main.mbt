@@ -23,14 +23,15 @@ async fn main {
     Some(p) => p
     None => "_build/js/release/build/web/web.js"
   }
-  let today = match @env.get_env_var("XCEL_TODAY") {
+  // XCEL_TODAY を渡すと、TODAY() はその日、NOW() はその日の 0 時になる
+  let now = match @env.get_env_var("XCEL_TODAY") {
     Some(d) =>
       match parse_iso_date(d) {
-        Some(n) => n
+        Some(n) => n.to_double()
         None =>
           die("XCEL_TODAY は暦にある日を yyyy-mm-dd で書く: " + d)
       }
-    None => local_today()
+    None => local_now()
   }
   let token = load_token()
   let t0 = @env.now()
@@ -56,7 +57,7 @@ async fn main {
     }
   }
   let t1 = @env.now()
-  let state = State::new(file, opened, today)
+  let state = State::new(file, opened, now)
   let edits = Edits::new()
   let comments = CommentHub::open(opened.path(), local_utc_offset())
   let t2 = @env.now()
@@ -273,26 +274,36 @@ fn parse_iso_date(s : String) -> Int32? {
 }
 
 ///|
-/// 手元の時間帯での今日。TODAY() を Excel と同じ日にするため、UTC でなく date コマンドの日付を使う。
-async fn local_today() -> Int32 {
+/// 手元の時間帯での今の日付と時刻のシリアル値。TODAY() と NOW() を Excel と同じ時刻にするため、
+/// UTC でなく date コマンドの日付と時刻を使う。
+async fn local_now() -> Double {
   let mut text = ""
   @async.with_task_group(async fn(g) {
-    let child = @process.spawn(g, "/bin/date", ["+%Y-%m-%d"], stdout=Collect)
+    let child = @process.spawn(
+      g,
+      "/bin/date",
+      ["+%Y-%m-%d %H %M %S"],
+      stdout=Collect,
+    )
     defer child.stdout.close()
     text = child.stdout.text.read_all()
   })
-  match parse_iso_date(text.trim().to_owned()) {
-    Some(n) => n
-    None =>
-      die(
-        "今日の日付を読めない。XCEL_TODAY=yyyy-mm-dd で渡す: " +
-        text,
-      )
+  let bad = "今日の日付を読めない。XCEL_TODAY=yyyy-mm-dd で渡す: " +
+    text
+  guard text.trim().split(" ").to_array() is [d, h, mi, s] &&
+    parse_iso_date(d.to_owned()) is Some(day) else {
+    die(bad)
   }
+  let int = (v : StringView) => {
+    @string.parse_int(v, radix=10) catch {
+      _ => die(bad)
+    }
+  }
+  day.to_double() + @core.time_to_fraction(int(h), int(mi), int(s).to_double())
 }
 
 ///|
-/// 手元の時刻帯の UTC からのずれ（秒）。コメントのやりとりの時刻に付ける。local_today と同じく date コマンドに聞く。
+/// 手元の時刻帯の UTC からのずれ（秒）。コメントのやりとりの時刻に付ける。local_now と同じく date コマンドに聞く。
 async fn local_utc_offset() -> Int32 {
   let mut text = ""
   @async.with_task_group(async fn(g) {

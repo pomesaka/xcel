@@ -134,18 +134,30 @@ fn wildcard_match(pattern : String, text : String) -> Bool {
   if !pattern.contains_any(chars="*?~") {
     return text_compare(pattern, text) == 0
   }
-  wildcard_match_at(pattern, text, prefix=false)
+  wildcard_matcher(pattern, text, prefix=false)(0)
 }
 
 ///|
-/// ワイルドカードの照合。text の先頭の部分が一致するか（SEARCH が使う）。大文字小文字を区別しない。
-fn wildcard_prefix_match(pattern : String, text : String) -> Bool {
-  wildcard_match_at(pattern, text, prefix=true)
+/// ワイルドカードで text の from 文字目（0 から）以降を探し、一致の始まる最初の位置を返す（SEARCH が使う）。
+/// 大文字小文字を区別しない。
+fn wildcard_search(pattern : String, text : String, from : Int32) -> Int32? {
+  let at = wildcard_matcher(pattern, text, prefix=true)
+  for j = from; j < text.length(); j = j + 1 {
+    if at(j) {
+      return Some(j)
+    }
+  }
+  None
 }
 
 ///|
-/// prefix が true なら、pattern を使い切った時点で text が残っていても一致とする。
-fn wildcard_match_at(pattern : String, text : String, prefix~ : Bool) -> Bool {
+/// text の位置 j から pattern が一致するかを返す関数。prefix が true なら、pattern を使い切った時点で
+/// text が残っていても一致とする。一致の表は始まりの位置によらないので、同じ関数で位置を変えて何度も引ける。
+fn wildcard_matcher(
+  pattern : String,
+  text : String,
+  prefix~ : Bool,
+) -> (Int32) -> Bool {
   let p = pattern.to_lower().to_array()
   let t = text.to_lower().to_array()
   // p の位置 i 以降が t の位置 j 以降に一致するか、を後ろから埋める
@@ -170,5 +182,5 @@ fn wildcard_match_at(pattern : String, text : String, prefix~ : Bool) -> Bool {
     memo[i][j] = Some(r)
     r
   }
-  go(0, 0)
+  j => go(0, j)
 }
