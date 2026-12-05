@@ -72,6 +72,9 @@ fn read_sheet(
     l.bom = bom
   }
   let shared : SharedFormulas = { groups: {}, members: {}, }
+  // 書式だけのセル（値も式も無いセル）を、書式の番号ごとに 1 つの Cell で共有する。
+  // 実際のブックでは、セルの大半が塗りや罫線だけのセルだった。Cell は書き換えられないので、共有しても見え方は変わらない
+  let blanks : Map[Int32, @core.Cell] = Map([])
   let r = @xml.Reader(src)
   let mut row = -1
   let mut col = -1
@@ -157,7 +160,9 @@ fn read_sheet(
                 path: [],
               }
               if tag.self_closing {
-                finish_cell(part, sheet, c, strings, shared, date_system)
+                finish_cell(
+                  part, sheet, c, strings, shared, date_system, blanks,
+                )
               } else {
                 cell = Some(c)
               }
@@ -196,7 +201,7 @@ fn read_sheet(
               if layout is Some(l) {
                 l.close_cell(r.event_end())
               }
-              finish_cell(part, sheet, c, strings, shared, date_system)
+              finish_cell(part, sheet, c, strings, shared, date_system, blanks)
               cell = None
             } else {
               if c.path is ["f"] && layout is Some(l) {
@@ -385,6 +390,7 @@ fn finish_cell(
   strings : Array[String],
   shared : SharedFormulas,
   date_system : @core.DateSystem,
+  blanks : Map[Int32, @core.Cell],
 ) -> Unit raise XlsxError {
   let v = c.value.to_string()
   guard c.kind is ("n" | "s" | "b" | "e" | "str" | "inlineStr" | "d") else {
@@ -454,7 +460,19 @@ fn finish_cell(
     Some({ kind: Normal, text, .. }) =>
       Some(@core.Formula::normal(text.to_string()))
   }
-  model(part, sheet.set(c.at, { value, formula, style: c.style, }))
+  let cell : @core.Cell = match (value, formula) {
+    (Empty, None) =>
+      match blanks.get(c.style) {
+        Some(b) => b
+        None => {
+          let b : @core.Cell = { value: Empty, formula: None, style: c.style, }
+          blanks[c.style] = b
+          b
+        }
+      }
+    _ => { value, formula, style: c.style, }
+  }
+  model(part, sheet.set(c.at, cell))
 }
 
 ///|
