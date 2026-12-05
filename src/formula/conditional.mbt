@@ -199,14 +199,24 @@ fn fn_sumifs(
   args : Array[Expr],
   ctx : Ctx,
 ) -> Val raise Fail {
+  let (target, h, w, conds) = target_and_conds(args, ctx)
+  let (sum, n) = sum_matching(ctx, h, w, conds, target, bools=!is_average)
+  average_or_sum(is_average, sum, n)
+}
+
+///|
+/// SUMIFS、AVERAGEIFS、MAXIFS、MINIFS の引数（値を読む範囲, 条件の範囲 1, 条件 1, ...）を読む。
+/// 値を読む範囲の左上、その大きさ、条件の組を返す。条件の範囲はどれも値を読む範囲と同じ大きさ。
+fn target_and_conds(
+  args : Array[Expr],
+  ctx : Ctx,
+) -> ((String, @core.CellRef), Int32, Int32, Array[CondRange]) raise Fail {
   if args.length() < 3 {
     raise Fail(Value)
   }
   let (s, r) = ref_arg(args, 0, ctx)
   let (h, w) = range_shape(r)
-  let conds = cond_ranges(args, 1, h, w, ctx)
-  let (sum, n) = sum_matching(ctx, h, w, conds, (s, r.start), bools=!is_average)
-  average_or_sum(is_average, sum, n)
+  ((s, r.start), h, w, cond_ranges(args, 1, h, w, ctx))
 }
 
 ///|
@@ -228,15 +238,11 @@ fn average_or_sum(is_average : Bool, sum : Double, n : Int32) -> Val raise Fail 
 /// 根拠: MAXIFS の文書（https://support.microsoft.com/en-us/office/maxifs-function-dfd611e6-da2c-488a-919b-9b6376b28883）。
 /// FIXME: 当たるセルが無いときの 0 と、大きさが違うときの #VALUE! は、実機で確かめていない。
 fn fn_maxifs(is_max : Bool, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
-  if args.length() < 3 {
-    raise Fail(Value)
-  }
-  let (s, r) = ref_arg(args, 0, ctx)
-  let (h, w) = range_shape(r)
-  let conds = cond_ranges(args, 1, h, w, ctx)
+  let (target, h, w, conds) = target_and_conds(args, ctx)
+  let (s, at) = target
   let mut acc : Double? = None
-  let _ = each_match(ctx, h, w, conds, [(s, r.start)], (i, j) => {
-    match cell_value(ctx, s, offset_ref(r.start, i, j)) {
+  let _ = each_match(ctx, h, w, conds, [target], (i, j) => {
+    match cell_value(ctx, s, offset_ref(at, i, j)) {
       Number(x) =>
         acc = Some(
           match acc {

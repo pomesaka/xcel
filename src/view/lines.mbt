@@ -1,12 +1,18 @@
 ///|
-/// 行の編集の JSON の形。`{"kind": "insert"|"delete", "at": 0 から数えた行, "count": 行の数}`。
+/// 行か列の編集の JSON の形。`{"axis": "rows"|"cols", "kind": "insert"|"delete", "at": 0 から数えた行か列, "count": 数}`。
 /// サーバーの SSE（event: rows）と、画面が読む形を 1 つにするため、ここに置く。
-pub fn row_edit_json(edit : @core.RowEdit) -> Json {
-  let (kind, at, count) = match edit {
-    Insert(at~, count~) => ("insert", at, count)
-    Delete(at~, count~) => ("delete", at, count)
+pub fn line_edit_json(edit : @core.LineEdit) -> Json {
+  let (kind, axis, at, count) = match edit {
+    Insert(axis~, at~, count~) => ("insert", axis, at, count)
+    Delete(axis~, at~, count~) => ("delete", axis, at, count)
   }
   {
+    "axis": Json::string(
+      match axis {
+        Rows => "rows"
+        Cols => "cols"
+      },
+    ),
     "kind": Json::string(kind),
     "at": Json::number(at.to_double()),
     "count": Json::number(count.to_double()),
@@ -14,17 +20,24 @@ pub fn row_edit_json(edit : @core.RowEdit) -> Json {
 }
 
 ///|
-/// row_edit_json の形を読む。行と数が範囲の外なら Err（RowEdit::check と同じ決まり）。
-pub fn parse_row_edit(j : Json) -> Result[@core.RowEdit, String] {
+/// line_edit_json の形を読む。axis が無ければ rows。位置と数が範囲の外なら Err（LineEdit::check と同じ決まり）。
+pub fn parse_line_edit(j : Json) -> Result[@core.LineEdit, String] {
   guard j is Object(o) else {
     return Err(
-      "行の編集は {\"kind\", \"at\", \"count\"} のオブジェクトで書く",
+      "行か列の編集は {\"axis\"?, \"kind\", \"at\", \"count\"} のオブジェクトで書く",
     )
   }
-  let edit : @core.RowEdit = match
+  let axis : @core.Axis = match o.get("axis") {
+    None | Some(String("rows")) => Rows
+    Some(String("cols")) => Cols
+    _ => return Err("axis に rows か cols を書く")
+  }
+  let edit : @core.LineEdit = match
     (o.get("kind"), int_field(o, "at"), int_field(o, "count")) {
-    (Some(String("insert")), Some(at), Some(count)) => Insert(at~, count~)
-    (Some(String("delete")), Some(at), Some(count)) => Delete(at~, count~)
+    (Some(String("insert")), Some(at), Some(count)) =>
+      Insert(axis~, at~, count~)
+    (Some(String("delete")), Some(at), Some(count)) =>
+      Delete(axis~, at~, count~)
     (Some(String("insert" | "delete")), _, _) =>
       return Err("at と count に 0 以上の整数を書く")
     _ => return Err("kind に insert か delete を書く")
@@ -55,15 +68,15 @@ fn int_field(o : Map[String, Json], key : String) -> Int32? {
 /// `{"sheet": シートの名前, "at": 0 から数えた行, "count": 行の数, "base"?: 読んだ版}`。挿入か削除かは口で決まる。
 pub(all) struct RowsBody {
   sheet : String
-  edit : @core.RowEdit
+  edit : @core.LineEdit
   base : Int32?
 }
 
 ///|
-/// make は、口で決まる編集の作り方（0 から数えた行と数から RowEdit）。
+/// make は、口で決まる編集の作り方（0 から数えた行と数から LineEdit）。
 pub fn parse_rows_body(
   j : Json,
-  make : (Int32, Int32) -> @core.RowEdit,
+  make : (Int32, Int32) -> @core.LineEdit,
 ) -> Result[RowsBody, String] {
   guard j is Object(o) else {
     return Err("本文は JSON のオブジェクトで書く")

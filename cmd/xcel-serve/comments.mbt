@@ -65,7 +65,7 @@ async fn CommentHub::open(
 /// Comments::to_file_json が逆に当てる。xlsx を保存したら、unsaved を空にしてもう一度書く。
 async fn CommentHub::save(
   self : CommentHub,
-  unsaved : ArrayView[(String, @core.RowEdit)],
+  unsaved : ArrayView[(String, @core.LineEdit)],
 ) -> Unit {
   guard self.book_path is Some(book) else { return }
   let path = comments_path(book)
@@ -361,7 +361,7 @@ async fn comment_route(
   } else {
     None
   }
-  hub.save(state.unsaved_row_edits()) catch {
+  hub.save(state.unsaved_line_edits()) catch {
     e => {
       error(
         500,

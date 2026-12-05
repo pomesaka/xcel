@@ -55,6 +55,8 @@ test "SUBSTITUTE" {
       ("REPT(\"a\",2.9)", t("aa")),
       ("REPT(\"a\",-1)", err(Value)),
       ("REPT(\"a\",32768)", err(Value)),
+      // 空の文字列は、回数が大きくても回さずに ""
+      ("REPT(\"\",1E10)", t("")),
       // 根拠: EXACT の文書。大文字小文字を区別する
       ("EXACT(\"a\",\"A\")", b(false)),
       ("EXACT(\"a\",\"a\")", b(true)),

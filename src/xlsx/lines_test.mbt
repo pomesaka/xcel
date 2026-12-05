@@ -58,13 +58,13 @@ fn rows_parts(
 ///|
 /// 行の編集を当てて保存し、(保存した部品, 開き直したブック, 当てたブック) を返す。
 fn row_edited(
-  edits : Array[(String, @core.RowEdit)],
+  edits : Array[(String, @core.LineEdit)],
   parts? : Array[(String, String)],
 ) -> (Map[String, String], @xlsx.Book, @xlsx.Book) raise {
   let book = @xlsx.Book::open(@testbook.build(parts.unwrap_or(rows_parts())))
   let calc = @calc.Calc::new(book.workbook, today=0)
   for e in edits {
-    calc.edit_rows(e.0, e.1).unwrap() |> ignore
+    calc.edit_lines(e.0, e.1).unwrap() |> ignore
   }
   let out = book.save()
   (unzip(out), @xlsx.Book::open(out), book)
@@ -107,7 +107,9 @@ fn model_view(
 
 ///|
 test "行の編集を保存すると、部品の行、セル、範囲、式、名前を書き直し、読み直すと今のモデルと同じ" {
-  let (out, reopened, book) = row_edited([("S", Insert(at=1, count=1))])
+  let (out, reopened, book) = row_edited([
+    ("S", Insert(axis=Rows, at=1, count=1)),
+  ])
   let s = out.get("xl/worksheets/sheet1.xml").unwrap()
   // (含む文字, 含むか)
   let cases : Array[(String, Bool)] = [
@@ -141,7 +143,7 @@ test "行の編集を保存すると、部品の行、セル、範囲、式、�
   )
   // ユーザー設定のビューのオートフィルターもずらす
   let (views, _, _) = row_edited(
-    [("S", Insert(at=1, count=1))],
+    [("S", Insert(axis=Rows, at=1, count=1))],
     parts=rows_parts(
       s_after="<customSheetViews><customSheetView guid=\"{0}\"><autoFilter ref=\"A1:C6\"/></customSheetView></customSheetViews>",
     ),
@@ -164,27 +166,27 @@ test "行の編集を保存すると、部品の行、セル、範囲、式、�
 ///|
 test "共有の式の組は、全部が同じだけ動き、ずらした式と合えば保ち、合わなければ展開する" {
   // (編集, 含む文字)
-  let cases : Array[(@core.RowEdit, Array[String])] = [
+  let cases : Array[(@core.LineEdit, Array[String])] = [
     // 組の上に入れる: 基準の式と ref を書き直し、ほかのセルは si だけのまま
     (
-      Insert(at=0, count=1),
+      Insert(axis=Rows, at=0, count=1),
       [
         "<c r=\"B2\"><f t=\"shared\" ref=\"B2:B4\" si=\"0\">A2*2</f>", "<c r=\"B3\"><f t=\"shared\" si=\"0\"/>",
       ],
     ),
     // 組より下を消す: 組はそのまま
     (
-      Delete(at=6, count=1),
+      Delete(axis=Rows, at=6, count=1),
       ["<c r=\"B1\"><f t=\"shared\" ref=\"B1:B3\" si=\"0\">A1*2</f>"],
     ),
     // 基準の行を消す: 展開する
     (
-      Delete(at=0, count=1),
+      Delete(axis=Rows, at=0, count=1),
       ["<c r=\"B1\"><f>A1*2</f>", "<c r=\"B2\"><f>A2*2</f>"],
     ),
     // 組の途中を消す: 読む先が消えたセルは無いが、全部が同じだけ動かないので展開する
     (
-      Delete(at=1, count=1),
+      Delete(axis=Rows, at=1, count=1),
       ["<c r=\"B1\"><f>A1*2</f>", "<c r=\"B2\"><f>A2*2</f>"],
     ),
   ]
@@ -211,7 +213,10 @@ test "読む先が組の中で違うだけ動く共有の式は、セルが動�
     "xl/worksheets/sheet1.xml",
     Some(sheet),
   )
-  let (out, reopened, book) = row_edited([("S", Insert(at=4, count=1))], parts~)
+  let (out, reopened, book) = row_edited(
+    [("S", Insert(axis=Rows, at=4, count=1))],
+    parts~,
+  )
   let s = out.get("xl/worksheets/sheet1.xml").unwrap()
   assert_true(!s.contains("t=\"shared\""))
   assert_true(s.contains("<c r=\"A3\"><f>B6</f>"))
@@ -255,13 +260,17 @@ test "ずらせない部品のある行を動かすシートは、編集の前�
   for c in cases {
     let parts = rows_parts(s_after=c.0, t_after=c.1)
     let book = @xlsx.Book::open(@testbook.build(parts))
-    let checked = (Ok(book.check_row_edit("S", Insert(at=0, count=1))) catch {
+    let checked = (Ok(
+        book.check_line_edit("S", Insert(axis=Rows, at=0, count=1)),
+      ) catch {
         @xlsx.XlsxError(_) => Err(())
         e => raise e
       })
       is Err(_)
     assert_eq(checked, c.2, msg="check " + c.0 + c.1)
-    let refused = (Ok(row_edited([("S", Insert(at=0, count=1))], parts~)) catch {
+    let refused = (Ok(
+        row_edited([("S", Insert(axis=Rows, at=0, count=1))], parts~),
+      ) catch {
         @xlsx.XlsxError(_) => Err(())
         e => raise e
       })
@@ -282,8 +291,8 @@ test "データテーブルと、シートを指すシートの外の部品と�
     Some(data_table),
   )
   // (部品, シート, 編集, 断るか)
-  let cases : Array[(Array[(String, String)], String, @core.RowEdit, Bool)] = [
-    (dt_parts, "S", Insert(at=5, count=1), true),
+  let cases : Array[(Array[(String, String)], String, @core.LineEdit, Bool)] = [
+    (dt_parts, "S", Insert(axis=Rows, at=5, count=1), true),
     // 表の計算列が S を指す。名前が S で始まるだけのシート（Sx）なら断らない
     (
       @testbook.with_part(
@@ -294,7 +303,7 @@ test "データテーブルと、シートを指すシートの外の部品と�
         ),
       ),
       "S",
-      Insert(at=0, count=1),
+      Insert(axis=Rows, at=0, count=1),
       true,
     ),
     (
@@ -306,7 +315,7 @@ test "データテーブルと、シートを指すシートの外の部品と�
         ),
       ),
       "S",
-      Insert(at=0, count=1),
+      Insert(axis=Rows, at=0, count=1),
       false,
     ),
     (
@@ -316,16 +325,16 @@ test "データテーブルと、シートを指すシートの外の部品と�
         Some("<c:f>&apos;S&apos;!$A$1:$A$3</c:f>"),
       ),
       "S",
-      Insert(at=0, count=1),
+      Insert(axis=Rows, at=0, count=1),
       true,
     ),
     // 固定した 2 行を全部消す
-    (rows_parts(), "S", Delete(at=0, count=2), true),
-    (rows_parts(), "S", Delete(at=1, count=2), false),
+    (rows_parts(), "S", Delete(axis=Rows, at=0, count=2), true),
+    (rows_parts(), "S", Delete(axis=Rows, at=1, count=2), false),
   ]
   for i, c in cases {
     let book = @xlsx.Book::open(@testbook.build(c.0))
-    let refused = (Ok(book.check_row_edit(c.1, c.2)) catch {
+    let refused = (Ok(book.check_line_edit(c.1, c.2)) catch {
         @xlsx.XlsxError(_) => Err(())
         e => raise e
       })
@@ -351,7 +360,10 @@ test "書式を持つ行が多いシートの上に入れても、行を足す�
     "xl/worksheets/sheet1.xml",
     Some(@testbook.sheet_xml(rows.to_string())),
   )
-  let (_, reopened, book) = row_edited([("S", Insert(at=1, count=1))], parts~)
+  let (_, reopened, book) = row_edited(
+    [("S", Insert(axis=Rows, at=1, count=1))],
+    parts~,
+  )
   assert_eq(model_view(reopened.workbook), model_view(book.workbook))
   assert_eq(
     reopened.workbook.sheet("S").unwrap().row_info(1).bind(i => i.height),
@@ -362,8 +374,8 @@ test "書式を持つ行が多いシートの上に入れても、行を足す�
 ///|
 test "編集を重ねたら、開いたときの部品に順に当て直す" {
   let (out, reopened, book) = row_edited([
-    ("S", Insert(at=2, count=3)),
-    ("S", Delete(at=0, count=1)),
+    ("S", Insert(axis=Rows, at=2, count=3)),
+    ("S", Delete(axis=Rows, at=0, count=1)),
   ])
   let s = out.get("xl/worksheets/sheet1.xml").unwrap()
   assert_true(s.contains("<row r=\"1\"><c r=\"A1\"><v>2</v></c>"))
@@ -376,7 +388,7 @@ test "どの部品にも触れない行の編集は、元と同じバイト列�
   let bytes = @testbook.build(rows_parts())
   let book = @xlsx.Book::open(bytes)
   @calc.Calc::new(book.workbook, today=0)
-  .edit_rows("S", Insert(at=100, count=2))
+  .edit_lines("S", Insert(axis=Rows, at=100, count=2))
   .unwrap()
   |> ignore
   assert_eq(book.save(), bytes)
@@ -393,12 +405,12 @@ test "乱数の行の編集を保存して読み直すと、今のモデルと�
       let sheet = if rng.int(limit=4) == 0 { "T" } else { "S" }
       let at = rng.int(limit=10)
       let count = 1 + rng.int(limit=2)
-      let edit : @core.RowEdit = if rng.boolean() {
-        Insert(at~, count~)
+      let edit : @core.LineEdit = if rng.boolean() {
+        Insert(axis=Rows, at~, count~)
       } else {
-        Delete(at~, count~)
+        Delete(axis=Rows, at~, count~)
       }
-      calc.edit_rows(sheet, edit).unwrap() |> ignore
+      calc.edit_lines(sheet, edit).unwrap() |> ignore
     }
     // 固定した行を全部消した編集だけは、保存を断る（rows.mbt の freeze_views）
     let frozen = book.workbook.sheet("S").unwrap().freeze()
@@ -445,14 +457,16 @@ test "アンカーの無い図だけを持つシートは、行を動かして�
       parts
     }
     let book = @xlsx.Book::open(@testbook.build(parts))
-    let checked = (Ok(book.check_row_edit("S", Insert(at=0, count=1))) catch {
+    let checked = (Ok(
+        book.check_line_edit("S", Insert(axis=Rows, at=0, count=1)),
+      ) catch {
         @xlsx.XlsxError(_) => Err(())
         e => raise e
       })
       is Err(_)
     assert_eq(checked, c.2, msg="check \{i}")
     match
-      (Ok(row_edited([("S", Insert(at=0, count=1))], parts~)) catch {
+      (Ok(row_edited([("S", Insert(axis=Rows, at=0, count=1))], parts~)) catch {
         @xlsx.XlsxError(_) => Err(())
         e => raise e
       }) {

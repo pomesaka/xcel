@@ -107,6 +107,9 @@ test "AVERAGEIF と AVERAGEIFS" {
       ("MAXIFS(B1:B5,C1:C4,\"a\")", err(Value)),
       // 数でない値は飛ばす
       ("MAXIFS(D1:D3,B1:B3,\">0\")", n(5.0)),
+      // 当たったセルのエラーは伝わり、当たらないセルのエラーは見ない
+      ("MAXIFS(F1:F2,B1:B2,\">0\")", err(NA)),
+      ("MINIFS(F1:F2,B1:B2,20)", n(7.0)),
     ],
     conditional_env(),
   )

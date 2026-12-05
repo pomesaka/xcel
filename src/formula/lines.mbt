@@ -1,11 +1,11 @@
 ///|
 /// 行の挿入と削除で、式の参照をずらす。edited のシートを指す参照だけを、相対か絶対かに依らず、
-/// 行が移る先へ動かす（@core.RowEdit の決まり）。シート名の無い参照は、式のある home のシートを指す。
+/// 行が移る先へ動かす（@core.LineEdit の決まり）。シート名の無い参照は、式のある home のシートを指す。
 /// 単独のセルの参照が消えたら #REF!、範囲は残った部分に縮み、全部が消えたら #REF! にする。
 /// 列全体の参照（`A:A`）は行に依らないので変えない。
-pub fn Expr::edit_rows(
+pub fn Expr::edit_lines(
   self : Expr,
-  edit : @core.RowEdit,
+  edit : @core.LineEdit,
   home~ : String,
   edited~ : String,
 ) -> Expr {
@@ -19,7 +19,7 @@ pub fn Expr::edit_rows(
   fn go(e : Expr) -> Expr {
     match e {
       Cell(sheet, a) if hits(sheet) =>
-        match edit.row(a.row) {
+        match edit.index(a.row) {
           Some(r) => Cell(sheet, { ..a, row: r, })
           None => Error(Ref)
         }
@@ -70,18 +70,18 @@ pub fn Expr::edit_rows(
 }
 
 ///|
-/// 行の編集に合わせて式の綴りを書き換える関数（@core.Workbook::apply_row_edit に渡す）。
+/// 行の編集に合わせて式の綴りを書き換える関数（@core.Workbook::apply_line_edit に渡す）。
 /// 参照の変わらない式は、元の綴りのまま返す（綴りを作り直すと、空白や `_xlfn.` が変わり、書き戻しで変えたセルになるため）。
 /// 読めない式は None。drow と dcol は、先に相対の参照を動かす行と列の数（条件付き書式と入力規則の式で、範囲の始まりが変わったとき）。
-pub fn row_edit_rewrite(
+pub fn line_edit_rewrite(
   edited : String,
-  edit : @core.RowEdit,
+  edit : @core.LineEdit,
 ) -> @core.FormulaRewrite {
   fn(text, home, drow, dcol) {
     let e = parse(text) catch { _ => return None }
     let rebased = drow != 0 || dcol != 0
     let base = if rebased { e.shift(drow, dcol) } else { e }
-    let out = base.edit_rows(edit, home~, edited~)
+    let out = base.edit_lines(edit, home~, edited~)
     if !rebased && out == e {
       Some(text)
     } else {

@@ -21,7 +21,7 @@ pub fn Book::save(
   self : Book,
   full_calc_on_load~ : Bool = false,
 ) -> Bytes raise XlsxError {
-  let edits = self.workbook.row_edits()
+  let edits = self.workbook.line_edits()
   let names = check_unwritable(self, edits)
   let archive = Overlay::new(self.zip)
   if !edits.is_empty() {
@@ -63,7 +63,7 @@ pub fn Book::save(
 /// ブックの、シートの部品の外で書けない変更を断る。書くべき定義された名前（開いたときの名前に行の編集を当て直したもの）を返す。
 fn check_unwritable(
   book : Book,
-  edits : Array[(String, @core.RowEdit)],
+  edits : Array[(String, @core.LineEdit)],
 ) -> Array[@core.DefinedName] raise XlsxError {
   let wb = book.workbook
   let part = book.parts.workbook
@@ -81,7 +81,7 @@ fn check_unwritable(
       @core.rewrite_defined_names(
         names,
         sheet_names,
-        @formula.row_edit_rewrite(e.0, e.1),
+        @formula.line_edit_rewrite(e.0, e.1),
       ),
     )
   }
@@ -135,7 +135,7 @@ fn save_sheet(
   cur : @core.Sheet,
   book : Book,
   strings : StringTable,
-  edits : Array[(String, @core.RowEdit)],
+  edits : Array[(String, @core.LineEdit)],
 ) -> Bool raise XlsxError {
   let layout = SheetLayout::new()
   let orig = @core.Sheet::new(cur.name())
@@ -483,17 +483,17 @@ fn CellWriter::row(
   let added = cols.iter().any(col => !cells.iter().any(c => c.at.col == col))
   let moved = rs.row != rs.from
   let tag = l.slice(rs.span.start, rs.span.tag_end)
-  let row_edits : Array[(String, String?)] = []
+  let line_edits : Array[(String, String?)] = []
   if added {
-    row_edits.push(("spans", None))
+    line_edits.push(("spans", None))
   }
   if moved {
-    row_edits.push(("r", Some((rs.row + 1).to_string())))
+    line_edits.push(("r", Some((rs.row + 1).to_string())))
   }
-  let tag = if row_edits.is_empty() {
+  let tag = if line_edits.is_empty() {
     tag
   } else {
-    start_tag(self.part, tag, row_edits)
+    start_tag(self.part, tag, line_edits)
   }
   let (open, close) = match rs.span.close {
     Some(c) => (tag, l.slice(c, rs.span.end))

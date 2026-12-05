@@ -7,10 +7,10 @@ fn send_rows(
   kind : String,
   body : String,
 ) -> (Int32, Json, Bool) {
-  let make : (Int32, Int32) -> @core.RowEdit = if kind == "insert" {
-    (at, count) => Insert(at~, count~)
+  let make : (Int32, Int32) -> @core.LineEdit = if kind == "insert" {
+    (at, count) => Insert(axis=Rows, at~, count~)
   } else {
-    (at, count) => Delete(at~, count~)
+    (at, count) => Delete(axis=Rows, at~, count~)
   }
   handle_rows(s, e, cs, make, body)
 }
@@ -28,7 +28,7 @@ test "行の編集は、セルと式をずらし、版を上げ、返事に編�
   assert_eq(reply, {
     "version": 1,
     "sheet": "Zeta",
-    "edit": { "kind": "insert", "at": 0, "count": 2 },
+    "edit": { "axis": "rows", "kind": "insert", "at": 0, "count": 2 },
     "changed": 0,
     "comments_removed": [],
   })
@@ -157,7 +157,7 @@ test "保存で書き戻せない行の編集は、ファイルのブックで�
   assert_eq(status, 409)
   assert_false(changed)
   assert_eq(entry_at(s, name, "A1"), Value(Number(1.0)))
-  assert_eq(s.book.row_edits().length(), 0)
+  assert_eq(s.book.line_edits().length(), 0)
 }
 
 ///|
@@ -224,7 +224,7 @@ async fn insert_and_comment(s : State, e : Edits, hub : CommentHub) -> Unit {
   let r = (a1 : String) => @core.Range::parse(a1).unwrap()
   let _ = hub.comments.add(sheet="S", range=r("A1"), text="new", at="t1")
   let _ = hub.comments.add(sheet="S", range=r("A5"), text="old", at="t2")
-  hub.save(s.unsaved_row_edits())
+  hub.save(s.unsaved_line_edits())
 }
 
 ///|

@@ -34,7 +34,7 @@ pub struct Message {
 /// unsent は、人が送ったのに届け先（チャネル）が無かった印。送り直すか、Claude が返事を書くと外れる。
 /// resolved と unsent は別々に立つ。両方が立つのは、届かなかったまま人が解決にしたコメントで、解決が勝つ（waiting でない）。
 /// 外からは読むだけにし、変えるのは Comments の add、say、set_resolved、set_unsent を通す（決まりをそこに置くため）。
-/// range は A1 の番地で持つ。行の挿入と削除では Comments::edit_rows でずらす。
+/// range は A1 の番地で持つ。行の挿入と削除では Comments::edit_lines でずらす。
 /// FIXME: 列の挿入と削除を実装したら、列もずらす
 #derive(Eq, Debug)
 pub struct Comment {
@@ -73,10 +73,10 @@ pub(all) suberror CommentError {
 ///|
 /// シートの行の編集に合わせて、コメントの範囲をずらす。範囲が全部消えたコメントは、やりとりごと消す
 /// （Excel も、消した行のメモを消す）。消したコメントの id を返す。sheet は大文字小文字を区別しない。
-pub fn Comments::edit_rows(
+pub fn Comments::edit_lines(
   self : Comments,
   sheet : String,
-  edit : @core.RowEdit,
+  edit : @core.LineEdit,
 ) -> Array[String] {
   let lower = sheet.to_lower()
   let removed = []
@@ -241,7 +241,7 @@ pub fn Comment::to_json(self : Comment) -> Json {
 /// sheet は大文字小文字を区別しない。
 pub fn Comments::to_file_json(
   self : Comments,
-  unsaved : ArrayView[(String, @core.RowEdit)],
+  unsaved : ArrayView[(String, @core.LineEdit)],
 ) -> Json {
   let items = self.items.map(c => {
     let lower = c.sheet.to_lower()

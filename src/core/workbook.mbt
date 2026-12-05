@@ -27,8 +27,8 @@ pub struct Workbook {
   /// add_defined_name で足す。
   priv defined_names : Array[DefinedName]
   priv mut date_system : DateSystem
-  /// apply_row_edit で当てた行の編集（シートの名前と編集）。当てた順
-  priv row_edits : Array[(String, RowEdit)]
+  /// apply_line_edit で当てた行の編集（シートの名前と編集）。当てた順
+  priv line_edits : Array[(String, LineEdit)]
 }
 
 ///|
@@ -38,7 +38,7 @@ pub fn Workbook::new() -> Workbook {
     styles: StyleTable::new(),
     defined_names: [],
     date_system: Date1900,
-    row_edits: [],
+    line_edits: [],
   }
 }
 
