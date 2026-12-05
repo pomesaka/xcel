@@ -203,43 +203,6 @@ extern "js" fn stroke_segments(
   #|}
 
 ///|
-/// シートのタブを作り直す。左右の矢印、Home、End で移り、移った先をすぐ開く（WAI-ARIA のタブの自動の切り替え）。
-extern "js" fn render_tabs(
-  names : FixedArray[String],
-  active : Int32,
-  on_select : (Int32) -> Unit,
-) -> Unit =
-  #|(names, active, on_select) => {
-  #|  const nav = document.getElementById("tabs");
-  #|  nav.replaceChildren();
-  #|  const buttons = names.map((name, i) => {
-  #|    const b = document.createElement("button");
-  #|    b.type = "button"; b.role = "tab"; b.textContent = name; b.id = "tab-" + i;
-  #|    b.setAttribute("aria-controls", "scroller");
-  #|    b.setAttribute("aria-selected", String(i === active));
-  #|    b.tabIndex = i === active ? 0 : -1;
-  #|    // マウスで押したら格子へ focus を移す（Excel と同じく、続けて打った文字は選んだセルに入る）。
-  #|    // キー（Enter、Space。detail が 0）で押したら、作り直した同じタブへ focus を移す（矢印キーで続けて移れるように）
-  #|    b.addEventListener("click", (e) => {
-  #|      on_select(i);
-  #|      if (e.detail > 0) document.getElementById("editor").focus({ preventScroll: true });
-  #|      else nav.children[i]?.focus();
-  #|    });
-  #|    b.addEventListener("keydown", (e) => {
-  #|      const n = names.length;
-  #|      const to = e.key === "ArrowRight" ? (i + 1) % n : e.key === "ArrowLeft" ? (i + n - 1) % n
-  #|        : e.key === "Home" ? 0 : e.key === "End" ? n - 1 : -1;
-  #|      if (to < 0) return;
-  #|      e.preventDefault(); on_select(to); nav.children[to].focus();
-  #|    });
-  #|    nav.appendChild(b);
-  #|    return b;
-  #|  });
-  #|  document.getElementById("scroller").setAttribute("aria-labelledby", "tab-" + active);
-  #|  buttons[active]?.scrollIntoView({ block: "nearest", inline: "nearest" });
-  #|}
-
-///|
 extern "js" fn scroll_to_origin() -> Unit =
   #|() => { const s = document.getElementById("scroller"); s.scrollLeft = 0; s.scrollTop = 0; }
 

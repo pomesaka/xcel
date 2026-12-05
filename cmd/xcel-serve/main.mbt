@@ -232,7 +232,6 @@ async fn main {
           body,
         )
         // /api/set と同じく、先に流してから返事を書く。画面は /api/book（シートの並び）を取り直す
-        // FIXME: 画面（web/）は event: sheets をまだ聞いていない
         if changed {
           state.broadcast("event: sheets\ndata: " + reply.stringify() + "\n\n")
         }

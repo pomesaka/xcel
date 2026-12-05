@@ -62,11 +62,6 @@ fn apply_sheet(
         Err(r) => return Err(r)
       }
   }
-  let op : @view.SheetOp = match edit {
-    Add(..) => AddSheet
-    Rename(..) => RenameSheet
-    Delete(..) => DeleteSheet
-  }
   if edit is Rename(from~, to~) && from == to {
     return Ok((unchanged_reply(edits, book, from), false))
   }
@@ -153,19 +148,11 @@ fn apply_sheet(
   rename_pending(edits.pending, edit)
   edits.version += 1
   edits.rows_version = edits.version
-  let reply : Map[String, Json] = {
-    "version": Json::number(edits.version.to_double()),
-    "op": Json::string(@view.sheet_op_name(op)),
-    "sheets": Json::array(book.sheets().map(s => Json::string(s.name()))),
-    "changed": Json::number(changed.to_double()),
-  }
-  match edit {
-    Add(name~) | Delete(name~) => reply["sheet"] = Json::string(name)
-    Rename(from~, to~) => {
-      reply["sheet"] = Json::string(to)
-      reply["from"] = Json::string(from)
-    }
-  }
+  // op、sheet、from は画面が @view.sheet_edit_of_reply で読み戻すので、同じ所で組む
+  let reply = @view.sheet_edit_fields(edit)
+  reply["version"] = Json::number(edits.version.to_double())
+  reply["sheets"] = Json::array(book.sheets().map(s => Json::string(s.name())))
+  reply["changed"] = Json::number(changed.to_double())
   Ok((Json::object(reply), true))
 }
 
