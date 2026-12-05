@@ -111,7 +111,7 @@ async fn main {
       }
     }
     match (req.meth, path) {
-      (Get, "/") => send_text(conn, 200, "text/html; charset=utf-8", INDEX_HTML)
+      (Get, "/") => send_text(conn, 200, "text/html; charset=utf-8", index_html)
       (Get, "/app.js") =>
         if @fs.exists(js_path) {
           send_text(

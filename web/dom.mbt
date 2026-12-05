@@ -85,16 +85,17 @@ extern "js" fn fetch_text(
   done : (Int32, String) -> Unit,
 ) -> Unit =
   #|(url, token, done) => {
+  #|  // 通信の失敗だけを 0 にする。done の中で投げた例外まで通信の失敗にすると、done を 2 回呼び、原因も隠れる
   #|  fetch(url, { headers: { "x-xcel-token": token } })
-  #|    .then(async (r) => done(r.status, await r.text()))
-  #|    .catch((e) => done(0, String(e)));
+  #|    .then(async (r) => [r.status, await r.text()], (e) => [0, String(e)])
+  #|    .then(([s, t]) => done(s, t));
   #|}
 
 ///|
 /// SSE をつなぎ、names の名前の event ごとに on_event(名前, data) を呼ぶ。
 extern "js" fn listen_events(
   url : String,
-  names : Array[String],
+  names : FixedArray[String],
   on_event : (String, String) -> Unit,
   on_state : (Bool) -> Unit,
 ) -> Unit =
@@ -369,8 +370,8 @@ extern "js" fn post_json(
 ) -> Unit =
   #|(url, token, body, done) => {
   #|  fetch(url, { method: "POST", headers: { "x-xcel-token": token, "content-type": "application/json" }, body })
-  #|    .then(async (r) => done(r.status, await r.text()))
-  #|    .catch((e) => done(0, String(e)));
+  #|    .then(async (r) => [r.status, await r.text()], (e) => [0, String(e)])
+  #|    .then(([s, t]) => done(s, t));
   #|}
 
 ///|

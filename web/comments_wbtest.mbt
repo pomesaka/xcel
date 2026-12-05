@@ -55,7 +55,7 @@ test "CommentBook: 全部を読み、id で置き換え、セルと印は未解�
   assert_eq(book.at("S", 2, 2).map(c => c.id), ["c1"])
   assert_eq(book.at("S", 0, 0).length(), 0)
   assert_eq(book.at("T", 2, 2).length(), 0)
-  assert_eq(book.marks("S").map(m => m.0.to_a1()), ["B2:C3"])
+  assert_eq(book.corners("S").map(m => (m.0, m.1)), [(1, 2)])
   // 返事が届くと置き換わり、並びは変わらない
   book.put(
     @comment.Comment::from_json(
@@ -63,7 +63,7 @@ test "CommentBook: 全部を読み、id で置き換え、セルと印は未解�
     ),
   )
   assert_eq(book.items.map(c => c.id), ["c1", "c2"])
-  assert_eq(book.marks("S").map(m => m.1), [Replied])
+  assert_eq(book.corners("S").map(m => m.2), [Replied])
   book.put(
     @comment.Comment::from_json(
       comment_json("c3", "A1", ["human"], false, true),
@@ -73,4 +73,202 @@ test "CommentBook: 全部を読み、id で置き換え、セルと印は未解�
   // 読み直すと前の中身は残らない
   assert_eq(book.reset({ "comments": [] }), 0)
   assert_eq(book.items.length(), 0)
+}
+
+///|
+fn comment_on(
+  id : String,
+  sheet : String,
+  range : String,
+  by : Array[String],
+  resolved : Bool,
+  unsent : Bool,
+) -> @comment.Comment raise {
+  let j = comment_json(id, range, by, resolved, unsent)
+  guard j is Object(o)
+  o["sheet"] = Json::string(sheet)
+  @comment.Comment::from_json(Json::object(o))
+}
+
+///|
+test "counts: 未解決の返事ありと届いていないだけを、どのシートの分も数える" {
+  let book = CommentBook::new()
+  for
+    c in [
+      comment_on("c1", "S", "A1", ["human", "claude"], false, false),
+      comment_on("c2", "T", "A1", ["human", "claude"], false, false),
+      comment_on("c3", "S", "A1", ["human"], false, true),
+      comment_on("c4", "S", "A1", ["human"], true, true),
+      comment_on("c5", "S", "A1", ["human"], false, false),
+      comment_on("c6", "S", "A1", ["human", "claude"], true, false),
+    ] {
+    book.put(c)
+  }
+  assert_eq(book.counts(), (2, 1))
+}
+
+///|
+test "listed: シートの順、行、列の順。絞り込みと、名前に無いシートは後ろ" {
+  let book = CommentBook::new()
+  for
+    c in [
+      comment_on("c1", "T", "A1", ["human"], false, false),
+      comment_on("c2", "S", "B3", ["human"], false, false),
+      comment_on("c3", "S", "A3", ["human"], false, false),
+      comment_on("c4", "S", "C1:D9", ["human"], false, false),
+      comment_on("c5", "H", "A1", ["human"], false, false),
+      comment_on("c6", "S", "A1", ["human"], true, false),
+      comment_on("c7", "S", "A3", ["human"], false, false),
+    ] {
+    book.put(c)
+  }
+  let names = ["S", "T"]
+  // (未解決か, シート, 期待する id の並び)
+  let cases : Array[(Bool, String?, Array[String])] = [
+    (false, None, ["c4", "c3", "c7", "c2", "c1", "c5"]),
+    (false, Some("S"), ["c4", "c3", "c7", "c2"]),
+    (true, None, ["c6"]),
+    (true, Some("T"), []),
+  ]
+  for c in cases {
+    let got = book.listed(names, resolved=c.0, sheet?=c.1).map(x => x.id)
+    assert_eq(got, c.2, msg="resolved=\{c.0} sheet=\{c.1}")
+  }
+  // 状態が変わっても並びは変わらない
+  book.put(comment_on("c3", "S", "A3", ["human", "claude"], false, false))
+  assert_eq(book.listed(names, resolved=false, sheet="S").map(x => x.id), [
+    "c4", "c3", "c7", "c2",
+  ])
+}
+
+///|
+test "corners: 範囲の右上の角に 1 つ。重なったら届いていない、返事あり、返事待ちの順。順を逆にしても同じ" {
+  let list = [
+    comment_on("c1", "S", "A1:C4", ["human"], false, false),
+    comment_on("c2", "S", "C1", ["human", "claude"], false, false),
+    comment_on("c3", "S", "B1:C2", ["human"], false, true),
+    comment_on("c4", "S", "E5", ["human"], false, false),
+    comment_on("c5", "S", "F6", ["human"], true, true),
+    comment_on("c6", "T", "A1", ["human"], false, true),
+  ]
+  for rev in [false, true] {
+    let book = CommentBook::new()
+    let order = if rev { list.rev() } else { list }
+    for c in order {
+      book.put(c)
+    }
+    let got = book.corners("S")
+    got.sort_by((a, b) => a.0.compare(b.0))
+    assert_eq(got, [(0, 2, Unsent), (4, 4, Waiting)], msg="rev=\{rev}")
+  }
+}
+
+///|
+test "message_time: 今日は時刻だけ、ほかの日は月/日を付ける" {
+  let cases : Array[(String, String)] = [
+    ("2026-12-06T20:41:00+09:00", "20:41"),
+    ("2026-12-05T09:03:00+09:00", "12/5 09:03"),
+    ("2025-01-09T23:59:00+09:00", "1/9 23:59"),
+    ("おかしな形", "おかしな形"),
+  ]
+  for c in cases {
+    assert_eq(message_time(c.0, "2026-12-06"), c.1, msg=c.0)
+  }
+}
+
+///|
+test "書き込みの本文: 1 セルは B2、送り直すは空、解決と戻す" {
+  let one = @core.Range::parse("B2").unwrap()
+  assert_eq(
+    new_comment_body("S", one, "見て").stringify(),
+    "{\"sheet\":\"S\",\"range\":\"B2\",\"text\":\"見て\"}",
+  )
+  assert_eq(send_body("c1", "").stringify(), "{\"id\":\"c1\",\"text\":\"\"}")
+  assert_eq(
+    resolve_body("c1", false).stringify(),
+    "{\"id\":\"c1\",\"reopen\":false}",
+  )
+  assert_eq(
+    resolve_body("c1", true).stringify(),
+    "{\"id\":\"c1\",\"reopen\":true}",
+  )
+}
+
+///|
+test "comment_of_event: comment が無いか読めなければ None" {
+  let ok : Json = {
+    "comment": comment_json("c1", "A1", ["human"], false, false),
+  }
+  assert_eq(comment_of_event(ok.stringify()).map(c => c.id), Some("c1"))
+  for bad in ["{}", "{\"comment\":{\"id\":\"x\"}}", "not json"] {
+    assert_true(comment_of_event(bad) is None, msg=bad)
+  }
+}
+
+///|
+fn around_at(r : Int32, c : Int32) -> Around {
+  {
+    names: ["S", "T"],
+    sheet: "S",
+    at: (r, c),
+    range: { start: { row: r, col: c, }, end: { row: r, col: c, }, },
+    today: "2026-12-06",
+    connected: true,
+  }
+}
+
+///|
+test "model: アドレスの右は 0 件なら null、1 件なら id と状態、2 件以上なら件数" {
+  let p = CommentPanel::new()
+  p.load = Loaded
+  for
+    c in [
+      comment_on("c1", "S", "A1:B2", ["human", "claude"], false, false),
+      comment_on("c2", "S", "B2", ["human"], false, true),
+      comment_on("c3", "S", "C3", ["human"], true, false),
+    ] {
+    p.book.put(c)
+  }
+  // (選んだセル, cell の JSON)
+  let cases : Array[((Int32, Int32), String)] = [
+    ((0, 0), "{\"id\":\"c1\",\"status\":\"reply\",\"range\":\"A1:B2\"}"),
+    ((1, 1), "{\"count\":2}"),
+    ((2, 2), "null"),
+    ((5, 5), "null"),
+  ]
+  for c in cases {
+    let m = p.model(around_at(c.0.0, c.0.1))
+    guard m is Object({ "cell": cell, .. })
+    assert_eq(cell.stringify(), c.1, msg="\{c.0}")
+  }
+}
+
+///|
+test "model: 一覧はシートごとにまとめ、このシートだけなら見出しを出さない。開いていたコメントが消えたら一覧" {
+  let p = CommentPanel::new()
+  p.load = Loaded
+  p.open = true
+  for
+    c in [
+      comment_on("c1", "T", "A1", ["human"], false, false),
+      comment_on("c2", "S", "A1", ["human"], false, false),
+    ] {
+    p.book.put(c)
+  }
+  let groups = fn() {
+    guard p.model(around_at(0, 0)) is Object({ "list": Object(l), .. }) else {
+      return []
+    }
+    guard l.get("groups") is Some(Array(gs))
+    gs.map(g => {
+      guard g is Object({ "sheet": s, "rows": Array(rows), .. })
+      (s.stringify(), rows.length())
+    })
+  }
+  assert_eq(groups(), [("\"S\"", 1), ("\"T\"", 1)])
+  p.this_sheet = true
+  assert_eq(groups(), [("null", 1)])
+  p.view = Thread("c9")
+  guard p.model(around_at(0, 0)) is Object({ "view": String(v), .. })
+  assert_eq(v, "list")
 }

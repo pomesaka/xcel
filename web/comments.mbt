@@ -81,12 +81,97 @@ fn CommentBook::at(
 }
 
 ///|
-/// シートの格子に印を付ける、未解決のコメントの範囲と状態。
-fn CommentBook::marks(
+/// 状態の CSS の組（画面の DOM が class と文言を選ぶ鍵）。
+fn CommentStatus::key(self : CommentStatus) -> String {
+  match self {
+    Unsent => "unsent"
+    Waiting => "waiting"
+    Replied => "reply"
+    Resolved => "resolved"
+  }
+}
+
+///|
+/// 同じ角に印が重なったときに描く順（小さいほど急ぐ）。
+fn CommentStatus::urgency(self : CommentStatus) -> Int32 {
+  match self {
+    Unsent => 0
+    Replied => 1
+    Waiting => 2
+    Resolved => 3
+  }
+}
+
+///|
+/// 人の番のコメントの数（返事あり, 届いていない）。帯の「コメント」に出す。
+fn CommentBook::counts(self : CommentBook) -> (Int32, Int32) {
+  let mut reply = 0
+  let mut unsent = 0
+  for c in self.items {
+    match comment_status(c) {
+      Replied => reply += 1
+      Unsent => unsent += 1
+      _ => ()
+    }
+  }
+  (reply, unsent)
+}
+
+///|
+/// 一覧に出すコメント。resolved で未解決か解決済みかを選び、sheet を渡せばそのシートだけにする。
+/// 並びはシートの順（names の順。names に無いシートは後ろ）、その中は範囲の左上の行、列の順。
+/// 状態では並べ替えない（返事が届くたびに行が動くと、読もうとした行を見失う）。
+fn CommentBook::listed(
+  self : CommentBook,
+  names : Array[String],
+  resolved~ : Bool,
+  sheet? : String,
+) -> Array[@comment.Comment] {
+  let rank = fn(s : String) {
+    match names.search(s) {
+      Some(i) => i
+      None => names.length()
+    }
+  }
+  let out = self.items.filter(c => {
+    c.resolved == resolved &&
+    (match sheet {
+      Some(s) => c.sheet == s
+      None => true
+    })
+  })
+  out.sort_by((a, b) => {
+    let k = rank(a.sheet).compare(rank(b.sheet))
+    if k != 0 {
+      return k
+    }
+    let k = a.range.start.row.compare(b.range.start.row)
+    if k != 0 {
+      return k
+    }
+    a.range.start.col.compare(b.range.start.col)
+  })
+  out
+}
+
+///|
+/// 格子の印。未解決のコメントの範囲の右上のセル（行, 列）ごとに、いちばん急ぐ状態を 1 つ。
+fn CommentBook::corners(
   self : CommentBook,
   sheet : String,
-) -> Array[(@core.Range, CommentStatus)] {
-  self.items
-  .filter(x => x.sheet == sheet && !x.resolved)
-  .map(x => (x.range, comment_status(x)))
+) -> Array[(Int32, Int32, CommentStatus)] {
+  let out : Array[(Int32, Int32, CommentStatus)] = []
+  for c in self.items {
+    if c.sheet != sheet || c.resolved {
+      continue
+    }
+    let r = c.range.start.row
+    let col = c.range.end.col
+    let st = comment_status(c)
+    match out.search_by(x => x.0 == r && x.1 == col) {
+      Some(i) => if st.urgency() < out[i].2.urgency() { out[i] = (r, col, st) }
+      None => out.push((r, col, st))
+    }
+  }
+  out
 }

@@ -1,0 +1,289 @@
+///|
+/// コメントのパネル（格子の右に並ぶ。狭い幅では下から出る）の状態と、DOM に渡す形。
+/// 状態は MoonBit が持ち、DOM は dom_comments.mbt の render_comment_panel が、ここで作った JSON のとおりに組む。
+
+///|
+/// パネルに出しているもの。
+#derive(Eq, Debug)
+priv enum PanelView {
+  /// コメントの一覧
+  List
+  /// 1 件のやりとり（コメントの id）
+  Thread(String)
+  /// 新しいコメントを書く。範囲は送るまで格子の選択に付いていく
+  New
+}
+
+///|
+/// コメントの全部を読んだか。
+#derive(Eq, Debug)
+priv enum CommentsLoad {
+  Loading
+  Loaded
+  /// 読めなかった。理由を帯でなくパネルに出す
+  Failed(String)
+}
+
+///|
+/// 送っている途中の書き込み。同時には 1 つだけ送る（二度押しで同じ文を 2 回送らない）。
+#derive(Eq, Debug)
+priv enum Sending {
+  NewComment
+  Reply
+  Resend
+}
+
+///|
+priv struct CommentPanel {
+  book : CommentBook
+  mut open : Bool
+  mut view : PanelView
+  /// 一覧で解決済みを見ているか（偽なら未解決）
+  mut show_resolved : Bool
+  /// 一覧を開いているシートだけにするか
+  mut this_sheet : Bool
+  /// 解決にした直後のコメントの id。一覧の上に「元に戻す」を出す
+  mut undo : String?
+  mut load : CommentsLoad
+  mut sending : Sending?
+  /// 最後に送れなかった理由（送る欄の上に出す）。送り直すか、別の画面へ移ると消す
+  mut send_error : String?
+}
+
+///|
+fn CommentPanel::new() -> CommentPanel {
+  {
+    book: CommentBook::new(),
+    open: false,
+    view: List,
+    show_resolved: false,
+    this_sheet: false,
+    undo: None,
+    load: Loading,
+    sending: None,
+    send_error: None,
+  }
+}
+
+///|
+/// 開いているやりとりのコメント。一覧か新しいコメントなら None。
+fn CommentPanel::thread(self : CommentPanel) -> @comment.Comment? {
+  guard self.open && self.view is Thread(id) else { return None }
+  self.book.items.search_by(c => c.id == id).map(i => self.book.items[i])
+}
+
+///|
+/// パネルの外の、画面の今の状態。
+priv struct Around {
+  /// シートの並び（タブの順）
+  names : Array[String]
+  /// 開いているシート
+  sheet : String
+  /// 選んだセル（行, 列）
+  at : (Int32, Int32)
+  /// 選んだ範囲
+  range : @core.Range
+  /// 今日の日付（YYYY-MM-DD）。今日のやりとりは時刻だけを出す
+  today : String
+  /// SSE がつながっているか
+  connected : Bool
+}
+
+///|
+/// やりとりの時刻の出し方。今日なら 20:41、ほかの日なら 12/5 20:41。形の違う文字はそのまま。
+fn message_time(at : String, today : String) -> String {
+  guard at.length() >= 16 else { return at }
+  let day = at.unsafe_substring(start=0, end=10)
+  let time = at.unsafe_substring(start=11, end=16)
+  if day == today {
+    return time
+  }
+  // 2 桁の数（先頭の 0 を落とす）
+  let num = fn(s : String) {
+    let mut n = 0
+    for ch in s {
+      n = n * 10 + (ch.to_int() - '0'.to_int())
+    }
+    n
+  }
+  let month = num(at.unsafe_substring(start=5, end=7))
+  let date = num(at.unsafe_substring(start=8, end=10))
+  "\{month}/\{date} \{time}"
+}
+
+///|
+fn status_json(st : CommentStatus) -> Json {
+  Json::string(st.key())
+}
+
+///|
+/// DOM に渡すパネルの形。キーと値の意味は dom_comments.mbt の render_comment_panel の説明にある。
+fn CommentPanel::model(self : CommentPanel, around : Around) -> Json {
+  let (reply, unsent) = self.book.counts()
+  let here = self.book.at(around.sheet, around.at.0, around.at.1)
+  let cell : Json = match here {
+    [] => Json::null()
+    [c] => {
+      let st = comment_status(c)
+      {
+        "id": Json::string(c.id),
+        "status": status_json(st),
+        "range": Json::string(c.range.to_a1()),
+      }
+    }
+    list => { "count": Json::number(list.length().to_double()) }
+  }
+  let o : Map[String, Json] = {
+    "open": Json::boolean(self.open),
+    "view": Json::string(
+      match self.view {
+        List => "list"
+        Thread(_) => "thread"
+        New => "new"
+      },
+    ),
+    "reply": Json::number(reply.to_double()),
+    "unsent": Json::number(unsent.to_double()),
+    "cell": cell,
+    "connected": Json::boolean(around.connected),
+    "sending": match self.sending {
+      None => Json::string("")
+      Some(NewComment) => Json::string("new")
+      Some(Reply) => Json::string("reply")
+      Some(Resend) => Json::string("resend")
+    },
+    "send_error": match self.send_error {
+      Some(e) => Json::string(e)
+      None => Json::null()
+    },
+  }
+  match self.view {
+    List => o["list"] = self.list_model(around, here)
+    Thread(_) =>
+      match self.thread() {
+        Some(c) => o["thread"] = thread_model(c, around.today)
+        // 開いていたコメントが無くなった（行を消して範囲ごと消えた）。一覧を出す
+        None => {
+          o["view"] = Json::string("list")
+          o["list"] = self.list_model(around, here)
+        }
+      }
+    New =>
+      o["new"] = {
+        "sheet": Json::string(around.sheet),
+        "range": Json::string(around.range.to_a1()),
+      }
+  }
+  Json::object(o)
+}
+
+///|
+fn CommentPanel::list_model(
+  self : CommentPanel,
+  around : Around,
+  here : Array[@comment.Comment],
+) -> Json {
+  let o : Map[String, Json] = {
+    "show_resolved": Json::boolean(self.show_resolved),
+    "this_sheet": Json::boolean(self.this_sheet),
+    "new_range": Json::string(around.range.to_a1()),
+  }
+  match self.load {
+    Loading => {
+      o["state"] = Json::string("loading")
+      return Json::object(o)
+    }
+    Failed(msg) => {
+      o["state"] = Json::string("error")
+      o["error"] = Json::string(msg)
+      return Json::object(o)
+    }
+    Loaded => o["state"] = Json::string("ok")
+  }
+  let sheet = if self.this_sheet { Some(around.sheet) } else { None }
+  let pool = self.book.items.filter(c => {
+    match sheet {
+      Some(s) => c.sheet == s
+      None => true
+    }
+  })
+  let n_open = pool.filter(c => !c.resolved).length()
+  o["n_open"] = Json::number(n_open.to_double())
+  o["n_resolved"] = Json::number((pool.length() - n_open).to_double())
+  o["total"] = Json::number(self.book.items.length().to_double())
+  match self.undo.bind(id => self.book.items.search_by(c => c.id == id)) {
+    Some(i) => {
+      let c = self.book.items[i]
+      o["undo"] = {
+        "id": Json::string(c.id),
+        "range": Json::string(c.range.to_a1()),
+      }
+    }
+    None => ()
+  }
+  let items = self.book.listed(
+    around.names,
+    resolved=self.show_resolved,
+    sheet?,
+  )
+  let groups : Array[Json] = []
+  let mut cur : (String, Array[Json])? = None
+  let flush = fn(g : (String, Array[Json])?) {
+    match g {
+      Some((s, rows)) =>
+        groups.push({
+          "sheet": if self.this_sheet {
+            Json::null()
+          } else {
+            Json::string(s)
+          },
+          "rows": Json::array(rows),
+        })
+      None => ()
+    }
+  }
+  for c in items {
+    let row : Json = {
+      "id": Json::string(c.id),
+      "range": Json::string(c.range.to_a1()),
+      "status": status_json(comment_status(c)),
+      "excerpt": Json::string(c.thread[0].text),
+      "current": Json::boolean(here.iter().any(h => h.id == c.id)),
+    }
+    match cur {
+      Some((s, rows)) if s == c.sheet => rows.push(row)
+      _ => {
+        flush(cur)
+        cur = Some((c.sheet, [row]))
+      }
+    }
+  }
+  flush(cur)
+  o["groups"] = Json::array(groups)
+  Json::object(o)
+}
+
+///|
+fn thread_model(c : @comment.Comment, today : String) -> Json {
+  let st = comment_status(c)
+  let last = c.thread.length() - 1
+  let messages = c.thread.mapi((i, m) => {
+    let human = m.by is Human
+    (
+      {
+        "by": Json::string(if human { "human" } else { "claude" }),
+        "at": Json::string(m.at),
+        "time": Json::string(message_time(m.at, today)),
+        "text": Json::string(m.text),
+        "unsent": Json::boolean(i == last && human && st is Unsent),
+      } : Json)
+  })
+  {
+    "id": Json::string(c.id),
+    "sheet": Json::string(c.sheet),
+    "range": Json::string(c.range.to_a1()),
+    "status": status_json(st),
+    "resolved": Json::boolean(c.resolved),
+    "messages": Json::array(messages),
+  }
+}

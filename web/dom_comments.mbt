@@ -1,0 +1,234 @@
+///|
+/// コメントのパネルの DOM。ui-design の案（格子の右に並ぶパネル）のモックの描き方を写した。
+/// 状態は持たず、comment_panel.mbt の model の JSON のとおりに組み、操作は on_action(kind, arg) で返す。
+
+///|
+/// 今日の日付（手元の時刻の YYYY-MM-DD）。
+extern "js" fn today_iso() -> String =
+  #|() => { const d = new Date(), p = (n) => String(n).padStart(2, "0"); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`; }
+
+///|
+/// 支援技術に読み上げる。assertive は、届いていない、送れなかったなど、すぐ伝えること。
+extern "js" fn announce(text : String, assertive : Bool) -> Unit =
+  #|(text, assertive) => {
+  #|  const el = document.getElementById(assertive ? "live-assertive" : "live-polite");
+  #|  el.textContent = ""; setTimeout(() => { el.textContent = text; }, 30);
+  #|}
+
+///|
+/// セルの右上の角 (x, y) から左と下へ size の三角。hollow は白抜き（返事待ち）。
+extern "js" fn fill_corner(
+  ctx : Ctx,
+  x : Double,
+  y : Double,
+  size : Double,
+  color : String,
+  hollow : Bool,
+) -> Unit =
+  #|(ctx, x, y, size, color, hollow) => {
+  #|  ctx.beginPath(); ctx.moveTo(x - size, y + 0.5); ctx.lineTo(x - 0.5, y + 0.5); ctx.lineTo(x - 0.5, y + size); ctx.closePath();
+  #|  if (hollow) { ctx.fillStyle = "#ffffff"; ctx.fill(); ctx.strokeStyle = color; ctx.lineWidth = 1; ctx.stroke(); }
+  #|  else { ctx.fillStyle = color; ctx.fill(); }
+  #|}
+
+///|
+/// 破線の枠（開いているコメントの範囲）。
+extern "js" fn stroke_dashed(
+  ctx : Ctx,
+  x : Double,
+  y : Double,
+  w : Double,
+  h : Double,
+  color : String,
+) -> Unit =
+  #|(ctx, x, y, w, h, color) => {
+  #|  ctx.save(); ctx.setLineDash([5, 3]); ctx.strokeStyle = color; ctx.lineWidth = 2; ctx.strokeRect(x, y, w, h); ctx.restore();
+  #|}
+
+///|
+/// パネルの静かな部品（ボタン、書く欄、キー）に操作をつなぐ。最初に 1 回だけ呼ぶ。
+/// on_action(kind, arg) の kind と arg:
+/// - toggle、close、esc、back、this_sheet、new、cancel_new、cell、reload、undo_close: arg は空
+/// - open、resend、resolve、reopen: arg はコメントの id
+/// - filter: arg は open か resolved
+/// - send_new、send_reply: arg は書いた文（前後の空白を落とし、空なら送らない）
+/// Cmd+Option+M（Ctrl+Alt+M）は、どこに focus があっても new にする（Option で e.key が変わるので e.code で見る）。
+extern "js" fn setup_comment_panel(
+  on_action : (String, String) -> Unit,
+) -> Unit =
+  #|(on_action) => {
+  #|  window.__xcelCommentAction = on_action;
+  #|  const $ = (id) => document.getElementById(id);
+  #|  $("comments-toggle").onclick = () => on_action("toggle", "");
+  #|  document.querySelectorAll("#comments .close").forEach((b) => {
+  #|    b.innerHTML = '<svg viewBox="0 0 24 24" class="ico" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>';
+  #|    b.onclick = () => on_action("close", "");
+  #|  });
+  #|  $("back").onclick = () => on_action("back", "");
+  #|  $("this-sheet").onclick = () => on_action("this_sheet", "");
+  #|  $("cell-comment").onclick = () => on_action("cell", "");
+  #|  $("new-cancel").onclick = () => on_action("cancel_new", "");
+  #|  const submit = (form, ta, kind) => $(form).addEventListener("submit", (e) => {
+  #|    e.preventDefault();
+  #|    const text = $(ta).value.trim();
+  #|    if (!text) { $(ta).focus(); return; }
+  #|    on_action(kind, text);
+  #|  });
+  #|  submit("new-form", "new-text", "send_new");
+  #|  submit("reply-form", "reply-text", "send_reply");
+  #|  for (const id of ["new-text", "reply-text"]) $(id).addEventListener("keydown", (e) => {
+  #|    if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && !e.isComposing) { e.preventDefault(); e.target.form.requestSubmit(); }
+  #|  });
+  #|  window.addEventListener("keydown", (e) => {
+  #|    if (e.code === "KeyM" && e.altKey && (e.metaKey || e.ctrlKey) && !e.shiftKey) {
+  #|      e.preventDefault(); e.stopPropagation(); on_action("new", ""); return;
+  #|    }
+  #|    if (e.key === "Escape" && $("comments").contains(document.activeElement)) {
+  #|      e.preventDefault(); on_action("esc", "");
+  #|    }
+  #|  }, true);
+  #|}
+
+///|
+/// パネルと、帯のコメントの入口を model（comment_panel.mbt の CommentPanel::model の JSON）のとおりに描く。
+/// 書く欄の文字は描き直しで消さない（clear に名指しした欄だけを空にする）。
+/// focus は描いた後に focus を移す先。title（やりとりか新しいコメントの見出し）、close、toggle、seg、this-sheet、
+/// new-text、reply-text、resend、undo、resolve、current（選んだセルに当たる最初の行）、row:<id>。空なら移さない。
+extern "js" fn render_comment_panel(
+  model : String,
+  focus : String,
+  clear : String,
+) -> Unit =
+  #|(model, focus, clear) => {
+  #|  const m = JSON.parse(model);
+  #|  const $ = (id) => document.getElementById(id);
+  #|  const act = window.__xcelCommentAction;
+  #|  const h = (tag, attrs, ...kids) => {
+  #|    const el = document.createElement(tag);
+  #|    for (const [k, v] of Object.entries(attrs || {})) {
+  #|      if (v == null || v === false) continue;
+  #|      if (k === "class") el.className = v;
+  #|      else if (k.startsWith("on")) el.addEventListener(k.slice(2), v);
+  #|      else el.setAttribute(k, v === true ? "" : v);
+  #|    }
+  #|    for (const kid of kids.flat()) if (kid != null && kid !== false) el.append(kid.nodeType ? kid : String(kid));
+  #|    return el;
+  #|  };
+  #|  const PATHS = {
+  #|    comment: '<path d="M20 11.5a7.5 7.5 0 0 1-10.9 6.7L4 19.5l1.3-4.6A7.5 7.5 0 1 1 20 11.5z"/>',
+  #|    x: '<path d="M6 6l12 12M18 6L6 18"/>', back: '<path d="M14.5 6l-6 6 6 6"/>',
+  #|    warning: '<path d="M12 3.5l9 16H3z"/><path d="M12 10v4.5M12 17.5v.01"/>', check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
+  #|    clock: '<circle cx="12" cy="12" r="8"/><path d="M12 7.5V12l3 2"/>', reply: '<circle cx="12" cy="12" r="5" fill="currentColor" stroke="none"/>',
+  #|    error: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5v5M12 16v.01"/>', info: '<circle cx="12" cy="12" r="8.5"/><path d="M12 11v5M12 8v.01"/>',
+  #|  };
+  #|  const icon = (name) => {
+  #|    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  #|    svg.setAttribute("viewBox", "0 0 24 24"); svg.setAttribute("class", "ico"); svg.setAttribute("aria-hidden", "true");
+  #|    svg.innerHTML = PATHS[name]; return svg;
+  #|  };
+  #|  const VIEW = { reply: ["reply", "返事あり"], waiting: ["clock", "返事待ち"], unsent: ["warning", "届いていない"], resolved: ["check", "解決済み"] };
+  #|  const stateEl = (st) => h("span", { class: "state " + st }, icon(VIEW[st][0]), VIEW[st][1]);
+  #|  const msgbox = (tone, title, body, actions, stack) => h("div", { class: "msgbox " + tone + (stack ? " stack" : ""), role: tone === "error" ? "alert" : null },
+  #|    h("div", { class: "mb-main" }, icon(tone === "error" ? "error" : tone === "warning" ? "warning" : "info"),
+  #|      h("div", { class: "mb-text" }, h("p", { class: "mb-title" }, title), body ? h("p", { class: "mb-body" }, body) : null)),
+  #|    actions ? h("div", { class: "mb-actions" }, actions) : null);
+  #|  const titleKids = (sheet, range) => [h("span", { class: "range" }, range), h("span", { class: "sheetname" }, sheet)];
+  #|
+  #|  // 帯の入口
+  #|  const t = $("comments-toggle");
+  #|  const kids = [icon("comment"), h("span", { class: "label" }, "コメント")];
+  #|  if (m.reply) kids.push(h("span", { class: "count count-reply" }, icon("reply"), m.reply));
+  #|  if (m.unsent) kids.push(h("span", { class: "count count-unsent" }, icon("warning"), m.unsent));
+  #|  t.replaceChildren(...kids);
+  #|  const parts = ["コメント"]; if (m.reply) parts.push(`返事あり ${m.reply}件`); if (m.unsent) parts.push(`届いていない ${m.unsent}件`);
+  #|  t.setAttribute("aria-label", parts.join("、"));
+  #|  t.setAttribute("aria-expanded", String(m.open));
+  #|  const cb = $("cell-comment");
+  #|  if (!m.cell) cb.hidden = true;
+  #|  else if (m.cell.count) { cb.hidden = false; cb.replaceChildren(icon("comment"), m.cell.count + "件"); cb.setAttribute("aria-label", `このセルのコメント ${m.cell.count}件を一覧で見る`); }
+  #|  else { cb.hidden = false; const l = VIEW[m.cell.status][1]; cb.replaceChildren(icon("comment"), l); cb.setAttribute("aria-label", `${m.cell.range} のコメントを開く、${l}`); }
+  #|
+  #|  // パネルを開くと格子が狭くなる。狭い幅では下から出るシート
+  #|  document.body.classList.toggle("comments-open", m.open);
+  #|  $("comments").hidden = !m.open;
+  #|  $("panel-banner").replaceChildren(m.connected ? "" : msgbox("error", "返事を受け取れていない",
+  #|    ["xcel-serve との接続が切れている。ターミナルで ", h("code", {}, "xcel-serve <ブック>"), " を起動し直すと、自動でつなぎ直し、届いていた返事も出す。"]));
+  #|  for (const v of ["list", "thread", "new"]) $("view-" + v).hidden = v !== m.view;
+  #|  const sendErr = (kind) => m.send_error != null && m.sending === "" ? msgbox("error", "送れなかった", m.send_error) : "";
+  #|  const busy = (btn, on, label) => { btn.replaceChildren(...(on ? [h("span", { class: "spinner" }), label] : [label])); if (on) btn.setAttribute("aria-busy", "true"); else btn.removeAttribute("aria-busy"); };
+  #|
+  #|  if (m.view === "list") {
+  #|    const L = m.list;
+  #|    const filters = document.querySelector("#view-list .filters");
+  #|    filters.style.visibility = L.state === "ok" && L.total ? "" : "hidden";
+  #|    const opt = (key, label, n) => h("button", { type: "button", role: "radio", "aria-checked": String(L.show_resolved === (key === "resolved")),
+  #|      tabindex: L.show_resolved === (key === "resolved") ? "0" : "-1", onclick: () => act("filter", key),
+  #|      onkeydown: (e) => { if (e.key === "ArrowLeft" || e.key === "ArrowRight") { e.preventDefault(); act("filter", L.show_resolved ? "open" : "resolved"); } } },
+  #|      label, h("span", { class: "n" }, n ?? 0));
+  #|    $("seg").replaceChildren(opt("open", "未解決", L.n_open), opt("resolved", "解決済み", L.n_resolved));
+  #|    $("this-sheet").replaceChildren(icon("check"), "このシートだけ");
+  #|    $("this-sheet").setAttribute("aria-pressed", String(L.this_sheet));
+  #|    $("undo").replaceChildren(L.undo ? msgbox("info", `${L.undo.range} を解決にした`, null, [
+  #|      h("button", { class: "btn secondary", type: "button", onclick: () => act("reopen", L.undo.id) }, "元に戻す"),
+  #|      h("button", { class: "btn ghost icon", type: "button", "aria-label": "閉じる", onclick: () => act("undo_close", "") }, icon("x"))]) : "");
+  #|    const list = $("list");
+  #|    list.removeAttribute("aria-busy");
+  #|    if (L.state === "loading") { list.setAttribute("aria-busy", "true"); list.replaceChildren(h("div", { class: "loading" }, h("span", { class: "spinner" }), "読み込み中")); }
+  #|    else if (L.state === "error") list.replaceChildren(msgbox("error", "コメントを読み込めなかった", L.error,
+  #|      [h("button", { class: "btn primary", type: "button", onclick: () => act("reload", "") }, "読み込み直す")], true));
+  #|    else if (!L.total) list.replaceChildren(h("div", { class: "empty" }, h("p", {}, "コメントはまだ無い"),
+  #|      h("button", { class: "btn secondary", type: "button", onclick: () => act("new", "") }, icon("comment"), `${L.new_range} にコメントを書く`)));
+  #|    else if (!L.groups.length) list.replaceChildren(h("div", { class: "empty" }, h("p", {}, L.show_resolved ? "解決済みのコメントは無い" : "未解決のコメントは無い")));
+  #|    else list.replaceChildren(...L.groups.flatMap((g) => [
+  #|      g.sheet != null ? h("h3", { class: "group-name" }, g.sheet) : null,
+  #|      h("ul", { class: "rows", "aria-label": g.sheet }, g.rows.map((r) => h("li", {},
+  #|        h("button", { class: "row is-" + r.status, type: "button", "data-id": r.id, "aria-current": String(r.current), onclick: () => act("open", r.id) },
+  #|          h("span", { class: "addr" }, r.range), stateEl(r.status), h("p", { class: "excerpt" }, r.excerpt)))))]).filter(Boolean));
+  #|  }
+  #|  if (m.view === "thread") {
+  #|    const T = m.thread;
+  #|    $("thread-title").replaceChildren(...titleKids(T.sheet, T.range));
+  #|    $("back").replaceChildren(icon("back"));
+  #|    const res = $("resolve");
+  #|    res.textContent = T.resolved ? "未解決に戻す" : "解決にする";
+  #|    res.onclick = () => act(T.resolved ? "reopen" : "resolve", T.id);
+  #|    const items = T.messages.map((x) => h("li", { class: "msg " + x.by },
+  #|      h("div", { class: "meta" }, x.by === "claude" ? h("span", { class: "who" }, "Claude") : h("span", { class: "sr-only" }, "あなた"),
+  #|        h("time", { datetime: x.at }, x.time), x.unsent ? stateEl("unsent") : null),
+  #|      h("p", { class: "text" }, x.text)));
+  #|    if (T.status === "waiting") items.push(h("li", { class: "msg claude", "aria-busy": "true" },
+  #|      h("div", { class: "meta" }, h("span", { class: "who" }, "Claude"), h("span", { class: "spinner" }), "返事待ち")));
+  #|    $("thread-body").replaceChildren(h("ol", { class: "thread", "aria-label": "やりとり" }, items),
+  #|      T.resolved ? h("div", { class: "resolved-line" }, stateEl("resolved")) : "");
+  #|    // 届いていない知らせは、送る操作の近く（書く欄の上）に置く
+  #|    const resend = h("button", { class: "btn primary", type: "button", id: "resend", onclick: () => act("resend", T.id) });
+  #|    busy(resend, m.sending === "resend", "送り直す");
+  #|    $("reply-unsent").replaceChildren(T.status !== "unsent" ? "" : msgbox("warning", "Claude Code に届いていない",
+  #|      ["このブックのフォルダで、xcel のチャネルを付けた Claude Code が動いていない。次のコマンドで起動してから、送り直す。",
+  #|       h("code", { class: "cmd" }, "claude --dangerously-load-development-channels server:xcel")], [resend], true));
+  #|    $("reply-form").hidden = T.resolved;
+  #|    // 届いていない間は「送り直す」を主操作にし、書く欄の「送る」は控えめにする
+  #|    $("reply-send").className = "btn " + (T.status === "unsent" ? "secondary" : "primary");
+  #|    busy($("reply-send"), m.sending === "reply", "送る");
+  #|    $("reply-text").readOnly = m.sending === "reply";
+  #|    $("reply-error").replaceChildren(sendErr());
+  #|  }
+  #|  if (m.view === "new") {
+  #|    $("new-title").replaceChildren(...titleKids(m.new.sheet, m.new.range));
+  #|    busy($("new-send"), m.sending === "new", "送る");
+  #|    $("new-text").readOnly = m.sending === "new";
+  #|    $("new-error").replaceChildren(sendErr());
+  #|  }
+  #|  if (clear) $(clear).value = "";
+  #|  const target = focus === "title" ? $(m.view === "new" ? "new-text" : "thread-title")
+  #|    : focus === "close" ? document.querySelector("#comments .view:not([hidden]) .close")
+  #|    : focus === "seg" ? document.querySelector('#seg [aria-checked="true"]')
+  #|    : focus === "undo" ? (document.querySelector("#undo button") || document.querySelector('#seg [aria-checked="true"]'))
+  #|    : focus === "current" ? document.querySelector('#list .row[aria-current="true"]')
+  #|    : focus.startsWith("row:") ? (document.querySelector(`#list .row[data-id="${CSS.escape(focus.slice(4))}"]`) || document.querySelector("#list .row"))
+  #|    : focus === "toggle" ? $("comments-toggle")
+  #|    : focus ? $(focus) : null;
+  #|  if (target && !target.closest("[hidden]")) { target.focus({ preventScroll: false }); }
+  #|  const cur = document.querySelector('#list .row[aria-current="true"]');
+  #|  if (cur && m.view === "list") cur.scrollIntoView({ block: "nearest" });
+  #|}

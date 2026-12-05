@@ -92,6 +92,10 @@ priv struct App {
   history : History
   /// 帯に出す、書き込みの失敗と、戻さなかったセル。
   mut edit_error : String
+  /// コメントのパネル。
+  comments : CommentPanel
+  /// シートを開いた後に選ぶ範囲（行0, 列0, 行1, 列1）。別のシートのコメントを開いたときに使う。
+  mut select_after_open : (Int32, Int32, Int32, Int32)?
 }
 
 ///|
@@ -819,6 +823,7 @@ fn draw(app : App, sv : SheetView) -> Unit {
       "#9e9e9e",
     )
   }
+  draw_comment_marks(app, sv, vw, vh)
   draw_selection(app, sv, vw, vh)
   report("draw", now() - t0)
 }
@@ -1013,9 +1018,13 @@ fn open_sheet(app : App, i : Int32) -> Unit {
     app.editing = false
     app.edit_when_ready = false
     set_input_text("")
-    app.sel_r = 0
-    app.sel_c = 0
-    select_cell(app, 0, 0)
+    match app.select_after_open {
+      Some((r0, c0, r1, c1)) => {
+        app.select_after_open = None
+        select_range(app, r0, c0, r1, c1)
+      }
+      None => select_cell(app, 0, 0)
+    }
     // 最初に開いたときだけ格子に focus を置く。タブをキーで切り替えたときは、タブに focus を残す
     if first {
       focus_editor()
@@ -1057,6 +1066,8 @@ fn main {
     date1904: false,
     history: { undo: [], redo: [], },
     edit_error: "",
+    comments: CommentPanel::new(),
+    select_after_open: None,
   }
   fetch_text("/api/book", app.token, fn(status, body) {
     if status != 200 {
@@ -1100,8 +1111,15 @@ fn main {
     )
     listen_events(
       "/api/events?k=" + app.token,
-      ["change", "rows"],
+      FixedArray::from_array(["change", "rows", "comment"]),
       fn(name, data) {
+        if name == "comment" {
+          match comment_of_event(data) {
+            Some(c) => take_comment(app, c)
+            None => ()
+          }
+          return
+        }
         let j = @json.parse(data) catch { _ => Json::null() }
         note_version(app, j)
         if name == "rows" {
@@ -1130,13 +1148,17 @@ fn main {
             app.load_error = ""
             refetch_chunks(app)
             reload_version(app)
+            load_comments(app)
           }
         } else {
           app.conn_error = "サーバーとつながっていない。xcel-serve を起動し直すと、自動でつなぎ直す"
         }
         show_errors(app)
+        render_comments(app, "")
       },
     )
+    setup_comment_panel(fn(kind, arg) { comment_action(app, kind, arg) })
+    load_comments(app)
     let wanted = hash_param("s")
     let start = match app.names.search(wanted) {
       Some(i) => i
@@ -1158,6 +1180,8 @@ fn on_rows(app : App, j : Json) -> Unit {
     return
   }
   app.history.shift_rows(sheet, edit)
+  // コメントの範囲はサーバーがずらし（消えたものは消し）、ファイルに書いてから流すので、読み直す
+  load_comments(app)
   match app.sheet {
     Some(sv) if sv.name == sheet => {
       let rows = sv.rows.count() +

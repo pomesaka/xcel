@@ -129,7 +129,23 @@ fn select_cell(app : App, r : Int32, c : Int32) -> Unit {
   show_cell(app, sv, r, c)
   set_address(address(r, c))
   load_input(app)
+  render_comments(app, "")
   schedule(app)
+}
+
+///|
+/// 範囲を選ぶ。選んだセルは左上、動く角は右下。
+fn select_range(
+  app : App,
+  r0 : Int32,
+  c0 : Int32,
+  r1 : Int32,
+  c1 : Int32,
+) -> Unit {
+  select_cell(app, r0, c0)
+  if r1 != r0 || c1 != c0 {
+    extend_selection(app, r1, c1)
+  }
 }
 
 ///|
@@ -141,6 +157,7 @@ fn extend_selection(app : App, r : Int32, c : Int32) -> Unit {
   app.end_c = c
   show_cell(app, sv, r, c)
   set_address(range_address(sv.merges, app.range(sv)))
+  render_comments(app, "")
   schedule(app)
 }
 
