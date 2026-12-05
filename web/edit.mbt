@@ -4,6 +4,8 @@
 
 ///|
 /// キーを押したときの動き。
+// derive はテストの assert_eq だけが使う（本体のビルドでは使わないと出る）
+#warnings("-unused_value")
 #derive(Eq, Debug)
 priv enum KeyAction {
   /// 選んだセルを動かす（行, 列）。範囲は選んだセル 1 つに縮める。
@@ -223,6 +225,8 @@ fn scroll_to_show(
 
 ///|
 /// 書式を変えた 1 つのセル。before と after は書式の番号（POST /api/format の返事の style_before と style_after）。
+// derive はテストの assert_eq だけが使う（本体のビルドでは使わないと出る）
+#warnings("-unused_value")
 #derive(Eq, Debug)
 priv struct Restyled {
   at : @core.CellRef
@@ -422,11 +426,12 @@ fn range_address(merges : Array[Merge], m : Merge) -> String {
 /// - 書いた式の参照は、どのシートの 1 歩でも @formula.line_edit_rewrite で書き換える（ほかのシートの式も、編集したシートを指していればずれる）
 /// - 編集したシートの 1 歩は、書いたセル（書式の 1 歩なら書式を変えたセル）の番地をずらす。消えた行か列のセルを含む 1 歩は、戻す先が無いので捨てる
 ///   （1 歩の一部だけを戻すと、まとめて書いたものが半端に戻る）
+/// 返すのは、元に戻すとやり直すの列から捨てた歩の数（どちらも人が戻せなくなった操作なので足す）。
 fn History::shift_lines(
   self : History,
   sheet : String,
   edit : @core.LineEdit,
-) -> Unit {
+) -> Int32 {
   let rewrite = @formula.line_edit_rewrite(sheet, edit)
   let entry = fn(home : String, e : @view.Entry) -> @view.Entry {
     match e {
@@ -440,7 +445,7 @@ fn History::shift_lines(
     }
   }
   // 編集したシートのセルの番地をずらす。消えた行か列なら None
-  let move = fn(home : String, at : @core.CellRef) -> @core.CellRef? {
+  let shifted = fn(home : String, at : @core.CellRef) -> @core.CellRef? {
     if home == sheet {
       shift_cell(edit, at)
     } else {
@@ -454,7 +459,7 @@ fn History::shift_lines(
         Write(sheet=home, written~) => {
           let moved = []
           for w in written {
-            guard move(home, w.at) is Some(at) else { break }
+            guard shifted(home, w.at) is Some(at) else { break }
             moved.push({
               ..w,
               at,
@@ -469,7 +474,7 @@ fn History::shift_lines(
         Format(sheet=home, restyled~) => {
           let moved = []
           for r in restyled {
-            guard move(home, r.at) is Some(at) else { break }
+            guard shifted(home, r.at) is Some(at) else { break }
             moved.push({ ..r, at, })
           }
           if moved.length() == restyled.length() {
@@ -482,10 +487,27 @@ fn History::shift_lines(
   }
   let undo = shift(self.undo)
   let redo = shift(self.redo)
+  let dropped = self.undo.length() -
+    undo.length() +
+    self.redo.length() -
+    redo.length()
   self.undo.clear()
   self.undo.append(undo)
   self.redo.clear()
   self.redo.append(redo)
+  dropped
+}
+
+///|
+/// 行か列の編集で、元に戻すの歩を捨てたときに帯に出す文。捨てていなければ None。
+fn dropped_steps_text(dropped : Int32) -> String? {
+  if dropped <= 0 {
+    None
+  } else {
+    Some(
+      "ほかで行か列が消されたので、そこに書いた \{dropped} 件の操作を元に戻せなくなった",
+    )
+  }
 }
 
 ///|

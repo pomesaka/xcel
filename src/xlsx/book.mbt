@@ -35,6 +35,8 @@ priv struct BookParts {
   fills : Array[@core.Fill]
   /// 元の styles.xml にある、組み込みでない表示の形式
   num_fmts : Array[(Int32, String)]
+  /// metadata.xml の動的配列の印
+  dynamic : DynamicMeta
 }
 
 ///|
@@ -82,6 +84,7 @@ pub fn Book::open(bytes : BytesView) -> Book raise XlsxError {
     Some(p) => read_shared_strings(archive, p)
     None => { texts: [], plain: [], }
   }
+  let dynamic = read_dynamic_meta(archive, rels)
   let sheet_parts = []
   let root = parse_part(archive, workbook_part)
   if child(root, "workbookPr") is Some(pr) &&
@@ -122,7 +125,15 @@ pub fn Book::open(bytes : BytesView) -> Book raise XlsxError {
     let part = if kind is Worksheet { Some(rels[i].target) } else { None }
     sheet_parts.push(part)
     let formulas = match part {
-      Some(p) => read_sheet(archive, p, sheet, strings.texts, wb.date_system())
+      Some(p) =>
+        read_sheet(
+          archive,
+          p,
+          sheet,
+          strings.texts,
+          wb.date_system(),
+          dynamic.cells,
+        )
       None => { groups: {}, members: {}, }
     }
     model(workbook_part, wb.add_sheet(sheet)) |> ignore
@@ -160,6 +171,7 @@ pub fn Book::open(bytes : BytesView) -> Book raise XlsxError {
     borders: wb.styles.borders.length(),
     fills: wb.styles.fills.copy(),
     num_fmts: wb.styles.custom_num_fmts(),
+    dynamic,
   }
   archive.verify_rest()
   { workbook: wb, zip: archive, shared, warnings, parts, }

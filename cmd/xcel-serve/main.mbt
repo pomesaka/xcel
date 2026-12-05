@@ -263,7 +263,6 @@ async fn main {
         }
         let (status, reply, changed) = handle_merge(state, edits, op, body)
         // /api/set と同じく、先に流してから返事を書く
-        // FIXME: 画面（web/）は event: merge をまだ聞いていない。受けたら /api/sheet（merges）を取り直す
         if changed {
           state.broadcast(merge_event(reply, op))
         }
@@ -285,7 +284,6 @@ async fn main {
         }
         let (status, reply, changed) = handle_size(state, edits, axis, body)
         // /api/set と同じく、先に流してから返事を書く
-        // FIXME: 画面（web/）は event: size をまだ聞いていない。受けたら /api/sheet（行の高さと列の幅）を取り直す
         if changed {
           state.broadcast("event: size\ndata: " + reply.stringify() + "\n\n")
         }

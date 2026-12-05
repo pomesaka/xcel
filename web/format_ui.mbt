@@ -4,6 +4,8 @@
 
 ///|
 /// 帯の 1 つの操作。
+// derive はテストの assert_eq だけが使う（本体のビルドでは使わないと出る）
+#warnings("-unused_value")
 #derive(Eq, Debug)
 priv enum FormatAction {
   /// 太字を切り替える（⌘B）。打つ先のセルが太字なら外し、そうでなければ付ける（Excel と同じ）
@@ -30,6 +32,8 @@ fn FormatAction::parse(kind : String, arg : String) -> FormatAction? {
 
 ///|
 /// 打つ先のセルの書式。GET /api/cell の format（@view.CellFormatView::to_json）を読んだもの。
+// derive はテストの assert_eq だけが使う（本体のビルドでは使わないと出る）
+#warnings("-unused_value")
 #derive(Eq, Debug)
 priv struct FormatState {
   bold : Bool
@@ -120,12 +124,13 @@ fn fill_label(fill : String?) -> String {
 /// 打つ先の書式が届く前（None）は、前の表示を残す（選び直すたびにボタンがちらつかないように）。
 fn render_format(app : App) -> Unit {
   guard app.sheet is Some(_) else {
-    render_format_bar(true, false, "", "", fill_label(None))
+    render_format_bar(true, "", false, "", "", fill_label(None))
     return
   }
   guard app.format_now is Some(s) else { return }
   render_format_bar(
     false,
+    format_refusal(app.can_format).unwrap_or(""),
     s.bold,
     s.fill.unwrap_or(""),
     match s.align {
@@ -136,6 +141,18 @@ fn render_format(app : App) -> Unit {
     },
     fill_label(s.fill),
   )
+}
+
+///|
+/// 書式を変えられないブックの理由。/api/book の can_format が偽なら、その理由の文。
+fn format_refusal(can_format : Bool) -> String? {
+  if can_format {
+    None
+  } else {
+    Some(
+      "このブックは styles.xml を持たないので、書式を変えられない",
+    )
+  }
 }
 
 ///|
@@ -161,9 +178,13 @@ fn load_format(app : App) -> Unit {
 }
 
 ///|
-/// 帯のボタンの操作。kind は bold、fill、align、num、arg はその値。
+/// 帯のボタンの操作。kind は bold、fill、align、num、merge、unmerge、arg はその値。
 fn format_action(app : App, kind : String, arg : String) -> Unit {
-  if FormatAction::parse(kind, arg) is Some(action) {
+  if kind == "merge" {
+    merge_selection(app, Merge)
+  } else if kind == "unmerge" {
+    merge_selection(app, Unmerge)
+  } else if FormatAction::parse(kind, arg) is Some(action) {
     format_selection(app, action)
   }
 }
@@ -173,6 +194,12 @@ fn format_action(app : App, kind : String, arg : String) -> Unit {
 /// 書式は打っている文字を変えないので、編集の間も当てる。
 fn format_selection(app : App, action : FormatAction) -> Unit {
   guard app.sheet is Some(sv) else { return }
+  // 帯は押せなくしてあるが、⌘B はキーから来る
+  if format_refusal(app.can_format) is Some(why) {
+    app.edit_error = why
+    show_errors(app)
+    return
+  }
   let m = app.range(sv)
   let area = (m.r1 - m.r0 + 1).to_int64() * (m.c1 - m.c0 + 1).to_int64()
   if area > @view.format_cell_limit.to_int64() {
@@ -204,7 +231,7 @@ fn format_selection(app : App, action : FormatAction) -> Unit {
 /// 0 以上の数を、3 桁ごとに , で区切る（65,536）。断りの文で、桁の多い数を読み違えないように。
 fn group_digits(n : Int32) -> String {
   let s = n.to_string()
-  let b = StringBuilder::new()
+  let b = StringBuilder()
   for i, ch in s {
     if i > 0 && (s.length() - i) % 3 == 0 {
       b.write_char(',')

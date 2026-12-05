@@ -6,6 +6,8 @@
 
 ///|
 /// (行, 列)。どちらも 0 から数える。
+// derive はテストの assert_eq だけが使う（本体のビルドでは使わないと出る）
+#warnings("-unused_value")
 #derive(Eq, Debug)
 priv struct Selection {
   /// 打つ先。数式バーの中身と、番地の右のコメントの印はこのセル。押して選んだとき（at）は結合の左上。

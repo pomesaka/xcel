@@ -4,7 +4,9 @@ package "pomesaka/xcel/src/testbook"
 // Values
 pub fn build(ArrayView[(String, String)]) -> Bytes
 
-pub fn minimal_parts(shared_strings? : String, styles? : String) -> Array[(String, String)]
+pub let dynamic_metadata : String
+
+pub fn minimal_parts(shared_strings? : String, styles? : String, metadata? : String) -> Array[(String, String)]
 
 pub fn sample() -> Bytes
 
@@ -15,6 +17,8 @@ pub fn shared_strings_xml(String) -> String
 pub fn sheet_xml(String, after? : String) -> String
 
 pub fn styles_xml(String) -> String
+
+pub fn with_metadata(Array[(String, String)], String) -> Array[(String, String)]
 
 pub fn with_part(Array[(String, String)], String, String?) -> Array[(String, String)]
 

@@ -396,6 +396,8 @@ fn book_reply(state : State, edits : Edits) -> Json {
       o["version"] = Json::number(edits.version.to_double())
       // 画面と CLI は、打った日付をこの基準のシリアル値にする（@view.parse_entry の date_system）
       o["date1904"] = Json::boolean(state.book.date_system() is Date1904)
+      // 書式の口（handle_format）が styles.xml の無さで断るかと同じ条件。画面は false なら書式の帯を押せなくする
+      o["can_format"] = Json::boolean(state.opened.can_add_formats())
       Json::object(o)
     }
     _ => j

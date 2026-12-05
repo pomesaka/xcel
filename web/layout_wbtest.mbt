@@ -178,6 +178,6 @@ test "outgrows: 書いたセルが格子の先の余白に食い込んだら tru
     (300, 40, ["A1", "A500"], true),
   ]
   for c in cases {
-    assert_eq(outgrows(c.0, c.1, c.2.map(at)), c.3, msg="\{c.2}")
+    assert_eq(outgrows(c.0, c.1, c.2.map(at)), c.3, msg=@debug.to_string(c.2))
   }
 }

@@ -36,6 +36,15 @@ fn Axis::size(self : Axis, i : Int32) -> Double {
 }
 
 ///|
+/// i 番目の大きさを size にし、後ろの始まりをずらす（見出しの境をドラッグしている間）。
+fn Axis::set_size(self : Axis, i : Int32, size : Double) -> Unit {
+  let d = size - self.size(i)
+  for j in (i + 1)..<self.starts.length() {
+    self.starts[j] += d
+  }
+}
+
+///|
 /// 位置 pos を含む番号。範囲の外は端に寄せる。0 件の軸では 0。
 fn Axis::index_at(self : Axis, pos : Double) -> Int32 {
   let n = self.count()

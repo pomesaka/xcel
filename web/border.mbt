@@ -1,5 +1,7 @@
 ///|
 /// 罫線の 1 本の見た目。@view.border_json の辺の [太さ, 線の種類, 色]。
+// derive はテストの assert_eq だけが使う（本体のビルドでは使わないと出る）
+#warnings("-unused_value")
 #derive(Eq, Hash, Debug)
 priv struct Line {
   /// 画面のピクセル（1〜3）
