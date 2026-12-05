@@ -61,11 +61,19 @@ async fn CommentHub::open(
 
 ///|
 /// コメントをファイルに書く。書きかけのファイルを残さないよう、隣に書いてから置き換える。
-async fn CommentHub::save(self : CommentHub) -> Unit {
+/// 守る決まり: ファイルの番地は、いつもディスクの xlsx の番地と合う。保存していない行の編集（unsaved）は
+/// Comments::to_file_json が逆に当てる。xlsx を保存したら、unsaved を空にしてもう一度書く。
+async fn CommentHub::save(
+  self : CommentHub,
+  unsaved : ArrayView[(String, @core.RowEdit)],
+) -> Unit {
   guard self.book_path is Some(book) else { return }
   let path = comments_path(book)
   let tmp = path + ".tmp"
-  @fs.write_text(tmp, self.comments.to_json().stringify(indent=2) + "\n")
+  @fs.write_text(
+    tmp,
+    self.comments.to_file_json(unsaved).stringify(indent=2) + "\n",
+  )
   @fs.rename(tmp, path, replace=true)
 }
 
@@ -353,7 +361,7 @@ async fn comment_route(
   } else {
     None
   }
-  hub.save() catch {
+  hub.save(state.unsaved_row_edits()) catch {
     e => {
       error(
         500,

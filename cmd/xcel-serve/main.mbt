@@ -155,7 +155,7 @@ async fn main {
       }
       (Post, "/api/save") => {
         conn.skip_request_body()
-        let (status, j) = save_reply(state, edits)
+        let (status, j) = save_reply(state, edits, comments)
         send_json(conn, status, j.stringify())
       }
       (Get, "/api/sheet") =>
@@ -213,20 +213,33 @@ async fn main {
             return
           }
         }
-        let kind = if path == "/api/rows/insert" { "insert" } else { "delete" }
+        let make : (Int32, Int32) -> @core.RowEdit = if path ==
+          "/api/rows/insert" {
+          (at, count) => Insert(at~, count~)
+        } else {
+          (at, count) => Delete(at~, count~)
+        }
         let (status, reply, changed) = handle_rows(
           state,
           edits,
           comments.comments,
-          kind,
+          make,
           body,
         )
+        // /api/set と同じく、先に流してから返事を書く
         if changed {
-          // コメントの範囲も変わるので、ファイルに書き直す
-          comments.save()
           state.broadcast("event: rows\ndata: " + reply.stringify() + "\n\n")
         }
         send_json(conn, status, reply.stringify())
+        // 範囲が全部消えたコメントをファイルから除く。ずらしたコメントは、ディスクの xlsx の番地で書くので変わらない
+        if changed {
+          comments.save(state.unsaved_row_edits()) catch {
+            e =>
+              eprintln(
+                "xcel-serve: 行の編集の後にコメントのファイルを書けない: \{e}",
+              )
+          }
+        }
       }
       _ => send_json(conn, 404, "{\"error\": \"無い\"}")
     }

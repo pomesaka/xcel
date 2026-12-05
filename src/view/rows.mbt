@@ -52,7 +52,7 @@ fn int_field(o : Map[String, Json], key : String) -> Int32? {
 
 ///|
 /// POST /api/rows/insert と /api/rows/delete の本文。
-/// `{"sheet": シートの名前, "at": 0 から数えた行, "count": 行の数, "base"?: 読んだ版}`。kind は口で決まる。
+/// `{"sheet": シートの名前, "at": 0 から数えた行, "count": 行の数, "base"?: 読んだ版}`。挿入か削除かは口で決まる。
 pub(all) struct RowsBody {
   sheet : String
   edit : @core.RowEdit
@@ -60,22 +60,29 @@ pub(all) struct RowsBody {
 }
 
 ///|
-/// kind は "insert" か "delete"（口の名前）。
-pub fn parse_rows_body(kind : String, j : Json) -> Result[RowsBody, String] {
+/// make は、口で決まる編集の作り方（0 から数えた行と数から RowEdit）。
+pub fn parse_rows_body(
+  j : Json,
+  make : (Int32, Int32) -> @core.RowEdit,
+) -> Result[RowsBody, String] {
   guard j is Object(o) else {
     return Err("本文は JSON のオブジェクトで書く")
   }
   guard o.get("sheet") is Some(String(sheet)) else {
     return Err("sheet にシートの名前を書く")
   }
-  let edit = match
-    parse_row_edit({
-      "kind": Json::string(kind),
-      "at": o.get("at").unwrap_or(Json::null()),
-      "count": o.get("count").unwrap_or(Json::number(1.0)),
-    }) {
-    Ok(e) => e
-    Err(m) => return Err(m)
+  let count = match o.get("count") {
+    None => Some(1)
+    Some(_) => int_field(o, "count")
+  }
+  guard int_field(o, "at") is Some(at) && count is Some(count) else {
+    return Err("at と count に 0 以上の整数を書く")
+  }
+  let edit = make(at, count)
+  guard edit.check() is Ok(_) else {
+    return Err(
+      "行の範囲が外れている（at は 0 から、count は 1 以上で、シートの行の数まで）",
+    )
   }
   let base = match o.get("base") {
     None | Some(Null) => None

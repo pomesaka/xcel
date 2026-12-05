@@ -42,6 +42,8 @@ pub fn parse_list_literal(String) -> Array[String]?
 
 pub fn range_after(ArrayView[RowEdit], Range) -> Range?
 
+pub fn range_before(ArrayView[RowEdit], Range) -> (Range, Bool)
+
 pub fn rewrite_defined_names(Array[DefinedName], Array[String], (String, String, Int32, Int32) -> String?) -> Result[Array[DefinedName], ModelError]
 
 pub fn rows_after(ArrayView[RowEdit], Int32) -> Int32?
@@ -451,8 +453,10 @@ pub(all) enum RowEdit {
   Insert(at~ : Int32, count~ : Int32)
   Delete(at~ : Int32, count~ : Int32)
 }
+pub fn RowEdit::below(Self) -> Range
 pub fn RowEdit::check(Self) -> Result[Unit, ModelError]
 pub fn RowEdit::range(Self, Range) -> Range?
+pub fn RowEdit::range_before(Self, Range) -> (Range, Bool)
 pub fn RowEdit::row(Self, Int32) -> Int32?
 pub fn RowEdit::row_before(Self, Int32) -> Int32?
 pub fn RowEdit::span(Self, Int32, Int32) -> (Int32, Int32)?
@@ -462,7 +466,7 @@ pub fn RowEdit::splits(Self, Range) -> Bool
 pub(all) struct RowEditReport {
   rewritten : Array[(String, CellRef)]
   moved : Array[(String, CellRef)]
-  shifted : Array[(String, CellRef)]
+  shifted : Array[(String, Range)]
 }
 
 #derive(Eq, @debug.Debug)

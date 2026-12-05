@@ -433,6 +433,31 @@ fn dependents_in(
 }
 
 ///|
+/// 範囲と重なる範囲を読む式。dependents_in を範囲に広げたもの。
+fn dependents_in_range(
+  index : Map[String, SheetIndex],
+  sheet : String,
+  range : @core.Range,
+  f : (CellKey) -> Unit,
+) -> Unit {
+  guard index.get(sheet) is Some(ix) else { return }
+  for col, list in ix.by_col {
+    if col >= range.start.col && col <= range.end.col {
+      for d in list {
+        if d.range.overlaps(range) {
+          f(d.target)
+        }
+      }
+    }
+  }
+  for d in ix.wide {
+    if d.range.overlaps(range) {
+      f(d.target)
+    }
+  }
+}
+
+///|
 /// 式のセル key の値を読む式。配列数式は範囲の全部のセルに値を配るので、範囲のセルを読む式も入れる。
 fn Calc::each_dependent(
   self : Calc,
@@ -567,6 +592,7 @@ fn Calc::recalc_from(
   self : Calc,
   seeds : Array[CellKey],
   changed_values : Array[CellKey],
+  changed_ranges~ : Array[(String, @core.Range)] = [],
 ) -> Report {
   let dirty : @hashset.HashSet[CellKey] = @hashset.HashSet([])
   // 下流にある計算できない式。値は変えないので、その先の計算できる式は計算し直さない（後でたどるだけ）
@@ -601,6 +627,10 @@ fn Calc::recalc_from(
   }
   for k in changed_values {
     self.dependents_of(k, mark)
+  }
+  for r in changed_ranges {
+    dependents_in_range(self.index, r.0, r.1, mark)
+    dependents_in_range(self.dynamic_index, r.0, r.1, mark)
   }
   while queue.pop() is Some(k) {
     self.each_dependent(k, mark)
@@ -987,6 +1017,9 @@ pub fn Calc::edit_rows(
     Ok(r) => r
     Err(e) => return Err(Model(e))
   }
+  // FIXME: 依存を作り直さず、持っている式の読んだ結果（Expr）と逆引きのキーをずらせば、実際のブック
+  // （式 6091、1 行の挿入）で build の約 50ms が無くなる見込み（2026-12-06 に測った内訳。計 200ms、PM と確認して今はやらない）。
+  // apply_row_edit の書き直しも、ここの Expr を使えば式の読み直しの約 35ms が減る
   self.build()
   let seeds : Array[CellKey] = edited.rewritten.map(p => {
     sheet: p.0,
@@ -998,5 +1031,5 @@ pub fn Calc::edit_rows(
       seeds.push(key)
     }
   }
-  Ok(self.recalc_from(seeds, edited.shifted.map(p => { sheet: p.0, at: p.1, })))
+  Ok(self.recalc_from(seeds, [], changed_ranges=edited.shifted))
 }

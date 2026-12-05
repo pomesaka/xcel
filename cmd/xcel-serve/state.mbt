@@ -15,6 +15,9 @@ priv struct State {
   /// 書き込みの set_cell の Report.stale）。保存で fullCalcOnLoad を立てるかを決める。
   /// 一度立ったら下ろさない。Book::save は毎回、開いたときの元の zip から書くので、前の保存で立てた印は残らない。
   mut stale : Bool
+  /// ディスクの xlsx に入っている行の編集の数（ブックの row_edits の先頭から）。xcel save が通るたびに今の数にする。
+  /// コメントのファイルを、ディスクの xlsx の番地で書くのに使う（unsaved_row_edits）
+  mut saved_row_edits : Int32
 }
 
 ///|
@@ -68,7 +71,15 @@ fn State::new(file : String, opened : Opened, today : Int32) -> State {
     cf: Map([]),
     listeners: [],
     stale: !report.stale.is_empty(),
+    saved_row_edits: 0,
   }
+}
+
+///|
+/// まだディスクの xlsx に入っていない行の編集。当てた順。
+fn State::unsaved_row_edits(self : State) -> ArrayView[(String, @core.RowEdit)] {
+  let all = self.book.row_edits()
+  all[self.saved_row_edits:]
 }
 
 ///|

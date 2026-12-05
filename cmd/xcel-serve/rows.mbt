@@ -1,6 +1,8 @@
 ///|
 /// 読んだ版（base）の後に行の挿入か削除があったら、断る理由。base が無ければ確かめない。
 /// 409 にするのは、書き手が読み直せば通るため（版が新しすぎる 400 とは違う）。
+/// WHY ブック全体の版で比べる: ほかのシートの式も、行を動かしたシートを指せば綴りが変わる。
+/// WHY NOT シートごと: 式を書く書き込みは、書くシートと別のシートの番地を読んだ上で書くので、シートで分けても守れない
 fn stale_base(edits : Edits, base : Int32?) -> Refused? {
   match base {
     Some(b) if b < edits.rows_version =>
@@ -37,7 +39,7 @@ fn shift_pending(
 }
 
 ///|
-/// POST /api/rows/insert と /api/rows/delete。kind は "insert" か "delete"。
+/// POST /api/rows/insert と /api/rows/delete。make は口で決まる編集の作り方（行と数から RowEdit）。
 /// 返すのは（状態の番号, 返事, 流すか）。返事は event: rows の data と同じで、
 /// `{"version", "sheet", "edit": row_edit_json, "changed": 値の変わったセルの数, "comments_removed": [id]}`。
 /// 断るとき（4xx）は何も変えない。
@@ -45,13 +47,13 @@ fn handle_rows(
   state : State,
   edits : Edits,
   hub : @comment.Comments,
-  kind : String,
+  make : (Int32, Int32) -> @core.RowEdit,
   body : String,
 ) -> (Int32, Json, Bool) {
   let j = @json.parse(body) catch {
     _ => return (400, error_json("本文が JSON でない"), false)
   }
-  let req = match @view.parse_rows_body(kind, j) {
+  let req = match @view.parse_rows_body(j, make) {
     Ok(r) => r
     Err(m) => return (400, error_json(m), false)
   }
@@ -108,7 +110,25 @@ fn apply_rows(
         status: 409,
         message: "値のあるセルがシートの端の外に出る: \{m}",
       })
-    Err(e) => return Err({ status: 409, message: @debug.to_string(e), })
+    // シートは上で確かめ、編集の範囲は parse_rows_body が確かめた
+    Err(NoSheet(s) | Model(NoSheet(s))) =>
+      return Err({ status: 404, message: "シートが無い: " + s, })
+    // 行の編集はこれらの誤りを出さない。出たらサーバーの誤り
+    Err(
+      PartOfArray(_)
+      | Model(
+        OverlappingMerge(_, _)
+        | OverlappingColumns(_, _)
+        | InvalidSheetName(_)
+        | DuplicateSheetName(_)
+        | DuplicateDefinedName(_)
+        | EmptyRanges,
+      ),
+    ) as e =>
+      return Err({
+        status: 500,
+        message: "行の編集が想定しない誤りで断られた: \{@debug.to_string(e)}",
+      })
   }
   if !report.stale.is_empty() {
     state.stale = true

@@ -7,7 +7,12 @@ fn send_rows(
   kind : String,
   body : String,
 ) -> (Int32, Json, Bool) {
-  handle_rows(s, e, cs, kind, body)
+  let make : (Int32, Int32) -> @core.RowEdit = if kind == "insert" {
+    (at, count) => Insert(at~, count~)
+  } else {
+    (at, count) => Delete(at~, count~)
+  }
+  handle_rows(s, e, cs, make, body)
 }
 
 ///|
@@ -106,6 +111,9 @@ test "人の変更の記録とコメントの番地をずらし、消えた行�
   )
   let body = "{\"sheet\":\"Zeta\",\"client\":\"web\",\"cells\":[{\"at\":\"A4\",\"value\":4},{\"at\":\"A6\",\"value\":6}]}"
   assert_eq(send(s, e, body).0, 200)
+  // ほかのシートの記録は動かない
+  let other = "{\"sheet\":\"Alpha\",\"client\":\"web\",\"cells\":[{\"at\":\"B9\",\"value\":9}]}"
+  assert_eq(send(s, e, other).0, 200)
   // 4 行目を消す
   let (status, reply, _) = send_rows(
     s, e, cs, "delete", "{\"sheet\":\"Zeta\",\"at\":3}",
@@ -115,7 +123,10 @@ test "人の変更の記録とコメントの番地をずらし、消えた行�
   assert_eq(cs.get("c2").map(c => c.range.to_a1()), Some("A5"))
   let changes = get(changes_json(s, e, false), "changes")
   guard changes is Array(list) else { fail("changes が配列でない") }
-  assert_eq(list.map(c => get(c, "at")), ["A5"])
+  assert_eq(list.map(c => (get(c, "sheet"), get(c, "at"))), [
+    ("Zeta", "A5"),
+    ("Alpha", "B9"),
+  ])
 }
 
 ///|
@@ -177,4 +188,93 @@ test "キーで指した書き込みは、書くときの行に当たる。読�
   )
   assert_eq(status, 400)
   assert_false(changed)
+}
+
+///|
+/// 一時のフォルダに、A3 に 7 を持つシート S のブックを置き、ファイルから開いた State とコメントの置き場を作る。
+async fn comment_book() -> (String, State, CommentHub) {
+  let dir = @fs.tmpdir(prefix="xcel-rows")
+  let path = dir + "/b.xlsx"
+  let bytes = @testbook.build(
+    @testbook.with_part(
+      @testbook.minimal_parts(),
+      "xl/worksheets/sheet1.xml",
+      Some(@testbook.sheet_xml("<row r=\"3\"><c r=\"A3\"><v>7</v></c></row>")),
+    ),
+  )
+  @fs.write_binary(path, bytes)
+  let book = @xlsx.Book::open(bytes) catch { err => abort("\{err}") }
+  let s = State::new("b.xlsx", File(path~, book~), 46024)
+  (path, s, CommentHub::open(Some(path), 0))
+}
+
+///|
+/// 1 行目の前に 2 行足し、足した行の A1 と、元の A3（今の A5）にコメントを付けて、ファイルに書く。
+async fn insert_and_comment(s : State, e : Edits, hub : CommentHub) -> Unit {
+  assert_eq(
+    send_rows(
+      s,
+      e,
+      hub.comments,
+      "insert",
+      "{\"sheet\":\"S\",\"at\":0,\"count\":2}",
+    ).0,
+    200,
+  )
+  let r = (a1 : String) => @core.Range::parse(a1).unwrap()
+  let _ = hub.comments.add(sheet="S", range=r("A1"), text="new", at="t1")
+  let _ = hub.comments.add(sheet="S", range=r("A5"), text="old", at="t2")
+  hub.save(s.unsaved_row_edits())
+}
+
+///|
+/// コメントの置き場を開き直したときの (id, 範囲, snapped)。
+async fn reopened_comments(path : String) -> Array[(String, String, Bool)] {
+  let hub = CommentHub::open(Some(path), 0)
+  hub.comments.items.map(c => (c.id, c.range.to_a1(), c.snapped))
+}
+
+///|
+async test "行の編集の後、保存せずに開き直すと、コメントはディスクの xlsx の番地にあり、足した行のものは寄せた印が立つ" {
+  let (path, s, hub) = comment_book()
+  let e = Edits::new()
+  insert_and_comment(s, e, hub)
+  // サーバーの中では今の番地
+  assert_eq(hub.comments.get("c2").map(c => c.range.to_a1()), Some("A5"))
+  // ディスクの xlsx は行を足す前のまま。A3 の 7 に、コメント c2 が付いている
+  let disk = @xlsx.Book::open(@fs.read_binary(path)) catch {
+    err => abort("\{err}")
+  }
+  assert_eq(
+    disk.workbook
+    .sheet("S")
+    .unwrap()
+    .get(@core.CellRef::parse("A3").unwrap())
+    .map(c => c.value),
+    Some(Number(7.0)),
+  )
+  assert_eq(reopened_comments(path), [("c1", "A1", true), ("c2", "A3", false)])
+  @fs.remove(path.rev_split_once("/").unwrap().0.to_string(), recursive=true)
+}
+
+///|
+async test "行の編集の後に保存して開き直すと、コメントは今の番地にあり、寄せた印は立たない" {
+  let (path, s, hub) = comment_book()
+  let e = Edits::new()
+  insert_and_comment(s, e, hub)
+  let (status, _) = save_reply(s, e, hub)
+  assert_eq(status, 200)
+  let disk = @xlsx.Book::open(@fs.read_binary(path)) catch {
+    err => abort("\{err}")
+  }
+  assert_eq(
+    disk.workbook
+    .sheet("S")
+    .unwrap()
+    .get(@core.CellRef::parse("A5").unwrap())
+    .map(c => c.value),
+    Some(Number(7.0)),
+  )
+  assert_eq(reopened_comments(path), [("c1", "A1", false), ("c2", "A5", false)])
+  @fs.remove(path.rev_split_once("/").unwrap().0.to_string(), recursive=true)
 }
