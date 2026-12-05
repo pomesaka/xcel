@@ -32,7 +32,7 @@ let implemented_functions : Array[String] = [
   // 財務（finance.mbt）
    "PMT", "FV", "PV", "NPER", "RATE", "IPMT", "PPMT", "CUMIPMT", "CUMPRINC", "NPV",
   "IRR", "XNPV", "XIRR", "MIRR", "SLN", "SYD", "DDB", "DB", "EFFECT", "NOMINAL",
-  "PDURATION", "RRI", "ISPMT", "FVSCHEDULE",
+  "PDURATION", "RRI", "ISPMT", "FVSCHEDULE", "VDB", "DOLLARDE", "DOLLARFR",
   // 数学と三角（mathfn.mbt）
    "TRUNC", "SIGN", "PI", "EXP", "LN", "LOG10", "LOG", "SIN", "COS", "TAN", "ATAN",
   "SINH", "COSH", "TANH", "ASINH", "ASIN", "ACOS", "ACOSH", "ATANH", "ATAN2", "COT",
