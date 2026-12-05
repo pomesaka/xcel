@@ -247,6 +247,9 @@ test "引数の誤りと読めないブックは UsageError か XlsxError" {
     ["diff", "a", "b", "--sheet", "S"],
     ["diff", "a", "b", "--header-rows", "1"],
     ["dump", "a", "b"],
+    ["check"],
+    ["check", "a", "b"],
+    ["check", "b", "--sheet", "S"],
     ["cf", "b", "--today", "2027/02/22"],
     ["cf", "b", "--today", "2027-02-30"],
     ["cf", "b", "--header-row", "0"],
@@ -1069,4 +1072,32 @@ test "listens_in_args と sse_block" {
 test "decode: encode_query は空白、+、日本語を逃がす" {
   // サーバーの decode（serve_wbtest の同じ名前のテスト）が、これを "/a b+あ" に戻す
   assert_eq(encode_query("/a b+あ"), "/a%20b%2B%E3%81%82")
+}
+
+///|
+test "check は保存された値のある循環をファイルから見つけ、無ければ空の配列を出す" {
+  // (シート S の行, 出力, 終了コードを 1 にするか)
+  let cases : Array[(String, String, Bool)] = [
+    (
+      "<row r=\"1\"><c r=\"A1\"><f>B1+1</f><v>7</v></c><c r=\"B1\"><f>A1</f><v>7</v></c><c r=\"C1\"><f>A1+1</f><v>8</v></c></row>",
+      "{\"circular\":[{\"sheet\":\"S\",\"at\":\"A1\"},{\"sheet\":\"S\",\"at\":\"B1\"}]}",
+      true,
+    ),
+    (
+      "<row r=\"1\"><c r=\"A1\"><v>1</v></c><c r=\"B1\"><f>A1</f><v>1</v></c></row>",
+      "{\"circular\":[]}", false,
+    ),
+  ]
+  for c in cases {
+    let bytes = @testbook.build(
+      @testbook.with_part(
+        @testbook.minimal_parts(),
+        "xl/worksheets/sheet1.xml",
+        Some(@testbook.sheet_xml(c.0)),
+      ),
+    )
+    let out = execute(parse_command(["check", "b.xlsx"]), _ => bytes)
+    assert_eq(out.stdout, c.1, msg=c.0)
+    assert_eq(out.failed, c.2, msg=c.0)
+  }
 }

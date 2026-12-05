@@ -116,6 +116,9 @@ pub struct Calc {
   priv parsed : Map[String, Result[@formula.Expr, String]]
   /// 定義された名前の式を、綴りから読んだ結果。読めない式は None
   priv names_parsed : Map[String, @formula.Expr?]
+  /// ブックで今、循環参照になっている式のセル。計算のたびに、計算したセルの分だけ Report.circular で差し替える。
+  /// build は作り直さない（edit_lines が番地をずらす）
+  priv circular : @hashset.HashSet[CellKey]
 }
 
 ///|
@@ -186,6 +189,7 @@ pub fn Calc::new(book : @core.Workbook, today~ : Int32, now? : Double) -> Calc {
     arrays: [],
     parsed: Map([]),
     names_parsed: Map([]),
+    circular: @hashset.HashSet([]),
   }
   calc.build()
   calc
@@ -603,12 +607,93 @@ pub fn Calc::recalc_missing(self : Calc) -> Report {
     .keys()
     .filter(k => self.stored(k) is Empty)
     .collect()
-  self.recalc_from(
+  // 保存された値のある循環も見つける。依存のグラフで決まるので、式を評価しない（保存された値を変えない）
+  for k in self.cycles_from(self.formulas.keys().collect()) {
+    self.circular.insert(k)
+  }
+  let report = self.recalc_from(
     clock,
     [],
     with_volatile=false,
     only=(missing, missing_skipped),
   )
+  // 開いたときに見つけた循環は、計算しなかった式のものも知らせる
+  { ..report, circular: self.circular(), }
+}
+
+///|
+/// roots からたどれる依存のグラフで、循環に入る計算する式。グラフの辺は、式に書かれた参照と、
+/// 覚えている評価で決まった参照（OFFSET などの前の評価の範囲）で、式を評価しない。
+/// Excel の文書（"Excel Recalculation"）の「セルが直接か間接に自分に依存すれば循環参照」に合わせ、
+/// IF の通らない枝の参照も辺にする（評価で読んだセルで決めると、SUM が引数のエラーで止まるように、
+/// 読む先が値と計算の順で変わり、同じブックでも開き方で循環が変わる）。
+fn Calc::cycles_from(self : Calc, roots : Array[CellKey]) -> Array[CellKey] {
+  cycles(roots, k => {
+    let out : Array[CellKey] = []
+    self.each_dependent(k, d => if self.formulas.contains(d) { out.push(d) })
+    out
+  })
+}
+
+///|
+/// nodes から next でたどるグラフの、循環に入る節。強連結成分（Tarjan）を明示のスタックで求め、
+/// 2 つ以上の節の成分と、自分へ辺のある節を返す。
+fn cycles(
+  nodes : Array[CellKey],
+  next : (CellKey) -> Array[CellKey],
+) -> Array[CellKey] {
+  let index : Map[CellKey, Int32] = Map([])
+  let low : Map[CellKey, Int32] = Map([])
+  let on_stack : @hashset.HashSet[CellKey] = @hashset.HashSet([])
+  let stack : Array[CellKey] = []
+  let out : Array[CellKey] = []
+  let mut counter = 0
+  for root in nodes {
+    if index.contains(root) {
+      continue
+    }
+    let work : Array[(CellKey, Array[CellKey], Int32)] = []
+    let visit = (k : CellKey) => {
+      index[k] = counter
+      low[k] = counter
+      counter += 1
+      stack.push(k)
+      on_stack.insert(k)
+      work.push((k, next(k), 0))
+    }
+    visit(root)
+    while work.last() is Some((k, succ, i)) {
+      if i < succ.length() {
+        work[work.length() - 1] = (k, succ, i + 1)
+        let d = succ[i]
+        if !index.contains(d) {
+          visit(d)
+        } else if on_stack.contains(d) {
+          low[k] = @cmp.minimum(low[k], index[d])
+        }
+        continue
+      }
+      work.pop() |> ignore
+      if work.last() is Some((parent, _, _)) {
+        low[parent] = @cmp.minimum(low[parent], low[k])
+      }
+      if low[k] != index[k] {
+        continue
+      }
+      let component = []
+      while stack.pop() is Some(m) {
+        on_stack.remove(m)
+        component.push(m)
+        if m == k {
+          break
+        }
+      }
+      if component.length() > 1 || succ.contains(k) {
+        out.append(component)
+      }
+    }
+  }
+  out
 }
 
 ///|
@@ -679,6 +764,8 @@ pub fn Calc::set_cell(
   self.arrays.retain(a => a.owner != key)
   self.formulas.remove(key)
   self.skipped.remove(key)
+  // 計算する式なら recalc_from が計算して決め直す。値と計算できない式は計算しないので、ここで外す
+  self.circular.remove(key)
   self.touch_extent(name, at)
   for k in cleared {
     self.touch_extent(name, k.0.at)
@@ -897,41 +984,88 @@ fn Calc::run(
   dirty : @hashset.HashSet[CellKey],
   stale : Array[CellKey],
 ) -> Report {
-  let (report, resized) = self.run_once(dirty, stale)
-  let mut report = report
-  let mut resized = resized
-  // こぼれる式の範囲が変わったら、値が入ったか空になったセルを読む式を計算し直す。
-  // 範囲が互いに押し合う式が止まらないときのために、回数を限る
+  // 計算した式。循環のセルの控えを、この式の分だけ差し替える
+  let computed = dirty.iter().collect()
+  // 循環の式は、計算しても値を書かない。計算の前の依存のグラフ（評価で決まる参照は前の評価の範囲）で決める
+  let mut known : @hashset.HashSet[CellKey] = @hashset.HashSet(
+    self.cycles_from(computed),
+  )
+  let mut report : Report? = None
+  let mut dirty = dirty
+  let mut stale = stale
+  let mut resized : Array[CellKey] = []
   let mut rounds = 0
-  while resized.length() > 0 && rounds < spill_rounds {
-    let (d, s) = self.downstream([], resized, [], false)
-    if d.length() == 0 && s.length() == 0 {
+  let mut owners : @hashset.HashSet[CellKey] = @hashset.HashSet([])
+  while true {
+    let (first, more) = self.run_once(dirty, stale, known)
+    report = Some(
+      match report {
+        Some(r) => merge_reports(r, first)
+        None => first
+      },
+    )
+    resized = more
+    // こぼれる式の範囲が変わったら、値が入ったか空になったセルを読む式を計算し直す。
+    // 範囲が互いに押し合う式が止まらないときのために、回数を限る
+    while resized.length() > 0 && rounds < spill_rounds {
+      let (d, s) = self.downstream([], resized, [], false)
+      if d.length() == 0 && s.length() == 0 {
+        break
+      }
+      computed.append(d.iter().collect())
+      let (next, more) = self.run_once(d, s.iter().collect(), known)
+      report = report.map(r => merge_reports(r, next))
+      resized = more
+      rounds += 1
+    }
+    // 評価で決まる参照が変わったので、循環を依存のグラフで決め直す。
+    // 計算の前に循環と見て値を書かなかったが、もう循環でない式（OFFSET の範囲が外れた）は、下流ごと計算し直す。
+    // 逆に計算の中で循環になった式は、値を書いた後なので、そのまま残す（Excel の「前回の計算値」）
+    owners = @hashset.HashSet(self.cycles_from(computed))
+    let released = known.iter().filter(k => !owners.contains(k)).collect()
+    if released.is_empty() || rounds >= spill_rounds {
       break
     }
-    let (next, more) = self.run_once(d, s.iter().collect())
-    report = merge_reports(report, next)
-    resized = more
+    let (d, s) = self.downstream(released, [], [], false)
+    computed.append(d.iter().collect())
+    dirty = d
+    stale = s.iter().collect()
+    known = owners
     rounds += 1
   }
+  let mut report = report.unwrap()
   // 限りに達しても範囲が決まらない。その範囲のこぼれる式の持ち主を、循環参照として知らせる（値は最後の計算のまま）
-  if resized.length() > 0 {
-    let owners : @hashset.HashSet[CellKey] = @hashset.HashSet(report.circular)
-    for k in resized {
-      for a in self.arrays {
-        if a.is_spill() && a.sheet == k.sheet && a.want.contains(k.at) {
-          owners.insert(a.owner)
-        }
+  for k in resized {
+    for a in self.arrays {
+      if a.is_spill() && a.sheet == k.sheet && a.want.contains(k.at) {
+        owners.insert(a.owner)
       }
     }
-    report = { ..report, circular: owners.iter().collect(), }
   }
+  let rank = self.rank()
+  report = { ..report, circular: owners.iter().collect(), }
+  report.circular.sort_by_key(rank)
   if rounds > 0 {
-    let rank = self.rank()
     report.changed.sort_by_key(rank)
-    report.circular.sort_by_key(rank)
     report.stale.sort_by_key(e => rank(e.0))
   }
+  for k in computed {
+    self.circular.remove(k)
+  }
+  for k in report.circular {
+    self.circular.insert(k)
+  }
   report
+}
+
+///|
+/// ブックで今、循環参照になっている式のセル。シートの順、行、列の順。
+/// Report.circular はその計算で見つけたものだけだが、こちらは前の計算で見つけて、まだ壊れていないものも含む。
+/// 循環の決め方は Calc::cycles_from。
+pub fn Calc::circular(self : Calc) -> Array[CellKey] {
+  let out = self.circular.iter().collect()
+  out.sort_by_key(self.rank())
+  out
 }
 
 ///|
@@ -981,13 +1115,14 @@ fn Calc::run_once(
   self : Calc,
   dirty : @hashset.HashSet[CellKey],
   stale : Array[CellKey],
+  known : @hashset.HashSet[CellKey],
 ) -> (Report, Array[CellKey]) {
   let pass = {
     calc: self,
     dirty,
     marks: Map([]),
     stack: [],
-    circular: @hashset.HashSet([]),
+    circular: @hashset.HashSet(known.iter().collect()),
     changed: [],
     resized: @hashset.HashSet([]),
   }
@@ -1148,7 +1283,12 @@ fn Pass::compute(self : Pass, key : CellKey) -> @core.Value {
   self.stack.pop() |> ignore
   self.marks[key] = Done
   self.calc.remember_dynamic(key, fc, found)
+  // 循環のセルは計算した値を書かない。Excel は反復計算が無効のとき「0 か前回の計算値」を出す
+  // （Microsoft の "Remove or allow a circular reference"）。前の値の無いセル（打ったばかりの式）は 0 にする
   if self.circular.contains(key) {
+    if self.calc.stored(key) is Empty {
+      self.write(key, Number(0.0))
+    }
     return self.calc.stored(key)
   }
   for e in results {
@@ -1508,6 +1648,20 @@ pub fn Calc::edit_lines(
     }
   }
   self.build()
+  // 循環のセルの控えを、編集の後の番地に移す。消えたセルは外す。式が変わったセルは下の計算が決め直す
+  let moved = self.circular
+    .iter()
+    .filter_map(k => {
+      if k.sheet != name {
+        return Some(k)
+      }
+      edit.cell(k.at).map(at => { sheet: name, at, })
+    })
+    .collect()
+  self.circular.clear()
+  for k in moved {
+    self.circular.insert(k)
+  }
   let seeds : Array[CellKey] = edited.rewritten.map(p => {
     sheet: p.0,
     at: p.1,

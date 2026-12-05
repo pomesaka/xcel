@@ -3,7 +3,7 @@
 /// `xcel-serve --demo` は手で組み立てた試作のブック（XCEL_DEMO_ROWS、XCEL_DEMO_COLS、XCEL_DEMO_DENSE）。
 /// - GET /            画面の HTML（秘密が無いのでトークン無し）
 /// - GET /app.js      画面のスクリプト（web/ を js でビルドしたもの）
-/// - GET /api/book    ファイル名、絶対パス、版、シートの一覧
+/// - GET /api/book    ファイル名、絶対パス、版、シートの一覧、ブックの循環参照（State::circular_json）
 /// - GET /api/sheet?name=S        シートの形（@view.sheet_layout）
 /// - GET /api/cells?name=S&r=R&c=C  塊 (R, C) のセル（@view.grid_chunk）
 /// - GET /api/cell?name=S&at=B3   数式バーに出す文字

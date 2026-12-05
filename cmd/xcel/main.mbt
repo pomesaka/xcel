@@ -59,12 +59,17 @@ async fn main {
       f.write(bytes)
       f.close()
     }
-    Ok(out.stdout)
+    Ok(out)
   } catch {
     e => Err(e)
   }
   match result {
-    Ok(stdout) => println(stdout)
+    Ok(out) => {
+      println(out.stdout)
+      if out.failed {
+        @env.exit(1)
+      }
+    }
     Err(e) => {
       eprintln(error_json(e))
       @env.exit(1)

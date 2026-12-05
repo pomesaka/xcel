@@ -546,3 +546,44 @@ test "table_reply: 保存前の書き込みと再計算の入った今の値で�
     }
   }
 }
+
+///|
+test "set の返事と book の返事は、ブック全体の今の循環を circular で返し、無ければ空の配列" {
+  let s = write_state()
+  let e = Edits::new()
+  assert_eq(get(book_reply(s, e), "circular"), [])
+  let (_, reply, _) = send(
+    s, e, "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"A1\",\"formula\":\"B1\"}]}",
+  )
+  let want : Json = [
+    { "sheet": "Zeta", "at": "A1" },
+    { "sheet": "Zeta", "at": "B1" },
+  ]
+  assert_eq(get(reply, "circular"), want)
+  // 打ったばかりの循環の式は、前の値が無いので 0
+  assert_eq(shown(s, "Zeta", "A1"), "0")
+  // 循環と関係の無いセルを書いても、ほかのシートの循環を返し続ける
+  let (_, reply, _) = send(
+    s, e, "{\"sheet\":\"Alpha\",\"cells\":[{\"at\":\"B1\",\"value\":5}]}",
+  )
+  assert_eq(get(reply, "circular"), want)
+  assert_eq(get(book_reply(s, e), "circular"), want)
+  // 循環を壊すと空になる
+  let (_, reply, _) = send(
+    s, e, "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"A1\",\"value\":1}]}",
+  )
+  assert_eq(get(reply, "circular"), [])
+}
+
+///|
+test "保存された値のある循環のブックを開くと、book の返事に circular が入る" {
+  let (s, _) = file_state(
+    "<row r=\"1\"><c r=\"A1\"><f>B1+1</f><v>7</v></c><c r=\"B1\"><f>A1</f><v>7</v></c></row>",
+  )
+  let e = Edits::new()
+  assert_eq(get(book_reply(s, e), "circular"), [
+    { "sheet": "S", "at": "A1" },
+    { "sheet": "S", "at": "B1" },
+  ])
+  assert_eq(shown(s, "S", "A1"), "7")
+}

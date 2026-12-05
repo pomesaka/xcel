@@ -30,6 +30,8 @@ pub fn cell_format(@core.Workbook, @core.Cell?, @core.ColorContext) -> CellForma
 
 pub fn cell_view(@core.Workbook, @core.Sheet, @core.CellRef) -> CellView?
 
+pub fn circular_json(Array[(String, @core.CellRef)]) -> @json.Json
+
 pub fn diff_keyed(@core.Workbook, @core.Workbook, String, String, header? : HeaderRows) -> Result[KeyedDiff, ViewError]
 
 pub fn diff_positional(@core.Workbook, @core.Workbook) -> PositionalDiff

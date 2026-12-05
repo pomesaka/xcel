@@ -47,6 +47,8 @@ enum Command {
   )
   DiffPositional(a~ : String, b~ : String)
   Dump(path~ : String)
+  /// 直さないと壊れたままのもの（今は循環参照）を出す
+  Check(path~ : String)
   Resave(input~ : String, output~ : String)
 }
 
@@ -60,7 +62,8 @@ fn Command::inputs(self : Command) -> Array[String] {
     | Table(path~, ..)
     | Cf(path~, ..)
     | Validations(path~, ..)
-    | Dump(path~) => [path]
+    | Dump(path~)
+    | Check(path~) => [path]
     DiffKeyed(a~, b~, ..) | DiffPositional(a~, b~) => [a, b]
     Resave(input~, ..) => [input]
   }
@@ -73,7 +76,12 @@ fn Command::needs_today(self : Command) -> Bool {
   match self {
     Help(_) | Sheets(..) | Resave(..) => false
     Cf(today~, ..) | Validations(today~, ..) => today is None
-    Read(..) | Table(..) | DiffKeyed(..) | DiffPositional(..) | Dump(..) => true
+    Read(..)
+    | Table(..)
+    | DiffKeyed(..)
+    | DiffPositional(..)
+    | Dump(..)
+    | Check(..) => true
   }
 }
 
@@ -82,6 +90,8 @@ fn Command::needs_today(self : Command) -> Bool {
 struct Output {
   stdout : String
   file : (String, Bytes)?
+  /// 終了コードを 1 にするか。出力は標準出力に出す（xcel check が壊れたものを見つけたとき）
+  failed : Bool
 }
 
 ///|
@@ -127,6 +137,9 @@ let commands : Array[(String, String, String)] = [
   ),
   (
     "dump", "xcel dump <book>", "ブック全体を 1 セル 1 行のテキストにする",
+  ),
+  (
+    "check", "xcel check <book>", "直さないと壊れたままのもの（循環参照）",
   ),
   (
     "resave", "xcel resave <in> <out>", "読んで何も変えずに書く（往復の確かめ）",
@@ -339,6 +352,11 @@ fn parse_command(args : Array[String]) -> Command raise UsageError {
       guard pos is [path] else { raise bad() }
       Dump(path~)
     }
+    "check" => {
+      let (pos, _) = parse_flags(rest, [])
+      guard pos is [path] else { raise bad() }
+      Check(path~)
+    }
     "resave" => {
       let (pos, _) = parse_flags(rest, [])
       guard pos is [input, output] else { raise bad() }
@@ -501,9 +519,9 @@ fn execute(
     let filled = fill_uncached(book, now)
     (book, filled)
   }
-  let json = (j : Json) => { stdout: j.stringify(), file: None, }
+  let json = (j : Json) => { stdout: j.stringify(), file: None, failed: false, }
   match command {
-    Help(name) => { stdout: help_text(name), file: None, }
+    Help(name) => { stdout: help_text(name), file: None, failed: false, }
     Sheets(path~) => json(sheets_json(open_book(path)))
     Read(path~, sheet~, range~, with_empty_formulas~) => {
       let (book, filled) = open_filled(path)
@@ -537,7 +555,15 @@ fn execute(
     DiffPositional(a~, b~) =>
       json(diff_positional_json(open_filled(a).0, open_filled(b).0))
     Dump(path~) =>
-      { stdout: @view.dump(open_filled(path).0.workbook), file: None, }
+      {
+        stdout: @view.dump(open_filled(path).0.workbook),
+        file: None,
+        failed: false,
+      }
+    Check(path~) => {
+      let (j, found) = check_json(open_book(path), now)
+      { stdout: j.stringify(), file: None, failed: found, }
+    }
     Resave(input~, output~) => {
       let bytes = read(input)
       let out = @xlsx.Book::open(bytes).save()
@@ -548,6 +574,7 @@ fn execute(
           "same": Json::boolean(bytes == out),
         }).stringify(),
         file: Some((output, out)),
+        failed: false,
       }
     }
   }

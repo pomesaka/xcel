@@ -316,6 +316,17 @@ fn recalculated_with_report(
 }
 
 ///|
+/// `xcel check` の出力。`{"circular": @view.circular_json}` と、壊れたものを見つけたか。開いたときと同じく保存された値を信じて計算し
+/// （recalc_missing）、その中で循環参照を見つける。
+fn check_json(book : @xlsx.Book, now : Double) -> (Json, Bool) {
+  let circular = recalculated(book, now).circular()
+  (
+    { "circular": @view.circular_json(circular.map(k => (k.sheet, k.at))) },
+    !circular.is_empty(),
+  )
+}
+
+///|
 /// `xcel cf` の出力。
 fn cf_json(
   book : @xlsx.Book,
