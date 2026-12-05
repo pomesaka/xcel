@@ -73,6 +73,12 @@ test "input_text: セルの中身を数式バーの文字にする" {
     (None, ""),
     (formula_cell("A1+1"), "=A1+1"),
     (value_cell(Number(1.0)), "1"),
+    // 数に読める文字のセルは、打ち直しても文字のままになるよう ' を付ける
+    (value_cell(Text("1,234")), "'1,234"),
+    (value_cell(Text("10%")), "'10%"),
+    (value_cell(Text("(5)")), "'(5)"),
+    (value_cell(Text("$5")), "'$5"),
+    (value_cell(Text("12,34")), "12,34"),
     (value_cell(Number(0.1)), "0.1"),
     (value_cell(Number(-3.5)), "-3.5"),
     (value_cell(Number(1.0e21)), "1e+21"),
@@ -134,7 +140,7 @@ test "Entry の JSON: 形と、読めない JSON を断る" {
 ///|
 /// 規則の境目に当たる文字を混ぜた、短い文字。
 fn random_text(rand : @random.Rand) -> String {
-  let alphabet = "'=#/-: 0123456789eTRUEAN.".to_array()
+  let alphabet = "'=#/-: 0123456789eTRUEAN.,%$()+E".to_array()
   let n = rand.int(limit=7)
   let s = StringBuilder()
   for _ in 0..<n {
@@ -297,4 +303,75 @@ test "revert_body: 書式を変えたセルは、書く前の書式に戻す" {
     style: Some(Restore(to=0, expect=3)),
   })
   assert_eq(body.cells[1].style, None)
+}
+
+///|
+/// Excel（en-US）が数として受ける打ち方と、打った形が表す表示の形式（組み込みの番号）。
+test "parse_input: 桁区切り、%、$、括弧の負の数、指数を数に読み、形式を返す" {
+  let cases : Array[(String, @view.Entry, Int32?)] = [
+    ("12", Value(Number(12.0)), None),
+    ("-3.5", Value(Number(-3.5)), None),
+    ("+5", Value(Number(5.0)), None),
+    (".5", Value(Number(0.5)), None),
+    ("5.", Value(Number(5.0)), None),
+    ("(5)", Value(Number(-5.0)), None),
+    // 桁区切り
+    ("1,234", Value(Number(1234.0)), Some(3)),
+    ("1,234,567.5", Value(Number(1234567.5)), Some(4)),
+    ("-1,234", Value(Number(-1234.0)), Some(3)),
+    ("(1,234)", Value(Number(-1234.0)), Some(3)),
+    (" 1,234 ", Value(Number(1234.0)), Some(3)),
+    ("12,34", Value(Text("12,34")), None),
+    (",123", Value(Text(",123")), None),
+    ("1,,234", Value(Text("1,,234")), None),
+    ("1234,", Value(Text("1234,")), None),
+    ("1234,567", Value(Text("1234,567")), None),
+    // パーセント
+    ("10%", Value(Number(0.1)), Some(9)),
+    ("12.5%", Value(Number(0.125)), Some(10)),
+    ("-10%", Value(Number(-0.1)), Some(9)),
+    ("(5%)", Value(Number(-0.05)), Some(9)),
+    ("1,000%", Value(Number(10.0)), Some(9)),
+    ("10 %", Value(Text("10 %")), None),
+    ("%10", Value(Text("%10")), None),
+    ("10%%", Value(Text("10%%")), None),
+    // 通貨。形式は桁区切りと同じ（組み込みの通貨の 5〜8 はロケールで記号が変わるので当てない）
+    ("$1,234", Value(Number(1234.0)), Some(3)),
+    ("$1,234.50", Value(Number(1234.5)), Some(4)),
+    ("-$5", Value(Number(-5.0)), Some(3)),
+    ("$-5", Value(Number(-5.0)), Some(3)),
+    ("($5)", Value(Number(-5.0)), Some(3)),
+    ("$5%", Value(Text("$5%")), None),
+    ("1234$", Value(Text("1234$")), None),
+    ("€5", Value(Text("€5")), None),
+    // 指数
+    ("1e3", Value(Number(1000.0)), Some(11)),
+    // Excel が組み込みの形式で見せた文字も、打ち直せば同じ値と形式になる
+    ("1.00E+03", Value(Number(1000.0)), Some(11)),
+    ("1,234.00", Value(Number(1234.0)), Some(4)),
+    ("12.50%", Value(Number(0.125)), Some(10)),
+    ("1.5E-3", Value(Number(0.0015)), Some(11)),
+    ("2E+05", Value(Number(200000.0)), Some(11)),
+    ("1e", Value(Text("1e")), None),
+    ("E3", Value(Text("E3")), None),
+    ("1,234e3", Value(Text("1,234e3")), None),
+    // 符号は 1 つまで、括弧の中には書けない、後ろのマイナスは読まない
+    ("--5", Value(Text("--5")), None),
+    ("(-5)", Value(Text("(-5)")), None),
+    ("-$-5", Value(Text("-$-5")), None),
+    ("5-", Value(Text("5-")), None),
+    ("(5", Value(Text("(5")), None),
+    ("$", Value(Text("$")), None),
+    ("()", Value(Text("()")), None),
+    ("inf", Value(Text("inf")), None),
+    ("1e999", Value(Text("1e999")), None),
+    // 文字として打った数は、形式も当てない
+    ("'1,234", Value(Text("1,234")), None),
+  ]
+  for c in cases {
+    let got = @view.parse_input(c.0)
+    assert_eq(got.entry, c.1, msg=c.0)
+    assert_eq(@view.parse_entry(c.0), c.1, msg=c.0)
+    assert_eq(got.num_fmt, c.2, msg=c.0)
+  }
 }

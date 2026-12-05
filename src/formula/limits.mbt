@@ -28,6 +28,10 @@ pub let max_arguments : Int32 = 255
 pub let max_expr_depth : Int32 = 256
 
 ///|
+/// FIXME: 式の限りは、評価が作る配列の大きさを限らない。`SEQUENCE(1048576,16384)` のような式は、
+/// 配列を作るのにメモリと時間を使い切りうる。
+
+///|
 /// 先頭の `=` と、xlsx の綴りの接頭辞を除いた式の長さ。
 fn formula_length(src : Array[Char], start : Int32) -> Int32 {
   let mut n = src.length() - start

@@ -1393,6 +1393,10 @@ fn Pass::value_in(self : Pass, s : @core.Sheet, key : CellKey) -> @core.Value {
 }
 
 ///|
+/// FIXME: 読む先のセルがまだ計算されていなければ、ここで再帰して計算する。依存のグラフの順（topo_order）で
+/// 並べた式はたいてい済んでいるが、評価で決まる参照（OFFSET で下のセルを読む鎖を逆順に置く）は、初めの計算で
+/// グラフに載らずにセルの数だけ再帰する。評価の深さの限り（@formula の max_eval_depth）は 1 つの式の中だけを
+/// 数えるので効かない。5,000 セルの鎖は native で通り、50,000 セルは確かめていない（2026-12-06）。
 fn Pass::compute(self : Pass, key : CellKey) -> @core.Value {
   match self.marks.get(key) {
     Some(Done) => return self.calc.stored(key)
