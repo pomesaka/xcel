@@ -1,17 +1,19 @@
 ///|
 /// 書き込みの記録。ブックの版と、人の変更の記録。
-/// - version: 書き込みが 1 つでも通るたびに 1 増える。起動したときは 0。読んだ側は、書くときに読んだ版（base）を付ける。
-///   FIXME: 行と列の挿入、削除を足したら、base の後にそれがあった書き込みを断る（docs/requirements.md の「アドレスがずれる問題」）
+/// - version: 書き込みか行の編集が通るたびに 1 増える。起動したときは 0。読んだ側は、書くときに読んだ版（base）を付ける。
+/// - rows_version: 最後に行の挿入か削除をした後の版。起動したときは 0。base がこれより前の書き込みは、
+///   読んだときと番地がずれているので断る（docs/requirements.md の「アドレスがずれる問題」）
 /// - pending: 人（client を名乗る画面）が書いたセルごとに、記録を消してから初めて書く直前の中身。xwb の pending と同じ考え方。
 ///   再計算で変わった下流のセルは記録しない（人が変えたのは書いたセルだけ）
 priv struct Edits {
   mut version : Int32
+  mut rows_version : Int32
   pending : Map[@calc.CellKey, @view.Entry]
 }
 
 ///|
 fn Edits::new() -> Edits {
-  { version: 0, pending: Map([]), }
+  { version: 0, rows_version: 0, pending: Map([]), }
 }
 
 ///|
@@ -92,6 +94,11 @@ fn handle_set(
   let j = @json.parse(body) catch {
     _ => return (400, error_json("本文が JSON でない"), false)
   }
+  // キーで指したセルは、書く直前に番地に直す（読んだ後に行がずれても、今の行に当たる）
+  let j = match @view.resolve_keyed_cells(state.book, j) {
+    Ok(j) => j
+    Err(m) => return (400, error_json(m), false)
+  }
   let req = match parse_set_request(j) {
     Ok(r) => r
     Err(m) => return (400, error_json(m), false)
@@ -120,6 +127,9 @@ fn apply_set(
       status: 400,
       message: "base（\{b}）が今の版（\{edits.version}）より新しい。読み直してから書く",
     })
+  }
+  if stale_base(edits, req.base) is Some(r) {
+    return Err(r)
   }
   guard state.book.sheet(req.sheet) is Some(sheet) else {
     return Err({ status: 404, message: "シートが無い: " + req.sheet, })

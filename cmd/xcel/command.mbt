@@ -121,7 +121,14 @@ let commands : Array[(String, String, String)] = [
     "resave", "xcel resave <in> <out>", "読んで何も変えずに書く（往復の確かめ）",
   ),
   (
-    "set", "xcel set <book> [--sheet S] <A1> <値|=式>", "動いている xcel-serve を通して 1 つのセルに書く（'12 は文字の 12）",
+    "set", "xcel set <book> [--sheet S] <A1> <値|=式> | xcel set <book> [--sheet S] --key 見出し=値 --column 見出し [--header-rows N|N:M] <値|=式>",
+    "動いている xcel-serve を通して 1 つのセルに書く（'12 は文字の 12）。--key は、キーの欄がその値の行の、--column の欄に書く",
+  ),
+  (
+    "insert-rows", "xcel insert-rows <book> [--sheet S] <行> [<行の数>]", "動いている xcel-serve を通して、<行> の前に行を足す。式の参照、結合、条件付き書式などもずらす",
+  ),
+  (
+    "delete-rows", "xcel delete-rows <book> [--sheet S] <行> [<行の数>]", "動いている xcel-serve を通して、<行> から行を消す。消えたセルを指す参照は #REF! になる",
   ),
   (
     "changes", "xcel changes <book> [--clear]", "人が画面で変えたセルの一覧。--clear で返してから記録を消す",
@@ -156,7 +163,7 @@ fn usage_of(name : String) -> String {
 }
 
 ///|
-let usage : String = "usage: xcel <sheets|read|table|cf|validations|diff|dump|resave|set|changes|save|comments|reply|resolve|channels|channel> …  (xcel --help)"
+let usage : String = "usage: xcel <sheets|read|table|cf|validations|diff|dump|resave|set|insert-rows|delete-rows|changes|save|comments|reply|resolve|channels|channel> …  (xcel --help)"
 
 ///|
 /// --help の文。

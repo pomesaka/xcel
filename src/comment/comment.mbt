@@ -34,7 +34,8 @@ pub struct Message {
 /// unsent は、人が送ったのに届け先（チャネル）が無かった印。送り直すか、Claude が返事を書くと外れる。
 /// resolved と unsent は別々に立つ。両方が立つのは、届かなかったまま人が解決にしたコメントで、解決が勝つ（waiting でない）。
 /// 外からは読むだけにし、変えるのは Comments の add、say、set_resolved、set_unsent を通す（決まりをそこに置くため）。
-/// FIXME: range は A1 の番地で持つ。行や列の挿入と削除を実装したら、コメントの範囲もずらす
+/// range は A1 の番地で持つ。行の挿入と削除では Comments::edit_rows でずらす。
+/// FIXME: 列の挿入と削除を実装したら、列もずらす
 #derive(Eq, Debug)
 pub struct Comment {
   id : String
@@ -64,6 +65,32 @@ pub struct Comments {
 /// コメントの読み書きの誤り。
 pub(all) suberror CommentError {
   CommentError(String)
+}
+
+///|
+/// シートの行の編集に合わせて、コメントの範囲をずらす。範囲が全部消えたコメントは、やりとりごと消す
+/// （Excel も、消した行のメモを消す）。消したコメントの id を返す。sheet は大文字小文字を区別しない。
+pub fn Comments::edit_rows(
+  self : Comments,
+  sheet : String,
+  edit : @core.RowEdit,
+) -> Array[String] {
+  let lower = sheet.to_lower()
+  let removed = []
+  let kept = []
+  for c in self.items {
+    if c.sheet.to_lower() != lower {
+      kept.push(c)
+      continue
+    }
+    match edit.range(c.range) {
+      Some(r) => kept.push({ ..c, range: r, })
+      None => removed.push(c.id)
+    }
+  }
+  self.items.clear()
+  self.items.append(kept)
+  removed
 }
 
 ///|

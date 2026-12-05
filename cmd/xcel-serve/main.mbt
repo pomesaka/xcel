@@ -12,6 +12,7 @@
 /// - GET /api/changes、POST /api/changes/clear  人の変更の記録
 /// - POST /api/save   開いたファイルに上書きする（edit.mbt の save_reply）
 /// - コメントとチャネルの口は comments.mbt（comment_route）
+/// - 行の挿入と削除の口は rows.mbt（handle_rows）
 /// API はトークン（ヘッダー x-xcel-token か、EventSource のためにクエリの k）を求める。
 async fn main {
   let source = match parse_args(@env.args()[1:].to_owned()) {
@@ -200,6 +201,30 @@ async fn main {
         // 先に流してから返事を書く。返事を受けた書き手が続けて読んでも、画面と同じ版を見る
         if changed {
           state.broadcast("event: change\ndata: " + reply.stringify() + "\n\n")
+        }
+        send_json(conn, status, reply.stringify())
+      }
+      (Post, "/api/rows/insert" | "/api/rows/delete") => {
+        let body = @utf8.decode(conn.read_all()) catch {
+          _ => {
+            send_json(
+              conn, 400, "{\"error\": \"本文を UTF-8 で読めない\"}",
+            )
+            return
+          }
+        }
+        let kind = if path == "/api/rows/insert" { "insert" } else { "delete" }
+        let (status, reply, changed) = handle_rows(
+          state,
+          edits,
+          comments.comments,
+          kind,
+          body,
+        )
+        if changed {
+          // コメントの範囲も変わるので、ファイルに書き直す
+          comments.save()
+          state.broadcast("event: rows\ndata: " + reply.stringify() + "\n\n")
         }
         send_json(conn, status, reply.stringify())
       }

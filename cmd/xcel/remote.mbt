@@ -1,14 +1,28 @@
 ///|
-/// 動いている xcel-serve を通すコマンド（set、changes、save、comments、reply、resolve）。
+/// 動いている xcel-serve を通すコマンド（set、insert-rows、delete-rows、changes、save、comments、reply、resolve）。
 /// 書き込みはサーバーの 1 点を通すので、CLI はファイルを直に書かない。サーバーが無ければ断る。
 priv enum RemoteOp {
   /// input は打ったままの文字。ブックの日付の基準が分かってから @view.parse_entry で読む
-  Set(sheet~ : String?, at~ : @core.CellRef, input~ : String)
+  Set(sheet~ : String?, target~ : SetTarget, input~ : String)
+  /// row は 0 から数えた行
+  Rows(sheet~ : String?, kind~ : String, row~ : Int32, count~ : Int32)
   Changes(clear~ : Bool)
   Save
   Comments
   Reply(id~ : String, text~ : String)
   Resolve(id~ : String, reopen~ : Bool)
+}
+
+///|
+/// set の書く先。番地か、キーの欄の値と欄の見出し（サーバーが書くときに番地に直す）。
+priv enum SetTarget {
+  At(@core.CellRef)
+  Key(
+    key~ : String,
+    value~ : String,
+    column~ : String,
+    header~ : @view.HeaderRows?,
+  )
 }
 
 ///|
@@ -24,13 +38,50 @@ fn parse_remote(args : Array[String]) -> RemoteCommand? raise UsageError {
   let bad = () => UsageError(usage_of(name))
   match name {
     "set" => {
-      let (pos, flags) = parse_flags(rest, ["sheet"])
-      guard pos is [path, a1, input] else { raise bad() }
-      // 番地は Excel と同じく小文字でも受ける
-      guard @core.CellRef::parse(a1.to_upper()) is Some(at) else {
-        raise UsageError("not a cell address: " + a1)
+      let (pos, flags) = parse_flags(rest, [
+        "sheet", "key", "column", "header-rows",
+      ])
+      let sheet = flags.get("sheet")
+      match (flags.get("key"), flags.get("column"), pos) {
+        (Some(k), Some(column), [path, input]) => {
+          guard k.split_once("=") is Some((key, value)) && key != "" else {
+            raise UsageError("bad --key \{k}: 見出し=値")
+          }
+          let target = Key(
+            key=key.to_string(),
+            value=value.to_string(),
+            column~,
+            header=parse_header_rows(flags.get("header-rows")),
+          )
+          Some({ path, op: Set(sheet~, target~, input~), })
+        }
+        (None, None, [path, a1, input]) if flags.get("header-rows") is None => {
+          // 番地は Excel と同じく小文字でも受ける
+          guard @core.CellRef::parse(a1.to_upper()) is Some(at) else {
+            raise UsageError("not a cell address: " + a1)
+          }
+          Some({ path, op: Set(sheet~, target=At(at), input~), })
+        }
+        _ => raise bad()
       }
-      Some({ path, op: Set(sheet=flags.get("sheet"), at~, input~), })
+    }
+    "insert-rows" | "delete-rows" => {
+      let (pos, flags) = parse_flags(rest, ["sheet"])
+      let (path, row, count) = match pos {
+        [path, row] => (path, row, "1")
+        [path, row, count] => (path, row, count)
+        _ => raise bad()
+      }
+      let kind = if name == "insert-rows" { "insert" } else { "delete" }
+      Some({
+        path,
+        op: Rows(
+          sheet=flags.get("sheet"),
+          kind~,
+          row=parse_row("row", row),
+          count=parse_count("count", count),
+        ),
+      })
     }
     "changes" => {
       let (pos, flags) = parse_flags(rest, [], switches=["clear"])
@@ -121,15 +172,68 @@ fn remote_request(
   op : RemoteOp,
   book : ServedBook,
 ) -> Result[(Method, String, Json?), String] {
+  let sheet_name = fn(sheet : String?) -> Result[String, String] {
+    match sheet {
+      Some(s) => Ok(s)
+      None =>
+        match book.sheets {
+          [first, ..] => Ok(first)
+          [] => Err("ブックにシートが無い")
+        }
+    }
+  }
   match op {
-    Set(sheet~, at~, input~) => {
-      let name = match sheet {
-        Some(s) => s
-        None =>
-          match book.sheets {
-            [first, ..] => first
-            [] => return Err("ブックにシートが無い")
-          }
+    Rows(sheet~, kind~, row~, count~) => {
+      let name = match sheet_name(sheet) {
+        Ok(n) => n
+        Err(m) => return Err(m)
+      }
+      Ok(
+        (
+          POST,
+          "/api/rows/" + kind,
+          Some({
+            "sheet": Json::string(name),
+            "at": Json::number(row.to_double()),
+            "count": Json::number(count.to_double()),
+          }),
+        ),
+      )
+    }
+    Set(sheet~, target=Key(key~, value~, column~, header~), input~) => {
+      let name = match sheet_name(sheet) {
+        Ok(n) => n
+        Err(m) => return Err(m)
+      }
+      let typed = @view.parse_input(input, date_system=book.date_system)
+      let cell : Map[String, Json] = Map([])
+      let key_json : Map[String, Json] = Map([])
+      key_json[key] = Json::string(value)
+      cell["key"] = Json::object(key_json)
+      cell["column"] = Json::string(column)
+      if typed.entry.to_json() is Object(e) {
+        for k, v in e {
+          cell[k] = v
+        }
+      }
+      if typed.num_fmt is Some(n) {
+        cell["num_fmt"] = Json::number(n.to_double())
+      }
+      let body : Map[String, Json] = Map([])
+      body["sheet"] = Json::string(name)
+      body["cells"] = Json::array([Json::object(cell)])
+      if header is Some(h) {
+        body["header_rows"] = {
+          "first": Json::number(h.first.to_double()),
+          "last": Json::number(h.last.to_double()),
+        }
+      }
+      Ok((POST, "/api/set", Some(Json::object(body))))
+    }
+    Set(sheet~, target=At(at), input~) => {
+      let name = match sheet_name(sheet) {
+        Ok(n) => n
+        Err(m) => return Err(m)
       }
       let typed = @view.parse_input(input, date_system=book.date_system)
       let body : @view.SetBody = {
