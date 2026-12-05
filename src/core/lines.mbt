@@ -501,12 +501,13 @@ fn Sheet::plan_line_edit(
       let col = data.cells.cols[i]
       let cell = data.cells.cells[i]
       let at : CellRef = { row, col, }
-      let place = "\{self.name}!\{at.to_a1()}"
+      // 断るときだけ使う。セルの数だけ文字を作らない
+      let place = () => "\{self.name}!\{at.to_a1()}"
       // 配列数式の範囲の一部だけを動かすか消す編集は、式のセルが消える行にあっても断る
       if moves &&
         cell.formula is Some({ kind: Array(range), .. }) &&
         edit.splits(range) {
-        failure = Some(SplitsArray(place, range))
+        failure = Some(SplitsArray(place(), range))
         return
       }
       let to = if moves { edit.cell(at) } else { Some(at) }
@@ -516,7 +517,9 @@ fn Sheet::plan_line_edit(
           if edit is Insert(..) &&
             (cell.formula is Some(_) || cell.value != Empty) {
             failure = Some(
-              OutOfBounds("\{place} が挿入でシートの端の外へ出る"),
+              OutOfBounds(
+                "\{place()} が挿入でシートの端の外へ出る",
+              ),
             )
             return
           }
@@ -545,7 +548,7 @@ fn Sheet::plan_line_edit(
               }
             }
             None => {
-              failure = Some(UnreadableFormula(place, f.text))
+              failure = Some(UnreadableFormula(place(), f.text))
               return
             }
           }
