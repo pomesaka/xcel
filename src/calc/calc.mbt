@@ -55,6 +55,8 @@ priv struct FormulaCell {
   reads_clock : Bool
   /// 値を読む範囲（定義された名前の中の参照も含む）。シート名はブックの綴りに直してある
   precedents : Array[(String, @core.Range)]
+  /// precedents のうち値を読む範囲（@formula.Expr::value_references）。循環参照の判定だけに使う
+  value_precedents : Array[(String, @core.Range)]
   /// 評価で決まる参照（OFFSET の結果など）の、いま覚えている範囲
   mut dynamic : Dynamic
 }
@@ -286,7 +288,19 @@ fn Calc::register(self : Calc, key : CellKey, formula : @core.Formula) -> Unit {
     Spill(r) => span(Spill, r)
   }
   let dynamic = if has_dynamic { Unevaluated } else { NoDynamic }
-  let fc = { expr, shape, is_volatile, reads_clock, precedents, dynamic, }
+  let value_precedents = []
+  self.collect_precedents(key.sheet, expr, value_precedents, [], _ => (), refs=e => {
+    e.value_references()
+  })
+  let fc = {
+    expr,
+    shape,
+    is_volatile,
+    reads_clock,
+    precedents,
+    value_precedents,
+    dynamic,
+  }
   self.formulas[key] = fc
   for p in precedents {
     index_add(self.index, p.0, { range: p.1, target: key, })
@@ -295,6 +309,7 @@ fn Calc::register(self : Calc, key : CellKey, formula : @core.Formula) -> Unit {
 
 ///|
 /// 式の参照と、使う定義された名前の中の参照を集める。たどった名前の式を on_name に知らせる。
+/// refs は式から参照を読む関数（既定は書かれた参照の全部）。
 fn Calc::collect_precedents(
   self : Calc,
   sheet : String,
@@ -302,8 +317,9 @@ fn Calc::collect_precedents(
   out : Array[(String, @core.Range)],
   seen : Array[String],
   on_name : (@formula.Expr) -> Unit,
+  refs~ : (@formula.Expr) -> Array[@formula.RefUse] = e => e.references(),
 ) -> Unit {
-  for r in expr.references() {
+  for r in refs(expr) {
     let s = match r.sheet {
       None => Some(sheet)
       Some(name) => self.canonical(name)
@@ -320,7 +336,7 @@ fn Calc::collect_precedents(
     seen.push(lower)
     if self.defined_name(sheet, name) is Some(e) {
       on_name(e)
-      self.collect_precedents(sheet, e, out, seen, on_name)
+      self.collect_precedents(sheet, e, out, seen, on_name, refs~)
     }
   }
 }
@@ -622,17 +638,51 @@ pub fn Calc::recalc_missing(self : Calc) -> Report {
 }
 
 ///|
-/// roots からたどれる依存のグラフで、循環に入る計算する式。グラフの辺は、式に書かれた参照と、
-/// 覚えている評価で決まった参照（OFFSET などの前の評価の範囲）で、式を評価しない。
-/// Excel の文書（"Excel Recalculation"）の「セルが直接か間接に自分に依存すれば循環参照」に合わせ、
-/// IF の通らない枝の参照も辺にする（評価で読んだセルで決めると、SUM が引数のエラーで止まるように、
-/// 読む先が値と計算の順で変わり、同じブックでも開き方で循環が変わる）。
+/// roots からたどれる依存のグラフで、循環に入る計算する式。式を評価しない。
+/// グラフの辺は、式が値を読む参照（value_precedents。OFFSET の基準や ROW の引数のように位置だけを使う参照は入らない）と、
+/// 覚えている評価で決まった参照（OFFSET などの前の評価の範囲）。IF の通らない枝の参照も辺にする
+/// （評価で読んだセルで決めると、SUM が引数のエラーで止まるように、読む先が値と計算の順で変わり、
+/// 同じブックでも開き方で循環が変わる）。
+/// FIXME: INDEX が切り出したセルは評価で決まるが、依存として覚えない。INDEX だけでできた循環は、計算の中で
+/// 自分に戻ってきたときだけ見つかり（Pass::compute）、開いたときの保存された値の循環は見つからない
 fn Calc::cycles_from(self : Calc, roots : Array[CellKey]) -> Array[CellKey] {
   cycles(roots, k => {
     let out : Array[CellKey] = []
-    self.each_dependent(k, d => if self.formulas.contains(d) { out.push(d) })
+    self.value_dependents(k, d => if !out.contains(d) { out.push(d) })
     out
   })
+}
+
+///|
+/// 式のセル k の値を読む式。each_dependent から、位置だけを使う参照で k を指す式を除く。
+fn Calc::value_dependents(
+  self : Calc,
+  k : CellKey,
+  f : (CellKey) -> Unit,
+) -> Unit {
+  let r = match self.span_of(k) {
+    Some(a) => a.range
+    None => { start: k.at, end: k.at, }
+  }
+  for i = r.start.row; i <= r.end.row; i = i + 1 {
+    for j = r.start.col; j <= r.end.col; j = j + 1 {
+      let at : @core.CellRef = { row: i, col: j, }
+      let key = { sheet: k.sheet, at, }
+      dependents_in(self.index, key, d => {
+        if self.formulas.get(d) is Some(fc) &&
+          fc.value_precedents
+          .iter()
+          .any(p => p.0 == k.sheet && p.1.contains(at)) {
+          f(d)
+        }
+      })
+      dependents_in(self.dynamic_index, key, d => {
+        if self.formulas.contains(d) {
+          f(d)
+        }
+      })
+    }
+  }
 }
 
 ///|
@@ -1022,6 +1072,10 @@ fn Calc::run(
     // 計算の前に循環と見て値を書かなかったが、もう循環でない式（OFFSET の範囲が外れた）は、下流ごと計算し直す。
     // 逆に計算の中で循環になった式は、値を書いた後なので、そのまま残す（Excel の「前回の計算値」）
     owners = @hashset.HashSet(self.cycles_from(computed))
+    // 依存のグラフに載らない読み方（INDEX が切り出したセル）でできた循環は、計算の中で見つけたものを足す
+    for k in report.unwrap().circular {
+      owners.insert(k)
+    }
     let released = known.iter().filter(k => !owners.contains(k)).collect()
     if released.is_empty() || rounds >= spill_rounds {
       break
@@ -1133,7 +1187,8 @@ fn Calc::run_once(
     pass.compute(k) |> ignore
   }
   pass.changed.sort_by_key(rank)
-  let circular = pass.circular.iter().collect()
+  // 計算の中で自分に戻ってきた式（Pass::compute が見つけたもの）。計算の前から循環と見ていた式は除く
+  let circular = pass.circular.iter().filter(k => !known.contains(k)).collect()
   circular.sort_by_key(rank)
   let skipped = self.skipped.iter().map(e => (e.0, e.1.reason)).collect()
   skipped.sort_by_key(e => rank(e.0))

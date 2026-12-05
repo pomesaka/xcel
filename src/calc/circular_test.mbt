@@ -266,3 +266,55 @@ test "評価で決まる参照の循環が入力で外れると値を計算し�
   assert_eq(r.circular, keys(["A1", "B1"]))
   assert_eq(calc.circular(), keys(["A1", "B1"]))
 }
+
+///|
+test "位置だけを使う引数で自分を指す式は循環にせず、値を読む引数なら循環にする" {
+  // (A2 の式, 循環か, 循環でなければ A2 の値)。A1 は 10、A3 は 30
+  let cases : Array[(String, Bool, Double)] = [
+    // 上のセルを読む OFFSET の基準に自分を渡す（実際のブックで多い形）
+    ("OFFSET(A2,-1,0)+1", false, 11.0),
+    ("SUM(OFFSET(A2,1,0))", false, 30.0),
+    ("ROW(A2)", false, 2.0),
+    ("COLUMN(A2)+ROWS(A1:A3)+COLUMNS(A2:B2)", false, 6.0),
+    ("LEN(CELL(\"address\",A2))", false, 4.0),
+    ("INDEX(A1:A3,1)+1", false, 11.0),
+    // 値を読む
+    ("CELL(\"contents\",A2)", true, 0.0),
+    ("INDEX(A1:A3,2)+1", true, 0.0),
+    ("SUM(OFFSET(A1,0,0,3,1))", true, 0.0),
+    ("ROW(A2)+A2", true, 0.0),
+  ]
+  for c in cases {
+    let book = book_of([
+      ("A1", V(n(10.0))),
+      ("A2", F(c.0, Empty)),
+      ("A3", V(n(30.0))),
+    ])
+    let calc = @calc.Calc::new(book, today=0)
+    let r = calc.recalc_all()
+    let want = if c.1 { keys(["A2"]) } else { [] }
+    assert_eq(r.circular, want, msg=c.0)
+    assert_eq(calc.circular(), want, msg=c.0)
+    if !c.1 {
+      assert_eq(value(book, "A2"), n(c.2), msg=c.0)
+    }
+  }
+}
+
+///|
+test "開いたとき、自分を基準にする OFFSET の式は、保存された値があっても循環にしない" {
+  let book = book_of([
+    ("A1", V(n(1.0))),
+    ("A2", F("OFFSET(A2,-1,0)+1", n(2.0))),
+    ("A3", F("OFFSET(A3,-1,0)+1", n(3.0))),
+    ("B1", F("SUM(OFFSET(B1,0,0,1,1))", n(9.0))),
+  ])
+  let calc = @calc.Calc::new(book, today=0)
+  let r = calc.recalc_missing()
+  assert_eq(r.circular, keys(["B1"]))
+  assert_eq(calc.circular(), keys(["B1"]))
+  // 書いても循環にしない
+  set_value(calc, "A1", n(5.0)) |> ignore
+  assert_eq(calc.circular(), keys(["B1"]))
+  assert_eq(value(book, "A3"), n(7.0))
+}
