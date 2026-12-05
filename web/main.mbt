@@ -110,6 +110,13 @@ priv struct App {
   /// コピーか切り取りをした範囲。点線で囲み、切り取りを 1 回だけ貼るのに使う
   mut clip : Clip?
   mut clip_seq : Int32
+  /// 打つ先のセルの入力規則（/api/cell の validation）。選び直してから届くまでと、規則の無いセルは None
+  mut rule : CellRule?
+  /// 編集の間に規則が変わり、rule が古いかもしれない。確定のときに確かめる。load_input で下ろす
+  mut rule_stale : Bool
+  /// 打った値をサーバーで確かめている間（返事か、断りの dialog の答えまで）。この間は編集を始めない
+  /// （答えが打ったセルへ選択を戻すので、次のセルに打っていた文字が別のセルに書かれるのを防ぐ）
+  mut checking : Bool
 }
 
 ///|
@@ -1125,6 +1132,9 @@ fn main {
     path: "",
     clip: None,
     clip_seq: 0,
+    rule: None,
+    rule_stale: false,
+    checking: false,
   }
   fetch_text("/api/book", app.token, fn(status, body) {
     if status != 200 {
@@ -1169,7 +1179,7 @@ fn main {
     listen_events(
       "/api/events?k=" + app.token,
       FixedArray::from_array([
-        "change", "rows", "comment", "format", "size", "merge", "sheets",
+        "change", "rows", "comment", "format", "size", "merge", "sheets", "rules",
       ]),
       fn(name, data) {
         if name == "comment" {
@@ -1195,6 +1205,22 @@ fn main {
         }
         if name == "size" || name == "merge" {
           on_layout_event(app, j)
+          return
+        }
+        // 条件付き書式か入力規則が変わった。開いているシートなら、塗りが変わりうるので塊を取り直し、
+        // 選んだセルの規則（▼ の選択肢）も取り直す。編集中なら、確定のときに確かめる印だけを立てる。
+        // 選択肢の範囲の値が変わったときは、下の change の load_input で取り直す
+        if name == "rules" {
+          if app.sheet is Some(sv) &&
+            field(j, "sheet") is Some(String(s)) &&
+            s == sv.name {
+            refetch_chunks(app)
+            if app.editing {
+              app.rule_stale = true
+            } else {
+              load_input(app)
+            }
+          }
           return
         }
         if !app.editing {

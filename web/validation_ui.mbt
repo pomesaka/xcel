@@ -1,0 +1,251 @@
+///|
+/// 入力規則。選んだセルの選択肢を ▼ から選ぶ、打った値が規則に合わなければ error_style に従って断るか知らせる。
+/// 規則と選択肢はサーバーが持つ（/api/cell の validation、/api/validate）。Excel と同じく、規則を見るのは人がセルに
+/// 打ったときだけで、貼り付けとフィルは見ない。DOM は dom_validation.mbt。
+
+///|
+/// 選択肢の 1 つ。text は一覧に出す文字、entry は選んだときに書く中身。
+#warnings("-unused_value")
+#derive(Debug)
+priv struct Choice {
+  text : String
+  entry : @view.Input
+}
+
+///|
+/// 選んだセルの入力規則のうち、画面が使う所（/api/cell の validation、@view.validation_json の形）。
+priv struct CellRule {
+  /// ▼ に出す選択肢。選択肢の規則で、ドロップダウンを出す設定で、選択肢を展開できたときだけ Some
+  choices : Array[Choice]?
+}
+
+///|
+/// /api/cell の validation を読む。規則が無ければ None。
+/// "A,B" と並べた選択肢は、Excel と同じく打ったのと同じに読む（"1" は数の 1 になる）。範囲の選択肢はセルの値をそのまま書く。
+/// FIXME: 範囲の選択肢の数は標準の形で出す（Excel は元のセルの表示の形で出す。日付がシリアル値に見える）
+fn CellRule::of_json(j : Json?, date_system : @core.DateSystem) -> CellRule? {
+  guard j is Some(Object(_) as v) else { return None }
+  let dropdown = field(v, "show_dropdown") is Some(True)
+  let choices = match (str(field(v, "type")), field(v, "choices")) {
+    (Some("list"), Some(Array(items))) if dropdown => {
+      let literal = str(field(v, "source")).bind(@core.parse_list_literal)
+        is Some(_)
+      Some(items.map(x => choice_of(x, literal, date_system)))
+    }
+    _ => None
+  }
+  Some({ choices, })
+}
+
+///|
+fn choice_of(
+  x : Json,
+  literal : Bool,
+  date_system : @core.DateSystem,
+) -> Choice {
+  match x {
+    String(s) if literal =>
+      { text: s, entry: @view.parse_input(s, date_system~), }
+    String(s) => { text: s, entry: { entry: Value(Text(s)), num_fmt: None, }, }
+    Number(n, ..) =>
+      {
+        text: @core.general_number(n),
+        entry: { entry: Value(Number(n)), num_fmt: None, },
+      }
+    True =>
+      { text: "TRUE", entry: { entry: Value(Bool(true)), num_fmt: None, }, }
+    False =>
+      { text: "FALSE", entry: { entry: Value(Bool(false)), num_fmt: None, }, }
+    _ => { text: "", entry: { entry: Value(Empty), num_fmt: None, }, }
+  }
+}
+
+///|
+/// 規則に合わない値を打ったときに出す dialog の中身と、押せる答え。
+priv struct Refusal {
+  title : String
+  text : String
+  /// 押せる答え（出す文字, 答え）。左から並べ、先頭に focus を置く
+  buttons : Array[(String, RefusalAnswer)]
+}
+
+///|
+#warnings("-unused_value")
+#derive(Eq, Debug)
+priv enum RefusalAnswer {
+  /// 打った値を書く
+  KeepInput
+  /// 書かずに、打った文字のままセルの編集に戻る
+  Retry
+  /// 書かずに、打つ前の中身に戻す
+  Discard
+}
+
+///|
+/// /api/validate が ok: false と一緒に返した規則（@view.validation_json の形）から、dialog を作る。
+/// ボタンと答えは Excel に合わせる。停止は再試行とキャンセル、注意は続けるか（はい、いいえ、キャンセル）、
+/// 情報は OK とキャンセル。Esc はどれもキャンセル（Discard）。
+/// 規則にメッセージが無いときの文は Excel の既定の文に似せ、題は「入力規則」にする。
+fn Refusal::of_rule(rule : Json) -> Refusal {
+  let msg = field(rule, "error")
+  let title = str(msg.bind(m => field(m, "title")))
+    .filter(t => t != "")
+    .unwrap_or("入力規則")
+  // 既定の文は、次に何をすればよいかまで書く（選択肢の規則なら ▼ から選べる）
+  let text = str(msg.bind(m => field(m, "text")))
+    .filter(t => t != "")
+    .unwrap_or(
+      if str(field(rule, "type")) is Some("list") {
+        "このセルの選択肢に無い値。▼ の一覧から選ぶか、選択肢の値を打ち直す。"
+      } else {
+        "このセルの入力規則に合わない値。規則に合う値を打ち直す。"
+      },
+    )
+  match str(field(rule, "error_style")) {
+    Some("warning") =>
+      {
+        title,
+        text: text + "\n続けますか？",
+        buttons: [
+          ("はい", KeepInput),
+          ("いいえ", Retry),
+          ("キャンセル", Discard),
+        ],
+      }
+    Some("information") =>
+      {
+        title,
+        text,
+        buttons: [("OK", KeepInput), ("キャンセル", Discard)],
+      }
+    _ =>
+      {
+        title,
+        text,
+        buttons: [("再試行", Retry), ("キャンセル", Discard)],
+      }
+  }
+}
+
+///|
+/// 打った文字 text をセル at に書く前に、入力規則に合うかをサーバーに確かめる。合えば書く。
+/// 合わなければ dialog で聞き、答えに従って書く、編集に戻る、やめる。確かめられなければ書いて、帯に理由を出す。
+fn check_then_write(
+  app : App,
+  sheet : String,
+  at : @core.CellRef,
+  text : String,
+  input : @view.Input,
+) -> Unit {
+  let url = "/api/validate?name=" +
+    encode_component(sheet) +
+    "&at=" +
+    at.to_a1() +
+    "&input=" +
+    encode_component(text)
+  app.checking = true
+  fetch_text(url, app.token, fn(status, body) {
+    match Checked::of_reply(status, body) {
+      Accepted => {
+        app.checking = false
+        write_entry(app, sheet, at, input)
+      }
+      Refused(r) =>
+        ask_refusal(r, fn(answer) {
+          app.checking = false
+          answer_refusal(app, sheet, at, text, input, answer)
+        })
+      // 書けた後の帯に理由を残す（send_step は書けたときに帯を note で書き直す）
+      Unchecked(note) => {
+        app.checking = false
+        write_entry(app, sheet, at, input, note~)
+      }
+    }
+  })
+}
+
+///|
+/// /api/validate の返事の読み分け。
+priv enum Checked {
+  /// 合う。書く
+  Accepted
+  /// 合わない。dialog で聞く
+  Refused(Refusal)
+  /// 確かめられなかった。書いて、帯にこの文を出す（人の打った値を、xcel の評価の不足で止めないため）
+  Unchecked(String)
+}
+
+///|
+fn Checked::of_reply(status : Int32, body : String) -> Checked {
+  let j = @json.parse(body) catch { _ => Json::null() }
+  match (status, field(j, "ok")) {
+    (200, Some(True)) => Accepted
+    (200, Some(False)) =>
+      Refused(Refusal::of_rule(field(j, "rule").unwrap_or(Json::null())))
+    _ =>
+      Unchecked(
+        "入力規則を確かめられなかった: " +
+        str(field(j, "error")).unwrap_or("（\{status}）"),
+      )
+  }
+}
+
+///|
+fn answer_refusal(
+  app : App,
+  sheet : String,
+  at : @core.CellRef,
+  text : String,
+  input : @view.Input,
+  answer : RefusalAnswer,
+) -> Unit {
+  match answer {
+    KeepInput => write_entry(app, sheet, at, input)
+    Retry | Discard => {
+      // 確定で動いた選択を、打ったセルへ戻す。別のシートへ移っていたら戻さない
+      guard app.sheet is Some(sv) && sv.name == sheet else { return }
+      select_cell(app, at.row, at.col)
+      if answer == Retry {
+        // Excel と同じく、打った文字のまま編集に戻る
+        app.editing = true
+        app.edit_in_bar = false
+        set_input_text(text)
+        select_editor_text()
+        schedule(app)
+      }
+    }
+  }
+}
+
+///|
+/// ▼ を出すか（選んだセルが選択肢の規則で、ドロップダウンを出す設定で、編集していない）。
+/// 編集中に選ぶと、続く確定が選んだ値を打っていた文字で上書きするので、編集中は出さない。
+fn App::dropdown_choices(self : App) -> Array[Choice]? {
+  match self.rule {
+    Some({ choices: Some(cs), }) if !self.editing => Some(cs)
+    _ => None
+  }
+}
+
+///|
+/// ▼ の一覧を開く。選んだら書き、選んだセルにとどまる（Excel と同じ）。
+fn open_dropdown(app : App) -> Unit {
+  guard app.sheet is Some(sv) && app.dropdown_choices() is Some(cs) else {
+    return
+  }
+  let at = app.cursor()
+  let sheet = sv.name
+  let current = app.input
+  let texts = FixedArray::from_array(cs.map(c => c.text))
+  let selected = cs.search_by(c => c.text == current).unwrap_or(-1)
+  show_dropdown_list(texts, selected, fn(i) {
+    guard cs.get(i) is Some(c) else { return }
+    // 選んでいる間に別のセルへ移っていたら書かない
+    guard app.cursor() == at && app.sheet is Some(now) && now.name == sheet else {
+      return
+    }
+    app.input = c.text
+    set_bar_text(c.text)
+    write_entry(app, sheet, at, c.entry)
+  })
+}

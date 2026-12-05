@@ -44,12 +44,13 @@ const INDEX_TAIL : String =
   #|  .menu-sep { height: 1px; margin: var(--space-1) 0; border: 0; background: var(--border); }
   #|  .fmt-item.danger { color: var(--destructive); }
   #|  .fmt-item.danger:hover, .fmt-item.danger:focus-visible { background: var(--destructive-subtle); color: var(--destructive-subtle-foreground); }
-  #|  #sheet-dialog { box-sizing: border-box; width: min(28rem, calc(100vw - 2 * var(--space-4))); padding: var(--space-6); border: 1px solid var(--border);
+  #|  #sheet-dialog, #rule-dialog { box-sizing: border-box; width: min(28rem, calc(100vw - 2 * var(--space-4))); padding: var(--space-6); border: 1px solid var(--border);
   #|    border-radius: var(--radius-dialog); background: var(--popover); color: var(--popover-foreground); box-shadow: var(--shadow-lg); }
-  #|  #sheet-dialog::backdrop { background: rgb(0 0 0 / 0.32); }
-  #|  #sheet-dialog h2 { margin: 0 0 var(--space-2); font: var(--weight-heading) var(--text-action)/var(--text-action-line-height) var(--font-control); }
-  #|  #sheet-dialog p { margin: 0 0 var(--space-6); }
-  #|  #sheet-dialog .actions { display: flex; justify-content: flex-end; gap: var(--space-2); }
+  #|  #sheet-dialog::backdrop, #rule-dialog::backdrop { background: rgb(0 0 0 / 0.32); }
+  #|  #sheet-dialog h2, #rule-dialog h2 { margin: 0 0 var(--space-2); font: var(--weight-heading) var(--text-action)/var(--text-action-line-height) var(--font-control); }
+  #|  #sheet-dialog p, #rule-dialog p { margin: 0 0 var(--space-6); }
+  #|  #rule-dialog p { white-space: pre-line; overflow-wrap: anywhere; }
+  #|  #sheet-dialog .actions, #rule-dialog .actions { display: flex; justify-content: flex-end; gap: var(--space-2); }
   #|  .btn.destructive { background: var(--destructive); color: var(--destructive-foreground); }
   #|  .btn.destructive:hover { background: var(--destructive-hover); }
   #|  .btn:focus-visible { outline: var(--focus-outline-width) solid var(--ring); outline-offset: 2px; }
@@ -98,6 +99,23 @@ const INDEX_TAIL : String =
   #|    font: 11px ui-sans-serif, system-ui, "Hiragino Sans", sans-serif; background: #fff; color: #000; outline: none;
   #|    opacity: 0; pointer-events: none; }
   #|  #editor.editing { opacity: 1; pointer-events: auto; }
+  #|  /* 入力規則の選択肢。▼ は選んだセルの右に接して置く（Excel と同じ位置）。格子と editor と同じく、
+  #|     テーマに依らない白地の上に描くので、色は token でなく固定の灰にする。z-index は editor と同じで、後に置くコメントのパネルの下 */
+  #|  #dd-btn { all: unset; position: absolute; z-index: 2; box-sizing: border-box; display: flex; align-items: center; justify-content: center;
+  #|    border: 1px solid #b7b7b7; background: #f3f3f3; color: #333; cursor: pointer; }
+  #|  #dd-btn:hover { background: #e6e6e6; }
+  #|  #dd-btn:focus-visible { outline: var(--focus-outline-width) solid var(--ring); outline-offset: 1px; }
+  #|  #dd-btn[hidden] { display: none; }
+  #|  #dd-btn svg { width: 10px; height: 10px; }
+  #|  #dd-list { position: fixed; z-index: 6; box-sizing: border-box; min-width: 8rem; max-width: min(24rem, calc(100vw - 8px)); max-height: min(16rem, 60vh);
+  #|    overflow-y: auto; padding: var(--space-1); border: 1px solid var(--border); border-radius: var(--radius-card);
+  #|    background: var(--popover); color: var(--popover-foreground); box-shadow: var(--shadow-md); }
+  #|  #dd-list[hidden] { display: none; }
+  #|  .dd-item { box-sizing: border-box; display: flex; align-items: center; min-height: var(--space-8); padding: 0 var(--space-2);
+  #|    border-radius: var(--radius-field); cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #|  .dd-item:hover, .dd-item:focus { background: var(--accent); color: var(--accent-foreground); outline: none; }
+  #|  .dd-item[aria-selected="true"] { font-weight: var(--weight-heading); }
+  #|  .dd-empty { padding: var(--space-2); color: var(--muted-foreground); }
   #|  /* 格子は Excel に似せた白地のまま（明暗で変えない）。パネルを開くと、その幅だけ狭くなる */
   #|  :root { --panel-w: min(24rem, 45vw); --panel-open: 0px; }
   #|  @media (max-width: 1023px) { :root { --panel-w: min(20rem, 45vw); } }
@@ -319,8 +337,11 @@ const INDEX_TAIL : String =
   #|</div></div></div></header>
   #|<div id="scroller" data-theme="luma-light" role="tabpanel" tabindex="-1"><div id="spacer"></div></div><canvas id="grid"></canvas>
   #|<input id="editor" autocomplete="off" spellcheck="false">
+  #|<button id="dd-btn" type="button" tabindex="-1" aria-label="選択肢を開く" aria-haspopup="listbox" aria-controls="dd-list" aria-expanded="false" aria-keyshortcuts="Alt+ArrowDown" title="選択肢（Alt+↓）" hidden><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M1 3h8L5 8z" fill="currentColor"/></svg></button>
+  #|<div id="dd-list" role="listbox" aria-label="選択肢" tabindex="-1" hidden></div>
   #|<div id="tab-menu" class="fmt-pop" role="menu" aria-label="シート" hidden><button class="fmt-item" role="menuitem" data-act="rename" type="button" tabindex="-1">名前を変える</button><hr class="menu-sep"><button class="fmt-item danger" role="menuitem" data-act="delete" type="button" tabindex="-1">削除</button></div>
   #|<dialog id="sheet-dialog" aria-labelledby="sheet-dialog-title" aria-describedby="sheet-dialog-text"><form method="dialog"><h2 id="sheet-dialog-title"></h2><p id="sheet-dialog-text"></p><div class="actions"><button class="btn secondary" value="cancel" autofocus>やめる</button><button class="btn destructive" value="delete">シートを削除</button></div></form></dialog>
+  #|<dialog id="rule-dialog" aria-labelledby="rule-dialog-title" aria-describedby="rule-dialog-text"><form method="dialog"><h2 id="rule-dialog-title"></h2><p id="rule-dialog-text"></p><div class="actions" id="rule-dialog-actions"></div></form></dialog>
   #|<aside id="comments" aria-label="コメント" hidden>
   #|  <div id="panel-banner"></div>
   #|  <section id="view-list" class="view" aria-label="コメントの一覧">

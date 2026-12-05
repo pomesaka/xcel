@@ -305,3 +305,71 @@ fn apply_cf(
   reply["rule"] = @view.cf_rule_json(entry, styles)
   Ok((reply, true))
 }
+
+///|
+/// セル at に掛かる入力規則と、シートの中の番号。Excel は 1 つのセルに 1 つの規則しか許さないので、最初に見つかったもの
+/// （@core.Sheet::validation_at と同じ決め。/api/cell と /api/validate は、確かめる規則と返す規則が食い違わないよう、ここだけを使う）。
+fn validation_with_index(
+  sheet : @core.Sheet,
+  at : @core.CellRef,
+) -> (Int32, @core.DataValidation)? {
+  for i, v in sheet.validations() {
+    if v.ranges.iter().any(r => r.contains(at)) {
+      return Some((i, v))
+    }
+  }
+  None
+}
+
+///|
+/// セル at に掛かる入力規則の読む形（@view.validation_json。選択肢を展開した choices を持つ）。規則が無ければ None。
+/// GET /api/cell が返し、画面は選択肢の ▼ と、打った値を確かめるかを決めるのに使う。
+fn validation_at_json(
+  state : State,
+  sheet : @core.Sheet,
+  at : @core.CellRef,
+) -> Json? {
+  validation_with_index(sheet, at).map(p => {
+    let ev = state.calc.validation_evaluator(sheet.name())
+    @view.validation_json(p.1, p.0, ev~)
+  })
+}
+
+///|
+/// GET /api/validate。打った文字 input をセル at に書いたとしたら、掛かる入力規則に合うかを返す。書きはしない。
+/// 画面が、打った値を書く前に、規則の error_style に従って断るか知らせるかを決める。Excel と同じく、規則を見るのは
+/// 人がセルに打ったときだけで、貼り付け、フィル、CLI の書き込みは見ない。
+/// 返事は `{"ok": true}`（合う。規則が無いか、show_error が偽で断らない規則も同じ）か、
+/// `{"ok": false, "rule": 規則の読む形（choices は無い）}`（画面は rule の error_style と error で、断るか知らせるかを決める）。
+/// 式は、セル at で評価した値を確かめる（Excel と同じ）。確かめられなければ `{"ok": null, "error": 理由}`。
+fn validate_reply(
+  state : State,
+  sheet : @core.Sheet,
+  at : @core.CellRef,
+  input : String,
+) -> Json {
+  guard validation_with_index(sheet, at) is Some((index, v)) && v.show_error else {
+    return { "ok": true }
+  }
+  // FIXME: custom の式は、セル自身を指す（B2 の規則の式が B2 を読む）のがふつうだが、評価器は打った値を
+  // セルに置いて評価できず、今の値で答えてしまう。calc が打った値を差し込めるようになるまで確かめない
+  if v.kind is Custom(_) {
+    return {
+      "ok": Json::null(),
+      "error": "ユーザー設定（custom）の規則は、まだ確かめられない",
+    }
+  }
+  let ev = state.calc.validation_evaluator(sheet.name())
+  let value = match
+    @view.parse_entry(input, date_system=state.book.date_system()) {
+    Value(x) => Ok(x)
+    // 基準のセルを at にして、式の相対参照をずらさずに評価する
+    Formula(f) => (ev.eval)(f, at, at)
+  }
+  match value.bind(x => v.accepts(x, at, ev)) {
+    Ok(true) => { "ok": true }
+    // 画面が使うのは断り方（error_style、error）だけなので、選択肢は展開し直さない
+    Ok(false) => { "ok": false, "rule": @view.validation_json(v, index) }
+    Err(e) => { "ok": Json::null(), "error": Json::string(e) }
+  }
+}

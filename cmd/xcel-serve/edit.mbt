@@ -397,20 +397,25 @@ fn changes_json(state : State, edits : Edits, clear : Bool) -> Json {
 }
 
 ///|
-/// GET /api/cell の中身。数式バーに出す文字と、書式の帯に出すセルの書式（@view.cell_format）。
+/// GET /api/cell の中身。数式バーに出す文字、書式の帯に出すセルの書式（@view.cell_format）、
+/// セルに入力規則が掛かっていれば validation（@view.validation_json の形。選択肢の ▼ と、打った値を確かめるかに使う）。
 fn cell_input_json(
   state : State,
   edits : Edits,
   sheet : @core.Sheet,
   at : @core.CellRef,
 ) -> Json {
-  {
+  let o : Map[String, Json] = {
     "at": Json::string(at.to_a1()),
     "input": Json::string(@view.input_text(state.book, sheet.get(at))),
     // 画面の書式の帯が、打つ先のセルの今の書式として出す
     "format": @view.cell_format(state.book, sheet.get(at), state.colors).to_json(),
     "version": Json::number(edits.version.to_double()),
   }
+  if validation_at_json(state, sheet, at) is Some(v) {
+    o["validation"] = v
+  }
+  Json::object(o)
 }
 
 ///|
