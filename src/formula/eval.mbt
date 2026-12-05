@@ -83,14 +83,29 @@ priv struct Ctx {
   /// 囲む LET と LAMBDA が束縛した名前（小文字）と値。後ろのほうが内側で、同じ名前なら後ろを使う。
   /// 定義された名前の中へ入るときは空にする（名前の式からは、使う側の LET の名前は見えない）
   locals : Array[(String, Val)]
-  /// 関数の値を呼んだ深さ。自分を呼ぶ LAMBDA が止まらなくなるのを防ぐ
-  calls : Int32
+  /// 評価の再帰の深さ。1 つの式の評価（名前と関数の値の中も）で共有する
+  budget : Budget
+}
+
+///|
+/// 評価の再帰の深さを数える。式の木の深さは構文解析が限るが、定義された名前の中へ入る評価と、
+/// 自分を呼ぶ LAMBDA は、木の深さを足し重ねてスタックを使うので、評価の側でも限る。
+priv struct Budget {
+  mut depth : Int32
 }
 
 ///|
 /// 式を評価する。array は xlsx の `t="array"` の式（配列数式）で true にする。
 pub fn evaluate(expr : Expr, env : Env, array~ : Bool = false) -> Val {
-  eval(expr, { env, array, depth: 0, drow: 0, dcol: 0, locals: [], calls: 0, })
+  eval(expr, {
+    env,
+    array,
+    depth: 0,
+    drow: 0,
+    dcol: 0,
+    locals: [],
+    budget: { depth: 0, },
+  })
 }
 
 ///|
@@ -110,7 +125,7 @@ pub fn eval_value(
     drow: shift.0,
     dcol: shift.1,
     locals: [],
-    calls: 0,
+    budget: { depth: 0, },
   }
   let v = scalar(eval(expr, ctx), ctx) catch { Fail(e) => Error(e) }
   match v {
@@ -120,7 +135,20 @@ pub fn eval_value(
 }
 
 ///|
+/// 式を評価する。評価の再帰が限り（max_eval_depth）を超えれば #NUM!（LAMBDA の文書の「再帰の呼び出しが多すぎれば
+/// #NUM! を返しうる」に合わせた）。
 fn eval(e : Expr, ctx : Ctx) -> Val {
+  if ctx.budget.depth >= max_eval_depth {
+    return Scalar(Error(Num))
+  }
+  ctx.budget.depth += 1
+  let v = eval_node(e, ctx)
+  ctx.budget.depth -= 1
+  v
+}
+
+///|
+fn eval_node(e : Expr, ctx : Ctx) -> Val {
   match e {
     Number(n) => Scalar(Number(n))
     Text(s) => Scalar(Text(s))

@@ -669,3 +669,34 @@ test "range_input_json: 範囲のセルの打った形、表示の文字、書�
     assert_eq(range_input_json(s, zeta, c.1).0, c.2, msg=c.0)
   }
 }
+
+///|
+test "set: 式の限りを超える式は、超えた限りを error に書いて断る。接頭辞を足して限りを超える式は書ける" {
+  let deep = "(".repeat(4000) + "1" + ")".repeat(4000)
+  let why = try {
+    @formula.parse(deep) |> ignore
+    ""
+  } catch {
+    @formula.ParseError(message~, ..) => message
+  }
+  let s = write_state()
+  let e = Edits::new()
+  let (status, reply, changed) = send(
+    s,
+    e,
+    "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"B2\",\"formula\":\"=\{deep}\"}]}",
+  )
+  assert_eq(status, 400)
+  assert_true(get(reply, "error") is String(m) && m.contains(why))
+  assert_false(changed)
+  assert_eq(e.version, 0)
+  // 打った綴りで 8,192 文字。サーバーが `_xlfn.` と `_xlpm.` を足して持つ
+  let text = "a".repeat(8192 - 16)
+  let long = "LET(x,\\\"" + text + "\\\",LEN(x))"
+  let (status, _, _) = send(
+    s,
+    e,
+    "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"B2\",\"formula\":\"=\{long}\"}]}",
+  )
+  assert_eq(status, 200)
+}

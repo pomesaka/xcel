@@ -86,10 +86,80 @@ priv struct Dependent {
 const WIDE_COLS : Int32 = 1024
 
 ///|
-/// シートごとの依存の逆引き。列の番号から、その列を読む式を引く。
+/// 逆引きの塊の行の数。列の中を、この行の数ごとの塊に分けて引く。
+/// 列ごとの 1 本の並びで持つと、1 列に n 個の式が並ぶシート（上のセルを読む鎖）で、セルを 1 つ引くたびに
+/// n 個をなめ、計算が n の 2 乗になった（2 万段の鎖のテストが 36 秒、2026-12-06）。
+const BLOCK_ROWS : Int32 = 64
+
+///|
+/// 1 つの範囲を塊に分けて入れる、塊の数の上限。超える範囲（列の長い範囲）は、列ごとの並び（tall）に入れる。
+/// 大きな範囲を読む式 1 つで、塊の項目が数万に増えないため。
+const MAX_BLOCKS : Int32 = 1024
+
+///|
+/// シートごとの依存の逆引き。セルの列と行の塊から、そのセルを読む式を引く。
 priv struct SheetIndex {
-  by_col : Map[Int32, Array[Dependent]]
+  /// 列と行の塊（block_key）から、その塊に掛かる範囲を読む式
+  blocks : Map[Int32, Array[Dependent]]
+  /// 列から、その列の長い範囲を読む式
+  tall : Map[Int32, Array[Dependent]]
   wide : Array[Dependent]
+}
+
+///|
+fn SheetIndex::new() -> SheetIndex {
+  { blocks: Map([]), tall: Map([]), wide: [], }
+}
+
+///|
+/// 列と行の塊の番号を 1 つの数にする。行の塊は 1048576 / 64 = 16384 個（14 ビット）に収まる。
+fn block_key(col : Int32, block : Int32) -> Int32 {
+  (col << 14) | block
+}
+
+///|
+/// 範囲を入れる先の並び。塊に分けるか、列ごとの並びか、まとめた並びか。
+fn SheetIndex::each_list(
+  self : SheetIndex,
+  r : @core.Range,
+  create : Bool,
+  f : (Array[Dependent]) -> Unit,
+) -> Unit {
+  let cols = r.end.col - r.start.col + 1
+  if cols > WIDE_COLS {
+    f(self.wide)
+    return
+  }
+  let b0 = r.start.row / BLOCK_ROWS
+  let b1 = r.end.row / BLOCK_ROWS
+  let by_block = cols * (b1 - b0 + 1) <= MAX_BLOCKS
+  for c = r.start.col; c <= r.end.col; c = c + 1 {
+    if by_block {
+      for b = b0; b <= b1; b = b + 1 {
+        list_at(self.blocks, block_key(c, b), create, f)
+      }
+    } else {
+      list_at(self.tall, c, create, f)
+    }
+  }
+}
+
+///|
+fn list_at(
+  m : Map[Int32, Array[Dependent]],
+  k : Int32,
+  create : Bool,
+  f : (Array[Dependent]) -> Unit,
+) -> Unit {
+  match m.get(k) {
+    Some(list) => f(list)
+    None =>
+      if create {
+        let list = []
+        m[k] = list
+        f(list)
+      }
+  }
 }
 
 ///|
@@ -213,8 +283,8 @@ fn Calc::build(self : Calc) -> Unit {
   for sheet in self.book.sheets() {
     self.sheets[sheet.name()] = sheet
     self.sheet_names[sheet.name().to_lower()] = sheet.name()
-    self.index[sheet.name()] = { by_col: Map([]), wide: [], }
-    self.dynamic_index[sheet.name()] = { by_col: Map([]), wide: [], }
+    self.index[sheet.name()] = SheetIndex::new()
+    self.dynamic_index[sheet.name()] = SheetIndex::new()
   }
   for sheet in self.book.sheets() {
     for entry in sheet.cells() {
@@ -416,17 +486,7 @@ fn index_add(
   d : Dependent,
 ) -> Unit {
   guard index.get(sheet) is Some(ix) else { return }
-  let r = d.range
-  if r.end.col - r.start.col + 1 > WIDE_COLS {
-    ix.wide.push(d)
-    return
-  }
-  for c = r.start.col; c <= r.end.col; c = c + 1 {
-    match ix.by_col.get(c) {
-      Some(list) => list.push(d)
-      None => ix.by_col[c] = [d]
-    }
-  }
+  ix.each_list(d.range, true, list => list.push(d))
 }
 
 ///|
@@ -438,16 +498,7 @@ fn index_remove(
 ) -> Unit {
   for p in ranges {
     guard index.get(p.0) is Some(ix) else { continue }
-    let r = p.1
-    if r.end.col - r.start.col + 1 > WIDE_COLS {
-      ix.wide.retain(d => d.target != key)
-    } else {
-      for c = r.start.col; c <= r.end.col; c = c + 1 {
-        if ix.by_col.get(c) is Some(list) {
-          list.retain(d => d.target != key)
-        }
-      }
-    }
+    ix.each_list(p.1, false, list => list.retain(d => d.target != key))
   }
 }
 
@@ -506,7 +557,12 @@ fn dependents_in(
   f : (CellKey) -> Unit,
 ) -> Unit {
   guard index.get(key.sheet) is Some(ix) else { return }
-  if ix.by_col.get(key.at.col) is Some(list) {
+  let lists = [
+    ix.blocks.get(block_key(key.at.col, key.at.row / BLOCK_ROWS)),
+    ix.tall.get(key.at.col),
+  ]
+  for list in lists {
+    guard list is Some(list) else { continue }
     for d in list {
       if d.range.contains(key.at) {
         f(d.target)
@@ -529,7 +585,20 @@ fn dependents_in_range(
   f : (CellKey) -> Unit,
 ) -> Unit {
   guard index.get(sheet) is Some(ix) else { return }
-  for col, list in ix.by_col {
+  let b0 = range.start.row / BLOCK_ROWS
+  let b1 = range.end.row / BLOCK_ROWS
+  for k, list in ix.blocks {
+    let col = k >> 14
+    let b = k & 0x3fff
+    if col >= range.start.col && col <= range.end.col && b >= b0 && b <= b1 {
+      for d in list {
+        if d.range.overlaps(range) {
+          f(d.target)
+        }
+      }
+    }
+  }
+  for col, list in ix.tall {
     if col >= range.start.col && col <= range.end.col {
       for d in list {
         if d.range.overlaps(range) {

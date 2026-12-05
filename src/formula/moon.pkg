@@ -8,8 +8,9 @@ import {
 
 options(
   targets: {
-    "calls_limit_js.mbt": [ "js" ],
-    "calls_limit_native.mbt": [ "native", "llvm", "wasm", "wasm-gc" ],
-    "calls_limit_native_test.mbt": [ "native", "llvm" ],
+    "eval_limit_js.mbt": [ "js" ],
+    "eval_limit_native.mbt": [ "native", "llvm", "wasm", "wasm-gc" ],
+    "eval_limit_native_test.mbt": [ "native", "llvm" ],
+    "eval_limit_js_test.mbt": [ "js" ],
   },
 )

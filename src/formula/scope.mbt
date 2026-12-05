@@ -160,27 +160,17 @@ fn apply_closure(c : Closure, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
 }
 
 ///|
-/// 関数の値を値の並びで呼ぶ。引数の数が合わなければ #VALUE!、深さの限りを超えれば #NUM!。
+/// 関数の値を値の並びで呼ぶ。引数の数が合わなければ #VALUE!。自分を呼ぶ再帰は、評価の深さの限り（eval）で #NUM! になる。
 /// 本体は、作ったときの束縛とずらし方に、引数の名前を足して評価する。
 fn call_closure(c : Closure, vals : Array[Val], ctx : Ctx) -> Val raise Fail {
   if vals.length() != c.params.length() {
     raise Fail(Value)
   }
-  if ctx.calls >= max_calls {
-    raise Fail(Num)
-  }
   let locals = c.locals.copy()
   for i, p in c.params {
     locals.push((p, vals[i]))
   }
-  eval(c.body, {
-    ..ctx,
-    depth: 0,
-    drow: c.drow,
-    dcol: c.dcol,
-    locals,
-    calls: ctx.calls + 1,
-  })
+  eval(c.body, { ..ctx, depth: 0, drow: c.drow, dcol: c.dcol, locals, })
 }
 
 ///|
