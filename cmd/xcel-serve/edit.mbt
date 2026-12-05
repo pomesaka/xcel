@@ -146,7 +146,7 @@ fn apply_set(
   let name = sheet.name()
   let written : Array[Json] = []
   let skipped : Array[Json] = []
-  let touched : @hashset.HashSet[@core.CellRef] = @hashset.new()
+  let touched : @hashset.HashSet[@core.CellRef] = @hashset.HashSet([])
   for w in req.cells {
     let current = sheet.get(w.at)
     let before = human_entry(state, sheet, w.at)
@@ -248,10 +248,10 @@ fn apply_set(
         }
         for k in report.changed {
           if k.sheet == name {
-            touched.add(k.at)
+            touched.insert(k.at)
           }
         }
-        touched.add(w.at)
+        touched.insert(w.at)
         if req.client != "" {
           track_human(edits.pending, { sheet: name, at: w.at, }, before)
         }
@@ -396,6 +396,8 @@ fn book_reply(state : State, edits : Edits) -> Json {
       o["version"] = Json::number(edits.version.to_double())
       // 画面と CLI は、打った日付をこの基準のシリアル値にする（@view.parse_entry の date_system）
       o["date1904"] = Json::boolean(state.book.date_system() is Date1904)
+      // 書式の口（handle_format）が styles.xml の無さで断るかと同じ条件。画面は false なら書式の帯を押せなくする
+      o["can_format"] = Json::boolean(state.opened.can_add_formats())
       Json::object(o)
     }
     _ => j
@@ -423,7 +425,7 @@ fn save_bytes(state : State) -> Result[(String, Bytes), Refused] {
 
 ///|
 /// POST /api/save の返事（状態の番号, 本文）。開いたファイルに上書きする。版と人の変更の記録は変えない。
-/// 行と列の編集が xlsx に入ったので、コメントのディスクの番地を今の範囲に揃え、ファイルを書き直す。
+/// 行と列の編集とシートの編集が xlsx に入ったので、コメントのディスクの名前と番地を今の名前と範囲に揃え、ファイルを書き直す。
 async fn save_reply(
   state : State,
   edits : Edits,
@@ -435,11 +437,13 @@ async fn save_reply(
   }
   // 書くバイト列に入れた行の編集の数。書けたときだけ、ディスクの xlsx に入ったとみなす
   let saving = state.book.line_edits().length()
+  let saving_sheets = state.book.sheet_edits().length()
   match write_atomic(path, bytes) {
     Ok(_) => {
       state.saved_line_edits = saving
-      hub.comments.saved(state.unsaved_line_edits())
-      hub.save(state.unsaved_line_edits()) catch {
+      state.saved_sheet_edits = saving_sheets
+      hub.comments.saved(state.unsaved_edits())
+      hub.save(state.unsaved_edits()) catch {
         e =>
           return (
             500,

@@ -176,9 +176,9 @@ fn cyc_spec(rng : Rng) -> Spec {
       let (a, b) = if i % 16 <= j % 16 { (i, j) } else { (j, i) }
       // 同じシートの範囲。右下が左上より左なら 1 つのセル
       let end = if a % 4 <= b % 4 {
-        cyc_addr(b).split("!").last().unwrap().to_string()
+        cyc_addr(b).split("!").last().unwrap().to_owned()
       } else {
-        cyc_addr(a).split("!").last().unwrap().to_string()
+        cyc_addr(a).split("!").last().unwrap().to_owned()
       }
       F("SUM(" + cyc_addr(a) + ":" + end + ")", Empty)
     }
@@ -238,7 +238,7 @@ test "書き込みと行の編集を重ねても、circular は作り直した�
       assert_eq(
         opened.circular(),
         want,
-        msg="開いた seed=\{seed} step=\{step} got=\{opened.circular().map(k => k.sheet + "!" + k.at.to_a1())} want=\{want.map(k => k.sheet + "!" + k.at.to_a1())}",
+        msg="開いた seed=\{seed} step=\{step} got=\{opened.circular().map(k => k.sheet + "!" + k.at.to_a1()).join(",")} want=\{want.map(k => k.sheet + "!" + k.at.to_a1()).join(",")}",
       )
     }
   }

@@ -18,7 +18,7 @@ pub let size_line_limit : Int32 = 65536
 
 ///|
 /// 行の高さ（ポイント）と列の幅（文字の幅）の上限。Excel が受ける上限に合わせる。
-fn size_limit(axis : @core.Axis) -> Double {
+pub fn size_limit(axis : @core.Axis) -> Double {
   match axis {
     Rows => 409.0
     Cols => 255.0

@@ -458,3 +458,19 @@ test "結果の大きさの範囲に結合のセルがあれば #SPILL! にし�
   assert_eq(spill_range(book, "C1"), "C1:C2")
   assert_eq(value(book, "C2"), n(2.0))
 }
+
+///|
+test "互いのこぼれたセルを読んで範囲を押し合う式は、計算の中で循環参照として見つけ、押し合いを解けば外す" {
+  // A1 は C1 に値があれば A2 へこぼし、B1 は A2 が空なら C1 へこぼす。A2 が埋まると C1 が空き、A2 が空くと C1 が埋まる。
+  // こぼれたセルを読むのは持ち主を読むことなので、A1 → C1（B1）→ A2（A1）の輪として、範囲の決め直しの回数の限りより先に止まる
+  let book = book_of([])
+  let calc = @calc.Calc::new(book, today=0)
+  set_spill(calc, "A1", "SEQUENCE(IF(ISBLANK(C1),1,2))") |> ignore
+  let r = set_spill(calc, "B1", "SEQUENCE(1,IF(ISBLANK(A2),2,1))")
+  assert_eq(r.circular, keys(["A1", "B1"]))
+  assert_eq(calc.circular(), keys(["A1", "B1"]))
+  let r = set_spill(calc, "B1", "SEQUENCE(1,1)")
+  assert_eq(r.circular, [])
+  assert_eq(calc.circular(), [])
+  assert_eq(spill_range(book, "A1"), "A1")
+}

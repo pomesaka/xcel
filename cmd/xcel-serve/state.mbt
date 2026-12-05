@@ -16,9 +16,10 @@ priv struct State {
   /// 書き込みの set_cell の Report.stale）。保存で fullCalcOnLoad を立てるかを決める。
   /// 一度立ったら下ろさない。Book::save は毎回、開いたときの元の zip から書くので、前の保存で立てた印は残らない。
   mut stale : Bool
-  /// ディスクの xlsx に入っている行の編集の数（ブックの line_edits の先頭から）。xcel save が通るたびに今の数にする。
-  /// コメントのファイルを、ディスクの xlsx の番地で書くのに使う（unsaved_line_edits）
+  /// ディスクの xlsx に入っている行の編集とシートの編集の数（ブックの line_edits と sheet_edits の先頭から）。
+  /// xcel save が通るたびに今の数にする。コメントのファイルを、ディスクの xlsx の名前と番地で書くのに使う（unsaved_edits）
   mut saved_line_edits : Int32
+  mut saved_sheet_edits : Int32
   /// 起動したときの今の日付と時刻。シートの編集で Calc を作り直すときに同じ値を渡す
   now : Double
 }
@@ -76,17 +77,34 @@ fn State::new(file : String, opened : Opened, now : Double) -> State {
     listeners: [],
     stale: !report.stale.is_empty(),
     saved_line_edits: 0,
+    saved_sheet_edits: 0,
     now,
   }
 }
 
 ///|
-/// まだディスクの xlsx に入っていない行の編集。当てた順。
-fn State::unsaved_line_edits(
-  self : State,
-) -> ArrayView[(String, @core.LineEdit)] {
-  let all = self.book.line_edits()
-  all[self.saved_line_edits:]
+/// まだディスクの xlsx に入っていない行の編集とシートの編集。当てた順。
+fn State::unsaved_edits(self : State) -> ArrayView[@comment.BookEdit] {
+  let lines = self.book.line_edits()
+  let out : Array[@comment.BookEdit] = []
+  let mut next = self.saved_line_edits
+  // シートの編集は、当てた時点の行の編集の数（at）を持つ。その数までの行の編集の後に並べる
+  for i, e in self.book.sheet_edits() {
+    let (at, edit) = e
+    if i < self.saved_sheet_edits {
+      continue
+    }
+    while next < at {
+      out.push(Lines(lines[next].0, lines[next].1))
+      next += 1
+    }
+    out.push(Sheet(edit))
+  }
+  while next < lines.length() {
+    out.push(Lines(lines[next].0, lines[next].1))
+    next += 1
+  }
+  out[:]
 }
 
 ///|

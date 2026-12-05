@@ -506,7 +506,7 @@ pub fn HeaderRows::parse(s : String) -> Result[HeaderRows, HeaderRowsError] {
   let row = (t : StringView) => {
     match parse_row_number(t) {
       Some(n) => Ok(n)
-      None => Err(BadRow(t.to_string()))
+      None => Err(BadRow(t.to_owned()))
     }
   }
   let (a, b) = match s.split_once(":") {

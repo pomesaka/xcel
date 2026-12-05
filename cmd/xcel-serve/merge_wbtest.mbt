@@ -169,7 +169,7 @@ test "event: merge は返事に op を足して流す" {
   let ev = merge_event(reply, Unmerge)
   assert_true(ev.has_prefix("event: merge\ndata: "), msg=ev)
   let data = @json.parse(
-    ev.split("data: ").collect()[1].to_string().trim_end(chars="\n").to_string(),
+    ev.split("data: ").collect()[1].to_owned().trim_end(chars="\n").to_owned(),
   ) catch {
     _ => abort(ev)
   }

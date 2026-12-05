@@ -126,6 +126,7 @@ fn apply_selection(
   app.sel = next
   show_cell(app, sv, shown.0, shown.1)
   set_address(range_address(sv.merges, app.range(sv)))
+  render_merge(app)
   if load {
     load_input(app)
   }
@@ -540,6 +541,8 @@ fn on_input(app : App, from_bar : Bool) -> Unit {
 
 ///|
 /// 格子の押し方。
+// derive はテストの assert_eq だけが使う（本体のビルドでは使わないと出る）
+#warnings("-unused_value")
 #derive(Eq, Debug)
 priv enum PointerKind {
   Press
@@ -548,25 +551,76 @@ priv enum PointerKind {
   ShiftPress
   /// 押したまま動かした
   Drag
+  /// 押していたボタンを離した
+  Release
+  /// 押さずに動かした（見出しの境の上でカーソルを変える）
+  Hover
 }
 
 ///|
-/// setup_editing が渡す押し方の番号（0 押した、1 ダブルクリック、2 Shift、3 ドラッグ）。知らない番号は None。
+/// setup_editing が渡す押し方の番号（0 押した、1 ダブルクリック、2 Shift、3 ドラッグ、4 離した、5 押さずに動かした）。知らない番号は None。
 fn PointerKind::of_code(code : Int32) -> PointerKind? {
   match code {
     0 => Some(Press)
     1 => Some(Double)
     2 => Some(ShiftPress)
     3 => Some(Drag)
+    4 => Some(Release)
+    5 => Some(Hover)
     _ => None
   }
 }
 
 ///|
 /// 格子を押した。編集中なら確定してから選ぶ。ダブルクリックは今の中身から編集を始める。
+/// 見出しの境は、押してドラッグすると大きさを変え（resize.mbt）、ダブルクリックすると中身に合わせる。
 fn on_pointer(app : App, x : Double, y : Double, kind : PointerKind) -> Unit {
   guard app.sheet is Some(sv) else { return }
   let pos = scroll_pos()
+  if app.resizing is Some(rz) {
+    match kind {
+      Drag => drag_resize(app, sv, rz, x, y)
+      Release => {
+        app.resizing = None
+        finish_resize(app, sv, rz)
+      }
+      _ => ()
+    }
+    return
+  }
+  let border = header_border(sv, x, y, (pos[0], pos[1]))
+  match (kind, border) {
+    (Hover, _) => {
+      set_grid_cursor(
+        match border {
+          Some((Cols, _)) => "col-resize"
+          Some((Rows, _)) => "row-resize"
+          None => ""
+        },
+      )
+      return
+    }
+    (Release, _) => return
+    (Press | ShiftPress, Some((axis, i))) => {
+      if app.editing {
+        commit(app, 0, 0)
+        if app.editing {
+          return
+        }
+      }
+      start_resize(app, sv, axis, i, x, y)
+      return
+    }
+    (Double, Some((axis, i))) => {
+      // 最初の押しで編集を確定しているが、確定を待っている間（中身が届く前）は大きさを変えない
+      if app.editing {
+        return
+      }
+      fit_line(app, sv, axis, i)
+      return
+    }
+    _ => ()
+  }
   match
     (
       hit_index(sv.rows, sv.freeze_rows, gutter_h, pos[1], y),
@@ -586,6 +640,7 @@ fn on_pointer(app : App, x : Double, y : Double, kind : PointerKind) -> Unit {
           return
         }
         Press => ()
+        Release | Hover => return
       }
       if app.editing {
         commit(app, 0, 0)

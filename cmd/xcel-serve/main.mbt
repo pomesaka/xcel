@@ -237,6 +237,15 @@ async fn main {
           state.broadcast("event: sheets\ndata: " + reply.stringify() + "\n\n")
         }
         send_json(conn, status, reply.stringify())
+        // 消したシートのコメントのうち、保存の後に足したものをファイルから除く。ほかはディスクの名前で書くので変わらない
+        if changed {
+          comments.save(state.unsaved_edits()) catch {
+            e =>
+              eprintln(
+                "xcel-serve: シートの編集の後にコメントのファイルを書けない: \{e}",
+              )
+          }
+        }
       }
       (Post, "/api/merge" | "/api/unmerge") => {
         let body = @utf8.decode(conn.read_all()) catch {
@@ -254,7 +263,6 @@ async fn main {
         }
         let (status, reply, changed) = handle_merge(state, edits, op, body)
         // /api/set と同じく、先に流してから返事を書く
-        // FIXME: 画面（web/）は event: merge をまだ聞いていない。受けたら /api/sheet（merges）を取り直す
         if changed {
           state.broadcast(merge_event(reply, op))
         }
@@ -276,7 +284,6 @@ async fn main {
         }
         let (status, reply, changed) = handle_size(state, edits, axis, body)
         // /api/set と同じく、先に流してから返事を書く
-        // FIXME: 画面（web/）は event: size をまだ聞いていない。受けたら /api/sheet（行の高さと列の幅）を取り直す
         if changed {
           state.broadcast("event: size\ndata: " + reply.stringify() + "\n\n")
         }
@@ -332,7 +339,7 @@ async fn main {
         send_json(conn, status, reply.stringify())
         // 範囲が全部消えたコメントをファイルから除く。ずらしたコメントは、ディスクの xlsx の番地で書くので変わらない
         if changed {
-          comments.save(state.unsaved_line_edits()) catch {
+          comments.save(state.unsaved_edits()) catch {
             e =>
               eprintln(
                 "xcel-serve: 行の編集の後にコメントのファイルを書けない: \{e}",

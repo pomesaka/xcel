@@ -69,7 +69,7 @@ test "LineEdit::span は範囲を伸ばし、動かし、縮め、全部消え�
     assert_eq(
       c.0.span(c.1.0, c.1.1),
       c.2,
-      msg="\{label(c.0)} span \{c.1.to_string()}",
+      msg="\{label(c.0)} span (\{c.1.0}, \{c.1.1})",
     )
   }
   assert_eq(del(1, 1).range(rng("B2:C5")), Some(rng("B2:C4")))

@@ -108,7 +108,7 @@ test "POST /api/sheets/*: 誤った要求は断り、何も変えない" {
     ).0,
     409,
   )
-  // コメントのあるシートの名前の変更と削除は断る
+  // 未解決のコメントのあるシートの削除は断る
   let s = write_state()
   let hub = @comment.Comments::new()
   let _ = hub.add(
@@ -120,29 +120,11 @@ test "POST /api/sheets/*: 誤った要求は断り、何も変えない" {
     _ => abort("コメントを足せない")
   }
   assert_eq(
-    handle_sheet(
-      s,
-      Edits::new(),
-      hub,
-      RenameSheet,
-      "{\"sheet\":\"Zeta\",\"name\":\"X\"}",
-    ).0,
+    handle_sheet(s, Edits::new(), hub, DeleteSheet, "{\"sheet\":\"zeta\"}").0,
     409,
   )
-  assert_eq(
-    handle_sheet(s, Edits::new(), hub, DeleteSheet, "{\"sheet\":\"Zeta\"}").0,
-    409,
-  )
-  assert_eq(
-    handle_sheet(
-      s,
-      Edits::new(),
-      hub,
-      RenameSheet,
-      "{\"sheet\":\"Alpha\",\"name\":\"X\"}",
-    ).0,
-    200,
-  )
+  assert_eq(s.book.sheets().map(x => x.name()), ["Zeta", "Alpha"])
+  assert_true(hub.get("c1") is Some(_))
 }
 
 ///|
@@ -300,4 +282,158 @@ test "同じ綴りへの名前の変更は、版を上げず流さない" {
     msg=reply.stringify(),
   )
   assert_eq(s.book.sheet_edits(), [])
+}
+
+///|
+/// コメントの置き場を開き直したときの (id, シート)。
+async fn reopened_sheets(path : String) -> Array[(String, String)] {
+  let hub = CommentHub::open(Some(path), 0)
+  hub.comments.items.map(c => (c.id, c.sheet))
+}
+
+///|
+async test "コメントのあるシートの名前を変えると、API は新しい名前、ファイルは保存するまでディスクの名前" {
+  let (path, s, hub) = comment_book()
+  let e = Edits::new()
+  let _ = hub.comments.add(
+    sheet="S",
+    range=@core.Range::parse("A3").unwrap(),
+    text="x",
+    at="t",
+  )
+  assert_eq(save_reply(s, e, hub).0, 200)
+  let (status, reply, _) = handle_sheet(
+    s,
+    e,
+    hub.comments,
+    RenameSheet,
+    "{\"sheet\":\"s\",\"name\":\"T\"}",
+  )
+  assert_eq(status, 200, msg=reply.stringify())
+  assert_eq(hub.comments.get("c1").map(c => c.sheet), Some("T"))
+  hub.save(s.unsaved_edits())
+  assert_eq(reopened_sheets(path), [("c1", "S")])
+  assert_eq(save_reply(s, e, hub).0, 200)
+  assert_eq(reopened_sheets(path), [("c1", "T")])
+}
+
+///|
+async test "シートの削除は、未解決のコメントがあれば断り、解決済みか保存を待つ消えたコメントだけなら受ける" {
+  // (コメントの状態, 状態の番号)
+  let cases = [("open", 409), ("resolved", 200), ("gone", 200)]
+  for c in cases {
+    let (path, s, hub) = comment_book()
+    let e = Edits::new()
+    assert_eq(
+      handle_sheet(s, e, hub.comments, AddSheet, "{\"name\":\"T\"}").0,
+      200,
+    )
+    let _ = hub.comments.add(
+      sheet="S",
+      range=@core.Range::parse("A3").unwrap(),
+      text="x",
+      at="t",
+    )
+    assert_eq(save_reply(s, e, hub).0, 200)
+    match c.0 {
+      "resolved" => ignore(hub.comments.set_resolved("c1", true))
+      "gone" =>
+        assert_eq(
+          send_rows(
+            s,
+            e,
+            hub.comments,
+            "delete",
+            "{\"sheet\":\"S\",\"at\":2,\"count\":1}",
+          ).0,
+          200,
+        )
+      _ => ()
+    }
+    let version = e.version
+    let (status, reply, changed) = handle_sheet(
+      s,
+      e,
+      hub.comments,
+      DeleteSheet,
+      "{\"sheet\":\"S\"}",
+    )
+    assert_eq(status, c.1, msg="\{c.0}: \{reply.stringify()}")
+    if status == 409 {
+      assert_false(changed)
+      assert_eq(e.version, version)
+      assert_eq(s.book.sheets().map(x => x.name()), ["S", "T"])
+      assert_true(hub.comments.get("c1") is Some(_))
+    }
+    ignore(path)
+  }
+}
+
+///|
+async test "消したシートの解決済みのコメントは、ディスクにあれば保存まで残り、保存の後に足したものはすぐ消える" {
+  let (path, s, hub) = comment_book()
+  let e = Edits::new()
+  assert_eq(
+    handle_sheet(s, e, hub.comments, AddSheet, "{\"name\":\"T\"}").0,
+    200,
+  )
+  let r = @core.Range::parse("A3").unwrap()
+  let _ = hub.comments.add(sheet="S", range=r, text="x", at="t")
+  assert_eq(save_reply(s, e, hub).0, 200)
+  let _ = hub.comments.add(sheet="S", range=r, text="y", at="t")
+  let _ = hub.comments.set_resolved("c1", true)
+  let _ = hub.comments.set_resolved("c2", true)
+  let (status, reply, _) = handle_sheet(
+    s,
+    e,
+    hub.comments,
+    DeleteSheet,
+    "{\"sheet\":\"S\"}",
+  )
+  assert_eq(status, 200, msg=reply.stringify())
+  assert_eq(get(reply, "comments_removed"), ["c1", "c2"])
+  hub.save(s.unsaved_edits())
+  assert_eq(reopened_sheets(path), [("c1", "S")])
+  assert_eq(save_reply(s, e, hub).0, 200)
+  assert_eq(reopened_sheets(path), [])
+}
+
+///|
+test "unsaved_edits: 保存の後の行の編集とシートの編集を当てた順に並べる" {
+  let (s, _) = file_state("<row r=\"1\"><c r=\"A1\"><v>1</v></c></row>")
+  let e = Edits::new()
+  let hub = @comment.Comments::new()
+  let rows = (sheet : String) => {
+    assert_eq(
+      send_rows(
+        s,
+        e,
+        hub,
+        "insert",
+        "{\"sheet\":\"\{sheet}\",\"at\":0,\"count\":1}",
+      ).0,
+      200,
+    )
+  }
+  rows("S")
+  // ここまでを保存したとみなす
+  s.saved_line_edits = 1
+  rows("S")
+  assert_eq(
+    handle_sheet(s, e, hub, RenameSheet, "{\"sheet\":\"S\",\"name\":\"T\"}").0,
+    200,
+  )
+  rows("T")
+  assert_eq(handle_sheet(s, e, hub, AddSheet, "{\"name\":\"N\"}").0, 200)
+  let ins : @core.LineEdit = Insert(axis=Rows, at=0, count=1)
+  let want : Array[@comment.BookEdit] = [
+    Lines("S", ins),
+    Sheet(Rename(from="S", to="T")),
+    Lines("T", ins),
+    Sheet(Add(name="N")),
+  ]
+  assert_eq(s.unsaved_edits().to_owned(), want)
+  s.saved_line_edits = 3
+  s.saved_sheet_edits = 1
+  assert_eq(s.unsaved_edits().to_owned(), [Sheet(Add(name="N"))])
 }

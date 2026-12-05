@@ -924,8 +924,10 @@ test "table: --key の見出しを key に返し、キーが続くうちは表�
 test "parse_remote と parse_channel_command: コメントとチャネルのコマンドの引数" {
   let show = (args : Array[String]) => {
     let ch = parse_channel_command(args)
-    if ch is Some(c) {
-      return @debug.to_string(c)
+    match ch {
+      Some(Channels) => return "Channels"
+      Some(Run(root~)) => return "Run(root=\{@debug.to_string(root)})"
+      None => ()
     }
     match parse_remote(args) {
       Some(cmd) => {

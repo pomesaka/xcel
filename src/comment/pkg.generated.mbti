@@ -22,6 +22,12 @@ pub(all) enum Author {
 }
 
 #derive(Eq, @debug.Debug)
+pub(all) enum BookEdit {
+  Lines(String, @core.LineEdit)
+  Sheet(@core.SheetEdit)
+}
+
+#derive(Eq, @debug.Debug)
 pub struct Comment {
   id : String
   sheet : String
@@ -44,15 +50,16 @@ pub struct Comments {
 }
 pub fn Comments::add(Self, sheet~ : String, range~ : @core.Range, text~ : String, at~ : String) -> Comment raise CommentError
 pub fn Comments::edit_lines(Self, String, @core.LineEdit) -> Array[String]
+pub fn Comments::edit_sheet(Self, @core.SheetEdit) -> Array[String]
 pub fn Comments::get(Self, String) -> Comment?
 pub fn Comments::new() -> Self
-pub fn Comments::on_sheet(Self, String) -> Bool
+pub fn Comments::open_on_sheet(Self, String) -> Bool
 pub fn Comments::parse(StringView) -> Self raise CommentError
-pub fn Comments::saved(Self, ArrayView[(String, @core.LineEdit)]) -> Unit
+pub fn Comments::saved(Self, ArrayView[BookEdit]) -> Unit
 pub fn Comments::say(Self, String, by~ : Author, text~ : String, at~ : String) -> Comment raise CommentError
 pub fn Comments::set_resolved(Self, String, Bool) -> Comment raise CommentError
 pub fn Comments::set_unsent(Self, String, Bool) -> Comment raise CommentError
-pub fn Comments::to_file_json(Self, ArrayView[(String, @core.LineEdit)]) -> @json.Json
+pub fn Comments::to_file_json(Self, ArrayView[BookEdit]) -> @json.Json
 pub fn Comments::to_json(Self) -> @json.Json
 
 #derive(Eq, @debug.Debug)

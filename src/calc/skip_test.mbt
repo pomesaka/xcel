@@ -64,7 +64,8 @@ test "set_cell の stale は、書いたセルの下流にある計算できな�
     assert_eq(
       stale_keys(r),
       keys(c.1),
-      msg=c.0 + " got=\{stale_keys(r).map(k => k.sheet + "!" + k.at.to_a1())}",
+      msg=c.0 +
+        " got=\{stale_keys(r).map(k => k.sheet + "!" + k.at.to_a1()).join(",")}",
     )
   }
 }
