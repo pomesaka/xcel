@@ -336,3 +336,49 @@ test "足して消しただけのシートは、元と同じバイト列で保�
   sheet_edit(book, Delete(name="X"))
   assert_eq(book.save(), orig)
 }
+
+///|
+test "Book::active_sheet: workbook.xml の最初の workbookView の activeTab が指すシート" {
+  // (名前, bookViews, 期待)
+  let cases : Array[(String, String, String?)] = [
+    (
+      "2 番目のシート",
+      "<bookViews><workbookView activeTab=\"1\"/></bookViews>",
+      Some("T"),
+    ),
+    ("書かれていない", "<bookViews><workbookView/></bookViews>", None),
+    ("bookViews が無い", "", None),
+    (
+      "シートの数の外",
+      "<bookViews><workbookView activeTab=\"5\"/></bookViews>",
+      None,
+    ),
+    (
+      "数でない（開くのは止めない）",
+      "<bookViews><workbookView activeTab=\"x\"/></bookViews>",
+      None,
+    ),
+    (
+      "2 つめの workbookView は見ない",
+      "<bookViews><workbookView activeTab=\"0\"/><workbookView activeTab=\"1\"/></bookViews>",
+      Some("S"),
+    ),
+  ]
+  for c in cases {
+    let parts = @testbook.with_part(
+      cols_parts(),
+      "xl/workbook.xml",
+      Some(
+        @testbook.workbook_xml(
+          c.1 +
+          "<sheets><sheet name=\"S\" sheetId=\"1\" r:id=\"rId1\"/><sheet name=\"T\" sheetId=\"2\" r:id=\"rId2\"/></sheets>",
+        ),
+      ),
+    )
+    assert_eq(
+      @xlsx.Book::open(@testbook.build(parts)).active_sheet(),
+      c.2,
+      msg=c.0,
+    )
+  }
+}
