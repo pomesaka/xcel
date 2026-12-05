@@ -8,11 +8,31 @@ import {
 // Values
 pub const MAX_COLS : Int32 = 16384
 
+pub const MAX_DATE_SERIAL : Int32 = 2958465
+
 pub const MAX_ROWS : Int32 = 1048576
+
+pub fn add_months(Int32, Int32) -> Int32?
 
 pub fn col_to_letters(Int32) -> String
 
+pub fn date_to_serial(Int32, Int32, Int32) -> Int32?
+
+pub fn days_in_month(Int32, Int32) -> Int32
+
+pub fn end_of_month(Int32, Int32) -> Int32?
+
+pub fn is_leap_year(Int32) -> Bool
+
 pub fn letters_to_col(StringView) -> Int32?
+
+pub fn serial_to_date(Int32) -> Date?
+
+pub fn serial_to_datetime(Double, subsecond_digits? : Int32) -> DateTime?
+
+pub fn time_to_fraction(Int32, Int32, Double) -> Double
+
+pub fn weekday(Int32) -> Weekday?
 
 // Errors
 
@@ -24,6 +44,23 @@ pub(all) struct CellRef {
 }
 pub fn CellRef::parse(StringView) -> Self?
 pub fn CellRef::to_a1(Self) -> String
+
+#derive(Compare, Eq, @debug.Debug)
+pub(all) struct Date {
+  year : Int32
+  month : Int32
+  day : Int32
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct DateTime {
+  date : Date
+  serial : Int32
+  hour : Int32
+  minute : Int32
+  second : Int32
+  subsecond : Int32
+}
 
 #derive(Eq, @debug.Debug)
 pub(all) enum ErrorValue {
@@ -55,6 +92,18 @@ pub(all) enum Value {
   Bool(Bool)
   Error(ErrorValue)
 }
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Weekday {
+  Sunday
+  Monday
+  Tuesday
+  Wednesday
+  Thursday
+  Friday
+  Saturday
+}
+pub fn Weekday::index(Self) -> Int32
 
 // Type aliases
 
