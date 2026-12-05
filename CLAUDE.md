@@ -35,7 +35,7 @@ zipとdeflateは、標準ライブラリの`moonbitlang/core/archive/zip`（実�
 このリポジトリは、PMのセッション（エイリアス`xcel-pm`）が作業を振り、ほかのセッションがjjのワークスペースで実装する。リモートは無く、`main`のブックマークがtrunk。
 
 - 担当のパッケージの外を直すときは、先にPMに知らせる。2つのセッションが同じファイルを直すと、取り込むときに衝突する
-- 終わったら`./scripts/check.sh`を通し、`jj commit`で区切り、変更IDと、何を確かめたかをPMにSendMessageで送る。`main`は動かさない。PMがレビューしてから`main`に入れる
+- 終わったら`./scripts/check.sh`を通し、`jj commit`で区切り、変更IDと、何を確かめたかをPMにSendMessageで送る。`main`は動かさない。PMがレビューしてから`scripts/land.sh <変更ID>`で`main`に入れる
 - テスト用のxlsxは、テストのコードの中で組み立てるか、値の無い複製を`testdata/`に置く
 
 ## 道具
