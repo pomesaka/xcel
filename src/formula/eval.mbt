@@ -158,9 +158,15 @@ fn make_ref(
   s : @core.CellRef,
   t : @core.CellRef,
 ) -> Val {
-  let sheet = sheet.unwrap_or(ctx.env.sheet)
-  if (ctx.env.sheet_extent)(sheet) is None {
-    return Scalar(Error(Ref))
+  // シートを書かない参照は式のシートを指し、式のシートはいつもある（Env の sheet）
+  let sheet = match sheet {
+    None => ctx.env.sheet
+    Some(name) => {
+      if (ctx.env.sheet_extent)(name) is None {
+        return Scalar(Error(Ref))
+      }
+      name
+    }
   }
   Ref(sheet, {
     start: { row: @cmp.minimum(s.row, t.row), col: @cmp.minimum(s.col, t.col), },
