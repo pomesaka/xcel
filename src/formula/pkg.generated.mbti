@@ -7,7 +7,7 @@ import {
 }
 
 // Values
-pub fn cell_format_code(String) -> String
+pub fn cell_format_code(@core.NumFmt) -> String
 
 pub fn eval_value(Expr, Env) -> @core.Value
 
@@ -65,7 +65,7 @@ pub(all) struct Env {
   today : Int32
   get_cell : (String, @core.CellRef) -> @core.Value
   sheet_extent : (String) -> Extent?
-  number_format : (String, @core.CellRef) -> String
+  number_format : (String, @core.CellRef) -> Result[@core.NumFmt, @core.NumFmtError]
   defined_name : (String) -> Expr?
 }
 
@@ -86,6 +86,9 @@ pub(all) enum Expr {
   Paren(Expr)
   Missing
 }
+pub fn Expr::defined_names(Self) -> Array[String]
+pub fn Expr::is_volatile(Self) -> Bool
+pub fn Expr::references(Self) -> Array[RefUse]
 pub fn Expr::shift(Self, Int32, Int32) -> Self
 pub fn Expr::to_formula(Self) -> String
 pub fn Expr::unimplemented_functions(Self) -> Array[String]
@@ -100,6 +103,12 @@ pub(all) struct Extent {
 pub(all) struct LineRef {
   index : Int32
   abs : Bool
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct RefUse {
+  sheet : String?
+  range : @core.Range
 }
 
 #derive(Eq, @debug.Debug)

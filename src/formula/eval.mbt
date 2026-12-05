@@ -21,8 +21,11 @@ pub(all) struct Env {
   get_cell : (String, @core.CellRef) -> @core.Value
   /// シートの大きさ。None はそのシートが無いことを表し、参照は #REF! になる
   sheet_extent : (String) -> Extent?
-  /// セルの表示の形式のコード（`yyyy/mm/dd` など）。CELL("format") に使う。形式が無ければ "General"
-  number_format : (String, @core.CellRef) -> String
+  /// セルの表示の形式。CELL("format") に使う。読めない形式は Err（core の StyleTable::num_fmt_of と同じ）
+  number_format : (String, @core.CellRef) -> Result[
+    @core.NumFmt,
+    @core.NumFmtError,
+  ]
   /// 定義された名前の式。知らない名前は None で、#NAME? になる。名前は式に書かれた綴りのまま渡すので、
   /// 引く側が大文字小文字を区別せずに引く（Excel の名前は大文字小文字を区別しない）。
   /// シートに限った名前と、ブック全体の名前のどちらを返すかも、引く側が sheet を見て決める
@@ -83,19 +86,7 @@ fn eval(e : Expr, ctx : Ctx) -> Val {
     Paren(x) => eval(x, ctx)
     Cell(sheet, a) => make_ref(ctx, sheet, a.to_cell_ref(), a.to_cell_ref())
     Area(sheet, area) => {
-      let (s, t) : (@core.CellRef, @core.CellRef) = match area {
-        Cells(a, b) => (a.to_cell_ref(), b.to_cell_ref())
-        Cols(a, b) =>
-          (
-            { row: 0, col: a.index, },
-            { row: @core.MAX_ROWS - 1, col: b.index, },
-          )
-        Rows(a, b) =>
-          (
-            { row: a.index, col: 0, },
-            { row: b.index, col: @core.MAX_COLS - 1, },
-          )
-      }
+      let (s, t) = area_bounds(area)
       make_ref(ctx, sheet, s, t)
     }
     Name(n) =>

@@ -23,23 +23,13 @@ pub fn implemented_function_names() -> Array[String] {
 /// 呼ぶ側は、これが空でない式を評価せず、xlsx に保存された値を残す。
 pub fn Expr::unimplemented_functions(self : Expr) -> Array[String] {
   let out : Array[String] = []
-  fn walk(e : Expr) -> Unit {
-    match e {
-      Call(name, args) => {
-        if !implemented_functions.contains(name) && !out.contains(name) {
-          out.push(name)
-        }
-        args.each(walk)
-      }
-      Unary(_, x) | Percent(x) | Paren(x) => walk(x)
-      Binary(_, l, r) => {
-        walk(l)
-        walk(r)
-      }
-      _ => ()
+  self.each_node(e => {
+    if e is Call(name, _) &&
+      !implemented_functions.contains(name) &&
+      !out.contains(name) {
+      out.push(name)
     }
-  }
-  walk(self)
+  })
   out
 }
 
@@ -884,7 +874,14 @@ fn fn_cell(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
         ),
       )
     "format" =>
-      Scalar(Text(cell_format_code((ctx.env.number_format)(sheet, at))))
+      match (ctx.env.number_format)(sheet, at) {
+        Ok(f) => Scalar(Text(cell_format_code(f)))
+        // CELL の文書の表で、分数の書式（# ?/?）は G。NumFmt は分数を Unsupported で断る。
+        // FIXME: 分数でない Unsupported（東アジアの組み込みの形式など）も G にしている。実機で確かめていない
+        Err(Unsupported(_)) => Scalar(Text("G"))
+        // 壊れた書式は Excel が保存したブックでは起きないので、分類を作らずにエラーにする
+        Err(Invalid(_)) => raise Fail(Value)
+      }
     _ => raise Fail(Value)
   }
 }

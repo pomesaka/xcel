@@ -33,7 +33,9 @@ fn env_of(
         None
       }
     },
-    number_format: (s, c) => fm.get(s + "!" + c.to_a1()).unwrap_or("General"),
+    number_format: (s, c) => {
+      @core.NumFmt::parse(fm.get(s + "!" + c.to_a1()).unwrap_or("General"))
+    },
     defined_name: n => {
       match nm.get(n) {
         Some(f) => Some(@formula.parse(f) catch { _ => panic() })
