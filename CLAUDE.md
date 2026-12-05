@@ -45,7 +45,7 @@ zipとdeflateは、標準ライブラリの`moonbitlang/core/archive/zip`（実�
 - 担当のパッケージの外を直すときは、先にPMに知らせる。2つのセッションが同じファイルを直すと、取り込むときに衝突する
 - 終わったら`./scripts/check.sh`を通し、`jj commit`で区切り、変更IDと、何を確かめたかをPMにSendMessageで送る。`main`は動かさない。PMがレビューしてから`scripts/land.sh <変更ID>`で`main`に入れる
 - テスト用のxlsxは、テストのコードの中で組み立てるか、値の無い複製を`testdata/`に置く
-- 担当は自分で`main`の上へ載せ直さない（`jj rebase`を打たない）。PMの`scripts/land.sh`が、取り込むときに担当の作業コピーごと`main`の上へ載せる。担当が同時にrebaseすると、同じ変更が2つに分かれる（divergent）。jjがstaleと言ったら`jj workspace update-stale`だけを打つ。分かれたら、直さずにPMに知らせる
+- 担当は自分で`main`の上へ載せ直さない（`jj rebase`を打たない）。PMの`scripts/land.sh`は、担当のコミットを書き換えず、`main`とのマージのコミットを作って入れる。担当は自分のコミットの上で続けてよい。`main`の新しい変更が要るときは、PMに言えば、作業コピーの親に`main`を足す（`jj new <自分の変更> main`）。分かれた（divergent）ときは、直さずにPMに知らせる
 
 ## 道具
 

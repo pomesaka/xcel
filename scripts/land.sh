@@ -1,24 +1,34 @@
 #!/bin/sh
 # 担当のセッションから届いた変更を main に入れる（PM が使う）。
 #   scripts/land.sh <変更ID>
-# 変更とその子孫（担当の作業コピー）を一緒に main の上へ載せ、検査を通してから main を進める。
-# WHY -s: -r で載せると、担当の作業コピーが元の親に残り、担当の手元から変更が消える。
+# main と変更をつなぐマージのコミットを作り、衝突が無く検査が通れば main をそこへ進める。
+# WHY マージ: 担当の変更を載せ直す（rebase）と、担当の作業コピーが書き換わって stale になり、
+# 担当がファイルを書いている最中だと、同じ変更が2つに分かれる（divergent）。マージなら担当のコミットを書き換えない。
 set -eu
 cd "$(dirname "$0")/.."
 rev="$1"
-jj rebase -s "roots(main..$rev)" -d main
-# WHY: check.sh の moon info が衝突した .mbti を作り直すので、検査だけでは衝突に気づかない。
-if [ -n "$(jj log --no-graph -r "main..$rev & conflicts()" -T 'change_id.short()')" ]; then
-  echo "land: 載せ直した $rev に衝突がある。解いてから入れる" >&2
+if [ -z "$(jj log --no-graph -r "main..$rev" -T 'change_id.short()')" ]; then
+  echo "land: $rev はもう main に入っている" >&2
   exit 1
 fi
-jj new "$rev" -m "land-check"
+desc="$(jj log --no-graph -r "$rev" -T 'description.first_line()')"
+jj new main "$rev" -m "merge: $desc"
+# 生成物の .mbti だけの衝突は、moon info で作り直して解く。
+if [ "$(jj log --no-graph -r @ -T 'conflict')" = "true" ] && ! jj resolve --list | grep -v 'pkg.generated.mbti' | grep -q .; then
+  moon info
+fi
+# WHY: check.sh の moon info が衝突した .mbti を作り直すので、検査だけでは衝突に気づかない。先に見る。
+if [ "$(jj log --no-graph -r @ -T 'conflict')" = "true" ]; then
+  jj abandon @
+  echo "land: $rev は main と衝突する。担当に main の上で直してもらう" >&2
+  exit 1
+fi
 if ! ./scripts/check.sh; then
   jj abandon @
   echo "land: 検査が通らなかったので main は動かしていない" >&2
   exit 1
 fi
-jj abandon @
-jj bookmark set main -r "$rev"
+# 検査で .mbti が変わったら、マージのコミットに含める
+jj bookmark set main -r @
 jj new main
 jj log -r "main" --no-graph -T 'change_id.short() ++ " " ++ description.first_line() ++ "\n"'
