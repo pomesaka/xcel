@@ -50,33 +50,27 @@ pub fn Book::check_move(
   add(mv.to_sheet, mv.dest())
   for t in targets {
     let (part, _, ranges) = t
-    let (_, src) = part_text(archive, part)
-    let slice = (s : Span) => src.unsafe_substring(start=s.start, end=s.end)
-    let top = top_level(part, src)
+    let facts = self.part_facts(archive, part)
     // セルの位置を持つ部品の決まりは、行の編集と同じ（残してよい子の一覧、データテーブル、式の閾値、拡張、図）
-    check_sheet_movable(archive, part, src, top, true, false, [])
+    if facts.rows is Some(e) {
+      raise e
+    }
     // ハイパーリンクは行の編集ではずらすが、移動では動かさないので、元か先の範囲に掛かれば断る
-    for c in top.children {
-      guard c.name == "hyperlinks" else { continue }
-      for r in attr_refs(slice(c.span)) {
-        if ranges.iter().any(x => x.overlaps(r)) {
-          raise fail(
-            part,
-            "a hyperlink at \{r.to_a1()} would not move with the cells",
-          )
-        }
+    for r in facts.hyperlinks {
+      if ranges.iter().any(x => x.overlaps(r)) {
+        raise fail(
+          part,
+          "a hyperlink at \{r.to_a1()} would not move with the cells",
+        )
       }
     }
   }
   let names = targets.map(t => t.1)
-  check_outside_names(archive, names)
+  self.check_outside(archive, names)
   // ほかのシートの拡張が、元か先のシートを指せば、その参照を書き換えられない
   for p in self.parts.sheets {
     guard p is Some(part) else { continue }
-    let (_, src) = part_text(archive, part)
-    for c in top_level(part, src).children {
-      guard c.name == "extLst" else { continue }
-      let text = src.unsafe_substring(start=c.span.start, end=c.span.end)
+    for text in self.part_facts(archive, part).ext_lists {
       for n in names {
         if mentions_sheet(text, n) {
           raise fail(

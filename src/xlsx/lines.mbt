@@ -1138,17 +1138,15 @@ pub fn Book::check_line_edit(
   // 部品と、部品の外の参照は、開いたときの名前で書かれている
   let name = self.parts.sheet_names[k].0
   let archive = Overlay::new(self.zip)
-  let (_, src) = part_text(archive, part)
-  check_sheet_movable(
-    archive,
-    part,
-    src,
-    top_level(part, src),
-    true,
-    edit.axis() is Cols,
-    [name],
-  )
-  check_outside_refs(archive, [(name, edit)])
+  let facts = self.part_facts(archive, part)
+  let refused = match edit.axis() {
+    Rows => facts.rows
+    Cols => facts.cols
+  }
+  if refused is Some(e) {
+    raise e
+  }
+  self.check_outside(archive, [name])
   check_freeze(part, s, edit)
   // 範囲の移動は当て直さない（比べで書く）ので、移動の後の行の編集は、保存で移動の前の位置に当て直す。
   // 移動の前の位置で断る編集（配列数式を割る、値を端の外へ押し出す）は、保存で初めて断ることになるので、ここで試す
