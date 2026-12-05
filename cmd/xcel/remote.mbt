@@ -517,6 +517,7 @@ fn remote_request(
       let body : @view.MoveBody = {
         mv: { from_sheet: name, from, to_sheet: to_sheet.unwrap_or(name), to, },
         restore: [],
+        expect: None,
         client: "",
         base: None,
       }

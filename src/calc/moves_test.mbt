@@ -139,3 +139,66 @@ test "move_range はこぼれる式を動かして、先でこぼし直す" {
   }
   assert_true(calc.move_range(part) is Err(Model(SplitsArray(_, _))))
 }
+
+///|
+/// Sheet1 の中の移動。
+fn sheet1_move(from : String, to : String) -> @core.RangeMove {
+  {
+    from_sheet: "Sheet1",
+    from: @core.Range::parse(from).unwrap(),
+    to_sheet: "Sheet1",
+    to: @core.CellRef::parse(to).unwrap(),
+  }
+}
+
+///|
+test "move_range は、上書きで消えたこぼれる式のこぼした値を空にし、空いたセルに塞がれていた式をこぼし直す" {
+  // (D1 の外のセル, 移動, 移動の後に見るセルと値)
+  let cases : Array[
+    (String, @core.Value, @core.RangeMove, Array[(String, @core.Value)]),
+  ] = [
+    // A1 を D1 へ: SEQUENCE の持ち主が消えるので、D2:D5 は残さない
+    (
+      "A1",
+      n(7.0),
+      sheet1_move("A1", "D1"),
+      [("D1", n(7.0)), ("D2", Empty), ("D5", Empty)],
+    ),
+    // D3 が塞いで #SPILL!。D3 を H3 へ動かすとこぼれる
+    (
+      "D3",
+      n(9.0),
+      sheet1_move("D3", "H3"),
+      [("D1", n(1.0)), ("D3", n(3.0)), ("H3", n(9.0))],
+    ),
+  ]
+  for c in cases {
+    let book = book_of([(c.0, V(c.1))])
+    let calc = @calc.Calc::new(book, today=0)
+    let at = key("D1").at
+    calc
+    .set_cell("Sheet1", at, {
+      value: Empty,
+      formula: Some(@core.Formula::spill("_xlfn.SEQUENCE(5)", at)),
+      style: 0,
+    })
+    .unwrap()
+    |> ignore
+    calc.move_range(c.2).unwrap() |> ignore
+    for w in c.3 {
+      assert_eq(value(book, w.0), w.1, msg="\{c.0} \{w.0}")
+    }
+  }
+}
+
+///|
+test "move_range は、上書きで #REF! になった名前を読む式を計算し直す" {
+  let book = book_of(
+    [("A1", V(n(1.0))), ("C1", V(n(30.0))), ("E1", F("nm+0", n(30.0)))],
+    names=[("nm", None, "Sheet1!$C$1")],
+  )
+  let calc = @calc.Calc::new(book, today=0)
+  calc.recalc_all() |> ignore
+  calc.move_range(sheet1_move("A1", "C1")).unwrap() |> ignore
+  assert_eq(value(book, "E1"), Error(Ref))
+}

@@ -3,7 +3,7 @@
 /// 返すのは（状態の番号, 返事, event: move で流すか）。返事は
 /// `{"version", "sheet", "from", "to_sheet", "to"（先の範囲）, "changed": 値の変わったセルの数,
 /// "restored": {"written", "skipped"}（本文の restore を書いた結果。restore が無ければ空）, "comments_moved": [id],
-/// "circular", "undo": 同じ口へ送ると元に戻る本文}`。
+/// "circular", "undo": 同じ口へ送ると元に戻る本文。逆向きの移動が上書きするセルの、当て終えた後の中身を expect に持つ}`。元と同じ所への移動は何も変えず、版を上げず、undo は null。
 /// undo の返事の undo を送ると、やり直しになる。移動と restore は 1 つの版で当てる。
 /// 番地のずれる編集なので、行の編集と同じく rows_version を上げ、移動の前の base の書き込みを 409 で断る。
 /// 断るとき（4xx）は何も変えない。
@@ -21,7 +21,7 @@ fn handle_move(
     Err(m) => return (400, error_json(m), false)
   }
   match apply_move(state, edits, comments, req) {
-    Ok(data) => (200, data, true)
+    Ok((data, moved)) => (200, data, moved)
     Err(r) => (r.status, error_json(r.message), false)
   }
 }
@@ -33,7 +33,7 @@ fn apply_move(
   edits : Edits,
   comments : @comment.Comments,
   req : @view.MoveBody,
-) -> Result[Json, Refused] {
+) -> Result[(Json, Bool), Refused] {
   if check_base(edits, req.base) is Some(r) {
     return Err(r)
   }
@@ -51,6 +51,22 @@ fn apply_move(
   }
   let mv = { ..req.mv, from_sheet: src.name(), to_sheet: dst.name(), }
   let dest = mv.dest()
+  // 元と同じ所への移動は何も変えない。set と同じく版を上げない（ほかの書き手の base を古くしない）
+  if mv.same_sheet() && mv.to == mv.from.start && req.restore.is_empty() {
+    let reply : Json = {
+      "version": Json::number(edits.version.to_double()),
+      "sheet": Json::string(mv.from_sheet),
+      "from": Json::string(mv.from.to_a1()),
+      "to_sheet": Json::string(mv.to_sheet),
+      "to": Json::string(dest.to_a1()),
+      "changed": Json::number(0.0),
+      "restored": { "written": [], "skipped": [] },
+      "comments_moved": [],
+      "circular": state.circular_json(),
+      "undo": Json::null(),
+    }
+    return Ok((reply, false))
+  }
   for p in req.restore {
     if state.book.sheet(p.0) is None {
       return Err({
@@ -70,12 +86,49 @@ fn apply_move(
   }
   // 移動の前の中身。上書きされるセル（元に戻す）と、人の変更の記録に使う
   let overwritten : Array[Overwritten] = []
+  // 上書きされる配列数式の範囲。restore（POST /api/set の形）は配列数式を書けないので、元に戻すときに戻さない
+  let arrays = dst
+    .cells()
+    .filter_map(p => {
+      match p.1.formula {
+        Some({ kind: Array(r), .. }) if mv.overwritten(dst.name(), p.0) =>
+          Some(r)
+        _ => None
+      }
+    })
+    .collect()
   for p in dst.cells() {
     if mv.overwritten(dst.name(), p.0) {
       overwritten.push({
         at: p.0,
         entry: human_entry(state, dst, p.0),
         style: p.1.style,
+        in_array: arrays.iter().any(r => r.contains(p.0)),
+      })
+    }
+  }
+  if req.expect is Some(expect) {
+    let now : Map[@core.CellRef, @view.Entry] = Map([])
+    for o in overwritten {
+      if o.entry != Value(Empty) {
+        now[o.at] = o.entry
+      }
+    }
+    let wanted : Map[@core.CellRef, @view.Entry] = Map([])
+    for p in expect {
+      if p.1 != Value(Empty) {
+        wanted[p.0] = p.1
+      }
+    }
+    let differs = match
+      now.iter().find_first(p => wanted.get(p.0) != Some(p.1)) {
+      Some(p) => Some(p)
+      None => wanted.iter().find_first(p => now.get(p.0) != Some(p.1))
+    }
+    if differs is Some((at, _)) {
+      return Err({
+        status: 409,
+        message: "移す先の \{mv.to_sheet}!\{at.to_a1()} が、この本文を作った後に変わった。読み直してから動かす",
       })
     }
   }
@@ -182,6 +235,17 @@ fn apply_move(
         })
     }
   }
+  // 元に戻す移動が上書きするセルの、この本文を当て終えた後の中身。元に戻すときの期待にする
+  let expect = []
+  for p in src.cells() {
+    if undo.mv.overwritten(src.name(), p.0) {
+      let e = human_entry(state, src, p.0)
+      if e != Value(Empty) {
+        expect.push((p.0, e))
+      }
+    }
+  }
+  let undo = { ..undo, expect: Some(expect), }
   for t in touched {
     track_human(edits.pending, { sheet: t.0.name(), at: t.1, }, t.2)
   }
@@ -190,7 +254,7 @@ fn apply_move(
   let comments_moved = comments.move_range(mv)
   edits.version = version
   edits.rows_version = version
-  Ok({
+  let reply : Json = {
     "version": Json::number(version.to_double()),
     "sheet": Json::string(mv.from_sheet),
     "from": Json::string(mv.from.to_a1()),
@@ -204,7 +268,8 @@ fn apply_move(
     "comments_moved": Json::array(comments_moved.map(id => Json::string(id))),
     "circular": state.circular_json(),
     "undo": undo.to_json(),
-  })
+  }
+  Ok((reply, true))
 }
 
 ///|
@@ -213,6 +278,8 @@ priv struct Overwritten {
   at : @core.CellRef
   entry : @view.Entry
   style : Int32
+  /// 配列数式の範囲のセル
+  in_array : Bool
 }
 
 ///|
@@ -220,8 +287,10 @@ priv struct Overwritten {
 /// 別のシートへ移した式に付けたシート名）を restore で書き戻す。restore の expect は、逆向きの移動の後の中身にする
 /// （その後にほかで変わったセルは、サーバーが書かずに skipped で返す）。
 /// after は、綴りの変わった式と、移動の後の式（ファイルの綴り）。
-/// FIXME: 上書きで消えた結合、条件付き書式と入力規則の部分、#REF! にした定義された名前は戻さない。配列数式の持ち主の
-/// セルは restore の形（POST /api/set）で書けないので戻さない
+/// FIXME: 上書きで消えた結合、条件付き書式と入力規則の部分、#REF! にした定義された名前、上書きした配列数式
+/// （restore の形の POST /api/set で書けない）は戻さない。範囲の参照の片方の端だけを動かして並べ直した参照
+/// （A1:A2 の A1 を E1 へ動かした A1:E2）は、逆向きの移動で戻らず、セルの式は restore で戻すが、名前、規則、
+/// 配列数式の式は戻さない。移動の後の行の編集は確かめない（逆向きの移動は古い番地で動かす）
 fn move_undo(
   mv : @core.RangeMove,
   overwritten : Array[Overwritten],
@@ -236,7 +305,7 @@ fn move_undo(
   let rewrite = @formula.move_rewrite(back)
   let restore : Array[(String, @view.CellWrite)] = []
   for o in overwritten {
-    if o.entry == Value(Empty) && o.style == 0 {
+    if (o.entry == Value(Empty) && o.style == 0) || o.in_array {
       continue
     }
     restore.push(
@@ -277,5 +346,5 @@ fn move_undo(
       ),
     )
   }
-  { mv: back, restore, client: "", base: None, }
+  { mv: back, restore, expect: None, client: "", base: None, }
 }

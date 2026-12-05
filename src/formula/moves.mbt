@@ -78,7 +78,7 @@ pub fn Expr::move_range(
               Cells(move_cell(a, x), move_cell(b, y)),
             )
           (None, None) =>
-            if all_overwritten(mv, target, r) {
+            if mv.overwritten_range(target, r) {
               Error(Ref)
             } else {
               Area(name_for(sheet, target), Cells(a, b))
@@ -115,19 +115,6 @@ pub fn Expr::move_range(
     }
   }
   go(self)
-}
-
-///|
-/// 範囲 r の全部のセルが、貼り付けで上書きされるか（先の範囲の中にあり、同じシートなら元の範囲と重ならない）。
-fn all_overwritten(
-  mv : @core.RangeMove,
-  sheet : String,
-  r : @core.Range,
-) -> Bool {
-  sheet.to_lower() == mv.to_sheet.to_lower() &&
-  mv.dest().contains(r.start) &&
-  mv.dest().contains(r.end) &&
-  !(mv.same_sheet() && mv.from.overlaps(r))
 }
 
 ///|

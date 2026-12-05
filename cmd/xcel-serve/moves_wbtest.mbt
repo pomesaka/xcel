@@ -45,7 +45,7 @@ test "move は同じシートの範囲を 1 つの版で動かし、指す式を
     "restored": { "written": [], "skipped": [] },
     "comments_moved": ["c1"],
     "circular": [],
-    "undo": { "sheet": "Zeta", "from": "E1:E2", "to": "A1" },
+    "undo": { "sheet": "Zeta", "from": "E1:E2", "to": "A1", "expect": [] },
   })
   assert_eq(entry_at(s, "Zeta", "A1"), Value(Empty))
   assert_eq(entry_at(s, "Zeta", "E1"), Value(Number(1.0)))
@@ -209,4 +209,79 @@ test "人の move は、元と先のセルを人の変更の記録に入れる" 
   let changes = get(changes_json(s, e, false), "changes")
   guard changes is Array(list) else { fail("changes が配列でない") }
   assert_eq(list.map(c => get(c, "at")), ["A1", "E2"])
+}
+
+///|
+test "元と同じ所への move は何も変えず、版を上げず、流さない" {
+  let s = write_state()
+  let e = Edits::new()
+  let (status, reply, changed) = send_move(s, e, @comment.Comments::new(), {
+    "sheet": "Zeta",
+    "from": "A1:B1",
+    "to": "A1",
+  })
+  assert_eq(status, 200)
+  assert_false(changed)
+  assert_eq(get(reply, "undo"), Json::null())
+  assert_eq((e.version, e.rows_version), (0, 0))
+}
+
+///|
+test "move の undo は、移動で空いたセルに後から書いた中身があれば、動かさずに 409 で断る" {
+  let s = write_state()
+  let e = Edits::new()
+  let cs = @comment.Comments::new()
+  let (_, moved, _) = send_move(s, e, cs, {
+    "sheet": "Zeta",
+    "from": "A1:A2",
+    "to": "E1",
+  })
+  assert_eq(get(get(moved, "undo"), "expect"), [])
+  assert_eq(
+    send(s, e, "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"A1\",\"value\":99}]}").0,
+    200,
+  )
+  let version = e.version
+  let (status, _, changed) = send_move(s, e, cs, undo_of(moved))
+  assert_eq(status, 409)
+  assert_false(changed)
+  assert_eq(e.version, version)
+  assert_eq(entry_at(s, "Zeta", "A1"), Value(Number(99.0)))
+  assert_eq(entry_at(s, "Zeta", "E1"), Value(Number(1.0)))
+}
+
+///|
+test "move の undo は、上書きした書式だけのセルの書式を戻し、上書きした配列数式のセルは書かない" {
+  let s = write_state()
+  let e = Edits::new()
+  let cs = @comment.Comments::new()
+  let z = s.book.sheet("Zeta").unwrap()
+  let h1 = @core.CellRef::parse("H1").unwrap()
+  let style = s.book.styles.with_num_fmt(0, 14)
+  z.set(h1, { value: Empty, formula: None, style, }) |> ignore
+  let (_, moved, _) = send_move(s, e, cs, {
+    "sheet": "Zeta",
+    "from": "A1:A2",
+    "to": "H1",
+  })
+  let (status, _, _) = send_move(s, e, cs, undo_of(moved))
+  assert_eq(status, 200)
+  assert_true(style != 0)
+  assert_eq(z.get(h1).map(c => c.style), Some(style))
+  // C1:C2 の配列数式を F1:F2 で上書きして戻す。restore は配列数式を書けないので、C2 に定数を置かない
+  assert_eq(
+    send(s, e, "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"F1\",\"value\":5}]}").0,
+    200,
+  )
+  let (_, moved, _) = send_move(s, e, cs, {
+    "sheet": "Zeta",
+    "from": "F1:F2",
+    "to": "C1",
+  })
+  guard get(moved, "undo") is Object(u) else { fail("undo が無い") }
+  assert_false(u.contains("restore"))
+  let (status, _, _) = send_move(s, e, cs, undo_of(moved))
+  assert_eq(status, 200)
+  assert_eq(entry_at(s, "Zeta", "C2"), Value(Empty))
+  assert_eq(entry_at(s, "Zeta", "F1"), Value(Number(5.0)))
 }

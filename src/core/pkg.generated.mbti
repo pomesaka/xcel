@@ -574,6 +574,7 @@ pub fn RangeMove::dest(Self) -> Range
 pub fn RangeMove::moved(Self, String, CellRef) -> CellRef?
 pub fn RangeMove::moved_range(Self, String, Range) -> Range?
 pub fn RangeMove::overwritten(Self, String, CellRef) -> Bool
+pub fn RangeMove::overwritten_range(Self, String, Range) -> Bool
 pub fn RangeMove::same_sheet(Self) -> Bool
 
 #derive(Eq, @debug.Debug)
@@ -763,6 +764,7 @@ pub fn Workbook::defined_names(Self) -> Array[DefinedName]
 pub fn Workbook::display(Self, Sheet, CellRef) -> Result[Display, NumFmtError]
 pub fn Workbook::line_edits(Self) -> Array[(String, LineEdit)]
 pub fn Workbook::new() -> Self
+pub fn Workbook::range_moves(Self) -> Int32
 pub fn Workbook::rename_sheet(Self, Int32, String) -> Result[Unit, ModelError]
 pub fn Workbook::set_date_system(Self, DateSystem) -> Unit
 pub fn Workbook::sheet(Self, String) -> Sheet?

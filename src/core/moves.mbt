@@ -81,6 +81,19 @@ pub fn RangeMove::overwritten(
 }
 
 ///|
+/// sheet の範囲 r の全部が、先の範囲で上書きされるか（同じシートで元の範囲と重なれば、その部分は動くので上書きでない）。
+pub fn RangeMove::overwritten_range(
+  self : RangeMove,
+  sheet : String,
+  r : Range,
+) -> Bool {
+  sheet.to_lower() == self.to_sheet.to_lower() &&
+  self.dest().contains(r.start) &&
+  self.dest().contains(r.end) &&
+  !(self.same_sheet() && self.from.overlaps(r))
+}
+
+///|
 /// 元と先が範囲の中か。元の範囲は左上と右下の順に並んでいること。
 pub fn RangeMove::check(self : RangeMove) -> Result[Unit, ModelError] {
   let d = self.dest()
@@ -231,9 +244,7 @@ pub fn Workbook::apply_move(
   } else {
     [dest]
   }
-  let in_block = (r : Range) => {
-    mv.from.contains(r.start) && mv.from.contains(r.end)
-  }
+  let in_block = (r : Range) => mv.moved_range(src.name, r) is Some(_)
   let in_dest = (r : Range) => dest.contains(r.start) && dest.contains(r.end)
   // 結合と配列数式は、一部だけを動かすか上書きできない
   for m in src.merges {
@@ -386,7 +397,6 @@ pub fn Workbook::apply_move(
   // 先のシートに足す、動いた規則
   let moved_cfs : Array[ConditionalFormat] = []
   let moved_dvs : Array[DataValidation] = []
-  let mut next_priority = dst.next_cf_priority()
   for k, s in self.sheets {
     let touched = k == fi || k == ti
     let p = plan(k)
@@ -430,9 +440,8 @@ pub fn Workbook::apply_move(
             }) catch {
               EditRefused(e) => return Err(e)
             }
-            // 残った規則と別の規則にするので、先のシートで使っていない priority を付ける（元の順は保つ）
-            rules.push({ ..r, kind, priority: next_priority, })
-            next_priority += 1
+            // priority は下で付け直す。ここでは元の priority を持たせ、並べるのに使う
+            rules.push({ ..r, kind, })
           }
           moved_cfs.push({ ranges: moved, rules, })
         }
@@ -470,6 +479,24 @@ pub fn Workbook::apply_move(
       }
     }
   }
+  // 動いた規則は残った規則と別の規則にするので、先のシートで使っていない priority を、元の priority の順に付ける
+  // （シートの組の並びは priority の順と限らない）
+  let order : Array[(Int32, Int32)] = []
+  for i, cf in moved_cfs {
+    for j, _ in cf.rules {
+      order.push((i, j))
+    }
+  }
+  order.sort_by((a, b) => {
+    moved_cfs[a.0].rules[a.1].priority.compare(
+      moved_cfs[b.0].rules[b.1].priority,
+    )
+  })
+  let first = dst.next_cf_priority()
+  for n, o in order {
+    let rules = moved_cfs[o.0].rules
+    rules[o.1] = { ..rules[o.1], priority: first + n, }
+  }
   let names = match
     rewrite_defined_names(
       self.defined_names,
@@ -501,7 +528,7 @@ pub fn Workbook::apply_move(
     let (k, at, f) = st
     let s = self.sheets[k]
     if s.get(at) is Some(c) {
-      s.set(at, { ..c, formula: Some(f), }) |> ignore
+      s.set(at, { ..c, formula: Some(f), }).unwrap()
     }
   }
   let block_cells = src
@@ -521,9 +548,16 @@ pub fn Workbook::apply_move(
     dst.remove(at)
   }
   for p in placed {
-    dst.set(p.0, p.1) |> ignore
+    dst.set(p.0, p.1).unwrap()
   }
   self.defined_names.clear()
   self.defined_names.append(names)
+  self.range_moves += 1
   Ok({ rewritten, changed: [(src.name, mv.from), (dst.name, dest)], })
+}
+
+///|
+/// これまでに apply_move で当てた範囲の移動の数。
+pub fn Workbook::range_moves(self : Workbook) -> Int32 {
+  self.range_moves
 }

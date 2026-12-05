@@ -1,7 +1,7 @@
 ///|
 /// 範囲の移動（@core.RangeMove。Excel の切り取りと貼り付け）を当て、依存を作り直し、要る式だけを計算し直す。
 /// 計算し直すのは、参照が動いて綴りの変わった式、動いた式、先の範囲とこぼれた範囲が重なる式（塞がれて #SPILL! になる）、
-/// 元の範囲と先の範囲を読む式と、それらの下流。依存を作り直すので、評価で決まる参照と揮発性の関数は全部計算し直す。
+/// 空いた元の範囲に塞がれていたこぼれる式、移動の前と後に元の範囲と先の範囲を読む式（名前を通して読む式も）と、それらの下流。依存を作り直すので、評価で決まる参照と揮発性の関数は全部計算し直す。
 /// 書き戻せない移動（表やメモのあるシートなど）も通るので、受ける口（サーバー）は先に src/xlsx の Book::check_move で確かめる。
 pub fn Calc::move_range(
   self : Calc,
@@ -20,6 +20,21 @@ pub fn Calc::move_range(
   let spills = self.arrays.filter(a => {
     a.is_spill() && a.sheet == from_sheet && mv.from.contains(a.owner.at)
   })
+  // 先の範囲で上書きされる、こぼれる式の持ち主。持ち主が消えるので、先の範囲の外へこぼした値を空にする
+  let dead = self.arrays.filter(a => {
+    a.is_spill() &&
+    a.sheet == to_sheet &&
+    dest.contains(a.owner.at) &&
+    !(mv.same_sheet() && mv.from.contains(a.owner.at))
+  })
+  // 元と先の範囲を、移動の前に読んでいた式（移動の前の番地）。名前を通して読む式は、名前が書き換わっても綴りが
+  // 変わらず、作り直した依存では上書きされたセルを読まないので、ここで拾う
+  let readers : Array[CellKey] = []
+  let add_reader = (k : CellKey) => if !readers.contains(k) { readers.push(k) }
+  for r in [(from_sheet, mv.from), (to_sheet, dest)] {
+    dependents_in_range(self.index, r.0, r.1, add_reader)
+    dependents_in_range(self.dynamic_index, r.0, r.1, add_reader)
+  }
   let done = self.book.apply_move(mv, @formula.move_rewrite(mv))
   let report = match done {
     Ok(r) => r
@@ -40,8 +55,27 @@ pub fn Calc::move_range(
           }
           if s.get(at) is Some({ formula: None, value: v, .. } as cell) &&
             v != Empty {
-            s.set(at, { ..cell, value: Empty, }) |> ignore
+            s.set(at, { ..cell, value: Empty, }).unwrap()
             cleared.push(({ sheet: from_sheet, at, }, v))
+          }
+        }
+      }
+    }
+  }
+  if self.sheets.get(to_sheet) is Some(s) {
+    for a in dead {
+      let r = a.range
+      for i = r.start.row; i <= r.end.row; i = i + 1 {
+        for j = r.start.col; j <= r.end.col; j = j + 1 {
+          let at : @core.CellRef = { row: i, col: j, }
+          // 先の範囲のセルは置いたセル、同じシートの元の範囲のセルは動いたので、どちらも触らない
+          if dest.contains(at) || (mv.same_sheet() && mv.from.contains(at)) {
+            continue
+          }
+          if s.get(at) is Some({ formula: None, value: v, .. } as cell) &&
+            v != Empty {
+            s.set(at, { ..cell, value: Empty, }).unwrap()
+            cleared.push(({ sheet: to_sheet, at, }, v))
           }
         }
       }
@@ -49,8 +83,8 @@ pub fn Calc::move_range(
   }
   // 動いたこぼれる式のこぼした値は、先の範囲へ一緒に動いた。持ち主を計算し直すときに塞ぐセルと見ないよう空にする
   if self.sheets.get(to_sheet) is Some(s) {
+    let (dr, dc) = mv.delta()
     for a in spills {
-      let (dr, dc) = mv.delta()
       let owner : @core.CellRef = {
         row: a.owner.at.row + dr,
         col: a.owner.at.col + dc,
@@ -63,7 +97,7 @@ pub fn Calc::move_range(
           }
           if s.get(at) is Some({ formula: None, value: v, .. } as cell) &&
             v != Empty {
-            s.set(at, { ..cell, value: Empty, }) |> ignore
+            s.set(at, { ..cell, value: Empty, }).unwrap()
             cleared.push(({ sheet: to_sheet, at, }, v))
           }
         }
@@ -108,6 +142,32 @@ pub fn Calc::move_range(
   for k in blocked {
     if !seeds.contains(k) {
       seeds.push(k)
+    }
+  }
+  for k in readers {
+    let at = match mv.moved(k.sheet, k.at) {
+      Some(at) => Some({ sheet: to_sheet, at, })
+      None => if mv.overwritten(k.sheet, k.at) { None } else { Some(k) }
+    }
+    if at is Some(k) && self.formulas.contains(k) && !seeds.contains(k) {
+      seeds.push(k)
+    }
+  }
+  // 空いた元の範囲が、こぼしたい範囲を塞いでいたかもしれない。#SPILL! の持ち主は want を知らないことがあるので、
+  // 持ち主から右下に元の範囲が掛かれば計算し直す（downstream の塞ぎの判定と同じ決め方）
+  for a in self.arrays {
+    if a.is_spill() &&
+      a.sheet == from_sheet &&
+      !seeds.contains(a.owner) &&
+      (
+        a.want.overlaps(mv.from) ||
+        (
+          self.stored(a.owner) is Error(Spill) &&
+          a.owner.at.row <= mv.from.end.row &&
+          a.owner.at.col <= mv.from.end.col
+        )
+      ) {
+      seeds.push(a.owner)
     }
   }
   let changed_values : Array[CellKey] = cleared.map(c => c.0)

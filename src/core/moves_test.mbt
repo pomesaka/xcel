@@ -401,3 +401,36 @@ test "apply_move を断るときは、何も変えない" {
     Some(Array(rng("A5:B5"))),
   )
 }
+
+///|
+test "動いた条件付き書式の規則には、元の priority の順に新しい priority を付ける" {
+  let s = @core.Sheet::new("Src")
+  // 並びの先が priority 2、後が priority 1
+  for p in [2, 1] {
+    s
+    .add_conditional_format({
+      ranges: [rng("A1:A2")],
+      rules: [
+        {
+          kind: Expression("TRUE"),
+          priority: p,
+          stop_if_true: false,
+          dxf: Some(p),
+        },
+      ],
+    })
+    .unwrap()
+  }
+  let book = @core.Workbook::new()
+  book.add_sheet(s).unwrap() |> ignore
+  book.apply_move(mv("Src!A1:A2", "Src", "C1"), keep_moves).unwrap() |> ignore
+  // (dxf, priority)。priority 1 の規則が先に勝つ順のまま
+  let got = []
+  for cf in s.conditional_formats() {
+    for r in cf.rules {
+      got.push((r.dxf.unwrap(), r.priority))
+    }
+  }
+  got.sort_by((a, b) => a.1.compare(b.1))
+  assert_eq(got.map(g => g.0), [1, 2])
+}

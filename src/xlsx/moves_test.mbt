@@ -159,3 +159,66 @@ test "乱数の範囲の移動を保存して読み直すと、今のモデル�
   // 断られた移動ばかりで、保存を確かめていないことにならないよう
   assert_true(applied >= 45, msg="applied=\{applied}")
 }
+
+///|
+test "移動の後の行の編集が、保存の当て直しで断られるなら、入口で断る" {
+  let t = @testbook.sheet_xml(
+    "<row r=\"1\"><c r=\"A1\"><f>S!A3+1</f><v>4</v></c><c r=\"B1\"><v>5</v></c></row>" +
+    "<row r=\"5\"><c r=\"A5\"><f t=\"array\" ref=\"A5:A6\">B1*1</f><v>5</v></c></row>" +
+    "<row r=\"6\"><c r=\"A6\"><v>5</v></c></row>",
+  )
+  let parts = @testbook.with_part(
+    rows_parts(),
+    "xl/worksheets/sheet2.xml",
+    Some(t),
+  )
+  // (行の編集, 断るか)。配列数式 A5:A6 は D10 へ動いたが、保存は開いたときの位置に行の編集を当て直す
+  let cases : Array[(@core.LineEdit, Bool)] = [
+    (Insert(axis=Rows, at=5, count=1), true),
+    (Insert(axis=Rows, at=0, count=1), false),
+  ]
+  for i, c in cases {
+    let book = @xlsx.Book::open(@testbook.build(parts))
+    let calc = @calc.Calc::new(book.workbook, today=0)
+    let m = range_move("T", "A5:A6", "T", "D10")
+    book.check_move(m)
+    calc.move_range(m).unwrap() |> ignore
+    let refused = (Ok(book.check_line_edit("T", c.0)) catch {
+        @xlsx.XlsxError(_) => Err(())
+      })
+      is Err(_)
+    assert_eq(refused, c.1, msg="case \{i}")
+    if !refused {
+      calc.edit_lines("T", c.0).unwrap() |> ignore
+      let reopened = @xlsx.Book::open(book.save())
+      assert_eq(model_view(reopened.workbook), model_view(book.workbook))
+    }
+  }
+}
+
+///|
+test "解釈しない種類の条件付き書式が掛かる範囲の移動は、当てる前に断る" {
+  let t = @testbook.sheet_xml(
+    "<row r=\"1\"><c r=\"B1\"><v>5</v></c></row><row r=\"2\"><c r=\"B2\"><v>6</v></c></row>",
+    after="<conditionalFormatting sqref=\"B1:B4\"><cfRule type=\"colorScale\" priority=\"2\"><colorScale><cfvo type=\"min\"/><cfvo type=\"max\"/><color rgb=\"FFF8696B\"/><color rgb=\"FF63BE7B\"/></colorScale></cfRule></conditionalFormatting>",
+  )
+  let parts = @testbook.with_part(
+    rows_parts(),
+    "xl/worksheets/sheet2.xml",
+    Some(t),
+  )
+  // (移動, 断るか)
+  let cases : Array[(@core.RangeMove, Bool)] = [
+    (range_move("T", "B1:B2", "T", "E1"), true),
+    (range_move("T", "B1:B2", "S", "E1"), true),
+    (range_move("T", "C1", "T", "E1"), false),
+  ]
+  for c in cases {
+    let book = @xlsx.Book::open(@testbook.build(parts))
+    let refused = (Ok(book.check_move(c.0)) catch {
+        @xlsx.XlsxError(_) => Err(())
+      })
+      is Err(_)
+    assert_eq(refused, c.1, msg="\{c.0.to_sheet}!\{c.0.from.to_a1()}")
+  }
+}
