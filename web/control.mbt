@@ -92,6 +92,7 @@ fn draw_selection(app : App, sv : SheetView, vw : Double, vh : Double) -> Unit {
       2.0,
     )
   }
+  draw_fill_handle(app, sv)
   clip_end(app.ctx)
   place_editor(
     x,
@@ -498,6 +499,9 @@ fn on_key(
   from_bar : Bool,
 ) -> Bool {
   guard app.sheet is Some(sv) else { return false }
+  if key == "Escape" && cancel_fill(app) {
+    return true
+  }
   if key == "Escape" && !from_bar && cancel_clip(app) {
     return true
   }
@@ -626,14 +630,34 @@ fn on_pointer(app : App, x : Double, y : Double, kind : PointerKind) -> Unit {
     }
     return
   }
+  if app.filling is Some(f) {
+    match kind {
+      Drag =>
+        match
+          (
+            hit_index(sv.rows, sv.freeze_rows, gutter_h, pos[1], y),
+            hit_index(sv.cols, sv.freeze_cols, gutter_w, pos[0], x),
+          ) {
+          (Some(r), Some(c)) => drag_fill(app, f, r, c)
+          _ => ()
+        }
+      Release => finish_fill(app, f)
+      _ => ()
+    }
+    return
+  }
   let border = header_border(sv, x, y, (pos[0], pos[1]))
+  if kind is Press && border is None && on_fill_handle(app, sv, x, y) {
+    start_fill(app, sv)
+    return
+  }
   match (kind, border) {
     (Hover, _) => {
       set_grid_cursor(
         match border {
           Some((Cols, _)) => "col-resize"
           Some((Rows, _)) => "row-resize"
-          None => ""
+          None => if on_fill_handle(app, sv, x, y) { "crosshair" } else { "" }
         },
       )
       return

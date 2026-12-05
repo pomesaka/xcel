@@ -385,3 +385,16 @@ test "GET /api/validate: 打った文字が入力規則に合うか" {
   // 確かめた規則と同じ番号の規則を返す
   assert_eq(get(get(r, "rule"), "index"), 0)
 }
+
+///|
+test "range_input_json: 表示の形式が日付のセルだけに date を付ける" {
+  let s = rules_state()
+  let sheet = s.book.sheet("タスク").unwrap()
+  let (status, j) = range_input_json(s, sheet, "A2:E2")
+  assert_eq(status, 200)
+  guard get(j, "rows") is Array([Array(cells)]) else { fail("行が無い") }
+  // A 文字、B yyyy/mm/dd、C m/d、D ddd（式）、E 真偽
+  assert_eq(cells.map(c => c is Object(o) && o.get("date") is Some(True)), [
+    false, true, true, true, false,
+  ])
+}

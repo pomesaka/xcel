@@ -413,8 +413,9 @@ fn cell_input_json(
 
 ///|
 /// GET /api/range。範囲のセルの、人が打った形（Entry の JSON の欄）、表示の文字（text）、書式の番号（style）を行ごとに返す。
-/// 画面のコピーが、クリップボードのタブ区切りの文字と、貼り付けで写す式と書式に使う。
-/// 返事は `{"rows": [[{Entry の欄, "text", "style"}]]}`。セルの数は @view.cell_write_limit まで。
+/// 画面のコピーが、クリップボードのタブ区切りの文字と、貼り付けで写す式と書式に使い、フィルが伸ばす元に使う。
+/// 返事は `{"rows": [[{Entry の欄, "text", "style", "date"?}]]}`。date は表示の形式が日付のセルだけに true で付く。
+/// セルの数は @view.cell_write_limit まで。
 fn range_input_json(
   state : State,
   sheet : @core.Sheet,
@@ -440,9 +441,13 @@ fn range_input_json(
       o["text"] = Json::string(
         @view.cell_view(state.book, sheet, at).map(v => v.text).unwrap_or(""),
       )
-      o["style"] = Json::number(
-        sheet.get(at).map(c => c.style).unwrap_or(0).to_double(),
-      )
+      let style = sheet.get(at).map(c => c.style).unwrap_or(0)
+      o["style"] = Json::number(style.to_double())
+      // 画面のフィルが、日付の数を 1 日ずつ伸ばすのに使う
+      if state.book.styles.num_fmt_of(style) is Ok(nf) &&
+        nf.temporal() is Some(DateValue) {
+        o["date"] = true
+      }
       line.push(Json::object(o))
     }
     out.push(Json::array(line))
