@@ -10,8 +10,13 @@ fn row_spec(rng : Rng, i : Int32) -> Spec {
   let b = ref_of(rng.next(i))
   let t = rng.next(i)
   let room = @cmp.minimum(6 - t % 6, i - t)
-  let f = match rng.next(if i >= 36 { 6 } else { 4 }) {
+  // 前のセルの値で決まる 1〜room の数
+  let width = "1+MOD(ABS(" + a + ")," + room.to_string() + ")"
+  let f = match rng.next(if i >= 36 { 7 } else { 5 }) {
     0 => a + "+" + b
+    // 評価で決まる参照。同じ行で右へ伸びるだけなので、行の編集でも読む順は崩れない
+    6 | 4 if i < 36 || rng.next(2) == 0 =>
+      "SUM(OFFSET(" + ref_of(t) + ",0,0,1," + width + "))"
     1 => "SUM(" + ref_of(t) + ":" + ref_of(t + room - 1) + ")+" + b
     2 => "ROW()*10+" + a
     3 => "IF(" + a + ">4," + b + ",1)"
@@ -40,7 +45,11 @@ fn fresh_values(book : @core.Workbook) -> Array[(String, String, @core.Value)] {
   for s in book.sheets() {
     let t = @core.Sheet::new(s.name())
     for p in s.cells() {
-      let cell = if p.1.formula is Some(_) { { ..p.1, value: Empty } } else { p.1 }
+      let cell = if p.1.formula is Some(_) {
+        { ..p.1, value: Empty, }
+      } else {
+        p.1
+      }
       t.set(p.0, cell).unwrap()
     }
     copy.add_sheet(t).unwrap() |> ignore
@@ -52,7 +61,7 @@ fn fresh_values(book : @core.Workbook) -> Array[(String, String, @core.Value)] {
 ///|
 test "行の編集と書き込みを重ねても、要る式だけの計算は全部の計算し直しと同じ値になる" {
   for seed in 1..<=60 {
-    let rng = { state: seed.to_uint64() + 1000UL }
+    let rng = { state: seed.to_uint64() + 1000UL, }
     let specs = (0).until(72).map(i => (addr(i), row_spec(rng, i))).collect()
     let book = book_of(specs)
     let calc = @calc.Calc::new(book, today=0)
@@ -100,6 +109,8 @@ test "edit_rows は綴りの変わった式、動いた ROW()、動いたか消�
     ("C1", F("B1+1", n(999.0))),
     ("D3", F("ROW()", n(999.0))),
     ("D4", F("$A$1*2", n(777.0))),
+    // 動かず綴りも変わらないが、評価で決まる参照が動いたセルを読む
+    ("E1", F("OFFSET($A$1,3,0)", n(999.0))),
     ("Sheet2!A1", F("SUM(Sheet1!A:A)", n(999.0))),
     ("Sheet2!B1", F("Sheet1!A1+0", n(555.0))),
   ])
@@ -111,6 +122,7 @@ test "edit_rows は綴りの変わった式、動いた ROW()、動いたか消�
     ("C1", n(14.0)),
     ("D2", n(2.0)),
     ("D3", n(777.0)),
+    ("E1", n(5.0)),
     ("Sheet2!A1", n(13.0)),
     ("Sheet2!B1", n(555.0)),
   ]
@@ -127,7 +139,10 @@ test "edit_rows の後の書き込みは、新しい依存でつながる" {
   let f = book.sheet("Sheet1").unwrap().get(key("C2").at).bind(c => c.formula)
   assert_eq(f.map(f => f.text), Some("A6*2"))
   // (書くセル, 値, C2 が changed に入るか)
-  let cases : Array[(String, Double, Bool)] = [("A6", 10.0, true), ("A5", 7.0, false)]
+  let cases : Array[(String, Double, Bool)] = [
+    ("A6", 10.0, true),
+    ("A5", 7.0, false),
+  ]
   for c in cases {
     let r = set_value(calc, c.0, n(c.1))
     assert_eq(r.changed.contains(key("C2")), c.2, msg=c.0)
@@ -157,7 +172,10 @@ test "edit_rows が断るときは、値も式も記録も変えない" {
     }
     assert_eq(kind, c.2)
     let s = book.sheet("Sheet1").unwrap()
-    assert_eq(s.get(key("C9").at).bind(c => c.formula).map(f => f.text), Some("A1+1"))
+    assert_eq(
+      s.get(key("C9").at).bind(c => c.formula).map(f => f.text),
+      Some("A1+1"),
+    )
     assert_eq(book.row_edits(), [])
   }
 }

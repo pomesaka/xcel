@@ -18,7 +18,12 @@ fn label(e : @core.RowEdit) -> String {
 
 ///|
 /// 式を書き換えない rewrite。
-fn keep_formulas(text : String, _home : String, _rel : Int32) -> String? {
+fn keep_formulas(
+  text : String,
+  _home : String,
+  _drow : Int32,
+  _dcol : Int32,
+) -> String? {
   Some(text)
 }
 
@@ -61,7 +66,11 @@ test "RowEdit::span は範囲を伸ばし、動かし、縮め、全部消えた
     (del(3, 2), (5, 6), Some((3, 4))),
   ]
   for c in cases {
-    assert_eq(c.0.span(c.1.0, c.1.1), c.2, msg="\{label(c.0)} span \{c.1.to_string()}")
+    assert_eq(
+      c.0.span(c.1.0, c.1.1),
+      c.2,
+      msg="\{label(c.0)} span \{c.1.to_string()}",
+    )
   }
   assert_eq(del(1, 1).range(rng("B2:C5")), Some(rng("B2:C4")))
 }
@@ -129,16 +138,19 @@ test "挿入して同じ所を消すと、端に触れない範囲は元に戻�
 fn edit_sheet() -> @core.Sheet {
   let s = @core.Sheet::new("S")
   s.set(at("A1"), @core.Cell::of_value(Number(1.0))).unwrap()
-  s.set(at("B3"), { value: Empty, formula: None, style: 2 }).unwrap()
+  s.set(at("B3"), { value: Empty, formula: None, style: 2, }).unwrap()
   s.set(at("C5"), @core.Cell::of_value(Number(5.0))).unwrap()
   s
-  .set_row_info(3, Some({
-    height: Some(30.0),
-    hidden: false,
-    style: Some(1),
-    outline_level: 0,
-    collapsed: false,
-  }))
+  .set_row_info(
+    3,
+    Some({
+      height: Some(30.0),
+      hidden: false,
+      style: Some(1),
+      outline_level: 0,
+      collapsed: false,
+    }),
+  )
   .unwrap()
   s.add_merge(rng("A3:B5")).unwrap()
   s.add_merge(rng("D3:D4")).unwrap()
@@ -146,7 +158,7 @@ fn edit_sheet() -> @core.Sheet {
   .add_conditional_format({
     ranges: [rng("A1:A3"), rng("C5")],
     rules: [
-      { kind: Expression("A1>0"), priority: 1, stop_if_true: false, dxf: None },
+      { kind: Expression("A1>0"), priority: 1, stop_if_true: false, dxf: None, },
     ],
   })
   .unwrap()
@@ -163,8 +175,8 @@ fn edit_sheet() -> @core.Sheet {
     error: None,
   })
   .unwrap()
-  s.set_auto_filter(Some({ range: rng("A1:D10") })).unwrap()
-  s.set_freeze(Some({ rows: 3, cols: 0 })).unwrap()
+  s.set_auto_filter(Some({ range: rng("A1:D10"), })).unwrap()
+  s.set_freeze(Some({ rows: 3, cols: 0, })).unwrap()
   s
 }
 
@@ -200,15 +212,7 @@ test "シートの行の編集で、セル、行の情報、結合、規則の�
       Some("A2:D11"),
       Some(4),
     ),
-    (
-      del(0, 10),
-      [],
-      [],
-      [],
-      [],
-      None,
-      None,
-    ),
+    (del(0, 10), [], [], [], [], None, None),
     (
       ins(3, 1),
       ["A1", "B3", "C6"],
@@ -227,7 +231,11 @@ test "シートの行の編集で、セル、行の情報、結合、規則の�
       .filter(p => p.1.value != Empty)
       .map(p => p.0.to_a1())
       .collect()
-    let styled = s.cells().filter(p => p.1.value == Empty).map(p => p.0.to_a1()).collect()
+    let styled = s
+      .cells()
+      .filter(p => p.1.value == Empty)
+      .map(p => p.0.to_a1())
+      .collect()
     let all = cells + styled
     all.sort()
     let want = c.1.copy()
@@ -237,10 +245,30 @@ test "シートの行の編集で、セル、行の情報、結合、規則の�
     assert_eq(all, want, msg="\{label(c.0)} cells")
     assert_eq(s.merges().map(r => r.to_a1()), c.2, msg="\{label(c.0)} merges")
     let cf = s.conditional_formats().map(f => f.ranges.map(r => r.to_a1()))
-    assert_eq(cf, if c.3.is_empty() { [] } else { [c.3] }, msg="\{label(c.0)} cf")
+    assert_eq(
+      cf,
+      if c.3.is_empty() {
+        []
+      } else {
+        [c.3]
+      },
+      msg="\{label(c.0)} cf",
+    )
     let dv = s.validations().map(v => v.ranges.map(r => r.to_a1()))
-    assert_eq(dv, if c.4.is_empty() { [] } else { [c.4] }, msg="\{label(c.0)} dv")
-    assert_eq(s.auto_filter().map(f => f.range.to_a1()), c.5, msg="\{label(c.0)} af")
+    assert_eq(
+      dv,
+      if c.4.is_empty() {
+        []
+      } else {
+        [c.4]
+      },
+      msg="\{label(c.0)} dv",
+    )
+    assert_eq(
+      s.auto_filter().map(f => f.range.to_a1()),
+      c.5,
+      msg="\{label(c.0)} af",
+    )
     assert_eq(s.freeze().map(f => f.rows), c.6, msg="\{label(c.0)} freeze")
   }
 }
@@ -250,8 +278,8 @@ test "挿入した行は、上の行の情報とセルの書式の番号を写�
   let s = edit_sheet()
   // 行 4（0 から数えて 3）の前に 2 行。上の行 3（B3 の書式 2 だけ）を写す
   s.apply_row_edit("S", ins(3, 2), keep_formulas).unwrap()
-  assert_eq(s.get(at("B4")), Some({ value: Empty, formula: None, style: 2 }))
-  assert_eq(s.get(at("B5")), Some({ value: Empty, formula: None, style: 2 }))
+  assert_eq(s.get(at("B4")), Some({ value: Empty, formula: None, style: 2, }))
+  assert_eq(s.get(at("B5")), Some({ value: Empty, formula: None, style: 2, }))
   assert_eq(s.row_info(3), None)
   // 行 4 の情報（高さ 30）の行を写す: 行 5 の前に入れる
   let s = edit_sheet()
@@ -273,52 +301,51 @@ test "挿入した行は、上の行の情報とセルの書式の番号を写�
 
 ///|
 test "挿入で端の外へ出るセルは、値か式があれば断り、書式だけなら消える" {
-  let last : @core.CellRef = { row: @core.MAX_ROWS - 1, col: 0 }
+  let last : @core.CellRef = { row: @core.MAX_ROWS - 1, col: 0, }
   let s = @core.Sheet::new("S")
   s.set(last, @core.Cell::of_value(Number(1.0))).unwrap()
-  assert_true(s.apply_row_edit("S", ins(0, 1), keep_formulas) is Err(OutOfBounds(_)))
+  assert_true(
+    s.apply_row_edit("S", ins(0, 1), keep_formulas) is Err(OutOfBounds(_)),
+  )
   assert_eq(s.get(last).map(c => c.value), Some(Number(1.0)))
   let s = @core.Sheet::new("S")
-  s.set(last, { value: Empty, formula: None, style: 3 }).unwrap()
+  s.set(last, { value: Empty, formula: None, style: 3, }).unwrap()
   s.apply_row_edit("S", ins(0, 1), keep_formulas).unwrap()
   assert_eq(s.cells().count(), 0)
 }
 
 ///|
-test "条件付き書式の式は、範囲の左上が変わると新しい左上から見た行の数を添えて書き換える" {
+test "条件付き書式の式は、範囲の左上が変わると新しい左上から見た行と列の数を添えて書き換える" {
   // (範囲, 編集, rewrite に渡る相対の行の数)
-  let cases : Array[(String, @core.RowEdit, Int32)] = [
-    ("A3:A10", del(2, 1), 1),
+  let cases : Array[(String, @core.RowEdit, Int32, Int32)] = [
+    ("A3:A10", del(2, 1), 1, 0),
     // 新しい左上 A2 は、編集の前の A5（元の左上の 2 行下）
-    ("A3:A10", del(1, 3), 2),
-    ("A3:A10", del(5, 1), 0),
-    ("A3:A10", del(0, 1), 0),
-    ("A3:A10", ins(0, 1), 0),
-    ("A3:A10", ins(4, 1), 0),
+    ("A3:A10", del(1, 3), 2, 0),
+    ("A3:A10", del(5, 1), 0, 0),
+    ("A3:A10", del(0, 1), 0, 0),
+    ("A3:A10", ins(0, 1), 0, 0),
+    ("A3:A10", ins(4, 1), 0, 0),
+    // 左上の範囲が全部消え、別の列の範囲が左上になる: 新しい左上 A3 は、編集の前の A5（B1 から 4 行下、1 列左）
+    ("B1:B2 A5:A6", del(0, 2), 4, -1),
   ]
   for c in cases {
     let s = @core.Sheet::new("S")
     s
     .add_conditional_format({
-      ranges: [rng(c.0)],
+      ranges: c.0.split(" ").map(p => rng(p.to_owned())).collect(),
       rules: [
-        {
-          kind: Expression("B1"),
-          priority: 1,
-          stop_if_true: false,
-          dxf: None,
-        },
+        { kind: Expression("B1"), priority: 1, stop_if_true: false, dxf: None, },
       ],
     })
     .unwrap()
     let seen = []
     s
-    .apply_row_edit("S", c.1, (t, home, rel) => {
-      seen.push((t, home, rel))
+    .apply_row_edit("S", c.1, (t, home, drow, dcol) => {
+      seen.push((t, home, drow, dcol))
       Some(t)
     })
     .unwrap()
-    assert_eq(seen, [("B1", "S", c.2)], msg="\{c.0} \{label(c.1)}")
+    assert_eq(seen, [("B1", "S", c.2, c.3)], msg="\{c.0} \{label(c.1)}")
   }
 }
 
@@ -333,22 +360,39 @@ fn edit_book() -> @core.Workbook {
   s1
   .set(at("A3"), {
     value: Number(1.0),
-    formula: Some({ text: "B1:B3", kind: Array(rng("A3:A5")) }),
+    formula: Some({ text: "B1:B3", kind: Array(rng("A3:A5")), }),
     style: 0,
   })
   .unwrap()
-  s1.set(at("C7"), { value: Empty, formula: Some(@core.Formula::normal("A1")), style: 0 }).unwrap()
+  s1
+  .set(at("C7"), {
+    value: Empty,
+    formula: Some(@core.Formula::normal("A1")),
+    style: 0,
+  })
+  .unwrap()
   let s2 = book.sheet("Sheet2").unwrap()
-  s2.set(at("A1"), { value: Empty, formula: Some(@core.Formula::normal("Sheet1!C7")), style: 0 }).unwrap()
+  s2
+  .set(at("A1"), {
+    value: Empty,
+    formula: Some(@core.Formula::normal("Sheet1!C7")),
+    style: 0,
+  })
+  .unwrap()
   book
-  .add_defined_name({ name: "top", local_sheet: None, formula: "Sheet1!$A$1", hidden: false })
+  .add_defined_name({
+    name: "top",
+    local_sheet: None,
+    formula: "Sheet1!$A$1",
+    hidden: false,
+  })
   .unwrap()
   book
 }
 
 ///|
 /// 式の頭に印を付ける rewrite（どの式に呼ばれたかを見る）。BAD を含む式は読めないものとする。
-fn mark(text : String, _home : String, _rel : Int32) -> String? {
+fn mark(text : String, _home : String, _drow : Int32, _dcol : Int32) -> String? {
   if text.contains("BAD") {
     None
   } else {
@@ -364,7 +408,10 @@ test "ブックの行の編集は、全部のシートの式と名前を書き�
   // C7 は C8 に動き、式は書き換わる
   assert_eq(s1.get(at("C8")).bind(c => c.formula).map(f => f.text), Some("#A1"))
   let s2 = book.sheet("Sheet2").unwrap()
-  assert_eq(s2.get(at("A1")).bind(c => c.formula).map(f => f.text), Some("#Sheet1!C7"))
+  assert_eq(
+    s2.get(at("A1")).bind(c => c.formula).map(f => f.text),
+    Some("#Sheet1!C7"),
+  )
   assert_eq(book.defined_names()[0].formula, "#Sheet1!$A$1")
   assert_true(report.rewritten.contains(("Sheet1", at("C8"))))
   assert_true(report.rewritten.contains(("Sheet2", at("A1"))))
@@ -380,6 +427,8 @@ test "ブックの行の編集を断るときは、何も変えず記録もし�
   let cases : Array[(String, @core.RowEdit, String)] = [
     ("Nope", ins(0, 1), "NoSheet"),
     ("Sheet1", ins(3, 1), "SplitsArray"),
+    // 配列数式の式のある先頭の行だけを消す
+    ("Sheet1", del(2, 1), "SplitsArray"),
     ("Sheet1", ins(0, 0), "OutOfBounds"),
     ("Sheet1", ins(0, 1), "UnreadableFormula"),
   ]
@@ -389,7 +438,11 @@ test "ブックの行の編集を断るときは、何も変えず記録もし�
       book
       .sheet("Sheet2")
       .unwrap()
-      .set(at("B1"), { value: Empty, formula: Some(@core.Formula::normal("BAD")), style: 0 })
+      .set(at("B1"), {
+        value: Empty,
+        formula: Some(@core.Formula::normal("BAD")),
+        style: 0,
+      })
       .unwrap()
     }
     let r = book.apply_row_edit(c.0, c.1, mark)
@@ -402,7 +455,12 @@ test "ブックの行の編集を断るときは、何も変えず記録もし�
     }
     assert_eq(kind, c.2)
     assert_eq(
-      book.sheet("Sheet1").unwrap().get(at("C7")).bind(c => c.formula).map(f => f.text),
+      book
+      .sheet("Sheet1")
+      .unwrap()
+      .get(at("C7"))
+      .bind(c => c.formula)
+      .map(f => f.text),
       Some("A1"),
     )
     assert_eq(book.defined_names()[0].formula, "Sheet1!$A$1")
@@ -413,11 +471,11 @@ test "ブックの行の編集を断るときは、何も変えず記録もし�
 ///|
 test "rewrite_defined_names はシートに限った名前に、そのシートの名前を渡す" {
   let names : Array[@core.DefinedName] = [
-    { name: "a", local_sheet: None, formula: "X", hidden: false },
-    { name: "b", local_sheet: Some(1), formula: "Y", hidden: true },
+    { name: "a", local_sheet: None, formula: "X", hidden: false, },
+    { name: "b", local_sheet: Some(1), formula: "Y", hidden: true, },
   ]
   let seen = []
-  let out = @core.rewrite_defined_names(names, ["S1", "S2"], (t, home, _) => {
+  let out = @core.rewrite_defined_names(names, ["S1", "S2"], (t, home, _, _) => {
     seen.push((t, home))
     Some(t + "!")
   }).unwrap()
@@ -425,7 +483,7 @@ test "rewrite_defined_names はシートに限った名前に、そのシート�
   assert_eq(out.map(d => d.formula), ["X!", "Y!"])
   assert_eq(out[1].hidden, true)
   assert_true(
-    @core.rewrite_defined_names(names, ["S1", "S2"], (_, _, _) => None)
+    @core.rewrite_defined_names(names, ["S1", "S2"], (_, _, _, _) => None)
     is Err(UnreadableFormula(_)),
   )
 }

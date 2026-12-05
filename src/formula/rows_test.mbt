@@ -37,18 +37,22 @@ test "row_edit_rewrite は編集したシートを指す参照をずらし、変
   ]
   for c in cases {
     let f = @formula.row_edit_rewrite(c.0, c.1)
-    assert_eq(f(c.2, c.3, c.4), c.5, msg="\{c.2} on \{c.3}")
+    assert_eq(f(c.2, c.3, c.4, 0), c.5, msg="\{c.2} on \{c.3}")
   }
+  // 左上が 4 行下、1 列左の範囲に替わったとき: B1 を A5 から見た式に直し（A5）、2 行を消して A3
+  let f = @formula.row_edit_rewrite("Sheet1", Delete(at=0, count=2))
+  assert_eq(f("B1", "Sheet1", 4, -1), Some("A3"))
+  assert_eq(f("$B$5", "Sheet1", 4, -1), Some("$B$3"))
 }
 
 ///|
-test "depends_on_position は ROW() と COLUMN()、揮発性の関数、評価で決まる参照を見分ける" {
+test "depends_on_position は ROW() と COLUMN()、揮発性の関数を見分ける" {
   let cases : Array[(String, Bool)] = [
     ("ROW()", true),
     ("COLUMN()+1", true),
     ("ROW(A1)", false),
     ("NOW()", true),
-    ("OFFSET(A1,1,0)", true),
+    ("OFFSET(A1,1,0)", false),
     ("$B$1*2", false),
     ("SUM(A1:A3)", false),
   ]

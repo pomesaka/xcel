@@ -967,8 +967,11 @@ fn Calc::number_format(
 
 ///|
 /// 行の挿入か削除（@core.RowEdit）を当て、依存を作り直し、要る式だけを計算し直す。
-/// 計算し直すのは、参照がずれて綴りの変わった式と、位置で値の変わる式（ROW() のような）が動いたものと、
-/// それらの下流。ほかの式は保存された値を残す（requirements の「開いたときは保存された値を信じる」と同じ理由）。
+/// 計算し直すのは、参照がずれて綴りの変わった式、位置で値の変わる式（ROW() のような）が動いたもの、
+/// 動いたか消えたセルの位置を読む式（`SUM(A:A)` のように綴りの変わらない式も）と、それらの下流。
+/// 依存を作り直すので、評価で決まる参照（OFFSET など）を持つ式と揮発性の関数は、読む先をまだ覚えていない式として
+/// 編集のたびに全部計算し直す。ほかの式は今の値を残す。
+/// 書き戻せない編集（表のあるシートなど）は通るので、受ける口（サーバー）は先に src/xlsx の Book::check_row_edit で確かめる。
 pub fn Calc::edit_rows(
   self : Calc,
   sheet : String,
@@ -985,17 +988,15 @@ pub fn Calc::edit_rows(
     Err(e) => return Err(Model(e))
   }
   self.build()
-  let seeds : Array[CellKey] = edited.rewritten.map(p => { sheet: p.0, at: p.1 })
+  let seeds : Array[CellKey] = edited.rewritten.map(p => {
+    sheet: p.0,
+    at: p.1,
+  })
   for p in edited.moved {
-    let key = { sheet: p.0, at: p.1 }
+    let key = { sheet: p.0, at: p.1, }
     if self.formulas.get(key) is Some(f) && f.expr.depends_on_position() {
       seeds.push(key)
     }
   }
-  Ok(
-    self.recalc_from(
-      seeds,
-      edited.shifted.map(p => { sheet: p.0, at: p.1 }),
-    ),
-  )
+  Ok(self.recalc_from(seeds, edited.shifted.map(p => { sheet: p.0, at: p.1, })))
 }

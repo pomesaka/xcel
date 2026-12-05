@@ -10,15 +10,17 @@ pub fn Expr::edit_rows(
   edited~ : String,
 ) -> Expr {
   let target = edited.to_lower()
-  let hits = (sheet : String?) => match sheet {
-    Some(s) => s.to_lower() == target
-    None => home.to_lower() == target
+  let hits = (sheet : String?) => {
+    match sheet {
+      Some(s) => s.to_lower() == target
+      None => home.to_lower() == target
+    }
   }
   fn go(e : Expr) -> Expr {
     match e {
       Cell(sheet, a) if hits(sheet) =>
         match edit.row(a.row) {
-          Some(r) => Cell(sheet, { ..a, row: r })
+          Some(r) => Cell(sheet, { ..a, row: r, })
           None => Error(Ref)
         }
       Area(sheet, Cells(a, b)) if hits(sheet) => {
@@ -26,9 +28,9 @@ pub fn Expr::edit_rows(
         match edit.span(first.row, last.row) {
           Some((f, l)) =>
             if a.row <= b.row {
-              Area(sheet, Cells({ ..a, row: f }, { ..b, row: l }))
+              Area(sheet, Cells({ ..a, row: f, }, { ..b, row: l, }))
             } else {
-              Area(sheet, Cells({ ..a, row: l }, { ..b, row: f }))
+              Area(sheet, Cells({ ..a, row: l, }, { ..b, row: f, }))
             }
           None => Error(Ref)
         }
@@ -42,9 +44,9 @@ pub fn Expr::edit_rows(
         match edit.span(lo, hi) {
           Some((f, l)) =>
             if a.index <= b.index {
-              Area(sheet, Rows({ ..a, index: f }, { ..b, index: l }))
+              Area(sheet, Rows({ ..a, index: f, }, { ..b, index: l, }))
             } else {
-              Area(sheet, Rows({ ..a, index: l }, { ..b, index: f }))
+              Area(sheet, Rows({ ..a, index: l, }, { ..b, index: f, }))
             }
           None => Error(Ref)
         }
@@ -55,8 +57,13 @@ pub fn Expr::edit_rows(
       Binary(op, l, r) => Binary(op, go(l), go(r))
       Call(name, args) => Call(name, args.map(go))
       Paren(x) => Paren(go(x))
-      Number(_) | Text(_) | Bool(_) | Error(_) | Name(_) | ArrayConst(_) | Missing =>
-        e
+      Number(_)
+      | Text(_)
+      | Bool(_)
+      | Error(_)
+      | Name(_)
+      | ArrayConst(_)
+      | Missing => e
     }
   }
   go(self)
@@ -65,16 +72,17 @@ pub fn Expr::edit_rows(
 ///|
 /// 行の編集に合わせて式の綴りを書き換える関数（@core.Workbook::apply_row_edit に渡す）。
 /// 参照の変わらない式は、元の綴りのまま返す（綴りを作り直すと、空白や `_xlfn.` が変わり、書き戻しで変えたセルになるため）。
-/// 読めない式は None。rel は、先に相対の参照を動かす行の数（条件付き書式と入力規則の式で、範囲の始まりが変わったとき）。
+/// 読めない式は None。drow と dcol は、先に相対の参照を動かす行と列の数（条件付き書式と入力規則の式で、範囲の始まりが変わったとき）。
 pub fn row_edit_rewrite(
   edited : String,
   edit : @core.RowEdit,
 ) -> @core.FormulaRewrite {
-  fn(text, home, rel) {
+  fn(text, home, drow, dcol) {
     let e = parse(text) catch { _ => return None }
-    let base = if rel == 0 { e } else { e.shift(rel, 0) }
+    let rebased = drow != 0 || dcol != 0
+    let base = if rebased { e.shift(drow, dcol) } else { e }
     let out = base.edit_rows(edit, home~, edited~)
-    if rel == 0 && out == e {
+    if !rebased && out == e {
       Some(text)
     } else {
       Some(out.to_formula())
@@ -83,15 +91,17 @@ pub fn row_edit_rewrite(
 }
 
 ///|
-/// 式の値が、式のあるセルの位置で変わりうるか。引数の無い ROW() と COLUMN()、揮発性の関数、
-/// 評価で決まる参照（OFFSET など）を含む式。行の編集で動いた式のうち、計算し直すものを決めるのに使う。
+/// 式の値が、式のあるセルの位置で変わりうるか。引数の無い ROW() と COLUMN()、揮発性の関数を含む式。
+/// 行の編集で動いた式のうち、計算し直すものを決めるのに使う。評価で決まる参照（OFFSET など）は、
+/// 依存を作り直すと読む先を覚えていない式として src/calc が計算し直すので、ここでは見ない。
 pub fn Expr::depends_on_position(self : Expr) -> Bool {
-  if self.is_volatile() || self.has_dynamic_refs() {
+  if self.is_volatile() {
     return true
   }
   let mut found = false
   self.each_node(e => {
-    if e is Call(name, []) && (name.to_upper() == "ROW" || name.to_upper() == "COLUMN") {
+    if e is Call(name, []) &&
+      (name.to_upper() == "ROW" || name.to_upper() == "COLUMN") {
       found = true
     }
   })

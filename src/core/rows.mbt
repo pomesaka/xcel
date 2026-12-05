@@ -99,12 +99,55 @@ pub fn RowEdit::span(
 }
 
 ///|
+/// 編集の後の行が、編集の前にいた行（RowEdit::row の逆）。挿入した行は None。
+pub fn RowEdit::row_before(self : RowEdit, row : Int32) -> Int32? {
+  match self {
+    Insert(at~, count~) =>
+      if row < at {
+        Some(row)
+      } else if row < at + count {
+        None
+      } else {
+        Some(row - count)
+      }
+    Delete(at~, count~) => if row < at { Some(row) } else { Some(row + count) }
+  }
+}
+
+///|
+/// 編集の並びを順に当てた後に、行が移る先。途中で消えれば None。
+pub fn rows_after(edits : ArrayView[RowEdit], row : Int32) -> Int32? {
+  let mut r = row
+  for e in edits {
+    match e.row(r) {
+      Some(x) => r = x
+      None => return None
+    }
+  }
+  Some(r)
+}
+
+///|
+/// 編集の並びを順に当てた後に、範囲が移る先。途中で全部消えれば None。
+pub fn range_after(edits : ArrayView[RowEdit], range : Range) -> Range? {
+  let mut r = range
+  for e in edits {
+    match e.range(r) {
+      Some(x) => r = x
+      None => return None
+    }
+  }
+  Some(r)
+}
+
+///|
 /// 範囲が移る先。列は変えない。
 pub fn RowEdit::range(self : RowEdit, r : Range) -> Range? {
   self
   .span(r.start.row, r.end.row)
   .map(s => {
-    { start: { row: s.0, col: r.start.col }, end: { row: s.1, col: r.end.col } }
+    start: { row: s.0, col: r.start.col, },
+    end: { row: s.1, col: r.end.col, },
   })
 }
 
@@ -130,11 +173,11 @@ pub fn RowEdit::splits(self : RowEdit, r : Range) -> Bool {
 }
 
 ///|
-/// 式の綴りの書き換え。(式, 式のあるシートの名前, 相対の参照を先に動かす行の数) を受け取り、
-/// 編集に合わせて参照をずらした式を返す。読めない式は None。
-/// 相対の行の数は、条件付き書式と入力規則の式のためにある。これらの式は範囲の左上のセルに書いたものとして読むので、
-/// 左上の行が消えて範囲の始まりが変わるときは、新しい始まりのセルから見た式に直してからずらす。
-pub type FormulaRewrite = (String, String, Int32) -> String?
+/// 式の綴りの書き換え。(式, 式のあるシートの名前, 相対の参照を先に動かす行の数, 列の数) を受け取り、
+/// 編集に合わせて参照をずらした式を返す。変わらない式は元の綴りのまま、読めない式は None。
+/// 相対の行と列の数は、条件付き書式と入力規則の式のためにある。これらの式は範囲の左上のセルに書いたものとして読むので、
+/// 左上の範囲が消えて範囲の始まりが変わるときは、新しい始まりのセルから見た式に直してからずらす。
+pub type FormulaRewrite = (String, String, Int32, Int32) -> String?
 
 ///|
 /// 行の編集で変わった式のセル。計算し直す式を決めるのに使う。位置は編集の後。
@@ -160,15 +203,18 @@ pub fn Workbook::apply_row_edit(
   edit : RowEdit,
   rewrite : FormulaRewrite,
 ) -> Result[RowEditReport, ModelError] {
-  guard self.find_index(sheet) is Some(i) else {
-    return Err(NoSheet(sheet))
+  guard self.find_index(sheet) is Some(i) else { return Err(NoSheet(sheet)) }
+  if edit.check() is Err(e) {
+    return Err(e)
   }
-  guard edit.check() is Ok(_) else { return Err(edit.check().unwrap_err()) }
   let target = self.sheets[i]
   let name = target.name()
   let plans : Array[SheetPlan] = []
   for s in self.sheets {
-    match (try Ok(s.plan_row_edit(name, edit, rewrite)) catch { EditRefused(e) => Err(e) }) {
+    match
+      (Ok(s.plan_row_edit(name, edit, rewrite)) catch {
+        EditRefused(e) => Err(e)
+      }) {
       Ok(p) => plans.push(p)
       Err(e) => return Err(e)
     }
@@ -182,7 +228,7 @@ pub fn Workbook::apply_row_edit(
     Ok(n) => n
     Err(e) => return Err(e)
   }
-  let report = { rewritten: [], moved: [], shifted: [] }
+  let report = { rewritten: [], moved: [], shifted: [], }
   for k, s in self.sheets {
     s.commit_row_edit(plans[k], report)
   }
@@ -212,10 +258,17 @@ pub fn rewrite_defined_names(
       Some(k) if k >= 0 && k < sheet_names.length() => sheet_names[k]
       _ => ""
     }
-    let f = rewrite_with(rewrite, d.formula, home, 0, "定義された名前 \{d.name}") catch {
+    let f = rewrite_with(
+      rewrite,
+      d.formula,
+      home,
+      0,
+      0,
+      "定義された名前 \{d.name}",
+    ) catch {
       EditRefused(e) => return Err(e)
     }
-    out.push({ ..d, formula: f })
+    out.push({ ..d, formula: f, })
   }
   Ok(out)
 }
@@ -231,10 +284,11 @@ fn rewrite_with(
   rewrite : FormulaRewrite,
   formula : String,
   home : String,
-  rel : Int32,
+  drow : Int32,
+  dcol : Int32,
   place : String,
 ) -> String raise EditRefused {
-  match rewrite(formula, home, rel) {
+  match rewrite(formula, home, drow, dcol) {
     Some(f) => f
     None => raise EditRefused(UnreadableFormula(place, formula))
   }
@@ -286,25 +340,29 @@ fn Sheet::plan_row_edit(
       let cell = data.cells.cells[i]
       let place = "\{self.name}!\{CellRef::to_a1({ row, col })}"
       if moves && to != Some(row) {
-        shifted.push({ row, col })
+        shifted.push({ row, col, })
         if to is Some(r) {
-          shifted.push({ row: r, col })
+          shifted.push({ row: r, col, })
         }
+      }
+      // 配列数式の範囲の一部だけを動かすか消す編集は、式のセルが消える行にあっても断る
+      if moves &&
+        cell.formula is Some({ kind: Array(range), .. }) &&
+        edit.splits(range) {
+        failure = Some(SplitsArray(place, range))
+        return
       }
       match (to, cell.formula) {
         (None, Some(_)) | (None, None) =>
           // 消える行のセル。挿入で端の外へ出るのは、値か式があれば断る
-          if edit is Insert(..) && (cell.formula is Some(_) || cell.value != Empty) {
+          if edit is Insert(..) &&
+            (cell.formula is Some(_) || cell.value != Empty) {
             failure = Some(
               OutOfBounds("\{place} が挿入でシートの端の外へ出る"),
             )
             return
           }
         (Some(r), Some(f)) => {
-          if moves && f.kind is Array(range) && edit.splits(range) {
-            failure = Some(SplitsArray(place, range))
-            return
-          }
           let new_kind = match f.kind {
             Normal => Normal
             Array(range) =>
@@ -314,11 +372,11 @@ fn Sheet::plan_row_edit(
                 Array(range)
               }
           }
-          match rewrite(f.text, self.name, 0) {
+          match rewrite(f.text, self.name, 0, 0) {
             Some(text) => {
-              let nf = { text, kind: new_kind }
+              let nf = { text, kind: new_kind, }
               if nf != f {
-                formulas.push(({ row: r, col }, nf))
+                formulas.push(({ row: r, col, }, nf))
               }
             }
             None => {
@@ -327,7 +385,7 @@ fn Sheet::plan_row_edit(
             }
           }
           if r != row {
-            moved.push({ row: r, col })
+            moved.push({ row: r, col, })
           }
         }
         (Some(_), None) => ()
@@ -343,7 +401,9 @@ fn Sheet::plan_row_edit(
   if moves && edit is Insert(at~, count~) {
     // 挿入した行に、上の行（at が 0 なら、動いた後の下の行）の書式を写す
     let from = if at > 0 { Some(at - 1) } else { edit.row(0) }
-    let source = from.bind(r => rows.search_by(p => p.0 == r).map(i => rows[i].1))
+    let source = from.bind(r => {
+      rows.search_by(p => p.0 == r).map(i => rows[i].1)
+    })
     if source is Some(src) {
       let styled = src.cells.iter().filter(p => p.1.style != 0).collect()
       if src.info is Some(_) || !styled.is_empty() {
@@ -352,39 +412,41 @@ fn Sheet::plan_row_edit(
           guard row < MAX_ROWS else { break }
           let cells = RowCells::new()
           for p in styled {
-            cells.set(p.0, { value: Empty, formula: None, style: p.1.style })
+            cells.set(p.0, { value: Empty, formula: None, style: p.1.style, })
           }
-          rows.push((row, { info: src.info, cells }))
+          // 隠すとグループの畳みの印は写さない（見出しの行の印で、入れた行には付かない）
+          let info = src.info.map(i => { ..i, hidden: false, collapsed: false, })
+          rows.push((row, { info, cells, }))
         }
       }
     }
   }
   // 条件付き書式と入力規則の式は、範囲の左上に書いたものとして読む
-  let rule = (text : String, origin : CellRef, ranges : Array[Range], what : String) => {
+  let rule = (
+    text : String,
+    origin : CellRef,
+    ranges : Array[Range],
+    what : String,
+  ) => {
     guard moves else {
-      return rewrite_with(rewrite, text, self.name, 0, "\{self.name} の\{what}")
+      return rewrite_with(
+        rewrite,
+        text,
+        self.name,
+        0,
+        0,
+        "\{self.name} の\{what}",
+      )
     }
-    // 新しい左上のセルが、編集の前にいた行。その行から見た式に直してからずらす
+    // 新しい左上のセルが、編集の前にいた場所。そこから見た式に直してからずらす
     let new_origin = top_left(ranges)
-    let before = match edit {
-      Insert(at~, count~) =>
-        if new_origin.row >= at + count {
-          new_origin.row - count
-        } else {
-          new_origin.row
-        }
-      Delete(at~, count~) =>
-        if new_origin.row >= at {
-          new_origin.row + count
-        } else {
-          new_origin.row
-        }
-    }
+    let before = edit.row_before(new_origin.row).unwrap_or(new_origin.row)
     rewrite_with(
       rewrite,
       text,
       self.name,
       before - origin.row,
+      new_origin.col - origin.col,
       "\{self.name} の\{what}",
     )
   }
@@ -401,13 +463,15 @@ fn Sheet::plan_row_edit(
           Expression(rule(t, cf.origin(), ranges, "条件付き書式"))
         CellIs(c) =>
           CellIs(
-            map_comparison(c, t => rule(t, cf.origin(), ranges, "条件付き書式")),
+            map_comparison(c, t => {
+              rule(t, cf.origin(), ranges, "条件付き書式")
+            }),
           )
         other => other
       }
       rules.push({ ..r, kind, })
     }
-    cfs.push({ ranges, rules })
+    cfs.push({ ranges, rules, })
   }
   let dvs : Array[DataValidation] = []
   for dv in self.validations {
@@ -426,7 +490,7 @@ fn Sheet::plan_row_edit(
       TextLength(c) => TextLength(map_comparison(c, f))
       AnyValue => AnyValue
     }
-    dvs.push({ ..dv, ranges, kind })
+    dvs.push({ ..dv, ranges, kind, })
   }
   let merges = if moves {
     self.merges.filter_map(m => {
@@ -454,7 +518,7 @@ fn Sheet::plan_row_edit(
     (f, _) => f
   }
   let auto_filter = match (self.auto_filter, moves) {
-    (Some(af), true) => edit.range(af.range).map(r => { range: r })
+    (Some(af), true) => edit.range(af.range).map(r => { range: r, })
     (af, _) => af
   }
   {
@@ -516,7 +580,7 @@ fn Sheet::commit_row_edit(
   for p in plan.formulas {
     let (at, f) = p
     if self.get(at) is Some(c) {
-      self.set(at, { ..c, formula: Some(f) }) |> ignore
+      self.set(at, { ..c, formula: Some(f), }) |> ignore
     }
     report.rewritten.push((self.name, at))
   }
@@ -548,6 +612,6 @@ pub fn Sheet::apply_row_edit(
   let plan = self.plan_row_edit(edited, edit, rewrite) catch {
     EditRefused(e) => return Err(e)
   }
-  self.commit_row_edit(plan, { rewritten: [], moved: [], shifted: [] })
+  self.commit_row_edit(plan, { rewritten: [], moved: [], shifted: [], })
   Ok(())
 }

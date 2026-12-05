@@ -23,14 +23,19 @@ pub fn Book::save(
 ) -> Bytes raise XlsxError {
   let edits = self.workbook.row_edits()
   let names = check_unwritable(self, edits)
-  let archive = self.archive.copy()
+  let archive = Overlay::new(self.zip)
   if !edits.is_empty() {
     check_outside_refs(archive, edits)
   }
   let strings = StringTable::new(self.parts)
   let mut changed = false
   if names != self.parts.defined_names {
-    save_defined_names(archive, self.parts.workbook, self.parts.defined_names, names)
+    save_defined_names(
+      archive,
+      self.parts.workbook,
+      self.parts.defined_names,
+      names,
+    )
     changed = true
   }
   for i, p in self.parts.sheets {
@@ -41,7 +46,7 @@ pub fn Book::save(
       changed = true
     }
   }
-  let styles_changed = save_styles(archive, self.parts, self.workbook.styles)
+  save_styles(archive, self.parts, self.workbook.styles) |> ignore
   if strings.added.length() > 0 {
     save_shared_strings(archive, self.parts, strings)
   }
@@ -51,15 +56,7 @@ pub fn Book::save(
   if full_calc_on_load {
     set_full_calc_on_load(archive, self.parts.workbook)
   }
-  if !changed && !styles_changed && !full_calc_on_load {
-    // 何も変えていなければ、開いたときの zip をそのまま書く
-    return @zip.write(self.archive, preserve=true) catch {
-      e => raise fail("", "zip: \{e}")
-    }
-  }
-  @zip.write(archive, preserve=true) catch {
-    e => raise fail("", "zip: \{e}")
-  }
+  archive.to_bytes()
 }
 
 ///|
@@ -133,7 +130,7 @@ fn check_sheet_unchanged(
 /// 1 枚のシートを書き戻す。書き換えるものが無ければ部品に触れず false。
 /// 行の編集があれば、開いたときの部品に同じ編集を当て直してから比べる（rows.mbt）。
 fn save_sheet(
-  archive : @zip.Archive,
+  archive : Overlay,
   part : String,
   cur : @core.Sheet,
   book : Book,
@@ -151,8 +148,8 @@ fn save_sheet(
     layout~,
   )
   let moves = moves_of(edits, cur.name())
-  // セルの差分の元。行を動かすシートでは、行だけを動かした写し
-  let base = if moves.is_empty() { orig } else { moved_copy(orig, moves) }
+  // セルの差分の元。行の編集があれば、行だけを動かした写し（orig は下で編集を当て直すので、同じものを使わない）
+  let base = if edits.is_empty() { orig } else { moved_copy(orig, moves) }
   let all : Array[(Int32, Int32, String)] = []
   if !edits.is_empty() {
     let before : SheetBefore = {
@@ -167,11 +164,7 @@ fn save_sheet(
     )
   }
   check_sheet_unchanged(part, orig, cur)
-  let removed = if moves.is_empty() {
-    []
-  } else {
-    move_layout(part, layout, moves)
-  }
+  let removed = if moves.is_empty() { [] } else { move_layout(layout, moves) }
   let plan = shared_plan(part, layout, shared, base, cur, moves)
   let cells = changed_cells(base, cur, plan)
   // 行の情報が変わった行（挿入した行に上の行の書式を写したもの）
@@ -179,7 +172,10 @@ fn save_sheet(
     .rows_with_info()
     .filter(p => base.row_info(p.0) != Some(p.1))
     .map(p => p.0)
-  if !cells.is_empty() || !info_rows.is_empty() || !moves.is_empty() {
+  // 部品の中の行が実際に動いたか（編集が全部の行より下なら動かない）
+  let shifted = !removed.is_empty() ||
+    layout.rows.iter().any(rs => rs.row != rs.from)
+  if !cells.is_empty() || !info_rows.is_empty() || shifted {
     all.append(
       sheet_data_edits(
         part,
@@ -191,21 +187,29 @@ fn save_sheet(
         strings,
         removed~,
         info_rows~,
-        moved=!moves.is_empty(),
+        moved=shifted,
       ),
     )
   }
   if all.is_empty() {
     return false
   }
-  all.sort_by_key(e => e.0)
+  // 始まりが同じ編集（行を足す (始まり, 始まり) と、その行の書き直し (始まり, 終わり)）の順を決めるため、
+  // 終わりも比べる。sort_by_key は安定でない
+  all.sort_by((x, y) => {
+    if x.0 != y.0 {
+      x.0.compare(y.0)
+    } else {
+      x.1.compare(y.1)
+    }
+  })
   let text = apply_edits(layout.src, all)
   if text == layout.src {
     return false
   }
   let body = @utf8.encode(text)
   let bytes = if layout.bom { b"\xEF\xBB\xBF" + body } else { body }
-  archive.replace(part, bytes) |> ignore
+  archive.replace(part, bytes)
   true
 }
 
@@ -281,7 +285,7 @@ fn sheet_data_edits(
     .map(p => (p.0, p.1))
     .collect()
   rows.sort_by_key(p => p.0)
-  let w : CellWriter = { part, layout, orig, cur, plan, strings }
+  let w : CellWriter = { part, layout, orig, cur, plan, strings, }
   let edits : Array[(Int32, Int32, String)] = []
   let dim = if moved {
     dimension_reset(part, layout, cur)
@@ -466,7 +470,8 @@ fn CellWriter::row(
   cols : Array[Int32],
 ) -> String raise XlsxError {
   let l = self.layout
-  let added = cols.iter().any(col => !rs.cells.iter().any(c => c.at.col == col))
+  let cells = l.row_cells(self.part, rs)
+  let added = cols.iter().any(col => !cells.iter().any(c => c.at.col == col))
   let moved = rs.row != rs.from
   let tag = l.slice(rs.span.start, rs.span.tag_end)
   let row_edits : Array[(String, String?)] = []
@@ -490,7 +495,7 @@ fn CellWriter::row(
   buf.write_string(open)
   let mut pos = rs.span.tag_end
   let mut j = 0
-  for c in rs.cells {
+  for c in cells {
     while j < cols.length() && cols[j] < c.at.col {
       buf.write_string(self.cell({ row: rs.row, col: cols[j], }, None))
       j += 1
@@ -560,8 +565,7 @@ fn CellWriter::plan_formula(
           "the formula at \{at.to_a1()} (data table or shared formula) is not read, so a value cannot be written over it",
         )
       }
-    (Some(raw), Some(_)) if same_formula && !forced.contains(at) =>
-      KeepRaw(raw)
+    (Some(raw), Some(_)) if same_formula && !forced.contains(at) => KeepRaw(raw)
     (_, Some(f)) => Write(f)
     (_, None) => NoFormula
   }
@@ -799,7 +803,7 @@ fn StringTable::index(self : StringTable, s : String) -> Int32 {
 ///|
 /// 部品の文字（BOM の有無と、BOM を外した文字）。
 fn part_text(
-  archive : @zip.Archive,
+  archive : Overlay,
   part : String,
 ) -> (Bool, String) raise XlsxError {
   guard part_bytes(archive, part) is Some(bytes) else {
@@ -812,14 +816,13 @@ fn part_text(
 
 ///|
 fn put_text(
-  archive : @zip.Archive,
+  archive : Overlay,
   part : String,
   bom : Bool,
   text : String,
 ) -> Unit {
   let body = @utf8.encode(text)
   archive.replace(part, if bom { b"\xEF\xBB\xBF" + body } else { body })
-  |> ignore
 }
 
 ///|
@@ -908,7 +911,7 @@ fn prefix_of(name : String) -> String {
 /// 足した文字を sharedStrings.xml の後ろに足し、uniqueCount を直す。count（参照の数）は数え直せないので外す
 /// （count は省ける属性。ECMA-376 Part 1 の CT_Sst で use="optional"）。
 fn save_shared_strings(
-  archive : @zip.Archive,
+  archive : Overlay,
   parts : BookParts,
   strings : StringTable,
 ) -> Unit raise XlsxError {
@@ -948,7 +951,7 @@ fn save_shared_strings(
 /// モデルに足した書式（cellXfs の xf と、組み込みでない表示の形式）を styles.xml の後ろに足す。
 /// 足すものが無ければ false。フォントと塗りを足したモデルは書けないので断る。
 fn save_styles(
-  archive : @zip.Archive,
+  archive : Overlay,
   parts : BookParts,
   styles : @core.StyleTable,
 ) -> Bool raise XlsxError {
@@ -1045,7 +1048,7 @@ fn save_styles(
 ///|
 /// calcChain.xml と、それを指す関係と [Content_Types].xml の項目を消す。無ければ何もしない。
 fn remove_calc_chain(
-  archive : @zip.Archive,
+  archive : Overlay,
   workbook_part : String,
 ) -> Unit raise XlsxError {
   let rels = read_rels(archive, workbook_part)
@@ -1053,7 +1056,7 @@ fn remove_calc_chain(
     return
   }
   let rel = rels[i]
-  archive.remove(rel.target) |> ignore
+  archive.remove(rel.target)
   let rels_part = rels_name(workbook_part)
   remove_children(archive, rels_part, c => {
     c.name == "Relationship" && c.attrs.get("Id") == Some(rel.id)
@@ -1066,7 +1069,7 @@ fn remove_calc_chain(
 ///|
 /// 部品の根の直下の子のうち、pick に当たるものを消す。
 fn remove_children(
-  archive : @zip.Archive,
+  archive : Overlay,
   part : String,
   pick : (TopChild) -> Bool,
 ) -> Unit raise XlsxError {
@@ -1081,7 +1084,7 @@ fn remove_children(
 ///|
 /// workbook.xml の calcPr に fullCalcOnLoad="1" を立てる。calcPr が無ければ、スキーマの順の位置に足す。
 fn set_full_calc_on_load(
-  archive : @zip.Archive,
+  archive : Overlay,
   part : String,
 ) -> Unit raise XlsxError {
   let (bom, src) = part_text(archive, part)

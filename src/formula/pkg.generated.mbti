@@ -17,7 +17,7 @@ pub fn implemented_function_names() -> Array[String]
 
 pub fn parse(String) -> Expr raise ParseError
 
-pub fn row_edit_rewrite(String, @core.RowEdit) -> (String, String, Int32) -> String?
+pub fn row_edit_rewrite(String, @core.RowEdit) -> (String, String, Int32, Int32) -> String?
 
 pub fn shift_formula(String, @core.CellRef, @core.CellRef) -> String raise ParseError
 

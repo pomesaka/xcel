@@ -30,29 +30,13 @@ fn moves_of(
 }
 
 ///|
-/// 部品の中の行が、編集を全部当てた後に移る先。消えれば None。
 fn map_row(moves : Array[@core.RowEdit], row : Int32) -> Int32? {
-  let mut r = row
-  for e in moves {
-    match e.row(r) {
-      Some(x) => r = x
-      None => return None
-    }
-  }
-  Some(r)
+  @core.rows_after(moves[:], row)
 }
 
 ///|
-/// 部品の中の範囲が、編集を全部当てた後に移る先。全部が消えれば None。
 fn map_range(moves : Array[@core.RowEdit], range : @core.Range) -> @core.Range? {
-  let mut r = range
-  for e in moves {
-    match e.range(r) {
-      Some(x) => r = x
-      None => return None
-    }
-  }
-  Some(r)
+  @core.range_after(moves[:], range)
 }
 
 ///|
@@ -76,7 +60,7 @@ fn moved_copy(orig : @core.Sheet, moves : Array[@core.RowEdit]) -> @core.Sheet {
   let out = @core.Sheet::new(orig.name())
   for p in orig.cells() {
     if map_row(moves, p.0.row) is Some(r) {
-      out.set({ ..p.0, row: r }, p.1) |> ignore
+      out.set({ ..p.0, row: r, }, p.1) |> ignore
     }
   }
   for p in orig.rows_with_info() {
@@ -89,35 +73,16 @@ fn moved_copy(orig : @core.Sheet, moves : Array[@core.RowEdit]) -> @core.Sheet {
 
 ///|
 /// 部品の中の行を、書き戻す位置へ動かす。消える行の位置を返す。
-/// 動く行の中の式が dataTable なら断る（r1、r2 の参照をずらさないため）。
 fn move_layout(
-  part : String,
   layout : SheetLayout,
   moves : Array[@core.RowEdit],
-) -> Array[Span] raise XlsxError {
+) -> Array[Span] {
   let kept : Array[RowSpan] = []
   let removed : Array[Span] = []
   for rs in layout.rows {
     match map_row(moves, rs.row) {
       None => removed.push(rs.span)
-      Some(r) => {
-        if r != rs.row {
-          for c in rs.cells {
-            if c.formula is Some(f) &&
-              layout.slice(f.start, f.tag_end).contains("dataTable") {
-              raise fail(
-                part,
-                "the data table at \{c.at.to_a1()} cannot be moved by a row edit",
-              )
-            }
-          }
-        }
-        kept.push({
-          ..rs,
-          row: r,
-          cells: rs.cells.map(c => { ..c, at: { ..c.at, row: r } }),
-        })
-      }
+      Some(r) => kept.push({ ..rs, row: r, })
     }
   }
   layout.rows.clear()
@@ -148,35 +113,51 @@ fn shared_plan(
   cur : @core.Sheet,
   moves : Array[@core.RowEdit],
 ) -> SharedPlan raise XlsxError {
-  let plan : SharedPlan = { forced: Map([]), fixed: Map([]) }
+  let plan : SharedPlan = { forced: Map([]), fixed: Map([]), }
   // 組ごとの、残ったセル（書き戻す位置）
   let members : Map[Int32, Array[(@core.CellRef, @core.CellRef)]] = Map([])
   for at, si in shared.members {
     match map_row(moves, at.row) {
       Some(r) => {
         let list = members.get(si).unwrap_or([])
-        list.push((at, { ..at, row: r }))
+        list.push((at, { ..at, row: r, }))
         members[si] = list
       }
       None => ()
     }
   }
-  let spans : Map[@core.CellRef, CellSpan] = Map([])
+  // 組のセルの `<c>` の位置。組のセルのある行だけを読み直す
+  let rows_by_row : Map[Int32, RowSpan] = Map([])
   for rs in layout.rows {
-    for c in rs.cells {
-      spans[c.at] = c
+    rows_by_row[rs.row] = rs
+  }
+  let read_rows : Map[Int32, Array[CellSpan]] = Map([])
+  let span_of = (at : @core.CellRef) => {
+    let cells = match read_rows.get(at.row) {
+      Some(cs) => cs
+      None => {
+        let cs = match rows_by_row.get(at.row) {
+          Some(rs) => layout.row_cells(part, rs)
+          None => []
+        }
+        read_rows[at.row] = cs
+        cs
+      }
     }
+    cells.iter().find_first(c => c.at.col == at.col)
   }
   for si, g in shared.groups {
     let list = members.get(si).unwrap_or([])
-    let expand = () => for m in list {
-      plan.forced[m.1] = true
+    let expand = () => {
+      for m in list {
+        plan.forced[m.1] = true
+      }
     }
     guard map_row(moves, g.anchor.row) is Some(anchor_row) else {
       expand()
       continue
     }
-    let anchor : @core.CellRef = { ..g.anchor, row: anchor_row }
+    let anchor : @core.CellRef = { ..g.anchor, row: anchor_row, }
     let delta = anchor_row - g.anchor.row
     let before = base.get(anchor).bind(c => c.formula)
     let after = cur.get(anchor).bind(c => c.formula)
@@ -187,18 +168,22 @@ fn shared_plan(
       continue
     }
     guard list.iter().all(m => m.1.row - m.0.row == delta) &&
-      after is Some({ text, kind: Normal }) &&
-      spans.get(anchor) is Some({ formula: Some(fspan), .. }) else {
+      after is Some({ text, kind: Normal, }) &&
+      span_of(anchor) is Some({ formula: Some(fspan), .. }) else {
       expand()
       continue
     }
     // ほかのセルの今の式が、基準の今の式をずらしたものと同じか
-    let consistent = list.iter().all(m => {
-      m.1 == anchor ||
-      (cur.get(m.1).bind(c => c.formula) is Some({ text: t, kind: Normal }) &&
-      (Some(@formula.shift_formula(text, anchor, m.1)) catch { _ => None }) ==
-      Some(t))
-    })
+    let consistent = list
+      .iter()
+      .all(m => {
+        m.1 == anchor ||
+        (
+          cur.get(m.1).bind(c => c.formula) is Some({ text: t, kind: Normal, }) &&
+          (Some(@formula.shift_formula(text, anchor, m.1)) catch { _ => None }) ==
+          Some(t)
+        )
+      })
     guard consistent else {
       expand()
       continue
@@ -208,7 +193,11 @@ fn shared_plan(
       Some(r) => [("ref", Some(r.to_a1()))]
       None => []
     }
-    let tag = start_tag(part, layout.slice(fspan.start, fspan.tag_end), ref_edit)
+    let tag = start_tag(
+      part,
+      layout.slice(fspan.start, fspan.tag_end),
+      ref_edit,
+    )
     let f = if before == after {
       match fspan.close {
         Some(_) => tag + layout.slice(fspan.tag_end, fspan.end)
@@ -221,8 +210,7 @@ fn shared_plan(
     plan.fixed[anchor] = f
     if before != after {
       for m in list {
-        if m.1 != anchor &&
-          spans.get(m.1) is Some({ formula: Some(ms), .. }) {
+        if m.1 != anchor && span_of(m.1) is Some({ formula: Some(ms), .. }) {
           plan.fixed[m.1] = layout.slice(ms.start, ms.end)
         }
       }
@@ -309,27 +297,9 @@ fn part_edits(
   let top = top_level(part, src)
   let out : Array[(Int32, Int32, String)] = []
   let slice = (s : Span) => src.unsafe_substring(start=s.start, end=s.end)
-  let edited_names = edits.map(e => e.0.to_lower())
+  check_sheet_movable(part, src, top, !moves.is_empty(), edits.map(e => e.0))
   for c in top.children {
-    if !moves.is_empty() && !movable_children.contains(c.name) {
-      raise fail(
-        part,
-        "<\{c.name}> holds cell positions that a row edit cannot move",
-      )
-    }
     match c.name {
-      "extLst" => {
-        let text = slice(c.span)
-        let lower = text.to_lower()
-        let refers = !moves.is_empty() ||
-          edited_names.iter().any(n => lower.contains(n))
-        if refers && (text.contains("sqref") || text.contains("xm:f")) {
-          raise fail(
-            part,
-            "the extension list (x14 rules or sparklines) holds cell positions that a row edit cannot move",
-          )
-        }
-      }
       "mergeCells" =>
         if sheet.merges() != before.merges {
           let merges = sheet.merges()
@@ -373,7 +343,13 @@ fn part_edits(
         }
       "sheetViews" =>
         if sheet.freeze() != before.freeze {
-          out.push((c.span.start, c.span.end, freeze_views(part, slice(c.span), before.freeze, sheet.freeze())))
+          out.push(
+            (
+              c.span.start,
+              c.span.end,
+              freeze_views(part, slice(c.span), before.freeze, sheet.freeze()),
+            ),
+          )
         }
       "conditionalFormatting" =>
         match conditional_edit(part, src, c.span, sheet.name(), edits) {
@@ -399,6 +375,79 @@ fn part_edits(
 }
 
 ///|
+/// 行の編集を書き戻せないシートの部品を断る。moving は行を動かすシートか、edited は行を動かすシートの名前。
+/// 保存（part_edits）と、編集の前の確かめ（Book::check_row_edit）が同じ決まりで断るよう、ここに寄せる。
+/// - 行を動かすシートの、セルの位置を持つのにずらさない子（movable_children の外）
+/// - データテーブル（`<f t="dataTable">` の r1、r2 をずらさない）と、色のスケールなどの式の閾値（`<cfvo type="formula">`）
+/// - 拡張（x14 の条件付き書式と入力規則、スパークライン）の範囲と式。ほかのシートの拡張も、編集したシートを指せば断る
+fn check_sheet_movable(
+  part : String,
+  src : String,
+  top : TopLevel,
+  moving : Bool,
+  edited : Array[String],
+) -> Unit raise XlsxError {
+  let slice = (s : Span) => src.unsafe_substring(start=s.start, end=s.end)
+  for c in top.children {
+    if moving && !movable_children.contains(c.name) {
+      raise fail(
+        part,
+        "<\{c.name}> holds cell positions that a row edit cannot move",
+      )
+    }
+    match c.name {
+      "sheetData" if moving && slice(c.span).contains("dataTable") =>
+        raise fail(part, "a data table cannot be moved by a row edit")
+      "conditionalFormatting" if moving &&
+        slice(c.span).contains("type=\"formula\"") =>
+        raise fail(
+          part, "a formula threshold of a color scale, data bar or icon set cannot be moved by a row edit",
+        )
+      "extLst" => {
+        let text = slice(c.span)
+        let refers = moving || edited.iter().any(n => mentions_sheet(text, n))
+        if refers && (text.contains("sqref") || text.contains("xm:f")) {
+          raise fail(
+            part, "the extension list (x14 rules or sparklines) holds cell positions that a row edit cannot move",
+          )
+        }
+      }
+      _ => ()
+    }
+  }
+}
+
+///|
+/// XML の文字が、式の参照の形（`名前!` か `'名前'!`）でシートを指すか。大文字小文字を区別しない。
+/// 実体参照（`&apos;` など）を戻してから照らす。`Sheet1!` は `Sheet10!` に当たらず、前が名前の続きの文字なら当てない。
+fn mentions_sheet(xml : String, name : String) -> Bool {
+  let text = @xml.unescape_text(xml).to_lower()
+  let lower = name.to_lower()
+  let quoted = "'" + lower.replace_all(old="'", new="''") + "'!"
+  if text.contains(quoted) {
+    return true
+  }
+  let bare = (lower + "!").to_array()
+  let chars = text.to_array()
+  let name_char = (c : Char) => {
+    (c >= 'a' && c <= 'z') ||
+    (c >= '0' && c <= '9') ||
+    c == '_' ||
+    c == '.' ||
+    c.to_int() > 0x7f
+  }
+  for at in 0..<(chars.length() - bare.length() + 1) {
+    if at > 0 && name_char(chars[at - 1]) {
+      continue
+    }
+    if (0).until(bare.length()).all(k => chars[at + k] == bare[k]) {
+      return true
+    }
+  }
+  false
+}
+
+///|
 /// 要素の文字を木にする。
 fn element_of(part : String, text : String) -> @xml.Element raise XlsxError {
   (@xml.parse(text) catch { e => raise fail(part, "\{e}") }).root()
@@ -414,9 +463,7 @@ fn freeze_views(
   after : @core.Freeze?,
 ) -> String raise XlsxError {
   guard before is Some(b) && after is Some(a) && a.rows > 0 && b.rows > 0 else {
-    raise fail(
-      part, "a row edit that removes all frozen rows is not supported",
-    )
+    raise fail(part, "a row edit that removes all frozen rows is not supported")
   }
   let e = element_of(part, text)
   guard child(e, "sheetView").bind(v => child(v, "pane")) is Some(pane) else {
@@ -430,7 +477,7 @@ fn freeze_views(
   set("ySplit", a.rows.to_string())
   match pane.attr("topLeftCell").bind(t => @core.CellRef::parse(t)) {
     Some(tl) =>
-      set("topLeftCell", { ..tl, row: tl.row + a.rows - b.rows }.to_a1())
+      set("topLeftCell", { ..tl, row: tl.row + a.rows - b.rows, }.to_a1())
     None => ()
   }
   e.to_string()
@@ -491,8 +538,18 @@ fn validations_edit(
           changed = true
           set_attr(part, dv, "sqref", sqref_text(v.ranges))
           let fs = dv_texts(v.kind)
-          set_formulas(part, dv, "formula1", fs.get(0).map(f => [f]).unwrap_or([]))
-          set_formulas(part, dv, "formula2", fs.get(1).map(f => [f]).unwrap_or([]))
+          set_formulas(
+            part,
+            dv,
+            "formula1",
+            fs.get(0).map(f => [f]).unwrap_or([]),
+          )
+          set_formulas(
+            part,
+            dv,
+            "formula2",
+            fs.get(1).map(f => [f]).unwrap_or([]),
+          )
         }
         count += 1
         kept.push(node)
@@ -634,7 +691,7 @@ fn dv_texts(kind : @core.ValidationKind) -> Array[String] {
 /// 行の編集を当てた定義された名前を、workbook.xml に書く。変わった名前の式だけを書き換える。
 /// 名前は definedName の要素の順に読んだので（Book::open）、同じ順で対応する。
 fn save_defined_names(
-  archive : @zip.Archive,
+  archive : Overlay,
   part : String,
   before : Array[@core.DefinedName],
   after : Array[@core.DefinedName],
@@ -680,26 +737,55 @@ fn set_formulas_self(
 }
 
 ///|
-/// 行を動かすシートを指しうる、シートの外の部品（グラフ、ピボットのキャッシュ）を断る。
+/// 行を動かすシートを指す、シートの外の部品（グラフ、ピボットのキャッシュ、表の計算列）を断る。
 /// これらはシートの名前付きの参照を持つが、ずらさないので、書けば指す先が食い違う。
 fn check_outside_refs(
-  archive : @zip.Archive,
+  archive : Overlay,
   edits : Array[(String, @core.RowEdit)],
 ) -> Unit raise XlsxError {
-  let names = edits.map(e => e.0.to_lower())
-  for entry in archive.entries() {
-    let name = entry.name()
-    guard name.has_prefix("xl/charts/") || name.has_prefix("xl/pivotCache/") else {
+  let names = edits.map(e => e.0)
+  for name, _ in archive.base.index {
+    guard name.has_prefix("xl/charts/") ||
+      name.has_prefix("xl/pivotCache/") ||
+      name.has_prefix("xl/tables/") else {
       continue
     }
     guard part_bytes(archive, name) is Some(bytes) else { continue }
-    let text = (@xml.decode_utf8(bytes) catch { _ => continue }).1.to_lower()
+    let text = (@xml.decode_utf8(bytes) catch { _ => continue }).1
     for n in names {
-      if text.contains(n) {
+      if mentions_sheet(text, n) {
         raise fail(
-          name, "a chart or pivot cache refers to a sheet whose rows were edited",
+          name, "a chart, pivot cache or table refers to a sheet whose rows were edited",
         )
       }
     }
+  }
+}
+
+///|
+/// 行の編集を当てる前に、保存で断ることになる編集かを確かめる。断るなら XlsxError。
+/// 編集はモデルに当てると元に戻せないので、編集を受ける口（サーバー）は、Calc::edit_rows の前にこれを呼ぶ。
+/// 確かめるのは、編集するシートの部品（check_sheet_movable）、シートの外の部品（check_outside_refs）、
+/// 固定した行を全部消す編集。ほかのシートの拡張が編集したシートを指すかは、保存のときに確かめる
+/// （全部のシートの部品を読むことになるため）。
+pub fn Book::check_row_edit(
+  self : Book,
+  sheet : String,
+  edit : @core.RowEdit,
+) -> Unit raise XlsxError {
+  let wb = self.workbook
+  guard wb.sheet_index(sheet) is Some(i) && wb.sheet_at(i) is Some(s) else {
+    raise fail(self.parts.workbook, "no sheet \{sheet}")
+  }
+  guard self.parts.sheets.get(i) is Some(Some(part)) else {
+    raise fail(self.parts.workbook, "the sheet \{sheet} is not a worksheet")
+  }
+  let name = s.name()
+  let archive = Overlay::new(self.zip)
+  let (_, src) = part_text(archive, part)
+  check_sheet_movable(part, src, top_level(part, src), true, [name])
+  check_outside_refs(archive, [(name, edit)])
+  if s.freeze() is Some(fz) && fz.rows > 0 && edit.span(0, fz.rows - 1) is None {
+    raise fail(part, "a row edit that removes all frozen rows is not supported")
   }
 }
