@@ -507,9 +507,9 @@ fn execute(
 }
 
 ///|
-/// 計算の結果を持たない式のセル（ほかの道具で書いたファイルで起きる）を、src/calc で計算した値で埋める。
-/// 計算の結果を持つセルは、ファイルの値のまま残す（Excel の値を xcel の計算で上書きしない）。
-/// 埋めたセル（配列数式は範囲のセルも）を、シートの位置とセルで返す。
+/// 計算の結果を持たない式のセル（ほかの道具で書いたファイルで起きる）と、時計を読む式（TODAY、NOW）とその下流を、
+/// src/calc で計算した値で埋める（Calc::recalc_missing）。ほかの計算の結果を持つセルは、ファイルの値のまま残す
+/// （Excel の値を xcel の計算で上書きしない）。埋めたセル（配列数式は範囲のセルも）を、シートの位置とセルで返す。
 /// FIXME: now は 1900 年基準のシリアル値。1904 年基準のブックの TODAY() と NOW() は 1462 日ずれる
 fn fill_uncached(
   book : @xlsx.Book,
@@ -517,11 +517,27 @@ fn fill_uncached(
 ) -> Map[(Int32, @core.CellRef), Bool] {
   let filled : Map[(Int32, @core.CellRef), Bool] = Map([])
   let wb = book.workbook
-  // 値の無い式が無ければ、依存のグラフを作らずに返す（多くのブックはこれで済む）
+  // 値の無い式も、時計を読みそうな式も無ければ、依存のグラフを作らずに返す（多くのブックはこれで済む）。
+  // 時計を読むかは綴りで粗く見る。TODAY や NOW を含む名前やシート名で外れても、計算の手間が増えるだけで値は変わらない
+  let may_read_clock = (text : String) => {
+    let t = text.to_upper()
+    t.contains("TODAY") || t.contains("NOW")
+  }
   let missing = wb
     .sheets()
     .iter()
-    .any(s => s.cells().any(p => p.1 is { formula: Some(_), value: Empty, .. }))
+    .any(s => {
+      s
+      .cells()
+      .any(p => {
+        match p.1 {
+          { formula: Some(_), value: Empty, .. } => true
+          { formula: Some(f), .. } => may_read_clock(f.text)
+          _ => false
+        }
+      })
+    }) ||
+    wb.defined_names().iter().any(d => may_read_clock(d.formula))
   if !missing {
     return filled
   }

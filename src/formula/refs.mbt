@@ -120,6 +120,23 @@ pub fn Expr::defined_names(self : Expr) -> Array[String] {
 }
 
 ///|
+/// 時計を読む関数。揮発性の関数のうち、値が今の日付と時刻だけで決まるもの。
+/// ブックを開いたときに、保存された値を捨てて計算し直す（Calc::recalc_missing）。
+let clock_functions : Array[String] = ["TODAY", "NOW"]
+
+///|
+/// 式が時計を読む関数（TODAY、NOW）を含むか。
+pub fn Expr::reads_clock(self : Expr) -> Bool {
+  let mut v = false
+  self.each_node(e => {
+    if e is Call(name, _) && clock_functions.contains(name) {
+      v = true
+    }
+  })
+  v
+}
+
+///|
 /// 式が揮発性の関数を含むか。
 pub fn Expr::is_volatile(self : Expr) -> Bool {
   let mut v = false

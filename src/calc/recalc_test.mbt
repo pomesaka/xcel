@@ -127,8 +127,9 @@ test "recalc_missing は保存された値を残し、値の無い式だけを�
     ("D1", F("A1+10", Empty)),
     // 値の無い式の下流でも、保存された値があれば計算し直さない
     ("E1", F("D1+1", n(-1.0))),
-    // 揮発性の式も、保存された値があれば残す
-    ("F1", F("TODAY()", n(1.0))),
+    // 時計を読まない揮発性の式（INDIRECT、OFFSET）は、保存された値があれば残す
+    ("F1", F("INDIRECT(\"A1\")", n(1.0))),
+    ("G1", F("OFFSET(A1,0,0)+5", n(1.0))),
   ])
   let calc = @calc.Calc::new(book, today=46000)
   let r = calc.recalc_missing()
@@ -139,6 +140,7 @@ test "recalc_missing は保存された値を残し、値の無い式だけを�
     ("D1", n(11.0)),
     ("E1", n(-1.0)),
     ("F1", n(1.0)),
+    ("G1", n(1.0)),
   ]
   for c in cases {
     assert_eq(value(book, c.0), c.1, msg=c.0)
@@ -176,4 +178,38 @@ test "recalc_missing の後は、OFFSET の式も範囲の中を書いたとき�
   assert_eq(value(book, "Z1"), n(-1.0))
   set_value(calc, "A2", n(5.0)) |> ignore
   assert_eq(value(book, "Z1"), n(6.0))
+}
+
+///|
+test "recalc_missing は、時計を読む式（TODAY、NOW、それを使う名前）とその下流を、保存された値があっても計算し直す" {
+  let book = book_of(
+    [
+      ("A1", F("TODAY()", n(1.0))),
+      ("A2", F("NOW()", n(1.0))),
+      ("A3", F("今日+1", n(1.0))),
+      // 下流
+      ("B1", F("A1-45990", n(-1.0))),
+      ("B2", F("B1*2", n(-1.0))),
+      // 下流の計算できない式は、値が古いまま残るので stale に入る
+      ("B3", F("WEBSERVICE(B1)", n(1.0))),
+      // 時計に関わらない式は残す
+      ("C1", F("1+1", n(9.0))),
+    ],
+    names=[("今日", None, "TODAY()")],
+  )
+  let r = @calc.Calc::new(book, today=46000, now=46000.25).recalc_missing()
+  assert_eq(r.changed, keys(["A1", "B1", "A2", "B2", "A3"]))
+  assert_eq(r.stale.map(e => e.0), keys(["B3"]))
+  let cases = [
+    ("A1", n(46000.0)),
+    ("A2", n(46000.25)),
+    ("A3", n(46001.0)),
+    ("B1", n(10.0)),
+    ("B2", n(20.0)),
+    ("B3", n(1.0)),
+    ("C1", n(9.0)),
+  ]
+  for c in cases {
+    assert_eq(value(book, c.0), c.1, msg=c.0)
+  }
 }

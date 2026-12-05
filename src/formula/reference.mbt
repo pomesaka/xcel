@@ -4,16 +4,16 @@
 /// （https://support.microsoft.com/en-us/office/choose-function-fc5c184f-cb62-4ec7-a46e-38653b98f5bc）。
 fn fn_choose(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
   check_argc(args, 2, 255)
-  let k = int_trunc(num_arg(args, 0, ctx))
-  if k < 1 || k >= args.length() {
+  let k = num_arg(args, 0, ctx).floor()
+  if k < 1.0 || k >= args.length().to_double() {
     raise Fail(Value)
   }
-  eval(args[k], ctx)
+  eval(args[k.to_int()], ctx)
 }
 
 ///|
 /// LOOKUP の、ベクトル形式（lookup_vector と result_vector）と配列形式（引数が 2 つ）。
-/// 配列形式は、列より行が多くなければ（正方形を含む）1 行目を探して最後の行を、多ければ 1 列目を探して最後の列を返す。
+/// 配列形式は、列が行より多ければ 1 行目を探して最後の行を、そうでなければ（正方形を含む）1 列目を探して最後の列を返す。
 /// 探し方は近似一致（lookup_value 以下の最大の値）で、並びが昇順の前提。
 /// 根拠: LOOKUP の文書（https://support.microsoft.com/en-us/office/lookup-function-446d94af-663b-451d-8251-369d5e3864cb）。
 /// FIXME: result_vector が lookup_vector より短く、見つけた位置が result_vector の外のときの #N/A は、
@@ -25,7 +25,7 @@ fn fn_lookup(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
   let (keys, results) = if absent(args, 2) {
     let h = g.length()
     let w = g[0].length()
-    if w >= h {
+    if w > h {
       (g[0], g[h - 1])
     } else {
       (g.map(row => row[0]), g.map(row => row[w - 1]))

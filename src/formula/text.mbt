@@ -96,7 +96,8 @@ fn fn_text(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
 /// アポストロフィ）の後の英字は、並びの最初とみなす。
 /// 根拠: PROPER の文書の例 "76BudGet" は "76Budget"、"this is a TITLE" は "This Is A Title"
 /// （https://support.microsoft.com/en-us/office/proper-function-52a5a283-e8b2-49be-8506-b2887b889f94）。
-/// FIXME: 英字は、大文字と小文字の区別のある文字（to_upper と to_lower で変わる文字）とした。実機で確かめていない。
+/// FIXME: 英字は、大文字と小文字の区別のある文字（to_upper と to_lower で変わる文字）とした。大文字にすると 2 文字になる
+/// 字（ß は SS）もそのまま置き換わる。実機で確かめていない。
 fn fn_proper(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
   check_argc(args, 1, 1)
   let buf = StringBuilder()
@@ -131,6 +132,10 @@ fn fn_rept(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
   let n = num_arg(args, 1, ctx).floor()
   if n < 0.0 || s.length().to_double() * n > 32767.0 {
     raise Fail(Value)
+  }
+  // 空の文字列は何回繰り返しても ""。回数を repeat に渡すと、空でもその回数だけ回る
+  if s == "" {
+    return Scalar(Text(""))
   }
   Scalar(Text(s.repeat(n.to_int())))
 }

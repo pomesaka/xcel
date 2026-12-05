@@ -52,8 +52,17 @@ fn fn_large_small(
 fn fn_rank(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
   check_argc(args, 2, 3)
   let x = num_arg(args, 0, ctx)
-  let _ = ref_arg(args, 1, ctx)
-  let xs = numbers_of(args[1:2].to_owned(), ctx)
+  // 根拠: RANK.EQ の文書「ref の中の数でない値は無視する」
+  let (s, r) = ref_arg(args, 1, ctx)
+  let r = clip(ctx, s, r)
+  let xs = []
+  for i = r.start.row; i <= r.end.row; i = i + 1 {
+    for j = r.start.col; j <= r.end.col; j = j + 1 {
+      if cell_value(ctx, s, { row: i, col: j, }) is Number(v) {
+        xs.push(v)
+      }
+    }
+  }
   let asc = opt_num(args, 2, 0.0, ctx) != 0.0
   if !xs.iter().any(v => num_cmp(v, x) == 0) {
     raise Fail(NA)

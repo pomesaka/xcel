@@ -34,7 +34,7 @@ pub fn parse_entry(
 #derive(Eq, Debug)
 pub(all) struct Input {
   entry : Entry
-  /// 日付は 14、時刻の付いた日付は 22。ほかは None
+  /// 日付は 14、時刻の付いた日付は 22。日付か時刻を返す関数を頭に置いた式も同じ（formula_num_fmt）。ほかは None
   num_fmt : Int32?
 }
 
@@ -61,7 +61,27 @@ pub fn parse_input(
       num_fmt: Some(if t.contains(" ") { 22 } else { 14 }),
     }
   }
-  { entry: read_entry(text), num_fmt: None, }
+  let entry = read_entry(text)
+  let num_fmt = match entry {
+    Formula(f) => formula_num_fmt(f)
+    _ => None
+  }
+  { entry, num_fmt, }
+}
+
+///|
+/// 日付か時刻を返す関数を頭に置いた式（`TODAY()+7` など）の表示の形式。Excel は、形式が標準のセルにこれらの式を
+/// 打つと、頭の関数の返す値に合わせて形式を当てる。TODAY と DATE は日付（14）、NOW は日時（22）、TIME は時刻（18）。
+/// view は式を読まない（依存は core だけ）ので、最初の `(` の前の名前で見る。
+/// FIXME: 当てる関数と番号は実機で確かめていない。EDATE、EOMONTH、WORKDAY などは Excel が形式を当てるか分からないので入れていない。
+fn formula_num_fmt(formula : String) -> Int32? {
+  guard formula.find("(") is Some(k) else { return None }
+  match formula[:k].trim(chars=" ").to_upper() {
+    "TODAY" | "DATE" => Some(14)
+    "NOW" => Some(22)
+    "TIME" => Some(18)
+    _ => None
+  }
 }
 
 ///|

@@ -63,6 +63,8 @@ test "SQRT、POWER、CEILING.MATH、FLOOR.MATH、MROUND、ISEVEN、ISODD" {
       ("CEILING.MATH(-8.1,2)", n(-8.0)),
       ("CEILING.MATH(-5.5,2,-1)", n(-6.0)),
       ("CEILING.MATH(6.7,0)", n(0.0)),
+      // 倍数を掛けた 2 進の誤差は 15 桁で落とす
+      ("CEILING.MATH(1.21,0.1)", n(1.3)),
       // significance の符号は見ない
       ("CEILING.MATH(-8.1,-2)", n(-8.0)),
       // 根拠: FLOOR.MATH の文書の例
@@ -74,7 +76,6 @@ test "SQRT、POWER、CEILING.MATH、FLOOR.MATH、MROUND、ISEVEN、ISODD" {
       ("MROUND(10,3)", n(9.0)),
       ("MROUND(-10,-3)", n(-9.0)),
       ("MROUND(1.3,0.2)", n(1.4)),
-      ("CEILING.MATH(1.21,0.1)", n(1.3)),
       ("MROUND(5,-2)", err(Num)),
       ("MROUND(7.5,5)", n(10.0)),
       ("MROUND(5,0)", n(0.0)),

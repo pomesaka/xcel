@@ -51,6 +51,8 @@ priv struct FormulaCell {
   /// 配列数式なら、値を配る範囲（左上がこの式のセル）。普通の式なら None
   array : @core.Range?
   is_volatile : Bool
+  /// 時計を読む関数（TODAY、NOW）を、式か使う名前の中に含むか。開いたときに計算し直す
+  reads_clock : Bool
   /// 値を読む範囲（定義された名前の中の参照も含む）。シート名はブックの綴りに直してある
   precedents : Array[(String, @core.Range)]
   /// 評価で決まる参照（OFFSET の結果など）の、いま覚えている範囲
@@ -221,9 +223,11 @@ fn Calc::register(self : Calc, key : CellKey, formula : @core.Formula) -> Unit {
   }
   let precedents = []
   let mut is_volatile = expr.is_volatile()
+  let mut reads_clock = expr.reads_clock()
   let mut has_dynamic = expr.has_dynamic_refs()
   self.collect_precedents(key.sheet, expr, precedents, [], e => {
     is_volatile = is_volatile || e.is_volatile()
+    reads_clock = reads_clock || e.reads_clock()
     has_dynamic = has_dynamic || e.has_dynamic_refs()
   })
   let missing = expr.unimplemented_functions()
@@ -244,7 +248,7 @@ fn Calc::register(self : Calc, key : CellKey, formula : @core.Formula) -> Unit {
     Array(r) => Some(r)
   }
   let dynamic = if has_dynamic { Unevaluated } else { NoDynamic }
-  let fc = { expr, array, is_volatile, precedents, dynamic, }
+  let fc = { expr, array, is_volatile, reads_clock, precedents, dynamic, }
   if array is Some(r) {
     self.arrays.push({ sheet: key.sheet, range: r, owner: key, })
   }
@@ -489,8 +493,10 @@ pub fn Calc::recalc_all(self : Calc) -> Report {
 }
 
 ///|
-/// 保存された値を信じ、保存された値の無い式（ほかの道具で書いたファイルで起きる）だけを計算する。
-/// ブックを開いたときに、recalc_all の代わりに使う。保存された値のある式は値を変えない。
+/// 保存された値を信じ、保存された値の無い式（ほかの道具で書いたファイルで起きる）と、時計を読む式
+/// （TODAY、NOW）とその下流だけを計算する。ブックを開いたときに、recalc_all の代わりに使う。
+/// ほかの保存された値のある式は値を変えない。Excel と違い、OFFSET、INDIRECT などほかの揮発性の関数は
+/// 計算し直さない（docs/requirements.md の「Excelとの互換の範囲」）。
 /// 評価で決まる参照（OFFSET など）は、保存された値の上で式を評価して範囲だけを覚え、値は書かない。
 /// こうすると、後の set_cell は、書いたセルの下流だけを計算する（まだ評価していない式を毎回計算しない）。
 /// changed は計算で値の入ったセル（配列数式は範囲のセルも）。
@@ -508,13 +514,35 @@ pub fn Calc::recalc_missing(self : Calc) -> Report {
     self.remember_dynamic(key, fc, found)
   }
   let dirty : @hashset.HashSet[CellKey] = @hashset.HashSet([])
+  let stale : @hashset.HashSet[CellKey] = @hashset.HashSet([])
+  let queue : Array[CellKey] = []
   for entry in self.formulas {
-    if self.stored(entry.0) is Empty {
+    if entry.1.reads_clock {
+      dirty.insert(entry.0)
+      queue.push(entry.0)
+    } else if self.stored(entry.0) is Empty {
       dirty.insert(entry.0)
     }
   }
-  let stale = self.skipped.keys().filter(k => self.stored(k) is Empty).collect()
-  self.run(dirty, stale)
+  for k in self.skipped.keys() {
+    if self.stored(k) is Empty {
+      stale.insert(k)
+    }
+  }
+  // 時計を読む式の下流。計算できない式は値が古いまま残るので stale に入れ、その先もたどる
+  // FIXME: 計算できない式そのものが TODAY や NOW を読むときは、stale に入らない（SkippedCell が関数の名前を持たない）
+  while queue.pop() is Some(k) {
+    self.each_dependent(k, d => {
+      if self.formulas.contains(d) && !dirty.contains(d) {
+        dirty.insert(d)
+        queue.push(d)
+      } else if self.skipped.contains(d) && !stale.contains(d) {
+        stale.insert(d)
+        queue.push(d)
+      }
+    })
+  }
+  self.run(dirty, stale.iter().collect())
 }
 
 ///|

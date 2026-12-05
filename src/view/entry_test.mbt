@@ -196,7 +196,7 @@ test "1904 年基準のブックでも、input_text と parse_entry が往復す
 }
 
 ///|
-test "parse_input: 日付は 14、時刻の付いた日付は 22 の形式を添え、ほかは添えない" {
+test "parse_input: 日付は 14、時刻の付いた日付は 22、日付か時刻の関数を頭に置いた式はその形式を添え、ほかは添えない" {
   // (打った文字, 期待する中身, 期待する形式)
   let cases : Array[(String, @view.Entry, Int32?)] = [
     ("2027/2/23", Value(Number(46441.0)), Some(14)),
@@ -208,6 +208,16 @@ test "parse_input: 日付は 14、時刻の付いた日付は 22 の形式を添
     ("2027/2/30", Value(Text("2027/2/30")), None),
     ("12", Value(Number(12.0)), None),
     ("abc", Value(Text("abc")), None),
+    // 日付か時刻を返す関数を頭に置いた式は、その形式。大文字小文字と、名前と ( の間の空白は問わない
+    ("=TODAY()", Formula("TODAY()"), Some(14)),
+    ("=today()+7", Formula("today()+7"), Some(14)),
+    ("=DATE(2027,2,23)", Formula("DATE(2027,2,23)"), Some(14)),
+    ("=NOW()", Formula("NOW()"), Some(22)),
+    ("=TIME (12,0,0)", Formula("TIME (12,0,0)"), Some(18)),
+    // 頭でなければ当てない
+    ("=1+TODAY()", Formula("1+TODAY()"), None),
+    ("=DATEVALUE(\"2027/2/23\")", Formula("DATEVALUE(\"2027/2/23\")"), None),
+    ("=SUM(A1:A3)", Formula("SUM(A1:A3)"), None),
   ]
   for c in cases {
     let got = @view.parse_input(c.0)
