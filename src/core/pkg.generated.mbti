@@ -6,6 +6,8 @@ import {
 }
 
 // Values
+pub const DEFAULT_ROW_HEIGHT : Double = 15.0
+
 pub const MAX_COLS : Int32 = 16384
 
 pub const MAX_DATE_SERIAL : Int32 = 2958465
@@ -28,6 +30,8 @@ pub fn general_number(Double) -> String
 
 pub fn is_leap_year(Int32) -> Bool
 
+pub fn is_valid_sheet_name(String) -> Bool
+
 pub fn letters_to_col(StringView) -> Int32?
 
 pub fn serial_to_date(Int32) -> Date?
@@ -41,6 +45,26 @@ pub fn weekday(Int32) -> Weekday?
 // Errors
 
 // Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) struct AutoFilter {
+  range : Range
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Cell {
+  value : Value
+  formula : String?
+  style : Int32
+}
+pub fn Cell::of_value(Value) -> Self
+
+#derive(Eq, @debug.Debug)
+pub(all) struct CellFormat {
+  num_fmt_id : Int32
+  font_id : Int32
+  fill_id : Int32
+}
+
 #derive(Compare, Eq, Hash, @debug.Debug)
 pub(all) struct CellRef {
   row : Int32
@@ -50,11 +74,35 @@ pub fn CellRef::parse(StringView) -> Self?
 pub fn CellRef::to_a1(Self) -> String
 
 #derive(Eq, @debug.Debug)
+pub(all) enum CfKind {
+  Expression(String)
+  CellIs(Comparison)
+  Unsupported(String)
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct CfRule {
+  kind : CfKind
+  priority : Int32
+  stop_if_true : Bool
+  dxf : Int32?
+}
+
+#derive(Eq, @debug.Debug)
 pub(all) enum Color {
   Auto
   Rgb(UInt32)
   Indexed(Int32)
   Theme(Int32, Double)
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct ColumnInfo {
+  min : Int32
+  max : Int32
+  width : Double?
+  hidden : Bool
+  style : Int32?
 }
 
 #derive(Eq, @debug.Debug)
@@ -67,11 +115,46 @@ pub(all) enum CompareOp {
   Ne
 }
 
+#derive(Eq, @debug.Debug)
+pub(all) enum Comparison {
+  Between(String, String)
+  NotBetween(String, String)
+  Equal(String)
+  NotEqual(String)
+  GreaterThan(String)
+  GreaterThanOrEqual(String)
+  LessThan(String)
+  LessThanOrEqual(String)
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct ConditionalFormat {
+  ranges : Array[Range]
+  rules : Array[CfRule]
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct DataValidation {
+  ranges : Array[Range]
+  kind : ValidationKind
+  allow_blank : Bool
+  show_dropdown : Bool
+  error_style : ErrorStyle
+  prompt : ValidationMessage?
+  error : ValidationMessage?
+}
+
 #derive(Compare, Eq, @debug.Debug)
 pub(all) struct Date {
   year : Int32
   month : Int32
   day : Int32
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum DateSystem {
+  Date1900
+  Date1904
 }
 
 #derive(Eq, @debug.Debug)
@@ -85,9 +168,33 @@ pub(all) struct DateTime {
 }
 
 #derive(Eq, @debug.Debug)
+pub(all) struct DefinedName {
+  name : String
+  local_sheet : Int32?
+  formula : String
+  hidden : Bool
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct DiffFormat {
+  num_fmt : String?
+  bold : Bool?
+  italic : Bool?
+  font_color : Color?
+  fill : Fill?
+}
+
+#derive(Eq, @debug.Debug)
 pub(all) struct Display {
   text : String
   color : Color?
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum ErrorStyle {
+  Stop
+  Warning
+  Information
 }
 
 #derive(Eq, @debug.Debug)
@@ -103,6 +210,27 @@ pub(all) enum ErrorValue {
 pub fn ErrorValue::from_excel(StringView) -> Self?
 pub fn ErrorValue::to_excel(Self) -> String
 
+#derive(Eq, @debug.Debug)
+pub(all) enum Fill {
+  NoFill
+  Solid(Color)
+  Other(String)
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Font {
+  bold : Bool
+  italic : Bool
+  color : Color?
+}
+pub fn Font::default() -> Self
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Freeze {
+  rows : Int32
+  cols : Int32
+}
+
 pub(all) struct Locale {
   month_names : Array[String]
   month_abbrs : Array[String]
@@ -114,6 +242,15 @@ pub(all) struct Locale {
   builtin_datetime : String
 }
 pub fn Locale::en_us() -> Self
+
+#derive(Eq, @debug.Debug)
+pub(all) enum ModelError {
+  OutOfBounds(String)
+  OverlappingMerge(Range, Range)
+  OverlappingColumns(Int32, Int32)
+  InvalidSheetName(String)
+  DuplicateSheetName(String)
+}
 
 pub struct NumFmt {
   // private fields
@@ -138,9 +275,91 @@ pub fn Range::parse(StringView) -> Self?
 pub fn Range::to_a1(Self) -> String
 
 #derive(Eq, @debug.Debug)
+pub(all) struct RowInfo {
+  height : Double?
+  hidden : Bool
+  style : Int32?
+}
+
+#derive(Eq, @debug.Debug)
 pub(all) struct SectionCondition {
   op : CompareOp
   value : Double
+}
+
+pub struct Sheet {
+  conditional_formats : Array[ConditionalFormat]
+  validations : Array[DataValidation]
+  // private fields
+}
+pub fn Sheet::add_columns(Self, ColumnInfo) -> Result[Unit, ModelError]
+pub fn Sheet::add_merge(Self, Range) -> Result[Unit, ModelError]
+pub fn Sheet::auto_filter(Self) -> AutoFilter?
+pub fn Sheet::cell_count(Self) -> Int32
+pub fn Sheet::cells(Self) -> Iter[(CellRef, Cell)]
+pub fn Sheet::column_info(Self, Int32) -> ColumnInfo?
+pub fn Sheet::column_width(Self, Int32) -> Double?
+pub fn Sheet::columns(Self) -> Array[ColumnInfo]
+pub fn Sheet::default_col_width(Self) -> Double?
+pub fn Sheet::default_row_height(Self) -> Double
+pub fn Sheet::freeze(Self) -> Freeze?
+pub fn Sheet::get(Self, CellRef) -> Cell?
+pub fn Sheet::merge_at(Self, CellRef) -> Range?
+pub fn Sheet::merges(Self) -> Array[Range]
+pub fn Sheet::name(Self) -> String
+pub fn Sheet::new(String) -> Self
+pub fn Sheet::remove(Self, CellRef) -> Unit
+pub fn Sheet::remove_merge(Self, Range) -> Unit
+pub fn Sheet::row_cells(Self, Int32) -> Array[(Int32, Cell)]
+pub fn Sheet::row_height(Self, Int32) -> Double
+pub fn Sheet::row_info(Self, Int32) -> RowInfo?
+pub fn Sheet::rows_with_info(Self) -> Array[(Int32, RowInfo)]
+pub fn Sheet::set(Self, CellRef, Cell) -> Result[Unit, ModelError]
+pub fn Sheet::set_auto_filter(Self, AutoFilter?) -> Result[Unit, ModelError]
+pub fn Sheet::set_default_col_width(Self, Double?) -> Unit
+pub fn Sheet::set_default_row_height(Self, Double) -> Unit
+pub fn Sheet::set_freeze(Self, Freeze?) -> Result[Unit, ModelError]
+pub fn Sheet::set_row_info(Self, Int32, RowInfo?) -> Result[Unit, ModelError]
+pub fn Sheet::set_visibility(Self, SheetVisibility) -> Unit
+pub fn Sheet::used_range(Self) -> Range?
+pub fn Sheet::visibility(Self) -> SheetVisibility
+
+#derive(Eq, @debug.Debug)
+pub(all) enum SheetVisibility {
+  Visible
+  Hidden
+  VeryHidden
+}
+
+pub struct StyleTable {
+  fonts : Array[Font]
+  fills : Array[Fill]
+  cell_formats : Array[CellFormat]
+  dxfs : Array[DiffFormat]
+  // private fields
+}
+pub fn StyleTable::custom_num_fmts(Self) -> Array[(Int32, String)]
+pub fn StyleTable::new() -> Self
+pub fn StyleTable::num_fmt_code(Self, Int32, locale? : Locale) -> String?
+pub fn StyleTable::num_fmt_of(Self, Int32) -> Result[NumFmt, NumFmtError]
+pub fn StyleTable::set_num_fmt(Self, Int32, String) -> Unit
+
+#derive(Eq, @debug.Debug)
+pub(all) enum ValidationKind {
+  AnyValue
+  List(String)
+  Whole(Comparison)
+  Decimal(Comparison)
+  Date(Comparison)
+  Time(Comparison)
+  TextLength(Comparison)
+  Custom(String)
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct ValidationMessage {
+  title : String
+  text : String
 }
 
 #derive(Eq, @debug.Debug)
@@ -163,6 +382,24 @@ pub(all) enum Weekday {
   Saturday
 }
 pub fn Weekday::index(Self) -> Int32
+
+pub struct Workbook {
+  styles : StyleTable
+  defined_names : Array[DefinedName]
+  // private fields
+}
+pub fn Workbook::add_sheet(Self, Sheet) -> Result[Int32, ModelError]
+pub fn Workbook::date_system(Self) -> DateSystem
+pub fn Workbook::display(Self, Sheet, CellRef, locale? : Locale) -> Result[Display, NumFmtError]
+pub fn Workbook::new() -> Self
+pub fn Workbook::rename_sheet(Self, Int32, String) -> Result[Unit, ModelError]
+pub fn Workbook::set_date_system(Self, DateSystem) -> Unit
+pub fn Workbook::sheet(Self, String) -> Sheet?
+pub fn Workbook::sheet_at(Self, Int32) -> Sheet?
+pub fn Workbook::sheet_count(Self) -> Int32
+pub fn Workbook::sheet_index(Self, String) -> Int32?
+pub fn Workbook::sheets(Self) -> Array[Sheet]
+pub fn Workbook::to_1900_serial(Self, Double) -> Double
 
 // Type aliases
 
