@@ -36,6 +36,8 @@ pub fn is_valid_sheet_name(String) -> Bool
 
 pub fn letters_to_col(StringView) -> Int32?
 
+pub fn parse_list_literal(String) -> Array[String]?
+
 pub fn serial_to_date(Int32) -> Date?
 
 pub fn serial_to_datetime(Double, subsecond_digits? : Int32) -> DateTime?
@@ -187,6 +189,9 @@ pub(all) struct DataValidation {
   prompt : ValidationMessage?
   error : ValidationMessage?
 }
+pub fn DataValidation::accepts(Self, Value, CellRef, ValidationEvaluator) -> Result[Bool, String]
+pub fn DataValidation::choices(Self, ValidationEvaluator) -> Result[Array[Value], String]?
+pub fn DataValidation::origin(Self) -> CellRef
 
 #derive(Compare, Eq, @debug.Debug)
 pub(all) struct Date {
@@ -408,6 +413,7 @@ pub fn Sheet::set_freeze(Self, Freeze?) -> Result[Unit, ModelError]
 pub fn Sheet::set_row_info(Self, Int32, RowInfo?) -> Result[Unit, ModelError]
 pub fn Sheet::set_visibility(Self, SheetVisibility) -> Unit
 pub fn Sheet::used_range(Self) -> Range?
+pub fn Sheet::validation_at(Self, CellRef) -> DataValidation?
 pub fn Sheet::validations(Self) -> Array[DataValidation]
 pub fn Sheet::visibility(Self) -> SheetVisibility
 
@@ -438,6 +444,11 @@ pub(all) enum TemporalKind {
   DateValue
   TimeOfDay
   Duration
+}
+
+pub(all) struct ValidationEvaluator {
+  eval : (String, CellRef, CellRef) -> Result[Value, String]
+  expand : (String, CellRef) -> Result[Array[Value], String]
 }
 
 #derive(Eq, @debug.Debug)
