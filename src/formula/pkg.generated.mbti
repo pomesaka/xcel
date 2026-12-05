@@ -1,0 +1,120 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "pomesaka/xcel/src/formula"
+
+import {
+  "moonbitlang/core/debug",
+  "pomesaka/xcel/src/core",
+}
+
+// Values
+pub fn cell_format_code(String) -> String
+
+pub fn eval_value(Expr, Env) -> @core.Value
+
+pub fn evaluate(Expr, Env, array? : Bool) -> Val
+
+pub fn implemented_function_names() -> Array[String]
+
+pub fn parse(String) -> Expr raise ParseError
+
+pub fn shift_formula(String, @core.CellRef, @core.CellRef) -> String raise ParseError
+
+// Errors
+#derive(Eq, @debug.Debug)
+pub(all) suberror ParseError {
+  ParseError(pos~ : Int32, message~ : String)
+}
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) enum AreaRef {
+  Cells(CellAddr, CellAddr)
+  Cols(LineRef, LineRef)
+  Rows(LineRef, LineRef)
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum BinaryOp {
+  Range
+  Pow
+  Mul
+  Div
+  Add
+  Sub
+  Concat
+  Eq
+  Ne
+  Lt
+  Le
+  Gt
+  Ge
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct CellAddr {
+  row : Int32
+  col : Int32
+  row_abs : Bool
+  col_abs : Bool
+}
+pub fn CellAddr::to_cell_ref(Self) -> @core.CellRef
+
+pub(all) struct Env {
+  sheet : String
+  cell : @core.CellRef
+  today : Int32
+  get_cell : (String, @core.CellRef) -> @core.Value
+  sheet_extent : (String) -> Extent?
+  number_format : (String, @core.CellRef) -> String
+  defined_name : (String) -> Expr?
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Expr {
+  Number(Double)
+  Text(String)
+  Bool(Bool)
+  Error(@core.ErrorValue)
+  Cell(String?, CellAddr)
+  Area(String?, AreaRef)
+  Name(String)
+  Unary(UnaryOp, Expr)
+  Percent(Expr)
+  Binary(BinaryOp, Expr, Expr)
+  Call(String, Array[Expr])
+  ArrayConst(Array[Array[@core.Value]])
+  Paren(Expr)
+  Missing
+}
+pub fn Expr::shift(Self, Int32, Int32) -> Self
+pub fn Expr::to_formula(Self) -> String
+pub fn Expr::unimplemented_functions(Self) -> Array[String]
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Extent {
+  rows : Int32
+  cols : Int32
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct LineRef {
+  index : Int32
+  abs : Bool
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum UnaryOp {
+  Neg
+  Plus
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Val {
+  Scalar(@core.Value)
+  Ref(String, @core.Range)
+  Arr(Array[Array[@core.Value]])
+}
+
+// Type aliases
+
+// Traits

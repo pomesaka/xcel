@@ -1,0 +1,414 @@
+///|
+/// シートが値を持ちうる行と列の数（A1 からの大きさ）。列全体の参照（`A:A`）を読むとき、
+/// この外のセルは空として扱い、読まない。
+#derive(Eq, Debug)
+pub(all) struct Extent {
+  rows : Int32
+  cols : Int32
+}
+
+///|
+/// 評価に要るものを、呼ぶ側から受け取る口。src/ の外（ブックのモデル、サーバー）が作って渡す。
+/// 循環参照の検出は呼ぶ側が持つ（get_cell が式のセルを評価するときに見張る）。
+pub(all) struct Env {
+  /// 式のあるシートの名前。シートを書かない参照はここを指す
+  sheet : String
+  /// 式のあるセル。ROW() と暗黙の交差に使う
+  cell : @core.CellRef
+  /// 今日の日付のシリアル値。TODAY() が返す
+  today : Int32
+  /// シートと位置からセルの値を引く。空のセルは Empty
+  get_cell : (String, @core.CellRef) -> @core.Value
+  /// シートの大きさ。None はそのシートが無いことを表し、参照は #REF! になる
+  sheet_extent : (String) -> Extent?
+  /// セルの表示の形式のコード（`yyyy/mm/dd` など）。CELL("format") に使う。形式が無ければ "General"
+  number_format : (String, @core.CellRef) -> String
+  /// 定義された名前の式。知らない名前は None で、#NAME? になる。名前は式に書かれた綴りのまま渡すので、
+  /// 引く側が大文字小文字を区別せずに引く（Excel の名前は大文字小文字を区別しない）。
+  /// シートに限った名前と、ブック全体の名前のどちらを返すかも、引く側が sheet を見て決める
+  defined_name : (String) -> Expr?
+}
+
+///|
+/// 評価の途中の値。参照はセルを読まずに範囲のまま持ち、OFFSET や INDEX が参照を返せるようにする。
+#derive(Eq, Debug)
+pub(all) enum Val {
+  Scalar(@core.Value)
+  Ref(String, @core.Range)
+  /// 配列の定数か、配列の演算の結果。行の並びで、どの行も同じ長さ
+  Arr(Array[Array[@core.Value]])
+}
+
+///|
+/// 評価の中で Excel のエラー値を返すときに投げる。関数の入口で値に戻す。
+priv suberror Fail {
+  Fail(@core.ErrorValue)
+}
+
+///|
+priv struct Ctx {
+  env : Env
+  /// 配列数式として評価するか。true なら、演算子に渡った範囲を暗黙の交差にせず要素ごとに計算する
+  array : Bool
+  /// 定義された名前をたどった深さ。自分を指す名前で止まらなくなるのを防ぐ
+  depth : Int32
+}
+
+///|
+/// 式を評価する。array は xlsx の `t="array"` の式（配列数式）で true にする。
+pub fn evaluate(expr : Expr, env : Env, array~ : Bool = false) -> Val {
+  eval(expr, { env, array, depth: 0, })
+}
+
+///|
+/// セルに入る値を出す。範囲の結果は暗黙の交差か左上の値にし、空のセルを指す結果は 0 にする
+/// （`=A1` の A1 が空なら Excel は 0 を表示する）。
+pub fn eval_value(expr : Expr, env : Env) -> @core.Value {
+  let ctx = { env, array: false, depth: 0, }
+  let v = scalar(eval(expr, ctx), ctx) catch { Fail(e) => Error(e) }
+  match v {
+    Empty => Number(0.0)
+    _ => v
+  }
+}
+
+///|
+fn eval(e : Expr, ctx : Ctx) -> Val {
+  match e {
+    Number(n) => Scalar(Number(n))
+    Text(s) => Scalar(Text(s))
+    Bool(b) => Scalar(Bool(b))
+    Error(err) => Scalar(Error(err))
+    Missing => Scalar(Empty)
+    Paren(x) => eval(x, ctx)
+    Cell(sheet, a) => make_ref(ctx, sheet, a.to_cell_ref(), a.to_cell_ref())
+    Area(sheet, area) => {
+      let (s, t) : (@core.CellRef, @core.CellRef) = match area {
+        Cells(a, b) => (a.to_cell_ref(), b.to_cell_ref())
+        Cols(a, b) =>
+          (
+            { row: 0, col: a.index, },
+            { row: @core.MAX_ROWS - 1, col: b.index, },
+          )
+        Rows(a, b) =>
+          (
+            { row: a.index, col: 0, },
+            { row: b.index, col: @core.MAX_COLS - 1, },
+          )
+      }
+      make_ref(ctx, sheet, s, t)
+    }
+    Name(n) =>
+      match (ctx.env.defined_name)(n) {
+        Some(x) if ctx.depth < 32 => eval(x, { ..ctx, depth: ctx.depth + 1, })
+        _ => Scalar(Error(Name))
+      }
+    Unary(Plus, x) => eval(x, ctx)
+    Unary(Neg, x) => lift1(eval(x, ctx), ctx, v => Number(-to_number(v, ctx)))
+    Percent(x) =>
+      lift1(eval(x, ctx), ctx, v => Number(to_number(v, ctx) / 100.0))
+    Binary(Range, l, r) =>
+      match (eval(l, ctx), eval(r, ctx)) {
+        (Ref(s1, a), Ref(s2, b)) if s1 == s2 =>
+          Ref(s1, {
+            start: {
+              row: @cmp.minimum(a.start.row, b.start.row),
+              col: @cmp.minimum(a.start.col, b.start.col),
+            },
+            end: {
+              row: @cmp.maximum(a.end.row, b.end.row),
+              col: @cmp.maximum(a.end.col, b.end.col),
+            },
+          })
+        (Scalar(Error(err)), _) | (_, Scalar(Error(err))) => Scalar(Error(err))
+        _ => Scalar(Error(Value))
+      }
+    Binary(op, l, r) =>
+      lift2(eval(l, ctx), eval(r, ctx), ctx, fn(a, b) { binary(op, a, b, ctx) })
+    ArrayConst(rows) => Arr(rows)
+    Call(name, args) => call(name, args, ctx)
+  }
+}
+
+///|
+fn make_ref(
+  ctx : Ctx,
+  sheet : String?,
+  s : @core.CellRef,
+  t : @core.CellRef,
+) -> Val {
+  let sheet = sheet.unwrap_or(ctx.env.sheet)
+  if (ctx.env.sheet_extent)(sheet) is None {
+    return Scalar(Error(Ref))
+  }
+  Ref(sheet, {
+    start: { row: @cmp.minimum(s.row, t.row), col: @cmp.minimum(s.col, t.col), },
+    end: { row: @cmp.maximum(s.row, t.row), col: @cmp.maximum(s.col, t.col), },
+  })
+}
+
+///|
+fn cell_value(ctx : Ctx, sheet : String, c : @core.CellRef) -> @core.Value {
+  (ctx.env.get_cell)(sheet, c)
+}
+
+///|
+/// 単一の値として使う。範囲は暗黙の交差（式のある行か列と交わるセル）にし、交わらなければ #VALUE!。
+/// 配列は左上の値にする。
+fn scalar(v : Val, ctx : Ctx) -> @core.Value raise Fail {
+  match v {
+    Scalar(x) => x
+    Arr(rows) => rows[0][0]
+    Ref(sheet, r) => {
+      let here = ctx.env.cell
+      if r.start == r.end {
+        cell_value(ctx, sheet, r.start)
+      } else if r.start.col == r.end.col &&
+        here.row >= r.start.row &&
+        here.row <= r.end.row {
+        cell_value(ctx, sheet, { row: here.row, col: r.start.col, })
+      } else if r.start.row == r.end.row &&
+        here.col >= r.start.col &&
+        here.col <= r.end.col {
+        cell_value(ctx, sheet, { row: r.start.row, col: here.col, })
+      } else {
+        raise Fail(Value)
+      }
+    }
+  }
+}
+
+///|
+/// 引数を評価して単一の値にする。エラー値はそのまま返す（IFERROR などが見る）。
+fn arg_value(e : Expr, ctx : Ctx) -> @core.Value {
+  scalar(eval(e, ctx), ctx) catch {
+    Fail(err) => Error(err)
+  }
+}
+
+///|
+/// 範囲の中で値を持ちうる部分。シートの大きさで切り、少なくとも 1 セルは残す。
+/// 形（行と列の数）が変わるので、数えるだけで形を使わない所（集計の関数）でだけ使う。
+fn clip(ctx : Ctx, sheet : String, r : @core.Range) -> @core.Range {
+  match (ctx.env.sheet_extent)(sheet) {
+    None => r
+    Some(ext) => {
+      let end_row = @cmp.maximum(
+        r.start.row,
+        @cmp.minimum(r.end.row, ext.rows - 1),
+      )
+      let end_col = @cmp.maximum(
+        r.start.col,
+        @cmp.minimum(r.end.col, ext.cols - 1),
+      )
+      { start: r.start, end: { row: end_row, col: end_col, }, }
+    }
+  }
+}
+
+///|
+/// 範囲を値の 2 次元の並びにする。形は範囲のまま保ち、シートの大きさの外は読まずに空にする。
+/// ただし列全体と行全体（シートの端から端まで届く向き）は、シートの大きさで切る。
+/// 100 万行の並びを作らないためで、`A:A` と `B:B` のように同じ向きで切った並びどうしは形が揃う。
+/// FIXME: `SUMPRODUCT(A:A,C1:C1048576)` のように、列全体と同じ大きさを明示した範囲を混ぜると形が合わない。
+fn materialize(
+  ctx : Ctx,
+  sheet : String,
+  r : @core.Range,
+) -> Array[Array[@core.Value]] {
+  let ext = (ctx.env.sheet_extent)(sheet).unwrap_or({ rows: 0, cols: 0, })
+  let clipped = clip(ctx, sheet, r)
+  let last_row = if r.start.row == 0 && r.end.row == @core.MAX_ROWS - 1 {
+    clipped.end.row
+  } else {
+    r.end.row
+  }
+  let last_col = if r.start.col == 0 && r.end.col == @core.MAX_COLS - 1 {
+    clipped.end.col
+  } else {
+    r.end.col
+  }
+  let rows = []
+  for i = r.start.row; i <= last_row; i = i + 1 {
+    let row = []
+    for j = r.start.col; j <= last_col; j = j + 1 {
+      row.push(
+        if i < ext.rows && j < ext.cols {
+          cell_value(ctx, sheet, { row: i, col: j, })
+        } else {
+          @core.Value::Empty
+        },
+      )
+    }
+    rows.push(row)
+  }
+  rows
+}
+
+///|
+/// 演算子に渡す形。配列数式なら範囲を配列にし、そうでなければ暗黙の交差で 1 つの値にする。
+fn operand(v : Val, ctx : Ctx) -> Val {
+  match v {
+    Ref(sheet, r) if ctx.array && r.start != r.end =>
+      Arr(materialize(ctx, sheet, r))
+    Ref(_, _) => Scalar(scalar(v, ctx) catch { Fail(e) => Error(e) })
+    _ => v
+  }
+}
+
+///|
+fn apply1(
+  v : @core.Value,
+  f : (@core.Value) -> @core.Value raise Fail,
+) -> @core.Value {
+  match v {
+    Error(_) => v
+    _ => f(v) catch { Fail(e) => Error(e) }
+  }
+}
+
+///|
+fn lift1(
+  v : Val,
+  ctx : Ctx,
+  f : (@core.Value) -> @core.Value raise Fail,
+) -> Val {
+  match operand(v, ctx) {
+    Arr(rows) => Arr(rows.map(fn(row) { row.map(fn(x) { apply1(x, f) }) }))
+    Scalar(x) => Scalar(apply1(x, f))
+    Ref(_, _) => Scalar(Error(Value))
+  }
+}
+
+///|
+/// 2 つの値に要素ごとに演算する。片方が 1 行か 1 列なら、もう片方の大きさに広げる。
+/// 大きさの合わない部分は #N/A になる（Excel の配列の演算と同じ）。
+fn lift2(
+  a : Val,
+  b : Val,
+  ctx : Ctx,
+  f : (@core.Value, @core.Value) -> @core.Value,
+) -> Val {
+  let a = operand(a, ctx)
+  let b = operand(b, ctx)
+  match (a, b) {
+    (Scalar(x), Scalar(y)) => Scalar(f(x, y))
+    _ => {
+      let ra = to_rows(a)
+      let rb = to_rows(b)
+      let h = @cmp.maximum(ra.length(), rb.length())
+      let w = @cmp.maximum(ra[0].length(), rb[0].length())
+      let out = []
+      for i = 0; i < h; i = i + 1 {
+        let row = []
+        for j = 0; j < w; j = j + 1 {
+          match (broadcast(ra, i, j), broadcast(rb, i, j)) {
+            (Some(x), Some(y)) => row.push(f(x, y))
+            _ => row.push(@core.Value::Error(NA))
+          }
+        }
+        out.push(row)
+      }
+      Arr(out)
+    }
+  }
+}
+
+///|
+fn to_rows(v : Val) -> Array[Array[@core.Value]] {
+  match v {
+    Arr(rows) => rows
+    Scalar(x) => [[x]]
+    Ref(_, _) => [[Error(Value)]]
+  }
+}
+
+///|
+fn broadcast(
+  rows : Array[Array[@core.Value]],
+  i : Int32,
+  j : Int32,
+) -> @core.Value? {
+  let i = if rows.length() == 1 { 0 } else { i }
+  let j = if rows[0].length() == 1 { 0 } else { j }
+  if i < rows.length() && j < rows[0].length() {
+    Some(rows[i][j])
+  } else {
+    None
+  }
+}
+
+///|
+fn binary(
+  op : BinaryOp,
+  a : @core.Value,
+  b : @core.Value,
+  ctx : Ctx,
+) -> @core.Value {
+  // エラーは左から伝わる
+  if a is Error(_) {
+    return a
+  }
+  if b is Error(_) {
+    return b
+  }
+  let r : @core.Value = try {
+    match op {
+      Add => Number(add_sub(to_number(a, ctx), to_number(b, ctx)))
+      Sub => Number(add_sub(to_number(a, ctx), -to_number(b, ctx)))
+      Mul => Number(finite(to_number(a, ctx) * to_number(b, ctx)))
+      Div => {
+        let x = to_number(a, ctx)
+        let y = to_number(b, ctx)
+        if y == 0.0 {
+          raise Fail(Div0)
+        }
+        Number(finite(x / y))
+      }
+      Pow => Number(power(to_number(a, ctx), to_number(b, ctx)))
+      Concat => Text(to_text(a) + to_text(b))
+      Eq => Bool(compare(a, b) == 0)
+      Ne => Bool(compare(a, b) != 0)
+      Lt => Bool(compare(a, b) < 0)
+      Le => Bool(compare(a, b) <= 0)
+      Gt => Bool(compare(a, b) > 0)
+      Ge => Bool(compare(a, b) >= 0)
+      Range => Error(Value)
+    }
+  } catch {
+    Fail(e) => Error(e)
+  }
+  r
+}
+
+///|
+/// 足し算と引き算。結果が両辺に比べて 15 桁の精度より小さければ 0 にする
+/// （Excel は =0.1+0.2-0.3 を 0 にする）。
+fn add_sub(x : Double, y : Double) -> Double raise Fail {
+  let r = finite(x + y)
+  let m = @cmp.maximum(x.abs(), y.abs())
+  if r != 0.0 && r.abs() < m * 1.0e-15 {
+    0.0
+  } else {
+    r
+  }
+}
+
+///|
+fn finite(x : Double) -> Double raise Fail {
+  if x.is_nan() || x.is_inf() {
+    raise Fail(Num)
+  }
+  x
+}
+
+///|
+fn power(x : Double, y : Double) -> Double raise Fail {
+  if x == 0.0 && y == 0.0 {
+    raise Fail(Num)
+  }
+  if x == 0.0 && y < 0.0 {
+    raise Fail(Div0)
+  }
+  finite(@math.pow(x, y))
+}
