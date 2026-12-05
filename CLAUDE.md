@@ -66,6 +66,7 @@ zipとdeflateは、標準ライブラリの`moonbitlang/core/archive/zip`（実�
 
 - 何を作るか、到達点: README.md
 - 守る振る舞い、互換の範囲、能力の確かめ: docs/requirements.md
+- CLIのコマンドと出力の形（エージェントはこれだけを読んで使う）: docs/agent-guide.md
 
 ### 変更 → ドキュメント更新
 
@@ -73,4 +74,4 @@ zipとdeflateは、標準ライブラリの`moonbitlang/core/archive/zip`（実�
 |---|---|
 | 正本の扱い、互換の範囲、一緒に作業する決まりを変えた | docs/requirements.md |
 | 到達点を変えた、終えた | README.md |
-| CLIのコマンドや出力の形を変えた | エージェント向けの文書（最初のCLIと一緒に作る） |
+| CLIのコマンドや出力の形を変えた | docs/agent-guide.md |

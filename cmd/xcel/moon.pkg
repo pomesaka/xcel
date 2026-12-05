@@ -1,1 +1,13 @@
+import {
+  "moonbitlang/core/async/fs",
+  "moonbitlang/core/env",
+  "moonbitlang/core/archive/zip",
+}
+
+options(
+  "allow-experimental-packages": true,
+)
+
+supported_targets = "-all+native"
+
 pkgtype(kind: "executable")
