@@ -33,15 +33,16 @@ async fn main {
         "書けない（シートが無いか、配列数式の範囲の中）",
       )
   }
-  // FIXME: Report.skipped は下流でなく、ブックの全部の計算できない式を含む。下流だけを返す欄が calc に入ったら、それで決める
-  let bytes = book.save(full_calc_on_load=!report.skipped.is_empty()) catch {
+  // 値の無い式を埋めたときと、書いたセルの下流で計算できなかった式が残ったときだけ、Excel に計算し直させる
+  let stale = !missing.stale.is_empty() || !report.stale.is_empty()
+  let bytes = book.save(full_calc_on_load=stale) catch {
     e => die("保存できない: \{e}")
   }
   let f = @fs.create(out, allow_existing=true)
   f.write(bytes)
   f.close()
   println(
-    "埋めた式 \{missing.changed.length()}、下流で値の変わった式 \{report.changed.length()}、計算しなかった式 \{report.skipped.length()}",
+    "埋めた式 \{missing.changed.length()}、下流で値の変わった式 \{report.changed.length()}、下流で計算できなかった式 \{report.stale.length()}",
   )
 }
 
