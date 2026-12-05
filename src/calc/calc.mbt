@@ -639,7 +639,15 @@ fn Calc::stored(self : Calc, key : CellKey) -> @core.Value {
 ///|
 /// セルの値。計算し直す式なら、まだなら計算する。
 fn Pass::value_of(self : Pass, key : CellKey) -> @core.Value {
-  guard self.calc.sheets.get(key.sheet) is Some(s) else { return Empty }
+  match self.calc.sheets.get(key.sheet) {
+    Some(s) => self.value_in(s, key)
+    None => Empty
+  }
+}
+
+///|
+/// key のセルの値。s は key のシート（引き直さないために呼ぶ側が渡す）。
+fn Pass::value_in(self : Pass, s : @core.Sheet, key : CellKey) -> @core.Value {
   let cell = s.get(key.at)
   // 計算し直すのは式のセルだけなので、値のセルは dirty を引かずに返す（範囲を読む式で多く通る）
   if cell is Some({ formula: Some(_), .. }) && self.dirty.contains(key) {
@@ -779,14 +787,15 @@ fn Pass::env(
   dynamic_ref : (String, @core.Range) -> Unit,
 ) -> @formula.Env {
   let calc = self.calc
+  let own = calc.sheets.get(key.sheet)
   {
     sheet: key.sheet,
     cell: key.at,
     today: calc.today,
     get_cell: (sheet, at) => {
       // シートを書かない参照は、式のシートの名前（env の sheet）がそのまま来る
-      if physical_equal(sheet, key.sheet) {
-        return self.value_of({ sheet: key.sheet, at, })
+      if physical_equal(sheet, key.sheet) && own is Some(s) {
+        return self.value_in(s, { sheet: key.sheet, at, })
       }
       match calc.canonical(sheet) {
         Some(name) => self.value_of({ sheet: name, at, })
