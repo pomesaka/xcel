@@ -27,51 +27,91 @@ pub(all) enum Axis {
 }
 
 ///|
+/// 編集の軸の座標の上限（行なら MAX_ROWS、列なら MAX_COLS）。
+fn LineEdit::limit(self : LineEdit) -> Int32 {
+  match self {
+    Insert(axis=Rows, ..) | Delete(axis=Rows, ..) => MAX_ROWS
+    Insert(axis=Cols, ..) | Delete(axis=Cols, ..) => MAX_COLS
+  }
+}
+
+///|
+/// 編集の軸。
+pub fn LineEdit::axis(self : LineEdit) -> Axis {
+  match self {
+    Insert(axis~, ..) | Delete(axis~, ..) => axis
+  }
+}
+
+///|
+/// セルの、編集の軸の座標（行の編集なら行、列なら列）。
+pub fn LineEdit::pos(self : LineEdit, c : CellRef) -> Int32 {
+  match self.axis() {
+    Rows => c.row
+    Cols => c.col
+  }
+}
+
+///|
+/// セルの、編集の軸の座標を i にしたセル。
+fn LineEdit::with_pos(self : LineEdit, c : CellRef, i : Int32) -> CellRef {
+  match self.axis() {
+    Rows => { ..c, row: i, }
+    Cols => { ..c, col: i, }
+  }
+}
+
+///|
+/// セルが移る先。消えるセルと、挿入でシートの端の外へ出るセルは None。
+pub fn LineEdit::cell(self : LineEdit, c : CellRef) -> CellRef? {
+  self.index(self.pos(c)).map(i => self.with_pos(c, i))
+}
+
+///|
+/// 編集の後のセルが、編集の前にいた場所（cell の逆）。挿入した行か列のセルは None。
+pub fn LineEdit::cell_before(self : LineEdit, c : CellRef) -> CellRef? {
+  self.index_before(self.pos(c)).map(i => self.with_pos(c, i))
+}
+
+///|
 /// 編集の後の範囲を、編集の前の番地に戻す。Bool は、範囲が全部この挿入で足した行の中にあり、
 /// 戻す先が無いので、挿入の直前の行（1 行目への挿入なら 1 行目）に寄せたか。
 /// 範囲の一部が足した行にかかるときは、足した行を除いた部分に縮める。消した行を挟む範囲は、消した行の分だけ伸ばす
 /// （編集で縮んだ範囲を元に戻す）。range（編集を当てる向き）の逆。
 pub fn LineEdit::range_before(self : LineEdit, r : Range) -> (Range, Bool) {
+  let first = self.pos(r.start)
+  let last = self.pos(r.end)
+  let back = (f : Int32, l : Int32) => {
+    start: self.with_pos(r.start, f),
+    end: self.with_pos(r.end, l),
+  }
   match self {
     Delete(at~, count~, ..) => {
-      let back = (row : Int32) => if row >= at { row + count } else { row }
-      let start_row = back(r.start.row)
-      // 消した行の直後から始まる範囲の終わりと、消した行を挟む範囲の終わりは、どちらも count だけ戻す
-      (
-        {
-          start: { ..r.start, row: start_row, },
-          end: { ..r.end, row: back(r.end.row), },
-        },
-        false,
-      )
+      // 消した行の直後から始まる範囲と、消した行を挟む範囲の終わりは、どちらも count だけ戻す
+      let up = (i : Int32) => if i >= at { i + count } else { i }
+      (back(up(first), up(last)), false)
     }
     Insert(at~, count~, ..) => {
       let added_end = at + count
-      let start_row = if r.start.row < at {
-        r.start.row
-      } else if r.start.row < added_end {
+      let f = if first < at {
+        first
+      } else if first < added_end {
         at
       } else {
-        r.start.row - count
+        first - count
       }
-      let end_row = if r.end.row < at {
-        r.end.row
-      } else if r.end.row < added_end {
+      let l = if last < at {
+        last
+      } else if last < added_end {
         at - 1
       } else {
-        r.end.row - count
+        last - count
       }
-      if start_row <= end_row {
-        (
-          {
-            start: { ..r.start, row: start_row, },
-            end: { ..r.end, row: end_row, },
-          },
-          false,
-        )
+      if f <= l {
+        (back(f, l), false)
       } else {
-        let row = if at > 0 { at - 1 } else { 0 }
-        ({ start: { ..r.start, row, }, end: { ..r.end, row, }, }, true)
+        let i = if at > 0 { at - 1 } else { 0 }
+        (back(i, i), true)
       }
     }
   }
@@ -92,44 +132,46 @@ pub fn range_before(edits : ArrayView[LineEdit], r : Range) -> (Range, Bool) {
 }
 
 ///|
-/// 編集で中身が動くか消える行の全部（編集の行からシートの下の端まで、全部の列）。
+/// 編集で中身が動くか消える所の全部（行の編集なら編集の行から下の全部、列なら編集の列から右の全部）。
 pub fn LineEdit::below(self : LineEdit) -> Range {
   let at = match self {
     Insert(at~, ..) | Delete(at~, ..) => at
   }
-  {
-    start: { row: at, col: 0, },
+  let whole : Range = {
+    start: { row: 0, col: 0, },
     end: { row: MAX_ROWS - 1, col: MAX_COLS - 1, },
   }
+  { ..whole, start: self.with_pos(whole.start, at), }
 }
 
 ///|
-/// 編集が行の範囲の中か。count は 1 以上、行は MAX_ROWS の中。
+/// 編集が範囲の中か。count は 1 以上、位置は軸の上限（MAX_ROWS か MAX_COLS）の中。
 pub fn LineEdit::check(self : LineEdit) -> Result[Unit, ModelError] {
-  // FIXME: 列の挿入と削除を実装したら外す。それまで、式とブックの部品を列でずらす道が無いので断る
-  if self is (Insert(axis=Cols, ..) | Delete(axis=Cols, ..)) {
-    return Err(OutOfBounds("列の挿入と削除はまだ扱わない"))
-  }
   let (at, count) = match self {
     Insert(at~, count~, ..) | Delete(at~, count~, ..) => (at, count)
   }
-  guard count >= 1 && at >= 0 && at < MAX_ROWS && count <= MAX_ROWS else {
-    return Err(OutOfBounds("行の編集 at=\{at} count=\{count}"))
+  let max = self.limit()
+  let what = match self.axis() {
+    Rows => "行"
+    Cols => "列"
   }
-  if self is Delete(..) && at + count > MAX_ROWS {
-    return Err(OutOfBounds("行の削除 at=\{at} count=\{count}"))
+  guard count >= 1 && at >= 0 && at < max && count <= max else {
+    return Err(OutOfBounds("\{what}の編集 at=\{at} count=\{count}"))
+  }
+  if self is Delete(..) && at + count > max {
+    return Err(OutOfBounds("\{what}の削除 at=\{at} count=\{count}"))
   }
   Ok(())
 }
 
 ///|
-/// 行が移る先。消える行と、挿入でシートの端の外へ出る行は None。
+/// 軸の座標（行の編集なら行、列なら列）が移る先。消える所と、挿入でシートの端の外へ出る所は None。
 pub fn LineEdit::index(self : LineEdit, row : Int32) -> Int32? {
   match self {
     Insert(at~, count~, ..) =>
       if row < at {
         Some(row)
-      } else if row + count < MAX_ROWS {
+      } else if row + count < self.limit() {
         Some(row + count)
       } else {
         None
@@ -146,14 +188,14 @@ pub fn LineEdit::index(self : LineEdit, row : Int32) -> Int32? {
 }
 
 ///|
-/// 行の範囲（first から last、両端を含む）が移る先。全部が消えるか、全部がシートの端の外へ出れば None。
+/// 軸の座標の範囲（first から last、両端を含む）が移る先。全部が消えるか、全部がシートの端の外へ出れば None。
 /// 挿入で終わりが端を越える範囲は、端で止める（`A1:A1048576` は、上に入れてもそのまま）。
 pub fn LineEdit::span(
   self : LineEdit,
   first : Int32,
   last : Int32,
 ) -> (Int32, Int32)? {
-  let max = MAX_ROWS - 1
+  let max = self.limit() - 1
   let clamp = (n : Int32) => if n > max { max } else { n }
   match self {
     Insert(at~, count~, ..) =>
@@ -209,11 +251,32 @@ pub fn LineEdit::index_before(self : LineEdit, row : Int32) -> Int32? {
 }
 
 ///|
-/// 編集の並びを順に当てた後に、行が移る先。途中で消えれば None。
-pub fn index_after(edits : ArrayView[LineEdit], row : Int32) -> Int32? {
-  let mut r = row
+/// 編集の並びを順に当てた後に、axis の座標（行か列）が移る先。ほかの軸の編集は飛ばす（行と列の動きは互いに依らない）。
+/// 途中で消えれば None。
+pub fn index_after(
+  edits : ArrayView[LineEdit],
+  axis : Axis,
+  i : Int32,
+) -> Int32? {
+  let mut r = i
   for e in edits {
+    if e.axis() != axis {
+      continue
+    }
     match e.index(r) {
+      Some(x) => r = x
+      None => return None
+    }
+  }
+  Some(r)
+}
+
+///|
+/// 編集の並びを順に当てた後に、セルが移る先。途中で消えれば None。
+pub fn cell_after(edits : ArrayView[LineEdit], c : CellRef) -> CellRef? {
+  let mut r = c
+  for e in edits {
+    match e.cell(r) {
       Some(x) => r = x
       None => return None
     }
@@ -235,13 +298,13 @@ pub fn range_after(edits : ArrayView[LineEdit], range : Range) -> Range? {
 }
 
 ///|
-/// 範囲が移る先。列は変えない。
+/// 範囲が移る先。軸に沿ってだけ動かす（行の編集なら列は変えない）。
 pub fn LineEdit::range(self : LineEdit, r : Range) -> Range? {
   self
-  .span(r.start.row, r.end.row)
+  .span(self.pos(r.start), self.pos(r.end))
   .map(s => {
-    start: { row: s.0, col: r.start.col, },
-    end: { row: s.1, col: r.end.col, },
+    start: self.with_pos(r.start, s.0),
+    end: self.with_pos(r.end, s.1),
   })
 }
 
@@ -256,11 +319,12 @@ fn LineEdit::ranges(self : LineEdit, rs : Array[Range]) -> Array[Range] {
 /// 挿入は範囲の中（始まりの下から終わりまで）に入れるとき、削除は範囲の一部だけを消すとき。
 pub fn LineEdit::splits(self : LineEdit, r : Range) -> Bool {
   match self {
-    Insert(at~, ..) => r.start.row < at && at <= r.end.row
+    Insert(at~, ..) => self.pos(r.start) < at && at <= self.pos(r.end)
     Delete(at~, count~, ..) => {
       let gone_last = at + count - 1
-      let overlaps = r.start.row <= gone_last && r.end.row >= at
-      let whole = r.start.row >= at && r.end.row <= gone_last
+      let (first, last) = (self.pos(r.start), self.pos(r.end))
+      let overlaps = first <= gone_last && last >= at
+      let whole = first >= at && last <= gone_last
       overlaps && !whole
     }
   }
@@ -402,6 +466,8 @@ priv struct SheetPlan {
   moved : Array[CellRef]
   /// 中身が動いたか消えたかもしれない範囲。moves のときだけ
   shifted : Range?
+  /// 動かした後の列の情報。列を動かすシート（moves で列の編集）のときだけ
+  columns : Array[ColumnInfo]?
   merges : Array[Range]
   freeze : Freeze?
   auto_filter : AutoFilter?
@@ -419,7 +485,8 @@ fn Sheet::plan_line_edit(
   rewrite : FormulaRewrite,
 ) -> SheetPlan raise EditRefused {
   let moves = self.name.to_lower() == edited.to_lower()
-  let at_row = (row : Int32) => if moves { edit.index(row) } else { Some(row) }
+  let by_rows = edit.axis() is Rows
+  // 動かした後の行。行の番号から（行の情報、セル）。列の編集では行の番号と行の情報は変わらない
   let rows : Array[(Int32, RowData)] = []
   let formulas : Array[(CellRef, Formula)] = []
   let moved : Array[CellRef] = []
@@ -428,11 +495,13 @@ fn Sheet::plan_line_edit(
     if failure is Some(_) {
       return
     }
-    let to = at_row(row)
+    let row_to = if moves && by_rows { edit.index(row) } else { Some(row) }
+    let cells = RowCells::new()
     for i in 0..<data.cells.length() {
       let col = data.cells.cols[i]
       let cell = data.cells.cells[i]
-      let place = "\{self.name}!\{CellRef::to_a1({ row, col })}"
+      let at : CellRef = { row, col, }
+      let place = "\{self.name}!\{at.to_a1()}"
       // 配列数式の範囲の一部だけを動かすか消す編集は、式のセルが消える行にあっても断る
       if moves &&
         cell.formula is Some({ kind: Array(range), .. }) &&
@@ -440,9 +509,10 @@ fn Sheet::plan_line_edit(
         failure = Some(SplitsArray(place, range))
         return
       }
+      let to = if moves { edit.cell(at) } else { Some(at) }
       match (to, cell.formula) {
-        (None, Some(_)) | (None, None) =>
-          // 消える行のセル。挿入で端の外へ出るのは、値か式があれば断る
+        (None, _) =>
+          // 消えるセル。挿入で端の外へ出るのは、値か式があれば断る
           if edit is Insert(..) &&
             (cell.formula is Some(_) || cell.value != Empty) {
             failure = Some(
@@ -450,7 +520,7 @@ fn Sheet::plan_line_edit(
             )
             return
           }
-        (Some(r), Some(f)) => {
+        (Some(t), Some(f)) => {
           let new_kind = match f.kind {
             Normal => Normal
             Array(range) =>
@@ -464,7 +534,7 @@ fn Sheet::plan_line_edit(
             Some(text) => {
               let nf = { text, kind: new_kind, }
               if nf != f {
-                formulas.push(({ row: r, col, }, nf))
+                formulas.push((t, nf))
               }
             }
             None => {
@@ -472,41 +542,76 @@ fn Sheet::plan_line_edit(
               return
             }
           }
-          if r != row {
-            moved.push({ row: r, col, })
+          if t != at {
+            moved.push(t)
           }
         }
         (Some(_), None) => ()
       }
+      // 行の編集では行のセルを丸ごと動かすので、列の編集のときだけ並べ直す
+      if moves && !by_rows && to is Some(t) {
+        cells.set(t.col, cell)
+      }
     }
-    if moves && to is Some(r) {
-      rows.push((r, data))
+    if moves && row_to is Some(r) {
+      rows.push((r, if by_rows { data } else { { info: data.info, cells, } }))
     }
   })
   if failure is Some(e) {
     raise EditRefused(e)
   }
+  // 挿入した行か列に、手前（at が 0 なら、動いた後の次）の書式を写す。値と式は写さない
+  let columns = if moves && !by_rows {
+    Some(edit_columns(self.columns, edit))
+  } else {
+    None
+  }
   if moves && edit is Insert(at~, count~, ..) {
-    // 挿入した行に、上の行（at が 0 なら、動いた後の下の行）の書式を写す
     let from = if at > 0 { Some(at - 1) } else { edit.index(0) }
-    let source = from.bind(r => {
-      rows.search_by(p => p.0 == r).map(i => rows[i].1)
-    })
-    if source is Some(src) {
-      let styled = src.cells.iter().filter(p => p.1.style != 0).collect()
-      if src.info is Some(_) || !styled.is_empty() {
-        for k in 0..<count {
-          let row = at + k
-          guard row < MAX_ROWS else { break }
-          let cells = RowCells::new()
-          for p in styled {
-            cells.set(p.0, { value: Empty, formula: None, style: p.1.style, })
+    match (from, by_rows) {
+      (None, _) => ()
+      (Some(src_row), true) => {
+        let source = rows.search_by(p => p.0 == src_row).map(i => rows[i].1)
+        if source is Some(src) {
+          let styled = src.cells.iter().filter(p => p.1.style != 0).collect()
+          if src.info is Some(_) || !styled.is_empty() {
+            for k in 0..<count {
+              let row = at + k
+              guard row < MAX_ROWS else { break }
+              let cells = RowCells::new()
+              for p in styled {
+                cells.set(p.0, {
+                  value: Empty,
+                  formula: None,
+                  style: p.1.style,
+                })
+              }
+              // 隠すとグループの畳みの印は写さない（見出しの行の印で、入れた行には付かない）
+              let info = src.info.map(i => {
+                ..i,
+                hidden: false,
+                collapsed: false,
+              })
+              rows.push((row, { info, cells, }))
+            }
           }
-          // 隠すとグループの畳みの印は写さない（見出しの行の印で、入れた行には付かない）
-          let info = src.info.map(i => { ..i, hidden: false, collapsed: false, })
-          rows.push((row, { info, cells, }))
         }
+        rows.sort_by_key(p => p.0)
       }
+      (Some(src_col), false) =>
+        for p in rows {
+          if p.1.cells.get(src_col) is Some(c) && c.style != 0 {
+            for k in 0..<count {
+              let col = at + k
+              guard col < MAX_COLS else { break }
+              p.1.cells.set(col, {
+                value: Empty,
+                formula: None,
+                style: c.style,
+              })
+            }
+          }
+        }
     }
   }
   // 条件付き書式と入力規則の式は、範囲の左上に書いたものとして読む
@@ -528,13 +633,13 @@ fn Sheet::plan_line_edit(
     }
     // 新しい左上のセルが、編集の前にいた場所。そこから見た式に直してからずらす
     let new_origin = top_left(ranges)
-    let before = edit.index_before(new_origin.row).unwrap_or(new_origin.row)
+    let before = edit.cell_before(new_origin).unwrap_or(new_origin)
     rewrite_with(
       rewrite,
       text,
       self.name,
-      before - origin.row,
-      new_origin.col - origin.col,
+      before.row - origin.row,
+      before.col - origin.col,
       "\{self.name} の\{what}",
     )
   }
@@ -591,16 +696,27 @@ fn Sheet::plan_line_edit(
     self.merges.copy()
   }
   let freeze = match (self.freeze, moves) {
-    (Some(fz), true) if fz.rows > 0 => {
-      // 固定した行の数は、固定した行の中に入れるか消すと増えるか減る
-      let rows = match edit.span(0, fz.rows - 1) {
-        Some((_, last)) => last + 1
-        None => 0
+    (Some(fz), true) => {
+      // 固定した行か列の数は、固定した所の中に入れるか消すと増えるか減る
+      let frozen = (n : Int32) => {
+        if n > 0 {
+          match edit.span(0, n - 1) {
+            Some((_, last)) => last + 1
+            None => 0
+          }
+        } else {
+          0
+        }
       }
-      if rows == 0 && fz.cols == 0 {
+      let fz = if by_rows {
+        { ..fz, rows: frozen(fz.rows), }
+      } else {
+        { ..fz, cols: frozen(fz.cols), }
+      }
+      if fz.rows == 0 && fz.cols == 0 {
         None
       } else {
-        Some({ ..fz, rows, })
+        Some(fz)
       }
     }
     (f, _) => f
@@ -619,12 +735,69 @@ fn Sheet::plan_line_edit(
     } else {
       None
     },
+    columns,
     merges,
     freeze,
     auto_filter,
     conditional_formats: cfs,
     validations: dvs,
   }
+}
+
+///|
+/// 列の情報に列の編集を当てる（column_spans の決まりで）。
+fn edit_columns(
+  columns : Array[ColumnInfo],
+  edit : LineEdit,
+) -> Array[ColumnInfo] {
+  column_spans(columns.map(c => (c.min, c.max)), edit).map(s => {
+    let c = columns[s.source]
+    if s.copied {
+      { ..c, min: s.min, max: s.max, hidden: false, collapsed: false, }
+    } else {
+      { ..c, min: s.min, max: s.max, }
+    }
+  })
+}
+
+///|
+/// 列の情報の 1 つの範囲が、列の編集の後にどうなるか。source は元の並びの位置。
+/// copied は、挿入した列に写した情報（元の source の情報から、隠すとグループの畳みの印を外して使う）。
+#derive(Eq, Debug)
+pub(all) struct ColumnSpan {
+  source : Int32
+  min : Int32
+  max : Int32
+  copied : Bool
+}
+
+///|
+/// 列の情報の範囲の並び（min と max、両端を含む、0 から数える）に列の編集を当てる。min の順に返す。
+/// 範囲は伸び縮みし、全部消えたものは落とす。挿入した列には、手前の列（at が 0 なら、動いた後の次の列）の
+/// 情報を写す（Excel の挿入の既定）。手前の列の範囲が伸びて足した列を覆うときは写さない。
+/// モデル（Sheet）と xlsx の `<cols>` の書き戻しが、同じ決まりで動かすためにここに置く。
+pub fn column_spans(
+  spans : Array[(Int32, Int32)],
+  edit : LineEdit,
+) -> Array[ColumnSpan] {
+  let out : Array[ColumnSpan] = []
+  for i, c in spans {
+    if edit.span(c.0, c.1) is Some((min, max)) {
+      out.push({ source: i, min, max, copied: false, })
+    }
+  }
+  if edit is Insert(at~, count~, ..) {
+    // spans は編集の前の番地。手前の列は at - 1、at が 0 なら元の列 0（動いた後の次の列）
+    let col = if at > 0 { at - 1 } else { 0 }
+    let source = spans.search_by(c => c.0 <= col && col <= c.1)
+    let last = @cmp.minimum(at + count, MAX_COLS) - 1
+    let covered = out.iter().any(c => c.min <= at && last <= c.max)
+    if source is Some(i) && !covered && at <= last {
+      out.push({ source: i, min: at, max: last, copied: true, })
+    }
+  }
+  out.sort_by_key(c => c.min)
+  out
 }
 
 ///|
@@ -684,6 +857,10 @@ fn Sheet::commit_line_edit(
   }
   if plan.shifted is Some(r) {
     report.shifted.push((self.name, r))
+  }
+  if plan.columns is Some(cs) {
+    self.columns.clear()
+    self.columns.append(cs)
   }
   self.merges.clear()
   self.merges.append(plan.merges)

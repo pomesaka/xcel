@@ -60,6 +60,43 @@ test "line_edit_rewrite は編集したシートを指す参照をずらし、�
 }
 
 ///|
+test "列の編集は参照を列でずらし、列全体の参照を動かし、行全体の参照は変えない" {
+  let ins : @core.LineEdit = Insert(axis=Cols, at=2, count=1)
+  let del : @core.LineEdit = Delete(axis=Cols, at=2, count=1)
+  let left : @core.LineEdit = Insert(axis=Cols, at=0, count=1)
+  // (編集, 式, 式のあるシート, 結果)
+  let cases : Array[(@core.LineEdit, String, String, String)] = [
+    (ins, "C5", "S", "D5"),
+    (ins, "$C$5", "S", "$D$5"),
+    (ins, "B5", "S", "B5"),
+    (ins, "A1:C1", "S", "A1:D1"),
+    (ins, "C1:A1", "S", "D1:A1"),
+    (ins, "C:E", "S", "D:F"),
+    (ins, "$C:$C", "S", "$D:$D"),
+    (ins, "A:B", "S", "A:B"),
+    (ins, "3:5", "S", "3:5"),
+    (ins, "C5", "T", "C5"),
+    (ins, "S!C5", "T", "S!D5"),
+    (del, "C5", "S", "#REF!"),
+    (del, "D5", "S", "C5"),
+    (del, "B1:D1", "S", "B1:C1"),
+    (del, "C:C", "S", "#REF!"),
+    (del, "B:D", "S", "B:C"),
+    (del, "SUM(C1,1)", "S", "SUM(#REF!,1)"),
+    (left, "XFD1", "S", "#REF!"),
+    (left, "A1:XFD1", "S", "B1:XFD1"),
+    (left, "sum( a1 ,  b2 )", "T", "sum( a1 ,  b2 )"),
+  ]
+  for c in cases {
+    let f = @formula.line_edit_rewrite("S", c.0)
+    assert_eq(f(c.1, c.2, 0, 0), Some(c.3), msg="\{c.1} on \{c.2}")
+  }
+  // 条件付き書式: 左上が 1 列右へ動いたものとして読み直してから、ずらす
+  let f = @formula.line_edit_rewrite("S", Delete(axis=Cols, at=2, count=1))
+  assert_eq(f("A2", "S", 0, 1), Some("B2"))
+}
+
+///|
 test "depends_on_position は ROW() と COLUMN()、揮発性の関数を見分ける" {
   let cases : Array[(String, Bool)] = [
     ("ROW()", true),

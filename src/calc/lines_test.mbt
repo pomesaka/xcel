@@ -179,3 +179,35 @@ test "edit_lines が断るときは、値も式も記録も変えない" {
     assert_eq(book.line_edits(), [])
   }
 }
+
+///|
+test "列の edit_lines は綴りの変わった式、動いた COLUMN()、動いたか消えたセルを読む式とその下流を計算し直し、ほかは残す" {
+  let book = book_of([
+    ("A1", V(n(1.0))),
+    ("B1", V(n(2.0))),
+    ("C1", V(n(3.0))),
+    ("D1", V(n(4.0))),
+    ("E1", V(n(5.0))),
+    ("A2", F("SUM(A1:E1)", n(999.0))),
+    ("A3", F("A2+1", n(999.0))),
+    ("D3", F("COLUMN()", n(999.0))),
+    ("A4", F("$A$1*2", n(777.0))),
+    ("A5", F("OFFSET($A$1,0,3)", n(999.0))),
+    ("Sheet2!A1", F("SUM(Sheet1!1:1)", n(999.0))),
+    ("Sheet2!B1", F("Sheet1!A1+0", n(555.0))),
+  ])
+  let calc = @calc.Calc::new(book, today=0)
+  calc.edit_lines("Sheet1", Delete(axis=Cols, at=1, count=1)).unwrap() |> ignore
+  let cases : Array[(String, @core.Value)] = [
+    ("A2", n(13.0)),
+    ("A3", n(14.0)),
+    ("C3", n(3.0)),
+    ("A4", n(777.0)),
+    ("A5", n(5.0)),
+    ("Sheet2!A1", n(13.0)),
+    ("Sheet2!B1", n(555.0)),
+  ]
+  for c in cases {
+    assert_eq(value(book, c.0), c.1, msg=c.0)
+  }
+}

@@ -18,9 +18,13 @@ pub fn add_months(Int32, Int32) -> Int32?
 
 pub fn builtin_numfmt(Int32, locale? : Locale) -> String?
 
+pub fn cell_after(ArrayView[LineEdit], CellRef) -> CellRef?
+
 pub fn cf_bars(Sheet, StyleTable, Range, CfEvaluator, ColorContext, (Int32) -> String?) -> CfReport
 
 pub fn col_to_letters(Int32) -> String
+
+pub fn column_spans(Array[(Int32, Int32)], LineEdit) -> Array[ColumnSpan]
 
 pub fn date_to_serial(Int32, Int32, Int32) -> Int32?
 
@@ -32,7 +36,7 @@ pub fn fold_bands(Array[CfBar], Map[Int32, Int32]) -> (Array[CfBar], Array[CfBan
 
 pub fn general_number(Double) -> String
 
-pub fn index_after(ArrayView[LineEdit], Int32) -> Int32?
+pub fn index_after(ArrayView[LineEdit], Axis, Int32) -> Int32?
 
 pub fn is_leap_year(Int32) -> Bool
 
@@ -209,6 +213,14 @@ pub(all) struct ColumnInfo {
 }
 
 #derive(Eq, @debug.Debug)
+pub(all) struct ColumnSpan {
+  source : Int32
+  min : Int32
+  max : Int32
+  copied : Bool
+}
+
+#derive(Eq, @debug.Debug)
 pub(all) enum Comparison {
   Between(String, String)
   NotBetween(String, String)
@@ -362,10 +374,14 @@ pub(all) enum LineEdit {
   Insert(axis~ : Axis, at~ : Int32, count~ : Int32)
   Delete(axis~ : Axis, at~ : Int32, count~ : Int32)
 }
+pub fn LineEdit::axis(Self) -> Axis
 pub fn LineEdit::below(Self) -> Range
+pub fn LineEdit::cell(Self, CellRef) -> CellRef?
+pub fn LineEdit::cell_before(Self, CellRef) -> CellRef?
 pub fn LineEdit::check(Self) -> Result[Unit, ModelError]
 pub fn LineEdit::index(Self, Int32) -> Int32?
 pub fn LineEdit::index_before(Self, Int32) -> Int32?
+pub fn LineEdit::pos(Self, CellRef) -> Int32
 pub fn LineEdit::range(Self, Range) -> Range?
 pub fn LineEdit::range_before(Self, Range) -> (Range, Bool)
 pub fn LineEdit::span(Self, Int32, Int32) -> (Int32, Int32)?

@@ -131,6 +131,12 @@ let commands : Array[(String, String, String)] = [
     "delete-rows", "xcel delete-rows <book> [--sheet S] <行> [<行の数>]", "動いている xcel-serve を通して、<行> から行を消す。消えたセルを指す参照は #REF! になる",
   ),
   (
+    "insert-cols", "xcel insert-cols <book> [--sheet S] <列> [<列の数>]", "動いている xcel-serve を通して、<列>（C のような列の文字）の前に列を足す。式の参照、結合、条件付き書式などもずらす",
+  ),
+  (
+    "delete-cols", "xcel delete-cols <book> [--sheet S] <列> [<列の数>]", "動いている xcel-serve を通して、<列> から列を消す。消えたセルを指す参照は #REF! になる",
+  ),
+  (
     "changes", "xcel changes <book> [--clear]", "人が画面で変えたセルの一覧。--clear で返してから記録を消す",
   ),
   (
@@ -163,7 +169,7 @@ fn usage_of(name : String) -> String {
 }
 
 ///|
-let usage : String = "usage: xcel <sheets|read|table|cf|validations|diff|dump|resave|set|insert-rows|delete-rows|changes|save|comments|reply|resolve|channels|channel> …  (xcel --help)"
+let usage : String = "usage: xcel <sheets|read|table|cf|validations|diff|dump|resave|set|insert-rows|delete-rows|insert-cols|delete-cols|changes|save|comments|reply|resolve|channels|channel> …  (xcel --help)"
 
 ///|
 /// --help の文。
@@ -370,6 +376,15 @@ fn parse_range(s : String?) -> @core.Range? raise UsageError {
         None => raise UsageError("bad --range \{s}")
       }
   }
+}
+
+///|
+/// 列の文字（`C`、`AB`。小文字も読む）を、0 からの列の番号にする。
+fn parse_col(s : StringView) -> Int32 raise UsageError {
+  guard @core.letters_to_col(s.to_string().to_upper()) is Some(col) else {
+    raise UsageError("bad column \{s}")
+  }
+  col
 }
 
 ///|

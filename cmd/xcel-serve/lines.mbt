@@ -1,5 +1,5 @@
 ///|
-/// 読んだ版（base）の後に行の挿入か削除があったら、断る理由。base が無ければ確かめない。
+/// 読んだ版（base）の後に行か列の挿入か削除があったら、断る理由。base が無ければ確かめない。
 /// 409 にするのは、書き手が読み直せば通るため（版が新しすぎる 400 とは違う）。
 /// WHY ブック全体の版で比べる: ほかのシートの式も、行を動かしたシートを指せば綴りが変わる。
 /// WHY NOT シートごと: 式を書く書き込みは、書くシートと別のシートの番地を読んだ上で書くので、シートで分けても守れない
@@ -8,14 +8,14 @@ fn stale_base(edits : Edits, base : Int32?) -> Refused? {
     Some(b) if b < edits.rows_version =>
       Some({
         status: 409,
-        message: "base（\{b}）の後に行の挿入か削除があり（版 \{edits.rows_version}）、番地がずれている。読み直してから書く",
+        message: "base（\{b}）の後に行か列の挿入か削除があり（版 \{edits.rows_version}）、番地がずれている。読み直してから書く",
       })
     _ => None
   }
 }
 
 ///|
-/// 人の変更の記録の番地を、シートの行の編集に合わせてずらす。消えた行のセルの記録は捨てる。
+/// 人の変更の記録の番地を、シートの行か列の編集に合わせてずらす。消えたセルの記録は捨てる。
 fn shift_pending(
   pending : Map[@calc.CellKey, @view.Entry],
   sheet : String,
@@ -27,8 +27,8 @@ fn shift_pending(
       moved.push((key, before))
       continue
     }
-    match edit.index(key.at.row) {
-      Some(row) => moved.push(({ ..key, at: { ..key.at, row, }, }, before))
+    match edit.cell(key.at) {
+      Some(at) => moved.push(({ ..key, at, }, before))
       None => ()
     }
   }
@@ -39,7 +39,8 @@ fn shift_pending(
 }
 
 ///|
-/// POST /api/rows/insert と /api/rows/delete。make は口で決まる編集の作り方（行と数から LineEdit）。
+/// POST /api/rows/insert、/api/rows/delete、/api/cols/insert、/api/cols/delete。
+/// make は口で決まる編集の作り方（行か列と数から LineEdit）。
 /// 返すのは（状態の番号, 返事, 流すか）。返事は event: rows の data と同じで、
 /// `{"version", "sheet", "edit": line_edit_json, "changed": 値の変わったセルの数, "comments_removed": [id]}`。
 /// 断るとき（4xx）は何も変えない。
@@ -64,7 +65,7 @@ fn handle_rows(
 }
 
 ///|
-/// 行の編集を当てる。保存で書き戻せない編集は、モデルに当てる前に断る（当てると戻せないため）。
+/// 行か列の編集を当てる。保存で書き戻せない編集は、モデルに当てる前に断る（当てると戻せないため）。
 fn apply_rows(
   state : State,
   edits : Edits,
@@ -89,7 +90,7 @@ fn apply_rows(
       e =>
         return Err({
           status: 409,
-          message: "保存で書き戻せない行の編集なので断る: \{e}",
+          message: "保存で書き戻せない行か列の編集なので断る: \{e}",
         })
     }
   }
@@ -113,7 +114,7 @@ fn apply_rows(
     // シートは上で確かめ、編集の範囲は parse_rows_body が確かめた
     Err(NoSheet(s) | Model(NoSheet(s))) =>
       return Err({ status: 404, message: "シートが無い: " + s, })
-    // 行の編集はこれらの誤りを出さない。出たらサーバーの誤り
+    // 行と列の編集はこれらの誤りを出さない。出たらサーバーの誤り
     Err(
       PartOfArray(_)
       | Model(
@@ -127,7 +128,7 @@ fn apply_rows(
     ) as e =>
       return Err({
         status: 500,
-        message: "行の編集が想定しない誤りで断られた: \{@debug.to_string(e)}",
+        message: "行か列の編集が想定しない誤りで断られた: \{@debug.to_string(e)}",
       })
   }
   if !report.stale.is_empty() {

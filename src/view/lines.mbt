@@ -46,7 +46,7 @@ pub fn parse_line_edit(j : Json) -> Result[@core.LineEdit, String] {
     Ok(_) => Ok(edit)
     Err(_) =>
       Err(
-        "行の範囲が外れている（at は 0 から、count は 1 以上で、シートの行の数まで）",
+        "範囲が外れている（at は 0 から、count は 1 以上で、シートの行か列の数まで）",
       )
   }
 }
@@ -64,8 +64,8 @@ fn int_field(o : Map[String, Json], key : String) -> Int32? {
 }
 
 ///|
-/// POST /api/rows/insert と /api/rows/delete の本文。
-/// `{"sheet": シートの名前, "at": 0 から数えた行, "count": 行の数, "base"?: 読んだ版}`。挿入か削除かは口で決まる。
+/// POST /api/rows/insert、/api/rows/delete、/api/cols/insert、/api/cols/delete の本文。
+/// `{"sheet": シートの名前, "at": 0 から数えた行か列, "count": 数, "base"?: 読んだ版}`。行か列か、挿入か削除かは口で決まる。
 pub(all) struct RowsBody {
   sheet : String
   edit : @core.LineEdit
@@ -73,7 +73,7 @@ pub(all) struct RowsBody {
 }
 
 ///|
-/// make は、口で決まる編集の作り方（0 から数えた行と数から LineEdit）。
+/// make は、口で決まる編集の作り方（0 から数えた行か列と数から LineEdit）。
 pub fn parse_rows_body(
   j : Json,
   make : (Int32, Int32) -> @core.LineEdit,
@@ -94,7 +94,7 @@ pub fn parse_rows_body(
   let edit = make(at, count)
   guard edit.check() is Ok(_) else {
     return Err(
-      "行の範囲が外れている（at は 0 から、count は 1 以上で、シートの行の数まで）",
+      "範囲が外れている（at は 0 から、count は 1 以上で、シートの行か列の数まで）",
     )
   }
   let base = match o.get("base") {
@@ -107,4 +107,32 @@ pub fn parse_rows_body(
       }
   }
   Ok({ sheet, edit, base, })
+}
+
+///|
+/// 行か列の編集を受ける口の path（`/api/rows/insert` など）。CLI が送る先と、サーバーが受ける口を
+/// line_edit_route と対にして 1 か所で決める。
+pub fn line_edit_path(edit : @core.LineEdit) -> String {
+  let axis = match edit.axis() {
+    Rows => "rows"
+    Cols => "cols"
+  }
+  let kind = match edit {
+    Insert(..) => "insert"
+    Delete(..) => "delete"
+  }
+  "/api/\{axis}/\{kind}"
+}
+
+///|
+/// 口の path から、編集の作り方（0 から数えた位置と数から LineEdit）。行か列の編集の口でなければ None。
+/// line_edit_path の逆。
+pub fn line_edit_route(path : String) -> ((Int32, Int32) -> @core.LineEdit)? {
+  let make : Array[(Int32, Int32) -> @core.LineEdit] = [
+    (at, count) => Insert(axis=Rows, at~, count~),
+    (at, count) => Delete(axis=Rows, at~, count~),
+    (at, count) => Insert(axis=Cols, at~, count~),
+    (at, count) => Delete(axis=Cols, at~, count~),
+  ]
+  make.iter().find_first(m => line_edit_path(m(0, 1)) == path)
 }
