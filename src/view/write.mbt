@@ -1,6 +1,6 @@
 ///|
 /// POST /api/set の本文の形。画面、CLI、サーバー（とそのテスト）が、ここの関数で作って読む。
-/// 本文の JSON: {"sheet": 名前, "cells": [{"at": "B3", Entry の JSON の欄, "expect"?: Entry, "num_fmt"?: 番号, "style"?: 番号, "style_expect"?: 番号}], "client"?: 文字, "base"?: 版}
+/// 本文の JSON: {"sheet": 名前, "cells": [{"at": "B3", Entry の JSON の欄, "expect"?: Entry, "num_fmt"?: 番号, "style"?: 番号, "style_expect"?: 番号, "style_set"?: 番号}], "client"?: 文字, "base"?: 版}
 
 ///|
 /// 1 つのセルへの書き込み。expect があれば、今の中身が expect のときだけ書く（元に戻すが、ほかで変わったセルを上書きしないため）。
@@ -22,6 +22,8 @@ pub(all) enum StyleWrite {
   /// 書式の番号 to（cellXfs の位置。JSON の "style"）へ戻す。元に戻すが、書き込みで変えた書式を戻すのに使う。
   /// 今の書式が expect（書き込みの後の番号。JSON の "style_expect"）でなければ、ほかで書式が替わったので戻さない
   Restore(to~ : Int32, expect~ : Int32)
+  /// 書式の番号（JSON の "style_set"）を、今の書式に関わらず当てる。同じブックの中の貼り付けが、元のセルの書式を写すのに使う
+  Set(Int32)
 }
 
 ///|
@@ -53,6 +55,7 @@ pub fn SetBody::to_json(self : SetBody) -> Json {
         o["style"] = Json::number(to.to_double())
         o["style_expect"] = Json::number(expect.to_double())
       }
+      Some(Set(n)) => o["style_set"] = Json::number(n.to_double())
       None => ()
     }
     Json::object(o)
@@ -81,6 +84,11 @@ pub fn parse_set_body(j : Json) -> Result[SetBody, String] {
   guard o.get("cells") is Some(Array(list)) && !list.is_empty() else {
     return Err("cells に書くセルを 1 つ以上並べる")
   }
+  guard list.length() <= cell_write_limit else {
+    return Err(
+      "cells は 1 回に \{cell_write_limit} セルまで（\{list.length()} セルある）",
+    )
+  }
   let cells : Array[CellWrite] = []
   for item in list {
     guard item is Object(c) else {
@@ -99,7 +107,8 @@ pub fn parse_set_body(j : Json) -> Result[SetBody, String] {
         k != "expect" &&
         k != "num_fmt" &&
         k != "style" &&
-        k != "style_expect" {
+        k != "style_expect" &&
+        k != "style_set" {
         body[k] = v
       }
     }
@@ -123,9 +132,18 @@ pub fn parse_set_body(j : Json) -> Result[SetBody, String] {
         Some(_) => Err(a1 + ": " + key + " は 0 以上の整数")
       }
     }
+    let set = match index("style_set") {
+      Ok(s) => s
+      Err(m) => return Err(m)
+    }
     let style = match
       (index("num_fmt"), index("style"), index("style_expect")) {
       (Err(m), _, _) | (_, Err(m), _) | (_, _, Err(m)) => return Err(m)
+      (Ok(None), Ok(None), Ok(None)) if set is Some(n) => Some(Set(n))
+      _ if set is Some(_) =>
+        return Err(
+          a1 + ": style_set は num_fmt、style と一緒に書かない",
+        )
       (Ok(Some(_)), Ok(Some(_)), _) =>
         return Err(a1 + ": num_fmt と style は片方だけ書く")
       (Ok(Some(n)), Ok(None), Ok(None)) => Some(Typed(n))

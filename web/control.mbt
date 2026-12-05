@@ -374,13 +374,14 @@ fn send_set(
   body : Json,
   on_step : (Step) -> Unit,
   on_fail : () -> Unit,
+  note? : String,
 ) -> Unit {
-  send_step(app, SetApi, body, on_step, on_fail)
+  send_step(app, SetApi, body, on_step, on_fail, note?)
 }
 
 ///|
 /// 書き込みか書式の口（api）へ送り、変えた分を 1 歩にして on_step に渡す。失敗したら on_fail を呼ぶ。
-/// 失敗と、ほかで変わって変えなかったセルは帯に出す。
+/// 失敗と、ほかで変わって変えなかったセルは帯に出す。通ったら note も帯に足す。
 /// 送っている間は writing が正で、その間の元に戻すとやり直すは受けない（返事の前に戻すと、1 つ前の 1 歩を戻すため）。
 fn send_step(
   app : App,
@@ -388,6 +389,7 @@ fn send_step(
   body : Json,
   on_step : (Step) -> Unit,
   on_fail : () -> Unit,
+  note? : String,
 ) -> Unit {
   app.writing += 1
   post_json(api.path(), app.token, body.stringify(), fn(status, text) {
@@ -410,13 +412,9 @@ fn send_step(
     if step_of_reply(api, reply) is Some(step) {
       on_step(step)
     }
-    let skipped = skipped_cells(reply)
-    app.edit_error = if skipped.is_empty() {
-      ""
-    } else {
-      "ほかで変わったので、変えなかったセル: " +
-      skipped.join("、")
-    }
+    app.edit_error = [skipped_text(reply), note.unwrap_or("")]
+      .filter(t => t != "")
+      .join("。")
     show_errors(app)
     load_input(app)
   })
@@ -468,6 +466,9 @@ fn on_key(
   from_bar : Bool,
 ) -> Bool {
   guard app.sheet is Some(sv) else { return false }
+  if key == "Escape" && !from_bar && cancel_clip(app) {
+    return true
+  }
   let action = key_action(key, shift, cmd, app.editing)
   // 編集していない数式バーのキーはブラウザに任せる（Tab で格子へ出る。セルは動かさない）。
   // ⌘B だけは、どこからでも書式を当てる
