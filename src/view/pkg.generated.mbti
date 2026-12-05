@@ -3,6 +3,7 @@ package "pomesaka/xcel/src/view"
 
 import {
   "moonbitlang/core/debug",
+  "moonbitlang/core/json",
   "pomesaka/xcel/src/core",
 }
 
@@ -24,6 +25,8 @@ pub fn formula_text(@core.Formula) -> String
 pub fn iso_date(Double) -> String?
 
 pub fn leading_spaces(String) -> Int32
+
+pub fn sheet_grid(@core.Workbook, @core.Sheet, @core.ColorContext) -> @json.Json
 
 pub fn table(@core.Workbook, @core.Sheet, header_row? : Int32?, range? : @core.Range?) -> Result[Table, ViewError]
 
