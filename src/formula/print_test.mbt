@@ -18,6 +18,13 @@ test "読んだ式を元の綴りに戻す" {
     ("_xlfn.TEXTJOIN(\",\",TRUE,A1:A3)", "_xlfn.TEXTJOIN(\",\",TRUE,A1:A3)"),
     ("TEXTJOIN(\",\",TRUE,A1)", "_xlfn.TEXTJOIN(\",\",TRUE,A1)"),
     ("_xlfn.FUTUREFN(1)", "_xlfn.FUTUREFN(1)"),
+    // 新しい関数の接頭辞。シートの式だけの関数は _xlws. も付く
+    ("SEQUENCE(2)", "_xlfn.SEQUENCE(2)"),
+    ("sort(A1:A3)", "_xlfn._xlws.SORT(A1:A3)"),
+    ("_xlfn._xlws.FILTER(A1:A3,A1:A3>0)", "_xlfn._xlws.FILTER(A1:A3,A1:A3>0)"),
+    (
+      "_xlfn.UNIQUE(A1:A3)+_xlfn.SINGLE(A1)", "_xlfn.UNIQUE(A1:A3)+_xlfn.SINGLE(A1)",
+    ),
     ("1.5E-07", "1.5E-07"),
     ("1E+20", "100000000000000000000"),
     ("0.1", "0.1"),
@@ -90,5 +97,24 @@ test "読んで書いて読むと同じ式になる" {
   for src in cases {
     let e = @formula.parse(src)
     assert_eq(@formula.parse(e.to_formula()), e, msg=src)
+  }
+}
+
+///|
+test "LET が束縛した名前には _xlpm. を付けて書き、ほかの名前はそのまま" {
+  let cases = [
+    ("LET(x,1,x+1)", "_xlfn.LET(_xlpm.x,1,_xlpm.x+1)"),
+    ("_xlfn.LET(_xlpm.x,1,_xlpm.x+1)", "_xlfn.LET(_xlpm.x,1,_xlpm.x+1)"),
+    ("LET(X,1,x+Rate)", "_xlfn.LET(_xlpm.X,1,_xlpm.x+Rate)"),
+    // 値の式からは、その組の名前は見えない
+    ("LET(x,x,x)", "_xlfn.LET(_xlpm.x,x,_xlpm.x)"),
+    (
+      "LET(x,1,y,x*2,LET(z,y,x+z))", "_xlfn.LET(_xlpm.x,1,_xlpm.y,_xlpm.x*2,_xlfn.LET(_xlpm.z,_xlpm.y,_xlpm.x+_xlpm.z))",
+    ),
+    // LET の外の同じ綴りは束縛されていない
+    ("LET(x,1,x)+x", "_xlfn.LET(_xlpm.x,1,_xlpm.x)+x"),
+  ]
+  for c in cases {
+    assert_eq(@formula.parse(c.0).to_formula(), c.1, msg=c.0)
   }
 }

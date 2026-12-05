@@ -15,6 +15,7 @@ let implemented_functions : Array[String] = [
   "MEDIAN", "LARGE", "SMALL", "RANK.EQ", "PRODUCT", "SQRT", "POWER", "CEILING.MATH",
   "FLOOR.MATH", "MROUND", "PROPER", "REPT", "EXACT", "TIME", "HOUR", "MINUTE", "SECOND",
   "DAYS", "ISEVEN", "ISODD", "SEQUENCE", "UNIQUE", "FILTER", "SORT", "SORTBY", "ANCHORARRAY",
+  "LET",
 ]
 
 ///|
@@ -397,6 +398,7 @@ fn dispatch(name : String, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
     }
     "OFFSET" => fn_offset(args, ctx)
     "ANCHORARRAY" => fn_anchorarray(args, ctx)
+    "LET" => fn_let(args, ctx)
     "INDEX" => fn_index(args, ctx)
     "MATCH" => fn_match(args, ctx)
     "VLOOKUP" | "HLOOKUP" => fn_lookup_table(name == "VLOOKUP", args, ctx)
@@ -521,6 +523,8 @@ fn fn_switch(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
 
 ///|
 /// IS の関数。引数を変換せずに型を見る。エラーでも投げない。
+/// FIXME: 配列を要素ごとに見ない（左上の値だけ）。LET の文書の例 2 の `IF(ISBLANK(filteredRange),"-",filteredRange)` が
+/// 空のセルを "-" にしない。
 fn is_fn(
   args : Array[Expr],
   ctx : Ctx,

@@ -18,3 +18,22 @@ test "定義された名前は大文字小文字を区別せず、シートに�
     assert_eq(value(book, at), want, msg=f + " @" + at)
   }
 }
+
+///|
+test "LET の名前は定義された名前の依存にならず、値の式が読むセルを書けば計算し直す" {
+  // x は B1 を読む定義された名前。LET の x はそれを隠すので、B1 を書いても A2 は計算し直さない
+  let book = book_of([("A1", V(n(2.0))), ("B1", V(n(5.0)))], names=[
+    ("x", None, "Sheet1!$B$1"),
+  ])
+  let calc = @calc.Calc::new(book, today=0)
+  set_formula(calc, "A2", "LET(x,A1,y,x*10,y+x)") |> ignore
+  set_formula(calc, "A3", "LET(a,1,a)+x") |> ignore
+  assert_eq(value(book, "A2"), n(22.0))
+  assert_eq(value(book, "A3"), n(6.0))
+  let r = set_value(calc, "A1", n(3.0))
+  assert_eq(value(book, "A2"), n(33.0))
+  assert_eq(r.changed, keys(["A2"]))
+  let r = set_value(calc, "B1", n(7.0))
+  assert_eq(value(book, "A3"), n(8.0))
+  assert_eq(r.changed, keys(["A3"]))
+}
