@@ -429,18 +429,14 @@ fn grid_rows(
 }
 
 ///|
-/// シートを見出し付きの表として読む。header（0 から数える）を省くと、範囲の中で最初に
-/// 値のあるセルがある行を 1 段の見出しにする。range を省くと、シートのセルを含む最小の範囲。
-/// key（見出しの全体か、一意な最下段の見出し）を渡すと、キーの欄が 2 行続けて空になった所で表を終える。
-/// すべて空の行は返さない。縦に結合したセルは、左上のセルだけが値を持つ。
-/// 値として数えないセル（value_cell）は入れない。
-pub fn table(
+/// 1 つのブックの表の見出しと行。key を渡せば、その欄の位置も返す。table と text_table が通し、断る場合をそろえる。
+fn keyed_grid(
   wb : @core.Workbook,
   sheet : @core.Sheet,
-  header? : HeaderRows,
-  range? : @core.Range,
-  key? : String,
-) -> Result[Table, ViewError] {
+  header : HeaderRows?,
+  range : @core.Range?,
+  key : String?,
+) -> Result[(Grid, Int32?), ViewError] {
   let (header, columns, area) = match grid_columns(wb, sheet, header, range) {
     Ok(c) => c
     Err(e) => return Err(e)
@@ -453,7 +449,26 @@ pub fn table(
         Err(e) => return Err(e)
       }
   }
-  let g = grid_rows(wb, sheet, header, columns, area, key_i)
+  Ok((grid_rows(wb, sheet, header, columns, area, key_i), key_i))
+}
+
+///|
+/// シートを見出し付きの表として読む。header（0 から数える）を省くと、範囲の中で最初に
+/// 値のあるセルがある行を 1 段の見出しにする。range を省くと、シートのセルを含む最小の範囲。
+/// key（見出しの全体か、一意な最下段の見出し）を渡すと、キーの欄が 2 行続けて空になった所で表を終える。
+/// すべて空の行は返さない。縦に結合したセルは、左上のセルだけが値を持つ。
+/// 値として数えないセル（value_cell）は入れない。
+pub fn table(
+  wb : @core.Workbook,
+  sheet : @core.Sheet,
+  header? : HeaderRows,
+  range? : @core.Range,
+  key? : String,
+) -> Result[Table, ViewError] {
+  let (g, key_i) = match keyed_grid(wb, sheet, header, range, key) {
+    Ok(x) => x
+    Err(e) => return Err(e)
+  }
   let rows = g.rows.map(r => {
     let (row_index, cells) = r
     let (values, levels) = field_values(g.columns, cells)
@@ -470,6 +485,56 @@ pub fn table(
     columns: g.columns,
     rows,
     end: g.end,
-    key: key_i.map(i => columns[i].header),
+    key: key_i.map(i => g.columns[i].header),
   })
+}
+
+///|
+/// 見出しの段の綴りが読めない理由。
+#derive(Eq, Debug)
+pub(all) enum HeaderRowsError {
+  /// 1 から数える 10 進の行の番号でない（parse_row_number）。読めなかった綴りを持つ。
+  BadRow(String)
+  /// 始まりの行が終わりの行より後。
+  Reversed
+}
+
+///|
+/// 見出しの段の綴り `N` か `N:M`（Excel と同じく 1 から数える。N <= M）を、0 から数える HeaderRows にする。
+/// CLI の `--header-rows` と、サーバーの `header_rows` が通す。
+pub fn HeaderRows::parse(s : String) -> Result[HeaderRows, HeaderRowsError] {
+  let row = (t : StringView) => {
+    match parse_row_number(t) {
+      Some(n) => Ok(n)
+      None => Err(BadRow(t.to_string()))
+    }
+  }
+  let (a, b) = match s.split_once(":") {
+    Some((a, b)) => (a, b)
+    None => (s[:], s[:])
+  }
+  let first = match row(a) {
+    Ok(n) => n
+    Err(e) => return Err(e)
+  }
+  let last = match row(b) {
+    Ok(n) => n
+    Err(e) => return Err(e)
+  }
+  guard first <= last else { return Err(Reversed) }
+  Ok({ first, last, })
+}
+
+///|
+/// Excel と同じく 1 から数える行の番号を、0 からの番号にする。10 進の数字だけを受け（`+3`、`0x3`、空を断る）、
+/// 1 から Excel の行の上限（MAX_ROWS）まで。CLI の行の引数と、見出しの段（HeaderRows::parse）が通す。
+pub fn parse_row_number(t : StringView) -> Int32? {
+  guard t.length() > 0 &&
+    t.length() <= 9 &&
+    t.iter().all(c => c >= '0' && c <= '9') else {
+    return None
+  }
+  let n = @string.parse_int(t, radix=10) catch { _ => return None }
+  guard n >= 1 && n <= @core.MAX_ROWS else { return None }
+  Some(n - 1)
 }

@@ -626,3 +626,19 @@ fn uncomputed_warnings(d : @view.KeyedDiff) -> Array[Json] {
   check("b", d.uncomputed_keys_after, d.error_keys_after)
   out
 }
+
+///|
+/// `xcel table --as xwb` の出力。xwb の表の要素で、`xwb add <board> -` にそのまま渡せる。
+fn xwb_table_json(
+  book : @xlsx.Book,
+  sheet_name : String?,
+  header : @view.HeaderRows?,
+  range : @core.Range?,
+  key : String?,
+) -> Json raise UsageError {
+  let sheet = sheet_of(book, sheet_name)
+  match @view.text_table(book.workbook, sheet, header?, range?, key?) {
+    Ok(t) => t.to_xwb_json()
+    Err(e) => raise view_error(e)
+  }
+}
