@@ -3,6 +3,7 @@ import {
   "moonbitlang/core/cmp",
   "pomesaka/xcel/src/view",
   "pomesaka/xcel/src/core",
+  "pomesaka/xcel/src/comment",
 }
 
 import {

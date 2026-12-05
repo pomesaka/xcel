@@ -196,3 +196,15 @@ test "payload: text は最後の人の文、thread はそれより前" {
     "cells_truncated": false,
   })
 }
+
+///|
+test "Comment::from_json: to_json の形を読み戻す" {
+  let cs = @comment.Comments::new()
+  let c = cs.add(
+    sheet="S",
+    range=@core.Range::parse("B3:C5").unwrap(),
+    at="2026-12-05T21:03:00+09:00",
+    text="見て",
+  )
+  assert_eq(@comment.Comment::from_json(c.to_json()), c)
+}

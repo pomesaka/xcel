@@ -30,6 +30,7 @@ pub struct Comment {
   mut resolved : Bool
   mut unsent : Bool
 }
+pub fn Comment::from_json(@json.Json) -> Self raise CommentError
 pub fn Comment::payload(Self, book~ : String, at~ : String, cells~ : Array[@json.Json], cells_truncated~ : Bool) -> @json.Json raise CommentError
 pub fn Comment::to_json(Self) -> @json.Json
 pub fn Comment::waiting(Self) -> Bool
