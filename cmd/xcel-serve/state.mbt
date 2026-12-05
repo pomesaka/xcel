@@ -46,7 +46,7 @@ fn State::new(file : String, opened : Opened, today : Int32) -> State {
     opened,
     book,
     calc,
-    colors: office_colors(),
+    colors: book_colors(book),
     cf: Map([]),
     listeners: [],
     stale: !report.stale.is_empty(),
@@ -192,14 +192,19 @@ async fn[C] deliver(subs : Array[C], write : async (C) -> Unit) -> Array[C] {
 }
 
 ///|
-/// テーマの色の既定（Office の 2013 以降の配色）。
-/// FIXME: ブックの theme1.xml を読む（src/xlsx の担当）。読むまでは、既定と違うテーマのブックで色がずれる。
-fn office_colors() -> @core.ColorContext {
-  {
-    theme: [
-      0x000000, 0xFFFFFF, 0x44546A, 0xE7E6E6, 0x4472C4, 0xED7D31, 0xA5A5A5, 0xFFC000,
-      0x5B9BD5, 0x70AD47, 0x0563C1, 0x954F72,
-    ],
-    indexed: None,
+/// 塗りと文字の色を #RRGGBB にするときの配色。ブックの theme1.xml と indexedColors（src/xlsx が読む）を使い、
+/// テーマの無いブック（--demo、テーマの部品の無い xlsx）だけ、Office の 2013 以降の既定の配色にする。
+fn book_colors(book : @core.Workbook) -> @core.ColorContext {
+  let colors = book.styles.colors()
+  if colors.theme.is_empty() {
+    { ..colors, theme: office_theme, }
+  } else {
+    colors
   }
 }
+
+///|
+let office_theme : Array[UInt32] = [
+  0x000000, 0xFFFFFF, 0x44546A, 0xE7E6E6, 0x4472C4, 0xED7D31, 0xA5A5A5, 0xFFC000,
+  0x5B9BD5, 0x70AD47, 0x0563C1, 0x954F72,
+]

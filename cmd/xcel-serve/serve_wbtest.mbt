@@ -71,3 +71,17 @@ async test "deliver: 書けなかった接続を外し、例外を外へ出さ�
     assert_eq((c.0, alive, written), (c.0, c.1, c.1))
   }
 }
+
+///|
+test "book_colors: ブックのテーマとパレットを使い、テーマが無ければ Office の既定" {
+  let wb = @core.Workbook::new()
+  assert_eq(book_colors(wb).theme, office_theme)
+  let theme : Array[UInt32] = [0x111111, 0x222222]
+  let indexed : Array[UInt32] = [0x333333]
+  wb.styles.set_colors({ theme, indexed: Some(indexed), })
+  assert_eq(book_colors(wb).theme, theme)
+  assert_eq(book_colors(wb).indexed, Some(indexed))
+  wb.styles.set_colors({ theme: [], indexed: Some(indexed), })
+  assert_eq(book_colors(wb).theme, office_theme)
+  assert_eq(book_colors(wb).indexed, Some(indexed))
+}
