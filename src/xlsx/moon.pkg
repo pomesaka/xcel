@@ -1,5 +1,6 @@
 import {
   "moonbitlang/core/archive/zip",
+  "moonbitlang/core/encoding/utf8",
   "moonbitlang/core/string",
   "pomesaka/xcel/src/core",
   "pomesaka/xcel/src/formula",
@@ -11,7 +12,7 @@ options(
 )
 
 import {
-  "moonbitlang/core/encoding/utf8",
   "moonbitlang/core/random",
+  "pomesaka/xcel/src/calc",
   "pomesaka/xcel/src/testbook",
 } for "test"

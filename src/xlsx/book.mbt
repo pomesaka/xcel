@@ -9,6 +9,26 @@ pub struct Book {
   priv shared : Array[SharedFormulas]
   /// 開くのは止めないが、読めなかった部品（テーマの色など）。使う側（cf の塗り）が結果に添える。
   priv warnings : Array[String]
+  /// 書き戻しに使う、開いたときの部品の名前と数。書き戻しは、元の部品を読み直したシートを元の値として、
+  /// モデルと比べて変わったセルだけを書くので、セルの写しは持たない。
+  priv parts : BookParts
+}
+
+///|
+/// 開いたときの部品の名前と、書式の表の数。保存で、足した文字と書式を元の部品の後ろに足すのに使う。
+priv struct BookParts {
+  workbook : String
+  /// シートの位置ごとの部品。worksheet でないシートは None
+  sheets : Array[String?]
+  shared_strings : String?
+  /// sharedStrings.xml の文字（元の順）
+  strings : Array[String]
+  styles : String?
+  cell_formats : Int32
+  fonts : Int32
+  fills : Int32
+  /// 元の styles.xml にある、組み込みでない表示の形式の番号
+  num_fmts : Array[Int32]
 }
 
 ///|
@@ -50,10 +70,15 @@ pub fn Book::open(bytes : BytesView) -> Book raise XlsxError {
       theme => wb.styles.set_colors({ ..wb.styles.colors(), theme, })
     }
   }
-  let strings = match rel_of("sharedStrings") {
-    [r, ..] => read_shared_strings(archive, r.target)
-    [] => []
+  let sst_part = match rel_of("sharedStrings") {
+    [r, ..] => Some(r.target)
+    [] => None
   }
+  let strings = match sst_part {
+    Some(p) => read_shared_strings(archive, p)
+    None => []
+  }
+  let sheet_parts = []
   let root = parse_part(archive, workbook_part)
   if child(root, "workbookPr") is Some(pr) &&
     attr_bool(workbook_part, pr, "date1904", false) {
@@ -91,6 +116,7 @@ pub fn Book::open(bytes : BytesView) -> Book raise XlsxError {
     // worksheet でないシート（チャート、ダイアログ、マクロのシート）は、セルを読まずに空のシートを置き、位置を保つ。
     // マクロのシートはセルを持つが、Excel 4.0 のマクロの実行と表示は対象にしない。
     let part = if kind is Worksheet { Some(rels[i].target) } else { None }
+    sheet_parts.push(part)
     let formulas = match part {
       Some(p) => read_sheet(archive, p, sheet, strings, wb.date_system())
       None => { groups: {}, members: {}, }
@@ -114,7 +140,21 @@ pub fn Book::open(bytes : BytesView) -> Book raise XlsxError {
       )
     }
   }
-  { workbook: wb, archive, shared, warnings, }
+  let parts : BookParts = {
+    workbook: workbook_part,
+    sheets: sheet_parts,
+    shared_strings: sst_part,
+    strings,
+    styles: match rel_of("styles") {
+      [r, ..] => Some(r.target)
+      [] => None
+    },
+    cell_formats: wb.styles.cell_formats.length(),
+    fonts: wb.styles.fonts.length(),
+    fills: wb.styles.fills.length(),
+    num_fmts: wb.styles.custom_num_fmts().map(p => p.0),
+  }
+  { workbook: wb, archive, shared, warnings, parts, }
 }
 
 ///|
@@ -167,14 +207,4 @@ pub fn Book::shared_formula(
 /// 開くときに読めなかった部品の知らせ。
 pub fn Book::warnings(self : Book) -> Array[String] {
   self.warnings.copy()
-}
-
-///|
-/// xlsx のバイト列に書く。開いたときの部品をそのまま写す。
-/// FIXME: モデルの変更（変えた <c>、足した xf）を書き戻す
-/// 部品は圧縮したバイト列のまま写すので、何も変えていなければ元のファイルと同じバイト列になる。
-pub fn Book::save(self : Book) -> Bytes raise XlsxError {
-  @zip.write(self.archive, preserve=true) catch {
-    e => raise fail("", "zip: \{e}")
-  }
 }
