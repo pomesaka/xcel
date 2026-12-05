@@ -4,6 +4,8 @@
 
 ///|
 /// 式を読む。読めない式と、実装していない関数を使う式は Err にする（評価できたふりをしないため）。
+/// FIXME: 名前の管理に置いた LAMBDA を呼ぶ式も、実装していない関数を使う式として Err にしている
+/// （式の綴りだけで控えるので、シートで引く定義された名前を見ていない）。
 fn Calc::parse_cached(
   self : Calc,
   formula : String,
@@ -115,6 +117,7 @@ fn Calc::expand(
   let env = self.read_only().env({ sheet: name, at: origin, }, (_, _) => ())
   match @formula.evaluate(e, env) {
     Scalar(v) => Ok([v])
+    Lambda(_) => Ok([Error(Calc)])
     Arr(rows) => Ok(rows.iter().flat_map(r => r.iter()).collect())
     Ref(s, r) => {
       let ext = self.extent(s).unwrap_or({ rows: 0, cols: 0, })

@@ -1,7 +1,7 @@
 ///|
-/// POST /api/format で 1 回に書式を変えられるセルの数の上限。列全体の選択（約 100 万セル）で、
-/// 書式だけのセルをセルの数だけ作り、返事も同じ数だけ並べるのを避ける。
-pub let format_cell_limit : Int32 = 65536
+/// POST /api/format と POST /api/set で 1 回に書けるセルの数の上限。列全体の選択（約 100 万セル）で、
+/// 書式だけのセルをセルの数だけ作り、返事も同じ数だけ並べるのを避ける。貼り付けも同じ上限で断る。
+pub let cell_write_limit : Int32 = 65536
 
 ///|
 /// POST /api/format の本文。書式を当てるか、元に戻すかのどちらか。client と base は /api/set と同じ。
@@ -90,8 +90,8 @@ pub fn parse_format_body(j : Json) -> Result[FormatBody, String] {
           "restore には num_fmt、bold、fill、align を書けない",
         )
       }
-      guard list.length() <= format_cell_limit else {
-        return Err("restore は \{format_cell_limit} セルまで")
+      guard list.length() <= cell_write_limit else {
+        return Err("restore は \{cell_write_limit} セルまで")
       }
       let items = []
       let seen : Map[(Int32, Int32), Bool] = Map([])
@@ -121,9 +121,9 @@ pub fn parse_format_body(j : Json) -> Result[FormatBody, String] {
       }
       let n = (range.end.row - range.start.row + 1).to_int64() *
         (range.end.col - range.start.col + 1).to_int64()
-      guard n <= format_cell_limit.to_int64() else {
+      guard n <= cell_write_limit.to_int64() else {
         return Err(
-          "range は \{format_cell_limit} セルまで（\{n} セルある）",
+          "range は \{cell_write_limit} セルまで（\{n} セルある）",
         )
       }
       guard has_patch else {

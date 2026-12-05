@@ -202,8 +202,8 @@ fn format_selection(app : App, action : FormatAction) -> Unit {
   }
   let m = app.range(sv)
   let area = (m.r1 - m.r0 + 1).to_int64() * (m.c1 - m.c0 + 1).to_int64()
-  if area > @view.format_cell_limit.to_int64() {
-    app.edit_error = "書式を変えられない。範囲が \{group_digits(@view.format_cell_limit)} セルを超えている。範囲を分けて当て直す"
+  if area > @view.cell_write_limit.to_int64() {
+    app.edit_error = "書式を変えられない。範囲が \{group_digits(@view.cell_write_limit)} セルを超えている。範囲を分けて当て直す"
     show_errors(app)
     return
   }

@@ -364,18 +364,42 @@ fn History::redone(self : History, step : Step) -> Unit {
 }
 
 ///|
-/// 返事の skipped の番地。帯に「戻さなかったセル」として出す。
-fn skipped_cells(reply : Json) -> Array[String] {
-  match field(reply, "skipped") {
-    Some(Array(list)) =>
-      list.filter_map(s => {
-        match field(s, "at") {
-          Some(String(a)) => Some(a)
-          _ => None
-        }
-      })
-    _ => []
+/// 返事の skipped を、飛ばした理由（why）ごとにまとめた帯の文。飛ばしたセルが無ければ空。
+fn skipped_text(reply : Json) -> String {
+  guard field(reply, "skipped") is Some(Array(list)) else { return "" }
+  // 理由ごとの番地。出す順は表の順
+  let reasons : Array[(String, String)] = [
+    ("changed", "ほかで変わったので、変えなかったセル: "),
+    ("merged", "結合したセルの中なので、書かなかったセル: "),
+    ("array", "配列数式の範囲なので、書かなかったセル: "),
+  ]
+  let parts : Array[String] = []
+  for r in reasons {
+    let ats = list.filter_map(s => {
+      match (field(s, "why"), field(s, "at")) {
+        (Some(String(w)), Some(String(a))) if w == r.0 => Some(a)
+        _ => None
+      }
+    })
+    if !ats.is_empty() {
+      parts.push(r.1 + ats.join("、"))
+    }
   }
+  // 理由を知らない項目（invalid など）は、サーバーの message を添えて出す
+  let others = list.filter_map(s => {
+    match (field(s, "why"), field(s, "at")) {
+      (Some(String(w)), Some(String(a))) if !reasons.iter().any(r => r.0 == w) =>
+        Some(
+          a + str(field(s, "message")).map(m => "（" + m + "）").unwrap_or(""),
+        )
+      (None, Some(String(a))) => Some(a)
+      _ => None
+    }
+  })
+  if !others.is_empty() {
+    parts.push("書けなかったセル: " + others.join("、"))
+  }
+  parts.join("。")
 }
 
 ///|

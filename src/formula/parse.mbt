@@ -63,16 +63,24 @@ fn function_prefix(name : String) -> String {
 priv struct Parser {
   src : Array[Char]
   mut pos : Int32
+  /// 読んでいる途中の式の入れ子（expr と単項の演算子の再帰の深さ）。式の木の深さより大きくならない
+  mut nesting : Int32
+  /// 読んでいる途中の関数の入れ子
+  mut functions : Int32
 }
 
 ///|
 /// 数式を読む。先頭の `=` はあってもなくてもよい（xlsx の `<f>` には `=` が無い）。
 /// 空白の交差の演算子と、`,` の合併の演算子（括弧の中の `(A1,B1)`）は読まない。
+/// 式の限り（limits.mbt）を超える式も断る。
 pub fn parse(formula : String) -> Expr raise ParseError {
-  let p = Parser::{ src: formula.to_array(), pos: 0, }
+  let p = Parser::{ src: formula.to_array(), pos: 0, nesting: 0, functions: 0, }
   p.skip_ws()
   if p.peek() == Some('=') {
     p.pos += 1
+  }
+  if formula_length(p.src, p.pos) > max_formula_length {
+    p.fail("式が長すぎる（\{max_formula_length} 文字まで）")
   }
   let e = p.expr()
   p.skip_ws()
@@ -81,6 +89,13 @@ pub fn parse(formula : String) -> Expr raise ParseError {
       p.fail("空白の交差の演算子は未対応")
     }
     p.fail("読めない文字 '\{p.src[p.pos]}'")
+  }
+  // 左から結合する演算子の並び（`1+1+…`）は、読むときに再帰しないが木を深くするので、読み終えてから測る
+  if e.depth() > max_expr_depth {
+    p.pos = 0
+    p.fail(
+      "式が深すぎる（入れ子と演算子の並びで \{max_expr_depth} 段まで）",
+    )
   }
   e
 }
@@ -143,7 +158,35 @@ fn Parser::expect(self : Parser, s : String) -> Unit raise ParseError {
 
 ///|
 fn Parser::expr(self : Parser) -> Expr raise ParseError {
-  self.comparison()
+  self.enter()
+  let e = self.comparison()
+  self.nesting -= 1
+  e
+}
+
+///|
+/// 入れ子を 1 段深くする。限りを超えれば、スタックを使い切る前に断る。
+fn Parser::enter(self : Parser) -> Unit raise ParseError {
+  self.nesting += 1
+  if self.nesting > max_expr_depth {
+    self.fail(
+      "式が深すぎる（入れ子と演算子の並びで \{max_expr_depth} 段まで）",
+    )
+  }
+}
+
+///|
+/// 関数の引数の並びを読む。関数の入れ子を 1 段深くする。
+fn Parser::call_args(self : Parser) -> Array[Expr] raise ParseError {
+  self.functions += 1
+  if self.functions > max_function_nesting {
+    self.fail(
+      "関数の入れ子が深すぎる（\{max_function_nesting} 段まで）",
+    )
+  }
+  let args = self.args()
+  self.functions -= 1
+  args
 }
 
 ///|
@@ -222,13 +265,17 @@ fn Parser::power(self : Parser) -> Expr raise ParseError {
 
 ///|
 fn Parser::unary(self : Parser) -> Expr raise ParseError {
-  if self.eat("-") {
-    Unary(Neg, self.unary())
+  let op : UnaryOp = if self.eat("-") {
+    Neg
   } else if self.eat("+") {
-    Unary(Plus, self.unary())
+    Plus
   } else {
-    self.postfix()
+    return self.postfix()
   }
+  self.enter()
+  let x = self.unary()
+  self.nesting -= 1
+  Unary(op, x)
 }
 
 ///|
@@ -621,7 +668,7 @@ fn Parser::word(self : Parser) -> Expr raise ParseError {
   // 関数の名前と `(` の間に空白は入らない
   if self.peek() == Some('(') {
     self.pos += 1
-    return Call(function_name(w), self.args())
+    return self.apply_suffix(Call(function_name(w), self.call_args()))
   }
   let up = w.to_upper()
   if up == "TRUE" {
@@ -648,7 +695,22 @@ fn Parser::word(self : Parser) -> Expr raise ParseError {
 }
 
 ///|
+/// 関数の値を返す式の後ろの `(...)`（`LAMBDA(x,x+1)(5)`）を読む。続けて書けば続けて呼ぶ。
+fn Parser::apply_suffix(self : Parser, callee : Expr) -> Expr raise ParseError {
+  let mut e = callee
+  while self.peek() == Some('(') {
+    self.pos += 1
+    e = Apply(e, self.call_args())
+  }
+  e
+}
+
+///|
 fn function_name(w : String) -> String {
+  // LET と LAMBDA が束縛した名前で呼ぶ関数（`_xlpm.f(3)`）は、接頭辞を外した綴りのまま持つ
+  if w.to_lower().strip_prefix("_xlpm.") is Some(_) {
+    return String::from_array(w.to_array()[6:])
+  }
   let up = w.to_upper()
   for prefix in ["_XLFN._XLWS.", "_XLFN.", "_XLWS."] {
     if up.strip_prefix(prefix) is Some(rest) &&
@@ -674,6 +736,11 @@ fn Parser::args(self : Parser) -> Array[Expr] raise ParseError {
     self.skip_ws()
     let arg = if self.peek() is Some(',' | ')') { Missing } else { self.expr() }
     args.push(arg)
+    if args.length() > max_arguments {
+      self.fail(
+        "関数の引数が多すぎる（\{max_arguments} 個まで）",
+      )
+    }
     if self.eat(",") {
       continue
     }

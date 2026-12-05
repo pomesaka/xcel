@@ -76,8 +76,11 @@ pub(all) enum Expr {
   Unary(UnaryOp, Expr)
   Percent(Expr)
   Binary(BinaryOp, Expr, Expr)
-  /// 関数の名前は大文字で持ち、xlsx の `_xlfn.` の接頭辞は外す
+  /// 関数の名前は大文字で持ち、xlsx の `_xlfn.` の接頭辞は外す。LET と LAMBDA が束縛した名前で呼ぶ
+  /// `f(3)`（xlsx では `_xlpm.f(3)`）は、接頭辞を外した綴りのまま持つ
   Call(String, Array[Expr])
+  /// 関数の値を返す式を、その場で呼ぶ（`LAMBDA(x,x+1)(5)`）
+  Apply(Expr, Array[Expr])
   /// `{1,2;3,4}`。行の並びで、どの行も同じ長さ。要素は数値、文字列、真偽値、エラー値（Empty は入らない）
   ArrayConst(Array[Array[@core.Value]])
   Paren(Expr)

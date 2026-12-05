@@ -587,3 +587,116 @@ test "保存された値のある循環のブックを開くと、book の返事
   ])
   assert_eq(shown(s, "S", "A1"), "7")
 }
+
+///|
+test "set: style_set は今の書式に関わらず当て、値が同じでも書式が違えば書く" {
+  let s = write_state()
+  let e = Edits::new()
+  let n = s.book.styles.with_num_fmt(0, 14)
+  // (名前, 本文, 状態, 版, A1 の書式)
+  let cases : Array[(String, String, Int32, Int32, Int32)] = [
+    (
+      "値が同じで書式だけ違う",
+      "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"A1\",\"value\":1,\"style_set\":\{n}}],\"client\":\"c\"}",
+      200,
+      1,
+      n,
+    ),
+    (
+      "値も書式も同じなら書かない",
+      "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"A1\",\"value\":1,\"style_set\":\{n}}],\"client\":\"c\"}",
+      200,
+      1,
+      n,
+    ),
+    (
+      "表に無い番号は書かずに invalid", "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"A1\",\"value\":5,\"style_set\":999}]}",
+      200, 1, n,
+    ),
+    (
+      "num_fmt と一緒には書けない", "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"A1\",\"value\":5,\"style_set\":0,\"num_fmt\":14}]}",
+      400, 1, n,
+    ),
+  ]
+  for c in cases {
+    let (status, _, _) = send(s, e, c.1)
+    assert_eq(status, c.2, msg=c.0)
+    assert_eq(e.version, c.3, msg=c.0)
+    let style = s.book
+      .sheet("Zeta")
+      .unwrap()
+      .get(@core.CellRef::parse("A1").unwrap())
+      .unwrap().style
+    assert_eq(style, c.4, msg=c.0)
+  }
+  // 書式だけを変えた書き込みは、人の変更の記録に入れない
+  assert_eq(e.pending.length(), 0)
+}
+
+///|
+test "set: cells は 1 回に cell_write_limit セルまで" {
+  let s = write_state()
+  let e = Edits::new()
+  let body = (n : Int32) => {
+    let cells = Array::makei(n, i => "{\"at\":\"D\{i + 1}\",\"value\":1}")
+    "{\"sheet\":\"Zeta\",\"cells\":[" + cells.join(",") + "]}"
+  }
+  let (status, reply, _) = send(s, e, body(@view.cell_write_limit + 1))
+  assert_eq(status, 400)
+  assert_true(get(reply, "error").stringify().contains("65536"))
+  let (status, _, _) = send(s, e, body(3))
+  assert_eq(status, 200)
+}
+
+///|
+test "range_input_json: 範囲のセルの打った形、表示の文字、書式の番号を行ごとに返す" {
+  let s = write_state()
+  let e = Edits::new()
+  let zeta = s.book.sheet("Zeta").unwrap()
+  let (status, j) = range_input_json(s, zeta, "a1:b2")
+  assert_eq(status, 200)
+  assert_eq(
+    get(j, "rows").stringify(),
+    "[[{\"value\":1,\"text\":\"1\",\"style\":0},{\"formula\":\"A1+1\",\"text\":\"2\",\"style\":0}],[{\"value\":null,\"text\":\"\",\"style\":0},{\"value\":null,\"text\":\"\",\"style\":0}]]",
+  )
+  // (名前, 範囲, 状態)
+  let cases : Array[(String, String, Int32)] = [
+    ("範囲でない", "zz", 400),
+    ("上限を越える", "A1:B32769", 400),
+    ("上限ちょうど", "A1:B32768", 200),
+  ]
+  for c in cases {
+    assert_eq(range_input_json(s, zeta, c.1).0, c.2, msg=c.0)
+  }
+}
+
+///|
+test "set: 式の限りを超える式は、超えた限りを error に書いて断る。接頭辞を足して限りを超える式は書ける" {
+  let deep = "(".repeat(4000) + "1" + ")".repeat(4000)
+  let why = try {
+    @formula.parse(deep) |> ignore
+    ""
+  } catch {
+    @formula.ParseError(message~, ..) => message
+  }
+  let s = write_state()
+  let e = Edits::new()
+  let (status, reply, changed) = send(
+    s,
+    e,
+    "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"B2\",\"formula\":\"=\{deep}\"}]}",
+  )
+  assert_eq(status, 400)
+  assert_true(get(reply, "error") is String(m) && m.contains(why))
+  assert_false(changed)
+  assert_eq(e.version, 0)
+  // 打った綴りで 8,192 文字。サーバーが `_xlfn.` と `_xlpm.` を足して持つ
+  let text = "a".repeat(8192 - 16)
+  let long = "LET(x,\\\"" + text + "\\\",LEN(x))"
+  let (status, _, _) = send(
+    s,
+    e,
+    "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"B2\",\"formula\":\"=\{long}\"}]}",
+  )
+  assert_eq(status, 200)
+}

@@ -28,6 +28,13 @@ test "move_rewrite の stay: 動かない式の参照を、動いた先と上書
     (same, "$B$2", "Src", Some("$E$6")),
     (same, "$A1+B$2", "Src", Some("$D5+E$6")),
     (same, "C1", "Src", Some("C1")),
+    // 呼び出しの式（LAMBDA を引数に当てる）の中の参照も書き換える
+    (
+      same,
+      "_xlfn.LAMBDA(_xlpm.x,_xlpm.x+1)(A1)",
+      "Src",
+      Some("_xlfn.LAMBDA(_xlpm.x,_xlpm.x+1)(D5)"),
+    ),
     (same, "A1", "Dst", Some("A1")),
     (same, "Src!A1", "Dst", Some("Src!D5")),
     (same, "src!A1", "Dst", Some("src!D5")),

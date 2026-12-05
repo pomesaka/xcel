@@ -105,6 +105,11 @@ priv struct App {
   mut resizing : Resizing?
   /// 書式を変えられるブックか（/api/book の can_format。styles.xml を持たないブックは偽）。
   mut can_format : Bool
+  /// 開いているファイルの絶対パス（/api/book の path。--demo は空）。貼るときに、コピーした元が同じブックかを比べる
+  mut path : String
+  /// コピーか切り取りをした範囲。点線で囲み、切り取りを 1 回だけ貼るのに使う
+  mut clip : Clip?
+  mut clip_seq : Int32
 }
 
 ///|
@@ -823,6 +828,7 @@ fn draw(app : App, sv : SheetView) -> Unit {
   }
   draw_comment_marks(app, sv, vw, vh)
   draw_selection(app, sv, vw, vh)
+  draw_clip_mark(app, sv, vw, vh)
   // 三角は選択の枠の上に描く（1 セルを選んでいると、枠が角の三角を覆うため）
   draw_comment_corners(app, sv, vw, vh)
   report("draw", now() - t0)
@@ -1116,6 +1122,9 @@ fn main {
     format_now: None,
     resizing: None,
     can_format: false,
+    path: "",
+    clip: None,
+    clip_seq: 0,
   }
   fetch_text("/api/book", app.token, fn(status, body) {
     if status != 200 {
@@ -1138,6 +1147,7 @@ fn main {
     app.date1904 = field(j, "date1904") is Some(True)
     // 欄が無ければ押せるとし、断るかはサーバーの 409 に任せる（理由を取り違えて出さない）
     app.can_format = !(field(j, "can_format") is Some(False))
+    app.path = str(field(j, "path")).unwrap_or("")
     take_sheet_list(app, j)
     if app.names.is_empty() {
       load_failed(
@@ -1226,6 +1236,9 @@ fn main {
     )
     setup_comment_panel(fn(kind, arg) { comment_action(app, kind, arg) })
     setup_sheet_add(fn() { add_sheet(app) })
+    setup_clipboard(fn(cut) { copy_selection(app, cut) }, fn(html, text) {
+      paste_clipboard(app, html, text)
+    })
     setup_format_bar(
       Json::array(
         fill_swatches.map(s => {

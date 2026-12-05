@@ -15,7 +15,9 @@ let implemented_functions : Array[String] = [
   "MEDIAN", "LARGE", "SMALL", "RANK.EQ", "PRODUCT", "SQRT", "POWER", "CEILING.MATH",
   "FLOOR.MATH", "MROUND", "PROPER", "REPT", "EXACT", "TIME", "HOUR", "MINUTE", "SECOND",
   "DAYS", "ISEVEN", "ISODD", "SEQUENCE", "UNIQUE", "FILTER", "SORT", "SORTBY", "ANCHORARRAY",
-  "LET",
+  "LET", "VSTACK", "HSTACK", "TAKE", "DROP", "CHOOSECOLS", "CHOOSEROWS", "TOCOL",
+  "TOROW", "WRAPROWS", "WRAPCOLS", "EXPAND", "TEXTSPLIT", "TEXTBEFORE", "TEXTAFTER",
+  "LAMBDA", "BYROW", "BYCOL", "MAP", "REDUCE", "SCAN", "MAKEARRAY",
 ]
 
 ///|
@@ -28,12 +30,12 @@ pub fn implemented_function_names() -> Array[String] {
 /// 式の中の、まだ実装していない関数の名前（出た順、重複なし）。
 /// 評価するとこれらは #NAME? になり、Excel が知らない関数に返す #NAME? と見分けがつかない。
 /// 呼ぶ側は、これが空でない式を評価せず、xlsx に保存された値を残す。
+/// LET と LAMBDA が束縛した名前で呼ぶ関数は入らない。名前の管理に置いた LAMBDA を呼ぶ関数は入るので、
+/// 呼ぶ側（calc）が、ブックの定義された名前で引けた名前を除く。
 pub fn Expr::unimplemented_functions(self : Expr) -> Array[String] {
   let out : Array[String] = []
-  self.each_node(e => {
-    if e is Call(name, _) &&
-      !implemented_functions.contains(name) &&
-      !out.contains(name) {
+  self.each_free_name([], _ => (), calls=name => {
+    if !implemented_functions.contains(name) && !out.contains(name) {
       out.push(name)
     }
   })
@@ -41,9 +43,20 @@ pub fn Expr::unimplemented_functions(self : Expr) -> Array[String] {
 }
 
 ///|
-/// 関数を呼ぶ。名前は大文字で来る。実装していない関数は #NAME?。
+/// 関数を呼ぶ。名前は大文字で来る（束縛した名前で呼ぶ `_xlpm.f(3)` は書かれた綴り）。
+/// 囲む LET と LAMBDA が束縛した名前、組み込みの関数、定義された名前の順に引く。どれでもなければ #NAME?。
 fn call(name : String, args : Array[Expr], ctx : Ctx) -> Val {
-  dispatch(name, args, ctx) catch {
+  try {
+    match bound_value(ctx, name) {
+      Some(v) => apply_val(v, args, ctx)
+      None =>
+        if implemented_functions.contains(name) {
+          dispatch(name, args, ctx)
+        } else {
+          call_defined(name, args, ctx)
+        }
+    }
+  } catch {
     Fail(e) => Scalar(Error(e))
   }
 }
@@ -393,12 +406,30 @@ fn dispatch(name : String, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
         Arr(rows) => (rows.length(), rows[0].length())
         Scalar(Error(e)) => raise Fail(e)
         Scalar(_) => (1, 1)
+        Lambda(_) => raise Fail(Calc)
       }
       num((if name == "ROWS" { h } else { w }).to_double())
     }
     "OFFSET" => fn_offset(args, ctx)
     "ANCHORARRAY" => fn_anchorarray(args, ctx)
     "LET" => fn_let(args, ctx)
+    "LAMBDA" => fn_lambda(args, ctx)
+    "BYROW" | "BYCOL" => fn_by_line(name == "BYROW", args, ctx)
+    "MAP" => fn_map(args, ctx)
+    "REDUCE" => fn_reduce(args, ctx)
+    "SCAN" => fn_scan(args, ctx)
+    "MAKEARRAY" => fn_makearray(args, ctx)
+    // 配列の形を変える
+    "VSTACK" | "HSTACK" => fn_stack(name == "VSTACK", args, ctx)
+    "TAKE" | "DROP" => fn_take_drop(name == "TAKE", args, ctx)
+    "CHOOSEROWS" | "CHOOSECOLS" =>
+      fn_choose_lines(name == "CHOOSEROWS", args, ctx)
+    "TOCOL" | "TOROW" => fn_to_line(name == "TOCOL", args, ctx)
+    "WRAPROWS" | "WRAPCOLS" => fn_wrap(name == "WRAPROWS", args, ctx)
+    "EXPAND" => fn_expand(args, ctx)
+    "TEXTSPLIT" => fn_textsplit(args, ctx)
+    "TEXTBEFORE" | "TEXTAFTER" =>
+      fn_text_around(name == "TEXTBEFORE", args, ctx)
     "INDEX" => fn_index(args, ctx)
     "MATCH" => fn_match(args, ctx)
     "VLOOKUP" | "HLOOKUP" => fn_lookup_table(name == "VLOOKUP", args, ctx)
@@ -1005,6 +1036,7 @@ fn fn_index(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
     Arr(rows) => (rows.length(), rows[0].length())
     Scalar(Error(e)) => raise Fail(e)
     Scalar(_) => (1, 1)
+    Lambda(_) => raise Fail(Calc)
   }
   let mut row = to_int(opt_num(args, 1, 0.0, ctx))
   let mut col = to_int(opt_num(args, 2, 0.0, ctx))
@@ -1044,7 +1076,7 @@ fn sub_val(v : Val, r0 : Int32, r1 : Int32, c0 : Int32, c1 : Int32) -> Val {
         Arr(out)
       }
     }
-    Scalar(x) => Scalar(x)
+    Scalar(_) | Lambda(_) => v
   }
 }
 

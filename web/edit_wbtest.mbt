@@ -182,12 +182,28 @@ test "History: 新しく書くとやり直しの列を消し、やり直しで�
 }
 
 ///|
-test "skipped_cells: 書かなかったセルの番地" {
-  let j = @json.parse("{\"skipped\":[{\"at\":\"A1\"},{\"at\":\"B2\"}]}") catch {
-    _ => Json::null()
+test "skipped_text: 書かなかったセルを理由ごとにまとめる" {
+  let parse = (s : String) => @json.parse(s) catch { _ => Json::null() }
+  // (名前, 返事, 文)
+  let cases : Array[(String, String, String)] = [
+    ("無い", "{\"skipped\":[]}", ""),
+    ("返事でない", "null", ""),
+    (
+      "ほかで変わった", "{\"skipped\":[{\"at\":\"A1\",\"why\":\"changed\"},{\"at\":\"B2\",\"why\":\"changed\"}]}",
+      "ほかで変わったので、変えなかったセル: A1、B2",
+    ),
+    (
+      "理由が混ざる", "{\"skipped\":[{\"at\":\"C8\",\"why\":\"merged\"},{\"at\":\"A1\",\"why\":\"changed\"},{\"at\":\"E1\",\"why\":\"array\"}]}",
+      "ほかで変わったので、変えなかったセル: A1。結合したセルの中なので、書かなかったセル: C8。配列数式の範囲なので、書かなかったセル: E1",
+    ),
+    (
+      "知らない理由は message を添える", "{\"skipped\":[{\"at\":\"A1\",\"why\":\"invalid\",\"message\":\"style 9 が書式の表に無い\"}]}",
+      "書けなかったセル: A1（style 9 が書式の表に無い）",
+    ),
+  ]
+  for c in cases {
+    assert_eq(skipped_text(parse(c.1)), c.2, msg=c.0)
   }
-  assert_eq(skipped_cells(j), ["A1", "B2"])
-  assert_eq(skipped_cells(Json::null()), [])
 }
 
 ///|

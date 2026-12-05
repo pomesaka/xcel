@@ -1,31 +1,52 @@
 ///|
-/// LET が束縛する名前の決まり。式の中の名前（Expr::Name）は、囲む LET がその綴りを束縛していれば
-/// その値を指し、無ければ定義された名前を指す。名前は大文字小文字を区別しない（小文字にして比べる）。
-/// LET(name1, value1, [name2, value2, ...], calculation) の偶数番目（0 から、最後を除く）が名前の引数で、
-/// i 番目の引数からは、それより前の組（名前と値）の名前が見える。名前の値の式からは、その名前自身は見えない。
-/// 印字（`_xlpm.` を付ける）、定義された名前の一覧、評価が、この決まりをここから引く。
+/// LET と LAMBDA が束縛する名前の決まり。式の中の名前（Expr::Name）と、名前で呼ぶ関数（Expr::Call の `f(3)`）は、
+/// 囲む LET か LAMBDA がその綴りを束縛していればその値を指し、無ければ定義された名前（か組み込みの関数）を指す。
+/// 名前は大文字小文字を区別しない（小文字にして比べる）。
+/// - LET(name1, value1, [name2, value2, ...], calculation) の偶数番目（0 から、最後を除く）が名前の引数で、
+///   i 番目の引数からは、それより前の組（名前と値）の名前が見える。名前の値の式からは、その名前自身は見えない
+/// - LAMBDA([param1, ...], calculation) の最後を除く引数が名前の引数で、最後の式から全部が見える
+/// 印字（`_xlpm.` を付ける）、定義された名前の一覧、実装していない関数の一覧、評価が、この決まりをここから引く。
 
 ///|
 /// 関数 name の i 番目の引数が、名前を束縛する引数か。
 fn binds_name(name : String, args : Array[Expr], i : Int32) -> Bool {
-  name == "LET" && i % 2 == 0 && i < args.length() - 1
+  match name {
+    "LET" => i % 2 == 0 && i < args.length() - 1
+    "LAMBDA" => i < args.length() - 1
+    _ => false
+  }
 }
 
 ///|
-/// 関数 name の i 番目の引数から見える名前。scope は外から見える名前（小文字）。
+/// 名前が scope で束縛されていれば、束縛した綴り。大文字小文字を区別しない。
+fn bound_spelling(scope : Array[String], name : String) -> String? {
+  let lower = name.to_lower()
+  for i = scope.length() - 1; i >= 0; i = i - 1 {
+    if scope[i].to_lower() == lower {
+      return Some(scope[i])
+    }
+  }
+  None
+}
+
+///|
+/// 関数 name の i 番目の引数から見える名前。scope は外から見える名前（束縛した綴りのまま）。
 fn scope_at(
   name : String,
   args : Array[Expr],
   i : Int32,
   scope : Array[String],
 ) -> Array[String] {
-  if name != "LET" {
-    return scope
+  // LET は組の値まで済んだ名前、LAMBDA は最後の式からすべての引数の名前
+  let visible = match name {
+    "LET" => (j : Int32) => j + 1 < i
+    "LAMBDA" => (_ : Int32) => i == args.length() - 1
+    _ => return scope
   }
   let out = scope.copy()
-  for j = 0; j + 1 < i; j = j + 1 {
-    if binds_name(name, args, j) && args[j] is Name(n) {
-      out.push(n.to_lower())
+  for j = 0; j < i; j = j + 1 {
+    if visible(j) && binds_name(name, args, j) && args[j] is Name(n) {
+      out.push(n)
     }
   }
   out
@@ -33,24 +54,37 @@ fn scope_at(
 
 ///|
 /// 式の中の、束縛されていない名前（定義された名前を指す名前）を前から順に f に渡す。
+/// calls が渡されれば、束縛されていない名前で呼ぶ関数の名前（Call の名前）も渡す。
 fn Expr::each_free_name(
   self : Expr,
   scope : Array[String],
   f : (String) -> Unit,
+  calls? : (String) -> Unit,
 ) -> Unit {
+  let go = (e : Expr, sc : Array[String]) => e.each_free_name(sc, f, calls?)
   match self {
-    Name(n) => if !scope.contains(n.to_lower()) { f(n) }
-    Call(name, args) =>
+    Name(n) => if bound_spelling(scope, n) is None { f(n) }
+    Call(name, args) => {
+      if calls is Some(g) && bound_spelling(scope, name) is None {
+        g(name)
+      }
       for i, a in args {
         if binds_name(name, args, i) && a is Name(_) {
           continue
         }
-        a.each_free_name(scope_at(name, args, i, scope), f)
+        go(a, scope_at(name, args, i, scope))
       }
-    Unary(_, x) | Percent(x) | Paren(x) => x.each_free_name(scope, f)
+    }
+    Apply(callee, args) => {
+      go(callee, scope)
+      for a in args {
+        go(a, scope)
+      }
+    }
+    Unary(_, x) | Percent(x) | Paren(x) => go(x, scope)
     Binary(_, l, r) => {
-      l.each_free_name(scope, f)
-      r.each_free_name(scope, f)
+      go(l, scope)
+      go(r, scope)
     }
     _ => ()
   }
@@ -78,4 +112,74 @@ fn fn_let(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
     locals = [..locals, (name.to_lower(), v)]
   }
   eval(args[n - 1], { ..ctx, locals, })
+}
+
+///|
+/// LAMBDA([param1, ...], calculation)。関数の値を作る。引数の名前は LET と同じ決まりで、重ねて書けば #VALUE!。
+/// 文書「引数は 253 個まで、超えれば #VALUE!。引数の数が合わなければ #VALUE!。セルで作って呼ばなければ #CALC!。
+/// 引数の名前に `.` を使わない」。
+/// 根拠: LAMBDA の文書（https://support.microsoft.com/en-us/excel/functions/lambda-function）。
+/// FIXME: Excel は決まりに合わない LAMBDA を式として受け付けない。xcel は読めた式を評価して #VALUE! にしている。
+fn fn_lambda(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
+  let n = args.length()
+  if n < 1 || n > 254 {
+    raise Fail(Value)
+  }
+  let params : Array[String] = []
+  for i = 0; i < n - 1; i = i + 1 {
+    // LET と違い "r" と "c" は断らない（MAKEARRAY の文書の例が LAMBDA(r,c,r*c) を使う）
+    guard args[i] is Name(name) &&
+      !name.contains(".") &&
+      !params.contains(name.to_lower()) else {
+      raise Fail(Value)
+    }
+    params.push(name.to_lower())
+  }
+  Lambda({
+    params,
+    body: args[n - 1],
+    locals: ctx.locals,
+    drow: ctx.drow,
+    dcol: ctx.dcol,
+  })
+}
+
+///|
+/// 関数の値を、式の引数で呼ぶ。引数は呼ぶ側で評価する。関数の値でなければ #VALUE!。
+fn apply_val(v : Val, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
+  match v {
+    Lambda(c) => apply_closure(c, args, ctx)
+    Scalar(Error(e)) => raise Fail(e)
+    _ => raise Fail(Value)
+  }
+}
+
+///|
+fn apply_closure(c : Closure, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
+  call_closure(c, args.map(a => eval(a, ctx)), ctx)
+}
+
+///|
+/// 関数の値を値の並びで呼ぶ。引数の数が合わなければ #VALUE!。自分を呼ぶ再帰は、評価の深さの限り（eval）で #NUM! になる。
+/// 本体は、作ったときの束縛とずらし方に、引数の名前を足して評価する。
+fn call_closure(c : Closure, vals : Array[Val], ctx : Ctx) -> Val raise Fail {
+  if vals.length() != c.params.length() {
+    raise Fail(Value)
+  }
+  let locals = c.locals.copy()
+  for i, p in c.params {
+    locals.push((p, vals[i]))
+  }
+  eval(c.body, { ..ctx, depth: 0, drow: c.drow, dcol: c.dcol, locals, })
+}
+
+///|
+/// 組み込みでない名前で呼ぶ関数。定義された名前（名前の管理に置いた LAMBDA）を引いて呼ぶ。
+/// 名前が無ければ #NAME?、関数の値でなければ #VALUE!。
+fn call_defined(name : String, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
+  guard (ctx.env.defined_name)(name) is Some(x) && ctx.depth < 32 else {
+    raise Fail(Name)
+  }
+  let v = eval(x, { ..ctx, depth: ctx.depth + 1, drow: 0, dcol: 0, locals: [], })
+  apply_val(v, args, ctx)
 }

@@ -31,7 +31,10 @@ fn parse_set_request(j : Json) -> Result[@view.SetBody, String] {
     match w.entry {
       Formula(f) => {
         let e = @formula.parse(f) catch {
-          _ => return Err(w.at.to_a1() + ": 式を読めない: =" + f)
+          @formula.ParseError(message~, ..) =>
+            return Err(
+              w.at.to_a1() + ": 式を読めない（" + message + "）: =" + f,
+            )
         }
         cells.push({ ..w, entry: Formula(e.to_formula()), })
       }
@@ -167,8 +170,17 @@ fn apply_set(
       continue
     }
     // 中身の変わらない書き込み（空のセルを消す、F2 の後に Enter だけ）は、書かず、版も上げない。
-    // 書式を書く書き込み（範囲の移動の元に戻すが、書式だけのセルを戻す）は、中身が同じでも書く
-    if w.entry == before && w.style is None {
+    // 書式の番号を当てる書き込み（貼り付けの style_set と、範囲の移動の元に戻すが書式だけのセルを戻す style）は、
+    // 値が同じでも書式が違えば書く
+    let style_now = match current {
+      Some(c) => c.style
+      None => 0
+    }
+    let restyles = match w.style {
+      Some(Set(n)) | Some(Restore(to=n, ..)) => n != style_now
+      _ => false
+    }
+    if w.entry == before && !restyles {
       continue
     }
     // 結合の中の左上のほかのセルには、値も式も書かない（人に見えない値になる）。空にするのは受ける
@@ -193,10 +205,7 @@ fn apply_set(
       })
       continue
     }
-    let old_style = match current {
-      Some(c) => c.style
-      None => 0
-    }
+    let old_style = style_now
     let styles = state.book.styles
     let style = match w.style {
       // 組み込みにも numFmts にも無い番号は、書くと Excel が修復を求めうるので断る
@@ -242,6 +251,18 @@ fn apply_set(
           })
           continue
         }
+      Some(Set(n)) =>
+        if n >= 0 && n < styles.cell_formats.length() {
+          n
+        } else {
+          skipped.push({
+            "at": Json::string(w.at.to_a1()),
+            "why": "invalid",
+            "now": before.to_json(),
+            "message": Json::string("style_set \{n} が書式の表に無い"),
+          })
+          continue
+        }
       None => old_style
     }
     let cell : @core.Cell = match w.entry {
@@ -261,7 +282,8 @@ fn apply_set(
           }
         }
         touched.insert(w.at)
-        if req.client != "" {
+        // 書式だけを変えた貼り付け（style_set）は、書式の口と同じく人の変更の記録に入れない
+        if req.client != "" && human_entry(state, sheet, w.at) != before {
           track_human(edits.pending, { sheet: name, at: w.at, }, before)
         }
         written.push(
@@ -389,6 +411,45 @@ fn cell_input_json(
     "format": @view.cell_format(state.book, sheet.get(at), state.colors).to_json(),
     "version": Json::number(edits.version.to_double()),
   }
+}
+
+///|
+/// GET /api/range。範囲のセルの、人が打った形（Entry の JSON の欄）、表示の文字（text）、書式の番号（style）を行ごとに返す。
+/// 画面のコピーが、クリップボードのタブ区切りの文字と、貼り付けで写す式と書式に使う。
+/// 返事は `{"rows": [[{Entry の欄, "text", "style"}]]}`。セルの数は @view.cell_write_limit まで。
+fn range_input_json(
+  state : State,
+  sheet : @core.Sheet,
+  range : String,
+) -> (Int32, Json) {
+  guard @core.Range::parse(range.to_upper()) is Some(r) else {
+    return (400, error_json("range に範囲（A1:C3 など）を渡す"))
+  }
+  let rows = r.end.row - r.start.row + 1
+  let cols = r.end.col - r.start.col + 1
+  guard rows.to_int64() * cols.to_int64() <= @view.cell_write_limit.to_int64() else {
+    return (400, error_json("range は \{@view.cell_write_limit} セルまで"))
+  }
+  let out : Array[Json] = []
+  for row in r.start.row..<=r.end.row {
+    let line : Array[Json] = []
+    for col in r.start.col..<=r.end.col {
+      let at : @core.CellRef = { row, col, }
+      let o = match human_entry(state, sheet, at).to_json() {
+        Object(o) => o
+        _ => Map([])
+      }
+      o["text"] = Json::string(
+        @view.cell_view(state.book, sheet, at).map(v => v.text).unwrap_or(""),
+      )
+      o["style"] = Json::number(
+        sheet.get(at).map(c => c.style).unwrap_or(0).to_double(),
+      )
+      line.push(Json::object(o))
+    }
+    out.push(Json::array(line))
+  }
+  (200, { "rows": Json::array(out) })
 }
 
 ///|
