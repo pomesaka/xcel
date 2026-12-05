@@ -16,6 +16,21 @@ pub(all) struct CellRef {
 ///|
 /// 0 から数えた列の番号を、A、B、…、Z、AA の綴りにする。
 pub fn col_to_letters(col : Int32) -> String {
+  if col >= 0 && col < short_col_names.length() {
+    return short_col_names[col]
+  }
+  letters_of(col)
+}
+
+///|
+/// 2 文字まで（A から ZZ）の列の綴り。行の編集は式の参照の数だけ綴りを作るので、作り置きを返す
+let short_col_names : FixedArray[String] = FixedArray::makei(
+  26 + 26 * 26,
+  letters_of,
+)
+
+///|
+fn letters_of(col : Int32) -> String {
   let buf = StringBuilder()
   let chars : Array[Char] = []
   let mut n = col + 1
