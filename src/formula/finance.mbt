@@ -252,6 +252,17 @@ fn dispatch_finance(
       }
       num(p)
     }
+    "VDB" => fn_vdb(args, ctx)
+    "DOLLARDE" | "DOLLARFR" => {
+      check_argc(args, 2, 2)
+      num(
+        dollar_fraction(
+          name == "DOLLARDE",
+          num_arg(args, 0, ctx),
+          num_arg(args, 1, ctx),
+        ),
+      )
+    }
     _ => return None
   }
   Some(v)
@@ -544,4 +555,166 @@ fn fn_db(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
     k += 1.0
   }
   num(d)
+}
+
+///|
+/// DOLLARDE(fractional_dollar, fraction) と DOLLARFR(decimal_dollar, fraction)。分数の表記（1.02 は 1 と 2/16）と
+/// 小数の間を変える。小数部の桁は fraction の 10 進の桁数。fraction は切り捨て、負なら #NUM!、0 なら #DIV/0!。
+/// 根拠: DOLLARDE と DOLLARFR の文書（https://support.microsoft.com/en-us/office/dollarde-function-db85aab0-1677-428a-9dfd-a38476693427、
+/// https://support.microsoft.com/en-us/office/dollarfr-function-0835d163-3023-4a33-9824-3042c5d4f495。どちらも 2026-12-06 に
+/// 403 で読めず、覚えに頼った）。
+/// FIXME: エラーの条件と、fraction が 10 の累乗のときの桁数は、実機で確かめていない。
+fn dollar_fraction(
+  to_decimal : Bool,
+  x : Double,
+  fraction : Double,
+) -> Double raise Fail {
+  let f = trunc_num(fraction)
+  if f < 0.0 {
+    raise Fail(Num)
+  }
+  if f < 1.0 {
+    raise Fail(Div0)
+  }
+  let scale = @math.pow(10.0, @math.log10(f).ceil())
+  let sign = if x < 0.0 { -1.0 } else { 1.0 }
+  let a = x.abs()
+  let whole = a.floor()
+  let part = a - whole
+  sign *
+  (whole + (if to_decimal { part * scale / f } else { part * f / scale }))
+}
+
+///|
+/// VDB(cost, salvage, life, start_period, end_period, [factor], [no_switch])。倍率法で、no_switch が偽なら定額法の方が
+/// 大きくなった期から定額法に切り替える。期の端の小数は、その期の額を割合で分ける。
+/// 根拠: VDB の文書（https://support.microsoft.com/en-us/office/vdb-function-dde4e207-f3fa-488d-91d2-66d55e861d73、
+/// 2026-12-06 に 403 で読めず、覚えに頼った）。計算の手順は LibreOffice の ScVDB にならった。
+/// FIXME: エラーの条件（start が負、end が start より小さいか life より大きい、cost が負、salvage が cost より大きい、
+/// factor が 0 以下なら #NUM!）は、実機で確かめていない。
+fn fn_vdb(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
+  check_argc(args, 5, 7)
+  let cost = num_arg(args, 0, ctx)
+  let salvage = num_arg(args, 1, ctx)
+  let life = num_arg(args, 2, ctx)
+  let start = num_arg(args, 3, ctx)
+  let end = num_arg(args, 4, ctx)
+  let factor = opt_num(args, 5, 2.0, ctx)
+  let no_switch = if absent(args, 6) { false } else { bool_arg(args, 6, ctx) }
+  if start < 0.0 ||
+    end < start ||
+    end > life ||
+    cost < 0.0 ||
+    salvage > cost ||
+    factor <= 0.0 ||
+    life <= 0.0 {
+    raise Fail(Num)
+  }
+  let int_start = start.floor()
+  let int_end = end.ceil()
+  if no_switch {
+    let mut sum = 0.0
+    let mut i = int_start + 1.0
+    while i <= int_end {
+      let mut term = ddb_period(cost, salvage, life, i, factor)
+      if i == int_start + 1.0 {
+        term *= @cmp.minimum(end, int_start + 1.0) - start
+      } else if i == int_end {
+        term *= end + 1.0 - int_end
+      }
+      sum += term
+      i += 1.0
+    }
+    return num(sum)
+  }
+  let mut part = 0.0
+  if start != int_start {
+    let rest = cost - inter_vdb(cost, salvage, life, life, int_start, factor)
+    part += (start - int_start) *
+      inter_vdb(rest, salvage, life, life - int_start, 1.0, factor)
+  }
+  if end != int_end {
+    let s = int_end - 1.0
+    let rest = cost - inter_vdb(cost, salvage, life, life, s, factor)
+    part += (int_end - end) *
+      inter_vdb(rest, salvage, life, life - s, int_end - s, factor)
+  }
+  let cost = cost - inter_vdb(cost, salvage, life, life, int_start, factor)
+  num(
+    inter_vdb(
+      cost,
+      salvage,
+      life,
+      life - int_start,
+      int_end - int_start,
+      factor,
+    ) -
+    part,
+  )
+}
+
+///|
+/// 倍率法の period 期目の額（LibreOffice の ScGetDDB）。
+fn ddb_period(
+  cost : Double,
+  salvage : Double,
+  life : Double,
+  period : Double,
+  factor : Double,
+) -> Double {
+  let mut rate = factor / life
+  let old = if rate >= 1.0 {
+    rate = 1.0
+    if period == 1.0 {
+      cost
+    } else {
+      0.0
+    }
+  } else {
+    cost * @math.pow(1.0 - rate, period - 1.0)
+  }
+  let new = cost * @math.pow(1.0 - rate, period)
+  let d = if new < salvage { old - salvage } else { old - new }
+  @cmp.maximum(d, 0.0)
+}
+
+///|
+/// 1 期目から period 期目までの額の和。定額法の方が大きくなった期から切り替える（LibreOffice の ScInterVDB）。
+/// life1 は定額法で割る残りの期の数。
+fn inter_vdb(
+  cost : Double,
+  salvage : Double,
+  life : Double,
+  life1 : Double,
+  period : Double,
+  factor : Double,
+) -> Double {
+  let int_end = period.ceil()
+  let mut rest = cost - salvage
+  let mut straight = false
+  let mut lia = 0.0
+  let mut sum = 0.0
+  let mut i = 1.0
+  while i <= int_end {
+    let mut term = 0.0
+    if !straight {
+      let d = ddb_period(cost, salvage, life, i, factor)
+      lia = rest / (life1 - (i - 1.0))
+      if lia > d {
+        term = lia
+        straight = true
+      } else {
+        term = d
+        rest -= d
+      }
+    } else {
+      term = lia
+    }
+    if i == int_end {
+      term *= period + 1.0 - int_end
+    }
+    sum += term
+    i += 1.0
+  }
+  sum
 }
