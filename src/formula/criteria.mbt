@@ -17,14 +17,16 @@ priv enum Criteria {
 /// 条件の値を読む。文字列なら先頭の比較の演算子を外し、残りを数値、真偽値、エラー値、文字列の順に読む。
 /// 根拠: COUNTIF の文書「? は任意の 1 文字、* は任意の並び、? や * そのものは ~ を前に付ける。
 /// 条件は大文字小文字を区別しない」（https://support.microsoft.com/en-us/office/countif-function-e0de10c6-f885-4e71-abb4-1f464816df34）。
-/// FIXME: `""`、`"="`、`"<>"` の違い、数値の条件が数値に読める文字列のセルに当たること、空のセルを条件に
-/// 渡したときの扱いは、公式の文書に無く、Excel の実機でも確かめていない。
+/// 空のセルを条件に渡すと 0 として扱う。根拠: COUNTIFS の文書「criteria が空のセルへの参照なら、
+/// 空のセルを 0 として扱う」（https://support.microsoft.com/en-us/office/countifs-function-dda3dc6e-f74e-4aee-88bc-aa8c2a866842）。
+/// FIXME: `""`、`"="`、`"<>"` の違いと、数値の条件が数値に読める文字列のセルに当たることは、
+/// 公式の文書に無く、Excel の実機でも確かめていない。
 fn parse_criteria(c : @core.Value, today : Int32) -> Criteria {
   match c {
     Number(n) => Num(Eq, n)
     Bool(b) => BoolC(Eq, b)
     Error(e) => Err(Eq, e)
-    Empty => Str(Eq, "")
+    Empty => Num(Eq, 0.0)
     Text(s) => {
       let (op, rest) = if s.has_prefix("<>") {
         (Ne, s[2:].to_owned())
@@ -132,6 +134,30 @@ fn wildcard_match(pattern : String, text : String) -> Bool {
   if !pattern.contains_any(chars="*?~") {
     return text_compare(pattern, text) == 0
   }
+  wildcard_matcher(pattern, text, prefix=false)(0)
+}
+
+///|
+/// ワイルドカードで text の from 文字目（0 から）以降を探し、一致の始まる最初の位置を返す（SEARCH が使う）。
+/// 大文字小文字を区別しない。
+fn wildcard_search(pattern : String, text : String, from : Int32) -> Int32? {
+  let at = wildcard_matcher(pattern, text, prefix=true)
+  for j = from; j < text.length(); j = j + 1 {
+    if at(j) {
+      return Some(j)
+    }
+  }
+  None
+}
+
+///|
+/// text の位置 j から pattern が一致するかを返す関数。prefix が true なら、pattern を使い切った時点で
+/// text が残っていても一致とする。一致の表は始まりの位置によらないので、同じ関数で位置を変えて何度も引ける。
+fn wildcard_matcher(
+  pattern : String,
+  text : String,
+  prefix~ : Bool,
+) -> (Int32) -> Bool {
   let p = pattern.to_lower().to_array()
   let t = text.to_lower().to_array()
   // p の位置 i 以降が t の位置 j 以降に一致するか、を後ろから埋める
@@ -143,7 +169,7 @@ fn wildcard_match(pattern : String, text : String) -> Bool {
       return b
     }
     let r = if i == p.length() {
-      j == t.length()
+      prefix || j == t.length()
     } else {
       match p[i] {
         '*' => go(i + 1, j) || (j < t.length() && go(i, j + 1))
@@ -156,5 +182,5 @@ fn wildcard_match(pattern : String, text : String) -> Bool {
     memo[i][j] = Some(r)
     r
   }
-  go(0, 0)
+  j => go(0, j)
 }

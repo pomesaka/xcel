@@ -97,6 +97,7 @@ priv struct SheetIndex {
 pub struct Calc {
   priv book : @core.Workbook
   priv today : Int32
+  priv now : Double
   priv formulas : Map[CellKey, FormulaCell]
   priv skipped : Map[CellKey, SkippedCell]
   priv index : Map[String, SheetIndex]
@@ -138,11 +139,13 @@ priv struct ArraySpan {
 }
 
 ///|
-/// 式を読み、依存の逆引きを作る。まだ計算しない。today は TODAY() が返すシリアル値。
-pub fn Calc::new(book : @core.Workbook, today~ : Int32) -> Calc {
+/// 式を読み、依存の逆引きを作る。まだ計算しない。today は TODAY() が返すシリアル値、
+/// now は NOW() が返すシリアル値（小数部が時刻）。now を省くと today の 0 時。
+pub fn Calc::new(book : @core.Workbook, today~ : Int32, now? : Double) -> Calc {
   let calc = {
     book,
     today,
+    now: now.unwrap_or(today.to_double()),
     formulas: Map([]),
     skipped: Map([]),
     index: Map([]),
@@ -925,6 +928,7 @@ fn Pass::env(
     sheet: key.sheet,
     cell: key.at,
     today: calc.today,
+    now: calc.now,
     get_cell: (sheet, at) => {
       // シートを書かない参照は、式のシートの名前（env の sheet）がそのまま来る
       if physical_equal(sheet, key.sheet) && own is Some(s) {

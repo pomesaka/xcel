@@ -56,11 +56,12 @@ fn Opened::can_add_formats(self : Opened) -> Bool {
 }
 
 ///|
-/// ブックを再計算してから持つ。today は TODAY() の日（1900 年基準のシリアル値）。
-/// FIXME: today は起動したときに決める。日をまたいで動かし続けると TODAY() が前の日のまま。
-fn State::new(file : String, opened : Opened, today : Int32) -> State {
+/// ブックを再計算してから持つ。now は NOW() が返す今の日付と時刻（1900 年基準のシリアル値）で、
+/// TODAY() はその整数部。
+/// FIXME: now は起動したときに決める。動かし続けると NOW() は起動した時刻のまま、日をまたぐと TODAY() が前の日のまま。
+fn State::new(file : String, opened : Opened, now : Double) -> State {
   let book = opened.workbook()
-  let calc = @calc.Calc::new(book, today~)
+  let calc = @calc.Calc::new(book, today=now.floor().to_int(), now~)
   let report = calc.recalc_missing()
   {
     file,

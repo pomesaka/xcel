@@ -9,7 +9,7 @@ fn file_state(rows : String) -> (State, Bytes) {
     ),
   )
   let book = @xlsx.Book::open(bytes) catch { e => abort("\{e}") }
-  (State::new("b.xlsx", File(path="/w/b.xlsx", book~), 46024), bytes)
+  (State::new("b.xlsx", File(path="/w/b.xlsx", book~), 46024.0), bytes)
 }
 
 ///|

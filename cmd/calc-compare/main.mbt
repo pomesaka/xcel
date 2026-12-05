@@ -295,7 +295,7 @@ fn same(a : @core.Value, b : @core.Value) -> Bool {
 ///|
 /// 式の中で、引数にエラーが無いのにエラーを返す、いちばん内側の関数。関数の名前と、エラー値と、
 /// 引数の値の種類を返す。式の文字は取引先の資料なので出さない。
-/// 参照を返す関数（OFFSET、INDEX、INDIRECT）は、1 つの値にすると範囲が #VALUE! になるので、ROWS で包んで確かめる。
+/// 参照を返す関数（Expr::may_return_reference）は、1 つの値にすると範囲が #VALUE! になるので、ROWS で包んで確かめる。
 fn first_error(
   e : @formula.Expr,
   key : @calc.CellKey,
@@ -303,9 +303,10 @@ fn first_error(
   saved : Map[@calc.CellKey, @core.Value],
 ) -> String? {
   let value = (x : @formula.Expr) => {
-    let text = match x {
-      Call("OFFSET" | "INDEX" | "INDIRECT", _) => "ROWS(" + x.to_formula() + ")"
-      _ => x.to_formula()
+    let text = if x.may_return_reference() {
+      "ROWS(" + x.to_formula() + ")"
+    } else {
+      x.to_formula()
     }
     ev(key, text).unwrap_or(Error(NA))
   }

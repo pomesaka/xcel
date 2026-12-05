@@ -65,6 +65,7 @@ pub(all) struct Env {
   sheet : String
   cell : @core.CellRef
   today : Int32
+  now : Double
   get_cell : (String, @core.CellRef) -> @core.Value
   sheet_extent : (String) -> Extent?
   number_format : (String, @core.CellRef) -> Result[@core.NumFmt, @core.NumFmtError]
@@ -95,6 +96,7 @@ pub fn Expr::edit_rows(Self, @core.RowEdit, home~ : String, edited~ : String) ->
 pub fn Expr::function_names(Self) -> Array[String]
 pub fn Expr::has_dynamic_refs(Self) -> Bool
 pub fn Expr::is_volatile(Self) -> Bool
+pub fn Expr::may_return_reference(Self) -> Bool
 pub fn Expr::references(Self) -> Array[RefUse]
 pub fn Expr::shift(Self, Int32, Int32) -> Self
 pub fn Expr::to_formula(Self) -> String

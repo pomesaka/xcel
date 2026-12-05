@@ -58,3 +58,30 @@ test "まだ評価していない OFFSET の式は、どこを書いても計算
   set_value(calc, "Z9", n(2.0)) |> ignore
   assert_eq(value(book, "Z1"), n(-1.0))
 }
+
+///|
+test "NOW は Calc::new の now を返し、省くと today の 0 時。揮発性で、どのセルを書いても計算する" {
+  let cases : Array[(String, Double?, Double)] = [
+    ("now を渡す", Some(46000.5), 46000.5),
+    ("now を省く", None, 46000.0),
+  ]
+  for c in cases {
+    let book = book_of([("A1", F("NOW()", Empty)), ("B1", F("A1+1", Empty))])
+    let calc = @calc.Calc::new(book, today=46000, now?=c.1)
+    calc.recalc_all() |> ignore
+    assert_eq(value(book, "A1"), n(c.2), msg=c.0)
+    // 古い値に置き直し、無関係のセルを書くと計算し直す
+    book
+    .sheet("Sheet1")
+    .unwrap()
+    .set(key("A1").at, {
+      value: n(0.0),
+      formula: Some(@core.Formula::normal("NOW()")),
+      style: 0,
+    })
+    .unwrap()
+    let r = set_value(calc, "Z9", n(1.0))
+    assert_true(r.changed.contains(key("A1")), msg=c.0)
+    assert_eq(value(book, "B1"), n(c.2 + 1.0), msg=c.0)
+  }
+}

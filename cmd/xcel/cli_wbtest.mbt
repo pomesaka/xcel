@@ -641,7 +641,7 @@ test "read: 式の結果が空の文字列のセルは --with-empty-formulas で
 test "cf: ガントの棒" {
   let cf = (args : Array[String]) => {
     @json.parse(
-      execute(parse_command(args), _ => @testbook.sample(), today=0).stdout,
+      execute(parse_command(args), _ => @testbook.sample(), now=0.0).stdout,
     )
   }
   let bars = (j : Json) => {
@@ -806,7 +806,7 @@ test "--help: コマンドの一覧と、コマンドごとの使い方" {
 test "cf: 棒に規則の priority を付け、--rule で絞る" {
   let cf = (args : Array[String]) => {
     @json.parse(
-      execute(parse_command(args), _ => @testbook.sample(), today=0).stdout,
+      execute(parse_command(args), _ => @testbook.sample(), now=0.0).stdout,
     )
   }
   let base = [
