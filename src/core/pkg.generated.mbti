@@ -601,6 +601,7 @@ pub fn StyleTable::new() -> Self
 pub fn StyleTable::num_fmt_code(Self, Int32) -> String?
 pub fn StyleTable::num_fmt_of(Self, Int32) -> Result[NumFmt, NumFmtError]
 pub fn StyleTable::set_colors(Self, ColorContext) -> Unit
+pub fn StyleTable::set_kin(Self, xfs~ : Array[Int32], fonts~ : Array[Int32]) -> Unit
 pub fn StyleTable::set_locale(Self, Locale) -> Unit
 pub fn StyleTable::set_num_fmt(Self, Int32, String) -> Unit
 pub fn StyleTable::with_format(Self, Int32, FormatPatch) -> Result[Int32, NumFmtError]

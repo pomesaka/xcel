@@ -1,6 +1,6 @@
 ///|
 /// POST /api/set の本文の形。画面、CLI、サーバー（とそのテスト）が、ここの関数で作って読む。
-/// 本文の JSON: {"sheet": 名前, "cells": [{"at": "B3", Entry の JSON の欄, "expect"?: Entry, "num_fmt"?: 番号, "style"?: 番号}], "client"?: 文字, "base"?: 版}
+/// 本文の JSON: {"sheet": 名前, "cells": [{"at": "B3", Entry の JSON の欄, "expect"?: Entry, "num_fmt"?: 番号, "style"?: 番号, "style_expect"?: 番号}], "client"?: 文字, "base"?: 版}
 
 ///|
 /// 1 つのセルへの書き込み。expect があれば、今の中身が expect のときだけ書く（元に戻すが、ほかで変わったセルを上書きしないため）。
@@ -19,8 +19,9 @@ pub(all) struct CellWrite {
 pub(all) enum StyleWrite {
   /// 打った形が表す表示の形式（Input の num_fmt。JSON の "num_fmt"）。今のセルの形式が標準のときだけ当てる
   Typed(Int32)
-  /// 書式の番号（cellXfs の位置。JSON の "style"）へ戻す。元に戻すが、書き込みで変えた書式を戻すのに使う
-  Restore(Int32)
+  /// 書式の番号 to（cellXfs の位置。JSON の "style"）へ戻す。元に戻すが、書き込みで変えた書式を戻すのに使う。
+  /// 今の書式が expect（書き込みの後の番号。JSON の "style_expect"）でなければ、ほかで書式が替わったので戻さない
+  Restore(to~ : Int32, expect~ : Int32)
 }
 
 ///|
@@ -48,7 +49,10 @@ pub fn SetBody::to_json(self : SetBody) -> Json {
     }
     match w.style {
       Some(Typed(n)) => o["num_fmt"] = Json::number(n.to_double())
-      Some(Restore(n)) => o["style"] = Json::number(n.to_double())
+      Some(Restore(to~, expect~)) => {
+        o["style"] = Json::number(to.to_double())
+        o["style_expect"] = Json::number(expect.to_double())
+      }
       None => ()
     }
     Json::object(o)
@@ -91,7 +95,11 @@ pub fn parse_set_body(j : Json) -> Result[SetBody, String] {
     }
     let body : Map[String, Json] = Map([])
     for k, v in c {
-      if k != "at" && k != "expect" && k != "num_fmt" && k != "style" {
+      if k != "at" &&
+        k != "expect" &&
+        k != "num_fmt" &&
+        k != "style" &&
+        k != "style_expect" {
         body[k] = v
       }
     }
@@ -115,12 +123,20 @@ pub fn parse_set_body(j : Json) -> Result[SetBody, String] {
         Some(_) => Err(a1 + ": " + key + " は 0 以上の整数")
       }
     }
-    let style = match (index("num_fmt"), index("style")) {
-      (Err(m), _) | (_, Err(m)) => return Err(m)
-      (Ok(Some(_)), Ok(Some(_))) =>
+    let style = match
+      (index("num_fmt"), index("style"), index("style_expect")) {
+      (Err(m), _, _) | (_, Err(m), _) | (_, _, Err(m)) => return Err(m)
+      (Ok(Some(_)), Ok(Some(_)), _) =>
         return Err(a1 + ": num_fmt と style は片方だけ書く")
-      (Ok(Some(n)), _) => Some(Typed(n))
-      (_, Ok(Some(n))) => Some(Restore(n))
+      (Ok(Some(n)), Ok(None), Ok(None)) => Some(Typed(n))
+      (_, Ok(Some(to)), Ok(Some(expect))) => Some(Restore(to~, expect~))
+      (_, Ok(Some(_)), Ok(None)) =>
+        return Err(
+          a1 +
+          ": style には style_expect（書き込みの後の書式の番号）を付ける",
+        )
+      (_, Ok(None), Ok(Some(_))) =>
+        return Err(a1 + ": style_expect は style と一緒に書く")
       _ => None
     }
     cells.push({ at, entry, expect, style, })
@@ -146,8 +162,9 @@ pub(all) struct Written {
   at : @core.CellRef
   before : Entry
   after : Entry
-  /// 書き込みでセルの書式を変えたときの、書く前の書式の番号。変えなければ None
+  /// 書き込みでセルの書式を変えたときの、書く前と書いた後の書式の番号。変えなければ None
   style_before : Int32?
+  style_after : Int32?
 }
 
 ///|
@@ -159,6 +176,9 @@ pub fn Written::to_json(self : Written) -> Json {
   }
   if self.style_before is Some(s) {
     o["style_before"] = Json::number(s.to_double())
+  }
+  if self.style_after is Some(s) {
+    o["style_after"] = Json::number(s.to_double())
   }
   Json::object(o)
 }
@@ -182,11 +202,19 @@ pub fn written_of_reply(reply : Json) -> (String, Array[Written]) {
       entry_of_json(a) is Ok(after) else {
       continue
     }
-    let style_before = match wo.get("style_before") {
-      Some(Number(n, ..)) => Some(n.to_int())
-      _ => None
+    let style_of = (key : String) => {
+      match wo.get(key) {
+        Some(Number(n, ..)) => Some(n.to_int())
+        _ => None
+      }
     }
-    out.push({ at, before, after, style_before, })
+    out.push({
+      at,
+      before,
+      after,
+      style_before: style_of("style_before"),
+      style_after: style_of("style_after"),
+    })
   }
   (sheet, out)
 }
@@ -194,7 +222,7 @@ pub fn written_of_reply(reply : Json) -> (String, Array[Written]) {
 ///|
 /// 書いたセルを、書く前の中身に戻す本文。書いた後の中身を expect に付けるので、
 /// その後にほかで変わったセルは、サーバーが書かずに skipped で返す。
-/// 書き込みで書式を変えたセルは、書く前の書式に戻す。元に戻した返事の written を渡すと、やり直しになる。
+/// 書き込みで書式を変えたセルは、書く前の書式に戻す（書いた後の書式を style_expect に付ける）。元に戻した返事の written を渡すと、やり直しになる。
 pub fn revert_body(
   sheet : String,
   written : Array[Written],
@@ -206,7 +234,10 @@ pub fn revert_body(
       at: w.at,
       entry: w.before,
       expect: Some(w.after),
-      style: w.style_before.map(s => StyleWrite::Restore(s)),
+      style: match (w.style_before, w.style_after) {
+        (Some(to), Some(expect)) => Some(StyleWrite::Restore(to~, expect~))
+        _ => None
+      },
     }),
     client,
     base: None,

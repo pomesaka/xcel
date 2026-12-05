@@ -54,13 +54,13 @@ const INDEX_TAIL : String =
   #|  #bar { flex: 1 0 100%; min-width: 0; display: flex; flex-wrap: wrap; row-gap: var(--space-1); align-items: center; gap: var(--space-2); padding: 0 0 var(--space-2); }
   #|  #addr { min-width: 4.5rem; font-variant-numeric: tabular-nums; color: var(--header-muted-foreground); font-weight: var(--weight-control); }
   #|  /* 選んだセルにコメントがあるときだけ出る。高さは数式バーに合わせ、帯の 2 行目を高くしない */
-  #|  #cell-comment { all: unset; box-sizing: border-box; display: inline-flex; align-items: center; gap: var(--space-1); height: 1.75rem;
+  #|  #cell-comment { all: unset; box-sizing: border-box; display: inline-flex; align-items: center; gap: var(--space-1); height: var(--fmt-h);
   #|    padding: 0 var(--space-2); border-radius: var(--radius-field); cursor: pointer; white-space: nowrap;
   #|    background: var(--header-accent); color: var(--header-accent-foreground); font-weight: var(--weight-control); }
   #|  #cell-comment[hidden] { display: none; }
   #|  #cell-comment:hover { background: color-mix(in srgb, var(--header-foreground) 22%, var(--header)); }
   #|  #cell-comment:focus-visible { outline: var(--focus-outline-width) solid var(--ring); outline-offset: 1px; }
-  #|  #input { flex: 1 1 8rem; min-width: 0; height: 1.75rem; box-sizing: border-box; padding: 0 var(--space-2); border: 0; border-radius: var(--radius-field);
+  #|  #input { flex: 1 1 8rem; min-width: 0; height: var(--fmt-h); box-sizing: border-box; padding: 0 var(--space-2); border: 0; border-radius: var(--radius-field);
   #|    background: var(--header-foreground); color: var(--header); font: inherit; }
   #|  #input:focus-visible { outline-offset: 1px; }
   #|  @media (max-width: 639px) {
@@ -201,12 +201,97 @@ const INDEX_TAIL : String =
   #|    #reply-form > #reply-error, #reply-form > label { grid-column: 1 / -1; }
   #|    #reply-form textarea { height: 3.5rem; min-height: var(--control-hit-size); max-height: 25dvh; }
   #|  }
+  #|  /* 書式の帯。数式バー（#bar）の右端に置き、帯の高さを増やさない。数式バーの入力欄（明るい面）より弱く見せるため、
+  #|   * 面を持たない ghost のボタンを header-muted-foreground で描き、効いている書式だけ header-accent の面にする。
+  #|   * ボタンの高さは数式バーの入力欄と同じ 1.75rem（space-8 − space-1）。押す大きさは control-hit-size より小さいが、
+  #|   * 帯を 2 行に収めて格子の縦を奪わないためで、指で触る端末（pointer: coarse）では control-hit-size に戻す。 */
+  #|  :root { --fmt-h: calc(var(--space-8) - var(--space-1)); }
+  #|  .fmt { display: flex; align-items: center; flex: none; }
+  #|  .fmt-tools { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); }
+  #|  .fmt .fmt-toggle { display: none; }
+  #|
+  #|  .fmt-btn { all: unset; box-sizing: border-box; position: relative; display: inline-flex; align-items: center; justify-content: center; gap: var(--space-1);
+  #|    height: var(--fmt-h); min-width: var(--fmt-h); padding: 0 var(--space-1); border-radius: var(--radius-field); cursor: pointer; white-space: nowrap;
+  #|    color: var(--header-muted-foreground); font-weight: var(--weight-control); }
+  #|  .fmt-btn .ico { font-size: var(--icon-size-action); }
+  #|  .fmt-btn.fmt-text { padding: 0 var(--space-1) 0 var(--space-2); }
+  #|  .fmt-btn.fmt-text .ico { font-size: var(--text-action); }
+  #|  .fmt-btn:hover { color: var(--header-foreground); }
+  #|  .fmt-btn[aria-pressed="true"], .fmt-btn[aria-expanded="true"] { background: var(--header-accent); color: var(--header-accent-foreground); }
+  #|  .fmt-btn:focus-visible { outline: var(--focus-outline-width) solid var(--ring); outline-offset: 1px; }
+  #|  .fmt-btn[aria-disabled="true"] { opacity: var(--disabled-opacity); cursor: default; }
+  #|  .fmt-btn[aria-disabled="true"]:hover { color: var(--header-muted-foreground); }
+  #|  .fmt-tools[aria-busy="true"] .fmt-btn { cursor: progress; }
+  #|  @media (pointer: coarse) { .fmt-btn { height: var(--control-hit-size); min-width: var(--control-hit-size); } }
+  #|
+  #|  /* 塗りのボタンは、バケツの下に打つ先のセルの塗りを帯で見せる。塗りなしは帯を出さない */
+  #|  .fmt-fill { flex-direction: column; gap: 0; padding-top: var(--space-1); }
+  #|  .fmt-fill .ico { font-size: var(--text-action); }
+  #|  .fmt-swatch { width: var(--icon-size-action); height: var(--space-1); margin-top: 1px; border-radius: 1px; background: var(--fmt-current, transparent); }
+  #|  .fmt-fill[data-fill="none"] .fmt-swatch { visibility: hidden; }
+  #|
+  #|  .fmt-sep { width: 1px; align-self: stretch; margin: var(--space-1) var(--space-1); background: var(--header-border); }
+  #|
+  #|  /* メニュー。帯の下に浮く面 */
+  #|  .fmt-wrap { position: relative; display: inline-flex; }
+  #|  .fmt-pop { position: absolute; top: calc(100% + var(--space-1)); right: 0; z-index: 5; box-sizing: border-box;
+  #|    padding: var(--space-1); border: 1px solid var(--border); border-radius: var(--radius-card);
+  #|    background: var(--popover); color: var(--popover-foreground); box-shadow: var(--shadow-md); }
+  #|  .fmt-pop.to-start { right: auto; left: 0; }
+  #|  .fmt-pop[hidden] { display: none; }
+  #|  .fmt-item { all: unset; box-sizing: border-box; display: flex; align-items: center; gap: var(--space-2); width: 100%;
+  #|    height: var(--space-8); padding: 0 var(--space-2); border-radius: var(--radius-field); cursor: pointer; white-space: nowrap;
+  #|    color: var(--control-foreground); font-weight: var(--weight-control); }
+  #|  @media (pointer: coarse) { .fmt-item { height: var(--control-hit-size); } }
+  #|  .fmt-item:hover, .fmt-item:focus-visible { background: var(--accent); color: var(--accent-foreground); }
+  #|  .fmt-item:focus-visible { outline: var(--focus-outline-width) solid var(--ring); outline-offset: -2px; }
+  #|  .fmt-item .ico { font-size: var(--icon-size-action); }
+  #|  .fmt-none[aria-checked="true"] { background: var(--selected); color: var(--selected-foreground); box-shadow: inset 0 0 0 1px var(--selected-border); }
+  #|
+  #|  .fmt-list { min-width: 12rem; }
+  #|  .fmt-list .fmt-item { justify-content: space-between; gap: var(--space-6); }
+  #|  .fmt-eg { color: var(--reading-secondary); font-weight: var(--weight-body); font-variant-numeric: tabular-nums; }
+  #|
+  #|  /* 塗りの見本。色はセルに書く中身の色で、テーマの役割でない（composition.md の「中身が主の画面」） */
+  #|  .fmt-swatches { display: grid; grid-template-columns: repeat(4, var(--space-8)); gap: var(--space-1); padding: var(--space-1) 0 0; }
+  #|  @media (pointer: coarse) { .fmt-swatches { grid-template-columns: repeat(4, var(--control-hit-size)); } }
+  #|  .sw { all: unset; box-sizing: border-box; display: grid; place-items: center; aspect-ratio: 1; border-radius: var(--radius-field); cursor: pointer;
+  #|    background: var(--sw); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--popover-foreground) 22%, transparent); color: #000; }
+  #|  .sw.dark { color: #fff; }
+  #|  .sw .ico { font-size: var(--icon-size-action); visibility: hidden; stroke-width: 3; }
+  #|  .sw[aria-checked="true"] { outline: var(--focus-outline-width) solid var(--selected-border); outline-offset: 1px; }
+  #|  .sw[aria-checked="true"] .ico { visibility: visible; }
+  #|  .sw:focus-visible { outline: var(--focus-outline-width) solid var(--ring); outline-offset: 1px; }
+  #|
+  #|  /* 狭い幅。書式は「書式」のボタンで開く 3 行目にし、普段は格子に縦を残す */
+  #|  @media (max-width: 639px) {
+  #|    .fmt { display: contents; }
+  #|    .fmt .fmt-toggle { display: inline-flex; padding: 0 var(--space-1) 0 var(--space-2); }
+  #|    .fmt-toggle .ico { font-size: var(--text-action); }
+  #|    .fmt-tools { display: none; flex: 1 0 100%; }
+  #|    .fmt.open .fmt-tools { display: flex; }
+  #|  }
   #|</style>
   #|</head>
   #|<body>
   #|<header id="band"><h1 id="file"></h1><nav id="tabs" role="tablist" aria-label="シート"></nav><p id="status" role="status"></p>
   #|<button id="comments-toggle" class="band-btn" type="button" aria-controls="comments" aria-expanded="false" aria-keyshortcuts="Meta+Alt+M Control+Alt+M"></button>
-  #|<div id="bar"><span id="addr" aria-hidden="true"></span><button id="cell-comment" type="button" hidden></button><input id="input" aria-label="数式バー" autocomplete="off" spellcheck="false"></div></header>
+  #|<div id="bar"><span id="addr" aria-hidden="true"></span><button id="cell-comment" type="button" hidden></button><input id="input" aria-label="数式バー" autocomplete="off" spellcheck="false">
+  #|<div id="fmt" class="fmt">
+  #|<button id="fmt-toggle" class="fmt-btn fmt-toggle" type="button" aria-expanded="false" aria-controls="fmt-tools" aria-disabled="true">書式<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
+  #|<div id="fmt-tools" class="fmt-tools" role="toolbar" aria-label="書式">
+  #|<button id="fmt-bold" class="fmt-btn" type="button" aria-pressed="false" aria-label="太字" aria-keyshortcuts="Meta+B Control+B" title="太字（⌘B）" tabindex="0" aria-disabled="true"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 12h9a4 4 0 0 1 0 8H7a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h7a4 4 0 0 1 0 8"/></svg></button>
+  #|<span class="fmt-sep" aria-hidden="true"></span>
+  #|<div class="fmt-wrap"><button id="fmt-fill" class="fmt-btn fmt-fill" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="fmt-fill-menu" aria-label="塗りの色" title="塗りの色" tabindex="-1" data-fill="none" aria-disabled="true"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m19 11-8-8-8.6 8.6a2 2 0 0 0 0 2.8l5.2 5.2c.8.8 2 .8 2.8 0L19 11Z"/><path d="m5 2 5 5"/><path d="M2 13h15"/></svg><span class="fmt-swatch" aria-hidden="true"></span></button>
+  #|<div id="fmt-fill-menu" class="fmt-pop" role="menu" aria-label="塗りの色" hidden><button class="fmt-item fmt-none" role="menuitemradio" aria-checked="false" data-fill="none" type="button" tabindex="-1"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="m4 20 16-16"/></svg>塗りなし</button><div class="fmt-swatches"></div></div></div>
+  #|<span class="fmt-sep" aria-hidden="true"></span>
+  #|<button class="fmt-btn" type="button" aria-pressed="false" data-align="left" aria-label="左揃え" title="左揃え" tabindex="-1" aria-disabled="true"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 5H3"/><path d="M15 12H3"/><path d="M17 19H3"/></svg></button>
+  #|<button class="fmt-btn" type="button" aria-pressed="false" data-align="center" aria-label="中央揃え" title="中央揃え" tabindex="-1" aria-disabled="true"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 5H3"/><path d="M17 12H7"/><path d="M19 19H5"/></svg></button>
+  #|<button class="fmt-btn" type="button" aria-pressed="false" data-align="right" aria-label="右揃え" title="右揃え" tabindex="-1" aria-disabled="true"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 5H3"/><path d="M21 12H9"/><path d="M21 19H7"/></svg></button>
+  #|<span class="fmt-sep" aria-hidden="true"></span>
+  #|<div class="fmt-wrap"><button id="fmt-num" class="fmt-btn fmt-text" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="fmt-num-menu" title="表示の形式" tabindex="-1" aria-disabled="true">形式<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
+  #|<div id="fmt-num-menu" class="fmt-pop fmt-list" role="menu" aria-label="表示の形式" hidden><button class="fmt-item" role="menuitem" data-num="General" type="button" tabindex="-1"><span>標準</span><span class="fmt-eg">1234.5</span></button><button class="fmt-item" role="menuitem" data-num="#,##0" type="button" tabindex="-1"><span>数値</span><span class="fmt-eg">1,235</span></button><button class="fmt-item" role="menuitem" data-num="#,##0.00" type="button" tabindex="-1"><span>小数2桁</span><span class="fmt-eg">1,234.50</span></button><button class="fmt-item" role="menuitem" data-num="0%" type="button" tabindex="-1"><span>パーセント</span><span class="fmt-eg">45%</span></button><button class="fmt-item" role="menuitem" data-num="yyyy/mm/dd" type="button" tabindex="-1"><span>日付</span><span class="fmt-eg">2026/12/06</span></button><button class="fmt-item" role="menuitem" data-num="@" type="button" tabindex="-1"><span>文字列</span><span class="fmt-eg">001</span></button></div></div>
+  #|</div></div></div></header>
   #|<div id="scroller" data-theme="luma-light" role="tabpanel" tabindex="-1"><div id="spacer"></div></div><canvas id="grid"></canvas>
   #|<input id="editor" autocomplete="off" spellcheck="false">
   #|<aside id="comments" aria-label="コメント" hidden>

@@ -923,3 +923,53 @@ test "with_format で足した書式は、保存して開き直すと同じ書�
     assert_eq(got, want, msg="round \{round}")
   }
 }
+
+///|
+test "開き直して同じ書式を当てても、前の保存で足した xf とフォントを使い、styles.xml は増えない" {
+  let p = patch(
+    num_fmt="0.000",
+    bold=true,
+    fill=SolidFill(Rgb(0xFFFF8800)),
+    horizontal=Center,
+  )
+  let book = @xlsx.Book::open(@testbook.build(format_parts()))
+  let first = book.workbook.styles.with_format(1, p).unwrap()
+  let saved = book.save()
+  let again = @xlsx.Book::open(saved)
+  assert_eq(again.workbook.styles.with_format(1, p).unwrap(), first)
+  // 太字を外すと元のフォントの組に戻り、元の xf 1 を使う
+  assert_eq(
+    again.workbook.styles
+    .with_format(
+      first,
+      patch(num_fmt="General", bold=false, fill=ClearFill, horizontal=General),
+    )
+    .unwrap(),
+    1,
+  )
+  let styles = (b : Bytes) => unzip(b).get("xl/styles.xml").unwrap()
+  assert_eq(styles(again.save()), styles(saved))
+}
+
+///|
+test "組はモデルが持たない部分で分ける。下線や保護の違うフォントと xf は使わない" {
+  let parts = @testbook.with_part(
+    wb_parts(),
+    "xl/styles.xml",
+    Some(
+      @testbook.styles_xml(
+        "<fonts count=\"2\"><font><sz val=\"11\"/></font><font><b/><u/><sz val=\"11\"/></font></fonts>" +
+        "<fills count=\"1\"><fill/></fills><borders count=\"1\"><border/></borders>" +
+        "<cellXfs count=\"2\"><xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\" xfId=\"0\"/>" +
+        "<xf numFmtId=\"2\" fontId=\"0\" fillId=\"0\" borderId=\"0\" xfId=\"0\"><protection locked=\"0\"/></xf></cellXfs>",
+      ),
+    ),
+  )
+  let st = @xlsx.Book::open(@testbook.build(parts)).workbook.styles
+  // 下線の付いた太字のフォント 1 は、フォント 0 の太字にしない
+  let b = st.with_format(0, patch(bold=true)).unwrap()
+  assert_eq(st.cell_formats[b].font_id, 2)
+  // 保護の違う xf 1 は、xf 0 に 0.00 を当てた書式にしない
+  let n = st.with_format(0, patch(num_fmt="0.00")).unwrap()
+  assert_true(n != 1 && n >= 2)
+}

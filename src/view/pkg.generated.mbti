@@ -24,6 +24,8 @@ pub fn border_json(@core.Border, @core.ColorContext) -> @json.Json
 
 pub fn cell_align(@core.HAlign, @core.Value) -> Align
 
+pub fn cell_format(@core.Workbook, @core.Cell?, @core.ColorContext) -> CellFormatView
+
 pub fn cell_view(@core.Workbook, @core.Sheet, @core.CellRef) -> CellView?
 
 pub fn diff_keyed(@core.Workbook, @core.Workbook, String, String, header? : HeaderRows) -> Result[KeyedDiff, ViewError]
@@ -113,6 +115,14 @@ pub(all) struct CellChange {
   before : CellView?
   after : CellView?
 }
+
+#derive(Eq, @debug.Debug)
+pub(all) struct CellFormatView {
+  bold : Bool
+  fill : String?
+  horizontal : @core.HAlign
+}
+pub fn CellFormatView::to_json(Self) -> @json.Json
 
 #derive(Eq, @debug.Debug)
 pub(all) struct CellView {
@@ -270,7 +280,7 @@ pub(all) struct StyleRestore {
 #derive(Eq, @debug.Debug)
 pub(all) enum StyleWrite {
   Typed(Int32)
-  Restore(Int32)
+  Restore(to~ : Int32, expect~ : Int32)
 }
 
 #derive(Eq, @debug.Debug)
@@ -311,6 +321,7 @@ pub(all) struct Written {
   before : Entry
   after : Entry
   style_before : Int32?
+  style_after : Int32?
 }
 pub fn Written::to_json(Self) -> @json.Json
 

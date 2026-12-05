@@ -45,6 +45,8 @@ fn key_action(
       "Enter" => Commit(back, 0)
       "Tab" => Commit(0, back)
       "Escape" => Cancel
+      // 書式は打っている文字を変えないので、編集の間も当てる（Excel と同じ）
+      "b" | "B" if cmd && !shift => Bold
       _ => Pass
     }
   }
@@ -239,25 +241,47 @@ priv enum Step {
 }
 
 ///|
-fn Step::sheet(self : Step) -> String {
+/// 1 歩を変える口。口ごとの URL、断られたときの文、返事の読み方をここに寄せる。
+priv enum Api {
+  /// POST /api/set（値と式の書き込み）
+  SetApi
+  /// POST /api/format（書式）
+  FormatApi
+}
+
+///|
+fn Api::path(self : Api) -> String {
   match self {
-    Write(sheet~, ..) | Format(sheet~, ..) => sheet
+    SetApi => "/api/set"
+    FormatApi => "/api/format"
   }
 }
 
 ///|
-/// この 1 歩を送る口。
-fn Step::path(self : Step) -> String {
+/// 断られたときに帯に出す文。why はサーバーの error。
+fn Api::fail_text(self : Api, status : Int32, why : String) -> String {
   match self {
-    Write(..) => "/api/set"
-    Format(..) => "/api/format"
+    SetApi =>
+      "書けなかった（\{status}）: " +
+      why +
+      "。F2 で打った文字から直して、Enter で打ち直す"
+    FormatApi => "書式を変えられなかった（\{status}）: " + why
   }
 }
 
 ///|
-/// 返事から 1 歩を作る。path は送った口。1 つも変えていなければ None。
-fn step_of_reply(path : String, reply : Json) -> Step? {
-  if path == "/api/format" {
+/// この 1 歩を戻すときに送る口。
+fn Step::api(self : Step) -> Api {
+  match self {
+    Write(..) => SetApi
+    Format(..) => FormatApi
+  }
+}
+
+///|
+/// 返事から 1 歩を作る。api は送った口。1 つも変えていなければ None。
+fn step_of_reply(api : Api, reply : Json) -> Step? {
+  if api is FormatApi {
     return format_step_of_reply(reply)
   }
   let (sheet, written) = @view.written_of_reply(reply)

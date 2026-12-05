@@ -91,6 +91,8 @@ priv struct App {
   comments : CommentPanel
   /// シートを開いた後に選ぶ範囲（行0, 列0, 行1, 列1）。別のシートのコメントを開いたときに使う。
   mut select_after_open : (Int32, Int32, Int32, Int32)?
+  /// 打つ先のセルの書式（/api/cell の format）。選び直してから届くまでは None。
+  mut format_now : FormatState?
 }
 
 ///|
@@ -138,26 +140,15 @@ let pad = 2.5
 let font_px = 11.0
 
 ///|
-/// grid_chunk の flags の読み方。値は src/view の FLAG_* と同じ（web は js を小さく保つため src/view を読み込まない）。
-/// 値は src/view/grid_test.mbt の grid_chunk のテストが固定している。
-let flag_bold = 1
-
-///|
-let flag_italic = 2
-
-///|
-let flag_number = 16
-
-///|
 /// 横の揃え（0 左、1 右、2 中央）。
 fn align_of(flags : Int32) -> Int32 {
-  (flags >> 2) & 3
+  (flags >> @view.FLAG_ALIGN_SHIFT) & 3
 }
 
 ///|
 fn font_of(flags : Int32) -> String {
-  (if (flags & flag_italic) != 0 { "italic " } else { "" }) +
-  (if (flags & flag_bold) != 0 { "bold " } else { "" }) +
+  (if (flags & @view.FLAG_ITALIC) != 0 { "italic " } else { "" }) +
+  (if (flags & @view.FLAG_BOLD) != 0 { "bold " } else { "" }) +
   "\{font_px}px 'Hiragino Sans', 'Yu Gothic UI', sans-serif"
 }
 
@@ -562,7 +553,7 @@ fn draw_block(
       let avail = w - 2.0 * pad
       let align = align_of(d.flags)
       let color = d.color.unwrap_or("#1f1f1f")
-      if (d.flags & flag_number) != 0 && d.width > avail {
+      if (d.flags & @view.FLAG_NUMBER) != 0 && d.width > avail {
         // 数は切らずに # で埋める（Excel と同じ）
         if c >= c0 {
           let n = (avail / measure_text(ctx, "#", font)).to_int()
@@ -1097,6 +1088,7 @@ fn main {
     edit_error: "",
     comments: CommentPanel::new(),
     select_after_open: None,
+    format_now: None,
   }
   fetch_text("/api/book", app.token, fn(status, body) {
     if status != 200 {
@@ -1200,6 +1192,14 @@ fn main {
       },
     )
     setup_comment_panel(fn(kind, arg) { comment_action(app, kind, arg) })
+    setup_format_bar(
+      Json::array(
+        fill_swatches.map(s => {
+          Json::array([Json::string(s.0), Json::string(s.1)])
+        }),
+      ).stringify(),
+      fn(kind, arg) { format_action(app, kind, arg) },
+    )
     load_comments(app)
     let wanted = hash_param("s")
     let start = match app.names.search(wanted) {
@@ -1274,13 +1274,18 @@ fn reload_version(app : App) -> Unit {
 
 ///|
 /// 書式が変わった（event: format。自分の変更も、ほかの画面や CLI の変更も届く）。開いているシートなら塊を取り直す。
-/// 塗り、太字、揃え、表示の文字は塊の中にあり、値と式は変わらないので、ほかのシートと数式バーの中身は取り直さない。
-/// 表示の形式で日付の打ち方（数式バーの中身）が変わることがあるので、編集していなければ打つ先の中身は取り直す。
+/// 塗り、太字、揃え、表示の文字は塊の中にあり、値と式は変わらないので、ほかのシートの塊は取り直さない。
+/// 変わった範囲（range か formatted）の塊だけでなく全部を取り直すのは、条件付き書式の塗りがほかのセルの書式に依らず、
+/// 塊の数も見える範囲の分だけで、取り直しが安いため（/api/set の change と同じ扱い）。
+/// 打つ先の書式（帯のボタン）も取り直す。表示の形式で日付の打ち方（数式バーの中身）が変わることがあるので、
+/// 編集していなければ数式バーの中身ごと取り直し、編集の間は書式だけを取り直す（打っている文字を消さない）。
 fn on_format(app : App, j : Json) -> Unit {
   match (app.sheet, field(j, "sheet")) {
     (Some(sv), Some(String(sheet))) if sv.name == sheet => {
       refetch_chunks(app)
-      if !app.editing {
+      if app.editing {
+        load_format(app)
+      } else {
         load_input(app)
       }
     }
