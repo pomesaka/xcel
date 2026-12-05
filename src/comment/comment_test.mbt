@@ -233,3 +233,40 @@ test "edit_rows: 編集したシートのコメントの範囲だけをずらし
     assert_eq(left, c.2, msg="case \{i}")
   }
 }
+
+///|
+test "edit_rows: シートの名前は大文字小文字を区別しない" {
+  let cs = @comment.Comments::new()
+  let _ = cs.add(sheet="Sheet1", range=range("A2"), text="x", at="t1")
+  let _ = cs.edit_rows("SHEET1", Insert(at=0, count=1))
+  assert_eq(cs.get("c1").map(c => c.range.to_a1()), Some("A3"))
+}
+
+///|
+test "to_file_json: 保存していない行の編集を逆に当てた番地で書き、足した行だけのコメントに snapped を立てる" {
+  let cs = sample()
+  // sample は c1 タスク!B3:C5、c2 一覧!A1、c3 タスク!D4。保存していない編集は、タスクの 1 行目の前に 1 行と、一覧の 2 行目を消す
+  let _ = cs.add(
+    sheet="タスク",
+    range=range("A1"),
+    text="足した行",
+    at="t5",
+  )
+  let unsaved : Array[(String, @core.RowEdit)] = [
+    ("タスク", Insert(at=0, count=1)),
+    ("一覧", Delete(at=1, count=1)),
+  ]
+  let back = @comment.Comments::parse(cs.to_file_json(unsaved[:]).stringify())
+  let got = ["c1", "c2", "c3", "c4"].map(id => {
+    let c = back.get(id).unwrap()
+    (id, c.range.to_a1(), c.snapped)
+  })
+  assert_eq(got, [
+    ("c1", "B2:C4", false),
+    ("c2", "A1", false),
+    ("c3", "D3", false),
+    ("c4", "A1", true),
+  ])
+  // 保存していない編集が無ければ、今の番地のまま
+  assert_eq(@comment.Comments::parse(cs.to_file_json([][:]).stringify()), cs)
+}

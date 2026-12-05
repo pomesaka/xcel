@@ -416,8 +416,9 @@ test "ブックの行の編集は、全部のシートの式と名前を書き�
   assert_true(report.rewritten.contains(("Sheet1", at("C8"))))
   assert_true(report.rewritten.contains(("Sheet2", at("A1"))))
   assert_eq(report.moved, [("Sheet1", at("C8"))])
-  assert_true(report.shifted.contains(("Sheet1", at("C7"))))
-  assert_true(report.shifted.contains(("Sheet1", at("C8"))))
+  assert_eq(report.shifted, [
+    ("Sheet1", @core.Range::parse("A6:XFD1048576").unwrap()),
+  ])
   assert_eq(book.row_edits(), [("Sheet1", ins(5, 1))])
 }
 
@@ -486,4 +487,55 @@ test "rewrite_defined_names はシートに限った名前に、そのシート�
     @core.rewrite_defined_names(names, ["S1", "S2"], (_, _, _, _) => None)
     is Err(UnreadableFormula(_)),
   )
+}
+
+///|
+test "range_before は編集の後の範囲を前の番地に戻し、足した行の中だけの範囲は直前の行に寄せる" {
+  let r = (a1 : String) => @core.Range::parse(a1).unwrap()
+  // (編集, 後の範囲, 前の範囲, 寄せたか)。ins と del は 0 から数えた行
+  let cases : Array[(@core.RowEdit, String, String, Bool)] = [
+    (ins(4, 2), "B2:C3", "B2:C3", false),
+    (ins(4, 2), "B7:C8", "B5:C6", false),
+    (ins(4, 2), "B3:C9", "B3:C7", false),
+    // 足した行 5:6 にかかる範囲は、足した行を除く
+    (ins(4, 2), "B5:C8", "B5:C6", false),
+    (ins(4, 2), "B3:C6", "B3:C4", false),
+    // 足した行の中だけ
+    (ins(4, 2), "B5:C6", "B4:C4", true),
+    (ins(0, 1), "A1", "A1", true),
+    (del(4, 2), "B2:C3", "B2:C3", false),
+    (del(4, 2), "B5:C6", "B7:C8", false),
+    (del(4, 2), "B3:C6", "B3:C8", false),
+  ]
+  for i, c in cases {
+    let (back, snapped) = c.0.range_before(r(c.1))
+    assert_eq((back.to_a1(), snapped), (c.2, c.3), msg="case \{i}")
+  }
+  // 当てた順の逆に戻す。1 行目の前に 2 行足してから 3 行目を消した後の A5 は、元の A4
+  let edits : Array[@core.RowEdit] = [ins(0, 2), del(2, 1)]
+  assert_eq(@core.range_before(edits[:], r("A5")), (r("A4"), false))
+  assert_eq(@core.range_before(edits[:], r("A1")), (r("A1"), true))
+}
+
+///|
+test "range_before は挿入の range の逆になる" {
+  for at in 0..<8 {
+    for count in 1..<=3 {
+      for s in 0..<8 {
+        for e in s..<10 {
+          let before : @core.Range = {
+            start: { row: s, col: 1, },
+            end: { row: e, col: 2, },
+          }
+          let edit : @core.RowEdit = Insert(at~, count~)
+          guard edit.range(before) is Some(after) else { continue }
+          assert_eq(
+            edit.range_before(after),
+            (before, false),
+            msg="\{at} \{count} \{s}:\{e}",
+          )
+        }
+      }
+    }
+  }
 }

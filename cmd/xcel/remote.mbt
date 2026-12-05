@@ -78,8 +78,12 @@ fn parse_remote(args : Array[String]) -> RemoteCommand? raise UsageError {
         op: Rows(
           sheet=flags.get("sheet"),
           kind~,
-          row=parse_row("row", row),
-          count=parse_count("count", count),
+          row=parse_row("row", row) catch {
+            _ => raise UsageError("bad <行> \{row}: a row number from 1")
+          },
+          count=parse_count("count", count) catch {
+            _ => raise UsageError("bad <行の数> \{count}: a number from 1")
+          },
         ),
       })
     }
@@ -206,29 +210,16 @@ fn remote_request(
         Err(m) => return Err(m)
       }
       let typed = @view.parse_input(input, date_system=book.date_system)
-      let cell : Map[String, Json] = Map([])
-      let key_json : Map[String, Json] = Map([])
-      key_json[key] = Json::string(value)
-      cell["key"] = Json::object(key_json)
-      cell["column"] = Json::string(column)
-      if typed.entry.to_json() is Object(e) {
-        for k, v in e {
-          cell[k] = v
-        }
-      }
-      if typed.num_fmt is Some(n) {
-        cell["num_fmt"] = Json::number(n.to_double())
-      }
-      let body : Map[String, Json] = Map([])
-      body["sheet"] = Json::string(name)
-      body["cells"] = Json::array([Json::object(cell)])
-      if header is Some(h) {
-        body["header_rows"] = {
-          "first": Json::number(h.first.to_double()),
-          "last": Json::number(h.last.to_double()),
-        }
-      }
-      Ok((POST, "/api/set", Some(Json::object(body))))
+      let body = @view.keyed_set_json(
+        sheet=name,
+        key~,
+        value~,
+        column~,
+        entry=typed.entry,
+        num_fmt=typed.num_fmt,
+        header~,
+      )
+      Ok((POST, "/api/set", Some(body)))
     }
     Set(sheet~, target=At(at), input~) => {
       let name = match sheet_name(sheet) {

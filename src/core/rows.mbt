@@ -19,6 +19,83 @@ pub(all) enum RowEdit {
 }
 
 ///|
+/// 編集の後の範囲を、編集の前の番地に戻す。Bool は、範囲が全部この挿入で足した行の中にあり、
+/// 戻す先が無いので、挿入の直前の行（1 行目への挿入なら 1 行目）に寄せたか。
+/// 範囲の一部が足した行にかかるときは、足した行を除いた部分に縮める。消した行を挟む範囲は、消した行の分だけ伸ばす
+/// （編集で縮んだ範囲を元に戻す）。range（編集を当てる向き）の逆。
+pub fn RowEdit::range_before(self : RowEdit, r : Range) -> (Range, Bool) {
+  match self {
+    Delete(at~, count~) => {
+      let back = (row : Int32) => if row >= at { row + count } else { row }
+      let start_row = back(r.start.row)
+      // 消した行の直後から始まる範囲の終わりと、消した行を挟む範囲の終わりは、どちらも count だけ戻す
+      (
+        {
+          start: { ..r.start, row: start_row, },
+          end: { ..r.end, row: back(r.end.row), },
+        },
+        false,
+      )
+    }
+    Insert(at~, count~) => {
+      let added_end = at + count
+      let start_row = if r.start.row < at {
+        r.start.row
+      } else if r.start.row < added_end {
+        at
+      } else {
+        r.start.row - count
+      }
+      let end_row = if r.end.row < at {
+        r.end.row
+      } else if r.end.row < added_end {
+        at - 1
+      } else {
+        r.end.row - count
+      }
+      if start_row <= end_row {
+        (
+          {
+            start: { ..r.start, row: start_row, },
+            end: { ..r.end, row: end_row, },
+          },
+          false,
+        )
+      } else {
+        let row = if at > 0 { at - 1 } else { 0 }
+        ({ start: { ..r.start, row, }, end: { ..r.end, row, }, }, true)
+      }
+    }
+  }
+}
+
+///|
+/// 編集を全部当てた後の範囲を、編集の前の番地に戻す。edits は当てた順で、後ろから逆に当てる。
+/// Bool は、どこかで足した行に寄せたか（RowEdit::range_before）。
+pub fn range_before(edits : ArrayView[RowEdit], r : Range) -> (Range, Bool) {
+  let mut out = r
+  let mut snapped = false
+  for i = edits.length() - 1; i >= 0; i = i - 1 {
+    let (back, s) = edits[i].range_before(out)
+    out = back
+    snapped = snapped || s
+  }
+  (out, snapped)
+}
+
+///|
+/// 編集で中身が動くか消える行の全部（編集の行からシートの下の端まで、全部の列）。
+pub fn RowEdit::below(self : RowEdit) -> Range {
+  let at = match self {
+    Insert(at~, ..) | Delete(at~, ..) => at
+  }
+  {
+    start: { row: at, col: 0, },
+    end: { row: MAX_ROWS - 1, col: MAX_COLS - 1, },
+  }
+}
+
+///|
 /// 編集が行の範囲の中か。count は 1 以上、行は MAX_ROWS の中。
 pub fn RowEdit::check(self : RowEdit) -> Result[Unit, ModelError] {
   let (at, count) = match self {
@@ -187,9 +264,10 @@ pub(all) struct RowEditReport {
   rewritten : Array[(String, CellRef)]
   /// 位置が変わった式のセル（綴りは変わらないこともある。ROW() のように位置で値の変わる式がある）
   moved : Array[(String, CellRef)]
-  /// 動いたか消えたセルの、編集の前と後の位置。綴りの変わらない式（`SUM(A:A)`、INDEX で引く式）も、
-  /// これらの位置の値が変わったものとして計算し直すのに使う
-  shifted : Array[(String, CellRef)]
+  /// 中身が動いたか消えたかもしれない範囲（編集したシートの、編集の行から下の全部）。綴りの変わらない式
+  /// （`SUM(A:A)`、INDEX で引く式）も、この範囲を読むなら値が変わったものとして計算し直すのに使う。
+  /// WHY セルごとに並べない: 書式だけのセルも含めると実際のブックで 84 万件になり、下流を探すのに 200ms かかった
+  shifted : Array[(String, Range)]
 }
 
 ///|
@@ -305,8 +383,8 @@ priv struct SheetPlan {
   formulas : Array[(CellRef, Formula)]
   /// 位置が変わった式のセル（編集の後の位置）
   moved : Array[CellRef]
-  /// 動いたか消えたセルの、編集の前と後の位置
-  shifted : Array[CellRef]
+  /// 中身が動いたか消えたかもしれない範囲。moves のときだけ
+  shifted : Range?
   merges : Array[Range]
   freeze : Freeze?
   auto_filter : AutoFilter?
@@ -328,7 +406,6 @@ fn Sheet::plan_row_edit(
   let rows : Array[(Int32, RowData)] = []
   let formulas : Array[(CellRef, Formula)] = []
   let moved : Array[CellRef] = []
-  let shifted : Array[CellRef] = []
   let mut failure : ModelError? = None
   self.rows.each(fn(row, data) {
     if failure is Some(_) {
@@ -339,12 +416,6 @@ fn Sheet::plan_row_edit(
       let col = data.cells.cols[i]
       let cell = data.cells.cells[i]
       let place = "\{self.name}!\{CellRef::to_a1({ row, col })}"
-      if moves && to != Some(row) {
-        shifted.push({ row, col, })
-        if to is Some(r) {
-          shifted.push({ row: r, col, })
-        }
-      }
       // 配列数式の範囲の一部だけを動かすか消す編集は、式のセルが消える行にあっても断る
       if moves &&
         cell.formula is Some({ kind: Array(range), .. }) &&
@@ -526,7 +597,11 @@ fn Sheet::plan_row_edit(
     rows,
     formulas,
     moved,
-    shifted,
+    shifted: if moves {
+      Some(edit.below())
+    } else {
+      None
+    },
     merges,
     freeze,
     auto_filter,
@@ -566,6 +641,9 @@ fn top_left(ranges : Array[Range]) -> CellRef {
 }
 
 ///|
+/// FIXME: 動く行のセルを 1 つずつ写すので、実際のブック（437k セルの大半が書式だけのセル、1 行の挿入）で
+/// セルと行の移動に約 58ms かかる（2026-12-06 に測った。PM と確認して今はやらない）。行の番号をキーにせず、
+/// 行を動かすときにセルを写さない持ち方にすれば、40〜50ms 減る見込み
 fn Sheet::commit_row_edit(
   self : Sheet,
   plan : SheetPlan,
@@ -587,8 +665,8 @@ fn Sheet::commit_row_edit(
   for at in plan.moved {
     report.moved.push((self.name, at))
   }
-  for at in plan.shifted {
-    report.shifted.push((self.name, at))
+  if plan.shifted is Some(r) {
+    report.shifted.push((self.name, r))
   }
   self.merges.clear()
   self.merges.append(plan.merges)

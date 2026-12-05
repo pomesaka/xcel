@@ -44,6 +44,9 @@ pub struct Comment {
   thread : Array[Message]
   mut resolved : Bool
   mut unsent : Bool
+  /// 保存していない挿入の行にだけあったまま、サーバーが止まったコメント。ファイルには挿入の直前の行に寄せて
+  /// 書いたので、人が付けた行とずれているかもしれない（Comments::to_file_json）。一度立ったら下ろさない
+  snapped : Bool
 }
 
 ///|
@@ -157,6 +160,7 @@ pub fn Comments::add(
     thread: [{ by: Human, at, text: require_text(text), }],
     resolved: false,
     unsent: false,
+    snapped: false,
   }
   self.items.push(c)
   c
@@ -225,7 +229,31 @@ pub fn Comment::to_json(self : Comment) -> Json {
     "resolved": Json::boolean(self.resolved),
     "unsent": Json::boolean(self.unsent),
     "waiting": Json::boolean(self.waiting()),
+    "snapped": Json::boolean(self.snapped),
   }
+}
+
+///|
+/// ファイルに書く形。守る決まりは「ファイルの番地は、いつもディスクの xlsx の番地と合う」。
+/// サーバーはずらした番地で持つので、保存していない行の編集（unsaved、当てた順）を逆に当てて書く
+/// （@core.range_before）。保存していない挿入の行にだけあるコメントは、挿入の直前の行に寄せて snapped を立てる。
+/// xlsx を保存した後に unsaved を空にして書き直せば、寄せたコメントは元の行に戻り、snapped も立たない。
+/// sheet は大文字小文字を区別しない。
+pub fn Comments::to_file_json(
+  self : Comments,
+  unsaved : ArrayView[(String, @core.RowEdit)],
+) -> Json {
+  let items = self.items.map(c => {
+    let lower = c.sheet.to_lower()
+    let edits = unsaved
+      .iter()
+      .filter(e => e.0.to_lower() == lower)
+      .map(e => e.1)
+      .collect()
+    let (range, snapped) = @core.range_before(edits[:], c.range)
+    { ..c, range, snapped: c.snapped || snapped, }.to_json()
+  })
+  { "version": Json::number(1), "comments": Json::array(items) }
 }
 
 ///|
@@ -326,6 +354,7 @@ fn parse_comment(j : Json) -> Comment raise CommentError {
     thread,
     resolved: flag("resolved"),
     unsent: flag("unsent"),
+    snapped: flag("snapped"),
   }
 }
 

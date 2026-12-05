@@ -383,13 +383,32 @@ fn save_bytes(state : State) -> Result[(String, Bytes), Refused] {
 
 ///|
 /// POST /api/save の返事（状態の番号, 本文）。開いたファイルに上書きする。版と人の変更の記録は変えない。
-async fn save_reply(state : State, edits : Edits) -> (Int32, Json) {
+/// 行の編集が xlsx に入ったので、コメントのファイルも今の番地で書き直す（ディスクの xlsx の番地と合わせる）。
+async fn save_reply(
+  state : State,
+  edits : Edits,
+  hub : CommentHub,
+) -> (Int32, Json) {
   let (path, bytes) = match save_bytes(state) {
     Ok(p) => p
     Err(r) => return (r.status, error_json(r.message))
   }
+  // 書くバイト列に入れた行の編集の数。書けたときだけ、ディスクの xlsx に入ったとみなす
+  let saving = state.book.row_edits().length()
   match write_atomic(path, bytes) {
-    Ok(_) => (200, saved_json(path, edits.version, state.stale))
+    Ok(_) => {
+      state.saved_row_edits = saving
+      hub.save(state.unsaved_row_edits()) catch {
+        e =>
+          return (
+            500,
+            error_json(
+              "ブックは保存したが、コメントのファイルを書き直せない（\{e}）。コメントの番地がブックとずれている",
+            ),
+          )
+      }
+      (200, saved_json(path, edits.version, state.stale))
+    }
     Err(m) => (500, error_json("ファイルに書けない: " + m))
   }
 }

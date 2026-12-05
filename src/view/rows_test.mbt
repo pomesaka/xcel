@@ -1,6 +1,6 @@
 ///|
 test "parse_row_edit は row_edit_json の形を読み、範囲の外と形の違いを断る" {
-  // (JSON, 読めたときの編集の JSON, 断るか)
+  // (JSON, 読めるか。読めたら row_edit_json で同じ JSON に戻る)
   let cases : Array[(Json, Bool)] = [
     ({ "kind": "insert", "at": 0, "count": 1 }, true),
     ({ "kind": "delete", "at": 4, "count": 3 }, true),
@@ -24,25 +24,30 @@ test "parse_row_edit は row_edit_json の形を読み、範囲の外と形の�
 }
 
 ///|
-test "parse_rows_body は口の kind で編集を作り、count の既定は 1、base は無くてよい" {
-  // (kind, 本文, 期待する（シート, 編集の JSON, base）か Err)
-  let cases : Array[(String, Json, Result[(String, Json, Int32?), Unit])] = [
+test "parse_rows_body は口の作り方で編集を作り、count の既定は 1、base は無くてよい" {
+  // (挿入か, 本文, 期待する（シート, 編集の JSON, base）か Err)
+  let cases : Array[(Bool, Json, Result[(String, Json, Int32?), Unit])] = [
     (
-      "insert",
+      true,
       { "sheet": "S", "at": 2 },
       Ok(("S", { "kind": "insert", "at": 2, "count": 1 }, None)),
     ),
     (
-      "delete",
+      false,
       { "sheet": "S", "at": 2, "count": 3, "base": 7 },
       Ok(("S", { "kind": "delete", "at": 2, "count": 3 }, Some(7))),
     ),
-    ("insert", { "at": 2 }, Err(())),
-    ("insert", { "sheet": "S" }, Err(())),
-    ("insert", { "sheet": "S", "at": 2, "base": -1 }, Err(())),
+    (true, { "at": 2 }, Err(())),
+    (true, { "sheet": "S" }, Err(())),
+    (true, { "sheet": "S", "at": 2, "base": -1 }, Err(())),
   ]
   for c in cases {
-    let got = match @view.parse_rows_body(c.0, c.1) {
+    let make : (Int32, Int32) -> @core.RowEdit = if c.0 {
+      (at, count) => Insert(at~, count~)
+    } else {
+      (at, count) => Delete(at~, count~)
+    }
+    let got = match @view.parse_rows_body(c.1, make) {
       Ok(b) => Ok((b.sheet, @view.row_edit_json(b.edit), b.base))
       Err(_) => Err(())
     }

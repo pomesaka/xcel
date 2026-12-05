@@ -97,6 +97,40 @@ test "resolve_keyed_cells はキーで指したセルを番地に直し、ほか
       { "sheet": "S", "cells": [{ "key": { "ID": "T-1" }, "value": 1 }] },
       Err(()),
     ),
+    // キーで指していてシートが無い
+    (
+      {
+        "sheet": "Nope",
+        "cells": [{ "key": { "ID": "T-1" }, "column": "担当", "value": 1 }],
+      },
+      Err(()),
+    ),
+    // 見出しの段の形が違う
+    (
+      {
+        "sheet": "S",
+        "header_rows": 1,
+        "cells": [{ "key": { "ID": "T-1" }, "column": "担当", "value": 1 }],
+      },
+      Err(()),
+    ),
+    // キーに欄が 2 つ、キーの値が文字でない
+    (
+      {
+        "sheet": "S",
+        "cells": [
+          { "key": { "ID": "T-1", "担当": "x" }, "column": "数", "value": 1 },
+        ],
+      },
+      Err(()),
+    ),
+    (
+      {
+        "sheet": "S",
+        "cells": [{ "key": { "ID": 7 }, "column": "数", "value": 1 }],
+      },
+      Err(()),
+    ),
     (
       {
         "sheet": "S",

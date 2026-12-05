@@ -54,6 +54,8 @@ pub fn header_value(@core.Workbook, @core.Sheet, @core.CellRef) -> String?
 
 pub fn input_text(@core.Workbook, @core.Cell?) -> String
 
+pub fn keyed_set_json(sheet~ : String, key~ : String, value~ : String, column~ : String, entry~ : Entry, num_fmt~ : Int32?, header~ : HeaderRows?) -> @json.Json
+
 pub fn locate_by_key(@core.Workbook, @core.Sheet, key~ : String, value~ : String, column~ : String, header? : HeaderRows) -> Result[@core.CellRef, String]
 
 pub fn parse_entry(String, date_system? : @core.DateSystem) -> Entry
@@ -62,7 +64,7 @@ pub fn parse_input(String, date_system? : @core.DateSystem) -> Input
 
 pub fn parse_row_edit(@json.Json) -> Result[@core.RowEdit, String]
 
-pub fn parse_rows_body(String, @json.Json) -> Result[RowsBody, String]
+pub fn parse_rows_body(@json.Json, (Int32, Int32) -> @core.RowEdit) -> Result[RowsBody, String]
 
 pub fn parse_set_body(@json.Json) -> Result[SetBody, String]
 
