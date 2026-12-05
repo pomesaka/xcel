@@ -665,21 +665,43 @@ fn Calc::each_dependent(
 }
 
 ///|
-/// 行が隠れているか。シートが無ければ false。
-fn Calc::row_hidden(self : Calc, sheet : String, row : Int32) -> Bool {
-  guard self.canonical(sheet) is Some(name) else { return false }
-  self.sheets.get(name).bind(s => s.row_info(row)) is Some({ hidden: true, .. })
+/// 行の見え方。オートフィルターの範囲（見出しの行を除く）の中で隠れた行は、フィルターで隠れた行とみなす。
+/// シートが無ければ見える行。
+fn Calc::row_visibility(
+  self : Calc,
+  sheet : String,
+  row : Int32,
+) -> @formula.RowVisibility {
+  guard self.canonical(sheet) is Some(name) &&
+    self.sheets.get(name) is Some(s) &&
+    s.row_info(row) is Some({ hidden: true, .. }) else {
+    return Shown
+  }
+  match s.auto_filter() {
+    Some({ range, }) if row > range.start.row && row <= range.end.row =>
+      Filtered
+    _ => Hidden
+  }
 }
 
 ///|
-/// セルの式。式の無いセルとシートの無いセルは None。
+/// セルの式。式の無いセル、こぼした値のセル、シートの無いセルは None。配列数式の範囲のセルは持ち主の式。
 fn Calc::formula_expr(
   self : Calc,
   sheet : String,
   at : @core.CellRef,
 ) -> @formula.Expr? {
   guard self.canonical(sheet) is Some(name) else { return None }
-  self.formulas.get({ sheet: name, at, }).map(fc => fc.expr)
+  let key = { sheet: name, at, }
+  match self.formulas.get(key) {
+    Some(fc) => Some(fc.expr)
+    // 配列数式（CSE）の範囲の、持ち主でないセルは、持ち主の式を持つ（こぼれる式のこぼした値のセルは持たない）
+    None =>
+      self.arrays
+      .search_by(a => !a.is_spill() && a.sheet == name && a.range.contains(at))
+      .bind(i => self.formulas.get(self.arrays[i].owner))
+      .map(fc => fc.expr)
+  }
 }
 
 ///|
@@ -1762,7 +1784,7 @@ fn Pass::env(
     defined_name: name => calc.defined_name(key.sheet, name),
     dynamic_ref,
     spill_range: (sheet, at) => self.spill_range(sheet, at),
-    row_hidden: (sheet, row) => calc.row_hidden(sheet, row),
+    row_visibility: (sheet, row) => calc.row_visibility(sheet, row),
     cell_formula: (sheet, at) => calc.formula_expr(sheet, at),
   }
 }

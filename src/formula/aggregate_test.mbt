@@ -229,3 +229,25 @@ test "SUBTOTAL と AGGREGATE: 入れ子の集計と隠れた行を除く" {
     env,
   )
 }
+
+///|
+/// フィルターで隠れた行は、SUBTOTAL ではどの番号でも除き、AGGREGATE では隠れた行を除く options のときだけ除く。
+/// 根拠: SUBTOTAL の文書「フィルターの結果に入らない行は、function_num によらず無視する」。
+test "SUBTOTAL と AGGREGATE: フィルターで隠れた行" {
+  // A1:A4 は 1, 2, 4, 8。行 2 を手で隠し、行 3 をフィルターで隠す
+  let env = env_of(
+    column_of("A", 1, nums([1.0, 2.0, 4.0, 8.0])),
+    hidden_rows=[2],
+    filtered_rows=[3],
+  )
+  check_table(
+    [
+      ("SUBTOTAL(9,A1:A4)", n(11.0)),
+      ("SUBTOTAL(109,A1:A4)", n(9.0)),
+      ("AGGREGATE(9,4,A1:A4)", n(15.0)),
+      ("AGGREGATE(9,5,A1:A4)", n(9.0)),
+      ("SUM(A1:A4)", n(15.0)),
+    ],
+    env,
+  )
+}

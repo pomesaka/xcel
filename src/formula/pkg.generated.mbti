@@ -97,7 +97,7 @@ pub(all) struct Env {
   defined_name : (String) -> Expr?
   dynamic_ref : (String, @core.Range) -> Unit
   spill_range : (String, @core.CellRef) -> @core.Range?
-  row_hidden : (String, Int32) -> Bool
+  row_visibility : (String, Int32) -> RowVisibility
   cell_formula : (String, @core.CellRef) -> Expr?
 }
 
@@ -151,6 +151,13 @@ pub(all) struct LineRef {
 pub(all) struct RefUse {
   sheet : String?
   range : @core.Range
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum RowVisibility {
+  Shown
+  Hidden
+  Filtered
 }
 
 #derive(Eq, @debug.Debug)

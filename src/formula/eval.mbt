@@ -38,12 +38,25 @@ pub(all) struct Env {
   /// こぼれた範囲の参照（`A1#`）の範囲。セルがこぼれる式の持ち主でないか、範囲を塞がれて #SPILL! なら None。
   /// シート名は書かれた綴りのまま。持ち主がまだ計算されていなければ、先に計算してから返す
   spill_range : (String, @core.CellRef) -> @core.Range?
-  /// 行が隠れているか（xlsx の `<row hidden="1">`、core の RowInfo の hidden）。行は 0 から数える。シート名は書かれた
-  /// 綴りのまま。SUBTOTAL の 101〜111 と AGGREGATE の options が、隠れた行を除くのに使う
-  row_hidden : (String, Int32) -> Bool
+  /// 行の見え方（xlsx の `<row hidden="1">` と、シートのオートフィルターの範囲）。行は 0 から数える。シート名は
+  /// 書かれた綴りのまま。SUBTOTAL と AGGREGATE が、隠れた行を除くのに使う
+  row_visibility : (String, Int32) -> RowVisibility
   /// セルの式。式の無いセル（こぼした値のセルも）は None。シート名は書かれた綴りのまま。
   /// SUBTOTAL と AGGREGATE が、範囲の中の SUBTOTAL と AGGREGATE の式のセルを除くのに使う
   cell_formula : (String, @core.CellRef) -> Expr?
+}
+
+///|
+/// 行の見え方。xlsx では手で隠した行もフィルターで隠れた行も `hidden="1"` で書かれるので、シートのオートフィルターの
+/// 範囲（見出しの行を除く）の中で隠れた行をフィルターで隠れた行とみなす。
+/// FIXME: オートフィルターの範囲の中で手で隠した行も Filtered になる。テーブル（ListObject）のフィルターは見ていない。
+#derive(Eq, Debug)
+pub(all) enum RowVisibility {
+  Shown
+  /// 手で隠した行
+  Hidden
+  /// フィルターで隠れた行
+  Filtered
 }
 
 ///|
