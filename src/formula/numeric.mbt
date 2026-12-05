@@ -48,7 +48,7 @@ fn fn_large_small(
 ///|
 /// RANK.EQ(number, ref, [order])。order が 0 か省略なら大きい順、ほかは小さい順の順位。同じ数は同じ順位。
 /// 根拠: RANK.EQ の文書（https://support.microsoft.com/en-us/office/rank-eq-function-284858ce-8ef6-450e-b662-26245be04a40）。
-/// FIXME: number が ref に無いときの #N/A は、文書に無く、実機で確かめていない。
+/// FIXME: number が ref に無いときの #N/A と、ref の中のエラー値を飛ばすことは、文書に無く、実機で確かめていない。
 fn fn_rank(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
   check_argc(args, 2, 3)
   let x = num_arg(args, 0, ctx)

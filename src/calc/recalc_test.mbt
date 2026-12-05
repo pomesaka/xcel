@@ -194,11 +194,21 @@ test "recalc_missing は、時計を読む式（TODAY、NOW、それを使う名
       ("B3", F("WEBSERVICE(B1)", n(1.0))),
       // 時計に関わらない式は残す
       ("C1", F("1+1", n(9.0))),
+      // 計算できない式の先の式は、値の変わらない式を読むので計算し直さない
+      ("C2", F("B3+1", n(-1.0))),
+      // 値の無い式を挟んでも、その先までたどる
+      ("D1", F("A1+1", Empty)),
+      ("D2", F("D1+1", n(-1.0))),
+      // ほかのシートの下流
+      ("Sheet2!A1", F("Sheet1!A1+2", n(-1.0))),
     ],
     names=[("今日", None, "TODAY()")],
   )
   let r = @calc.Calc::new(book, today=46000, now=46000.25).recalc_missing()
-  assert_eq(r.changed, keys(["A1", "B1", "A2", "B2", "A3"]))
+  assert_eq(
+    r.changed,
+    keys(["A1", "B1", "D1", "A2", "B2", "D2", "A3", "Sheet2!A1"]),
+  )
   assert_eq(r.stale.map(e => e.0), keys(["B3"]))
   let cases = [
     ("A1", n(46000.0)),
@@ -208,8 +218,38 @@ test "recalc_missing は、時計を読む式（TODAY、NOW、それを使う名
     ("B2", n(20.0)),
     ("B3", n(1.0)),
     ("C1", n(9.0)),
+    ("C2", n(-1.0)),
+    ("D1", n(46001.0)),
+    ("D2", n(46002.0)),
+    ("Sheet2!A1", n(46002.0)),
   ]
   for c in cases {
     assert_eq(value(book, c.0), c.1, msg=c.0)
+  }
+}
+
+///|
+test "needs_recalc_on_open は、値の無い式か、時計を読みそうな式か名前があれば true" {
+  let cases : Array[
+    (String, Array[(String, Spec)], Array[(String, Int32?, String)], Bool),
+  ] = [
+    ("値だけ", [("A1", V(n(1.0)))], [], false),
+    ("保存された値のある式", [("A1", F("1+1", n(2.0)))], [], false),
+    ("値の無い式", [("A1", F("1+1", Empty))], [], true),
+    (
+      "保存された値のある TODAY",
+      [("A1", F("today()+1", n(2.0)))],
+      [],
+      true,
+    ),
+    (
+      "名前の中の NOW",
+      [("A1", F("x", n(2.0)))],
+      [("x", None, "NOW()")],
+      true,
+    ),
+  ]
+  for c in cases {
+    assert_eq(@calc.needs_recalc_on_open(book_of(c.1, names=c.2)), c.3, msg=c.0)
   }
 }

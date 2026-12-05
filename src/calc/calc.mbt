@@ -28,7 +28,7 @@ pub(all) struct Report {
   skipped : Array[(CellKey, Skip)]
   /// skipped のうち、今回の計算で計算し直すはずだったのに、計算できずに値を変えなかった式。値は古いかもしれない。
   /// set_cell では書いたセルの下流（計算できない式を経由した先も含む）、recalc_all では skipped の全部、
-  /// recalc_missing では保存された値の無いもの。読む先の分からない式（読めない式、揮発性の関数か評価で決まる参照を含む式）は、
+  /// recalc_missing では保存された値の無いものと、時計を読む式（TODAY、NOW）の下流。読む先の分からない式（読めない式、揮発性の関数か評価で決まる参照を含む式）は、
   /// どのセルを書いても下流とみなす。保存で、開いた Excel に計算し直させるかを決めるのに使う。順は skipped と同じ。
   /// FIXME: 計算できない配列数式は範囲を覚えないので、範囲の持ち主でないセルを読む式から先は下流に入らない。
   /// 読めない定義された名前の中の参照も、読む先に入らない（Anything にするのが安全）
@@ -513,36 +513,22 @@ pub fn Calc::recalc_missing(self : Calc) -> Report {
     }
     self.remember_dynamic(key, fc, found)
   }
-  let dirty : @hashset.HashSet[CellKey] = @hashset.HashSet([])
-  let stale : @hashset.HashSet[CellKey] = @hashset.HashSet([])
-  let queue : Array[CellKey] = []
-  for entry in self.formulas {
-    if entry.1.reads_clock {
-      dirty.insert(entry.0)
-      queue.push(entry.0)
-    } else if self.stored(entry.0) is Empty {
-      dirty.insert(entry.0)
-    }
-  }
-  for k in self.skipped.keys() {
-    if self.stored(k) is Empty {
-      stale.insert(k)
-    }
-  }
-  // 時計を読む式の下流。計算できない式は値が古いまま残るので stale に入れ、その先もたどる
+  // 時計を読む式は下流ごと計算し直す。値の無い式はその式だけを計算し、下流の保存された値は残す
   // FIXME: 計算できない式そのものが TODAY や NOW を読むときは、stale に入らない（SkippedCell が関数の名前を持たない）
-  while queue.pop() is Some(k) {
-    self.each_dependent(k, d => {
-      if self.formulas.contains(d) && !dirty.contains(d) {
-        dirty.insert(d)
-        queue.push(d)
-      } else if self.skipped.contains(d) && !stale.contains(d) {
-        stale.insert(d)
-        queue.push(d)
-      }
-    })
-  }
-  self.run(dirty, stale.iter().collect())
+  let clock = self.formulas
+    .iter()
+    .filter(e => e.1.reads_clock)
+    .map(e => e.0)
+    .collect()
+  let missing = self.formulas
+    .keys()
+    .filter(k => self.stored(k) is Empty)
+    .collect()
+  let missing_skipped = self.skipped
+    .keys()
+    .filter(k => self.stored(k) is Empty)
+    .collect()
+  self.recalc_from(clock, [], volatile=false, only=(missing, missing_skipped))
 }
 
 ///|
@@ -618,12 +604,15 @@ pub fn Calc::set_cell(
 
 ///|
 /// seeds の式と、seeds と changed_values（式でなく値が変わったセル）の下流を計算し直す。
-/// 揮発性の関数と、評価で決まる参照をまだ覚えていない式も計算する。
+/// volatile なら、揮発性の関数と、評価で決まる参照をまだ覚えていない式も計算する。
+/// only の式（計算できる式と、計算できない式）は、下流をたどらずにその式だけを計算する（stale に入れる）。
 fn Calc::recalc_from(
   self : Calc,
   seeds : Array[CellKey],
   changed_values : Array[CellKey],
   changed_ranges~ : Array[(String, @core.Range)] = [],
+  volatile~ : Bool = true,
+  only~ : (Array[CellKey], Array[CellKey]) = ([], []),
 ) -> Report {
   let dirty : @hashset.HashSet[CellKey] = @hashset.HashSet([])
   // 下流にある計算できない式。値は変えないので、その先の計算できる式は計算し直さない（後でたどるだけ）
@@ -642,14 +631,19 @@ fn Calc::recalc_from(
   for k in seeds {
     mark(k)
   }
-  for entry in self.formulas {
-    if entry.1.is_volatile || entry.1.dynamic is Unevaluated {
-      mark(entry.0)
+  if volatile {
+    for entry in self.formulas {
+      if entry.1.is_volatile || entry.1.dynamic is Unevaluated {
+        mark(entry.0)
+      }
     }
   }
-  for entry in self.skipped {
-    if entry.1.reads is Anything {
-      mark(entry.0)
+  // 読む先の分からない計算できない式は、何かが変われば下流とみなす
+  if volatile || seeds.length() > 0 || changed_values.length() > 0 {
+    for entry in self.skipped {
+      if entry.1.reads is Anything {
+        mark(entry.0)
+      }
     }
   }
   // 値を読む式は、書いたセルが式でなくても下流になる
@@ -683,6 +677,13 @@ fn Calc::recalc_from(
         trail.push(d)
       }
     })
+  }
+  // 下流をたどった後に足す（先に dirty に入れると、mark がその先をたどらない）
+  for k in only.0 {
+    dirty.insert(k)
+  }
+  for k in only.1 {
+    stale.insert(k)
   }
   self.run(dirty, stale.iter().collect())
 }
@@ -1064,4 +1065,26 @@ pub fn Calc::edit_lines(
     }
   }
   Ok(self.recalc_from(seeds, [], changed_ranges=edited.shifted))
+}
+
+///|
+/// 開いたときに recalc_missing で計算する式があるか。保存された値の無い式か、時計を読みそうな式（定義された名前の中も）が
+/// あれば true。false なら、依存のグラフを作らずに保存された値をそのまま使ってよい。時計は綴りで粗く見るので、
+/// TODAY や NOW を含む名前やシート名で true になっても、計算の手間が増えるだけで値は変わらない。
+pub fn needs_recalc_on_open(book : @core.Workbook) -> Bool {
+  book
+  .sheets()
+  .iter()
+  .any(s => {
+    s
+    .cells()
+    .any(p => {
+      match p.1 {
+        { formula: Some(_), value: Empty, .. } => true
+        { formula: Some(f), .. } => @formula.text_may_read_clock(f.text)
+        _ => false
+      }
+    })
+  }) ||
+  book.defined_names().iter().any(d => @formula.text_may_read_clock(d.formula))
 }

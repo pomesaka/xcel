@@ -7,6 +7,7 @@ import {
 }
 
 // Values
+pub fn needs_recalc_on_open(@core.Workbook) -> Bool
 
 // Errors
 

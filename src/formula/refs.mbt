@@ -125,6 +125,14 @@ pub fn Expr::defined_names(self : Expr) -> Array[String] {
 let clock_functions : Array[String] = ["TODAY", "NOW"]
 
 ///|
+/// 式の文字が、時計を読む関数の名前を含みうるか。式を読まずに綴りで粗く見る（大文字小文字を問わない）。
+/// 名前やシート名に同じ綴りがあっても true になる。false なら、その式は時計を読まない。
+pub fn text_may_read_clock(text : String) -> Bool {
+  let t = text.to_upper()
+  clock_functions.iter().any(f => t.contains(f))
+}
+
+///|
 /// 式が時計を読む関数（TODAY、NOW）を含むか。
 pub fn Expr::reads_clock(self : Expr) -> Bool {
   let mut v = false

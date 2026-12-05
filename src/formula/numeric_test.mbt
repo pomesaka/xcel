@@ -10,6 +10,7 @@ fn numeric_env() -> @formula.Env {
     ("B2", n(20.0)),
     ("B3", n(20.0)),
     ("B4", n(30.0)),
+    ("B5", err(NA)),
   ])
 }
 
@@ -38,6 +39,8 @@ test "MEDIAN、LARGE、SMALL、RANK.EQ、PRODUCT" {
       ("RANK.EQ(10,B1:B4)", n(4.0)),
       ("RANK.EQ(20,B1:B4,1)", n(2.0)),
       ("RANK.EQ(30,B1:B4,1)", n(4.0)),
+      // ref の中のエラー値も、数でない値として飛ばす
+      ("RANK.EQ(20,B1:B5)", n(2.0)),
       ("RANK.EQ(15,B1:B4)", err(NA)),
       ("RANK.EQ(1,{1,2})", err(Value)),
       ("PRODUCT(A1:A6)", n(15.0)),

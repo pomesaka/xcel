@@ -218,6 +218,9 @@ test "parse_input: 日付は 14、時刻の付いた日付は 22、日付か時�
     ("=1+TODAY()", Formula("1+TODAY()"), None),
     ("=DATEVALUE(\"2027/2/23\")", Formula("DATEVALUE(\"2027/2/23\")"), None),
     ("=SUM(A1:A3)", Formula("SUM(A1:A3)"), None),
+    // ( の無い式と、( で始まる式は当てない
+    ("=TODAY", Formula("TODAY"), None),
+    ("=(TODAY())", Formula("(TODAY())"), None),
   ]
   for c in cases {
     let got = @view.parse_input(c.0)

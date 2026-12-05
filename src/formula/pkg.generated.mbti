@@ -21,6 +21,8 @@ pub fn parse(String) -> Expr raise ParseError
 
 pub fn shift_formula(String, @core.CellRef, @core.CellRef) -> String raise ParseError
 
+pub fn text_may_read_clock(String) -> Bool
+
 // Errors
 #derive(Eq, @debug.Debug)
 pub(all) suberror ParseError {

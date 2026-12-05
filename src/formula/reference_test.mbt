@@ -19,6 +19,9 @@ test "CHOOSE、LOOKUP、INDIRECT" {
       ("CHOOSE(2.9,\"x\",\"y\")", t("y")),
       ("CHOOSE(0,\"x\")", err(Value)),
       ("CHOOSE(3,\"x\",\"y\")", err(Value)),
+      // 整数に収まらない数も、範囲の外として #VALUE!
+      ("CHOOSE(1E10,\"x\")", err(Value)),
+      ("CHOOSE(-0.5,\"x\")", err(Value)),
       // 参照を返し、選ばない引数は評価しない
       ("SUM(CHOOSE(2,D1:D3,E1:E3))", n(6.0)),
       ("CHOOSE(1,\"ok\",1/0)", t("ok")),
@@ -27,7 +30,7 @@ test "CHOOSE、LOOKUP、INDIRECT" {
       ("LOOKUP(2.5,E1:E3,D1:D3)", t("b")),
       ("LOOKUP(0,E1:E3,D1:D3)", err(NA)),
       ("LOOKUP(3,E1:E3)", n(3.0)),
-      // 配列形式。行が列より多くなければ 1 行目を探して最後の行、多ければ 1 列目を探して最後の列
+      // 配列形式。列が行より多ければ 1 行目を探して最後の行、そうでなければ 1 列目を探して最後の列
       ("LOOKUP(\"b\",{\"a\",\"b\",\"c\";1,2,3})", n(2.0)),
       ("LOOKUP(2,{1,\"x\";2,\"y\";3,\"z\"})", t("y")),
       // 根拠: LOOKUP の文書。正方形の配列は 1 列目を探す
