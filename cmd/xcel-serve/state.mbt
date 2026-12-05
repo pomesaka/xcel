@@ -161,64 +161,6 @@ async fn[C] deliver(subs : Array[C], write : async (C) -> Unit) -> Array[C] {
 }
 
 ///|
-/// セルを 1 つ書き換えて再計算し、変わったセルを change で流す。返すのは流した data と同じ JSON。
-/// 値は数に読めれば数、空なら空、ほかは文字として書く（式は書けない）。ファイルにはまだ保存しない。
-async fn State::set(
-  self : State,
-  sheet_name : String,
-  a1 : String,
-  text : String,
-) -> Result[String, String] {
-  let at = match @core.CellRef::parse(a1) {
-    Some(at) => at
-    None => return Err("セルの番地が読めない: " + a1)
-  }
-  guard self.book.sheet(sheet_name) is Some(sheet) else {
-    return Err("シートが無い: " + sheet_name)
-  }
-  let style = match sheet.get(at) {
-    Some(c) => c.style
-    None => 0
-  }
-  let value : @core.Value = match
-    (Some(@string.parse_double(text)) catch { _ => None }) {
-    Some(n) => Number(n)
-    None => if text == "" { Empty } else { Text(text) }
-  }
-  let report = match
-    self.calc.set_cell(sheet.name(), at, { value, formula: None, style, }) {
-    Ok(r) => r
-    Err(e) => return Err("書き込めない: " + @debug.to_string(e))
-  }
-  let cells : Array[Json] = []
-  let push = fn(s : @core.Sheet, at : @core.CellRef) {
-    let shown = match @view.cell_view(self.book, s, at) {
-      Some(v) => v.text
-      None => ""
-    }
-    cells.push({
-      "row": Json::number(at.row.to_double()),
-      "col": Json::number(at.col.to_double()),
-      "text": Json::string(shown),
-    })
-  }
-  push(sheet, at)
-  for k in report.changed {
-    if k.sheet == sheet.name() && k.at != at {
-      push(sheet, k.at)
-    }
-  }
-  // cells は書いたシートの変わったセル。POST の返事を読む人（curl、エージェント）向けで、
-  // 画面は change が届くと今のシートの塊を全部取り直す（条件付き書式の塗りは cells から決められない）。
-  let data : Json = {
-    "sheet": Json::string(sheet.name()),
-    "cells": Json::array(cells),
-  }
-  self.broadcast("event: change\ndata: " + data.stringify() + "\n\n")
-  Ok(data.stringify())
-}
-
-///|
 /// テーマの色の既定（Office の 2013 以降の配色）。
 /// FIXME: ブックの theme1.xml を読む（src/xlsx の担当）。読むまでは、既定と違うテーマのブックで色がずれる。
 fn office_colors() -> @core.ColorContext {

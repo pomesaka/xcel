@@ -1,0 +1,25 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "pomesaka/xcel/cmd/local"
+
+// Values
+pub const DEFAULT_PORT : Int32 = 4848
+
+pub fn absolute(String) -> String
+
+pub fn absolute_path(String, String) -> String
+
+pub fn port() -> Int32
+
+pub async fn read_token() -> String?
+
+pub async fn resolve(String) -> String
+
+pub fn token_path() -> String?
+
+// Errors
+
+// Types and methods
+
+// Type aliases
+
+// Traits

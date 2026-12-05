@@ -56,16 +56,41 @@ priv struct App {
   /// 帯に出す失敗。つながりの失敗と、読み込みの失敗を別に持ち、片方が直っても他方を消さない。
   mut conn_error : String
   mut load_error : String
+  /// 書き込みで名乗る id。サーバーは client のある書き込みを人の変更として記録する。
+  client : String
+  /// 知っている中で最新のブックの版。書き込みに base として付ける。
+  mut version : Int32
+  /// 選んだセル。結合したセルでは左上。
+  mut sel_r : Int32
+  mut sel_c : Int32
+  /// セルか数式バーで編集している間。
+  mut editing : Bool
+  /// 数式バーに出している、選んだセルの中身（/api/cell の input）。
+  mut input : String
+  /// 選ぶたびに増やす。古い /api/cell の返事を捨てるのに使う。
+  mut select_seq : Int32
+  /// 選んだセルの中身が届いたか。届く前の F2 は edit_when_ready を立て、届いてから編集を始める。
+  mut input_ready : Bool
+  mut edit_when_ready : Bool
+  /// 編集を数式バーで始めたか（中身が届いたときにカーソルを戻す欄）。
+  mut edit_in_bar : Bool
+  /// 返事を待っている書き込みの数。
+  mut writing : Int32
+  /// 書き込みの返事を待つ間に押した、元に戻す（true）とやり直す（false）。
+  queued_reverts : Array[Bool]
+  /// ブックが 1904 年基準か。打った日付をこの基準で読む。
+  mut date1904 : Bool
+  history : History
+  /// 帯に出す、書き込みの失敗と、戻さなかったセル。
+  mut edit_error : String
 }
 
 ///|
 fn show_errors(app : App) -> Unit {
   set_status(
-    if app.load_error != "" && app.conn_error != "" {
-      app.conn_error + " " + app.load_error
-    } else {
-      app.conn_error + app.load_error
-    },
+    [app.conn_error, app.load_error, app.edit_error]
+    .filter(m => m != "")
+    .join(" "),
   )
 }
 
@@ -74,6 +99,19 @@ fn load_failed(app : App, msg : String) -> Unit {
   app.load_error = msg
   show_errors(app)
 }
+
+///|
+/// 値のある範囲の先に足して描く行と列の数と、描く行と列の最小の数。
+let extra_rows = 200
+
+///|
+let extra_cols = 26
+
+///|
+let min_rows = 100
+
+///|
+let min_cols = 26
 
 ///|
 let gutter_w = 46.0
@@ -151,8 +189,15 @@ fn str(j : Json?) -> String? {
 
 ///|
 fn SheetView::from_json(j : Json) -> SheetView {
-  let n_rows = num(field(j, "rows")).to_int()
-  let n_cols = num(field(j, "cols")).to_int()
+  // 書き足せるように、値のある範囲の先にも行と列を足して描く（Excel の格子は端まで続く）
+  let n_rows = @cmp.minimum(
+    1048576,
+    @cmp.maximum(num(field(j, "rows")).to_int() + extra_rows, min_rows),
+  )
+  let n_cols = @cmp.minimum(
+    16384,
+    @cmp.maximum(num(field(j, "cols")).to_int() + extra_cols, min_cols),
+  )
   let def_h = num(field(j, "default_row_height"))
   let def_w = match field(j, "default_col_width") {
     Some(Number(w, ..)) => w
@@ -734,6 +779,7 @@ fn draw(app : App, sv : SheetView) -> Unit {
       "#9e9e9e",
     )
   }
+  draw_selection(app, sv, vw, vh)
   report("draw", now() - t0)
 }
 
@@ -877,6 +923,7 @@ fn open_sheet(app : App, i : Int32) -> Unit {
     }
     app.load_error = ""
     show_errors(app)
+    let first = app.sheet is None
     let sv = SheetView::from_json(j)
     report("layout_ms", now() - t0)
     report("layout_bytes", body.length().to_double())
@@ -885,6 +932,19 @@ fn open_sheet(app : App, i : Int32) -> Unit {
     app.measured = false
     set_spacer(gutter_w + sv.cols.total(), gutter_h + sv.rows.total())
     scroll_to_origin()
+    // シートを開き直したら、選ぶのは左上から（元に戻すの列はブック全体なので残す）
+    // 開く前の編集は取り消す。中身を待っていた編集（edit_when_ready）も捨てる。
+    // 残すと、届いた中身と打った文字を、開いたシートのセルの編集として受けてしまう
+    app.editing = false
+    app.edit_when_ready = false
+    set_input_text("")
+    app.sel_r = 0
+    app.sel_c = 0
+    select_cell(app, 0, 0)
+    // 最初に開いたときだけ格子に focus を置く。タブをキーで切り替えたときは、タブに focus を残す
+    if first {
+      focus_editor()
+    }
     draw(app, sv)
     report("first_paint_ms", now() - t0)
   })
@@ -904,6 +964,21 @@ fn main {
     open_seq: 0,
     conn_error: "",
     load_error: "",
+    client: new_client_id(),
+    version: 0,
+    sel_r: 0,
+    sel_c: 0,
+    editing: false,
+    input: "",
+    select_seq: 0,
+    input_ready: false,
+    edit_when_ready: false,
+    edit_in_bar: false,
+    writing: 0,
+    queued_reverts: [],
+    date1904: false,
+    history: { undo: [], redo: [], },
+    edit_error: "",
   }
   fetch_text("/api/book", app.token, fn(status, body) {
     if status != 200 {
@@ -922,6 +997,8 @@ fn main {
       }
     }
     set_file_name(str(field(j, "file")).unwrap_or(""))
+    note_version(app, j)
+    app.date1904 = field(j, "date1904") is Some(True)
     match field(j, "sheets") {
       Some(Array(list)) =>
         for s in list {
@@ -938,9 +1015,19 @@ fn main {
       return
     }
     on_scroll_and_resize(fn() { schedule(app) })
+    setup_editing(
+      fn(key, shift, cmd, from_bar) { on_key(app, key, shift, cmd, from_bar) },
+      fn(from_bar) { on_input(app, from_bar) },
+      fn(x, y, dbl) { on_pointer(app, x, y, dbl) },
+    )
     listen_events(
       "/api/events?k=" + app.token,
-      fn(_data) {
+      fn(data) {
+        let j = @json.parse(data) catch { _ => Json::null() }
+        note_version(app, j)
+        if !app.editing {
+          load_input(app)
+        }
         // どのシートのセルが変わっても、今のシートの塊を全部取り直す。条件付き書式の塗りは、
         // 別のシートのセルを読む式でも変わるので、変わったセルの一覧からは決められない。
         // FIXME: 書いたセルがシートの形（rows、cols）の外なら、/api/sheet も取り直す
@@ -953,6 +1040,7 @@ fn main {
             app.conn_error = ""
             app.load_error = ""
             refetch_chunks(app)
+            reload_version(app)
           }
         } else {
           app.conn_error = "サーバーとつながっていない。xcel-serve を起動し直すと、自動でつなぎ直す"
@@ -966,5 +1054,19 @@ fn main {
       None => 0
     }
     open_sheet(app, start)
+  })
+}
+
+///|
+/// サーバーの版を取り直す。サーバーを起動し直すと版は 0 から数え直すので、つなぎ直したら上書きする
+/// （増える向きにしか直さないと、古い大きな版を base に送り続け、書き込みを断られる）。
+fn reload_version(app : App) -> Unit {
+  fetch_text("/api/book", app.token, fn(status, body) {
+    if status != 200 {
+      return
+    }
+    let j = @json.parse(body) catch { _ => return }
+    app.version = num(field(j, "version")).to_int()
+    app.date1904 = field(j, "date1904") is Some(True)
   })
 }

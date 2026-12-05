@@ -3,6 +3,8 @@ import {
   "pomesaka/xcel/src/calc",
   "pomesaka/xcel/src/view",
   "pomesaka/xcel/src/xlsx",
+  "pomesaka/xcel/src/formula",
+  "pomesaka/xcel/cmd/local",
   "moonbitlang/core/async",
   "moonbitlang/core/async/fs",
   "moonbitlang/core/async/http",
@@ -13,7 +15,9 @@ import {
   "moonbitlang/core/string",
   "moonbitlang/core/debug",
   "moonbitlang/core/cmp",
+  "moonbitlang/core/hashset",
   "moonbitlang/core/encoding/utf8",
+  "moonbitlang/core/json",
 }
 
 supported_targets = "+native"

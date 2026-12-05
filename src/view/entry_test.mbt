@@ -1,0 +1,194 @@
+///|
+/// 日付の書式（num_fmt 14）のセルを使えるブック。戻りは（ブック, 日付の書式の style の番号）。
+fn date_book() -> (@core.Workbook, Int32) {
+  let wb = @core.Workbook::new()
+  wb.styles.cell_formats.push({ num_fmt_id: 14, font_id: 0, fill_id: 0, })
+  (wb, wb.styles.cell_formats.length() - 1)
+}
+
+///|
+fn value_cell(v : @core.Value, style~ : Int32 = 0) -> @core.Cell? {
+  Some({ value: v, formula: None, style, })
+}
+
+///|
+fn formula_cell(f : String) -> @core.Cell? {
+  Some({
+    value: Number(3.0),
+    formula: Some(@core.Formula::normal(f)),
+    style: 0,
+  })
+}
+
+///|
+test "parse_entry: 打った文字を決まりの順に読む" {
+  let cases : Array[(String, @view.Entry)] = [
+    ("", Value(Empty)),
+    ("   ", Value(Text("   "))),
+    ("'", Value(Text(""))),
+    ("'12", Value(Text("12"))),
+    ("'=a", Value(Text("=a"))),
+    ("=", Value(Text("="))),
+    ("=A1+1", Formula("A1+1")),
+    ("12", Value(Number(12.0))),
+    (" 12 ", Value(Number(12.0))),
+    ("-3.5", Value(Number(-3.5))),
+    ("1e3", Value(Number(1000.0))),
+    ("12abc", Value(Text("12abc"))),
+    ("inf", Value(Text("inf"))),
+    ("true", Value(Bool(true))),
+    ("FaLsE", Value(Bool(false))),
+    ("#N/A", Value(Error(NA))),
+    ("#div/0!", Value(Error(Div0))),
+    ("#BAD!", Value(Text("#BAD!"))),
+    ("2026/1/2", Value(Number(46024.0))),
+    ("2026-1-2", Value(Number(46024.0))),
+    ("2024/2/29", Value(Number(45351.0))),
+    ("2023/2/29", Value(Text("2023/2/29"))),
+    ("1900/2/29", Value(Text("1900/2/29"))),
+    ("2026/1/2 12:00", Value(Number(46024.5))),
+    ("2026/1/2 6:00:00", Value(Number(46024.25))),
+    ("2026/1/2 25:00", Value(Text("2026/1/2 25:00"))),
+    (" a ", Value(Text(" a "))),
+  ]
+  for c in cases {
+    assert_eq(@view.parse_entry(c.0), c.1, msg=c.0)
+  }
+}
+
+///|
+test "parse_entry: 1904 年基準のブックでは日付を 1904 年基準で返す" {
+  assert_eq(
+    @view.parse_entry("2026/1/2", date_system=Date1904),
+    Value(Number(46024.0 - 1462.0)),
+  )
+}
+
+///|
+test "input_text: セルの中身を数式バーの文字にする" {
+  let (wb, date) = date_book()
+  let cases : Array[(@core.Cell?, String)] = [
+    (None, ""),
+    (formula_cell("A1+1"), "=A1+1"),
+    (value_cell(Number(1.0)), "1"),
+    (value_cell(Number(0.1)), "0.1"),
+    (value_cell(Number(-3.5)), "-3.5"),
+    (value_cell(Number(1.0e21)), "1e+21"),
+    (value_cell(Number(46024.0), style=date), "2026/01/02"),
+    (value_cell(Number(46024.5), style=date), "2026/01/02 12:00:00"),
+    (value_cell(Number(60.0), style=date), "60"),
+    (value_cell(Number(1.0), style=date), "1"),
+    (
+      value_cell(Number(46024.0 + 86399.9999999 / 86400.0), style=date),
+      "2026/01/03",
+    ),
+    (value_cell(Bool(true)), "TRUE"),
+    (value_cell(Error(NA)), "#N/A"),
+    (value_cell(Text("abc")), "abc"),
+    (value_cell(Text("12")), "'12"),
+    (value_cell(Text("=x")), "'=x"),
+    (value_cell(Text("TRUE")), "'TRUE"),
+    (value_cell(Text("'a")), "''a"),
+    (value_cell(Text("2026/1/2")), "'2026/1/2"),
+    (value_cell(Text("#N/A")), "'#N/A"),
+    (value_cell(Text("")), "'"),
+    (value_cell(Text("=")), "="),
+  ]
+  for c in cases {
+    assert_eq(@view.input_text(wb, c.0), c.1, msg=c.1)
+  }
+}
+
+///|
+test "entry_of_cell: 式があれば式、無ければ値" {
+  assert_eq(@view.entry_of_cell(None), Value(Empty))
+  assert_eq(@view.entry_of_cell(formula_cell("A1+1")), Formula("A1+1"))
+  assert_eq(@view.entry_of_cell(value_cell(Text("x"))), Value(Text("x")))
+}
+
+///|
+test "Entry の JSON: 形と、読めない JSON を断る" {
+  assert_eq(
+    @view.Entry::Formula("A1+1").to_json().stringify(),
+    "{\"formula\":\"A1+1\"}",
+  )
+  assert_eq(@view.Entry::Value(Empty).to_json().stringify(), "{\"value\":null}")
+  assert_eq(
+    @view.Entry::Value(Error(NA)).to_json().stringify(),
+    "{\"error\":\"#N/A\"}",
+  )
+  let read = (s : String) => @view.entry_of_json(@json.parse(s))
+  assert_eq(read("{\"value\":\"=x\"}"), Ok(Value(Text("=x"))))
+  assert_eq(read("{\"formula\":\"=A1\"}"), Ok(Formula("A1")))
+  for
+    bad in [
+      "{}", "{\"formula\":1}", "{\"error\":\"#BAD\"}", "{\"formula\":\"a\",\"value\":1}",
+      "[]", "{\"formula\":\"=\"}", "{\"value\":[1]}",
+    ] {
+    assert_true(read(bad) is Err(_), msg=bad)
+  }
+}
+
+///|
+/// 規則の境目に当たる文字を混ぜた、短い文字。
+fn random_text(rand : @random.Rand) -> String {
+  let alphabet = "'=#/-: 0123456789eTRUEAN.".to_array()
+  let n = rand.int(limit=7)
+  let s = StringBuilder()
+  for _ in 0..<n {
+    s.write_char(alphabet[rand.int(limit=alphabet.length())])
+  }
+  s.to_string()
+}
+
+///|
+test "性質: input_text を parse_entry に通すとセルの中身に戻り、JSON も往復する" {
+  let (wb, date) = date_book()
+  let errors : Array[@core.ErrorValue] = [Null, Div0, Value, Ref, Name, Num, NA]
+  let rand = @random.Rand::chacha8(seed=b"xcel-entry-roundtrip-01234567890")
+  for i in 0..<3000 {
+    let cell : @core.Cell? = match rand.int(limit=7) {
+      0 => formula_cell("A1+" + rand.int(limit=100).to_string())
+      1 => value_cell(Number((rand.double() - 0.5) * 1.0e6))
+      2 => value_cell(Number(rand.int(limit=1000000).to_double() / 1000.0))
+      3 => value_cell(Bool(rand.int(limit=2) == 0))
+      4 => value_cell(Error(errors[rand.int(limit=errors.length())]))
+      5 =>
+        // 日付の書式の数は、秒の倍数だけ（秒より細かい値は文字に出ない）。1900/3/1（61）より前は数で出る
+        value_cell(
+          Number(
+            rand.int(limit=60000).to_double() +
+            rand.int(limit=86400).to_double() / 86400.0,
+          ),
+          style=date,
+        )
+      _ => value_cell(Text(random_text(rand)))
+    }
+    let want = @view.entry_of_cell(cell)
+    let text = @view.input_text(wb, cell)
+    let got = @view.parse_entry(text)
+    // 日付の秒は 86400 で割った小数なので、ずれは 1 秒より十分小さければ同じとみなす
+    let same = match (got, want) {
+      (Value(Number(a)), Value(Number(b))) => (a - b).abs() < 1.0e-7
+      _ => got == want
+    }
+    assert_true(
+      same,
+      msg="#\{i} \{text}: \{got.to_json().stringify()} != \{want.to_json().stringify()}",
+    )
+    assert_eq(@view.entry_of_json(want.to_json()), Ok(want), msg="#\{i}")
+  }
+}
+
+///|
+test "1904 年基準のブックでも、input_text と parse_entry が往復する" {
+  let (wb, date) = date_book()
+  wb.set_date_system(Date1904)
+  let cell = value_cell(Number(44562.0), style=date)
+  let text = @view.input_text(wb, cell)
+  assert_eq(
+    @view.parse_entry(text, date_system=Date1904),
+    Value(Number(44562.0)),
+    msg=text,
+  )
+}

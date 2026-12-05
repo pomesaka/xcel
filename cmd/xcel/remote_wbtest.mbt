@@ -1,0 +1,129 @@
+///|
+test "parse_remote: set、changes、save の引数" {
+  let ok : Array[(Array[String], String)] = [
+    (
+      ["set", "b.xlsx", "--sheet", "S", "A1", "=A1+1"],
+      "b.xlsx POST /api/set {\"sheet\":\"S\",\"cells\":[{\"at\":\"A1\",\"formula\":\"A1+1\"}]}",
+    ),
+    (
+      ["set", "b.xlsx", "A1", "'12"],
+      "b.xlsx POST /api/set {\"sheet\":\"First\",\"cells\":[{\"at\":\"A1\",\"value\":\"12\"}]}",
+    ),
+    (
+      ["set", "b.xlsx", "B2", ""],
+      "b.xlsx POST /api/set {\"sheet\":\"First\",\"cells\":[{\"at\":\"B2\",\"value\":null}]}",
+    ),
+    (
+      ["set", "b.xlsx", "B2", "-3"],
+      "b.xlsx POST /api/set {\"sheet\":\"First\",\"cells\":[{\"at\":\"B2\",\"value\":-3}]}",
+    ),
+    (["changes", "b.xlsx"], "b.xlsx GET /api/changes -"),
+    (["changes", "b.xlsx", "--clear"], "b.xlsx POST /api/changes/clear -"),
+    (["save", "b.xlsx"], "b.xlsx POST /api/save -"),
+    (
+      ["set", "b.xlsx", "c3", "1"],
+      "b.xlsx POST /api/set {\"sheet\":\"First\",\"cells\":[{\"at\":\"C3\",\"value\":1}]}",
+    ),
+  ]
+  for c in ok {
+    let cmd = parse_remote(c.0).unwrap()
+    let (meth, path, body) = remote_request(cmd.op, {
+      sheets: ["First", "Second"],
+      date_system: Date1900,
+    }).unwrap()
+    let m = match meth {
+      GET => "GET"
+      POST => "POST"
+    }
+    let b = match body {
+      Some(j) => j.stringify()
+      None => "-"
+    }
+    assert_eq("\{cmd.path} \{m} \{path} \{b}", c.1, msg=c.0.join(" "))
+  }
+  // ほかのコマンドは parse_command に任せる
+  assert_true(parse_remote(["read", "b.xlsx"]) is None)
+}
+
+///|
+test "parse_remote: 引数の誤りを断る" {
+  let bad : Array[Array[String]] = [
+    ["set", "b"],
+    ["set", "b", "A1"],
+    ["set", "b", "A1", "x", "y"],
+    ["set", "b", "--x", "A1", "1"],
+    ["set", "b", "ZZZ", "1"],
+    ["changes", "b", "c"],
+    ["save", "b", "--clear"],
+  ]
+  for args in bad {
+    let r = Ok(parse_remote(args)) catch { e => Err(e) }
+    assert_true(r is Err(UsageError(_)), msg=args.join(" "))
+  }
+}
+
+///|
+test "remote_request: シートの無いブックへ --sheet を省いた set は断る" {
+  let cmd = parse_remote(["set", "b.xlsx", "A1", "1"]).unwrap()
+  assert_true(
+    remote_request(cmd.op, { sheets: [], date_system: Date1900, }) is Err(_),
+  )
+}
+
+///|
+test "remote_request: 1904 年基準のブックへは、日付を 1904 年基準で送る" {
+  let cmd = parse_remote(["set", "b.xlsx", "A1", "2026/1/2"]).unwrap()
+  let (_, _, body) = remote_request(cmd.op, {
+    sheets: ["S"],
+    date_system: Date1904,
+  }).unwrap()
+  assert_eq(
+    body.unwrap().stringify(),
+    "{\"sheet\":\"S\",\"cells\":[{\"at\":\"A1\",\"value\":44562}]}",
+  )
+}
+
+///|
+test "check_server: 渡したブックを開いているサーバーだけを通す" {
+  let book = (path : Json) => {
+    let j : Json = {
+      "path": path,
+      "sheets": [
+        { "name": "S1", "hidden": false },
+        { "name": "S2", "hidden": true },
+      ],
+    }
+    j
+  }
+  assert_eq(
+    check_server(book(Json::string("/w/b.xlsx")), "/w/b.xlsx").map(b => b.sheets),
+    Ok(["S1", "S2"]),
+  )
+  assert_eq(
+    check_server(
+      book(Json::string("/w/b.xlsx")),
+      @local.absolute_path("/w", "./b.xlsx"),
+    ).map(b => b.sheets),
+    Ok(["S1", "S2"]),
+  )
+  assert_true(
+    check_server(book(Json::string("/w/c.xlsx")), "/w/b.xlsx") is Err(_),
+  )
+  assert_true(check_server(book(Json::null()), "/w/b.xlsx") is Err(_))
+  assert_true(check_server(Json::string("x"), "/w/b.xlsx") is Err(_))
+}
+
+///|
+test "exit_code: 2xx でないか、書けなかったセルがあれば 1" {
+  let cases : Array[(Int32, String, Int32)] = [
+    (200, "{\"skipped\":[]}", 0),
+    (200, "{\"skipped\":[{\"at\":\"A1\"}]}", 1),
+    (200, "{\"changes\":[]}", 0),
+    (400, "{\"error\":\"x\"}", 1),
+    (404, "{\"error\":\"x\"}", 1),
+    (501, "{\"error\":\"x\"}", 1),
+  ]
+  for c in cases {
+    assert_eq(exit_code(c.0, @json.parse(c.1)), c.2, msg=c.1)
+  }
+}
