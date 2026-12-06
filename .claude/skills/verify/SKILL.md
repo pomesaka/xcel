@@ -189,6 +189,8 @@ curl -s -o /dev/null -w '%{http_code}\n' -H "x-xcel-token: $(cat ~/.cache/xcel/t
 - 塊の取り方: `performance.getEntriesByType('resource')` で `/api/cells` の数を数える。開いた直後は見える塊だけ、スクロールして戻っても増えない、POST の後は見える塊の分だけ増える
 - devicePixelRatio 2: `run-code` で CDP の `Emulation.setDeviceMetricsOverride`（`deviceScaleFactor: 2`）を送る。CSS の幅が変わらないので resize が起きず、次に描くまで canvas は 1 倍のまま。`scroller.scrollTop = 1` で描き直させてから、`canvas.width` が `scroller.clientWidth` の 2 倍かを見る。`playwright-cli screenshot` は 1 倍で撮るので、にじみは `eval '() => document.getElementById("grid").toDataURL("image/png")'` の出力を PNG に戻して見る
 - 速さ: 1 フレームごとに scrollTop か scrollLeft を足しながら、requestAnimationFrame の間隔と `window.__xcel.draws`（1 回の描画の ms）を集める。読み込みは `window.__xcel` の `layout_ms`、`first_paint_ms`（形を取ってから最初の描画まで）、`cells_ready_ms`（見える塊がそろうまで）。サーバーのメモリは `ps -o rss= -p <PID>`
+  - 手順は `.claude/skills/verify/perf/` の 3 つを `playwright-cli -s=<セッション> run-code "$(cat <ファイル>)"` で流す（どれも reload から始め、数と時間だけを返す）。`open.js` は開くのを 5 回（`cells_fetch` は見える塊の数。描く前に `#scroller` が中身の高さまで伸びると、全部の行の塊を取って増える）、`scroll.js` は縦 200px、横 300px ずつ 1 フレームごとに端まで行って戻り、33ms を超えたフレームの数、描画の ms、塊を取った数と重なりの無い数、`sweep.js` はシート全体を見て回った後の、GC の後のヒープ（塊を捨てる上限 `chunk_cap` が効いているか）
+  - 2026-12-06 に、619 行 × 686 列の能力の確かめのブックを 1440x900 で測った値: 開くのは塊 2 個で 22〜31ms、スクロールは 33ms を超えるフレーム 0、描画は 1 回 7ms 以下、同じ塊の取り直し 0、見て回った後のヒープは 8.7MB（捨てる前は 49MB）。機械が混んでいると揺れるので `uptime` を添える
 
 ## コメントとチャネル
 

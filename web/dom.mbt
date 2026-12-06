@@ -64,12 +64,13 @@ extern "js" fn on_scroll_and_resize(f : () -> Unit) -> Unit =
   #|  // 画面の倍率だけが変わったとき（別のモニターへ移したなど）は resize が来ないので、倍率の変化も見る
   #|  const watch_dpr = () => matchMedia(`(resolution: ${devicePixelRatio}dppx)`).addEventListener("change", () => { f(); watch_dpr(); }, { once: true });
   #|  watch_dpr();
-  #|  // 帯の高さ（折り返すと変わる）に格子の上端を合わせる
+  #|  // 帯の高さ（折り返すと変わる）に格子の上端を合わせる。最初の値はすぐに入れる。ResizeObserver の知らせは
+  #|  // 最初の描画（requestAnimationFrame）より後に届き、それまで --band-h の無い #scroller は中身（#spacer）の高さまで
+  #|  // 伸びるので、全部の行が見えるとして塊を取ってしまう
   #|  const band = document.getElementById("band");
-  #|  new ResizeObserver(() => {
-  #|    document.documentElement.style.setProperty("--band-h", band.offsetHeight + "px");
-  #|    f();
-  #|  }).observe(band);
+  #|  const fit_band = () => document.documentElement.style.setProperty("--band-h", band.offsetHeight + "px");
+  #|  fit_band();
+  #|  new ResizeObserver(() => { fit_band(); f(); }).observe(band);
   #|}
 
 ///|
