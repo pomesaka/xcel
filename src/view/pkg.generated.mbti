@@ -40,6 +40,8 @@ pub fn circular_json(Array[(String, @core.CellRef)]) -> @json.Json
 
 pub fn current_region(@core.Sheet, @core.CellRef) -> @core.Range
 
+pub fn cycle_absolute(String, Int32) -> (String, Int32)?
+
 pub fn diff_keyed(@core.Workbook, @core.Workbook, String, String, header? : HeaderRows) -> Result[KeyedDiff, ViewError]
 
 pub fn diff_positional(@core.Workbook, @core.Workbook) -> PositionalDiff
@@ -79,6 +81,8 @@ pub fn hidden_path(@core.Axis) -> String
 pub fn hidden_route(String) -> @core.Axis?
 
 pub fn input_text(@core.Workbook, @core.Cell?) -> String
+
+pub fn is_formula_text(String) -> Bool
 
 pub fn keyed_set_json(sheet~ : String, key~ : String, value~ : String, column~ : String, entry~ : Entry, num_fmt~ : @core.NumFmtSpec?, header~ : HeaderRows?) -> @json.Json
 
@@ -141,6 +145,8 @@ pub fn parse_size_body(@json.Json, @core.Axis) -> Result[SizeBody, String]
 pub fn parse_sort_body(@json.Json) -> Result[SortBody, String]
 
 pub fn parse_validation(@json.Json) -> Result[@core.DataValidation, String]
+
+pub fn ref_insert_point(String, Int32) -> Bool
 
 pub fn resolve_keyed_cells(@core.Workbook, @json.Json) -> Result[@json.Json, String]
 

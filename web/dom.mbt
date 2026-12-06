@@ -290,7 +290,8 @@ extern "js" fn setup_editing(
   #|    const link = /Mac/.test(navigator.platform) ? e.metaKey : e.ctrlKey;
   #|    on_pointer(p[0], p[1], e.shiftKey ? 2 : link ? 6 : 0);
   #|    dragging = true;
-  #|    ed.focus({ preventScroll: true });
+  #|    if (!window.__xcelKeepFocus) ed.focus({ preventScroll: true });
+  #|    window.__xcelKeepFocus = false;
   #|  });
   #|  // 格子の外へ出ても範囲を広げ続け（見出しの境は大きさを変え続け）、どこで離しても終える
   #|  window.addEventListener("mousemove", (e) => {
@@ -454,3 +455,27 @@ extern "js" fn paint_input_spans(spans : String) -> Unit =
   #|    m.scrollLeft = el.scrollLeft;
   #|  }
   #|}
+
+///|
+/// 打っている欄（数式バーに focus があれば数式バー、ほかは editor）の caret の位置（UTF-16）。
+extern "js" fn input_caret() -> Int32 =
+  #|() => {
+  #|  const a = document.activeElement;
+  #|  const el = a && a.id === "input" ? a : document.getElementById("editor");
+  #|  return el.selectionStart ?? el.value.length;
+  #|}
+
+///|
+/// editor と数式バーの文字を text にし、打っている欄の caret を caret に置く（input の知らせは出ない）。
+extern "js" fn set_input_text_caret(text : String, caret : Int32) -> Unit =
+  #|(text, caret) => {
+  #|  const ed = document.getElementById("editor"), bar = document.getElementById("input");
+  #|  ed.value = text; bar.value = text;
+  #|  const el = document.activeElement === bar ? bar : ed;
+  #|  el.focus({ preventScroll: true });
+  #|  el.setSelectionRange(caret, caret);
+  #|}
+
+///|
+/// 次の格子の押しで、editor へ focus を移さない（setup_editing の mousedown が見る）。
+extern "js" fn keep_focus_once() -> Unit = "() => { window.__xcelKeepFocus = true; }"
