@@ -23,6 +23,7 @@ test "表の部品を core の Table に読む" {
             totals_formula: None,
           },
         ],
+        auto_filter: None,
       },
     ),
     (
@@ -38,6 +39,40 @@ test "表の部品を core の Table に読む" {
           { name: "a", calculated: None, totals_formula: None, },
           { name: "b", calculated: None, totals_formula: None, },
         ],
+        auto_filter: None,
+      },
+    ),
+    (
+      "ref の無い autoFilter は読まない",
+      "<table \{table_ns} id=\"1\" displayName=\"N\" ref=\"A2:A5\"><autoFilter/>" +
+      "<tableColumns count=\"1\"><tableColumn id=\"1\" name=\"a\"/></tableColumns></table>",
+      {
+        name: "N",
+        range: @core.Range::parse("A2:A5").unwrap(),
+        header_rows: 1,
+        totals_rows: 0,
+        columns: [{ name: "a", calculated: None, totals_formula: None, }],
+        auto_filter: None,
+      },
+    ),
+    (
+      "表の autoFilter を範囲と条件まで読む",
+      "<table \{table_ns} id=\"1\" displayName=\"F\" ref=\"A2:B6\" totalsRowCount=\"1\"><autoFilter ref=\"A2:B5\">" +
+      "<filterColumn colId=\"1\"><filters><filter val=\"x\"/></filters></filterColumn></autoFilter>" +
+      "<tableColumns count=\"2\"><tableColumn id=\"1\" name=\"a\"/><tableColumn id=\"2\" name=\"b\"/></tableColumns></table>",
+      {
+        name: "F",
+        range: @core.Range::parse("A2:B6").unwrap(),
+        header_rows: 1,
+        totals_rows: 1,
+        columns: [
+          { name: "a", calculated: None, totals_formula: None, },
+          { name: "b", calculated: None, totals_formula: None, },
+        ],
+        auto_filter: Some({
+          range: @core.Range::parse("A2:B5").unwrap(),
+          columns: [{ col: 1, criterion: Values(values=["x"], blank=false), }],
+        }),
       },
     ),
   ]
@@ -303,5 +338,20 @@ test "見出しに書いた _xHHHH_ の綴りは、列の名前を開き直し�
   assert_eq(
     book.workbook.sheet("S").unwrap().tables()[0].columns[1].name,
     "q_x0041_",
+  )
+}
+
+///|
+test "表の範囲の外に出る autoFilter は読まずに warnings に出し、表は読む" {
+  let xml = "<table \{table_ns} id=\"1\" displayName=\"T1\" ref=\"A2:B5\"><autoFilter ref=\"A2:B7\"/><tableColumns count=\"2\"><tableColumn id=\"1\" name=\"a\"/><tableColumn id=\"2\" name=\"b\"/></tableColumns></table>"
+  let book = @xlsx.Book::open(@testbook.build(placed_parts(table=xml)))
+  let tables = book.workbook.sheet("S").unwrap().tables()
+  assert_eq(tables.map(t => (t.name, t.auto_filter)), [("T1", None)])
+  let w = book.warnings()
+  assert_eq(w.length(), 1)
+  assert_true(
+    w[0].has_prefix(
+      "the auto filter A2:B7 of the table xl/tables/table1.xml is not read",
+    ),
   )
 }

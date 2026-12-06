@@ -814,6 +814,7 @@ pub fn Sheet::custom_row_height(Self, Int32) -> Double?
 pub fn Sheet::default_col_width(Self) -> Double?
 pub fn Sheet::default_row_height(Self) -> Double
 pub fn Sheet::duplicate_cf_priorities(Self) -> Array[Int32]
+pub fn Sheet::filtered_row(Self, Int32) -> Bool
 pub fn Sheet::freeze(Self) -> Freeze?
 pub fn Sheet::get(Self, CellRef) -> Cell?
 pub fn Sheet::kind(Self) -> SheetKind
@@ -958,10 +959,12 @@ pub(all) struct Table {
   header_rows : Int32
   totals_rows : Int32
   columns : Array[TableColumn]
+  auto_filter : AutoFilter?
 }
 pub fn Table::after_edit(Self, LineEdit) -> Result[Self, String]
 pub fn Table::column_index(Self, String) -> Int32?
 pub fn Table::data_rows(Self) -> (Int32, Int32)?
+pub fn Table::inner_after(Self, Range, Range, ArrayView[LineEdit]) -> Range?
 
 #derive(Eq, @debug.Debug)
 pub(all) struct TableColumn {

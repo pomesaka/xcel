@@ -312,3 +312,95 @@ test "set_auto_filter: rows を渡すと条件を当てずにその隠れを置�
   }
   assert_eq(book.sheet("Sheet1").unwrap().auto_filter(), None)
 }
+
+///|
+/// 表 A1:A6（見出し 1、集計 1）のブック。オートフィルターは filter（無ければ付けない）。表の外の A7 にも値を置く。
+/// 値は 1 から 32 の 2 の累乗で、隠した行が合計から分かる。SUBTOTAL はほかのシートから読む。
+fn table_filter_book(filter : String?) -> @core.Workbook {
+  let book = book_of([
+    ("A1", V(Text("a"))),
+    ("A2", V(n(1.0))),
+    ("A3", V(n(2.0))),
+    ("A4", V(n(4.0))),
+    ("A5", V(n(8.0))),
+    ("A6", V(n(16.0))),
+    ("A7", V(n(32.0))),
+    ("Sheet2!A1", F("SUBTOTAL(9,Sheet1!A1:A7)", Empty)),
+    ("Sheet2!A2", F("SUBTOTAL(109,Sheet1!A1:A7)", Empty)),
+  ])
+  book
+  .add_table("Sheet1", {
+    name: "T",
+    range: @core.Range::parse("A1:A6").unwrap(),
+    header_rows: 1,
+    totals_rows: 1,
+    columns: [{ name: "a", calculated: None, totals_formula: None, }],
+    auto_filter: filter.map(f => @core.AutoFilter::{
+      range: @core.Range::parse(f).unwrap(),
+      columns: [],
+    }),
+  })
+  .unwrap()
+  book
+}
+
+///|
+fn hide_row(book : @core.Workbook, row : Int32) -> Unit {
+  book
+  .sheet("Sheet1")
+  .unwrap()
+  .set_row_info(
+    row,
+    Some({
+      height: None,
+      hidden: true,
+      style: None,
+      outline_level: 0,
+      collapsed: false,
+    }),
+  )
+  .unwrap()
+}
+
+///|
+/// 表のオートフィルターの範囲（見出しを除く）の中で隠れた行は、フィルターで隠れた行として 9 でも除く。
+/// 範囲の外（集計の行、表の外）と、オートフィルターの無い表で隠れた行は手で隠した行で、9 では数える。
+test "SUBTOTAL は、表のオートフィルターで隠れた行をどの番号でも除く" {
+  // (what, 表のオートフィルター, 隠す行（0 から）, SUBTOTAL(9), SUBTOTAL(109))
+  let cases : Array[(String, String?, Int32, Double, Double)] = [
+    ("データの最後の行（範囲の境）", Some("A1:A5"), 4, 55.0, 55.0),
+    (
+      "集計の行（表の中でオートフィルターの外）",
+      Some("A1:A5"),
+      5,
+      63.0,
+      47.0,
+    ),
+    ("表の外の行", Some("A1:A5"), 6, 63.0, 31.0),
+    ("オートフィルターの無い表", None, 2, 63.0, 61.0),
+    ("見出しだけのオートフィルター", Some("A1:A1"), 2, 63.0, 61.0),
+  ]
+  for c in cases {
+    let (what, filter, row, nine, hundred) = c
+    let book = table_filter_book(filter)
+    hide_row(book, row)
+    let calc = @calc.Calc::new(book, today=46000)
+    calc.recalc_all() |> ignore
+    assert_eq(value(book, "Sheet2!A1"), n(nine), msg=what)
+    assert_eq(value(book, "Sheet2!A2"), n(hundred), msg=what)
+  }
+}
+
+///|
+/// 行の編集で表と一緒に動いた表のオートフィルターで、隠れた行をフィルターで隠れた行として除く。
+test "SUBTOTAL は、行の挿入で動いた表のオートフィルターで隠れた行を除く" {
+  let book = table_filter_book(Some("A1:A5"))
+  hide_row(book, 4)
+  let calc = @calc.Calc::new(book, today=46000)
+  calc.recalc_all() |> ignore
+  calc
+  .edit_lines("Sheet1", Insert(axis=Rows, at=0, count=2, across=Whole))
+  .unwrap()
+  |> ignore
+  assert_eq(value(book, "Sheet2!A1"), n(55.0))
+}
