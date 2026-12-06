@@ -354,8 +354,9 @@ fn filter_remove_body(
 }
 
 ///|
-/// GET /api/region の返事から付ける範囲を読む。within があれば、その中に絞る（重ならなければ断る）。
-/// 範囲が 1 つのセル（周りに値が無い）か、読めない返事なら断りの文。
+/// GET /api/region の返事から付ける範囲を読む。within があれば、その中に絞る。打つ先の周りの範囲（range）が
+/// within と 2 セル以上で重ならなければ、シートのセルのある範囲（used）を within に絞る（全部を選んで、打つ先が
+/// 値の外にあるとき）。範囲が 1 つのセル（周りに値が無い）か、読めない返事なら断りの文。
 fn filter_range_of_region(
   reply : Json,
   within? : @core.Range,
@@ -366,25 +367,36 @@ fn filter_range_of_region(
       "フィルターを付ける範囲を決められなかった。範囲を選んでから押す",
     )
   }
-  let range : @core.Range = match within {
-    None => region
-    Some(w) =>
-      {
-        start: {
-          row: @cmp.maximum(region.start.row, w.start.row),
-          col: @cmp.maximum(region.start.col, w.start.col),
-        },
-        end: {
-          row: @cmp.minimum(region.end.row, w.end.row),
-          col: @cmp.minimum(region.end.col, w.end.col),
-        },
+  let refuse = Err("フィルターを付ける範囲を選んでから押す")
+  guard within is Some(w) else {
+    return if region.start == region.end { refuse } else { Ok(region) }
+  }
+  match clip_range(region, w) {
+    Some(r) => Ok(r)
+    None =>
+      match str(field(reply, "used")).bind(a1 => @core.Range::parse(a1)) {
+        Some(used) => clip_range(used, w).map(r => Ok(r)).unwrap_or(refuse)
+        None => refuse
       }
   }
-  // 重ならない（始まりが終わりを越える）か、1 つのセルなら断る
-  if range.start.row > range.end.row ||
-    range.start.col > range.end.col ||
-    range.start == range.end {
-    return Err("フィルターを付ける範囲を選んでから押す")
+}
+
+///|
+/// a を w に絞った範囲。重ならないか、1 つのセルになれば None。
+fn clip_range(a : @core.Range, w : @core.Range) -> @core.Range? {
+  let r : @core.Range = {
+    start: {
+      row: @cmp.maximum(a.start.row, w.start.row),
+      col: @cmp.maximum(a.start.col, w.start.col),
+    },
+    end: {
+      row: @cmp.minimum(a.end.row, w.end.row),
+      col: @cmp.minimum(a.end.col, w.end.col),
+    },
   }
-  Ok(range)
+  if r.start.row > r.end.row || r.start.col > r.end.col || r.start == r.end {
+    None
+  } else {
+    Some(r)
+  }
 }

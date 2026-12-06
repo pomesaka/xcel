@@ -11,6 +11,7 @@ test "select_all_range: 値の続く範囲を先に、もう選んでいるか�
     ("2 回目はシートの全部", region, Some(a1c10), whole),
     ("周りに値が無ければシートの全部", one, Some(b3), whole),
     ("聞けなければシートの全部", one, None, whole),
+    ("3 回目もシートの全部のまま", whole, Some(a1c10), whole),
   ]
   for c in cases {
     assert_eq(select_all_range(c.1, c.2, 100, 26), c.3, msg=c.0)

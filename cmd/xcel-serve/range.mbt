@@ -29,7 +29,8 @@ fn range_reply(
 
 ///|
 /// GET /api/region の返事。at（A1 の形）を含み空の行と列で囲まれた範囲（@view.current_region）と、1 行目を見出しと
-/// 推すか（@view.guess_header）。画面が 1 つのセルから並べ替えるときに、並べる範囲を決めるのに使う。
+/// 推すか（@view.guess_header）、シートのセルを含む最小の範囲（used。セルが無ければ null）。画面が 1 つのセルから
+/// 並べ替えるときに並べる範囲を、⌘A で選ぶ範囲を、フィルターを付ける範囲を決めるのに使う。
 fn region_reply(sheet : @core.Sheet, at : String) -> (Int32, Json) {
   guard parse_at(at) is Some(cell) else { return bad_at() }
   let r = @view.current_region(sheet, cell)
@@ -38,6 +39,10 @@ fn region_reply(sheet : @core.Sheet, at : String) -> (Int32, Json) {
     {
       "range": Json::string(r.to_a1()),
       "header": Json::boolean(@view.guess_header(sheet, r)),
+      "used": match sheet.used_range() {
+        Some(u) => Json::string(u.to_a1())
+        None => Json::null()
+      },
     },
   )
 }

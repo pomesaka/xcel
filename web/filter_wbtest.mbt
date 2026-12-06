@@ -308,6 +308,30 @@ test "filter_range_of_region: 丸ごと選んだ行か列に絞り、重なら�
 }
 
 ///|
+test "filter_range_of_region: 打つ先の周りが絞った範囲に重ならなければ、セルのある範囲（used）を絞る" {
+  // 全部を選び、打つ先 E4 は値の外（周りは E4 だけ）。値は A1:C10
+  let empty_cursor : Json = { "range": "E4", "header": false, "used": "A1:C10" }
+  let cases : Array[(Json, String, Result[@core.Range, String])] = [
+    (empty_cursor, "A1:AC210", Ok(rng("A1:C10"))),
+    // 列 E だけを選んだときは used にも重ならないので断る
+    (
+      empty_cursor,
+      "E1:E210",
+      Err("フィルターを付ける範囲を選んでから押す"),
+    ),
+    // 空のシート
+    (
+      { "range": "E4", "header": false, "used": Json::null() },
+      "A1:AC210",
+      Err("フィルターを付ける範囲を選んでから押す"),
+    ),
+  ]
+  for c in cases {
+    assert_eq(filter_range_of_region(c.0, within=rng(c.1)), c.2, msg=c.1)
+  }
+}
+
+///|
 test "single_target: 1 つのセルか、1 つの結合とちょうど同じ範囲だけ" {
   let merges : Array[Merge] = [{ r0: 0, c0: 0, r1: 1, c1: 1, }]
   let cases : Array[(Merge, Bool)] = [

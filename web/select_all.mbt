@@ -19,8 +19,8 @@ fn select_all_range(
     r1: r.end.row,
     c1: r.end.col,
   }
-  // 周りに値の無いセル（範囲が 1 つ）か、もう値の続く範囲を選んでいれば、シートの全部へ広げる
-  if (m.r0 == m.r1 && m.c0 == m.c1) || m == now {
+  // 周りに値の無いセル（範囲が 1 つ）か、もう値の続く範囲かシートの全部を選んでいれば、シートの全部
+  if (m.r0 == m.r1 && m.c0 == m.c1) || m == now || now == whole {
     whole
   } else {
     m
