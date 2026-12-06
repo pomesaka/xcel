@@ -122,6 +122,9 @@ test "回帰の関数: 形とエラー" {
       ..column_of("D", 1, nums([9.0, 8.0, 19.0, 18.0, 26.0])),
       ("E1", t("x")),
       ("E2", n(-1.0)),
+      ("F1", n(1.0)),
+      ("F2", err(NA)),
+      ("F3", err(Div0)),
     ],
   )
   check_table(
@@ -158,6 +161,14 @@ test "回帰の関数: 形とエラー" {
       ("LOGEST({1;0;3})", err(Num)),
       ("GROWTH(E2:E3)", err(Value)),
       ("GROWTH({1;-1})", err(Num)),
+      // 引数のどこかにエラー値があれば、そのエラーでなく #VALUE!（Excel が保存した値から）
+      ("LINEST(F1:F3)", err(Value)),
+      ("LINEST({1;2;3},F1:F3)", err(Value)),
+      ("LOGEST({1;2;3},{1;2;3},F2)", err(Value)),
+      ("LINEST({1;2;3},{1;2;3},TRUE,F3)", err(Value)),
+      ("TREND({1;3;5},{1;2;3},F2)", err(Value)),
+      ("GROWTH({2;4;8},{1;2;3},F2:F3)", err(Value)),
+      ("TREND({1;3;5},{1;2;3},4,F2)", err(Value)),
     ],
     env,
   )

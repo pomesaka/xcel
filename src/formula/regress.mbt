@@ -6,6 +6,9 @@
 /// {m_n..m_1,b; se_n..se_1,se_b; r2,se_y; F,df; ss_reg,ss_resid} で、空いた所は #N/A、const が偽なら se_b も #N/A。
 /// 共線の列は除き、その係数と標準誤差を 0 にして、自由度を 1 つ増やす。
 /// LOGEST と GROWTH は ln(y) の回帰で、y が 0 以下なら #NUM!。
+/// 引数（known_y's、known_x's、new_x's、const、stats）のどこかにエラー値があれば、そのエラーでなく #VALUE!。
+/// 根拠: Excel が保存した値（formulas のコーパス。範囲が #N/A や #DIV/0! を含むか、const が #N/A の LINEST、LOGEST、
+/// TREND、GROWTH は #VALUE!）。
 /// FIXME: 次は文書に無く、実機で確かめていない。形が合わなければ #REF!、数でない値は #VALUE!、自由度が 0 のときと
 /// 全平方和が 0 のときの統計量は #NUM!。共線の列のどれを除くか（ここでは後ろの列を除く）。
 
@@ -22,7 +25,11 @@ fn dispatch_regress(
       let log = name == "LOGEST"
       let data = regress_data(args, ctx, log)
       let cnst = opt_flag(args, 2, ctx)
-      let stats = if absent(args, 3) { false } else { bool_arg(args, 3, ctx) }
+      let stats = if absent(args, 3) {
+        false
+      } else {
+        regress_flag(args, 3, ctx)
+      }
       linest_result(fit(data.ys, data.xs, cnst), log, stats)
     }
     "TREND" | "GROWTH" => {
@@ -60,7 +67,16 @@ fn opt_flag(args : Array[Expr], i : Int32, ctx : Ctx) -> Bool raise Fail {
   if absent(args, i) {
     true
   } else {
-    bool_arg(args, i, ctx)
+    regress_flag(args, i, ctx)
+  }
+}
+
+///|
+/// 回帰の関数の論理値の引数（const、stats）。エラー値は #VALUE! にする（先頭の根拠）。
+fn regress_flag(args : Array[Expr], i : Int32, ctx : Ctx) -> Bool raise Fail {
+  bool_arg(args, i, ctx) catch {
+    Fail(_) => raise Fail(Value)
+    e => raise e
   }
 }
 
@@ -84,7 +100,7 @@ priv struct RegressData {
 }
 
 ///|
-/// 数の 2 次元の並びに直す。数でない値は #VALUE!、エラー値はそのエラー。
+/// 数の 2 次元の並びに直す。数でない値もエラー値も #VALUE!（先頭の根拠）。
 fn numeric_grid(
   g : Array[Array[@core.Value]],
 ) -> Array[Array[Double]] raise Fail {
@@ -92,7 +108,6 @@ fn numeric_grid(
     row.map(v => {
       match v {
         Number(x) => x
-        Error(e) => raise Fail(e)
         _ => raise Fail(Value)
       }
     })
