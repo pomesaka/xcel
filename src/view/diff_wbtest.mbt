@@ -4,6 +4,16 @@ test "式は相対の位置に直して比べる" {
   // 比べるシートは "S"。挿入は S だけに入れる
   let cases : Array[(String, String, String, String, String, Bool)] = [
     ("行がずれただけ", "B3*2", "C3", "B4*2", "C4", true),
+    // 端を切る参照の点は、参照の端に付けたまま比べる
+    (
+      "端を切る参照もずれる", "SUM(A1:.A10)", "B1", "SUM(A2:.A11)", "B2",
+      true,
+    ),
+    ("両端の点", "ROWS(A1.:.E6)", "B1", "ROWS(A2.:.E7)", "B2", true),
+    (
+      "点の種類が違えば違う", "SUM(A1:.A10)", "B1", "SUM(A2.:A11)", "B2",
+      false,
+    ),
     (
       "範囲も同じくずれる", "SUM(A1:B3)+C3", "D3", "SUM(A2:B4)+C4", "D4",
       true,

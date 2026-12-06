@@ -1121,11 +1121,16 @@ fn fn_anchorarray(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
 /// 参照に使えば参照を、配列に使えば値を返す。row か col の 0 は、列全体か行全体。
 /// 根拠: INDEX の文書（https://support.microsoft.com/en-gb/office/index-function-a5dcf0dd-996d-40a4-a822-b56b061328bd）。
 /// area_num は範囲の和の何番目の範囲か（1 から、省けば 1）。文書「row_num、column_num、area_num は reference の中を
-/// 指さなければ #REF!」。範囲の和でない参照と配列では、1 のほかは #REF! にした（文書に無い）。
+/// 指さなければ #REF!」。
+/// FIXME: 範囲の和でない参照と配列で area_num が 1 のほかなら #REF! にした（文書に無い）
 fn fn_index(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
   check_argc(args, 2, 4)
+  let first = eval(args[0], ctx)
+  if first is Scalar(Error(e)) {
+    raise Fail(e)
+  }
   let area = to_int(opt_num(args, 3, 1.0, ctx))
-  let v = match eval(args[0], ctx) {
+  let v = match first {
     Refs(s, rs) if area >= 1 && area <= rs.length() => Ref(s, rs[area - 1])
     Refs(_, _) => raise Fail(Ref)
     _ if area != 1 => raise Fail(Ref)

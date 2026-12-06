@@ -98,18 +98,36 @@ fn relative_formula(
     }
   }
   let is_word_at = (i : Int32) => i >= 0 && i < n && pieces[i] is Word(_)
+  // 端を切る参照（`A1.:.A10`）の点は、`:` の隣の語の端に付いて来る。参照として読むときは外す
+  let lead_dot = (i : Int32, w : String) => {
+    i >= 1 && pieces[i - 1] is Sym(':') && w.has_prefix(".")
+  }
+  let trail_dot = (i : Int32, w : String) => {
+    i + 1 < n && pieces[i + 1] is Sym(':') && w.has_suffix(".")
+  }
+  let core = (i : Int32, w : String) => {
+    let cs = w.to_array()
+    let from = if lead_dot(i, w) { 1 } else { 0 }
+    let to = if trail_dot(i, w) { cs.length() - 1 } else { cs.length() }
+    if from >= to {
+      w
+    } else {
+      String::from_array(cs[from:to])
+    }
+  }
   let word = (i : Int32) => {
     match pieces[i] {
-      Word(w) => w
+      Word(w) => core(i, w)
       _ => ""
     }
   }
   let buf = StringBuilder(capacity=text.length())
   for i, p in pieces {
-    guard p is Word(w) else {
+    guard p is Word(written) else {
       buf.write_string(p.text())
       continue
     }
+    let w = core(i, written)
     let after_colon = i >= 1 && pieces[i - 1] is Sym(':') && is_word_at(i - 2)
     let mine = if after_colon { range_self } else { on_sheet(i) }
     range_self = mine
@@ -139,7 +157,13 @@ fn relative_formula(
           }
       }
     }
+    if w != written && lead_dot(i, written) {
+      buf.write_char('.')
+    }
     buf.write_string(out)
+    if w != written && trail_dot(i, written) {
+      buf.write_char('.')
+    }
   }
   buf.to_string()
 }

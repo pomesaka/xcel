@@ -204,6 +204,7 @@ fn dispatch_info(
     "ISREF" => {
       check_argc(args, 1, 1)
       let r = eval(args[0], ctx)
+      // FIXME: 範囲の和を TRUE にしたのは文書に無い（参照の集まりなので参照とみなした）
       Scalar(Bool(r is (Ref(_, _) | Refs(_, _))))
     }
     // 根拠: TYPE の文書の表「数 1、文字 2、論理値 4、エラー値 16、配列 64、複合データ 128」

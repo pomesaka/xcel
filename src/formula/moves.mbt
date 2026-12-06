@@ -106,6 +106,7 @@ pub fn Expr::move_range(
       Call(name, args) => Call(name, args.map(go))
       Apply(f, args) => Apply(go(f), args.map(go))
       Paren(x) => Paren(go(x))
+      Trimmed(t, x) => Trimmed(t, go(x))
       Union(xs) => Union(xs.map(go))
       Number(_)
       | Text(_)

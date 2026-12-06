@@ -19,6 +19,10 @@ test "書いたセルから、参照の種類ごとに依存がつながる" {
     ("SUM(OFFSET(Sheet2!A1,0,0,3,1))", "Sheet2!A3", 5.0, 5.0),
     ("SUM(OFFSET(sheet2!A1,0,0,3,1))", "Sheet2!A3", 5.0, 5.0),
     ("SUM(動的)", "A3", 5.0, 5.0),
+    // 端を切る参照は、切る前の範囲のどこを書いても計算し直す（今の切った結果の外でも）
+    ("ROWS(A1:.A10)", "A5", 5.0, 5.0),
+    ("SUM(A:.A)", "A500", 5.0, 5.0),
+    ("ROWS(Sheet2!A1.:.A9)", "Sheet2!A3", 5.0, 1.0),
   ]
   for c in cases {
     let (f, at, v, want) = c
@@ -199,4 +203,20 @@ test "同じ書き込みで計算し直したセルを、評価で決まった�
   set_value(calc, "A1", n(3.0)) |> ignore
   assert_eq(value(book, "B3"), n(30.0))
   assert_eq(value(book, "Z1"), n(30.0))
+}
+
+///|
+test "端を切る参照は、端のセルを空にすると縮んだ範囲で計算し直す" {
+  let book = book_of([
+    ("A2", V(n(1.0))),
+    ("A5", V(n(1.0))),
+    ("Z1", F("ROWS(A1:.A10)", Empty)),
+  ])
+  let calc = @calc.Calc::new(book, today=0)
+  calc.recalc_all() |> ignore
+  assert_eq(value(book, "Z1"), n(5.0))
+  set_value(calc, "A5", Empty) |> ignore
+  assert_eq(value(book, "Z1"), n(2.0))
+  set_value(calc, "A2", Empty) |> ignore
+  assert_eq(value(book, "Z1"), Error(Calc))
 }

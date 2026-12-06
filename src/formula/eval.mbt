@@ -203,6 +203,16 @@ fn eval_node(e : Expr, ctx : Ctx) -> Val {
     // 構文解析は LAMBDA の引数にだけ置き、fn_lambda は評価せずに読む
     OptionalParam(_) => Scalar(Error(Value))
     Union(xs) => union(xs, ctx)
+    Trimmed(t, x) => {
+      let m = match t {
+        Leading => 1
+        Trailing => 2
+        Both => 3
+      }
+      trim_range(eval(x, ctx), m, m, ctx) catch {
+        Fail(err) => Scalar(Error(err))
+      }
+    }
     Cell(sheet, a) =>
       match shift_addr(a, ctx.drow, ctx.dcol) {
         Some(a) => make_ref(ctx, sheet, a.to_cell_ref(), a.to_cell_ref())

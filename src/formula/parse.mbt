@@ -328,6 +328,7 @@ fn Parser::primary(self : Parser) -> Expr raise ParseError {
       self.expect(")")
       Union(items)
     }
+    Some(c) if is_word_char(c) && self.try_trim_area(None) is Some(e) => e
     Some('"') => Text(self.string_lit())
     Some('#') => Error(self.error_lit())
     Some('{') => self.array_const()
@@ -513,6 +514,9 @@ fn Parser::reference_after_sheet(
   self : Parser,
   sheet : String,
 ) -> Expr raise ParseError {
+  if self.try_trim_area(Some(sheet)) is Some(e) {
+    return e
+  }
   match self.peek() {
     Some('#') => Error(self.error_lit())
     Some(c) if (c >= '0' && c <= '9') || c == '$' => {
@@ -559,6 +563,83 @@ fn Parser::spill_suffix(self : Parser, cell : Expr) -> Expr {
 }
 
 ///|
+/// 端を切る参照（`A1.:.E10`、`A1:.E10`、`A1.:E10`、`A:.A`、`1.:.3`）なら読む。違えば位置を戻して None。
+/// 両端はセル、列、行のどれかで、両方が同じ種類のときだけ読む。片側が関数（`A1.:.OFFSET(…)`）なら読まない。
+fn Parser::try_trim_area(self : Parser, sheet : String?) -> Expr? {
+  let start = self.pos
+  let end_text = () => {
+    let s = self.pos
+    while self.peek() is Some(c) &&
+          (
+            (c >= 'A' && c <= 'Z') ||
+            (c >= 'a' && c <= 'z') ||
+            (c >= '0' && c <= '9') ||
+            c == '$'
+          ) {
+      self.pos += 1
+    }
+    String::from_array(self.src[s:self.pos])
+  }
+  let a = end_text()
+  // `.:.` を `.:` より先に見る
+  guard [Both, Leading, Trailing].search_by(t => self.at(trim_symbol(t)))
+    is Some(k) else {
+    self.pos = start
+    return None
+  }
+  let trim : Trim = [Both, Leading, Trailing][k]
+  self.pos += trim_symbol(trim).length()
+  let b = end_text()
+  let area : AreaRef? = if self.peek() is Some(c) &&
+    (is_word_char(c) || c == '(') {
+    None
+  } else if (parse_cell_addr(a), parse_cell_addr(b)) is (Some(x), Some(y)) {
+    Some(Cells(x, y))
+  } else if (parse_col_part(a), parse_col_part(b)) is (Some(x), Some(y)) {
+    Some(Cols({ index: x.0, abs: x.1, }, { index: y.0, abs: y.1, }))
+  } else if (parse_row_part(a), parse_row_part(b)) is (Some(x), Some(y)) {
+    Some(Rows({ index: x.0, abs: x.1, }, { index: y.0, abs: y.1, }))
+  } else {
+    None
+  }
+  match area {
+    Some(r) => Some(Trimmed(trim, Area(sheet, r)))
+    None => {
+      self.pos = start
+      None
+    }
+  }
+}
+
+///|
+/// pos から s が続くか（読み進めない）。
+fn Parser::at(self : Parser, s : String) -> Bool {
+  for i, c in s.to_array() {
+    if self.peek_at(self.pos + i) != Some(c) {
+      return false
+    }
+  }
+  true
+}
+
+///|
+/// `3`、`$3` を行の端として読む（行の番号は 0 から）。
+fn parse_row_part(w : String) -> (Int32, Bool)? {
+  let abs = w.has_prefix("$")
+  let digits = if abs { w[1:].to_owned() } else { w }
+  if digits.length() == 0 ||
+    digits.to_array().iter().any(c => c < '0' || c > '9') {
+    return None
+  }
+  let n = @string.parse_int(digits) catch { _ => return None }
+  if n < 1 || n > @core.MAX_ROWS {
+    None
+  } else {
+    Some((n - 1, abs))
+  }
+}
+
+///|
 /// `1:3`、`$2:$2` の形なら行の範囲として読む。違えば位置を戻して None。
 fn Parser::try_row_area(self : Parser, sheet : String?) -> Expr? {
   let start = self.pos
@@ -578,25 +659,14 @@ fn Parser::try_row_area(self : Parser, sheet : String?) -> Expr? {
 
 ///|
 fn Parser::row_part(self : Parser) -> (Int32, Bool)? {
-  let abs = self.peek() == Some('$')
-  if abs {
+  let start = self.pos
+  if self.peek() == Some('$') {
     self.pos += 1
   }
-  let start = self.pos
   while self.peek() is Some(c) && c >= '0' && c <= '9' {
     self.pos += 1
   }
-  if self.pos == start {
-    return None
-  }
-  let n = @string.parse_int(String::from_array(self.src[start:self.pos])) catch {
-    _ => return None
-  }
-  if n < 1 || n > @core.MAX_ROWS {
-    None
-  } else {
-    Some((n - 1, abs))
-  }
+  parse_row_part(String::from_array(self.src[start:self.pos]))
 }
 
 ///|
@@ -712,6 +782,16 @@ fn Parser::word(self : Parser) -> Expr raise ParseError {
     Some(_) => Name(String::from_array(w.to_array()[6:]))
     None => Name(w)
   }
+}
+
+///|
+/// 構文解析が定義された名前か束縛した名前（Expr::Name）として読む綴りか。数、`.`、`$` で始まる語、TRUE と FALSE、
+/// セルの参照に読める語は、ほかの式になる。
+fn is_name_spelling(w : String) -> Bool {
+  guard w.to_array().get(0) is Some(c) && is_word_char(c) else { return false }
+  !((c >= '0' && c <= '9') || c == '.' || c == '$') &&
+  !(w.to_upper() is ("TRUE" | "FALSE")) &&
+  parse_cell_addr(w) is None
 }
 
 ///|
