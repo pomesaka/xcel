@@ -526,7 +526,7 @@ fn unicode_to_ansi(u : Int32) -> Int32 {
 
 ///|
 /// x を小数 d 桁（負なら小数点の左）に丸めた文字。commas なら整数部に 3 桁ごとの `,` を入れる。
-fn fixed_text(x : Double, d : Int32, commas : Bool) -> String raise Fail {
+fn fixed_text(x : Double, d : Int32, commas : Bool) -> String {
   let r = round_digits("ROUND", x, d)
   let places = @cmp.maximum(d, 0)
   let a = r.abs()
@@ -539,10 +539,20 @@ fn fixed_text(x : Double, d : Int32, commas : Bool) -> String raise Fail {
     whole += 1.0
     frac = 0.0
   }
-  if whole >= 1.0e15 {
-    raise Fail(Value)
+  // 1e15 以上は 15 桁に丸め、残りの桁と小数部を 0 にする。根拠は保存値
+  // （FIXED("123456789076754345682.2121234567832131341",3) が "123,456,789,076,754,000,000.000"）
+  let digits = if whole >= 1.0e15 {
+    let mut n = @math.log10(whole).floor().to_int() + 1
+    let mut m = (whole / @math.pow(10.0, (n - 15).to_double())).round()
+    if m >= 1.0e15 {
+      m = m / 10.0
+      n += 1
+    }
+    frac = 0.0
+    m.to_int64().to_string() + "0".repeat(n - 15)
+  } else {
+    whole.to_int64().to_string()
   }
-  let digits = whole.to_int64().to_string()
   let buf = StringBuilder()
   if r < 0.0 {
     buf.write_char('-')
