@@ -48,7 +48,7 @@ async fn main {
     None => 0
   }
   let report = match
-    calc.set_cell(sheet.name(), at, { value: Number(x), formula: None, style, }) {
+    calc.set_cell(sheet.name(), at, @core.Cell::new(Number(x), style~)) {
     Ok(r) => r
     Err(_) =>
       die(

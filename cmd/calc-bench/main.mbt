@@ -11,21 +11,19 @@ fn main {
   let put = (r : Int32, c : Int32, cell : @core.Cell) => {
     sheet.set({ row: r, col: c, }, cell).unwrap()
   }
-  let f = (text : String) => @core.Cell::{
-    value: Empty,
-    formula: Some(@core.Formula::normal(text)),
-    style: 0,
+  let f = (text : String) => {
+    @core.Cell::new(Empty, formula=@core.Formula::normal(text))
   }
   // 祝日の一覧（J1:J20）
   for i in 0..<20 {
-    put(i, 9, @core.Cell::of_value(Number((46023 + i * 17).to_double())))
+    put(i, 9, @core.Cell::new(Number((46023 + i * 17).to_double())))
   }
   for r in 1..<rows {
     let n = (r + 1).to_string()
-    put(r, 0, @core.Cell::of_value(Number(r.to_double())))
-    put(r, 1, @core.Cell::of_value(Text("task \{r}")))
-    put(r, 2, @core.Cell::of_value(Number((46023 + r % 300).to_double())))
-    put(r, 3, @core.Cell::of_value(Number((46030 + r % 300).to_double())))
+    put(r, 0, @core.Cell::new(Number(r.to_double())))
+    put(r, 1, @core.Cell::new(Text("task \{r}")))
+    put(r, 2, @core.Cell::new(Number((46023 + r % 300).to_double())))
+    put(r, 3, @core.Cell::new(Number((46030 + r % 300).to_double())))
     put(r, 4, f("NETWORKDAYS(C\{n},D\{n},$J$1:$J$20)"))
     put(r, 5, f("IF(B\{n}=\"\",\"\",COUNTA(OFFSET($B$2,0,0,ROW()-1,1)))"))
     put(r, 6, f("EOMONTH(C\{n},0)"))
@@ -48,7 +46,7 @@ fn main {
         .set_cell(
           "WBS",
           { row: 600, col, },
-          @core.Cell::of_value(Number(base + (i % 2).to_double())),
+          @core.Cell::new(Number(base + (i % 2).to_double())),
         )
         .unwrap()
       times.push(@bench.monotonic_clock_end(t) / 1000.0)

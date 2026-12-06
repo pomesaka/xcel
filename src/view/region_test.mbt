@@ -3,7 +3,7 @@
 fn region_sheet(cells : Array[(String, @core.Value)]) -> @core.Sheet {
   let s = @core.Sheet::new("S")
   for c in cells {
-    s.set(cref(c.0), { value: c.1, formula: None, style: 0, }).unwrap()
+    s.set(cref(c.0), @core.Cell::new(c.1)).unwrap()
   }
   s
 }
@@ -39,13 +39,12 @@ test "current_region: 空の行と列で囲まれた範囲を、斜めのつな�
 test "current_region: 式の結果が空でも、値のあるセルと数える" {
   let s = region_sheet([("A1", Number(1.0))])
   s
-  .set(cref("A2"), {
-    value: Text(""),
-    formula: Some(@core.Formula::normal("\"\"")),
-    style: 0,
-  })
+  .set(
+    cref("A2"),
+    @core.Cell::new(Text(""), formula=@core.Formula::normal("\"\"")),
+  )
   .unwrap()
-  s.set(cref("A3"), { value: Number(3.0), formula: None, style: 0, }).unwrap()
+  s.set(cref("A3"), @core.Cell::new(Number(3.0))).unwrap()
   assert_eq(@view.current_region(s, cref("A1")).to_a1(), "A1:A3")
 }
 
@@ -103,7 +102,7 @@ test "guess_header: 1 行目が文字だけで、2 行目に文字でない値�
   for c in cases {
     let s = @core.Sheet::new("S")
     for x in c.1 {
-      s.set(cref(x.0), { value: x.1, formula: None, style: x.2, }).unwrap()
+      s.set(cref(x.0), @core.Cell::new(x.1, style=x.2)).unwrap()
     }
     let r = @view.current_region(s, cref("A1"))
     assert_eq(@view.guess_header(s, r), c.2, msg=c.0)

@@ -6,33 +6,24 @@ fn sort_state() -> State {
   let at = (a : String) => @core.CellRef::parse(a).unwrap()
   let d = @core.Sheet::new("Data")
   let rows : Array[(String, Double)] = [("c", 3.0), ("a", 1.0), ("b", 2.0)]
-  d.set(at("A1"), @core.Cell::of_value(Text("name"))) |> ignore
-  d.set(at("B1"), @core.Cell::of_value(Text("score"))) |> ignore
+  d.set(at("A1"), @core.Cell::new(Text("name"))) |> ignore
+  d.set(at("B1"), @core.Cell::new(Text("score"))) |> ignore
   for i, r in rows {
     let row = i + 2
-    d.set(at("A\{row}"), @core.Cell::of_value(Text(r.0))) |> ignore
-    d.set(at("B\{row}"), @core.Cell::of_value(Number(r.1))) |> ignore
-    d.set(at("C\{row}"), {
-      value: Empty,
-      formula: Some(@core.Formula::normal("B\{row}*10")),
-      style: 0,
-    })
+    d.set(at("A\{row}"), @core.Cell::new(Text(r.0))) |> ignore
+    d.set(at("B\{row}"), @core.Cell::new(Number(r.1))) |> ignore
+    d.set(
+      at("C\{row}"),
+      @core.Cell::new(Empty, formula=@core.Formula::normal("B\{row}*10")),
+    )
     |> ignore
   }
-  d.set(at("E1"), {
-    value: Empty,
-    formula: Some(@core.Formula::normal("B3")),
-    style: 0,
-  })
+  d.set(at("E1"), @core.Cell::new(Empty, formula=@core.Formula::normal("B3")))
   |> ignore
   let t = @core.Sheet::new("Top")
-  t.set(at("A1"), @core.Cell::of_value(Number(2.0))) |> ignore
-  t.set(at("A2"), @core.Cell::of_value(Number(1.0))) |> ignore
-  t.set(at("B2"), {
-    value: Empty,
-    formula: Some(@core.Formula::normal("A1+0")),
-    style: 0,
-  })
+  t.set(at("A1"), @core.Cell::new(Number(2.0))) |> ignore
+  t.set(at("A2"), @core.Cell::new(Number(1.0))) |> ignore
+  t.set(at("B2"), @core.Cell::new(Empty, formula=@core.Formula::normal("A1+0")))
   |> ignore
   wb.add_sheet(d) |> ignore
   wb.add_sheet(t) |> ignore
@@ -346,11 +337,11 @@ test "sort は断るとき何も変えず、版も上げない" {
     // 409 の行: F3 にこぼれる式を置いて F3:F4 にこぼし、範囲 A2:F4 に掛ける
     let f3 = @core.CellRef::parse("F3").unwrap()
     s.calc
-    .set_cell("Data", f3, {
-      value: Empty,
-      formula: Some(@core.Formula::spill("{1;2}", f3)),
-      style: 0,
-    })
+    .set_cell(
+      "Data",
+      f3,
+      @core.Cell::new(Empty, formula=@core.Formula::spill("{1;2}", f3)),
+    )
     .unwrap()
     |> ignore
     let e = Edits::new()

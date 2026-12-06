@@ -117,20 +117,18 @@ fn find_book() -> (@core.Workbook, @core.Sheet) {
   )
   let s = @core.Sheet::new("S")
   let put = (a1 : String, cell : @core.Cell) => s.set(cref(a1), cell).unwrap()
-  put("A1", { value: Number(1234.5), formula: None, style: 1, })
-  put("B1", {
-    value: Number(2469.0),
-    formula: Some(@core.Formula::normal("A1*2")),
-    style: 0,
-  })
-  put("A3", @core.Cell::of_value(Text("00123")))
-  put("E1", {
-    value: Number(1.0),
-    formula: Some(@core.Formula::normal("SEQUENCE(3)")),
-    style: 0,
-  })
-  put("E2", @core.Cell::of_value(Number(2.0)))
-  put("E3", @core.Cell::of_value(Number(3.0)))
+  put("A1", @core.Cell::new(Number(1234.5), style=1))
+  put(
+    "B1",
+    @core.Cell::new(Number(2469.0), formula=@core.Formula::normal("A1*2")),
+  )
+  put("A3", @core.Cell::new(Text("00123")))
+  put(
+    "E1",
+    @core.Cell::new(Number(1.0), formula=@core.Formula::normal("SEQUENCE(3)")),
+  )
+  put("E2", @core.Cell::new(Number(2.0)))
+  put("E3", @core.Cell::new(Number(3.0)))
   let _ = wb.add_sheet(s)
   (wb, s)
 }
@@ -178,9 +176,9 @@ test "find_cells: 行の順、行の中は列の順に limit 個まで返し、�
   let wb = @core.Workbook::new()
   let s = @core.Sheet::new("S")
   for a1 in ["B10", "A3", "AA1", "B2", "C1"] {
-    s.set(cref(a1), @core.Cell::of_value(Text("x"))).unwrap()
+    s.set(cref(a1), @core.Cell::new(Text("x"))).unwrap()
   }
-  s.set(cref("A1"), @core.Cell::of_value(Text("y"))).unwrap()
+  s.set(cref("A1"), @core.Cell::new(Text("y"))).unwrap()
   let _ = wb.add_sheet(s)
   let all = ["C1", "AA1", "B2", "A3", "B10"]
   // (limit, 返るセル, 超えたか)

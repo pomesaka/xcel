@@ -100,13 +100,13 @@ test "set_cell の誤り" {
   let book = book_of([("A1", V(n(1.0)))])
   let calc = @calc.Calc::new(book, today=0)
   assert_eq(
-    calc.set_cell("無い", { row: 0, col: 0, }, @core.Cell::of_value(n(1.0))),
+    calc.set_cell("無い", { row: 0, col: 0, }, @core.Cell::new(n(1.0))),
     Err(NoSheet("無い")),
   )
   let r = calc.set_cell(
     "Sheet1",
     { row: @core.MAX_ROWS, col: 0, },
-    @core.Cell::of_value(n(1.0)),
+    @core.Cell::new(n(1.0)),
   )
   assert_true(r is Err(Model(OutOfBounds(_))))
   assert_eq(value(book, "A1"), n(1.0))
@@ -118,7 +118,7 @@ fn stale(book : @core.Workbook, at : String) -> Unit {
   let k = key(at)
   let sheet = book.sheet(k.sheet).unwrap()
   let c = sheet.get(k.at).unwrap()
-  sheet.set(k.at, { ..c, value: n(-1.0), }).unwrap()
+  sheet.set(k.at, c.with_value(n(-1.0))).unwrap()
 }
 
 ///|

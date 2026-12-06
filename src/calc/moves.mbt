@@ -58,7 +58,7 @@ pub fn Calc::move_range(
           }
           if s.get(at) is Some({ formula: None, value: v, .. } as cell) &&
             v != Empty {
-            s.set(at, { ..cell, value: Empty, }).unwrap()
+            s.set(at, cell.with_value(Empty)).unwrap()
             cleared.push(({ sheet: from_sheet, at, }, v))
           }
         }
@@ -77,7 +77,7 @@ pub fn Calc::move_range(
           }
           if s.get(at) is Some({ formula: None, value: v, .. } as cell) &&
             v != Empty {
-            s.set(at, { ..cell, value: Empty, }).unwrap()
+            s.set(at, cell.with_value(Empty)).unwrap()
             cleared.push(({ sheet: to_sheet, at, }, v))
           }
         }
@@ -100,7 +100,7 @@ pub fn Calc::move_range(
           }
           if s.get(at) is Some({ formula: None, value: v, .. } as cell) &&
             v != Empty {
-            s.set(at, { ..cell, value: Empty, }).unwrap()
+            s.set(at, cell.with_value(Empty)).unwrap()
             cleared.push(({ sheet: to_sheet, at, }, v))
           }
         }

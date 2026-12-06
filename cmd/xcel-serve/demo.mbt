@@ -25,7 +25,7 @@ fn demo_book(rows : Int32, cols : Int32) -> @core.Workbook {
   let s = @core.Sheet::new("WBS")
   let dense = @env.get_env_var("XCEL_DEMO_DENSE") == Some("1")
   let set = fn(r : Int32, c : Int32, v : @core.Value, style : Int32) {
-    s.set({ row: r, col: c, }, { value: v, formula: None, style, }).unwrap()
+    s.set({ row: r, col: c, }, @core.Cell::new(v, style~)).unwrap()
   }
   let heads = ["No", "タスク", "担当", "開始", "終了", "進捗"]
   for c, h in heads {

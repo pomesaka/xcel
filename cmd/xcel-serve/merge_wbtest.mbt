@@ -72,19 +72,15 @@ test "POST /api/merge: 誤った要求と、塞がれた範囲は断り、何も
   for c in cases {
     let s = write_state()
     let z = s.book.sheet("Zeta").unwrap()
-    z.set(@core.CellRef::parse("D5").unwrap(), {
-      value: Number(1.0),
-      formula: Some({
+    z.set(
+      @core.CellRef::parse("D5").unwrap(),
+      @core.Cell::new(Number(1.0), formula={
         text: "SEQUENCE(1,2)",
         kind: Spill(@core.Range::parse("D5:E5").unwrap()),
       }),
-      style: 0,
-    })
-    |> ignore
-    z.set(
-      @core.CellRef::parse("E5").unwrap(),
-      @core.Cell::of_value(Number(2.0)),
     )
+    |> ignore
+    z.set(@core.CellRef::parse("E5").unwrap(), @core.Cell::new(Number(2.0)))
     |> ignore
     z.add_merge(@core.Range::parse("F1:G1").unwrap()).unwrap()
     let e = Edits::new()

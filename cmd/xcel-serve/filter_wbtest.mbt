@@ -3,16 +3,15 @@
 fn filter_state() -> State {
   let s = write_state()
   let at = (a : String) => @core.CellRef::parse(a).unwrap()
-  s.calc.set_cell("Zeta", at("A1"), @core.Cell::of_value(Text("n"))) |> ignore
+  s.calc.set_cell("Zeta", at("A1"), @core.Cell::new(Text("n"))) |> ignore
   for p in [("A2", 1.0), ("A3", 2.0), ("A4", 4.0)] {
-    s.calc.set_cell("Zeta", at(p.0), @core.Cell::of_value(Number(p.1)))
-    |> ignore
+    s.calc.set_cell("Zeta", at(p.0), @core.Cell::new(Number(p.1))) |> ignore
   }
-  s.calc.set_cell("Zeta", at("D1"), {
-    value: Empty,
-    formula: Some(@core.Formula::normal("SUBTOTAL(109,A2:A4)")),
-    style: 0,
-  })
+  s.calc.set_cell(
+    "Zeta",
+    at("D1"),
+    @core.Cell::new(Empty, formula=@core.Formula::normal("SUBTOTAL(109,A2:A4)")),
+  )
   |> ignore
   s
 }

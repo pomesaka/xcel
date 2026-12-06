@@ -271,28 +271,26 @@ test "Sheet::set_style: 書式だけを替え、値と式は変えない" {
   let cases : Array[(String, @core.Cell?, Int32, @core.Cell?)] = [
     (
       "値のセル",
-      Some({ value: Number(1.0), formula: None, style: 0, }),
+      Some(@core.Cell::new(Number(1.0))),
       3,
-      Some({ value: Number(1.0), formula: None, style: 3, }),
+      Some(@core.Cell::new(Number(1.0), style=3)),
     ),
     (
       "式のセルを 0 に",
-      Some({
-        value: Number(2.0),
-        formula: Some(@core.Formula::normal("A1*2")),
-        style: 3,
-      }),
+      Some(
+        @core.Cell::new(
+          Number(2.0),
+          formula=@core.Formula::normal("A1*2"),
+          style=3,
+        ),
+      ),
       0,
-      Some({
-        value: Number(2.0),
-        formula: Some(@core.Formula::normal("A1*2")),
-        style: 0,
-      }),
+      Some(@core.Cell::new(Number(2.0), formula=@core.Formula::normal("A1*2"))),
     ),
-    ("無いセル", None, 3, Some({ value: Empty, formula: None, style: 3, })),
+    ("無いセル", None, 3, Some(@core.Cell::new(Empty, style=3))),
     (
       "書式だけのセルを 0 に",
-      Some({ value: Empty, formula: None, style: 3, }),
+      Some(@core.Cell::new(Empty, style=3)),
       0,
       None,
     ),

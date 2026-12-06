@@ -13,7 +13,7 @@ test "sheet_layout: 大きさ、固定、結合" {
   let s = @core.Sheet::new("S")
   let put = fn(a1 : String, v : @core.Value, style : Int32) {
     s
-    .set(@core.CellRef::parse(a1).unwrap(), { value: v, formula: None, style, })
+    .set(@core.CellRef::parse(a1).unwrap(), @core.Cell::new(v, style~))
     .unwrap()
   }
   put("A1", Text("見出し"), 1)
@@ -84,7 +84,7 @@ test "sheet_layout: 空のシート、非表示の行と列" {
   let j = @view.sheet_layout(empty)
   assert_eq((field(j, "rows"), field(j, "cols")), (Some(0), Some(0)))
   let s = @core.Sheet::new("S")
-  s.set({ row: 0, col: 0, }, @core.Cell::of_value(Text("a"))).unwrap()
+  s.set({ row: 0, col: 0, }, @core.Cell::new(Text("a"))).unwrap()
   s
   .set_row_info(
     3,
@@ -196,11 +196,10 @@ test "grid_chunk: 1 つのセルの文字、塗り、文字の色、flags" {
   let (wb, s) = chunk_book()
   let put = fn(a1 : String, v : @core.Value, f : String?, style : Int32) {
     s
-    .set(@core.CellRef::parse(a1).unwrap(), {
-      value: v,
-      formula: f.map(@core.Formula::normal),
-      style,
-    })
+    .set(
+      @core.CellRef::parse(a1).unwrap(),
+      @core.Cell::new(v, formula?=f.map(@core.Formula::normal), style~),
+    )
     .unwrap()
   }
   // (番地, 値, 式, 書式, 期待する [文字, 塗り, 文字の色, flags])
@@ -240,9 +239,7 @@ test "grid_chunk: 1 つのセルの文字、塗り、文字の色、flags" {
 test "grid_chunk: range の外のセルは入れない" {
   let (wb, s) = chunk_book()
   for a1 in ["B2", "C3", "D2", "B4"] {
-    s
-    .set(@core.CellRef::parse(a1).unwrap(), @core.Cell::of_value(Text(a1)))
-    .unwrap()
+    s.set(@core.CellRef::parse(a1).unwrap(), @core.Cell::new(Text(a1))).unwrap()
   }
   // 範囲は B2:C3。右下の端は入り、1 つ外（列の D2、行の B4）は入らない
   let j = @view.grid_chunk(
@@ -263,18 +260,10 @@ test "grid_chunk: range の外のセルは入れない" {
 test "grid_chunk: 条件付き書式をセルの書式より優先して重ねる" {
   let (wb, s) = chunk_book()
   s
-  .set(@core.CellRef::parse("A1").unwrap(), {
-    value: Text("a"),
-    formula: None,
-    style: 2,
-  })
+  .set(@core.CellRef::parse("A1").unwrap(), @core.Cell::new(Text("a"), style=2))
   .unwrap() // 赤の塗り
   s
-  .set(@core.CellRef::parse("A2").unwrap(), {
-    value: Text("b"),
-    formula: None,
-    style: 0,
-  })
+  .set(@core.CellRef::parse("A2").unwrap(), @core.Cell::new(Text("b")))
   .unwrap()
   s
   .add_conditional_format({
@@ -349,11 +338,10 @@ test "grid_chunk: 罫線のあるセルは、値が無くても 7 つ目に bord
   // A1 と C1 は同じ罫線、B1 は別の罫線、D1 は罫線が無い
   for p in [("A1", double), ("B1", medium), ("C1", double), ("D1", 1)] {
     s
-    .set(@core.CellRef::parse(p.0).unwrap(), {
-      value: Text("x"),
-      formula: None,
-      style: p.1,
-    })
+    .set(
+      @core.CellRef::parse(p.0).unwrap(),
+      @core.Cell::new(Text("x"), style=p.1),
+    )
     .unwrap()
   }
   let j = @view.grid_chunk(

@@ -1,10 +1,9 @@
 ///|
 fn array_formula(f : String, range : String) -> @core.Cell {
-  {
-    value: Empty,
-    formula: Some({ text: f, kind: Array(@core.Range::parse(range).unwrap()), }),
-    style: 0,
-  }
+  @core.Cell::new(Empty, formula={
+    text: f,
+    kind: Array(@core.Range::parse(range).unwrap()),
+  })
 }
 
 ///|
@@ -62,7 +61,7 @@ test "配列数式の範囲の一部は書けず、持ち主を書くと配列�
   assert_eq(value(book, "C1"), n(3.0))
   // 根拠: Excel は配列数式の一部を変えると「配列の一部を変更することはできません」で断る
   assert_eq(
-    calc.set_cell("Sheet1", key("B2").at, @core.Cell::of_value(n(9.0))),
+    calc.set_cell("Sheet1", key("B2").at, @core.Cell::new(n(9.0))),
     Err(PartOfArray(key("B1"))),
   )
   assert_eq(value(book, "B2"), n(2.0))
@@ -112,11 +111,14 @@ test "ISFORMULA は配列数式の範囲のセルを真に、こぼした値の�
   .unwrap()
   |> ignore
   calc
-  .set_cell("Sheet1", key("C1").at, {
-    value: Empty,
-    formula: Some(@core.Formula::spill("A1:A2+1", key("C1").at)),
-    style: 0,
-  })
+  .set_cell(
+    "Sheet1",
+    key("C1").at,
+    @core.Cell::new(
+      Empty,
+      formula=@core.Formula::spill("A1:A2+1", key("C1").at),
+    ),
+  )
   .unwrap()
   |> ignore
   calc.recalc_all() |> ignore

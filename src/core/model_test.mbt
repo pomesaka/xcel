@@ -13,7 +13,7 @@ test "セルを置いて、行と列の順に読む" {
   let s = @core.Sheet::new("S")
   // わざと順を崩して置く。
   for a1 in ["C2", "A1", "B2", "A3", "B1"] {
-    assert_eq(s.set(at(a1), @core.Cell::of_value(Text(a1))), Ok(()))
+    assert_eq(s.set(at(a1), @core.Cell::new(Text(a1))), Ok(()))
   }
   let got = s.cells().map(fn(p) { p.0.to_a1() }).collect()
   assert_eq(got, ["A1", "B1", "B2", "C2", "A3"])
@@ -43,7 +43,7 @@ test "行の中で、前、間、後ろに置き、置き換え、消しても�
   for op in ops {
     let at : @core.CellRef = { row: 4, col: op.0, }
     match op.1 {
-      Some(v) => s.set(at, @core.Cell::of_value(Number(v.to_double()))).unwrap()
+      Some(v) => s.set(at, @core.Cell::new(Number(v.to_double()))).unwrap()
       None => s.remove(at)
     }
   }
@@ -71,7 +71,7 @@ test "範囲の外のセルを断る" {
     { row: 0, col: @core.MAX_COLS, },
   ]
   for c in cases {
-    assert_true(s.set(c, @core.Cell::of_value(Empty)) is Err(OutOfBounds(_)))
+    assert_true(s.set(c, @core.Cell::new(Empty)) is Err(OutOfBounds(_)))
   }
   assert_eq(s.used_range(), None)
 }
@@ -79,7 +79,7 @@ test "範囲の外のセルを断る" {
 ///|
 test "書式だけのセルを持つ" {
   let s = @core.Sheet::new("S")
-  let cell : @core.Cell = { value: Empty, formula: None, style: 3, }
+  let cell : @core.Cell = @core.Cell::new(Empty, style=3)
   assert_eq(s.set(at("B2"), cell), Ok(()))
   assert_eq(s.get(at("B2")), Some(cell))
 }
@@ -260,7 +260,7 @@ test "セルを書式で表示する" {
   let s = @core.Sheet::new("S")
   let _ = wb.add_sheet(s)
   let put = fn(a1, v, style) {
-    let _ = s.set(at(a1), { value: v, formula: None, style, })
+    let _ = s.set(at(a1), @core.Cell::new(v, style~))
   }
   put("A1", @core.Value::Number(45292.0), 1)
   put("A2", Number(1234567.0), 2)
@@ -293,11 +293,7 @@ test "1,200 行 × 700 列のシートを持つ" {
   let s = @core.Sheet::new("Gantt")
   for r in 0..<1200 {
     for c in 0..<700 {
-      let _ = s.set({ row: r, col: c, }, {
-        value: Empty,
-        formula: None,
-        style: 1,
-      })
+      let _ = s.set({ row: r, col: c, }, @core.Cell::new(Empty, style=1))
     }
   }
   assert_eq(s.cell_count(), 840000)
@@ -319,8 +315,8 @@ test "1904 年基準でも経過時間はずらさない" {
   ) // 2: m/d/yyyy
   let s = @core.Sheet::new("S")
   let _ = wb.add_sheet(s)
-  let _ = s.set(at("A1"), { value: Number(1.5), formula: None, style: 1, })
-  let _ = s.set(at("A2"), { value: Number(0.0), formula: None, style: 2, })
+  let _ = s.set(at("A1"), @core.Cell::new(Number(1.5), style=1))
+  let _ = s.set(at("A2"), @core.Cell::new(Number(0.0), style=2))
   let cases = [("A1", "36:00:00"), ("A2", "1/1/1904")]
   for case in cases {
     let (a1, want) = case
@@ -416,7 +412,7 @@ test "式を種類と一緒に持つ" {
   ]
   for case in cases {
     let (a1, f) = case
-    let _ = s.set(at(a1), { value: Number(1.0), formula: Some(f), style: 0, })
+    let _ = s.set(at(a1), @core.Cell::new(Number(1.0), formula=f))
     assert_eq(s.get(at(a1)).map(fn(c) { c.formula }), Some(Some(f)))
   }
 }

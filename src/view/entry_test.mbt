@@ -10,16 +10,12 @@ fn date_book() -> (@core.Workbook, Int32) {
 
 ///|
 fn value_cell(v : @core.Value, style~ : Int32 = 0) -> @core.Cell? {
-  Some({ value: v, formula: None, style, })
+  Some(@core.Cell::new(v, style~))
 }
 
 ///|
 fn formula_cell(f : String) -> @core.Cell? {
-  Some({
-    value: Number(3.0),
-    formula: Some(@core.Formula::normal(f)),
-    style: 0,
-  })
+  Some(@core.Cell::new(Number(3.0), formula=@core.Formula::normal(f)))
 }
 
 ///|

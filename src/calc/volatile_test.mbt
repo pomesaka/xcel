@@ -20,11 +20,10 @@ test "揮発性の関数を含む式は、どのセルを書いても下流ま�
   book
   .sheet("Sheet1")
   .unwrap()
-  .set(key("D1").at, {
-    value: n(-1.0),
-    formula: Some(@core.Formula::normal("A2*1")),
-    style: 0,
-  })
+  .set(
+    key("D1").at,
+    @core.Cell::new(n(-1.0), formula=@core.Formula::normal("A2*1")),
+  )
   .unwrap()
   let r2 = set_value(calc, "Z9", n(1.0))
   assert_eq(r2.changed, [])
@@ -74,11 +73,10 @@ test "NOW は Calc::new の now を返し、省くと today の 0 時。揮発�
     book
     .sheet("Sheet1")
     .unwrap()
-    .set(key("A1").at, {
-      value: n(0.0),
-      formula: Some(@core.Formula::normal("NOW()")),
-      style: 0,
-    })
+    .set(
+      key("A1").at,
+      @core.Cell::new(n(0.0), formula=@core.Formula::normal("NOW()")),
+    )
     .unwrap()
     let r = set_value(calc, "Z9", n(1.0))
     assert_true(r.changed.contains(key("A1")), msg=c.0)

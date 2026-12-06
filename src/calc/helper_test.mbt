@@ -19,9 +19,8 @@ fn book_of(
   for c in cells {
     let k = key(c.0)
     let cell : @core.Cell = match c.1 {
-      V(v) => @core.Cell::of_value(v)
-      F(f, old) =>
-        { value: old, formula: Some(@core.Formula::normal(f)), style: 0, }
+      V(v) => @core.Cell::new(v)
+      F(f, old) => @core.Cell::new(old, formula=@core.Formula::normal(f))
     }
     book.sheet(k.sheet).unwrap().set(k.at, cell).unwrap()
   }
@@ -69,17 +68,17 @@ fn n(x : Double) -> @core.Value {
 ///|
 fn set_value(calc : @calc.Calc, s : String, v : @core.Value) -> @calc.Report {
   let k = key(s)
-  calc.set_cell(k.sheet, k.at, @core.Cell::of_value(v)).unwrap()
+  calc.set_cell(k.sheet, k.at, @core.Cell::new(v)).unwrap()
 }
 
 ///|
 fn set_formula(calc : @calc.Calc, s : String, f : String) -> @calc.Report {
   let k = key(s)
   calc
-  .set_cell(k.sheet, k.at, {
-    value: Empty,
-    formula: Some(@core.Formula::normal(f)),
-    style: 0,
-  })
+  .set_cell(
+    k.sheet,
+    k.at,
+    @core.Cell::new(Empty, formula=@core.Formula::normal(f)),
+  )
   .unwrap()
 }

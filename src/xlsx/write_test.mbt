@@ -94,7 +94,7 @@ fn set(book : @xlsx.Book, a1 : String, cell : @core.Cell) -> Unit {
 ///|
 test "変えたセルの <c> だけが変わり、ほかの部品と文字は元のまま" {
   let (before, after, reopened) = edited(book => {
-    set(book, "A2", { value: Number(2.5), formula: None, style: 0, })
+    set(book, "A2", @core.Cell::new(Number(2.5)))
   })
   let sheet = "xl/worksheets/sheet1.xml"
   assert_eq(
@@ -126,7 +126,7 @@ test "変えたセルの <c> だけが変わり、ほかの部品と文字は元
 ///|
 test "セルを変えると calcChain と、その関係と型の項目を消す" {
   let (_, after, _) = edited(book => {
-    set(book, "A1", { value: Number(5.0), formula: None, style: 0, })
+    set(book, "A1", @core.Cell::new(Number(5.0)))
   })
   assert_eq(after.get("xl/calcChain.xml"), None)
   assert_true(
@@ -138,38 +138,27 @@ test "セルを変えると calcChain と、その関係と型の項目を消す
 ///|
 test "書いた値を開き直すと同じ値と式に戻る" {
   let cases : Array[(String, @core.Cell)] = [
-    ("D1", { value: Number(0.1), formula: None, style: 0, }),
-    ("D2", { value: Number(-1.0e-7), formula: None, style: 0, }),
-    ("D3", { value: Number(1.0e20), formula: None, style: 0, }),
-    ("E1", { value: Text("x"), formula: None, style: 0, }), // 表にある文字
-    ("E2", { value: Text("新しい <&>"), formula: None, style: 0, }), // 表に足す文字
-    ("E3", { value: Text("_x0041_ と \u{1}"), formula: None, style: 0, }), // 逃がしの要る文字
-    ("E5", { value: Text(" 前後の空白 "), formula: None, style: 0, }),
-    ("F1", { value: Bool(true), formula: None, style: 0, }),
-    ("F2", { value: Error(NA), formula: None, style: 0, }),
+    ("D1", @core.Cell::new(Number(0.1))),
+    ("D2", @core.Cell::new(Number(-1.0e-7))),
+    ("D3", @core.Cell::new(Number(1.0e20))),
+    ("E1", @core.Cell::new(Text("x"))), // 表にある文字
+    ("E2", @core.Cell::new(Text("新しい <&>"))), // 表に足す文字
+    ("E3", @core.Cell::new(Text("_x0041_ と \u{1}"))), // 逃がしの要る文字
+    ("E5", @core.Cell::new(Text(" 前後の空白 "))),
+    ("F1", @core.Cell::new(Bool(true))),
+    ("F2", @core.Cell::new(Error(NA))),
     (
       "G1",
-      {
-        value: Text("a\"b"),
-        formula: Some(@core.Formula::normal("\"a\"\"b\"")),
-        style: 0,
-      },
+      @core.Cell::new(Text("a\"b"), formula=@core.Formula::normal("\"a\"\"b\"")),
     ),
-    (
-      "G2",
-      { value: Empty, formula: Some(@core.Formula::normal("NOW()")), style: 0, },
-    ),
-    ("H1", { value: Empty, formula: None, style: 1, }), // 書式だけのセル
+    ("G2", @core.Cell::new(Empty, formula=@core.Formula::normal("NOW()"))),
+    ("H1", @core.Cell::new(Empty, style=1)), // 書式だけのセル
     (
       "H3",
-      {
-        value: Number(1.0),
-        formula: Some({
-          text: "A1:A1",
-          kind: Array(@core.Range::parse("H3:H3").unwrap()),
-        }),
-        style: 0,
-      },
+      @core.Cell::new(Number(1.0), formula={
+        text: "A1:A1",
+        kind: Array(@core.Range::parse("H3:H3").unwrap()),
+      }),
     ),
   ]
   let (before, after, reopened) = edited(book => {
@@ -197,10 +186,10 @@ test "書いた値を開き直すと同じ値と式に戻る" {
 ///|
 test "行の無い所のセルは、行の番号の順の位置に行を足す" {
   let (_, after, reopened) = edited(book => {
-    set(book, "A4", { value: Number(4.0), formula: None, style: 0, })
-    set(book, "C9", { value: Number(9.0), formula: None, style: 0, })
-    set(book, "A6", { value: Number(6.0), formula: None, style: 0, })
-    set(book, "C2", { value: Number(2.0), formula: None, style: 0, }) // 行の中の列の順
+    set(book, "A4", @core.Cell::new(Number(4.0)))
+    set(book, "C9", @core.Cell::new(Number(9.0)))
+    set(book, "A6", @core.Cell::new(Number(6.0)))
+    set(book, "C2", @core.Cell::new(Number(2.0))) // 行の中の列の順
   })
   let sheet = after.get("xl/worksheets/sheet1.xml").unwrap()
   let order = ["r=\"3\"", "r=\"4\"", "r=\"5\"", "r=\"6\"", "r=\"7\"", "r=\"9\""].map(r => {
@@ -224,7 +213,7 @@ test "行の無い所のセルは、行の番号の順の位置に行を足す" 
 test "共有の式: 値だけを変えたセルは元の <f> を写し、基準の式を変えた組はセルごとの式に展開する" {
   let (_, after, reopened) = edited(book => {
     let c = sheet_of(book).get(cell_ref("B2")).unwrap()
-    set(book, "B2", { ..c, value: Number(40.0), })
+    set(book, "B2", c.with_value(Number(40.0)))
   })
   let sheet = after.get("xl/worksheets/sheet1.xml").unwrap()
   assert_true(
@@ -237,11 +226,11 @@ test "共有の式: 値だけを変えたセルは元の <f> を写し、基準�
   )
   // 基準を変える
   let (_, after, reopened) = edited(book => {
-    set(book, "B1", {
-      value: Number(3.0),
-      formula: Some(@core.Formula::normal("A1*3")),
-      style: 0,
-    })
+    set(
+      book,
+      "B1",
+      @core.Cell::new(Number(3.0), formula=@core.Formula::normal("A1*3")),
+    )
   })
   let sheet = after.get("xl/worksheets/sheet1.xml").unwrap()
   assert_true(!sheet.contains("t=\"shared\""))
@@ -255,7 +244,7 @@ test "共有の式: 値だけを変えたセルは元の <f> を写し、基準�
 test "セルを消す。書式の残るセルは書式だけ残す" {
   let (_, after, reopened) = edited(book => {
     sheet_of(book).remove(cell_ref("A7"))
-    set(book, "C3", { value: Empty, formula: None, style: 1, })
+    set(book, "C3", @core.Cell::new(Empty, style=1))
   })
   let sheet = after.get("xl/worksheets/sheet1.xml").unwrap()
   assert_true(sheet.contains("<row r=\"7\"></row>"))
@@ -271,7 +260,7 @@ test "足した書式を cellXfs と numFmts の後ろに足す" {
     st.cell_formats.push(
       @core.CellFormat::new(num_fmt_id=165, font_id=0, fill_id=0),
     )
-    set(book, "A1", { value: Number(1.0), formula: None, style: 2, })
+    set(book, "A1", @core.Cell::new(Number(1.0), style=2))
   })
   let styles = after.get("xl/styles.xml").unwrap()
   assert_true(styles.contains("<cellXfs count=\"3\">"))
@@ -290,11 +279,7 @@ test "Calc で変えたセルと下流だけを計算し、保存した値を開
   let calc = @calc.Calc::new(book.workbook, today=0)
   calc.recalc_missing() |> ignore
   let report = calc
-    .set_cell("S", cell_ref("A1"), {
-      value: Number(10.0),
-      formula: None,
-      style: 0,
-    })
+    .set_cell("S", cell_ref("A1"), @core.Cell::new(Number(10.0)))
     .unwrap()
   assert_eq(report.skipped, [])
   let after = unzip(book.save())
@@ -347,7 +332,7 @@ test "full_calc_on_load で calcPr に fullCalcOnLoad を立てる" {
 test "共有の文字の部品が無いブックは、文字をセルの中に書く" {
   let parts = @testbook.minimal_parts()
   let book = @xlsx.Book::open(@testbook.build(parts))
-  set(book, "A1", { value: Text("a"), formula: None, style: 0, })
+  set(book, "A1", @core.Cell::new(Text("a")))
   let out = book.save()
   assert_true(
     unzip(out)
@@ -399,7 +384,7 @@ test "モデルが読まない <f>（データテーブル、ずらせない共�
     let refused = try {
       edited_sheet(sheet, book => {
         let c = sheet_of(book).get(cell_ref(at)).unwrap()
-        set(book, at, { ..c, value: Number(9.0), })
+        set(book, at, c.with_value(Number(9.0)))
       })
       |> ignore
       false
@@ -409,7 +394,7 @@ test "モデルが読まない <f>（データテーブル、ずらせない共�
     assert_true(refused, msg=at)
     let (out, _) = edited_sheet(sheet, book => {
       let c = sheet_of(book).get(cell_ref(at)).unwrap()
-      set(book, at, { ..c, style: 1, })
+      set(book, at, c.with_style(1))
     })
     assert_true(out.contains("s=\"1\"><f t="), msg=at)
   }
@@ -423,10 +408,10 @@ test "書き直す <c> の属性: cm は元の <f> を写すときだけ、vm �
   )
   let (out, _) = edited_sheet(sheet, book => {
     let a = sheet_of(book).get(cell_ref("A1")).unwrap()
-    set(book, "A1", { ..a, value: Number(3.0), })
-    set(book, "B1", { value: Number(1.0), formula: None, style: 0, })
+    set(book, "A1", a.with_value(Number(3.0)))
+    set(book, "B1", @core.Cell::new(Number(1.0)))
     let c = sheet_of(book).get(cell_ref("C1")).unwrap()
-    set(book, "C1", { ..c, style: 1, })
+    set(book, "C1", c.with_style(1))
   })
   assert_true(
     out.contains(
@@ -439,11 +424,11 @@ test "書き直す <c> の属性: cm は元の <f> を写すときだけ、vm �
   )
   // 式を書き換えると cm を外す
   let (out, _) = edited_sheet(sheet, book => {
-    set(book, "A1", {
-      value: Number(4.0),
-      formula: Some(@core.Formula::normal("2+2")),
-      style: 0,
-    })
+    set(
+      book,
+      "A1",
+      @core.Cell::new(Number(4.0), formula=@core.Formula::normal("2+2")),
+    )
   })
   assert_true(out.contains("<c r=\"A1\"><f>2+2</f><v>4</v></c>"))
 }
@@ -453,12 +438,12 @@ test "接頭辞の付いたシートには、足す要素にも同じ接頭辞�
   let sheet = "<?xml version=\"1.0\"?><x:worksheet xmlns:x=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\">" +
     "<x:dimension ref=\"A1\"/><x:sheetData><x:row r=\"1\"><x:c r=\"A1\"><x:v>1</x:v></x:c></x:row></x:sheetData></x:worksheet>"
   let (out, reopened) = edited_sheet(sheet, book => {
-    set(book, "B1", { value: Number(2.0), formula: None, style: 0, })
-    set(book, "A3", {
-      value: Number(3.0),
-      formula: Some(@core.Formula::normal("A1+B1")),
-      style: 0,
-    })
+    set(book, "B1", @core.Cell::new(Number(2.0)))
+    set(
+      book,
+      "A3",
+      @core.Cell::new(Number(3.0), formula=@core.Formula::normal("A1+B1")),
+    )
   })
   assert_true(
     out.contains(
@@ -476,13 +461,13 @@ test "接頭辞の付いたシートには、足す要素にも同じ接頭辞�
 ///|
 test "行にセルを足すと spans を外し、範囲の中の dimension は元のまま" {
   let (_, after, _) = edited(book => {
-    set(book, "C1", { value: Number(1.0), formula: None, style: 0, })
+    set(book, "C1", @core.Cell::new(Number(1.0)))
   })
   let sheet = after.get("xl/worksheets/sheet1.xml").unwrap()
   assert_true(sheet.contains("<row r=\"1\"><c r=\"A1\">"))
   // 既にある行のセルを変えるだけなら spans は残す
   let (_, after, _) = edited(book => {
-    set(book, "A1", { value: Number(5.0), formula: None, style: 0, })
+    set(book, "A1", @core.Cell::new(Number(5.0)))
   })
   assert_true(
     after
@@ -521,10 +506,10 @@ test "書式付きの共有の文字は、同じ文字の新しいセルに使�
   let (out, reopened) = edited_sheet(
     sheet,
     book => {
-      set(book, "B1", { value: Text("x"), formula: None, style: 0, })
-      set(book, "C1", { value: Text("y"), formula: None, style: 0, })
+      set(book, "B1", @core.Cell::new(Text("x")))
+      set(book, "C1", @core.Cell::new(Text("y")))
       let a = sheet_of(book).get(cell_ref("A1")).unwrap()
-      set(book, "A1", { ..a, style: 1, })
+      set(book, "A1", a.with_style(1))
     },
     shared_strings=sst,
   )
@@ -646,7 +631,7 @@ test "足した書式の横の揃えを alignment に書き、標準なら書か
     let st = book.workbook.styles
     st.cell_formats.push(@core.CellFormat::new(horizontal=Center))
     st.cell_formats.push(@core.CellFormat::new())
-    set(book, "A1", { value: Number(1.0), formula: None, style: 2, })
+    set(book, "A1", @core.Cell::new(Number(1.0), style=2))
   })
   let styles = after.get("xl/styles.xml").unwrap()
   assert_true(
@@ -741,7 +726,7 @@ test "r の無い <c> の行で、行の中で数えた列のセルを書き換�
   )
   let book = @xlsx.Book::open(bytes)
   // 2 行目の 3 列目（C2）。r が無いので、行の中の数え方を誤ると別の <c> を書き換える
-  set(book, "C2", { value: Number(7.0), formula: None, style: 0, })
+  set(book, "C2", @core.Cell::new(Number(7.0)))
   let after = unzip(book.save())
   assert_eq(
     after.get(sheet),
@@ -761,7 +746,7 @@ test "こぼれる式は動的配列の印（cm）を付けた配列数式で書
       text: "SEQUENCE(2)",
       kind: Spill(@core.Range::parse(r).unwrap()),
     }
-    { value: v, formula: Some(f), style: 0, }
+    @core.Cell::new(v, formula=f)
   }
   let r = (a1 : String) => @core.Range::parse(a1).unwrap()
   // (説明, 開く前の metadata.xml, 保存した metadata.xml, J1 と K1 の開始タグの cm の属性, 開き直した J1, K1 の種類)
@@ -886,9 +871,9 @@ test "こぼれる式は動的配列の印（cm）を付けた配列数式で書
     let (_, after, reopened) = edited(
       book => {
         set(book, "J1", spill("J1:J2", Number(1.0)))
-        set(book, "J2", { value: Number(2.0), formula: None, style: 0, })
+        set(book, "J2", @core.Cell::new(Number(2.0)))
         set(book, "K1", spill("K1", Error(Spill)))
-        set(book, "L1", { value: Error(Calc), formula: None, style: 0, })
+        set(book, "L1", @core.Cell::new(Error(Calc)))
         set(book, "M1", spill("M1", Number(3.0)))
       },
       parts~,
@@ -940,7 +925,7 @@ test "こぼれる式は動的配列の印（cm）を付けた配列数式で書
 test "こぼれる式に印を付けない保存では、metadata.xml を変えない" {
   let m = meta_xml("", rich_type("") + "</metadataTypes>" + rich_values)
   let (_, after, _) = edited(
-    book => set(book, "A1", { value: Number(5.0), formula: None, style: 0, }),
+    book => set(book, "A1", @core.Cell::new(Number(5.0))),
     parts=@testbook.with_metadata(wb_parts(), m),
   )
   assert_eq(after.get("xl/metadata.xml"), Some(m))
@@ -1228,9 +1213,7 @@ test "共有文字列の count は、保存した後の t=\"s\" のセルの数�
       ),
     )
   }
-  let text = (s : String) => {
-    ({ value: Text(s), formula: None, style: 0, } : @core.Cell)
-  }
+  let text = (s : String) => (@core.Cell::new(Text(s)) : @core.Cell)
   let delete_row = (at : Int32) => {
     (book : @xlsx.Book) => {
       @calc.Calc::new(book.workbook, today=0).edit_lines(
@@ -1251,7 +1234,7 @@ test "共有文字列の count は、保存した後の t=\"s\" のセルの数�
     (
       "文字のセルを数にすると減る",
       "count=\"2\" uniqueCount=\"1\"",
-      book => set(book, "A7", { value: Number(1.0), formula: None, style: 0, }),
+      book => set(book, "A7", @core.Cell::new(Number(1.0))),
       "count=\"1\" uniqueCount=\"1\"",
     ),
     (
@@ -1263,7 +1246,7 @@ test "共有文字列の count は、保存した後の t=\"s\" のセルの数�
     (
       "元の count が古くても、数え直す",
       "count=\"9\" uniqueCount=\"1\"",
-      book => set(book, "A1", { value: Number(5.0), formula: None, style: 0, }),
+      book => set(book, "A1", @core.Cell::new(Number(5.0))),
       "count=\"2\" uniqueCount=\"1\"",
     ),
     (
@@ -1294,7 +1277,7 @@ test "共有文字列を指すセルの数が変わらなければ、sharedStrin
     ),
   )
   let (before, after, _) = edited(
-    book => set(book, "A2", { value: Number(2.5), formula: None, style: 0, }),
+    book => set(book, "A2", @core.Cell::new(Number(2.5))),
     parts~,
   )
   assert_eq(
