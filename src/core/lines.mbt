@@ -484,6 +484,50 @@ fn LineEdit::ranges(self : LineEdit, rs : Array[Range]) -> Array[Range] {
       _ => if self.range(r) is Some(m) { out.push(m) }
     }
   }
+  // 帯の編集で変わった並びは、隣り合ってつながる範囲を 1 つにまとめる。分けた範囲は、挿入を同じ帯の削除で戻すと
+  // 隣り合って戻るので、まとめないと編集と元に戻すをくり返すほど sqref が長くなる。変わらない並びは元のまま書き戻す
+  if self.across() is Band(..) && out != rs {
+    coalesce(out)
+  } else {
+    out
+  }
+}
+
+///|
+/// 範囲の並びのうち、同じ列の幅で上下に、または同じ行の幅で左右に隣り合う（重なる）2 つを 1 つにまとめ、
+/// まとまらなくなるまで続ける。並びの順は、まとめた先（前にある方）の位置に残す。
+fn coalesce(rs : Array[Range]) -> Array[Range] {
+  let out = rs.copy()
+  let mut merged = true
+  while merged {
+    merged = false
+    for i = 0; i < out.length() && !merged; i = i + 1 {
+      for j = i + 1; j < out.length(); j = j + 1 {
+        let (a, b) = (out[i], out[j])
+        let cols = a.start.col == b.start.col && a.end.col == b.end.col
+        let rows = a.start.row == b.start.row && a.end.row == b.end.row
+        let touch_rows = a.start.row <= b.end.row + 1 &&
+          b.start.row <= a.end.row + 1
+        let touch_cols = a.start.col <= b.end.col + 1 &&
+          b.start.col <= a.end.col + 1
+        if (cols && touch_rows) || (rows && touch_cols) {
+          out[i] = {
+            start: {
+              row: @cmp.minimum(a.start.row, b.start.row),
+              col: @cmp.minimum(a.start.col, b.start.col),
+            },
+            end: {
+              row: @cmp.maximum(a.end.row, b.end.row),
+              col: @cmp.maximum(a.end.col, b.end.col),
+            },
+          }
+          out.remove(j) |> ignore
+          merged = true
+          break
+        }
+      }
+    }
+  }
   out
 }
 

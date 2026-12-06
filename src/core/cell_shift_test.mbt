@@ -273,3 +273,40 @@ test "帯の挿入で足したセルは、上か左のセルの書式を写し�
   assert_eq(s.get(at("C3")), Some(@core.Cell::new(Empty, style=5)))
   assert_eq(s.get(at("B4")), None)
 }
+
+///|
+test "帯の挿入を同じ帯の削除で戻すと、分けた条件付き書式の範囲が 1 つに戻る" {
+  // (規則の範囲, 帯の範囲, 挿入の向き, 削除の向き)
+  let cases : Array[(String, String, @core.CellShift, @core.CellShift)] = [
+    ("P5:P556", "A300", Right, Left),
+    ("P5:P556", "A300:A301", Right, Left),
+    ("O5:P556", "O300", Down, Up),
+  ]
+  for c in cases {
+    let s = @core.Sheet::new("S")
+    s
+    .add_conditional_format({
+      ranges: [rng(c.0)],
+      rules: [
+        {
+          kind: Expression("P5>0"),
+          priority: 1,
+          stop_if_true: false,
+          dxf: None,
+        },
+      ],
+    })
+    .unwrap()
+    shift(s, c.1, c.2)
+    assert_true(
+      s.conditional_formats()[0].ranges.length() > 1,
+      msg="split \{c.1}",
+    )
+    shift(s, c.1, c.3)
+    assert_eq(
+      s.conditional_formats().map(f => f.ranges.map(r => r.to_a1())),
+      [[c.0]],
+      msg=c.1,
+    )
+  }
+}
