@@ -905,8 +905,10 @@ fn Parser::word(self : Parser) -> Expr raise ParseError {
     }
     self.pos = save
   }
-  // 構造化参照 `T1[列]`。表の名前と `[` の間に空白は入らない
-  if self.peek() == Some('[') && is_name_spelling(w) {
+  // 構造化参照 `Sales[列]`。表の名前と `[` の間に空白は入らない。セルの参照の後ろに `[` は来ないので、
+  // セルの番地に読める綴り（`T1`）も表の名前として読む。Excel は表の名前にセルの番地の綴りを許さないが
+  // （FIXME: Microsoft の文書で確かめていない）、ファイルにあれば読む
+  if self.peek() == Some('[') && is_table_name_spelling(w) {
     return self.structured(Some(w))
   }
   // 関数の名前と `(` の間に空白は入らない
@@ -943,6 +945,14 @@ fn Parser::word(self : Parser) -> Expr raise ParseError {
     Some(_) => Name(String::from_array(w.to_array()[6:]))
     None => Name(w)
   }
+}
+
+///|
+/// 構造化参照の表の名前として読む綴りか。名前の綴り（is_name_spelling）と違い、セルの番地に読める語も入れる。
+fn is_table_name_spelling(w : String) -> Bool {
+  guard w.to_array().get(0) is Some(c) && is_word_char(c) else { return false }
+  !((c >= '0' && c <= '9') || c == '.' || c == '$') &&
+  !(w.to_upper() is ("TRUE" | "FALSE"))
 }
 
 ///|
