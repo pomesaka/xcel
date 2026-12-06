@@ -311,7 +311,10 @@ fn parse_condition(body : String) -> SectionCondition? {
   } else {
     return None
   }
-  let value = @string.parse_double(rest) catch { _ => return None }
+  // 演算子と数の間の空白は読み飛ばす（`[< 10]`。POI の FormatChoiceTests.xlsx を Excel で保存した値）。
+  let value = @string.parse_double(rest.trim(chars=" ").to_owned()) catch {
+    _ => return None
+  }
   Some({ op, value, })
 }
 
@@ -693,10 +696,13 @@ fn finish_section(
           }
         }
         // 3 文字以上の m は、時と秒に挟まれても月として出す（未検証）。
+        // 秒の後の m も分（`s:m` は秒:分。POI の ElapsedFormatTests.xlsx を Excel で保存した値）。
         let minute = k <= 2 &&
           (
             prev is Some(Hour(_)) ||
             prev is Some(Elapsed(Hours, _)) ||
+            prev is Some(Second(_)) ||
+            prev is Some(Elapsed(Seconds, _)) ||
             next is Some(Second(_)) ||
             next is Some(Elapsed(Seconds, _))
           )
@@ -910,17 +916,22 @@ fn NumFmt::format_number(self : NumFmt, x : Double, locale : Locale) -> Display 
     found
   }
   match chosen {
-    None => { text: overflow_text, color: None, }
+    // どの条件の節にも当たらなければ、General で出す（`[<10]#" Wow"` で 10 は 10、`[=-10]` で -11 は -11）。
+    // 根拠: POI の FormatChoiceTests.xlsx と FormatConditionTests.xlsx を Excel で保存した値。
+    None => { text: general_number(x), color: None, }
     Some((sec, sign_in_format)) => {
       let neg = x < 0.0 && !sign_in_format
       let ax = x.abs()
+      // 経過時間の節は長さなので、負の値も `-` と絶対値で出す（日付の節は範囲の外で # にする）。
+      // 根拠: POI の ElapsedFormatTests.xlsx を Excel で保存した値（`[h]:m:s` で -0.0854… は -2:3:4）。
+      let elapsed = sec.tokens.iter().any(fn(t) { t is Elapsed(_, _) })
       let body = match sec.kind {
         GeneralSection => {
           let buf = StringBuilder()
           for t in sec.tokens {
             match t {
               Lit(l) => buf.write_string(l)
-              General => buf.write_string(general_digits(ax, neg))
+              General => buf.write_string(general_digits(ax))
               _ => ()
             }
           }
@@ -932,7 +943,7 @@ fn NumFmt::format_number(self : NumFmt, x : Double, locale : Locale) -> Display 
           for t in sec.tokens {
             match t {
               Lit(l) => buf.write_string(l)
-              At => buf.write_string(general_digits(ax, neg))
+              At => buf.write_string(general_digits(ax))
               _ => ()
             }
           }
@@ -940,13 +951,14 @@ fn NumFmt::format_number(self : NumFmt, x : Double, locale : Locale) -> Display 
         }
         NumberSection => Some(format_digits(sec.tokens, ax))
         FractionSection => Some(format_fraction(sec.tokens, ax))
-        DateSection => format_datetime(sec.tokens, x, locale)
+        DateSection =>
+          format_datetime(sec.tokens, if elapsed { ax } else { x }, locale)
       }
       match body {
         None => { text: overflow_text, color: sec.color, }
         Some(b) =>
           {
-            text: if neg && !(sec.kind is DateSection) {
+            text: if neg && (!(sec.kind is DateSection) || elapsed) {
               "-" + b
             } else {
               b
@@ -1335,12 +1347,13 @@ pub fn general_number(x : Double) -> String {
     return "#NUM!"
   }
   let sign = if x < 0.0 { "-" } else { "" }
-  sign + general_digits(x.abs(), x < 0.0)
+  sign + general_digits(x.abs())
 }
 
 ///|
-/// 0 以上の ax の General の文字。符号を付ける分（negative）だけ、桁を 1 つ減らす。
-fn general_digits(ax : Double, negative : Bool) -> String {
+/// 0 以上の ax の General の文字。符号は 11 文字に数えない（-1.234567891 は 12 文字で出す）。
+/// 根拠: POI の GeneralFormatTests.xlsx を Excel で保存した TEXT の値。
+fn general_digits(ax : Double) -> String {
   let (ds, point) = decimal_digits(ax)
   if ds.length() == 0 {
     return "0"
@@ -1360,8 +1373,8 @@ fn general_digits(ax : Double, negative : Bool) -> String {
     let es = if e < 0 { "-" } else { "+" }
     return mant + "E" + es + e.abs().to_string().pad_start(2, '0')
   }
-  // 11 文字に、符号と小数点と整数部（e < 0 なら "0"）が入る。
-  let width = if negative { 10 } else { 11 }
+  // 11 文字に、小数点と整数部（e < 0 なら "0"）が入る。
+  let width = 11
   let decimals = if e >= 0 { width - 1 - (e + 1) } else { width - 2 }
   let decimals = if decimals < 0 { 0 } else { decimals }
   let (i, f) = round_decimal(ds, point, decimals)
@@ -1395,9 +1408,29 @@ fn format_datetime(tokens : Array[Tok], x : Double, locale : Locale) -> String? 
     return None
   }
   let has_ampm = tokens.iter().any(fn(t) { t is AmPm(_) })
+  // `[h]` のある節では、括弧の無い h も経過した時間の数を出す（`[h] h` は 75 75）。分と秒も同じ。
+  // 根拠: POI の ElapsedFormatTests.xlsx を Excel で保存した値。
+  let has_elapsed = fn(u : ElapsedUnit) -> Bool {
+    tokens
+    .iter()
+    .any(fn(t) {
+      match (t, u) {
+        (Elapsed(Hours, _), Hours)
+        | (Elapsed(Minutes, _), Minutes)
+        | (Elapsed(Seconds, _), Seconds) => true
+        _ => false
+      }
+    })
+  }
+  let total_hours = has_elapsed(Hours)
+  let total_minutes = has_elapsed(Minutes)
+  let total_seconds = has_elapsed(Seconds)
   let total_secs = dt.serial.to_int64() * 86400L +
     (dt.hour * 3600 + dt.minute * 60 + dt.second).to_int64()
   let zero_pad = fn(n : Int32, w : Int32) -> String {
+    n.to_string().pad_start(w, '0')
+  }
+  let total_pad = fn(n : Int64, w : Int32) -> String {
     n.to_string().pad_start(w, '0')
   }
   let buf = StringBuilder()
@@ -1433,6 +1466,11 @@ fn format_datetime(tokens : Array[Tok], x : Double, locale : Locale) -> String? 
           },
         )
       }
+      Hour(k) if total_hours =>
+        buf.write_string(total_pad(total_secs / 3600L, k))
+      Minute(k) if total_minutes =>
+        buf.write_string(total_pad(total_secs / 60L, k))
+      Second(k) if total_seconds => buf.write_string(total_pad(total_secs, k))
       Hour(k) => {
         let h = if has_ampm {
           let h12 = dt.hour % 12

@@ -78,6 +78,11 @@ test "TEXT" {
       ("TEXT(\"abc\",\"0\")", t("abc")),
       ("TEXT(A1,\"0.0\")", t("0.0")),
       ("TEXT(TRUE,\"0\")", t("TRUE")),
+      // 以下は POI の TextFormatTests.xlsx と FormatChoiceTests.xlsx を Excel で保存した値
+      ("TEXT(TRUE,\";;;\"\"hi\"\"\")", t("hi")),
+      ("TEXT(FALSE,\";;;-@-\")", t("-FALSE-")),
+      ("TEXT(A1,\"\")", t("")),
+      ("TEXT(12,\"\")", t("")),
       ("TEXT(1/0,\"0\")", err(Div0)),
     ],
     env_of([]),
