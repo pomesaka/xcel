@@ -56,7 +56,7 @@ fn Book::part_facts(
     }
   }
   let placed : Result[Placed, XlsxError] = Ok(
-    read_placed(archive, part, src, top),
+    read_placed(archive, part, src, top, self.parts.tables),
   ) catch {
     e => Err(e)
   }

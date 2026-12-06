@@ -19,7 +19,11 @@ fn test_tables() -> Array[@core.SheetTable] {
       range: @core.Range::parse(a1).unwrap(),
       header_rows: header,
       totals_rows: totals,
-      columns: cols.map(c => @core.TableColumn::{ name: c, calculated: None, }),
+      columns: cols.map(c => @core.TableColumn::{
+        name: c,
+        calculated: None,
+        totals_formula: None,
+      }),
     },
   }
   [

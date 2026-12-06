@@ -718,6 +718,8 @@ priv struct SheetPlan {
   merges : Array[Range]
   freeze : Freeze?
   auto_filter : AutoFilter?
+  /// 動かした後の表。足した列の見出しのセルは commit_line_edit が書く
+  tables : Array[Table]
   conditional_formats : Array[ConditionalFormat]
   validations : Array[DataValidation]
 }
@@ -1016,6 +1018,40 @@ fn Sheet::plan_line_edit(
     (Some(af), true) => af.after_edit(edit)
     (af, _) => af
   }
+  // 表は編集したシートのものだけを動かす。計算列と集計の式の参照は、xlsx の部品の書き戻し（placed.mbt の
+  // table_formula_after）と同じく、式のシートを home、ずれ 0 で書き換える
+  let tables = if moves {
+    self.tables.map(t => {
+      let x = match t.after_edit(edit) {
+        Ok(x) => x
+        Err(why) => raise EditRefused(InvalidTable(t.name, why))
+      }
+      let shift = (f : String?, what : String) => {
+        match f {
+          Some(text) =>
+            Some(
+              rewrite_with(
+                rewrite,
+                text,
+                self.name,
+                0,
+                0,
+                "表 \{t.name} の\{what}",
+              ),
+            )
+          None => None
+        }
+      }
+      let columns = x.columns.map(c => {
+        ..c,
+        calculated: shift(c.calculated, "計算列の式"),
+        totals_formula: shift(c.totals_formula, "集計の式"),
+      })
+      { ..x, columns, }
+    })
+  } else {
+    self.tables.copy()
+  }
   {
     moves,
     rows,
@@ -1030,6 +1066,7 @@ fn Sheet::plan_line_edit(
     merges,
     freeze,
     auto_filter,
+    tables,
     conditional_formats: cfs,
     validations: dvs,
   }
@@ -1187,6 +1224,7 @@ fn Sheet::commit_line_edit(
   self.merges.append(plan.merges)
   self.freeze = plan.freeze
   self.auto_filter = plan.auto_filter
+  self.set_tables_after_edit(plan.tables)
   self.conditional_formats.clear()
   self.conditional_formats.append(plan.conditional_formats)
   self.validations.clear()

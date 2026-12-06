@@ -77,6 +77,8 @@ pub fn serial_to_date(Int32) -> Date?
 
 pub fn serial_to_datetime(Double, subsecond_digits? : Int32) -> DateTime?
 
+pub fn step_decimals(String, Bool, shown~ : String) -> String?
+
 pub fn time_to_fraction(Int32, Int32, Double) -> Double
 
 pub fn weekday(Int32) -> Weekday?
@@ -522,6 +524,7 @@ pub(all) enum LayoutPart {
   Merges
   Freeze
   AutoFilter
+  Tables
   ConditionalFormats
   Validations
   Columns
@@ -850,6 +853,7 @@ pub fn Sheet::used_range(Self) -> Range?
 pub fn Sheet::validation_at(Self, CellRef) -> DataValidation?
 pub fn Sheet::validations(Self) -> Array[DataValidation]
 pub fn Sheet::visibility(Self) -> SheetVisibility
+pub fn Sheet::write_table_header(Self, CellRef, Cell) -> Result[Cell, ModelError]
 
 #derive(Eq, @debug.Debug)
 pub(all) enum SheetEdit {
@@ -877,6 +881,7 @@ pub(all) struct SheetStructure {
   merges : Array[Range]
   freeze : Freeze?
   auto_filter : AutoFilter?
+  tables : Array[Table]
   conditional_formats : Array[ConditionalFormat]
   validations : Array[DataValidation]
   columns : Array[ColumnInfo]
@@ -954,6 +959,7 @@ pub(all) struct Table {
   totals_rows : Int32
   columns : Array[TableColumn]
 }
+pub fn Table::after_edit(Self, LineEdit) -> Result[Self, String]
 pub fn Table::column_index(Self, String) -> Int32?
 pub fn Table::data_rows(Self) -> (Int32, Int32)?
 
@@ -961,6 +967,7 @@ pub fn Table::data_rows(Self) -> (Int32, Int32)?
 pub(all) struct TableColumn {
   name : String
   calculated : String?
+  totals_formula : String?
 }
 
 #derive(Eq, @debug.Debug)

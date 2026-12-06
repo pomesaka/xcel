@@ -76,6 +76,7 @@ curl -s -o /dev/null -w '%{http_code}\n' -H "x-xcel-token: $(cat ~/.cache/xcel/t
   - 帯のボタンは `run-code` の `page.click('#fmt-bold')` で押す。`playwright-cli click` は snapshot の ref を取り、CSS のセレクタは効かない。押した後も `document.activeElement.id` が `editor` のままか見る。`aria-disabled="true"` のボタンは playwright が「not enabled」で 5 秒待って失敗するので、押せないボタンを押して何も送らないことを見るときは `page.click('#fmt-unmerge', { force: true })` で押す
   - 元に戻すとやり直す（`#fmt-undo`、`#fmt-redo`）: 押せるかは `aria-disabled`。押すと ⌘Z、⌘⇧Z と同じ本文の `/api/set` か `/api/format` が 1 回。`cb.xlsx` でも押せる。描き直しで属性を書かないことは、`MutationObserver` を 2 つと `#fmt-filter` に張り、矢印、PageDown、wheel の後に数えて 0 を見る
   - 罫線（`#fmt-border`、`#fmt-border-menu`）: 項目は `page.getByRole("menuitem", { name: "格子" })` で押す。`/api/format` に `{"range","border":"all","line":"thin"}`（太い外枠は `outside` と `medium`）。線は `GET /api/cells?name=S&r=0&c=0` の 7 つ目と `borders` で見る（選んだ枠が線に重なり、screenshot では見分けにくい）。キーは `page.focus("#fmt-border")` の後に Enter か ↓ で開き、Esc で閉じて focus がボタンに戻る
+  - 表示の形式と小数の桁: `xcel set styled.xlsx M2 1234.5`（M は 1280 で x が `#scroller` の left + 46 + 12*89 + 32）。M2 で `[data-decimals=up]` を押すと `GET /api/range?name=S&range=M2` の `text` が `1234.50`、もう一度で `1234.500`、`[data-decimals=down]` で 1 桁ずつ減り、⌘Z 1 回で 1 歩戻る。`#fmt-num` の `textContent` は打つ先の形式がメニューの項目と同じならその名前（「標準」「通貨」）、違えば「形式」。メニューは `page.getByRole("menuitemradio", { name: /通貨/ })` で押し、今の形式の項目だけ `aria-checked="true"`。日付のセルで増やすを押すと `GET /api/book` の `version` が変わらない。390 で「書式」を開いても `.fmt-pair` の 2 つは同じ行に並ぶ
   - 390 と明暗: `page.emulateMedia({ colorScheme: "dark" })` で `data-theme` が `luma-dark` になる（格子の canvas は明るいまま）。溢れは `document.documentElement.scrollWidth` が `innerWidth` と同じか、メニューの `getBoundingClientRect()` が窓の中かで見る
   - ほかから変える: `XCEL_PORT=<port> xcel format styled.xlsx C3 --fill '#123456'` を、画面で帯を押した後と Cmd+Z の前の間に打つ。2 つめのタブは `run-code` の中で `page.context().newPage()` を作り `page.url()` へ `goto` すると、トークンを打たずに開ける
   - 65536 セルを超える範囲は `styled.xlsx` の格子（224 行 × 37 列ほど）では作れない。`--demo` を別のポートと別のセッション（`-s=demo`）で開き、A 列を押してから `scroller.scrollTop = 12000; scrollLeft = 6000` の後に Shift を押しながら右下を押す（A302:GZ633 ほど）。範囲の内で当てると全部のセルに付くので、Cmd+Z で戻す
@@ -225,13 +226,15 @@ curl -s -o /dev/null -w '%{http_code}\n' -H "x-xcel-token: $(cat ~/.cache/xcel/t
   - 打っている間: C3 で `abc` を打ってから ⌘←、Home、⌘↓、PageDown、⌘Home を押すと `#addr` は C3 のまま、⌘← と Home で `#editor` の `selectionStart` が 0。数式バー（`#input` を押して End、打つ）でも `#addr` は動かない
   - `/api/edge` の失敗は `page.route("**/api/edge*", r => r.fulfill({status: 500, …}))` で作り、`#status` に「端へ動けなかった（500）: …」が出る。`unroute` の後に、⌘矢印やふつうの矢印で動く、セルを押す、Shift で広げる、シートを替える、のどれでも消える
 - 範囲を消す上限: `--demo` で C2 を押し、`mousewheel 12000 0` と `mousewheel 0 3000` の後に Shift を押しながら右下を押す（C2:DG624 ほど）。Delete で帯（`#status`）に「消せるのは 10000 セルまで」が出て、版は変わらない
-- 固定の境: `python3 -I .claude/skills/verify/make_freeze_book.py <スクラッチ>/work fz`（1 行と 1 列を固定したシート F、コメント C3、C5:E7、D12）。c2 を開き、`scrollLeft` を 124、`scrollTop` を 24 ほどにすると、C3 の丸と c2 の破線は固定の行と列の側に描かれず、境で切れる。screenshot を `sips` で切り出して見る
+- 固定の境: `python3 -I .claude/skills/verify/make_freeze_book.py <スクラッチ>/work fz`（1 行と 1 列を固定したシート F、コメント C3、C5:E7、D12）。c2 を開き、`scrollLeft` を 124、`scrollTop` を 24 ほどにすると、C3 の印と c2 の破線は固定の行と列の側に描かれず、境で切れる。screenshot を `sips` で切り出して見る
 - xwb に貼る: `xcel table <book> --sheet One --range A1:F12 --as xwb` は `{"type","head","rows"}` だけを返し、ファイルの値を読む（`xcel set` で書いて保存していない値は `/api/table` にだけ出る）。xwb は既定のポート（4747）を会議で使っていることがあるので、`XWB_PORT=4891 ~/github.com/pomesaka/xwhiteboard/bin/xwb open <スクラッチ>/t.board.json --no-open` でスクラッチのボードを開き、docs/agent-guide.md の「xwb のボードに貼る」の例で貼る。`xwb ls`、`xwb check`、`xwb shot <board> <png>` で見て、終わったら `XWB_PORT=4891 xwb stop`
 - 塊の取り方: `performance.getEntriesByType('resource')` で `/api/cells` の数を数える。開いた直後は見える塊だけ、スクロールして戻っても増えない、POST の後は見える塊の分だけ増える
-- devicePixelRatio 2: `run-code` で CDP の `Emulation.setDeviceMetricsOverride`（`deviceScaleFactor: 2`）を送る。CSS の幅が変わらないので resize が起きず、次に描くまで canvas は 1 倍のまま。`scroller.scrollTop = 1` で描き直させてから、`canvas.width` が `scroller.clientWidth` の 2 倍かを見る。`playwright-cli screenshot` は 1 倍で撮るので、にじみは `eval '() => document.getElementById("grid").toDataURL("image/png")'` の出力を PNG に戻して見る
+- devicePixelRatio 2: `run-code` で CDP の `Emulation.setDeviceMetricsOverride`（`deviceScaleFactor: 2`）を、reload の後に送る（前に送ると reload で外れる）。CSS の幅が変わらないので resize が起きず、次に描くまで canvas は 1 倍のまま。`scroller.scrollTop = 1` で描き直させてから、`canvas.width` が `scroller.clientWidth` の 2 倍かを見る。`playwright-cli screenshot` は 1 倍で撮るので、にじみは `eval '() => document.getElementById("grid").toDataURL("image/png")'` の出力を PNG に戻して見る
 - 速さ: 1 フレームごとに scrollTop か scrollLeft を足しながら、requestAnimationFrame の間隔と `window.__xcel.draws`（1 回の描画の ms）を集める。読み込みは `window.__xcel` の `layout_ms`、`first_paint_ms`（形を取ってから最初の描画まで）、`cells_ready_ms`（見える塊がそろうまで）。サーバーのメモリは `ps -o rss= -p <PID>`
   - 手順は `.claude/skills/verify/perf/` の 3 つを `playwright-cli -s=<セッション> run-code "$(cat <ファイル>)"` で流す（どれも reload から始め、数と時間だけを返す）。`open.js` は開くのを 5 回（`cells_fetch` は見える塊の数。描く前に `#scroller` が中身の高さまで伸びると、全部の行の塊を取って増える）、`scroll.js` は縦 200px、横 300px ずつ 1 フレームごとに端まで行って戻り、33ms を超えたフレームの数、描画の ms、塊を取った数と重なりの無い数、`sweep.js` はシート全体を見て回った後の、GC の後のヒープ（塊を捨てる上限 `chunk_cap` が効いているか）
   - 2026-12-06 に、619 行 × 686 列の能力の確かめのブックを 1440x900 で測った値: 開くのは塊 2 個で 22〜31ms、スクロールは 33ms を超えるフレーム 0、描画は 1 回 7ms 以下、同じ塊の取り直し 0、見て回った後のヒープは 8.7MB（捨てる前は 49MB）。機械が混んでいると揺れるので `uptime` を添える
+
+- 構造化参照（Excel の表の`Sales[列]`）: Apache POI の公開のテストのブック（Apache-2.0、`~/.claude/tmp/xcel-calc/corpus/poi-src/repo/test-data/spreadsheet/`）の`StructuredReferences.xlsx`（表`\_Prime.1`が Table!A1:C7、Formulas から暗黙の交差）と`ExcelTables.xlsx`（表 TableName が G1:I4、名前 TableAsRangeName が`TableName[#All]`）を、スクラッチに写して開く。Excel の保存した値と比べるには、式のセルの`<v>`を外した複製を`xcel read`で読む（`xcel read`は揮発性でない式の保存された値を計算し直さない）。表の上に行、左に列を足した後に書いた構造化参照が、新しい範囲を読むかを見る。`DataTableCities.xlsx`は、グラフとピボットが Table シートを指すので、行と列の編集の確かめに使えない
 
 ## コメントとチャネル
 
@@ -250,7 +253,7 @@ curl -s -o /dev/null -w '%{http_code}\n' -H "x-xcel-token: $(cat ~/.cache/xcel/t
 
 `make_comment_book.py` の `cb.xlsx` を、チャネル無しで開く。コメントは c1 One B2:C3 返事あり、c2 One B3 返事待ち（B3 は c1 と重なる）、c3 One E8 届いていない、c4 Two A1 解決済み、c5 Two C4 返事あり。送った本文は、開く前に `run-code 'async page => { await page.addInitScript(() => { const f = window.fetch; window.__posts = []; window.fetch = (u, o) => { if (o && o.method === "POST") window.__posts.push([String(u), o.body]); return f(u, o); }; }); }'` を張って `reload` し、`window.__posts` で読む。
 
-- 帯の `#comments-toggle` に返事あり 2、届いていない 1。C2、B3（白抜き）、E8 の左上に丸があり、Two の A1 には無い
+- 帯の `#comments-toggle` に返事あり 2、届いていない 1。C2、B3（白抜き）、E8 の左上の角に 4 分の 1 の円の印があり、Two の A1 には無い。印は左揃えの文字の頭に掛からない（canvas の画素を色で分け、印と文字の画素が接しないかを dpr 1 と 2 で数える）
 - B2:C3 を選んで `press Meta+Alt+KeyM` で `#view-new` が開く。D4 を選び直すと `#new-title` が D4 になる。`#new-text` に打って `Meta+Enter` で、`/api/comments` の本文の range が D4、やりとりに「届いていない」と「送り直す」、帯の届いていないが 2。「送り直す」の本文は `{"id","text":""}`
 - `XCEL_PORT=<port> xcel reply cb.xlsx <id> <文>` で、開いているやりとりに返事が出て、帯が変わる。一覧（`#list [data-id]`）の並びは変わらない
 - コメントのある一覧でも、頭の `.list-new` に「〈選んだ範囲〉にコメントを書く」が出て、押すと `#view-new` が開く。帯の `#comments-toggle` の `title` は `aria-label` と同じ文。右クリックの「コメントを書く」には ⌘⌥M が添えてある
@@ -260,7 +263,8 @@ curl -s -o /dev/null -w '%{http_code}\n' -H "x-xcel-token: $(cat ~/.cache/xcel/t
 - 失敗: `route '**/api/comments' --status 500 --body '{"error":"x"}'` で新しいコメントを送ると、`#new-error` に「送れなかった x」が出て文が残る。続けて書くは `**/api/comment/send` で同じ。`unroute` で外す。サーバーを kill すると `#panel-banner` に「返事を受け取れていない」が出て、送ると「xcel-serve とつながっていない」。`GET /api/comments` に 500 を返して `reload` すると、一覧の場所に「コメントを読み込めなかった」と「読み込み直す」。サーバーを止めたまま `reload` すると、画面そのものが読めないので、読み込めない場合はこの route で作る
 - 幅: 1280 と 768 はパネルが格子の右に並ぶ（768 は 320px）。390 は下から出るシートで、格子の上に重なる（高さは 60dvh、低い画面では 26rem まで、85dvh を超えない）
 - 狭い幅のやりとり: 返事を `xcel reply` で 3 つ足した c1 を 390x480 と 390x700 で開き、`#reply-form` の上端と、下までスクロールした `#thread-body` の最後の子の下端を比べる（下端が上端以下なら覆っていない）。639 以下は `#reply-form` が display:grid で、送るが書く欄の右に並ぶ。640 以上は flex で、送るは書く欄の下
-- 1 セルを選ぶと、丸は選択の枠の上に描かれる。やりとりを開くと範囲に破線が出て、一覧に戻ると消える
+- xlsx のメモの札（`#note-card`）: メモの部品は `make_placed_book.py` の作り方で持たせる。結合の中のどのセルにポインタを載せても、左上のセルのメモが出る。札は検索の面（`#find`）とパネル（`#comments`）より下に重なり（z-index 1）、格子の右に収まらなければセルの左に出る。札を出したままパネルを開け閉めすると、待つだけで札が置き直される。札は `pointer-events:none` なので、重なり順は `elementFromPoint` でなく `getComputedStyle(...).zIndex` と画像で見る。上の端は列の見出しの下（`#scroller` の top + 22）で止まり、セルを押して選ぶとセル全体が見えるまでスクロールするので、半分隠れた状態は選んだ後にスクロールして作る
+- 1 セルを選ぶと、印は選択の枠の上に描かれる。やりとりを開くと範囲に破線が出て、一覧に戻ると消える
 - 送っている間の印: 返事を遅らせるには、上の fetch を包む init script に `if (window.__delay && String(u).includes(window.__delay)) return new Promise(r => setTimeout(r, 4000)).then(() => f(u, o));` を足し、`eval '() => { window.__delay = "/api/comment/resolve"; return 1; }'` を打つ。「解決にする」を押した直後に `#resolve` だけが `aria-busy="true"` で、`#reply-send` は付かない。`run-code` の `page.route` で `setTimeout` を待つ書き方は、セッションごと閉じたので使わない
 
 ## 入力規則と条件付き書式の規則

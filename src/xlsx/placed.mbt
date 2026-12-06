@@ -22,16 +22,14 @@ priv struct Placed {
 }
 
 ///|
-/// 1 つの表（xl/tables/tableN.xml）。
+/// 1 つの表（xl/tables/tableN.xml）と、部品から読んだ表。動かし方の決まりは core の Table::after_edit。
 priv struct TablePlace {
   part : String
-  range : @core.Range
-  /// 見出しの行の数（headerRowCount。既定 1）
-  header : Int32
-  /// 集計の行の数（totalsRowCount。既定 0）
-  totals : Int32
-  /// 計算列と集計の式（calculatedColumnFormula、totalsRowFormula）。参照をずらせるかを確かめるのに使う
-  formulas : Array[String]
+  /// 部品から読んだ表。モデルが断った表（Book の warnings に出たもの）も、ここでは部品のとおりに持つ。
+  /// 列の数が範囲の幅と違えば、columns は幅に合わせた名前の無い列（式だけを残す）
+  table : @core.Table
+  /// モデルに読んだ表なら、その名前。読めずに warnings に出た表は None で、列の数と名前を変えない（部品の列を書けないため）
+  model : String?
 }
 
 ///|
@@ -214,110 +212,36 @@ fn Anchor::cells(self : Anchor) -> @core.Range? {
 }
 
 ///|
-/// 表の範囲を 1 つの編集で動かす。断るなら理由。
-fn TablePlace::after_one(
-  self : TablePlace,
-  range : @core.Range,
-  e : @core.LineEdit,
-) -> Result[@core.Range, String] {
-  let name = self.part
-  // 帯の編集（セルの挿入と削除）は、表のセルを動かすなら断り、動かさないなら表もそのまま。
-  // Excel も、表のセルをずらすセルの挿入と削除を断る（「テーブル内のセルを移動しようとしている」）。
-  // FIXME: Excel が表を丸ごと含む帯の編集で表を動かすかは、実機で確かめていない。今は断る
-  if e.across() is Band(..) {
-    return if e.below().overlaps(range) {
-      Err("shifting cells of the table \{name} is not supported")
-    } else {
-      Ok(range)
-    }
-  }
-  // 計算列と集計の式の A1 の参照を、Excel がどの行を基準に読むか（最初のデータの行か）は確かめていない。
-  // 最初のデータの行が変わる編集では、式をずらす向きが決まらないので断る。
-  // FIXME: Excel が最初のデータの行の挿入と削除で calculatedColumnFormula をどう書くかを、保存した XML で確かめる
-  if !self.formulas.is_empty() && e.axis() is Rows {
-    let first = range.start.row + self.header
-    let touches = match e {
-      Insert(at~, ..) => self.header > 0 && at == first
-      Delete(at~, count~, ..) => at <= first && first <= at + count - 1
-    }
-    if touches {
-      return Err(
-        "inserting or deleting the first data row of the table \{name} with a calculated column or totals formula is not supported",
-      )
-    }
-  }
-  match (e, e.axis()) {
-    (Insert(..), Rows) =>
-      match e.range(range) {
-        Some(r) if r.end.row - r.start.row >= range.end.row - range.start.row =>
-          Ok(r)
-        _ => Err("the table \{name} would go past the edge of the sheet")
-      }
-    (Delete(at~, count~, ..), Rows) => {
-      let (first, last) = (range.start.row, range.end.row)
-      let gone_last = at + count - 1
-      let gone = (a : Int32, b : Int32) => a <= b && a <= gone_last && b >= at
-      if gone(first, first + self.header - 1) ||
-        gone(last - self.totals + 1, last) {
-        return Err(
-          "deleting the header or totals row of the table \{name} is not supported",
-        )
-      }
-      match e.range(range) {
-        Some(r) if r.end.row - r.start.row + 1 > self.header + self.totals =>
-          Ok(r)
-        _ =>
-          Err("deleting every data row of the table \{name} is not supported")
-      }
-    }
-    (Insert(..), Cols) =>
-      if e.splits(range) {
-        Err(
-          "inserting a column inside the table \{name} is not supported (its columns are not rewritten)",
-        )
-      } else {
-        match e.range(range) {
-          Some(r) => Ok(r)
-          None => Err("the table \{name} would go past the edge of the sheet")
-        }
-      }
-    (Delete(at~, count~, ..), Cols) =>
-      if range.start.col <= at + count - 1 && range.end.col >= at {
-        Err(
-          "deleting a column of the table \{name} is not supported (its columns are not rewritten)",
-        )
-      } else {
-        match e.range(range) {
-          Some(r) => Ok(r)
-          None => Err("the table \{name} would go past the edge of the sheet")
-        }
-      }
-  }
-}
-
-///|
-/// 表の範囲を編集の並びで順に動かす。計算列と集計の式は、読めて参照をずらせることも確かめる。
+/// 表を編集の並びで順に動かす（core の Table::after_edit）。計算列と集計の式は、読めて参照をずらせることも確かめる。
 /// sheet は表のあるシートの、開いたときの名前（式の参照の home）。
 fn TablePlace::after(
   self : TablePlace,
   sheet : String,
   edits : ArrayView[@core.LineEdit],
-) -> Result[@core.Range, String] {
-  let mut r = self.range
+) -> Result[@core.Table, String] {
+  let mut t = self.table
   for e in edits {
-    match self.after_one(r, e) {
-      Ok(x) => r = x
+    match t.after_edit(e) {
+      Ok(x) => t = x
       Err(m) => return Err(m)
     }
   }
-  for f in self.formulas {
-    if table_formula_after(f, sheet, edits) is None {
-      return Err(
-        "a calculated column or totals formula of the table \{self.part} cannot be read, so its references cannot be moved",
-      )
+  if self.model is None && t.columns.length() != self.table.columns.length() {
+    return Err(
+      "the table \{t.name} was not read (see warnings), so its columns cannot be inserted or deleted",
+    )
+  }
+  for c in self.table.columns {
+    for f in [c.calculated, c.totals_formula] {
+      guard f is Some(text) else { continue }
+      if table_formula_after(text, sheet, edits) is None {
+        return Err(
+          "a calculated column or totals formula of the table \{t.name} cannot be read, so its references cannot be moved",
+        )
+      }
     }
   }
-  Ok(r)
+  Ok(t)
 }
 
 ///|
@@ -418,7 +342,7 @@ fn Placed::overlap(
   // lines は check を通った編集なので、after が断る枝（読めない式、動かせない図）には実際には届かない。届いたら断る側にする
   for t in self.tables {
     match t.after(sheet, lines) {
-      Ok(r) if !r.overlaps(range) => ()
+      Ok(x) if !x.range.overlaps(range) => ()
       _ => return Some(Table(range~, part=t.part))
     }
   }
@@ -474,6 +398,7 @@ fn read_placed(
   part : String,
   src : Src,
   top : TopLevel,
+  opened : Map[String, @core.Table],
 ) -> Placed raise XlsxError {
   let rels = read_rels(archive, part)
   let tables = []
@@ -488,7 +413,11 @@ fn read_placed(
           for a in t.attrs {
             attrs[a.name] = a.value()
           }
-          tables.push(read_table(archive, rel_target(part, rels, attrs)))
+          let target = rel_target(part, rels, attrs)
+          tables.push({
+            ..read_table(archive, target),
+            model: opened.get(target).map(x => x.name),
+          })
         }
       }
       "legacyDrawing" => {
@@ -519,24 +448,52 @@ fn read_placed(
 }
 
 ///|
+/// 表の部品を読む。名前、列、列の数がモデルの決まりに合わなくても、ref があれば読む（位置を書き戻すため）。
 fn read_table(archive : Overlay, name : String) -> TablePlace raise XlsxError {
   let root = parse_part(archive, name)
   guard root.attr("ref") is Some(r) && @core.Range::parse(r) is Some(range) else {
     raise fail(name, "a table without ref")
   }
-  let header = attr_int(name, root, "headerRowCount").unwrap_or(1)
-  let totals = attr_int(name, root, "totalsRowCount").unwrap_or(0)
-  let formulas = []
+  let columns : Array[@core.TableColumn] = []
   if child(root, "tableColumns") is Some(cols) {
-    for col in children(cols, "tableColumn") {
-      for f in col.elements() {
-        if named(f, "calculatedColumnFormula") || named(f, "totalsRowFormula") {
-          formulas.push(f.text())
-        }
-      }
+    for c in children(cols, "tableColumn") {
+      columns.push({
+        name: decode_xstring(c.attr("name").unwrap_or("")),
+        calculated: child(c, "calculatedColumnFormula").map(f => f.text()),
+        totals_formula: child(c, "totalsRowFormula").map(f => f.text()),
+      })
     }
   }
-  { part: name, range, header, totals, formulas, }
+  let width = range.end.col - range.start.col + 1
+  if columns.length() != width {
+    // 式は確かめに残し、数だけを幅に合わせる
+    let formulas = columns.filter(c => {
+      c.calculated is Some(_) || c.totals_formula is Some(_)
+    })
+    columns.clear()
+    for i in 0..<width {
+      columns.push(
+        formulas
+        .get(i)
+        .unwrap_or({ name: "", calculated: None, totals_formula: None, }),
+      )
+    }
+  }
+  let table_name = match root.attr("displayName") {
+    Some(n) => n
+    None => root.attr("name").unwrap_or(name)
+  }
+  {
+    part: name,
+    table: {
+      name: table_name,
+      range,
+      header_rows: attr_int(name, root, "headerRowCount").unwrap_or(1),
+      totals_rows: attr_int(name, root, "totalsRowCount").unwrap_or(0),
+      columns,
+    },
+    model: None,
+  }
 }
 
 ///|
@@ -702,7 +659,8 @@ fn read_anchor(name : String, e : @xml.Element) -> Anchor raise XlsxError {
 }
 
 ///|
-/// 行と列の編集を当てた表、メモ、図の部品を書く。moves はそのシートの編集（当てた順）、sheet はシートの開いたときの名前。
+/// 表、メモ、図の部品を書く。moves はそのシートの行と列の編集（当てた順）、sheet はシートの開いたときの名前。
+/// tables はモデルのそのシートの表で、表の部品の列の名前（tableColumn@name。見出しのセルを書き換えると変わる）を合わせる。
 /// 変わらない部品は元のバイト列のまま。
 fn save_placed(
   archive : Overlay,
@@ -710,13 +668,25 @@ fn save_placed(
   sheet : String,
   placed : Placed,
   moves : Array[@core.LineEdit],
+  tables : Array[@core.Table],
 ) -> Unit raise XlsxError {
+  if !moves.is_empty() {
+    placed.check(part, sheet, moves[:])
+  }
+  for t in placed.tables {
+    let model = match t.model {
+      Some(n) =>
+        match tables.iter().find_first(m => m.name == n) {
+          Some(m) => Some(m)
+          None => raise fail(t.part, "the table \{n} is not in the sheet")
+        }
+      // モデルに無い表（読めずに warnings に出た表）は、列の並びと名前を変えない
+      None => None
+    }
+    save_table(archive, t, sheet, moves, model)
+  }
   if moves.is_empty() {
     return
-  }
-  placed.check(part, sheet, moves[:])
-  for t in placed.tables {
-    save_table(archive, t, sheet, moves)
   }
   if placed.notes is Some(n) {
     save_notes(archive, n, moves)
@@ -754,9 +724,9 @@ fn TablePlace::inner_after(
   moves : ArrayView[@core.LineEdit],
 ) -> @core.Range? {
   guard @core.range_after(moves, inner) is Some(base) else { return None }
-  let old = self.range
-  let data_first = (r : @core.Range) => r.start.row + self.header
-  let data_last = (r : @core.Range) => r.end.row - self.totals
+  let old = self.table.range
+  let data_first = (r : @core.Range) => r.start.row + self.table.header_rows
+  let data_last = (r : @core.Range) => r.end.row - self.table.totals_rows
   let first = if inner.start.row == old.start.row {
     new.start.row
   } else if inner.start.row == data_first(old) {
@@ -820,21 +790,30 @@ fn set_text(
 }
 
 ///|
+/// 表の部品を、編集の後の表に合わせて書き直す。ref、中の autoFilter（filterColumn の colId を列の位置で数え直し、
+/// 消えた列の絞り込みは除く）と sortState（消えた列の sortCondition は除く）、tableColumns（消えた列の要素を除き、
+/// 足した列は表の中で一意な id の要素を足す）、計算列と集計の式の参照。列の名前（tableColumn@name）は、モデルの表（model）の
+/// 列の名前にする。モデルに無い表（読めずに warnings に出た表）は、Table::after_edit が決めた名前にする。
 fn save_table(
   archive : Overlay,
   t : TablePlace,
   sheet : String,
   moves : Array[@core.LineEdit],
+  model : @core.Table?,
 ) -> Unit raise XlsxError {
   let name = t.part
-  let range = match t.after(sheet, moves[:]) {
-    Ok(r) => r
+  let after = match t.after(sheet, moves[:]) {
+    Ok(x) => x
     Err(m) => raise fail(name, m)
   }
+  let old = t.table.range
+  let range = after.range
+  // 元の列の、編集の後の位置（消えれば None）。オートフィルターの colId と同じ決まりで数える
+  let moved = (i : Int32) => @core.filter_col_after(old, range, moves[:], i)
   let (bom, src) = part_text(archive, name)
   let top = top_level(name, src)
   let edits : Array[(Int32, Int32, String)] = []
-  if range != t.range {
+  if range != old {
     let tag = src.slice(top.root.start, top.root.tag_end)
     edits.push(
       (
@@ -844,35 +823,117 @@ fn save_table(
       ),
     )
   }
+  let shift = (r : @core.Range) => t.inner_after(range, r, moves[:])
   for c in top.children {
     let slice = src.slice(c.span.start, c.span.end)
     match c.name {
-      "autoFilter" | "sortState" => {
+      "autoFilter" => {
         let e = element_of(name, slice)
-        if shift_refs(name, e, r => t.inner_after(range, r, moves[:])) {
+        // ref の無い autoFilter（ref は省ける属性）は動かすものが無いので触らない
+        guard e.attr("ref").bind(x => @core.Range::parse(x)) is Some(r) else {
+          continue
+        }
+        guard shift(r) is Some(new) else {
+          raise fail(name, "the range \{r.to_a1()} would be deleted")
+        }
+        if filter_columns_edit(name, slice, r, new, moves) is Some(text) {
+          edits.push((c.span.start, c.span.end, text))
+        }
+      }
+      "sortState" => {
+        let e = element_of(name, slice)
+        let mut changed = false
+        let kept : Array[@xml.Node] = []
+        for node in e.children {
+          guard node is Element(sc) && named(sc, "sortCondition") else {
+            kept.push(node)
+            continue
+          }
+          match sc.attr("ref").bind(x => @core.Range::parse(x)) {
+            // 消えた列の並べ替えの条件は除く
+            Some(r) if shift(r) is None => changed = true
+            _ => kept.push(node)
+          }
+        }
+        e.children.clear()
+        e.children.append(kept)
+        if shift_refs(name, e, shift) {
+          changed = true
+        }
+        if changed {
           edits.push((c.span.start, c.span.end, e.to_string()))
         }
       }
-      "tableColumns" if !t.formulas.is_empty() => {
+      "tableColumns" => {
         let e = element_of(name, slice)
-        let mut changed = false
-        for col in children(e, "tableColumn") {
+        let mut formulas_changed = false
+        let cols = children(e, "tableColumn").to_array()
+        let width = range.end.col - range.start.col + 1
+        let slots : Array[@xml.Element?] = Array::make(width, None)
+        let mut max_id = 0
+        for i, col in cols {
+          max_id = max_id.max(attr_int(name, col, "id").unwrap_or(0))
+          if moved(i) is Some(k) && k >= 0 && k < width {
+            slots[k] = Some(col)
+          }
           for f in col.elements() {
             guard named(f, "calculatedColumnFormula") ||
               named(f, "totalsRowFormula") else {
               continue
             }
             let before = f.text()
-            guard table_formula_after(before, sheet, moves[:]) is Some(after) else {
+            guard table_formula_after(before, sheet, moves[:]) is Some(text) else {
               raise fail(name, "cannot read the formula \{before}")
             }
-            if after != before {
-              set_text(name, f, after)
-              changed = true
+            if text != before {
+              set_text(name, f, text)
+              formulas_changed = true
             }
           }
         }
+        guard model is Some(m) else {
+          // モデルに無い表（読めずに warnings に出た表）は列の数を変えない（TablePlace::after が断る）。
+          // 部品の列の並びと名前はそのままにし、式だけを書き直す
+          if formulas_changed {
+            edits.push((c.span.start, c.span.end, e.to_string()))
+          }
+          continue
+        }
+        guard m.range == range && m.columns.length() == width else {
+          raise fail(
+            name,
+            "the table \{m.name} in the model (\{m.range.to_a1()}, \{m.columns.length()} columns) differs from its part after the edits (\{range.to_a1()})",
+          )
+        }
+        let tag = cols.get(0).map(x => x.name).unwrap_or("tableColumn")
+        let mut changed = formulas_changed
+        for i in 0..<cols.length() {
+          if !(moved(i) is Some(k) && k >= 0 && k < width) {
+            changed = true
+          }
+        }
+        let out : Array[@xml.Node] = []
+        for k, slot in slots {
+          let col = match slot {
+            Some(col) => col
+            None => {
+              // 足した列
+              max_id += 1
+              changed = true
+              element_of(name, "<\{tag} id=\"\{max_id}\"/>")
+            }
+          }
+          let want = m.columns[k].name
+          if col.attr("name").map(decode_xstring) != Some(want) {
+            set_attr(name, col, "name", encode_xstring(want))
+            changed = true
+          }
+          out.push(@xml.Node::element(col))
+        }
         if changed {
+          e.children.clear()
+          e.children.append(out)
+          set_attr(name, e, "count", width.to_string())
           edits.push((c.span.start, c.span.end, e.to_string()))
         }
       }

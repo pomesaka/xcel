@@ -56,9 +56,6 @@ pub(all) enum CalcError {
   Model(@core.ModelError)
   /// 解釈しない条件（@core.FilterCriterion::Kept）を持つフィルターに、条件を当て直そうとした。中身はシートの名前
   KeptFilter(String)
-  /// 構造化参照で読まれている表を、行か列の編集でずらすか伸び縮みさせようとした。中身は表の名前。
-  /// FIXME: core の Table が行と列の編集でずれるようになったら（Workbook::apply_line_edit が表を動かす変更）、この断りを消す
-  ShiftsReadTable(String)
 }
 
 ///|
@@ -539,50 +536,6 @@ fn Calc::add_refs(
         }
     }
   }
-}
-
-///|
-/// 編集がずらすか伸び縮みさせる sheet の表のうち、どこかの式が構造化参照（表の名前だけの式も）で読む表の名前。
-/// core の Table は行と列の編集でまだずれないので、ずらすと構造化参照が古い範囲を読む（ShiftsReadTable で断る）。
-/// 表の名前を省いた構造化参照は、どの表を読むかを式のセルで決めるので、同じシートの表を読むとみなす。
-fn Calc::read_table_shifted(
-  self : Calc,
-  sheet : String,
-  edit : @core.LineEdit,
-) -> String? {
-  let shifted = edit.below()
-  let tables = match self.book.sheet(sheet) {
-    Some(s) => s.tables().filter(t => t.range.overlaps(shifted))
-    None => []
-  }
-  if tables.is_empty() {
-    return None
-  }
-  let mut found : String? = None
-  for key, fc in self.formulas {
-    self.walk_names(
-      key.sheet,
-      fc.expr,
-      e => {
-        e.each_structured(r => {
-          for t in tables {
-            let hit = match r.table {
-              Some(n) => n.to_lower() == t.name.to_lower()
-              None => key.sheet == sheet
-            }
-            if hit && found is None {
-              found = Some(t.name)
-            }
-          }
-        })
-      },
-      (_, _, _) => (),
-    )
-    if found is Some(_) {
-      return found
-    }
-  }
-  None
 }
 
 ///|
@@ -1288,6 +1241,11 @@ pub fn Calc::set_cell(
     (Some({ kind: Spill, range, .. }), Some({ kind: Spill(_), .. } as f)) =>
       cell.with_formula(Some({ ..f, kind: Spill(range), }))
     _ => cell
+  }
+  // 表の見出しのセルは、列の名前と同じ文字にする（@core.Sheet::write_table_header が列の名前も変える）
+  let cell = match s.write_table_header(at, cell) {
+    Ok(c) => c
+    Err(e) => return Err(Model(e))
   }
   if s.set(at, cell) is Err(e) {
     return Err(Model(e))
@@ -2358,9 +2316,6 @@ fn Calc::after_line_edit(
       edit.range(a.range) is Some(r) {
       orphaned.push(r)
     }
-  }
-  if self.read_table_shifted(name, edit) is Some(t) {
-    return Err(ShiftsReadTable(t))
   }
   let names_before = self.book.defined_names()
   let edited = match apply() {

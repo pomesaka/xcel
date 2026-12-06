@@ -71,7 +71,7 @@ fn row_edited(
 }
 
 ///|
-/// 比べるためのモデルの写し（セル、行の情報、結合、規則、固定、オートフィルター、名前）。
+/// 比べるためのモデルの写し（セル、行の情報、結合、規則、固定、オートフィルターと表、名前）。
 fn model_view(
   book : @core.Workbook,
 ) -> (
@@ -80,7 +80,7 @@ fn model_view(
   Array[(String, Array[@core.Range])],
   Array[(String, Array[@core.ConditionalFormat])],
   Array[(String, Array[@core.DataValidation])],
-  Array[(String, @core.Freeze?, @core.AutoFilter?)],
+  Array[(String, @core.Freeze?, @core.AutoFilter?, Array[@core.Table])],
   Array[@core.DefinedName],
 ) {
   let cells = []
@@ -100,7 +100,7 @@ fn model_view(
     merges.push((n, s.merges()))
     cfs.push((n, s.conditional_formats()))
     dvs.push((n, s.validations()))
-    views.push((n, s.freeze(), s.auto_filter()))
+    views.push((n, s.freeze(), s.auto_filter(), s.tables()))
   }
   (cells, rows, merges, cfs, dvs, views, book.defined_names())
 }

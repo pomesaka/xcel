@@ -135,6 +135,9 @@ const INDEX_TAIL : String =
   #|    #tabs-wrap { order: 2; flex: 1 0 100%; }
   #|    #bar { order: 4; }
   #|  }
+  #|  /* editor を格子の見える所で切る箱。選んだセルが画面の外にあっても、editor が document を広げない（狭い窓で横にスクロールできてしまう）。
+  #|  clip は hidden と違い、focus や caret で箱の中身がスクロールしない */
+  #|  #editor-clip { position: absolute; top: var(--band-h); left: 0; right: var(--panel-open); bottom: 0; overflow: clip; pointer-events: none; }
   #|  /* セルの上に重ねる入力欄。編集していない間も選んだセルの上に見えない形で置き、打った文字と変換を受ける */
   #|  /* textarea（セルの中の改行を持つ）。行の高さは格子の折り返しの行（wrap_line_h の 14px）と同じにし、改行の数だけ下へ伸ばす */
   #|  #editor { position: absolute; z-index: 2; box-sizing: border-box; margin: 0; padding: 1px 2px; border: 2px solid #1f7a4d;
@@ -203,7 +206,7 @@ const INDEX_TAIL : String =
   #|  #view-new .composer { border-top: 0; padding-top: var(--space-4); }
   #|  .store { margin: 0; color: var(--reading-secondary); font: var(--weight-body) var(--text-caption)/var(--text-caption-line-height) var(--font-control); overflow-wrap: anywhere; }
   #|  .store:empty { display: none; }
-  #|  #note-card { position: fixed; z-index: 4; box-sizing: border-box; width: min(18rem, calc(100vw - 2 * var(--space-2))); max-height: 40vh; overflow: auto;
+  #|  #note-card { position: fixed; z-index: 1; /* 読むだけの札なので、検索の面、コメントのパネル、打っている欄より下 */ box-sizing: border-box; width: min(18rem, calc(100vw - 2 * var(--space-2))); max-height: 40vh; overflow: auto;
   #|    padding: var(--space-2) var(--space-3); background: var(--popover); color: var(--popover-foreground); border: 1px solid var(--border); border-radius: var(--radius-card);
   #|    box-shadow: var(--shadow-md); font: var(--weight-body) var(--text-body)/var(--text-body-line-height) var(--font-body); pointer-events: none; }
   #|  #note-card p { margin: 0; }
@@ -347,6 +350,8 @@ const INDEX_TAIL : String =
   #|
   #|  /* メニュー。帯の下に浮く面 */
   #|  .fmt-wrap { position: relative; display: inline-flex; }
+  #|  /* 小数の桁の増やすと減らすは対なので、折り返しても離さない */
+  #|  .fmt-pair { display: inline-flex; gap: var(--space-1); }
   #|  .fmt-pop { position: absolute; top: calc(100% + var(--space-1)); right: 0; z-index: 5; box-sizing: border-box;
   #|    padding: var(--space-1); border: 1px solid var(--border); border-radius: var(--radius-card);
   #|    background: var(--popover); color: var(--popover-foreground); box-shadow: var(--shadow-md); }
@@ -453,8 +458,10 @@ const INDEX_TAIL : String =
   #|<button class="fmt-btn" type="button" aria-pressed="false" data-align="center" aria-label="中央揃え" title="中央揃え" tabindex="-1" aria-disabled="true"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 5H3"/><path d="M17 12H7"/><path d="M19 19H5"/></svg></button>
   #|<button class="fmt-btn" type="button" aria-pressed="false" data-align="right" aria-label="右揃え" title="右揃え" tabindex="-1" aria-disabled="true"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 5H3"/><path d="M21 12H9"/><path d="M21 19H7"/></svg></button>
   #|<span class="fmt-sep" aria-hidden="true"></span>
-  #|<div class="fmt-wrap"><button id="fmt-num" class="fmt-btn fmt-text" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="fmt-num-menu" title="表示の形式" tabindex="-1" aria-disabled="true">形式<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
-  #|<div id="fmt-num-menu" class="fmt-pop fmt-list" role="menu" aria-label="表示の形式" hidden><button class="fmt-item" role="menuitem" data-num="General" type="button" tabindex="-1"><span>標準</span><span class="fmt-eg">1234.5</span></button><button class="fmt-item" role="menuitem" data-num="#,##0" type="button" tabindex="-1"><span>数値</span><span class="fmt-eg">1,235</span></button><button class="fmt-item" role="menuitem" data-num="#,##0.00" type="button" tabindex="-1"><span>小数2桁</span><span class="fmt-eg">1,234.50</span></button><button class="fmt-item" role="menuitem" data-num="0%" type="button" tabindex="-1"><span>パーセント</span><span class="fmt-eg">45%</span></button><button class="fmt-item" role="menuitem" data-num="yyyy/mm/dd" type="button" tabindex="-1"><span>日付</span><span class="fmt-eg">2026/12/06</span></button><button class="fmt-item" role="menuitem" data-num="@" type="button" tabindex="-1"><span>文字列</span><span class="fmt-eg">001</span></button></div></div>
+  #|<div class="fmt-wrap"><button id="fmt-num" class="fmt-btn fmt-text" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="fmt-num-menu" aria-label="表示の形式" title="表示の形式" tabindex="-1" aria-disabled="true"><span class="fmt-num-name">形式</span><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
+  #|<div id="fmt-num-menu" class="fmt-pop fmt-list" role="menu" aria-label="表示の形式" hidden></div></div>
+  #|<span class="fmt-pair"><button class="fmt-btn fmt-text" type="button" data-decimals="up" aria-label="小数の桁を増やす" title="小数の桁を増やす" tabindex="-1" aria-disabled="true">.0<sup>+</sup></button>
+  #|<button class="fmt-btn fmt-text" type="button" data-decimals="down" aria-label="小数の桁を減らす" title="小数の桁を減らす" tabindex="-1" aria-disabled="true">.0<sup>−</sup></button></span>
   #|<span class="fmt-sep" aria-hidden="true"></span>
   #|<button id="fmt-merge" class="fmt-btn fmt-text" type="button" data-merge="merge" data-own title="選んだ範囲を結合" tabindex="-1" aria-disabled="true"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M12 3v6"/><path d="M12 15v6"/><path d="M3 9h18"/><path d="M3 15h18"/></svg>結合</button>
   #|<button id="fmt-unmerge" class="fmt-btn fmt-text" type="button" data-merge="unmerge" data-own title="範囲に掛かる結合を解除" tabindex="-1" aria-disabled="true"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M12 9v6"/><path d="M3 9h18"/><path d="M3 15h18"/></svg>解除</button>
@@ -463,7 +470,7 @@ const INDEX_TAIL : String =
   #|</div></div></div></header>
   #|<div id="scroller" data-theme="luma-light" role="tabpanel" tabindex="-1"><div id="spacer"></div></div><canvas id="grid"></canvas>
   #|<div id="note-card" role="note" aria-label="Excel のメモ" hidden></div>
-  #|<textarea id="editor" rows="1" wrap="off" autocomplete="off" spellcheck="false"></textarea>
+  #|<div id="editor-clip"><textarea id="editor" rows="1" wrap="off" autocomplete="off" spellcheck="false"></textarea></div>
   #|<div id="find" role="search" aria-label="検索と置換" hidden><div class="find-row"><button id="find-mode" class="btn ghost icon find-icon" type="button" aria-controls="find-replace-row" aria-expanded="false" aria-label="置換を出す" aria-keyshortcuts="Control+H Meta+H" title="置換（Ctrl+H）"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg></button><input id="find-q" class="find-field" type="search" aria-label="探す文字" placeholder="検索" autocomplete="off" spellcheck="false" aria-keyshortcuts="Meta+F Control+F"><span id="find-count" class="find-count" aria-live="polite"></span><button id="find-prev" class="btn ghost icon find-icon" type="button" aria-label="前を探す" title="前（Shift+Enter）"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m18 15-6-6-6 6"/></svg></button><button id="find-next" class="btn ghost icon find-icon" type="button" aria-label="次を探す" title="次（Enter）"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button><button id="find-close" class="btn ghost icon find-icon" type="button" aria-label="閉じる" title="閉じる（Esc）"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button></div><div class="find-opts"><div class="seg" id="find-in" role="radiogroup" aria-label="探す対象"><button type="button" role="radio" data-in="values" aria-checked="true">値</button><button type="button" role="radio" data-in="formulas" aria-checked="false">式</button></div><button id="find-case" class="toggle" type="button" aria-pressed="false"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>大文字と小文字を区別</button><button id="find-whole" class="toggle" type="button" aria-pressed="false"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>セル全体</button></div><div class="find-row" id="find-replace-row" hidden><input id="find-with" class="find-field" aria-label="置き換える文字" placeholder="置換後の文字" autocomplete="off" spellcheck="false"><button id="find-replace" class="btn secondary" type="button" title="選んだセルを置換して次へ（Enter）">置換</button><button id="find-replace-all" class="btn secondary" type="button">すべて置換</button></div></div>
   #|<button id="dd-btn" type="button" tabindex="-1" aria-label="選択肢を開く" aria-haspopup="listbox" aria-controls="dd-list" aria-expanded="false" aria-keyshortcuts="Alt+ArrowDown" title="選択肢（Alt+↓）" hidden><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M1 3h8L5 8z" fill="currentColor"/></svg></button>
   #|<div id="dd-list" role="listbox" aria-label="選択肢" tabindex="-1" hidden></div>

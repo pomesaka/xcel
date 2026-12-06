@@ -12,7 +12,11 @@ fn table_book(cells : Array[(String, Spec)]) -> @core.Workbook {
     ],
   )
   let cols = (names : Array[String]) => {
-    names.map(c => @core.TableColumn::{ name: c, calculated: None, })
+    names.map(c => @core.TableColumn::{
+      name: c,
+      calculated: None,
+      totals_formula: None,
+    })
   }
   book
   .add_table("Sheet1", {
@@ -117,87 +121,75 @@ test "行の編集は構造化参照の式を書き換えずに通し、計算�
 }
 
 ///|
-test "構造化参照で読む表をずらすか伸び縮みさせる行と列の編集は断り、ほかは通す" {
-  // (式, 編集したシート, 編集, 断る表)
-  let cases : Array[(String, String, @core.LineEdit, String?)] = [
-    // 表の上と中の行の挿入と削除、表の左の列の挿入
+test "行と列の編集で表がずれ、伸び縮みしても、構造化参照は表の今の範囲を読む" {
+  // (式, 編集, 編集の後の式のセル, 期待)
+  let cases : Array[(String, @core.LineEdit, String, @core.Value)] = [
+    // 表の上に行を足す: 表は 1 行下へずれる
     (
       "SUM(Sales[a])",
-      "Sheet1",
       Insert(axis=Rows, at=0, count=1, across=Whole),
-      Some("Sales"),
+      "Z31",
+      n(7.0),
     ),
+    // 表のデータの中に行を足す: 表が伸び、足した行も数える（空なので和は同じ、行の数は 4）
     (
-      "SUM(Sales[a])",
-      "Sheet1",
+      "ROWS(Sales[a])",
       Insert(axis=Rows, at=3, count=1, across=Whole),
-      Some("Sales"),
+      "Z31",
+      n(4.0),
     ),
+    // 表のデータの行を消す: 4 行目（値 2）が抜ける
     (
       "SUM(Sales[a])",
-      "Sheet1",
       Delete(axis=Rows, at=3, count=1, across=Whole),
-      Some("Sales"),
+      "Z29",
+      n(5.0),
     ),
+    // 表の左に列を足す: 表は 1 列右へずれる
     (
       "SUM(Sales[a])",
-      "Sheet1",
       Insert(axis=Cols, at=0, count=1, across=Whole),
-      Some("Sales"),
+      "AA30",
+      n(7.0),
     ),
-    // 表の名前だけの式と、表の名前を省いた形
+    // 表の名前だけ
     (
       "SUM(Sales)",
-      "Sheet1",
       Insert(axis=Rows, at=0, count=1, across=Whole),
-      Some("Sales"),
+      "Z31",
+      n(7.0),
     ),
-    (
-      "SUM(sales[a])",
-      "Sheet1",
-      Insert(axis=Rows, at=0, count=1, across=Whole),
-      Some("Sales"),
-    ),
-    // 表の下と右の編集は表を動かさない
-    (
-      "SUM(Sales[a])",
-      "Sheet1",
-      Insert(axis=Rows, at=10, count=1, across=Whole),
-      None,
-    ),
-    (
-      "SUM(Sales[a])",
-      "Sheet1",
-      Insert(axis=Cols, at=10, count=1, across=Whole),
-      None,
-    ),
-    // 読まれていない表は動かしてよい
-    (
-      "SUM(Sales[a])",
-      "Sheet2",
-      Insert(axis=Rows, at=0, count=1, across=Whole),
-      None,
-    ),
-    ("B3+1", "Sheet1", Insert(axis=Rows, at=0, count=1, across=Whole), None),
   ]
   for c in cases {
-    let (f, sheet, edit, want) = c
+    let (f, edit, at, want) = c
     let book = table_book([("Z30", F(f, n(0.0)))])
     let calc = @calc.Calc::new(book, today=0)
     calc.recalc_all() |> ignore
-    let got = match calc.edit_lines(sheet, edit) {
-      Err(ShiftsReadTable(t)) => Some(t)
-      Err(_) => fail("想定しない誤り: " + f)
-      Ok(_) => None
-    }
-    assert_eq(got, want, msg=f + " " + sheet)
+    calc.edit_lines("Sheet1", edit).unwrap() |> ignore
+    assert_eq(value(book, at), want, msg=f + " " + at)
   }
-  // 表の名前を省いた形（表の中の式）も、その表を読む
-  let book = table_book([("D3", F("[@a]*2", n(0.0)))])
+}
+
+///|
+test "表をずらした後に書いた構造化参照も、表の今の範囲を読み、表の値を書けば計算し直す" {
+  let book = table_book([])
   let calc = @calc.Calc::new(book, today=0)
   calc.recalc_all() |> ignore
-  assert_true(
-    calc.edit_lines("Sheet1", Insert(axis=Rows, at=0, count=1, across=Whole))
-    is Err(ShiftsReadTable("Sales")),
-  )
+  // 構造化参照の式が無い間に、表を 1 行下、1 列右へずらす（Sales は C3:E7、データは C4:C6）
+  calc
+  .edit_lines("Sheet1", Insert(axis=Rows, at=0, count=1, across=Whole))
+  .unwrap()
+  |> ignore
+  calc
+  .edit_lines("Sheet1", Insert(axis=Cols, at=0, count=1, across=Whole))
+  .unwrap()
+  |> ignore
+  set_formula(calc, "Z1", "SUM(Sales[a])") |> ignore
+  set_formula(calc, "Z5", "Sales[@a]") |> ignore
+  assert_eq(value(book, "Z1"), n(7.0))
+  assert_eq(value(book, "Z5"), n(2.0))
+  let r = set_value(calc, "C5", n(10.0))
+  assert_eq(value(book, "Z1"), n(15.0))
+  assert_eq(value(book, "Z5"), n(10.0))
+  assert_eq(r.changed.length(), 2)
 }

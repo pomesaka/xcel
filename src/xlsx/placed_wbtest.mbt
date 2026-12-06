@@ -119,56 +119,85 @@ test "VML の x:Anchor は、セルが動いた差だけずらし、0 で止ま�
 }
 
 ///|
-test "表の範囲は、中への行の挿入で伸び、見出しと集計の行とデータの全部を消す削除と、表の中の列の編集を断る" {
-  let t : TablePlace = {
-    part: "t",
-    range: @core.Range::parse("B2:D6").unwrap(),
-    header: 1,
-    totals: 1,
-    formulas: [],
+/// 表の部品の位置（列の名前は a、b、c…）。
+fn table_place(
+  a1 : String,
+  header~ : Int32 = 1,
+  totals~ : Int32 = 0,
+  calculated~ : String? = None,
+) -> TablePlace {
+  let range = @core.Range::parse(a1).unwrap()
+  let width = range.end.col - range.start.col + 1
+  let columns : Array[@core.TableColumn] = []
+  for i in 0..<width {
+    columns.push({
+      name: ('a'.to_int() + i).unsafe_to_char().to_string(),
+      calculated: if i == 0 {
+        calculated
+      } else {
+        None
+      },
+      totals_formula: None,
+    })
   }
-  let no_header = { ..t, header: 0, totals: 0, }
-  // (表, 編集, 結果。None は断る)
-  let cases : Array[(TablePlace, @core.LineEdit, String?)] = [
-    (t, Insert(axis=Rows, at=1, count=1, across=Whole), Some("B3:D7")),
-    (t, Insert(axis=Rows, at=3, count=1, across=Whole), Some("B2:D7")),
-    // 集計の行への挿入は伸びる
-    (t, Insert(axis=Rows, at=5, count=1, across=Whole), Some("B2:D7")),
-    (t, Insert(axis=Rows, at=6, count=1, across=Whole), Some("B2:D6")),
-    (t, Delete(axis=Rows, at=2, count=1, across=Whole), Some("B2:D5")),
-    (t, Delete(axis=Rows, at=0, count=1, across=Whole), Some("B1:D5")),
-    (t, Delete(axis=Rows, at=1, count=1, across=Whole), None),
-    (t, Delete(axis=Rows, at=5, count=1, across=Whole), None),
-    (t, Delete(axis=Rows, at=2, count=3, across=Whole), None),
-    (t, Delete(axis=Rows, at=2, count=2, across=Whole), Some("B2:D4")),
-    (t, Delete(axis=Rows, at=0, count=10, across=Whole), None),
-    (no_header, Delete(axis=Rows, at=1, count=1, across=Whole), Some("B2:D5")),
-    (t, Insert(axis=Cols, at=0, count=1, across=Whole), Some("C2:E6")),
-    (t, Insert(axis=Cols, at=1, count=1, across=Whole), Some("C2:E6")),
-    (t, Insert(axis=Cols, at=2, count=1, across=Whole), None),
-    (t, Insert(axis=Cols, at=4, count=1, across=Whole), Some("B2:D6")),
-    (t, Delete(axis=Cols, at=0, count=1, across=Whole), Some("A2:C6")),
-    (t, Delete(axis=Cols, at=2, count=1, across=Whole), None),
+  {
+    part: "t",
+    table: {
+      name: "T",
+      range,
+      header_rows: header,
+      totals_rows: totals,
+      columns,
+    },
+    model: Some("T"),
+  }
+}
+
+///|
+/// 動かし方の決まりは core の Table::after_edit（src/core/table_test.mbt）。ここは部品の側だけで足す断り。
+test "表の部品は、読めない計算列の式があれば行と列の編集を断る" {
+  // (表, 編集, 断るか)
+  let cases : Array[(TablePlace, @core.LineEdit, Bool)] = [
+    (
+      table_place("B2:D6"),
+      Insert(axis=Cols, at=2, count=1, across=Whole),
+      false,
+    ),
+    (
+      table_place("B2:D6"),
+      Delete(axis=Cols, at=2, count=1, across=Whole),
+      false,
+    ),
+    (
+      table_place("B2:D6"),
+      Insert(axis=Cols, at=1, count=1, across=Whole),
+      false,
+    ),
+    (
+      table_place("B2:D6"),
+      Insert(axis=Rows, at=3, count=1, across=Whole),
+      false,
+    ),
+    (
+      table_place("B2:D6", calculated=Some("T1[[#This Row],[a]]*2")),
+      Insert(axis=Rows, at=3, count=1, across=Whole),
+      true,
+    ),
+    (
+      table_place("B2:D6", calculated=Some("B3*2")),
+      Insert(axis=Rows, at=3, count=1, across=Whole),
+      false,
+    ),
   ]
   for i, c in cases {
-    let got = match c.0.after("S", [c.1][:]) {
-      Ok(r) => Some(r.to_a1())
-      Err(_) => None
-    }
-    assert_true(got == c.2, msg="case \{i}")
+    assert_eq(c.0.after("S", [c.1][:]) is Err(_), c.2, msg="case \{i}")
   }
 }
 
 ///|
 test "表の中の範囲は、端が表の境にあれば表の新しい境に合わせ、ほかは範囲と同じにずらす" {
   // 表 A2:B7（見出し 1、集計 1）。データは 3 から 6 行目（0 から数えて 2 から 5）
-  let t : TablePlace = {
-    part: "t",
-    range: @core.Range::parse("A2:B7").unwrap(),
-    header: 1,
-    totals: 1,
-    formulas: [],
-  }
+  let t = table_place("A2:B7", totals=1)
   // (中の範囲, 編集, 結果)
   let cases : Array[(String, @core.LineEdit, String)] = [
     // autoFilter（集計の行を除く）は、集計の行の位置への挿入で伸びる
@@ -182,39 +211,9 @@ test "表の中の範囲は、端が表の境にあれば表の新しい境に�
   ]
   for i, c in cases {
     let edits = [c.1]
-    let new = t.after("S", edits[:]).unwrap()
+    let new = t.after("S", edits[:]).unwrap().range
     let got = t.inner_after(new, @core.Range::parse(c.0).unwrap(), edits[:])
     assert_eq(got.map(r => r.to_a1()), Some(c.2), msg="case \{i}")
-  }
-}
-
-///|
-test "計算列か集計の式のある表は、最初のデータの行への挿入と、その行の削除を断る" {
-  let t : TablePlace = {
-    part: "t",
-    range: @core.Range::parse("A2:B6").unwrap(),
-    header: 1,
-    totals: 0,
-    formulas: ["A3*2"],
-  }
-  // (表, 編集, 断るか)
-  let cases : Array[(TablePlace, @core.LineEdit, Bool)] = [
-    (t, Insert(axis=Rows, at=2, count=1, across=Whole), true),
-    (t, Delete(axis=Rows, at=2, count=1, across=Whole), true),
-    (t, Insert(axis=Rows, at=3, count=1, across=Whole), false),
-    (t, Delete(axis=Rows, at=3, count=1, across=Whole), false),
-    (t, Insert(axis=Rows, at=1, count=1, across=Whole), false),
-    (
-      { ..t, formulas: [], },
-      Delete(axis=Rows, at=2, count=1, across=Whole),
-      false,
-    ),
-    // 見出しの無い表は、最初の行への挿入で表が下へ動くだけ
-    ({ ..t, header: 0, }, Insert(axis=Rows, at=1, count=1, across=Whole), false),
-    ({ ..t, header: 0, }, Delete(axis=Rows, at=1, count=1, across=Whole), true),
-  ]
-  for i, c in cases {
-    assert_eq(c.0.after("S", [c.1][:]) is Err(_), c.2, msg="case \{i}")
   }
 }
 

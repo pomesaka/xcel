@@ -223,6 +223,23 @@ pub struct NumFmt {
 ///|
 /// 書式の文字列を読む。`General`、空の文字列は General として読む。
 pub fn NumFmt::parse(s : String) -> Result[NumFmt, NumFmtError] {
+  let raw = match split_sections(s) {
+    Ok(raw) => raw
+    Err(e) => return Err(e)
+  }
+  let sections = []
+  for r in raw {
+    match parse_section(r) {
+      Ok(sec) => sections.push(sec)
+      Err(e) => return Err(e)
+    }
+  }
+  Ok({ sections, })
+}
+
+///|
+/// 書式の文字列を `;` で節の文字に分ける。空の文字列は General。
+fn split_sections(s : String) -> Result[Array[Array[Char]], NumFmtError] {
   let chars = if s == "" { "General".to_array() } else { s.to_array() }
   let raw : Array[Array[Char]] = [[]]
   // `;` で節に分ける。引用符と `\` の後の `;` は分けない。
@@ -256,14 +273,199 @@ pub fn NumFmt::parse(s : String) -> Result[NumFmt, NumFmtError] {
   if raw.length() > 4 {
     return Err(Invalid("節が 4 つより多い"))
   }
-  let sections = []
+  Ok(raw)
+}
+
+///|
+/// 小数の桁の上限。Excel の表示形式の小数は 30 桁までと覚えているが、Excel でも文書でも確かめていない（未検証）。
+let max_decimals = 30
+
+///|
+/// 表示の形式 code の小数の桁を 1 つ増やすか（up）減らした形式の文字（Excel の帯の「小数点以下の表示桁数を増やす」「減らす」）。
+/// - 数の節ごとに、小数点の後ろの桁を足し引きする。小数点が無ければ、増やすと整数部の最後の桁の後ろに `.0` を足す。
+///   1 桁の小数を減らすと `.` ごと消す。指数の形式は仮数の小数を変える。引用符、`\`、`_`、`*` の文字と角括弧は変えない
+/// - 日付、分数、文字の節と、`0` も `#` も持たない数の節（会計の形式の 0 の節 `"-"??`、`?` だけの `???.??`）は変えない
+///   （`?` だけの節は桁の揃えに使う形で、どこに桁を足すかの決まりを Excel で確かめていないため）
+/// - General は shown（セルに見えている文字）が数なら、その小数の桁から `0.00` の形を作る。数でない文字（`TRUE`、`abc`）は
+///   小数 0 桁として扱う。見えている文字を使う決まりは Excel の動きを覚えているもので、確かめていない（未検証）
+/// 変わる節が 1 つも無い（日付だけ、小数の無い形式を減らす、30 桁を増やす）か、読めない書式なら None。
+pub fn step_decimals(code : String, up : Bool, shown~ : String) -> String? {
+  let raw = match split_sections(code) {
+    Ok(raw) => raw
+    Err(_) => return None
+  }
+  let kinds = []
   for r in raw {
     match parse_section(r) {
-      Ok(sec) => sections.push(sec)
-      Err(e) => return Err(e)
+      Ok(sec) => kinds.push(sec.kind)
+      Err(_) => return None
     }
   }
-  Ok({ sections, })
+  if kinds[0] is GeneralSection {
+    return general_step(shown, up)
+  }
+  let mut changed = false
+  let out = []
+  for i, r in raw {
+    let next = if kinds[i] is NumberSection {
+      section_step(r, up)
+    } else {
+      None
+    }
+    match next {
+      Some(cs) => {
+        changed = true
+        out.push(String::from_array(cs))
+      }
+      None => out.push(String::from_array(r))
+    }
+  }
+  if changed {
+    Some(out.join(";"))
+  } else {
+    None
+  }
+}
+
+///|
+/// General のセルの小数の桁を足し引きした形式。見えている文字の小数の桁を数える（`1.2E+10` は指数の形式にする）。
+fn general_step(shown : String, up : Bool) -> String? {
+  let (d, scientific) = shown_decimals(shown).unwrap_or((0, false))
+
+  let n = if up { d + 1 } else { d - 1 }
+  if n < 0 || n > max_decimals {
+    return None
+  }
+  let b = StringBuilder()
+  b.write_char('0')
+  if n > 0 {
+    b.write_char('.')
+    for _ in 0..<n {
+      b.write_char('0')
+    }
+  }
+  if scientific {
+    b.write_string("E+00")
+  }
+  Some(b.to_string())
+}
+
+///|
+/// General で見えている数の文字（`-12.50`、`1.2E+10`）の、小数の桁の数と指数の形か。数の形でなければ None。
+fn shown_decimals(shown : String) -> (Int32, Bool)? {
+  let cs = shown.to_array()
+  let n = cs.length()
+  let digits = fn(from : Int32) {
+    let mut k = from
+    while k < n && cs[k] >= '0' && cs[k] <= '9' {
+      k = k + 1
+    }
+    k
+  }
+  let mut i = if n > 0 && cs[0] == '-' { 1 } else { 0 }
+  let int_end = digits(i)
+  let mut d = 0
+  i = int_end
+  if i < n && cs[i] == '.' {
+    let e = digits(i + 1)
+    d = e - i - 1
+    i = e
+  }
+  if int_end == (if n > 0 && cs[0] == '-' { 1 } else { 0 }) && d == 0 {
+    return None
+  }
+  let mut scientific = false
+  if i < n && (cs[i] == 'E' || cs[i] == 'e') {
+    let s = if i + 1 < n && (cs[i + 1] == '+' || cs[i + 1] == '-') {
+      i + 2
+    } else {
+      i + 1
+    }
+    let e = digits(s)
+    if e == s {
+      return None
+    }
+    scientific = true
+    i = e
+  }
+  if i == n {
+    Some((d, scientific))
+  } else {
+    None
+  }
+}
+
+///|
+/// 数の節 1 つの小数の桁を足し引きした文字。変えられなければ None。
+fn section_step(cs : Array[Char], up : Bool) -> Array[Char]? {
+  let n = cs.length()
+  // 書式として読む文字（引用符の中、`\` などの後ろの 1 文字、角括弧の中でない文字）の位置
+  let live : Array[Int32] = []
+  let mut i = 0
+  while i < n {
+    let c = cs[i]
+    if c == '"' {
+      i = i + 1
+      while i < n && cs[i] != '"' {
+        i = i + 1
+      }
+      i = i + 1
+    } else if c == '[' {
+      while i < n && cs[i] != ']' {
+        i = i + 1
+      }
+      i = i + 1
+    } else if c == '\\' || c == '_' || c == '*' || c == '!' {
+      i = i + 2
+    } else {
+      live.push(i)
+      i = i + 1
+    }
+  }
+  let is_digit = fn(k : Int32) { cs[k] == '0' || cs[k] == '#' || cs[k] == '?' }
+  // 仮数の終わり（指数の E の位置）
+  let mut stop = live.length()
+  for j, k in live {
+    if (cs[k] == 'E' || cs[k] == 'e') &&
+      j + 1 < live.length() &&
+      (cs[live[j + 1]] == '+' || cs[live[j + 1]] == '-') {
+      stop = j
+      break
+    }
+  }
+  let mant = live[0:stop].to_owned()
+  guard mant.iter().any(k => cs[k] == '0' || cs[k] == '#') else { return None }
+  let out = cs.copy()
+  match mant.search_by(k => cs[k] == '.') {
+    Some(pj) => {
+      // 小数の桁は、小数点の後ろに続く桁の字句
+      let mut last = pj
+      while last + 1 < mant.length() && is_digit(mant[last + 1]) {
+        last = last + 1
+      }
+      let count = last - pj
+      if up {
+        if count >= max_decimals {
+          return None
+        }
+        out.insert(mant[last] + 1, '0')
+      } else if count == 0 {
+        return None
+      } else if count == 1 {
+        out.remove(mant[last]) |> ignore
+        out.remove(mant[pj]) |> ignore
+      } else {
+        out.remove(mant[last]) |> ignore
+      }
+    }
+    None => {
+      guard up else { return None }
+      guard mant.rev_iter().find_first(is_digit) is Some(p) else { return None }
+      out.insert(p + 1, '0')
+      out.insert(p + 1, '.')
+    }
+  }
+  Some(out)
 }
 
 ///|

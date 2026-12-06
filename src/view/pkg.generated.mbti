@@ -232,6 +232,8 @@ pub fn size_key(@core.Axis) -> String
 
 pub fn size_limit(@core.Axis) -> Double
 
+pub fn size_list_key(@core.Axis) -> String
+
 pub fn size_path(@core.Axis) -> String
 
 pub fn size_route(String) -> @core.Axis?
@@ -282,6 +284,7 @@ pub(all) struct CellFormatView {
   bold : Bool
   fill : String?
   horizontal : @core.HAlign
+  num_fmt : String?
 }
 pub fn CellFormatView::to_json(Self) -> @json.Json
 
@@ -637,14 +640,20 @@ pub(all) enum SheetOp {
 pub(all) struct SizeBody {
   sheet : String
   axis : @core.Axis
+  spans : Array[SizeSpan]
+  base : Int32?
+}
+pub fn SizeBody::single(String, @core.Axis, SizeSpan, Int32?) -> Self
+pub fn SizeBody::to_json(Self) -> @json.Json
+
+#derive(Eq, @debug.Debug)
+pub(all) struct SizeSpan {
   at : Int32
   count : Int32
   size : Double?
   expect : Double??
   fit : Bool
-  base : Int32?
 }
-pub fn SizeBody::to_json(Self) -> @json.Json
 
 #derive(Eq, @debug.Debug)
 pub(all) struct SortBody {

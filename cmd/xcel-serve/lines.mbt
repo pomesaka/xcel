@@ -289,11 +289,6 @@ fn line_edit_refused(e : @calc.CalcError) -> Refused {
       { status: 404, message: "シートが無い: " + s, }
     Model(m) if @view.line_edit_refusal(m) is Some(message) =>
       { status: 409, message, }
-    ShiftsReadTable(t) =>
-      {
-        status: 409,
-        message: "表 \{t} を構造化参照で読む式があるので、表をずらすか伸び縮みさせる行と列の編集はまだできない",
-      }
     // 行と列の編集はこれらの誤りを出さない。出たらサーバーの誤り
     PartOfArray(_) | KeptFilter(_) | Model(_) =>
       {

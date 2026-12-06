@@ -1536,6 +1536,7 @@ fn main {
         }),
       ).stringify(),
       border_menu_json(),
+      num_fmt_menu_json(),
       fn(kind, arg) { format_action(app, kind, arg) },
     )
     setup_find(fn(kind, arg) { on_find_event(app, kind, arg) })

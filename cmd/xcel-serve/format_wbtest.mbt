@@ -479,3 +479,16 @@ test "POST /api/format の border: 範囲の上限に外隣の 1 行と 1 列も
   )
   assert_eq(status, 200)
 }
+
+///|
+test "POST /api/format で当てた表示の形式が、GET /api/cell の format の num_fmt に出る" {
+  let s = write_state()
+  let e = Edits::new()
+  let (status, reply, _) = handle_format(
+    s, e, "{\"sheet\":\"Zeta\",\"range\":\"A1\",\"num_fmt\":\"0.0\"}",
+  )
+  assert_eq(status, 200, msg=reply.stringify())
+  let sheet = s.book.sheet("Zeta").unwrap()
+  let j = cell_input_json(s, e, sheet, @core.CellRef::parse("A1").unwrap())
+  assert_eq(get(get(j, "format"), "num_fmt"), Json::string("0.0"))
+}
