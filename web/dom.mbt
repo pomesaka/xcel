@@ -269,14 +269,20 @@ extern "js" fn setup_editing(
   #|    // 変換を始めた時点で編集に入り、editor をセルの上に見せる（打った文字が見える所に出る）
   #|    el.addEventListener("compositionstart", () => on_input(from_bar));
   #|  }
-  #|  // 数式バーは 1 行の高さで見せ、改行のある中身は focus している間だけ行の数（6 行まで）に伸ばす
+  #|  // 数式バーは 1 行の高さで見せ、改行のある中身は focus している間だけ行の数（6 行まで）に伸ばす。
+  #|  // focus していない間に続く行があれば、広げるボタン（#bar-more）を出す
+  #|  const more = document.getElementById("bar-more");
   #|  window.__xcelFitBar = () => {
   #|    const lines = bar.value.split("\n").length;
   #|    const multi = lines > 1 && document.activeElement === bar;
   #|    bar.classList.toggle("multi", multi);
   #|    bar.rows = multi ? Math.min(lines, 6) : 1;
   #|    if (!multi) bar.scrollTop = 0;
+  #|    more.hidden = !(lines > 1 && !multi);
   #|  };
+  #|  // 続く行を見せるボタン。押すと数式バーに focus を移す（focus した数式バーは全部の行に伸びる）
+  #|  more.addEventListener("mousedown", (e) => e.preventDefault());
+  #|  more.addEventListener("click", () => { bar.focus({ preventScroll: true }); bar.setSelectionRange(0, 0); });
   #|  bar.addEventListener("focus", () => window.__xcelFitBar());
   #|  bar.addEventListener("blur", () => window.__xcelFitBar());
   #|  const at = (e) => {
