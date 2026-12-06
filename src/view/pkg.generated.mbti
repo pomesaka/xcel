@@ -26,6 +26,8 @@ pub fn axis_name(@core.Axis) -> String
 
 pub fn border_json(@core.Border, @core.ColorContext) -> @json.Json
 
+pub fn call_at(String, Int32) -> (String, Int32)?
+
 pub fn cell_align(@core.HAlign, @core.Value) -> Align
 
 pub fn cell_format(@core.Workbook, @core.Cell?, @core.ColorContext) -> CellFormatView
@@ -65,6 +67,8 @@ pub fn first_row_with_value(@core.Workbook, @core.Sheet, @core.Range) -> Int32?
 pub fn formula_refs(String) -> Array[FormulaRef]
 
 pub fn formula_text(@core.Formula) -> String
+
+pub fn function_candidates(String, Int32) -> (Int32, Array[String])?
 
 pub fn general_align(@core.Value) -> Align
 

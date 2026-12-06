@@ -612,6 +612,8 @@ fn History::shift_lines(
   edit : @core.LineEdit,
   version~ : Int32 = -1,
 ) -> Int32 {
+  // version が分からない（-1）ときは、版を持つ歩を捨てない（呼ぶ側の on_rows は、版の無い event を受けない）
+  let stale = self.drop_stale_rows(version)
   let rewrite = @formula.line_edit_rewrite(sheet, edit)
   let entry = fn(home : String, e : @view.Entry) -> @view.Entry {
     match e {
@@ -666,9 +668,8 @@ fn History::shift_lines(
         Move(body) => if !body.touches(sheet) { out.push(step) }
         Filter(sheet=home, ..) => if home != sheet { out.push(step) }
         Sort(body) => if body.sheet != sheet { out.push(step) }
-        // 行と列の歩の本文の base は、サーバーがブック全体の行の版（rows_version）と比べるので、どのシートの行の
-        // 編集の後でも 409 になる。自分の編集が起こした event（同じ版）のほかは捨てる
-        Lines(l) => if l.made == version { out.push(step) }
+        // 版を持つ歩は drop_stale_rows が先に捨てた。残るのはこの編集の版より後に作った歩
+        Lines(_) => out.push(step)
       }
     }
     out
@@ -683,17 +684,45 @@ fn History::shift_lines(
   self.undo.append(undo)
   self.redo.clear()
   self.redo.append(redo)
-  dropped
+  dropped + stale
 }
 
 ///|
-/// 行か列の編集で、元に戻すの歩を捨てたときに帯に出す文。捨てていなければ None。
+/// 行と列、移動、並べ替えの歩が持つ版（本文の base）。サーバーはこれをブック全体の行の版（rows_version）と比べ、
+/// その後に行の編集、移動、並べ替え、シートの編集があれば 409 で断る。版を持たない歩は None。
+fn Step::rows_base(self : Step) -> Int32? {
+  match self {
+    Lines(l) => Some(l.made)
+    Sort(b) => b.base
+    // 移動の元に戻す本文は base を持たない（revert_request とサーバーの返事の undo のどちらも None）
+    Move(_) | Write(..) | Format(..) | Filter(..) => None
+  }
+}
+
+///|
+/// 行の版が version に上がった（行の編集、移動、並べ替え、シートの編集の event）ので、それより前の版を持つ歩を捨てる。
+/// サーバーの stale_base と同じく、版が version より小さい歩だけを捨てる（version で作った歩と、event より後に届いた
+/// 返事で作った歩は残す）。捨てた数を返す。歩を古くする規則はここだけに置く
+fn History::drop_stale_rows(self : History, version : Int32) -> Int32 {
+  let fresh = (s : Step) => !(s.rows_base() is Some(b) && b < version)
+  let n = self.undo.length() + self.redo.length()
+  let undo = self.undo.filter(fresh)
+  let redo = self.redo.filter(fresh)
+  self.undo.clear()
+  self.undo.append(undo)
+  self.redo.clear()
+  self.redo.append(redo)
+  n - undo.length() - redo.length()
+}
+
+///|
+/// 行、列、範囲、シートが動いて、元に戻すの歩を捨てたときに帯に出す文。捨てていなければ None。
 fn dropped_steps_text(dropped : Int32) -> String? {
   if dropped <= 0 {
     None
   } else {
     Some(
-      "ほかで行か列が足されたか消されたので、そこで行った \{dropped} 件の操作を元に戻せなくなった",
+      "ほかで行、列、範囲かシートが動いたので、その前に行った \{dropped} 件の操作を元に戻せなくなった",
     )
   }
 }
@@ -788,8 +817,8 @@ fn History::apply_sheet_edit(
           }
         Sort(body) =>
           home_after(body.sheet).map(sheet => Sort({ ..body, sheet, }))
-        // シートの編集はブック全体の行の版（rows_version）を上げ、行と列の歩の本文はどれも 409 になるので捨てる
-        // （削除の控えはシートの名前でも照らすので、base を直しても戻せない）
+        // 行と列の歩は、呼ぶ側（on_sheets）が先に drop_stale_rows で捨てるので、ここへは来ない。来ても、削除の控えは
+        // シートの名前でも照らすので名前を直して残せない
         Lines(_) => None
         Filter(sheet=home, body~) =>
           home_after(home).map(sheet => {

@@ -110,6 +110,10 @@ priv struct App {
   /// 矢印キーで参照を差し込む編集か。セルに打って始めた編集だけ真（Excel の「入力」）。F2、ダブルクリック、
   /// 数式バーで始めた編集（Excel の「編集」）では、矢印は caret を動かす
   mut point_keys : Bool
+  /// 出している関数の名前の候補（suggest_ui.mbt）
+  mut suggest : Suggest?
+  /// Esc で候補を閉じた。次に打つまで出さない
+  mut suggest_hidden : Bool
   /// ⌘-クリックで選んだときの select_seq。その /api/cell の返事でリンクを開く（follow_link）
   mut follow_seq : Int32
   /// コメントのパネル。
@@ -940,6 +944,7 @@ fn draw(app : App, sv : SheetView) -> Unit {
   let refs = editing_refs(app)
   draw_ref_frames(app, sv, refs, vw, vh)
   paint_ref_text(refs)
+  paint_suggest(app)
   draw_clip_mark(app, sv, vw, vh)
   draw_fill_mark(app, sv, vw, vh)
   draw_filter_buttons(app, sv, vw, vh)
@@ -1255,6 +1260,8 @@ fn main {
     point: None,
     point_drag: false,
     point_keys: false,
+    suggest: None,
+    suggest_hidden: false,
     comments: CommentPanel::new(),
     select_after_open: None,
     format_now: None,
@@ -1313,6 +1320,11 @@ fn main {
       },
       fn(x, y, w, h) { drag_tick(app, x, y, w, h) },
     )
+    setup_suggest(fn(k) { accept_suggest(app, k) }, fn() {
+      if app.editing {
+        schedule(app)
+      }
+    })
     listen_events(
       "/api/events?k=" + app.token,
       FixedArray::from_array([
@@ -1449,6 +1461,15 @@ fn main {
 /// 画面にも写すことになり、サーバーと 2 か所で同じ決まりを持つため。ほかで動いたセルを指す歩は、戻すときにサーバーが
 /// expect で外れを見つけて飛ばす。編集中のセルも同じ番地のまま書く（ほかからの set と同じ扱い）。
 fn on_move(app : App, j : Json) -> Unit {
+  // 移動と並べ替えも行の版を上げるので、それより前の版を持つ歩は戻せない
+  let dropped = match field(j, "version") {
+    Some(Number(v, ..)) => app.history.drop_stale_rows(v.to_int())
+    _ => 0
+  }
+  if dropped_steps_text(dropped) is Some(text) {
+    app.edit_error = text
+    show_errors(app)
+  }
   if field(j, "comments_moved") is Some(Array(ids)) && !ids.is_empty() {
     load_comments(app)
   }

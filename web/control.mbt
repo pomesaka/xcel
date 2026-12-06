@@ -300,6 +300,8 @@ fn end_edit(app : App) -> Unit {
   app.point = None
   app.point_drag = false
   app.point_keys = false
+  app.suggest = None
+  app.suggest_hidden = false
   app.edit_when_ready = false
   set_input_text("")
   set_bar_text(if app.input_ready { app.input } else { "" })
@@ -544,6 +546,10 @@ fn on_key(
   if key == "Escape" && !from_bar && cancel_clip(app) {
     return true
   }
+  // 関数の名前の候補を出している間は、↑↓、Tab、Esc を候補に使う
+  if app.editing && !cmd && !shift && suggest_key(app, key) {
+    return true
+  }
   // 式を打っている途中の矢印と F4 は、参照の差し込みと $ の切り替えに使う（差し込めない位置なら caret を動かす）
   if app.editing && !cmd && point_key(app, sv, key, shift) {
     return true
@@ -619,6 +625,7 @@ fn on_input(app : App, from_bar : Bool) -> Unit {
   }
   // 打った文字で、差し込んでいた参照は終わる（続けて矢印を押すと、caret を動かすか新しく差し込む）
   app.point = None
+  app.suggest_hidden = false
   if !app.editing {
     app.editing = true
     app.point_keys = !from_bar
