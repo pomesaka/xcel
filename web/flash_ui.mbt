@@ -67,7 +67,7 @@ priv enum Author {
 
 ///|
 /// 帯の文の頭の、書き手の言い方。CLI は人も打てるが、画面を開いている間に CLI で書くのはほとんど Claude Code なので、
-/// 人が分かる名前の「Claude」と書く（xcel-pm の判断、2026-12-06）。
+/// 「Claude」と書く。「CLI」と書くと、人は CLI が何かを知らず、書いたのが Claude Code だと分からないため。
 fn Author::label(self : Author) -> String {
   match self {
     Cli => "Claude が"
