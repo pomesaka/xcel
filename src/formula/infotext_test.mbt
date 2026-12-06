@@ -172,3 +172,25 @@ test "ISFORMULA と FORMULATEXT" {
     env,
   )
 }
+
+///|
+/// SHEET と SHEETS。テストのブックは Sheet1 と Sheet2 の 2 枚（env_of）。
+/// 根拠: SHEET の文書の例「SHEET("Stuff") は Stuff のシートの番号」、SHEETS の文書の例「SHEETS() はブックのシートの数」。
+test "SHEET と SHEETS" {
+  check_table(
+    [
+      ("SHEET()", n(1.0)),
+      ("SHEET(\"Sheet2\")", n(2.0)),
+      ("SHEET(\"sheet2\")", n(2.0)),
+      ("SHEET(Sheet2!A1)", n(2.0)),
+      ("SHEET(B3:C4)", n(1.0)),
+      ("SHEET(\"badSheetName\")", err(NA)),
+      ("SHEET(Nowhere!A1)", err(Ref)),
+      ("SHEETS()", n(2.0)),
+      ("SHEETS(Sheet2!A1:B2)", n(1.0)),
+      ("SHEETS(1)", err(Ref)),
+      ("SHEETS(Nowhere!A1)", err(Ref)),
+    ],
+    env_of([]),
+  )
+}

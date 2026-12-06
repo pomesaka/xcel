@@ -103,6 +103,7 @@ pub(all) struct Env {
   spill_range : (String, @core.CellRef) -> @core.Range?
   row_visibility : (String, Int32) -> RowVisibility
   cell_formula : (String, @core.CellRef) -> Expr?
+  sheet_names : () -> Array[String]
 }
 
 #derive(Eq, @debug.Debug)

@@ -81,6 +81,7 @@ fn env_of(
       }
       None
     },
+    sheet_names: () => ["Sheet1", "Sheet2"],
   }
 }
 

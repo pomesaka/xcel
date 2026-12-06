@@ -30,6 +30,42 @@ fn dispatch_info(
         None => raise Fail(NA)
       }
     }
+    // 根拠: SHEET の文書「value を省くと式のあるシートの番号。正しい参照でなければ #REF!、正しいシート名でなければ #N/A」
+    // （https://support.microsoft.com/en-us/office/sheet-function-44718b6f-8b87-47a1-a9d6-b701c06cff24）。
+    // FIXME: グラフのシートなどのワークシートでないシートも数えるが、ブックのモデルはワークシートだけを持つ。
+    // 文字でも参照でもない値（数など）は、その文字の名前のシートとして探す（実機で確かめていない）
+    "SHEET" => {
+      check_argc(args, 0, 1)
+      let name = if absent(args, 0) {
+        ctx.env.sheet
+      } else {
+        match eval(args[0], ctx) {
+          Ref(s, _) => s
+          Scalar(Error(e)) => raise Fail(e)
+          v => to_text(need(scalar(v, ctx)))
+        }
+      }
+      let names = (ctx.env.sheet_names)()
+      match names.search_by(n => n.to_lower() == name.to_lower()) {
+        Some(i) => num((i + 1).to_double())
+        None => raise Fail(NA)
+      }
+    }
+    // 根拠: SHEETS の文書「reference を省くとブックのシートの数。正しい値でなければ #REF!」
+    // （https://support.microsoft.com/en-us/office/sheets-function-770515eb-e1e8-45ce-8066-b557e5e4b80b）。
+    // 3D 参照（Sheet1:Sheet3!A1）は読めないので、参照はいつも 1 枚。FIXME: 3D 参照を読むようになったら数える
+    "SHEETS" => {
+      check_argc(args, 0, 1)
+      if absent(args, 0) {
+        num((ctx.env.sheet_names)().length().to_double())
+      } else {
+        match eval(args[0], ctx) {
+          Ref(_, _) => num(1.0)
+          Scalar(Error(e)) => raise Fail(e)
+          _ => raise Fail(Ref)
+        }
+      }
+    }
     "WEEKNUM" => fn_weeknum(args, ctx)
     "ISOWEEKNUM" => {
       check_argc(args, 1, 1)
