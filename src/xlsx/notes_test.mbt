@@ -57,3 +57,16 @@ test "書式を 0 に戻しても、メモだけのセルは消えない" {
   s.set_style(ref_("C3"), 0).unwrap()
   assert_true(s.get(ref_("C3")).unwrap().note is Some(_))
 }
+
+///|
+test "メモのあるブックは、何も変えずに保存すると元と同じで、ほかのセルを書いてもメモだけのセルに <c> を書かない" {
+  let bytes = @testbook.build(placed_parts())
+  assert_eq(@xlsx.Book::open(bytes).save(), bytes)
+  let book = @xlsx.Book::open(bytes)
+  first_sheet(book).set(ref_("A3"), @core.Cell::new(Number(9.0))).unwrap()
+  let files = unzip(book.save())
+  assert_true(
+    !files.get("xl/worksheets/sheet1.xml").unwrap().contains("r=\"C3\""),
+  )
+  assert_eq(files.get("xl/comments1.xml"), unzip(bytes).get("xl/comments1.xml"))
+}

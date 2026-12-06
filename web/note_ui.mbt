@@ -32,16 +32,41 @@ fn draw_note_corners(
   for r, row in sv.cells {
     for c, d in row {
       guard (d.flags & @view.FLAG_NOTE) != 0 else { continue }
-      let (x, y, w, h) = cell_rect(sv, r, c)
-      if w <= 0.0 || h <= 0.0 || x > vw || y > vh || x + w < 0.0 || y + h < 0.0 {
+      guard cell_in_view(sv, r, c, vw, vh) is Some((x, y, w, _)) else {
         continue
       }
       let (cx, cy) = clip_origin(sv, r, c)
       clip_begin(app.ctx, cx, cy, vw - cx, vh - cy)
-      fill_corner(app.ctx, x + w, y, 6.0, color, false)
+      fill_corner(app.ctx, x + w, y, 6.0, color)
       clip_end(app.ctx)
     }
   }
+}
+
+///|
+/// セル (r, c) が格子に見えていれば、その (x, y, w, h)。隠れた行か列、スクロールで見える範囲の外、固定した行か列の
+/// 裏に入ったセルは None。
+fn cell_in_view(
+  sv : SheetView,
+  r : Int32,
+  c : Int32,
+  vw : Double,
+  vh : Double,
+) -> (Double, Double, Double, Double)? {
+  let (x, y, w, h) = cell_rect(sv, r, c)
+  let (cx, cy) = clip_origin(sv, r, c)
+  if w <= 0.0 || h <= 0.0 || x >= vw || y >= vh || x + w <= cx || y + h <= cy {
+    None
+  } else {
+    Some((x, y, w, h))
+  }
+}
+
+///|
+/// シートを開き直すか、行と列が動いて番地がずれたら、札のメモを捨てる（打つ先のメモは load_input が取り直す）。
+fn forget_notes(app : App) -> Unit {
+  app.note_sel = None
+  app.note_hover = None
 }
 
 ///|
@@ -64,7 +89,7 @@ fn hover_note(app : App, sv : SheetView, x : Double, y : Double) -> Unit {
     (None, None) => ()
     (None, Some(_)) => {
       app.note_hover = None
-      render_note(app, sv)
+      schedule(app)
     }
     (Some(a), Some((b, _))) if a == b => ()
     (Some(a), _) => {
@@ -84,32 +109,30 @@ fn hover_note(app : App, sv : SheetView, x : Double, y : Double) -> Unit {
         let j = @json.parse(body) catch { _ => Json::null() }
         guard status == 200 && field(j, "note") is Some(n) else { return }
         app.note_hover = Some((a, Some(n)))
-        render_note(app, cur)
+        schedule(app)
       })
     }
   }
 }
 
 ///|
-/// 札を描き直す。出すメモが無いか、セルが見えなければ隠す。前と同じなら DOM に書かない。
-fn render_note(app : App, sv : SheetView) -> Unit {
+/// 札を描き直す（draw の終わりに呼ぶ）。出すメモが無いか、セルが見えなければ隠す。前と同じなら DOM に書かない。
+fn render_note(app : App, sv : SheetView, vw : Double, vh : Double) -> Unit {
   let key = match note_to_show(app.note_sel, app.note_hover) {
     None => ""
-    Some(n) => {
-      let (x, y, w, h) = cell_rect(sv, n.at.0, n.at.1)
-      if w <= 0.0 || h <= 0.0 {
-        ""
-      } else {
-        (
-          {
-            "note": n.note,
-            "x": Json::number(x),
-            "y": Json::number(y),
-            "w": Json::number(w),
-            "h": Json::number(h),
-          } : Json).stringify()
+    Some(n) =>
+      match cell_in_view(sv, n.at.0, n.at.1, vw, vh) {
+        None => ""
+        Some((x, y, w, h)) =>
+          (
+            {
+              "note": n.note,
+              "x": Json::number(x),
+              "y": Json::number(y),
+              "w": Json::number(w),
+              "h": Json::number(h),
+            } : Json).stringify()
       }
-    }
   }
   if key == app.note_drawn {
     return

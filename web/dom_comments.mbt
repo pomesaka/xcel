@@ -25,19 +25,17 @@ extern "js" fn grid_theme_color(name : String) -> String =
   #|}
 
 ///|
-/// セルの右上の角 (x, y) から左と下へ size の三角。xlsx のメモの印。hollow は白抜き。
+/// セルの右上の角 (x, y) から左と下へ size の三角。xlsx のメモの印。
 extern "js" fn fill_corner(
   ctx : Ctx,
   x : Double,
   y : Double,
   size : Double,
   color : String,
-  hollow : Bool,
 ) -> Unit =
-  #|(ctx, x, y, size, color, hollow) => {
+  #|(ctx, x, y, size, color) => {
   #|  ctx.beginPath(); ctx.moveTo(x - size, y + 0.5); ctx.lineTo(x - 0.5, y + 0.5); ctx.lineTo(x - 0.5, y + size); ctx.closePath();
-  #|  if (hollow) { ctx.fillStyle = "#ffffff"; ctx.fill(); ctx.strokeStyle = color; ctx.lineWidth = 1; ctx.stroke(); }
-  #|  else { ctx.fillStyle = color; ctx.fill(); }
+  #|  ctx.fillStyle = color; ctx.fill();
   #|}
 
 ///|

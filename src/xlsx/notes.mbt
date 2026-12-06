@@ -2,6 +2,8 @@
 /// シートのメモ（xl/comments）とスレッドのコメント（xl/threadedComments、書いた人は xl/persons）を読み、
 /// セルの note に写す。読むだけで、保存はこれを書かない（位置は placed.mbt が部品の中で当て直す）。
 /// 同じセルに両方あれば、スレッドを写す。Excel はスレッドのコメントに、古い Excel 向けの写しのメモも置くため。
+/// 読むだけの写しなので、ref の無い項目と、親の無い返信は飛ばす（ブックを開けなくしない）。位置の当て直しで
+/// 読めない形は、今までどおり placed.mbt が断る。
 
 ///|
 fn[P : PartSource] read_cell_notes(
@@ -18,9 +20,11 @@ fn[P : PartSource] read_cell_notes(
       }
     }
   }
-  for r in rels {
+  let threads = rels.filter(r => rel_kind(r) == "threadedComment")
+  let persons = if threads.is_empty() { Map([]) } else { read_persons(archive) }
+  for r in threads {
     if rel_kind(r) == "threadedComment" {
-      for at, n in read_threads(archive, r.target, read_persons(archive)) {
+      for at, n in read_threads(archive, r.target, persons) {
         notes[at] = n
       }
     }
@@ -50,7 +54,7 @@ fn[P : PartSource] read_memos(
   guard child(root, "commentList") is Some(list) else { return out }
   for c in children(list, "comment") {
     guard c.attr("ref") is Some(r) && @core.Range::parse(r) is Some(at) else {
-      raise fail(name, "a comment without ref")
+      continue
     }
     let author = c
       .attr("authorId")
@@ -77,7 +81,7 @@ fn[P : PartSource] read_threads(
   let replies : Array[(String, @core.NoteEntry)] = []
   for c in children(root, "threadedComment") {
     guard c.attr("ref") is Some(r) && @core.Range::parse(r) is Some(at) else {
-      raise fail(name, "a threaded comment without ref")
+      continue
     }
     let entry : @core.NoteEntry = {
       author: c.attr("personId").bind(p => persons.get(p)).unwrap_or(""),

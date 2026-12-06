@@ -506,14 +506,20 @@ pub fn Sheet::cell_count(self : Sheet) -> Int32 {
 }
 
 ///|
-/// セルを含む最小の範囲。セルが無ければ None。行の情報だけの行は数えない。
+/// セルを含む最小の範囲。セルが無ければ None。行の情報だけの行と、値も式も書式も無くメモだけのセルは数えない
+/// （メモの位置は xlsx の <dimension> に入らず、読むだけのメモで範囲を広げないため）。
 pub fn Sheet::used_range(self : Sheet) -> Range? {
   let mut min_row = MAX_ROWS
   let mut max_row = -1
   let mut min_col = MAX_COLS
   let mut max_col = -1
   self.rows.each(fn(row, data) {
-    match (data.cells.cols.get(0), data.cells.cols.last()) {
+    let kept = data.cells
+      .iter()
+      .filter(p => !(p.1 is { value: Empty, formula: None, style: 0, .. }))
+      .map(p => p.0)
+      .collect()
+    match (kept.get(0), kept.last()) {
       (Some(c0), Some(c1)) => {
         if row < min_row {
           min_row = row

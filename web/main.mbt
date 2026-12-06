@@ -1016,10 +1016,10 @@ fn draw(app : App, sv : SheetView) -> Unit {
   draw_clip_mark(app, sv, vw, vh)
   draw_fill_mark(app, sv, vw, vh)
   draw_filter_buttons(app, sv, vw, vh)
-  // 三角は選択の枠の上に描く（1 セルを選んでいると、枠が角の三角を覆うため）
+  // コメントの丸とメモの三角は選択の枠の上に描く（1 セルを選んでいると、枠が角の印を覆うため）
   draw_comment_corners(app, sv, vw, vh)
   draw_note_corners(app, sv, vw, vh)
-  render_note(app, sv)
+  render_note(app, sv, vw, vh)
   render_band(app)
   report("draw", now() - t0)
 }
@@ -1233,6 +1233,7 @@ fn open_sheet(app : App, i : Int32) -> Unit {
   set_hash_param("s", name)
   let t0 = now()
   app.open_seq += 1
+  forget_notes(app)
   let seq = app.open_seq
   fetch_text("/api/sheet?name=" + encode_component(name), app.token, fn(
     status,
@@ -1596,6 +1597,8 @@ fn on_rows(app : App, j : Json) -> Unit {
     return
   }
   shift_event(app, j)
+  // 番地がずれたので、札のメモを捨てる。打つ先のメモは下の load_input が取り直す
+  forget_notes(app)
   let dropped = app.history.shift_lines(sheet, edit)
   if dropped_steps_text(dropped) is Some(text) {
     app.edit_error = text
