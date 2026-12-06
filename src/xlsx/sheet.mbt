@@ -68,8 +68,10 @@ fn[P : PartSource] read_sheet(
   table_ids? : Array[String],
 ) -> SharedFormulas raise XlsxError {
   // 開くときは部品を展開しながら塊ごとに読む。保存（layout を渡す）は、書き戻しが元の部品の文字を切り出すので
-  // 丸ごと読み、1 つの塊で渡す（BOM は下で最初の塊から外すので、位置は l.src と同じに数える）
-  let chunks = match layout {
+  // 丸ごと展開し、写さずに読む（位置は BOM を外した l.src と同じに数える）。
+  // WHY 丸ごとのときに streaming の読み手へ feed しない: feed は塊を写すので、9.6MB の部品が 2 つ並び、
+  // 保存の footprint の山が約 9MB 高かった（2026-12-06、open-bench の save の段）
+  let (r, chunks) = match layout {
     Some(l) => {
       guard part_bytes(archive, part) is Some(bytes) else {
         raise fail(part, "part not found")
@@ -77,15 +79,14 @@ fn[P : PartSource] read_sheet(
       let (bom, body) = @xml.strip_bom(bytes)
       l.src = { bytes: body, }
       l.bom = bom
-      PartChunks::whole(bytes)
+      (@xml.Reader(body), None)
     }
     None =>
       match archive.chunks(part) {
-        Some(c) => c
+        Some(c) => (@xml.Reader::streaming(), Some(c))
         None => raise fail(part, "part not found")
       }
   }
-  let r = @xml.Reader::streaming()
   let mut first_chunk = true
   let shared : SharedFormulas = { groups: {}, members: {}, }
   // 書式だけのセル（値も式も無いセル）を、書式の番号ごとに 1 つの Cell で共有する。
@@ -102,6 +103,9 @@ fn[P : PartSource] read_sheet(
       Ev(ev) => ev
       End => break
       NeedMore => {
+        guard chunks is Some(chunks) else {
+          abort("a reader over the whole part does not need more")
+        }
         let (chunk, last) = (chunks.next)()
         let chunk = if first_chunk { @xml.strip_bom(chunk).1 } else { chunk }
         first_chunk = false

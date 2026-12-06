@@ -100,6 +100,10 @@ async fn main {
     )
     return
   }
+  if stop == "save" {
+    save_once(bytes)
+    return
+  }
   let t_open : Array[Double] = []
   let t_new : Array[Double] = []
   let t_missing : Array[Double] = []
@@ -143,6 +147,61 @@ async fn main {
   hold(
     "{\"n\": \{n}, \"open_ms\": \{median(t_open)}, \"calc_new_ms\": \{median(t_new)}, \"recalc_missing_ms\": \{median(t_missing)}, \"kept\": \{last is Some(_)}, \"books\": \{all.length()}}",
   )
+}
+
+///|
+/// サーバーが開いた後と同じ形（Book::open、Calc::new、recalc_missing）にし、セルの数がいちばん多いシートの、
+/// 式の無い数のセルを 1 つ書き換えて保存する。保存したバイト列を持ったまま待つ。peak から開いた後の footprint
+/// （new の段）を引いた分が、保存で増える分。
+async fn save_once(bytes : Bytes) -> Unit {
+  let book = @xlsx.Book::open(bytes) catch {
+    e => {
+      println("読めない: \{e}")
+      @env.exit(1)
+    }
+  }
+  let calc = @calc.Calc::new(book.workbook, today=46357)
+  let missing = calc.recalc_missing()
+  let sheets = book.workbook.sheets()
+  guard !sheets.is_empty() else {
+    println("シートが無い")
+    @env.exit(1)
+  }
+  let mut sheet = sheets[0]
+  for s in sheets {
+    if s.cell_count() > sheet.cell_count() {
+      sheet = s
+    }
+  }
+  let target = sheet
+    .cells()
+    .find_first(x => x.1.formula is None && x.1.value is Number(_))
+  guard target is Some((at, cell)) && cell.value is Number(v) else {
+    println("書き換える数のセルが無い")
+    @env.exit(1)
+  }
+  let report = match
+    calc.set_cell(
+      sheet.name(),
+      at,
+      @core.Cell::new(Number(v + 1.0), style=cell.style),
+    ) {
+    Ok(r) => r
+    Err(_) => {
+      println("書けない")
+      @env.exit(1)
+    }
+  }
+  let stale = !missing.stale.is_empty() || !report.stale.is_empty()
+  let t0 = @bench.monotonic_clock_start()
+  let out = book.save(full_calc_on_load=stale) catch {
+    e => {
+      println("保存できない: \{e}")
+      @env.exit(1)
+    }
+  }
+  let ms = @bench.monotonic_clock_end(t0) / 1000.0
+  hold("{\"save_ms\": \{ms}, \"out_bytes\": \{out.length()}}")
 }
 
 ///|

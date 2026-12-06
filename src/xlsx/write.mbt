@@ -604,19 +604,30 @@ fn edited_utf8(
   edits : Array[(Int32, Int32, String)],
   bom : Bool,
 ) -> Bytes {
-  let buf = @buffer.Buffer(capacity=src.length() + 16)
+  // WHY 大きさを先に数えて配列を 1 つだけ取る: Buffer に書いて to_bytes すると、伸ばす途中の配列と写しが
+  // 部品の大きさだけ並ぶ。実際のブック（9.6MB の部品）で保存の footprint の山が約 9MB 高かった（2026-12-06）
+  let texts = edits.map(e => @utf8.encode(e.2))
+  let mut size = src.length() + (if bom { 3 } else { 0 })
+  for i, e in edits {
+    size += texts[i].length() - (e.1 - e.0)
+  }
+  let out = FixedArray::make(size, b'\x00')
+  let mut at = 0
   if bom {
-    buf.write_bytesview(b"\xEF\xBB\xBF")
+    out.blit_from_bytesview(0, b"\xEF\xBB\xBF")
+    at = 3
   }
   let mut pos = 0
-  for e in edits {
-    let (start, end, text) = e
-    buf.write_bytesview(src.bytes[pos:start])
-    buf.write_string_utf8(text)
+  for i, e in edits {
+    let (start, end, _) = e
+    out.blit_from_bytesview(at, src.bytes[pos:start])
+    at += start - pos
+    out.blit_from_bytesview(at, texts[i])
+    at += texts[i].length()
     pos = end
   }
-  buf.write_bytesview(src.bytes[pos:])
-  buf.to_bytes()
+  out.blit_from_bytesview(at, src.bytes[pos:])
+  out.unsafe_reinterpret_as_bytes()
 }
 
 ///|
