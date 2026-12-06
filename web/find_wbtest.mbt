@@ -100,6 +100,7 @@ test "replace_all_writes: 数式バーの文字を書き換え、打ったとき
         entry: Formula("B1+1"),
         expect: Some(Formula("a1+1")),
         style: None,
+        kind: None,
       },
     ]),
   )

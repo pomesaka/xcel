@@ -379,7 +379,13 @@ fn fill_writes(
         Ok(e) => e
         Err(why) => return Err(why)
       }
-      out.push({ at, entry, expect: None, style: Some(Set(line[i].style)), })
+      out.push({
+        at,
+        entry,
+        expect: None,
+        style: Some(Set(line[i].style)),
+        kind: None,
+      })
     }
   }
   // 上から、左から順にする（書き込みの返事と元に戻すが読みやすいように）

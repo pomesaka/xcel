@@ -100,6 +100,8 @@ pub fn is_formula_text(String) -> Bool
 
 pub fn keyed_set_json(sheet~ : String, key~ : String, value~ : String, column~ : String, entry~ : Entry, num_fmt~ : @core.NumFmtSpec?, header~ : HeaderRows?) -> @json.Json
 
+pub fn kind_write_of_cell(@core.Cell?) -> FormulaKindWrite?
+
 pub fn line_edit_json(@core.LineEdit) -> @json.Json
 
 pub fn line_edit_path(@core.LineEdit) -> String
@@ -274,6 +276,7 @@ pub(all) struct CellWrite {
   entry : Entry
   expect : Entry?
   style : StyleWrite?
+  kind : FormulaKindWrite?
 }
 
 #derive(Eq, @debug.Debug)
@@ -384,6 +387,13 @@ pub(all) enum FormatBody {
   Restore(sheet~ : String, items~ : Array[StyleRestore], client~ : String, base~ : Int32?)
 }
 pub fn FormatBody::to_json(Self) -> @json.Json
+
+#derive(Eq, @debug.Debug)
+pub(all) enum FormulaKindWrite {
+  Normal
+  Spill
+}
+pub fn FormulaKindWrite::to_json(Self) -> @json.Json
 
 #derive(Eq, @debug.Debug)
 pub(all) struct FormulaRef {
@@ -671,6 +681,7 @@ pub(all) struct Written {
   after : Entry
   style_before : Int32?
   style_after : Int32?
+  before_kind : FormulaKindWrite?
 }
 pub fn Written::to_json(Self) -> @json.Json
 

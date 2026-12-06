@@ -375,6 +375,7 @@ fn clear_range(app : App, sv : SheetView) -> Unit {
         entry: Value(Empty),
         expect: None,
         style: None,
+        kind: None,
       })
     }
   }
@@ -410,6 +411,7 @@ fn write_entry(
         entry: input.entry,
         expect: None,
         style: input.num_fmt.map(n => @view.StyleWrite::Typed(n)),
+        kind: None,
       },
     ],
     client: app.client,

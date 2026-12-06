@@ -123,6 +123,7 @@ fn replace_all_writes(
       entry: input.entry,
       expect: Some(@view.parse_entry(h.input, date_system~)),
       style: input.num_fmt.map(n => @view.StyleWrite::Typed(n)),
+      kind: None,
     })
   }
   Ok(out)
