@@ -817,6 +817,10 @@ fn on_key(
       toggle_filter(app)
       true
     }
+    SelectAll => {
+      select_all(app)
+      true
+    }
     Pass => false
   }
 }
@@ -1116,6 +1120,17 @@ fn on_pointer(app : App, x : Double, y : Double, kind : PointerKind) -> Unit {
       return
     }
     _ => ()
+  }
+  // 左上の角（行と列の見出しが交わる所）を押すと、シートの全部を選ぶ（Excel と同じ）
+  if kind is (Press | ShiftPress) && x < gutter_w && y < gutter_h {
+    if app.editing {
+      commit(app, 0, 0)
+      if app.editing {
+        return
+      }
+    }
+    select_sheet(app, sv)
+    return
   }
   // 行か列の見出しを押すと丸ごと選び、Shift を押しながらかドラッグで広げる（Excel と同じ）
   if kind is (Press | ShiftPress) && header_at(sv, x, y) is Some((axis, i)) {
