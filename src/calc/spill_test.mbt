@@ -581,3 +581,39 @@ test "形を変える関数と TEXTSPLIT の結果をこぼし、空のセルは
     check_values(book, c.3, c.1)
   }
 }
+
+///|
+test "結果の大きさの範囲にファイルの表のセルがあれば #SPILL! にし、表の見出しのセルを書き換えない" {
+  // (式を置く番地, 式, 範囲, 持ち主の値)。表は C3:D5（見出しは C3:D3）
+  let cases : Array[(String, String, String, @core.Value)] = [
+    // 表の外から表の見出しへこぼれる
+    ("C1", "SEQUENCE(3)", "C1", Error(Spill)),
+    // 表の中の持ち主（Microsoft の "Spilled array formulas aren't supported in Excel tables."）
+    ("C4", "SEQUENCE(2)", "C4", Error(Spill)),
+    // 表のすぐ上で止まる範囲は塞がない
+    ("C1", "SEQUENCE(2)", "C1:C2", n(1.0)),
+    // 結果が 1 つのセルなら、表の中でもこぼさないので #SPILL! にしない
+    ("C4", "1+1", "C4", n(2.0)),
+  ]
+  for c in cases {
+    let book = book_of([("C3", V(Text("a"))), ("D3", V(Text("b")))])
+    book
+    .add_table("Sheet1", {
+      name: "T1",
+      range: @core.Range::parse("C3:D5").unwrap(),
+      header_rows: 1,
+      totals_rows: 0,
+      columns: [
+        { name: "a", calculated: None, totals_formula: None, },
+        { name: "b", calculated: None, totals_formula: None, },
+      ],
+    })
+    .unwrap()
+    let calc = @calc.Calc::new(book, today=0)
+    set_spill(calc, c.0, c.1) |> ignore
+    let label = "\{c.0} \{c.1}"
+    assert_eq(spill_range(book, c.0), c.2, msg=label)
+    assert_eq(value(book, c.0), c.3, msg=label)
+    assert_eq(value(book, "C3"), Text("a"), msg=label)
+  }
+}

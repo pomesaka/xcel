@@ -298,7 +298,16 @@ fn start_edit(app : App, keep : Bool) -> Unit {
     set_input_text(if keep { app.input } else { "" })
   }
   caret_to_end()
+  show_cursor(app)
   schedule(app)
+}
+
+///|
+/// 打つ先のセルが見えるようスクロールする（Excel と同じく、セルで打ち始めると打つ先まで戻る）。選んだ後に格子をスクロールして
+/// 打つ先が画面の外にあると、打った文字が見えないため。
+fn show_cursor(app : App) -> Unit {
+  guard app.sheet is Some(sv) else { return }
+  show_cell(app, sv, app.sel.cursor.0, app.sel.cursor.1)
 }
 
 ///|
@@ -961,6 +970,10 @@ fn on_input(app : App, from_bar : Bool) -> Unit {
     app.edit_in_bar = from_bar
     if from_bar && !app.input_ready {
       app.edit_when_ready = true
+    }
+    // 数式バーに打つときは格子を動かさない（Excel と同じ）
+    if !from_bar {
+      show_cursor(app)
     }
   }
   // 式の参照の色と枠（refs_ui.mbt）を、打った文字に合わせて描き直す

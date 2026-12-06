@@ -248,3 +248,77 @@ test "fit_text: 文字の値だけを測り、折り返すかを書式か改行�
     assert_eq(fit_text(c.1, c.2, c.3, c.4, c.5), c.6, msg=c.0)
   }
 }
+
+///|
+test "fit_plan: 形の外と隠した列を除いて昇順に並べ、塊の数を上限までにして測る行を決める" {
+  let cols = (n : Int32, hidden : Array[Int32]) => {
+    Axis::new(Array::makei(n, c => if hidden.contains(c) { 0.0 } else { 64.0 }))
+  }
+  // (説明, 列, 列の軸, 形の行の数, 期待（測る列, 測る行の数, 塊の数, 最初の塊）)
+  let cases : Array[
+    (
+      String,
+      Array[Int32],
+      Axis,
+      Int32,
+      (Array[Int32], Int32, Int32, (Int32, Int32))?,
+    ),
+  ] = [
+    (
+      "隠した列を除く",
+      [1, 2, 3],
+      cols(10, [2]),
+      100,
+      Some(([1, 3], 100, 2, (0, 0))),
+    ),
+    (
+      "形の外と隠した列だけなら無い",
+      [2, 12],
+      cols(10, [2]),
+      100,
+      None,
+    ),
+    (
+      "順と重なりを直し、塊の列ごとに塊を並べる",
+      [40, 3, 40],
+      cols(64, []),
+      100,
+      Some(([3, 40], 100, 4, (0, 0))),
+    ),
+    (
+      "塊の列が 2 つなら、1 つあたり 128 個（8,192 行）まで",
+      [0, 32],
+      cols(64, []),
+      1048576,
+      Some(([0, 32], 8192, 256, (0, 0))),
+    ),
+    (
+      "塊の列が上限より多くても、塊 1 つの 64 行は測る",
+      Array::makei(512, k => k * 32),
+      cols(16384, []),
+      1048576,
+      Some((Array::makei(512, k => k * 32), 64, 512, (0, 0))),
+    ),
+  ]
+  for c in cases {
+    let got = fit_plan(c.1, c.2, c.3, 64, 32).map(p => {
+      (p.cols, p.rows, p.chunks.length(), p.chunks[0])
+    })
+    assert_eq(got, c.4, msg=c.0)
+  }
+  // 塊の列ごとに、上から塊の行を並べる
+  assert_eq(
+    fit_plan([40, 3], cols(64, []), 100, 64, 32).map(p => p.chunks),
+    Some([(0, 0), (1, 0), (0, 1), (1, 1)]),
+  )
+}
+
+///|
+test "fit_spans: 文字の無い列を除き、列ごとに 1 つの範囲にする" {
+  let spans = fit_spans([(1, 50.0), (2, 0.0), (4, 10.0)])
+  assert_eq(spans.map(s => (s.at, s.count, s.size, s.expect, s.fit)), [
+    (1, 1, fit_col_width(50.0), None, false),
+    (4, 1, fit_col_width(10.0), None, false),
+  ])
+  assert_eq(fit_spans([(0, 0.0)]), [])
+}

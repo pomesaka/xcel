@@ -1,6 +1,6 @@
 ///|
 /// Excel の表（ListObject、xlsx の xl/tables/tableN.xml）。シートが持ち、オートフィルターと同じく行と列の編集で範囲がずれる。
-/// 式は、表の名前と列の名前で範囲を指す（構造化参照 `T1[列]`）。
+/// 式は、表の名前と列の名前で範囲を指す（構造化参照 `Sales[列]`。表の名前は、セルの番地に読める綴り（T1 など）にできない）。
 ///
 /// 根拠: [MS-OI29500] 18.5.1.2 table と 18.5.1.3 tableColumn
 /// （https://learn.microsoft.com/en-us/openspecs/office_standards/ms-oi29500/bd61087c-09d4-4789-acf1-b7ee8234a373 、
