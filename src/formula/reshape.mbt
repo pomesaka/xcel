@@ -7,7 +7,7 @@
 
 ///|
 /// 埋める値の引数。省けば #N/A。エラー値もそのまま埋める。
-fn pad_arg(args : Array[Expr], i : Int32, ctx : Ctx) -> @core.Value {
+fn pad_arg(args : Array[Expr], i : Int32, ctx : Ctx) -> @core.Value raise Fail {
   if absent(args, i) {
     Error(NA)
   } else {

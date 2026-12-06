@@ -188,20 +188,38 @@ fn sort_lines(
 
 ///|
 /// SORT(array, [sort_index], [sort_order], [by_col])。sort_index 列目（by_col なら行目）で並べ替える。
+/// sort_index と sort_order は配列を受け、sort_index の順に複数の鍵で並べる（持ち上げない）。
 /// 根拠: SORT の文書（https://support.microsoft.com/en-us/office/sort-function-22f63bd0-ccc8-492f-953d-c20e8e44b86c）。
-/// FIXME: sort_index と sort_order に配列を渡して複数の鍵で並べる形は、まだ受けない（#VALUE!）。
+/// FIXME: sort_order が 1 つの値なら全部の鍵に当て、数が sort_index と合わなければ #VALUE! にした。
+/// 文書に無く、実機で確かめていない
 fn fn_sort(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
   check_argc(args, 1, 4)
   let g = array_arg(args, 0, ctx)
   let by_col = !absent(args, 3) && bool_arg(args, 3, ctx)
   let lines = if by_col { transpose(g) } else { g }
-  let k = opt_num(args, 1, 1.0, ctx).floor()
-  if k < 1.0 || k > lines[0].length().to_double() {
+  let numbers = (i : Int32) => {
+    if absent(args, i) {
+      [1.0]
+    } else {
+      array_arg(args, i, ctx).flatten().map(x => to_number(need(x), ctx))
+    }
+  }
+  let indexes = numbers(1)
+  let orders = numbers(2)
+  if orders.length() != 1 && orders.length() != indexes.length() {
     raise Fail(Value)
   }
-  let desc = sort_desc_arg(opt_num(args, 2, 1.0, ctx))
-  let k = k.to_int() - 1
-  let out = sort_lines(lines, [(lines.map(l => l[k]), desc)])
+  let keys = []
+  for n, x in indexes {
+    let k = x.floor()
+    if k < 1.0 || k > lines[0].length().to_double() {
+      raise Fail(Value)
+    }
+    let desc = sort_desc_arg(orders[if orders.length() == 1 { 0 } else { n }])
+    let k = k.to_int() - 1
+    keys.push((lines.map(l => l[k]), desc))
+  }
+  let out = sort_lines(lines, keys)
   array_result(if by_col { transpose(out) } else { out })
 }
 

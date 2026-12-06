@@ -39,7 +39,7 @@ fn regex_icase(args : Array[Expr], i : Int32, ctx : Ctx) -> Bool raise Fail {
 /// REGEXTEST(text, pattern, [case_sensitivity])。text のどこかが pattern に合えば TRUE。
 /// 根拠: REGEXTEST の文書（https://support.microsoft.com/en-us/office/regextest-function-7d38200b-5e5c-4196-b4e6-9bff73afbd31）。
 /// 方言は PCRE2（regex.mbt）。読めない pattern は #VALUE!（FIXME: 文書に無く、実機で確かめていない）。
-/// FIXME: text に配列や範囲を渡すと、ほかの文字の関数と同じく暗黙の交差で 1 つの値にしている。Excel は要素ごとにこぼす
+/// text に配列や範囲を渡すと、配列の評価では要素ごとに計算する（持ち上げ、call_lifted）。
 fn fn_regextest(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
   check_argc(args, 2, 3)
   let text = text_arg(args, 0, ctx)

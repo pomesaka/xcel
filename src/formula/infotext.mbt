@@ -239,7 +239,10 @@ fn dispatch_info(
         // FIXME: 複数のセルの参照を 64 にしている。文書に無く、実機で確かめていない
         Ref(_, r) if r.start != r.end => 64
         _ => {
-          let x : @core.Value = scalar(v, ctx) catch { Fail(e) => Error(e) }
+          let x : @core.Value = scalar(v, ctx) catch {
+            Fail(e) => Error(e)
+            Lift(_, _) => Error(Value)
+          }
           match x {
             Number(_) | Empty => 1
             Text(_) => 2
