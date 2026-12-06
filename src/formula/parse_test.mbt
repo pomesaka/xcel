@@ -64,6 +64,8 @@ test "値と参照の字句を読む" {
     ("a1:.b2", tr(2, Area(None, Cells(a(0, 0), a(1, 1))))),
     ("A:.A", tr(2, Area(None, Cols(l(0), l(0))))),
     ("1.:.3", tr(3, Area(None, Rows(l(0), l(2))))),
+    // ファイルの綴りも同じ式
+    ("_xlfn.TRIMRANGE(A1:E10,3,3)", tr(3, Area(None, Cells(a(0, 0), a(9, 4))))),
     // `.` を含む名前と関数は前と同じに読む
     ("Tax.Rate", Name("Tax.Rate")),
     (

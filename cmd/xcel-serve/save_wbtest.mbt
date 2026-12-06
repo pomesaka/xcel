@@ -240,6 +240,11 @@ test "set: 打った式はファイルの綴りで持って保存し、見せる
     ),
     ("G1", "LET(x,A1,x+1)", "_xlfn.LET(_xlpm.x,A1,_xlpm.x+1)", "LET(x,A1,x+1)"),
     ("H1", "SUM( A1 , 2 )", "SUM(A1,2)", "SUM(A1,2)"),
+    // 端を切る参照は TRIMRANGE の呼び出しに直して持つ
+    (
+      "I1", "SUM(A1:.A3)", "SUM(_xlfn.TRIMRANGE(A1:A3,2,2))", "SUM(TRIMRANGE(A1:A3,2,2))",
+    ),
+    ("J1", "TRIMRANGE(A1:A3)", "_xlfn.TRIMRANGE(A1:A3)", "TRIMRANGE(A1:A3)"),
   ]
   for c in cases {
     let body : Json = {
