@@ -131,6 +131,8 @@ fn render_note(app : App, sv : SheetView, vw : Double, vh : Double) -> Unit {
               "y": Json::number(y),
               "w": Json::number(w),
               "h": Json::number(h),
+              // 札の上の端は列の見出しの下で止める（半分隠れたセルの札が見出しに重ならない）
+              "top": Json::number(gutter_h),
             } : Json).stringify()
       }
   }

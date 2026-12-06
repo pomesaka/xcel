@@ -56,7 +56,7 @@ extern "js" fn fill_dot(
 
 ///|
 /// xlsx のメモの札。s は render_note の JSON（note、格子の左上からのセルの x、y、w、h）で、空なら隠す。
-/// セルの右に置き、画面の右に収まらなければ左に置く。
+/// セルの右に置き、画面の右に収まらなければ左に置く。上の端は列の見出しの下（top）より上へ出さない。
 extern "js" fn show_note_card(s : String) -> Unit =
   #|(s) => {
   #|  const card = document.getElementById("note-card");
@@ -80,7 +80,7 @@ extern "js" fn show_note_card(s : String) -> Unit =
   #|  const r = card.getBoundingClientRect(), gap = 4;
   #|  let left = sc.left + v.x + v.w + gap;
   #|  if (left + r.width > window.innerWidth - gap) left = Math.max(gap, sc.left + v.x - r.width - gap);
-  #|  const top = Math.min(Math.max(gap, sc.top + v.y), window.innerHeight - r.height - gap);
+  #|  const top = Math.min(Math.max(sc.top + v.top, sc.top + v.y), window.innerHeight - r.height - gap);
   #|  card.style.left = left + "px"; card.style.top = top + "px";
   #|}
 
