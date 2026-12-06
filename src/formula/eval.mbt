@@ -328,7 +328,7 @@ fn eval_node(e : Expr, ctx : Ctx) -> Val {
     }
     External(book, target) =>
       match (ctx.env.external)(book) {
-        Some(b) => external_value(b, target, ctx, 0)
+        Some(b) => external_value(b, target, ctx)
         None => Scalar(Error(Ref))
       }
     SheetName(s, n) =>
@@ -838,70 +838,46 @@ fn power(x : Double, y : Double) -> Double raise Fail {
 }
 
 ///|
-/// 外部の参照の値。控えの値を読み、範囲は配列にする（外部のブックのセルは参照にしない）。名前は、外部のブックの名前の
-/// 式がそのブックのセルか範囲なら、それを読む。無い名前は #NAME?、ほかの名前の式（数、関数）は評価せず #REF!。
-/// 範囲は、控えのセルのある所までに切る（列全体の `A:A` を 1,048,576 行の配列にしない）。
+/// 外部の参照の値。控えの値を読み、セルも範囲も配列にする（外部のブックのセルは Ref にできないので、集計の関数が
+/// 参照の中の値として読む配列で渡す。Scalar にすると SUM が控えの文字を直に書いた引数として #VALUE! にする）。
+/// 名前は、外部のブックの名前の式がそのブックのセルか範囲なら、それを読む。無い名前は #NAME?、ほかの名前の式
+/// （数、関数）は評価せず #REF!。列全体と行全体の範囲は、控えのセルのある所までに切る。
+/// FIXME: 切るので、`ROWS([1]Data!A:A)` は 1,048,576 でなく控えのある行の数になる
 /// FIXME: 外部のブックの名前の式が、セルと範囲のほかのとき（定数、式）の値を、Excel がどう出すかは確かめていない
 fn external_value(
   book : @core.ExternalBook,
   target : ExternalTarget,
   ctx : Ctx,
-  depth : Int32,
 ) -> Val {
-  match target {
+  let area = match target {
     BookCell(s, a) =>
-      match shift_addr(a, ctx.drow, ctx.dcol) {
-        Some(a) =>
-          match book.value(s, a.to_cell_ref()) {
-            Some(v) => Scalar(v)
-            None => Scalar(Error(Ref))
-          }
-        None => Scalar(Error(Ref))
-      }
-    BookArea(s, area) => {
-      guard shift_area(area, ctx.drow, ctx.dcol) is Some(area) &&
-        book.sheet_index(s) is Some(i) else {
-        return Scalar(Error(Ref))
-      }
-      let (top, bottom) = area_bounds(area)
-      let mut last_row = top.row
-      let mut last_col = top.col
-      guard book.cells.get(i) is Some(cached) else { return Scalar(Error(Ref)) }
-      for at, _ in cached.values {
-        last_row = @cmp.maximum(last_row, at.row)
-        last_col = @cmp.maximum(last_col, at.col)
-      }
-      let end_row = @cmp.minimum(bottom.row, last_row)
-      let end_col = @cmp.minimum(bottom.col, last_col)
-      let rows = []
-      for r = top.row; r <= end_row; r = r + 1 {
-        let row = []
-        for c = top.col; c <= end_col; c = c + 1 {
-          row.push(book.value(s, { row: r, col: c, }).unwrap_or(Empty))
-        }
-        rows.push(row)
-      }
-      if rows.length() == 1 && rows[0].length() == 1 {
-        Scalar(rows[0][0])
-      } else {
-        Arr(rows)
-      }
-    }
+      shift_addr(a, ctx.drow, ctx.dcol).map(a => (s, Cells(a, a)))
+    BookArea(s, area) => shift_area(area, ctx.drow, ctx.dcol).map(x => (s, x))
     BookName(s, n) => {
       // 外部のブックに無い名前と、式の無い名前は #NAME?。根拠: Excel が保存した値。公開のテストのブック（formulas の
       // test/test_files/test.xlsx）で、refersTo の無い外部の名前 `[2]!A` は #NAME? だった（2026-12-06 に確かめた）
       guard book.name_text(s, n) is Some(text) && text != "" else {
         return Scalar(Error(Name))
       }
-      guard depth < 8 else { return Scalar(Error(Ref)) }
-      let e = parse(text) catch { _ => return Scalar(Error(Ref)) }
-      let inner = match e {
-        Cell(Some(sh), a) => BookCell(sh, a)
-        Area(Some(sh), a) => BookArea(sh, a)
-        _ => return Scalar(Error(Ref))
-      }
       // 名前の式の番地は、写した式でもずらさない
-      external_value(book, inner, { ..ctx, drow: 0, dcol: 0, }, depth + 1)
+      let e = parse(text) catch { _ => return Scalar(Error(Ref)) }
+      match e {
+        Cell(Some(sh), a) => Some((sh, Cells(a, a)))
+        Area(Some(sh), a) => Some((sh, a))
+        _ => None
+      }
     }
+  }
+  guard area is Some((sheet, area)) else { return Scalar(Error(Ref)) }
+  let (top, bottom) = area_bounds(area)
+  let values = book.values(
+    sheet,
+    { start: top, end: bottom, },
+    clip_rows=area is Cols(_, _),
+    clip_cols=area is Rows(_, _),
+  )
+  match values {
+    Some(rows) => Arr(rows)
+    None => Scalar(Error(Ref))
   }
 }

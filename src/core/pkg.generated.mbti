@@ -444,6 +444,7 @@ pub(all) struct ExternalBook {
 pub fn ExternalBook::name_text(Self, String?, String) -> String?
 pub fn ExternalBook::sheet_index(Self, String) -> Int32?
 pub fn ExternalBook::value(Self, String, CellRef) -> Value?
+pub fn ExternalBook::values(Self, String, Range, clip_rows? : Bool, clip_cols? : Bool) -> Array[Array[Value]]?
 
 #derive(Eq, @debug.Debug)
 pub(all) struct ExternalCells {

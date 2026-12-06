@@ -53,27 +53,24 @@ test "externalLink の外部のブックのシート名、名前、控えの値�
   let book = wb.external(1).unwrap()
   assert_eq(book.sheets, ["Data", "Gone"])
   let at = (a1 : String) => @core.CellRef::parse(a1).unwrap()
+  // 控えの値の t ごとの読み方（控えに無いセルとシートの扱いは core の ExternalBook::value のテスト）
   // (シート, 番地, 値)
   let cases : Array[(String, String, @core.Value?)] = [
     ("Data", "A1", Some(Text("x"))),
-    ("data", "B2", Some(Number(1.5))),
+    ("Data", "B2", Some(Number(1.5))),
     ("Data", "C2", Some(Bool(true))),
     ("Data", "D2", Some(Error(NA))),
-    // 控えに無いセルは空
-    ("Data", "Z9", Some(Empty)),
-    // 読めなかったシートは、控えのあるセルは控えの値、無いセルは #REF!
     ("Gone", "A1", Some(Number(9.0))),
-    ("Gone", "B1", Some(Error(Ref))),
-    // 無いシート
-    ("Nope", "A1", None),
   ]
   for c in cases {
     assert_eq(book.value(c.0, at(c.1)), c.2, msg="\{c.0}!\{c.1}")
   }
-  assert_eq(book.name_text(None, "rate"), Some("'Data'!$B$2"))
-  assert_eq(book.name_text(Some("Data"), "Here"), Some("'Data'!$A$1"))
-  assert_eq(book.name_text(None, "Here"), None)
-  assert_eq(book.name_text(None, "Empty"), Some(""))
+  assert_eq(book.cells.map(c => c.refresh_error), [false, true])
+  assert_eq(book.names, [
+    { name: "Rate", sheet: None, refers_to: "'Data'!$B$2", },
+    { name: "Here", sheet: Some(0), refers_to: "'Data'!$A$1", },
+    { name: "Empty", sheet: None, refers_to: "", },
+  ])
   // DDE の参照は外部のブックでないが、2 番を占める
   assert_eq(wb.external(2), None)
   assert_eq(wb.external(3), None)
@@ -90,4 +87,14 @@ test "externalLink の外部のブックのシート名、名前、控えの値�
       msg=p,
     )
   }
+}
+
+///|
+test "sheetName に val の無い externalLink は、その外部のブックを読まず、警告に出す" {
+  let link = "<externalBook><sheetNames><sheetName/></sheetNames></externalBook>"
+  let book = @xlsx.Book::open(@testbook.build(external_parts(link)))
+  assert_eq(book.workbook.external(1), None)
+  assert_true(
+    book.warnings().iter().any(w => w.contains("sheetName without a val")),
+  )
 }

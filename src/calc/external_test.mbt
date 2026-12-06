@@ -18,6 +18,7 @@ fn external_book(cells : Array[(String, Spec)]) -> @core.Workbook {
             (at("A2"), Number(2.0)),
             (at("A3"), Number(4.0)),
             (at("B2"), Number(0.5)),
+            (at("C1"), Text("abc")),
           ]),
           refresh_error: false,
         },
@@ -40,6 +41,17 @@ test "外部の参照は、外部のブックの控えの値を読む" {
     ("[1]!Rate", n(0.5)),
     ("SUM([1]Data!Col)", n(7.0)),
     ("ROWS([1]Data!A1:A3)", n(3.0)),
+    // 列全体でない範囲は、控えの端の先も切らない
+    ("ROWS([1]Data!A1:A10)", n(10.0)),
+    ("COLUMNS([1]Data!A1:D1)", n(4.0)),
+    ("COUNTA([1]Data!A1:A10)", n(3.0)),
+    // 1 つのセルも参照の中の値として読む（文字は SUM が飛ばし、空は COUNTA が数えない）
+    ("SUM([1]Data!C1,1)", n(1.0)),
+    ("COUNTA([1]Data!Z9)", n(0.0)),
+    ("[1]Data!C1&\"x\"", @core.Value::Text("abcx")),
+    // 範囲を取る関数は、閉じたブックの参照で #VALUE!（Microsoft の文書「SUMIF, COUNTIF, COUNTBLANK functions
+    // return #VALUE! error」）。xcel は外部の範囲を配列で渡すので、配列を断る関数は同じに #VALUE! になる
+    ("COUNTBLANK([1]Data!A1:A10)", @core.Value::Error(Value)),
     // 式の無い名前と無い名前は #NAME?
     ("[1]!Blank", @core.Value::Error(Name)),
     ("[1]!Nope", @core.Value::Error(Name)),
@@ -66,7 +78,7 @@ test "外部のブックの関数（アドイン）を呼ぶ式は計算せず�
 }
 
 ///|
-test "外部の参照は、行の挿入で動かず、式を写すとき（共有の式）の相対の番地はずれる" {
+test "外部の参照は、行の挿入で動かない" {
   let book = external_book([("B2", F("[1]Data!A1+[1]Data!$A$1", Empty))])
   let calc = @calc.Calc::new(book, today=0)
   calc.recalc_all() |> ignore
@@ -76,9 +88,5 @@ test "外部の参照は、行の挿入で動かず、式を写すとき（共�
   assert_eq(
     f.bind(c => c.formula).map(x => x.text),
     Some("[1]Data!A1+[1]Data!$A$1"),
-  )
-  assert_eq(
-    @formula.parse("[1]Data!A1+[1]Data!$A$1").shift(1, 0).to_formula(),
-    "[1]Data!A2+[1]Data!$A$1",
   )
 }

@@ -47,31 +47,78 @@ pub fn ExternalBook::sheet_index(self : ExternalBook, sheet : String) -> Int32? 
 /// 控えの値。シートが無ければ None。控えに無いセルは Empty（Excel は空のセルを控えない）だが、外部のブックを読めなかった
 /// シート（refresh_error）では #REF!。控えのあるセルは、読めなかったシートでも控えの値。
 /// 根拠: Excel が保存した値。公開のテストのブック（formulas の test/test_files/test.xlsx）で、refreshError の
-/// シートの控えのあるセル `[1]Sheet1!$A$1` は控えの値、控えの無いシートの `[2]MISSING!A1` は #REF! だった
-/// （2026-12-06 に確かめた）。
+/// シートの控えのあるセル `[1]Sheet1!$A$1` は控えの値、sheetNames にあり refreshError で控えのセルが 1 つも無い
+/// シート MISSING の `[2]MISSING!A1` は #REF! だった（2026-12-06 に確かめた）。
 /// FIXME: 控えに無いセルが、外部のブックで空のセルか、Excel が控えなかった値のあるセルかは区別できない
 pub fn ExternalBook::value(
   self : ExternalBook,
   sheet : String,
   at : CellRef,
 ) -> Value? {
-  self
-  .sheet_index(sheet)
-  .map(i => {
-    match self.cells.get(i) {
-      Some(c) =>
-        match c.values.get(at) {
-          Some(v) => v
-          None => if c.refresh_error { Error(Ref) } else { Empty }
-        }
-      None => Empty
+  self.sheet_index(sheet).map(i => self.cached_value(i, at))
+}
+
+///|
+/// 範囲の控えの値を行の並びで。シートが無ければ None。clip_rows が真なら下の端を、clip_cols が真なら右の端を、
+/// 控えのあるセルの所までに切る（列全体と行全体を 1,048,576 行や 16,384 列の配列にしない）。切っても 1 行 1 列は残す。
+pub fn ExternalBook::values(
+  self : ExternalBook,
+  sheet : String,
+  range : Range,
+  clip_rows~ : Bool = false,
+  clip_cols~ : Bool = false,
+) -> Array[Array[Value]]? {
+  guard self.sheet_index(sheet) is Some(i) else { return None }
+  let mut last_row = range.start.row
+  let mut last_col = range.start.col
+  if (clip_rows || clip_cols) && self.cells.get(i) is Some(c) {
+    for at, _ in c.values {
+      last_row = if at.row > last_row { at.row } else { last_row }
+      last_col = if at.col > last_col { at.col } else { last_col }
     }
-  })
+  }
+  let end_row = if clip_rows && last_row < range.end.row {
+    last_row
+  } else {
+    range.end.row
+  }
+  let end_col = if clip_cols && last_col < range.end.col {
+    last_col
+  } else {
+    range.end.col
+  }
+  let rows = []
+  for r = range.start.row; r <= end_row; r = r + 1 {
+    let row = []
+    for c = range.start.col; c <= end_col; c = c + 1 {
+      row.push(self.cached_value(i, { row: r, col: c, }))
+    }
+    rows.push(row)
+  }
+  Some(rows)
+}
+
+///|
+/// i 番目のシートの at の控えの値（value の決まり）。
+fn ExternalBook::cached_value(
+  self : ExternalBook,
+  i : Int32,
+  at : CellRef,
+) -> Value {
+  match self.cells.get(i) {
+    Some(c) =>
+      match c.values.get(at) {
+        Some(v) => v
+        None => if c.refresh_error { Error(Ref) } else { Empty }
+      }
+    None => Empty
+  }
 }
 
 ///|
 /// 名前の式の綴り。sheet が Some ならそのシートに限った名前を引き、無ければブック全体の名前を引く（xcel のブックの
 /// 名前と同じ決め方。Calc::name_text）。大文字小文字を区別しない。
+/// FIXME: 外部のブックに無いシートの名前の sheet は、ブック全体の名前を返す（自分のブックの SheetName と同じ）
 pub fn ExternalBook::name_text(
   self : ExternalBook,
   sheet : String?,

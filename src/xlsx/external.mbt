@@ -40,10 +40,14 @@ fn[P : PartSource] read_external_book(
 ) -> @core.ExternalBook? raise XlsxError {
   let root = parse_part(archive, part)
   guard child(root, "externalBook") is Some(book) else { return None }
-  let sheets = match child(book, "sheetNames") {
-    Some(e) =>
-      children(e, "sheetName").map(s => s.attr("val").unwrap_or("")).to_array()
-    None => []
+  let sheets : Array[String] = []
+  if child(book, "sheetNames") is Some(e) {
+    for n in children(e, "sheetName") {
+      guard n.attr("val") is Some(v) else {
+        raise fail(part, "sheetName without a val")
+      }
+      sheets.push(v)
+    }
   }
   let names : Array[@core.ExternalName] = []
   if child(book, "definedNames") is Some(e) {
@@ -93,7 +97,9 @@ fn[P : PartSource] read_external_book(
 }
 
 ///|
-/// 控えのセルの値。t は n（既定）、str、b、e。
+/// 控えのセルの値。t は n（既定）、str、b、e。ほかの t（ECMA-376 の ST_CellType の d、s、inlineStr）は Excel が
+/// 控えに書くのを見ていないので読まず、部品ごと断る。そのセルだけを空として読むと、そのセルを指す式が正しそうな値に
+/// なって気づけないため。断ると外部のブックは無いものになり、指す式は #REF! で、開くときの warnings に出る。
 fn external_value(
   part : String,
   c : @xml.Element,

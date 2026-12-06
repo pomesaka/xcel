@@ -415,6 +415,11 @@ fn Parser::primary(self : Parser) -> Expr raise ParseError {
       let sheet = self.quoted_sheet()
       // `'[1]My Sheet'!A1` は外部のブックの参照
       if split_book_prefix(sheet) is Some((book, inner)) {
+        // 外部のブックの 3D 参照 `'[1]S1:S3'!A1` は読まない（シート名に ':' は入らない）
+        if inner.contains(":") {
+          self.pos = start
+          self.fail("外部のブックの 3D 参照は読めない")
+        }
         return self.external_after_sheet(book, inner, start)
       }
       // シートの名前に ':' は入らないので、引用の中の ':' は 3D 参照の両端の区切り
