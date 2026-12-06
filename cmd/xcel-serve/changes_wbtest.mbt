@@ -66,7 +66,7 @@ fn lines_state(formulas : Array[(String, String)]) -> State {
 ///|
 /// changes の (sheet, at, before, after) の並び。
 fn change_rows(e : Edits, s : State) -> Array[(Json, Json, Json, Json)] {
-  guard get(changes_json(s, e, false), "changes") is Array(list) else {
+  guard get(changes_json(s, e, e.human, false), "changes") is Array(list) else {
     abort("changes が配列でない")
   }
   list.map(c => {
@@ -236,7 +236,7 @@ test "人の削除は removed に 1 件、消した時点の番地と詰める�
     let e = Edits::new()
     assert_eq(send_human_lines(s, e, c.0, c.1).0, 200, msg=c.1.stringify())
     assert_eq(
-      get(changes_json(s, e, false), "removed"),
+      get(changes_json(s, e, e.human, false), "removed"),
       [c.2],
       msg=c.1.stringify(),
     )
@@ -253,7 +253,7 @@ test "removed の消えたセルは、人が記録の後に書いたセルなら
     send_human_lines(s, e, "/api/rows/delete", { "sheet": "Zeta", "at": 0 }).0,
     200,
   )
-  assert_eq(get(changes_json(s, e, false), "removed"), [
+  assert_eq(get(changes_json(s, e, e.human, false), "removed"), [
     {
       "sheet": "Zeta",
       "range": "1:1",
@@ -291,7 +291,7 @@ test "エージェントの削除と、挿入をそのまま消す削除は、ch
         200,
       )
     }
-    let j = changes_json(s, e, false)
+    let j = changes_json(s, e, e.human, false)
     assert_eq(
       (get(j, "changes"), get(j, "removed")),
       ([], []),
@@ -313,7 +313,7 @@ test "削除を元に戻すと、その削除の removed の件と、その削�
     "at": 2,
   })
   let ranges = () => {
-    guard get(changes_json(s, e, false), "removed") is Array(list) else {
+    guard get(changes_json(s, e, e.human, false), "removed") is Array(list) else {
       abort("removed が配列でない")
     }
     list.map(r => get(r, "range"))
@@ -332,8 +332,11 @@ test "削除を元に戻すと、その削除の removed の件と、その削�
     send_human_lines(s, e, "/api/rows/delete", { "sheet": "Zeta", "at": 0 }).0,
     200,
   )
-  assert_eq(get(changes_json(s, e, true), "removed") is Array([_]), true)
-  assert_eq(get(changes_json(s, e, false), "removed"), [])
+  assert_eq(
+    get(changes_json(s, e, e.human, true), "removed") is Array([_]),
+    true,
+  )
+  assert_eq(get(changes_json(s, e, e.human, false), "removed"), [])
 }
 
 ///|
@@ -403,7 +406,7 @@ test "removed の消えたセルは、人が動かして格納から外れたセ
     "sheet": "Zeta",
     "at": 0,
   })
-  assert_eq(get(changes_json(s, e, false), "removed"), [
+  assert_eq(get(changes_json(s, e, e.human, false), "removed"), [
     {
       "sheet": "Zeta",
       "range": "1:1",
@@ -431,7 +434,7 @@ test "挿入をそのまま消す削除でも、挿入の後にエージェン�
     200,
   )
   assert_eq(send_human_lines(s, e, "/api/rows/delete", get(r, "undo")).0, 200)
-  assert_eq(get(changes_json(s, e, false), "removed"), [
+  assert_eq(get(changes_json(s, e, e.human, false), "removed"), [
     {
       "sheet": "Zeta",
       "range": "3:3",
@@ -455,7 +458,7 @@ test "removed の cells は 50 件までで、残りの件数を more に書く"
     send_human_lines(s, e, "/api/cols/delete", { "sheet": "Zeta", "at": 0 }).0,
     200,
   )
-  guard get(changes_json(s, e, false), "removed") is Array([one]) else {
+  guard get(changes_json(s, e, e.human, false), "removed") is Array([one]) else {
     fail("removed が 1 件でない")
   }
   guard get(one, "cells") is Array(cells) else {
@@ -588,6 +591,6 @@ test "人の削除か移動を元に戻した後に、エージェントが同�
       ).0,
       200,
     )
-    assert_eq(get(changes_json(s, e, false), "changes"), [], msg=c)
+    assert_eq(get(changes_json(s, e, e.human, false), "changes"), [], msg=c)
   }
 }
