@@ -1,7 +1,8 @@
 ///|
 /// POST /api/rows/hidden と /api/cols/hidden の本文。
-/// `{"sheet", "at": 0 から数えた行か列, "count"?: 数（既定 1）, "hidden": 真偽値, "base"?: 読んだ版}`。
-/// 行か列かは口で決まる。
+/// `{"sheet", "at": 0 から数えた行か列, "count"?: 数（既定 1）, "hidden": 真偽値, "expect"?: 真偽値, "base"?: 読んだ版}`。
+/// 行か列かは口で決まる。expect は、元に戻すときに返事の before が付ける、書いた後の隠れ。今の隠れが違う行か列は
+/// 書かずに飛ばす（大きさの expect と同じ）。省けば全部を書く。
 #derive(Eq, Debug)
 pub(all) struct HiddenBody {
   sheet : String
@@ -9,6 +10,7 @@ pub(all) struct HiddenBody {
   at : Int32
   count : Int32
   hidden : Bool
+  expect : Bool?
   base : Int32?
 }
 
@@ -48,12 +50,19 @@ pub fn parse_hidden_body(
     _ =>
       return Err("hidden に true（隠す）か false（見せる）を書く")
   }
+  let expect = match o.get("expect") {
+    None => None
+    Some(True) => Some(true)
+    Some(False) => Some(false)
+    Some(_) => return Err("expect は書いた後の隠れ（真偽値）")
+  }
   Ok({
     sheet: span.sheet,
     axis,
     at: span.at,
     count: span.count,
     hidden,
+    expect,
     base: span.base,
   })
 }
@@ -65,6 +74,9 @@ pub fn HiddenBody::to_json(self : HiddenBody) -> Json {
     "at": Json::number(self.at.to_double()),
     "count": Json::number(self.count.to_double()),
     "hidden": Json::boolean(self.hidden),
+  }
+  if self.expect is Some(e) {
+    o["expect"] = Json::boolean(e)
   }
   if self.base is Some(b) {
     o["base"] = Json::number(b.to_double())

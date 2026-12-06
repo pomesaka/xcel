@@ -144,6 +144,7 @@ xcel table plan.xlsx --sheet WBS --header-rows 3 --range A3:F40 --as xwb \
 | `xcel insert-cols <book> [--sheet S] <列> [<列の数>]` | `<列>`（`C` のような列の文字）の前に列を足す（列の数の既定は 1）。下の「行と列の挿入と削除」を見る |
 | `xcel delete-cols <book> [--sheet S] <列> [<列の数>]` | `<列>` から列を消す。下の「行と列の挿入と削除」を見る |
 | `xcel move <book> [--sheet S] [--to-sheet T] <範囲> <先の左上>` | 範囲を動かす（Excel の切り取りと貼り付け）。下の「範囲を動かす」を見る |
+| `xcel sort <book> [--sheet S] <範囲> --key <列>[:desc][,…] [--header] [--case-sensitive]` | 範囲の行を列の鍵で並べ替える（Excel のデータの並べ替え）。下の「並べ替え」を見る |
 | `xcel changes <book> [--clear]` | 人がブラウザで変えたセルの一覧。下の「人が画面で変えたこと」を見る |
 | `xcel save <book>` | サーバーの変更を、開いているファイルに上書きする。`{"saved": 絶対パス, "version", "full_calc_on_load": 真偽}` を返す。何度保存してもよく、版と人の変更の記録は変わらない。`--demo` のサーバーと、xcel で書けない変更（シートを隠す、列をグループにするなど）があるブックは断る。行と列の挿入と削除は書ける |
 
@@ -253,7 +254,8 @@ xcel table plan.xlsx --sheet WBS --header-rows 3 --range A3:F40 --as xwb \
 - シートの拡張（x14）に入力規則か条件付き書式があれば、そのシートの規則は書けない（409）。`xcel cf --rules`の`x14`が`true`のシート
 - 返事は`{"version", "sheet", "kind": "validation"|"cf", "op": "add"|"replace"|"delete", "before"?, "rule"?}`。`before`は変える前の規則、`rule`は書いた後の規則で、どちらも読む形。元に戻すときは`before`をそのまま送り返す。同じ中身への置き換えは版を上げない
 - 規則の変更は`xcel changes`に入らない。保存は、変わった`<conditionalFormatting>`と`<dataValidations>`だけを書き直し、書式を足したときは styles.xml の`<dxfs>`の後ろに足す
-- HTTP は`POST /api/validations`（`{"sheet", "index"?, "rule", "base"?}`）と`POST /api/cf`（`{"sheet", "priority"?, "rule", "base"?}`）。`rule`が`null`なら消す。SSE は`event: rules`（返事と同じ形）
+- `--index`と`--priority`は、打った時点のその番号の規則を書き換えるか消す。読んだ後に人が規則を足すか消すと番号がずれ、別の規則を書き換える。直す前に`xcel validations`か`xcel cf --rules`で読み直し、番号の規則が直したいものかを確かめてから打つ
+- HTTP は`POST /api/validations`（`{"sheet", "index"?, "rule", "expect"?, "base"?}`）と`POST /api/cf`（`{"sheet", "priority"?, "rule", "expect"?, "base"?}`）。`rule`が`null`なら消す。`expect`には、置き換えるか消すときに、読んだその番号の規則を読む形のまま書く（`index`と、入力規則の`choices`と`choices_error`は比べない）。今の規則と違えば 409 で、何も変えない。省けば比べない（CLI は送らない）。SSE は`event: rules`（返事と同じ形）
 - 入力規則は、画面で人がセルに打ったときと ▼ から選んだときだけ効く。`xcel set`、貼り付け、`POST /api/set`は規則を見ずに書く（Excel と同じ）。画面は、選んだセルの規則を`GET /api/cell`の`validation`（読む形）で受け、打った値を`GET /api/validate?name=S&at=B3&input=<打った文字>`で書く前に確かめる。返事は`{"ok": true}`、`{"ok": false, "rule"}`、確かめられなければ`{"ok": null, "error"}`
 
 ## 行の高さと列の幅
@@ -261,10 +263,11 @@ xcel table plan.xlsx --sheet WBS --header-rows 3 --range A3:F40 --as xwb \
 `xcel row-height`と`xcel col-width`は、範囲の行か列の大きさだけを変え、隠す、書式、グループは残す。値と式は変えない。
 
 - 行は`3`か`3:8`（1 から数える）、列は`C`か`C:F`で渡す。1 回に 65,536 本まで。大きさは 10 進の数だけを受ける
-- 返事は `{"version", "sheet", "axis": "rows"|"cols", "at": 0 から数えた行か列, "count", "size", "before": [{"at", "count", "size"}]}`。`before`は変える前の大きさを、同じ大きさが続く範囲にまとめたもの（`null`は既定）。何も変わらなければ版は上がらない
+- 返事は `{"version", "sheet", "axis": "rows"|"cols", "at": 0 から数えた行か列, "count", "size", "before": [{"at", "count", "height" か "width", "expect"}], "skipped": [{"at", "count", "height" か "width"}]}`。`before`は変える前の大きさを、同じ大きさが続く範囲にまとめたもの（`null`は既定）。項目の`expect`は書いた後の大きさ。何も変わらなければ版は上がらない
+- 元に戻すは、`before`の項目に`sheet`を足して 1 つずつ HTTP の口へ送る（欄は本文と同じ`height`か`width`）。`expect`の付いた本文は、今の大きさが`expect`と違う行か列（書いた後にほかで変えたもの）を書かず、`skipped`に今の大きさを返す
 - 大きさの変更は`xcel changes`に入らない
 - 保存は、行の`ht`と`customHeight`、`<cols>`の`<col>`の範囲と`width`と`customWidth`だけを書き、ほかの属性は元のまま残す
-- HTTP は`POST /api/rows/height`（`{"sheet", "at", "count"?, "height": 数 | null, "base"?}`）と`POST /api/cols/width`（`"width"`）
+- HTTP は`POST /api/rows/height`（`{"sheet", "at", "count"?, "height": 数 | null, "expect"?: 数 | null, "base"?}`）と`POST /api/cols/width`（`"width"`）
 
 ## 行と列を隠す
 
@@ -273,10 +276,10 @@ xcel table plan.xlsx --sheet WBS --header-rows 3 --range A3:F40 --as xwb \
 - 行は`3`か`3:8`（1 から数える）、列は`C`か`C:F`で渡す。1 回に 65,536 本まで
 - 行を隠すか見せると、その行を読む`SUBTOTAL`と`AGGREGATE`（ほかのシートからの参照と、名前の中の式も）と、その下流を計算し直す。`SUBTOTAL`の 1〜11 は手で隠した行を数え、101〜111 は数えない。オートフィルターの範囲（見出しの行の次から）の中で隠れた行は、フィルターで隠れた行として、どの番号でも数えない
 - 列の隠れは式の値を変えない（`SUBTOTAL`と`AGGREGATE`は隠れた列を除かない）
-- 返事は `{"version", "sheet", "axis": "rows"|"cols", "at": 0 から数えた行か列, "count", "hidden", "before": [{"at", "count", "hidden"}], "changed": 値の変わったセルの数, "circular"}`。`before`は変える前の隠れを、同じ値が続く範囲にまとめたもの。何も変わらなければ版は上がらない
+- 返事は `{"version", "sheet", "axis": "rows"|"cols", "at": 0 から数えた行か列, "count", "hidden", "before": [{"at", "count", "hidden", "expect"}], "skipped": [{"at", "count", "hidden"}], "changed": 値の変わったセルの数, "circular"}`。`before`は変える前の隠れを、同じ値が続く範囲にまとめたもの。項目の`expect`は書いた後の隠れ。何も変わらなければ版は上がらない
 - 隠す変更は`xcel changes`に入らない
 - 保存は、行の`<row>`の`hidden`と、`<cols>`の`<col>`の`hidden`を書く。隠れた列に幅が無ければ、`width`の無い`<col>`を書く
-- HTTP は`POST /api/rows/hidden`と`POST /api/cols/hidden`。本文は`{"sheet", "at", "count"?, "hidden": 真偽値, "base"?}`。返事は CLI と同じで、変わったときは同じ data を`event: hidden`で流す。値の変わったセルは流さないので、画面は見えている塊を取り直す。元に戻すは、返事の`before`を 1 つずつ送る
+- HTTP は`POST /api/rows/hidden`と`POST /api/cols/hidden`。本文は`{"sheet", "at", "count"?, "hidden": 真偽値, "expect"?: 真偽値, "base"?}`。返事は CLI と同じで、変わったときは同じ data を`event: hidden`で流す。値の変わったセルは流さないので、画面は見えている塊を取り直す。元に戻すは、返事の`before`を 1 つずつ送る。`expect`の付いた本文は、今の隠れが`expect`と違う行か列（書いた後にほかで変えたもの）を書かず、`skipped`に今の隠れを返す
 
 ## オートフィルター
 
@@ -302,7 +305,7 @@ xcel table plan.xlsx --sheet WBS --header-rows 3 --range A3:F40 --as xwb \
 - 返事は `{"version", "sheet", "filter": フィルター | null, "rows": [{"at", "count", "hidden"}], "before": {"filter", "rows"}, "changed": 値の変わったセルの数, "circular"}`。`rows`は隠れを変えた行（0 から数える）の今の隠れ、`before.rows`は同じ行の前の隠れ。何も変わらなければ版は上がらない
 - フィルターの変更は`xcel changes`に入らない
 - 保存は`<autoFilter>`を書き直す。条件の変わらない`<filterColumn>`、解釈しない条件の列、`<sortState>`は元の文字のまま残す。定義された名前`_xlnm._FilterDatabase`は書き換えない
-- HTTP は`POST /api/autofilter`。本文は`{"sheet", "filter": フィルター | null, "rows"?: [{"at", "count", "hidden"}], "base"?}`。`rows`を書くと条件を当てずに、その隠れを置く。元に戻すは、返事の`before`に`sheet`を足して送る（`kept`の列は、このときだけ書ける。`xml`の無い`kept`の列は、今のフィルターの同じ列の条件を使う）。変わったときは、返事と同じ data を`event: autofilter`で流す。値の変わったセルは流さないので、画面はシートの形と見えている塊を取り直す
+- HTTP は`POST /api/autofilter`。本文は`{"sheet", "filter": フィルター | null, "rows"?: [{"at", "count", "hidden"}], "expect"?: フィルター | null, "base"?}`。`rows`を書くと条件を当てずに、その隠れを置く。`expect`には、送る側が読んだ今のフィルターを書く（`kept`の列は`xml`を省いてよい）。今のフィルターと違えば 409 で断る。1つの列だけを直して送るとき、読んだ後にほかで変わった列の条件を上書きしないためだ。省けば比べない（CLI の`xcel filter`は条件を全部書いて置くので送らない）。元に戻すは、返事の`before`に`sheet`を足して送る（`kept`の列は、このときだけ書ける。`xml`の無い`kept`の列は、今のフィルターの同じ列の条件を使う）。変わったときは、返事と同じ data を`event: autofilter`で流す。値の変わったセルは流さないので、画面はシートの形と見えている塊を取り直す
 
 ## 行と列の挿入と削除
 
@@ -331,6 +334,25 @@ xcel table plan.xlsx --sheet WBS --header-rows 3 --range A3:F40 --as xwb \
 - 番地のずれる編集なので、行の編集と同じく、移動の前の版を`base`に付けた書き込みは 409 で断る。読み直してから書く
 - 全部が元の範囲の中にあるコメントは、一緒に動く
 - HTTP は`POST /api/move`（`{"sheet", "from", "to", "to_sheet"?, "restore"?, "expect"?, "client"?, "base"?}`）。`expect`は上書きするセルの今の中身（`[{"at", "value" か "formula"}]`、挙げないセルは空）で、外れたら 409。`restore`は動かした後に同じ版で書くセル（`POST /api/set`の`cells`の形に`sheet`を足したもの）。SSE は`event: move`（返事と同じ）
+
+## 並べ替え
+
+`xcel sort b.xlsx --sheet S A1:D20 --key B,C:desc --header`は、S の A1:D20 の行を、B 列の昇順、同じなら C 列の降順に並べ替える。`--header`で 1 行目を並べない。鍵は 64 列まで、範囲の中の列で、重ねない。
+
+- 比べ方は Excel の並べ替えと同じ。昇順は 数（日付）、文字、FALSE、TRUE、エラー（どれも同じ）、空 の順。降順は逆で、空だけはいつも最後
+- 文字は大文字と小文字を区別しない（`--case-sensitive`で区別し、同じ字なら小文字が先）。アポストロフィとハイフンは無視し、それだけが違えばハイフンのある方が後。文字として入った数（`'123`）は文字として並ぶ。日本語はふりがなでなく字の順に並ぶ（Excel の既定と違う）
+- 鍵が全部同じ行は元の順を保つ。式の行は計算した値で並ぶ
+- 隠れた行は動かず、見える行どうしだけが並ぶ。全部の行を並べたいときは、先に`show-rows`で見せる
+- セルは値、式、書式ごと行と一緒に動く。行の高さ、行の隠れ、条件付き書式と入力規則の範囲、範囲の外のセルは動かない
+- 動いたセルの式は、相対の参照が行と一緒にずれる（C2 の`=B2*10`は、4 行目へ動けば`=B4*10`）。`$`の付いた行と、シート名の付いた参照（同じシートでも）はずれない。ずれてシートの外へ出た参照は`#REF!`になる。ほかの行を指す式を並べる範囲に置くときは、並べる前に`$`を付けるか、範囲の外へ出す
+- 範囲の外の式が範囲の中を指す参照は書き換えない（`=B3`は並べた後の B3 を読む）
+- 1 つの行の中にあり、列が範囲の中のコメントは、行と一緒に動く
+- 断る（終了コード 1）とき: 結合、2 つ以上のセルの配列数式かこぼれた範囲が範囲に掛かる、読めない式がある（409）。シートに表、メモ、図、データテーブル、x14 の拡張があるか、ハイパーリンクが範囲に掛かる（保存で書き戻せないので 409）。鍵が無い、65 以上、範囲の外か重なる（400）
+- 位置の変わる行が無ければ何も変えず、版を上げない（`undo`は`null`）
+- 返事は`{"version", "sheet", "range"（並べた行。見出しを除く）, "moved"（位置の変わった行の数）, "changed", "restored", "comments_moved", "circular", "undo"}`。`undo`は同じ口へ送ると元に戻る本文で、逆の並び（`rows`）と、`#REF!`にした式を書き戻す`restore`と、並べた後の版の`base`を持つ。その後に行の挿入、削除、移動、並べ替えがあれば 409 で断る。セルの書き込みだけなら通り、書いたセルは行と一緒に戻る。その返事の`undo`を送るとやり直しになる
+- 番地のずれる編集なので、並べる前の版を`base`に付けた書き込みは 409 で断る。読み直してから書く
+- 保存は並べた後のセルを書く。並べ替えの条件（`sortState`）は書かない。オートフィルターに元からある`sortState`は元の文字のまま残るので、並べた後の並びと合わないことがある
+- HTTP は`POST /api/sort`。鍵で並べるなら`{"sheet", "range", "keys": [{"col": "B", "order": "asc"|"desc"}], "header"?, "case_sensitive"?, "client"?, "base"?}`、並びを当てるなら`{"sheet", "range", "rows": [並べる前の行（1 から）...], "restore"?, "client"?, "base"?}`（`rows[i]`は範囲の i 番目の行に来る行）。SSE は`event: sort`（返事と同じ）
 
 ## 人が画面で変えたこと
 

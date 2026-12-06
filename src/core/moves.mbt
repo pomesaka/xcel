@@ -561,7 +561,8 @@ pub fn Workbook::apply_move(
 }
 
 ///|
-/// これまでに apply_move で当てた範囲の移動の数。
+/// これまでに apply_move で当てた範囲の移動と、apply_row_order で当てた行の並べ替えの数。
+/// どちらも保存で当て直さず、開いたときの部品と比べて書く。
 pub fn Workbook::range_moves(self : Workbook) -> Int32 {
   self.range_moves
 }

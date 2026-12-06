@@ -58,9 +58,24 @@ test "sheet_layout: 大きさ、固定、結合" {
     "hidden_cols": [],
     "freeze": [5, 1],
     "merges": [[6, 0, 7, 2]],
+    "filter": null,
     "chunk": [64, 32],
   }
   assert_eq(@view.sheet_layout(s), want)
+}
+
+///|
+test "sheet_layout: オートフィルターは filter_to_json の形で入る" {
+  let s = @core.Sheet::new("F")
+  let f : @core.AutoFilter = {
+    range: @core.Range::parse("B2:D9").unwrap(),
+    columns: [{ col: 1, criterion: Values(values=["x"], blank=true), }],
+  }
+  s.set_auto_filter(Some(f)).unwrap()
+  assert_eq(
+    field(@view.sheet_layout(s), "filter"),
+    Some(@view.filter_to_json(f)),
+  )
 }
 
 ///|

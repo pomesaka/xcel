@@ -123,3 +123,63 @@ test "POST /api/autofilter: 誤った要求は断り、何も変えない" {
     assert_eq(s.book.sheet("Zeta").unwrap().auto_filter(), None, msg=c.0)
   }
 }
+
+///|
+test "POST /api/autofilter: expect が今のフィルターと違えば 409 で断り、同じか省けば当てる" {
+  let f1 = "{\"range\":\"A1:A4\",\"columns\":[{\"col\":\"A\",\"values\":[\"2\"],\"blank\":false}]}"
+  let f2 = "{\"range\":\"A1:A4\",\"columns\":[{\"col\":\"A\",\"values\":[\"1\"],\"blank\":false}]}"
+  let kept : @core.AutoFilter = {
+    range: @core.Range::parse("A1:A4").unwrap(),
+    columns: [{ col: 0, criterion: Kept("<top10 val=\"1\"/>"), }],
+  }
+  // (今のフィルター, expect の JSON（None は省く）, 状態の番号)
+  let cases : Array[(String, @core.AutoFilter?, String?, Int32)] = [
+    ("読んだとおり", None, Some(f1), 200),
+    ("省けば比べない", None, None, 200),
+    ("無いと読んだが、ほかで付いた", None, Some("null"), 409),
+    ("ほかで条件が変わった", None, Some(f2), 409),
+    (
+      "無いと読んだが、解釈しない条件のフィルターがある",
+      Some(kept),
+      Some("null"),
+      409,
+    ),
+    (
+      "解釈しない列は xml 無しで今の条件と比べる",
+      Some(kept),
+      Some("{\"range\":\"A1:A4\",\"columns\":[{\"col\":\"A\",\"kept\":true}]}"),
+      200,
+    ),
+  ]
+  for c in cases {
+    let s = filter_state()
+    let e = Edits::new()
+    let z = s.book.sheet("Zeta").unwrap()
+    // 今のフィルターを置く。kept は条件を当て直せないので直に置き、ほかは口で当てる
+    match c.1 {
+      Some(k) => z.set_auto_filter(Some(k)).unwrap()
+      None =>
+        assert_eq(
+          handle_autofilter(s, e, "{\"sheet\":\"Zeta\",\"filter\":\{f1}}").0,
+          200,
+        )
+    }
+    let now = z.auto_filter()
+    let version = e.version
+    let expect = match c.2 {
+      Some(x) => ",\"expect\":\{x}"
+      None => ""
+    }
+    let (status, _, _) = handle_autofilter(
+      s,
+      e,
+      "{\"sheet\":\"Zeta\",\"filter\":null\{expect}}",
+    )
+    assert_eq(status, c.3, msg=c.0)
+    if status == 409 {
+      assert_eq((z.auto_filter(), e.version), (now, version), msg=c.0)
+    } else {
+      assert_eq(z.auto_filter(), None, msg=c.0)
+    }
+  }
+}

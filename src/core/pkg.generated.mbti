@@ -15,6 +15,8 @@ pub const MAX_DATE_SERIAL : Int32 = 2958465
 
 pub const MAX_ROWS : Int32 = 1048576
 
+pub const MAX_SORT_KEYS : Int32 = 64
+
 pub fn add_months(Int32, Int32) -> Int32?
 
 pub fn argb_hex(UInt32) -> String
@@ -634,6 +636,24 @@ pub(all) struct RowInfo {
 }
 pub fn RowInfo::is_plain(Self) -> Bool
 
+#derive(Eq, @debug.Debug)
+pub(all) struct RowOrder {
+  sheet : String
+  range : Range
+  rows : Array[Int32]
+}
+pub fn RowOrder::check(Self) -> Result[Unit, ModelError]
+pub fn RowOrder::inverse(Self) -> Self
+pub fn RowOrder::is_identity(Self) -> Bool
+pub fn RowOrder::moved(Self, String, CellRef) -> CellRef?
+pub fn RowOrder::moved_rows(Self) -> Int32
+
+#derive(Eq, @debug.Debug)
+pub(all) struct RowOrderReport {
+  rewritten : Array[MovedFormula]
+  changed : Range
+}
+
 pub struct Sheet {
   // private fields
 }
@@ -721,6 +741,21 @@ pub(all) enum SheetVisibility {
   Hidden
   VeryHidden
 }
+
+#derive(Eq, @debug.Debug)
+pub(all) struct SortKey {
+  col : Int32
+  descending : Bool
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct SortSpec {
+  sheet : String
+  range : Range
+  keys : Array[SortKey]
+  case_sensitive : Bool
+}
+pub fn SortSpec::check(Self) -> Result[Unit, String]
 
 pub struct StyleTable {
   fonts : Array[Font]
@@ -812,6 +847,7 @@ pub fn Workbook::add_defined_name(Self, DefinedName) -> Result[Unit, ModelError]
 pub fn Workbook::add_sheet(Self, Sheet) -> Result[Int32, ModelError]
 pub fn Workbook::apply_line_edit(Self, String, LineEdit, (String, String, Int32, Int32) -> String?) -> Result[LineEditReport, ModelError]
 pub fn Workbook::apply_move(Self, RangeMove, MoveRewrite) -> Result[MoveReport, ModelError]
+pub fn Workbook::apply_row_order(Self, RowOrder, (String, String, Int32, Int32) -> String?) -> Result[RowOrderReport, ModelError]
 pub fn Workbook::apply_sheet_edit(Self, SheetEdit, (String, String, Int32, Int32) -> String?) -> Result[SheetEditReport, ModelError]
 pub fn Workbook::date_system(Self) -> DateSystem
 pub fn Workbook::defined_names(Self) -> Array[DefinedName]

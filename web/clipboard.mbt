@@ -482,7 +482,7 @@ fn move_of_cut(
 /// そのまま貼ると、ずれた別のセルを写すか動かすため。値、書式、大きさ、結合、規則、コメントの変更では番地が変わらないので残す。
 fn clip_after_event(clip : Clip?, event : String) -> Clip? {
   match event {
-    "rows" | "move" | "sheets" => None
+    "rows" | "move" | "sheets" | "sort" => None
     _ => clip
   }
 }

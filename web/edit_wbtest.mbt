@@ -260,6 +260,8 @@ fn step_rows(list : Array[Step]) -> Array[(String, Array[Int32])] {
       Write(sheet~, written~) => (sheet, written.map(w => w.at.row))
       Format(sheet~, restyled~) => (sheet, restyled.map(r => r.at.row))
       Move(b) => (b.mv.from_sheet, [b.mv.from.start.row])
+      Filter(sheet~, ..) => (sheet, [])
+      Sort(b) => (b.sheet, [b.range.start.row])
     }
   })
 }
@@ -497,7 +499,7 @@ test "next_in_range: Enter は列の中を下へ、Tab は行の中を右へ回�
 fn written_of(s : Step) -> Array[@view.Written] {
   match s {
     Write(written~, ..) => written
-    Format(..) | Move(_) => []
+    Format(..) | Move(_) | Filter(..) | Sort(_) => []
   }
 }
 
@@ -691,8 +693,9 @@ test "fill_label: 見本の色は名前で、ほかの色は番号で言う" {
 /// 1 歩のシート。
 fn sheet_of(s : Step) -> String {
   match s {
-    Write(sheet~, ..) | Format(sheet~, ..) => sheet
+    Write(sheet~, ..) | Format(sheet~, ..) | Filter(sheet~, ..) => sheet
     Move(b) => b.mv.from_sheet
+    Sort(b) => b.sheet
   }
 }
 
@@ -835,4 +838,56 @@ test "移動の 1 歩: 行かシートの編集が触れるシートなら捨て
     assert_eq(h.redo.length() == 1, c.3, msg=c.0)
     assert_eq(dropped, if c.3 { 0 } else { 2 }, msg=c.0)
   }
+}
+
+///|
+test "フィルターの 1 歩: 返事の before に sheet を足して戻し、変わらない送り直しは積まない" {
+  let reply : Json = {
+    "version": 4,
+    "sheet": "S",
+    "filter": {
+      "range": "A1:B9",
+      "columns": [{ "col": "A", "values": ["x"], "blank": false }],
+    },
+    "rows": [{ "at": 2, "count": 1, "hidden": true }],
+    "before": {
+      "filter": null,
+      "rows": [{ "at": 2, "count": 1, "hidden": false }],
+    },
+  }
+  let step = step_of_reply(FilterApi, reply).unwrap()
+  assert_eq(step.api().path(), "/api/autofilter")
+  assert_eq(revert_request(step, "c"), {
+    "filter": null,
+    "rows": [{ "at": 2, "count": 1, "hidden": false }],
+    "sheet": "S",
+  })
+  let same : Json = {
+    "version": 4,
+    "sheet": "S",
+    "filter": null,
+    "rows": [],
+    "before": { "filter": null, "rows": [] },
+  }
+  assert_true(step_of_reply(FilterApi, same) is None)
+}
+
+///|
+test "並べ替えの 1 歩: 返事の undo を client だけ替えて送り、undo が null なら積まない" {
+  let undo : Json = {
+    "sheet": "S",
+    "range": "A2:B4",
+    "rows": [3, 2, 4],
+    "base": 7,
+  }
+  let step = step_of_reply(SortApi, { "version": 7, "sheet": "S", "undo": undo }).unwrap()
+  assert_eq(step.api().path(), "/api/sort")
+  assert_eq(revert_request(step, "c"), {
+    "sheet": "S",
+    "range": "A2:B4",
+    "rows": [3, 2, 4],
+    "client": "c",
+    "base": 7,
+  })
+  assert_true(step_of_reply(SortApi, { "version": 7, "undo": null }) is None)
 }

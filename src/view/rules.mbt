@@ -629,13 +629,66 @@ pub fn RuleAction::name(self : RuleAction) -> String {
 }
 
 ///|
-/// POST /api/validations と /api/cf の本文。`{"sheet", "index" か "priority"?, "rule": 規則 か null, "base"?}`。
+/// POST /api/validations と /api/cf の本文。`{"sheet", "index" か "priority"?, "rule": 規則 か null, "expect"?: 規則, "base"?}`。
 /// 番号が無ければ足し、あれば rule で置き換えるか、rule が null なら消す。
+/// expect は、置き換えるか消すときに、送る側が読んだその番号の規則（読む形のまま）。今の規則と違えば断る
+/// （rule_expect_matches）。読んだ後にほかで規則が足されるか消されると番号がずれ、別の規則を書き換えるため。
+/// 規則は丸ごと送るので、同じ規則へのほかの直しも上書きする。省けば比べない。
 #derive(Eq, Debug)
 pub(all) struct RuleBody {
   sheet : String
   action : RuleAction
+  expect : Json?
   base : Int32?
+}
+
+///|
+/// 読む形で比べない欄。index は番号（中身で比べる）、choices と choices_error はセルの値から作る。
+let rule_expect_ignored : Array[String] = ["index", "choices", "choices_error"]
+
+///|
+/// expect（読んだ規則の読む形）が、今の規則の読む形 now と同じか。rule_expect_ignored の欄は見ない。
+/// 欄の順は問わない。
+pub fn rule_expect_matches(expect : Json, now : Json) -> Bool {
+  guard expect is Object(e) && now is Object(n) else { return false }
+  let keep = (m : Map[String, Json]) => {
+    let out : Map[String, Json] = Map([])
+    for k, v in m {
+      if !rule_expect_ignored.contains(k) {
+        out[k] = v
+      }
+    }
+    Json::object(out)
+  }
+  json_same(keep(e), keep(n))
+}
+
+///|
+/// 2 つの JSON が同じか。オブジェクトは欄の順を問わない。
+fn json_same(a : Json, b : Json) -> Bool {
+  match (a, b) {
+    (Object(x), Object(y)) => {
+      if x.length() != y.length() {
+        return false
+      }
+      for k, v in x {
+        guard y.get(k) is Some(w) && json_same(v, w) else { return false }
+      }
+      true
+    }
+    (Array(x), Array(y)) => {
+      if x.length() != y.length() {
+        return false
+      }
+      for i, v in x {
+        if !json_same(v, y[i]) {
+          return false
+        }
+      }
+      true
+    }
+    _ => a == b
+  }
 }
 
 ///|
@@ -668,6 +721,19 @@ pub fn parse_rule_body(j : Json, op : RuleOp) -> Result[RuleBody, String] {
     (None, None) =>
       return Err("足すなら rule を、消すなら \{key} を書く")
   }
+  let expect = match o.get("expect") {
+    None | Some(Null) => None
+    Some(Object(_) as e) => {
+      if action is Add(_) {
+        return Err(
+          "expect は置き換えるか消すとき（\{key} と一緒）だけ書く",
+        )
+      }
+      Some(e)
+    }
+    Some(_) =>
+      return Err("expect は読んだ規則のオブジェクトにする")
+  }
   let base = match o.get("base") {
     None | Some(Null) => None
     Some(_) =>
@@ -677,7 +743,7 @@ pub fn parse_rule_body(j : Json, op : RuleOp) -> Result[RuleBody, String] {
           return Err("base に読んだ版（0 以上の整数）を書く")
       }
   }
-  Ok({ sheet, action, base, })
+  Ok({ sheet, action, expect, base, })
 }
 
 ///|
@@ -693,6 +759,9 @@ pub fn RuleBody::to_json(self : RuleBody, op : RuleOp) -> Json {
   }
   if at is Some(i) {
     o[rule_key(op)] = Json::number(i.to_double())
+  }
+  if self.expect is Some(e) {
+    o["expect"] = e
   }
   if self.base is Some(b) {
     o["base"] = Json::number(b.to_double())

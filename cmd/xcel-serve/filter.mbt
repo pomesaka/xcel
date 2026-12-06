@@ -3,6 +3,7 @@
 /// 返事は `{"version", "sheet", "filter": filter | null, "rows": [{"at", "count", "hidden"}], "before": {"filter", "rows"},
 /// "changed": 値の変わったセルの数, "circular"}`。rows は隠れを変えた行の今の隠れ、before.rows はその行の前の隠れ。
 /// 元に戻すは、before を本文（sheet と一緒に）にして送る。条件を当てて行の隠れを作り直す（Calc::set_auto_filter）。
+/// 本文の expect が今のフィルターと違えば 409（読んだ後にほかで変わった条件を上書きしない）。
 /// 人の変更の記録（changes）には入れない。断るとき（4xx）は何も変えない。
 fn handle_autofilter(
   state : State,
@@ -26,6 +27,15 @@ fn handle_autofilter(
     return (404, error_json("シートが無い: " + req.sheet), false)
   }
   let old = sheet.auto_filter()
+  if req.expect is Some(e) && e != old {
+    return (
+      409,
+      error_json(
+        "フィルターが読んだ後に変わった。今のフィルターを読み直して送る",
+      ),
+      false,
+    )
+  }
   let (report, rows) = match
     state.calc.set_auto_filter(sheet.name(), req.filter, rows?=req.rows) {
     Ok(r) => r

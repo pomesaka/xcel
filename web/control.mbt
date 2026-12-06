@@ -650,7 +650,43 @@ fn on_pointer(app : App, x : Double, y : Double, kind : PointerKind) -> Unit {
     }
     return
   }
+  if app.header_drag is Some(axis) {
+    match kind {
+      Drag => {
+        let i = match axis {
+          Rows =>
+            hit_index(
+              sv.rows,
+              sv.freeze_rows,
+              gutter_h,
+              pos[1],
+              @cmp.maximum(y, gutter_h),
+            )
+          Cols =>
+            hit_index(
+              sv.cols,
+              sv.freeze_cols,
+              gutter_w,
+              pos[0],
+              @cmp.maximum(x, gutter_w),
+            )
+        }
+        if i is Some(i) {
+          select_lines(app, sv, axis, line_anchor(app, axis), i)
+        }
+      }
+      Release => app.header_drag = None
+      _ => ()
+    }
+    return
+  }
   let border = header_border(sv, x, y, (pos[0], pos[1]))
+  if kind is (Press | Double) && border is None {
+    if filter_button_at(sv, x, y) is Some(i) {
+      press_filter_button(app, sv, i)
+      return
+    }
+  }
   if kind is Press && border is None && on_fill_handle(app, sv, x, y) {
     start_fill(app, sv)
     return
@@ -686,6 +722,20 @@ fn on_pointer(app : App, x : Double, y : Double, kind : PointerKind) -> Unit {
       return
     }
     _ => ()
+  }
+  // 行か列の見出しを押すと丸ごと選び、Shift を押しながらかドラッグで広げる（Excel と同じ）
+  if kind is (Press | ShiftPress) && header_at(sv, x, y) is Some((axis, i)) {
+    if app.editing {
+      commit(app, 0, 0)
+      if app.editing {
+        return
+      }
+    }
+    // Shift なら、今の範囲の起点の行（列）から広げる（1 つのセルを選んでいても、その行から）
+    let from = if kind is ShiftPress { line_anchor(app, axis) } else { i }
+    select_lines(app, sv, axis, from, i)
+    app.header_drag = Some(axis)
+    return
   }
   match
     (
