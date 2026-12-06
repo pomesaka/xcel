@@ -163,11 +163,21 @@ fn Bond::yield_for(
   pr : Double,
   redemption : Double,
 ) -> Double raise Fail {
-  let f = self.frequency.to_double()
+  solve_yield(self.frequency, pr, y => self.price(rate, y, redemption))
+}
+
+///|
+/// price(y) = pr になる y。price は y について減る関数で、y は -frequency より大きい範囲で探す。二分法で解く。
+fn solve_yield(
+  frequency : Int32,
+  pr : Double,
+  price : (Double) -> Double raise Fail,
+) -> Double raise Fail {
+  let f = frequency.to_double()
   let mut lo = -f + 1.0e-10
   let mut hi = 1.0
   let mut grow = 0
-  while self.price(rate, hi, redemption) > pr {
+  while price(hi) > pr {
     lo = hi
     hi *= 2.0
     grow += 1
@@ -175,7 +185,7 @@ fn Bond::yield_for(
       raise Fail(Num)
     }
   }
-  if self.price(rate, lo, redemption) < pr {
+  if price(lo) < pr {
     raise Fail(Num)
   }
   for _ in 0..<300 {
@@ -183,7 +193,7 @@ fn Bond::yield_for(
     if mid == lo || mid == hi {
       break
     }
-    if self.price(rate, mid, redemption) > pr {
+    if price(mid) > pr {
       lo = mid
     } else {
       hi = mid

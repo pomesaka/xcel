@@ -83,6 +83,8 @@ let implemented_functions : Array[String] = [
   "YIELD", "DURATION", "MDURATION", "PRICEDISC", "YIELDDISC", "DISC", "INTRATE",
   "RECEIVED", "PRICEMAT", "YIELDMAT", "ACCRINTM", "TBILLPRICE", "TBILLYIELD", "TBILLEQ",
   "ACCRINT",
+  // 半端な期間の債券（oddbonds.mbt）
+   "ODDFPRICE", "ODDFYIELD", "ODDLPRICE", "ODDLYIELD",
   // 推定と検定（hypothesis.mbt）
    "FISHER", "FISHERINV", "GAUSS", "PHI", "CONFIDENCE.NORM", "CONFIDENCE", "CONFIDENCE.T",
   "F.TEST", "FTEST", "T.TEST", "TTEST", "Z.TEST", "ZTEST", "CHISQ.TEST", "CHITEST",
@@ -550,6 +552,7 @@ fn dispatch_more(
       dispatch_aggregate, dispatch_matrix, dispatch_database, dispatch_probability,
       dispatch_regress, dispatch_text, dispatch_bytes, dispatch_numerals, dispatch_engineering,
       dispatch_complex, dispatch_bonds, dispatch_hypothesis, dispatch_refinfo, dispatch_bessel,
+      dispatch_oddbonds,
     ] {
     if f(name, args, ctx) is Some(v) {
       return Some(v)
