@@ -70,7 +70,7 @@ let implemented_functions : Array[String] = [
   // エンジニアリング（engineering.mbt、convert.mbt）
    "BIN2DEC", "BIN2HEX", "BIN2OCT", "DEC2BIN", "DEC2HEX", "DEC2OCT", "HEX2BIN", "HEX2DEC",
   "HEX2OCT", "OCT2BIN", "OCT2DEC", "OCT2HEX", "DELTA", "GESTEP", "ERF", "ERF.PRECISE",
-  "ERFC", "ERFC.PRECISE", "CONVERT",
+  "ERFC", "ERFC.PRECISE", "CONVERT", "BITAND", "BITOR", "BITXOR", "BITLSHIFT", "BITRSHIFT",
   // 債券（bonds.mbt）
    "COUPDAYBS", "COUPDAYS", "COUPDAYSNC", "COUPNCD", "COUPNUM", "COUPPCD", "PRICE",
   "YIELD", "DURATION", "MDURATION", "PRICEDISC", "YIELDDISC", "DISC", "INTRATE",
