@@ -1234,13 +1234,26 @@ pub fn Book::line_delete_loses(
         end: { row: @core.MAX_ROWS - 1, col: at + count - 1, },
       }
   }
+  // 画面の帯にそのまま出すので、日本語で書く
+  let what = match axis {
+    Rows => "消す行"
+    Cols => "消す列"
+  }
   let facts = self.part_facts(Overlay::new(self.zip), part) catch {
-    e => return Some("the sheet part is not readable: \{e}")
+    e => return Some("シートの部品が読めない: \{e}")
   }
   let lines = moves_of(history.lines, name)
   if facts.placed is Ok(placed) &&
     placed.overlap(name, lines[:], deleted) is Some(m) {
-    return Some(m)
+    return Some(
+      match m {
+        Table(part~, ..) => "\{what}に表（\{part}）が掛かる"
+        Note(at~, ..) => "\{what}に \{at.to_a1()} のメモがある"
+        Drawing(at~, ..) => "\{what}に図（\{at.to_a1()}）が掛かる"
+        StuckDrawing(..) =>
+          "\{what}の近くに、位置を決められない図がある"
+      },
+    )
   }
   for r in facts.hyperlinks {
     // ハイパーリンクの ref は開いたときの番地。今の番地に動かしてから比べる
@@ -1249,7 +1262,7 @@ pub fn Book::line_delete_loses(
       now = now.bind(x => e.range(x))
     }
     if now is Some(x) && x.overlaps(deleted) {
-      return Some("a hyperlink at \{x.to_a1()} is in the deleted lines")
+      return Some("\{what}に \{x.to_a1()} のハイパーリンクがある")
     }
   }
   None

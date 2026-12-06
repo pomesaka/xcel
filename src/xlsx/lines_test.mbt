@@ -510,22 +510,29 @@ test "行の削除を元に戻して保存すると、読み直したモデル�
 ///|
 test "line_delete_loses は、消す行か列にハイパーリンクか表、メモ、図が掛かれば理由を返す" {
   let book = @xlsx.Book::open(@testbook.build(rows_parts()))
-  // (編集, 理由があるか)。ハイパーリンクは A2
-  let cases : Array[(@core.LineEdit, Bool)] = [
-    (Delete(axis=Rows, at=1, count=1), true),
-    (Delete(axis=Rows, at=2, count=3), false),
-    (Delete(axis=Cols, at=0, count=1), true),
-    (Delete(axis=Cols, at=1, count=1), false),
-    (Insert(axis=Rows, at=1, count=1), false),
+  // (編集, 理由)。ハイパーリンクは A2。理由は画面の帯にそのまま出す
+  let cases : Array[(@core.LineEdit, String?)] = [
+    (
+      Delete(axis=Rows, at=1, count=1),
+      Some("消す行に A2 のハイパーリンクがある"),
+    ),
+    (Delete(axis=Rows, at=2, count=3), None),
+    (
+      Delete(axis=Cols, at=0, count=1),
+      Some("消す列に A2 のハイパーリンクがある"),
+    ),
+    (Delete(axis=Cols, at=1, count=1), None),
+    (Insert(axis=Rows, at=1, count=1), None),
   ]
   for i, c in cases {
-    assert_eq(book.line_delete_loses("S", c.0) is Some(_), c.1, msg="case \{i}")
+    assert_eq(book.line_delete_loses("S", c.0), c.1, msg="case \{i}")
   }
   // 行を 1 つ足した後は、ハイパーリンクは A3 にある
   let calc = @calc.Calc::new(book.workbook, today=0)
   calc.edit_lines("S", Insert(axis=Rows, at=0, count=1)).unwrap() |> ignore
-  assert_true(
-    book.line_delete_loses("S", Delete(axis=Rows, at=2, count=1)) is Some(_),
+  assert_eq(
+    book.line_delete_loses("S", Delete(axis=Rows, at=2, count=1)),
+    Some("消す行に A3 のハイパーリンクがある"),
   )
   assert_true(
     book.line_delete_loses("S", Delete(axis=Rows, at=1, count=1)) is None,

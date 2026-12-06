@@ -60,7 +60,7 @@ pub fn Book::check_move(
       let lines = moves_of(history.lines, name)
       for r in ranges {
         if placed.overlap(name, lines[:], r) is Some(m) {
-          raise fail(part, m)
+          raise fail(part, m.message())
         }
       }
     }
