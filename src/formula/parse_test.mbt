@@ -38,6 +38,38 @@ test "値と参照の字句を読む" {
     ("A:C", Area(None, Cols(l(0), l(2)))),
     ("$A:C", Area(None, Cols(l(0, abs=true), l(2)))),
     ("1:3", Area(None, Rows(l(0), l(2)))),
+    // 端を切る参照
+    ("A1.:.E10", Trimmed(Both, Area(None, Cells(a(0, 0), a(9, 4))))),
+    ("A1:.E10", Trimmed(Trailing, Area(None, Cells(a(0, 0), a(9, 4))))),
+    ("A1.:E10", Trimmed(Leading, Area(None, Cells(a(0, 0), a(9, 4))))),
+    (
+      "$A$1.:.$E$10",
+      Trimmed(
+        Both,
+        Area(
+          None,
+          Cells(
+            a(0, 0, row_abs=true, col_abs=true),
+            a(9, 4, row_abs=true, col_abs=true),
+          ),
+        ),
+      ),
+    ),
+    ("a1:.b2", Trimmed(Trailing, Area(None, Cells(a(0, 0), a(1, 1))))),
+    ("A:.A", Trimmed(Trailing, Area(None, Cols(l(0), l(0))))),
+    ("1.:.3", Trimmed(Both, Area(None, Rows(l(0), l(2))))),
+    (
+      "Sheet2!A1:.B5",
+      Trimmed(Trailing, Area(Some("Sheet2"), Cells(a(0, 0), a(4, 1)))),
+    ),
+    (
+      "'My Sheet'!A1.:.B5",
+      Trimmed(Both, Area(Some("My Sheet"), Cells(a(0, 0), a(4, 1)))),
+    ),
+    (
+      "Data_2.x!A1.:.B2",
+      Trimmed(Both, Area(Some("Data_2.x"), Cells(a(0, 0), a(1, 1)))),
+    ),
     ("$2:$2", Area(None, Rows(l(1, abs=true), l(1, abs=true)))),
     ("Sheet1!A1", Cell(Some("Sheet1"), a(0, 0))),
     ("'My Sheet'!A1:B2", Area(Some("My Sheet"), Cells(a(0, 0), a(1, 1)))),
@@ -157,7 +189,8 @@ test "読めない式を断る" {
   let cases = [
     "1+", "(1", "SUM(1", "\"abc", "#FOO!", "A1 B1", "(A1,)", "(,A1)", "{1,A1}", "{1,2;3}",
     "LAMBDA(x,[y])", "LAMBDA([y])", "SUM([y])", "[y]+1", "LAMBDA(x,[y]+1,1)", "LAMBDA(x,[],1)",
-    "LAMBDA(x,[y,1)", "SUM(_xlop.y)", "LAMBDA(x,_xlop.y)", "", "=", "Sheet1!", "'Sheet1'A1",
+    "LAMBDA(x,[y,1)", "SUM(_xlop.y)", "LAMBDA(x,_xlop.y)", "A1.:.OFFSET(A1,1,1)",
+    "A1:.INDEX(B:B,3)", "A1.:.", "A1:..B2", ".:A1", "", "=", "Sheet1!", "'Sheet1'A1",
     "1..2", "A1:",
   ]
   for src in cases {

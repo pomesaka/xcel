@@ -129,6 +129,7 @@ pub(all) enum Expr {
   ArrayConst(Array[Array[@core.Value]])
   Paren(Expr)
   Union(Array[Expr])
+  Trimmed(Trim, Expr)
   OptionalParam(String)
   Missing
 }
@@ -186,6 +187,13 @@ pub(all) enum RowVisibility {
   Shown
   Hidden
   Filtered
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Trim {
+  Leading
+  Trailing
+  Both
 }
 
 #derive(Eq, @debug.Debug)

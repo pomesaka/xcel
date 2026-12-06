@@ -84,7 +84,7 @@ fn Expr::each_free_name(
         go(a, scope)
       }
     }
-    Unary(_, x) | Percent(x) | Paren(x) => go(x, scope)
+    Unary(_, x) | Percent(x) | Paren(x) | Trimmed(_, x) => go(x, scope)
     Union(xs) => xs.each(x => go(x, scope))
     Binary(_, l, r) => {
       go(l, scope)

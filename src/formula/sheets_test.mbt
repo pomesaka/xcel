@@ -17,6 +17,10 @@ test "sheet_rewrite: 指すシートの名前を書き換え、消したシー�
       Some("AREAS((New!A1,New!B2))"),
     ),
     ("SUM((Old!A1,B1))", "Old", None, Some("SUM((#REF!,B1))")),
+    // 端を切る参照も
+    ("SUM(Old!A1:.B2)", "Old", Some("New"), Some("SUM(New!A1:.B2)")),
+    ("SUM(Old!A1:.B2)", "Old", Some("My Sheet"), Some("SUM('My Sheet'!A1:.B2)")),
+    ("Old!A1.:.B2", "Old", None, Some("#REF!")),
     ("(", "Old", Some("New"), None),
   ]
   for c in cases {

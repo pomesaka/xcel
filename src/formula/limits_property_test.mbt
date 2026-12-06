@@ -14,7 +14,7 @@ fn Rng::next(self : Rng, n : Int32) -> Int32 {
 /// 葉の式。
 let leaves : Array[String] = [
   "1", "2.5", "A1", "B2:C3", "Sheet2!A1", "\"a\"", "{1,2;3,4}", "TRUE", "#N/A", "x",
-  "N1", "A1#", "(A1,B2:C3)",
+  "N1", "A1#", "(A1,B2:C3)", "A1:.B3", "Sheet2!A1.:.A9", "A.:A",
 ]
 
 ///|

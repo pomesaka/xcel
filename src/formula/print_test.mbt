@@ -36,6 +36,11 @@ test "読んだ式を元の綴りに戻す" {
     ("SUM(A1#)", "SUM(_xlfn.ANCHORARRAY(A1))"),
     ("'My Sheet'!$B$3#*2", "_xlfn.ANCHORARRAY('My Sheet'!$B$3)*2"),
     ("_xlfn.ANCHORARRAY(A1)", "_xlfn.ANCHORARRAY(A1)"),
+    // 端を切る参照は元の綴りで書く
+    ("a1.:.e10", "A1.:.E10"),
+    ("SUM(A1:.A3)*2", "SUM(A1:.A3)*2"),
+    ("'My Sheet'!$A.:$A", "'My Sheet'!$A.:$A"),
+    ("Sheet2!1.:.3", "Sheet2!1.:.3"),
     (
       "LAMBDA(x,[y],[z],IF(ISOMITTED(z),y,z))(1)", "_xlfn.LAMBDA(_xlpm.x,_xlop.y,_xlop.z,IF(_xlfn.ISOMITTED(_xlpm.z),_xlpm.y,_xlpm.z))(1)",
     ),

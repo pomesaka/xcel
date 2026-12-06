@@ -47,23 +47,7 @@ fn dispatch_refinfo(
         m
       }
       let v = eval(args[0], ctx)
-      let rows_mode = mode(1)
-      let cols_mode = mode(2)
-      let g = grid(v, ctx)
-      guard trim_bounds(g, rows_mode, cols_mode) is Some((r0, r1, c0, c1)) else {
-        raise Fail(Calc)
-      }
-      match v {
-        Ref(s, r) =>
-          Ref(s, {
-            start: { row: r.start.row + r0, col: r.start.col + c0, },
-            end: { row: r.start.row + r1, col: r.start.col + c1, },
-          })
-        _ =>
-          Arr(
-            g[r0:r1 + 1].iter().map(row => row[c0:c1 + 1].to_owned()).collect(),
-          )
-      }
+      trim_range(v, mode(1), mode(2), ctx)
     }
     // 根拠: PERCENTOF の文書「SUM(data_subset)/SUM(data_all) と同じ」
     // （https://support.microsoft.com/en-us/office/percentof-function-7c66da0a-ac30-45d0-bfc7-834a8bd7c962）
@@ -95,6 +79,29 @@ fn dispatch_refinfo(
     _ => return None
   }
   Some(v)
+}
+
+///|
+/// TRIMRANGE の本体。端を切る参照（Expr::Trimmed）も使う。参照は除いた後の参照に、ほかは配列にする。全部が空なら #CALC!。
+fn trim_range(
+  v : Val,
+  rows_mode : Int32,
+  cols_mode : Int32,
+  ctx : Ctx,
+) -> Val raise Fail {
+  let g = grid(v, ctx)
+  guard trim_bounds(g, rows_mode, cols_mode) is Some((r0, r1, c0, c1)) else {
+    raise Fail(Calc)
+  }
+  match v {
+    Ref(s, r) =>
+      Ref(s, {
+        start: { row: r.start.row + r0, col: r.start.col + c0, },
+        end: { row: r.start.row + r1, col: r.start.col + c1, },
+      })
+    _ =>
+      Arr(g[r0:r1 + 1].iter().map(row => row[c0:c1 + 1].to_owned()).collect())
+  }
 }
 
 ///|

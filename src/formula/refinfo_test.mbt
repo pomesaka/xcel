@@ -29,6 +29,19 @@ test "HYPERLINK、AREAS、TRIMRANGE、PERCENTOF、INFO" {
       ("ROWS(TRIMRANGE({\"\",1;\"\",2}))", n(2.0)),
       ("TRIMRANGE(A1:E6,4)", err(Value)),
       ("TRIMRANGE(G1:H2)", err(Calc)),
+      // 端を切る参照は TRIMRANGE(範囲,k,k) と同じ（.: は 1、:. は 2、.:. は 3）
+      ("ROWS(A1.:.E6)", n(2.0)),
+      ("ROWS(A1:.E6)", n(3.0)),
+      ("ROWS(A1.:E6)", n(5.0)),
+      ("COLUMNS(A1:.E6)", n(3.0)),
+      ("SUM(A1.:.E6)", n(10.0)),
+      ("ROW(A1.:.E6)", n(2.0)),
+      ("ROW(A1:.E6)", n(1.0)),
+      ("ROWS(E6.:.A1)", n(2.0)),
+      ("ROWS(B:.B)", n(3.0)),
+      ("COLUMNS(2.:.2)", n(2.0)),
+      ("ROWS(Sheet2!A1:.A9)", n(4.0)),
+      ("G1.:.H2", err(Calc)),
       ("PERCENTOF(B2:B3,B2:C3)", n(0.4)),
       ("PERCENTOF(B2,G1:G2)", err(Div0)),
       ("INFO(\"numfile\")", n(2.0)),
@@ -43,6 +56,7 @@ test "HYPERLINK、AREAS、TRIMRANGE、PERCENTOF、INFO" {
       ("B3", n(3.0)),
       ("C3", n(4.0)),
       ("H9", n(7.0)),
+      ("Sheet2!A4", n(1.0)),
     ]),
   )
 }

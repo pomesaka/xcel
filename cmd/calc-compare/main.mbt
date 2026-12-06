@@ -331,7 +331,8 @@ fn first_error(
         _ => None
       }
     }
-    Unary(_, x) | Percent(x) | Paren(x) => first_error(x, key, ev, saved)
+    Unary(_, x) | Percent(x) | Paren(x) | Trimmed(_, x) =>
+      first_error(x, key, ev, saved)
     Binary(op, l, r) =>
       match first_error(l, key, ev, saved) {
         Some(d) => Some(d)
@@ -399,7 +400,7 @@ fn shape(x : @formula.Expr) -> String {
     Area(_) => "範囲"
     Name(_) => "名前"
     OptionalParam(_) => "省ける引数"
-    Unary(_, y) | Percent(y) | Paren(y) => shape(y)
+    Unary(_, y) | Percent(y) | Paren(y) | Trimmed(_, y) => shape(y)
     Binary(op, l, r) => "(\{shape(l)} \{op_text(op)} \{shape(r)})"
     Call(n, args) => n + "(" + args.map(shape).join(",") + ")"
     Apply(f, args) => shape(f) + "(" + args.map(shape).join(",") + ")"
