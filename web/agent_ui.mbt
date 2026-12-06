@@ -13,16 +13,19 @@ let agent_cells_shown = 200
 ///|
 /// 書き込みで変わった 1 セル。
 priv struct AgentCell {
+  sheet : String
   at : @core.CellRef
   /// 「1 → 2」
   what : String
 }
 
 ///|
-/// 一覧の 1 行。1 回の書き込みの、1 つのシートの変更（シートをまたぐ移動は、シートごとの行になる）。
+/// 一覧の 1 行。1 回の書き込みの変更。シートをまたぐ書き込み（シートをまたぐ移動、別のシートの式が #REF! になる
+/// 削除）も 1 行で、帯の件数（サーバーの agent_writes。版の数）と行の数が揃う。
 priv struct AgentWrite {
   /// 書き込みが上げた後の版。同じ版の変更は 1 回の書き込み
   version : Int32
+  /// 行に出すシート。消した帯があればそのシート、無ければシートの並びで最初に変わったシート
   sheet : String
   /// 消した帯の（綴り「3〜5行目」, 移る先）。消していなければ None
   removed : (String, @core.Range?)?
@@ -31,7 +34,8 @@ priv struct AgentWrite {
 }
 
 ///|
-/// 行の場所（「S!A250」「S!A1:C1000」「S!3〜5行目」）。消した帯があれば帯、無ければ変えたセルを囲む範囲。
+/// 行の場所（「S!A250」「S!A1:C1000」「S!3〜5行目」）。消した帯があれば帯、無ければ行のシートで変えたセルを囲む範囲。
+/// ほかのシートのセルも変えていれば「ほか N シート」を足す（どれかは開くと見える）。
 fn AgentWrite::place(self : AgentWrite) -> String {
   let at = match self.removed {
     Some((text, _)) => text
@@ -41,7 +45,28 @@ fn AgentWrite::place(self : AgentWrite) -> String {
         None => ""
       }
   }
-  self.sheet + "!" + at
+  let others : Array[String] = []
+  for c in self.cells {
+    if c.sheet != self.sheet && !others.contains(c.sheet) {
+      others.push(c.sheet)
+    }
+  }
+  let more = if others.is_empty() {
+    ""
+  } else {
+    " ほか \{others.length()} シート"
+  }
+  self.sheet + "!" + at + more
+}
+
+///|
+/// 開いた行のセルの場所。行のシートなら番地だけ、ほかのシートならシートの名前を付ける。
+fn AgentWrite::cell_place(self : AgentWrite, c : AgentCell) -> String {
+  if c.sheet == self.sheet {
+    c.at.to_a1()
+  } else {
+    c.sheet + "!" + c.at.to_a1()
+  }
 }
 
 ///|
@@ -55,14 +80,15 @@ fn AgentWrite::what(self : AgentWrite) -> String {
 }
 
 ///|
-/// 変えたセルを囲む範囲。セルが無ければ None。
+/// 行のシートで変えたセルを囲む範囲。そのシートのセルが無ければ None。
 fn AgentWrite::bounds(self : AgentWrite) -> @core.Range? {
-  guard self.cells.get(0) is Some(first) else { return None }
+  let mine = self.cells.filter(c => c.sheet == self.sheet)
+  guard mine.get(0) is Some(first) else { return None }
   let mut r0 = first.at.row
   let mut c0 = first.at.col
   let mut r1 = first.at.row
   let mut c1 = first.at.col
-  for c in self.cells {
+  for c in mine {
     r0 = @cmp.minimum(r0, c.at.row)
     c0 = @cmp.minimum(c0, c.at.col)
     r1 = @cmp.maximum(r1, c.at.row)
@@ -90,9 +116,9 @@ fn AgentWrite::expandable(self : AgentWrite) -> Bool {
 }
 
 ///|
-/// 開いた行の鍵（版とシート）。読み直しで並びが変わっても、同じ書き込みを開いたままにする。
+/// 開いた行の鍵（版）。読み直しで並びが変わっても、同じ書き込みを開いたままにする。
 fn AgentWrite::key(self : AgentWrite) -> String {
-  "\{self.version}\t\{self.sheet}"
+  self.version.to_string()
 }
 
 ///|
@@ -135,7 +161,7 @@ fn entry_text(j : Json) -> String {
 }
 
 ///|
-/// GET /api/agent-changes の返事から、一覧の行。changes と removed を（version, シート）でまとめ、新しい版から並べる。
+/// GET /api/agent-changes の返事から、一覧の行。changes と removed を version でまとめ、新しい版から並べる。
 /// 同じ版の中は、出てきた順（changes はシートの並び、行、列の順）。version の無い件があれば None（画面と違う版の
 /// サーバー。別々の書き込みを 1 行にまとめて見せない）。
 fn agent_rows_of(j : Json) -> Array[AgentWrite]? {
@@ -154,7 +180,7 @@ fn agent_rows_of(j : Json) -> Array[AgentWrite]? {
   let out : Array[AgentWrite] = []
   let index : Map[String, Int32] = Map([])
   let group = (v : Int32, sheet : String) => {
-    let key = "\{v}\t\{sheet}"
+    let key = v.to_string()
     match index.get(key) {
       Some(i) => i
       None => {
@@ -172,7 +198,11 @@ fn agent_rows_of(j : Json) -> Array[AgentWrite]? {
     guard version(c) is Some(v) else { return None }
     let before = entry_text(field(c, "before").unwrap_or(Json::null()))
     let after = entry_text(field(c, "after").unwrap_or(Json::null()))
-    out[group(v, sheet)].cells.push({ at, what: before + " → " + after, })
+    out[group(v, sheet)].cells.push({
+      sheet,
+      at,
+      what: before + " → " + after,
+    })
   }
   for r in list("removed") {
     guard str(field(r, "sheet")) is Some(sheet) &&
@@ -184,6 +214,7 @@ fn agent_rows_of(j : Json) -> Array[AgentWrite]? {
     let i = group(v, sheet)
     out[i] = {
       ..out[i],
+      sheet,
       removed: Some((removed_text(range), removed_at(range))),
     }
   }
@@ -273,7 +304,7 @@ fn AgentPanel::model(self : AgentPanel, open~ : Bool) -> Json {
           "cells": Json::array(
             shown.map(c => {
               let cj : Json = {
-                "place": Json::string(c.at.to_a1()),
+                "place": Json::string(w.cell_place(c)),
                 "what": Json::string(c.what),
               }
               cj
@@ -392,20 +423,20 @@ fn agent_action(app : App, kind : String, i : Int32, j : Int32) -> Unit {
       }
     "row" | "cell" =>
       if p.load is Ready(rows) && rows.get(i) is Some(w) {
-        let at = if kind == "cell" {
+        let (sheet, at) = if kind == "cell" {
           match w.cells.get(j) {
-            Some(c) => Some(@core.Range::{ start: c.at, end: c.at, })
+            Some(c) => (c.sheet, Some(@core.Range::{ start: c.at, end: c.at, }))
             None => return
           }
         } else {
-          w.at()
+          (w.sheet, w.at())
         }
         // 狭い幅ではパネルが下から出るシートで格子を覆い、移った先が隠れるので閉じる
         if narrow_screen() {
           set_side(app, Closed)
         }
         focus_editor()
-        go_to_flash(app, w.sheet, at)
+        go_to_flash(app, sheet, at)
       }
     "expand" =>
       if p.load is Ready(rows) && rows.get(i) is Some(w) {

@@ -493,3 +493,24 @@ test "agent_writes: 一覧に出るエージェントの書き込みの数を、
     )
   }
 }
+
+///|
+test "記録: 表の見出しを書いて綴りの変わった式は、見出しを書いた書き込みの版" {
+  let s = table_state()
+  s.book
+  .sheet("Zeta")
+  .unwrap()
+  .set(
+    { row: 0, col: 3, },
+    @core.Cell::new(Empty, formula=@core.Formula::normal("SUM(Sales[b])")),
+  )
+  |> ignore
+  let e = Edits::new()
+  send(s, e, set_body("", "H9", "1")) |> ignore
+  send(s, e, "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"B1\",\"value\":\"c\"}]}")
+  |> ignore
+  assert_eq(versions_of(s, e, e.agent), [
+    "\"Zeta\"!\"B1\" {\"value\":\"b\"} v2", "\"Zeta\"!\"D1\" {\"formula\":\"SUM(Sales[b])\"} v2",
+    "\"Zeta\"!\"H9\" {\"value\":null} v1",
+  ])
+}

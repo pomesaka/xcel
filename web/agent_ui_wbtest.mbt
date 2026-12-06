@@ -76,10 +76,16 @@ test "agent_rows_of: 同じ版の変更は 1 行にまとめ、新しい版か�
       [("S!A2:A3", "2 セル", true, 2), ("S!A1", "空 → 1", false, 1)],
     ),
     (
-      "シートをまたぐ同じ版は、シートごとの行",
-      [cell("S", "A1", 3), cell("T", "B2", 3)],
+      "シートをまたぐ同じ版は 1 行で、場所は最初のシートとほかのシートの数",
+      [cell("S", "A1", 3), cell("S", "B2", 3), cell("T", "B2", 3)],
       [],
-      [("S!A1", "空 → 1", false, 1), ("T!B2", "空 → 1", false, 1)],
+      [("S!A1:B2 ほか 1 シート", "3 セル", true, 3)],
+    ),
+    (
+      "削除と同じ版で別のシートの式が変わったら、削除のシートの行",
+      [cell("S", "D9", 4)],
+      [{ "sheet": "T", "range": "3:5", "version": 4 }],
+      [("T!3〜5行目 ほか 1 シート", "削除した", true, 1)],
     ),
     (
       "削除と同じ版で変わった式は、削除の行を開くと見える",
@@ -124,7 +130,7 @@ test "AgentPanel::model: 開いた行だけにセルを入れ、上限を超え�
   let closed = row(p.model(open=true))
   assert_eq(field(closed, "cells"), Some(Json::array([])))
   assert_eq(field(closed, "what"), Some(Json::string("205 セル")))
-  p.opened.push("7\tS")
+  p.opened.push("7")
   let opened = row(p.model(open=true))
   assert_eq(field(opened, "expanded"), Some(Json::boolean(true)))
   match field(opened, "cells") {
@@ -188,4 +194,35 @@ test "agent_rows_of: version の無い件があれば読めないとする（別
   for c in cases {
     assert_true(agent_rows_of(c.1) is None, msg=c.0)
   }
+}
+
+///|
+test "AgentPanel::model: シートをまたぐ書き込みを開くと、ほかのシートのセルにはシートの名前を付ける" {
+  let cell = (sheet : String, at : String) => {
+    let c : Json = {
+      "sheet": sheet,
+      "at": at,
+      "before": { "value": Json::null() },
+      "after": { "value": 1 },
+      "version": 3,
+    }
+    c
+  }
+  let p = AgentPanel::new()
+  p.load = Ready(
+    agent_rows_of({
+      "changes": [cell("S", "A1"), cell("S", "B2"), cell("T", "B2")],
+      "removed": [],
+    }).unwrap(),
+  )
+  p.opened.push("3")
+  guard p.model(open=true) is Object({ "rows": Array([r]), .. }) else {
+    abort("1 行")
+  }
+  guard field(r, "cells") is Some(Array(cells)) else { abort("cells") }
+  assert_eq(cells.map(c => field(c, "place")), [
+    Some(Json::string("A1")),
+    Some(Json::string("B2")),
+    Some(Json::string("T!B2")),
+  ])
 }
