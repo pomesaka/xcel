@@ -668,6 +668,7 @@ fn remote_request(
         mv: { from_sheet: name, from, to_sheet: to_sheet.unwrap_or(name), to, },
         restore: [],
         expect: None,
+        moved: None,
         client: "",
         base: None,
       }

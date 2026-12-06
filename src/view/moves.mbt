@@ -2,17 +2,20 @@
 /// POST /api/move の本文。画面、CLI、サーバーが、ここの関数で作って読む。
 /// 本文の JSON: {"sheet": 元のシート, "from": "A1:B3", "to": "D5"（先の左上）, "to_sheet"?: 先のシート（省けば sheet）,
 /// "restore"?: [{"sheet": シート, "at": "B3", Entry の JSON の欄, "expect"?, "style"?, "style_expect"?}],
-/// "expect"?: [{"at": "D1", Entry の JSON の欄}], "client"?, "base"?}
+/// "expect"?: [{"at": "D1", Entry の JSON の欄}], "moved"?: 元に戻す移動の後の版, "client"?, "base"?}
 /// restore は、動かした後に同じ版で書くセル（元に戻すときに、上書きしたセルと #REF! にした式を戻す）。
 /// expect は、移動が上書きするセル（先の範囲のうち元の範囲と重なる所を除いた、先のシートのセル）の今の中身の期待。
 /// 挙げないセルは空のはず。外れたら動かさずに断る。元に戻す本文とやり直しの本文が付ける（移動で空いたセルに後から
 /// 書いた値を、逆向きの移動が消さないように）。POST /api/set の expect の写しを範囲に広げたもの。
+/// moved は、元に戻す本文が付ける、戻す移動の後の版。サーバーは、その版で控えた移動の控えで、restore の形で書けない
+/// もの（結合、条件付き書式と入力規則、定義された名前、配列数式）も戻す。
 /// 1 つのセルの形は POST /api/set の cells と同じ（@view.parse_set_body）。
 #derive(Eq, Debug)
 pub(all) struct MoveBody {
   mv : @core.RangeMove
   restore : Array[(String, CellWrite)]
   expect : Array[(@core.CellRef, Entry)]?
+  moved : Int32?
   client : String
   base : Int32?
 }
@@ -43,6 +46,9 @@ pub fn MoveBody::to_json(self : MoveBody) -> Json {
         Json::object(item)
       }),
     )
+  }
+  if self.moved is Some(v) {
+    o["moved"] = Json::number(v.to_double())
   }
   if self.client != "" {
     o["client"] = Json::string(self.client)
@@ -120,7 +126,18 @@ pub fn parse_move_body(j : Json) -> Result[MoveBody, String] {
           return Err("base に読んだ版（0 以上の整数）を書く")
       }
   }
-  Ok({ mv, restore, expect, client, base, })
+  let moved = match o.get("moved") {
+    None | Some(Null) => None
+    Some(_) =>
+      match int_field(o, "moved") {
+        Some(v) => Some(v)
+        None =>
+          return Err(
+            "moved に元に戻す移動の後の版（0 以上の整数）を書く",
+          )
+      }
+  }
+  Ok({ mv, restore, expect, moved, client, base, })
 }
 
 ///|

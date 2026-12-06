@@ -9,13 +9,15 @@ priv struct Edits {
   mut version : Int32
   mut rows_version : Int32
   pending : Map[@calc.CellKey, @view.Entry]
-  /// 元に戻せる行か列の削除の控え。古いものから並び、DELETIONS_KEPT 件まで持つ
+  /// 元に戻せる行か列の削除の控え。古いものから並び、KEPT_FOR_UNDO 件まで持つ
   deletions : Array[Deletion]
+  /// 元に戻せる範囲の移動の控え。古いものから並び、KEPT_FOR_UNDO 件まで持つ
+  moves : Array[Moved]
 }
 
 ///|
 fn Edits::new() -> Edits {
-  { version: 0, rows_version: 0, pending: Map([]), deletions: [], }
+  { version: 0, rows_version: 0, pending: Map([]), deletions: [], moves: [], }
 }
 
 ///|

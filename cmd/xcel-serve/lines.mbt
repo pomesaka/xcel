@@ -91,9 +91,9 @@ priv struct Deletion {
 }
 
 ///|
-/// サーバーが持つ削除の控えの数。画面の元に戻すの深さより多くしておく。
+/// サーバーが持つ、削除と範囲の移動のそれぞれの控えの数。画面の元に戻すの深さより多くしておく。
 /// WHY 限る: 列の削除の控えは、消えた列の全部の行のセルを持つ
-const DELETIONS_KEPT : Int32 = 100
+const KEPT_FOR_UNDO : Int32 = 100
 
 ///|
 /// 削除を元に戻せない理由。None なら戻せる。削除を当てる前に呼ぶ（位置を今の番地で比べる）。
@@ -181,7 +181,7 @@ fn apply_rows(
       let (removed, kept) = comments.delete_lines(name, req.edit)
       if blocker is None {
         edits.deletions.push({ version, lines, comments: kept, })
-        if edits.deletions.length() > DELETIONS_KEPT {
+        if edits.deletions.length() > KEPT_FOR_UNDO {
           edits.deletions.remove(0) |> ignore
         }
       }

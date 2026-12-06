@@ -570,6 +570,10 @@ pub(all) struct MovedFormula {
   before : String
 }
 
+type MovedRange
+pub fn MovedRange::keep_formula(Self, String, CellRef, String) -> Unit
+pub fn MovedRange::restoring_move(Self) -> RangeMove
+
 #derive(Eq, @debug.Debug)
 pub(all) enum NotRestored {
   Layout(String, LayoutPart)
@@ -654,6 +658,7 @@ pub fn RangeMove::moved(Self, String, CellRef) -> CellRef?
 pub fn RangeMove::moved_range(Self, String, Range) -> Range?
 pub fn RangeMove::overwritten(Self, String, CellRef) -> Bool
 pub fn RangeMove::overwritten_range(Self, String, Range) -> Bool
+pub fn RangeMove::reverse(Self) -> Self
 pub fn RangeMove::same_sheet(Self) -> Bool
 
 #derive(Eq, @debug.Debug)
@@ -903,6 +908,7 @@ pub fn Workbook::delete_lines(Self, String, LineEdit, (String, String, Int32, In
 pub fn Workbook::display(Self, Sheet, CellRef) -> Result[Display, NumFmtError]
 pub fn Workbook::filter_hidden_rows(Self, Sheet, AutoFilter) -> Array[(Int32, Bool)]
 pub fn Workbook::line_edits(Self) -> Array[(String, LineEdit)]
+pub fn Workbook::move_with_undo(Self, RangeMove, MoveRewrite) -> Result[(MoveReport, MovedRange), ModelError]
 pub fn Workbook::new() -> Self
 pub fn Workbook::range_moves(Self) -> Int32
 pub fn Workbook::rename_sheet(Self, Int32, String) -> Result[Unit, ModelError]
@@ -915,6 +921,7 @@ pub fn Workbook::sheet_index(Self, String) -> Int32?
 pub fn Workbook::sheets(Self) -> Array[Sheet]
 pub fn Workbook::to_1900_serial(Self, Double) -> Double
 pub fn Workbook::undo_delete(Self, DeletedLines, (String, String, Int32, Int32) -> String?) -> Result[(LineEditReport, Array[NotRestored]), ModelError]
+pub fn Workbook::undo_move(Self, MovedRange, MoveRewrite) -> Result[(MoveReport, Array[NotRestored]), ModelError]
 
 // Type aliases
 pub type FormulaRewrite = (String, String, Int32, Int32) -> String?
