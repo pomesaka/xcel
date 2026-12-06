@@ -308,6 +308,28 @@ test "sort は断るとき何も変えず、版も上げない" {
       400,
     ),
     ({ "sheet": "Data", "range": "A2:", "keys": keys }, 400),
+    (
+      { "sheet": "Data", "range": "A2:C4", "rows": [2, 3, 4], "header": true },
+      400,
+    ),
+    (
+      {
+        "sheet": "Data",
+        "range": "A2:C4",
+        "rows": [2, 3, 4],
+        "case_sensitive": false,
+      },
+      400,
+    ),
+    (
+      {
+        "sheet": "Data",
+        "range": "A2:C4",
+        "keys": keys,
+        "restore": [{ "sheet": "Data", "at": "A2", "value": 1 }],
+      },
+      400,
+    ),
     ({ "sheet": "Data", "range": "A2:C4", "keys": keys, "base": 3 }, 400),
     ({ "sheet": "Nope", "range": "A2:C4", "keys": keys }, 404),
     ({ "sheet": "Data", "range": "A2:F4", "keys": keys }, 409),
@@ -321,18 +343,15 @@ test "sort は断るとき何も変えず、版も上げない" {
   )
   for c in cases {
     let s = sort_state()
-    // 409 の行: G 列に配列数式を置き、範囲 A2:F4 に掛ける
-    s.book
-    .sheet("Data")
-    .unwrap()
-    .set(@core.CellRef::parse("F3").unwrap(), {
+    // 409 の行: F3 にこぼれる式を置いて F3:F4 にこぼし、範囲 A2:F4 に掛ける
+    let f3 = @core.CellRef::parse("F3").unwrap()
+    s.calc
+    .set_cell("Data", f3, {
       value: Empty,
-      formula: Some({
-        text: "{1;2}",
-        kind: Array(@core.Range::parse("F3:F4").unwrap()),
-      }),
+      formula: Some(@core.Formula::spill("{1;2}", f3)),
       style: 0,
     })
+    .unwrap()
     |> ignore
     let e = Edits::new()
     let before = data_rows(s)

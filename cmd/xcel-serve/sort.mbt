@@ -55,19 +55,21 @@ fn apply_sort(
     Rows(rows) => { sheet: name, range: req.range, rows, }
     Keys(keys~, header~, case_sensitive~) => {
       let r = req.range
-      // 見出しの行だけの範囲は、並べる行が無い（恒等の並びにする）
-      let range = if header && r.start.row < r.end.row {
-        { ..r, start: { ..r.start, row: r.start.row + 1, }, }
-      } else {
-        r
-      }
-      if header && r.start.row == r.end.row {
-        { sheet: name, range, rows: [r.start.row], }
-      } else {
-        @formula.sort_order(
-          { sheet: name, range, keys, case_sensitive, },
-          sheet,
-        )
+      match (header, r.start.row < r.end.row) {
+        // 見出しの行だけの範囲は、並べる行が無い（恒等の並びにする）
+        (true, false) => { sheet: name, range: r, rows: [r.start.row], }
+        (true, true) => {
+          let range = { ..r, start: { ..r.start, row: r.start.row + 1, }, }
+          @formula.sort_order(
+            { sheet: name, range, keys, case_sensitive, },
+            sheet,
+          )
+        }
+        (false, _) =>
+          @formula.sort_order(
+            { sheet: name, range: r, keys, case_sensitive, },
+            sheet,
+          )
       }
     }
   }

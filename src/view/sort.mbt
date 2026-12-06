@@ -117,6 +117,14 @@ pub fn parse_sort_body(j : Json) -> Result[SortBody, String] {
       Keys(keys~, header~, case_sensitive~)
     }
     (None, Some(Array(items))) => {
+      // 並びを当てる本文は鍵の指定を使わない。付いていたら、鍵で並べたつもりの書き間違いとして断る
+      for key in ["header", "case_sensitive"] {
+        if o.get(key) is Some(v) && !(v is Null) {
+          return Err(
+            "\{key} は keys（鍵で並べる）と一緒にだけ書く",
+          )
+        }
+      }
       let rows : Array[Int32] = []
       for item in items {
         guard item is Number(n, ..) && n == n.floor() && n >= 1.0 else {
@@ -141,6 +149,12 @@ pub fn parse_sort_body(j : Json) -> Result[SortBody, String] {
   let restore = match parse_restore(o) {
     Ok(r) => r
     Err(m) => return Err(m)
+  }
+  // restore は元に戻す本文（rows）が付ける。鍵で並べた結果の番地は送る側に分からないので、鍵の本文では断る
+  if how is Keys(..) && !restore.is_empty() {
+    return Err(
+      "restore は rows（並びを当てる）と一緒にだけ書く",
+    )
   }
   let client = match o.get("client") {
     Some(String(c)) => c

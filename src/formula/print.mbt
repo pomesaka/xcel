@@ -285,8 +285,16 @@ fn write_value(buf : StringBuilder, v : @core.Value) -> Unit {
 ///|
 /// 共有の式（xlsx の `t="shared"`）を、基準のセルから drow 行、dcol 列ずらしたセルの式にする。
 /// `$` の付いていない行と列だけが動く。シートの外へ出た参照は `#REF!` になる。
-pub fn Expr::shift(self : Expr, drow : Int32, dcol : Int32) -> Expr {
+/// qualified が偽なら、シート名の付いた参照はずらさない（並べ替えで動いた式。@formula.sort_rewrite）。
+pub fn Expr::shift(
+  self : Expr,
+  drow : Int32,
+  dcol : Int32,
+  qualified~ : Bool = true,
+) -> Expr {
+  let go = (e : Expr) => e.shift(drow, dcol, qualified~)
   match self {
+    Cell(Some(_), _) | Area(Some(_), _) if !qualified => self
     Cell(sheet, a) =>
       match shift_addr(a, drow, dcol) {
         Some(b) => Cell(sheet, b)
@@ -297,13 +305,12 @@ pub fn Expr::shift(self : Expr, drow : Int32, dcol : Int32) -> Expr {
         Some(a2) => Area(sheet, a2)
         None => Error(Ref)
       }
-    Unary(op, x) => Unary(op, x.shift(drow, dcol))
-    Percent(x) => Percent(x.shift(drow, dcol))
-    Binary(op, l, r) => Binary(op, l.shift(drow, dcol), r.shift(drow, dcol))
-    Call(name, args) => Call(name, args.map(fn(a) { a.shift(drow, dcol) }))
-    Apply(f, args) =>
-      Apply(f.shift(drow, dcol), args.map(fn(a) { a.shift(drow, dcol) }))
-    Paren(x) => Paren(x.shift(drow, dcol))
+    Unary(op, x) => Unary(op, go(x))
+    Percent(x) => Percent(go(x))
+    Binary(op, l, r) => Binary(op, go(l), go(r))
+    Call(name, args) => Call(name, args.map(go))
+    Apply(f, args) => Apply(go(f), args.map(go))
+    Paren(x) => Paren(go(x))
     Number(_)
     | Text(_)
     | Bool(_)

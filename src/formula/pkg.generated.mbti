@@ -144,7 +144,7 @@ pub fn Expr::reads_clock(Self) -> Bool
 pub fn Expr::reads_row_visibility(Self) -> Bool
 pub fn Expr::references(Self) -> Array[RefUse]
 pub fn Expr::rename_sheet(Self, String, String?) -> Self
-pub fn Expr::shift(Self, Int32, Int32) -> Self
+pub fn Expr::shift(Self, Int32, Int32, qualified? : Bool) -> Self
 pub fn Expr::to_formula(Self) -> String
 pub fn Expr::unimplemented_functions(Self) -> Array[String]
 pub fn Expr::value_references(Self) -> Array[RefUse]

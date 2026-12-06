@@ -46,22 +46,11 @@ pub fn Calc::sort_rows(
       seeds.push(k)
     }
   }
-  let seen : @hashset.HashSet[CellKey] = @hashset.HashSet(seeds)
   // 範囲のセルが空いたか埋まった。こぼしたい範囲が掛かるこぼれる式は、塞がれ方が変わりうる
-  // （範囲の移動と同じ決め方。#SPILL! の持ち主は want を知らないことがある）
-  for a in self.arrays {
-    if a.is_spill() &&
-      a.sheet == sheet &&
-      !seen.contains(a.owner) &&
-      (
-        a.want.overlaps(range) ||
-        (
-          self.stored(a.owner) is Error(Spill) &&
-          a.owner.at.row <= range.end.row &&
-          a.owner.at.col <= range.end.col
-        )
-      ) {
-      seeds.push(a.owner)
+  let seen : @hashset.HashSet[CellKey] = @hashset.HashSet(seeds)
+  for k in self.spills_over(sheet, range) {
+    if !seen.contains(k) {
+      seeds.push(k)
     }
   }
   let recalc = self.recalc_from(seeds, [], changed_ranges=[(sheet, range)])

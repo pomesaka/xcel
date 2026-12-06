@@ -6,6 +6,8 @@
 /// 根拠: Sort data in a range or table in Excel
 /// （https://support.microsoft.com/en-us/excel/sort-data-in-a-range-or-table-in-excel）の昇順の表と
 /// "Blank cells are always placed last, in both ascending and descending sorts"。
+/// FIXME: この文書はデータの並べ替え（メニュー）のもの。SORT と SORTBY 関数が同じ比べ方（空とエラーの置き場所、
+/// ハイフンとアポストロフィ、記号の順）かは、関数の文書に記述が無く、実機で確かめていない
 pub fn sort_compare(
   a : @core.Value,
   b : @core.Value,
@@ -44,7 +46,8 @@ pub fn sort_compare(
 /// - 順は 0〜9、空白と記号（文書の並び）、A〜Z、ほかの字（符号の位置の順）
 /// - アポストロフィとハイフンは無視する。それだけが違えば、ハイフンの多い方が後（アポストロフィだけの違いは同じ）
 /// - 大文字と小文字は区別しない。case_sensitive なら、ほかが同じときに同じ字の小文字を先にする（a A b B の順）
-/// FIXME: 日本語はふりがな（共有文字列の rPh）を読まず、字の符号の位置の順に並べる。Excel の既定はふりがなの順
+/// FIXME: 日本語はふりがな（共有文字列の rPh）を読まず、字の符号の位置の順に並べる。Excel の既定はふりがなの順。
+/// ASCII の外の字（é と É、全角の英字）は、大文字と小文字を同じに扱わず、符号の位置の順に並べる
 pub fn sort_text_compare(
   x : String,
   y : String,
@@ -164,36 +167,14 @@ pub fn sort_order(spec : @core.SortSpec, sheet : @core.Sheet) -> @core.RowOrder 
 pub fn sort_rewrite(
   read~ : (String) -> Expr? = read_or_none,
 ) -> @core.FormulaRewrite {
+  // 型は FormulaRewrite に合わせる。home は使わず、dcol は apply_row_order が 0 で渡す
   fn(text : String, _home : String, drow : Int32, dcol : Int32) -> String? {
     guard read(text) is Some(e) else { return None }
-    let out = e.shift_unqualified(drow, dcol)
+    let out = e.shift(drow, dcol, qualified=false)
     if out == e {
       Some(text)
     } else {
       Some(out.to_formula())
     }
-  }
-}
-
-///|
-/// シート名の無い参照だけを Expr::shift の決まりでずらす。
-fn Expr::shift_unqualified(self : Expr, drow : Int32, dcol : Int32) -> Expr {
-  let go = (e : Expr) => e.shift_unqualified(drow, dcol)
-  match self {
-    Cell(None, _) | Area(None, _) => self.shift(drow, dcol)
-    Cell(Some(_), _) | Area(Some(_), _) => self
-    Unary(op, x) => Unary(op, go(x))
-    Percent(x) => Percent(go(x))
-    Binary(op, l, r) => Binary(op, go(l), go(r))
-    Call(name, args) => Call(name, args.map(go))
-    Apply(f, args) => Apply(go(f), args.map(go))
-    Paren(x) => Paren(go(x))
-    Number(_)
-    | Text(_)
-    | Bool(_)
-    | Error(_)
-    | Name(_)
-    | ArrayConst(_)
-    | Missing => self
   }
 }
