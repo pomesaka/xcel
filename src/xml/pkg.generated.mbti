@@ -6,7 +6,9 @@ import {
 }
 
 // Values
-pub fn decode_utf8(BytesView) -> (Bool, String) raise XmlError
+pub fn attr_value(BytesView) -> String
+
+pub fn check_chars(BytesView) -> Unit raise XmlError
 
 pub fn edit_start_tag(String, Array[(String, String?)]) -> String raise XmlError
 
@@ -18,7 +20,13 @@ pub fn parse(String) -> Document raise XmlError
 
 pub fn parse_bytes(BytesView) -> Document raise XmlError
 
+pub fn strip_bom(BytesView) -> (Bool, BytesView)
+
 pub fn unescape_text(StringView) -> String
+
+pub fn unescape_utf8(BytesView) -> String
+
+pub fn utf8_string(BytesView) -> String
 
 // Errors
 pub(all) suberror XmlError {
@@ -35,6 +43,13 @@ pub struct Attr {
   eq : String
 }
 pub fn Attr::value(Self) -> String
+
+pub struct AttrCursor {
+  // private fields
+}
+pub fn AttrCursor::advance(Self) -> Bool
+pub fn AttrCursor::name_is(Self, BytesView) -> Bool
+pub fn AttrCursor::raw(Self) -> BytesView
 
 pub struct Document {
   bom : Bool
@@ -63,14 +78,14 @@ pub fn Element::text(Self) -> String
 pub fn Element::to_string(Self) -> String
 
 pub(all) enum Event {
-  Decl(StringView)
+  Decl(BytesView)
   StartTag(RawTag)
-  EndTag(name~ : StringView, tail~ : StringView)
-  Text(StringView)
-  CData(StringView)
-  Comment(StringView)
-  Pi(target~ : StringView, rest~ : StringView)
-  Doctype(StringView)
+  EndTag(name~ : BytesView, tail~ : BytesView)
+  Text(BytesView)
+  CData(BytesView)
+  Comment(BytesView)
+  Pi(target~ : BytesView, rest~ : BytesView)
+  Doctype(BytesView)
 }
 
 pub enum Node {
@@ -95,23 +110,26 @@ pub(all) enum Quote {
 pub fn Quote::to_char(Self) -> Char
 
 pub(all) struct RawAttr {
-  space : StringView
-  name : StringView
-  eq : StringView
+  space : BytesView
+  name : BytesView
+  eq : BytesView
   quote : Quote
-  raw : StringView
+  raw : BytesView
 }
 pub fn RawAttr::value(Self) -> String
 
 pub(all) struct RawTag {
-  name : StringView
-  attrs : Array[RawAttr]
-  tail : StringView
+  name : BytesView
+  attr_text : BytesView
+  tail : BytesView
   self_closing : Bool
 }
+pub fn RawTag::attr(Self, BytesView) -> BytesView?
+pub fn RawTag::attrs(Self) -> Array[RawAttr]
+pub fn RawTag::cursor(Self) -> AttrCursor
 
 type Reader
-pub fn Reader::Reader(String) -> Self
+pub fn Reader::Reader(BytesView) -> Self
 pub fn Reader::depth(Self) -> Int32
 pub fn Reader::event_end(Self) -> Int32
 pub fn Reader::event_start(Self) -> Int32

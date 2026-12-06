@@ -1,5 +1,5 @@
 ///|
-/// 元の部品の中の 1 つの要素の位置（文字列の位置、UTF-16）。
+/// 元の部品の中の 1 つの要素の位置（Src のバイトの位置）。
 /// 空の要素（`<x/>`）は close が None で、tag_end と end が同じ。
 priv struct Span {
   start : Int32
@@ -35,7 +35,7 @@ priv struct RowSpan {
 /// シートの部品の、sheetData と行の位置。read_sheet が読みながら埋める。`<c>` の位置は row_cells で行ごとに取る。
 /// 書き戻しは、変えたセルの `<c>` だけを差し替え、ほかの文字は元のまま写す。
 priv struct SheetLayout {
-  mut src : String
+  mut src : Src
   mut bom : Bool
   /// 根の要素の名前の接頭辞（`x:worksheet` なら `x:`）。足す要素にも同じ接頭辞を付ける
   mut prefix : String
@@ -50,7 +50,7 @@ priv struct SheetLayout {
 ///|
 fn SheetLayout::new() -> SheetLayout {
   {
-    src: "",
+    src: { bytes: b"", },
     bom: false,
     prefix: "",
     data: None,
@@ -74,7 +74,7 @@ fn SheetLayout::row_cells(
     return out
   }
   let base = rs.span.start
-  let r = @xml.Reader(self.slice(rs.span.start, rs.span.end))
+  let r = self.src.sub(rs.span.start, rs.span.end).reader()
   let mut col = -1
   while true {
     let ev = r.next() catch { e => raise fail(part, "\{e}") }
@@ -84,7 +84,7 @@ fn SheetLayout::row_cells(
     let end = base + r.event_end()
     match ev {
       StartTag(tag) if parent_depth(tag, depth) == 1 &&
-        local_name(tag.name) == "c" => {
+        tag_local(tag.name) == b"c" => {
         // r は部品の中の行（rs.from）と列を指す。行と列の編集を当て直したセルは、書き戻す位置に置く
         let orig = cell_ref(part, tag, rs.from, col)
         col = orig.col
@@ -97,20 +97,20 @@ fn SheetLayout::row_cells(
           to: to_col.map(c => { row: rs.row, col: c, }),
           span: { start, tag_end: end, close: None, end, },
           formula: None,
-          has_ref: raw_attr(tag, "r") is Some(_),
+          has_ref: raw_attr(tag, b"r") is Some(_),
         })
       }
       StartTag(tag) if parent_depth(tag, depth) == 2 &&
-        local_name(tag.name) == "f" =>
+        tag_local(tag.name) == b"f" =>
         if out.last() is Some(c) {
           c.formula = Some({ start, tag_end: end, close: None, end, })
         }
-      EndTag(name~, ..) if depth == 1 && local_name(name) == "c" =>
+      EndTag(name~, ..) if depth == 1 && tag_local(name) == b"c" =>
         if out.last() is Some(c) {
           c.span.close = Some(start)
           c.span.end = end
         }
-      EndTag(name~, ..) if depth == 2 && local_name(name) == "f" =>
+      EndTag(name~, ..) if depth == 2 && tag_local(name) == b"f" =>
         if out.last() is Some({ formula: Some(f), .. }) {
           f.close = Some(start)
           f.end = end
@@ -131,5 +131,5 @@ fn close_span(span : Span?, r : @xml.Reader) -> Unit {
 
 ///|
 fn SheetLayout::slice(self : SheetLayout, start : Int32, end : Int32) -> String {
-  self.src.unsafe_substring(start~, end~)
+  self.src.slice(start, end)
 }

@@ -135,7 +135,7 @@ fn check_renamed_refs(
     for c in top_level(part, src).children {
       // ハイパーリンクの行き先は part_edits が書き換える
       guard c.name == "extLst" else { continue }
-      let text = src.unsafe_substring(start=c.span.start, end=c.span.end)
+      let text = src.slice(c.span.start, c.span.end)
       for n in names {
         if mentions_sheet(text, n) {
           raise fail(
@@ -178,7 +178,7 @@ fn save_sheet_list(
     raise fail(part, "no sheets")
   }
   let span = top.children[si].span
-  let sheets_src = src.unsafe_substring(start=span.start, end=span.end)
+  let sheets_src = src.slice(span.start, span.end)
   let sheets_el = element_of(part, sheets_src)
   let originals = children(sheets_el, "sheet").to_array()
   // 関係の id の属性の（名前, 値）
@@ -223,9 +223,7 @@ fn save_sheet_list(
     }
   })
   let out = StringBuilder()
-  let (open, close) = open_close(
-    sheets_src.unsafe_substring(start=0, end=span.tag_end - span.start),
-  )
+  let (open, close) = open_close(src.slice(span.start, span.tag_end))
   out.write_string(open)
   let parts : Array[String?] = []
   for i, s in wb.sheets() {
@@ -268,7 +266,7 @@ fn save_sheet_list(
   // bookViews の activeTab と firstSheet を新しい位置に直す
   if top.children.search_by(c => c.name == "bookViews") is Some(bi) {
     let b = top.children[bi].span
-    let views = element_of(part, src.unsafe_substring(start=b.start, end=b.end))
+    let views = element_of(part, src.slice(b.start, b.end))
     let mut changed = false
     for v in children(views, "workbookView") {
       for attr in ["activeTab", "firstSheet"] {
@@ -293,7 +291,7 @@ fn save_sheet_list(
   edits.sort_by_key(e => e.0)
   // 名前を変えて戻したなど、中身が元と同じなら書かない（圧縮し直すとバイト列が変わるため）
   let text = apply_edits(src, edits)
-  if text != src {
+  if text != src.slice(0, src.length()) {
     put_text(archive, part, bom, text)
   }
   parts
@@ -355,9 +353,7 @@ fn add_child(
   let (bom, src) = part_text(archive, part)
   let top = top_level(part, src)
   // 根の終わりのタグ `</…>` の始まり
-  guard src.rev_find("</") is Some(at) && at >= top.root.start else {
-    raise fail(part, "no closing tag")
-  }
+  guard top.root.close is Some(at) else { raise fail(part, "no closing tag") }
   put_text(archive, part, bom, apply_edits(src, [(at, at, child)]))
 }
 
@@ -461,7 +457,7 @@ pub fn Book::rule_extensions(
     if c.name != "extLst" {
       return false
     }
-    let text = src.unsafe_substring(start=c.span.start, end=c.span.end)
+    let text = src.slice(c.span.start, c.span.end)
     text.contains("conditionalFormatting") || text.contains("dataValidation")
   })
 }

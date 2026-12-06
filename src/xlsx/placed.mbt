@@ -437,7 +437,7 @@ fn rel_target(
 fn read_placed(
   archive : Overlay,
   part : String,
-  src : String,
+  src : Src,
   top : TopLevel,
 ) -> Placed raise XlsxError {
   let rels = read_rels(archive, part)
@@ -447,10 +447,7 @@ fn read_placed(
   for c in top.children {
     match c.name {
       "tableParts" => {
-        let e = element_of(
-          part,
-          src.unsafe_substring(start=c.span.start, end=c.span.end),
-        )
+        let e = element_of(part, src.slice(c.span.start, c.span.end))
         for t in children(e, "tablePart") {
           let attrs : Map[String, String] = Map([])
           for a in t.attrs {
@@ -552,28 +549,25 @@ priv struct VmlShape {
 ///|
 /// VML の v:shape を文字で探す。VML は XML として読めないことがあるので、木にしない。
 /// ClientData の無い shape は飛ばす（セルの位置を持たない）。
-fn vml_shapes(name : String, text : String) -> Array[VmlShape] raise XlsxError {
+fn vml_shapes(name : String, text : Src) -> Array[VmlShape] raise XlsxError {
   let out = []
   let mut pos = 0
-  while text.unsafe_view(start=pos, end=text.length()).find("<v:shape")
-        is Some(i) {
-    let start = pos + i
-    let after = start + "<v:shape".length()
+  while text.find(b"<v:shape", from=pos) is Some(start) {
+    let after = start + 8
     // <v:shapetype> は飛ばす
     if after < text.length() &&
-      !" \t\r\n>".contains_char(text.at(after).unsafe_to_char()) {
+      !(text.bytes[after] is (b' ' | b'\t' | b'\r' | b'\n' | b'>')) {
       pos = after
       continue
     }
-    guard text.unsafe_view(start~, end=text.length()).find("</v:shape>")
-      is Some(j) else {
+    guard text.find(b"</v:shape>", from=start) is Some(close) else {
       raise fail(name, "a v:shape is not closed")
     }
-    let end = start + j + "</v:shape>".length()
-    let body = text.unsafe_substring(start~, end~)
+    let end = close + 10
+    let body = text.sub(start, end)
     pos = end
-    guard body.contains("ClientData") else { continue }
-    let note = if body.contains("ObjectType=\"Note\"") {
+    guard body.find(b"ClientData") is Some(_) else { continue }
+    let note = if body.find(b"ObjectType=\"Note\"") is Some(_) {
       match (vml_int(body, "x:Row"), vml_int(body, "x:Column")) {
         (Some(r), Some(c)) => Some((r, c))
         _ => raise fail(name, "a note without x:Row or x:Column")
@@ -583,7 +577,7 @@ fn vml_shapes(name : String, text : String) -> Array[VmlShape] raise XlsxError {
     }
     out.push({ span: (start, end), note, })
   }
-  if out.is_empty() && text.contains("ClientData") {
+  if out.is_empty() && text.find(b"ClientData") is Some(_) {
     raise fail(
       name, "the legacy drawing is not written with the v: and x: prefixes",
     )
@@ -593,24 +587,23 @@ fn vml_shapes(name : String, text : String) -> Array[VmlShape] raise XlsxError {
 
 ///|
 /// VML の `<tag>数</tag>` の数。
-fn vml_int(body : String, tag : String) -> Int32? {
+fn vml_int(body : Src, tag : String) -> Int32? {
   guard vml_text_span(body, tag) is Some((s, e)) else { return None }
-  Some(@string.parse_int(body.unsafe_view(start=s, end=e).trim())) catch {
+  Some(@string.parse_int(body.slice(s, e).trim())) catch {
     _ => None
   }
 }
 
 ///|
 /// VML の `<tag>…</tag>` の中身の位置。
-fn vml_text_span(body : String, tag : String) -> (Int32, Int32)? {
-  let open = "<" + tag + ">"
+fn vml_text_span(body : Src, tag : String) -> (Int32, Int32)? {
+  let open = @utf8.encode("<" + tag + ">")
   guard body.find(open) is Some(i) else { return None }
   let s = i + open.length()
-  guard body.unsafe_view(start=s, end=body.length()).find("</" + tag + ">")
-    is Some(j) else {
+  guard body.find(@utf8.encode("</" + tag + ">"), from=s) is Some(e) else {
     return None
   }
-  Some((s, s + j))
+  Some((s, e))
 }
 
 ///|
@@ -628,10 +621,7 @@ fn read_anchors(
         out.push(
           read_anchor(
             name,
-            element_of(
-              name,
-              src.unsafe_substring(start=c.span.start, end=c.span.end),
-            ),
+            element_of(name, src.slice(c.span.start, c.span.end)),
           ),
         )
       // Excel が新しい図（グラフの種類など）を古い版向けの図と並べて包む mc:AlternateContent は、中のアンカーを読まない
@@ -707,7 +697,7 @@ fn put_edits(
   archive : Overlay,
   name : String,
   bom : Bool,
-  src : String,
+  src : Src,
   edits : Array[(Int32, Int32, String)],
 ) -> Unit {
   if edits.is_empty() {
@@ -810,7 +800,7 @@ fn save_table(
   let top = top_level(name, src)
   let edits : Array[(Int32, Int32, String)] = []
   if range != t.range {
-    let tag = src.unsafe_substring(start=top.root.start, end=top.root.tag_end)
+    let tag = src.slice(top.root.start, top.root.tag_end)
     edits.push(
       (
         top.root.start,
@@ -820,7 +810,7 @@ fn save_table(
     )
   }
   for c in top.children {
-    let slice = src.unsafe_substring(start=c.span.start, end=c.span.end)
+    let slice = src.slice(c.span.start, c.span.end)
     match c.name {
       "autoFilter" | "sortState" => {
         let e = element_of(name, slice)
@@ -869,10 +859,7 @@ fn save_notes(
     let edits = []
     for c in top.children {
       guard c.name == "commentList" else { continue }
-      let e = element_of(
-        name,
-        src.unsafe_substring(start=c.span.start, end=c.span.end),
-      )
+      let e = element_of(name, src.slice(c.span.start, c.span.end))
       let mut changed = false
       let gone : Array[@xml.Element] = []
       for x in children(e, "comment") {
@@ -914,7 +901,7 @@ fn save_notes(
       match @core.cell_after(moves[:], at.start) {
         None => edits.push((c.span.start, c.span.end, ""))
         Some(to) if to != at.start => {
-          let tag = src.unsafe_substring(start=c.span.start, end=c.span.tag_end)
+          let tag = src.slice(c.span.start, c.span.tag_end)
           edits.push(
             (
               c.span.start,
@@ -945,7 +932,7 @@ fn save_vml(
     match @core.cell_after(moves[:], { row, col, }) {
       None => edits.push((start, end, ""))
       Some(to) if to.row != row || to.col != col => {
-        let body = src.unsafe_substring(start~, end~)
+        let body = src.sub(start, end)
         let inner : Array[(Int32, Int32, String)] = []
         let put = (tag : String, text : String) => {
           if vml_text_span(body, tag) is Some((a, b)) {
@@ -957,7 +944,7 @@ fn save_vml(
         if vml_text_span(body, "x:Anchor") is Some((a, b)) {
           let anchor = vml_anchor(
             name,
-            body.unsafe_substring(start=a, end=b),
+            body.slice(a, b),
             to.row - row,
             to.col - col,
           )
@@ -1034,10 +1021,7 @@ fn save_drawing(
       Err(m) => raise fail(name, m)
     }
     guard after != before else { continue }
-    let e = element_of(
-      name,
-      src.unsafe_substring(start=c.span.start, end=c.span.end),
-    )
+    let e = element_of(name, src.slice(c.span.start, c.span.end))
     let write = (tag : String, m : Mark) => {
       guard child(e, tag) is Some(x) else { return }
       let put = (t : String, v : String) => {

@@ -311,7 +311,7 @@ fn save_sheet(
   })
   // 書き換えが元と同じ文字なら、部品に触れない
   let src = layout.src
-  if all.iter().all(e => src.unsafe_view(start=e.0, end=e.1) == e.2) {
+  if all.iter().all(e => src.slice(e.0, e.1) == e.2) {
     return false
   }
   archive.replace(part, edited_utf8(src, all, layout.bom))
@@ -450,12 +450,9 @@ fn dimension_edit(
     return None
   }
   let tag = layout.slice(d.start, d.tag_end)
-  let r = @xml.Reader(tag)
+  let r = layout.src.sub(d.start, d.tag_end).reader()
   guard (r.next() catch { _ => None }) is Some(StartTag(t)) else { return None }
-  let old = t.attrs
-    .iter()
-    .find_first(a => a.name == "ref")
-    .bind(a => @core.Range::parse(a.value()))
+  let old = raw_attr(t, b"ref").bind(v => @core.Range::parse(v))
   guard old is Some(old) else { return None }
   if old.contains(used.start) && old.contains(used.end) {
     return None
@@ -519,25 +516,25 @@ fn as_empty(tag : String) -> String {
 
 ///|
 /// 元の文字に、(始まり, 終わり, 置く文字) の編集を当てる。編集は文書の順に並び、重ならない。
-fn apply_edits(src : String, edits : Array[(Int32, Int32, String)]) -> String {
+fn apply_edits(src : Src, edits : Array[(Int32, Int32, String)]) -> String {
   let buf = StringBuilder(capacity=src.length())
   let mut pos = 0
   for e in edits {
     let (start, end, text) = e
-    buf.write_string(src.unsafe_substring(start=pos, end=start))
+    buf.write_string(src.slice(pos, start))
     buf.write_string(text)
     pos = end
   }
-  buf.write_string(src.unsafe_substring(start=pos, end=src.length()))
+  buf.write_string(src.slice(pos, src.length()))
   buf.to_string()
 }
 
 ///|
 /// apply_edits を当てた文字を、UTF-8 のバイト列で作る（bom なら頭に BOM を付ける）。
 /// WHY: シートの部品は大きい（実際のブックで 9.6MB）。当てた文字を String（UTF-16 で 2 倍）に組んでから UTF-8 に
-/// 直すと、組む途中と写しと直した後が同時に残り、保存の RSS の山を押し上げる。元の文字は写さずに範囲で読む
+/// 直すと、組む途中と写しと直した後が同時に残り、保存の RSS の山を押し上げる。元のバイト列は写さずに範囲で読む
 fn edited_utf8(
-  src : String,
+  src : Src,
   edits : Array[(Int32, Int32, String)],
   bom : Bool,
 ) -> Bytes {
@@ -548,11 +545,11 @@ fn edited_utf8(
   let mut pos = 0
   for e in edits {
     let (start, end, text) = e
-    buf.write_string_utf8(src.unsafe_view(start=pos, end=start))
+    buf.write_bytesview(src.bytes[pos:start])
     buf.write_string_utf8(text)
     pos = end
   }
-  buf.write_string_utf8(src.unsafe_view(start=pos, end=src.length()))
+  buf.write_bytesview(src.bytes[pos:])
   buf.to_bytes()
 }
 
@@ -795,7 +792,9 @@ fn CellWriter::cell(
       if f is Some(_) {
         (Some("str"), Some(xml_text(self.part, encode_xstring(s))))
       } else if same_value &&
-        span.bind(c => shared_index(self.layout.slice(c.span.start, c.span.end)))
+        span.bind(c => {
+          shared_index(self.layout.src.sub(c.span.start, c.span.end))
+        })
         is Some(i) {
         // 値が変わらないセルは、元の項目（書式付きの文字かもしれない）を指したままにする
         (Some("s"), Some(i.to_string()))
@@ -883,8 +882,8 @@ fn formula_xml(
 
 ///|
 /// 元の `<c>` の文字から、共有の文字を指すセル（t="s"）の番号を読む。違えば None。
-fn shared_index(src : String) -> Int32? {
-  let r = @xml.Reader(src)
+fn shared_index(src : Src) -> Int32? {
+  let r = src.reader()
   let mut in_v = false
   let mut first = true
   while true {
@@ -893,13 +892,11 @@ fn shared_index(src : String) -> Int32? {
     match ev {
       StartTag(tag) if first => {
         first = false
-        guard tag.attrs.iter().any(a => a.name == "t" && a.value() == "s") else {
-          return None
-        }
+        guard raw_attr(tag, b"t") == Some("s") else { return None }
       }
-      StartTag(tag) => in_v = local_name(tag.name) == "v"
+      StartTag(tag) => in_v = tag_local(tag.name) == b"v"
       Text(t) if in_v =>
-        return Some(@string.parse_int(t.to_owned(), radix=10)) catch {
+        return Some(@string.parse_int(@xml.utf8_string(t), radix=10)) catch {
           _ => None
         }
       _ => ()
@@ -1032,17 +1029,16 @@ fn StringTable::index(
 }
 
 ///|
-/// 部品の文字（BOM の有無と、BOM を外した文字）。
-fn part_text(
-  archive : Overlay,
-  part : String,
-) -> (Bool, String) raise XlsxError {
+/// 部品の文字（BOM の有無と、BOM を外した文字）。UTF-8 として読めないか、XML で書けない文字があれば断る。
+fn part_text(archive : Overlay, part : String) -> (Bool, Src) raise XlsxError {
   guard part_bytes(archive, part) is Some(bytes) else {
     raise fail(part, "part not found")
   }
-  @xml.decode_utf8(bytes) catch {
+  let (bom, body) = @xml.strip_bom(bytes)
+  @xml.check_chars(body) catch {
     e => raise fail(part, "\{e}")
   }
+  (bom, { bytes: body, })
 }
 
 ///|
@@ -1076,16 +1072,14 @@ priv struct TopLevel {
 /// 根の直下の子 c の後ろに items を足し、count の属性を count にする編集。空の要素（`<x/>`）は開いて閉じ直す。
 fn append_to_child(
   part : String,
-  src : String,
+  src : Src,
   c : TopChild,
   items : String,
   count : Int32,
 ) -> Array[(Int32, Int32, String)] raise XlsxError {
-  let tag = start_tag(
-    part,
-    src.unsafe_substring(start=c.span.start, end=c.span.tag_end),
-    [("count", Some(count.to_string()))],
-  )
+  let tag = start_tag(part, src.slice(c.span.start, c.span.tag_end), [
+    ("count", Some(count.to_string())),
+  ])
   match c.span.close {
     Some(close) => [(c.span.start, c.span.tag_end, tag), (close, close, items)]
     None => {
@@ -1096,8 +1090,8 @@ fn append_to_child(
 }
 
 ///|
-fn top_level(part : String, src : String) -> TopLevel raise XlsxError {
-  let r = @xml.Reader(src)
+fn top_level(part : String, src : Src) -> TopLevel raise XlsxError {
+  let r = src.reader()
   let mut root : Span? = None
   let mut root_name = ""
   let children : Array[TopChild] = []
@@ -1115,14 +1109,14 @@ fn top_level(part : String, src : String) -> TopLevel raise XlsxError {
             close: None,
             end: r.event_end(),
           })
-          root_name = tag.name.to_owned()
+          root_name = @xml.utf8_string(tag.name)
         } else if depth == 1 {
           let attrs : Map[String, String] = Map([])
-          for a in tag.attrs {
-            attrs.set(a.name.to_owned(), a.value())
+          for a in tag.attrs() {
+            attrs.set(@xml.utf8_string(a.name), a.value())
           }
           let c : TopChild = {
-            name: local_name(tag.name).to_owned(),
+            name: @xml.utf8_string(tag_local(tag.name)),
             span: {
               start: r.event_start(),
               tag_end: r.event_end(),
@@ -1176,7 +1170,7 @@ fn save_shared_strings(
   let top = top_level(part, src)
   let old_count = root_attr(
     part,
-    src.unsafe_substring(start=top.root.start, end=top.root.tag_end),
+    src.slice(top.root.start, top.root.tag_end),
     "count",
   )
   let count = match old_count {
@@ -1202,7 +1196,7 @@ fn save_shared_strings(
   let total = (strings.base.texts.length() + strings.added.length()).to_string()
   let root_tag = start_tag(
     part,
-    src.unsafe_substring(start=top.root.start, end=top.root.tag_end),
+    src.slice(top.root.start, top.root.tag_end),
     if strings.added.is_empty() {
       [("count", count)]
     } else {
@@ -1210,16 +1204,16 @@ fn save_shared_strings(
     },
   )
   let (open, close) = match top.root.close {
-    Some(c) => (root_tag, src.unsafe_substring(start=c, end=top.root.end))
+    Some(c) => (root_tag, src.slice(c, top.root.end))
     None => open_close(root_tag)
   }
   let inner_end = top.root.close.unwrap_or(top.root.tag_end)
-  let text = src.unsafe_substring(start=0, end=top.root.start) +
+  let text = src.slice(0, top.root.start) +
     open +
-    src.unsafe_substring(start=top.root.tag_end, end=inner_end) +
+    src.slice(top.root.tag_end, inner_end) +
     added.to_string() +
     close +
-    src.unsafe_substring(start=top.root.end, end=src.length())
+    src.slice(top.root.end, src.length())
   put_text(archive, part, bom, text)
 }
 
@@ -1230,25 +1224,25 @@ fn root_attr(
   tag : String,
   name : StringView,
 ) -> String? raise XlsxError {
-  let r = @xml.Reader(tag)
+  let r = @xml.Reader(@utf8.encode(tag))
   match (r.next() catch { e => raise fail(part, "\{e}") }) {
-    Some(StartTag(t)) => raw_attr(t, name)
+    Some(StartTag(t)) => raw_attr(t, @utf8.encode(name))
     _ => None
   }
 }
 
 ///|
 /// シートの部品の、共有文字列を指すセル（sheetData の行の t="s" の `<c>`）の数。
-fn shared_refs(part : String, src : String) -> Int32 raise XlsxError {
-  let r = @xml.Reader(src)
+fn shared_refs(part : String, src : Src) -> Int32 raise XlsxError {
+  let r = src.reader()
   let mut n = 0
   while true {
     let ev = r.next() catch { e => raise fail(part, "\{e}") }
     guard ev is Some(ev) else { break }
     if ev is StartTag(tag) &&
       parent_depth(tag, r.depth()) == 3 &&
-      local_name(tag.name) == "c" &&
-      raw_attr(tag, "t") == Some("s") {
+      tag_local(tag.name) == b"c" &&
+      raw_attr(tag, b"t") == Some("s") {
       n += 1
     }
   }
@@ -1408,7 +1402,7 @@ fn save_styles(
 /// 根の直下の子 name（fonts、cellXfs など）の、子の要素の文字を順に。name が無ければ空。
 fn child_texts(
   part : String,
-  src : String,
+  src : Src,
   top : TopLevel,
   name : String,
 ) -> Array[String] raise XlsxError {
@@ -1416,10 +1410,8 @@ fn child_texts(
     return []
   }
   let span = top.children[i].span
-  let text = src.unsafe_substring(start=span.start, end=span.end)
-  top_level(part, text).children.map(c => {
-    text.unsafe_substring(start=c.span.start, end=c.span.end)
-  })
+  let sub = src.sub(span.start, span.end)
+  top_level(part, sub).children.map(c => sub.slice(c.span.start, c.span.end))
 }
 
 ///|
@@ -1431,11 +1423,12 @@ fn set_child(
   name : String,
   child : String?,
 ) -> String raise XlsxError {
-  let top = top_level(part, elem)
+  let src = Src::of_string(elem)
+  let top = top_level(part, src)
   match top.children.search_by(c => c.name == name) {
     Some(i) => {
       let c = top.children[i]
-      apply_edits(elem, [(c.span.start, c.span.end, child.unwrap_or(""))])
+      apply_edits(src, [(c.span.start, c.span.end, child.unwrap_or(""))])
     }
     None =>
       match child {
@@ -1443,11 +1436,9 @@ fn set_child(
         Some(text) =>
           match top.root.close {
             Some(_) =>
-              apply_edits(elem, [(top.root.tag_end, top.root.tag_end, text)])
+              apply_edits(src, [(top.root.tag_end, top.root.tag_end, text)])
             None => {
-              let (open, end_tag) = open_close(
-                elem.unsafe_substring(start=0, end=top.root.tag_end),
-              )
+              let (open, end_tag) = open_close(src.slice(0, top.root.tag_end))
               open + text + end_tag
             }
           }
@@ -1485,10 +1476,11 @@ fn derived_xf(
   if align_changed {
     attrs.push(("applyAlignment", Some("1")))
   }
-  let top = top_level(part, text)
+  let src = Src::of_string(text)
+  let top = top_level(part, src)
   let tag_end = top.root.tag_end
-  let out = start_tag(part, text.unsafe_substring(start=0, end=tag_end), attrs) +
-    text.unsafe_substring(start=tag_end, end=text.length())
+  let out = start_tag(part, src.slice(0, tag_end), attrs) +
+    src.slice(tag_end, src.length())
   if align_changed {
     // 変わった属性だけを替え、縦の揃えなどほかの属性は残す
     let edits : Array[(String, String?)] = []
@@ -1502,11 +1494,7 @@ fn derived_xf(
       Some(i) => {
         let c = top.children[i]
         as_empty(
-          start_tag(
-            part,
-            text.unsafe_substring(start=c.span.start, end=c.span.tag_end),
-            edits,
-          ),
+          start_tag(part, src.slice(c.span.start, c.span.tag_end), edits),
         )
       }
       None => "<\{p}alignment\{alignment_attrs(f)}/>"
@@ -1622,11 +1610,9 @@ fn set_full_calc_on_load(
       (
         c.span.start,
         c.span.tag_end,
-        start_tag(
-          part,
-          src.unsafe_substring(start=c.span.start, end=c.span.tag_end),
-          [("fullCalcOnLoad", Some("1"))],
-        ),
+        start_tag(part, src.slice(c.span.start, c.span.tag_end), [
+          ("fullCalcOnLoad", Some("1")),
+        ]),
       )
     }
     None => {
@@ -1673,7 +1659,7 @@ fn merges_rewrite(
       if all.search_by(e => e.0 == span.start && e.1 == span.end) is Some(j) {
         all.remove(j) |> ignore
       }
-      let tag = src.unsafe_substring(start=span.start, end=span.tag_end)
+      let tag = src.slice(span.start, span.tag_end)
       all.push((span.start, span.end, merge_cells_text(part, tag, merges, p)))
     }
     None => {
@@ -1715,7 +1701,7 @@ fn cols_rewrite(
       let text = match
         all.search_by(e => e.0 == span.start && e.1 == span.end) {
         Some(j) => all.remove(j).2
-        None => src.unsafe_substring(start=span.start, end=span.end)
+        None => src.slice(span.start, span.end)
       }
       (span.start, span.end, text)
     }
