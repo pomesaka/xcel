@@ -119,8 +119,9 @@ pub struct Cell {
   value : Value
   formula : Formula?
   style : Int32
+  phonetic : String?
 }
-pub fn Cell::new(Value, formula? : Formula, style? : Int32) -> Self
+pub fn Cell::new(Value, formula? : Formula, style? : Int32, phonetic? : String) -> Self
 pub fn Cell::with_formula(Self, Formula?) -> Self
 pub fn Cell::with_style(Self, Int32) -> Self
 pub fn Cell::with_value(Self, Value) -> Self

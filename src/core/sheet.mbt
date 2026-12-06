@@ -77,18 +77,26 @@ pub struct Cell {
   formula : Formula?
   /// StyleTable::cell_formats の番号。0 は既定の書式。
   style : Int32
+  /// 読み（ふりがな）。xlsx の共有文字列か inlineStr の `<rPh>` の `<t>` をつないだ写しで、値が文字で式の無いセルだけが持つ。
+  /// 値を替えると消える（with_value）。セルと一緒に動くので、移動、並べ替え、行の挿入で付いていく。PHONETIC が返す
+  phonetic : String?
 }
 
 ///|
 /// セル。式も書式も無いなら、値だけを渡す。
-pub fn Cell::new(value : Value, formula? : Formula, style~ : Int32 = 0) -> Cell {
-  { value, formula, style, }
+pub fn Cell::new(
+  value : Value,
+  formula? : Formula,
+  style~ : Int32 = 0,
+  phonetic? : String,
+) -> Cell {
+  { value, formula, style, phonetic, }
 }
 
 ///|
-/// 値だけを替えたセル。
+/// 値を替えたセル。読みは元の文字のものなので消す。
 pub fn Cell::with_value(self : Cell, value : Value) -> Cell {
-  { ..self, value, }
+  { ..self, value, phonetic: None, }
 }
 
 ///|

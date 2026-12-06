@@ -1181,7 +1181,7 @@ pub fn Book::check_line_edit(
       archive,
       part,
       orig,
-      self.parts.strings.texts,
+      self.parts.strings,
       wb.date_system(),
       self.parts.dynamic.cells,
       layout=SheetLayout::new(),

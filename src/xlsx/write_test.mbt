@@ -1285,3 +1285,92 @@ test "共有文字列を指すセルの数が変わらなければ、sharedStrin
     before.get("xl/sharedStrings.xml"),
   )
 }
+
+///|
+test "読みのあるセルは、同じ文字と読みの元の項目を指し、無ければ <rPh> 付きの項目を足す" {
+  // 0: 読みあり、1: 読みなし、2: 書式付きで読みあり
+  let sst = "<si><t>漢字</t><rPh sb=\"0\" eb=\"2\"><t>カンジ</t></rPh><phoneticPr fontId=\"1\"/></si>" +
+    "<si><t>漢字</t></si>" +
+    "<si><r><rPr><b/></rPr><t>山田</t></r><rPh sb=\"0\" eb=\"2\"><t>ヤマダ</t></rPh></si>"
+  let sheet = @testbook.sheet_xml(
+    "<row r=\"1\"><c r=\"A1\" t=\"s\"><v>0</v></c></row>",
+  )
+  let cases : Array[
+    (String, (@xlsx.Book) -> Unit, String, @core.Value, String?),
+  ] = [
+    (
+      "動かしたセルは、同じ文字と読みの元の項目",
+      book => set(book, "B1", sheet_of(book).get(cell_ref("A1")).unwrap()),
+      "<c r=\"B1\" t=\"s\"><v>0</v></c>",
+      Text("漢字"),
+      Some("カンジ"),
+    ),
+    (
+      "読みの違うセルは、項目を足す",
+      book => {
+        set(book, "B1", @core.Cell::new(Text("漢字"), phonetic="カンヂ"))
+      },
+      "<c r=\"B1\" t=\"s\"><v>3</v></c>",
+      Text("漢字"),
+      Some("カンヂ"),
+    ),
+    (
+      "読みの無いセルは、読みの無い元の項目",
+      book => set(book, "B1", @core.Cell::new(Text("漢字"))),
+      "<c r=\"B1\" t=\"s\"><v>1</v></c>",
+      Text("漢字"),
+      None,
+    ),
+    (
+      "書式付きの項目は、文字と読みが同じでも使い回さない",
+      book => {
+        set(book, "B1", @core.Cell::new(Text("山田"), phonetic="ヤマダ"))
+      },
+      "<c r=\"B1\" t=\"s\"><v>3</v></c>",
+      Text("山田"),
+      Some("ヤマダ"),
+    ),
+  ]
+  for c in cases {
+    let (out, reopened) = edited_sheet(sheet, c.1, shared_strings=sst)
+    assert_true(out.contains(c.2), msg=c.0)
+    assert_eq(
+      sheet_of(reopened).get(cell_ref("B1")).map(x => (x.value, x.phonetic)),
+      Some((c.3, c.4)),
+      msg=c.0,
+    )
+  }
+  // 文字を書き換えると、同じ文字でも読みは消え、読みの無い項目を指す
+  let (out, reopened) = edited_sheet(
+    sheet,
+    book => {
+      let a = sheet_of(book).get(cell_ref("A1")).unwrap()
+      set(book, "A1", a.with_value(Text("漢字")))
+    },
+    shared_strings=sst,
+  )
+  assert_true(out.contains("<c r=\"A1\" t=\"s\"><v>1</v></c>"))
+  assert_eq(sheet_of(reopened).get(cell_ref("A1")).bind(x => x.phonetic), None)
+}
+
+///|
+test "共有の文字の部品が無いブックは、読みを <is> の <rPh> に書く" {
+  let parts = @testbook.minimal_parts()
+  let book = @xlsx.Book::open(@testbook.build(parts))
+  set(book, "A1", @core.Cell::new(Text("東京<"), phonetic="トウキョウ&"))
+  let out = book.save()
+  assert_true(
+    unzip(out)
+    .get("xl/worksheets/sheet1.xml")
+    .unwrap()
+    .contains(
+      "<is><t xml:space=\"preserve\">東京&lt;</t><rPh sb=\"0\" eb=\"3\"><t>トウキョウ&amp;</t></rPh></is>",
+    ),
+  )
+  assert_eq(
+    sheet_of(@xlsx.Book::open(out))
+    .get(cell_ref("A1"))
+    .map(c => (c.value, c.phonetic)),
+    Some((Text("東京<"), Some("トウキョウ&"))),
+  )
+}

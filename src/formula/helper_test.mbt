@@ -11,6 +11,7 @@ fn env_of(
   hidden_rows~ : Array[Int32] = [],
   filtered_rows~ : Array[Int32] = [],
   formulas~ : Array[(String, String)] = [],
+  phonetics~ : Array[(String, String)] = [],
   sheet_names~ : Array[String] = ["Sheet1", "Sheet2"],
 ) -> @formula.Env {
   let m : Map[String, @core.Value] = Map([])
@@ -80,6 +81,15 @@ fn env_of(
         let key = if f.0.contains("!") { f.0 } else { "Sheet1!" + f.0 }
         if key == s + "!" + c.to_a1() {
           return Some(@formula.parse(f.1) catch { _ => panic() })
+        }
+      }
+      None
+    },
+    cell_phonetic: (s, c) => {
+      for p in phonetics {
+        let key = if p.0.contains("!") { p.0 } else { "Sheet1!" + p.0 }
+        if key == s + "!" + c.to_a1() {
+          return Some(p.1)
         }
       }
       None
