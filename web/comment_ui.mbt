@@ -14,6 +14,7 @@ fn comment_around(app : App) -> Around? {
     range: { start: { row: m.r0, col: m.c0, }, end: { row: m.r1, col: m.c1, }, },
     today: today_iso(),
     connected: app.conn_error == "",
+    file: app.file,
   })
 }
 
