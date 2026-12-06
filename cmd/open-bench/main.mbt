@@ -9,6 +9,7 @@
 /// - parse: inflate に加えて、その部品を XML の読み手で終わりまで読む。モデルには入れない
 /// - xlsx: Book::open まで
 /// - xlsx-all: Book::open を n 回して、開いた本を全部持つ
+/// - exprs: Book::open の後、セルの式を全部 @formula.parse して、n 組を持つ
 /// - new: Calc::new まで
 /// - new-all: Book::open と Calc::new を n 回して、開いた本と Calc を全部持つ
 ///
@@ -59,6 +60,43 @@ async fn main {
     }
     hold(
       "{\"part_bytes\": \{part.length()}, \"events\": \{events}, \"file_bytes\": \{bytes.length()}}",
+    )
+    return
+  }
+  if stop == "exprs" {
+    // 式を全部読んで、n 組を持つ。1 組と 2 組の footprint の差が、式の木の大きさ
+    let book = @xlsx.Book::open(bytes) catch {
+      e => {
+        println("読めない: \{e}")
+        @env.exit(1)
+      }
+    }
+    let kept : Array[Array[@formula.Expr]] = []
+    for _ in 0..<n {
+      let exprs = []
+      for sheet in book.workbook.sheets() {
+        for x in sheet.cells() {
+          if x.1.formula is Some(f) {
+            exprs.push(@formula.parse(f.text)) catch {
+              _ => ()
+            }
+          }
+        }
+      }
+      kept.push(exprs)
+    }
+    // 式を A1 の位置へずらした綴りの種類の数。同じ形の式（下へ写した式など）が 1 つの木を共有できれば、この数まで減る
+    let shapes : @hashset.HashSet[String] = @hashset.HashSet([])
+    for sheet in book.workbook.sheets() {
+      for x in sheet.cells() {
+        if x.1.formula is Some(f) {
+          let e = @formula.parse(f.text) catch { _ => continue }
+          shapes.insert(e.shift(-x.0.row, -x.0.col).to_formula())
+        }
+      }
+    }
+    hold(
+      "{\"n\": \{n}, \"exprs\": \{kept[0].length()}, \"shapes\": \{shapes.length()}}",
     )
     return
   }
