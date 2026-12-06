@@ -224,7 +224,8 @@ fn save_sheet(
       freeze: orig.freeze(),
       auto_filter: orig.auto_filter(),
     }
-    // orig を、当て直した後のシートにする（セルの外の比べと書き直しに使う）
+    // orig を、当て直した後のシートにする（セルの外の比べと書き直しに使う）。セルの比べは base で済んでいる
+    drop_cell_formulas(orig)
     replay(part, orig, edits)
     all.append(
       part_edits(
@@ -311,13 +312,12 @@ fn save_sheet(
       x.1.compare(y.1)
     }
   })
-  let text = apply_edits(layout.src, all)
-  if text == layout.src {
+  // 書き換えが元と同じ文字なら、部品に触れない
+  let src = layout.src
+  if all.iter().all(e => src.unsafe_view(start=e.0, end=e.1) == e.2) {
     return false
   }
-  let body = @utf8.encode(text)
-  let bytes = if layout.bom { b"\xEF\xBB\xBF" + body } else { body }
-  archive.replace(part, bytes)
+  archive.replace(part, edited_utf8(src, all, layout.bom))
   true
 }
 
@@ -533,6 +533,30 @@ fn apply_edits(src : String, edits : Array[(Int32, Int32, String)]) -> String {
   }
   buf.write_string(src.unsafe_substring(start=pos, end=src.length()))
   buf.to_string()
+}
+
+///|
+/// apply_edits を当てた文字を、UTF-8 のバイト列で作る（bom なら頭に BOM を付ける）。
+/// WHY: シートの部品は大きい（実際のブックで 9.6MB）。当てた文字を String（UTF-16 で 2 倍）に組んでから UTF-8 に
+/// 直すと、組む途中と写しと直した後が同時に残り、保存の RSS の山を押し上げる。元の文字は写さずに範囲で読む
+fn edited_utf8(
+  src : String,
+  edits : Array[(Int32, Int32, String)],
+  bom : Bool,
+) -> Bytes {
+  let buf = @buffer.Buffer(capacity=src.length() + 16)
+  if bom {
+    buf.write_bytesview(b"\xEF\xBB\xBF")
+  }
+  let mut pos = 0
+  for e in edits {
+    let (start, end, text) = e
+    buf.write_string_utf8(src.unsafe_view(start=pos, end=start))
+    buf.write_string_utf8(text)
+    pos = end
+  }
+  buf.write_string_utf8(src.unsafe_view(start=pos, end=src.length()))
+  buf.to_bytes()
 }
 
 ///|
