@@ -16,9 +16,6 @@ type Command
 
 type Output
 
-#derive(Eq, @debug.Debug)
-type TableFormat
-
 // Type aliases
 
 // Traits

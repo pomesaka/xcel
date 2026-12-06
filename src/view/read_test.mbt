@@ -1,0 +1,191 @@
+///|
+/// 計算を使わない問い（sheets、read、table、check）に答える ReadSource。評価器は呼ばれれば止める。
+fn plain_source(
+  origin : @view.ReadOrigin,
+  book : @core.Workbook,
+  circular~ : Array[(String, @core.CellRef)] = [],
+  computed~ : Array[String] = [],
+) -> @view.ReadSource {
+  {
+    origin,
+    book,
+    cf_evaluator: _ => abort("cf_evaluator は呼ばない"),
+    validation_evaluator: _ => abort("validation_evaluator は呼ばない"),
+    is_spilled: (_, _) => false,
+    circular: () => circular,
+    computed: (_, at) => computed.contains(at.to_a1()),
+    shared_anchor: (_, _) => None,
+    rule_extensions: _ => false,
+    warnings: [],
+  }
+}
+
+///|
+fn small_book() -> @core.Workbook {
+  let wb = @core.Workbook::new()
+  let s = @core.Sheet::new("S")
+  s.set(@core.CellRef::parse("A1").unwrap(), @core.Cell::new(Number(1.0)))
+  |> ignore
+  s.set(
+    @core.CellRef::parse("B1").unwrap(),
+    @core.Cell::new(Number(2.0), formula=@core.Formula::normal("A1+1")),
+  )
+  |> ignore
+  wb.add_sheet(s) |> ignore
+  wb
+}
+
+///|
+test "ReadQuery の JSON は往復で同じ問いに戻る" {
+  let r = @core.Range::parse("A1:C9")
+  let find : @view.FindQuery = {
+    text: "x",
+    look_in: Formulas,
+    match_case: true,
+    whole_cell: true,
+  }
+  let cases : Array[@view.ReadQuery] = [
+    Sheets,
+    Read(sheet=None, range=None, with_empty_formulas=false),
+    Read(sheet=Some("S"), range=r, with_empty_formulas=true),
+    Table(sheet=None, header=None, range=None, key=None, xwb=false),
+    Table(
+      sheet=Some("S"),
+      header=Some({ first: 1, last: 2, }),
+      range=r,
+      key=Some("ID"),
+      xwb=true,
+    ),
+    Cf(sheet=None, range=None, header_row=None, rule=None),
+    Cf(sheet=Some("S"), range=r, header_row=Some(0), rule=Some(3)),
+    CfRules(sheet=Some("S")),
+    Validations(sheet=None),
+    Find(sheet=None, query={ ..find, look_in: Values, match_case: false, }),
+    Find(sheet=Some("S"), query=find),
+    Check,
+  ]
+  for q in cases {
+    let j = q.to_json()
+    assert_eq(@view.parse_read_query(j), Ok(q), msg=j.stringify())
+    // 文字にして送っても同じ
+    assert_eq(
+      @view.parse_read_query(@json.parse(j.stringify())),
+      Ok(q),
+      msg=j.stringify(),
+    )
+  }
+}
+
+///|
+test "parse_read_query は知らない command、型の違う欄、読めない範囲を断る" {
+  let cases : Array[(String, Json)] = [
+    ("object でない", Json::array([])),
+    ("command が無い", { "sheet": "S" }),
+    ("知らない command", { "command": "bogus" }),
+    ("sheet が文字でない", { "command": "read", "sheet": 1 }),
+    ("範囲が読めない", { "command": "read", "range": "A1:" }),
+    ("真偽値でない", { "command": "read", "with_empty_formulas": "yes" }),
+    ("rule が整数でない", { "command": "cf", "rule": 1.5 }),
+    ("header_rows が逆", { "command": "table", "header_rows": [3, 1] }),
+    ("find の条件が無い", { "command": "find" }),
+    ("探す文字が空", { "command": "find", "find": { "q": "" } }),
+  ]
+  for c in cases {
+    assert_true(@view.parse_read_query(c.1) is Err(_), msg=c.0)
+  }
+}
+
+///|
+test "source は object の答えに付き、sheets と table --as xwb には付かない" {
+  let source_of = (q : @view.ReadQuery, origin : @view.ReadOrigin) => {
+    match @view.answer(q, plain_source(origin, small_book())) {
+      Object(o) => o.get("source")
+      _ => None
+    }
+  }
+  let read : @view.ReadQuery = Read(
+    sheet=None,
+    range=None,
+    with_empty_formulas=false,
+  )
+  let table = (xwb : Bool) => {
+    @view.ReadQuery::Table(sheet=None, header=None, range=None, key=None, xwb~)
+  }
+  // (問い, 読んだ所, 付く source)
+  let cases : Array[(@view.ReadQuery, @view.ReadOrigin, Json?)] = [
+    (read, Server, Some("server")),
+    (read, File, Some("file")),
+    (Check, Server, Some("server")),
+    (Check, File, Some("file")),
+    (table(false), Server, Some("server")),
+    (table(true), Server, None),
+    (Sheets, Server, None),
+  ]
+  for c in cases {
+    assert_eq(source_of(c.0, c.1), c.2, msg=c.0.to_json().stringify())
+  }
+}
+
+///|
+test "read の computed は印のある値のセルにだけ付き、check は循環を返す" {
+  let src = plain_source(File, small_book(), computed=["B1", "C9"], circular=[
+    ("S", @core.CellRef::parse("B1").unwrap()),
+  ])
+  let read = @view.answer(
+    Read(sheet=None, range=None, with_empty_formulas=false),
+    src,
+  )
+  guard read is Object(o) && o.get("cells") is Some(Array(cells)) else {
+    fail("cells が無い")
+  }
+  let marked = cells.filter_map(c => {
+    guard c is Object(c) && c.get("ref") is Some(String(r)) else { None }
+    if c.get("computed") is Some(True) {
+      Some(r)
+    } else {
+      None
+    }
+  })
+  assert_eq(marked, ["B1"])
+  let check = @view.answer(Check, src)
+  assert_eq(check, {
+    "circular": [{ "sheet": "S", "at": "B1" }],
+    "source": "file",
+  })
+}
+
+///|
+test "answer は無いシートを断る" {
+  let src = plain_source(Server, small_book())
+  let cases : Array[@view.ReadQuery] = [
+    Read(sheet=Some("Nope"), range=None, with_empty_formulas=false),
+    Table(sheet=Some("Nope"), header=None, range=None, key=None, xwb=false),
+    Validations(sheet=Some("Nope")),
+  ]
+  for q in cases {
+    let got = try @view.answer(q, src) catch {
+      @view.ReadError(m) => m
+    } noraise {
+      _ => "答えた"
+    }
+    assert_eq(got, "no sheet named Nope")
+  }
+}
+
+///|
+test "read_failed は check が循環を見つけたときだけ真" {
+  let read : @view.ReadQuery = Read(
+    sheet=None,
+    range=None,
+    with_empty_formulas=false,
+  )
+  let cases : Array[(@view.ReadQuery, Json, Bool)] = [
+    (Check, { "circular": [{ "sheet": "S", "at": "A1" }] }, true),
+    (Check, { "circular": [] }, false),
+    (read, { "circular": [{ "sheet": "S", "at": "A1" }] }, false),
+    (Check, { "error": "x" }, false),
+  ]
+  for c in cases {
+    assert_eq(@view.read_failed(c.0, c.1), c.2, msg=c.1.stringify())
+  }
+}

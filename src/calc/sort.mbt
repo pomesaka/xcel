@@ -23,20 +23,13 @@ pub fn Calc::sort_rows(
   }
   self.extents.clear()
   self.build()
-  // 循環のセルの控えを、並べ替えの後の番地に移す。式が変わったセルは下の計算が決め直す
-  let circular = self.circular
-    .iter()
-    .map(k => {
-      match order.moved(k.sheet, k.at) {
-        Some(at) => { sheet: k.sheet, at, }
-        None => k
-      }
-    })
-    .collect()
-  self.circular.clear()
-  for k in circular {
-    self.circular.insert(k)
-  }
+  // 循環のセルと計算したセルの控えを、並べ替えの後の番地に移す。式が変わったセルは下の計算が決め直す
+  self.shift_marks(k => {
+    match order.moved(k.sheet, k.at) {
+      Some(at) => Some({ sheet: k.sheet, at, })
+      None => Some(k)
+    }
+  })
   // 動いた式（行の変わったセルの式）
   let seeds : Array[CellKey] = []
   for k, _ in self.formulas {
