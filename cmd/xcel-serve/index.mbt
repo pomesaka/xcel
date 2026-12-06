@@ -203,7 +203,7 @@ const INDEX_TAIL : String =
   #|  #view-new .composer { border-top: 0; padding-top: var(--space-4); }
   #|  .store { margin: 0; color: var(--reading-secondary); font: var(--weight-body) var(--text-caption)/var(--text-caption-line-height) var(--font-control); overflow-wrap: anywhere; }
   #|  .store:empty { display: none; }
-  #|  #note-card { position: fixed; z-index: 4; box-sizing: border-box; width: min(18rem, calc(100vw - 2 * var(--space-2))); max-height: 40vh; overflow: auto;
+  #|  #note-card { position: fixed; z-index: 1; /* 読むだけの札なので、検索の面、コメントのパネル、打っている欄より下 */ box-sizing: border-box; width: min(18rem, calc(100vw - 2 * var(--space-2))); max-height: 40vh; overflow: auto;
   #|    padding: var(--space-2) var(--space-3); background: var(--popover); color: var(--popover-foreground); border: 1px solid var(--border); border-radius: var(--radius-card);
   #|    box-shadow: var(--shadow-md); font: var(--weight-body) var(--text-body)/var(--text-body-line-height) var(--font-body); pointer-events: none; }
   #|  #note-card p { margin: 0; }

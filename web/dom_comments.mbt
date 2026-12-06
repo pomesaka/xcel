@@ -39,29 +39,33 @@ extern "js" fn fill_corner(
   #|}
 
 ///|
-/// セルの左上の内側 (x, y) に、xcel のコメントの丸。hollow は白抜き（返事待ち）。
+/// セルの左上の角 (x, y) に、xcel のコメントの印（角を中心にした 4 分の 1 の円）。h はセルの高さ、hollow は白抜き（返事待ち）。
 /// 右上の三角は xlsx のメモの印（Excel と同じ）なので、形で分ける。
-extern "js" fn fill_dot(
+extern "js" fn fill_comment_corner(
   ctx : Ctx,
   x : Double,
   y : Double,
+  h : Double,
   color : String,
   hollow : Bool,
 ) -> Unit =
-  #|(ctx, x, y, color, hollow) => {
-  #|  ctx.beginPath(); ctx.arc(x + 5, y + 5, 3.5, 0, Math.PI * 2);
+  #|(ctx, x, y, h, color, hollow) => {
+  #|  // 文字は下揃えでベースラインがセルの上から h - 5、11px の字の頭はおよそ h - 14。半径をそこまでにして、
+  #|  // 左揃えの文字の頭に掛けない（既定の 20px の行で 6px。低い行では 3px まで縮める）
+  #|  const r = Math.min(6, Math.max(3, h - 14));
+  #|  ctx.beginPath(); ctx.moveTo(x, y); ctx.arc(x, y, r, 0, Math.PI / 2); ctx.closePath();
   #|  if (hollow) { ctx.fillStyle = "#ffffff"; ctx.fill(); ctx.strokeStyle = color; ctx.lineWidth = 1; ctx.stroke(); }
   #|  else { ctx.fillStyle = color; ctx.fill(); }
   #|}
 
 ///|
 /// xlsx のメモの札。s は render_note の JSON（note、格子の左上からのセルの x、y、w、h）で、空なら隠す。
-/// セルの右に置き、画面の右に収まらなければ左に置く。上の端は列の見出しの下（top）より上へ出さない。
+/// 中身だけを作り直し、置くのは place_note_card が決める。
 extern "js" fn show_note_card(s : String) -> Unit =
   #|(s) => {
   #|  const card = document.getElementById("note-card");
   #|  if (!s) { card.hidden = true; return; }
-  #|  const v = JSON.parse(s), sc = document.getElementById("scroller").getBoundingClientRect();
+  #|  const v = JSON.parse(s);
   #|  card.textContent = "";
   #|  const head = document.createElement("p"); head.className = "note-kind";
   #|  head.textContent = v.note.kind === "thread" ? "Excel のコメント" : "Excel のメモ";
@@ -77,11 +81,25 @@ extern "js" fn show_note_card(s : String) -> Unit =
   #|  foot.textContent = "xlsx に入っているメモ。xcel では直せない";
   #|  card.append(foot);
   #|  card.hidden = false;
+  #|}
+
+///|
+/// 札を置く。s は格子の左上からのセルの x、y、w、h と、上の端の下限 top の JSON。札が隠れていれば何もしない。
+/// 格子の幅と高さ、帯の高さ、窓の大きさで決まるので、描くたびに呼ぶ（読むのは矩形だけで、同じ位置なら書かない）。
+/// セルの右に置き、格子の右に収まらなければ左に置く（格子の右に並ぶコメントのパネルに掛けない）。
+/// 上の端は列の見出しの下より上へ出さない。
+extern "js" fn place_note_card(s : String) -> Unit =
+  #|(s) => {
+  #|  const card = document.getElementById("note-card");
+  #|  if (card.hidden) return;
+  #|  const v = JSON.parse(s), sc = document.getElementById("scroller").getBoundingClientRect();
   #|  const r = card.getBoundingClientRect(), gap = 4;
   #|  let left = sc.left + v.x + v.w + gap;
-  #|  if (left + r.width > window.innerWidth - gap) left = Math.max(gap, sc.left + v.x - r.width - gap);
+  #|  if (left + r.width > Math.min(sc.right, window.innerWidth) - gap) left = Math.max(gap, sc.left + v.x - r.width - gap);
   #|  const top = Math.min(Math.max(sc.top + v.top, sc.top + v.y), window.innerHeight - r.height - gap);
-  #|  card.style.left = left + "px"; card.style.top = top + "px";
+  #|  const l = left + "px", t = top + "px";
+  #|  if (card.style.left !== l) card.style.left = l;
+  #|  if (card.style.top !== t) card.style.top = t;
   #|}
 
 ///|
