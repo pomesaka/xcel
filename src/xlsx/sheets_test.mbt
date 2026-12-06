@@ -359,13 +359,23 @@ test "シートを消すと、そのシートだけの名前を外し、後ろ�
 }
 
 ///|
-test "消したシートを指すハイパーリンクは、後で同じ名前を別のシートに付けても書き換えない" {
-  let book = @xlsx.Book::open(@testbook.build(cols_parts()))
-  sheet_edit(book, Add(name="U"))
-  sheet_edit(book, Delete(name="T"))
-  sheet_edit(book, Rename(from="U", to="T"))
-  let s = unzip(book.save()).get("xl/worksheets/sheet1.xml").unwrap()
-  assert_true(s.contains("<hyperlink ref=\"B2\" location=\"T!A1\"/>"), msg=s)
+test "消したシートを指すハイパーリンクは、後で同じ名前を別のシートに付けても、その名前を変えても書き換えない" {
+  // cols_parts の S!B2 のハイパーリンクは T!A1 を指す
+  let cases : Array[Array[@core.SheetEdit]] = [
+    [Add(name="U"), Delete(name="T"), Rename(from="U", to="T")],
+    [Delete(name="T"), Add(name="T"), Rename(from="T", to="V")],
+  ]
+  for edits in cases {
+    let book = @xlsx.Book::open(@testbook.build(cols_parts()))
+    for e in edits {
+      sheet_edit(book, e)
+    }
+    let s = unzip(book.save()).get("xl/worksheets/sheet1.xml").unwrap()
+    assert_true(
+      s.contains("<hyperlink ref=\"B2\" location=\"T!A1\"/>"),
+      msg="\{edits.length()} \{edits[1] is Add(..)}\n\{s}",
+    )
+  }
 }
 
 ///|

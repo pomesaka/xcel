@@ -35,9 +35,11 @@ pub fn parse(String) -> Expr raise ParseError
 
 pub fn parse_name(String) -> NameFormula raise ParseError
 
+pub fn refers_to_sheet(String, String) -> Bool
+
 pub fn sheet_edit_rewrite(@core.SheetEdit, sheets~ : Array[String]) -> (String, String, Int32, Int32) -> String?
 
-pub fn sheet_rewrite(String, String?, sheets~ : Array[String]) -> (String, String, Int32, Int32) -> String?
+pub fn sheet_rename_rewrite(String, String) -> (String, String, Int32, Int32) -> String?
 
 pub fn shift_formula(String, @core.CellRef, @core.CellRef) -> String raise ParseError
 
