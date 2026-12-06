@@ -66,8 +66,8 @@ fn dispatch_hypothesis(
     // 両側の確率は、分散の比 F = s1²/s2² の F 分布での片側の確率の小さい方を 2 倍した値（文書に式は無い）
     "F.TEST" | "FTEST" => {
       check_argc(args, 2, 2)
-      let xs = numbers_of([args[0]], ctx)
-      let ys = numbers_of([args[1]], ctx)
+      let xs = numbers_skipping_null(args, 0, ctx)
+      let ys = numbers_skipping_null(args, 1, ctx)
       let vx = variance(xs, sample=true)
       let vy = variance(ys, sample=true)
       if vx == 0.0 || vy == 0.0 {
@@ -256,6 +256,26 @@ fn pair_error(x : @core.Value, y : @core.Value) -> @core.ErrorValue? {
   } else {
     Some(e)
   }
+}
+
+///|
+/// 範囲か配列の引数の数。数でない値は除き、エラー値はそのエラー。ただし #NULL! はエラーとみなさず除く。
+/// 根拠: Excel が保存した F.TEST の値（formulas のコーパス）。array1 が #NULL!、#NUM! の並びなら #NUM! だった。
+fn numbers_skipping_null(
+  args : Array[Expr],
+  i : Int32,
+  ctx : Ctx,
+) -> Array[Double] raise Fail {
+  let xs = []
+  for v in flat_values(args, i, ctx) {
+    match v {
+      Number(x) => xs.push(x)
+      Error(Null) => ()
+      Error(e) => raise Fail(e)
+      _ => ()
+    }
+  }
+  xs
 }
 
 ///|

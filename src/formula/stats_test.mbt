@@ -308,3 +308,40 @@ test "PERCENTILE、QUARTILE、LARGE、SMALL: k と array のエラーの先後" 
     env,
   )
 }
+
+///|
+/// 2 つの並びを取る統計の関数は、並びの中の #NULL! をエラーとみなさず、数でない値として除く。
+/// 根拠: Excel が保存した値（formulas のコーパス）。値は自分で組んだ。
+test "2 つの並びの統計: 並びの中の #NULL!" {
+  let env = env_of([
+    ("A1", err(Null)),
+    ("A2", err(Num)),
+    ("A3", n(1.0)),
+    ("A4", n(2.0)),
+    ("A5", n(4.0)),
+    ("B1", err(Ref)),
+    ("B2", n(5.0)),
+    ("B3", n(2.0)),
+    ("B4", n(3.0)),
+    ("B5", n(7.0)),
+  ])
+  check_table(
+    [
+      // 組 (#NULL!, #REF!) は除き、次の組の #NUM! を返す
+      ("COVAR(A1:A2,B1:B2)", err(Num)),
+      ("COVARIANCE.S(A1:A2,B1:B2)", err(Num)),
+      ("PEARSON(A1:A2,B1:B2)", err(Num)),
+      ("RSQ(A1:A2,B1:B2)", err(Num)),
+      ("SLOPE(A1:A2,B1:B2)", err(Num)),
+      ("INTERCEPT(A1:A2,B1:B2)", err(Num)),
+      ("STEYX(A1:A2,B1:B2)", err(Num)),
+      ("F.TEST(A1:A2,B1:B2)", err(Num)),
+      ("FTEST(A1:A2,B1:B2)", err(Num)),
+      // #NULL! の組を除いた残りで計算する
+      ("COVAR(A1,B1)", err(Div0)),
+      ("SLOPE(A3:A5,B3:B5)=SLOPE(IF(ROW(A3:A5)>0,A3:A5),B3:B5)", b(true)),
+      ("F.TEST({1;2;4},B3:B5)=F.TEST(A3:A5,B3:B5)", b(true)),
+    ],
+    env,
+  )
+}
