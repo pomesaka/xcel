@@ -353,6 +353,7 @@ fn dispatch(name : String, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
     "IFERROR" => {
       check_argc(args, 2, 2)
       let v = eval(args[0], ctx)
+      lift_many(v, args[0], ctx)
       match operand(v, ctx) {
         Scalar(Error(_)) => eval(args[1], ctx)
         _ => v
@@ -361,6 +362,7 @@ fn dispatch(name : String, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
     "IFNA" => {
       check_argc(args, 2, 2)
       let v = eval(args[0], ctx)
+      lift_many(v, args[0], ctx)
       match operand(v, ctx) {
         Scalar(Error(NA)) => eval(args[1], ctx)
         _ => v
@@ -841,14 +843,18 @@ fn fn_switch(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
   if args.length() < 3 {
     raise Fail(Value)
   }
-  let x = value_arg(args, 0, ctx)
+  let x = empty_as_zero(value_arg(args, 0, ctx))
   let pairs_end = if args.length() % 2 == 0 {
     args.length() - 1
   } else {
     args.length()
   }
   for i = 1; i < pairs_end; i = i + 2 {
-    if compare(x, value_arg(args, i, ctx)) == 0 {
+    // 空のセルは 0 として比べる。0 とは一致し、FALSE とも "" とも一致しない。根拠: Excel が保存した値。公開のテストの
+    // ブック（pycel の tests/fixtures/logical.xlsx の Switch のシート）で、空のセルと 0 の SWITCH は一致し、FALSE と
+    // 空のセル、空のセルと "" は #N/A だった（2026-12-06 に確かめた）
+    let v = empty_as_zero(value_arg(args, i, ctx))
+    if type_rank(x) == type_rank(v) && compare(x, v) == 0 {
       return eval(args[i + 1], ctx)
     }
   }
@@ -856,6 +862,25 @@ fn fn_switch(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
     eval(args[pairs_end], ctx)
   } else {
     raise Fail(NA)
+  }
+}
+
+///|
+/// 配列の評価で v が複数の値なら、要素ごとに呼び直す（持ち上げ）。IFERROR と IFNA は、値の引数の要素ごとにエラーを
+/// 確かめる。根拠: Excel が保存した値。公開のテストのブック（pycel の tests/fixtures/logical.xlsx）で、エラー値を含む範囲の
+/// IFERROR と IFNA の配列数式は、エラーの要素だけを置き換えた（2026-12-06 に確かめた）
+fn lift_many(v : Val, arg : Expr, ctx : Ctx) -> Unit raise Fail {
+  if ctx.array && v.has_many_values() {
+    ignore(scalar(v, ctx, arg~))
+  }
+}
+
+///|
+fn empty_as_zero(v : @core.Value) -> @core.Value {
+  if v is Empty {
+    Number(0.0)
+  } else {
+    v
   }
 }
 
@@ -1347,7 +1372,9 @@ fn fn_anchorarray(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
 /// FIXME: 範囲の和でない参照と配列で area_num が 1 のほかなら #REF! にした（文書に無い）
 fn fn_index(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
   check_argc(args, 2, 4)
-  let first = eval(args[0], ctx)
+  // array は配列として評価する（`INDEX(ROW(A1:A3),2)` は 2）。根拠: 文書の構文「array: A range of cells or an array
+  // constant」と、Excel が保存した値（pycel の tests/fixtures の ArrayForm のシート、2026-12-06 に確かめた）
+  let first = eval(args[0], array_ctx(ctx))
   if first is Scalar(Error(e)) {
     raise Fail(e)
   }
@@ -1375,7 +1402,13 @@ fn fn_index(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
   } else if absent(args, 2) && w == 1 {
     col = 1
   }
-  if row < 0 || col < 0 || row > h || col > w {
+  // 負の番号は #VALUE!、大きすぎる番号は #REF!。根拠: Excel が保存した値。公開のテストのブック（pycel の
+  // tests/fixtures/lookup.xlsx の Index のシート）で、row_num か column_num が -1 の式は #VALUE!、範囲の外の正の番号は
+  // #REF! だった（2026-12-06 に確かめた）。文書は #REF! しか書いていない
+  if row < 0 || col < 0 {
+    raise Fail(Value)
+  }
+  if row > h || col > w {
     raise Fail(Ref)
   }
   let (r0, r1) = if row == 0 { (0, h - 1) } else { (row - 1, row - 1) }
@@ -1445,6 +1478,10 @@ fn lookup_index(
     }
     return None
   }
+  // 近似の探し方では、空の検索の値を 0 として探す。根拠: Excel が保存した値。公開のテストのブック（pycel の
+  // tests/fixtures/lookup.xlsx）で、空のセルを検索の値にした近似の VLOOKUP、HLOOKUP、LOOKUP、MATCH は、0 の行か列を
+  // 返した（2026-12-06 に確かめた）。FIXME: 完全一致（mode 0）で空の検索の値をどう扱うかは確かめていない
+  let lookup = if lookup is Empty { @core.Value::Number(0.0) } else { lookup }
   let mut found : Int32? = None
   for i, v in items {
     if v is (Empty | Error(_)) || type_rank(v) != type_rank(lookup) {
