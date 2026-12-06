@@ -147,21 +147,28 @@ fn dispatch_hypothesis(
     // 根拠: Z.TEST の文書の式「1 - NORM.S.DIST((AVERAGE(array) - x) / (sigma/√n), TRUE)。sigma を省けば STDEV.S(array)。
     // array が空なら #N/A」と、[MS-OI29500] の ZTEST の節「sigma <= 0 なら #NUM!」
     // （https://support.microsoft.com/en-US/excel/functions/z-test-function）
+    // x、sigma、array の順に読み、先に出たエラーを返す。根拠: Excel が保存した値（formulas のコーパス）。
+    // array が #VALUE! を含み x が #N/A なら #N/A、array が #DIV/0! を含み sigma が #NAME? なら #NAME? だった。
+    // FIXME: sigma <= 0 の #NUM! と array のエラーの先後は確かめていない。いまは #NUM! が先
     "Z.TEST" | "ZTEST" => {
       check_argc(args, 2, 3)
-      let xs = numbers_of([args[0]], ctx)
-      if xs.length() == 0 {
-        raise Fail(NA)
-      }
       let x = a(1)
-      let sigma = if absent(args, 2) {
-        variance(xs, sample=true).sqrt()
+      let given = if absent(args, 2) {
+        None
       } else {
         let s = a(2)
         if s <= 0.0 {
           raise Fail(Num)
         }
-        s
+        Some(s)
+      }
+      let xs = numbers_of([args[0]], ctx)
+      if xs.length() == 0 {
+        raise Fail(NA)
+      }
+      let sigma = match given {
+        Some(s) => s
+        None => variance(xs, sample=true).sqrt()
       }
       if sigma == 0.0 {
         raise Fail(Div0)
