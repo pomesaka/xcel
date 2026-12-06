@@ -171,8 +171,13 @@ test "分布の関数: エラーと境目" {
       ("HYPGEOM.DIST(1,0,8,20,FALSE)", err(Num)),
       ("HYPGEOM.DIST(1,21,8,20,FALSE)", err(Num)),
       ("HYPGEOM.DIST(1,4,21,20,FALSE)", err(Num)),
-      // 引く数 18 のうち当たりが 16 なら、当たりは 4 つ以上
-      ("HYPGEOM.DIST(3,18,16,20,FALSE)", err(Num)),
+      // 引く数 18 のうち当たりが 16 なら、当たりは 14 以上。それより少ない確率は 0（Excel が保存した値）
+      ("HYPGEOM.DIST(3,18,16,20,FALSE)", n(0.0)),
+      ("HYPGEOM.DIST(3,18,16,20,TRUE)", n(0.0)),
+      // 0 の引数を受け付ける（Excel が保存した値）
+      ("HYPGEOMDIST(0,0,0,0)", n(1.0)),
+      ("HYPGEOMDIST(0,0,5,5)", n(1.0)),
+      ("HYPGEOM.DIST(0,3,0,7,FALSE)", n(1.0)),
       ("ROUND(HYPGEOM.DIST(4,4,8,20,TRUE),10)", n(1.0)),
       ("NEGBINOM.DIST(-1,5,0.25,FALSE)", err(Num)),
       ("NEGBINOM.DIST(1,0,0.25,FALSE)", err(Num)),
