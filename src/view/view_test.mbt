@@ -996,3 +996,31 @@ test "HeaderRows::parse: 1 から数える N か N:M を 0 からの段にし、
     assert_eq(@view.HeaderRows::parse(c.0), c.1, msg=c.0)
   }
 }
+
+///|
+test "entry_shown: 中身をセルの今の表示の形式で見せる" {
+  let wb = book([
+    (
+      "S",
+      [
+        ("A1", Number(45292.0), 1),
+        ("A2", Number(1.25), 2),
+        ("A3", Number(1.5), 3),
+      ],
+    ),
+  ])
+  let s = wb.sheet("S").unwrap()
+  // (セル, 中身, 見せる文字)
+  let cases : Array[(String, @view.Entry, String)] = [
+    ("A1", Value(Number(45293.0)), "1/2/2024"), // 日付の形式のセルは、別の数も日付で
+    ("A1", Value(Empty), ""),
+    ("A1", Value(Text("x")), "x"),
+    ("A2", Value(Number(2.25)), "2.3"),
+    ("A3", Value(Number(1.5)), "1.5"), // 読めない形式は General
+    ("B9", Value(Number(46361.0)), "46361"), // セルが無ければ標準
+    ("A1", Formula("A2+1"), "=A2+1"),
+  ]
+  for c in cases {
+    assert_eq(@view.entry_shown(wb, s, cref(c.0), c.1), c.2, msg=c.0)
+  }
+}

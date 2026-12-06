@@ -74,6 +74,8 @@ pub fn entry_of_cell(@core.Cell?) -> Entry
 
 pub fn entry_of_json(@json.Json) -> Result[Entry, String]
 
+pub fn entry_shown(@core.Workbook, @core.Sheet, @core.CellRef, Entry) -> String
+
 pub fn escape_field(String) -> String
 
 pub fn fallback_text(@core.Value) -> String

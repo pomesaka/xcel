@@ -194,6 +194,16 @@ fn entry_text(j : Json) -> String {
 }
 
 ///|
+/// changes の 1 件 c の、before か after（j）の見せ方。サーバーがセルの表示の形式で作った文字（key の欄）を使い、
+/// 空の文字なら「空」。
+fn shown_text(c : Json, key : String, j : Json) -> String {
+  match str(field(c, key)) {
+    Some(t) if t != "" => t
+    _ => entry_text(j)
+  }
+}
+
+///|
 /// GET /api/agent-changes の返事から、一覧の行。changes と removed を version でまとめ、新しい版から並べる。
 /// 同じ版の中は、出てきた順（changes はシートの並び、行、列の順）。version の無い件があれば None（画面と違う版の
 /// サーバー。別々の書き込みを 1 行にまとめて見せない）。
@@ -239,7 +249,9 @@ fn agent_rows_of(j : Json) -> Array[AgentWrite]? {
     out[group(v, sheet)].cells.push({
       sheet,
       at,
-      what: entry_text(bj) + " → " + entry_text(aj),
+      what: shown_text(c, "before_text", bj) +
+      " → " +
+      shown_text(c, "after_text", aj),
       before,
       after,
       op: @view.WriteOp::of_json(field(c, "op"), field(c, "styled")),

@@ -73,7 +73,7 @@ fn place_point(
   corner : (Int32, Int32),
 ) -> Unit {
   let (next, point) = splice_point(input_text_now(), start, end, anchor, corner)
-  set_input_text_caret(next, point.end)
+  put_typed(app, next, point.end)
   app.point = Some(point)
   show_cell(app, sv, corner.0, corner.1)
   schedule(app)
@@ -89,7 +89,7 @@ fn point_key(app : App, sv : SheetView, key : String, shift : Bool) -> Bool {
     guard @view.cycle_absolute(text, caret) is Some((next, at)) else {
       return false
     }
-    set_input_text_caret(next, at)
+    put_typed(app, next, at)
     app.point = None
     schedule(app)
     return true

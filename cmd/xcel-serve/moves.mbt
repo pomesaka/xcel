@@ -286,7 +286,9 @@ fn apply_move(
     }
   }
   // 元に戻す移動なら、移動の前の記録（最初の中身と版）を書き戻す。元に戻した移動を新しい変更として残さない
-  edits.keep_records(version, records, undoes=req.undoes)
+  edits.keep_records(version, records, undoes=req.undoes, now=k => {
+    human_entry_of(state, k)
+  })
   let comments_moved = comments.move_range(mv)
   edits.version = version
   edits.shifted(version, Move(mv, restoring=undoing is Some(_)))

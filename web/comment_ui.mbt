@@ -34,6 +34,33 @@ fn render_comments(app : App, focus : String, clear~ : String = "") -> Unit {
     focus,
     clear,
   )
+  ask_used(app)
+}
+
+///|
+/// 開いているやりとりのシートの使っている範囲の写しが無ければ、GET /api/region で取り、届いたら描き直す。
+/// 届くまでは、シート名の無い番地を押せる片にしない。
+fn ask_used(app : App) -> Unit {
+  let p = app.comments
+  guard app.side is Comments &&
+    p.thread() is Some(c) &&
+    !p.used.contains(c.sheet) &&
+    !p.asking_used.contains(c.sheet) else {
+    return
+  }
+  let sheet = c.sheet
+  p.asking_used[sheet] = ()
+  fetch_text(
+    "/api/region?name=" + encode_component(sheet) + "&at=A1",
+    app.token,
+    fn(status, body) {
+      p.asking_used.remove(sheet)
+      guard status == 200 else { return }
+      let j = @json.parse(body) catch { _ => return }
+      p.used[sheet] = str(field(j, "used")).bind(a => @core.Range::parse(a))
+      render_comments(app, "")
+    },
+  )
 }
 
 ///|
@@ -223,6 +250,20 @@ fn comment_action(app : App, kind : String, arg : String) -> Unit {
     }
     Esc => focus_editor()
     Open(id) => open_comment(app, id)
+    Go(target) =>
+      if @view.link_target("#" + target) is InBook(sheet~, range~) {
+        // エージェントの変更の一覧から移るのと同じく、狭い幅では下から出るシートが移った先を覆うので閉じ、
+        // 格子をキーで続けて動かせるよう focus を editor へ移す
+        if narrow_screen() {
+          set_side(app, Closed)
+        }
+        focus_editor()
+        let failed = go_to_link(app, sheet, range)
+        if failed != "" {
+          app.move_error = failed
+          show_errors(app)
+        }
+      }
     Back => {
       let from = match p.view {
         Thread(id) => "row:" + id

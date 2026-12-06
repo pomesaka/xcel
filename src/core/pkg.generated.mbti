@@ -1106,6 +1106,7 @@ pub fn Workbook::date_system(Self) -> DateSystem
 pub fn Workbook::defined_names(Self) -> Array[DefinedName]
 pub fn Workbook::delete_lines(Self, String, LineEdit, (String, String, Int32, Int32) -> String?, shift? : (String, Int32, Int32) -> String?) -> Result[(LineEditReport, DeletedLines?), ModelError]
 pub fn Workbook::display(Self, Sheet, CellRef) -> Result[Display, NumFmtError]
+pub fn Workbook::display_value(Self, Int32, Value) -> Result[Display, NumFmtError]
 pub fn Workbook::external(Self, Int32) -> ExternalBook?
 pub fn Workbook::fill_calculated_rows(Self, String, LineEdit, (String, Int32, Int32) -> String?) -> Result[Array[CellRef], ModelError]
 pub fn Workbook::filter_hidden_rows(Self, Sheet, AutoFilter) -> Array[(Int32, Bool)]
