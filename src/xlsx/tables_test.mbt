@@ -75,3 +75,108 @@ test "読めない表の部品はモデルに入れず、開いて warnings に�
     )
   }
 }
+
+///|
+/// 編集を当てて保存し、開き直したブックと、保存した table の部品の文字。
+fn table_saved(
+  table : String,
+  edit : (@calc.Calc) -> Unit,
+) -> (@xlsx.Book, String) raise {
+  let book = @xlsx.Book::open(@testbook.build(placed_parts(table~)))
+  let calc = @calc.Calc::new(book.workbook, today=0)
+  edit(calc)
+  let out = book.save()
+  let reopened = @xlsx.Book::open(out)
+  assert_eq(
+    reopened.workbook.sheet("S").unwrap().tables(),
+    book.workbook.sheet("S").unwrap().tables(),
+  )
+  (reopened, unzip(out).get("xl/tables/table1.xml").unwrap())
+}
+
+///|
+test "列の挿入と削除で、table の部品の ref、autoFilter、tableColumns を書き直す" {
+  let table = "<table \{table_ns} id=\"1\" displayName=\"T1\" ref=\"A2:B5\"><autoFilter ref=\"A2:B5\"><filterColumn colId=\"1\"><filters><filter val=\"3\"/></filters></filterColumn></autoFilter>" +
+    "<tableColumns count=\"2\"><tableColumn id=\"1\" name=\"a\"/><tableColumn id=\"7\" name=\"b\"/></tableColumns></table>"
+  let cases : Array[(String, @core.LineEdit, Array[String])] = [
+    (
+      "表の中への列の挿入は、id が最大 + 1 の Column1 を足し、絞り込みの colId を数え直す",
+      Insert(axis=Cols, at=1, count=1, across=Whole),
+      [
+        "ref=\"A2:C5\"><autoFilter ref=\"A2:C5\"><filterColumn colId=\"2\">", "<tableColumns count=\"3\"><tableColumn id=\"1\" name=\"a\"/><tableColumn id=\"8\" name=\"Column1\"/><tableColumn id=\"7\" name=\"b\"/></tableColumns>",
+      ],
+    ),
+    (
+      "絞り込みのある列を消すと、その絞り込みと tableColumn を除く",
+      Delete(axis=Cols, at=1, count=1, across=Whole),
+      [
+        "ref=\"A2:A5\"><autoFilter ref=\"A2:A5\"></autoFilter>", "<tableColumns count=\"1\"><tableColumn id=\"1\" name=\"a\"/></tableColumns>",
+      ],
+    ),
+    (
+      "左の列を消すと、絞り込みの colId を数え直す",
+      Delete(axis=Cols, at=0, count=1, across=Whole),
+      [
+        "ref=\"A2:A5\"><autoFilter ref=\"A2:A5\"><filterColumn colId=\"0\">", "<tableColumns count=\"1\"><tableColumn id=\"7\" name=\"b\"/></tableColumns>",
+      ],
+    ),
+  ]
+  for c in cases {
+    let (book, xml) = table_saved(table, calc => {
+      calc.edit_lines("S", c.1).unwrap() |> ignore
+    })
+    for s in c.2 {
+      assert_true(xml.contains(s), msg="\{c.0}: \{s} in \{xml}")
+    }
+    // 見出しのセルの文字と列の名前が同じ
+    let t = book.workbook.sheet("S").unwrap().tables()[0]
+    if c.1 is Insert(..) {
+      assert_eq(
+        book.workbook
+        .sheet("S")
+        .unwrap()
+        .get({ row: 1, col: 1, })
+        .map(x => x.value),
+        Some(Text("Column1")),
+        msg=c.0,
+      )
+    }
+    assert_eq(t.columns.length(), t.range.end.col - t.range.start.col + 1)
+  }
+}
+
+///|
+test "見出しのセルを書き換えると列の名前が変わり、行の編集の無い保存でも tableColumn の name を書き直す" {
+  let table = "<table \{table_ns} id=\"1\" displayName=\"T1\" ref=\"A2:B5\"><tableColumns count=\"2\"><tableColumn id=\"1\" name=\"a\"/><tableColumn id=\"2\" name=\"b\"/></tableColumns></table>"
+  // (書く値, 列の名前と見出しのセルの文字)
+  let cases : Array[(@core.Value, String)] = [
+    (Text("Price & <Qty>"), "Price &amp; &lt;Qty&gt;"),
+    (Text("A"), "A2"), // ほかの列 a と大文字小文字を問わず重なる
+    (Empty, "Column1"),
+    (Number(3.0), "3"),
+  ]
+  for c in cases {
+    let (book, xml) = table_saved(table, calc => {
+      calc.set_cell("S", { row: 1, col: 1, }, @core.Cell::new(c.0)).unwrap()
+      |> ignore
+    })
+    assert_true(
+      xml.contains("<tableColumn id=\"2\" name=\"\{c.1}\"/>"),
+      msg="\{c.1} in \{xml}",
+    )
+    let header = book.workbook.sheet("S").unwrap().get({ row: 1, col: 1, })
+    assert_eq(
+      header.map(x => x.value),
+      Some(Text(book.workbook.sheet("S").unwrap().tables()[0].columns[1].name)),
+    )
+  }
+  // 見出しに式は書けない
+  let book = @xlsx.Book::open(@testbook.build(placed_parts(table~)))
+  let calc = @calc.Calc::new(book.workbook, today=0)
+  let refused = calc.set_cell(
+    "S",
+    { row: 1, col: 1, },
+    @core.Cell::new(Empty, formula=@core.Formula::normal("1+1")),
+  )
+  assert_true(refused is Err(Model(InvalidTable("T1", _))))
+}

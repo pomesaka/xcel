@@ -334,3 +334,62 @@ fn Sheet::set_tables_after_edit(self : Sheet, tables : Array[Table]) -> Unit {
   self.tables.clear()
   self.tables.append(tables)
 }
+
+///|
+/// 表の見出しのセルに書く中身を、列の名前の決まりに合わせて返し、表の列の名前を変える。見出しのセルでなければ cell のまま。
+/// 見出しのセルの文字と列の名前は同じでなければならない（[MS-OI29500] 18.5.1.3）ので、見出しには文字を書く。
+/// 空なら Column1… の使っていない名前、ほかの列と同じ名前（大文字と小文字を問わない）なら末尾に 2、3… を足した名前にする。
+/// 式は断る（見出しの文字が計算で変わると、列の名前とずれるため）。
+/// FIXME: Excel が見出しを空か重なる名前にしたときに付ける名前と、見出しの式の扱いを確かめていない
+/// FIXME: 列の名前を名指す構造化参照の綴りを、新しい名前に直していない（Excel は直す。未確認）
+pub fn Sheet::write_table_header(
+  self : Sheet,
+  at : CellRef,
+  cell : Cell,
+) -> Result[Cell, ModelError] {
+  for ti, t in self.tables {
+    guard t.header_rows > 0 &&
+      at.row == t.range.start.row &&
+      at.col >= t.range.start.col &&
+      at.col <= t.range.end.col else {
+      continue
+    }
+    if cell.formula is Some(_) {
+      return Err(
+        InvalidTable(
+          t.name,
+          "見出しのセル \{at.to_a1()} に式は書けない",
+        ),
+      )
+    }
+    let k = at.col - t.range.start.col
+    let others = t.columns.filter(c => c.name != t.columns[k].name)
+    let wanted = match cell.value {
+      Text(s) => s
+      Empty => ""
+      Number(n) => general_number(n)
+      Bool(b) => if b { "TRUE" } else { "FALSE" }
+      Error(e) => e.to_excel()
+    }
+    let taken = (n : String) => {
+      let lower = n.to_lower()
+      others.iter().any(c => c.name.to_lower() == lower)
+    }
+    let name = if wanted.is_empty() {
+      new_column_names(others, 1)[0]
+    } else if taken(wanted) {
+      let mut n = 2
+      while taken("\{wanted}\{n}") {
+        n += 1
+      }
+      "\{wanted}\{n}"
+    } else {
+      wanted
+    }
+    let columns = t.columns.copy()
+    columns[k] = { ..columns[k], name, }
+    self.tables[ti] = { ..t, columns, }
+    return Ok(cell.with_value(Text(name)))
+  }
+  Ok(cell)
+}

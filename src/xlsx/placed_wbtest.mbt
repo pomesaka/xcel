@@ -154,11 +154,19 @@ fn table_place(
 
 ///|
 /// 動かし方の決まりは core の Table::after_edit（src/core/table_test.mbt）。ここは部品の側だけで足す断り。
-test "表の部品は、列の数を変える編集と、読めない計算列の式を断る" {
+test "表の部品は、読めない計算列の式があれば行と列の編集を断る" {
   // (表, 編集, 断るか)
   let cases : Array[(TablePlace, @core.LineEdit, Bool)] = [
-    (table_place("B2:D6"), Insert(axis=Cols, at=2, count=1, across=Whole), true),
-    (table_place("B2:D6"), Delete(axis=Cols, at=2, count=1, across=Whole), true),
+    (
+      table_place("B2:D6"),
+      Insert(axis=Cols, at=2, count=1, across=Whole),
+      false,
+    ),
+    (
+      table_place("B2:D6"),
+      Delete(axis=Cols, at=2, count=1, across=Whole),
+      false,
+    ),
     (
       table_place("B2:D6"),
       Insert(axis=Cols, at=1, count=1, across=Whole),

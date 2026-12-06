@@ -834,6 +834,7 @@ pub fn Sheet::used_range(Self) -> Range?
 pub fn Sheet::validation_at(Self, CellRef) -> DataValidation?
 pub fn Sheet::validations(Self) -> Array[DataValidation]
 pub fn Sheet::visibility(Self) -> SheetVisibility
+pub fn Sheet::write_table_header(Self, CellRef, Cell) -> Result[Cell, ModelError]
 
 #derive(Eq, @debug.Debug)
 pub(all) enum SheetEdit {
