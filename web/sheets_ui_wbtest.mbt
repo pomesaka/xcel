@@ -131,7 +131,7 @@ test "History::apply_sheet_edit: 名前を変えたシートの 1 歩は新し�
   ]
   for c in cases {
     let h = fresh()
-    assert_eq(h.apply_sheet_edit(c.1), c.2, msg=c.0)
+    assert_eq(h.apply_sheet_edit(c.1, sheets=[]), c.2, msg=c.0)
     assert_eq(befores(h.undo), c.3, msg=c.0)
     assert_eq(befores(h.redo), c.4, msg=c.0)
   }

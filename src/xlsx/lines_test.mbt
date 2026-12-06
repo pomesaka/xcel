@@ -224,8 +224,8 @@ test "読む先が組の中で違うだけ動く共有の式は、セルが動�
 }
 
 ///|
-test "ずらせない部品のある行を動かすシートは、編集の前の確かめと保存で断る。動かさないシートにあれば断らない" {
-  // (S に足す部品, T に足す部品, 断るか)
+test "ずらせない部品か、見つからない表、メモ、図のある行を動かすシートは、編集の前の確かめと保存で断る。動かさないシートにあれば断らない" {
+  // (S に足す部品, T に足す部品, 断るか)。表、メモ、図は関係（rId9）が無く、部品が見つからないので断る
   let cases : Array[(String, String, Bool)] = [
     (
       "<tableParts count=\"1\"><tablePart r:id=\"rId9\"/></tableParts>", "", true,
@@ -427,9 +427,10 @@ test "乱数の行の編集を保存して読み直すと、今のモデルと�
 }
 
 ///|
-test "アンカーの無い図だけを持つシートは、行を動かして保存できる。アンカーがあるか図が見つからなければ断る" {
+test "アンカーの無い図だけを持つシートは、行を動かして保存できる。読めないアンカーがあるか図が見つからなければ断る" {
   let ns = "xmlns:xdr=\"http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing\""
   let empty = "<xdr:wsDr \{ns}/>"
+  // from に行しかなく、読めない
   let anchored = "<xdr:wsDr \{ns}><xdr:twoCellAnchor><xdr:from><xdr:row>3</xdr:row></xdr:from></xdr:twoCellAnchor></xdr:wsDr>"
   let rels = "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"rId9\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/drawing\" Target=\"../drawings/drawing1.xml\"/></Relationships>"
   // (図の部品, 関係を置くか, 断るか)

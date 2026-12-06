@@ -229,6 +229,11 @@ fn save_sheet(
       auto_filter: orig.auto_filter(),
     }
     // orig を、当て直した後のシートにする（セルの外の比べと書き直しに使う）。セルの比べは base で済んでいる
+    // 表、メモ、図の部品は、シートの部品より先に書く（断るなら何も書かない保存の途中でも、Overlay は捨てられる）
+    match book.part_facts(archive, part).placed {
+      Ok(placed) => save_placed(archive, part, origin_name, placed, moves)
+      Err(e) => if !moves.is_empty() { raise e }
+    }
     drop_cell_formulas(orig)
     replay(part, orig, edits)
     all.append(

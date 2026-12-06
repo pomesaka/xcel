@@ -109,7 +109,7 @@ test "括弧の無い和の名前（印刷範囲）は範囲の和として計�
 
 ///|
 /// 読めない名前は、使わない式の計算を止めず、使う式だけが計算しない式になる。
-test "読めない名前（空白の交差）は、それを使う式だけを計算しない" {
+test "読めない名前は、それを使う式だけを計算しない" {
   let book = book_of(
     [
       ("A1", V(n(3.0))),
@@ -117,10 +117,7 @@ test "読めない名前（空白の交差）は、それを使う式だけを�
       ("C1", F("ROWS(Cross)", n(7.0))),
       ("D1", F("A1+1", n(0.0))),
     ],
-    names=[
-      ("Cross", Some(0), "Sheet1!$A$1:$B$2 Sheet1!$A$1"),
-      ("Rate", None, "2"),
-    ],
+    names=[("Cross", Some(0), "Sheet1!$A$1:$B$2 {1}"), ("Rate", None, "2")],
   )
   let calc = @calc.Calc::new(book, today=0)
   let r = calc.recalc_all()
@@ -262,4 +259,20 @@ test "行の編集と範囲の移動で名前の綴りが変われば、その�
     (c.2)(calc)
     assert_eq(value(book, c.3), c.4, msg=c.0)
   }
+}
+
+///|
+test "交差の名前を計算し、重なりのセルを書けば計算し直し、重なりの外を書いても計算し直さない" {
+  let book = book_of(
+    [("A1", V(n(3.0))), ("C1", F("ROWS(Cross)+SUM(Cross)", n(0.0)))],
+    names=[("Cross", None, "Sheet1!$A$1:$B$2 Sheet1!$A$1")],
+  )
+  let calc = @calc.Calc::new(book, today=0)
+  calc.recalc_all() |> ignore
+  assert_eq(value(book, "C1"), n(4.0))
+  let r = set_value(calc, "A1", n(5.0))
+  assert_eq(r.changed, keys(["C1"]))
+  assert_eq(value(book, "C1"), n(6.0))
+  let r = set_value(calc, "B2", n(9.0))
+  assert_eq(r.changed, [])
 }

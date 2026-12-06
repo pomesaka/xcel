@@ -3,7 +3,7 @@
 # 元のブックが既に持つ誤りは --baseline で除く。ケースごとに 1 行の JSON（{"case", "errors", ...}）を出す。
 #   scripts/save-validate.sh                    # 作り物のブックで全部のケース
 #   scripts/save-validate.sh --book <book.xlsx> # 実際のブックの複製を、値、式、行、移動、書式で編集して確かめる
-# 前提: moon build --target native --release を済ませてある。XSD は scripts/fetch-ecma-xsd.sh が取る（初回だけネットが要る）。
+# release のバイナリは始めにビルドし直す（古いバイナリだと、新しいコマンドが無いと言って落ちる）。XSD は scripts/fetch-ecma-xsd.sh が取る（初回だけネットが要る）。
 # 環境変数: XCEL_CHECK_PORT（既定は空いているポート）、XCEL_CHECK_KEEP（保存したブックを写して残すフォルダ。誤りを調べるときに使う）
 # 誤りが 1 件でもあるか、編集のコマンドが失敗すれば終了コード 1。
 set -euo pipefail
@@ -12,6 +12,7 @@ root="$(cd "$(dirname "$0")/.." && pwd)"
 bin="$root/_build/native/release/build"
 serve="$bin/cmd/xcel-serve/xcel-serve.exe"
 cli="$bin/cmd/xcel/xcel.exe"
+(cd "$root" && moon build --target native --release >/dev/null)
 verify="$root/.claude/skills/verify"
 # 既定は空いているポート。決めた番号だと、ほかのセッションの検査や開いたままのサーバーと重なり、そちらの返事を読む
 port="${XCEL_CHECK_PORT:-$(python3 -I -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1])')}"
@@ -210,6 +211,12 @@ case_filter() {
 case_filter_clear() {
   x filter --sheet N --clear
 }
+case_placed() {
+  x insert-rows --sheet P 4 2        # 表の中（伸びる）、メモ D4 と図の上
+  x delete-rows --sheet P 7          # 表のデータの行
+  x insert-cols --sheet P A          # 表、メモ、図が右へ
+  x delete-rows --sheet P 6          # メモ（E6）の行。メモと VML の箱を消す
+}
 case_filter_add() {
   x filter --sheet S1 '{"range":"A1:D20","columns":[{"col":"B","values":[],"blank":true}]}'
 }
@@ -217,7 +224,7 @@ case_filter_add() {
 all_cases() {
   local b="$work/books"
   mkdir -p "$b"
-  for m in cols merge move sheets size sort style; do
+  for m in cols merge move placed sheets size sort style; do
     python3 -I "$verify/make_${m}_book.py" "$b" >/dev/null
   done
   python3 -I "$root/scripts/make-check-book.py" "$b/full.xlsx"
@@ -245,6 +252,7 @@ all_cases() {
   run hidden_full "$b/full.xlsx"
   run filter "$b/merge.xlsx"
   run filter_clear "$b/merge.xlsx"
+  run placed "$b/placed.xlsx"
   run filter_add "$b/size.xlsx"
 }
 

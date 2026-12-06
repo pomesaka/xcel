@@ -7,7 +7,7 @@ fn ev_rows(
   match @formula.evaluate(@formula.parse(formula), env) {
     Arr(rows) => rows
     Scalar(v) => [[v]]
-    Ref(_, _) | Refs(_, _) => fail("参照が返った")
+    Ref(_, _) | Refs(_, _) | Ref3d(_, _) => fail("参照が返った")
     Lambda(_) => fail("関数の値が返った")
   }
 }

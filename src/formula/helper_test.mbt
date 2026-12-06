@@ -1,5 +1,5 @@
 ///|
-/// テスト用のシート。Sheet1 と Sheet2 だけがあり、cells に書いたセルだけが値を持つ。
+/// テスト用のシート。既定は Sheet1 と Sheet2 だけがあり（sheet_names で並びを変えられる）、cells に書いたセルだけが値を持つ。
 fn env_of(
   cells : Array[(String, @core.Value)],
   at~ : String = "Z100",
@@ -11,6 +11,7 @@ fn env_of(
   hidden_rows~ : Array[Int32] = [],
   filtered_rows~ : Array[Int32] = [],
   formulas~ : Array[(String, String)] = [],
+  sheet_names~ : Array[String] = ["Sheet1", "Sheet2"],
 ) -> @formula.Env {
   let m : Map[String, @core.Value] = Map([])
   for c in cells {
@@ -42,6 +43,8 @@ fn env_of(
         Some({ rows: 100, cols: 30, })
       } else if s == "Sheet2" {
         Some({ rows: sheet2_rows, cols: 30, })
+      } else if sheet_names.contains(s) {
+        Some({ rows: 100, cols: 30, })
       } else {
         None
       }
@@ -81,7 +84,7 @@ fn env_of(
       }
       None
     },
-    sheet_names: () => ["Sheet1", "Sheet2"],
+    sheet_names: () => sheet_names,
   }
 }
 

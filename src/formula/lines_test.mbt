@@ -18,6 +18,23 @@ test "line_edit_rewrite は編集したシートを指す参照をずらし、�
     ("Sheet1", ins, "sheet1!A5", "Sheet2", 0, Some("sheet1!A6")),
     ("Sheet 1", ins, "'Sheet 1'!A5", "Sheet2", 0, Some("'Sheet 1'!A6")),
     ("Sheet1", ins, "Sheet2!A5", "Sheet1", 0, Some("Sheet2!A5")),
+    // 3D 参照は、並びの 1 枚の行を足しても消しても動かさない（FIXME の決め）。1 枚の参照はずれる
+    (
+      "Sheet2",
+      ins,
+      "SUM(Sheet1:Sheet3!A5)+Sheet2!A5",
+      "Sheet1",
+      0,
+      Some("SUM(Sheet1:Sheet3!A5)+Sheet2!A6"),
+    ),
+    (
+      "Sheet2",
+      del,
+      "SUM(Sheet1:Sheet3!A5)",
+      "Sheet1",
+      0,
+      Some("SUM(Sheet1:Sheet3!A5)"),
+    ),
     // 変わらない式は、空白や小文字も元のまま
     ("Sheet1", ins, "sum( a1 ,  b2 )", "Sheet1", 0, Some("sum( a1 ,  b2 )")),
     ("Sheet1", del, "A5", "Sheet1", 0, Some("#REF!")),
@@ -26,6 +43,9 @@ test "line_edit_rewrite は編集したシートを指す参照をずらし、�
     ("Sheet1", del, "A5:A5", "Sheet1", 0, Some("#REF!")),
     ("Sheet1", del, "5:5", "Sheet1", 0, Some("#REF!")),
     ("Sheet1", del, "SUM(A5,1)", "Sheet1", 0, Some("SUM(#REF!,1)")),
+    // 交差の両側は、ふつうの参照と同じにずれる
+    ("Sheet1", ins, "SUM(A3:C5 B:B)", "Sheet1", 0, Some("SUM(A3:C6 B:B)")),
+    ("Sheet1", del, "A5 B:B", "Sheet1", 0, Some("#REF! B:B")),
     // 範囲の和の中の参照も、範囲ごとにずらす
     ("Sheet1", ins, "SUM((A3:A5,B5))", "Sheet1", 0, Some("SUM((A3:A6,B6))")),
     // 端を切る参照は TRIMRANGE の呼び出しとして中の範囲がずれ、xlsx から読んだ綴りも TRIMRANGE で書き直る
@@ -125,6 +145,7 @@ test "列の編集は参照を列でずらし、列全体の参照を動かし�
     (ins, "A1:.C1", "S", "_xlfn.TRIMRANGE(A1:D1,2,2)"),
     (ins, "$C:$C", "S", "$D:$D"),
     (ins, "A:B", "S", "A:B"),
+    (ins, "SUM(A1:C3 B:B)", "S", "SUM(A1:D3 B:B)"),
     (ins, "3:5", "S", "3:5"),
     (ins, "C5", "T", "C5"),
     (ins, "S!C5", "T", "S!D5"),

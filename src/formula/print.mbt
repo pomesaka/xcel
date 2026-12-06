@@ -19,7 +19,8 @@ fn binary_prec(op : BinaryOp) -> Int32 {
     Add | Sub => 3
     Mul | Div => 4
     Pow => 5
-    Range => 8
+    Intersect => 8
+    Range => 9
   }
 }
 
@@ -27,6 +28,7 @@ fn binary_prec(op : BinaryOp) -> Int32 {
 fn binary_symbol(op : BinaryOp) -> String {
   match op {
     Range => ":"
+    Intersect => " "
     Pow => "^"
     Mul => "*"
     Div => "/"
@@ -48,7 +50,7 @@ fn expr_prec(e : Expr) -> Int32 {
     Binary(op, _, _) => binary_prec(op)
     Unary(_, _) => 6
     Percent(_) => 7
-    _ => 9
+    _ => 10
   }
 }
 
@@ -80,6 +82,13 @@ fn write_expr(
       write_cell_addr(buf, a)
     }
     Area(sheet, area) => write_area(buf, sheet, area)
+    Ref3d(span, area) => {
+      write_span(buf, span)
+      match area {
+        Cells(a, b) if a == b => write_cell_addr(buf, a)
+        _ => write_area(buf, None, area)
+      }
+    }
     OptionalParam(n) => {
       buf.write_string("_xlop.")
       buf.write_string(n)
@@ -237,6 +246,24 @@ fn write_sheet(buf : StringBuilder, sheet : String?) -> Unit {
 }
 
 ///|
+/// 3D 参照のシートの並び `Sheet1:Sheet3!`。どちらかの名前が引用を要れば、両端をまとめて 1 組の引用で囲む
+/// （[MS-XLSX] の `apostrophe sheet-name-special ":" sheet-name-special apostrophe`）。
+fn write_span(buf : StringBuilder, span : SheetSpan) -> Unit {
+  if sheet_needs_quote(span.first) || sheet_needs_quote(span.last) {
+    buf.write_char('\'')
+    buf.write_string(span.first.replace_all(old="'", new="''"))
+    buf.write_char(':')
+    buf.write_string(span.last.replace_all(old="'", new="''"))
+    buf.write_char('\'')
+  } else {
+    buf.write_string(span.first)
+    buf.write_char(':')
+    buf.write_string(span.last)
+  }
+  buf.write_char('!')
+}
+
+///|
 /// 英字か `_` で始まり、英数字と `_` `.` だけでできていて、セルの番地にも見えない名前だけは引用しない。
 /// それ以外（空白、記号、ASCII の外の文字を含む名前）は引用する。Excel は引用した綴りも読む。
 fn sheet_needs_quote(s : String) -> Bool {
@@ -311,7 +338,7 @@ pub fn Expr::shift(
 ) -> Expr {
   let go = (e : Expr) => e.shift(drow, dcol, qualified~)
   match self {
-    Cell(Some(_), _) | Area(Some(_), _) if !qualified => self
+    Cell(Some(_), _) | Area(Some(_), _) | Ref3d(_, _) if !qualified => self
     Cell(sheet, a) =>
       match shift_addr(a, drow, dcol) {
         Some(b) => Cell(sheet, b)
@@ -320,6 +347,11 @@ pub fn Expr::shift(
     Area(sheet, area) =>
       match shift_area(area, drow, dcol) {
         Some(a2) => Area(sheet, a2)
+        None => Error(Ref)
+      }
+    Ref3d(span, area) =>
+      match shift_area(area, drow, dcol) {
+        Some(a2) => Ref3d(span, a2)
         None => Error(Ref)
       }
     Unary(op, x) => Unary(op, go(x))

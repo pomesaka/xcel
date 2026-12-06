@@ -155,3 +155,33 @@ test "CONVERT" {
     env_of([]),
   )
 }
+
+///|
+/// 根拠は engineering.mbt の BIT 系の文書（2026-12-06 に読んだ）。
+test "BIT 系: 文書の例とエラー" {
+  check_table(
+    [
+      ("BITAND(1,5)", n(1.0)),
+      ("BITAND(13,25)", n(9.0)),
+      ("BITOR(23,10)", n(31.0)),
+      ("BITXOR(5,3)", n(6.0)),
+      ("BITLSHIFT(4,2)", n(16.0)),
+      ("BITRSHIFT(13,2)", n(3.0)),
+      // 負の shift_amount は逆の向き
+      ("BITLSHIFT(13,-2)", n(3.0)),
+      ("BITRSHIFT(4,-2)", n(16.0)),
+      // 境目: (2^48)-1 は受け、2^48 は #NUM!。shift の絶対値は 53 まで
+      ("BITAND(281474976710655,1)", n(1.0)),
+      ("BITOR(281474976710656,1)", err(Num)),
+      ("BITXOR(-1,1)", err(Num)),
+      ("BITAND(1.5,1)", err(Num)),
+      ("BITLSHIFT(1,53)", n(9007199254740992.0)),
+      ("BITLSHIFT(1,54)", err(Num)),
+      ("BITRSHIFT(1,-54)", err(Num)),
+      ("BITRSHIFT(1,1.5)", err(Num)),
+      ("BITAND(\"a\",1)", err(Value)),
+      ("BITLSHIFT(1)", err(Value)),
+    ],
+    env_of([]),
+  )
+}

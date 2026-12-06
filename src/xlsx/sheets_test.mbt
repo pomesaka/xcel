@@ -1,7 +1,13 @@
 ///|
 fn sheet_edit(book : @xlsx.Book, edit : @core.SheetEdit) -> Unit {
   book.workbook
-  .apply_sheet_edit(edit, @formula.sheet_edit_rewrite(edit))
+  .apply_sheet_edit(
+    edit,
+    @formula.sheet_edit_rewrite(
+      edit,
+      sheets=book.workbook.sheets().map(s => s.name()),
+    ),
+  )
   .unwrap()
   |> ignore
 }
@@ -353,13 +359,23 @@ test "シートを消すと、そのシートだけの名前を外し、後ろ�
 }
 
 ///|
-test "消したシートを指すハイパーリンクは、後で同じ名前を別のシートに付けても書き換えない" {
-  let book = @xlsx.Book::open(@testbook.build(cols_parts()))
-  sheet_edit(book, Add(name="U"))
-  sheet_edit(book, Delete(name="T"))
-  sheet_edit(book, Rename(from="U", to="T"))
-  let s = unzip(book.save()).get("xl/worksheets/sheet1.xml").unwrap()
-  assert_true(s.contains("<hyperlink ref=\"B2\" location=\"T!A1\"/>"), msg=s)
+test "消したシートを指すハイパーリンクは、後で同じ名前を別のシートに付けても、その名前を変えても書き換えない" {
+  // cols_parts の S!B2 のハイパーリンクは T!A1 を指す
+  let cases : Array[Array[@core.SheetEdit]] = [
+    [Add(name="U"), Delete(name="T"), Rename(from="U", to="T")],
+    [Delete(name="T"), Add(name="T"), Rename(from="T", to="V")],
+  ]
+  for edits in cases {
+    let book = @xlsx.Book::open(@testbook.build(cols_parts()))
+    for e in edits {
+      sheet_edit(book, e)
+    }
+    let s = unzip(book.save()).get("xl/worksheets/sheet1.xml").unwrap()
+    assert_true(
+      s.contains("<hyperlink ref=\"B2\" location=\"T!A1\"/>"),
+      msg="\{edits.length()} \{edits[1] is Add(..)}\n\{s}",
+    )
+  }
 }
 
 ///|
@@ -426,5 +442,55 @@ test "Book::active_sheet: workbook.xml の最初の workbookView の activeTab �
       c.2,
       msg=c.0,
     )
+  }
+}
+
+///|
+/// cols_parts の T!A1 を 3D 参照の式にし、3D 参照の名前 span を足したブック。
+fn cube_parts() -> Array[(String, String)] {
+  let parts = cols_parts()
+  let parts = @testbook.with_part(
+    parts,
+    "xl/worksheets/sheet2.xml",
+    Some(
+      @testbook.sheet_xml(
+        "<row r=\"1\"><c r=\"A1\"><f>SUM(S:T!C1)</f><v>3</v></c></row>",
+      ),
+    ),
+  )
+  @testbook.with_part(
+    parts,
+    "xl/workbook.xml",
+    Some(
+      @testbook.workbook_xml(
+        "<sheets><sheet name=\"S\" sheetId=\"1\" r:id=\"rId1\"/><sheet name=\"T\" sheetId=\"2\" r:id=\"rId2\"/></sheets>" +
+        "<definedNames><definedName name=\"span\">S:T!$C$1</definedName></definedNames>",
+      ),
+    ),
+  )
+}
+
+///|
+/// 網羅は src/formula/ref3d_test.mbt に任せ、保存の当て直しがモデルと同じ決まりで書くことを、端の名前の変更と
+/// 端の削除の 2 つで確かめる。
+test "シートの名前を変えるか消して保存すると、式と名前の定義の 3D 参照を書き換える" {
+  // (編集, T!A1 の式, 名前 span の式)
+  let cases : Array[(@core.SheetEdit, String, String)] = [
+    (Rename(from="S", to="My S"), "SUM('My S:T'!C1)", "'My S:T'!$C$1"),
+    (Delete(name="S"), "SUM(T!C1)", "T!$C$1"),
+  ]
+  for c in cases {
+    let book = @xlsx.Book::open(@testbook.build(cube_parts()))
+    sheet_edit(book, c.0)
+    let out = book.save()
+    let t = unzip(out).get("xl/worksheets/sheet2.xml").unwrap()
+    assert_true(t.contains("<f>\{c.1}</f>"), msg=t)
+    let wb = workbook_xml(out)
+    assert_true(
+      wb.contains("<definedName name=\"span\">\{c.2}</definedName>"),
+      msg=wb,
+    )
+    let reopened = @xlsx.Book::open(out).workbook
+    assert_eq(model_view(reopened), model_view(book.workbook))
   }
 }

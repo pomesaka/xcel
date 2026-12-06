@@ -499,6 +499,8 @@ fn Calc::walk_names(
 
 ///|
 /// 式の参照 refs を、シート名をブックの綴りに直して out に足す。シート名の無い参照は sheet を指す。無いシートは除く。
+/// 3D 参照は、今のブックの並びで両端の間の全部のシートに広げる。並びが変わる編集（シートの削除）の後は、Calc を
+/// 作り直して広げ直す。
 fn Calc::add_refs(
   self : Calc,
   sheet : String,
@@ -506,12 +508,16 @@ fn Calc::add_refs(
   out : Array[(String, @core.Range)],
 ) -> Unit {
   for r in refs {
-    let s = match r.sheet {
-      None => Some(sheet)
-      Some(name) => self.canonical(name)
-    }
-    if s is Some(s) {
-      out.push((s, r.range))
+    match r.sheet {
+      Here => out.push((sheet, r.range))
+      Named(name) =>
+        if self.canonical(name) is Some(s) {
+          out.push((s, r.range))
+        }
+      Span(span) =>
+        if span.resolve(self.book.sheets().map(x => x.name())) is Some(names) {
+          names.each(s => out.push((s, r.range)))
+        }
     }
   }
 }
@@ -1845,7 +1851,7 @@ fn spill_rows(
     Arr(rows) if rows.length() > 0 && rows[0].length() > 0 => rows
     Arr(_) => [[Error(Calc)]]
     Scalar(x) => [[x]]
-    Lambda(_) | Refs(_, _) => [[Error(v.unvalued_error())]]
+    Lambda(_) | Refs(_, _) | Ref3d(_, _) => [[Error(v.unvalued_error())]]
     Ref(s, rr) => {
       let (last_row, last_col) = match (env.sheet_extent)(s) {
         Some(e) =>
@@ -1919,7 +1925,7 @@ fn spread(
   let rows : Array[Array[@core.Value]] = match v {
     Arr(rows) => rows
     Scalar(x) => [[x]]
-    Lambda(_) | Refs(_, _) => [[Error(v.unvalued_error())]]
+    Lambda(_) | Refs(_, _) | Ref3d(_, _) => [[Error(v.unvalued_error())]]
     Ref(s, rr) => {
       // 配る先の大きさの分だけ読む（`{=A:A}` で 1,048,576 行を読まない）
       let last_row = @cmp.minimum(

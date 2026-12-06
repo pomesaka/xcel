@@ -241,6 +241,7 @@ test "sort_rewrite は相対の参照を行の差だけずらし、$ とシー�
     ("A$3", 2, "A$3"),
     ("$A3", 2, "$A5"),
     ("Zeta!A3", 2, "Zeta!A3"),
+    ("SUM(Alpha:Zeta!A3)", 2, "SUM(Alpha:Zeta!A3)"),
     ("SUM(A1:A3)", 2, "SUM(A3:A5)"),
     ("A1", -2, "#REF!"),
     ("A1048576", 1, "#REF!"),

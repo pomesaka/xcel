@@ -82,7 +82,7 @@ test "保存で書き戻せない部品に掛かる範囲の移動は、当て�
       range_move("S", "A3", "S", "E3"),
       true,
     ),
-    // 表とメモのあるシート
+    // 関係（rId9）の無い、見つからない表とメモのあるシート。範囲に掛かるかを決められないので断る
     (
       rows_parts(
         t_after="<tableParts count=\"1\"><tablePart r:id=\"rId9\"/></tableParts>",

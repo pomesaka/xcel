@@ -37,9 +37,11 @@ pub fn parse(String) -> Expr raise ParseError
 
 pub fn parse_name(String) -> NameFormula raise ParseError
 
-pub fn sheet_edit_rewrite(@core.SheetEdit) -> (String, String, Int32, Int32) -> String?
+pub fn refers_to_sheet(String, String) -> Bool
 
-pub fn sheet_rewrite(String, String?) -> (String, String, Int32, Int32) -> String?
+pub fn sheet_edit_rewrite(@core.SheetEdit, sheets~ : Array[String]) -> (String, String, Int32, Int32) -> String?
+
+pub fn sheet_rename_rewrite(String, String) -> (String, String, Int32, Int32) -> String?
 
 pub fn shift_formula(String, @core.CellRef, @core.CellRef) -> String raise ParseError
 
@@ -70,6 +72,7 @@ pub(all) enum AreaRef {
 #derive(Eq, @debug.Debug)
 pub(all) enum BinaryOp {
   Range
+  Intersect
   Pow
   Mul
   Div
@@ -132,6 +135,7 @@ pub(all) enum Expr {
   Error(@core.ErrorValue)
   Cell(String?, CellAddr)
   Area(String?, AreaRef)
+  Ref3d(SheetSpan, AreaRef)
   Name(String)
   Unary(UnaryOp, Expr)
   Percent(Expr)
@@ -155,7 +159,7 @@ pub fn Expr::may_return_reference(Self) -> Bool
 pub fn Expr::move_range(Self, @core.RangeMove, home~ : String, out_home~ : String) -> Self
 pub fn Expr::reads_row_visibility(Self) -> Bool
 pub fn Expr::references(Self) -> Array[RefUse]
-pub fn Expr::rename_sheet(Self, String, String?) -> Self
+pub fn Expr::rename_sheet(Self, String, String?, sheets~ : Array[String]) -> Self
 pub fn Expr::shift(Self, Int32, Int32, qualified? : Bool) -> Self
 pub fn Expr::to_formula(Self) -> String
 pub fn Expr::unimplemented_functions(Self) -> Array[String]
@@ -197,8 +201,15 @@ pub(all) struct Param {
 }
 
 #derive(Eq, @debug.Debug)
+pub(all) enum RefSheet {
+  Here
+  Named(String)
+  Span(SheetSpan)
+}
+
+#derive(Eq, @debug.Debug)
 pub(all) struct RefUse {
-  sheet : String?
+  sheet : RefSheet
   range : @core.Range
 }
 
@@ -207,6 +218,21 @@ pub(all) enum RowVisibility {
   Shown
   Hidden
   Filtered
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct SheetSpan {
+  first : String
+  last : String
+}
+pub fn SheetSpan::after_delete(Self, String, Array[String]) -> SpanAfterDelete
+pub fn SheetSpan::resolve(Self, Array[String]) -> Array[String]?
+
+#derive(Eq, @debug.Debug)
+pub(all) enum SpanAfterDelete {
+  Kept(SheetSpan)
+  Single(String)
+  Gone
 }
 
 #derive(Eq, @debug.Debug)
@@ -220,6 +246,7 @@ pub(all) enum Val {
   Scalar(@core.Value)
   Ref(String, @core.Range)
   Refs(String, Array[@core.Range])
+  Ref3d(Array[String], @core.Range)
   Arr(Array[Array[@core.Value]])
   Lambda(Closure)
 }

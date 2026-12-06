@@ -838,22 +838,22 @@ test "移動の 1 歩: 行かシートの編集が触れるシートなら捨て
     (
       "名前の変更: 先のシート",
       "S",
-      h => h.apply_sheet_edit(Rename(from="S", to="S2")),
+      h => h.apply_sheet_edit(Rename(from="S", to="S2"), sheets=[]),
       false,
     ),
     (
       "削除: 元のシート",
       "S",
-      h => h.apply_sheet_edit(Delete(name="T")),
+      h => h.apply_sheet_edit(Delete(name="T"), sheets=[]),
       false,
     ),
     (
       "名前の変更: 関わらないシート",
       "S",
-      h => h.apply_sheet_edit(Rename(from="U", to="U2")),
+      h => h.apply_sheet_edit(Rename(from="U", to="U2"), sheets=[]),
       true,
     ),
-    ("足す", "S", h => h.apply_sheet_edit(Add(name="S")), true),
+    ("足す", "S", h => h.apply_sheet_edit(Add(name="S"), sheets=[]), true),
   ]
   for c in cases {
     let h : History = { undo: [move_step(c.1)], redo: [move_step(c.1)], }

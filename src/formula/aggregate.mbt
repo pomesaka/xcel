@@ -140,6 +140,8 @@ fn ref_values(
     match eval(args[i], ctx) {
       Ref(s, r) => read(s, r)
       Refs(s, rs) => rs.each(r => read(s, r))
+      // SUBTOTAL と AGGREGATE は 3D 参照の文書の関数の表に無い
+      Ref3d(_, _) as v => raise Fail(v.unvalued_error())
       Arr(rows) =>
         for row in rows {
           vals.append(row)

@@ -73,7 +73,7 @@ priv struct Parser {
 
 ///|
 /// 数式を読む。先頭の `=` はあってもなくてもよい（xlsx の `<f>` には `=` が無い）。
-/// 空白の交差の演算子は読まない。`,` の和の演算子は、括弧の中（`(A1,B1)`）だけで読む。括弧の無い和は、
+/// 空白は、参照になりうる項（Parser::intersect）の間では交差の演算子として読む。`,` の和の演算子は、括弧の中（`(A1,B1)`）だけで読む。括弧の無い和は、
 /// 定義された名前の式にだけ書け、parse_name で読む。
 /// 式の限り（limits.mbt）を超える式も断る。
 pub fn parse(formula : String) -> Expr raise ParseError {
@@ -133,9 +133,6 @@ fn read_items(formula : String, list~ : Bool) -> Array[Expr] raise ParseError {
   }
   p.skip_ws()
   if p.pos < p.src.length() {
-    if p.pos > 0 && is_ws(p.src[p.pos - 1]) {
-      p.fail("空白の交差の演算子は未対応")
-    }
     p.fail("読めない文字 '\{p.src[p.pos]}'")
   }
   // 左から結合する演算子の並び（`1+1+…`）は、読むときに再帰しないが木を深くするので、読み終えてから測る
@@ -333,11 +330,37 @@ fn Parser::unary(self : Parser) -> Expr raise ParseError {
 
 ///|
 fn Parser::postfix(self : Parser) -> Expr raise ParseError {
-  let mut e = self.range()
+  let mut e = self.intersect()
   while self.eat("%") {
     e = Percent(e)
   }
   e
+}
+
+///|
+/// 空白の交差の演算子。項の後に空白があり、その後に項の始まりの文字（演算子、`,`、`)` などでない）が続けば交差にする。
+/// 項の後の空白は、`:` を探した eat が読み進めているので、1 つ前の文字で見る。
+/// 文字列と配列の定数で始まる項は参照にならないので、交差にせず、今までどおり読めない式にする。
+fn Parser::intersect(self : Parser) -> Expr raise ParseError {
+  let mut left = self.range()
+  while true {
+    self.skip_ws()
+    guard self.pos > 0 &&
+      is_ws(self.src[self.pos - 1]) &&
+      !(left is (Text(_) | ArrayConst(_))) else {
+      break
+    }
+    match self.peek() {
+      Some(c) if is_word_char(c) ||
+        c == '$' ||
+        c == '\'' ||
+        c == '(' ||
+        c == '#' ||
+        c == '.' => left = Binary(Intersect, left, self.range())
+      _ => break
+    }
+  }
+  left
 }
 
 ///|
@@ -348,6 +371,8 @@ fn Parser::range(self : Parser) -> Expr raise ParseError {
     let right = self.primary()
     left = match (left, right) {
       (Cell(sheet, a), Cell(None, b)) => Area(sheet, Cells(a, b))
+      (Ref3d(span, Cells(a, a2)), Cell(None, b)) if a == a2 =>
+        Ref3d(span, Cells(a, b))
       _ => Binary(Range, left, right)
     }
   }
@@ -382,8 +407,19 @@ fn Parser::primary(self : Parser) -> Expr raise ParseError {
     Some('#') => Error(self.error_lit())
     Some('{') => self.array_const()
     Some('\'') => {
+      let start = self.pos
       let sheet = self.quoted_sheet()
-      self.reference_after_sheet(sheet)
+      // シートの名前に ':' は入らないので、引用の中の ':' は 3D 参照の両端の区切り
+      match sheet.split(":").map(v => v.to_owned()).to_array() {
+        [_] => self.reference_after_sheet(sheet)
+        [first, last] if first != "" && last != "" =>
+          self.span_reference({ first, last, }, start)
+        _ => {
+          self.pos = start
+          self.fail("シートの並びが読めない")
+          Missing
+        }
+      }
     }
     Some(c) if (c >= '0' && c <= '9') || c == '.' =>
       match self.try_row_area(None) {
@@ -558,7 +594,11 @@ fn Parser::quoted_sheet(self : Parser) -> String raise ParseError {
 }
 
 ///|
-/// `Sheet1!` の後の参照。`#REF!` も受ける（参照先を消したシートの参照）。
+/// `Sheet1!` の後の参照。`#REF!` も受け（参照先を消した参照）、シートを書かない #REF! として持つ。ほかのエラー値は断る。
+/// 根拠: [MS-XLSX] 2.2.2 Formulas の `single-sheet-reference = single-sheet-prefix (A1-reference / "#REF!")`
+/// （https://learn.microsoft.com/en-us/openspecs/office_standards/ms-xlsx/3d025add-118d-4413-9856-ab65712ec1b0 、2026-12-06 に読んだ）。
+/// FIXME: Excel が名前の指すシートを消すと `#REF!$A$1` と書くと言われるが、一次の情報源で確かめていない。今は読めない式
+/// （読めない名前として、使う式を計算しない）。[MS-XLSX] の文法では `#REF` という名前のシートの参照としてしか読めない
 fn Parser::reference_after_sheet(
   self : Parser,
   sheet : String,
@@ -567,7 +607,15 @@ fn Parser::reference_after_sheet(
     return e
   }
   match self.peek() {
-    Some('#') => Error(self.error_lit())
+    Some('#') => {
+      let start = self.pos
+      let e = self.error_lit()
+      if e != Ref {
+        self.pos = start
+        self.fail("シート名の後に書けるエラー値は #REF! だけ")
+      }
+      Error(Ref)
+    }
     Some(c) if (c >= '0' && c <= '9') || c == '$' => {
       if self.try_row_area(Some(sheet)) is Some(e) {
         return e
@@ -575,6 +623,28 @@ fn Parser::reference_after_sheet(
       self.sheet_ref_word(sheet)
     }
     _ => self.sheet_ref_word(sheet)
+  }
+}
+
+///|
+/// 3D 参照の `Sheet1:Sheet3!` の後の参照。セル、範囲、列、行だけを受け、`#REF!`、こぼれた範囲の `#`、端を切る参照は断る
+/// （[MS-XLSX] の sheet-range-reference は A1-reference だけを受ける）。start は並びの綴りの先頭で、断るときの位置。
+fn Parser::span_reference(
+  self : Parser,
+  span : SheetSpan,
+  start : Int32,
+) -> Expr raise ParseError {
+  let at = self.pos
+  match self.reference_after_sheet(span.first) {
+    Cell(_, a) => Ref3d(span, Cells(a, a))
+    Area(_, r) => Ref3d(span, r)
+    _ => {
+      self.pos = if self.pos == at { start } else { at }
+      self.fail(
+        "3D 参照の後に書けるのはセル、範囲、列、行だけ",
+      )
+      Missing
+    }
   }
 }
 
@@ -808,6 +878,17 @@ fn Parser::word(self : Parser) -> Expr raise ParseError {
   if self.peek() == Some('!') {
     self.pos += 1
     return self.reference_after_sheet(w)
+  }
+  // `A1:Sheet2!B2` の A1 は、引用の無いシートの名前になれない（セルの番地に読める名前は引用する）ので、範囲の演算子
+  if self.peek() == Some(':') && w != "" && parse_cell_addr(w) is None {
+    let save = self.pos
+    self.pos += 1
+    let last = self.read_word()
+    if last != "" && self.peek() == Some('!') {
+      self.pos += 1
+      return self.span_reference({ first: w, last, }, start)
+    }
+    self.pos = save
   }
   // 関数の名前と `(` の間に空白は入らない
   if self.peek() == Some('(') {

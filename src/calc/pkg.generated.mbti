@@ -28,6 +28,7 @@ pub fn Calc::recalc_missing(Self) -> Report
 pub fn Calc::set_auto_filter(Self, String, @core.AutoFilter?, rows? : Array[(Int32, Int32, Bool)]) -> Result[(Report, Array[(Int32, Bool)]), CalcError]
 pub fn Calc::set_cell(Self, String, @core.CellRef, @core.Cell) -> Result[Report, CalcError]
 pub fn Calc::set_hidden(Self, String, @core.Axis, Int32, Int32, Bool) -> Result[Report, CalcError]
+pub fn Calc::sheet_readers(Self, String) -> Array[CellKey]
 pub fn Calc::sort_rows(Self, @core.RowOrder) -> Result[(Report, @core.RowOrderReport), CalcError]
 pub fn Calc::validation_evaluator(Self, String, input? : TypedInput) -> @core.ValidationEvaluator
 
