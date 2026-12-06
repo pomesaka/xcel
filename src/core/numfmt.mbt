@@ -884,7 +884,8 @@ fn parse_section(chars : Array[Char]) -> Result[Section, NumFmtError] {
             }
             'm' => {
               let k = run(i, 'm')
-              tokens.push(MonthOrMinute(if k > 5 { 5 } else { k }))
+              // 6 つ以上は月の名前（mmmm と同じ）。根拠は Excel が保存した値（TEXT(130,"mmmmm mmmmmm mmmmmmm") が "M May May"）
+              tokens.push(MonthOrMinute(if k > 5 { 4 } else { k }))
               i = i + k
             }
             'd' => {
@@ -903,12 +904,15 @@ fn parse_section(chars : Array[Char]) -> Result[Section, NumFmtError] {
               i = i + k
             }
             'a' => {
-              // aaa と aaaa は日本語の曜日。Microsoft の文書に記述が無く、a、aa と 5 つ以上は分からないので断る（未検証）
+              // aaa と aaaa は日本語の曜日。a と aa は書式として受け付ける。根拠は Excel が保存した値
+              // （TEXT(3,"[<=1]a;[=2]aa;xxx") が "xxx"。書式を断れば #VALUE! になる）。
+              // FIXME: a と aa、5 つ以上を文字として出した。Excel の表示は確かめていない
               let k = run(i, 'a')
               if k != 3 && k != 4 {
-                return Err(Unsupported(c.to_string() + " の日付の書式"))
+                lit(String::from_array(chars[i:i + k].to_owned()))
+              } else {
+                tokens.push(JaWeekday(k))
               }
-              tokens.push(JaWeekday(k))
               i = i + k
             }
             'g' => {
@@ -922,9 +926,12 @@ fn parse_section(chars : Array[Char]) -> Result[Section, NumFmtError] {
               tokens.push(EraYear(if k > 2 { 2 } else { k }, ByLocale))
               i = i + k
             }
-            'b' =>
-              // b（仏暦）。
-              return Err(Unsupported(c.to_string() + " の日付の書式"))
+            'b' => {
+              // b は書式として受け付ける。根拠は Excel が保存した値（TEXT(1,"[<=1]x;[<=2]a;b") が "x"）。
+              // FIXME: 文字として出した。b を仏暦の年として出すかは確かめていない
+              lit(c.to_string())
+              i = i + 1
+            }
             _ => {
               lit(c.to_string())
               i = i + 1
