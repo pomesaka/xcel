@@ -71,6 +71,11 @@ let implemented_functions : Array[String] = [
    "BIN2DEC", "BIN2HEX", "BIN2OCT", "DEC2BIN", "DEC2HEX", "DEC2OCT", "HEX2BIN", "HEX2DEC",
   "HEX2OCT", "OCT2BIN", "OCT2DEC", "OCT2HEX", "DELTA", "GESTEP", "ERF", "ERF.PRECISE",
   "ERFC", "ERFC.PRECISE", "CONVERT", "BITAND", "BITOR", "BITXOR", "BITLSHIFT", "BITRSHIFT",
+  // 複素数（complex.mbt）
+   "COMPLEX", "IMABS", "IMAGINARY", "IMREAL", "IMARGUMENT", "IMCONJUGATE", "IMCOS",
+  "IMCOSH", "IMCOT", "IMCSC", "IMCSCH", "IMDIV", "IMEXP", "IMLN", "IMLOG10", "IMLOG2",
+  "IMPOWER", "IMPRODUCT", "IMSEC", "IMSECH", "IMSIN", "IMSINH", "IMSQRT", "IMSUB",
+  "IMSUM", "IMTAN",
   // 債券（bonds.mbt）
    "COUPDAYBS", "COUPDAYS", "COUPDAYSNC", "COUPNCD", "COUPNUM", "COUPPCD", "PRICE",
   "YIELD", "DURATION", "MDURATION", "PRICEDISC", "YIELDDISC", "DISC", "INTRATE",
@@ -542,7 +547,7 @@ fn dispatch_more(
       dispatch_stats, dispatch_distrib, dispatch_finance, dispatch_math, dispatch_info,
       dispatch_aggregate, dispatch_matrix, dispatch_database, dispatch_probability,
       dispatch_regress, dispatch_text, dispatch_bytes, dispatch_numerals, dispatch_engineering,
-      dispatch_bonds, dispatch_hypothesis, dispatch_refinfo,
+      dispatch_complex, dispatch_bonds, dispatch_hypothesis, dispatch_refinfo,
     ] {
     if f(name, args, ctx) is Some(v) {
       return Some(v)
