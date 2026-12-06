@@ -1184,6 +1184,7 @@ fn main {
       "/api/events?k=" + app.token,
       FixedArray::from_array([
         "change", "rows", "comment", "format", "size", "merge", "sheets", "rules",
+        "move",
       ]),
       fn(name, data) {
         if name == "comment" {
@@ -1197,6 +1198,10 @@ fn main {
         note_version(app, j)
         if name == "rows" {
           on_rows(app, j)
+          return
+        }
+        if name == "move" {
+          on_move(app, j)
           return
         }
         if name == "format" {
@@ -1289,10 +1294,33 @@ fn main {
 }
 
 ///|
+/// 範囲を動かした（event: move。この画面の ⌘X の貼り付けも、ほかからの xcel move も届く）。
+/// 開いているシートが元か先なら、結合と規則の範囲も動くので形から取り直す。ほかのシートでも、元を指す式が書き換わって
+/// 値が変わりうるので塊を取り直す。動いたコメントは読み直す。
+/// 元に戻すの履歴の番地はずらさない。ずらすには、移動の決まり（元と先の重なり、上書きで消えるセル、restore）を
+/// 画面にも写すことになり、サーバーと 2 か所で同じ決まりを持つため。ほかで動いたセルを指す歩は、戻すときにサーバーが
+/// expect で外れを見つけて飛ばす。編集中のセルも同じ番地のまま書く（ほかからの set と同じ扱い）。
+fn on_move(app : App, j : Json) -> Unit {
+  drop_clip(app)
+  if field(j, "comments_moved") is Some(Array(ids)) && !ids.is_empty() {
+    load_comments(app)
+  }
+  if !app.editing {
+    load_input(app)
+  }
+  match app.sheet {
+    Some(sv) if str(field(j, "sheet")) == Some(sv.name) ||
+      str(field(j, "to_sheet")) == Some(sv.name) => reload_layout(app, sv.name)
+    _ => refetch_chunks(app)
+  }
+}
+
+///|
 /// ほかから行か列を挿入か削除した（event: rows。edit の axis が rows か cols）。開いているシートなら、形と塊を取り直し、
 /// 選んだセルと元に戻すの履歴の番地をずらす。どのシートでも、コメントの範囲はサーバーがずらすので読み直す。
 /// 塊は refetch_chunks でなく形から取り直す（ずれた行のセルが、届くまで古い位置に残らないように）。
 fn on_rows(app : App, j : Json) -> Unit {
+  drop_clip(app)
   guard field(j, "sheet") is Some(String(sheet)) &&
     field(j, "edit") is Some(e) &&
     @view.parse_line_edit(e) is Ok(edit) else {

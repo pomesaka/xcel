@@ -252,6 +252,7 @@ fn step_rows(list : Array[Step]) -> Array[(String, Array[Int32])] {
     match s {
       Write(sheet~, written~) => (sheet, written.map(w => w.at.row))
       Format(sheet~, restyled~) => (sheet, restyled.map(r => r.at.row))
+      Move(b) => (b.mv.from_sheet, [b.mv.from.start.row])
     }
   })
 }
@@ -489,7 +490,7 @@ test "next_in_range: Enter は列の中を下へ、Tab は行の中を右へ回�
 fn written_of(s : Step) -> Array[@view.Written] {
   match s {
     Write(written~, ..) => written
-    Format(..) => []
+    Format(..) | Move(_) => []
   }
 }
 
@@ -684,6 +685,7 @@ test "fill_label: 見本の色は名前で、ほかの色は番号で言う" {
 fn sheet_of(s : Step) -> String {
   match s {
     Write(sheet~, ..) | Format(sheet~, ..) => sheet
+    Move(b) => b.mv.from_sheet
   }
 }
 
@@ -712,4 +714,118 @@ test "format_refusal と dropped_steps_text: 帯に出す断りと知らせ" {
       "ほかで行か列が消されたので、そこに書いた 3 件の操作を元に戻せなくなった",
     ),
   )
+}
+
+///|
+/// 移動の返事。undo は S の D1:D2 を A1 へ戻す本文で、D1 を上書きする前の中身を expect に持つ。
+fn move_reply(undo : String) -> Json {
+  @json.parse(
+    "{\"version\":4,\"sheet\":\"S\",\"from\":\"A1:A2\",\"to_sheet\":\"S\",\"to\":\"D1:D2\",\"changed\":2,\"undo\":" +
+    undo +
+    "}",
+  ) catch {
+    _ => Json::null()
+  }
+}
+
+///|
+test "移動の 1 歩: 返事の undo から作り、戻すときは client を付けてそのまま送る" {
+  let undo = "{\"sheet\":\"S\",\"from\":\"D1:D2\",\"to\":\"A1\",\"expect\":[{\"at\":\"A1\",\"value\":7}]}"
+  guard step_of_reply(MoveApi, move_reply(undo)) is Some(Move(b) as step) else {
+    fail("移動の 1 歩にならなかった")
+  }
+  assert_eq(b.mv.from.to_a1(), "D1:D2")
+  assert_eq(b.mv.to.to_a1(), "A1")
+  let sent = revert_request(step, "c1")
+  guard @view.parse_move_body(sent) is Ok(back) else {
+    fail("送る本文を読めなかった")
+  }
+  assert_eq(back, { ..b, client: "c1", })
+  assert_eq(sent.stringify().contains("\"expect\""), true)
+  // やり直しの返事（MoveBackApi で送った返事）からも 1 歩になる
+  assert_eq(step_of_reply(MoveBackApi, move_reply(undo)) is Some(Move(_)), true)
+}
+
+///|
+test "移動の 1 歩: 元と同じ所への移動（undo が null）は積まない" {
+  assert_eq(step_of_reply(MoveApi, move_reply("null")) is None, true)
+}
+
+///|
+test "移動の断り: 動かすときと戻すときで文を分け、サーバーの理由を付ける" {
+  assert_eq(
+    MoveApi.fail_text(409, "理由"),
+    "動かせなかった（409）: 理由。もう一度切り取ってから貼る",
+  )
+  assert_eq(
+    MoveBackApi.fail_text(409, "理由"),
+    "移動を戻せなかった（409）: 理由",
+  )
+  // 移動の 1 歩は、戻すときに MoveBackApi で送る
+  assert_eq(move_step("S").api() is MoveBackApi, true)
+}
+
+///|
+/// S の A1 を T の B1 へ動かした 1 歩を戻す本文（restore で R に書く）。
+fn move_step(restore_sheet : String) -> Step {
+  Move({
+    mv: {
+      from_sheet: "T",
+      from: { start: { row: 0, col: 1, }, end: { row: 0, col: 1, }, },
+      to_sheet: "S",
+      to: { row: 0, col: 0, },
+    },
+    restore: [
+      (
+        restore_sheet,
+        {
+          at: { row: 0, col: 0, },
+          entry: Value(Empty),
+          expect: None,
+          style: None,
+        },
+      ),
+    ],
+    expect: None,
+    client: "",
+    base: None,
+  })
+}
+
+///|
+test "移動の 1 歩: 行かシートの編集が触れるシートなら捨て、触れなければ残す" {
+  // (名前, restore のシート, 編集, 残るか)
+  let line : @core.LineEdit = Insert(axis=Rows, at=0, count=1)
+  let cases : Array[(String, String, (History) -> Int32, Bool)] = [
+    ("行: 元のシート", "S", h => h.shift_lines("T", line), false),
+    ("行: 先のシート", "S", h => h.shift_lines("S", line), false),
+    ("行: restore のシート", "R", h => h.shift_lines("R", line), false),
+    ("行: 関わらないシート", "S", h => h.shift_lines("U", line), true),
+    (
+      "名前の変更: 先のシート",
+      "S",
+      h => h.apply_sheet_edit(Rename(from="S", to="S2")),
+      false,
+    ),
+    (
+      "削除: 元のシート",
+      "S",
+      h => h.apply_sheet_edit(Delete(name="T")),
+      false,
+    ),
+    (
+      "名前の変更: 関わらないシート",
+      "S",
+      h => h.apply_sheet_edit(Rename(from="U", to="U2")),
+      true,
+    ),
+    ("足す", "S", h => h.apply_sheet_edit(Add(name="S")), true),
+  ]
+  for c in cases {
+    let h : History = { undo: [move_step(c.1)], redo: [move_step(c.1)], }
+    let dropped = (c.2)(h)
+    assert_eq(h.undo.length() == 1, c.3, msg=c.0)
+    assert_eq(h.redo.length() == 1, c.3, msg=c.0)
+    assert_eq(dropped, if c.3 { 0 } else { 2 }, msg=c.0)
+  }
 }

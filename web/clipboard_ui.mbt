@@ -70,17 +70,12 @@ fn paste_clipboard(app : App, html : String, text : String) -> Bool {
     FromText => {
       let rows = parse_tsv(text)
       if !rows.is_empty() {
-        paste_source(
-          app,
-          sv,
-          {
-            origin: (0, 0),
-            rows: rows.map(r => r.map(t => Typed(t))),
-            styles: false,
-            shift: false,
-          },
-          None,
-        )
+        paste_source(app, sv, {
+          origin: (0, 0),
+          rows: rows.map(r => r.map(t => Typed(t))),
+          styles: false,
+          shift: false,
+        })
       }
     }
   }
@@ -88,8 +83,12 @@ fn paste_clipboard(app : App, html : String, text : String) -> Bool {
 }
 
 ///|
-/// 同じブックの範囲 c を読み直して貼る。切り取りは、この画面で切り取った範囲（app.clip と同じ番号）のときだけ、元を空にする。
+/// 同じブックの範囲 c を読み直して貼る。切り取りは、読み直さずにサーバーで動かす（move_cut）。
 fn paste_from_book(app : App, sv : SheetView, c : Clip) -> Unit {
+  if c.cut {
+    move_cut(app, sv, c)
+    return
+  }
   let url = "/api/range?name=" +
     encode_component(c.sheet) +
     "&range=" +
@@ -104,38 +103,55 @@ fn paste_from_book(app : App, sv : SheetView, c : Clip) -> Unit {
     }
     // 読んでいる間に別のシートを開いていたら、貼らない
     guard app.sheet is Some(now) && now.name == sv.name else { return }
-    let cut = if c.cut { Some(c) } else { None }
-    paste_source(
-      app,
-      now,
-      {
-        origin: (c.range.r0, c.range.c0),
-        rows: cells,
-        styles: true,
-        shift: cut is None,
-      },
-      cut,
-    )
+    paste_source(app, now, {
+      origin: (c.range.r0, c.range.c0),
+      rows: cells,
+      styles: true,
+      shift: true,
+    })
   })
 }
 
 ///|
-/// src を今の選択に貼る。cut があれば、貼った後に元の範囲を空にする。
-/// 切り取りは敷き詰めず、選んだ範囲の左上から元の大きさで貼る（Excel と同じ）。
-fn paste_source(
-  app : App,
-  sv : SheetView,
-  src : PasteSource,
-  cut : Clip?,
-) -> Unit {
+/// 切り取った範囲 c を、選んだ範囲の左上へ動かす（POST /api/move）。敷き詰めず、元の大きさで動かす（Excel と同じ）。
+/// 値、式、書式が動き、ほかのセルから元を指す式も先へ書き換わる。結合などで動かせなければサーバーが断り、何も変わらない。
+/// 通ったら、動かした先を選ぶ。元に戻すは返事の undo を送る 1 歩。
+fn move_cut(app : App, sv : SheetView, c : Clip) -> Unit {
+  let (body, dest) = move_of_cut(
+    c,
+    sv.name,
+    app.range(sv),
+    app.client,
+    app.version,
+  )
+  // 切り取りは 1 回だけ貼れる。断られても点線は消す（もう一度切り取ってから貼る）
+  app.clip = None
+  schedule(app)
+  send_step(
+    app,
+    MoveApi,
+    body.to_json(),
+    fn(step) {
+      app.history.wrote(step)
+      guard app.sheet is Some(now) && now.name == sv.name else { return }
+      let next : Selection = {
+        cursor: (dest.r0, dest.c0),
+        anchor: (dest.r0, dest.c0),
+        corner: (dest.r1, dest.c1),
+      }
+      apply_selection(app, now, next, (dest.r0, dest.c0), load=true)
+    },
+    fn() { () },
+  )
+}
+
+///|
+/// src を今の選択に貼る。
+fn paste_source(app : App, sv : SheetView, src : PasteSource) -> Unit {
   let rows = src.rows.length()
   let cols = src.rows.fold(init=1, (n, r) => @cmp.maximum(n, r.length()))
   let sel = app.range(sv)
-  let area = if cut is Some(_) {
-    paste_area(rows, cols, { ..sel, r1: sel.r0, c1: sel.c0, })
-  } else {
-    paste_area(rows, cols, sel)
-  }
+  let area = paste_area(rows, cols, sel)
   let source = rows.to_int64() * cols.to_int64()
   if paste_refusal(area, source, sv.merges) is Some(why) {
     app.edit_error = why
@@ -157,20 +173,9 @@ fn paste_source(
     client: app.client,
     base: Some(app.version),
   }
-  send_set(
-    app,
-    body.to_json(),
-    fn(step) {
-      match cut {
-        Some(c) => clear_cut(app, src, c, area, sv.name, step)
-        None => app.history.wrote(step)
-      }
-    },
-    fn() { () },
-  )
-  if cut is Some(_) {
-    app.clip = None
-  }
+  send_set(app, body.to_json(), fn(step) { app.history.wrote(step) }, fn() {
+    ()
+  })
   let next : Selection = {
     cursor: (area.r0, area.c0),
     anchor: (area.r0, area.c0),
@@ -181,57 +186,13 @@ fn paste_source(
 }
 
 ///|
-/// 切り取りの貼り付けが通った後に、元の範囲を空にする。貼る先で書けたセルの元だけを空にし（cut_clears）、
-/// 同じシートなら 2 つの書き込みを元に戻すの 1 歩にまとめる（貼り付けが断られたら、この関数は呼ばれず元は残る）。
-fn clear_cut(
-  app : App,
-  src : PasteSource,
-  c : Clip,
-  area : Merge,
-  sheet : String,
-  pasted : Step,
-) -> Unit {
-  let written = match pasted {
-    Write(written~, ..) => written.map(w => w.at)
-    Format(..) => []
+/// 番地のずれる編集（行と列、範囲の移動、シート）が届いたら、コピーか切り取りの範囲を捨てる（Excel も点線を消す）。
+/// 控えた範囲は編集の前の番地なので、そのまま貼ると、ずれた別のセルを写すか動かすため。
+fn drop_clip(app : App) -> Unit {
+  if app.clip is Some(_) {
+    app.clip = None
+    schedule(app)
   }
-  let same_sheet = c.sheet == sheet
-  let (clears, kept) = cut_clears(src, c.range, area, same_sheet, written)
-  let note = if kept > 0 {
-    "貼れなかった \{kept} セルの元は、切り取った所に残した"
-  } else {
-    ""
-  }
-  if clears.is_empty() {
-    app.history.wrote(pasted)
-    if note != "" {
-      app.edit_error = note
-      show_errors(app)
-    }
-    return
-  }
-  let body : @view.SetBody = {
-    sheet: c.sheet,
-    cells: clears,
-    client: app.client,
-    base: None,
-  }
-  send_set(
-    app,
-    body.to_json(),
-    fn(cleared) {
-      match (pasted, cleared) {
-        (Write(written=a, ..), Write(written=b, ..)) if same_sheet =>
-          app.history.wrote(Write(sheet~, written=a + b))
-        _ => {
-          app.history.wrote(pasted)
-          app.history.wrote(cleared)
-        }
-      }
-    },
-    fn() { app.history.wrote(pasted) },
-    note~,
-  )
 }
 
 ///|

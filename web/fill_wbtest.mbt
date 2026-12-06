@@ -191,7 +191,7 @@ test "fill_writes: 列ごとに伸ばし、写す元の書式を当て、上か�
 
 ///|
 test "fill_writes: どう引いても、引いた先のセルを 1 回ずつ、上から左から書き、元には書かない" {
-  let rand = @random.Rand::new()
+  let rand = @random.Rand()
   let kinds = [
     n(1.0),
     t("Mon"),
