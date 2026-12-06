@@ -709,3 +709,195 @@ test "記録: 人が 30,000 セルを 1 回で書いて元に戻すと、記録�
   assert_eq(status, 200)
   assert_eq(e.human.cells.length(), 0)
 }
+
+///|
+/// シート Zeta のセル a1 の記録の鍵。
+fn zeta_key(a1 : String) -> @calc.CellKey {
+  { sheet: "Zeta", at: @core.CellRef::parse(a1).unwrap(), }
+}
+
+///|
+test "記録: 1 回の書き込みの一部が後でほかに書かれたら、戻すときは戻したセルの記録だけを書き戻す" {
+  let s = write_state()
+  let e = Edits::new()
+  let (_, reply, _) = send(
+    s, e, "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"C5\",\"value\":3},{\"at\":\"D5\",\"value\":4}],\"client\":\"web\"}",
+  )
+  send(s, e, set_body("", "D5", "9")) |> ignore
+  let (status, undone, _) = send(s, e, revert_body(reply, "web"))
+  assert_eq(status, 200)
+  assert_eq(entry_at(s, "Zeta", "C5"), Value(Empty))
+  assert_eq(entry_at(s, "Zeta", "D5"), Value(Number(9.0)))
+  guard get(undone, "skipped") is Array([skip]) else { abort("skipped") }
+  assert_eq(get(skip, "at"), Json::string("D5"))
+  assert_eq(get(skip, "why"), Json::string("changed"))
+  // D5 は、エージェントが人の 4 を 9 にした記録のまま
+  assert_eq(
+    logs_of(s, e, "web"),
+    ("", "\"Zeta\" \"D5\" {\"value\":4} {\"value\":9}"),
+  )
+}
+
+///|
+test "記録: set を元に戻しても記録を書き戻さない場合と、控えの境" {
+  let k = KEPT_FOR_UNDO
+  // (名前, 手, 戻した後に A のエージェントの記録が戻っているか)
+  // どの手も、エージェントが C5 を 2 にした後に人が C5 を 3 にし（r0）、最後に r0 を戻す
+  let cases : Array[(String, Int32, Bool)] = [
+    ("ほかに何もしない", 0, true),
+    (
+      "後でエージェントが k + 1 回書いても、人の控えは押し出されない",
+      1, true,
+    ),
+    (
+      "後で人が k 回書くと、最初の書き込みの控えは押し出される",
+      2, false,
+    ),
+    (
+      "後で行を足し、戻さないと、番地が合わないので書き戻さない",
+      3, false,
+    ),
+    ("サーバーを起動し直した後（控えが無い）", 4, false),
+  ]
+  for c in cases {
+    let s = write_state()
+    let mut e = Edits::new()
+    send(s, e, set_body("", "C5", "2")) |> ignore
+    let (_, r0, _) = send(s, e, set_body("web", "C5", "3"))
+    let mut at = "C5"
+    match c.1 {
+      1 =>
+        for i in 0..<(k + 1) {
+          send(s, e, set_body("", "F\{i + 1}", "1")) |> ignore
+        }
+      2 =>
+        for i in 0..<k {
+          send(s, e, set_body("web", "F\{i + 1}", "1")) |> ignore
+        }
+      3 => {
+        let (status, _, _) = send_lines(
+          s,
+          e,
+          @comment.Comments::new(),
+          Rows,
+          Insert,
+          { "sheet": "Zeta", "at": 0 },
+        )
+        assert_eq(status, 200, msg=c.0)
+        at = "C6"
+      }
+      4 => e = Edits::new()
+      _ => ()
+    }
+    // 画面は、行の編集の後の歩の番地をずらして送る
+    let body = revert_body(r0, "web").replace(old="\"C5\"", new="\"\{at}\"")
+    let (status, _, _) = send(s, e, body)
+    assert_eq(status, 200, msg=c.0)
+    assert_eq(entry_at(s, "Zeta", at), Value(Number(2.0)), msg=c.0)
+    assert_eq(e.agent.cells.contains(zeta_key(at)), c.2, msg=c.0)
+    // 書き戻さないときに、ずれる前の番地へ記録を置かない
+    if at != "C5" {
+      assert_false(e.agent.cells.contains(zeta_key("C5")), msg=c.0)
+    }
+  }
+}
+
+///|
+test "記録: 書いた後に行を足して戻さないと、隣のセルの控えを、ずれた番地に書き戻さない" {
+  let s = write_state()
+  let e = Edits::new()
+  // エージェントが C5 だけを書き、人が C5 と C6 を 1 回で書く
+  send(s, e, set_body("", "C5", "2")) |> ignore
+  let (_, r0, _) = send(
+    s, e, "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"C5\",\"value\":3},{\"at\":\"C6\",\"value\":4}],\"client\":\"web\"}",
+  )
+  let (status, _, _) = send_lines(
+    s,
+    e,
+    @comment.Comments::new(),
+    Rows,
+    Insert,
+    { "sheet": "Zeta", "at": 0 },
+  )
+  assert_eq(status, 200)
+  // 画面は番地を 1 行ずらして送る（C5 → C6、C6 → C7）
+  let body = revert_body(r0, "web")
+    .replace(old="\"C6\"", new="\"C7\"")
+    .replace(old="\"C5\"", new="\"C6\"")
+  let (status, _, _) = send(s, e, body)
+  assert_eq(status, 200)
+  assert_eq(entry_at(s, "Zeta", "C6"), Value(Number(2.0)))
+  // 控えは書き戻さず、今の記録のまま（人の C6 の記録は残る）。控えの C6（行を足す前の C6。人もエージェントも記録が無い）を
+  // 今の C6 に当てると、人の記録が消える
+  assert_true(e.human.cells.contains(zeta_key("C6")))
+  assert_false(e.agent.cells.contains(zeta_key("C6")))
+}
+
+///|
+/// シート S の sheetData の中身 rows（cm="1" で動的配列の印を指せる）から、ファイルから開いたブックの State を作る。
+fn dynamic_state(rows : String) -> State {
+  let bytes = @testbook.build(
+    @testbook.with_part(
+      @testbook.with_metadata(
+        @testbook.minimal_parts(),
+        @testbook.dynamic_metadata,
+      ),
+      "xl/worksheets/sheet1.xml",
+      Some(@testbook.sheet_xml(rows)),
+    ),
+  )
+  let book = @xlsx.Book::open(bytes) catch { e => abort("\{e}") }
+  State::new("b.xlsx", File(path="/w/b.xlsx", book~), 46024.0)
+}
+
+///|
+/// エージェントの記録の (番地, before_kind)。
+fn agent_kinds(s : State, e : Edits) -> Array[(Json, Json)] {
+  match changes_json(s, e, e.agent, false) {
+    Object({ "changes": Array(list), .. }) =>
+      list.map(c => (get(c, "at"), get(c, "before_kind")))
+    _ => abort("changes")
+  }
+}
+
+///|
+test "記録: エージェントの移動の先と並べ替えのセルの before_kind は、上書きされる前と並べる前の式の種類" {
+  // A1 は値、A2 は空（先の C2 は動いてくるセルの無い、上書きだけのセル）。C1 は普通の式、C2 はこぼれる式（C2:C3）
+  let rows = "<row r=\"1\"><c r=\"A1\"><v>1</v></c><c r=\"B1\"><v>5</v></c><c r=\"C1\"><f>B1:B2</f><v>5</v></c></row>" +
+    "<row r=\"2\"><c r=\"B2\"><v>6</v></c><c r=\"C2\" cm=\"1\"><f t=\"array\" ref=\"C2:C3\">SEQUENCE(2)</f><v>1</v></c></row>" +
+    "<row r=\"3\"><c r=\"C3\"><v>2</v></c></row>"
+  let s = dynamic_state(rows)
+  let e = Edits::new()
+  let (status, _, _) = handle_move(
+    s,
+    e,
+    @comment.Comments::new(),
+    "{\"sheet\":\"S\",\"from\":\"A1:A2\",\"to\":\"C1\"}",
+  )
+  assert_eq(status, 200)
+  let kinds = agent_kinds(s, e)
+  assert_true(
+    kinds.contains((Json::string("C1"), Json::string("normal"))),
+    msg=@debug.to_string(kinds),
+  )
+  assert_true(
+    kinds.contains((Json::string("C2"), Json::string("spill"))),
+    msg=@debug.to_string(kinds),
+  )
+  // 並べ替え: A1 は普通の式（=10）、A2 は値 1。昇順で入れ替わる
+  let s = dynamic_state(
+    "<row r=\"1\"><c r=\"A1\"><f>5+5</f><v>10</v></c></row><row r=\"2\"><c r=\"A2\"><v>1</v></c></row>",
+  )
+  let e = Edits::new()
+  let (status, _, _) = handle_sort(
+    s,
+    e,
+    @comment.Comments::new(),
+    "{\"sheet\":\"S\",\"range\":\"A1:A2\",\"keys\":[{\"col\":\"A\",\"order\":\"asc\"}],\"header\":false}",
+  )
+  assert_eq(status, 200)
+  assert_eq(agent_kinds(s, e), [
+    (Json::string("A1"), Json::string("normal")),
+    (Json::string("A2"), Json::null()),
+  ])
+}
