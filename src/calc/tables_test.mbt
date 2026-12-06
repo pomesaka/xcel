@@ -195,3 +195,60 @@ test "表をずらした後に書いた構造化参照も、表の今の範囲�
   assert_eq(value(book, "Z5"), n(10.0))
   assert_eq(r.changed.length(), 2)
 }
+
+///|
+fn formula_text(book : @core.Workbook, a1 : String) -> String? {
+  let k = key(a1)
+  book.sheet(k.sheet).unwrap().get(k.at).bind(c => c.formula).map(f => f.text)
+}
+
+///|
+test "表の見出しを書き換えると列の名前が変わり、名指す式の綴りを直して計算し続ける" {
+  let book = table_book([
+    ("Z1", F("SUM(Sales[a])", n(0.0))),
+    ("D3", F("[@a]*2", n(0.0))),
+    ("Z2", F("SUM([a])", n(0.0))),
+    ("Sheet2!B1", F("SUM(Sales[[a]:[b]])", n(0.0))),
+  ])
+  let calc = @calc.Calc::new(book, today=0)
+  calc.recalc_all() |> ignore
+  let r = calc
+    .set_cell("Sheet1", key("B2").at, @core.Cell::new(Text("Qty")))
+    .unwrap()
+  assert_eq(r.changed, [])
+  assert_eq(formula_text(book, "Z1"), Some("SUM(Sales[Qty])"))
+  assert_eq(formula_text(book, "D3"), Some("[[#This Row],[Qty]]*2"))
+  // 表の外の、名前を省いた参照は表を指さないので変えない
+  assert_eq(formula_text(book, "Z2"), Some("SUM([a])"))
+  assert_eq(formula_text(book, "Sheet2!B1"), Some("SUM(Sales[[Qty]:[b]])"))
+  assert_eq(
+    book.sheet("Sheet1").unwrap().tables()[0].columns.map(c => c.name),
+    ["Qty", "b", "c"],
+  )
+  // 読み直した式で計算し続ける
+  set_value(calc, "B3", n(11.0)) |> ignore
+  assert_eq(value(book, "Z1"), n(17.0))
+  assert_eq(value(book, "D3"), n(22.0))
+}
+
+///|
+test "表の見出しの書き換えで直せない式があれば、断って見出しも表も式も変えない" {
+  let book = table_book([("Z1", F("SUM(Sales[a])", n(0.0)))])
+  // 名前を省いた参照は、定義された名前ではどの表を指すか決められない
+  book
+  .add_defined_name({
+    name: "N",
+    local_sheet: None,
+    formula: "SUM([a])",
+    hidden: false,
+  })
+  .unwrap()
+  let calc = @calc.Calc::new(book, today=0)
+  calc.recalc_all() |> ignore
+  let header = value(book, "B2")
+  let got = calc.set_cell("Sheet1", key("B2").at, @core.Cell::new(Text("Qty")))
+  assert_true(got is Err(Model(InvalidTable("Sales", _))))
+  assert_eq(value(book, "B2"), header)
+  assert_eq(formula_text(book, "Z1"), Some("SUM(Sales[a])"))
+  assert_eq(book.sheet("Sheet1").unwrap().tables()[0].columns[0].name, "a")
+}
