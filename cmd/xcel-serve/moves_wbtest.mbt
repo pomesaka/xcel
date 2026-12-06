@@ -684,3 +684,31 @@ test "エージェントの move と set は、人の変更の記録を動かす
     )
   }
 }
+
+///|
+test "移動の undo を断るかは移動の控え（moves）で決まり、間の人の値の書き込みは数えない。書き込みが記録の控えを押し出しても 200 で戻る" {
+  // (名前, 移動と undo の間に人が値を書く回数, undo の後に記録の控えに移動の版が残っていたか)
+  let cases : Array[(String, Int32, Bool)] = [
+    ("間に書き込みが無い", 0, true),
+    ("記録の控えを押し出すだけ書く", KEPT_FOR_UNDO + 1, false),
+  ]
+  for c in cases {
+    let s = write_state()
+    let e = Edits::new()
+    let cs = @comment.Comments::new()
+    let (status, reply, _) = send_move(s, e, cs, {
+      "sheet": "Zeta",
+      "from": "D1",
+      "to": "F1",
+      "client": "web",
+    })
+    assert_eq(status, 200, msg=c.0)
+    let moved = e.version
+    for i in 0..<c.1 {
+      send(s, e, set_body("web", "H1", (i + 100).to_string())) |> ignore
+    }
+    assert_eq(e.kept_records.iter().any(k => k.version == moved), c.2, msg=c.0)
+    assert_true(e.moves.iter().any(m => m.version == moved), msg=c.0)
+    assert_eq(send_move(s, e, cs, undo_of(reply)).0, 200, msg=c.0)
+  }
+}
