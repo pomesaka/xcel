@@ -20,6 +20,7 @@ test "共有の式をずらすと $ の無い行と列だけが動く" {
     ("$A:C", "A1", "B2", "$A:D"),
     ("1:3", "A1", "B2", "2:4"),
     ("1:$3", "A1", "B2", "2:$3"),
+    ("A1:C3 B:B", "A1", "B2", "B2:D4 C:C"),
     // 3D 参照も同じに動き、シートの外へ出れば #REF!
     ("Sheet1:Sheet3!A1", "A1", "B2", "Sheet1:Sheet3!B2"),
     ("Sheet1:Sheet3!$A1:B$2", "A1", "B2", "Sheet1:Sheet3!$A2:C$2"),
@@ -57,6 +58,7 @@ test "共有の式をずらすと $ の無い行と列だけが動く" {
 test "ずらして戻すと元の式になる" {
   let cases = [
     "$A1:B$2+C3", "SUM(A:C,2:3)", "OFFSET(Sheet2!B2,1,1)", "SUM($A1.:.B$5,C:.C)",
+    "SUM(A1:C3 $B:$B)",
   ]
   for f in cases {
     let e = @formula.parse(f)

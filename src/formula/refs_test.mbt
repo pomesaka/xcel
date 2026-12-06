@@ -93,6 +93,39 @@ test "式が読む範囲、名前、揮発性、評価で決まる参照" {
       true,
     ),
     ("SUM(start_at:end_at)", [], ["start_at", "end_at"], false, true),
+    // 書かれたとおりに決まる交差は重なりだけを読み、重ならなければ何も読まない
+    ("SUM(A1:C3 B:B)", [{ sheet: Here, range: r("B1:B3"), }], [], false, false),
+    ("A1:B2 C1:C2", [], [], false, false),
+    (
+      "SUM((A1:B2,C3:D4) B:C)",
+      [
+        { sheet: Here, range: r("A1:B2"), },
+        { sheet: Here, range: r("C3:D4"), },
+        { sheet: Here, range: r("B1:C1048576"), },
+      ],
+      [],
+      false,
+      false,
+    ),
+    ("SUM(A1:C3 B:B 2:2)", [{ sheet: Here, range: r("B2"), }], [], false, false),
+    // 片側が評価で決まるか名前なら、両側を読む
+    (
+      "SUM(OFFSET(A1,0,0,3,3) B:B)",
+      [
+        { sheet: Here, range: r("A1"), },
+        { sheet: Here, range: r("B1:B1048576"), },
+      ],
+      [],
+      false,
+      true,
+    ),
+    (
+      "SUM(Rng B:B)",
+      [{ sheet: Here, range: r("B1:B1048576"), }],
+      ["Rng"],
+      false,
+      false,
+    ),
   ]
   // 揮発性の関数は、どれも評価で決まる参照を作らない
   for
@@ -166,6 +199,8 @@ test "value_references は、位置だけを使う引数に直に書かれた参
   // (式, 値を読む参照の範囲)
   let cases : Array[(String, Array[String])] = [
     ("OFFSET(A2,-1,0)+B1", ["B1"]),
+    ("ROWS(A1:C3 B:B)", []),
+    ("SUM(A1:C3 B:B)", ["B1:B3"]),
     ("INDEX(A1:A9,C1)", ["C1"]),
     ("ROW(A2)+COLUMN(B2)+ROWS(A1:A3)+COLUMNS(A1:C1)+AREAS(D1)", []),
     ("ISREF(A1)", []),

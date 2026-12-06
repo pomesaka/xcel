@@ -38,9 +38,14 @@ let volatile_functions : Array[String] = [
 ]
 
 ///|
-/// 式の部分の式を、前から順に全部たどる。
+/// 式の部分の式を、前から順に全部たどる。書かれたとおりに決まる交差（static_intersection）の中には入らない。
+/// 中は参照だけなので、関数や名前を探す使い道では何も落ちない。参照を集める使い道では、両側の範囲でなく重なりを
+/// 依存にする（`=SUM(A1:C3 B:B)` を B5 に書いても、B5 を読まないので循環にしない）。
 fn Expr::each_node(self : Expr, f : (Expr) -> Unit) -> Unit {
   f(self)
+  if static_intersection(self) {
+    return
+  }
   match self {
     Call(_, args) | Union(args) => args.each(a => a.each_node(f))
     Apply(callee, args) => {
@@ -64,6 +69,7 @@ pub fn Expr::references(self : Expr) -> Array[RefUse] {
   self.each_node(e => {
     match e {
       Cell(_) | Area(_) | Ref3d(_) => out.push(static_ref(e).unwrap())
+      Binary(Intersect, _, _) if static_ref(e) is Some(u) => out.push(u)
       Binary(Range, l, r) =>
         match (static_ref(l), static_ref(r)) {
           (Some(a), Some(b)) if a.sheet == b.sheet =>
@@ -88,6 +94,7 @@ pub fn Expr::value_references(self : Expr) -> Array[RefUse] {
   self.each_value_node(e => {
     match e {
       Cell(_) | Area(_) | Ref3d(_) => out.push(static_ref(e).unwrap())
+      Binary(Intersect, _, _) if static_ref(e) is Some(u) => out.push(u)
       Binary(Range, l, r) =>
         match (static_ref(l), static_ref(r)) {
           (Some(a), Some(b)) if a.sheet == b.sheet =>
@@ -104,6 +111,9 @@ pub fn Expr::value_references(self : Expr) -> Array[RefUse] {
 /// each_node と同じく前から順にたどるが、位置だけを使う引数に直に書かれた参照（static_ref）には入らない。
 fn Expr::each_value_node(self : Expr, f : (Expr) -> Unit) -> Unit {
   f(self)
+  if static_intersection(self) {
+    return
+  }
   match self {
     Call(name, args) =>
       for i, a in args {
@@ -178,7 +188,43 @@ fn static_ref(e : Expr) -> RefUse? {
           Some({ sheet: a.sheet, range: hull(a.range, b.range), })
         _ => None
       }
+    // 重ならない交差は #NULL! で、参照を作らない
+    Binary(Intersect, l, r) =>
+      match (static_ref(l), static_ref(r)) {
+        (Some(a), Some(b)) if a.sheet == b.sheet =>
+          overlap(a.range, b.range).map(o => { sheet: a.sheet, range: o, })
+        _ => None
+      }
     _ => None
+  }
+}
+
+///|
+/// 両側が同じシートの、書かれたとおりに決まる参照の交差か（重ならなくてもよい）。シートの綴りが違う
+/// （`A1 S!B1` を S に書いた）交差は入れない。その中の参照は、each_node が両側とも依存として集める。
+fn static_intersection(e : Expr) -> Bool {
+  e is Binary(Intersect, l, r) &&
+  static_ref(l) is Some(a) &&
+  static_ref(r) is Some(b) &&
+  a.sheet == b.sheet
+}
+
+///|
+/// 2 つの範囲の重なり。重ならなければ None。
+fn overlap(a : @core.Range, b : @core.Range) -> @core.Range? {
+  let (a, b) = (hull(a, a), hull(b, b))
+  let start : @core.CellRef = {
+    row: @cmp.maximum(a.start.row, b.start.row),
+    col: @cmp.maximum(a.start.col, b.start.col),
+  }
+  let end : @core.CellRef = {
+    row: @cmp.minimum(a.end.row, b.end.row),
+    col: @cmp.minimum(a.end.col, b.end.col),
+  }
+  if start.row > end.row || start.col > end.col {
+    None
+  } else {
+    Some({ start, end, })
   }
 }
 

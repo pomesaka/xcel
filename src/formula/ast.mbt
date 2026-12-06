@@ -70,10 +70,17 @@ pub(all) enum UnaryOp {
 }
 
 ///|
-/// 2 項の演算子。Range は `:` で、両側の参照を囲む範囲を作る。
+/// 2 項の演算子。Range は `:` で、両側の参照を囲む範囲を作る。Intersect は空白（`B2:D4 C3:E5`）で、両側の参照の
+/// 重なる範囲を作る。参照の演算子（`:`、空白、`,`）は単項の `-` より強い。
+/// 根拠: 演算子の文書の「参照の演算子」と「優先順位」の表
+/// （https://support.microsoft.com/en-us/office/calculation-operators-and-precedence-in-excel-48be406d-4975-4d31-b2b8-7af9e0e2878a）と、
+/// [MS-XLSX] 2.2.2 Formulas の `intersection-operator = space`（2026-12-06 に読んだ）。
+/// FIXME: 文書の表は 3 つを同じ強さの行に置き、左から結合するとだけ書く。ここでは `:` を空白より強くした
+/// （`A1 B1:C2` は `A1 (B1:C2)`）。Excel の実機で確かめていない
 #derive(Eq, Debug)
 pub(all) enum BinaryOp {
   Range
+  Intersect
   Pow
   Mul
   Div
