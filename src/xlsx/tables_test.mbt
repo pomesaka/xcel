@@ -390,3 +390,31 @@ test "表の計算列と集計の式はモデルから書き、意味が変わ�
     unzip(@testbook.build(parts)).get("xl/tables/table1.xml"),
   )
 }
+
+///|
+test "見出しの書き換えで直した条件付き書式と入力規則の式を、保存でシートの部品に書く" {
+  let table = "<table \{table_ns} id=\"1\" displayName=\"Tbl\" ref=\"A2:B5\"><tableColumns count=\"2\">" +
+    "<tableColumn id=\"1\" name=\"a\"/><tableColumn id=\"2\" name=\"b\"/></tableColumns></table>"
+  let rules = "<conditionalFormatting sqref=\"D3:D4\"><cfRule type=\"expression\" priority=\"1\"><formula>COUNTIF(Tbl[a],D3)&gt;1</formula></cfRule></conditionalFormatting>" +
+    "<dataValidations count=\"1\"><dataValidation type=\"custom\" sqref=\"E3\"><formula1>SUM(Tbl[a])&gt;0</formula1></dataValidation></dataValidations>" +
+    "<drawing r:id=\"rId1\"/><legacyDrawing r:id=\"rId2\"/><tableParts count=\"1\"><tablePart r:id=\"rId3\"/></tableParts>"
+  let book = @xlsx.Book::open(
+    @testbook.build(placed_parts(table~, sheet_after=rules)),
+  )
+  let calc = @calc.Calc::new(book.workbook, today=0)
+  match calc.set_cell("S", { row: 1, col: 0, }, @core.Cell::new(Text("Qty"))) {
+    Ok(_) => ()
+    Err(_) => abort("set_cell refused")
+  }
+  let out = book.save()
+  let xml = unzip(out).get("xl/worksheets/sheet1.xml").unwrap()
+  assert_true(
+    xml.contains("<formula>COUNTIF(Tbl[Qty],D3)&gt;1</formula>"),
+    msg=xml,
+  )
+  assert_true(xml.contains("<formula1>SUM(Tbl[Qty])&gt;0</formula1>"), msg=xml)
+  let reopened = @xlsx.Book::open(out).workbook.sheet("S").unwrap()
+  let now = book.workbook.sheet("S").unwrap()
+  assert_eq(reopened.conditional_formats(), now.conditional_formats())
+  assert_eq(reopened.validations(), now.validations())
+}
