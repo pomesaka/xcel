@@ -261,41 +261,82 @@ fn fit_line(app : App, sv : SheetView, axis : @core.Axis, i : Int32) -> Unit {
 let fit_chunk_limit : Int32 = 256
 
 ///|
-/// 列 cols（昇順）の文字を測るのに要る塊を取り、そろったら列ごとに一番長い文字に合わせた幅を、範囲の並びの本文 1 つで送る
-/// （元に戻すも 1 歩）。文字の無い列と隠した列は入れない。シートの形の外の列は測らない。
-/// 文字はサーバーでなく画面で測る（サーバーは文字から大きさを見積もらない）。
-/// 取り終えていない塊（取りにいっている途中と、取れなかったもの）も取り直し、1 つでも取れなければ送らない
-/// （欠けた文字で測った狭い幅を、正しい幅として残さない）。
-fn fit_columns(app : App, sv : SheetView, cols : Array[Int32]) -> Unit {
-  let cols = cols.filter(c => c < sv.cols.count() && sv.cols.size(c) > 0.0)
+/// 幅を合わせる列と、文字を測る行の数と、要る塊。
+// derive はテストの assert_eq だけが使う
+#warnings("-unused_value")
+#derive(Eq, Debug)
+priv struct FitPlan {
+  /// 測る列（昇順。形の外の列と隠した列を除く）
+  cols : Array[Int32]
+  /// 上から測る行の数
+  rows : Int32
+  /// 要る塊の (塊の行, 塊の列)。取ったかは問わない
+  chunks : Array[(Int32, Int32)]
+}
+
+///|
+/// 列 cols の幅を合わせる段取り。col_axis は今の列の大きさ（数は形の列の数、0 は隠した列）、n_rows は形の行の数、
+/// chunk_rows と chunk_cols は塊の大きさ。塊の数は fit_chunk_limit まで。測る列が無ければ None。
+fn fit_plan(
+  cols : Array[Int32],
+  col_axis : Axis,
+  n_rows : Int32,
+  chunk_rows : Int32,
+  chunk_cols : Int32,
+) -> FitPlan? {
+  let cols = cols.filter(c => {
+    c >= 0 && c < col_axis.count() && col_axis.size(c) > 0.0
+  })
   if cols.is_empty() {
-    return
+    return None
   }
-  // cols は昇順なので、塊の列は続けて同じ番号が並ぶ
+  cols.sort()
+  cols.dedup()
+  // 昇順なので、塊の列は続けて同じ番号が並ぶ
   let ccs : Array[Int32] = []
   for c in cols {
-    let cc = c / sv.chunk_cols
+    let cc = c / chunk_cols
     if ccs.last() != Some(cc) {
       ccs.push(cc)
     }
   }
   let per_col = @cmp.maximum(1, fit_chunk_limit / ccs.length())
-  let n = @cmp.minimum(sv.rows.count(), per_col * sv.chunk_rows)
-  let missing = []
+  let rows = @cmp.minimum(n_rows, per_col * chunk_rows)
+  let chunks = []
   for cc in ccs {
-    for cr in 0..<=((n - 1) / sv.chunk_rows) {
-      if !(sv.chunks.get(chunk_key(cr, cc)) is Some(true)) {
-        missing.push((cr, cc))
-      }
+    for cr in 0..<=((rows - 1) / chunk_rows) {
+      chunks.push((cr, cc))
     }
   }
+  Some({ cols, rows, chunks, })
+}
+
+///|
+/// 列ごとの一番長い文字の幅（列, CSS ピクセル）から、送る範囲。文字の無い列（幅 0）は入れない。
+fn fit_spans(widest : Array[(Int32, Double)]) -> Array[@view.SizeSpan] {
+  widest.filter_map(w => fit_col_width(w.1).map(px => size_span(w.0, Some(px))))
+}
+
+///|
+/// 列 cols の文字を測るのに要る塊（fit_plan）を取り、そろったら列ごとに一番長い文字に合わせた幅を、範囲の並びの本文 1 つで送る
+/// （元に戻すも 1 歩）。文字の無い列と隠した列は入れない。シートの形の外の列は測らない。
+/// 文字はサーバーでなく画面で測る（サーバーは文字から大きさを見積もらない）。
+/// 取り終えていない塊（取りにいっている途中と、取れなかったもの）も取り直し、1 つでも取れなければ送らない
+/// （欠けた文字で測った狭い幅を、正しい幅として残さない）。
+fn fit_columns(app : App, sv : SheetView, cols : Array[Int32]) -> Unit {
+  guard fit_plan(cols, sv.cols, sv.rows.count(), sv.chunk_rows, sv.chunk_cols)
+    is Some(plan) else {
+    return
+  }
+  let missing = plan.chunks.filter(k => {
+    !(sv.chunks.get(chunk_key(k.0, k.1)) is Some(true))
+  })
   let measure = fn() {
     // 取っている間にシートを開き直していたら送らない
     guard app.sheet is Some(cur) && physical_equal(cur, sv) else { return }
-    let spans = []
-    for c in cols {
-      let mut widest = 0.0
-      for r in 0..<n {
+    let widest = plan.cols.map(c => {
+      let mut w = 0.0
+      for r in 0..<plan.rows {
         guard sv.rows.size(r) > 0.0 && sv.cell(r, c) is Some(d) && d.text != "" else {
           continue
         }
@@ -305,12 +346,11 @@ fn fit_columns(app : App, sv : SheetView, cols : Array[Int32]) -> Unit {
         if d.width < 0.0 {
           d.width = measure_text(app.ctx, d.text, font_of(d.flags))
         }
-        widest = @cmp.maximum(widest, d.width)
+        w = @cmp.maximum(w, d.width)
       }
-      if fit_col_width(widest) is Some(w) {
-        spans.push(size_span(c, Some(w)))
-      }
-    }
+      (c, w)
+    })
+    let spans = fit_spans(widest)
     if !spans.is_empty() {
       send_size(app, sv, Cols, spans)
     }

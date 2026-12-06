@@ -1161,6 +1161,15 @@ test "line_step_of_reply: 挿入と削除は返事の undo を逆の口へ、隠
   assert_eq(size.undo, [
     ("/api/cols/width", { "sheet": "S", "widths": before, "base": 8 }),
   ])
+  // 版が本文の base から上がらない（同じ幅の書き直し）なら歩にしない
+  assert_true(
+    line_step_of_reply(
+      "/api/cols/width",
+      { "sheet": "S", "widths": [{ "at": 4, "width": 20 }], "base": 8 },
+      { "version": 8, "sheet": "S", "before": before, "skipped": [] },
+    )
+    is None,
+  )
   assert_eq(size.redo, [
     (
       "/api/cols/width",
