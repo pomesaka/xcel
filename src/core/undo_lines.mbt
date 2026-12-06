@@ -5,6 +5,7 @@ pub(all) struct SheetStructure {
   merges : Array[Range]
   freeze : Freeze?
   auto_filter : AutoFilter?
+  tables : Array[Table]
   conditional_formats : Array[ConditionalFormat]
   validations : Array[DataValidation]
   columns : Array[ColumnInfo]
@@ -16,6 +17,7 @@ fn Sheet::layout(self : Sheet) -> SheetStructure {
     merges: self.merges.copy(),
     freeze: self.freeze,
     auto_filter: self.auto_filter,
+    tables: self.tables.copy(),
     conditional_formats: self.conditional_formats.copy(),
     validations: self.validations.copy(),
     columns: self.columns.copy(),
@@ -29,6 +31,7 @@ pub(all) enum LayoutPart {
   Merges
   Freeze
   AutoFilter
+  Tables
   ConditionalFormats
   Validations
   Columns
@@ -40,6 +43,7 @@ pub fn LayoutPart::name(self : LayoutPart) -> String {
     Merges => "merges"
     Freeze => "freeze"
     AutoFilter => "auto_filter"
+    Tables => "tables"
     ConditionalFormats => "conditional_formats"
     Validations => "validations"
     Columns => "columns"
@@ -63,6 +67,10 @@ fn Sheet::put_back_part(
     Freeze if now.freeze == after.freeze => self.freeze = before.freeze
     AutoFilter if now.auto_filter == after.auto_filter =>
       self.auto_filter = before.auto_filter
+    Tables if now.tables == after.tables => {
+      self.tables.clear()
+      self.tables.append(before.tables)
+    }
     ConditionalFormats if now.conditional_formats == after.conditional_formats => {
       self.conditional_formats.clear()
       self.conditional_formats.append(before.conditional_formats)

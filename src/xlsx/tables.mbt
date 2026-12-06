@@ -21,6 +21,7 @@ fn[P : PartSource] read_table_model(
       columns.push(@core.TableColumn::{
         name: decode_xstring(n),
         calculated: child(c, "calculatedColumnFormula").map(f => f.text()),
+        totals_formula: child(c, "totalsRowFormula").map(f => f.text()),
       })
     }
   }

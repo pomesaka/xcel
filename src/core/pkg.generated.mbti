@@ -518,6 +518,7 @@ pub(all) enum LayoutPart {
   Merges
   Freeze
   AutoFilter
+  Tables
   ConditionalFormats
   Validations
   Columns
@@ -860,6 +861,7 @@ pub(all) struct SheetStructure {
   merges : Array[Range]
   freeze : Freeze?
   auto_filter : AutoFilter?
+  tables : Array[Table]
   conditional_formats : Array[ConditionalFormat]
   validations : Array[DataValidation]
   columns : Array[ColumnInfo]
@@ -937,6 +939,7 @@ pub(all) struct Table {
   totals_rows : Int32
   columns : Array[TableColumn]
 }
+pub fn Table::after_edit(Self, LineEdit) -> Result[Self, String]
 pub fn Table::column_index(Self, String) -> Int32?
 pub fn Table::data_rows(Self) -> (Int32, Int32)?
 
@@ -944,6 +947,7 @@ pub fn Table::data_rows(Self) -> (Int32, Int32)?
 pub(all) struct TableColumn {
   name : String
   calculated : String?
+  totals_formula : String?
 }
 
 #derive(Eq, @debug.Debug)

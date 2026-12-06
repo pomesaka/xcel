@@ -1,5 +1,5 @@
 ///|
-/// 比べるためのシートの写し（セル、行の情報、結合、規則、オートフィルター、固定）。
+/// 比べるためのシートの写し（セル、行の情報、結合、規則、オートフィルター、固定、表）。
 fn sheet_view(s : @core.Sheet) -> String {
   @debug.to_string(
     (
@@ -10,6 +10,7 @@ fn sheet_view(s : @core.Sheet) -> String {
       s.validations(),
       s.auto_filter(),
       s.freeze(),
+      s.tables(),
     ),
   )
 }
