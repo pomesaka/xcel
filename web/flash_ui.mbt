@@ -503,7 +503,13 @@ fn notice_close(app : App) -> Unit {
 ///|
 /// 版を上げる event を受けた。ほかの書き手の変更なら、光らせる範囲に積み、次の描画で光らせるか帯に知らせる。
 fn flash_event(app : App, name : String, j : Json) -> Unit {
-  guard str(field(j, "client")) is Some(client) &&
+  let writes = match field(j, "agent_writes") {
+    Some(Number(n, ..)) => Some(n.to_int())
+    _ => None
+  }
+  let client = str(field(j, "client"))
+  agent_writes_event(app, writes, cli=client is Some(""))
+  guard client is Some(client) &&
     author_of(client, app.client) is Some(author) &&
     changed_of_event(name, j) is Some(c) else {
     return
@@ -514,9 +520,6 @@ fn flash_event(app : App, name : String, j : Json) -> Unit {
     from: now(),
     pending: Some((author, c)),
   })
-  if author is Cli {
-    agent_changes_event(app)
-  }
   schedule(app)
 }
 

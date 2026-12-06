@@ -184,6 +184,7 @@ test "人の削除は removed に 1 件、消した時点の番地と詰める�
       {
         "sheet": "Zeta",
         "range": "3:5",
+        "version": 1,
         "shift": "up",
         "cells": [
           { "at": "A3", "before": { "value": 3 } },
@@ -197,12 +198,24 @@ test "人の削除は removed に 1 件、消した時点の番地と詰める�
     (
       "/api/rows/delete",
       { "sheet": "Zeta", "at": 11 },
-      { "sheet": "Zeta", "range": "12:12", "shift": "up", "cells": [] },
+      {
+        "sheet": "Zeta",
+        "range": "12:12",
+        "shift": "up",
+        "cells": [],
+        "version": 1,
+      },
     ),
     (
       "/api/cols/delete",
       { "sheet": "Zeta", "at": 2, "count": 2 },
-      { "sheet": "Zeta", "range": "C:D", "shift": "left", "cells": [] },
+      {
+        "sheet": "Zeta",
+        "range": "C:D",
+        "shift": "left",
+        "cells": [],
+        "version": 1,
+      },
     ),
     (
       "/api/cells/delete",
@@ -210,6 +223,7 @@ test "人の削除は removed に 1 件、消した時点の番地と詰める�
       {
         "sheet": "Zeta",
         "range": "B2:C3",
+        "version": 1,
         "shift": "up",
         "cells": [
           { "at": "B2", "before": { "formula": "A3" } },
@@ -223,6 +237,7 @@ test "人の削除は removed に 1 件、消した時点の番地と詰める�
       {
         "sheet": "Zeta",
         "range": "A9:A10",
+        "version": 1,
         "shift": "left",
         "cells": [
           { "at": "A9", "before": { "value": 9 } },
@@ -257,6 +272,7 @@ test "removed の消えたセルは、人が記録の後に書いたセルなら
     {
       "sheet": "Zeta",
       "range": "1:1",
+      "version": 2,
       "shift": "up",
       "cells": [{ "at": "A1", "before": { "value": 1 } }],
     },
@@ -410,6 +426,7 @@ test "removed の消えたセルは、人が動かして格納から外れたセ
     {
       "sheet": "Zeta",
       "range": "1:1",
+      "version": 2,
       "shift": "up",
       "cells": [{ "at": "A1", "before": { "value": 1 } }],
     },
@@ -438,6 +455,7 @@ test "挿入をそのまま消す削除でも、挿入の後にエージェン�
     {
       "sheet": "Zeta",
       "range": "3:3",
+      "version": 3,
       "shift": "up",
       "cells": [{ "at": "B3", "before": { "value": 99 } }],
     },

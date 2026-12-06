@@ -151,7 +151,13 @@ fn apply_sort(
   let (written, skipped) = apply_restore(state, edits, req.restore, req.client)
   for p in before {
     if human_entry(state, sheet, p.0) != p.1 {
-      edits.wrote(req.client, { sheet: name, at: p.0, }, p.1, changed=true)
+      edits.wrote(
+        req.client,
+        { sheet: name, at: p.0, },
+        p.1,
+        changed=true,
+        version~,
+      )
     }
   }
   let comments_moved = comments.sort_rows(order)

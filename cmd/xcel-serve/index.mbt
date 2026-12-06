@@ -236,6 +236,17 @@ const INDEX_TAIL : String =
   #|  .agent-row:focus-visible { outline: var(--focus-outline-width) solid var(--ring); outline-offset: calc(var(--focus-outline-width) * -1); }
   #|  .agent-place { font-weight: var(--weight-control); font-variant-numeric: tabular-nums; }
   #|  .agent-what { overflow-wrap: anywhere; }
+  #|  .agent-head { display: flex; align-items: stretch; }
+  #|  .agent-head .agent-row { flex: 1; min-width: 0; }
+  #|  .agent-expand { align-self: center; margin-right: var(--space-2); }
+  #|  .agent-expand[aria-expanded="true"] .ico { transform: rotate(180deg); }
+  #|  .agent-cells { list-style: none; margin: 0; padding: 0 0 var(--space-2); }
+  #|  .agent-cell { all: unset; box-sizing: border-box; display: flex; gap: var(--space-3); width: 100%; cursor: pointer;
+  #|    padding: var(--space-1) var(--space-4) var(--space-1) var(--space-6); font-variant-numeric: tabular-nums; }
+  #|  .agent-cell:hover { background: var(--accent); color: var(--accent-foreground); }
+  #|  .agent-cell:focus-visible { outline: var(--focus-outline-width) solid var(--ring); outline-offset: calc(var(--focus-outline-width) * -1); }
+  #|  .agent-cell .agent-place { flex: none; min-width: 5ch; }
+  #|  .agent-more { display: block; padding: var(--space-1) var(--space-4) var(--space-1) var(--space-6); color: var(--muted-foreground); }
   #|  #agent-seen[hidden] { display: none; }
   #|  .agent-empty, .agent-error { margin: 0; padding: var(--space-4); }
   #|  .agent-empty { color: var(--muted-foreground); }

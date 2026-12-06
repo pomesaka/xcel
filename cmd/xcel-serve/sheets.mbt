@@ -204,7 +204,7 @@ fn unchanged_reply(edits : Edits, book : @core.Workbook, name : String) -> Json 
 ///|
 /// 記録のセルを、シートの編集に合わせて付け替える。名前を変えたシートの記録は新しい名前に、消したシートの記録は消す。
 fn rename_pending(
-  pending : Map[@calc.CellKey, @view.Entry],
+  pending : Map[@calc.CellKey, Tracked],
   edit : @core.SheetEdit,
 ) -> Unit {
   let (from, to) = match edit {
@@ -213,7 +213,7 @@ fn rename_pending(
     Delete(name~) => (name, None)
   }
   let lower = from.to_lower()
-  let kept : Array[(@calc.CellKey, @view.Entry)] = []
+  let kept : Array[(@calc.CellKey, Tracked)] = []
   for key, before in pending {
     if key.sheet.to_lower() != lower {
       kept.push((key, before))

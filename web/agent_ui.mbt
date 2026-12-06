@@ -1,51 +1,123 @@
 ///|
 /// エージェントの変更の一覧のパネル。帯の「エージェントの変更」のボタンか ⌘⌥A（Ctrl+Alt+A）で開け閉めし、
-/// 帯の知らせ（flash_ui.mbt）からも開く。ボタンには見ていない件数を出すので、閉じている間も CLI の変更のたびに読み直す。
-/// サーバーの GET /api/agent-changes
-/// （人の変更の記録の写しで、書き手の向きが逆）を「シート!番地 前 → 後」で並べる。行を押すとそのセルへ移り、
-/// 「見た」で POST /api/agent-changes/clear を送って記録を消す。置き場はコメントのパネルと同じで、片方を開くと
-/// もう片方を閉じる。
+/// 帯の知らせ（flash_ui.mbt）からも開く。ボタンの件数は、版を上げる event と GET /api/book の agent_writes で受け、
+/// 一覧（GET /api/agent-changes。人の変更の記録の写しで、書き手の向きが逆）は開いている間だけ読む。
+/// 一覧は 1 回の書き込み（changes と removed の version）ごとに 1 行にまとめ、新しい書き込みから並べる。行を押すと
+/// 変えた所へ移り、開くとセルごとの「前 → 後」が見える。「見た」で POST /api/agent-changes/clear を送って記録を消す。
+/// 置き場はコメントのパネルと同じで、片方を開くともう片方を閉じる。
 
 ///|
-/// 一覧の 1 行。
-priv struct AgentRow {
-  /// 場所（「S!A250」「S!3:5」）
-  place : String
-  /// 何をしたか（「1 → 2」「削除した」）
+/// 行を開いたときに出すセルの数の上限。超えた分は件数だけを出す（数千のセルを書いた書き込みで DOM を膨らませない）。
+let agent_cells_shown = 200
+
+///|
+/// 書き込みで変わった 1 セル。
+priv struct AgentCell {
+  at : @core.CellRef
+  /// 「1 → 2」
   what : String
+}
+
+///|
+/// 一覧の 1 行。1 回の書き込みの、1 つのシートの変更（シートをまたぐ移動は、シートごとの行になる）。
+priv struct AgentWrite {
+  /// 書き込みが上げた後の版。同じ版の変更は 1 回の書き込み
+  version : Int32
   sheet : String
-  /// 移る先
-  at : @core.Range?
+  /// 消した帯の（綴り「3〜5行目」, 移る先）。消していなければ None
+  removed : (String, @core.Range?)?
+  /// 変わったセル。行、列の順
+  cells : Array[AgentCell]
+}
+
+///|
+/// 行の場所（「S!A250」「S!A1:C1000」「S!3〜5行目」）。消した帯があれば帯、無ければ変えたセルを囲む範囲。
+fn AgentWrite::place(self : AgentWrite) -> String {
+  let at = match self.removed {
+    Some((text, _)) => text
+    None =>
+      match self.bounds() {
+        Some(r) => r.to_a1()
+        None => ""
+      }
+  }
+  self.sheet + "!" + at
+}
+
+///|
+/// 何をしたか（「1 → 2」「3,000 セル」「削除した」）。
+fn AgentWrite::what(self : AgentWrite) -> String {
+  match (self.removed, self.cells) {
+    (Some(_), _) => "削除した"
+    (None, [c]) => c.what
+    _ => "\{group_digits(self.cells.length())} セル"
+  }
+}
+
+///|
+/// 変えたセルを囲む範囲。セルが無ければ None。
+fn AgentWrite::bounds(self : AgentWrite) -> @core.Range? {
+  guard self.cells.get(0) is Some(first) else { return None }
+  let mut r0 = first.at.row
+  let mut c0 = first.at.col
+  let mut r1 = first.at.row
+  let mut c1 = first.at.col
+  for c in self.cells {
+    r0 = @cmp.minimum(r0, c.at.row)
+    c0 = @cmp.minimum(c0, c.at.col)
+    r1 = @cmp.maximum(r1, c.at.row)
+    c1 = @cmp.maximum(c1, c.at.col)
+  }
+  Some({ start: { row: r0, col: c0, }, end: { row: r1, col: c1, }, })
+}
+
+///|
+/// 押したときに移る先。消した帯は境のセル、セルは囲む範囲。
+fn AgentWrite::at(self : AgentWrite) -> @core.Range? {
+  match self.removed {
+    Some((_, at)) => at
+    None => self.bounds()
+  }
+}
+
+///|
+/// 開いてセルごとに見られるか。1 セルだけの書き込みは、行に「前 → 後」が出ているので開かない。
+fn AgentWrite::expandable(self : AgentWrite) -> Bool {
+  match self.removed {
+    Some(_) => !self.cells.is_empty()
+    None => self.cells.length() > 1
+  }
+}
+
+///|
+/// 開いた行の鍵（版とシート）。読み直しで並びが変わっても、同じ書き込みを開いたままにする。
+fn AgentWrite::key(self : AgentWrite) -> String {
+  "\{self.version}\t\{self.sheet}"
 }
 
 ///|
 priv enum AgentLoad {
   Loading
-  Ready(Array[AgentRow])
+  Ready(Array[AgentWrite])
   Failed(String)
 }
 
 ///|
 priv struct AgentPanel {
   mut load : AgentLoad
+  /// 帯のボタンに出す、見ていない書き込みの数（サーバーの agent_writes）
+  mut writes : Int32
+  /// 開いている行の鍵（AgentWrite::key）
+  opened : Array[String]
   /// 読み直しを送って、返事を待っている
   mut fetching : Bool
-  /// 待っている間に CLI の変更が届いた。返事の後にもう一度読む（続けて届いた変更で、読み直しを重ねて送らない）
+  /// 待っている間に変更が届いた。返事の後にもう一度読む（続けて届いた変更で、読み直しを重ねて送らない）
   mut stale : Bool
 }
 
 ///|
 fn AgentPanel::new() -> AgentPanel {
-  { load: Loading, fetching: false, stale: false, }
-}
-
-///|
-/// 帯のボタンに出す件数。読めていなければ 0（出さない）。
-fn AgentPanel::count(self : AgentPanel) -> Int32 {
-  match self.load {
-    Ready(rows) => rows.length()
-    Loading | Failed(_) => 0
-  }
+  { load: Loading, writes: 0, opened: [], fetching: false, stale: false, }
 }
 
 ///|
@@ -63,27 +135,44 @@ fn entry_text(j : Json) -> String {
 }
 
 ///|
-/// GET /api/agent-changes の返事から、一覧の行。セルの変更の後に、消した行、列、セルの帯を並べる。
-fn agent_rows(j : Json) -> Array[AgentRow] {
+/// GET /api/agent-changes の返事から、一覧の行。changes と removed を（version, シート）でまとめ、新しい版から並べる。
+/// 同じ版の中は、出てきた順（changes はシートの並び、行、列の順）。
+fn agent_writes_of(j : Json) -> Array[AgentWrite] {
   let list = (key : String) => {
     match field(j, key) {
       Some(Array(a)) => a
       _ => []
     }
   }
-  let out = []
+  let version = (x : Json) => {
+    match field(x, "version") {
+      Some(Number(n, ..)) => n.to_int()
+      _ => 0
+    }
+  }
+  let out : Array[AgentWrite] = []
+  let index : Map[String, Int32] = Map([])
+  let group = (v : Int32, sheet : String) => {
+    let key = "\{v}\t\{sheet}"
+    match index.get(key) {
+      Some(i) => i
+      None => {
+        index[key] = out.length()
+        out.push({ version: v, sheet, removed: None, cells: [], })
+        out.length() - 1
+      }
+    }
+  }
   for c in list("changes") {
     guard str(field(c, "sheet")) is Some(sheet) &&
-      str(field(c, "at")) is Some(at) else {
+      str(field(c, "at")).bind(a => @core.CellRef::parse(a)) is Some(at) else {
       continue
     }
     let before = entry_text(field(c, "before").unwrap_or(Json::null()))
     let after = entry_text(field(c, "after").unwrap_or(Json::null()))
-    out.push({
-      place: sheet + "!" + at,
+    out[group(version(c), sheet)].cells.push({
+      at,
       what: before + " → " + after,
-      sheet,
-      at: @core.CellRef::parse(at).map(a => @core.Range::{ start: a, end: a, }),
     })
   }
   for r in list("removed") {
@@ -92,14 +181,23 @@ fn agent_rows(j : Json) -> Array[AgentRow] {
       continue
     }
     // 消した所は詰まって無いので、消した所の境（詰めた後の最初の行か列）へ移る
-    out.push({
-      place: sheet + "!" + removed_text(range),
-      what: "削除した",
-      sheet,
-      at: removed_at(range),
-    })
+    let i = group(version(r), sheet)
+    out[i] = {
+      ..out[i],
+      removed: Some((removed_text(range), removed_at(range))),
+    }
   }
-  out
+  // 版の新しい順。同じ版は出てきた順を保つ（sort_by は安定でないので、出てきた順を後の鍵にする）
+  let order = out.mapi((i, w) => (i, w))
+  order.sort_by((a, b) => {
+    let c = b.1.version.compare(a.1.version)
+    if c != 0 {
+      c
+    } else {
+      a.0.compare(b.0)
+    }
+  })
+  order.map(p => p.1)
 }
 
 ///|
@@ -145,7 +243,9 @@ fn removed_at(range : String) -> @core.Range? {
 
 ///|
 /// パネルと帯のボタンを描く JSON。
-/// `{"open", "count", "state": "loading" | "ok" | "failed", "error", "rows": [{"place", "what"}]}`。
+/// `{"open", "count", "state": "loading" | "ok" | "failed", "error",
+///   "rows": [{"place", "what", "expandable", "expanded", "cells": [{"place", "what"}], "more"}]}`。
+/// cells は開いた行だけに、先頭の agent_cells_shown 件まで入れ、残りの件数を more に書く。
 fn AgentPanel::model(self : AgentPanel, open~ : Bool) -> Json {
   let (state, error, rows) = match self.load {
     Loading => ("loading", "", [])
@@ -154,14 +254,38 @@ fn AgentPanel::model(self : AgentPanel, open~ : Bool) -> Json {
   }
   {
     "open": Json::boolean(open),
-    "count": Json::number(self.count().to_double()),
+    "count": Json::number(self.writes.to_double()),
     "state": Json::string(state),
     "error": Json::string(error),
     "rows": Json::array(
-      rows.map(r => {
+      rows.map(w => {
+        let expanded = w.expandable() && self.opened.contains(w.key())
+        let shown = if expanded {
+          w.cells.iter().take(agent_cells_shown).collect()
+        } else {
+          []
+        }
         let j : Json = {
-          "place": Json::string(r.place),
-          "what": Json::string(r.what),
+          "place": Json::string(w.place()),
+          "what": Json::string(w.what()),
+          "expandable": Json::boolean(w.expandable()),
+          "expanded": Json::boolean(expanded),
+          "cells": Json::array(
+            shown.map(c => {
+              let cj : Json = {
+                "place": Json::string(c.at.to_a1()),
+                "what": Json::string(c.what),
+              }
+              cj
+            }),
+          ),
+          "more": Json::number(
+            if expanded {
+              (w.cells.length() - shown.length()).to_double()
+            } else {
+              0.0
+            },
+          ),
         }
         j
       }),
@@ -193,7 +317,7 @@ fn load_agent_changes(app : App) -> Unit {
       )
     } else {
       let j = @json.parse(body) catch { _ => Json::null() }
-      p.load = Ready(agent_rows(j))
+      p.load = Ready(agent_writes_of(j))
     }
     render_agent(app)
     if p.stale {
@@ -216,14 +340,47 @@ fn open_agent_changes(app : App) -> Unit {
 }
 
 ///|
-/// CLI の変更の event を受けた。ボタンの件数のため、閉じていても読み直す。
-fn agent_changes_event(app : App) -> Unit {
-  load_agent_changes(app)
+/// 版を上げる event か GET /api/book の agent_writes（見ていない書き込みの数。無ければ None）を受けた後の
+/// （ボタンの件数, 一覧を読み直すか）。一覧は開いている間だけ、件数が変わったか CLI の変更なら読み直す
+/// （人が上書きしてエージェントの変更が減ることもある）。閉じていれば読まない（数千のセルの一覧を送らせない）。
+fn agent_event(
+  current : Int32,
+  writes : Int32?,
+  cli~ : Bool,
+  open~ : Bool,
+) -> (Int32, Bool) {
+  let now = writes.unwrap_or(current)
+  (now, open && (now != current || cli))
 }
 
 ///|
-/// パネルの操作。kind は toggle（帯のボタンと ⌘⌥A）、row（arg は行の番号）、seen、close。
-fn agent_action(app : App, kind : String, arg : Int32) -> Unit {
+fn agent_writes_event(app : App, writes : Int32?, cli~ : Bool) -> Unit {
+  let p = app.agent
+  let (now, reload) = agent_event(
+    p.writes,
+    writes,
+    cli~,
+    open=app.side is Agent,
+  )
+  let changed = now != p.writes
+  p.writes = now
+  if reload {
+    load_agent_changes(app)
+  } else if changed {
+    render_agent_button(app)
+  }
+}
+
+///|
+/// 帯のボタンだけを描き直す（閉じているパネルの件数が変わった）。格子の幅は変わらないので描き直さない。
+fn render_agent_button(app : App) -> Unit {
+  render_agent_panel(app.agent.model(open=app.side is Agent).stringify(), false)
+}
+
+///|
+/// パネルの操作。kind は toggle（帯のボタンと ⌘⌥A）、row（i は行の番号）、expand（i の行を開くか閉じる）、
+/// cell（i の行の j 番目のセル）、seen、close。
+fn agent_action(app : App, kind : String, i : Int32, j : Int32) -> Unit {
   let p = app.agent
   match kind {
     "toggle" =>
@@ -233,14 +390,31 @@ fn agent_action(app : App, kind : String, arg : Int32) -> Unit {
       } else {
         open_agent_changes(app)
       }
-    "row" =>
-      if p.load is Ready(rows) && rows.get(arg) is Some(r) {
+    "row" | "cell" =>
+      if p.load is Ready(rows) && rows.get(i) is Some(w) {
+        let at = if kind == "cell" {
+          match w.cells.get(j) {
+            Some(c) => Some(@core.Range::{ start: c.at, end: c.at, })
+            None => return
+          }
+        } else {
+          w.at()
+        }
         // 狭い幅ではパネルが下から出るシートで格子を覆い、移った先が隠れるので閉じる
         if narrow_screen() {
           set_side(app, Closed)
         }
         focus_editor()
-        go_to_flash(app, r.sheet, r.at)
+        go_to_flash(app, w.sheet, at)
+      }
+    "expand" =>
+      if p.load is Ready(rows) && rows.get(i) is Some(w) {
+        let key = w.key()
+        match p.opened.search(key) {
+          Some(k) => p.opened.remove(k) |> ignore
+          None => p.opened.push(key)
+        }
+        render_agent_panel(p.model(open=app.side is Agent).stringify(), false)
       }
     "seen" =>
       post_json("/api/agent-changes/clear", app.token, app.client, "{}", fn(
@@ -249,6 +423,8 @@ fn agent_action(app : App, kind : String, arg : Int32) -> Unit {
       ) {
         if status == 200 {
           p.load = Ready([])
+          p.writes = 0
+          p.opened.clear()
           announce("エージェントの変更を見たことにした", false)
         } else {
           // 一覧は読めているので消さず、断りだけを帯の下に出す

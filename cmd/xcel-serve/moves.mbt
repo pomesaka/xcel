@@ -254,7 +254,7 @@ fn apply_move(
   }
   let undo = { ..undo, expect: Some(expect), }
   for t in touched {
-    mine.track({ sheet: t.0.name(), at: t.1, }, t.2)
+    mine.track({ sheet: t.0.name(), at: t.1, }, t.2, version~)
   }
   // 相手のセルを動かした先は、中身が相手のものなので相手の記録に残し、書き手の記録からは外す（1 つのセルは片方の記録だけ）
   for key, _ in theirs.cells {
@@ -269,6 +269,7 @@ fn apply_move(
         { sheet: r.sheet, at: r.at, },
         Formula(@formula.display_formula(r.before)),
         changed=true,
+        version~,
       )
     }
   }
@@ -409,25 +410,26 @@ fn move_undo(
 
 ///|
 /// エージェントの移動 mv の後の、人の変更の記録。動いたセルの記録は先の番地へ移し、before を移動の前の先の中身
-/// （dest_before）にする。動かずに上書きされたセルの記録は外す。ほかの記録はそのまま。
+/// （dest_before）にする。版は動く前の記録のまま（中身を書いたのは記録の書き手で、移動した書き手でない）。
+/// 動かずに上書きされたセルの記録は外す。ほかの記録はそのまま。
 fn carry_pending(
-  pending : Map[@calc.CellKey, @view.Entry],
+  pending : Map[@calc.CellKey, Tracked],
   mv : @core.RangeMove,
   dest_before : (@calc.CellKey) -> @view.Entry,
-) -> Map[@calc.CellKey, @view.Entry] {
-  let out : Map[@calc.CellKey, @view.Entry] = Map([])
-  let carried : Array[@calc.CellKey] = []
-  for key, before in pending {
+) -> Map[@calc.CellKey, Tracked] {
+  let out : Map[@calc.CellKey, Tracked] = Map([])
+  let carried : Array[(@calc.CellKey, Int32)] = []
+  for key, t in pending {
     match mv.moved(key.sheet, key.at) {
-      Some(to) => carried.push({ sheet: mv.to_sheet, at: to, })
+      Some(to) => carried.push(({ sheet: mv.to_sheet, at: to, }, t.version))
       None =>
         if !mv.overwritten(key.sheet, key.at) && !out.contains(key) {
-          out[key] = before
+          out[key] = t
         }
     }
   }
-  for key in carried {
-    out[key] = dest_before(key)
+  for c in carried {
+    out[c.0] = { before: dest_before(c.0), version: c.1, }
   }
   out
 }

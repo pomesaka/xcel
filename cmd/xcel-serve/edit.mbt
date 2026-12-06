@@ -63,6 +63,8 @@ fn Removal::to_json(self : Removal) -> Json {
   let o : Map[String, Json] = {
     "sheet": Json::string(self.sheet),
     "range": Json::string(range),
+    // 削除した書き込みが上げた後の版。changes の version と同じ数え方で、同じ版は 1 回の書き込み
+    "version": Json::number(self.version.to_double()),
     "shift": Json::string(
       match self.edit.axis() {
         Rows => "up"
@@ -163,30 +165,33 @@ fn human_entry(
 
 ///|
 /// 書いたセルを記録する。記録にまだ無いときだけ、書く直前の中身を残す（2 回目からは最初の中身のまま）。
+/// 版は書くたびに、書いている書き込みが上げる版 version にする。
 fn ChangeLog::track(
   self : ChangeLog,
   key : @calc.CellKey,
   before : @view.Entry,
+  version~ : Int32,
 ) -> Unit {
-  if !self.cells.contains(key) {
-    self.cells[key] = before
+  match self.cells.get(key) {
+    Some(t) => self.cells[key] = { ..t, version, }
+    None => self.cells[key] = { before, version, }
   }
 }
 
 ///|
-/// 人の変更の一覧。記録した中身と今の中身が同じセル（書いてから元に戻した）は入れない。
+/// 人の変更の一覧（セル, 記録, 今の中身）。記録した中身と今の中身が同じセル（書いてから元に戻した）は入れない。
 /// order はセルの並べ順（シートの並び、行、列）。シートが無くなったセルは None を返し、一覧に入れない。
 fn pending_changes(
-  pending : Map[@calc.CellKey, @view.Entry],
+  pending : Map[@calc.CellKey, Tracked],
   order : (@calc.CellKey) -> Int32?,
   now : (@calc.CellKey) -> @view.Entry,
-) -> Array[(@calc.CellKey, @view.Entry, @view.Entry)] {
-  let out : Array[(Int32, @calc.CellKey, @view.Entry, @view.Entry)] = []
-  for key, before in pending {
+) -> Array[(@calc.CellKey, Tracked, @view.Entry)] {
+  let out : Array[(Int32, @calc.CellKey, Tracked, @view.Entry)] = []
+  for key, t in pending {
     guard order(key) is Some(i) else { continue }
     let after = now(key)
-    if after != before {
-      out.push((i, key, before, after))
+    if after != t.before {
+      out.push((i, key, t, after))
     }
   }
   out.sort_by((a, b) => {
@@ -441,9 +446,10 @@ fn apply_set(
           { sheet: name, at: w.at, },
           before,
           changed=human_entry(state, sheet, w.at) != before,
+          version=edits.version + 1,
         )
         if renaming is Some(texts) {
-          track_renamed(state.book, mine, texts)
+          track_renamed(state.book, mine, texts, version=edits.version + 1)
         }
         match (header, header_column(sheet, w.at)) {
           (Some(h), Some(now)) if h.name != now.name =>
@@ -534,13 +540,11 @@ fn apply_set(
 }
 
 ///|
-/// GET /api/changes（人の記録）と GET /api/agent-changes（エージェントの記録）の中身。clear なら返した後に記録を消す。
-fn changes_json(
+/// 記録 log の、今の一覧に出すセル（pending_changes。シートの並び、行、列の順）。
+fn pending_of(
   state : State,
-  edits : Edits,
   log : ChangeLog,
-  clear : Bool,
-) -> Json {
+) -> Array[(@calc.CellKey, Tracked, @view.Entry)] {
   let sheets = state.book.sheets()
   let order = fn(key : @calc.CellKey) -> Int32? {
     sheets.search_by(s => s.name() == key.sheet)
@@ -551,8 +555,33 @@ fn changes_json(
       None => Value(Empty)
     }
   }
-  let list = pending_changes(log.cells, order, now).map(c => {
-    let (key, before, after) = c
+  pending_changes(log.cells, order, now)
+}
+
+///|
+/// エージェントの変更の一覧に出る書き込みの数（画面の帯のボタンの件数）。一覧に出るセルの版と、消した帯の版を、
+/// 重ねずに数える（削除で意味の変わった式は、削除と同じ版で記録する）。
+fn agent_writes(state : State, edits : Edits) -> Int32 {
+  let versions : @hashset.HashSet[Int32] = HashSet([])
+  for c in pending_of(state, edits.agent) {
+    versions.insert(c.1.version)
+  }
+  for r in edits.agent.removed {
+    versions.insert(r.version)
+  }
+  versions.length()
+}
+
+///|
+/// GET /api/changes（人の記録）と GET /api/agent-changes（エージェントの記録）の中身。clear なら返した後に記録を消す。
+fn changes_json(
+  state : State,
+  edits : Edits,
+  log : ChangeLog,
+  clear : Bool,
+) -> Json {
+  let list = pending_of(state, log).map(c => {
+    let (key, t, after) = c
     let text = match state.book.sheet(key.sheet) {
       Some(s) =>
         match @view.cell_view(state.book, s, key.at) {
@@ -564,9 +593,11 @@ fn changes_json(
     let j : Json = {
       "sheet": Json::string(key.sheet),
       "at": Json::string(key.at.to_a1()),
-      "before": before.to_json(),
+      "before": t.before.to_json(),
       "after": after.to_json(),
       "text": Json::string(text),
+      // 同じ版のセルは 1 回の書き込みで変わった
+      "version": Json::number(t.version.to_double()),
     }
     j
   })
@@ -676,6 +707,8 @@ fn book_reply(state : State, edits : Edits) -> Json {
       }
       o["version"] = Json::number(edits.version.to_double())
       o["saved_version"] = Json::number(edits.saved_version.to_double())
+      // 画面の帯の「エージェントの変更」の件数。後は版を上げる event の data で受ける
+      o["agent_writes"] = Json::number(agent_writes(state, edits).to_double())
       // 画面と CLI は、打った日付をこの基準のシリアル値にする（@view.parse_entry の date_system）
       o["date1904"] = Json::boolean(state.book.date_system() is Date1904)
       // サーバーの今日（XCEL_TODAY が効く。1900 年基準の整数のシリアル値）。画面と CLI は、打った `1/5` のような
@@ -1031,16 +1064,38 @@ fn Edits::same_layout(self : Edits, b : Int32) -> Bool {
 }
 
 ///|
-/// 版を上げた変更を開いている画面へ流す SSE の 1 つ（`event: <name>`）。data は返事に、書いた画面の client（CLI は ""）を
+/// 版を上げた変更を開いている画面へ流す SSE の 1 つ（`event: <name>`）。data は返事に、書いた画面の client（CLI は ""）と、
+/// 書いた後のエージェントの変更の書き込みの数（agent_writes。帯のボタンの件数で、一覧を読み直さずに済ませる）を
 /// 足したもの。版を上げる event はどれもここで組む（画面がほかの書き手の変更を光らせるのに client を読むので、種類ごとに
 /// 組むと足し漏れた種類だけ光らない）。
-fn change_event(name : String, reply : Json, client : String) -> String {
+fn change_event(
+  name : String,
+  reply : Json,
+  client : String,
+  agent_writes~ : Int32,
+) -> String {
   let data = match reply {
     Object(o) => o.copy()
     _ => Map([])
   }
   data["client"] = Json::string(client)
+  data["agent_writes"] = Json::number(agent_writes.to_double())
   "event: \{name}\ndata: " + Json::object(data).stringify() + "\n\n"
+}
+
+///|
+/// 版を上げた変更を開いている画面へ流す。版を上げる口はどれもここを通す（change_event の data に、今の
+/// エージェントの書き込みの数を足すのはここだけ。口ごとに足すと、足し漏れた口の後だけ帯の件数が古いまま残る）。
+async fn State::broadcast_change(
+  self : State,
+  edits : Edits,
+  name : String,
+  reply : Json,
+  client : String,
+) -> Unit {
+  self.broadcast(
+    change_event(name, reply, client, agent_writes=agent_writes(self, edits)),
+  )
 }
 
 ///|
@@ -1093,11 +1148,12 @@ fn track_renamed(
   book : @core.Workbook,
   log : ChangeLog,
   before : Map[@calc.CellKey, String],
+  version~ : Int32,
 ) -> Unit {
   for key, text in before {
     match book.sheet(key.sheet).bind(s => s.get(key.at)) {
       Some({ formula: Some(f), .. }) if f.text != text =>
-        log.track(key, Formula(@formula.display_formula(text)))
+        log.track(key, Formula(@formula.display_formula(text)), version~)
       _ => ()
     }
   }
@@ -1129,7 +1185,7 @@ fn ChangeLog::drop_undone(self : ChangeLog, state : State) -> Unit {
     .iter()
     .filter(p => {
       match state.book.sheet(p.0.sheet) {
-        Some(s) => human_entry(state, s, p.0.at) == p.1
+        Some(s) => human_entry(state, s, p.0.at) == p.1.before
         None => false
       }
     })

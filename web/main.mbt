@@ -1443,9 +1443,16 @@ fn main {
     setup_save_button(fn() { save_book(app) })
     setup_notice(fn() { notice_go(app) }, fn() { notice_close(app) })
     setup_status(fn() { close_errors(app) })
-    setup_agent_panel(fn(kind, i) { agent_action(app, kind, i) })
+    setup_agent_panel(fn(kind, i, j) { agent_action(app, kind, i, j) })
     // 帯のボタンの件数
-    load_agent_changes(app)
+    agent_writes_event(
+      app,
+      match field(j, "agent_writes") {
+        Some(Number(n, ..)) => Some(n.to_int())
+        _ => None
+      },
+      cli=false,
+    )
     take_sheet_list(app, j)
     if app.names.is_empty() {
       load_failed(
