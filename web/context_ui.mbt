@@ -256,8 +256,8 @@ fn post_line(app : App, path : String, body : Json) -> Unit {
       app.history.wrote(Lines(step))
     }
     // 表、メモ、図、ハイパーリンクに掛かる削除は、足し直しても保存で戻らないので、サーバーが undo を null にする
-    if delete_blocked(reply) {
-      app.edit_error = delete_blocked_text
+    if delete_blocked(reply) is Some(text) {
+      app.edit_error = text
       show_errors(app)
     } else if app.edit_error != "" {
       app.edit_error = ""

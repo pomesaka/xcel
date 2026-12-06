@@ -549,3 +549,43 @@ test "削除の後に結合を変えると、結合は戻さず skipped に shee
   ])
   assert_eq(entry_at(s, "Zeta", "A4"), Value(Number(4.0)))
 }
+
+///|
+test "ハイパーリンクに掛かる削除は、undo を null にし、undo_blocked に理由を入れる。掛からない削除には入れない" {
+  let bytes = @testbook.build(
+    @testbook.with_part(
+      @testbook.minimal_parts(),
+      "xl/worksheets/sheet1.xml",
+      Some(
+        @testbook.sheet_xml(
+          "<row r=\"1\"><c r=\"A1\"><v>1</v></c></row><row r=\"3\"><c r=\"A3\"><v>3</v></c></row>",
+          after="<hyperlinks><hyperlink ref=\"A1\" location=\"A3\"/></hyperlinks>",
+        ),
+      ),
+    ),
+  )
+  let book = @xlsx.Book::open(bytes) catch { err => abort("\{err}") }
+  let s = State::new("b.xlsx", File(path="/w/b.xlsx", book~), 46024)
+  let e = Edits::new()
+  let name = Json::string(s.book.sheet_at(0).unwrap().name()).stringify()
+  let cs = @comment.Comments::new()
+  let (_, free, _) = send_rows(
+    s,
+    e,
+    cs,
+    "delete",
+    "{\"sheet\":\{name},\"at\":2}",
+  )
+  assert_true(get(free, "undo") is Object(_))
+  assert_true(free is Object(o) && !o.contains("undo_blocked"))
+  let (status, blocked, _) = send_rows(
+    s,
+    e,
+    cs,
+    "delete",
+    "{\"sheet\":\{name},\"at\":0}",
+  )
+  assert_eq(status, 200)
+  assert_eq(get(blocked, "undo"), Json::null())
+  assert_true(get(blocked, "undo_blocked") is String(why) && why != "")
+}

@@ -481,6 +481,75 @@ extern "js" fn set_input_text_caret(text : String, caret : Int32) -> Unit =
 extern "js" fn keep_focus_once() -> Unit = "() => { window.__xcelKeepFocus = true; }"
 
 ///|
+/// 関数の名前の候補とヒントの面を作る。候補を押すと on_pick(番号)、caret が動くと on_caret を呼ぶ。
+extern "js" fn setup_suggest(
+  on_pick : (Int32) -> Unit,
+  on_caret : () -> Unit,
+) -> Unit =
+  #|(on_pick, on_caret) => {
+  #|  const pop = document.createElement("div");
+  #|  pop.id = "fn-suggest"; pop.hidden = true;
+  #|  const list = document.createElement("div"); list.className = "fn-list"; list.setAttribute("role", "listbox"); list.setAttribute("aria-label", "関数の候補");
+  #|  const hint = document.createElement("div"); hint.className = "fn-hint";
+  #|  pop.append(list, hint);
+  #|  document.body.append(pop);
+  #|  // 押しても editor から focus を外さない
+  #|  pop.addEventListener("mousedown", (e) => e.preventDefault());
+  #|  list.addEventListener("click", (e) => {
+  #|    const b = e.target.closest("[data-k]"); if (b) on_pick(Number(b.dataset.k));
+  #|  });
+  #|  // editor と数式バーを、候補の一覧を持つ combobox として読み上げに伝える
+  #|  for (const id of ["editor", "input"]) {
+  #|    const el = document.getElementById(id);
+  #|    el.setAttribute("role", "combobox"); el.setAttribute("aria-autocomplete", "list");
+  #|    el.setAttribute("aria-controls", "fn-list"); el.setAttribute("aria-expanded", "false");
+  #|  }
+  #|  list.id = "fn-list";
+  #|  window.__xcelSuggest = { pop, list, hint };
+  #|  let last = -1;
+  #|  document.addEventListener("selectionchange", () => {
+  #|    const a = document.activeElement;
+  #|    if (!a || (a.id !== "editor" && a.id !== "input")) return;
+  #|    if (a.selectionStart !== last) { last = a.selectionStart; on_caret(); }
+  #|  });
+  #|}
+
+///|
+/// 候補とヒントの面を、打っている欄（数式バーに focus があれば数式バー、ほかは editor）の下に出す。json が null なら閉じる。
+extern "js" fn show_suggest(json : String) -> Unit =
+  #|(json) => {
+  #|  const s = window.__xcelSuggest; if (!s) return;
+  #|  const d = JSON.parse(json);
+  #|  const expand = (open, active) => {
+  #|    for (const id of ["editor", "input"]) {
+  #|      const el = document.getElementById(id);
+  #|      el.setAttribute("aria-expanded", open ? "true" : "false");
+  #|      if (active) el.setAttribute("aria-activedescendant", active); else el.removeAttribute("aria-activedescendant");
+  #|    }
+  #|  };
+  #|  if (!d) { s.pop.hidden = true; expand(false, null); return; }
+  #|  s.list.replaceChildren(...d.items.map((it, i) => {
+  #|    const b = document.createElement("div");
+  #|    b.className = "fn-item"; b.setAttribute("role", "option"); b.dataset.k = String(d.first + i); b.id = "fn-opt-" + (d.first + i);
+  #|    b.setAttribute("aria-selected", it.active ? "true" : "false");
+  #|    b.textContent = it.name;
+  #|    return b;
+  #|  }));
+  #|  s.list.hidden = d.items.length === 0;
+  #|  s.hint.replaceChildren(...d.hint.map(([t, bold]) => {
+  #|    const e = document.createElement(bold ? "b" : "span"); e.textContent = t; return e;
+  #|  }));
+  #|  s.hint.hidden = d.hint.length === 0;
+  #|  const a = document.activeElement;
+  #|  const el = a && a.id === "input" ? a : document.getElementById("editor");
+  #|  const r = el.getBoundingClientRect();
+  #|  s.pop.style.left = r.left + "px"; s.pop.style.top = (r.bottom + 2) + "px";
+  #|  s.pop.hidden = false;
+  #|  const act = d.items.findIndex((it) => it.active);
+  #|  expand(d.items.length > 0, act >= 0 ? "fn-opt-" + (d.first + act) : null);
+  #|}
+
+///|
 /// 数式バーの右に、Google の書き出しの元の式を出す。空なら隠す。長くて切れた文字は title で全部見せる。
 extern "js" fn set_google_source(text : String) -> Unit =
   #|(text) => { const el = document.getElementById("google-src"); el.textContent = text; el.title = text; el.hidden = text === ""; }

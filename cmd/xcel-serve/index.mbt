@@ -113,6 +113,17 @@ const INDEX_TAIL : String =
   #|  #editor.editing { opacity: 1; pointer-events: auto; }
   #|  /* 式の参照の色（refs_ui.mbt）。input の文字は透かし、同じ位置に重ねた写しが色の付いた文字を描く */
   #|  .ref-colored { color: transparent !important; }
+  #|  /* 関数の名前の候補と引数のヒント（suggest_ui.mbt）。打っている欄の下に浮かべる */
+  #|  #fn-suggest { position: fixed; z-index: 6; display: flex; flex-direction: column; gap: var(--space-1); min-width: 12rem; max-width: 32rem; }
+  #|  #fn-suggest[hidden], #fn-suggest [hidden] { display: none; }
+  #|  .fn-list, .fn-hint { box-sizing: border-box; padding: var(--space-1); border: 1px solid var(--border); border-radius: var(--radius-card);
+  #|    background: var(--popover); color: var(--popover-foreground); box-shadow: var(--shadow-md);
+  #|    font: var(--weight-control) var(--text-caption)/var(--text-caption-line-height) var(--font-control); }
+  #|  .fn-item { padding: 2px var(--space-2); border-radius: var(--radius-field); cursor: default; white-space: nowrap; }
+  #|  .fn-item:hover { background: var(--accent); color: var(--accent-foreground); }
+  #|  .fn-item[aria-selected="true"] { background: var(--primary); color: var(--primary-foreground); }
+  #|  .fn-hint { padding: var(--space-1) var(--space-2); overflow-wrap: anywhere; }
+  #|  .fn-hint b { font-weight: 700; }
   #|  .ref-mirror { position: absolute; box-sizing: border-box; margin: 0; overflow: hidden; white-space: pre; pointer-events: none;
   #|    background: transparent; border-color: transparent; }
   #|  /* 入力規則の選択肢。▼ は選んだセルの右に接して置く（Excel と同じ位置）。格子と editor と同じく、

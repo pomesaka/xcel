@@ -77,3 +77,96 @@ pub fn cycle_absolute(text : String, caret : Int32) -> (String, Int32)? {
   let after = text.clamped_view(start=f.end).to_owned()
   Some((before + out + after, f.start + out.length()))
 }
+
+///|
+/// ASCII の英字か。
+fn is_letter(ch : UInt16) -> Bool {
+  let c = ch.to_int()
+  (c >= 'A'.to_int() && c <= 'Z'.to_int()) ||
+  (c >= 'a'.to_int() && c <= 'z'.to_int())
+}
+
+///|
+/// 関数の名前に使える文字（英数字、`.`、`_`）か。
+fn name_char(ch : UInt16) -> Bool {
+  let c = ch.to_int()
+  is_letter(ch) ||
+  (c >= '0'.to_int() && c <= '9'.to_int()) ||
+  c == '.'.to_int() ||
+  c == '_'.to_int()
+}
+
+///|
+/// 打っている途中の関数の名前の候補。caret の直前が、参照を差し込める位置（ref_insert_point）から始まる英字の語なら、
+/// その語の始まりと、語で始まる実装した関数の名前（大文字と小文字を区別せず、辞書順）を返す。ほかは None。
+/// 名前の一覧は @formula.implemented_function_names だけから引く。
+pub fn function_candidates(
+  text : String,
+  caret : Int32,
+) -> (Int32, Array[String])? {
+  guard is_formula_text(text) && caret <= text.length() else { return None }
+  let mut start = caret
+  while start > 1 && name_char(text.code_unit_at(start - 1)) {
+    start -= 1
+  }
+  guard start < caret && is_letter(text.code_unit_at(start)) else {
+    return None
+  }
+  guard ref_insert_point(text, start) else { return None }
+  let prefix = text.clamped_view(start~, end=caret).to_owned().to_upper()
+  let names = @formula.implemented_function_names().filter(n => {
+    n.has_prefix(prefix)
+  })
+  guard !names.is_empty() else { return None }
+  names.sort_by((a, b) => a.lexical_compare(b))
+  Some((start, names))
+}
+
+///|
+/// caret を囲むいちばん内側の関数の呼び出しの名前（大文字）と、caret が何番目の引数か（0 から）。
+/// 文字列の定数（`"…"`）、引用したシート名（`'…'`）、配列の定数（`{…}`）の中の `,` と括弧は数えない。
+/// 関数の呼び出しの中でなければ None。
+pub fn call_at(text : String, caret : Int32) -> (String, Int32)? {
+  guard is_formula_text(text) && caret <= text.length() else { return None }
+  // (名前, 引数の番号)。名前の無い括弧（`(1+2)`）と配列の定数は名前を空にして積む
+  let stack : Array[(String, Int32)] = []
+  let mut i = 1
+  while i < caret {
+    let ch = text[i]
+    if ch == '"' || ch == '\'' {
+      // 閉じる引用まで飛ばす（`""` と `''` は中の引用）
+      let mut j = i + 1
+      while j < caret && text[j] != ch {
+        j += 1
+      }
+      i = j + 1
+      continue
+    }
+    match ch {
+      '(' => {
+        let mut s = i
+        while s > 1 && name_char(text.code_unit_at(s - 1)) {
+          s -= 1
+        }
+        stack.push((text.clamped_view(start=s, end=i).to_owned().to_upper(), 0))
+      }
+      '{' => stack.push(("{", 0))
+      ')' | '}' => ignore(stack.pop())
+      ',' | ';' =>
+        match stack.last() {
+          Some((name, k)) => stack[stack.length() - 1] = (name, k + 1)
+          None => ()
+        }
+      _ => ()
+    }
+    i += 1
+  }
+  // 配列の定数と名前の無い括弧の中なら、その外の呼び出し
+  for k = stack.length() - 1; k >= 0; k = k - 1 {
+    let (name, n) = stack[k]
+    if name != "" && name != "{" {
+      return Some((name, n))
+    }
+  }
+  None
+}
