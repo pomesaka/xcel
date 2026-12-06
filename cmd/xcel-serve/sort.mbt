@@ -169,7 +169,7 @@ fn apply_sort(
     }
   }
   // 元に戻す並べ替えなら、元の並べ替えの前の記録を書き戻す
-  edits.keep_records(version, records, undoes=req.undoes, state)
+  edits.keep_records(version, records, undoes=req.undoes)
   let comments_moved = comments.sort_rows(order)
   edits.version = version
   edits.shifted(version, Sort(order))

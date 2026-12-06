@@ -544,7 +544,6 @@ fn apply_set(
         records,
         undoes=req.undoes,
         only=Some(wrote_keys),
-        state,
       )
     }
     edits.version += 1
@@ -1230,25 +1229,5 @@ fn set_refusal(e : @calc.CalcError) -> String {
       .map(l => l.trim().to_owned())
       .collect()
       .join("")
-  }
-}
-
-///|
-/// 記録のうち、今の中身が before に戻ったものを捨てる。削除か移動を元に戻した後に、両方の記録に呼ぶ。
-/// WHY 捨てる: 残すと一覧には出ないが、後で相手がそのセルを変えたとき（式を #REF! にする削除など）に、
-/// この書き手の変更として出てしまう
-fn ChangeLog::drop_undone(self : ChangeLog, state : State) -> Unit {
-  let back = self.cells
-    .iter()
-    .filter(p => {
-      match state.book.sheet(p.0.sheet) {
-        Some(s) => human_entry(state, s, p.0.at) == p.1.before.entry()
-        None => false
-      }
-    })
-    .map(p => p.0)
-    .collect()
-  for k in back {
-    self.cells.remove(k)
   }
 }
