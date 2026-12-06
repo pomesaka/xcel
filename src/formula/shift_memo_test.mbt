@@ -80,16 +80,17 @@ test "控えあり、控えなしで、ずらした評価の答えが同じ" {
     let text = "=" + dice.formula(3)
     let e = @formula.parse(text) catch { _ => continue }
     let memo = @formula.ShiftMemo::new(e)
-    if memo.size() > 0 {
+    if memo.size() > 0 || memo.operand_size() > 0 {
       memoized += 1
     }
-    // 同じ控えで、行と列の両方をずらして何度も評価する（行だけの控えに、違う列の値が残っていれば食い違う）
+    // 同じ控えと評価の状態で、行と列の両方をずらして何度も評価する（行だけの控えに、違う列の値が残っていれば
+    // 食い違う）。式は A1 に書かれたものとして読むので、ずらしは評価するセルの位置と同じ
+    let shifted = @formula.ShiftedEval::new(e, env, { row: 0, col: 0, })
     for i in 0..<20 {
       let shift = (dice.roll(5), dice.roll(4))
       let at : @core.CellRef = { row: shift.0, col: shift.1, }
-      let here = { ..env, cell: at, }
-      let want = @formula.eval_value(e, here, shift~)
-      let got = @formula.eval_value(e, here, shift~, memo~)
+      let want = @formula.eval_value(e, { ..env, cell: at, }, shift~)
+      let got = shifted.eval_at(at)
       assert_eq(got, want, msg="\{text} を \{at.to_a1()} で（\{i} 回目）")
     }
   }
@@ -98,20 +99,23 @@ test "控えあり、控えなしで、ずらした評価の答えが同じ" {
 }
 
 ///|
-test "ShiftMemo は行だけ、列だけ、ずらしに依らない部分木を控え、位置を読むものは控えない" {
-  // (式, 控える部分木の数)
-  let cases : Array[(String, Int32)] = [
-    ("AND($O5<>\"\",CF$3>=$O5)", 1),
-    ("AND($O5<>\"\",$P5<>\"\",V$3+7>$O5,V$3<=$P5)", 3),
-    ("CF$557=\"S\"", 1),
-    ("A1+1", 0),
-    ("ROW()+$A1", 0),
-    ("SUM($A$1:$A$9)+$B1", 0),
-    ("LET(x,$A$1*2,x+1)", 0),
-    ("LEN(TRIM(A1))>0", 0),
+test "ShiftMemo は行だけ、列だけ、ずらしに依らない部分木と演算子の項のセルを控え、位置を読むものは控えない" {
+  // (式, 控える部分木の数, 値を控える演算子の項の数)
+  let cases : Array[(String, Int32, Int32)] = [
+    ("AND($O5<>\"\",CF$3>=$O5)", 1, 2),
+    ("AND($O5<>\"\",$P5<>\"\",V$3+7>$O5,V$3<=$P5)", 3, 3),
+    ("CF$557=\"S\"", 1, 0),
+    ("A1+1", 0, 0),
+    ("ROW()+$A1", 0, 1),
+    ("SUM($A$1:$A$9)+$B1", 0, 1),
+    // `:` の項は参照として読むので、値を控えない
+    ("$A1:B$1", 0, 0),
+    ("LET(x,$A$1*2,x+1)", 0, 0),
+    ("LET(x,$A$1,x+ROW()+$B1)", 0, 0),
+    ("LEN(TRIM(A1))>0", 0, 0),
   ]
   for c in cases {
-    let e = @formula.parse(c.0)
-    assert_eq(@formula.ShiftMemo::new(e).size(), c.1, msg=c.0)
+    let memo = @formula.ShiftMemo::new(@formula.parse(c.0))
+    assert_eq((memo.size(), memo.operand_size()), (c.1, c.2), msg=c.0)
   }
 }
