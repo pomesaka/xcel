@@ -408,18 +408,28 @@ fn Sheet::set_tables_after_edit(self : Sheet, tables : Array[Table]) -> Unit {
 }
 
 ///|
-/// 表の見出しのセルに書く中身を、列の名前の決まりに合わせて返し、表の列の名前を変える。見出しのセルでなければ cell のまま。
+/// 表の列の名前の変更。表の見出しのセルを書き換えると起きる（Sheet::write_table_header）。
+#derive(Eq, Debug)
+pub(all) struct ColumnRename {
+  table : String
+  from : String
+  to : String
+}
+
+///|
+/// 表の見出しのセルに書く中身を、列の名前の決まりに合わせて返す。見出しの文字が変わるなら、列の名前の変更も返す
+/// （呼ぶ側が Workbook::rename_table_column で当てる。名指す式の綴りも直すため、ここでは表を変えない）。
+/// 見出しのセルでなければ cell のまま。
 /// 見出しのセルの文字と列の名前は同じでなければならない（[MS-OI29500] 18.5.1.3）ので、見出しには文字を書く。
 /// 空なら Column1… の使っていない名前、ほかの列と同じ名前（大文字と小文字を問わない）なら末尾に 2、3… を足した名前にする。
 /// 式は断る（見出しの文字が計算で変わると、列の名前とずれるため）。
 /// FIXME: Excel が見出しを空か重なる名前にしたときに付ける名前と、見出しの式の扱いを確かめていない
-/// FIXME: 列の名前を名指す構造化参照の綴りを、新しい名前に直していない（Excel は直す。未確認）
 pub fn Sheet::write_table_header(
   self : Sheet,
   at : CellRef,
   cell : Cell,
-) -> Result[Cell, ModelError] {
-  for ti, t in self.tables {
+) -> Result[(Cell, ColumnRename?), ModelError] {
+  for t in self.tables {
     guard t.header_rows > 0 &&
       at.row == t.range.start.row &&
       at.col >= t.range.start.col &&
@@ -435,7 +445,8 @@ pub fn Sheet::write_table_header(
       )
     }
     let k = at.col - t.range.start.col
-    let others = t.columns.filter(c => c.name != t.columns[k].name)
+    let current = t.columns[k].name
+    let others = t.columns.filter(c => c.name != current)
     let wanted = match cell.value {
       Text(s) => s
       Empty => ""
@@ -458,12 +469,14 @@ pub fn Sheet::write_table_header(
     } else {
       wanted
     }
-    let columns = t.columns.copy()
-    columns[k] = { ..columns[k], name, }
-    self.tables[ti] = { ..t, columns, }
-    return Ok(cell.with_value(Text(name)))
+    let rename = if name == current {
+      None
+    } else {
+      Some({ table: t.name, from: current, to: name, })
+    }
+    return Ok((cell.with_value(Text(name)), rename))
   }
-  Ok(cell)
+  Ok((cell, None))
 }
 
 ///|
@@ -481,4 +494,145 @@ pub fn Sheet::filtered_row(self : Sheet, row : Int32) -> Bool {
   }
   in_body(self.auto_filter) ||
   self.tables.iter().any(t => in_body(t.auto_filter))
+}
+
+///|
+/// 表の列の名前の変更か列の削除で、構造化参照の綴りを書き換える関数の組（@formula.column_rewrite が作る）。
+/// 名前を省いた構造化参照（`[@a]`）は式のセルを含む表を指すので、式の場所で使い分ける（MoveRewrite と同じ組）。
+/// どれも、書き換えられない式（読めない式と、列の削除で消える列を名指す式）は None を返す。
+pub(all) struct ColumnRewrite {
+  /// 列の表の中のセルの式と、その表の計算列と集計の式。名前を省いた参照もこの表を指す
+  inside : FormulaRewrite
+  /// ほかのセルの式と、ほかの表の計算列と集計の式。名前を省いた参照はこの表を指さない
+  outside : FormulaRewrite
+  /// 場所で決められない式（条件付き書式、入力規則、定義された名前）。式は当てるセルごとに表が変わりうるので、
+  /// 名前を省いた参照が列と同じ名前を名指すなら、どの表かを決められないので書き換えずに断る
+  unplaced : FormulaRewrite
+}
+
+///|
+/// 表の列の名前を変え、その列を名指す構造化参照の綴りをブック中で書き換える（シートの名前の変更
+/// Workbook::apply_sheet_edit の Rename の写し）。見出しの行があれば、見出しのセルの文字も新しい名前にする。
+/// rewrite は @formula.column_rewrite(table, from, Some(to)) で作る。式は場所で選んで書き換える（ColumnRewrite）。
+/// 断るのは、表か列が無い、名前が空か表のほかの列と重なる（大文字と小文字を問わない）、書き換えられない式がある、とき。
+/// 断るときはブックを変えない。返すのは綴りの変わった式のセル。
+/// 保存は表の部品の列の名前と式をモデルから書くので、シートの編集と違い、編集を記録しない。
+pub fn Workbook::rename_table_column(
+  self : Workbook,
+  table : String,
+  from : String,
+  to : String,
+  rewrite : ColumnRewrite,
+) -> Result[Array[(String, CellRef)], ModelError] {
+  guard self.find_table(table) is Some(st) &&
+    self.sheet(st.sheet) is Some(sheet) else {
+    return Err(InvalidTable(table, "表が無い"))
+  }
+  let t = st.table
+  guard t.column_index(from) is Some(k) else {
+    return Err(InvalidTable(t.name, "列 \{from} が無い"))
+  }
+  if to.is_empty() {
+    return Err(InvalidTable(t.name, "列の名前が空"))
+  }
+  match t.column_index(to) {
+    Some(i) if i != k =>
+      return Err(InvalidTable(t.name, "列の名前 \{to} が重なる"))
+    _ => ()
+  }
+  if t.columns[k].name == to {
+    return Ok([])
+  }
+  let lower = t.name.to_lower()
+  let placed = column_placed(st, rewrite)
+  let report = { rewritten: [], }
+  match self.rewrite_all(rewrite.unplaced, None, report, placed~) {
+    Ok(_) => ()
+    Err(UnreadableFormula(at, f)) =>
+      return Err(
+        InvalidTable(
+          t.name,
+          "\{at} の式 =\{f} を書き換えられないので、列の名前を変えられない（読めないか、名前を省いた構造化参照がどの表を指すか決められない）",
+        ),
+      )
+    Err(e) => return Err(e)
+  }
+  // rewrite_all は表の列の名前を変えないので、ここで変え、見出しのセルにも書く
+  guard sheet.tables.search_by(u => u.name.to_lower() == lower) is Some(ti) else {
+    return Ok(report.rewritten)
+  }
+  let now = sheet.tables[ti]
+  let columns = now.columns.copy()
+  columns[k] = { ..columns[k], name: to, }
+  sheet.tables[ti] = { ..now, columns, }
+  if now.header_rows > 0 {
+    let at = { row: now.range.start.row, col: now.range.start.col + k, }
+    let cell = match sheet.get(at) {
+      Some(x) => x.with_value(Text(to))
+      None => Cell::new(Text(to))
+    }
+    sheet.set(at, cell) |> ignore
+  }
+  Ok(report.rewritten)
+}
+
+///|
+/// 表の列を名指す式の書き換え（ColumnRewrite）を、式の場所で選ぶ形にする。表の中のセルと表の式は inside、
+/// ほかのセルとほかの表の式は outside。条件付き書式、入力規則、名前の定義は、呼ぶ側が unplaced を渡す。
+fn column_placed(st : SheetTable, rewrite : ColumnRewrite) -> PlacedRewrite {
+  let lower = st.table.name.to_lower()
+  let home = st.sheet.to_lower()
+  {
+    cell: (s, at) => {
+      if s.to_lower() == home && st.table.range.contains(at) {
+        rewrite.inside
+      } else {
+        rewrite.outside
+      }
+    },
+    table: u => {
+      if u.name.to_lower() == lower {
+        rewrite.inside
+      } else {
+        rewrite.outside
+      }
+    },
+  }
+}
+
+///|
+/// 列の削除（行と列の編集の、列を丸ごと消す Delete）で表から外れる列を、名指す式があれば断る。ブックは変えない。
+/// rewrite は表と列の名前から @formula.column_rewrite(表, 列, None) を作る関数で、名指す式と読めない式で None を返す。
+/// 行と列の編集の前に呼ぶ（Calc::edit_lines）。
+/// FIXME: Excel は消した列を名指す構造化参照を #REF! にすると考えられるが、文書で確かめられなかったので断る
+pub fn Workbook::check_column_deletes(
+  self : Workbook,
+  sheet : String,
+  edit : LineEdit,
+  rewrite : (String, String) -> ColumnRewrite,
+) -> Result[Unit, ModelError] {
+  guard edit is Delete(axis=Cols, at~, count~, across=Whole) else {
+    return Ok(())
+  }
+  guard self.sheet(sheet) is Some(s) else { return Ok(()) }
+  for t in s.tables {
+    for i, c in t.columns {
+      let col = t.range.start.col + i
+      guard col >= at && col < at + count else { continue }
+      let rw = rewrite(t.name, c.name)
+      let placed = column_placed({ sheet: s.name(), table: t, }, rw)
+      match self.plan_rewrite_all(rw.unplaced, None, placed~) {
+        Ok(_) => ()
+        Err(UnreadableFormula(place, f)) =>
+          return Err(
+            InvalidTable(
+              t.name,
+              "列 \{c.name} を消すと、\{place} の式 =\{f} が指す先を失う（読めない式でも断る）",
+            ),
+          )
+        Err(e) => return Err(e)
+      }
+    }
+  }
+  Ok(())
 }

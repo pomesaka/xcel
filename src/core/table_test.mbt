@@ -535,3 +535,91 @@ test "Table::after_edit: 表のオートフィルターは範囲と条件の列�
     narrow.after_edit(Delete(axis=Cols, at=1, count=1, across=Whole)) is Err(_),
   )
 }
+
+///|
+/// 列の名前の変更の偽の書き換え。式の場所ごとに印を付け、unplaced で "BAD" を断る
+fn tagging_rewrite() -> @core.ColumnRewrite {
+  let tag = (mark : String) => {
+    fn(text : String, _home : String, _r : Int32, _c : Int32) -> String? {
+      if text == "BAD" {
+        None
+      } else {
+        Some("\{mark}(\{text})")
+      }
+    }
+  }
+  { inside: tag("in"), outside: tag("out"), unplaced: tag("un"), }
+}
+
+///|
+fn rename_book(name_formula~ : String = "x") -> @core.Workbook {
+  let wb = sheet_with_table()
+  wb.add_sheet(@core.Sheet::new("U")).unwrap() |> ignore
+  let f = (sheet : String, a1 : String, text : String) => {
+    wb
+    .sheet(sheet)
+    .unwrap()
+    .set(
+      @core.CellRef::parse(a1).unwrap(),
+      @core.Cell::new(Empty, formula=@core.Formula::normal(text)),
+    )
+    .unwrap()
+  }
+  // 表 T は S!B2:D5。表の中、表の外、ほかのシートの同じ番地
+  f("S", "C3", "x")
+  f("S", "F3", "x")
+  f("U", "C3", "x")
+  wb
+  .add_defined_name({
+    name: "N",
+    local_sheet: None,
+    formula: name_formula,
+    hidden: false,
+  })
+  .unwrap()
+  wb
+}
+
+///|
+test "Workbook::rename_table_column: 式を場所で選んだ書き換えで書き、列の名前と見出しのセルを変える" {
+  let wb = rename_book()
+  let got = wb.rename_table_column("t", "B", "Qty", tagging_rewrite()).unwrap()
+  let text = (sheet : String, a1 : String) => {
+    wb.sheet(sheet).unwrap().get(@core.CellRef::parse(a1).unwrap()).unwrap().formula.unwrap().text
+  }
+  assert_eq(text("S", "C3"), "in(x)")
+  assert_eq(text("S", "F3"), "out(x)")
+  assert_eq(text("U", "C3"), "out(x)")
+  assert_eq(wb.defined_names()[0].formula, "un(x)")
+  assert_eq(got.length(), 3)
+  let s = wb.sheet("S").unwrap()
+  assert_eq(s.tables()[0].columns.map(c => c.name), ["a", "Qty", "c"])
+  assert_eq(s.get({ row: 1, col: 2, }).map(c => c.value), Some(Text("Qty")))
+  // 大文字と小文字だけの変更も変える
+  wb.rename_table_column("T", "qty", "QTY", tagging_rewrite()).unwrap()
+  |> ignore
+  assert_eq(s.tables()[0].columns[1].name, "QTY")
+  assert_eq(s.get({ row: 1, col: 2, }).map(c => c.value), Some(Text("QTY")))
+}
+
+///|
+test "Workbook::rename_table_column: 断るときはブックを変えない" {
+  // (説明, 表, 前の名前, 新しい名前, 定義された名前の式)
+  let cases : Array[(String, String, String, String, String)] = [
+    ("表が無い", "X", "a", "z", "x"),
+    ("列が無い", "T", "z", "y", "x"),
+    ("名前が空", "T", "a", "", "x"),
+    ("ほかの列と重なる", "T", "a", "C", "x"),
+    ("書き換えられない式がある", "T", "a", "z", "BAD"),
+  ]
+  for c in cases {
+    let wb = rename_book(name_formula=c.4)
+    let before = sheet_view(wb.sheet("S").unwrap())
+    let tables = wb.sheet("S").unwrap().tables()
+    let got = wb.rename_table_column(c.1, c.2, c.3, tagging_rewrite())
+    assert_true(got is Err(InvalidTable(_, _)), msg=c.0)
+    assert_eq(sheet_view(wb.sheet("S").unwrap()), before, msg=c.0)
+    assert_eq(wb.sheet("S").unwrap().tables(), tables, msg=c.0)
+    assert_eq(wb.defined_names()[0].formula, c.4, msg=c.0)
+  }
+}

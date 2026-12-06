@@ -701,6 +701,13 @@ fn rewrite_with(
 }
 
 ///|
+/// 場所で選ぶ式の書き換え（plan_line_edit の placed）。セルの式はシートの名前とセルの位置で、表の計算列と集計の式は表で選ぶ。
+priv struct PlacedRewrite {
+  cell : (String, CellRef) -> FormulaRewrite
+  table : (Table) -> FormulaRewrite
+}
+
+///|
 /// 1 枚のシートに当てる変更。plan_line_edit が確かめながら作り、commit_line_edit が当てる。
 priv struct SheetPlan {
   /// 行を動かすシートか（編集したシート）
@@ -727,12 +734,27 @@ priv struct SheetPlan {
 ///|
 /// このシートに行の編集を当てた結果を作る（シートは変えない）。edited は行を動かすシートの名前。
 /// 編集の当て直し（xlsx の書き戻し）からも呼ぶので、ブックに属さないシートにも使える。
+/// placed があれば、セルの式と表の式は、場所で選んだ書き換えで書く（列の名前の変更。Workbook::rename_table_column）。
+/// 条件付き書式と入力規則の式は、いつも rewrite で書く。
 fn Sheet::plan_line_edit(
   self : Sheet,
   edited : String,
   edit : LineEdit,
   rewrite : FormulaRewrite,
+  placed? : PlacedRewrite,
 ) -> SheetPlan raise EditRefused {
+  let cell_rewrite = (at : CellRef) => {
+    match placed {
+      Some(p) => (p.cell)(self.name, at)
+      None => rewrite
+    }
+  }
+  let table_rewrite = (t : Table) => {
+    match placed {
+      Some(p) => (p.table)(t)
+      None => rewrite
+    }
+  }
   let moves = self.name.to_lower() == edited.to_lower()
   let by_rows = edit.axis() is Rows
   // 帯の編集（セルの挿入と削除）は、行の情報と列の情報を動かさず、セルだけを行き先の行へ置き直す
@@ -816,7 +838,7 @@ fn Sheet::plan_line_edit(
                 Spill(range)
               }
           }
-          match rewrite(f.text, self.name, 0, 0) {
+          match cell_rewrite(at)(f.text, self.name, 0, 0) {
             Some(text) => {
               let nf = { text, kind: new_kind, }
               if nf != f {
@@ -1018,40 +1040,40 @@ fn Sheet::plan_line_edit(
     (Some(af), true) => af.after_edit(edit)
     (af, _) => af
   }
-  // 表は編集したシートのものだけを動かす。計算列と集計の式の参照は、xlsx の部品の書き戻し（placed.mbt の
-  // table_formula_after）と同じく、式のシートを home、ずれ 0 で書き換える
-  let tables = if moves {
-    self.tables.map(t => {
-      let x = match t.after_edit(edit) {
+  // 表は編集したシートのものだけを動かす。計算列と集計の式は、ほかのシートの編集でもセルの式と同じく書き換える
+  // （ほかのシートを指す参照と、シートの名前の変更）。式のシートを home、ずれ 0 で書き換える
+  let tables = self.tables.map(t => {
+    let x = if moves {
+      match t.after_edit(edit) {
         Ok(x) => x
         Err(why) => raise EditRefused(InvalidTable(t.name, why))
       }
-      let shift = (f : String?, what : String) => {
-        match f {
-          Some(text) =>
-            Some(
-              rewrite_with(
-                rewrite,
-                text,
-                self.name,
-                0,
-                0,
-                "表 \{t.name} の\{what}",
-              ),
-            )
-          None => None
-        }
+    } else {
+      t
+    }
+    let shift = (f : String?, what : String) => {
+      match f {
+        Some(text) =>
+          Some(
+            rewrite_with(
+              table_rewrite(t),
+              text,
+              self.name,
+              0,
+              0,
+              "表 \{t.name} の\{what}",
+            ),
+          )
+        None => None
       }
-      let columns = x.columns.map(c => {
-        ..c,
-        calculated: shift(c.calculated, "計算列の式"),
-        totals_formula: shift(c.totals_formula, "集計の式"),
-      })
-      { ..x, columns, }
+    }
+    let columns = x.columns.map(c => {
+      ..c,
+      calculated: shift(c.calculated, "計算列の式"),
+      totals_formula: shift(c.totals_formula, "集計の式"),
     })
-  } else {
-    self.tables.copy()
-  }
+    { ..x, columns, }
+  })
   {
     moves,
     rows,

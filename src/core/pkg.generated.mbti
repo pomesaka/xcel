@@ -300,6 +300,19 @@ pub(all) struct ColumnInfo {
 pub fn ColumnInfo::is_plain(Self) -> Bool
 
 #derive(Eq, @debug.Debug)
+pub(all) struct ColumnRename {
+  table : String
+  from : String
+  to : String
+}
+
+pub(all) struct ColumnRewrite {
+  inside : (String, String, Int32, Int32) -> String?
+  outside : (String, String, Int32, Int32) -> String?
+  unplaced : (String, String, Int32, Int32) -> String?
+}
+
+#derive(Eq, @debug.Debug)
 pub(all) struct ColumnSpan {
   source : Int32
   min : Int32
@@ -854,7 +867,7 @@ pub fn Sheet::used_range(Self) -> Range?
 pub fn Sheet::validation_at(Self, CellRef) -> DataValidation?
 pub fn Sheet::validations(Self) -> Array[DataValidation]
 pub fn Sheet::visibility(Self) -> SheetVisibility
-pub fn Sheet::write_table_header(Self, CellRef, Cell) -> Result[Cell, ModelError]
+pub fn Sheet::write_table_header(Self, CellRef, Cell) -> Result[(Cell, ColumnRename?), ModelError]
 
 #derive(Eq, @debug.Debug)
 pub(all) enum SheetEdit {
@@ -1037,6 +1050,7 @@ pub fn Workbook::apply_line_edit(Self, String, LineEdit, (String, String, Int32,
 pub fn Workbook::apply_move(Self, RangeMove, MoveRewrite, reach? : MoveReach) -> Result[MoveReport, ModelError]
 pub fn Workbook::apply_row_order(Self, RowOrder, (String, String, Int32, Int32) -> String?) -> Result[RowOrderReport, ModelError]
 pub fn Workbook::apply_sheet_edit(Self, SheetEdit, (String, String, Int32, Int32) -> String?) -> Result[SheetEditReport, ModelError]
+pub fn Workbook::check_column_deletes(Self, String, LineEdit, (String, String) -> ColumnRewrite) -> Result[Unit, ModelError]
 pub fn Workbook::date_system(Self) -> DateSystem
 pub fn Workbook::defined_names(Self) -> Array[DefinedName]
 pub fn Workbook::delete_lines(Self, String, LineEdit, (String, String, Int32, Int32) -> String?) -> Result[(LineEditReport, DeletedLines?), ModelError]
@@ -1048,6 +1062,7 @@ pub fn Workbook::move_with_undo(Self, RangeMove, MoveRewrite, reach? : MoveReach
 pub fn Workbook::new() -> Self
 pub fn Workbook::range_moves(Self) -> Int32
 pub fn Workbook::rename_sheet(Self, Int32, String) -> Result[Unit, ModelError]
+pub fn Workbook::rename_table_column(Self, String, String, String, ColumnRewrite) -> Result[Array[(String, CellRef)], ModelError]
 pub fn Workbook::set_date_system(Self, DateSystem) -> Unit
 pub fn Workbook::sheet(Self, String) -> Sheet?
 pub fn Workbook::sheet_at(Self, Int32) -> Sheet?
