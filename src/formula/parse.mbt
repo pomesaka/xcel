@@ -17,6 +17,8 @@ pub(all) suberror ParseError {
 /// に見えるとほかの記事にある（検索の要約で見ただけ）。FIXME: Excel の保存したファイルで、`_xlfn.TRIMRANGE` と書くかを確かめる。
 /// NETWORKDAYS.INTL と WORKDAY.INTL は文法では接頭辞の外に並ぶが、前から付けて書いているので残す。
 /// FIXME: この 2 つを Excel が `_xlfn.` を付けて書くかを、Excel の保存したファイルで確かめる。
+/// FIXME: 実装した関数のうち ARRAYTOTEXT、VALUETOTEXT、REGEXTEST、REGEXEXTRACT、REGEXREPLACE、PERCENTOF、ENCODEURL は、
+/// 上の [MS-XLSX] の表（2024-04-16 の版）に無いので付けずに書いている。Excel の保存したファイルで確かめる。
 let xlfn_functions : Array[String] = [
   "AGGREGATE", "ACOT", "ACOTH", "ARABIC", "BASE", "BETA.DIST", "BETA.INV", "BINOM.DIST",
   "BINOM.DIST.RANGE", "BINOM.INV", "BITAND", "BITLSHIFT", "BITOR", "BITRSHIFT", "BITXOR",

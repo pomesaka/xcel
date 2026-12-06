@@ -187,7 +187,9 @@ fn dispatch_bytes(
       check_argc(args, 1, 1)
       Scalar(Text(asc_text(text_arg(args, 0, ctx))))
     }
-    "DBCS" => {
+    // JIS は DBCS と同じ変換。根拠: 2 つの文書の説明と例が同じ（DBCS は上の asc-function の隣、JIS は
+    // https://support.microsoft.com/en-us/excel/functions/jis-function 、2026-12-06 に読んだ）
+    "DBCS" | "JIS" => {
       check_argc(args, 1, 1)
       Scalar(Text(dbcs_text(text_arg(args, 0, ctx))))
     }

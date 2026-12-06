@@ -67,6 +67,31 @@ test "通貨と値を文字にする関数: エラーと境目" {
 }
 
 ///|
+
+///|
+/// JIS と ENCODEURL。上の 3 行は文書の例（JIS の文書の例の仮名は絵で、代わりの文字で書かれた字を写した）
+test "JIS と ENCODEURL" {
+  check_table(
+    [
+      ("JIS(\"EXCEL\")", t("ＥＸＣＥＬ")),
+      ("JIS(\"ｴｸｾﾙ\")", t("エクセル")),
+      (
+        "ENCODEURL(\"http://contoso.sharepoint.com/Finance/Profit and Loss Statement.xlsx\")",
+        t(
+          "http%3A%2F%2Fcontoso.sharepoint.com%2FFinance%2FProfit%20and%20Loss%20Statement.xlsx",
+        ),
+      ),
+      // ここから下は文書に無い。RFC 3986 に合わせた推測（encode_url の FIXME）
+      ("ENCODEURL(\"a-_.~Z9\")", t("a-_.~Z9")),
+      ("ENCODEURL(\"あ?x=1&y\")", t("%E3%81%82%3Fx%3D1%26y")),
+      ("ENCODEURL(\"😀\")", t("%F0%9F%98%80")),
+      ("ENCODEURL(12)", t("12")),
+    ],
+    env_of([]),
+  )
+}
+
+///|
 /// ASC と DBCS、バイトで数える関数（日本語の Excel の数え方。結果は文書の決まりから出した値。
 /// FIXME: 文書に日本語の例が無く、実機で確かめていない）。
 test "全角と半角、バイトで数える関数" {
