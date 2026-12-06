@@ -277,7 +277,7 @@ curl -s -o /dev/null -w '%{http_code}\n' -H "x-xcel-token: $(cat ~/.cache/xcel/t
 
 ほかの書き手（CLI、ほかの画面）が見えていない所を変えると、帯に知らせ（`#notice`、role=group「ほかの書き手の変更」）が出る。見えている所の変更は光るだけで、知らせは出ない。python3 の zipfile で 2 枚のシート（S は A1:A60 に 1..60、T は A1 に 1）のブックを作り、`resize 1280 800` と `resize 390 800` で開く。書くのは `XCEL_PORT=<port> xcel set book.xlsx --sheet S A300 x`。行は 20px、列の見出しは 22px なので、選んだセルの行 r の格子の中の上端は `22 + 20*(r-1) - scroller.scrollTop`。これが 22 以上で、+20 が `#scroller` の `clientHeight` 以下なら見えている。文は `#notice-text`、ボタンは `#notice-go`（`getByRole("button", { name: /へ移る$/ })` か「一覧を開く」）、閉じるは `getByRole("button", { name: "知らせを閉じる" })`。
 
-- 残る: 知らせは、移るか閉じるまで残る。知らせ（`#notice`）は帯（`#band`）の外にあり、帯の下の左に浮く（390 では左右いっぱい）。1280 と 390 で、知らせの前、出た後、閉じた後の `#band` の `offsetHeight`、`#scroller` の rect の top、`scrollTop` が同じ。最下の見えている行（1280 で 34 行目、390 で 32 行目）を選んでいても `scrollTop` は動かない。`#notice-go` と閉じるボタンの rect の中心で `document.elementFromPoint` がそのボタンを返す（押せる）。断り（`#status`）と同時に出したとき、1280 では 2 つの rect が重ならない
+- 残る: 知らせは、移るか閉じるまで残る。知らせ（`#notice`）は帯（`#band`）の外にあり、格子の下の左に浮く（帯と格子の上の端を覆わない）。390 では画面の下の左右いっぱいで、パネルを開いていればパネルの上端の上、断り（`#status`）を出している間は隠れ、断りを閉じると戻る。1280 と 390 で、知らせの前、出た後、閉じた後の `#band` の `offsetHeight`、`#scroller` の rect の top、`scrollTop` が同じ。最下の見えている行（1280 で 34 行目、390 で 32 行目）を選んでいても `scrollTop` は動かない。`#notice-go` と閉じるボタンの rect の中心で `document.elementFromPoint` がそのボタンを返す（押せる）。断り（`#status`）と同時に出したとき、1280 では 2 つの rect が重ならず、一覧を開いていても知らせの rect の right がパネルの left より左
 - 文: 今のシートなら「Claude が A300 に書いた」と「A300 へ移る」。T のタブを押すと「Claude が S!A300 に書いた」に変わる。`xcel delete-rows book.xlsx --sheet S 250` は「Claude が 250行目から1行を削除した」と「250行目へ移る」、`delete-cols … Z` は「Z列へ移る」。`delete-rows … 250 2` は「250行目から2行を削除した」。`xcel row-height book.xlsx --sheet S 400:402 25` は「Claude が 400〜402行目の大きさを変えた」（「行目」の後に空白が無い）と「400行目へ移る」。一覧の行の場所は `S!250行目`、`S!250〜251行目`、`S!Z列`。大きさの変更は一覧に出ない
 - まとめる: 閉じずに見えていない所へ 2 回書くと「Claude が2回変えた」と「一覧を開く」。見えている所に書いた回は数えない（2 つめを A20 にすると 1 件のまま）
 - 移る: T で「A300 へ移る」を押すと、S が開き `#addr` が A300 になり、その行が縦の中央に来る（行の上端が `(clientHeight - 22) / 2 + 22` の ±20px）。知らせは消える
@@ -291,15 +291,15 @@ curl -s -o /dev/null -w '%{http_code}\n' -H "x-xcel-token: $(cat ~/.cache/xcel/t
 
 ### 打っている間の衝突（画面）
 
-人がセルを打っている間に、ほかの書き手が同じセルを書くと、数式バーの下に印（`#clash`、role=status）が浮く。上と同じブックで S の B3 を選び、`x` を打つ（Enter は押さない）。
+人がセルを打っている間に、ほかの書き手が同じセルを書くと、数式バーの右の端に札（`#clash`、role=status）が重なる（`#google-src` と同じ置き方。長い文は切り、全部は `title`）。上と同じブックで S の B3 を選び、`x` を打つ（Enter は押さない）。
 
-- 印: 打っている間に `XCEL_PORT=<port> xcel set book.xlsx --sheet S B3 y` → `#clash` が見え、文が「打っている間にClaude が書き換えた（今は y）。…」。`#band` の `offsetHeight` と `#scroller` の rect の top は印の前と同じ
-- 断る: Enter → B3 は `y` のまま（`xcel read`）、`#status` に「ほかで変わったので、変えなかったセル: B3（今は y）」、編集は B3 で `x` のまま続き、`#clash` の文が「今は y。もう一度確定すると上書きする」
-- 上書き: もう一度 Enter → B3 が `x`、`#clash` が隠れる
-- 届かない場合: 打っている間に別のセル（B4）へ `xcel set` → 印は出ず、Enter で B3 に書ける。自分の画面の書き込み（ほかのタブでなく、この画面）では印は出ない
+- 札: 打っている間に `XCEL_PORT=<port> xcel set book.xlsx --sheet S B3 y` → `#clash` が見え、文が「打っている間にClaude が書き換えた（今は y）。…」。`#band` の `offsetHeight`、`#scroller` の rect の top、`#input` の rect の幅は札の前と同じ。札の rect は `#input` の rect の中の右に収まる。数式バーの左に線は出ない（`#input` の `box-shadow` が none）
+- 断る: Enter → B3 は `y` のまま（`xcel read`）、`#status` は出ず（断りは札だけ）、編集は B3 で `x` のまま続き、`#clash` の文が「今は y。もう一度確定すると上書きする」
+- 上書き: もう一度 Enter → B3 が `x`、`#clash` が隠れる。確定の後にほかのセルで打ち始めていて B3 の編集に戻れなかったときだけ、`#status` に「ほかで変わったので、変えなかったセル: B3（今は y）」が出る
+- 届かない場合: 打っている間に別のセル（B4）へ `xcel set` → 札は出ず、Enter で B3 に書ける。自分の画面の書き込み（ほかのタブでなく、この画面）では札は出ない
 - Esc で編集をやめると `#clash` が隠れ、`#input` が今の中身（`y`）になる。続けて F2 で始めた中身も `y`
-- 帯の知らせ（`#notice`）を出したまま印を出すと、印の間は知らせが隠れ（`#clash` の rect の中の点の `elementFromPoint` が `#notice` の中の要素を返さない）、Esc の後に知らせが戻る
-- 入力規則のセル: `POST /api/validations` に `{"sheet":"S","rule":{"ranges":["D3"],"type":"list","source":"\"a,b\"","allow_blank":true,"show_dropdown":true,"error_style":"stop","show_prompt":false,"show_error":true}}` を送り、D3 で `xz` を打つ間に `xcel set … D3 a` → Enter で `#rule-dialog` が開く（ボタンは「再試行」「キャンセル」。`page.locator("#rule-dialog").getByRole("button", { name: "再試行" })`）。「再試行」で D3 の編集に戻り、`#clash` が戻る。`b` を打って Enter → D3 は `a` のまま、`#status` に「…D3（今は a）」。もう一度 Enter で `b`
+- 帯の知らせ（`#notice`）を出したまま札を出しても、知らせは隠れず、2 つの rect は重ならない
+- 入力規則のセル: `POST /api/validations` に `{"sheet":"S","rule":{"ranges":["D3"],"type":"list","source":"\"a,b\"","allow_blank":true,"show_dropdown":true,"error_style":"stop","show_prompt":false,"show_error":true}}` を送り、D3 で `xz` を打つ間に `xcel set … D3 a` → Enter で `#rule-dialog` が開く（ボタンは「再試行」「キャンセル」。`page.locator("#rule-dialog").getByRole("button", { name: "再試行" })`）。「再試行」で D3 の編集に戻り、`#clash` が戻る。`b` を打って Enter → D3 は `a` のまま、`#status` は出ない。もう一度 Enter で `b`
 
 ## 入力規則と条件付き書式の規則
 

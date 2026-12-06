@@ -494,8 +494,12 @@ fn write_entry(
     fn() { () },
     note?,
     on_reply=reply => {
-      if clash is Some(c) && clash_refused(reply, at) is Some(now) {
-        clash_refused_back(app, c.clash, now, c.typed)
+      // 編集に戻れたら、断りは札が伝えるので、帯の断りの文（send_step が出した）は消す
+      if clash is Some(c) &&
+        clash_refused(reply, at) is Some(now) &&
+        clash_refused_back(app, c.clash, now, c.typed) {
+        app.edit_error = note.unwrap_or("")
+        show_errors(app)
       }
     },
   )
