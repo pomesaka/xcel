@@ -322,6 +322,11 @@ fn apply_set(
       Value(v) => @core.Cell::new(v, style~)
     }
     match state.calc.set_cell(name, w.at, cell) {
+      // 表の見出しのセルは、書いた値を列の名前にそろえて書く（空は Column1 など）。そろえた結果が今と同じなら、
+      // 上の中身の変わらない書き込みと同じく、書かなかったことにする
+      Ok(_) if human_entry(state, sheet, w.at) == before &&
+        style == old_style &&
+        !rekinds => ()
       Ok(report) => {
         if !report.stale.is_empty() {
           state.stale = true
