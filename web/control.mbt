@@ -357,7 +357,6 @@ fn show_cursor(app : App) -> Unit {
 /// 編集を終える（確定でも取り消しでも）。editor は空に、数式バーは選んだセルの中身に戻す。
 fn end_edit(app : App) -> Unit {
   app.editing = false
-  clear_clash(app)
   app.point = None
   app.point_drag = false
   app.point_keys = false
@@ -366,6 +365,8 @@ fn end_edit(app : App) -> Unit {
   app.edit_when_ready = false
   set_input_text("")
   set_bar_text(if app.input_ready { app.input } else { "" })
+  // 数式バーを書いた後に取り直す（取り直しの返事が数式バーを今の中身にする）
+  clear_clash(app)
   focus_editor()
   schedule(app)
 }
