@@ -70,6 +70,9 @@ test "構造化参照を読む" {
     // 画面の `@` の綴りは #This Row の組
     ("Sales[@a]", sref(sales, ThisRow, Some(("a", "a")))),
     ("[@a]", sref(None, ThisRow, Some(("a", "a")))),
+    // セルの番地に読める綴りの表の名前も、後ろに `[` があれば表の名前
+    ("T1[q]", sref(Some("T1"), Data, Some(("q", "q")))),
+    ("SUM(T1[q])", Call("SUM", [sref(Some("T1"), Data, Some(("q", "q")))])),
     ("Sales[@[a]:[b]]", sref(sales, ThisRow, Some(("a", "b")))),
     ("Sales[@]", sref(sales, ThisRow, None)),
     ("[@[Unit Price]]", sref(None, ThisRow, Some(("Unit Price", "Unit Price")))),
@@ -163,7 +166,7 @@ test "構造化参照は、書いて読むと同じ式に戻る" {
     HeadersData,
     DataTotals,
   ]
-  let tables : Array[String?] = [Some("Sales"), None]
+  let tables : Array[String?] = [Some("Sales"), Some("T1"), None]
   for t in tables {
     for it in items {
       let colss : Array[(String, String)?] = [None]

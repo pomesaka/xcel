@@ -193,6 +193,16 @@ test "表の部品は、読めない計算列の式があれば行と列の編�
   for i, c in cases {
     assert_eq(c.0.after("S", [c.1][:]) is Err(_), c.2, msg="case \{i}")
   }
+  // 断りの文は、どの表のどの列のどの式かを出す
+  assert_eq(
+    table_place("B2:D6", calculated=Some("SUM(")).after(
+      "S",
+      [@core.LineEdit::Insert(axis=Rows, at=3, count=1, across=Whole)][:],
+    ),
+    Err(
+      "the calculated column formula of the column a of the table T cannot be read, so its references cannot be moved: =SUM(",
+    ),
+  )
 }
 
 ///|

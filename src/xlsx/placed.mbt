@@ -231,12 +231,13 @@ fn TablePlace::after(
       "the table \{t.name} was not read (see warnings), so its columns cannot be inserted or deleted",
     )
   }
+  // 断りの文には、どの列のどの式かを出す（直す人が式を探せるように）
   for c in self.table.columns {
-    for f in [c.calculated, c.totals_formula] {
-      guard f is Some(text) else { continue }
+    for f in [("calculated column", c.calculated), ("totals", c.totals_formula)] {
+      guard f.1 is Some(text) else { continue }
       if table_formula_after(text, sheet, edits) is None {
         return Err(
-          "a calculated column or totals formula of the table \{t.name} cannot be read, so its references cannot be moved",
+          "the \{f.0} formula of the column \{c.name} of the table \{t.name} cannot be read, so its references cannot be moved: =\{text}",
         )
       }
     }
