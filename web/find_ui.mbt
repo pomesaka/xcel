@@ -184,6 +184,7 @@ fn refresh_find(app : App) -> Unit {
 
 ///|
 /// 選んでいるセルから forward の向きへ、次に合うセルを選んで見せる。
+/// FIXME: 隠れた行と列（手で隠した、オートフィルターで隠れた）の合うセルも選ぶ。Excel が隠れたセルを飛ばすかを確かめていない
 fn find_go(app : App, forward : Bool) -> Unit {
   with_hits(app, fn(_) {
     match find_step(app.find.hits, app.sel.cursor, forward) {

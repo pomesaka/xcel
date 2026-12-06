@@ -216,6 +216,8 @@ fn draw_clip_mark(app : App, sv : SheetView, vw : Double, vh : Double) -> Unit {
   let y0 = row_y(sv, m.r0, pos[1])
   let x1 = col_x(sv, m.c1 + 1, pos[0])
   let y1 = row_y(sv, m.r1 + 1, pos[1])
+  // 範囲の行か列が全部隠れていれば描かない（幅の無い点線が境に残る）
+  guard x1 - x0 > 8.0 && y1 - y0 > 8.0 else { return }
   let (cx, cy) = clip_origin(sv, m.r0, m.c0)
   clip_begin(app.ctx, cx, cy, vw - cx, vh - cy)
   stroke_dashed(
