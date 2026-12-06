@@ -1455,10 +1455,9 @@ fn sub_val(v : Val, r0 : Int32, r1 : Int32, c0 : Int32, c1 : Int32) -> Val {
 
 ///|
 /// 並びの中で lookup の位置（0 から）を探す。mode は 0 が完全一致（文字列はワイルドカード）、
-/// 1 が lookup 以下で最大、-1 が lookup 以上で最小。1 と -1 は並びが整列している前提で、
-/// lookup と同じ型の値だけを見て、越えた所で止まる。
+/// 1 が lookup 以下で最大、-1 が lookup 以上で最小。1 と -1 は並びが整列している前提で探す。
 /// 根拠: MATCH の文書（https://support.microsoft.com/office/match-function-e8dffd45-c762-47d6-bf89-533f4a37673a）。
-/// FIXME: Excel は 1 と -1 を二分探索で探すので、整列していない並びでは結果が違うことがある。
+/// 整列していない並びでの探し方は、Excel が保存した値に合わせた（下の 2 つの関数の説明）。
 fn lookup_index(
   lookup : @core.Value,
   items : Array[@core.Value],
@@ -1481,19 +1480,79 @@ fn lookup_index(
   // tests/fixtures/lookup.xlsx）で、空のセルを検索の値にした近似の VLOOKUP、HLOOKUP、LOOKUP、MATCH は、0 の行か列を
   // 返した（2026-12-06 に確かめた）。FIXME: 完全一致（mode 0）で空の検索の値をどう扱うかは確かめていない
   let lookup = if lookup is Empty { @core.Value::Number(0.0) } else { lookup }
+  if mode > 0 {
+    approx_ascending(lookup, items)
+  } else {
+    approx_descending(lookup, items)
+  }
+}
+
+///|
+/// 昇順の近似一致（lookup 以下で最大）を二分探索で探す。真ん中の値が lookup 以下なら右の半分へ、大きければ左の半分へ
+/// 進み、最後に lookup 以下だった位置を返す。lookup と等しい値に出会っていれば、そのうち最後の位置を返す。
+/// 真ん中が lookup と違う型（空のセルとエラー値も）なら、範囲の中で右、次に左の順にいちばん近い同じ型の値と比べ、
+/// 無ければ探すのをやめる。
+/// 根拠は Excel が保存した値（formulas のコーパスの LOOKUP、MATCH の 68 の組み合わせ）。LOOKUP(3,{4.1,2.1,3.1,1.1}) が 2.1、
+/// LOOKUP(4.1,{"b",4.1,"a",1.1}) が 4.1、LOOKUP(20,{"b",4.1,"a",1.1}) が 1.1、LOOKUP("b",{TRUE,4.1,FALSE,"b"}) が "b"。
+fn approx_ascending(lookup : @core.Value, items : Array[@core.Value]) -> Int32? {
+  let rank = type_rank(lookup)
+  let mut lo = 0
+  let mut hi = items.length() - 1
+  let mut found : Int32? = None
+  let mut exact : Int32? = None
+  while lo <= hi {
+    let mid = (lo + hi) / 2
+    let mut m = mid
+    if type_rank(items[mid]) != rank {
+      let mut near : Int32? = None
+      for i = mid + 1; i <= hi && near is None; i = i + 1 {
+        if type_rank(items[i]) == rank {
+          near = Some(i)
+        }
+      }
+      for i = mid - 1; i >= lo && near is None; i = i - 1 {
+        if type_rank(items[i]) == rank {
+          near = Some(i)
+        }
+      }
+      guard near is Some(i) else { break }
+      m = i
+    }
+    let c = compare(items[m], lookup)
+    if c == 0 {
+      exact = Some(m)
+    }
+    if c <= 0 {
+      found = Some(m)
+      lo = m + 1
+    } else {
+      hi = m - 1
+    }
+  }
+  match exact {
+    Some(_) => exact
+    None => found
+  }
+}
+
+///|
+/// 降順の近似一致（lookup 以上で最小）。前から見て、lookup と同じ型の値だけを比べ、等しい値があればその位置を返し、
+/// lookup より小さい値で止まる。止まる前に最後に見た lookup 以上の値の位置を返す。
+/// 根拠は Excel が保存した値（pycel のテストのブック）。昇順の並び {0,1,2,3,4} で、MATCH は -1 なら 5、0.5 なら #N/A、
+/// 空のセル（0 として探す）なら 1 だった。二分探索では 0.5 と空のセルが合わない。
+fn approx_descending(
+  lookup : @core.Value,
+  items : Array[@core.Value],
+) -> Int32? {
   let mut found : Int32? = None
   for i, v in items {
     if v is (Empty | Error(_)) || type_rank(v) != type_rank(lookup) {
       continue
     }
     let c = compare(v, lookup)
-    if mode > 0 {
-      if c <= 0 {
-        found = Some(i)
-      } else {
-        break
-      }
-    } else if c >= 0 {
+    if c == 0 {
+      return Some(i)
+    } else if c > 0 {
       found = Some(i)
     } else {
       break
