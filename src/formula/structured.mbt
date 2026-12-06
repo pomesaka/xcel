@@ -263,36 +263,40 @@ fn write_column_name(buf : StringBuilder, name : String) -> Unit {
 }
 
 ///|
-/// 構造化参照を評価して参照にする。範囲は表の今の形で決まるので、dynamic_ref で知らせる。
-/// 知らない表と列は #REF!。見出しの無い表の #Headers と、集計の無い表の #Totals も #REF!。
-/// #This Row は、式のセルの行が表のデータの行に無ければ #VALUE!（見出しと集計の行の #VALUE! は support の文書）。
+/// 構造化参照が指せない理由。評価では ThisRowOutside だけが #VALUE!、ほかは #REF!。
+/// xcel check は、置き場所によらず指せないもの（ThisRowOutside 以外）を出す。
+#derive(Eq, Debug)
+pub(all) enum StructuredFault {
+  /// 表の名前の表が無い。名前を省いた形では、式のセルが表の中に無い
+  NoTable
+  /// 表に、その名前の列が無い
+  NoColumn(String)
+  /// 表に見出しの行が無いのに #Headers を指す
+  NoHeaders
+  /// 表に集計の行が無いのに #Totals を指す
+  NoTotals
+  /// 表にデータの行が無い
+  NoData
+  /// #This Row を、表のデータの行の外の式で使った
+  ThisRowOutside
+}
+
+///|
+/// 構造化参照が指す範囲を、表の今の形で決める。table は r の表（名前を省いた形では式のセルの表）、
+/// at は式のセル。評価（eval_structured）と xcel check の両方がこれを通す（check は ThisRowOutside 以外を「直さないと
+/// 壊れたまま」として出すので、下の確かめていない決まりがそのまま check の判定になる）。
+/// 列を行より先に見るので、データの行の外の `Sales[@zz]` は ThisRowOutside（#VALUE!）でなく NoColumn（#REF!）。
 /// FIXME: 見出しと集計の無い表の #REF!、表の外の行の #This Row の #VALUE!、集計の無い表の [#Data],[#Totals] を
-/// データの行だけにすること、別のシートの式の #This Row を行の番号だけで引くことは、実機で確かめていない
-fn eval_structured(r : StructuredRef, ctx : Ctx) -> Val {
-  guard (ctx.env.table)(r.table, ctx.cell) is Some(st) else {
-    return Scalar(Error(Ref))
-  }
-  let t = st.table
-  guard t.data_rows() is Some((first, last)) else { return Scalar(Error(Ref)) }
-  let top = t.range.start.row
-  let bottom = t.range.end.row
-  let rows = match r.items {
-    All => Some((top, bottom))
-    Data => Some((first, last))
-    Headers => if t.header_rows > 0 { Some((top, top)) } else { None }
-    Totals => if t.totals_rows > 0 { Some((bottom, bottom)) } else { None }
-    HeadersData => Some((top, last))
-    DataTotals => Some((first, bottom))
-    ThisRow => {
-      let row = ctx.cell.row
-      if row < first || row > last {
-        return Scalar(Error(Value))
-      }
-      Some((row, row))
-    }
-  }
-  guard rows is Some((r0, r1)) else { return Scalar(Error(Ref)) }
-  let (c0, c1) = match r.cols {
+/// データの行だけにすること、別のシートの式の #This Row を行の番号だけで引くこと、知らない列と #This Row の外の
+/// どちらを先に見るかは、実機で確かめていない
+pub fn StructuredRef::resolve(
+  self : StructuredRef,
+  table : @core.Table?,
+  at : @core.CellRef,
+) -> Result[@core.Range, StructuredFault] {
+  guard table is Some(t) else { return Err(NoTable) }
+  // 列を先に見る: 知らない列は、行の決まりによらず直さないと壊れたまま
+  let cols = match self.cols {
     None => (t.range.start.col, t.range.end.col)
     Some((a, b)) =>
       match (t.column_index(a), t.column_index(b)) {
@@ -301,15 +305,47 @@ fn eval_structured(r : StructuredRef, ctx : Ctx) -> Val {
             t.range.start.col + @cmp.minimum(i, j),
             t.range.start.col + @cmp.maximum(i, j),
           )
-        _ => return Scalar(Error(Ref))
+        (None, _) => return Err(NoColumn(a))
+        (_, None) => return Err(NoColumn(b))
       }
   }
-  let out : @core.Range = {
-    start: { row: r0, col: c0, },
-    end: { row: r1, col: c1, },
+  guard t.data_rows() is Some((first, last)) else { return Err(NoData) }
+  let top = t.range.start.row
+  let bottom = t.range.end.row
+  let (r0, r1) = match self.items {
+    All => (top, bottom)
+    Data => (first, last)
+    Headers => {
+      guard t.header_rows > 0 else { return Err(NoHeaders) }
+      (top, top)
+    }
+    Totals => {
+      guard t.totals_rows > 0 else { return Err(NoTotals) }
+      (bottom, bottom)
+    }
+    HeadersData => (top, last)
+    DataTotals => (first, bottom)
+    ThisRow => {
+      guard at.row >= first && at.row <= last else {
+        return Err(ThisRowOutside)
+      }
+      (at.row, at.row)
+    }
   }
-  (ctx.env.dynamic_ref)(st.sheet, out)
-  Ref(st.sheet, out)
+  Ok({ start: { row: r0, col: cols.0, }, end: { row: r1, col: cols.1, }, })
+}
+
+///|
+fn eval_structured(r : StructuredRef, ctx : Ctx) -> Val {
+  let st = (ctx.env.table)(r.table, ctx.cell)
+  match (st, r.resolve(st.map(s => s.table), ctx.cell)) {
+    (Some(s), Ok(out)) => {
+      (ctx.env.dynamic_ref)(s.sheet, out)
+      Ref(s.sheet, out)
+    }
+    (_, Err(ThisRowOutside)) => Scalar(Error(Value))
+    _ => Scalar(Error(Ref))
+  }
 }
 
 ///|

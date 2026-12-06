@@ -95,6 +95,7 @@ pub fn answer(query : ReadQuery, src : ReadSource) -> Json raise ReadError {
     Check =>
       {
         "circular": circular_json((src.circular)()),
+        "broken_refs": broken_refs_json(broken_refs(src.book)),
         "warnings": Json::array(src.warnings.map(w => Json::string(w))),
       }
   }
@@ -113,11 +114,13 @@ pub fn answer(query : ReadQuery, src : ReadSource) -> Json raise ReadError {
 }
 
 ///|
-/// 答えが、終了コードを 1 にするものか（check が循環参照を見つけた）。CLI は、サーバーの答えにもこれを当てる。
+/// 答えが、終了コードを 1 にするものか（check が循環参照か、指す先の無い構造化参照を見つけた）。CLI は、サーバーの答えにもこれを当てる。
 pub fn read_failed(query : ReadQuery, reply : Json) -> Bool {
   match (query, reply) {
     (Check, Object(o)) =>
-      o.get("circular") is Some(Array(list)) && list.length() > 0
+      ["circular", "broken_refs"]
+      .iter()
+      .any(k => o.get(k) is Some(Array(list)) && list.length() > 0)
     _ => false
   }
 }

@@ -263,6 +263,8 @@ test "構造化参照は表の行と列の範囲を返す" {
     // 知らない表と列
     ("Nope[a]", "Z100", Err(Error(Ref))),
     ("Sales[zz]", "Z100", Err(Error(Ref))),
+    // データの行の外の知らない列は、#This Row の外（#VALUE!）より先に知らない列（#REF!）で決まる。Excel では未確認
+    ("Sales[@zz]", "Z1", Err(Error(Ref))),
     ("Sales[[a]:[zz]]", "Z100", Err(Error(Ref))),
   ]
   for c in cases {

@@ -36,6 +36,10 @@ pub fn border_line_name(@core.BorderLine) -> String
 
 pub fn border_op_name(@core.BorderOp) -> String
 
+pub fn broken_refs(@core.Workbook) -> Array[BrokenRef]
+
+pub fn broken_refs_json(Array[BrokenRef]) -> @json.Json
+
 pub fn call_at(String, Int32) -> (String, Int32)?
 
 pub fn cell_align(@core.HAlign, @core.Value) -> Align
@@ -270,6 +274,19 @@ pub(all) struct AutoFilterBody {
   base : Int32?
 }
 pub fn AutoFilterBody::to_json(Self) -> @json.Json
+
+#derive(Eq, @debug.Debug)
+pub(all) enum BrokenPlace {
+  Cell(String, @core.CellRef)
+  Name(String)
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct BrokenRef {
+  place : BrokenPlace
+  formula : String
+  reason : String
+}
 
 #derive(Eq, @debug.Debug)
 pub(all) struct CellChange {

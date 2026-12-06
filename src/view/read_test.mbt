@@ -150,6 +150,7 @@ test "read の computed は印のある値のセルにだけ付き、check は�
   let check = @view.answer(Check, src)
   assert_eq(check, {
     "circular": [{ "sheet": "S", "at": "B1" }],
+    "broken_refs": [],
     "warnings": [],
     "source": "file",
   })
@@ -174,7 +175,7 @@ test "answer は無いシートを断る" {
 }
 
 ///|
-test "read_failed は check が循環を見つけたときだけ真" {
+test "read_failed は check が循環か指す先の無い構造化参照を見つけたときだけ真" {
   let read : @view.ReadQuery = Read(
     sheet=None,
     range=None,
@@ -183,6 +184,12 @@ test "read_failed は check が循環を見つけたときだけ真" {
   let cases : Array[(@view.ReadQuery, Json, Bool)] = [
     (Check, { "circular": [{ "sheet": "S", "at": "A1" }] }, true),
     (Check, { "circular": [] }, false),
+    (
+      Check,
+      { "circular": [], "broken_refs": [{ "sheet": "S", "at": "A1" }] },
+      true,
+    ),
+    (Check, { "circular": [], "broken_refs": [] }, false),
     (read, { "circular": [{ "sheet": "S", "at": "A1" }] }, false),
     (Check, { "error": "x" }, false),
   ]
