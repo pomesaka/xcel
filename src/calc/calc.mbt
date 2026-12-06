@@ -20,7 +20,7 @@ pub(all) enum Skip {
 }
 
 ///|
-/// 式が使う、計算できないもの（Calc::missing が集める）。
+/// 式が使う、計算できないもの（Calc::register が Calc::walk_names で集める）。
 priv struct Missing {
   /// 実装していない関数
   functions : Array[String]
@@ -371,18 +371,40 @@ fn Calc::register(self : Calc, key : CellKey, formula : @core.Formula) -> Unit {
       return
     }
   }
+  // 式と、式が使う名前の式（ほかの名前を通しても）を 1 回たどり、読む範囲、関数の性質、計算できないものを集める
   let precedents = []
-  let mut is_volatile = expr.is_volatile()
-  let mut excel_volatile = expr.is_excel_volatile()
-  let mut has_dynamic = expr.has_dynamic_refs()
-  let mut reads_rows = expr.reads_row_visibility()
-  self.collect_precedents(key.sheet, expr, precedents, [], e => {
-    is_volatile = is_volatile || e.is_volatile()
-    excel_volatile = excel_volatile || e.is_excel_volatile()
-    reads_rows = reads_rows || e.reads_row_visibility()
-    has_dynamic = has_dynamic || e.has_dynamic_refs()
-  })
-  let missing = self.missing(key.sheet, expr, [])
+  let value_precedents = []
+  let mut is_volatile = false
+  let mut excel_volatile = false
+  let mut has_dynamic = false
+  let mut reads_rows = false
+  let missing : Missing = { functions: [], names: [], }
+  let add = (to : Array[String], m : String) => {
+    if !to.contains(m) {
+      to.push(m)
+    }
+  }
+  self.walk_names(
+    key.sheet,
+    expr,
+    e => {
+      self.add_refs(key.sheet, e.references(), precedents)
+      self.add_refs(key.sheet, e.value_references(), value_precedents)
+      is_volatile = is_volatile || e.is_volatile()
+      excel_volatile = excel_volatile || e.is_excel_volatile()
+      reads_rows = reads_rows || e.reads_row_visibility()
+      has_dynamic = has_dynamic || e.has_dynamic_refs()
+    },
+    (name, called, found) => {
+      match found {
+        // ブックにあるが式を読めない名前は、計算しない式にし、保存された値を残す
+        Unreadable => add(missing.names, name)
+        // ブックに無い名前で呼ぶ関数は、実装していない関数。値として使う名前は Excel と同じく #NAME? になるので数えない
+        Absent if called => add(missing.functions, name)
+        Absent | Readable(_) => ()
+      }
+    },
+  )
   if missing.names.length() > 0 {
     self.skipped[key] = {
       reason: UnreadableName(missing.names),
@@ -413,10 +435,6 @@ fn Calc::register(self : Calc, key : CellKey, formula : @core.Formula) -> Unit {
     Spill(r) => span(Spill, r)
   }
   let dynamic = if has_dynamic { Unevaluated } else { NoDynamic }
-  let value_precedents = []
-  self.collect_precedents(key.sheet, expr, value_precedents, [], _ => (), refs=e => {
-    e.value_references()
-  })
   let fc = {
     expr,
     shape,
@@ -434,18 +452,60 @@ fn Calc::register(self : Calc, key : CellKey, formula : @core.Formula) -> Unit {
 }
 
 ///|
-/// 式の参照と、使う定義された名前の中の参照を集める。たどった名前の式を on_name に知らせる。
-/// refs は式から参照を読む関数（既定は書かれた参照の全部）。
-fn Calc::collect_precedents(
+/// 名前を引いた結果。
+priv enum NameLookup {
+  /// ブックにあり、式を読めた
+  Readable(@formula.Expr)
+  /// ブックにあるが、式を読めない
+  Unreadable
+  /// ブックに無い
+  Absent
+}
+
+///|
+/// expr と、expr から（ほかの名前を通しても）たどれる名前の式を、1 回ずつ visit_expr に渡す（expr が先、名前は深さ優先）。
+/// 式が使う名前（値として使う名前と、名前で呼ぶ関数。名前の管理に置いた LAMBDA）を引くたびに、名前、関数として
+/// 呼んだか、引いた結果を visit_name に渡す。読めた名前の式は、大文字小文字を区別せずに 1 回だけ中をたどる。
+/// 依存の範囲を集めるのも、計算できないものを集めるのも、この 1 つの道筋を通す。
+fn Calc::walk_names(
   self : Calc,
   sheet : String,
   expr : @formula.Expr,
-  out : Array[(String, @core.Range)],
-  seen : Array[String],
-  on_name : (@formula.Expr) -> Unit,
-  refs~ : (@formula.Expr) -> Array[@formula.RefUse] = e => e.references(),
+  visit_expr : (@formula.Expr) -> Unit,
+  visit_name : (String, Bool, NameLookup) -> Unit,
 ) -> Unit {
-  for r in refs(expr) {
+  let seen : Array[String] = []
+  fn go(e : @formula.Expr) -> Unit {
+    visit_expr(e)
+    let called = e.unimplemented_functions()
+    for name in [..called, ..e.defined_names()] {
+      let found : NameLookup = match self.name_text(sheet, name) {
+        Some(text) =>
+          match self.parse_name(text) {
+            Some(x) => Readable(x)
+            None => Unreadable
+          }
+        None => Absent
+      }
+      visit_name(name, called.contains(name), found)
+      if found is Readable(x) && !seen.contains(name.to_lower()) {
+        seen.push(name.to_lower())
+        go(x)
+      }
+    }
+  }
+  go(expr)
+}
+
+///|
+/// 式の参照 refs を、シート名をブックの綴りに直して out に足す。シート名の無い参照は sheet を指す。無いシートは除く。
+fn Calc::add_refs(
+  self : Calc,
+  sheet : String,
+  refs : Array[@formula.RefUse],
+  out : Array[(String, @core.Range)],
+) -> Unit {
+  for r in refs {
     let s = match r.sheet {
       None => Some(sheet)
       Some(name) => self.canonical(name)
@@ -454,60 +514,11 @@ fn Calc::collect_precedents(
       out.push((s, r.range))
     }
   }
-  // 名前で呼ぶ関数（名前の管理に置いた LAMBDA）も、定義された名前としてたどる
-  for name in [..expr.defined_names(), ..expr.unimplemented_functions()] {
-    let lower = name.to_lower()
-    if seen.contains(lower) {
-      continue
-    }
-    seen.push(lower)
-    if self.defined_name(sheet, name) is Some(e) {
-      on_name(e)
-      self.collect_precedents(sheet, e, out, seen, on_name, refs~)
-    }
-  }
-}
-
-///|
-/// 式が使う、実装していない関数と読めない名前。名前で呼ぶ関数がブックの定義された名前（名前の管理に置いた LAMBDA）で、
-/// その式を読めれば、実装していない関数でなく、名前の式の中の実装していない関数を数える。値として使う名前も、読めれば
-/// 中をたどる。ブックにあるが式を読めない名前は names に入る（計算しない式にし、保存された値を残す）。ブックに無い名前は数えない（Excel と同じく #NAME? になる）。
-fn Calc::missing(
-  self : Calc,
-  sheet : String,
-  expr : @formula.Expr,
-  seen : Array[String],
-) -> Missing {
-  let out : Missing = { functions: [], names: [], }
-  let add = (to : Array[String], m : String) => {
-    if !to.contains(m) {
-      to.push(m)
-    }
-  }
-  let called = expr.unimplemented_functions()
-  for name in [..called, ..expr.defined_names()] {
-    let lower = name.to_lower()
-    match self.name_text(sheet, name) {
-      Some(text) =>
-        match self.parse_name(text) {
-          Some(e) if !seen.contains(lower) => {
-            seen.push(lower)
-            let inner = self.missing(sheet, e, seen)
-            inner.functions.each(m => add(out.functions, m))
-            inner.names.each(m => add(out.names, m))
-          }
-          Some(_) => ()
-          None => add(out.names, name)
-        }
-      None => if called.contains(name) { add(out.functions, name) }
-    }
-  }
-  out
 }
 
 ///|
 /// 定義された名前を、大文字小文字を区別せずに引く。シートに限った名前を、ブック全体の名前より先に使う。
-/// 読めない名前の式は無いものとして扱い、#NAME? になる（その名前を使う式は Calc::missing が計算しない式にする）。
+/// 読めない名前の式は無いものとして扱い、#NAME? になる（その名前を使う式は計算しない式にする。Calc::walk_names）。
 fn Calc::defined_name(
   self : Calc,
   sheet : String,
@@ -1833,11 +1844,8 @@ fn spill_rows(
   match v {
     Arr(rows) if rows.length() > 0 && rows[0].length() > 0 => rows
     Arr(_) => [[Error(Calc)]]
-    // 範囲の和はセルの値にならない（eval_value と同じ #VALUE!）
-    Refs(_, _) => [[Error(Value)]]
     Scalar(x) => [[x]]
-    // 関数の値（呼ばない LAMBDA）はセルの値にならない
-    Lambda(_) => [[Error(Calc)]]
+    Lambda(_) | Refs(_, _) => [[Error(v.unvalued_error())]]
     Ref(s, rr) => {
       let (last_row, last_col) = match (env.sheet_extent)(s) {
         Some(e) =>
@@ -1911,8 +1919,7 @@ fn spread(
   let rows : Array[Array[@core.Value]] = match v {
     Arr(rows) => rows
     Scalar(x) => [[x]]
-    Refs(_, _) => [[Error(Value)]]
-    Lambda(_) => [[Error(Calc)]]
+    Lambda(_) | Refs(_, _) => [[Error(v.unvalued_error())]]
     Ref(s, rr) => {
       // 配る先の大きさの分だけ読む（`{=A:A}` で 1,048,576 行を読まない）
       let last_row = @cmp.minimum(

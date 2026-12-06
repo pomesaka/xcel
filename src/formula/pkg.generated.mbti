@@ -213,6 +213,7 @@ pub(all) enum Val {
   Arr(Array[Array[@core.Value]])
   Lambda(Closure)
 }
+pub fn Val::unvalued_error(Self) -> @core.ErrorValue
 
 // Type aliases
 

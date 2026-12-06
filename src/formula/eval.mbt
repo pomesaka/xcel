@@ -80,6 +80,17 @@ pub(all) enum Val {
 }
 
 ///|
+/// 値の形にならない Val（関数の値と範囲の和）を、セルの値か演算の項として使ったときのエラー。
+/// 関数の値（呼ばない LAMBDA）は #CALC!、範囲の和は #VALUE!。呼ぶ側は Lambda と Refs の腕でだけ呼ぶ。
+/// FIXME: 範囲の和を 1 つの値として使ったとき（セルの `=(A1,B1)`、`(A1,B1)+1`）の Excel の値を確かめていない
+pub fn Val::unvalued_error(self : Val) -> @core.ErrorValue {
+  match self {
+    Lambda(_) => Calc
+    _ => Value
+  }
+}
+
+///|
 /// 関数の値。params は引数、locals は作ったときに見えていた LET と LAMBDA の束縛。
 /// drow と dcol は、作ったときの式のずらし方（本体の相対参照を同じにずらす）。
 #derive(Eq, Debug)
@@ -357,10 +368,7 @@ fn scalar(v : Val, ctx : Ctx) -> @core.Value raise Fail {
   match v {
     Scalar(x) => x
     Arr(rows) => rows[0][0]
-    // 関数の値はセルの値にならない
-    Lambda(_) => raise Fail(Calc)
-    // FIXME: 範囲の和を 1 つの値として使ったとき（セルの `=(A1,B1)`、`(A1,B1)+1`）の Excel の値を確かめていない
-    Refs(_, _) => raise Fail(Value)
+    Lambda(_) | Refs(_, _) => raise Fail(v.unvalued_error())
     Ref(sheet, r) => {
       let here = ctx.env.cell
       if r.start == r.end {
@@ -479,8 +487,8 @@ fn lift1(
   match operand(v, ctx) {
     Arr(rows) => Arr(rows.map(fn(row) { row.map(fn(x) { apply1(x, f) }) }))
     Scalar(x) => Scalar(apply1(x, f))
-    Ref(_, _) | Refs(_, _) => Scalar(Error(Value))
-    Lambda(_) => Scalar(Error(Calc))
+    Ref(_, _) => Scalar(Error(Value))
+    Lambda(_) | Refs(_, _) as x => Scalar(Error(x.unvalued_error()))
   }
 }
 
@@ -523,8 +531,8 @@ fn to_rows(v : Val) -> Array[Array[@core.Value]] {
   match v {
     Arr(rows) => rows
     Scalar(x) => [[x]]
-    Ref(_, _) | Refs(_, _) => [[Error(Value)]]
-    Lambda(_) => [[Error(Calc)]]
+    Ref(_, _) => [[Error(Value)]]
+    Lambda(_) | Refs(_, _) => [[Error(v.unvalued_error())]]
   }
 }
 
