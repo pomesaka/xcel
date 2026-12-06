@@ -110,7 +110,7 @@ fn menu_items(t : MenuTarget, can_format~ : Bool = true) -> Array[MenuItem] {
         menu_item("clear", "内容のクリア", key="Delete"),
         menu_item("sort-asc", "昇順に並べる", sep=true),
         menu_item("sort-desc", "降順に並べる"),
-        menu_item("comment", "コメントを書く", sep=true),
+        menu_item("comment", "コメントを書く", sep=true, key="⌘⌥M"),
       ]
       if can_format {
         items.push(menu_item("format", "セルの書式…", sep=true))
