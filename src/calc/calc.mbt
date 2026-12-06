@@ -1786,6 +1786,7 @@ fn Pass::env(
     spill_range: (sheet, at) => self.spill_range(sheet, at),
     row_visibility: (sheet, row) => calc.row_visibility(sheet, row),
     cell_formula: (sheet, at) => calc.formula_expr(sheet, at),
+    sheet_names: () => calc.book.sheets().map(s => s.name()),
   }
 }
 

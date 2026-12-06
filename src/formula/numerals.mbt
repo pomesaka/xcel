@@ -37,13 +37,31 @@ let roman_chars : Array[Char] = ['M', 'D', 'C', 'L', 'X', 'V', 'I']
 let roman_values : Array[Int32] = [1000, 500, 100, 50, 10, 5, 1]
 
 ///|
+/// ROMAN の form ごとに、新しく使ってよい引き算の組（小さい文字を前に置く 2 文字）。form k は 0 から k までの組を使う。
+/// 文書は form ごとの規則を書いていないので、文書の 499 の例（CDXCIX、LDVLIV、XDIX、VDIV、ID）から組を決めた。
+let roman_pairs : Array[Array[String]] = [
+  ["CM", "CD", "XC", "XL", "IX", "IV"],
+  ["LM", "LD", "VC", "VL"],
+  ["XM", "XD", "IC", "IL"],
+  ["VM", "VD"],
+  ["IM", "ID"],
+]
+
+///|
+fn roman_value(c : Char) -> Int32 {
+  match roman_chars.search(c) {
+    Some(k) => roman_values[k]
+    None => 0
+  }
+}
+
+///|
 /// ROMAN(number, [form])。form は 0（古典）から 4（簡略）。TRUE は 0、FALSE は 4。
 /// 根拠: ROMAN の文書「number が負か 3999 より大きければ #VALUE!」と、499 の form ごとの例
 /// （https://support.microsoft.com/en-us/office/roman-function-d6b0b99e-de46-4704-a518-b45a0f8b56f5）。
-/// form ごとの引き算の組の選び方は文書に無いので、LibreOffice の ROMAN（ScInterpreter::ScRoman）と同じ手順にした。
-/// 4 や 9 の桁で、引く文字を form の回数まで、引いても値を超えない限り小さい文字へずらす。
-/// FIXME: 手順は覚えから写したもので、文書の 499 の例でだけ確かめた。form が 0 から 4 のほかなら #VALUE!、
-/// number の小数は切り捨てることは、実機で確かめていない
+/// 1 文字と、form で使える引き算の組（roman_pairs）を値の大きい順に並べ、残りの値を超えない最大のものから取っていく。
+/// FIXME: 499 のほかの数で Excel と同じになるかは確かめていない。form が 0 から 4 のほかなら #VALUE!、
+/// number の小数は切り捨てることも、実機で確かめていない
 fn fn_roman(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
   check_argc(args, 1, 2)
   let x = num_arg(args, 0, ctx).floor()
@@ -64,34 +82,27 @@ fn fn_roman(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
   if x < 0.0 || x > 3999.0 {
     raise Fail(Value)
   }
-  let max_index = roman_values.length() - 1
-  let mut val = x.to_int()
+  let tokens : Array[(String, Int32)] = roman_chars.map(c => {
+    (c.to_string(), roman_value(c))
+  })
+  for k in 0..<=mode {
+    for pair in roman_pairs[k] {
+      tokens.push(
+        (
+          pair,
+          roman_value(pair[1].unsafe_to_char()) -
+          roman_value(pair[0].unsafe_to_char()),
+        ),
+      )
+    }
+  }
+  tokens.sort_by((a, b) => b.1.compare(a.1))
+  let mut rest = x.to_int()
   let buf = StringBuilder()
-  for i = 0; i <= max_index / 2; i = i + 1 {
-    let mut index = 2 * i
-    let digit = val / roman_values[index]
-    if digit % 5 == 4 {
-      let index2 = if digit == 4 { index - 1 } else { index - 2 }
-      let mut steps = 0
-      while steps < mode && index < max_index {
-        steps += 1
-        if roman_values[index2] - roman_values[index + 1] <= val {
-          index += 1
-        } else {
-          steps = mode
-        }
-      }
-      buf.write_char(roman_chars[index])
-      buf.write_char(roman_chars[index2])
-      val = val + roman_values[index] - roman_values[index2]
-    } else {
-      if digit > 4 {
-        buf.write_char(roman_chars[index - 1])
-      }
-      for _ in 0..<(digit % 5) {
-        buf.write_char(roman_chars[index])
-      }
-      val = val % roman_values[index]
+  for t in tokens {
+    while rest >= t.1 {
+      buf.write_string(t.0)
+      rest -= t.1
     }
   }
   Scalar(Text(buf.to_string()))
