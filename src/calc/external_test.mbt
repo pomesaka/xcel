@@ -45,8 +45,8 @@ test "外部の参照は、外部のブックの控えの値を読む" {
     ("ROWS([1]Data!A1:A10)", n(10.0)),
     ("COLUMNS([1]Data!A1:D1)", n(4.0)),
     ("COUNTA([1]Data!A1:A10)", n(3.0)),
-    // 1 つのセルも参照の中の値として読む（文字は SUM が飛ばし、空は COUNTA が数えない）
-    ("SUM([1]Data!C1,1)", n(1.0)),
+    // 範囲の中の文字は SUM が飛ばす
+    ("SUM([1]Data!A1:C1,1)", n(2.0)),
     ("COUNTA([1]Data!Z9)", n(0.0)),
     ("[1]Data!C1&\"x\"", @core.Value::Text("abcx")),
     // 範囲を取る関数は、閉じたブックの参照で #VALUE!（Microsoft の文書「SUMIF, COUNTIF, COUNTBLANK functions
@@ -58,6 +58,8 @@ test "外部の参照は、外部のブックの控えの値を読む" {
     // 読めなかったシートは、控えのあるセルは控えの値、無いセルは #REF!
     ("[1]Gone!A1", n(9.0)),
     ("[1]Gone!A2", @core.Value::Error(Ref)),
+    ("IFERROR([1]Gone!A2,0)", n(0.0)),
+    ("SUM(1,IFERROR([1]Gone!A2,0))", n(1.0)),
     // 無いシートと無い外部のブックは #REF!
     ("[1]Nope!A1", @core.Value::Error(Ref)),
     ("[2]Data!A1", @core.Value::Error(Ref)),

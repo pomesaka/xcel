@@ -838,8 +838,10 @@ fn power(x : Double, y : Double) -> Double raise Fail {
 }
 
 ///|
-/// 外部の参照の値。控えの値を読み、セルも範囲も配列にする（外部のブックのセルは Ref にできないので、集計の関数が
-/// 参照の中の値として読む配列で渡す。Scalar にすると SUM が控えの文字を直に書いた引数として #VALUE! にする）。
+/// 外部の参照の値。控えの値を読み、1 つのセルは値に、範囲は配列にする（外部のブックのセルは Ref にできない）。
+/// FIXME: 1 つのセルを値で返すので、SUM([1]Data!A1) は控えの文字を直に書いた引数として #VALUE! にする（自分のブックの
+/// SUM(A1) は文字を飛ばす）。1×1 の配列で返すと IFERROR などスカラーを取る関数が変わる。外部の参照を参照として持つ
+/// Val が要る
 /// 名前は、外部のブックの名前の式がそのブックのセルか範囲なら、それを読む。無い名前は #NAME?、ほかの名前の式
 /// （数、関数）は評価せず #REF!。列全体と行全体の範囲は、控えのセルのある所までに切る。
 /// FIXME: 切るので、`ROWS([1]Data!A:A)` は 1,048,576 でなく控えのある行の数になる
@@ -876,8 +878,9 @@ fn external_value(
     clip_rows=area is Cols(_, _),
     clip_cols=area is Rows(_, _),
   )
-  match values {
-    Some(rows) => Arr(rows)
-    None => Scalar(Error(Ref))
+  match (target, values) {
+    (BookCell(_, _), Some([[v]])) => Scalar(v)
+    (_, Some(rows)) => Arr(rows)
+    (_, None) => Scalar(Error(Ref))
   }
 }
