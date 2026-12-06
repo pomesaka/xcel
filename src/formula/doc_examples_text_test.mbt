@@ -328,8 +328,8 @@ test "文書の例: 文字" {
     // TEXT: https://support.microsoft.com/en-us/excel/functions/text-function
     // 文書の「like …」で見せた値
     doc("TEXT", "=TEXT(0.285,\"0.0%\")", Exact(t("28.5%"))),
-    // FIXME: 文書の分数の 2 つ（TEXT(4.34,"# ?/?") が "4 1/3"、TRIM(TEXT(0.34,"# ?/?")) が "1/3"）は、
-    // core の表示の形式が分数の書式を読まない（NumFmt::parse が Unsupported）ので #VALUE! になる。表に入れていない
+    doc("TEXT", "=TEXT(4.34 ,\"# ?/?\")", Exact(t("4 1/3"))),
+    doc("TEXT", "=TRIM(TEXT(0.34,\"# ?/?\"))", Exact(t("1/3"))),
     doc("TEXT", "=TEXT(12200000,\"0.00E+00\")", Exact(t("1.22E+07"))),
     doc(
       "TEXT",

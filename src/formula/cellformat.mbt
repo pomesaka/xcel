@@ -1,6 +1,5 @@
 ///|
 /// 読んだ表示の形式を、CELL("format") が返す分類のコードにする。形式の解釈は core の NumFmt に任せる。
-/// 分数の書式は NumFmt が読めない（Unsupported）ので、呼ぶ側（fn_cell）で G にする。
 /// 根拠: CELL の文書の表（General は G、0 は F0、#,##0.00 は ,2、$#,##0_);($#,##0) は C0、
 /// [Red] 付きは C0-、0% は P0、0.00E+00 は S2、分数は G、m/d/yy は D4、d-mmm-yy は D1、d-mmm は D2、
 /// mmm-yy は D3、mm/dd は D5、h:mm:ss AM/PM は D6、h:mm AM/PM は D7、h:mm:ss は D8、h:mm は D9。
@@ -13,7 +12,7 @@ pub fn cell_format_code(fmt : @core.NumFmt) -> String {
   let s = fmt.summary()
   let red = if s.negative_red { "-" } else { "" }
   match s.kind {
-    GeneralKind => "G"
+    GeneralKind | FractionKind => "G"
     TextKind => "@"
     DateKind => date_code(s) + red
     NumberKind => {
