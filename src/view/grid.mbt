@@ -49,6 +49,7 @@ pub fn general_align(v : @core.Value) -> Align {
 /// - hidden_rows: [行, ...]。hidden_cols: [[min, max], ...]
 /// - freeze: [行の数, 列の数]
 /// - merges: [[r0, c0, r1, c1], ...]（両端を含む）
+/// - filter: オートフィルター（filter_to_json の形。kept の列の xml は入れない）か null。画面が見出しの ▼ と条件を出す
 /// - chunk: [CHUNK_ROWS, CHUNK_COLS]
 pub fn sheet_layout(sheet : @core.Sheet) -> Json {
   let mut last_row = -1
@@ -124,6 +125,10 @@ pub fn sheet_layout(sheet : @core.Sheet) -> Json {
       Json::number(frozen_cols.to_double()),
     ],
     "merges": Json::array(merges),
+    "filter": match sheet.auto_filter() {
+      Some(f) => filter_to_json(f)
+      None => Json::null()
+    },
     "chunk": [
       Json::number(CHUNK_ROWS.to_double()),
       Json::number(CHUNK_COLS.to_double()),

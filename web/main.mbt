@@ -42,6 +42,8 @@ priv struct SheetView {
   chunks : Map[Int32, Bool]
   /// change で塊を捨てるたびに増やす。古い要求の返事を捨てるのに使う。
   mut generation : Int32
+  /// オートフィルター（/api/sheet の filter）。見出しのセルに ▼ を描く
+  filter : SheetFilter?
 }
 
 ///|
@@ -110,6 +112,8 @@ priv struct App {
   /// コピーか切り取りをした範囲。点線で囲み、切り取りを 1 回だけ貼るのに使う
   mut clip : Clip?
   mut clip_seq : Int32
+  /// 開いている ▼ のメニュー
+  mut filter_menu : FilterMenu?
   /// 打つ先のセルの入力規則（/api/cell の validation）。選び直してから届くまでと、規則の無いセルは None
   mut rule : CellRule?
   /// 編集の間に規則が変わり、rule が古いかもしれない。確定のときに確かめる。load_input で下ろす
@@ -307,6 +311,7 @@ fn SheetView::from_json(j : Json) -> SheetView {
     cells: Map([]),
     chunks: Map([]),
     generation: 0,
+    filter: field(j, "filter").bind(sheet_filter_of_json),
   }
 }
 
@@ -862,6 +867,7 @@ fn draw(app : App, sv : SheetView) -> Unit {
   draw_selection(app, sv, vw, vh)
   draw_clip_mark(app, sv, vw, vh)
   draw_fill_mark(app, sv, vw, vh)
+  draw_filter_buttons(app, sv, vw, vh)
   // 三角は選択の枠の上に描く（1 セルを選んでいると、枠が角の三角を覆うため）
   draw_comment_corners(app, sv, vw, vh)
   report("draw", now() - t0)
@@ -1159,6 +1165,7 @@ fn main {
     can_format: false,
     path: "",
     clip: None,
+    filter_menu: None,
     clip_seq: 0,
     rule: None,
     rule_stale: false,
@@ -1316,6 +1323,7 @@ fn main {
       fn(kind, arg) { format_action(app, kind, arg) },
     )
     setup_find(fn(kind, arg) { on_find_event(app, kind, arg) })
+    setup_filter_menu(fn(kind, arg) { on_filter_event(app, kind, arg) })
     load_comments(app)
     // URL の指定、ブックで選ばれていたシート（activeTab）、先頭の順に開く
     let start = match app.names.search(hash_param("s")) {
