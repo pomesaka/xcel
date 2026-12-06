@@ -266,3 +266,45 @@ test "FREQUENCY: bins の区間ごとの数と、最大の bins より大きい�
   )
   assert_eq(freq("FREQUENCY(A1:A9,D1)"), Arr([[n(9.0)]]))
 }
+
+///|
+/// (array, k) の関数は、k のエラーを array の中のエラーより先に返し、k の範囲の検査は array のエラーの後にする。
+/// 根拠: Excel が保存した値（formulas のコーパス）。値は自分で組んだ。
+test "PERCENTILE、QUARTILE、LARGE、SMALL: k と array のエラーの先後" {
+  let env = env_of([
+    ("A1", n(1.0)),
+    ("A2", err(Value)),
+    ("A3", n(3.0)),
+    ("B1", err(NA)),
+    ("B2", n(-5.0)),
+    ("B3", n(9.0)),
+  ])
+  check_table(
+    [
+      // k がエラーなら、array のエラーより先にそれを返す
+      ("PERCENTILE(A1:A3,B1)", err(NA)),
+      ("PERCENTILE.INC(A1:A3,B1)", err(NA)),
+      ("PERCENTILE.EXC(A1:A3,B1)", err(NA)),
+      ("QUARTILE(A1:A3,B1)", err(NA)),
+      ("QUARTILE.INC(A1:A3,B1)", err(NA)),
+      ("QUARTILE.EXC(A1:A3,B1)", err(NA)),
+      ("LARGE(A1:A3,B1)", err(NA)),
+      ("SMALL(A1:A3,B1)", err(NA)),
+      // k が範囲の外の数なら、#NUM! より先に array のエラーを返す
+      ("PERCENTILE(A1:A3,B2)", err(Value)),
+      ("PERCENTILE.EXC(A1:A3,B2)", err(Value)),
+      ("QUARTILE(A1:A3,B2)", err(Value)),
+      ("QUARTILE.EXC(A1:A3,B2)", err(Value)),
+      ("LARGE(A1:A3,B3)", err(Value)),
+      ("SMALL(A1:A3,B2)", err(Value)),
+      // array にエラーが無ければ、k の範囲の検査で #NUM!
+      ("PERCENTILE(A1,B2)", err(Num)),
+      ("QUARTILE(A3,B2)", err(Num)),
+      ("LARGE(A1,B3)", err(Num)),
+      // エラーが無ければ値
+      ("QUARTILE(B2:B3,2)", n(2.0)),
+      ("SMALL(B2:B3,1)", n(-5.0)),
+    ],
+    env,
+  )
+}

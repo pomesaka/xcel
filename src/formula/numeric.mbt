@@ -34,13 +34,11 @@ fn fn_large_small(
   args : Array[Expr],
   ctx : Ctx,
 ) -> Val raise Fail {
-  check_argc(args, 2, 2)
-  let xs = numbers_of(args[0:1].to_owned(), ctx)
-  let k = num_arg(args, 1, ctx).ceil()
+  let (k, xs) = k_then_sorted(args, ctx)
+  let k = k.ceil()
   if k < 1.0 || k > xs.length().to_double() {
     raise Fail(Num)
   }
-  xs.sort()
   let k = k.to_int()
   num(if is_large { xs[xs.length() - k] } else { xs[k - 1] })
 }

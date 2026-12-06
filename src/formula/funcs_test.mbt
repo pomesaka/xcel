@@ -598,3 +598,24 @@ test "真偽値を数にしない関数は、数の引数の真偽値を #VALUE!
     env,
   )
 }
+
+///|
+/// 週末の引数がエラー値なら、そのエラーでなく NETWORKDAYS.INTL は #VALUE!、WORKDAY.INTL は #NUM!。
+/// 根拠: Excel が保存した値（formulas のコーパス）。値は自分で組んだ。
+test "NETWORKDAYS.INTL、WORKDAY.INTL: 週末のエラー" {
+  let env = env_of([("A1", err(NA)), ("A2", err(Div0)), ("A3", err(Ref))])
+  check_table(
+    [
+      ("NETWORKDAYS.INTL(45658,45688,A1)", err(Value)),
+      ("NETWORKDAYS.INTL(45658,45688,A2)", err(Value)),
+      ("NETWORKDAYS.INTL(45658,45688,A3,46000)", err(Value)),
+      ("WORKDAY.INTL(45658,10,A1)", err(Num)),
+      ("WORKDAY.INTL(45658,10,A2)", err(Num)),
+      ("WORKDAY.INTL(45658,10,A3,46000)", err(Num)),
+      // エラーでない週末はこれまでどおり
+      ("NETWORKDAYS.INTL(45658,45664,11)", n(6.0)),
+      ("WORKDAY.INTL(45658,1,\"0000011\")", n(45659.0)),
+    ],
+    env,
+  )
+}

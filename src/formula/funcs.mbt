@@ -653,7 +653,7 @@ fn dispatch(name : String, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
     }
     "NETWORKDAYS.INTL" => {
       check_argc(args, 2, 4)
-      networkdays(args, ctx, weekend_arg(args, 2, ctx), 3)
+      networkdays(args, ctx, weekend_arg(args, 2, ctx, on_error=Value), 3)
     }
     "WORKDAY" => {
       check_argc(args, 2, 3)
@@ -661,7 +661,7 @@ fn dispatch(name : String, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
     }
     "WORKDAY.INTL" => {
       check_argc(args, 2, 4)
-      workday(args, ctx, weekend_arg(args, 2, ctx), 3)
+      workday(args, ctx, weekend_arg(args, 2, ctx, on_error=Num), 3)
     }
     "DATEVALUE" => {
       check_argc(args, 1, 1)
@@ -1138,15 +1138,22 @@ fn weekend_mask(days : Array[Int32]?) -> Array[Bool] {
 /// - 省くと土曜と日曜
 /// - 1〜7 は続く 2 日（1 は土日、2 は日月、…、7 は金土）、11〜17 は 1 日（11 は日、12 は月、…、17 は土）。ほかの数は #NUM!
 /// - 月曜から日曜の順の 7 文字の "0" と "1"（1 が休み）。長さか文字が違うか、"1111111" なら #VALUE!
+/// - エラー値なら、そのエラーでなく on_error（NETWORKDAYS.INTL は #VALUE!、WORKDAY.INTL は #NUM!）。
+///   根拠: Excel が保存した値（formulas のコーパス。週末が #N/A や #DIV/0! のセルの 2 つの関数）
 fn weekend_arg(
   args : Array[Expr],
   i : Int32,
   ctx : Ctx,
+  on_error~ : @core.ErrorValue,
 ) -> Array[Bool] raise Fail {
   if absent(args, i) {
     return weekend_mask(None)
   }
-  match value_arg(args, i, ctx) {
+  let v = value_arg(args, i, ctx) catch {
+    Fail(_) => raise Fail(on_error)
+    e => raise e
+  }
+  match v {
     Text(s) => {
       let cs = s.to_array()
       guard cs.length() == 7 &&
