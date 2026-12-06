@@ -272,6 +272,7 @@ fn Calc::reregister_moved(
     self.unindex(k)
     self.formulas.remove(k)
     self.skipped.remove(k)
+    self.graph_cycles.touch(k)
   }
   self.arrays.retain(a => !keys.contains(a.owner))
   for k in keys {
@@ -280,7 +281,6 @@ fn Calc::reregister_moved(
       self.register(k, f)
     }
   }
-  self.graph_version += 1
 }
 
 ///|
