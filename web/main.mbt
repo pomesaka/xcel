@@ -152,6 +152,8 @@ priv struct App {
   mut select_all_asking : Bool
   /// コメントのパネル。
   comments : CommentPanel
+  /// 格子の右の置き場に開いているパネル（side.mbt）
+  mut side : Side
   /// シートを開いた後に選ぶ範囲。別のシートのコメント、リンク、知らせから移るときに使う。
   mut select_after_open : AfterOpen?
   /// 打つ先のセルの書式（/api/cell の format）。選び直してから届くまでは None。
@@ -1379,6 +1381,7 @@ fn main {
     suggest: None,
     suggest_hidden: false,
     comments: CommentPanel::new(),
+    side: Closed,
     select_after_open: None,
     format_now: None,
     resizing: None,

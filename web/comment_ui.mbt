@@ -22,13 +22,18 @@ fn comment_around(app : App) -> Around? {
 /// パネルと帯のコメントの入口を描き直す。focus は描いた後に focus を移す先（render_comment_panel の説明）、
 /// clear は描いた後に空にする書く欄（"new-text" か "reply-text"、無ければ空）。
 fn render_comments(app : App, focus : String, clear~ : String = "") -> Unit {
-  guard comment_around(app) is Some(around) else { return }
-  // エージェントの変更のパネルと同じ置き場なので、コメントを開いたら閉じる
-  if app.comments.open && app.agent.open {
-    app.agent.open = false
-    render_agent(app)
+  guard comment_around(app) is Some(around) else {
+    // シートを開く前は描けない。閉じることになったなら隠すだけはする
+    if app.side != Comments {
+      hide_comment_panel()
+    }
+    return
   }
-  render_comment_panel(app.comments.model(around).stringify(), focus, clear)
+  render_comment_panel(
+    app.comments.model(around, open=app.side is Comments).stringify(),
+    focus,
+    clear,
+  )
 }
 
 ///|
@@ -168,7 +173,7 @@ fn open_comment(app : App, id : String) -> Unit {
   let p = app.comments
   guard p.book.items.search_by(c => c.id == id) is Some(i) else { return }
   let c = p.book.items[i]
-  p.open = true
+  set_side(app, Comments)
   p.view = Thread(id)
   p.send_error = None
   let (r0, c0, r1, c1) = (
@@ -202,12 +207,13 @@ fn comment_action(app : App, kind : String, arg : String) -> Unit {
   let p = app.comments
   match action {
     Toggle => {
-      p.open = !p.open
-      render_comments(app, if p.open { "close" } else { "toggle" })
+      let open = !(app.side is Comments)
+      set_side(app, if open { Comments } else { Closed })
+      render_comments(app, if open { "close" } else { "toggle" })
       schedule(app)
     }
     Close => {
-      p.open = false
+      set_side(app, Closed)
       render_comments(app, "toggle")
       schedule(app)
     }
@@ -236,7 +242,7 @@ fn comment_action(app : App, kind : String, arg : String) -> Unit {
       if app.editing || app.sheet is None {
         return
       }
-      p.open = true
+      set_side(app, Comments)
       p.view = New
       p.send_error = None
       render_comments(app, "new-text")
@@ -342,7 +348,7 @@ fn comment_action(app : App, kind : String, arg : String) -> Unit {
         [] => ()
         [c] => open_comment(app, c.id)
         _ => {
-          p.open = true
+          set_side(app, Comments)
           p.view = List
           p.this_sheet = true
           p.show_resolved = false
@@ -393,7 +399,7 @@ fn draw_comment_marks(
   vh : Double,
 ) -> Unit {
   match app.comments.thread() {
-    Some(c) if c.sheet == sv.name => {
+    Some(c) if app.side is Comments && c.sheet == sv.name => {
       let pos = scroll_pos()
       let x0 = col_x(sv, c.range.start.col, pos[0])
       let y0 = row_y(sv, c.range.start.row, pos[1])

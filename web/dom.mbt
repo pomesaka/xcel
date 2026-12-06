@@ -753,3 +753,11 @@ extern "js" fn set_save_button(
 /// 右のパネルが下から出るシートになる幅か（index.mbt の @media (max-width: 639px) と同じ）。
 extern "js" fn narrow_screen() -> Bool =
   #|() => matchMedia("(max-width: 639px)").matches
+
+///|
+/// コメントのパネルを隠す。シートを開く前で中身を描けないとき（render_comments）だけに使う。
+extern "js" fn hide_comment_panel() -> Unit =
+  #|() => {
+  #|  document.body.classList.remove("comments-open");
+  #|  document.getElementById("comments").hidden = true;
+  #|}

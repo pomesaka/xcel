@@ -25,13 +25,12 @@ priv enum AgentLoad {
 
 ///|
 priv struct AgentPanel {
-  mut open : Bool
   mut load : AgentLoad
 }
 
 ///|
 fn AgentPanel::new() -> AgentPanel {
-  { open: false, load: Loading, }
+  { load: Loading, }
 }
 
 ///|
@@ -105,14 +104,14 @@ fn removed_at(range : String) -> @core.Range? {
 
 ///|
 /// パネルを描く JSON。`{"open", "state": "loading" | "ok" | "failed", "error", "rows": [{"place", "what"}]}`。
-fn AgentPanel::model(self : AgentPanel) -> Json {
+fn AgentPanel::model(self : AgentPanel, open~ : Bool) -> Json {
   let (state, error, rows) = match self.load {
     Loading => ("loading", "", [])
     Failed(m) => ("failed", m, [])
     Ready(rows) => ("ok", "", rows)
   }
   {
-    "open": Json::boolean(self.open),
+    "open": Json::boolean(open),
     "state": Json::string(state),
     "error": Json::string(error),
     "rows": Json::array(
@@ -129,7 +128,7 @@ fn AgentPanel::model(self : AgentPanel) -> Json {
 
 ///|
 fn render_agent(app : App, focus~ : Bool = false) -> Unit {
-  render_agent_panel(app.agent.model().stringify(), focus)
+  render_agent_panel(app.agent.model(open=app.side is Agent).stringify(), focus)
   // パネルの開け閉めで格子の幅が変わる
   schedule(app)
 }
@@ -153,14 +152,8 @@ fn load_agent_changes(app : App) -> Unit {
 
 ///|
 /// パネルを開く（帯の知らせの「一覧を開く」）。コメントのパネルは閉じる（同じ置き場）。
-/// FIXME: 「両方は開かない」を comments.open と agent.open の 2 つの Bool で守っている。App に Side { Closed | Comments | Agent } を
-/// 1 つ持たせて型で止める。今は、シートを開く前（comment_around が None）だとコメントのパネルが描き直されずに残る
 fn open_agent_changes(app : App) -> Unit {
-  if app.comments.open {
-    app.comments.open = false
-    render_comments(app, "")
-  }
-  app.agent.open = true
+  set_side(app, Agent)
   app.agent.load = Loading
   render_agent(app, focus=true)
   load_agent_changes(app)
@@ -169,7 +162,7 @@ fn open_agent_changes(app : App) -> Unit {
 ///|
 /// CLI の変更の event を受けた。パネルを開いていれば読み直す。
 fn agent_changes_event(app : App) -> Unit {
-  if app.agent.open {
+  if app.side is Agent {
     load_agent_changes(app)
   }
 }
@@ -183,8 +176,7 @@ fn agent_action(app : App, kind : String, arg : Int32) -> Unit {
       if p.load is Ready(rows) && rows.get(arg) is Some(r) {
         // 狭い幅ではパネルが下から出るシートで格子を覆い、移った先が隠れるので閉じる
         if narrow_screen() {
-          p.open = false
-          render_agent(app)
+          set_side(app, Closed)
         }
         focus_editor()
         go_to_flash(app, r.sheet, r.at)
@@ -206,8 +198,7 @@ fn agent_action(app : App, kind : String, arg : Int32) -> Unit {
         render_agent(app, focus=true)
       })
     "close" => {
-      p.open = false
-      render_agent(app)
+      set_side(app, Closed)
       focus_editor()
     }
     _ => ()
