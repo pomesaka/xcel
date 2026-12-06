@@ -241,6 +241,7 @@ fn apply_rows(
       for p in d.pending {
         track_human(edits.pending, p.0, p.1)
       }
+      drop_undone(state, edits.pending)
     }
     (None, Some(cells)) =>
       edits.removed.push({ version, sheet: name, edit: req.edit, cells, })

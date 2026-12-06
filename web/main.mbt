@@ -1450,6 +1450,10 @@ fn main {
           return
         }
         note_version(app, j)
+        // ほかの書き手が表の列の名前を変えたら、打っている式の綴りも直す
+        if name == "change" {
+          follow_renamed(app, j)
+        }
         flash_event(app, name, j)
         drop_clip_on_event(app, name)
         // 数の文を今の中身で数え直す（版が変わったので取り直す）

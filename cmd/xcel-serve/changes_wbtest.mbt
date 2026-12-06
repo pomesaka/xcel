@@ -529,3 +529,65 @@ test "set で表の列の名前の変更を断ると、skipped の message は�
   assert_true(m.has_prefix("表 Sales: "), msg=m)
   assert_false(m.contains("\n"), msg=m)
 }
+
+///|
+test "set で表の見出しを書いて列の名前が変わると、返事に renamed を付ける。名前の変わらない書き込みには付けない" {
+  // (書く番地, 書く値, 期待の renamed)
+  let cases : Array[(String, String, Json)] = [
+    (
+      "B1",
+      "c",
+      [
+        {
+          "sheet": "Zeta",
+          "table": "Sales",
+          "range": "A1:B3",
+          "from": "b",
+          "to": "c",
+        },
+      ],
+    ),
+    ("B2", "c", Json::null()),
+  ]
+  for c in cases {
+    let s = table_state()
+    let body = "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"\{c.0}\",\"value\":\"\{c.1}\"}]}"
+    let (status, reply, _) = send(s, Edits::new(), body)
+    assert_eq(status, 200, msg=body)
+    assert_eq(get(reply, "renamed"), c.2, msg=body)
+  }
+}
+
+///|
+test "人の削除か移動を元に戻した後に、エージェントが同じ式を壊しても、人の変更に出ない" {
+  // (人の操作, 元に戻す口)
+  let cases : Array[String] = ["delete", "move"]
+  for c in cases {
+    let s = lines_state([("B2", "A3")])
+    let e = Edits::new()
+    if c == "delete" {
+      let (_, r, _) = send_human_lines(s, e, "/api/rows/delete", {
+        "sheet": "Zeta",
+        "at": 2,
+      })
+      assert_eq(undo_lines(s, e, r, "rows"), 200)
+    } else {
+      let cs = @comment.Comments::new()
+      let (_, r, _) = handle_move(
+        s, e, cs, "{\"sheet\":\"Zeta\",\"from\":\"A3\",\"to\":\"E3\",\"client\":\"web\"}",
+      )
+      assert_eq(handle_move(s, e, cs, undo_of(r).stringify()).0, 200)
+    }
+    assert_eq(
+      send_human_lines(
+        s,
+        e,
+        "/api/rows/delete",
+        { "sheet": "Zeta", "at": 2 },
+        client="",
+      ).0,
+      200,
+    )
+    assert_eq(get(changes_json(s, e, false), "changes"), [], msg=c)
+  }
+}

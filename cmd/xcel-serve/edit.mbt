@@ -258,6 +258,8 @@ fn apply_set(
   let name = sheet.name()
   let written : Array[Json] = []
   let skipped : Array[Json] = []
+  // 表の見出しを書いて変わった列の名前。返事と event: change の renamed
+  let renamed : Array[Json] = []
   let touched : @hashset.HashSet[@core.CellRef] = @hashset.HashSet([])
   for w in req.cells {
     let current = sheet.get(w.at)
@@ -406,7 +408,8 @@ fn apply_set(
     // xlsx のメモは値と一緒に消さない（Excel は内容のクリアでもメモを残す）
     let cell = cell.with_note(sheet.get(w.at).bind(c => c.note))
     // 人が表の見出しを書くと、列の名前が変わり、名指す式の綴りがブック中で変わる。変わった式を記録するため、前の綴りを控える
-    let renaming = if req.client != "" && in_table_header(sheet, w.at) {
+    let header = header_column(sheet, w.at)
+    let renaming = if req.client != "" && header is Some(_) {
       Some(formula_texts(state.book))
     } else {
       None
@@ -437,6 +440,17 @@ fn apply_set(
         }
         if renaming is Some(texts) {
           track_renamed(state.book, edits.pending, texts)
+        }
+        match (header, header_column(sheet, w.at)) {
+          (Some(h), Some(now)) if h.name != now.name =>
+            renamed.push({
+              "sheet": Json::string(name),
+              "table": Json::string(h.table),
+              "range": Json::string(h.range.to_a1()),
+              "from": Json::string(h.name),
+              "to": Json::string(now.name),
+            })
+          _ => ()
         }
         written.push(
           @view.Written::{
@@ -508,6 +522,9 @@ fn apply_set(
     "skipped": Json::array(skipped),
     "cells": Json::array(cells),
     "circular": state.circular_json(),
+  }
+  if !renamed.is_empty() && data is Object(o) {
+    o["renamed"] = Json::array(renamed)
   }
   Ok((data, !written.is_empty()))
 }
@@ -935,17 +952,29 @@ fn change_event(name : String, reply : Json, client : String) -> String {
 }
 
 ///|
-/// at が sheet の表の見出しの行のセルか。
-fn in_table_header(sheet : @core.Sheet, at : @core.CellRef) -> Bool {
-  sheet
-  .tables()
-  .iter()
-  .any(t => {
-    t.header_rows > 0 &&
-    at.row == t.range.start.row &&
-    at.col >= t.range.start.col &&
-    at.col <= t.range.end.col
-  })
+/// 表の見出しのセルが名乗る列。
+priv struct HeaderColumn {
+  table : String
+  /// 表の範囲
+  range : @core.Range
+  /// 列の名前
+  name : String
+}
+
+///|
+/// at が sheet の表の見出しの行のセルなら、その列。
+fn header_column(sheet : @core.Sheet, at : @core.CellRef) -> HeaderColumn? {
+  for t in sheet.tables() {
+    if t.header_rows > 0 &&
+      at.row == t.range.start.row &&
+      at.col >= t.range.start.col &&
+      at.col <= t.range.end.col {
+      return t.columns
+        .get(at.col - t.range.start.col)
+        .map(c => { table: t.name, range: t.range, name: c.name, })
+    }
+  }
+  None
 }
 
 ///|
@@ -996,5 +1025,28 @@ fn set_refusal(e : @calc.CalcError) -> String {
       .map(l => l.trim().to_owned())
       .collect()
       .join("")
+  }
+}
+
+///|
+/// 人の変更の記録のうち、今の中身が before に戻ったものを捨てる。人の削除か移動を元に戻した後に呼ぶ。
+/// WHY 捨てる: 残すと一覧には出ないが、後でエージェントがそのセルを変えたとき（式を #REF! にする削除など）に、
+/// 人の変更として出てしまう
+fn drop_undone(
+  state : State,
+  pending : Map[@calc.CellKey, @view.Entry],
+) -> Unit {
+  let back = pending
+    .iter()
+    .filter(p => {
+      match state.book.sheet(p.0.sheet) {
+        Some(s) => human_entry(state, s, p.0.at) == p.1
+        None => false
+      }
+    })
+    .map(p => p.0)
+    .collect()
+  for k in back {
+    pending.remove(k)
   }
 }

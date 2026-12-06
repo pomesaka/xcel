@@ -31,6 +31,8 @@ rsync -a --delete --exclude _build --exclude .jj --exclude .git ./ <スクラッ
 cd <スクラッチ>/snap && moon build --target js --release && moon build --target native --release
 ```
 
+確かめる版が作業コピーの @ でなく親（@-）で、@ が main とのマージのときは、rsync でなく `git --git-dir=<リポジトリ>/.git archive <commit> | tar -x -C <スクラッチ>/snap` で、その版の木だけを写す（rsync は main を混ぜた木を写す）。
+
 写した先では `mise.toml` が信頼されておらず、`mise exec -- moon` は `Config files ... are not trusted` で止まる。リポジトリの中で `mise exec -- which moon` を打ってバイナリのパスを控え、写した先ではそのフォルダを `PATH` の先頭に足して `moon build` を打つ。
 
 ## 状態の確認
@@ -125,6 +127,7 @@ curl -s -o /dev/null -w '%{http_code}\n' -H "x-xcel-token: $(cat ~/.cache/xcel/t
 - 3D 参照: `python3 -I .claude/skills/verify/make_3d_book.py <スクラッチ>/work` で `3d.xlsx`（Jan、Feb、Mar、Apr。A1 に 1..4、B1 に 10..40、名前 `Tot` が `Feb:Apr!$A$1`、Jan!C1 が `=SUM(Tot)`）を作って開く。`XCEL_PORT=<port> xcel set 3d.xlsx --sheet Jan D1 '=SUM(Feb:Apr!A1)'` の返事の `written[].after.formula` と `cells[].text`（9）を見て、`xcel set 3d.xlsx --sheet Mar A1 30`、`xcel delete-sheet 3d.xlsx Mar`、`xcel rename-sheet 3d.xlsx Apr 'Last S'`、`xcel delete-sheet 3d.xlsx Feb` の後に `GET /api/cell?name=Jan&at=D1` の `input` と `GET /api/cells?name=Jan&r=0&c=0` の値を見る。`xcel save` の後に `unzip -p 3d.xlsx xl/workbook.xml | rg -o '<definedNames>.*</definedNames>'` と `xl/worksheets/sheet1.xml` の `<f>` で綴りを見る
   - シート名をセルの番地に見える名前（`S2`、`S4`）にしない。`S2:S4!A1` は `S2`（今のシートのセル）から `'S4'!A1` への範囲と読まれ、3D 参照にならない。番地に見える名前の 3D 参照は `'S2:S4'!A1` と引用して書く
 - 人の変更: 画面でセルを直すと `xcel changes <ブック>` に `before` と `after` が出る。`xcel set` で書いたセルは出ない。画面で書いて元に戻したセルも出ない
+- 人の削除の記録: `x-xcel-client` を付けた `/api/rows/delete`、`/api/cols/delete`、`/api/cells/delete` の後に、`xcel changes` の `removed`（`range`、`shift`、`cells`、`more`）と、`#REF!` か端が縮んだ式の `changes` を見る。セルの削除の `undo` は `/api/cells/insert`（400 になる）でなく、`shift` が up なら `/api/rows/insert`、left なら `/api/cols/insert` へ送る。人の移動を記録させるには、`/api/move` の本文に `"client":"web"` を書く（ヘッダーだけでは記録されない）。人の削除を元に戻した後に、ヘッダー無しの同じ削除を送り、`changes` が空かを見る
 - 切れた SSE: SSE を 2 本つなぎ、1 本の curl を kill してから POST を送っても、返事が返り、残りの 1 本に change が届く（以前は返事が無く接続が切られていた）
 - 画面: `playwright-cli -s=xcel open <URL>` で開き、`resize 1440 900`。ビルドし直すかサーバーを起動し直した後は `reload` で読み込み直し、直した文言が画面に出たのを 1 つ見てから操作に入る。`#` の後だけ違う URL への `goto` は読み込み直さず、古い `app.js` のまま押す操作が時間切れになるだけで、原因は出ない。`playwright-cli` は今のフォルダに `.playwright-cli/`（トークン入りの URL が載るログ）を書き、セッションもそのフォルダに結び付く。リポジトリの直下でなく、スクラッチのフォルダで打つ。screenshot で次を見る。マウスの移動は `mousemove`（`mouse-move` は何も起きず、エラーも出ない）。`playwright-cli mousewheel` は、`--help` の順と違い、1 つめの数が縦、2 つめが横に効く。負の数は `mousewheel -- -9000 0` と `--` の後に書く。続けて打つと前のスクロールが効く前に次が届くことがあるので、間に `sleep 0.5` を置き、`scrollTop` を読んで確かめる
   - 上の帯にファイル名とシートのタブ。非表示のシートはタブに出ない。タブを押すか、左右の矢印で切り替わる

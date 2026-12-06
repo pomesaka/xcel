@@ -275,6 +275,9 @@ fn apply_move(
       }
     }
   }
+  if undoing is Some(_) {
+    drop_undone(state, edits.pending)
+  }
   let comments_moved = comments.move_range(mv)
   edits.version = version
   edits.shifted(version, Move(mv, restoring=undoing is Some(_)))
