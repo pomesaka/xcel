@@ -160,8 +160,10 @@ pub fn Workbook::undo_move(
   let undone = []
   let changed = []
   for r in report.rewritten {
-    let key = (r.before_sheet, r.before_at)
-    if !by_move.contains(key) && m.kept.get(key) == Some(r.before) {
+    // m.rewritten は移動の前の番地（逆向きの移動の後の番地）、m.kept は移動の直後の番地（逆向きの移動の前の番地）で持つ。
+    // 動いた式では 2 つが違う（自分の番地を指す式を、移動が変えなかったと取り違えて、移動の後の綴りに戻していた）
+    if !by_move.contains((r.sheet, r.at)) &&
+      m.kept.get((r.before_sheet, r.before_at)) == Some(r.before) {
       undone.push(r)
     } else {
       changed.push(r)

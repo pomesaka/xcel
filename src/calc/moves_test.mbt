@@ -448,3 +448,26 @@ test "move_range が依存の逆引きで絞って書き換えた式は、全部
     }
   }
 }
+
+///|
+test "動いた式が自分の番地を指していても、移動を元に戻すと元の綴りに戻る" {
+  let book = book_of([
+    ("A1", V(n(1.0))),
+    ("A2", F("OFFSET(A2,-1,0)+1", Empty)),
+    ("A3", F("A2+ROW(A3)", Empty)),
+  ])
+  let calc = @calc.Calc::new(book, today=0)
+  calc.recalc_all() |> ignore
+  let (_, _, moved) = calc.move_range(sheet1_move("A2:A3", "C5")).unwrap()
+  let text = (at : String) => {
+    book
+    .sheet("Sheet1")
+    .unwrap()
+    .get(@core.CellRef::parse(at).unwrap())
+    .unwrap().formula.unwrap().text
+  }
+  assert_eq(text("C5"), "OFFSET(C5,-1,0)+1")
+  calc.undo_move(moved).unwrap() |> ignore
+  assert_eq(text("A2"), "OFFSET(A2,-1,0)+1")
+  assert_eq(text("A3"), "A2+ROW(A3)")
+}
