@@ -255,6 +255,76 @@ priv enum Step {
   /// 並べ替え（▼ のメニューと右クリックのメニュー）。持つのは POST /api/sort の返事の undo（逆の並びの本文）で、戻すときは
   /// そのまま送る。undo の base は並べた後の版で、その後に番地のずれる編集があればサーバーが 409 で断る
   Sort(@view.SortBody)
+  /// 行と列の挿入、隠す、大きさ（見出しのメニューとドラッグ）。送る本文の並びを持ち、戻すときは順に送る。
+  /// 行の番号を持つので、そのシートのほかの行の編集で捨てる
+  Lines(LineStep)
+}
+
+///|
+/// 行と列の 1 歩。undo と redo は (口, 本文) の並び。本文の base は、作った版（made）か、戻した返事の版。
+priv struct LineStep {
+  sheet : String
+  undo : Array[(String, Json)]
+  redo : Array[(String, Json)]
+  /// この歩を作った（か戻した）返事の版。同じ版の event: rows は、この歩を作った編集そのもの
+  made : Int32
+}
+
+///|
+/// 本文の sheet と base を替える。
+fn with_sheet_base(body : Json, sheet : String, base : Int32) -> Json {
+  guard body is Object(o) else { return body }
+  let o = o.copy()
+  o["sheet"] = Json::string(sheet)
+  o["base"] = Json::number(base.to_double())
+  Json::object(o)
+}
+
+///|
+/// 行と列の口の返事から 1 歩を作る。path は送った口、body は送った本文。
+/// 隠すと大きさは返事の before（expect 付き）を 1 つずつ戻す本文に、挿入は同じ所の削除にする。
+/// 削除は作らない（逆の挿入は空の行を足すだけで、消えた値を戻せない）。何も変わらなければ None。
+fn line_step_of_reply(path : String, body : Json, reply : Json) -> LineStep? {
+  guard field(reply, "sheet") is Some(String(sheet)) &&
+    field(reply, "version") is Some(Number(v, ..)) else {
+    return None
+  }
+  let made = v.to_int()
+  let redo = [(path, with_sheet_base(body, sheet, made))]
+  match field(reply, "edit") {
+    Some(e) =>
+      return match @view.parse_line_edit(e) {
+        Ok(Insert(axis~, at~, count~)) => {
+          let back : @core.LineEdit = Delete(axis~, at~, count~)
+          let undo_body : Json = {
+            "at": Json::number(at.to_double()),
+            "count": Json::number(count.to_double()),
+          }
+          Some({
+            sheet,
+            undo: [
+              (
+                @view.line_edit_path(back),
+                with_sheet_base(undo_body, sheet, made),
+              ),
+            ],
+            redo,
+            made,
+          })
+        }
+        _ => None
+      }
+    None => ()
+  }
+  guard field(reply, "before") is Some(Array(items)) && !items.is_empty() else {
+    return None
+  }
+  Some({
+    sheet,
+    undo: items.map(it => (path, with_sheet_base(it, sheet, made))),
+    redo,
+    made,
+  })
 }
 
 ///|
@@ -317,6 +387,8 @@ fn Step::api(self : Step) -> Api {
     Move(_) => MoveBackApi
     Filter(..) => FilterApi
     Sort(_) => SortApi
+    // 行と列の歩は口を本文ごとに持ち、send_lines が送る（ここの口は使わない）
+    Lines(_) => SetApi
   }
 }
 
@@ -402,6 +474,7 @@ fn revert_request(step : Step, client : String) -> Json {
     Filter(body~, ..) => body
     // base は並べた後の版のまま送る（その後の番地のずれる編集をサーバーが断る）
     Sort(body) => { ..body, client, }.to_json()
+    Lines(_) => Json::null()
   }
 }
 
@@ -531,6 +604,7 @@ fn History::shift_lines(
   self : History,
   sheet : String,
   edit : @core.LineEdit,
+  version~ : Int32 = -1,
 ) -> Int32 {
   let rewrite = @formula.line_edit_rewrite(sheet, edit)
   let entry = fn(home : String, e : @view.Entry) -> @view.Entry {
@@ -586,6 +660,8 @@ fn History::shift_lines(
         Move(body) => if !body.touches(sheet) { out.push(step) }
         Filter(sheet=home, ..) => if home != sheet { out.push(step) }
         Sort(body) => if body.sheet != sheet { out.push(step) }
+        // 自分の挿入が起こした event（同じ版）では捨てない
+        Lines(l) => if l.sheet != sheet || l.made == version { out.push(step) }
       }
     }
     out
@@ -610,7 +686,7 @@ fn dropped_steps_text(dropped : Int32) -> String? {
     None
   } else {
     Some(
-      "ほかで行か列が消されたので、そこに書いた \{dropped} 件の操作を元に戻せなくなった",
+      "ほかで行か列が足されたか消されたので、そこで行った \{dropped} 件の操作を元に戻せなくなった",
     )
   }
 }
@@ -705,6 +781,13 @@ fn History::apply_sheet_edit(
           }
         Sort(body) =>
           home_after(body.sheet).map(sheet => Sort({ ..body, sheet, }))
+        Lines(l) =>
+          home_after(l.sheet).map(sheet => {
+            let re = (list : Array[(String, Json)]) => {
+              list.map(p => (p.0, with_sheet_base(p.1, sheet, l.made)))
+            }
+            Lines({ ..l, sheet, undo: re(l.undo), redo: re(l.redo), })
+          })
         Filter(sheet=home, body~) =>
           home_after(home).map(sheet => {
             guard body is Object(o) else { return Filter(sheet~, body~) }

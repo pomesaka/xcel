@@ -1,7 +1,8 @@
 ///|
 /// 右クリックのメニュー。見出しの上なら行と列の操作（POST /api/rows/insert など、/api/rows/hidden、/api/rows/height）、
 /// セルの上なら並べ替え（POST /api/sort）。送った後の形は、届いた event（rows、hidden、size、sort）で取り直す。
-/// FIXME: 行と列の挿入、削除、隠す、大きさは元に戻すの歩にならない（Excel は戻せる）
+/// 挿入、隠す、大きさは元に戻すの 1 歩になる（Step::Lines）。
+/// FIXME: 削除は元に戻せない。サーバーの返事に、消したセルを戻す undo が要る（逆の挿入は空の行を足すだけ）
 
 ///|
 /// 行か列を a から b まで丸ごと選ぶ。打つ先はその最初の行（列）の左（上）のセル。
@@ -219,6 +220,9 @@ fn post_line(app : App, path : String, body : Json) -> Unit {
       return
     }
     note_version(app, reply)
+    if line_step_of_reply(path, body, reply) is Some(step) {
+      app.history.wrote(Lines(step))
+    }
     if app.edit_error != "" {
       app.edit_error = ""
       show_errors(app)
