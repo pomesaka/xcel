@@ -229,6 +229,10 @@ pub struct Calc {
   /// 式の形の置き場。同じ形を 1 つにまとめ、FormulaCell と exprs が同じ形を指すようにする。build が作り直す
   /// （書き込みで足した形は次の build まで残る）
   priv mut shapes : @formula.ShapeTable
+  /// 1 回の編集の間だけ持つ、綴りから戻した式。式の書き換え（reader）で戻した式を、続く依存の作り直し（register）で
+  /// もう一度戻さずに使う。読む口（Calc::reader）を使う公開の関数が、頭の defer で、抜けるときに空にする。
+  /// WHY: 控え（exprs）は形しか持たないので、戻すたびに木を作る。2 回作ると、実際のブックの行の挿入と削除が約 7% 遅くなった（2026-12-06）
+  priv lent : Map[String, @formula.Expr]
   /// ブックで今、循環参照になっている式のセル。計算のたびに、計算したセルの分だけ Report.circular で差し替える。
   /// build は作り直さない（edit_lines が番地をずらす）
   priv circular : @hashset.HashSet[CellKey]
@@ -311,6 +315,7 @@ pub fn Calc::new(book : @core.Workbook, today~ : Int32, now? : Double) -> Calc {
     names_parsed: Map([]),
     exprs: Map([]),
     shapes: @formula.ShapeTable::new(),
+    lent: Map([]),
     circular: @hashset.HashSet([]),
     computed: @hashset.HashSet([]),
     graph_version: 0,
@@ -362,7 +367,10 @@ fn Calc::read_formula(
   self : Calc,
   text : String,
 ) -> Result[@formula.Expr, String] {
-  match self.exprs.get(text) {
+  if self.lent.get(text) is Some(e) {
+    return Ok(e)
+  }
+  let r = match self.exprs.get(text) {
     Some(Ok((form, at))) => Ok(form.at(at))
     Some(Err(why)) => Err(why)
     None => {
@@ -374,6 +382,10 @@ fn Calc::read_formula(
       r
     }
   }
+  if r is Ok(e) {
+    self.lent[text] = e
+  }
+  r
 }
 
 ///|
@@ -392,6 +404,7 @@ fn Calc::read_cell_formula(
 ) -> Result[(@formula.Expr, @formula.FormulaShape), String] {
   let expr = match self.exprs.get(text) {
     Some(Err(why)) => return Err(why)
+    Some(Ok(_)) if self.lent.get(text) is Some(e) => e
     Some(Ok((form, origin))) => form.at(origin)
     None =>
       match parse_formula(text) {
@@ -1286,6 +1299,7 @@ pub fn Calc::set_cell(
   at : @core.CellRef,
   cell : @core.Cell,
 ) -> Result[Report, CalcError] {
+  defer self.lent.clear()
   guard self.canonical(sheet) is Some(name) && self.sheets.get(name) is Some(s) else {
     return Err(NoSheet(sheet))
   }
@@ -2357,6 +2371,7 @@ pub fn Calc::edit_lines(
   sheet : String,
   edit : @core.LineEdit,
 ) -> Result[(Report, @core.DeletedLines?), CalcError] {
+  defer self.lent.clear()
   guard self.canonical(sheet) is Some(name) else { return Err(NoSheet(sheet)) }
   // 表の列を消すなら、消える列を名指す式が無いかを先に確かめる
   if self.book.check_column_deletes(name, edit, (t, c) => {
@@ -2401,6 +2416,7 @@ pub fn Calc::undo_delete(
   self : Calc,
   deleted : @core.DeletedLines,
 ) -> Result[(Report, Array[@core.NotRestored]), CalcError] {
+  defer self.lent.clear()
   guard self.canonical(deleted.sheet()) is Some(name) else {
     return Err(NoSheet(deleted.sheet()))
   }
