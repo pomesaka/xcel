@@ -503,3 +503,29 @@ test "人が表の見出しを書いて列の名前が変わると、名指す�
     assert_eq(change_rows(e, s), [], msg=c.0)
   }
 }
+
+///|
+test "set で表の列の名前の変更を断ると、skipped の message は改行の無い 1 行の文" {
+  let s = table_state()
+  // 読めない式があると、名指す式を書き換えられないので、列の名前を変えられない
+  s.book
+  .sheet("Zeta")
+  .unwrap()
+  .set(
+    { row: 0, col: 4, },
+    @core.Cell::new(Empty, formula=@core.Formula::normal("SUM(Sales[b]")),
+  )
+  |> ignore
+  let (status, reply, _) = send(
+    s,
+    Edits::new(),
+    "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"B1\",\"value\":\"c\"}]}",
+  )
+  assert_eq(status, 200)
+  guard get(reply, "skipped") is Array([one]) else {
+    fail("skipped が 1 件でない")
+  }
+  guard get(one, "message") is String(m) else { fail("message が無い") }
+  assert_true(m.has_prefix("表 Sales: "), msg=m)
+  assert_false(m.contains("\n"), msg=m)
+}

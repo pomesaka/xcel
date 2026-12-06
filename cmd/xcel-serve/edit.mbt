@@ -474,7 +474,7 @@ fn apply_set(
           "at": Json::string(w.at.to_a1()),
           "why": "invalid",
           "now": before.to_json(),
-          "message": Json::string(@debug.to_string(e)),
+          "message": Json::string(set_refusal(e)),
         })
     }
   }
@@ -979,5 +979,22 @@ fn track_renamed(
         track_human(pending, key, Formula(@formula.display_formula(text)))
       _ => ()
     }
+  }
+}
+
+///|
+/// set でモデルが断ったセルの理由を、エージェントが読む 1 行の文にする。
+fn set_refusal(e : @calc.CalcError) -> String {
+  match e {
+    // 表の見出しの決まり（Sheet::write_table_header）と列の名前の変更（Workbook::rename_table_column）が断った理由
+    Model(InvalidTable(name, why)) => "表 \{name}: \{why}"
+    Model(m) if @view.line_edit_refusal(m) is Some(why) => why
+    // set_cell はほかの誤りを出さない。出たら、形のまま 1 行に詰めて返す
+    _ =>
+      @debug.to_string(e)
+      .split("\n")
+      .map(l => l.trim().to_owned())
+      .collect()
+      .join("")
   }
 }
