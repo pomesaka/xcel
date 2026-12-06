@@ -1,5 +1,5 @@
 ///|
-/// 表示の文字で読んだ表。xwb のボードに表として貼る（`xcel table --as xwb`、`GET /api/table`）。
+/// 表示の文字で読んだ表。xwb のボードに表として貼る（`xcel table --as xwb`）。
 /// 見出しと行の読み方は table と同じで、値の代わりに画面に出る文字を持つ。
 #derive(Eq, Debug)
 pub(all) struct TextTable {

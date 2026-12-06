@@ -334,3 +334,49 @@ test "exit_code: 2xx でないか、書けなかったセルがあれば 1" {
     assert_eq(exit_code(c.0, @json.parse(c.1)), c.2, msg=c.1)
   }
 }
+
+///|
+test "today_mismatch: --today はサーバーの今日と同じときだけ通る" {
+  // (名前, /api/book の返事, --today, 断るか)
+  let cases : Array[(String, Json, Int32?, Bool)] = [
+    ("--today を省けば通る", { "path": "/b.xlsx" }, None, false),
+    ("同じ日", { "today": 46440 }, Some(46440), false),
+    ("違う日", { "today": 46441 }, Some(46440), true),
+    (
+      "サーバーの今日が分からない",
+      { "path": "/b.xlsx" },
+      Some(46440),
+      true,
+    ),
+  ]
+  for c in cases {
+    assert_eq(today_mismatch(c.1, c.2) is Some(_), c.3, msg=c.0)
+  }
+  assert_eq(
+    today_mismatch({ "today": 46441 }, Some(46440)),
+    Some(
+      "xcel-serve は TODAY() を 2027-02-23 で計算している。--today を外すか、XCEL_TODAY=yyyy-mm-dd を付けて xcel-serve を起動し直す",
+    ),
+  )
+}
+
+///|
+test "read_exit: 断った返事は標準エラーに出して 1、循環を見つけた check は標準出力に出して 1" {
+  let read : @view.ReadQuery = Read(
+    sheet=None,
+    range=None,
+    with_empty_formulas=false,
+  )
+  let found : Json = { "circular": [{ "sheet": "S", "at": "A1" }] }
+  // (名前, 問い, 状態, 返事, 終了コードと標準エラーに出すか)
+  let cases : Array[(String, @view.ReadQuery, Int32, Json, (Int32, Bool))] = [
+    ("読めた", read, 200, { "cells": [] }, (0, false)),
+    ("断った", read, 400, { "error": "no sheet named X" }, (1, true)),
+    ("check が循環を見つけた", Check, 200, found, (1, false)),
+    ("check で循環が無い", Check, 200, { "circular": [] }, (0, false)),
+    ("断った check", Check, 400, found, (1, true)),
+  ]
+  for c in cases {
+    assert_eq(read_exit(c.1, c.2, c.3), c.4, msg=c.0)
+  }
+}

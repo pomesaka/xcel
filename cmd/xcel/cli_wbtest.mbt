@@ -368,34 +368,37 @@ test "知らないフラグは値の有無に依らず unknown flag" {
   // 受け付ける指定
   assert_eq(
     parse_command(["table", "b", "--header-rows=1:3"]),
-    Table(
+    Query(
       path="b",
-      sheet=None,
-      header=Some({ first: 0, last: 2, }),
-      range=None,
-      key=None,
-      format=Values,
+      query=Table(
+        sheet=None,
+        header=Some({ first: 0, last: 2, }),
+        range=None,
+        key=None,
+        xwb=false,
+      ),
+      today=None,
     ),
   )
   assert_eq(
     parse_command(["table", "b", "--header-rows", "2:2"]),
-    Table(
+    Query(
       path="b",
-      sheet=None,
-      header=Some({ first: 1, last: 1, }),
-      range=None,
-      key=None,
-      format=Values,
+      query=Table(
+        sheet=None,
+        header=Some({ first: 1, last: 1, }),
+        range=None,
+        key=None,
+        xwb=false,
+      ),
+      today=None,
     ),
   )
   assert_eq(
     parse_command(["cf", "b", "--today", "2027-02-22"]),
-    Cf(
+    Query(
       path="b",
-      sheet=None,
-      range=None,
-      header_row=None,
-      rule=None,
+      query=Cf(sheet=None, range=None, header_row=None, rule=None),
       today=Some(46440),
     ),
   )
@@ -827,6 +830,7 @@ test "validations: 範囲、種類、選択肢" {
         "error": { "title": "日付", "text": "日付を入れる" },
       },
     ],
+    "source": "file",
   })
 }
 
@@ -1225,17 +1229,17 @@ test "check は保存された値のある循環をファイルから見つけ�
   let cases : Array[(String, String, Bool)] = [
     (
       "<row r=\"1\"><c r=\"A1\"><f>B1+1</f><v>7</v></c><c r=\"B1\"><f>A1</f><v>7</v></c><c r=\"C1\"><f>A1+1</f><v>8</v></c></row>",
-      "{\"circular\":[{\"sheet\":\"S\",\"at\":\"A1\"},{\"sheet\":\"S\",\"at\":\"B1\"}]}",
+      "{\"circular\":[{\"sheet\":\"S\",\"at\":\"A1\"},{\"sheet\":\"S\",\"at\":\"B1\"}],\"source\":\"file\"}",
       true,
     ),
     (
       "<row r=\"1\"><c r=\"A1\"><v>1</v></c><c r=\"B1\"><f>A1</f><v>1</v></c></row>",
-      "{\"circular\":[]}", false,
+      "{\"circular\":[],\"source\":\"file\"}", false,
     ),
     // 上のセルを読む OFFSET の基準に自分を渡す式（能力の確かめのブックに多い形）は、循環でない
     (
       "<row r=\"1\"><c r=\"A1\"><v>1</v></c></row><row r=\"2\"><c r=\"A2\"><f>IF(OFFSET(A2,-1,0)=\"\",\"\",COUNTA(OFFSET($A$1,0,0,ROW(A2)-1,1)))</f><v>1</v></c></row>",
-      "{\"circular\":[]}", false,
+      "{\"circular\":[],\"source\":\"file\"}", false,
     ),
   ]
   for c in cases {
