@@ -234,7 +234,30 @@ pub fn NumFmt::parse(s : String) -> Result[NumFmt, NumFmtError] {
       Err(e) => return Err(e)
     }
   }
+  // `@` は最後の節にだけ置ける（`0;"Z"@;"X"` は読めない）。
+  // 根拠: Excel が保存した値。pycel の tests/fixtures/text.xlsx で TEXT("X", ";-  ##.0;""ZERO""@;""X""") は
+  // #VALUE!（2026-12-06 に確かめた）。
+  for i, sec in sections {
+    if i < sections.length() - 1 && sec.tokens.iter().any(fn(t) { t is At }) {
+      return Err(Invalid("最後でない節の @"))
+    }
+  }
   Ok({ sections, })
+}
+
+///|
+/// 文字の節。4 つめの節か、2 つ以上の節の最後で `@` を持つ節か、1 つだけの節で `@` を持つ節。
+/// 根拠: Excel が保存した値。pycel の tests/fixtures/text.xlsx で TEXT(0, "w;x;z@") は w、TEXT(-1, "w;x@") は -w
+/// （`@` の節は数に使わない。2026-12-06 に確かめた）。
+fn NumFmt::text_section(self : NumFmt) -> Section? {
+  let n = self.sections.length()
+  if n == 4 {
+    return Some(self.sections[3])
+  }
+  match self.sections.last() {
+    Some(sec) if sec.tokens.iter().any(fn(t) { t is At }) => Some(sec)
+    _ => None
+  }
 }
 
 ///|
@@ -866,6 +889,11 @@ fn finish_section(
       _ => ()
     }
   }
+  // 日付の字句と `#`、`?` の桁を混ぜた書式は読めない。根拠: pycel の tests/fixtures/text.xlsx で
+  // TEXT(空, "#,#""ZZ""#.0Y00") は #VALUE!（2026-12-06 に確かめた）
+  if is_date && tokens.iter().any(fn(t) { t is Digit(Hash | Question) }) {
+    return Err(Invalid("日付と # か ? の桁を混ぜた節"))
+  }
   if is_date {
     let out : Array[Tok] = []
     let mut i = 0
@@ -962,8 +990,12 @@ fn finish_section(
     }
     return Ok({ tokens: out, color, cond, kind: DateSection, currency, })
   }
-  // 数の節。`,` は、両側が桁の字句なら桁の区切り、桁の後で次に桁が来なければ 1,000 で割る。
+  // 数の節。`,` は、両側が桁の字句なら桁の区切り（小数部では何も出さない）、桁の後で後ろに桁が無ければ 1,000 で割り、
+  // 桁の後で少し先に桁があれば消える。桁の後でない `,` は文字。
+  // 根拠: Excel が保存した値。pycel の tests/fixtures/text.xlsx で 890123.456789 は `0,x#.00.0` で 89012x3.45.7、
+  // `#x,0x#.00.0` で 8901x,2x3.45.7、`#.###,x,##` で 890123.456x,79（2026-12-06 に確かめた）。
   let out = tokens.copy()
+  let has_slash = out.iter().any(fn(t) { t is Slash })
   for j in 0..<out.length() {
     if out[j] is Comma {
       let prev_digit = j > 0 &&
@@ -977,8 +1009,23 @@ fn finish_section(
         q = q + 1
       }
       let next_digit = q < out.length() && is_digit_tok(out[q])
+      // 後ろ（指数の前まで）にまだ桁があるのに、すぐ後ろが桁でない `,` は、区切りでも割るのでもなく消える
+      // 探すのは同じ部分（整数部なら小数点の手前、小数部なら指数の手前）。分数の節では探さない（`#, ?/?` は割る）
+      let in_fraction = out[:j].iter().any(fn(t) { t is Point })
+      let mut later_digit = false
+      for t in out[q:] {
+        if t is Exp(_, _) || t is Slash || (t is Point && !in_fraction) {
+          break
+        }
+        if is_digit_tok(t) {
+          later_digit = true
+          break
+        }
+      }
       out[j] = if prev_digit && next_digit {
         ThousandsSep
+      } else if prev_digit && later_digit && !has_slash {
+        Lit("")
       } else if prev_digit {
         Scale
       } else {
@@ -1012,6 +1059,11 @@ fn finish_section(
       j = j - 1
     }
     return Ok({ tokens: out, color, cond, kind: FractionSection, currency, })
+  }
+  // 桁と `@` を 1 つの節に混ぜた書式は読めない。根拠: pycel の tests/fixtures/text.xlsx で
+  // TEXT(空, "#,#""ZZ""#.0""YY""00@") は #VALUE!（2026-12-06 に確かめた）
+  if out.iter().any(is_digit_tok) && out.iter().any(fn(t) { t is At }) {
+    return Err(Invalid("桁と @ を混ぜた節"))
   }
   let kind = if out.iter().any(is_digit_tok) {
     NumberSection
@@ -1059,31 +1111,49 @@ pub fn NumFmt::format(
   locale~ : Locale = Locale::en_us(),
   date_system~ : DateSystem = Date1900,
 ) -> Display {
+  match self.format_or_overflow(v, locale~, date_system~) {
+    Ok(d) => d
+    Err(color) => { text: overflow_text, color, }
+  }
+}
+
+///|
+/// format と同じだが、日付と時刻の書式で値を表示できない（範囲の外か、1900 年基準の負の時刻）ときは、
+/// セルを `#` で埋める代わりに None を返す。TEXT 関数はこのとき #VALUE! にする。
+pub fn NumFmt::format_checked(
+  self : NumFmt,
+  v : Value,
+  locale~ : Locale = Locale::en_us(),
+  date_system~ : DateSystem = Date1900,
+) -> Display? {
+  self.format_or_overflow(v, locale~, date_system~).to_option()
+}
+
+///|
+/// 表示か、表示できないときはその節の色。
+fn NumFmt::format_or_overflow(
+  self : NumFmt,
+  v : Value,
+  locale~ : Locale,
+  date_system~ : DateSystem,
+) -> Result[Display, Color?] {
   let v = match (v, self.temporal()) {
     (Number(x), Some(DateValue)) => Value::Number(date_system.to_1900(x))
     (v, _) => v
   }
   match v {
-    Empty => { text: "", color: None, }
-    Bool(b) => { text: if b { "TRUE" } else { "FALSE" }, color: None, }
-    Error(e) => { text: e.to_excel(), color: None, }
-    Text(s) => self.format_text(s)
-    Number(x) => self.format_number(x, locale)
+    Empty => Ok({ text: "", color: None, })
+    Bool(b) => Ok({ text: if b { "TRUE" } else { "FALSE" }, color: None, })
+    Error(e) => Ok({ text: e.to_excel(), color: None, })
+    Text(s) => Ok(self.format_text(s))
+    Number(x) => self.format_number(x, locale, date_system)
   }
 }
 
 ///|
 fn NumFmt::format_text(self : NumFmt, s : String) -> Display {
-  // 4 節あれば 4 つめ。1 節だけで `@` を持てばその節。ほかは文字をそのまま出す。
-  let sec = if self.sections.length() == 4 {
-    Some(self.sections[3])
-  } else if self.sections.length() == 1 &&
-    self.sections[0].tokens.iter().any(fn(t) { t is At }) {
-    Some(self.sections[0])
-  } else {
-    None
-  }
-  match sec {
+  // 文字の節（text_section）が無ければ、文字をそのまま出す。
+  match self.text_section() {
     None => { text: s, color: None, }
     Some(sec) => {
       let buf = StringBuilder()
@@ -1104,19 +1174,24 @@ fn NumFmt::format_text(self : NumFmt, s : String) -> Display {
 let overflow_text = "########"
 
 ///|
-fn NumFmt::format_number(self : NumFmt, x : Double, locale : Locale) -> Display {
+fn NumFmt::format_number(
+  self : NumFmt,
+  x : Double,
+  locale : Locale,
+  date_system : DateSystem,
+) -> Result[Display, Color?] {
   // xlsx のセルの値には NaN と無限大が入らない。計算の途中で出たら、もっともらしい数にせず #NUM! にする。
   if x.is_nan() || x.is_inf() {
-    return { text: "#NUM!", color: None, }
+    return Ok({ text: "#NUM!", color: None, })
   }
-  // 4 つめの節は文字列のためのもの。数に使う節は前の 3 つまで。
-  let secs = if self.sections.length() == 4 {
-    self.sections[0:3].to_owned()
+  // 文字の節（4 つめか、2 つ以上の節の最後の `@` の節）は数に使わない。1 つだけの `@` の節は数にも使う。
+  let secs = if self.sections.length() >= 2 && self.text_section() is Some(_) {
+    self.sections[0:self.sections.length() - 1].to_owned()
   } else {
     self.sections
   }
   if secs.length() == 0 {
-    return { text: general_number(x), color: None, }
+    return Ok({ text: general_number(x), color: None, })
   }
   // (節, 符号を書式が持つか)。符号を書式が持つ節では、値の絶対値を出す。
   let has_cond = secs.iter().any(fn(s) { s.cond is Some(_) })
@@ -1155,13 +1230,27 @@ fn NumFmt::format_number(self : NumFmt, x : Double, locale : Locale) -> Display 
   match chosen {
     // どの条件の節にも当たらなければ、General で出す（`[<10]#" Wow"` で 10 は 10、`[=-10]` で -11 は -11）。
     // 根拠: POI の FormatChoiceTests.xlsx と FormatConditionTests.xlsx を Excel で保存した値。
-    None => { text: general_number(x), color: None, }
+    None => Ok({ text: general_number(x), color: None, })
     Some((sec, sign_in_format)) => {
       let neg = x < 0.0 && !sign_in_format
       let ax = x.abs()
-      // 経過時間の節は長さなので、負の値も `-` と絶対値で出す（日付の節は範囲の外で # にする）。
-      // 根拠: POI の ElapsedFormatTests.xlsx を Excel で保存した値（`[h]:m:s` で -0.0854… は -2:3:4）。
+      // 経過時間の節は長さなので、1904 年基準のブックでは負の値も `-` と絶対値で出す。1900 年基準では、日付と
+      // 時刻の節（経過時間も）の負の値は表示できない。日付の節は範囲の外も表示できない。
+      // 根拠: Excel が保存した値。POI の ElapsedFormatTests.xlsx（date1904）で `[h]:m:s` の -0.0854… は -2:3:4。
+      // pycel の tests/fixtures/text.xlsx（1900 年基準）で TEXT(-1, "[h]:m") は #VALUE!（2026-12-06 に確かめた）。
       let elapsed = sec.tokens.iter().any(fn(t) { t is Elapsed(_, _) })
+      // ただし、経過時間の 1 つの単位だけを出す節（`[h]`、`[m]`、`[s]`）は 1900 年基準でも `-` と絶対値で出す
+      // （同じブックで TEXT(-1, "[h]") は -24、TEXT(-1, "[s].000") は #VALUE!）。
+      let single_elapsed = sec.tokens
+        .iter()
+        .all(fn(t) { t is (Lit(_) | Elapsed(_, _)) }) &&
+        sec.tokens.iter().filter(fn(t) { t is Elapsed(_, _) }).count() == 1
+      if sec.kind is DateSection &&
+        x < 0.0 &&
+        date_system is Date1900 &&
+        !single_elapsed {
+        return Err(sec.color)
+      }
       let body = match sec.kind {
         GeneralSection => {
           let buf = StringBuilder()
@@ -1192,16 +1281,16 @@ fn NumFmt::format_number(self : NumFmt, x : Double, locale : Locale) -> Display 
           format_datetime(sec.tokens, if elapsed { ax } else { x }, locale)
       }
       match body {
-        None => { text: overflow_text, color: sec.color, }
+        None => Err(sec.color)
         Some(b) =>
-          {
+          Ok({
             text: if neg && (!(sec.kind is DateSection) || elapsed) {
               "-" + b
             } else {
               b
             },
             color: sec.color,
-          }
+          })
       }
     }
   }
@@ -1669,6 +1758,10 @@ fn format_digits(tokens : Array[Tok], x0 : Double) -> String {
           }
           buf.write_string(".")
           part = 1
+        } else if part == 1 {
+          // 小数部の 2 つめからの `.` は文字。小数の桁は、全部の `.` の後ろの桁を数えて丸める
+          // （pycel の tests/fixtures/text.xlsx で 890123.456789 は `#.###.#.#.#` で 890123.456.7.8.9）
+          buf.write_string(".")
         }
       Exp(e, _) => {
         if !lead_done {
@@ -1756,9 +1849,17 @@ fn format_datetime(tokens : Array[Tok], x : Double, locale : Locale) -> String? 
       digits = k
     }
   }
-  guard serial_to_datetime(x, subsecond_digits=digits) is Some(dt) else {
-    return None
+  // 経過時間だけの節（年月日を出さない）は長さなので、日付の範囲（9999-12-31）を超えても出す。
+  // 根拠: Excel が保存した値。pycel の tests/fixtures/text.xlsx で TEXT(71003160, "[hh]") は 1704075840、
+  // 範囲を超えた 2958466 の TEXT(…, "h") は #VALUE!（2026-12-06 に確かめた）。
+  let calendar = tokens.iter().any(fn(t) { t is (Year(_) | Month(_) | Day(_)) })
+  let any_elapsed = tokens.iter().any(fn(t) { t is Elapsed(_, _) })
+  let found = match serial_to_datetime(x, subsecond_digits=digits) {
+    Some(dt) => Some(dt)
+    None if any_elapsed && !calendar => elapsed_datetime(x, digits)
+    None => None
   }
+  guard found is Some(dt) else { return None }
   let has_ampm = tokens.iter().any(fn(t) { t is AmPm(_) })
   // `[h]` のある節では、括弧の無い h も経過した時間の数を出す（`[h] h` は 75 75）。分と秒も同じ。
   // 根拠: POI の ElapsedFormatTests.xlsx を Excel で保存した値。
@@ -1869,6 +1970,30 @@ fn format_datetime(tokens : Array[Tok], x : Double, locale : Locale) -> String? 
     }
   }
   Some(buf.to_string())
+}
+
+///|
+/// 日付の範囲を超えた経過時間の、時刻の部分。date は使わない（年月日を出さない節だけが呼ぶ）。
+fn elapsed_datetime(x : Double, digits : Int32) -> DateTime? {
+  if x.is_nan() || x.is_inf() || x < 0.0 || x > 1.0e9 {
+    return None
+  }
+  let mut scale = 1L
+  for _ in 0..<digits {
+    scale = scale * 10L
+  }
+  let total = (x * 86400.0 * scale.to_double()).round().to_int64()
+  let day_units = 86400L * scale
+  let rest = total % day_units
+  let secs = (rest / scale).to_int()
+  Some({
+    date: { year: 9999, month: 12, day: 31, },
+    serial: (total / day_units).to_int(),
+    hour: secs / 3600,
+    minute: secs % 3600 / 60,
+    second: secs % 60,
+    subsecond: (rest % scale).to_int(),
+  })
 }
 
 ///|

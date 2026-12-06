@@ -137,6 +137,7 @@ pub(all) struct Env {
   sheet_extent : (String) -> Extent?
   number_format : (String, @core.CellRef) -> Result[@core.NumFmt, @core.NumFmtError]
   defined_name : (String?, String) -> Expr?
+  external : (Int32) -> @core.ExternalBook?
   dynamic_ref : (String, @core.Range) -> Unit
   spill_range : (String, @core.CellRef) -> @core.Range?
   row_visibility : (String, Int32) -> RowVisibility
@@ -156,6 +157,7 @@ pub(all) enum Expr {
   Area(String?, AreaRef)
   Ref3d(SheetSpan, AreaRef)
   Name(String)
+  External(Int32, ExternalTarget)
   SheetName(String, String)
   Unary(UnaryOp, Expr)
   Percent(Expr)
@@ -193,6 +195,13 @@ pub fn Expr::value_references(Self) -> Array[RefUse]
 pub(all) struct Extent {
   rows : Int32
   cols : Int32
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum ExternalTarget {
+  BookCell(String, CellAddr)
+  BookArea(String, AreaRef)
+  BookName(String?, String)
 }
 
 #derive(Eq, @debug.Debug)

@@ -30,7 +30,7 @@ pub fn Expr::rename_sheet(
           Some(t) => SheetName(t, n)
           None => Error(Ref)
         }
-      Cell(_) | Area(_) | SheetName(_, _) => e
+      Cell(_) | Area(_) | SheetName(_, _) | External(_, _) => e
       Ref3d(span, r) =>
         match to {
           Some(t) => {

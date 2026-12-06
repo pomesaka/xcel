@@ -340,6 +340,15 @@ python3 -I .claude/skills/verify/cells/save_flow.py     # 8 つの操作を当�
 
 `start.sh` が控えた PID だけを止める。`orig.xlsx`、`saved.xlsx`、`cells_flow.out.json`、`serve.log` は `$XCEL_VERIFY_DIR` に残る。取引先のブックの複製なので、報告を書き終えたら `$XCEL_VERIFY_DIR` の `*.xlsx` を消す。
 
+## 外部の参照
+
+`[1]Sheet1!A1` のような外部のブックの参照（`xl/externalLinks/` の控えの値で読む）を変えたときに使う。
+
+- ブックは `~/.claude/tmp/xcel-calc/corpus/poi-src/repo/test-data/spreadsheet/ref2-56737.xlsx`（外部のブック 2 つ、シート Refs の E3:I5 に `[1]Uses!$A$1`、`[1]Defines!NR_To_A1`、`[1]!NR_Global_B2`。控えのシート 56737 は `refreshError`）と `~/.claude/tmp/xcel-calc/corpus/formulas-src/repo/test/test_files/test.xlsx`（シート CORE の B17、B18、P16〜P18、O13）。複製を開く。控えの中身は `unzip -p <ブック> xl/externalLinks/externalLink1.xml`
+- 値は `GET /api/cells?name=S&r=0&c=0`（塊）か `xcel read`。`GET /api/cell` は `input` だけで値を持たない
+- test.xlsx は `INFORMATION!T4` の読めない式（`#GETTING_DATA`）のため、行と列の編集と `move` を断る。編集は ref2-56737.xlsx で確かめる。何も変えない保存も、読めない式のため `xl/workbook.xml` の `calcPr` に `fullCalcOnLoad="1"` が付いて元と `cmp` で違う（ref-56737.xlsx は同じバイト列になる）
+- 保存の後は、`unzip -Z1 <元> | rg '^xl/externalLinks/'` の部品ごとに `unzip -p` で元と `cmp` する。`[Content_Types].xml` は `unzip -p <ブック> '\[Content_Types\].xml'` と括弧を逃がす（そのままでは `filename not matched`）
+
 ## 片付け
 
 ```sh

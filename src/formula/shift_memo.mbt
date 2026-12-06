@@ -92,6 +92,7 @@ fn ShiftMemo::collect(
     | Union(_)
     | Name(_)
     | SheetName(_, _)
+    | External(_, _)
     | Apply(_, _)
     | Structured(_) => {
       // 中の部分木は控えられることがあるので、子は見る

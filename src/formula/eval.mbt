@@ -35,6 +35,8 @@ pub(all) struct Env {
   /// シートに限った名前と、ブック全体の名前のどちらを返すかも、引く側が sheet を見て決める。sheet は、
   /// `Sheet1!名前` と書かれたときはそのシート名（書かれた綴りのまま）、名前だけのときは None で式のシート
   defined_name : (String?, String) -> Expr?
+  /// 式の `[n]` が指す外部のブック（core の Workbook::external）。無ければ None で、参照は #REF! になる
+  external : (Int32) -> @core.ExternalBook?
   /// 評価で作った参照の範囲（OFFSET の結果と、片側が関数か名前の `:`）を知らせる。シート名は書かれた綴りのまま。
   /// 再計算は、これを次の評価までの依存として覚える（Expr::has_dynamic_refs）。使わないなら何もしない関数を渡す
   dynamic_ref : (String, @core.Range) -> Unit
@@ -324,6 +326,11 @@ fn eval_node(e : Expr, ctx : Ctx) -> Val {
         _ => Scalar(Error(Name))
       }
     }
+    External(book, target) =>
+      match (ctx.env.external)(book) {
+        Some(b) => external_value(b, target, ctx)
+        None => Scalar(Error(Ref))
+      }
     SheetName(s, n) =>
       match (ctx.env.defined_name)(Some(s), n) {
         Some(x) if ctx.depth < 32 =>
@@ -828,4 +835,52 @@ fn power(x : Double, y : Double) -> Double raise Fail {
     raise Fail(Div0)
   }
   finite(@math.pow(x, y))
+}
+
+///|
+/// 外部の参照の値。控えの値を読み、1 つのセルは値に、範囲は配列にする（外部のブックのセルは Ref にできない）。
+/// FIXME: 1 つのセルを値で返すので、SUM([1]Data!A1) は控えの文字を直に書いた引数として #VALUE! にする（自分のブックの
+/// SUM(A1) は文字を飛ばす）。1×1 の配列で返すと IFERROR などスカラーを取る関数が変わる。外部の参照を参照として持つ
+/// Val が要る
+/// 名前は、外部のブックの名前の式がそのブックのセルか範囲なら、それを読む。無い名前は #NAME?、ほかの名前の式
+/// （数、関数）は評価せず #REF!。列全体と行全体の範囲は、控えのセルのある所までに切る。
+/// FIXME: 切るので、`ROWS([1]Data!A:A)` は 1,048,576 でなく控えのある行の数になる
+/// FIXME: 外部のブックの名前の式が、セルと範囲のほかのとき（定数、式）の値を、Excel がどう出すかは確かめていない
+fn external_value(
+  book : @core.ExternalBook,
+  target : ExternalTarget,
+  ctx : Ctx,
+) -> Val {
+  let area = match target {
+    BookCell(s, a) =>
+      shift_addr(a, ctx.drow, ctx.dcol).map(a => (s, Cells(a, a)))
+    BookArea(s, area) => shift_area(area, ctx.drow, ctx.dcol).map(x => (s, x))
+    BookName(s, n) => {
+      // 外部のブックに無い名前と、式の無い名前は #NAME?。根拠: Excel が保存した値。公開のテストのブック（formulas の
+      // test/test_files/test.xlsx）で、refersTo の無い外部の名前 `[2]!A` は #NAME? だった（2026-12-06 に確かめた）
+      guard book.name_text(s, n) is Some(text) && text != "" else {
+        return Scalar(Error(Name))
+      }
+      // 名前の式の番地は、写した式でもずらさない
+      let e = parse(text) catch { _ => return Scalar(Error(Ref)) }
+      match e {
+        Cell(Some(sh), a) => Some((sh, Cells(a, a)))
+        Area(Some(sh), a) => Some((sh, a))
+        _ => None
+      }
+    }
+  }
+  guard area is Some((sheet, area)) else { return Scalar(Error(Ref)) }
+  let (top, bottom) = area_bounds(area)
+  let values = book.values(
+    sheet,
+    { start: top, end: bottom, },
+    clip_rows=area is Cols(_, _),
+    clip_cols=area is Rows(_, _),
+  )
+  match (target, values) {
+    (BookCell(_, _), Some([[v]])) => Scalar(v)
+    (_, Some(rows)) => Arr(rows)
+    (_, None) => Scalar(Error(Ref))
+  }
 }

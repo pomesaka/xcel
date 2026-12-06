@@ -2169,6 +2169,7 @@ fn Pass::env(
     },
     sheet_extent: sheet => calc.extent(sheet),
     number_format: (sheet, at) => calc.number_format(sheet, at),
+    external: n => calc.book.external(n),
     defined_name: (sheet, name) => {
       match sheet {
         None => calc.defined_name(key.sheet, name)

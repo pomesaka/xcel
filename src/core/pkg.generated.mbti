@@ -436,6 +436,30 @@ pub fn ErrorValue::from_excel(StringView) -> Self?
 pub fn ErrorValue::to_excel(Self) -> String
 
 #derive(Eq, @debug.Debug)
+pub(all) struct ExternalBook {
+  sheets : Array[String]
+  names : Array[ExternalName]
+  cells : Array[ExternalCells]
+}
+pub fn ExternalBook::name_text(Self, String?, String) -> String?
+pub fn ExternalBook::sheet_index(Self, String) -> Int32?
+pub fn ExternalBook::value(Self, String, CellRef) -> Value?
+pub fn ExternalBook::values(Self, String, Range, clip_rows? : Bool, clip_cols? : Bool) -> Array[Array[Value]]?
+
+#derive(Eq, @debug.Debug)
+pub(all) struct ExternalCells {
+  values : Map[CellRef, Value]
+  refresh_error : Bool
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct ExternalName {
+  name : String
+  sheet : Int32?
+  refers_to : String
+}
+
+#derive(Eq, @debug.Debug)
 pub(all) enum Fill {
   NoFill
   Solid(Color)
@@ -679,6 +703,7 @@ pub struct NumFmt {
   // private fields
 }
 pub fn NumFmt::format(Self, Value, locale? : Locale, date_system? : DateSystem) -> Display
+pub fn NumFmt::format_checked(Self, Value, locale? : Locale, date_system? : DateSystem) -> Display?
 pub fn NumFmt::parse(String) -> Result[Self, NumFmtError]
 pub fn NumFmt::summary(Self) -> NumFmtSummary
 pub fn NumFmt::temporal(Self) -> TemporalKind?
@@ -1046,6 +1071,7 @@ pub struct Workbook {
   // private fields
 }
 pub fn Workbook::add_defined_name(Self, DefinedName) -> Result[Unit, ModelError]
+pub fn Workbook::add_external(Self, ExternalBook?) -> Unit
 pub fn Workbook::add_sheet(Self, Sheet) -> Result[Int32, ModelError]
 pub fn Workbook::add_table(Self, String, Table) -> Result[Unit, ModelError]
 pub fn Workbook::apply_line_edit(Self, String, LineEdit, (String, String, Int32, Int32) -> String?, shift? : (String, Int32, Int32) -> String?) -> Result[LineEditReport, ModelError]
@@ -1057,6 +1083,7 @@ pub fn Workbook::date_system(Self) -> DateSystem
 pub fn Workbook::defined_names(Self) -> Array[DefinedName]
 pub fn Workbook::delete_lines(Self, String, LineEdit, (String, String, Int32, Int32) -> String?, shift? : (String, Int32, Int32) -> String?) -> Result[(LineEditReport, DeletedLines?), ModelError]
 pub fn Workbook::display(Self, Sheet, CellRef) -> Result[Display, NumFmtError]
+pub fn Workbook::external(Self, Int32) -> ExternalBook?
 pub fn Workbook::fill_calculated_rows(Self, String, LineEdit, (String, Int32, Int32) -> String?) -> Result[Array[CellRef], ModelError]
 pub fn Workbook::filter_hidden_rows(Self, Sheet, AutoFilter) -> Array[(Int32, Bool)]
 pub fn Workbook::find_table(Self, String) -> SheetTable?

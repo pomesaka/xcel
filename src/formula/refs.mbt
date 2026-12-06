@@ -304,6 +304,7 @@ pub fn Expr::sheet_names(self : Expr) -> Array[(String, String)] {
       | Area(_, _)
       | Ref3d(_, _)
       | Name(_)
+      | External(_, _)
       | OptionalParam(_)
       | ArrayConst(_)
       | Missing
