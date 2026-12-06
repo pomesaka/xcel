@@ -7,6 +7,7 @@ import {
   "moonbitlang/core/env",
   "moonbitlang/core/hashset",
   "moonbitlang/core/string",
+  "pomesaka/xcel/src/core",
   "pomesaka/xcel/src/calc",
   "pomesaka/xcel/src/formula",
   "pomesaka/xcel/src/xlsx",
