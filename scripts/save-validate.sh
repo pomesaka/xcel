@@ -143,6 +143,11 @@ case_move() {
   x move --sheet S --to-sheet T B1:C1 D1
   x move --sheet S K10 G1
 }
+case_sort() {
+  x sort --sheet S A1:E9 --key E,B:desc --header   # 範囲の中の式（同じ行、1 つ上の行）が行と一緒にずれる
+  x hide-rows --sheet S 5
+  x sort --sheet S A2:E9 --key B
+}
 case_sheets() {
   x add-sheet New
   x rename-sheet '空白 入り' 'Sp 2'
@@ -212,7 +217,7 @@ case_filter_add() {
 all_cases() {
   local b="$work/books"
   mkdir -p "$b"
-  for m in cols merge move sheets size style; do
+  for m in cols merge move sheets size sort style; do
     python3 -I "$verify/make_${m}_book.py" "$b" >/dev/null
   done
   python3 -I "$root/scripts/make-check-book.py" "$b/full.xlsx"
@@ -227,6 +232,7 @@ all_cases() {
   run rows_full "$b/full.xlsx"
   run shared "$b/full.xlsx"
   run move "$b/move.xlsx"
+  run sort "$b/sort.xlsx"
   run sheets "$b/sheets.xlsx"
   run sheets_full "$b/full.xlsx"
   run rules "$b/full.xlsx"
