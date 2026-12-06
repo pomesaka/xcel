@@ -108,8 +108,7 @@ fn dispatch_info(
       check_argc(args, 1, 1)
       match value_arg(args, 0, ctx) {
         Text(s) =>
-          match
-            parse_datetime_text(s.trim(chars=" ").to_owned(), ctx.env.today) {
+          match parse_datetime_text(s.trim(chars=" ").to_owned(), ctx.env) {
             Some(x) => num(x - x.floor())
             None => raise Fail(Value)
           }

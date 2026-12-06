@@ -9,7 +9,7 @@ fn to_number(v : @core.Value, ctx : Ctx) -> Double raise Fail {
     Number(n) => n
     Bool(b) => if b { 1.0 } else { 0.0 }
     Text(s) =>
-      match text_to_number(s, ctx.env.today) {
+      match text_to_number(s, ctx.env) {
         Some(n) => n
         None => raise Fail(Value)
       }
@@ -32,14 +32,14 @@ fn operator_number(v : @core.Value, ctx : Ctx) -> Double raise Fail {
 ///|
 /// 文字列を数値として読む。符号、桁区切りの `,`、`%`、先頭の `$`、前後の空白を受ける。
 /// 数値として読めなければ、日付と時刻として読む。
-fn text_to_number(s : String, today : Int32) -> Double? {
+fn text_to_number(s : String, env : Env) -> Double? {
   let t = s.trim(chars=" ").to_owned()
   if t.length() == 0 {
     return None
   }
   match plain_number(t) {
     Some(n) => Some(n)
-    None => parse_datetime_text(t, today)
+    None => parse_datetime_text(t, env)
   }
 }
 

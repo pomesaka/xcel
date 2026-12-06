@@ -15,10 +15,12 @@ pub(all) struct Env {
   sheet : String
   /// 式のあるセル。ROW() と暗黙の交差に使う
   cell : @core.CellRef
-  /// 今日の日付のシリアル値。TODAY() が返す
+  /// 今日の日付の、1900 年基準のシリアル値。TODAY() は date_system の基準にして返す
   today : Int32
-  /// 今の日付と時刻のシリアル値（小数部が時刻）。NOW() が返す。整数部は today と同じ日にする
+  /// 今の日付と時刻の、1900 年基準のシリアル値（小数部が時刻）。NOW() が返す。整数部は today と同じ日にする
   now : Double
+  /// ブックの日付のシリアル値の基準（Workbook::date_system の写し）。日付の関数は、セルの値と返す値をこの基準で扱う
+  date_system : @core.DateSystem
   /// シートと位置からセルの値を引く。空のセルは Empty
   get_cell : (String, @core.CellRef) -> @core.Value
   /// シートの大きさ。None はそのシートが無いことを表し、参照は #REF! になる
