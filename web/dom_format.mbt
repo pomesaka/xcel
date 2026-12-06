@@ -3,7 +3,7 @@
 /// メニューの開閉と、帯の中の focus の移り（roving tabindex）は、書式の状態でなく focus の振る舞いなので、ここで持つ。
 
 ///|
-/// 帯を組む。swatches は塗りの見本の [[名前, #RRGGBB], ...]、borders は罫線のメニューの [[名前, "<操作> <線>"], ...] の JSON。
+/// 帯を組む。swatches は塗りの見本の [[名前, #RRGGBB], ...]、borders は罫線のメニューの border_menu_json。
 /// on_action(kind, arg): kind は bold、fill（arg は #RRGGBB か none）、align（left、center、right）、num（表示の形式の文字）、
 /// border（arg は borders の 2 つ目）、
 /// merge と unmerge、undo と redo、filter（arg は空）。
@@ -25,9 +25,9 @@ extern "js" fn setup_format_bar(
   #|  // 罫線の項目の絵。薄い点線の格子の上に、引く辺を描く（太い外枠は太く。罫線なしは格子だけ）
   #|  const sides = { bottom: ["M4 20h16"], top: ["M4 4h16"], left: ["M4 4v16"], right: ["M20 4v16"],
   #|    outside: ["M4 4h16v16H4z"], all: ["M4 4h16v16H4z", "M12 4v16", "M4 12h16"], none: [] };
-  #|  $("#fmt-border-menu").innerHTML = JSON.parse(borders).map(([n, arg]) => {
-  #|    const [op, line] = arg.split(" ");
-  #|    const paths = sides[op].map((d) => `<path d="${d}" stroke-width="${line === "medium" ? 3.5 : 2}"/>`).join("");
+  #|  $("#fmt-border-menu").innerHTML = JSON.parse(borders).map(([n, arg, op, thick]) => {
+  #|    // 絵の無い操作は格子だけにする（メニュー全体を止めない）
+  #|    const paths = (sides[op] || []).map((d) => `<path d="${d}" stroke-width="${thick ? 3.5 : 2}"/>`).join("");
   #|    return `<button class="fmt-item" role="menuitem" data-border="${arg}" type="button" tabindex="-1"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v16H4zM12 4v16M4 12h16" stroke-dasharray="2 2" stroke-width="1" opacity="0.5"/>${paths}</svg>${n}</button>`;
   #|  }).join("");
   #|  const disabled = () => $("#fmt-bold").getAttribute("aria-disabled") === "true";

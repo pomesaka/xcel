@@ -620,6 +620,8 @@ fn revert(app : App, undo : Bool) -> Unit {
     app.edit_error = text
     show_errors(app)
   }
+  // 捨てた歩で列が変わったので、送らないときも帯を合わせる
+  render_band(app)
   guard step is Some(step) else { return }
   let push = fn(back : Step) {
     if undo {

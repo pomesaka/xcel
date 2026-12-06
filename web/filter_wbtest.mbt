@@ -271,3 +271,22 @@ test "filter_range_of_region: 2 セル以上の範囲を読み、1 つのセル�
     assert_eq(filter_range_of_region(c.0), c.1, msg=c.0.stringify())
   }
 }
+
+///|
+test "single_target: 1 つのセルか、1 つの結合とちょうど同じ範囲だけ" {
+  let merges : Array[Merge] = [{ r0: 0, c0: 0, r1: 1, c1: 1, }]
+  let cases : Array[(Merge, Bool)] = [
+    ({ r0: 4, c0: 4, r1: 4, c1: 4, }, true),
+    ({ r0: 0, c0: 0, r1: 1, c1: 1, }, true),
+    // 結合を含むが、結合より広い
+    ({ r0: 0, c0: 0, r1: 2, c1: 1, }, false),
+    ({ r0: 4, c0: 4, r1: 5, c1: 4, }, false),
+  ]
+  for c in cases {
+    assert_eq(
+      single_target(merges, c.0),
+      c.1,
+      msg="\{c.0.r0},\{c.0.c0}:\{c.0.r1},\{c.0.c1}",
+    )
+  }
+}

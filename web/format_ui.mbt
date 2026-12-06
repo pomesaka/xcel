@@ -114,17 +114,44 @@ fn format_patch(action : FormatAction, cur : FormatState?) -> @core.FormatPatch 
 }
 
 ///|
-/// 罫線のメニューの項目（見せる名前, FormatAction::parse の "border" の arg）。消す「罫線なし」は最後に置く。
-let border_items : Array[(String, String)] = [
-  ("下罫線", "bottom thin"),
-  ("上罫線", "top thin"),
-  ("左罫線", "left thin"),
-  ("右罫線", "right thin"),
-  ("外枠", "outside thin"),
-  ("格子", "all thin"),
-  ("太い外枠", "outside medium"),
-  ("罫線なし", "none thin"),
+/// 罫線のメニューの項目（見せる名前, 引く罫線）。消す「罫線なし」は最後に置く。
+/// 罫線なしは線を引かないが、本文の line は要るので Thin を入れる。
+let border_items : Array[(String, @core.RangeBorder)] = [
+  ("下罫線", { op: Bottom, line: Thin, }),
+  ("上罫線", { op: Top, line: Thin, }),
+  ("左罫線", { op: Left, line: Thin, }),
+  ("右罫線", { op: Right, line: Thin, }),
+  ("外枠", { op: Outside, line: Thin, }),
+  ("格子", { op: All, line: Thin, }),
+  ("太い外枠", { op: Outside, line: Medium, }),
+  ("罫線なし", { op: NoBorder, line: Thin, }),
 ]
+
+///|
+/// 罫線のメニューの項目のボタンが送る arg（"<操作> <線>"）。FormatAction::parse の "border" が読み戻す。
+fn border_arg(b : @core.RangeBorder) -> String {
+  @view.border_op_name(b.op) +
+  " " +
+  (match b.line {
+    Thin => "thin"
+    Medium => "medium"
+  })
+}
+
+///|
+/// setup_format_bar に渡す罫線のメニューの JSON。[[名前, arg, 操作の名前（絵の辺）, 太いか], ...]。
+fn border_menu_json() -> String {
+  Json::array(
+    border_items.map(b => {
+      Json::array([
+        Json::string(b.0),
+        Json::string(border_arg(b.1)),
+        Json::string(@view.border_op_name(b.1.op)),
+        Json::boolean(b.1.line is Medium),
+      ])
+    }),
+  ).stringify()
+}
 
 ///|
 /// 帯の塗りの見本。セルに書く中身の色で、テーマの役割でない。名前は読み上げと title に使う。
@@ -183,6 +210,8 @@ priv struct BandButtons {
   /// 元に戻すとやり直すを押せるか（history_buttons）
   undo : Bool
   redo : Bool
+  /// シートを開いているか（「フィルター」を押せるか）
+  sheet : Bool
   /// 開いているシートにオートフィルターがあるか（「フィルター」の aria-pressed）
   filter : Bool
 }
@@ -192,12 +221,17 @@ priv struct BandButtons {
 /// 描くたびに呼び、前に写したものと同じなら DOM に触れない。
 fn render_band(app : App) -> Unit {
   let (undo, redo) = history_buttons(app.history)
-  let now = { undo, redo, filter: app.sheet is Some({ filter: Some(_), .. }), }
+  let now = {
+    undo,
+    redo,
+    sheet: app.sheet is Some(_),
+    filter: app.sheet is Some({ filter: Some(_), .. }),
+  }
   if app.band_shown == Some(now) {
     return
   }
   app.band_shown = Some(now)
-  render_band_buttons(now.undo, now.redo, app.sheet is Some(_), now.filter)
+  render_band_buttons(now.undo, now.redo, now.sheet, now.filter)
 }
 
 ///|
@@ -238,6 +272,12 @@ fn load_format(app : App) -> Unit {
 /// 帯のボタンの操作。kind は bold、fill、align、num、border、merge、unmerge、undo、redo、filter、arg はその値。
 fn format_action(app : App, kind : String, arg : String) -> Unit {
   if kind == "undo" || kind == "redo" {
+    // ⌘Z は打っている途中なら打った文字を戻す（key_action の Pass）。ボタンが書いたセルを戻すと、同じ名前で別のものを戻す
+    if app.editing {
+      app.edit_error = "打っている途中は元に戻さない。Enter で確定するか Esc で取り消してから押す"
+      show_errors(app)
+      return
+    }
     revert(app, kind == "undo")
   } else if kind == "filter" {
     toggle_filter(app)

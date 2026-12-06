@@ -731,13 +731,17 @@ test "FormatAction::parse: 帯のボタンの綴りを読み、読めないも�
 }
 
 ///|
-test "border_items: 罫線のメニューの項目は、どれも Border として読める" {
-  assert_eq(border_items.map(b => b.1), [
+test "border_items: 罫線のメニューの項目の arg は、同じ罫線として読み戻せる" {
+  assert_eq(border_items.map(b => border_arg(b.1)), [
     "bottom thin", "top thin", "left thin", "right thin", "outside thin", "all thin",
     "outside medium", "none thin",
   ])
   for b in border_items {
-    assert_true(FormatAction::parse("border", b.1) is Some(Border(_)), msg=b.0)
+    assert_eq(
+      FormatAction::parse("border", border_arg(b.1)),
+      Some(Border(b.1)),
+      msg=b.0,
+    )
   }
 }
 

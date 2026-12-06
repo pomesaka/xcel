@@ -289,6 +289,12 @@ priv enum FilterToggle {
 }
 
 ///|
+/// 選んだ範囲 m（結合で広げた後）が 1 つのセルか、1 つの結合とちょうど同じか。フィルターの範囲をサーバーに聞くのはこのとき。
+fn single_target(merges : Array[Merge], m : Merge) -> Bool {
+  (m.r0 == m.r1 && m.c0 == m.c1) || merges.contains(m)
+}
+
+///|
 /// filter はシートの今のフィルター、range は選んだ範囲（結合で広げた後）、single は 1 つのセルか 1 つの結合だけを選んでいるか、
 /// cursor は打つ先。フィルターがあれば、選んだ範囲によらず外す（Excel と同じ）。
 fn filter_toggle(

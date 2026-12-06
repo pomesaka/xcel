@@ -1520,11 +1520,7 @@ fn main {
           Json::array([Json::string(s.0), Json::string(s.1)])
         }),
       ).stringify(),
-      Json::array(
-        border_items.map(b => {
-          Json::array([Json::string(b.0), Json::string(b.1)])
-        }),
-      ).stringify(),
+      border_menu_json(),
       fn(kind, arg) { format_action(app, kind, arg) },
     )
     setup_find(fn(kind, arg) { on_find_event(app, kind, arg) })

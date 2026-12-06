@@ -280,7 +280,7 @@ fn toggle_filter(app : App) -> Unit {
     filter_toggle(
       sv.filter,
       core_range(m),
-      app.sel.anchor == app.sel.corner,
+      single_target(sv.merges, m),
       app.sel.cursor,
     ) {
     Remove =>
