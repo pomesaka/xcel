@@ -66,19 +66,7 @@ fn Expr::each_node(self : Expr, f : (Expr) -> Unit) -> Unit {
 /// 静的な参照をつないだ範囲は、両側を囲む範囲を 1 つ足す。
 pub fn Expr::references(self : Expr) -> Array[RefUse] {
   let out : Array[RefUse] = []
-  self.each_node(e => {
-    match e {
-      Cell(_) | Area(_) | Ref3d(_) => out.push(static_ref(e).unwrap())
-      Binary(Intersect, _, _) if static_ref(e) is Some(u) => out.push(u)
-      Binary(Range, l, r) =>
-        match (static_ref(l), static_ref(r)) {
-          (Some(a), Some(b)) if a.sheet == b.sheet =>
-            out.push({ sheet: a.sheet, range: hull(a.range, b.range), })
-          _ => ()
-        }
-      _ => ()
-    }
-  })
+  self.each_reference((u, _) => out.push(u))
   out
 }
 
@@ -91,46 +79,58 @@ pub fn Expr::references(self : Expr) -> Array[RefUse] {
 /// 引数が関数の呼び出し（`ROW(IF(B1,A1,A2))`）なら、中の参照は値を読むものとして残す。
 pub fn Expr::value_references(self : Expr) -> Array[RefUse] {
   let out : Array[RefUse] = []
-  self.each_value_node(e => {
+  self.each_reference((u, value) => if value { out.push(u) })
+  out
+}
+
+///|
+/// references の参照を、前から順に、値を読むか（value_references に入るか）と組にして f に渡す。
+/// 参照を 1 回のたどりで、依存と循環の判定の両方に使うために置く。
+pub fn Expr::each_reference(self : Expr, f : (RefUse, Bool) -> Unit) -> Unit {
+  self.each_node_reading(true, (e, value) => {
     match e {
-      Cell(_) | Area(_) | Ref3d(_) => out.push(static_ref(e).unwrap())
-      Binary(Intersect, _, _) if static_ref(e) is Some(u) => out.push(u)
+      Cell(_) | Area(_) | Ref3d(_) => f(static_ref(e).unwrap(), value)
+      Binary(Intersect, _, _) if static_ref(e) is Some(u) => f(u, value)
       Binary(Range, l, r) =>
         match (static_ref(l), static_ref(r)) {
           (Some(a), Some(b)) if a.sheet == b.sheet =>
-            out.push({ sheet: a.sheet, range: hull(a.range, b.range), })
+            f({ sheet: a.sheet, range: hull(a.range, b.range), }, value)
           _ => ()
         }
       _ => ()
     }
   })
-  out
 }
 
 ///|
-/// each_node と同じく前から順にたどるが、位置だけを使う引数に直に書かれた参照（static_ref）には入らない。
-fn Expr::each_value_node(self : Expr, f : (Expr) -> Unit) -> Unit {
-  f(self)
+/// each_node と同じく前から順にたどり、節ごとに、その節が値を読む所にあるかを添える。位置だけを使う引数に
+/// 直に書かれた参照（static_ref）とその中の節は、値を読まない。
+fn Expr::each_node_reading(
+  self : Expr,
+  value : Bool,
+  f : (Expr, Bool) -> Unit,
+) -> Unit {
+  f(self, value)
   if static_intersection(self) {
     return
   }
+  let go = (x : Expr) => x.each_node_reading(value, f)
   match self {
     Call(name, args) =>
       for i, a in args {
-        if position_only(name, args, i) && is_static_reference(a) {
-          continue
-        }
-        a.each_value_node(f)
+        let reads = value &&
+          !(position_only(name, args, i) && is_static_reference(a))
+        a.each_node_reading(reads, f)
       }
     Apply(callee, args) => {
-      callee.each_value_node(f)
-      args.each(a => a.each_value_node(f))
+      go(callee)
+      args.each(go)
     }
-    Unary(_, x) | Percent(x) | Paren(x) => x.each_value_node(f)
-    Union(xs) => xs.each(x => x.each_value_node(f))
+    Unary(_, x) | Percent(x) | Paren(x) => go(x)
+    Union(xs) => xs.each(go)
     Binary(_, l, r) => {
-      l.each_value_node(f)
-      r.each_value_node(f)
+      go(l)
+      go(r)
     }
     _ => ()
   }
