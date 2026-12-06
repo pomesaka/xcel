@@ -189,13 +189,8 @@ fn Parser::skip_ws(self : Parser) -> Unit {
 /// 空白を飛ばし、s が続いていれば読み進めて true。
 fn Parser::eat(self : Parser, s : String) -> Bool {
   self.skip_ws()
-  let cs = s.to_array()
-  for i, c in cs {
-    if self.peek_at(self.pos + i) != Some(c) {
-      return false
-    }
-  }
-  self.pos += cs.length()
+  guard self.match_len(s) is Some(n) else { return false }
+  self.pos += n
   true
 }
 
@@ -713,16 +708,20 @@ fn Parser::try_trim_area(self : Parser, sheet : String?) -> Expr? {
           ) {
       self.pos += 1
     }
-    String::from_array(self.src[s:self.pos])
+    s
   }
-  let a = end_text()
+  let a_start = end_text()
+  let a_end = self.pos
+  // 文字列にするのは端を切る綴りが続くときだけ。ほとんどの参照はここで戻る
   guard trim_spellings.search_by(t => self.at(t.0)) is Some(k) else {
     self.pos = start
     return None
   }
+  let a = String::from_array(self.src[a_start:a_end])
   let (symbol, mode) = trim_spellings[k]
   self.pos += symbol.length()
-  let b = end_text()
+  let b_start = end_text()
+  let b = String::from_array(self.src[b_start:self.pos])
   let area : AreaRef? = if self.peek() is Some(c) &&
     (is_word_char(c) || c == '(') {
     None
@@ -748,12 +747,21 @@ fn Parser::try_trim_area(self : Parser, sheet : String?) -> Expr? {
 ///|
 /// pos から s が続くか（読み進めない）。
 fn Parser::at(self : Parser, s : String) -> Bool {
-  for i, c in s.to_array() {
+  self.match_len(s) is Some(_)
+}
+
+///|
+/// 今の位置から s が続いていれば、その文字の数。
+/// WHY 文字の配列に写さずに比べる: 式を読むたびに何度も呼ばれ、写す分の確保と解放が、ブックを開く時間の 1 割近くを使った（2026-12-06）
+fn Parser::match_len(self : Parser, s : String) -> Int32? {
+  let mut i = 0
+  for c in s {
     if self.peek_at(self.pos + i) != Some(c) {
-      return false
+      return None
     }
+    i += 1
   }
-  true
+  Some(i)
 }
 
 ///|
