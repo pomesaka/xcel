@@ -89,6 +89,33 @@ fn covers(ranges : Array[Range], at : CellRef) -> Bool {
 }
 
 ///|
+/// どれかの規則が掛かるセルをすべて含む、最も小さい矩形。規則が無ければ None。
+fn CfPlan::bounds(self : CfPlan) -> Range? {
+  let mut out : Range? = None
+  for e in self.entries {
+    for r in e.0.ranges {
+      out = Some(
+        match out {
+          None => r
+          Some(b) =>
+            {
+              start: {
+                row: @cmp.minimum(b.start.row, r.start.row),
+                col: @cmp.minimum(b.start.col, r.start.col),
+              },
+              end: {
+                row: @cmp.maximum(b.end.row, r.end.row),
+                col: @cmp.maximum(b.end.col, r.end.col),
+              },
+            }
+        },
+      )
+    }
+  }
+  out
+}
+
+///|
 /// 範囲のどれかに、規則の掛かるセルがあるか。無ければ評価を飛ばせる。
 pub fn CfPlan::is_empty(self : CfPlan) -> Bool {
   self.entries.length() == 0
@@ -367,10 +394,12 @@ pub fn cf_bars(
   let bars = []
   let failures : Array[(Int32, CellRef, String)] = []
   let seen_failure : Map[Int32, Bool] = Map([])
-  if plan.is_empty() {
+  // 規則の掛からないセルは塗られず、棒も評価できない規則も出ない。たどるのは、規則の範囲を囲む矩形と range の
+  // 交わりだけにする（範囲を省いた問いは、シートの使っている範囲を渡す。遠くのセルに 1 つ書くと、それが広がる）
+  guard plan.bounds() is Some(b) && b.intersect(range) is Some(area) else {
     return { bars, failures, rule_rows: Map([]), }
   }
-  for row in range.start.row..<=range.end.row {
+  for row in area.start.row..<=area.end.row {
     // 続いている棒の (始まりの列, (塗り, priority))。
     let mut open : (Int32, (String, Int32))? = None
     let close = fn(start : Int32, end : Int32, paint : (String, Int32)) {
@@ -384,7 +413,7 @@ pub fn cf_bars(
         priority: paint.1,
       })
     }
-    for col in range.start.col..<=range.end.col {
+    for col in area.start.col..<=area.end.col {
       let at : CellRef = { row, col, }
       let out = plan.evaluate(sheet, styles.dxfs, at, ev)
       for f in out.failures {
@@ -411,7 +440,7 @@ pub fn cf_bars(
       }
     }
     match open {
-      Some((s, f0)) => close(s, range.end.col, f0)
+      Some((s, f0)) => close(s, area.end.col, f0)
       None => ()
     }
   }

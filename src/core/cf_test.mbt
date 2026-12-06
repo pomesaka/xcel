@@ -290,6 +290,40 @@ test "cellIs でセルの値を比べる" {
 }
 
 ///|
+test "棒は、問いの範囲と規則の範囲の重なりだけから作る" {
+  let s = @core.Sheet::new("S")
+  add_cf(s, {
+    ranges: [rng("B1:F1"), rng("B3:F3")],
+    rules: [rule(Expression("dx<3"), 1, Some(0))],
+  })
+  // 規則の範囲の右の端まで塗る棒
+  add_cf(s, {
+    ranges: [rng("H5:I5")],
+    rules: [rule(Expression("TRUE"), 2, Some(0))],
+  })
+  // (問いの範囲, 棒（行, 始まり, 終わり）)
+  let cases : Array[(String, Array[(Int32, String, String)])] = [
+    ("A1:H3", [(0, "B1", "D1"), (2, "B3", "D3")]),
+    // 規則の範囲よりずっと広い範囲（シートの使っている範囲が遠くまで広がったとき）
+    ("A1:ZZ5000", [(0, "B1", "D1"), (2, "B3", "D3"), (4, "H5", "I5")]),
+    // 問いの範囲が棒の途中で切る
+    ("C1:C3", [(0, "C1", "C1"), (2, "C3", "C3")]),
+    ("A2:H2", []),
+    ("J1:K9", []),
+  ]
+  for c in cases {
+    let report = @core.cf_bars(s, styles_with_dxfs(), rng(c.0), fake([]), ctx, _ => {
+      None
+    })
+    assert_eq(
+      report.bars.map(b => (b.row, b.from.to_a1(), b.to.to_a1())),
+      c.1,
+      msg=c.0,
+    )
+  }
+}
+
+///|
 test "塗りを行ごとの棒にまとめる" {
   let s = @core.Sheet::new("S")
   // B〜D 列（基準 B からのずれ 0〜2）は赤、E〜F 列は緑、G 列は塗らない。行 2 は規則の外。
