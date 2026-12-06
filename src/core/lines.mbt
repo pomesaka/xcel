@@ -397,6 +397,7 @@ pub fn LineEdit::index_before(self : LineEdit, row : Int32) -> Int32? {
 
 ///|
 /// 編集の並びを順に当てた後に、axis の座標（行か列）が移る先。ほかの軸の編集は飛ばす（行と列の動きは互いに依らない）。
+/// 帯の編集（セルの挿入と削除）も飛ばす。帯の編集は行全体と列全体を動かさない（行の情報、列の情報、部品の中の行と同じ）。
 /// 途中で消えれば None。
 pub fn index_after(
   edits : ArrayView[LineEdit],
@@ -405,7 +406,7 @@ pub fn index_after(
 ) -> Int32? {
   let mut r = i
   for e in edits {
-    if e.axis() != axis {
+    if e.axis() != axis || e.across() is Band(..) {
       continue
     }
     match e.index(r) {
