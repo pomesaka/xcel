@@ -30,6 +30,8 @@ pub fn axis_name(@core.Axis) -> String
 
 pub fn border_json(@core.Border, @core.ColorContext) -> @json.Json
 
+pub fn border_op_name(@core.BorderOp) -> String
+
 pub fn call_at(String, Int32) -> (String, Int32)?
 
 pub fn cell_align(@core.HAlign, @core.Value) -> Align
@@ -123,6 +125,10 @@ pub fn merge_route(String) -> MergeOp?
 pub fn parse_align(String) -> @core.HAlign?
 
 pub fn parse_autofilter_body(@json.Json, (String) -> @core.AutoFilter?) -> Result[AutoFilterBody, String]
+
+pub fn parse_border_line(String) -> @core.BorderLine?
+
+pub fn parse_border_op(String) -> @core.BorderOp?
 
 pub fn parse_cf_rule(@json.Json, @core.StyleTable) -> Result[CfRuleSpec, String]
 
@@ -383,7 +389,7 @@ pub fn FlatValue::key_text(Self) -> String
 
 #derive(Eq, @debug.Debug)
 pub(all) enum FormatBody {
-  Apply(sheet~ : String, range~ : @core.Range, patch~ : @core.FormatPatch, client~ : String, base~ : Int32?)
+  Apply(sheet~ : String, range~ : @core.Range, patch~ : @core.FormatPatch, border~ : @core.RangeBorder?, client~ : String, base~ : Int32?)
   Restore(sheet~ : String, items~ : Array[StyleRestore], client~ : String, base~ : Int32?)
 }
 pub fn FormatBody::to_json(Self) -> @json.Json

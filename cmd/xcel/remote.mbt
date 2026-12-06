@@ -47,7 +47,12 @@ priv enum RemoteOp {
     case_sensitive~ : Bool,
   )
   /// 範囲の書式を変える
-  Format(sheet~ : String?, range~ : @core.Range, patch~ : @core.FormatPatch)
+  Format(
+    sheet~ : String?,
+    range~ : @core.Range,
+    patch~ : @core.FormatPatch,
+    border~ : @core.RangeBorder?,
+  )
   Changes(clear~ : Bool)
   Save
   Comments
@@ -342,7 +347,7 @@ fn parse_remote(args : Array[String]) -> RemoteCommand? raise UsageError {
     "format" => {
       let (pos, flags) = parse_flags(
         rest,
-        ["sheet", "num-fmt", "fill", "align"],
+        ["sheet", "num-fmt", "fill", "align", "border", "line"],
         switches=["bold", "no-bold", "wrap", "no-wrap"],
       )
       guard pos is [path, r] else { raise bad() }
@@ -390,14 +395,48 @@ fn parse_remote(args : Array[String]) -> RemoteCommand? raise UsageError {
         fill,
         horizontal,
         wrap,
+        border: None,
       }
-      guard patch !=
-        { num_fmt: None, bold: None, fill: None, horizontal: None, wrap: None, } else {
+      let line = match flags.get("line") {
+        Some(l) =>
+          match @view.parse_border_line(l) {
+            Some(x) => Some(x)
+            None => raise UsageError("bad --line \{l}: thin or medium")
+          }
+        None => None
+      }
+      let border = match (flags.get("border"), line) {
+        (Some(b), _) =>
+          match @view.parse_border_op(b) {
+            Some(op) =>
+              Some(@core.RangeBorder::{ op, line: line.unwrap_or(Thin), })
+            None =>
+              raise UsageError(
+                "bad --border \{b}: bottom, top, left, right, outside, all or none",
+              )
+          }
+        (None, Some(_)) =>
+          raise UsageError("--line は --border と一緒に使う")
+        (None, None) => None
+      }
+      guard border is Some(_) ||
+        patch !=
+        {
+          num_fmt: None,
+          bold: None,
+          fill: None,
+          horizontal: None,
+          wrap: None,
+          border: None,
+        } else {
         raise UsageError(
-          "--num-fmt、--bold、--no-bold、--fill、--align、--wrap、--no-wrap のどれかを渡す",
+          "--num-fmt、--bold、--no-bold、--fill、--align、--wrap、--no-wrap、--border のどれかを渡す",
         )
       }
-      Some({ path, op: Format(sheet=flags.get("sheet"), range~, patch~), })
+      Some({
+        path,
+        op: Format(sheet=flags.get("sheet"), range~, patch~, border~),
+      })
     }
     "changes" => {
       let (pos, flags) = parse_flags(rest, [], switches=["clear"])
@@ -715,7 +754,7 @@ fn remote_request(
       }
       Ok((POST, "/api/sort", Some(body.to_json())))
     }
-    Format(sheet~, range~, patch~) => {
+    Format(sheet~, range~, patch~, border~) => {
       let name = match sheet_name(sheet) {
         Ok(n) => n
         Err(m) => return Err(m)
@@ -724,6 +763,7 @@ fn remote_request(
         sheet=name,
         range~,
         patch~,
+        border~,
         client="",
         base=None,
       )

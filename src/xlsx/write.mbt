@@ -136,6 +136,10 @@ fn check_unwritable(
     styles.fills[:fills.length()] == fills[:] else {
     raise fail("", "changing existing fills is not supported")
   }
+  // 罫線は足すだけ（StyleTable は元の罫線を書き換えない）。数だけを確かめる
+  guard styles.borders.length() >= book.parts.borders else {
+    raise fail("", "removing existing borders is not supported")
+  }
   let dxfs = book.parts.dxfs
   guard styles.dxfs.length() >= dxfs.length() &&
     styles.dxfs[:dxfs.length()] == dxfs[:] else {
@@ -1308,6 +1312,7 @@ fn save_styles(
   let new_xfs = styles.cell_formats.length() - n_old
   let new_fonts = styles.fonts.length() - parts.fonts.length()
   let new_fills = styles.fills.length() - parts.fills.length()
+  let new_borders = styles.borders.length() - parts.borders
   let new_fmts = styles
     .custom_num_fmts()
     .filter(p => !parts.num_fmts.contains(p))
@@ -1315,15 +1320,13 @@ fn save_styles(
   if new_xfs <= 0 &&
     new_fonts <= 0 &&
     new_fills <= 0 &&
+    new_borders <= 0 &&
     new_fmts.is_empty() &&
     new_dxfs <= 0 {
     return
   }
   guard parts.styles is Some(part) else {
     raise fail("", "the workbook has no styles part to add formats to")
-  }
-  guard styles.borders.length() == parts.borders else {
-    raise fail(part, "adding borders is not supported")
   }
   let (bom, src) = part_text(archive, part)
   let top = top_level(part, src)
@@ -1392,6 +1395,15 @@ fn save_styles(
     }
     if !append("fills", items.to_string(), styles.fills.length()) {
       raise fail(part, "no fills")
+    }
+  }
+  if new_borders > 0 {
+    let items = StringBuilder()
+    for b in styles.borders[parts.borders:] {
+      items.write_string(border_xml(p, b))
+    }
+    if !append("borders", items.to_string(), styles.borders.length()) {
+      raise fail(part, "no borders")
     }
   }
   if new_xfs > 0 {
@@ -1563,6 +1575,27 @@ fn fill_xml(
       "<\{p}fill><\{p}patternFill patternType=\"solid\"><\{p}fgColor \{color_attrs(c)}/><\{p}bgColor indexed=\"64\"/></\{p}patternFill></\{p}fill>"
     Other(kind) => raise fail(part, "adding a \{kind} fill is not supported")
   }
+}
+
+///|
+/// 足す `<border>`。辺は CT_Border の順（left、right、top、bottom、diagonal）に書き、線の無い辺は空の要素にする
+/// （Excel が書く形）。色の無い辺は `<color>` を書かない（自動の色）。
+fn border_xml(p : String, b : @core.Border) -> String {
+  let side = (name : String, s : @core.BorderSide?) => {
+    match s {
+      None => "<\{p}\{name}/>"
+      Some({ style, color: None, }) =>
+        "<\{p}\{name} style=\"\{style.to_attr()}\"/>"
+      Some({ style, color: Some(c), }) =>
+        "<\{p}\{name} style=\"\{style.to_attr()}\"><\{p}color \{color_attrs(c)}/></\{p}\{name}>"
+    }
+  }
+  "<\{p}border>" +
+  side("left", b.left) +
+  side("right", b.right) +
+  side("top", b.top) +
+  side("bottom", b.bottom) +
+  "<\{p}diagonal/></\{p}border>"
 }
 
 ///|
