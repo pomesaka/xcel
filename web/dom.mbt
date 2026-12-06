@@ -280,10 +280,15 @@ extern "js" fn setup_editing(
   #|    if (!multi) bar.scrollTop = 0;
   #|    more.hidden = !(lines > 1 && !multi);
   #|  };
-  #|  // 続く行を見せるボタン。押すと数式バーに focus を移す（focus した数式バーは全部の行に伸びる）。
-  #|  // focus していない間の数式バーは先頭の行を見せていたので、caret も先頭に置き、見えていた所から読み進められるようにする
+  #|  // 続く行を見せるボタン。押すと数式バーに focus を移す（focus した数式バーは 6 行まで伸び、その先はスクロールする）。
+  #|  // セルの editor で打っている途中なら、editor の caret と選択を引き継ぐ（続けて打つ文字を同じ所に入れる）。
+  #|  // 打っていなければ、focus していない間の数式バーは先頭の行を見せていたので、caret も先頭に置く
   #|  more.addEventListener("mousedown", (e) => e.preventDefault());
-  #|  more.addEventListener("click", () => { bar.focus({ preventScroll: true }); bar.setSelectionRange(0, 0); });
+  #|  more.addEventListener("click", () => {
+  #|    const [s, e] = document.activeElement === ed ? [ed.selectionStart, ed.selectionEnd] : [0, 0];
+  #|    bar.focus({ preventScroll: true });
+  #|    bar.setSelectionRange(s, e);
+  #|  });
   #|  bar.addEventListener("focus", () => window.__xcelFitBar());
   #|  bar.addEventListener("blur", () => window.__xcelFitBar());
   #|  const at = (e) => {
