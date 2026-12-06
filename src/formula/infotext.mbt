@@ -605,13 +605,26 @@ fn fn_numbervalue(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
   }
   let dec = first(1, '.')
   let group = first(2, ',')
+  // 渡した小数点と桁区切りが同じ文字なら #VALUE!。桁区切りを省いて既定の "," と重なるときは、小数点として読む。
+  // 根拠は Excel が保存した値（NUMBERVALUE("(2500.27)",".",".,") が #VALUE!、NUMBERVALUE("(2500,27E+6%)%",",") が -250027）
+  if !absent(args, 2) && dec == group {
+    raise Fail(Value)
+  }
   let buf = StringBuilder()
   let mut seen_dec = false
   let mut percent = 0
+  // 数を囲む括弧は負の数。% は括弧の中と外のどちらにも付けられる。根拠は Excel が保存した値
+  // （NUMBERVALUE("(2.500,27)",",",".") が -2500.27、NUMBERVALUE("(2,500.27%)%") が -0.250027）
+  let mut opened = false
+  let mut closed = false
   for c in text {
     if c == ' ' {
       continue
-    } else if percent > 0 && c != '%' {
+    } else if c == '(' && !opened && buf.is_empty() && percent == 0 {
+      opened = true
+    } else if c == ')' && opened && !closed {
+      closed = true
+    } else if (percent > 0 || closed) && c != '%' {
       raise Fail(Value)
     } else if c == '%' {
       percent += 1
@@ -630,11 +643,18 @@ fn fn_numbervalue(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
     }
   }
   let s = buf.to_string()
+  // 括弧の中の符号は #VALUE!。根拠は Excel が保存した値（NUMBERVALUE("(-2500.27E+2%)%") が #VALUE!）
+  if opened && (!closed || s.has_prefix("-") || s.has_prefix("+")) {
+    raise Fail(Value)
+  }
   if s == "" {
     return num(0.0)
   }
   match plain_number(s) {
-    Some(x) => num(x / @math.pow(100.0, percent.to_double()))
+    Some(x) => {
+      let x = x / @math.pow(100.0, percent.to_double())
+      num(if opened { -x } else { x })
+    }
     None => raise Fail(Value)
   }
 }

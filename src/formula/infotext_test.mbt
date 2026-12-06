@@ -143,6 +143,13 @@ test "日付、文字、情報、検索の関数: エラーと境目" {
       ("NUMBERVALUE(\"9%%\")", n(0.0009)),
       ("NUMBERVALUE(\"1.2.3\")", err(Value)),
       ("NUMBERVALUE(\"1.2,3\")", err(Value)),
+      ("NUMBERVALUE(\"(1.5)\")", n(-1.5)),
+      ("NUMBERVALUE(\"(3 000,5%)%\",\",\",\" \")", n(-0.30005)),
+      ("NUMBERVALUE(\"(12\")", err(Value)),
+      ("NUMBERVALUE(\"(12)3\")", err(Value)),
+      ("NUMBERVALUE(\"(-4)\")", err(Value)),
+      ("NUMBERVALUE(\"7.5\",\".\",\".\")", err(Value)),
+      ("NUMBERVALUE(\"7,5\",\",\")", n(7.5)),
       // 1900 年の初めの曜日は Excel の暦で数える（シリアル値 1 は日曜）
       ("WEEKNUM(0)", n(0.0)),
       ("WEEKNUM(7,1)", n(1.0)),
