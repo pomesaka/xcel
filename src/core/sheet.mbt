@@ -148,6 +148,13 @@ pub fn Cell::with_style(self : Cell, style : Int32) -> Cell {
 }
 
 ///|
+/// 値も式も読みもメモも無く、書式の番号だけを持つセルか（番号が 0 でもよい）。シートはこのセルを書式の帯に入れる。
+/// 欄を全部書くのは、Cell に欄が増えたときにここで止め、新しい欄を持つセルを帯に入れて消さないため。
+fn Cell::is_style_only(self : Cell) -> Bool {
+  self is { value: Empty, formula: None, phonetic: None, note: None, style: _, }
+}
+
+///|
 /// 行に書かれた高さ（ポイント）。xlsx の `<row>` の ht と customHeight の写し。
 /// Custom は customHeight="1" の付いた高さで、人が決めた（見出しの境のドラッグ、メニュー、`xcel row-height`）。
 /// Fitted は customHeight の無い高さで、中身に合わせた（Excel が書くか、画面が改行に合わせて伸ばした）。
@@ -250,20 +257,56 @@ priv struct RowData {
 }
 
 ///|
-/// 行の中のセル。列の番号の昇順に並べた 2 つの配列で持ち、二分探索で引く。xlsx は列の順にセルを書くので、
+/// 行の中のセル。中身のセル（Cell::is_style_only でないセル）と書式の帯の 2 つで持つ。
+/// 中身のセルは列の番号の昇順に並べた 2 つの配列で持ち、二分探索で引く。xlsx は列の順にセルを書くので、
 /// 読むときの挿入はたいてい末尾に足すだけで済む。木（SortedMap）より、開く時間とメモリが小さい。
+/// 書式の帯は、書式だけのセルが同じ書式の番号で続く列の範囲で、run_first、run_last、run_style の同じ位置が 1 本を表す。
+/// WHY: 実際のブックのセルの 98% は書式だけのセル（ガントの塗りの枠など）で、横に同じ書式が続く。
+/// セルを 1 つずつ持つと、モデルの大半をこのセルが占める。
+/// 決まり（check_runs が確かめる）:
+/// 1. 1 つの列は、中身のセル、ちょうど 1 本の帯、どちらでもない、のどれか 1 つにだけ入る
+/// 2. 帯は列の昇順で重ならず、隣り合う同じ書式の帯は 1 本につなぐ
+/// 3. 帯には書式だけのセルだけが入り、中身のセルの並びには書式だけのセルを入れない
+/// 帯の割りとつなぎは set と remove だけが行う。
 priv struct RowCells {
   cols : Array[Int32]
   cells : Array[Cell]
+  run_first : Array[Int32]
+  run_last : Array[Int32]
+  run_style : Array[Int32]
+}
+
+///|
+/// 書式の番号ごとの、書式だけの Cell の控え。帯のセルを読むときに、番号ごとに 1 つの Cell を返す
+/// （Cell は書き換えられないので、共有しても見え方は変わらない）。
+priv struct Blanks {
+  cells : Map[Int32, Cell]
+}
+
+///|
+fn Blanks::new() -> Blanks {
+  { cells: Map([]), }
+}
+
+///|
+fn Blanks::get(self : Blanks, style : Int32) -> Cell {
+  match self.cells.get(style) {
+    Some(c) => c
+    None => {
+      let c = Cell::new(Empty, style~)
+      self.cells[style] = c
+      c
+    }
+  }
 }
 
 ///|
 fn RowCells::new() -> RowCells {
-  { cols: [], cells: [], }
+  { cols: [], cells: [], run_first: [], run_last: [], run_style: [], }
 }
 
 ///|
-/// col のある位置か、無ければ入れる位置。
+/// col のある位置か、無ければ入れる位置。中身のセルだけを見る。
 fn RowCells::search(self : RowCells, col : Int32) -> (Bool, Int32) {
   let n = self.cols.length()
   if n == 0 || self.cols[n - 1] < col {
@@ -283,25 +326,70 @@ fn RowCells::search(self : RowCells, col : Int32) -> (Bool, Int32) {
 }
 
 ///|
-fn RowCells::get(self : RowCells, col : Int32) -> Cell? {
-  match self.search(col) {
-    (true, i) => Some(self.cells[i])
-    _ => None
+/// 終わりの列が col 以上の最初の帯の位置。col を含む帯があればその位置で、無ければ col より右の最初の帯（無ければ帯の数）。
+fn RowCells::run_search(self : RowCells, col : Int32) -> Int32 {
+  let n = self.run_last.length()
+  if n == 0 || self.run_last[n - 1] < col {
+    return n
+  }
+  let mut lo = 0
+  let mut hi = n
+  while lo < hi {
+    let mid = (lo + hi) / 2
+    if self.run_last[mid] < col {
+      lo = mid + 1
+    } else {
+      hi = mid
+    }
+  }
+  lo
+}
+
+///|
+/// col を含む帯の位置。
+fn RowCells::run_at(self : RowCells, col : Int32) -> Int32? {
+  let j = self.run_search(col)
+  if j < self.run_first.length() && self.run_first[j] <= col {
+    Some(j)
+  } else {
+    None
   }
 }
 
 ///|
-fn RowCells::set(self : RowCells, col : Int32, cell : Cell) -> Unit {
+fn RowCells::get(self : RowCells, col : Int32, blanks : Blanks) -> Cell? {
   match self.search(col) {
-    (true, i) => self.cells[i] = cell
-    (false, i) =>
-      if i == self.cols.length() {
-        self.cols.push(col)
-        self.cells.push(cell)
-      } else {
-        self.cols.insert(i, col)
-        self.cells.insert(i, cell)
+    (true, i) => Some(self.cells[i])
+    _ =>
+      match self.run_at(col) {
+        Some(j) => Some(blanks.get(self.run_style[j]))
+        None => None
       }
+  }
+}
+
+///|
+/// セルを置く。同じ列のセルは置き換える。書式だけのセルは帯に入れ、ほかは中身のセルに入れる。
+fn RowCells::set(self : RowCells, col : Int32, cell : Cell) -> Unit {
+  if cell.is_style_only() {
+    if self.search(col) is (true, i) {
+      self.cols.remove(i) |> ignore
+      self.cells.remove(i) |> ignore
+    }
+    self.put_run(col, cell.style)
+  } else {
+    self.cut_run(col)
+    match self.search(col) {
+      (true, i) => self.cells[i] = cell
+      (false, i) =>
+        if i == self.cols.length() {
+          self.cols.push(col)
+          self.cells.push(cell)
+        } else {
+          self.cols.insert(i, col)
+          self.cells.insert(i, cell)
+        }
+    }
   }
 }
 
@@ -310,6 +398,69 @@ fn RowCells::remove(self : RowCells, col : Int32) -> Unit {
   if self.search(col) is (true, i) {
     self.cols.remove(i) |> ignore
     self.cells.remove(i) |> ignore
+  } else {
+    self.cut_run(col)
+  }
+}
+
+///|
+/// col を帯から外す。帯の中ほどなら 2 本に割る。
+fn RowCells::cut_run(self : RowCells, col : Int32) -> Unit {
+  guard self.run_at(col) is Some(j) else { return }
+  let first = self.run_first[j]
+  let last = self.run_last[j]
+  if first == last {
+    self.run_first.remove(j) |> ignore
+    self.run_last.remove(j) |> ignore
+    self.run_style.remove(j) |> ignore
+  } else if col == first {
+    self.run_first[j] = col + 1
+  } else if col == last {
+    self.run_last[j] = col - 1
+  } else {
+    self.run_last[j] = col - 1
+    self.run_first.insert(j + 1, col + 1)
+    self.run_last.insert(j + 1, last)
+    self.run_style.insert(j + 1, self.run_style[j])
+  }
+}
+
+///|
+/// col を書式 style の帯に入れる。隣の帯が同じ書式なら、つなぐ。col は中身のセルに無いこと。
+fn RowCells::put_run(self : RowCells, col : Int32, style : Int32) -> Unit {
+  if self.run_at(col) is Some(j) {
+    if self.run_style[j] == style {
+      return
+    }
+    self.cut_run(col)
+  }
+  // col を含む帯は無い。j は col より右の最初の帯
+  let j = self.run_search(col)
+  let joins_left = j > 0 &&
+    self.run_last[j - 1] == col - 1 &&
+    self.run_style[j - 1] == style
+  let joins_right = j < self.run_first.length() &&
+    self.run_first[j] == col + 1 &&
+    self.run_style[j] == style
+  match (joins_left, joins_right) {
+    (true, true) => {
+      self.run_last[j - 1] = self.run_last[j]
+      self.run_first.remove(j) |> ignore
+      self.run_last.remove(j) |> ignore
+      self.run_style.remove(j) |> ignore
+    }
+    (true, false) => self.run_last[j - 1] = col
+    (false, true) => self.run_first[j] = col
+    (false, false) =>
+      if j == self.run_first.length() {
+        self.run_first.push(col)
+        self.run_last.push(col)
+        self.run_style.push(style)
+      } else {
+        self.run_first.insert(j, col)
+        self.run_last.insert(j, col)
+        self.run_style.insert(j, style)
+      }
   }
 }
 
@@ -317,21 +468,88 @@ fn RowCells::remove(self : RowCells, col : Int32) -> Unit {
 fn RowCells::shrink_to_fit(self : RowCells) -> Unit {
   self.cols.shrink_to_fit()
   self.cells.shrink_to_fit()
+  self.run_first.shrink_to_fit()
+  self.run_last.shrink_to_fit()
+  self.run_style.shrink_to_fit()
 }
 
 ///|
+/// セルの数（帯のセルも 1 つずつ数える）。
 fn RowCells::length(self : RowCells) -> Int32 {
-  self.cols.length()
+  let mut n = self.cols.length()
+  for j in 0..<self.run_first.length() {
+    n = n + self.run_last[j] - self.run_first[j] + 1
+  }
+  n
 }
 
 ///|
 fn RowCells::is_empty(self : RowCells) -> Bool {
-  self.cols.is_empty()
+  self.cols.is_empty() && self.run_first.is_empty()
 }
 
 ///|
-fn RowCells::iter(self : RowCells) -> Iter[(Int32, Cell)] {
+fn RowCells::copy(self : RowCells) -> RowCells {
+  {
+    cols: self.cols.copy(),
+    cells: self.cells.copy(),
+    run_first: self.run_first.copy(),
+    run_last: self.run_last.copy(),
+    run_style: self.run_style.copy(),
+  }
+}
+
+///|
+/// セルを列の順に。帯のセルは、書式の番号ごとの控えの Cell。
+fn RowCells::iter(self : RowCells, blanks : Blanks) -> Iter[(Int32, Cell)] {
+  self.iter_from(0, blanks)
+}
+
+///|
+/// 中身のセル（帯の外のセル）だけを列の順に。
+fn RowCells::content(self : RowCells) -> Iter[(Int32, Cell)] {
   (0).until(self.cols.length()).map(i => (self.cols[i], self.cells[i]))
+}
+
+///|
+/// 列が from 以上のセルを列の順に。
+fn RowCells::iter_from(
+  self : RowCells,
+  from : Int32,
+  blanks : Blanks,
+) -> Iter[(Int32, Cell)] {
+  let mut i = self.search(from).1
+  let mut j = self.run_search(from)
+  let runs = self.run_first.length()
+  // 次に返す帯の列と、その帯の Cell
+  let mut k = 0
+  let mut blank : Cell? = None
+  if j < runs {
+    k = if self.run_first[j] > from { self.run_first[j] } else { from }
+    blank = Some(blanks.get(self.run_style[j]))
+  }
+  Iter(fn() {
+    let has_cell = i < self.cols.length()
+    if j < runs && (!has_cell || k < self.cols[i]) {
+      let out = (k, blank.unwrap())
+      if k == self.run_last[j] {
+        j = j + 1
+        if j < runs {
+          k = self.run_first[j]
+          blank = Some(blanks.get(self.run_style[j]))
+        }
+      } else {
+        k = k + 1
+      }
+      Some(out)
+    } else if has_cell {
+      let out = (self.cols[i], self.cells[i])
+      i = i + 1
+      Some(out)
+    } else {
+      None
+    }
+  })
 }
 
 ///|
@@ -359,6 +577,8 @@ pub struct Sheet {
   priv mut default_row_height : Double
   /// 文字の幅を単位にした既定の幅。xlsx の sheetFormatPr の defaultColWidth。書かれていなければ None。
   priv mut default_col_width : Double?
+  /// 帯のセルを読むときに返す、書式の番号ごとの書式だけの Cell。
+  priv blanks : Blanks
 }
 
 ///|
@@ -381,6 +601,7 @@ pub fn Sheet::new(name : String) -> Sheet {
     tables: [],
     default_row_height: DEFAULT_ROW_HEIGHT,
     default_col_width: None,
+    blanks: Blanks::new(),
   }
 }
 
@@ -404,7 +625,7 @@ fn check_range(r : Range) -> Result[Unit, ModelError] {
 ///|
 pub fn Sheet::get(self : Sheet, at : CellRef) -> Cell? {
   match self.rows.get(at.row) {
-    Some(row) => row.cells.get(at.col)
+    Some(row) => row.cells.get(at.col, self.blanks)
     None => None
   }
 }
@@ -468,7 +689,7 @@ pub fn Sheet::remove(self : Sheet, at : CellRef) -> Unit {
 /// 行の、列の順のセル。
 pub fn Sheet::row_cells(self : Sheet, row : Int32) -> Array[(Int32, Cell)] {
   match self.rows.get(row) {
-    Some(r) => r.cells.iter().collect()
+    Some(r) => r.cells.iter(self.blanks).collect()
     None => []
   }
 }
@@ -480,7 +701,19 @@ pub fn Sheet::cells(self : Sheet) -> Iter[(CellRef, Cell)] {
   .iter()
   .flat_map(fn(rd) {
     let (row, data) = rd
-    data.cells.iter().map(fn(cc) { ({ row, col: cc.0, }, cc.1) })
+    data.cells.iter(self.blanks).map(fn(cc) { ({ row, col: cc.0, }, cc.1) })
+  })
+}
+
+///|
+/// 書式だけのセル（Cell::is_style_only）を除いたセルを、cells と同じ順に返す。
+/// WHY: 式のあるセルだけを探す所（再計算の依存を作る、開いたときの再計算の要否）で、書式の帯をセルに広げない
+pub fn Sheet::content_cells(self : Sheet) -> Iter[(CellRef, Cell)] {
+  self.rows
+  .iter()
+  .flat_map(fn(rd) {
+    let (row, data) = rd
+    data.cells.content().map(fn(cc) { ({ row, col: cc.0, }, cc.1) })
   })
 }
 
@@ -497,13 +730,9 @@ pub fn Sheet::cells_within(self : Sheet, r : Range) -> Array[(CellRef, Cell)] {
   self.rows
   .range(low=r.start.row, high=r.end.row)
   .each((row, data) => {
-    let (_, from) = data.cells.search(r.start.col)
-    for i = from; i < data.cells.cols.length(); i = i + 1 {
-      let col = data.cells.cols[i]
-      if col > r.end.col {
-        break
-      }
-      out.push(({ row, col, }, data.cells.cells[i]))
+    let cells = data.cells.iter_from(r.start.col, self.blanks)
+    while cells.next() is Some((col, cell)) && col <= r.end.col {
+      out.push(({ row, col, }, cell))
     }
   })
   out
@@ -517,6 +746,13 @@ pub fn Sheet::shrink_to_fit(self : Sheet) -> Unit {
   for _, rd in self.rows {
     rd.cells.shrink_to_fit()
   }
+}
+
+///|
+/// 書式 style だけを持つ、値も式も無いセル。書式の番号ごとに同じ Cell を返す。
+/// WHY: ファイルを読むときに書式だけのセルを置く。セルの数だけ Cell を作らない
+pub fn Sheet::blank(self : Sheet, style : Int32) -> Cell {
+  self.blanks.get(style)
 }
 
 ///|
@@ -536,7 +772,7 @@ pub fn Sheet::used_range(self : Sheet) -> Range? {
   let mut max_col = -1
   self.rows.each(fn(row, data) {
     let kept = data.cells
-      .iter()
+      .iter(self.blanks)
       .filter(p => !(p.1 is { value: Empty, formula: None, style: 0, .. }))
       .map(p => p.0)
       .collect()
