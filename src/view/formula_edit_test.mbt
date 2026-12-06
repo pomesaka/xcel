@@ -24,6 +24,10 @@ test "ref_insert_point: =、演算子、(、, の後ろだけ" {
     ("=\"a\"&", 5, true),
     ("=A1+", 0, false),
     ("=A1+", 9, false),
+    // ⌥Enter で入れた改行とタブは、空白と同じく読み飛ばす
+    ("=1+\n", 4, true),
+    ("=SUM(A1,\r\n\t", 11, true),
+    ("=A1\n", 4, false),
   ]
   for c in cases {
     assert_eq(@view.ref_insert_point(c.0, c.1), c.2, msg="\{c.0} \{c.1}")
@@ -59,6 +63,8 @@ test "function_candidates: 差し込める位置で打っている語で始ま�
     ("=1+xlo", 6, Some((3, ["XLOOKUP"]))),
     ("=SUM(A1,vlo", 11, Some((8, ["VLOOKUP"]))),
     ("=A1+bita", 8, Some((4, ["BITAND"]))),
+    // ⌥Enter で入れた改行の後ろ
+    ("=1+\nbita", 8, Some((4, ["BITAND"]))),
     // 辞書順（MoonBit の compare は長さを先に比べるので、取り違えると ROW が先に来る）
     (
       "=ro",
