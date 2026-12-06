@@ -800,7 +800,7 @@ test "GET /api/cells: 条件付き書式は、書き込みの後の塊を新し�
   let (s, e) = bold_rule_state()
   let z = s.book.sheet("Zeta").unwrap()
   let bold_a2 = () => {
-    guard s.chunk_json(z, 0, 0) is Some(Object(o)) &&
+    guard s.chunk_json(z, 0, 0, e.version) is Some(Object(o)) &&
       o.get("cells") is Some(Array(cells)) else {
       fail("塊が無い")
     }
@@ -817,4 +817,82 @@ test "GET /api/cells: 条件付き書式は、書き込みの後の塊を新し�
   )
   assert_eq(status, 200)
   assert_true(bold_a2())
+}
+
+///|
+test "GET /api/cells と POST /api/read の cf: 重複の規則は、書き込みの後の値の数で塗る" {
+  let s = write_state()
+  let e = Edits::new()
+  let z = s.book.sheet("Zeta").unwrap()
+  s.book.styles.dxfs.push({
+    num_fmt: None,
+    bold: Some(true),
+    italic: None,
+    font_color: None,
+    fill: Some(Solid(Rgb(0xFFFF0000))),
+  })
+  z
+  .add_conditional_format({
+    ranges: [@core.Range::parse("A2:A3").unwrap()],
+    rules: [
+      {
+        kind: DuplicateValues,
+        priority: 1,
+        stop_if_true: false,
+        dxf: Some(s.book.styles.dxfs.length() - 1),
+      },
+    ],
+  })
+  .unwrap()
+  handle_set(
+    s, e, "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"A2\",\"value\":1},{\"at\":\"A3\",\"value\":2}]}",
+  )
+  |> ignore
+  // 塊の中で太字のセルの行（0 から）
+  let bold_rows = () => {
+    guard s.chunk_json(z, 0, 0, e.version) is Some(Object(o)) &&
+      o.get("cells") is Some(Array(cells)) else {
+      fail("塊が無い")
+    }
+    cells
+    .filter(c => {
+      c is Array([_, Number(0.0, ..), .., Number(flags, ..)]) &&
+      (flags.to_int() & @view.FLAG_BOLD) != 0
+    })
+    .map(c => {
+      guard c is Array([Number(r, ..), ..]) else { fail("行が無い") }
+      r.to_int()
+    })
+  }
+  // xcel cf が塗る行の数
+  let painted = () => {
+    let body = @view.ReadQuery::Cf(
+      sheet=Some("Zeta"),
+      range=@core.Range::parse("A2:A3"),
+      header_row=None,
+      rule=None,
+    ).to_json()
+    let (status, j) = read_reply(s, e, body.stringify())
+    assert_eq(status, 200, msg=j.stringify())
+    // 同じ塗りが続く行は bands にまとまる
+    guard j is Object(o) &&
+      o.get("bars") is Some(Array(bars)) &&
+      o.get("bands") is Some(Array(bands)) else {
+      fail("bars か bands が無い: " + j.stringify())
+    }
+    bands.fold(init=bars.length(), (n, b) => {
+      guard b is Object(o) && o.get("row_count") is Some(Number(k, ..)) else {
+        fail("row_count が無い")
+      }
+      n + k.to_int()
+    })
+  }
+  assert_eq(bold_rows(), [])
+  assert_eq(painted(), 0)
+  let (status, _, _) = handle_set(
+    s, e, "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"A3\",\"value\":1}]}",
+  )
+  assert_eq(status, 200)
+  assert_eq(bold_rows(), [1, 2])
+  assert_eq(painted(), 2)
 }

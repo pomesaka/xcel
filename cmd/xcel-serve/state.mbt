@@ -9,8 +9,8 @@ priv struct State {
   /// シートの編集の後は作り直す（Calc はシートの名前で式を引くため）
   mut calc : @calc.Calc
   colors : @core.ColorContext
-  /// シートの名前から、条件付き書式の表。初めて塊を取ったときに作る。式の評価器は値を控えるので、ここに持たず塊ごとに作る
-  cf : Map[String, @core.CfPlan]
+  /// 版ごとの控え。State::memo で引く
+  memo : Memo
   listeners : Array[@http.ServerConnection]
   /// 開いてから、計算できない式の値が古いまま残ったことがあるか（開いたときの recalc_missing か、
   /// 書き込みの set_cell の Report.stale）。保存で fullCalcOnLoad を立てるかを決める。
@@ -22,10 +22,30 @@ priv struct State {
   mut saved_sheet_edits : Int32
   /// 起動したときの今の日付と時刻。シートの編集で Calc を作り直すときに同じ値を渡す
   now : Double
-  /// 最後に答えた cf の問い（POST /api/read）の（版、問いの JSON の文字、答え）。同じ版の同じ問いには評価し直さずに返す。
-  /// ブックの値と書式と規則は版を上げる書き込みでしか変わらず、版は上がるだけなので、版が違えば使わない
-  /// （TODAY() と NOW() は起動したときの値に決まっている）
-  mut cf_answer : (Int32, String, Json)?
+}
+
+///|
+/// 版ごとの控え。持つものはどれも、その版のブックの値、書式、規則だけで決まる（TODAY() と NOW() は起動したときの値に
+/// 決まっている）。ブックはそれらを変える書き込みのたびに版を上げ、版は上がるだけなので、版が変われば全部を捨てる。
+/// 控えごとに捨てる条件を書き込みの口に書かない。口が増えるたびに捨て漏れが出る。
+priv struct Memo {
+  mut version : Int32
+  /// シートの名前から、条件付き書式の表。表は重複と一意の規則の値の数も控える。初めて塊を取ったときに作る。
+  /// 式の評価器は部分木の値を控え、版の中でも塊ごとに作り直すので、ここに持たない
+  plans : Map[String, @core.CfPlan]
+  /// 最後に答えた cf の問い（POST /api/read）の（問いの JSON の文字、答え）
+  mut cf_answer : (String, Json)?
+}
+
+///|
+/// 版 version の控え。前に引いた版と違えば、空にしてから返す。
+fn State::memo(self : State, version : Int32) -> Memo {
+  if self.memo.version != version {
+    self.memo.version = version
+    self.memo.plans.clear()
+    self.memo.cf_answer = None
+  }
+  self.memo
 }
 
 ///|
@@ -86,13 +106,12 @@ fn State::new(file : String, opened : Opened, now : Double) -> State {
     book,
     calc,
     colors: book_colors(book),
-    cf: Map([]),
+    memo: { version: 0, plans: Map([]), cf_answer: None, },
     listeners: [],
     stale: !report.stale.is_empty(),
     saved_line_edits: 0,
     saved_sheet_edits: 0,
     now,
-    cf_answer: None,
   }
 }
 
@@ -178,19 +197,21 @@ fn State::circular_json(self : State) -> Json {
 }
 
 ///|
-/// シートの塊 (r, c) のセル。r と c は塊の番号で、範囲の外なら None。
+/// シートの塊 (r, c) のセル。r と c は塊の番号で、範囲の外なら None。version は今の版（Edits の version）。
 fn State::chunk_json(
   self : State,
   sheet : @core.Sheet,
   r : Int32,
   c : Int32,
+  version : Int32,
 ) -> Json? {
   guard chunk_range(r, c) is Some(range) else { return None }
-  let plan = match self.cf.get(sheet.name()) {
+  let plans = self.memo(version).plans
+  let plan = match plans.get(sheet.name()) {
     Some(p) => p
     None => {
       let p = @core.CfPlan::new(sheet)
-      self.cf.set(sheet.name(), p)
+      plans.set(sheet.name(), p)
       p
     }
   }

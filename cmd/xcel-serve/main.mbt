@@ -213,7 +213,7 @@ async fn main {
           (None, _, _) =>
             send_json(conn, 404, "{\"error\": \"シートが無い\"}")
           (Some(s), Some(r), Some(c)) =>
-            match state.chunk_json(s, r, c) {
+            match state.chunk_json(s, r, c, edits.version) {
               Some(j) => send_json(conn, 200, j.stringify())
               None =>
                 send_json(
