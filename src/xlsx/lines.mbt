@@ -754,7 +754,7 @@ fn conditional_edit(
   edits : Replay,
 ) -> String? raise XlsxError {
   let tmp = @core.Sheet::new(sheet_name)
-  apply_subtree(part, tmp, src, span.start, span.end)
+  apply_subtree(part, tmp, src.bytes[span.start:span.end])
   let orig = tmp.conditional_formats()
   replay(part, tmp, edits)
   let now = tmp.conditional_formats()
