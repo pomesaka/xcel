@@ -191,3 +191,64 @@ test "記録: シートの名前を変えると、両方の記録が新しい名
     ),
   )
 }
+
+///|
+test "記録: 人とエージェントの set と move をどう並べても、1 つのセルは片方の記録にだけあり、set した直後のセルは相手の記録に無い" {
+  // 固定の種の線形合同法。並びが落ちたら、その手を上の表に足す
+  let mut seed = 20261206L
+  let next = (n : Int32) => {
+    seed = (seed * 6364136223846793005L + 1442695040888963407L) &
+      0x7fffffffffffffffL
+    ((seed >> 33) % n.to_int64()).to_int()
+  }
+  let cells = ["A1", "B1", "C1", "A2", "B2", "C2", "A3", "B3", "C3"]
+  // 1 は A1 の最初の中身。元に戻す（before に戻る）手を必ず含める
+  let values = ["1", "2", "null"]
+  for round = 0; round < 200; round = round + 1 {
+    let s = write_state()
+    let e = Edits::new()
+    let cs = @comment.Comments::new()
+    let steps = []
+    for step = 0; step < 20; step = step + 1 {
+      let client = if next(2) == 0 { "web" } else { "" }
+      let at = cells[next(cells.length())]
+      if next(3) == 0 {
+        let to = cells[next(cells.length())]
+        steps.push("\{client}:move \{at}→\{to}")
+        send_move(s, e, cs, {
+          "sheet": "Zeta",
+          "from": Json::string(at),
+          "to": Json::string(to),
+          "client": Json::string(client),
+        })
+        |> ignore
+      } else {
+        let v = values[next(values.length())]
+        steps.push("\{client}:set \{at}=\{v}")
+        let was = entry_at(s, "Zeta", at)
+        let (_, reply, _) = send(s, e, set_body(client, at, v))
+        let (_, theirs) = e.logs(client)
+        // 断った書き込み（配列数式の持ち主など）は書いていないので外さない。人の同じ中身の書き直し（F2 の後の
+        // Enter）も、エージェントの記録を外さない決まり
+        let refused = get(reply, "skipped").stringify().contains("\"\{at}\"")
+        let same = entry_at(s, "Zeta", at) == was && client != ""
+        assert_false(
+          !refused &&
+          !same &&
+          theirs.cells.contains({
+            sheet: "Zeta",
+            at: @core.CellRef::parse(at).unwrap(),
+          }),
+          msg="round \{round}: " + steps.join(" / "),
+        )
+      }
+      for key, _ in e.human.cells {
+        assert_false(
+          e.agent.cells.contains(key),
+          msg="round \{round}: \{key.at.to_a1()} が両方の記録にある: " +
+            steps.join(" / "),
+        )
+      }
+    }
+  }
+}
