@@ -89,7 +89,7 @@ pub fn Book::open(bytes : BytesView) -> Book raise XlsxError {
   }
   let strings = match sst_part {
     Some(p) => read_shared_strings(archive, p)
-    None => { texts: [], plain: [], }
+    None => { texts: [], phonetics: [], plain: [], }
   }
   let dynamic = read_dynamic_meta(archive, rels)
   let sheet_parts = []
@@ -133,14 +133,7 @@ pub fn Book::open(bytes : BytesView) -> Book raise XlsxError {
     sheet_parts.push(part)
     let formulas = match part {
       Some(p) =>
-        read_sheet(
-          archive,
-          p,
-          sheet,
-          strings.texts,
-          wb.date_system(),
-          dynamic.cells,
-        )
+        read_sheet(archive, p, sheet, strings, wb.date_system(), dynamic.cells)
       None => { groups: {}, members: {}, }
     }
     model(workbook_part, wb.add_sheet(sheet)) |> ignore

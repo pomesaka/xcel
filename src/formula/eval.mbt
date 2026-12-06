@@ -44,6 +44,8 @@ pub(all) struct Env {
   /// セルの式。式の無いセル（こぼした値のセルも）は None。シート名は書かれた綴りのまま。
   /// SUBTOTAL と AGGREGATE が、範囲の中の SUBTOTAL と AGGREGATE の式のセルを除くのに使う
   cell_formula : (String, @core.CellRef) -> Expr?
+  /// セルの読み（ふりがな、core の Cell::phonetic）。読みの無いセルは None。シート名は書かれた綴りのまま。PHONETIC が使う
+  cell_phonetic : (String, @core.CellRef) -> String?
   /// ブックのシートの名前（ブックの並びの順）。SHEET と SHEETS が、シートの番号と数に使う
   sheet_names : () -> Array[String]
 }
