@@ -121,7 +121,15 @@ extern "js" fn listen_events(
 
 ///|
 extern "js" fn set_status(text : String) -> Unit =
-  #|(text) => { document.getElementById("status").textContent = text; }
+  #|(text) => {
+  #|  document.getElementById("status-text").textContent = text;
+  #|  document.getElementById("status").hidden = text === "";
+  #|}
+
+///|
+/// 状態と断りの吹き出しの閉じるボタンを受ける。
+extern "js" fn setup_status(on_close : () -> Unit) -> Unit =
+  #|(on_close) => document.getElementById("status-close").addEventListener("click", () => on_close())
 
 ///|
 /// リンクを開く。http と https は別のタブで（開いた先から元の画面を触らせない）、mailto はメールのアプリに渡す。

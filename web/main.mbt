@@ -213,6 +213,16 @@ fn show_errors(app : App) -> Unit {
 }
 
 ///|
+/// 吹き出しを閉じた。操作の断り（edit_error、move_error）は消す。つながりと読み込みの失敗は、直るまで状態として残す。
+/// 格子に focus を戻す（閉じたボタンが消えて body に落ちないように）。
+fn close_errors(app : App) -> Unit {
+  app.edit_error = ""
+  app.move_error = ""
+  show_errors(app)
+  focus_editor()
+}
+
+///|
 fn load_failed(app : App, msg : String) -> Unit {
   app.load_error = msg
   show_errors(app)
@@ -1432,6 +1442,7 @@ fn main {
     note_saved(app, j)
     setup_save_button(fn() { save_book(app) })
     setup_notice(fn() { notice_go(app) }, fn() { notice_close(app) })
+    setup_status(fn() { close_errors(app) })
     setup_agent_panel(fn(kind, i) { agent_action(app, kind, i) })
     take_sheet_list(app, j)
     if app.names.is_empty() {
