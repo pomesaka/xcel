@@ -352,15 +352,17 @@ fn read_row_info(
   tag : @xml.RawTag,
   row : Int32,
 ) -> Unit raise XlsxError {
-  let height = match raw_attr(tag, "ht") {
-    Some(v) => Some(parse_number(part, v))
-    None => None
-  }
   let flag = (name : StringView) => {
     match raw_attr(tag, name) {
       Some(v) => parse_bool(part, v)
       None => false
     }
+  }
+  // customHeight の無い ht は、Excel が中身に合わせて書いた高さ
+  let height : @core.RowHeight? = match raw_attr(tag, "ht") {
+    Some(v) if flag("customHeight") => Some(Custom(parse_number(part, v)))
+    Some(v) => Some(Fitted(parse_number(part, v)))
+    None => None
   }
   let hidden = flag("hidden")
   let style = if flag("customFormat") {

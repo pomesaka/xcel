@@ -355,8 +355,10 @@ priv struct Restyled {
 /// 元に戻すの 1 歩。書き込みか書式の変更の 1 回の分で、どちらも変えたセルごとの前と後を持つ。
 /// 戻すときは、その種類の口へ、後の中身を期待（expect）として付けて前の中身を送る。ほかで変わったセルはサーバーが戻さない。
 priv enum Step {
-  /// 値と式の書き込み（POST /api/set の返事の written）。
-  Write(sheet~ : String, written~ : Array[@view.Written])
+  /// 値と式の書き込み（POST /api/set の返事の written）。fit は、書いた文字に合わせて行を伸ばした（POST /api/rows/height の
+  /// fit）高さの歩で、値と同じ 1 歩で戻す。元に戻すは高さを戻してから値を、やり直すは値を書いてから高さを送る。
+  /// 高さの本文は行の番号を持つので、行の編集とシートの編集では fit だけを外し、値の歩は残す
+  Write(sheet~ : String, written~ : Array[@view.Written], fit~ : LineStep?)
   /// 書式の変更（POST /api/format の返事の formatted）。
   Format(sheet~ : String, restyled~ : Array[Restyled])
   /// 範囲の移動（⌘X と ⌘V）。持つのは POST /api/move の返事の undo（逆向きの移動の本文）で、戻すときはそのまま送る。
@@ -536,7 +538,30 @@ fn step_of_reply(api : Api, reply : Json) -> Step? {
   if written.is_empty() {
     None
   } else {
-    Some(Write(sheet~, written~))
+    Some(Write(sheet~, written~, fit=None))
+  }
+}
+
+///|
+/// 値の書き込みの歩 write に、行を伸ばした返事（path に送った本文 body の返事 reply）の高さの歩を付ける。
+/// 伸ばさなかった（手で決めた高さの行で skipped、変わらない）ときと、値の書き込みでない歩は write のまま。
+fn with_fit(write : Step, path : String, body : Json, reply : Json) -> Step {
+  match write {
+    Write(sheet~, written~, ..) =>
+      match line_step_of_reply(path, body, reply) {
+        Some(l) => Write(sheet~, written~, fit=Some(l))
+        None => write
+      }
+    _ => write
+  }
+}
+
+///|
+/// fit を外した歩。値の書き込みでなければそのまま。
+fn Step::without_fit(self : Step) -> Step {
+  match self {
+    Write(sheet~, written~, ..) => Write(sheet~, written~, fit=None)
+    _ => self
   }
 }
 
@@ -569,7 +594,7 @@ fn format_step_of_reply(reply : Json) -> Step? {
 /// 元に戻した返事の step を渡すと、やり直しになる。
 fn revert_request(step : Step, client : String) -> Json {
   match step {
-    Write(sheet~, written~) =>
+    Write(sheet~, written~, ..) =>
       @view.revert_body(sheet, written, client).to_json()
     Format(sheet~, restyled~) =>
       @view.FormatBody::Restore(
@@ -751,7 +776,7 @@ fn History::shift_lines(
     let out = []
     for step in list {
       match step {
-        Write(sheet=home, written~) => {
+        Write(sheet=home, written~, ..) => {
           let moved = []
           for w in written {
             guard shifted(home, w.at) is Some(at) else { break }
@@ -763,7 +788,7 @@ fn History::shift_lines(
             })
           }
           if moved.length() == written.length() {
-            out.push(Write(sheet=home, written=moved))
+            out.push(Write(sheet=home, written=moved, fit=None))
           }
         }
         Format(sheet=home, restyled~) => {
@@ -818,9 +843,20 @@ fn Step::rows_base(self : Step) -> Int32? {
 /// 返事で作った歩は残す）。捨てた数を返す。歩を古くする規則はここだけに置く
 fn History::drop_stale_rows(self : History, version : Int32) -> Int32 {
   let fresh = (s : Step) => !(s.rows_base() is Some(b) && b < version)
+  // 値の歩に付けた高さの歩は、古ければ高さだけを外して値の歩を残す（数には入れない）
+  let keep = (list : Array[Step]) => {
+    list
+    .filter(fresh)
+    .map(s => {
+      match s {
+        Write(fit=Some(l), ..) if l.made < version => s.without_fit()
+        _ => s
+      }
+    })
+  }
   let n = self.undo.length() + self.redo.length()
-  let undo = self.undo.filter(fresh)
-  let redo = self.redo.filter(fresh)
+  let undo = keep(self.undo)
+  let redo = keep(self.redo)
   self.undo.clear()
   self.undo.append(undo)
   self.redo.clear()
@@ -904,7 +940,7 @@ fn History::apply_sheet_edit(
   let fix = fn(list : Array[Step]) -> Array[Step] {
     list.filter_map(step => {
       match step {
-        Write(sheet=home, written~) =>
+        Write(sheet=home, written~, ..) =>
           home_after(home).map(sheet => {
             Write(
               sheet~,
@@ -913,6 +949,7 @@ fn History::apply_sheet_edit(
                 before: entry(home, w.before),
                 after: entry(home, w.after),
               }),
+              fit=None,
             )
           })
         Format(sheet=home, restyled~) =>

@@ -616,10 +616,18 @@ fn CellWriter::row(
   if rs.row != rs.from {
     line_edits.push(("r", Some((rs.row + 1).to_string())))
   }
-  let h = self.cur.custom_row_height(rs.row)
-  if h != self.orig.custom_row_height(rs.row) {
-    line_edits.push(("ht", h.map(number_text_plain)))
-    line_edits.push(("customHeight", h.map(_ => "1")))
+  let h = self.cur.row_height_kind(rs.row)
+  if h != self.orig.row_height_kind(rs.row) {
+    line_edits.push(("ht", h.map(h => number_text_plain(h.points()))))
+    line_edits.push(
+      (
+        "customHeight",
+        match h {
+          Some(Custom(_)) => Some("1")
+          _ => None
+        },
+      ),
+    )
   }
   let hidden = self.cur.row_hidden(rs.row)
   if hidden != self.orig.row_hidden(rs.row) {

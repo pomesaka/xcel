@@ -62,7 +62,7 @@ fn sort_book() -> @core.Workbook {
     s.set({ row: i, col: 1, }, @core.Cell::new(Number(n * 10.0))).unwrap()
     s.set({ row: i, col: 2, }, @core.Cell::new(Number(n * 100.0))).unwrap()
   }
-  s.set_row_height(0, 0, Some(30.0)).unwrap()
+  s.set_row_height(0, 0, Some(Custom(30.0))).unwrap()
   s.set_row_hidden(2, 2, true).unwrap()
   s
   .add_conditional_format({
@@ -97,7 +97,7 @@ test "apply_row_order はセルを書式ごと動かし、範囲の外、行の�
     "A1=3/3", "B1=30/0", "C1=100/0", "A2=1/1", "B2=10/0", "C2=200/0", "A3=2/2", "B3=20/0",
     "C3=300/0",
   ])
-  assert_eq(s.row_info(0).bind(r => r.height), Some(30.0))
+  assert_eq(s.row_info(0).bind(r => r.height), Some(Custom(30.0)))
   assert_true(s.row_hidden(2))
   assert_eq(s.conditional_formats(), cfs)
   assert_eq(s.validations(), dvs)

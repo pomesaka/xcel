@@ -180,7 +180,7 @@ xcel table plan.xlsx --sheet WBS --header-rows 3 --range A3:F40 --as xwb \
 - 日付は、サーバーが開いたブックの基準（1900 年か 1904 年）のシリアル値にして書く
 - こぼれる式がこぼした値のセル（持ち主でない、範囲の中のセル）の `before` と、人の変更の一覧の中身は空（`{"value": null}`）。こぼした値を書き戻すと範囲を塞ぐので、人が書いた中身と見ない
 - `style_before` と `style_after` は、書き込みでセルの書式を変えたとき（標準のセルに日付を打った、折り返さないセルに改行のある文字を書いた）だけ付く、書く前と書いた後の書式の番号。画面の元に戻すは、本文の `"style": style_before, "style_expect": style_after` で書式も戻す。今の書式が `style_expect` と違えば（書いた後に `xcel format` などで替わった）、値も書式も戻さず `skipped` の `why` を `changed` にし、今の書式を `style_now` に入れる
-- 改行（`\n`）のある文字を書くと、そのセルに折り返し（xlsx の`wrapText`）を当て、改行が格子に見えるようにする（Excel で Alt+Enter を打ったときと同じ）。styles.xml の無いブックは値だけを書く。外すのは`xcel format --no-wrap`
+- 改行（`\n`）のある文字を書くと、そのセルに折り返し（xlsx の`wrapText`）を当て、改行が格子に見えるようにする（Excel で Alt+Enter を打ったときと同じ）。styles.xml の無いブックは値だけを書く。外すのは`xcel format --no-wrap`。行の高さは変えない（サーバーは文字から大きさを見積もらない）。改行の数だけ行を高くしたいときは、`xcel row-height`で決める。画面で人が打って確定した改行だけは、画面が行を中身に合わせて伸ばす
 - 本文の `"style_set": 書式の番号` は、今の書式に関わらずその書式を当てる。画面の貼り付けが、同じブックの元のセルの書式を写すのに使う。`num_fmt`、`style` とは一緒に書けない。書式だけを変えた書き込みは、人の変更の一覧に入らない
 
 ## 書式を変える
@@ -268,11 +268,13 @@ xcel table plan.xlsx --sheet WBS --header-rows 3 --range A3:F40 --as xwb \
 `xcel row-height`と`xcel col-width`は、範囲の行か列の大きさだけを変え、隠す、書式、グループは残す。値と式は変えない。
 
 - 行は`3`か`3:8`（1 から数える）、列は`C`か`C:F`で渡す。1 回に 65,536 本まで。大きさは 10 進の数だけを受ける
-- 返事は `{"version", "sheet", "axis": "rows"|"cols", "at": 0 から数えた行か列, "count", "size", "before": [{"at", "count", "height" か "width", "expect"}], "skipped": [{"at", "count", "height" か "width"}]}`。`before`は変える前の大きさを、同じ大きさが続く範囲にまとめたもの（`null`は既定）。項目の`expect`は書いた後の大きさ。何も変わらなければ版は上がらない
-- 元に戻すは、`before`の項目に`sheet`を足して 1 つずつ HTTP の口へ送る（欄は本文と同じ`height`か`width`）。`expect`の付いた本文は、今の大きさが`expect`と違う行か列（書いた後にほかで変えたもの）を書かず、`skipped`に今の大きさを返す
+- 行の高さは 2 種類ある。手で決めた高さ（xlsx の`customHeight="1"`の付いた`ht`）と、中身に合わせた高さ（`customHeight`の無い`ht`。Excel が書くか、画面が改行に合わせて伸ばした）。`xcel row-height`はいつも手で決めた高さを書く
+- 返事は `{"version", "sheet", "axis": "rows"|"cols", "at": 0 から数えた行か列, "count", "size", "before": [{"at", "count", "height" か "width", "expect", "fit"?}], "skipped": [{"at", "count", "height" か "width", "why"}]}`。`before`は変える前の大きさを、同じ大きさと種類が続く範囲にまとめたもの（`null`は既定）。項目の`expect`は書いた後の大きさで、`fit`は前の高さが中身に合わせた高さだったときだけ`true`。何も変わらなければ版は上がらない
+- 元に戻すは、`before`の項目に`sheet`を足して 1 つずつ HTTP の口へ送る（欄は本文と同じ`height`か`width`と`fit`）。`expect`の付いた本文は、今の大きさが`expect`と違う行か列（書いた後にほかで変えたもの）を書かず、`skipped`に`"why": "changed"`と今の大きさを返す
 - 大きさの変更は`xcel changes`に入らない
 - 保存は、行の`ht`と`customHeight`、`<cols>`の`<col>`の範囲と`width`と`customWidth`だけを書き、ほかの属性は元のまま残す
-- HTTP は`POST /api/rows/height`（`{"sheet", "at", "count"?, "height": 数 | null, "expect"?: 数 | null, "base"?}`）と`POST /api/cols/width`（`"width"`）
+- HTTP は`POST /api/rows/height`（`{"sheet", "at", "count"?, "height": 数 | null, "expect"?: 数 | null, "fit"?: bool, "base"?}`）と`POST /api/cols/width`（`"width"`）
+- `"fit": true`は、中身に合わせた高さとして書く。`expect`が無ければ、手で決めた高さの行を書かず、`skipped`に`"why": "custom"`で返す（人が決めた高さを変えない）。`height`は数だけで、`null`か列の口に付けると 400。画面が改行に合わせて行を伸ばすときに送る
 
 ## 行と列を隠す
 

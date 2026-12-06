@@ -112,11 +112,30 @@ pub fn Cell::with_style(self : Cell, style : Int32) -> Cell {
 }
 
 ///|
-/// 行の情報。xlsx の `<row>` の ht、hidden、s（customFormat のとき）。
+/// 行に書かれた高さ（ポイント）。xlsx の `<row>` の ht と customHeight の写し。
+/// Custom は customHeight="1" の付いた高さで、人が決めた（見出しの境のドラッグ、メニュー、`xcel row-height`）。
+/// Fitted は customHeight の無い高さで、中身に合わせた（Excel が書くか、画面が改行に合わせて伸ばした）。
+/// 中身に合わせる書き込み（POST /api/rows/height の fit）は Custom の行を変えない。
+#derive(Eq, Debug)
+pub(all) enum RowHeight {
+  Custom(Double)
+  Fitted(Double)
+}
+
+///|
+/// 高さのポイント。種類を問わない。
+pub fn RowHeight::points(self : RowHeight) -> Double {
+  match self {
+    Custom(h) | Fitted(h) => h
+  }
+}
+
+///|
+/// 行の情報。xlsx の `<row>` の ht、customHeight、hidden、s（customFormat のとき）。
 #derive(Eq, Debug)
 pub(all) struct RowInfo {
-  /// ポイント。None はシートの既定の高さ。
-  height : Double?
+  /// None はシートの既定の高さ。
+  height : RowHeight?
   hidden : Bool
   style : Int32?
   /// グループ化の深さ（0〜7）と、畳んでいるか。xlsx の outlineLevel と collapsed。
@@ -513,8 +532,14 @@ pub fn Sheet::set_row_info(
 }
 
 ///|
-/// 行の情報に書かれた高さ（ポイント）。無ければ None（シートの既定の高さ）。
+/// 行の情報に書かれた高さ（ポイント）。種類（Custom か Fitted）を問わない。無ければ None（シートの既定の高さ）。
 pub fn Sheet::custom_row_height(self : Sheet, row : Int32) -> Double? {
+  self.row_height_kind(row).map(RowHeight::points)
+}
+
+///|
+/// 行の情報に書かれた高さを、種類と一緒に返す。無ければ None（シートの既定の高さ）。
+pub fn Sheet::row_height_kind(self : Sheet, row : Int32) -> RowHeight? {
   match self.row_info(row) {
     Some({ height, .. }) => height
     None => None
@@ -534,7 +559,7 @@ pub fn Sheet::custom_column_width(self : Sheet, col : Int32) -> Double? {
 /// 行の高さ（ポイント）。行の情報に高さが無ければ、シートの既定の高さ。
 pub fn Sheet::row_height(self : Sheet, row : Int32) -> Double {
   match self.row_info(row) {
-    Some({ height: Some(h), .. }) => h
+    Some({ height: Some(h), .. }) => h.points()
     _ => self.default_row_height
   }
 }
@@ -611,13 +636,13 @@ pub fn Sheet::column_width(self : Sheet, col : Int32) -> Double? {
 }
 
 ///|
-/// 行 first から last（0 から数え、両端を含む）の高さを height（ポイント。None はシートの既定の高さ）にする。
+/// 行 first から last（0 から数え、両端を含む）の高さを height（None はシートの既定の高さ）にする。
 /// ほかの行の情報（隠す、書式、グループ）は残す。情報が既定だけになった行は、情報を持たない。
 pub fn Sheet::set_row_height(
   self : Sheet,
   first : Int32,
   last : Int32,
-  height : Double?,
+  height : RowHeight?,
 ) -> Result[Unit, ModelError] {
   self.update_rows(first, last, i => { ..i, height, })
 }

@@ -394,7 +394,9 @@ fn clear_range(app : App, sv : SheetView) -> Unit {
 let clear_max : Int32 = 10000
 
 ///|
-/// 1 つのセルを書く。
+/// 1 つのセルを書く。書く文字が改行を含むか折り返して、今の行に収まらなければ、書いた後に行を伸ばす（send_fit）。
+/// 画面から確定した書き込みだけがここを通る。SSE で届いたほかの書き込み（エージェントの xcel set など）では伸ばさない
+/// （サーバーは文字から大きさを見積もらず、画面の無い書き込みの高さは決められないため）。
 fn write_entry(
   app : App,
   sheet : String,
@@ -402,6 +404,7 @@ fn write_entry(
   input : @view.Input,
   note? : String,
 ) -> Unit {
+  let fit = fit_of_entry(app, sheet, at, input.entry)
   let body : @view.SetBody = {
     sheet,
     cells: [
@@ -418,10 +421,89 @@ fn write_entry(
   send_set(
     app,
     body.to_json(),
-    fn(step) { app.history.wrote(step) },
+    fn(step) {
+      match fit {
+        Some(h) => send_fit(app, sheet, at.row, h, step)
+        None => app.history.wrote(step)
+      }
+    },
     fn() { () },
     note?,
   )
+}
+
+///|
+/// at に文字の値 entry を書いた後に要る行の高さ（ポイント）。今の行に収まるか、伸ばさないセル（式、数、結合の中、隠した行）なら None。
+/// 折り返すかは、今のセルの書式か、改行を含む文字（サーバーが折り返しを当てる。書式を足せないブックでは当てない）で決める。
+fn fit_of_entry(
+  app : App,
+  sheet : String,
+  at : @core.CellRef,
+  entry : @view.Entry,
+) -> Double? {
+  guard app.sheet is Some(sv) &&
+    sv.name == sheet &&
+    entry is Value(Text(t)) &&
+    merge_at(sv.merges, at.row, at.col) is None else {
+    return None
+  }
+  let current = sv.rows.size(at.row)
+  if current <= 0.0 {
+    return None
+  }
+  let flags = sv.cell(at.row, at.col).map(d => d.flags).unwrap_or(0)
+  let wrap = (flags & @view.FLAG_WRAP) != 0 ||
+    (t.contains("\n") && app.can_format)
+  let font = font_of(flags)
+  fit_row_height(
+    t,
+    wrap,
+    sv.cols.size(at.col) - 2.0 * pad,
+    s => measure_text(app.ctx, s, font),
+    current,
+  )
+}
+
+///|
+/// 値を書いた歩 step の後に、行 row を高さ height（ポイント）へ中身に合わせて伸ばし（POST /api/rows/height の fit）、
+/// 値と高さを 1 歩にして積む。手で決めた高さの行はサーバーが変えず、そのときは値だけの歩を積む。
+/// 送っている間は writing を上げ、その間の元に戻すは返事の後に回す（値だけの歩を戻してしまわないため）。
+fn send_fit(
+  app : App,
+  sheet : String,
+  row : Int32,
+  height : Double,
+  step : Step,
+) -> Unit {
+  let body : @view.SizeBody = {
+    sheet,
+    axis: Rows,
+    at: row,
+    count: 1,
+    size: Some(height),
+    expect: None,
+    fit: true,
+    base: Some(app.version),
+  }
+  let path = @view.size_path(Rows)
+  let json = body.to_json()
+  app.writing += 1
+  post_json(path, app.token, json.stringify(), fn(status, text) {
+    app.writing -= 1
+    let reply = @json.parse(text) catch { _ => Json::null() }
+    if status == 200 {
+      note_version(app, reply)
+      app.history.wrote(with_fit(step, path, json, reply))
+    } else {
+      app.history.wrote(step)
+      app.edit_error = "書いた文字に合わせて行の高さを変えられなかった（\{status}）: " +
+        str(field(reply, "error")).unwrap_or(text)
+      show_errors(app)
+    }
+    if app.writing == 0 && !app.queued_reverts.is_empty() {
+      revert(app, app.queued_reverts.remove(0))
+    }
+  })
 }
 
 ///|
@@ -505,6 +587,10 @@ fn revert(app : App, undo : Bool) -> Unit {
       app.history.redone(back)
     }
   }
+  if step is Write(fit=Some(l), ..) {
+    revert_fitted(app, step, l, undo, push, s => list.push(s))
+    return
+  }
   if step is Lines(l) {
     send_lines(
       app,
@@ -532,6 +618,64 @@ fn revert(app : App, undo : Bool) -> Unit {
   send_step(app, step.api(), revert_request(step, app.client), push, fn() {
     list.push(step)
   })
+}
+
+///|
+/// 値と高さの 1 歩 step（l はその高さの歩）を戻すかやり直す。元に戻すは高さを戻してから値を、やり直すは値を書いてから
+/// 高さを送る。戻した歩を push（反対の列）に、戻せなかった歩を keep（元の列）に渡す。初めの送りが断られたら step を keep に戻す。
+/// 元に戻すで値だけが断られたら、値の歩を keep に、戻した高さの歩を push に分ける。やり直すで高さだけが断られたら、値の歩だけを push に渡す。
+fn revert_fitted(
+  app : App,
+  step : Step,
+  l : LineStep,
+  undo : Bool,
+  push : (Step) -> Unit,
+  keep : (Step) -> Unit,
+) -> Unit {
+  let plain = step.without_fit()
+  let attach = (back : Step, fit : LineStep?) => {
+    match back {
+      Write(sheet~, written~, ..) => Write(sheet~, written~, fit~)
+      _ => back
+    }
+  }
+  if undo {
+    send_lines(
+      app,
+      l.undo,
+      fn(v, last) {
+        let next = next_line_step(l, true, v, last)
+        send_step(
+          app,
+          SetApi,
+          revert_request(plain, app.client),
+          back => push(attach(back, next)),
+          fn() {
+            keep(plain)
+            if next is Some(n) {
+              push(Lines(n))
+            }
+          },
+        )
+      },
+      fn() { keep(step) },
+    )
+  } else {
+    send_step(
+      app,
+      SetApi,
+      revert_request(plain, app.client),
+      back => {
+        send_lines(
+          app,
+          l.redo,
+          fn(v, last) { push(attach(back, next_line_step(l, false, v, last))) },
+          fn() { push(back) },
+        )
+      },
+      fn() { keep(step) },
+    )
+  }
 }
 
 ///|

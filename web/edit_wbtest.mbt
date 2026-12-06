@@ -167,15 +167,19 @@ test "revert_request: before を after の expect 付きで送る。やり直し
 ///|
 test "History: 新しく書くとやり直しの列を消し、やり直しでは消さない" {
   let step = (at : String) => {
-    Step::Write(sheet="S", written=[
-      {
-        at: @core.CellRef::parse(at).unwrap(),
-        before: Value(Empty),
-        after: Value(Empty),
-        style_before: None,
-        style_after: None,
-      },
-    ])
+    Step::Write(
+      sheet="S",
+      written=[
+        {
+          at: @core.CellRef::parse(at).unwrap(),
+          before: Value(Empty),
+          after: Value(Empty),
+          style_before: None,
+          style_after: None,
+        },
+      ],
+      fit=None,
+    )
   }
   let h : History = { undo: [], redo: [], }
   h.wrote(step("A1"))
@@ -270,6 +274,7 @@ fn step_at(sheet : String, rows : Array[Int32]) -> Step {
       style_before: None,
       style_after: None,
     }),
+    fit=None,
   )
 }
 
@@ -278,7 +283,7 @@ fn step_at(sheet : String, rows : Array[Int32]) -> Step {
 fn step_rows(list : Array[Step]) -> Array[(String, Array[Int32])] {
   list.map(s => {
     match s {
-      Write(sheet~, written~) => (sheet, written.map(w => w.at.row))
+      Write(sheet~, written~, ..) => (sheet, written.map(w => w.at.row))
       Format(sheet~, restyled~) => (sheet, restyled.map(r => r.at.row))
       Move(b) => (b.mv.from_sheet, [b.mv.from.start.row])
       Filter(sheet~, ..) => (sheet, [])
@@ -367,11 +372,15 @@ test "History::shift_lines: 戻す中身の式の参照も書き換える。ほ�
   let h : History = {
     undo: [
       // S の A5 の =A1 を 3 に変えた
-      Write(sheet="S", written=[w(4, Formula("A1"), Value(Number(3.0)))]),
+      Write(
+        sheet="S",
+        written=[w(4, Formula("A1"), Value(Number(3.0)))],
+        fit=None,
+      ),
       // T の A1 に =S!A2 を書いた
-      Write(sheet="T", written=[w(0, Value(Empty), Formula("S!A2"))]),
+      Write(sheet="T", written=[w(0, Value(Empty), Formula("S!A2"))], fit=None),
       // T の A2 の =A1 は T の中だけを指す
-      Write(sheet="T", written=[w(1, Formula("A1"), Value(Empty))]),
+      Write(sheet="T", written=[w(1, Formula("A1"), Value(Empty))], fit=None),
     ],
     redo: [],
   }
@@ -418,9 +427,9 @@ test "History::shift_lines: 列の編集は列をずらし、消えた列を書�
   }
   let h : History = {
     undo: [
-      Write(sheet="S", written=[w(2)]),
-      Write(sheet="S", written=[w(1)]),
-      Write(sheet="T", written=[w(1)]),
+      Write(sheet="S", written=[w(2)], fit=None),
+      Write(sheet="S", written=[w(1)], fit=None),
+      Write(sheet="T", written=[w(1)], fit=None),
     ],
     redo: [],
   }
@@ -1267,7 +1276,7 @@ test "drop_stale_rows: 版を持つ歩（行と列、並べ替え）のうち、
     ("前の版の並べ替え", sorted(Some(4)), false),
     ("版の無い並べ替え", sorted(None), true),
     ("移動（本文は版を持たない）", move_step("S"), true),
-    ("書き込み", Step::Write(sheet="S", written=[]), true),
+    ("書き込み", Step::Write(sheet="S", written=[], fit=None), true),
   ]
   for c in cases {
     for in_undo in [true, false] {
@@ -1454,4 +1463,145 @@ test "edge_landing: 格子の外は最後の見える行と列で切り、広げ
       msg=c.0,
     )
   }
+}
+
+///|
+test "with_fit: 行を伸ばした返事の高さの歩を値の歩に付け、伸ばさなかった返事では値の歩のまま" {
+  let body : Json = { "sheet": "S", "at": 3, "height": 25.5, "fit": true }
+  let fitted = (s : Step) => {
+    match s {
+      Write(fit~, ..) => fit
+      _ => None
+    }
+  }
+  // (名前, 返事, 付く高さの歩の undo と redo)
+  let cases : Array[
+    (String, Json, (Array[(String, Json)], Array[(String, Json)])?),
+  ] = [
+    (
+      "既定の行を伸ばした",
+      {
+        "version": 9,
+        "sheet": "S",
+        "before": [{ "at": 3, "count": 1, "height": null, "expect": 25.5 }],
+        "skipped": [],
+      },
+      Some(
+        (
+          [
+            (
+              "/api/rows/height",
+              {
+                "at": 3,
+                "count": 1,
+                "height": null,
+                "expect": 25.5,
+                "sheet": "S",
+                "base": 9,
+              },
+            ),
+          ],
+          [
+            (
+              "/api/rows/height",
+              { "sheet": "S", "at": 3, "height": 25.5, "fit": true, "base": 9 },
+            ),
+          ],
+        ),
+      ),
+    ),
+    (
+      "中身に合わせた行を伸ばした。戻すと中身に合わせた高さに戻す",
+      {
+        "version": 9,
+        "sheet": "S",
+        "before": [
+          { "at": 3, "count": 1, "height": 15, "expect": 25.5, "fit": true },
+        ],
+        "skipped": [],
+      },
+      Some(
+        (
+          [
+            (
+              "/api/rows/height",
+              {
+                "at": 3,
+                "count": 1,
+                "height": 15,
+                "expect": 25.5,
+                "fit": true,
+                "sheet": "S",
+                "base": 9,
+              },
+            ),
+          ],
+          [
+            (
+              "/api/rows/height",
+              { "sheet": "S", "at": 3, "height": 25.5, "fit": true, "base": 9 },
+            ),
+          ],
+        ),
+      ),
+    ),
+    (
+      "手で決めた高さの行なので、サーバーが飛ばした",
+      {
+        "version": 8,
+        "sheet": "S",
+        "before": [],
+        "skipped": [{ "at": 3, "count": 1, "height": 40, "why": "custom" }],
+      },
+      None,
+    ),
+  ]
+  for c in cases {
+    let step = with_fit(step_at("S", [3]), "/api/rows/height", body, c.1)
+    assert_eq(written_of(step).map(w => w.at.row), [3], msg=c.0)
+    assert_eq(fitted(step).map(l => (l.undo, l.redo)), c.2, msg=c.0)
+  }
+  // 値の書き込みでない歩には付けない
+  let lines = Step::Lines({ sheet: "S", undo: [], redo: [], made: 1, })
+  assert_true(
+    with_fit(lines, "/api/rows/height", body, grown_reply()) is Lines(_),
+  )
+}
+
+///|
+/// 既定の行 3 を 25.5 に伸ばした返事。
+fn grown_reply() -> Json {
+  {
+    "version": 9,
+    "sheet": "S",
+    "before": [{ "at": 3, "count": 1, "height": null, "expect": 25.5 }],
+  }
+}
+
+///|
+test "値と高さの 1 歩は、行とシートの編集で高さだけを外し、値の歩を残す" {
+  let fit : LineStep = { sheet: "S", undo: [], redo: [], made: 4, }
+  let both = () => {
+    Step::Write(sheet="S", written=written_of(step_at("S", [3])), fit=Some(fit))
+  }
+  let has_fit = (h : History) => h.undo.map(s => s is Write(fit=Some(_), ..))
+  // 前の版の行の編集の event: 高さだけを外し、捨てた数に入れない
+  let h : History = { undo: [both()], redo: [], }
+  assert_eq(h.drop_stale_rows(5), 0)
+  assert_eq(has_fit(h), [false])
+  assert_eq(step_rows(h.undo), [("S", [3])])
+  // 同じ版の event では残す
+  let h : History = { undo: [both()], redo: [], }
+  assert_eq(h.drop_stale_rows(4), 0)
+  assert_eq(has_fit(h), [true])
+  // 行の挿入: 値の歩の番地はずらし、高さは外す
+  let h : History = { undo: [both()], redo: [], }
+  h.shift_lines("S", Insert(axis=Rows, at=0, count=1)) |> ignore
+  assert_eq(step_rows(h.undo), [("S", [4])])
+  assert_eq(has_fit(h), [false])
+  // シートの名前の変更: 値の歩は新しい名前で残し、高さは外す
+  let h : History = { undo: [both()], redo: [], }
+  h.apply_sheet_edit(Rename(from="S", to="R"), sheets=["S"]) |> ignore
+  assert_eq(step_rows(h.undo), [("R", [3])])
+  assert_eq(has_fit(h), [false])
 }

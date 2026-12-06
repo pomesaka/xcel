@@ -4,6 +4,8 @@
 /// "base"?: 読んだ版}`。null はシートの既定の大きさに戻す。行か列かは口で決まる。
 /// expect は、元に戻すときに返事の before が付ける、書いた後の大きさ。今の大きさが違う行か列は書かずに飛ばす
 /// （書いた後にほかで変えた大きさを、元に戻すが上書きしないため）。省けば全部を書く。
+/// fit は行の高さだけが持つ。true なら中身に合わせた高さ（@core.RowHeight::Fitted、xlsx の customHeight の無い ht）として書き、
+/// expect が無ければ手で決めた高さ（Custom）の行を書かない。画面が改行に合わせて行を伸ばすときに送る。省けば手で決めた高さ。
 #derive(Eq, Debug)
 pub(all) struct SizeBody {
   sheet : String
@@ -13,6 +15,8 @@ pub(all) struct SizeBody {
   size : Double?
   /// None は比べない。Some(None) は「既定の大きさ」のはず
   expect : Double??
+  /// 中身に合わせた高さとして書くか。列では false
+  fit : Bool
   base : Int32?
 }
 
@@ -77,6 +81,19 @@ pub fn parse_size_body(j : Json, axis : @core.Axis) -> Result[SizeBody, String] 
     Some(Number(n, ..)) => Some(Some(n))
     Some(_) => return Err("expect は書いた後の大きさ（数か null）")
   }
+  let fit = match (o.get("fit"), axis) {
+    (None, _) | (Some(False), _) => false
+    (Some(True), Rows) if size is None =>
+      return Err(
+        "fit には中身に合わせた高さの数を書く（既定の高さに戻すのは fit の無い null）",
+      )
+    (Some(True), Rows) => true
+    (Some(True), Cols) =>
+      return Err(
+        "fit は行の高さだけに付ける（列の幅は中身に合わせない）",
+      )
+    (Some(_), _) => return Err("fit は true か false")
+  }
   Ok({
     sheet: span.sheet,
     axis,
@@ -84,6 +101,7 @@ pub fn parse_size_body(j : Json, axis : @core.Axis) -> Result[SizeBody, String] 
     count: span.count,
     size,
     expect,
+    fit,
     base: span.base,
   })
 }
@@ -98,6 +116,9 @@ pub fn SizeBody::to_json(self : SizeBody) -> Json {
   o[size_key(self.axis)] = size_json(self.size)
   if self.expect is Some(e) {
     o["expect"] = size_json(e)
+  }
+  if self.fit {
+    o["fit"] = Json::boolean(true)
   }
   if self.base is Some(b) {
     o["base"] = Json::number(b.to_double())

@@ -152,3 +152,30 @@ test "Axis::set_size: 1 つの大きさを変え、後ろの始まりをずら�
   assert_eq(a.starts, [0.0, 64.0, 164.0, 228.0])
   assert_eq(a.size(1), 100.0)
 }
+
+///|
+test "fit_row_height: 確定した文字に要る行の高さを、今の行より高いときだけ返す" {
+  // 1 文字 7 ピクセルの作り物で測る。行は 14 ピクセルずつ、上下に 3 ピクセル
+  let measure = (s : String) => s.length().to_double() * 7.0
+  // (名前, 文字, 折り返すか, 文字の幅, 今の行の高さ（ピクセル）, 期待（ポイント）)
+  let cases : Array[(String, String, Bool, Double, Double, Double?)] = [
+    ("改行 1 つで 2 行", "a\nb", true, 100.0, 20.0, Some(25.5)),
+    ("改行 2 つで 3 行", "a\nb\nc", true, 100.0, 20.0, Some(36.0)),
+    ("折り返さないセル", "a\nb", false, 100.0, 20.0, None),
+    ("1 行に収まる", "abc", true, 100.0, 20.0, None),
+    ("幅で 2 行に折り返す", "abcdefgh", true, 30.0, 20.0, Some(25.5)),
+    ("要る高さと今の高さが同じ", "a\nb", true, 100.0, 34.0, None),
+    (
+      "今の行の方が高い（手で高くした）",
+      "a\nb",
+      true,
+      100.0,
+      60.0,
+      None,
+    ),
+    ("空", "", true, 100.0, 20.0, None),
+  ]
+  for c in cases {
+    assert_eq(fit_row_height(c.1, c.2, c.3, measure, c.4), c.5, msg=c.0)
+  }
+}

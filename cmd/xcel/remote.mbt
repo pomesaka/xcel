@@ -625,6 +625,8 @@ fn remote_request(
         count,
         size,
         expect: None,
+        // CLI の高さは人（かエージェント）が決めた高さ
+        fit: false,
         base: None,
       }
       Ok((POST, @view.size_path(axis), Some(body.to_json())))

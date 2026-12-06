@@ -99,6 +99,31 @@ fn fit_col_width(widest : Double) -> Double? {
 }
 
 ///|
+/// 確定した文字 text を描くのに要る行の高さ（サーバーに送るポイント）。今の行の高さ current_px（CSS ピクセル）より高くなる
+/// ときだけ Some で、低いか同じなら None（行は伸ばすだけで縮めない。縮めるには行の全部のセルが要るが、画面は見えている塊しか
+/// 持たないため）。折り返さないセル（wrap が偽）は 1 行に描くので None。
+/// 行は wrap_lines で列の文字の幅 avail に分け、1 行ごとに wrap_line_h と、上下に 3 ピクセルずつ足す（1 行なら既定の 20 ピクセル。
+/// 下揃えで描く wrap_baseline の、いちばん上の行の字がセルの上の端に掛からない高さ）。
+fn fit_row_height(
+  text : String,
+  wrap : Bool,
+  avail : Double,
+  measure : (String) -> Double,
+  current_px : Double,
+) -> Double? {
+  if !wrap || text == "" {
+    return None
+  }
+  let n = wrap_lines(text, avail, measure).length()
+  let px = n.to_double() * wrap_line_h + 6.0
+  if px <= current_px {
+    None
+  } else {
+    Some(row_height_of_px(px))
+  }
+}
+
+///|
 /// 見出しの境を掴んでいる間の状態。
 priv struct Resizing {
   axis : @core.Axis
@@ -285,6 +310,7 @@ fn send_size(
     count,
     size,
     expect: None,
+    fit: false,
     base: Some(app.version),
   }
   post_json(@view.size_path(axis), app.token, body.to_json().stringify(), fn(
