@@ -5,7 +5,7 @@
 ///|
 /// 帯を組む。swatches は塗りの見本の [[名前, #RRGGBB], ...] の JSON。
 /// on_action(kind, arg): kind は bold、fill（arg は #RRGGBB か none）、align（left、center、right）、num（表示の形式の文字）、
-/// merge と unmerge（arg は空）。
+/// merge と unmerge、undo と redo（arg は空）。
 /// ボタンは押しても focus を取らない（格子の選択と、打っている文字を残す）。帯の上で Esc を押すと格子へ戻る。
 extern "js" fn setup_format_bar(
   swatches : String,
@@ -23,7 +23,7 @@ extern "js" fn setup_format_bar(
   #|  const disabled = () => $("#fmt-bold").getAttribute("aria-disabled") === "true";
   #|  const editor = () => $("#editor");
   #|  // 帯の上のボタン（Tab で止まるのは 1 つ）
-  #|  const stops = () => $$("#fmt-bold, #fmt-fill, [data-align], #fmt-num, [data-merge]", tools);
+  #|  const stops = () => $$("#fmt-undo, #fmt-redo, #fmt-bold, #fmt-fill, [data-align], #fmt-num, [data-merge]", tools);
   #|  const rove = (b) => { stops().forEach((x) => x.tabIndex = x === b ? 0 : -1); b.focus(); };
   #|  let open = null; // 開いているメニューのボタン
   #|  let byKey = false; // キーで開いたか。項目を当てた後、キーで開いたなら focus をボタンへ戻す
@@ -59,8 +59,12 @@ extern "js" fn setup_format_bar(
   #|  });
   #|  $("#fmt-bold").addEventListener("click", () => act("bold", ""));
   #|  $$("[data-align]", tools).forEach((b) => b.addEventListener("click", () => act("align", b.dataset.align)));
-  #|  // 結合と解除は書式でないので、styles.xml の無いブックでも押せる。押せるかはボタンごとに render_merge_buttons が決める
-  #|  $$("[data-merge]", tools).forEach((b) => b.addEventListener("click", () => { if (b.getAttribute("aria-disabled") !== "true") on_action(b.dataset.merge, ""); }));
+  #|  // 結合と解除、元に戻すとやり直すは書式でないので、styles.xml の無いブックでも押せる（data-own）。
+  #|  // 押せるかはボタンごとに render_merge_buttons と render_undo_buttons が決める
+  #|  const own = (b, kind) => b.addEventListener("click", () => { if (b.getAttribute("aria-disabled") !== "true") on_action(kind, ""); });
+  #|  $$("[data-merge]", tools).forEach((b) => own(b, b.dataset.merge));
+  #|  own($("#fmt-undo"), "undo");
+  #|  own($("#fmt-redo"), "redo");
   #|  for (const id of ["#fmt-fill", "#fmt-num"]) {
   #|    const b = $(id);
   #|    b.addEventListener("click", (e) => show(b, e.detail === 0));
@@ -91,10 +95,10 @@ extern "js" fn setup_format_bar(
   #|    e.preventDefault(); close(false);
   #|    rove(list[(to + list.length) % list.length]);
   #|  });
-  #|  // セルのメニューの「セルの書式…」（open_format_bar）。畳まれた帯は開き、最初のボタンへ移る
+  #|  // セルのメニューの「セルの書式…」（open_format_bar）。畳まれた帯は開き、書式の最初のボタン（太字）へ移る
   #|  fmt.addEventListener("xcel-open", () => {
   #|    if (getComputedStyle($("#fmt-toggle")).display !== "none") { fmt.classList.add("open"); $("#fmt-toggle").setAttribute("aria-expanded", "true"); }
-  #|    rove(stops()[0]);
+  #|    rove($("#fmt-bold"));
   #|  });
   #|  // 帯の上で ⌘B（格子と数式バーのキーは setup_editing が受ける）
   #|  tools.addEventListener("keydown", (e) => {
@@ -109,7 +113,7 @@ extern "js" fn setup_format_bar(
 
 ///|
 /// 帯のボタンに、打つ先のセルの書式を写す。no_sheet はシートを開いていない間（狭い画面の「書式」も押せない）。
-/// why が空でなければ、書式のボタンを押せなくし、title をその理由にする（結合と解除は render_merge_buttons が決める）。
+/// why が空でなければ、書式のボタンを押せなくし、title をその理由にする（data-own のボタンは、それぞれの render_* が決める）。
 /// fill は #RRGGBB か ""（塗りなし）、align は left、center、right か ""（標準）。fill_label は塗りのボタンの読み上げの名前。
 extern "js" fn render_format_bar(
   no_sheet : Bool,
@@ -123,7 +127,7 @@ extern "js" fn render_format_bar(
   #|  const $ = (s) => document.querySelector(s);
   #|  const $$ = (s) => [...document.querySelectorAll(s)];
   #|  $("#fmt-toggle").setAttribute("aria-disabled", String(no_sheet));
-  #|  $$("#fmt-tools .fmt-btn:not([data-merge])").forEach((b) => {
+  #|  $$("#fmt-tools .fmt-btn:not([data-own])").forEach((b) => {
   #|    b.setAttribute("aria-disabled", String(no_sheet || why !== ""));
   #|    if (b.dataset.title === undefined) b.dataset.title = b.title;
   #|    b.title = why !== "" ? why : b.dataset.title;
@@ -150,4 +154,12 @@ extern "js" fn render_merge_buttons(
   #|  m.setAttribute("aria-disabled", String(!can_merge));
   #|  m.title = merge_title;
   #|  document.getElementById("fmt-unmerge").setAttribute("aria-disabled", String(!can_unmerge));
+  #|}
+
+///|
+/// 帯の「元に戻す」と「やり直す」を押せるかを写す。
+extern "js" fn render_undo_buttons(can_undo : Bool, can_redo : Bool) -> Unit =
+  #|(can_undo, can_redo) => {
+  #|  document.getElementById("fmt-undo").setAttribute("aria-disabled", String(!can_undo));
+  #|  document.getElementById("fmt-redo").setAttribute("aria-disabled", String(!can_redo));
   #|}

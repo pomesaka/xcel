@@ -670,6 +670,12 @@ fn History::replace(self : History, old : Step, new : Step) -> Unit {
 }
 
 ///|
+/// 帯の「元に戻す」と「やり直す」を押せるか。列に歩があるか（押しても、並びが古くなった歩は pop_sendable が捨てる）。
+fn history_buttons(h : History) -> (Bool, Bool) {
+  (!h.undo.is_empty(), !h.redo.is_empty())
+}
+
+///|
 /// 元に戻した返事の step を、やり直しの列に積む。
 fn History::undone(self : History, step : Step) -> Unit {
   self.redo.push(step)

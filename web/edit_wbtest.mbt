@@ -199,6 +199,20 @@ test "History: 新しく書くとやり直しの列を消し、やり直しで�
 }
 
 ///|
+test "history_buttons: 帯の元に戻すとやり直すは、それぞれの列に歩があれば押せる" {
+  let step = Step::Format(sheet="S", restyled=[])
+  let h : History = { undo: [], redo: [], }
+  assert_eq(history_buttons(h), (false, false))
+  h.wrote(step)
+  assert_eq(history_buttons(h), (true, false))
+  h.undone(h.undo.pop().unwrap())
+  assert_eq(history_buttons(h), (false, true))
+  h.wrote(step)
+  // 新しく書くとやり直しの列は消える
+  assert_eq(history_buttons(h), (true, false))
+}
+
+///|
 test "skipped_text: 書かなかったセルを理由ごとにまとめる" {
   let parse = (s : String) => @json.parse(s) catch { _ => Json::null() }
   // (名前, 返事, 文)

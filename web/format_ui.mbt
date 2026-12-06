@@ -146,6 +146,17 @@ fn render_format(app : App) -> Unit {
 }
 
 ///|
+/// 帯の「元に戻す」と「やり直す」を、元に戻すの列に合わせる。描くたびに呼び、前に写したものと同じなら DOM に触れない。
+fn render_history(app : App) -> Unit {
+  let now = history_buttons(app.history)
+  if app.undo_shown == Some(now) {
+    return
+  }
+  app.undo_shown = Some(now)
+  render_undo_buttons(now.0, now.1)
+}
+
+///|
 /// 書式を変えられないブックの理由。/api/book の can_format が偽なら、その理由の文。
 fn format_refusal(can_format : Bool) -> String? {
   if can_format {
@@ -180,9 +191,11 @@ fn load_format(app : App) -> Unit {
 }
 
 ///|
-/// 帯のボタンの操作。kind は bold、fill、align、num、merge、unmerge、arg はその値。
+/// 帯のボタンの操作。kind は bold、fill、align、num、merge、unmerge、undo、redo、arg はその値。
 fn format_action(app : App, kind : String, arg : String) -> Unit {
-  if kind == "merge" {
+  if kind == "undo" || kind == "redo" {
+    revert(app, kind == "undo")
+  } else if kind == "merge" {
     merge_selection(app, Merge)
   } else if kind == "unmerge" {
     merge_selection(app, Unmerge)
