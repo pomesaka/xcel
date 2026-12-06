@@ -261,6 +261,7 @@ extern "js" fn setup_editing(
   #|    });
   #|    el.addEventListener("input", () => {
   #|      (from_bar ? ed : bar).value = el.value;
+  #|      window.__xcelFitEditor?.();
   #|      on_input(from_bar);
   #|    });
   #|    // 変換を始めた時点で編集に入り、editor をセルの上に見せる（打った文字が見える所に出る）
@@ -322,15 +323,26 @@ extern "js" fn place_editor(
   #|(x, y, w, h, visible, label) => {
   #|  const ed = document.getElementById("editor");
   #|  ed.style.left = x + "px"; ed.style.top = `calc(var(--band-h) + ${y}px)`;
-  #|  ed.style.minWidth = w + "px"; ed.style.height = h + "px";
+  #|  ed.__cell = [x, w];
+  #|  ed.style.height = h + "px";
   #|  ed.classList.toggle("editing", visible);
   #|  ed.setAttribute("aria-label", label);
+  #|  // Excel と同じく、打った文字が収まるまで editor を右へ伸ばし、格子の右端で止める（その先は横にスクロールする）
+  #|  window.__xcelFitEditor ??= () => {
+  #|    const [cx, cw] = ed.__cell, cs = getComputedStyle(ed);
+  #|    const ctx = (window.__xcelMeasure ??= document.createElement("canvas").getContext("2d"));
+  #|    ctx.font = cs.font;
+  #|    const pad = parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight) + parseFloat(cs.borderLeftWidth) + parseFloat(cs.borderRightWidth);
+  #|    const room = Math.max(cw, document.getElementById("scroller").clientWidth - cx);
+  #|    ed.style.width = Math.min(room, Math.max(cw, Math.ceil(ctx.measureText(ed.value).width + pad + 2))) + "px";
+  #|  };
+  #|  window.__xcelFitEditor();
   #|}
 
 ///|
 /// editor と数式バーの文字を同じに書く。
 extern "js" fn set_input_text(text : String) -> Unit =
-  #|(text) => { document.getElementById("editor").value = text; document.getElementById("input").value = text; }
+  #|(text) => { document.getElementById("editor").value = text; document.getElementById("input").value = text; window.__xcelFitEditor?.(); }
 
 ///|
 /// 今打っている文字（editor と数式バーは同じ文字を持つ）。
@@ -471,6 +483,7 @@ extern "js" fn set_input_text_caret(text : String, caret : Int32) -> Unit =
   #|(text, caret) => {
   #|  const ed = document.getElementById("editor"), bar = document.getElementById("input");
   #|  ed.value = text; bar.value = text;
+  #|  window.__xcelFitEditor?.();
   #|  const el = document.activeElement === bar ? bar : ed;
   #|  el.focus({ preventScroll: true });
   #|  el.setSelectionRange(caret, caret);
@@ -543,8 +556,15 @@ extern "js" fn show_suggest(json : String) -> Unit =
   #|  const a = document.activeElement;
   #|  const el = a && a.id === "input" ? a : document.getElementById("editor");
   #|  const r = el.getBoundingClientRect();
-  #|  s.pop.style.left = r.left + "px"; s.pop.style.top = (r.bottom + 2) + "px";
+  #|  // 幅は左端に置いて測る（右端の近くに置いたままだと、残りの幅に縮んで折り返す）
+  #|  s.pop.style.left = "0px";
   #|  s.pop.hidden = false;
+  #|  // 下に入らなければ欄の上に出す。横は窓の中に収める
+  #|  const ph = s.pop.offsetHeight, pw = s.pop.offsetWidth;
+  #|  const below = r.bottom + 2 + ph <= window.innerHeight || r.top - 2 - ph < 0;
+  #|  s.pop.style.flexDirection = below ? "column" : "column-reverse";
+  #|  s.pop.style.top = (below ? r.bottom + 2 : r.top - 2 - ph) + "px";
+  #|  s.pop.style.left = Math.max(0, Math.min(r.left, window.innerWidth - pw - 4)) + "px";
   #|  const act = d.items.findIndex((it) => it.active);
   #|  expand(d.items.length > 0, act >= 0 ? "fn-opt-" + (d.first + act) : null);
   #|}
