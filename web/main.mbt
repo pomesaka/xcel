@@ -1196,6 +1196,7 @@ fn main {
         }
         let j = @json.parse(data) catch { _ => Json::null() }
         note_version(app, j)
+        drop_clip_on_event(app, name)
         if name == "rows" {
           on_rows(app, j)
           return
@@ -1301,7 +1302,6 @@ fn main {
 /// 画面にも写すことになり、サーバーと 2 か所で同じ決まりを持つため。ほかで動いたセルを指す歩は、戻すときにサーバーが
 /// expect で外れを見つけて飛ばす。編集中のセルも同じ番地のまま書く（ほかからの set と同じ扱い）。
 fn on_move(app : App, j : Json) -> Unit {
-  drop_clip(app)
   if field(j, "comments_moved") is Some(Array(ids)) && !ids.is_empty() {
     load_comments(app)
   }
@@ -1320,7 +1320,6 @@ fn on_move(app : App, j : Json) -> Unit {
 /// 選んだセルと元に戻すの履歴の番地をずらす。どのシートでも、コメントの範囲はサーバーがずらすので読み直す。
 /// 塊は refetch_chunks でなく形から取り直す（ずれた行のセルが、届くまで古い位置に残らないように）。
 fn on_rows(app : App, j : Json) -> Unit {
-  drop_clip(app)
   guard field(j, "sheet") is Some(String(sheet)) &&
     field(j, "edit") is Some(e) &&
     @view.parse_line_edit(e) is Ok(edit) else {

@@ -186,11 +186,11 @@ fn paste_source(app : App, sv : SheetView, src : PasteSource) -> Unit {
 }
 
 ///|
-/// 番地のずれる編集（行と列、範囲の移動、シート）が届いたら、コピーか切り取りの範囲を捨てる（Excel も点線を消す）。
-/// 控えた範囲は編集の前の番地なので、そのまま貼ると、ずれた別のセルを写すか動かすため。
-fn drop_clip(app : App) -> Unit {
-  if app.clip is Some(_) {
-    app.clip = None
+/// SSE の event を受けたら、番地のずれる編集ならコピーか切り取りの範囲を捨てる（clip_after_event）。
+fn drop_clip_on_event(app : App, event : String) -> Unit {
+  guard app.clip is Some(_) else { return }
+  app.clip = clip_after_event(app.clip, event)
+  if app.clip is None {
     schedule(app)
   }
 }

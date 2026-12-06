@@ -300,3 +300,30 @@ test "move_of_cut: 選んだ範囲の左上へ、元の大きさで動かす本�
     assert_eq(dest, c.3, msg=c.0)
   }
 }
+
+///|
+test "clip_after_event: 番地のずれる編集で範囲を捨て、ほかの event では残す" {
+  let clip : Clip = {
+    path: "/b/book.xlsx",
+    sheet: "S",
+    range: { r0: 1, c0: 0, r1: 2, c1: 1, },
+    cut: true,
+    id: 1,
+  }
+  // (event, 残るか)
+  let cases : Array[(String, Bool)] = [
+    ("rows", false),
+    ("move", false),
+    ("sheets", false),
+    ("change", true),
+    ("format", true),
+    ("size", true),
+    ("merge", true),
+    ("rules", true),
+  ]
+  for c in cases {
+    let want = if c.1 { Some(clip) } else { None }
+    assert_eq(clip_after_event(Some(clip), c.0), want, msg=c.0)
+    assert_eq(clip_after_event(None, c.0), None, msg=c.0)
+  }
+}
