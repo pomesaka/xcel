@@ -487,6 +487,29 @@ fn note_version(app : App, j : Json) -> Unit {
 }
 
 ///|
+/// 番地のずれる編集の event（rows、move、sort、sheets）の版と same_rows（番地が今と同じ並びだった版）を覚える。
+/// same_rows の無い event（古いサーバー）は、版だけを今の並びとする。前の event より古い event は覚えない。
+fn shift_event(app : App, j : Json) -> Unit {
+  guard field(j, "version") is Some(Number(v, ..)) else { return }
+  let v = v.to_int()
+  if v < app.layout {
+    return
+  }
+  app.layout = v
+  app.same_rows = match field(j, "same_rows") {
+    Some(Array(list)) =>
+      list.filter_map(x => {
+        if x is Number(n, ..) {
+          Some(n.to_int())
+        } else {
+          None
+        }
+      })
+    _ => [v]
+  }
+}
+
+///|
 /// 元に戻す（undo）かやり直す（redo）。列の先頭の書き込みを、書く前の中身に戻す。
 /// 手順はシートを持つので、別のシートを開いていても、書いたシートで戻す（Excel と同じくブック全体の列）。
 /// 書き込みの返事を待っている間は、押した順に控えて、返事の後に戻す（返事の前に戻すと、1 つ前の書き込みを戻すため）。
@@ -497,7 +520,16 @@ fn revert(app : App, undo : Bool) -> Unit {
     return
   }
   let list = if undo { app.history.undo } else { app.history.redo }
-  guard list.pop() is Some(step) else { return }
+  let (step, dropped) = app.history.pop_sendable(
+    undo,
+    same=app.same_rows,
+    layout=app.layout,
+  )
+  if dropped_steps_text(dropped) is Some(text) {
+    app.edit_error = text
+    show_errors(app)
+  }
+  guard step is Some(step) else { return }
   let push = fn(back : Step) {
     if undo {
       app.history.undone(back)

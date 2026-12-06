@@ -1,17 +1,20 @@
 ///|
 /// 書き込みの記録。ブックの版と、人の変更の記録。
 /// - version: 書き込みか行の編集が通るたびに 1 増える。起動したときは 0。読んだ側は、書くときに読んだ版（base）を付ける。
-/// - rows_version: 最後に行の挿入か削除をした後の版。起動したときは 0。base がこれより前の書き込みは、
-///   読んだときと番地がずれているので断る（docs/requirements.md の「アドレスがずれる問題」）
-/// - same_rows: 番地が今と同じ並びだった行の版（rows_version）。番地のずれる編集で [その版] になり、移動を元に戻すと、
-///   移動の前の same_rows も足す（元に戻すと番地が移動の前と同じになるので、その前に控えた移動も元に戻せる）。
-///   移動の控え（Moved）を使えるかを決める
+/// - rows_version: 最後に番地のずれる編集をした後の版。起動したときは 0。base がこれより前の書き込みは、
+///   読んだときと番地の並びが同じ（same_rows）でなければ断る（docs/requirements.md の「アドレスがずれる問題」）
+/// - same_rows: 番地が今と同じ並びだった、番地のずれる編集の版（起動したときの並びは 0）。番地のずれる編集で [その版] になり、
+///   その編集が今の並びを作った編集の逆なら、逆にした編集の前の same_rows も足す（Edits::shifted）。base を受けるかを決める
+///   （stale_base）
+/// - shifts: 番地のずれる編集の控え。古いものから並び、KEPT_FOR_UNDO 件まで持つ。forgotten は捨てた控えの最後の版（無ければ 0）
 /// - pending: 人（client を名乗る画面）が書いたセルごとに、記録を消してから初めて書く直前の中身。xwb の pending と同じ考え方。
 ///   再計算で変わった下流のセルは記録しない（人が変えたのは書いたセルだけ）
 priv struct Edits {
   mut version : Int32
   mut rows_version : Int32
   mut same_rows : Array[Int32]
+  shifts : Array[Shift]
+  mut forgotten : Int32
   pending : Map[@calc.CellKey, @view.Entry]
   /// 元に戻せる行か列の削除の控え。古いものから並び、KEPT_FOR_UNDO 件まで持つ
   deletions : Array[Deletion]
@@ -25,6 +28,8 @@ fn Edits::new() -> Edits {
     version: 0,
     rows_version: 0,
     same_rows: [0],
+    shifts: [],
+    forgotten: 0,
     pending: Map([]),
     deletions: [],
     moves: [],
@@ -658,11 +663,96 @@ fn apply_restore(
 }
 
 ///|
+/// 番地のずれる編集。逆の編集（inverse）を当てると、番地が編集の前の並びに戻る。
+/// restoring は、サーバーの控え（削除の deleted、移動の moved）で消えたものを書き戻す、元に戻す編集か。
+/// 消えるものがある編集（削除と移動）の逆は、restoring のときだけ逆と見る。控えなしに同じ形の挿入や移動を打っても、
+/// 消えた行や上書きされたセルは戻らず、前の版の base で書く本文が中身の違うセルに当たるため。
+/// シートの編集は逆を持たない（名前を戻しても、#REF! にした式は戻らない）。
+#derive(Eq)
+priv enum Shifting {
+  Lines(String, @core.LineEdit, restoring~ : Bool)
+  Sort(@core.RowOrder)
+  Move(@core.RangeMove, restoring~ : Bool)
+  Sheets
+}
+
+///|
+/// 当てると番地がこの編集の前の並びに戻る編集。シートの名前は、サーバーが合わせた綴り（Sheet::name）で持つ。
+fn Shifting::inverse(self : Shifting) -> Shifting? {
+  match self {
+    // 挿入の逆（挿入した行を消す）は、控えなしの削除。挿入した行の中身は、元に戻せば消えるもの
+    Lines(sheet, Insert(axis~, at~, count~), ..) =>
+      Some(Lines(sheet, Delete(axis~, at~, count~), restoring=false))
+    Lines(sheet, Delete(axis~, at~, count~), ..) =>
+      Some(Lines(sheet, Insert(axis~, at~, count~), restoring=true))
+    Sort(order) => Some(Sort(order.inverse()))
+    // 元に戻した移動の逆（やり直し）は、控えなしの移動
+    Move(mv, restoring~) => Some(Move(mv.reverse(), restoring=!restoring))
+    Sheets => None
+  }
+}
+
+///|
+/// 番地のずれる編集の控え。
+priv struct Shift {
+  version : Int32
+  /// 編集の前の same_rows。この編集の逆を当てたら、same_rows に足し直す
+  rows_before : Array[Int32]
+  inverse : Shifting?
+}
+
+///|
 /// 番地のずれる編集（行と列の編集、範囲の移動、並べ替え、シートの編集）を version で当てた。rows_version を上げ、
-/// same_rows を [version] にする。返すのは、編集の前の same_rows（移動の控えが持ち、元に戻すときに足し直す）。
-fn Edits::rows_moved(self : Edits, version : Int32) -> Array[Int32] {
-  let before = self.same_rows
+/// same_rows を [version] にする。今の並びを作った編集（same_rows の版）の逆なら、番地がその編集の前の並びに戻ったので、
+/// その編集の前の same_rows も足す。元に戻した後に、その前の編集の元に戻す本文（base が前の版）を受けるための決まりで、
+/// 編集の種類（削除、挿入、移動、並べ替え）を問わずここだけで決める。
+fn Edits::shifted(self : Edits, version : Int32, edit : Shifting) -> Unit {
+  let same = [version]
+  for s in self.shifts {
+    if s.inverse == Some(edit) && self.same_rows.contains(s.version) {
+      for v in s.rows_before {
+        if !same.contains(v) {
+          same.push(v)
+        }
+      }
+    }
+  }
+  self.shifts.push({
+    version,
+    rows_before: self.same_rows,
+    inverse: edit.inverse(),
+  })
+  if self.shifts.length() > KEPT_FOR_UNDO {
+    self.forgotten = self.shifts.remove(0).version
+  }
   self.rows_version = version
-  self.same_rows = [version]
-  before
+  // same_layout は forgotten より前の版を引かない。残すと、挿入と元に戻すの往復のたびに伸び続ける
+  self.same_rows = same.filter(v => v >= self.forgotten)
+}
+
+///|
+/// 番地のずれる編集の返事（と event）に載せる same_rows。画面は、元に戻すの歩のうち、本文の並びの版がここにあるものを残す
+/// （web の History::drop_stale_rows。stale_base と同じ決まり）。
+fn Edits::same_rows_json(self : Edits) -> Json {
+  Json::array(self.same_rows.map(v => Json::number(v.to_double())))
+}
+
+///|
+/// 版 b のときの番地の並びが、今と同じか。b の並びは、b 以下で最後の番地のずれる編集の版（無ければ 0）で決まる。
+/// 捨てた控えより前の版は、並びの版が分からないので偽（同じと言えない）。
+fn Edits::same_layout(self : Edits, b : Int32) -> Bool {
+  if b >= self.rows_version {
+    return true
+  }
+  if b < self.forgotten {
+    return false
+  }
+  let mut at = self.forgotten
+  for s in self.shifts {
+    if s.version > b {
+      break
+    }
+    at = s.version
+  }
+  self.same_rows.contains(at)
 }

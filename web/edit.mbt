@@ -371,13 +371,14 @@ priv enum Step {
 }
 
 ///|
-/// 行と列の 1 歩。undo と redo は (口, 本文) の並び。本文の base は、作った版（made）か、戻した返事の版。
+/// 行と列の 1 歩。undo と redo は (口, 本文) の並び。本文の base は、作った返事の版か、戻した返事の版。
 priv struct LineStep {
   sheet : String
   undo : Array[(String, Json)]
   redo : Array[(String, Json)]
-  /// この歩を作った（か戻した）返事の版。同じ版の event: rows は、この歩を作った編集そのもの
-  made : Int32
+  /// 本文の番地の並びの版（番地のずれる編集の版）。挿入と削除は作った（か戻した）返事の版、隠すと大きさは作ったときに知っていた最後の
+  /// 番地のずれる編集の版（App の layout）。pop_sendable が、今の並びと同じかをこれで見る
+  layout : Int32
 }
 
 ///|
@@ -410,8 +411,13 @@ fn reverse_of_reply(reply : Json) -> (String, Json)? {
 ///|
 /// 行と列の口の返事から 1 歩を作る。path は送った口、body は送った本文。
 /// 隠すと大きさは返事の before（expect 付き）を 1 つずつ戻す本文に、挿入と削除は返事の undo（reverse_of_reply）にする。
-/// 戻せない削除（undo が null）と、何も変わらなかったときは None。
-fn line_step_of_reply(path : String, body : Json, reply : Json) -> LineStep? {
+/// 戻せない削除（undo が null）と、何も変わらなかったときは None。layout は、隠すと大きさの歩の並びの版（LineStep）。
+fn line_step_of_reply(
+  path : String,
+  body : Json,
+  reply : Json,
+  layout~ : Int32 = 0,
+) -> LineStep? {
   guard field(reply, "sheet") is Some(String(sheet)) &&
     field(reply, "version") is Some(Number(v, ..)) else {
     return None
@@ -419,7 +425,12 @@ fn line_step_of_reply(path : String, body : Json, reply : Json) -> LineStep? {
   let made = v.to_int()
   let redo = [(path, with_sheet_base(body, sheet, made))]
   if field(reply, "edit") is Some(_) {
-    return reverse_of_reply(reply).map(u => { sheet, undo: [u], redo, made, })
+    return reverse_of_reply(reply).map(u => {
+      sheet,
+      undo: [u],
+      redo,
+      layout: made,
+    })
   }
   guard field(reply, "before") is Some(Array(items)) && !items.is_empty() else {
     return None
@@ -428,7 +439,7 @@ fn line_step_of_reply(path : String, body : Json, reply : Json) -> LineStep? {
     sheet,
     undo: items.map(it => (path, with_sheet_base(it, sheet, made))),
     redo,
-    made,
+    layout,
   })
 }
 
@@ -575,7 +586,8 @@ fn revert_request(step : Step, client : String) -> Json {
         client~,
         base=None,
       ).to_json()
-    Move(body) => { ..body, client, base: None, }.to_json()
+    // base は移動の後の版のまま送る（並びが違えばサーバーが断る）
+    Move(body) => { ..body, client, }.to_json()
     Filter(body~, ..) => body
     // base は並べた後の版のまま送る（その後の番地のずれる編集をサーバーが断る）
     Sort(body) => { ..body, client, }.to_json()
@@ -720,10 +732,7 @@ fn History::shift_lines(
   self : History,
   sheet : String,
   edit : @core.LineEdit,
-  version~ : Int32 = -1,
 ) -> Int32 {
-  // version が分からない（-1）ときは、版を持つ歩を捨てない（呼ぶ側の on_rows は、版の無い event を受けない）
-  let stale = self.drop_stale_rows(version)
   let rewrite = @formula.line_edit_rewrite(sheet, edit)
   let entry = fn(home : String, e : @view.Entry) -> @view.Entry {
     match e {
@@ -773,12 +782,19 @@ fn History::shift_lines(
             out.push(Format(sheet=home, restyled=moved))
           }
         }
-        // 移動の歩は、編集したシートに触れていれば捨てる（範囲と restore と expect をずらし直す手間に見合わない）。
-        // 触れていなければ、そのまま残す
-        Move(body) => if !body.touches(sheet) { out.push(step) }
+        // 版（base）を持つ移動と並べ替えの歩は、送るときに pop_sendable が並びで送れるかを決めるので、残す。
+        // 版を持たない移動の歩（画面が作る revert_request）は、編集したシートに触れていれば捨てる（範囲と restore と
+        // expect をずらし直す手間に見合わない）
+        Move(body) =>
+          if body.base is Some(_) || !body.touches(sheet) {
+            out.push(step)
+          }
         Filter(sheet=home, ..) => if home != sheet { out.push(step) }
-        Sort(body) => if body.sheet != sheet { out.push(step) }
-        // 版を持つ歩は drop_stale_rows が先に捨てた。残るのはこの編集の版より後に作った歩
+        Sort(body) =>
+          if body.base is Some(_) || body.sheet != sheet {
+            out.push(step)
+          }
+        // 行と列の歩も、送るときに pop_sendable が並びで決める
         Lines(_) => out.push(step)
       }
     }
@@ -794,35 +810,43 @@ fn History::shift_lines(
   self.undo.append(undo)
   self.redo.clear()
   self.redo.append(redo)
-  dropped + stale
+  dropped
 }
 
 ///|
-/// 行と列、移動、並べ替えの歩が持つ版（本文の base）。サーバーはこれをブック全体の行の版（rows_version）と比べ、
-/// その後に行の編集、移動、並べ替え、シートの編集があれば 409 で断る。版を持たない歩は None。
+/// 行と列、移動、並べ替えの歩の、本文の番地の並びの版。サーバーは本文の base の並びが今と同じかを見て（stale_base）、
+/// 違えば 409 で断る。版を持たない歩は None。
 fn Step::rows_base(self : Step) -> Int32? {
   match self {
-    Lines(l) => Some(l.made)
+    Lines(l) => Some(l.layout)
     Sort(b) => b.base
-    // 移動の元に戻す本文は base を持たない（revert_request とサーバーの返事の undo のどちらも None）
-    Move(_) | Write(..) | Format(..) | Filter(..) => None
+    // 画面が作る移動の本文（revert_request）は base を持たない。shift_lines が編集したシートで捨てる
+    Move(b) => b.base
+    Write(..) | Format(..) | Filter(..) => None
   }
 }
 
 ///|
-/// 行の版が version に上がった（行の編集、移動、並べ替え、シートの編集の event）ので、それより前の版を持つ歩を捨てる。
-/// サーバーの stale_base と同じく、版が version より小さい歩だけを捨てる（version で作った歩と、event より後に届いた
-/// 返事で作った歩は残す）。捨てた数を返す。歩を古くする規則はここだけに置く
-fn History::drop_stale_rows(self : History, version : Int32) -> Int32 {
-  let fresh = (s : Step) => !(s.rows_base() is Some(b) && b < version)
-  let n = self.undo.length() + self.redo.length()
-  let undo = self.undo.filter(fresh)
-  let redo = self.redo.filter(fresh)
-  self.undo.clear()
-  self.undo.append(undo)
-  self.redo.clear()
-  self.redo.append(redo)
-  n - undo.length() - redo.length()
+/// 元に戻す（undo）かやり直す（redo）の列の先頭から、今の番地の並びで送れる歩を取り出す。
+/// 並びの版（rows_base）を持つ歩は、それが same（最後に届いた番地のずれる event の same_rows）にあるか、
+/// layout（その event の版）より後なら送れる。サーバーの stale_base と同じ決まり。送れない歩は捨て、その数も返す。
+/// WHY event で捨てない: 自分の編集の event では、下に積んだ歩の並びの版は same_rows に無い。上の歩を元に戻すと
+/// 番地が戻り（same_rows に戻り）、送れるようになる。ほかの画面の編集も、そこで元に戻されれば送れるようになる
+fn History::pop_sendable(
+  self : History,
+  undo : Bool,
+  same~ : Array[Int32],
+  layout~ : Int32,
+) -> (Step?, Int32) {
+  let list = if undo { self.undo } else { self.redo }
+  let mut dropped = 0
+  while list.pop() is Some(step) {
+    match step.rows_base() {
+      Some(b) if b < layout && !same.contains(b) => dropped += 1
+      _ => return (Some(step), dropped)
+    }
+  }
+  (None, dropped)
 }
 
 ///|
@@ -927,7 +951,7 @@ fn History::apply_sheet_edit(
           }
         Sort(body) =>
           home_after(body.sheet).map(sheet => Sort({ ..body, sheet, }))
-        // 行と列の歩は、呼ぶ側（on_sheets）が先に drop_stale_rows で捨てるので、ここへは来ない。来ても、削除の控えは
+        // 行と列の歩は、シートの編集で並びが変わり送れなくなる（シートの編集は逆を持たない）。削除の控えは
         // シートの名前でも照らすので名前を直して残せない
         Lines(_) => None
         Filter(sheet=home, body~) =>
@@ -993,7 +1017,9 @@ fn next_line_step(
   } else {
     (back.unwrap_or(re(l.undo)), re(l.redo))
   }
-  Some({ ..l, undo: u, redo: r, made: v, })
+  // 挿入と削除の本文は、戻した返事の版の並びで作り直す。隠すと大きさは並びを変えないので、元の並びのまま
+  let layout = if back is Some(_) { v } else { l.layout }
+  Some({ ..l, undo: u, redo: r, layout, })
 }
 
 ///|
