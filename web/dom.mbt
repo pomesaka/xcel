@@ -551,7 +551,8 @@ extern "js" fn setup_suggest(
   #|}
 
 ///|
-/// 候補とヒントの面を、打っている欄（数式バーに focus があれば数式バー、ほかは editor）の下に出す。json が null なら閉じる。
+/// 候補とヒントの面を、打っている欄（数式バーに focus があれば数式バー、ほかは editor）の caret の下に出す（Excel と同じく
+/// 打っている所の下）。下に入らなければ caret の行の上に出す。json が null なら閉じる。
 extern "js" fn show_suggest(json : String) -> Unit =
   #|(json) => {
   #|  const s = window.__xcelSuggest; if (!s) return;
@@ -578,16 +579,29 @@ extern "js" fn show_suggest(json : String) -> Unit =
   #|  s.hint.hidden = d.hint.length === 0;
   #|  const a = document.activeElement;
   #|  const el = a && a.id === "input" ? a : document.getElementById("editor");
-  #|  const r = el.getBoundingClientRect();
+  #|  const r = el.getBoundingClientRect(), cs = getComputedStyle(el);
+  #|  // caret の行と x。editor も数式バーも折り返さない textarea なので、caret の前の改行の数が行で、行の頭から caret までの
+  #|  // 文字の幅が x になる。欄の中のスクロールを引き、見えている枠の中に収める
+  #|  const ctx = (window.__xcelMeasure ??= document.createElement("canvas").getContext("2d"));
+  #|  ctx.font = cs.font;
+  #|  const before = el.value.slice(0, el.selectionStart ?? el.value.length).split("\n");
+  #|  const fs = parseFloat(cs.fontSize);
+  #|  const lh = parseFloat(cs.lineHeight) || fs * 1.2;
+  #|  const inner = r.left + parseFloat(cs.borderLeftWidth) + parseFloat(cs.paddingLeft);
+  #|  const cx = Math.min(r.right, Math.max(r.left, inner + ctx.measureText(before[before.length - 1]).width - el.scrollLeft));
+  #|  const lineTop = r.top + parseFloat(cs.borderTopWidth) + parseFloat(cs.paddingTop) + (before.length - 1) * lh - el.scrollTop;
+  #|  const top = Math.max(r.top, lineTop), bottom = Math.min(r.bottom, lineTop + lh);
+  #|  // 1 行の欄は、行でなく欄の下の端に付ける（数式バーの枠に重ねない）
+  #|  const under = el.value.includes("\n") ? bottom : r.bottom, over = el.value.includes("\n") ? top : r.top;
   #|  // 幅は左端に置いて測る（右端の近くに置いたままだと、残りの幅に縮んで折り返す）
   #|  s.pop.style.left = "0px";
   #|  s.pop.hidden = false;
-  #|  // 下に入らなければ欄の上に出す。横は窓の中に収める
+  #|  // 下に入らなければ上に出す。横は窓の中に収める
   #|  const ph = s.pop.offsetHeight, pw = s.pop.offsetWidth;
-  #|  const below = r.bottom + 2 + ph <= window.innerHeight || r.top - 2 - ph < 0;
+  #|  const below = under + 2 + ph <= window.innerHeight || over - 2 - ph < 0;
   #|  s.pop.style.flexDirection = below ? "column" : "column-reverse";
-  #|  s.pop.style.top = (below ? r.bottom + 2 : r.top - 2 - ph) + "px";
-  #|  s.pop.style.left = Math.max(0, Math.min(r.left, window.innerWidth - pw - 4)) + "px";
+  #|  s.pop.style.top = (below ? under + 2 : over - 2 - ph) + "px";
+  #|  s.pop.style.left = Math.max(0, Math.min(cx, window.innerWidth - pw - 4)) + "px";
   #|  const act = d.items.findIndex((it) => it.active);
   #|  expand(d.items.length > 0, act >= 0 ? "fn-opt-" + (d.first + act) : null);
   #|}
