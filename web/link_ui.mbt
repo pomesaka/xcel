@@ -79,8 +79,38 @@ fn go_to_link(app : App, sheet : String?, range : @core.Range) -> String {
 }
 
 ///|
-/// 範囲 (r0, c0, r1, c1) を選ぶ。格子（値のある範囲の先に描く行と列）の外なら、格子の端へ寄せ、帯にそう出す。
+/// 範囲 (r0, c0, r1, c1) を選び、then を呼ぶ。格子（値のある範囲の先に描く行と列）の外なら、そこまで描くように
+/// シートの形を取り直してから選ぶ（then には取り直した形を渡す）。
 fn select_in_grid(
+  app : App,
+  sv : SheetView,
+  want : (Int32, Int32, Int32, Int32),
+  then~ : (App, SheetView) -> Unit = fn(_, _) { () },
+) -> Unit {
+  let (_, _, r1, c1) = want
+  if r1 < sv.rows.count() && c1 < sv.cols.count() {
+    select_clamped(app, sv, want)
+    then(app, sv)
+    return
+  }
+  // 格子の外なら、そこまで描くように形を取り直してから選ぶ
+  stretch_reach(app, sv.name, r1, c1)
+  reload_layout(app, sv.name, after=fn(app, sv) {
+    select_clamped(app, sv, want)
+    then(app, sv)
+  })
+}
+
+///|
+/// シート name で移ろうとした一番遠い行と列を、(r, c) まで伸ばす。
+fn stretch_reach(app : App, name : String, r : Int32, c : Int32) -> Unit {
+  let (r0, c0) = app.reach.get(name).unwrap_or((0, 0))
+  app.reach[name] = (@cmp.maximum(r0, r), @cmp.maximum(c0, c))
+}
+
+///|
+/// 範囲 want を、格子の端で切って選ぶ。切ったら帯にそう出す（シートの端より先を指したときだけ起きる）。
+fn select_clamped(
   app : App,
   sv : SheetView,
   want : (Int32, Int32, Int32, Int32),
@@ -90,7 +120,7 @@ fn select_in_grid(
   let col = (j : Int32) => @cmp.minimum(j, sv.cols.count() - 1)
   select_range(app, row(r0), col(c0), row(r1), col(c1))
   if row(r1) != r1 || col(c1) != c1 {
-    app.move_error = "選ぶ範囲（\{address(r0, c0)}）が描いている格子の外なので、格子の端を選んだ"
+    app.move_error = "選ぶ範囲（\{address(r0, c0)}）がシートの端より先なので、シートの端を選んだ"
     show_errors(app)
   }
 }
