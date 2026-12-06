@@ -482,3 +482,17 @@ pub fn Sheet::filtered_row(self : Sheet, row : Int32) -> Bool {
   in_body(self.auto_filter) ||
   self.tables.iter().any(t => in_body(t.auto_filter))
 }
+
+///|
+/// 表の列の名前の変更か列の削除で、構造化参照の綴りを書き換える関数の組（@formula.column_rewrite が作る）。
+/// 名前を省いた構造化参照（`[@a]`）は式のセルを含む表を指すので、式の場所で使い分ける（MoveRewrite と同じ組）。
+/// どれも、書き換えられない式（読めない式と、列の削除で消える列を名指す式）は None を返す。
+pub(all) struct ColumnRewrite {
+  /// 列の表の中のセルの式と、その表の計算列と集計の式。名前を省いた参照もこの表を指す
+  inside : FormulaRewrite
+  /// ほかのセルの式と、ほかの表の計算列と集計の式。名前を省いた参照はこの表を指さない
+  outside : FormulaRewrite
+  /// 場所で決められない式（条件付き書式、入力規則、定義された名前）。式は当てるセルごとに表が変わりうるので、
+  /// 名前を省いた参照が列と同じ名前を名指すなら、どの表かを決められないので書き換えずに断る
+  unplaced : FormulaRewrite
+}

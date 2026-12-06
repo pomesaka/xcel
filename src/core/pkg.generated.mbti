@@ -299,6 +299,12 @@ pub(all) struct ColumnInfo {
 }
 pub fn ColumnInfo::is_plain(Self) -> Bool
 
+pub(all) struct ColumnRewrite {
+  inside : (String, String, Int32, Int32) -> String?
+  outside : (String, String, Int32, Int32) -> String?
+  unplaced : (String, String, Int32, Int32) -> String?
+}
+
 #derive(Eq, @debug.Debug)
 pub(all) struct ColumnSpan {
   source : Int32
