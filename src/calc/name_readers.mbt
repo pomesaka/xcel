@@ -51,7 +51,7 @@ pub fn Calc::name_readers(
 }
 
 ///|
-/// 式が使う名前（値として使う名前と、名前で呼ぶ関数）を小文字で。collect_precedents と同じ組で名前をたどる。
+/// 式が使う名前（値として使う名前と、名前で呼ぶ関数）を小文字で。Calc::walk_names と同じ組で名前をたどる。
 fn names_used(e : @formula.Expr) -> Array[String] {
   [..e.defined_names(), ..e.unimplemented_functions()].map(x => x.to_lower())
 }
