@@ -229,59 +229,44 @@ fn fill_cells(j : Json) -> Array[Array[FillCell]]? {
 }
 
 ///|
-/// セル (r, c) に値があるか。そのセルの塊を読み込んでいなければ None。
-fn SheetView::loaded_value(self : SheetView, r : Int32, c : Int32) -> Bool? {
-  let key = chunk_key(r / self.chunk_rows, c / self.chunk_cols)
-  guard self.chunks.get(key) is Some(true) else { return None }
-  match self.cells.get(r).bind(row => row.get(c)) {
-    Some(cell) => Some(cell.text != "")
-    None => Some(false)
-  }
-}
-
-///|
-/// ハンドルをダブルクリックした。隣の列の値の続く所まで、下へ引いたのと同じに書く（autofill_plan）。
+/// ハンドルをダブルクリックした。隣の列の値の続く所まで、下へ引いたのと同じに書く。
+/// 埋める範囲は GET /api/fill-down が @view.fill_down_target で決める（画面が読み込んでいない塊のセルも見るため）。
 fn autofill(app : App, sv : SheetView) -> Unit {
   let src = app.range(sv)
-  let fill_to = fn(end : Int32) {
-    if end > src.r1 {
-      finish_fill(app, {
-        sheet: sv.name,
-        src,
-        target: Some((Down, { ..src, r0: src.r1 + 1, r1: end, })),
-      })
+  let url = "/api/fill-down?name=" +
+    encode_component(sv.name) +
+    "&range=" +
+    merge_a1(src)
+  let sel = app.sel
+  let seq = app.open_seq
+  fetch_text(url, app.token, fn(status, body) {
+    // 聞いている間に選び直す、別のシートを開く、打ち始める、ハンドルを掴むのどれかをしたら書かない
+    guard app.open_seq == seq &&
+      app.sel == sel &&
+      !app.editing &&
+      app.filling is None else {
+      return
     }
-  }
-  match autofill_plan(src, sv.cols.count(), (r, c) => sv.loaded_value(r, c)) {
-    Nothing => ()
-    NotLoaded => {
-      app.edit_error = "フィルできない。隣の列のセルをまだ読み込んでいない"
+    let j = @json.parse(body) catch { _ => Json::null() }
+    guard status == 200 && field(j, "range") is Some(target) else {
+      app.edit_error = "フィルできない。埋める範囲を読めなかった（\{status}）: " +
+        str(field(j, "error")).unwrap_or(body)
       show_errors(app)
+      return
     }
-    OneRow => fill_to(src.r1 + 1)
-    ToEdgeOf(c) => {
-      let url = "/api/edge?name=" +
-        encode_component(sv.name) +
-        "&at=" +
-        address(src.r1 + 1, c) +
-        "&dir=" +
-        @view.EdgeDir::Down.name()
-      let sel = app.sel
-      let seq = app.open_seq
-      fetch_text(url, app.token, fn(status, body) {
-        // 聞いている間に選び直すか別のシートを開いたら書かない
-        guard app.open_seq == seq && app.sel == sel else { return }
-        let j = @json.parse(body) catch { _ => Json::null() }
-        guard status == 200 &&
-          str(field(j, "at")) is Some(a1) &&
-          @core.CellRef::parse(a1) is Some(to) else {
-          app.edit_error = "フィルできない。隣の列の値の端を読めなかった（\{status}）: " +
-            str(field(j, "error")).unwrap_or(body)
-          show_errors(app)
-          return
-        }
-        fill_to(to.row)
-      })
+    guard str(Some(target)) is Some(a1) else { return }
+    guard @core.Range::parse(a1) is Some(t) && t.start.row > src.r1 else {
+      return
     }
-  }
+    finish_fill(app, {
+      sheet: sv.name,
+      src,
+      target: Some(
+        (
+          Down,
+          { r0: t.start.row, c0: t.start.col, r1: t.end.row, c1: t.end.col, },
+        ),
+      ),
+    })
+  })
 }

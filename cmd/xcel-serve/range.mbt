@@ -67,3 +67,17 @@ fn edge_reply(sheet : @core.Sheet, at : String, dir : String) -> (Int32, Json) {
   }
   (200, { "at": Json::string(@view.edge(sheet, cell, d).to_a1()) })
 }
+
+///|
+/// GET /api/fill-down の返事。range（A1 の形）のフィルのハンドルをダブルクリックしたときに下へ埋める範囲
+/// （@view.fill_down_target）。埋めなければ null。画面が、読み込んでいない塊のセルも見て決めるのに使う。
+fn fill_down_reply(sheet : @core.Sheet, range : String) -> (Int32, Json) {
+  guard @core.Range::parse(range.to_upper()) is Some(r) else {
+    return (400, error_json("range に範囲（B2:D4 か B2）を渡す"))
+  }
+  let target : Json = match @view.fill_down_target(sheet, r) {
+    Some(t) => Json::string(t.to_a1())
+    None => Json::null()
+  }
+  (200, { "range": target })
+}

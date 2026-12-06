@@ -62,6 +62,8 @@ pub fn escape_field(String) -> String
 
 pub fn fallback_text(@core.Value) -> String
 
+pub fn fill_down_target(@core.Sheet, @core.Range) -> @core.Range?
+
 pub fn filter_to_json(@core.AutoFilter, with_xml? : Bool) -> @json.Json
 
 pub fn find_cells(@core.Workbook, @core.Sheet, FindQuery, (@core.CellRef) -> Bool, Int32) -> (Array[FindHit], Bool)

@@ -4,7 +4,7 @@
 /// 伸ばし方の根拠は Microsoft の文書（support の「Fill data automatically」「Project values in a series」
 /// 「Enter a series of numbers, dates, or other items」、learn の XlAutoFillType）。未確認の振る舞いは FIXME を付けた。
 /// 入れていない操作: Ctrl を押して引く、オートフィルのオプション、範囲の中へ引き戻して消す、
-/// ユーザー設定リスト。ハンドルのダブルクリックは、隣の列の値の端まで下へ引いたのと同じに書く（autofill_plan）。
+/// ユーザー設定リスト。ハンドルのダブルクリックは、サーバーの GET /api/fill-down が決めた範囲へ下へ引いたのと同じに書く。
 
 ///|
 /// 引いた向き。
@@ -392,46 +392,4 @@ fn fill_writes(
     }
   })
   Ok(out)
-}
-
-///|
-/// フィルのハンドルのダブルクリックで、どこまで下へ埋めるか（Excel の動き）。
-#warnings("-unused_value")
-#derive(Eq, Debug)
-priv enum AutofillPlan {
-  /// 隣の列のすぐ下に値が無いので、何もしない
-  Nothing
-  /// 下の 1 行だけ埋める（隣の列の値が 1 行で切れる）
-  OneRow
-  /// 列 c の、元の範囲のすぐ下の行から値の続く端まで（端はサーバーの GET /api/edge に聞く）
-  ToEdgeOf(Int32)
-  /// 隣の列のセルを読み込んでいないので決められない
-  NotLoaded
-}
-
-///|
-/// 元の範囲 src の左の列、無ければ右の列の、すぐ下の 2 行に値があるかで、埋める先を決める。
-/// has_value(r, c) はセルに値があるか（読み込んでいなければ None）。cols はシートの列の数。
-/// FIXME: Microsoft の文書で未確認（Fill data automatically などは引くことしか書かない）。左を先に見ること、
-/// 埋める列の下に値があっても上書きすることは、実機でも確かめていない
-fn autofill_plan(
-  src : Merge,
-  cols : Int32,
-  has_value : (Int32, Int32) -> Bool?,
-) -> AutofillPlan {
-  let next = src.r1 + 1
-  let sides = [src.c0 - 1, src.c1 + 1].filter(c => c >= 0 && c < cols)
-  for c in sides {
-    match has_value(next, c) {
-      None => return NotLoaded
-      Some(false) => continue
-      Some(true) =>
-        return match has_value(next + 1, c) {
-          None => NotLoaded
-          Some(false) => OneRow
-          Some(true) => ToEdgeOf(c)
-        }
-    }
-  }
-  Nothing
 }

@@ -151,3 +151,50 @@ pub fn edge(
   }
   place(cur)
 }
+
+///|
+/// フィルのハンドルのダブルクリックで下へ埋める範囲（Excel の動き）。range の左の列、値が無ければ右の列の、range の
+/// すぐ下の行から値の続く最後の行までを、range と同じ列の幅で返す。左右のすぐ下に値が無ければ None。
+/// 値があるかは edge と同じく、式のあるセルも数え、結合は左上の値で見て、隠れた行は飛ばす。
+/// FIXME: Microsoft の文書で未確認（Fill data automatically などは引くことしか書かない）。左を先に見ること、
+/// 埋める列の下に値があっても上書きすることは、実機でも確かめていない
+pub fn fill_down_target(
+  sheet : @core.Sheet,
+  range : @core.Range,
+) -> @core.Range? {
+  let has = fn(row : Int32, col : Int32) {
+    let p = match sheet.merge_at({ row, col, }) {
+      Some(m) => m.start
+      None => { row, col, }
+    }
+    filled(sheet, p.row, p.col)
+  }
+  let next_shown = fn(row : Int32) -> Int32? {
+    let mut j = row + 1
+    while j < @core.MAX_ROWS && sheet.row_hidden(j) {
+      j += 1
+    }
+    if j < @core.MAX_ROWS {
+      Some(j)
+    } else {
+      None
+    }
+  }
+  guard next_shown(range.end.row) is Some(first) else { return None }
+  let sides = [range.start.col - 1, range.end.col + 1].filter(c => {
+    c >= 0 && c < @core.MAX_COLS
+  })
+  for col in sides {
+    guard has(first, col) else { continue }
+    // すぐ下が値の続きなら、⌘↓ と同じく値の続く最後の行まで
+    let last = match next_shown(first) {
+      Some(j) if has(j, col) => edge(sheet, { row: first, col, }, Down).row
+      _ => first
+    }
+    return Some({
+      start: { row: first, col: range.start.col, },
+      end: { row: last, col: range.end.col, },
+    })
+  }
+  None
+}

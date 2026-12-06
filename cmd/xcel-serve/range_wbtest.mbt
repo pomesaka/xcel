@@ -80,3 +80,20 @@ test "edge_reply: 保存していない書き込みを見て、値の端を返�
     )
   }
 }
+
+///|
+test "fill_down_reply: 下へ埋める範囲か null。読めない範囲は 400" {
+  let s = write_state()
+  let e = Edits::new()
+  let (status, _, _) = handle_set(
+    s, e, "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"A2\",\"value\":5},{\"at\":\"A3\",\"value\":6}]}",
+  )
+  assert_eq(status, 200)
+  let zeta = s.book.sheet("Zeta").unwrap()
+  // B1 は A1 の右の式、C1:C2 は配列数式。書いて保存していない A2:A3 も見る
+  assert_eq(fill_down_reply(zeta, "b1"), (200, { "range": "B2:B3" }))
+  assert_eq(fill_down_reply(zeta, "F1"), (200, { "range": Json::null() }))
+  let (status, j) = fill_down_reply(zeta, "A0")
+  assert_eq(status, 400)
+  assert_true(j is Object(o) && o.get("error") is Some(String(_)))
+}

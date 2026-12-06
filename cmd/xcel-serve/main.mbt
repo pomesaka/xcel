@@ -240,6 +240,17 @@ async fn main {
             send_json(conn, status, j.stringify())
           }
         }
+      (Get, "/api/fill-down") =>
+        match sheet_of() {
+          None => send_json(conn, 404, "{\"error\": \"シートが無い\"}")
+          Some(s) => {
+            let (status, j) = fill_down_reply(
+              s,
+              query.get("range").unwrap_or(""),
+            )
+            send_json(conn, status, j.stringify())
+          }
+        }
       (Get, "/api/edge") =>
         match sheet_of() {
           None => send_json(conn, 404, "{\"error\": \"シートが無い\"}")
