@@ -354,6 +354,8 @@ pub(all) enum DateSystem {
   Date1900
   Date1904
 }
+pub fn DateSystem::from_1900(Self, Double) -> Double
+pub fn DateSystem::to_1900(Self, Double) -> Double
 
 #derive(Eq, @debug.Debug)
 pub(all) struct DateTime {
@@ -640,7 +642,7 @@ pub(all) enum NotRestored {
 pub struct NumFmt {
   // private fields
 }
-pub fn NumFmt::format(Self, Value, locale? : Locale) -> Display
+pub fn NumFmt::format(Self, Value, locale? : Locale, date_system? : DateSystem) -> Display
 pub fn NumFmt::parse(String) -> Result[Self, NumFmtError]
 pub fn NumFmt::summary(Self) -> NumFmtSummary
 pub fn NumFmt::temporal(Self) -> TemporalKind?

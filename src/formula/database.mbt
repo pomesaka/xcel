@@ -117,7 +117,7 @@ fn db_matches(
         Empty => raise Fail(Value)
       }
       guard db_column(db, label) is Some(col) else { raise Fail(Value) }
-      row.push((col, db_criteria(c, ctx.env.today)))
+      row.push((col, db_criteria(c, ctx.env)))
     }
     rules.push(row)
   }
@@ -125,7 +125,7 @@ fn db_matches(
   for i in 1..<db.length() {
     if rules
       .iter()
-      .any(row => row.iter().all(rc => rc.1.matches(db[i][rc.0], ctx.env.today))) {
+      .any(row => row.iter().all(rc => rc.1.matches(db[i][rc.0], ctx.env))) {
       out.push(i)
     }
   }
@@ -134,8 +134,8 @@ fn db_matches(
 
 ///|
 /// 条件のセルの値を読む。演算子の無い文字は、その文字で始まる値に当たる。
-fn db_criteria(c : @core.Value, today : Int32) -> Criteria {
-  let crit = parse_criteria(c, today)
+fn db_criteria(c : @core.Value, env : Env) -> Criteria {
+  let crit = parse_criteria(c, env)
   match (c, crit) {
     (Text(s), Str(Eq, p)) if !s.has_prefix("=") => Str(Eq, p + "*")
     _ => crit

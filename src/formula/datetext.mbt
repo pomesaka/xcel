@@ -9,8 +9,13 @@
 /// 根拠: DATEVALUE の文書の例 `DATEVALUE("2011/02/23")` は 40597、`DATEVALUE("8/22/2011")` は 40777、
 /// 年を省くと今年（https://support.microsoft.com/en-us/office/datevalue-function-df8b07d4-7761-4a93-bc33-b7471bbff252）。
 /// FIXME: 月/日/年と日/月/年のどちらで読むかは Excel ではロケールで決まる。ここでは米国の月/日/年に固定している。
-fn parse_datetime_text(s : String, today : Int32) -> Double? {
-  read_datetime_text(s, year=Some(this_year(today))).map(r => r.0)
+/// 返す値は env.date_system の基準のシリアル値。時刻だけの文字（1 日の割合）はずらさない。
+fn parse_datetime_text(s : String, env : Env) -> Double? {
+  match read_datetime_text(s, year=Some(this_year(env.today))) {
+    Some((x, Time(..))) => Some(x)
+    Some((x, _)) => Some(env.date_system.from_1900(x))
+    None => None
+  }
 }
 
 ///|
