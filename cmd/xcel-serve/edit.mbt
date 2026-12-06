@@ -207,6 +207,10 @@ fn apply_set(
     let rekinds = w.kind is Some(k) &&
       @view.kind_write_of_cell(current) != Some(k)
     if w.entry == before && !restyles && !rekinds {
+      // 書かなくても、エージェントが同じ中身を書いたセルは人の変更の記録から外す（下の書くときと同じ決まり）
+      if req.client == "" {
+        edits.pending.remove({ sheet: name, at: w.at, })
+      }
       continue
     }
     // 結合の中の左上のほかのセルには、値も式も書かない（人に見えない値になる）。空にするのは受ける
@@ -340,7 +344,11 @@ fn apply_set(
         }
         touched.insert(w.at)
         // 書式だけを変えた貼り付け（style_set）は、書式の口と同じく人の変更の記録に入れない
-        if req.client != "" && human_entry(state, sheet, w.at) != before {
+        if req.client == "" {
+          // エージェント（CLI）が上書きしたセルは、人の変更の記録から外す。値が同じでも外す（人の書いた中身が残って
+          // いるかでなく、最後に書いたのが誰かで決める。エージェントは自分の書き込みを知っている）
+          edits.pending.remove({ sheet: name, at: w.at, })
+        } else if human_entry(state, sheet, w.at) != before {
           track_human(edits.pending, { sheet: name, at: w.at, }, before)
         }
         written.push(
@@ -809,4 +817,17 @@ fn Edits::same_layout(self : Edits, b : Int32) -> Bool {
     at = s.version
   }
   self.same_rows.contains(at)
+}
+
+///|
+/// 版を上げた変更を開いている画面へ流す SSE の 1 つ（`event: <name>`）。data は返事に、書いた画面の client（CLI は ""）を
+/// 足したもの。版を上げる event はどれもここで組む（画面がほかの書き手の変更を光らせるのに client を読むので、種類ごとに
+/// 組むと足し漏れた種類だけ光らない）。
+fn change_event(name : String, reply : Json, client : String) -> String {
+  let data = match reply {
+    Object(o) => o.copy()
+    _ => Map([])
+  }
+  data["client"] = Json::string(client)
+  "event: \{name}\ndata: " + Json::object(data).stringify() + "\n\n"
 }

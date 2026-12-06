@@ -123,6 +123,8 @@ priv struct App {
   /// 帯に出す、選ぶ操作の断り。⌘-クリックで開けなかったリンクの理由と、格子の端へ寄せて選んだこと（link_ui.mbt）、
   /// ⌘矢印の端を聞けなかったこと。人の操作で選び直すと消す（apply_selection）
   mut move_error : String
+  /// ほかの書き手が変えて、光らせている範囲（flash_ui.mbt）
+  mut flashes : Array[Flash]
   /// 式に差し込んでいる参照（point_ui.mbt）。打つか、編集を終えると捨てる
   mut point : PointEdit?
   /// 格子を押して参照を差し込み、ボタンを押したままの間。ドラッグで範囲を広げる
@@ -1017,6 +1019,7 @@ fn draw(app : App, sv : SheetView) -> Unit {
   }
   draw_comment_marks(app, sv, vw, vh)
   draw_selection(app, sv, vw, vh)
+  draw_flashes(app, sv, vw, vh)
   let refs = editing_refs(app)
   draw_ref_frames(app, sv, refs, vw, vh)
   paint_ref_text(refs)
@@ -1342,6 +1345,7 @@ fn main {
     band_shown: None,
     edit_error: "",
     move_error: "",
+    flashes: [],
     follow_seq: -1,
     note_sel: None,
     note_hover: None,
@@ -1430,10 +1434,7 @@ fn main {
     })
     listen_events(
       "/api/events?k=" + app.token,
-      FixedArray::from_array([
-        "change", "rows", "comment", "format", "size", "merge", "sheets", "rules",
-        "move", "hidden", "autofilter", "sort", "saved",
-      ]),
+      FixedArray::from_array(change_event_names + ["comment", "saved"]),
       fn(name, data) {
         if name == "comment" {
           match read_comment_reply(data) {
@@ -1449,6 +1450,7 @@ fn main {
           return
         }
         note_version(app, j)
+        flash_event(app, name, j)
         drop_clip_on_event(app, name)
         // 数の文を今の中身で数え直す（版が変わったので取り直す）
         refresh_find(app)

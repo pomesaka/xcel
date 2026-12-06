@@ -181,6 +181,20 @@ fn apply_move(
       touched.push((dst, o.at, o.entry))
     }
   }
+  // エージェントの移動は、動いたセルの人の記録を先の番地へ移す（人が書いた中身は先にある）。先の before は移動の前の
+  // 先の中身。動かさずに上書きしたセルの記録は、エージェントの set と同じく外す
+  let carried = if req.client == "" {
+    Some(
+      carry_pending(edits.pending, mv, key => {
+        match state.book.sheet(key.sheet) {
+          Some(s) => human_entry(state, s, key.at)
+          None => Value(Empty)
+        }
+      }),
+    )
+  } else {
+    None
+  }
   let done = match undoing {
     Some((_, m)) =>
       state.calc.undo_move(m.range).map(r => (r.0, r.1, None, r.2))
@@ -227,6 +241,13 @@ fn apply_move(
   let version = edits.version + 1
   let undo = move_undo(mv, overwritten, after, version, kept is Some(_))
   // 元に戻すときの restore は、移動と同じ版で書く（apply_set が上げた版は下で戻す）
+  // restore（エージェントの set と同じく記録を外す）より先に当てる
+  if carried is Some(m) {
+    edits.pending.clear()
+    for k, v in m {
+      edits.pending[k] = v
+    }
+  }
   let (written, skipped) = apply_restore(state, edits, req.restore, req.client)
   // 元に戻す移動が上書きするセルの、この本文を当て終えた後の中身。元に戻すときの期待にする
   let expect = []
@@ -370,4 +391,29 @@ fn move_undo(
     client: "",
     base: Some(version),
   }
+}
+
+///|
+/// エージェントの移動 mv の後の、人の変更の記録。動いたセルの記録は先の番地へ移し、before を移動の前の先の中身
+/// （dest_before）にする。動かずに上書きされたセルの記録は外す。ほかの記録はそのまま。
+fn carry_pending(
+  pending : Map[@calc.CellKey, @view.Entry],
+  mv : @core.RangeMove,
+  dest_before : (@calc.CellKey) -> @view.Entry,
+) -> Map[@calc.CellKey, @view.Entry] {
+  let out : Map[@calc.CellKey, @view.Entry] = Map([])
+  let carried : Array[@calc.CellKey] = []
+  for key, before in pending {
+    match mv.moved(key.sheet, key.at) {
+      Some(to) => carried.push({ sheet: mv.to_sheet, at: to, })
+      None =>
+        if !mv.overwritten(key.sheet, key.at) && !out.contains(key) {
+          out[key] = before
+        }
+    }
+  }
+  for key in carried {
+    out[key] = dest_before(key)
+  }
+  out
 }

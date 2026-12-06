@@ -410,16 +410,39 @@ extern "js" fn set_scroll(x : Double, y : Double) -> Unit =
   #|(x, y) => { const s = document.getElementById("scroller"); s.scrollLeft = x; s.scrollTop = y; }
 
 ///|
+/// client は書いた画面の名乗り（App.client）。サーバーが版を上げる event に付け、ほかの画面が光らせるかを決める。
 extern "js" fn post_json(
   url : String,
   token : String,
+  client : String,
   body : String,
   done : (Int32, String) -> Unit,
 ) -> Unit =
-  #|(url, token, body, done) => {
-  #|  fetch(url, { method: "POST", headers: { "x-xcel-token": token, "content-type": "application/json" }, body })
+  #|(url, token, client, body, done) => {
+  #|  fetch(url, { method: "POST", headers: { "x-xcel-token": token, "x-xcel-client": client, "content-type": "application/json" }, body })
   #|    .then(async (r) => [r.status, await r.text()], (e) => [0, String(e)])
   #|    .then(([s, t]) => done(s, t));
+  #|}
+
+///|
+/// 描く不透明度。clip_begin の後に呼べば、clip_end が戻す。
+extern "js" fn set_alpha(ctx : Ctx, a : Double) -> Unit = "(ctx, a) => { ctx.globalAlpha = a; }"
+
+///|
+/// 帯の左に、押すと on_click を呼ぶ知らせを ms ミリ秒だけ出す。新しい知らせは前のものを置き換える。
+extern "js" fn show_notice(
+  text : String,
+  ms : Int32,
+  on_click : () -> Unit,
+) -> Unit =
+  #|(text, ms, on_click) => {
+  #|  const b = document.getElementById("notice");
+  #|  b.textContent = text;
+  #|  b.title = "押すと、そこへ移る";
+  #|  b.hidden = false;
+  #|  b.onclick = () => { b.hidden = true; clearTimeout(b.__timer); on_click(); };
+  #|  clearTimeout(b.__timer);
+  #|  b.__timer = setTimeout(() => { b.hidden = true; }, ms);
   #|}
 
 ///|
