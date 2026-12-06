@@ -1443,18 +1443,6 @@ fn sub_val(v : Val, r0 : Int32, r1 : Int32, c0 : Int32, c1 : Int32) -> Val {
 }
 
 ///|
-/// 1 行か 1 列の値の並びと、その向き（縦なら true。1 つのセルは縦とみなす）。2 次元なら None。
-fn vector_of(g : Array[Array[@core.Value]]) -> (Array[@core.Value], Bool)? {
-  if g[0].length() == 1 {
-    Some((g.map(row => row[0]), true))
-  } else if g.length() == 1 {
-    Some((g[0], false))
-  } else {
-    None
-  }
-}
-
-///|
 /// 並びの中で lookup の位置（0 から）を探す。mode は 0 が完全一致（文字列はワイルドカード）、
 /// 1 が lookup 以下で最大、-1 が lookup 以上で最小。1 と -1 は並びが整列している前提で、
 /// lookup と同じ型の値だけを見て、越えた所で止まる。
@@ -1507,7 +1495,7 @@ fn lookup_index(
 fn fn_match(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
   check_argc(args, 2, 3)
   let lookup = value_arg(args, 0, ctx)
-  guard vector_of(grid_arg(args, 1, ctx)) is Some((items, _)) else {
+  guard table_arg(args, 1, ctx).vector() is Some((items, _)) else {
     raise Fail(NA)
   }
   let t = to_int(opt_num(args, 2, 1.0, ctx))
@@ -1531,19 +1519,20 @@ fn fn_lookup_table(
 ) -> Val raise Fail {
   check_argc(args, 3, 4)
   let lookup = value_arg(args, 0, ctx)
-  let table = grid_arg(args, 1, ctx)
+  let table = table_arg(args, 1, ctx)
   let k = int_trunc(num_arg(args, 2, ctx))
   let approx = if absent(args, 3) { true } else { bool_arg(args, 3, ctx) }
-  let size = if vertical { table[0].length() } else { table.length() }
+  let size = if vertical { table.width() } else { table.height() }
   if k < 1 {
     raise Fail(Value)
   }
   if k > size {
     raise Fail(Ref)
   }
-  let keys = if vertical { table.map(row => row[0]) } else { table[0] }
+  let keys = if vertical { table.column(0) } else { table.row(0) }
   match lookup_index(lookup, keys, if approx { 1 } else { 0 }) {
-    Some(i) => Scalar(if vertical { table[i][k - 1] } else { table[k - 1][i] })
+    Some(i) =>
+      Scalar(if vertical { table.at(i, k - 1) } else { table.at(k - 1, i) })
     None => raise Fail(NA)
   }
 }

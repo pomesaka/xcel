@@ -630,7 +630,23 @@ fn read_range(
   sheet : String,
   r : @core.Range,
 ) -> Array[Array[@core.Value]] {
+  let shaped = shaped_range(ctx, sheet, r)
   let ext = (ctx.env.sheet_extent)(sheet).unwrap_or({ rows: 0, cols: 0, })
+  let rows = []
+  for i = shaped.start.row; i <= shaped.end.row; i = i + 1 {
+    let row = []
+    for j = shaped.start.col; j <= shaped.end.col; j = j + 1 {
+      row.push(shaped_value(ctx, sheet, ext, { row: i, col: j, }))
+    }
+    rows.push(row)
+  }
+  rows
+}
+
+///|
+/// 範囲を値の並びにするときの形（materialize の決まり）。列全体と行全体の向きだけをシートの大きさで切り、
+/// ほかは範囲のまま。検索の関数が範囲を配列にせずに読むとき（lookup_table.mbt の Table）も、この形を使う。
+fn shaped_range(ctx : Ctx, sheet : String, r : @core.Range) -> @core.Range {
   let clipped = clip(ctx, sheet, r)
   let last_row = if r.start.row == 0 && r.end.row == @core.MAX_ROWS - 1 {
     clipped.end.row
@@ -642,21 +658,22 @@ fn read_range(
   } else {
     r.end.col
   }
-  let rows = []
-  for i = r.start.row; i <= last_row; i = i + 1 {
-    let row = []
-    for j = r.start.col; j <= last_col; j = j + 1 {
-      row.push(
-        if i < ext.rows && j < ext.cols {
-          cell_value(ctx, sheet, { row: i, col: j, })
-        } else {
-          @core.Value::Empty
-        },
-      )
-    }
-    rows.push(row)
+  { start: r.start, end: { row: last_row, col: last_col, }, }
+}
+
+///|
+/// shaped_range の中の 1 つのセルの値。シートの大きさ（ext）の外は読まずに空にする。
+fn shaped_value(
+  ctx : Ctx,
+  sheet : String,
+  ext : Extent,
+  at : @core.CellRef,
+) -> @core.Value {
+  if at.row < ext.rows && at.col < ext.cols {
+    cell_value(ctx, sheet, at)
+  } else {
+    Empty
   }
-  rows
 }
 
 ///|
