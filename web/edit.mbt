@@ -26,6 +26,8 @@ priv enum KeyAction {
   Redo
   /// 選んだ範囲の太字を切り替える（⌘B）。
   Bold
+  /// 検索の面を開く（⌘F）。true は置換の行も出す（⌘H か Ctrl+H）。
+  Find(Bool)
   /// 上の帯（シートのタブ）へ focus を移す（Excel の F6）。格子の中では Tab がセルを動かすので、キーだけで帯へ出る道。
   FocusBand
   /// 何もしない（ブラウザの既定の動きに任せる。文字を打てば編集が始まる）。
@@ -57,6 +59,8 @@ fn key_action(
       "z" | "Z" => if shift { Redo } else { Undo }
       "y" | "Y" => Redo
       "b" | "B" if !shift => Bold
+      "f" | "F" if !shift => Find(false)
+      "h" | "H" if !shift => Find(true)
       _ => Pass
     }
   }

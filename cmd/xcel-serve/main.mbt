@@ -173,6 +173,10 @@ async fn main {
         let (status, j) = table_reply(state.book, sheet_of(), query)
         send_json(conn, status, j.stringify())
       }
+      (Get, "/api/find") => {
+        let (status, j) = find_reply(state, sheet_of(), query)
+        send_json(conn, status, j.stringify())
+      }
       (Get, "/api/changes") =>
         send_json(conn, 200, changes_json(state, edits, false).stringify())
       (Post, "/api/changes/clear") => {

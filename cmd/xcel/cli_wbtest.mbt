@@ -227,6 +227,13 @@ test "引数の誤りと読めないブックは UsageError か XlsxError" {
     ["sheets", "a", "b"],
     ["read"],
     ["read", "b", "--bogus", "1"],
+    ["find"],
+    ["find", "b"],
+    ["find", "b", ""],
+    ["find", "b", "x", "y"],
+    ["find", "b", "x", "--sheet"],
+    ["find", "b", "x", "--case=1"],
+    ["find", "b", "x", "--case", "--case"],
     ["table", "b", "--x"],
     ["table", "b", "--x", "1"],
     ["table", "b", "--x=1"],
@@ -1281,4 +1288,50 @@ test "cf --rules: 規則そのものを priority の順に、書く形と同じ�
     "dxf": null,
     "format": null,
   })
+}
+
+///|
+test "find: ファイルを読み、@view.find_cells で探す（共有の式の子も展開した式で見る）" {
+  // (名前, 引数, (シート, 番地, 数式バーの文字))
+  let cases : Array[(String, Array[String], Array[(String, String, String)])] = [
+    (
+      "共有の式の子",
+      ["find", "book.xlsx", "B3+2", "--formulas"],
+      [("タスク", "C3", "=B3+2")],
+    ),
+    (
+      "--case で大文字小文字を区別する",
+      ["find", "book.xlsx", "b3+2", "--formulas", "--case"],
+      [],
+    ),
+    (
+      "--sheet で絞る",
+      ["find", "book.xlsx", "B3+2", "--formulas", "--sheet", "一覧"],
+      [],
+    ),
+  ]
+  for c in cases {
+    let out = run_sample(c.1)
+    let got = match field(out, "hits") {
+      Some(Array(hits)) =>
+        hits.map(h => {
+          (
+            str_of(field(h, "sheet")),
+            str_of(field(h, "at")),
+            str_of(field(h, "input")),
+          )
+        })
+      _ => []
+    }
+    assert_eq(got, c.2, msg=c.0)
+    assert_eq(field(out, "truncated"), Some(Json::boolean(false)), msg=c.0)
+  }
+}
+
+///|
+fn str_of(j : Json?) -> String {
+  match j {
+    Some(String(s)) => s
+    _ => ""
+  }
 }

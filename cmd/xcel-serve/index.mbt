@@ -279,6 +279,26 @@ const INDEX_TAIL : String =
   #|    background: var(--popover); color: var(--popover-foreground); box-shadow: var(--shadow-md); }
   #|  .fmt-pop.to-start { right: auto; left: 0; }
   #|  .fmt-pop[hidden] { display: none; }
+  #|  /* 検索と置換の面。格子の右上に浮かべ、帯の高さ（格子の位置）を変えない。コメントのパネルを開いていればその左に置く */
+  #|  #find { position: absolute; top: calc(var(--band-h) + var(--space-2)); right: calc(var(--panel-open) + var(--space-4)); z-index: 3;
+  #|    box-sizing: border-box; width: min(30rem, calc(100vw - 2 * var(--space-4))); display: flex; flex-direction: column; gap: var(--space-2);
+  #|    padding: var(--space-2); border: 1px solid var(--border); border-radius: var(--radius-card);
+  #|    background: var(--popover); color: var(--popover-foreground); box-shadow: var(--shadow-md); }
+  #|  /* 選んだセルが面に隠れるときは、格子の下の端へ移す（dodge_find） */
+  #|  #find.low { top: auto; bottom: var(--space-4); }
+  #|  #find[hidden], #find-replace-row[hidden] { display: none; }
+  #|  .find-row { display: flex; align-items: center; gap: var(--space-1); }
+  #|  #find-replace-row { padding-left: calc(var(--space-8) + var(--space-1)); gap: var(--space-2); }
+  #|  .find-field { flex: 1 1 0; min-width: 0; height: var(--space-8); box-sizing: border-box; padding: 0 var(--space-2);
+  #|    border: 1px solid var(--input); border-radius: var(--radius-field); background: var(--card); color: var(--card-foreground); font: inherit; }
+  #|  .find-field:focus-visible { outline-offset: 1px; }
+  #|  .find-count { flex: none; min-width: 4.5rem; text-align: right; font-variant-numeric: tabular-nums; color: var(--reading-secondary); white-space: nowrap; }
+  #|  .find-icon { width: var(--space-8); height: var(--space-8); }
+  #|  @media (pointer: coarse) { .find-icon { width: var(--control-hit-size); height: var(--control-hit-size); } }
+  #|  #find-mode[aria-expanded="true"] .ico { transform: rotate(90deg); }
+  #|  .find-opts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); padding-left: calc(var(--space-8) + var(--space-1)); }
+  #|  .seg button[aria-disabled="true"] { opacity: var(--disabled-opacity); cursor: default; }
+  #|  #find[aria-busy="true"] .find-count { opacity: var(--disabled-opacity); }
   #|  .fmt-item { all: unset; box-sizing: border-box; display: flex; align-items: center; gap: var(--space-2); width: 100%;
   #|    height: var(--space-8); padding: 0 var(--space-2); border-radius: var(--radius-field); cursor: pointer; white-space: nowrap;
   #|    color: var(--control-foreground); font-weight: var(--weight-control); }
@@ -337,6 +357,7 @@ const INDEX_TAIL : String =
   #|</div></div></div></header>
   #|<div id="scroller" data-theme="luma-light" role="tabpanel" tabindex="-1"><div id="spacer"></div></div><canvas id="grid"></canvas>
   #|<input id="editor" autocomplete="off" spellcheck="false">
+  #|<div id="find" role="search" aria-label="検索と置換" hidden><div class="find-row"><button id="find-mode" class="btn ghost icon find-icon" type="button" aria-controls="find-replace-row" aria-expanded="false" aria-label="置換を出す" aria-keyshortcuts="Control+H Meta+H" title="置換（Ctrl+H）"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg></button><input id="find-q" class="find-field" type="search" aria-label="探す文字" placeholder="検索" autocomplete="off" spellcheck="false" aria-keyshortcuts="Meta+F Control+F"><span id="find-count" class="find-count" aria-live="polite"></span><button id="find-prev" class="btn ghost icon find-icon" type="button" aria-label="前を探す" title="前（Shift+Enter）"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m18 15-6-6-6 6"/></svg></button><button id="find-next" class="btn ghost icon find-icon" type="button" aria-label="次を探す" title="次（Enter）"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button><button id="find-close" class="btn ghost icon find-icon" type="button" aria-label="閉じる" title="閉じる（Esc）"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button></div><div class="find-opts"><div class="seg" id="find-in" role="radiogroup" aria-label="探す対象"><button type="button" role="radio" data-in="values" aria-checked="true">値</button><button type="button" role="radio" data-in="formulas" aria-checked="false">式</button></div><button id="find-case" class="toggle" type="button" aria-pressed="false"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>大文字と小文字を区別</button><button id="find-whole" class="toggle" type="button" aria-pressed="false"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>セル全体</button></div><div class="find-row" id="find-replace-row" hidden><input id="find-with" class="find-field" aria-label="置き換える文字" placeholder="置換後の文字" autocomplete="off" spellcheck="false"><button id="find-replace" class="btn secondary" type="button" title="選んだセルを置換して次へ（Enter）">置換</button><button id="find-replace-all" class="btn secondary" type="button">すべて置換</button></div></div>
   #|<button id="dd-btn" type="button" tabindex="-1" aria-label="選択肢を開く" aria-haspopup="listbox" aria-controls="dd-list" aria-expanded="false" aria-keyshortcuts="Alt+ArrowDown" title="選択肢（Alt+↓）" hidden><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M1 3h8L5 8z" fill="currentColor"/></svg></button>
   #|<div id="dd-list" role="listbox" aria-label="選択肢" tabindex="-1" hidden></div>
   #|<div id="tab-menu" class="fmt-pop" role="menu" aria-label="シート" hidden><button class="fmt-item" role="menuitem" data-act="rename" type="button" tabindex="-1">名前を変える</button><hr class="menu-sep"><button class="fmt-item danger" role="menuitem" data-act="delete" type="button" tabindex="-1">削除</button></div>

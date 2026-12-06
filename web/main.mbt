@@ -119,6 +119,8 @@ priv struct App {
   mut checking : Bool
   /// フィルのハンドルを掴んでいる間（fill_ui.mbt）。
   mut filling : Filling?
+  /// 検索と置換の面（find_ui.mbt）
+  find : FindState
 }
 
 ///|
@@ -1086,6 +1088,8 @@ fn open_sheet(app : App, i : Int32) -> Unit {
       }
       None => select_cell(app, 0, 0)
     }
+    // 開いた検索の面の数を、開いたシートで数え直す
+    refresh_find(app)
     // 最初に開いたときだけ格子に focus を置く。タブをキーで切り替えたときは、タブに focus を残す
     if first {
       focus_editor()
@@ -1139,6 +1143,7 @@ fn main {
     rule_stale: false,
     checking: false,
     filling: None,
+    find: FindState::new(),
   }
   fetch_text("/api/book", app.token, fn(status, body) {
     if status != 200 {
@@ -1197,6 +1202,8 @@ fn main {
         let j = @json.parse(data) catch { _ => Json::null() }
         note_version(app, j)
         drop_clip_on_event(app, name)
+        // 数の文を今の中身で数え直す（版が変わったので取り直す）
+        refresh_find(app)
         if name == "rows" {
           on_rows(app, j)
           return
@@ -1283,6 +1290,7 @@ fn main {
       ).stringify(),
       fn(kind, arg) { format_action(app, kind, arg) },
     )
+    setup_find(fn(kind, arg) { on_find_event(app, kind, arg) })
     load_comments(app)
     // URL の指定、ブックで選ばれていたシート（activeTab）、先頭の順に開く
     let start = match app.names.search(hash_param("s")) {

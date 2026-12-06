@@ -585,3 +585,45 @@ fn xwb_table_json(
     Err(e) => raise view_error(e)
   }
 }
+
+///|
+/// `xcel find` の出力。決まりは @view.find_cells（GET /api/find と同じ）。式の値は、開いたときと同じく
+/// 計算の結果の無い式を計算してから見る。シートの順、シートの中は行の順に、全部で @view.cell_write_limit 件まで。
+fn find_json(
+  book : @xlsx.Book,
+  sheet_name : String?,
+  query : @view.FindQuery,
+  now : Double,
+) -> Json raise UsageError {
+  let sheets = match sheet_name {
+    Some(_) => [sheet_of(book, sheet_name)]
+    None => book.workbook.sheets()
+  }
+  let calc = recalculated(book, now)
+  let out : Array[Json] = []
+  let mut truncated = false
+  for sheet in sheets {
+    let (hits, more) = @view.find_cells(
+      book.workbook,
+      sheet,
+      query,
+      at => calc.is_spilled(sheet.name(), at),
+      @view.cell_write_limit - out.length(),
+    )
+    for h in hits {
+      // 1 件の形は GET /api/find と同じ（FindHit::to_json）に、シートの名前を足す
+      match h.to_json() {
+        Object(o) => {
+          o["sheet"] = Json::string(sheet.name())
+          out.push(Json::object(o))
+        }
+        other => out.push(other)
+      }
+    }
+    if more {
+      truncated = true
+      break
+    }
+  }
+  { "hits": Json::array(out), "truncated": Json::boolean(truncated) }
+}
