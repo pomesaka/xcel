@@ -153,6 +153,9 @@ test "日付、文字、情報、検索の関数: エラーと境目" {
       ("ADDRESS(0,1)", err(Value)),
       ("ADDRESS(1,1,5)", err(Value)),
       ("ADDRESS(1,1,4,TRUE,\"it's\")", t("'it''s'!A1")),
+      ("ADDRESS(1,1,4,TRUE,\"\")", t("!A1")),
+      ("ADDRESS(1,1,1,TRUE,\"[Q]Data\")", t("[Q]Data!$A$1")),
+      ("ADDRESS(1,1,1,TRUE,\"[Q]a b\")", t("'[Q]a b'!$A$1")),
     ],
     env_of([]),
   )
