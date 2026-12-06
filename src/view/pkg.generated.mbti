@@ -60,6 +60,8 @@ pub fn find_cells(@core.Workbook, @core.Sheet, FindQuery, (@core.CellRef) -> Boo
 
 pub fn first_row_with_value(@core.Workbook, @core.Sheet, @core.Range) -> Int32?
 
+pub fn formula_refs(String) -> Array[FormulaRef]
+
 pub fn formula_text(@core.Formula) -> String
 
 pub fn general_align(@core.Value) -> Align
@@ -337,6 +339,14 @@ pub(all) enum FormatBody {
   Restore(sheet~ : String, items~ : Array[StyleRestore], client~ : String, base~ : Int32?)
 }
 pub fn FormatBody::to_json(Self) -> @json.Json
+
+#derive(Eq, @debug.Debug)
+pub(all) struct FormulaRef {
+  start : Int32
+  end : Int32
+  sheet : String?
+  range : @core.Range
+}
 
 #derive(Eq, @debug.Debug)
 pub(all) struct HeaderRows {

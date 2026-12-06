@@ -610,8 +610,9 @@ fn on_input(app : App, from_bar : Bool) -> Unit {
     if from_bar && !app.input_ready {
       app.edit_when_ready = true
     }
-    schedule(app)
   }
+  // 式の参照の色と枠（refs_ui.mbt）を、打った文字に合わせて描き直す
+  schedule(app)
 }
 
 ///|
