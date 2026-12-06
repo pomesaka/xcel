@@ -57,6 +57,11 @@ pub(all) struct Env {
   /// 渡したセル（評価しているセル。ずらして評価する式ではずらした先）を含む表を引く。無ければ None で、
   /// 構造化参照は #REF! になる
   table : (String?, @core.CellRef) -> @core.SheetTable?
+  /// 完全一致の検索（VLOOKUP と HLOOKUP）が探す 1 列か 1 行の索引を控える口。シート名は書かれた綴りのまま、範囲は
+  /// 探す列か行。控えがあれば返し、無ければ渡した関数で作って控える。控えた範囲のセルの値が変わったら捨てるのは、
+  /// 控える側の決まり。None なら控えず、検索のたびに並びをなめる。get_cell を差し替えた Env は、控えが差し替える前の
+  /// 値で作られているので None にする
+  column_index : ((String, @core.Range, () -> ColumnIndex) -> ColumnIndex)?
 }
 
 ///|

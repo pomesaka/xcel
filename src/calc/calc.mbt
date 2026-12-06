@@ -242,6 +242,8 @@ pub struct Calc {
   priv computed : @hashset.HashSet[CellKey]
   /// 依存のグラフの循環の控え。計算の前に循環と見る式（Calc::run の known）を、全部の式をたどらずに決める
   priv graph_cycles : GraphCycles
+  /// 完全一致の検索に索引を使うか（Pass::column_index）。索引あり・なしで同じ値になることを確かめるテストだけが外す
+  priv column_indexes : Ref[Bool]
 }
 
 ///|
@@ -318,6 +320,7 @@ pub fn Calc::new(book : @core.Workbook, today~ : Int32, now? : Double) -> Calc {
     circular: @hashset.HashSet([]),
     computed: @hashset.HashSet([]),
     graph_cycles: GraphCycles::new(),
+    column_indexes: { val: true, },
   }
   calc.build()
   calc
@@ -1627,6 +1630,9 @@ priv struct Pass {
   changed : Array[CellKey]
   /// こぼれる式の範囲が変わって、値が入ったか空になったセル。読む式は、この計算の後でもう一度計算する
   resized : @hashset.HashSet[CellKey]
+  /// 完全一致の検索の索引（@formula.Env の column_index）。シート（ブックの綴り）ごとに、探す列か行の範囲と組で持つ。
+  /// 範囲のセルの値が変わったら、Pass::write が捨てる。計算の外ではセルの値が変わるので、Pass の間だけ持つ
+  indexes : Map[String, Array[(@core.Range, @formula.ColumnIndex)]]
 }
 
 ///|
@@ -1832,6 +1838,7 @@ fn Calc::run_once(
     circular: @hashset.HashSet(known.iter().collect()),
     changed: [],
     resized: @hashset.HashSet([]),
+    indexes: Map([]),
   }
   let rank = self.rank()
   let start = dirty.iter().collect()
@@ -2197,6 +2204,35 @@ fn Pass::write(self : Pass, key : CellKey, v : @core.Value) -> Unit {
   s.set(key.at, cell) |> ignore
   self.changed.push(key)
   self.calc.computed.insert(key)
+  if self.indexes.get(key.sheet) is Some(list) {
+    list.retain(e => !e.0.contains(key.at))
+  }
+}
+
+///|
+/// 完全一致の検索の索引を控えから返す。無ければ build で作って控える。
+fn Pass::column_index(
+  self : Pass,
+  sheet : String,
+  range : @core.Range,
+  build : () -> @formula.ColumnIndex,
+) -> @formula.ColumnIndex {
+  guard self.calc.canonical(sheet) is Some(name) else { return build() }
+  let list = match self.indexes.get(name) {
+    Some(l) => l
+    None => {
+      let l = []
+      self.indexes[name] = l
+      l
+    }
+  }
+  if list.search_by(e => e.0 == range) is Some(i) {
+    return list[i].1
+  }
+  // 作る間に読んだセルの計算が Pass::write を通るので、控えに入れるのは作った後
+  let ix = build()
+  list.push((range, ix))
+  ix
 }
 
 ///|
@@ -2298,6 +2334,11 @@ fn Pass::env(
     },
     sheet_names: () => calc.book.sheets().map(s => s.name()),
     table: (name, at) => calc.book.table_for(name, key.sheet, at),
+    column_index: if calc.column_indexes.val {
+      Some((sheet, range, build) => self.column_index(sheet, range, build))
+    } else {
+      None
+    },
   }
 }
 
