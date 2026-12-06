@@ -33,17 +33,6 @@ pub(all) enum AreaRef {
 }
 
 ///|
-/// 端を切る参照（Trim Refs）の、範囲の `:` の替わりの綴りと、TRIMRANGE の trim_rows と trim_cols の値。
-/// Leading は `.:`（1）、Trailing は `:.`（2）、Both は `.:.`（3）。
-/// 根拠: TRIMRANGE の文書の Trim Refs の表（https://support.microsoft.com/en-us/office/trimrange-function-d7812248-3bc5-4c6b-901c-1afa9564f999）。
-#derive(Eq, Debug)
-pub(all) enum Trim {
-  Leading
-  Trailing
-  Both
-}
-
-///|
 #derive(Eq, Debug)
 pub(all) enum UnaryOp {
   Neg
@@ -99,10 +88,6 @@ pub(all) enum Expr {
   /// `,` とは違う（構文解析は `(` の後に `,` が続いたときだけ作る）。要素はどれも参照になる式のつもりだが、構文では
   /// 限らず、評価で参照にならなければ #VALUE!
   Union(Array[Expr])
-  /// 端を切る参照 `A1.:.E10`、`A:.A`。中は範囲（Area）で、行の編集や範囲の移動は中の範囲を書き換える。
-  /// 評価は TRIMRANGE と同じ。印字は元の綴り（xlsx の保存の綴りを文書で確かめられないため。FIXME: Excel の保存した
-  /// ファイルで確かめる）。中が #REF! になれば、印字も #REF!
-  Trimmed(Trim, Expr)
   /// LAMBDA の省ける引数の名前 `[y]`（xlsx では `_xlop.y`）。構文解析は LAMBDA の最後でない引数にだけ置く
   OptionalParam(String)
   /// 関数の省略した引数（`IF(A1,,2)` の 2 番目）。構文解析は関数の引数にだけ置く

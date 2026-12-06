@@ -13,6 +13,8 @@ pub(all) suberror ParseError {
 /// 2026-12-06 に読んだ）。文法と表の両方の名前を入れた。
 /// ANCHORARRAY（`A1#`）と SINGLE（`@`）は文書の一覧に無いが、`_xlfn.` を付けて書くとほかの道具（Telerik）の文書にある
 /// （検索の要約で見ただけ。FIXME: Excel の保存したファイルで確かめる）。
+/// TRIMRANGE も文書の一覧に無いが、2024 年に足された関数で、対応しない版の Excel で開いた式が `_xlfn._TRO_TRIMRANGE`
+/// に見えるとほかの記事にある（検索の要約で見ただけ）。FIXME: Excel の保存したファイルで、`_xlfn.TRIMRANGE` と書くかを確かめる。
 /// NETWORKDAYS.INTL と WORKDAY.INTL は文法では接頭辞の外に並ぶが、前から付けて書いているので残す。
 /// FIXME: この 2 つを Excel が `_xlfn.` を付けて書くかを、Excel の保存したファイルで確かめる。
 let xlfn_functions : Array[String] = [
@@ -39,7 +41,7 @@ let xlfn_functions : Array[String] = [
   "WRAPROWS", "XLOOKUP", "XOR", "Z.TEST", "FORECAST.ETS", "FORECAST.ETS.CONFINT",
   "FORECAST.ETS.SEASONALITY", "FORECAST.ETS.STAT", "FORECAST.LINEAR", "CONCAT", "IFS",
   "MAXIFS", "MINIFS", "SWITCH", "TEXTJOIN", "XMATCH", "NETWORKDAYS.INTL", "WORKDAY.INTL",
-  "ANCHORARRAY", "SINGLE",
+  "ANCHORARRAY", "SINGLE", "TRIMRANGE",
 ]
 
 ///|
@@ -71,10 +73,52 @@ priv struct Parser {
 
 ///|
 /// 数式を読む。先頭の `=` はあってもなくてもよい（xlsx の `<f>` には `=` が無い）。
-/// 空白の交差の演算子は読まない。`,` の和の演算子は、括弧の中（`(A1,B1)`）だけで読む。
-/// FIXME: 定義された名前の式は、括弧の無い和（印刷範囲の `Sheet1!$A$1:$B$2,Sheet1!$D$1`）を書くが、読めない。
+/// 空白の交差の演算子は読まない。`,` の和の演算子は、括弧の中（`(A1,B1)`）だけで読む。括弧の無い和は、
+/// 定義された名前の式にだけ書け、parse_name で読む。
 /// 式の限り（limits.mbt）を超える式も断る。
 pub fn parse(formula : String) -> Expr raise ParseError {
+  read_items(formula, list=false)[0]
+}
+
+///|
+/// 定義された名前の式。items は括弧の外の `,` で並んだ式で、1 つ以上ある。
+/// Excel は、範囲の和の名前（印刷範囲など）を括弧の無い和 `Sheet1!$A$1:$B$2,Sheet1!$D$1` で書く。
+/// 書き換えた後も同じ綴りに戻すため、括弧の付いた和（Union）と分けて持つ。
+#derive(Eq, Debug)
+pub(all) struct NameFormula {
+  items : Array[Expr]
+}
+
+///|
+/// 定義された名前の式を読む。parse の読む式に加えて、括弧の無い和を読む。parse の読める綴りは、items が 1 つになる。
+pub fn parse_name(formula : String) -> NameFormula raise ParseError {
+  { items: read_items(formula, list=true), }
+}
+
+///|
+/// 名前の式の値を計算するときの式。1 つならその式、2 つ以上なら範囲の和。
+pub fn NameFormula::expr(self : NameFormula) -> Expr {
+  match self.items {
+    [e] => e
+    items => Union(items)
+  }
+}
+
+///|
+/// 名前の式を xlsx に書く綴りにする。items を `,` でつなぐ（括弧は付けない）。
+pub fn NameFormula::to_formula(self : NameFormula) -> String {
+  self.items.map(e => e.to_formula()).join(",")
+}
+
+///|
+/// 名前の式の items のどれにも f を当てる。
+pub fn NameFormula::map(self : NameFormula, f : (Expr) -> Expr) -> NameFormula {
+  { items: self.items.map(f), }
+}
+
+///|
+/// parse と parse_name の本体。list なら、括弧の外の `,` で式を並べて読む。限りは並び全体で測る。
+fn read_items(formula : String, list~ : Bool) -> Array[Expr] raise ParseError {
   let p = Parser::{ src: formula.to_array(), pos: 0, nesting: 0, functions: 0, }
   p.skip_ws()
   if p.peek() == Some('=') {
@@ -83,7 +127,10 @@ pub fn parse(formula : String) -> Expr raise ParseError {
   if formula_length(p.src, p.pos) > max_formula_length {
     p.fail("式が長すぎる（\{max_formula_length} 文字まで）")
   }
-  let e = p.expr()
+  let items = [p.expr()]
+  while list && p.eat(",") {
+    items.push(p.expr())
+  }
   p.skip_ws()
   if p.pos < p.src.length() {
     if p.pos > 0 && is_ws(p.src[p.pos - 1]) {
@@ -92,13 +139,15 @@ pub fn parse(formula : String) -> Expr raise ParseError {
     p.fail("読めない文字 '\{p.src[p.pos]}'")
   }
   // 左から結合する演算子の並び（`1+1+…`）は、読むときに再帰しないが木を深くするので、読み終えてから測る
-  if e.depth() > max_expr_depth {
-    p.pos = 0
-    p.fail(
-      "式が深すぎる（入れ子と演算子の並びで \{max_expr_depth} 段まで）",
-    )
+  for e in items {
+    if e.depth() > max_expr_depth {
+      p.pos = 0
+      p.fail(
+        "式が深すぎる（入れ子と演算子の並びで \{max_expr_depth} 段まで）",
+      )
+    }
   }
-  e
+  items
 }
 
 ///|
@@ -563,8 +612,21 @@ fn Parser::spill_suffix(self : Parser, cell : Expr) -> Expr {
 }
 
 ///|
-/// 端を切る参照（`A1.:.E10`、`A1:.E10`、`A1.:E10`、`A:.A`、`1.:.3`）なら読む。違えば位置を戻して None。
-/// 両端はセル、列、行のどれかで、両方が同じ種類のときだけ読む。片側が関数（`A1.:.OFFSET(…)`）なら読まない。
+/// 端を切る参照（Trim Refs）の、範囲の `:` の替わりの綴りと、TRIMRANGE の trim_rows と trim_cols の値。
+/// `.:` は先頭（1）、`:.` は末尾（2）、`.:.` は両方（3）。`.:.` を `.:` より先に見るよう、長い綴りから並べる。
+/// 根拠: TRIMRANGE の文書の Trim Refs の表（https://support.microsoft.com/en-us/office/trimrange-function-d7812248-3bc5-4c6b-901c-1afa9564f999）。
+let trim_spellings : Array[(String, Double)] = [
+  (".:.", 3.0),
+  (".:", 1.0),
+  (":.", 2.0),
+]
+
+///|
+/// 端を切る参照（`A1.:.E10`、`A1:.E10`、`A1.:E10`、`A:.A`、`1.:.3`）なら、同じ値の `TRIMRANGE(範囲, n, n)` の呼び出しに
+/// して読む。違えば位置を戻して None。両端はセル、列、行のどれかで、両方が同じ種類のときだけ読む。片側が関数
+/// （`A1.:.OFFSET(…)`）なら読まない。
+/// 打った綴りは残さず、xlsx にも `_xlfn.TRIMRANGE(…)` で書く。Excel が端を切る参照を xlsx にどう書くかは文書に無く、
+/// 文書にある関数の形なら Excel が開けるため。xlsx から読んだ式の書き換えの要らないものは、元の綴りのまま書き戻す。
 fn Parser::try_trim_area(self : Parser, sheet : String?) -> Expr? {
   let start = self.pos
   let end_text = () => {
@@ -581,14 +643,12 @@ fn Parser::try_trim_area(self : Parser, sheet : String?) -> Expr? {
     String::from_array(self.src[s:self.pos])
   }
   let a = end_text()
-  // `.:.` を `.:` より先に見る
-  guard [Both, Leading, Trailing].search_by(t => self.at(trim_symbol(t)))
-    is Some(k) else {
+  guard trim_spellings.search_by(t => self.at(t.0)) is Some(k) else {
     self.pos = start
     return None
   }
-  let trim : Trim = [Both, Leading, Trailing][k]
-  self.pos += trim_symbol(trim).length()
+  let (symbol, mode) = trim_spellings[k]
+  self.pos += symbol.length()
   let b = end_text()
   let area : AreaRef? = if self.peek() is Some(c) &&
     (is_word_char(c) || c == '(') {
@@ -603,7 +663,8 @@ fn Parser::try_trim_area(self : Parser, sheet : String?) -> Expr? {
     None
   }
   match area {
-    Some(r) => Some(Trimmed(trim, Area(sheet, r)))
+    Some(r) =>
+      Some(Call("TRIMRANGE", [Area(sheet, r), Number(mode), Number(mode)]))
     None => {
       self.pos = start
       None

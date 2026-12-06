@@ -79,10 +79,7 @@ fn write_expr(
       write_sheet(buf, sheet)
       write_cell_addr(buf, a)
     }
-    Area(sheet, area) => write_area(buf, sheet, area, ":")
-    Trimmed(t, Area(sheet, area)) =>
-      write_area(buf, sheet, area, trim_symbol(t))
-    Trimmed(_, x) => write_expr(buf, x, min_prec, scope)
+    Area(sheet, area) => write_area(buf, sheet, area)
     OptionalParam(n) => {
       buf.write_string("_xlop.")
       buf.write_string(n)
@@ -183,39 +180,24 @@ fn write_expr(
 }
 
 ///|
-/// 範囲を、両端の間に sep（`:` か、端を切る参照の綴り）を置いて書く。
-fn write_area(
-  buf : StringBuilder,
-  sheet : String?,
-  area : AreaRef,
-  sep : String,
-) -> Unit {
+fn write_area(buf : StringBuilder, sheet : String?, area : AreaRef) -> Unit {
   write_sheet(buf, sheet)
   match area {
     Cells(a, b) => {
       write_cell_addr(buf, a)
-      buf.write_string(sep)
+      buf.write_char(':')
       write_cell_addr(buf, b)
     }
     Cols(a, b) => {
       write_line(buf, a, true)
-      buf.write_string(sep)
+      buf.write_char(':')
       write_line(buf, b, true)
     }
     Rows(a, b) => {
       write_line(buf, a, false)
-      buf.write_string(sep)
+      buf.write_char(':')
       write_line(buf, b, false)
     }
-  }
-}
-
-///|
-fn trim_symbol(t : Trim) -> String {
-  match t {
-    Leading => ".:"
-    Trailing => ":."
-    Both => ".:."
   }
 }
 
@@ -339,7 +321,6 @@ pub fn Expr::shift(self : Expr, drow : Int32, dcol : Int32) -> Expr {
     Apply(f, args) =>
       Apply(f.shift(drow, dcol), args.map(fn(a) { a.shift(drow, dcol) }))
     Paren(x) => Paren(x.shift(drow, dcol))
-    Trimmed(t, x) => Trimmed(t, x.shift(drow, dcol))
     Union(xs) => Union(xs.map(x => x.shift(drow, dcol)))
     Number(_)
     | Text(_)

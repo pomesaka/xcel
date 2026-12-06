@@ -14,6 +14,12 @@ fn l(index : Int32, abs~ : Bool = false) -> @formula.LineRef {
 }
 
 ///|
+/// 端を切る参照を読んだ式。mode は TRIMRANGE の trim_rows と trim_cols（.: は 1、:. は 2、.:. は 3）
+fn tr(mode : Double, area : @formula.Expr) -> @formula.Expr {
+  Call("TRIMRANGE", [area, Number(mode), Number(mode)])
+}
+
+///|
 test "値と参照の字句を読む" {
   let cases : Array[(String, @formula.Expr)] = [
     ("1.5", Number(1.5)),
@@ -38,14 +44,14 @@ test "値と参照の字句を読む" {
     ("A:C", Area(None, Cols(l(0), l(2)))),
     ("$A:C", Area(None, Cols(l(0, abs=true), l(2)))),
     ("1:3", Area(None, Rows(l(0), l(2)))),
-    // 端を切る参照
-    ("A1.:.E10", Trimmed(Both, Area(None, Cells(a(0, 0), a(9, 4))))),
-    ("A1:.E10", Trimmed(Trailing, Area(None, Cells(a(0, 0), a(9, 4))))),
-    ("A1.:E10", Trimmed(Leading, Area(None, Cells(a(0, 0), a(9, 4))))),
+    // 端を切る参照は TRIMRANGE(範囲,n,n) の呼び出しに読む
+    ("A1.:.E10", tr(3, Area(None, Cells(a(0, 0), a(9, 4))))),
+    ("A1:.E10", tr(2, Area(None, Cells(a(0, 0), a(9, 4))))),
+    ("A1.:E10", tr(1, Area(None, Cells(a(0, 0), a(9, 4))))),
     (
       "$A$1.:.$E$10",
-      Trimmed(
-        Both,
+      tr(
+        3,
         Area(
           None,
           Cells(
@@ -55,27 +61,21 @@ test "値と参照の字句を読む" {
         ),
       ),
     ),
-    ("a1:.b2", Trimmed(Trailing, Area(None, Cells(a(0, 0), a(1, 1))))),
-    ("A:.A", Trimmed(Trailing, Area(None, Cols(l(0), l(0))))),
-    ("1.:.3", Trimmed(Both, Area(None, Rows(l(0), l(2))))),
+    ("a1:.b2", tr(2, Area(None, Cells(a(0, 0), a(1, 1))))),
+    ("A:.A", tr(2, Area(None, Cols(l(0), l(0))))),
+    ("1.:.3", tr(3, Area(None, Rows(l(0), l(2))))),
     // `.` を含む名前と関数は前と同じに読む
     ("Tax.Rate", Name("Tax.Rate")),
     (
       "STDEV.S(A1:.A3)",
-      Call("STDEV.S", [Trimmed(Trailing, Area(None, Cells(a(0, 0), a(2, 0))))]),
+      Call("STDEV.S", [tr(2, Area(None, Cells(a(0, 0), a(2, 0))))]),
     ),
-    (
-      "Sheet2!A1:.B5",
-      Trimmed(Trailing, Area(Some("Sheet2"), Cells(a(0, 0), a(4, 1)))),
-    ),
+    ("Sheet2!A1:.B5", tr(2, Area(Some("Sheet2"), Cells(a(0, 0), a(4, 1))))),
     (
       "'My Sheet'!A1.:.B5",
-      Trimmed(Both, Area(Some("My Sheet"), Cells(a(0, 0), a(4, 1)))),
+      tr(3, Area(Some("My Sheet"), Cells(a(0, 0), a(4, 1)))),
     ),
-    (
-      "Data_2.x!A1.:.B2",
-      Trimmed(Both, Area(Some("Data_2.x"), Cells(a(0, 0), a(1, 1)))),
-    ),
+    ("Data_2.x!A1.:.B2", tr(3, Area(Some("Data_2.x"), Cells(a(0, 0), a(1, 1))))),
     ("$2:$2", Area(None, Rows(l(1, abs=true), l(1, abs=true)))),
     ("Sheet1!A1", Cell(Some("Sheet1"), a(0, 0))),
     ("'My Sheet'!A1:B2", Area(Some("My Sheet"), Cells(a(0, 0), a(1, 1)))),
@@ -218,5 +218,69 @@ test "読めない位置を返す" {
   match r {
     Err(@formula.ParseError(pos~, ..)) => assert_eq(pos, 2)
     _ => fail("ParseError が要る")
+  }
+}
+
+///|
+test "parse_name は括弧の無い和を読み、括弧の無い綴りに戻す" {
+  let s1 = (r : String) => @formula.parse(r)
+  // (名前の式, 読んだ items, 書き戻す綴り)
+  let cases : Array[(String, Array[@formula.Expr], String)] = [
+    (
+      "Sheet1!$A$1:$B$2,Sheet1!$D$1",
+      [s1("Sheet1!$A$1:$B$2"), s1("Sheet1!$D$1")],
+      "Sheet1!$A$1:$B$2,Sheet1!$D$1",
+    ),
+    (
+      "='My Sheet'!$A:$A, 'My Sheet'!$1:$1",
+      [s1("'My Sheet'!$A:$A"), s1("'My Sheet'!$1:$1")],
+      "'My Sheet'!$A:$A,'My Sheet'!$1:$1",
+    ),
+    // parse が読める式は 1 つ
+    ("Sheet1!$A$1", [s1("Sheet1!$A$1")], "Sheet1!$A$1"),
+    ("SUM(A1,B1)", [s1("SUM(A1,B1)")], "SUM(A1,B1)"),
+    ("(A1,B1)", [s1("(A1,B1)")], "(A1,B1)"),
+  ]
+  for c in cases {
+    let got = @formula.parse_name(c.0) catch {
+      @formula.ParseError(pos~, message~) => fail("\{c.0}: \{pos} \{message}")
+    }
+    assert_eq(got.items, c.1, msg=c.0)
+    assert_eq(got.to_formula(), c.2, msg=c.0)
+  }
+}
+
+///|
+test "parse_name の expr は、1 つならその式、2 つ以上なら範囲の和" {
+  let one = @formula.parse_name("Sheet1!A1")
+  assert_eq(one.expr(), @formula.parse("Sheet1!A1"))
+  let two = @formula.parse_name("Sheet1!A1,Sheet1!B2:C3")
+  assert_eq(two.expr(), @formula.parse("(Sheet1!A1,Sheet1!B2:C3)"))
+}
+
+///|
+test "括弧の無い和は parse_name だけが読み、parse は断る" {
+  // (式, parse が読めるか, parse_name が読めるか)
+  let cases : Array[(String, Bool, Bool)] = [
+    ("A1,B1", false, true),
+    ("A1,", false, false),
+    (",A1", false, false),
+    ("A1,,B1", false, false),
+    ("A1 B1", false, false),
+  ]
+  for c in cases {
+    let p = try {
+      @formula.parse(c.0) |> ignore
+      true
+    } catch {
+      _ => false
+    }
+    let n = try {
+      @formula.parse_name(c.0) |> ignore
+      true
+    } catch {
+      _ => false
+    }
+    assert_eq((p, n), (c.1, c.2), msg=c.0)
   }
 }

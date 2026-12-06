@@ -82,7 +82,7 @@ fn dispatch_refinfo(
 }
 
 ///|
-/// TRIMRANGE の本体。端を切る参照（Expr::Trimmed）も使う。参照は除いた後の参照に、ほかは配列にする。全部が空なら #CALC!。
+/// TRIMRANGE の本体。参照は除いた後の参照に、ほかは配列にする。全部が空なら #CALC!。
 fn trim_range(
   v : Val,
   rows_mode : Int32,

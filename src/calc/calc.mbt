@@ -14,7 +14,7 @@ pub(all) enum Skip {
   Unimplemented(Array[String])
   /// 式を読めない（読めなかった理由）
   Unparsable(String)
-  /// ブックにあるが式を読めない定義された名前を使っている（名前。括弧の無い和で書かれた印刷範囲など）。
+  /// ブックにあるが式を読めない定義された名前を使っている（名前。空白の交差の演算子のように、xcel が読まない綴りの名前）。
   /// 名前の中の参照が分からないので、どのセルを書いても古いかもしれない式になる
   UnreadableName(Array[String])
 }
@@ -471,8 +471,7 @@ fn Calc::collect_precedents(
 ///|
 /// 式が使う、実装していない関数と読めない名前。名前で呼ぶ関数がブックの定義された名前（名前の管理に置いた LAMBDA）で、
 /// その式を読めれば、実装していない関数でなく、名前の式の中の実装していない関数を数える。値として使う名前も、読めれば
-/// 中をたどる。ブックにあるが式を読めない名前（括弧の無い和で書かれた印刷範囲など）は names に入る（計算しない式にし、
-/// 保存された値を残す）。ブックに無い名前は数えない（Excel と同じく #NAME? になる）。
+/// 中をたどる。ブックにあるが式を読めない名前は names に入る（計算しない式にし、保存された値を残す）。ブックに無い名前は数えない（Excel と同じく #NAME? になる）。
 fn Calc::missing(
   self : Calc,
   sheet : String,
@@ -545,7 +544,7 @@ fn Calc::parse_name(self : Calc, formula : String) -> @formula.Expr? {
   if self.names_parsed.get(formula) is Some(e) {
     return e
   }
-  let e = Some(@formula.parse(formula)) catch { _ => None }
+  let e = Some(@formula.parse_name(formula).expr()) catch { _ => None }
   self.names_parsed[formula] = e
   e
 }
