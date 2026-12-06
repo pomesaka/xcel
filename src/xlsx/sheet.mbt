@@ -490,6 +490,7 @@ fn[T] model(
     OverlappingValidation(a, b) =>
       "data validation \{a.to_a1()} overlaps \{b.to_a1()}"
     NoRule(r) => "no rule \{r}"
+    InvalidTable(name, why) => "the table \{name} is refused: \{why}"
   }
   raise fail(part, message)
 }

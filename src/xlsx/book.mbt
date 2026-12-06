@@ -156,6 +156,21 @@ pub fn Book::open(bytes : BytesView) -> Book raise XlsxError {
       )
     }
   }
+  // 表の名前は定義された名前と重ならないので、名前を読んだ後に足す（Workbook::add_table が確かめる）。
+  // 読めない表はモデルに入れず、開くのは止めない（表を使わない式と編集には関わらない）。その表に掛かる行と列の編集は
+  // placed.mbt が部品を読んで断る
+  for i, p in sheet_parts {
+    guard p is Some(part) else { continue }
+    let name = wb.sheets()[i].name()
+    for r in read_rels(archive, part).filter(r => rel_kind(r) == "table") {
+      try {
+        let t = read_table_model(archive, r.target)
+        model(r.target, wb.add_table(name, t))
+      } catch {
+        e => warnings.push("the table \{r.target} is not read: \{e}")
+      }
+    }
+  }
   let parts : BookParts = {
     workbook: workbook_part,
     sheets: sheet_parts,

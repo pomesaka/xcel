@@ -34,6 +34,8 @@ pub(all) enum ModelError {
   OverlappingValidation(Range, Range)
   /// 指した規則が無い。入力規則なら index、条件付き書式なら priority を文字にしたもの
   NoRule(String)
+  /// 表が決まり（Workbook::add_table）に合わない。(表の名前, 理由)
+  InvalidTable(String, String)
 }
 
 ///|
@@ -345,6 +347,8 @@ pub struct Sheet {
   /// add_validation で足す。
   priv validations : Array[DataValidation]
   priv mut auto_filter : AutoFilter?
+  /// 重ならない。Workbook::add_table で足す（表の名前はブックの中で一意なので、ブックが確かめる）。
+  priv tables : Array[Table]
   /// ポイント。xlsx の sheetFormatPr の defaultRowHeight。
   priv mut default_row_height : Double
   /// 文字の幅を単位にした既定の幅。xlsx の sheetFormatPr の defaultColWidth。書かれていなければ None。
@@ -368,6 +372,7 @@ pub fn Sheet::new(name : String) -> Sheet {
     conditional_formats: [],
     validations: [],
     auto_filter: None,
+    tables: [],
     default_row_height: DEFAULT_ROW_HEIGHT,
     default_col_width: None,
   }
