@@ -11,7 +11,7 @@
 /// - GET /api/events  SSE。セルが変わると change を流す
 /// - POST /api/set    本文の JSON のセルを書いて再計算する（edit.mbt の handle_set）
 /// - GET /api/changes、POST /api/changes/clear  人の変更の記録
-/// - GET /api/agent-changes、POST /api/agent-changes/clear  エージェントの変更の記録（画面の一覧。clear は「見た」で、
+/// - GET /api/agent-changes、POST /api/agent-changes/clear  エージェントの変更の記録（画面の一覧。clear は「一覧を空にする」で、
 ///   開いている画面へ event: agent-seen を流す）
 /// - POST /api/save   開いたファイルに上書きする（edit.mbt の save_reply）
 /// - コメントとチャネルの口は comments.mbt（comment_route）

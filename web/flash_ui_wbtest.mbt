@@ -3,7 +3,7 @@ test "author_of: 自分の書き込みは知らせず、名乗りが空なら CL
   // (名乗り, 期待, 帯の言い方)
   let cases : Array[(String, Author?, String?)] = [
     ("me", None, None),
-    ("", Some(Cli), Some("CLI から")),
+    ("", Some(Cli), Some("Claude が")),
     ("other", Some(OtherScreen), Some("ほかの画面で")),
   ]
   for c in cases {
@@ -145,26 +145,26 @@ test "notice_text: 今のシートなら S! を省き、範囲が 2 つ以上な
     (
       c([], "の条件付き書式か入力規則を変えた"),
       "S",
-      "CLI から このシートの条件付き書式か入力規則を変えた",
+      "Claude が このシートの条件付き書式か入力規則を変えた",
     ),
     (
       c([], "の条件付き書式か入力規則を変えた"),
       "T",
-      "CLI から シート S の条件付き書式か入力規則を変えた",
+      "Claude が シート S の条件付き書式か入力規則を変えた",
     ),
-    (c([r("D4:F9")], "に書いた"), "S", "CLI から D4:F9 に書いた"),
-    (c([r("D4:F9")], "に書いた"), "T", "CLI から S!D4:F9 に書いた"),
+    (c([r("D4:F9")], "に書いた"), "S", "Claude が D4:F9 に書いた"),
+    (c([r("D4:F9")], "に書いた"), "T", "Claude が S!D4:F9 に書いた"),
     (
       c([r("D4"), r("E5"), r("F6")], "に書いた"),
       "S",
-      "CLI から D4 など3か所に書いた",
+      "Claude が D4 など3か所に書いた",
     ),
-    (rows(4, 1), "S", "CLI から 5行目に1行を挿入した"),
-    (rows(4, 1), "T", "CLI から シート S の5行目に1行を挿入した"),
+    (rows(4, 1), "S", "Claude が 5行目に1行を挿入した"),
+    (rows(4, 1), "T", "Claude が シート S の5行目に1行を挿入した"),
     (
       changed_of_event("sheets", { "sheet": "S", "op": "delete" }).unwrap(),
       "T",
-      "CLI から シート S を消した",
+      "Claude が シート S を消した",
     ),
   ]
   for x in cases {
@@ -211,42 +211,42 @@ test "notice_view: 1 件は今のシートで作った文と移る先、2 件か
     (
       [n(Cli, "S", Some("A250"), true)],
       "S",
-      Some(("CLI から A250 に書いた", Some("A250 へ移る"))),
+      Some(("Claude が A250 に書いた", Some("A250 へ移る"))),
     ),
     // 積んだ後にほかのシートへ移ったら、どのシートの話かを文に書く
     (
       [n(Cli, "S", Some("A250"), true)],
       "T",
-      Some(("CLI から S!A250 に書いた", Some("A250 へ移る"))),
+      Some(("Claude が S!A250 に書いた", Some("A250 へ移る"))),
     ),
     (
       [n(Cli, "T", None, true)],
       "S",
-      Some(("CLI から シート T に書いた", Some("シートを開く"))),
+      Some(("Claude が シート T に書いた", Some("シートを開く"))),
     ),
     // 行か列の丸ごとは、最初の行か列へ移る
     (
       [n(Cli, "S", Some("260:261"), true)],
       "S",
       Some(
-        ("CLI から 260〜261行目に書いた", Some("260行目へ移る")),
+        ("Claude が 260〜261行目に書いた", Some("260行目へ移る")),
       ),
     ),
     (
       [n(Cli, "S", Some("C:D"), true)],
       "S",
-      Some(("CLI から C〜D列に書いた", Some("C列へ移る"))),
+      Some(("Claude が C〜D列に書いた", Some("C列へ移る"))),
     ),
     // 消したシートには移れない
     (
       [n(Cli, "T", None, false)],
       "S",
-      Some(("CLI から シート T に書いた", None)),
+      Some(("Claude が シート T に書いた", None)),
     ),
     (
       [n(Cli, "S", Some("A1"), true), n(Cli, "S", Some("B1"), true)],
       "S",
-      Some(("CLI から2回変えた", Some("一覧を開く"))),
+      Some(("Claude が2回変えた", Some("一覧を開く"))),
     ),
     (
       [
@@ -260,7 +260,7 @@ test "notice_view: 1 件は今のシートで作った文と移る先、2 件か
       [n(OtherScreen, "S", Some("A1"), true), n(Cli, "S", None, true)],
       "S",
       Some(
-        ("CLI とほかの画面から2回変えた", Some("一覧を開く")),
+        ("Claude とほかの画面で2回変えた", Some("一覧を開く")),
       ),
     ),
     // CLI の大きさや書式の変更（一覧に載らない）だけなら、空の一覧を開かずに最後の所へ移る
@@ -270,7 +270,7 @@ test "notice_view: 1 件は今のシートで作った文と移る先、2 件か
         { ..n(Cli, "S", Some("B1"), true), listed: false, },
       ],
       "S",
-      Some(("CLI から2回変えた", Some("最後の所へ移る"))),
+      Some(("Claude が2回変えた", Some("最後の所へ移る"))),
     ),
   ]
   for c in cases {
@@ -335,5 +335,28 @@ test "flash_seen: 固定した行と列の下、隠した行、画面の外、�
       c.3,
       msg="\{c.0}!\{range_text(c.1)} sy=\{c.2}",
     )
+  }
+}
+
+///|
+test "notices_after_clear: 一覧を空にすると Claude の知らせは消え、ほかの画面の知らせは残る" {
+  let n = (author : Author) => Notice::{
+    author,
+    listed: author is Cli,
+    changed: {
+      sheet: "S",
+      ranges: [],
+      phrase: After("に書いた"),
+      reachable: false,
+    },
+  }
+  // (名前, 知らせの書き手, 残る書き手)
+  let cases : Array[(String, Array[Author], Array[Author])] = [
+    ("Claude だけ", [Cli, Cli], []),
+    ("ほかの画面が混ざる", [Cli, OtherScreen, Cli], [OtherScreen]),
+    ("空", [], []),
+  ]
+  for c in cases {
+    assert_eq(notices_after_clear(c.1.map(n)).map(x => x.author), c.2, msg=c.0)
   }
 }

@@ -92,6 +92,10 @@ extern "js" fn request_frame(f : () -> Unit) -> Unit = "(f) => requestAnimationF
 extern "js" fn now() -> Double = "() => performance.now()"
 
 ///|
+/// ms ミリ秒の後に f を 1 回呼ぶ。
+extern "js" fn set_timeout(ms : Double, f : () -> Unit) -> Unit = "(ms, f) => { setTimeout(() => f(), ms); }"
+
+///|
 extern "js" fn fetch_text(
   url : String,
   token : String,

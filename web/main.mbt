@@ -1523,9 +1523,10 @@ fn main {
           note_saved(app, j)
           return
         }
-        // ほかの画面で「見た」を押した。版は変わらない
+        // ほかの画面で「一覧を空にする」を押した。版は変わらない
         if name == "agent-seen" {
           agent_writes_event(app, Some(0))
+          agent_changes_cleared(app)
           return
         }
         note_version(app, j)

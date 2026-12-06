@@ -205,6 +205,10 @@ fn comment_action(app : App, kind : String, arg : String) -> Unit {
   // 開いているやりとりの範囲の破線と、パネルの開け閉めで変わる格子の幅を描き直す
   schedule(app)
   let p = app.comments
+  let from_undo = p.undo.map(u => u.id)
+  if !keeps_undo(action, from_undo) {
+    p.undo = None
+  }
   match action {
     Toggle => {
       let open = !(app.side is Comments)
@@ -304,7 +308,14 @@ fn comment_action(app : App, kind : String, arg : String) -> Unit {
         resolve_body(id, false),
         Resolve,
         fn(c) {
-          p.undo = Some(c.id)
+          let note = { id: c.id, }
+          p.undo = Some(note)
+          set_timeout(UNDO_SHOWN_MS, fn() {
+            if p.undo is Some(u) && physical_equal(u, note) {
+              p.undo = None
+              render_comments(app, "")
+            }
+          })
           p.view = List
           p.show_resolved = false
           let next = next_after(ids, c.id)
@@ -320,7 +331,7 @@ fn comment_action(app : App, kind : String, arg : String) -> Unit {
       )
     }
     Reopen(id) => {
-      let from_undo = p.undo == Some(id)
+      let from_undo = from_undo == Some(id)
       send_comment(
         app,
         "/api/comment/resolve",
