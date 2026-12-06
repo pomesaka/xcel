@@ -355,3 +355,38 @@ test "表の範囲の外に出る autoFilter は読まずに warnings に出し�
     ),
   )
 }
+
+///|
+test "表の計算列と集計の式はモデルから書き、意味が変わらなければ部品の綴りを残す" {
+  let table = (calc : String) => {
+    "<table \{table_ns} id=\"1\" displayName=\"Tbl\" ref=\"A2:B5\" totalsRowCount=\"1\"><tableColumns count=\"2\">" +
+    "<tableColumn id=\"1\" name=\"a\"><totalsRowFormula>SUBTOTAL(109,Tbl[a])</totalsRowFormula></tableColumn>" +
+    "<tableColumn id=\"2\" name=\"b\"><calculatedColumnFormula>\{calc}</calculatedColumnFormula></tableColumn>" +
+    "</tableColumns></table>"
+  }
+  // 見出しを書き換えると、名指す式を新しい列の名前で書く
+  let (_, xml) = table_saved(table("Tbl[[#This Row],[a]]*2"), calc => {
+    match
+      calc.set_cell("S", { row: 1, col: 0, }, @core.Cell::new(Text("Qty"))) {
+      Ok(_) => ()
+      Err(_) => abort("set_cell refused")
+    }
+  })
+  assert_true(
+    xml.contains(
+      "<calculatedColumnFormula>Tbl[[#This Row],[Qty]]*2</calculatedColumnFormula>",
+    ),
+    msg=xml,
+  )
+  assert_true(
+    xml.contains("<totalsRowFormula>SUBTOTAL(109,Tbl[Qty])</totalsRowFormula>"),
+    msg=xml,
+  )
+  // 何も変えずに保存すると、部品は元のバイト列のまま（空白と小文字の綴りも残す）
+  let parts = placed_parts(table=table("tbl[[#This Row],[a]] * 2"))
+  let book = @xlsx.Book::open(@testbook.build(parts))
+  assert_eq(
+    unzip(book.save()).get("xl/tables/table1.xml"),
+    unzip(@testbook.build(parts)).get("xl/tables/table1.xml"),
+  )
+}
