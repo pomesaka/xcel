@@ -87,6 +87,12 @@ pub fn weekday(Int32) -> Weekday?
 
 // Types and methods
 #derive(Eq, @debug.Debug)
+pub(all) enum Across {
+  Whole
+  Band(first~ : Int32, last~ : Int32)
+}
+
+#derive(Eq, @debug.Debug)
 pub(all) struct AutoFilter {
   range : Range
   columns : Array[FilterColumn]
@@ -174,6 +180,14 @@ pub(all) struct CellRef {
 pub fn CellRef::parse(StringView) -> Self?
 pub fn CellRef::parse_ascii(BytesView) -> Self?
 pub fn CellRef::to_a1(Self) -> String
+
+#derive(Eq, @debug.Debug)
+pub(all) enum CellShift {
+  Down
+  Right
+  Up
+  Left
+}
 
 #derive(Eq, @debug.Debug)
 pub(all) struct CfBand {
@@ -512,14 +526,17 @@ pub fn LayoutPart::name(Self) -> String
 
 #derive(Eq, @debug.Debug)
 pub(all) enum LineEdit {
-  Insert(axis~ : Axis, at~ : Int32, count~ : Int32)
-  Delete(axis~ : Axis, at~ : Int32, count~ : Int32)
+  Insert(axis~ : Axis, at~ : Int32, count~ : Int32, across~ : Across)
+  Delete(axis~ : Axis, at~ : Int32, count~ : Int32, across~ : Across)
 }
+pub fn LineEdit::across(Self) -> Across
 pub fn LineEdit::axis(Self) -> Axis
 pub fn LineEdit::below(Self) -> Range
 pub fn LineEdit::cell(Self, CellRef) -> CellRef?
 pub fn LineEdit::cell_before(Self, CellRef) -> CellRef?
+pub fn LineEdit::cells(Range, CellShift) -> Self
 pub fn LineEdit::check(Self) -> Result[Unit, ModelError]
+pub fn LineEdit::in_band(Self, CellRef) -> Bool
 pub fn LineEdit::index(Self, Int32) -> Int32?
 pub fn LineEdit::index_before(Self, Int32) -> Int32?
 pub fn LineEdit::pos(Self, CellRef) -> Int32

@@ -1252,7 +1252,7 @@ test "共有文字列の count は、保存した後の t=\"s\" のセルの数�
     (book : @xlsx.Book) => {
       @calc.Calc::new(book.workbook, today=0).edit_lines(
         "S",
-        Delete(axis=Rows, at~, count=1),
+        Delete(axis=Rows, at~, count=1, across=Whole),
       )
       |> ignore
     }

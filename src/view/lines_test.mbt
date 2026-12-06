@@ -70,9 +70,9 @@ test "parse_rows_body は口の作り方で編集を作り、count の既定は 
   ]
   for c in cases {
     let make : (Int32, Int32) -> @core.LineEdit = if c.0 {
-      (at, count) => Insert(axis=Rows, at~, count~)
+      (at, count) => Insert(axis=Rows, at~, count~, across=Whole)
     } else {
-      (at, count) => Delete(axis=Rows, at~, count~)
+      (at, count) => Delete(axis=Rows, at~, count~, across=Whole)
     }
     let got = match @view.parse_rows_body(c.1, make) {
       Ok(b) => {
@@ -93,6 +93,6 @@ test "parse_rows_body は口の作り方で編集を作り、count の既定は 
 test "parse_line_edit は axis が無ければ行の編集にする" {
   assert_eq(
     @view.parse_line_edit({ "kind": "insert", "at": 2, "count": 1 }),
-    Ok(Insert(axis=Rows, at=2, count=1)),
+    Ok(Insert(axis=Rows, at=2, count=1, across=Whole)),
   )
 }

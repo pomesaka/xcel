@@ -129,12 +129,12 @@ fn placed_edited(
 
 ///|
 fn rows_insert(at : Int32, count : Int32) -> @core.LineEdit {
-  Insert(axis=Rows, at~, count~)
+  Insert(axis=Rows, at~, count~, across=Whole)
 }
 
 ///|
 fn rows_delete(at : Int32, count : Int32) -> @core.LineEdit {
-  Delete(axis=Rows, at~, count~)
+  Delete(axis=Rows, at~, count~, across=Whole)
 }
 
 ///|
@@ -262,12 +262,12 @@ test "見出しの行、データの行の全部、図の下の全部を消す�
       false,
     ),
     // 表の中への列の挿入と、表の列の削除。表の右の列の削除は通す
-    (placed_parts(), [Insert(axis=Cols, at=1, count=1)], true),
-    (placed_parts(), [Delete(axis=Cols, at=1, count=1)], true),
-    (placed_parts(), [Insert(axis=Cols, at=0, count=1)], false),
+    (placed_parts(), [Insert(axis=Cols, at=1, count=1, across=Whole)], true),
+    (placed_parts(), [Delete(axis=Cols, at=1, count=1, across=Whole)], true),
+    (placed_parts(), [Insert(axis=Cols, at=0, count=1, across=Whole)], false),
     (
       placed_parts(sheet_after="<legacyDrawing r:id=\"rId2\"/>"),
-      [Delete(axis=Cols, at=1, count=1)],
+      [Delete(axis=Cols, at=1, count=1, across=Whole)],
       false,
     ),
   ]
@@ -366,7 +366,11 @@ test "図の editAs と種類ごとに、動き方を変える" {
       [mark("from", 4, 2), mark("to", 6, 6)],
     ),
     // 列の挿入でも同じ決まり
-    (two(""), Insert(axis=Cols, at=5, count=1), [mark("to", 7, 6)]),
+    (
+      two(""),
+      Insert(axis=Cols, at=5, count=1, across=Whole),
+      [mark("to", 7, 6)],
+    ),
   ]
   for i, c in cases {
     let out = placed_edited(placed_parts(drawing=c.0, sheet_after=after), [c.1]).unwrap()
@@ -476,10 +480,10 @@ test "乱数の行と列の編集を、確かめて当てて保存すると、�
       let at = next(9)
       let count = 1 + next(3)
       let e : @core.LineEdit = match next(4) {
-        0 => Insert(axis=Rows, at~, count~)
-        1 => Delete(axis=Rows, at~, count~)
-        2 => Insert(axis=Cols, at~, count~)
-        _ => Delete(axis=Cols, at~, count~)
+        0 => Insert(axis=Rows, at~, count~, across=Whole)
+        1 => Delete(axis=Rows, at~, count~, across=Whole)
+        2 => Insert(axis=Cols, at~, count~, across=Whole)
+        _ => Delete(axis=Cols, at~, count~, across=Whole)
       }
       let ok = (Ok(book.check_line_edit("S", e)) catch { _ => Err(()) })
         is Ok(_)
@@ -589,11 +593,11 @@ test "line_delete_loses は、消す行か列に掛かる表、メモ、図を�
       Some("消す行に表（xl/tables/table1.xml）が掛かる"),
     ),
     (
-      Delete(axis=Cols, at=2, count=1),
+      Delete(axis=Cols, at=2, count=1, across=Whole),
       Some("消す列に C3 のメモがある"),
     ),
     (
-      Delete(axis=Cols, at=5, count=1),
+      Delete(axis=Cols, at=5, count=1, across=Whole),
       Some("消す列に図（E2:G5）が掛かる"),
     ),
     (rows_delete(9, 1), None),

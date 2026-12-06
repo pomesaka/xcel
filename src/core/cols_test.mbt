@@ -1,11 +1,11 @@
 ///|
 fn cins(at : Int32, count : Int32) -> @core.LineEdit {
-  Insert(axis=Cols, at~, count~)
+  Insert(axis=Cols, at~, count~, across=Whole)
 }
 
 ///|
 fn cdel(at : Int32, count : Int32) -> @core.LineEdit {
-  Delete(axis=Cols, at~, count~)
+  Delete(axis=Cols, at~, count~, across=Whole)
 }
 
 ///|

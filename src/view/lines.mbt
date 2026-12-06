@@ -12,8 +12,8 @@ pub fn axis_name(axis : @core.Axis) -> String {
 /// サーバーの SSE（event: rows）と、画面が読む形を 1 つにするため、ここに置く。
 pub fn line_edit_json(edit : @core.LineEdit) -> Json {
   let (kind, axis, at, count) = match edit {
-    Insert(axis~, at~, count~) => ("insert", axis, at, count)
-    Delete(axis~, at~, count~) => ("delete", axis, at, count)
+    Insert(axis~, at~, count~, ..) => ("insert", axis, at, count)
+    Delete(axis~, at~, count~, ..) => ("delete", axis, at, count)
   }
   {
     "axis": Json::string(axis_name(axis)),
@@ -39,9 +39,9 @@ pub fn parse_line_edit(j : Json) -> Result[@core.LineEdit, String] {
   let edit : @core.LineEdit = match
     (o.get("kind"), int_field(o, "at"), int_field(o, "count")) {
     (Some(String("insert")), Some(at), Some(count)) =>
-      Insert(axis~, at~, count~)
+      Insert(axis~, at~, count~, across=Whole)
     (Some(String("delete")), Some(at), Some(count)) =>
-      Delete(axis~, at~, count~)
+      Delete(axis~, at~, count~, across=Whole)
     (Some(String("insert" | "delete")), _, _) =>
       return Err("at と count に 0 以上の整数を書く")
     _ => return Err("kind に insert か delete を書く")
@@ -167,10 +167,10 @@ pub fn line_edit_path(edit : @core.LineEdit) -> String {
 /// line_edit_path の逆。
 pub fn line_edit_route(path : String) -> ((Int32, Int32) -> @core.LineEdit)? {
   let make : Array[(Int32, Int32) -> @core.LineEdit] = [
-    (at, count) => Insert(axis=Rows, at~, count~),
-    (at, count) => Delete(axis=Rows, at~, count~),
-    (at, count) => Insert(axis=Cols, at~, count~),
-    (at, count) => Delete(axis=Cols, at~, count~),
+    (at, count) => Insert(axis=Rows, at~, count~, across=Whole),
+    (at, count) => Delete(axis=Rows, at~, count~, across=Whole),
+    (at, count) => Insert(axis=Cols, at~, count~, across=Whole),
+    (at, count) => Delete(axis=Cols, at~, count~, across=Whole),
   ]
   make.iter().find_first(m => line_edit_path(m(0, 1)) == path)
 }

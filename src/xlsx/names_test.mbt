@@ -17,7 +17,7 @@ test "括弧の無い和の名前は、行の編集、範囲の移動、シー�
     (
       "行の挿入",
       (book, calc) => {
-        let e : @core.LineEdit = Insert(axis=Rows, at=0, count=1)
+        let e : @core.LineEdit = Insert(axis=Rows, at=0, count=1, across=Whole)
         book.check_line_edit("S", e)
         calc.edit_lines("S", e).unwrap() |> ignore
       },

@@ -13,9 +13,20 @@
 #derive(Eq, Debug)
 pub(all) enum LineEdit {
   /// at（0 から数えた行か列）の前に count 行か列を入れる
-  Insert(axis~ : Axis, at~ : Int32, count~ : Int32)
+  Insert(axis~ : Axis, at~ : Int32, count~ : Int32, across~ : Across)
   /// at から count 行か列を消す
-  Delete(axis~ : Axis, at~ : Int32, count~ : Int32)
+  Delete(axis~ : Axis, at~ : Int32, count~ : Int32, across~ : Across)
+}
+
+///|
+/// 編集でずらす所の、直交する軸の幅。行の編集なら列の範囲、列の編集なら行の範囲。
+/// Whole は行全体か列全体の編集。Band は Excel の「セルの挿入」と「セルの削除」で、帯の中のセルだけを軸に沿ってずらし、
+/// 帯の外のセル、行の情報（高さ、隠れ）、列の幅、固定は動かさない。
+#derive(Eq, Debug)
+pub(all) enum Across {
+  Whole
+  /// first から last（両端を含む、0 から数える）
+  Band(first~ : Int32, last~ : Int32)
 }
 
 ///|
@@ -64,13 +75,124 @@ fn LineEdit::with_pos(self : LineEdit, c : CellRef, i : Int32) -> CellRef {
 ///|
 /// セルが移る先。消えるセルと、挿入でシートの端の外へ出るセルは None。
 pub fn LineEdit::cell(self : LineEdit, c : CellRef) -> CellRef? {
+  if !self.in_band(c) {
+    return Some(c)
+  }
   self.index(self.pos(c)).map(i => self.with_pos(c, i))
 }
 
 ///|
 /// 編集の後のセルが、編集の前にいた場所（cell の逆）。挿入した行か列のセルは None。
 pub fn LineEdit::cell_before(self : LineEdit, c : CellRef) -> CellRef? {
+  if !self.in_band(c) {
+    return Some(c)
+  }
   self.index_before(self.pos(c)).map(i => self.with_pos(c, i))
+}
+
+///|
+/// ずらす所の直交する幅。
+pub fn LineEdit::across(self : LineEdit) -> Across {
+  match self {
+    Insert(across~, ..) | Delete(across~, ..) => across
+  }
+}
+
+///|
+/// セルの、直交する軸の座標（行の編集なら列、列の編集なら行）。
+fn LineEdit::cross(self : LineEdit, c : CellRef) -> Int32 {
+  match self.axis() {
+    Rows => c.col
+    Cols => c.row
+  }
+}
+
+///|
+/// セルが、ずらす帯の中か。Whole ならどのセルも中。
+pub fn LineEdit::in_band(self : LineEdit, c : CellRef) -> Bool {
+  match self.across() {
+    Whole => true
+    Band(first~, last~) => {
+      let x = self.cross(c)
+      first <= x && x <= last
+    }
+  }
+}
+
+///|
+/// 範囲の直交する幅が、帯とどう重なるか。
+priv enum BandCover {
+  /// 全部が帯の中（Whole なら、どの範囲もこれ）
+  Inside
+  /// 全部が帯の外
+  Outside
+  /// 一部だけが帯の中
+  Partly
+}
+
+///|
+fn LineEdit::cover(self : LineEdit, r : Range) -> BandCover {
+  match self.across() {
+    Whole => Inside
+    Band(first~, last~) => {
+      let (lo, hi) = (self.cross(r.start), self.cross(r.end))
+      if first <= lo && hi <= last {
+        Inside
+      } else if hi < first || lo > last {
+        Outside
+      } else {
+        Partly
+      }
+    }
+  }
+}
+
+///|
+/// 帯の全部（軸に沿っては端から端まで）の範囲。Whole なら None。
+fn LineEdit::band_range(self : LineEdit) -> Range? {
+  guard self.across() is Band(first~, last~) else { return None }
+  match self.axis() {
+    Rows =>
+      Some({
+        start: { row: 0, col: first, },
+        end: { row: MAX_ROWS - 1, col: last, },
+      })
+    Cols =>
+      Some({
+        start: { row: first, col: 0, },
+        end: { row: last, col: MAX_COLS - 1, },
+      })
+  }
+}
+
+///|
+/// セルの挿入と削除の向き（Excel の「セルの挿入」と「セルの削除」のダイアログ）。
+#derive(Eq, Debug)
+pub(all) enum CellShift {
+  /// 挿入して、下へずらす
+  Down
+  /// 挿入して、右へずらす
+  Right
+  /// 削除して、上へ詰める
+  Up
+  /// 削除して、左へ詰める
+  Left
+}
+
+///|
+/// 範囲 range にセルを挿入するか、range のセルを削除する編集。下へずらす挿入は、range の行の数だけ行を足す編集を
+/// range の列の帯に限ったもの。右と左は列の編集で、帯は range の行。
+pub fn LineEdit::cells(range : Range, shift : CellShift) -> LineEdit {
+  let rows = Band(first=range.start.col, last=range.end.col)
+  let cols = Band(first=range.start.row, last=range.end.row)
+  let n_rows = range.end.row - range.start.row + 1
+  let n_cols = range.end.col - range.start.col + 1
+  match shift {
+    Down => Insert(axis=Rows, at=range.start.row, count=n_rows, across=rows)
+    Up => Delete(axis=Rows, at=range.start.row, count=n_rows, across=rows)
+    Right => Insert(axis=Cols, at=range.start.col, count=n_cols, across=cols)
+    Left => Delete(axis=Cols, at=range.start.col, count=n_cols, across=cols)
+  }
 }
 
 ///|
@@ -79,6 +201,8 @@ pub fn LineEdit::cell_before(self : LineEdit, c : CellRef) -> CellRef? {
 /// 範囲の一部が足した行にかかるときは、足した行を除いた部分に縮める。消した行を挟む範囲は、消した行の分だけ伸ばす
 /// （編集で縮んだ範囲を元に戻す）。range（編集を当てる向き）の逆。
 pub fn LineEdit::range_before(self : LineEdit, r : Range) -> (Range, Bool) {
+  // 帯を一部だけ含むか帯の外の範囲は、range が動かさない
+  guard self.cover(r) is Inside else { return (r, false) }
   let first = self.pos(r.start)
   let last = self.pos(r.end)
   let back = (f : Int32, l : Int32) => {
@@ -132,7 +256,7 @@ pub fn range_before(edits : ArrayView[LineEdit], r : Range) -> (Range, Bool) {
 }
 
 ///|
-/// 編集で中身が動くか消える所の全部（行の編集なら編集の行から下の全部、列なら編集の列から右の全部）。
+/// 編集で中身が動くか消える所の全部（行の編集なら編集の行から下の全部、列なら編集の列から右の全部。帯の編集なら帯の中だけ）。
 pub fn LineEdit::below(self : LineEdit) -> Range {
   let at = match self {
     Insert(at~, ..) | Delete(at~, ..) => at
@@ -141,7 +265,11 @@ pub fn LineEdit::below(self : LineEdit) -> Range {
     start: { row: 0, col: 0, },
     end: { row: MAX_ROWS - 1, col: MAX_COLS - 1, },
   }
-  { ..whole, start: self.with_pos(whole.start, at), }
+  let below = { ..whole, start: self.with_pos(whole.start, at), }
+  match self.band_range() {
+    Some(band) => below.intersect(band).unwrap_or(below)
+    None => below
+  }
 }
 
 ///|
@@ -160,6 +288,17 @@ pub fn LineEdit::check(self : LineEdit) -> Result[Unit, ModelError] {
   }
   if self is Delete(..) && at + count > max {
     return Err(OutOfBounds("\{what}の削除 at=\{at} count=\{count}"))
+  }
+  if self.across() is Band(first~, last~) {
+    let cross_max = match self.axis() {
+      Rows => MAX_COLS
+      Cols => MAX_ROWS
+    }
+    guard first >= 0 && first <= last && last < cross_max else {
+      return Err(
+        OutOfBounds("\{what}の編集の帯 first=\{first} last=\{last}"),
+      )
+    }
   }
   Ok(())
 }
@@ -299,7 +438,10 @@ pub fn range_after(edits : ArrayView[LineEdit], range : Range) -> Range? {
 
 ///|
 /// 範囲が移る先。軸に沿ってだけ動かす（行の編集なら列は変えない）。
+/// 帯（Band）の編集では、直交する幅が全部帯の中の範囲だけを動かし、帯の外と、帯を一部だけ含む範囲は変えない。
+/// FIXME: 帯を一部だけ含む範囲を変えないことを、Excel の実機で確かめていない（Microsoft の文書に記述が無い）
 pub fn LineEdit::range(self : LineEdit, r : Range) -> Range? {
+  guard self.cover(r) is Inside else { return Some(r) }
   self
   .span(self.pos(r.start), self.pos(r.end))
   .map(s => {
@@ -310,14 +452,39 @@ pub fn LineEdit::range(self : LineEdit, r : Range) -> Range? {
 
 ///|
 /// 範囲の並び（条件付き書式と入力規則の sqref）を移す。消えた範囲は落とす。
+/// 帯の編集では、帯を一部だけ含む範囲を帯の中と外に分け、中だけを動かす。
+/// FIXME: sqref を分けることを、Excel の実機で確かめていない（フォーラムの利用者の報告だけ）
 fn LineEdit::ranges(self : LineEdit, rs : Array[Range]) -> Array[Range] {
-  rs.filter_map(r => self.range(r))
+  let out = []
+  for r in rs {
+    match (self.cover(r), self.band_range()) {
+      (Partly, Some(band)) => {
+        if r.intersect(band) is Some(inside) && self.range(inside) is Some(m) {
+          out.push(m)
+        }
+        out.append(r.subtract(band))
+      }
+      _ => if self.range(r) is Some(m) { out.push(m) }
+    }
+  }
+  out
 }
 
 ///|
 /// 範囲が編集で切れるか（配列数式の範囲は、Excel と同じく一部だけを動かさない）。
 /// 挿入は範囲の中（始まりの下から終わりまで）に入れるとき、削除は範囲の一部だけを消すとき。
+/// 帯の編集では、帯の外の範囲は切れない。帯を一部だけ含む範囲は、動く所（at から先）に掛かれば切れる。
 pub fn LineEdit::splits(self : LineEdit, r : Range) -> Bool {
+  match self.cover(r) {
+    Outside => return false
+    Partly => {
+      let at = match self {
+        Insert(at~, ..) | Delete(at~, ..) => at
+      }
+      return self.pos(r.end) >= at
+    }
+    Inside => ()
+  }
   match self {
     Insert(at~, ..) => self.pos(r.start) < at && at <= self.pos(r.end)
     Delete(at~, count~, ..) => {
@@ -373,6 +540,12 @@ fn Workbook::line_edit_with_plans(
   edit : LineEdit,
   rewrite : FormulaRewrite,
 ) -> Result[(LineEditReport, Array[SheetPlan]), ModelError] {
+  // FIXME: 帯の編集（セルの挿入と削除）は、plan_line_edit がまだセルを帯の中だけで動かさないので断る
+  if edit.across() is Band(..) {
+    return Err(
+      OutOfBounds("セルの挿入と削除はまだ当てられない"),
+    )
+  }
   guard self.find_index(sheet) is Some(i) else { return Err(NoSheet(sheet)) }
   if edit.check() is Err(e) {
     return Err(e)

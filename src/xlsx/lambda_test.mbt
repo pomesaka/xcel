@@ -57,7 +57,8 @@ test "名前の LAMBDA を使う式を計算して保存しても、名前の綴
 test "行の挿入で名前の LAMBDA の参照をずらすと、_xlfn. と _xlpm. を付けて書く" {
   let book = @xlsx.Book::open(@testbook.build(lambda_parts()))
   let calc = @calc.Calc::new(book.workbook, today=0)
-  calc.edit_lines("S", Insert(axis=Rows, at=1, count=1)).unwrap() |> ignore
+  calc.edit_lines("S", Insert(axis=Rows, at=1, count=1, across=Whole)).unwrap()
+  |> ignore
   let wb = unzip(book.save()).get("xl/workbook.xml").unwrap()
   assert_true(
     wb.contains(

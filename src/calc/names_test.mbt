@@ -149,14 +149,23 @@ test "括弧の無い和の名前があっても、行の編集と範囲の移�
   let book = book_of(cells, names~)
   let calc = @calc.Calc::new(book, today=0)
   calc.recalc_all() |> ignore
-  calc.edit_lines("Sheet1", Insert(axis=Rows, at=0, count=1)).unwrap() |> ignore
+  calc
+  .edit_lines("Sheet1", Insert(axis=Rows, at=0, count=1, across=Whole))
+  .unwrap()
+  |> ignore
   assert_eq(formula(book), "Sheet1!$A$2:$B$3,Sheet1!$D$2")
   assert_eq(value(book, "F2"), n(12.0))
   // 別のシートの編集は、名前を変えない
-  calc.edit_lines("Sheet2", Insert(axis=Rows, at=0, count=1)).unwrap() |> ignore
+  calc
+  .edit_lines("Sheet2", Insert(axis=Rows, at=0, count=1, across=Whole))
+  .unwrap()
+  |> ignore
   assert_eq(formula(book), "Sheet1!$A$2:$B$3,Sheet1!$D$2")
   // 列の削除で和の 1 つが全部消えれば、その要素だけが #REF!
-  calc.edit_lines("Sheet1", Delete(axis=Cols, at=3, count=1)).unwrap() |> ignore
+  calc
+  .edit_lines("Sheet1", Delete(axis=Cols, at=3, count=1, across=Whole))
+  .unwrap()
+  |> ignore
   assert_eq(formula(book), "Sheet1!$A$2:$B$3,#REF!")
   // 範囲の移動: D1 を G5 へ動かすと、和の中の D1 だけが動く
   let book = book_of(cells, names~)
@@ -179,7 +188,7 @@ test "括弧の無い和の名前があっても、行の編集と範囲の移�
 /// 名前の中の参照が書き換わっても、名前を使う式の綴りは変わらない。消えたセルや上書きされたセルを読んでいた式も
 /// 計算し直す（保存された値 999 が残らない）。
 test "行の編集と範囲の移動で名前の綴りが変われば、その名前を（ほかの名前を通しても）使う式を計算し直す" {
-  let del_d : @core.LineEdit = Delete(axis=Cols, at=3, count=1)
+  let del_d : @core.LineEdit = Delete(axis=Cols, at=3, count=1, across=Whole)
   // (説明, 名前の一覧, 編集, 編集の後に見るセル, 期待)
   let cases : Array[
     (

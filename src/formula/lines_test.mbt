@@ -1,8 +1,8 @@
 ///|
 test "line_edit_rewrite は編集したシートを指す参照をずらし、変わらない式は元の綴りのまま返す" {
-  let ins : @core.LineEdit = Insert(axis=Rows, at=4, count=1)
-  let del : @core.LineEdit = Delete(axis=Rows, at=4, count=1)
-  let top : @core.LineEdit = Insert(axis=Rows, at=0, count=1)
+  let ins : @core.LineEdit = Insert(axis=Rows, at=4, count=1, across=Whole)
+  let del : @core.LineEdit = Delete(axis=Rows, at=4, count=1, across=Whole)
+  let top : @core.LineEdit = Insert(axis=Rows, at=0, count=1, across=Whole)
   // (編集したシート, 編集, 式, 式のあるシート, 相対の行の数, 結果)
   let cases : Array[(String, @core.LineEdit, String, String, Int32, String?)] = [
     ("Sheet1", ins, "A5", "Sheet1", 0, Some("A6")),
@@ -70,10 +70,17 @@ test "line_edit_rewrite は編集したシートを指す参照をずらし、�
     ("Sheet1", top, "A1048576", "Sheet1", 0, Some("#REF!")),
     ("Sheet1", top, "A1:A1048576", "Sheet1", 0, Some("A2:A1048576")),
     // 条件付き書式: 範囲の左上が 1 行下へ動いたものとして読み直してから、ずらす
-    ("Sheet1", Delete(axis=Rows, at=2, count=1), "B1", "Sheet1", 1, Some("B2")),
     (
       "Sheet1",
-      Delete(axis=Rows, at=2, count=1),
+      Delete(axis=Rows, at=2, count=1, across=Whole),
+      "B1",
+      "Sheet1",
+      1,
+      Some("B2"),
+    ),
+    (
+      "Sheet1",
+      Delete(axis=Rows, at=2, count=1, across=Whole),
       "$B$1",
       "Sheet1",
       1,
@@ -81,7 +88,7 @@ test "line_edit_rewrite は編集したシートを指す参照をずらし、�
     ),
     (
       "Sheet1",
-      Delete(axis=Rows, at=1, count=1),
+      Delete(axis=Rows, at=1, count=1, across=Whole),
       "A2",
       "Sheet1",
       0,
@@ -123,16 +130,19 @@ test "line_edit_rewrite は編集したシートを指す参照をずらし、�
     assert_eq(f(c.2, c.3, c.4, 0), c.5, msg="\{c.2} on \{c.3}")
   }
   // 左上が 4 行下、1 列左の範囲に替わったとき: B1 を A5 から見た式に直し（A5）、2 行を消して A3
-  let f = @formula.line_edit_rewrite("Sheet1", Delete(axis=Rows, at=0, count=2))
+  let f = @formula.line_edit_rewrite(
+    "Sheet1",
+    Delete(axis=Rows, at=0, count=2, across=Whole),
+  )
   assert_eq(f("B1", "Sheet1", 4, -1), Some("A3"))
   assert_eq(f("$B$5", "Sheet1", 4, -1), Some("$B$3"))
 }
 
 ///|
 test "列の編集は参照を列でずらし、列全体の参照を動かし、行全体の参照は変えない" {
-  let ins : @core.LineEdit = Insert(axis=Cols, at=2, count=1)
-  let del : @core.LineEdit = Delete(axis=Cols, at=2, count=1)
-  let left : @core.LineEdit = Insert(axis=Cols, at=0, count=1)
+  let ins : @core.LineEdit = Insert(axis=Cols, at=2, count=1, across=Whole)
+  let del : @core.LineEdit = Delete(axis=Cols, at=2, count=1, across=Whole)
+  let left : @core.LineEdit = Insert(axis=Cols, at=0, count=1, across=Whole)
   // (編集, 式, 式のあるシート, 結果)
   let cases : Array[(@core.LineEdit, String, String, String)] = [
     (ins, "C5", "S", "D5"),
@@ -164,7 +174,10 @@ test "列の編集は参照を列でずらし、列全体の参照を動かし�
     assert_eq(f(c.1, c.2, 0, 0), Some(c.3), msg="\{c.1} on \{c.2}")
   }
   // 条件付き書式: 左上が 1 列右へ動いたものとして読み直してから、ずらす
-  let f = @formula.line_edit_rewrite("S", Delete(axis=Cols, at=2, count=1))
+  let f = @formula.line_edit_rewrite(
+    "S",
+    Delete(axis=Cols, at=2, count=1, across=Whole),
+  )
   assert_eq(f("A2", "S", 0, 1), Some("B2"))
 }
 

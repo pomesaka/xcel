@@ -86,9 +86,9 @@ test "行の編集と書き込みを重ねても、要る式だけの計算は�
         let count = 1 + rng.next(2)
         let insert = rng.next(2) == 0
         let edit : @core.LineEdit = if insert {
-          Insert(axis=Rows, at~, count~)
+          Insert(axis=Rows, at~, count~, across=Whole)
         } else {
-          Delete(axis=Rows, at~, count~)
+          Delete(axis=Rows, at~, count~, across=Whole)
         }
         calc.edit_lines(sheet, edit).unwrap() |> ignore
         "\{sheet} \{if insert { "insert" } else { "delete" }} \{at} \{count}"
@@ -128,7 +128,10 @@ test "edit_lines は綴りの変わった式、動いた ROW()、動いたか消
     ("Sheet2!B1", F("Sheet1!A1+0", n(555.0))),
   ])
   let calc = @calc.Calc::new(book, today=0)
-  calc.edit_lines("Sheet1", Delete(axis=Rows, at=1, count=1)).unwrap() |> ignore
+  calc
+  .edit_lines("Sheet1", Delete(axis=Rows, at=1, count=1, across=Whole))
+  .unwrap()
+  |> ignore
   // (セル, 値)
   let cases : Array[(String, @core.Value)] = [
     ("B1", n(13.0)),
@@ -148,7 +151,10 @@ test "edit_lines は綴りの変わった式、動いた ROW()、動いたか消
 test "edit_lines の後の書き込みは、新しい依存でつながる" {
   let book = book_of([("A5", V(n(1.0))), ("C1", F("A5*2", n(2.0)))])
   let calc = @calc.Calc::new(book, today=0)
-  calc.edit_lines("Sheet1", Insert(axis=Rows, at=0, count=1)).unwrap() |> ignore
+  calc
+  .edit_lines("Sheet1", Insert(axis=Rows, at=0, count=1, across=Whole))
+  .unwrap()
+  |> ignore
   let f = book.sheet("Sheet1").unwrap().get(key("C2").at).bind(c => c.formula)
   assert_eq(f.map(f => f.text), Some("A6*2"))
   // (書くセル, 値, C2 が changed に入るか)
@@ -167,8 +173,8 @@ test "edit_lines の後の書き込みは、新しい依存でつながる" {
 test "edit_lines が断るときは、値も式も記録も変えない" {
   // (シート, 編集, 断る理由の印)
   let cases : Array[(String, @core.LineEdit, String)] = [
-    ("Nope", Insert(axis=Rows, at=0, count=1), "NoSheet"),
-    ("Sheet1", Insert(axis=Rows, at=3, count=1), "SplitsArray"),
+    ("Nope", Insert(axis=Rows, at=0, count=1, across=Whole), "NoSheet"),
+    ("Sheet1", Insert(axis=Rows, at=3, count=1, across=Whole), "SplitsArray"),
   ]
   for c in cases {
     let book = book_of([("A1", V(n(1.0))), ("C9", F("A1+1", n(2.0)))])
@@ -210,7 +216,10 @@ test "列の edit_lines は綴りの変わった式、動いた COLUMN()、動�
     ("Sheet2!B1", F("Sheet1!A1+0", n(555.0))),
   ])
   let calc = @calc.Calc::new(book, today=0)
-  calc.edit_lines("Sheet1", Delete(axis=Cols, at=1, count=1)).unwrap() |> ignore
+  calc
+  .edit_lines("Sheet1", Delete(axis=Cols, at=1, count=1, across=Whole))
+  .unwrap()
+  |> ignore
   let cases : Array[(String, @core.Value)] = [
     ("A2", n(13.0)),
     ("A3", n(14.0)),
@@ -258,9 +267,9 @@ test "乱数の行か列の削除を元に戻すと、式も値も削除の前�
     let at = rng.next(6)
     let count = 1 + rng.next(3)
     let edit : @core.LineEdit = if rng.next(2) == 0 {
-      Delete(axis=Rows, at~, count~)
+      Delete(axis=Rows, at~, count~, across=Whole)
     } else {
-      Delete(axis=Cols, at~, count~)
+      Delete(axis=Cols, at~, count~, across=Whole)
     }
     let what = "seed=\{seed} \{sheet} \{edit.axis() is Rows} \{at} \{count}"
     let (_, deleted) = calc.edit_lines(sheet, edit).unwrap()
@@ -299,7 +308,7 @@ test "undo_delete は、削除で #REF! になった式と名前を戻して計�
   )
   let calc = @calc.Calc::new(book, today=0)
   let (_, deleted) = calc
-    .edit_lines("Sheet1", Delete(axis=Rows, at=1, count=1))
+    .edit_lines("Sheet1", Delete(axis=Rows, at=1, count=1, across=Whole))
     .unwrap()
   assert_eq(value(book, "B1"), Error(Ref))
   assert_eq(value(book, "Sheet2!A1"), Error(Ref))

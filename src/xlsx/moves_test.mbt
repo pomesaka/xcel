@@ -174,8 +174,8 @@ test "移動の後の行の編集が、保存の当て直しで断られるな�
   )
   // (行の編集, 断るか)。配列数式 A5:A6 は D10 へ動いたが、保存は開いたときの位置に行の編集を当て直す
   let cases : Array[(@core.LineEdit, Bool)] = [
-    (Insert(axis=Rows, at=5, count=1), true),
-    (Insert(axis=Rows, at=0, count=1), false),
+    (Insert(axis=Rows, at=5, count=1, across=Whole), true),
+    (Insert(axis=Rows, at=0, count=1, across=Whole), false),
   ]
   for i, c in cases {
     let book = @xlsx.Book::open(@testbook.build(parts))

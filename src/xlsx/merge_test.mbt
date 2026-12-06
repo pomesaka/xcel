@@ -115,9 +115,9 @@ test "乱数の結合と、行と列の編集を混ぜて保存して読み直�
         _ => {
           let axis : @core.Axis = if rng.boolean() { Rows } else { Cols }
           let edit : @core.LineEdit = if rng.boolean() {
-            Insert(axis~, at=r, count=1)
+            Insert(axis~, at=r, count=1, across=Whole)
           } else {
-            Delete(axis~, at=r, count=1)
+            Delete(axis~, at=r, count=1, across=Whole)
           }
           calc.edit_lines("S", edit).unwrap() |> ignore
         }
@@ -156,7 +156,10 @@ test "<mergeCells> の無いシートで、行の挿入と結合を一緒に保�
   let book = @xlsx.Book::open(@testbook.build(parts))
   let calc = @calc.Calc::new(book.workbook, today=0)
   calc
-  .edit_lines(sheet_of(book).name(), Insert(axis=Rows, at=0, count=1))
+  .edit_lines(
+    sheet_of(book).name(),
+    Insert(axis=Rows, at=0, count=1, across=Whole),
+  )
   .unwrap()
   |> ignore
   sheet_of(book).add_merge(@core.Range::parse("B5:C5").unwrap()).unwrap()

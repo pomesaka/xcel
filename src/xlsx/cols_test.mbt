@@ -73,7 +73,7 @@ test "列の編集を保存すると、セル、列の情報、範囲、絞り�
   // (編集, S の部品に含む文字, 含まない文字)
   let cases : Array[(@core.LineEdit, Array[String], Array[String])] = [
     (
-      Insert(axis=Cols, at=1, count=1),
+      Insert(axis=Cols, at=1, count=1, across=Whole),
       [
         "<cols><col min=\"3\" max=\"3\" width=\"20\" customWidth=\"1\"/><col min=\"5\" max=\"6\" width=\"9\" style=\"1\"/></cols>",
         "<c r=\"A1\"><v>1</v></c><c r=\"C1\"><v>2</v></c><c r=\"D1\"><v>3</v></c>",
@@ -88,7 +88,7 @@ test "列の編集を保存すると、セル、列の情報、範囲、絞り�
       ["spans="],
     ),
     (
-      Delete(axis=Cols, at=1, count=1),
+      Delete(axis=Cols, at=1, count=1, across=Whole),
       [
         "<cols><col min=\"3\" max=\"4\" width=\"9\" style=\"1\"/></cols>", "<c r=\"A1\"><v>1</v></c><c r=\"B1\"><v>3</v></c>",
         "<c r=\"B2\"><f>SUM(A1:B1)</f>", "<c r=\"C2\"><v>9</v></c>", "<autoFilter ref=\"A1:E5\"><filterColumn colId=\"2\">",
@@ -114,7 +114,7 @@ test "列の編集を保存すると、セル、列の情報、範囲、絞り�
     assert_eq(column_view(reopened.workbook), column_view(book.workbook))
   }
   let (out, _, _) = row_edited(
-    [("S", Insert(axis=Cols, at=1, count=1))],
+    [("S", Insert(axis=Cols, at=1, count=1, across=Whole))],
     parts=cols_parts(),
   )
   assert_true(
@@ -132,7 +132,7 @@ test "列の編集を保存すると、セル、列の情報、範囲、絞り�
 test "どのセルの列も変えない列の編集は、sheetData を元のバイト列のまま保つ" {
   let orig = cols_parts()
   let (out, _, _) = row_edited(
-    [("S", Insert(axis=Cols, at=20, count=2))],
+    [("S", Insert(axis=Cols, at=20, count=2, across=Whole))],
     parts=orig,
   )
   let before = part_of(orig, "xl/worksheets/sheet1.xml")
@@ -149,22 +149,22 @@ test "列の改ページ、絞り込みを持つユーザー設定のビュー�
   let cases : Array[(String, @core.LineEdit, Bool)] = [
     (
       "<colBreaks count=\"1\"><brk id=\"3\" max=\"1048575\" man=\"1\"/></colBreaks>",
-      Insert(axis=Cols, at=1, count=1),
+      Insert(axis=Cols, at=1, count=1, across=Whole),
       false,
     ),
     // 行の編集なら、列の改ページはずらさなくてよい
     (
       "<colBreaks count=\"1\"><brk id=\"3\" max=\"1048575\" man=\"1\"/></colBreaks>",
-      Insert(axis=Rows, at=1, count=1),
+      Insert(axis=Rows, at=1, count=1, across=Whole),
       true,
     ),
     (
       "<customSheetViews><customSheetView guid=\"{0}\"><autoFilter ref=\"A1:F5\"><filterColumn colId=\"1\"/></autoFilter></customSheetView></customSheetViews>",
-      Insert(axis=Cols, at=1, count=1),
+      Insert(axis=Cols, at=1, count=1, across=Whole),
       false,
     ),
-    ("", Delete(axis=Cols, at=0, count=2), false),
-    ("", Delete(axis=Cols, at=0, count=1), true),
+    ("", Delete(axis=Cols, at=0, count=2, across=Whole), false),
+    ("", Delete(axis=Cols, at=0, count=1, across=Whole), true),
   ]
   for c in cases {
     let book = @xlsx.Book::open(@testbook.build(cols_parts(s_after=c.0)))
@@ -192,9 +192,9 @@ test "乱数の行と列の編集を混ぜて保存して読み直すと、今�
       let count = 1 + rng.int(limit=2)
       let axis : @core.Axis = if rng.boolean() { Rows } else { Cols }
       let edit : @core.LineEdit = if rng.boolean() {
-        Insert(axis~, at~, count~)
+        Insert(axis~, at~, count~, across=Whole)
       } else {
-        Delete(axis~, at~, count~)
+        Delete(axis~, at~, count~, across=Whole)
       }
       // 配列数式は無いので、断るのは無い
       calc.edit_lines(sheet, edit).unwrap() |> ignore
@@ -219,8 +219,8 @@ test "範囲が変わらないまま列が動いても、絞り込みの列の�
   // B の前に 1 列足し、E を消すと、範囲は A1:F5 に戻る。元の B（colId 1）は C（2）へ、元の D（colId 3）は E で消える
   let (out, _, _) = row_edited(
     [
-      ("S", Insert(axis=Cols, at=1, count=1)),
-      ("S", Delete(axis=Cols, at=4, count=1)),
+      ("S", Insert(axis=Cols, at=1, count=1, across=Whole)),
+      ("S", Delete(axis=Cols, at=4, count=1, across=Whole)),
     ],
     parts=cols_parts(),
   )
@@ -235,7 +235,7 @@ test "範囲が変わらないまま列が動いても、絞り込みの列の�
 ///|
 test "共有の式の組が全部同じだけ列で動き、ずらした式と合えば、組のまま ref と基準の式を書き直す" {
   let (out, reopened, book) = row_edited(
-    [("S", Insert(axis=Cols, at=0, count=1))],
+    [("S", Insert(axis=Cols, at=0, count=1, across=Whole))],
     parts=cols_parts(),
   )
   let s = out.get("xl/worksheets/sheet1.xml").unwrap()
@@ -257,10 +257,10 @@ test "同じブックで続けて確かめても、行の編集と列の編集�
     ),
   )
   let edits : Array[@core.LineEdit] = [
-    Insert(axis=Rows, at=1, count=1),
-    Insert(axis=Cols, at=1, count=1),
-    Insert(axis=Rows, at=1, count=1),
-    Insert(axis=Cols, at=1, count=1),
+    Insert(axis=Rows, at=1, count=1, across=Whole),
+    Insert(axis=Cols, at=1, count=1, across=Whole),
+    Insert(axis=Rows, at=1, count=1, across=Whole),
+    Insert(axis=Cols, at=1, count=1, across=Whole),
   ]
   let ok = edits.map(e => {
     try {
@@ -280,21 +280,21 @@ test "共有の式の組のセルを値で上書きしてから行か列を動�
     (
       "組の途中のセルを上書きして列を挿入",
       "E1",
-      Insert(axis=Cols, at=0, count=1),
+      Insert(axis=Cols, at=0, count=1, across=Whole),
       "<c r=\"F1\" t=\"inlineStr\"><is><t xml:space=\"preserve\">x</t>",
       ["<c r=\"E1\"><f>B1*2</f>", "<c r=\"G1\"><f>D1*2</f>"],
     ),
     (
       "組の基準のセルを上書きして列を挿入",
       "D1",
-      Insert(axis=Cols, at=0, count=1),
+      Insert(axis=Cols, at=0, count=1, across=Whole),
       "<c r=\"E1\" t=\"inlineStr\"><is><t xml:space=\"preserve\">x</t>",
       ["<c r=\"F1\"><f>C1*2</f>", "<c r=\"G1\"><f>D1*2</f>"],
     ),
     (
       "組の途中のセルを上書きして行を挿入",
       "E1",
-      Insert(axis=Rows, at=0, count=1),
+      Insert(axis=Rows, at=0, count=1, across=Whole),
       "<c r=\"E2\" t=\"inlineStr\"><is><t xml:space=\"preserve\">x</t>",
       ["<c r=\"D2\"><f>A2*2</f>", "<c r=\"F2\"><f>C2*2</f>"],
     ),

@@ -1265,7 +1265,7 @@ pub fn Book::line_delete_loses(
   sheet : String,
   edit : @core.LineEdit,
 ) -> String? {
-  guard edit is Delete(axis~, at~, count~) else { return None }
+  guard edit is Delete(axis~, at~, count~, ..) else { return None }
   let wb = self.workbook
   guard wb.sheet_index(sheet) is Some(i) else { return None }
   let history = sheet_history(self)

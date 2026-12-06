@@ -724,10 +724,10 @@ priv enum Shifting {
 fn Shifting::inverse(self : Shifting) -> Shifting? {
   match self {
     // 挿入の逆（挿入した行を消す）は、控えなしの削除。挿入した行の中身は、元に戻せば消えるもの
-    Lines(sheet, Insert(axis~, at~, count~), ..) =>
-      Some(Lines(sheet, Delete(axis~, at~, count~), restoring=false))
-    Lines(sheet, Delete(axis~, at~, count~), ..) =>
-      Some(Lines(sheet, Insert(axis~, at~, count~), restoring=true))
+    Lines(sheet, Insert(axis~, at~, count~, across~), ..) =>
+      Some(Lines(sheet, Delete(axis~, at~, count~, across~), restoring=false))
+    Lines(sheet, Delete(axis~, at~, count~, across~), ..) =>
+      Some(Lines(sheet, Insert(axis~, at~, count~, across~), restoring=true))
     Sort(order) => Some(Sort(order.inverse()))
     // 元に戻した移動の逆（やり直し）は、控えなしの移動
     Move(mv, restoring~) => Some(Move(mv.reverse(), restoring=!restoring))

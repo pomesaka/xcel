@@ -256,9 +256,9 @@ fn send_line_edit(
   count : Int32,
 ) -> Unit {
   let edit : @core.LineEdit = if insert {
-    Insert(axis~, at~, count~)
+    Insert(axis~, at~, count~, across=Whole)
   } else {
-    Delete(axis~, at~, count~)
+    Delete(axis~, at~, count~, across=Whole)
   }
   post_line(app, @view.line_edit_path(edit), {
     "sheet": Json::string(sv.name),
