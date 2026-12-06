@@ -79,18 +79,36 @@ fn val_shape(v : Val) -> (Int32, Int32) {
 }
 
 ///|
-/// 探す並びの引数。値の並び（参照はシートの大きさで切る）、向き（縦なら true）、切る前の長さ。2 次元なら #VALUE!。
+/// 探す並びの引数。表（参照はシートの大きさで切る）、向き（縦なら true）、切る前の長さ。2 次元なら #VALUE!。
 fn lookup_arg(
   args : Array[Expr],
   i : Int32,
   ctx : Ctx,
-) -> (Array[@core.Value], Bool, Int32) raise Fail {
+) -> (Table, Bool, Int32) raise Fail {
   let v = eval(args[i], ctx)
-  guard table_of(v, ctx).vector() is Some((items, vertical)) else {
-    raise Fail(Value)
-  }
+  let table = table_of(v, ctx)
+  guard table.orientation() is Some(vertical) else { raise Fail(Value) }
   let (h, w) = val_shape(v)
-  (items, vertical, if vertical { h } else { w })
+  (table, vertical, if vertical { h } else { w })
+}
+
+///|
+/// 探す並びで lookup の位置を探す。先頭からの完全一致は索引で引けるので Table::indexed_exact を通す
+/// （match_mode 0 はワイルドカードを効かせない）。ほかは並びにして xmatch_index でなめる。
+fn xmatch_table(
+  lookup : @core.Value,
+  table : Table,
+  vertical : Bool,
+  match_mode : Int32,
+  search_mode : Int32,
+) -> Int32? {
+  if match_mode == 0 &&
+    search_mode == 1 &&
+    table.indexed_exact(vertical, lookup, wildcards=false) is Some(found) {
+    return found
+  }
+  let items = if vertical { table.column(0) } else { table.row(0) }
+  xmatch_index(lookup, items, match_mode, search_mode)
 }
 
 ///|
@@ -101,7 +119,7 @@ fn lookup_arg(
 fn fn_xlookup(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
   check_argc(args, 3, 6)
   let lookup = value_arg(args, 0, ctx)
-  let (items, vertical, len) = lookup_arg(args, 1, ctx)
+  let (table, vertical, len) = lookup_arg(args, 1, ctx)
   let ret = match eval(args[2], ctx) {
     Scalar(Error(e)) => raise Fail(e)
     v => v
@@ -111,7 +129,7 @@ fn fn_xlookup(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
     raise Fail(Value)
   }
   let (mm, sm) = xmatch_modes(args, 4, ctx)
-  match xmatch_index(lookup, items, mm, sm) {
+  match xmatch_table(lookup, table, vertical, mm, sm) {
     Some(i) =>
       if vertical {
         sub_val(ret, i, i, 0, w - 1)
@@ -129,9 +147,9 @@ fn fn_xlookup(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
 fn fn_xmatch(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
   check_argc(args, 2, 4)
   let lookup = value_arg(args, 0, ctx)
-  let (items, _, _) = lookup_arg(args, 1, ctx)
+  let (table, vertical, _) = lookup_arg(args, 1, ctx)
   let (mm, sm) = xmatch_modes(args, 2, ctx)
-  match xmatch_index(lookup, items, mm, sm) {
+  match xmatch_table(lookup, table, vertical, mm, sm) {
     Some(i) => num((i + 1).to_double())
     None => raise Fail(NA)
   }

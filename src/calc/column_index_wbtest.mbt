@@ -26,7 +26,7 @@ fn ci_cell(rng : Ref[UInt64], row : Int32) -> @core.Cell {
 }
 
 ///|
-/// 検索の式。A1:B6 の 1 列目か、A8:F8 の 1 行目を完全一致で探す。探す値は値のセル E1:E6 か、ほかの検索の結果。
+/// 検索の式（VLOOKUP、HLOOKUP、INDEX と MATCH、XLOOKUP、XMATCH）。A1:B6 の 1 列目か、A8:F8 の 1 行目を完全一致で探す。探す値は値のセル E1:E6 か、ほかの検索の結果。
 fn ci_lookup(rng : Ref[UInt64]) -> @core.Cell {
   let key = [
       "E\{gc_next(rng, 6) + 1}",
@@ -34,10 +34,12 @@ fn ci_lookup(rng : Ref[UInt64]) -> @core.Cell {
       "TRUE",
       "G\{gc_next(rng, 4) + 1}",
     ][gc_next(rng, 4)]
-  let f = if gc_next(rng, 2) == 0 {
-    "IFERROR(VLOOKUP(\{key},$A$1:$B$6,2,FALSE),-1)"
-  } else {
-    "IFERROR(HLOOKUP(\{key},$A$8:$F$9,2,FALSE),-1)"
+  let f = match gc_next(rng, 5) {
+    0 => "IFERROR(VLOOKUP(\{key},$A$1:$B$6,2,FALSE),-1)"
+    1 => "IFERROR(HLOOKUP(\{key},$A$8:$F$9,2,FALSE),-1)"
+    2 => "IFERROR(INDEX($B$1:$B$6,MATCH(\{key},$A$1:$A$6,0)),-1)"
+    3 => "XLOOKUP(\{key},$A$8:$F$8,$A$9:$F$9,-1)"
+    _ => "IFERROR(XMATCH(\{key},$A$1:$A$6),-1)"
   }
   @core.Cell::new(Empty, formula=@core.Formula::normal(f))
 }

@@ -1,5 +1,5 @@
 ///|
-test "完全一致の索引は、並びをなめる lookup_index の mode 0 と同じ位置を返す" {
+test "完全一致の索引は、並びをなめる lookup_index の mode 0（ワイルドカードの無い値）と xmatch_index の完全一致と同じ位置を返す" {
   let pool : Array[@core.Value] = [
     Number(1.0),
     Number(-0.0),
@@ -12,6 +12,8 @@ test "完全一致の索引は、並びをなめる lookup_index の mode 0 と�
     Text("b"),
     Text(""),
     Text("1"),
+    Text("a*"),
+    Text("?"),
     Bool(true),
     Bool(false),
     Empty,
@@ -28,8 +30,16 @@ test "完全一致の索引は、並びをなめる lookup_index の mode 0 と�
     let ix = ColumnIndex::of(items)
     assert_eq(
       ix.find(lookup),
-      lookup_index(lookup, items, 0),
-      msg="case=\{case}",
+      xmatch_index(lookup, items, 0, 1),
+      msg="xmatch case=\{case}",
     )
+    // MATCH と VLOOKUP はワイルドカードを効かせるので、その文字を含む値は索引で引かない（Table::indexed_exact）
+    if !(lookup is Text(p) && p.contains_any(chars="*?~")) {
+      assert_eq(
+        ix.find(lookup),
+        lookup_index(lookup, items, 0),
+        msg="match case=\{case}",
+      )
+    }
   }
 }

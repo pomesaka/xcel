@@ -1495,12 +1495,11 @@ fn lookup_index(
 fn fn_match(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
   check_argc(args, 2, 3)
   let lookup = value_arg(args, 0, ctx)
-  guard table_arg(args, 1, ctx).vector() is Some((items, _)) else {
-    raise Fail(NA)
-  }
+  let table = table_arg(args, 1, ctx)
+  guard table.orientation() is Some(vertical) else { raise Fail(NA) }
   let t = to_int(opt_num(args, 2, 1.0, ctx))
   let mode = if t > 0 { 1 } else if t < 0 { -1 } else { 0 }
-  match lookup_index(lookup, items, mode) {
+  match table.find_key(vertical, lookup, mode) {
     Some(i) => num((i + 1).to_double())
     None => raise Fail(NA)
   }

@@ -72,10 +72,20 @@ fn Table::row(self : Table, i : Int32) -> Array[@core.Value] {
 ///|
 /// 1 行か 1 列なら、値の並びと向き（縦なら true。1 つのセルは縦）。2 次元なら None（vector_of と同じ決まり）。
 fn Table::vector(self : Table) -> (Array[@core.Value], Bool)? {
+  self
+  .orientation()
+  .map(vertical => {
+    (if vertical { self.column(0) } else { self.row(0) }, vertical)
+  })
+}
+
+///|
+/// 1 列なら true（1 つのセルも）、1 行なら false、2 次元なら None。並びにせずに vector の向きを決める。
+fn Table::orientation(self : Table) -> Bool? {
   if self.width() == 1 {
-    Some((self.column(0), true))
+    Some(true)
   } else if self.height() == 1 {
-    Some((self.row(0), false))
+    Some(false)
   } else {
     None
   }
@@ -127,27 +137,53 @@ fn ColumnIndex::find(self : ColumnIndex, lookup : @core.Value) -> Int32? {
 }
 
 ///|
-/// 1 行目か 1 列目（vertical なら列）で lookup を探す。mode は lookup_index と同じ。完全一致で、表がシートの範囲で、
-/// 計算する側が索引を控えるなら、索引で引く。
+/// 1 行目か 1 列目（vertical なら列）で、lookup と完全一致する最初の位置を索引で引く。検索の関数が完全一致で探す
+/// ときは、どれもここを通す。表がシートの範囲で、計算する側が索引を控える（Env::column_index）なら Some(位置か None)、
+/// 引けないなら None を返し、呼ぶ側が並びをなめる。wildcards が真なら文字列のワイルドカード（* ? ~）を効かせる
+/// 探し方（MATCH、VLOOKUP）で、その文字を含む文字列は索引で引けない。
+fn Table::indexed_exact(
+  self : Table,
+  vertical : Bool,
+  lookup : @core.Value,
+  wildcards~ : Bool,
+) -> Int32?? {
+  guard self is SheetCells(ctx, s, r, _) &&
+    ctx.env.column_index is Some(memo) &&
+    !(wildcards && lookup is Text(p) && p.contains_any(chars="*?~")) else {
+    return None
+  }
+  let end : @core.CellRef = if vertical {
+    { row: r.end.row, col: r.start.col, }
+  } else {
+    { row: r.start.row, col: r.end.col, }
+  }
+  let keys = () => if vertical { self.column(0) } else { self.row(0) }
+  Some(
+    memo(s, { start: r.start, end, }, () => ColumnIndex::of(keys())).find(
+      lookup,
+    ),
+  )
+}
+
+///|
+/// 1 行目か 1 列目（vertical なら列）で lookup を探す。mode は lookup_index と同じ。
 fn Table::find_key(
   self : Table,
   vertical : Bool,
   lookup : @core.Value,
   mode : Int32,
 ) -> Int32? {
-  let keys = () => if vertical { self.column(0) } else { self.row(0) }
   if mode == 0 &&
-    self is SheetCells(ctx, s, r, _) &&
-    ctx.env.column_index is Some(memo) &&
-    !(lookup is Text(p) && p.contains_any(chars="*?~")) {
-    let end : @core.CellRef = if vertical {
-      { row: r.end.row, col: r.start.col, }
-    } else {
-      { row: r.start.row, col: r.end.col, }
-    }
-    return memo(s, { start: r.start, end, }, () => ColumnIndex::of(keys())).find(
-      lookup,
-    )
+    self.indexed_exact(vertical, lookup, wildcards=true) is Some(found) {
+    return found
   }
-  lookup_index(lookup, keys(), mode)
+  lookup_index(
+    lookup,
+    if vertical {
+      self.column(0)
+    } else {
+      self.row(0)
+    },
+    mode,
+  )
 }
