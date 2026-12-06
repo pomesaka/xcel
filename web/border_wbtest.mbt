@@ -137,7 +137,7 @@ test "border_segments: 辺の位置、外隣のセル、結合の中と非表示
 }
 
 ///|
-test "SheetView::put_chunk: セルの 7 つ目は borders の表の位置で、無いか表の外なら罫線無し" {
+test "SheetView::put_chunk: xf の罫線の位置は borders の表の位置で、無いか表の外なら罫線無し" {
   let sv = SheetView::from_json(
     @json.parse("{\"rows\":1,\"cols\":4,\"chunk\":[64,32]}"),
   )
@@ -146,7 +146,8 @@ test "SheetView::put_chunk: セルの 7 つ目は borders の表の位置で、�
     0,
     @json.parse(
       (
-        #|{"cells":[[0,0,"",null,null,0,1],[0,1,"",null,null,0,0],[0,2,"x",null,null,0],[0,3,"",null,null,0,9]],
+        #|{"xfs":{"1":[null,null,0,1],"2":[null,null,0,0],"3":[null,null,0,null],"4":[null,null,0,9]},
+        #| "cells":[[0,2,"x",3,0]],"runs":[[0,0,0,1],[0,1,1,2],[0,3,3,4]],
         #| "borders":[[[1,0,"#000000"],null,null,null],[null,null,[3,5,"#ff0000"],null]]}
       ),
     ),

@@ -1,10 +1,10 @@
 ///|
-/// 1 つのセルの見た目。サーバーの /api/cells の 1 件（@view.grid_chunk の形）を写したもの。
+/// 1 つのセルの見た目。サーバーの /api/cells の塊を @view.each_chunk_cell で読んだ 1 件（@view.ChunkCell）を写したもの。
 priv struct CellData {
   text : String
   fill : String?
   color : String?
-  /// @view.grid_chunk の flags。
+  /// @view.ChunkCell の flags（xf の見た目とセルの flags を合わせた和）。
   flags : Int32
   /// 罫線。無ければ None。
   borders : Sides?
@@ -498,40 +498,30 @@ fn SheetView::put_chunk(
   j : Json,
 ) -> Unit {
   self.clear_chunk_cells(cr, cc)
-  // 塊の罫線の表。セルの 7 つ目はこの表の位置で、同じ罫線のセルは同じ Sides を指す
+  // 塊の罫線の表。xf の罫線の位置はこの表の位置で、同じ罫線のセルは同じ Sides を指す
   let borders : Array[Sides?] = match field(j, "borders") {
     Some(Array(list)) => list.map(parse_sides)
     _ => []
   }
-  match field(j, "cells") {
-    Some(Array(list)) =>
-      for x in list {
-        guard x is Array(a) && a.length() >= 6 else { continue }
-        let r = num(Some(a[0])).to_int()
-        let c = num(Some(a[1])).to_int()
-        let row = match self.cells.get(r) {
-          Some(m) => m
-          None => {
-            let m = Map([])
-            self.cells.set(r, m)
-            m
-          }
-        }
-        row.set(c, {
-          text: str(Some(a[2])).unwrap_or(""),
-          fill: str(Some(a[3])),
-          color: str(Some(a[4])),
-          flags: num(Some(a[5])).to_int(),
-          borders: match a.get(6) {
-            Some(Number(i, ..)) => borders.get(i.to_int()).bind(x => x)
-            _ => None
-          },
-          width: -1.0,
-          wrapped: None,
-        })
+  @view.each_chunk_cell(j, fn(d) {
+    let row = match self.cells.get(d.row) {
+      Some(m) => m
+      None => {
+        let m = Map([])
+        self.cells.set(d.row, m)
+        m
       }
-    _ => ()
-  }
+    }
+    row.set(d.col, {
+      text: d.text,
+      fill: d.fill,
+      color: d.color,
+      flags: d.flags,
+      borders: d.border.bind(i => borders.get(i).bind(x => x)),
+      width: -1.0,
+      wrapped: None,
+    })
+  })
   self.chunks.set(chunk_key(cr, cc), true)
 }
 

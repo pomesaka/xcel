@@ -23,11 +23,38 @@ fn app_js_fresh(if_none_match : String?, etag : String) -> Bool {
 }
 
 ///|
-/// GET /app.js。毎回ファイルを読み直し（ビルドし直した画面をサーバーの起動し直し無しで使うため）、
+/// 最後に送ったスクリプトのファイルの印（更新の時刻と大きさ）と、その中身の ETag。
+/// 印が前と同じなら、ファイルを読んでハッシュを取り直さずに ETag を使う（304 の応答を約 4.5ms から縮める）。
+/// 鍵は中身のハッシュのままで、印は読み直しを省くためだけに使う。
+priv struct AppJsCache {
+  mut stamp : (@fs.Timestamp, Int64)?
+  mut etag : String
+}
+
+///|
+fn AppJsCache::new() -> AppJsCache {
+  { stamp: None, etag: "", }
+}
+
+///|
+/// ファイルを読まずに 304 を返してよいか。控えの印（cached）が今の印（now）と同じで、画面の控えが控えの ETag と合うときだけ真。
+/// 印が違うか控えが無ければ、中身を読んでハッシュを取り直す。
+fn[S : Eq] app_js_skip_read(
+  cached : S?,
+  now : S,
+  etag : String,
+  if_none_match : String?,
+) -> Bool {
+  cached == Some(now) && app_js_fresh(if_none_match, etag)
+}
+
+///|
+/// GET /app.js。ファイルの印が変わっていれば読み直し（ビルドし直した画面をサーバーの起動し直し無しで使うため）、
 /// 中身が画面の控えと同じなら 304 を返す。cache-control は no-cache で、画面は使う前に毎回確かめる
 /// （古いスクリプトを使い続けない）。
 async fn send_app_js(
   conn : @http.ServerConnection,
+  cache : AppJsCache,
   js_path : String,
   if_none_match : String?,
 ) -> Unit {
@@ -37,27 +64,28 @@ async fn send_app_js(
     )
     return
   }
-  let body = @fs.read_binary(js_path)
-  let etag = app_js_etag(body)
-  let fresh = app_js_fresh(if_none_match, etag)
+  // 印を読んでから中身を読む。読む間に書き換わっても、次の印が控えと違うので読み直す
+  let stamp = (@fs.mtime(js_path), @fs.file_size(js_path))
+  let body = if app_js_skip_read(cache.stamp, stamp, cache.etag, if_none_match) {
+    None
+  } else {
+    let b = @fs.read_binary(js_path)
+    cache.stamp = Some(stamp)
+    cache.etag = app_js_etag(b)
+    Some(b)
+  }
+  let fresh = app_js_fresh(if_none_match, cache.etag)
+  let (code, reason) = if fresh { (304, "Not Modified") } else { (200, "OK") }
   conn.send_response(
-    if fresh {
-      304
-    } else {
-      200
-    },
-    if fresh {
-      "Not Modified"
-    } else {
-      "OK"
-    },
+    code,
+    reason,
     extra_headers=header_map([
       ("content-type", "text/javascript; charset=utf-8"),
       ("cache-control", "no-cache"),
-      ("etag", etag),
+      ("etag", cache.etag),
     ]),
   )
-  if !fresh {
-    conn.write(body)
+  if !fresh && body is Some(b) {
+    conn.write(b)
   }
 }
