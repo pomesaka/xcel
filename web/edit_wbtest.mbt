@@ -764,7 +764,7 @@ fn move_reply(undo : String) -> Json {
 
 ///|
 test "移動の 1 歩: 返事の undo から作り、戻すときは client を付けてそのまま送る" {
-  let undo = "{\"sheet\":\"S\",\"from\":\"D1:D2\",\"to\":\"A1\",\"expect\":[{\"at\":\"A1\",\"value\":7}]}"
+  let undo = "{\"sheet\":\"S\",\"from\":\"D1:D2\",\"to\":\"A1\",\"expect\":[{\"at\":\"A1\",\"value\":7}],\"moved\":4}"
   guard step_of_reply(MoveApi, move_reply(undo)) is Some(Move(b) as step) else {
     fail("移動の 1 歩にならなかった")
   }
@@ -776,6 +776,7 @@ test "移動の 1 歩: 返事の undo から作り、戻すときは client を�
   }
   assert_eq(back, { ..b, client: "c1", })
   assert_eq(sent.stringify().contains("\"expect\""), true)
+  assert_eq(back.moved, Some(4))
   // やり直しの返事（MoveBackApi で送った返事）からも 1 歩になる
   assert_eq(step_of_reply(MoveBackApi, move_reply(undo)) is Some(Move(_)), true)
 }
@@ -821,6 +822,7 @@ fn move_step(restore_sheet : String) -> Step {
       ),
     ],
     expect: None,
+    moved: None,
     client: "",
     base: None,
   })

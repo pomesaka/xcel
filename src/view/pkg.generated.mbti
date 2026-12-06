@@ -467,6 +467,7 @@ pub(all) struct MoveBody {
   mv : @core.RangeMove
   restore : Array[(String, CellWrite)]
   expect : Array[(@core.CellRef, Entry)]?
+  moved : Int32?
   client : String
   base : Int32?
 }

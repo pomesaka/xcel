@@ -481,6 +481,7 @@ fn move_of_cut(
     },
     restore: [],
     expect: None,
+    moved: None,
     client,
     base: Some(version),
   }
