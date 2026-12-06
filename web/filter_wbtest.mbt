@@ -1,0 +1,192 @@
+///|
+fn rng(a1 : String) -> @core.Range {
+  @core.Range::parse(a1).unwrap()
+}
+
+///|
+test "sheet_filter_of_json: 直せるフィルターと、解釈しない条件の列を持つフィルター" {
+  let editable : Json = {
+    "range": "B2:D9",
+    "columns": [{ "col": "C", "values": ["x"], "blank": false }],
+  }
+  assert_eq(
+    sheet_filter_of_json(editable),
+    Some(
+      Editable({
+        range: rng("B2:D9"),
+        columns: [{ col: 1, criterion: Values(values=["x"], blank=false), }],
+      }),
+    ),
+  )
+  let locked : Json = {
+    "range": "B2:D9",
+    "columns": [
+      { "col": "B", "values": ["x"], "blank": false },
+      { "col": "D", "kept": true },
+    ],
+  }
+  assert_eq(
+    sheet_filter_of_json(locked),
+    Some(Locked(range=rng("B2:D9"), kept=[2], conditioned=[0, 2])),
+  )
+  assert_eq(sheet_filter_of_json(Json::null()), None)
+  assert_eq(sheet_filter_of_json({ "range": "x", "columns": [] }), None)
+}
+
+///|
+test "SheetFilter::button: 条件のある列、無い列、押せない列" {
+  let f = Editable({
+    range: rng("A1:C5"),
+    columns: [{ col: 1, criterion: Values(values=["x"], blank=false), }],
+  })
+  assert_eq([f.button(0), f.button(1)], [Plain, Filtered])
+  let l = Locked(range=rng("A1:C5"), kept=[2], conditioned=[2])
+  assert_eq([l.button(0), l.button(2)], [Disabled, Disabled])
+}
+
+///|
+test "filter_choices: 同じ文字は大文字小文字を問わず 1 つにし、辞書順に並べ、今の条件で印を付ける" {
+  let texts = ["b", "Apple", "", "apple", "10", "9", "b"]
+  // (名前, 今の条件, 印の付いた文字, 空白の印)
+  let cases : Array[(String, @core.FilterCriterion?, Array[String], Bool?)] = [
+    ("条件が無い", None, ["10", "9", "Apple", "b"], Some(true)),
+    (
+      "値の一覧",
+      Some(Values(values=["APPLE", "9"], blank=false)),
+      ["9", "Apple"],
+      Some(false),
+    ),
+    (
+      "比べる条件は全部に印",
+      Some(Custom(all=true, conds=[{ op: GreaterThan, value: "1", }])),
+      ["10", "9", "Apple", "b"],
+      Some(true),
+    ),
+  ]
+  for c in cases {
+    let (choices, blank) = filter_choices(texts, c.1)
+    assert_eq(choices.map(x => x.text), ["10", "9", "Apple", "b"], msg=c.0)
+    assert_eq(choices.filter(x => x.checked).map(x => x.text), c.2, msg=c.0)
+    assert_eq(blank.map(b => b.checked), c.3, msg=c.0)
+  }
+  assert_eq(filter_choices(["a"], None).1, None)
+}
+
+///|
+test "criterion_of_choices: 全部なら外し、空なら断る" {
+  let ch = (t : String, on : Bool) => { text: t, checked: on, }
+  assert_eq(
+    criterion_of_choices([ch("a", true), ch("b", true)], Some(ch("", true))),
+    Ok(None),
+  )
+  assert_eq(criterion_of_choices([ch("a", true)], None), Ok(None))
+  assert_eq(
+    criterion_of_choices([ch("a", true), ch("b", false)], Some(ch("", true))),
+    Ok(Some(Values(values=["a"], blank=true))),
+  )
+  assert_eq(
+    criterion_of_choices([ch("a", true)], Some(ch("", false))),
+    Ok(Some(Values(values=["a"], blank=false))),
+  )
+  assert_true(
+    criterion_of_choices([ch("a", false)], Some(ch("", false))) is Err(_),
+  )
+}
+
+///|
+test "criterion_of_conds: 空の値を除き、1 つも無ければ断る" {
+  let c1 : @core.FilterCond = { op: GreaterThanOrEqual, value: "10", }
+  let empty : @core.FilterCond = { op: LessThan, value: "", }
+  assert_eq(
+    criterion_of_conds([c1, empty], true),
+    Ok(Some(Custom(all=true, conds=[c1]))),
+  )
+  assert_true(criterion_of_conds([empty], false) is Err(_))
+}
+
+///|
+test "with_column: 1 列だけ替え、外し、列の順を保つ" {
+  let v = (s : String) => @core.FilterCriterion::Values(values=[s], blank=false)
+  let f : @core.AutoFilter = {
+    range: rng("A1:D9"),
+    columns: [{ col: 0, criterion: v("a"), }, { col: 2, criterion: v("c"), }],
+  }
+  assert_eq(with_column(f, 1, Some(v("b"))).columns.map(c => c.col), [0, 1, 2])
+  assert_eq(with_column(f, 2, Some(v("z"))).columns[1].criterion, v("z"))
+  assert_eq(with_column(f, 0, None).columns.map(c => c.col), [2])
+}
+
+///|
+test "filter_button_rect: 見出しのセルの右下に寄せ、小さいセルでは縮める" {
+  assert_eq(
+    filter_button_rect(100.0, 20.0, 64.0, 20.0),
+    (147.0, 23.0, 16.0, 16.0),
+  )
+  assert_eq(filter_button_rect(0.0, 0.0, 10.0, 20.0), (1.0, 11.0, 8.0, 8.0))
+}
+
+///|
+test "filter_undo_of_reply: 返事の before に sheet を足す" {
+  let reply : Json = { "sheet": "S", "before": { "filter": null, "rows": [] } }
+  assert_eq(
+    filter_undo_of_reply(reply),
+    Some({ "filter": null, "rows": [], "sheet": "S" }),
+  )
+  assert_eq(filter_undo_of_reply({ "sheet": "S" }), None)
+}
+
+///|
+test "criterion_of_form: 値の印と比べる条件を読む" {
+  let choices = [{ text: "a", checked: true, }, { text: "b", checked: true, }]
+  let blank = Some({ text: "", checked: true, })
+  // (名前, form, 期待)
+  let cases : Array[(String, Json, Result[@core.FilterCriterion?, String])] = [
+    (
+      "値を 1 つ外す",
+      { "kind": "values", "checked": [true, false], "blank": true },
+      Ok(Some(Values(values=["a"], blank=true))),
+    ),
+    (
+      "全部",
+      { "kind": "values", "checked": [true, true], "blank": true },
+      Ok(None),
+    ),
+    (
+      "比べる。空の 2 つ目は入れない",
+      {
+        "kind": "custom",
+        "all": false,
+        "conds": [["greaterThan", " 10 "], ["lessThan", ""]],
+      },
+      Ok(Some(Custom(all=false, conds=[{ op: GreaterThan, value: "10", }]))),
+    ),
+    (
+      "一覧の数が合わない",
+      { "kind": "values", "checked": [true], "blank": true },
+      Err("値の一覧が読めない"),
+    ),
+  ]
+  for c in cases {
+    assert_eq(criterion_of_form(c.1, choices, blank), c.2, msg=c.0)
+  }
+}
+
+///|
+test "filter_menu_json: 比べる条件の列はその値で埋め、値の列は空の欄にする" {
+  let j = filter_menu_json(
+    "B",
+    Some(Custom(all=false, conds=[{ op: LessThan, value: "5", }])),
+    [{ text: "x", checked: true, }],
+    None,
+  )
+  assert_eq(field(j, "kind"), Some("custom"))
+  assert_eq(
+    field(j, "conds"),
+    Some([["lessThan", "5"], ["greaterThanOrEqual", ""]]),
+  )
+  assert_eq(field(j, "blank"), Some(Json::null()))
+  assert_eq(
+    field(filter_menu_json("B", None, [], None), "kind"),
+    Some("values"),
+  )
+}
