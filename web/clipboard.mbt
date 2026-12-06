@@ -424,7 +424,7 @@ fn paste_refusal(
 
 ///|
 /// 切り取った範囲 c を、sheet の選んだ範囲 sel の左上へ動かす本文と、動かした先の範囲。
-/// 敷き詰めず、元の大きさで動かす（Excel と同じ）。base は貼るときの版（切り取りの後の番地のずれは drop_clip が防ぐ）。
+/// 敷き詰めず、元の大きさで動かす（Excel と同じ）。base は貼るときの版（切り取りの後の番地のずれは clip_after_event が防ぐ）。
 fn move_of_cut(
   c : Clip,
   sheet : String,
@@ -454,4 +454,15 @@ fn move_of_cut(
     base: Some(version),
   }
   (body, dest)
+}
+
+///|
+/// SSE の event を受けた後の、コピーか切り取りの範囲。番地のずれる編集（行と列の挿入と削除の rows、範囲の移動の move、
+/// シートの足し、名前の変更、削除の sheets）では捨てる（Excel も点線を消す）。控えた範囲は編集の前の番地なので、
+/// そのまま貼ると、ずれた別のセルを写すか動かすため。値、書式、大きさ、結合、規則、コメントの変更では番地が変わらないので残す。
+fn clip_after_event(clip : Clip?, event : String) -> Clip? {
+  match event {
+    "rows" | "move" | "sheets" => None
+    _ => clip
+  }
 }
