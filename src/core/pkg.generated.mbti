@@ -711,6 +711,7 @@ pub fn Sheet::apply_line_edit(Self, String, LineEdit, (String, String, Int32, In
 pub fn Sheet::auto_filter(Self) -> AutoFilter?
 pub fn Sheet::cell_count(Self) -> Int32
 pub fn Sheet::cells(Self) -> Iter[(CellRef, Cell)]
+pub fn Sheet::cells_within(Self, Range) -> Array[(CellRef, Cell)]
 pub fn Sheet::cf_rules(Self) -> Array[CfEntry]
 pub fn Sheet::column_hidden(Self, Int32) -> Bool
 pub fn Sheet::column_info(Self, Int32) -> ColumnInfo?

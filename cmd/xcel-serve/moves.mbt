@@ -120,8 +120,10 @@ fn apply_move(
   let overwritten : Array[Overwritten] = []
   // 上書きされる配列数式の範囲。restore（POST /api/set の形）は配列数式を書けないので、restore に入れない
   // （元に戻すときは、控え（Moved）で戻す）
-  let arrays = dst
-    .cells()
+  // 上書きされるセルは先の範囲にだけあるので、先の範囲のセルだけを見る
+  let in_dest = dst.cells_within(dest)
+  let arrays = in_dest
+    .iter()
     .filter_map(p => {
       match p.1.formula {
         Some({ kind: Array(r), .. }) if mv.overwritten(dst.name(), p.0) =>
@@ -130,7 +132,7 @@ fn apply_move(
       }
     })
     .collect()
-  for p in dst.cells() {
+  for p in in_dest {
     if mv.overwritten(dst.name(), p.0) {
       overwritten.push({
         at: p.0,
@@ -168,7 +170,7 @@ fn apply_move(
   let touched : Array[(@core.Sheet, @core.CellRef, @view.Entry)] = []
   // 人の移動は、中身の変わるセル（元の範囲のセルと、先で置かれるか上書きされるセル）を記録する
   if req.client != "" {
-    for p in src.cells() {
+    for p in src.cells_within(mv.from) {
       if mv.moved(src.name(), p.0) is Some(to) {
         touched.push((src, p.0, human_entry(state, src, p.0)))
         touched.push((dst, to, human_entry(state, dst, to)))
@@ -226,7 +228,7 @@ fn apply_move(
   let (written, skipped) = apply_restore(state, edits, req.restore, req.client)
   // 元に戻す移動が上書きするセルの、この本文を当て終えた後の中身。元に戻すときの期待にする
   let expect = []
-  for p in src.cells() {
+  for p in src.cells_within(undo.mv.dest()) {
     if undo.mv.overwritten(src.name(), p.0) {
       let e = human_entry(state, src, p.0)
       if e != Value(Empty) {
