@@ -14,6 +14,7 @@
 /// - new-all: Book::open と Calc::new を n 回して、開いた本と Calc を全部持つ
 /// - save: 開いた後にセルを 1 つ書き換えて保存する（save_once）
 /// - calc: 開いた後の再計算と書き込みの時間を測る（calc_times）
+/// - edit: 開いた後の行の挿入と削除、範囲の移動と元に戻すの時間を測る（edit_times）
 ///
 /// 止めた後、標準出力に `ready` を出して 60 秒待つ。`scripts/open-footprint.sh`がその間に vmmap で footprint を読む。
 ///
@@ -110,6 +111,10 @@ async fn main {
   }
   if stop == "calc" {
     calc_times(bytes, n)
+    return
+  }
+  if stop == "edit" {
+    edit_times(bytes, n)
     return
   }
   let t_open : Array[Double] = []
@@ -291,6 +296,76 @@ async fn calc_times(bytes : Bytes, n : Int32) -> Unit {
   }
   hold(
     "{\"recalc_all_ms\": \{median(t_all)}, \"far_write_ms\": \{far}, \"heavy_write_ms\": \{heavy}, \"heavy_changed\": \{heavy_changed}}",
+  )
+}
+
+///|
+/// 開いた後の、行と範囲の編集の時間（ミリ秒の中央値）。セルの数がいちばん多いシートで、300 行目に 1 行を挿して消すことと、
+/// B10:C12 を B2000 へ移して元に戻すことを、それぞれ n 回くり返す。値は出さない。
+async fn edit_times(bytes : Bytes, n : Int32) -> Unit {
+  let book = @xlsx.Book::open(bytes) catch {
+    e => {
+      println("読めない: \{e}")
+      @env.exit(1)
+    }
+  }
+  let calc = @calc.Calc::new(book.workbook, today=46357)
+  calc.recalc_missing() |> ignore
+  let sheets = book.workbook.sheets()
+  let mut big = sheets[0]
+  for s in sheets {
+    if s.cell_count() > big.cell_count() {
+      big = s
+    }
+  }
+  let name = big.name()
+  let t_insert : Array[Double] = []
+  let t_delete : Array[Double] = []
+  let t_move : Array[Double] = []
+  let t_undo : Array[Double] = []
+  let fails = []
+  for _ in 0..<n {
+    let t0 = @bench.monotonic_clock_start()
+    let ins = calc.edit_lines(
+      name,
+      Insert(axis=Rows, at=299, count=1, across=Whole),
+    )
+    t_insert.push(@bench.monotonic_clock_end(t0) / 1000.0)
+    let t1 = @bench.monotonic_clock_start()
+    let del = calc.edit_lines(
+      name,
+      Delete(axis=Rows, at=299, count=1, across=Whole),
+    )
+    t_delete.push(@bench.monotonic_clock_end(t1) / 1000.0)
+    let mv : @core.RangeMove = {
+      from_sheet: name,
+      from: { start: { row: 9, col: 1, }, end: { row: 11, col: 2, }, },
+      to_sheet: name,
+      to: { row: 1999, col: 1, },
+    }
+    let t2 = @bench.monotonic_clock_start()
+    let moved = calc.move_range(mv)
+    t_move.push(@bench.monotonic_clock_end(t2) / 1000.0)
+    match moved {
+      Ok((_, _, m)) => {
+        let t3 = @bench.monotonic_clock_start()
+        let undone = calc.undo_move(m)
+        t_undo.push(@bench.monotonic_clock_end(t3) / 1000.0)
+        if undone is Err(_) {
+          fails.push("undo_move")
+        }
+      }
+      Err(_) => fails.push("move")
+    }
+    if ins is Err(_) {
+      fails.push("insert")
+    }
+    if del is Err(_) {
+      fails.push("delete")
+    }
+  }
+  hold(
+    "{\"insert_ms\": \{median(t_insert)}, \"delete_ms\": \{median(t_delete)}, \"move_ms\": \{median(t_move)}, \"undo_move_ms\": \{median(t_undo)}, \"fails\": \{fails.length()}}",
   )
 }
 
