@@ -21,6 +21,8 @@ pub fn add_months(Int32, Int32) -> Int32?
 
 pub fn argb_hex(UInt32) -> String
 
+pub fn border_patches(RangeBorder, Range) -> Array[(CellRef, BorderPatch)]
+
 pub fn builtin_numfmt(Int32, locale? : Locale) -> String?
 
 pub fn cell_after(ArrayView[LineEdit], CellRef) -> CellRef?
@@ -107,6 +109,33 @@ pub(all) struct Border {
   bottom : BorderSide?
 }
 pub fn Border::none() -> Self
+
+#derive(Eq, @debug.Debug)
+pub(all) enum BorderLine {
+  Thin
+  Medium
+}
+pub fn BorderLine::side(Self) -> BorderSide
+
+#derive(Eq, @debug.Debug)
+pub(all) enum BorderOp {
+  Bottom
+  Top
+  Left
+  Right
+  Outside
+  All
+  NoBorder
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct BorderPatch {
+  left : SidePatch?
+  right : SidePatch?
+  top : SidePatch?
+  bottom : SidePatch?
+}
+pub fn BorderPatch::apply(Self, Border) -> Border
 
 #derive(Eq, @debug.Debug)
 pub(all) struct BorderSide {
@@ -433,6 +462,7 @@ pub(all) struct FormatPatch {
   fill : FillPatch?
   horizontal : HAlign?
   wrap : Bool?
+  border : BorderPatch?
 }
 
 #derive(Eq, @debug.Debug)
@@ -522,6 +552,7 @@ pub(all) enum LineStyle {
   SlantDashDot
 }
 pub fn LineStyle::parse(StringView) -> Self?
+pub fn LineStyle::to_attr(Self) -> String
 
 pub struct Locale {
   month_names : Array[String]
@@ -652,6 +683,12 @@ pub fn Range::overlaps(Self, Self) -> Bool
 pub fn Range::parse(StringView) -> Self?
 pub fn Range::subtract(Self, Self) -> Array[Self]
 pub fn Range::to_a1(Self) -> String
+
+#derive(Eq, @debug.Debug)
+pub(all) struct RangeBorder {
+  op : BorderOp
+  line : BorderLine
+}
 
 #derive(Eq, @debug.Debug)
 pub(all) struct RangeMove {
@@ -811,6 +848,12 @@ pub(all) enum SheetVisibility {
   Visible
   Hidden
   VeryHidden
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum SidePatch {
+  Draw(BorderSide)
+  Erase
 }
 
 #derive(Eq, @debug.Debug)

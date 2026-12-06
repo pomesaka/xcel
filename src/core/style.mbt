@@ -118,6 +118,26 @@ pub fn LineStyle::parse(s : StringView) -> LineStyle? {
 }
 
 ///|
+/// `style` の属性の値。LineStyle::parse の逆。
+pub fn LineStyle::to_attr(self : LineStyle) -> String {
+  match self {
+    Thin => "thin"
+    Medium => "medium"
+    Thick => "thick"
+    Hair => "hair"
+    Dotted => "dotted"
+    Dashed => "dashed"
+    DashDot => "dashDot"
+    DashDotDot => "dashDotDot"
+    Double => "double"
+    MediumDashed => "mediumDashed"
+    MediumDashDot => "mediumDashDot"
+    MediumDashDotDot => "mediumDashDotDot"
+    SlantDashDot => "slantDashDot"
+  }
+}
+
+///|
 /// 横の揃え。xlsx の ST_HorizontalAlignment。
 #derive(Eq, Debug)
 pub(all) enum HAlign {
@@ -324,6 +344,8 @@ pub(all) struct FormatPatch {
   horizontal : HAlign?
   /// 折り返す（wrapText）か
   wrap : Bool?
+  /// 罫線の辺の替え方。範囲に対する操作は border_patches でセルごとに開いてから入れる
+  border : BorderPatch?
 }
 
 ///|
@@ -331,6 +353,7 @@ pub(all) struct FormatPatch {
 /// - 表示の形式は、言語に依らない組み込みの番号か numFmts に同じ文字があればその番号、無ければ 164 以上の空いた番号に足す
 /// - 太字は、読んだフォントのうち同じ組（set_kin）で同じ中身のものがあればそれ、無ければ元のフォントを写して太字だけ替えたフォントを足す
 /// - 塗りは、同じ値の塗りが表にあればそれを使い、無ければ足す
+/// - 罫線は、今の罫線に替え方を当てたものと同じ罫線が表にあればそれを使い、無ければ足す
 /// - 書式は、読んだ書式のうち元と同じ組で同じ中身のもの、同じ元から前に足したものの順に探し、無ければ足す（with_num_fmt と同じ）
 ///
 /// 表示の形式の文字が読めなければ Err（何も足さない）。
@@ -358,11 +381,18 @@ pub fn StyleTable::with_format(
     Some(f) => self.fill_id_for(f.to_fill())
     None => cur.fill_id
   }
-  let next = {
-    ..cur,
+  let border_id = match patch.border {
+    Some(b) => {
+      let now = self.borders.get(cur.border_id).unwrap_or(Border::none())
+      self.border_id_for(b.apply(now))
+    }
+    None => cur.border_id
+  }
+  let next : CellFormat = {
     num_fmt_id,
     font_id,
     fill_id,
+    border_id,
     horizontal: patch.horizontal.unwrap_or(cur.horizontal),
     wrap: patch.wrap.unwrap_or(cur.wrap),
   }
@@ -577,6 +607,18 @@ fn StyleTable::fill_id_for(self : StyleTable, f : Fill) -> Int32 {
     None => {
       self.fills.push(f)
       self.fills.length() - 1
+    }
+  }
+}
+
+///|
+/// 罫線 b の番号。同じ罫線が表にあればそれ、無ければ後ろに足す（元の罫線は書き換えない）。
+fn StyleTable::border_id_for(self : StyleTable, b : Border) -> Int32 {
+  match self.borders.search(b) {
+    Some(i) => i
+    None => {
+      self.borders.push(b)
+      self.borders.length() - 1
     }
   }
 }

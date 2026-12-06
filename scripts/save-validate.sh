@@ -114,11 +114,15 @@ case_format() {
   x format --sheet A G20:H21 --fill '#123456'   # 空のセル
   x format --sheet A B1 --num-fmt '0.0%'        # 既にある numFmt
   x format --sheet A A1 --fill none --no-bold
+  x format --sheet A B2:C4 --border all
+  x format --sheet A A6:C8 --border outside --line medium
+  x format --sheet A B3 --border none
 }
 case_format_styled() {
   x format F3:G3 --num-fmt 0.00
   x format E3 --bold --fill '#FFFF00' --align right
   x format H1:H2 --fill '#123456'
+  x format E3:G4 --border outside --line medium
   x set B11 2026/12/5
 }
 case_rows_cols() {

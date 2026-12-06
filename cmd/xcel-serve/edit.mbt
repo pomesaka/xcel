@@ -304,6 +304,7 @@ fn apply_set(
               fill: None,
               horizontal: None,
               wrap: Some(true),
+              border: None,
             })
             .unwrap_or(style)
         }

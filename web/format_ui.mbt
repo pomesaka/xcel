@@ -73,6 +73,7 @@ fn format_patch(action : FormatAction, cur : FormatState?) -> @core.FormatPatch 
     fill: None,
     horizontal: None,
     wrap: None,
+    border: None,
   }
   match action {
     ToggleBold => {
@@ -212,6 +213,7 @@ fn format_selection(app : App, action : FormatAction) -> Unit {
     sheet=sv.name,
     range={ start: { row: m.r0, col: m.c0, }, end: { row: m.r1, col: m.c1, }, },
     patch=format_patch(action, app.format_now),
+    border=None,
     client=app.client,
     base=Some(app.version),
   )

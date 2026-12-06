@@ -649,7 +649,7 @@ test "足した書式の横の揃えを alignment に書き、標準なら書か
 }
 
 ///|
-test "足した書式の borderId を書き、罫線を足したブックは断る" {
+test "足した書式の borderId を書き、足した罫線を <borders> の後ろに足す" {
   let parts = @testbook.with_part(
     wb_parts(),
     "xl/styles.xml",
@@ -670,16 +670,27 @@ test "足した書式の borderId を書き、罫線を足したブックは断�
     ),
     msg=styles,
   )
+  // 足した罫線は <borders> の後ろに足し、元の <border> は書き換えない。開き直すと同じ罫線に読める
   let book = @xlsx.Book::open(@testbook.build(parts))
-  book.workbook.styles.borders.push(@core.Border::none())
-  book.workbook.styles.cell_formats.push(@core.CellFormat::new(border_id=2))
-  let refused = try {
-    book.save() |> ignore
-    false
-  } catch {
-    e => "\{e}".contains("borders")
+  let added : @core.Border = {
+    left: None,
+    right: Some({ style: Medium, color: None, }),
+    top: None,
+    bottom: Some({ style: Thin, color: Some(Rgb(0xFFFF0000)), }),
   }
-  assert_true(refused)
+  book.workbook.styles.borders.push(added)
+  book.workbook.styles.cell_formats.push(@core.CellFormat::new(border_id=2))
+  let saved = book.save()
+  let styles = unzip(saved).get("xl/styles.xml").unwrap()
+  assert_true(
+    styles.contains(
+      "<borders count=\"3\"><border/><border><left style=\"thin\"/></border><border><left/><right style=\"medium\"/><top/><bottom style=\"thin\"><color rgb=\"FFFF0000\"/></bottom><diagonal/></border></borders>",
+    ),
+    msg=styles,
+  )
+  let again = @xlsx.Book::open(saved)
+  assert_eq(again.workbook.styles.borders[2], added)
+  assert_eq(again.workbook.styles.cell_formats[1].border_id, 2)
 }
 
 ///|
@@ -996,6 +1007,7 @@ fn patch(
   fill? : @core.FillPatch,
   horizontal? : @core.HAlign,
   wrap? : Bool,
+  border? : @core.BorderPatch,
 ) -> @core.FormatPatch {
   {
     num_fmt: num_fmt.map(c => @core.NumFmtSpec::Code(c)),
@@ -1003,6 +1015,7 @@ fn patch(
     fill,
     horizontal,
     wrap,
+    border,
   }
 }
 
