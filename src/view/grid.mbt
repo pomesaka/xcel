@@ -212,151 +212,215 @@ pub fn grid_chunk(
       None => Json::null()
     }
   }
-  for row in range.start.row..<=range.end.row {
-    for col in range.start.col..<=range.end.col {
-      let at : @core.CellRef = { row, col, }
-      let cell = sheet.get(at)
-      let diff = match cf {
-        Some((plan, ev)) =>
-          if plan.rules_at(at).is_empty() {
-            None
-          } else {
-            Some(plan.evaluate(sheet, st.dxfs, at, ev).format)
-          }
-        None => None
-      }
-      if cell is None && diff is None {
-        continue
-      }
-      let style = match cell {
-        Some(c) => c.style
-        None => 0
-      }
-      let (base_fill, font, horizontal, wrap, border) = match
-        st.cell_formats.get(style) {
-        Some(xf) =>
-          (
-            match st.fills.get(xf.fill_id) {
-              Some(Solid(c)) => c.to_hex(colors)
-              _ => None
-            },
-            st.fonts.get(xf.font_id).unwrap_or(@core.Font::default()),
-            xf.horizontal,
-            xf.wrap,
-            st.borders.get(xf.border_id).unwrap_or(@core.Border::none()),
-          )
-        None =>
-          (
-            None,
-            @core.Font::default(),
-            @core.HAlign::General,
-            false,
-            @core.Border::none(),
-          )
-      }
-      let base_color = match font.color {
-        Some(c) => c.to_hex(colors)
-        None => None
-      }
-      let mut fill = base_fill
-      let mut bold = font.bold
-      let mut italic = font.italic
-      let mut color = base_color
-      match diff {
-        Some(d) => {
-          match d.fill {
-            Some(Solid(c)) => fill = c.to_hex(colors)
-            Some(NoFill) => fill = None
-            _ => ()
-          }
-          if d.bold is Some(b) {
-            bold = b
-          }
-          if d.italic is Some(i) {
-            italic = i
-          }
-          match d.font_color {
-            Some(c) => color = c.to_hex(colors)
-            None => ()
+  // 書式の番号から（塗り, 文字, 横の揃え, 折り返し, 罫線）
+  let look = fn(style : Int32) {
+    match st.cell_formats.get(style) {
+      Some(xf) =>
+        (
+          match st.fills.get(xf.fill_id) {
+            Some(Solid(c)) => c.to_hex(colors)
+            _ => None
+          },
+          st.fonts.get(xf.font_id).unwrap_or(@core.Font::default()),
+          xf.horizontal,
+          xf.wrap,
+          st.borders.get(xf.border_id).unwrap_or(@core.Border::none()),
+        )
+      None =>
+        (
+          None,
+          @core.Font::default(),
+          @core.HAlign::General,
+          false,
+          @core.Border::none(),
+        )
+    }
+  }
+  // 塊に出た xf の見た目を、初めて出たときに 1 回だけ xfs に入れる
+  let add_xf = fn(
+    style : Int32,
+    base_fill : String?,
+    font : @core.Font,
+    wrap : Bool,
+    border : @core.Border,
+  ) {
+    if !xfs.contains(style) {
+      // 罫線があるのは、書式の表にある xf の border_id を引けたときだけ
+      let pos = if border != @core.Border::none() {
+        let id = st.cell_formats[style].border_id
+        match border_pos.get(id) {
+          Some(i) => Json::number(i.to_double())
+          None => {
+            borders.push(border_json(border, colors))
+            border_pos.set(id, borders.length() - 1)
+            Json::number((borders.length() - 1).to_double())
           }
         }
-        None => ()
+      } else {
+        Json::null()
       }
-      let value = match cell {
-        Some(c) => c.value
-        None => Empty
+      let flags = font_flags(font.bold, font.italic) |
+        (if wrap { FLAG_WRAP } else { 0 })
+      xfs[style] = [
+        opt(base_fill),
+        opt(
+          match font.color {
+            Some(c) => c.to_hex(colors)
+            None => None
+          },
+        ),
+        Json::number(flags.to_double()),
+        pos,
+      ]
+    }
+  }
+  // 1 つのセルを cells か runs に入れる。帯のセルも、条件付き書式の規則がかかればここを通る
+  let visit = fn(row : Int32, col : Int32) -> Unit {
+    let at : @core.CellRef = { row, col, }
+    let cell = sheet.get(at)
+    let diff = match cf {
+      Some((plan, ev)) =>
+        if plan.rules_at(at).is_empty() {
+          None
+        } else {
+          Some(plan.evaluate(sheet, st.dxfs, at, ev).format)
+        }
+      None => None
+    }
+    if cell is None && diff is None {
+      return
+    }
+    let style = match cell {
+      Some(c) => c.style
+      None => 0
+    }
+    let (base_fill, font, horizontal, wrap, border) = look(style)
+    let base_color = match font.color {
+      Some(c) => c.to_hex(colors)
+      None => None
+    }
+    let mut fill = base_fill
+    let mut bold = font.bold
+    let mut italic = font.italic
+    let mut color = base_color
+    match diff {
+      Some(d) => {
+        match d.fill {
+          Some(Solid(c)) => fill = c.to_hex(colors)
+          Some(NoFill) => fill = None
+          _ => ()
+        }
+        if d.bold is Some(b) {
+          bold = b
+        }
+        if d.italic is Some(i) {
+          italic = i
+        }
+        match d.font_color {
+          Some(c) => color = c.to_hex(colors)
+          None => ()
+        }
       }
-      let text = match cell_view(wb, sheet, at) {
-        Some(v) => v.text
-        None => ""
+      None => ()
+    }
+    let value = match cell {
+      Some(c) => c.value
+      None => Empty
+    }
+    let text = match cell_view(wb, sheet, at) {
+      Some(v) => v.text
+      None => ""
+    }
+    let has_border = border != @core.Border::none()
+    let has_note = cell is Some({ note: Some(_), .. })
+    if text == "" && fill is None && !has_border && !has_note {
+      return
+    }
+    add_xf(style, base_fill, font, wrap, border)
+    let changed = fill != base_fill ||
+      color != base_color ||
+      bold != font.bold ||
+      italic != font.italic
+    if text == "" && !has_note && !changed {
+      run = match run {
+        Some((r, c0, c1, x)) if r == row && c1 + 1 == col && x == style =>
+          Some((r, c0, col, x))
+        prev => {
+          flush(prev)
+          Some((row, col, col, style))
+        }
       }
-      let has_border = border != @core.Border::none()
-      let has_note = cell is Some({ note: Some(_), .. })
-      if text == "" && fill is None && !has_border && !has_note {
-        continue
+      return
+    }
+    let align = match cell_align(horizontal, value) {
+      Left => 0
+      Right => 1
+      Center => 2
+    }
+    let flags = (align << FLAG_ALIGN_SHIFT) |
+      (if value is Number(_) { FLAG_NUMBER } else { 0 }) |
+      (if has_note { FLAG_NOTE } else { 0 })
+    let item = [
+      Json::number(row.to_double()),
+      Json::number(col.to_double()),
+      Json::string(text),
+      Json::number(style.to_double()),
+      Json::number(flags.to_double()),
+    ]
+    if changed {
+      item.push([
+        opt(fill),
+        opt(color),
+        Json::number(font_flags(bold, italic).to_double()),
+      ])
+    }
+    cells.push(Json::array(item))
+  }
+  // 書式の帯は、条件付き書式の規則がかからなければ、セルごとに見ずに帯ごとに runs へ入れる
+  // （書式だけのセルは文字もメモも無いので、xf の塗りか罫線があれば runs に入り、無ければ入らない）
+  let style_runs = sheet.style_runs(range)
+  let mut k = 0
+  let no_rules = fn(row : Int32, first : Int32, last : Int32) {
+    match cf {
+      Some((plan, _)) =>
+        first
+        .until(last + 1)
+        .all(col => plan.rules_at({ row, col, }).is_empty())
+      None => true
+    }
+  }
+  for row in range.start.row..<=range.end.row {
+    let mut col = range.start.col
+    while col <= range.end.col {
+      while k < style_runs.length() &&
+            (
+              style_runs[k].row < row ||
+              (style_runs[k].row == row && style_runs[k].last < col)
+            ) {
+        k = k + 1
       }
-      if !xfs.contains(style) {
-        // 罫線があるのは、書式の表にある xf の border_id を引けたときだけ
-        let pos = if has_border {
-          let id = st.cell_formats[style].border_id
-          match border_pos.get(id) {
-            Some(i) => Json::number(i.to_double())
-            None => {
-              borders.push(border_json(border, colors))
-              border_pos.set(id, borders.length() - 1)
-              Json::number((borders.length() - 1).to_double())
+      if style_runs.get(k) is Some(seg) &&
+        seg.row == row &&
+        seg.first == col &&
+        no_rules(row, seg.first, seg.last) {
+        let (base_fill, font, _, wrap, border) = look(seg.style)
+        if base_fill is Some(_) || border != @core.Border::none() {
+          add_xf(seg.style, base_fill, font, wrap, border)
+          run = match run {
+            Some((r, c0, c1, x)) if r == row &&
+              c1 + 1 == seg.first &&
+              x == seg.style => Some((r, c0, seg.last, x))
+            prev => {
+              flush(prev)
+              Some((row, seg.first, seg.last, seg.style))
             }
           }
-        } else {
-          Json::null()
         }
-        let look = font_flags(font.bold, font.italic) |
-          (if wrap { FLAG_WRAP } else { 0 })
-        xfs[style] = [
-          opt(base_fill),
-          opt(base_color),
-          Json::number(look.to_double()),
-          pos,
-        ]
-      }
-      let changed = fill != base_fill ||
-        color != base_color ||
-        bold != font.bold ||
-        italic != font.italic
-      if text == "" && !has_note && !changed {
-        run = match run {
-          Some((r, c0, c1, x)) if r == row && c1 + 1 == col && x == style =>
-            Some((r, c0, col, x))
-          prev => {
-            flush(prev)
-            Some((row, col, col, style))
-          }
-        }
+        col = seg.last + 1
         continue
       }
-      let align = match cell_align(horizontal, value) {
-        Left => 0
-        Right => 1
-        Center => 2
-      }
-      let flags = (align << FLAG_ALIGN_SHIFT) |
-        (if value is Number(_) { FLAG_NUMBER } else { 0 }) |
-        (if has_note { FLAG_NOTE } else { 0 })
-      let item = [
-        Json::number(row.to_double()),
-        Json::number(col.to_double()),
-        Json::string(text),
-        Json::number(style.to_double()),
-        Json::number(flags.to_double()),
-      ]
-      if changed {
-        item.push([
-          opt(fill),
-          opt(color),
-          Json::number(font_flags(bold, italic).to_double()),
-        ])
-      }
-      cells.push(Json::array(item))
+      visit(row, col)
+      col = col + 1
     }
   }
   flush(run)
