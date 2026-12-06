@@ -411,7 +411,7 @@ fn draw_comment_marks(
 }
 
 ///|
-/// 未解決のコメントの範囲の左上のセルに丸を描く（右上の三角は xlsx のメモの印）。draw_selection の後に呼ぶ。
+/// 未解決のコメントの範囲の左上のセルの角に印を描く（右上の三角は xlsx のメモの印）。draw_selection の後に呼ぶ。
 fn draw_comment_corners(
   app : App,
   sv : SheetView,
@@ -426,7 +426,7 @@ fn draw_comment_corners(
     }
     let (cx, cy) = clip_origin(sv, k.0, k.1)
     clip_begin(app.ctx, cx, cy, vw - cx, vh - cy)
-    fill_dot(app.ctx, x, y, mark_color(k.2), k.2 is Waiting)
+    fill_comment_corner(app.ctx, x, y, h, mark_color(k.2), k.2 is Waiting)
     clip_end(app.ctx)
   }
 }

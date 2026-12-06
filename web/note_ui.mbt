@@ -70,6 +70,15 @@ fn forget_notes(app : App) -> Unit {
 }
 
 ///|
+/// セル (r, c) のメモを持つセル。結合の中は、どこでも左上のセル（メモも印も左上にだけ付く）。
+fn merge_origin(ms : Array[Merge], r : Int32, c : Int32) -> (Int32, Int32) {
+  match merge_at(ms, r, c) {
+    Some(m) => (m.r0, m.c0)
+    None => (r, c)
+  }
+}
+
+///|
 /// ポインタを (x, y) に載せた。メモのあるセルなら中身を取って札に出し、外れたら打つ先のセルの札に戻す。
 fn hover_note(app : App, sv : SheetView, x : Double, y : Double) -> Unit {
   let pos = scroll_pos()
@@ -78,11 +87,13 @@ fn hover_note(app : App, sv : SheetView, x : Double, y : Double) -> Unit {
       hit_index(sv.rows, sv.freeze_rows, gutter_h, pos[1], y),
       hit_index(sv.cols, sv.freeze_cols, gutter_w, pos[0], x),
     ) {
-    (Some(r), Some(c)) if x >= gutter_w && y >= gutter_h =>
+    (Some(r), Some(c)) if x >= gutter_w && y >= gutter_h => {
+      let (r, c) = merge_origin(sv.merges, r, c)
       match sv.cell(r, c) {
         Some(d) if (d.flags & @view.FLAG_NOTE) != 0 => Some((r, c))
         _ => None
       }
+    }
     _ => None
   }
   match (at, app.note_hover) {
@@ -116,29 +127,41 @@ fn hover_note(app : App, sv : SheetView, x : Double, y : Double) -> Unit {
 }
 
 ///|
-/// 札を描き直す（draw の終わりに呼ぶ）。出すメモが無いか、セルが見えなければ隠す。前と同じなら DOM に書かない。
+/// 札を描き直す（draw の終わりに呼ぶ）。出すメモが無いか、セルが見えなければ隠す。中身は前と同じなら DOM に書かず、
+/// 置く位置は描くたびに決め直す（コメントのパネルの開け閉め、帯の折り返し、窓の大きさでも変わるため）。
 fn render_note(app : App, sv : SheetView, vw : Double, vh : Double) -> Unit {
-  let key = match note_to_show(app.note_sel, app.note_hover) {
-    None => ""
+  let (key, at) = match note_to_show(app.note_sel, app.note_hover) {
+    None => ("", "")
     Some(n) =>
       match cell_in_view(sv, n.at.0, n.at.1, vw, vh) {
-        None => ""
+        None => ("", "")
         Some((x, y, w, h)) =>
           (
-            {
-              "note": n.note,
-              "x": Json::number(x),
-              "y": Json::number(y),
-              "w": Json::number(w),
-              "h": Json::number(h),
-              // 札の上の端は列の見出しの下で止める（半分隠れたセルの札が見出しに重ならない）
-              "top": Json::number(gutter_h),
-            } : Json).stringify()
+            (
+              {
+                "at": Json::array([
+                  Json::number(n.at.0.to_double()),
+                  Json::number(n.at.1.to_double()),
+                ]),
+                "note": n.note,
+              } : Json).stringify(),
+            (
+              {
+                "x": Json::number(x),
+                "y": Json::number(y),
+                "w": Json::number(w),
+                "h": Json::number(h),
+                // 札の上の端は列の見出しの下で止める（半分隠れたセルの札が見出しに重ならない）
+                "top": Json::number(gutter_h),
+              } : Json).stringify(),
+          )
       }
   }
-  if key == app.note_drawn {
-    return
+  if key != app.note_drawn {
+    app.note_drawn = key
+    show_note_card(key)
   }
-  app.note_drawn = key
-  show_note_card(key)
+  if at != "" {
+    place_note_card(at)
+  }
 }

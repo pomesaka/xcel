@@ -71,6 +71,8 @@ extern "js" fn on_scroll_and_resize(f : () -> Unit) -> Unit =
   #|  const fit_band = () => document.documentElement.style.setProperty("--band-h", band.offsetHeight + "px");
   #|  fit_band();
   #|  new ResizeObserver(() => { fit_band(); f(); }).observe(band);
+  #|  // コメントのパネルを開け閉めすると、窓の大きさは同じまま格子の幅だけが変わる（canvas の大きさとメモの札を合わせ直す）
+  #|  new ResizeObserver(() => f()).observe(document.getElementById("scroller"));
   #|}
 
 ///|
