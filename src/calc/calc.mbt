@@ -406,7 +406,12 @@ fn Calc::read_cell_formula(
     Some(Err(why)) => return Err(why)
     Some(Ok(_)) if self.lent.get(text) is Some(e) => e
     Some(Ok((form, origin))) => form.at(origin)
-    None =>
+    None => {
+      // 下へ写した式は、同じ列の上のセルの形を戻して綴りが同じなら、読まずに使う
+      if self.shapes.guess(text, at) is Some((e, form)) {
+        self.exprs[text] = Ok((form, at))
+        return Ok((e, form))
+      }
       match parse_formula(text) {
         Ok(e) => e
         Err(why) => {
@@ -414,6 +419,7 @@ fn Calc::read_cell_formula(
           return Err(why)
         }
       }
+    }
   }
   let form = self.shapes.intern(expr, at)
   self.exprs[text] = Ok((form, at))

@@ -262,6 +262,7 @@ pub(all) enum RowVisibility {
 pub struct ShapeTable {
   // private fields
 }
+pub fn ShapeTable::guess(Self, String, @core.CellRef) -> (Expr, FormulaShape)?
 pub fn ShapeTable::intern(Self, Expr, @core.CellRef) -> FormulaShape
 pub fn ShapeTable::length(Self) -> Int32
 pub fn ShapeTable::new() -> Self
