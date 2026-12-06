@@ -978,3 +978,37 @@ test "POST /api/set: メモのあるセルに書いても、中身を消して�
     )
   }
 }
+
+///|
+test "set: 表の見出しに、列の名前にそろえると今と同じになる値を書いても、書かず版も上げない" {
+  let wb = @core.Workbook::new()
+  let z = @core.Sheet::new("Zeta")
+  z.set({ row: 0, col: 0, }, @core.Cell::new(Text("Column1"))) |> ignore
+  z.set({ row: 0, col: 1, }, @core.Cell::new(Text("b"))) |> ignore
+  wb.add_sheet(z) |> ignore
+  wb
+  .add_table("Zeta", {
+    name: "T1",
+    range: @core.Range::parse("A1:B3").unwrap(),
+    header_rows: 1,
+    totals_rows: 0,
+    columns: [
+      { name: "Column1", calculated: None, totals_formula: None, },
+      { name: "b", calculated: None, totals_formula: None, },
+    ],
+  })
+  .unwrap()
+  let s = State::new("t.xlsx", Built(wb), 46024.0)
+  let e = Edits::new()
+  // (本文の cells, 書くか)
+  let cases : Array[(String, Bool)] = [
+    ("[{\"at\":\"A1\",\"value\":\"\"}]", false),
+    ("[{\"at\":\"B1\",\"value\":\"c\"}]", true),
+  ]
+  for c in cases {
+    let v = e.version
+    let (_, reply, _) = send(s, e, "{\"sheet\":\"Zeta\",\"cells\":\{c.0}}")
+    assert_eq(get(reply, "written") != Json::array([]), c.1, msg=c.0)
+    assert_eq(e.version == v + 1, c.1, msg=c.0)
+  }
+}

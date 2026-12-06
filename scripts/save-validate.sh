@@ -230,6 +230,9 @@ case_placed() {
   x delete-rows --sheet P 7          # 表のデータの行
   x insert-cols --sheet P A          # 表、メモ、図が右へ
   x delete-rows --sheet P 6          # メモ（E6）の行。メモと VML の箱を消す
+  x insert-cols --sheet P C          # 表 B:C の中。表の列 Column1 が入り、見出しに名前を書く
+  x set --sheet P B2 'Qty & q'       # 表の見出し。tableColumn の name を書き直す
+  x delete-cols --sheet P D          # 表の列 d を消す
 }
 case_filter_add() {
   x filter --sheet S1 '{"range":"A1:D20","columns":[{"col":"B","values":[],"blank":true}]}'

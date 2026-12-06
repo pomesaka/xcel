@@ -324,6 +324,11 @@ fn apply_set(
     // xlsx のメモは値と一緒に消さない（Excel は内容のクリアでもメモを残す）
     let cell = cell.with_note(sheet.get(w.at).bind(c => c.note))
     match state.calc.set_cell(name, w.at, cell) {
+      // 表の見出しのセルは、書いた値を列の名前にそろえて書く（空は Column1 など）。そろえた結果が今と同じなら、
+      // 上の中身の変わらない書き込みと同じく、書かなかったことにする
+      Ok(_) if human_entry(state, sheet, w.at) == before &&
+        style == old_style &&
+        !rekinds => ()
       Ok(report) => {
         if !report.stale.is_empty() {
           state.stale = true

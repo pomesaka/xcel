@@ -1220,6 +1220,11 @@ pub fn Calc::set_cell(
       cell.with_formula(Some({ ..f, kind: Spill(range), }))
     _ => cell
   }
+  // 表の見出しのセルは、列の名前と同じ文字にする（@core.Sheet::write_table_header が列の名前も変える）
+  let cell = match s.write_table_header(at, cell) {
+    Ok(c) => c
+    Err(e) => return Err(Model(e))
+  }
   if s.set(at, cell) is Err(e) {
     return Err(Model(e))
   }

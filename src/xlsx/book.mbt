@@ -45,6 +45,9 @@ priv struct BookParts {
   dxfs : Array[@core.DiffFormat]
   /// metadata.xml の動的配列の印
   dynamic : DynamicMeta
+  /// モデルに読んだ表の、部品の名前から開いたときの表。読めずに warnings に出た表は入らない。
+  /// 保存は、表の部品とモデルの表をこれで対応させる（名前で引くと、モデルが断った同じ名前の表を取り違える）
+  tables : Map[String, @core.Table]
 }
 
 ///|
@@ -100,6 +103,7 @@ pub fn Book::open(bytes : BytesView) -> Book raise XlsxError {
     wb.set_date_system(Date1904)
   }
   let shared = []
+  let opened_tables : Map[String, @core.Table] = Map([])
   // シートの位置ごとの、tableParts の関係の id
   let table_ids : Array[Array[String]] = []
   for
@@ -186,6 +190,7 @@ pub fn Book::open(bytes : BytesView) -> Book raise XlsxError {
       try {
         let t = read_table_model(archive, target)
         model(target, wb.add_table(name, t))
+        opened_tables[target] = t
       } catch {
         e => warnings.push("the table \{target} is not read: \{e}")
       }
@@ -209,6 +214,7 @@ pub fn Book::open(bytes : BytesView) -> Book raise XlsxError {
     num_fmts: wb.styles.custom_num_fmts(),
     dxfs: wb.styles.dxfs.copy(),
     dynamic,
+    tables: opened_tables,
   }
   archive.verify_rest()
   let active_sheet = child(root, "bookViews")

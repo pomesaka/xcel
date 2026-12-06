@@ -244,7 +244,7 @@ test "表の下への挿入では、表、メモ、図の部品を元のバイ�
 }
 
 ///|
-test "見出しの行、データの行の全部、図の下の全部を消す編集と、表の中の列の編集は断る" {
+test "見出しの行、データの行の全部、図の下の全部を消す編集は断り、表の中の列の編集は受ける" {
   // (部品, 編集, 断るか)
   let cases : Array[(Array[(String, String)], Array[@core.LineEdit], Bool)] = [
     (placed_parts(), [rows_delete(1, 1)], true),
@@ -268,9 +268,10 @@ test "見出しの行、データの行の全部、図の下の全部を消す�
       [rows_delete(2, 3)],
       false,
     ),
-    // 表の中への列の挿入と、表の列の削除。表の右の列の削除は通す
-    (placed_parts(), [Insert(axis=Cols, at=1, count=1, across=Whole)], true),
-    (placed_parts(), [Delete(axis=Cols, at=1, count=1, across=Whole)], true),
+    // 表の中への列の挿入と、表の列の削除は受ける。表の列の全部の削除は断る
+    (placed_parts(), [Insert(axis=Cols, at=1, count=1, across=Whole)], false),
+    (placed_parts(), [Delete(axis=Cols, at=1, count=1, across=Whole)], false),
+    (placed_parts(), [Delete(axis=Cols, at=0, count=2, across=Whole)], true),
     (placed_parts(), [Insert(axis=Cols, at=0, count=1, across=Whole)], false),
     (
       placed_parts(sheet_after="<legacyDrawing r:id=\"rId2\"/>"),
