@@ -2,7 +2,9 @@
 /// Claude の返事の文の中の番地（`G41`、`B2:C4`、`Sheet!A1:B2`、`'見積 1'!A1`）を拾い、押すとそのセルへ移る片にする。
 /// 番地は Excel の A1 の形で、列は英大文字 1〜3 字（`$` を付けてよい）。前後が英数字のもの（`ISO9001A` の中など）は拾わない。
 /// シート名の付いた番地は、ブックにあるシートの名前（大文字小文字を区別しない）のときだけ拾う。シート名の無い番地は、
-/// コメントのシートの番地とする（Claude はコメントの範囲のシートについて答える）。
+/// コメントのシートの番地とし（Claude はコメントの範囲のシートについて答える）、そのシートの使っている範囲の内に
+/// あるものだけを拾う。
+/// WHY 範囲の内だけ: 「Q3」「ISO9001」のように番地の形をした語を拾うと、押しても何も無い所へ移る
 
 ///|
 /// 返事の文の 1 片。
@@ -16,11 +18,13 @@ priv enum TextPart {
 }
 
 ///|
-/// 文 text を、番地とほかの文の片に分ける。sheet はコメントのシート、names はブックのシートの名前。
+/// 文 text を、番地とほかの文の片に分ける。sheet はコメントのシート、names はブックのシートの名前、used は sheet の
+/// 使っている範囲（セルが無いか、まだ分からなければ None。シート名の無い番地を拾わない）。
 fn text_parts(
   text : String,
   sheet : String,
   names : Array[String],
+  used : @core.Range?,
 ) -> Array[TextPart] {
   let cs = text.to_array()
   let n = cs.length()
@@ -37,7 +41,11 @@ fn text_parts(
         _ => None
       }
     } else if i == 0 || !(is_word(cs[i - 1]) || cs[i - 1] == '!') {
-      cells_at(cs, i).map(p => (i, p.0, sheet, p.1))
+      match (cells_at(cs, i), used) {
+        (Some((end, range)), Some(u)) if u.contains(range.start) &&
+          u.contains(range.end) => Some((i, end, sheet, range))
+        _ => None
+      }
     } else {
       None
     }

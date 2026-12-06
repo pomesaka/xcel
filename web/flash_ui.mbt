@@ -577,6 +577,11 @@ fn notice_close(app : App) -> Unit {
 ///|
 /// 版を上げる event を受けた。ほかの書き手の変更なら、光らせる範囲に積み、次の描画で光らせるか帯に知らせる。
 fn flash_event(app : App, name : String, j : Json) -> Unit {
+  // 使っている範囲は変わったかもしれない。開いているやりとりの番地は、取り直してから描き直す
+  if !app.comments.used.is_empty() {
+    app.comments.used.clear()
+    ask_used(app)
+  }
   let writes = match field(j, "agent_writes") {
     Some(Number(n, ..)) => Some(n.to_int())
     _ => None

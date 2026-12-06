@@ -271,7 +271,7 @@ curl -s -o /dev/null -w '%{http_code}\n' -H "x-xcel-token: $(cat ~/.cache/xcel/t
 - 狭い幅のやりとり: 返事を `xcel reply` で 3 つ足した c1 を 390x480 と 390x700 で開き、`#reply-form` の上端と、下までスクロールした `#thread-body` の最後の子の下端を比べる（下端が上端以下なら覆っていない）。639 以下は `#reply-form` が display:grid で、送るが書く欄の右に並ぶ。640 以上は flex で、送るは書く欄の下
 - xlsx のメモの札（`#note-card`）: メモの部品は `make_placed_book.py` の作り方で持たせる。結合の中のどのセルにポインタを載せても、左上のセルのメモが出る。札は検索の面（`#find`）とパネル（`#comments`）より下に重なり（z-index 1）、格子の右に収まらなければセルの左に出る。札を出したままパネルを開け閉めすると、待つだけで札が置き直される。札は `pointer-events:none` なので、重なり順は `elementFromPoint` でなく `getComputedStyle(...).zIndex` と画像で見る。上の端は列の見出しの下（`#scroller` の top + 22）で止まり、セルを押して選ぶとセル全体が見えるまでスクロールするので、半分隠れた状態は選んだ後にスクロールして作る
 - 1 セルを選ぶと、印は選択の枠の上に描かれる。やりとりを開くと範囲に破線が出て、一覧に戻ると消える
-- 返事の中の番地: `xcel reply cb.xlsx c1 'G41 と Two!A1:B2 を直した。Other!A1 と ISO9001 は番地でない'` → やりとりの Claude の文で `G41` と `Two!A1:B2` だけが `button.ref`（下線）になる。`G41` を押すと One の G41 が選ばれ（`#addr`）、`Two!A1:B2` を押すと Two のタブが開いて A1:B2 が選ばれる。シート名の無い番地は、コメントのシートの番地（Two を開いたまま c1 の `G41` を押すと One へ移る）。人の文の番地はボタンにならない。Tab でボタンに focus が来て、Enter で移る
+- 返事の中の番地: `xcel reply cb.xlsx c1 'C3 と Two!A1:B2 を直した。Other!A1 と ISO9001 と Q300 は拾わない'` → やりとりの Claude の文で `C3` と `Two!A1:B2` だけが `button.ref`（下線）になる。シート名の無い番地は、コメントのシートの使っている範囲（`GET /api/region` の `used`）の内だけで、`ISO9001` と `Q300` は One の範囲の外なので拾わない。`xcel set cb.xlsx --sheet One Q300 x` の後は `Q300` も下線になる（版を上げる event で範囲を取り直す）。`C3` を押すと One の C3 が選ばれ（`#addr`）、`Two!A1:B2` を押すと Two のタブが開いて A1:B2 が選ばれる。シート名の無い番地は、コメントのシートの番地（Two を開いたまま c1 の `C3` を押すと One へ移る）。人の文の番地はボタンにならない。Tab でボタンに focus が来て、Enter で移る
 - 送っている間の印: 返事を遅らせるには、上の fetch を包む init script に `if (window.__delay && String(u).includes(window.__delay)) return new Promise(r => setTimeout(r, 4000)).then(() => f(u, o));` を足し、`eval '() => { window.__delay = "/api/comment/resolve"; return 1; }'` を打つ。「解決にする」を押した直後に `#resolve` だけが `aria-busy="true"` で、`#reply-send` は付かない。`run-code` の `page.route` で `setTimeout` を待つ書き方は、セッションごと閉じたので使わない
 
 ### 帯の知らせとエージェントの変更の一覧（画面）
@@ -295,7 +295,7 @@ curl -s -o /dev/null -w '%{http_code}\n' -H "x-xcel-token: $(cat ~/.cache/xcel/t
 人がセルを打っている間に、ほかの書き手が同じセルを書くと、数式バーの右の端に札（`#clash`、role=status）が重なる（`#google-src` と同じ置き方。長い文は切り、全部は `title`）。上と同じブックで S の B3 を選び、`x` を打つ（Enter は押さない）。
 
 - 札: 打っている間に `XCEL_PORT=<port> xcel set book.xlsx --sheet S B3 y` → `#clash` が見え、文が「Claude がこのセルを y にした。Esc で y を残す、Enter で上書き」（16 文字より長い中身は 15 文字と「…」に切る）。`#clash` の `title` は中身を切らない全文で、札を隠すと空になる。`#band` の `offsetHeight`、`#scroller` の rect の top、`#input` の rect の幅は札の前と同じ。札の rect は `#input` の rect の中の右に収まる。数式バーの左に線は出ない（`#input` の `box-shadow` が none）
-- 上書き: 札が出た後に打っている文を変える（`a` か Backspace）→ Enter で B3 が `xa`（Backspace なら空）、`#clash` が隠れる。文を変えないキー（Shift、⌘、←、→、F4）だけでは打ったことにならず、Enter は断られる。IME の確定だけ（日本語の入力で、札が出る前から変換していた文を Enter で確定）でも断られる
+- 上書き: 札が出た後に打っている文を変える（`a` か Backspace）→ Enter で B3 が `xa`（Backspace なら空）、`#clash` が隠れる。文を変えないキー（Shift、⌘、文の途中で caret を動かす ←、→）だけでは打ったことにならず、Enter は断られる。`=A1+` と打った後の札なら、矢印での参照の差し込みと F4 の `$` は文を変えるので上書きになる。IME の確定だけ（日本語の入力で、札が出る前から変換していた文を Enter で確定）でも断られる
 - 断る: 札が出た後に文を変えずに Enter（`xcel set` の直後）→ B3 は `y` のまま（`xcel read`）、`#status` は出ず（断りは札だけ）、編集は B3 で `x` のまま続き、札の文は同じ。もう一度 Enter で B3 が `x`。確定の後にほかのセルで打ち始めていて B3 の編集に戻れなかったときだけ、`#status` に「ほかで変わったので、変えなかったセル: B3（今は y）」が出る
 - 届かない場合: 打っている間に別のセル（B4）へ `xcel set` → 札は出ず、Enter で B3 に書ける。自分の画面の書き込み（ほかのタブでなく、この画面）では札は出ない
 - Esc で編集をやめると `#clash` が隠れ、`#input` が今の中身（`y`）になる。続けて F2 で始めた中身も `y`

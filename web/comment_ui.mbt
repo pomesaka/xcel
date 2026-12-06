@@ -34,6 +34,33 @@ fn render_comments(app : App, focus : String, clear~ : String = "") -> Unit {
     focus,
     clear,
   )
+  ask_used(app)
+}
+
+///|
+/// 開いているやりとりのシートの使っている範囲の写しが無ければ、GET /api/region で取り、届いたら描き直す。
+/// 届くまでは、シート名の無い番地を押せる片にしない。
+fn ask_used(app : App) -> Unit {
+  let p = app.comments
+  guard app.side is Comments &&
+    p.thread() is Some(c) &&
+    !p.used.contains(c.sheet) &&
+    !p.asking_used.contains(c.sheet) else {
+    return
+  }
+  let sheet = c.sheet
+  p.asking_used[sheet] = ()
+  fetch_text(
+    "/api/region?name=" + encode_component(sheet) + "&at=A1",
+    app.token,
+    fn(status, body) {
+      p.asking_used.remove(sheet)
+      guard status == 200 else { return }
+      let j = @json.parse(body) catch { _ => return }
+      p.used[sheet] = str(field(j, "used")).bind(a => @core.Range::parse(a))
+      render_comments(app, "")
+    },
+  )
 }
 
 ///|
