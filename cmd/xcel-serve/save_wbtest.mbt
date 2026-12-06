@@ -102,7 +102,7 @@ test "save: 何も書いていなければ、開いたときと同じバイト�
   assert_eq(bytes, original)
   assert_eq(
     saved_json(path, e.version, s.stale).stringify(),
-    "{\"saved\":\"/w/b.xlsx\",\"version\":0,\"full_calc_on_load\":false}",
+    "{\"saved\":\"/w/b.xlsx\",\"version\":0,\"saved_version\":0,\"full_calc_on_load\":false}",
   )
 }
 
@@ -352,4 +352,41 @@ test "save: _xlfn. を付けずに書かれた共有の式の基準を、値で�
     assert_eq(formula(saved, a1), formula(original, a1), msg=a1)
   }
   assert_eq(cell_value(saved_bytes(s), "B1"), Text("3"))
+}
+
+///|
+async test "save: saved_version は保存が通ったときだけ今の版になり、book と changes の返事に出る" {
+  let (_, s, hub) = comment_book()
+  let e = Edits::new()
+  let versions = () => {
+    let b = book_reply(s, e)
+    let c = changes_json(s, e, false)
+    (get(b, "version"), get(b, "saved_version"), get(c, "saved_version"))
+  }
+  assert_eq(
+    versions(),
+    (Json::number(0.0), Json::number(0.0), Json::number(0.0)),
+  )
+  let body : Json = {
+    "sheet": "S",
+    "cells": [{ "at": "A1", "value": 5 }],
+    "client": "c1",
+  }
+  handle_set(s, e, body.stringify()) |> ignore
+  // 書いた後は版だけが上がる（エージェントの xcel set も同じ口を通る）
+  assert_eq(
+    versions(),
+    (Json::number(1.0), Json::number(0.0), Json::number(0.0)),
+  )
+  let (status, reply) = save_reply(s, e, hub)
+  assert_eq(status, 200, msg=reply.stringify())
+  assert_eq(get(reply, "saved_version"), Json::number(1.0))
+  assert_eq(
+    versions(),
+    (Json::number(1.0), Json::number(1.0), Json::number(1.0)),
+  )
+  // 保存できない変更（シートを足す）で断られたら、saved_version は変えない
+  s.book.add_sheet(@core.Sheet::new("Added")) |> ignore
+  assert_eq(save_reply(s, e, hub).0, 409)
+  assert_eq(e.saved_version, 1)
 }

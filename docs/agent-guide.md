@@ -127,6 +127,7 @@ xcel table plan.xlsx --sheet WBS --header-rows 3 --range A3:F40 --as xwb \
 
 - サーバーは、`XCEL_PORT`（無ければ 4848）で動いているものを使う。そのサーバーが開いているブックの絶対パスと、渡した `<book>` の絶対パスが同じときだけ書く。違うか、つながらなければ終了コード 1 と `{"error": …}`（`xcel-serve <book>` を起動してから打ち直す）
 - 書いた中身はサーバーの中にだけあり、`xcel save` まではファイルに入らない。`xcel-serve` を止めると消える
+- 保存していない変更があるかは、`xcel changes` の `version` と `saved_version`（最後に保存した版。開いた直後は 0。`xcel save` の返事にもある）を比べて分かる。違えば、人かエージェントが保存の後に書いている。開いている画面も同じ比べ方で「保存していない」の印を出し、`xcel save` が通ると消える
 - 保存は、書いたセルとその下流の式、Excel が揮発性とする関数を使う式とその下流（サーバーが開いたときに計算し直す）の値だけを書き換え、ほかの部品は元のバイト列のまま残す。計算できない式（実装していない関数など）の値が古いまま残ったときは、Excel が開いたときに全部を計算し直す印（`fullCalcOnLoad`）を立てる
 
 | コマンド | すること |
@@ -151,7 +152,7 @@ xcel table plan.xlsx --sheet WBS --header-rows 3 --range A3:F40 --as xwb \
 | `xcel move <book> [--sheet S] [--to-sheet T] <範囲> <先の左上>` | 範囲を動かす（Excel の切り取りと貼り付け）。下の「範囲を動かす」を見る |
 | `xcel sort <book> [--sheet S] <範囲> --key <列>[:desc][,…] [--header] [--case-sensitive]` | 範囲の行を列の鍵で並べ替える（Excel のデータの並べ替え）。下の「並べ替え」を見る |
 | `xcel changes <book> [--clear]` | 人がブラウザで変えたセルの一覧。下の「人が画面で変えたこと」を見る |
-| `xcel save <book>` | サーバーの変更を、開いているファイルに上書きする。`{"saved": 絶対パス, "version", "full_calc_on_load": 真偽}` を返す。何度保存してもよく、版と人の変更の記録は変わらない。`--demo` のサーバーと、xcel で書けない変更（シートを隠す、列をグループにするなど）があるブックは断る。行と列の挿入と削除は書ける |
+| `xcel save <book>` | サーバーの変更を、開いているファイルに上書きする。`{"saved": 絶対パス, "version", "saved_version", "full_calc_on_load": 真偽}` を返す（`version` と `saved_version` は、ファイルに書いた版）。何度保存してもよい。保存で版と人の変更の記録は変わらず、`saved_version` だけがファイルに書いた版になる。`--demo` のサーバーと、xcel で書けない変更（シートを隠す、列をグループにするなど）があるブックは断る。行と列の挿入と削除は書ける |
 
 入力の読み方（画面のセルと数式バーに打ったときと同じ）。上から順に当てる。
 
@@ -381,7 +382,7 @@ xcel table plan.xlsx --sheet WBS --header-rows 3 --range A3:F40 --as xwb \
 | `xcel changes <book> --clear` | 一覧を返して、記録を消す |
 
 ```json
-{"version": 5, "changes": [
+{"version": 5, "saved_version": 3, "changes": [
   {"sheet": "WBS", "at": "C4", "before": {"value": "担当A"}, "after": {"value": "担当B"}, "text": "担当B"},
   {"sheet": "WBS", "at": "E4", "before": {"value": 46024}, "after": {"formula": "D4+7"}, "text": "2026/1/9"}
 ]}

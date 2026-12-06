@@ -194,7 +194,17 @@ async fn main {
       }
       (Post, "/api/save") => {
         conn.skip_request_body()
+        let before = edits.saved_version
         let (status, j) = save_reply(state, edits, comments)
+        // xlsx を書けたら（後でコメントのファイルに失敗して 500 でも）、開いている画面の「保存していない」の印を消す。
+        // CLI の xcel save も画面の保存もここを通る
+        if edits.saved_version != before {
+          let saved : Json = {
+            "version": Json::number(edits.version.to_double()),
+            "saved_version": Json::number(edits.saved_version.to_double()),
+          }
+          state.broadcast("event: saved\ndata: " + saved.stringify() + "\n\n")
+        }
         send_json(conn, status, j.stringify())
       }
       (Get, "/api/sheet") =>

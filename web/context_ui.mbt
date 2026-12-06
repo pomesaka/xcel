@@ -1,8 +1,8 @@
 ///|
 /// 右クリックのメニュー。見出しの上なら行と列の操作（POST /api/rows/insert など、/api/rows/hidden、/api/rows/height）、
-/// セルの上なら並べ替え（POST /api/sort）。送った後の形は、届いた event（rows、hidden、size、sort）で取り直す。
-/// 挿入、隠す、大きさは元に戻すの 1 歩になる（Step::Lines）。
-/// FIXME: 削除は元に戻せない。サーバーの返事に、消したセルを戻す undo が要る（逆の挿入は空の行を足すだけ）
+/// セルの上なら切り取り、コピー、貼り付け、行か列の挿入と削除、内容のクリア、並べ替え（POST /api/sort）、コメント、書式。
+/// キーと同じ動きの項目は、キーの受け手と同じ関数を呼ぶ。送った後の形は、届いた event（rows、hidden、size、sort）で取り直す。
+/// 挿入、削除、隠す、大きさは元に戻すの 1 歩になる（Step::Lines）。
 
 ///|
 /// 行か列を a から b まで丸ごと選ぶ。打つ先はその最初の行（列）の左（上）のセル。
@@ -112,17 +112,33 @@ fn on_context(
       Cells(app.range(sv))
     }
   }
+  app.menu_at = (cx, cy)
+  show_menu(app, target)
+}
+
+///|
+/// target のメニューを、右クリックした所に開く。
+fn show_menu(app : App, target : MenuTarget) -> Unit {
   app.menu_target = Some(target)
   schedule(app)
+  let label = match target {
+    Lines(..) => "行と列"
+    Cells(_) => "セル"
+    InsertLines(_) => "挿入"
+    DeleteLines(_) => "削除"
+  }
   open_line_menu(
-    cx,
-    cy,
+    app.menu_at.0,
+    app.menu_at.1,
+    label,
     Json::array(
-      menu_items(target).map(p => {
+      menu_items(target, can_format=app.can_format).map(i => {
         Json::array([
-          Json::string(p.0),
-          Json::string(p.1),
-          Json::boolean(p.0 == "delete"),
+          Json::string(i.act),
+          Json::string(i.label),
+          Json::string(i.key),
+          Json::boolean(i.danger),
+          Json::boolean(i.sep),
         ])
       }),
     ).stringify(),
@@ -135,19 +151,38 @@ fn on_menu_item(app : App, act : String) -> Unit {
   guard app.sheet is Some(sv) && app.menu_target is Some(target) else { return }
   app.menu_target = None
   match (target, act) {
-    (Lines(axis~, at~, count~), "insert" | "delete") => {
-      let edit : @core.LineEdit = if act == "insert" {
-        Insert(axis~, at~, count~, across=Whole)
-      } else {
-        Delete(axis~, at~, count~, across=Whole)
+    (Lines(axis~, at~, count~), "insert" | "delete") =>
+      send_line_edit(app, sv, act == "insert", axis, at, count)
+    (Cells(m), "insert") => show_menu(app, InsertLines(m))
+    (Cells(m), "delete") => show_menu(app, DeleteLines(m))
+    (InsertLines(m) | DeleteLines(m), _) =>
+      if shift_target(m, act) is Some(Lines(axis~, at~, count~)) {
+        send_line_edit(app, sv, target is InsertLines(_), axis, at, count)
       }
-      post_line(app, @view.line_edit_path(edit), {
-        "sheet": Json::string(sv.name),
-        "at": Json::number(at.to_double()),
-        "count": Json::number(count.to_double()),
-        "base": Json::number(app.version.to_double()),
-      })
+    (Cells(_), "cut" | "copy") => copy_selection(app, act == "cut") |> ignore
+    (Cells(_), "paste") => {
+      // 許可を聞いている間に、別のシートかブックを開くか、選び直していたら貼らない（⌘V は押したときの選択に貼る）
+      let seq = app.open_seq
+      let sel = app.sel
+      clipboard_read(
+        fn(html, text) {
+          guard app.open_seq == seq &&
+            app.sheet is Some(now) &&
+            now.name == sv.name &&
+            app.sel == sel else {
+            return
+          }
+          paste_clipboard(app, html, text) |> ignore
+        },
+        fn(why) {
+          app.edit_error = "クリップボードを読めなかった（\{why}）。⌘V で貼り付けてください"
+          show_errors(app)
+        },
+      )
     }
+    (Cells(_), "clear") => clear_range(app, sv)
+    (Cells(_), "comment") => comment_action(app, "new", "")
+    (Cells(_), "format") => open_format_bar()
     (Lines(axis~, at~, count~), "hide" | "show") => {
       let body : @view.HiddenBody = {
         sheet: sv.name,
@@ -208,6 +243,29 @@ fn on_menu_item(app : App, act : String) -> Unit {
     }
     _ => ()
   }
+}
+
+///|
+/// 行か列を挿入するか消す。通った後の形は event で取り直す。
+fn send_line_edit(
+  app : App,
+  sv : SheetView,
+  insert : Bool,
+  axis : @core.Axis,
+  at : Int32,
+  count : Int32,
+) -> Unit {
+  let edit : @core.LineEdit = if insert {
+    Insert(axis~, at~, count~, across=Whole)
+  } else {
+    Delete(axis~, at~, count~, across=Whole)
+  }
+  post_line(app, @view.line_edit_path(edit), {
+    "sheet": Json::string(sv.name),
+    "at": Json::number(at.to_double()),
+    "count": Json::number(count.to_double()),
+    "base": Json::number(app.version.to_double()),
+  })
 }
 
 ///|

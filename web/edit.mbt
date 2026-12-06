@@ -28,6 +28,8 @@ priv enum KeyAction {
   Redo
   /// 選んだ範囲の太字を切り替える（⌘B）。
   Bold
+  /// 開いたファイルに保存する（⌘S）。打っている途中は保存せず、確定を頼む
+  Save
   /// 検索の面を開く（⌘F）。true は置換の行も出す（⌘H か Ctrl+H）。
   Find(Bool)
   /// 上の帯（シートのタブ）へ focus を移す（Excel の F6）。格子の中では Tab がセルを動かすので、キーだけで帯へ出る道。
@@ -63,6 +65,8 @@ fn key_action(
       "Escape" => Cancel
       // 書式は打っている文字を変えないので、編集の間も当てる（Excel と同じ）
       "b" | "B" if cmd && !shift => Bold
+      // ブラウザの「ページを保存」を出さない
+      "s" | "S" if cmd && !shift => Save
       _ => Pass
     }
   }
@@ -76,6 +80,7 @@ fn key_action(
       "z" | "Z" => if shift { Redo } else { Undo }
       "y" | "Y" => Redo
       "b" | "B" if !shift => Bold
+      "s" | "S" if !shift => Save
       "f" | "F" if !shift => Find(false)
       "h" | "H" if !shift => Find(true)
       _ => Pass

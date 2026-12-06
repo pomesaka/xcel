@@ -571,6 +571,7 @@ fn note_version(app : App, j : Json) -> Unit {
   let v = num(field(j, "version")).to_int()
   if v > app.version {
     app.version = v
+    render_save(app)
   }
 }
 
@@ -743,8 +744,8 @@ fn on_key(
   }
   let action = key_action(key, shift, cmd, app.editing, alt~)
   // 編集していない数式バーのキーはブラウザに任せる（Tab で格子へ出る。セルは動かさない）。
-  // ⌘B だけは、どこからでも書式を当てる
-  if from_bar && !app.editing && !(action is (Bold | Find(_))) {
+  // ⌘B、⌘F、⌘S は、どこからでも効く
+  if from_bar && !app.editing && !(action is (Bold | Find(_) | Save)) {
     return false
   }
   match action {
@@ -802,6 +803,10 @@ fn on_key(
     }
     Find(replace) => {
       open_find(app, replace)
+      true
+    }
+    Save => {
+      save_book(app)
       true
     }
     Pass => false
