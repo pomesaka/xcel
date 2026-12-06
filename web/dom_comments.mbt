@@ -274,7 +274,7 @@ extern "js" fn render_comment_panel(
   #|    const items = T.messages.map((x) => h("li", { class: "msg " + x.by },
   #|      h("div", { class: "meta" }, x.by === "claude" ? h("span", { class: "who" }, "Claude") : h("span", { class: "sr-only" }, "あなた"),
   #|        h("time", { datetime: x.at }, x.time), x.unsent ? stateEl("unsent") : null),
-  #|      // Claude の文の中の番地は、押すとそのセルへ移るボタンにする（片は MoonBit が決める。text_refs.mbt）
+  #|      // Claude の文の中の番地は、押すとそのセルへ移るボタンにする（片は MoonBit が決める。src/view/text_refs.mbt）
   #|      h("p", { class: "text" }, ...(x.parts ? x.parts.map((p) => p.go == null ? p.text
   #|        : h("button", { type: "button", class: "ref", onclick: () => act("go", p.go) }, p.text)) : [x.text]))));
   #|    if (T.status === "waiting") items.push(h("li", { class: "msg claude", "aria-busy": "true" },

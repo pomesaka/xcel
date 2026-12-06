@@ -425,3 +425,38 @@ test "undo_at: 解決の帯は出してから UNDO_SHOWN_MS たつと消え、�
     assert_eq(undo_at(c.1, c.2) is Some(_), c.3, msg=c.0)
   }
 }
+
+///|
+test "thread_model: Claude の文にだけ、番地を押せる片（parts）を付ける。シート名の無い番地はコメントのシート" {
+  let c = @comment.Comment::from_json({
+    "id": "c1",
+    "sheet": "T",
+    "range": "A1",
+    "thread": [
+      {
+        "by": "human",
+        "at": "2026-12-06T10:00:00+09:00",
+        "text": "G41 を見て",
+      },
+      {
+        "by": "claude",
+        "at": "2026-12-06T10:01:00+09:00",
+        "text": "G41 を直した",
+      },
+    ],
+    "resolved": false,
+    "unsent": false,
+  })
+  let msgs = match
+    field(
+      thread_model(c, "2026-12-06", ["S", "T"], @core.Range::parse("A1:H50")),
+      "messages",
+    ) {
+    Some(Array(a)) => a
+    _ => []
+  }
+  assert_eq(msgs.map(m => field(m, "parts")), [
+    None,
+    Some([{ "text": "G41", "go": "'T'!G41" }, { "text": " を直した" }]),
+  ])
+}

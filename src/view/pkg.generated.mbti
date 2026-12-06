@@ -250,6 +250,8 @@ pub fn size_route(String) -> @core.Axis?
 
 pub fn table(@core.Workbook, @core.Sheet, header? : HeaderRows, range? : @core.Range, key? : String) -> Result[Table, ViewError]
 
+pub fn text_parts(String, String, Array[String], @core.Range?) -> Array[TextPart]
+
 pub fn text_table(@core.Workbook, @core.Sheet, header? : HeaderRows, range? : @core.Range, key? : String) -> Result[TextTable, ViewError]
 
 pub fn undo_change(@core.CellRef, RecordedEntry, Entry) -> Result[CellWrite, Unit]
@@ -750,6 +752,13 @@ pub(all) struct TableRow {
   cells : Array[(String, FlatValue)]
   levels : Array[(String, Int32)]
 }
+
+#derive(Eq, @debug.Debug)
+pub(all) enum TextPart {
+  Plain(String)
+  Ref(text~ : String, go~ : String)
+}
+pub fn TextPart::to_json(Self) -> @json.Json
 
 #derive(Eq, @debug.Debug)
 pub(all) struct TextTable {

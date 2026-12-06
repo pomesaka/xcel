@@ -8,10 +8,8 @@
 
 ///|
 /// 返事の文の 1 片。
-// derive はテストの assert_eq だけが使う
-#warnings("-unused_value")
 #derive(Eq, Debug)
-priv enum TextPart {
+pub(all) enum TextPart {
   Plain(String)
   /// 番地。text は文に書かれたまま、go は押すと移る行き先（`#` を除いた link_target の形 `'シート'!範囲`）
   Ref(text~ : String, go~ : String)
@@ -20,7 +18,7 @@ priv enum TextPart {
 ///|
 /// 文 text を、番地とほかの文の片に分ける。sheet はコメントのシート、names はブックのシートの名前、used は sheet の
 /// 使っている範囲（セルが無いか、まだ分からなければ None。シート名の無い番地を拾わない）。
-fn text_parts(
+pub fn text_parts(
   text : String,
   sheet : String,
   names : Array[String],
@@ -154,7 +152,7 @@ fn sheet_ref(name : String, range : @core.Range) -> String {
 
 ///|
 /// 片の JSON（パネルの描画が読む）。番地は {"text", "go"}、ほかは {"text"}。
-fn TextPart::to_json(self : TextPart) -> Json {
+pub fn TextPart::to_json(self : TextPart) -> Json {
   match self {
     Plain(t) => { "text": Json::string(t) }
     Ref(text~, go~) => { "text": Json::string(text), "go": Json::string(go) }
