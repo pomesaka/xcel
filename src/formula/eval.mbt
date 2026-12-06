@@ -35,6 +35,8 @@ pub(all) struct Env {
   /// シートに限った名前と、ブック全体の名前のどちらを返すかも、引く側が sheet を見て決める。sheet は、
   /// `Sheet1!名前` と書かれたときはそのシート名（書かれた綴りのまま）、名前だけのときは None で式のシート
   defined_name : (String?, String) -> Expr?
+  /// 式の `[n]` が指す外部のブック（core の Workbook::external）。無ければ None で、参照は #REF! になる
+  external : (Int32) -> @core.ExternalBook?
   /// 評価で作った参照の範囲（OFFSET の結果と、片側が関数か名前の `:`）を知らせる。シート名は書かれた綴りのまま。
   /// 再計算は、これを次の評価までの依存として覚える（Expr::has_dynamic_refs）。使わないなら何もしない関数を渡す
   dynamic_ref : (String, @core.Range) -> Unit
@@ -324,6 +326,11 @@ fn eval_node(e : Expr, ctx : Ctx) -> Val {
         _ => Scalar(Error(Name))
       }
     }
+    External(book, target) =>
+      match (ctx.env.external)(book) {
+        Some(b) => external_value(b, target, ctx, 0)
+        None => Scalar(Error(Ref))
+      }
     SheetName(s, n) =>
       match (ctx.env.defined_name)(Some(s), n) {
         Some(x) if ctx.depth < 32 =>
@@ -828,4 +835,73 @@ fn power(x : Double, y : Double) -> Double raise Fail {
     raise Fail(Div0)
   }
   finite(@math.pow(x, y))
+}
+
+///|
+/// 外部の参照の値。控えの値を読み、範囲は配列にする（外部のブックのセルは参照にしない）。名前は、外部のブックの名前の
+/// 式がそのブックのセルか範囲なら、それを読む。無い名前は #NAME?、ほかの名前の式（数、関数）は評価せず #REF!。
+/// 範囲は、控えのセルのある所までに切る（列全体の `A:A` を 1,048,576 行の配列にしない）。
+/// FIXME: 外部のブックの名前の式が、セルと範囲のほかのとき（定数、式）の値を、Excel がどう出すかは確かめていない
+fn external_value(
+  book : @core.ExternalBook,
+  target : ExternalTarget,
+  ctx : Ctx,
+  depth : Int32,
+) -> Val {
+  match target {
+    BookCell(s, a) =>
+      match shift_addr(a, ctx.drow, ctx.dcol) {
+        Some(a) =>
+          match book.value(s, a.to_cell_ref()) {
+            Some(v) => Scalar(v)
+            None => Scalar(Error(Ref))
+          }
+        None => Scalar(Error(Ref))
+      }
+    BookArea(s, area) => {
+      guard shift_area(area, ctx.drow, ctx.dcol) is Some(area) &&
+        book.sheet_index(s) is Some(i) else {
+        return Scalar(Error(Ref))
+      }
+      let (top, bottom) = area_bounds(area)
+      let mut last_row = top.row
+      let mut last_col = top.col
+      guard book.cells.get(i) is Some(cached) else { return Scalar(Error(Ref)) }
+      for at, _ in cached.values {
+        last_row = @cmp.maximum(last_row, at.row)
+        last_col = @cmp.maximum(last_col, at.col)
+      }
+      let end_row = @cmp.minimum(bottom.row, last_row)
+      let end_col = @cmp.minimum(bottom.col, last_col)
+      let rows = []
+      for r = top.row; r <= end_row; r = r + 1 {
+        let row = []
+        for c = top.col; c <= end_col; c = c + 1 {
+          row.push(book.value(s, { row: r, col: c, }).unwrap_or(Empty))
+        }
+        rows.push(row)
+      }
+      if rows.length() == 1 && rows[0].length() == 1 {
+        Scalar(rows[0][0])
+      } else {
+        Arr(rows)
+      }
+    }
+    BookName(s, n) => {
+      // 外部のブックに無い名前と、式の無い名前は #NAME?。根拠: Excel が保存した値。公開のテストのブック（formulas の
+      // test/test_files/test.xlsx）で、refersTo の無い外部の名前 `[2]!A` は #NAME? だった（2026-12-06 に確かめた）
+      guard book.name_text(s, n) is Some(text) && text != "" else {
+        return Scalar(Error(Name))
+      }
+      guard depth < 8 else { return Scalar(Error(Ref)) }
+      let e = parse(text) catch { _ => return Scalar(Error(Ref)) }
+      let inner = match e {
+        Cell(Some(sh), a) => BookCell(sh, a)
+        Area(Some(sh), a) => BookArea(sh, a)
+        _ => return Scalar(Error(Ref))
+      }
+      // 名前の式の番地は、写した式でもずらさない
+      external_value(book, inner, { ..ctx, drow: 0, dcol: 0, }, depth + 1)
+    }
+  }
 }

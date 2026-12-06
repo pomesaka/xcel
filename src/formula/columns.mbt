@@ -71,6 +71,7 @@ fn Expr::rename_column(
       | Ref3d(_)
       | Name(_)
       | SheetName(_, _)
+      | External(_, _)
       | OptionalParam(_)
       | ArrayConst(_)
       | Missing => e

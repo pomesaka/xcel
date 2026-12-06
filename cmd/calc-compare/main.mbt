@@ -442,6 +442,7 @@ fn shape(x : @formula.Expr) -> String {
     Cell(_) => "セル"
     Area(_) => "範囲"
     Ref3d(_) => "3D 参照"
+    External(_, _) => "外部の参照"
     Name(_) | SheetName(_, _) => "名前"
     OptionalParam(_) => "省ける引数"
     Unary(_, y) | Percent(y) | Paren(y) => shape(y)

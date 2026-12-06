@@ -97,6 +97,7 @@ fn write_expr(
       write_sheet(buf, Some(sheet))
       buf.write_string(n)
     }
+    External(book, target) => write_external(buf, book, target)
     Name(n) => {
       if bound_spelling(scope, n) is Some(_) {
         buf.write_string("_xlpm.")
@@ -234,6 +235,36 @@ fn number_literal(n : Double) -> String {
 }
 
 ///|
+/// 外部の参照。シート名が引用を要らなければ `[1]Sheet1!A1`、要れば番号ごと引用して `'[1]My Sheet'!A1`、名前だけなら
+/// `[1]!名前`。
+fn write_external(
+  buf : StringBuilder,
+  book : Int32,
+  target : ExternalTarget,
+) -> Unit {
+  let sheet = match target {
+    BookCell(s, _) | BookArea(s, _) | BookName(Some(s), _) => Some(s)
+    BookName(None, _) => None
+  }
+  match sheet {
+    Some(s) if sheet_needs_quote(s) => {
+      buf.write_char('\'')
+      buf.write_string("[\{book}]")
+      buf.write_string(s.replace_all(old="'", new="''"))
+      buf.write_char('\'')
+    }
+    Some(s) => buf.write_string("[\{book}]\{s}")
+    None => buf.write_string("[\{book}]")
+  }
+  buf.write_char('!')
+  match target {
+    BookCell(_, a) => write_cell_addr(buf, a)
+    BookArea(_, area) => write_area(buf, None, area)
+    BookName(_, n) => buf.write_string(n)
+  }
+}
+
+///|
 fn write_sheet(buf : StringBuilder, sheet : String?) -> Unit {
   match sheet {
     None => ()
@@ -359,6 +390,18 @@ pub fn Expr::shift(
         Some(a2) => Ref3d(span, a2)
         None => Error(Ref)
       }
+    External(_, _) if !qualified => self
+    External(book, BookCell(s, a)) =>
+      match shift_addr(a, drow, dcol) {
+        Some(b) => External(book, BookCell(s, b))
+        None => Error(Ref)
+      }
+    External(book, BookArea(s, area)) =>
+      match shift_area(area, drow, dcol) {
+        Some(a2) => External(book, BookArea(s, a2))
+        None => Error(Ref)
+      }
+    External(_, BookName(_, _)) => self
     Unary(op, x) => Unary(op, go(x))
     Percent(x) => Percent(go(x))
     Binary(op, l, r) => Binary(op, go(l), go(r))
