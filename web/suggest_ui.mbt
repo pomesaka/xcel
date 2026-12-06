@@ -191,7 +191,7 @@ fn suggest_key(app : App, key : String) -> Bool {
 fn accept_suggest(app : App, k : Int32) -> Unit {
   guard app.suggest is Some(s) && s.names.get(k) is Some(name) else { return }
   let (next, at) = replace_word(input_text_now(), s.start, input_caret(), name)
-  set_input_text_caret(next, at)
+  put_typed(app, next, at)
   app.suggest = None
   app.point = None
   schedule(app)

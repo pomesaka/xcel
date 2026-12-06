@@ -23,8 +23,9 @@ priv struct EditClash {
 ///|
 /// 人が札を見たか。札が出た後に人が打っている文を変えていれば、札を見て打ち続けたとみなし、次の確定は上書きにする。
 /// 文を変えずに確定が来たら（change が確定の直前に届いた）、人は札を見ていないので、1 回だけ断る。
-/// WHY キーでなく文で決める: IME の変換中のキー、Dead、矢印、F4 は文を変えずに打てる（矢印と F4 で差し込む参照は input の
-/// イベントを出さない）。IME の確定だけ、caret を動かしただけで Enter を押すと、札を見ないまま上書きする
+/// 文が変わったかは、入力欄の input のイベントと、人の操作で文を書き換える put_typed（参照の差し込み、F4、関数の候補）で見る。
+/// WHY キーでなく文で決める: IME の変換中のキー、Dead、caret だけを動かす矢印は、文を変えずに打てる。IME の確定だけ、
+/// caret を動かしただけで Enter を押すと、札を見ないまま上書きする
 // Debug はテストの assert_eq だけが使う
 #warnings("-unused_value")
 #derive(Eq, Debug)
@@ -78,6 +79,14 @@ fn EditClash::on_input(self : EditClash, typed : String) -> EditClash {
     Unseen(_, shown) if shown != typed => { ..self, seen: Seen, }
     _ => self
   }
+}
+
+///|
+/// 人の操作（参照の差し込み、F4 の `$`、関数の候補の確定）で、打っている文を text にし caret を置く。input のイベントは
+/// 出ないので、衝突の札を見たかもここで決める（ほかの書き手の変更に合わせた書き換えは、これを通さない）。
+fn put_typed(app : App, text : String, caret : Int32) -> Unit {
+  set_input_text_caret(text, caret)
+  app.clash = app.clash.map(c => c.on_input(text))
 }
 
 ///|
