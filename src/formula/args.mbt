@@ -28,7 +28,7 @@ fn value_arg(
   i : Int32,
   ctx : Ctx,
 ) -> @core.Value raise Fail {
-  need(scalar(eval(args[i], ctx), ctx))
+  need(scalar(eval(args[i], ctx), ctx, arg=args[i]))
 }
 
 ///|

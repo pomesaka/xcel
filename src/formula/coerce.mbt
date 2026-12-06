@@ -3,10 +3,10 @@
 /// 読めなければ #VALUE!。
 /// 根拠: 演算子の文書の例 `="1"+"2"` は 3、`=1+"$4.00"` は 5、`=SQRT("8+1")` は #VALUE!
 /// （https://support.microsoft.com/en-us/office/calculation-operators-and-precedence-in-excel-48be406d-4975-4d31-b2b8-7af9e0e2878a）。
-/// 呼んでいる関数が bool_rejecting_functions にあれば、真偽値は数にせず #VALUE!（ctx.rejects_bool）。
+/// 呼んでいる関数が旧アドインの関数（toolpak_functions）なら、真偽値は数にせず #VALUE!（ctx.toolpak）。
 fn to_number(v : @core.Value, ctx : Ctx) -> Double raise Fail {
   match v {
-    Bool(_) if ctx.rejects_bool => raise Fail(Value)
+    Bool(_) if ctx.toolpak => raise Fail(Value)
     _ => coerce_number(v, ctx.env)
   }
 }

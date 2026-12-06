@@ -132,27 +132,32 @@ let cube_functions : Array[String] = [
 ]
 
 ///|
-/// 真偽値を数にしない関数。数の引数（直接の値、セル、配列の要素）に来た真偽値を 1 と 0 にせず #VALUE! にする。
-/// Excel 2003 までアドインの Analysis ToolPak にあった関数と、その後に足された ERF.PRECISE と ERFC.PRECISE。
+/// 旧アドインの関数。Excel 2003 までアドインの Analysis ToolPak にあった関数と、その後に足された ERF.PRECISE、
+/// ERFC.PRECISE、IMCOSH などの複素数の関数。ほかの関数と違う振る舞いが 2 つある。
+/// - 真偽値を数にしない。数の引数（直接の値、セル、配列の要素）に来た真偽値を 1 と 0 にせず #VALUE! にする（to_number）
+/// - 持ち上げない。配列の評価でも、1 つの値として読む引数の範囲は暗黙の交差、配列は左上にする（scalar）
 /// 根拠: Excel が保存した値。公開のテストのブック（formulas の test/test_files/test.xlsx）で、ここに挙げた関数のうち
 /// 真偽値のセルを渡した 40 余りの式がどれも #VALUE! で、ISOWEEKNUM、ROUND、NORM.DIST などほかの関数は 1 と 0 として計算していた
-/// （2026-12-06 に確かめた）。文書には書かれていない。
+/// （2026-12-06 に確かめた）。同じブックの配列数式で、範囲を渡した 60 余りの式（ERF、EDATE、COMPLEX、IMCOSH、MROUND、
+/// CUMIPMT など）が暗黙の交差の値（式のセルが範囲と交わらないので #VALUE!）で、LEN、ROUND、VALUE などほかの関数は
+/// 要素ごとに計算していた（2026-12-06 に確かめた）。文書には書かれていない。
 /// FIXME: 表のうち、テストのブックに真偽値を渡した式が無い関数（ACCRINT、COUPPCD、ODDFYIELD、PRICEMAT、QUOTIENT、
-/// SERIESSUM、WORKDAY、YIELDMAT など）は、実機で確かめていない
-let bool_rejecting_functions : @hashset.HashSet[String] = @hashset.HashSet([
+/// SERIESSUM、WORKDAY、YIELDMAT、IMCOSH などの 2013 年に足された複素数の関数）は、真偽値の扱いを実機で確かめていない
+let toolpak_functions : @hashset.HashSet[String] = @hashset.HashSet([
   "ACCRINT", "ACCRINTM", "AMORDEGRC", "AMORLINC", "BESSELI", "BESSELJ", "BESSELK",
   "BESSELY", "BIN2DEC", "BIN2HEX", "BIN2OCT", "COMPLEX", "CONVERT", "COUPDAYBS",
   "COUPDAYS", "COUPDAYSNC", "COUPNCD", "COUPNUM", "COUPPCD", "CUMIPMT", "CUMPRINC",
   "DEC2BIN", "DEC2HEX", "DEC2OCT", "DELTA", "DISC", "DOLLARDE", "DOLLARFR", "DURATION",
   "EDATE", "EFFECT", "EOMONTH", "ERF", "ERF.PRECISE", "ERFC", "ERFC.PRECISE", "FACTDOUBLE",
   "FVSCHEDULE", "GCD", "GESTEP", "HEX2BIN", "HEX2DEC", "HEX2OCT", "IMABS", "IMAGINARY",
-  "IMARGUMENT", "IMCONJUGATE", "IMCOS", "IMDIV", "IMEXP", "IMLN", "IMLOG10", "IMLOG2",
-  "IMPOWER", "IMPRODUCT", "IMREAL", "IMSIN", "IMSQRT", "IMSUB", "IMSUM", "INTRATE",
-  "ISEVEN", "ISODD", "LCM", "MDURATION", "MROUND", "MULTINOMIAL", "NETWORKDAYS",
-  "NOMINAL", "OCT2BIN", "OCT2DEC", "OCT2HEX", "ODDFPRICE", "ODDFYIELD", "ODDLPRICE",
-  "ODDLYIELD", "PRICE", "PRICEDISC", "PRICEMAT", "QUOTIENT", "RANDBETWEEN", "RECEIVED",
-  "SERIESSUM", "SQRTPI", "TBILLEQ", "TBILLPRICE", "TBILLYIELD", "WEEKNUM", "WORKDAY",
-  "XIRR", "XNPV", "YEARFRAC", "YIELD", "YIELDDISC", "YIELDMAT",
+  "IMARGUMENT", "IMCONJUGATE", "IMCOS", "IMCOSH", "IMCOT", "IMCSC", "IMCSCH", "IMDIV",
+  "IMEXP", "IMLN", "IMLOG10", "IMLOG2", "IMPOWER", "IMPRODUCT", "IMREAL", "IMSEC",
+  "IMSECH", "IMSIN", "IMSINH", "IMSQRT", "IMSUB", "IMSUM", "IMTAN", "INTRATE", "ISEVEN",
+  "ISODD", "LCM", "MDURATION", "MROUND", "MULTINOMIAL", "NETWORKDAYS", "NOMINAL",
+  "OCT2BIN", "OCT2DEC", "OCT2HEX", "ODDFPRICE", "ODDFYIELD", "ODDLPRICE", "ODDLYIELD",
+  "PRICE", "PRICEDISC", "PRICEMAT", "QUOTIENT", "RANDBETWEEN", "RECEIVED", "SERIESSUM",
+  "SQRTPI", "TBILLEQ", "TBILLPRICE", "TBILLYIELD", "WEEKNUM", "WORKDAY", "XIRR",
+  "XNPV", "YEARFRAC", "YIELD", "YIELDDISC", "YIELDMAT",
 ])
 
 ///|
@@ -162,21 +167,174 @@ fn call(name : String, args : Array[Expr], ctx : Ctx) -> Val {
   let ctx = {
     ..ctx,
     cube_args: cube_functions.contains(name),
-    rejects_bool: bool_rejecting_functions.contains(name),
+    toolpak: toolpak_functions.contains(name),
   }
-  try {
-    match bound_value(ctx, name) {
-      Some(v) => apply_val(v, args, ctx)
-      None =>
-        if implemented_functions.contains(name) {
-          dispatch(name, args, ctx)
-        } else {
-          call_defined(name, args, ctx)
-        }
-    }
-  } catch {
+  call_once(name, args, ctx)
+}
+
+///|
+/// call の本体。名前の引き方は call のとおり。
+fn invoke(name : String, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
+  match bound_value(ctx, name) {
+    Some(v) => apply_val(v, args, ctx)
+    None =>
+      if implemented_functions.contains(name) {
+        dispatch(name, args, ctx)
+      } else {
+        call_defined(name, args, ctx)
+      }
+  }
+}
+
+///|
+/// 関数を呼び、持ち上げの合図（Lift）を受けて、持ち上げて呼び直す（call_lifted）。
+fn call_once(name : String, args : Array[Expr], ctx : Ctx) -> Val {
+  invoke(name, args, ctx) catch {
     Fail(e) => Scalar(Error(e))
+    Lift(e, v) =>
+      match args.search_by(a => physical_equal(a, e)) {
+        Some(i) => call_lifted(name, args, ctx, i, v)
+        // FIXME: 合図は scalar に args[i] を渡した所からしか来ないので、ここには来ない。来れば持ち上げの誤り
+        None => Scalar(Error(Value))
+      }
   }
+}
+
+///|
+/// 持ち上げ。関数を要素ごとに呼んで配列で返す。first は合図を出した引数の番号、v はその値。
+/// 引数は要素の数だけ評価し直さない。合図の後に、省いた引数のほかを 1 度評価する（合図の前に関数が読んだ引数は、
+/// それで 2 度になる）。要素ごとの呼び出しでは、引数を
+/// 構文解析が作らない綴りの名前（lift_slot）に置き換え、その名前に値を束縛する。持ち上げた引数にはその要素を、
+/// ほかの引数には評価した値（範囲は範囲のまま）を束縛する。
+/// 形は演算子（lift2）と同じ決まりで、1 行か 1 列の並びは広げ、合わない所は #N/A。要素の呼び出しの中で別の
+/// 引数が合図を出せば、その引数を加えて全部をやり直す。要素ごとの結果が範囲か配列なら、結果の形を広げ、
+/// その要素の位置の値を同じ決まりで選ぶ（lift_elements。`CHOOSE({1,2},A1:A3,B1:B3)` は 3 行 2 列、
+/// `IF(A1:A3>0,B1:B3)` は行ごとに B の同じ行）。
+/// FIXME: 要素ごとに形の違う配列を返す関数（`SEQUENCE({2,3})`）の Excel の値は確かめていない。上の決まりで選んでいる。
+/// FIXME: 配列を返す関数の 1 つの値の引数に配列を渡した式で、公開のテストのブック（formulas の test.xlsx）の保存値が
+/// 持ち上げと合わないものがある（MAKEARRAY の rows に範囲で #VALUE!、TAKE の columns に配列で左上の値の結果）。
+/// 同じブックの TOROW と TEXTSPLIT は持ち上げで合う。決まりが分からないので、まだ持ち上げている
+/// 合図の前に読んだ引数がエラー値なら、配列でなく 1 つのエラー値になる（`ROUND(1/0,{1,2})` は ROUND が先に読む
+/// number で #DIV/0! を投げる）。Excel の値は確かめていない
+fn call_lifted(
+  name : String,
+  args : Array[Expr],
+  ctx : Ctx,
+  first : Int32,
+  v : Val,
+) -> Val {
+  let ctx = if ctx.grids is None {
+    { ..ctx, grids: Some(Map([])), }
+  } else {
+    ctx
+  }
+  let vals : Array[Val?] = args.mapi((k, a) => {
+    if k == first {
+      Some(v)
+    } else if a is Missing {
+      None
+    } else {
+      Some(eval(a, ctx))
+    }
+  })
+  let given = args.mapi((k, a) => {
+    if vals[k] is Some(_) {
+      Name(lift_slot(k))
+    } else {
+      a
+    }
+  })
+  for lifted = [(first, lift_rows(v, ctx))] {
+    match lift_elements(name, given, vals, lifted, ctx) {
+      Ok(out) => break Arr(out)
+      Err((k, v)) => continue [..lifted, (k, lift_rows(v, ctx))]
+    }
+  }
+}
+
+///|
+/// 持ち上げで k 番目の引数に束縛する名前。`\u{1}` は構文解析が名前に読まないので、式に書いた名前と重ならない。
+fn lift_slot(k : Int32) -> String {
+  "\u{1}lift\{k}"
+}
+
+///|
+/// 持ち上げる値の並び。
+fn lift_rows(v : Val, ctx : Ctx) -> Array[Array[@core.Value]] {
+  match v {
+    Ref(s, r) => materialize(ctx, s, r)
+    _ => to_rows(v)
+  }
+}
+
+///|
+/// call_lifted の要素ごとの呼び出し。別の引数が合図を出せば、その番号と値を Err で返す。
+/// 結果の形は、持ち上げた並びと要素ごとの結果の並びの、行と列の数の大きいほう。(i, j) の値は、(i, j) を
+/// 持ち上げた並びに広げた位置の要素で呼んだ結果を、さらに (i, j) に広げた値。どちらかで広げられなければ #N/A。
+fn lift_elements(
+  name : String,
+  given : Array[Expr],
+  vals : Array[Val?],
+  lifted : Array[(Int32, Array[Array[@core.Value]])],
+  ctx : Ctx,
+) -> Result[Array[Array[@core.Value]], (Int32, Val)] {
+  let lh = lifted.fold(init=1, (m, l) => @cmp.maximum(m, l.1.length()))
+  let lw = lifted.fold(init=1, (m, l) => @cmp.maximum(m, l.1[0].length()))
+  // 要素ごとの結果。持ち上げた並びの大きさが合わない位置は None
+  let results : Array[Array[Array[Array[@core.Value]]?]] = []
+  let mut h = lh
+  let mut w = lw
+  for i = 0; i < lh; i = i + 1 {
+    let row = []
+    for j = 0; j < lw; j = j + 1 {
+      let locals = ctx.locals.copy()
+      let mut fits = true
+      for k = 0; k < vals.length(); k = k + 1 {
+        guard vals[k] is Some(v) else { continue }
+        let bound = match lifted.search_by(l => l.0 == k) {
+          Some(l) =>
+            match broadcast(lifted[l].1, i, j) {
+              Some(x) => Val::Scalar(x)
+              None => {
+                fits = false
+                break
+              }
+            }
+          None => v
+        }
+        locals.push((lift_slot(k), Bound(bound)))
+      }
+      if !fits {
+        row.push(None)
+        continue
+      }
+      let ectx = { ..ctx, locals, }
+      let v = invoke(name, given, ectx) catch {
+        Fail(e) => Scalar(Error(e))
+        Lift(e, v) =>
+          match given.search_by(a => physical_equal(a, e)) {
+            Some(k) if !lifted.iter().any(l => l.0 == k) => return Err((k, v))
+            // FIXME: 持ち上げた引数には 1 つの値を束縛したので、合図は来ない。来れば持ち上げの誤り
+            _ => Scalar(Error(Value))
+          }
+      }
+      let rows = to_rows(operand(v, ectx))
+      h = @cmp.maximum(h, rows.length())
+      w = @cmp.maximum(w, rows[0].length())
+      row.push(Some(rows))
+    }
+    results.push(row)
+  }
+  Ok(
+    Array::makei(h, i => {
+      Array::makei(w, j => {
+        match broadcast(results, i, j) {
+          Some(Some(rows)) => broadcast(rows, i, j).unwrap_or(Error(NA))
+          _ => Error(NA)
+        }
+      })
+    }),
+  )
 }
 
 ///|
@@ -595,7 +753,7 @@ fn dispatch_more(
 }
 
 ///|
-/// FIXME: 配列数式で条件が配列のとき、要素ごとに枝を選ぶ（いまは左上の値で 1 つの枝を選ぶ）。
+/// IF。配列の評価で条件が範囲か配列なら、持ち上げ（call_lifted）で要素ごとに枝を選ぶ。
 fn fn_if(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
   check_argc(args, 1, 3)
   let c = bool_arg(args, 0, ctx)
@@ -703,8 +861,7 @@ fn fn_switch(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
 
 ///|
 /// IS の関数。引数を変換せずに型を見る。エラーでも投げない。
-/// FIXME: 配列を要素ごとに見ない（左上の値だけ）。LET の文書の例 2 の `IF(ISBLANK(filteredRange),"-",filteredRange)` が
-/// 空のセルを "-" にしない。
+/// 配列の評価では、範囲と配列を要素ごとに見る（持ち上げ）。
 fn is_fn(
   args : Array[Expr],
   ctx : Ctx,
