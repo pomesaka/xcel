@@ -64,6 +64,11 @@ test "COMPLEX と IM 系: 読み方、接尾辞、エラー" {
       ("IMPOWER(\"1+i\",\"x\")", err(Value)),
       // 接尾辞は引数でそろえ、書いた接尾辞を結果に使う（FIXME は complex.mbt）
       ("IMSUM(\"1+i\",\"1+j\")", err(Value)),
+      ("IMSUB(\"1+i\",\"1+j\")", err(Num)),
+      ("IMDIV(\"1+i\",\"1+j\")", err(Num)),
+      // 指数が -6 以下なら指数表記、-5 までは小数で書く
+      ("COMPLEX(0.000012,0.0000034)", t("0.000012+3.4E-06i")),
+      ("COMPLEX(-5E-12,1)", t("-5E-12+i")),
       ("IMSUM(\"1+j\",2)", t("3+j")),
       ("IMCONJUGATE(\"1+j\")", t("1-j")),
       // 文書に無いエラー（FIXME は complex.mbt）

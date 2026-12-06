@@ -92,7 +92,9 @@ fn dispatch_complex(
       check_argc(args, 2, 2)
       let a = cx_arg(args, 0, ctx)
       let b = cx_arg(args, 1, ctx)
-      let suffix = same_suffix([a.suffix, b.suffix])
+      // i と j が混ざれば #NUM!（IMSUM と IMPRODUCT は #VALUE!）。根拠は Excel が保存した値
+      // （IMDIV("3.1+2j","-3+2i") と IMSUB の同じ組が #NUM!、IMPRODUCT と IMSUM の同じ組が #VALUE!）
+      let suffix = same_suffix([a.suffix, b.suffix], mismatch=Num)
       cx_val(
         if name == "IMSUB" {
           { re: a.z.re - b.z.re, im: a.z.im - b.z.im, }
@@ -205,14 +207,17 @@ fn real_part(cs : Array[Char], from : Int32, to : Int32) -> Double raise Fail {
 }
 
 ///|
-/// 引数の接尾辞。書いたものがそろっていればそれ、無ければ i、そろわなければ #VALUE!。
-fn same_suffix(suffixes : Array[Char?]) -> Char raise Fail {
+/// 引数の接尾辞。書いたものがそろっていればそれ、無ければ i、そろわなければ mismatch（既定は #VALUE!）。
+fn same_suffix(
+  suffixes : Array[Char?],
+  mismatch~ : @core.ErrorValue = Value,
+) -> Char raise Fail {
   let mut out : Char? = None
   for s in suffixes {
     match (out, s) {
       (_, None) => ()
       (None, Some(c)) => out = Some(c)
-      (Some(a), Some(b)) if a != b => raise Fail(Value)
+      (Some(a), Some(b)) if a != b => raise Fail(mismatch)
       _ => ()
     }
   }
@@ -226,8 +231,10 @@ fn cx_val(z : Cx, suffix : Char) -> Val raise Fail {
   if z.re.is_nan() || z.im.is_nan() || z.re.is_inf() || z.im.is_inf() {
     raise Fail(Num)
   }
-  let re = number_to_text(z.re)
-  let im = number_to_text(z.im)
+  // 指数が -6 以下なら指数表記にする。根拠は Excel が保存した値（IMEXP の "2.24044486393732E-06-2.99158552811404E-07j"
+  // と、IMSIN の "0.0000692442674613868-1.00005873951153j"）
+  let re = number_to_text(z.re, min_fixed_exp=-5)
+  let im = number_to_text(z.im, min_fixed_exp=-5)
   let text = if im == "0" {
     re
   } else {
