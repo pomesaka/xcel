@@ -1589,7 +1589,9 @@ fn on_rows(app : App, j : Json) -> Unit {
   load_comments(app)
   match app.sheet {
     Some(sv) if sv.name == sheet => {
+      // セルの挿入と削除（帯の編集）は、シートの行と列の数を変えない
       let delta = match edit {
+        _ if edit.across() is Band(..) => 0
         Insert(count~, ..) => count
         Delete(count~, ..) => -count
       }
@@ -1601,7 +1603,10 @@ fn on_rows(app : App, j : Json) -> Unit {
         Rows => sv.rows.count()
         Cols => sv.cols.count()
       }
-      app.sel = app.sel.shift_lines(edit, n + delta)
+      // 帯の編集では、選んだ範囲を動かさない（Excel もセルの挿入と削除の後に同じ範囲を選んだまま）
+      if edit.across() is Whole {
+        app.sel = app.sel.shift_lines(edit, n + delta)
+      }
       if !app.editing {
         load_input(app)
       }

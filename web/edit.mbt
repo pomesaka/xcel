@@ -930,12 +930,9 @@ fn axis_of(edit : @core.LineEdit) -> @core.Axis {
 }
 
 ///|
-/// 行か列の編集の後の、セルの番地。消えた行か列なら None。
+/// 行か列の編集の後の、セルの番地。消えた行か列なら None。セルの挿入と削除（帯の編集）では、帯の外のセルは動かない。
 fn shift_cell(edit : @core.LineEdit, at : @core.CellRef) -> @core.CellRef? {
-  match axis_of(edit) {
-    Rows => edit.index(at.row).map(row => { ..at, row, })
-    Cols => edit.index(at.col).map(col => { ..at, col, })
-  }
+  edit.cell(at)
 }
 
 ///|

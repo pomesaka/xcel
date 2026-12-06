@@ -1,12 +1,14 @@
 ///|
 /// 動いている xcel-serve を通すコマンド（set、format、row-height、col-width、hide-rows、show-rows、hide-cols、show-cols、filter、merge、unmerge、set-validation、
-/// delete-validation、set-cf、delete-cf、add-sheet、rename-sheet、delete-sheet、insert-rows、delete-rows、insert-cols、delete-cols、move、sort、changes、save、comments、reply、resolve）。
+/// delete-validation、set-cf、delete-cf、add-sheet、rename-sheet、delete-sheet、insert-rows、delete-rows、insert-cols、delete-cols、insert-cells、delete-cells、move、sort、changes、save、comments、reply、resolve）。
 /// 書き込みはサーバーの 1 点を通すので、CLI はファイルを直に書かない。サーバーが無ければ断る。
 priv enum RemoteOp {
   /// input は打ったままの文字。ブックの日付の基準が分かってから @view.parse_entry で読む
   Set(sheet~ : String?, target~ : SetTarget, input~ : String)
   /// 行か列の挿入と削除。送る先の口は @view.line_edit_path が編集から決める
   Lines(sheet~ : String?, edit~ : @core.LineEdit)
+  /// セルの挿入か削除。shift が down か right なら挿入（@view.CellsBody）
+  Cells(sheet~ : String?, range~ : @core.Range, shift~ : @core.CellShift)
   /// 行の高さか列の幅。size が None なら既定に戻す
   Size(
     sheet~ : String?,
@@ -144,6 +146,29 @@ fn parse_remote(args : Array[String]) -> RemoteCommand? raise UsageError {
         Delete(axis~, at~, count~, across=Whole)
       }
       Some({ path, op: Lines(sheet=flags.get("sheet"), edit~), })
+    }
+    "insert-cells" | "delete-cells" => {
+      let (pos, flags) = parse_flags(rest, ["sheet", "shift"])
+      guard pos is [path, r] else { raise bad() }
+      // 番地は Excel と同じく小文字でも受ける
+      guard @core.Range::parse(r.to_upper()) is Some(range) else {
+        raise UsageError("not a range: " + r)
+      }
+      let insert = name == "insert-cells"
+      guard flags.get("shift") is Some(s) else {
+        raise UsageError(
+          if insert {
+            "--shift down か --shift right を付ける"
+          } else {
+            "--shift up か --shift left を付ける"
+          },
+        )
+      }
+      let shift = match @view.parse_shift(s, insert) {
+        Ok(x) => x
+        Err(m) => raise UsageError(m)
+      }
+      Some({ path, op: Cells(sheet=flags.get("sheet"), range~, shift~), })
     }
     "row-height" | "col-width" => {
       let (pos, flags) = parse_flags(rest, ["sheet"])
@@ -577,6 +602,20 @@ fn remote_request(
             "at": Json::number(at.to_double()),
             "count": Json::number(count.to_double()),
           }),
+        ),
+      )
+    }
+    Cells(sheet~, range~, shift~) => {
+      let name = match sheet_name(sheet) {
+        Ok(n) => n
+        Err(m) => return Err(m)
+      }
+      let body : @view.CellsBody = { sheet: name, range, shift, base: None, }
+      Ok(
+        (
+          POST,
+          @view.cells_edit_path(shift is (Down | Right)),
+          Some(body.to_json()),
         ),
       )
     }

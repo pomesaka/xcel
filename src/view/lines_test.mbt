@@ -96,3 +96,102 @@ test "parse_line_edit は axis が無ければ行の編集にする" {
     Ok(Insert(axis=Rows, at=2, count=1, across=Whole)),
   )
 }
+
+///|
+test "帯の編集の JSON は across を持ち、読み直すと同じ。across が無ければ Whole" {
+  let band : @core.LineEdit = Insert(
+    axis=Rows,
+    at=2,
+    count=1,
+    across=Band(first=1, last=3),
+  )
+  let j = @view.line_edit_json(band)
+  assert_eq(j, {
+    "axis": "rows",
+    "kind": "insert",
+    "at": 2,
+    "count": 1,
+    "across": { "first": 1, "last": 3 },
+  })
+  assert_eq(@view.parse_line_edit(j), Ok(band))
+  let whole : Json = { "axis": "cols", "kind": "delete", "at": 2, "count": 1 }
+  assert_eq(
+    @view.parse_line_edit(whole),
+    Ok(Delete(axis=Cols, at=2, count=1, across=Whole)),
+  )
+  // 行と列の口の本文も across を読む（セルの口の undo）
+  let body : Json = {
+    "sheet": "S",
+    "at": 2,
+    "count": 1,
+    "across": { "first": 1, "last": 3 },
+  }
+  let r = @view.parse_rows_body(body, (at, count) => {
+    Delete(axis=Rows, at~, count~, across=Whole)
+  }).unwrap()
+  assert_eq(
+    r.edit,
+    Delete(axis=Rows, at=2, count=1, across=Band(first=1, last=3)),
+  )
+  assert_eq(r.to_json(), body)
+  // 逆向きの帯は断る
+  let bad : Json = {
+    "sheet": "S",
+    "at": 2,
+    "across": { "first": 3, "last": 1 },
+  }
+  assert_true(
+    @view.parse_rows_body(bad, (at, count) => {
+      Insert(axis=Rows, at~, count~, across=Whole)
+    })
+    is Err(_),
+  )
+}
+
+///|
+test "セルの口の本文は range と shift を読み、口に合わない向きと形の誤りを断る" {
+  // (挿入の口か, 本文, 読めた編集)
+  let cases : Array[(Bool, Json, @core.LineEdit?)] = [
+    (
+      true,
+      { "sheet": "S", "range": "A3:B4", "shift": "down" },
+      Some(Insert(axis=Rows, at=2, count=2, across=Band(first=0, last=1))),
+    ),
+    (
+      true,
+      { "sheet": "S", "range": "A3:B4", "shift": "right" },
+      Some(Insert(axis=Cols, at=0, count=2, across=Band(first=2, last=3))),
+    ),
+    (
+      false,
+      { "sheet": "S", "range": "A3:B4", "shift": "up" },
+      Some(Delete(axis=Rows, at=2, count=2, across=Band(first=0, last=1))),
+    ),
+    (
+      false,
+      { "sheet": "S", "range": "A3:B4", "shift": "left" },
+      Some(Delete(axis=Cols, at=0, count=2, across=Band(first=2, last=3))),
+    ),
+    (true, { "sheet": "S", "range": "A3:B4", "shift": "up" }, None),
+    (false, { "sheet": "S", "range": "A3:B4", "shift": "right" }, None),
+    (true, { "sheet": "S", "range": "A3:B4", "shift": "x" }, None),
+    (true, { "sheet": "S", "range": "A3:", "shift": "down" }, None),
+    (true, { "sheet": "S", "range": "A3" }, None),
+    (true, { "range": "A3", "shift": "down" }, None),
+    (true, { "sheet": "S", "range": "A3", "shift": "down", "base": -1 }, None),
+  ]
+  for c in cases {
+    let got = @view.parse_cells_body(c.1, c.0).map(b => b.edit()).to_option()
+    assert_eq(got, c.2, msg=c.1.stringify())
+  }
+  let body : @view.CellsBody = {
+    sheet: "S",
+    range: @core.Range::parse("A3:B4").unwrap(),
+    shift: Down,
+    base: Some(4),
+  }
+  assert_eq(
+    @view.parse_cells_body(body.to_json(), true).map(b => b.base),
+    Ok(Some(4)),
+  )
+}
