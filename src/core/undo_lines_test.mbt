@@ -28,9 +28,9 @@ test "乱数の行か列の削除を元に戻すと、シートが削除の前�
     let at = next(12)
     let count = 1 + next(4)
     let edit : @core.LineEdit = if next(2) == 0 {
-      Delete(axis=Rows, at~, count~)
+      Delete(axis=Rows, at~, count~, across=Whole)
     } else {
-      Delete(axis=Cols, at~, count~)
+      Delete(axis=Cols, at~, count~, across=Whole)
     }
     let (_, d) = wb.delete_lines("S", edit, keep_formulas).unwrap()
     let (_, skipped) = wb.undo_delete(d.unwrap(), keep_formulas).unwrap()
@@ -64,9 +64,13 @@ test "delete_lines は削除だけ控えを返し、restoring_edit は同じ所�
   let (_, none) = wb.delete_lines("S", ins(2, 1), keep_formulas).unwrap()
   assert_true(none is None)
   let (_, d) = wb
-    .delete_lines("s", Delete(axis=Cols, at=1, count=2), keep_formulas)
+    .delete_lines(
+      "s",
+      Delete(axis=Cols, at=1, count=2, across=Whole),
+      keep_formulas,
+    )
     .unwrap()
   let d = d.unwrap()
   assert_eq(d.sheet(), "S")
-  assert_eq(d.restoring_edit(), Insert(axis=Cols, at=1, count=2))
+  assert_eq(d.restoring_edit(), Insert(axis=Cols, at=1, count=2, across=Whole))
 }

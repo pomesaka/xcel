@@ -137,9 +137,9 @@ fn on_menu_item(app : App, act : String) -> Unit {
   match (target, act) {
     (Lines(axis~, at~, count~), "insert" | "delete") => {
       let edit : @core.LineEdit = if act == "insert" {
-        Insert(axis~, at~, count~)
+        Insert(axis~, at~, count~, across=Whole)
       } else {
-        Delete(axis~, at~, count~)
+        Delete(axis~, at~, count~, across=Whole)
       }
       post_line(app, @view.line_edit_path(edit), {
         "sheet": Json::string(sv.name),

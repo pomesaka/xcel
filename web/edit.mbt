@@ -408,8 +408,8 @@ fn reverse_of_reply(reply : Json) -> (String, Json)? {
     return None
   }
   let back : @core.LineEdit = match edit {
-    Insert(axis~, at~, count~) => Delete(axis~, at~, count~)
-    Delete(axis~, at~, count~) => Insert(axis~, at~, count~)
+    Insert(axis~, at~, count~, across~) => Delete(axis~, at~, count~, across~)
+    Delete(axis~, at~, count~, across~) => Insert(axis~, at~, count~, across~)
   }
   Some((@view.line_edit_path(back), undo))
 }

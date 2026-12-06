@@ -142,12 +142,21 @@ test "行の編集で循環のセルの番地がずれ、消えた行の循環�
   ])
   let calc = @calc.Calc::new(book, today=0)
   calc.recalc_all() |> ignore
-  calc.edit_lines("Sheet1", Insert(axis=Rows, at=0, count=1)).unwrap() |> ignore
+  calc
+  .edit_lines("Sheet1", Insert(axis=Rows, at=0, count=1, across=Whole))
+  .unwrap()
+  |> ignore
   assert_eq(calc.circular(), keys(["A3", "B3", "A6", "Sheet2!A2"]))
-  calc.edit_lines("Sheet1", Delete(axis=Rows, at=5, count=1)).unwrap() |> ignore
+  calc
+  .edit_lines("Sheet1", Delete(axis=Rows, at=5, count=1, across=Whole))
+  .unwrap()
+  |> ignore
   assert_eq(calc.circular(), keys(["A3", "B3", "Sheet2!A2"]))
   // 循環の片方の列を消すと、残った式は #REF! を読み、循環でなくなる
-  calc.edit_lines("Sheet1", Delete(axis=Cols, at=1, count=1)).unwrap() |> ignore
+  calc
+  .edit_lines("Sheet1", Delete(axis=Cols, at=1, count=1, across=Whole))
+  .unwrap()
+  |> ignore
   assert_eq(calc.circular(), keys(["Sheet2!A2"]))
 }
 
@@ -217,9 +226,9 @@ test "書き込みと行の編集を重ねても、circular は作り直した�
           let axis : @core.Axis = if rng.next(2) == 0 { Rows } else { Cols }
           let at = rng.next(4)
           let edit : @core.LineEdit = if rng.next(2) == 0 {
-            Insert(axis~, at~, count=1)
+            Insert(axis~, at~, count=1, across=Whole)
           } else {
-            Delete(axis~, at~, count=1)
+            Delete(axis~, at~, count=1, across=Whole)
           }
           calc.edit_lines(sheet, edit).unwrap() |> ignore
         }

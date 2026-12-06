@@ -119,8 +119,8 @@ pub fn DeletedLines::sheet(self : DeletedLines) -> String {
 /// 削除を元に戻す挿入（同じ位置、同じ数）。
 pub fn DeletedLines::restoring_edit(self : DeletedLines) -> LineEdit {
   match self.edit {
-    Delete(axis~, at~, count~) | Insert(axis~, at~, count~) =>
-      Insert(axis~, at~, count~)
+    Delete(axis~, at~, count~, across~) | Insert(axis~, at~, count~, across~) =>
+      Insert(axis~, at~, count~, across~)
   }
 }
 
@@ -142,7 +142,7 @@ pub fn Workbook::delete_lines(
   edit : LineEdit,
   rewrite : FormulaRewrite,
 ) -> Result[(LineEditReport, DeletedLines?), ModelError] {
-  guard edit is Delete(axis~, at~, count~) else {
+  guard edit is Delete(axis~, at~, count~, ..) else {
     return self.apply_line_edit(sheet, edit, rewrite).map(r => (r, None))
   }
   guard self.find_index(sheet) is Some(i) else { return Err(NoSheet(sheet)) }
@@ -248,7 +248,7 @@ pub fn Workbook::undo_delete(
     Ok(r) => r
     Err(e) => return Err(e)
   }
-  guard insert is Insert(axis~, at~, count~) else { panic() }
+  guard insert is Insert(axis~, at~, count~, ..) else { panic() }
   match axis {
     Rows => {
       for row = at; row < at + count; row = row + 1 {

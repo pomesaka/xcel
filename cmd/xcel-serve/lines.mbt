@@ -198,18 +198,18 @@ fn apply_rows(
   edits.version = version
   edits.shifted(version, Lines(name, req.edit, restoring=undoing is Some(_)))
   let undo : Json = match req.edit {
-    Delete(axis~, at~, count~) if blocker is None =>
+    Delete(axis~, at~, count~, across~) if blocker is None =>
       @view.RowsBody::{
         sheet: name,
-        edit: Insert(axis~, at~, count~),
+        edit: Insert(axis~, at~, count~, across~),
         base: Some(version),
         deleted: Some(version),
       }.to_json()
     Delete(..) => Json::null()
-    Insert(axis~, at~, count~) =>
+    Insert(axis~, at~, count~, across~) =>
       @view.RowsBody::{
         sheet: name,
-        edit: Delete(axis~, at~, count~),
+        edit: Delete(axis~, at~, count~, across~),
         base: Some(version),
         deleted: None,
       }.to_json()

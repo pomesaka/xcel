@@ -62,17 +62,17 @@ test "Selection: 出来事ごとの次の選択と、打つ先が範囲の中に
     ),
     (
       "上に行を足すと 3 つともずれる",
-      ab_sent.shift_lines(Insert(axis=Rows, at=0, count=2), 8),
+      ab_sent.shift_lines(Insert(axis=Rows, at=0, count=2, across=Whole), 8),
       { cursor: (3, 0), anchor: (2, 0), corner: (3, 1), tab_col: None, },
     ),
     (
       "列を消すと、消えた列の点は消した所の後へ寄る",
-      ab.shift_lines(Delete(axis=Cols, at=1, count=1), 3),
+      ab.shift_lines(Delete(axis=Cols, at=1, count=1, across=Whole), 3),
       { cursor: (0, 0), anchor: (0, 0), corner: (1, 1), tab_col: None, },
     ),
     (
       "打つ先の行を消すと、範囲の残りに寄る",
-      ab_sent.shift_lines(Delete(axis=Rows, at=1, count=1), 5),
+      ab_sent.shift_lines(Delete(axis=Rows, at=1, count=1, across=Whole), 5),
       { cursor: (1, 0), anchor: (0, 0), corner: (1, 1), tab_col: None, },
     ),
     (
@@ -194,17 +194,17 @@ test "Selection: Tab で打ち始めた列と、次の Enter" {
     ),
     (
       "左に列を足すと、覚えた列もずれる",
-      tabbed.shift_lines(Insert(axis=Cols, at=0, count=2), 6),
+      tabbed.shift_lines(Insert(axis=Cols, at=0, count=2, across=Whole), 6),
       one(1, 3, Some(2)),
     ),
     (
       "覚えた列を消すと、消した所の後へ寄る",
-      tabbed.shift_lines(Delete(axis=Cols, at=0, count=1), 3),
+      tabbed.shift_lines(Delete(axis=Cols, at=0, count=1, across=Whole), 3),
       one(1, 0, Some(0)),
     ),
     (
       "行を足しても覚えた列は変わらない",
-      tabbed.shift_lines(Insert(axis=Rows, at=0, count=2), 8),
+      tabbed.shift_lines(Insert(axis=Rows, at=0, count=2, across=Whole), 8),
       one(3, 1, Some(0)),
     ),
     (

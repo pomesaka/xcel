@@ -139,9 +139,9 @@ fn parse_remote(args : Array[String]) -> RemoteCommand? raise UsageError {
         _ => raise UsageError("bad <数> \{count}: a number from 1")
       }
       let edit : @core.LineEdit = if kind == "insert" {
-        Insert(axis~, at~, count~)
+        Insert(axis~, at~, count~, across=Whole)
       } else {
-        Delete(axis~, at~, count~)
+        Delete(axis~, at~, count~, across=Whole)
       }
       Some({ path, op: Lines(sheet=flags.get("sheet"), edit~), })
     }

@@ -149,15 +149,15 @@ test "行の編集とシートの編集を混ぜて保存しても、読み直�
       "名前を変えてから、新しい名前で行を足す",
       [
         (Some(Rename(from="S", to="R")), None),
-        (None, Some(("R", Insert(axis=Rows, at=0, count=2)))),
+        (None, Some(("R", Insert(axis=Rows, at=0, count=2, across=Whole)))),
       ],
     ),
     (
       "行を足してから名前を変える",
       [
-        (None, Some(("S", Insert(axis=Cols, at=1, count=1)))),
+        (None, Some(("S", Insert(axis=Cols, at=1, count=1, across=Whole)))),
         (Some(Rename(from="S", to="R")), None),
-        (None, Some(("T", Delete(axis=Rows, at=5, count=1)))),
+        (None, Some(("T", Delete(axis=Rows, at=5, count=1, across=Whole)))),
       ],
     ),
     (
@@ -165,7 +165,7 @@ test "行の編集とシートの編集を混ぜて保存しても、読み直�
       [
         (Some(Rename(from="S", to="X")), None),
         (Some(Rename(from="T", to="S")), None),
-        (None, Some(("S", Insert(axis=Rows, at=0, count=1)))),
+        (None, Some(("S", Insert(axis=Rows, at=0, count=1, across=Whole)))),
         (Some(Rename(from="X", to="T")), None),
       ],
     ),
@@ -173,8 +173,8 @@ test "行の編集とシートの編集を混ぜて保存しても、読み直�
       "足したシートに行を足し、元のシートを消す",
       [
         (Some(Add(name="N")), None),
-        (None, Some(("N", Insert(axis=Rows, at=0, count=1)))),
-        (None, Some(("S", Insert(axis=Rows, at=0, count=1)))),
+        (None, Some(("N", Insert(axis=Rows, at=0, count=1, across=Whole)))),
+        (None, Some(("S", Insert(axis=Rows, at=0, count=1, across=Whole)))),
         (Some(Delete(name="T")), None),
       ],
     ),
@@ -379,12 +379,12 @@ test "消したシートを指すハイパーリンクは、後で同じ名前�
 test "check_line_edit は、足したシートを通し、名前を変えたシートは開いたときの部品で確かめる" {
   let book = @xlsx.Book::open(@testbook.build(cols_parts()))
   sheet_edit(book, Add(name="New"))
-  book.check_line_edit("New", Insert(axis=Rows, at=0, count=1))
+  book.check_line_edit("New", Insert(axis=Rows, at=0, count=1, across=Whole))
   sheet_edit(book, Rename(from="T", to="R"))
-  book.check_line_edit("R", Insert(axis=Rows, at=0, count=1))
+  book.check_line_edit("R", Insert(axis=Rows, at=0, count=1, across=Whole))
   // 名前の変更の前の位置で部品を引くと、消したシートの後ろでずれる
   sheet_edit(book, Delete(name="S"))
-  book.check_line_edit("R", Insert(axis=Cols, at=0, count=1))
+  book.check_line_edit("R", Insert(axis=Cols, at=0, count=1, across=Whole))
 }
 
 ///|

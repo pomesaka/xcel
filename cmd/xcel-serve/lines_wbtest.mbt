@@ -8,9 +8,9 @@ fn send_rows(
   body : String,
 ) -> (Int32, Json, Bool) {
   let make : (Int32, Int32) -> @core.LineEdit = if kind == "insert" {
-    (at, count) => Insert(axis=Rows, at~, count~)
+    (at, count) => Insert(axis=Rows, at~, count~, across=Whole)
   } else {
-    (at, count) => Delete(axis=Rows, at~, count~)
+    (at, count) => Delete(axis=Rows, at~, count~, across=Whole)
   }
   handle_rows(s, e, cs, make, body)
 }
@@ -44,10 +44,10 @@ test "行の編集は、セルと式をずらし、版を上げ、返事に編�
 ///|
 test "line_edit_route は口の path から行か列、挿入か削除を決める" {
   let cases : Array[(String, @core.LineEdit?)] = [
-    ("/api/rows/insert", Some(Insert(axis=Rows, at=3, count=2))),
-    ("/api/rows/delete", Some(Delete(axis=Rows, at=3, count=2))),
-    ("/api/cols/insert", Some(Insert(axis=Cols, at=3, count=2))),
-    ("/api/cols/delete", Some(Delete(axis=Cols, at=3, count=2))),
+    ("/api/rows/insert", Some(Insert(axis=Rows, at=3, count=2, across=Whole))),
+    ("/api/rows/delete", Some(Delete(axis=Rows, at=3, count=2, across=Whole))),
+    ("/api/cols/insert", Some(Insert(axis=Cols, at=3, count=2, across=Whole))),
+    ("/api/cols/delete", Some(Delete(axis=Cols, at=3, count=2, across=Whole))),
     ("/api/cols/move", None),
   ]
   for c in cases {
@@ -74,7 +74,9 @@ test "列の編集は、/api/cols の口でセルと式を列でずらし、人�
   )
   let body = "{\"sheet\":\"Zeta\",\"client\":\"web\",\"cells\":[{\"at\":\"C9\",\"value\":4}]}"
   assert_eq(send(s, e, body).0, 200)
-  let make = (at, count) => @core.LineEdit::Insert(axis=Cols, at~, count~)
+  let make = (at, count) => {
+    @core.LineEdit::Insert(axis=Cols, at~, count~, across=Whole)
+  }
   let (status, reply, changed) = handle_rows(
     s, e, cs, make, "{\"sheet\":\"zeta\",\"at\":0,\"count\":2}",
   )
@@ -94,7 +96,9 @@ test "列の編集は、/api/cols の口でセルと式を列でずらし、人�
   guard changes is Array(list) else { fail("changes が配列でない") }
   assert_eq(list.map(c => get(c, "at")), ["E9"])
   // 列 C（元の A）を消すと、そこのコメントを除き、消えたセルを読む式は #REF! になる
-  let del = (at, count) => @core.LineEdit::Delete(axis=Cols, at~, count~)
+  let del = (at, count) => {
+    @core.LineEdit::Delete(axis=Cols, at~, count~, across=Whole)
+  }
   let (status, reply, _) = handle_rows(
     s, e, cs, del, "{\"sheet\":\"Zeta\",\"at\":2}",
   )
