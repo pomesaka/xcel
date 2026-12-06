@@ -68,8 +68,9 @@ pub fn Book::save(
     }
   }
   save_styles(archive, self.parts, self.workbook.styles)
-  if strings.added.length() > 0 {
-    save_shared_strings(archive, self.parts, strings)
+  // セルを書き換えると共有文字列を指すセルの数（count）が変わるので、保存した後のシートの部品で数え直す
+  if changed || strings.added.length() > 0 {
+    save_shared_strings(archive, self.parts, strings, parts.filter_map(p => p))
   }
   save_dynamic_meta(archive, self.parts.workbook, self.parts.dynamic, dynamic)
   if changed {
@@ -1135,16 +1136,36 @@ fn prefix_of(name : String) -> String {
 }
 
 ///|
-/// 足した文字を sharedStrings.xml の後ろに足し、uniqueCount を直す。count（参照の数）は数え直せないので外す
-/// （count は省ける属性。ECMA-376 Part 1 の CT_Sst で use="optional"）。
+/// 足した文字を sharedStrings.xml の後ろに足し、uniqueCount を直す。count（t="s" のセルの数）は、
+/// 元にあれば、保存した後のシートの部品（sheets）で数え直す。元に無ければ足さない（ECMA-376 Part 1 の CT_Sst で省ける属性）。
+/// 足した文字が無く、count も変わらなければ、部品を元のバイト列のまま残す。
 fn save_shared_strings(
   archive : Overlay,
   parts : BookParts,
   strings : StringTable,
+  sheets : Array[String],
 ) -> Unit raise XlsxError {
   guard parts.shared_strings is Some(part) else { return }
   let (bom, src) = part_text(archive, part)
   let top = top_level(part, src)
+  let old_count = root_attr(
+    part,
+    src.unsafe_substring(start=top.root.start, end=top.root.tag_end),
+    "count",
+  )
+  let count = match old_count {
+    None => None
+    Some(_) => {
+      let mut n = 0
+      for sheet in sheets {
+        n += shared_refs(sheet, part_text(archive, sheet).1)
+      }
+      Some(n.to_string())
+    }
+  }
+  if strings.added.is_empty() && count == old_count {
+    return
+  }
   let p = prefix_of(top.root_name)
   let added = StringBuilder()
   for s in strings.added {
@@ -1158,7 +1179,11 @@ fn save_shared_strings(
   let root_tag = start_tag(
     part,
     src.unsafe_substring(start=top.root.start, end=top.root.tag_end),
-    [("uniqueCount", Some(total)), ("count", None)],
+    if strings.added.is_empty() {
+      [("count", count)]
+    } else {
+      [("uniqueCount", Some(total)), ("count", count)]
+    },
   )
   let (open, close) = match top.root.close {
     Some(c) => (root_tag, src.unsafe_substring(start=c, end=top.root.end))
@@ -1172,6 +1197,38 @@ fn save_shared_strings(
     close +
     src.unsafe_substring(start=top.root.end, end=src.length())
   put_text(archive, part, bom, text)
+}
+
+///|
+/// 開始タグ（tag）の属性 name の値。
+fn root_attr(
+  part : String,
+  tag : String,
+  name : StringView,
+) -> String? raise XlsxError {
+  let r = @xml.Reader(tag)
+  match (r.next() catch { e => raise fail(part, "\{e}") }) {
+    Some(StartTag(t)) => raw_attr(t, name)
+    _ => None
+  }
+}
+
+///|
+/// シートの部品の、共有文字列を指すセル（sheetData の行の t="s" の `<c>`）の数。
+fn shared_refs(part : String, src : String) -> Int32 raise XlsxError {
+  let r = @xml.Reader(src)
+  let mut n = 0
+  while true {
+    let ev = r.next() catch { e => raise fail(part, "\{e}") }
+    guard ev is Some(ev) else { break }
+    if ev is StartTag(tag) &&
+      parent_depth(tag, r.depth()) == 3 &&
+      local_name(tag.name) == "c" &&
+      raw_attr(tag, "t") == Some("s") {
+      n += 1
+    }
+  }
+  n
 }
 
 ///|
