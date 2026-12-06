@@ -41,6 +41,8 @@ pub fn parse(String) -> Expr raise ParseError
 
 pub fn parse_name(String) -> NameFormula raise ParseError
 
+pub fn quoted_sheet_name(String) -> String
+
 pub fn read_datetime_text(String, year~ : Int32?) -> (Double, DateTextShape)?
 
 pub fn refers_to_sheet(String, String) -> Bool

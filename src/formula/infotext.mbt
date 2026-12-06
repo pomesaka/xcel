@@ -622,7 +622,7 @@ fn fn_address(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
   }
   let sheet = text_arg(args, 4, ctx)
   let prefix = if sheet_needs_quote(sheet) {
-    "'" + sheet.replace_all(old="'", new="''") + "'"
+    quoted_sheet_name(sheet)
   } else {
     sheet
   }

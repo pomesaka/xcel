@@ -662,7 +662,7 @@ fn empty_drawing(
 fn mentions_sheet(xml : String, name : String) -> Bool {
   let text = @xml.unescape_text(xml).to_lower()
   let lower = name.to_lower()
-  let quoted = "'" + lower.replace_all(old="'", new="''") + "'!"
+  let quoted = @formula.quoted_sheet_name(lower) + "!"
   if text.contains(quoted) {
     return true
   }

@@ -235,15 +235,20 @@ fn write_sheet(buf : StringBuilder, sheet : String?) -> Unit {
     None => ()
     Some(s) => {
       if sheet_needs_quote(s) {
-        buf.write_char('\'')
-        buf.write_string(s.replace_all(old="'", new="''"))
-        buf.write_char('\'')
+        buf.write_string(quoted_sheet_name(s))
       } else {
         buf.write_string(s)
       }
       buf.write_char('!')
     }
   }
+}
+
+///|
+/// シートの名前を、式の参照の形の引用 `'…'` で囲む（中の `'` は `''` にする）。引用の要らない名前も囲む。
+/// 引用が要るときだけ囲むなら sheet_needs_quote と組む。
+pub fn quoted_sheet_name(name : String) -> String {
+  "'" + name.replace_all(old="'", new="''") + "'"
 }
 
 ///|

@@ -171,3 +171,16 @@ test "LET が束縛した名前には _xlpm. を付けて書き、ほかの名�
     assert_eq(@formula.parse(c.0).to_formula(), c.1, msg=c.0)
   }
 }
+
+///|
+test "quoted_sheet_name: 名前を '…' で囲み、中の ' を '' にする" {
+  let cases : Array[(String, String)] = [
+    ("Sheet1", "'Sheet1'"),
+    ("見積 1", "'見積 1'"),
+    ("O'Neil", "'O''Neil'"),
+    ("", "''"),
+  ]
+  for c in cases {
+    assert_eq(@formula.quoted_sheet_name(c.0), c.1, msg=c.0)
+  }
+}

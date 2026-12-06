@@ -127,7 +127,7 @@ fn sheet_before(
 ) -> (Int32, String)? {
   let mut best : (Int32, String)? = None
   for name in names {
-    let quoted = "'" + name.replace_all(old="'", new="''") + "'"
+    let quoted = @formula.quoted_sheet_name(name)
     for written in [quoted, name] {
       let w = written.to_lower().to_array()
       let start = bang - w.length()
@@ -149,7 +149,7 @@ fn sheet_before(
 ///|
 /// シート name の範囲 range の、link_target の形（`#` を除く）。
 fn sheet_ref(name : String, range : @core.Range) -> String {
-  "'" + name.replace_all(old="'", new="''") + "'!" + range.to_a1()
+  @formula.quoted_sheet_name(name) + "!" + range.to_a1()
 }
 
 ///|
