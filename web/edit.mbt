@@ -249,6 +249,9 @@ priv enum Step {
   /// 範囲の移動（⌘X と ⌘V）。持つのは POST /api/move の返事の undo（逆向きの移動の本文）で、戻すときはそのまま送る。
   /// undo は上書きするセルの期待（expect）を持ち、移動の後に変わっていればサーバーが 409 で断る。
   Move(@view.MoveBody)
+  /// オートフィルターの条件の変更（▼ のメニュー）。持つのは POST /api/autofilter の返事の before に sheet を足した本文で、
+  /// 戻すときはそのまま送る（条件を当て直さず、前の行の隠れを置く）。行の番号を持つので、そのシートの行の編集で捨てる
+  Filter(sheet~ : String, body~ : Json)
 }
 
 ///|
@@ -262,6 +265,8 @@ priv enum Api {
   MoveApi
   /// POST /api/move で、移動を元に戻すかやり直す（口は同じで、断られたときの文が違う）
   MoveBackApi
+  /// POST /api/autofilter（▼ のメニューの条件と、その元に戻す）
+  FilterApi
 }
 
 ///|
@@ -270,6 +275,7 @@ fn Api::path(self : Api) -> String {
     SetApi => "/api/set"
     FormatApi => "/api/format"
     MoveApi | MoveBackApi => "/api/move"
+    FilterApi => @view.autofilter_path
   }
 }
 
@@ -288,6 +294,8 @@ fn Api::fail_text(self : Api, status : Int32, why : String) -> String {
       "。もう一度切り取ってから貼る"
     // 409 は、移動の後に戻す先が変わったときのほか、戻す間に結合されたなどで動かせないときにも返る。理由は why に任せる
     MoveBackApi => "移動を戻せなかった（\{status}）: " + why
+    FilterApi =>
+      "フィルターを変えられなかった（\{status}）: " + why
   }
 }
 
@@ -298,6 +306,7 @@ fn Step::api(self : Step) -> Api {
     Write(..) => SetApi
     Format(..) => FormatApi
     Move(_) => MoveBackApi
+    Filter(..) => FilterApi
   }
 }
 
@@ -306,6 +315,16 @@ fn Step::api(self : Step) -> Api {
 fn step_of_reply(api : Api, reply : Json) -> Step? {
   if api is FormatApi {
     return format_step_of_reply(reply)
+  }
+  if api is FilterApi {
+    // 条件も隠れも変わらない送り直しは、戻す歩を積まない
+    guard field(reply, "sheet") is Some(String(sheet)) &&
+      filter_undo_of_reply(reply) is Some(body) &&
+      !(field(body, "filter") == field(reply, "filter") &&
+      field(body, "rows") is Some(Array([]))) else {
+      return None
+    }
+    return Some(Filter(sheet~, body~))
   }
   if api is (MoveApi | MoveBackApi) {
     // 元と同じ所への移動は何も変えず、undo は null
@@ -362,6 +381,7 @@ fn revert_request(step : Step, client : String) -> Json {
         base=None,
       ).to_json()
     Move(body) => { ..body, client, base: None, }.to_json()
+    Filter(body~, ..) => body
   }
 }
 
@@ -544,6 +564,7 @@ fn History::shift_lines(
         // 移動の歩は、編集したシートに触れていれば捨てる（範囲と restore と expect をずらし直す手間に見合わない）。
         // 触れていなければ、そのまま残す
         Move(body) => if !body.touches(sheet) { out.push(step) }
+        Filter(sheet=home, ..) => if home != sheet { out.push(step) }
       }
     }
     out
@@ -656,6 +677,13 @@ fn History::apply_sheet_edit(self : History, edit : @core.SheetEdit) -> Int32 {
                 Some(step)
               }
           }
+        Filter(sheet=home, body~) =>
+          home_after(home).map(sheet => {
+            guard body is Object(o) else { return Filter(sheet~, body~) }
+            let o = o.copy()
+            o["sheet"] = Json::string(sheet)
+            Filter(sheet~, body=Json::object(o))
+          })
       }
     })
   }

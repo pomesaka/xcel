@@ -651,6 +651,12 @@ fn on_pointer(app : App, x : Double, y : Double, kind : PointerKind) -> Unit {
     return
   }
   let border = header_border(sv, x, y, (pos[0], pos[1]))
+  if kind is (Press | Double) && border is None {
+    if filter_button_at(sv, x, y) is Some(i) {
+      press_filter_button(app, sv, i)
+      return
+    }
+  }
   if kind is Press && border is None && on_fill_handle(app, sv, x, y) {
     start_fill(app, sv)
     return
