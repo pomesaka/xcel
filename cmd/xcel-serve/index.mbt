@@ -391,6 +391,8 @@ const INDEX_TAIL : String =
   #|
   #|  .fmt-list { min-width: 12rem; }
   #|  .fmt-list .fmt-item { justify-content: space-between; gap: var(--space-6); }
+  #|  /* 絵と名前の項目（罫線）は、名前を絵の隣に置く */
+  #|  .fmt-list.fmt-icons .fmt-item { justify-content: flex-start; gap: var(--space-2); }
   #|  .fmt-eg { color: var(--reading-secondary); font-weight: var(--weight-body); font-variant-numeric: tabular-nums; }
   #|
   #|  /* 塗りの見本。色はセルに書く中身の色で、テーマの役割でない（composition.md の「中身が主の画面」） */
@@ -428,7 +430,7 @@ const INDEX_TAIL : String =
   #|<button id="fmt-bold" class="fmt-btn" type="button" aria-pressed="false" aria-label="太字" aria-keyshortcuts="Meta+B Control+B" title="太字（⌘B）" tabindex="-1" aria-disabled="true"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 12h9a4 4 0 0 1 0 8H7a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h7a4 4 0 0 1 0 8"/></svg></button>
   #|<span class="fmt-sep" aria-hidden="true"></span>
   #|<div class="fmt-wrap"><button id="fmt-border" class="fmt-btn" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="fmt-border-menu" aria-label="罫線" title="罫線" tabindex="-1" aria-disabled="true"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v16H4z"/><path d="M12 4v16" stroke-dasharray="2 2"/><path d="M4 12h16" stroke-dasharray="2 2"/></svg></button>
-  #|<div id="fmt-border-menu" class="fmt-pop fmt-list" role="menu" aria-label="罫線" hidden></div></div>
+  #|<div id="fmt-border-menu" class="fmt-pop fmt-list fmt-icons" role="menu" aria-label="罫線" hidden></div></div>
   #|<div class="fmt-wrap"><button id="fmt-fill" class="fmt-btn fmt-fill" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="fmt-fill-menu" aria-label="塗りの色" title="塗りの色" tabindex="-1" data-fill="none" aria-disabled="true"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m19 11-8-8-8.6 8.6a2 2 0 0 0 0 2.8l5.2 5.2c.8.8 2 .8 2.8 0L19 11Z"/><path d="m5 2 5 5"/><path d="M2 13h15"/></svg><span class="fmt-swatch" aria-hidden="true"></span></button>
   #|<div id="fmt-fill-menu" class="fmt-pop" role="menu" aria-label="塗りの色" hidden><button class="fmt-item fmt-none" role="menuitemradio" aria-checked="false" data-fill="none" type="button" tabindex="-1"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="m4 20 16-16"/></svg>塗りなし</button><div class="fmt-swatches"></div></div></div>
   #|<span class="fmt-sep" aria-hidden="true"></span>
