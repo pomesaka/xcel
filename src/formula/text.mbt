@@ -83,9 +83,19 @@ fn fn_text(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
         Some(n) => Number(n)
         None => Text(s)
       }
+    // 真偽値は文字の TRUE、FALSE として、文字の節（4 つめ）に当てる。
+    // 根拠: Apache POI の TextFormatTests.xlsx を Excel で保存した値（`;;;"hi"` で TRUE は hi）。
+    Bool(b) => Text(if b { "TRUE" } else { "FALSE" })
     v => v
   }
-  match @core.NumFmt::parse(text_arg(args, 1, ctx)) {
+  let format = text_arg(args, 1, ctx)
+  // 空の書式は、値を問わず空の文字を返す（セルの表示の形式では空を General に読む）。
+  // 根拠: POI の FormatChoiceTests.xlsx などを Excel で保存した値（TEXT(空, 空) は ""）。
+  // FIXME: 値が空でないときも "" になるかは、Excel で確かめていない。
+  if format == "" {
+    return Scalar(Text(""))
+  }
+  match @core.NumFmt::parse(format) {
     Ok(f) => Scalar(Text(f.format(v, date_system=ctx.env.date_system).text))
     Err(_) => raise Fail(Value)
   }

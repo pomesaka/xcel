@@ -143,7 +143,6 @@ pub fn builtin_numfmt(
 }
 
 ///|
-#derive(Eq)
 priv enum DigitKind {
   Zero
   Hash
@@ -168,8 +167,8 @@ priv enum Tok {
   /// 1,000 で割る `,`。
   Scale
   Percent
-  /// `E+` なら true、`E-` なら false。
-  Exp(Bool)
+  /// 書かれた `E` か `e` と、`E+` なら true、`E-` なら false。
+  Exp(String, Bool)
   At
   General
   Year(Int32)
@@ -311,7 +310,10 @@ fn parse_condition(body : String) -> SectionCondition? {
   } else {
     return None
   }
-  let value = @string.parse_double(rest) catch { _ => return None }
+  // 演算子と数の間の空白は読み飛ばす（`[< 10]`。POI の FormatChoiceTests.xlsx を Excel で保存した値）。
+  let value = @string.parse_double(rest.trim(chars=" ").to_owned()) catch {
+    _ => return None
+  }
   Some({ op, value, })
 }
 
@@ -387,6 +389,8 @@ fn parse_section(chars : Array[Char]) -> Result[Section, NumFmtError] {
   let cond : Ref[SectionCondition?] = { val: None, }
   let locale_code : Ref[String?] = { val: None, }
   let currency : Ref[Bool] = { val: false, }
+  // 分数の `/` を読んだ後、分母をまだ読んでいない間は真。
+  let after_slash : Ref[Bool] = { val: false, }
   let n = chars.length()
   let lit = fn(s : String) { tokens.push(Lit(s)) }
   // 同じ文字（大文字小文字を問わない）が何個続くか。
@@ -413,6 +417,41 @@ fn parse_section(chars : Array[Char]) -> Result[Section, NumFmtError] {
   while i < n {
     let c = chars[i]
     match c {
+      '0'..<='9' | '?' | '#' if after_slash.val => {
+        // 分数の分母。1〜9 で始まれば決まった分母（続く 0 も数字）、`0`、`?`、`#` で始まれば分母の桁。
+        after_slash.val = false
+        if c >= '1' && c <= '9' {
+          let mut d = 0
+          while i < n && chars[i].is_ascii_digit() {
+            d = d * 10 + (chars[i].to_int() - 48)
+            if d > 99999 {
+              return Err(
+                Unsupported("分母が 99999 より大きい分数の書式"),
+              )
+            }
+            i = i + 1
+          }
+          tokens.push(FixedDenom(d))
+        } else {
+          while i < n && (chars[i] == '?' || chars[i] == '#' || chars[i] == '0') {
+            tokens.push(
+              Denom(
+                match chars[i] {
+                  '?' => Question
+                  '#' => Hash
+                  _ => Zero
+                },
+              ),
+            )
+            i = i + 1
+          }
+          if tokens.filter(fn(t) { t is Denom(_) }).length() > 5 {
+            return Err(
+              Unsupported("分母の桁が 5 より多い分数の書式"),
+            )
+          }
+        }
+      }
       '"' => {
         let buf = StringBuilder()
         i = i + 1
@@ -490,52 +529,20 @@ fn parse_section(chars : Array[Char]) -> Result[Section, NumFmtError] {
         i = i + 1
       }
       '/' =>
-        // 桁の後ろの `/` で、後ろが `?`、`#`、数字なら分数。
-        if tokens.iter().any(is_digit_tok) &&
-          i + 1 < n &&
-          (
-            chars[i + 1] == '?' ||
-            chars[i + 1] == '#' ||
-            chars[i + 1].is_ascii_digit()
-          ) {
-          if !(tokens.last() is Some(Digit(_))) {
-            // FIXME: 分子と `/` の間に文字のある書式（`0 /?`）を Excel が分数として読むか確かめていない。断る
-            return Err(Unsupported("分子と / が離れた分数の書式"))
-          }
+        // 桁の後ろの `/` で、後ろ（間に文字を挟んでよい）に分母の桁か数字があれば分数。
+        if !after_slash.val &&
+          !tokens.iter().any(fn(t) { t is Slash }) &&
+          tokens.iter().any(is_digit_tok) &&
+          denominator_follows(chars, i + 1) {
           tokens.push(Slash)
+          after_slash.val = true
           i = i + 1
-          if chars[i] == '0' {
-            // FIXME: 分母の 0 の桁（`?/0?` など）の表示を文書で確かめていない。読まずに断る
-            return Err(Unsupported("分母が 0 で始まる分数の書式"))
-          } else if chars[i].is_ascii_digit() {
-            let mut d = 0
-            while i < n && chars[i].is_ascii_digit() {
-              d = d * 10 + (chars[i].to_int() - 48)
-              if d > 99999 {
-                return Err(
-                  Unsupported("分母が 99999 より大きい分数の書式"),
-                )
-              }
-              i = i + 1
-            }
-            tokens.push(FixedDenom(d))
-          } else {
-            while i < n && (chars[i] == '?' || chars[i] == '#') {
-              tokens.push(Denom(if chars[i] == '?' { Question } else { Hash }))
-              i = i + 1
-            }
-            if tokens.filter(fn(t) { t is Denom(_) }).length() > 5 {
-              return Err(
-                Unsupported("分母の桁が 5 より多い分数の書式"),
-              )
-            }
-          }
         } else {
           lit("/")
           i = i + 1
         }
       'E' | 'e' if i + 1 < n && (chars[i + 1] == '+' || chars[i + 1] == '-') => {
-        tokens.push(Exp(chars[i + 1] == '+'))
+        tokens.push(Exp(c.to_string(), chars[i + 1] == '+'))
         i = i + 2
       }
       _ =>
@@ -596,6 +603,33 @@ fn parse_section(chars : Array[Char]) -> Result[Section, NumFmtError] {
     locale_code.val,
     currency.val || has_dollar,
   )
+}
+
+///|
+/// chars[from:] に、分母になる桁（`?`、`#`、数字）があるか。引用符の中、`\`、`_`、`*`、`!` の次の文字は数えない。
+/// 根拠: POI の NumberFormatTests.xlsx を Excel で保存した値（`#\:#=/=#` は `/` の後ろに `=` を挟んでも分数）。
+fn denominator_follows(chars : Array[Char], from : Int32) -> Bool {
+  let mut i = from
+  while i < chars.length() {
+    match chars[i] {
+      '"' => {
+        i = i + 1
+        while i < chars.length() && chars[i] != '"' {
+          i = i + 1
+        }
+        i = i + 1
+      }
+      '\\' | '_' | '*' | '!' => i = i + 2
+      '?' | '#' => return true
+      c => {
+        if c.is_ascii_digit() {
+          return true
+        }
+        i = i + 1
+      }
+    }
+  }
+  false
 }
 
 ///|
@@ -693,10 +727,13 @@ fn finish_section(
           }
         }
         // 3 文字以上の m は、時と秒に挟まれても月として出す（未検証）。
+        // 秒の後の m も分（`s:m` は秒:分。POI の ElapsedFormatTests.xlsx を Excel で保存した値）。
         let minute = k <= 2 &&
           (
             prev is Some(Hour(_)) ||
             prev is Some(Elapsed(Hours, _)) ||
+            prev is Some(Second(_)) ||
+            prev is Some(Elapsed(Seconds, _)) ||
             next is Some(Second(_)) ||
             next is Some(Elapsed(Seconds, _))
           )
@@ -748,7 +785,7 @@ fn finish_section(
     }
   }
   if out.iter().any(fn(t) { t is Slash }) {
-    if out.iter().any(fn(t) { t is (Point | Exp(_)) }) {
+    if out.iter().any(fn(t) { t is (Point | Exp(_, _)) }) {
       return Err(Unsupported("小数点か指数のある分数の書式"))
     }
     // `/` の直前に続く桁が分子、それより前の桁が整数部。
@@ -763,7 +800,11 @@ fn finish_section(
         return Err(Unsupported("分母の後ろに桁のある分数の書式"))
       }
     }
+    // 分子と `/` の間の文字は飛ばす（`#_#/#` の分子は 2 つめでなく 1 つめの `#`。`_#` は空白）。
     let mut j = slash - 1
+    while j >= 0 && !(out[j] is Digit(_)) {
+      j = j - 1
+    }
     while j >= 0 && out[j] is Digit(k) {
       out[j] = Num(k)
       j = j - 1
@@ -910,17 +951,22 @@ fn NumFmt::format_number(self : NumFmt, x : Double, locale : Locale) -> Display 
     found
   }
   match chosen {
-    None => { text: overflow_text, color: None, }
+    // どの条件の節にも当たらなければ、General で出す（`[<10]#" Wow"` で 10 は 10、`[=-10]` で -11 は -11）。
+    // 根拠: POI の FormatChoiceTests.xlsx と FormatConditionTests.xlsx を Excel で保存した値。
+    None => { text: general_number(x), color: None, }
     Some((sec, sign_in_format)) => {
       let neg = x < 0.0 && !sign_in_format
       let ax = x.abs()
+      // 経過時間の節は長さなので、負の値も `-` と絶対値で出す（日付の節は範囲の外で # にする）。
+      // 根拠: POI の ElapsedFormatTests.xlsx を Excel で保存した値（`[h]:m:s` で -0.0854… は -2:3:4）。
+      let elapsed = sec.tokens.iter().any(fn(t) { t is Elapsed(_, _) })
       let body = match sec.kind {
         GeneralSection => {
           let buf = StringBuilder()
           for t in sec.tokens {
             match t {
               Lit(l) => buf.write_string(l)
-              General => buf.write_string(general_digits(ax, neg))
+              General => buf.write_string(general_digits(ax))
               _ => ()
             }
           }
@@ -932,7 +978,7 @@ fn NumFmt::format_number(self : NumFmt, x : Double, locale : Locale) -> Display 
           for t in sec.tokens {
             match t {
               Lit(l) => buf.write_string(l)
-              At => buf.write_string(general_digits(ax, neg))
+              At => buf.write_string(general_digits(ax))
               _ => ()
             }
           }
@@ -940,13 +986,14 @@ fn NumFmt::format_number(self : NumFmt, x : Double, locale : Locale) -> Display 
         }
         NumberSection => Some(format_digits(sec.tokens, ax))
         FractionSection => Some(format_fraction(sec.tokens, ax))
-        DateSection => format_datetime(sec.tokens, x, locale)
+        DateSection =>
+          format_datetime(sec.tokens, if elapsed { ax } else { x }, locale)
       }
       match body {
         None => { text: overflow_text, color: sec.color, }
         Some(b) =>
           {
-            text: if neg && !(sec.kind is DateSection) {
+            text: if neg && (!(sec.kind is DateSection) || elapsed) {
               "-" + b
             } else {
               b
@@ -1030,8 +1077,14 @@ fn place_right(
   let mut di = idc.length() - 1
   let mut pos = 0
   let with_sep = fn(ch : String, p : Int32) -> String {
-    if thousands && p > 0 && p % 3 == 0 && ch != "" && ch != " " {
-      ch + ","
+    // `?` の空白の位置に来る区切りも空白にする（`?,?????????` で 1234567 は 4 つの空白と 1,234,567）。
+    // 根拠: POI の NumberFormatTests.xlsx を Excel で保存した値。
+    if thousands && p > 0 && p % 3 == 0 && ch != "" {
+      if ch == " " {
+        "  "
+      } else {
+        ch + ","
+      }
     } else {
       ch
     }
@@ -1082,14 +1135,28 @@ fn nearest_fraction(f : Double, max_den : Int32) -> (Double, Int32) {
 }
 
 ///|
+/// 字句が書式で何文字を占めるか。分数の一部を空白で埋めるときに数える。
+fn tok_width(t : Tok) -> Int32 {
+  match t {
+    Lit(l) => l.length()
+    FixedDenom(d) => d.to_string().length()
+    _ => 1
+  }
+}
+
+///|
 /// 分数の節の字句に、0 以上の値 x を当てはめる。
-/// 根拠: TEXT の文書の例（TEXT(4.34,"# ?/?") は 4 1/3、TRIM(TEXT(0.34,"# ?/?")) は 1/3 で、TRIM の前は
-/// 頭に空白が付く）と、数の書式の文書の例（`# ???/???` で 5.25 は 5 1/4、5.3 は 5 3/10 で、分子をそろえる）。
-/// `?` は使わない桁を空白にする。分子は右に、分母は左に寄せる（空白は分子の左、分母の右に付く）。
-/// FIXME: 文書に書かれていない次の振る舞いを Excel で確かめる。分母の桁が k 個なら分母が 10^k - 1 以下で
-/// いちばん近い分数にし、近さが同じなら分母の小さいほうを取ること（例の 1/3 と 1/4 から推した）、分数が 0 になるとき（4 を `# ?/?` で）
-/// 分数の位置を空白で埋めること、値が 0 のとき整数部の `#` に 0 を出すこと、整数部の無い書式（`?/4`）で
-/// 整数を分子に含めること（1.25 は 5/4）、決まった分母への丸め、負の数の符号の位置（`- 1/3` になる）
+/// 根拠: TEXT の文書の例（TEXT(4.34,"# ?/?") は 4 1/3）、数の書式の文書の例（`# ???/???` で 5.25 は 5 1/4）と、
+/// Apache POI の NumberFormatTests.xlsx を Excel で保存した値。値から推せない決まりは POI の
+/// CellNumberFormatter（同じブックで確かめている）に合わせた。
+/// - 分数が 0 で分子に `0` が無ければ、整数部の後ろから分母までを、どこかに `?` があれば空白で埋め、無ければ消す
+/// - 整数部が 0 で、分数が 0 なのに整数部が `#` 1 つだけか、分数が 0 でなく整数部に `0` が無ければ、整数部の最後の
+///   桁から分子の前までを、整数部か分子に `?` があれば空白で埋め（`#` の桁は何も出さない）、無ければ消す。
+///   消さない整数部は 0 も出す
+/// - 分母は、桁の数が足りるか `0` を含めば右に寄せ、ほかは左に寄せて `?` を空白にする
+/// - 分数が 0 のときの分母は 1（決まった分母ならその数）
+/// FIXME: 分母の桁が k 個なら分母が 10^k - 1 以下でいちばん近い分数にし、近さが同じなら分母の小さいほうを
+/// 取ることは、文書の例から推した。決まった分母への丸めも Excel で確かめていない
 fn format_fraction(tokens : Array[Tok], x0 : Double) -> String {
   let mut x = x0
   let int_kinds : Array[DigitKind] = []
@@ -1109,8 +1176,18 @@ fn format_fraction(tokens : Array[Tok], x0 : Double) -> String {
       _ => ()
     }
   }
-  let has_int = int_kinds.length() > 0
-  let mut whole = if has_int { x.floor() } else { 0.0 }
+  let has = fn(kinds : Array[DigitKind], want : DigitKind) -> Bool {
+    kinds
+    .iter()
+    .any(fn(k) {
+      match (k, want) {
+        (Zero, Zero) | (Hash, Hash) | (Question, Question) => true
+        _ => false
+      }
+    })
+  }
+  let improper = int_kinds.length() == 0
+  let mut whole = if improper { 0.0 } else { x.floor() }
   let f = x - whole
   let (num0, den) = match fixed {
     Some(d) => ((f * d.to_double() + 0.5).floor(), d)
@@ -1123,35 +1200,97 @@ fn format_fraction(tokens : Array[Tok], x0 : Double) -> String {
     }
   }
   let mut num = num0
-  if has_int && num == den.to_double() {
+  if !improper && num >= den.to_double() && num > 0.0 {
     whole = whole + 1.0
     num = 0.0
   }
-  // 整数部のある書式で分数が 0 なら、分数の位置を空白にする。
-  let blank = has_int && num == 0.0
-  let int_digits = if whole == 0.0 && !blank {
-    ""
-  } else {
-    integer_digits(whole)
+  let den = if num == 0.0 && fixed is None { 1 } else { den }
+  let fraction_zero = num == 0.0
+  // 字句の位置。整数部の最後の桁、分子の最初の桁、分母の最後の字句。
+  let mut last_int = -1
+  let mut first_num = -1
+  let mut last_den = -1
+  for j, t in tokens {
+    match t {
+      Digit(_) => last_int = j
+      Num(_) => if first_num < 0 { first_num = j }
+      Denom(_) | FixedDenom(_) => last_den = j
+      _ => ()
+    }
+  }
+  // 空白で埋めるか消す字句の範囲 [blank_from, blank_to) と、埋めるか。
+  let mut blank_from = -1
+  let mut blank_to = -1
+  let mut blank_spaces = false
+  // 整数部を消すときは、範囲の中の `#` の桁は空白にせず何も出さない（`#\:?/#` で 0.75 は ` 3/4`）。
+  let mut blank_hash_empty = false
+  let mut int_digits = integer_digits(whole)
+  if !improper {
+    if fraction_zero && !has(num_kinds, Zero) {
+      blank_from = last_int + 1
+      blank_to = last_den + 1
+      blank_spaces = has(int_kinds, Question) ||
+        has(num_kinds, Question) ||
+        has(den_kinds, Question)
+    } else {
+      let int_only_hash = int_kinds.length() == 1 && has(int_kinds, Hash)
+      let remove = whole == 0.0 &&
+        (
+          (fraction_zero && int_only_hash) ||
+          (!fraction_zero && !has(int_kinds, Zero))
+        )
+      if remove {
+        int_digits = ""
+        blank_from = last_int
+        blank_to = first_num
+        blank_spaces = has(int_kinds, Question) || has(num_kinds, Question)
+        blank_hash_empty = true
+      }
+    }
   }
   let (int_lead, int_out) = place_right(int_digits, int_kinds, thousands)
   let (num_lead, num_out) = place_right(integer_digits(num), num_kinds, false)
-  let den_str = den.to_string().to_array()
-  let den_out : Array[String] = []
-  for j in 0..<den_kinds.length() {
-    den_out.push(
-      if j < den_str.length() {
-        den_str[j].to_string()
+  let den_str = den.to_string()
+  let den_out : Array[String] = if den_str.length() >= den_kinds.length() ||
+    has(den_kinds, Zero) {
+    let (lead, out) = place_right(den_str, den_kinds, false)
+    if out.length() > 0 {
+      out[0] = lead + out[0]
+    }
+    out
+  } else {
+    let cs = den_str.to_array()
+    Array::makei(den_kinds.length(), fn(j) {
+      if j < cs.length() {
+        cs[j].to_string()
       } else {
         pad_of(den_kinds[j])
-      },
-    )
+      }
+    })
   }
   let buf = StringBuilder()
   let mut ii = 0
   let mut ni = 0
   let mut di = 0
-  for t in tokens {
+  for j, t in tokens {
+    if j >= blank_from && j < blank_to {
+      if blank_spaces {
+        buf.write_string(
+          if blank_hash_empty && t is Digit(Hash) {
+            ""
+          } else {
+            " ".repeat(tok_width(t))
+          },
+        )
+      }
+      match t {
+        Digit(_) => ii = ii + 1
+        Num(_) => ni = ni + 1
+        Denom(_) => di = di + 1
+        _ => ()
+      }
+      continue
+    }
     match t {
       Lit(l) => buf.write_string(l)
       Percent => buf.write_string("%")
@@ -1163,29 +1302,18 @@ fn format_fraction(tokens : Array[Tok], x0 : Double) -> String {
         ii = ii + 1
       }
       Num(_) => {
-        if blank {
-          buf.write_string(" ")
-        } else {
-          if ni == 0 {
-            buf.write_string(num_lead)
-          }
-          buf.write_string(num_out[ni])
+        if ni == 0 {
+          buf.write_string(num_lead)
         }
+        buf.write_string(num_out[ni])
         ni = ni + 1
       }
-      Slash => buf.write_string(if blank { " " } else { "/" })
+      Slash => buf.write_string("/")
       Denom(_) => {
-        buf.write_string(if blank { " " } else { den_out[di] })
+        buf.write_string(den_out[di])
         di = di + 1
       }
-      FixedDenom(d) =>
-        buf.write_string(
-          if blank {
-            " ".repeat(d.to_string().length())
-          } else {
-            d.to_string()
-          },
-        )
+      FixedDenom(d) => buf.write_string(d.to_string())
       _ => ()
     }
   }
@@ -1211,14 +1339,23 @@ fn format_digits(tokens : Array[Tok], x0 : Double) -> String {
           _ => exp_kinds.push(k)
         }
       Point => if part == 0 { part = 1 }
-      Exp(_) => part = 2
-      ThousandsSep => thousands = true
-      Scale => x = x / 1000.0
-      Percent => x = x * 100.0
+      Exp(_, _) => part = 2
+      ThousandsSep => if part == 0 { thousands = true }
       _ => ()
     }
   }
-  let has_exp = tokens.iter().any(fn(t) { t is Exp(_) })
+  let has_exp = tokens.iter().any(fn(t) { t is Exp(_, _) })
+  // 指数の書式では、`%` と 1,000 で割る `,` は値を変えない（`#%e-#` で 123456.789 は 1%e5）。
+  // 根拠: POI の NumberFormatApproxTests.xlsx を Excel で保存した値。
+  if !has_exp {
+    for t in tokens {
+      match t {
+        Scale => x = x / 1000.0
+        Percent => x = x * 100.0
+        _ => ()
+      }
+    }
+  }
   let d = frac_kinds.length()
   let (ds, point) = decimal_digits(x)
   let mut int_str = ""
@@ -1226,7 +1363,9 @@ fn format_digits(tokens : Array[Tok], x0 : Double) -> String {
   let mut exp_val = 0
   if has_exp {
     let n_int = if int_kinds.length() == 0 { 1 } else { int_kinds.length() }
-    let engineering = n_int > 1 && int_kinds.iter().any(fn(k) { k == Hash })
+    // 整数部の桁が 2 つ以上なら、指数を桁の数の倍数にする。`0` だけの桁（`0000.0000e-0` で 123456.789 は
+    // 0012.3457e4）も同じ。根拠: POI の NumberFormatApproxTests.xlsx を Excel で保存した値。
+    let engineering = n_int > 1
     let floor_div = fn(a : Int32, b : Int32) -> Int32 {
       if a >= 0 {
         a / b
@@ -1256,7 +1395,15 @@ fn format_digits(tokens : Array[Tok], x0 : Double) -> String {
     frac_str = r.1
   }
   // 整数部が 0 なら、`#` の位置には何も出さず、`0` の位置にだけ 0 を出す。
-  let int_digits = if int_str == "0" { "" } else { int_str }
+  // 指数の書式で値が 0 なら、整数部の桁の字句のどれにも 0 を出す（`#,######.####e-#` で 0 は 0,000,000.e0）。
+  // 根拠: POI の NumberFormatApproxTests.xlsx を Excel で保存した値。
+  let int_digits = if has_exp && ds.length() == 0 {
+    "0".repeat(int_kinds.length())
+  } else if int_str == "0" {
+    ""
+  } else {
+    int_str
+  }
   let (lead, int_out) = place_right(int_digits, int_kinds, thousands)
   // 小数部。末尾の 0 は、`#` なら出さず、`?` なら空白にする。
   let fc = frac_str.to_array()
@@ -1280,6 +1427,15 @@ fn format_digits(tokens : Array[Tok], x0 : Double) -> String {
   let mut ii = 0
   let mut fi = 0
   let mut lead_done = false
+  // 指数の符号は `E` の後ろでなく、指数の最初の桁の前に出す（`e+|0|` で e|+5|）。
+  let exp_plus = tokens.iter().any(fn(t) { t is Exp(_, true) })
+  let exp_sign = if exp_val < 0 { "-" } else if exp_plus { "+" } else { "" }
+  let (exp_lead, exp_out) = place_right(
+    exp_val.abs().to_string(),
+    exp_kinds,
+    false,
+  )
+  let mut ei = 0
   part = 0
   for t in tokens {
     match t {
@@ -1296,6 +1452,12 @@ fn format_digits(tokens : Array[Tok], x0 : Double) -> String {
         } else if part == 1 {
           buf.write_string(frac_out[fi])
           fi = fi + 1
+        } else {
+          if ei == 0 {
+            buf.write_string(exp_sign + exp_lead)
+          }
+          buf.write_string(exp_out[ei])
+          ei = ei + 1
         }
       Point =>
         if part == 0 {
@@ -1306,17 +1468,17 @@ fn format_digits(tokens : Array[Tok], x0 : Double) -> String {
           buf.write_string(".")
           part = 1
         }
-      Exp(plus) => {
+      Exp(e, _) => {
         if !lead_done {
           buf.write_string(lead)
           lead_done = true
         }
         part = 2
-        let sign = if exp_val < 0 { "-" } else if plus { "+" } else { "" }
-        let min_digits = exp_kinds.iter().filter(fn(k) { k == Zero }).count()
-        buf.write_string(
-          "E" + sign + exp_val.abs().to_string().pad_start(min_digits, '0'),
-        )
+        // 書かれたとおりの大文字か小文字で出す。
+        buf.write_string(e)
+        if exp_kinds.length() == 0 {
+          buf.write_string(exp_sign + exp_lead)
+        }
       }
       _ => ()
     }
@@ -1335,12 +1497,13 @@ pub fn general_number(x : Double) -> String {
     return "#NUM!"
   }
   let sign = if x < 0.0 { "-" } else { "" }
-  sign + general_digits(x.abs(), x < 0.0)
+  sign + general_digits(x.abs())
 }
 
 ///|
-/// 0 以上の ax の General の文字。符号を付ける分（negative）だけ、桁を 1 つ減らす。
-fn general_digits(ax : Double, negative : Bool) -> String {
+/// 0 以上の ax の General の文字。符号は 11 文字に数えない（-1.234567891 は 12 文字で出す）。
+/// 根拠: POI の GeneralFormatTests.xlsx を Excel で保存した TEXT の値。
+fn general_digits(ax : Double) -> String {
   let (ds, point) = decimal_digits(ax)
   if ds.length() == 0 {
     return "0"
@@ -1360,8 +1523,8 @@ fn general_digits(ax : Double, negative : Bool) -> String {
     let es = if e < 0 { "-" } else { "+" }
     return mant + "E" + es + e.abs().to_string().pad_start(2, '0')
   }
-  // 11 文字に、符号と小数点と整数部（e < 0 なら "0"）が入る。
-  let width = if negative { 10 } else { 11 }
+  // 11 文字に、小数点と整数部（e < 0 なら "0"）が入る。
+  let width = 11
   let decimals = if e >= 0 { width - 1 - (e + 1) } else { width - 2 }
   let decimals = if decimals < 0 { 0 } else { decimals }
   let (i, f) = round_decimal(ds, point, decimals)
@@ -1395,9 +1558,29 @@ fn format_datetime(tokens : Array[Tok], x : Double, locale : Locale) -> String? 
     return None
   }
   let has_ampm = tokens.iter().any(fn(t) { t is AmPm(_) })
+  // `[h]` のある節では、括弧の無い h も経過した時間の数を出す（`[h] h` は 75 75）。分と秒も同じ。
+  // 根拠: POI の ElapsedFormatTests.xlsx を Excel で保存した値。
+  let has_elapsed = fn(u : ElapsedUnit) -> Bool {
+    tokens
+    .iter()
+    .any(fn(t) {
+      match (t, u) {
+        (Elapsed(Hours, _), Hours)
+        | (Elapsed(Minutes, _), Minutes)
+        | (Elapsed(Seconds, _), Seconds) => true
+        _ => false
+      }
+    })
+  }
+  let total_hours = has_elapsed(Hours)
+  let total_minutes = has_elapsed(Minutes)
+  let total_seconds = has_elapsed(Seconds)
   let total_secs = dt.serial.to_int64() * 86400L +
     (dt.hour * 3600 + dt.minute * 60 + dt.second).to_int64()
   let zero_pad = fn(n : Int32, w : Int32) -> String {
+    n.to_string().pad_start(w, '0')
+  }
+  let total_pad = fn(n : Int64, w : Int32) -> String {
     n.to_string().pad_start(w, '0')
   }
   let buf = StringBuilder()
@@ -1433,6 +1616,11 @@ fn format_datetime(tokens : Array[Tok], x : Double, locale : Locale) -> String? 
           },
         )
       }
+      Hour(k) if total_hours =>
+        buf.write_string(total_pad(total_secs / 3600L, k))
+      Minute(k) if total_minutes =>
+        buf.write_string(total_pad(total_secs / 60L, k))
+      Second(k) if total_seconds => buf.write_string(total_pad(total_secs, k))
       Hour(k) => {
         let h = if has_ampm {
           let h12 = dt.hour % 12
@@ -1536,7 +1724,7 @@ pub fn NumFmt::summary(self : NumFmt) -> NumFmtSummary {
   for t in first.tokens {
     match t {
       Point => after_point = true
-      Exp(_) => break
+      Exp(_, _) => break
       Digit(_) if after_point => decimals = decimals + 1
       _ => ()
     }
@@ -1564,7 +1752,7 @@ pub fn NumFmt::summary(self : NumFmt) -> NumFmtSummary {
     },
     thousands: has(fn(t) { t is ThousandsSep }),
     percent: has(fn(t) { t is Percent }),
-    scientific: has(fn(t) { t is Exp(_) }),
+    scientific: has(fn(t) { t is Exp(_, _) }),
     currency: first.currency,
     year: has(fn(t) { t is Year(_) }),
     month_number: has(fn(t) { t is Month(k) && k <= 2 }),

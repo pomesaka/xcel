@@ -46,12 +46,12 @@ fn dispatch_stats(
       num(acc.unwrap_or(0.0))
     }
     "MODE.SNGL" | "MODE" => {
-      let modes = modes_of(numbers_of(args, ctx))
+      let modes = modes_of(mode_numbers(args, ctx))
       guard modes.get(0) is Some(m) else { raise Fail(NA) }
       num(m)
     }
     "MODE.MULT" => {
-      let modes = modes_of(numbers_of(args, ctx))
+      let modes = modes_of(mode_numbers(args, ctx))
       if modes.length() == 0 {
         raise Fail(NA)
       }
@@ -528,4 +528,52 @@ fn fn_frequency(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
     .count()
   out.push([Number(over.to_double())])
   Arr(out)
+}
+
+///|
+/// MODE の仲間が数える数値。範囲と配列の中は数値だけを数え（エラーは伝える）、直接の値と 1 つのセルの参照は
+/// 数値でなければ（数に読める文字、空のセル、論理値も）#VALUE! にする。引数は書いた順に見る。
+/// 根拠: Apache POI の FormulaEvalTestData_Copy.xlsx を Excel で保存した値（MODE(B8,"1",2,3) と、空のセルを
+/// 指す MODE(B9,2,D7) は #VALUE!、MODE("1",1,#DIV/0!,2,3) は #VALUE!）。MODE.SNGL と MODE.MULT も同じとした（未検証）。
+/// MODE の文書は「数に読めない文字はエラー」「参照の中の空のセルは無視する」と書き、数に読める文字と 1 つのセルの
+/// 参照の扱いが保存された値と食い違う。文書の文は集計の関数に共通の書き方なので、保存された値に合わせた。
+fn mode_numbers(args : Array[Expr], ctx : Ctx) -> Array[Double] raise Fail {
+  let xs = []
+  let direct = (v : @core.Value) => {
+    match v {
+      Number(n) => xs.push(n)
+      Error(e) => raise Fail(e)
+      _ => raise Fail(Value)
+    }
+  }
+  let in_range = (v : @core.Value) => {
+    match v {
+      Number(n) => xs.push(n)
+      Error(e) => raise Fail(e)
+      _ => ()
+    }
+  }
+  let read = (s : String, r : @core.Range) => {
+    let r = clip(ctx, s, r)
+    for row = r.start.row; row <= r.end.row; row = row + 1 {
+      for col = r.start.col; col <= r.end.col; col = col + 1 {
+        in_range(cell_value(ctx, s, { row, col, }))
+      }
+    }
+  }
+  for a in args {
+    if a is Missing {
+      continue
+    }
+    match eval(a, ctx) {
+      Ref(s, r) if r.start.row == r.end.row && r.start.col == r.end.col =>
+        direct(cell_value(ctx, s, r.start))
+      Ref(s, r) => read(s, r)
+      Refs(s, rs) => rs.each(r => read(s, r))
+      Arr(rows) => rows.each(row => row.each(in_range))
+      Scalar(x) => direct(x)
+      Ref3d(_, _) | Lambda(_) as v => raise Fail(v.unvalued_error())
+    }
+  }
+  xs
 }
