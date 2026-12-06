@@ -1068,13 +1068,14 @@ fn send_lines(
 }
 
 ///|
-/// /api/cell の google（@view.GoogleOriginal::to_json の形）を、数式バーの右に出す文字にする。無ければ空。
+/// /api/cell の google（@view.GoogleOriginal::to_json の形）を、数式バーの右の端に重ねて出す文字にする。無ければ空。
+/// 「Google の元の式: =…」の項目名と値の形にせず、出どころを文の中に入れる。
 fn google_label(g : Json?) -> String {
   guard g is Some(g) else { return "" }
   if str(field(g, "formula")) is Some(f) {
-    "Google の元の式: =" + f
+    "Google では =" + f
   } else if field(g, "array_part") is Some(True) {
-    "Google の配列の結果の一部"
+    "Google では配列の結果の一部"
   } else {
     ""
   }
