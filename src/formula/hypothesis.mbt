@@ -177,7 +177,10 @@ fn dispatch_hypothesis(
     }
     // 根拠: CHISQ.TEST の文書「χ² = ΣΣ (A - E)²/E。数が違えば #N/A。自由度は r > 1 かつ c > 1 なら (r-1)(c-1)、
     // 1 行なら c-1、1 列なら r-1。r = c = 1 は #N/A」（https://support.microsoft.com/en-US/excel/functions/chisq-test-function）。
-    // FIXME: 数でない要素の組は除き、E が 0 の組は #DIV/0! にした。文書に無く、確かめていない
+    // 数でない要素の組は除く。actual の要素のエラー、expected の要素のエラーの順に返し、#NULL! はエラーとみなさない。
+    // 数の組が 1 つも無ければ #DIV/0!。根拠: Excel が保存した値（formulas のコーパス）。actual が #VALUE! を、expected が
+    // #N/A を含めば #VALUE!、actual が #NULL!、#NUM! を含めば #NUM!、数の組の無い並びは #DIV/0! だった。
+    // FIXME: E が 0 の組の #DIV/0! は、文書に無く、確かめていない
     "CHISQ.TEST" | "CHITEST" => {
       check_argc(args, 2, 2)
       let actual = grid_arg(args, 0, ctx)
@@ -189,14 +192,24 @@ fn dispatch_hypothesis(
       if av.length() != ev.length() || (r == 1 && c == 1) {
         raise Fail(NA)
       }
+      for v in [..av, ..ev] {
+        if v is Error(e) && e != Null {
+          raise Fail(e)
+        }
+      }
       let mut chi = 0.0
+      let mut seen = false
       for i, x in av {
         if (x, ev[i]) is (Number(p), Number(q)) {
           if q == 0.0 {
             raise Fail(Div0)
           }
+          seen = true
           chi += (p - q) * (p - q) / q
         }
+      }
+      if !seen {
+        raise Fail(Div0)
       }
       let df = if r > 1 && c > 1 {
         ((r - 1) * (c - 1)).to_double()

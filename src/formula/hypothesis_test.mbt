@@ -204,3 +204,36 @@ test "Z.TEST: 引数のエラーの先後" {
     env,
   )
 }
+
+///|
+/// CHISQ.TEST は actual、expected の順に要素のエラーを返し、#NULL! はエラーとみなさない。数の組が無ければ #DIV/0!。
+/// 根拠: Excel が保存した値（formulas のコーパス）。値は自分で組んだ。
+test "CHISQ.TEST: 要素のエラーと数の組の無い並び" {
+  let env = env_of([
+    ("A1", n(1.0)),
+    ("A2", err(Value)),
+    ("B1", err(NA)),
+    ("B2", n(2.0)),
+    ("C1", err(Null)),
+    ("C2", err(Num)),
+    ("D1", err(Ref)),
+    ("D2", n(1.0)),
+    ("E1", t("x")),
+    ("E2", n(3.0)),
+    ("F1", b(true)),
+  ])
+  check_table(
+    [
+      // expected の前のエラーより、actual の後ろのエラーが先
+      ("CHISQ.TEST(A1:A2,B1:B2)", err(Value)),
+      ("CHITEST(A1:A2,B1:B2)", err(Value)),
+      // #NULL! は飛ばす
+      ("CHISQ.TEST(C1:C2,D1:D2)", err(Num)),
+      // 数の組が 1 つも無ければ #DIV/0!
+      ("CHISQ.TEST(E1:E2,F1:F2)", err(Div0)),
+      ("CHISQ.TEST({1,2},{3,0})", err(Div0)),
+      ("ROUND(CHISQ.TEST({2,8},{5,5}),10)", n(0.0577795711)),
+    ],
+    env,
+  )
+}
