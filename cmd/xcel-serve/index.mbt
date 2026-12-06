@@ -74,19 +74,17 @@ const INDEX_TAIL : String =
   #|    border: 1px solid var(--border); border-radius: var(--radius-card); background: var(--popover); color: var(--popover-foreground);
   #|    box-shadow: var(--shadow-md); }
   #|  #status:empty { display: none; }
-  #|  /* ほかの書き手（CLI、ほかの画面）が見えていない所を変えた知らせ（flash_ui.mbt）。格子に重ねず帯の流れに入れ、保存の左に置く。
+  #|  /* ほかの書き手（CLI、ほかの画面）が見えていない所を変えた知らせ（flash_ui.mbt）。格子に重ねず、帯の 1 行に置く。
   #|  人が移るか閉じるまで残す。出来事の文と、移るか一覧を開くボタン、閉じるボタンを分ける。色は帯の対（header と header-accent） */
-  #|  #notice { display: flex; align-items: center; gap: var(--space-1); min-width: 0; flex: 0 1 auto; max-width: 50%; margin-left: auto;
-  #|    color: var(--header-foreground); }
+  #|  #notice { display: flex; align-items: center; gap: var(--space-1); min-width: 0; color: var(--header-foreground); }
   #|  #notice[hidden] { display: none; }
-  #|  #notice-text { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding-right: var(--space-1); }
+  #|  #notice-text { flex: 1 1 auto; padding-right: var(--space-1); }
   #|  #notice-go { height: var(--space-8); align-self: center; border-radius: var(--radius-field);
   #|    background: var(--header-accent); color: var(--header-accent-foreground); }
   #|  #notice-go:hover { background: color-mix(in srgb, var(--header-foreground) 22%, var(--header)); }
   #|  #notice-go[hidden] { display: none; }
   #|  #notice-close { height: var(--control-hit-size); padding: 0; }
   #|  #notice-close .ico { font-size: var(--icon-size-action); }
-  #|  #notice:not([hidden]) ~ #save { margin-left: 0; }
   #|  #comments-toggle, #save { height: var(--control-hit-size); }
   #|  /* 保存とコメントを帯の右に寄せる */
   #|  #save { margin-left: auto; }
@@ -140,12 +138,11 @@ const INDEX_TAIL : String =
   #|    padding: 0 var(--space-2); border-radius: var(--radius-field); background: var(--muted); color: var(--muted-foreground);
   #|    overflow: hidden; text-overflow: ellipsis; white-space: nowrap; pointer-events: none; }
   #|  #google-src[hidden], #input:focus ~ #google-src, body:has(#editor.editing) #google-src { display: none; }
-  #|  /* 1023 以下では、知らせを帯の 1 行に置いて文を折り返す（同じ行に入れると、文が切れてタブの列が縮む） */
-  #|  @media (max-width: 1023px) {
-  #|    #notice { order: 1; flex: 1 0 100%; max-width: none; margin-left: 0; }
-  #|    #notice-text { white-space: normal; min-width: 8ch; overflow-wrap: anywhere; }
-  #|    #bar { order: 2; }
-  #|  }
+  #|  /* どの幅でも、知らせは帯の 1 行に置いて文を折り返す。タブと同じ行に入れると、長いシート名の文でタブの列が縮み、
+  #|  狭い幅では文が切れる（幅 768〜1280 で確かめた） */
+  #|  #notice { order: 1; flex: 1 0 100%; max-width: none; margin-left: 0; }
+  #|  #notice-text { white-space: normal; min-width: 8ch; overflow-wrap: anywhere; }
+  #|  #bar { order: 2; }
   #|  @media (max-width: 639px) {
   #|    #file { flex: 1 1 0; max-width: none; }
   #|    #save, #comments-toggle { order: 1; }
