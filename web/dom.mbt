@@ -269,14 +269,26 @@ extern "js" fn setup_editing(
   #|    // 変換を始めた時点で編集に入り、editor をセルの上に見せる（打った文字が見える所に出る）
   #|    el.addEventListener("compositionstart", () => on_input(from_bar));
   #|  }
-  #|  // 数式バーは 1 行の高さで見せ、改行のある中身は focus している間だけ行の数（6 行まで）に伸ばす
+  #|  // 数式バーは 1 行の高さで見せ、改行のある中身は focus している間だけ行の数（6 行まで）に伸ばす。
+  #|  // focus していない間に続く行があれば、広げるボタン（#bar-more）を出す
+  #|  const more = document.getElementById("bar-more");
   #|  window.__xcelFitBar = () => {
   #|    const lines = bar.value.split("\n").length;
   #|    const multi = lines > 1 && document.activeElement === bar;
   #|    bar.classList.toggle("multi", multi);
   #|    bar.rows = multi ? Math.min(lines, 6) : 1;
   #|    if (!multi) bar.scrollTop = 0;
+  #|    more.hidden = !(lines > 1 && !multi);
   #|  };
+  #|  // 続く行を見せるボタン。押すと数式バーに focus を移す（focus した数式バーは 6 行まで伸び、その先はスクロールする）。
+  #|  // セルの editor で打っている途中なら、editor の caret と選択を引き継ぐ（続けて打つ文字を同じ所に入れる）。
+  #|  // 打っていなければ、focus していない間の数式バーは先頭の行を見せていたので、caret も先頭に置く
+  #|  more.addEventListener("mousedown", (e) => e.preventDefault());
+  #|  more.addEventListener("click", () => {
+  #|    const [s, e] = document.activeElement === ed ? [ed.selectionStart, ed.selectionEnd] : [0, 0];
+  #|    bar.focus({ preventScroll: true });
+  #|    bar.setSelectionRange(s, e);
+  #|  });
   #|  bar.addEventListener("focus", () => window.__xcelFitBar());
   #|  bar.addEventListener("blur", () => window.__xcelFitBar());
   #|  const at = (e) => {
@@ -551,7 +563,8 @@ extern "js" fn setup_suggest(
   #|}
 
 ///|
-/// 候補とヒントの面を、打っている欄（数式バーに focus があれば数式バー、ほかは editor）の下に出す。json が null なら閉じる。
+/// 候補とヒントの面を、打っている欄（数式バーに focus があれば数式バー、ほかは editor）の caret の下に出す（Excel と同じく
+/// 打っている所の下）。下に入らなければ caret の行の上に出す。json が null なら閉じる。
 extern "js" fn show_suggest(json : String) -> Unit =
   #|(json) => {
   #|  const s = window.__xcelSuggest; if (!s) return;
@@ -578,16 +591,30 @@ extern "js" fn show_suggest(json : String) -> Unit =
   #|  s.hint.hidden = d.hint.length === 0;
   #|  const a = document.activeElement;
   #|  const el = a && a.id === "input" ? a : document.getElementById("editor");
-  #|  const r = el.getBoundingClientRect();
+  #|  const r = el.getBoundingClientRect(), cs = getComputedStyle(el);
+  #|  // caret の行と x。editor も数式バーも折り返さない textarea なので、caret の前の改行の数が行で、行の頭から caret までの
+  #|  // 文字の幅が x になる。欄の中のスクロールを引き、見えている枠の中に収める
+  #|  const ctx = (window.__xcelMeasure ??= document.createElement("canvas").getContext("2d"));
+  #|  ctx.font = cs.font;
+  #|  const before = el.value.slice(0, el.selectionStart ?? el.value.length).split("\n");
+  #|  const fs = parseFloat(cs.fontSize);
+  #|  const lh = parseFloat(cs.lineHeight) || fs * 1.2;
+  #|  const inner = r.left + parseFloat(cs.borderLeftWidth) + parseFloat(cs.paddingLeft);
+  #|  const cx = Math.min(r.right, Math.max(r.left, inner + ctx.measureText(before[before.length - 1]).width - el.scrollLeft));
+  #|  const lineTop = r.top + parseFloat(cs.borderTopWidth) + parseFloat(cs.paddingTop) + (before.length - 1) * lh - el.scrollTop;
+  #|  const top = Math.max(r.top, lineTop), bottom = Math.min(r.bottom, lineTop + lh);
+  #|  // 1 行の欄は、行でなく欄の下の端に付ける（数式バーの枠に重ねない）
+  #|  const multi = el.value.includes("\n");
+  #|  const under = multi ? bottom : r.bottom, over = multi ? top : r.top;
   #|  // 幅は左端に置いて測る（右端の近くに置いたままだと、残りの幅に縮んで折り返す）
   #|  s.pop.style.left = "0px";
   #|  s.pop.hidden = false;
-  #|  // 下に入らなければ欄の上に出す。横は窓の中に収める
+  #|  // 下に入らなければ上に出す。横は窓の中に収める
   #|  const ph = s.pop.offsetHeight, pw = s.pop.offsetWidth;
-  #|  const below = r.bottom + 2 + ph <= window.innerHeight || r.top - 2 - ph < 0;
+  #|  const below = under + 2 + ph <= window.innerHeight || over - 2 - ph < 0;
   #|  s.pop.style.flexDirection = below ? "column" : "column-reverse";
-  #|  s.pop.style.top = (below ? r.bottom + 2 : r.top - 2 - ph) + "px";
-  #|  s.pop.style.left = Math.max(0, Math.min(r.left, window.innerWidth - pw - 4)) + "px";
+  #|  s.pop.style.top = (below ? under + 2 : over - 2 - ph) + "px";
+  #|  s.pop.style.left = Math.max(0, Math.min(cx, window.innerWidth - pw - 4)) + "px";
   #|  const act = d.items.findIndex((it) => it.active);
   #|  expand(d.items.length > 0, act >= 0 ? "fn-opt-" + (d.first + act) : null);
   #|}

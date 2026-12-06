@@ -608,6 +608,7 @@ pub(all) enum NumFmtKind {
   GeneralKind
   NumberKind
   DateKind
+  FractionKind
   TextKind
 }
 
@@ -678,8 +679,15 @@ pub(all) struct RewrittenFormula {
 }
 
 #derive(Eq, @debug.Debug)
+pub(all) enum RowHeight {
+  Custom(Double)
+  Fitted(Double)
+}
+pub fn RowHeight::points(Self) -> Double
+
+#derive(Eq, @debug.Debug)
 pub(all) struct RowInfo {
-  height : Double?
+  height : RowHeight?
   hidden : Bool
   style : Int32?
   outline_level : Int32
@@ -745,6 +753,7 @@ pub fn Sheet::remove_validation(Self, Int32) -> Result[DataValidation, ModelErro
 pub fn Sheet::rewrite_formulas(Self, (String, String, Int32, Int32) -> String?) -> Result[Array[CellRef], ModelError]
 pub fn Sheet::row_cells(Self, Int32) -> Array[(Int32, Cell)]
 pub fn Sheet::row_height(Self, Int32) -> Double
+pub fn Sheet::row_height_kind(Self, Int32) -> RowHeight?
 pub fn Sheet::row_hidden(Self, Int32) -> Bool
 pub fn Sheet::row_info(Self, Int32) -> RowInfo?
 pub fn Sheet::rows_with_info(Self) -> Array[(Int32, RowInfo)]
@@ -756,7 +765,7 @@ pub fn Sheet::set_default_col_width(Self, Double?) -> Unit
 pub fn Sheet::set_default_row_height(Self, Double) -> Unit
 pub fn Sheet::set_freeze(Self, Freeze?) -> Result[Unit, ModelError]
 pub fn Sheet::set_kind(Self, SheetKind) -> Unit
-pub fn Sheet::set_row_height(Self, Int32, Int32, Double?) -> Result[Unit, ModelError]
+pub fn Sheet::set_row_height(Self, Int32, Int32, RowHeight?) -> Result[Unit, ModelError]
 pub fn Sheet::set_row_hidden(Self, Int32, Int32, Bool) -> Result[Unit, ModelError]
 pub fn Sheet::set_row_info(Self, Int32, RowInfo?) -> Result[Unit, ModelError]
 pub fn Sheet::set_style(Self, CellRef, Int32) -> Result[Unit, ModelError]

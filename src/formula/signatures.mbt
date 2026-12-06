@@ -486,6 +486,8 @@ let function_signatures : Map[String, Array[String]] = {
   "ARRAYTOTEXT": ["array", "[format]"],
   "ASC": ["text"],
   "DBCS": ["text"],
+  "JIS": ["text"],
+  "ENCODEURL": ["text"],
   "ARABIC": ["text"],
   "AVEDEV": ["number1", "[number2]", "..."],
   "AVERAGEA": ["value1", "[value2]", "..."],

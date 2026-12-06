@@ -361,8 +361,11 @@ fn row_attrs(row : Int32, info : @core.RowInfo?) -> String {
   if i.style is Some(s) {
     buf.write_string(" s=\"\{s}\" customFormat=\"1\"")
   }
-  if i.height is Some(h) {
-    buf.write_string(" ht=\"\{number_text_plain(h)}\" customHeight=\"1\"")
+  match i.height {
+    Some(Custom(h)) =>
+      buf.write_string(" ht=\"\{number_text_plain(h)}\" customHeight=\"1\"")
+    Some(Fitted(h)) => buf.write_string(" ht=\"\{number_text_plain(h)}\"")
+    None => ()
   }
   if i.hidden {
     buf.write_string(" hidden=\"1\"")

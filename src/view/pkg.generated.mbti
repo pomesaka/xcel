@@ -606,6 +606,7 @@ pub(all) struct SizeBody {
   count : Int32
   size : Double?
   expect : Double??
+  fit : Bool
   base : Int32?
 }
 pub fn SizeBody::to_json(Self) -> @json.Json

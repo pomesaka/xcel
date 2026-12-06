@@ -89,6 +89,33 @@ fn covers(ranges : Array[Range], at : CellRef) -> Bool {
 }
 
 ///|
+/// どれかの規則が掛かるセルをすべて含む、最も小さい矩形。規則が無ければ None。
+fn CfPlan::bounds(self : CfPlan) -> Range? {
+  let mut out : Range? = None
+  for e in self.entries {
+    for r in e.0.ranges {
+      out = Some(
+        match out {
+          None => r
+          Some(b) =>
+            {
+              start: {
+                row: @cmp.minimum(b.start.row, r.start.row),
+                col: @cmp.minimum(b.start.col, r.start.col),
+              },
+              end: {
+                row: @cmp.maximum(b.end.row, r.end.row),
+                col: @cmp.maximum(b.end.col, r.end.col),
+              },
+            }
+        },
+      )
+    }
+  }
+  out
+}
+
+///|
 /// 範囲のどれかに、規則の掛かるセルがあるか。無ければ評価を飛ばせる。
 pub fn CfPlan::is_empty(self : CfPlan) -> Bool {
   self.entries.length() == 0
@@ -208,10 +235,8 @@ pub fn CfPlan::evaluate(
   let mut fill_priority = None
   let matched = []
   let failures = []
-  let cell_value = match sheet.get(at) {
-    Some(c) => c.value
-    None => Empty
-  }
+  // セル自身の値は、cellIs と重複の規則だけが読む。式の規則だけのシートで、セルの数だけ引かないよう、初めて要るときに引く
+  let mut own : Value? = None
   for i, e in self.entries {
     let (cf, rule) = e
     if !covers(cf.ranges, at) {
@@ -224,16 +249,22 @@ pub fn CfPlan::evaluate(
           Ok(v) => Ok(is_truthy(v))
           Err(reason) => Err(reason)
         }
-      CellIs(cmp) =>
-        eval_comparison(cmp, cell_value, fn(f) { (ev.eval)(f, origin, at) })
-      DuplicateValues | UniqueValues =>
-        match duplicate_key(cell_value) {
+      CellIs(cmp) => {
+        let v = own_value(own, sheet, at)
+        own = Some(v)
+        eval_comparison(cmp, v, fn(f) { (ev.eval)(f, origin, at) })
+      }
+      DuplicateValues | UniqueValues => {
+        let v = own_value(own, sheet, at)
+        own = Some(v)
+        match duplicate_key(v) {
           None => Ok(false)
           Some(k) => {
             let n = self.value_counts(i, sheet).get(k).unwrap_or(0)
             Ok(if rule.kind is DuplicateValues { n >= 2 } else { n == 1 })
           }
         }
+      }
       Unsupported(kind) => Err("未対応の規則の種類 " + kind)
     }
     match result {
@@ -265,6 +296,19 @@ pub fn CfPlan::evaluate(
     }
   }
   { format, matched, fill_priority, failures, }
+}
+
+///|
+/// at のセルの値。既に引いた値（known）があればそれを返す。
+fn own_value(known : Value?, sheet : Sheet, at : CellRef) -> Value {
+  match known {
+    Some(v) => v
+    None =>
+      match sheet.get(at) {
+        Some(c) => c.value
+        None => Empty
+      }
+  }
 }
 
 ///|
@@ -350,10 +394,12 @@ pub fn cf_bars(
   let bars = []
   let failures : Array[(Int32, CellRef, String)] = []
   let seen_failure : Map[Int32, Bool] = Map([])
-  if plan.is_empty() {
+  // 規則の掛からないセルは塗られず、棒も評価できない規則も出ない。たどるのは、規則の範囲を囲む矩形と range の
+  // 交わりだけにする（範囲を省いた問いは、シートの使っている範囲を渡す。遠くのセルに 1 つ書くと、それが広がる）
+  guard plan.bounds() is Some(b) && b.intersect(range) is Some(area) else {
     return { bars, failures, rule_rows: Map([]), }
   }
-  for row in range.start.row..<=range.end.row {
+  for row in area.start.row..<=area.end.row {
     // 続いている棒の (始まりの列, (塗り, priority))。
     let mut open : (Int32, (String, Int32))? = None
     let close = fn(start : Int32, end : Int32, paint : (String, Int32)) {
@@ -367,7 +413,7 @@ pub fn cf_bars(
         priority: paint.1,
       })
     }
-    for col in range.start.col..<=range.end.col {
+    for col in area.start.col..<=area.end.col {
       let at : CellRef = { row, col, }
       let out = plan.evaluate(sheet, styles.dxfs, at, ev)
       for f in out.failures {
@@ -394,7 +440,7 @@ pub fn cf_bars(
       }
     }
     match open {
-      Some((s, f0)) => close(s, range.end.col, f0)
+      Some((s, f0)) => close(s, area.end.col, f0)
       None => ()
     }
   }

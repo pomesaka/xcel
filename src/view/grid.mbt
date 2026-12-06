@@ -100,7 +100,10 @@ pub fn sheet_layout(sheet : @core.Sheet) -> Json {
   for p in sheet.rows_with_info() {
     match p.1.height {
       Some(h) =>
-        row_heights.push([Json::number(p.0.to_double()), Json::number(h)])
+        row_heights.push([
+          Json::number(p.0.to_double()),
+          Json::number(h.points()),
+        ])
       None => ()
     }
     if p.1.hidden {

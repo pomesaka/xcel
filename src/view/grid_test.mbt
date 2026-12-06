@@ -35,7 +35,7 @@ test "sheet_layout: 大きさ、固定、結合" {
   .set_row_info(
     2,
     Some({
-      height: Some(30.0),
+      height: Some(Custom(30.0)),
       hidden: false,
       style: None,
       outline_level: 0,
