@@ -251,6 +251,7 @@ test "FREQUENCY: bins の区間ごとの数と、最大の bins より大きい�
       // bins の順は、並べた順でなくてよい
       ..column_of("C", 1, nums([89.0, 70.0, 79.0])),
       ("D1", t("x")),
+      ..column_of("E", 1, nums([-2.0, 0.0, 0.5])),
     ],
   )
   let freq = (f : String) => {
@@ -264,12 +265,14 @@ test "FREQUENCY: bins の区間ごとの数と、最大の bins より大きい�
     freq("FREQUENCY(A1:A9,C1:C3)"),
     Arr([[n(4.0)], [n(1.0)], [n(2.0)], [n(2.0)]]),
   )
-  // 「データに数が無ければ 0 の並び」「bins に数が無ければデータの数」
+  // 「データに数が無ければ 0 の並び」
   assert_eq(
     freq("FREQUENCY(D1,B1:B3)"),
     Arr([[n(0.0)], [n(0.0)], [n(0.0)], [n(0.0)]]),
   )
-  assert_eq(freq("FREQUENCY(A1:A9,D1)"), Arr([[n(9.0)]]))
+  // bins に数が無ければ、0 の bins が 1 つあるものとする（Excel が保存した値による。文書の「データの数」と違う）
+  assert_eq(freq("FREQUENCY(A1:A9,D1)"), Arr([[n(0.0)], [n(9.0)]]))
+  assert_eq(freq("FREQUENCY(E1:E3,F1:F2)"), Arr([[n(2.0)], [n(1.0)]]))
 }
 
 ///|
