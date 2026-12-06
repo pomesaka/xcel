@@ -231,7 +231,7 @@ pub fn line_edit_route(path : String) -> ((Int32, Int32) -> @core.LineEdit)? {
 }
 
 ///|
-/// 行と列の編集、セルの挿入と削除を、範囲の形の決まりで断るときの文。サーバーの口と CLI が同じ文を出すため、ここだけで決める。
+/// 行と列の編集、セルの挿入と削除を、範囲の形の決まりで断るときの文。サーバーの口の返事の文（CLI もそれをそのまま出す）を、ここだけで決める。
 /// 編集が断らない誤りは None。
 /// FIXME: 結合、配列、フィルターの文は Excel の文言に寄せたが、Excel の実機の文言とどの範囲を断るかを確かめていない
 pub fn line_edit_refusal(e : @core.ModelError) -> String? {
@@ -348,8 +348,9 @@ pub fn parse_cells_body(j : Json, insert : Bool) -> Result[CellsBody, String] {
   guard o.get("sheet") is Some(String(sheet)) else {
     return Err("sheet にシートの名前を書く")
   }
+  // 番地は Excel と同じく小文字でも受ける（/api/move と /api/sort の本文と同じ）
   guard o.get("range") is Some(String(text)) &&
-    @core.Range::parse(text) is Some(range) else {
+    @core.Range::parse(text.to_upper()) is Some(range) else {
     return Err("range にセルの範囲（A3:B4 の形）を書く")
   }
   guard o.get("shift") is Some(String(s)) else {

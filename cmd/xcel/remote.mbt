@@ -150,7 +150,7 @@ fn parse_remote(args : Array[String]) -> RemoteCommand? raise UsageError {
     "insert-cells" | "delete-cells" => {
       let (pos, flags) = parse_flags(rest, ["sheet", "shift"])
       guard pos is [path, r] else { raise bad() }
-      // 番地は Excel と同じく小文字でも受ける
+      // 番地は Excel と同じく小文字でも受ける（サーバーの parse_cells_body と同じ）
       guard @core.Range::parse(r.to_upper()) is Some(range) else {
         raise UsageError("not a range: " + r)
       }

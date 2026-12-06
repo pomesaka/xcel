@@ -396,10 +396,11 @@ pub fn LineEdit::index_before(self : LineEdit, row : Int32) -> Int32? {
 }
 
 ///|
-/// 編集の並びを順に当てた後に、axis の座標（行か列）が移る先。ほかの軸の編集は飛ばす（行と列の動きは互いに依らない）。
-/// 帯の編集（セルの挿入と削除）も飛ばす。帯の編集は行全体と列全体を動かさない（行の情報、列の情報、部品の中の行と同じ）。
+/// 編集の並びのうち行全体と列全体の編集（Whole）だけを順に当てた後に、axis の座標（行か列）が移る先。
+/// ほかの軸の編集は飛ばす（行と列の動きは互いに依らない）。帯の編集（セルの挿入と削除）も飛ばす。帯の編集は行全体と
+/// 列全体を動かさないので、行の情報、列の情報、部品の中の行の位置はこれで決まる。セルの位置は cell_after で求める。
 /// 途中で消えれば None。
-pub fn index_after(
+pub fn whole_index_after(
   edits : ArrayView[LineEdit],
   axis : Axis,
   i : Int32,
@@ -922,7 +923,12 @@ fn Sheet::plan_line_edit(
         raise EditRefused(SplitsMerge(self.name, m))
       }
     }
-    if self.auto_filter is Some(af) && edit.cuts(af.range) {
+    // オートフィルターは、帯の編集が範囲のどこかを動かすなら断る（すっぽり入っても断る）。行の隠れ（絞り込みの結果）は
+    // 帯の編集で動かないので、範囲だけが動くと隠れた行とセルが食い違う。Excel も、フィルター範囲のセルをずらすセルの挿入と
+    // 削除を断る（文言は「フィルター範囲…のセルを移動しようとしている」。FIXME: 実機で確かめていない）
+    if self.auto_filter is Some(af) &&
+      edit.across() is Band(..) &&
+      edit.below().overlaps(af.range) {
       raise EditRefused(SplitsFilter(self.name, af.range))
     }
   }

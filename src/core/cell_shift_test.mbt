@@ -163,6 +163,14 @@ test "結合、配列数式、こぼれる式、オートフィルターが帯�
       },
       "SplitsFilter",
     ),
+    // オートフィルターは帯にすっぽり入っても断る（隠れた行が動かないため）
+    (
+      "filter inside",
+      s => {
+        s.set_auto_filter(Some({ range: rng("B1:C10"), columns: [], })).unwrap()
+      },
+      "SplitsFilter",
+    ),
     // 帯にすっぽり入る結合とこぼれる式は通る
     ("merge inside", s => s.add_merge(rng("B4:C5")).unwrap(), "ok"),
     (

@@ -33,7 +33,7 @@ fn moves_of(
 
 ///|
 fn map_row(moves : Array[@core.LineEdit], row : Int32) -> Int32? {
-  @core.index_after(moves[:], Rows, row)
+  @core.whole_index_after(moves[:], Rows, row)
 }
 
 ///|
@@ -45,7 +45,7 @@ fn map_cell(
   at : @core.CellRef,
 ) -> @core.CellRef? {
   guard map_row(moves, at.row) is Some(row) &&
-    @core.index_after(moves[:], Cols, at.col) is Some(col) else {
+    @core.whole_index_after(moves[:], Cols, at.col) is Some(col) else {
     return None
   }
   Some({ row, col, })
@@ -63,7 +63,7 @@ fn cols_moving(
   }
   let moved = orig
     .cells()
-    .any(p => @core.index_after(cols[:], Cols, p.0.col) != Some(p.0.col))
+    .any(p => @core.whole_index_after(cols[:], Cols, p.0.col) != Some(p.0.col))
   if moved {
     cols
   } else {

@@ -1603,9 +1603,11 @@ fn on_rows(app : App, j : Json) -> Unit {
         Rows => sv.rows.count()
         Cols => sv.cols.count()
       }
-      // 帯の編集では、選んだ範囲を動かさない（Excel もセルの挿入と削除の後に同じ範囲を選んだまま）
-      if edit.across() is Whole {
-        app.sel = app.sel.shift_lines(edit, n + delta)
+      // 帯の編集では、選んだ点をセルの動いた先へずらす（帯の外は動かない）。打っているセルについていく
+      app.sel = if edit.across() is Whole {
+        app.sel.shift_lines(edit, n + delta)
+      } else {
+        app.sel.shift_cells(edit)
       }
       if !app.editing {
         load_input(app)

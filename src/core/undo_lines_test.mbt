@@ -99,7 +99,7 @@ test "乱数のセルの挿入の後に同じ帯を消すと、シートが元�
 }
 
 ///|
-test "全部の列（列の編集なら全部の行）を覆う帯の編集は、行の情報と固定の無いシートで Whole と同じに動かす" {
+test "全部の列（列の編集なら全部の行）を覆う帯の編集は、行の情報、固定、オートフィルターの無いシートで Whole と同じに動かす" {
   let mut state = 5UL
   let next = (n : Int32) => {
     state = state * 6364136223846793005UL + 1442695040888963407UL
@@ -109,6 +109,8 @@ test "全部の列（列の編集なら全部の行）を覆う帯の編集は�
     let s = edit_sheet()
     s.set_row_info(3, None).unwrap()
     s.set_freeze(None).unwrap()
+    // 帯の編集はオートフィルターを動かすなら断る（隠れた行が動かないため）。行全体の編集は動かすので、比べから外す
+    s.set_auto_filter(None).unwrap()
     s
   }
   for i in 0..<200 {
@@ -167,4 +169,46 @@ test "delete_lines は削除だけ控えを返し、restoring_edit は同じ所�
   let d = d.unwrap()
   assert_eq(d.sheet(), "S")
   assert_eq(d.restoring_edit(), Insert(axis=Cols, at=1, count=2, across=Whole))
+}
+
+///|
+test "セルの削除を元に戻しても、削除の後に帯の外へ書いた値と行の高さは残る" {
+  // (消す範囲, 向き, 後で書く帯の外のセル)
+  let cases : Array[(String, @core.CellShift, String)] = [
+    ("B5:C5", Up, "A5"),
+    ("B5:C5", Up, "D7"),
+    ("B1:B2", Left, "B9"),
+    ("B1:B2", Left, "A3"),
+  ]
+  for c in cases {
+    let wb = @core.Workbook::new()
+    let s = @core.Sheet::new("S")
+    for a in ["A1", "B1", "C1", "A5", "B5", "C5", "D7", "B9", "A3"] {
+      s.set(at(a), @core.Cell::new(Number(1.0))).unwrap()
+    }
+    wb.add_sheet(s) |> ignore
+    let s = wb.sheet("S").unwrap()
+    let edit = @core.LineEdit::cells(rng(c.0), c.1)
+    let (_, d) = wb.delete_lines("S", edit, keep_formulas).unwrap()
+    s.set(at(c.2), @core.Cell::new(Number(99.0))).unwrap()
+    s
+    .set_row_info(
+      4,
+      Some({
+        height: Some(Custom(40.0)),
+        hidden: false,
+        style: None,
+        outline_level: 0,
+        collapsed: false,
+      }),
+    )
+    .unwrap()
+    let (_, skipped) = wb.undo_delete(d.unwrap(), keep_formulas).unwrap()
+    assert_eq(skipped, [], msg=c.0)
+    assert_eq(s.get(at(c.2)).map(x => x.value), Some(Number(99.0)), msg=c.0)
+    assert_eq(s.row_info(4).bind(i => i.height), Some(Custom(40.0)), msg=c.0)
+    // 消えたセルは戻る
+    let first = rng(c.0).start
+    assert_eq(s.get(first).map(x => x.value), Some(Number(1.0)), msg=c.0)
+  }
 }

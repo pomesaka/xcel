@@ -49,8 +49,6 @@ pub fn fold_bands(Array[CfBar], Map[Int32, Int32]) -> (Array[CfBar], Array[CfBan
 
 pub fn general_number(Double) -> String
 
-pub fn index_after(ArrayView[LineEdit], Axis, Int32) -> Int32?
-
 pub fn is_leap_year(Int32) -> Bool
 
 pub fn is_reserved_sheet_name(String) -> Bool
@@ -82,6 +80,8 @@ pub fn serial_to_datetime(Double, subsecond_digits? : Int32) -> DateTime?
 pub fn time_to_fraction(Int32, Int32, Double) -> Double
 
 pub fn weekday(Int32) -> Weekday?
+
+pub fn whole_index_after(ArrayView[LineEdit], Axis, Int32) -> Int32?
 
 // Errors
 

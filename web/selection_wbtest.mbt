@@ -248,3 +248,28 @@ test "Selection: Tab と Shift+Tab をどう押しても、Enter は下の行の
     }
   }
 }
+
+///|
+test "セルの挿入と削除の後、選んだ点は帯の中ならセルの動いた先へ、帯の外と消えたセルならそのまま" {
+  let sel = (p : (Int32, Int32)) => Selection::{
+    cursor: p,
+    anchor: p,
+    corner: p,
+    tab_col: None,
+  }
+  // 列 B:C の 3 行目から下を 1 行下へ（B3:C3 に挿入）
+  let down = @core.LineEdit::cells(@core.Range::parse("B3:C3").unwrap(), Down)
+  let up = @core.LineEdit::cells(@core.Range::parse("B3:C3").unwrap(), Up)
+  // (編集, 点, ずれた先)
+  let cases : Array[(@core.LineEdit, (Int32, Int32), (Int32, Int32))] = [
+    (down, (4, 1), (5, 1)),
+    (down, (4, 0), (4, 0)),
+    (down, (1, 1), (1, 1)),
+    (up, (4, 2), (3, 2)),
+    // 消えたセルの点は、その番地に残る
+    (up, (2, 1), (2, 1)),
+  ]
+  for c in cases {
+    assert_eq(sel(c.1).shift_cells(c.0).cursor, c.2, msg="\{c.1.0},\{c.1.1}")
+  }
+}

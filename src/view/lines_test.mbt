@@ -172,6 +172,11 @@ test "セルの口の本文は range と shift を読み、口に合わない向
       { "sheet": "S", "range": "A3:B4", "shift": "left" },
       Some(Delete(axis=Cols, at=0, count=2, across=Band(first=2, last=3))),
     ),
+    (
+      true,
+      { "sheet": "S", "range": "a3:b4", "shift": "down" },
+      Some(Insert(axis=Rows, at=2, count=2, across=Band(first=0, last=1))),
+    ),
     (true, { "sheet": "S", "range": "A3:B4", "shift": "up" }, None),
     (false, { "sheet": "S", "range": "A3:B4", "shift": "right" }, None),
     (true, { "sheet": "S", "range": "A3:B4", "shift": "x" }, None),
