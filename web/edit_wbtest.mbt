@@ -1605,3 +1605,15 @@ test "値と高さの 1 歩は、行とシートの編集で高さだけを外�
   assert_eq(step_rows(h.undo), [("R", [3])])
   assert_eq(has_fit(h), [false])
 }
+
+///|
+test "History::replace: 元に戻すの列の同じ歩を差し替え、その後に積んだ歩の順を保つ" {
+  let first = step_at("S", [1])
+  let second = step_at("S", [2])
+  let h : History = { undo: [first, second], redo: [], }
+  h.replace(first, step_at("S", [7]))
+  assert_eq(step_rows(h.undo), [("S", [7]), ("S", [2])])
+  // 列に無い歩（その間に捨てた）は何もしない
+  h.replace(step_at("S", [7]), step_at("S", [9]))
+  assert_eq(step_rows(h.undo), [("S", [7]), ("S", [2])])
+}

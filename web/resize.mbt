@@ -99,6 +99,21 @@ fn fit_col_width(widest : Double) -> Double? {
 }
 
 ///|
+/// 確定した値 entry のうち、行を伸ばすか測る文字と、折り返すか。文字の値だけを測り、式、数、結合の中のセル、隠した行
+/// （今の高さ current が 0）は None。折り返すかは、今のセルの書式（flags の FLAG_WRAP）か、改行を含む文字で決める。
+/// 改行を含む文字はサーバーが折り返しを当てるが、書式を足せないブック（can_format が偽）では当てないので折り返さない。
+fn fit_text(
+  entry : @view.Entry,
+  flags : Int32,
+  can_format : Bool,
+  merged : Bool,
+  current : Double,
+) -> (String, Bool)? {
+  guard entry is Value(Text(t)) && !merged && current > 0.0 else { return None }
+  Some((t, (flags & @view.FLAG_WRAP) != 0 || (t.contains("\n") && can_format)))
+}
+
+///|
 /// 確定した文字 text を描くのに要る行の高さ（サーバーに送るポイント）。今の行の高さ current_px（CSS ピクセル）より高くなる
 /// ときだけ Some で、低いか同じなら None（行は伸ばすだけで縮めない。縮めるには行の全部のセルが要るが、画面は見えている塊しか
 /// 持たないため）。折り返さないセル（wrap が偽）は 1 行に描くので None。

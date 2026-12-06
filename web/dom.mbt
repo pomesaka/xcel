@@ -280,7 +280,8 @@ extern "js" fn setup_editing(
   #|    if (!multi) bar.scrollTop = 0;
   #|    more.hidden = !(lines > 1 && !multi);
   #|  };
-  #|  // 続く行を見せるボタン。押すと数式バーに focus を移す（focus した数式バーは全部の行に伸びる）
+  #|  // 続く行を見せるボタン。押すと数式バーに focus を移す（focus した数式バーは全部の行に伸びる）。
+  #|  // focus していない間の数式バーは先頭の行を見せていたので、caret も先頭に置き、見えていた所から読み進められるようにする
   #|  more.addEventListener("mousedown", (e) => e.preventDefault());
   #|  more.addEventListener("click", () => { bar.focus({ preventScroll: true }); bar.setSelectionRange(0, 0); });
   #|  bar.addEventListener("focus", () => window.__xcelFitBar());
@@ -598,7 +599,8 @@ extern "js" fn show_suggest(json : String) -> Unit =
   #|  const lineTop = r.top + parseFloat(cs.borderTopWidth) + parseFloat(cs.paddingTop) + (before.length - 1) * lh - el.scrollTop;
   #|  const top = Math.max(r.top, lineTop), bottom = Math.min(r.bottom, lineTop + lh);
   #|  // 1 行の欄は、行でなく欄の下の端に付ける（数式バーの枠に重ねない）
-  #|  const under = el.value.includes("\n") ? bottom : r.bottom, over = el.value.includes("\n") ? top : r.top;
+  #|  const multi = el.value.includes("\n");
+  #|  const under = multi ? bottom : r.bottom, over = multi ? top : r.top;
   #|  // 幅は左端に置いて測る（右端の近くに置いたままだと、残りの幅に縮んで折り返す）
   #|  s.pop.style.left = "0px";
   #|  s.pop.hidden = false;

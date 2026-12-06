@@ -179,3 +179,72 @@ test "fit_row_height: 確定した文字に要る行の高さを、今の行よ�
     assert_eq(fit_row_height(c.1, c.2, c.3, measure, c.4), c.5, msg=c.0)
   }
 }
+
+///|
+test "fit_text: 文字の値だけを測り、折り返すかを書式か改行で決める" {
+  let text = (t : String) => @view.Entry::Value(Text(t))
+  // (名前, 値, flags, 書式を足せるか, 結合の中か, 今の高さ, 期待)
+  let cases : Array[
+    (String, @view.Entry, Int32, Bool, Bool, Double, (String, Bool)?),
+  ] = [
+    (
+      "改行のある文字",
+      text("a\nb"),
+      0,
+      true,
+      false,
+      20.0,
+      Some(("a\nb", true)),
+    ),
+    (
+      "書式を足せないブックの改行は折り返さない",
+      text("a\nb"),
+      0,
+      false,
+      false,
+      20.0,
+      Some(("a\nb", false)),
+    ),
+    (
+      "折り返すセルの改行の無い文字",
+      text("long"),
+      @view.FLAG_WRAP,
+      true,
+      false,
+      20.0,
+      Some(("long", true)),
+    ),
+    (
+      "折り返さないセルの改行の無い文字",
+      text("long"),
+      0,
+      true,
+      false,
+      20.0,
+      Some(("long", false)),
+    ),
+    (
+      "数",
+      @view.Entry::Value(Number(1.0)),
+      @view.FLAG_WRAP,
+      true,
+      false,
+      20.0,
+      None,
+    ),
+    (
+      "式",
+      @view.Entry::Formula("A1&\"x\""),
+      @view.FLAG_WRAP,
+      true,
+      false,
+      20.0,
+      None,
+    ),
+    ("結合の中", text("a\nb"), 0, true, true, 20.0, None),
+    ("隠した行", text("a\nb"), 0, true, false, 0.0, None),
+  ]
+  for c in cases {
+    assert_eq(fit_text(c.1, c.2, c.3, c.4, c.5), c.6, msg=c.0)
+  }
+}

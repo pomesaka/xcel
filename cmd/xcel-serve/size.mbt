@@ -49,21 +49,21 @@ fn handle_size(
     req.expect,
   )
   let skipped = changed_runs.map(r => (r.0, r.1, r.2, "changed"))
-  // expect の無い fit は、手で決めた高さの行を飛ばす
+  // expect の無い fit は、手で決めた高さの行を書かず、その範囲を今の高さごとに skipped へ入れる（expect が無いので
+  // expected は範囲の全部）
   let targets = if req.fit && req.expect is None {
     let custom = (i : Int32) => size_of(i) is Some(_) && !written(i).1
-    expected
-    .iter()
-    .flat_map(t => {
-      let (keep, kept_out) = expected_runs(t.0, t.1, custom, Some(false))
-      for r in kept_out {
+    let keep = []
+    for r in runs_of(req.at, last, custom) {
+      if r.2 {
         for c in runs_of(r.0, r.0 + r.1 - 1, size_of) {
           skipped.push((c.0, c.1, c.2, "custom"))
         }
+      } else {
+        keep.push((r.0, r.0 + r.1 - 1))
       }
-      keep.iter()
-    })
-    .collect()
+    }
+    keep
   } else {
     expected
   }
@@ -72,7 +72,8 @@ fn handle_size(
     .iter()
     .flat_map(t => runs_of(t.0, t.1, written).iter())
     .collect()
-  let want = (req.size, req.fit && req.size is Some(_))
+  // fit の本文は高さの数を持つ（null との組は parse_size_body が断る）
+  let want = (req.size, req.fit)
   let changed = before.iter().any(b => b.2 != want)
   if changed {
     let height : @core.RowHeight? = match want {

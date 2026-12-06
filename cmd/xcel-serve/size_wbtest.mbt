@@ -236,12 +236,15 @@ test "POST /api/rows/height の fit: 中身に合わせた高さで書き、前�
 
 ///|
 test "POST /api/rows/height の fit: 手で決めた高さの行は書かず、skipped に why custom で返す" {
-  // (説明, 範囲の最初, 数, 書いた後の行 4〜6, before, skipped)
-  let cases : Array[(String, Int32, Int32, Array[(String, Double)], Json, Json)] = [
+  // (説明, 範囲の最初, 数, (変えたか, 版), 書いた後の行 4〜6, before, skipped)
+  let cases : Array[
+    (String, Int32, Int32, (Bool, Int32), Array[(String, Double)], Json, Json),
+  ] = [
     (
       "1 行",
       5,
       1,
+      (false, 0),
       [("none", 0.0), ("custom", 20.0), ("none", 0.0)],
       [],
       [{ "at": 5, "count": 1, "height": 20, "why": "custom" }],
@@ -250,6 +253,7 @@ test "POST /api/rows/height の fit: 手で決めた高さの行は書かず、s
       "範囲の真ん中だけ",
       4,
       3,
+      (true, 1),
       [("fitted", 40.0), ("custom", 20.0), ("fitted", 40.0)],
       [
         { "at": 4, "count": 1, "height": Json::null(), "expect": 40 },
@@ -270,14 +274,10 @@ test "POST /api/rows/height の fit: 手で決めた高さの行は書かず、s
       "{\"sheet\":\"Zeta\",\"at\":\{c.1},\"count\":\{c.2},\"height\":40,\"fit\":true}",
     )
     assert_eq(status, 200, msg=c.0)
-    assert_eq(
-      (changed, e.version),
-      (c.2 > 1, if c.2 > 1 { 1 } else { 0 }),
-      msg=c.0,
-    )
-    assert_eq(kinds(z, [4, 5, 6]), c.3, msg=c.0)
-    assert_eq(get(reply, "before"), c.4, msg=c.0)
-    assert_eq(get(reply, "skipped"), c.5, msg=c.0)
+    assert_eq((changed, e.version), c.3, msg=c.0)
+    assert_eq(kinds(z, [4, 5, 6]), c.4, msg=c.0)
+    assert_eq(get(reply, "before"), c.5, msg=c.0)
+    assert_eq(get(reply, "skipped"), c.6, msg=c.0)
   }
 }
 

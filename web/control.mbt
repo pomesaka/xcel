@@ -441,19 +441,19 @@ fn fit_of_entry(
   at : @core.CellRef,
   entry : @view.Entry,
 ) -> Double? {
-  guard app.sheet is Some(sv) &&
-    sv.name == sheet &&
-    entry is Value(Text(t)) &&
-    merge_at(sv.merges, at.row, at.col) is None else {
-    return None
-  }
+  guard app.sheet is Some(sv) && sv.name == sheet else { return None }
   let current = sv.rows.size(at.row)
-  if current <= 0.0 {
+  let flags = sv.cell(at.row, at.col).map(d => d.flags).unwrap_or(0)
+  guard fit_text(
+      entry,
+      flags,
+      app.can_format,
+      merge_at(sv.merges, at.row, at.col) is Some(_),
+      current,
+    )
+    is Some((t, wrap)) else {
     return None
   }
-  let flags = sv.cell(at.row, at.col).map(d => d.flags).unwrap_or(0)
-  let wrap = (flags & @view.FLAG_WRAP) != 0 ||
-    (t.contains("\n") && app.can_format)
   let font = font_of(flags)
   fit_row_height(
     t,
@@ -483,19 +483,21 @@ fn send_fit(
     size: Some(height),
     expect: None,
     fit: true,
+    // send_step が値の返事の版を note_version で覚えてから on_step（ここ）を呼ぶので、書いた後の版
     base: Some(app.version),
   }
   let path = @view.size_path(Rows)
   let json = body.to_json()
+  // 値の歩は先に積み、高さの返事で同じ歩を差し替える（返事を待つ間に次の書き込みの歩が積まれても、順が入れ替わらない）
+  app.history.wrote(step)
   app.writing += 1
   post_json(path, app.token, json.stringify(), fn(status, text) {
     app.writing -= 1
     let reply = @json.parse(text) catch { _ => Json::null() }
     if status == 200 {
       note_version(app, reply)
-      app.history.wrote(with_fit(step, path, json, reply))
+      app.history.replace(step, with_fit(step, path, json, reply))
     } else {
-      app.history.wrote(step)
       app.edit_error = "書いた文字に合わせて行の高さを変えられなかった（\{status}）: " +
         str(field(reply, "error")).unwrap_or(text)
       show_errors(app)

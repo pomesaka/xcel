@@ -634,6 +634,17 @@ fn History::wrote(self : History, step : Step) -> Unit {
 }
 
 ///|
+/// 元に戻すの列の歩 old（同じ値）を new に替える。無ければ（その間に捨てた）何もしない。
+fn History::replace(self : History, old : Step, new : Step) -> Unit {
+  for i, s in self.undo {
+    if physical_equal(s, old) {
+      self.undo[i] = new
+      return
+    }
+  }
+}
+
+///|
 /// 元に戻した返事の step を、やり直しの列に積む。
 fn History::undone(self : History, step : Step) -> Unit {
   self.redo.push(step)
