@@ -133,7 +133,18 @@ pub fn Reader::Reader(BytesView) -> Self
 pub fn Reader::depth(Self) -> Int32
 pub fn Reader::event_end(Self) -> Int32
 pub fn Reader::event_start(Self) -> Int32
+pub fn Reader::feed(Self, BytesView, last~ : Bool) -> Unit
+pub fn Reader::keep(Self, Int32?) -> Unit
 pub fn Reader::next(Self) -> Event? raise XmlError
+pub fn Reader::step(Self) -> Step raise XmlError
+pub fn Reader::streaming() -> Self
+pub fn Reader::view(Self, Int32, Int32) -> BytesView
+
+pub(all) enum Step {
+  Ev(Event)
+  NeedMore
+  End
+}
 
 type Text
 pub fn Text::of(StringView) -> Self raise XmlError

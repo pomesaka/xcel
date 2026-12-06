@@ -1,8 +1,9 @@
 ///|
 /// ほかの書き手（CLI か、ほかの画面）が変えたセルを知らせる（xwb の flash と同じ考え方）。版を上げる event の data の client
 /// （サーバーの change_event が付ける）が自分の client でなければ、変えた範囲を格子の上で flash_ms だけ光らせる。
-/// 変えた範囲が今のシートの見えている所に無ければ、格子は動かさず（人の作業を邪魔しない）、帯の左に知らせを出し、
-/// 押すとそこへ移る。自分の操作は光らせない。
+/// 変えた範囲が今のシートの見えている所に無ければ、格子は動かさず（人の作業を邪魔しない）、帯の知らせ（#notice）に積む。
+/// 知らせは時間で消さず、人が移るか閉じるまで残す。積もったら件数でまとめ、押すとエージェントの変更の一覧
+/// （agent_ui.mbt）を開く。自分の操作は光らせない。
 /// 見えているかは、光の枠を描く draw_flashes が、描くのと同じ flash_rect で決める（固定した行と列の下に隠れる所も
 /// 見えていないとみなす）。event を受けた時点では決めず、次の描画で決める。
 
@@ -19,8 +20,9 @@ let change_event_names : Array[String] = [
 let flash_ms : Double = 1800.0
 
 ///|
-/// 帯の知らせを出しておく長さ（ミリ秒）。
-let notice_ms : Int32 = 10000
+/// 光を濃いまま保つ長さ（ミリ秒）。その後 flash_ms までに薄れて消える。
+/// WHY 保つ: 初めから薄れると、目を向けたときにはもう見分けにくい
+let flash_hold_ms : Double = 1200.0
 
 ///|
 /// 1 つの event で光らせる範囲の数の上限。超えたら、全部を囲む 1 つの範囲にまとめる（CLI が数千のセルを書いても、
@@ -33,8 +35,43 @@ priv struct Changed {
   sheet : String
   /// 変えた範囲。行か列の丸ごとは、反対の向きの全部の範囲。無い（シートの編集、規則）なら空
   ranges : Array[@core.Range]
-  /// 帯の文の、場所の後ろに続く部分（助詞から。「に書いた」「の書式を変えた」）
-  verb : String
+  /// 帯の文の、出来事を言う部分
+  phrase : Phrase
+  /// 押して移れるか。消したシートには移れない
+  reachable : Bool
+}
+
+///|
+/// 帯の文の、出来事を言う部分。場所とシートの名前をどこまで含むかで分ける。
+// derive はテストの assert_eq だけが使う
+#warnings("-unused_value")
+#derive(Eq, Debug)
+priv enum Phrase {
+  /// 範囲の綴りの後ろに続く（助詞から。「に書いた」「の書式を変えた」）
+  After(String)
+  /// 場所を含むが、シートの名前は含まない（「5行目に1行を挿入した」）
+  Placed(String)
+  /// シートの名前まで含む（「シート S を足した」）
+  Named(String)
+}
+
+///|
+/// 変えた書き手の種類。自分のほかの、CLI（エージェント）かほかの画面。
+// Debug はテストの assert_eq だけが使う
+#warnings("-unused_value")
+#derive(Eq, Debug)
+priv enum Author {
+  Cli
+  OtherScreen
+}
+
+///|
+/// 帯の文の頭の、書き手の言い方。CLI は人が打つこともあるので「Claude が」と言い切らない。
+fn Author::label(self : Author) -> String {
+  match self {
+    Cli => "CLI から"
+    OtherScreen => "ほかの画面で"
+  }
 }
 
 ///|
@@ -44,19 +81,19 @@ priv struct Flash {
   ranges : Array[@core.Range]
   /// 光り始めた時刻（now）
   from : Double
-  /// 見えているかをまだ決めていなければ、見えていないときに帯に出す文
-  mut notice : String?
+  /// 見えているかをまだ決めていなければ、見えていないときに帯に積む（書き手, 変えた所）
+  mut pending : (Author, Changed)?
 }
 
 ///|
-/// event の client が自分でないときの書き手の言い方。自分なら None。CLI は人が打つこともあるので「Claude が」と言い切らない。
-fn writer_label(client : String, own : String) -> String? {
+/// event の client（書き手の名乗り）の書き手。自分なら None。名乗りが空なら CLI（サーバーの writer_of と同じ決め）。
+fn author_of(client : String, own : String) -> Author? {
   if client == own {
     None
   } else if client == "" {
-    Some("CLI から")
+    Some(Cli)
   } else {
-    Some("ほかの画面で")
+    Some(OtherScreen)
   }
 }
 
@@ -120,7 +157,7 @@ fn changed_of_event(name : String, j : Json) -> Changed? {
       }
     })
   }
-  let (ranges, verb) = match name {
+  let (ranges, phrase) = match name {
     "change" =>
       (
         items("written").filter_map(w => {
@@ -128,24 +165,24 @@ fn changed_of_event(name : String, j : Json) -> Changed? {
           .bind(a => @core.CellRef::parse(a))
           .map(at => @core.Range::{ start: at, end: at, })
         }),
-        "に書いた",
+        After("に書いた"),
       )
-    "format" => (range_at(field(j, "range")), "の書式を変えた")
+    "format" => (range_at(field(j, "range")), After("の書式を変えた"))
     "merge" => {
       let merged = range_at(field(j, "merged"))
       let removed = items("removed")
         .iter()
         .flat_map(r => range_at(Some(r)).iter())
         .collect()
-      (merged + removed, "の結合を変えた")
+      (merged + removed, After("の結合を変えた"))
     }
-    "size" => (lines_of_before(0), "の大きさを変えた")
+    "size" => (lines_of_before(0), After("の大きさを変えた"))
     // 隠した行か列は高さか幅が 0 で光らないので、すぐ後ろの 1 本も含めて、隠した所の境を光らせる
-    "hidden" => (lines_of_before(1), "の表示と非表示を変えた")
+    "hidden" => (lines_of_before(1), After("の表示と非表示を変えた"))
     "autofilter" =>
       (
         range_at(field(j, "filter").bind(f => field(f, "range"))),
-        "のフィルターを変えた",
+        After("のフィルターを変えた"),
       )
     "rows" => {
       guard field(j, "edit") is Some(e) && @view.parse_line_edit(e) is Ok(edit) else {
@@ -159,17 +196,32 @@ fn changed_of_event(name : String, j : Json) -> Changed? {
         Band(first~, last~) => Some((first, last))
         Whole => None
       }
-      let line = if axis is Rows { "行" } else { "列" }
-      let what = if band is Some(_) { "セル" } else { line }
       // 消したときは、詰めた後の最初の行か列（消した所の境）を光らせる
-      (
-        [line_range(axis, at, if insert { count } else { 1 }, band)],
-        if insert {
-          "に\{what}を挿入した"
-        } else {
-          "で\{what}を削除した"
-        },
-      )
+      let ranges = [line_range(axis, at, if insert { count } else { 1 }, band)]
+      let did = if insert { "挿入した" } else { "削除した" }
+      match band {
+        // セルの帯は、範囲の綴りで場所を書く（「B3:C4 にセルを挿入した」）
+        Some(_) =>
+          (
+            ranges,
+            After(
+              if insert {
+                "にセルを挿入した"
+              } else {
+                "でセルを削除した"
+              },
+            ),
+          )
+        // 行か列の丸ごとは「5行目に2行を挿入した」「C列から1列を削除した」
+        None => {
+          let (place, unit) = match axis {
+            Rows => ("\{at + 1}行目", "行")
+            Cols => (@core.col_to_letters(at) + "列", "列")
+          }
+          let particle = if insert { "に" } else { "から" }
+          (ranges, Placed("\{place}\{particle}\{count}\{unit}を\{did}"))
+        }
+      }
     }
     // 空になった元の範囲でなく、中身の行き先を光らせる（人が追いたいのは中身）
     "move" => {
@@ -177,40 +229,95 @@ fn changed_of_event(name : String, j : Json) -> Changed? {
       return Some({
         sheet: to_sheet,
         ranges: range_at(field(j, "to")),
-        verb: "へ動かした",
+        phrase: After("へ動かした"),
+        reachable: true,
       })
     }
-    "sort" => (range_at(field(j, "range")), "を並べ替えた")
-    "rules" => ([], "の条件付き書式か入力規則を変えた")
-    "sheets" => ([], "を変えた")
+    "sort" => (range_at(field(j, "range")), After("を並べ替えた"))
+    "rules" => ([], After("の条件付き書式か入力規則を変えた"))
+    // シートの足す、名前の変更、消すを分けて書く。シートの名前は文の中に書く
+    "sheets" => {
+      let from = str(field(j, "from")).unwrap_or(sheet)
+      let (verb, reachable) = match str(field(j, "op")) {
+        Some("add") => ("シート \{sheet} を足した", true)
+        Some("rename") =>
+          ("シート \{from} の名前を \{sheet} に変えた", true)
+        Some("delete") => ("シート \{sheet} を消した", false)
+        _ => return None
+      }
+      return Some({ sheet, ranges: [], phrase: Named(verb), reachable, })
+    }
     _ => return None
   }
-  Some({ sheet, ranges, verb, })
+  Some({ sheet, ranges, phrase, reachable: true, })
 }
 
 ///|
-/// 範囲の綴り。行か列の丸ごとは「3:5」「C:D」にする。
+/// 範囲の綴り。行か列の丸ごとは「3〜5行目」「C〜D列」にする（lines_text）。
 fn range_text(r : @core.Range) -> String {
-  if r.start.col == 0 && r.end.col == @core.MAX_COLS - 1 {
-    "\{r.start.row + 1}:\{r.end.row + 1}"
-  } else if r.start.row == 0 && r.end.row == @core.MAX_ROWS - 1 {
-    let a = @core.CellRef::{ row: 0, col: r.start.col, }.to_a1()
-    let b = @core.CellRef::{ row: 0, col: r.end.col, }.to_a1()
-    a.trim_end(chars="1").to_owned() + ":" + b.trim_end(chars="1").to_owned()
-  } else {
-    r.to_a1()
+  match full_lines(r) {
+    Some((axis, a, b)) => lines_text(axis, a, b)
+    None => r.to_a1()
   }
 }
 
 ///|
-/// 帯の知らせの文。範囲が無ければシートを、2 つ以上なら最初の範囲に「ほか」を付けて書く。
-fn notice_text(label : String, c : Changed) -> String {
-  let at = match c.ranges {
-    [] => "シート " + c.sheet + " "
-    [r] => c.sheet + "!" + range_text(r) + " "
-    [r, ..] => c.sheet + "!" + range_text(r) + " ほか"
+/// 行か列の丸ごとの範囲なら（向き, 最初, 最後）。番号は 0 から。
+fn full_lines(r : @core.Range) -> (@core.Axis, Int32, Int32)? {
+  if r.start.col == 0 && r.end.col == @core.MAX_COLS - 1 {
+    Some((Rows, r.start.row, r.end.row))
+  } else if r.start.row == 0 && r.end.row == @core.MAX_ROWS - 1 {
+    Some((Cols, r.start.col, r.end.col))
+  } else {
+    None
   }
-  "\{label} \{at}\{c.verb}"
+}
+
+///|
+/// 行か列の丸ごとの綴り。「250行目」「250〜251行目」「C列」「C〜D列」。帯の知らせ、移るボタン、エージェントの変更の一覧の行が
+/// 同じ書き方になるよう、どれもここを通す。番号は 0 から。
+fn lines_text(axis : @core.Axis, a : Int32, b : Int32) -> String {
+  let name = (i : Int32) => {
+    match axis {
+      Rows => (i + 1).to_string()
+      Cols => @core.col_to_letters(i)
+    }
+  }
+  let unit = match axis {
+    Rows => "行目"
+    Cols => "列"
+  }
+  if a == b {
+    name(a) + unit
+  } else {
+    "\{name(a)}〜\{name(b)}\{unit}"
+  }
+}
+
+///|
+/// 帯の知らせの文。current は今のシートの名前で、今のシートなら「S!」を省く。範囲が無ければシートを、2 つ以上なら
+/// 最初の範囲と件数を書く。
+fn notice_text(author : Author, c : Changed, current : String) -> String {
+  let here = c.sheet == current
+  let body = match (c.phrase, c.ranges) {
+    (Named(t), _) => t
+    (Placed(t), _) if here => t
+    (Placed(t), _) => "シート \{c.sheet} の\{t}"
+    (After(t), []) if here => "このシート" + t
+    (After(t), []) => "シート \{c.sheet} " + t
+    (After(t), [r, ..] as rs) => {
+      let sheet = if here { "" } else { c.sheet + "!" }
+      let at = sheet + range_text(r)
+      // 「行目」「列」で終わる綴りは日本語に続くので、助詞の前に空白を入れない
+      let space = if full_lines(r) is Some(_) { "" } else { " " }
+      if rs.length() > 1 {
+        "\{at} など\{rs.length()}か所\{t}"
+      } else {
+        "\{at}\{space}\{t}"
+      }
+    }
+  }
+  "\{author.label()} \{body}"
 }
 
 ///|
@@ -275,10 +382,129 @@ fn flash_seen(
 }
 
 ///|
+/// 帯に積んだ知らせの 1 件。
+/// 文は持たず、描くたびに今のシートで作る（積んだ後にシートを移っても、どのシートの話かを読めるように）。
+priv struct Notice {
+  /// CLI なら、エージェントの変更の一覧に載る
+  author : Author
+  changed : Changed
+}
+
+///|
+/// 知らせから移る先。最初の範囲で、無ければシートを開くだけ。
+fn Notice::at(self : Notice) -> @core.Range? {
+  self.changed.ranges.get(0)
+}
+
+///|
+/// 帯の知らせのボタンを押したときの行き先。
+priv enum NoticeGo {
+  /// シートの範囲（None ならシートを開くだけ）へ移る
+  Move(String, @core.Range?)
+  /// エージェントの変更の一覧を開く
+  OpenList
+}
+
+///|
+/// 帯の知らせの（文, ボタンの文と行き先）。知らせが無ければ None。current は今のシートの名前。
+/// 1 件なら出来事の文と移る先を、2 件からは回数でまとめる。まとめた中に CLI の変更があれば、押すとエージェントの
+/// 変更の一覧を開く。ほかの画面の変更だけなら、最後の所へ移る。
+fn notice_view(
+  list : Array[Notice],
+  current : String,
+) -> (String, (String, NoticeGo)?)? {
+  guard list.last() is Some(last) else { return None }
+  // ボタンの文にシートの名前を入れない（長い名前でボタンが縮まず、帯が伸びて格子を押し出す）。シートは文が名指す
+  let move_label = (n : Notice) => {
+    match n.at() {
+      // 行か列の丸ごとは、最初の行か列へ移る
+      Some(r) if full_lines(r) is Some((axis, a, _)) =>
+        lines_text(axis, a, a) + "へ移る"
+      Some(r) => range_text(r) + " へ移る"
+      None => "シートを開く"
+    }
+  }
+  if list.length() == 1 {
+    let go = if last.changed.reachable {
+      Some((move_label(last), NoticeGo::Move(last.changed.sheet, last.at())))
+    } else {
+      None
+    }
+    return Some((notice_text(last.author, last.changed, current), go))
+  }
+  let who = if list.iter().all(n => n.author == last.author) {
+    last.author.label()
+  } else {
+    "CLI とほかの画面から"
+  }
+  // 数えるのは変えた回数（event の数）。1 回の書き込みで何セルを変えたかは数えない
+  let text = "\{who}\{list.length()}回変えた"
+  if list.iter().any(n => n.author is Cli) {
+    return Some((text, Some(("一覧を開く", OpenList))))
+  }
+  match list.rev_iter().find_first(n => n.changed.reachable) {
+    Some(n) =>
+      Some(
+        (
+          text,
+          Some(
+            ("最後の所へ移る", NoticeGo::Move(n.changed.sheet, n.at())),
+          ),
+        ),
+      )
+    None => Some((text, None))
+  }
+}
+
+///|
+/// 帯の知らせを今の積み方と今のシートで描き直す。シートを開き直したときにも呼ぶ。
+fn render_notice(app : App) -> Unit {
+  let current = match app.sheet {
+    Some(sv) => sv.name
+    None => ""
+  }
+  match notice_view(app.notices, current) {
+    None => set_notice(false, "", "")
+    Some((text, go)) =>
+      set_notice(
+        true,
+        text,
+        match go {
+          Some((label, _)) => label
+          None => ""
+        },
+      )
+  }
+}
+
+///|
+/// 帯の知らせのボタン（移る、一覧を開く）を押した。知らせを畳み、格子に focus を戻す。
+fn notice_go(app : App) -> Unit {
+  guard notice_view(app.notices, "") is Some((_, Some((_, go)))) else { return }
+  app.notices = []
+  render_notice(app)
+  match go {
+    NoticeGo::Move(sheet, at) => {
+      focus_editor()
+      go_to_flash(app, sheet, at)
+    }
+    OpenList => open_agent_changes(app)
+  }
+}
+
+///|
+/// 帯の知らせを閉じた。格子に focus を戻す。
+fn notice_close(app : App) -> Unit {
+  app.notices = []
+  render_notice(app)
+  focus_editor()
+}
+
+///|
 /// 版を上げる event を受けた。ほかの書き手の変更なら、光らせる範囲に積み、次の描画で光らせるか帯に知らせる。
 fn flash_event(app : App, name : String, j : Json) -> Unit {
   guard str(field(j, "client")) is Some(client) &&
-    writer_label(client, app.client) is Some(label) &&
+    author_of(client, app.client) is Some(author) &&
     changed_of_event(name, j) is Some(c) else {
     return
   }
@@ -286,34 +512,50 @@ fn flash_event(app : App, name : String, j : Json) -> Unit {
     sheet: c.sheet,
     ranges: flash_ranges(c.ranges),
     from: now(),
-    notice: Some(notice_text(label, c)),
+    pending: Some((author, c)),
   })
+  if author is Cli {
+    agent_changes_event(app)
+  }
   schedule(app)
 }
 
 ///|
-/// 帯の知らせを押した。変えた所（範囲が無ければシートだけ）へ移る。移れなければ理由を帯に出す。
-fn go_to_flash(app : App, sheet : String, at : @core.CellRef?) -> Unit {
+/// 光らせ直す。知らせから移った先に呼ぶ（移った後でも、どこが変わったかを目で追えるように）。
+fn reflash(app : App, sheet : String, r : @core.Range) -> Unit {
+  app.flashes.push({ sheet, ranges: [r], from: now(), pending: None, })
+  schedule(app)
+}
+
+///|
+/// 知らせから移る。変えた所（範囲が無ければシートだけ）へ移り、格子の縦の中央に寄せて光らせ直す。
+/// 移れなければ理由と直し方を帯に出す。
+fn go_to_flash(app : App, sheet : String, at : @core.Range?) -> Unit {
   guard app.sheet is Some(sv) else { return }
-  let failed = match (link_move(app.names, sv.name, Some(sheet)), at) {
-    (Missing, _) =>
-      "変えた所のシート（\{sheet}）が無いか、隠れている"
-    (Here, None) => ""
-    (Here, Some(a)) => {
-      select_in_grid(app, sv, (a.row, a.col, a.row, a.col))
-      ""
+  match link_move(app.names, sv.name, Some(sheet)) {
+    Missing => {
+      app.move_error = "シート \{sheet} は消されたか、隠れているので移れない。帯のシートのタブから、今あるシートを開く"
+      show_errors(app)
     }
-    (Open(k), a) => {
-      if a is Some(a) {
-        app.select_after_open = Some((a.row, a.col, a.row, a.col))
+    Here =>
+      if at is Some(r) {
+        select_in_grid(
+          app,
+          sv,
+          (r.start.row, r.start.col, r.start.row, r.start.col),
+        )
+        center_cell(app, sv, r.start.row, r.start.col)
+        reflash(app, sheet, r)
+      }
+    Open(k) => {
+      if at is Some(r) {
+        app.select_after_open = Some({
+          sel: (r.start.row, r.start.col, r.start.row, r.start.col),
+          flash: Some(r),
+        })
       }
       open_sheet(app, k)
-      ""
     }
-  }
-  if failed != "" {
-    app.move_error = failed
-    show_errors(app)
   }
 }
 
@@ -330,18 +572,18 @@ fn draw_flashes(app : App, sv : SheetView, vw : Double, vh : Double) -> Unit {
   let (sx, sy) = (pos[0], pos[1])
   let color = grid_theme_color("--info")
   for f in app.flashes {
-    if f.notice is Some(text) {
-      f.notice = None
+    if f.pending is Some((author, c)) {
+      f.pending = None
       if !flash_seen(sv, f.sheet, f.ranges, sx, sy, vw, vh) {
-        let sheet = f.sheet
-        let at = f.ranges.get(0).map(r => r.start)
-        show_notice(text, notice_ms, () => go_to_flash(app, sheet, at))
+        app.notices.push({ author, changed: c, })
+        render_notice(app)
+        announce(notice_text(author, c, sv.name), false)
       }
     }
     if f.sheet != sv.name {
       continue
     }
-    let alpha = @cmp.maximum(0.0, 1.0 - (t - f.from) / flash_ms)
+    let alpha = flash_alpha(t - f.from)
     for r in f.ranges {
       guard flash_rect(sv, r, sx, sy, vw, vh)
         is Some(((x0, y0, x1, y1), (cx, cy))) else {
@@ -363,4 +605,17 @@ fn draw_flashes(app : App, sv : SheetView, vw : Double, vh : Double) -> Unit {
     }
   }
   schedule(app)
+}
+
+///|
+/// 光り始めてから elapsed ミリ秒の濃さ。flash_hold_ms までは濃いまま、flash_ms までに 0 へ薄れる。
+fn flash_alpha(elapsed : Double) -> Double {
+  if elapsed <= flash_hold_ms {
+    1.0
+  } else {
+    @cmp.maximum(
+      0.0,
+      1.0 - (elapsed - flash_hold_ms) / (flash_ms - flash_hold_ms),
+    )
+  }
 }

@@ -44,7 +44,6 @@ priv enum Sending {
 ///|
 priv struct CommentPanel {
   book : CommentBook
-  mut open : Bool
   mut view : PanelView
   /// 一覧で解決済みを見ているか（偽なら未解決）
   mut show_resolved : Bool
@@ -62,7 +61,6 @@ priv struct CommentPanel {
 fn CommentPanel::new() -> CommentPanel {
   {
     book: CommentBook::new(),
-    open: false,
     view: List,
     show_resolved: false,
     this_sheet: false,
@@ -74,9 +72,9 @@ fn CommentPanel::new() -> CommentPanel {
 }
 
 ///|
-/// 開いているやりとりのコメント。一覧か新しいコメントなら None。
+/// やりとりの画面で見ているコメント。一覧か新しいコメントなら None。パネルが開いているかは見ない（App.side）。
 fn CommentPanel::thread(self : CommentPanel) -> @comment.Comment? {
-  guard self.open && self.view is Thread(id) else { return None }
+  guard self.view is Thread(id) else { return None }
   self.book.items.search_by(c => c.id == id).map(i => self.book.items[i])
 }
 
@@ -128,7 +126,11 @@ fn status_json(st : CommentStatus) -> Json {
 
 ///|
 /// DOM に渡すパネルの形。キーと値の意味は dom_comments.mbt の render_comment_panel の説明にある。
-fn CommentPanel::model(self : CommentPanel, around : Around) -> Json {
+fn CommentPanel::model(
+  self : CommentPanel,
+  around : Around,
+  open~ : Bool,
+) -> Json {
   let (reply, unsent) = self.book.counts()
   let here = self.book.at(around.sheet, around.at.0, around.at.1)
   let cell : Json = match here {
@@ -144,7 +146,7 @@ fn CommentPanel::model(self : CommentPanel, around : Around) -> Json {
     list => { "count": Json::number(list.length().to_double()) }
   }
   let o : Map[String, Json] = {
-    "open": Json::boolean(self.open),
+    "open": Json::boolean(open),
     "view": Json::string(
       match self.view {
         List => "list"

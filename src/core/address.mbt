@@ -7,6 +7,7 @@ pub const MAX_ROWS : Int32 = 1048576
 
 ///|
 /// セルの位置。row と col は 0 から数える（A1 は row=0, col=0）。
+#valtype
 #derive(Eq, Hash, Compare, Debug)
 pub(all) struct CellRef {
   row : Int32
@@ -122,6 +123,7 @@ pub fn CellRef::to_a1(self : CellRef) -> String {
 
 ///|
 /// 長方形の範囲。start が左上、end が右下になるように作る。
+#valtype
 #derive(Eq, Debug)
 pub(all) struct Range {
   start : CellRef

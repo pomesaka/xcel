@@ -61,7 +61,12 @@ let workbook_content_types : Array[String] = [
 ///|
 /// xlsx のバイト列を開く。zip として読めないか、必要な部品が無いか壊れていれば XlsxError。
 pub fn Book::open(bytes : BytesView) -> Book raise XlsxError {
-  let archive = Package::open(bytes)
+  Book::open_package(Package::open(bytes))
+}
+
+///|
+/// 開いた zip からブックを読む。テストは、塊を小さくした Package を渡す。
+fn Book::open_package(archive : Package) -> Book raise XlsxError {
   let workbook_part = match
     read_rels(archive, "").filter(r => rel_kind(r) == "officeDocument") {
     [r, ..] => r.target

@@ -43,7 +43,7 @@ pub fn Calc::name_readers(
   }
   let out = []
   for key, f in self.formulas {
-    if names_used(f.expr).iter().any(x => affected.contains(x)) {
+    if names_used(expr_of(key, f)).iter().any(x => affected.contains(x)) {
       out.push(key)
     }
   }

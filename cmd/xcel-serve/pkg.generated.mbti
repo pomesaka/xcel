@@ -6,6 +6,7 @@ package "pomesaka/xcel/cmd/xcel-serve"
 // Errors
 
 // Types and methods
+type WriteFailure
 
 // Type aliases
 

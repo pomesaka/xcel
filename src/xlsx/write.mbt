@@ -194,11 +194,11 @@ fn Book::tables_renamed(self : Book, sheet : @core.Sheet) -> Bool {
 /// 1 枚のシートを書き戻す。書き換えるものが無ければ部品に触れず false。
 /// 行の編集かシートの名前の変更か削除があれば、開いたときの部品に同じ編集を当て直してから比べる（lines.mbt）。
 /// origin_name は開いたときのシートの名前（足したシートは今の名前）。
-/// FIXME: 実際のブック（シートの部品 9.6MB）で、行の編集 20 回の後の保存の RSS の山は、サーバーで約 100MB（開いた後は約 53MB、
-/// 編集の確かめの部品の読み直しで約 71MB。2026-12-06 に scripts/edit-bench.sh で測った）。挿入だけ 20 回で行がずれると、保存だけを
-/// 走らせて約 105MB。残る山は、部品の UTF-16 の String（約 19MB。読み直しと書き出しの間ずっと持つ）、行がずれたときに全部の行を
-/// 書き直す文字（約 17MB）、書き出しのバッファと Bytes への写し（約 10MB ずつ）。直すなら、部品をバイト列のまま読んで範囲で写し、
-/// 行の r の書き直しは書き出しながら行う。PM と確認して今はやらない
+/// FIXME: 保存の peak の残り約 18MB は B1（書く側を流す）と B2（読む側を流す）で減らせる。案は PM と相談済み、保留。
+/// 実際のブック（シートの部品 9.6MB）でセルを 1 つ変えた保存は、開いた後の 32.1MB に、元の部品の展開 9.1MB と書き換えた部品
+/// 9.2MB が乗って 50.7MB（2026-12-06、open-bench の save の段）。B1 は、書き換えた部品を「元の部品 + 編集の列」のまま持ち、
+/// 塊で zip に流す。B2 は、元の部品も塊で読み、書き戻しに要る範囲（sheetData の外の子、書き換える行）だけを残す。
+/// 行がずれると全部の行の r を書き直す文字（約 17MB、2026-12-06 に scripts/edit-bench.sh で測った）も乗る。これは書き出しながら直せる
 fn save_sheet(
   archive : Overlay,
   part : String,
@@ -604,19 +604,30 @@ fn edited_utf8(
   edits : Array[(Int32, Int32, String)],
   bom : Bool,
 ) -> Bytes {
-  let buf = @buffer.Buffer(capacity=src.length() + 16)
+  // WHY 大きさを先に数えて配列を 1 つだけ取る: Buffer に書いて to_bytes すると、伸ばす途中の配列と写しが
+  // 部品の大きさだけ並ぶ。実際のブック（9.6MB の部品）で保存の footprint の山が約 9MB 高かった（2026-12-06）
+  let texts = edits.map(e => @utf8.encode(e.2))
+  let mut size = src.length() + (if bom { 3 } else { 0 })
+  for i, e in edits {
+    size += texts[i].length() - (e.1 - e.0)
+  }
+  let out = FixedArray::make(size, b'\x00')
+  let mut at = 0
   if bom {
-    buf.write_bytesview(b"\xEF\xBB\xBF")
+    out.blit_from_bytesview(0, b"\xEF\xBB\xBF")
+    at = 3
   }
   let mut pos = 0
-  for e in edits {
-    let (start, end, text) = e
-    buf.write_bytesview(src.bytes[pos:start])
-    buf.write_string_utf8(text)
+  for i, e in edits {
+    let (start, end, _) = e
+    out.blit_from_bytesview(at, src.bytes[pos:start])
+    at += start - pos
+    out.blit_from_bytesview(at, texts[i])
+    at += texts[i].length()
     pos = end
   }
-  buf.write_bytesview(src.bytes[pos:])
-  buf.to_bytes()
+  out.blit_from_bytesview(at, src.bytes[pos:])
+  out.unsafe_reinterpret_as_bytes()
 }
 
 ///|

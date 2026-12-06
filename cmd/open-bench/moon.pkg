@@ -1,12 +1,24 @@
 import {
+  "moonbitlang/core/async",
   "moonbitlang/core/async/fs",
+  "moonbitlang/core/async/stdio",
+  "moonbitlang/core/archive/zip",
   "moonbitlang/core/bench",
+  "moonbitlang/core/cmp",
   "moonbitlang/core/env",
+  "moonbitlang/core/hashset",
   "moonbitlang/core/string",
+  "pomesaka/xcel/src/core",
   "pomesaka/xcel/src/calc",
+  "pomesaka/xcel/src/formula",
   "pomesaka/xcel/src/xlsx",
+  "pomesaka/xcel/src/xml",
 }
 
 supported_targets = "+native"
 
 pkgtype(kind: "executable")
+
+options(
+  "allow-experimental-packages": [ "moonbitlang/core/archive/zip" ],
+)

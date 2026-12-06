@@ -67,40 +67,63 @@ fn[P : PartSource] read_sheet(
   layout? : SheetLayout,
   table_ids? : Array[String],
 ) -> SharedFormulas raise XlsxError {
-  guard part_bytes(archive, part) is Some(bytes) else {
-    raise fail(part, "part not found")
+  // 開くときは部品を展開しながら塊ごとに読む。保存（layout を渡す）は、書き戻しが元の部品の文字を切り出すので
+  // 丸ごと展開し、写さずに読む（位置は BOM を外した l.src と同じに数える）。
+  // WHY 丸ごとのときに streaming の読み手へ feed しない: feed は塊を写すので、9.6MB の部品が 2 つ並び、
+  // 保存の footprint の山が約 9MB 高かった（2026-12-06、open-bench の save の段）
+  let (r, chunks) = match layout {
+    Some(l) => {
+      guard part_bytes(archive, part) is Some(bytes) else {
+        raise fail(part, "part not found")
+      }
+      let (bom, body) = @xml.strip_bom(bytes)
+      l.src = { bytes: body, }
+      l.bom = bom
+      (@xml.Reader(body), None)
+    }
+    None =>
+      match archive.chunks(part) {
+        Some(c) => (@xml.Reader::streaming(), Some(c))
+        None => raise fail(part, "part not found")
+      }
   }
-  let (bom, body) = @xml.strip_bom(bytes)
-  let src : Src = { bytes: body, }
-  if layout is Some(l) {
-    l.src = src
-    l.bom = bom
-  }
+  let mut first_chunk = true
   let shared : SharedFormulas = { groups: {}, members: {}, }
   // 書式だけのセル（値も式も無いセル）を、書式の番号ごとに 1 つの Cell で共有する。
   // 実際のブックでは、セルの大半が塗りや罫線だけのセルだった。Cell は書き換えられないので、共有しても見え方は変わらない
   let blanks : Map[Int32, @core.Cell] = Map([])
-  let r = src.reader()
   let mut row = -1
   let mut col = -1
   let mut cell : CellState? = None
   // sheetData の外の子を木にするときの始まり
   let mut subtree_start = -1
   while true {
-    let ev = r.next() catch { e => raise fail(part, "\{e}") }
-    guard ev is Some(ev) else { break }
+    let step = r.step() catch { e => raise fail(part, "\{e}") }
+    let ev = match step {
+      Ev(ev) => ev
+      End => break
+      NeedMore => {
+        guard chunks is Some(chunks) else {
+          abort("a reader over the whole part does not need more")
+        }
+        let (chunk, last) = (chunks.next)()
+        let chunk = if first_chunk { @xml.strip_bom(chunk).1 } else { chunk }
+        first_chunk = false
+        r.feed(chunk, last~)
+        continue
+      }
+    }
     let depth = r.depth()
     if subtree_start >= 0 {
       if ev is EndTag(_) && depth == 1 {
         apply_subtree(
           part,
           sheet,
-          src,
-          subtree_start,
-          r.event_end(),
+          r.view(subtree_start, r.event_end()),
           table_ids?,
         )
         subtree_start = -1
+        r.keep(None)
       }
       continue
     }
@@ -136,13 +159,13 @@ fn[P : PartSource] read_sheet(
           apply_subtree(
             part,
             sheet,
-            src,
-            r.event_start(),
-            r.event_end(),
+            r.view(r.event_start(), r.event_end()),
             table_ids?,
           )
         } else {
+          // 終わりで木にして読むので、塊を受け取っても頭から残す
           subtree_start = r.event_start()
+          r.keep(Some(subtree_start))
         }
       StartTag(tag) => {
         let name = tag_local(tag.name)
@@ -651,19 +674,15 @@ fn iso_to_serial(part : String, s : String) -> Double raise XlsxError {
 }
 
 ///|
-/// worksheet の直下の、sheetData でない子を読む。src の [start, end) がその要素の書かれたままの形。
+/// worksheet の直下の、sheetData でない子を読む。bytes がその要素の書かれたままの形。
 /// table_ids を渡すと、tableParts の関係の id を足す（表の部品はシートの関係の先にあり、ここでは読めない）。
 fn apply_subtree(
   part : String,
   sheet : @core.Sheet,
-  src : Src,
-  start : Int32,
-  end : Int32,
+  bytes : BytesView,
   table_ids? : Array[String],
 ) -> Unit raise XlsxError {
-  let e = (@xml.parse_bytes(src.bytes[start:end]) catch {
-    err => raise fail(part, "\{err}")
-  }).root()
+  let e = (@xml.parse_bytes(bytes) catch { err => raise fail(part, "\{err}") }).root()
   match local_name(e.name) {
     "sheetFormatPr" => {
       if attr_double(part, e, "defaultRowHeight") is Some(h) {

@@ -213,7 +213,7 @@ test "set: expect が今と違うセルと、配列数式の範囲の一部は�
 ///|
 /// changes の [[シート, 番地, before, after], ...]。
 fn change_list(s : State, e : Edits, clear~ : Bool = false) -> String {
-  match get(changes_json(s, e, clear), "changes") {
+  match get(changes_json(s, e, e.human, clear), "changes") {
     Array(list) =>
       list
       .map(c => {
@@ -361,20 +361,23 @@ test "book と cell の返事に version。--demo の path は null" {
   let c = cell_input_json(s, e, sheet, @core.CellRef::parse("B1").unwrap())
   assert_eq(get(c, "input"), Json::string("=A1+1"))
   assert_eq(get(c, "version"), Json::number(1.0))
-  assert_eq(get(changes_json(s, e, false), "version"), Json::number(1.0))
+  assert_eq(
+    get(changes_json(s, e, e.human, false), "version"),
+    Json::number(1.0),
+  )
 }
 
 ///|
 test "pending_changes: 並び順の無いセル（シートが無い）は出さない" {
-  let p : Map[@calc.CellKey, @view.Entry] = Map([])
+  let log = ChangeLog::new()
   let k = (sheet : String) => {
     ({ sheet, at: { row: 0, col: 0, }, } : @calc.CellKey)
   }
-  track_human(p, k("A"), Value(Number(1.0)))
-  track_human(p, k("A"), Value(Number(2.0)))
-  track_human(p, k("Gone"), Value(Number(1.0)))
+  log.track(k("A"), Value(Number(1.0)))
+  log.track(k("A"), Value(Number(2.0)))
+  log.track(k("Gone"), Value(Number(1.0)))
   let out = pending_changes(
-    p,
+    log.cells,
     key => if key.sheet == "A" { Some(0) } else { None },
     _ => Value(Number(5.0)),
   )
@@ -614,7 +617,7 @@ test "set: style_set は今の書式に関わらず当て、値が同じでも�
     assert_eq(style, c.4, msg=c.0)
   }
   // 書式だけを変えた書き込みは、人の変更の記録に入れない
-  assert_eq(e.pending.length(), 0)
+  assert_eq(e.human.cells.length(), 0)
 }
 
 ///|

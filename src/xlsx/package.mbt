@@ -11,6 +11,8 @@ priv struct Package {
   index : Map[String, Int32]
   /// 目次の位置ごとの、最後まで展開して CRC と大きさを確かめたか
   verified : FixedArray[Bool]
+  /// chunks_at が渡す塊の大きさ。テストで塊の境を多く通すために小さくする。4 以上
+  chunk_bytes : Int32
 }
 
 ///|
@@ -23,7 +25,12 @@ const FIRST_OUTPUT_LIMIT : Int64 = 64L * 1024L * 1024L
 const MAX_PART_BYTES : UInt64 = 0x7fff_fffeUL
 
 ///|
-fn Package::open(bytes : BytesView) -> Package raise XlsxError {
+fn Package::open(
+  bytes : BytesView,
+  chunk_bytes~ : Int32 = CHUNK_BYTES,
+) -> Package raise XlsxError {
+  // read_sheet は最初の塊から BOM（3 バイト）を外すので、BOM が塊の境で分かれない大きさにする
+  guard chunk_bytes >= 4 else { abort("chunk_bytes must be at least 4") }
   let reader = @zip.DirectoryReader(bytes.length().to_uint64())
   let directory = for input = (b"" : BytesView) {
     let step = reader.advance(input) catch {
@@ -45,6 +52,7 @@ fn Package::open(bytes : BytesView) -> Package raise XlsxError {
     directory,
     index,
     verified: FixedArray::make(directory.entries().length(), false),
+    chunk_bytes,
   }
 }
 
@@ -63,10 +71,29 @@ fn slice(
 }
 
 ///|
+/// 目次の i 番目の部品の展開の読み手。大きさの上限は目次の大きさにし、目次より多く出る部品は読み手が断る。
+/// 目次の大きさが MAX_PART_BYTES を超える部品は、展開する前に断る（展開した位置を Int32 で数えるため）。
+fn Package::open_reader(
+  self : Package,
+  name : String,
+  i : Int32,
+) -> @zip.EntryReader raise XlsxError {
+  let declared = self.directory.entries()[i].uncompressed_size()
+  guard declared <= MAX_PART_BYTES else {
+    raise fail(name, "zip: entry is too large")
+  }
+  self.directory.open_entry(
+    i,
+    limits=@zip.EntryReadLimits(max_output_bytes=declared),
+  ) catch {
+    e => raise fail(name, "zip: \{e}")
+  }
+}
+
+///|
 /// 目次の i 番目の部品を、out の先頭から展開する。out が埋まると grow を（配列, 書いた位置）で呼び、
 /// 次に書く配列と位置をもらう（伸ばした配列と同じ位置か、捨てて読むなら同じ配列と 0）。
 /// 最後の配列と、展開した合計の大きさを返す。CRC と大きさは、読み手が最後（Done）で確かめる。
-/// 大きさの上限は目次の大きさにし、目次より多く出る部品は読み手が断る。
 fn Package::inflate(
   self : Package,
   name : String,
@@ -74,16 +101,7 @@ fn Package::inflate(
   out : FixedArray[Byte],
   grow : (FixedArray[Byte], Int32) -> (FixedArray[Byte], Int32) raise XlsxError,
 ) -> (FixedArray[Byte], Int32) raise XlsxError {
-  let declared = self.directory.entries()[i].uncompressed_size()
-  guard declared <= MAX_PART_BYTES else {
-    raise fail(name, "zip: entry is too large")
-  }
-  let reader = self.directory.open_entry(
-    i,
-    limits=@zip.EntryReadLimits(max_output_bytes=declared),
-  ) catch {
-    e => raise fail(name, "zip: \{e}")
-  }
+  let reader = self.open_reader(name, i)
   let mut out = out
   // out の中で次に書く位置と、展開した合計
   let mut pos = 0
@@ -161,14 +179,92 @@ fn Package::verify_rest(self : Package) -> Unit raise XlsxError {
 }
 
 ///|
+/// 部品を展開しながら塊ごとに渡す読み手。`next` は（塊, 最後の塊か）を返す。
+/// 塊は次に `next` を呼ぶと書き換わるので、呼ぶ前に写すか読み終える（@xml.Reader::feed は写す）。
+priv struct PartChunks {
+  next : () -> (BytesView, Bool) raise XlsxError
+}
+
+///|
+/// 展開の塊の大きさ。
+/// WHY 256KB: 実際のブック（いちばん大きいシートの部品 9.6MB）で、開く時間は、全部を展開して読む版の 108.3ms に対し
+/// 64KB の塊で約 3%、256KB で約 1% 遅かった。Book::open の後の footprint は、全部を展開する版の 26.4MB に対し
+/// 64KB で 17.4MB、256KB で 17.6MB（2026-12-06）。
+const CHUNK_BYTES : Int32 = 256 * 1024
+
+///|
+/// 目次の i 番目の部品を、chunk_bytes ずつ展開して渡す。最後まで展開すると、CRC と大きさを確かめる。
+/// WHY: いちばん大きいシートの部品は展開すると 9.6MB あり、全部を展開して読むと Book::open の後の footprint が
+/// 26.4MB、塊で読むと 17.6MB だった。ただし xcel-serve が開いた後（Calc::new と再計算の後）は 32.5MB で変わらない。
+/// Calc が持ち続ける分が、前は捨てた展開の配列の跡に入っていたため。Calc を詰めると、この差がサーバーにも出る（2026-12-06）。
+fn Package::chunks_at(
+  self : Package,
+  name : String,
+  i : Int32,
+) -> PartChunks raise XlsxError {
+  let reader = self.open_reader(name, i)
+  let out = FixedArray::make(self.chunk_bytes, b'\x00')
+  let mut input : BytesView = b""
+  let mut finished = false
+  let next = () => {
+    guard !finished else {
+      return (out.unsafe_reinterpret_as_bytes()[:0], true)
+    }
+    let mut pos = 0
+    while true {
+      let step = reader.step(input, out.mut_view(start=pos)) catch {
+        e => raise fail(name, "zip: \{e}")
+      }
+      input = b""
+      pos += reader.last_produced()
+      match step {
+        NeedRead(range) => input = slice(self.bytes, range)
+        NeedMoreOutput => break
+        Done => {
+          finished = true
+          self.verified[i] = true
+          break
+        }
+      }
+    }
+    (out.unsafe_reinterpret_as_bytes()[:pos], finished)
+  }
+  { next, }
+}
+
+///|
 /// 部品を名前で引く口。開くときは Package（読むたびに展開）、保存するときは Overlay（書き換えた部品を先に見る）から読む。
 priv trait PartSource {
   fn part(Self, String) -> BytesView? raise XlsxError
+  /// 部品を塊ごとに渡す読み手。無ければ None。既定は、part の中身を 1 つの塊で渡す
+  fn chunks(Self, String) -> PartChunks? raise XlsxError = _
+}
+
+///|
+impl PartSource with fn chunks(self, name) {
+  match self.part(name) {
+    Some(bytes) => Some(PartChunks::whole(bytes))
+    None => None
+  }
+}
+
+///|
+/// 丸ごとの中身を、最後の塊 1 つで渡す。
+fn PartChunks::whole(bytes : BytesView) -> PartChunks {
+  { next: () => (bytes, true), }
 }
 
 ///|
 impl PartSource for Package with fn part(self, name) {
   self.get(name)
+}
+
+///|
+impl PartSource for Package with fn chunks(self, name) {
+  match self.index.get(name) {
+    Some(i) => Some(self.chunks_at(name, i))
+    None => None
+  }
 }
 
 ///|

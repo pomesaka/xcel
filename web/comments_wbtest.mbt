@@ -238,7 +238,7 @@ test "model: アドレスの右は 0 件なら null、1 件なら id と状態�
     ((5, 5), "null"),
   ]
   for c in cases {
-    let m = p.model(around_at(c.0.0, c.0.1))
+    let m = p.model(around_at(c.0.0, c.0.1), open=true)
     guard m is Object({ "cell": cell, .. }) else { abort("形が違う") }
     assert_eq(cell.stringify(), c.1, msg=@debug.to_string(c.0))
   }
@@ -248,7 +248,6 @@ test "model: アドレスの右は 0 件なら null、1 件なら id と状態�
 test "model: 一覧はシートごとにまとめ、このシートだけなら見出しを出さない。開いていたコメントが消えたら一覧" {
   let p = CommentPanel::new()
   p.load = Loaded
-  p.open = true
   for
     c in [
       comment_on("c1", "T", "A1", ["human"], false, false),
@@ -257,7 +256,8 @@ test "model: 一覧はシートごとにまとめ、このシートだけなら�
     p.book.put(c)
   }
   let groups = fn() {
-    guard p.model(around_at(0, 0)) is Object({ "list": Object(l), .. }) else {
+    guard p.model(around_at(0, 0), open=true)
+      is Object({ "list": Object(l), .. }) else {
       return []
     }
     guard l.get("groups") is Some(Array(gs)) else { abort("形が違う") }
@@ -272,7 +272,7 @@ test "model: 一覧はシートごとにまとめ、このシートだけなら�
   p.this_sheet = true
   assert_eq(groups(), [("null", 1)])
   p.view = Thread("c9")
-  guard p.model(around_at(0, 0)) is Object({ "view": String(v), .. }) else {
+  guard p.model(around_at(0, 0), open=true) is Object({ "view": String(v), .. }) else {
     abort("形が違う")
   }
   assert_eq(v, "list")
@@ -337,14 +337,14 @@ test "model: 書く面は、コメントの置き場（<ブック>.xcel.json）�
   p.view = New
   assert_eq(
     p
-    .model(around_at(0, 0))
+    .model(around_at(0, 0), open=true)
     .stringify()
     .contains("\"store\":\"b.xlsx.xcel.json\""),
     true,
   )
   assert_eq(
     p
-    .model({ ..around_at(0, 0), file: "", })
+    .model({ ..around_at(0, 0), file: "", }, open=true)
     .stringify()
     .contains("\"store\":\"\""),
     true,

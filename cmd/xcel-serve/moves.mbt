@@ -168,9 +168,10 @@ fn apply_move(
       })
     }
   }
+  let (mine, theirs) = edits.logs(req.client)
   let touched : Array[(@core.Sheet, @core.CellRef, @view.Entry)] = []
-  // 人の移動は、中身の変わるセル（元の範囲のセルと、先で置かれるか上書きされるセル）を記録する
-  if req.client != "" {
+  // 移動は、中身の変わるセル（元の範囲のセルと、先で置かれるか上書きされるセル）を書き手の記録に入れる
+  {
     for p in src.cells_within(mv.from) {
       if mv.moved(src.name(), p.0) is Some(to) {
         touched.push((src, p.0, human_entry(state, src, p.0)))
@@ -181,20 +182,14 @@ fn apply_move(
       touched.push((dst, o.at, o.entry))
     }
   }
-  // エージェントの移動は、動いたセルの人の記録を先の番地へ移す（人が書いた中身は先にある）。先の before は移動の前の
-  // 先の中身。動かさずに上書きしたセルの記録は、エージェントの set と同じく外す
-  let carried = if req.client == "" {
-    Some(
-      carry_pending(edits.pending, mv, key => {
-        match state.book.sheet(key.sheet) {
-          Some(s) => human_entry(state, s, key.at)
-          None => Value(Empty)
-        }
-      }),
-    )
-  } else {
-    None
-  }
+  // 相手の記録は、動いたセルの分を先の番地へ移す（相手が書いた中身は先にある）。先の before は移動の前の
+  // 先の中身。動かさずに上書きしたセルの記録は、set と同じく外す
+  let carried = carry_pending(theirs.cells, mv, key => {
+    match state.book.sheet(key.sheet) {
+      Some(s) => human_entry(state, s, key.at)
+      None => Value(Empty)
+    }
+  })
   let done = match undoing {
     Some((_, m)) =>
       state.calc.undo_move(m.range).map(r => (r.0, r.1, None, r.2))
@@ -242,11 +237,9 @@ fn apply_move(
   let undo = move_undo(mv, overwritten, after, version, kept is Some(_))
   // 元に戻すときの restore は、移動と同じ版で書く（apply_set が上げた版は下で戻す）
   // restore（エージェントの set と同じく記録を外す）より先に当てる
-  if carried is Some(m) {
-    edits.pending.clear()
-    for k, v in m {
-      edits.pending[k] = v
-    }
+  theirs.cells.clear()
+  for k, v in carried {
+    theirs.cells[k] = v
   }
   let (written, skipped) = apply_restore(state, edits, req.restore, req.client)
   // 元に戻す移動が上書きするセルの、この本文を当て終えた後の中身。元に戻すときの期待にする
@@ -261,22 +254,28 @@ fn apply_move(
   }
   let undo = { ..undo, expect: Some(expect), }
   for t in touched {
-    track_human(edits.pending, { sheet: t.0.name(), at: t.1, }, t.2)
+    mine.track({ sheet: t.0.name(), at: t.1, }, t.2)
   }
-  // 人の移動で、動いたセルを指していたために綴りの変わった、動かない式も記録する（動いたセルの式は touched にある）
-  if req.client != "" {
-    for r in moved.rewritten {
-      if r.sheet == r.before_sheet && r.at == r.before_at {
-        track_human(
-          edits.pending,
-          { sheet: r.sheet, at: r.at, },
-          Formula(@formula.display_formula(r.before)),
-        )
-      }
+  // 相手のセルを動かした先は、中身が相手のものなので相手の記録に残し、書き手の記録からは外す（1 つのセルは片方の記録だけ）
+  for key, _ in theirs.cells {
+    mine.cells.remove(key)
+  }
+  // 動いたセルを指していたために綴りの変わった、動かない式も記録する（動いたセルの式は touched にある）
+  for r in moved.rewritten {
+    if r.sheet == r.before_sheet && r.at == r.before_at {
+      // 綴りを変えたのは書き手なので、相手の記録から外す
+      edits.wrote(
+        req.client,
+        { sheet: r.sheet, at: r.at, },
+        Formula(@formula.display_formula(r.before)),
+        changed=true,
+      )
     }
   }
   if undoing is Some(_) {
-    drop_undone(state, edits.pending)
+    for log in edits.both_logs() {
+      log.drop_undone(state)
+    }
   }
   let comments_moved = comments.move_range(mv)
   edits.version = version
