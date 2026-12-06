@@ -103,8 +103,8 @@ fn apply_sort(
     }
   }
   // 並べ替えは、中身の変わるセルを書き手の記録に入れる。前の中身を控え、並べた後に比べる
-  // （番地, 並べる前の中身, その式の種類）
-  let before : Array[(@core.CellRef, @view.Entry, @view.FormulaKindRead?)] = []
+  // （番地, 並べる前の中身）
+  let before : Array[(@core.CellRef, @view.RecordedEntry)] = []
   {
     let start = range.start.row
     for i, row in order.rows {
@@ -113,9 +113,7 @@ fn apply_sort(
       }
       for col = range.start.col; col <= range.end.col; col = col + 1 {
         let at : @core.CellRef = { row: start + i, col, }
-        before.push(
-          (at, human_entry(state, sheet, at), human_kind(state, sheet, at)),
-        )
+        before.push((at, human_recorded(state, sheet, at)))
       }
     }
   }
@@ -159,12 +157,12 @@ fn apply_sort(
   // 元に戻すときの restore は、並べ替えと同じ版で書く（apply_set が上げた版は下で戻す）
   let (written, skipped) = apply_restore(state, edits, req.restore, req.client)
   for p in before {
-    if human_entry(state, sheet, p.0) != p.1 {
+    if human_entry(state, sheet, p.0) != p.1.entry() {
       edits.wrote(
         req.client,
         { sheet: name, at: p.0, },
         p.1,
-        before_kind=p.2,
+        op=Sort,
         changed=true,
         version~,
       )

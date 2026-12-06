@@ -374,25 +374,21 @@ test "book と cell の返事に version、book にエージェントの書き�
 }
 
 ///|
-test "pending_changes: 並び順の無いセル（シートが無い）は出さず、before は最初の中身、版は最後に書いた版" {
+test "pending_changes: 並び順の無いセル（シートが無い）は出さず、before は最初の中身、版は最後に書いた版、操作は合わせたもの" {
   let log = ChangeLog::new()
   let k = (sheet : String) => {
     ({ sheet, at: { row: 0, col: 0, }, } : @calc.CellKey)
   }
-  log.track(k("A"), Value(Number(1.0)), before_kind=None, version=1)
-  log.track(k("A"), Formula("B1"), before_kind=Some(Normal), version=3)
-  log.track(k("Gone"), Value(Number(1.0)), before_kind=None, version=2)
+  log.track(k("A"), Value(Number(1.0)), op=SetCells(styled=false), version=1)
+  log.track(k("A"), Formula("B1", Normal), op=Move, version=3)
+  log.track(k("Gone"), Value(Number(1.0)), op=SetCells(styled=false), version=2)
   let out = pending_changes(
     log.cells,
     key => if key.sheet == "A" { Some(0) } else { None },
     _ => Value(Number(5.0)),
   )
   assert_eq(out.length(), 1)
-  assert_eq(out[0].1, {
-    before: Value(Number(1.0)),
-    before_kind: None,
-    version: 3,
-  })
+  assert_eq(out[0].1, { before: Value(Number(1.0)), op: Move, version: 3, })
 }
 
 ///|

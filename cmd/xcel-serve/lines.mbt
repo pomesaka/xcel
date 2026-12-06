@@ -384,7 +384,7 @@ fn removed_cells(
   }
   // 書き手が空にしたか動かしたセルは格納に無いので、記録からも拾う。記録の before が勝つ
   for p in pending_within(pending, name, edit) {
-    before[p.0.at] = p.1.before
+    before[p.0.at] = p.1.before.entry()
   }
   let out = before.iter().filter(p => p.1 != Value(Empty)).collect()
   out.sort_by((a, b) => {
@@ -430,10 +430,11 @@ fn record_lines(
           // 削除で変わるのは綴りだけで、式の種類は今のセルと同じ
           log.track(
             { sheet: f.sheet, at: f.at, },
-            Formula(@formula.display_formula(f.before)),
-            before_kind=@view.kind_read_of_cell(
+            @view.RecordedEntry::respelled(
+              f.before,
               state.book.sheet(f.sheet).bind(s => s.get(f.at)),
             ),
+            op=Lines,
             version~,
           )
         }
@@ -445,7 +446,7 @@ fn record_lines(
           log.track(
             { sheet: sheet.name(), at: p.0, },
             Value(Empty),
-            before_kind=None,
+            op=Lines,
             version~,
           )
         }
