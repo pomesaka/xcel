@@ -706,6 +706,47 @@ pub fn Sheet::cells(self : Sheet) -> Iter[(CellRef, Cell)] {
 }
 
 ///|
+/// 書式の帯の、range の中にかかる部分。行の中で、書式だけのセル（Cell::is_style_only）が同じ書式で続く列の範囲。
+#derive(Eq, Debug)
+pub(all) struct StyleRun {
+  row : Int32
+  /// 始めと終わりの列（両端を含む）
+  first : Int32
+  last : Int32
+  style : Int32
+}
+
+///|
+/// range の中の書式の帯を、行の順、行の中は列の順に返す。帯は range の列の幅で切る。
+/// 隣り合う帯は書式が違う（同じ書式の帯はシートがつないでいる）。
+pub fn Sheet::style_runs(self : Sheet, range : Range) -> Array[StyleRun] {
+  let out = []
+  self.rows
+  .range(low=range.start.row, high=range.end.row)
+  .each((row, data) => {
+    let cs = data.cells
+    for j = cs.run_search(range.start.col); j < cs.run_first.length(); j = j + 1 {
+      guard cs.run_first[j] <= range.end.col else { break }
+      out.push({
+        row,
+        first: if cs.run_first[j] < range.start.col {
+          range.start.col
+        } else {
+          cs.run_first[j]
+        },
+        last: if cs.run_last[j] > range.end.col {
+          range.end.col
+        } else {
+          cs.run_last[j]
+        },
+        style: cs.run_style[j],
+      })
+    }
+  })
+  out
+}
+
+///|
 /// 書式だけのセル（Cell::is_style_only）を除いたセルを、cells と同じ順に返す。
 /// WHY: 式のあるセルだけを探す所（再計算の依存を作る、開いたときの再計算の要否）で、書式の帯をセルに広げない
 pub fn Sheet::content_cells(self : Sheet) -> Iter[(CellRef, Cell)] {

@@ -175,6 +175,27 @@ fn same_as_naive(sheet : Sheet, naive : Naive, step : String) -> Unit raise {
     }),
     msg=step,
   )
+  // 書式の帯は、範囲の中で書式だけのセルが同じ書式で続く所を、範囲の幅で切ったもの
+  let runs : Array[StyleRun] = []
+  for p in expected {
+    let (at, c) = p
+    if !c.is_style_only() ||
+      at.row < r.start.row ||
+      at.row > r.end.row ||
+      at.col < r.start.col ||
+      at.col > r.end.col {
+      continue
+    }
+    match runs.last() {
+      Some(last) if last.row == at.row &&
+        last.last + 1 == at.col &&
+        last.style == c.style =>
+        runs[runs.length() - 1] = { ..last, last: at.col, }
+      _ =>
+        runs.push({ row: at.row, first: at.col, last: at.col, style: c.style, })
+    }
+  }
+  assert_eq(sheet.style_runs(r), runs, msg=step)
 }
 
 ///|

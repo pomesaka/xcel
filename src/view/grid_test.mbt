@@ -563,3 +563,122 @@ test "each_chunk_cell: 上書きのあるセルも xf の折り返しを残し�
     [(1, "t", None, 0, None)],
   )
 }
+
+///|
+/// 塊の cells と runs の 1 件ずつを、比べやすい文字にする。
+fn chunk_items(
+  j : Json,
+) -> (Array[String], Array[(Int32, Int32, Int32, Int32)]) {
+  guard j is Object(o) else { return ([], []) }
+  let cells = match o.get("cells") {
+    Some(Array(a)) => a.map(c => c.stringify())
+    _ => []
+  }
+  let runs = match o.get("runs") {
+    Some(Array(a)) =>
+      a.map(r => {
+        guard r
+          is Array([Number(a, ..), Number(b, ..), Number(c, ..), Number(d, ..)]) else {
+          abort("runs の形")
+        }
+        (a.to_int(), b.to_int(), c.to_int(), d.to_int())
+      })
+    _ => []
+  }
+  (cells, runs)
+}
+
+///|
+test "grid_chunk: 書式の帯のある塊は、セルを 1 つずつ見た塊と同じセルを出し、runs は続く同じ xf を 1 件にまとめる" {
+  let mut seed = 7UL
+  let rand = fn(n : Int32) {
+    seed = seed * 6364136223846793005UL + 1442695040888963407UL
+    ((seed >> 33).to_int() & 0x7fffffff) % n
+  }
+  let colors : @core.ColorContext = { theme: [], indexed: None, }
+  let memo : @core.Note = Memo({ author: "x", at: None, text: "n", })
+  for _ in 0..<30 {
+    let (wb, s) = chunk_book()
+    // 書式 0 と 1 は塗りも罫線も無いので、書式だけのセルは塊に出ない。書式 2 は赤の塗り
+    for _ in 0..<40 {
+      let at : @core.CellRef = { row: rand(6), col: rand(10), }
+      let style = rand(3)
+      let cell = match rand(10) {
+        0 => @core.Cell::new(Text("x"), style~)
+        1 => @core.Cell::new(Empty, style~, note=memo)
+        2 =>
+          @core.Cell::new(Empty, formula=@core.Formula::normal("\"\""), style~)
+        _ => @core.Cell::new(Empty, style~)
+      }
+      s.set(at, cell).unwrap()
+    }
+    let cf = if rand(2) == 0 {
+      let r0 = rand(5)
+      let c0 = rand(8)
+      s
+      .add_conditional_format({
+        ranges: [
+          { start: { row: r0, col: c0, }, end: { row: r0 + 1, col: c0 + 2, }, },
+        ],
+        rules: [
+          {
+            kind: Expression("TRUE"),
+            priority: 1,
+            stop_if_true: false,
+            dxf: Some(0),
+          },
+        ],
+      })
+      .unwrap()
+      let ev : @core.CfEvaluator = {
+        eval: fn(_f, _o, at) { Ok(Bool(at.col % 2 == 0)) },
+      }
+      Some((@core.CfPlan::new(s), ev))
+    } else {
+      None
+    }
+    let range : @core.Range = {
+      start: { row: 0, col: 1, },
+      end: { row: 5, col: 8, },
+    }
+    let (cells, runs) = chunk_items(grid_chunk_of(wb, s, range, colors, cf))
+    // セルを 1 つずつ取った塊を並べたもの
+    let one_cells = []
+    let one_runs = []
+    for row in range.start.row..<=range.end.row {
+      for col in range.start.col..<=range.end.col {
+        let at : @core.CellRef = { row, col, }
+        let (c, r) = chunk_items(
+          grid_chunk_of(wb, s, { start: at, end: at, }, colors, cf),
+        )
+        one_cells.append(c)
+        one_runs.append(r)
+      }
+    }
+    assert_eq(cells, one_cells)
+    // runs を 1 セルずつに広げると、1 つずつ取った runs と同じ
+    let spread = []
+    for r in runs {
+      for col in r.1..<=r.2 {
+        spread.push((r.0, col, col, r.3))
+      }
+    }
+    assert_eq(spread, one_runs)
+    // まとめ切っている: 隣り合う 2 件が、同じ行で続く同じ xf でない
+    for i in 1..<runs.length() {
+      let (a, b) = (runs[i - 1], runs[i])
+      assert_false(a.0 == b.0 && a.2 + 1 == b.1 && a.3 == b.3)
+    }
+  }
+}
+
+///|
+fn grid_chunk_of(
+  wb : @core.Workbook,
+  s : @core.Sheet,
+  range : @core.Range,
+  colors : @core.ColorContext,
+  cf : (@core.CfPlan, @core.CfEvaluator)?,
+) -> Json {
+  @view.grid_chunk(wb, s, range, colors, cf)
+}

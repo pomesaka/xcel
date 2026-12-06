@@ -891,6 +891,7 @@ pub fn Sheet::set_row_info(Self, Int32, RowInfo?) -> Result[Unit, ModelError]
 pub fn Sheet::set_style(Self, CellRef, Int32) -> Result[Unit, ModelError]
 pub fn Sheet::set_visibility(Self, SheetVisibility) -> Unit
 pub fn Sheet::shrink_to_fit(Self) -> Unit
+pub fn Sheet::style_runs(Self, Range) -> Array[StyleRun]
 pub fn Sheet::tables(Self) -> Array[Table]
 pub fn Sheet::used_range(Self) -> Range?
 pub fn Sheet::validation_at(Self, CellRef) -> DataValidation?
@@ -963,6 +964,14 @@ pub(all) struct SortSpec {
   case_sensitive : Bool
 }
 pub fn SortSpec::check(Self) -> Result[Unit, String]
+
+#derive(Eq, @debug.Debug)
+pub(all) struct StyleRun {
+  row : Int32
+  first : Int32
+  last : Int32
+  style : Int32
+}
 
 pub struct StyleTable {
   fonts : Array[Font]
