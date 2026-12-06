@@ -186,11 +186,11 @@ test "書き込みの本文: 1 セルは B2、送り直すは空、解決と戻�
   assert_eq(send_body("c1", "").stringify(), "{\"id\":\"c1\",\"text\":\"\"}")
   assert_eq(
     resolve_body("c1", false).stringify(),
-    "{\"id\":\"c1\",\"reopen\":false}",
+    "{\"id\":\"c1\",\"reopen\":false,\"by\":\"human\"}",
   )
   assert_eq(
     resolve_body("c1", true).stringify(),
-    "{\"id\":\"c1\",\"reopen\":true}",
+    "{\"id\":\"c1\",\"reopen\":true,\"by\":\"human\"}",
   )
 }
 
@@ -214,6 +214,7 @@ fn around_at(r : Int32, c : Int32) -> Around {
     range: { start: { row: r, col: c, }, end: { row: r, col: c, }, },
     today: "2026-12-06",
     connected: true,
+    file: "b.xlsx",
   }
 }
 
@@ -327,4 +328,25 @@ test "newly_replied: 返事ありに変わったときだけ。新しく来た�
   for i, c in cases {
     assert_eq(newly_replied(c.0, c.1), c.2, msg="case \{i}")
   }
+}
+
+///|
+test "model: 書く面は、コメントの置き場（<ブック>.xcel.json）を持ち、ファイルを開いていなければ空" {
+  let p = CommentPanel::new()
+  p.load = Loaded
+  p.view = New
+  assert_eq(
+    p
+    .model(around_at(0, 0))
+    .stringify()
+    .contains("\"store\":\"b.xlsx.xcel.json\""),
+    true,
+  )
+  assert_eq(
+    p
+    .model({ ..around_at(0, 0), file: "", })
+    .stringify()
+    .contains("\"store\":\"\""),
+    true,
+  )
 }

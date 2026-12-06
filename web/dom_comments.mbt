@@ -229,6 +229,8 @@ extern "js" fn render_comment_panel(
   #|    $("reply-error").replaceChildren(sendErr());
   #|  }
   #|  if (m.view === "new") {
+  #|    // Excel で開いた人にはコメントが見えないことを、書く前に知らせる
+  #|    $("new-store").textContent = m.new.store ? `コメントは xlsx に入らず、${m.new.store} に保存される` : "";
   #|    $("new-title").replaceChildren(...titleKids(m.new.sheet, m.new.range));
   #|    busy($("new-send"), m.sending === "new", "送る");
   #|    $("new-text").readOnly = m.sending === "new";

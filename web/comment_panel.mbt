@@ -95,6 +95,8 @@ priv struct Around {
   today : String
   /// SSE がつながっているか
   connected : Bool
+  /// 開いたファイルの名前（--demo は空）。コメントの置き場（<名前>.xcel.json）を書く面に出す
+  file : String
 }
 
 ///|
@@ -181,6 +183,7 @@ fn CommentPanel::model(self : CommentPanel, around : Around) -> Json {
       o["new"] = {
         "sheet": Json::string(around.sheet),
         "range": Json::string(around.range.to_a1()),
+        "store": Json::string(comment_store(around.file)),
       }
   }
   Json::object(o)
@@ -363,4 +366,15 @@ fn next_after(ids : Array[String], id : String) -> String? {
 /// 届いたコメントで、Claude の返事が新しく付いたか（読み上げる）。前の状態が無ければ、新しく来たコメント。
 fn newly_replied(before : CommentStatus?, after : CommentStatus) -> Bool {
   after is Replied && !(before is Some(Replied))
+}
+
+///|
+/// コメントの置き場のファイルの名前。xlsx には入らない（サーバーの comments.mbt が <ブック>.xcel.json に書く）。
+/// ファイルを開いていなければ空。
+fn comment_store(file : String) -> String {
+  if file == "" {
+    ""
+  } else {
+    file + ".xcel.json"
+  }
 }

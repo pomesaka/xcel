@@ -201,6 +201,8 @@ const INDEX_TAIL : String =
   #|  .panel-head.back-head { padding-left: var(--space-1); }
   #|  #view-list .panel-head { align-items: flex-start; }
   #|  #view-new .composer { border-top: 0; padding-top: var(--space-4); }
+  #|  .store { margin: 0; color: var(--reading-secondary); font: var(--weight-body) var(--text-caption)/var(--text-caption-line-height) var(--font-control); overflow-wrap: anywhere; }
+  #|  .store:empty { display: none; }
   #|  .panel-body { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; }
   #|  .grow { flex: 1; min-width: 0; }
   #|  .btn { all: unset; box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2); flex: none;
@@ -414,8 +416,8 @@ const INDEX_TAIL : String =
   #|    .fmt-toggle .ico { font-size: var(--text-action); }
   #|    .fmt-tools { display: none; flex: 1 0 100%; }
   #|    .fmt.open .fmt-tools { display: flex; }
-  #|    /* 狭い幅では帯が折り返し、行の頭に区切りの線だけが残る。区切りを線でなく余白で見せる */
-  #|    .fmt-sep { background: transparent; }
+  #|    /* 狭い幅では帯が折り返し、行の頭に区切りだけが残る（透明にしても、その幅だけ行の頭がずれる）。区切りを出さない */
+  #|    .fmt-sep { display: none; }
   #|  }
   #|</style>
   #|</head>
@@ -499,7 +501,8 @@ const INDEX_TAIL : String =
   #|    <form class="composer" id="new-form">
   #|      <div id="new-error"></div>
   #|      <label for="new-text">Claude に頼むこと</label>
-  #|      <textarea id="new-text" rows="4" aria-keyshortcuts="Meta+Enter Control+Enter"></textarea>
+  #|      <textarea id="new-text" rows="4" aria-keyshortcuts="Meta+Enter Control+Enter" aria-describedby="new-store"></textarea>
+  #|      <p class="store" id="new-store"></p>
   #|      <div class="actions">
   #|        <button class="btn secondary" type="button" id="new-cancel">やめる</button>
   #|        <button class="btn primary" type="submit" id="new-send">送る</button>
