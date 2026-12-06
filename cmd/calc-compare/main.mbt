@@ -3,6 +3,8 @@
 /// 取引先のブックを使うので、セルの値、シート名、式は出さず、件数と関数の名前だけを出す。
 ///
 /// `moon run cmd/calc-compare --target native --release -- <xlsx> [today]`
+/// 公開のブックで食い違いを読むときだけ、環境変数 XCEL_COMPARE_DETAIL=1 で、根の食い違いのセルを
+/// 1 行ずつ（シート、番地、式、保存の値、計算の値）出す。取引先のブックでは付けない。
 /// xlsx を省くと環境変数 XCEL_CAPABILITY_XLSX を読む。today は Excel の日付のシリアル値で、
 /// 省くと今日（UTC）にする。TODAY を使う式は、保存した日と違えば食い違う。
 async fn main {
@@ -107,6 +109,7 @@ async fn main {
   let ev = (key : @calc.CellKey, text : String) => {
     (calc.cf_evaluator(key.sheet).eval)(text, key.at, key.at)
   }
+  let detail = @env.get_env_var("XCEL_COMPARE_DETAIL") == Some("1")
   let mut roots = 0
   for m in mismatched {
     let (key, text) = m
@@ -128,6 +131,17 @@ async fn main {
       continue
     }
     roots += 1
+    if detail {
+      let now = wb
+        .sheet(key.sheet)
+        .bind(s => s.get(key.at))
+        .map(c => c.value)
+        .unwrap_or(Empty)
+      let old = saved_map.get(key).unwrap_or(Empty)
+      println(
+        "根\t\{key.sheet}!\{key.at.to_a1()}\t=\{text}\t\{show_value(old)}\t\{show_value(now)}",
+      )
+    }
     bump(
       origins,
       first_error(expr, key, ev, saved_map).unwrap_or(
@@ -497,5 +511,17 @@ fn ref_sheets(
     Here => [home]
     Named(s) => [s]
     Span(span) => span.resolve(wb.sheets().map(x => x.name())).unwrap_or([])
+  }
+}
+
+///|
+/// XCEL_COMPARE_DETAIL で出す値の綴り。
+fn show_value(v : @core.Value) -> String {
+  match v {
+    Empty => "(空)"
+    Number(x) => x.to_string()
+    Text(t) => "\"" + t + "\""
+    Bool(b) => if b { "TRUE" } else { "FALSE" }
+    Error(e) => e.to_excel()
   }
 }
