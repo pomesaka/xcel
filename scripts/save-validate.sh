@@ -118,6 +118,10 @@ case_format() {
   x format --sheet A A6:C8 --border outside --line medium
   x format --sheet A B3 --border none
 }
+# 書式の部品（numFmts、fonts、fills、borders）の無い styles.xml に、それぞれを足す
+case_format_bare() {
+  x format --sheet S A1:B2 --bold --fill '#FFFF00' --num-fmt '0.000' --border all
+}
 case_format_styled() {
   x format F3:G3 --num-fmt 0.00
   x format E3 --bold --fill '#FFFF00' --align right
@@ -225,6 +229,26 @@ case_filter_add() {
   x filter --sheet S1 '{"range":"A1:D20","columns":[{"col":"B","values":[],"blank":true}]}'
 }
 
+# bare_styles <元> <先> : styles.xml を cellXfs（既定の 1 つ）と cellStyles だけにし、セルの s を外した複製を作る
+bare_styles() {
+  python3 -I - "$1" "$2" <<'PY'
+import re, sys, zipfile
+src, dst = sys.argv[1], sys.argv[2]
+ns = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
+styles = (f'<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<styleSheet xmlns="{ns}">'
+          '<cellXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellXfs>'
+          '<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>')
+with zipfile.ZipFile(src) as zin, zipfile.ZipFile(dst, "w", zipfile.ZIP_DEFLATED) as zout:
+    for info in zin.infolist():
+        data = zin.read(info.filename)
+        if info.filename == "xl/styles.xml":
+            data = styles.encode()
+        elif info.filename.startswith("xl/worksheets/"):
+            data = re.sub(rb' s="[0-9]+"', b"", data)
+        zout.writestr(info, data)
+PY
+}
+
 all_cases() {
   local b="$work/books"
   mkdir -p "$b"
@@ -232,6 +256,7 @@ all_cases() {
     python3 -I "$verify/make_${m}_book.py" "$b" >/dev/null
   done
   python3 -I "$root/scripts/make-check-book.py" "$b/full.xlsx"
+  bare_styles "$b/sort.xlsx" "$b/bare.xlsx"
   # 元の形は run が写すので、make_*_book.py の .orig.xlsx は使わない
   run value "$b/full.xlsx"
   run formula "$b/full.xlsx"
@@ -239,6 +264,7 @@ all_cases() {
   run spill_nometa "$b/styled.xlsx"
   run format "$b/full.xlsx"
   run format_styled "$b/styled.xlsx"
+  run format_bare "$b/bare.xlsx"
   run rows_cols "$b/cols.xlsx"
   run rows_full "$b/full.xlsx"
   run shared "$b/full.xlsx"
