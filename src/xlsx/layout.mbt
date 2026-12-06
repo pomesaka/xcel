@@ -91,7 +91,7 @@ fn SheetLayout::row_cells(
         let to_col = if self.col_moves.is_empty() {
           Some(orig.col)
         } else {
-          @core.index_after(self.col_moves[:], Cols, orig.col)
+          @core.whole_index_after(self.col_moves[:], Cols, orig.col)
         }
         out.push({
           to: to_col.map(c => { row: rs.row, col: c, }),
