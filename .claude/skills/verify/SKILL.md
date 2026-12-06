@@ -225,7 +225,7 @@ curl -s -o /dev/null -w '%{http_code}\n' -H "x-xcel-token: $(cat ~/.cache/xcel/t
   - 打っている間: C3 で `abc` を打ってから ⌘←、Home、⌘↓、PageDown、⌘Home を押すと `#addr` は C3 のまま、⌘← と Home で `#editor` の `selectionStart` が 0。数式バー（`#input` を押して End、打つ）でも `#addr` は動かない
   - `/api/edge` の失敗は `page.route("**/api/edge*", r => r.fulfill({status: 500, …}))` で作り、`#status` に「端へ動けなかった（500）: …」が出る。`unroute` の後に、⌘矢印やふつうの矢印で動く、セルを押す、Shift で広げる、シートを替える、のどれでも消える
 - 範囲を消す上限: `--demo` で C2 を押し、`mousewheel 12000 0` と `mousewheel 0 3000` の後に Shift を押しながら右下を押す（C2:DG624 ほど）。Delete で帯（`#status`）に「消せるのは 10000 セルまで」が出て、版は変わらない
-- 固定の境: `python3 -I .claude/skills/verify/make_freeze_book.py <スクラッチ>/work fz`（1 行と 1 列を固定したシート F、コメント C3、C5:E7、D12）。c2 を開き、`scrollLeft` を 124、`scrollTop` を 24 ほどにすると、C3 の三角と c2 の破線は固定の行と列の側に描かれず、境で切れる。screenshot を `sips` で切り出して見る
+- 固定の境: `python3 -I .claude/skills/verify/make_freeze_book.py <スクラッチ>/work fz`（1 行と 1 列を固定したシート F、コメント C3、C5:E7、D12）。c2 を開き、`scrollLeft` を 124、`scrollTop` を 24 ほどにすると、C3 の丸と c2 の破線は固定の行と列の側に描かれず、境で切れる。screenshot を `sips` で切り出して見る
 - xwb に貼る: `xcel table <book> --sheet One --range A1:F12 --as xwb` は `{"type","head","rows"}` だけを返し、ファイルの値を読む（`xcel set` で書いて保存していない値は `/api/table` にだけ出る）。xwb は既定のポート（4747）を会議で使っていることがあるので、`XWB_PORT=4891 ~/github.com/pomesaka/xwhiteboard/bin/xwb open <スクラッチ>/t.board.json --no-open` でスクラッチのボードを開き、docs/agent-guide.md の「xwb のボードに貼る」の例で貼る。`xwb ls`、`xwb check`、`xwb shot <board> <png>` で見て、終わったら `XWB_PORT=4891 xwb stop`
 - 塊の取り方: `performance.getEntriesByType('resource')` で `/api/cells` の数を数える。開いた直後は見える塊だけ、スクロールして戻っても増えない、POST の後は見える塊の分だけ増える
 - devicePixelRatio 2: `run-code` で CDP の `Emulation.setDeviceMetricsOverride`（`deviceScaleFactor: 2`）を送る。CSS の幅が変わらないので resize が起きず、次に描くまで canvas は 1 倍のまま。`scroller.scrollTop = 1` で描き直させてから、`canvas.width` が `scroller.clientWidth` の 2 倍かを見る。`playwright-cli screenshot` は 1 倍で撮るので、にじみは `eval '() => document.getElementById("grid").toDataURL("image/png")'` の出力を PNG に戻して見る
@@ -250,7 +250,7 @@ curl -s -o /dev/null -w '%{http_code}\n' -H "x-xcel-token: $(cat ~/.cache/xcel/t
 
 `make_comment_book.py` の `cb.xlsx` を、チャネル無しで開く。コメントは c1 One B2:C3 返事あり、c2 One B3 返事待ち（B3 は c1 と重なる）、c3 One E8 届いていない、c4 Two A1 解決済み、c5 Two C4 返事あり。送った本文は、開く前に `run-code 'async page => { await page.addInitScript(() => { const f = window.fetch; window.__posts = []; window.fetch = (u, o) => { if (o && o.method === "POST") window.__posts.push([String(u), o.body]); return f(u, o); }; }); }'` を張って `reload` し、`window.__posts` で読む。
 
-- 帯の `#comments-toggle` に返事あり 2、届いていない 1。C2、B3（白抜き）、E8 の右上に三角があり、Two の A1 には無い
+- 帯の `#comments-toggle` に返事あり 2、届いていない 1。C2、B3（白抜き）、E8 の左上に丸があり、Two の A1 には無い
 - B2:C3 を選んで `press Meta+Alt+KeyM` で `#view-new` が開く。D4 を選び直すと `#new-title` が D4 になる。`#new-text` に打って `Meta+Enter` で、`/api/comments` の本文の range が D4、やりとりに「届いていない」と「送り直す」、帯の届いていないが 2。「送り直す」の本文は `{"id","text":""}`
 - `XCEL_PORT=<port> xcel reply cb.xlsx <id> <文>` で、開いているやりとりに返事が出て、帯が変わる。一覧（`#list [data-id]`）の並びは変わらない
 - コメントのある一覧でも、頭の `.list-new` に「〈選んだ範囲〉にコメントを書く」が出て、押すと `#view-new` が開く。帯の `#comments-toggle` の `title` は `aria-label` と同じ文。右クリックの「コメントを書く」には ⌘⌥M が添えてある
@@ -260,7 +260,7 @@ curl -s -o /dev/null -w '%{http_code}\n' -H "x-xcel-token: $(cat ~/.cache/xcel/t
 - 失敗: `route '**/api/comments' --status 500 --body '{"error":"x"}'` で新しいコメントを送ると、`#new-error` に「送れなかった x」が出て文が残る。続けて書くは `**/api/comment/send` で同じ。`unroute` で外す。サーバーを kill すると `#panel-banner` に「返事を受け取れていない」が出て、送ると「xcel-serve とつながっていない」。`GET /api/comments` に 500 を返して `reload` すると、一覧の場所に「コメントを読み込めなかった」と「読み込み直す」。サーバーを止めたまま `reload` すると、画面そのものが読めないので、読み込めない場合はこの route で作る
 - 幅: 1280 と 768 はパネルが格子の右に並ぶ（768 は 320px）。390 は下から出るシートで、格子の上に重なる（高さは 60dvh、低い画面では 26rem まで、85dvh を超えない）
 - 狭い幅のやりとり: 返事を `xcel reply` で 3 つ足した c1 を 390x480 と 390x700 で開き、`#reply-form` の上端と、下までスクロールした `#thread-body` の最後の子の下端を比べる（下端が上端以下なら覆っていない）。639 以下は `#reply-form` が display:grid で、送るが書く欄の右に並ぶ。640 以上は flex で、送るは書く欄の下
-- 1 セルを選ぶと、三角は選択の枠の上に描かれる。やりとりを開くと範囲に破線が出て、一覧に戻ると消える
+- 1 セルを選ぶと、丸は選択の枠の上に描かれる。やりとりを開くと範囲に破線が出て、一覧に戻ると消える
 - 送っている間の印: 返事を遅らせるには、上の fetch を包む init script に `if (window.__delay && String(u).includes(window.__delay)) return new Promise(r => setTimeout(r, 4000)).then(() => f(u, o));` を足し、`eval '() => { window.__delay = "/api/comment/resolve"; return 1; }'` を打つ。「解決にする」を押した直後に `#resolve` だけが `aria-busy="true"` で、`#reply-send` は付かない。`run-code` の `page.route` で `setTimeout` を待つ書き方は、セッションごと閉じたので使わない
 
 ## 入力規則と条件付き書式の規則

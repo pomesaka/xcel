@@ -133,6 +133,12 @@ priv struct App {
   mut suggest_hidden : Bool
   /// ⌘-クリックで選んだときの select_seq。その /api/cell の返事でリンクを開く（follow_link）
   mut follow_seq : Int32
+  /// 打つ先のセルの xlsx のメモ（/api/cell の note）。無ければ None（note_ui.mbt）
+  mut note_sel : NoteAt?
+  /// ポインタを載せているメモのあるセル。中身は届くまで None（note_ui.mbt）
+  mut note_hover : ((Int32, Int32), Json?)?
+  /// 前に描いた札（中身と位置の文字）。同じなら DOM に書かない
+  mut note_drawn : String
   /// コメントのパネル。
   comments : CommentPanel
   /// シートを開いた後に選ぶ範囲（行0, 列0, 行1, 列1）。別のシートのコメントを開いたときに使う。
@@ -1012,6 +1018,8 @@ fn draw(app : App, sv : SheetView) -> Unit {
   draw_filter_buttons(app, sv, vw, vh)
   // 三角は選択の枠の上に描く（1 セルを選んでいると、枠が角の三角を覆うため）
   draw_comment_corners(app, sv, vw, vh)
+  draw_note_corners(app, sv, vw, vh)
+  render_note(app, sv)
   render_band(app)
   report("draw", now() - t0)
 }
@@ -1326,6 +1334,9 @@ fn main {
     edit_error: "",
     move_error: "",
     follow_seq: -1,
+    note_sel: None,
+    note_hover: None,
+    note_drawn: "",
     point: None,
     point_drag: false,
     point_keys: false,

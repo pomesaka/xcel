@@ -157,7 +157,7 @@ fn CommentBook::listed(
 }
 
 ///|
-/// 格子の印。未解決のコメントの範囲の右上のセル（行, 列）ごとに、いちばん急ぐ状態を 1 つ。
+/// 格子の印。未解決のコメントの範囲の左上のセル（行, 列）ごとに、いちばん急ぐ状態を 1 つ。
 fn CommentBook::corners(
   self : CommentBook,
   sheet : String,
@@ -168,7 +168,7 @@ fn CommentBook::corners(
       continue
     }
     let r = c.range.start.row
-    let col = c.range.end.col
+    let col = c.range.start.col
     let st = comment_status(c)
     match out.search_by(x => x.0 == r && x.1 == col) {
       Some(i) => if st.urgency() < out[i].2.urgency() { out[i] = (r, col, st) }

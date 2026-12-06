@@ -25,7 +25,7 @@ extern "js" fn grid_theme_color(name : String) -> String =
   #|}
 
 ///|
-/// セルの右上の角 (x, y) から左と下へ size の三角。hollow は白抜き（返事待ち）。
+/// セルの右上の角 (x, y) から左と下へ size の三角。xlsx のメモの印。hollow は白抜き。
 extern "js" fn fill_corner(
   ctx : Ctx,
   x : Double,
@@ -38,6 +38,52 @@ extern "js" fn fill_corner(
   #|  ctx.beginPath(); ctx.moveTo(x - size, y + 0.5); ctx.lineTo(x - 0.5, y + 0.5); ctx.lineTo(x - 0.5, y + size); ctx.closePath();
   #|  if (hollow) { ctx.fillStyle = "#ffffff"; ctx.fill(); ctx.strokeStyle = color; ctx.lineWidth = 1; ctx.stroke(); }
   #|  else { ctx.fillStyle = color; ctx.fill(); }
+  #|}
+
+///|
+/// セルの左上の内側 (x, y) に、xcel のコメントの丸。hollow は白抜き（返事待ち）。
+/// 右上の三角は xlsx のメモの印（Excel と同じ）なので、形で分ける。
+extern "js" fn fill_dot(
+  ctx : Ctx,
+  x : Double,
+  y : Double,
+  color : String,
+  hollow : Bool,
+) -> Unit =
+  #|(ctx, x, y, color, hollow) => {
+  #|  ctx.beginPath(); ctx.arc(x + 5, y + 5, 3.5, 0, Math.PI * 2);
+  #|  if (hollow) { ctx.fillStyle = "#ffffff"; ctx.fill(); ctx.strokeStyle = color; ctx.lineWidth = 1; ctx.stroke(); }
+  #|  else { ctx.fillStyle = color; ctx.fill(); }
+  #|}
+
+///|
+/// xlsx のメモの札。s は render_note の JSON（note、格子の左上からのセルの x、y、w、h）で、空なら隠す。
+/// セルの右に置き、画面の右に収まらなければ左に置く。
+extern "js" fn show_note_card(s : String) -> Unit =
+  #|(s) => {
+  #|  const card = document.getElementById("note-card");
+  #|  if (!s) { card.hidden = true; return; }
+  #|  const v = JSON.parse(s), sc = document.getElementById("scroller").getBoundingClientRect();
+  #|  card.textContent = "";
+  #|  const head = document.createElement("p"); head.className = "note-kind";
+  #|  head.textContent = v.note.kind === "thread" ? "Excel のコメント" : "Excel のメモ";
+  #|  card.append(head);
+  #|  v.note.entries.forEach((e, i) => {
+  #|    const item = document.createElement("div"); item.className = i > 0 ? "note-entry reply" : "note-entry";
+  #|    const who = document.createElement("p"); who.className = "note-who";
+  #|    who.textContent = (e.author || "名前なし") + (e.at ? "  " + e.at.slice(0, 16).replace("T", " ") : "");
+  #|    const text = document.createElement("p"); text.className = "note-text"; text.textContent = e.text;
+  #|    item.append(who, text); card.append(item);
+  #|  });
+  #|  const foot = document.createElement("p"); foot.className = "note-foot";
+  #|  foot.textContent = "xlsx に入っているメモ。xcel では直せない";
+  #|  card.append(foot);
+  #|  card.hidden = false;
+  #|  const r = card.getBoundingClientRect(), gap = 4;
+  #|  let left = sc.left + v.x + v.w + gap;
+  #|  if (left + r.width > window.innerWidth - gap) left = Math.max(gap, sc.left + v.x - r.width - gap);
+  #|  const top = Math.min(Math.max(gap, sc.top + v.y), window.innerHeight - r.height - gap);
+  #|  card.style.left = left + "px"; card.style.top = top + "px";
   #|}
 
 ///|

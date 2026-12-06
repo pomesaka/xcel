@@ -225,6 +225,7 @@ fn load_input(app : App) -> Unit {
     set_bar_text("")
   }
   set_google_source("")
+  app.note_sel = None
   let seq = app.select_seq
   let url = "/api/cell?name=" +
     encode_component(sv.name) +
@@ -242,6 +243,10 @@ fn load_input(app : App) -> Unit {
     }
     app.input_ready = true
     if status == 200 {
+      app.note_sel = field(j, "note").map(n => {
+        at: (app.sel.cursor.0, app.sel.cursor.1),
+        note: n,
+      })
       set_google_source(google_label(field(j, "google")))
       app.format_now = FormatState::of_reply(j)
       render_format(app)
@@ -1088,6 +1093,7 @@ fn on_pointer(app : App, x : Double, y : Double, kind : PointerKind) -> Unit {
   }
   match (kind, border) {
     (Hover, _) => {
+      hover_note(app, sv, x, y)
       set_grid_cursor(
         match border {
           Some((Cols, _)) => "col-resize"
