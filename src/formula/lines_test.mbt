@@ -18,6 +18,23 @@ test "line_edit_rewrite は編集したシートを指す参照をずらし、�
     ("Sheet1", ins, "sheet1!A5", "Sheet2", 0, Some("sheet1!A6")),
     ("Sheet 1", ins, "'Sheet 1'!A5", "Sheet2", 0, Some("'Sheet 1'!A6")),
     ("Sheet1", ins, "Sheet2!A5", "Sheet1", 0, Some("Sheet2!A5")),
+    // 3D 参照は、並びの 1 枚の行を足しても消しても動かさない（FIXME の決め）。1 枚の参照はずれる
+    (
+      "Sheet2",
+      ins,
+      "SUM(Sheet1:Sheet3!A5)+Sheet2!A5",
+      "Sheet1",
+      0,
+      Some("SUM(Sheet1:Sheet3!A5)+Sheet2!A6"),
+    ),
+    (
+      "Sheet2",
+      del,
+      "SUM(Sheet1:Sheet3!A5)",
+      "Sheet1",
+      0,
+      Some("SUM(Sheet1:Sheet3!A5)"),
+    ),
     // 変わらない式は、空白や小文字も元のまま
     ("Sheet1", ins, "sum( a1 ,  b2 )", "Sheet1", 0, Some("sum( a1 ,  b2 )")),
     ("Sheet1", del, "A5", "Sheet1", 0, Some("#REF!")),

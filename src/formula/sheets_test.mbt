@@ -42,6 +42,10 @@ test "sheet_rewrite: 指すシートの名前を書き換え、消したシー�
     ("(", "Old", Some("New"), None),
   ]
   for c in cases {
-    assert_eq(@formula.sheet_rewrite(c.1, c.2)(c.0, "Home", 0, 0), c.3, msg=c.0)
+    assert_eq(
+      @formula.sheet_rewrite(c.1, c.2, sheets=["Home", c.1])(c.0, "Home", 0, 0),
+      c.3,
+      msg=c.0,
+    )
   }
 }

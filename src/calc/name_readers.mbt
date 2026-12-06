@@ -55,3 +55,24 @@ pub fn Calc::name_readers(
 fn names_used(e : @formula.Expr) -> Array[String] {
   [..e.defined_names(), ..e.unimplemented_functions()].map(x => x.to_lower())
 }
+
+///|
+/// sheet のシートのセルを読む式のセル（3D 参照で並びの間に入るものも、評価で決まる参照で読むものも）。
+/// シートの削除の前の Calc で呼ぶ。消すシートを並びの間に持つ 3D 参照は綴りが変わらず、作り直した依存は消した後の
+/// 並びしか見ないので、ここで拾って計算し直す。シートの名前は大文字小文字を区別しない。順は CellKey の比べ方の順。
+pub fn Calc::sheet_readers(self : Calc, sheet : String) -> Array[CellKey] {
+  guard self.canonical(sheet) is Some(name) else { return [] }
+  let out = []
+  for key, f in self.formulas {
+    let dynamic = match f.dynamic {
+      Evaluated(rs) => rs
+      NoDynamic | Unevaluated => []
+    }
+    if f.precedents.iter().any(p => p.0 == name) ||
+      dynamic.iter().any(p => p.0 == name) {
+      out.push(key)
+    }
+  }
+  out.sort()
+  out
+}

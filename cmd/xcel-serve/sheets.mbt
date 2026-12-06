@@ -81,8 +81,17 @@ fn apply_sheet(
     }
   }
   let names_before = book.defined_names()
+  // 消すシートを読む式（3D 参照の並びの間に消すシートを持つ式は、綴りが変わらないので report に入らない）。
+  // 作り直した Calc は消した後の依存しか持たないので、消す前の Calc から取る
+  let sheet_readers = match edit {
+    Delete(name~) => state.calc.sheet_readers(name)
+    Add(..) | Rename(..) => []
+  }
   let report = match
-    book.apply_sheet_edit(edit, @formula.sheet_edit_rewrite(edit)) {
+    book.apply_sheet_edit(
+      edit,
+      @formula.sheet_edit_rewrite(edit, sheets=book.sheets().map(s => s.name())),
+    ) {
     Ok(r) => r
     Err(InvalidSheetName(n)) =>
       return Err({
@@ -118,10 +127,15 @@ fn apply_sheet(
     today=state.now.floor().to_int(),
     now=state.now,
   )
-  // 削除で #REF! になった式（名前の定義を通して読む式を含む）とその下流だけを計算し直す
+  // 削除で #REF! になった式（名前の定義を通して読む式を含む）と、消したシートを読んでいた式と、その下流だけを計算し直す
   let mut changed = 0
   if edit is Delete(..) {
     let readers = report.rewritten.copy()
+    for k in sheet_readers {
+      if !readers.contains((k.sheet, k.at)) {
+        readers.push((k.sheet, k.at))
+      }
+    }
     for k in state.calc.name_readers(names_before) {
       if !readers.contains((k.sheet, k.at)) {
         readers.push((k.sheet, k.at))

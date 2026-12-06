@@ -184,7 +184,10 @@ fn on_sheets(app : App, j : Json) -> Unit {
   let edit = @view.sheet_edit_of_reply(j)
   match edit {
     Some(e) =>
-      if dropped_sheet_steps_text(app.history.apply_sheet_edit(e)) is Some(t) {
+      if dropped_sheet_steps_text(
+          app.history.apply_sheet_edit(e, sheets=app.names),
+        )
+        is Some(t) {
         app.edit_error = t
         show_errors(app)
       }
