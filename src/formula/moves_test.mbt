@@ -28,6 +28,7 @@ test "move_rewrite の stay: 動かない式の参照を、動いた先と上書
     (same, "$B$2", "Src", Some("$E$6")),
     (same, "$A1+B$2", "Src", Some("$D5+E$6")),
     (same, "C1", "Src", Some("C1")),
+    (same, "SUM(A1:B2 B:B)", "Src", Some("SUM(D5:E6 B:B)")),
     // 3D 参照は、並びの 1 枚の範囲を動かしても動かさない（FIXME の決め）
     (same, "SUM(Src:Dst!A1)+A1", "Src", Some("SUM(Src:Dst!A1)+D5")),
     // 括弧の無い和（定義された名前の式）は、和の中の範囲をそれぞれ書き換え、括弧の無い綴りのまま

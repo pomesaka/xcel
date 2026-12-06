@@ -73,7 +73,7 @@ priv struct Parser {
 
 ///|
 /// 数式を読む。先頭の `=` はあってもなくてもよい（xlsx の `<f>` には `=` が無い）。
-/// 空白の交差の演算子は読まない。`,` の和の演算子は、括弧の中（`(A1,B1)`）だけで読む。括弧の無い和は、
+/// 空白は、参照になりうる項（Parser::intersect）の間では交差の演算子として読む。`,` の和の演算子は、括弧の中（`(A1,B1)`）だけで読む。括弧の無い和は、
 /// 定義された名前の式にだけ書け、parse_name で読む。
 /// 式の限り（limits.mbt）を超える式も断る。
 pub fn parse(formula : String) -> Expr raise ParseError {
@@ -133,9 +133,6 @@ fn read_items(formula : String, list~ : Bool) -> Array[Expr] raise ParseError {
   }
   p.skip_ws()
   if p.pos < p.src.length() {
-    if p.pos > 0 && is_ws(p.src[p.pos - 1]) {
-      p.fail("空白の交差の演算子は未対応")
-    }
     p.fail("読めない文字 '\{p.src[p.pos]}'")
   }
   // 左から結合する演算子の並び（`1+1+…`）は、読むときに再帰しないが木を深くするので、読み終えてから測る
@@ -333,11 +330,37 @@ fn Parser::unary(self : Parser) -> Expr raise ParseError {
 
 ///|
 fn Parser::postfix(self : Parser) -> Expr raise ParseError {
-  let mut e = self.range()
+  let mut e = self.intersect()
   while self.eat("%") {
     e = Percent(e)
   }
   e
+}
+
+///|
+/// 空白の交差の演算子。項の後に空白があり、その後に項の始まりの文字（演算子、`,`、`)` などでない）が続けば交差にする。
+/// 項の後の空白は、`:` を探した eat が読み進めているので、1 つ前の文字で見る。
+/// 文字列と配列の定数で始まる項は参照にならないので、交差にせず、今までどおり読めない式にする。
+fn Parser::intersect(self : Parser) -> Expr raise ParseError {
+  let mut left = self.range()
+  while true {
+    self.skip_ws()
+    guard self.pos > 0 &&
+      is_ws(self.src[self.pos - 1]) &&
+      !(left is (Text(_) | ArrayConst(_))) else {
+      break
+    }
+    match self.peek() {
+      Some(c) if is_word_char(c) ||
+        c == '$' ||
+        c == '\'' ||
+        c == '(' ||
+        c == '#' ||
+        c == '.' => left = Binary(Intersect, left, self.range())
+      _ => break
+    }
+  }
+  left
 }
 
 ///|

@@ -7,6 +7,9 @@ test "読んだ式を元の綴りに戻す" {
     ("Sheet1!$1:$3", "Sheet1!$1:$3"),
     // 3D 参照。シートの名前が引用を要れば、両端をまとめて引用する。両端が同じなら 1 つのセルを A1 と書く
     ("Sheet1:Sheet3!A1", "Sheet1:Sheet3!A1"),
+    // 交差は空白 1 つで書く
+    ("SUM(B7:D7   C6:C8)", "SUM(B7:D7 C6:C8)"),
+    ("(A1:B2,C3:D4) B:C", "(A1:B2,C3:D4) B:C"),
     ("SUM(Sheet1:Sheet3!A1:B2)", "SUM(Sheet1:Sheet3!A1:B2)"),
     ("Sheet1:Sheet3!A:A", "Sheet1:Sheet3!A:A"),
     ("Sheet1:Sheet3!1:2", "Sheet1:Sheet3!1:2"),
@@ -74,6 +77,15 @@ test "読んだ式を元の綴りに戻す" {
 test "組み立てた式に、優先順位から要る括弧を足す" {
   let one : @formula.Expr = Number(1.0)
   let two : @formula.Expr = Number(2.0)
+  let cell = (c : Int32) => {
+    @formula.Expr::Cell(None, {
+      row: 0,
+      col: c,
+      row_abs: false,
+      col_abs: false,
+    })
+  }
+  let (a1, b1, c1) = (cell(0), cell(1), cell(2))
   let cases : Array[(@formula.Expr, String)] = [
     (Binary(Mul, Binary(Add, one, two), two), "(1+2)*2"),
     (Binary(Sub, one, Binary(Sub, one, two)), "1-(1-2)"),
@@ -81,6 +93,11 @@ test "組み立てた式に、優先順位から要る括弧を足す" {
     (Unary(Neg, Binary(Add, one, two)), "-(1+2)"),
     (Percent(Binary(Add, one, two)), "(1+2)%"),
     (Binary(Concat, Binary(Eq, one, two), one), "(1=2)&1"),
+    (Binary(Range, Binary(Intersect, a1, b1), c1), "(A1 B1):C1"),
+    (Binary(Intersect, a1, Binary(Intersect, b1, c1)), "A1 (B1 C1)"),
+    (Binary(Intersect, Unary(Neg, a1), b1), "(-A1) B1"),
+    (Unary(Neg, Binary(Intersect, a1, b1)), "-A1 B1"),
+    (Binary(Intersect, Binary(Add, a1, b1), c1), "(A1+B1) C1"),
   ]
   for c in cases {
     assert_eq(c.0.to_formula(), c.1, msg=c.1)
@@ -120,6 +137,7 @@ test "読んで書いて読むと同じ式になる" {
     "IF(AND(A1>=DATE(2026,1,1),A1<=EOMONTH(A1,0)),\"x\",\"\")", "SUM('A b:C d'!B2:B5,Sheet1:Sheet3!$1:$2)",
     "COUNTIF('Sheet 2'!$A:$A,\"<>\"&B$4)", "NETWORKDAYS($C5,$D5,祝日)", "SUM(Sheet2!A1:B3)*-1%",
     "TEXTJOIN(\",\",TRUE,IF(A1:A3=\"\",\"\",A1:A3))", "{1,2;3,4}*2^-1", "MATCH(\"a*\",A:A,0)+ROW()",
+    "SUM(A1:C3 B:B)*-A1 B1%",
   ]
   for src in cases {
     let e = @formula.parse(src)

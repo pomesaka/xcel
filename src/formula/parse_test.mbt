@@ -104,6 +104,10 @@ test "先頭の = と空白を許す" {
     ("SUM( A1 , 2 )", "SUM(A1,2)"),
     (" 1 + 2 ", "1+2"),
     ("=\n1+\n2", "1+2"),
+    // 演算子、`,`、`)` の前後の空白は、交差にしない
+    (" A1 + B1 & C1 = 1 ", "A1+B1&C1=1"),
+    ("( A1 : B2 , C3 ) ", "(A1:B2,C3)"),
+    ("- A1 % ", "-A1%"),
   ]
   for c in cases {
     assert_eq(@formula.parse(c.0), @formula.parse(c.1), msg=c.0)
@@ -138,6 +142,66 @@ test "演算子の優先順位と結合" {
         Range,
         Cell(None, a(0, 0)),
         Call("OFFSET", [Cell(None, a(0, 0)), one, one]),
+      ),
+    ),
+    // 参照の演算子は `:`、空白、`,` の順に強く、どれも単項の `-` と `%` より強い。空白は左から結合する
+    (
+      "A1:OFFSET(A1,1,1) B2",
+      Binary(
+        Intersect,
+        Binary(
+          Range,
+          Cell(None, a(0, 0)),
+          Call("OFFSET", [Cell(None, a(0, 0)), one, one]),
+        ),
+        Cell(None, a(1, 1)),
+      ),
+    ),
+    (
+      "A1 B1 C1",
+      Binary(
+        Intersect,
+        Binary(Intersect, Cell(None, a(0, 0)), Cell(None, a(0, 1))),
+        Cell(None, a(0, 2)),
+      ),
+    ),
+    (
+      "A1 B1:C2",
+      Binary(
+        Intersect,
+        Cell(None, a(0, 0)),
+        Area(None, Cells(a(0, 1), a(1, 2))),
+      ),
+    ),
+    (
+      "-A1 B1",
+      Unary(Neg, Binary(Intersect, Cell(None, a(0, 0)), Cell(None, a(0, 1)))),
+    ),
+    (
+      "A1 B1%",
+      Percent(Binary(Intersect, Cell(None, a(0, 0)), Cell(None, a(0, 1)))),
+    ),
+    (
+      "(A1,B1 C1)",
+      Union([
+        Cell(None, a(0, 0)),
+        Binary(Intersect, Cell(None, a(0, 1)), Cell(None, a(0, 2))),
+      ]),
+    ),
+    (
+      "A1 (B1:C2)",
+      Binary(
+        Intersect,
+        Cell(None, a(0, 0)),
+        Paren(Area(None, Cells(a(0, 1), a(1, 2)))),
+      ),
+    ),
+    (
+      "#REF! B:B",
+      Binary(
+        Intersect,
+        Error(Ref),
+        Area(None, Cols({ index: 1, abs: false, }, { index: 1, abs: false, })),
       ),
     ),
   ]
@@ -195,11 +259,11 @@ test "関数の呼び出しと省略した引数" {
 ///|
 test "読めない式を断る" {
   let cases = [
-    "1+", "(1", "SUM(1", "\"abc", "#FOO!", "A1 B1", "(A1,)", "(,A1)", "{1,A1}", "{1,2;3}",
-    "LAMBDA(x,[y])", "LAMBDA([y])", "SUM([y])", "[y]+1", "LAMBDA(x,[y]+1,1)", "LAMBDA(x,[],1)",
-    "LAMBDA(x,[y,1)", "SUM(_xlop.y)", "LAMBDA(x,_xlop.y)", "A1.:.OFFSET(A1,1,1)",
-    "A1:.INDEX(B:B,3)", "A1.:.", "A1:..B2", ".:A1", "", "=", "Sheet1!", "'Sheet1'A1",
-    "1..2", "A1:",
+    "1+", "(1", "SUM(1", "\"abc", "#FOO!", "A1 \"b\"", "A1 {1}", "\"b\" A1", "{1} A1",
+    "(A1,)", "(,A1)", "{1,A1}", "{1,2;3}", "LAMBDA(x,[y])", "LAMBDA([y])", "SUM([y])",
+    "[y]+1", "LAMBDA(x,[y]+1,1)", "LAMBDA(x,[],1)", "LAMBDA(x,[y,1)", "SUM(_xlop.y)",
+    "LAMBDA(x,_xlop.y)", "A1.:.OFFSET(A1,1,1)", "A1:.INDEX(B:B,3)", "A1.:.", "A1:..B2",
+    ".:A1", "", "=", "Sheet1!", "'Sheet1'A1", "1..2", "A1:",
     // 3D 参照の後に書けるのは A1 の形の参照だけ（[MS-XLSX] の sheet-range-reference）
      "Sheet1:Sheet3!#REF!", "Sheet1:Sheet3!A1#", "Sheet1:Sheet3!A1.:.B2", "'A:B:C'!A1",
     "':B'!A1",
@@ -271,7 +335,8 @@ test "括弧の無い和は parse_name だけが読み、parse は断る" {
     ("A1,", false, false),
     (",A1", false, false),
     ("A1,,B1", false, false),
-    ("A1 B1", false, false),
+    ("A1 B1", true, true),
+    ("A1 B1,C1", false, true),
   ]
   for c in cases {
     let p = try {

@@ -19,7 +19,8 @@ fn binary_prec(op : BinaryOp) -> Int32 {
     Add | Sub => 3
     Mul | Div => 4
     Pow => 5
-    Range => 8
+    Intersect => 8
+    Range => 9
   }
 }
 
@@ -27,6 +28,7 @@ fn binary_prec(op : BinaryOp) -> Int32 {
 fn binary_symbol(op : BinaryOp) -> String {
   match op {
     Range => ":"
+    Intersect => " "
     Pow => "^"
     Mul => "*"
     Div => "/"
@@ -48,7 +50,7 @@ fn expr_prec(e : Expr) -> Int32 {
     Binary(op, _, _) => binary_prec(op)
     Unary(_, _) => 6
     Percent(_) => 7
-    _ => 9
+    _ => 10
   }
 }
 

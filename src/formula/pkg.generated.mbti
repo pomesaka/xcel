@@ -70,6 +70,7 @@ pub(all) enum AreaRef {
 #derive(Eq, @debug.Debug)
 pub(all) enum BinaryOp {
   Range
+  Intersect
   Pow
   Mul
   Div

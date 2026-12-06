@@ -286,6 +286,9 @@ test "位置だけを使う引数で自分を指す式は循環にせず、値�
     // 範囲の和
     ("AREAS((A2,A3))", false, 2.0),
     ("SUM((A1,A2))", true, 0.0),
+    // 交差は重なりだけを読む。両側の範囲に自分があっても、重なりの外なら循環にしない
+    ("SUM(A1:B3 B:B)", false, 0.0),
+    ("SUM(A1:B3 A:A)", true, 0.0),
   ]
   for c in cases {
     let book = book_of([

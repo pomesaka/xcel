@@ -287,6 +287,7 @@ fn eval_node(e : Expr, ctx : Ctx) -> Val {
         (Scalar(Error(err)), _) | (_, Scalar(Error(err))) => Scalar(Error(err))
         _ => Scalar(Error(Value))
       }
+    Binary(Intersect, l, r) => intersect(eval(l, ctx), eval(r, ctx))
     Binary(op, l, r) =>
       lift2(eval(l, ctx), eval(r, ctx), ctx, fn(a, b) { binary(op, a, b, ctx) })
     ArrayConst(rows) => Arr(rows)
@@ -324,6 +325,49 @@ fn union(xs : Array[Expr], ctx : Ctx) -> Val {
     ranges.append(rs)
   }
   Refs(sheet.unwrap(), ranges)
+}
+
+///|
+/// 交差の演算子（`B2:D4 C3:E5`）の値。両側の範囲の重なりで、和（`(A1:B2,C3:D4)`）は範囲ごとの重なりを集める。
+/// 重なりが無ければ #NULL!。参照でない項は #VALUE!、エラー値はそのエラー（左を先に見る）。
+/// 重なりは両側の範囲の中にあるので、依存は両側の参照で足りる（評価で作った参照として知らせない）。
+/// 根拠: 演算子の文書の "Intersection operator, which produces a reference to cells common to the two references"
+/// （https://support.microsoft.com/en-us/office/calculation-operators-and-precedence-in-excel-48be406d-4975-4d31-b2b8-7af9e0e2878a）。
+/// FIXME: 重ならないときの #NULL! は #NULL! の文書で確かめていない（文書の URL を見つけられなかった）。
+/// シートの違う参照の交差を Excel が #VALUE! にするかも確かめていない
+fn intersect(left : Val, right : Val) -> Val {
+  let areas = (v : Val) => {
+    match v {
+      Ref(s, r) => Ok((s, [r]))
+      Refs(s, rs) => Ok((s, rs))
+      Scalar(Error(e)) => Err(e)
+      _ => Err(@core.ErrorValue::Value)
+    }
+  }
+  let (s1, a) = match areas(left) {
+    Ok(p) => p
+    Err(e) => return Scalar(Error(e))
+  }
+  let (s2, b) = match areas(right) {
+    Ok(p) => p
+    Err(e) => return Scalar(Error(e))
+  }
+  if s1.to_lower() != s2.to_lower() {
+    return Scalar(Error(Value))
+  }
+  let out = []
+  for x in a {
+    for y in b {
+      if overlap(x, y) is Some(o) {
+        out.push(o)
+      }
+    }
+  }
+  match out {
+    [] => Scalar(Error(Null))
+    [r] => Ref(s1, r)
+    rs => Refs(s1, rs)
+  }
 }
 
 ///|
@@ -616,7 +660,7 @@ fn binary(
       Le => Bool(compare(a, b) <= 0)
       Gt => Bool(compare(a, b) > 0)
       Ge => Bool(compare(a, b) >= 0)
-      Range => Error(Value)
+      Range | Intersect => Error(Value)
     }
   } catch {
     Fail(e) => Error(e)

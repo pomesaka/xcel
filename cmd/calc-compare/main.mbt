@@ -427,6 +427,7 @@ fn shape(x : @formula.Expr) -> String {
 fn op_text(op : @formula.BinaryOp) -> String {
   match op {
     Range => ":"
+    Intersect => " "
     Pow => "^"
     Mul => "*"
     Div => "/"
