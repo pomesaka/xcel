@@ -134,13 +134,15 @@ xcel table plan.xlsx --sheet WBS --header-rows 3 --range A3:F40 --as xwb \
 | `xcel unmerge <book> [--sheet S] <範囲>` | 範囲に掛かる結合を全部外す。下の「結合と解除」を見る |
 | `xcel row-height <book> [--sheet S] <行>[:<行>] <高さ\|default>` | 行の高さ（ポイント、0 より大きく 409 まで）を変える。`default` でシートの既定の高さに戻す。下の「行の高さと列の幅」を見る |
 | `xcel col-width <book> [--sheet S] <列>[:<列>] <幅\|default>` | 列の幅（文字の幅、0 より大きく 255 まで）を変える。`default` でシートの既定の幅に戻す。下の「行の高さと列の幅」を見る |
+| `xcel hide-rows <book> [--sheet S] <行>[:<行>]` と `show-rows` | 行を隠すか見せる。下の「行と列を隠す」を見る |
+| `xcel hide-cols <book> [--sheet S] <列>[:<列>]` と `show-cols` | 列を隠すか見せる。下の「行と列を隠す」を見る |
 | `xcel insert-rows <book> [--sheet S] <行> [<行の数>]` | `<行>`（1 から数える）の前に行を足す（行の数の既定は 1）。下の「行と列の挿入と削除」を見る |
 | `xcel delete-rows <book> [--sheet S] <行> [<行の数>]` | `<行>` から行を消す。下の「行と列の挿入と削除」を見る |
 | `xcel insert-cols <book> [--sheet S] <列> [<列の数>]` | `<列>`（`C` のような列の文字）の前に列を足す（列の数の既定は 1）。下の「行と列の挿入と削除」を見る |
 | `xcel delete-cols <book> [--sheet S] <列> [<列の数>]` | `<列>` から列を消す。下の「行と列の挿入と削除」を見る |
 | `xcel move <book> [--sheet S] [--to-sheet T] <範囲> <先の左上>` | 範囲を動かす（Excel の切り取りと貼り付け）。下の「範囲を動かす」を見る |
 | `xcel changes <book> [--clear]` | 人がブラウザで変えたセルの一覧。下の「人が画面で変えたこと」を見る |
-| `xcel save <book>` | サーバーの変更を、開いているファイルに上書きする。`{"saved": 絶対パス, "version", "full_calc_on_load": 真偽}` を返す。何度保存してもよく、版と人の変更の記録は変わらない。`--demo` のサーバーと、xcel で書けない変更（シートを隠す、列を隠すなど）があるブックは断る。行と列の挿入と削除は書ける |
+| `xcel save <book>` | サーバーの変更を、開いているファイルに上書きする。`{"saved": 絶対パス, "version", "full_calc_on_load": 真偽}` を返す。何度保存してもよく、版と人の変更の記録は変わらない。`--demo` のサーバーと、xcel で書けない変更（シートを隠す、列をグループにするなど）があるブックは断る。行と列の挿入と削除は書ける |
 
 入力の読み方（画面のセルと数式バーに打ったときと同じ）。上から順に当てる。
 
@@ -256,6 +258,18 @@ xcel table plan.xlsx --sheet WBS --header-rows 3 --range A3:F40 --as xwb \
 - 大きさの変更は`xcel changes`に入らない
 - 保存は、行の`ht`と`customHeight`、`<cols>`の`<col>`の範囲と`width`と`customWidth`だけを書き、ほかの属性は元のまま残す
 - HTTP は`POST /api/rows/height`（`{"sheet", "at", "count"?, "height": 数 | null, "base"?}`）と`POST /api/cols/width`（`"width"`）
+
+## 行と列を隠す
+
+`xcel hide-rows`、`show-rows`、`hide-cols`、`show-cols`は、範囲の行か列を隠すか見せる。高さ、幅、書式、グループは残す。
+
+- 行は`3`か`3:8`（1 から数える）、列は`C`か`C:F`で渡す。1 回に 65,536 本まで
+- 行を隠すか見せると、その行を読む`SUBTOTAL`と`AGGREGATE`（ほかのシートからの参照と、名前の中の式も）と、その下流を計算し直す。`SUBTOTAL`の 1〜11 は手で隠した行を数え、101〜111 は数えない。オートフィルターの範囲（見出しの行の次から）の中で隠れた行は、フィルターで隠れた行として、どの番号でも数えない
+- 列の隠れは式の値を変えない（`SUBTOTAL`と`AGGREGATE`は隠れた列を除かない）
+- 返事は `{"version", "sheet", "axis": "rows"|"cols", "at": 0 から数えた行か列, "count", "hidden", "before": [{"at", "count", "hidden"}], "changed": 値の変わったセルの数, "circular"}`。`before`は変える前の隠れを、同じ値が続く範囲にまとめたもの。何も変わらなければ版は上がらない
+- 隠す変更は`xcel changes`に入らない
+- 保存は、行の`<row>`の`hidden`と、`<cols>`の`<col>`の`hidden`を書く。隠れた列に幅が無ければ、`width`の無い`<col>`を書く
+- HTTP は`POST /api/rows/hidden`と`POST /api/cols/hidden`。本文は`{"sheet", "at", "count"?, "hidden": 真偽値, "base"?}`。返事は CLI と同じで、変わったときは同じ data を`event: hidden`で流す。値の変わったセルは流さないので、画面は見えている塊を取り直す。元に戻すは、返事の`before`を 1 つずつ送る
 
 ## 行と列の挿入と削除
 

@@ -53,6 +53,8 @@ priv struct FormulaCell {
   is_volatile : Bool
   /// 時計を読む関数（TODAY、NOW）を、式か使う名前の中に含むか。開いたときに計算し直す
   reads_clock : Bool
+  /// 行の見え方を読む関数（SUBTOTAL、AGGREGATE）を、式か使う名前の中に含むか。行を隠すか見せたときに計算し直す
+  reads_rows : Bool
   /// 値を読む範囲（定義された名前の中の参照も含む）。シート名はブックの綴りに直してある
   precedents : Array[(String, @core.Range)]
   /// precedents のうち値を読む範囲（@formula.Expr::value_references）。循環参照の判定だけに使う
@@ -359,9 +361,11 @@ fn Calc::register(self : Calc, key : CellKey, formula : @core.Formula) -> Unit {
   let mut is_volatile = expr.is_volatile()
   let mut reads_clock = expr.reads_clock()
   let mut has_dynamic = expr.has_dynamic_refs()
+  let mut reads_rows = expr.reads_row_visibility()
   self.collect_precedents(key.sheet, expr, precedents, [], e => {
     is_volatile = is_volatile || e.is_volatile()
     reads_clock = reads_clock || e.reads_clock()
+    reads_rows = reads_rows || e.reads_row_visibility()
     has_dynamic = has_dynamic || e.has_dynamic_refs()
   })
   let missing = self.missing_functions(key.sheet, expr, [])
@@ -397,6 +401,7 @@ fn Calc::register(self : Calc, key : CellKey, formula : @core.Formula) -> Unit {
     shape,
     is_volatile,
     reads_clock,
+    reads_rows,
     precedents,
     value_precedents,
     dynamic,
@@ -662,6 +667,67 @@ fn Calc::each_dependent(
     }
     None => self.dependents_of(key, f)
   }
+}
+
+///|
+/// 行か列 first から last（0 から数え、両端を含む）を隠すか見せる。行の隠れを変える唯一の入口
+/// （Sheet::set_row_hidden を直に呼ぶと、行の見え方を読む式が古い値のまま残る）。
+/// 行のときは、行の見え方を読む式（SUBTOTAL、AGGREGATE）のうち、変えた行を読む式とその下流を計算し直す。
+/// 列の隠れは式の値を変えない（SUBTOTAL と AGGREGATE は隠れた列を除かない）ので、計算しない。
+pub fn Calc::set_hidden(
+  self : Calc,
+  sheet : String,
+  axis : @core.Axis,
+  first : Int32,
+  last : Int32,
+  hidden : Bool,
+) -> Result[Report, CalcError] {
+  guard self.canonical(sheet) is Some(name) && self.sheets.get(name) is Some(s) else {
+    return Err(NoSheet(sheet))
+  }
+  let r = match axis {
+    Rows => s.set_row_hidden(first, last, hidden)
+    Cols => s.set_column_hidden(first, last, hidden)
+  }
+  if r is Err(e) {
+    return Err(Model(e))
+  }
+  let seeds = match axis {
+    Rows => self.row_readers(name, first, last)
+    Cols => []
+  }
+  Ok(self.recalc_from(seeds, [], with_volatile=false))
+}
+
+///|
+/// 行の見え方を読む式のうち、シート name の行 first から last を読むもの。評価で決まる参照をまだ覚えていない式も入れる。
+fn Calc::row_readers(
+  self : Calc,
+  name : String,
+  first : Int32,
+  last : Int32,
+) -> Array[CellKey] {
+  let rows : @core.Range = {
+    start: { row: first, col: 0, },
+    end: { row: last, col: @core.MAX_COLS - 1, },
+  }
+  let touches = (refs : Array[(String, @core.Range)]) => {
+    refs.iter().any(p => p.0 == name && p.1.overlaps(rows))
+  }
+  let out = []
+  for key, f in self.formulas {
+    guard f.reads_rows else { continue }
+    let reads = touches(f.precedents) ||
+      (match f.dynamic {
+        NoDynamic => false
+        Unevaluated => true
+        Evaluated(refs) => touches(refs)
+      })
+    if reads {
+      out.push(key)
+    }
+  }
+  out
 }
 
 ///|

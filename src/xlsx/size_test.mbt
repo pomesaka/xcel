@@ -100,15 +100,63 @@ test "行の高さを替えて保存すると、行の ht と customHeight だ�
 }
 
 ///|
-test "幅のほかの列の情報の変更は、保存で断る" {
-  let hidden = (min : Int32, max : Int32) => {
+test "列と行を隠して保存すると、<col> と <row> に hidden を書き、読み直すと今のモデルと同じ" {
+  // (名前, 替え方, S の部品に含む文字)
+  let cases : Array[(String, (@core.Sheet) -> Unit raise, String)] = [
+    (
+      "元の <col> を隠す。幅と書式は残す",
+      s => s.set_column_hidden(3, 4, true).unwrap(),
+      "<col min=\"4\" max=\"5\" width=\"9\" style=\"1\" hidden=\"1\"/>",
+    ),
+    (
+      "情報の無い列を隠すと、幅の無い <col> を足す",
+      s => s.set_column_hidden(9, 9, true).unwrap(),
+      "<col min=\"10\" max=\"10\" hidden=\"1\"/></cols>",
+    ),
+    (
+      "隠した列を見せると hidden を外す",
+      s => {
+        s.set_column_hidden(1, 1, true).unwrap()
+        s.set_column_hidden(1, 1, false).unwrap()
+      },
+      "<cols><col min=\"2\" max=\"2\" width=\"20\" customWidth=\"1\"/>",
+    ),
+    (
+      "元に無い行を隠すと、隠れた空の行を足す",
+      s => s.set_row_hidden(2, 2, true).unwrap(),
+      "<row r=\"3\" hidden=\"1\"/>",
+    ),
+    (
+      "元にある行を隠すと、<row> の開始タグに hidden を足す",
+      s => s.set_row_hidden(0, 0, true).unwrap(),
+      "<row r=\"1\" spans=\"1:6\" hidden=\"1\">",
+    ),
+  ]
+  for c in cases {
+    let mut want = []
+    let mut want_rows = []
+    let (xml, reopened) = sized(s => {
+      (c.1)(s)
+      want = s.columns()
+      want_rows = s.rows_with_info()
+    })
+    assert_true(xml.contains(c.2), msg=c.0 + ": " + xml)
+    let r = reopened.sheet("S").unwrap()
+    assert_eq(r.columns(), want, msg=c.0)
+    assert_eq(r.rows_with_info(), want_rows, msg=c.0)
+  }
+}
+
+///|
+test "幅と隠れのほかの列の情報の変更は、保存で断る" {
+  let outlined = (min : Int32, max : Int32) => {
     let c : @core.ColumnInfo = {
       min,
       max,
       width: None,
-      hidden: true,
+      hidden: false,
       style: None,
-      outline_level: 0,
+      outline_level: 1,
       collapsed: false,
     }
     c
@@ -116,17 +164,17 @@ test "幅のほかの列の情報の変更は、保存で断る" {
   // (名前, 替え方, 断りの文に含む語)
   let cases : Array[(String, (@core.Sheet) -> Unit raise, String)] = [
     (
-      "元の <col> を隠す",
+      "元の <col> をグループにする",
       s => {
         s.set_column_width(1, 1, None).unwrap()
-        s.add_columns(hidden(1, 1)) |> ignore
+        s.add_columns(outlined(1, 1)) |> ignore
       },
-      "only column widths can be changed",
+      "only column widths and hiding can be changed",
     ),
     (
-      "元に無い列を隠す",
-      s => s.add_columns(hidden(9, 9)) |> ignore,
-      "only column widths can be added",
+      "元に無い列をグループにする",
+      s => s.add_columns(outlined(9, 9)) |> ignore,
+      "only column widths and hiding can be added",
     ),
   ]
   for c in cases {
@@ -143,7 +191,7 @@ test "幅のほかの列の情報の変更は、保存で断る" {
 }
 
 ///|
-test "乱数の幅と高さと、行と列の編集を混ぜて保存して読み直すと、今のモデルと同じ" {
+test "乱数の幅と高さと隠れと、行と列の編集を混ぜて保存して読み直すと、今のモデルと同じ" {
   let rng = @random.Rand::chacha8(seed=b"xcel-xlsx-sizes-roundtrip-000032")
   for round in 0..<60 {
     let parts = if round % 2 == 0 { cols_parts() } else { rows_parts() }
@@ -158,9 +206,11 @@ test "乱数の幅と高さと、行と列の編集を混ぜて保存して読�
       } else {
         Some((1 + rng.int(limit=40)).to_double() / 2.0)
       }
-      match rng.int(limit=3) {
+      match rng.int(limit=5) {
         0 => s.set_column_width(a, b, size).unwrap()
         1 => s.set_row_height(a, b, size).unwrap()
+        2 => s.set_column_hidden(a, b, rng.boolean()).unwrap()
+        3 => s.set_row_hidden(a, b, rng.boolean()).unwrap()
         _ => {
           let axis : @core.Axis = if rng.boolean() { Rows } else { Cols }
           let edit : @core.LineEdit = if rng.boolean() {

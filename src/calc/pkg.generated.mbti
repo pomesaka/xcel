@@ -24,6 +24,7 @@ pub fn Calc::new(@core.Workbook, today~ : Int32, now? : Double) -> Self
 pub fn Calc::recalc_all(Self) -> Report
 pub fn Calc::recalc_missing(Self) -> Report
 pub fn Calc::set_cell(Self, String, @core.CellRef, @core.Cell) -> Result[Report, CalcError]
+pub fn Calc::set_hidden(Self, String, @core.Axis, Int32, Int32, Bool) -> Result[Report, CalcError]
 pub fn Calc::validation_evaluator(Self, String, input? : TypedInput) -> @core.ValidationEvaluator
 
 #derive(Eq, @debug.Debug)

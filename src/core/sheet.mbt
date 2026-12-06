@@ -592,21 +592,42 @@ pub fn Sheet::set_row_height(
   last : Int32,
   height : Double?,
 ) -> Result[Unit, ModelError] {
+  self.update_rows(first, last, i => { ..i, height, })
+}
+
+///|
+/// 行 first から last（0 から数え、両端を含む）を隠すか見せる。ほかの行の情報（高さ、書式、グループ）は残す。
+pub fn Sheet::set_row_hidden(
+  self : Sheet,
+  first : Int32,
+  last : Int32,
+  hidden : Bool,
+) -> Result[Unit, ModelError] {
+  self.update_rows(first, last, i => { ..i, hidden, })
+}
+
+///|
+/// 行が隠れているか。
+pub fn Sheet::row_hidden(self : Sheet, row : Int32) -> Bool {
+  self.row_info(row) is Some({ hidden: true, .. })
+}
+
+///|
+/// 行 first から last の情報を f で替える。情報の無い行は既定の情報に f を当て、既定だけになった行は情報を持たない。
+fn Sheet::update_rows(
+  self : Sheet,
+  first : Int32,
+  last : Int32,
+  f : (RowInfo) -> RowInfo,
+) -> Result[Unit, ModelError] {
   guard first >= 0 && first <= last && last < MAX_ROWS else {
     return Err(OutOfBounds("row=\{first}..\{last}"))
   }
   for row = first; row <= last; row = row + 1 {
-    let info = match self.row_info(row) {
-      Some(i) => { ..i, height, }
-      None if height is None => continue
-      None =>
-        {
-          height,
-          hidden: false,
-          style: None,
-          outline_level: 0,
-          collapsed: false,
-        }
+    let before = self.row_info(row)
+    let info = f(before.unwrap_or(plain_row_info))
+    if before is None && info.is_plain() {
+      continue
     }
     self.set_row_info(row, if info.is_plain() { None } else { Some(info) })
     |> ignore
@@ -615,14 +636,51 @@ pub fn Sheet::set_row_height(
 }
 
 ///|
+let plain_row_info : RowInfo = {
+  height: None,
+  hidden: false,
+  style: None,
+  outline_level: 0,
+  collapsed: false,
+}
+
+///|
 /// 列 min から max（0 から数え、両端を含む）の幅を width（文字の幅が単位。None はシートの既定の幅）にする。
-/// 範囲に掛かる列の情報は、範囲の内と外に分け、内の側の幅だけを替える（隠す、書式、グループは残す）。
-/// 列の情報の無い列には、幅だけの情報を足す。情報が既定だけになった範囲は持たない。
+/// ほかの列の情報（隠す、書式、グループ）は残す。
 pub fn Sheet::set_column_width(
   self : Sheet,
   min : Int32,
   max : Int32,
   width : Double?,
+) -> Result[Unit, ModelError] {
+  self.update_columns(min, max, c => { ..c, width, })
+}
+
+///|
+/// 列 min から max（0 から数え、両端を含む）を隠すか見せる。ほかの列の情報（幅、書式、グループ）は残す。
+pub fn Sheet::set_column_hidden(
+  self : Sheet,
+  min : Int32,
+  max : Int32,
+  hidden : Bool,
+) -> Result[Unit, ModelError] {
+  self.update_columns(min, max, c => { ..c, hidden, })
+}
+
+///|
+/// 列が隠れているか。
+pub fn Sheet::column_hidden(self : Sheet, col : Int32) -> Bool {
+  self.column_info(col) is Some({ hidden: true, .. })
+}
+
+///|
+/// 列 min から max の情報を f で替える。範囲に掛かる列の情報は、範囲の内と外に分け、内の側だけを替える。
+/// 列の情報の無い列には、既定の情報に f を当てたものを足す。情報が既定だけになった範囲は持たない。
+fn Sheet::update_columns(
+  self : Sheet,
+  min : Int32,
+  max : Int32,
+  f : (ColumnInfo) -> ColumnInfo,
 ) -> Result[Unit, ModelError] {
   guard min >= 0 && min <= max && max < MAX_COLS else {
     return Err(OutOfBounds("col=\{min}..\{max}"))
@@ -632,16 +690,18 @@ pub fn Sheet::set_column_width(
   // 範囲の中で、まだ情報の無い列の始まり
   let mut next = min
   let fill_gap = (upto : Int32) => {
-    if width is Some(_) && next <= upto {
-      out.push({
-        min: next,
-        max: upto,
-        width,
-        hidden: false,
-        style: None,
-        outline_level: 0,
-        collapsed: false,
-      })
+    if next <= upto {
+      keep(
+        f({
+          min: next,
+          max: upto,
+          width: None,
+          hidden: false,
+          style: None,
+          outline_level: 0,
+          collapsed: false,
+        }),
+      )
     }
   }
   for c in self.columns {
@@ -655,7 +715,7 @@ pub fn Sheet::set_column_width(
     let lo = @cmp.maximum(c.min, min)
     let hi = @cmp.minimum(c.max, max)
     fill_gap(lo - 1)
-    keep({ ..c, min: lo, max: hi, width, })
+    keep({ ..f(c), min: lo, max: hi, })
     next = hi + 1
     if c.max > max {
       out.push({ ..c, min: max + 1, })
