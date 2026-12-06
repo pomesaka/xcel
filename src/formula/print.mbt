@@ -177,6 +177,16 @@ fn write_expr(
       write_expr(buf, x, 0, scope)
       buf.write_char(')')
     }
+    Union(xs) => {
+      buf.write_char('(')
+      for i, x in xs {
+        if i > 0 {
+          buf.write_char(',')
+        }
+        write_expr(buf, x, 0, scope)
+      }
+      buf.write_char(')')
+    }
     Missing => ()
   }
   if wrap {
@@ -304,6 +314,7 @@ pub fn Expr::shift(self : Expr, drow : Int32, dcol : Int32) -> Expr {
     Apply(f, args) =>
       Apply(f.shift(drow, dcol), args.map(fn(a) { a.shift(drow, dcol) }))
     Paren(x) => Paren(x.shift(drow, dcol))
+    Union(xs) => Union(xs.map(x => x.shift(drow, dcol)))
     Number(_)
     | Text(_)
     | Bool(_)

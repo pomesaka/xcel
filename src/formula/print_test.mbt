@@ -36,6 +36,10 @@ test "読んだ式を元の綴りに戻す" {
     ("SUM(A1#)", "SUM(_xlfn.ANCHORARRAY(A1))"),
     ("'My Sheet'!$B$3#*2", "_xlfn.ANCHORARRAY('My Sheet'!$B$3)*2"),
     ("_xlfn.ANCHORARRAY(A1)", "_xlfn.ANCHORARRAY(A1)"),
+    // 範囲の和は括弧ごと戻る
+    ("areas((B2:D4, E5,F6:I9))", "AREAS((B2:D4,E5,F6:I9))"),
+    ("SUM(((A1,B1),Sheet2!C1:C2))", "SUM(((A1,B1),Sheet2!C1:C2))"),
+    ("SUM((A1),B1)", "SUM((A1),B1)"),
   ]
   for c in cases {
     let got = @formula.parse(c.0).to_formula()

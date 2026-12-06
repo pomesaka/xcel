@@ -122,6 +122,7 @@ pub(all) enum Expr {
   Apply(Expr, Array[Expr])
   ArrayConst(Array[Array[@core.Value]])
   Paren(Expr)
+  Union(Array[Expr])
   Missing
 }
 pub fn Expr::defined_names(Self) -> Array[String]
@@ -184,6 +185,7 @@ pub(all) enum UnaryOp {
 pub(all) enum Val {
   Scalar(@core.Value)
   Ref(String, @core.Range)
+  Refs(String, Array[@core.Range])
   Arr(Array[Array[@core.Value]])
   Lambda(Closure)
 }

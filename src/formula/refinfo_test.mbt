@@ -46,3 +46,49 @@ test "HYPERLINK、AREAS、TRIMRANGE、PERCENTOF、INFO" {
     ]),
   )
 }
+
+///|
+/// 範囲の和 `(A1:B2,C3)`。根拠は AREAS と INDEX の文書の例と、INDEX の文書「和の範囲はどれも 1 つのシートに」。
+test "範囲の和を AREAS、INDEX、集計の関数が受け、ほかの使い方は #VALUE!" {
+  check_table(
+    [
+      ("AREAS((B2:D4,E5,F6:I9))", n(3.0)),
+      ("AREAS(((B2,C2),D2))", n(3.0)),
+      ("AREAS((B2,Sheet2!C2))", err(Value)),
+      ("AREAS((B2,1))", err(Value)),
+      ("AREAS((B2,1/0))", err(Div0)),
+      ("ISREF((B2,C2))", b(true)),
+      // 文書の例 =INDEX((A1:C6, A8:C11), 2, 2, 2) は B9
+      ("INDEX((A1:C6, A8:C11), 2, 2, 2)", n(9.0)),
+      ("INDEX((A1:C6, A8:C11), 2, 2)", n(2.0)),
+      ("INDEX((A1:C6, A8:C11), 2, 2, 3)", err(Ref)),
+      ("INDEX((A1:C6, A8:C11), 2, 2, 0)", err(Ref)),
+      ("INDEX(A1:C6, 2, 2, 1)", n(2.0)),
+      ("INDEX(A1:C6, 2, 2, 2)", err(Ref)),
+      ("ROWS(INDEX((A1:C6, A8:C11), 0, 1, 2))", n(4.0)),
+      ("SUM((B2,B9),B2)", n(13.0)),
+      ("COUNT((A1:C6,A8:C11))", n(2.0)),
+      ("MAX((B2,B9))", n(9.0)),
+      ("SUBTOTAL(9,(B2,B9))", n(11.0)),
+      ("(B2,B9)", err(Value)),
+      ("(B2,B9)+1", err(Value)),
+      ("ROWS((B2,B9))", err(Value)),
+      ("SUM((B2,Sheet2!B9))", err(Value)),
+      ("INDEX((B2,Sheet2!B9),1,1,1)", err(Value)),
+      ("SUM((B2,1))", err(Value)),
+      ("AREAS((B2,#REF!))", err(Ref)),
+      // 重なりは除かない
+      ("AREAS((B2,B2))", n(2.0)),
+      ("SUM((B2,B2))", n(4.0)),
+      ("SUM((Sheet1!B2,B9))", n(11.0)),
+      ("COUNT((B2:B3,B9))", n(2.0)),
+      // 評価して参照になる要素と、範囲を指す名前
+      ("AREAS((B2,OFFSET(B2,1,0)))", n(2.0)),
+      ("AREAS((Rng,B2))", n(2.0)),
+      ("SUM((Rng,B2))", n(11.0)),
+    ],
+    env_of([("B2", n(2.0)), ("B3", t("x")), ("B9", n(9.0))], at="C2", names=[
+      ("Rng", "B9:B10"),
+    ]),
+  )
+}

@@ -135,6 +135,11 @@ test "value_references は、位置だけを使う引数に直に書かれた参
     ("SUM(OFFSET(A1:A3,1,0))", []),
     ("OFFSET((A1),D1,0)", ["D1"]),
     ("A1:A3", ["A1:A3"]),
+    // 範囲の和も、位置だけを使う引数に書けば読まない。集計の関数に渡せば全部を読む
+    ("AREAS((A1,B1:B2))+INDEX((A1,C1),1,1,2)", []),
+    ("SUM((A1,B1:B2))", ["A1", "B1:B2"]),
+    ("AREAS((A1,OFFSET(A1,1,0)))", ["A1"]),
+    ("AREAS(((A1,B1),C1))+ISREF((A1,B1))", []),
   ]
   for c in cases {
     let got = @formula.parse(c.0).value_references().map(u => u.range.to_a1())

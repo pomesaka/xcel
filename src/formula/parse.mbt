@@ -71,7 +71,8 @@ priv struct Parser {
 
 ///|
 /// 数式を読む。先頭の `=` はあってもなくてもよい（xlsx の `<f>` には `=` が無い）。
-/// 空白の交差の演算子と、`,` の合併の演算子（括弧の中の `(A1,B1)`）は読まない。
+/// 空白の交差の演算子は読まない。`,` の和の演算子は、括弧の中（`(A1,B1)`）だけで読む。
+/// FIXME: 定義された名前の式は、括弧の無い和（印刷範囲の `Sheet1!$A$1:$B$2,Sheet1!$D$1`）を書くが、読めない。
 /// 式の限り（limits.mbt）を超える式も断る。
 pub fn parse(formula : String) -> Expr raise ParseError {
   let p = Parser::{ src: formula.to_array(), pos: 0, nesting: 0, functions: 0, }
@@ -312,8 +313,17 @@ fn Parser::primary(self : Parser) -> Expr raise ParseError {
     Some('(') => {
       self.pos += 1
       let e = self.expr()
+      if !self.eat(",") {
+        self.expect(")")
+        return Paren(e)
+      }
+      // 括弧の中の `,` は範囲の和。関数の引数の並びは call_args が読み、ここへは来ない
+      let items = [e, self.expr()]
+      while self.eat(",") {
+        items.push(self.expr())
+      }
       self.expect(")")
-      Paren(e)
+      Union(items)
     }
     Some('"') => Text(self.string_lit())
     Some('#') => Error(self.error_lit())

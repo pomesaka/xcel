@@ -1638,6 +1638,8 @@ fn spill_rows(
   match v {
     Arr(rows) if rows.length() > 0 && rows[0].length() > 0 => rows
     Arr(_) => [[Error(Calc)]]
+    // 範囲の和はセルの値にならない（eval_value と同じ #VALUE!）
+    Refs(_, _) => [[Error(Value)]]
     Scalar(x) => [[x]]
     // 関数の値（呼ばない LAMBDA）はセルの値にならない
     Lambda(_) => [[Error(Calc)]]
@@ -1714,6 +1716,7 @@ fn spread(
   let rows : Array[Array[@core.Value]] = match v {
     Arr(rows) => rows
     Scalar(x) => [[x]]
+    Refs(_, _) => [[Error(Value)]]
     Lambda(_) => [[Error(Calc)]]
     Ref(s, rr) => {
       // 配る先の大きさの分だけ読む（`{=A:A}` で 1,048,576 行を読まない）

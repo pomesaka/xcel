@@ -17,12 +17,17 @@ fn dispatch_refinfo(
       let link = value_arg(args, 0, ctx)
       Scalar(if absent(args, 1) { link } else { value_arg(args, 1, ctx) })
     }
-    // 根拠: AREAS の文書「参照の中の範囲の数」（https://support.microsoft.com/en-us/office/areas-function-8392ba32-7a41-43b3-96b0-3695d2ec6152）。
-    // FIXME: 範囲の和 (A1:B2,C3) を式の構文がまだ持たないので、参照は 1 つの範囲だけ。参照でない値は #VALUE! にした（文書に無い）
+    // 根拠: AREAS の文書「参照の中の範囲の数」と例「=AREAS((B2:D4,E5,F6:I9)) は 3」
+    // （https://support.microsoft.com/en-us/office/areas-function-8392ba32-7a41-43b3-96b0-3695d2ec6152）。
+    // FIXME: 参照でない値は #VALUE! にした（文書に無い）
     "AREAS" => {
       check_argc(args, 1, 1)
-      let _ = ref_arg(args, 0, ctx)
-      num(1.0)
+      match eval(args[0], ctx) {
+        Ref(_, _) => num(1.0)
+        Refs(_, rs) => num(rs.length().to_double())
+        Scalar(Error(e)) => raise Fail(e)
+        _ => raise Fail(Value)
+      }
     }
     // 根拠: TRIMRANGE の文書「範囲か配列の外側の空の行と列を除く。trim_rows と trim_cols は 0 が除かない、1 が先頭、
     // 2 が末尾、3（省略）が両方」（https://support.microsoft.com/en-us/office/trimrange-function-d7812248-3bc5-4c6b-901c-1afa9564f999）。
