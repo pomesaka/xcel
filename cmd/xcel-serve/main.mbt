@@ -2,7 +2,7 @@
 /// 画面のサーバー。`xcel-serve <book.xlsx>` でブックを開き、ブラウザに見せる。
 /// `xcel-serve --demo` は手で組み立てた試作のブック（XCEL_DEMO_ROWS、XCEL_DEMO_COLS、XCEL_DEMO_DENSE）。
 /// - GET /            画面の HTML（秘密が無いのでトークン無し）
-/// - GET /app.js      画面のスクリプト（web/ を js でビルドしたもの）
+/// - GET /app.js      画面のスクリプト（web/ を js でビルドしたもの。ETag が合えば 304。app_js.mbt）
 /// - GET /api/book    ファイル名、絶対パス、版、シートの一覧、ブックの循環参照（State::circular_json）
 /// - GET /api/sheet?name=S        シートの形（@view.sheet_layout）
 /// - GET /api/cells?name=S&r=R&c=C  塊 (R, C) のセル（@view.grid_chunk）
@@ -126,18 +126,7 @@ async fn main {
     match (req.meth, path) {
       (Get, "/") => send_text(conn, 200, "text/html; charset=utf-8", index_html)
       (Get, "/app.js") =>
-        if @fs.exists(js_path) {
-          send_text(
-            conn,
-            200,
-            "text/javascript; charset=utf-8",
-            @fs.read_text(js_path),
-          )
-        } else {
-          send_json(
-            conn, 404, "{\"error\": \"画面のスクリプトが無い。moon build --target js --release で作る\"}",
-          )
-        }
+        send_app_js(conn, js_path, req.headers.get("if-none-match"))
       (Get, "/api/book") =>
         send_json(conn, 200, book_reply(state, edits).stringify())
       (Get, "/api/cell") =>
