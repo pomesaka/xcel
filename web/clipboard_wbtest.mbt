@@ -37,11 +37,15 @@ test "html_of: data-xcel に元の場所を入れ、clip_of_json で読み戻せ
     cut: true,
     id: 3,
     client: "",
+    version: Some(7),
   }
   let html = html_of([["<a>", "&"]], Some(clip))
   assert_true(html.contains("<td>&lt;a&gt;</td><td>&amp;</td>"))
   assert_true(!html.contains("\"S \"1\"\""))
   assert_eq(clip_of_json(clip.to_json()), Some(clip))
+  // 版の無い古い data-xcel は、版を確かめずに読む
+  let old = { ..clip, version: None, }
+  assert_eq(clip_of_json(old.to_json()), Some(old))
   assert_eq(clip_of_json(@json.parse("{\"xcel\":2}")), None)
   assert_true(!html_of([["a"]], None).contains("data-xcel"))
 }
@@ -145,6 +149,7 @@ test "paste_kind: 同じブックは読み直して写し、切り取りはこ�
       cut,
       id,
       client,
+      version: None,
     }
     c
   }
@@ -297,6 +302,7 @@ test "move_of_cut: 選んだ範囲の左上へ、元の大きさで動かす本�
     cut: true,
     id: 1,
     client: "",
+    version: None,
   }
   // (名前, 貼るシート, 選んだ範囲, 先の範囲の期待)
   let cases : Array[(String, String, Merge, Merge)] = [
@@ -334,6 +340,7 @@ test "clip_after_event: 番地のずれる編集で範囲を捨て、ほかの e
     cut: true,
     id: 1,
     client: "",
+    version: None,
   }
   // (event, 残るか)
   let cases : Array[(String, Bool)] = [

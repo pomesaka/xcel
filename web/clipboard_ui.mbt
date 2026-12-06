@@ -20,6 +20,7 @@ fn copy_selection(app : App, cut : Bool) -> Bool {
     cut,
     id: app.clip_seq,
     client: app.client,
+    version: Some(app.version),
   }
   app.clip = Some(clip)
   schedule(app)
@@ -67,25 +68,31 @@ fn paste_clipboard(app : App, html : String, text : String) -> Bool {
       app.edit_error = why
       show_errors(app)
     }
-    FromBook(c) => paste_from_book(app, sv, c)
-    FromText => {
-      let rows = parse_tsv(text)
-      if !rows.is_empty() {
-        paste_source(app, sv, {
-          origin: (0, 0),
-          rows: rows.map(r => r.map(t => Typed(t))),
-          styles: false,
-          shift: false,
-        })
-      }
-    }
+    FromBook(c) => paste_from_book(app, sv, c, text)
+    FromText => paste_text(app, sv, text)
   }
   true
 }
 
 ///|
+/// タブ区切りの文字を、打ったのと同じに貼る。
+fn paste_text(app : App, sv : SheetView, text : String) -> Unit {
+  let rows = parse_tsv(text)
+  if !rows.is_empty() {
+    paste_source(app, sv, {
+      origin: (0, 0),
+      rows: rows.map(r => r.map(t => Typed(t))),
+      styles: false,
+      shift: false,
+    })
+  }
+}
+
+///|
 /// 同じブックの範囲 c を読み直して貼る。切り取りは、読み直さずにサーバーで動かす（move_cut）。
-fn paste_from_book(app : App, sv : SheetView, c : Clip) -> Unit {
+/// コピーした後に番地のずれる編集があった（別の画面か読み込み直す前のコピー）とサーバーが断れば、text（コピーしたときの
+/// 文字）で貼る。ずれた後の範囲を読むと、別のセルを写すため。
+fn paste_from_book(app : App, sv : SheetView, c : Clip, text : String) -> Unit {
   if c.cut {
     move_cut(app, sv, c)
     return
@@ -93,9 +100,20 @@ fn paste_from_book(app : App, sv : SheetView, c : Clip) -> Unit {
   let url = "/api/range?name=" +
     encode_component(c.sheet) +
     "&range=" +
-    merge_a1(c.range)
+    merge_a1(c.range) +
+    (match c.version {
+      Some(v) => "&base=" + v.to_string()
+      None => ""
+    })
   fetch_text(url, app.token, fn(status, body) {
     let j = @json.parse(body) catch { _ => Json::null() }
+    if c.version is Some(_) && (status == 409 || status == 400) {
+      guard app.sheet is Some(now) && now.name == sv.name else { return }
+      paste_text(app, now, text)
+      app.edit_error = "コピーした後に行か列がずれたので、コピーしたときの文字で貼った（式と書式は写さない）"
+      show_errors(app)
+      return
+    }
     guard status == 200 && range_rows(j) is Some((cells, _)) else {
       app.edit_error = "貼れない。コピーした範囲を読めなかった（\{status}）: " +
         str(field(j, "error")).unwrap_or(body)
