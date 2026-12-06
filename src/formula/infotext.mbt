@@ -369,15 +369,21 @@ fn fn_yearfrac(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
   let a = date_serial_arg(args, 0, ctx)
   let b = date_serial_arg(args, 1, ctx)
   let basis = if absent(args, 2) { 0 } else { int_trunc(num_arg(args, 2, ctx)) }
+  num(year_frac(a, b, basis))
+}
+
+///|
+/// a から b までを、basis の数え方で年の割合にする（YEARFRAC）。順は問わない。basis が 0 から 4 の外なら #NUM!。
+fn year_frac(a : Int32, b : Int32, basis : Int32) -> Double raise Fail {
   let (s, e) = if a <= b { (a, b) } else { (b, a) }
   let ds = date_of(s)
   let de = date_of(e)
   let days = (e - s).to_double()
   match basis {
-    0 => num(days360(ds, de, false).to_double() / 360.0)
-    4 => num(days360(ds, de, true).to_double() / 360.0)
-    2 => num(days / 360.0)
-    3 => num(days / 365.0)
+    0 => days360(ds, de, false).to_double() / 360.0
+    4 => days360(ds, de, true).to_double() / 360.0
+    2 => days / 360.0
+    3 => days / 365.0
     1 => {
       let one_year_later = date_serial({
         year: ds.year + 1,
@@ -402,7 +408,7 @@ fn fn_yearfrac(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
         let last = date_serial({ year: de.year + 1, month: 1, day: 1, })
         (last - first).to_double() / (de.year - ds.year + 1).to_double()
       }
-      num(days / len)
+      days / len
     }
     _ => raise Fail(Num)
   }
