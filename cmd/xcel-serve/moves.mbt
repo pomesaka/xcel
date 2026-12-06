@@ -184,57 +184,7 @@ fn apply_move(
   let undo = move_undo(mv, overwritten, after)
   let version = edits.version + 1
   // 元に戻すときの restore は、移動と同じ版で書く（apply_set が上げた版は下で戻す）
-  let written : Array[Json] = []
-  let skipped : Array[Json] = []
-  let sheets : Array[String] = []
-  for p in req.restore {
-    if !sheets.contains(p.0) {
-      sheets.push(p.0)
-    }
-  }
-  for name in sheets {
-    let cells = req.restore.filter(p => p.0 == name).map(p => p.1)
-    let set_req = match
-      parse_set_request(
-        @view.SetBody::{ sheet: name, cells, client: req.client, base: None, }.to_json(),
-      ) {
-      Ok(r) => r
-      Err(m) => {
-        skipped.push({
-          "sheet": Json::string(name),
-          "why": "invalid",
-          "message": Json::string(m),
-        })
-        continue
-      }
-    }
-    match apply_set(state, edits, set_req) {
-      Ok((data, _)) => {
-        let pick = (key : String, out : Array[Json]) => {
-          if data is Object(o) && o.get(key) is Some(Array(list)) {
-            for w in list {
-              match w {
-                Object(wo) => {
-                  let x = wo.copy()
-                  x["sheet"] = Json::string(name)
-                  out.push(Json::object(x))
-                }
-                _ => ()
-              }
-            }
-          }
-        }
-        pick("written", written)
-        pick("skipped", skipped)
-      }
-      Err(r) =>
-        skipped.push({
-          "sheet": Json::string(name),
-          "why": "invalid",
-          "message": Json::string(r.message),
-        })
-    }
-  }
+  let (written, skipped) = apply_restore(state, edits, req.restore, req.client)
   // 元に戻す移動が上書きするセルの、この本文を当て終えた後の中身。元に戻すときの期待にする
   let expect = []
   for p in src.cells() {
@@ -347,4 +297,68 @@ fn move_undo(
     )
   }
   { mv: back, restore, expect: None, client: "", base: None, }
+}
+
+///|
+/// 本文の restore（POST /api/set の cells の形にシートを足したもの）を、シートごとに apply_set で書く。
+/// 返すのは（書いたセル, 書かなかったセル）で、どちらも項目に sheet を足す。範囲の移動と並べ替えの元に戻すが使う。
+/// apply_set は版を上げるので、呼ぶ側が後で 1 つの版に戻す。
+fn apply_restore(
+  state : State,
+  edits : Edits,
+  restore : Array[(String, @view.CellWrite)],
+  client : String,
+) -> (Array[Json], Array[Json]) {
+  let written : Array[Json] = []
+  let skipped : Array[Json] = []
+  let sheets : Array[String] = []
+  for p in restore {
+    if !sheets.contains(p.0) {
+      sheets.push(p.0)
+    }
+  }
+  for name in sheets {
+    let cells = restore.filter(p => p.0 == name).map(p => p.1)
+    let set_req = match
+      parse_set_request(
+        @view.SetBody::{ sheet: name, cells, client, base: None, }.to_json(),
+      ) {
+      Ok(r) => r
+      Err(m) => {
+        skipped.push({
+          "sheet": Json::string(name),
+          "why": "invalid",
+          "message": Json::string(m),
+        })
+        continue
+      }
+    }
+    match apply_set(state, edits, set_req) {
+      Ok((data, _)) => {
+        let pick = (key : String, out : Array[Json]) => {
+          if data is Object(o) && o.get(key) is Some(Array(list)) {
+            for w in list {
+              match w {
+                Object(wo) => {
+                  let x = wo.copy()
+                  x["sheet"] = Json::string(name)
+                  out.push(Json::object(x))
+                }
+                _ => ()
+              }
+            }
+          }
+        }
+        pick("written", written)
+        pick("skipped", skipped)
+      }
+      Err(r) =>
+        skipped.push({
+          "sheet": Json::string(name),
+          "why": "invalid",
+          "message": Json::string(r.message),
+        })
+    }
+  }
+  (written, skipped)
 }

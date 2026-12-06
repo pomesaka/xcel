@@ -224,6 +224,10 @@ let commands : Array[(String, String, String)] = [
     "動いている xcel-serve を通して、範囲を動かす（Excel の切り取りと貼り付け）。動いたセルを指す式は動いた先を指し、上書きしたセルを指す参照は #REF! になる",
   ),
   (
+    "sort", "xcel sort <book> [--sheet S] <範囲> --key <列>[:desc][,<列>[:desc]...] [--header] [--case-sensitive]",
+    "動いている xcel-serve を通して、範囲の行を列の鍵で並べ替える（Excel のデータの並べ替え）。--header で 1 行目を並べない。隠れた行は動かさない。動いた式の相対の参照は行と一緒にずれ、範囲の外の式は変えない",
+  ),
+  (
     "changes", "xcel changes <book> [--clear]", "人が画面で変えたセルの一覧。--clear で返してから記録を消す",
   ),
   (
