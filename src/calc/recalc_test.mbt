@@ -103,6 +103,29 @@ test "長い鎖も計算できる" {
 }
 
 ///|
+test "長い鎖を範囲で読む式があっても、読む先から計算する" {
+  // B の上向きの鎖の頭（B20000）を、rank が先の A1 が書いたセルから読む。C1 は鎖の全部を範囲で読む。
+  // C1 を鎖より先に計算すると、B1 から再帰で鎖をたどり、js のスタックが溢れる
+  let depth = 20000
+  let cells = [
+    ("D1", V(n(1.0))),
+    ("A1", F("D1", Empty)),
+    ("B\{depth}", F("A1+1", Empty)),
+    ("C1", F("SUM(B1:B\{depth})", Empty)),
+  ]
+  for i = depth - 1; i >= 1; i = i - 1 {
+    cells.push(("B\{i}", F("B\{i + 1}+1", Empty)))
+  }
+  let book = book_of(cells)
+  let calc = @calc.Calc::new(book, today=0)
+  calc.recalc_all() |> ignore
+  set_value(calc, "D1", n(2.0)) |> ignore
+  assert_eq(value(book, "B1"), n((depth + 2).to_double()))
+  let sum = (depth * (depth + 1) / 2 + 2 * depth).to_double()
+  assert_eq(value(book, "C1"), n(sum))
+}
+
+///|
 test "recalc_missing の stale は、計算できない式のうち保存された値の無いもの" {
   let book = book_of([
     ("A1", F("WEBSERVICE(1,B1,B1)", Empty)),
