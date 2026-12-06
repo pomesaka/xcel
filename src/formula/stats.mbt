@@ -402,7 +402,7 @@ fn fn_percentrank(
   }
   let scale = @math.pow(10.0, digits.to_double())
   // 2 進の誤差で 0.4 が 0.39999… になって切り下がらないよう、15 桁に丸めてから切り捨てる
-  num(round15(r * scale).floor() / scale)
+  num(@core.round15(r * scale).floor() / scale)
 }
 
 ///|

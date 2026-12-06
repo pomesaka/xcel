@@ -128,7 +128,7 @@ fn dispatch_math(
     "EVEN" | "ODD" => {
       check_argc(args, 1, 1)
       let x = num_arg(args, 0, ctx)
-      let a = round15(x.abs()).ceil()
+      let a = @core.round15(x.abs()).ceil()
       let r = if name == "EVEN" {
         if a % 2.0 == 0.0 {
           a
@@ -221,7 +221,7 @@ fn dispatch_math(
       if d == 0.0 {
         raise Fail(Div0)
       }
-      let q = round15(n / d)
+      let q = @core.round15(n / d)
       num(if q < 0.0 { q.ceil() } else { q.floor() })
     }
     "SUMSQ" => {
@@ -259,8 +259,12 @@ fn dispatch_math(
         }
         return Some(num(0.0))
       }
-      let q = round15(x / sig)
-      num(round15((if name == "CEILING" { q.ceil() } else { q.floor() }) * sig))
+      let q = @core.round15(x / sig)
+      num(
+        @core.round15(
+          (if name == "CEILING" { q.ceil() } else { q.floor() }) * sig,
+        ),
+      )
     }
     // 根拠: CEILING.PRECISE の文書「significance の符号に関わらず大きい方へ丸める。0 なら 0」
     // （https://support.microsoft.com/en-us/office/ceiling-precise-function-f366a774-527a-4c92-ba49-af0a196e66cb）
@@ -271,9 +275,9 @@ fn dispatch_math(
       if sig == 0.0 {
         return Some(num(0.0))
       }
-      let q = round15(x / sig)
+      let q = @core.round15(x / sig)
       num(
-        round15(
+        @core.round15(
           (if name == "FLOOR.PRECISE" { q.floor() } else { q.ceil() }) * sig,
         ),
       )

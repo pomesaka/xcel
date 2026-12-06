@@ -71,6 +71,8 @@ pub fn rewrite_defined_names(Array[DefinedName], Array[String], (String, String,
 
 pub fn rgb_hex(UInt32) -> String
 
+pub fn round15(Double) -> Double
+
 pub fn serial_to_date(Int32) -> Date?
 
 pub fn serial_to_datetime(Double, subsecond_digits? : Int32) -> DateTime?
