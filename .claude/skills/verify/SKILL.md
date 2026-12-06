@@ -21,7 +21,7 @@ echo $!                                 # 止めるときはこの PID だけを
 - `XCEL_TODAY=yyyy-mm-dd` で TODAY() の日を決める。無ければ手元の日付
 - `--demo` の大きさは `XCEL_DEMO_ROWS`、`XCEL_DEMO_COLS`。`XCEL_DEMO_DENSE=1` で全部のセルに文字を入れる（いちばん重い場合。このときガントの塗りは条件付き書式でなくセルの書式）
 - 能力の確かめのブックは `XCEL_CAPABILITY_XLSX` のパスで開く。取引先の資料なので、スクリーンショットはスクラッチの場所に置き、見た後に消す。値、シート名、人の名前を報告やコミットに写さない
-- サーバーは `GET /app.js` のたびに、起動したフォルダからの相対パス `_build/js/release/build/web/web.js`（`XCEL_WEB_JS` で変えられる）を読み直す。リポジトリの直下で起動する
+- サーバーは `GET /app.js` のたびに、起動したフォルダからの相対パス `_build/js/release/build/web/web.js`（`XCEL_WEB_JS` で変えられる）を読み直す。リポジトリの直下で起動する。ブックのフォルダ（スクラッチの work など）で起動するときは、`XCEL_WEB_JS=<写した先>/_build/js/release/build/web/web.js` を付ける
 - 同じ作業コピーで別のセッションが `moon build` すると、動いているサーバーが返す `app.js` と、次に起動するバイナリが入れ替わる。版を止めて確かめるときは、作業コピーをスクラッチへ写してそこでビルドし、そのフォルダで起動する
 
 ```sh
@@ -148,6 +148,8 @@ curl -s -o /dev/null -w '%{http_code}\n' -H "x-xcel-token: $(cat ~/.cache/xcel/t
   - 送った POST は `run-code` の中で `page.on("request", …)` で数え、終わったら `page.off`。`run-code` の中では `URL` が定義されておらず、`page.on` の受け手で例外が出ると playwright-cli のセッションごと閉じる。パスは `r.url().replace(/^https?:\/\/[^/]+/, "")`、`page.request.get` には `page.url().split("#")[0]` から作った絶対の URL を渡す
   - 点線（コピーと切り取り）: D8 を ⌘C の後に F12 を押し、`#grid` の `getImageData` で D8 の上の辺の色の付いた画素を数える（点線があれば 70 ほど、無ければ 0）。`xcel format <ブック> --sheet S H20 --bold` と `xcel set` では残り、`xcel insert-rows`、`xcel move`、`xcel add-sheet` で 0 になる
   - 点線を捨てた後の ⌘V: B3（`=B2*2`）を ⌘C し、`xcel insert-rows <ブック> --sheet S 1` の後に D2 へ ⌘V すると、コピーしたときの文字 `10` が入り、`performance.getEntriesByType("resource")` の `/api/range?` は増えない。⌘C の後に Esc で点線を消してから貼っても同じ。行の編集が無ければ `=D1*2` が入り、`/api/range?` が 1 増える。⌘X の後に行を足して貼ると `#status` に「切り取った範囲は 1 回だけ…」
+  - 別の画面のコピーと版: `--demo`（`GET /api/book` の `path` が null）では、別の画面のコピーも同じ画面のコピーも、必ずタブ区切りで貼り、`/api/range?…&base=` を送らない。式と書式の写しと版の確かめは、`styled.xlsx` のようにファイルから開いたブックで見る。F2:G3（G に式）を ⌘C し、ページを読み込み直してから `POST /api/rows/insert {"sheet":"S","at":0,"count":1}` を送って J5 へ ⌘V すると、`/api/range?…&base=<コピーしたときの版>` が 409 になり、J5:K6 に文字（式でない値）が入る。`#status` には「コピーした後に行か列がずれたので、コピーしたときの文字で貼った（式と書式は写さない）」が残る。⌘C の後にサーバーを起動し直すと 400 になり、「コピーした後にブックを開き直したので、…」が残る。行の編集が無ければ 200 で、式と太字が写る
+  - 出てすぐ消える文言は、`context.addInitScript` で `#status` に MutationObserver を付け、移り変わりを `window.__st` に残して読む。貼った後の `textContent` だけを見ると、書き込みの返事で消えた文言を取りこぼす
 - 隠れた行と列、オートフィルター（画面）: `python3 -I .claude/skills/verify/make_hidden_book.py <スクラッチ>/work` で `hidden.xlsx` と `hidden.orig.xlsx` を作る（S の A1:F10 に値、B 列は 東 と 西 が交互、H1 に `=SUBTOTAL(103,A1:A10)`、T の A5 に `=SUBTOTAL(103,S!A1:A10)`。どちらも 10）。開いて `resize 1280 800`
   - 画面を開いたまま `XCEL_PORT=<port> xcel hide-rows hidden.xlsx --sheet S 3:5` と `hide-cols hidden.xlsx --sheet S C:D` を打つ。格子の 3 つ目に見える行（top + 22 + 50）を押すと `#addr` が A6、3 つ目に見える列（left + 46 + 160）を押すと E1、`#spacer` の高さが 60、幅が 128 減る。見出しの境の印は `#grid` の `getImageData` で `#8a8a8a`（138）の画素を数える（B|E の境は x 46 + 128 の ±3、2|6 の境は y 22 + 40 の ±3）。`show-rows`、`show-cols` で元の大きさに戻り、印は 0
   - SUBTOTAL: 隠した後の H1 の表示は `GET /api/range?name=S&range=H1` の `rows[0][0].text`（`/api/cell` は値を返さない）と screenshot で見る。T を開いたまま S の行を隠すか見せると、T の A5 の表示が変わり、`/api/cells?` が増えて `/api/sheet?` は増えない
