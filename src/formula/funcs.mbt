@@ -1372,7 +1372,9 @@ fn fn_anchorarray(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
 /// FIXME: 範囲の和でない参照と配列で area_num が 1 のほかなら #REF! にした（文書に無い）
 fn fn_index(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
   check_argc(args, 2, 4)
-  let first = eval(args[0], ctx)
+  // array は配列として評価する（`INDEX(ROW(A1:A3),2)` は 2）。根拠: 文書の構文「array: A range of cells or an array
+  // constant」と、Excel が保存した値（pycel の tests/fixtures の ArrayForm のシート、2026-12-06 に確かめた）
+  let first = eval(args[0], array_ctx(ctx))
   if first is Scalar(Error(e)) {
     raise Fail(e)
   }
