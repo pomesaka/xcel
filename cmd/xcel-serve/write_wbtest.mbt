@@ -832,16 +832,16 @@ test "GET /api/cells: 条件付き書式は、書き込みの後の塊を新し�
   let (s, e) = bold_rule_state()
   let z = s.book.sheet("Zeta").unwrap()
   let bold_a2 = () => {
-    guard s.chunk_json(z, 0, 0, e.version) is Some(Object(o)) &&
-      o.get("cells") is Some(Array(cells)) else {
+    guard s.chunk_json(z, 0, 0, e.version) is Some(j) else {
       fail("塊が無い")
     }
-    cells
-    .iter()
-    .any(c => {
-      c is Array([Number(1.0, ..), Number(0.0, ..), .., Number(flags, ..)]) &&
-      (flags.to_int() & @view.FLAG_BOLD) != 0
+    let mut bold = false
+    @view.each_chunk_cell(j, d => {
+      if d.row == 1 && d.col == 0 && (d.flags & @view.FLAG_BOLD) != 0 {
+        bold = true
+      }
     })
+    bold
   }
   assert_false(bold_a2())
   let (status, _, _) = handle_set(
@@ -882,19 +882,17 @@ test "GET /api/cells と POST /api/read の cf: 重複の規則は、書き込�
   |> ignore
   // 塊の中で太字のセルの行（0 から）
   let bold_rows = () => {
-    guard s.chunk_json(z, 0, 0, e.version) is Some(Object(o)) &&
-      o.get("cells") is Some(Array(cells)) else {
+    guard s.chunk_json(z, 0, 0, e.version) is Some(j) else {
       fail("塊が無い")
     }
-    cells
-    .filter(c => {
-      c is Array([_, Number(0.0, ..), .., Number(flags, ..)]) &&
-      (flags.to_int() & @view.FLAG_BOLD) != 0
+    let rows = []
+    @view.each_chunk_cell(j, d => {
+      if d.col == 0 && (d.flags & @view.FLAG_BOLD) != 0 {
+        rows.push(d.row)
+      }
     })
-    .map(c => {
-      guard c is Array([Number(r, ..), ..]) else { fail("行が無い") }
-      r.to_int()
-    })
+    rows.sort()
+    rows
   }
   // xcel cf が塗る行の数
   let painted = () => {

@@ -163,13 +163,18 @@ pub const FLAG_WRAP : Int32 = 32
 pub const FLAG_NOTE : Int32 = 64
 
 ///|
-/// range の中のセルを、画面が描く形にする。
-/// 戻りは {"cells": [[行, 列, 表示の文字, 塗り, 文字の色, flags], ...], "borders": [border_json, ...]}。cells は行、列の順。
-/// - 塗りと文字の色は #RRGGBB か null（null は塗り無し、文字は既定の色）
-/// - flags は FLAG_BOLD、FLAG_ITALIC、揃え（FLAG_ALIGN_SHIFT から 2 ビット）、FLAG_NUMBER、FLAG_WRAP、FLAG_NOTE の和
-/// - 罫線のあるセルだけ、7 つ目に borders の位置を足す。borders は塊の中の罫線を、書式の表の番号ごとに、初めて出た順に 1 回ずつ持つ
-///   WHY 罫線をセルごとに書かない: 実際のブックで、塊の JSON の 6 割がセルごとに同じ罫線を繰り返した形だった
-///   （左上の塊で 164KB のうち 101KB、異なる罫線は 15 個。2026-12-06）
+/// range の中のセルを、画面が描く形にする。読むのは each_chunk_cell（画面とテストはこれを通す）。
+/// 戻りは {"xfs": {xf: [塗り, 文字の色, 見た目の flags, 罫線の位置]}, "borders": [border_json, ...],
+///   "cells": [[行, 列, 表示の文字, xf, flags, 上書き?], ...], "runs": [[行, 始めの列, 終わりの列, xf], ...]}。
+/// - xfs は、塊に出たセルの書式（styles.xml の cellXfs の番号）だけを、色を解いて持つ。鍵は番号の文字
+///   - 塗りと文字の色は #RRGGBB か null（null は塗り無し、文字は既定の色）
+///   - 見た目の flags は FLAG_BOLD、FLAG_ITALIC、FLAG_WRAP の和。罫線の位置は borders の位置か null
+/// - cells の flags は、揃え（FLAG_ALIGN_SHIFT から 2 ビット）、FLAG_NUMBER、FLAG_NOTE の和（値とセルで決まる分）
+/// - 上書きは、条件付き書式で見た目が xf と変わったセルだけに付く [塗り, 文字の色, FLAG_BOLD と FLAG_ITALIC の和]
+/// - runs は、文字もメモも上書きも無いセルのうち、同じ行で続く同じ xf のものを 1 件にまとめる（両端を含む）
+///   WHY まとめる: 実際のブックの塊は、64 × 32 の全部が文字の無い罫線だけのセルで、1 件ずつ送ると 1 塊 66KB だった
+///   （2026-12-06）。xf ごとに見た目を 1 回だけ送るのも同じ理由
+/// - borders は塊の中の罫線を、書式の表の番号ごとに、初めて出た順に 1 回ずつ持つ
 /// - cf を渡すと、条件付き書式が当てる塗り、太字、斜体、文字の色を、セルの書式より優先して重ねる
 /// 文字も塗りも罫線も無いセルは入れない。
 pub fn grid_chunk(
@@ -181,9 +186,29 @@ pub fn grid_chunk(
 ) -> Json {
   let st = wb.styles
   let cells : Array[Json] = []
+  let runs : Array[Json] = []
+  let xfs : Map[String, Json] = Map([])
   // 塊で送る罫線の表と、書式の表の罫線の番号（border_id）から表の位置
   let borders : Array[Json] = []
   let border_pos : Map[Int32, Int32] = Map([])
+  // まとめている途中の runs の 1 件（行, 始めの列, 終わりの列, xf）
+  let mut run : (Int32, Int32, Int32, Int32)? = None
+  let flush = fn(r : (Int32, Int32, Int32, Int32)?) {
+    if r is Some((row, c0, c1, xf)) {
+      runs.push([
+        Json::number(row.to_double()),
+        Json::number(c0.to_double()),
+        Json::number(c1.to_double()),
+        Json::number(xf.to_double()),
+      ])
+    }
+  }
+  let opt = fn(s : String?) -> Json {
+    match s {
+      Some(s) => Json::string(s)
+      None => Json::null()
+    }
+  }
   for row in range.start.row..<=range.end.row {
     for col in range.start.col..<=range.end.col {
       let at : @core.CellRef = { row, col, }
@@ -226,13 +251,14 @@ pub fn grid_chunk(
             @core.Border::none(),
           )
       }
-      let mut fill = base_fill
-      let mut bold = font.bold
-      let mut italic = font.italic
-      let mut color = match font.color {
+      let base_color = match font.color {
         Some(c) => c.to_hex(colors)
         None => None
       }
+      let mut fill = base_fill
+      let mut bold = font.bold
+      let mut italic = font.italic
+      let mut color = base_color
       match diff {
         Some(d) => {
           match d.fill {
@@ -266,49 +292,178 @@ pub fn grid_chunk(
       if text == "" && fill is None && !has_border && !has_note {
         continue
       }
+      let font_flags = fn(b : Bool, i : Bool) {
+        (if b { FLAG_BOLD } else { 0 }) | (if i { FLAG_ITALIC } else { 0 })
+      }
+      let key = style.to_string()
+      if !xfs.contains(key) {
+        // 罫線があるのは、書式の表にある xf の border_id を引けたときだけ
+        let pos = if has_border {
+          let id = st.cell_formats[style].border_id
+          match border_pos.get(id) {
+            Some(i) => Json::number(i.to_double())
+            None => {
+              borders.push(border_json(border, colors))
+              border_pos.set(id, borders.length() - 1)
+              Json::number((borders.length() - 1).to_double())
+            }
+          }
+        } else {
+          Json::null()
+        }
+        let look = font_flags(font.bold, font.italic) |
+          (if wrap { FLAG_WRAP } else { 0 })
+        xfs[key] = [
+          opt(base_fill),
+          opt(base_color),
+          Json::number(look.to_double()),
+          pos,
+        ]
+      }
+      let changed = fill != base_fill ||
+        color != base_color ||
+        bold != font.bold ||
+        italic != font.italic
+      if text == "" && !has_note && !changed {
+        run = match run {
+          Some((r, c0, c1, x)) if r == row && c1 + 1 == col && x == style =>
+            Some((r, c0, col, x))
+          prev => {
+            flush(prev)
+            Some((row, col, col, style))
+          }
+        }
+        continue
+      }
       let align = match cell_align(horizontal, value) {
         Left => 0
         Right => 1
         Center => 2
       }
-      let flags = (if bold { FLAG_BOLD } else { 0 }) |
-        (if italic { FLAG_ITALIC } else { 0 }) |
-        (align << FLAG_ALIGN_SHIFT) |
+      let flags = (align << FLAG_ALIGN_SHIFT) |
         (if value is Number(_) { FLAG_NUMBER } else { 0 }) |
-        (if wrap { FLAG_WRAP } else { 0 }) |
         (if has_note { FLAG_NOTE } else { 0 })
-      let opt = fn(s : String?) -> Json {
-        match s {
-          Some(s) => Json::string(s)
-          None => Json::null()
-        }
-      }
       let item = [
         Json::number(row.to_double()),
         Json::number(col.to_double()),
         Json::string(text),
-        opt(fill),
-        opt(color),
+        Json::number(style.to_double()),
         Json::number(flags.to_double()),
       ]
-      // 罫線の無いセルは 6 つで終える（塊の大きさを増やさない）
-      if has_border {
-        // 罫線があるのは、書式の表にある xf の border_id を引けたときだけ
-        let id = st.cell_formats[style].border_id
-        let i = match border_pos.get(id) {
-          Some(i) => i
-          None => {
-            borders.push(border_json(border, colors))
-            border_pos.set(id, borders.length() - 1)
-            borders.length() - 1
-          }
-        }
-        item.push(Json::number(i.to_double()))
+      if changed {
+        item.push([
+          opt(fill),
+          opt(color),
+          Json::number(font_flags(bold, italic).to_double()),
+        ])
       }
       cells.push(Json::array(item))
     }
   }
-  { "cells": Json::array(cells), "borders": Json::array(borders) }
+  flush(run)
+  {
+    "xfs": Json::object(xfs),
+    "borders": Json::array(borders),
+    "cells": Json::array(cells),
+    "runs": Json::array(runs),
+  }
+}
+
+///|
+/// 塊（grid_chunk の形）の 1 つのセルの見た目。xf と上書きを解いた後の形。
+#derive(Eq, Debug)
+pub(all) struct ChunkCell {
+  row : Int32
+  col : Int32
+  text : String
+  fill : String?
+  color : String?
+  /// FLAG_BOLD、FLAG_ITALIC、揃え、FLAG_NUMBER、FLAG_WRAP、FLAG_NOTE の和
+  flags : Int32
+  /// 塊の borders の位置。罫線が無ければ None
+  border : Int32?
+}
+
+///|
+/// grid_chunk の形の塊を読み、セルごとに f を呼ぶ。runs は 1 セルずつに広げる。順は cells、runs の順で、行と列の順ではない。
+/// 読めない件（数でない番地、xfs に無い xf）は飛ばす。
+pub fn each_chunk_cell(j : Json, f : (ChunkCell) -> Unit) -> Unit {
+  guard j is Object(o) else { return }
+  let int = fn(x : Json?) -> Int32? {
+    match x {
+      Some(Number(n, ..)) => Some(n.to_int())
+      _ => None
+    }
+  }
+  let str = fn(x : Json?) -> String? {
+    match x {
+      Some(String(s)) => Some(s)
+      _ => None
+    }
+  }
+  // xf の番号の文字 → (塗り, 文字の色, 見た目の flags, 罫線の位置)
+  let xfs : Map[String, (String?, String?, Int32, Int32?)] = Map([])
+  if o.get("xfs") is Some(Object(m)) {
+    for k, v in m {
+      guard v is Array(a) && a.length() >= 4 else { continue }
+      xfs[k] = (
+        str(a.get(0)),
+        str(a.get(1)),
+        int(a.get(2)).unwrap_or(0),
+        int(a.get(3)),
+      )
+    }
+  }
+  let xf_of = fn(x : Json?) {
+    match int(x) {
+      Some(i) => xfs.get(i.to_string())
+      None => None
+    }
+  }
+  if o.get("cells") is Some(Array(list)) {
+    for x in list {
+      guard x is Array(a) &&
+        a.length() >= 5 &&
+        int(a.get(0)) is Some(row) &&
+        int(a.get(1)) is Some(col) &&
+        xf_of(a.get(3)) is Some((fill, color, look, border)) else {
+        continue
+      }
+      let flags = int(a.get(4)).unwrap_or(0)
+      let (fill, color, look) = match a.get(5) {
+        Some(Array(u)) =>
+          (
+            str(u.get(0)),
+            str(u.get(1)),
+            (look & FLAG_WRAP) | int(u.get(2)).unwrap_or(0),
+          )
+        _ => (fill, color, look)
+      }
+      f({
+        row,
+        col,
+        text: str(a.get(2)).unwrap_or(""),
+        fill,
+        color,
+        flags: look | flags,
+        border,
+      })
+    }
+  }
+  if o.get("runs") is Some(Array(list)) {
+    for x in list {
+      guard x is Array(a) &&
+        int(a.get(0)) is Some(row) &&
+        int(a.get(1)) is Some(c0) &&
+        int(a.get(2)) is Some(c1) &&
+        xf_of(a.get(3)) is Some((fill, color, look, border)) else {
+        continue
+      }
+      for col in c0..<=c1 {
+        f({ row, col, text: "", fill, color, flags: look, border, })
+      }
+    }
+  }
 }
 
 ///|
