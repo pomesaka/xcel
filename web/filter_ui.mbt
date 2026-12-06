@@ -280,7 +280,9 @@ fn toggle_filter(app : App) -> Unit {
     filter_toggle(
       sv.filter,
       core_range(m),
-      single_target(sv.merges, m),
+      single=single_target(sv.merges, m),
+      whole=whole_lines(m, Rows, sv.cols.count()) is Some(_) ||
+        whole_lines(m, Cols, sv.rows.count()) is Some(_),
       app.sel.cursor,
     ) {
     Remove =>
@@ -293,7 +295,7 @@ fn toggle_filter(app : App) -> Unit {
         None => ()
       }
     Add(range) => add(range)
-    AskRegion(r, c) => {
+    AskRegion(r, c, within~) => {
       let seq = app.open_seq
       let url = "/api/region?name=" +
         encode_component(sv.name) +
@@ -308,7 +310,7 @@ fn toggle_filter(app : App) -> Unit {
         }
         let j = @json.parse(body) catch { _ => Json::null() }
         let range = if status == 200 {
-          filter_range_of_region(j)
+          filter_range_of_region(j, within?)
         } else {
           Err(
             "フィルターを付ける範囲を決められなかった（\{status}）: " +
