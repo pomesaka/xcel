@@ -244,6 +244,35 @@ test "edit_lines: 編集したシートのコメントの範囲だけをずら�
 }
 
 ///|
+test "sort_rows: 1 行の中で列が範囲の中のコメントだけを、行と一緒に動かす" {
+  let cs = @comment.Comments::new()
+  // (シート, 範囲)
+  let items : Array[(String, String)] = [
+    ("S", "B2"),
+    ("S", "A3:C3"),
+    ("S", "B2:B3"),
+    ("S", "C4:D4"),
+    ("T", "B2"),
+    ("S", "A4"),
+  ]
+  for it in items {
+    let _ = cs.add(sheet=it.0, range=range(it.1), text="x", at="t1")
+  }
+  // S!A2:C4 を 4、2、3 行目の順に（0 から数えた行で 3、1、2）
+  let order : @core.RowOrder = {
+    sheet: "s",
+    range: range("A2:C4"),
+    rows: [3, 1, 2],
+  }
+  let moved = cs.sort_rows(order)
+  assert_eq(moved, ["c1", "c2", "c6"])
+  let ids = ["c1", "c2", "c3", "c4", "c5", "c6"]
+  assert_eq(ids.map(id => cs.get(id).unwrap().range.to_a1()), [
+    "B3", "A4:C4", "B2:B3", "C4:D4", "B2", "A2",
+  ])
+}
+
+///|
 test "edit_lines: シートの名前は大文字小文字を区別しない" {
   let cs = @comment.Comments::new()
   let _ = cs.add(sheet="Sheet1", range=range("A2"), text="x", at="t1")

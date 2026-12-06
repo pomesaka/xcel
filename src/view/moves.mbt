@@ -27,21 +27,7 @@ pub fn MoveBody::to_json(self : MoveBody) -> Json {
     o["to_sheet"] = Json::string(self.mv.to_sheet)
   }
   if !self.restore.is_empty() {
-    o["restore"] = Json::array(
-      self.restore.map(p => {
-        let body = { sheet: p.0, cells: [p.1], client: "", base: None, }
-        guard body.to_json() is Object(b) &&
-          b.get("cells") is Some(Array([Object(cell)])) else {
-          abort("SetBody::to_json の形が変わった")
-        }
-        let item : Map[String, Json] = Map([])
-        item["sheet"] = Json::string(p.0)
-        for k, v in cell {
-          item[k] = v
-        }
-        Json::object(item)
-      }),
-    )
+    o["restore"] = restore_to_json(self.restore)
   }
   if self.expect is Some(list) {
     o["expect"] = Json::array(
@@ -96,32 +82,9 @@ pub fn parse_move_body(j : Json) -> Result[MoveBody, String] {
       "移す先 \{to.to_a1()} から \{from.to_a1()} と同じ大きさの範囲が、シートの外に出る",
     )
   }
-  let restore = []
-  match o.get("restore") {
-    None | Some(Null) => ()
-    Some(Array(items)) =>
-      for item in items {
-        guard item is Object(c) && c.get("sheet") is Some(String(s)) else {
-          return Err(
-            "restore の項目は {\"sheet\": …, \"at\": …, \"value\" か \"formula\": …}",
-          )
-        }
-        let cell : Map[String, Json] = Map([])
-        for k, v in c {
-          if k != "sheet" {
-            cell[k] = v
-          }
-        }
-        let one : Json = {
-          "sheet": Json::string(s),
-          "cells": [Json::object(cell)],
-        }
-        match parse_set_body(one) {
-          Ok(b) => restore.push((s, b.cells[0]))
-          Err(m) => return Err("restore: " + m)
-        }
-      }
-    Some(_) => return Err("restore は配列で書く")
+  let restore = match parse_restore(o) {
+    Ok(r) => r
+    Err(m) => return Err(m)
   }
   let expect = match o.get("expect") {
     None | Some(Null) => None
@@ -158,4 +121,60 @@ pub fn parse_move_body(j : Json) -> Result[MoveBody, String] {
       }
   }
   Ok({ mv, restore, expect, client, base, })
+}
+
+///|
+/// 本文の restore（動かした後に同じ版で書くセル）の JSON。範囲の移動と並べ替えの本文が使う。
+/// 項目は POST /api/set の cells の 1 つに sheet を足したもの。
+fn restore_to_json(restore : Array[(String, CellWrite)]) -> Json {
+  Json::array(
+    restore.map(p => {
+      let body = { sheet: p.0, cells: [p.1], client: "", base: None, }
+      guard body.to_json() is Object(b) &&
+        b.get("cells") is Some(Array([Object(cell)])) else {
+        abort("SetBody::to_json の形が変わった")
+      }
+      let item : Map[String, Json] = Map([])
+      item["sheet"] = Json::string(p.0)
+      for k, v in cell {
+        item[k] = v
+      }
+      Json::object(item)
+    }),
+  )
+}
+
+///|
+/// 本文の restore を読む（restore_to_json の逆）。無ければ空。
+fn parse_restore(
+  o : Map[String, Json],
+) -> Result[Array[(String, CellWrite)], String] {
+  let restore = []
+  match o.get("restore") {
+    None | Some(Null) => ()
+    Some(Array(items)) =>
+      for item in items {
+        guard item is Object(c) && c.get("sheet") is Some(String(s)) else {
+          return Err(
+            "restore の項目は {\"sheet\": …, \"at\": …, \"value\" か \"formula\": …}",
+          )
+        }
+        let cell : Map[String, Json] = Map([])
+        for k, v in c {
+          if k != "sheet" {
+            cell[k] = v
+          }
+        }
+        let one : Json = {
+          "sheet": Json::string(s),
+          "cells": [Json::object(cell)],
+        }
+        match parse_set_body(one) {
+          Ok(b) => restore.push((s, b.cells[0]))
+          Err(m) => return Err("restore: " + m)
+        }
+      }
+    Some(_) => return Err("restore は配列で書く")
+  }
+  Ok(restore)
 }

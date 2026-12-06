@@ -41,6 +41,14 @@ pub fn sheet_rewrite(String, String?) -> (String, String, Int32, Int32) -> Strin
 
 pub fn shift_formula(String, @core.CellRef, @core.CellRef) -> String raise ParseError
 
+pub fn sort_compare(@core.Value, @core.Value, descending~ : Bool, case_sensitive~ : Bool) -> Int32
+
+pub fn sort_order(@core.SortSpec, @core.Sheet) -> @core.RowOrder
+
+pub fn sort_rewrite(read? : (String) -> Expr?) -> (String, String, Int32, Int32) -> String?
+
+pub fn sort_text_compare(String, String, case_sensitive~ : Bool) -> Int32
+
 pub fn text_may_be_excel_volatile(String) -> Bool
 
 // Errors
@@ -146,7 +154,7 @@ pub fn Expr::move_range(Self, @core.RangeMove, home~ : String, out_home~ : Strin
 pub fn Expr::reads_row_visibility(Self) -> Bool
 pub fn Expr::references(Self) -> Array[RefUse]
 pub fn Expr::rename_sheet(Self, String, String?) -> Self
-pub fn Expr::shift(Self, Int32, Int32) -> Self
+pub fn Expr::shift(Self, Int32, Int32, qualified? : Bool) -> Self
 pub fn Expr::to_formula(Self) -> String
 pub fn Expr::unimplemented_functions(Self) -> Array[String]
 pub fn Expr::value_references(Self) -> Array[RefUse]

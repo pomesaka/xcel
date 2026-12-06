@@ -1,0 +1,223 @@
+///|
+/// POST /api/sort。範囲の行を並べ替える（Excel のデータの並べ替え）。本文の形は @view.parse_sort_body。
+/// 返すのは（状態の番号, 返事, event: sort で流すか）。返事は
+/// `{"version", "sheet", "range"（並べた行。見出しの行を除く）, "moved": 位置の変わった行の数,
+/// "changed": 値の変わったセルの数, "restored": {"written", "skipped"}, "comments_moved": [id], "circular",
+/// "undo": 同じ口へ送ると元に戻る本文}`。位置の変わる行が無ければ何も変えず、版を上げず、undo は null。
+/// undo は逆の並び（rows）と、逆の並びで戻らない式（シートの端の外へ出て #REF! にした参照）の restore を持ち、
+/// base に並べた後の版を入れる。その後に行の編集か移動か並べ替えがあれば 409 で断る（番地がずれた後に逆の並びを当てない）。
+/// undo の返事の undo を送ると、やり直しになる。並べ替えと restore は 1 つの版で当てる。
+/// 番地のずれる編集なので、行の編集と同じく rows_version を上げ、並べ替えの前の base の書き込みを 409 で断る。
+/// 断るとき（4xx）は何も変えない。
+fn handle_sort(
+  state : State,
+  edits : Edits,
+  comments : @comment.Comments,
+  body : String,
+) -> (Int32, Json, Bool) {
+  let j = @json.parse(body) catch {
+    _ => return (400, error_json("本文が JSON でない"), false)
+  }
+  let req = match @view.parse_sort_body(j) {
+    Ok(r) => r
+    Err(m) => return (400, error_json(m), false)
+  }
+  match apply_sort(state, edits, comments, req) {
+    Ok((data, sorted)) => (200, data, sorted)
+    Err(r) => (r.status, error_json(r.message), false)
+  }
+}
+
+///|
+/// 並べ替えを当てる。保存で書き戻せない並べ替えは、モデルに当てる前に断る（当てると戻せないため）。
+fn apply_sort(
+  state : State,
+  edits : Edits,
+  comments : @comment.Comments,
+  req : @view.SortBody,
+) -> Result[(Json, Bool), Refused] {
+  if check_base(edits, req.base) is Some(r) {
+    return Err(r)
+  }
+  guard state.book.sheet(req.sheet) is Some(sheet) else {
+    return Err({ status: 404, message: "シートが無い: " + req.sheet, })
+  }
+  for p in req.restore {
+    if state.book.sheet(p.0) is None {
+      return Err({
+        status: 404,
+        message: "restore のシートが無い: " + p.0,
+      })
+    }
+  }
+  let name = sheet.name()
+  let order : @core.RowOrder = match req.how {
+    Rows(rows) => { sheet: name, range: req.range, rows, }
+    Keys(keys~, header~, case_sensitive~) => {
+      let r = req.range
+      match (header, r.start.row < r.end.row) {
+        // 見出しの行だけの範囲は、並べる行が無い（恒等の並びにする）
+        (true, false) => { sheet: name, range: r, rows: [r.start.row], }
+        (true, true) => {
+          let range = { ..r, start: { ..r.start, row: r.start.row + 1, }, }
+          @formula.sort_order(
+            { sheet: name, range, keys, case_sensitive, },
+            sheet,
+          )
+        }
+        (false, _) =>
+          @formula.sort_order(
+            { sheet: name, range: r, keys, case_sensitive, },
+            sheet,
+          )
+      }
+    }
+  }
+  let range = order.range
+  let unchanged = () => {
+    let reply : Json = {
+      "version": Json::number(edits.version.to_double()),
+      "sheet": Json::string(name),
+      "range": Json::string(range.to_a1()),
+      "moved": Json::number(0.0),
+      "changed": Json::number(0.0),
+      "restored": { "written": [], "skipped": [] },
+      "comments_moved": [],
+      "circular": state.circular_json(),
+      "undo": Json::null(),
+    }
+    Ok((reply, false))
+  }
+  // 位置の変わる行が無ければ何も変えない。set と同じく版を上げない（ほかの書き手の base を古くしない）
+  if order.is_identity() && req.restore.is_empty() {
+    return unchanged()
+  }
+  if state.opened is File(book~, ..) {
+    book.check_sort(order) catch {
+      e =>
+        return Err({
+          status: 409,
+          message: "保存で書き戻せない並べ替えなので断る: \{e}",
+        })
+    }
+  }
+  // 人の並べ替えは、中身の変わるセルを記録する。前の中身を控え、並べた後に比べる
+  let before : Array[(@core.CellRef, @view.Entry)] = []
+  if req.client != "" {
+    let start = range.start.row
+    for i, row in order.rows {
+      if row == start + i {
+        continue
+      }
+      for col = range.start.col; col <= range.end.col; col = col + 1 {
+        let at : @core.CellRef = { row: start + i, col, }
+        before.push((at, human_entry(state, sheet, at)))
+      }
+    }
+  }
+  let (report, sorted) = match state.calc.sort_rows(order) {
+    Ok(r) => r
+    Err(Model(SplitsArray(at, r))) =>
+      return Err({
+        status: 409,
+        message: "配列数式かこぼれた範囲 \{r.to_a1()}（\{at}）が並べる範囲に掛かるので断る",
+      })
+    Err(Model(SplitsMerge(s, r))) =>
+      return Err({
+        status: 409,
+        message: "結合 \{s}!\{r.to_a1()} が並べる範囲に掛かるので断る",
+      })
+    Err(Model(UnreadableFormula(at, f))) =>
+      return Err({
+        status: 409,
+        message: "式を読めないので、参照を書き換えられない: \{at} の =\{f}",
+      })
+    Err(NoSheet(s) | Model(NoSheet(s))) =>
+      return Err({ status: 404, message: "シートが無い: " + s, })
+    // 並びは parse_sort_body が確かめた。ほかの誤りは並べ替えでは出ない。出たらサーバーの誤り
+    Err(e) =>
+      return Err({
+        status: 500,
+        message: "並べ替えが想定しない誤りで断られた: \{@debug.to_string(e)}",
+      })
+  }
+  if !report.stale.is_empty() {
+    state.stale = true
+  }
+  let undo = sort_undo(state, order, sorted)
+  let version = edits.version + 1
+  // 元に戻すときの restore は、並べ替えと同じ版で書く（apply_set が上げた版は下で戻す）
+  let (written, skipped) = apply_restore(state, edits, req.restore, req.client)
+  for p in before {
+    if human_entry(state, sheet, p.0) != p.1 {
+      track_human(edits.pending, { sheet: name, at: p.0, }, p.1)
+    }
+  }
+  // 条件付き書式の当たるセルの値が変わる
+  state.cf.clear()
+  let comments_moved = comments.sort_rows(order)
+  edits.version = version
+  edits.rows_version = version
+  let reply : Json = {
+    "version": Json::number(version.to_double()),
+    "sheet": Json::string(name),
+    "range": Json::string(range.to_a1()),
+    "moved": Json::number(order.moved_rows().to_double()),
+    "changed": Json::number(report.changed.length().to_double()),
+    "restored": {
+      "written": Json::array(written),
+      "skipped": Json::array(skipped),
+    },
+    "comments_moved": Json::array(comments_moved.map(id => Json::string(id))),
+    "circular": state.circular_json(),
+    "undo": { ..undo, base: Some(version), }.to_json(),
+  }
+  Ok((reply, true))
+}
+
+///|
+/// 並べ替えを元に戻す本文。逆の並びを当て、逆の並びで綴りの戻らない式（シートの端の外へ出て #REF! にした参照）を
+/// restore で書き戻す。restore の expect は、逆の並びを当てた後の綴りにする（その後にほかで変わったセルは書かない）。
+/// base は呼ぶ側が入れる。
+fn sort_undo(
+  state : State,
+  order : @core.RowOrder,
+  sorted : @core.RowOrderReport,
+) -> @view.SortBody {
+  let back = order.inverse()
+  let rewrite = @formula.sort_rewrite()
+  let restore : Array[(String, @view.CellWrite)] = []
+  let sheet = state.book.sheet(order.sheet)
+  for r in sorted.rewritten {
+    let text = match sheet.bind(s => s.get(r.at)) {
+      Some({ formula: Some(f), .. }) => f.text
+      _ => continue
+    }
+    // 逆の並びで、この式は前の番地へ戻る。戻った後の綴りを、逆の行の差で求める
+    guard rewrite(text, r.sheet, r.before_at.row - r.at.row, 0) is Some(undone) else {
+      continue
+    }
+    if undone == r.before {
+      continue
+    }
+    restore.push(
+      (
+        r.before_sheet,
+        {
+          at: r.before_at,
+          entry: Formula(@formula.display_formula(r.before)),
+          expect: Some(Formula(@formula.display_formula(undone))),
+          style: None,
+        },
+      ),
+    )
+  }
+  {
+    sheet: order.sheet,
+    range: order.range,
+    how: Rows(back.rows),
+    restore,
+    client: "",
+    base: None,
+  }
+}
