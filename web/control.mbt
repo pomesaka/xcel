@@ -508,7 +508,7 @@ fn on_key(
   let action = key_action(key, shift, cmd, app.editing)
   // 編集していない数式バーのキーはブラウザに任せる（Tab で格子へ出る。セルは動かさない）。
   // ⌘B だけは、どこからでも書式を当てる
-  if from_bar && !app.editing && !(action is Bold) {
+  if from_bar && !app.editing && !(action is (Bold | Find(_))) {
     return false
   }
   match action {
@@ -555,6 +555,10 @@ fn on_key(
     }
     FocusBand => {
       focus_active_tab()
+      true
+    }
+    Find(replace) => {
+      open_find(app, replace)
       true
     }
     Pass => false

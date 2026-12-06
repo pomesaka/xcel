@@ -38,7 +38,9 @@ fn flip_sheet(src : @core.Sheet) -> @core.Sheet {
     s.add_validation({ ..v, ranges: v.ranges.map(flip_range), }).unwrap()
   }
   s
-  .set_auto_filter(src.auto_filter().map(f => { range: flip_range(f.range), }))
+  .set_auto_filter(
+    src.auto_filter().map(f => { ..f, range: flip_range(f.range), }),
+  )
   .unwrap()
   s.set_freeze(src.freeze().map(f => { rows: f.cols, cols: f.rows, })).unwrap()
   s

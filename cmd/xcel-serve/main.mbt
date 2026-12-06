@@ -173,6 +173,10 @@ async fn main {
         let (status, j) = table_reply(state.book, sheet_of(), query)
         send_json(conn, status, j.stringify())
       }
+      (Get, "/api/find") => {
+        let (status, j) = find_reply(state, sheet_of(), query)
+        send_json(conn, status, j.stringify())
+      }
       (Get, "/api/changes") =>
         send_json(conn, 200, changes_json(state, edits, false).stringify())
       (Post, "/api/changes/clear") => {
@@ -338,6 +342,45 @@ async fn main {
         // /api/set と同じく、先に流してから返事を書く
         if changed {
           state.broadcast("event: size\ndata: " + reply.stringify() + "\n\n")
+        }
+        send_json(conn, status, reply.stringify())
+      }
+      (Post, "/api/rows/hidden" | "/api/cols/hidden") => {
+        let body = @utf8.decode(conn.read_all()) catch {
+          _ => {
+            send_json(
+              conn, 400, "{\"error\": \"本文を UTF-8 で読めない\"}",
+            )
+            return
+          }
+        }
+        // 口はこの match で 2 つに絞っている
+        guard @view.hidden_route(path) is Some(axis) else {
+          send_json(conn, 404, "{\"error\": \"無い\"}")
+          return
+        }
+        let (status, reply, changed) = handle_hidden(state, edits, axis, body)
+        // /api/set と同じく、先に流してから返事を書く
+        if changed {
+          state.broadcast("event: hidden\ndata: " + reply.stringify() + "\n\n")
+        }
+        send_json(conn, status, reply.stringify())
+      }
+      (Post, "/api/autofilter") => {
+        let body = @utf8.decode(conn.read_all()) catch {
+          _ => {
+            send_json(
+              conn, 400, "{\"error\": \"本文を UTF-8 で読めない\"}",
+            )
+            return
+          }
+        }
+        let (status, reply, changed) = handle_autofilter(state, edits, body)
+        // /api/set と同じく、先に流してから返事を書く
+        if changed {
+          state.broadcast(
+            "event: autofilter\ndata: " + reply.stringify() + "\n\n",
+          )
         }
         send_json(conn, status, reply.stringify())
       }

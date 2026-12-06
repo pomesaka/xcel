@@ -37,6 +37,8 @@ pub fn days_in_month(Int32, Int32) -> Int32
 
 pub fn end_of_month(Int32, Int32) -> Int32?
 
+pub fn filter_col_after(Range, Range, ArrayView[LineEdit], Int32) -> Int32?
+
 pub fn fold_bands(Array[CfBar], Map[Int32, Int32]) -> (Array[CfBar], Array[CfBand])
 
 pub fn general_number(Double) -> String
@@ -79,7 +81,11 @@ pub fn weekday(Int32) -> Weekday?
 #derive(Eq, @debug.Debug)
 pub(all) struct AutoFilter {
   range : Range
+  columns : Array[FilterColumn]
 }
+pub fn AutoFilter::after_edit(Self, LineEdit) -> Self?
+pub fn AutoFilter::body_rows(Self) -> (Int32, Int32)?
+pub fn AutoFilter::has_kept(Self) -> Bool
 
 #derive(Eq, @debug.Debug)
 pub(all) enum Axis {
@@ -365,6 +371,38 @@ pub(all) enum FillPatch {
 pub fn FillPatch::to_fill(Self) -> Fill
 
 #derive(Eq, @debug.Debug)
+pub(all) struct FilterColumn {
+  col : Int32
+  criterion : FilterCriterion
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct FilterCond {
+  op : FilterOp
+  value : String
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum FilterCriterion {
+  Values(values~ : Array[String], blank~ : Bool)
+  Custom(all~ : Bool, conds~ : Array[FilterCond])
+  Kept(String)
+}
+pub fn FilterCriterion::matches(Self, Value, String) -> Bool
+
+#derive(Eq, @debug.Debug)
+pub(all) enum FilterOp {
+  Equal
+  NotEqual
+  GreaterThan
+  GreaterThanOrEqual
+  LessThan
+  LessThanOrEqual
+}
+pub fn FilterOp::name(Self) -> String
+pub fn FilterOp::parse(String) -> Self?
+
+#derive(Eq, @debug.Debug)
 pub(all) struct Font {
   bold : Bool
   italic : Bool
@@ -608,6 +646,7 @@ pub fn Sheet::auto_filter(Self) -> AutoFilter?
 pub fn Sheet::cell_count(Self) -> Int32
 pub fn Sheet::cells(Self) -> Iter[(CellRef, Cell)]
 pub fn Sheet::cf_rules(Self) -> Array[CfEntry]
+pub fn Sheet::column_hidden(Self, Int32) -> Bool
 pub fn Sheet::column_info(Self, Int32) -> ColumnInfo?
 pub fn Sheet::column_width(Self, Int32) -> Double?
 pub fn Sheet::columns(Self) -> Array[ColumnInfo]
@@ -634,16 +673,19 @@ pub fn Sheet::remove_validation(Self, Int32) -> Result[DataValidation, ModelErro
 pub fn Sheet::rewrite_formulas(Self, (String, String, Int32, Int32) -> String?) -> Result[Array[CellRef], ModelError]
 pub fn Sheet::row_cells(Self, Int32) -> Array[(Int32, Cell)]
 pub fn Sheet::row_height(Self, Int32) -> Double
+pub fn Sheet::row_hidden(Self, Int32) -> Bool
 pub fn Sheet::row_info(Self, Int32) -> RowInfo?
 pub fn Sheet::rows_with_info(Self) -> Array[(Int32, RowInfo)]
 pub fn Sheet::set(Self, CellRef, Cell) -> Result[Unit, ModelError]
 pub fn Sheet::set_auto_filter(Self, AutoFilter?) -> Result[Unit, ModelError]
+pub fn Sheet::set_column_hidden(Self, Int32, Int32, Bool) -> Result[Unit, ModelError]
 pub fn Sheet::set_column_width(Self, Int32, Int32, Double?) -> Result[Unit, ModelError]
 pub fn Sheet::set_default_col_width(Self, Double?) -> Unit
 pub fn Sheet::set_default_row_height(Self, Double) -> Unit
 pub fn Sheet::set_freeze(Self, Freeze?) -> Result[Unit, ModelError]
 pub fn Sheet::set_kind(Self, SheetKind) -> Unit
 pub fn Sheet::set_row_height(Self, Int32, Int32, Double?) -> Result[Unit, ModelError]
+pub fn Sheet::set_row_hidden(Self, Int32, Int32, Bool) -> Result[Unit, ModelError]
 pub fn Sheet::set_row_info(Self, Int32, RowInfo?) -> Result[Unit, ModelError]
 pub fn Sheet::set_style(Self, CellRef, Int32) -> Result[Unit, ModelError]
 pub fn Sheet::set_visibility(Self, SheetVisibility) -> Unit
@@ -774,6 +816,7 @@ pub fn Workbook::apply_sheet_edit(Self, SheetEdit, (String, String, Int32, Int32
 pub fn Workbook::date_system(Self) -> DateSystem
 pub fn Workbook::defined_names(Self) -> Array[DefinedName]
 pub fn Workbook::display(Self, Sheet, CellRef) -> Result[Display, NumFmtError]
+pub fn Workbook::filter_hidden_rows(Self, Sheet, AutoFilter) -> Array[(Int32, Bool)]
 pub fn Workbook::line_edits(Self) -> Array[(String, LineEdit)]
 pub fn Workbook::new() -> Self
 pub fn Workbook::range_moves(Self) -> Int32

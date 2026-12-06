@@ -54,6 +54,8 @@ pub(all) enum CalcError {
   /// 配列数式の範囲の、持ち主でないセルを書こうとした。中身は持ち主のセル
   PartOfArray(CellKey)
   Model(@core.ModelError)
+  /// 解釈しない条件（@core.FilterCriterion::Kept）を持つフィルターに、条件を当て直そうとした。中身はシートの名前
+  KeptFilter(String)
 }
 
 ///|
@@ -65,6 +67,8 @@ priv struct FormulaCell {
   is_volatile : Bool
   /// Excel が揮発性とする関数（TODAY、OFFSET、INDIRECT など）を、式か使う名前の中に含むか。開いたときに計算し直す
   excel_volatile : Bool
+  /// 行の見え方を読む関数（SUBTOTAL、AGGREGATE）を、式か使う名前の中に含むか。行を隠すか見せたときに計算し直す
+  reads_rows : Bool
   /// 値を読む範囲（定義された名前の中の参照も含む）。シート名はブックの綴りに直してある
   precedents : Array[(String, @core.Range)]
   /// precedents のうち値を読む範囲（@formula.Expr::value_references）。循環参照の判定だけに使う
@@ -371,9 +375,11 @@ fn Calc::register(self : Calc, key : CellKey, formula : @core.Formula) -> Unit {
   let mut is_volatile = expr.is_volatile()
   let mut excel_volatile = expr.is_excel_volatile()
   let mut has_dynamic = expr.has_dynamic_refs()
+  let mut reads_rows = expr.reads_row_visibility()
   self.collect_precedents(key.sheet, expr, precedents, [], e => {
     is_volatile = is_volatile || e.is_volatile()
     excel_volatile = excel_volatile || e.is_excel_volatile()
+    reads_rows = reads_rows || e.reads_row_visibility()
     has_dynamic = has_dynamic || e.has_dynamic_refs()
   })
   let missing = self.missing(key.sheet, expr, [])
@@ -416,6 +422,7 @@ fn Calc::register(self : Calc, key : CellKey, formula : @core.Formula) -> Unit {
     shape,
     is_volatile,
     excel_volatile,
+    reads_rows,
     precedents,
     value_precedents,
     dynamic,
@@ -698,6 +705,161 @@ fn Calc::each_dependent(
 }
 
 ///|
+/// 行か列 first から last（0 から数え、両端を含む）を隠すか見せる。行の隠れを変える唯一の入口
+/// （Sheet::set_row_hidden を直に呼ぶと、行の見え方を読む式が古い値のまま残る）。
+/// 行のときは、行の見え方を読む式（SUBTOTAL、AGGREGATE）のうち、変えた行を読む式とその下流を計算し直す。
+/// 列の隠れは式の値を変えない（SUBTOTAL と AGGREGATE は隠れた列を除かない）ので、計算しない。
+pub fn Calc::set_hidden(
+  self : Calc,
+  sheet : String,
+  axis : @core.Axis,
+  first : Int32,
+  last : Int32,
+  hidden : Bool,
+) -> Result[Report, CalcError] {
+  guard self.canonical(sheet) is Some(name) && self.sheets.get(name) is Some(s) else {
+    return Err(NoSheet(sheet))
+  }
+  let r = match axis {
+    Rows => s.set_row_hidden(first, last, hidden)
+    Cols => s.set_column_hidden(first, last, hidden)
+  }
+  if r is Err(e) {
+    return Err(Model(e))
+  }
+  let seeds = match axis {
+    Rows => self.row_readers(name, first, last)
+    Cols => []
+  }
+  Ok(self.recalc_from(seeds, [], with_volatile=false))
+}
+
+///|
+/// シートのオートフィルターを filter にし、行の隠れを作り直す。オートフィルターを変える唯一の入口。
+/// - rows が None なら、filter の条件を当てる（Workbook::filter_hidden_rows）。見出しの次の行から最後の行までを作り直し、
+///   前のフィルターの範囲にあって新しい範囲に無い行は見せる。filter が None なら、前の範囲の行を全部見せる
+/// - rows が Some なら、条件を当てずに、その (最初, 最後, 隠すか) のとおりに隠れを置く。元に戻すのに使う（返事の before）
+/// 条件を当てるとき、前か新しいフィルターが解釈しない条件（Kept）を持てば KeptFilter で断り、何も変えない
+/// （評価できない条件で隠れた行を作り直すと、Excel の見え方と変わる）。外す（filter が None）のは受ける。
+/// 隠れが変わった行と、フィルターの範囲が変わった行（フィルターで隠れた行か、手で隠した行かが変わる）を読む
+/// SUBTOTAL と AGGREGATE とその下流を計算し直す。返すのは、計算の結果と、隠れを変えた行の (行, 前に隠れていたか)。
+pub fn Calc::set_auto_filter(
+  self : Calc,
+  sheet : String,
+  filter : @core.AutoFilter?,
+  rows? : Array[(Int32, Int32, Bool)],
+) -> Result[(Report, Array[(Int32, Bool)]), CalcError] {
+  guard self.canonical(sheet) is Some(name) && self.sheets.get(name) is Some(s) else {
+    return Err(NoSheet(sheet))
+  }
+  if rows is Some(runs) {
+    for r in runs {
+      if r.0 < 0 || r.0 > r.1 || r.1 >= @core.MAX_ROWS {
+        return Err(Model(OutOfBounds("rows \{r.0}..\{r.1}")))
+      }
+    }
+  }
+  let old = s.auto_filter()
+  let kept = (f : @core.AutoFilter?) => f is Some(af) && af.has_kept()
+  if rows is None && filter is Some(_) && (kept(old) || kept(filter)) {
+    return Err(KeptFilter(name))
+  }
+  // 置く隠れ（行, 隠すか）
+  let plan : Array[(Int32, Bool)] = match rows {
+    Some(runs) => {
+      let out = []
+      for r in runs {
+        for row = r.0; row <= r.1; row = row + 1 {
+          out.push((row, r.2))
+        }
+      }
+      out
+    }
+    None => {
+      let out = match filter {
+        Some(af) => self.book.filter_hidden_rows(s, af)
+        None => []
+      }
+      let covered = match filter.bind(af => af.body_rows()) {
+        Some((first, last)) => (row : Int32) => row >= first && row <= last
+        None => (_ : Int32) => false
+      }
+      if old.bind(af => af.body_rows()) is Some((first, last)) {
+        for row = first; row <= last; row = row + 1 {
+          if !covered(row) {
+            out.push((row, false))
+          }
+        }
+      }
+      out
+    }
+  }
+  if s.set_auto_filter(filter) is Err(e) {
+    return Err(Model(e))
+  }
+  let changed : Array[(Int32, Bool)] = []
+  for p in plan {
+    let was = s.row_hidden(p.0)
+    if was != p.1 {
+      // 行は、filter_hidden_rows とフィルターの範囲（set_auto_filter が確かめた）か、上で確かめた rows が決めたので、シートの中
+      s.set_row_hidden(p.0, p.0, p.1) |> ignore
+      changed.push((p.0, was))
+    }
+  }
+  changed.sort_by((a, b) => a.0.compare(b.0))
+  // 読み直す行: 隠れを変えた行と、前と新しいフィルターの範囲（見え方の種類が変わりうる）
+  let spans : Array[(Int32, Int32)] = changed.map(p => (p.0, p.0))
+  if old != filter {
+    for f in [old, filter] {
+      if f.bind(af => af.body_rows()) is Some(span) {
+        spans.push(span)
+      }
+    }
+  }
+  // 行ごとに式を探すと、行の数だけ全部の式をなめるので、囲む 1 つの範囲で探す（余分に計算し直す式は値が変わらない）
+  let seeds = match spans {
+    [] => []
+    _ => {
+      let first = spans.fold(init=spans[0].0, (m, p) => @cmp.minimum(m, p.0))
+      let last = spans.fold(init=spans[0].1, (m, p) => @cmp.maximum(m, p.1))
+      self.row_readers(name, first, last)
+    }
+  }
+  Ok((self.recalc_from(seeds, [], with_volatile=false), changed))
+}
+
+///|
+/// 行の見え方を読む式のうち、シート name の行 first から last を読むもの。評価で決まる参照をまだ覚えていない式も入れる。
+fn Calc::row_readers(
+  self : Calc,
+  name : String,
+  first : Int32,
+  last : Int32,
+) -> Array[CellKey] {
+  let rows : @core.Range = {
+    start: { row: first, col: 0, },
+    end: { row: last, col: @core.MAX_COLS - 1, },
+  }
+  let touches = (refs : Array[(String, @core.Range)]) => {
+    refs.iter().any(p => p.0 == name && p.1.overlaps(rows))
+  }
+  let out = []
+  for key, f in self.formulas {
+    guard f.reads_rows else { continue }
+    let reads = touches(f.precedents) ||
+      (match f.dynamic {
+        NoDynamic => false
+        Unevaluated => true
+        Evaluated(refs) => touches(refs)
+      })
+    if reads {
+      out.push(key)
+    }
+  }
+  out
+}
+
+///|
 /// 行の見え方。オートフィルターの範囲（見出しの行を除く）の中で隠れた行は、フィルターで隠れた行とみなす。
 /// シートが無ければ見える行。
 fn Calc::row_visibility(
@@ -711,7 +873,7 @@ fn Calc::row_visibility(
     return Shown
   }
   match s.auto_filter() {
-    Some({ range, }) if row > range.start.row && row <= range.end.row =>
+    Some({ range, .. }) if row > range.start.row && row <= range.end.row =>
       Filtered
     _ => Hidden
   }

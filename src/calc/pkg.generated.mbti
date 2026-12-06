@@ -24,7 +24,9 @@ pub fn Calc::name_readers(Self, Array[@core.DefinedName]) -> Array[CellKey]
 pub fn Calc::new(@core.Workbook, today~ : Int32, now? : Double) -> Self
 pub fn Calc::recalc_all(Self) -> Report
 pub fn Calc::recalc_missing(Self) -> Report
+pub fn Calc::set_auto_filter(Self, String, @core.AutoFilter?, rows? : Array[(Int32, Int32, Bool)]) -> Result[(Report, Array[(Int32, Bool)]), CalcError]
 pub fn Calc::set_cell(Self, String, @core.CellRef, @core.Cell) -> Result[Report, CalcError]
+pub fn Calc::set_hidden(Self, String, @core.Axis, Int32, Int32, Bool) -> Result[Report, CalcError]
 pub fn Calc::validation_evaluator(Self, String, input? : TypedInput) -> @core.ValidationEvaluator
 
 #derive(Eq, @debug.Debug)
@@ -32,6 +34,7 @@ pub(all) enum CalcError {
   NoSheet(String)
   PartOfArray(CellKey)
   Model(@core.ModelError)
+  KeptFilter(String)
 }
 
 #derive(Compare, Eq, Hash, @debug.Debug)

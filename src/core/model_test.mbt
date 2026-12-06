@@ -200,13 +200,16 @@ test "固定とオートフィルター" {
     assert_true(s.set_freeze(Some({ rows, cols, })) is Err(_))
   }
   assert_eq(s.freeze(), Some({ rows: 3, cols: 2, }))
-  assert_eq(s.set_auto_filter(Some({ range: rng("A3:F100"), })), Ok(()))
-  assert_eq(s.auto_filter(), Some({ range: rng("A3:F100"), }))
+  assert_eq(
+    s.set_auto_filter(Some({ range: rng("A3:F100"), columns: [], })),
+    Ok(()),
+  )
+  assert_eq(s.auto_filter(), Some({ range: rng("A3:F100"), columns: [], }))
   let bad : @core.Range = {
     start: { row: 0, col: 0, },
     end: { row: 0, col: -1, },
   }
-  assert_true(s.set_auto_filter(Some({ range: bad, })) is Err(_))
+  assert_true(s.set_auto_filter(Some({ range: bad, columns: [], })) is Err(_))
 }
 
 ///|
