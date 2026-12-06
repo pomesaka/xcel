@@ -1,18 +1,26 @@
 ///|
-/// 置き場所によらず指す先の無い構造化参照（知らない表と列、見出しか集計の行の無い表の #Headers と #Totals）を持つ式。
-/// 式の綴りは正しいのに値はいつも #REF! で、直さないと壊れたままなので、xcel check がいつも出す。
-/// 表のデータの行の外で使った [#This Row]（#VALUE!）は、式を置いた場所の問題なので入れない。
+/// 値が #REF! になる構造化参照（知らない表と列、見出しか集計の行の無い表の #Headers と #Totals、表の外で
+/// 表の名前を省いた形）を持つ式。式の綴りは正しいのに指す先が無く、直さないと壊れたままなので、xcel check がいつも出す。
+/// 表のデータの行の外で使った [#This Row] は #VALUE! で、#REF! でないので入れない（同じ式を表の中へ動かせば値が出る）。
 /// 指す先の決まりは評価と同じ StructuredRef::resolve だけを通す。
 #derive(Eq, Debug)
 pub(all) struct BrokenRef {
-  /// 式のある場所。セルなら (シート, セル)、名前の定義なら None
-  cell : (String, @core.CellRef)?
-  /// 名前の定義なら、その名前
-  name : String?
+  /// 式のある場所
+  place : BrokenPlace
   /// `=` を付けない式
   formula : String
   /// 指せない理由（人が読む文）
   reason : String
+}
+
+///|
+/// 壊れた式のある場所。
+#derive(Eq, Debug)
+pub(all) enum BrokenPlace {
+  /// セルの式
+  Cell(String, @core.CellRef)
+  /// 名前の定義の式
+  Name(String)
 }
 
 ///|
@@ -35,27 +43,18 @@ pub fn broken_refs(book : @core.Workbook) -> Array[BrokenRef] {
         }
       }
       if first_fault(f.text, lookup, at) is Some(reason) {
-        out.push({
-          cell: Some((sheet.name(), at)),
-          name: None,
-          formula: f.text,
-          reason,
-        })
+        out.push({ place: Cell(sheet.name(), at), formula: f.text, reason, })
       }
     }
   }
   for d in book.defined_names() {
     guard d.formula.contains("[") else { continue }
-    // 名前の定義には式のセルが無いので、表の名前を省いた形は引けない（評価のときに使ったセルで決まる）
-    let lookup = (table : String?) => {
-      match table {
-        Some(n) => book.find_table(n)
-        None => None
-      }
-    }
-    let here : @core.CellRef = { row: 0, col: 0, }
-    if first_fault(d.formula, lookup, here, named=true) is Some(reason) {
-      out.push({ cell: None, name: Some(d.name), formula: d.formula, reason, })
+    // 名前の定義には式のセルが無いので、表の名前を省いた形は引けない（使うセルで決まる）。named で外す。
+    // at は #This Row を決めるのにだけ使い、#This Row の外（ThisRowOutside）はもともと出さないので、どのセルでもよい
+    let at : @core.CellRef = { row: 0, col: 0, }
+    let lookup = (table : String?) => table.bind(n => book.find_table(n))
+    if first_fault(d.formula, lookup, at, named=true) is Some(reason) {
+      out.push({ place: Name(d.name), formula: d.formula, reason, })
     }
   }
   out
@@ -74,24 +73,21 @@ fn first_fault(
   let mut found : String? = None
   expr.each_structured(r => {
     guard found is None && !(named && r.table is None) else { return }
-    let table = match lookup(r.table) {
-      Some(st) => Some(st.table)
-      None => None
-    }
-    match r.resolve(table, at) {
-      Ok(_) | Err(ThisRowOutside) => ()
-      Err(fault) => found = Some(fault_text(r.table, table, fault))
+    let table = lookup(r.table).map(st => st.table)
+    if r.resolve(table, at) is Err(fault) {
+      found = fault_text(r.table, table, fault)
     }
   })
   found
 }
 
 ///|
+/// 指せない理由の文。#REF! にならない ThisRowOutside は None（BrokenRef に入れない）。
 fn fault_text(
   name : String?,
   table : @core.Table?,
   fault : @formula.StructuredFault,
-) -> String {
+) -> String? {
   let shown = match (name, table) {
     (Some(n), _) => n
     (None, Some(t)) => t.name
@@ -100,35 +96,34 @@ fn fault_text(
   match fault {
     NoTable =>
       match name {
-        Some(n) => "表 \{n} が無い"
+        Some(n) => Some("表 \{n} が無い")
         None =>
-          "表の名前を省いた構造化参照が、表の外にある"
+          Some(
+            "表の名前を省いた構造化参照が、表の外にある",
+          )
       }
-    NoColumn(c) => "表 \{shown} に列 \{c} が無い"
+    NoColumn(c) => Some("表 \{shown} に列 \{c} が無い")
     NoHeaders =>
-      "表 \{shown} に見出しの行が無いのに #Headers を指す"
-    NoTotals => "表 \{shown} に集計の行が無いのに #Totals を指す"
-    NoData => "表 \{shown} にデータの行が無い"
-    ThisRowOutside => ""
+      Some("表 \{shown} に見出しの行が無いのに #Headers を指す")
+    NoTotals =>
+      Some("表 \{shown} に集計の行が無いのに #Totals を指す")
+    NoData => Some("表 \{shown} にデータの行が無い")
+    ThisRowOutside => None
   }
 }
 
 ///|
-/// xcel check の broken_refs。
+/// xcel check の broken_refs。セルなら sheet と at、名前の定義なら name。
 pub fn broken_refs_json(list : Array[BrokenRef]) -> Json {
   Json::array(
     list.map(b => {
       let o : Map[String, Json] = Map([])
-      match b.cell {
-        Some((s, at)) => {
+      match b.place {
+        Cell(s, at) => {
           o["sheet"] = Json::string(s)
           o["at"] = Json::string(at.to_a1())
         }
-        None => ()
-      }
-      match b.name {
-        Some(n) => o["name"] = Json::string(n)
-        None => ()
+        Name(n) => o["name"] = Json::string(n)
       }
       o["formula"] = Json::string(b.formula)
       o["reason"] = Json::string(b.reason)

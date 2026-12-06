@@ -283,7 +283,12 @@ pub(all) enum StructuredFault {
 
 ///|
 /// 構造化参照が指す範囲を、表の今の形で決める。table は r の表（名前を省いた形では式のセルの表）、
-/// at は式のセル。評価（eval_structured）と xcel check の両方がこれを通す。
+/// at は式のセル。評価（eval_structured）と xcel check の両方がこれを通す（check は ThisRowOutside 以外を「直さないと
+/// 壊れたまま」として出すので、下の確かめていない決まりがそのまま check の判定になる）。
+/// 列を行より先に見るので、データの行の外の `Sales[@zz]` は ThisRowOutside（#VALUE!）でなく NoColumn（#REF!）。
+/// FIXME: 見出しと集計の無い表の #REF!、表の外の行の #This Row の #VALUE!、集計の無い表の [#Data],[#Totals] を
+/// データの行だけにすること、別のシートの式の #This Row を行の番号だけで引くこと、知らない列と #This Row の外の
+/// どちらを先に見るかは、実機で確かめていない
 pub fn StructuredRef::resolve(
   self : StructuredRef,
   table : @core.Table?,

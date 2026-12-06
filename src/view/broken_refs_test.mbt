@@ -68,6 +68,8 @@ test "broken_refs は置き場所によらず指す先の無い構造化参照�
     ),
     ("D3", "[@a]*2", None),
     ("D3", "[@zz]*2", Some("表 Sales に列 zz が無い")),
+    // データの行の外でも、知らない列は #REF! として出す（列を行より先に見る）
+    ("Z1", "Sales[@zz]", Some("表 Sales に列 zz が無い")),
     // 表のデータの行の外の #This Row は #VALUE! で、置いた場所の問題なので出さない
     ("Z1", "Sales[@a]", None),
     // 2 つめの参照が指せなければ、それを出す
@@ -83,15 +85,14 @@ test "broken_refs は置き場所によらず指す先の無い構造化参照�
       Some(reason) =>
         [
           {
-            cell: Some(("Sheet1", @core.CellRef::parse(at).unwrap())),
-            name: None,
+            place: Cell("Sheet1", @core.CellRef::parse(at).unwrap()),
             formula: f,
             reason,
           },
         ]
       None => []
     }
-    assert_eq(got, expect, msg=f)
+    assert_eq(got, expect, msg=at + " " + f)
   }
 }
 

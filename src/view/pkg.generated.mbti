@@ -276,9 +276,14 @@ pub(all) struct AutoFilterBody {
 pub fn AutoFilterBody::to_json(Self) -> @json.Json
 
 #derive(Eq, @debug.Debug)
+pub(all) enum BrokenPlace {
+  Cell(String, @core.CellRef)
+  Name(String)
+}
+
+#derive(Eq, @debug.Debug)
 pub(all) struct BrokenRef {
-  cell : (String, @core.CellRef)?
-  name : String?
+  place : BrokenPlace
   formula : String
   reason : String
 }
