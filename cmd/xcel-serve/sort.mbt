@@ -153,8 +153,6 @@ fn apply_sort(
       track_human(edits.pending, { sheet: name, at: p.0, }, p.1)
     }
   }
-  // 条件付き書式の当たるセルの値が変わる
-  state.cf.clear()
   let comments_moved = comments.sort_rows(order)
   edits.version = version
   edits.rows_moved(version) |> ignore

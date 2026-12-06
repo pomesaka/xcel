@@ -16,16 +16,16 @@ fn read_reply(state : State, edits : Edits, body : String) -> (Int32, Json) {
   } else {
     None
   }
-  match (key, state.cf_answer) {
-    (Some(k), Some((v, q, reply))) if v == edits.version && q == k =>
-      return (200, reply)
+  let memo = state.memo(edits.version)
+  match (key, memo.cf_answer) {
+    (Some(k), Some((q, reply))) if q == k => return (200, reply)
     _ => ()
   }
   let reply = @view.answer(query, state.read_source(written=edits.version > 0)) catch {
     @view.ReadError(m) => return (400, error_json(m))
   }
   if key is Some(k) {
-    state.cf_answer = Some((edits.version, k, reply))
+    memo.cf_answer = Some((k, reply))
   }
   (200, reply)
 }

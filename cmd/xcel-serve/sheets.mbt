@@ -170,7 +170,6 @@ fn apply_sheet(
       }
     }
   }
-  state.cf.clear()
   rename_pending(edits.pending, edit)
   let removed = comments.edit_sheet(edit)
   edits.version += 1

@@ -53,8 +53,6 @@ fn handle_rules(
     Ok((reply, changed)) => {
       if changed {
         edits.version += 1
-        // 条件付き書式の表と評価器はシートの規則から作るので、作り直させる
-        state.cf.remove(sheet.name())
       }
       reply["version"] = Json::number(edits.version.to_double())
       reply["sheet"] = Json::string(sheet.name())
