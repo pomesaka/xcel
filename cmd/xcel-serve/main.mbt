@@ -28,6 +28,7 @@ async fn main {
     Some(p) => p
     None => "_build/js/release/build/web/web.js"
   }
+  let app_js = AppJsCache::new()
   // XCEL_TODAY を渡すと、TODAY() はその日、NOW() はその日の 0 時になる
   let now = match @env.get_env_var("XCEL_TODAY") {
     Some(d) =>
@@ -125,7 +126,7 @@ async fn main {
     match (req.meth, path) {
       (Get, "/") => send_text(conn, 200, "text/html; charset=utf-8", index_html)
       (Get, "/app.js") =>
-        send_app_js(conn, js_path, req.headers.get("if-none-match"))
+        send_app_js(conn, app_js, js_path, req.headers.get("if-none-match"))
       (Get, "/api/book") =>
         send_json(conn, 200, book_reply(state, edits).stringify())
       (Get, "/api/cell") =>
