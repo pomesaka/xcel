@@ -7,16 +7,18 @@
 /// - セルの外（結合、条件付き書式、入力規則、オートフィルター、固定、ハイパーリンク）: 部品の要素を読み、
 ///   同じ編集を当てたモデルから、範囲と式を書き直す。変わらない要素は元の文字のまま
 /// - 定義された名前: workbook.xml の definedName の式を書き直す
-/// - ずらせない部品（表、コメント、図、改ページ、拡張の規則など）は、書けば位置が食い違うので断る
+/// - 表、メモ、図: 部品の位置を同じ編集でずらす（placed.mbt）
+/// - ずらせない部品（改ページ、拡張の規則など）は、書けば位置が食い違うので断る
 
 ///|
-/// 行を動かすシートで、残してよい worksheet の直下の子。ほかの子（tableParts、legacyDrawing、drawing、
-/// rowBreaks、ignoredErrors、sortState、protectedRanges など）はセルの位置を持ち、ずらせないので断る。
+/// 行を動かすシートで、残してよい worksheet の直下の子。ほかの子（rowBreaks、ignoredErrors、sortState、
+/// protectedRanges、controls など）はセルの位置を持ち、ずらせないので断る。表、メモ、図（tableParts、legacyDrawing、
+/// drawing）は placed.mbt がずらす。
 let movable_children : Array[String] = [
   "sheetPr", "dimension", "sheetViews", "sheetFormatPr", "cols", "sheetData", "sheetCalcPr",
   "sheetProtection", "autoFilter", "mergeCells", "phoneticPr", "conditionalFormatting",
   "dataValidations", "hyperlinks", "printOptions", "pageMargins", "pageSetup", "headerFooter",
-  "colBreaks", "picture", "extLst",
+  "colBreaks", "picture", "extLst", "tableParts", "legacyDrawing", "drawing",
 ]
 
 ///|
@@ -434,7 +436,6 @@ fn part_edits(
   let slice = (s : Span) => src.unsafe_substring(start=s.start, end=s.end)
   let cols_move = moves.iter().any(e => e.axis() is Cols)
   check_sheet_movable(
-    archive,
     part,
     src,
     top,
@@ -547,11 +548,8 @@ fn part_edits(
 /// - 行を動かすシートの、セルの位置を持つのにずらさない子（movable_children の外）
 /// - データテーブル（`<f t="dataTable">` の r1、r2 をずらさない）と、色のスケールなどの式の閾値（`<cfvo type="formula">`）
 /// - 拡張（x14 の条件付き書式と入力規則、スパークライン）の範囲と式。ほかのシートの拡張も、編集したシートを指せば断る
-/// 図（`<drawing>`）は、アンカーが 1 つも無い（中身の無い）ものだけを通す。
 /// ユーザー設定のビュー（`<customSheetViews>`）は、改ページと並べ替えの状態を持たないものだけを通す。
-/// FIXME: アンカーのある図は、図の部品の xdr:from と xdr:to の行をずらせば書ける
 fn check_sheet_movable(
-  archive : Overlay,
   part : String,
   src : String,
   top : TopLevel,
@@ -571,9 +569,6 @@ fn check_sheet_movable(
         part,
         "<\{c.name}> holds column positions that a column edit cannot move",
       )
-    }
-    if moving && c.name == "drawing" && empty_drawing(archive, part, c) {
-      continue
     }
     // ユーザー設定のビューは通す。オートフィルターの範囲は part_edits がずらす。選んだセルと表示の左上
     // （selection、pane の topLeftCell）はずらさないが、ずれても表示の位置が変わるだけで、ブックの中身は食い違わない。
@@ -619,11 +614,7 @@ fn empty_drawing(
   part : String,
   child : TopChild,
 ) -> Bool raise XlsxError {
-  let id = child.attrs
-    .iter()
-    .find_first(a => a.0 == "id" || a.0.has_suffix(":id"))
-    .map(a => a.1)
-  guard id is Some(id) else { return false }
+  guard rel_id(child.attrs) is Some(id) else { return false }
   let rels = read_rels(archive, part)
   guard rels.search_by(r => r.id == id) is Some(i) else { return false }
   guard part_bytes(archive, rels[i].target) is Some(bytes) else { return false }
@@ -1166,6 +1157,12 @@ pub fn Book::check_line_edit(
   }
   if refused is Some(e) {
     raise e
+  }
+  // 表、メモ、図は、開いたときからの編集を全部当てた位置で確かめる（見出しの行を消すかは、前の編集で動いた位置で決まる）
+  if facts.placed is Ok(placed) {
+    let lines = moves_of(history.lines, name)
+    lines.push(edit)
+    placed.check(part, name, lines[:])
   }
   self.check_outside(archive, [name])
   check_freeze(part, s, edit)

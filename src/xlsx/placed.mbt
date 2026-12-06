@@ -1,0 +1,1043 @@
+///|
+/// シートに付く、セルの位置を持つ部品（表、メモ、図）の位置と、行と列の編集の書き戻し。
+/// core のモデルには入れず、ハイパーリンクの ref と同じく、開いたときの部品から読み、記録した行と列の編集を保存で当て直す。
+/// 編集の前の確かめ（Book::check_line_edit）と保存（save_placed）は、同じ Placed::check で断る。
+///
+/// - 表: ref と、中の autoFilter と sortState の ref を範囲と同じにずらす（中への挿入で伸びる）。計算列と集計の式は
+///   参照をずらす。見出しの行か集計の行を消す、データの行が無くなる、表を全部消す、表の列を足すか消す編集は断る
+/// - メモ: comments の ref、VML の x:Row と x:Column、スレッドのコメントの ref をセルと一緒に動かす。VML の x:Anchor
+///   （メモの箱の位置）は、セルが動いた差だけずらし、大きさを変えない。消えたセルのメモは、3 つの部品から消す
+/// - 図: twoCellAnchor（editAs が twoCell か無い）は from と to を別々に動かす（中への挿入で伸び、削除で縮む）。
+///   oneCellAnchor と editAs="oneCell" は from が動いた差だけ動かし、大きさを保つ。absoluteAnchor と editAs="absolute" は動かさない
+///
+/// Excel の実際の挙動（見出しの行の削除、図の全部の削除、メモの箱の位置）は確かめていない。
+/// FIXME: 見出しか集計の行を消す、表か図を全部消す、表の列を足すか消す編集は、Excel は受ける（未検証）。今は断る
+
+///|
+/// シートの、セルの位置を持つ部品の、開いたときの位置。
+priv struct Placed {
+  tables : Array[TablePlace]
+  notes : NotesPlace?
+  drawing : DrawingPlace?
+}
+
+///|
+/// 1 つの表（xl/tables/tableN.xml）。
+priv struct TablePlace {
+  part : String
+  range : @core.Range
+  /// 見出しの行の数（headerRowCount。既定 1）
+  header : Int32
+  /// 集計の行の数（totalsRowCount。既定 0）
+  totals : Int32
+  /// 計算列と集計の式（calculatedColumnFormula、totalsRowFormula）。参照をずらせるかを確かめるのに使う
+  formulas : Array[String]
+}
+
+///|
+/// メモ（legacy のコメント）。cells はメモのセル（comments の部品の comment の ref の順。部品が無ければ VML の箱の順）。
+priv struct NotesPlace {
+  /// comments の部品。Excel は必ず置くが、無ければ VML の箱だけを動かす
+  comments : String?
+  /// メモの箱を描く VML の部品（legacyDrawing）
+  vml : String
+  /// スレッドのコメントの部品
+  threaded : String?
+  cells : Array[@core.CellRef]
+}
+
+///|
+/// 図の部品（xl/drawings/drawingN.xml）と、根の直下のアンカーの並び。
+priv struct DrawingPlace {
+  part : String
+  anchors : Array[Anchor]
+}
+
+///|
+/// 図のアンカー。
+#derive(Eq, Debug)
+priv enum Anchor {
+  /// 両端がセルと一緒に動く（twoCellAnchor の editAs が twoCell か無い）
+  TwoCell(from~ : Mark, to~ : Mark)
+  /// 左上だけがセルと一緒に動き、大きさを保つ（oneCellAnchor は to が無い。twoCellAnchor の editAs="oneCell" は to を同じ差だけ動かす）
+  OneCell(from~ : Mark, to~ : Mark?)
+  /// 動かない（absoluteAnchor、twoCellAnchor の editAs="absolute"）
+  Absolute
+}
+
+///|
+/// アンカーの点。セル（0 から数えた行と列）と、セルの左上からのずれ（EMU）。
+#derive(Eq, Debug)
+priv struct Mark {
+  row : Int32
+  row_off : Int64
+  col : Int32
+  col_off : Int64
+}
+
+///|
+fn Mark::pos(self : Mark, axis : @core.Axis) -> Int32 {
+  match axis {
+    Rows => self.row
+    Cols => self.col
+  }
+}
+
+///|
+fn Mark::off(self : Mark, axis : @core.Axis) -> Int64 {
+  match axis {
+    Rows => self.row_off
+    Cols => self.col_off
+  }
+}
+
+///|
+fn Mark::at(self : Mark, axis : @core.Axis, pos : Int32, off : Int64) -> Mark {
+  match axis {
+    Rows => { ..self, row: pos, row_off: off, }
+    Cols => { ..self, col: pos, col_off: off, }
+  }
+}
+
+///|
+/// 点を 1 つの編集で動かす。消える行か列の中の点は、消えた所（残った次の行か列の頭）に寄せる。
+/// end は図の右下の点か。右下の点がちょうど挿入の位置の頭（ずれ 0）にあれば、図はその行を覆わないので動かさない。
+/// シートの端の外へ出れば None。
+fn Mark::moved(self : Mark, e : @core.LineEdit, end : Bool) -> Mark? {
+  let axis = e.axis()
+  let (i, off) = (self.pos(axis), self.off(axis))
+  match e {
+    Insert(at~, ..) if end && i == at && off == 0L => Some(self)
+    Insert(..) => e.index(i).map(n => self.at(axis, n, off))
+    Delete(at~, ..) =>
+      match e.index(i) {
+        Some(n) => Some(self.at(axis, n, off))
+        None => Some(self.at(axis, at, 0L))
+      }
+  }
+}
+
+///|
+fn axis_limit(axis : @core.Axis) -> Int32 {
+  match axis {
+    Rows => @core.MAX_ROWS
+    Cols => @core.MAX_COLS
+  }
+}
+
+///|
+/// アンカーを 1 つの編集で動かす。断るなら理由。
+fn Anchor::after_one(
+  self : Anchor,
+  e : @core.LineEdit,
+) -> Result[Anchor, String] {
+  let axis = e.axis()
+  match self {
+    Absolute => Ok(self)
+    TwoCell(from~, to~) => {
+      guard from.moved(e, false) is Some(f) && to.moved(e, true) is Some(t) else {
+        return Err("a drawing would go past the edge of the sheet")
+      }
+      let before = (from.pos(axis), from.off(axis)) <
+        (to.pos(axis), to.off(axis))
+      let after = (f.pos(axis), f.off(axis)) < (t.pos(axis), t.off(axis))
+      // 大きさ 0 の図は、ちょうどその行への挿入で from だけが動き、向きが逆になる
+      if (f.pos(axis), f.off(axis)) > (t.pos(axis), t.off(axis)) {
+        return Err("a drawing of zero size cannot be moved by this edit")
+      }
+      if before && !after {
+        return Err(
+          "deleting every row or column under a drawing is not supported",
+        )
+      }
+      Ok(TwoCell(from=f, to=t))
+    }
+    OneCell(from~, to~) => {
+      guard from.moved(e, false) is Some(f) else {
+        return Err("a drawing would go past the edge of the sheet")
+      }
+      let d = f.pos(axis) - from.pos(axis)
+      match to {
+        None => Ok(OneCell(from=f, to=None))
+        Some(t) => {
+          let n = t.pos(axis) + d
+          guard n < axis_limit(axis) else {
+            return Err("a drawing would go past the edge of the sheet")
+          }
+          Ok(OneCell(from=f, to=Some(t.at(axis, n, t.off(axis)))))
+        }
+      }
+    }
+  }
+}
+
+///|
+/// アンカーを編集の並びで順に動かす。
+fn Anchor::after(
+  self : Anchor,
+  edits : ArrayView[@core.LineEdit],
+) -> Result[Anchor, String] {
+  let mut a = self
+  for e in edits {
+    match a.after_one(e) {
+      Ok(x) => a = x
+      Err(m) => return Err(m)
+    }
+  }
+  Ok(a)
+}
+
+///|
+/// アンカーが覆うセルの範囲。動かない図は None（セルの位置を持たない）。
+fn Anchor::cells(self : Anchor) -> @core.Range? {
+  match self {
+    Absolute => None
+    TwoCell(from~, to~) | OneCell(from~, to=Some(to)) =>
+      Some({
+        start: { row: from.row, col: from.col, },
+        end: { row: to.row, col: to.col, },
+      })
+    OneCell(from~, to=None) =>
+      Some({
+        start: { row: from.row, col: from.col, },
+        end: { row: from.row, col: from.col, },
+      })
+  }
+}
+
+///|
+/// 表の範囲を 1 つの編集で動かす。断るなら理由。
+fn TablePlace::after_one(
+  self : TablePlace,
+  range : @core.Range,
+  e : @core.LineEdit,
+) -> Result[@core.Range, String] {
+  let name = self.part
+  // 計算列と集計の式の A1 の参照を、Excel がどの行を基準に読むか（最初のデータの行か）は確かめていない。
+  // 最初のデータの行が変わる編集では、式をずらす向きが決まらないので断る。
+  // FIXME: Excel が最初のデータの行の挿入と削除で calculatedColumnFormula をどう書くかを、保存した XML で確かめる
+  if !self.formulas.is_empty() && e.axis() is Rows {
+    let first = range.start.row + self.header
+    let touches = match e {
+      Insert(at~, ..) => self.header > 0 && at == first
+      Delete(at~, count~, ..) => at <= first && first <= at + count - 1
+    }
+    if touches {
+      return Err(
+        "inserting or deleting the first data row of the table \{name} with a calculated column or totals formula is not supported",
+      )
+    }
+  }
+  match (e, e.axis()) {
+    (Insert(..), Rows) =>
+      match e.range(range) {
+        Some(r) if r.end.row - r.start.row >= range.end.row - range.start.row =>
+          Ok(r)
+        _ => Err("the table \{name} would go past the edge of the sheet")
+      }
+    (Delete(at~, count~, ..), Rows) => {
+      let (first, last) = (range.start.row, range.end.row)
+      let gone_last = at + count - 1
+      let gone = (a : Int32, b : Int32) => a <= b && a <= gone_last && b >= at
+      if gone(first, first + self.header - 1) ||
+        gone(last - self.totals + 1, last) {
+        return Err(
+          "deleting the header or totals row of the table \{name} is not supported",
+        )
+      }
+      match e.range(range) {
+        Some(r) if r.end.row - r.start.row + 1 > self.header + self.totals =>
+          Ok(r)
+        _ =>
+          Err("deleting every data row of the table \{name} is not supported")
+      }
+    }
+    (Insert(..), Cols) =>
+      if e.splits(range) {
+        Err(
+          "inserting a column inside the table \{name} is not supported (its columns are not rewritten)",
+        )
+      } else {
+        match e.range(range) {
+          Some(r) => Ok(r)
+          None => Err("the table \{name} would go past the edge of the sheet")
+        }
+      }
+    (Delete(at~, count~, ..), Cols) =>
+      if range.start.col <= at + count - 1 && range.end.col >= at {
+        Err(
+          "deleting a column of the table \{name} is not supported (its columns are not rewritten)",
+        )
+      } else {
+        match e.range(range) {
+          Some(r) => Ok(r)
+          None => Err("the table \{name} would go past the edge of the sheet")
+        }
+      }
+  }
+}
+
+///|
+/// 表の範囲を編集の並びで順に動かす。計算列と集計の式は、読めて参照をずらせることも確かめる。
+/// sheet は表のあるシートの、開いたときの名前（式の参照の home）。
+fn TablePlace::after(
+  self : TablePlace,
+  sheet : String,
+  edits : ArrayView[@core.LineEdit],
+) -> Result[@core.Range, String] {
+  let mut r = self.range
+  for e in edits {
+    match self.after_one(r, e) {
+      Ok(x) => r = x
+      Err(m) => return Err(m)
+    }
+  }
+  for f in self.formulas {
+    if table_formula_after(f, sheet, edits) is None {
+      return Err(
+        "a calculated column or totals formula of the table \{self.part} cannot be read, so its references cannot be moved",
+      )
+    }
+  }
+  Ok(r)
+}
+
+///|
+/// 表の式に編集を順に当てた綴り。読めなければ None。
+fn table_formula_after(
+  text : String,
+  sheet : String,
+  edits : ArrayView[@core.LineEdit],
+) -> String? {
+  let mut t = text
+  for e in edits {
+    match @formula.line_edit_rewrite(sheet, e)(t, sheet, 0, 0) {
+      Some(x) => t = x
+      None => return None
+    }
+  }
+  Some(t)
+}
+
+///|
+/// 編集の並び（そのシートの、開いたときからの全部）を当てて書き戻せるか。断るなら XlsxError。
+/// sheet はシートの開いたときの名前。
+fn Placed::check(
+  self : Placed,
+  part : String,
+  sheet : String,
+  edits : ArrayView[@core.LineEdit],
+) -> Unit raise XlsxError {
+  for t in self.tables {
+    if t.after(sheet, edits) is Err(m) {
+      raise fail(part, m)
+    }
+  }
+  if self.drawing is Some(d) {
+    for a in d.anchors {
+      if a.after(edits) is Err(m) {
+        raise fail(part, m)
+      }
+    }
+  }
+}
+
+///|
+/// 範囲（今の番地）が、表、メモのセル、図のアンカーに掛かれば、その理由。lines はシートの開いたときからの行と列の編集で、
+/// 今の位置を求めるのに使う。範囲の移動と並べ替えは部品を書き直さないので、掛かれば断る。
+/// FIXME: Excel は、切り取りと貼り付けと並べ替えでメモをセルと一緒に動かす（未検証）
+fn Placed::overlap(
+  self : Placed,
+  sheet : String,
+  lines : ArrayView[@core.LineEdit],
+  range : @core.Range,
+) -> String? {
+  // lines は check を通った編集なので、after が断る枝（読めない式、動かせない図）には実際には届かない。届いたら断る側にする
+  for t in self.tables {
+    match t.after(sheet, lines) {
+      Ok(r) if !r.overlaps(range) => ()
+      _ =>
+        return Some("the range \{range.to_a1()} overlaps the table \{t.part}")
+    }
+  }
+  if self.notes is Some(n) {
+    for c in n.cells {
+      guard @core.cell_after(lines, c) is Some(at) else { continue }
+      if range.overlaps({ start: at, end: at, }) {
+        return Some("the range \{range.to_a1()} has a note at \{at.to_a1()}")
+      }
+    }
+  }
+  if self.drawing is Some(d) {
+    for a in d.anchors {
+      match a.after(lines) {
+        Ok(x) =>
+          match x.cells() {
+            Some(r) if r.overlaps(range) =>
+              return Some(
+                "the range \{range.to_a1()} is under a drawing at \{r.to_a1()}",
+              )
+            _ => ()
+          }
+        Err(_) =>
+          return Some(
+            "the range \{range.to_a1()} is near a drawing that cannot move",
+          )
+      }
+    }
+  }
+  None
+}
+
+///|
+/// 要素の関係の id（`r:id` などの、局所名が id の属性）。
+fn rel_id(attrs : Map[String, String]) -> String? {
+  attrs
+  .iter()
+  .find_first(a => a.0 == "id" || a.0.has_suffix(":id"))
+  .map(a => a.1)
+}
+
+///|
+/// 関係の id（`r:id` などの属性）が指す部品。見つからなければ断る。
+fn rel_target(
+  part : String,
+  rels : Array[Rel],
+  attrs : Map[String, String],
+) -> String raise XlsxError {
+  guard rel_id(attrs) is Some(id) && rels.search_by(r => r.id == id) is Some(i) else {
+    raise fail(part, "a related part of the sheet is not found")
+  }
+  rels[i].target
+}
+
+///|
+/// シートの部品から、表、メモ、図の位置を読む。読めない部品があれば断る（位置を書き戻せないため）。
+fn read_placed(
+  archive : Overlay,
+  part : String,
+  src : String,
+  top : TopLevel,
+) -> Placed raise XlsxError {
+  let rels = read_rels(archive, part)
+  let tables = []
+  let mut notes : NotesPlace? = None
+  let mut drawing : DrawingPlace? = None
+  for c in top.children {
+    match c.name {
+      "tableParts" => {
+        let e = element_of(
+          part,
+          src.unsafe_substring(start=c.span.start, end=c.span.end),
+        )
+        for t in children(e, "tablePart") {
+          let attrs : Map[String, String] = Map([])
+          for a in t.attrs {
+            attrs[a.name] = a.value()
+          }
+          tables.push(read_table(archive, rel_target(part, rels, attrs)))
+        }
+      }
+      "legacyDrawing" => {
+        let vml = rel_target(part, rels, c.attrs)
+        let comments = rels.search_by(r => rel_kind(r) == "comments")
+        let threaded = rels.search_by(r => rel_kind(r) == "threadedComment")
+        notes = Some(
+          read_notes(
+            archive,
+            comments.map(i => rels[i].target),
+            vml,
+            threaded.map(i => rels[i].target),
+          ),
+        )
+      }
+      "drawing" => {
+        let target = rel_target(part, rels, c.attrs)
+        drawing = Some({ part: target, anchors: read_anchors(archive, target), })
+      }
+      _ => ()
+    }
+  }
+  // メモの部品が legacyDrawing の無いシートに付くことはない（Excel は VML で箱を描く）。あれば位置を書けないので断る
+  if notes is None && rels.iter().any(r => rel_kind(r) == "comments") {
+    raise fail(part, "comments without a legacy drawing are not supported")
+  }
+  { tables, notes, drawing, }
+}
+
+///|
+fn read_table(archive : Overlay, name : String) -> TablePlace raise XlsxError {
+  let root = parse_part(archive, name)
+  guard root.attr("ref") is Some(r) && @core.Range::parse(r) is Some(range) else {
+    raise fail(name, "a table without ref")
+  }
+  let header = attr_int(name, root, "headerRowCount").unwrap_or(1)
+  let totals = attr_int(name, root, "totalsRowCount").unwrap_or(0)
+  let formulas = []
+  if child(root, "tableColumns") is Some(cols) {
+    for col in children(cols, "tableColumn") {
+      for f in col.elements() {
+        if named(f, "calculatedColumnFormula") || named(f, "totalsRowFormula") {
+          formulas.push(f.text())
+        }
+      }
+    }
+  }
+  { part: name, range, header, totals, formulas, }
+}
+
+///|
+fn read_notes(
+  archive : Overlay,
+  comments : String?,
+  vml : String,
+  threaded : String?,
+) -> NotesPlace raise XlsxError {
+  let (_, vml_text) = part_text(archive, vml)
+  // Note でない ClientData（フォームのコントロール）は、メモでないので位置を書き戻せない
+  for s in vml_shapes(vml, vml_text) {
+    if s.note is None {
+      raise fail(
+        vml, "a legacy drawing with objects other than notes is not supported",
+      )
+    }
+  }
+  guard comments is Some(name) else {
+    let cells = vml_shapes(vml, vml_text).filter_map(s => {
+      s.note.map(n => @core.CellRef::{ row: n.0, col: n.1, })
+    })
+    return { comments: None, vml, threaded, cells, }
+  }
+  let root = parse_part(archive, name)
+  let cells = []
+  if child(root, "commentList") is Some(list) {
+    for c in children(list, "comment") {
+      guard c.attr("ref") is Some(r) && @core.Range::parse(r) is Some(at) else {
+        raise fail(name, "a comment without ref")
+      }
+      cells.push(at.start)
+    }
+  }
+  { comments: Some(name), vml, threaded, cells, }
+}
+
+///|
+/// VML の 1 つの v:shape。note はメモの ClientData の (行, 列)。ClientData はあるが Note でなければ None。
+priv struct VmlShape {
+  span : (Int32, Int32)
+  note : (Int32, Int32)?
+}
+
+///|
+/// VML の v:shape を文字で探す。VML は XML として読めないことがあるので、木にしない。
+/// ClientData の無い shape は飛ばす（セルの位置を持たない）。
+fn vml_shapes(name : String, text : String) -> Array[VmlShape] raise XlsxError {
+  let out = []
+  let mut pos = 0
+  while text.unsafe_view(start=pos, end=text.length()).find("<v:shape")
+        is Some(i) {
+    let start = pos + i
+    let after = start + "<v:shape".length()
+    // <v:shapetype> は飛ばす
+    if after < text.length() &&
+      !" \t\r\n>".contains_char(text.at(after).unsafe_to_char()) {
+      pos = after
+      continue
+    }
+    guard text.unsafe_view(start~, end=text.length()).find("</v:shape>")
+      is Some(j) else {
+      raise fail(name, "a v:shape is not closed")
+    }
+    let end = start + j + "</v:shape>".length()
+    let body = text.unsafe_substring(start~, end~)
+    pos = end
+    guard body.contains("ClientData") else { continue }
+    let note = if body.contains("ObjectType=\"Note\"") {
+      match (vml_int(body, "x:Row"), vml_int(body, "x:Column")) {
+        (Some(r), Some(c)) => Some((r, c))
+        _ => raise fail(name, "a note without x:Row or x:Column")
+      }
+    } else {
+      None
+    }
+    out.push({ span: (start, end), note, })
+  }
+  if out.is_empty() && text.contains("ClientData") {
+    raise fail(
+      name, "the legacy drawing is not written with the v: and x: prefixes",
+    )
+  }
+  out
+}
+
+///|
+/// VML の `<tag>数</tag>` の数。
+fn vml_int(body : String, tag : String) -> Int32? {
+  guard vml_text_span(body, tag) is Some((s, e)) else { return None }
+  Some(@string.parse_int(body.unsafe_view(start=s, end=e).trim())) catch {
+    _ => None
+  }
+}
+
+///|
+/// VML の `<tag>…</tag>` の中身の位置。
+fn vml_text_span(body : String, tag : String) -> (Int32, Int32)? {
+  let open = "<" + tag + ">"
+  guard body.find(open) is Some(i) else { return None }
+  let s = i + open.length()
+  guard body.unsafe_view(start=s, end=body.length()).find("</" + tag + ">")
+    is Some(j) else {
+    return None
+  }
+  Some((s, s + j))
+}
+
+///|
+/// 図の部品の、根の直下のアンカーを読む。
+fn read_anchors(
+  archive : Overlay,
+  name : String,
+) -> Array[Anchor] raise XlsxError {
+  let (_, src) = part_text(archive, name)
+  let top = top_level(name, src)
+  let out = []
+  for c in top.children {
+    match c.name {
+      "twoCellAnchor" | "oneCellAnchor" | "absoluteAnchor" =>
+        out.push(
+          read_anchor(
+            name,
+            element_of(
+              name,
+              src.unsafe_substring(start=c.span.start, end=c.span.end),
+            ),
+          ),
+        )
+      // Excel が新しい図（グラフの種類など）を古い版向けの図と並べて包む mc:AlternateContent は、中のアンカーを読まない
+      "AlternateContent" =>
+        raise fail(name, "a drawing in mc:AlternateContent cannot be moved")
+      _ => ()
+    }
+  }
+  out
+}
+
+///|
+fn read_anchor(name : String, e : @xml.Element) -> Anchor raise XlsxError {
+  let mark = (tag : String) => {
+    guard child(e, tag) is Some(m) else {
+      raise fail(name, "an anchor without \{tag}")
+    }
+    let num = (t : String) => {
+      guard child(m, t) is Some(x) else {
+        raise fail(name, "an anchor without \{t}")
+      }
+      @string.parse_int64(x.text().trim()) catch {
+        _ => raise fail(name, "\{t} is not an integer")
+      }
+    }
+    {
+      row: num("row").to_int(),
+      row_off: num("rowOff"),
+      col: num("col").to_int(),
+      col_off: num("colOff"),
+    }
+  }
+  match local_name(e.name) {
+    "absoluteAnchor" => Absolute
+    "oneCellAnchor" => OneCell(from=mark("from"), to=None)
+    _ =>
+      match e.attr("editAs") {
+        Some("absolute") => Absolute
+        Some("oneCell") => OneCell(from=mark("from"), to=Some(mark("to")))
+        _ => TwoCell(from=mark("from"), to=mark("to"))
+      }
+  }
+}
+
+///|
+/// 行と列の編集を当てた表、メモ、図の部品を書く。moves はそのシートの編集（当てた順）、sheet はシートの開いたときの名前。
+/// 変わらない部品は元のバイト列のまま。
+fn save_placed(
+  archive : Overlay,
+  part : String,
+  sheet : String,
+  placed : Placed,
+  moves : Array[@core.LineEdit],
+) -> Unit raise XlsxError {
+  if moves.is_empty() {
+    return
+  }
+  placed.check(part, sheet, moves[:])
+  for t in placed.tables {
+    save_table(archive, t, sheet, moves)
+  }
+  if placed.notes is Some(n) {
+    save_notes(archive, n, moves)
+  }
+  if placed.drawing is Some(d) {
+    save_drawing(archive, d, moves)
+  }
+}
+
+///|
+/// 部品の文字に編集を当てて書く。編集が無ければ触らない。
+fn put_edits(
+  archive : Overlay,
+  name : String,
+  bom : Bool,
+  src : String,
+  edits : Array[(Int32, Int32, String)],
+) -> Unit {
+  if edits.is_empty() {
+    return
+  }
+  edits.sort_by((x, y) => x.0.compare(y.0))
+  put_text(archive, name, bom, apply_edits(src, edits))
+}
+
+///|
+/// 表の中の範囲（autoFilter、sortState、sortCondition の ref）が移る先。new は表の範囲の編集の後。
+/// 行の端が表の境（表の最初の行、最初のデータの行、最後のデータの行、最後の行）にあれば、表の新しい境に合わせる。
+/// WHY: 表は集計の行の位置への挿入で伸び、最初のデータの行への挿入で見出しの下に行が入るが、range_after は
+/// 範囲の端への挿入で伸ばさない。中の範囲を range_after だけで動かすと、足した行が絞り込みと並べ替えの外に出る
+fn TablePlace::inner_after(
+  self : TablePlace,
+  new : @core.Range,
+  inner : @core.Range,
+  moves : ArrayView[@core.LineEdit],
+) -> @core.Range? {
+  guard @core.range_after(moves, inner) is Some(base) else { return None }
+  let old = self.range
+  let data_first = (r : @core.Range) => r.start.row + self.header
+  let data_last = (r : @core.Range) => r.end.row - self.totals
+  let first = if inner.start.row == old.start.row {
+    new.start.row
+  } else if inner.start.row == data_first(old) {
+    data_first(new)
+  } else {
+    base.start.row
+  }
+  let last = if inner.end.row == old.end.row {
+    new.end.row
+  } else if inner.end.row == data_last(old) {
+    data_last(new)
+  } else {
+    base.end.row
+  }
+  Some({
+    start: { ..base.start, row: first, },
+    end: { ..base.end, row: last, },
+  })
+}
+
+///|
+/// 要素とその子孫の ref の属性を、move で移した範囲にする。変わったら true。
+fn shift_refs(
+  name : String,
+  e : @xml.Element,
+  move : (@core.Range) -> @core.Range?,
+) -> Bool raise XlsxError {
+  let mut changed = false
+  if e.attr("ref") is Some(r) && @core.Range::parse(r) is Some(range) {
+    guard move(range) is Some(moved) else {
+      raise fail(name, "the range \{r} would be deleted")
+    }
+    if moved != range {
+      set_attr(name, e, "ref", moved.to_a1())
+      changed = true
+    }
+  }
+  for c in e.elements() {
+    if shift_refs(name, c, move) {
+      changed = true
+    }
+  }
+  changed
+}
+
+///|
+/// 要素の文字を value にする。
+fn set_text(
+  name : String,
+  e : @xml.Element,
+  value : String,
+) -> Unit raise XlsxError {
+  e.children.clear()
+  e.children.push(
+    @xml.Node::text(
+      @xml.Text::of(value) catch {
+        err => raise fail(name, "cannot write \{e.name}: \{err}")
+      },
+    ),
+  )
+}
+
+///|
+fn save_table(
+  archive : Overlay,
+  t : TablePlace,
+  sheet : String,
+  moves : Array[@core.LineEdit],
+) -> Unit raise XlsxError {
+  let name = t.part
+  let range = match t.after(sheet, moves[:]) {
+    Ok(r) => r
+    Err(m) => raise fail(name, m)
+  }
+  let (bom, src) = part_text(archive, name)
+  let top = top_level(name, src)
+  let edits : Array[(Int32, Int32, String)] = []
+  if range != t.range {
+    let tag = src.unsafe_substring(start=top.root.start, end=top.root.tag_end)
+    edits.push(
+      (
+        top.root.start,
+        top.root.tag_end,
+        start_tag(name, tag, [("ref", Some(range.to_a1()))]),
+      ),
+    )
+  }
+  for c in top.children {
+    let slice = src.unsafe_substring(start=c.span.start, end=c.span.end)
+    match c.name {
+      "autoFilter" | "sortState" => {
+        let e = element_of(name, slice)
+        if shift_refs(name, e, r => t.inner_after(range, r, moves[:])) {
+          edits.push((c.span.start, c.span.end, e.to_string()))
+        }
+      }
+      "tableColumns" if !t.formulas.is_empty() => {
+        let e = element_of(name, slice)
+        let mut changed = false
+        for col in children(e, "tableColumn") {
+          for f in col.elements() {
+            guard named(f, "calculatedColumnFormula") ||
+              named(f, "totalsRowFormula") else {
+              continue
+            }
+            let before = f.text()
+            guard table_formula_after(before, sheet, moves[:]) is Some(after) else {
+              raise fail(name, "cannot read the formula \{before}")
+            }
+            if after != before {
+              set_text(name, f, after)
+              changed = true
+            }
+          }
+        }
+        if changed {
+          edits.push((c.span.start, c.span.end, e.to_string()))
+        }
+      }
+      _ => ()
+    }
+  }
+  put_edits(archive, name, bom, src, edits)
+}
+
+///|
+fn save_notes(
+  archive : Overlay,
+  n : NotesPlace,
+  moves : Array[@core.LineEdit],
+) -> Unit raise XlsxError {
+  if n.comments is Some(name) {
+    let (bom, src) = part_text(archive, name)
+    let top = top_level(name, src)
+    let edits = []
+    for c in top.children {
+      guard c.name == "commentList" else { continue }
+      let e = element_of(
+        name,
+        src.unsafe_substring(start=c.span.start, end=c.span.end),
+      )
+      let mut changed = false
+      let gone : Array[@xml.Element] = []
+      for x in children(e, "comment") {
+        guard x.attr("ref") is Some(r) && @core.Range::parse(r) is Some(at) else {
+          continue
+        }
+        match @core.cell_after(moves[:], at.start) {
+          None => {
+            gone.push(x)
+            changed = true
+          }
+          Some(to) if to != at.start => {
+            set_attr(name, x, "ref", to.to_a1())
+            changed = true
+          }
+          Some(_) => ()
+        }
+      }
+      e.children.retain(node => {
+        !(node is Element(x) && gone.iter().any(g => physical_equal(g, x)))
+      })
+      if changed {
+        edits.push((c.span.start, c.span.end, e.to_string()))
+      }
+    }
+    put_edits(archive, name, bom, src, edits)
+  }
+  save_vml(archive, n.vml, moves)
+  if n.threaded is Some(name) {
+    let (bom, src) = part_text(archive, name)
+    let top = top_level(name, src)
+    let edits = []
+    for c in top.children {
+      guard c.name == "threadedComment" &&
+        c.attrs.get("ref") is Some(r) &&
+        @core.Range::parse(r) is Some(at) else {
+        continue
+      }
+      match @core.cell_after(moves[:], at.start) {
+        None => edits.push((c.span.start, c.span.end, ""))
+        Some(to) if to != at.start => {
+          let tag = src.unsafe_substring(start=c.span.start, end=c.span.tag_end)
+          edits.push(
+            (
+              c.span.start,
+              c.span.tag_end,
+              start_tag(name, tag, [("ref", Some(to.to_a1()))]),
+            ),
+          )
+        }
+        Some(_) => ()
+      }
+    }
+    put_edits(archive, name, bom, src, edits)
+  }
+}
+
+///|
+/// VML のメモの箱を、セルと一緒に動かす。消えたセルの箱は消す。
+fn save_vml(
+  archive : Overlay,
+  name : String,
+  moves : Array[@core.LineEdit],
+) -> Unit raise XlsxError {
+  let (bom, src) = part_text(archive, name)
+  let edits = []
+  for s in vml_shapes(name, src) {
+    guard s.note is Some((row, col)) else { continue }
+    let (start, end) = s.span
+    match @core.cell_after(moves[:], { row, col, }) {
+      None => edits.push((start, end, ""))
+      Some(to) if to.row != row || to.col != col => {
+        let body = src.unsafe_substring(start~, end~)
+        let inner : Array[(Int32, Int32, String)] = []
+        let put = (tag : String, text : String) => {
+          if vml_text_span(body, tag) is Some((a, b)) {
+            inner.push((a, b, text))
+          }
+        }
+        put("x:Row", to.row.to_string())
+        put("x:Column", to.col.to_string())
+        if vml_text_span(body, "x:Anchor") is Some((a, b)) {
+          let anchor = vml_anchor(
+            name,
+            body.unsafe_substring(start=a, end=b),
+            to.row - row,
+            to.col - col,
+          )
+          inner.push((a, b, anchor))
+        }
+        inner.sort_by((x, y) => x.0.compare(y.0))
+        edits.push((start, end, apply_edits(body, inner)))
+      }
+      Some(_) => ()
+    }
+  }
+  put_edits(archive, name, bom, src, edits)
+}
+
+///|
+/// x:Anchor（左の列, ずれ, 上の行, ずれ, 右の列, ずれ, 下の行, ずれ）の行と列を、drow と dcol だけずらす。
+/// 箱が 0 より前に出るなら、0 で止めて大きさを保つ（左上と右下を同じだけ動かす）。
+fn vml_anchor(
+  name : String,
+  text : String,
+  drow : Int32,
+  dcol : Int32,
+) -> String raise XlsxError {
+  let items = text.split(",").map(s => s.trim().to_owned()).collect()
+  guard items.length() == 8 else {
+    raise fail(name, "x:Anchor does not have 8 numbers")
+  }
+  let n = []
+  for s in items {
+    n.push(
+      @string.parse_int(s) catch {
+        _ => raise fail(name, "x:Anchor has a number that is not an integer")
+      },
+    )
+  }
+  let clamp = (d : Int32, a : Int32, b : Int32) => {
+    let low = -(if a < b { a } else { b })
+    if d < low {
+      low
+    } else {
+      d
+    }
+  }
+  let dc = clamp(dcol, n[0], n[4])
+  let dr = clamp(drow, n[2], n[6])
+  n[0] += dc
+  n[4] += dc
+  n[2] += dr
+  n[6] += dr
+  n.map(x => x.to_string()).join(", ")
+}
+
+///|
+fn save_drawing(
+  archive : Overlay,
+  d : DrawingPlace,
+  moves : Array[@core.LineEdit],
+) -> Unit raise XlsxError {
+  let name = d.part
+  let (bom, src) = part_text(archive, name)
+  let top = top_level(name, src)
+  let edits = []
+  let mut k = 0
+  for c in top.children {
+    guard c.name == "twoCellAnchor" ||
+      c.name == "oneCellAnchor" ||
+      c.name == "absoluteAnchor" else {
+      continue
+    }
+    let before = d.anchors[k]
+    k += 1
+    let after = match before.after(moves[:]) {
+      Ok(a) => a
+      Err(m) => raise fail(name, m)
+    }
+    guard after != before else { continue }
+    let e = element_of(
+      name,
+      src.unsafe_substring(start=c.span.start, end=c.span.end),
+    )
+    let write = (tag : String, m : Mark) => {
+      guard child(e, tag) is Some(x) else { return }
+      let put = (t : String, v : String) => {
+        if child(x, t) is Some(y) {
+          set_text(name, y, v)
+        }
+      }
+      put("row", m.row.to_string())
+      put("rowOff", m.row_off.to_string())
+      put("col", m.col.to_string())
+      put("colOff", m.col_off.to_string())
+    }
+    match after {
+      TwoCell(from~, to~) | OneCell(from~, to=Some(to)) => {
+        write("from", from)
+        write("to", to)
+      }
+      OneCell(from~, to=None) => write("from", from)
+      Absolute => ()
+    }
+    edits.push((c.span.start, c.span.end, e.to_string()))
+  }
+  put_edits(archive, name, bom, src, edits)
+}

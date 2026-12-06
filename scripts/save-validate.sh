@@ -210,6 +210,12 @@ case_filter() {
 case_filter_clear() {
   x filter --sheet N --clear
 }
+case_placed() {
+  x insert-rows --sheet P 4 2        # 表の中（伸びる）、メモ D4 と図の上
+  x delete-rows --sheet P 7          # 表のデータの行
+  x insert-cols --sheet P A          # 表、メモ、図が右へ
+  x delete-rows --sheet P 6          # メモ（E6）の行。メモと VML の箱を消す
+}
 case_filter_add() {
   x filter --sheet S1 '{"range":"A1:D20","columns":[{"col":"B","values":[],"blank":true}]}'
 }
@@ -217,7 +223,7 @@ case_filter_add() {
 all_cases() {
   local b="$work/books"
   mkdir -p "$b"
-  for m in cols merge move sheets size sort style; do
+  for m in cols merge move placed sheets size sort style; do
     python3 -I "$verify/make_${m}_book.py" "$b" >/dev/null
   done
   python3 -I "$root/scripts/make-check-book.py" "$b/full.xlsx"
@@ -245,6 +251,7 @@ all_cases() {
   run hidden_full "$b/full.xlsx"
   run filter "$b/merge.xlsx"
   run filter_clear "$b/merge.xlsx"
+  run placed "$b/placed.xlsx"
   run filter_add "$b/size.xlsx"
 }
 

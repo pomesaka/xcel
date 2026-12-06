@@ -3,12 +3,12 @@
 /// 移動は記録せず、保存は開いたときの部品と今のモデルを比べて書く（セル、結合、規則、名前の定義の式）。
 /// 比べで書けない、セルの位置を持つ部品が元か先の範囲に掛かれば、保存の後に位置が食い違うので断る。
 /// - 元か先のシートの、ハイパーリンクの ref が元か先の範囲と重なる
-/// - 元か先のシートが、行の編集で断る部品（lines.mbt の check_sheet_movable。表、メモ、アンカーのある図、改ページ、
-///   データテーブル、拡張、色のスケールなどの式の閾値など）を持つ
+/// - 元か先のシートが、行の編集で断る部品（lines.mbt の check_sheet_movable。改ページ、データテーブル、拡張、
+///   色のスケールなどの式の閾値など）を持つ
+/// - 元か先の範囲が、表、メモのセル、図のアンカーに掛かる（placed.mbt の Placed::overlap）
 /// - 元の範囲に、解釈しない種類の条件付き書式（色のスケール、データバー、アイコン、上位など）が掛かる
 /// - シートの外の部品（グラフ、ピボットのキャッシュ、表の計算列）か、ほかのシートの拡張が、元か先のシートを指す
 /// 足したシート（開いたときに無かったシート）は部品が無く、保存で空の部品と比べるので確かめない。
-/// FIXME: 表、メモ、図は、範囲が元と先に掛かるときだけ断れば足りる（表の ref、メモと図のアンカーを読めば）。
 /// Excel が切り取りと貼り付けで図を動かすかは確かめていない
 pub fn Book::check_move(
   self : Book,
@@ -49,11 +49,20 @@ pub fn Book::check_move(
   add(mv.from_sheet, mv.from)
   add(mv.to_sheet, mv.dest())
   for t in targets {
-    let (part, _, ranges) = t
+    let (part, name, ranges) = t
     let facts = self.part_facts(archive, part)
-    // セルの位置を持つ部品の決まりは、行の編集と同じ（残してよい子の一覧、データテーブル、式の閾値、拡張、図）
+    // セルの位置を持つ部品の決まりは、行の編集と同じ（残してよい子の一覧、データテーブル、式の閾値、拡張）
     if facts.rows is Some(e) {
       raise e
+    }
+    // 表、メモ、図は書き直さないので、元か先の範囲に掛かれば断る
+    if facts.placed is Ok(placed) {
+      let lines = moves_of(history.lines, name)
+      for r in ranges {
+        if placed.overlap(name, lines[:], r) is Some(m) {
+          raise fail(part, m)
+        }
+      }
     }
     // ハイパーリンクは行の編集ではずらすが、移動では動かさないので、元か先の範囲に掛かれば断る
     for r in facts.hyperlinks {
