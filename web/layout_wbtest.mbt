@@ -181,3 +181,11 @@ test "outgrows: 書いたセルが格子の先の余白に食い込んだら tru
     assert_eq(outgrows(c.0, c.1, c.2.map(at)), c.3, msg=@debug.to_string(c.2))
   }
 }
+
+///|
+test "hidden_run_start: 隠れた並びの最初の番号だけが真" {
+  let axis = Axis::new([0.0, 0.0, 10.0, 0.0, 10.0, 0.0])
+  assert_eq(Array::makei(7, i => hidden_run_start(axis, i)), [
+    true, false, false, true, false, true, false,
+  ])
+}

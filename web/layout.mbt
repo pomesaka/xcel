@@ -187,3 +187,23 @@ fn outgrows(rows : Int32, cols : Int32, cells : Array[@core.CellRef]) -> Bool {
   .iter()
   .any(at => at.row + 1 + extra_rows > rows || at.col + 1 + extra_cols > cols)
 }
+
+///|
+/// i が、隠れた（大きさ 0 の）行か列の並びの始まりか。見出しの境に印を描くのに使う。
+fn hidden_run_start(axis : Axis, i : Int32) -> Bool {
+  i < axis.count() && axis.size(i) == 0.0 && (i == 0 || axis.size(i - 1) > 0.0)
+}
+
+///|
+/// 印を境からどれだけずらして描くか。境をまたいで描くが、最初の行と列（境が見出しの区切りの線に重なる）は内側に寄せる。
+fn hidden_mark_offset(i : Int32) -> Double {
+  if i == 0 {
+    1.0
+  } else {
+    -1.5
+  }
+}
+
+///|
+/// 隠れた行と列の印の色。見出しの線（#c8c8c8）より濃くし、見出しの文字（#555555）より薄くする
+let hidden_mark_color : String = "#8a8a8a"

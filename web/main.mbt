@@ -766,6 +766,17 @@ fn draw(app : App, sv : SheetView) -> Unit {
   let col_heads = fn(c_from : Int32, c_to : Int32, ox : Double) {
     for c in c_from..<c_to {
       let w = sv.cols.size(c)
+      if hidden_run_start(sv.cols, c) {
+        // 隠れた列の並びの始まりに、見出しの境を太く描く（Excel と同じく、隠れていることを見せる印）
+        fill_rect(
+          ctx,
+          ox + sv.cols.start(c) + hidden_mark_offset(c),
+          3.0,
+          3.0,
+          gutter_h - 6.0,
+          hidden_mark_color,
+        )
+      }
       if w > 0.0 {
         draw_text(
           ctx,
@@ -787,6 +798,16 @@ fn draw(app : App, sv : SheetView) -> Unit {
   let row_heads = fn(r_from : Int32, r_to : Int32, oy : Double) {
     for r in r_from..<r_to {
       let h = sv.rows.size(r)
+      if hidden_run_start(sv.rows, r) {
+        fill_rect(
+          ctx,
+          3.0,
+          oy + sv.rows.start(r) + hidden_mark_offset(r),
+          gutter_w - 6.0,
+          3.0,
+          hidden_mark_color,
+        )
+      }
       if h > 0.0 {
         draw_text(
           ctx,
@@ -1189,7 +1210,7 @@ fn main {
       "/api/events?k=" + app.token,
       FixedArray::from_array([
         "change", "rows", "comment", "format", "size", "merge", "sheets", "rules",
-        "move",
+        "move", "hidden", "autofilter",
       ]),
       fn(name, data) {
         if name == "comment" {
@@ -1222,6 +1243,10 @@ fn main {
         }
         if name == "size" || name == "merge" {
           on_layout_event(app, j)
+          return
+        }
+        if name == "hidden" || name == "autofilter" {
+          on_hidden(app, j)
           return
         }
         // 条件付き書式か入力規則が変わった。開いているシートなら、塗りが変わりうるので塊を取り直し、
@@ -1416,6 +1441,21 @@ fn on_format(app : App, j : Json) -> Unit {
 ///|
 /// 行の高さか列の幅（event: size）、結合（event: merge）が変わった。自分の変更も、ほかの画面や CLI の変更も届く。
 /// 開いているシートなら形を取り直す。値は変わらないが、作り直した形は塊を持たないので、見える塊も取り直す。
+
+///|
+/// 行か列を隠した（event: hidden）か、オートフィルターを変えた（event: autofilter）。開いているシートなら形を取り直し、
+/// 隠れた行と列を詰めて描く。隠れで SUBTOTAL と AGGREGATE の値が変わり、ほかのシートの式も読みうるので、
+/// どのシートでも見えている塊を取り直す（値の変わったセルは event に入らない）。
+fn on_hidden(app : App, j : Json) -> Unit {
+  match (app.sheet, field(j, "sheet")) {
+    (Some(sv), Some(String(sheet))) if sv.name == sheet =>
+      // 取り直した形は塊を持たないので、描くときに塊を取り直す
+      reload_layout(app, sheet)
+    _ => refetch_chunks(app)
+  }
+}
+
+///|
 fn on_layout_event(app : App, j : Json) -> Unit {
   match (app.sheet, field(j, "sheet")) {
     (Some(sv), Some(String(sheet))) if sv.name == sheet =>
