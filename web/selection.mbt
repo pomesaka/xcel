@@ -20,7 +20,8 @@ priv struct Selection {
   /// Tab で打ち進めているときの、最初に Tab を押した列。次の Enter で、下の行のこの列へ戻る（Excel の動き）。
   /// Some になるのは、1 つのセルか 1 つの結合を選んで Tab で送った結果と、その後の Shift+Tab の結果だけ。ほかの出来事（Enter、Shift+Enter、
   /// 矢印、押す、広げる、範囲の中で送る）の結果は None。行と列の編集とつなぎ直しでは、打つ先と同じくずらす
-  /// FIXME: Microsoft の文書で未確認（Keyboard shortcuts in Excel は Enter を「下のセルを選ぶ」とだけ書く）。Shift+Enter でも戻るかも未確認なので、忘れる
+  /// FIXME: Microsoft の文書で未確認（Keyboard shortcuts in Excel は Enter を「下のセルを選ぶ」とだけ書く）。Shift+Enter でも戻るかも未確認なので、忘れる。
+  /// 縦に 2 行以上の結合から Enter したとき、結合の下の端の次の行へ行くかも未確認で、今は打つ先の行（結合の上の端）の次の行へ動く
   tab_col : Int32?
 }
 

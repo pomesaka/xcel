@@ -142,8 +142,8 @@ const INDEX_TAIL : String =
   #|    overflow-y: auto; padding: var(--space-1); border: 1px solid var(--border); border-radius: var(--radius-card);
   #|    background: var(--popover); color: var(--popover-foreground); box-shadow: var(--shadow-md); }
   #|  #dd-list[hidden] { display: none; }
-  #|  /* 一覧の行は格子の既定の行（20px）に揃える（Excel の一覧と同じ詰まり方）。指で押す画面だけ押せる大きさにする */
-  #|  .dd-item { box-sizing: border-box; display: flex; align-items: center; min-height: 1.25rem; padding: 0 var(--space-2);
+  #|  /* 一覧の行は格子の既定の行（20px。格子は px で描くので、文字の大きさの設定で変わる rem でなく px で書く）に揃える。指で押す画面だけ押せる大きさにする */
+  #|  .dd-item { box-sizing: border-box; display: flex; align-items: center; min-height: 20px; padding: 0 var(--space-2);
   #|    border-radius: var(--radius-field); cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   #|  .dd-item:hover, .dd-item:focus { background: var(--accent); color: var(--accent-foreground); outline: none; }
   #|  .dd-item[aria-selected="true"] { font-weight: var(--weight-heading); }
@@ -339,7 +339,7 @@ const INDEX_TAIL : String =
   #|  #filter-values, #filter-custom { display: flex; flex-direction: column; gap: var(--space-1); }
   #|  .filter-list { max-height: 16rem; overflow-y: auto; display: flex; flex-direction: column; border: 1px solid var(--border); border-radius: var(--radius-field); padding: var(--space-1); }
   #|  /* 値の一覧の行も、格子の既定の行（20px）に揃える */
-  #|  .filter-list label, .filter-all { display: flex; align-items: center; gap: var(--space-2); min-height: 1.25rem; padding: 0 var(--space-1); cursor: pointer; }
+  #|  .filter-list label, .filter-all { display: flex; align-items: center; gap: var(--space-2); min-height: 20px; padding: 0 var(--space-1); cursor: pointer; }
   #|  @media (pointer: coarse) { .filter-list label, .filter-all { min-height: var(--control-hit-size); } }
   #|  .filter-list label span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   #|  .filter-blank { color: var(--reading-secondary); }

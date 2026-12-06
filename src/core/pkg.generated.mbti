@@ -133,8 +133,9 @@ pub(all) struct CellFormat {
   fill_id : Int32
   border_id : Int32
   horizontal : HAlign
+  wrap : Bool
 }
-pub fn CellFormat::new(num_fmt_id? : Int32, font_id? : Int32, fill_id? : Int32, border_id? : Int32, horizontal? : HAlign) -> Self
+pub fn CellFormat::new(num_fmt_id? : Int32, font_id? : Int32, fill_id? : Int32, border_id? : Int32, horizontal? : HAlign, wrap? : Bool) -> Self
 
 #derive(Compare, Eq, Hash, @debug.Debug)
 pub(all) struct CellRef {
@@ -430,6 +431,7 @@ pub(all) struct FormatPatch {
   bold : Bool?
   fill : FillPatch?
   horizontal : HAlign?
+  wrap : Bool?
 }
 
 #derive(Eq, @debug.Debug)

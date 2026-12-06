@@ -605,7 +605,7 @@ fn on_key(
     | RowStart(_)
     | SheetStart(_)
     | Page(_) => {
-      // ⌘矢印の端を聞いている間に押した、選択を動かすキーは控え、返事の後に押した順に当てる（Excel と同じ）
+      // ⌘矢印の端を聞いている間に押した、選択を動かすキーは控え、返事の後に押した順に当てる（Excel と同じく押した順）
       if app.edge_waiting {
         app.queued_moves.push(action)
       } else {
@@ -717,7 +717,10 @@ fn page(app : App, sv : SheetView, dr : Int32, dc : Int32, wide : Bool) -> Unit 
 /// 画面は読み込んだ塊のセルしか持たないので、端は GET /api/edge が決める。
 /// 聞いている間に押した選択を動かすキー（矢印、⌘矢印、Enter、Home など）は on_key が控え（queued_moves）、
 /// 返事で動いた後に押した順に当てる。控えの中の ⌘矢印は新しい位置から聞き、その返事の後に残りを当てる。
-/// 聞いている間に選択が変わる（押す）か別のシートを開いたら、返事と控えを捨てる（後から押した操作の結果を上書きしない）。
+/// 聞いている間に選択が変わる（押す）、別のシートを開く、文字を打って編集を始める、のどれかをしたら、返事と控えを捨てる
+/// （後からした操作の結果を上書きしない。打っている editor を行き先へ動かして、別のセルに書かせない）。
+/// FIXME: Excel は、待つ間に打った文字も ⌘矢印の行き先のセルに入る（押した順）。控えるのは選択を動かすキーだけで、
+/// 打った文字、Delete、⌘C などは控えず、⌘矢印の前の位置に当たる
 fn jump_to_edge(app : App, dir : @view.EdgeDir, wide : Bool) -> Unit {
   guard app.sheet is Some(sv) else { return }
   let from = if wide { app.sel.corner } else { app.sel.cursor }
@@ -735,7 +738,8 @@ fn jump_to_edge(app : App, dir : @view.EdgeDir, wide : Bool) -> Unit {
     guard app.open_seq == seq &&
       app.sheet is Some(now) &&
       now.name == sv.name &&
-      app.sel == sel else {
+      app.sel == sel &&
+      !app.editing else {
       app.queued_moves.clear()
       return
     }

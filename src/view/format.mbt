@@ -7,7 +7,7 @@ pub let cell_write_limit : Int32 = 65536
 /// POST /api/format の本文。書式を当てるか、元に戻すかのどちらか。client と base は /api/set と同じ。
 #derive(Eq, Debug)
 pub(all) enum FormatBody {
-  /// `{"sheet", "range", "num_fmt"?（書式の文字か番号）, "bold"?, "fill"?, "align"?}`。範囲の全部のセルに、書いた項目だけを当てる
+  /// `{"sheet", "range", "num_fmt"?（書式の文字か番号）, "bold"?, "fill"?, "align"?, "wrap"?}`。範囲の全部のセルに、書いた項目だけを当てる
   Apply(
     sheet~ : String,
     range~ : @core.Range,
@@ -80,14 +80,14 @@ pub fn parse_format_body(j : Json) -> Result[FormatBody, String] {
           return Err("base に読んだ版（0 以上の整数）を書く")
       }
   }
-  let patch_keys = ["num_fmt", "bold", "fill", "align"]
+  let patch_keys = ["num_fmt", "bold", "fill", "align", "wrap"]
   let has_patch = patch_keys.iter().any(k => o.contains(k))
   match (o.get("restore"), o.get("range")) {
     (Some(_), Some(_)) => Err("range と restore は一緒に書けない")
     (Some(Array(list)), None) => {
       if has_patch {
         return Err(
-          "restore には num_fmt、bold、fill、align を書けない",
+          "restore には num_fmt、bold、fill、align、wrap を書けない",
         )
       }
       guard list.length() <= cell_write_limit else {
@@ -127,7 +127,7 @@ pub fn parse_format_body(j : Json) -> Result[FormatBody, String] {
         )
       }
       guard has_patch else {
-        return Err("num_fmt、bold、fill、align のどれかを書く")
+        return Err("num_fmt、bold、fill、align、wrap のどれかを書く")
       }
       // 番号が組み込みか numFmts にあるかは、ブックを見るサーバーが確かめる
       let num_fmt = match o.get("num_fmt").map(@core.NumFmtSpec::from_json) {
@@ -172,11 +172,17 @@ pub fn parse_format_body(j : Json) -> Result[FormatBody, String] {
         Some(_) =>
           return Err("align は general、left、center、right のどれか")
       }
+      let wrap = match o.get("wrap") {
+        None => None
+        Some(True) => Some(true)
+        Some(False) => Some(false)
+        Some(_) => return Err("wrap は true か false")
+      }
       Ok(
         Apply(
           sheet~,
           range~,
-          patch={ num_fmt, bold, fill, horizontal, },
+          patch={ num_fmt, bold, fill, horizontal, wrap, },
           client~,
           base~,
         ),
@@ -223,6 +229,9 @@ pub fn FormatBody::to_json(self : FormatBody) -> Json {
         Some(Center) => o["align"] = Json::string("center")
         Some(Right) => o["align"] = Json::string("right")
         _ => ()
+      }
+      if patch.wrap is Some(w) {
+        o["wrap"] = Json::boolean(w)
       }
     }
     Restore(items~, ..) =>

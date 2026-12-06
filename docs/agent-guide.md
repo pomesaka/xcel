@@ -34,6 +34,8 @@
 
 画面の ⌘矢印（値の端へ動く）は、`GET /api/edge?name=S&at=B3&dir=up|down|left|right`で行き先を読む。返事は`{"at": "B10"}`。決まりは Excel の Ctrl+矢印と同じで、B3 と隣が両方とも値か式のあるセルなら値の続く最後へ、そうでなければ次に値のあるセルへ、無ければシートの端（1048576 行か XFD 列）へ動く。保存していない書き込みも見る。隠れた行と列は飛ばし、結合は左上の値を結合の全部のセルの値とみなす。`at`か`dir`を読めなければ 400。CLI に同じコマンドは無い
 
+画面のフィルのハンドルのダブルクリックは、`GET /api/fill-down?name=S&range=B1:C1`で下へ埋める範囲を読む。返事は`{"range": "B2:C10"}`か、埋めなければ`{"range": null}`。`range`の左の列、値が無ければ右の列の、すぐ下の行から値の続く最後の行までを、`range`と同じ列の幅で返す。値があるかは`/api/edge`と同じに見る（式のセルも数える、結合は左上、隠れた行は飛ばす）。`range`を読めなければ 400。CLI に同じコマンドは無い
+
 ### 表の読み方
 
 `table`は`{"sheet", "header_rows": [3, 4], "columns": [...], "rows": [...], "end_row": 534, "filter": オートフィルター | null}`を返す。
@@ -131,7 +133,7 @@ xcel table plan.xlsx --sheet WBS --header-rows 3 --range A3:F40 --as xwb \
 |---|---|
 | `xcel set <book> [--sheet S] <A1> <入力>` | 1 つのセルに書き、再計算する。入力の読み方は下の表。返事は `{"version", "sheet", "written": [{"at", "before", "after", "style_before"?}], "skipped": [...], "cells": [{"at", "text"}], "circular": [{"sheet", "at"}]}`。`circular` はブック全体で今、循環参照になっている式（書いたセルと関係が無くても出す。無ければ `[]`）。`cells` は、書いたシートで書いたセルと再計算で変わったセルの表示の文字（別のシートで変わったセルは入らないので、要れば `read` で読む）。書けなかったセル（`skipped`）があれば終了コード 1 |
 | `xcel set <book> [--sheet S] --key 見出し=値 --column 見出し [--header-rows N\|N:M] <入力>` | キーの欄がその値の行の、`--column` の欄のセルに書く。見出しとキーの探し方は `xcel table --key` と同じ（見出しの全体か、一意な最下段の見出し。値は `table` が出す文字で比べる）。サーバーが書くときに番地を決めるので、読んだ後に人が行を足しても、書くときの行に当たる。当たる行が無いか 2 つ以上あるとき、欄が複数の列にまたがるときは断る。返事は番地で書いたときと同じで、書いた番地は `written[].at` にある |
-| `xcel format <book> [--sheet S] <範囲> [--num-fmt 書式] [--bold\|--no-bold] [--fill #RRGGBB\|none] [--align general\|left\|center\|right]` | 範囲（`B2:D4` か `B2`）の全部のセルの書式を変える。下の「書式を変える」を見る |
+| `xcel format <book> [--sheet S] <範囲> [--num-fmt 書式] [--bold\|--no-bold] [--fill #RRGGBB\|none] [--align general\|left\|center\|right] [--wrap\|--no-wrap]` | 範囲（`B2:D4` か `B2`）の全部のセルの書式を変える。下の「書式を変える」を見る |
 | `xcel add-sheet <book> <名前>` | 空のシートを末尾に足す。下の「シートの足し、名前の変更、削除」を見る |
 | `xcel rename-sheet <book> <シート> <新しい名前>` | シートの名前を変え、ブック中の式と名前の定義のシートの名前も書き換える |
 | `xcel delete-sheet <book> <シート>` | シートを消す。ほかの式でこのシートを指す参照は `#REF!` になる |
@@ -183,14 +185,14 @@ xcel table plan.xlsx --sheet WBS --header-rows 3 --range A3:F40 --as xwb \
 
 ## 書式を変える
 
-`xcel format`は、渡した項目だけを変え、ほかの書式（フォントの大きさ、罫線、縦の揃え、折り返し）は元のまま残す。値と式は変えない。
+`xcel format`は、渡した項目だけを変え、ほかの書式（フォントの大きさ、罫線、縦の揃え）は元のまま残す。値と式は変えない。
 
-- `--num-fmt`は表示の形式の文字（`0.00`、`yyyy/mm/dd`、`#,##0`）。読めない文字は断る。`--bold`と`--no-bold`は太字を付けるか外す。`--fill`は塗りの色か`none`（塗りを外す）。`--align`は横の揃え
+- `--num-fmt`は表示の形式の文字（`0.00`、`yyyy/mm/dd`、`#,##0`）。読めない文字は断る。`--bold`と`--no-bold`は太字を付けるか外す。`--fill`は塗りの色か`none`（塗りを外す）。`--align`は横の揃え。`--wrap`と`--no-wrap`は、列の幅で折り返して見せるか（xlsx の`wrapText`）を付けるか外す
 - 範囲の空のセルも、書式だけのセルにする。範囲は 65,536 セルまで
 - 返事は `{"version", "sheet", "range", "formatted": [{"at", "style_before", "style_after"}], "skipped": [], "cells": [{"at", "text"}]}`。`formatted`は書式が変わったセル、`cells`は表示の形式が変わって表示の文字が変わった、値のあるセル。何も変わらなければ版は上がらない
 - 書式の変更は`xcel changes`（人の変更の記録）に入らない
 - styles.xml の無いブックは断る。保存は、足した書式、フォント、塗り、表示の形式を styles.xml の後ろに足し、元の項目は書き換えない。ブックに同じ中身の書式（前の保存で足したものも）があればそれを使うので、開き直して同じ書式を当てても styles.xml は増えない
-- HTTP の`POST /api/format`は、同じ本文（`{"sheet", "range", "num_fmt"?, "bold"?, "fill"?, "align"?, "base"?}`）を受ける。`num_fmt`は表示の形式の文字か、組み込みか numFmts の番号（`14` は開く Excel の言語の日付）。無い番号は 400。元に戻すは`{"sheet", "restore": [{"at", "style": style_before, "expect": style_after}]}`で、今の書式の番号が`expect`と違うセルは戻さず`skipped`（`{"at", "why": "changed", "now"}`）に入れる
+- HTTP の`POST /api/format`は、同じ本文（`{"sheet", "range", "num_fmt"?, "bold"?, "fill"?, "align"?, "wrap"?, "base"?}`）を受ける。`num_fmt`は表示の形式の文字か、組み込みか numFmts の番号（`14` は開く Excel の言語の日付）。無い番号は 400。元に戻すは`{"sheet", "restore": [{"at", "style": style_before, "expect": style_after}]}`で、今の書式の番号が`expect`と違うセルは戻さず`skipped`（`{"at", "why": "changed", "now"}`）に入れる
 
 ## シートの足し、名前の変更、削除
 

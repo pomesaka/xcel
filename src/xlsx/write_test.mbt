@@ -631,18 +631,21 @@ test "足した書式の横の揃えを alignment に書き、標準なら書か
     let st = book.workbook.styles
     st.cell_formats.push(@core.CellFormat::new(horizontal=Center))
     st.cell_formats.push(@core.CellFormat::new())
+    st.cell_formats.push(@core.CellFormat::new(horizontal=Right, wrap=true))
     set(book, "A1", @core.Cell::new(Number(1.0), style=2))
   })
   let styles = after.get("xl/styles.xml").unwrap()
   assert_true(
     styles.contains(
-      "<xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\" xfId=\"0\" applyAlignment=\"1\"><alignment horizontal=\"center\"/></xf><xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\" xfId=\"0\"/></cellXfs>",
+      "<xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\" xfId=\"0\" applyAlignment=\"1\"><alignment horizontal=\"center\"/></xf><xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\" xfId=\"0\"/><xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\" xfId=\"0\" applyAlignment=\"1\"><alignment horizontal=\"right\" wrapText=\"1\"/></xf></cellXfs>",
     ),
     msg=styles,
   )
   let formats = reopened.workbook.styles.cell_formats
   assert_eq(formats[2].horizontal, Center)
   assert_eq(formats[3].horizontal, General)
+  assert_eq(formats[3].wrap, false)
+  assert_eq(formats[4].wrap, true)
 }
 
 ///|
@@ -992,12 +995,14 @@ fn patch(
   bold? : Bool,
   fill? : @core.FillPatch,
   horizontal? : @core.HAlign,
+  wrap? : Bool,
 ) -> @core.FormatPatch {
   {
     num_fmt: num_fmt.map(c => @core.NumFmtSpec::Code(c)),
     bold,
     fill,
     horizontal,
+    wrap,
   }
 }
 
@@ -1019,6 +1024,24 @@ test "with_format で足した書式は、元の xf を写して変わった項�
       0,
       patch(horizontal=Right),
       "<xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\" xfId=\"0\" applyAlignment=\"1\"><alignment horizontal=\"right\"/></xf>",
+    ),
+    // 折り返しを外すと wrapText だけを消し、縦の揃えは残す
+    (
+      1,
+      patch(wrap=false),
+      "<xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\" xfId=\"0\" applyAlignment=\"1\"><alignment vertical=\"top\"/><protection locked=\"0\"/></xf>",
+    ),
+    // 折り返しを付けると、横の揃えは残して wrapText を足す
+    (
+      2,
+      patch(wrap=true),
+      "<xf numFmtId=\"0\" fontId=\"1\" fillId=\"0\" borderId=\"0\" xfId=\"0\" applyAlignment=\"1\"><alignment horizontal=\"center\" wrapText=\"1\"/></xf>",
+    ),
+    // alignment の無い xf に折り返しを付ける
+    (
+      0,
+      patch(wrap=true),
+      "<xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\" xfId=\"0\" applyAlignment=\"1\"><alignment wrapText=\"1\"/></xf>",
     ),
     // 揃えを変えなければ alignment を書かない
     (

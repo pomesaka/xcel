@@ -343,7 +343,7 @@ fn parse_remote(args : Array[String]) -> RemoteCommand? raise UsageError {
       let (pos, flags) = parse_flags(
         rest,
         ["sheet", "num-fmt", "fill", "align"],
-        switches=["bold", "no-bold"],
+        switches=["bold", "no-bold", "wrap", "no-wrap"],
       )
       guard pos is [path, r] else { raise bad() }
       // 番地は Excel と同じく小文字でも受ける
@@ -353,6 +353,13 @@ fn parse_remote(args : Array[String]) -> RemoteCommand? raise UsageError {
       let bold = match (flags.has("bold"), flags.has("no-bold")) {
         (true, true) =>
           raise UsageError("--bold と --no-bold は一緒に使えない")
+        (true, false) => Some(true)
+        (false, true) => Some(false)
+        (false, false) => None
+      }
+      let wrap = match (flags.has("wrap"), flags.has("no-wrap")) {
+        (true, true) =>
+          raise UsageError("--wrap と --no-wrap は一緒に使えない")
         (true, false) => Some(true)
         (false, true) => Some(false)
         (false, false) => None
@@ -382,11 +389,12 @@ fn parse_remote(args : Array[String]) -> RemoteCommand? raise UsageError {
         bold,
         fill,
         horizontal,
+        wrap,
       }
       guard patch !=
-        { num_fmt: None, bold: None, fill: None, horizontal: None, } else {
+        { num_fmt: None, bold: None, fill: None, horizontal: None, wrap: None, } else {
         raise UsageError(
-          "--num-fmt、--bold、--no-bold、--fill、--align のどれかを渡す",
+          "--num-fmt、--bold、--no-bold、--fill、--align、--wrap、--no-wrap のどれかを渡す",
         )
       }
       Some({ path, op: Format(sheet=flags.get("sheet"), range~, patch~), })

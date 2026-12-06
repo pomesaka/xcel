@@ -20,6 +20,8 @@ pub const FLAG_ITALIC : Int32 = 2
 
 pub const FLAG_NUMBER : Int32 = 16
 
+pub const FLAG_WRAP : Int32 = 32
+
 pub fn answer(ReadQuery, ReadSource) -> @json.Json raise ReadError
 
 pub let autofilter_path : String
@@ -61,6 +63,8 @@ pub fn entry_of_json(@json.Json) -> Result[Entry, String]
 pub fn escape_field(String) -> String
 
 pub fn fallback_text(@core.Value) -> String
+
+pub fn fill_down_target(@core.Sheet, @core.Range) -> @core.Range?
 
 pub fn filter_to_json(@core.AutoFilter, with_xml? : Bool) -> @json.Json
 

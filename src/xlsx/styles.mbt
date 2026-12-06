@@ -63,7 +63,7 @@ fn[P : PartSource] read_styles(
               | "applyFill"
               | "applyAlignment",
             ) => true
-            ("alignment", "horizontal") => true
+            ("alignment", "horizontal" | "wrapText") => true
             _ => false
           }
         }),
@@ -74,6 +74,10 @@ fn[P : PartSource] read_styles(
         fill_id: attr_int(part, xf, "fillId").unwrap_or(0),
         border_id: attr_int(part, xf, "borderId").unwrap_or(0),
         horizontal: read_horizontal(part, xf, warnings),
+        wrap: child(xf, "alignment")
+        .bind(a => a.attr("wrapText"))
+        .map(v => v == "1" || v == "true")
+        .unwrap_or(false),
       })
     }
   }
