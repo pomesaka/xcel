@@ -132,10 +132,38 @@ let cube_functions : Array[String] = [
 ]
 
 ///|
+/// 真偽値を数にしない関数。数の引数（直接の値、セル、配列の要素）に来た真偽値を 1 と 0 にせず #VALUE! にする。
+/// Excel 2003 までアドインの Analysis ToolPak にあった関数と、その後に足された ERF.PRECISE と ERFC.PRECISE。
+/// 根拠: Excel が保存した値。公開のテストのブック（formulas の test/test_files/test.xlsx）で、ここに挙げた関数のうち
+/// 真偽値のセルを渡した 40 余りの式がどれも #VALUE! で、ISOWEEKNUM、ROUND、NORM.DIST などほかの関数は 1 と 0 として計算していた
+/// （2026-12-06 に確かめた）。文書には書かれていない。
+/// FIXME: 表のうち、テストのブックに真偽値を渡した式が無い関数（ACCRINT、COUPPCD、ODDFYIELD、PRICEMAT、QUOTIENT、
+/// SERIESSUM、WORKDAY、YIELDMAT など）は、実機で確かめていない
+let bool_rejecting_functions : @hashset.HashSet[String] = @hashset.HashSet([
+  "ACCRINT", "ACCRINTM", "AMORDEGRC", "AMORLINC", "BESSELI", "BESSELJ", "BESSELK",
+  "BESSELY", "BIN2DEC", "BIN2HEX", "BIN2OCT", "COMPLEX", "CONVERT", "COUPDAYBS",
+  "COUPDAYS", "COUPDAYSNC", "COUPNCD", "COUPNUM", "COUPPCD", "CUMIPMT", "CUMPRINC",
+  "DEC2BIN", "DEC2HEX", "DEC2OCT", "DELTA", "DISC", "DOLLARDE", "DOLLARFR", "DURATION",
+  "EDATE", "EFFECT", "EOMONTH", "ERF", "ERF.PRECISE", "ERFC", "ERFC.PRECISE", "FACTDOUBLE",
+  "FVSCHEDULE", "GCD", "GESTEP", "HEX2BIN", "HEX2DEC", "HEX2OCT", "IMABS", "IMAGINARY",
+  "IMARGUMENT", "IMCONJUGATE", "IMCOS", "IMDIV", "IMEXP", "IMLN", "IMLOG10", "IMLOG2",
+  "IMPOWER", "IMPRODUCT", "IMREAL", "IMSIN", "IMSQRT", "IMSUB", "IMSUM", "INTRATE",
+  "ISEVEN", "ISODD", "LCM", "MDURATION", "MROUND", "MULTINOMIAL", "NETWORKDAYS",
+  "NOMINAL", "OCT2BIN", "OCT2DEC", "OCT2HEX", "ODDFPRICE", "ODDFYIELD", "ODDLPRICE",
+  "ODDLYIELD", "PRICE", "PRICEDISC", "PRICEMAT", "QUOTIENT", "RANDBETWEEN", "RECEIVED",
+  "SERIESSUM", "SQRTPI", "TBILLEQ", "TBILLPRICE", "TBILLYIELD", "WEEKNUM", "WORKDAY",
+  "XIRR", "XNPV", "YEARFRAC", "YIELD", "YIELDDISC", "YIELDMAT",
+])
+
+///|
 /// 関数を呼ぶ。名前は大文字で来る（束縛した名前で呼ぶ `_xlpm.f(3)` は書かれた綴り）。
 /// 囲む LET と LAMBDA が束縛した名前、組み込みの関数、定義された名前の順に引く。どれでもなければ #NAME?。
 fn call(name : String, args : Array[Expr], ctx : Ctx) -> Val {
-  let ctx = { ..ctx, cube_args: cube_functions.contains(name), }
+  let ctx = {
+    ..ctx,
+    cube_args: cube_functions.contains(name),
+    rejects_bool: bool_rejecting_functions.contains(name),
+  }
   try {
     match bound_value(ctx, name) {
       Some(v) => apply_val(v, args, ctx)
