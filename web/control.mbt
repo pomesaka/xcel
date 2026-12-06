@@ -869,6 +869,13 @@ fn on_pointer(app : App, x : Double, y : Double, kind : PointerKind) -> Unit {
       return
     }
   }
+  if kind is Double &&
+    border is None &&
+    !app.editing &&
+    on_fill_handle(app, sv, x, y) {
+    autofill(app, sv)
+    return
+  }
   if kind is Press && border is None && on_fill_handle(app, sv, x, y) {
     start_fill(app, sv)
     return

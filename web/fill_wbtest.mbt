@@ -278,3 +278,63 @@ test "handle_shown: 角が描ける所の左上より右下にあるときだけ
     assert_eq(handle_shown(c.0, c.1, 46.0, 22.0), c.2, msg="\{c.0},\{c.1}")
   }
 }
+
+///|
+test "autofill_plan: 左の列、無ければ右の列のすぐ下の 2 行で埋める先を決める" {
+  // 値のあるセルの一覧と、読み込んだ行の上限（その行から先は None）
+  let lookup = fn(filled : Array[(Int32, Int32)], loaded_to : Int32) {
+    fn(r : Int32, c : Int32) -> Bool? {
+      if r > loaded_to {
+        None
+      } else {
+        Some(filled.contains((r, c)))
+      }
+    }
+  }
+  let b1 = mg(0, 1, 0, 1)
+  let cases : Array[(String, Merge, Array[(Int32, Int32)], Int32, AutofillPlan)] = [
+    (
+      "左の列が続けば左の端まで",
+      b1,
+      [(1, 0), (2, 0)],
+      99,
+      ToEdgeOf(0),
+    ),
+    ("左の列が 1 行で切れれば 1 行", b1, [(1, 0)], 99, OneRow),
+    ("左が空なら右の列", b1, [(1, 2), (2, 2)], 99, ToEdgeOf(2)),
+    ("左を右より先に見る", b1, [(1, 0), (1, 2), (2, 2)], 99, OneRow),
+    ("両側とも空なら何もしない", b1, [(0, 0), (0, 2)], 99, Nothing),
+    (
+      "A 列には左が無いので右",
+      mg(0, 0, 0, 0),
+      [(1, 1), (2, 1)],
+      99,
+      ToEdgeOf(1),
+    ),
+    ("最後の列には右が無い", mg(0, 3, 0, 3), [(1, 4)], 99, Nothing),
+    (
+      "範囲は下の端と、左右の外の列で見る",
+      mg(0, 1, 2, 2),
+      [(3, 3), (4, 3)],
+      99,
+      ToEdgeOf(3),
+    ),
+    (
+      "すぐ下を読み込んでいなければ決めない",
+      b1,
+      [(1, 0)],
+      0,
+      NotLoaded,
+    ),
+    (
+      "2 行目を読み込んでいなければ決めない",
+      b1,
+      [(1, 0)],
+      1,
+      NotLoaded,
+    ),
+  ]
+  for c in cases {
+    assert_eq(autofill_plan(c.1, 4, lookup(c.2, c.3)), c.4, msg=c.0)
+  }
+}
