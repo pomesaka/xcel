@@ -596,6 +596,9 @@ fn dispatch(name : String, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
             Some(n) => num(n)
             None => raise Fail(Value)
           }
+        // 論理値は #VALUE!。根拠は Excel が保存した値（TRUE と FALSE のセルを渡した VALUE が #VALUE!）。
+        // FIXME: 直に TRUE と書いたときも同じにした。直の引数の保存値は確かめていない
+        Bool(_) => raise Fail(Value)
         v => num(to_number(v, ctx))
       }
     }
