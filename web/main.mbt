@@ -930,6 +930,9 @@ fn draw(app : App, sv : SheetView) -> Unit {
   }
   draw_comment_marks(app, sv, vw, vh)
   draw_selection(app, sv, vw, vh)
+  let refs = editing_refs(app)
+  draw_ref_frames(app, sv, refs, vw, vh)
+  paint_ref_text(refs)
   draw_clip_mark(app, sv, vw, vh)
   draw_fill_mark(app, sv, vw, vh)
   draw_filter_buttons(app, sv, vw, vh)

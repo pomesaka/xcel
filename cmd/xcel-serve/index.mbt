@@ -107,6 +107,10 @@ const INDEX_TAIL : String =
   #|    font: 11px ui-sans-serif, system-ui, "Hiragino Sans", sans-serif; background: #fff; color: #000; outline: none;
   #|    opacity: 0; pointer-events: none; }
   #|  #editor.editing { opacity: 1; pointer-events: auto; }
+  #|  /* 式の参照の色（refs_ui.mbt）。input の文字は透かし、同じ位置に重ねた写しが色の付いた文字を描く */
+  #|  .ref-colored { color: transparent !important; }
+  #|  .ref-mirror { position: absolute; box-sizing: border-box; margin: 0; overflow: hidden; white-space: pre; pointer-events: none;
+  #|    background: transparent; border-color: transparent; }
   #|  /* 入力規則の選択肢。▼ は選んだセルの右に接して置く（Excel と同じ位置）。格子と editor と同じく、
   #|     テーマに依らない白地の上に描くので、色は token でなく固定の灰にする。z-index は editor と同じで、後に置くコメントのパネルの下 */
   #|  #dd-btn { all: unset; position: absolute; z-index: 2; box-sizing: border-box; display: flex; align-items: center; justify-content: center;

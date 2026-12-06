@@ -404,3 +404,53 @@ extern "js" fn caret_to_end_in_bar() -> Unit =
 /// 格子の上のカーソル。"" は既定（見出しの境の上だけ col-resize か row-resize にする）。
 extern "js" fn set_grid_cursor(cursor : String) -> Unit =
   #|(cursor) => { const s = document.getElementById("scroller"); if (s.style.cursor !== cursor) s.style.cursor = cursor; }
+
+///|
+/// editor と数式バーの文字の一部に色を付ける。input は文字に色を付けられないので、同じ位置に同じ書体で文字を描いた
+/// 写し（.ref-mirror）を重ね、input の文字は透かす（カーソルと選んだ文字の地は input が描く）。
+/// spans は `[[始まり, 終わり, 色], …]`（UTF-16 の位置）の JSON。空なら写しを隠し、input の文字を戻す。
+extern "js" fn paint_input_spans(spans : String) -> Unit =
+  #|(json) => {
+  #|  const spans = JSON.parse(json);
+  #|  for (const id of ["editor", "input"]) {
+  #|    const el = document.getElementById(id);
+  #|    let m = el.__mirror;
+  #|    if (!m) {
+  #|      m = document.createElement("div"); m.className = "ref-mirror"; m.setAttribute("aria-hidden", "true"); m.hidden = true;
+  #|      el.after(m); el.__mirror = m;
+  #|      // カーソルを矢印で動かしただけでも input は横にスクロールするので、選択が変わったときも合わせる
+  #|      const sync = () => { m.scrollLeft = el.scrollLeft; };
+  #|      el.addEventListener("scroll", sync);
+  #|      document.addEventListener("selectionchange", () => requestAnimationFrame(sync));
+  #|    }
+  #|    if (spans.length === 0) {
+  #|      if (!m.hidden) { m.hidden = true; el.classList.remove("ref-colored"); el.style.caretColor = ""; }
+  #|      continue;
+  #|    }
+  #|    el.classList.remove("ref-colored");
+  #|    const cs = getComputedStyle(el);
+  #|    const base = cs.color;
+  #|    el.style.caretColor = base;
+  #|    el.classList.add("ref-colored");
+  #|    // offsetLeft などは整数に丸めるので、editor の小数の位置とずれる。矩形の差で置く
+  #|    const r = el.getBoundingClientRect(), p = (m.offsetParent || document.body).getBoundingClientRect();
+  #|    const pb = m.offsetParent ? m.offsetParent.clientLeft : 0, pt = m.offsetParent ? m.offsetParent.clientTop : 0;
+  #|    Object.assign(m.style, {
+  #|      left: (r.left - p.left - pb) + "px", top: (r.top - p.top - pt) + "px", width: r.width + "px", height: r.height + "px",
+  #|      font: cs.font, letterSpacing: cs.letterSpacing, color: base, zIndex: cs.zIndex,
+  #|      padding: cs.padding, borderStyle: "solid", borderWidth: cs.borderWidth,
+  #|      lineHeight: (el.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom)) + "px",
+  #|    });
+  #|    const v = el.value;
+  #|    m.textContent = "";
+  #|    let at = 0;
+  #|    for (const [s, e, color] of spans) {
+  #|      if (s > at) m.append(v.slice(at, s));
+  #|      const sp = document.createElement("span"); sp.style.color = color; sp.textContent = v.slice(s, e); m.append(sp);
+  #|      at = e;
+  #|    }
+  #|    if (at < v.length) m.append(v.slice(at));
+  #|    m.hidden = false;
+  #|    m.scrollLeft = el.scrollLeft;
+  #|  }
+  #|}
