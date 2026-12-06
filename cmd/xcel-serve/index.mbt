@@ -374,6 +374,9 @@ const INDEX_TAIL : String =
   #|  .meta .who { font-weight: var(--weight-control); color: var(--foreground); }
   #|  .meta .state { font-size: inherit; }
   #|  .text { margin: 0; font: var(--weight-body) var(--text-body)/var(--text-body-line-height) var(--font-body); white-space: pre-wrap; overflow-wrap: anywhere; }
+  #|  .text .ref { font: inherit; font-variant-numeric: tabular-nums; color: inherit; background: none; border: 0; padding: 0; cursor: pointer;
+  #|    text-decoration: underline; text-underline-offset: 3px; border-radius: var(--radius-field); }
+  #|  .text .ref:hover { text-decoration-thickness: 2px; }
   #|  .resolved-line { display: flex; align-items: center; gap: var(--space-2); padding: 0 var(--space-4) var(--space-4); }
   #|  .composer { display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-3) var(--space-4); border-top: 1px solid var(--border); }
   #|  .composer .msgbox { margin: 0; }

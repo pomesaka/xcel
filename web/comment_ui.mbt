@@ -223,6 +223,14 @@ fn comment_action(app : App, kind : String, arg : String) -> Unit {
     }
     Esc => focus_editor()
     Open(id) => open_comment(app, id)
+    Go(target) =>
+      if @view.link_target("#" + target) is InBook(sheet~, range~) {
+        let failed = go_to_link(app, sheet, range)
+        if failed != "" {
+          app.move_error = failed
+          show_errors(app)
+        }
+      }
     Back => {
       let from = match p.view {
         Thread(id) => "row:" + id
