@@ -93,10 +93,51 @@ priv enum Dynamic {
 }
 
 ///|
-/// 依存の逆引きの 1 件。range のセルが変わると target の式を計算し直す。
-priv struct Dependent {
+/// 依存の逆引きの組。同じ範囲を読む式を 1 つにまとめる。range のセルが変わると targets の式を計算し直す。
+/// 守る決まり: 1 つのシートの逆引きに、同じ範囲の組は 1 つだけ（SheetIndex::add が cells と ranges で引く）。
+/// 式が無くなった組は外す。1 回のたどり（Walk）の中で組を開くのは 1 回だけ。
+/// WHY: 列全体を読む約 1,600 の VLOOKUP があるブックで、揮発性の式（約 3,800）の 1 つ 1 つから下流を引くたびに、
+/// 1,600 件をなめ直し、書き込み 1 回の 7 割が逆引きのたどりだった（2026-12-06）
+priv struct ReaderGroup {
   range : @core.Range
-  target : CellKey
+  targets : Array[CellKey]
+  /// 最後にこの組を開いたたどりの番号（Walk）。0 はまだ開いていない
+  mut opened : Int64
+}
+
+///|
+/// 1 回のたどり。番号は Calc::walk が配る。逆引きを引くときに渡すと、このたどりで開いた組を飛ばす。
+/// 渡してよいのは、同じ式を何度知らせても結果の同じ f（下流に印を付ける）だけ。知らせるたびに辺を作る
+/// たどり（topo_order）は、組を飛ばすと辺が落ちるので、組を節にして自分で印を見る。
+/// 番号が組の opened と同じなら、このたどりで組を全部開いた後なので、飛ばしてよい。ほかのたどりが間で
+/// 開いて opened を書き換えても、開き直して同じ式を知らせるだけで、飛ばしすぎない。
+priv struct Walk {
+  id : Int64
+}
+
+///|
+/// 新しいたどりを始める。
+fn Calc::walk(self : Calc) -> Walk {
+  self.walks += 1
+  { id: self.walks, }
+}
+
+///|
+/// 組を、まだ walk の中で開いていなければ開く。
+fn ReaderGroup::open(
+  self : ReaderGroup,
+  walk : Walk?,
+  f : (CellKey) -> Unit,
+) -> Unit {
+  if walk is Some(w) {
+    if self.opened == w.id {
+      return
+    }
+    self.opened = w.id
+  }
+  for t in self.targets {
+    f(t)
+  }
 }
 
 ///|
@@ -117,20 +158,22 @@ const MAX_BLOCKS : Int32 = 1024
 ///|
 /// シートごとの依存の逆引き。セルの列と行の塊から、そのセルを読む式を引く。
 priv struct SheetIndex {
-  /// 1 つのセルの番地（cell_key）から、そのセルだけを読む式。
+  /// 1 つのセルの番地（cell_key）から、そのセルだけを読む組。
   /// WHY 塊と分ける: 多くの式が同じ塊のセルを 1 つずつ読むシートで、塊の並びが千を超え、
   /// セルを 1 つ引くたびに、ほかのセルを読む項目をなめていた（実際のブックで、なめた項目の 97% が 1 セルの参照の外れ、2026-12-06）
-  cells : Map[Int64, Array[Dependent]]
-  /// 列と行の塊（block_key）から、その塊に掛かる範囲を読む式
-  blocks : Map[Int32, Array[Dependent]]
-  /// 列から、その列の長い範囲を読む式
-  tall : Map[Int32, Array[Dependent]]
-  wide : Array[Dependent]
+  cells : Map[Int64, ReaderGroup]
+  /// 2 セル以上の範囲の組を、範囲（range_key）で引く。組を足し引きするときに、同じ範囲の組を探すのに使う
+  ranges : Map[(Int64, Int64), ReaderGroup]
+  /// 列と行の塊（block_key）から、その塊に掛かる範囲の組
+  blocks : Map[Int32, Array[ReaderGroup]]
+  /// 列から、その列の長い範囲の組
+  tall : Map[Int32, Array[ReaderGroup]]
+  wide : Array[ReaderGroup]
 }
 
 ///|
 fn SheetIndex::new() -> SheetIndex {
-  { cells: Map([]), blocks: Map([]), tall: Map([]), wide: [], }
+  { cells: Map([]), ranges: Map([]), blocks: Map([]), tall: Map([]), wide: [], }
 }
 
 ///|
@@ -146,17 +189,69 @@ fn cell_key(at : @core.CellRef) -> Int64 {
 }
 
 ///|
-/// 範囲を入れる先の並び。塊に分けるか、列ごとの並びか、まとめた並びか。
+fn range_key(r : @core.Range) -> (Int64, Int64) {
+  (cell_key(r.start), cell_key(r.end))
+}
+
+///|
+/// r を読む target を足す。同じ範囲の組があれば、その組に足す。
+fn SheetIndex::add(
+  self : SheetIndex,
+  r : @core.Range,
+  target : CellKey,
+) -> Unit {
+  if r.start == r.end {
+    let k = cell_key(r.start)
+    match self.cells.get(k) {
+      Some(g) => g.targets.push(target)
+      None => self.cells[k] = { range: r, targets: [target], opened: 0, }
+    }
+    return
+  }
+  let k = range_key(r)
+  match self.ranges.get(k) {
+    Some(g) => g.targets.push(target)
+    None => {
+      let g = { range: r, targets: [target], opened: 0, }
+      self.ranges[k] = g
+      self.each_list(r, true, list => list.push(g))
+    }
+  }
+}
+
+///|
+/// r を読む target を外す。組が空になったら、組を外す。
+fn SheetIndex::remove(
+  self : SheetIndex,
+  r : @core.Range,
+  target : CellKey,
+) -> Unit {
+  if r.start == r.end {
+    let k = cell_key(r.start)
+    guard self.cells.get(k) is Some(g) else { return }
+    g.targets.retain(t => t != target)
+    if g.targets.is_empty() {
+      self.cells.remove(k)
+    }
+    return
+  }
+  let k = range_key(r)
+  guard self.ranges.get(k) is Some(g) else { return }
+  g.targets.retain(t => t != target)
+  if g.targets.is_empty() {
+    self.ranges.remove(k)
+    self.each_list(r, false, list => list.retain(x => !physical_equal(x, g)))
+  }
+}
+
+///|
+/// 2 セル以上の範囲の組を入れる先の並び。塊に分けるか、列ごとの並びか、まとめた並びか。
 fn SheetIndex::each_list(
   self : SheetIndex,
   r : @core.Range,
   create : Bool,
-  f : (Array[Dependent]) -> Unit,
+  f : (Array[ReaderGroup]) -> Unit,
 ) -> Unit {
-  if r.start == r.end {
-    list_at(self.cells, cell_key(r.start), create, f)
-    return
-  }
   let cols = r.end.col - r.start.col + 1
   if cols > WIDE_COLS {
     f(self.wide)
@@ -178,10 +273,10 @@ fn SheetIndex::each_list(
 
 ///|
 fn[K : Hash + Eq] list_at(
-  m : Map[K, Array[Dependent]],
+  m : Map[K, Array[ReaderGroup]],
   k : K,
   create : Bool,
-  f : (Array[Dependent]) -> Unit,
+  f : (Array[ReaderGroup]) -> Unit,
 ) -> Unit {
   match m.get(k) {
     Some(list) => f(list)
@@ -245,6 +340,8 @@ pub struct Calc {
   priv graph_cycles : GraphCycles
   /// 完全一致の検索に索引を使うか（Pass::column_index）。索引あり・なしで同じ値になることを確かめるテストだけが外す
   priv column_indexes : Ref[Bool]
+  /// 最後に配ったたどり（Walk）の番号
+  priv mut walks : Int64
 }
 
 ///|
@@ -322,6 +419,7 @@ pub fn Calc::new(book : @core.Workbook, today~ : Int32, now? : Double) -> Calc {
     computed: @hashset.HashSet([]),
     graph_cycles: GraphCycles::new(),
     column_indexes: { val: true, },
+    walks: 0,
   }
   calc.build()
   calc
@@ -519,7 +617,7 @@ fn Calc::register(self : Calc, key : CellKey, formula : @core.Formula) -> Unit {
       Anything
     } else {
       for p in precedents {
-        index_add(self.index, p.0, { range: p.1, target: key, })
+        index_add(self.index, p.0, p.1, key)
       }
       Known(precedents)
     }
@@ -549,7 +647,7 @@ fn Calc::register(self : Calc, key : CellKey, formula : @core.Formula) -> Unit {
   }
   self.formulas[key] = fc
   for p in precedents {
-    index_add(self.index, p.0, { range: p.1, target: key, })
+    index_add(self.index, p.0, p.1, key)
   }
 }
 
@@ -699,14 +797,15 @@ fn Calc::parse_name(self : Calc, formula : String) -> @formula.Expr? {
 fn index_add(
   index : Map[String, SheetIndex],
   sheet : String,
-  d : Dependent,
+  range : @core.Range,
+  target : CellKey,
 ) -> Unit {
   guard index.get(sheet) is Some(ix) else { return }
-  ix.each_list(d.range, true, list => list.push(d))
+  ix.add(range, target)
 }
 
 ///|
-/// ranges を読む key の項目を、逆引きから外す。
+/// ranges を読む key を、逆引きから外す。
 fn index_remove(
   index : Map[String, SheetIndex],
   key : CellKey,
@@ -714,7 +813,7 @@ fn index_remove(
 ) -> Unit {
   for p in ranges {
     guard index.get(p.0) is Some(ix) else { continue }
-    ix.each_list(p.1, false, list => list.retain(d => d.target != key))
+    ix.remove(p.1, key)
   }
 }
 
@@ -750,7 +849,7 @@ fn Calc::remember_dynamic(
     Unevaluated => ()
   }
   for f in found {
-    index_add(self.dynamic_index, f.0, { range: f.1, target: key, })
+    index_add(self.dynamic_index, f.0, f.1, key)
   }
   fc.dynamic = Evaluated(found)
   self.graph_cycles.touch(key)
@@ -762,9 +861,20 @@ fn Calc::dependents_of(
   self : Calc,
   key : CellKey,
   f : (CellKey) -> Unit,
+  walk? : Walk,
 ) -> Unit {
-  dependents_in(self.index, key, f)
-  dependents_in(self.dynamic_index, key, f)
+  self.groups_of(key, g => g.open(walk, f))
+}
+
+///|
+/// key のセルを含む範囲の組。静的な参照と評価で決まった参照の両方。
+fn Calc::groups_of(
+  self : Calc,
+  key : CellKey,
+  f : (ReaderGroup) -> Unit,
+) -> Unit {
+  groups_in(self.index, key, f)
+  groups_in(self.dynamic_index, key, f)
 }
 
 ///|
@@ -772,12 +882,21 @@ fn dependents_in(
   index : Map[String, SheetIndex],
   key : CellKey,
   f : (CellKey) -> Unit,
+  walk? : Walk,
+) -> Unit {
+  groups_in(index, key, g => g.open(walk, f))
+}
+
+///|
+/// key のセルを含む範囲の組。
+fn groups_in(
+  index : Map[String, SheetIndex],
+  key : CellKey,
+  f : (ReaderGroup) -> Unit,
 ) -> Unit {
   guard index.get(key.sheet) is Some(ix) else { return }
-  if ix.cells.get(cell_key(key.at)) is Some(list) {
-    for d in list {
-      f(d.target)
-    }
+  if ix.cells.get(cell_key(key.at)) is Some(g) {
+    f(g)
   }
   let lists = [
     ix.blocks.get(block_key(key.at.col, key.at.row / BLOCK_ROWS)),
@@ -785,15 +904,15 @@ fn dependents_in(
   ]
   for list in lists {
     guard list is Some(list) else { continue }
-    for d in list {
-      if d.range.contains(key.at) {
-        f(d.target)
+    for g in list {
+      if g.range.contains(key.at) {
+        f(g)
       }
     }
   }
-  for d in ix.wide {
-    if d.range.contains(key.at) {
-      f(d.target)
+  for g in ix.wide {
+    if g.range.contains(key.at) {
+      f(g)
     }
   }
 }
@@ -805,55 +924,30 @@ fn dependents_in_range(
   sheet : String,
   range : @core.Range,
   f : (CellKey) -> Unit,
+  walk? : Walk,
 ) -> Unit {
   guard index.get(sheet) is Some(ix) else { return }
-  // 範囲が小さければセルごとに引き、大きければ 1 セルの項目を全部なめる
+  // 範囲が小さければセルごとに引き、大きければ 1 セルの組を全部なめる
   let area = (range.end.row - range.start.row + 1).to_int64() *
     (range.end.col - range.start.col + 1).to_int64()
   if area <= ix.cells.length().to_int64() {
     for r = range.start.row; r <= range.end.row; r = r + 1 {
       for c = range.start.col; c <= range.end.col; c = c + 1 {
-        if ix.cells.get(cell_key({ row: r, col: c, })) is Some(list) {
-          for d in list {
-            f(d.target)
-          }
+        if ix.cells.get(cell_key({ row: r, col: c, })) is Some(g) {
+          g.open(walk, f)
         }
       }
     }
   } else {
-    for _, list in ix.cells {
-      for d in list {
-        if range.contains(d.range.start) {
-          f(d.target)
-        }
+    for _, g in ix.cells {
+      if range.contains(g.range.start) {
+        g.open(walk, f)
       }
     }
   }
-  let b0 = range.start.row / BLOCK_ROWS
-  let b1 = range.end.row / BLOCK_ROWS
-  for k, list in ix.blocks {
-    let col = k >> 14
-    let b = k & 0x3fff
-    if col >= range.start.col && col <= range.end.col && b >= b0 && b <= b1 {
-      for d in list {
-        if d.range.overlaps(range) {
-          f(d.target)
-        }
-      }
-    }
-  }
-  for col, list in ix.tall {
-    if col >= range.start.col && col <= range.end.col {
-      for d in list {
-        if d.range.overlaps(range) {
-          f(d.target)
-        }
-      }
-    }
-  }
-  for d in ix.wide {
-    if d.range.overlaps(range) {
-      f(d.target)
+  for _, g in ix.ranges {
+    if g.range.overlaps(range) {
+      g.open(walk, f)
     }
   }
 }
@@ -864,17 +958,28 @@ fn Calc::each_dependent(
   self : Calc,
   key : CellKey,
   f : (CellKey) -> Unit,
+  walk? : Walk,
+) -> Unit {
+  self.each_group(key, g => g.open(walk, f))
+}
+
+///|
+/// 式のセル key の値を読む式の組。配列数式は範囲の全部のセルの組。
+fn Calc::each_group(
+  self : Calc,
+  key : CellKey,
+  f : (ReaderGroup) -> Unit,
 ) -> Unit {
   match self.span_of(key) {
     Some(a) => {
       let r = a.range
       for i = r.start.row; i <= r.end.row; i = i + 1 {
         for j = r.start.col; j <= r.end.col; j = j + 1 {
-          self.dependents_of({ sheet: key.sheet, at: { row: i, col: j, }, }, f)
+          self.groups_of({ sheet: key.sheet, at: { row: i, col: j, }, }, f)
         }
       }
     }
-    None => self.dependents_of(key, f)
+    None => self.groups_of(key, f)
   }
 }
 
@@ -1564,11 +1669,13 @@ fn Calc::downstream(
     }
   }
   // 値を読む式は、書いたセルが式でなくても下流になる
+  // mark は何度呼んでも同じなので、下流の印を付ける間は 1 つのたどりにする
+  let walk = self.walk()
   for k in seeds {
-    self.dependents_of(k, mark)
+    self.dependents_of(k, mark, walk~)
   }
   for k in changed_values {
-    self.dependents_of(k, mark)
+    self.dependents_of(k, mark, walk~)
   }
   // こぼしたい範囲の、こぼした範囲の外のセルが変わった。塞いだか空けたかもしれないので、持ち主を計算し直す。
   // #SPILL! の持ち主は、want を知らないことがある（ブックから読んだか、行の編集で作り直した）。そのときは、
@@ -1592,17 +1699,19 @@ fn Calc::downstream(
     }
   }
   for r in changed_ranges {
-    dependents_in_range(self.index, r.0, r.1, mark)
-    dependents_in_range(self.dynamic_index, r.0, r.1, mark)
+    dependents_in_range(self.index, r.0, r.1, mark, walk~)
+    dependents_in_range(self.dynamic_index, r.0, r.1, mark, walk~)
   }
   while queue.pop() is Some(k) {
-    self.each_dependent(k, mark)
+    self.each_dependent(k, mark, walk~)
   }
   // 計算できない式の先にある、計算できない式を探す。間の計算できる式は、値が変わらないので dirty に入れない
   let through : @hashset.HashSet[CellKey] = @hashset.HashSet([])
   let trail = stale.iter().collect()
+  // 2 度目に開いた組の式は、どれも stale か through に入った後なので、何もしない
+  let walk = self.walk()
   while trail.pop() is Some(k) {
-    self.each_dependent(k, d => {
+    self.each_dependent(k, walk~, d => {
       if self.skipped.contains(d) {
         if !stale.contains(d) {
           stale.insert(d)
@@ -1878,24 +1987,59 @@ fn Calc::topo_order(
   // 下流へたどった帰りがけの順。逆にすると、読む先が先に来る
   let post : Array[CellKey] = []
   let seen : @hashset.HashSet[CellKey] = @hashset.HashSet([])
+  // 組は、式と、その組を読む式の間の節にする。組を開くのは最初にたどり着いたときの 1 回で、ほかの式からの辺も
+  // 同じ節を指すので落ちない（組を飛ばして辺を落とすと、範囲を読む式が鎖より先に並び、js のスタックが溢れた）
+  let walk = self.walk()
+  fn next_of(node : TopoNode) -> Array[TopoNode] {
+    let out = []
+    match node {
+      Formula(k) =>
+        self.each_group(k, g => if g.opened != walk.id { out.push(Readers(g)) })
+      Readers(g) =>
+        for t in g.targets {
+          if dirty.contains(t) {
+            out.push(Formula(t))
+          }
+        }
+    }
+    out
+  }
+  // まだ見ていない節なら、見たことにして真を返す
+  fn visit(node : TopoNode) -> Bool {
+    match node {
+      Formula(k) => {
+        if seen.contains(k) {
+          return false
+        }
+        seen.insert(k)
+      }
+      Readers(g) => {
+        if g.opened == walk.id {
+          return false
+        }
+        g.opened = walk.id
+      }
+    }
+    true
+  }
   for root in start {
-    if seen.contains(root) {
+    if !visit(Formula(root)) {
       continue
     }
-    seen.insert(root)
-    let stack : Array[(CellKey, Array[CellKey], Int32)] = [
-      (root, self.dirty_dependents(root, dirty), 0),
+    let stack : Array[(TopoNode, Array[TopoNode], Int32)] = [
+      (Formula(root), next_of(Formula(root)), 0),
     ]
-    while stack.last() is Some((k, next, i)) {
+    while stack.last() is Some((node, next, i)) {
       if i < next.length() {
-        stack[stack.length() - 1] = (k, next, i + 1)
+        stack[stack.length() - 1] = (node, next, i + 1)
         let d = next[i]
-        if !seen.contains(d) {
-          seen.insert(d)
-          stack.push((d, self.dirty_dependents(d, dirty), 0))
+        if visit(d) {
+          stack.push((d, next_of(d), 0))
         }
       } else {
-        post.push(k)
+        if node is Formula(k) {
+          post.push(k)
+        }
         stack.pop() |> ignore
       }
     }
@@ -1905,14 +2049,10 @@ fn Calc::topo_order(
 }
 
 ///|
-fn Calc::dirty_dependents(
-  self : Calc,
-  key : CellKey,
-  dirty : @hashset.HashSet[CellKey],
-) -> Array[CellKey] {
-  let out = []
-  self.each_dependent(key, d => if dirty.contains(d) { out.push(d) })
-  out
+/// topo_order がたどる節。
+priv enum TopoNode {
+  Formula(CellKey)
+  Readers(ReaderGroup)
 }
 
 ///|
