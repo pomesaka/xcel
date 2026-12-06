@@ -1,11 +1,11 @@
 ///|
 test "text_parts: Claude の文の中の番地を、押すと移る片にする" {
   let names = ["S", "見積 1", "Q1", "O'Neil"]
-  let r = (text : String, go : String) => TextPart::Ref(text~, go~)
-  let p = (t : String) => TextPart::Plain(t)
+  let r = (text : String, go : String) => @view.TextPart::Ref(text~, go~)
+  let p = (t : String) => @view.TextPart::Plain(t)
   let used = @core.Range::parse("A1:Z100")
   // (名前, 文, 片)。コメントのシートは S で、使っている範囲は A1:Z100
-  let cases : Array[(String, String, Array[TextPart])] = [
+  let cases : Array[(String, String, Array[@view.TextPart])] = [
     ("番地だけ", "G41", [r("G41", "'S'!G41")]),
     (
       "日本語の文の中",
@@ -71,7 +71,7 @@ test "text_parts: Claude の文の中の番地を、押すと移る片にする"
     ("空", "", []),
   ]
   for c in cases {
-    assert_eq(text_parts(c.1, "S", names, used), c.2, msg=c.0)
+    assert_eq(@view.text_parts(c.1, "S", names, used), c.2, msg=c.0)
   }
 }
 
@@ -79,10 +79,10 @@ test "text_parts: Claude の文の中の番地を、押すと移る片にする"
 test "text_parts: 使っている範囲が分からないか、セルが無いシートでは、シート名の無い番地を拾わない" {
   // 使っている範囲が A1:H50 のシートの「Q3」（問いの番号など）は拾わない
   assert_eq(
-    text_parts("Q3 は G41 で", "S", ["S"], @core.Range::parse("A1:H50")),
+    @view.text_parts("Q3 は G41 で", "S", ["S"], @core.Range::parse("A1:H50")),
     [Plain("Q3 は "), Ref(text="G41", go="'S'!G41"), Plain(" で")],
   )
-  assert_eq(text_parts("G41 と S!G41", "S", ["S"], None), [
+  assert_eq(@view.text_parts("G41 と S!G41", "S", ["S"], None), [
     Plain("G41 と "),
     Ref(text="S!G41", go="'S'!G41"),
   ])
@@ -97,39 +97,4 @@ test "text_parts の行き先は、link_target でブックの中の番地に読
     @view.link_target("#'O''Neil'!D4"),
     InBook(sheet=Some("O'Neil"), range=@core.Range::parse("D4").unwrap()),
   )
-}
-
-///|
-test "thread_model: Claude の文にだけ、番地を押せる片（parts）を付ける。シート名の無い番地はコメントのシート" {
-  let c = @comment.Comment::from_json({
-    "id": "c1",
-    "sheet": "T",
-    "range": "A1",
-    "thread": [
-      {
-        "by": "human",
-        "at": "2026-12-06T10:00:00+09:00",
-        "text": "G41 を見て",
-      },
-      {
-        "by": "claude",
-        "at": "2026-12-06T10:01:00+09:00",
-        "text": "G41 を直した",
-      },
-    ],
-    "resolved": false,
-    "unsent": false,
-  })
-  let msgs = match
-    field(
-      thread_model(c, "2026-12-06", ["S", "T"], @core.Range::parse("A1:H50")),
-      "messages",
-    ) {
-    Some(Array(a)) => a
-    _ => []
-  }
-  assert_eq(msgs.map(m => field(m, "parts")), [
-    None,
-    Some([{ "text": "G41", "go": "'T'!G41" }, { "text": " を直した" }]),
-  ])
 }

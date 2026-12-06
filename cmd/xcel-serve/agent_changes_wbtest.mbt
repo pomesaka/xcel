@@ -1158,3 +1158,29 @@ test "元に戻す移動: 控えが押し出された後は、移動の元と先
     (true, false, false),
   )
 }
+
+///|
+test "元に戻す移動: 控えが押し出された後は、範囲の中のエージェントの記録も、今の中身が before と同じなら捨て、違えば残す" {
+  // エージェントが E1 と E2 を書き、E1 だけを元の空に書き戻す（E1 の記録は before と今が同じ）。人が D1:E2 を D5 へ動かし、
+  // 控えを押し出してから移動を元に戻す
+  let s = write_state()
+  let e = Edits::new()
+  let cs = @comment.Comments::new()
+  send(s, e, set_body("", "E1", "7")) |> ignore
+  send(s, e, set_body("", "E1", "null")) |> ignore
+  send(s, e, set_body("", "E2", "8")) |> ignore
+  let (status, reply, _) = send_move(s, e, cs, {
+    "sheet": "Zeta",
+    "from": "D1:E2",
+    "to": "D5",
+    "client": "web",
+  })
+  assert_eq(status, 200)
+  for i in 0..<=KEPT_FOR_UNDO {
+    send(s, e, set_body("web", "H1", (i + 100).to_string())) |> ignore
+  }
+  assert_eq(send_move(s, e, cs, undo_of(reply)).0, 200)
+  let agent = e.agent.cells.keys().map(k => k.at.to_a1()).collect()
+  agent.sort_by((a, b) => a.lexical_compare(b))
+  assert_eq(agent, ["E2"])
+}

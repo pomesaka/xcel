@@ -56,7 +56,7 @@ priv struct CommentPanel {
   /// 最後に送れなかった理由（送る欄の上に出す）。送り直すか、別の画面へ移ると消す
   mut send_error : String?
   /// シートの名前から、使っている範囲の写し（GET /api/region の used。セルが無ければ None）。やりとりの Claude の文で、
-  /// シート名の無い番地を押せる片にするかを決める（text_parts）。版を上げる event で全部捨て、描くときに取り直す
+  /// シート名の無い番地を押せる片にするかを決める（@view.text_parts）。版を上げる event で全部捨て、描くときに取り直す
   used : Map[String, @core.Range?]
   /// used を取りにいっているシート。同じシートを重ねて聞かない
   asking_used : Map[String, Unit]
@@ -352,7 +352,7 @@ fn thread_model(
     }
     if !human {
       o["parts"] = Json::array(
-        text_parts(m.text, c.sheet, names, used).map(p => p.to_json()),
+        @view.text_parts(m.text, c.sheet, names, used).map(p => p.to_json()),
       )
     }
     Json::object(o)
