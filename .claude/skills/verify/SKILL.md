@@ -298,10 +298,8 @@ curl -s -o /dev/null -w '%{http_code}\n' -H "x-xcel-token: $(cat ~/.cache/xcel/t
 - 上書き: もう一度 Enter → B3 が `x`、`#clash` が隠れる
 - 届かない場合: 打っている間に別のセル（B4）へ `xcel set` → 印は出ず、Enter で B3 に書ける。自分の画面の書き込み（ほかのタブでなく、この画面）では印は出ない
 - Esc で編集をやめると `#clash` が隠れ、`#input` が今の中身（`y`）になる。続けて F2 で始めた中身も `y`
-- 帯の知らせ（`#notice`）を出したまま印を出すと、印の間は知らせが隠れ（印の点の `elementFromPoint` が `#clash`）、Esc の後に知らせが戻る
+- 帯の知らせ（`#notice`）を出したまま印を出すと、印の間は知らせが隠れ（`#clash` の rect の中の点の `elementFromPoint` が `#notice` の中の要素を返さない）、Esc の後に知らせが戻る
 - 入力規則のセル: `POST /api/validations` に `{"sheet":"S","rule":{"ranges":["D3"],"type":"list","source":"\"a,b\"","allow_blank":true,"show_dropdown":true,"error_style":"stop","show_prompt":false,"show_error":true}}` を送り、D3 で `xz` を打つ間に `xcel set … D3 a` → Enter で `#rule-dialog` が開く（ボタンは「再試行」「キャンセル」。`page.locator("#rule-dialog").getByRole("button", { name: "再試行" })`）。「再試行」で D3 の編集に戻り、`#clash` が戻る。`b` を打って Enter → D3 は `a` のまま、`#status` に「…D3（今は a）」。もう一度 Enter で `b`
-- 知らせと同時: 見えていない所へ書いて `#notice` を出したまま印を出し、`#clash` の rect の中で `document.elementFromPoint` が `#notice` の中の要素を返さないかを見る（f316805 では、知らせが印の左を覆った）
-- Esc の後: 印が出た後に Esc を押し、`#input` の値が書き換えた後の中身（y）か、F2 で始まる中身が y かを見る（f316805 では空のままで、F2 から打った Enter が y を黙って上書きした）
 
 ## 入力規則と条件付き書式の規則
 
