@@ -244,23 +244,25 @@ test "no_undo_hint: 戻す歩が無く Claude の変更があるときだけ、�
 ///|
 test "revert_body: 1 つのシートのセルだけの書き込みを、before へ after の expect 付きで戻す本文にする" {
   let at = (a : String) => @core.CellRef::parse(a).unwrap()
-  // 前が式 before で、その種類が kind のセル
-  let with_before = (
+  // 前が before で、操作が op のセル
+  let with_op = (
     sheet : String,
     a : String,
-    before : @view.Entry,
-    kind : @view.FormulaKindRead?,
+    before : @view.RecordedEntry,
+    op : @view.WriteOp?,
   ) => AgentCell::{
     sheet,
     at: at(a),
     what: "",
     before,
     after: Formula("A1+1"),
-    before_kind: kind,
+    op,
   }
-  let cell = (sheet : String, a : String) => {
-    with_before(sheet, a, Value(Empty), None)
+  let plain = Some(@view.WriteOp::SetCells(styled=false))
+  let with_before = (sheet : String, a : String, before : @view.RecordedEntry) => {
+    with_op(sheet, a, before, plain)
   }
+  let cell = (sheet : String, a : String) => with_before(sheet, a, Value(Empty))
   let w = (removed : (String, @core.Range?)?, cells : Array[AgentCell]) => AgentWrite::{
     version: 3,
     sheet: "S",
@@ -278,14 +280,14 @@ test "revert_body: 1 つのシートのセルだけの書き込みを、before �
     ),
     (
       "前が普通の式は normal で書き戻す",
-      w(None, [with_before("S", "A2", Formula("B1"), Some(Normal))]),
+      w(None, [with_before("S", "A2", Formula("B1", Normal))]),
       Some(
         "{\"sheet\":\"S\",\"cells\":[{\"at\":\"A2\",\"formula\":\"B1\",\"kind\":\"normal\",\"expect\":{\"formula\":\"A1+1\"}}],\"client\":\"me\"}",
       ),
     ),
     (
       "前がこぼれる式は spill で書き戻す",
-      w(None, [with_before("S", "A2", Formula("B1:B3"), Some(Spill))]),
+      w(None, [with_before("S", "A2", Formula("B1:B3", Spill))]),
       Some(
         "{\"sheet\":\"S\",\"cells\":[{\"at\":\"A2\",\"formula\":\"B1:B3\",\"kind\":\"spill\",\"expect\":{\"formula\":\"A1+1\"}}],\"client\":\"me\"}",
       ),
@@ -294,13 +296,49 @@ test "revert_body: 1 つのシートのセルだけの書き込みを、before �
       "前が配列数式のセルを含む",
       w(None, [
         cell("S", "A2"),
-        with_before("S", "B2", Formula("B1:B3*2"), Some(Array)),
+        with_before("S", "B2", Formula("B1:B3*2", Array)),
       ]),
       None,
     ),
     ("シートをまたぐ", w(None, [cell("S", "A2"), cell("T", "A2")]), None),
     ("削除を含む", w(Some(("3行目", None)), [cell("S", "A2")]), None),
     ("セルが無い", w(None, []), None),
+    (
+      "表示の形式の付いた set のセルを含む",
+      w(None, [
+        cell("S", "A2"),
+        with_op("S", "B2", Value(Empty), Some(SetCells(styled=true))),
+      ]),
+      None,
+    ),
+    (
+      "範囲の移動",
+      w(None, [with_op("S", "A2", Value(Empty), Some(Move))]),
+      None,
+    ),
+    (
+      "並べ替え",
+      w(None, [with_op("S", "A2", Value(Empty), Some(Sort))]),
+      None,
+    ),
+    (
+      "表の列の挿入の見出し",
+      w(None, [with_op("S", "A2", Value(Empty), Some(Lines))]),
+      None,
+    ),
+    (
+      "set と列の名前の変更が混ざる",
+      w(None, [
+        cell("S", "A2"),
+        with_op("S", "B2", Formula("T[a]", Normal), Some(Rename)),
+      ]),
+      None,
+    ),
+    (
+      "op の無いセル（op を返す前のサーバー）",
+      w(None, [with_op("S", "A2", Value(Empty), None)]),
+      None,
+    ),
   ]
   for c in cases {
     assert_eq(
@@ -312,30 +350,80 @@ test "revert_body: 1 つのシートのセルだけの書き込みを、before �
 }
 
 ///|
-test "agent_rows_of: before_kind を読み、無い、読めないものは None" {
-  let change = (kind : Json?) => {
+test "agent_rows_of: before と before_kind、op と styled を読む" {
+  let change = (before : Json, extra : Map[String, Json]) => {
     let o : Map[String, Json] = {
       "sheet": "S",
       "at": "A1",
-      "before": { "formula": "B1" },
+      "before": before,
       "after": { "value": 1 },
       "version": 2,
     }
-    if kind is Some(k) {
-      o["before_kind"] = k
+    for k, v in extra {
+      o[k] = v
     }
     Json::object(o)
   }
-  // (名前, before_kind, 読んだ種類)
-  let cases : Array[(String, Json?, @view.FormulaKindRead?)] = [
-    ("normal", Some(Json::string("normal")), Some(Normal)),
-    ("spill", Some(Json::string("spill")), Some(Spill)),
-    ("array", Some(Json::string("array")), Some(Array)),
-    ("無い", None, None),
-    ("読めない", Some(Json::string("x")), None),
+  let f : Json = { "formula": "B1" }
+  // (名前, 項目, 読んだ前の中身, 読んだ操作)
+  let cases : Array[(String, Json, @view.RecordedEntry, @view.WriteOp?)] = [
+    (
+      "normal",
+      change(f, { "before_kind": "normal" }),
+      Formula("B1", Normal),
+      None,
+    ),
+    ("spill", change(f, { "before_kind": "spill" }), Formula("B1", Spill), None),
+    ("array", change(f, { "before_kind": "array" }), Formula("B1", Array), None),
+    (
+      "種類の無い式は普通の式",
+      change(f, Map([])),
+      Formula("B1", Normal),
+      None,
+    ),
+    (
+      "読めない種類も普通の式",
+      change(f, { "before_kind": "x" }),
+      Formula("B1", Normal),
+      None,
+    ),
+    (
+      "値に付いた種類は捨てる",
+      change({ "value": 3 }, { "before_kind": "normal" }),
+      Value(Number(3.0)),
+      None,
+    ),
+    (
+      "値だけの set",
+      change({ "value": 3 }, { "op": "set", "styled": false }),
+      Value(Number(3.0)),
+      Some(SetCells(styled=false)),
+    ),
+    (
+      "書式の変わった set",
+      change({ "value": 3 }, { "op": "set", "styled": true }),
+      Value(Number(3.0)),
+      Some(SetCells(styled=true)),
+    ),
+    (
+      "移動",
+      change({ "value": 3 }, { "op": "move", "styled": false }),
+      Value(Number(3.0)),
+      Some(Move),
+    ),
+    (
+      "styled の無い set は読めない",
+      change({ "value": 3 }, { "op": "set" }),
+      Value(Number(3.0)),
+      None,
+    ),
   ]
   for c in cases {
-    let rows = agent_rows_of({ "changes": [change(c.1)], "removed": [] })
-    assert_eq(rows.map(r => r[0].cells[0].before_kind), Some(c.2), msg=c.0)
+    let rows = agent_rows_of({ "changes": [c.1], "removed": [] })
+    assert_eq(
+      rows.map(r => (r[0].cells[0].before, r[0].cells[0].op)),
+      Some((c.2, c.3)),
+      msg=c.0,
+    )
   }
 }

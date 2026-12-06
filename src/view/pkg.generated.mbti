@@ -252,7 +252,7 @@ pub fn table(@core.Workbook, @core.Sheet, header? : HeaderRows, range? : @core.R
 
 pub fn text_table(@core.Workbook, @core.Sheet, header? : HeaderRows, range? : @core.Range, key? : String) -> Result[TextTable, ViewError]
 
-pub fn undo_change(@core.CellRef, Entry, Entry, FormulaKindRead?) -> Result[CellWrite, Unit]
+pub fn undo_change(@core.CellRef, RecordedEntry, Entry) -> Result[CellWrite, Unit]
 
 pub fn validation_json(@core.DataValidation, Int32, ev? : @core.ValidationEvaluator) -> @json.Json
 
@@ -627,6 +627,18 @@ pub(all) struct ReadSource {
   warnings : Array[String]
 }
 
+#derive(Eq, @debug.Debug)
+pub(all) enum RecordedEntry {
+  Value(@core.Value)
+  Formula(String, FormulaKindRead)
+}
+pub fn RecordedEntry::entry(Self) -> Entry
+pub fn RecordedEntry::kind(Self) -> FormulaKindRead?
+pub fn RecordedEntry::of_cell(@core.Cell?) -> Self
+pub fn RecordedEntry::of_json(@json.Json?, @json.Json?) -> Result[Self, String]
+pub fn RecordedEntry::respelled(String, @core.Cell?) -> Self
+pub fn RecordedEntry::write_json(Self, Map[String, @json.Json]) -> Unit
+
 pub(all) struct RowsBody {
   sheet : String
   edit : @core.LineEdit
@@ -766,6 +778,19 @@ pub(all) enum ViewError {
   BadHeaderRows(HeaderRows)
 }
 pub fn ViewError::message(Self) -> String
+
+#derive(Eq, @debug.Debug)
+pub(all) enum WriteOp {
+  SetCells(styled~ : Bool)
+  Move
+  Sort
+  Lines
+  Rename
+}
+pub fn WriteOp::of_json(@json.Json?, @json.Json?) -> Self?
+pub fn WriteOp::revertible(Self) -> Bool
+pub fn WriteOp::then(Self, Self) -> Self
+pub fn WriteOp::write_json(Self, Map[String, @json.Json]) -> Unit
 
 #derive(Eq, @debug.Debug)
 pub(all) struct Written {

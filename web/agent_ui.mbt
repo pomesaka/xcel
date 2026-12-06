@@ -17,11 +17,11 @@ priv struct AgentCell {
   at : @core.CellRef
   /// 「1 → 2」
   what : String
-  /// 書き込みの前と後の中身（changes の before と after）。一覧から元に戻す本文を作る
-  before : @view.Entry
+  /// 書き込みの前（式は種類つき。changes の before と before_kind）と後の中身（after）。一覧から元に戻す本文を作る
+  before : @view.RecordedEntry
   after : @view.Entry
-  /// before が式なら、その種類（changes の before_kind）。元の種類で書き戻す
-  before_kind : @view.FormulaKindRead?
+  /// このセルを変えた操作（changes の op と styled）。無ければ（op を返す前のサーバー）None で、元に戻せないとみなす
+  op : @view.WriteOp?
 }
 
 ///|
@@ -126,19 +126,21 @@ fn AgentWrite::expandable(self : AgentWrite) -> Bool {
 /// 人の記録（xcel changes）に入る（エージェントが、人が戻したことを読める）。
 /// 式は書く前の種類（普通の式か、こぼれる式か）で書き戻す。
 /// 削除を含む書き込み、シートをまたぐ書き込み、前が配列数式のセルを含む書き込みは、1 本の set で戻せないので None
-/// （半端に戻すボタンを出さない）。
+/// （半端に戻すボタンを出さない）。値だけを書いた set（WriteOp::revertible）でないセルを含む書き込み（範囲の移動、並べ替え、
+/// 表示の形式の付いた set、行の編集、列の名前の変更）も、set で書き戻すと元に戻らないので None。
 fn AgentWrite::revert_body(
   self : AgentWrite,
   client : String,
 ) -> @view.SetBody? {
   guard self.removed is None &&
     !self.cells.is_empty() &&
-    self.cells.iter().all(c => c.sheet == self.sheet) else {
+    self.cells.iter().all(c => c.sheet == self.sheet) &&
+    self.cells.iter().all(c => c.op.map(o => o.revertible()) == Some(true)) else {
     return None
   }
   let cells = []
   for c in self.cells {
-    match @view.undo_change(c.at, c.before, c.after, c.before_kind) {
+    match @view.undo_change(c.at, c.before, c.after) {
       Ok(w) => cells.push(w)
       Err(_) => return None
     }
@@ -229,7 +231,8 @@ fn agent_rows_of(j : Json) -> Array[AgentWrite]? {
     guard version(c) is Some(v) &&
       field(c, "before") is Some(bj) &&
       field(c, "after") is Some(aj) &&
-      @view.entry_of_json(bj) is Ok(before) &&
+      @view.RecordedEntry::of_json(Some(bj), field(c, "before_kind"))
+      is Ok(before) &&
       @view.entry_of_json(aj) is Ok(after) else {
       return None
     }
@@ -239,7 +242,7 @@ fn agent_rows_of(j : Json) -> Array[AgentWrite]? {
       what: entry_text(bj) + " → " + entry_text(aj),
       before,
       after,
-      before_kind: field(c, "before_kind").bind(@view.kind_read_of_json),
+      op: @view.WriteOp::of_json(field(c, "op"), field(c, "styled")),
     })
   }
   for r in list("removed") {

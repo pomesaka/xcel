@@ -167,32 +167,32 @@ fn human_entry(
 }
 
 ///|
-/// 書いたセルを記録する。記録にまだ無いときだけ、書く直前の中身と式の種類を残す（2 回目からは最初の中身のまま）。
-/// 版は書くたびに、書いている書き込みが上げる版 version にする。
+/// 書いたセルを記録する。記録にまだ無いときだけ、書く直前の中身を残す（2 回目からは最初の中身のまま）。
+/// 操作の種類は前の操作に op を合わせ（WriteOp::then）、版は書くたびに、書いている書き込みが上げる版 version にする。
 fn ChangeLog::track(
   self : ChangeLog,
   key : @calc.CellKey,
-  before : @view.Entry,
-  before_kind~ : @view.FormulaKindRead?,
+  before : @view.RecordedEntry,
+  op~ : @view.WriteOp,
   version~ : Int32,
 ) -> Unit {
   match self.cells.get(key) {
-    Some(t) => self.cells[key] = { ..t, version, }
-    None => self.cells[key] = { before, before_kind, version, }
+    Some(t) => self.cells[key] = { ..t, op: t.op.then(op), version, }
+    None => self.cells[key] = { before, op, version, }
   }
 }
 
 ///|
-/// 人の見方の中身（human_entry）の式の種類。こぼれた先のセルは式を持たないので None。
-fn human_kind(
+/// 人の見方の中身（human_entry）を、記録の形（式の種類つき）にする。こぼれた先のセルは空。
+fn human_recorded(
   state : State,
   sheet : @core.Sheet,
   at : @core.CellRef,
-) -> @view.FormulaKindRead? {
+) -> @view.RecordedEntry {
   if state.calc.is_spilled(sheet.name(), at) {
-    None
+    Value(Empty)
   } else {
-    @view.kind_read_of_cell(sheet.get(at))
+    @view.RecordedEntry::of_cell(sheet.get(at))
   }
 }
 
@@ -208,7 +208,7 @@ fn pending_changes(
   for key, t in pending {
     guard order(key) is Some(i) else { continue }
     let after = now(key)
-    if after != t.before {
+    if after != t.before.entry() {
       out.push((i, key, t, after))
     }
   }
@@ -303,7 +303,7 @@ fn apply_set(
   for w in req.cells {
     let current = sheet.get(w.at)
     let before = human_entry(state, sheet, w.at)
-    let before_kind = human_kind(state, sheet, w.at)
+    let recorded = human_recorded(state, sheet, w.at)
     if w.expect is Some(e) && e != before {
       skipped.push({
         "at": Json::string(w.at.to_a1()),
@@ -478,8 +478,8 @@ fn apply_set(
         edits.wrote(
           req.client,
           { sheet: name, at: w.at, },
-          before,
-          before_kind~,
+          recorded,
+          op=SetCells(styled=style != old_style),
           changed=human_entry(state, sheet, w.at) != before,
           version=edits.version + 1,
         )
@@ -514,7 +514,7 @@ fn apply_set(
             } else {
               None
             },
-            before_kind: before_kind.bind(k => k.to_write().to_option()),
+            before_kind: recorded.kind().bind(k => k.to_write().to_option()),
           }.to_json(),
         )
       }
@@ -611,7 +611,7 @@ fn pending_of(
 fn agent_writes(state : State, edits : Edits) -> Int32 {
   let versions : @hashset.HashSet[Int32] = HashSet([])
   for key, t in edits.agent.cells {
-    if now_of(state, key) is Some(now) && now != t.before {
+    if now_of(state, key) is Some(now) && now != t.before.entry() {
       versions.insert(t.version)
     }
   }
@@ -642,16 +642,14 @@ fn changes_json(
     let j : Map[String, Json] = {
       "sheet": Json::string(key.sheet),
       "at": Json::string(key.at.to_a1()),
-      "before": t.before.to_json(),
       "after": after.to_json(),
       "text": Json::string(text),
       // 同じ版のセルは 1 回の書き込みで変わった
       "version": Json::number(t.version.to_double()),
     }
-    // before が式なら、その種類。一覧から元に戻す人が、元の種類で書き戻す
-    if t.before_kind is Some(k) {
-      j["before_kind"] = k.to_json()
-    }
+    // before と、式ならその種類（一覧から元に戻す人が、元の種類で書き戻す）。op と styled は、一覧から元に戻せるかを決める
+    t.before.write_json(j)
+    t.op.write_json(j)
     Json::object(j)
   })
   let removed = log.removed.map(r => r.to_json())
@@ -1209,8 +1207,8 @@ fn track_renamed(
         // 綴りだけが変わり、式の種類は書く前と同じ
         log.track(
           key,
-          Formula(@formula.display_formula(text)),
-          before_kind=@view.kind_read_of_cell(Some(cell)),
+          @view.RecordedEntry::respelled(text, Some(cell)),
+          op=Rename,
           version~,
         )
       _ => ()
@@ -1244,7 +1242,7 @@ fn ChangeLog::drop_undone(self : ChangeLog, state : State) -> Unit {
     .iter()
     .filter(p => {
       match state.book.sheet(p.0.sheet) {
-        Some(s) => human_entry(state, s, p.0.at) == p.1.before
+        Some(s) => human_entry(state, s, p.0.at) == p.1.before.entry()
         None => false
       }
     })

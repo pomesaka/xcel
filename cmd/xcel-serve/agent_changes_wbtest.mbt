@@ -160,6 +160,8 @@ test "記録: エージェントの clear は人の記録を消さない。JSON 
         "after": { "value": 5 },
         "text": "5",
         "version": 2,
+        "op": "set",
+        "styled": false,
       },
     ],
     "removed": [],
@@ -578,12 +580,18 @@ fn revert_agent_body(s : State, e : Edits, with_kind~ : Bool) -> String {
       @view.entry_of_json(get(c, "after")) is Ok(after) else {
       abort("change")
     }
-    let kind = if with_kind {
-      @view.kind_read_of_json(get(c, "before_kind"))
+    if with_kind {
+      @view.undo_change(
+        at,
+        @view.RecordedEntry::of_json(
+          Some(get(c, "before")),
+          Some(get(c, "before_kind")),
+        ).unwrap(),
+        after,
+      ).unwrap()
     } else {
-      None
+      { at, entry: before, expect: Some(after), style: None, kind: None, }
     }
-    @view.undo_change(at, before, after, kind).unwrap()
   })
   let body : @view.SetBody = {
     sheet: "S",
@@ -900,4 +908,147 @@ test "記録: エージェントの移動の先と並べ替えのセルの befor
     (Json::string("A1"), Json::string("normal")),
     (Json::string("A2"), Json::null()),
   ])
+}
+
+///|
+/// エージェントの記録の、番地 at の (op, styled)。記録に無ければ None。
+fn agent_op(s : State, e : Edits, at : String) -> (Json, Json)? {
+  guard changes_json(s, e, e.agent, false)
+    is Object({ "changes": Array(list), .. }) else {
+    abort("changes")
+  }
+  list
+  .iter()
+  .find_first(c => get(c, "at") == Json::string(at))
+  .map(c => (get(c, "op"), get(c, "styled")))
+}
+
+///|
+test "記録: op と styled は、記録を消してからそのセルを変えた操作を合わせたもの" {
+  let cell = (a1 : String, v : String) => {
+    "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"\{a1}\",\"value\":\{v}}],\"client\":\"\"}"
+  }
+  let dated = (a1 : String, v : String) => {
+    "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"\{a1}\",\"value\":\{v},\"num_fmt\":14}],\"client\":\"\"}"
+  }
+  let set = (b : String) => (s : State, e : Edits) => send(s, e, b) |> ignore
+  // セル at に、セル from の書式の番号を値と一緒に貼る（値は今のまま）
+  let restyle = (at : String, from : String) => {
+    (s : State, e : Edits) => {
+      let z = s.book.sheet("Zeta").unwrap()
+      let n = z.get(@core.CellRef::parse(from).unwrap()).unwrap().style
+      let v = z.get(@core.CellRef::parse(at).unwrap()).unwrap().value
+      guard v is Number(x) else { abort("restyle") }
+      send(
+        s,
+        e,
+        "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"\{at}\",\"value\":\{x},\"style_set\":\{n}}],\"client\":\"\"}",
+      )
+      |> ignore
+    }
+  }
+  let move_to = (from : String, to : String) => {
+    (s : State, e : Edits) => {
+      let (status, _, _) = handle_move(
+        s,
+        e,
+        @comment.Comments::new(),
+        "{\"sheet\":\"Zeta\",\"from\":\"\{from}\",\"to\":\"\{to}\"}",
+      )
+      guard status == 200 else { abort("move") }
+    }
+  }
+  let sort = (range : String) => {
+    (s : State, e : Edits) => {
+      let (status, _, _) = send_sort(s, e, @comment.Comments::new(), {
+        "sheet": "Zeta",
+        "range": Json::string(range),
+        "keys": [{ "col": "G", "order": "asc" }],
+        "header": false,
+      })
+      guard status == 200 else { abort("sort") }
+    }
+  }
+  // (名前, 操作, 見るセル, (op, styled))
+  let cases : Array[
+    (String, Array[(State, Edits) -> Unit], String, (String, Bool)),
+  ] = [
+    ("値だけの set", [set(cell("D1", "5"))], "D1", ("set", false)),
+    (
+      "日付の形式が付く set",
+      [set(dated("D1", "46441"))],
+      "D1",
+      ("set", true),
+    ),
+    (
+      "値だけの set の後に形式の付く set",
+      [set(cell("D1", "5")), set(dated("D1", "46441"))],
+      "D1",
+      ("set", true),
+    ),
+    (
+      "形式の付く set の後に値だけの set でも、書式が変わったことは残る",
+      [set(dated("D1", "46441")), set(cell("D1", "46442"))],
+      "D1",
+      ("set", true),
+    ),
+    (
+      "値の同じ set は形式が付く打ち込みでも書かない",
+      [set(cell("D1", "46441")), set(dated("D1", "46441"))],
+      "D1",
+      ("set", false),
+    ),
+    (
+      "値の同じ貼り付けで書式だけが変わった",
+      [set(dated("D9", "1")), set(cell("D1", "46441")), restyle("D1", "D9")],
+      "D1",
+      ("set", true),
+    ),
+    (
+      "形式がもう付いたセルに日付を書いても書式は変わらない",
+      [
+        set(dated("D1", "46441")),
+        set(dated("D2", "46441")),
+        set(cell("D2", "1")),
+      ],
+      "D2",
+      ("set", true),
+    ),
+    (
+      "範囲の移動の先",
+      [set(cell("E1", "7")), move_to("E1", "F1")],
+      "F1",
+      ("move", false),
+    ),
+    (
+      "範囲の移動の元（書く前に値のあったセル）",
+      [move_to("A1", "F1")],
+      "A1",
+      ("move", false),
+    ),
+    (
+      "移動の後に値だけの set でも移動のまま",
+      [set(cell("E1", "7")), move_to("E1", "F1"), set(cell("F1", "8"))],
+      "F1",
+      ("move", false),
+    ),
+    (
+      "並べ替え",
+      [set(cell("G1", "2")), set(cell("G2", "1")), sort("G1:G2")],
+      "G1",
+      ("sort", false),
+    ),
+  ]
+  for c in cases {
+    let s = write_state()
+    let e = Edits::new()
+    for f in c.1 {
+      f(s, e)
+    }
+    assert_eq(
+      agent_op(s, e, c.2),
+      Some((Json::string(c.3.0), Json::boolean(c.3.1))),
+      msg=c.0,
+    )
+  }
 }

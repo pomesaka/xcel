@@ -20,10 +20,10 @@ priv struct ChangeLog {
 #warnings("-unused_value")
 #derive(Eq, Debug)
 priv struct Tracked {
-  /// 記録を消してから最初に書く直前の中身
-  before : @view.Entry
-  /// before が式のときの式の種類（式でなければ None）。一覧から元に戻す人が、元の種類で書き戻すのに使う
-  before_kind : @view.FormulaKindRead?
+  /// 記録を消してから最初に書く直前の中身（式なら式の種類も。一覧から元に戻す人が、元の種類で書き戻すのに使う）
+  before : @view.RecordedEntry
+  /// 記録を消してからこのセルを変えた操作を、WriteOp::then で合わせたもの。一覧から元に戻せるかを画面が決める
+  op : @view.WriteOp
   /// このセルを最後に書いた書き込みが上げた後の版（Edits.version）。1 回の書き込みで版はちょうど 1 上がるので、
   /// 同じ版のセルは 1 回の書き込みで変わった。削除の Removal.version と同じ数え方
   version : Int32
@@ -68,21 +68,26 @@ fn Edits::logs(self : Edits, client : String) -> (ChangeLog, ChangeLog) {
 
 ///|
 /// 書き手 client がセル key を書いた。相手の記録から外し（値が同じでも外す。最後に書いたのが誰かで決める）、
-/// 中身が変わったなら（changed）自分の記録に書く直前の中身 before とその式の種類 before_kind と、書き込みが上げる版 version を残す。
+/// 中身が変わったなら（changed）自分の記録に書く直前の中身 before と、操作の種類 op と、書き込みが上げる版 version を残す。
+/// 中身が変わらなくても、自分の記録にあるセルなら操作を合わせる。
 /// 1 つのセルは、最後に書いた書き手の記録だけにある。
 fn Edits::wrote(
   self : Edits,
   client : String,
   key : @calc.CellKey,
-  before : @view.Entry,
-  before_kind~ : @view.FormulaKindRead?,
+  before : @view.RecordedEntry,
+  op~ : @view.WriteOp,
   changed~ : Bool,
   version~ : Int32,
 ) -> Unit {
   let (mine, theirs) = self.logs(client)
   theirs.cells.remove(key)
   if changed {
-    mine.track(key, before, before_kind~, version~)
+    mine.track(key, before, op~, version~)
+  } else if mine.cells.get(key) is Some(t) {
+    // 中身は変えず書式だけを変えた（値の同じ日付を打ち直して形式が付いた）。記録の行（版）は動かさず、操作だけを合わせる。
+    // 合わせないと、一覧から元に戻すが値だけを戻し、書式が残る
+    mine.cells[key] = { ..t, op: t.op.then(op), }
   }
 }
 
