@@ -80,6 +80,8 @@ let implemented_functions : Array[String] = [
    "FISHER", "FISHERINV", "GAUSS", "PHI", "CONFIDENCE.NORM", "CONFIDENCE", "CONFIDENCE.T",
   "F.TEST", "FTEST", "T.TEST", "TTEST", "Z.TEST", "ZTEST", "CHISQ.TEST", "CHITEST",
   "PROB",
+  // 参照と環境の情報（refinfo.mbt）
+   "HYPERLINK", "AREAS", "TRIMRANGE", "PERCENTOF", "INFO",
 ]
 
 ///|
@@ -523,7 +525,7 @@ fn dispatch_more(
       dispatch_stats, dispatch_distrib, dispatch_finance, dispatch_math, dispatch_info,
       dispatch_aggregate, dispatch_matrix, dispatch_database, dispatch_probability,
       dispatch_regress, dispatch_text, dispatch_bytes, dispatch_numerals, dispatch_engineering,
-      dispatch_bonds, dispatch_hypothesis,
+      dispatch_bonds, dispatch_hypothesis, dispatch_refinfo,
     ] {
     if f(name, args, ctx) is Some(v) {
       return Some(v)
