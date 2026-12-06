@@ -745,7 +745,7 @@ test "format_refusal と dropped_steps_text: 帯に出す断りと知らせ" {
   assert_eq(
     dropped_steps_text(3),
     Some(
-      "ほかで行か列が足されたか消されたので、そこで行った 3 件の操作を元に戻せなくなった",
+      "ほかで行、列、範囲かシートが動いたので、その前に行った 3 件の操作を元に戻せなくなった",
     ),
   )
 }
@@ -1226,4 +1226,85 @@ test "行と列の 1 歩: どのシートの行の編集かシートの編集で
     assert_eq(h.undo.length() == 1, c.2, msg=c.0)
     assert_eq(dropped, if c.2 { 0 } else { 2 }, msg=c.0)
   }
+}
+
+///|
+test "drop_stale_rows: 版を持つ歩（行と列、並べ替え）のうち、版が event の版より小さいものを捨てる" {
+  let lines = (made : Int32) => {
+    Step::Lines({ sheet: "S", undo: [], redo: [], made, })
+  }
+  let sorted = (base : Int32?) => {
+    Step::Sort({
+      sheet: "S",
+      range: @core.Range::parse("A1:B3").unwrap(),
+      how: Rows([2, 1, 3]),
+      restore: [],
+      client: "",
+      base,
+    })
+  }
+  // (名前, 歩, 版 5 の event の後に残るか)
+  let cases : Array[(String, Step, Bool)] = [
+    ("この版の行の歩", lines(5), true),
+    ("event より後に届いた返事の行の歩", lines(6), true),
+    ("前の版の行の歩", lines(4), false),
+    ("前の版の並べ替え", sorted(Some(4)), false),
+    ("版の無い並べ替え", sorted(None), true),
+    ("移動（本文は版を持たない）", move_step("S"), true),
+    ("書き込み", Step::Write(sheet="S", written=[]), true),
+  ]
+  for c in cases {
+    for in_undo in [true, false] {
+      let h : History = if in_undo {
+        { undo: [c.1], redo: [], }
+      } else {
+        { undo: [], redo: [c.1], }
+      }
+      let dropped = h.drop_stale_rows(5)
+      assert_eq(
+        h.undo.length() + h.redo.length() == 1,
+        c.2,
+        msg="\{c.0} \{in_undo}",
+      )
+      assert_eq(dropped, if c.2 { 0 } else { 1 }, msg="\{c.0} \{in_undo}")
+    }
+  }
+}
+
+///|
+test "hint_parts: n 番目の引数を太くし、... を越えたら ... の前、... が無く越えたら太くしない" {
+  let sum = ["number1", "[number2]", "..."]
+  let bold = (parts : Array[(String, Bool)]) => {
+    parts.filter(p => p.1).map(p => p.0)
+  }
+  let cases : Array[(String, Array[String], Int32, Array[String])] = [
+    ("SUM", sum, 0, ["number1"]),
+    ("SUM", sum, 1, ["[number2]"]),
+    ("SUM", sum, 5, ["[number2]"]),
+    ("ROUND", ["number", "num_digits"], 2, []),
+    ("TODAY", [], 0, []),
+  ]
+  for c in cases {
+    assert_eq(bold(hint_parts(c.0, c.1, c.2)), c.3, msg="\{c.0} \{c.2}")
+  }
+  assert_eq(
+    hint_parts("ROUND", ["number", "num_digits"], 1).map(p => p.0).join(""),
+    "ROUND(number, num_digits)",
+  )
+  assert_eq(hint_parts("TODAY", [], 0).map(p => p.0).join(""), "TODAY()")
+}
+
+///|
+test "suggest_json: 選んだ候補が入るように 8 件ずつ見せ、候補もヒントも無ければ null" {
+  let names = Array::makei(12, i => "F\{i}")
+  let first = (active : Int32) => {
+    let s : Suggest = { start: 1, names, active, }
+    suggest_json(Some(s), []).as_object().unwrap().get("first")
+  }
+  assert_eq(first(0), Some(Json::number(0.0)))
+  assert_eq(first(7), Some(Json::number(0.0)))
+  assert_eq(first(8), Some(Json::number(1.0)))
+  assert_eq(first(11), Some(Json::number(4.0)))
+  assert_eq(suggest_json(None, []), Json::null())
+  assert_true(suggest_json(None, [("SUM(", false)]) is Object(_))
 }
