@@ -23,6 +23,11 @@ fn comment_around(app : App) -> Around? {
 /// clear は描いた後に空にする書く欄（"new-text" か "reply-text"、無ければ空）。
 fn render_comments(app : App, focus : String, clear~ : String = "") -> Unit {
   guard comment_around(app) is Some(around) else { return }
+  // エージェントの変更のパネルと同じ置き場なので、コメントを開いたら閉じる
+  if app.comments.open && app.agent.open {
+    app.agent.open = false
+    render_agent(app)
+  }
   render_comment_panel(app.comments.model(around).stringify(), focus, clear)
 }
 

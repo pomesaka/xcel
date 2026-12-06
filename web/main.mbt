@@ -125,6 +125,12 @@ priv struct App {
   mut move_error : String
   /// ほかの書き手が変えて、光らせている範囲（flash_ui.mbt）
   mut flashes : Array[Flash]
+  /// 帯に積んだ、ほかの書き手の変更の知らせ（flash_ui.mbt）。人が移るか閉じるまで残す
+  mut notices : Array[Notice]
+  /// 知らせから別のシートへ移るときの先。開いた後に中央へ寄せて光らせ直す
+  mut arrive : (String, @core.Range)?
+  /// エージェントの変更の一覧のパネル（agent_ui.mbt）
+  agent : AgentPanel
   /// 式に差し込んでいる参照（point_ui.mbt）。打つか、編集を終えると捨てる
   mut point : PointEdit?
   /// 格子を押して参照を差し込み、ボタンを押したままの間。ドラッグで範囲を広げる
@@ -1292,6 +1298,7 @@ fn open_sheet(app : App, i : Int32) -> Unit {
       Some((r0, c0, r1, c1)) => {
         app.select_after_open = None
         select_in_grid(app, sv, (r0, c0, r1, c1))
+        arrive_after_open(app, sv)
       }
       None => select_cell(app, 0, 0)
     }
@@ -1346,6 +1353,9 @@ fn main {
     edit_error: "",
     move_error: "",
     flashes: [],
+    notices: [],
+    arrive: None,
+    agent: AgentPanel::new(),
     follow_seq: -1,
     note_sel: None,
     note_hover: None,
@@ -1406,6 +1416,8 @@ fn main {
     app.path = str(field(j, "path")).unwrap_or("")
     note_saved(app, j)
     setup_save_button(fn() { save_book(app) })
+    setup_notice(fn() { notice_go(app) }, fn() { notice_close(app) })
+    setup_agent_panel(fn(kind, i) { agent_action(app, kind, i) })
     take_sheet_list(app, j)
     if app.names.is_empty() {
       load_failed(

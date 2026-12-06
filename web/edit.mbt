@@ -352,6 +352,23 @@ fn scroll_to_show(
 }
 
 ///|
+/// 番号 i を、長さ view の固定した部分（frozen）の後ろの真ん中に置くスクロール量。固定した番号は cur のまま。
+fn scroll_to_center(
+  axis : Axis,
+  frozen : Int32,
+  i : Int32,
+  view : Double,
+  cur : Double,
+) -> Double {
+  if i < frozen {
+    return cur
+  }
+  let fpx = axis.start(frozen)
+  let size = axis.start(i + 1) - axis.start(i)
+  @cmp.maximum(0.0, axis.start(i) - fpx - (view - fpx - size) / 2.0)
+}
+
+///|
 /// 書式を変えた 1 つのセル。before と after は書式の番号（POST /api/format の返事の style_before と style_after）。
 // derive はテストの assert_eq だけが使う（本体のビルドでは使わないと出る）
 #warnings("-unused_value")

@@ -74,14 +74,19 @@ const INDEX_TAIL : String =
   #|    border: 1px solid var(--border); border-radius: var(--radius-card); background: var(--popover); color: var(--popover-foreground);
   #|    box-shadow: var(--shadow-md); }
   #|  #status:empty { display: none; }
-  #|  /* ほかの書き手（CLI、ほかの画面）が見えていない所を変えた知らせ（flash_ui.mbt）。#status と同じく帯の下に重ね、左に置く。
-  #|  押すとそこへ移るので、リンクの色にする */
-  #|  #notice { all: unset; position: absolute; top: calc(100% + var(--space-1)); left: var(--space-3); z-index: 4; box-sizing: border-box;
-  #|    max-width: min(32rem, calc(50% - 2 * var(--space-3))); padding: var(--space-2) var(--space-3); cursor: pointer;
-  #|    border: 1px solid var(--border); border-radius: var(--radius-card); background: var(--popover); color: var(--info);
-  #|    box-shadow: var(--shadow-md); text-decoration: underline; text-underline-offset: 2px; }
+  #|  /* ほかの書き手（CLI、ほかの画面）が見えていない所を変えた知らせ（flash_ui.mbt）。格子に重ねず帯の流れに入れ、保存の左に置く。
+  #|  人が移るか閉じるまで残す。出来事の文と、移るか一覧を開くボタン、閉じるボタンを分ける。色は帯の対（header と header-accent） */
+  #|  #notice { display: flex; align-items: center; gap: var(--space-1); min-width: 0; flex: 0 1 auto; margin-left: auto;
+  #|    color: var(--header-foreground); }
   #|  #notice[hidden] { display: none; }
-  #|  #notice:focus-visible { outline: var(--focus-outline-width) solid var(--ring); outline-offset: 1px; }
+  #|  #notice-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding-right: var(--space-1); }
+  #|  #notice-go { height: var(--space-8); align-self: center; border-radius: var(--radius-field);
+  #|    background: var(--header-accent); color: var(--header-accent-foreground); }
+  #|  #notice-go:hover { background: color-mix(in srgb, var(--header-foreground) 22%, var(--header)); }
+  #|  #notice-go[hidden] { display: none; }
+  #|  #notice-close { height: var(--control-hit-size); padding: 0; }
+  #|  #notice-close .ico { font-size: var(--icon-size-action); }
+  #|  #notice:not([hidden]) ~ #save { margin-left: 0; }
   #|  #comments-toggle, #save { height: var(--control-hit-size); }
   #|  /* 保存とコメントを帯の右に寄せる */
   #|  #save { margin-left: auto; }
@@ -141,6 +146,9 @@ const INDEX_TAIL : String =
   #|    #save .label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
   #|    #comments-toggle .label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
   #|    #tabs-wrap { order: 2; flex: 1 0 100%; }
+  #|    /* 狭い幅では知らせを 1 行に置き、文を折り返す（切ると何が変わったかが読めない） */
+  #|    #notice { order: 3; flex: 1 0 100%; margin-left: 0; }
+  #|    #notice-text { white-space: normal; flex: 1 1 auto; }
   #|    #bar { order: 4; }
   #|  }
   #|  /* editor を格子の見える所で切る箱。選んだセルが画面の外にあっても、editor が document を広げない（狭い窓で横にスクロールできてしまう）。
@@ -190,19 +198,34 @@ const INDEX_TAIL : String =
   #|  /* 格子は Excel に似せた白地のまま（明暗で変えない）。パネルを開くと、その幅だけ狭くなる */
   #|  :root { --panel-w: min(24rem, 45vw); --panel-open: 0px; }
   #|  @media (max-width: 1023px) { :root { --panel-w: min(20rem, 45vw); } }
-  #|  body.comments-open { --panel-open: var(--panel-w); }
+  #|  body.comments-open, body.agent-open { --panel-open: var(--panel-w); }
   #|  #scroller { position: absolute; top: var(--band-h); left: 0; right: var(--panel-open); bottom: 0; overflow: auto; background: #fff; }
   #|  /* canvas は見える大きさだけ。スクロールは下の scroller が受け、canvas は描き直すだけ */
   #|  #grid { position: absolute; top: var(--band-h); left: 0; pointer-events: none; }
   #|
   #|  /* コメントのパネル。格子の右に重ねずに並べる。狭い幅では下から出るシート */
-  #|  #comments { position: absolute; top: var(--band-h); right: 0; bottom: 0; width: var(--panel-w); z-index: 2;
+  #|  #comments, #agent-changes { position: absolute; top: var(--band-h); right: 0; bottom: 0; width: var(--panel-w); z-index: 2;
   #|    display: flex; flex-direction: column; box-sizing: border-box;
   #|    background: var(--card); color: var(--card-foreground); border-left: 1px solid var(--border); }
-  #|  #comments[hidden] { display: none; }
+  #|  #comments[hidden], #agent-changes[hidden] { display: none; }
+  #|  /* エージェントの変更の一覧（agent_ui.mbt）。行は区切り線で分け、押すとそのセルへ移る */
+  #|  #agent-title { margin: 0; flex: 1; font: var(--weight-heading) var(--text-action)/var(--text-action-line-height) var(--font-control); }
+  #|  #agent-title:focus { outline: none; }
+  #|  #agent-list { flex: 1; min-height: 0; overflow-y: auto; }
+  #|  .agent-rows { list-style: none; margin: 0; padding: 0; }
+  #|  .agent-rows li + li { border-top: 1px solid var(--border); }
+  #|  .agent-row { all: unset; box-sizing: border-box; display: flex; flex-direction: column; gap: var(--space-1); width: 100%;
+  #|    padding: var(--space-3) var(--space-4); cursor: pointer; }
+  #|  .agent-row:hover { background: var(--accent); color: var(--accent-foreground); }
+  #|  .agent-row:focus-visible { outline: var(--focus-outline-width) solid var(--ring); outline-offset: calc(var(--focus-outline-width) * -1); }
+  #|  .agent-place { font-weight: var(--weight-control); font-variant-numeric: tabular-nums; }
+  #|  .agent-what { overflow-wrap: anywhere; }
+  #|  .agent-empty, .agent-error { margin: 0; padding: var(--space-4); }
+  #|  .agent-empty { color: var(--muted-foreground); }
+  #|  .agent-error { color: var(--destructive); }
   #|  @media (max-width: 639px) {
-  #|    body.comments-open { --panel-open: 0px; }
-  #|    #comments { position: fixed; top: auto; left: 0; right: 0; bottom: 0; width: auto; height: min(85dvh, max(60dvh, 26rem)); z-index: 4; border-left: 0;
+  #|    body.comments-open, body.agent-open { --panel-open: 0px; }
+  #|    #comments, #agent-changes { position: fixed; top: auto; left: 0; right: 0; bottom: 0; width: auto; height: min(85dvh, max(60dvh, 26rem)); z-index: 4; border-left: 0;
   #|      border-top: 1px solid var(--border); border-radius: var(--radius-drawer) var(--radius-drawer) 0 0; box-shadow: var(--shadow-lg); }
   #|  }
   #|  .view { display: flex; flex-direction: column; min-height: 0; flex: 1; }
@@ -445,7 +468,7 @@ const INDEX_TAIL : String =
   #|</style>
   #|</head>
   #|<body>
-  #|<header id="band"><h1 id="file"></h1><div id="tabs-wrap"><nav id="tabs" role="tablist" aria-label="シート"></nav><button id="sheet-add" class="band-btn" type="button" aria-label="シートを足す" title="シートを足す"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/><path d="M12 5v14"/></svg></button></div><p id="status" role="alert"></p><button id="notice" type="button" aria-live="polite" hidden></button>
+  #|<header id="band"><h1 id="file"></h1><div id="tabs-wrap"><nav id="tabs" role="tablist" aria-label="シート"></nav><button id="sheet-add" class="band-btn" type="button" aria-label="シートを足す" title="シートを足す"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/><path d="M12 5v14"/></svg></button></div><div id="notice" role="group" aria-label="ほかの書き手の変更" hidden><span id="notice-text"></span><button id="notice-go" class="band-btn" type="button"></button><button id="notice-close" class="band-btn" type="button" aria-label="知らせを閉じる"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button></div><p id="status" role="alert"></p>
   #|<button id="save" class="band-btn" type="button" aria-disabled="true" aria-keyshortcuts="Meta+S Control+S"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M15.2 3a2 2 0 0 1 1.4.6l3.8 3.8a2 2 0 0 1 .6 1.4V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z"/><path d="M17 21v-7a1 1 0 0 0-1-1H8a1 1 0 0 0-1 1v7"/><path d="M7 3v4a1 1 0 0 0 1 1h7"/></svg><span class="label">保存</span></button>
   #|<button id="comments-toggle" class="band-btn" type="button" aria-controls="comments" aria-expanded="false" aria-keyshortcuts="Meta+Alt+M Control+Alt+M"></button>
   #|<div id="bar"><span id="addr" aria-hidden="true"></span><button id="cell-comment" type="button" hidden></button><span id="input-wrap"><textarea id="input" rows="1" wrap="off" aria-label="数式バー" autocomplete="off" spellcheck="false" aria-describedby="google-src"></textarea><button id="bar-more" type="button" aria-label="数式バーを広げる" aria-controls="input" title="数式バーを広げる" hidden><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button><span id="google-src" hidden></span></span>
@@ -488,6 +511,10 @@ const INDEX_TAIL : String =
   #|<div id="tab-menu" class="fmt-pop" role="menu" aria-label="シート" hidden><button class="fmt-item" role="menuitem" data-act="rename" type="button" tabindex="-1">名前を変える</button><hr class="menu-sep"><button class="fmt-item danger" role="menuitem" data-act="delete" type="button" tabindex="-1">削除</button></div>
   #|<dialog id="sheet-dialog" aria-labelledby="sheet-dialog-title" aria-describedby="sheet-dialog-text"><form method="dialog"><h2 id="sheet-dialog-title"></h2><p id="sheet-dialog-text"></p><div class="actions"><button class="btn secondary" value="cancel" autofocus>やめる</button><button class="btn destructive" value="delete">シートを削除</button></div></form></dialog>
   #|<dialog id="rule-dialog" aria-labelledby="rule-dialog-title" aria-describedby="rule-dialog-text"><form method="dialog"><h2 id="rule-dialog-title"></h2><p id="rule-dialog-text"></p><div class="actions" id="rule-dialog-actions"></div></form></dialog>
+  #|<aside id="agent-changes" aria-labelledby="agent-title" hidden>
+  #|  <div class="panel-head"><h2 id="agent-title" tabindex="-1">エージェントの変更</h2><button class="btn secondary" id="agent-seen" type="button">見た</button><button class="btn ghost icon close" type="button" aria-label="エージェントの変更を閉じる"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button></div>
+  #|  <div id="agent-list"></div>
+  #|</aside>
   #|<aside id="comments" aria-label="コメント" hidden>
   #|  <div id="panel-banner"></div>
   #|  <section id="view-list" class="view" aria-label="コメントの一覧">
