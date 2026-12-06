@@ -377,6 +377,9 @@ const INDEX_TAIL : String =
   #|  .text .ref { font: inherit; font-variant-numeric: tabular-nums; color: inherit; background: none; border: 0; padding: 0; cursor: pointer;
   #|    text-decoration: underline; text-underline-offset: 3px; border-radius: var(--radius-field); }
   #|  .text .ref:hover { text-decoration-thickness: 2px; }
+  #|  /* 文の行の高さを変えずに、押せる大きさを control-hit-size まで広げる（下線の番地は文字の大きさしかない） */
+  #|  .text .ref { position: relative; }
+  #|  .text .ref::after { content: ""; position: absolute; left: 50%; top: 50%; width: max(100%, var(--control-hit-size)); height: var(--control-hit-size); transform: translate(-50%, -50%); }
   #|  .resolved-line { display: flex; align-items: center; gap: var(--space-2); padding: 0 var(--space-4) var(--space-4); }
   #|  .composer { display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-3) var(--space-4); border-top: 1px solid var(--border); }
   #|  .composer .msgbox { margin: 0; }
