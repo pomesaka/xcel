@@ -64,6 +64,8 @@ pub fn grid_chunk(@core.Workbook, @core.Sheet, @core.Range, @core.ColorContext, 
 
 pub fn header_value(@core.Workbook, @core.Sheet, @core.CellRef) -> String?
 
+pub fn hidden_lines(@core.Sheet, @core.Axis, within? : @core.Range) -> Array[String]
+
 pub fn hidden_path(@core.Axis) -> String
 
 pub fn hidden_route(String) -> @core.Axis?

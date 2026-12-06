@@ -121,7 +121,7 @@ let commands : Array[(String, String, String)] = [
   ),
   (
     "read", "xcel read <book> [--sheet S] [--range A1:Z99] [--with-empty-formulas]",
-    "セルの値、表示の文字、式、結合",
+    "セルの値、表示の文字、式、結合、隠れた行と列、オートフィルター",
   ),
   (
     "table", "xcel table <book> [--sheet S] [--header-rows N|N:M] [--range A1:Z99] [--key 見出し] [--as xwb]",
