@@ -469,9 +469,16 @@ extern "js" fn set_notice(show : Bool, text : String, go : String) -> Unit =
   #|}
 
 ///|
-/// エージェントの変更のパネルの操作を受ける。on_action(kind, i): row（i は行の番号）、seen、close。
+/// エージェントの変更のパネルの操作を受ける。on_action(kind, i): toggle（帯のボタンと ⌘⌥A）、row（i は行の番号）、
+/// seen、close。⌘⌥A（Ctrl+Alt+A）は、どこに focus があっても受ける（Option で e.key が変わるので e.code で見る）。
 extern "js" fn setup_agent_panel(on_action : (String, Int32) -> Unit) -> Unit =
   #|(on_action) => {
+  #|  document.getElementById("agent-toggle").onclick = () => on_action("toggle", 0);
+  #|  window.addEventListener("keydown", (e) => {
+  #|    if (e.code === "KeyA" && e.altKey && (e.metaKey || e.ctrlKey) && !e.shiftKey) {
+  #|      e.preventDefault(); e.stopPropagation(); on_action("toggle", 0);
+  #|    }
+  #|  }, true);
   #|  const p = document.getElementById("agent-changes");
   #|  p.addEventListener("click", (e) => {
   #|    const row = e.target.closest("[data-i]");
@@ -483,10 +490,18 @@ extern "js" fn setup_agent_panel(on_action : (String, Int32) -> Unit) -> Unit =
   #|}
 
 ///|
-/// エージェントの変更のパネルを、AgentPanel::model の JSON のとおりに描く。focus なら見出しへ focus を移す。
+/// エージェントの変更のパネルと帯のボタンを、AgentPanel::model の JSON のとおりに描く。focus なら見出しへ focus を移す。
 extern "js" fn render_agent_panel(model : String, focus : Bool) -> Unit =
   #|(model, focus) => {
   #|  const m = JSON.parse(model);
+  #|  const t = document.getElementById("agent-toggle");
+  #|  const n = t.querySelector(".count");
+  #|  n.hidden = !m.count;
+  #|  n.textContent = m.count ? String(m.count) : "";
+  #|  const name = m.count ? `エージェントの変更 ${m.count}件` : "エージェントの変更";
+  #|  t.setAttribute("aria-label", name);
+  #|  t.title = name + "（⌘⌥A）";
+  #|  t.setAttribute("aria-expanded", String(m.open));
   #|  const p = document.getElementById("agent-changes");
   #|  document.body.classList.toggle("agent-open", m.open);
   #|  p.hidden = !m.open;
