@@ -60,6 +60,7 @@ pub fn Comments::saved(Self, ArrayView[BookEdit]) -> Unit
 pub fn Comments::say(Self, String, by~ : Author, text~ : String, at~ : String) -> Comment raise CommentError
 pub fn Comments::set_resolved(Self, String, Bool) -> Comment raise CommentError
 pub fn Comments::set_unsent(Self, String, Bool) -> Comment raise CommentError
+pub fn Comments::sort_rows(Self, @core.RowOrder) -> Array[String]
 pub fn Comments::to_file_json(Self, ArrayView[BookEdit]) -> @json.Json
 pub fn Comments::to_json(Self) -> @json.Json
 

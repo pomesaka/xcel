@@ -156,21 +156,10 @@ pub fn Calc::move_range(
       seeds.push(k)
     }
   }
-  // 空いた元の範囲が、こぼしたい範囲を塞いでいたかもしれない。#SPILL! の持ち主は want を知らないことがあるので、
-  // 持ち主から右下に元の範囲が掛かれば計算し直す（downstream の塞ぎの判定と同じ決め方）
-  for a in self.arrays {
-    if a.is_spill() &&
-      a.sheet == from_sheet &&
-      !seeds.contains(a.owner) &&
-      (
-        a.want.overlaps(mv.from) ||
-        (
-          self.stored(a.owner) is Error(Spill) &&
-          a.owner.at.row <= mv.from.end.row &&
-          a.owner.at.col <= mv.from.end.col
-        )
-      ) {
-      seeds.push(a.owner)
+  // 空いた元の範囲が、こぼしたい範囲を塞いでいたかもしれない
+  for k in self.spills_over(from_sheet, mv.from) {
+    if !seeds.contains(k) {
+      seeds.push(k)
     }
   }
   let changed_values : Array[CellKey] = cleared.map(c => c.0)
@@ -180,4 +169,29 @@ pub fn Calc::move_range(
     changed_ranges=report.changed,
   )
   Ok((self.with_cleared(recalc, cleared), report))
+}
+
+///|
+/// sheet の range のセルが空くか埋まったとき、塞がれ方の変わりうるこぼれる式の持ち主。こぼしたい範囲が range に
+/// 掛かる式と、#SPILL! の持ち主で range が持ち主から右下に掛かる式（#SPILL! の持ち主は want を知らないことがある）。
+/// 1 つのセルが変わったときの同じ決め方は Calc::downstream にある。範囲の移動と並べ替えが使う。
+fn Calc::spills_over(
+  self : Calc,
+  sheet : String,
+  range : @core.Range,
+) -> Array[CellKey] {
+  self.arrays
+  .filter(a => {
+    a.is_spill() &&
+    a.sheet == sheet &&
+    (
+      a.want.overlaps(range) ||
+      (
+        self.stored(a.owner) is Error(Spill) &&
+        a.owner.at.row <= range.end.row &&
+        a.owner.at.col <= range.end.col
+      )
+    )
+  })
+  .map(a => a.owner)
 }

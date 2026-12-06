@@ -1,0 +1,73 @@
+///|
+/// 右クリックのメニュー（#line-menu）と、高さと幅を打つ dialog（#size-dialog）の DOM。項目は MoonBit が JSON で渡す。
+
+///|
+/// 格子の右クリックを受ける。on_context(x, y) の x、y は格子の左上からの CSS ピクセル。真を返せばメニューを開いた。
+/// on_item(act) はメニューの項目を押した。Esc とメニューの外の mousedown で閉じる。
+extern "js" fn setup_context_menu(
+  on_context : (Double, Double, Double, Double) -> Unit,
+  on_item : (String) -> Unit,
+) -> Unit =
+  #|(on_context, on_item) => {
+  #|  const sc = document.getElementById("scroller"), m = document.getElementById("line-menu");
+  #|  sc.addEventListener("contextmenu", (e) => {
+  #|    const r = sc.getBoundingClientRect();
+  #|    const x = e.clientX - r.left, y = e.clientY - r.top;
+  #|    if (x >= sc.clientWidth || y >= sc.clientHeight) return;
+  #|    e.preventDefault();
+  #|    on_context(x, y, e.clientX, e.clientY);
+  #|  });
+  #|  const close = () => { m.hidden = true; document.getElementById("editor").focus({ preventScroll: true }); };
+  #|  m.addEventListener("click", (e) => { const b = e.target.closest("[data-act]"); if (b) { close(); on_item(b.dataset.act); } });
+  #|  m.addEventListener("keydown", (e) => {
+  #|    const items = [...m.querySelectorAll("[data-act]")], i = items.indexOf(document.activeElement);
+  #|    if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(); }
+  #|    else if (e.key === "ArrowDown") { e.preventDefault(); items[(i + 1) % items.length].focus(); }
+  #|    else if (e.key === "ArrowUp") { e.preventDefault(); items[(i - 1 + items.length) % items.length].focus(); }
+  #|    else if (e.key === "Tab") { e.preventDefault(); close(); }
+  #|  });
+  #|  document.addEventListener("mousedown", (e) => { if (!m.hidden && !m.contains(e.target)) m.hidden = true; }, true);
+  #|}
+
+///|
+/// メニューを画面の座標 (cx, cy) に開く。items は [[act, 見出し, 危ないか], ...] の JSON。最初の項目に focus を移す。
+extern "js" fn open_line_menu(cx : Double, cy : Double, items : String) -> Unit =
+  #|(cx, cy, items) => {
+  #|  const m = document.getElementById("line-menu");
+  #|  m.textContent = "";
+  #|  for (const [act, label, danger] of JSON.parse(items)) {
+  #|    const b = document.createElement("button");
+  #|    b.type = "button"; b.className = "fmt-item" + (danger ? " danger" : ""); b.setAttribute("role", "menuitem");
+  #|    b.tabIndex = -1; b.dataset.act = act; b.textContent = label;
+  #|    m.append(b);
+  #|  }
+  #|  m.hidden = false;
+  #|  const r = m.getBoundingClientRect();
+  #|  m.style.left = Math.max(8, Math.min(cx, innerWidth - r.width - 8)) + "px";
+  #|  m.style.top = Math.max(8, Math.min(cy, innerHeight - r.height - 8)) + "px";
+  #|  m.querySelector("[data-act]").focus();
+  #|}
+
+///|
+/// 高さか幅を打つ dialog を開く。value は今の大きさ。「変える」なら on_ok(打った文字)。閉じたら格子へ focus を戻す。
+extern "js" fn ask_line_size(
+  title : String,
+  unit : String,
+  value : String,
+  on_ok : (String) -> Unit,
+) -> Unit =
+  #|(title, unit, value, on_ok) => {
+  #|  const d = document.getElementById("size-dialog"), v = document.getElementById("size-dialog-value");
+  #|  document.getElementById("size-dialog-title").textContent = title;
+  #|  document.getElementById("size-dialog-unit").textContent = unit;
+  #|  v.value = value;
+  #|  d.returnValue = "";
+  #|  // Enter は「変える」にする（form の最初の送信ボタンは「やめる」なので、既定では閉じるだけになる）
+  #|  v.onkeydown = (e) => { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); d.close("ok"); } };
+  #|  d.addEventListener("close", () => {
+  #|    document.getElementById("editor").focus({ preventScroll: true });
+  #|    if (d.returnValue === "ok") on_ok(v.value);
+  #|  }, { once: true });
+  #|  d.showModal();
+  #|  v.focus(); v.select();
+  #|}

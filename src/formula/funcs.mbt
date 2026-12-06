@@ -470,9 +470,8 @@ fn dispatch(name : String, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
         Arr(rows) => (rows.length(), rows[0].length())
         Scalar(Error(e)) => raise Fail(e)
         Scalar(_) => (1, 1)
-        Lambda(_) => raise Fail(Calc)
         // FIXME: ROWS((A1:A3,B1:B2)) の値を文書で確かめていない
-        Refs(_, _) => raise Fail(Value)
+        Lambda(_) | Refs(_, _) as v => raise Fail(v.unvalued_error())
       }
       num((if name == "ROWS" { h } else { w }).to_double())
     }
@@ -1141,9 +1140,8 @@ fn fn_index(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
     Arr(rows) => (rows.length(), rows[0].length())
     Scalar(Error(e)) => raise Fail(e)
     Scalar(_) => (1, 1)
-    Lambda(_) => raise Fail(Calc)
-    // 上の area で 1 つの範囲にしたので来ない
-    Refs(_, _) => raise Fail(Value)
+    // Refs は上の area で 1 つの範囲にしたので来ない
+    Lambda(_) | Refs(_, _) => raise Fail(v.unvalued_error())
   }
   let mut row = to_int(opt_num(args, 1, 0.0, ctx))
   let mut col = to_int(opt_num(args, 2, 0.0, ctx))
@@ -1184,7 +1182,7 @@ fn sub_val(v : Val, r0 : Int32, r1 : Int32, c0 : Int32, c1 : Int32) -> Val {
       }
     }
     Scalar(_) | Lambda(_) => v
-    Refs(_, _) => Scalar(Error(Value))
+    Refs(_, _) => Scalar(Error(v.unvalued_error()))
   }
 }
 

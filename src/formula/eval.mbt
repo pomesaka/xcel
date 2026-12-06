@@ -80,6 +80,17 @@ pub(all) enum Val {
 }
 
 ///|
+/// 値の形にならない Val（関数の値と範囲の和）を、セルの値か演算の項として使ったときのエラー。
+/// 関数の値（呼ばない LAMBDA）は #CALC!、範囲の和は #VALUE!。呼ぶ側は Lambda と Refs の腕でだけ呼ぶ。
+/// FIXME: 範囲の和を 1 つの値として使ったとき（セルの `=(A1,B1)`、`(A1,B1)+1`）の Excel の値を確かめていない
+pub fn Val::unvalued_error(self : Val) -> @core.ErrorValue {
+  match self {
+    Lambda(_) => Calc
+    _ => Value
+  }
+}
+
+///|
 /// 関数の値。params は引数、locals は作ったときに見えていた LET と LAMBDA の束縛。
 /// drow と dcol は、作ったときの式のずらし方（本体の相対参照を同じにずらす）。
 #derive(Eq, Debug)
@@ -203,16 +214,6 @@ fn eval_node(e : Expr, ctx : Ctx) -> Val {
     // 構文解析は LAMBDA の引数にだけ置き、fn_lambda は評価せずに読む
     OptionalParam(_) => Scalar(Error(Value))
     Union(xs) => union(xs, ctx)
-    Trimmed(t, x) => {
-      let m = match t {
-        Leading => 1
-        Trailing => 2
-        Both => 3
-      }
-      trim_range(eval(x, ctx), m, m, ctx) catch {
-        Fail(err) => Scalar(Error(err))
-      }
-    }
     Cell(sheet, a) =>
       match shift_addr(a, ctx.drow, ctx.dcol) {
         Some(a) => make_ref(ctx, sheet, a.to_cell_ref(), a.to_cell_ref())
@@ -237,9 +238,10 @@ fn eval_node(e : Expr, ctx : Ctx) -> Val {
       }
     }
     Unary(Plus, x) => eval(x, ctx)
-    Unary(Neg, x) => lift1(eval(x, ctx), ctx, v => Number(-to_number(v, ctx)))
+    Unary(Neg, x) =>
+      lift1(eval(x, ctx), ctx, v => Number(-operator_number(v, ctx)))
     Percent(x) =>
-      lift1(eval(x, ctx), ctx, v => Number(to_number(v, ctx) / 100.0))
+      lift1(eval(x, ctx), ctx, v => Number(operator_number(v, ctx) / 100.0))
     Binary(Range, l, r) =>
       match (eval(l, ctx), eval(r, ctx)) {
         (Ref(s1, a), Ref(s2, b)) if s1 == s2 =>
@@ -366,10 +368,7 @@ fn scalar(v : Val, ctx : Ctx) -> @core.Value raise Fail {
   match v {
     Scalar(x) => x
     Arr(rows) => rows[0][0]
-    // 関数の値はセルの値にならない
-    Lambda(_) => raise Fail(Calc)
-    // FIXME: 範囲の和を 1 つの値として使ったとき（セルの `=(A1,B1)`、`(A1,B1)+1`）の Excel の値を確かめていない
-    Refs(_, _) => raise Fail(Value)
+    Lambda(_) | Refs(_, _) => raise Fail(v.unvalued_error())
     Ref(sheet, r) => {
       let here = ctx.env.cell
       if r.start == r.end {
@@ -488,8 +487,8 @@ fn lift1(
   match operand(v, ctx) {
     Arr(rows) => Arr(rows.map(fn(row) { row.map(fn(x) { apply1(x, f) }) }))
     Scalar(x) => Scalar(apply1(x, f))
-    Ref(_, _) | Refs(_, _) => Scalar(Error(Value))
-    Lambda(_) => Scalar(Error(Calc))
+    Ref(_, _) => Scalar(Error(Value))
+    Lambda(_) | Refs(_, _) as x => Scalar(Error(x.unvalued_error()))
   }
 }
 
@@ -532,8 +531,8 @@ fn to_rows(v : Val) -> Array[Array[@core.Value]] {
   match v {
     Arr(rows) => rows
     Scalar(x) => [[x]]
-    Ref(_, _) | Refs(_, _) => [[Error(Value)]]
-    Lambda(_) => [[Error(Calc)]]
+    Ref(_, _) => [[Error(Value)]]
+    Lambda(_) | Refs(_, _) => [[Error(v.unvalued_error())]]
   }
 }
 
@@ -568,18 +567,18 @@ fn binary(
   }
   let r : @core.Value = try {
     match op {
-      Add => Number(add_sub(to_number(a, ctx), to_number(b, ctx)))
-      Sub => Number(add_sub(to_number(a, ctx), -to_number(b, ctx)))
-      Mul => Number(finite(to_number(a, ctx) * to_number(b, ctx)))
+      Add => Number(add_sub(operator_number(a, ctx), operator_number(b, ctx)))
+      Sub => Number(add_sub(operator_number(a, ctx), -operator_number(b, ctx)))
+      Mul => Number(finite(operator_number(a, ctx) * operator_number(b, ctx)))
       Div => {
-        let x = to_number(a, ctx)
-        let y = to_number(b, ctx)
+        let x = operator_number(a, ctx)
+        let y = operator_number(b, ctx)
         if y == 0.0 {
           raise Fail(Div0)
         }
         Number(finite(x / y))
       }
-      Pow => Number(power(to_number(a, ctx), to_number(b, ctx)))
+      Pow => Number(power(operator_number(a, ctx), operator_number(b, ctx)))
       Concat => Text(to_text(a) + to_text(b))
       Eq => Bool(compare(a, b) == 0)
       Ne => Bool(compare(a, b) != 0)

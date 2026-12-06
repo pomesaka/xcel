@@ -309,7 +309,7 @@ fn opt_row(row : Int32?) -> Json {
 }
 
 ///|
-/// 式を評価するための計算。保存された値を信じ、値の無い式と、時計を読む式とその下流だけを now で計算してブックに書く。
+/// 式を評価するための計算。保存された値を信じ、値の無い式と、Excel が揮発性とする関数を使う式とその下流だけを now で計算してブックに書く。
 /// now は今の日付と時刻のシリアル値で、TODAY() はその整数部、NOW() はそのまま返す。
 fn recalculated(book : @xlsx.Book, now : Double) -> @calc.Calc {
   recalculated_with_report(book, now).0

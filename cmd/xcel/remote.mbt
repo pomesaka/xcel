@@ -1,6 +1,6 @@
 ///|
 /// 動いている xcel-serve を通すコマンド（set、format、row-height、col-width、hide-rows、show-rows、hide-cols、show-cols、filter、merge、unmerge、set-validation、
-/// delete-validation、set-cf、delete-cf、add-sheet、rename-sheet、delete-sheet、insert-rows、delete-rows、insert-cols、delete-cols、move、changes、save、comments、reply、resolve）。
+/// delete-validation、set-cf、delete-cf、add-sheet、rename-sheet、delete-sheet、insert-rows、delete-rows、insert-cols、delete-cols、move、sort、changes、save、comments、reply、resolve）。
 /// 書き込みはサーバーの 1 点を通すので、CLI はファイルを直に書かない。サーバーが無ければ断る。
 priv enum RemoteOp {
   /// input は打ったままの文字。ブックの日付の基準が分かってから @view.parse_entry で読む
@@ -37,6 +37,14 @@ priv enum RemoteOp {
     from~ : @core.Range,
     to_sheet~ : String?,
     to~ : @core.CellRef,
+  )
+  /// 範囲の行を鍵で並べ替える
+  Sort(
+    sheet~ : String?,
+    range~ : @core.Range,
+    keys~ : Array[@core.SortKey],
+    header~ : Bool,
+    case_sensitive~ : Bool,
   )
   /// 範囲の書式を変える
   Format(sheet~ : String?, range~ : @core.Range, patch~ : @core.FormatPatch)
@@ -240,6 +248,40 @@ fn parse_remote(args : Array[String]) -> RemoteCommand? raise UsageError {
           from~,
           to_sheet=flags.get("to-sheet"),
           to~,
+        ),
+      })
+    }
+    "sort" => {
+      let (pos, flags) = parse_flags(rest, ["sheet", "key"], switches=[
+        "header", "case-sensitive",
+      ])
+      guard pos is [path, r] else { raise bad() }
+      // 番地は Excel と同じく小文字でも受ける
+      guard @core.Range::parse(r.to_upper()) is Some(range) else {
+        raise UsageError("not a range: " + r)
+      }
+      guard flags.get("key") is Some(text) else {
+        raise UsageError("--key で並べる列を書く（B か B,C:desc）")
+      }
+      let keys = []
+      for part in text.split(",") {
+        let (col, descending) = match part.split_once(":") {
+          None => (part, false)
+          Some((c, "asc")) => (c, false)
+          Some((c, "desc")) => (c, true)
+          Some(_) =>
+            raise UsageError("bad --key \{text}: 向きは :asc か :desc")
+        }
+        keys.push(@core.SortKey::{ col: parse_col(col), descending, })
+      }
+      Some({
+        path,
+        op: Sort(
+          sheet=flags.get("sheet"),
+          range~,
+          keys~,
+          header=flags.has("header"),
+          case_sensitive=flags.has("case-sensitive"),
         ),
       })
     }
@@ -621,6 +663,21 @@ fn remote_request(
         base: None,
       }
       Ok((POST, "/api/move", Some(body.to_json())))
+    }
+    Sort(sheet~, range~, keys~, header~, case_sensitive~) => {
+      let name = match sheet_name(sheet) {
+        Ok(n) => n
+        Err(m) => return Err(m)
+      }
+      let body : @view.SortBody = {
+        sheet: name,
+        range,
+        how: Keys(keys~, header~, case_sensitive~),
+        restore: [],
+        client: "",
+        base: None,
+      }
+      Ok((POST, "/api/sort", Some(body.to_json())))
     }
     Format(sheet~, range~, patch~) => {
       let name = match sheet_name(sheet) {

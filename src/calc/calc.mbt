@@ -14,13 +14,13 @@ pub(all) enum Skip {
   Unimplemented(Array[String])
   /// 式を読めない（読めなかった理由）
   Unparsable(String)
-  /// ブックにあるが式を読めない定義された名前を使っている（名前。括弧の無い和で書かれた印刷範囲など）。
+  /// ブックにあるが式を読めない定義された名前を使っている（名前。空白の交差の演算子のように、xcel が読まない綴りの名前）。
   /// 名前の中の参照が分からないので、どのセルを書いても古いかもしれない式になる
   UnreadableName(Array[String])
 }
 
 ///|
-/// 式が使う、計算できないもの（Calc::missing が集める）。
+/// 式が使う、計算できないもの（Calc::register が Calc::walk_names で集める）。
 priv struct Missing {
   /// 実装していない関数
   functions : Array[String]
@@ -40,7 +40,7 @@ pub(all) struct Report {
   skipped : Array[(CellKey, Skip)]
   /// skipped のうち、今回の計算で計算し直すはずだったのに、計算できずに値を変えなかった式。値は古いかもしれない。
   /// set_cell では書いたセルの下流（計算できない式を経由した先も含む）、recalc_all では skipped の全部、
-  /// recalc_missing では保存された値の無いものと、時計を読む式（TODAY、NOW）の下流。読む先の分からない式（読めない式、揮発性の関数か評価で決まる参照を含む式）は、
+  /// recalc_missing では保存された値の無いものと、Excel が揮発性とする関数を使う式の下流。読む先の分からない式（読めない式、揮発性の関数か評価で決まる参照を含む式）は、
   /// どのセルを書いても下流とみなす。保存で、開いた Excel に計算し直させるかを決めるのに使う。順は skipped と同じ。
   /// 読めない定義された名前を使う式も、名前の中の参照が分からないので、どのセルを書いても下流とみなす。
   /// FIXME: 計算できない配列数式は範囲を覚えないので、範囲の持ち主でないセルを読む式から先は下流に入らない。
@@ -65,8 +65,8 @@ priv struct FormulaCell {
   /// 結果を配る形
   shape : Shape
   is_volatile : Bool
-  /// 時計を読む関数（TODAY、NOW）を、式か使う名前の中に含むか。開いたときに計算し直す
-  reads_clock : Bool
+  /// Excel が揮発性とする関数（TODAY、OFFSET、INDIRECT など）を、式か使う名前の中に含むか。開いたときに計算し直す
+  excel_volatile : Bool
   /// 行の見え方を読む関数（SUBTOTAL、AGGREGATE）を、式か使う名前の中に含むか。行を隠すか見せたときに計算し直す
   reads_rows : Bool
   /// 値を読む範囲（定義された名前の中の参照も含む）。シート名はブックの綴りに直してある
@@ -371,18 +371,40 @@ fn Calc::register(self : Calc, key : CellKey, formula : @core.Formula) -> Unit {
       return
     }
   }
+  // 式と、式が使う名前の式（ほかの名前を通しても）を 1 回たどり、読む範囲、関数の性質、計算できないものを集める
   let precedents = []
-  let mut is_volatile = expr.is_volatile()
-  let mut reads_clock = expr.reads_clock()
-  let mut has_dynamic = expr.has_dynamic_refs()
-  let mut reads_rows = expr.reads_row_visibility()
-  self.collect_precedents(key.sheet, expr, precedents, [], e => {
-    is_volatile = is_volatile || e.is_volatile()
-    reads_clock = reads_clock || e.reads_clock()
-    reads_rows = reads_rows || e.reads_row_visibility()
-    has_dynamic = has_dynamic || e.has_dynamic_refs()
-  })
-  let missing = self.missing(key.sheet, expr, [])
+  let value_precedents = []
+  let mut is_volatile = false
+  let mut excel_volatile = false
+  let mut has_dynamic = false
+  let mut reads_rows = false
+  let missing : Missing = { functions: [], names: [], }
+  let add = (to : Array[String], m : String) => {
+    if !to.contains(m) {
+      to.push(m)
+    }
+  }
+  self.walk_names(
+    key.sheet,
+    expr,
+    e => {
+      self.add_refs(key.sheet, e.references(), precedents)
+      self.add_refs(key.sheet, e.value_references(), value_precedents)
+      is_volatile = is_volatile || e.is_volatile()
+      excel_volatile = excel_volatile || e.is_excel_volatile()
+      reads_rows = reads_rows || e.reads_row_visibility()
+      has_dynamic = has_dynamic || e.has_dynamic_refs()
+    },
+    (name, called, found) => {
+      match found {
+        // ブックにあるが式を読めない名前は、計算しない式にし、保存された値を残す
+        Unreadable => add(missing.names, name)
+        // ブックに無い名前で呼ぶ関数は、実装していない関数。値として使う名前は Excel と同じく #NAME? になるので数えない
+        Absent if called => add(missing.functions, name)
+        Absent | Readable(_) => ()
+      }
+    },
+  )
   if missing.names.length() > 0 {
     self.skipped[key] = {
       reason: UnreadableName(missing.names),
@@ -413,15 +435,11 @@ fn Calc::register(self : Calc, key : CellKey, formula : @core.Formula) -> Unit {
     Spill(r) => span(Spill, r)
   }
   let dynamic = if has_dynamic { Unevaluated } else { NoDynamic }
-  let value_precedents = []
-  self.collect_precedents(key.sheet, expr, value_precedents, [], _ => (), refs=e => {
-    e.value_references()
-  })
   let fc = {
     expr,
     shape,
     is_volatile,
-    reads_clock,
+    excel_volatile,
     reads_rows,
     precedents,
     value_precedents,
@@ -434,18 +452,60 @@ fn Calc::register(self : Calc, key : CellKey, formula : @core.Formula) -> Unit {
 }
 
 ///|
-/// 式の参照と、使う定義された名前の中の参照を集める。たどった名前の式を on_name に知らせる。
-/// refs は式から参照を読む関数（既定は書かれた参照の全部）。
-fn Calc::collect_precedents(
+/// 名前を引いた結果。
+priv enum NameLookup {
+  /// ブックにあり、式を読めた
+  Readable(@formula.Expr)
+  /// ブックにあるが、式を読めない
+  Unreadable
+  /// ブックに無い
+  Absent
+}
+
+///|
+/// expr と、expr から（ほかの名前を通しても）たどれる名前の式を、1 回ずつ visit_expr に渡す（expr が先、名前は深さ優先）。
+/// 式が使う名前（値として使う名前と、名前で呼ぶ関数。名前の管理に置いた LAMBDA）を引くたびに、名前、関数として
+/// 呼んだか、引いた結果を visit_name に渡す。読めた名前の式は、大文字小文字を区別せずに 1 回だけ中をたどる。
+/// 依存の範囲を集めるのも、計算できないものを集めるのも、この 1 つの道筋を通す。
+fn Calc::walk_names(
   self : Calc,
   sheet : String,
   expr : @formula.Expr,
-  out : Array[(String, @core.Range)],
-  seen : Array[String],
-  on_name : (@formula.Expr) -> Unit,
-  refs~ : (@formula.Expr) -> Array[@formula.RefUse] = e => e.references(),
+  visit_expr : (@formula.Expr) -> Unit,
+  visit_name : (String, Bool, NameLookup) -> Unit,
 ) -> Unit {
-  for r in refs(expr) {
+  let seen : Array[String] = []
+  fn go(e : @formula.Expr) -> Unit {
+    visit_expr(e)
+    let called = e.unimplemented_functions()
+    for name in [..called, ..e.defined_names()] {
+      let found : NameLookup = match self.name_text(sheet, name) {
+        Some(text) =>
+          match self.parse_name(text) {
+            Some(x) => Readable(x)
+            None => Unreadable
+          }
+        None => Absent
+      }
+      visit_name(name, called.contains(name), found)
+      if found is Readable(x) && !seen.contains(name.to_lower()) {
+        seen.push(name.to_lower())
+        go(x)
+      }
+    }
+  }
+  go(expr)
+}
+
+///|
+/// 式の参照 refs を、シート名をブックの綴りに直して out に足す。シート名の無い参照は sheet を指す。無いシートは除く。
+fn Calc::add_refs(
+  self : Calc,
+  sheet : String,
+  refs : Array[@formula.RefUse],
+  out : Array[(String, @core.Range)],
+) -> Unit {
+  for r in refs {
     let s = match r.sheet {
       None => Some(sheet)
       Some(name) => self.canonical(name)
@@ -454,61 +514,11 @@ fn Calc::collect_precedents(
       out.push((s, r.range))
     }
   }
-  // 名前で呼ぶ関数（名前の管理に置いた LAMBDA）も、定義された名前としてたどる
-  for name in [..expr.defined_names(), ..expr.unimplemented_functions()] {
-    let lower = name.to_lower()
-    if seen.contains(lower) {
-      continue
-    }
-    seen.push(lower)
-    if self.defined_name(sheet, name) is Some(e) {
-      on_name(e)
-      self.collect_precedents(sheet, e, out, seen, on_name, refs~)
-    }
-  }
-}
-
-///|
-/// 式が使う、実装していない関数と読めない名前。名前で呼ぶ関数がブックの定義された名前（名前の管理に置いた LAMBDA）で、
-/// その式を読めれば、実装していない関数でなく、名前の式の中の実装していない関数を数える。値として使う名前も、読めれば
-/// 中をたどる。ブックにあるが式を読めない名前（括弧の無い和で書かれた印刷範囲など）は names に入る（計算しない式にし、
-/// 保存された値を残す）。ブックに無い名前は数えない（Excel と同じく #NAME? になる）。
-fn Calc::missing(
-  self : Calc,
-  sheet : String,
-  expr : @formula.Expr,
-  seen : Array[String],
-) -> Missing {
-  let out : Missing = { functions: [], names: [], }
-  let add = (to : Array[String], m : String) => {
-    if !to.contains(m) {
-      to.push(m)
-    }
-  }
-  let called = expr.unimplemented_functions()
-  for name in [..called, ..expr.defined_names()] {
-    let lower = name.to_lower()
-    match self.name_text(sheet, name) {
-      Some(text) =>
-        match self.parse_name(text) {
-          Some(e) if !seen.contains(lower) => {
-            seen.push(lower)
-            let inner = self.missing(sheet, e, seen)
-            inner.functions.each(m => add(out.functions, m))
-            inner.names.each(m => add(out.names, m))
-          }
-          Some(_) => ()
-          None => add(out.names, name)
-        }
-      None => if called.contains(name) { add(out.functions, name) }
-    }
-  }
-  out
 }
 
 ///|
 /// 定義された名前を、大文字小文字を区別せずに引く。シートに限った名前を、ブック全体の名前より先に使う。
-/// 読めない名前の式は無いものとして扱い、#NAME? になる（その名前を使う式は Calc::missing が計算しない式にする）。
+/// 読めない名前の式は無いものとして扱い、#NAME? になる（その名前を使う式は計算しない式にする。Calc::walk_names）。
 fn Calc::defined_name(
   self : Calc,
   sheet : String,
@@ -545,7 +555,7 @@ fn Calc::parse_name(self : Calc, formula : String) -> @formula.Expr? {
   if self.names_parsed.get(formula) is Some(e) {
     return e
   }
-  let e = Some(@formula.parse(formula)) catch { _ => None }
+  let e = Some(@formula.parse_name(formula).expr()) catch { _ => None }
   self.names_parsed[formula] = e
   e
 }
@@ -953,10 +963,9 @@ pub fn Calc::recalc_all(self : Calc) -> Report {
 }
 
 ///|
-/// 保存された値を信じ、保存された値の無い式（ほかの道具で書いたファイルで起きる）と、時計を読む式
-/// （TODAY、NOW）とその下流だけを計算する。ブックを開いたときに、recalc_all の代わりに使う。
-/// ほかの保存された値のある式は値を変えない。Excel と違い、OFFSET、INDIRECT などほかの揮発性の関数は
-/// 計算し直さない（docs/requirements.md の「Excelとの互換の範囲」）。
+/// 保存された値を信じ、保存された値の無い式（ほかの道具で書いたファイルで起きる）と、Excel が揮発性とする関数
+/// （TODAY、NOW、OFFSET、INDIRECT など。@formula.Expr::is_excel_volatile）を使う式とその下流だけを計算する。
+/// ブックを開いたときに、recalc_all の代わりに使う。ほかの保存された値のある式は値を変えない。
 /// 評価で決まる参照（OFFSET など）は、保存された値の上で式を評価して範囲だけを覚え、値は書かない。
 /// こうすると、後の set_cell は、書いたセルの下流だけを計算する（まだ評価していない式を毎回計算しない）。
 /// changed は計算で値の入ったセル（配列数式は範囲のセルも）。
@@ -973,11 +982,12 @@ pub fn Calc::recalc_missing(self : Calc) -> Report {
     }
     self.remember_dynamic(key, fc, found)
   }
-  // 時計を読む式は下流ごと計算し直す。値の無い式はその式だけを計算し、下流の保存された値は残す
-  // FIXME: 計算できない式そのものが TODAY や NOW を読むときは、stale に入らない（SkippedCell が関数の名前を持たない）
-  let clock = self.formulas
+  // Excel が揮発性とする関数を使う式は、Excel と同じく下流ごと計算し直す。値の無い式はその式だけを計算し、
+  // 下流の保存された値は残す
+  // FIXME: 計算できない式そのものが揮発性の関数を使うときは、stale に入らない（SkippedCell が関数の名前を持たない）
+  let volatile = self.formulas
     .iter()
-    .filter(e => e.1.reads_clock)
+    .filter(e => e.1.excel_volatile)
     .map(e => e.0)
     .collect()
   let missing = self.formulas
@@ -993,7 +1003,7 @@ pub fn Calc::recalc_missing(self : Calc) -> Report {
     self.circular.insert(k)
   }
   let report = self.recalc_from(
-    clock,
+    volatile,
     [],
     with_volatile=false,
     only=(missing, missing_skipped),
@@ -1325,7 +1335,7 @@ fn Calc::downstream(
   }
   // こぼしたい範囲の、こぼした範囲の外のセルが変わった。塞いだか空けたかもしれないので、持ち主を計算し直す。
   // #SPILL! の持ち主は、want を知らないことがある（ブックから読んだか、行の編集で作り直した）。そのときは、
-  // 持ち主から右下のセルが変われば計算し直す
+  // 持ち主から右下のセルが変われば計算し直す（範囲が変わったときの同じ決め方は Calc::spills_over）
   for k in [..seeds, ..changed_values] {
     for a in self.arrays {
       if a.is_spill() &&
@@ -1834,11 +1844,8 @@ fn spill_rows(
   match v {
     Arr(rows) if rows.length() > 0 && rows[0].length() > 0 => rows
     Arr(_) => [[Error(Calc)]]
-    // 範囲の和はセルの値にならない（eval_value と同じ #VALUE!）
-    Refs(_, _) => [[Error(Value)]]
     Scalar(x) => [[x]]
-    // 関数の値（呼ばない LAMBDA）はセルの値にならない
-    Lambda(_) => [[Error(Calc)]]
+    Lambda(_) | Refs(_, _) => [[Error(v.unvalued_error())]]
     Ref(s, rr) => {
       let (last_row, last_col) = match (env.sheet_extent)(s) {
         Some(e) =>
@@ -1912,8 +1919,7 @@ fn spread(
   let rows : Array[Array[@core.Value]] = match v {
     Arr(rows) => rows
     Scalar(x) => [[x]]
-    Refs(_, _) => [[Error(Value)]]
-    Lambda(_) => [[Error(Calc)]]
+    Lambda(_) | Refs(_, _) => [[Error(v.unvalued_error())]]
     Ref(s, rr) => {
       // 配る先の大きさの分だけ読む（`{=A:A}` で 1,048,576 行を読まない）
       let last_row = @cmp.minimum(
@@ -2086,7 +2092,8 @@ fn Calc::style_at(self : Calc, sheet : String, at : @core.CellRef) -> Int32 {
 ///|
 /// 行の挿入か削除（@core.LineEdit）を当て、依存を作り直し、要る式だけを計算し直す。
 /// 計算し直すのは、参照がずれて綴りの変わった式、位置で値の変わる式（ROW() のような）が動いたもの、
-/// 動いたか消えたセルの位置を読む式（`SUM(A:A)` のように綴りの変わらない式も）と、それらの下流。
+/// 動いたか消えたセルの位置を読む式（`SUM(A:A)` のように綴りの変わらない式も）、綴りの変わった名前を使う式
+/// （Calc::name_readers）と、それらの下流。
 /// 依存を作り直すので、評価で決まる参照（OFFSET など）を持つ式と揮発性の関数は、読む先をまだ覚えていない式として
 /// 編集のたびに全部計算し直す。ほかの式は今の値を残す。
 /// 書き戻せない編集（表のあるシートなど）は通るので、受ける口（サーバー）は先に src/xlsx の Book::check_line_edit で確かめる。
@@ -2107,6 +2114,7 @@ pub fn Calc::edit_lines(
       orphaned.push(r)
     }
   }
+  let names_before = self.book.defined_names()
   let done = self.book.apply_line_edit(
     name,
     edit,
@@ -2161,6 +2169,11 @@ pub fn Calc::edit_lines(
       seeds.push(key)
     }
   }
+  for key in self.name_readers(names_before) {
+    if !seeds.contains(key) {
+      seeds.push(key)
+    }
+  }
   let report = self.recalc_from(
     seeds,
     cleared.map(c => c.0),
@@ -2170,9 +2183,9 @@ pub fn Calc::edit_lines(
 }
 
 ///|
-/// 開いたときに recalc_missing で計算する式があるか。保存された値の無い式か、時計を読みそうな式（定義された名前の中も）が
-/// あれば true。false なら、依存のグラフを作らずに保存された値をそのまま使ってよい。時計は綴りで粗く見るので、
-/// TODAY や NOW を含む名前やシート名で true になっても、計算の手間が増えるだけで値は変わらない。
+/// 開いたときに recalc_missing で計算する式があるか。保存された値の無い式か、Excel が揮発性とする関数を使いそうな式
+/// （定義された名前の中も）があれば true。false なら、依存のグラフを作らずに保存された値をそのまま使ってよい。
+/// 関数は綴りで粗く見るので、TODAY や OFFSET を含む名前やシート名で true になっても、計算の手間が増えるだけで値は変わらない。
 pub fn needs_recalc_on_open(book : @core.Workbook) -> Bool {
   book
   .sheets()
@@ -2183,10 +2196,13 @@ pub fn needs_recalc_on_open(book : @core.Workbook) -> Bool {
     .any(p => {
       match p.1 {
         { formula: Some(_), value: Empty, .. } => true
-        { formula: Some(f), .. } => @formula.text_may_read_clock(f.text)
+        { formula: Some(f), .. } => @formula.text_may_be_excel_volatile(f.text)
         _ => false
       }
     })
   }) ||
-  book.defined_names().iter().any(d => @formula.text_may_read_clock(d.formula))
+  book
+  .defined_names()
+  .iter()
+  .any(d => @formula.text_may_be_excel_volatile(d.formula))
 }

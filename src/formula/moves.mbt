@@ -106,7 +106,6 @@ pub fn Expr::move_range(
       Call(name, args) => Call(name, args.map(go))
       Apply(f, args) => Apply(go(f), args.map(go))
       Paren(x) => Paren(go(x))
-      Trimmed(t, x) => Trimmed(t, go(x))
       Union(xs) => Union(xs.map(go))
       Number(_)
       | Text(_)
@@ -132,11 +131,11 @@ pub fn move_rewrite(
 ) -> @core.MoveRewrite {
   let make = (moving : Bool) => {
     fn(text : String, home : String, drow : Int32, dcol : Int32) -> String? {
-      guard read(text) is Some(e) else { return None }
+      guard read_rewritable(text, read) is Some(e) else { return None }
       let rebased = drow != 0 || dcol != 0
-      let base = if rebased { e.shift(drow, dcol) } else { e }
+      let base = if rebased { e.map(x => x.shift(drow, dcol)) } else { e }
       let out_home = if moving { mv.to_sheet } else { home }
-      let out = base.move_range(mv, home~, out_home~)
+      let out = base.map(x => x.move_range(mv, home~, out_home~))
       if !rebased && out == e {
         Some(text)
       } else {

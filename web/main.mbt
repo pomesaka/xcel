@@ -114,6 +114,10 @@ priv struct App {
   mut clip_seq : Int32
   /// 開いている ▼ のメニュー
   mut filter_menu : FilterMenu?
+  /// 右クリックのメニューを開いた先
+  mut menu_target : MenuTarget?
+  /// 行か列の見出しを押して、丸ごと選ぶ範囲を広げている向き（離すまで）
+  mut header_drag : @core.Axis?
   /// 打つ先のセルの入力規則（/api/cell の validation）。選び直してから届くまでと、規則の無いセルは None
   mut rule : CellRule?
   /// 編集の間に規則が変わり、rule が古いかもしれない。確定のときに確かめる。load_input で下ろす
@@ -1166,6 +1170,8 @@ fn main {
     path: "",
     clip: None,
     filter_menu: None,
+    menu_target: None,
+    header_drag: None,
     clip_seq: 0,
     rule: None,
     rule_stale: false,
@@ -1217,7 +1223,7 @@ fn main {
       "/api/events?k=" + app.token,
       FixedArray::from_array([
         "change", "rows", "comment", "format", "size", "merge", "sheets", "rules",
-        "move", "hidden", "autofilter",
+        "move", "hidden", "autofilter", "sort",
       ]),
       fn(name, data) {
         if name == "comment" {
@@ -1236,7 +1242,8 @@ fn main {
           on_rows(app, j)
           return
         }
-        if name == "move" {
+        // 並べ替えも、行と一緒にセルとコメントが動く（move と同じく読み直す）
+        if name == "move" || name == "sort" {
           on_move(app, j)
           return
         }
@@ -1324,6 +1331,11 @@ fn main {
     )
     setup_find(fn(kind, arg) { on_find_event(app, kind, arg) })
     setup_filter_menu(fn(kind, arg) { on_filter_event(app, kind, arg) })
+    setup_context_menu(fn(x, y, cx, cy) { on_context(app, x, y, cx, cy) }, fn(
+      act,
+    ) {
+      on_menu_item(app, act)
+    })
     load_comments(app)
     // URL の指定、ブックで選ばれていたシート（activeTab）、先頭の順に開く
     let start = match app.names.search(hash_param("s")) {

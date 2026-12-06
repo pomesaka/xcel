@@ -145,7 +145,7 @@ fn ref_values(
           vals.append(row)
         }
       Scalar(x) => vals.push(x)
-      Lambda(_) => raise Fail(Calc)
+      Lambda(_) as v => raise Fail(v.unvalued_error())
     }
   }
   vals

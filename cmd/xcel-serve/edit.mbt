@@ -564,3 +564,67 @@ fn saved_json(path : String, version : Int32, full_calc_on_load : Bool) -> Json 
     "full_calc_on_load": Json::boolean(full_calc_on_load),
   }
 }
+
+///|
+/// 本文の restore（POST /api/set の cells の形にシートを足したもの）を、シートごとに apply_set で書く。
+/// 返すのは（書いたセル, 書かなかったセル）で、どちらも項目に sheet を足す。範囲の移動と並べ替えの元に戻すが使う。
+/// apply_set は版を上げるので、呼ぶ側が後で 1 つの版に戻す。
+fn apply_restore(
+  state : State,
+  edits : Edits,
+  restore : Array[(String, @view.CellWrite)],
+  client : String,
+) -> (Array[Json], Array[Json]) {
+  let written : Array[Json] = []
+  let skipped : Array[Json] = []
+  let sheets : Array[String] = []
+  for p in restore {
+    if !sheets.contains(p.0) {
+      sheets.push(p.0)
+    }
+  }
+  for name in sheets {
+    let cells = restore.filter(p => p.0 == name).map(p => p.1)
+    let set_req = match
+      parse_set_request(
+        @view.SetBody::{ sheet: name, cells, client, base: None, }.to_json(),
+      ) {
+      Ok(r) => r
+      Err(m) => {
+        skipped.push({
+          "sheet": Json::string(name),
+          "why": "invalid",
+          "message": Json::string(m),
+        })
+        continue
+      }
+    }
+    match apply_set(state, edits, set_req) {
+      Ok((data, _)) => {
+        let pick = (key : String, out : Array[Json]) => {
+          if data is Object(o) && o.get(key) is Some(Array(list)) {
+            for w in list {
+              match w {
+                Object(wo) => {
+                  let x = wo.copy()
+                  x["sheet"] = Json::string(name)
+                  out.push(Json::object(x))
+                }
+                _ => ()
+              }
+            }
+          }
+        }
+        pick("written", written)
+        pick("skipped", skipped)
+      }
+      Err(r) =>
+        skipped.push({
+          "sheet": Json::string(name),
+          "why": "invalid",
+          "message": Json::string(r.message),
+        })
+    }
+  }
+  (written, skipped)
+}

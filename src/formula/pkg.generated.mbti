@@ -33,13 +33,23 @@ pub fn move_rewrite(@core.RangeMove, read? : (String) -> Expr?) -> @core.MoveRew
 
 pub fn parse(String) -> Expr raise ParseError
 
+pub fn parse_name(String) -> NameFormula raise ParseError
+
 pub fn sheet_edit_rewrite(@core.SheetEdit) -> (String, String, Int32, Int32) -> String?
 
 pub fn sheet_rewrite(String, String?) -> (String, String, Int32, Int32) -> String?
 
 pub fn shift_formula(String, @core.CellRef, @core.CellRef) -> String raise ParseError
 
-pub fn text_may_read_clock(String) -> Bool
+pub fn sort_compare(@core.Value, @core.Value, descending~ : Bool, case_sensitive~ : Bool) -> Int32
+
+pub fn sort_order(@core.SortSpec, @core.Sheet) -> @core.RowOrder
+
+pub fn sort_rewrite(read? : (String) -> Expr?) -> (String, String, Int32, Int32) -> String?
+
+pub fn sort_text_compare(String, String, case_sensitive~ : Bool) -> Int32
+
+pub fn text_may_be_excel_volatile(String) -> Bool
 
 // Errors
 #derive(Eq, @debug.Debug)
@@ -129,7 +139,6 @@ pub(all) enum Expr {
   ArrayConst(Array[Array[@core.Value]])
   Paren(Expr)
   Union(Array[Expr])
-  Trimmed(Trim, Expr)
   OptionalParam(String)
   Missing
 }
@@ -138,14 +147,14 @@ pub fn Expr::depends_on_position(Self) -> Bool
 pub fn Expr::edit_lines(Self, @core.LineEdit, home~ : String, edited~ : String) -> Self
 pub fn Expr::function_names(Self) -> Array[String]
 pub fn Expr::has_dynamic_refs(Self) -> Bool
+pub fn Expr::is_excel_volatile(Self) -> Bool
 pub fn Expr::is_volatile(Self) -> Bool
 pub fn Expr::may_return_reference(Self) -> Bool
 pub fn Expr::move_range(Self, @core.RangeMove, home~ : String, out_home~ : String) -> Self
-pub fn Expr::reads_clock(Self) -> Bool
 pub fn Expr::reads_row_visibility(Self) -> Bool
 pub fn Expr::references(Self) -> Array[RefUse]
 pub fn Expr::rename_sheet(Self, String, String?) -> Self
-pub fn Expr::shift(Self, Int32, Int32) -> Self
+pub fn Expr::shift(Self, Int32, Int32, qualified? : Bool) -> Self
 pub fn Expr::to_formula(Self) -> String
 pub fn Expr::unimplemented_functions(Self) -> Array[String]
 pub fn Expr::value_references(Self) -> Array[RefUse]
@@ -172,6 +181,14 @@ pub(all) struct LineRef {
 }
 
 #derive(Eq, @debug.Debug)
+pub(all) struct NameFormula {
+  items : Array[Expr]
+}
+pub fn NameFormula::expr(Self) -> Expr
+pub fn NameFormula::map(Self, (Expr) -> Expr) -> Self
+pub fn NameFormula::to_formula(Self) -> String
+
+#derive(Eq, @debug.Debug)
 pub(all) struct Param {
   name : String
   optional : Bool
@@ -191,13 +208,6 @@ pub(all) enum RowVisibility {
 }
 
 #derive(Eq, @debug.Debug)
-pub(all) enum Trim {
-  Leading
-  Trailing
-  Both
-}
-
-#derive(Eq, @debug.Debug)
 pub(all) enum UnaryOp {
   Neg
   Plus
@@ -211,6 +221,7 @@ pub(all) enum Val {
   Arr(Array[Array[@core.Value]])
   Lambda(Closure)
 }
+pub fn Val::unvalued_error(Self) -> @core.ErrorValue
 
 // Type aliases
 

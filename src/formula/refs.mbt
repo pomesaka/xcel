@@ -26,7 +26,7 @@ fn Expr::each_node(self : Expr, f : (Expr) -> Unit) -> Unit {
       callee.each_node(f)
       args.each(a => a.each_node(f))
     }
-    Unary(_, x) | Percent(x) | Paren(x) | Trimmed(_, x) => x.each_node(f)
+    Unary(_, x) | Percent(x) | Paren(x) => x.each_node(f)
     Binary(_, l, r) => {
       l.each_node(f)
       r.each_node(f)
@@ -95,7 +95,7 @@ fn Expr::each_value_node(self : Expr, f : (Expr) -> Unit) -> Unit {
       callee.each_value_node(f)
       args.each(a => a.each_value_node(f))
     }
-    Unary(_, x) | Percent(x) | Paren(x) | Trimmed(_, x) => x.each_value_node(f)
+    Unary(_, x) | Percent(x) | Paren(x) => x.each_value_node(f)
     Union(xs) => xs.each(x => x.each_value_node(f))
     Binary(_, l, r) => {
       l.each_value_node(f)
@@ -197,24 +197,28 @@ pub fn Expr::defined_names(self : Expr) -> Array[String] {
 }
 
 ///|
-/// 時計を読む関数。揮発性の関数のうち、値が今の日付と時刻だけで決まるもの。
-/// ブックを開いたときに、保存された値を捨てて計算し直す（Calc::recalc_missing）。
-let clock_functions : Array[String] = ["TODAY", "NOW"]
+/// Excel が揮発性とする関数。Excel と同じく、ブックを開いたときに、保存された値を捨てて計算し直す
+/// （Calc::recalc_missing）。volatile_functions に、xcel が評価で決まる参照として依存に覚える OFFSET を足したもの。
+/// 根拠: Excel の再計算の文書の「The following Excel functions are volatile」の一覧（NOW、TODAY、RANDBETWEEN、OFFSET、
+/// INDIRECT、引数によって INFO、CELL、SUMIF）（https://learn.microsoft.com/en-us/office/client-developer/excel/excel-recalculation 、
+/// 2026-12-06 に読んだ）。RAND と RANDARRAY は一覧に無いが、volatile_functions にあるので開いたときも計算し直す。
+/// FIXME: SUMIF が引数によって揮発性になる条件は文書に無く、入れていない。INFO と CELL は引数に依らず入れている
+let excel_volatile_functions : Array[String] = [..volatile_functions, "OFFSET"]
 
 ///|
-/// 式の文字が、時計を読む関数の名前を含みうるか。式を読まずに綴りで粗く見る（大文字小文字を問わない）。
-/// 名前やシート名に同じ綴りがあっても true になる。false なら、その式は時計を読まない。
-pub fn text_may_read_clock(text : String) -> Bool {
+/// 式の文字が、Excel が揮発性とする関数の名前を含みうるか。式を読まずに綴りで粗く見る（大文字小文字を問わない）。
+/// 名前やシート名に同じ綴りがあっても true になる。false なら、その式は Excel が揮発性とする関数を使わない。
+pub fn text_may_be_excel_volatile(text : String) -> Bool {
   let t = text.to_upper()
-  clock_functions.iter().any(f => t.contains(f))
+  excel_volatile_functions.iter().any(f => t.contains(f))
 }
 
 ///|
-/// 式が時計を読む関数（TODAY、NOW）を含むか。
-pub fn Expr::reads_clock(self : Expr) -> Bool {
+/// 式が、Excel が揮発性とする関数（excel_volatile_functions）を含むか。
+pub fn Expr::is_excel_volatile(self : Expr) -> Bool {
   let mut v = false
   self.each_node(e => {
-    if e is Call(name, _) && clock_functions.contains(name) {
+    if e is Call(name, _) && excel_volatile_functions.contains(name) {
       v = true
     }
   })

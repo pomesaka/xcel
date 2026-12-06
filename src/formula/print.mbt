@@ -79,10 +79,7 @@ fn write_expr(
       write_sheet(buf, sheet)
       write_cell_addr(buf, a)
     }
-    Area(sheet, area) => write_area(buf, sheet, area, ":")
-    Trimmed(t, Area(sheet, area)) =>
-      write_area(buf, sheet, area, trim_symbol(t))
-    Trimmed(_, x) => write_expr(buf, x, min_prec, scope)
+    Area(sheet, area) => write_area(buf, sheet, area)
     OptionalParam(n) => {
       buf.write_string("_xlop.")
       buf.write_string(n)
@@ -183,39 +180,24 @@ fn write_expr(
 }
 
 ///|
-/// 範囲を、両端の間に sep（`:` か、端を切る参照の綴り）を置いて書く。
-fn write_area(
-  buf : StringBuilder,
-  sheet : String?,
-  area : AreaRef,
-  sep : String,
-) -> Unit {
+fn write_area(buf : StringBuilder, sheet : String?, area : AreaRef) -> Unit {
   write_sheet(buf, sheet)
   match area {
     Cells(a, b) => {
       write_cell_addr(buf, a)
-      buf.write_string(sep)
+      buf.write_char(':')
       write_cell_addr(buf, b)
     }
     Cols(a, b) => {
       write_line(buf, a, true)
-      buf.write_string(sep)
+      buf.write_char(':')
       write_line(buf, b, true)
     }
     Rows(a, b) => {
       write_line(buf, a, false)
-      buf.write_string(sep)
+      buf.write_char(':')
       write_line(buf, b, false)
     }
-  }
-}
-
-///|
-fn trim_symbol(t : Trim) -> String {
-  match t {
-    Leading => ".:"
-    Trailing => ":."
-    Both => ".:."
   }
 }
 
@@ -320,8 +302,16 @@ fn write_value(buf : StringBuilder, v : @core.Value) -> Unit {
 ///|
 /// 共有の式（xlsx の `t="shared"`）を、基準のセルから drow 行、dcol 列ずらしたセルの式にする。
 /// `$` の付いていない行と列だけが動く。シートの外へ出た参照は `#REF!` になる。
-pub fn Expr::shift(self : Expr, drow : Int32, dcol : Int32) -> Expr {
+/// qualified が偽なら、シート名の付いた参照はずらさない（並べ替えで動いた式。@formula.sort_rewrite）。
+pub fn Expr::shift(
+  self : Expr,
+  drow : Int32,
+  dcol : Int32,
+  qualified~ : Bool = true,
+) -> Expr {
+  let go = (e : Expr) => e.shift(drow, dcol, qualified~)
   match self {
+    Cell(Some(_), _) | Area(Some(_), _) if !qualified => self
     Cell(sheet, a) =>
       match shift_addr(a, drow, dcol) {
         Some(b) => Cell(sheet, b)
@@ -332,15 +322,13 @@ pub fn Expr::shift(self : Expr, drow : Int32, dcol : Int32) -> Expr {
         Some(a2) => Area(sheet, a2)
         None => Error(Ref)
       }
-    Unary(op, x) => Unary(op, x.shift(drow, dcol))
-    Percent(x) => Percent(x.shift(drow, dcol))
-    Binary(op, l, r) => Binary(op, l.shift(drow, dcol), r.shift(drow, dcol))
-    Call(name, args) => Call(name, args.map(fn(a) { a.shift(drow, dcol) }))
-    Apply(f, args) =>
-      Apply(f.shift(drow, dcol), args.map(fn(a) { a.shift(drow, dcol) }))
-    Paren(x) => Paren(x.shift(drow, dcol))
-    Trimmed(t, x) => Trimmed(t, x.shift(drow, dcol))
-    Union(xs) => Union(xs.map(x => x.shift(drow, dcol)))
+    Unary(op, x) => Unary(op, go(x))
+    Percent(x) => Percent(go(x))
+    Binary(op, l, r) => Binary(op, go(l), go(r))
+    Call(name, args) => Call(name, args.map(go))
+    Apply(f, args) => Apply(go(f), args.map(go))
+    Paren(x) => Paren(go(x))
+    Union(xs) => Union(xs.map(go))
     Number(_)
     | Text(_)
     | Bool(_)

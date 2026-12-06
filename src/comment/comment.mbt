@@ -156,6 +156,36 @@ pub fn Comments::move_range(
 }
 
 ///|
+/// 行の並べ替えに合わせて、1 つの行の中にあり、列が並べる範囲の中のコメントを、行と一緒に動かす。動かした id を返す。
+/// いくつもの行に掛かるコメントと、列が範囲をはみ出すコメントは動かさない（どの行についていくか決まらない）。
+/// ファイルに書く置き場（place）は変えない（範囲の移動と同じ。同じ FIXME がある）。
+pub fn Comments::sort_rows(
+  self : Comments,
+  order : @core.RowOrder,
+) -> Array[String] {
+  let moved = []
+  for i, c in self.items {
+    let r = c.range
+    guard r.start.row == r.end.row &&
+      order.range.contains(r.start) &&
+      order.range.contains(r.end) else {
+      continue
+    }
+    match order.moved(c.sheet, r.start) {
+      Some(to) => {
+        self.items[i] = {
+          ..c,
+          range: { start: to, end: { ..r.end, row: to.row, }, },
+        }
+        moved.push(c.id)
+      }
+      None => ()
+    }
+  }
+  moved
+}
+
+///|
 pub fn Comments::new() -> Comments {
   { items: [], gone: [], }
 }

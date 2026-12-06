@@ -232,6 +232,10 @@ let commands : Array[(String, String, String)] = [
     "動いている xcel-serve を通して、範囲を動かす（Excel の切り取りと貼り付け）。動いたセルを指す式は動いた先を指し、上書きしたセルを指す参照は #REF! になる",
   ),
   (
+    "sort", "xcel sort <book> [--sheet S] <範囲> --key <列>[:desc][,<列>[:desc]...] [--header] [--case-sensitive]",
+    "動いている xcel-serve を通して、範囲の行を列の鍵で並べ替える（Excel のデータの並べ替え）。--header で 1 行目を並べない。隠れた行は動かさない。動いた式の相対の参照は行と一緒にずれ、範囲の外の式は変えない",
+  ),
+  (
     "changes", "xcel changes <book> [--clear]", "人が画面で変えたセルの一覧。--clear で返してから記録を消す",
   ),
   (
@@ -264,7 +268,7 @@ fn usage_of(name : String) -> String {
 }
 
 ///|
-let usage : String = "usage: xcel <sheets|read|find|table|cf|validations|diff|dump|resave|set|format|row-height|col-width|hide-rows|show-rows|hide-cols|show-cols|filter|merge|unmerge|set-validation|delete-validation|set-cf|delete-cf|add-sheet|rename-sheet|delete-sheet|insert-rows|delete-rows|insert-cols|delete-cols|move|changes|save|comments|reply|resolve|channels|channel> …  (xcel --help)"
+let usage : String = "usage: xcel <sheets|read|find|table|cf|validations|diff|dump|resave|set|format|row-height|col-width|hide-rows|show-rows|hide-cols|show-cols|filter|merge|unmerge|set-validation|delete-validation|set-cf|delete-cf|add-sheet|rename-sheet|delete-sheet|insert-rows|delete-rows|insert-cols|delete-cols|move|sort|changes|save|comments|reply|resolve|channels|channel> …  (xcel --help)"
 
 ///|
 /// --help の文。
@@ -683,7 +687,7 @@ fn execute(
 }
 
 ///|
-/// 計算の結果を持たない式のセル（ほかの道具で書いたファイルで起きる）と、時計を読む式（TODAY、NOW）とその下流を、
+/// 計算の結果を持たない式のセル（ほかの道具で書いたファイルで起きる）と、Excel が揮発性とする関数（TODAY、OFFSET など）を使う式とその下流を、
 /// src/calc で計算した値で埋める（Calc::recalc_missing）。ほかの計算の結果を持つセルは、ファイルの値のまま残す
 /// （Excel の値を xcel の計算で上書きしない）。埋めたセル（配列数式は範囲のセルも）を、シートの位置とセルで返す。
 /// FIXME: now は 1900 年基準のシリアル値。1904 年基準のブックの TODAY() と NOW() は 1462 日ずれる

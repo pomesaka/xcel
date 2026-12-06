@@ -252,6 +252,9 @@ priv enum Step {
   /// オートフィルターの条件の変更（▼ のメニュー）。持つのは POST /api/autofilter の返事の before に sheet を足した本文で、
   /// 戻すときはそのまま送る（条件を当て直さず、前の行の隠れを置く）。行の番号を持つので、そのシートの行の編集で捨てる
   Filter(sheet~ : String, body~ : Json)
+  /// 並べ替え（▼ のメニューと右クリックのメニュー）。持つのは POST /api/sort の返事の undo（逆の並びの本文）で、戻すときは
+  /// そのまま送る。undo の base は並べた後の版で、その後に番地のずれる編集があればサーバーが 409 で断る
+  Sort(@view.SortBody)
 }
 
 ///|
@@ -267,6 +270,8 @@ priv enum Api {
   MoveBackApi
   /// POST /api/autofilter（▼ のメニューの条件と、その元に戻す）
   FilterApi
+  /// POST /api/sort（並べ替えと、その元に戻す）
+  SortApi
 }
 
 ///|
@@ -276,6 +281,7 @@ fn Api::path(self : Api) -> String {
     FormatApi => "/api/format"
     MoveApi | MoveBackApi => "/api/move"
     FilterApi => @view.autofilter_path
+    SortApi => "/api/sort"
   }
 }
 
@@ -296,6 +302,7 @@ fn Api::fail_text(self : Api, status : Int32, why : String) -> String {
     MoveBackApi => "移動を戻せなかった（\{status}）: " + why
     FilterApi =>
       "フィルターを変えられなかった（\{status}）: " + why
+    SortApi => "並べ替えられなかった（\{status}）: " + why
   }
 }
 
@@ -307,6 +314,7 @@ fn Step::api(self : Step) -> Api {
     Format(..) => FormatApi
     Move(_) => MoveBackApi
     Filter(..) => FilterApi
+    Sort(_) => SortApi
   }
 }
 
@@ -315,6 +323,14 @@ fn Step::api(self : Step) -> Api {
 fn step_of_reply(api : Api, reply : Json) -> Step? {
   if api is FormatApi {
     return format_step_of_reply(reply)
+  }
+  if api is SortApi {
+    // 位置の変わる行が無ければ undo は null で、戻す歩を積まない
+    return match field(reply, "undo") {
+      Some(Object(_) as u) =>
+        @view.parse_sort_body(u).to_option().map(b => Sort(b))
+      _ => None
+    }
   }
   if api is FilterApi {
     // 条件も隠れも変わらない送り直しは、戻す歩を積まない
@@ -382,6 +398,8 @@ fn revert_request(step : Step, client : String) -> Json {
       ).to_json()
     Move(body) => { ..body, client, base: None, }.to_json()
     Filter(body~, ..) => body
+    // base は並べた後の版のまま送る（その後の番地のずれる編集をサーバーが断る）
+    Sort(body) => { ..body, client, }.to_json()
   }
 }
 
@@ -565,6 +583,7 @@ fn History::shift_lines(
         // 触れていなければ、そのまま残す
         Move(body) => if !body.touches(sheet) { out.push(step) }
         Filter(sheet=home, ..) => if home != sheet { out.push(step) }
+        Sort(body) => if body.sheet != sheet { out.push(step) }
       }
     }
     out
@@ -677,6 +696,8 @@ fn History::apply_sheet_edit(self : History, edit : @core.SheetEdit) -> Int32 {
                 Some(step)
               }
           }
+        Sort(body) =>
+          home_after(body.sheet).map(sheet => Sort({ ..body, sheet, }))
         Filter(sheet=home, body~) =>
           home_after(home).map(sheet => {
             guard body is Object(o) else { return Filter(sheet~, body~) }

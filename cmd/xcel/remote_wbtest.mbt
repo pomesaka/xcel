@@ -88,6 +88,17 @@ test "parse_remote: set、changes、save の引数" {
       "b.xlsx POST /api/move {\"sheet\":\"S\",\"from\":\"A1\",\"to\":\"C3\",\"to_sheet\":\"T\"}",
     ),
     (
+      ["sort", "b.xlsx", "a1:d20", "--key", "B"],
+      "b.xlsx POST /api/sort {\"sheet\":\"First\",\"range\":\"A1:D20\",\"keys\":[{\"col\":\"B\",\"order\":\"asc\"}]}",
+    ),
+    (
+      [
+        "sort", "b.xlsx", "--sheet", "S", "A1:D20", "--key", "b,c:desc,a:asc", "--header",
+        "--case-sensitive",
+      ],
+      "b.xlsx POST /api/sort {\"sheet\":\"S\",\"range\":\"A1:D20\",\"keys\":[{\"col\":\"B\",\"order\":\"asc\"},{\"col\":\"C\",\"order\":\"desc\"},{\"col\":\"A\",\"order\":\"asc\"}],\"header\":true,\"case_sensitive\":true}",
+    ),
+    (
       ["merge", "b.xlsx", "b2:d4"],
       "b.xlsx POST /api/merge {\"sheet\":\"First\",\"range\":\"B2:D4\"}",
     ),
@@ -208,6 +219,12 @@ test "parse_remote: 引数の誤りを断る" {
     ["move", "b", "A1"],
     ["move", "b", "A1:", "C3"],
     ["move", "b", "A1", "C3", "x"],
+    ["sort", "b", "A1:D20"],
+    ["sort", "b", "A1:D20", "--key", "B:up"],
+    ["sort", "b", "--key", "B"],
+    ["sort", "b", "A1:", "--key", "B"],
+    ["sort", "b", "A1:D20", "x", "--key", "B"],
+    ["sort", "b", "A1:D20", "--key", "1"],
     ["merge", "b"],
     ["merge", "b", "B2:"],
     ["unmerge", "b", "A1:B2", "x"],
