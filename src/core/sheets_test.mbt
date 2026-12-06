@@ -190,3 +190,36 @@ test "apply_sheet_edit: History は足せず、その名前にも変えられな
   assert_true(wb.apply_sheet_edit(Rename(from="s", to="S"), keep) is Ok(_))
   assert_eq(wb.sheet_edits().length(), 0)
 }
+
+///|
+test "Workbook::apply_sheet_edit: 名前の変更で、ほかのシートの表の計算列と集計の式も書き換える" {
+  let wb = sheets_book()
+  wb
+  .add_table("A", {
+    name: "Sales",
+    range: @core.Range::parse("C1:C3").unwrap(),
+    header_rows: 1,
+    totals_rows: 1,
+    columns: [
+      {
+        name: "a",
+        calculated: Some("Old!A1*2"),
+        totals_formula: Some("Old!B1"),
+      },
+    ],
+    auto_filter: None,
+  })
+  .unwrap()
+  wb
+  .apply_sheet_edit(
+    Rename(from="Old", to="New"),
+    fake_rewrite("Old", Some("New")),
+  )
+  .unwrap()
+  |> ignore
+  let c = wb.sheet("A").unwrap().tables()[0].columns[0]
+  assert_eq(
+    (c.calculated, c.totals_formula),
+    (Some("New!A1*2"), Some("New!B1")),
+  )
+}

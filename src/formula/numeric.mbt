@@ -139,7 +139,7 @@ fn fn_mround(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
 ///|
 /// ISEVEN と ISODD。小数部は切り捨てる。数でない引数（数に読めない文字列）は #VALUE!。
 /// 根拠: ISEVEN の文書（https://support.microsoft.com/en-us/office/iseven-function-aa15929a-d77b-4fbb-92f4-2f479af55356）。
-/// 論理値は #VALUE!（bool_rejecting_functions）。
+/// 論理値は #VALUE!（toolpak_functions）。
 fn fn_is_even_odd(
   is_even : Bool,
   args : Array[Expr],

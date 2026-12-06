@@ -634,7 +634,8 @@ fn read_anchor(name : String, e : @xml.Element) -> Anchor raise XlsxError {
 
 ///|
 /// 表、メモ、図の部品を書く。moves はそのシートの行と列の編集（当てた順）、sheet はシートの開いたときの名前。
-/// tables はモデルのそのシートの表で、表の部品の列の名前（tableColumn@name。見出しのセルを書き換えると変わる）を合わせる。
+/// tables はモデルのそのシートの表で、表の部品の列の名前（tableColumn@name。見出しのセルを書き換えると変わる）と、
+/// 計算列と集計の式（シートの名前と列の名前の変更で変わる）を合わせる。
 /// 変わらない部品は元のバイト列のまま。
 fn save_placed(
   archive : Overlay,
@@ -870,6 +871,9 @@ fn save_table(
             set_attr(name, col, "name", encode_xstring(want))
             changed = true
           }
+          if model_formulas(name, col, m.columns[k]) {
+            changed = true
+          }
           out.push(@xml.Node::element(col))
         }
         if changed {
@@ -883,6 +887,44 @@ fn save_table(
     }
   }
   put_edits(archive, name, bom, src, edits)
+}
+
+///|
+/// 表の列の部品の計算列と集計の式を、モデルの式にそろえる。部品の式は編集を当て直した綴り（save_table）で、
+/// 意味が同じなら（same_formula と同じ決まり）その綴りを残す。書き換えたら true。
+/// モデルの式は、編集を当て直すほかに、シートの名前の変更と表の列の名前の変更で変わる。
+/// 部品とモデルで式のある無しが違えば断る（式を足すか消す編集はまだ無い）。
+fn model_formulas(
+  part : String,
+  col : @xml.Element,
+  model : @core.TableColumn,
+) -> Bool raise XlsxError {
+  let mut changed = false
+  for
+    pair in [
+      ("calculatedColumnFormula", model.calculated),
+      ("totalsRowFormula", model.totals_formula),
+    ] {
+    let (tag, want) = pair
+    let found = col.elements().filter(f => named(f, tag)).collect()
+    match (found.get(0), want) {
+      (None, None) => ()
+      (Some(f), Some(w)) =>
+        if !same_formula(
+            Some(@core.Formula::normal(f.text())),
+            Some(@core.Formula::normal(w)),
+          ) {
+          set_text(part, f, w)
+          changed = true
+        }
+      _ =>
+        raise fail(
+          part,
+          "the \{tag} of the column \{model.name} differs between the part and the model",
+        )
+    }
+  }
+  changed
 }
 
 ///|

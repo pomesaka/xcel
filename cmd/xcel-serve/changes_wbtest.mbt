@@ -337,7 +337,7 @@ test "削除を元に戻すと、その削除の removed の件と、その削�
 }
 
 ///|
-/// Zeta の A1:B3 に表 T1（見出し a、b）を置いたブック。
+/// Zeta の A1:B3 に表 Sales（見出し a、b）を置いたブック。
 fn table_state() -> State {
   let wb = @core.Workbook::new()
   let z = @core.Sheet::new("Zeta")
@@ -346,7 +346,7 @@ fn table_state() -> State {
   wb.add_sheet(z) |> ignore
   wb
   .add_table("Zeta", {
-    name: "T1",
+    name: "Sales",
     range: @core.Range::parse("A1:B3").unwrap(),
     header_rows: 1,
     totals_rows: 0,
@@ -462,4 +462,44 @@ test "removed の cells は 50 件までで、残りの件数を more に書く"
     fail("cells が配列でない")
   }
   assert_eq((cells.length(), get(one, "more")), (50, Json::number(10.0)))
+}
+
+///|
+test "人が表の見出しを書いて列の名前が変わると、名指す式を前と後の綴りで changes に入れ、名前を戻すと消える" {
+  // (見出しを書く client, 期待の changes)
+  let cases : Array[(String, Array[(Json, Json, Json, Json)])] = [
+    (
+      "web",
+      [
+        ("Zeta", "B1", { "value": "b" }, { "value": "c" }),
+        (
+          "Zeta",
+          "D1",
+          { "formula": "SUM(Sales[b])" },
+          { "formula": "SUM(Sales[c])" },
+        ),
+      ],
+    ),
+    ("", []),
+  ]
+  for c in cases {
+    let s = table_state()
+    s.book
+    .sheet("Zeta")
+    .unwrap()
+    .set(
+      { row: 0, col: 3, },
+      @core.Cell::new(Empty, formula=@core.Formula::normal("SUM(Sales[b])")),
+    )
+    |> ignore
+    let e = Edits::new()
+    let write = (v : String) => {
+      let body = "{\"sheet\":\"Zeta\",\"client\":\"\{c.0}\",\"cells\":[{\"at\":\"B1\",\"value\":\"\{v}\"}]}"
+      assert_eq(send(s, e, body).0, 200, msg=body)
+    }
+    write("c")
+    assert_eq(change_rows(e, s), c.1, msg=c.0)
+    write("b")
+    assert_eq(change_rows(e, s), [], msg=c.0)
+  }
 }

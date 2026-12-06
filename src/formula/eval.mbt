@@ -103,6 +103,18 @@ pub fn Val::unvalued_error(self : Val) -> @core.ErrorValue {
 }
 
 ///|
+/// 1 つの値として読めば 2 つ以上の値を持つか（複数のセルの範囲、2 つ以上の要素の配列）。持ち上げ（scalar）で使う。
+/// 範囲の和と 3D 参照は入れない（1 つの値として読めば今までどおりエラーにする）。
+fn Val::has_many_values(self : Val) -> Bool {
+  match self {
+    Ref(_, r) => r.start != r.end
+    Arr(rows) =>
+      rows.length() > 1 || (rows.length() == 1 && rows[0].length() > 1)
+    Scalar(_) | Refs(_, _) | Ref3d(_, _) | Lambda(_) => false
+  }
+}
+
+///|
 /// 関数の値。params は引数、locals は作ったときに見えていた LET と LAMBDA の束縛。
 /// drow と dcol は、作ったときの式のずらし方（本体の相対参照を同じにずらす）。
 #derive(Eq, Debug)
@@ -132,9 +144,14 @@ pub(all) enum Binding {
 }
 
 ///|
-/// 評価の中で Excel のエラー値を返すときに投げる。関数の入口で値に戻す。
+/// 評価の中で投げる。どちらも関数の入口（call）で受ける。
+/// - Fail: Excel のエラー値を返す。関数の入口で値に戻す
+/// - Lift: 持ち上げの合図。配列の評価（Ctx の array）で、1 つの値として読む引数に 2 つ以上の値が来た。
+///   引数の式と、その評価の値を持つ。call が受け、関数を要素ごとに呼び直す（call_lifted）。
+///   合図を出すのは arg を渡した scalar だけなので、関数の引数を読まない所の catch は Lift を #VALUE! にしておく（来ない）
 priv suberror Fail {
   Fail(@core.ErrorValue)
+  Lift(Expr, Val)
 }
 
 ///|
@@ -156,13 +173,17 @@ priv struct Ctx {
   /// 呼んでいる関数が 3D 参照を引数に受けるか（cube_functions）。call が関数ごとに決め、引数を読む each_item が見る。
   /// 引数の中で別の関数を呼べば、その関数の値に変わる（`SUM(ABS(Sheet1:Sheet2!A1))` の ABS は受けない）
   cube_args : Bool
-  /// 呼んでいる関数が、数の引数に来た真偽値を数にせず #VALUE! にするか（bool_rejecting_functions）。
-  /// call が関数ごとに決め、to_number が見る。演算子（operator_number）は見ない
-  rejects_bool : Bool
+  /// 呼んでいる関数が旧アドインの関数（toolpak_functions）か。真なら、数の引数に来た真偽値を数にせず #VALUE! にし
+  /// （to_number。演算子の operator_number は見ない）、持ち上げない（scalar）。call が関数ごとに決める
+  toolpak : Bool
   /// 評価の再帰の深さ。1 つの式の評価（名前と関数の値の中も）で共有する
   budget : Budget
   /// ずらして評価する式の、行だけ、列だけで決まる部分木の控え（eval_value の memo）
   memo : ShiftMemo?
+  /// 持ち上げ（call_lifted）の間に読んだ範囲の値の控え。要素ごとに関数を呼び直すと、持ち上げない引数の範囲
+  /// （VLOOKUP の table_array）を要素の数だけ読むため、1 度読んだ範囲を写しで返す。1 つの式の評価の中では
+  /// セルの値は変わらない。持ち上げの外では None
+  grids : Map[(String, @core.CellRef, @core.CellRef), Array[Array[@core.Value]]]?
 }
 
 ///|
@@ -189,9 +210,10 @@ fn Ctx::top(
     dcol: shift.1,
     locals: [],
     cube_args: false,
-    rejects_bool: false,
+    toolpak: false,
     budget: { depth: 0, },
     memo,
+    grids: None,
   }
 }
 
@@ -218,7 +240,10 @@ pub fn eval_value(
 ///|
 /// eval_value の本体。
 fn cell_result(expr : Expr, ctx : Ctx) -> @core.Value {
-  let v = scalar(eval(expr, ctx), ctx) catch { Fail(e) => Error(e) }
+  let v = scalar(eval(expr, ctx), ctx) catch {
+    Fail(e) => Error(e)
+    Lift(_, _) => Error(Value)
+  }
   match v {
     Empty => Number(0.0)
     _ => v
@@ -335,6 +360,7 @@ fn eval_node(e : Expr, ctx : Ctx) -> Val {
         }
       } catch {
         Fail(e) => Scalar(Error(e))
+        Lift(_, _) => Scalar(Error(Value))
       }
   }
 }
@@ -498,7 +524,15 @@ fn cell_value(ctx : Ctx, sheet : String, c : @core.CellRef) -> @core.Value {
 ///|
 /// 単一の値として使う。範囲は暗黙の交差（式のある行か列と交わるセル）にし、交わらなければ #VALUE!。
 /// 配列は左上の値にする。
-fn scalar(v : Val, ctx : Ctx) -> @core.Value raise Fail {
+/// arg は、v が関数の引数 arg を評価した値のときに渡す。配列の評価で v が 2 つ以上の値（複数のセルの範囲、
+/// 2 つ以上の要素の配列）なら、暗黙の交差にせず持ち上げの合図（Lift）を投げる。合図を出すのはここだけ。
+/// 旧アドインの関数（ctx.toolpak）は持ち上げない。
+/// 根拠: 動的配列の文書の「Lifting」（関数が 1 つの値を受ける引数に範囲か配列を渡すと、値ごとに関数を計算する）
+/// （https://support.microsoft.com/en-us/office/dynamic-array-formulas-and-spilled-array-behavior-205c6b06-03ba-4151-89a1-87a7eb36e531）。
+fn scalar(v : Val, ctx : Ctx, arg? : Expr) -> @core.Value raise Fail {
+  if ctx.array && !ctx.toolpak && arg is Some(e) && v.has_many_values() {
+    raise Lift(e, v)
+  }
   match v {
     Scalar(x) => x
     Arr(rows) => rows[0][0]
@@ -523,10 +557,11 @@ fn scalar(v : Val, ctx : Ctx) -> @core.Value raise Fail {
 }
 
 ///|
-/// 引数を評価して単一の値にする。エラー値はそのまま返す（IFERROR などが見る）。
-fn arg_value(e : Expr, ctx : Ctx) -> @core.Value {
-  scalar(eval(e, ctx), ctx) catch {
+/// 引数を評価して単一の値にする。エラー値はそのまま返す（IFERROR などが見る）。投げるのは持ち上げの合図だけ。
+fn arg_value(e : Expr, ctx : Ctx) -> @core.Value raise Fail {
+  scalar(eval(e, ctx), ctx, arg=e) catch {
     Fail(err) => Error(err)
+    Lift(_, _) as l => raise l
   }
 }
 
@@ -556,6 +591,27 @@ fn clip(ctx : Ctx, sheet : String, r : @core.Range) -> @core.Range {
 /// 100 万行の並びを作らないためで、`A:A` と `B:B` のように同じ向きで切った並びどうしは形が揃う。
 /// FIXME: `SUMPRODUCT(A:A,C1:C1048576)` のように、列全体と同じ大きさを明示した範囲を混ぜると形が合わない。
 fn materialize(
+  ctx : Ctx,
+  sheet : String,
+  r : @core.Range,
+) -> Array[Array[@core.Value]] {
+  guard ctx.grids is Some(grids) else { return read_range(ctx, sheet, r) }
+  let key = (sheet, r.start, r.end)
+  let rows = match grids.get(key) {
+    Some(rows) => rows
+    None => {
+      let rows = read_range(ctx, sheet, r)
+      grids[key] = rows
+      rows
+    }
+  }
+  // 受け取った側が並びを書き換えても控えが変わらないよう、写しを返す
+  rows.map(row => row.copy())
+}
+
+///|
+/// materialize の本体。
+fn read_range(
   ctx : Ctx,
   sheet : String,
   r : @core.Range,
@@ -596,7 +652,12 @@ fn operand(v : Val, ctx : Ctx) -> Val {
     Ref(sheet, r) if ctx.array && r.start != r.end =>
       Arr(materialize(ctx, sheet, r))
     Ref(_, _) | Refs(_, _) | Ref3d(_, _) =>
-      Scalar(scalar(v, ctx) catch { Fail(e) => Error(e) })
+      Scalar(
+        scalar(v, ctx) catch {
+          Fail(e) => Error(e)
+          Lift(_, _) => Error(Value)
+        },
+      )
     _ => v
   }
 }
@@ -608,7 +669,11 @@ fn apply1(
 ) -> @core.Value {
   match v {
     Error(_) => v
-    _ => f(v) catch { Fail(e) => Error(e) }
+    _ =>
+      f(v) catch {
+        Fail(e) => Error(e)
+        Lift(_, _) => Error(Value)
+      }
   }
 }
 
@@ -672,11 +737,7 @@ fn to_rows(v : Val) -> Array[Array[@core.Value]] {
 }
 
 ///|
-fn broadcast(
-  rows : Array[Array[@core.Value]],
-  i : Int32,
-  j : Int32,
-) -> @core.Value? {
+fn[T] broadcast(rows : Array[Array[T]], i : Int32, j : Int32) -> T? {
   let i = if rows.length() == 1 { 0 } else { i }
   let j = if rows[0].length() == 1 { 0 } else { j }
   if i < rows.length() && j < rows[0].length() {
@@ -725,6 +786,7 @@ fn binary(
     }
   } catch {
     Fail(e) => Error(e)
+    Lift(_, _) => Error(Value)
   }
   r
 }

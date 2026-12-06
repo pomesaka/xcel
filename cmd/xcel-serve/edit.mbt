@@ -405,6 +405,12 @@ fn apply_set(
     }
     // xlsx のメモは値と一緒に消さない（Excel は内容のクリアでもメモを残す）
     let cell = cell.with_note(sheet.get(w.at).bind(c => c.note))
+    // 人が表の見出しを書くと、列の名前が変わり、名指す式の綴りがブック中で変わる。変わった式を記録するため、前の綴りを控える
+    let renaming = if req.client != "" && in_table_header(sheet, w.at) {
+      Some(formula_texts(state.book))
+    } else {
+      None
+    }
     match state.calc.set_cell(name, w.at, cell) {
       // 表の見出しのセルは、書いた値を列の名前にそろえて書く（空は Column1 など）。そろえた結果が今と同じなら、
       // 上の中身の変わらない書き込みと同じく、書かなかったことにする
@@ -428,6 +434,9 @@ fn apply_set(
           edits.pending.remove({ sheet: name, at: w.at, })
         } else if human_entry(state, sheet, w.at) != before {
           track_human(edits.pending, { sheet: name, at: w.at, }, before)
+        }
+        if renaming is Some(texts) {
+          track_renamed(state.book, edits.pending, texts)
         }
         written.push(
           @view.Written::{
@@ -923,4 +932,52 @@ fn change_event(name : String, reply : Json, client : String) -> String {
   }
   data["client"] = Json::string(client)
   "event: \{name}\ndata: " + Json::object(data).stringify() + "\n\n"
+}
+
+///|
+/// at が sheet の表の見出しの行のセルか。
+fn in_table_header(sheet : @core.Sheet, at : @core.CellRef) -> Bool {
+  sheet
+  .tables()
+  .iter()
+  .any(t => {
+    t.header_rows > 0 &&
+    at.row == t.range.start.row &&
+    at.col >= t.range.start.col &&
+    at.col <= t.range.end.col
+  })
+}
+
+///|
+/// ブックの式のセルの綴り（ファイルの綴り）。表の見出しを書く前に控え、track_renamed で比べる。
+/// WHY 全部を控える: 列の名前の変更で綴りの変わるセルを calc が返さない。見出しを書くのはまれなので、控える手間は問わない
+fn formula_texts(book : @core.Workbook) -> Map[@calc.CellKey, String] {
+  let out : Map[@calc.CellKey, String] = Map([])
+  for s in book.sheets() {
+    for p in s.cells() {
+      if p.1.formula is Some(f) {
+        out[{ sheet: s.name(), at: p.0, }] = f.text
+      }
+    }
+  }
+  out
+}
+
+///|
+/// 人が表の見出しを書いて列の名前が変わり、綴りの変わった式を人の変更の記録に入れる。before は書く前の式。
+/// WHY 削除で番地が詰まっただけの式（record_human_lines）と違って入れる: 名前の変更で変わるのはその列を名指す式だけで
+/// 数が限られ、エージェントが覚えている綴り（Sales[売上]）は使えなくなる。詰まりは削除の下の式の全部に及び、
+/// 番地の差は removed から求まる
+fn track_renamed(
+  book : @core.Workbook,
+  pending : Map[@calc.CellKey, @view.Entry],
+  before : Map[@calc.CellKey, String],
+) -> Unit {
+  for key, text in before {
+    match book.sheet(key.sheet).bind(s => s.get(key.at)) {
+      Some({ formula: Some(f), .. }) if f.text != text =>
+        track_human(pending, key, Formula(@formula.display_formula(text)))
+      _ => ()
+    }
+  }
 }
