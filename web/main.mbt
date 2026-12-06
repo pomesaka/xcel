@@ -687,11 +687,8 @@ fn draw_block(
               lines
             }
           }
-          let n = lines.length()
           for i, line in lines {
-            // 下の行から上へ積み、セルの上の端より上に出る行は描かない
-            let ly = y + h - 5.0 - (n - 1 - i).to_double() * wrap_line_h
-            if ly < y {
+            guard wrap_baseline(lines.length(), i, y, h, font_px) is Some(ly) else {
               continue
             }
             texts.push({
