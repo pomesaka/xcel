@@ -586,10 +586,18 @@ fn mode_numbers(args : Array[Expr], ctx : Ctx) -> Array[Double] raise Fail {
     }
     match eval(a, ctx) {
       Ref(s, r) if r.start.row == r.end.row && r.start.col == r.end.col =>
-        direct(cell_value(ctx, s, r.start))
+        match cell_value(ctx, s, r.start) {
+          // 1 つのセルの論理値は飛ばす。根拠は Excel が保存した値（formulas のコーパスで、TRUE のセルと -0.1 を渡した
+          // MODE、MODE.SNGL、MODE.MULT が #N/A）
+          Bool(_) => ()
+          v => direct(v)
+        }
       Ref(s, r) => read(s, r)
       Refs(s, rs) => rs.each(r => read(s, r))
       Arr(rows) => rows.each(row => row.each(in_range))
+      // 直に書いた空の文字は飛ばす。根拠は Excel が保存した値（formulas のコーパスで、範囲と "" を渡した MODE が範囲の
+      // 最頻値を返した）。数に読める文字（"1"）は上の POI の保存値のとおり #VALUE!
+      Scalar(Text("")) => ()
       Scalar(x) => direct(x)
       Ref3d(_, _) | Lambda(_) as v => raise Fail(v.unvalued_error())
     }
