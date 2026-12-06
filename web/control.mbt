@@ -282,6 +282,7 @@ fn start_edit(app : App, keep : Bool) -> Unit {
   }
   app.editing = true
   app.edit_in_bar = false
+  app.point_keys = false
   if keep && !app.input_ready {
     app.edit_when_ready = true
     set_input_text("")
@@ -296,6 +297,9 @@ fn start_edit(app : App, keep : Bool) -> Unit {
 /// 編集を終える（確定でも取り消しでも）。editor は空に、数式バーは選んだセルの中身に戻す。
 fn end_edit(app : App) -> Unit {
   app.editing = false
+  app.point = None
+  app.point_drag = false
+  app.point_keys = false
   app.edit_when_ready = false
   set_input_text("")
   set_bar_text(if app.input_ready { app.input } else { "" })
@@ -534,6 +538,10 @@ fn on_key(
   if key == "Escape" && !from_bar && cancel_clip(app) {
     return true
   }
+  // 式を打っている途中の矢印と F4 は、参照の差し込みと $ の切り替えに使う（差し込めない位置なら caret を動かす）
+  if app.editing && !cmd && point_key(app, sv, key, shift) {
+    return true
+  }
   let action = key_action(key, shift, cmd, app.editing)
   // 編集していない数式バーのキーはブラウザに任せる（Tab で格子へ出る。セルは動かさない）。
   // ⌘B だけは、どこからでも書式を当てる
@@ -603,8 +611,11 @@ fn on_input(app : App, from_bar : Bool) -> Unit {
     set_input_text("")
     return
   }
+  // 打った文字で、差し込んでいた参照は終わる（続けて矢印を押すと、caret を動かすか新しく差し込む）
+  app.point = None
   if !app.editing {
     app.editing = true
+    app.point_keys = !from_bar
     // セルに打つのは中身を置き換える。数式バーに打つのは中身を直すので、届いていなければ届いた中身の後ろへ足す
     app.edit_in_bar = from_bar
     if from_bar && !app.input_ready {
@@ -739,7 +750,10 @@ fn on_pointer(app : App, x : Double, y : Double, kind : PointerKind) -> Unit {
       )
       return
     }
-    (Release, _) => return
+    (Release, _) => {
+      app.point_drag = false
+      return
+    }
     (Press | ShiftPress, Some((axis, i))) => {
       if app.editing {
         commit(app, 0, 0)
@@ -782,12 +796,21 @@ fn on_pointer(app : App, x : Double, y : Double, kind : PointerKind) -> Unit {
     (Some(r), Some(c)) => {
       match kind {
         Double => {
-          start_edit(app, true)
+          // 式に参照を差し込んだ押しの 2 回目は、打っている式を中身で上書きしない
+          if !(app.editing && app.point is Some(_)) {
+            start_edit(app, true)
+          }
           return
         }
-        // 範囲を広げる操作は、編集中なら受けない（打っている式に範囲を入れる操作は、まだ無い）
+        // 編集中は、差し込んでいる参照の範囲を広げる（Shift か、押して差し込んだままのドラッグ）
         ShiftPress | Drag => {
-          if !app.editing && (r, c) != app.sel.corner {
+          if app.editing {
+            if kind is ShiftPress || app.point_drag {
+              point_press(app, sv, r, c, widen=true) |> ignore
+            }
+            return
+          }
+          if (r, c) != app.sel.corner {
             extend_selection(app, r, c)
           }
           return
@@ -795,6 +818,13 @@ fn on_pointer(app : App, x : Double, y : Double, kind : PointerKind) -> Unit {
         Press => ()
         // LinkPress は冒頭で Press に読み替えたので来ない
         Release | Hover | LinkPress => return
+      }
+      // 式の参照を差し込める位置で押したら、確定せずに押したセルを差し込む
+      if app.editing && point_press(app, sv, r, c, widen=false) {
+        app.point_drag = true
+        // 数式バーで打っていれば、数式バーに focus を残す（差し込んだ参照の後ろの caret で続けるため）
+        keep_focus_once()
+        return
       }
       if app.editing {
         commit(app, 0, 0)

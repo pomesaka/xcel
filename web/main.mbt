@@ -103,6 +103,13 @@ priv struct App {
   mut edit_error : String
   /// 帯に出す、⌘-クリックで開けなかったリンクの理由と、格子の端へ寄せて選んだこと（link_ui.mbt）。選び直すと消す
   mut link_error : String
+  /// 式に差し込んでいる参照（point_ui.mbt）。打つか、編集を終えると捨てる
+  mut point : PointEdit?
+  /// 格子を押して参照を差し込み、ボタンを押したままの間。ドラッグで範囲を広げる
+  mut point_drag : Bool
+  /// 矢印キーで参照を差し込む編集か。セルに打って始めた編集だけ真（Excel の「入力」）。F2、ダブルクリック、
+  /// 数式バーで始めた編集（Excel の「編集」）では、矢印は caret を動かす
+  mut point_keys : Bool
   /// ⌘-クリックで選んだときの select_seq。その /api/cell の返事でリンクを開く（follow_link）
   mut follow_seq : Int32
   /// コメントのパネル。
@@ -1245,6 +1252,9 @@ fn main {
     edit_error: "",
     link_error: "",
     follow_seq: -1,
+    point: None,
+    point_drag: false,
+    point_keys: false,
     comments: CommentPanel::new(),
     select_after_open: None,
     format_now: None,

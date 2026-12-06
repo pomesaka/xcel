@@ -42,7 +42,7 @@ fn color_refs(refs : Array[@view.FormulaRef]) -> Array[ColoredRef] {
 fn editing_refs(app : App) -> Array[ColoredRef] {
   guard app.editing else { return [] }
   let text = input_text_now()
-  guard text.has_prefix("=") else { return [] }
+  guard @view.is_formula_text(text) else { return [] }
   color_refs(@view.formula_refs(text))
 }
 
