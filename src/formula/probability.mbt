@@ -376,14 +376,20 @@ fn dispatch_probability(
       let m = trunc_num(a(2))
       let total = trunc_num(a(3))
       let low = @cmp.maximum(0.0, n - total + m)
-      if total <= 0.0 ||
-        n <= 0.0 ||
+      // 0 の引数を受け付け、s が下限より小さければ確率 0 を返す。根拠は Excel が保存した値（HYPGEOMDIST(0,0,0,0) と
+      // HYPGEOMDIST(0,0,4,4) が 1、HYPGEOMDIST(0,2,3,3) が 0）。文書の「number_sample <= 0 は #NUM!」「sample_s が
+      // 下限より小さければ #NUM!」と食い違うので、保存値に合わせた
+      if total < 0.0 ||
+        n < 0.0 ||
         n > total ||
-        m <= 0.0 ||
+        m < 0.0 ||
         m > total ||
-        s < low ||
+        s < 0.0 ||
         s > @cmp.minimum(n, m) {
         raise Fail(Num)
+      }
+      if s < low {
+        return Some(Scalar(Number(0.0)))
       }
       if !legacy && flag(4) {
         let mut sum = 0.0
@@ -394,7 +400,8 @@ fn dispatch_probability(
         }
         @cmp.minimum(sum, 1.0)
       } else {
-        hypgeom_pmf(s, n, m, total)
+        // 対数ガンマの誤差で 1 を少し超えることがある（HYPGEOMDIST(0,0,0,0) は 1.0000000000000009）
+        @cmp.minimum(hypgeom_pmf(s, n, m, total), 1.0)
       }
     }
     // 負の二項分布

@@ -191,7 +191,9 @@ test "BIT 系: 文書の例とエラー" {
       ("BITLSHIFT(1,53)", n(9007199254740992.0)),
       ("BITLSHIFT(1,54)", err(Num)),
       ("BITRSHIFT(1,-54)", err(Num)),
-      ("BITRSHIFT(1,1.5)", err(Num)),
+      // shift_amount の小数は 0 の側へ切り捨てる（Excel が保存した値）
+      ("BITRSHIFT(8,1.5)", n(4.0)),
+      ("BITLSHIFT(8,-1.5)", n(4.0)),
       ("BITAND(\"a\",1)", err(Value)),
       ("BITLSHIFT(1)", err(Value)),
     ],

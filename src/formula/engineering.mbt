@@ -58,8 +58,11 @@ fn dispatch_engineering(
     "BITLSHIFT" | "BITRSHIFT" => {
       check_argc(args, 2, 2)
       let x = bit_operand(num_arg(args, 0, ctx))
+      // shift_amount の小数は 0 の側へ切り捨てる。根拠は Excel が保存した値（BITLSHIFT(25,2.3) が 100、
+      // BITLSHIFT(0,"3.3") が 0）。文書の「整数」とは食い違うので、保存値に合わせた
       let s = num_arg(args, 1, ctx)
-      if s != s.floor() || s.abs() > 53.0 {
+      let s = if s < 0.0 { s.ceil() } else { s.floor() }
+      if s.abs() > 53.0 {
         raise Fail(Num)
       }
       let s = s.to_int()
