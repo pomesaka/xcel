@@ -114,6 +114,7 @@ fn env_of(
       }
       None
     },
+    column_index: None,
   }
 }
 

@@ -80,3 +80,74 @@ fn Table::vector(self : Table) -> (Array[@core.Value], Bool)? {
     None
   }
 }
+
+///|
+/// 完全一致で探す 1 列か 1 行の索引。値から、その値が最初に現れた位置（0 から）を引く。lookup_index の mode 0 と
+/// 同じ答えを、並びをなめずに返す。数値は 15 桁に丸め、文字列は小文字にして比べる（compare と text_compare と同じ）。
+/// 空のセルとエラーは載せない（mode 0 では一致しない）。
+/// 1 回の計算の間だけ、計算する側（Env::column_index）が範囲ごとに控える。
+pub struct ColumnIndex {
+  priv first : Map[IndexKey, Int32]
+}
+
+///|
+#derive(Eq, Hash)
+priv enum IndexKey {
+  Num(Double)
+  Txt(String)
+  Boo(Bool)
+}
+
+///|
+fn index_key(v : @core.Value) -> IndexKey? {
+  match v {
+    // -0 と 0 を同じキーにする
+    Number(x) => Some(Num(@core.round15(x) + 0.0))
+    Text(t) => Some(Txt(t.to_lower()))
+    Bool(b) => Some(Boo(b))
+    Empty | Error(_) => None
+  }
+}
+
+///|
+fn ColumnIndex::of(items : Array[@core.Value]) -> ColumnIndex {
+  let first = Map([])
+  for i, v in items {
+    if index_key(v) is Some(k) && !first.contains(k) {
+      first[k] = i
+    }
+  }
+  { first, }
+}
+
+///|
+/// lookup の位置。ワイルドカードの文字（* ? ~）を含む文字列は引けないので、呼ぶ側が並びをなめる。
+fn ColumnIndex::find(self : ColumnIndex, lookup : @core.Value) -> Int32? {
+  index_key(lookup).bind(k => self.first.get(k))
+}
+
+///|
+/// 1 行目か 1 列目（vertical なら列）で lookup を探す。mode は lookup_index と同じ。完全一致で、表がシートの範囲で、
+/// 計算する側が索引を控えるなら、索引で引く。
+fn Table::find_key(
+  self : Table,
+  vertical : Bool,
+  lookup : @core.Value,
+  mode : Int32,
+) -> Int32? {
+  let keys = () => if vertical { self.column(0) } else { self.row(0) }
+  if mode == 0 &&
+    self is SheetCells(ctx, s, r, _) &&
+    ctx.env.column_index is Some(memo) &&
+    !(lookup is Text(p) && p.contains_any(chars="*?~")) {
+    let end : @core.CellRef = if vertical {
+      { row: r.end.row, col: r.start.col, }
+    } else {
+      { row: r.start.row, col: r.end.col, }
+    }
+    return memo(s, { start: r.start, end, }, () => ColumnIndex::of(keys())).find(
+      lookup,
+    )
+  }
+  lookup_index(lookup, keys(), mode)
+}

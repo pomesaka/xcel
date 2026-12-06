@@ -40,6 +40,7 @@ fn Calc::read_only(self : Calc) -> Pass {
     circular: @hashset.HashSet([]),
     changed: [],
     resized: @hashset.HashSet([]),
+    indexes: Map([]),
   }
 }
 
@@ -140,6 +141,8 @@ fn Calc::with_input(
   }
   {
     ..env,
+    // 控えの索引は打つ前の値で作られている
+    column_index: None,
     get_cell: (s, c) => {
       if c == at && here(s) {
         value

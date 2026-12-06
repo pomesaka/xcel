@@ -119,6 +119,10 @@ pub(all) struct Closure {
   dcol : Int32
 }
 
+pub struct ColumnIndex {
+  // private fields
+}
+
 #derive(Eq, @debug.Debug)
 pub(all) enum DateTextShape {
   Date
@@ -145,6 +149,7 @@ pub(all) struct Env {
   cell_phonetic : (String, @core.CellRef) -> String?
   sheet_names : () -> Array[String]
   table : (String?, @core.CellRef) -> @core.SheetTable?
+  column_index : ((String, @core.Range, () -> ColumnIndex) -> ColumnIndex)?
 }
 
 #derive(Eq, @debug.Debug)

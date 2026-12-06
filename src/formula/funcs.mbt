@@ -1529,8 +1529,7 @@ fn fn_lookup_table(
   if k > size {
     raise Fail(Ref)
   }
-  let keys = if vertical { table.column(0) } else { table.row(0) }
-  match lookup_index(lookup, keys, if approx { 1 } else { 0 }) {
+  match table.find_key(vertical, lookup, if approx { 1 } else { 0 }) {
     Some(i) =>
       Scalar(if vertical { table.at(i, k - 1) } else { table.at(k - 1, i) })
     None => raise Fail(NA)
