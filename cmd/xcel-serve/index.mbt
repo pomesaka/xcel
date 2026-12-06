@@ -92,13 +92,17 @@ const INDEX_TAIL : String =
   #|  #cell-comment[hidden] { display: none; }
   #|  #cell-comment:hover { background: color-mix(in srgb, var(--header-foreground) 22%, var(--header)); }
   #|  #cell-comment:focus-visible { outline: var(--focus-outline-width) solid var(--ring); outline-offset: 1px; }
-  #|  #input { flex: 1 1 8rem; min-width: 0; height: var(--fmt-h); box-sizing: border-box; padding: 0 var(--space-2); border: 0; border-radius: var(--radius-field);
+  #|  #input-wrap { flex: 1 1 8rem; min-width: 0; position: relative; display: flex; }
+  #|  #input { flex: 1 1 auto; min-width: 0; height: var(--fmt-h); box-sizing: border-box; padding: 0 var(--space-2); border: 0; border-radius: var(--radius-field);
   #|    background: var(--header-foreground); color: var(--header); font: inherit; }
   #|  #input:focus-visible { outline-offset: 1px; }
-  #|  /* Google の書き出しの包みの式のセルだけ、数式バーの右に元の式を出す。長い式は切って、全部は title で見せる */
-  #|  #google-src { flex: 0 1 auto; max-width: 40%; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-  #|    color: var(--header-muted-foreground); }
-  #|  #google-src[hidden] { display: none; }
+  #|  /* Google の書き出しの包みの式のセルだけ、数式バーの右の端に重ねて元の式を出す。重ねるので、出し入れで数式バーの幅が動かない。
+  #|  隠れる包みの末尾（IFERROR の 2 つめの引数）は書き出しの値で、読む要は無い。直している間は隠し、式を全部見せる。
+  #|  長い式は切って、全部は title で見せる */
+  #|  #google-src { position: absolute; right: 3px; top: 3px; bottom: 3px; max-width: 50%; box-sizing: border-box; display: flex; align-items: center;
+  #|    padding: 0 var(--space-2); border-radius: var(--radius-field); background: var(--muted); color: var(--muted-foreground);
+  #|    overflow: hidden; text-overflow: ellipsis; white-space: nowrap; pointer-events: none; }
+  #|  #google-src[hidden], #input:focus ~ #google-src, body:has(#editor.editing) #google-src { display: none; }
   #|  @media (max-width: 639px) {
   #|    #file { flex: 1 1 0; max-width: none; }
   #|    #comments-toggle { order: 1; }
@@ -383,7 +387,7 @@ const INDEX_TAIL : String =
   #|<body>
   #|<header id="band"><h1 id="file"></h1><div id="tabs-wrap"><nav id="tabs" role="tablist" aria-label="シート"></nav><button id="sheet-add" class="band-btn" type="button" aria-label="シートを足す" title="シートを足す"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/><path d="M12 5v14"/></svg></button></div><p id="status" role="alert"></p>
   #|<button id="comments-toggle" class="band-btn" type="button" aria-controls="comments" aria-expanded="false" aria-keyshortcuts="Meta+Alt+M Control+Alt+M"></button>
-  #|<div id="bar"><span id="addr" aria-hidden="true"></span><button id="cell-comment" type="button" hidden></button><input id="input" aria-label="数式バー" autocomplete="off" spellcheck="false" aria-describedby="google-src"><span id="google-src" hidden></span>
+  #|<div id="bar"><span id="addr" aria-hidden="true"></span><button id="cell-comment" type="button" hidden></button><span id="input-wrap"><input id="input" aria-label="数式バー" autocomplete="off" spellcheck="false" aria-describedby="google-src"><span id="google-src" hidden></span></span>
   #|<div id="fmt" class="fmt">
   #|<button id="fmt-toggle" class="fmt-btn fmt-toggle" type="button" aria-expanded="false" aria-controls="fmt-tools" aria-disabled="true">書式<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
   #|<div id="fmt-tools" class="fmt-tools" role="toolbar" aria-label="書式">
