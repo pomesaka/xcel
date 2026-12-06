@@ -174,3 +174,44 @@ pub fn line_edit_route(path : String) -> ((Int32, Int32) -> @core.LineEdit)? {
   ]
   make.iter().find_first(m => line_edit_path(m(0, 1)) == path)
 }
+
+///|
+/// 行と列の編集、セルの挿入と削除を、範囲の形の決まりで断るときの文。サーバーの口と CLI が同じ文を出すため、ここだけで決める。
+/// 編集が断らない誤りは None。
+/// FIXME: 結合、配列、フィルターの文は Excel の文言に寄せたが、Excel の実機の文言とどの範囲を断るかを確かめていない
+pub fn line_edit_refusal(e : @core.ModelError) -> String? {
+  match e {
+    SplitsArray(at, range) =>
+      Some(
+        "配列の一部を変更することはできません（\{at} の配列数式の範囲 \{range.to_a1()}）",
+      )
+    SplitsMerge(sheet, range) =>
+      Some(
+        "結合したセルの一部を変更することはできません（\{sheet} の結合 \{range.to_a1()}）",
+      )
+    SplitsSpill(at, range) =>
+      Some(
+        "こぼれる式の範囲の一部だけを動かせません（\{at} の式がこぼれた範囲 \{range.to_a1()}）",
+      )
+    SplitsFilter(sheet, range) =>
+      Some(
+        "フィルター範囲の一部のセルだけを移動しようとしているため、この操作はできません（\{sheet} のフィルター \{range.to_a1()}）",
+      )
+    UnreadableFormula(place, formula) =>
+      Some(
+        "式を読めないので、参照をずらせない: \{place} の =\{formula}",
+      )
+    OutOfBounds(m) =>
+      Some("値のあるセルがシートの端の外に出る: \{m}")
+    OverlappingMerge(_, _)
+    | OverlappingColumns(_, _)
+    | InvalidSheetName(_)
+    | DuplicateSheetName(_)
+    | DuplicateDefinedName(_)
+    | EmptyRanges
+    | NoSheet(_)
+    | LastVisibleSheet(_)
+    | OverlappingValidation(_, _)
+    | NoRule(_) => None
+  }
+}

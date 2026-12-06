@@ -148,6 +148,12 @@ fn LineEdit::cover(self : LineEdit, r : Range) -> BandCover {
 }
 
 ///|
+/// 範囲の直交する幅が、全部帯の中か（Whole なら、どの範囲も中）。帯の編集が動かすのは、この範囲だけ。
+pub fn LineEdit::covers(self : LineEdit, r : Range) -> Bool {
+  self.cover(r) is Inside
+}
+
+///|
 /// 帯の全部（軸に沿っては端から端まで）の範囲。Whole なら None。
 fn LineEdit::band_range(self : LineEdit) -> Range? {
   guard self.across() is Band(first~, last~) else { return None }
@@ -452,14 +458,23 @@ pub fn LineEdit::range(self : LineEdit, r : Range) -> Range? {
 
 ///|
 /// 範囲の並び（条件付き書式と入力規則の sqref）を移す。消えた範囲は落とす。
-/// 帯の編集では、帯を一部だけ含む範囲を帯の中と外に分け、中だけを動かす。
+/// 帯の編集では、帯を一部だけ含む範囲を帯の中と外に分け、中だけを動かす。中の部分が動かない（挿入と削除の位置より手前）なら分けない。
 /// FIXME: sqref を分けることを、Excel の実機で確かめていない（フォーラムの利用者の報告だけ）
 fn LineEdit::ranges(self : LineEdit, rs : Array[Range]) -> Array[Range] {
   let out = []
   for r in rs {
     match (self.cover(r), self.band_range()) {
       (Partly, Some(band)) => {
-        if r.intersect(band) is Some(inside) && self.range(inside) is Some(m) {
+        guard r.intersect(band) is Some(inside) else {
+          out.push(r)
+          continue
+        }
+        let moved = self.range(inside)
+        if moved == Some(inside) {
+          out.push(r)
+          continue
+        }
+        if moved is Some(m) {
           out.push(m)
         }
         out.append(r.subtract(band))
@@ -495,6 +510,14 @@ pub fn LineEdit::splits(self : LineEdit, r : Range) -> Bool {
       overlaps && !whole
     }
   }
+}
+
+///|
+/// 帯の編集が、帯を一部だけ含む範囲の動く所（at から先）に掛かるか。結合、こぼれる式、オートフィルターは、
+/// 全部が帯の中なら一緒に動かせるが、一部だけが動くと形が崩れるので、Excel と同じく断る。
+/// FIXME: Excel の実機で、どの範囲を断るか（文言も）確かめていない
+fn LineEdit::cuts(self : LineEdit, r : Range) -> Bool {
+  self.cover(r) is Partly && self.splits(r)
 }
 
 ///|
@@ -540,12 +563,6 @@ fn Workbook::line_edit_with_plans(
   edit : LineEdit,
   rewrite : FormulaRewrite,
 ) -> Result[(LineEditReport, Array[SheetPlan]), ModelError] {
-  // FIXME: 帯の編集（セルの挿入と削除）は、plan_line_edit がまだセルを帯の中だけで動かさないので断る
-  if edit.across() is Band(..) {
-    return Err(
-      OutOfBounds("セルの挿入と削除はまだ当てられない"),
-    )
-  }
   guard self.find_index(sheet) is Some(i) else { return Err(NoSheet(sheet)) }
   if edit.check() is Err(e) {
     return Err(e)
@@ -670,6 +687,20 @@ fn Sheet::plan_line_edit(
 ) -> SheetPlan raise EditRefused {
   let moves = self.name.to_lower() == edited.to_lower()
   let by_rows = edit.axis() is Rows
+  // 帯の編集（セルの挿入と削除）は、行の情報と列の情報を動かさず、セルだけを行き先の行へ置き直す
+  let band = edit.across() is Band(..)
+  // 帯の編集で、置き直したセル。行の番号から
+  let placed : Map[Int32, RowCells] = Map([])
+  let place_cell = (t : CellRef, cell : Cell) => {
+    match placed.get(t.row) {
+      Some(cs) => cs.set(t.col, cell)
+      None => {
+        let cs = RowCells::new()
+        cs.set(t.col, cell)
+        placed[t.row] = cs
+      }
+    }
+  }
   // 動かした後の行。行の番号から（行の情報、セル）。列の編集では行の番号と行の情報は変わらない
   let rows : Array[(Int32, RowData)] = []
   let formulas : Array[(CellRef, Formula, String)] = []
@@ -679,11 +710,15 @@ fn Sheet::plan_line_edit(
     if failure is Some(_) {
       return
     }
-    let row_to = if moves && by_rows { edit.index(row) } else { Some(row) }
+    let row_to = if moves && by_rows && !band {
+      edit.index(row)
+    } else {
+      Some(row)
+    }
     let cells = RowCells::new()
     // 式の無いセルで見ることは、消えるか端の外へ出るときに断ることと、列の編集で並べ直すことだけ。
     // 動かさないシートと、行の行き先がある行（行の編集は行を丸ごと動かす）では、式の無いセルを見なくてよい
-    let skip_values = !moves || (by_rows && row_to is Some(_))
+    let skip_values = !moves || (by_rows && !band && row_to is Some(_))
     for i in 0..<data.cells.length() {
       let cell = data.cells.cells[i]
       if skip_values && cell.formula is None {
@@ -724,7 +759,10 @@ fn Sheet::plan_line_edit(
               }
             // こぼれる式は、範囲の中の編集も断らない。ずらした範囲は calc が持ち主を計算し直して決め直す
             Spill(range) =>
-              if moves {
+              if moves && edit.cuts(range) {
+                failure = Some(SplitsSpill(place(), range))
+                return
+              } else if moves {
                 Spill(edit.range(range).unwrap_or({ start: t, end: t, }))
               } else {
                 Spill(range)
@@ -748,25 +786,42 @@ fn Sheet::plan_line_edit(
         }
         (Some(_), None) => ()
       }
-      // 行の編集では行のセルを丸ごと動かすので、列の編集のときだけ並べ直す
-      if moves && !by_rows && to is Some(t) {
-        cells.set(t.col, cell)
+      // 行の編集では行のセルを丸ごと動かすので、列の編集と帯の編集のときだけ並べ直す
+      match to {
+        Some(t) if moves && band => place_cell(t, cell)
+        Some(t) if moves && !by_rows => cells.set(t.col, cell)
+        _ => ()
       }
     }
     if moves && row_to is Some(r) {
-      rows.push((r, if by_rows { data } else { { info: data.info, cells, } }))
+      rows.push(
+        (r, if by_rows && !band { data } else { { info: data.info, cells, } }),
+      )
     }
   })
   if failure is Some(e) {
     raise EditRefused(e)
   }
+  if band {
+    band_copy_styles(edit, placed)
+    // 行の情報は元の行に残し、置き直したセルを行ごとに入れる
+    for i in 0..<rows.length() {
+      let (r, data) = rows[i]
+      if placed.get(r) is Some(cs) {
+        rows[i] = (r, { info: data.info, cells: cs, })
+        placed.remove(r)
+      }
+    }
+    placed.each((r, cs) => rows.push((r, { info: None, cells: cs, })))
+    rows.sort_by_key(p => p.0)
+  }
   // 挿入した行か列に、手前（at が 0 なら、動いた後の次）の書式を写す。値と式は写さない
-  let columns = if moves && !by_rows {
+  let columns = if moves && !by_rows && !band {
     Some(edit_columns(self.columns, edit))
   } else {
     None
   }
-  if moves && edit is Insert(at~, count~, ..) {
+  if moves && !band && edit is Insert(at~, count~, ..) {
     let from = if at > 0 { Some(at - 1) } else { edit.index(0) }
     match (from, by_rows) {
       (None, _) => ()
@@ -860,6 +915,16 @@ fn Sheet::plan_line_edit(
     let kind = dv.kind.map_formulas(f)
     dvs.push({ ..dv, ranges, kind, })
   }
+  if moves {
+    for m in self.merges {
+      if edit.cuts(m) {
+        raise EditRefused(SplitsMerge(self.name, m))
+      }
+    }
+    if self.auto_filter is Some(af) && edit.cuts(af.range) {
+      raise EditRefused(SplitsFilter(self.name, af.range))
+    }
+  }
   let merges = if moves {
     self.merges.filter_map(m => {
       match edit.range(m) {
@@ -870,7 +935,7 @@ fn Sheet::plan_line_edit(
   } else {
     self.merges.copy()
   }
-  let freeze = match (self.freeze, moves) {
+  let freeze = match (self.freeze, moves && !band) {
     (Some(fz), true) => {
       // 固定した行か列の数は、固定した所の中に入れるか消すと増えるか減る
       let frozen = (n : Int32) => {
@@ -916,6 +981,51 @@ fn Sheet::plan_line_edit(
     auto_filter,
     conditional_formats: cfs,
     validations: dvs,
+  }
+}
+
+///|
+/// 帯の挿入で足したセルに、手前のセル（下へずらすなら上、右へずらすなら左。at が 0 なら、動いた後の次のセル）の
+/// 書式の番号を写す。値と式は写さない。行の情報と列の情報は写さない（帯の外の行と列も持つため）。
+/// placed は置き直した後のセル（行の番号から）。
+fn band_copy_styles(edit : LineEdit, placed : Map[Int32, RowCells]) -> Unit {
+  guard edit is Insert(at~, count~, across=Band(first~, last~), ..) else {
+    return
+  }
+  guard (if at > 0 { Some(at - 1) } else { edit.index(0) }) is Some(from) else {
+    return
+  }
+  let styled : Array[(CellRef, Int32)] = []
+  match edit.axis() {
+    Rows =>
+      if placed.get(from) is Some(cs) {
+        for p in cs.iter() {
+          if p.0 >= first && p.0 <= last && p.1.style != 0 {
+            styled.push(({ row: from, col: p.0, }, p.1.style))
+          }
+        }
+      }
+    Cols =>
+      placed.each((r, cs) => {
+        if r >= first && r <= last && cs.get(from) is Some(c) && c.style != 0 {
+          styled.push(({ row: r, col: from, }, c.style))
+        }
+      })
+  }
+  for p in styled {
+    for k in 0..<count {
+      let i = at + k
+      guard i < edit.limit() else { break }
+      let t = edit.with_pos(p.0, i)
+      match placed.get(t.row) {
+        Some(cs) => cs.set(t.col, Cell::new(Empty, style=p.1))
+        None => {
+          let cs = RowCells::new()
+          cs.set(t.col, Cell::new(Empty, style=p.1))
+          placed[t.row] = cs
+        }
+      }
+    }
   }
 }
 

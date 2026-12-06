@@ -110,6 +110,8 @@ pub fn line_edit_json(@core.LineEdit) -> @json.Json
 
 pub fn line_edit_path(@core.LineEdit) -> String
 
+pub fn line_edit_refusal(@core.ModelError) -> String?
+
 pub fn line_edit_route(String) -> ((Int32, Int32) -> @core.LineEdit)?
 
 pub let line_limit : Int32
