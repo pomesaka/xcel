@@ -557,3 +557,29 @@ test "DUMMYFUNCTION は引数を読まずに #NAME? を返す" {
     [],
   )
 }
+
+///|
+test "真偽値を数にしない関数は、数の引数の真偽値を #VALUE! にし、ほかの関数と演算子は 1 と 0 にする" {
+  let env = env_of([("A1", b(true)), ("A2", n(1.0))])
+  check_table(
+    [
+      // 直接の値とセル
+      ("EDATE(TRUE,1)", err(Value)),
+      ("EDATE(A1,1)", err(Value)),
+      ("DELTA(A1)", err(Value)),
+      ("ISEVEN(A1)", err(Value)),
+      ("FVSCHEDULE(TRUE,{1})", err(Value)),
+      ("FVSCHEDULE(1,{1,1})", n(4.0)),
+      // 引数の中の演算子と、引数の中で呼ぶほかの関数は 1 と 0 にする
+      ("EDATE(A1+0,1)", n(32.0)),
+      ("EDATE(0,ROUND(A1,0))", n(31.0)),
+      ("DELTA(A2,A1*1)", n(1.0)),
+      // 表に無い関数は 1 と 0 にし、その中で呼んだ表の関数の #VALUE! は伝わる
+      ("ROUND(A1,0)", n(1.0)),
+      ("ROUND(EDATE(A1,0),0)", err(Value)),
+      // 空のセルは 0
+      ("EDATE(B9,0)", n(0.0)),
+    ],
+    env,
+  )
+}
