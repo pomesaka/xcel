@@ -102,6 +102,7 @@ xwbと同じ決まりにする。
   - Excelと違う所: 端を切る参照は、打った綴りを残さず、同じ値の`TRIMRANGE`の呼び出し（`_xlfn.TRIMRANGE(A1:E10,3,3)`）に直してファイルに書く。Excelがxlsxに保存する綴りを文書で確かめられず、文書にある関数の形ならExcelが開けるため（`FIXME`。Excelは`_xlfn._TRO_ALL`などの関数の形で保存するとの情報がある）。xlsxから読んだ`A1.:.E10`の形の式は読んで計算し、行の編集や範囲の移動で書き換えるときは`TRIMRANGE`の形で書く。Excelが保存したその形の式は、実装していない関数の式として保存された値を残す
   - Excelと違う値を返す関数: `INFO`。xcelはブックを1つだけ開き、OSと版を式に見せないので、`"system"`、`"osversion"`、`"release"`は`"xcel"`、`"numfile"`は開いているブックのシートの数、`"recalc"`はいつも`"Automatic"`、`"origin"`は`"$A:$A$1"`、`"directory"`は`#N/A`を返す
   - 入れない関数: ネット、ほかのアプリ、Microsoftのサービス、xcelが持たない機能のどれかが要る関数は実装しない。`WEBSERVICE`、`CUBE`で始まる7つの関数、`RTD`、`STOCKHISTORY`、`IMAGE`、`ENTITY`、`FIELDVALUE`、`DETECTLANGUAGE`、`TRANSLATE`、`GETPIVOTDATA`（ピボットテーブルを持たない）、`CALL`と`REGISTER.ID`（外部のライブラリを呼ぶ）、`PY`、`COPILOT`だ。これらを使う式は、実装していない関数を使う式と同じく保存された値を残す
+  - まだ入れない関数: `GROUPBY`、`PIVOTBY`、`PERCENTOF`。文書に総計と小計の行のラベルとエラーになる条件が無く、Excelの実機で確かめてから入れる（2026-12-06にxcelのPMと決めた）
 - 式の限りは Excel の「Excel specifications and limits」に合わせる（長さ 8,192 文字、関数の入れ子 64 段、引数 255 個）。書き込みの入口で超える式を断り、ファイルの式は評価しない式にする。限りを当てるのは構文解析の 1 点（`src/formula/limits.mbt`）
   - Excelと違う所: 式の木の深さを 256 段に限る（括弧、単項の演算子、左から結合する演算子の並びのどれも 1 段）。Excel の表に無い限りで、ブラウザ（js）のスタックで決めた。構文解析、印字、ずらし、評価のどれも木を再帰でたどり、js では括弧 512 段の構文解析でスタックが溢れた。Excel は 256 項より長い`A1+A2+…`を読めるが、xcel は断る
   - 評価は、名前の中へ重ねて入る評価と`LAMBDA`の再帰を、評価の再帰の深さ（native 1,000 段、js 128 段）で限り、超えれば`#NUM!`にする。LAMBDA の文書は再帰が深すぎれば`#NUM!`とだけ書き、数を書かない
