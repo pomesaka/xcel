@@ -227,9 +227,10 @@ fn eval_node(e : Expr, ctx : Ctx) -> Val {
       }
     }
     Unary(Plus, x) => eval(x, ctx)
-    Unary(Neg, x) => lift1(eval(x, ctx), ctx, v => Number(-to_number(v, ctx)))
+    Unary(Neg, x) =>
+      lift1(eval(x, ctx), ctx, v => Number(-operator_number(v, ctx)))
     Percent(x) =>
-      lift1(eval(x, ctx), ctx, v => Number(to_number(v, ctx) / 100.0))
+      lift1(eval(x, ctx), ctx, v => Number(operator_number(v, ctx) / 100.0))
     Binary(Range, l, r) =>
       match (eval(l, ctx), eval(r, ctx)) {
         (Ref(s1, a), Ref(s2, b)) if s1 == s2 =>
@@ -558,18 +559,18 @@ fn binary(
   }
   let r : @core.Value = try {
     match op {
-      Add => Number(add_sub(to_number(a, ctx), to_number(b, ctx)))
-      Sub => Number(add_sub(to_number(a, ctx), -to_number(b, ctx)))
-      Mul => Number(finite(to_number(a, ctx) * to_number(b, ctx)))
+      Add => Number(add_sub(operator_number(a, ctx), operator_number(b, ctx)))
+      Sub => Number(add_sub(operator_number(a, ctx), -operator_number(b, ctx)))
+      Mul => Number(finite(operator_number(a, ctx) * operator_number(b, ctx)))
       Div => {
-        let x = to_number(a, ctx)
-        let y = to_number(b, ctx)
+        let x = operator_number(a, ctx)
+        let y = operator_number(b, ctx)
         if y == 0.0 {
           raise Fail(Div0)
         }
         Number(finite(x / y))
       }
-      Pow => Number(power(to_number(a, ctx), to_number(b, ctx)))
+      Pow => Number(power(operator_number(a, ctx), operator_number(b, ctx)))
       Concat => Text(to_text(a) + to_text(b))
       Eq => Bool(compare(a, b) == 0)
       Ne => Bool(compare(a, b) != 0)

@@ -18,6 +18,18 @@ fn to_number(v : @core.Value, ctx : Ctx) -> Double raise Fail {
 }
 
 ///|
+/// 数の演算子（`+ - * / ^`、単項の `-`、`%`）の項を数に直す。空の文字 `""` は 0 にし、ほかは to_number と同じ。
+/// Excel は `""+1` を #VALUE! にするが、Google スプレッドシートは 0 として足す。xcel は作成元を問わず 0 にする
+/// （実際のブックが Google スプレッドシートで作られ、Excel の決まりで計算し直すと、行の編集だけで約 1,900 セルが
+/// エラーに変わったため。2026-12-06 に pomesaka が決めた）。関数の引数と比べる演算子は、Excel の決まりのまま。
+fn operator_number(v : @core.Value, ctx : Ctx) -> Double raise Fail {
+  match v {
+    Text("") => 0.0
+    _ => to_number(v, ctx)
+  }
+}
+
+///|
 /// 文字列を数値として読む。符号、桁区切りの `,`、`%`、先頭の `$`、前後の空白を受ける。
 /// 数値として読めなければ、日付と時刻として読む。
 fn text_to_number(s : String, today : Int32) -> Double? {
