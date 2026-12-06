@@ -1,0 +1,227 @@
+#!/usr/bin/env bash
+# 編集の種類ごとに、作り物のブックを xcel-serve で開いて CLI で編集し、保存したファイルを scripts/xlsx-validate.py に通す。
+# 元のブックが既に持つ誤りは --baseline で除く。ケースごとに 1 行の JSON（{"case", "errors", ...}）を出す。
+#   scripts/save-validate.sh                    # 作り物のブックで全部のケース
+#   scripts/save-validate.sh --book <book.xlsx> # 実際のブックの複製を、値、式、行、移動、書式で編集して確かめる
+# 前提: moon build --target native --release を済ませてある。XSD は scripts/fetch-ecma-xsd.sh が取る（初回だけネットが要る）。
+# 環境変数: XCEL_CHECK_PORT（既定 4996）、XCEL_CHECK_KEEP（保存したブックを写して残すフォルダ。誤りを調べるときに使う）
+# 誤りが 1 件でもあるか、編集のコマンドが失敗すれば終了コード 1。
+set -euo pipefail
+
+root="$(cd "$(dirname "$0")/.." && pwd)"
+bin="$root/_build/native/release/build"
+serve="$bin/cmd/xcel-serve/xcel-serve.exe"
+cli="$bin/cmd/xcel/xcel.exe"
+verify="$root/.claude/skills/verify"
+port="${XCEL_CHECK_PORT:-4996}"
+work="$(mktemp -d)"
+pid=""
+cleanup() {
+  if [ -n "$pid" ]; then kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true; fi
+  rm -rf "$work"
+}
+trap cleanup EXIT
+
+failed=0
+book=""
+
+# 編集のコマンドを打つ。失敗は数え、標準エラーに出す（返事の本文には値が入るので、出さない）
+x() {
+  if ! XCEL_PORT="$port" "$cli" "$1" "$book" "${@:2}" >/dev/null 2>"$work/err"; then
+    echo "失敗: xcel $1 ${*:2}: $(jq -c '.error' "$work/err" 2>/dev/null || head -c 300 "$work/err")" >&2
+    failed=1
+  fi
+}
+
+start() {
+  XCEL_PORT="$port" XCEL_TODAY=2026-12-01 "$serve" "$book" >"$work/serve.log" 2>&1 &
+  pid=$!
+  until curl -s -o /dev/null "http://127.0.0.1:$port/api/book"; do
+    if ! kill -0 "$pid" 2>/dev/null; then
+      echo "xcel-serve が起動しなかった:" >&2
+      cat "$work/serve.log" >&2
+      exit 1
+    fi
+    sleep 0.05
+  done
+}
+
+stop() {
+  kill "$pid" 2>/dev/null || true
+  wait "$pid" 2>/dev/null || true
+  pid=""
+}
+
+# run <ケースの名前> <元のブック> : 元を写して開き、case_<名前> の編集の後に保存して確かめる
+run() {
+  local name="$1" orig="$2"
+  book="$work/$name.xlsx"
+  cp "$orig" "$book"
+  start
+  "case_$1"
+  x save
+  stop
+  local out
+  if ! out="$(python3 -I "$root/scripts/xlsx-validate.py" --baseline "$orig" "$book")"; then
+    failed=1
+  fi
+  if [ -n "${XCEL_CHECK_KEEP:-}" ]; then
+    mkdir -p "$XCEL_CHECK_KEEP"
+    cp "$book" "$XCEL_CHECK_KEEP/"
+  fi
+  echo "$out" | jq -c --arg c "$name" '{case: $c, errors, known_errors, warnings: (.warnings | length)}'
+}
+
+# 作り物のブック（共有文字列、表示の形式、metadata、規則、結合を持つ）
+case_value() {
+  x set --sheet A G10 42
+  x set --sheet A H10 'new text'
+  x set --sheet A A2 alpha        # 共有文字列にある文字
+  x set --sheet A I10 2026/12/5   # 日付は表示の形式の xf を足す
+  x set --sheet A J10 TRUE
+  x set --sheet A B2 ''           # 消す
+  x set --sheet B C1 '#N/A'
+}
+case_formula() {
+  x set --sheet A G11 '=B1+B2'
+  x set --sheet A C1 '=B1*3'       # 既にある式を書き換える
+  x set --sheet A H11 '="a"&A2'    # 文字の結果
+  x set --sheet B C2 '=A!C3/0'    # エラーの結果
+  x set --sheet A C3 5             # 式を値にする
+}
+case_spill() {
+  x set --sheet A K1 '=SEQUENCE(3,2)'   # metadata の既にあるブックで、新しくこぼれる式
+  x set --sheet A D1 '=SEQUENCE(4)'     # こぼれる範囲を広げる
+  x set --sheet B E1 '=SORT(A!B1:B3)'
+}
+case_spill_nometa() {
+  x set --sheet S A30 '=SEQUENCE(3)'    # metadata の無いブックで、こぼれる式
+}
+case_format() {
+  x format --sheet A A1:B3 --bold --fill '#FFFF00' --align right
+  x format --sheet A C1 --num-fmt '0.000'
+  x format --sheet A G20:H21 --fill '#123456'   # 空のセル
+  x format --sheet A B1 --num-fmt '0.0%'        # 既にある numFmt
+  x format --sheet A A1 --fill none --no-bold
+}
+case_format_styled() {
+  x format F3:G3 --num-fmt 0.00
+  x format E3 --bold --fill '#FFFF00' --align right
+  x format H1:H2 --fill '#123456'
+  x set B11 2026/12/5
+}
+case_rows_cols() {
+  x insert-rows --sheet S1 1
+  x delete-rows --sheet S1 3
+  x insert-cols --sheet S1 C 2
+  x delete-cols --sheet S1 B
+  x insert-rows --sheet S2 2 3
+}
+case_rows_full() {
+  x insert-rows --sheet A 2         # 結合、規則、こぼれる式の上
+  x delete-rows --sheet A 5
+  x insert-cols --sheet A B
+  x delete-cols --sheet A C
+}
+case_move() {
+  x move --sheet S A1:A4 J1
+  x move --sheet S --to-sheet T B1:C1 D1
+  x move --sheet S K10 G1
+}
+case_sheets() {
+  x add-sheet New
+  x rename-sheet '空白 入り' 'Sp 2'
+  x delete-sheet Data
+  x set --sheet New A1 '=Calc!A1'
+}
+case_sheets_full() {
+  x add-sheet C
+  x rename-sheet A Z
+  x delete-sheet B                  # localSheetId の名前の定義を持つシート
+}
+case_rules() {
+  x set-validation --sheet A '{"ranges":["H1:H3"],"type":"list","source":"\"x,y\""}'
+  x set-validation --sheet A --index 0 '{"ranges":["E1:E4"],"type":"whole","operator":"greaterThan","formulas":["0"]}'
+  x set-cf --sheet A '{"ranges":["C1:C3"],"type":"expression","formula":"C1>1","format":{"fill":"#FF0000","bold":true}}'
+  x set-cf --sheet A --priority 1 '{"ranges":["B1:B3"],"type":"cell_is","operator":"lessThan","formulas":["1"],"dxf":0}'
+  x set-validation --sheet B '{"ranges":["A5"],"type":"custom","formula":"A5>0"}'
+  x set-cf --sheet B '{"ranges":["A1:B1"],"type":"duplicate_values","format":{"font_color":"#0000FF"}}'
+}
+case_rules_delete() {
+  x delete-validation --sheet Calc --index 0
+  x delete-cf --sheet Calc --priority 1
+}
+case_merge() {
+  x merge --sheet S G2:H4
+  x unmerge --sheet S B8:F9
+  x merge --sheet N D10:E11         # mergeCells の無いシート（後ろに autoFilter などがある）
+}
+case_merge_full() {
+  x unmerge --sheet A F1:G2
+  x merge --sheet A H5:I6
+}
+case_size() {
+  x col-width --sheet S1 B:C 15
+  x col-width --sheet S1 F 8.5
+  x col-width --sheet S1 A default
+  x row-height --sheet S1 1 25
+  x row-height --sheet S1 10 40
+  x row-height --sheet S1 3:5 18
+}
+case_size_full() {
+  x col-width --sheet A A:C 20
+  x row-height --sheet A 2 30
+  x col-width --sheet B D 5
+}
+
+all_cases() {
+  local b="$work/books"
+  mkdir -p "$b"
+  for m in cols merge move sheets size style; do
+    python3 -I "$verify/make_${m}_book.py" "$b" >/dev/null
+  done
+  python3 -I "$root/scripts/make-check-book.py" "$b/full.xlsx"
+  # 元の形は run が写すので、make_*_book.py の .orig.xlsx は使わない
+  run value "$b/full.xlsx"
+  run formula "$b/full.xlsx"
+  run spill "$b/full.xlsx"
+  run spill_nometa "$b/styled.xlsx"
+  run format "$b/full.xlsx"
+  run format_styled "$b/styled.xlsx"
+  run rows_cols "$b/cols.xlsx"
+  run rows_full "$b/full.xlsx"
+  run move "$b/move.xlsx"
+  run sheets "$b/sheets.xlsx"
+  run sheets_full "$b/full.xlsx"
+  run rules "$b/full.xlsx"
+  run rules_delete "$b/sheets.xlsx"
+  run merge "$b/merge.xlsx"
+  run merge_full "$b/full.xlsx"
+  run size "$b/size.xlsx"
+  run size_full "$b/full.xlsx"
+}
+
+if [ "${1:-}" = "--book" ]; then
+  # 実際のブック: 最初のシートの使っている範囲の外と中を、名前を出さずに編集する
+  src="$2"
+  sheet() { XCEL_PORT="$port" "$cli" sheets "$book" | jq -r '.[0].name'; }
+  case_real() {
+    local s
+    s="$(sheet)"
+    x set --sheet "$s" A1 '=1+1'
+    x set --sheet "$s" B2 'xcel check'
+    x set --sheet "$s" C3 2026/12/5
+    x insert-rows --sheet "$s" 3
+    x delete-rows --sheet "$s" 3
+    x insert-cols --sheet "$s" B
+    x delete-cols --sheet "$s" B
+    x format --sheet "$s" A1:B2 --bold
+    x col-width --sheet "$s" A 20
+    x add-sheet xcel-check
+    x set --sheet xcel-check A1 '=SEQUENCE(3)'
+  }
+  run real "$src"
+else
+  all_cases
+fi
+exit "$failed"
