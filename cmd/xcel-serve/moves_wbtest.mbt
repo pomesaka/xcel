@@ -51,6 +51,7 @@ test "move は同じシートの範囲を 1 つの版で動かし、指す式を
       "to": "A1",
       "expect": [],
       "moved": 1,
+      "base": 1,
     },
   })
   assert_eq(entry_at(s, "Zeta", "A1"), Value(Empty))

@@ -804,7 +804,8 @@ fn Step::rows_base(self : Step) -> Int32? {
   match self {
     Lines(l) => Some(l.made)
     Sort(b) => b.base
-    // 移動の元に戻す本文は base を持たない（revert_request とサーバーの返事の undo のどちらも None）
+    // 移動の歩は版で捨てず、shift_lines が編集したシートに触れる歩を捨てる（サーバーの返事の undo は base を持つが、
+    // 画面が作る revert_request は持たない）
     Move(_) | Write(..) | Format(..) | Filter(..) => None
   }
 }

@@ -1,6 +1,6 @@
 ///|
 /// 書き手が付けた読んだ版（base）を確かめ、断るなら理由。今の版より新しい base は 400、
-/// 読んだ後に行か列の挿入か削除があった base は 409（stale_base）。base が無ければ確かめない。
+/// 読んだ後に番地のずれる編集があり、番地が読んだときと違う並びの base は 409（stale_base）。base が無ければ確かめない。
 fn check_base(edits : Edits, base : Int32?) -> Refused? {
   if base is Some(b) && b > edits.version {
     return Some({
@@ -12,13 +12,14 @@ fn check_base(edits : Edits, base : Int32?) -> Refused? {
 }
 
 ///|
-/// 読んだ版（base）の後に行か列の挿入か削除があったら、断る理由。base が無ければ確かめない。
+/// 読んだ版（base）の後に行か列の挿入か削除などがあり、番地が読んだときと違う並びなら、断る理由。base が無ければ確かめない。
+/// 番地のずれる編集の後でも、それを元に戻して読んだときの並びに戻っていれば通す（Edits::same_layout）。
 /// 409 にするのは、書き手が読み直せば通るため（版が新しすぎる 400 とは違う）。
 /// WHY ブック全体の版で比べる: ほかのシートの式も、行を動かしたシートを指せば綴りが変わる。
 /// WHY NOT シートごと: 式を書く書き込みは、書くシートと別のシートの番地を読んだ上で書くので、シートで分けても守れない
 fn stale_base(edits : Edits, base : Int32?) -> Refused? {
   match base {
-    Some(b) if b < edits.rows_version =>
+    Some(b) if !edits.same_layout(b) =>
       Some({
         status: 409,
         message: "base（\{b}）の後に行か列の挿入か削除、範囲の移動、シートの編集があり（版 \{edits.rows_version}）、番地がずれている。読み直してから書く",
@@ -137,6 +138,13 @@ fn apply_rows(
         })
       }
       let d = edits.deletions[k]
+      // base を省いた本文でも、削除の後の並びでなければ断る（移動の moved と同じ）
+      if !edits.same_layout(d.version) {
+        return Err({
+          status: 409,
+          message: "版 \{v} の削除の後に行か列の編集、範囲の移動、並べ替え、シートの編集があり、番地がずれたので元に戻せない",
+        })
+      }
       if d.lines.sheet().to_lower() != name.to_lower() ||
         d.lines.restoring_edit() != req.edit {
         return Err({
@@ -190,7 +198,7 @@ fn apply_rows(
     (None, None) => (comments.edit_lines(name, req.edit), None)
   }
   edits.version = version
-  edits.rows_moved(version) |> ignore
+  edits.shifted(version, Lines(name, req.edit, restoring=undoing is Some(_)))
   let undo : Json = match req.edit {
     Delete(axis~, at~, count~) if blocker is None =>
       @view.RowsBody::{

@@ -7,7 +7,8 @@
 /// 移動の undo は moved に移動の後の版を持ち、サーバーが持つ控え（Moved）で、restore で書けないものも戻す。
 /// そのとき restored.skipped には、戻さなかった控えの部分（not_restored_json）も入る。
 /// undo の返事の undo を送ると、やり直しになる。移動と restore は 1 つの版で当てる。
-/// 番地のずれる編集なので、行の編集と同じく rows_version を上げ、移動の前の base の書き込みを 409 で断る。
+/// 番地のずれる編集なので、行の編集と同じく rows_version を上げ、移動の前の base の書き込みを 409 で断る
+/// （移動を元に戻した後なら通る。stale_base）。
 /// 断るとき（4xx）は何も変えない。
 fn handle_move(
   state : State,
@@ -63,7 +64,8 @@ fn apply_move(
         })
       }
       let m = edits.moves[k]
-      if !edits.same_rows.contains(m.version) {
+      // undo の本文は base も持つが、画面が base を外して送る本文（revert_request）もあるので、ここでも確かめる
+      if !edits.same_layout(m.version) {
         return Err({
           status: 409,
           message: "版 \{v} の移動の後に行か列の編集、ほかの範囲の移動、並べ替え、シートの編集があり、番地がずれたので元に戻せない",
@@ -240,15 +242,11 @@ fn apply_move(
   state.cf.clear()
   let comments_moved = comments.move_range(mv)
   edits.version = version
-  let rows_before = edits.rows_moved(version)
+  edits.shifted(version, Move(mv, restoring=undoing is Some(_)))
   match (undoing, kept) {
-    (Some((k, m)), _) => {
-      edits.moves.remove(k) |> ignore
-      // 番地が移動の前と同じに戻ったので、移動の前に控えた移動も元に戻せる
-      edits.same_rows.append(m.rows_before)
-    }
+    (Some((k, _)), _) => edits.moves.remove(k) |> ignore
     (None, Some(range)) => {
-      edits.moves.push({ version, range, rows_before, })
+      edits.moves.push({ version, range, })
       if edits.moves.length() > KEPT_FOR_UNDO {
         edits.moves.remove(0) |> ignore
       }
@@ -278,8 +276,6 @@ fn apply_move(
 priv struct Moved {
   version : Int32
   range : @core.MovedRange
-  /// 移動の前の same_rows（Edits）。元に戻したら足し直す
-  rows_before : Array[Int32]
 }
 
 ///|
@@ -300,8 +296,8 @@ priv struct Overwritten {
 /// 範囲の参照の片方の端だけを動かして並べ直した参照（A1:A2 の A1 を E1 へ動かした A1:E2）は、逆向きの移動で
 /// 戻らないので、セルの式は restore で戻す。restore で書けないもの（結合、条件付き書式と入力規則、定義された名前、
 /// 配列数式）は、kept なら moved（version の控え）で戻す。
-/// base は付けない。移動の後の番地のずれる編集は、サーバーが控えと Edits の same_rows で確かめる（base で確かめると、
-/// 続けて元に戻すときに、前の元に戻すが上げた行の版で断ってしまう）
+/// base は移動の後の版。その後に番地のずれる編集があれば断る。その編集を元に戻して並びが戻っていれば通る（stale_base）。
+/// やり直しの本文（元に戻した返事の undo）は控えを指さないので、base だけで確かめる
 fn move_undo(
   mv : @core.RangeMove,
   overwritten : Array[Overwritten],
@@ -364,6 +360,6 @@ fn move_undo(
       None
     },
     client: "",
-    base: None,
+    base: Some(version),
   }
 }
