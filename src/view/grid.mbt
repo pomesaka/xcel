@@ -187,7 +187,7 @@ pub fn grid_chunk(
   let st = wb.styles
   let cells : Array[Json] = []
   let runs : Array[Json] = []
-  let xfs : Map[String, Json] = Map([])
+  let xfs : Map[Int32, Json] = Map([])
   // 塊で送る罫線の表と、書式の表の罫線の番号（border_id）から表の位置
   let borders : Array[Json] = []
   let border_pos : Map[Int32, Int32] = Map([])
@@ -202,6 +202,9 @@ pub fn grid_chunk(
         Json::number(xf.to_double()),
       ])
     }
+  }
+  let font_flags = fn(b : Bool, i : Bool) {
+    (if b { FLAG_BOLD } else { 0 }) | (if i { FLAG_ITALIC } else { 0 })
   }
   let opt = fn(s : String?) -> Json {
     match s {
@@ -292,11 +295,7 @@ pub fn grid_chunk(
       if text == "" && fill is None && !has_border && !has_note {
         continue
       }
-      let font_flags = fn(b : Bool, i : Bool) {
-        (if b { FLAG_BOLD } else { 0 }) | (if i { FLAG_ITALIC } else { 0 })
-      }
-      let key = style.to_string()
-      if !xfs.contains(key) {
+      if !xfs.contains(style) {
         // 罫線があるのは、書式の表にある xf の border_id を引けたときだけ
         let pos = if has_border {
           let id = st.cell_formats[style].border_id
@@ -313,7 +312,7 @@ pub fn grid_chunk(
         }
         let look = font_flags(font.bold, font.italic) |
           (if wrap { FLAG_WRAP } else { 0 })
-        xfs[key] = [
+        xfs[style] = [
           opt(base_fill),
           opt(base_color),
           Json::number(look.to_double()),
@@ -362,7 +361,9 @@ pub fn grid_chunk(
   }
   flush(run)
   {
-    "xfs": Json::object(xfs),
+    "xfs": Json::object(
+      Map::from_iter(xfs.iter().map(p => (p.0.to_string(), p.1))),
+    ),
     "borders": Json::array(borders),
     "cells": Json::array(cells),
     "runs": Json::array(runs),
@@ -372,7 +373,7 @@ pub fn grid_chunk(
 ///|
 /// 塊（grid_chunk の形）の 1 つのセルの見た目。xf と上書きを解いた後の形。
 #derive(Eq, Debug)
-pub(all) struct ChunkCell {
+pub struct ChunkCell {
   row : Int32
   col : Int32
   text : String
@@ -425,10 +426,13 @@ pub fn each_chunk_cell(j : Json, f : (ChunkCell) -> Unit) -> Unit {
       guard x is Array(a) &&
         a.length() >= 5 &&
         int(a.get(0)) is Some(row) &&
-        int(a.get(1)) is Some(col) &&
-        xf_of(a.get(3)) is Some((fill, color, look, border)) else {
+        int(a.get(1)) is Some(col) else {
         continue
       }
+      // xfs に無い xf は、見た目を既定にして文字だけでも出す（作る側の取りこぼしで文字が消えないように）
+      let (fill, color, look, border) = xf_of(a.get(3)).unwrap_or(
+        (None, None, 0, None),
+      )
       let flags = int(a.get(4)).unwrap_or(0)
       let (fill, color, look) = match a.get(5) {
         Some(Array(u)) =>

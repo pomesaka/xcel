@@ -1,10 +1,10 @@
 ///|
-/// 1 つのセルの見た目。サーバーの /api/cells の 1 件（@view.grid_chunk の形）を写したもの。
+/// 1 つのセルの見た目。サーバーの /api/cells の塊を @view.each_chunk_cell で読んだ 1 件（@view.ChunkCell）を写したもの。
 priv struct CellData {
   text : String
   fill : String?
   color : String?
-  /// @view.grid_chunk の flags。
+  /// @view.ChunkCell の flags（xf の見た目とセルの flags を合わせた和）。
   flags : Int32
   /// 罫線。無ければ None。
   borders : Sides?

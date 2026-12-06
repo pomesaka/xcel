@@ -361,7 +361,7 @@ pub(all) struct ChangedRow {
 }
 
 #derive(Eq, @debug.Debug)
-pub(all) struct ChunkCell {
+pub struct ChunkCell {
   row : Int32
   col : Int32
   text : String

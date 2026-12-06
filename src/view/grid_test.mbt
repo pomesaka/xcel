@@ -181,9 +181,8 @@ fn chunk_book() -> (@core.Workbook, @core.Sheet) {
 
 ///|
 fn cell_of(j : Json, r : Int32, c : Int32) -> @view.ChunkCell? {
-  chunk_cells(j)
-  .search_by(d => d.row == r && d.col == c)
-  .map(i => chunk_cells(j)[i])
+  let cells = chunk_cells(j)
+  cells.search_by(d => d.row == r && d.col == c).map(i => cells[i])
 }
 
 ///|
@@ -320,7 +319,7 @@ fn field(j : Json, key : String) -> Json? {
 }
 
 ///|
-test "grid_chunk: 罫線のあるセルは、値が無くても 7 つ目に borders の位置を足し、同じ罫線は 1 回だけ送る" {
+test "grid_chunk: 罫線のあるセルは、値が無くても xf に borders の位置を持ち、同じ罫線は 1 回だけ送る" {
   let (wb, s) = chunk_book()
   let st = wb.styles
   st.borders.push({
@@ -523,4 +522,44 @@ test "grid_chunk: 条件付き書式で見た目が変わったセルだけが�
     (Some("#0000FF"), Some("#00FF00"), 1),
     (Some("#FF0000"), None, 0),
   ])
+}
+
+///|
+test "each_chunk_cell: 上書きのあるセルも xf の折り返しを残し、xfs に無い xf のセルは既定の見た目で文字を出す" {
+  let (wb, s) = chunk_book()
+  // 書式 5 は折り返す
+  s
+  .set(@core.CellRef::parse("A1").unwrap(), @core.Cell::new(Text("w"), style=5))
+  .unwrap()
+  s
+  .add_conditional_format({
+    ranges: [@core.Range::parse("A1").unwrap()],
+    rules: [
+      {
+        kind: Expression("TRUE"),
+        priority: 1,
+        stop_if_true: false,
+        dxf: Some(0),
+      },
+    ],
+  })
+  .unwrap()
+  let ev : @core.CfEvaluator = { eval: fn(_f, _o, _a) { Ok(Bool(true)) }, }
+  let j = @view.grid_chunk(
+    wb,
+    s,
+    @core.Range::parse("A1").unwrap(),
+    { theme: [], indexed: None, },
+    Some((@core.CfPlan::new(s), ev)),
+  )
+  assert_eq(
+    cell_of(j, 0, 0).map(d => (d.fill, d.flags)),
+    Some((Some("#0000FF"), @view.FLAG_BOLD | @view.FLAG_WRAP)),
+  )
+  // xfs に無い xf 7 を指すセル
+  let lost : Json = { "xfs": {}, "cells": [[0, 1, "t", 7, 0]], "runs": [] }
+  assert_eq(
+    chunk_cells(lost).map(d => (d.col, d.text, d.fill, d.flags, d.border)),
+    [(1, "t", None, 0, None)],
+  )
 }
