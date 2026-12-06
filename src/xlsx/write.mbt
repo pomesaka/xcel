@@ -544,9 +544,9 @@ fn edited_utf8(
   edits : Array[(Int32, Int32, String)],
   bom : Bool,
 ) -> Bytes {
-  let buf = @buffer.new(size_hint=src.length() + 16)
+  let buf = @buffer.Buffer(capacity=src.length() + 16)
   if bom {
-    buf.write_bytes(b"\xEF\xBB\xBF")
+    buf.write_bytesview(b"\xEF\xBB\xBF")
   }
   let mut pos = 0
   for e in edits {
