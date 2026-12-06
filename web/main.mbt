@@ -102,6 +102,9 @@ priv struct App {
   mut edge_waiting : Bool
   /// ブックが 1904 年基準か。打った日付をこの基準で読む。
   mut date1904 : Bool
+  /// サーバーの今日（/api/book の today。1900 年基準のシリアル値）。打った `1/5` のような年を省いた日付をこの年にする。
+  /// 届く前は None で、年を省いた日付は文字になる
+  mut today : Int32?
   history : History
   /// 帯に出す、書き込みの失敗と、戻さなかったセル。
   mut edit_error : String
@@ -1259,6 +1262,7 @@ fn main {
     queued_edges: [],
     edge_waiting: false,
     date1904: false,
+    today: None,
     history: { undo: [], redo: [], },
     edit_error: "",
     link_error: "",
@@ -1304,6 +1308,10 @@ fn main {
     set_file_name(str(field(j, "file")).unwrap_or(""))
     note_version(app, j)
     app.date1904 = field(j, "date1904") is Some(True)
+    app.today = match field(j, "today") {
+      Some(Number(n, ..)) => Some(n.to_int())
+      _ => None
+    }
     // 欄が無ければ押せるとし、断るかはサーバーの 409 に任せる（理由を取り違えて出さない）
     app.can_format = !(field(j, "can_format") is Some(False))
     app.path = str(field(j, "path")).unwrap_or("")
@@ -1561,6 +1569,10 @@ fn reload_version(app : App) -> Unit {
     let j = @json.parse(body) catch { _ => return }
     app.version = num(field(j, "version")).to_int()
     app.date1904 = field(j, "date1904") is Some(True)
+    app.today = match field(j, "today") {
+      Some(Number(n, ..)) => Some(n.to_int())
+      _ => None
+    }
     // 起動し直したサーバーは別のブックを開いていることがある
     app.can_format = !(field(j, "can_format") is Some(False))
     render_format(app)

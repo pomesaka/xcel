@@ -103,6 +103,7 @@ fn replace_all_writes(
   replacement : String,
   merges : Array[Merge],
   date_system : @core.DateSystem,
+  today~ : Int32?,
 ) -> Result[Array[@view.CellWrite], String] {
   if truncated || hits.length() > @view.cell_write_limit {
     return Err(
@@ -116,7 +117,7 @@ fn replace_all_writes(
       continue
     }
     guard q.replace(h.input, replacement) is Some(next) else { continue }
-    let input = @view.parse_input(next, date_system~)
+    let input = @view.parse_input(next, date_system~, today~)
     out.push(@view.CellWrite::{
       at,
       entry: input.entry,

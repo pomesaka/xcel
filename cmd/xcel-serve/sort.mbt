@@ -157,7 +157,7 @@ fn apply_sort(
   state.cf.clear()
   let comments_moved = comments.sort_rows(order)
   edits.version = version
-  edits.rows_version = version
+  edits.rows_moved(version) |> ignore
   let reply : Json = {
     "version": Json::number(version.to_double()),
     "sheet": Json::string(name),

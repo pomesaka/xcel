@@ -958,6 +958,7 @@ test "parse_remote と parse_channel_command: コメントとチャネルのコ�
         let (meth, path, body) = remote_request(cmd.op, {
           sheets: ["S"],
           date_system: Date1900,
+          today: None,
         }).unwrap()
         let m = match meth {
           GET => "GET"
@@ -1013,6 +1014,7 @@ fn show_rpc(line : String) -> String {
       let (_, path, body) = remote_request(call.op, {
         sheets: ["S"],
         date_system: Date1900,
+        today: None,
       }).unwrap()
       "call \{id.stringify()} \{call.path} \{path} \{body.map(b => b.stringify()).unwrap_or("-")}"
     }

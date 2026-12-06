@@ -204,6 +204,7 @@ fn paste_source(
     } else {
       Date1900
     },
+    today=app.today,
   ).filter(w => !in_merge_body(sv.merges, w.at))
   let body : @view.SetBody = {
     sheet: sv.name,

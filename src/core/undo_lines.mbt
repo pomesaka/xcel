@@ -223,25 +223,7 @@ pub fn Workbook::undo_delete(
   let target = self.sheets[i]
   let skipped : Array[NotRestored] = []
   // 書き戻すかは、足す前の今の形（削除の後の位置のまま）と、削除の後の形を比べて決める
-  let parts = [
-    Merges,
-    Freeze,
-    AutoFilter,
-    ConditionalFormats,
-    Validations,
-    Columns,
-  ]
-  let layouts = d.layouts.filter_map(l => {
-    match self.find_index(l.0) {
-      Some(k) => Some((self.sheets[k], self.sheets[k].layout(), l.1, l.2))
-      None => {
-        for part in parts {
-          skipped.push(Layout(l.0, part))
-        }
-        None
-      }
-    }
-  })
+  let layouts = self.layouts_now(d.layouts, skipped)
   let names_kept = match d.names {
     Some((_, after)) => self.defined_names == after
     None => false
@@ -295,14 +277,7 @@ pub fn Workbook::undo_delete(
       }
     }
   }
-  for l in layouts {
-    let (sheet, now, before, after) = l
-    for part in parts {
-      if !sheet.put_back_part(part, now, before, after) {
-        skipped.push(Layout(sheet.name, part))
-      }
-    }
-  }
+  put_back_layouts(layouts, skipped)
   if names_kept && d.names is Some((before, _)) {
     self.defined_names.clear()
     self.defined_names.append(before)

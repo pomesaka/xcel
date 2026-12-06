@@ -1,12 +1,59 @@
 ///|
 /// 範囲の移動（@core.RangeMove。Excel の切り取りと貼り付け）を当て、依存を作り直し、要る式だけを計算し直す。
 /// 計算し直すのは、参照が動いて綴りの変わった式、動いた式、先の範囲とこぼれた範囲が重なる式（塞がれて #SPILL! になる）、
-/// 空いた元の範囲に塞がれていたこぼれる式、移動の前と後に元の範囲と先の範囲を読む式（名前を通して読む式も）と、それらの下流。依存を作り直すので、評価で決まる参照と揮発性の関数は全部計算し直す。
+/// 空いた元の範囲に塞がれていたこぼれる式、移動の前と後に元の範囲と先の範囲を読む式（名前を通して読む式も）、
+/// 綴りの変わった名前を使う式と、それらの下流。依存を作り直すので、評価で決まる参照と揮発性の関数は全部計算し直す。
 /// 書き戻せない移動（表やメモのあるシートなど）も通るので、受ける口（サーバー）は先に src/xlsx の Book::check_move で確かめる。
+/// 元に戻すための控え（Calc::undo_move に渡す）も返す。
 pub fn Calc::move_range(
   self : Calc,
   mv : @core.RangeMove,
-) -> Result[(Report, @core.MoveReport), CalcError] {
+) -> Result[(Report, @core.MoveReport, @core.MovedRange), CalcError] {
+  let (report, moved_report, moved) = match
+    self.after_move(mv, mv => {
+      self.book.move_with_undo(
+        mv,
+        @formula.move_rewrite(mv, read=self.reader()),
+      )
+    }) {
+    Ok(r) => r
+    Err(e) => return Err(e)
+  }
+  // 移動の直後に先か元の範囲を読む式を控える。逆向きの移動が綴りを変えうるのは、これらの式だけ
+  let back = moved.restoring_move()
+  let keep = (k : CellKey) => {
+    if self.book.sheet(k.sheet).bind(s => s.get(k.at))
+      is Some({ formula: Some(f), .. }) {
+      moved.keep_formula(k.sheet, k.at, f.text)
+    }
+  }
+  for r in [(back.from_sheet, back.from), (back.to_sheet, back.dest())] {
+    dependents_in_range(self.index, r.0, r.1, keep)
+    dependents_in_range(self.dynamic_index, r.0, r.1, keep)
+  }
+  Ok((report, moved_report, moved))
+}
+
+///|
+/// 範囲の移動を元に戻す（Workbook::undo_move）。返すのは、計算し直した結果と、逆向きの移動の結果と、書き戻さなかった部分
+/// （移動の後にほかで変わったもの）。
+pub fn Calc::undo_move(
+  self : Calc,
+  moved : @core.MovedRange,
+) -> Result[(Report, @core.MoveReport, Array[@core.NotRestored]), CalcError] {
+  self.after_move(moved.restoring_move(), mv => {
+    self.book.undo_move(moved, @formula.move_rewrite(mv, read=self.reader()))
+  })
+}
+
+///|
+/// 範囲の移動（apply で当てる。受け取るのはシート名をブックの綴りにそろえた移動）の前後の、こぼれる式の片付け、
+/// 依存の作り直し、計算し直し。apply の返す T（控えか、書き戻さなかった部分）はそのまま返す。
+fn[T] Calc::after_move(
+  self : Calc,
+  mv : @core.RangeMove,
+  apply : (@core.RangeMove) -> Result[(@core.MoveReport, T), @core.ModelError],
+) -> Result[(Report, @core.MoveReport, T), CalcError] {
   guard self.canonical(mv.from_sheet) is Some(from_sheet) else {
     return Err(NoSheet(mv.from_sheet))
   }
@@ -35,11 +82,8 @@ pub fn Calc::move_range(
     dependents_in_range(self.index, r.0, r.1, add_reader)
     dependents_in_range(self.dynamic_index, r.0, r.1, add_reader)
   }
-  let done = self.book.apply_move(
-    mv,
-    @formula.move_rewrite(mv, read=self.reader()),
-  )
-  let report = match done {
+  let names_before = self.book.defined_names()
+  let (report, extra) = match apply(mv) {
     Ok(r) => r
     Err(e) => return Err(Model(e))
   }
@@ -149,6 +193,11 @@ pub fn Calc::move_range(
       seeds.push(k)
     }
   }
+  for k in self.name_readers(names_before) {
+    if !seeds.contains(k) {
+      seeds.push(k)
+    }
+  }
   // 空いた元の範囲が、こぼしたい範囲を塞いでいたかもしれない
   for k in self.spills_over(from_sheet, mv.from) {
     if !seeds.contains(k) {
@@ -161,7 +210,7 @@ pub fn Calc::move_range(
     changed_values,
     changed_ranges=report.changed,
   )
-  Ok((self.with_cleared(recalc, cleared), report))
+  Ok((self.with_cleared(recalc, cleared), report, extra))
 }
 
 ///|

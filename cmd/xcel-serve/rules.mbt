@@ -377,7 +377,11 @@ fn validate_reply(
   guard validation_with_index(sheet, at) is Some((index, v)) && v.show_error else {
     return { "ok": true }
   }
-  let typed = @view.parse_input(input, date_system=state.book.date_system())
+  let typed = @view.parse_input(
+    input,
+    date_system=state.book.date_system(),
+    today=Some(state.now.floor().to_int()),
+  )
   let value = match typed.entry {
     Value(x) => Ok(x)
     // 基準のセルを at にして、式の相対参照をずらさずに評価する

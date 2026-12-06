@@ -73,7 +73,7 @@ test "move_range は動いたセルと上書きしたセルを読む式を計算
     to_sheet: "Sheet1",
     to: { row: 0, col: 2, },
   }
-  let (_, report) = calc.move_range(mv).unwrap()
+  let (_, report, _) = calc.move_range(mv).unwrap()
   // (セル, 値)
   let cases : Array[(String, @core.Value)] = [
     ("A1", Empty),
@@ -204,4 +204,203 @@ test "move_range は、上書きで #REF! になった名前を読む式を計�
   calc.recalc_all() |> ignore
   calc.move_range(sheet1_move("A1", "C1")).unwrap() |> ignore
   assert_eq(value(book, "E1"), Error(Ref))
+}
+
+///|
+test "乱数の移動を元に戻すと、名前と式が移動の前と同じで、続く書き込みも全部の計算し直しと同じ値になる" {
+  let mut applied = 0
+  for seed in 1..<=60 {
+    let rng = { state: seed.to_uint64() + 9000UL, }
+    let specs = (0).until(72).map(i => (addr(i), row_spec(rng, i))).collect()
+    let book = book_of(specs, names=[
+      ("top", None, "Sheet1!$A$1:$B$2"),
+      ("one", None, "Sheet1!$C$3"),
+    ])
+    book
+    .sheet("Sheet2")
+    .unwrap()
+    .set(
+      key("F6").at,
+      @core.Cell::new(Empty, formula=@core.Formula::normal("SUM(top)+one")),
+    )
+    .unwrap()
+    let calc = @calc.Calc::new(book, today=0)
+    calc.recalc_all() |> ignore
+    let names = book.defined_names()
+    let formulas = () => {
+      all_cells(book).filter_map(c => c.2.formula.map(f => (c.0, c.1, f)))
+    }
+    let before = formulas()
+    let mv = random_move(rng)
+    let what = "seed=\{seed} \{mv.from_sheet}!\{mv.from.to_a1()} → \{mv.to_sheet}!\{mv.to.to_a1()}"
+    guard calc.move_range(mv) is Ok((_, report, moved)) else { continue }
+    applied += 1
+    let (_, _, skipped) = calc.undo_move(moved).unwrap()
+    assert_eq(skipped, [], msg=what)
+    assert_eq(book.defined_names(), names, msg=what)
+    // 上書きしたセルと、移動が綴りを変えた普通の式は、サーバーが restore で戻す。ほかの式は移動の前と同じ
+    let by_server = (c : (String, String, @core.Formula)) => {
+      let at = key(c.0 + "!" + c.1).at
+      mv.overwritten(c.0, at) ||
+      report.rewritten
+      .iter()
+      .any(r => r.before_sheet == c.0 && r.before_at == at)
+    }
+    assert_eq(
+      formulas().filter(c => !by_server(c)),
+      before.filter(c => !by_server(c)),
+      msg=what,
+    )
+    if !calc.circular().is_empty() {
+      continue
+    }
+    assert_eq(all_values(book), fresh_values(book), msg=what)
+    for _ in 0..<3 {
+      let i = rng.next(72)
+      match row_spec(rng, i) {
+        V(v) => set_value(calc, addr(i), v) |> ignore
+        F(f, _) => set_formula(calc, addr(i), f) |> ignore
+      }
+      if !calc.circular().is_empty() {
+        break
+      }
+      assert_eq(
+        all_values(book),
+        fresh_values(book),
+        msg="\{what} set \{addr(i)}",
+      )
+    }
+  }
+  assert_true(applied > 30, msg="当たった移動 \{applied}")
+}
+
+///|
+/// 移動の元に戻すの土台。A1=1、A2=2、C1=30。名前 nm は A1:A2、r は C1。E5=SUM(nm)、E6=r+0。
+/// G1:G2 は配列数式 =A1:A2*1、H1 の条件付き書式と入力規則の式は A1:A2 を読む。
+fn undo_move_calc_book() -> @core.Workbook {
+  let book = book_of(
+    [
+      ("A1", V(n(1.0))),
+      ("A2", V(n(2.0))),
+      ("C1", V(n(30.0))),
+      ("E5", F("SUM(nm)", n(3.0))),
+      ("E6", F("r+0", n(30.0))),
+    ],
+    names=[("nm", None, "Sheet1!$A$1:$A$2"), ("r", None, "Sheet1!$C$1")],
+  )
+  let s = book.sheet("Sheet1").unwrap()
+  let g1 = key("G1").at
+  s
+  .set(
+    g1,
+    @core.Cell::new(n(1.0), formula={
+      text: "A1:A2*1",
+      kind: Array(@core.Range::parse("G1:G2").unwrap()),
+    }),
+  )
+  .unwrap()
+  s.set(key("G2").at, @core.Cell::new(n(2.0))).unwrap()
+  let h1 = @core.Range::parse("H1").unwrap()
+  s
+  .add_conditional_format({
+    ranges: [h1],
+    rules: [
+      {
+        kind: Expression("SUM($A$1:$A$2)>0"),
+        priority: 1,
+        stop_if_true: false,
+        dxf: None,
+      },
+    ],
+  })
+  .unwrap()
+  s
+  .add_validation({
+    ranges: [h1],
+    kind: Custom("SUM($A$1:$A$2)>0"),
+    allow_blank: true,
+    show_dropdown: false,
+    error_style: Stop,
+    show_prompt: false,
+    show_error: false,
+    prompt: None,
+    error: None,
+  })
+  .unwrap()
+  book
+}
+
+///|
+test "undo_move は、#REF! にした名前と伸びた参照を、名前、規則、配列数式で元の綴りに戻し、読む式を計算し直す" {
+  let book = undo_move_calc_book()
+  let calc = @calc.Calc::new(book, today=0)
+  calc.recalc_all() |> ignore
+  let s = book.sheet("Sheet1").unwrap()
+  let texts = () => {
+    (
+      book.defined_names().map(d => d.formula),
+      s.get(key("G1").at).bind(c => c.formula).map(f => f.text),
+      s.conditional_formats().map(c => c.rules[0].kind),
+      s.validations().map(v => v.kind),
+    )
+  }
+  let before = texts()
+  // A1 を C1 へ: A1:A2 の端の A1 が動いて A1:C2 に伸び、上書きした C1 を指す r は #REF!
+  let (_, _, moved) = calc.move_range(sheet1_move("A1", "C1")).unwrap()
+  assert_eq(book.defined_names().map(d => d.formula), [
+    "Sheet1!$A$1:$C$2", "#REF!",
+  ])
+  assert_eq(value(book, "E6"), Error(Ref))
+  assert_true(texts() != before)
+  let (_, _, skipped) = calc.undo_move(moved).unwrap()
+  assert_eq(skipped, [])
+  assert_eq(texts(), before)
+  // C1 の中身はサーバーが restore で書き戻す。ここでは空なので、r を読む E6 は 0
+  assert_eq(value(book, "E6"), n(0.0))
+  assert_eq(value(book, "E5"), n(3.0))
+  assert_eq(value(book, "G2"), n(2.0))
+  set_value(calc, "A2", n(5.0)) |> ignore
+  assert_eq(value(book, "E5"), n(6.0))
+  assert_eq(value(book, "G2"), n(5.0))
+}
+
+///|
+test "undo_move は、移動の後に変えた名前を戻さず Names で返す" {
+  let book = undo_move_calc_book()
+  let calc = @calc.Calc::new(book, today=0)
+  calc.recalc_all() |> ignore
+  let (_, _, moved) = calc.move_range(sheet1_move("A1", "C1")).unwrap()
+  book
+  .add_defined_name({
+    name: "extra",
+    local_sheet: None,
+    formula: "1",
+    hidden: false,
+  })
+  .unwrap()
+  let (_, _, skipped) = calc.undo_move(moved).unwrap()
+  assert_eq(skipped, [Names])
+  assert_eq(book.defined_names().map(d => d.formula), [
+    "Sheet1!$A$1:$C$2", "#REF!", "1",
+  ])
+}
+
+///|
+test "undo_move は、移動の後に動いたセルを指して書いた式を打ち消さず、逆向きの移動についていかせる" {
+  let book = undo_move_calc_book()
+  let calc = @calc.Calc::new(book, today=0)
+  calc.recalc_all() |> ignore
+  let (_, _, moved) = calc.move_range(sheet1_move("A1", "D1")).unwrap()
+  // 移動の後に D1（動いた A1 の 1）を指す式を書く
+  set_formula(calc, "F9", "D1+100") |> ignore
+  assert_eq(value(book, "F9"), n(101.0))
+  let (_, _, skipped) = calc.undo_move(moved).unwrap()
+  assert_eq(skipped, [])
+  let f9 = book.sheet("Sheet1").unwrap().get(key("F9").at).unwrap()
+  assert_eq(f9.formula.map(f => f.text), Some("A1+100"))
+  assert_eq(f9.value, n(101.0))
+  // 移動の前からある名前の綴りは戻る
+  assert_eq(book.defined_names().map(d => d.formula), [
+    "Sheet1!$A$1:$A$2", "Sheet1!$C$1",
+  ])
 }

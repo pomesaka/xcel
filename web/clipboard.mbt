@@ -277,6 +277,7 @@ fn paste_writes(
   src : PasteSource,
   area : Merge,
   date_system : @core.DateSystem,
+  today~ : Int32?,
 ) -> Array[@view.CellWrite] {
   let rows = src.rows.length()
   let cols = src.rows.fold(init=1, (n, r) => @cmp.maximum(n, r.length()))
@@ -306,7 +307,7 @@ fn paste_writes(
           out.push({ at, entry, expect: None, style, })
         }
         Some(Typed(text)) => {
-          let input = @view.parse_input(text, date_system~)
+          let input = @view.parse_input(text, date_system~, today~)
           out.push({
             at,
             entry: input.entry,
@@ -481,6 +482,7 @@ fn move_of_cut(
     },
     restore: [],
     expect: None,
+    moved: None,
     client,
     base: Some(version),
   }

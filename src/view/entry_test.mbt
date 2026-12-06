@@ -65,6 +65,10 @@ test "parse_entry: 1904 年基準のブックでは日付を 1904 年基準で�
 ///|
 test "input_text: セルの中身を数式バーの文字にする" {
   let (wb, date) = date_book()
+  wb.styles.cell_formats.push(
+    @core.CellFormat::new(num_fmt_id=20, font_id=0, fill_id=0),
+  )
+  let time = wb.styles.cell_formats.length() - 1
   let cases : Array[(@core.Cell?, String)] = [
     (None, ""),
     (formula_cell("A1+1"), "=A1+1"),
@@ -81,6 +85,10 @@ test "input_text: セルの中身を数式バーの文字にする" {
     (value_cell(Number(46024.0), style=date), "2026/01/02"),
     (value_cell(Number(46024.5), style=date), "2026/01/02 12:00:00"),
     (value_cell(Number(60.0), style=date), "60"),
+    // 時刻の形式（h:mm）のセルは h:mm:ss。打ち直すと同じ値に戻る
+    (value_cell(Number(9.5 / 24.0), style=time), "9:30:00"),
+    (value_cell(Number(0.0), style=time), "0:00:00"),
+    (value_cell(Number(1.25), style=time), "1.25"),
     (value_cell(Number(1.0), style=date), "1"),
     (
       value_cell(Number(46024.0 + 86399.9999999 / 86400.0), style=date),
@@ -94,6 +102,9 @@ test "input_text: セルの中身を数式バーの文字にする" {
     (value_cell(Text("TRUE")), "'TRUE"),
     (value_cell(Text("'a")), "''a"),
     (value_cell(Text("2026/1/2")), "'2026/1/2"),
+    // 年を省いた日付と時刻に見える文字も、打ち直すと日付と時刻になるので ' を付ける
+    (value_cell(Text("1/5")), "'1/5"),
+    (value_cell(Text("9:30")), "'9:30"),
     (value_cell(Text("#N/A")), "'#N/A"),
     (value_cell(Text("")), "'"),
     (value_cell(Text("=")), "="),
@@ -238,6 +249,69 @@ test "parse_input: 日付は 14、時刻の付いた日付は 22、日付か時�
     entry: Value(Number(46441.0 - 1462.0)),
     num_fmt: Some(Builtin(14)),
   })
+}
+
+///|
+test "parse_input: 年を省いた日付は today の年にし、時刻だけも読む。today が無ければ年を省いた日付は文字" {
+  // 2026/12/6
+  let today = 46362
+  // (打った文字, today を渡したときの中身, 形式, today が無いときの中身)
+  let cases : Array[(String, @view.Entry, Int32?, @view.Entry)] = [
+    ("12/2", Value(Number(46358.0)), Some(16), Value(Text("12/2"))),
+    ("1/5", Value(Number(46027.0)), Some(16), Value(Text("1/5"))),
+    ("1月5日", Value(Number(46027.0)), Some(16), Value(Text("1月5日"))),
+    ("5-Jan", Value(Number(46027.0)), Some(16), Value(Text("5-Jan"))),
+    (
+      "2026年1月5日",
+      Value(Number(46027.0)),
+      Some(14),
+      Value(Number(46027.0)),
+    ),
+    ("2026/1/2", Value(Number(46024.0)), Some(14), Value(Number(46024.0))),
+    ("1/5/2026", Value(Number(46027.0)), Some(14), Value(Number(46027.0))),
+    ("9:30", Value(Number(9.5 / 24.0)), Some(20), Value(Number(9.5 / 24.0))),
+    (
+      "9:30:15",
+      Value(Number((9.5 * 3600.0 + 15.0) / 86400.0)),
+      Some(21),
+      Value(Number((9.5 * 3600.0 + 15.0) / 86400.0)),
+    ),
+    (
+      "9:30 PM",
+      Value(Number(21.5 / 24.0)),
+      Some(18),
+      Value(Number(21.5 / 24.0)),
+    ),
+    (
+      "1/5 9:30",
+      Value(Number(46027.0 + 9.5 / 24.0)),
+      Some(22),
+      Value(Text("1/5 9:30")),
+    ),
+    // 暦に無い日、24 時より後、1900/3/1 より前は文字
+    ("2/30", Value(Text("2/30")), None, Value(Text("2/30"))),
+    ("25:00", Value(Text("25:00")), None, Value(Text("25:00"))),
+    ("1900/1/5", Value(Text("1900/1/5")), None, Value(Text("1900/1/5"))),
+    // ID の形の文字は日付にしない
+    ("1.2", Value(Number(1.2)), None, Value(Number(1.2))),
+    ("2.1.1", Value(Text("2.1.1")), None, Value(Text("2.1.1"))),
+    ("'1/5", Value(Text("1/5")), None, Value(Text("1/5"))),
+  ]
+  for c in cases {
+    let got = @view.parse_input(c.0, today=Some(today))
+    assert_eq(got.entry, c.1, msg=c.0)
+    assert_eq(got.num_fmt, c.2.map(n => @core.NumFmtSpec::Builtin(n)), msg=c.0)
+    assert_eq(@view.parse_entry(c.0), c.3, msg=c.0)
+  }
+  // 1904 年基準のブックでは日付だけをずらし、時刻だけの値はずらさない
+  assert_eq(
+    @view.parse_entry("1/5", date_system=Date1904, today=Some(today)),
+    Value(Number(46027.0 - 1462.0)),
+  )
+  assert_eq(
+    @view.parse_entry("9:30", date_system=Date1904, today=Some(today)),
+    Value(Number(9.5 / 24.0)),
+  )
 }
 
 ///|

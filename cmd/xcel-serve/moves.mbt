@@ -4,6 +4,8 @@
 /// `{"version", "sheet", "from", "to_sheet", "to"（先の範囲）, "changed": 値の変わったセルの数,
 /// "restored": {"written", "skipped"}（本文の restore を書いた結果。restore が無ければ空）, "comments_moved": [id],
 /// "circular", "undo": 同じ口へ送ると元に戻る本文。逆向きの移動が上書きするセルの、当て終えた後の中身を expect に持つ}`。元と同じ所への移動は何も変えず、版を上げず、undo は null。
+/// 移動の undo は moved に移動の後の版を持ち、サーバーが持つ控え（Moved）で、restore で書けないものも戻す。
+/// そのとき restored.skipped には、戻さなかった控えの部分（not_restored_json）も入る。
 /// undo の返事の undo を送ると、やり直しになる。移動と restore は 1 つの版で当てる。
 /// 番地のずれる編集なので、行の編集と同じく rows_version を上げ、移動の前の base の書き込みを 409 で断る。
 /// 断るとき（4xx）は何も変えない。
@@ -51,8 +53,36 @@ fn apply_move(
   }
   let mv = { ..req.mv, from_sheet: src.name(), to_sheet: dst.name(), }
   let dest = mv.dest()
+  let undoing = match req.moved {
+    None => None
+    Some(v) => {
+      guard edits.moves.search_by(m => m.version == v) is Some(k) else {
+        return Err({
+          status: 409,
+          message: "版 \{v} の移動の控えが無い（サーバーを起動し直したか、古い）ので元に戻せない",
+        })
+      }
+      let m = edits.moves[k]
+      if !edits.same_rows.contains(m.version) {
+        return Err({
+          status: 409,
+          message: "版 \{v} の移動の後に行か列の編集、ほかの範囲の移動、並べ替え、シートの編集があり、番地がずれたので元に戻せない",
+        })
+      }
+      if m.range.restoring_move() != mv {
+        return Err({
+          status: 400,
+          message: "moved の移動を逆に動かす移動と、本文の移動が合わない",
+        })
+      }
+      Some((k, m))
+    }
+  }
   // 元と同じ所への移動は何も変えない。set と同じく版を上げない（ほかの書き手の base を古くしない）
-  if mv.same_sheet() && mv.to == mv.from.start && req.restore.is_empty() {
+  if mv.same_sheet() &&
+    mv.to == mv.from.start &&
+    req.restore.is_empty() &&
+    undoing is None {
     let reply : Json = {
       "version": Json::number(edits.version.to_double()),
       "sheet": Json::string(mv.from_sheet),
@@ -86,7 +116,8 @@ fn apply_move(
   }
   // 移動の前の中身。上書きされるセル（元に戻す）と、人の変更の記録に使う
   let overwritten : Array[Overwritten] = []
-  // 上書きされる配列数式の範囲。restore（POST /api/set の形）は配列数式を書けないので、元に戻すときに戻さない
+  // 上書きされる配列数式の範囲。restore（POST /api/set の形）は配列数式を書けないので、restore に入れない
+  // （元に戻すときは、控え（Moved）で戻す）
   let arrays = dst
     .cells()
     .filter_map(p => {
@@ -145,7 +176,12 @@ fn apply_move(
       touched.push((dst, o.at, o.entry))
     }
   }
-  let (report, moved) = match state.calc.move_range(mv) {
+  let done = match undoing {
+    Some((_, m)) =>
+      state.calc.undo_move(m.range).map(r => (r.0, r.1, None, r.2))
+    None => state.calc.move_range(mv).map(r => (r.0, r.1, Some(r.2), []))
+  }
+  let (report, moved, kept, not_restored) = match done {
     Ok(r) => r
     Err(Model(SplitsArray(at, range))) =>
       return Err({
@@ -174,15 +210,16 @@ fn apply_move(
   if !report.stale.is_empty() {
     state.stale = true
   }
-  let after = moved.rewritten.map(r => {
-    let text = match state.book.sheet(r.sheet).bind(s => s.get(r.at)) {
-      Some({ formula: Some(f), .. }) => f.text
-      _ => r.before
+  // 配列数式は restore で書けないので、控え（Moved）で戻す
+  let after = moved.rewritten.filter_map(r => {
+    match state.book.sheet(r.sheet).bind(s => s.get(r.at)) {
+      Some({ formula: Some({ kind: Array(_), .. }), .. }) => None
+      Some({ formula: Some(f), .. }) => Some((r, f.text))
+      _ => Some((r, r.before))
     }
-    (r, text)
   })
-  let undo = move_undo(mv, overwritten, after)
   let version = edits.version + 1
+  let undo = move_undo(mv, overwritten, after, version, kept is Some(_))
   // 元に戻すときの restore は、移動と同じ版で書く（apply_set が上げた版は下で戻す）
   let (written, skipped) = apply_restore(state, edits, req.restore, req.client)
   // 元に戻す移動が上書きするセルの、この本文を当て終えた後の中身。元に戻すときの期待にする
@@ -203,7 +240,21 @@ fn apply_move(
   state.cf.clear()
   let comments_moved = comments.move_range(mv)
   edits.version = version
-  edits.rows_version = version
+  let rows_before = edits.rows_moved(version)
+  match (undoing, kept) {
+    (Some((k, m)), _) => {
+      edits.moves.remove(k) |> ignore
+      // 番地が移動の前と同じに戻ったので、移動の前に控えた移動も元に戻せる
+      edits.same_rows.append(m.rows_before)
+    }
+    (None, Some(range)) => {
+      edits.moves.push({ version, range, rows_before, })
+      if edits.moves.length() > KEPT_FOR_UNDO {
+        edits.moves.remove(0) |> ignore
+      }
+    }
+    (None, None) => ()
+  }
   let reply : Json = {
     "version": Json::number(version.to_double()),
     "sheet": Json::string(mv.from_sheet),
@@ -213,13 +264,22 @@ fn apply_move(
     "changed": Json::number(report.changed.length().to_double()),
     "restored": {
       "written": Json::array(written),
-      "skipped": Json::array(skipped),
+      "skipped": Json::array(skipped + not_restored.map(not_restored_json)),
     },
     "comments_moved": Json::array(comments_moved.map(id => Json::string(id))),
     "circular": state.circular_json(),
     "undo": undo.to_json(),
   }
   Ok((reply, true))
+}
+
+///|
+/// 元に戻せる範囲の移動の控え。version は移動の後の版で、undo の本文の moved に入れる。
+priv struct Moved {
+  version : Int32
+  range : @core.MovedRange
+  /// 移動の前の same_rows（Edits）。元に戻したら足し直す
+  rows_before : Array[Int32]
 }
 
 ///|
@@ -236,22 +296,20 @@ priv struct Overwritten {
 /// 移動を元に戻す本文。逆向きに動かし、上書きしたセルと、逆向きの移動では戻らない式（#REF! にした参照、
 /// 別のシートへ移した式に付けたシート名）を restore で書き戻す。restore の expect は、逆向きの移動の後の中身にする
 /// （その後にほかで変わったセルは、サーバーが書かずに skipped で返す）。
-/// after は、綴りの変わった式と、移動の後の式（ファイルの綴り）。
-/// FIXME: 上書きで消えた結合、条件付き書式と入力規則の部分、#REF! にした定義された名前、上書きした配列数式
-/// （restore の形の POST /api/set で書けない）は戻さない。範囲の参照の片方の端だけを動かして並べ直した参照
-/// （A1:A2 の A1 を E1 へ動かした A1:E2）は、逆向きの移動で戻らず、セルの式は restore で戻すが、名前、規則、
-/// 配列数式の式は戻さない。移動の後の行の編集は確かめない（逆向きの移動は古い番地で動かす）
+/// after は、綴りの変わった式（配列数式を除く）と、移動の後の式（ファイルの綴り）。
+/// 範囲の参照の片方の端だけを動かして並べ直した参照（A1:A2 の A1 を E1 へ動かした A1:E2）は、逆向きの移動で
+/// 戻らないので、セルの式は restore で戻す。restore で書けないもの（結合、条件付き書式と入力規則、定義された名前、
+/// 配列数式）は、kept なら moved（version の控え）で戻す。
+/// base は付けない。移動の後の番地のずれる編集は、サーバーが控えと Edits の same_rows で確かめる（base で確かめると、
+/// 続けて元に戻すときに、前の元に戻すが上げた行の版で断ってしまう）
 fn move_undo(
   mv : @core.RangeMove,
   overwritten : Array[Overwritten],
   after : Array[(@core.MovedFormula, String)],
+  version : Int32,
+  kept : Bool,
 ) -> @view.MoveBody {
-  let back : @core.RangeMove = {
-    from_sheet: mv.to_sheet,
-    from: mv.dest(),
-    to_sheet: mv.from_sheet,
-    to: mv.from.start,
-  }
+  let back = mv.reverse()
   let rewrite = @formula.move_rewrite(back)
   let restore : Array[(String, @view.CellWrite)] = []
   for o in overwritten {
@@ -296,5 +354,16 @@ fn move_undo(
       ),
     )
   }
-  { mv: back, restore, expect: None, client: "", base: None, }
+  {
+    mv: back,
+    restore,
+    expect: None,
+    moved: if kept {
+      Some(version)
+    } else {
+      None
+    },
+    client: "",
+    base: None,
+  }
 }

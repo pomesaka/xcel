@@ -467,6 +467,9 @@ fn reply_command(
 priv struct ServedBook {
   sheets : Array[String]
   date_system : @core.DateSystem
+  /// サーバーの今日（1900 年基準のシリアル値）。打った `1/5` のような年を省いた日付をこの年にする。
+  /// 古いサーバーで欄が無ければ None で、年を省いた日付は文字になる
+  today : Int32?
 }
 
 ///|
@@ -491,6 +494,10 @@ fn check_server(book : Json, want : String) -> Result[ServedBook, String] {
               Date1904
             } else {
               Date1900
+            },
+            today: match o.get("today") {
+              Some(Number(n, ..)) => Some(n.to_int())
+              _ => None
             },
           })
         }
@@ -557,7 +564,11 @@ fn remote_request(
         Ok(n) => n
         Err(m) => return Err(m)
       }
-      let typed = @view.parse_input(input, date_system=book.date_system)
+      let typed = @view.parse_input(
+        input,
+        date_system=book.date_system,
+        today=book.today,
+      )
       let body = @view.keyed_set_json(
         sheet=name,
         key~,
@@ -574,7 +585,11 @@ fn remote_request(
         Ok(n) => n
         Err(m) => return Err(m)
       }
-      let typed = @view.parse_input(input, date_system=book.date_system)
+      let typed = @view.parse_input(
+        input,
+        date_system=book.date_system,
+        today=book.today,
+      )
       let body : @view.SetBody = {
         sheet: name,
         cells: [
@@ -668,6 +683,7 @@ fn remote_request(
         mv: { from_sheet: name, from, to_sheet: to_sheet.unwrap_or(name), to, },
         restore: [],
         expect: None,
+        moved: None,
         client: "",
         base: None,
       }
@@ -748,11 +764,10 @@ fn stderr_reply(status : Int32) -> Bool {
 }
 
 ///|
-/// 渡したブックを開いている xcel-serve。base は `http://127.0.0.1:<ポート>`、book は GET /api/book の返事。
+/// 渡したブックを開いている xcel-serve。base は `http://127.0.0.1:<ポート>`。
 priv struct Server {
   base : String
   headers : Map[@http.CaseInsensitiveString, String]
-  book : Json
   served : ServedBook
 }
 
@@ -782,7 +797,7 @@ async fn find_server(path : String) -> Result[Server, String] {
     _ => return Err("xcel-serve の返事を読めない。" + start)
   }
   match check_server(book, want) {
-    Ok(served) => Ok({ base, headers, book, served, })
+    Ok(served) => Ok({ base, headers, served, })
     Err(m) => Err(m)
   }
 }
@@ -844,7 +859,7 @@ async fn run_read(
   today : Int32?,
 ) -> (String, Int32, Bool)? {
   guard find_server(path) is Ok(server) else { return None }
-  if today_mismatch(server.book, today) is Some(m) {
+  if today_mismatch(server.served.today, today) is Some(m) {
     raise UsageError(m)
   }
   let (code, j) = send(server, POST, "/api/read", Some(query.to_json()))
@@ -870,31 +885,23 @@ fn read_exit(
 }
 
 ///|
-/// --today が、サーバーが TODAY() に使う日（GET /api/book の today。1900 年基準のシリアル値）と違えば、断る理由。
+/// --today が、サーバーが TODAY() に使う日（GET /api/book の today を check_server が読んだもの。1900 年基準のシリアル値）と違えば、断る理由。
 /// サーバーの Calc は起動した日で計算しているので、別の日では評価できない。
-fn today_mismatch(book : Json, today : Int32?) -> String? {
+fn today_mismatch(served : Int32?, today : Int32?) -> String? {
   guard today is Some(want) else { return None }
   let restart = "--today を外すか、XCEL_TODAY=yyyy-mm-dd を付けて xcel-serve を起動し直す"
-  match book {
-    Object(o) =>
-      match o.get("today") {
-        Some(Number(n, ..)) if n == want.to_double() => None
-        Some(Number(n, ..)) => {
-          let day = match @core.serial_to_datetime(n) {
-            Some(d) => d.to_iso().split("T").next().unwrap_or("").to_owned()
-            None => n.to_string()
-          }
-          Some(
-            "xcel-serve は TODAY() を \{day} で計算している。" +
-            restart,
-          )
-        }
-        _ =>
-          Some(
-            "xcel-serve が TODAY() に使う日が分からない。" + restart,
-          )
+  match served {
+    Some(day) if day == want => None
+    Some(day) => {
+      let text = match @core.serial_to_datetime(day.to_double()) {
+        Some(d) => d.to_iso().split("T").next().unwrap_or("").to_owned()
+        None => day.to_string()
       }
-    _ =>
+      Some(
+        "xcel-serve は TODAY() を \{text} で計算している。" + restart,
+      )
+    }
+    None =>
       Some("xcel-serve が TODAY() に使う日が分からない。" + restart)
   }
 }
