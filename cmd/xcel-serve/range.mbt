@@ -26,3 +26,20 @@ fn range_reply(
   }
   range_input_json(state, sheet, range)
 }
+
+///|
+/// GET /api/region の返事。at（A1 の形）を含み空の行と列で囲まれた範囲（@view.current_region）と、1 行目を見出しと
+/// 推すか（@view.guess_header）。画面が 1 つのセルから並べ替えるときに、並べる範囲を決めるのに使う。
+fn region_reply(sheet : @core.Sheet, at : String) -> (Int32, Json) {
+  guard @core.CellRef::parse(at.to_upper()) is Some(cell) else {
+    return (400, error_json("at にセルの番地（B3 など）を渡す"))
+  }
+  let r = @view.current_region(sheet, cell)
+  (
+    200,
+    {
+      "range": Json::string(r.to_a1()),
+      "header": Json::boolean(@view.guess_header(sheet, r)),
+    },
+  )
+}

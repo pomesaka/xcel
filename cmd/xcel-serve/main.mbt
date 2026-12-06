@@ -232,6 +232,14 @@ async fn main {
             send_json(conn, status, j.stringify())
           }
         }
+      (Get, "/api/region") =>
+        match sheet_of() {
+          None => send_json(conn, 404, "{\"error\": \"シートが無い\"}")
+          Some(s) => {
+            let (status, j) = region_reply(s, query.get("at").unwrap_or(""))
+            send_json(conn, status, j.stringify())
+          }
+        }
       (Get, "/api/events") => state.subscribe(conn)
       (Post, "/api/set") => {
         let body = @utf8.decode(conn.read_all()) catch {

@@ -24,3 +24,14 @@ test "range_reply: base の後に番地のずれる編集があれば 409、新�
     assert_eq(range_reply(s, e, zeta, "A1:B2", c.1).0, c.2, msg=c.0)
   }
 }
+
+///|
+test "region_reply: 番地から値の続く範囲と見出しの推しを返し、読めない番地は 400" {
+  let s = write_state()
+  let zeta = s.book.sheet("Zeta").unwrap()
+  let (status, j) = region_reply(zeta, "a1")
+  assert_eq(status, 200)
+  assert_eq(j.stringify().contains("\"range\":\"A1:"), true)
+  assert_eq(region_reply(zeta, "").0, 400)
+  assert_eq(region_reply(zeta, "A0").0, 400)
+}

@@ -352,6 +352,7 @@ xcel table plan.xlsx --sheet WBS --header-rows 3 --range A3:F40 --as xwb \
 - 番地のずれる編集なので、並べる前の版を`base`に付けた書き込みは 409 で断る。読み直してから書く
 - 保存は並べた後のセルを書く。並べ替えの条件（`sortState`）は書かない。オートフィルターに元からある`sortState`は元の文字のまま残るので、並べた後の並びと合わないことがある
 - HTTP は`POST /api/sort`。鍵で並べるなら`{"sheet", "range", "keys": [{"col": "B", "order": "asc"|"desc"}], "header"?, "case_sensitive"?, "client"?, "base"?}`、並びを当てるなら`{"sheet", "range", "rows": [並べる前の行（1 から）...], "restore"?, "client"?, "base"?}`（`rows[i]`は範囲の i 番目の行に来る行）。SSE は`event: sort`（返事と同じ）
+- 画面は 1 つのセルから並べるとき、`GET /api/region?name=S&at=B3`で、そのセルを含み空の行と列で囲まれた範囲（斜めに接するセルもつなぐ）と、1 行目を見出しと推すかを読んでから並べる。返事は`{"range": "A1:D20", "header": true}`。見出しと推すのは、1 行目が式でない文字で埋まり、どれかの列で 2 行目が文字でない値か、1 行目と書式が違うとき。CLI の`sort`は範囲を省けない
 
 ## 人が画面で変えたこと
 

@@ -188,24 +188,56 @@ fn on_menu_item(app : App, act : String) -> Unit {
     }
     (Cells(m), "sort-asc" | "sort-desc") => {
       let filter = sv.filter.map(f => f.range())
+      let desc = act == "sort-desc"
+      let col = app.sel.cursor.1
       match sort_target(m, filter) {
-        Ok((range, header)) =>
-          send_sort(
-            app,
-            sv.name,
-            range,
-            app.sel.cursor.1,
-            act == "sort-desc",
-            header,
-          )
-        Err(why) => {
-          app.edit_error = why
-          show_errors(app)
-        }
+        Fixed(range, header~) =>
+          send_sort(app, sv.name, range, col, desc, header)
+        Region => sort_region(app, sv, (m.r0, m.c0), col, desc)
       }
     }
     _ => ()
   }
+}
+
+///|
+/// 1 つのセル at から並べる。値の続く範囲と見出しの推しをサーバーに聞き、その範囲を col の列で並べる。
+/// 範囲が 1 行（見出しを除いて並べる行が無い）なら断る。
+fn sort_region(
+  app : App,
+  sv : SheetView,
+  at : (Int32, Int32),
+  col : Int32,
+  descending : Bool,
+) -> Unit {
+  let url = "/api/region?name=" +
+    encode_component(sv.name) +
+    "&at=" +
+    address(at.0, at.1)
+  let seq = app.open_seq
+  fetch_text(url, app.token, fn(status, body) {
+    // 聞いている間に別のシートかブックを開いていたら、並べない
+    guard app.open_seq == seq && app.sheet is Some(now) && now.name == sv.name else {
+      return
+    }
+    let j = @json.parse(body) catch { _ => Json::null() }
+    guard status == 200 &&
+      str(field(j, "range")) is Some(a1) &&
+      @core.Range::parse(a1) is Some(range) else {
+      app.edit_error = "並べる範囲を決められなかった（\{status}）: " +
+        str(field(j, "error")).unwrap_or(body)
+      show_errors(app)
+      return
+    }
+    let header = field(j, "header") is Some(True)
+    let first = if header { range.start.row + 1 } else { range.start.row }
+    if first >= range.end.row {
+      app.edit_error = "並べる行が無い。並べる範囲を選んでから並べ替える"
+      show_errors(app)
+      return
+    }
+    send_sort(app, sv.name, range, col, descending, header)
+  })
 }
 
 ///|
