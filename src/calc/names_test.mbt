@@ -177,3 +177,89 @@ test "括弧の無い和の名前があっても、行の編集と範囲の移�
   assert_eq(formula(book), "Sheet1!$A$1:$B$2,Sheet1!$G$5")
   assert_eq(value(book, "F1"), n(12.0))
 }
+
+///|
+/// 名前の中の参照が書き換わっても、名前を使う式の綴りは変わらない。消えたセルや上書きされたセルを読んでいた式も
+/// 計算し直す（保存された値 999 が残らない）。
+test "行の編集と範囲の移動で名前の綴りが変われば、その名前を（ほかの名前を通しても）使う式を計算し直す" {
+  let del_d : @core.LineEdit = Delete(axis=Cols, at=3, count=1)
+  // (説明, 名前の一覧, 編集, 編集の後に見るセル, 期待)
+  let cases : Array[
+    (
+      String,
+      Array[(String, Int32?, String)],
+      (@calc.Calc) -> Unit,
+      String,
+      @core.Value,
+    ),
+  ] = [
+    (
+      "名前の範囲の列を消す",
+      [("N", None, "Sheet1!$D$1")],
+      calc => calc.edit_lines("Sheet1", del_d).unwrap() |> ignore,
+      "E1",
+      Error(Ref),
+    ),
+    (
+      "括弧の無い和の名前",
+      [("N", Some(0), "Sheet1!$A$1:$B$2,Sheet1!$D$1")],
+      calc => calc.edit_lines("Sheet1", del_d).unwrap() |> ignore,
+      "E1",
+      Error(Ref),
+    ),
+    (
+      "ほかの名前を通して使う",
+      [("M", None, "Sheet1!$D$1"), ("N", None, "M*2")],
+      calc => calc.edit_lines("Sheet1", del_d).unwrap() |> ignore,
+      "E1",
+      Error(Ref),
+    ),
+    (
+      "名前で呼ぶ LAMBDA の中の参照",
+      [("ADDD", None, "_xlfn.LAMBDA(_xlpm.x,Sheet1!$D$1+_xlpm.x)")],
+      calc => calc.edit_lines("Sheet1", del_d).unwrap() |> ignore,
+      "E1",
+      Error(Ref),
+    ),
+    (
+      "名前の範囲の一部の列を消す（範囲が縮む）",
+      [("N", None, "Sheet1!$A$1:$D$1")],
+      calc => calc.edit_lines("Sheet1", del_d).unwrap() |> ignore,
+      "E1",
+      n(3.0),
+    ),
+    (
+      "名前の指すセルを上書きする移動",
+      [("N", None, "Sheet1!$D$1")],
+      calc => {
+        calc
+        .move_range({
+          from_sheet: "Sheet1",
+          from: { start: { row: 0, col: 0, }, end: { row: 0, col: 0, }, },
+          to_sheet: "Sheet1",
+          to: { row: 0, col: 3, },
+        })
+        .unwrap()
+        |> ignore
+      },
+      "F1",
+      Error(Ref),
+    ),
+  ]
+  for c in cases {
+    let uses = if c.1[0].0 == "ADDD" { "ADDD(0)" } else { "SUM(N)" }
+    let book = book_of(
+      [
+        ("A1", V(n(3.0))),
+        ("A2", V(n(4.0))),
+        ("D1", V(n(5.0))),
+        ("F1", F(uses, n(999.0))),
+      ],
+      names=c.1,
+    )
+    let calc = @calc.Calc::new(book, today=0)
+    calc.recalc_all() |> ignore
+    (c.2)(calc)
+    assert_eq(value(book, c.3), c.4, msg=c.0)
+  }
+}
