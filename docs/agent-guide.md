@@ -193,7 +193,7 @@ xcel table plan.xlsx --sheet WBS --header-rows 3 --range A3:F40 --as xwb \
 - `--num-fmt`は表示の形式の文字（`0.00`、`yyyy/mm/dd`、`#,##0`）。読めない文字は断る。`--bold`と`--no-bold`は太字を付けるか外す。`--fill`は塗りの色か`none`（塗りを外す）。`--align`は横の揃え。`--wrap`と`--no-wrap`は、列の幅で折り返して見せるか（xlsx の`wrapText`）を付けるか外す
 - `--border`は範囲に対する罫線の操作で、Excel の罫線のボタンと同じ。`bottom`、`top`、`left`、`right`は範囲のその縁、`outside`は 4 つの縁（内側は変えない）、`all`は縁と内側の境の全部、`none`は縁と内側の線を消す。`--line`は線（`thin`が既定、`medium`は太い線。太い外枠は`--border outside --line medium`）。色は自動（黒）だけ
 - 罫線は、触れる縁の外隣のセル（範囲の上の行、下の行、左の列、右の列）の向き合う辺を消す。境の線を範囲の側の 1 本にするためで、引くときも消すときも同じ。外隣のセルも`formatted`に入り、元に戻すで戻る
-- 範囲の空のセルも、書式だけのセルにする。範囲は 65,536 セルまで
+- 範囲の空のセルも、書式だけのセルにする。範囲は 65,536 セルまで（`--border`を渡したときは、外隣の 1 行と 1 列も数える）
 - 返事は `{"version", "sheet", "range", "formatted": [{"at", "style_before", "style_after"}], "skipped": [], "cells": [{"at", "text"}]}`。`formatted`は書式が変わったセル、`cells`は表示の形式が変わって表示の文字が変わった、値のあるセル。何も変わらなければ版は上がらない
 - 書式の変更は`xcel changes`（人の変更の記録）に入らない
 - styles.xml の無いブックは断る。保存は、足した書式、フォント、塗り、罫線、表示の形式を styles.xml の後ろに足し、元の項目は書き換えない。ブックに同じ中身の書式（前の保存で足したものも）があればそれを使うので、開き直して同じ書式を当てても styles.xml は増えない

@@ -462,8 +462,8 @@ pub(all) struct FormatPatch {
   fill : FillPatch?
   horizontal : HAlign?
   wrap : Bool?
-  border : BorderPatch?
 }
+pub fn FormatPatch::none() -> Self
 
 #derive(Eq, @debug.Debug)
 pub(all) struct Formula {
@@ -879,6 +879,7 @@ pub struct StyleTable {
   dxfs : Array[DiffFormat]
   // private fields
 }
+pub fn StyleTable::border_derived_from(Self, Int32) -> Int32?
 pub fn StyleTable::check_num_fmt(Self, NumFmtSpec) -> Result[Unit, NumFmtError]
 pub fn StyleTable::colors(Self) -> ColorContext
 pub fn StyleTable::custom_num_fmts(Self) -> Array[(Int32, String)]
@@ -893,11 +894,11 @@ pub fn StyleTable::num_fmt_id_of(Self, NumFmtSpec) -> Result[Int32, NumFmtError]
 pub fn StyleTable::num_fmt_of(Self, Int32) -> Result[NumFmt, NumFmtError]
 pub fn StyleTable::num_fmt_spec_code(Self, NumFmtSpec) -> String?
 pub fn StyleTable::set_colors(Self, ColorContext) -> Unit
-pub fn StyleTable::set_kin(Self, xfs~ : Array[Int32], fonts~ : Array[Int32]) -> Unit
+pub fn StyleTable::set_kin(Self, xfs~ : Array[Int32], fonts~ : Array[Int32], borders? : Array[Int32]) -> Unit
 pub fn StyleTable::set_locale(Self, Locale) -> Unit
 pub fn StyleTable::set_num_fmt(Self, Int32, String) -> Unit
 pub fn StyleTable::with_dxf(Self, DiffFormat, reuse_from~ : Int32) -> Int32
-pub fn StyleTable::with_format(Self, Int32, FormatPatch) -> Result[Int32, NumFmtError]
+pub fn StyleTable::with_format(Self, Int32, FormatPatch, border? : BorderPatch) -> Result[Int32, NumFmtError]
 pub fn StyleTable::with_num_fmt(Self, Int32, Int32) -> Int32
 
 #derive(Eq, @debug.Debug)
