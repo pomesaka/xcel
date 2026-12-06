@@ -49,9 +49,10 @@ fn doc_failures(rows : Array[DocExample]) -> Array[String] {
       Exact(v) => got == v
       Rounded(x, digits) =>
         match got {
+          // 余裕は許す差に比べた割合で持つ。足し算の余裕（1e-12 など）だと、1.87E-13 のような小さな値の行が何でも通る
           Number(y) =>
             (y - x).abs() <=
-            0.5 * @math.pow(10.0, -digits.to_double()) + 1.0e-12
+            0.5 * @math.pow(10.0, -digits.to_double()) * (1.0 + 1.0e-9)
           _ => false
         }
     }
