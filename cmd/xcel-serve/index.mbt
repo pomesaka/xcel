@@ -84,9 +84,11 @@ const INDEX_TAIL : String =
   #|  #status-close:hover { color: var(--popover-foreground); }
   #|  #status-close:focus-visible { outline: var(--focus-outline-width) solid var(--ring); outline-offset: calc(var(--focus-outline-width) * -1); }
   #|  #status-close .ico { font-size: var(--icon-size-action); }
-  #|  /* 狭い幅では文が折り返して高くなり、帯の下に置くと格子の上の行（選んだセルのことが多い）を覆うので、画面の下に置く */
+  #|  /* 狭い幅では文が折り返して高くなり、帯の下に置くと格子の上の行（選んだセルのことが多い）を覆うので、画面の下に置く。
+  #|  下から出るパネルを開いている間は、パネルの上端の上に置く（パネルの下の行を覆わない） */
   #|  @media (max-width: 639px) {
   #|    #status { position: fixed; top: auto; bottom: var(--space-3); left: var(--space-3); right: var(--space-3); max-width: none; z-index: 5; }
+  #|    body.comments-open #status, body.agent-open #status { bottom: calc(var(--sheet-h) + var(--space-3)); }
   #|  }
   #|  /* ほかの書き手（CLI、ほかの画面）が見えていない所を変えた知らせ（flash_ui.mbt）。格子に重ねず、帯の 1 行に置く。
   #|  人が移るか閉じるまで残す。出来事の文と、移るか一覧を開くボタン、閉じるボタンを分ける。色は帯の対（header）。
@@ -236,13 +238,26 @@ const INDEX_TAIL : String =
   #|  .agent-row:focus-visible { outline: var(--focus-outline-width) solid var(--ring); outline-offset: calc(var(--focus-outline-width) * -1); }
   #|  .agent-place { font-weight: var(--weight-control); font-variant-numeric: tabular-nums; }
   #|  .agent-what { overflow-wrap: anywhere; }
+  #|  .agent-head { display: flex; align-items: stretch; }
+  #|  .agent-head .agent-row { flex: 1; min-width: 0; }
+  #|  .agent-expand { align-self: center; margin-right: var(--space-2); }
+  #|  .agent-expand[aria-expanded="true"] .ico { transform: rotate(180deg); }
+  #|  .agent-cells { list-style: none; margin: 0; padding: 0 0 var(--space-2); }
+  #|  .agent-cell { all: unset; box-sizing: border-box; display: flex; gap: var(--space-3); width: 100%; cursor: pointer;
+  #|    padding: var(--space-1) var(--space-4) var(--space-1) var(--space-6); font-variant-numeric: tabular-nums; }
+  #|  .agent-cell:hover { background: var(--accent); color: var(--accent-foreground); }
+  #|  .agent-cell:focus-visible { outline: var(--focus-outline-width) solid var(--ring); outline-offset: calc(var(--focus-outline-width) * -1); }
+  #|  .agent-cell .agent-place { flex: none; min-width: 5ch; }
+  #|  .agent-more { display: block; padding: var(--space-1) var(--space-4) var(--space-1) var(--space-6); color: var(--muted-foreground); }
   #|  #agent-seen[hidden] { display: none; }
   #|  .agent-empty, .agent-error { margin: 0; padding: var(--space-4); }
   #|  .agent-empty { color: var(--muted-foreground); }
   #|  .agent-error { color: var(--destructive); }
+  #|  /* 狭い幅で下から出るパネルの高さ。断りの吹き出しも、開いている間はこの上に置く */
+  #|  :root { --sheet-h: min(85dvh, max(60dvh, 26rem)); }
   #|  @media (max-width: 639px) {
   #|    body.comments-open, body.agent-open { --panel-open: 0px; }
-  #|    #comments, #agent-changes { position: fixed; top: auto; left: 0; right: 0; bottom: 0; width: auto; height: min(85dvh, max(60dvh, 26rem)); z-index: 4; border-left: 0;
+  #|    #comments, #agent-changes { position: fixed; top: auto; left: 0; right: 0; bottom: 0; width: auto; height: var(--sheet-h); z-index: 4; border-left: 0;
   #|      border-top: 1px solid var(--border); border-radius: var(--radius-drawer) var(--radius-drawer) 0 0; box-shadow: var(--shadow-lg); }
   #|  }
   #|  .view { display: flex; flex-direction: column; min-height: 0; flex: 1; }

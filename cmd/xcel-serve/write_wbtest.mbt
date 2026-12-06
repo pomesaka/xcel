@@ -349,7 +349,7 @@ test "元に戻す: before を書き戻すと元の中身に戻り、ほかで�
 }
 
 ///|
-test "book と cell の返事に version。--demo の path は null" {
+test "book と cell の返事に version、book にエージェントの書き込みの数。--demo の path は null" {
   let s = write_state()
   let e = Edits::new()
   send(s, e, "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"A1\",\"value\":2}]}")
@@ -357,6 +357,8 @@ test "book と cell の返事に version。--demo の path は null" {
   let b = book_reply(s, e)
   assert_eq(get(b, "version"), Json::number(1.0))
   assert_eq(get(b, "path"), Json::null())
+  // client の無い書き込みはエージェントの書き込み
+  assert_eq(get(b, "agent_writes"), Json::number(1.0))
   let sheet = s.book.sheet("Zeta").unwrap()
   let c = cell_input_json(s, e, sheet, @core.CellRef::parse("B1").unwrap())
   assert_eq(get(c, "input"), Json::string("=A1+1"))
@@ -368,21 +370,21 @@ test "book と cell の返事に version。--demo の path は null" {
 }
 
 ///|
-test "pending_changes: 並び順の無いセル（シートが無い）は出さない" {
+test "pending_changes: 並び順の無いセル（シートが無い）は出さず、before は最初の中身、版は最後に書いた版" {
   let log = ChangeLog::new()
   let k = (sheet : String) => {
     ({ sheet, at: { row: 0, col: 0, }, } : @calc.CellKey)
   }
-  log.track(k("A"), Value(Number(1.0)))
-  log.track(k("A"), Value(Number(2.0)))
-  log.track(k("Gone"), Value(Number(1.0)))
+  log.track(k("A"), Value(Number(1.0)), version=1)
+  log.track(k("A"), Value(Number(2.0)), version=3)
+  log.track(k("Gone"), Value(Number(1.0)), version=2)
   let out = pending_changes(
     log.cells,
     key => if key.sheet == "A" { Some(0) } else { None },
     _ => Value(Number(5.0)),
   )
   assert_eq(out.length(), 1)
-  assert_eq(out[0].1, Value(Number(1.0)))
+  assert_eq(out[0].1, { before: Value(Number(1.0)), version: 3, })
 }
 
 ///|

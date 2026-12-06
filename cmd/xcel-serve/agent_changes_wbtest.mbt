@@ -159,6 +159,7 @@ test "記録: エージェントの clear は人の記録を消さない。JSON 
         "before": { "value": Json::null() },
         "after": { "value": 5 },
         "text": "5",
+        "version": 2,
       },
     ],
     "removed": [],
@@ -256,6 +257,21 @@ test "記録: 人とエージェントの set と move と並べ替えをどう�
           msg="round \{round}: " + steps.join(" / "),
         )
       }
+      // 帯のボタンの件数は、一覧に出る版の数と同じ
+      let shown : Map[String, Unit] = Map([])
+      let listed = changes_json(s, e, e.agent, false)
+      for key in ["changes", "removed"] {
+        if get(listed, key) is Array(list) {
+          for x in list {
+            shown[get(x, "version").stringify()] = ()
+          }
+        }
+      }
+      assert_eq(
+        agent_writes(s, e),
+        shown.length(),
+        msg="round \{round}: " + steps.join(" / "),
+      )
       for key, _ in e.human.cells {
         assert_false(
           e.agent.cells.contains(key),
@@ -264,5 +280,216 @@ test "記録: 人とエージェントの set と move と並べ替えをどう�
         )
       }
     }
+  }
+}
+
+///|
+/// 記録 log の changes を「番地 before version」の文で読む（シート、行、列の順）。
+fn versions_of(s : State, e : Edits, log : ChangeLog) -> Array[String] {
+  match get(changes_json(s, e, log, false), "changes") {
+    Array(list) =>
+      list.map(c => {
+        "\{get(c, "sheet").stringify()}!\{get(c, "at").stringify()} \{get(c, "before").stringify()} v\{get(c, "version").stringify()}"
+      })
+    _ => ["?"]
+  }
+}
+
+///|
+test "記録: version はセルを最後に書いた書き込みの版で、運ばれた記録、戻った記録、ずれた記録は元の版のまま" {
+  // (名前, 手, 人の記録とエージェントの記録の期待)
+  let cases : Array[
+    (
+      String,
+      (State, Edits, @comment.Comments) -> Unit,
+      (Array[String], Array[String]),
+    ),
+  ] = [
+    (
+      "1 回の set の 2 セルは同じ版",
+      (s, e, _) => {
+        send(
+          s, e, "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"A1\",\"value\":2},{\"at\":\"D1\",\"value\":5}]}",
+        )
+        |> ignore
+      },
+      (
+        [],
+        [
+          "\"Zeta\"!\"A1\" {\"value\":1} v1", "\"Zeta\"!\"D1\" {\"value\":null} v1",
+        ],
+      ),
+    ),
+    (
+      "同じセルを 2 回書くと before は最初、版は 2 回目",
+      (s, e, _) => {
+        send(s, e, set_body("", "A1", "2")) |> ignore
+        send(s, e, set_body("", "A1", "3")) |> ignore
+      },
+      ([], ["\"Zeta\"!\"A1\" {\"value\":1} v2"]),
+    ),
+    (
+      "move の元と先と、書き換えた式は move の版",
+      (s, e, cs) => {
+        send(s, e, set_body("", "D1", "5")) |> ignore
+        send_move(s, e, cs, { "sheet": "Zeta", "from": "A1", "to": "E5" })
+        |> ignore
+      },
+      (
+        [],
+        [
+          "\"Zeta\"!\"A1\" {\"value\":1} v2", "\"Zeta\"!\"B1\" {\"formula\":\"A1+1\"} v2",
+          "\"Zeta\"!\"C1\" {\"formula\":\"A1:A2\"} v2", "\"Zeta\"!\"D1\" {\"value\":null} v1",
+          "\"Zeta\"!\"E5\" {\"value\":null} v2", "\"Alpha\"!\"A1\" {\"formula\":\"Zeta!A1*10\"} v2",
+        ],
+      ),
+    ),
+    (
+      "エージェントの move で運ばれた人の記録は、人の書いた版のまま",
+      (s, e, cs) => {
+        send(s, e, set_body("web", "E5", "7")) |> ignore
+        send_move(s, e, cs, { "sheet": "Zeta", "from": "E5", "to": "E9" })
+        |> ignore
+      },
+      (
+        ["\"Zeta\"!\"E9\" {\"value\":null} v1"],
+        ["\"Zeta\"!\"E5\" {\"value\":7} v2"],
+      ),
+    ),
+    (
+      "並べ替えで中身の変わったセルは並べ替えの版",
+      (s, e, cs) => {
+        send(s, e, set_body("", "D1", "3")) |> ignore
+        send(s, e, set_body("", "D2", "1")) |> ignore
+        let body : Json = {
+          "sheet": "Zeta",
+          "range": "D1:D2",
+          "keys": [{ "col": "D", "order": "asc" }],
+          "client": "",
+        }
+        handle_sort(s, e, cs, body.stringify()) |> ignore
+      },
+      (
+        [],
+        [
+          "\"Zeta\"!\"D1\" {\"value\":null} v3", "\"Zeta\"!\"D2\" {\"value\":null} v3",
+        ],
+      ),
+    ),
+    (
+      "行の挿入でずれた記録は、書いた版のまま",
+      (s, e, cs) => {
+        send(s, e, set_body("", "A3", "5")) |> ignore
+        send_lines(s, e, cs, Rows, Insert, { "sheet": "Zeta", "at": 0 })
+        |> ignore
+      },
+      ([], ["\"Zeta\"!\"A4\" {\"value\":null} v1"]),
+    ),
+    (
+      "行の削除を元に戻すと、消えた帯の記録が元の版で戻る",
+      (s, e, cs) => {
+        send(s, e, set_body("", "D3", "5")) |> ignore
+        let (_, deleted, _) = send_lines(s, e, cs, Rows, Delete, {
+          "sheet": "Zeta",
+          "at": 2,
+        })
+        send_lines(s, e, cs, Rows, Insert, undo_of(deleted)) |> ignore
+      },
+      ([], ["\"Zeta\"!\"D3\" {\"value\":null} v1"]),
+    ),
+  ]
+  for c in cases {
+    let s = write_state()
+    let e = Edits::new()
+    (c.1)(s, e, @comment.Comments::new())
+    let got = (versions_of(s, e, e.human), versions_of(s, e, e.agent))
+    assert_eq(got, c.2, msg=c.0 + ": " + @debug.to_string(got))
+  }
+}
+
+///|
+test "agent_writes: 一覧に出るエージェントの書き込みの数を、セルと削除の版を重ねずに数える" {
+  // (名前, 手, 期待の数)
+  let cases : Array[(String, (State, Edits, @comment.Comments) -> Unit, Int32)] = [
+    ("書き込みが無い", (_, _, _) => (), 0),
+    (
+      "1 回の set の 2 セルは 1",
+      (s, e, _) => {
+        send(
+          s, e, "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"A1\",\"value\":2},{\"at\":\"D1\",\"value\":5}]}",
+        )
+        |> ignore
+      },
+      1,
+    ),
+    (
+      "別のセルへ 2 回は 2",
+      (s, e, _) => {
+        send(s, e, set_body("", "A1", "2")) |> ignore
+        send(s, e, set_body("", "D1", "5")) |> ignore
+      },
+      2,
+    ),
+    (
+      "同じセルへ 2 回は 1",
+      (s, e, _) => {
+        send(s, e, set_body("", "A1", "2")) |> ignore
+        send(s, e, set_body("", "A1", "3")) |> ignore
+      },
+      1,
+    ),
+    (
+      "書いて元の中身に戻したセルは数えない",
+      (s, e, _) => {
+        send(s, e, set_body("", "A1", "2")) |> ignore
+        send(s, e, set_body("", "A1", "1")) |> ignore
+      },
+      0,
+    ),
+    (
+      "人が上書きしたセルは数えない",
+      (s, e, _) => {
+        send(s, e, set_body("", "D1", "5")) |> ignore
+        send(s, e, set_body("web", "D1", "6")) |> ignore
+      },
+      0,
+    ),
+    (
+      "人の書き込みだけなら 0",
+      (s, e, _) => send(s, e, set_body("web", "D1", "6")) |> ignore,
+      0,
+    ),
+    (
+      "見た後は 0 で、続けて書くと 1",
+      (s, e, _) => {
+        send(s, e, set_body("", "D1", "5")) |> ignore
+        changes_json(s, e, e.agent, true) |> ignore
+        send(s, e, set_body("", "D2", "5")) |> ignore
+      },
+      1,
+    ),
+    (
+      "行の削除と、その削除で #REF! になった式は同じ版で 1",
+      (s, e, cs) => {
+        // 人が書いた D5 の式が、エージェントの削除で #REF! になる
+        send(
+          s, e, "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"D5\",\"formula\":\"A3\"}],\"client\":\"web\"}",
+        )
+        |> ignore
+        send_lines(s, e, cs, Rows, Delete, { "sheet": "Zeta", "at": 2 })
+        |> ignore
+      },
+      1,
+    ),
+  ]
+  for c in cases {
+    let s = write_state()
+    let e = Edits::new()
+    (c.1)(s, e, @comment.Comments::new())
+    assert_eq(
+      agent_writes(s, e),
+      c.2,
+      msg=c.0 + ": " + changes_json(s, e, e.agent, false).stringify(),
+    )
   }
 }

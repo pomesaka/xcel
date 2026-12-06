@@ -81,8 +81,8 @@ priv struct Flash {
   ranges : Array[@core.Range]
   /// 光り始めた時刻（now）
   from : Double
-  /// 見えているかをまだ決めていなければ、見えていないときに帯に積む（書き手, 変えた所）
-  mut pending : (Author, Changed)?
+  /// 見えているかをまだ決めていなければ、見えていないときに帯に積む知らせ
+  mut pending : Notice?
 }
 
 ///|
@@ -385,10 +385,16 @@ fn flash_seen(
 /// 帯に積んだ知らせの 1 件。
 /// 文は持たず、描くたびに今のシートで作る（積んだ後にシートを移っても、どのシートの話かを読めるように）。
 priv struct Notice {
-  /// CLI なら、エージェントの変更の一覧に載る
   author : Author
   changed : Changed
+  /// エージェントの変更の一覧（サーバーの記録）に載る種類の変更か。CLI のセルの中身の変更、行と列とセルの削除、
+  /// 移動、並べ替えだけが載る（書式、大きさ、隠れ、結合、フィルター、規則、シートの編集は記録に入らない）
+  listed : Bool
 }
+
+///|
+/// エージェントの変更の記録（cmd/xcel-serve の ChangeLog）に入る event の種類。
+let listed_event_names : Array[String] = ["change", "rows", "move", "sort"]
 
 ///|
 /// 知らせから移る先。最初の範囲で、無ければシートを開くだけ。
@@ -407,8 +413,8 @@ priv enum NoticeGo {
 
 ///|
 /// 帯の知らせの（文, ボタンの文と行き先）。知らせが無ければ None。current は今のシートの名前。
-/// 1 件なら出来事の文と移る先を、2 件からは回数でまとめる。まとめた中に CLI の変更があれば、押すとエージェントの
-/// 変更の一覧を開く。ほかの画面の変更だけなら、最後の所へ移る。
+/// 1 件なら出来事の文と移る先を、2 件からは回数でまとめる。まとめた中に一覧に載る CLI の変更があれば、押すと
+/// エージェントの変更の一覧を開く。無ければ（ほかの画面の変更か、CLI の書式や大きさの変更だけなら）、最後の所へ移る。
 fn notice_view(
   list : Array[Notice],
   current : String,
@@ -439,7 +445,7 @@ fn notice_view(
   }
   // 数えるのは変えた回数（event の数）。1 回の書き込みで何セルを変えたかは数えない
   let text = "\{who}\{list.length()}回変えた"
-  if list.iter().any(n => n.author is Cli) {
+  if list.iter().any(n => n.author is Cli && n.listed) {
     return Some((text, Some(("一覧を開く", OpenList))))
   }
   match list.rev_iter().find_first(n => n.changed.reachable) {
@@ -503,6 +509,11 @@ fn notice_close(app : App) -> Unit {
 ///|
 /// 版を上げる event を受けた。ほかの書き手の変更なら、光らせる範囲に積み、次の描画で光らせるか帯に知らせる。
 fn flash_event(app : App, name : String, j : Json) -> Unit {
+  let writes = match field(j, "agent_writes") {
+    Some(Number(n, ..)) => Some(n.to_int())
+    _ => None
+  }
+  agent_writes_event(app, writes)
   guard str(field(j, "client")) is Some(client) &&
     author_of(client, app.client) is Some(author) &&
     changed_of_event(name, j) is Some(c) else {
@@ -512,11 +523,12 @@ fn flash_event(app : App, name : String, j : Json) -> Unit {
     sheet: c.sheet,
     ranges: flash_ranges(c.ranges),
     from: now(),
-    pending: Some((author, c)),
+    pending: Some({
+      author,
+      changed: c,
+      listed: author is Cli && listed_event_names.contains(name),
+    }),
   })
-  if author is Cli {
-    agent_changes_event(app)
-  }
   schedule(app)
 }
 
@@ -572,12 +584,12 @@ fn draw_flashes(app : App, sv : SheetView, vw : Double, vh : Double) -> Unit {
   let (sx, sy) = (pos[0], pos[1])
   let color = grid_theme_color("--info")
   for f in app.flashes {
-    if f.pending is Some((author, c)) {
+    if f.pending is Some(n) {
       f.pending = None
       if !flash_seen(sv, f.sheet, f.ranges, sx, sy, vw, vh) {
-        app.notices.push({ author, changed: c, })
+        app.notices.push(n)
         render_notice(app)
-        announce(notice_text(author, c, sv.name), false)
+        announce(notice_text(n.author, n.changed, sv.name), false)
       }
     }
     if f.sheet != sv.name {

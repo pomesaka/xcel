@@ -173,9 +173,10 @@ test "notice_text: 今のシートなら S! を省き、範囲が 2 つ以上な
 }
 
 ///|
-test "notice_view: 1 件は今のシートで作った文と移る先、2 件からは回数でまとめ、CLI があれば一覧を開く" {
+test "notice_view: 1 件は今のシートで作った文と移る先、2 件からは回数でまとめ、一覧に載る CLI の変更があれば一覧を開く" {
   let n = (author : Author, sheet : String, at : String?, reachable : Bool) => Notice::{
     author,
+    listed: author is Cli,
     changed: {
       sheet,
       ranges: match at {
@@ -261,6 +262,15 @@ test "notice_view: 1 件は今のシートで作った文と移る先、2 件か
       Some(
         ("CLI とほかの画面から2回変えた", Some("一覧を開く")),
       ),
+    ),
+    // CLI の大きさや書式の変更（一覧に載らない）だけなら、空の一覧を開かずに最後の所へ移る
+    (
+      [
+        { ..n(Cli, "S", Some("A1"), true), listed: false, },
+        { ..n(Cli, "S", Some("B1"), true), listed: false, },
+      ],
+      "S",
+      Some(("CLI から2回変えた", Some("最後の所へ移る"))),
     ),
   ]
   for c in cases {
