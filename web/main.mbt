@@ -10,6 +10,8 @@ priv struct CellData {
   borders : Sides?
   /// 文字の幅。初めて描くときに測って持つ。負なら未だ測っていない。
   mut width : Double
+  /// 折り返すセル（FLAG_WRAP）の、分けた行と、分けたときの幅（wrap_lines）。幅が変われば分け直す
+  mut wrapped : (Double, Array[String])?
 }
 
 ///|
@@ -470,6 +472,7 @@ fn SheetView::put_chunk(
             _ => None
           },
           width: -1.0,
+          wrapped: None,
         })
       }
     _ => ()
@@ -671,6 +674,45 @@ fn draw_block(
       let avail = w - 2.0 * pad
       let align = align_of(d.flags)
       let color = d.color.unwrap_or("#1f1f1f")
+      // 折り返すセルは、列の幅で行に分けて下揃えで描き、隣へはみ出さない。数は Excel と同じく折り返さない
+      if (d.flags & @view.FLAG_WRAP) != 0 && (d.flags & @view.FLAG_NUMBER) == 0 {
+        if c >= c0 {
+          let lines = match d.wrapped {
+            Some((at, lines)) if at == avail => lines
+            _ => {
+              let lines = wrap_lines(d.text, avail, t => {
+                measure_text(ctx, t, font)
+              })
+              d.wrapped = Some((avail, lines))
+              lines
+            }
+          }
+          let n = lines.length()
+          for i, line in lines {
+            // 下の行から上へ積み、セルの上の端より上に出る行は描かない
+            let ly = y + h - 5.0 - (n - 1 - i).to_double() * wrap_line_h
+            if ly < y {
+              continue
+            }
+            texts.push({
+              text: line,
+              x: if align == 1 {
+                x + w - pad
+              } else if align == 2 {
+                x + w / 2.0
+              } else {
+                x + pad
+              },
+              y: ly,
+              align,
+              font,
+              color,
+              clip: Some((x, y, w, h)),
+            })
+          }
+        }
+        continue
+      }
       if (d.flags & @view.FLAG_NUMBER) != 0 && d.width > avail {
         // 数は切らずに # で埋める（Excel と同じ）
         if c >= c0 {
