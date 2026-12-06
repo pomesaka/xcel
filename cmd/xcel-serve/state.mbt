@@ -22,6 +22,10 @@ priv struct State {
   mut saved_sheet_edits : Int32
   /// 起動したときの今の日付と時刻。シートの編集で Calc を作り直すときに同じ値を渡す
   now : Double
+  /// 最後に答えた cf の問い（POST /api/read）の（版、問いの JSON の文字、答え）。同じ版の同じ問いには評価し直さずに返す。
+  /// ブックの値と書式と規則は版を上げる書き込みでしか変わらず、版は上がるだけなので、版が違えば使わない
+  /// （TODAY() と NOW() は起動したときの値に決まっている）
+  mut cf_answer : (Int32, String, Json)?
 }
 
 ///|
@@ -88,6 +92,7 @@ fn State::new(file : String, opened : Opened, now : Double) -> State {
     saved_line_edits: 0,
     saved_sheet_edits: 0,
     now,
+    cf_answer: None,
   }
 }
 

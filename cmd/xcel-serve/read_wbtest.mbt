@@ -96,3 +96,31 @@ test "POST /api/read: 読めない本文と無いシートは 400 の error" {
     assert_true(j is Object(o) && o.get("error") is Some(String(_)), msg=c.0)
   }
 }
+
+///|
+test "POST /api/read: cf は同じ版の同じ問いに前の答えを返し、書き込みの後は評価し直す" {
+  let (s, e) = bold_rule_state()
+  let cf = (rule : Int32?) => {
+    let body = @view.ReadQuery::Cf(
+      sheet=Some("Zeta"),
+      range=None,
+      header_row=None,
+      rule~,
+    ).to_json()
+    let (status, j) = read_reply(s, e, body.stringify())
+    assert_eq(status, 200, msg=j.stringify())
+    j
+  }
+  let first = cf(None)
+  // 同じ版の同じ問いは、評価し直さずに同じ答えの物を返す
+  assert_true(physical_equal(cf(None), first))
+  handle_set(
+    s, e, "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"A1\",\"value\":9}]}",
+  )
+  |> ignore
+  // 版が上がれば、同じ問いでも評価し直し、書いた値で塗る
+  let after = cf(None)
+  assert_not_eq(after, first)
+  // 問いが違えば控えを使わない
+  assert_false(physical_equal(cf(Some(1)), after))
+}

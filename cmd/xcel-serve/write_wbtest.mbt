@@ -761,17 +761,18 @@ test "set: /api/book の today で打った日付と時刻を読み、標準の�
 }
 
 ///|
-test "GET /api/cells: 条件付き書式は、書き込みの後の塊を新しい値で当てる" {
+/// write_state の Zeta の A2:A3 に、行だけで決まる $A1 と列だけで決まる A$1 を比べて太字と塗りを当てる規則
+/// （評価器が部分木の値を控える形）を足し、A2 に 2 を書いた状態。A2 は A1 が 5 より大きいと太字で赤く塗る。
+fn bold_rule_state() -> (State, Edits) {
   let s = write_state()
   let e = Edits::new()
   let z = s.book.sheet("Zeta").unwrap()
-  // A2:A3 に、行だけで決まる $A1 と列だけで決まる A$1 を比べる規則（評価器が部分木の値を控える形）
   s.book.styles.dxfs.push({
     num_fmt: None,
     bold: Some(true),
     italic: None,
     font_color: None,
-    fill: None,
+    fill: Some(Solid(Rgb(0xFFFF0000))),
   })
   z
   .add_conditional_format({
@@ -786,6 +787,18 @@ test "GET /api/cells: 条件付き書式は、書き込みの後の塊を新し�
     ],
   })
   .unwrap()
+  // 文字の無いセルは塊に入らないので、A2 に値を置く
+  handle_set(
+    s, e, "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"A2\",\"value\":2}]}",
+  )
+  |> ignore
+  (s, e)
+}
+
+///|
+test "GET /api/cells: 条件付き書式は、書き込みの後の塊を新しい値で当てる" {
+  let (s, e) = bold_rule_state()
+  let z = s.book.sheet("Zeta").unwrap()
   let bold_a2 = () => {
     guard s.chunk_json(z, 0, 0) is Some(Object(o)) &&
       o.get("cells") is Some(Array(cells)) else {
@@ -798,11 +811,6 @@ test "GET /api/cells: 条件付き書式は、書き込みの後の塊を新し�
       (flags.to_int() & @view.FLAG_BOLD) != 0
     })
   }
-  // 文字の無いセルは塊に入らないので、A2 に値を置く
-  handle_set(
-    s, e, "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"A2\",\"value\":2}]}",
-  )
-  |> ignore
   assert_false(bold_a2())
   let (status, _, _) = handle_set(
     s, e, "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"A1\",\"value\":9}]}",

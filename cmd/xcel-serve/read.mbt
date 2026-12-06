@@ -10,8 +10,22 @@ fn read_reply(state : State, edits : Edits, body : String) -> (Int32, Json) {
     Ok(q) => q
     Err(m) => return (400, error_json(m))
   }
+  // cf は塗りを規則の範囲のセルの数だけ評価するので、同じ版の同じ問いには前の答えを返す
+  let key = if query is Cf(_) {
+    Some(query.to_json().stringify())
+  } else {
+    None
+  }
+  match (key, state.cf_answer) {
+    (Some(k), Some((v, q, reply))) if v == edits.version && q == k =>
+      return (200, reply)
+    _ => ()
+  }
   let reply = @view.answer(query, state.read_source(written=edits.version > 0)) catch {
     @view.ReadError(m) => return (400, error_json(m))
+  }
+  if key is Some(k) {
+    state.cf_answer = Some((edits.version, k, reply))
   }
   (200, reply)
 }
