@@ -222,6 +222,10 @@ pub fn parse_set_body(j : Json) -> Result[SetBody, String] {
       @core.CellRef::parse(a1.to_upper()) is Some(at) else {
       return Err("at にセルの番地（B3 など）を書く")
     }
+    // 同じセルを 2 回書く本文は、どちらを残すかが決まらない。元に戻す本文（written の before）も途中の中身に戻す
+    guard !cells.iter().any(w => w.at == at) else {
+      return Err(a1 + ": 同じセルを cells に 2 回書かない")
+    }
     let body : Map[String, Json] = Map([])
     for k, v in c {
       if k != "at" &&

@@ -101,18 +101,16 @@ test "set: 式は = が付いていてもいなくても、= を除いて持つ"
 }
 
 ///|
-test "set: 1 つの要求の中は順に書き、版は 1 だけ上がる" {
+test "set: 1 つの要求でいくつのセルを書いても、版は 1 だけ上がる" {
   let s = write_state()
   let e = Edits::new()
   let (_, reply, changed) = send(
-    s, e, "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"A1\",\"value\":2},{\"at\":\"A1\",\"value\":3}]}",
+    s, e, "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"A1\",\"value\":2},{\"at\":\"F9\",\"value\":3}]}",
   )
   assert_true(changed)
   assert_eq(e.version, 1)
-  assert_eq(
-    get(reply, "written").stringify(),
-    "[{\"at\":\"A1\",\"before\":{\"value\":1},\"after\":{\"value\":2}},{\"at\":\"A1\",\"before\":{\"value\":2},\"after\":{\"value\":3}}]",
-  )
+  guard get(reply, "written") is Array(written) else { fail("written") }
+  assert_eq(written.length(), 2)
 }
 
 ///|
@@ -130,6 +128,8 @@ test "set: 断るときは 1 つも書かず、版も上げない" {
     ("{\"sheet\":\"Nope\",\"cells\":[\{ok}]}", 404),
     ("{\"sheet\":\"Zeta\",\"cells\":[\{ok}],\"base\":1}", 400),
     ("{\"sheet\":\"Zeta\",\"cells\":[\{ok}],\"base\":-1}", 400),
+    // 同じセルを 2 回書く本文
+    ("{\"sheet\":\"Zeta\",\"cells\":[\{ok},{\"at\":\"a1\",\"value\":3}]}", 400),
   ]
   for c in cases {
     let s = write_state()

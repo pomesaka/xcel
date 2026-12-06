@@ -316,41 +316,48 @@ test "parse_input: 年を省いた日付は today の年にし、時刻だけも
 
 ///|
 test "SetBody: num_fmt、style、kind を往復し、両方書くか整数でないか、式でないセルの kind は断る" {
-  let at = @core.CellRef::parse("B3").unwrap()
+  // 同じセルを 2 回書く本文は断るので、セルごとに行を変える
+  let at = (row : Int32) => @core.CellRef::parse("B\{row}").unwrap()
   let body : @view.SetBody = {
     sheet: "S",
     cells: [
       {
-        at,
+        at: at(1),
         entry: Value(Number(1.0)),
         expect: None,
         style: Some(Typed(Builtin(14))),
         kind: None,
       },
       {
-        at,
+        at: at(2),
         entry: Value(Number(1.5)),
         expect: None,
         style: Some(Typed(Code("\"$\"#,##0"))),
         kind: None,
       },
       {
-        at,
+        at: at(3),
         entry: Value(Number(2.0)),
         expect: None,
         style: Some(Restore(to=3, expect=5)),
         kind: None,
       },
-      { at, entry: Value(Number(3.0)), expect: None, style: None, kind: None, },
       {
-        at,
+        at: at(4),
+        entry: Value(Number(3.0)),
+        expect: None,
+        style: None,
+        kind: None,
+      },
+      {
+        at: at(5),
         entry: Formula("A1"),
         expect: None,
         style: None,
         kind: Some(Normal),
       },
       {
-        at,
+        at: at(6),
         entry: Formula("A1"),
         expect: None,
         style: None,
@@ -381,6 +388,10 @@ test "SetBody: num_fmt、style、kind を往復し、両方書くか整数でな
     // 配列数式は書けない。kind は式のセルにだけ付ける
     ("{\"at\":\"A1\",\"formula\":\"1\",\"kind\":\"array\"}", true),
     ("{\"at\":\"A1\",\"value\":1,\"kind\":\"normal\"}", true),
+    // 同じセルを 2 回書かない。番地の大文字と小文字は同じセル
+    ("{\"at\":\"A1\",\"value\":1},{\"at\":\"B1\",\"value\":2}", false),
+    ("{\"at\":\"A1\",\"value\":1},{\"at\":\"A1\",\"value\":2}", true),
+    ("{\"at\":\"a1\",\"value\":1},{\"at\":\"A1\",\"value\":2}", true),
   ]
   for c in cases {
     let j = @json.parse("{\"sheet\":\"S\",\"cells\":[\{c.0}]}")
