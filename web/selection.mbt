@@ -17,6 +17,11 @@ priv struct Selection {
   anchor : (Int32, Int32)
   /// 範囲の、起点と向かい合う動く角。範囲が 1 つのセルなら起点と同じ。
   corner : (Int32, Int32)
+  /// Tab で打ち進めているときの、最初に Tab を押した列。次の Enter で、下の行のこの列へ戻る（Excel の動き）。
+  /// Some になるのは、1 つのセルか 1 つの結合を選んで Tab で送った結果と、その後の Shift+Tab の結果だけ。ほかの出来事（Enter、Shift+Enter、
+  /// 矢印、押す、広げる、範囲の中で送る）の結果は None。行と列の編集とつなぎ直しでは、打つ先と同じくずらす
+  /// FIXME: Microsoft の文書で未確認（Keyboard shortcuts in Excel は Enter を「下のセルを選ぶ」とだけ書く）。Shift+Enter でも戻るかも未確認なので、忘れる
+  tab_col : Int32?
 }
 
 ///|
@@ -26,7 +31,7 @@ fn Selection::at(merges : Array[Merge], r : Int32, c : Int32) -> Selection {
     Some(m) => (m.r0, m.c0)
     None => (r, c)
   }
-  { cursor: p, anchor: p, corner: p, }
+  { cursor: p, anchor: p, corner: p, tab_col: None, }
 }
 
 ///|
@@ -46,7 +51,7 @@ fn Selection::range(self : Selection, merges : Array[Merge]) -> Merge {
 /// 範囲の中で打つ先を送った後なら、起点を打つ先に戻してから広げる（打つ先がいつも範囲の中にあるように）。
 /// FIXME: Excel で打つ先を送った後に Shift と矢印を押したとき、どこを起点に広げるかを Microsoft の文書で確かめられていない
 fn Selection::widen_to(self : Selection, r : Int32, c : Int32) -> Selection {
-  { cursor: self.cursor, anchor: self.cursor, corner: (r, c), }
+  { cursor: self.cursor, anchor: self.cursor, corner: (r, c), tab_col: None, }
 }
 
 ///|
@@ -118,8 +123,21 @@ fn Selection::advance(
       dr,
       dc,
     ) {
-    Some(p) => { ..self, cursor: p, }
-    None => self.move_by(rows, cols, merges, dr, dc)
+    Some(p) => { ..self, cursor: p, tab_col: None, }
+    None =>
+      match (dr, dc, self.tab_col) {
+        // Tab: 最初の Tab の列を覚え、続く Tab と Shift+Tab では変えない。覚えていない Shift+Tab は覚えない
+        (0, 1, _) | (0, -1, Some(_)) => {
+          let next = self.move_by(rows, cols, merges, dr, dc)
+          { ..next, tab_col: Some(self.tab_col.unwrap_or(self.cursor.1)), }
+        }
+        // Enter: 覚えた列の今の行のセルから、Enter と同じく下へ（非表示の行と結合を飛ばす）
+        (1, 0, Some(c)) => {
+          let (r, c) = move_cell(rows, cols, merges, self.cursor.0, c, 1, 0)
+          Selection::at(merges, r, c)
+        }
+        _ => self.move_by(rows, cols, merges, dr, dc)
+      }
   }
 }
 
@@ -141,6 +159,7 @@ fn Selection::shift_lines(
     cursor: shift(self.cursor),
     anchor: shift(self.anchor),
     corner: shift(self.corner),
+    tab_col: self.tab_col.map(c => shift((self.cursor.0, c)).1),
   }
 }
 
@@ -158,5 +177,6 @@ fn Selection::clamp(self : Selection, rows : Int32, cols : Int32) -> Selection {
     cursor: fit(self.cursor),
     anchor: fit(self.anchor),
     corner: fit(self.corner),
+    tab_col: self.tab_col.map(c => fit((self.cursor.0, c)).1),
   }
 }

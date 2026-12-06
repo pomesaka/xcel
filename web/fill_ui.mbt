@@ -178,6 +178,7 @@ fn finish_fill(app : App, f : Filling) -> Unit {
           cursor: (f.src.r0, f.src.c0),
           anchor: (all.r0, all.c0),
           corner: (all.r1, all.c1),
+          tab_col: None,
         }
         apply_selection(app, sv, next, (all.r1, all.c1), load=true)
       },
