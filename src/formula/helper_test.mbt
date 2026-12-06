@@ -30,8 +30,9 @@ fn env_of(
     sp[if x.0.contains("!") { x.0 } else { "Sheet1!" + x.0 }] = x.1
   }
   let nm : Map[String, String] = Map([])
+  // Env の決めどおり、名前は大文字小文字を区別せずに引く
   for n in names {
-    nm[n.0] = n.1
+    nm[n.0.to_upper()] = n.1
   }
   {
     sheet: "Sheet1",
@@ -54,7 +55,7 @@ fn env_of(
       @core.NumFmt::parse(fm.get(s + "!" + c.to_a1()).unwrap_or("General"))
     },
     defined_name: n => {
-      match nm.get(n) {
+      match nm.get(n.to_upper()) {
         Some(f) => Some(@formula.parse(f) catch { _ => panic() })
         None => None
       }

@@ -723,3 +723,32 @@ test "GET /api/cell: HYPERLINK の式のセルだけ link に評価した行き�
   assert_eq(status, 200)
   assert_eq(link("D1"), Some(Json::string("https://example.com/7")))
 }
+
+///|
+test "GET /api/cell: Google の書き出しの包みの式のセルだけ google に元の式を返す" {
+  let s = write_state()
+  let e = Edits::new()
+  let (status, reply, _) = send(
+    s, e, "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"D1\",\"formula\":\"IFERROR(__xludf.DUMMYFUNCTION(\\\"=GOOGLEFINANCE(\\\"\\\"X\\\"\\\")\\\"),5)\"},{\"at\":\"D2\",\"formula\":\"IFERROR(__xludf.DUMMYFUNCTION(\\\"\\\"\\\"COMPUTED_VALUE\\\"\\\"\\\"),6)\"}]}",
+  )
+  assert_eq(status, 200, msg=reply.stringify())
+  let sheet = s.book.sheet("Zeta").unwrap()
+  let google = at => {
+    guard cell_input_json(s, e, sheet, @core.CellRef::parse(at).unwrap())
+      is Object(o) else {
+      fail("オブジェクトでない")
+    }
+    o.get("google")
+  }
+  assert_eq(
+    google("D1"),
+    Some({ "formula": Json::string("GOOGLEFINANCE(\"X\")") }),
+  )
+  assert_eq(google("D2"), Some({ "array_part": true }))
+  assert_eq(google("A1"), None)
+  // 包みの式は計算し、IFERROR が書き出した値を返す
+  assert_eq(
+    sheet.get(@core.CellRef::parse("D1").unwrap()).map(c => c.value),
+    Some(Number(5.0)),
+  )
+}

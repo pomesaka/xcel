@@ -35,6 +35,14 @@ test "読んだ式を元の綴りに戻す" {
     ("_xlfn.TEXTJOIN(\",\",TRUE,A1:A3)", "_xlfn.TEXTJOIN(\",\",TRUE,A1:A3)"),
     ("TEXTJOIN(\",\",TRUE,A1)", "_xlfn.TEXTJOIN(\",\",TRUE,A1)"),
     ("_xlfn.FUTUREFN(1)", "_xlfn.FUTUREFN(1)"),
+    // 実装していない関数は、読んだ綴りのまま書く（大文字に揃えない）
+    ("myFunc(1)+Webservice(A1)", "myFunc(1)+Webservice(A1)"),
+    ("_xlfn.futureFn(1)", "_xlfn.futureFn(1)"),
+    // Google の書き出しの包み。DUMMYFUNCTION は __xludf. を付けて書く
+    (
+      "IFERROR(__xludf.DUMMYFUNCTION(\"=GOOGLEFINANCE(\"\"X\"\")\"),5)", "IFERROR(__xludf.DUMMYFUNCTION(\"=GOOGLEFINANCE(\"\"X\"\")\"),5)",
+    ),
+    ("__XLUDF.dummyfunction(\"x\")", "__xludf.DUMMYFUNCTION(\"x\")"),
     // 新しい関数の接頭辞。シートの式だけの関数は _xlws. も付く
     ("SEQUENCE(2)", "_xlfn.SEQUENCE(2)"),
     ("sort(A1:A3)", "_xlfn._xlws.SORT(A1:A3)"),

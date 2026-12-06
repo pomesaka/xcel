@@ -548,3 +548,8 @@ extern "js" fn show_suggest(json : String) -> Unit =
   #|  const act = d.items.findIndex((it) => it.active);
   #|  expand(d.items.length > 0, act >= 0 ? "fn-opt-" + (d.first + act) : null);
   #|}
+
+///|
+/// 数式バーの右に、Google の書き出しの元の式を出す。空なら隠す。長くて切れた文字は title で全部見せる。
+extern "js" fn set_google_source(text : String) -> Unit =
+  #|(text) => { const el = document.getElementById("google-src"); el.textContent = text; el.title = text; el.hidden = text === ""; }
