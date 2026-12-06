@@ -36,6 +36,9 @@ test "配列の評価では、1 つの値として読む引数を要素ごとに
     // 入れ子でも持ち上がる
     ("LEN(UPPER(A1:A3))", col([n(2.0), n(0.0), n(3.0)])),
     ("ISBLANK(A1:A3)", col([b(false), b(true), b(false)])),
+    // IFERROR と IFNA は、エラーの要素だけを置き換える
+    ("IFERROR({1,#DIV/0!,3},\"e\")", row([n(1.0), t("e"), n(3.0)])),
+    ("IFNA({#N/A,#DIV/0!},0)", row([n(0.0), err(Div0)])),
     // 1 つのセルの範囲と 1 つの要素の配列は持ち上げない
     ("LEN(A1:A1)", Scalar(n(2.0))),
     ("LEN({\"ab\"})", Scalar(n(2.0))),

@@ -426,6 +426,11 @@ test "参照と検索の関数" {
       // 近似の探し方では、空のセルの検索の値を 0 として探す
       ("VLOOKUP(Z99,{0,\"a\";1,\"b\"},2)", t("a")),
       ("MATCH(Z99,{0,1,2})", n(1.0)),
+      // SWITCH の空のセルは 0 と一致し、FALSE とも "" とも一致しない
+      ("SWITCH(Z99,FALSE,1,\"\",2,0,3,\"no\")", n(3.0)),
+      ("SWITCH(Z99,FALSE,1,\"\",2,\"no\")", t("no")),
+      ("SWITCH(0,Z99,1,\"no\")", n(1.0)),
+      ("SWITCH(FALSE,Z99,1,\"no\")", t("no")),
       // 根拠: VLOOKUP の文書
       ("VLOOKUP(3,A1:B3,2,FALSE)", t("three")),
       ("VLOOKUP(4,A1:B3,2,FALSE)", err(NA)),
