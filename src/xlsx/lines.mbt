@@ -1190,22 +1190,66 @@ pub fn Book::check_line_edit(
   // 範囲の移動は当て直さない（比べで書く）ので、移動の後の行の編集は、保存で移動の前の位置に当て直す。
   // 移動の前の位置で断る編集（配列数式を割る、値を端の外へ押し出す）は、保存で初めて断ることになるので、ここで試す
   if wb.range_moves() > 0 {
-    let orig = @core.Sheet::new(name)
-    read_sheet(
-      archive,
-      part,
-      orig,
-      self.parts.strings,
-      wb.date_system(),
-      self.parts.dynamic.cells,
-      layout=SheetLayout::new(),
-    )
-    |> ignore
-    let lines = history.lines.copy()
-    lines.push((name, edit))
-    drop_cell_formulas(orig)
-    replay(part, orig, { lines, renames: [], })
+    self.check_replayed(archive, part, name, history.lines, edit)
   }
+}
+
+///|
+/// 開いたときの部品に、記録した行と列の編集（lines）を当て直したシート。lines は当てた編集で、ブックの記録の頭と同じ。
+/// 断る理由になるセル（値か式のあるセル）だけを持つ。
+priv struct ReplayedSheet {
+  sheet : @core.Sheet
+  lines : Array[(String, @core.LineEdit)]
+}
+
+///|
+/// 範囲の移動の後の行か列の編集 edit を、開いたときの部品に記録した編集 history を当て直したシートで試す。
+/// 当て直したシートは部品ごとに覚え、次は覚えた後に記録した編集だけを当てる。断らなければ edit も当てて覚える
+/// （サーバーはこの後に編集を当てて記録する。当てなかったら、次の確かめで記録の頭が合わず、作り直す）。
+/// WHY 覚える: 毎回作り直すと、部品の読み直し（実際のブックで約 65ms）と、開いてからの編集の全部の当て直しが
+/// 編集のたびに要り、移動の後の列の削除が 100 回目で 5 秒を超えた。
+/// WHY 値か式のあるセルだけ: Sheet::plan_line_edit が断るのは、配列数式を割るか、値か式のあるセルを端の外へ出すか、
+/// 読めない式のときだけで、値も式も無いセル（書式だけのセル。実際のブックで約 41 万）は断る理由にならない
+fn Book::check_replayed(
+  self : Book,
+  archive : Overlay,
+  part : String,
+  name : String,
+  history : Array[(String, @core.LineEdit)],
+  edit : @core.LineEdit,
+) -> Unit raise XlsxError {
+  let kept = match self.facts.replayed.get(part) {
+    Some(r) if r.lines.length() <= history.length() &&
+      r.lines.iter().zip(history.iter()).all(p => p.0 == p.1) => r
+    _ => {
+      let orig = @core.Sheet::new(name)
+      read_sheet(
+        archive,
+        part,
+        orig,
+        self.parts.strings,
+        self.workbook.date_system(),
+        self.parts.dynamic.cells,
+        layout=SheetLayout::new(),
+      )
+      |> ignore
+      // 消すより写す方が速い（セルを 1 つずつ消すと、実際のブックで約 0.8 秒かかった）
+      let sheet = @core.Sheet::new(name)
+      for p in orig.cells() {
+        if p.1.formula is Some(_) || p.1.value != Empty {
+          sheet.set(p.0, p.1) |> ignore
+        }
+      }
+      drop_cell_formulas(sheet)
+      { sheet, lines: [], }
+    }
+  }
+  let rest = history[kept.lines.length():].to_owned()
+  replay(part, kept.sheet, { lines: rest, renames: [], })
+  kept.lines.append(rest)
+  self.facts.replayed[part] = kept
+  replay(part, kept.sheet, { lines: [(name, edit)], renames: [], })
+  kept.lines.push((name, edit))
 }
 
 ///|
