@@ -564,35 +564,35 @@ test "記録: 人の書き込みを元に戻すと、書き込みの前の記録
 }
 
 ///|
-/// エージェントの記録の各セルを、画面の一覧の「元に戻す」と同じ形（before を書き、after を expect に、before_kind を kind に）で
-/// 人が書き戻す本文。with_kind が偽なら kind を付けない（直す前の画面の形）。
+/// エージェントの記録の各セルを、画面の一覧の「元に戻す」と同じ形（@view.undo_change）で人が書き戻す本文。
+/// with_kind が偽なら before_kind を読まない（直す前の画面の形）。
 fn revert_agent_body(s : State, e : Edits, with_kind~ : Bool) -> String {
   guard changes_json(s, e, e.agent, false)
     is Object({ "changes": Array(list), .. }) else {
     abort("changes")
   }
   let cells = list.map(c => {
-    guard c is Object(o) && o.get("before") is Some(Object(before)) else {
-      abort("before")
+    guard get(c, "at") is String(a1) &&
+      @core.CellRef::parse(a1) is Some(at) &&
+      @view.entry_of_json(get(c, "before")) is Ok(before) &&
+      @view.entry_of_json(get(c, "after")) is Ok(after) else {
+      abort("change")
     }
-    let w : Map[String, Json] = {
-      "at": get(c, "at"),
-      "expect": get(c, "after"),
+    let kind = if with_kind {
+      @view.kind_read_of_json(get(c, "before_kind"))
+    } else {
+      None
     }
-    for k, v in before {
-      w[k] = v
-    }
-    if with_kind && o.get("before_kind") is Some(k) {
-      w["kind"] = k
-    }
-    Json::object(w)
+    @view.undo_change(at, before, after, kind).unwrap()
   })
-  let body : Json = {
-    "sheet": "S",
-    "cells": Json::array(cells),
-    "client": "web",
+  let body : @view.SetBody = {
+    sheet: "S",
+    cells,
+    client: "web",
+    base: None,
+    undoes: None,
   }
-  body.stringify()
+  body.to_json().stringify()
 }
 
 ///|
@@ -684,4 +684,28 @@ test "記録: 配列数式を動かすと、元のセルの before_kind は arra
     (Json::string("B1"), Json::string("array")),
     (Json::string("D1"), Json::null()),
   ])
+}
+
+///|
+test "記録: 人が 30,000 セルを 1 回で書いて元に戻すと、記録が書き込みの前に戻る（控えの絞りがセルの数の 2 乗にならない）" {
+  let s = write_state()
+  let e = Edits::new()
+  let n = 30000
+  let cells = Array::makei(n, i => {
+    let c : Json = { "at": Json::string("A\{i + 1}"), "value": 7 }
+    c
+  })
+  let body : Json = {
+    "sheet": "Zeta",
+    "cells": Json::array(cells),
+    "client": "web",
+  }
+  let (status, reply, _) = handle_set(s, e, body.stringify())
+  assert_eq(status, 200)
+  let (_, written) = @view.written_of_reply(reply)
+  assert_eq(written.length(), n)
+  let undo = @view.revert_body("Zeta", written, "web", version=Some(e.version))
+  let (status, _, _) = handle_set(s, e, undo.to_json().stringify())
+  assert_eq(status, 200)
+  assert_eq(e.human.cells.length(), 0)
 }

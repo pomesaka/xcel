@@ -208,8 +208,12 @@ fn answer_refusal(
 ) -> Unit {
   match answer {
     KeepInput => write_entry(app, sheet, at, input, clash?)
-    // Excel と同じく、打った文字のまま編集に戻る
-    Retry => resume_edit(app, sheet, at, text) |> ignore
+    // Excel と同じく、打った文字のまま編集に戻る。打っている間の衝突も戻す（次の確定も上書きせずに確かめる）
+    Retry =>
+      if resume_edit(app, sheet, at, text) && clash is Some(c) {
+        app.clash = Some(c.clash)
+        show_clash(c.clash.text())
+      }
     Discard =>
       // 確定で動いた選択を、打ったセルへ戻す。別のシートへ移っていたら戻さない
       if app.sheet is Some(sv) && sv.name == sheet {

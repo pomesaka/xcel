@@ -250,6 +250,8 @@ pub fn table(@core.Workbook, @core.Sheet, header? : HeaderRows, range? : @core.R
 
 pub fn text_table(@core.Workbook, @core.Sheet, header? : HeaderRows, range? : @core.Range, key? : String) -> Result[TextTable, ViewError]
 
+pub fn undo_change(@core.CellRef, Entry, Entry, FormulaKindRead?) -> Result[CellWrite, Unit]
+
 pub fn validation_json(@core.DataValidation, Int32, ev? : @core.ValidationEvaluator) -> @json.Json
 
 pub fn value_json(@core.Value) -> @json.Json

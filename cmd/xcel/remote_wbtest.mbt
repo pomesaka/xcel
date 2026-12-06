@@ -492,6 +492,7 @@ test "parse_remote: set --cells の誤りは送らずに断る" {
     (["set", "b", "--cells", "[]"], None),
     (["set", "b", "--cells", "{"], None),
     (["set", "b", "--cells", "{\"A1\":1}"], None),
+    (["set", "b", "--cells", "{\"a1\":\"1\",\"A1\":\"2\"}"], None),
     (["set", "b", "--cells", Json::object(over).stringify()], None),
     (["set", "b", "--cells", "{\"A1\":\"1\"}", "A1", "1"], None),
     (["set", "b", "--cells", "{\"A1\":\"1\"}", "--key", "ID=1"], None),

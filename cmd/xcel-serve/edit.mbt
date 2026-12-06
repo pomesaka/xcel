@@ -23,7 +23,7 @@ priv struct Edits {
   deletions : Array[Deletion]
   /// 元に戻せる範囲の移動の控え。古いものから並び、KEPT_FOR_UNDO 件まで持つ
   moves : Array[Moved]
-  /// 範囲の移動と並べ替えで控えた変更の記録。古いものから並び、KEPT_FOR_UNDO 件まで持つ
+  /// 人の値の書き込み、範囲の移動、並べ替えで控えた変更の記録。古いものから並び、3 つを合わせて KEPT_FOR_UNDO 件まで持つ
   kept_records : Array[KeptRecords]
   /// 最後に保存が通ったときの version。開いた直後は 0（開いたファイルと同じ）。画面は version と違えば「保存していない」とする
   mut saved_version : Int32
@@ -183,19 +183,6 @@ fn ChangeLog::track(
 }
 
 ///|
-/// set で書く直前の中身 before の式の種類。before が式でない（こぼれた先のセルを含む）なら None。
-fn before_kind_of(
-  before : @view.Entry,
-  current : @core.Cell?,
-) -> @view.FormulaKindRead? {
-  if before is Formula(_) {
-    @view.kind_read_of_cell(current)
-  } else {
-    None
-  }
-}
-
-///|
 /// 人の見方の中身（human_entry）の式の種類。こぼれた先のセルは式を持たないので None。
 fn human_kind(
   state : State,
@@ -294,11 +281,18 @@ fn apply_set(
   }
   let name = sheet.name()
   let (mine, theirs) = edits.logs(req.client)
-  // 記録を変える前に、書くセルの記録を控える（人が元に戻すときに書き戻す）
-  let records = edits.snapshot(
-    [],
-    keys=req.cells.map(w => @calc.CellKey::{ sheet: name, at: w.at, }),
-  )
+  // 記録を変える前に、書くセルの記録を控える（人が元に戻すときに書き戻す）。元に戻すのは画面（人）だけなので、
+  // エージェントの書き込みでは控えない（xcel set --cells の大きな書き込みのたびに、使わない控えを作らない）
+  let records = match writer_of(req.client) {
+    Human =>
+      Some(
+        edits.snapshot(
+          [],
+          keys=req.cells.map(w => @calc.CellKey::{ sheet: name, at: w.at, }),
+        ),
+      )
+    Agent => None
+  }
   // 書き戻したセル。元に戻す書き込みは、このセルの記録だけを書き込みの前に戻す
   let wrote_keys : Array[@calc.CellKey] = []
   let written : Array[Json] = []
@@ -309,6 +303,7 @@ fn apply_set(
   for w in req.cells {
     let current = sheet.get(w.at)
     let before = human_entry(state, sheet, w.at)
+    let before_kind = human_kind(state, sheet, w.at)
     if w.expect is Some(e) && e != before {
       skipped.push({
         "at": Json::string(w.at.to_a1()),
@@ -484,10 +479,12 @@ fn apply_set(
           req.client,
           { sheet: name, at: w.at, },
           before,
-          before_kind=before_kind_of(before, current),
+          before_kind~,
           changed=human_entry(state, sheet, w.at) != before,
           version=edits.version + 1,
         )
+        // FIXME: 綴りが変わった式のセルは、書く前に分からないので控え（records）に入らない。元に戻しても、その記録は
+        // 書き込みの前に戻らず、元に戻した書き込みの版になる（agent-guide に書いた）
         if renaming is Some(texts) {
           track_renamed(state.book, mine, texts, version=edits.version + 1)
         }
@@ -517,9 +514,7 @@ fn apply_set(
             } else {
               None
             },
-            before_kind: before_kind_of(before, current).bind(k => {
-              k.to_write().to_option()
-            }),
+            before_kind: before_kind.bind(k => k.to_write().to_option()),
           }.to_json(),
         )
       }
@@ -543,7 +538,7 @@ fn apply_set(
   if !written.is_empty() {
     // 元に戻すのは画面（人）だけなので、人の書き込みだけを控える。
     // WHY エージェントの書き込みを控えない: 控えは KEPT_FOR_UNDO 件までで、エージェントが続けて書くと人の控えが押し出される
-    if writer_of(req.client) is Human {
+    if records is Some(records) {
       edits.keep_records(
         edits.version + 1,
         records,
