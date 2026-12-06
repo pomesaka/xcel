@@ -92,11 +92,13 @@ const INDEX_TAIL : String =
   #|  #cell-comment[hidden] { display: none; }
   #|  #cell-comment:hover { background: color-mix(in srgb, var(--header-foreground) 22%, var(--header)); }
   #|  #cell-comment:focus-visible { outline: var(--focus-outline-width) solid var(--ring); outline-offset: 1px; }
-  #|  #input-wrap { flex: 1 1 8rem; min-width: 0; position: relative; display: flex; }
+  #|  #input-wrap { flex: 1 1 8rem; min-width: 0; min-height: var(--fmt-h); position: relative; display: flex; }
   #|  /* セルの中の改行（⌥Enter）を持てるよう textarea にする。ふだんは 1 行の高さで、改行のある中身は打っている間だけ縦に伸ばす（fit_bar） */
   #|  #input { flex: 1 1 auto; min-width: 0; height: var(--fmt-h); box-sizing: border-box; padding: 0 var(--space-2); border: 0; border-radius: var(--radius-field);
   #|    background: var(--header-foreground); color: var(--header); font: inherit; line-height: var(--fmt-h); resize: none; overflow: hidden; white-space: pre; }
-  #|  #input.multi { height: auto; line-height: 1.5; padding: var(--space-1) var(--space-2); overflow-y: auto; }
+  #|  /* 伸ばした数式バーは、帯の高さを変えずに格子の上へ重ねる（帯が伸びると格子が下へずれ、押そうとしたセルが動く） */
+  #|  #input.multi { position: absolute; top: 0; left: 0; right: 0; z-index: 4; height: auto; line-height: 1.5; padding: var(--space-1) var(--space-2);
+  #|    overflow-y: auto; box-shadow: var(--shadow-md); }
   #|  #input:focus-visible { outline-offset: 1px; }
   #|  /* Google の書き出しの包みの式のセルだけ、数式バーの右の端に重ねて元の式を出す。重ねるので、出し入れで数式バーの幅が動かない。
   #|  隠れる包みの末尾（IFERROR の 2 つめの引数）は書き出しの値で、読む要は無い。直している間は隠し、式を全部見せる。
