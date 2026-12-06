@@ -668,7 +668,16 @@ fn fn_address(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
     return Scalar(Text(cell))
   }
   let sheet = text_arg(args, 4, ctx)
-  let prefix = if sheet_needs_quote(sheet) {
+  // 空の名前は引用しない。A1 の形では、先頭の [ブック名] を引用するかの判定から外す。根拠は Excel が保存した値
+  // （sheet_text が "" なら "!C1"、"[Book1]Sheet1" なら "[Book1]Sheet1!$C2"、"*b?u*" なら "'*b?u*'!R[3]C[4]"）。
+  // R1C1 の形では角かっこが相対の番地を表すので外さない（文書の例 ADDRESS(2,3,1,FALSE,"[Book1]Sheet1") が
+  // "'[Book1]Sheet1'!R2C3"）
+  let name = match sheet.find("]") {
+    Some(i) if a1 && sheet.has_prefix("[") =>
+      sheet.clamped_view(start=i + 1).to_owned()
+    _ => sheet
+  }
+  let prefix = if sheet != "" && sheet_needs_quote(name) {
     quoted_sheet_name(sheet)
   } else {
     sheet
