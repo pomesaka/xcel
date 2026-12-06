@@ -6,6 +6,7 @@
 verify のブック（.claude/skills/verify/make_*_book.py）が持たない部品をまとめて持つ。
 - 共有文字列（count と uniqueCount が合う）、表示の形式（numFmts の 164）、太字の xf、dxfs
 - metadata.xml と、cm="1" の動的配列の式（D1 の SEQUENCE(2) が D1:D2 にこぼれる）
+- 共有の式の組（A6:C6）
 - 条件付き書式（dxfId 0）、入力規則、結合、列の幅、ほかのシートを指す式
 - docProps の core.xml と app.xml
 """
@@ -103,6 +104,8 @@ SHEET1 = (DECL + f'<worksheet {MAIN}>'
           '<row r="3"><c r="A3" t="s"><v>2</v></c><c r="B3"><v>3</v></c>'
           '<c r="C3"><f>SUM(B1:B3)</f><v>5.25</v></c></row>'
           '<row r="4"><c r="A4" t="s"><v>1</v></c><c r="F4"><v>9</v></c></row>'
+          '<row r="6"><c r="A6"><f t="shared" ref="A6:C6" si="0">B2*2</f><v>4</v></c>'
+          '<c r="B6"><f t="shared" si="0"/><v>0</v></c><c r="C6"><f t="shared" si="0"/><v>0</v></c></row>'
           '</sheetData>'
           '<mergeCells count="1"><mergeCell ref="F1:G2"/></mergeCells>'
           '<conditionalFormatting sqref="B1:B3"><cfRule type="cellIs" dxfId="0" priority="1" operator="greaterThan">'

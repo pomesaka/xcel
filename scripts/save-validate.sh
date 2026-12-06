@@ -27,8 +27,9 @@ book=""
 
 # 編集のコマンドを打つ。失敗は数え、標準エラーに出す（返事の本文には値が入るので、出さない）
 x() {
-  if ! XCEL_PORT="$port" "$cli" "$1" "$book" "${@:2}" >/dev/null 2>"$work/err"; then
-    echo "失敗: xcel $1 ${*:2}: $(jq -c '.error' "$work/err" 2>/dev/null || head -c 300 "$work/err")" >&2
+  if ! XCEL_PORT="$port" "$cli" "$1" "$book" "${@:2}" >"$work/err" 2>&1; then
+    # 返事の本文は値とシートの名前を含むので、理由の欄だけを出す
+    echo "失敗: xcel $1: $(jq -c '{error, skipped: [.skipped[]? | {at, why}]}' "$work/err" 2>/dev/null || echo 'JSON でない返事')" >&2
     failed=1
   fi
 }
@@ -59,8 +60,16 @@ run() {
   cp "$orig" "$book"
   start
   "case_$1"
+  local before="$failed"
+  failed=0
   x save
+  local saved="$failed"
+  failed=$((before | saved))
   stop
+  if [ "$saved" != 0 ]; then
+    jq -nc --arg c "$name" '{case: $c, errors: [{part: "(save)", message: "保存できなかった"}]}'
+    return
+  fi
   local out
   if ! out="$(python3 -I "$root/scripts/xlsx-validate.py" --baseline "$orig" "$book")"; then
     failed=1
@@ -122,6 +131,11 @@ case_rows_full() {
   x delete-rows --sheet A 5
   x insert-cols --sheet A B
   x delete-cols --sheet A C
+}
+case_shared() {
+  x set --sheet A B6 'over'          # 共有の式の組のセルを値で上書きしてから
+  x insert-cols --sheet A A           # 組を動かす
+  x insert-rows --sheet A 1
 }
 case_move() {
   x move --sheet S A1:A4 J1
@@ -190,6 +204,7 @@ all_cases() {
   run format_styled "$b/styled.xlsx"
   run rows_cols "$b/cols.xlsx"
   run rows_full "$b/full.xlsx"
+  run shared "$b/full.xlsx"
   run move "$b/move.xlsx"
   run sheets "$b/sheets.xlsx"
   run sheets_full "$b/full.xlsx"
@@ -208,9 +223,11 @@ if [ "${1:-}" = "--book" ]; then
   case_real() {
     local s
     s="$(sheet)"
-    x set --sheet "$s" A1 '=1+1'
-    x set --sheet "$s" B2 'xcel check'
-    x set --sheet "$s" C3 2026/12/5
+    # 結合の中のセルは書き込みを断られるので、使っている範囲の外の列（XA から）に書く
+    x set --sheet "$s" XA1 '=1+1'
+    x set --sheet "$s" XB2 'xcel check'
+    x set --sheet "$s" XC3 2026/12/5
+    x set --sheet "$s" XD1 '=SEQUENCE(2,2)'
     x insert-rows --sheet "$s" 3
     x delete-rows --sheet "$s" 3
     x insert-cols --sheet "$s" B
