@@ -100,6 +100,16 @@ const INDEX_TAIL : String =
   #|  #input.multi { position: absolute; top: 0; left: 0; right: 0; z-index: 4; height: auto; line-height: 1.5; padding: var(--space-1) var(--space-2);
   #|    overflow-y: auto; box-shadow: var(--shadow-md); }
   #|  #input:focus-visible { outline-offset: 1px; }
+  #|  /* 数式バーは focus していない間 1 行だけ見せるので、続く行があれば右の端に広げるボタン（Excel の数式バーの展開と同じ形）を置く。
+  #|  押すと数式バーに focus を移し、全部の行に伸ばす。文字がボタンの下に入らないよう、その分だけ右を空ける */
+  #|  #bar-more { all: unset; box-sizing: border-box; position: absolute; right: 0; top: 0; height: var(--fmt-h); width: var(--fmt-h);
+  #|    display: inline-flex; align-items: center; justify-content: center; border-radius: var(--radius-field); color: var(--header); cursor: pointer; }
+  #|  #bar-more[hidden] { display: none; }
+  #|  #bar-more .ico { font-size: var(--icon-size-action); }
+  #|  #bar-more:hover { background: color-mix(in srgb, var(--header) 12%, var(--header-foreground)); }
+  #|  #bar-more:focus-visible { outline: var(--focus-outline-width) solid var(--ring); outline-offset: 1px; }
+  #|  #input-wrap:has(#bar-more:not([hidden])) #input { padding-right: var(--fmt-h); }
+  #|  #input-wrap:has(#bar-more:not([hidden])) #google-src { right: var(--fmt-h); }
   #|  /* Google の書き出しの包みの式のセルだけ、数式バーの右の端に重ねて元の式を出す。重ねるので、出し入れで数式バーの幅が動かない。
   #|  隠れる包みの末尾（IFERROR の 2 つめの引数）は書き出しの値で、読む要は無い。直している間は隠し、式を全部見せる。
   #|  長い式は切って、全部は title で見せる */
@@ -396,7 +406,7 @@ const INDEX_TAIL : String =
   #|<body>
   #|<header id="band"><h1 id="file"></h1><div id="tabs-wrap"><nav id="tabs" role="tablist" aria-label="シート"></nav><button id="sheet-add" class="band-btn" type="button" aria-label="シートを足す" title="シートを足す"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/><path d="M12 5v14"/></svg></button></div><p id="status" role="alert"></p>
   #|<button id="comments-toggle" class="band-btn" type="button" aria-controls="comments" aria-expanded="false" aria-keyshortcuts="Meta+Alt+M Control+Alt+M"></button>
-  #|<div id="bar"><span id="addr" aria-hidden="true"></span><button id="cell-comment" type="button" hidden></button><span id="input-wrap"><textarea id="input" rows="1" wrap="off" aria-label="数式バー" autocomplete="off" spellcheck="false" aria-describedby="google-src"></textarea><span id="google-src" hidden></span></span>
+  #|<div id="bar"><span id="addr" aria-hidden="true"></span><button id="cell-comment" type="button" hidden></button><span id="input-wrap"><textarea id="input" rows="1" wrap="off" aria-label="数式バー" autocomplete="off" spellcheck="false" aria-describedby="google-src"></textarea><button id="bar-more" type="button" aria-label="数式バーを広げる" aria-controls="input" title="数式バーを広げる" hidden><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button><span id="google-src" hidden></span></span>
   #|<div id="fmt" class="fmt">
   #|<button id="fmt-toggle" class="fmt-btn fmt-toggle" type="button" aria-expanded="false" aria-controls="fmt-tools" aria-disabled="true">書式<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
   #|<div id="fmt-tools" class="fmt-tools" role="toolbar" aria-label="書式">
