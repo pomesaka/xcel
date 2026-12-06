@@ -271,8 +271,47 @@ fn area_bounds(area : AreaRef) -> (@core.CellRef, @core.CellRef) {
 /// 式が使う定義された名前（出た順、重複なし、書かれた綴りのまま）。LET と LAMBDA が束縛した名前は入らない。
 /// 名前で呼ぶ関数（名前の管理に置いた LAMBDA の `F(3)`）は入らない。それは unimplemented_functions に入る。
 pub fn Expr::defined_names(self : Expr) -> Array[String] {
+  // シートで絞った名前（SheetName）は sheet_names で別に返す
   let out : Array[String] = []
   self.each_free_name([], n => if !out.contains(n) { out.push(n) })
+  out
+}
+
+///|
+/// 式の中の、シートで絞った定義された名前 `Sheet1!名前`（シート名, 名前）を、重ねずに前から順に。シート名は書かれた
+/// 綴りのまま。束縛した名前はシートで絞れないので、LET と LAMBDA の中でもそのまま返す。
+pub fn Expr::sheet_names(self : Expr) -> Array[(String, String)] {
+  let out : Array[(String, String)] = []
+  fn go(e : Expr) -> Unit {
+    match e {
+      SheetName(s, n) => if !out.contains((s, n)) { out.push((s, n)) }
+      Call(_, args) => args.each(go)
+      Apply(f, args) => {
+        go(f)
+        args.each(go)
+      }
+      Unary(_, x) | Percent(x) | Paren(x) => go(x)
+      Union(xs) => xs.each(go)
+      Binary(_, l, r) => {
+        go(l)
+        go(r)
+      }
+      Number(_)
+      | Text(_)
+      | Bool(_)
+      | Error(_)
+      | Cell(_, _)
+      | Area(_, _)
+      | Ref3d(_, _)
+      | Name(_)
+      | External(_, _)
+      | OptionalParam(_)
+      | ArrayConst(_)
+      | Missing
+      | Structured(_) => ()
+    }
+  }
+  go(self)
   out
 }
 

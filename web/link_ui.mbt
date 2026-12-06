@@ -69,7 +69,7 @@ fn go_to_link(app : App, sheet : String?, range : @core.Range) -> String {
       ""
     }
     Open(k) => {
-      app.select_after_open = Some(want)
+      app.select_after_open = Some({ sel: want, flash: None, })
       open_sheet(app, k)
       ""
     }

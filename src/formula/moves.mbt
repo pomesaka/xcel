@@ -114,6 +114,8 @@ pub fn Expr::move_range(
       | Bool(_)
       | Error(_)
       | Name(_)
+      | SheetName(_, _)
+      | External(_, _)
       | Structured(_)
       | OptionalParam(_)
       | ArrayConst(_)

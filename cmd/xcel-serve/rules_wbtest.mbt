@@ -32,7 +32,7 @@ test "POST /api/validations: 状態の列の選択肢を 1 つ足すと、前の
     "未着手", "着手", "完了", "保留",
   ])
   // 書き込みの記録（changes）には入らない
-  assert_eq(e.pending.length(), 0)
+  assert_eq(e.human.cells.length(), 0)
   // 保存して開き直すと同じ規則
   let reopened = @xlsx.Book::open(saved_bytes(s)) catch {
     err => abort("\{err}")

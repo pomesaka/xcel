@@ -92,7 +92,7 @@ test "列の編集は、/api/cols の口でセルと式を列でずらし、人�
   assert_eq(entry_at(s, "Zeta", "D1"), Formula("C1+1"))
   assert_eq(entry_at(s, "Alpha", "A1"), Formula("Zeta!C1*10"))
   assert_eq(cs.get("c1").map(c => c.range.to_a1()), Some("D1"))
-  let changes = get(changes_json(s, e, false), "changes")
+  let changes = get(changes_json(s, e, e.human, false), "changes")
   guard changes is Array(list) else { fail("changes が配列でない") }
   assert_eq(list.map(c => get(c, "at")), ["E9"])
   // 列 C（元の A）を消すと、そこのコメントを除き、消えたセルを読む式は #REF! になる
@@ -195,7 +195,7 @@ test "人の変更の記録とコメントの番地をずらし、消えた行�
   assert_eq(status, 200)
   assert_eq(get(reply, "comments_removed"), ["c1"])
   assert_eq(cs.get("c2").map(c => c.range.to_a1()), Some("A5"))
-  let changes = get(changes_json(s, e, false), "changes")
+  let changes = get(changes_json(s, e, e.human, false), "changes")
   guard changes is Array(list) else { fail("changes が配列でない") }
   assert_eq(list.map(c => (get(c, "sheet"), get(c, "at"))), [
     ("Zeta", "A5"),

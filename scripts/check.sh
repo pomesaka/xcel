@@ -20,6 +20,14 @@ if [ -n "$direct" ]; then
   echo "$direct" >&2
   exit 1
 fi
+# 版を上げる SSE の event は change_event（cmd/xcel-serve/edit.mbt）だけで組む。画面は data の client でほかの書き手の
+# 変更を光らせるので、event: を直に組むと、その種類だけ光らない。直に組んでよいのは版を上げない event だけ
+raw=$(grep -rn --include='*.mbt' -E '"event: [a-z]+\\n' cmd/xcel-serve | grep -v -e '_wbtest\.mbt:' -e '"event: \(hello\|saved\|comment\|feedback\)\\n' || true)
+if [ -n "$raw" ]; then
+  echo "版を上げる event は change_event で組む（data に書いた画面の client を付ける）:" >&2
+  echo "$raw" >&2
+  exit 1
+fi
 moon info
 # 警告は直してから入れる。予約語の名前や古い API の警告が溜まると、新しい警告が埋もれて読まれなくなる
 moon check --target native --deny-warn

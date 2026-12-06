@@ -177,6 +177,7 @@ fn Book::open_package(archive : Package) -> Book raise XlsxError {
       )
     }
   }
+  read_externals(archive, workbook_part, root, rels, wb, warnings)
   // 表の名前は定義された名前と重ならないので、名前を読んだ後に足す（Workbook::add_table が確かめる）。
   // 読めない表はモデルに入れず、開くのは止めない（表を使わない式と編集には関わらない）。その表に掛かる行と列の編集は
   // placed.mbt が部品を読んで断る

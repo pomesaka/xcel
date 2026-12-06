@@ -210,6 +210,49 @@ fn show_cell(app : App, sv : SheetView, r : Int32, c : Int32) -> Unit {
 }
 
 ///|
+/// 帯の高さが delta 変わり、格子の縦の長さが逆に delta 変わった後、その前に見えていた打つ先のセルを見えるままにする。
+fn keep_cursor(app : App, delta : Double) -> Unit {
+  guard app.sheet is Some(sv) else { return }
+  let size = fit_canvas(app.ctx)
+  let pos = scroll_pos()
+  let ny = scroll_to_keep(
+    sv.rows,
+    sv.freeze_rows,
+    app.sel.cursor.0,
+    size[1] - gutter_h,
+    delta,
+    pos[1],
+  )
+  if ny != pos[1] {
+    set_scroll(pos[0], ny)
+  }
+}
+
+///|
+/// セル (r, c) を、格子の縦の中央に来るようにスクロールする。横は見えるだけ動かす（show_cell と同じ）。
+fn center_cell(app : App, sv : SheetView, r : Int32, c : Int32) -> Unit {
+  let size = fit_canvas(app.ctx)
+  let pos = scroll_pos()
+  let nx = scroll_to_show(
+    sv.cols,
+    sv.freeze_cols,
+    c,
+    size[0] - gutter_w,
+    pos[0],
+  )
+  let ny = scroll_to_center(
+    sv.rows,
+    sv.freeze_rows,
+    r,
+    size[1] - gutter_h,
+    pos[1],
+  )
+  if nx != pos[0] || ny != pos[1] {
+    set_scroll(nx, ny)
+  }
+}
+
+///|
 /// 選んだセルの中身（数式バーの文字）を取る。編集していなければ数式バーに出す。
 /// 届くまでは input_ready が偽で、数式バーは空にしておく（前のセルの中身を出したまま打たせない）。
 /// 届く前に今の中身からの編集（F2、ダブルクリック、数式バーに打つ）を始めていたら、届いた中身の後ろに、
@@ -505,7 +548,7 @@ fn send_fit(
   // 値の歩は先に積み、高さの返事で同じ歩を差し替える（返事を待つ間に次の書き込みの歩が積まれても、順が入れ替わらない）
   app.history.wrote(step)
   app.writing += 1
-  post_json(path, app.token, json.stringify(), fn(status, text) {
+  post_json(path, app.token, app.client, json.stringify(), fn(status, text) {
     app.writing -= 1
     let reply = @json.parse(text) catch { _ => Json::null() }
     if status == 200 {
@@ -547,7 +590,10 @@ fn send_step(
   note? : String,
 ) -> Unit {
   app.writing += 1
-  post_json(api.path(), app.token, body.stringify(), fn(status, text) {
+  post_json(api.path(), app.token, app.client, body.stringify(), fn(
+    status,
+    text,
+  ) {
     app.writing -= 1
     // 待たせていた元に戻すとやり直すを、この返事を列に積んだ後で 1 つずつ流す
     defer (if app.writing == 0 && !app.queued_reverts.is_empty() {
@@ -1284,7 +1330,7 @@ fn send_lines(
       return
     }
     let (path, body) = items[i]
-    post_json(path, app.token, body.stringify(), fn(status, text) {
+    post_json(path, app.token, app.client, body.stringify(), fn(status, text) {
       let reply = @json.parse(text) catch { _ => Json::null() }
       if status != 200 {
         app.writing -= 1

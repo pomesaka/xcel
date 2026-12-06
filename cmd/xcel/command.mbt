@@ -193,7 +193,7 @@ let commands : Array[(String, String, String)] = [
     "動いている xcel-serve を通して、範囲の行を列の鍵で並べ替える（Excel のデータの並べ替え）。--header で 1 行目を並べない。隠れた行は動かさない。動いた式の相対の参照は行と一緒にずれ、範囲の外の式は変えない",
   ),
   (
-    "changes", "xcel changes <book> [--clear]", "人が画面で変えたセルの一覧。--clear で返してから記録を消す",
+    "changes", "xcel changes <book> [--clear]", "人が画面で変えたセルと、人が消した行、列、セルの一覧。--clear で返してから記録を消す",
   ),
   (
     "save", "xcel save <book>", "動いている xcel-serve の変更をファイルに書く",

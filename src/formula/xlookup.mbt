@@ -86,7 +86,7 @@ fn lookup_arg(
   ctx : Ctx,
 ) -> (Array[@core.Value], Bool, Int32) raise Fail {
   let v = eval(args[i], ctx)
-  guard vector_of(grid(v, ctx)) is Some((items, vertical)) else {
+  guard table_of(v, ctx).vector() is Some((items, vertical)) else {
     raise Fail(Value)
   }
   let (h, w) = val_shape(v)

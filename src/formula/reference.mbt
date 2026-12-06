@@ -21,18 +21,25 @@ fn fn_choose(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
 fn fn_lookup(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
   check_argc(args, 2, 3)
   let lookup = value_arg(args, 0, ctx)
-  let g = grid_arg(args, 1, ctx)
+  let g = table_arg(args, 1, ctx)
   let (keys, results) = if absent(args, 2) {
-    let h = g.length()
-    let w = g[0].length()
+    let h = g.height()
+    let w = g.width()
     if w > h {
-      (g[0], g[h - 1])
+      (g.row(0), g.row(h - 1))
     } else {
-      (g.map(row => row[0]), g.map(row => row[w - 1]))
+      (g.column(0), g.column(w - 1))
     }
   } else {
-    guard vector_of(g) is Some((keys, _)) &&
-      vector_of(grid_arg(args, 2, ctx)) is Some((results, _)) else {
+    // 検索の範囲が 2 次元なら、配列の形と同じに、列より行が多くない範囲は 1 列目、ほかは 1 行目を探す。
+    // 根拠: Excel が保存した値。pycel の tests/fixtures/lookup.xlsx で LOOKUP(2, B5:C9, D5:D9) は B5:B9 で 2 を探し、
+    // D5:D9 の同じ位置を返した（2026-12-06 に確かめた）。
+    // FIXME: 列が行より多い 2 次元の範囲で 1 行目を探すかは確かめていない
+    let keys = match g.vector() {
+      Some((keys, _)) => keys
+      None => if g.width() > g.height() { g.row(0) } else { g.column(0) }
+    }
+    guard table_arg(args, 2, ctx).vector() is Some((results, _)) else {
       raise Fail(NA)
     }
     (keys, results)

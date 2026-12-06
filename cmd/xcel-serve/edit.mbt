@@ -15,13 +15,91 @@ priv struct Edits {
   mut same_rows : Array[Int32]
   shifts : Array[Shift]
   mut forgotten : Int32
-  pending : Map[@calc.CellKey, @view.Entry]
+  /// 人の変更の記録（GET /api/changes）
+  human : ChangeLog
+  /// エージェントの変更の記録（GET /api/agent-changes）
+  agent : ChangeLog
   /// 元に戻せる行か列の削除の控え。古いものから並び、KEPT_FOR_UNDO 件まで持つ
   deletions : Array[Deletion]
   /// 元に戻せる範囲の移動の控え。古いものから並び、KEPT_FOR_UNDO 件まで持つ
   moves : Array[Moved]
   /// 最後に保存が通ったときの version。開いた直後は 0（開いたファイルと同じ）。画面は version と違えば「保存していない」とする
   mut saved_version : Int32
+}
+
+///|
+/// 人が消した行、列、セルの帯。changes の removed の 1 件。番地は消した時点のもので、その後の編集でずらさない。
+/// 挿入をそのまま消す削除（Edits::reverts）は、消える帯に人が書いていない中身があるときだけ作る（挿入で入った見出しと、
+/// 人が書いたセルは、記録の before が空なので cells に入らない）。
+priv struct Removal {
+  /// 削除の後の版。元に戻す本文の deleted と同じで、その削除を元に戻すとこの件を消す
+  version : Int32
+  sheet : String
+  /// 消した編集（Delete）
+  edit : @core.LineEdit
+  /// 消えたセルの、記録を消した後に人が書く前の中身。空のセルは入れない。行、列の順
+  cells : Array[(@core.CellRef, @view.Entry)]
+}
+
+///|
+/// changes の removed の 1 件の JSON。
+/// `{"sheet", "range": "3:5" | "B:C" | "B2:C4", "shift": "up" | "left", "cells": [{"at", "before"}], "more"?}`。
+/// cells は先頭の REMOVED_CELLS_SHOWN 件までで、残りの件数を more に書く。
+fn Removal::to_json(self : Removal) -> Json {
+  let r = lines_range(self.edit)
+  let range = match (self.edit.across(), self.edit.axis()) {
+    (Whole, Rows) => "\{r.start.row + 1}:\{r.end.row + 1}"
+    (Whole, Cols) =>
+      @core.col_to_letters(r.start.col) + ":" + @core.col_to_letters(r.end.col)
+    (Band(..), _) => r.to_a1()
+  }
+  let cells : Array[Json] = []
+  for c in self.cells {
+    if cells.length() >= REMOVED_CELLS_SHOWN {
+      break
+    }
+    cells.push({ "at": Json::string(c.0.to_a1()), "before": c.1.to_json() })
+  }
+  let o : Map[String, Json] = {
+    "sheet": Json::string(self.sheet),
+    "range": Json::string(range),
+    "shift": Json::string(
+      match self.edit.axis() {
+        Rows => "up"
+        Cols => "left"
+      },
+    ),
+    "cells": Json::array(cells),
+  }
+  if self.cells.length() > cells.length() {
+    o["more"] = Json::number((self.cells.length() - cells.length()).to_double())
+  }
+  Json::object(o)
+}
+
+///|
+/// changes の removed の 1 件に出す、消えたセルの数の上限。列を 1 つ消すと行の数だけ並び、エージェントの文脈を埋めるため
+const REMOVED_CELLS_SHOWN : Int32 = 50
+
+///|
+/// 行か列の編集が足すか消す行か列の範囲（行全体か列全体なら端から端まで、帯の編集なら帯の中だけ）。挿入なら編集の後の番地、
+/// 削除なら編集の前の番地。
+fn lines_range(edit : @core.LineEdit) -> @core.Range {
+  let (axis, at, count, across) = match edit {
+    Insert(axis~, at~, count~, across~) | Delete(axis~, at~, count~, across~) =>
+      (axis, at, count, across)
+  }
+  let (lo, hi) = match (across, axis) {
+    (Band(first~, last~), _) => (first, last)
+    (Whole, Rows) => (0, @core.MAX_COLS - 1)
+    (Whole, Cols) => (0, @core.MAX_ROWS - 1)
+  }
+  match axis {
+    Rows =>
+      { start: { row: at, col: lo, }, end: { row: at + count - 1, col: hi, }, }
+    Cols =>
+      { start: { row: lo, col: at, }, end: { row: hi, col: at + count - 1, }, }
+  }
 }
 
 ///|
@@ -32,7 +110,8 @@ fn Edits::new() -> Edits {
     same_rows: [0],
     shifts: [],
     forgotten: 0,
-    pending: Map([]),
+    human: ChangeLog::new(),
+    agent: ChangeLog::new(),
     deletions: [],
     moves: [],
     saved_version: 0,
@@ -83,14 +162,14 @@ fn human_entry(
 }
 
 ///|
-/// 人が書いたセルを記録する。記録にまだ無いときだけ、書く直前の中身を残す（2 回目からは最初の中身のまま）。
-fn track_human(
-  pending : Map[@calc.CellKey, @view.Entry],
+/// 書いたセルを記録する。記録にまだ無いときだけ、書く直前の中身を残す（2 回目からは最初の中身のまま）。
+fn ChangeLog::track(
+  self : ChangeLog,
   key : @calc.CellKey,
   before : @view.Entry,
 ) -> Unit {
-  if !pending.contains(key) {
-    pending[key] = before
+  if !self.cells.contains(key) {
+    self.cells[key] = before
   }
 }
 
@@ -178,8 +257,11 @@ fn apply_set(
     return Err({ status: 404, message: "シートが無い: " + req.sheet, })
   }
   let name = sheet.name()
+  let (mine, theirs) = edits.logs(req.client)
   let written : Array[Json] = []
   let skipped : Array[Json] = []
+  // 表の見出しを書いて変わった列の名前。返事と event: change の renamed
+  let renamed : Array[Json] = []
   let touched : @hashset.HashSet[@core.CellRef] = @hashset.HashSet([])
   for w in req.cells {
     let current = sheet.get(w.at)
@@ -207,6 +289,12 @@ fn apply_set(
     let rekinds = w.kind is Some(k) &&
       @view.kind_write_of_cell(current) != Some(k)
     if w.entry == before && !restyles && !rekinds {
+      // 書かなくても、エージェントが同じ中身を書いたセルは人の変更の記録から外す（下の書くときと同じ決まり）。
+      // WHY 人の同じ中身の書き込みではエージェントの記録を外さない: 人のそれは F2 の後の Enter のような、
+      // 直すつもりの無い操作で、エージェントの変更を見たことにはならない
+      if writer_of(req.client) is Agent {
+        theirs.cells.remove({ sheet: name, at: w.at, })
+      }
       continue
     }
     // 結合の中の左上のほかのセルには、値も式も書かない（人に見えない値になる）。空にするのは受ける
@@ -323,6 +411,13 @@ fn apply_set(
     }
     // xlsx のメモは値と一緒に消さない（Excel は内容のクリアでもメモを残す）
     let cell = cell.with_note(sheet.get(w.at).bind(c => c.note))
+    // 人が表の見出しを書くと、列の名前が変わり、名指す式の綴りがブック中で変わる。変わった式を記録するため、前の綴りを控える
+    let header = header_column(sheet, w.at)
+    let renaming = if header is Some(_) {
+      Some(formula_texts(state.book))
+    } else {
+      None
+    }
     match state.calc.set_cell(name, w.at, cell) {
       // 表の見出しのセルは、書いた値を列の名前にそろえて書く（空は Column1 など）。そろえた結果が今と同じなら、
       // 上の中身の変わらない書き込みと同じく、書かなかったことにする
@@ -339,9 +434,27 @@ fn apply_set(
           }
         }
         touched.insert(w.at)
-        // 書式だけを変えた貼り付け（style_set）は、書式の口と同じく人の変更の記録に入れない
-        if req.client != "" && human_entry(state, sheet, w.at) != before {
-          track_human(edits.pending, { sheet: name, at: w.at, }, before)
+        // 相手の記録から外す。値が同じでも外す（相手の書いた中身が残っているかでなく、最後に書いたのが誰かで決める）。
+        // 書式だけを変えた貼り付け（style_set）は、書式の口と同じく自分の記録に入れない
+        edits.wrote(
+          req.client,
+          { sheet: name, at: w.at, },
+          before,
+          changed=human_entry(state, sheet, w.at) != before,
+        )
+        if renaming is Some(texts) {
+          track_renamed(state.book, mine, texts)
+        }
+        match (header, header_column(sheet, w.at)) {
+          (Some(h), Some(now)) if h.name != now.name =>
+            renamed.push({
+              "sheet": Json::string(name),
+              "table": Json::string(h.table),
+              "range": Json::string(h.range.to_a1()),
+              "from": Json::string(h.name),
+              "to": Json::string(now.name),
+            })
+          _ => ()
         }
         written.push(
           @view.Written::{
@@ -379,7 +492,7 @@ fn apply_set(
           "at": Json::string(w.at.to_a1()),
           "why": "invalid",
           "now": before.to_json(),
-          "message": Json::string(@debug.to_string(e)),
+          "message": Json::string(set_refusal(e)),
         })
     }
   }
@@ -414,12 +527,20 @@ fn apply_set(
     "cells": Json::array(cells),
     "circular": state.circular_json(),
   }
+  if !renamed.is_empty() && data is Object(o) {
+    o["renamed"] = Json::array(renamed)
+  }
   Ok((data, !written.is_empty()))
 }
 
 ///|
-/// GET /api/changes の中身。clear なら返した後に記録を消す。
-fn changes_json(state : State, edits : Edits, clear : Bool) -> Json {
+/// GET /api/changes（人の記録）と GET /api/agent-changes（エージェントの記録）の中身。clear なら返した後に記録を消す。
+fn changes_json(
+  state : State,
+  edits : Edits,
+  log : ChangeLog,
+  clear : Bool,
+) -> Json {
   let sheets = state.book.sheets()
   let order = fn(key : @calc.CellKey) -> Int32? {
     sheets.search_by(s => s.name() == key.sheet)
@@ -430,7 +551,7 @@ fn changes_json(state : State, edits : Edits, clear : Bool) -> Json {
       None => Value(Empty)
     }
   }
-  let list = pending_changes(edits.pending, order, now).map(c => {
+  let list = pending_changes(log.cells, order, now).map(c => {
     let (key, before, after) = c
     let text = match state.book.sheet(key.sheet) {
       Some(s) =>
@@ -449,14 +570,16 @@ fn changes_json(state : State, edits : Edits, clear : Bool) -> Json {
     }
     j
   })
+  let removed = log.removed.map(r => r.to_json())
   if clear {
-    edits.pending.clear()
+    log.clear()
   }
   {
     "version": Json::number(edits.version.to_double()),
     // 保存の要否をエージェントが判断できるよう、最後に保存した版も返す
     "saved_version": Json::number(edits.saved_version.to_double()),
     "changes": Json::array(list),
+    "removed": Json::array(removed),
   }
 }
 
@@ -619,27 +742,111 @@ async fn save_reply(
       }
       (200, saved_json(path, saving_version, state.stale))
     }
-    Err(m) => (500, error_json("ファイルに書けない: " + m))
+    Err(ReadOnly) => (409, error_json(write_failure_text(path, ReadOnly)))
+    Err(failure) => {
+      let j = error_json(write_failure_text(path, failure))
+      // エージェントが原因を追えるよう、OS の言い方は detail に残す（画面は error だけを出す）
+      if (j, failure) is (Object(o), Denied(m) | Other(m)) {
+        o["detail"] = Json::string(m)
+      }
+      (500, j)
+    }
   }
 }
 
 ///|
+/// ファイルに書けなかったときの、人が読む断り。分けられた訳には直し方を書き、分けられなかった訳は OS の言い方をそのまま見せる。
+fn write_failure_text(path : String, failure : WriteFailure) -> String {
+  match failure {
+    // 書いた中身はサーバーの中にだけあるので、開き直しは勧めない（保存していない変更が消える）
+    ReadOnly =>
+      "\{path} は読み取り専用。上書きしてよければ、ファイルの書き込みを許して（chmod u+w）から、もう一度保存する"
+    Denied(_) =>
+      "\{path} のフォルダに書く権限が無い。フォルダの書き込みを許してから、もう一度保存する"
+    Other(m) => "\{path} に書けなかった（\{m}）"
+  }
+}
+
+///|
+/// ファイルに書けなかった訳。Denied と Other は OS の誤りの文を持つ。
+enum WriteFailure {
+  /// ファイル自体に書く権限が無い。フォルダが書ければ置き換えは通ってしまうので、書く前に見て断る
+  ReadOnly
+  /// 一時ファイルを書くか置き換えるかで、OS が権限で断った（EACCES、EPERM、EROFS）。ファイルは書けるので、フォルダの権限
+  Denied(String)
+  /// ほかの訳で OS が断った
+  Other(String)
+}
+
+///|
+/// OS の誤りを WriteFailure に分ける。EPERM と EROFS は Kind に無く Unknown に入るので、番号で見る。
+fn write_failure_of(e : Error) -> WriteFailure {
+  match e {
+    @os_error.OsError(kind, raw_code~, ..) if kind == AccessDenied ||
+      raw_code == EPERM ||
+      raw_code == EROFS => Denied("\{e}")
+    _ => Other("\{e}")
+  }
+}
+
+///|
+/// EPERM と EROFS の番号。macOS と Linux で同じ。
+const EPERM : Int32 = 1
+
+///|
+const EROFS : Int32 = 30
+
+///|
 /// 同じフォルダの一時ファイルに書いてから置き換える。途中で失敗しても元のファイルは壊れず、一時ファイルも残さない。
-async fn write_atomic(path : String, bytes : Bytes) -> Result[Unit, String] {
+/// 置き換えたファイルは、元のファイルの mode を引き継ぐ。
+async fn write_atomic(
+  path : String,
+  bytes : Bytes,
+) -> Result[Unit, WriteFailure] {
+  if @fs.exists(path) && !@fs.can_write(path) {
+    return Err(ReadOnly)
+  }
+  let mode = file_mode(path)
   let tmp = path + ".xcel-saving"
   try {
     @fs.write_binary(tmp, bytes)
+    if mode is Some(m) {
+      @fs.chmod(tmp, m)
+    }
     @fs.rename(tmp, path)
   } catch {
     e => {
       @fs.remove(tmp, allow_missing=true) catch {
         _ => ()
       }
-      return Err("\{e}")
+      return Err(write_failure_of(e))
     }
   }
   Ok(())
 }
+
+///|
+/// path の権限の 12 bit（chmod に渡す形）。ファイルが無いか読めなければ None。
+fn file_mode(path : String) -> Int32? {
+  let utf8 = @utf8.encode(path)
+  let c = Bytes::makei(utf8.length() + 1, i => {
+    if i < utf8.length() {
+      utf8[i]
+    } else {
+      b'\x00'
+    }
+  })
+  let m = stat_mode(c)
+  if m < 0 {
+    None
+  } else {
+    Some(m)
+  }
+}
+
+///|
+#borrow(path)
+extern "C" fn stat_mode(path : Bytes) -> Int32 = "xcel_file_mode"
 
 ///|
 fn saved_json(path : String, version : Int32, full_calc_on_load : Bool) -> Json {
@@ -762,12 +969,10 @@ priv struct Shift {
 /// 編集の種類（削除、挿入、移動、並べ替え）を問わずここだけで決める。
 fn Edits::shifted(self : Edits, version : Int32, edit : Shifting) -> Unit {
   let same = [version]
-  for s in self.shifts {
-    if s.inverse == Some(edit) && self.same_rows.contains(s.version) {
-      for v in s.rows_before {
-        if !same.contains(v) {
-          same.push(v)
-        }
+  for s in self.reverted(edit) {
+    for v in s.rows_before {
+      if !same.contains(v) {
+        same.push(v)
       }
     }
   }
@@ -782,6 +987,20 @@ fn Edits::shifted(self : Edits, version : Int32, edit : Shifting) -> Unit {
   self.rows_version = version
   // same_layout は forgotten より前の版を引かない。残すと、挿入と元に戻すの往復のたびに伸び続ける
   self.same_rows = same.filter(v => v >= self.forgotten)
+}
+
+///|
+/// edit が逆にする控え。今の並びを作った編集（same_rows の版）のうち、edit がその逆のもの。
+fn Edits::reverted(self : Edits, edit : Shifting) -> Array[Shift] {
+  self.shifts.filter(s => {
+    s.inverse == Some(edit) && self.same_rows.contains(s.version)
+  })
+}
+
+///|
+/// edit を当てると、今の並びを作った編集の前の並びに戻るか（挿入した行をそのまま消す削除など）。
+fn Edits::reverts(self : Edits, edit : Shifting) -> Bool {
+  !self.reverted(edit).is_empty()
 }
 
 ///|
@@ -809,4 +1028,114 @@ fn Edits::same_layout(self : Edits, b : Int32) -> Bool {
     at = s.version
   }
   self.same_rows.contains(at)
+}
+
+///|
+/// 版を上げた変更を開いている画面へ流す SSE の 1 つ（`event: <name>`）。data は返事に、書いた画面の client（CLI は ""）を
+/// 足したもの。版を上げる event はどれもここで組む（画面がほかの書き手の変更を光らせるのに client を読むので、種類ごとに
+/// 組むと足し漏れた種類だけ光らない）。
+fn change_event(name : String, reply : Json, client : String) -> String {
+  let data = match reply {
+    Object(o) => o.copy()
+    _ => Map([])
+  }
+  data["client"] = Json::string(client)
+  "event: \{name}\ndata: " + Json::object(data).stringify() + "\n\n"
+}
+
+///|
+/// 表の見出しのセルが名乗る列。
+priv struct HeaderColumn {
+  table : String
+  /// 表の範囲
+  range : @core.Range
+  /// 列の名前
+  name : String
+}
+
+///|
+/// at が sheet の表の見出しの行のセルなら、その列。
+fn header_column(sheet : @core.Sheet, at : @core.CellRef) -> HeaderColumn? {
+  for t in sheet.tables() {
+    if t.header_rows > 0 &&
+      at.row == t.range.start.row &&
+      at.col >= t.range.start.col &&
+      at.col <= t.range.end.col {
+      return t.columns
+        .get(at.col - t.range.start.col)
+        .map(c => { table: t.name, range: t.range, name: c.name, })
+    }
+  }
+  None
+}
+
+///|
+/// ブックの式のセルの綴り（ファイルの綴り）。表の見出しを書く前に控え、track_renamed で比べる。
+/// WHY 全部を控える: 列の名前の変更で綴りの変わるセルを calc が返さない。見出しを書くのはまれなので、控える手間は問わない
+fn formula_texts(book : @core.Workbook) -> Map[@calc.CellKey, String] {
+  let out : Map[@calc.CellKey, String] = Map([])
+  for s in book.sheets() {
+    for p in s.cells() {
+      if p.1.formula is Some(f) {
+        out[{ sheet: s.name(), at: p.0, }] = f.text
+      }
+    }
+  }
+  out
+}
+
+///|
+/// 表の見出しを書いて列の名前が変わり、綴りの変わった式を、書き手の記録 log に入れる。before は書く前の式。
+/// WHY 削除で番地が詰まっただけの式（record_human_lines）と違って入れる: 名前の変更で変わるのはその列を名指す式だけで
+/// 数が限られ、エージェントが覚えている綴り（Sales[売上]）は使えなくなる。詰まりは削除の下の式の全部に及び、
+/// 番地の差は removed から求まる
+fn track_renamed(
+  book : @core.Workbook,
+  log : ChangeLog,
+  before : Map[@calc.CellKey, String],
+) -> Unit {
+  for key, text in before {
+    match book.sheet(key.sheet).bind(s => s.get(key.at)) {
+      Some({ formula: Some(f), .. }) if f.text != text =>
+        log.track(key, Formula(@formula.display_formula(text)))
+      _ => ()
+    }
+  }
+}
+
+///|
+/// set でモデルが断ったセルの理由を、エージェントが読む 1 行の文にする。
+fn set_refusal(e : @calc.CalcError) -> String {
+  match e {
+    // 表の見出しの決まり（Sheet::write_table_header）と列の名前の変更（Workbook::rename_table_column）が断った理由
+    Model(InvalidTable(name, why)) => "表 \{name}: \{why}"
+    Model(m) if @view.line_edit_refusal(m) is Some(why) => why
+    // set_cell はほかの誤りを出さない。出たら、形のまま 1 行に詰めて返す
+    _ =>
+      @debug.to_string(e)
+      .split("\n")
+      .map(l => l.trim().to_owned())
+      .collect()
+      .join("")
+  }
+}
+
+///|
+/// 記録のうち、今の中身が before に戻ったものを捨てる。削除か移動を元に戻した後に、両方の記録に呼ぶ。
+/// WHY 捨てる: 残すと一覧には出ないが、後で相手がそのセルを変えたとき（式を #REF! にする削除など）に、
+/// この書き手の変更として出てしまう
+fn ChangeLog::drop_undone(self : ChangeLog, state : State) -> Unit {
+  let back = self.cells
+    .iter()
+    .filter(p => {
+      match state.book.sheet(p.0.sheet) {
+        Some(s) => human_entry(state, s, p.0.at) == p.1
+        None => false
+      }
+    })
+    .map(p => p.0)
+    .collect()
+  for k in back {
+    self.cells.remove(k)
+  }
 }

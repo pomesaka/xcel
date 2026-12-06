@@ -52,6 +52,8 @@ pub struct Workbook {
   /// apply_move で当てた範囲の移動の数。移動は記録せず、保存は比べで書く（moves.mbt）。行の編集の当て直しが、
   /// 移動の前の位置で断らないかを、xlsx の入口の確かめが見るのに使う
   priv mut range_moves : Int32
+  /// 外部のブック。式の `[n]` の n 番目が n - 1 番目。外部のブックでない外部の参照は None（external.mbt）
+  priv externals : Array[ExternalBook?]
 }
 
 ///|
@@ -64,6 +66,7 @@ pub fn Workbook::new() -> Workbook {
     line_edits: [],
     sheet_edits: [],
     range_moves: 0,
+    externals: [],
   }
 }
 

@@ -84,6 +84,13 @@ test "TEXT" {
       ("TEXT(A1,\"\")", t("")),
       ("TEXT(12,\"\")", t("")),
       ("TEXT(1/0,\"0\")", err(Div0)),
+      // 以下は pycel の tests/fixtures/text.xlsx を Excel で保存した値
+      ("TEXT(-1,\"\")", t("-")),
+      ("TEXT(\"Plugh\",\"\")", t("Plugh")),
+      ("TEXT(-1,\"[h]:m\")", err(Value)),
+      ("TEXT(2958466,\"yy\")", err(Value)),
+      ("TEXT(71003160,\"[hh]\")", t("1704075840")),
+      ("TEXT(\"23:99\",\"#.#####\")", t("1.02708")),
     ],
     env_of([]),
   )

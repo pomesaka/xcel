@@ -32,8 +32,11 @@ pub(all) struct Env {
   ]
   /// 定義された名前の式。知らない名前は None で、#NAME? になる。名前は式に書かれた綴りのまま渡すので、
   /// 引く側が大文字小文字を区別せずに引く（Excel の名前は大文字小文字を区別しない）。
-  /// シートに限った名前と、ブック全体の名前のどちらを返すかも、引く側が sheet を見て決める
-  defined_name : (String) -> Expr?
+  /// シートに限った名前と、ブック全体の名前のどちらを返すかも、引く側が sheet を見て決める。sheet は、
+  /// `Sheet1!名前` と書かれたときはそのシート名（書かれた綴りのまま）、名前だけのときは None で式のシート
+  defined_name : (String?, String) -> Expr?
+  /// 式の `[n]` が指す外部のブック（core の Workbook::external）。無ければ None で、参照は #REF! になる
+  external : (Int32) -> @core.ExternalBook?
   /// 評価で作った参照の範囲（OFFSET の結果と、片側が関数か名前の `:`）を知らせる。シート名は書かれた綴りのまま。
   /// 再計算は、これを次の評価までの依存として覚える（Expr::has_dynamic_refs）。使わないなら何もしない関数を渡す
   dynamic_ref : (String, @core.Range) -> Unit
@@ -103,6 +106,18 @@ pub fn Val::unvalued_error(self : Val) -> @core.ErrorValue {
 }
 
 ///|
+/// 1 つの値として読めば 2 つ以上の値を持つか（複数のセルの範囲、2 つ以上の要素の配列）。持ち上げ（scalar）で使う。
+/// 範囲の和と 3D 参照は入れない（1 つの値として読めば今までどおりエラーにする）。
+fn Val::has_many_values(self : Val) -> Bool {
+  match self {
+    Ref(_, r) => r.start != r.end
+    Arr(rows) =>
+      rows.length() > 1 || (rows.length() == 1 && rows[0].length() > 1)
+    Scalar(_) | Refs(_, _) | Ref3d(_, _) | Lambda(_) => false
+  }
+}
+
+///|
 /// 関数の値。params は引数、locals は作ったときに見えていた LET と LAMBDA の束縛。
 /// drow と dcol は、作ったときの式のずらし方（本体の相対参照を同じにずらす）。
 #derive(Eq, Debug)
@@ -132,9 +147,14 @@ pub(all) enum Binding {
 }
 
 ///|
-/// 評価の中で Excel のエラー値を返すときに投げる。関数の入口で値に戻す。
+/// 評価の中で投げる。どちらも関数の入口（call）で受ける。
+/// - Fail: Excel のエラー値を返す。関数の入口で値に戻す
+/// - Lift: 持ち上げの合図。配列の評価（Ctx の array）で、1 つの値として読む引数に 2 つ以上の値が来た。
+///   引数の式と、その評価の値を持つ。call が受け、関数を要素ごとに呼び直す（call_lifted）。
+///   合図を出すのは arg を渡した scalar だけなので、関数の引数を読まない所の catch は Lift を #VALUE! にしておく（来ない）
 priv suberror Fail {
   Fail(@core.ErrorValue)
+  Lift(Expr, Val)
 }
 
 ///|
@@ -156,13 +176,17 @@ priv struct Ctx {
   /// 呼んでいる関数が 3D 参照を引数に受けるか（cube_functions）。call が関数ごとに決め、引数を読む each_item が見る。
   /// 引数の中で別の関数を呼べば、その関数の値に変わる（`SUM(ABS(Sheet1:Sheet2!A1))` の ABS は受けない）
   cube_args : Bool
-  /// 呼んでいる関数が、数の引数に来た真偽値を数にせず #VALUE! にするか（bool_rejecting_functions）。
-  /// call が関数ごとに決め、to_number が見る。演算子（operator_number）は見ない
-  rejects_bool : Bool
+  /// 呼んでいる関数が旧アドインの関数（toolpak_functions）か。真なら、数の引数に来た真偽値を数にせず #VALUE! にし
+  /// （to_number。演算子の operator_number は見ない）、持ち上げない（scalar）。call が関数ごとに決める
+  toolpak : Bool
   /// 評価の再帰の深さ。1 つの式の評価（名前と関数の値の中も）で共有する
   budget : Budget
   /// ずらして評価する式の、行だけ、列だけで決まる部分木の控え（eval_value の memo）
   memo : ShiftMemo?
+  /// 持ち上げ（call_lifted）の間に読んだ範囲の値の控え。要素ごとに関数を呼び直すと、持ち上げない引数の範囲
+  /// （VLOOKUP の table_array）を要素の数だけ読むため、1 度読んだ範囲を写しで返す。1 つの式の評価の中では
+  /// セルの値は変わらない。持ち上げの外では None
+  grids : Map[(String, @core.CellRef, @core.CellRef), Array[Array[@core.Value]]]?
 }
 
 ///|
@@ -189,9 +213,10 @@ fn Ctx::top(
     dcol: shift.1,
     locals: [],
     cube_args: false,
-    rejects_bool: false,
+    toolpak: false,
     budget: { depth: 0, },
     memo,
+    grids: None,
   }
 }
 
@@ -218,7 +243,10 @@ pub fn eval_value(
 ///|
 /// eval_value の本体。
 fn cell_result(expr : Expr, ctx : Ctx) -> @core.Value {
-  let v = scalar(eval(expr, ctx), ctx) catch { Fail(e) => Error(e) }
+  let v = scalar(eval(expr, ctx), ctx) catch {
+    Fail(e) => Error(e)
+    Lift(_, _) => Error(Value)
+  }
   match v {
     Empty => Number(0.0)
     _ => v
@@ -292,12 +320,23 @@ fn eval_node(e : Expr, ctx : Ctx) -> Val {
       if bound_value(ctx, n) is Some(v) {
         return v
       }
-      match (ctx.env.defined_name)(n) {
+      match (ctx.env.defined_name)(None, n) {
         Some(x) if ctx.depth < 32 =>
           eval(x, { ..ctx, depth: ctx.depth + 1, drow: 0, dcol: 0, locals: [], })
         _ => Scalar(Error(Name))
       }
     }
+    External(book, target) =>
+      match (ctx.env.external)(book) {
+        Some(b) => external_value(b, target, ctx)
+        None => Scalar(Error(Ref))
+      }
+    SheetName(s, n) =>
+      match (ctx.env.defined_name)(Some(s), n) {
+        Some(x) if ctx.depth < 32 =>
+          eval(x, { ..ctx, depth: ctx.depth + 1, drow: 0, dcol: 0, locals: [], })
+        _ => Scalar(Error(Name))
+      }
     Unary(Plus, x) => eval(x, ctx)
     Unary(Neg, x) =>
       lift1(eval(x, ctx), ctx, v => Number(-operator_number(v, ctx)))
@@ -335,6 +374,7 @@ fn eval_node(e : Expr, ctx : Ctx) -> Val {
         }
       } catch {
         Fail(e) => Scalar(Error(e))
+        Lift(_, _) => Scalar(Error(Value))
       }
   }
 }
@@ -498,7 +538,15 @@ fn cell_value(ctx : Ctx, sheet : String, c : @core.CellRef) -> @core.Value {
 ///|
 /// 単一の値として使う。範囲は暗黙の交差（式のある行か列と交わるセル）にし、交わらなければ #VALUE!。
 /// 配列は左上の値にする。
-fn scalar(v : Val, ctx : Ctx) -> @core.Value raise Fail {
+/// arg は、v が関数の引数 arg を評価した値のときに渡す。配列の評価で v が 2 つ以上の値（複数のセルの範囲、
+/// 2 つ以上の要素の配列）なら、暗黙の交差にせず持ち上げの合図（Lift）を投げる。合図を出すのはここだけ。
+/// 旧アドインの関数（ctx.toolpak）は持ち上げない。
+/// 根拠: 動的配列の文書の「Lifting」（関数が 1 つの値を受ける引数に範囲か配列を渡すと、値ごとに関数を計算する）
+/// （https://support.microsoft.com/en-us/office/dynamic-array-formulas-and-spilled-array-behavior-205c6b06-03ba-4151-89a1-87a7eb36e531）。
+fn scalar(v : Val, ctx : Ctx, arg? : Expr) -> @core.Value raise Fail {
+  if ctx.array && !ctx.toolpak && arg is Some(e) && v.has_many_values() {
+    raise Lift(e, v)
+  }
   match v {
     Scalar(x) => x
     Arr(rows) => rows[0][0]
@@ -523,10 +571,11 @@ fn scalar(v : Val, ctx : Ctx) -> @core.Value raise Fail {
 }
 
 ///|
-/// 引数を評価して単一の値にする。エラー値はそのまま返す（IFERROR などが見る）。
-fn arg_value(e : Expr, ctx : Ctx) -> @core.Value {
-  scalar(eval(e, ctx), ctx) catch {
+/// 引数を評価して単一の値にする。エラー値はそのまま返す（IFERROR などが見る）。投げるのは持ち上げの合図だけ。
+fn arg_value(e : Expr, ctx : Ctx) -> @core.Value raise Fail {
+  scalar(eval(e, ctx), ctx, arg=e) catch {
     Fail(err) => Error(err)
+    Lift(_, _) as l => raise l
   }
 }
 
@@ -560,7 +609,44 @@ fn materialize(
   sheet : String,
   r : @core.Range,
 ) -> Array[Array[@core.Value]] {
+  guard ctx.grids is Some(grids) else { return read_range(ctx, sheet, r) }
+  let key = (sheet, r.start, r.end)
+  let rows = match grids.get(key) {
+    Some(rows) => rows
+    None => {
+      let rows = read_range(ctx, sheet, r)
+      grids[key] = rows
+      rows
+    }
+  }
+  // 受け取った側が並びを書き換えても控えが変わらないよう、写しを返す
+  rows.map(row => row.copy())
+}
+
+///|
+/// materialize の本体。
+fn read_range(
+  ctx : Ctx,
+  sheet : String,
+  r : @core.Range,
+) -> Array[Array[@core.Value]] {
+  let shaped = shaped_range(ctx, sheet, r)
   let ext = (ctx.env.sheet_extent)(sheet).unwrap_or({ rows: 0, cols: 0, })
+  let rows = []
+  for i = shaped.start.row; i <= shaped.end.row; i = i + 1 {
+    let row = []
+    for j = shaped.start.col; j <= shaped.end.col; j = j + 1 {
+      row.push(shaped_value(ctx, sheet, ext, { row: i, col: j, }))
+    }
+    rows.push(row)
+  }
+  rows
+}
+
+///|
+/// 範囲を値の並びにするときの形（materialize の決まり）。列全体と行全体の向きだけをシートの大きさで切り、
+/// ほかは範囲のまま。検索の関数が範囲を配列にせずに読むとき（lookup_table.mbt の Table）も、この形を使う。
+fn shaped_range(ctx : Ctx, sheet : String, r : @core.Range) -> @core.Range {
   let clipped = clip(ctx, sheet, r)
   let last_row = if r.start.row == 0 && r.end.row == @core.MAX_ROWS - 1 {
     clipped.end.row
@@ -572,21 +658,22 @@ fn materialize(
   } else {
     r.end.col
   }
-  let rows = []
-  for i = r.start.row; i <= last_row; i = i + 1 {
-    let row = []
-    for j = r.start.col; j <= last_col; j = j + 1 {
-      row.push(
-        if i < ext.rows && j < ext.cols {
-          cell_value(ctx, sheet, { row: i, col: j, })
-        } else {
-          @core.Value::Empty
-        },
-      )
-    }
-    rows.push(row)
+  { start: r.start, end: { row: last_row, col: last_col, }, }
+}
+
+///|
+/// shaped_range の中の 1 つのセルの値。シートの大きさ（ext）の外は読まずに空にする。
+fn shaped_value(
+  ctx : Ctx,
+  sheet : String,
+  ext : Extent,
+  at : @core.CellRef,
+) -> @core.Value {
+  if at.row < ext.rows && at.col < ext.cols {
+    cell_value(ctx, sheet, at)
+  } else {
+    Empty
   }
-  rows
 }
 
 ///|
@@ -596,7 +683,12 @@ fn operand(v : Val, ctx : Ctx) -> Val {
     Ref(sheet, r) if ctx.array && r.start != r.end =>
       Arr(materialize(ctx, sheet, r))
     Ref(_, _) | Refs(_, _) | Ref3d(_, _) =>
-      Scalar(scalar(v, ctx) catch { Fail(e) => Error(e) })
+      Scalar(
+        scalar(v, ctx) catch {
+          Fail(e) => Error(e)
+          Lift(_, _) => Error(Value)
+        },
+      )
     _ => v
   }
 }
@@ -608,7 +700,11 @@ fn apply1(
 ) -> @core.Value {
   match v {
     Error(_) => v
-    _ => f(v) catch { Fail(e) => Error(e) }
+    _ =>
+      f(v) catch {
+        Fail(e) => Error(e)
+        Lift(_, _) => Error(Value)
+      }
   }
 }
 
@@ -672,11 +768,7 @@ fn to_rows(v : Val) -> Array[Array[@core.Value]] {
 }
 
 ///|
-fn broadcast(
-  rows : Array[Array[@core.Value]],
-  i : Int32,
-  j : Int32,
-) -> @core.Value? {
+fn[T] broadcast(rows : Array[Array[T]], i : Int32, j : Int32) -> T? {
   let i = if rows.length() == 1 { 0 } else { i }
   let j = if rows[0].length() == 1 { 0 } else { j }
   if i < rows.length() && j < rows[0].length() {
@@ -725,6 +817,7 @@ fn binary(
     }
   } catch {
     Fail(e) => Error(e)
+    Lift(_, _) => Error(Value)
   }
   r
 }
@@ -759,4 +852,52 @@ fn power(x : Double, y : Double) -> Double raise Fail {
     raise Fail(Div0)
   }
   finite(@math.pow(x, y))
+}
+
+///|
+/// 外部の参照の値。控えの値を読み、1 つのセルは値に、範囲は配列にする（外部のブックのセルは Ref にできない）。
+/// FIXME: 1 つのセルを値で返すので、SUM([1]Data!A1) は控えの文字を直に書いた引数として #VALUE! にする（自分のブックの
+/// SUM(A1) は文字を飛ばす）。1×1 の配列で返すと IFERROR などスカラーを取る関数が変わる。外部の参照を参照として持つ
+/// Val が要る
+/// 名前は、外部のブックの名前の式がそのブックのセルか範囲なら、それを読む。無い名前は #NAME?、ほかの名前の式
+/// （数、関数）は評価せず #REF!。列全体と行全体の範囲は、控えのセルのある所までに切る。
+/// FIXME: 切るので、`ROWS([1]Data!A:A)` は 1,048,576 でなく控えのある行の数になる
+/// FIXME: 外部のブックの名前の式が、セルと範囲のほかのとき（定数、式）の値を、Excel がどう出すかは確かめていない
+fn external_value(
+  book : @core.ExternalBook,
+  target : ExternalTarget,
+  ctx : Ctx,
+) -> Val {
+  let area = match target {
+    BookCell(s, a) =>
+      shift_addr(a, ctx.drow, ctx.dcol).map(a => (s, Cells(a, a)))
+    BookArea(s, area) => shift_area(area, ctx.drow, ctx.dcol).map(x => (s, x))
+    BookName(s, n) => {
+      // 外部のブックに無い名前と、式の無い名前は #NAME?。根拠: Excel が保存した値。公開のテストのブック（formulas の
+      // test/test_files/test.xlsx）で、refersTo の無い外部の名前 `[2]!A` は #NAME? だった（2026-12-06 に確かめた）
+      guard book.name_text(s, n) is Some(text) && text != "" else {
+        return Scalar(Error(Name))
+      }
+      // 名前の式の番地は、写した式でもずらさない
+      let e = parse(text) catch { _ => return Scalar(Error(Ref)) }
+      match e {
+        Cell(Some(sh), a) => Some((sh, Cells(a, a)))
+        Area(Some(sh), a) => Some((sh, a))
+        _ => None
+      }
+    }
+  }
+  guard area is Some((sheet, area)) else { return Scalar(Error(Ref)) }
+  let (top, bottom) = area_bounds(area)
+  let values = book.values(
+    sheet,
+    { start: top, end: bottom, },
+    clip_rows=area is Cols(_, _),
+    clip_cols=area is Rows(_, _),
+  )
+  match (target, values) {
+    (BookCell(_, _), Some([[v]])) => Scalar(v)
+    (_, Some(rows)) => Arr(rows)
+    (_, None) => Scalar(Error(Ref))
+  }
 }

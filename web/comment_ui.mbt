@@ -23,6 +23,11 @@ fn comment_around(app : App) -> Around? {
 /// clear は描いた後に空にする書く欄（"new-text" か "reply-text"、無ければ空）。
 fn render_comments(app : App, focus : String, clear~ : String = "") -> Unit {
   guard comment_around(app) is Some(around) else { return }
+  // エージェントの変更のパネルと同じ置き場なので、コメントを開いたら閉じる
+  if app.comments.open && app.agent.open {
+    app.agent.open = false
+    render_agent(app)
+  }
   render_comment_panel(app.comments.model(around).stringify(), focus, clear)
 }
 
@@ -105,7 +110,7 @@ fn send_comment(
   p.sending = Some(sending)
   p.send_error = None
   render_comments(app, "")
-  post_json(url, app.token, body.stringify(), fn(status, text) {
+  post_json(url, app.token, app.client, body.stringify(), fn(status, text) {
     p.sending = None
     let c = if status == 200 { read_comment_reply(text) } else { None }
     match c {
@@ -177,7 +182,7 @@ fn open_comment(app : App, id : String) -> Unit {
     _ =>
       match app.names.search(c.sheet) {
         Some(k) => {
-          app.select_after_open = Some((r0, c0, r1, c1))
+          app.select_after_open = Some({ sel: (r0, c0, r1, c1), flash: None, })
           open_sheet(app, k)
         }
         // 非表示のシートのコメントは、範囲を選ばずにやりとりだけを出す

@@ -124,6 +124,12 @@ pub fn DeletedLines::sheet(self : DeletedLines) -> String {
 }
 
 ///|
+/// 削除で綴りの変わった式（削除の後の位置と、前と後の綴り）。サーバーが人の変更の記録に入れるのに読む。
+pub fn DeletedLines::formulas(self : DeletedLines) -> Array[RewrittenFormula] {
+  self.formulas
+}
+
+///|
 /// 削除を元に戻す挿入（同じ位置、同じ数）。
 pub fn DeletedLines::restoring_edit(self : DeletedLines) -> LineEdit {
   match self.edit {

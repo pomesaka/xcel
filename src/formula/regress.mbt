@@ -106,9 +106,24 @@ fn regress_data(
   ctx : Ctx,
   log : Bool,
 ) -> RegressData raise Fail {
-  let yg = numeric_grid(grid_arg(args, 0, ctx))
-  let h = yg.length()
-  let w = yg[0].length()
+  // 形を先に比べ、合わなければ値を見ずに #REF!。根拠: Excel が保存した値。pycel の tests/fixtures/stats.xlsx で、
+  // 空のセルを含む y と行の数の違う x の LINEST(B2:B14, A2:A13^{1,2}) は #REF!（2026-12-06 に確かめた）。
+  // FIXME: 形が合わず、エラー値も含むときにどちらを返すかは確かめていない。いまは #REF!
+  let yraw = grid_arg(args, 0, ctx)
+  let h = yraw.length()
+  let w = yraw[0].length()
+  let xraw = if absent(args, 1) {
+    None
+  } else {
+    let g = grid_arg(args, 1, ctx)
+    let xh = g.length()
+    let xw = g[0].length()
+    if !((w == 1 && xh == h) || (h == 1 && xw == w) || (xh == h && xw == w)) {
+      raise Fail(Ref)
+    }
+    Some(g)
+  }
+  let yg = numeric_grid(yraw)
   let ys = []
   for row in yg {
     for y in row {
@@ -118,10 +133,10 @@ fn regress_data(
       ys.push(if log { @math.ln(y) } else { y })
     }
   }
-  let xg = if absent(args, 1) {
-    Array::makei(h, i => Array::makei(w, j => (i * w + j + 1).to_double()))
-  } else {
-    numeric_grid(grid_arg(args, 1, ctx))
+  let xg = match xraw {
+    None =>
+      Array::makei(h, i => Array::makei(w, j => (i * w + j + 1).to_double()))
+    Some(g) => numeric_grid(g)
   }
   let xh = xg.length()
   let xw = xg[0].length()

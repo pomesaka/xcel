@@ -57,8 +57,12 @@ extern "js" fn clip_begin(
 extern "js" fn clip_end(ctx : Ctx) -> Unit = "(ctx) => { ctx.restore(); ctx.__font = null; }"
 
 ///|
-extern "js" fn on_scroll_and_resize(f : () -> Unit) -> Unit =
-  #|(f) => {
+/// on_band(delta) は、帯の高さが delta 変わって格子の上端を合わせ直した後に呼ぶ。
+extern "js" fn on_scroll_and_resize(
+  f : () -> Unit,
+  on_band : (Double) -> Unit,
+) -> Unit =
+  #|(f, on_band) => {
   #|  document.getElementById("scroller").addEventListener("scroll", f, { passive: true });
   #|  window.addEventListener("resize", f);
   #|  // 画面の倍率だけが変わったとき（別のモニターへ移したなど）は resize が来ないので、倍率の変化も見る
@@ -68,9 +72,15 @@ extern "js" fn on_scroll_and_resize(f : () -> Unit) -> Unit =
   #|  // 最初の描画（requestAnimationFrame）より後に届き、それまで --band-h の無い #scroller は中身（#spacer）の高さまで
   #|  // 伸びるので、全部の行が見えるとして塊を取ってしまう
   #|  const band = document.getElementById("band");
-  #|  const fit_band = () => document.documentElement.style.setProperty("--band-h", band.offsetHeight + "px");
+  #|  let band_h = band.offsetHeight;
+  #|  const fit_band = () => { band_h = band.offsetHeight; document.documentElement.style.setProperty("--band-h", band_h + "px"); };
   #|  fit_band();
-  #|  new ResizeObserver(() => { fit_band(); f(); }).observe(band);
+  #|  new ResizeObserver(() => {
+  #|    const before = band_h;
+  #|    fit_band();
+  #|    f();
+  #|    if (band_h !== before) on_band(band_h - before);
+  #|  }).observe(band);
   #|  // コメントのパネルを開け閉めすると、窓の大きさは同じまま格子の幅だけが変わる（canvas の大きさとメモの札を合わせ直す）
   #|  new ResizeObserver(() => f()).observe(document.getElementById("scroller"));
   #|}
@@ -410,16 +420,91 @@ extern "js" fn set_scroll(x : Double, y : Double) -> Unit =
   #|(x, y) => { const s = document.getElementById("scroller"); s.scrollLeft = x; s.scrollTop = y; }
 
 ///|
+/// client は書いた画面の名乗り（App.client）。サーバーが版を上げる event に付け、ほかの画面が光らせるかを決める。
 extern "js" fn post_json(
   url : String,
   token : String,
+  client : String,
   body : String,
   done : (Int32, String) -> Unit,
 ) -> Unit =
-  #|(url, token, body, done) => {
-  #|  fetch(url, { method: "POST", headers: { "x-xcel-token": token, "content-type": "application/json" }, body })
+  #|(url, token, client, body, done) => {
+  #|  fetch(url, { method: "POST", headers: { "x-xcel-token": token, "x-xcel-client": client, "content-type": "application/json" }, body })
   #|    .then(async (r) => [r.status, await r.text()], (e) => [0, String(e)])
   #|    .then(([s, t]) => done(s, t));
+  #|}
+
+///|
+/// 描く不透明度。clip_begin の後に呼べば、clip_end が戻す。
+extern "js" fn set_alpha(ctx : Ctx, a : Double) -> Unit = "(ctx, a) => { ctx.globalAlpha = a; }"
+
+///|
+/// 帯の知らせ（#notice）のボタンを組む。移るか一覧を開くボタンで on_go、閉じるボタンで on_close。
+extern "js" fn setup_notice(on_go : () -> Unit, on_close : () -> Unit) -> Unit =
+  #|(on_go, on_close) => {
+  #|  document.getElementById("notice-go").addEventListener("click", () => on_go());
+  #|  document.getElementById("notice-close").addEventListener("click", () => on_close());
+  #|}
+
+///|
+/// 帯の知らせを出すか隠す。go が空ならボタンを出さない（消したシートのように移れないとき）。
+/// 帯の高さが変わりうるので、格子の上端（--band-h）を合わせ直す。
+extern "js" fn set_notice(show : Bool, text : String, go : String) -> Unit =
+  #|(show, text, go) => {
+  #|  const n = document.getElementById("notice");
+  #|  n.hidden = !show;
+  #|  document.getElementById("notice-text").textContent = text;
+  #|  const b = document.getElementById("notice-go");
+  #|  b.textContent = go;
+  #|  b.hidden = go === "";
+  #|  window.dispatchEvent(new Event("resize"));
+  #|}
+
+///|
+/// エージェントの変更のパネルの操作を受ける。on_action(kind, i): row（i は行の番号）、seen、close。
+extern "js" fn setup_agent_panel(on_action : (String, Int32) -> Unit) -> Unit =
+  #|(on_action) => {
+  #|  const p = document.getElementById("agent-changes");
+  #|  p.addEventListener("click", (e) => {
+  #|    const row = e.target.closest("[data-i]");
+  #|    if (row) return on_action("row", Number(row.dataset.i));
+  #|    if (e.target.closest("#agent-seen")) return on_action("seen", 0);
+  #|    if (e.target.closest(".close")) return on_action("close", 0);
+  #|  });
+  #|  p.addEventListener("keydown", (e) => { if (e.key === "Escape") { e.preventDefault(); on_action("close", 0); } });
+  #|}
+
+///|
+/// エージェントの変更のパネルを、AgentPanel::model の JSON のとおりに描く。focus なら見出しへ focus を移す。
+extern "js" fn render_agent_panel(model : String, focus : Bool) -> Unit =
+  #|(model, focus) => {
+  #|  const m = JSON.parse(model);
+  #|  const p = document.getElementById("agent-changes");
+  #|  document.body.classList.toggle("agent-open", m.open);
+  #|  p.hidden = !m.open;
+  #|  const list = document.getElementById("agent-list");
+  #|  const seen = document.getElementById("agent-seen");
+  #|  seen.hidden = !(m.state === "ok" && m.rows.length);
+  #|  const msg = (cls, text) => { const d = document.createElement("p"); d.className = cls; d.textContent = text; return d; };
+  #|  if (m.state === "loading") list.replaceChildren(msg("agent-empty", "読んでいる…"));
+  #|  else if (m.state === "failed") { const d = msg("agent-error", m.error); d.setAttribute("role", "alert"); list.replaceChildren(d); }
+  #|  else if (!m.rows.length) list.replaceChildren(msg("agent-empty", "見ていないエージェントの変更は無い"));
+  #|  else {
+  #|    const ul = document.createElement("ul");
+  #|    ul.className = "agent-rows";
+  #|    m.rows.forEach((r, i) => {
+  #|      const li = document.createElement("li");
+  #|      const b = document.createElement("button");
+  #|      b.type = "button"; b.className = "agent-row"; b.dataset.i = String(i);
+  #|      const at = document.createElement("span"); at.className = "agent-place"; at.textContent = r.place;
+  #|      const what = document.createElement("span"); what.className = "agent-what"; what.textContent = r.what;
+  #|      b.append(at, what);
+  #|      li.append(b);
+  #|      ul.append(li);
+  #|    });
+  #|    list.replaceChildren(ul);
+  #|  }
+  #|  if (focus && m.open) document.getElementById("agent-title").focus();
   #|}
 
 ///|
@@ -663,3 +748,8 @@ extern "js" fn set_save_button(
   #|  b.setAttribute("aria-label", unsaved && !busy ? label + "（保存していない変更がある）" : label);
   #|  document.title = (unsaved ? "● " : "") + file + " - xcel";
   #|}
+
+///|
+/// 右のパネルが下から出るシートになる幅か（index.mbt の @media (max-width: 639px) と同じ）。
+extern "js" fn narrow_screen() -> Bool =
+  #|() => matchMedia("(max-width: 639px)").matches

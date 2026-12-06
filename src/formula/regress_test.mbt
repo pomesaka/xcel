@@ -74,6 +74,8 @@ test "回帰の関数: 文書の例" {
     [
       // 例 1: 3 番目の引数（const）を省いているので b を求める。文書の値は 2 と 1
       ("INDEX(LINEST(A2:A5,B2:B5,,FALSE),1,1)", n(2.0)),
+      // 形が合わなければ、y に空のセル（A6）があっても #REF!（pycel の stats.xlsx）
+      ("LINEST(A2:A6,B2:B5)", err(Ref)),
       ("ROUND(INDEX(LINEST(A2:A5,B2:B5,,FALSE),1,2),10)", n(1.0)),
       ("ROUND(SUM(LINEST(D2:D7,C2:C7)*{9,1}),6)", n(11000.0)),
       ("ROUND(INDEX(\{lin},1,1),7)", n(-234.2371645)),

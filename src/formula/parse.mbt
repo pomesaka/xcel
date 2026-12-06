@@ -406,11 +406,22 @@ fn Parser::primary(self : Parser) -> Expr raise ParseError {
     Some('"') => Text(self.string_lit())
     Some('#') => Error(self.error_lit())
     Some('{') => self.array_const()
+    // 外部のブックの参照 `[1]Sheet1!A1`、`[1]!名前`（book_reference）
+    Some('[') if self.book_prefix_end() is Some(_) => self.book_reference()
     // 表の名前を省いた構造化参照 `[列]`（式のセルを含む表）
     Some('[') => self.structured(None)
     Some('\'') => {
       let start = self.pos
       let sheet = self.quoted_sheet()
+      // `'[1]My Sheet'!A1` は外部のブックの参照
+      if split_book_prefix(sheet) is Some((book, inner)) {
+        // 外部のブックの 3D 参照 `'[1]S1:S3'!A1` は読まない（シート名に ':' は入らない）
+        if inner.contains(":") {
+          self.pos = start
+          self.fail("外部のブックの 3D 参照は読めない")
+        }
+        return self.external_after_sheet(book, inner, start)
+      }
       // シートの名前に ':' は入らないので、引用の中の ':' は 3D 参照の両端の区切り
       match sheet.split(":").map(v => v.to_owned()).to_array() {
         [_] => self.reference_after_sheet(sheet)
@@ -662,8 +673,8 @@ fn Parser::sheet_ref_word(
   }
   match parse_cell_addr(w) {
     Some(a) => self.spill_suffix(Cell(Some(sheet), a))
+    None if is_name_spelling(w) => SheetName(sheet, w)
     None => {
-      // FIXME: シートで絞った定義された名前（`Sheet1!名前`）を読む
       self.pos = start
       self.fail("シート名の後に参照が要る")
       Missing
@@ -905,8 +916,10 @@ fn Parser::word(self : Parser) -> Expr raise ParseError {
     }
     self.pos = save
   }
-  // 構造化参照 `T1[列]`。表の名前と `[` の間に空白は入らない
-  if self.peek() == Some('[') && is_name_spelling(w) {
+  // 構造化参照 `Sales[列]`。表の名前と `[` の間に空白は入らない。セルの参照の後ろに `[` は来ないので、
+  // セルの番地に読める綴り（`T1`）も表の名前として読む。Excel は表の名前にセルの番地の綴りを許さないが
+  // （FIXME: Microsoft の文書で確かめていない）、ファイルにあれば読む
+  if self.peek() == Some('[') && is_table_name_spelling(w) {
     return self.structured(Some(w))
   }
   // 関数の名前と `(` の間に空白は入らない
@@ -943,6 +956,14 @@ fn Parser::word(self : Parser) -> Expr raise ParseError {
     Some(_) => Name(String::from_array(w.to_array()[6:]))
     None => Name(w)
   }
+}
+
+///|
+/// 構造化参照の表の名前として読む綴りか。名前の綴り（is_name_spelling）と違い、セルの番地に読める語も入れる。
+fn is_table_name_spelling(w : String) -> Bool {
+  guard w.to_array().get(0) is Some(c) && is_word_char(c) else { return false }
+  !((c >= '0' && c <= '9') || c == '.' || c == '$') &&
+  !(w.to_upper() is ("TRUE" | "FALSE"))
 }
 
 ///|
@@ -1117,6 +1138,122 @@ fn Parser::array_item(self : Parser) -> @core.Value raise ParseError {
           Empty
         }
       }
+    }
+  }
+}
+
+///|
+/// 今の位置から `[数字]` が続けば、その `]` の次の位置。表の名前を省いた構造化参照 `[列]` と分けるのに使う
+/// （列の名前が数字だけで、後ろに `!` か語が続く綴りは、構造化参照としては書かれない）。
+fn Parser::book_prefix_end(self : Parser) -> Int32? {
+  guard self.peek() == Some('[') else { return None }
+  let mut i = self.pos + 1
+  while self.peek_at(i) is Some(c) && c >= '0' && c <= '9' {
+    i += 1
+  }
+  guard i > self.pos + 1 && self.peek_at(i) == Some(']') else { return None }
+  match self.peek_at(i + 1) {
+    Some(c) if c == '!' || is_word_char(c) => Some(i + 1)
+    _ => None
+  }
+}
+
+///|
+/// 外部のブックの番号の数字。大きすぎれば None。
+fn book_number(digits : StringView) -> Int32? {
+  let mut n = 0
+  for c in digits {
+    guard c >= '0' && c <= '9' && n < 100_000_000 else { return None }
+    n = n * 10 + (c.to_int() - '0'.to_int())
+  }
+  Some(n)
+}
+
+///|
+/// `[n]` の番号と残りのシート名。`[1]Sheet1` は Some((1, "Sheet1"))。
+fn split_book_prefix(sheet : String) -> (Int32, String)? {
+  guard sheet.has_prefix("[") else { return None }
+  guard sheet.find("]") is Some(close) && close > 1 else { return None }
+  let digits = sheet.unsafe_substring(start=1, end=close)
+  guard digits.iter().all(c => c >= '0' && c <= '9') else { return None }
+  book_number(digits).map(n => {
+    (n, sheet.unsafe_substring(start=close + 1, end=sheet.length()))
+  })
+}
+
+///|
+/// 外部のブックの参照 `[n]Sheet1!A1`、`[n]Sheet1!A1:B2`、`[n]Sheet1!名前`、`[n]!名前`。番号 0 は式のあるブックを指し、
+/// `[0]!名前` は `名前`、`[0]Sheet1!A1` は `Sheet1!A1` と同じに読む。根拠: Excel が保存した値。公開のテストのブック
+/// （POI の test-data/spreadsheet/56737.xlsx と ref-56737.xlsx）で、`[0]!NR_Global_B2` はブックの名前の指すセルの値、
+/// `[1]Uses!$A$1` は externalLink の部品の控えの値だった（2026-12-06 に確かめた）。
+fn Parser::book_reference(self : Parser) -> Expr raise ParseError {
+  let start = self.pos
+  let close = self.book_prefix_end().unwrap() - 1
+  let digits = StringBuilder()
+  for i = self.pos + 1; i < close; i = i + 1 {
+    digits.write_char(self.peek_at(i).unwrap())
+  }
+  guard book_number(digits.to_string()) is Some(book) else {
+    self.fail("外部のブックの番号が読めない")
+    return Missing
+  }
+  self.pos = close + 1
+  if self.peek() == Some('!') {
+    self.pos += 1
+    let at = self.pos
+    let w = self.read_word()
+    if !is_name_spelling(w) {
+      self.pos = at
+      self.fail("外部のブックの '!' の後に名前が要る")
+    }
+    // `[1]!関数(…)` は外部のブック（アドイン）の関数。実装していない関数として、書かれた綴りのまま持つ
+    if self.peek() == Some('(') {
+      self.pos += 1
+      let name = if book == 0 { w } else { "[\{book}]!\{w}" }
+      return Call(name, self.call_args())
+    }
+    return if book == 0 { Name(w) } else { External(book, BookName(None, w)) }
+  }
+  let sheet = self.read_word()
+  if self.peek() != Some('!') {
+    self.fail("シート名の後に '!' が要る")
+  }
+  self.pos += 1
+  self.external_after_sheet(book, sheet, start)
+}
+
+///|
+/// 外部のブックのシート名と `!` の後の参照。番号 0 は式のあるブックの参照のまま返す。
+fn Parser::external_after_sheet(
+  self : Parser,
+  book : Int32,
+  sheet : String,
+  start : Int32,
+) -> Expr raise ParseError {
+  let e = self.reference_after_sheet(sheet)
+  if book == 0 {
+    return e
+  }
+  match e {
+    // `[1]Data!A1:A3` の `:A3` は、自分のブックの参照なら範囲の演算子で読むが、外部の参照は 1 つの範囲にする
+    Cell(Some(s), a) if self.peek() == Some(':') => {
+      let at = self.pos
+      self.pos += 1
+      match parse_cell_addr(self.read_word()) {
+        Some(b) => External(book, BookArea(s, Cells(a, b)))
+        None => {
+          self.pos = at
+          External(book, BookCell(s, a))
+        }
+      }
+    }
+    Cell(Some(s), a) => External(book, BookCell(s, a))
+    Area(Some(s), a) => External(book, BookArea(s, a))
+    SheetName(s, n) => External(book, BookName(Some(s), n))
+    _ => {
+      self.pos = start
+      self.fail("外部のブックの参照はセル、範囲、名前だけ")
+      Missing
     }
   }
 }

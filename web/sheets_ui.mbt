@@ -98,25 +98,28 @@ fn send_sheet(
       (@view.RenameSheet, "シートの名前を変えられなかった")
     Delete(..) => (@view.DeleteSheet, "シートを消せなかった")
   }
-  post_json(@view.sheet_path(op), app.token, body.to_json().stringify(), fn(
-    status,
-    text,
-  ) {
-    let reply = @json.parse(text) catch { _ => Json::null() }
-    if status != 200 {
-      app.edit_error = "\{what}（\{status}）: " +
-        str(field(reply, "error")).unwrap_or(text)
-      show_errors(app)
-      on_fail()
-      return
-    }
-    note_version(app, reply)
-    if app.edit_error != "" {
-      app.edit_error = ""
-      show_errors(app)
-    }
-    on_ok()
-  })
+  post_json(
+    @view.sheet_path(op),
+    app.token,
+    app.client,
+    body.to_json().stringify(),
+    fn(status, text) {
+      let reply = @json.parse(text) catch { _ => Json::null() }
+      if status != 200 {
+        app.edit_error = "\{what}（\{status}）: " +
+          str(field(reply, "error")).unwrap_or(text)
+        show_errors(app)
+        on_fail()
+        return
+      }
+      note_version(app, reply)
+      if app.edit_error != "" {
+        app.edit_error = ""
+        show_errors(app)
+      }
+      on_ok()
+    },
+  )
 }
 
 ///|

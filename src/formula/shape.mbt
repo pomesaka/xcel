@@ -136,6 +136,16 @@ fn hash_expr(e : Expr, h : Hasher, drow : Int32, dcol : Int32) -> Unit {
       h.combine_int(8)
       h.combine_string(n)
     }
+    // 外部の参照とシートで絞った名前は、形の中で書かれたまま持つ（offset_refs）
+    External(book, _) => {
+      h.combine_int(20)
+      h.combine_int(book)
+    }
+    SheetName(sheet, n) => {
+      h.combine_int(21)
+      h.combine_string(sheet)
+      h.combine_string(n)
+    }
     Unary(_, x) => {
       h.combine_int(9)
       go(x)
@@ -215,13 +225,15 @@ fn same_shape(rel : Expr, e : Expr, drow : Int32, dcol : Int32) -> Bool {
     (Apply(f1, a1), Apply(f2, a2)) => go(f1, f2) && all(a1, a2)
     (Paren(x1), Paren(x2)) => go(x1, x2)
     (Union(x1), Union(x2)) => all(x1, x2)
-    // 参照を持たない節は、そのまま比べる
+    // ずらす参照を持たない節は、そのまま比べる（外部の参照とシートで絞った名前は、形の中で書かれたまま持つ）
     (
       Number(_)
       | Text(_)
       | Bool(_)
       | Error(_)
       | Name(_)
+      | External(_, _)
+      | SheetName(_, _)
       | Structured(_)
       | OptionalParam(_)
       | ArrayConst(_)
@@ -277,6 +289,8 @@ fn hash_line(l : LineRef, h : Hasher) -> Unit {
 
 ///|
 /// 相対の行を drow、列を dcol ずらす。範囲の外へ出ても #REF! にしない（FormulaShape だけが使う）。
+/// 外部の参照は、相対の番地を持っていてもずらさず、書かれたまま持つ。形が同じになるのは綴りまで同じ式だけになるが、
+/// 戻した式は元と同じになる（外部の参照を使う式は少ない）
 fn offset_refs(e : Expr, drow : Int32, dcol : Int32) -> Expr {
   if drow == 0 && dcol == 0 {
     return e
@@ -362,6 +376,8 @@ fn offset_refs(e : Expr, drow : Int32, dcol : Int32) -> Expr {
     | Bool(_)
     | Error(_)
     | Name(_)
+    | External(_, _)
+    | SheetName(_, _)
     | Structured(_)
     | OptionalParam(_)
     | ArrayConst(_)

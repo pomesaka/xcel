@@ -11,6 +11,9 @@ test "形にしてから同じ位置に戻すと元の式になる" {
     ("IF(A1>0,{1,2;3,4},Name1)", 9, 1),
     ("(A1:B2,C3)", 4, 4),
     ("LAMBDA(x,[y],x+A1)(B1)", 3, 5),
+    // 外部の参照とシートで絞った名前は書かれたまま持つ
+    ("[1]Sheet1!A1+B1", 3, 2),
+    ("Sheet1!Rate*A1", 4, 1),
   ]
   for c in cases {
     let (text, row, col) = c
@@ -35,6 +38,10 @@ test "置き場は、ずらして同じになる式を 1 つの形にまとめ�
     ("SUM(A:A)", 0, 1, "SUM(B:B)", 0, 2, true),
     ("SUM($A:$A)", 0, 1, "SUM($A:$A)", 0, 2, true),
     ("SUM(A1)", 0, 1, "COUNT(A1)", 0, 1, false),
+    // 外部の参照は綴りまで同じときだけ同じ形
+    ("[1]S!A1+B1", 0, 2, "[1]S!A1+B2", 1, 2, true),
+    ("[1]S!A1", 0, 1, "[1]S!A2", 1, 1, false),
+    ("Sheet1!Rate*A1", 0, 1, "Sheet1!Rate*A2", 1, 1, true),
   ]
   for c in cases {
     let (t1, r1, c1, t2, r2, c2, same) = c

@@ -4,7 +4,8 @@
 ///
 /// `moon run cmd/calc-compare --target native --release -- <xlsx> [today]`
 /// 公開のブックで食い違いを読むときだけ、環境変数 XCEL_COMPARE_DETAIL=1 で、根の食い違いのセルを
-/// 1 行ずつ（シート、番地、式、保存の値、計算の値）出す。取引先のブックでは付けない。
+/// 1 行ずつ（シート、番地、式、保存の値、計算の値）出し、読めない式を 1 行ずつ（「読めない」、番地、式、理由）出す。
+/// 取引先のブックでは付けない。
 /// xlsx を省くと環境変数 XCEL_CAPABILITY_XLSX を読む。today は Excel の日付のシリアル値で、
 /// 省くと今日（UTC）にする。TODAY を使う式は、保存した日と違えば食い違う。
 async fn main {
@@ -58,6 +59,8 @@ async fn main {
   let skipped : @hashset.HashSet[@calc.CellKey] = @hashset.HashSet([])
   let unimplemented : Map[String, Int32] = Map([])
   let mut unparsable = 0
+  // 読めない式の番地と理由。XCEL_COMPARE_DETAIL のときだけ出す（理由に式の綴りが入る）
+  let unparsed : Array[(@calc.CellKey, String)] = []
   let mut unreadable_names = 0
   for e in report.skipped {
     skipped.insert(e.0)
@@ -66,7 +69,10 @@ async fn main {
         for n in names {
           bump(unimplemented, n)
         }
-      Unparsable(_) => unparsable += 1
+      Unparsable(why) => {
+        unparsable += 1
+        unparsed.push((e.0, why))
+      }
       // 名前はブックの値なので出さず、数だけを数える
       UnreadableName(_) => unreadable_names += 1
     }
@@ -110,6 +116,17 @@ async fn main {
     (calc.cf_evaluator(key.sheet).eval)(text, key.at, key.at)
   }
   let detail = @env.get_env_var("XCEL_COMPARE_DETAIL") == Some("1")
+  if detail {
+    for u in unparsed {
+      let text = wb
+        .sheet(u.0.sheet)
+        .bind(s => s.get(u.0.at))
+        .bind(c => c.formula)
+        .map(f => f.text)
+        .unwrap_or("")
+      println("読めない\t\{u.0.sheet}!\{u.0.at.to_a1()}\t=\{text}\t\{u.1}")
+    }
+  }
   let mut roots = 0
   for m in mismatched {
     let (key, text) = m
@@ -405,7 +422,7 @@ fn first_error(
             }
           }
       }
-    Name(_) =>
+    Name(_) | SheetName(_, _) =>
       match value(e) {
         Error(err) => Some("名前 → \{err.to_excel()}")
         _ => None
@@ -425,7 +442,8 @@ fn shape(x : @formula.Expr) -> String {
     Cell(_) => "セル"
     Area(_) => "範囲"
     Ref3d(_) => "3D 参照"
-    Name(_) => "名前"
+    External(_, _) => "外部の参照"
+    Name(_) | SheetName(_, _) => "名前"
     OptionalParam(_) => "省ける引数"
     Unary(_, y) | Percent(y) | Paren(y) => shape(y)
     Binary(op, l, r) => "(\{shape(l)} \{op_text(op)} \{shape(r)})"

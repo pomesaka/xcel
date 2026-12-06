@@ -11,6 +11,7 @@
 /// - GET /api/events  SSE。セルが変わると change を流す
 /// - POST /api/set    本文の JSON のセルを書いて再計算する（edit.mbt の handle_set）
 /// - GET /api/changes、POST /api/changes/clear  人の変更の記録
+/// - GET /api/agent-changes、POST /api/agent-changes/clear  エージェントの変更の記録（画面の一覧。clear は「見た」）
 /// - POST /api/save   開いたファイルに上書きする（edit.mbt の save_reply）
 /// - コメントとチャネルの口は comments.mbt（comment_route）
 /// - 行と列の挿入と削除の口は lines.mbt（handle_rows）、セルの挿入と削除の口も同じ所（handle_cells）
@@ -106,6 +107,12 @@ async fn main {
         return
       }
     }
+    // 書いた画面の名乗り（画面が x-xcel-client で送る。CLI は送らないので空）。版を上げる event の data に付け、画面が
+    // 自分の書き込みか、ほかの書き手（CLI か、ほかの画面）の書き込みかを見分ける。
+    // WHY 本文の client と別に持つ: 本文の client は人の変更の記録（changes）に入れる口（set、move、sort）だけが持つ。
+    // 光らせる判定は、記録しない書き込み（書式、大きさなど）も含む全部の口に要るので、口ごとの本文でなくヘッダーで受ける。
+    // 画面は同じ App.client を両方に入れる
+    let client = req.headers.get("x-xcel-client").unwrap_or("")
     if comment_route(state, comments, req, path, query, conn) {
       return
     }
@@ -187,10 +194,32 @@ async fn main {
         send_json(conn, status, j.stringify())
       }
       (Get, "/api/changes") =>
-        send_json(conn, 200, changes_json(state, edits, false).stringify())
+        send_json(
+          conn,
+          200,
+          changes_json(state, edits, edits.human, false).stringify(),
+        )
       (Post, "/api/changes/clear") => {
         conn.skip_request_body()
-        send_json(conn, 200, changes_json(state, edits, true).stringify())
+        send_json(
+          conn,
+          200,
+          changes_json(state, edits, edits.human, true).stringify(),
+        )
+      }
+      (Get, "/api/agent-changes") =>
+        send_json(
+          conn,
+          200,
+          changes_json(state, edits, edits.agent, false).stringify(),
+        )
+      (Post, "/api/agent-changes/clear") => {
+        conn.skip_request_body()
+        send_json(
+          conn,
+          200,
+          changes_json(state, edits, edits.agent, true).stringify(),
+        )
       }
       (Post, "/api/save") => {
         conn.skip_request_body()
@@ -294,7 +323,7 @@ async fn main {
         let (status, reply, changed) = handle_set(state, edits, body)
         // 先に流してから返事を書く。返事を受けた書き手が続けて読んでも、画面と同じ版を見る
         if changed {
-          state.broadcast("event: change\ndata: " + reply.stringify() + "\n\n")
+          state.broadcast(change_event("change", reply, client))
         }
         send_json(conn, status, reply.stringify())
       }
@@ -321,7 +350,7 @@ async fn main {
         )
         // /api/set と同じく、先に流してから返事を書く。画面は /api/book（シートの並び）を取り直す
         if changed {
-          state.broadcast("event: sheets\ndata: " + reply.stringify() + "\n\n")
+          state.broadcast(change_event("sheets", reply, client))
         }
         send_json(conn, status, reply.stringify())
         // 消したシートのコメントのうち、保存の後に足したものをファイルから除く。ほかはディスクの名前で書くので変わらない
@@ -351,7 +380,7 @@ async fn main {
         let (status, reply, changed) = handle_merge(state, edits, op, body)
         // /api/set と同じく、先に流してから返事を書く
         if changed {
-          state.broadcast(merge_event(reply, op))
+          state.broadcast(merge_event(reply, op, client))
         }
         send_json(conn, status, reply.stringify())
       }
@@ -372,7 +401,7 @@ async fn main {
         let (status, reply, changed) = handle_rules(state, edits, op, body)
         // /api/set と同じく、先に流してから返事を書く
         if changed {
-          state.broadcast("event: rules\ndata: " + reply.stringify() + "\n\n")
+          state.broadcast(change_event("rules", reply, client))
         }
         send_json(conn, status, reply.stringify())
       }
@@ -393,7 +422,7 @@ async fn main {
         let (status, reply, changed) = handle_size(state, edits, axis, body)
         // /api/set と同じく、先に流してから返事を書く
         if changed {
-          state.broadcast("event: size\ndata: " + reply.stringify() + "\n\n")
+          state.broadcast(change_event("size", reply, client))
         }
         send_json(conn, status, reply.stringify())
       }
@@ -414,7 +443,7 @@ async fn main {
         let (status, reply, changed) = handle_hidden(state, edits, axis, body)
         // /api/set と同じく、先に流してから返事を書く
         if changed {
-          state.broadcast("event: hidden\ndata: " + reply.stringify() + "\n\n")
+          state.broadcast(change_event("hidden", reply, client))
         }
         send_json(conn, status, reply.stringify())
       }
@@ -430,9 +459,7 @@ async fn main {
         let (status, reply, changed) = handle_autofilter(state, edits, body)
         // /api/set と同じく、先に流してから返事を書く
         if changed {
-          state.broadcast(
-            "event: autofilter\ndata: " + reply.stringify() + "\n\n",
-          )
+          state.broadcast(change_event("autofilter", reply, client))
         }
         send_json(conn, status, reply.stringify())
       }
@@ -448,7 +475,7 @@ async fn main {
         let (status, reply, changed) = handle_format(state, edits, body)
         // /api/set と同じく、先に流してから返事を書く
         if changed {
-          state.broadcast("event: format\ndata: " + reply.stringify() + "\n\n")
+          state.broadcast(change_event("format", reply, client))
         }
         send_json(conn, status, reply.stringify())
       }
@@ -477,17 +504,18 @@ async fn main {
             comments.comments,
             path == @view.cells_edit_path(true),
             body,
+            client~,
           )
         } else {
           guard @view.line_edit_route(path) is Some(make) else {
             send_json(conn, 404, "{\"error\": \"無い\"}")
             return
           }
-          handle_rows(state, edits, comments.comments, make, body)
+          handle_rows(state, edits, comments.comments, make, body, client~)
         }
         // /api/set と同じく、先に流してから返事を書く
         if changed {
-          state.broadcast("event: rows\ndata: " + reply.stringify() + "\n\n")
+          state.broadcast(change_event("rows", reply, client))
         }
         send_json(conn, status, reply.stringify())
         // 範囲が全部消えたコメントをファイルから除く。ずらしたコメントは、ディスクの xlsx の番地で書くので変わらない
@@ -517,7 +545,7 @@ async fn main {
         )
         // /api/set と同じく、先に流してから返事を書く
         if changed {
-          state.broadcast("event: move\ndata: " + reply.stringify() + "\n\n")
+          state.broadcast(change_event("move", reply, client))
         }
         send_json(conn, status, reply.stringify())
         // 動いたコメントの今の番地を書く。ファイルの番地（ディスクの xlsx の番地）は変わらない
@@ -547,7 +575,7 @@ async fn main {
         )
         // /api/set と同じく、先に流してから返事を書く
         if changed {
-          state.broadcast("event: sort\ndata: " + reply.stringify() + "\n\n")
+          state.broadcast(change_event("sort", reply, client))
         }
         send_json(conn, status, reply.stringify())
         // 動いたコメントの今の番地を書く。ファイルの番地（ディスクの xlsx の番地）は変わらない

@@ -91,6 +91,18 @@ test "配列数式の OFFSET の範囲を書くと計算し、範囲の外なら
   assert_eq(r.changed, keys(["B3"]))
   assert_eq(value(book, "B3"), n(40.0))
   assert_eq(set_value(calc, "A4", n(9.0)).changed, [])
+  // 1 つの値を読む引数に渡した OFFSET の範囲（持ち上げ）も、書けば計算し直す
+  calc
+  .set_cell(
+    "Sheet1",
+    key("C1").at,
+    array_formula("ABS(OFFSET(A1,0,0,3,1))", "C1:C3"),
+  )
+  .unwrap()
+  |> ignore
+  assert_eq(value(book, "C3"), n(4.0))
+  set_value(calc, "A3", n(-5.0)) |> ignore
+  assert_eq(value(book, "C3"), n(5.0))
 }
 
 ///|

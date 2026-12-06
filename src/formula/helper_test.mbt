@@ -57,7 +57,8 @@ fn env_of(
     number_format: (s, c) => {
       @core.NumFmt::parse(fm.get(s + "!" + c.to_a1()).unwrap_or("General"))
     },
-    defined_name: n => {
+    external: _ => None,
+    defined_name: (_, n) => {
       match nm.get(n.to_upper()) {
         Some(f) => Some(@formula.parse(f) catch { _ => panic() })
         None => None

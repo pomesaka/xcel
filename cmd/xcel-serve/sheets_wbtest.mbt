@@ -202,7 +202,7 @@ test "シートを消すと、名前の定義を通して読む式も計算し�
 }
 
 ///|
-test "人の変更の記録は、名前を変えたシートでは新しい名前に付け替え、消したシートでは消す" {
+test "人の変更の記録と人が消した行（removed）は、名前を変えたシートでは新しい名前に付け替え、消したシートでは消す" {
   let s = write_state()
   let e = Edits::new()
   let hub = @comment.Comments::new()
@@ -218,12 +218,25 @@ test "人の変更の記録は、名前を変えたシートでは新しい名�
     ).0,
     200,
   )
+  for sheet in ["Zeta", "Alpha"] {
+    let make = (at, count) => {
+      @core.LineEdit::Delete(axis=Rows, at~, count~, across=Whole)
+    }
+    let body = "{\"sheet\":\"\{sheet}\",\"at\":9}"
+    assert_eq(handle_rows(s, e, hub, make, body, client="w").0, 200)
+  }
+  let removed = () => {
+    guard get(changes_json(s, e, e.human, false), "removed") is Array(list) else {
+      abort("removed が配列でない")
+    }
+    list.map(r => get(r, "sheet"))
+  }
   // シートの名前の集まり（並びは見ない）
   let sorted = (a : Array[String]) => {
     a.sort()
     a
   }
-  let sheets = () => sorted(e.pending.keys().map(k => k.sheet).collect())
+  let sheets = () => sorted(e.human.cells.keys().map(k => k.sheet).collect())
   assert_eq(
     handle_sheet(
       s,
@@ -235,8 +248,10 @@ test "人の変更の記録は、名前を変えたシートでは新しい名�
     200,
   )
   assert_eq(sheets(), sorted(["Alpha", "Zed"]))
+  assert_eq(removed(), ["Zed", "Alpha"])
   assert_eq(handle_sheet(s, e, hub, DeleteSheet, "{\"sheet\":\"Zed\"}").0, 200)
   assert_eq(sheets(), ["Alpha"])
+  assert_eq(removed(), ["Alpha"])
 }
 
 ///|

@@ -203,7 +203,38 @@ test "move は断るとき何も変えず、版も上げない" {
 }
 
 ///|
-test "人の move は、元と先のセルを人の変更の記録に入れる" {
+test "人の move は、元と先のセルと、動いたセルを指していて綴りの変わったほかのセルの式を人の変更の記録に入れる" {
+  let s = write_state()
+  let e = Edits::new()
+  let cs = @comment.Comments::new()
+  let (status, reply, _) = send_move(s, e, cs, {
+    "sheet": "Zeta",
+    "from": "A1",
+    "to": "E2",
+    "client": "web",
+  })
+  assert_eq(status, 200)
+  let changes = get(changes_json(s, e, e.human, false), "changes")
+  guard changes is Array(list) else { fail("changes が配列でない") }
+  assert_eq(
+    list.map(c => {
+      (get(c, "sheet"), get(c, "at"), get(c, "before"), get(c, "after"))
+    }),
+    [
+      ("Zeta", "A1", { "value": 1 }, { "value": null }),
+      ("Zeta", "B1", { "formula": "A1+1" }, { "formula": "E2+1" }),
+      ("Zeta", "C1", { "formula": "A1:A2" }, { "formula": "A2:E2" }),
+      ("Zeta", "E2", { "value": null }, { "value": 1 }),
+      ("Alpha", "A1", { "formula": "Zeta!A1*10" }, { "formula": "Zeta!E2*10" }),
+    ],
+  )
+  // 元に戻すと、どれも動かす前の中身に戻り、一覧から消える
+  assert_eq(send_move(s, e, cs, undo_of(reply)).0, 200)
+  assert_eq(get(changes_json(s, e, e.human, false), "changes"), [])
+}
+
+///|
+test "エージェントの move では、綴りの変わったほかのセルの式を人の変更の記録に入れない" {
   let s = write_state()
   let e = Edits::new()
   let cs = @comment.Comments::new()
@@ -211,12 +242,9 @@ test "人の move は、元と先のセルを人の変更の記録に入れる" 
     "sheet": "Zeta",
     "from": "A1",
     "to": "E2",
-    "client": "web",
   })
   assert_eq(status, 200)
-  let changes = get(changes_json(s, e, false), "changes")
-  guard changes is Array(list) else { fail("changes が配列でない") }
-  assert_eq(list.map(c => get(c, "at")), ["A1", "E2"])
+  assert_eq(get(changes_json(s, e, e.human, false), "changes"), [])
 }
 
 ///|
@@ -605,4 +633,53 @@ test "続けた移動を新しい順に元に戻せ、やり直しの後もま�
   assert_eq(status, 200)
   assert_eq(get(get(back_x, "restored"), "skipped"), [])
   assert_eq(view(), before)
+}
+
+///|
+test "エージェントの move と set は、人の変更の記録を動かすか外す" {
+  // (エージェントの操作, 期待の changes の番地と after)
+  let cases : Array[(String, Json, Array[(String, String)])] = [
+    // 人が書いた E5 を動かすと、記録は先の番地 E9 へ移る
+    (
+      "move",
+      { "sheet": "Zeta", "from": "E5", "to": "E9" },
+      [("E9", "{\"value\":\"h\"}")],
+    ),
+    // 人が書いたセルを上書きする move は、その記録を外す
+    ("move", { "sheet": "Zeta", "from": "E9", "to": "E5" }, []),
+    // 人が書いたセルに set で書くと、同じ値でも記録を外す
+    ("set", { "sheet": "Zeta", "cells": [{ "at": "E5", "value": "h" }] }, []),
+  ]
+  for c in cases {
+    let s = write_state()
+    let e = Edits::new()
+    let cs = @comment.Comments::new()
+    let _ = send(
+      s, e, "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"E5\",\"value\":\"h\"}],\"client\":\"web\"}",
+    )
+    if c.0 == "move" && get(c.1, "to") == Json::string("E5") {
+      // 上書きされる側の E9 にエージェントが先に何か置いておく
+      let _ = send(
+        s, e, "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"E9\",\"value\":1}]}",
+      )
+    }
+    let status = if c.0 == "move" {
+      send_move(s, e, cs, c.1).0
+    } else {
+      send(s, e, c.1.stringify()).0
+    }
+    assert_eq(status, 200, msg=c.1.stringify())
+    let changes = get(changes_json(s, e, e.human, false), "changes")
+    guard changes is Array(list) else { fail("changes が配列でない") }
+    assert_eq(
+      list.map(x => {
+        (
+          get(x, "at").stringify().trim(chars="\"").to_owned(),
+          get(x, "after").stringify(),
+        )
+      }),
+      c.2,
+      msg=c.1.stringify() + " " + changes.stringify(),
+    )
+  }
 }

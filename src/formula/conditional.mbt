@@ -28,7 +28,7 @@ fn criteria_arg(
   i : Int32,
   ctx : Ctx,
 ) -> Criteria raise Fail {
-  parse_criteria(scalar(eval(args[i], ctx), ctx), ctx.env)
+  parse_criteria(scalar(eval(args[i], ctx), ctx, arg=args[i]), ctx.env)
 }
 
 ///|

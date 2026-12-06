@@ -119,6 +119,16 @@ test "日付、文字、情報、検索の関数: エラーと境目" {
       ("YEARFRAC(40909,41120,5)", err(Num)),
       // 順を入れ替えても同じ
       ("YEARFRAC(41120,40909,2)=YEARFRAC(40909,41120,2)", b(true)),
+      // basis の誤りは日付の誤りより先に出る
+      ("YEARFRAC(1/0,200,5)", err(Num)),
+      ("YEARFRAC(1/0,200,TRUE)", err(Value)),
+      ("YEARFRAC(-1,200,7)", err(Num)),
+      // basis 0 は、終わりの日が月末でも翌月にしない（DAYS360 の米国式と違う）
+      ("ROUND(YEARFRAC(DATE(2010,3,15),DATE(2011,2,28))*360,6)", n(343.0)),
+      ("DAYS360(DATE(2010,3,15),DATE(2011,2,28))", n(346.0)),
+      // 始まりが 2 月の末日なら 30 日にする。終わりの 31 日は、始まりが 30 日でなければそのまま
+      ("ROUND(YEARFRAC(DATE(2011,2,28),DATE(2012,3,31))*360,6)", n(391.0)),
+      ("ROUND(YEARFRAC(DATE(2011,3,30),DATE(2011,5,31))*360,6)", n(60.0)),
       ("DAYS360(DATE(2011,1,31),DATE(2011,3,31),TRUE)", n(60.0)),
       ("TIMEVALUE(\"abc\")", err(Value)),
       ("TIMEVALUE(0.5)", err(Value)),

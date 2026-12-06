@@ -1,0 +1,327 @@
+///|
+test "author_of: 自分の書き込みは知らせず、名乗りが空なら CLI、ほかはほかの画面" {
+  // (名乗り, 期待, 帯の言い方)
+  let cases : Array[(String, Author?, String?)] = [
+    ("me", None, None),
+    ("", Some(Cli), Some("CLI から")),
+    ("other", Some(OtherScreen), Some("ほかの画面で")),
+  ]
+  for c in cases {
+    let got = author_of(c.0, "me")
+    assert_eq(got, c.1, msg=c.0)
+    assert_eq(got.map(a => a.label()), c.2, msg=c.0)
+  }
+}
+
+///|
+test "changed_of_event: 版を上げる event の種類ごとに、変えた所と動きを読む" {
+  // (event の名前, data, 期待（シート, 範囲の綴り, 動き）)
+  let cases : Array[(String, Json, (String, Array[String], Phrase)?)] = [
+    (
+      "change",
+      { "sheet": "S", "written": [{ "at": "B2" }, { "at": "C3" }] },
+      Some(("S", ["B2", "C3"], After("に書いた"))),
+    ),
+    (
+      "format",
+      { "sheet": "S", "range": "A1:B2" },
+      Some(("S", ["A1:B2"], After("の書式を変えた"))),
+    ),
+    (
+      "merge",
+      { "sheet": "S", "removed": ["A1:B2", "D1:E1"] },
+      Some(("S", ["A1:B2", "D1:E1"], After("の結合を変えた"))),
+    ),
+    (
+      "size",
+      { "sheet": "S", "axis": "cols", "before": [{ "at": 2, "count": 2 }] },
+      Some(("S", ["C:D"], After("の大きさを変えた"))),
+    ),
+    (
+      "hidden",
+      { "sheet": "S", "axis": "rows", "before": [{ "at": 4, "count": 1 }] },
+      Some(("S", ["5:6"], After("の表示と非表示を変えた"))),
+    ),
+    (
+      "autofilter",
+      { "sheet": "S", "filter": { "range": "A1:D9" } },
+      Some(("S", ["A1:D9"], After("のフィルターを変えた"))),
+    ),
+    (
+      "rows",
+      {
+        "sheet": "S",
+        "edit": { "axis": "rows", "kind": "insert", "at": 2, "count": 3 },
+      },
+      Some(("S", ["3:5"], Placed("3行目に3行を挿入した"))),
+    ),
+    (
+      "rows",
+      {
+        "sheet": "S",
+        "edit": { "axis": "cols", "kind": "delete", "at": 1, "count": 4 },
+      },
+      Some(("S", ["B:B"], Placed("B列から4列を削除した"))),
+    ),
+    (
+      "rows",
+      {
+        "sheet": "S",
+        "edit": {
+          "axis": "rows",
+          "kind": "insert",
+          "at": 2,
+          "count": 2,
+          "across": { "first": 1, "last": 2 },
+        },
+      },
+      Some(("S", ["B3:C4"], After("にセルを挿入した"))),
+    ),
+    (
+      "move",
+      { "sheet": "S", "to_sheet": "T", "to": "E5:F6" },
+      Some(("T", ["E5:F6"], After("へ動かした"))),
+    ),
+    (
+      "sort",
+      { "sheet": "S", "range": "A2:C9" },
+      Some(("S", ["A2:C9"], After("を並べ替えた"))),
+    ),
+    (
+      "rules",
+      { "sheet": "S" },
+      Some(("S", [], After("の条件付き書式か入力規則を変えた"))),
+    ),
+    (
+      "sheets",
+      { "sheet": "S", "op": "add" },
+      Some(("S", [], Named("シート S を足した"))),
+    ),
+    (
+      "sheets",
+      { "sheet": "T", "op": "rename", "from": "S" },
+      Some(("T", [], Named("シート S の名前を T に変えた"))),
+    ),
+    (
+      "sheets",
+      { "sheet": "S", "op": "delete" },
+      Some(("S", [], Named("シート S を消した"))),
+    ),
+    ("saved", { "sheet": "S" }, None),
+    ("change", { "written": [] }, None),
+  ]
+  // 画面が聞く版を上げる event は、どれも上の見本で読める
+  for name in change_event_names {
+    assert_true(
+      cases.iter().any(c => c.0 == name && c.2 is Some(_)),
+      msg="見本の無い event: " + name,
+    )
+  }
+  for c in cases {
+    let got = changed_of_event(c.0, c.1).map(x => {
+      (x.sheet, x.ranges.map(range_text), x.phrase)
+    })
+    assert_eq(got, c.2, msg=c.0 + " " + c.1.stringify())
+  }
+}
+
+///|
+test "notice_text: 今のシートなら S! を省き、範囲が 2 つ以上なら件数を書く" {
+  let r = (s : String) => @core.Range::parse(s).unwrap()
+  let rows = (a : Int32, n : Int32) => {
+    changed_of_event("rows", {
+      "sheet": "S",
+      "edit": { "axis": "rows", "kind": "insert", "at": a, "count": n },
+    }).unwrap()
+  }
+  let c = (ranges, verb) => {
+    sheet: "S",
+    ranges,
+    phrase: After(verb),
+    reachable: true,
+  }
+  // (変えた所, 今のシート, 期待)
+  let cases : Array[(Changed, String, String)] = [
+    (
+      c([], "の条件付き書式か入力規則を変えた"),
+      "S",
+      "CLI から このシートの条件付き書式か入力規則を変えた",
+    ),
+    (
+      c([], "の条件付き書式か入力規則を変えた"),
+      "T",
+      "CLI から シート S の条件付き書式か入力規則を変えた",
+    ),
+    (c([r("D4:F9")], "に書いた"), "S", "CLI から D4:F9 に書いた"),
+    (c([r("D4:F9")], "に書いた"), "T", "CLI から S!D4:F9 に書いた"),
+    (
+      c([r("D4"), r("E5"), r("F6")], "に書いた"),
+      "S",
+      "CLI から D4 など3か所に書いた",
+    ),
+    (rows(4, 1), "S", "CLI から 5行目に1行を挿入した"),
+    (rows(4, 1), "T", "CLI から シート S の5行目に1行を挿入した"),
+    (
+      changed_of_event("sheets", { "sheet": "S", "op": "delete" }).unwrap(),
+      "T",
+      "CLI から シート S を消した",
+    ),
+  ]
+  for x in cases {
+    assert_eq(notice_text(Cli, x.0, x.1), x.2)
+  }
+}
+
+///|
+test "notice_view: 1 件は今のシートで作った文と移る先、2 件からは回数でまとめ、CLI があれば一覧を開く" {
+  let n = (author : Author, sheet : String, at : String?, reachable : Bool) => Notice::{
+    author,
+    changed: {
+      sheet,
+      ranges: match at {
+        // 行か列の丸ごと（綴りは parse で読めないので組む）
+        Some("260:261") =>
+          [
+            {
+              start: { row: 259, col: 0, },
+              end: { row: 260, col: @core.MAX_COLS - 1, },
+            },
+          ]
+        Some("C:D") =>
+          [
+            {
+              start: { row: 0, col: 2, },
+              end: { row: @core.MAX_ROWS - 1, col: 3, },
+            },
+          ]
+        Some(a) => [@core.Range::parse(a).unwrap()]
+        None => []
+      },
+      phrase: After("に書いた"),
+      reachable,
+    },
+  }
+  let show = (v : (String, (String, NoticeGo)?)?) => {
+    v.map(x => (x.0, x.1.map(g => g.0)))
+  }
+  // (知らせ, 今のシート, 期待（文, ボタンの文）)
+  let cases : Array[(Array[Notice], String, (String, String?)?)] = [
+    ([], "S", None),
+    (
+      [n(Cli, "S", Some("A250"), true)],
+      "S",
+      Some(("CLI から A250 に書いた", Some("A250 へ移る"))),
+    ),
+    // 積んだ後にほかのシートへ移ったら、どのシートの話かを文に書く
+    (
+      [n(Cli, "S", Some("A250"), true)],
+      "T",
+      Some(("CLI から S!A250 に書いた", Some("A250 へ移る"))),
+    ),
+    (
+      [n(Cli, "T", None, true)],
+      "S",
+      Some(("CLI から シート T に書いた", Some("シートを開く"))),
+    ),
+    // 行か列の丸ごとは、最初の行か列へ移る
+    (
+      [n(Cli, "S", Some("260:261"), true)],
+      "S",
+      Some(("CLI から 260:261 に書いた", Some("260行目へ移る"))),
+    ),
+    (
+      [n(Cli, "S", Some("C:D"), true)],
+      "S",
+      Some(("CLI から C:D に書いた", Some("C列へ移る"))),
+    ),
+    // 消したシートには移れない
+    (
+      [n(Cli, "T", None, false)],
+      "S",
+      Some(("CLI から シート T に書いた", None)),
+    ),
+    (
+      [n(Cli, "S", Some("A1"), true), n(Cli, "S", Some("B1"), true)],
+      "S",
+      Some(("CLI から2回変えた", Some("一覧を開く"))),
+    ),
+    (
+      [
+        n(OtherScreen, "S", Some("A1"), true),
+        n(OtherScreen, "S", Some("B1"), true),
+      ],
+      "S",
+      Some(("ほかの画面で2回変えた", Some("最後の所へ移る"))),
+    ),
+    (
+      [n(OtherScreen, "S", Some("A1"), true), n(Cli, "S", None, true)],
+      "S",
+      Some(
+        ("CLI とほかの画面から2回変えた", Some("一覧を開く")),
+      ),
+    ),
+  ]
+  for c in cases {
+    assert_eq(show(notice_view(c.0, c.1)), c.2)
+  }
+}
+
+///|
+test "flash_alpha: 1.2 秒は濃いまま、1.8 秒で消える" {
+  let cases : Array[(Double, Double)] = [
+    (0.0, 1.0),
+    (1200.0, 1.0),
+    (1500.0, 0.5),
+    (1800.0, 0.0),
+    (2500.0, 0.0),
+  ]
+  for c in cases {
+    assert_eq(flash_alpha(c.0), c.1, msg=c.0.to_string())
+  }
+}
+
+///|
+test "flash_ranges: 上限を超えたら全部を囲む 1 つにまとめる" {
+  let cell = (row : Int32, col : Int32) => @core.Range::{
+    start: { row, col, },
+    end: { row, col, },
+  }
+  let few = [cell(1, 1), cell(3, 2)]
+  assert_eq(flash_ranges(few), few)
+  let many = Array::makei(flash_range_limit + 1, i => cell(i, i % 3))
+  assert_eq(flash_ranges(many).map(range_text), ["A1:C65"])
+}
+
+///|
+test "flash_seen: 固定した行と列の下、隠した行、画面の外、別のシートは見えていない" {
+  // 既定の行は 20px、列は 75px。1 行目と A 列を固定、5 行目（0 から 4）を隠す
+  let sv = SheetView::from_json({
+    "name": "S",
+    "rows": 0,
+    "cols": 0,
+    "default_row_height": 15,
+    "default_col_width": 10,
+    "freeze": [1, 1],
+    "hidden_rows": [4],
+  })
+  let r = (s : String) => @core.Range::parse(s).unwrap()
+  // (シート, 範囲, 縦のスクロール, 期待)
+  let cases : Array[(String, @core.Range, Double, Bool)] = [
+    ("S", r("B2"), 0.0, true),
+    // 40px 下へスクロールすると、B2 は固定した 1 行目の下に隠れる
+    ("S", r("B2"), 40.0, false),
+    ("S", r("A1"), 400.0, true),
+    ("S", r("J50"), 0.0, false),
+    ("T", r("B2"), 0.0, false),
+    ("S", line_range(Rows, 4, 1, None), 0.0, false),
+    ("S", line_range(Rows, 4, 2, None), 0.0, true),
+    ("S", r("B2000"), 0.0, false),
+  ]
+  for c in cases {
+    assert_eq(
+      flash_seen(sv, c.0, [c.1], 0.0, c.2, 500.0, 300.0),
+      c.3,
+      msg="\{c.0}!\{range_text(c.1)} sy=\{c.2}",
+    )
+  }
+}

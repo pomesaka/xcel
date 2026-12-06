@@ -239,7 +239,10 @@ fn dispatch_info(
         // FIXME: 複数のセルの参照を 64 にしている。文書に無く、実機で確かめていない
         Ref(_, r) if r.start != r.end => 64
         _ => {
-          let x : @core.Value = scalar(v, ctx) catch { Fail(e) => Error(e) }
+          let x : @core.Value = scalar(v, ctx) catch {
+            Fail(e) => Error(e)
+            Lift(_, _) => Error(Value)
+          }
           match x {
             Number(_) | Empty => 1
             Text(_) => 2
@@ -388,10 +391,47 @@ fn days360(s : @core.Date, e : @core.Date, euro : Bool) -> Int32 {
 /// FIXME: basis 1 の、2 年以上にまたがるときの年の長さ（またがる年の日数の平均）は文書に無く、実機で確かめていない
 fn fn_yearfrac(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
   check_argc(args, 2, 3)
+  // basis を日付より先に読み、範囲も先に確かめる。根拠: Excel が保存した値。公開のテストのブック（pycel の
+  // tests/fixtures/yearfrac.xlsx）で、basis が範囲の外か論理値で日付がエラー値の式は、basis の誤り（#NUM! か #VALUE!）だった
+  // （2026-12-06 に確かめた）。文書に順は書かれていない
+  let basis = if absent(args, 2) { 0 } else { int_trunc(num_arg(args, 2, ctx)) }
+  if basis < 0 || basis > 4 {
+    raise Fail(Num)
+  }
   let a = date_serial_arg(args, 0, ctx)
   let b = date_serial_arg(args, 1, ctx)
-  let basis = if absent(args, 2) { 0 } else { int_trunc(num_arg(args, 2, ctx)) }
   num(year_frac(a, b, basis))
+}
+
+///|
+/// YEARFRAC の basis 0（米国式の 30/360）の日数。s は e より前。DAYS360 の米国式（days360）と月末の扱いが違い、
+/// 終わりの日が月末でも翌月の 1 日にしない。
+/// - 両方の日が 31 なら両方 30、始まりの日だけが 31 なら始まりを 30
+/// - 始まりの日が 30 で終わりの日が 31 なら、終わりを 30
+/// - 両方が 2 月の末日なら両方 30、始まりだけが 2 月の末日なら始まりを 30
+/// 根拠: Excel が保存した値。公開のテストのブック（pycel の tests/fixtures/yearfrac.xlsx）の basis 0 の式が、days360 で
+/// 5 件食い違い（2001-10-19 から 2003-02-28 で、Excel は 489 日、days360 は 492 日）、この決め方で全部合った（2026-12-06）。
+/// FIXME: 決め方は YEARFRAC の文書に無い。保存値に合わせたもので、ほかの組み合わせは確かめていない
+fn year_frac_us_days(s : @core.Date, e : @core.Date) -> Int32 {
+  let feb_end = (d : @core.Date) => {
+    d.month == 2 && d.day == @core.days_in_month(d.year, 2)
+  }
+  let mut d1 = s.day
+  let mut d2 = e.day
+  if d1 == 31 && d2 == 31 {
+    d1 = 30
+    d2 = 30
+  } else if d1 == 31 {
+    d1 = 30
+  } else if d1 == 30 && d2 == 31 {
+    d2 = 30
+  } else if feb_end(s) && feb_end(e) {
+    d1 = 30
+    d2 = 30
+  } else if feb_end(s) {
+    d1 = 30
+  }
+  (e.year - s.year) * 360 + (e.month - s.month) * 30 + (d2 - d1)
 }
 
 ///|
@@ -402,7 +442,7 @@ fn year_frac(a : Int32, b : Int32, basis : Int32) -> Double raise Fail {
   let de = date_of(e)
   let days = (e - s).to_double()
   match basis {
-    0 => days360(ds, de, false).to_double() / 360.0
+    0 => year_frac_us_days(ds, de).to_double() / 360.0
     4 => days360(ds, de, true).to_double() / 360.0
     2 => days / 360.0
     3 => days / 365.0

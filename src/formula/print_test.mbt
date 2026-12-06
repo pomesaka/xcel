@@ -5,6 +5,21 @@ test "読んだ式を元の綴りに戻す" {
     ("'It''s'!A1", "'It''s'!A1"),
     ("'My Sheet'!A:C", "'My Sheet'!A:C"),
     ("Sheet1!$1:$3", "Sheet1!$1:$3"),
+    // シートで絞った名前
+    ("Defines!NR_To_A1*2", "Defines!NR_To_A1*2"),
+    ("'My Sheet'!率", "'My Sheet'!率"),
+    // 自分のブックの名前 [0]!名前 は、名前だけで書く
+    ("IF(A1=42,[0]!NR_Global_B2,-1)", "IF(A1=42,NR_Global_B2,-1)"),
+    // 外部のブックの参照
+    ("[1]Sheet1!$A$1+[1]Sheet1!$A$2", "[1]Sheet1!$A$1+[1]Sheet1!$A$2"),
+    ("SUM([2]Data!A1:B3)", "SUM([2]Data!A1:B3)"),
+    (
+      "SUM([2]Data!$A$1:B3,'[2]My Sheet'!A:B)", "SUM([2]Data!$A$1:B3,'[2]My Sheet'!A:B)",
+    ),
+    ("'[1]My Sheet'!A1", "'[1]My Sheet'!A1"),
+    ("[1]!LUCANET(\"Ist\")", "[1]!LUCANET(\"Ist\")"),
+    ("[1]Defines!NR_To_A1", "[1]Defines!NR_To_A1"),
+    ("[0]Sheet1!A1", "Sheet1!A1"),
     // 3D 参照。シートの名前が引用を要れば、両端をまとめて引用する。両端が同じなら 1 つのセルを A1 と書く
     ("Sheet1:Sheet3!A1", "Sheet1:Sheet3!A1"),
     // 交差は空白 1 つで書く

@@ -157,7 +157,7 @@ pub fn hyperlink_target(e : Expr, env : Env) -> String? {
     Call("HYPERLINK", args) if args.length() is (1 | 2) => {
       let ctx = Ctx::top(env)
       let link = to_text(scalar(eval(args[0], ctx), ctx)) catch {
-        Fail(_) => return None
+        Fail(_) | Lift(_, _) => return None
       }
       if link == "" {
         None
