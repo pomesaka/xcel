@@ -1425,7 +1425,9 @@ fn main {
       )
       return
     }
-    on_scroll_and_resize(fn() { schedule(app) })
+    on_scroll_and_resize(fn() { schedule(app) }, fn(delta) {
+      keep_cursor(app, delta)
+    })
     setup_editing(
       fn(key, shift, cmd, alt, from_bar) {
         on_key(app, key, shift, cmd, alt, from_bar)

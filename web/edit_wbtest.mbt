@@ -137,6 +137,31 @@ test "scroll_to_show: 見えていれば動かさず、外なら最小限だけ�
 }
 
 ///|
+test "scroll_to_keep: 帯が変わる前に見えていた行は見えるままにし、見えていなかった行では動かさない" {
+  let axis = Axis::new([10.0, 10.0, 10.0, 10.0, 10.0, 10.0])
+  // 固定 1 本（10px）。(行, 変わった後の長さ, 変わった長さ, 今のスクロール, 期待)
+  let cases : Array[(Int32, Double, Double, Double, Double)] = [
+    // 帯が 20px 高くなり、下の端で見えていた行 5 が隠れる。見える所まで戻す
+    (5, 30.0, 20.0, 10.0, 30.0),
+    // 前も後も見えている
+    (2, 30.0, 20.0, 0.0, 0.0),
+    // 前から見えていない（人がよそへスクロールした）
+    (5, 30.0, 20.0, 0.0, 0.0),
+    // 固定した行はスクロールに依らず見える
+    (0, 30.0, 20.0, 25.0, 25.0),
+    // 帯が低くなれば、見えていた行は見えたまま
+    (3, 50.0, -20.0, 10.0, 10.0),
+  ]
+  for c in cases {
+    assert_eq(
+      scroll_to_keep(axis, 1, c.0, c.1, c.2, c.3),
+      c.4,
+      msg=@debug.to_string(c),
+    )
+  }
+}
+
+///|
 /// 返事の形（POST /api/set の written）。
 fn reply_of(cells : Array[(String, String, String)]) -> Json {
   let written = cells.map(c => {
