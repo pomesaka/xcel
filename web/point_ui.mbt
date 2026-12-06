@@ -5,6 +5,9 @@
 
 ///|
 /// 差し込んでいる参照。start と end は式の文字の中の位置（UTF-16）で、anchor は範囲の起点、corner は動かす角。
+// derive はテストの assert_eq だけが使う（本体のビルドでは使わないと出る）
+#warnings("-unused_value")
+#derive(Eq, Debug)
 priv struct PointEdit {
   start : Int32
   end : Int32
@@ -42,6 +45,24 @@ fn point_at(
 }
 
 ///|
+/// 式 text の start から end を、anchor から corner の範囲の参照に置き換えた式と、差し込んだ参照。caret は参照の後ろ（end）。
+fn splice_point(
+  text : String,
+  start : Int32,
+  end : Int32,
+  anchor : (Int32, Int32),
+  corner : (Int32, Int32),
+) -> (String, PointEdit) {
+  let addr = point_address(anchor, corner)
+  (
+    text.exact_view(end=start).to_owned() +
+    addr +
+    text.exact_view(start=end).to_owned(),
+    { start, end: start + addr.length(), anchor, corner, },
+  )
+}
+
+///|
 /// 参照を anchor から corner の範囲にして、式の start から end を置き換える。
 fn place_point(
   app : App,
@@ -51,13 +72,9 @@ fn place_point(
   anchor : (Int32, Int32),
   corner : (Int32, Int32),
 ) -> Unit {
-  let text = input_text_now()
-  let addr = point_address(anchor, corner)
-  let next = text.exact_view(end=start).to_owned() +
-    addr +
-    text.exact_view(start=end).to_owned()
-  set_input_text_caret(next, start + addr.length())
-  app.point = Some({ start, end: start + addr.length(), anchor, corner, })
+  let (next, point) = splice_point(input_text_now(), start, end, anchor, corner)
+  set_input_text_caret(next, point.end)
+  app.point = Some(point)
   show_cell(app, sv, corner.0, corner.1)
   schedule(app)
 }
@@ -84,15 +101,40 @@ fn point_key(app : App, sv : SheetView, key : String, shift : Bool) -> Bool {
     "ArrowRight" => (0, 1)
     _ => return false
   }
-  guard app.point_keys &&
-    point_at(app.point, text, caret) is Some((start, end, cur)) else {
+  guard arrow_point(
+      app.point_keys,
+      app.point,
+      text,
+      caret,
+      app.sel.cursor,
+      shift,
+      p => (step_index(sv.rows, p.0, dr), step_index(sv.cols, p.1, dc)),
+    )
+    is Some((start, end, anchor, corner)) else {
     return false
   }
-  let (anchor, corner) = next_point(cur, app.sel.cursor, shift, p => {
-    (step_index(sv.rows, p.0, dr), step_index(sv.cols, p.1, dc))
-  })
   place_point(app, sv, start, end, anchor, corner)
   true
+}
+
+///|
+/// 編集中の矢印で差し込む (置き換える始まり, 終わり, 起点, 角)。矢印で差し込むのは、セルに打って始めた編集
+/// （point_keys。F2 とダブルクリックと数式バーでは、矢印は caret を動かす）で、差し込める位置（point_at）のときだけ。
+/// ほかは None（矢印はブラウザの既定の動きに任せる）。
+fn arrow_point(
+  point_keys : Bool,
+  point : PointEdit?,
+  text : String,
+  caret : Int32,
+  cursor : (Int32, Int32),
+  shift : Bool,
+  step : ((Int32, Int32)) -> (Int32, Int32),
+) -> (Int32, Int32, (Int32, Int32), (Int32, Int32))? {
+  guard point_keys && point_at(point, text, caret) is Some((start, end, cur)) else {
+    return None
+  }
+  let (anchor, corner) = next_point(cur, cursor, shift, step)
+  Some((start, end, anchor, corner))
 }
 
 ///|
@@ -122,17 +164,32 @@ fn point_press(
   c : Int32,
   widen~ : Bool,
 ) -> Bool {
-  let text = input_text_now()
-  guard point_at(app.point, text, input_caret()) is Some((start, end, cur)) else {
-    return false
-  }
-  let anchor = match cur {
-    Some(p) if widen => p.anchor
-    _ => (r, c)
-  }
-  if widen && cur is None {
+  guard press_point(app.point, input_text_now(), input_caret(), r, c, widen~)
+    is Some((start, end, anchor)) else {
     return false
   }
   place_point(app, sv, start, end, anchor, (r, c))
   true
+}
+
+///|
+/// 編集中にセル (r, c) を押したときに差し込む (置き換える始まり, 終わり, 起点)。角は (r, c)。
+/// widen（Shift かドラッグ）は、差し込んでいる参照の起点を残して広げ、差し込んでいる参照が無ければ None。
+/// 差し込めない位置（point_at）も None。
+fn press_point(
+  point : PointEdit?,
+  text : String,
+  caret : Int32,
+  r : Int32,
+  c : Int32,
+  widen~ : Bool,
+) -> (Int32, Int32, (Int32, Int32))? {
+  guard point_at(point, text, caret) is Some((start, end, cur)) else {
+    return None
+  }
+  match cur {
+    Some(p) if widen => Some((start, end, p.anchor))
+    None if widen => None
+    _ => Some((start, end, (r, c)))
+  }
 }

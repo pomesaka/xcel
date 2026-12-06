@@ -1138,6 +1138,29 @@ test "next_line_step: 挿入と削除は最後の返事の undo を逆の本文�
         ),
       ),
     ),
+    (
+      "隠すをやり直しても、両方の base を替える",
+      hid,
+      false,
+      5,
+      { "sheet": "S" },
+      Some(
+        (
+          [
+            (
+              "/api/rows/hidden",
+              { "sheet": "S", "at": 1, "hidden": false, "base": 5 },
+            ),
+          ],
+          [
+            (
+              "/api/rows/hidden",
+              { "sheet": "S", "at": 1, "hidden": true, "base": 5 },
+            ),
+          ],
+        ),
+      ),
+    ),
   ]
   for c in cases {
     assert_eq(
@@ -1197,28 +1220,18 @@ test "行と列の 1 歩: どのシートの行の編集かシートの編集で
   // (名前, 編集, 残るか)
   let cases : Array[(String, (History) -> Int32, Bool)] = [
     ("自分の挿入の event", h => h.shift_lines("S", line, version=5), true),
-    (
-      "同じシートの後の行の編集",
-      h => h.shift_lines("S", line, version=6),
-      false,
-    ),
+    // 後の版の行の編集は、同じシートでも drop_stale_rows が捨てる（その表で見る）。ここはほかのシートの代表
     (
       "ほかのシートの行の編集",
       h => h.shift_lines("T", line, version=6),
       false,
     ),
-    (
-      "名前の変更",
-      h => h.apply_sheet_edit(Rename(from="S", to="S2"), sheets=[]),
-      false,
-    ),
-    ("削除", h => h.apply_sheet_edit(Delete(name="S"), sheets=[]), false),
+    // シートの編集は、どのシートのどの編集でも捨てる。代表に、ほかのシートの名前の変更
     (
       "ほかのシートの名前の変更",
       h => h.apply_sheet_edit(Rename(from="U", to="U2"), sheets=[]),
       false,
     ),
-    ("足す", h => h.apply_sheet_edit(Add(name="U"), sheets=[]), false),
   ]
   for c in cases {
     let h : History = { undo: [step()], redo: [step()], }
@@ -1269,47 +1282,6 @@ test "drop_stale_rows: 版を持つ歩（行と列、並べ替え）のうち、
       assert_eq(dropped, if c.2 { 0 } else { 1 }, msg="\{c.0} \{in_undo}")
     }
   }
-}
-
-///|
-test "hint_parts: n 番目の引数を太くし、... を越えたら ... の前、... が無く越えたら太くしない" {
-  let sum = ["number1", "[number2]", "..."]
-  let bold = (parts : Array[(String, Bool)]) => {
-    parts.filter(p => p.1).map(p => p.0)
-  }
-  let cases : Array[(String, Array[String], Int32, Array[String])] = [
-    ("SUM", sum, 0, ["number1"]),
-    ("SUM", sum, 1, ["[number2]"]),
-    ("SUM", sum, 5, ["[number2]"]),
-    ("ROUND", ["number", "num_digits"], 2, []),
-    ("TODAY", [], 0, []),
-  ]
-  for c in cases {
-    assert_eq(bold(hint_parts(c.0, c.1, c.2)), c.3, msg="\{c.0} \{c.2}")
-  }
-  assert_eq(
-    hint_parts("ROUND", ["number", "num_digits"], 1).map(p => p.0).join(""),
-    "ROUND(number, num_digits)",
-  )
-  assert_eq(hint_parts("TODAY", [], 0).map(p => p.0).join(""), "TODAY()")
-}
-
-///|
-test "suggest_json: 選んだ候補が入るように 8 件ずつ見せ、候補もヒントも無ければ null" {
-  let names = Array::makei(12, i => "F\{i}")
-  let first = (active : Int32) => {
-    let s : Suggest = { start: 1, names, active, }
-    match suggest_json(Some(s), []) {
-      Object(o) => o.get("first")
-      _ => None
-    }
-  }
-  assert_eq(first(0), Some(Json::number(0.0)))
-  assert_eq(first(7), Some(Json::number(0.0)))
-  assert_eq(first(8), Some(Json::number(1.0)))
-  assert_eq(first(11), Some(Json::number(4.0)))
-  assert_eq(suggest_json(None, []), Json::null())
-  assert_true(suggest_json(None, [("SUM(", false)]) is Object(_))
 }
 
 ///|

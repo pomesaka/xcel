@@ -6,6 +6,9 @@
 
 ///|
 /// 出している候補。start は式の中の語の始まり、active は選んでいる候補の番号。
+// derive はテストの assert_eq だけが使う（本体のビルドでは使わないと出る）
+#warnings("-unused_value")
+#derive(Eq, Debug)
 priv struct Suggest {
   start : Int32
   names : Array[String]
@@ -19,17 +22,55 @@ const SUGGEST_ROWS : Int32 = 8
 ///|
 /// 今の文字と caret から候補を作り直す。前と同じ一覧なら選んでいる番号を残す。
 fn refresh_suggest(app : App, text : String, caret : Int32) -> Unit {
-  app.suggest = if app.suggest_hidden {
-    None
-  } else {
-    @view.function_candidates(text, caret).map(c => {
-      let active = match app.suggest {
-        Some(s) if s.names == c.1 => s.active
-        _ => 0
-      }
-      { start: c.0, names: c.1, active, }
-    })
+  app.suggest = next_suggest(
+    app.suggest,
+    app.suggest_hidden,
+    @view.function_candidates(text, caret),
+  )
+}
+
+///|
+/// 前の候補 prev と、今の文字の候補 found（語の始まり, 名前）から、次に出す候補。hidden（Esc で閉じた後、次に打つまで）なら
+/// 出さない。前と同じ名前の一覧なら選んでいる番号を残し、違えば先頭を選ぶ。
+fn next_suggest(
+  prev : Suggest?,
+  hidden : Bool,
+  found : (Int32, Array[String])?,
+) -> Suggest? {
+  if hidden {
+    return None
   }
+  found.map(c => {
+    let active = match prev {
+      Some(s) if s.names == c.1 => s.active
+      _ => 0
+    }
+    { start: c.0, names: c.1, active, }
+  })
+}
+
+///|
+/// ↑（d が -1）か ↓（d が 1）で選ぶ候補を動かす。端を越えたら反対の端へ回る。
+fn Suggest::step(self : Suggest, d : Int32) -> Suggest {
+  let n = self.names.length()
+  { ..self, active: (self.active + d + n) % n, }
+}
+
+///|
+/// 式 text の start から caret の語を、関数の名前 name と `(` に置き換えた式と、置き換えた後の caret。
+fn replace_word(
+  text : String,
+  start : Int32,
+  caret : Int32,
+  name : String,
+) -> (String, Int32) {
+  let put = name + "("
+  (
+    text.clamped_view(end=start).to_owned() +
+    put +
+    text.clamped_view(start=caret).to_owned(),
+    start + put.length(),
+  )
 }
 
 ///|
@@ -128,10 +169,9 @@ fn suggest_key(app : App, key : String) -> Bool {
   // 打った後、まだ描いていなければ一覧が古いので、今の文字で作り直してから受ける
   refresh_suggest(app, input_text_now(), input_caret())
   guard app.suggest is Some(s) else { return false }
-  let n = s.names.length()
   match key {
-    "ArrowDown" => app.suggest = Some({ ..s, active: (s.active + 1) % n, })
-    "ArrowUp" => app.suggest = Some({ ..s, active: (s.active + n - 1) % n, })
+    "ArrowDown" => app.suggest = Some(s.step(1))
+    "ArrowUp" => app.suggest = Some(s.step(-1))
     "Tab" => {
       accept_suggest(app, s.active)
       return true
@@ -150,15 +190,8 @@ fn suggest_key(app : App, key : String) -> Bool {
 /// k 番目の候補で、打っている語を名前と `(` に置き換える。
 fn accept_suggest(app : App, k : Int32) -> Unit {
   guard app.suggest is Some(s) && s.names.get(k) is Some(name) else { return }
-  let text = input_text_now()
-  let caret = input_caret()
-  let put = name + "("
-  set_input_text_caret(
-    text.clamped_view(end=s.start).to_owned() +
-    put +
-    text.clamped_view(start=caret).to_owned(),
-    s.start + put.length(),
-  )
+  let (next, at) = replace_word(input_text_now(), s.start, input_caret(), name)
+  set_input_text_caret(next, at)
   app.suggest = None
   app.point = None
   schedule(app)
