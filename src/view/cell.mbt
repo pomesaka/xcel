@@ -42,6 +42,32 @@ pub fn cell_view(
 }
 
 ///|
+/// 中身 entry を、セル at の今の表示の形式で見せる文字。式は "=" と見せる綴り（@formula.display_formula）、空は ""。
+/// 変更の一覧が、書き込みの前と後の中身を、セルの今の形式（日付のセルなら 46361 でなく 2026/12/6）で出すのに使う。
+/// 形式が読めなければ General（fallback_text）。
+pub fn entry_shown(
+  wb : @core.Workbook,
+  sheet : @core.Sheet,
+  at : @core.CellRef,
+  entry : Entry,
+) -> String {
+  match entry {
+    Formula(f) => "=" + @formula.display_formula(f)
+    Value(v) => {
+      let style = match sheet.get(at) {
+        Some(c) => c.style
+        None => 0
+      }
+      match wb.styles.num_fmt_of(style) {
+        Ok(nf) =>
+          nf.format(v, locale=wb.styles.locale(), date_system=wb.date_system()).text
+        Err(_) => fallback_text(v)
+      }
+    }
+  }
+}
+
+///|
 fn error_text(e : @core.NumFmtError) -> String {
   match e {
     Unsupported(m) => "未対応の表示の形式: " + m

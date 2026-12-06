@@ -159,6 +159,8 @@ test "記録: エージェントの clear は人の記録を消さない。JSON 
         "before": { "value": Json::null() },
         "after": { "value": 5 },
         "text": "5",
+        "before_text": "",
+        "after_text": "5",
         "version": 2,
         "op": "set",
         "styled": false,
@@ -1092,4 +1094,43 @@ test "元に戻す書き込み: 控えがあれば操作の前の記録に戻し
       msg=what,
     )
   }
+}
+
+///|
+test "記録: before_text と after_text は、中身をセルの今の表示の形式で見せる" {
+  let s = write_state()
+  let e = Edits::new()
+  // 数を書いた D1 に、後から日付の形式を付けて数を書き直す。before の 5 も日付の形式で見せる
+  send(s, e, set_body("", "D1", "5")) |> ignore
+  send(s, e, set_body("web", "A1", "2")) |> ignore
+  let body : Json = {
+    "sheet": "Zeta",
+    "cells": [{ "at": "D1", "value": 46361, "num_fmt": 14 }],
+    "client": "web",
+  }
+  send(s, e, body.stringify()) |> ignore
+  let got = match get(changes_json(s, e, e.human, false), "changes") {
+    Array(list) =>
+      list.map(c => {
+        (
+          get(c, "at").stringify(),
+          get(c, "before_text").stringify(),
+          get(c, "after_text").stringify(),
+          get(c, "text").stringify(),
+        )
+      })
+    _ => []
+  }
+  let d = @view.entry_shown(
+    s.book,
+    s.book.sheet("Zeta").unwrap(),
+    @core.CellRef::parse("D1").unwrap(),
+    Value(Number(5.0)),
+  )
+  // 標準の A1 は数のまま、日付の形式の D1 は before も after も日付
+  assert_eq(got, [
+    ("\"A1\"", "\"1\"", "\"2\"", "\"2\""),
+    ("\"D1\"", Json::string(d).stringify(), "\"12/5/2026\"", "\"12/5/2026\""),
+  ])
+  assert_true(d != "5")
 }

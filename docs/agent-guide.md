@@ -401,14 +401,15 @@ xcel table plan.xlsx --sheet WBS --header-rows 3 --range A3:F40 --as xwb \
 
 ```json
 {"version": 5, "saved_version": 3, "changes": [
-  {"sheet": "WBS", "at": "C4", "before": {"value": "担当A"}, "after": {"value": "担当B"}, "text": "担当B", "version": 4, "op": "set", "styled": false},
-  {"sheet": "WBS", "at": "E4", "before": {"value": 46024}, "after": {"formula": "D4+7"}, "text": "2026/1/9", "version": 4, "op": "set", "styled": false}
+  {"sheet": "WBS", "at": "C4", "before": {"value": "担当A"}, "after": {"value": "担当B"}, "text": "担当B", "before_text": "担当A", "after_text": "担当B", "version": 4, "op": "set", "styled": false},
+  {"sheet": "WBS", "at": "E4", "before": {"value": 46024}, "after": {"formula": "D4+7"}, "text": "2026/1/9", "before_text": "2026/1/2", "after_text": "=D4+7", "version": 4, "op": "set", "styled": false}
 ], "removed": [
   {"sheet": "WBS", "range": "7:8", "version": 5, "shift": "up", "cells": [{"at": "C7", "before": {"value": "担当C"}}]}
 ]}
 ```
 
 - `before` は、記録を消してから人が初めてそのセルを書く直前の中身、`after` は今の中身。中身は `{"value": 数 | 文字 | 真偽 | null}`、`{"formula": "D4+7"}`（`=` を付けない）、`{"error": "#N/A"}` のどれか
+- `before_text` と `after_text` は、`before` と `after` を、セルの今の表示の形式で見せる文字（日付の形式のセルの数は日付、式は `=` から、空は `""`）。`text` は今のセルの表示の文字（式なら計算の結果）
 - `before_kind` は、`before` が式のときだけ付く式の種類。`"normal"` はファイルの普通の式、`"spill"` は結果が配列なら範囲へこぼす式、`"array"` は配列数式（`set` で書けない）。HTTP の `POST /api/set` で `before` を書き戻すときは、本文の `"kind": before_kind` で同じ種類の式に戻す（CLI の `xcel set` は種類を渡せず、式はこぼれる式で置く）。`array` のセルは `set` で戻せない
 - `op` は、記録を消してからそのセルを変えた操作の種類。`"set"` はセルの書き込み（`set`、画面の入力と貼り付け）、`"move"` は範囲の移動、`"sort"` は並べ替え、`"lines"` は行と列の挿入と削除（参照が消えた式、表に足した列の見出し）、`"rename"` は表の見出しを書いて列の名前が変わり、綴りの変わった式。何度も変えたセルは、`set` だけなら `"set"`、ほかの操作が 1 度でもあれば最後のその操作の種類のまま（後の `set` で `"set"` に戻らない）。`styled` は、`set` でセルの書式が変わったか（日付や `1,234` を打って表示の形式が付いた、書式ごと貼った）で、1 度でも変われば `true` のまま。`op` が `"set"` で `styled` が `false` のセルだけが、`before` を `set` で書き戻して元に戻る（ほかは、別のセルも動いたか、書式が残る）。画面の一覧の「元に戻す」も、1 回の書き込みの全部のセルがそうなら出る
 - 人が書いてから元に戻したセル（`before` と今が同じ）は出ない

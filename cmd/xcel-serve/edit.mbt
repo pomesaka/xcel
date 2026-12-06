@@ -637,7 +637,8 @@ fn changes_json(
 ) -> Json {
   let list = pending_of(state, log).map(c => {
     let (key, t, after) = c
-    let text = match state.book.sheet(key.sheet) {
+    let sheet = state.book.sheet(key.sheet)
+    let text = match sheet {
       Some(s) =>
         match @view.cell_view(state.book, s, key.at) {
           Some(v) => v.text
@@ -645,11 +646,20 @@ fn changes_json(
         }
       None => ""
     }
+    // before と after を、セルの今の表示の形式で（日付のセルの数を日付で）見せる文字
+    let shown = (e : @view.Entry) => {
+      match sheet {
+        Some(s) => @view.entry_shown(state.book, s, key.at, e)
+        None => ""
+      }
+    }
     let j : Map[String, Json] = {
       "sheet": Json::string(key.sheet),
       "at": Json::string(key.at.to_a1()),
       "after": after.to_json(),
       "text": Json::string(text),
+      "before_text": Json::string(shown(t.before.entry())),
+      "after_text": Json::string(shown(after)),
       // 同じ版のセルは 1 回の書き込みで変わった
       "version": Json::number(t.version.to_double()),
     }

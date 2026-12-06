@@ -427,3 +427,38 @@ test "agent_rows_of: before と before_kind、op と styled を読む" {
     )
   }
 }
+
+///|
+test "agent_rows_of: 前と後は、サーバーがセルの表示の形式で作った before_text と after_text で見せ、空の文字は「空」" {
+  // (名前, 1 件, 見せる文)
+  let cases : Array[(String, Json, String)] = [
+    (
+      "日付の形式のセル",
+      {
+        "sheet": "S",
+        "at": "A1",
+        "before": { "value": Json::null() },
+        "after": { "value": 46361 },
+        "before_text": "",
+        "after_text": "2026/12/5",
+        "version": 1,
+      },
+      "空 → 2026/12/5",
+    ),
+    (
+      "before_text の無い件は中身の JSON で見せる",
+      {
+        "sheet": "S",
+        "at": "A1",
+        "before": { "value": 1 },
+        "after": { "value": 46361 },
+        "version": 1,
+      },
+      "1 → 46361",
+    ),
+  ]
+  for c in cases {
+    let rows = agent_rows_of({ "changes": [c.1], "removed": [] }).unwrap()
+    assert_eq(rows.map(w => w.what()), [c.2], msg=c.0)
+  }
+}
