@@ -61,7 +61,8 @@ pub(all) enum CalcError {
 ///|
 /// 評価する式のセル。
 priv struct FormulaCell {
-  expr : @formula.Expr
+  /// 式の形。同じ形の式のセルは、Calc::shapes の同じ形を指す。式はセルの位置で FormulaShape::at に戻して使う（Calc::expr_of）
+  form : @formula.FormulaShape
   /// 結果を配る形
   shape : Shape
   is_volatile : Bool
@@ -220,7 +221,14 @@ pub struct Calc {
   priv names_parsed : Map[String, @formula.Expr?]
   /// セルの式を、綴りから読んだ結果（読めなければ理由）。行の編集と範囲の移動は、式の書き換えと依存の作り直しで
   /// 同じ式を 2 回読むので、1 回で済ませる。build が今のセルの式の綴りだけに作り直す（書き込みで足した綴りは次の build まで残る）
-  priv mut exprs : Map[String, Result[@formula.Expr, String]]
+  /// 木はセルごとに持たず、読んだ位置と形で持つ（式の綴りは、どの位置で読んでも同じ式になる）
+  priv mut exprs : Map[
+    String,
+    Result[(@formula.FormulaShape, @core.CellRef), String],
+  ]
+  /// 式の形の置き場。同じ形を 1 つにまとめ、FormulaCell と exprs が同じ形を指すようにする。build が作り直す
+  /// （書き込みで足した形は次の build まで残る）
+  priv mut shapes : @formula.ShapeTable
   /// ブックで今、循環参照になっている式のセル。計算のたびに、計算したセルの分だけ Report.circular で差し替える。
   /// build は作り直さない（edit_lines が番地をずらす）
   priv circular : @hashset.HashSet[CellKey]
@@ -302,6 +310,7 @@ pub fn Calc::new(book : @core.Workbook, today~ : Int32, now? : Double) -> Calc {
     parsed: Map([]),
     names_parsed: Map([]),
     exprs: Map([]),
+    shapes: @formula.ShapeTable::new(),
     circular: @hashset.HashSet([]),
     computed: @hashset.HashSet([]),
     graph_version: 0,
@@ -323,6 +332,7 @@ fn Calc::build(self : Calc) -> Unit {
   self.arrays.clear()
   self.parsed.clear()
   self.names_parsed.clear()
+  self.shapes = @formula.ShapeTable::new()
   for sheet in self.book.sheets() {
     self.sheets[sheet.name()] = sheet
     self.sheet_names[sheet.name().to_lower()] = sheet.name()
@@ -347,18 +357,60 @@ fn Calc::build(self : Calc) -> Unit {
 
 ///|
 /// セルの式の綴りを読む。控え（exprs）にあればそれを返し、無ければ読んで控える。
+/// 位置を知らずに読んだ式は、A1 で読んだ形として控える（register が式のセルの位置の形に置き換える）。
 fn Calc::read_formula(
   self : Calc,
   text : String,
 ) -> Result[@formula.Expr, String] {
-  if self.exprs.get(text) is Some(r) {
-    return r
+  match self.exprs.get(text) {
+    Some(Ok((form, at))) => Ok(form.at(at))
+    Some(Err(why)) => Err(why)
+    None => {
+      let r = parse_formula(text)
+      let origin : @core.CellRef = { row: 0, col: 0, }
+      self.exprs[text] = r.map(e => {
+        (@formula.FormulaShape::of(e, origin), origin)
+      })
+      r
+    }
   }
-  let r = Ok(@formula.parse(text)) catch {
+}
+
+///|
+fn parse_formula(text : String) -> Result[@formula.Expr, String] {
+  Ok(@formula.parse(text)) catch {
     @formula.ParseError(pos~, message~) => Err("\{pos}: \{message}")
   }
-  self.exprs[text] = r
-  r
+}
+
+///|
+/// at のセルに書かれた式の綴りを読み、式と、置き場（shapes）にまとめた形を返す。控えは at で読んだ形に置き換える。
+fn Calc::read_cell_formula(
+  self : Calc,
+  text : String,
+  at : @core.CellRef,
+) -> Result[(@formula.Expr, @formula.FormulaShape), String] {
+  let expr = match self.exprs.get(text) {
+    Some(Err(why)) => return Err(why)
+    Some(Ok((form, origin))) => form.at(origin)
+    None =>
+      match parse_formula(text) {
+        Ok(e) => e
+        Err(why) => {
+          self.exprs[text] = Err(why)
+          return Err(why)
+        }
+      }
+  }
+  let form = self.shapes.intern(expr, at)
+  self.exprs[text] = Ok((form, at))
+  Ok((expr, form))
+}
+
+///|
+/// 式のセルの式。形を key の位置に戻す。
+fn expr_of(key : CellKey, fc : FormulaCell) -> @formula.Expr {
+  fc.form.at(key.at)
 }
 
 ///|
@@ -387,8 +439,8 @@ fn Calc::canonical(self : Calc, sheet : String) -> String? {
 ///|
 /// 式のセルを登録する。読めない式と、実装していない関数を使う式は、評価しない一覧に入れる。
 fn Calc::register(self : Calc, key : CellKey, formula : @core.Formula) -> Unit {
-  let expr = match self.read_formula(formula.text) {
-    Ok(e) => e
+  let (expr, form) = match self.read_cell_formula(formula.text, key.at) {
+    Ok(p) => p
     Err(why) => {
       self.skipped[key] = { reason: Unparsable(why), reads: Anything, }
       return
@@ -459,7 +511,7 @@ fn Calc::register(self : Calc, key : CellKey, formula : @core.Formula) -> Unit {
   }
   let dynamic = if has_dynamic { Unevaluated } else { NoDynamic }
   let fc = {
-    expr,
+    form,
     shape,
     is_volatile,
     excel_volatile,
@@ -972,13 +1024,15 @@ fn Calc::formula_expr(
   guard self.canonical(sheet) is Some(name) else { return None }
   let key = { sheet: name, at, }
   match self.formulas.get(key) {
-    Some(fc) => Some(fc.expr)
+    Some(fc) => Some(expr_of(key, fc))
     // 配列数式（CSE）の範囲の、持ち主でないセルは、持ち主の式を持つ（こぼれる式のこぼした値のセルは持たない）
     None =>
       self.arrays
       .search_by(a => !a.is_spill() && a.sheet == name && a.range.contains(at))
-      .bind(i => self.formulas.get(self.arrays[i].owner))
-      .map(fc => fc.expr)
+      .bind(i => {
+        let owner = self.arrays[i].owner
+        self.formulas.get(owner).map(fc => expr_of(owner, fc))
+      })
   }
 }
 
@@ -1050,8 +1104,8 @@ pub fn Calc::recalc_missing(self : Calc) -> Report {
     let found = []
     let env = reader.env(key, self.dynamic_sink(found))
     match fc.shape {
-      Single => @formula.eval_value(fc.expr, env) |> ignore
-      Spans(_) => @formula.evaluate(fc.expr, env, array=true) |> ignore
+      Single => @formula.eval_value(expr_of(key, fc), env) |> ignore
+      Spans(_) => @formula.evaluate(expr_of(key, fc), env, array=true) |> ignore
     }
     self.remember_dynamic(key, fc, found)
   }
@@ -1860,12 +1914,15 @@ fn Pass::compute(self : Pass, key : CellKey) -> @core.Value {
   let found : Array[(String, @core.Range)] = []
   let env = self.env(key, self.calc.dynamic_sink(found))
   let mut resize : (ArraySpan, SpillPlan)? = None
+  // WHY 評価のたびに木を作る: 式ごとに木を持たないため（FormulaShape）。作るのは相対の参照から根までの節だけで、
+  // 実際のブックの recalc_all と書き込みの時間は変わらなかった（2026-12-06、open-bench の calc の段）
+  let expr = expr_of(key, fc)
   let results : Array[(CellKey, @core.Value)] = match fc.shape {
-    Single => [(key, @formula.eval_value(fc.expr, env))]
+    Single => [(key, @formula.eval_value(expr, env))]
     Spans({ kind: Fixed, range, .. }) =>
-      spread(key.sheet, range, @formula.evaluate(fc.expr, env, array=true), env)
+      spread(key.sheet, range, @formula.evaluate(expr, env, array=true), env)
     Spans({ kind: Spill, .. } as a) => {
-      let rows = spill_rows(@formula.evaluate(fc.expr, env, array=true), env)
+      let rows = spill_rows(@formula.evaluate(expr, env, array=true), env)
       let plan = spill_plan(
         a.owner.at,
         a.range,
@@ -2413,7 +2470,8 @@ fn Calc::after_line_edit(
   })
   for p in edited.moved {
     let key = { sheet: p.0, at: p.1, }
-    if self.formulas.get(key) is Some(f) && f.expr.depends_on_position() {
+    if self.formulas.get(key) is Some(f) &&
+      expr_of(key, f).depends_on_position() {
       seeds.push(key)
     }
   }
