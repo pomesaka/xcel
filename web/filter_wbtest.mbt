@@ -192,21 +192,29 @@ test "filter_menu_json: 比べる条件の列はその値で埋め、値の列�
 }
 
 ///|
-test "filter_toggle: あれば外し、無ければ 2 セル以上はその範囲で付け、1 つのセルは範囲を聞く" {
+test "filter_toggle: あれば外し、無ければ 2 セル以上はその範囲で付け、1 つのセルと丸ごとの選択は範囲を聞く" {
   let editable = Editable({ range: rng("A1:C9"), columns: [], })
   let locked = Locked(range=rng("A1:C9"), kept=[0], conditioned=[0])
-  let cases : Array[(SheetFilter?, String, Bool, FilterToggle)] = [
+  // (今のフィルター, 選んだ範囲, single, whole, 期待)
+  let cases : Array[(SheetFilter?, String, Bool, Bool, FilterToggle)] = [
     // 範囲の外のセルを選んでいても外す
-    (Some(editable), "F20:F20", true, Remove),
-    (Some(locked), "B2:C3", false, Remove),
-    (None, "A1:C9", false, Add(rng("A1:C9"))),
-    (None, "A1:A2", false, Add(rng("A1:A2"))),
-    (None, "B3:B3", true, AskRegion(2, 1)),
+    (Some(editable), "F20:F20", true, false, Remove),
+    (Some(locked), "B2:C3", false, false, Remove),
+    (Some(editable), "B1:B222", false, true, Remove),
+    (None, "A1:C9", false, false, Add(rng("A1:C9"))),
+    (None, "A1:A2", false, false, Add(rng("A1:A2"))),
+    (None, "B3:B3", true, false, AskRegion(2, 1, within=None)),
     // 1 つの結合だけを選んでいる（結合で広げた範囲は 2 セル以上）
-    (None, "B3:C4", true, AskRegion(2, 1)),
+    (None, "B3:C4", true, false, AskRegion(2, 1, within=None)),
+    // 列を丸ごと選んでいる。格子の終わりまでの範囲で付けず、値の続く範囲を聞いて列に絞る
+    (None, "B1:B222", false, true, AskRegion(2, 1, within=Some(rng("B1:B222")))),
   ]
   for c in cases {
-    assert_eq(filter_toggle(c.0, rng(c.1), c.2, (2, 1)), c.3, msg=c.1)
+    assert_eq(
+      filter_toggle(c.0, rng(c.1), single=c.2, whole=c.3, (2, 1)),
+      c.4,
+      msg=c.1,
+    )
   }
 }
 
@@ -269,6 +277,33 @@ test "filter_range_of_region: 2 セル以上の範囲を読み、1 つのセル�
   ]
   for c in cases {
     assert_eq(filter_range_of_region(c.0), c.1, msg=c.0.stringify())
+  }
+}
+
+///|
+test "filter_range_of_region: 丸ごと選んだ行か列に絞り、重ならないか 1 つのセルになれば断る" {
+  let region : Json = { "range": "A1:C9", "header": true }
+  let cases : Array[(String, Result[@core.Range, String])] = [
+    // 列 B を丸ごと
+    ("B1:B222", Ok(rng("B1:B9"))),
+    // 全部
+    ("A1:AA222", Ok(rng("A1:C9"))),
+    // 行 3:5 を丸ごと
+    ("A3:AA5", Ok(rng("A3:C5"))),
+    // 重ならない列
+    (
+      "E1:E222",
+      Err("フィルターを付ける範囲を選んでから押す"),
+    ),
+    // 絞ると 1 つのセル
+    ("A9:AA9", Ok(rng("A9:C9"))),
+    (
+      "C9:C222",
+      Err("フィルターを付ける範囲を選んでから押す"),
+    ),
+  ]
+  for c in cases {
+    assert_eq(filter_range_of_region(region, within=rng(c.0)), c.1, msg=c.0)
   }
 }
 

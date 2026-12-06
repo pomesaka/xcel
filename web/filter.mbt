@@ -283,7 +283,8 @@ priv enum FilterToggle {
   /// この範囲に条件の無いフィルターを付ける
   Add(@core.Range)
   /// 1 つのセルを選んでいる。そのセル（行, 列）から値の続く範囲をサーバー（GET /api/region）に聞いて付ける
-  AskRegion(Int32, Int32)
+  /// within は、行か列を丸ごと選んだときの選んだ範囲。聞いた範囲をその中に絞る（シートの終わりまで付けない）
+  AskRegion(Int32, Int32, within~ : @core.Range?)
   /// 今のフィルターを外す
   Remove
 }
@@ -296,17 +297,21 @@ fn single_target(merges : Array[Merge], m : Merge) -> Bool {
 
 ///|
 /// filter はシートの今のフィルター、range は選んだ範囲（結合で広げた後）、single は 1 つのセルか 1 つの結合だけを選んでいるか、
-/// cursor は打つ先。フィルターがあれば、選んだ範囲によらず外す（Excel と同じ）。
+/// whole は行か列を丸ごと（全部を含む）選んでいるか、cursor は打つ先。フィルターがあれば、選んだ範囲によらず外す（Excel と同じ）。
+/// 丸ごと選んだときは格子の終わりまでが範囲なので、値の続く範囲を聞き、選んだ行か列に絞る。
 fn filter_toggle(
   filter : SheetFilter?,
   range : @core.Range,
-  single : Bool,
+  single~ : Bool,
+  whole~ : Bool,
   cursor : (Int32, Int32),
 ) -> FilterToggle {
   if filter is Some(_) {
     Remove
   } else if single {
-    AskRegion(cursor.0, cursor.1)
+    AskRegion(cursor.0, cursor.1, within=None)
+  } else if whole {
+    AskRegion(cursor.0, cursor.1, within=Some(range))
   } else {
     Add(range)
   }
@@ -349,15 +354,36 @@ fn filter_remove_body(
 }
 
 ///|
-/// GET /api/region の返事から付ける範囲を読む。範囲が 1 つのセル（周りに値が無い）か、読めない返事なら断りの文。
-fn filter_range_of_region(reply : Json) -> Result[@core.Range, String] {
+/// GET /api/region の返事から付ける範囲を読む。within があれば、その中に絞る（重ならなければ断る）。
+/// 範囲が 1 つのセル（周りに値が無い）か、読めない返事なら断りの文。
+fn filter_range_of_region(
+  reply : Json,
+  within? : @core.Range,
+) -> Result[@core.Range, String] {
   guard str(field(reply, "range")) is Some(a1) &&
-    @core.Range::parse(a1) is Some(range) else {
+    @core.Range::parse(a1) is Some(region) else {
     return Err(
       "フィルターを付ける範囲を決められなかった。範囲を選んでから押す",
     )
   }
-  if range.start == range.end {
+  let range : @core.Range = match within {
+    None => region
+    Some(w) =>
+      {
+        start: {
+          row: @cmp.maximum(region.start.row, w.start.row),
+          col: @cmp.maximum(region.start.col, w.start.col),
+        },
+        end: {
+          row: @cmp.minimum(region.end.row, w.end.row),
+          col: @cmp.minimum(region.end.col, w.end.col),
+        },
+      }
+  }
+  // 重ならない（始まりが終わりを越える）か、1 つのセルなら断る
+  if range.start.row > range.end.row ||
+    range.start.col > range.end.col ||
+    range.start == range.end {
     return Err("フィルターを付ける範囲を選んでから押す")
   }
   Ok(range)
