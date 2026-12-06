@@ -9,6 +9,14 @@ test "sheet_rewrite: 指すシートの名前を書き換え、消したシー�
     ("Other!A1 +  A2", "Old", Some("New"), Some("Other!A1 +  A2")),
     ("A1+Old!B:B", "Old", None, Some("A1+#REF!")),
     ("Old!A1", "Old", None, Some("#REF!")),
+    // 範囲の和の中も書き換える
+    (
+      "AREAS((Old!A1,Old!B2))",
+      "Old",
+      Some("New"),
+      Some("AREAS((New!A1,New!B2))"),
+    ),
+    ("SUM((Old!A1,B1))", "Old", None, Some("SUM((#REF!,B1))")),
     ("(", "Old", Some("New"), None),
   ]
   for c in cases {

@@ -403,6 +403,7 @@ fn shape(x : @formula.Expr) -> String {
     Call(n, args) => n + "(" + args.map(shape).join(",") + ")"
     Apply(f, args) => shape(f) + "(" + args.map(shape).join(",") + ")"
     ArrayConst(_) => "配列"
+    Union(xs) => "(" + xs.map(shape).join(",") + ")"
     Missing => "省略"
   }
 }

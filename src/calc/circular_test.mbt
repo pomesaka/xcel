@@ -283,6 +283,9 @@ test "位置だけを使う引数で自分を指す式は循環にせず、値�
     ("INDEX(A1:A3,2)+1", true, 0.0),
     ("SUM(OFFSET(A1,0,0,3,1))", true, 0.0),
     ("ROW(A2)+A2", true, 0.0),
+    // 範囲の和
+    ("AREAS((A2,A3))", false, 2.0),
+    ("SUM((A1,A2))", true, 0.0),
   ]
   for c in cases {
     let book = book_of([

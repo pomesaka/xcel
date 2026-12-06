@@ -14,7 +14,7 @@ fn Rng::next(self : Rng, n : Int32) -> Int32 {
 /// 葉の式。
 let leaves : Array[String] = [
   "1", "2.5", "A1", "B2:C3", "Sheet2!A1", "\"a\"", "{1,2;3,4}", "TRUE", "#N/A", "x",
-  "N1", "A1#",
+  "N1", "A1#", "(A1,B2:C3)",
 ]
 
 ///|
@@ -23,7 +23,7 @@ let wrappers : Array[String] = [
   "(_)", "-_", "_%", "ABS(_)", "IF(_,1,_)", "SUM(_,1)", "LET(x,_,x+1)", "LAMBDA(x,_)(1)",
   "MAP(_,LAMBDA(x,x*2))", "INDEX(_,1)", "OFFSET(A1,0,0,1,_)", "IFERROR(_,0)", "SEQUENCE(_)",
   "_xlfn.LET(_xlpm.x,_,_xlpm.x)", "SUMTO(_)", "LOOP(_)", "TEXTJOIN(\",\",TRUE,_)",
-  "REDUCE(0,_,LAMBDA(a,b,a+b))",
+  "REDUCE(0,_,LAMBDA(a,b,a+b))", "(_,A1)",
 ]
 
 ///|
@@ -97,4 +97,17 @@ test "乱数で組んだ式は、読めば式か ParseError、読めた式は評
   }
   // 読める式が少なすぎれば、評価を確かめていない
   assert_true(parsed >= 100, msg="parsed=\{parsed}")
+}
+
+///|
+/// 印字した式は、読み直すと同じ式になる（範囲の和の括弧と、関数の引数の `,` が入れ替わらない）。
+test "乱数で組んだ式は、印字して読み直すと同じ式になる" {
+  for seed in 1..<=300 {
+    let rng = { state: seed.to_uint64(), }
+    let e = @formula.parse(random_formula(rng)) catch {
+      @formula.ParseError(..) => continue
+    }
+    let f = e.to_formula()
+    assert_eq(@formula.parse(f), e, msg=f)
+  }
 }

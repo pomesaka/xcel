@@ -21,7 +21,7 @@ let volatile_functions : Array[String] = [
 fn Expr::each_node(self : Expr, f : (Expr) -> Unit) -> Unit {
   f(self)
   match self {
-    Call(_, args) => args.each(a => a.each_node(f))
+    Call(_, args) | Union(args) => args.each(a => a.each_node(f))
     Apply(callee, args) => {
       callee.each_node(f)
       args.each(a => a.each_node(f))
@@ -58,7 +58,7 @@ pub fn Expr::references(self : Expr) -> Array[RefUse] {
 ///|
 /// 式が値を読む参照。references から、位置だけを使う引数（値を読まない引数）に直に書かれた参照を除く。
 /// 位置だけを使う引数は、OFFSET と INDEX の 1 つ目、ROW、COLUMN、ROWS、COLUMNS、AREAS、ISREF の引数、
-/// CELL の 2 つ目（1 つ目が "contents" のときは値を読むので除かない）。
+/// CELL の 2 つ目（1 つ目が "contents" のときは値を読むので除かない）。書かれた参照の和 `(A1,B2)` も除く。
 /// 循環参照の判定に使う（`=OFFSET(A2,-1,0)+1` を A2 に書いても、A2 の値は読まない）。
 /// OFFSET が作る範囲と INDEX が切り出したセルは値を読むが、評価で決まるので、ここには入らない。
 /// 引数が関数の呼び出し（`ROW(IF(B1,A1,A2))`）なら、中の参照は値を読むものとして残す。
@@ -86,7 +86,7 @@ fn Expr::each_value_node(self : Expr, f : (Expr) -> Unit) -> Unit {
   match self {
     Call(name, args) =>
       for i, a in args {
-        if position_only(name, args, i) && static_ref(a) is Some(_) {
+        if position_only(name, args, i) && is_static_reference(a) {
           continue
         }
         a.each_value_node(f)
@@ -96,6 +96,7 @@ fn Expr::each_value_node(self : Expr, f : (Expr) -> Unit) -> Unit {
       args.each(a => a.each_value_node(f))
     }
     Unary(_, x) | Percent(x) | Paren(x) => x.each_value_node(f)
+    Union(xs) => xs.each(x => x.each_value_node(f))
     Binary(_, l, r) => {
       l.each_value_node(f)
       r.each_value_node(f)
@@ -113,6 +114,16 @@ fn position_only(name : String, args : Array[Expr], i : Int32) -> Bool {
     "CELL" =>
       i == 1 && !(args.get(0) is Some(Text(t)) && t.to_lower() == "contents")
     _ => false
+  }
+}
+
+///|
+/// 書かれたとおりに決まる参照か、その和（`(A1:B2,C3)`）か。
+fn is_static_reference(e : Expr) -> Bool {
+  match e {
+    Union(xs) => xs.iter().all(is_static_reference)
+    Paren(x) => is_static_reference(x)
+    _ => static_ref(e) is Some(_)
   }
 }
 

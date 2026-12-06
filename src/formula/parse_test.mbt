@@ -110,6 +110,26 @@ test "演算子の優先順位と結合" {
 test "関数の呼び出しと省略した引数" {
   let cases : Array[(String, @formula.Expr)] = [
     ("IF(A1,,2)", Call("IF", [Cell(None, a(0, 0)), Missing, Number(2.0)])),
+    // 括弧の中の `,` だけが和。関数の引数の `,` は区切り
+    ("(A1,B1)", Union([Cell(None, a(0, 0)), Cell(None, a(0, 1))])),
+    (
+      "SUM((A1,B1),A1)",
+      Call("SUM", [
+        Union([Cell(None, a(0, 0)), Cell(None, a(0, 1))]),
+        Cell(None, a(0, 0)),
+      ]),
+    ),
+    (
+      "SUM((A1),B1)",
+      Call("SUM", [Paren(Cell(None, a(0, 0))), Cell(None, a(0, 1))]),
+    ),
+    (
+      "((A1,B1),C1)",
+      Union([
+        Union([Cell(None, a(0, 0)), Cell(None, a(0, 1))]),
+        Cell(None, a(0, 2)),
+      ]),
+    ),
     ("TODAY()", Call("TODAY", [])),
     ("F(,)", Call("F", [Missing, Missing])),
     ("sum(1)", Call("SUM", [Number(1.0)])),
@@ -135,7 +155,7 @@ test "関数の呼び出しと省略した引数" {
 ///|
 test "読めない式を断る" {
   let cases = [
-    "1+", "(1", "SUM(1", "\"abc", "#FOO!", "A1 B1", "(A1,B1)", "{1,A1}", "{1,2;3}",
+    "1+", "(1", "SUM(1", "\"abc", "#FOO!", "A1 B1", "(A1,)", "(,A1)", "{1,A1}", "{1,2;3}",
     "", "=", "Sheet1!", "'Sheet1'A1", "1..2", "A1:",
   ]
   for src in cases {

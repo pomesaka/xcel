@@ -26,6 +26,9 @@ test "line_edit_rewrite は編集したシートを指す参照をずらし、�
     ("Sheet1", del, "A5:A5", "Sheet1", 0, Some("#REF!")),
     ("Sheet1", del, "5:5", "Sheet1", 0, Some("#REF!")),
     ("Sheet1", del, "SUM(A5,1)", "Sheet1", 0, Some("SUM(#REF!,1)")),
+    // 範囲の和の中の参照も、範囲ごとにずらす
+    ("Sheet1", ins, "SUM((A3:A5,B5))", "Sheet1", 0, Some("SUM((A3:A6,B6))")),
+    ("Sheet1", del, "SUM((A4:A6,B5))", "Sheet1", 0, Some("SUM((A4:A5,#REF!))")),
     // こぼれた範囲の参照は、持ち主のセルの参照としてずれ、xlsx の綴りに直る
     ("Sheet1", ins, "SUM(A5#)", "Sheet1", 0, Some("SUM(_xlfn.ANCHORARRAY(A6))")),
     ("Sheet1", ins, "SUM(A3#)", "Sheet1", 0, Some("SUM(A3#)")),
