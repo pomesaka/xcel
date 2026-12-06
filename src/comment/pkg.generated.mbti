@@ -66,6 +66,7 @@ pub fn Comments::sort_rows(Self, @core.RowOrder) -> Array[String]
 pub fn Comments::to_file_json(Self, ArrayView[BookEdit]) -> @json.Json
 pub fn Comments::to_json(Self) -> @json.Json
 pub fn Comments::undo_delete(Self, DeletedComments, @core.LineEdit) -> Array[String]
+pub fn Comments::unsent_asks(Self) -> Array[Comment]
 
 pub struct DeletedComments {
   sheet : String

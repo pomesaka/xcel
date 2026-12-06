@@ -277,6 +277,31 @@ async fn CommentHub::deliver(
 }
 
 ///|
+/// 届いていない頼み（Comments::unsent_asks）を、今の届け先へ送り直す。送るたびに直前の状態を見直し、
+/// ほかのチャネルのつなぎ込みが先に送っていれば（unsent が外れている）送らない。送ったら保存し、画面へ流す。
+async fn CommentHub::resend_unsent(self : CommentHub, state : State) -> Unit {
+  let ids = self.comments.unsent_asks().map(c => c.id)
+  let changed = []
+  for id in ids {
+    guard self.comments.get(id) is Some(c) && c.unsent else { continue }
+    if self.deliver(state, c) > 0 {
+      changed.push(c)
+    }
+  }
+  if changed.is_empty() {
+    return
+  }
+  self.save(state.unsaved_edits())
+  for c in changed {
+    state.broadcast(
+      "event: comment\ndata: " +
+      ({ "comment": c.to_json() } : Json).stringify() +
+      "\n\n",
+    )
+  }
+}
+
+///|
 /// 本文の JSON を読む。空の本文は空の object。
 async fn read_body(conn : @http.ServerConnection) -> Map[String, Json] {
   let bytes = conn.read_all()
@@ -340,6 +365,15 @@ async fn comment_route(
       )
       hub.channels.push(channel)
       defer hub.channels.retain(c => !physical_equal(c, channel))
+      // 届け先が無い間に送られた頼みを、このチャネルが受けるなら送り直す
+      if routes_to(channel.root, channel.listening, hub.book_path) {
+        hub.resend_unsent(state) catch {
+          e =>
+            eprintln(
+              "xcel-serve: 届いていないコメントを送り直せない: \{e}",
+            )
+        }
+      }
       @async.with_task_group(async fn(g) {
         // 20 秒ごとにコメントの行を送り、黙って切れた接続（相手の機械が止まった）にも気づく
         g.spawn_bg(no_wait=true, async fn() {

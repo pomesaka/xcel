@@ -656,3 +656,41 @@ test "resolved_payload: 解決の知らせは、kind が resolved で、場所�
     "range": "B3:C5",
   })
 }
+
+///|
+test "unsent_asks: 届いていない頼みは、解決しておらず最後が人の文のものだけ" {
+  let cs = @comment.Comments::new()
+  let a = cs.add(
+    sheet="S",
+    range=@core.Range::parse("A1").unwrap(),
+    text="a",
+    at="t",
+  )
+  let b = cs.add(
+    sheet="S",
+    range=@core.Range::parse("B1").unwrap(),
+    text="b",
+    at="t",
+  )
+  let c = cs.add(
+    sheet="S",
+    range=@core.Range::parse("C1").unwrap(),
+    text="c",
+    at="t",
+  )
+  let d = cs.add(
+    sheet="S",
+    range=@core.Range::parse("D1").unwrap(),
+    text="d",
+    at="t",
+  )
+  for id in [a.id, b.id, c.id] {
+    let _ = cs.set_unsent(id, true)
+  }
+  // 解決した頼みは送り直さない
+  let _ = cs.set_resolved(b.id, true)
+  // Claude の返事が付けば unsent は外れる
+  let _ = cs.say(c.id, by=Claude, text="x", at="t")
+  ignore(d)
+  assert_eq(cs.unsent_asks().map(x => x.id), [a.id])
+}

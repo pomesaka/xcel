@@ -620,6 +620,15 @@ pub fn Comment::payload(
 }
 
 ///|
+/// 届いていないまま残っている頼み。unsent が立ち、解決しておらず、最後が人の文のコメント。
+/// チャネルがつながったときに、サーバーがこれを送り直す（解決したものは頼みを取り下げたので送らない）。
+pub fn Comments::unsent_asks(self : Comments) -> Array[Comment] {
+  self.items.filter(c => {
+    c.unsent && !c.resolved && c.thread.last() is Some({ by: Human, .. })
+  })
+}
+
+///|
 /// 人が、Claude の返事を待っている（waiting）コメントを解決にしたときに Claude へ届ける知らせの中身。
 /// 頼んだことをもう続けなくてよいと伝える。kind は "resolved" で、payload（kind "comment"）と同じ鍵で場所を持つ。
 pub fn Comment::resolved_payload(
