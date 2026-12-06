@@ -642,3 +642,17 @@ test "undo_delete: 戻したディスクのコメントは、保存の前も後�
     ("c1", "A1", true),
   ])
 }
+
+///|
+test "resolved_payload: 解決の知らせは、kind が resolved で、場所だけを持つ" {
+  let cs = sample()
+  let p = cs.get("c1").unwrap().resolved_payload(book="/w/b.xlsx", at="now")
+  assert_eq(p, {
+    "at": "now",
+    "kind": "resolved",
+    "id": "c1",
+    "book": "/w/b.xlsx",
+    "sheet": "タスク",
+    "range": "B3:C5",
+  })
+}

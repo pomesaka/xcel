@@ -12,6 +12,7 @@ xcel-serve で作り物のブックを開き、xcel channel を子プロセス�
 3. 画面の「送る」（POST /api/comments）で、notifications/claude/channel が届く。meta の鍵は英数字と _ だけ
 4. reply の道具で、返事がコメントに付き、画面の SSE（/api/events）に event: comment が流れる
 5. resolve の道具で解決になり、SSE に流れる
+5b. 返事を待っているコメントを画面が解決にすると（by: human）、kind が resolved の知らせが届く
 6. 標準入力を閉じるとチャネルが終わり、届け先から外れる
 
 Claude Code の実際の手順のうち、公式の文書（https://code.claude.com/docs/en/channels-reference.md と mcp.md、
@@ -241,6 +242,18 @@ def run(work):
         check(res.get("result", {}).get("isError") is False, "resolve が失敗: %s" % res)
         next_comment_event(events, lambda c: c["id"] == comment_id and c["resolved"], "解決")
 
+        # 5b. 返事を待っているコメントを、画面が解決にする（by: human）。Claude に解決の知らせが届く
+        asked = srv.call("POST", "/api/comments", {"sheet": sheet, "range": "C3", "text": "C3 を直して"})
+        ch.next("2 つ目のコメントの知らせ")
+        srv.call("POST", "/api/comment/resolve", {"id": asked["comment"]["id"], "reopen": False, "by": "human"})
+        n = ch.next("解決の知らせ")
+        meta = n["params"]["meta"]
+        check(meta.get("kind") == "resolved" and meta.get("comment") == asked["comment"]["id"],
+              "解決の知らせの meta が違う: %s" % meta)
+        content = json.loads(n["params"]["content"])
+        check(content.get("kind") == "resolved" and content.get("range") == "C3",
+              "解決の知らせの content が違う: %s" % content)
+
         # 別のブックを指す reply は、道具の失敗（isError）で返す
         wrong = ch.request(4, "tools/call", {"name": "reply", "arguments": {
             "book": os.path.join(root, "other.xlsx"), "comment": comment_id, "text": "x"}})
@@ -270,7 +283,7 @@ def main():
         return 1
     finally:
         shutil.rmtree(work, ignore_errors=True)
-    print("ok: initialize、initialized の後の届け先、送る→知らせ、reply と resolve の道具→SSE の comment、終わり")
+    print("ok: initialize、initialized の後の届け先、送る→知らせ、reply と resolve の道具→SSE の comment、返事待ちの解決→知らせ、終わり")
     return 0
 
 

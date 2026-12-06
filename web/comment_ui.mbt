@@ -143,7 +143,8 @@ fn send_body(id : String, text : String) -> Json {
 ///|
 /// 解決にする（reopen が偽）か、未解決に戻す本文。
 fn resolve_body(id : String, reopen : Bool) -> Json {
-  { "id": Json::string(id), "reopen": Json::boolean(reopen) }
+  // by: human で、サーバーは Claude の返事を待っていたコメントの解決を Claude へ知らせる（CLI と道具は省く）
+  { "id": Json::string(id), "reopen": Json::boolean(reopen), "by": "human" }
 }
 
 ///|

@@ -186,11 +186,11 @@ test "書き込みの本文: 1 セルは B2、送り直すは空、解決と戻�
   assert_eq(send_body("c1", "").stringify(), "{\"id\":\"c1\",\"text\":\"\"}")
   assert_eq(
     resolve_body("c1", false).stringify(),
-    "{\"id\":\"c1\",\"reopen\":false}",
+    "{\"id\":\"c1\",\"reopen\":false,\"by\":\"human\"}",
   )
   assert_eq(
     resolve_body("c1", true).stringify(),
-    "{\"id\":\"c1\",\"reopen\":true}",
+    "{\"id\":\"c1\",\"reopen\":true,\"by\":\"human\"}",
   )
 }
 
