@@ -136,6 +136,12 @@ case_rows_cols() {
   x delete-cols --sheet S1 B
   x insert-rows --sheet S2 2 3
 }
+case_cells() {
+  x insert-cells --sheet S1 B2:C3 --shift down
+  x delete-cells --sheet S1 B5 --shift left
+  x insert-cells --sheet S2 A1:A2 --shift right
+  x delete-cells --sheet S2 B1:B3 --shift up
+}
 case_rows_full() {
   x insert-rows --sheet A 2         # 結合、規則、こぼれる式の上
   x delete-rows --sheet A 5
@@ -266,6 +272,7 @@ all_cases() {
   run format_styled "$b/styled.xlsx"
   run format_bare "$b/bare.xlsx"
   run rows_cols "$b/cols.xlsx"
+  run cells "$b/cols.xlsx"
   run rows_full "$b/full.xlsx"
   run shared "$b/full.xlsx"
   run move "$b/move.xlsx"

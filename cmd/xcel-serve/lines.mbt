@@ -84,6 +84,36 @@ fn handle_rows(
 }
 
 ///|
+/// POST /api/cells/insert と /api/cells/delete（@view.CellsBody）。セルの挿入と削除は、行か列の編集を範囲の帯に
+/// 限ったもの（@core.LineEdit::cells）なので、行と列の口と同じ道（apply_rows）で当て、返事も同じ形にする。
+/// 返事の edit と undo は across を持ち、undo は /api/rows/* か /api/cols/* へ送る。
+fn handle_cells(
+  state : State,
+  edits : Edits,
+  hub : @comment.Comments,
+  insert : Bool,
+  body : String,
+) -> (Int32, Json, Bool) {
+  let j = @json.parse(body) catch {
+    _ => return (400, error_json("本文が JSON でない"), false)
+  }
+  let req = match @view.parse_cells_body(j, insert) {
+    Ok(r) => r
+    Err(m) => return (400, error_json(m), false)
+  }
+  let rows : @view.RowsBody = {
+    sheet: req.sheet,
+    edit: req.edit(),
+    base: req.base,
+    deleted: None,
+  }
+  match apply_rows(state, edits, hub, rows) {
+    Ok(data) => (200, data, true)
+    Err(r) => (r.status, error_json(r.message), false)
+  }
+}
+
+///|
 /// 元に戻せる行か列の削除の控え。version は削除の後の版で、undo の本文の deleted と base に入れる。
 priv struct Deletion {
   version : Int32
