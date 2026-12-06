@@ -10,6 +10,7 @@
 /// - xlsx: Book::open まで
 /// - xlsx-all: Book::open を n 回して、開いた本を全部持つ
 /// - new: Calc::new まで
+/// - new-all: Book::open と Calc::new を n 回して、開いた本と Calc を全部持つ
 ///
 /// 止めた後、標準出力に `ready` を出して 60 秒待つ。`scripts/open-footprint.sh`がその間に vmmap で footprint を読む。
 ///
@@ -68,6 +69,8 @@ async fn main {
   let mut last : (@xlsx.Book, @calc.Calc?)? = None
   // xlsx-all は、開いた本を全部持つ。2 冊目からの footprint の増えが、1 冊のモデルの大きさ
   let all : Array[@xlsx.Book] = []
+  // new-all は、Calc も全部持つ。2 回目からの増えが、1 冊のブックと Calc の持ち続ける大きさ
+  let calcs : Array[@calc.Calc] = []
   for _ in 0..<n {
     let t0 = @bench.monotonic_clock_start()
     let book = @xlsx.Book::open(bytes) catch {
@@ -88,7 +91,11 @@ async fn main {
     let calc = @calc.Calc::new(book.workbook, today=46357)
     t_new.push(@bench.monotonic_clock_end(t1) / 1000.0)
     last = Some((book, Some(calc)))
-    if stop == "new" {
+    if stop == "new-all" {
+      all.push(book)
+      calcs.push(calc)
+    }
+    if stop == "new" || stop == "new-all" {
       continue
     }
     let t2 = @bench.monotonic_clock_start()
