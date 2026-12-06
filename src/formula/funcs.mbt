@@ -61,6 +61,8 @@ let implemented_functions : Array[String] = [
   "NEGBINOM.DIST", "NEGBINOMDIST",
   // 回帰（regress.mbt）
    "LINEST", "LOGEST", "TREND", "GROWTH",
+  // 文字の残り（textmore.mbt）
+   "REGEXTEST", "REGEXEXTRACT", "REGEXREPLACE",
 ]
 
 ///|
@@ -503,7 +505,7 @@ fn dispatch_more(
     f in [
       dispatch_stats, dispatch_distrib, dispatch_finance, dispatch_math, dispatch_info,
       dispatch_aggregate, dispatch_matrix, dispatch_database, dispatch_probability,
-      dispatch_regress,
+      dispatch_regress, dispatch_text,
     ] {
     if f(name, args, ctx) is Some(v) {
       return Some(v)
