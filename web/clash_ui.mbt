@@ -21,29 +21,32 @@ priv struct EditClash {
 }
 
 ///|
-/// 人が札を見たか。札が出た後に人がキーを 1 つでも打っていれば、札を見て打ち続けたとみなし、次の確定は上書きにする。
-/// キーを打たずに確定が来たら（change が確定の直前に届いた）、人は札を見ていないので、1 回だけ断る。
+/// 人が札を見たか。札が出た後に人が打っている文を変えていれば、札を見て打ち続けたとみなし、次の確定は上書きにする。
+/// 文を変えずに確定が来たら（change が確定の直前に届いた）、人は札を見ていないので、1 回だけ断る。
+/// WHY キーでなく文で決める: IME の変換中のキー、Dead、矢印、F4 は文を変えずに打てる（矢印と F4 で差し込む参照は input の
+/// イベントを出さない）。IME の確定だけ、caret を動かしただけで Enter を押すと、札を見ないまま上書きする
 // Debug はテストの assert_eq だけが使う
 #warnings("-unused_value")
 #derive(Eq, Debug)
 priv enum ClashSeen {
-  /// 札が出てから、まだキーを打っていない。確定はこの中身（札が出る前に人が見ていた中身）を expect に付けて送り、
-  /// 今の中身と違うのでサーバーが断る
-  Unseen(@view.Entry)
-  /// 札が出てからキーを打ったか、1 回断られた。確定は今の中身（now）を expect に付けて上書きする
+  /// 札が出てから、打っている文が札の出たときの文（2 つ目）のまま。確定はこの中身（札が出る前に人が見ていた中身）を
+  /// expect に付けて送り、今の中身と違うのでサーバーが断る
+  Unseen(@view.Entry, String)
+  /// 札が出てから打っている文を変えたか、1 回断られた。確定は今の中身（now）を expect に付けて上書きする
   Seen
 }
 
 ///|
 /// 打っている (sheet, at) に、change の event の data が届いた後の衝突。data がほかの書き手の書き込みで、written に
 /// 打っているセルがあれば、衝突にし、札が新しく出たので Unseen にする（人が見ていた中身は、前の衝突の確定の expect か、
-/// 初めてなら written の before）。それ以外は prev のまま。own は自分の client。
+/// 初めてなら written の before）。それ以外は prev のまま。own は自分の client、typed は届いたときに打っている文。
 fn EditClash::of_event(
   prev : EditClash?,
   sheet : String,
   at : @core.CellRef,
   data : Json,
   own : String,
+  typed : String,
 ) -> EditClash? {
   guard str(field(data, "sheet")) is Some(s) &&
     s == sheet &&
@@ -62,20 +65,18 @@ fn EditClash::of_event(
       Some(p) if p.sheet == sheet && p.at == at => p.commit_expect()
       _ => before
     }
-    return Some({ sheet, at, author, now, seen: Unseen(seen_before), })
+    return Some({ sheet, at, author, now, seen: Unseen(seen_before, typed), })
   }
   prev
 }
 
 ///|
-/// 打っている間にキー key を打った後の衝突。確定と取り消しのキー（Enter、Tab、Esc）と、修飾のキーだけでは見たことにしない。
-// FIXME: IME の変換中のキー（Process）、Dead、CapsLock、矢印、F4 も「見た」に数えるので、札が出た後に IME の確定や
-// caret の移動だけをして Enter を押すと、1 回も断らずに上書きする。キーの名前でなく、入力欄の中身が変わった（input の
-// イベント）ときに Seen へ移す
-fn EditClash::on_key(self : EditClash, key : String) -> EditClash {
-  match key {
-    "Enter" | "Tab" | "Escape" | "Shift" | "Meta" | "Control" | "Alt" => self
-    _ => { ..self, seen: Seen, }
+/// 入力欄の input のイベントの後の衝突。打っている文 typed が札の出たときの文と違えば、見たことにする。
+/// IME の確定は文が同じでも input を出すので、イベントでなく文を比べる。
+fn EditClash::on_input(self : EditClash, typed : String) -> EditClash {
+  match self.seen {
+    Unseen(_, shown) if shown != typed => { ..self, seen: Seen, }
+    _ => self
   }
 }
 
@@ -83,7 +84,7 @@ fn EditClash::on_key(self : EditClash, key : String) -> EditClash {
 /// 確定で expect に付ける中身。
 fn EditClash::commit_expect(self : EditClash) -> @view.Entry {
   match self.seen {
-    Unseen(e) => e
+    Unseen(e, _) => e
     Seen => self.now
   }
 }
@@ -168,6 +169,7 @@ fn clash_on_change(app : App, data : Json) -> Unit {
     app.cursor(),
     data,
     app.client,
+    input_text_now(),
   )
   if next != app.clash {
     app.clash = next
