@@ -16,6 +16,8 @@ import tempfile
 import zipfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+# 下で読み込む 2 つのスクリプトの .pyc を scripts/__pycache__ に書かない
+sys.dont_write_bytecode = True
 
 
 def load(name, file):
