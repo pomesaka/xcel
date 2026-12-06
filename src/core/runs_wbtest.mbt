@@ -398,3 +398,92 @@ test "書式の帯: 行と列を消して元に戻すと、帯も元の形に戻
     }
   }
 }
+
+///|
+/// changed_cells の答えを、セルを 1 つずつ get で引いて作る。
+fn naive_changed(
+  before : Sheet,
+  after : Sheet,
+  same : (Cell, Cell) -> Bool,
+) -> Array[CellRef] {
+  let set : Map[CellRef, Bool] = Map([])
+  for p in after.cells() {
+    match before.get(p.0) {
+      Some(c) => if !same(c, p.1) { set[p.0] = true }
+      None => set[p.0] = true
+    }
+  }
+  for p in before.cells() {
+    if after.get(p.0) is None {
+      set[p.0] = true
+    }
+  }
+  let out = set.keys().collect()
+  out.sort_by((a, b) => a.compare(b))
+  out
+}
+
+///|
+test "Sheet::changed_cells は、セルを 1 つずつ get で引いて比べた答えと同じ" {
+  // (名前, same)。同じ Cell を同じと答える比べ方だけを渡す
+  let sames : Array[(String, (Cell, Cell) -> Bool)] = [
+    ("等しい", (a, b) => a == b),
+    ("値と書式", (a, b) => a.value == b.value && a.style == b.style),
+  ]
+  for seed in 1..<=40 {
+    let rand : Rand = { seed: seed.to_uint64(), }
+    let book = Workbook::new()
+    book.add_sheet(Sheet::new("A")).unwrap() |> ignore
+    book.add_sheet(Sheet::new("B")).unwrap() |> ignore
+    let a = book.sheet("A").unwrap()
+    let b = book.sheet("B").unwrap()
+    for _ in 0..<80 {
+      let at : CellRef = { row: rand.int(rows_n), col: rand.int(cols_n), }
+      let cell = random_cell(rand)
+      a.set(at, cell).unwrap()
+      b.set(at, cell).unwrap()
+    }
+    for _ in 0..<(1 + rand.int(8)) {
+      match rand.int(4) {
+        0 => {
+          let at : CellRef = { row: rand.int(rows_n), col: rand.int(cols_n), }
+          b.set(at, random_cell(rand)).unwrap()
+        }
+        1 => {
+          // 1 つのセルか、行のセルを全部消す（元にだけある行を作る）
+          let row = rand.int(rows_n)
+          if rand.int(2) == 0 {
+            b.remove({ row, col: rand.int(cols_n), })
+          } else {
+            for p in b.row_cells(row) {
+              b.remove({ row, col: p.0, })
+            }
+          }
+        }
+        2 => {
+          let at : CellRef = { row: rand.int(rows_n), col: rand.int(cols_n), }
+          // 同じ中身の別の Cell に置き換える（変わったセルに数えない）
+          if b.get(at) is Some(c) {
+            b.set(at, c.with_style(c.style)).unwrap()
+          }
+        }
+        _ =>
+          book.apply_line_edit("B", random_line_edit(rand), keep).unwrap()
+          |> ignore
+      }
+    }
+    for s in sames {
+      assert_eq(
+        a.changed_cells(b, s.1),
+        naive_changed(a, b, s.1),
+        msg="seed=\{seed} \{s.0}",
+      )
+      // 向きを替えても同じ番地
+      assert_eq(
+        b.changed_cells(a, (x, y) => (s.1)(y, x)),
+        naive_changed(a, b, s.1),
+        msg="seed=\{seed} \{s.0} 逆",
+      )
+    }
+  }
+}
