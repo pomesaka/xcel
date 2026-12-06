@@ -32,4 +32,5 @@ import {
 
 options(
   "allow-experimental-packages": [ "moonbitlang/core/archive/zip" ],
+  "native-stub": [ "file_mode.c" ],
 )

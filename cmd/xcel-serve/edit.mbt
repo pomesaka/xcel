@@ -740,7 +740,8 @@ async fn save_reply(
       }
       (200, saved_json(path, saving_version, state.stale))
     }
-    Err(m) => {
+    Err(ReadOnly) => (409, error_json(read_only_text(path)))
+    Err(Os(m)) => {
       let j = error_json(write_failure_text(path, m))
       // エージェントが原因を追えるよう、OS の言い方は detail に残す（画面は error だけを出す）
       if j is Object(o) {
@@ -749,6 +750,12 @@ async fn save_reply(
       (500, j)
     }
   }
+}
+
+///|
+/// ファイルが読み取り専用で保存を断るときの、人が読む断り。
+fn read_only_text(path : String) -> String {
+  "\{path} は読み取り専用なので保存できない。上書きしてよければファイルの権限で書き込みを許し（chmod u+w）、元を残すなら書ける場所に複製して xcel-serve で開き直す"
 }
 
 ///|
@@ -767,22 +774,65 @@ fn write_failure_text(path : String, m : String) -> String {
 }
 
 ///|
+/// ファイルに書けなかった訳。
+enum WriteFailure {
+  /// ファイル自体に書く権限が無い。フォルダが書ければ置き換えは通ってしまうので、書く前に見て断る
+  ReadOnly
+  /// 書くか置き換えるかで OS が断った。その誤りの文
+  Os(String)
+}
+
+///|
 /// 同じフォルダの一時ファイルに書いてから置き換える。途中で失敗しても元のファイルは壊れず、一時ファイルも残さない。
-async fn write_atomic(path : String, bytes : Bytes) -> Result[Unit, String] {
+/// 置き換えたファイルは、元のファイルの mode を引き継ぐ。
+async fn write_atomic(
+  path : String,
+  bytes : Bytes,
+) -> Result[Unit, WriteFailure] {
+  if @fs.exists(path) && !@fs.can_write(path) {
+    return Err(ReadOnly)
+  }
+  let mode = file_mode(path)
   let tmp = path + ".xcel-saving"
   try {
     @fs.write_binary(tmp, bytes)
+    if mode is Some(m) {
+      @fs.chmod(tmp, m)
+    }
     @fs.rename(tmp, path)
   } catch {
     e => {
       @fs.remove(tmp, allow_missing=true) catch {
         _ => ()
       }
-      return Err("\{e}")
+      return Err(Os("\{e}"))
     }
   }
   Ok(())
 }
+
+///|
+/// path の権限の 12 bit（chmod に渡す形）。ファイルが無いか読めなければ None。
+fn file_mode(path : String) -> Int32? {
+  let utf8 = @utf8.encode(path)
+  let c = Bytes::makei(utf8.length() + 1, i => {
+    if i < utf8.length() {
+      utf8[i]
+    } else {
+      b'\x00'
+    }
+  })
+  let m = stat_mode(c)
+  if m < 0 {
+    None
+  } else {
+    Some(m)
+  }
+}
+
+///|
+#borrow(path)
+extern "C" fn stat_mode(path : Bytes) -> Int32 = "xcel_file_mode"
 
 ///|
 fn saved_json(path : String, version : Int32, full_calc_on_load : Bool) -> Json {

@@ -154,7 +154,7 @@ xcel table plan.xlsx --sheet WBS --header-rows 3 --range A3:F40 --as xwb \
 | `xcel move <book> [--sheet S] [--to-sheet T] <範囲> <先の左上>` | 範囲を動かす（Excel の切り取りと貼り付け）。下の「範囲を動かす」を見る |
 | `xcel sort <book> [--sheet S] <範囲> --key <列>[:desc][,…] [--header] [--case-sensitive]` | 範囲の行を列の鍵で並べ替える（Excel のデータの並べ替え）。下の「並べ替え」を見る |
 | `xcel changes <book> [--clear]` | 人がブラウザで変えたセルの一覧。下の「人が画面で変えたこと」を見る |
-| `xcel save <book>` | サーバーの変更を、開いているファイルに上書きする。`{"saved": 絶対パス, "version", "saved_version", "full_calc_on_load": 真偽}` を返す（`version` と `saved_version` は、ファイルに書いた版）。何度保存してもよい。保存で版と人の変更の記録は変わらず、`saved_version` だけがファイルに書いた版になる。`--demo` のサーバーと、xcel で書けない変更（シートを隠す、列をグループにするなど）があるブックは断る。行と列の挿入と削除は書ける |
+| `xcel save <book>` | サーバーの変更を、開いているファイルに上書きする。`{"saved": 絶対パス, "version", "saved_version", "full_calc_on_load": 真偽}` を返す（`version` と `saved_version` は、ファイルに書いた版）。何度保存してもよい。保存で版と人の変更の記録は変わらず、`saved_version` だけがファイルに書いた版になる。`--demo` のサーバーと、xcel で書けない変更（シートを隠す、列をグループにするなど）があるブックは断る。ファイルが読み取り専用（持ち主に書き込みの権限が無い）なら、フォルダが書けても上書きせずに断る。保存はファイルの権限（mode）を変えない。行と列の挿入と削除は書ける |
 
 入力の読み方（画面のセルと数式バーに打ったときと同じ）。上から順に当てる。
 
