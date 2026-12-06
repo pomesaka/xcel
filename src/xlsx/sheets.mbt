@@ -17,8 +17,9 @@
 priv struct SheetHistory {
   /// 行の編集。シートの名前は開いたときの名前に直してある。足したシートの行の編集は入れない（元の部品が無い）
   lines : Array[(String, @core.LineEdit)]
-  /// シートの名前の変更と削除（その時点の名前, 新しい名前。消したら None）。当てた順
-  renames : Array[(String, String?)]
+  /// シートの名前の変更と削除（その時点の名前, 新しい名前。消したら None, 編集の前のシートの並び）。当てた順。
+  /// 並びは、3D 参照の端のシートを消したときに端を寄せるのに使う（@formula.sheet_rewrite）
+  renames : Array[(String, String?, Array[String])]
   /// 今のシートごとの、開いたときの位置。足したシートは None
   origins : Array[Int32?]
   /// シートの編集を当て直した後の、今のシートの名前。モデルの名前と違えば、記録の無い名前の変更なので断る
@@ -47,12 +48,12 @@ fn sheet_history(book : Book) -> SheetHistory {
         Add(name~) => cur.push((None, name))
         Rename(from~, to~) =>
           if find(from) is Some(i) {
-            renames.push((cur[i].1, Some(to)))
+            renames.push((cur[i].1, Some(to), cur.map(c => c.1)))
             cur[i] = (cur[i].0, to)
           }
         Delete(name~) =>
           if find(name) is Some(i) {
-            renames.push((cur[i].1, None))
+            renames.push((cur[i].1, None, cur.map(c => c.1)))
             cur.remove(i) |> ignore
           }
       }
@@ -103,7 +104,7 @@ fn names_after(
       @core.rewrite_defined_names(
         out.map(p => p.1),
         sheets,
-        @formula.sheet_rewrite(r.0, r.1),
+        @formula.sheet_rewrite(r.0, r.1, sheets=r.2),
       ),
     )
     out = out.mapi((k, p) => (p.0, rewritten[k]))
@@ -396,7 +397,7 @@ pub fn Book::check_sheet_edit(
   let origin = self.parts.sheet_names[k].0
   check_renamed_refs(archive, self, {
     lines: [],
-    renames: [(origin, None)],
+    renames: [(origin, None, [])],
     origins: [],
     names: [],
     edited: true,

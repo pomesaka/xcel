@@ -1,9 +1,30 @@
 ///|
-/// 式が読む範囲。sheet が None なら式のあるシート。列全体と行全体はシートの端までの範囲にする。
+/// 参照が読むシート。
+#derive(Eq, Debug)
+pub(all) enum RefSheet {
+  /// シートを書かない参照。式のあるシート
+  Here
+  /// `Sheet1!A1` のシート。書かれた綴りのまま
+  Named(String)
+  /// 3D 参照の並び。間のシートは、使う側がブックの並びから導く（SheetSpan::resolve）
+  Span(SheetSpan)
+}
+
+///|
+/// 式が読む範囲。列全体と行全体はシートの端までの範囲にする。
 #derive(Eq, Debug)
 pub(all) struct RefUse {
-  sheet : String?
+  sheet : RefSheet
   range : @core.Range
+}
+
+///|
+/// 参照の式のシートの綴り（None は式のあるシート）を RefSheet にする。
+fn ref_sheet(sheet : String?) -> RefSheet {
+  match sheet {
+    None => Here
+    Some(s) => Named(s)
+  }
 }
 
 ///|
@@ -42,7 +63,7 @@ pub fn Expr::references(self : Expr) -> Array[RefUse] {
   let out : Array[RefUse] = []
   self.each_node(e => {
     match e {
-      Cell(_) | Area(_) => out.push(static_ref(e).unwrap())
+      Cell(_) | Area(_) | Ref3d(_) => out.push(static_ref(e).unwrap())
       Binary(Range, l, r) =>
         match (static_ref(l), static_ref(r)) {
           (Some(a), Some(b)) if a.sheet == b.sheet =>
@@ -57,7 +78,7 @@ pub fn Expr::references(self : Expr) -> Array[RefUse] {
 
 ///|
 /// 式が値を読む参照。references から、位置だけを使う引数（値を読まない引数）に直に書かれた参照を除く。
-/// 位置だけを使う引数は、OFFSET と INDEX の 1 つ目、ROW、COLUMN、ROWS、COLUMNS、AREAS、ISREF の引数、
+/// 位置だけを使う引数は、OFFSET と INDEX の 1 つ目、ROW、COLUMN、ROWS、COLUMNS、AREAS、SHEETS、ISREF の引数、
 /// CELL の 2 つ目（1 つ目が "contents" のときは値を読むので除かない）。書かれた参照の和 `(A1,B2)` も除く。
 /// 循環参照の判定に使う（`=OFFSET(A2,-1,0)+1` を A2 に書いても、A2 の値は読まない）。
 /// OFFSET が作る範囲と INDEX が切り出したセルは値を読むが、評価で決まるので、ここには入らない。
@@ -66,7 +87,7 @@ pub fn Expr::value_references(self : Expr) -> Array[RefUse] {
   let out : Array[RefUse] = []
   self.each_value_node(e => {
     match e {
-      Cell(_) | Area(_) => out.push(static_ref(e).unwrap())
+      Cell(_) | Area(_) | Ref3d(_) => out.push(static_ref(e).unwrap())
       Binary(Range, l, r) =>
         match (static_ref(l), static_ref(r)) {
           (Some(a), Some(b)) if a.sheet == b.sheet =>
@@ -110,7 +131,7 @@ fn Expr::each_value_node(self : Expr, f : (Expr) -> Unit) -> Unit {
 fn position_only(name : String, args : Array[Expr], i : Int32) -> Bool {
   match name {
     "OFFSET" | "INDEX" | "ISREF" => i == 0
-    "ROW" | "COLUMN" | "ROWS" | "COLUMNS" | "AREAS" => true
+    "ROW" | "COLUMN" | "ROWS" | "COLUMNS" | "AREAS" | "SHEETS" => true
     "CELL" =>
       i == 1 && !(args.get(0) is Some(Text(t)) && t.to_lower() == "contents")
     _ => false
@@ -132,10 +153,23 @@ fn is_static_reference(e : Expr) -> Bool {
 fn static_ref(e : Expr) -> RefUse? {
   match e {
     Cell(sheet, a) =>
-      Some({ sheet, range: { start: a.to_cell_ref(), end: a.to_cell_ref(), }, })
+      Some({
+        sheet: ref_sheet(sheet),
+        range: { start: a.to_cell_ref(), end: a.to_cell_ref(), },
+      })
     Area(sheet, area) => {
       let (s, t) = area_bounds(area)
-      Some({ sheet, range: hull({ start: s, end: s, }, { start: t, end: t, }), })
+      Some({
+        sheet: ref_sheet(sheet),
+        range: hull({ start: s, end: s, }, { start: t, end: t, }),
+      })
+    }
+    Ref3d(span, area) => {
+      let (s, t) = area_bounds(area)
+      Some({
+        sheet: Span(span),
+        range: hull({ start: s, end: s, }, { start: t, end: t, }),
+      })
     }
     Paren(x) => static_ref(x)
     Binary(Range, l, r) =>

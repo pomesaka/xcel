@@ -51,7 +51,16 @@ fn fn_stack(vertical : Bool, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
   if args.length() < 1 {
     raise Fail(Value)
   }
-  let parts = Array::makei(args.length(), i => array_arg(args, i, ctx))
+  // 3D 参照は、シートの並びの順に、シートごとの範囲を 1 つの部分として積む
+  // （FIXME: 3D 参照の文書は VSTACK と HSTACK が受けるとだけ書き、積む順は書いていない）
+  let actx = array_ctx(ctx)
+  let parts = []
+  for a in args {
+    match eval(a, actx) {
+      Ref3d(sheets, r) => sheets.each(s => parts.push(materialize(actx, s, r)))
+      v => parts.push(grid(v, actx))
+    }
+  }
   if vertical {
     array_result(stack_rows(parts, Error(NA)))
   } else {

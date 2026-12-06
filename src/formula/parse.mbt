@@ -348,6 +348,8 @@ fn Parser::range(self : Parser) -> Expr raise ParseError {
     let right = self.primary()
     left = match (left, right) {
       (Cell(sheet, a), Cell(None, b)) => Area(sheet, Cells(a, b))
+      (Ref3d(span, Cells(a, a2)), Cell(None, b)) if a == a2 =>
+        Ref3d(span, Cells(a, b))
       _ => Binary(Range, left, right)
     }
   }
@@ -382,8 +384,19 @@ fn Parser::primary(self : Parser) -> Expr raise ParseError {
     Some('#') => Error(self.error_lit())
     Some('{') => self.array_const()
     Some('\'') => {
+      let start = self.pos
       let sheet = self.quoted_sheet()
-      self.reference_after_sheet(sheet)
+      // シートの名前に ':' は入らないので、引用の中の ':' は 3D 参照の両端の区切り
+      match sheet.split(":").map(v => v.to_owned()).to_array() {
+        [_] => self.reference_after_sheet(sheet)
+        [first, last] if first != "" && last != "" =>
+          self.span_reference({ first, last, }, start)
+        _ => {
+          self.pos = start
+          self.fail("シートの並びが読めない")
+          Missing
+        }
+      }
     }
     Some(c) if (c >= '0' && c <= '9') || c == '.' =>
       match self.try_row_area(None) {
@@ -575,6 +588,28 @@ fn Parser::reference_after_sheet(
       self.sheet_ref_word(sheet)
     }
     _ => self.sheet_ref_word(sheet)
+  }
+}
+
+///|
+/// 3D 参照の `Sheet1:Sheet3!` の後の参照。セル、範囲、列、行だけを受け、`#REF!`、こぼれた範囲の `#`、端を切る参照は断る
+/// （[MS-XLSX] の sheet-range-reference は A1-reference だけを受ける）。start は並びの綴りの先頭で、断るときの位置。
+fn Parser::span_reference(
+  self : Parser,
+  span : SheetSpan,
+  start : Int32,
+) -> Expr raise ParseError {
+  let at = self.pos
+  match self.reference_after_sheet(span.first) {
+    Cell(_, a) => Ref3d(span, Cells(a, a))
+    Area(_, r) => Ref3d(span, r)
+    _ => {
+      self.pos = if self.pos == at { start } else { at }
+      self.fail(
+        "3D 参照の後に書けるのはセル、範囲、列、行だけ",
+      )
+      Missing
+    }
   }
 }
 
@@ -808,6 +843,17 @@ fn Parser::word(self : Parser) -> Expr raise ParseError {
   if self.peek() == Some('!') {
     self.pos += 1
     return self.reference_after_sheet(w)
+  }
+  // `A1:Sheet2!B2` の A1 は、引用の無いシートの名前になれない（セルの番地に読める名前は引用する）ので、範囲の演算子
+  if self.peek() == Some(':') && w != "" && parse_cell_addr(w) is None {
+    let save = self.pos
+    self.pos += 1
+    let last = self.read_word()
+    if last != "" && self.peek() == Some('!') {
+      self.pos += 1
+      return self.span_reference({ first: w, last, }, start)
+    }
+    self.pos = save
   }
   // 関数の名前と `(` の間に空白は入らない
   if self.peek() == Some('(') {

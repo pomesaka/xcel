@@ -6,14 +6,16 @@ enum Spec {
 }
 
 ///|
-/// Sheet1 と Sheet2 のブックを作る。キーは `Sheet2!A1` か、シート名を省いた `A1`（Sheet1）。
+/// シート（既定は Sheet1 と Sheet2）のブックを作る。キーは `Sheet2!A1` か、シート名を省いた `A1`（Sheet1）。
 fn book_of(
   cells : Array[(String, Spec)],
   names~ : Array[(String, Int32?, String)] = [],
+  sheets~ : Array[String] = ["Sheet1", "Sheet2"],
 ) -> @core.Workbook {
   let book = @core.Workbook::new()
-  book.add_sheet(@core.Sheet::new("Sheet1")).unwrap() |> ignore
-  book.add_sheet(@core.Sheet::new("Sheet2")).unwrap() |> ignore
+  for s in sheets {
+    book.add_sheet(@core.Sheet::new(s)).unwrap() |> ignore
+  }
   for c in cells {
     let k = key(c.0)
     let cell : @core.Cell = match c.1 {

@@ -5,6 +5,20 @@ test "読んだ式を元の綴りに戻す" {
     ("'It''s'!A1", "'It''s'!A1"),
     ("'My Sheet'!A:C", "'My Sheet'!A:C"),
     ("Sheet1!$1:$3", "Sheet1!$1:$3"),
+    // 3D 参照。シートの名前が引用を要れば、両端をまとめて引用する。両端が同じなら 1 つのセルを A1 と書く
+    ("Sheet1:Sheet3!A1", "Sheet1:Sheet3!A1"),
+    ("SUM(Sheet1:Sheet3!A1:B2)", "SUM(Sheet1:Sheet3!A1:B2)"),
+    ("Sheet1:Sheet3!A:A", "Sheet1:Sheet3!A:A"),
+    ("Sheet1:Sheet3!1:2", "Sheet1:Sheet3!1:2"),
+    ("Sheet1:Sheet3!$A$1:B$2", "Sheet1:Sheet3!$A$1:B$2"),
+    ("'A b:C d'!B2:B5", "'A b:C d'!B2:B5"),
+    ("'Sheet1:My S'!A1", "'Sheet1:My S'!A1"),
+    ("'It''s:B'!A1", "'It''s:B'!A1"),
+    ("'Sheet1:Sheet3'!A1", "Sheet1:Sheet3!A1"),
+    ("Sheet2:Sheet2!A1", "Sheet2:Sheet2!A1"),
+    ("sheet1:SHEET3!a1", "sheet1:SHEET3!A1"),
+    // 1 つ目がセルの番地なら 3D 参照でなく、範囲の演算子
+    ("SUM(A1:Sheet2!B2)", "SUM(A1:Sheet2!B2)"),
     ("IF(A1,,2)", "IF(A1,,2)"),
     ("(1+2)*3", "(1+2)*3"),
     ("50%", "50%"),
@@ -103,9 +117,9 @@ test "シート名を要るときだけ引用する" {
 ///|
 test "読んで書いて読むと同じ式になる" {
   let cases = [
-    "IF(AND(A1>=DATE(2026,1,1),A1<=EOMONTH(A1,0)),\"x\",\"\")", "COUNTIF('Sheet 2'!$A:$A,\"<>\"&B$4)",
-    "NETWORKDAYS($C5,$D5,祝日)", "SUM(Sheet2!A1:B3)*-1%", "TEXTJOIN(\",\",TRUE,IF(A1:A3=\"\",\"\",A1:A3))",
-    "{1,2;3,4}*2^-1", "MATCH(\"a*\",A:A,0)+ROW()",
+    "IF(AND(A1>=DATE(2026,1,1),A1<=EOMONTH(A1,0)),\"x\",\"\")", "SUM('A b:C d'!B2:B5,Sheet1:Sheet3!$1:$2)",
+    "COUNTIF('Sheet 2'!$A:$A,\"<>\"&B$4)", "NETWORKDAYS($C5,$D5,祝日)", "SUM(Sheet2!A1:B3)*-1%",
+    "TEXTJOIN(\",\",TRUE,IF(A1:A3=\"\",\"\",A1:A3))", "{1,2;3,4}*2^-1", "MATCH(\"a*\",A:A,0)+ROW()",
   ]
   for src in cases {
     let e = @formula.parse(src)

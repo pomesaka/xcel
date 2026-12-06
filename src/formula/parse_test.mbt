@@ -200,6 +200,9 @@ test "読めない式を断る" {
     "LAMBDA(x,[y,1)", "SUM(_xlop.y)", "LAMBDA(x,_xlop.y)", "A1.:.OFFSET(A1,1,1)",
     "A1:.INDEX(B:B,3)", "A1.:.", "A1:..B2", ".:A1", "", "=", "Sheet1!", "'Sheet1'A1",
     "1..2", "A1:",
+    // 3D 参照の後に書けるのは A1 の形の参照だけ（[MS-XLSX] の sheet-range-reference）
+     "Sheet1:Sheet3!#REF!", "Sheet1:Sheet3!A1#", "Sheet1:Sheet3!A1.:.B2", "'A:B:C'!A1",
+    "':B'!A1",
   ]
   for src in cases {
     let ok = try {

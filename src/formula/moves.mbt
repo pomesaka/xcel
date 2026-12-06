@@ -100,6 +100,8 @@ pub fn Expr::move_range(
         }
       }
       Area(sheet, r) => Area(name_for(sheet, resolve(sheet)), r)
+      // FIXME: 3D 参照は、並びの 1 枚のシートの範囲を動かしても動かさない。Excel が動かすかは確かめていない
+      Ref3d(_) => e
       Unary(op, x) => Unary(op, go(x))
       Percent(x) => Percent(go(x))
       Binary(op, l, r) => Binary(op, go(l), go(r))

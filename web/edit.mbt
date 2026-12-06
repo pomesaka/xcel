@@ -607,9 +607,14 @@ fn shift_selected(edit : @core.LineEdit, i : Int32, count : Int32) -> Int32 {
 /// シートの足し、名前の変更、削除に合わせて、履歴を直す。サーバーが編集でしたのと同じことを、戻す中身にもする。
 /// - 書いた式の参照は、どのシートの 1 歩でも @formula.sheet_edit_rewrite で書き換える（名前を変えたシートを指せば新しい名前、消したシートなら #REF!）
 /// - 名前を変えたシートの 1 歩は、新しい名前のシートの 1 歩にする。消したシートの 1 歩は、戻す先が無いので捨てる
+/// sheets は編集の前のシートの並び（3D 参照の端のシートを消したとき、端を寄せるのに使う）。
 /// 返すのは、元に戻すとやり直すの列から捨てた歩の数。
-fn History::apply_sheet_edit(self : History, edit : @core.SheetEdit) -> Int32 {
-  let rewrite = @formula.sheet_edit_rewrite(edit)
+fn History::apply_sheet_edit(
+  self : History,
+  edit : @core.SheetEdit,
+  sheets~ : Array[String],
+) -> Int32 {
+  let rewrite = @formula.sheet_edit_rewrite(edit, sheets~)
   let entry = fn(home : String, e : @view.Entry) -> @view.Entry {
     match e {
       Formula(text) =>

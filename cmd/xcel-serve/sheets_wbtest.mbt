@@ -464,3 +464,49 @@ test "active_after_edits: 選ばれていたシートの名前を、開いた後
     assert_eq(active_after_edits("A", c.1), c.2, msg=c.0)
   }
 }
+
+///|
+/// 間のシートを消しても 3D 参照の式の綴りは変わらないので、消す前の計算（Calc::sheet_readers）から計算し直す式を拾う。
+test "POST /api/sheets/delete: 3D 参照の間のシートを消すと、綴りはそのままで値を計算し直す" {
+  let s = write_state()
+  let e = Edits::new()
+  let hub = @comment.Comments::new()
+  for name in ["B", "C"] {
+    let (status, reply, _) = handle_sheet(
+      s,
+      e,
+      hub,
+      AddSheet,
+      "{\"name\":\"\{name}\"}",
+    )
+    assert_eq(status, 200, msg=reply.stringify())
+  }
+  // シートは Zeta、Alpha、B、C の順。Alpha!A1 は Zeta!A1*10（= 10）
+  for
+    body in [
+      "{\"sheet\":\"B\",\"cells\":[{\"at\":\"A1\",\"value\":5}]}", "{\"sheet\":\"C\",\"cells\":[{\"at\":\"A1\",\"value\":7}]}",
+      "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"D1\",\"formula\":\"=SUM(Alpha:C!A1)\"}]}",
+    ] {
+    let (status, reply, _) = send(s, e, body)
+    assert_eq(status, 200, msg=reply.stringify())
+  }
+  let d1 = () => {
+    s.book
+    .sheet("Zeta")
+    .unwrap()
+    .get(@core.CellRef::parse("D1").unwrap())
+    .map(c => c.value)
+  }
+  assert_eq(d1(), Some(Number(22.0)))
+  let (status, reply, _) = handle_sheet(
+    s,
+    e,
+    hub,
+    DeleteSheet,
+    "{\"sheet\":\"B\"}",
+  )
+  assert_eq(status, 200, msg=reply.stringify())
+  assert_eq(get(reply, "changed"), 1)
+  assert_eq(d1(), Some(Number(17.0)))
+  assert_eq(entry_at(s, "Zeta", "D1"), Formula("SUM(Alpha:C!A1)"))
+}

@@ -33,6 +33,36 @@ pub(all) enum AreaRef {
 }
 
 ///|
+/// 3D 参照のシートの並び（`Sheet1:Sheet3!`）。両端のシートの名前を書かれた綴りと順のまま持つ。間のシートは持たず、
+/// 評価と依存の取り出しのたびにブックのシートの並びから導く（Excel は、間に足したシートを含め、間から出したシートを
+/// 除く）。両端がブックの並びで逆でも、両端の間のシートを指す。
+/// 根拠: 3D 参照の文書（https://support.microsoft.com/en-us/office/create-a-3-d-reference-to-the-same-cell-range-on-multiple-worksheets-40ca91ff-9dcb-4ad1-99d2-787d0bc888b6）と
+/// [MS-XLSX] 2.2.2 Formulas の `sheet-range = sheet-name ":" sheet-name / apostrophe sheet-name-special ":" sheet-name-special apostrophe`
+/// （https://learn.microsoft.com/en-us/openspecs/office_standards/ms-xlsx/3d025add-118d-4413-9856-ab65712ec1b0 、2026-12-06 に読んだ）。
+#derive(Eq, Debug)
+pub(all) struct SheetSpan {
+  first : String
+  last : String
+}
+
+///|
+/// 両端の間のシート（両端を含む）を、order（ブックのシートの並び）の順と綴りで返す。名前は大文字小文字を区別せずに比べる。
+/// どちらかの端が order に無ければ None（参照は #REF!）。
+pub fn SheetSpan::resolve(
+  self : SheetSpan,
+  order : Array[String],
+) -> Array[String]? {
+  let find = (name : String) => {
+    let lower = name.to_lower()
+    order.search_by(n => n.to_lower() == lower)
+  }
+  guard (find(self.first), find(self.last)) is (Some(i), Some(j)) else {
+    return None
+  }
+  Some(order[@cmp.minimum(i, j):@cmp.maximum(i, j) + 1].to_owned())
+}
+
+///|
 #derive(Eq, Debug)
 pub(all) enum UnaryOp {
   Neg
@@ -71,6 +101,9 @@ pub(all) enum Expr {
   Cell(String?, CellAddr)
   /// `A1:B2`、`A:C`、`1:3`
   Area(String?, AreaRef)
+  /// 3D 参照 `Sheet1:Sheet3!A1`、`'A:C'!B2:B5`。1 つのセルも `Cells(a, a)` で持ち、両端が同じなら `A1` と書く。
+  /// 文法に `Sheet1:Sheet3!#REF!` は無い（[MS-XLSX] の sheet-range-reference は A1-reference だけを受ける）
+  Ref3d(SheetSpan, AreaRef)
   /// 定義された名前
   Name(String)
   Unary(UnaryOp, Expr)

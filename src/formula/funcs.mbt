@@ -107,9 +107,23 @@ pub fn Expr::unimplemented_functions(self : Expr) -> Array[String] {
 }
 
 ///|
+/// 3D 参照を引数に受ける関数。ほかの関数に渡した 3D 参照は #VALUE!。SHEETS も 3D 参照を受ける（数を返す）が、
+/// 値を読まないので infotext.mbt で別に見る。
+/// 根拠: 3D 参照の文書の関数の表
+/// （https://support.microsoft.com/en-us/office/create-a-3-d-reference-to-the-same-cell-range-on-multiple-worksheets-40ca91ff-9dcb-4ad1-99d2-787d0bc888b6 、
+/// 2026-12-06 に読んだ）。VAR.S や STDEV.S のような新しい名前の関数は表に無いので受けない。
+/// FIXME: 表に無い関数（VAR.S、SUMIF など）に渡したときの #VALUE! は、実機で確かめていない
+let cube_functions : Array[String] = [
+  "SUM", "AVERAGE", "AVERAGEA", "COUNT", "COUNTA", "HSTACK", "MAX", "MAXA", "MIN",
+  "MINA", "PRODUCT", "STDEV", "STDEVA", "STDEVP", "STDEVPA", "VAR", "VARA", "VARP",
+  "VARPA", "VSTACK",
+]
+
+///|
 /// 関数を呼ぶ。名前は大文字で来る（束縛した名前で呼ぶ `_xlpm.f(3)` は書かれた綴り）。
 /// 囲む LET と LAMBDA が束縛した名前、組み込みの関数、定義された名前の順に引く。どれでもなければ #NAME?。
 fn call(name : String, args : Array[Expr], ctx : Ctx) -> Val {
+  let ctx = { ..ctx, cube_args: cube_functions.contains(name), }
   try {
     match bound_value(ctx, name) {
       Some(v) => apply_val(v, args, ctx)
@@ -471,7 +485,8 @@ fn dispatch(name : String, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
         Scalar(Error(e)) => raise Fail(e)
         Scalar(_) => (1, 1)
         // FIXME: ROWS((A1:A3,B1:B2)) の値を文書で確かめていない
-        Lambda(_) | Refs(_, _) as v => raise Fail(v.unvalued_error())
+        Lambda(_) | Refs(_, _) | Ref3d(_, _) as v =>
+          raise Fail(v.unvalued_error())
       }
       num((if name == "ROWS" { h } else { w }).to_double())
     }
@@ -1141,7 +1156,7 @@ fn fn_index(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
     Scalar(Error(e)) => raise Fail(e)
     Scalar(_) => (1, 1)
     // Refs は上の area で 1 つの範囲にしたので来ない
-    Lambda(_) | Refs(_, _) => raise Fail(v.unvalued_error())
+    Lambda(_) | Refs(_, _) | Ref3d(_, _) => raise Fail(v.unvalued_error())
   }
   let mut row = to_int(opt_num(args, 1, 0.0, ctx))
   let mut col = to_int(opt_num(args, 2, 0.0, ctx))
@@ -1182,7 +1197,7 @@ fn sub_val(v : Val, r0 : Int32, r1 : Int32, c0 : Int32, c1 : Int32) -> Val {
       }
     }
     Scalar(_) | Lambda(_) => v
-    Refs(_, _) => Scalar(Error(v.unvalued_error()))
+    Refs(_, _) | Ref3d(_, _) => Scalar(Error(v.unvalued_error()))
   }
 }
 
