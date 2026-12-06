@@ -555,6 +555,7 @@ pub(all) struct MoveBody {
   moved : Int32?
   client : String
   base : Int32?
+  undoes : Int32?
 }
 pub fn MoveBody::to_json(Self) -> @json.Json
 
@@ -680,6 +681,7 @@ pub(all) struct SortBody {
   restore : Array[(String, CellWrite)]
   client : String
   base : Int32?
+  undoes : Int32?
 }
 pub fn SortBody::to_json(Self) -> @json.Json
 

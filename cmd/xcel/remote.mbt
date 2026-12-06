@@ -745,6 +745,7 @@ fn remote_request(
         moved: None,
         client: "",
         base: None,
+        undoes: None,
       }
       Ok((POST, "/api/move", Some(body.to_json())))
     }
@@ -760,6 +761,7 @@ fn remote_request(
         restore: [],
         client: "",
         base: None,
+        undoes: None,
       }
       Ok((POST, "/api/sort", Some(body.to_json())))
     }

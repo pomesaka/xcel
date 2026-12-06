@@ -492,6 +492,7 @@ fn move_of_cut(
     moved: None,
     client,
     base: Some(version),
+    undoes: None,
   }
   (body, dest)
 }

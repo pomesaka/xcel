@@ -88,3 +88,101 @@ fn Edits::wrote(
 fn Edits::both_logs(self : Edits) -> Array[ChangeLog] {
   [self.human, self.agent]
 }
+
+///|
+/// 書き込みが触るセルの、両方の記録の書き込みの前の中身（記録に無ければ None）。行の削除、範囲の移動、並べ替えを
+/// 元に戻すときに restore で書き戻し、元に戻した後の記録を書き込みの前と同じにする（元に戻した書き込みが一覧に
+/// 新しい変更として残らず、元の書き込みの行も分かれない）。番地は書き込みの前のもので、元に戻した後の番地と同じ。
+priv struct RecordSnapshot {
+  /// 控えた範囲（シートと範囲）。書き戻すとき、この中で cells に無い記録は外す
+  areas : Array[(String, @core.Range)]
+  cells : Array[(@calc.CellKey, Tracked?, Tracked?)]
+}
+
+///|
+/// 両方の記録の、areas（シートと範囲）の中のセルと、keys のセルの今の中身を控える。
+fn Edits::snapshot(
+  self : Edits,
+  areas : Array[(String, @core.Range)],
+  keys~ : Array[@calc.CellKey] = [],
+) -> RecordSnapshot {
+  let seen : Map[@calc.CellKey, Unit] = Map([])
+  for k in keys {
+    seen[k] = ()
+  }
+  for log in self.both_logs() {
+    for k, _ in log.cells {
+      if areas.iter().any(a => k.sheet == a.0 && a.1.contains(k.at)) {
+        seen[k] = ()
+      }
+    }
+  }
+  {
+    areas,
+    cells: seen
+    .keys()
+    .map(k => (k, self.human.cells.get(k), self.agent.cells.get(k)))
+    .collect(),
+  }
+}
+
+///|
+/// 控えた記録を書き戻す。控えた後に記録から消えたセルは戻し、控えたときに無かったセルは記録から外す。
+fn Edits::restore(self : Edits, snap : RecordSnapshot) -> Unit {
+  for log in self.both_logs() {
+    let inside = log.cells
+      .keys()
+      .filter(k => {
+        snap.areas.iter().any(a => k.sheet == a.0 && a.1.contains(k.at))
+      })
+      .collect()
+    for k in inside {
+      log.cells.remove(k)
+    }
+  }
+  let put = (log : ChangeLog, key : @calc.CellKey, t : Tracked?) => {
+    match t {
+      Some(t) => log.cells[key] = t
+      None => log.cells.remove(key)
+    }
+  }
+  for c in snap.cells {
+    put(self.human, c.0, c.1)
+    put(self.agent, c.0, c.2)
+  }
+}
+
+///|
+/// 元に戻せる範囲の移動か並べ替えで控えた記録。version は操作の後の版で、undo の本文の undoes に入れる。
+priv struct KeptRecords {
+  version : Int32
+  records : RecordSnapshot
+}
+
+///|
+/// 版 version の操作の前の記録 records を控える。undoes が元に戻す操作の版なら、先にその操作の前の記録を
+/// 書き戻し、控えを捨てる。控えが無いとき（起動し直した、KEPT_FOR_UNDO 件より古い）と、操作の後に番地のずれる
+/// 編集があったとき（base を外した本文。控えの番地が合わない）は、書き戻さずに今の記録のままにする。
+/// 元に戻す操作も控える（元に戻した返事の undo を送るやり直しで、元に戻す前の記録に戻す）。
+fn Edits::keep_records(
+  self : Edits,
+  version : Int32,
+  records : RecordSnapshot,
+  undoes~ : Int32?,
+  state : State,
+) -> Unit {
+  let found = undoes.bind(v => {
+    self.kept_records.search_by(k => k.version == v && self.same_layout(v))
+  })
+  if found is Some(k) {
+    self.restore(self.kept_records[k].records)
+    for log in self.both_logs() {
+      log.drop_undone(state)
+    }
+    self.kept_records.remove(k) |> ignore
+  }
+  self.kept_records.push({ version, records, })
+  if self.kept_records.length() > KEPT_FOR_UNDO {
+    self.kept_records.remove(0) |> ignore
+  }
+}

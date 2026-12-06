@@ -121,10 +121,8 @@ priv struct Deletion {
   version : Int32
   lines : @core.DeletedLines
   comments : @comment.DeletedComments
-  /// 消えた帯の人の変更の記録（削除の前の番地）。元に戻すと、記録に書き戻す
-  human : Array[(@calc.CellKey, Tracked)]
-  /// 消えた帯のエージェントの変更の記録。human と同じ
-  agent : Array[(@calc.CellKey, Tracked)]
+  /// 消えた帯の両方の変更の記録（削除の前の番地）。元に戻すと、記録に書き戻す
+  records : RecordSnapshot
 }
 
 ///|
@@ -217,9 +215,6 @@ fn apply_rows(
   } else {
     None
   }
-  // 消える帯の記録。削除を元に戻すときに書き戻す（ChangeLog::shift が捨てるため）
-  let dropped_human = pending_within(edits.human.cells, name, req.edit)
-  let dropped_agent = pending_within(edits.agent.cells, name, req.edit)
   let done = match undoing {
     Some((_, d)) => state.calc.undo_delete(d.lines).map(r => (r.0, None, r.1))
     None => state.calc.edit_lines(name, req.edit).map(r => (r.0, r.1, []))
@@ -231,6 +226,25 @@ fn apply_rows(
   if !report.stale.is_empty() {
     state.stale = true
   }
+  // 記録を変える前に、消える帯と、削除で綴りの変わった式のセル（削除の前の番地）の記録を控える。削除を元に戻すときに
+  // 書き戻す（ChangeLog::shift が帯の記録を捨て、record_lines が式に削除の版を付けるため）
+  let dropped = edits.snapshot(
+    [(name, lines_range(req.edit))],
+    keys=match deleted {
+      Some(lines) =>
+        lines
+        .formulas()
+        .filter_map(f => {
+          let at = if f.sheet.to_lower() == name.to_lower() {
+            req.edit.cell_before(f.at)
+          } else {
+            Some(f.at)
+          }
+          at.map(at => @calc.CellKey::{ sheet: f.sheet, at, })
+        })
+      None => []
+    },
+  )
   for log in edits.both_logs() {
     log.shift(name, req.edit)
   }
@@ -246,14 +260,10 @@ fn apply_rows(
   match (undoing, removing) {
     (Some((_, d)), _) => {
       let v = d.version
-      for (log, kept) in [(edits.human, d.human), (edits.agent, d.agent)] {
+      // 消える前の記録（最初の中身と版）をそのまま戻す
+      edits.restore(d.records)
+      for log in edits.both_logs() {
         log.removed.retain(r => r.version != v)
-        // 消える前の記録（最初の中身と版）をそのまま戻す
-        for p in kept {
-          if !log.cells.contains(p.0) {
-            log.cells[p.0] = p.1
-          }
-        }
         log.drop_undone(state)
       }
     }
@@ -273,8 +283,7 @@ fn apply_rows(
           version,
           lines,
           comments: kept,
-          human: dropped_human,
-          agent: dropped_agent,
+          records: dropped,
         })
         if edits.deletions.length() > KEPT_FOR_UNDO {
           edits.deletions.remove(0) |> ignore

@@ -992,6 +992,7 @@ fn move_step(restore_sheet : String) -> Step {
     moved: None,
     client: "",
     base: None,
+    undoes: None,
   })
 }
 
@@ -1457,6 +1458,7 @@ test "pop_sendable: 並びの版が same_rows にあるか、最後の event よ
       restore: [],
       client: "",
       base,
+      undoes: None,
     })
   }
   let moved = (base : Int32?) => {
@@ -1847,6 +1849,7 @@ test "shift_lines: 版を持つ移動と並べ替えの歩は残し（送ると�
       restore: [],
       client: "",
       base,
+      undoes: None,
     })
   }
   let moved = (base : Int32?) => {
