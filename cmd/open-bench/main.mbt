@@ -85,13 +85,15 @@ async fn main {
       }
       kept.push(exprs)
     }
-    // 式を A1 の位置へずらした綴りの種類の数。同じ形の式（下へ写した式など）が 1 つの木を共有できれば、この数まで減る
+    // 式を同じ基準の位置へずらした綴りの種類の数。同じ形の式（下へ写した式など）が 1 つの木を共有できれば、この数まで減る。
+    // WHY 基準を A1 にしない: shift はシートの外へ出た参照を #REF! にするので、上か左を指す式が #REF! にまとまり、少なく数える。
+    // 基準をシートの中ほど（行 500000、列 8000）に置けば、相対の参照はシートの外へ出ない
     let shapes : @hashset.HashSet[String] = @hashset.HashSet([])
     for sheet in book.workbook.sheets() {
       for x in sheet.cells() {
         if x.1.formula is Some(f) {
           let e = @formula.parse(f.text) catch { _ => continue }
-          shapes.insert(e.shift(-x.0.row, -x.0.col).to_formula())
+          shapes.insert(e.shift(500000 - x.0.row, 8000 - x.0.col).to_formula())
         }
       }
     }
