@@ -22,6 +22,83 @@ priv struct Edits {
   moves : Array[Moved]
   /// 最後に保存が通ったときの version。開いた直後は 0（開いたファイルと同じ）。画面は version と違えば「保存していない」とする
   mut saved_version : Int32
+  /// 人が消した行、列、セルの帯。古いものから並ぶ。記録を消すと空になり、削除を元に戻すとその件が消える
+  removed : Array[Removal]
+}
+
+///|
+/// 人が消した行、列、セルの帯。changes の removed の 1 件。番地は消した時点のもので、その後の編集でずらさない。
+/// 挿入をそのまま消す削除（Edits::reverts）は、消える帯に人が書いていない中身があるときだけ作る（挿入で入った見出しと、
+/// 人が書いたセルは、記録の before が空なので cells に入らない）。
+priv struct Removal {
+  /// 削除の後の版。元に戻す本文の deleted と同じで、その削除を元に戻すとこの件を消す
+  version : Int32
+  sheet : String
+  /// 消した編集（Delete）
+  edit : @core.LineEdit
+  /// 消えたセルの、記録を消した後に人が書く前の中身。空のセルは入れない。行、列の順
+  cells : Array[(@core.CellRef, @view.Entry)]
+}
+
+///|
+/// changes の removed の 1 件の JSON。
+/// `{"sheet", "range": "3:5" | "B:C" | "B2:C4", "shift": "up" | "left", "cells": [{"at", "before"}], "more"?}`。
+/// cells は先頭の REMOVED_CELLS_SHOWN 件までで、残りの件数を more に書く。
+fn Removal::to_json(self : Removal) -> Json {
+  let r = lines_range(self.edit)
+  let range = match (self.edit.across(), self.edit.axis()) {
+    (Whole, Rows) => "\{r.start.row + 1}:\{r.end.row + 1}"
+    (Whole, Cols) =>
+      @core.col_to_letters(r.start.col) + ":" + @core.col_to_letters(r.end.col)
+    (Band(..), _) => r.to_a1()
+  }
+  let cells : Array[Json] = []
+  for c in self.cells {
+    if cells.length() >= REMOVED_CELLS_SHOWN {
+      break
+    }
+    cells.push({ "at": Json::string(c.0.to_a1()), "before": c.1.to_json() })
+  }
+  let o : Map[String, Json] = {
+    "sheet": Json::string(self.sheet),
+    "range": Json::string(range),
+    "shift": Json::string(
+      match self.edit.axis() {
+        Rows => "up"
+        Cols => "left"
+      },
+    ),
+    "cells": Json::array(cells),
+  }
+  if self.cells.length() > cells.length() {
+    o["more"] = Json::number((self.cells.length() - cells.length()).to_double())
+  }
+  Json::object(o)
+}
+
+///|
+/// changes の removed の 1 件に出す、消えたセルの数の上限。列を 1 つ消すと行の数だけ並び、エージェントの文脈を埋めるため
+const REMOVED_CELLS_SHOWN : Int32 = 50
+
+///|
+/// 行か列の編集が足すか消す行か列の範囲（行全体か列全体なら端から端まで、帯の編集なら帯の中だけ）。挿入なら編集の後の番地、
+/// 削除なら編集の前の番地。
+fn lines_range(edit : @core.LineEdit) -> @core.Range {
+  let (axis, at, count, across) = match edit {
+    Insert(axis~, at~, count~, across~) | Delete(axis~, at~, count~, across~) =>
+      (axis, at, count, across)
+  }
+  let (lo, hi) = match (across, axis) {
+    (Band(first~, last~), _) => (first, last)
+    (Whole, Rows) => (0, @core.MAX_COLS - 1)
+    (Whole, Cols) => (0, @core.MAX_ROWS - 1)
+  }
+  match axis {
+    Rows =>
+      { start: { row: at, col: lo, }, end: { row: at + count - 1, col: hi, }, }
+    Cols =>
+      { start: { row: lo, col: at, }, end: { row: hi, col: at + count - 1, }, }
+  }
 }
 
 ///|
@@ -36,6 +113,7 @@ fn Edits::new() -> Edits {
     deletions: [],
     moves: [],
     saved_version: 0,
+    removed: [],
   }
 }
 
@@ -457,14 +535,17 @@ fn changes_json(state : State, edits : Edits, clear : Bool) -> Json {
     }
     j
   })
+  let removed = edits.removed.map(r => r.to_json())
   if clear {
     edits.pending.clear()
+    edits.removed.clear()
   }
   {
     "version": Json::number(edits.version.to_double()),
     // 保存の要否をエージェントが判断できるよう、最後に保存した版も返す
     "saved_version": Json::number(edits.saved_version.to_double()),
     "changes": Json::array(list),
+    "removed": Json::array(removed),
   }
 }
 
@@ -770,12 +851,10 @@ priv struct Shift {
 /// 編集の種類（削除、挿入、移動、並べ替え）を問わずここだけで決める。
 fn Edits::shifted(self : Edits, version : Int32, edit : Shifting) -> Unit {
   let same = [version]
-  for s in self.shifts {
-    if s.inverse == Some(edit) && self.same_rows.contains(s.version) {
-      for v in s.rows_before {
-        if !same.contains(v) {
-          same.push(v)
-        }
+  for s in self.reverted(edit) {
+    for v in s.rows_before {
+      if !same.contains(v) {
+        same.push(v)
       }
     }
   }
@@ -790,6 +869,20 @@ fn Edits::shifted(self : Edits, version : Int32, edit : Shifting) -> Unit {
   self.rows_version = version
   // same_layout は forgotten より前の版を引かない。残すと、挿入と元に戻すの往復のたびに伸び続ける
   self.same_rows = same.filter(v => v >= self.forgotten)
+}
+
+///|
+/// edit が逆にする控え。今の並びを作った編集（same_rows の版）のうち、edit がその逆のもの。
+fn Edits::reverted(self : Edits, edit : Shifting) -> Array[Shift] {
+  self.shifts.filter(s => {
+    s.inverse == Some(edit) && self.same_rows.contains(s.version)
+  })
+}
+
+///|
+/// edit を当てると、今の並びを作った編集の前の並びに戻るか（挿入した行をそのまま消す削除など）。
+fn Edits::reverts(self : Edits, edit : Shifting) -> Bool {
+  !self.reverted(edit).is_empty()
 }
 
 ///|

@@ -203,11 +203,11 @@ test "move は断るとき何も変えず、版も上げない" {
 }
 
 ///|
-test "人の move は、元と先のセルを人の変更の記録に入れる" {
+test "人の move は、元と先のセルと、動いたセルを指していて綴りの変わったほかのセルの式を人の変更の記録に入れる" {
   let s = write_state()
   let e = Edits::new()
   let cs = @comment.Comments::new()
-  let (status, _, _) = send_move(s, e, cs, {
+  let (status, reply, _) = send_move(s, e, cs, {
     "sheet": "Zeta",
     "from": "A1",
     "to": "E2",
@@ -216,7 +216,35 @@ test "人の move は、元と先のセルを人の変更の記録に入れる" 
   assert_eq(status, 200)
   let changes = get(changes_json(s, e, false), "changes")
   guard changes is Array(list) else { fail("changes が配列でない") }
-  assert_eq(list.map(c => get(c, "at")), ["A1", "E2"])
+  assert_eq(
+    list.map(c => {
+      (get(c, "sheet"), get(c, "at"), get(c, "before"), get(c, "after"))
+    }),
+    [
+      ("Zeta", "A1", { "value": 1 }, { "value": null }),
+      ("Zeta", "B1", { "formula": "A1+1" }, { "formula": "E2+1" }),
+      ("Zeta", "C1", { "formula": "A1:A2" }, { "formula": "A2:E2" }),
+      ("Zeta", "E2", { "value": null }, { "value": 1 }),
+      ("Alpha", "A1", { "formula": "Zeta!A1*10" }, { "formula": "Zeta!E2*10" }),
+    ],
+  )
+  // 元に戻すと、どれも動かす前の中身に戻り、一覧から消える
+  assert_eq(send_move(s, e, cs, undo_of(reply)).0, 200)
+  assert_eq(get(changes_json(s, e, false), "changes"), [])
+}
+
+///|
+test "エージェントの move では、綴りの変わったほかのセルの式を人の変更の記録に入れない" {
+  let s = write_state()
+  let e = Edits::new()
+  let cs = @comment.Comments::new()
+  let (status, _, _) = send_move(s, e, cs, {
+    "sheet": "Zeta",
+    "from": "A1",
+    "to": "E2",
+  })
+  assert_eq(status, 200)
+  assert_eq(get(changes_json(s, e, false), "changes"), [])
 }
 
 ///|
