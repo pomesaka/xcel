@@ -181,6 +181,11 @@ test "統計の関数: エラーと数え方" {
       ("MODE.SNGL(B1:B2)", n(2.0)),
       // 同じ数は、出た順の最初が勝つ（1 と 2 が 2 回ずつ）
       ("MODE({1,2,1,2})", n(1.0)),
+      // 直接の値と 1 つのセルの参照は数でなければ #VALUE!（POI の FormulaEvalTestData_Copy.xlsx を Excel で保存した値）
+      ("MODE(B1,\"1\",2,3)", err(Value)),
+      ("MODE(\"1\",1,#DIV/0!,2,3)", err(Value)),
+      ("MODE(B1,2,Z1)", err(Value)),
+      ("MODE(A1:A3,1)", n(1.0)),
       ("RANK.AVG(2,B1:C3)", n(3.0)),
       ("RANK.AVG(9,C1:C3)", err(NA)),
       // 百分位と四分位

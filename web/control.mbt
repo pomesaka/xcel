@@ -225,6 +225,7 @@ fn load_input(app : App) -> Unit {
     set_bar_text("")
   }
   set_google_source("")
+  app.note_sel = None
   let seq = app.select_seq
   let url = "/api/cell?name=" +
     encode_component(sv.name) +
@@ -242,6 +243,10 @@ fn load_input(app : App) -> Unit {
     }
     app.input_ready = true
     if status == 200 {
+      app.note_sel = field(j, "note").map(n => {
+        at: (app.sel.cursor.0, app.sel.cursor.1),
+        note: n,
+      })
       set_google_source(google_label(field(j, "google")))
       app.format_now = FormatState::of_reply(j)
       render_format(app)
@@ -477,17 +482,13 @@ fn send_fit(
   height : Double,
   step : Step,
 ) -> Unit {
-  let body : @view.SizeBody = {
+  let body = @view.SizeBody::single(
     sheet,
-    axis: Rows,
-    at: row,
-    count: 1,
-    size: Some(height),
-    expect: None,
-    fit: true,
+    Rows,
+    { ..size_span(row, Some(height)), fit: true, },
     // send_step が値の返事の版を note_version で覚えてから on_step（ここ）を呼ぶので、書いた後の版
-    base: Some(app.version),
-  }
+    Some(app.version),
+  )
   let path = @view.size_path(Rows)
   let json = body.to_json()
   // 本文の行の番号が指す並びの版。送った後に行が動けば、この歩の高さは pop_sendable が外す
@@ -543,6 +544,8 @@ fn send_step(
     defer (if app.writing == 0 && !app.queued_reverts.is_empty() {
       revert(app, app.queued_reverts.remove(0))
     })
+    // 列が変わった（積んだか、断られて戻した）。通ったときは event でも描き直すが、断られたときは描かない
+    defer render_band(app)
     let reply = @json.parse(text) catch { _ => Json::null() }
     if status != 200 {
       app.edit_error = api.fail_text(
@@ -618,6 +621,8 @@ fn revert(app : App, undo : Bool) -> Unit {
     app.edit_error = text
     show_errors(app)
   }
+  // 捨てた歩で列が変わったので、送らないときも帯を合わせる
+  render_band(app)
   guard step is Some(step) else { return }
   let push = fn(back : Step) {
     if undo {
@@ -807,6 +812,14 @@ fn on_key(
     }
     Save => {
       save_book(app)
+      true
+    }
+    ToggleFilter => {
+      toggle_filter(app)
+      true
+    }
+    SelectAll => {
+      select_all(app)
       true
     }
     Pass => false
@@ -1076,6 +1089,7 @@ fn on_pointer(app : App, x : Double, y : Double, kind : PointerKind) -> Unit {
   }
   match (kind, border) {
     (Hover, _) => {
+      hover_note(app, sv, x, y)
       set_grid_cursor(
         match border {
           Some((Cols, _)) => "col-resize"
@@ -1108,6 +1122,17 @@ fn on_pointer(app : App, x : Double, y : Double, kind : PointerKind) -> Unit {
       return
     }
     _ => ()
+  }
+  // 左上の角（行と列の見出しが交わる所）を押すと、シートの全部を選ぶ（Excel と同じ）
+  if kind is (Press | ShiftPress) && x < gutter_w && y < gutter_h {
+    if app.editing {
+      commit(app, 0, 0)
+      if app.editing {
+        return
+      }
+    }
+    select_sheet(app, sv)
+    return
   }
   // 行か列の見出しを押すと丸ごと選び、Shift を押しながらかドラッグで広げる（Excel と同じ）
   if kind is (Press | ShiftPress) && header_at(sv, x, y) is Some((axis, i)) {
@@ -1254,6 +1279,7 @@ fn send_lines(
           str(field(reply, "error")).unwrap_or(text)
         show_errors(app)
         on_fail()
+        render_band(app)
         return
       }
       note_version(app, reply)

@@ -1,5 +1,5 @@
 ///|
-/// 右クリックのメニューの、DOM に触れない決まり。行か列の見出しなら行と列の操作（挿入、削除、隠す、表示する、高さと幅）、
+/// 右クリックのメニューの、DOM に触れない決まり。行か列の見出しなら行と列の操作（挿入、削除、隠す、表示する、高さと幅、列の幅を中身に合わせる）、
 /// セルなら切り取りから書式までを出す。
 
 ///|
@@ -11,10 +11,9 @@ priv enum MenuTarget {
   Lines(axis~ : @core.Axis, at~ : Int32, count~ : Int32)
   /// セルの範囲
   Cells(Merge)
-  /// セルのメニューの「挿入…」の 2 段目。範囲の行か列のどちらを丸ごと挿入するかを選ぶ。
-  /// セルをずらす挿入と削除は無い。サーバーに口が無い
+  /// セルのメニューの「挿入…」の 2 段目。範囲にセルを足して右か下へずらすか、行か列を丸ごと挿入するかを選ぶ
   InsertLines(Merge)
-  /// セルのメニューの「削除…」の 2 段目。範囲の行か列のどちらを丸ごと消すかを選ぶ
+  /// セルのメニューの「削除…」の 2 段目。範囲のセルを消して左か上へ詰めるか、行か列を丸ごと消すかを選ぶ
   DeleteLines(Merge)
 }
 
@@ -90,13 +89,19 @@ fn menu_items(t : MenuTarget, can_format~ : Bool = true) -> Array[MenuItem] {
   match t {
     Lines(axis~, count~, ..) => {
       let (line, _, size) = line_words(axis)
-      [
+      let items = [
         insert_item("insert", axis, count),
         delete_item("delete", axis, count),
         menu_item("hide", "\{line}を隠す"),
         menu_item("show", "\{line}を表示する"),
         menu_item("size", size),
       ]
+      // 行は出さない。行の高さは折り返しで決まり、画面は打って確定したセルの分だけ伸ばす（fit_row_height）。行の全部のセルから
+      // 高さを測り直す決まりは無く、行の境のダブルクリックは既定の高さに戻す
+      if axis is Cols {
+        items.push(menu_item("fit", "幅を中身に合わせる"))
+      }
+      items
     }
     // FIXME: 並びを Microsoft の文書で確かめる。セルのメニューの並びを書いた support と learn の頁が見つからず、
     // Excel for Windows の並び（切り取り、コピー、貼り付け、挿入、削除、内容のクリア、並べ替え、コメント、セルの書式）に合わせた
@@ -110,21 +115,27 @@ fn menu_items(t : MenuTarget, can_format~ : Bool = true) -> Array[MenuItem] {
         menu_item("clear", "内容のクリア", key="Delete"),
         menu_item("sort-asc", "昇順に並べる", sep=true),
         menu_item("sort-desc", "降順に並べる"),
-        menu_item("comment", "コメントを書く", sep=true),
+        menu_item("comment", "コメントを書く", sep=true, key="⌘⌥M"),
       ]
       if can_format {
         items.push(menu_item("format", "セルの書式…", sep=true))
       }
       items
     }
+    // Excel の「セルの挿入」「削除」の並び（右か左、下か上、行全体、列全体）に合わせた。act はセルをずらす向きの
+    // 名前（@view.shift_name）か rows、cols で、second_step が読む
     InsertLines(m) =>
       [
-        insert_item("rows", Rows, span(m, Rows).1),
+        menu_item("right", "セルを右へずらす"),
+        menu_item("down", "セルを下へずらす"),
+        { ..insert_item("rows", Rows, span(m, Rows).1), sep: true, },
         insert_item("cols", Cols, span(m, Cols).1),
       ]
     DeleteLines(m) =>
       [
-        delete_item("rows", Rows, span(m, Rows).1),
+        menu_item("left", "セルを左へ詰める", danger=true),
+        menu_item("up", "セルを上へ詰める", danger=true),
+        { ..delete_item("rows", Rows, span(m, Rows).1), sep: true, },
         delete_item("cols", Cols, span(m, Cols).1),
       ]
   }
@@ -173,15 +184,36 @@ fn span(m : Merge, axis : @core.Axis) -> (Int32, Int32) {
 }
 
 ///|
-/// 2 段目（InsertLines か DeleteLines）の項目 act（"rows" か "cols"）を、行か列の挿入か削除の対象にする。ほかの act なら None。
-fn shift_target(m : Merge, act : String) -> MenuTarget? {
+/// 2 段目で選んだ動作。
+#warnings("-unused_value")
+#derive(Eq, Debug)
+priv enum SecondStep {
+  /// 行か列を丸ごと挿入か削除する（/api/rows/*、/api/cols/*）
+  WholeLines(axis~ : @core.Axis, at~ : Int32, count~ : Int32)
+  /// 範囲のセルを足すか消し、帯のセルをずらす（/api/cells/*）
+  ShiftCells(@core.Range, @core.CellShift)
+}
+
+///|
+/// 2 段目（InsertLines か DeleteLines）の項目 act を、選んだ範囲 m に当てる動作にする。insert は挿入の 2 段目か。
+/// act が "rows" か "cols" なら行か列を丸ごと、挿入なら "right" か "down"、削除なら "left" か "up" でセルをずらす。
+/// ほかの act なら None。
+fn second_step(m : Merge, act : String, insert : Bool) -> SecondStep? {
   let axis : @core.Axis = match act {
     "rows" => Rows
     "cols" => Cols
-    _ => return None
+    _ => {
+      let shift = @view.parse_shift(act, insert).to_option()
+      return shift.map(s => {
+        ShiftCells(
+          { start: { row: m.r0, col: m.c0, }, end: { row: m.r1, col: m.c1, }, },
+          s,
+        )
+      })
+    }
   }
   let (at, count) = span(m, axis)
-  Some(Lines(axis~, at~, count~))
+  Some(WholeLines(axis~, at~, count~))
 }
 
 ///|

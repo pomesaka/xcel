@@ -129,16 +129,16 @@ test "apply_comment_op: 口ごとの書き込みと、Claude へ届けるか" {
   let cs = @comment.Comments::new()
   let has_sheet = (n : String) => n == "S"
   let run = (path : String, body : Map[String, Json]) => {
-    let (c, send) = apply_comment_op(cs, has_sheet, path, body, "t") catch {
+    let (c, d) = apply_comment_op(cs, has_sheet, path, body, "t") catch {
       @comment.CommentError(m) => return "error: " + m
     }
-    "\{c.id} send=\{send} n=\{c.thread.length()} resolved=\{c.resolved}"
+    "\{c.id} send=\{d.name()} n=\{c.thread.length()} resolved=\{c.resolved}"
   }
   let cases : Array[(String, Map[String, Json], String)] = [
     (
       "/api/comments",
       { "sheet": "S", "range": "B2:C3", "text": "何？" },
-      "c1 send=true n=1 resolved=false",
+      "c1 send=ask n=1 resolved=false",
     ),
     (
       "/api/comments",
@@ -158,22 +158,55 @@ test "apply_comment_op: 口ごとの書き込みと、Claude へ届けるか" {
     (
       "/api/comment/reply",
       { "id": "c1", "text": "答え" },
-      "c1 send=false n=2 resolved=false",
+      "c1 send=none n=2 resolved=false",
     ),
     (
       "/api/comment/send",
       { "id": "c1", "text": "続き" },
-      "c1 send=true n=3 resolved=false",
+      "c1 send=ask n=3 resolved=false",
     ),
-    ("/api/comment/send", { "id": "c1" }, "c1 send=true n=3 resolved=false"),
+    ("/api/comment/send", { "id": "c1" }, "c1 send=ask n=3 resolved=false"),
     ("/api/comment/send", { "id": "c9" }, "error: コメントが無い: c9"),
-    ("/api/comment/resolve", { "id": "c1" }, "c1 send=false n=3 resolved=true"),
+    ("/api/comment/resolve", { "id": "c1" }, "c1 send=none n=3 resolved=true"),
     (
       "/api/comment/resolve",
       { "id": "c1", "reopen": true },
-      "c1 send=false n=3 resolved=false",
+      "c1 send=none n=3 resolved=false",
     ),
     ("/api/comment/reply", { "id": "c1", "text": "" }, "error: 本文が空"),
+    // 画面が、返事を待っているコメントを解決にすると、Claude へ解決を知らせる
+    (
+      "/api/comment/send",
+      { "id": "c1", "text": "もう一つ" },
+      "c1 send=ask n=4 resolved=false",
+    ),
+    (
+      "/api/comment/resolve",
+      { "id": "c1", "by": "human" },
+      "c1 send=resolved n=4 resolved=true",
+    ),
+    // 解決済みをもう一度解決にしても、待っていないので知らせない
+    (
+      "/api/comment/resolve",
+      { "id": "c1", "by": "human" },
+      "c1 send=none n=4 resolved=true",
+    ),
+    // Claude の返事の後（待っていない）は、画面が解決にしても知らせない
+    (
+      "/api/comment/resolve",
+      { "id": "c1", "reopen": true },
+      "c1 send=none n=4 resolved=false",
+    ),
+    (
+      "/api/comment/reply",
+      { "id": "c1", "text": "済み" },
+      "c1 send=none n=5 resolved=false",
+    ),
+    (
+      "/api/comment/resolve",
+      { "id": "c1", "by": "human" },
+      "c1 send=none n=5 resolved=true",
+    ),
   ]
   for c in cases {
     assert_eq((c.0, run(c.0, c.1)), (c.0, c.2))

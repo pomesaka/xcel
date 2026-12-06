@@ -132,10 +132,38 @@ let cube_functions : Array[String] = [
 ]
 
 ///|
+/// 真偽値を数にしない関数。数の引数（直接の値、セル、配列の要素）に来た真偽値を 1 と 0 にせず #VALUE! にする。
+/// Excel 2003 までアドインの Analysis ToolPak にあった関数と、その後に足された ERF.PRECISE と ERFC.PRECISE。
+/// 根拠: Excel が保存した値。公開のテストのブック（formulas の test/test_files/test.xlsx）で、ここに挙げた関数のうち
+/// 真偽値のセルを渡した 40 余りの式がどれも #VALUE! で、ISOWEEKNUM、ROUND、NORM.DIST などほかの関数は 1 と 0 として計算していた
+/// （2026-12-06 に確かめた）。文書には書かれていない。
+/// FIXME: 表のうち、テストのブックに真偽値を渡した式が無い関数（ACCRINT、COUPPCD、ODDFYIELD、PRICEMAT、QUOTIENT、
+/// SERIESSUM、WORKDAY、YIELDMAT など）は、実機で確かめていない
+let bool_rejecting_functions : @hashset.HashSet[String] = @hashset.HashSet([
+  "ACCRINT", "ACCRINTM", "AMORDEGRC", "AMORLINC", "BESSELI", "BESSELJ", "BESSELK",
+  "BESSELY", "BIN2DEC", "BIN2HEX", "BIN2OCT", "COMPLEX", "CONVERT", "COUPDAYBS",
+  "COUPDAYS", "COUPDAYSNC", "COUPNCD", "COUPNUM", "COUPPCD", "CUMIPMT", "CUMPRINC",
+  "DEC2BIN", "DEC2HEX", "DEC2OCT", "DELTA", "DISC", "DOLLARDE", "DOLLARFR", "DURATION",
+  "EDATE", "EFFECT", "EOMONTH", "ERF", "ERF.PRECISE", "ERFC", "ERFC.PRECISE", "FACTDOUBLE",
+  "FVSCHEDULE", "GCD", "GESTEP", "HEX2BIN", "HEX2DEC", "HEX2OCT", "IMABS", "IMAGINARY",
+  "IMARGUMENT", "IMCONJUGATE", "IMCOS", "IMDIV", "IMEXP", "IMLN", "IMLOG10", "IMLOG2",
+  "IMPOWER", "IMPRODUCT", "IMREAL", "IMSIN", "IMSQRT", "IMSUB", "IMSUM", "INTRATE",
+  "ISEVEN", "ISODD", "LCM", "MDURATION", "MROUND", "MULTINOMIAL", "NETWORKDAYS",
+  "NOMINAL", "OCT2BIN", "OCT2DEC", "OCT2HEX", "ODDFPRICE", "ODDFYIELD", "ODDLPRICE",
+  "ODDLYIELD", "PRICE", "PRICEDISC", "PRICEMAT", "QUOTIENT", "RANDBETWEEN", "RECEIVED",
+  "SERIESSUM", "SQRTPI", "TBILLEQ", "TBILLPRICE", "TBILLYIELD", "WEEKNUM", "WORKDAY",
+  "XIRR", "XNPV", "YEARFRAC", "YIELD", "YIELDDISC", "YIELDMAT",
+])
+
+///|
 /// 関数を呼ぶ。名前は大文字で来る（束縛した名前で呼ぶ `_xlpm.f(3)` は書かれた綴り）。
 /// 囲む LET と LAMBDA が束縛した名前、組み込みの関数、定義された名前の順に引く。どれでもなければ #NAME?。
 fn call(name : String, args : Array[Expr], ctx : Ctx) -> Val {
-  let ctx = { ..ctx, cube_args: cube_functions.contains(name), }
+  let ctx = {
+    ..ctx,
+    cube_args: cube_functions.contains(name),
+    rejects_bool: bool_rejecting_functions.contains(name),
+  }
   try {
     match bound_value(ctx, name) {
       Some(v) => apply_val(v, args, ctx)
@@ -238,7 +266,7 @@ fn dispatch(name : String, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
         match v {
           Number(_) => n += 1
           Bool(_) if !from_ref => n += 1
-          Text(s) if !from_ref && text_to_number(s, ctx.env.today) is Some(_) =>
+          Text(s) if !from_ref && text_to_number(s, ctx.env) is Some(_) =>
             n += 1
           _ => ()
         }
@@ -404,7 +432,7 @@ fn dispatch(name : String, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
       check_argc(args, 1, 1)
       match value_arg(args, 0, ctx) {
         Text(s) =>
-          match text_to_number(s, ctx.env.today) {
+          match text_to_number(s, ctx.env) {
             Some(n) => num(n)
             None => raise Fail(Value)
           }
@@ -414,13 +442,13 @@ fn dispatch(name : String, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
     // 日付
     "TODAY" => {
       check_argc(args, 0, 0)
-      num(ctx.env.today.to_double())
+      date_result(ctx.env.today.to_double(), ctx)
     }
     "NOW" => {
       // 根拠: NOW の文書「今の日付と時刻のシリアル値を返す。小数部が時刻」
       // （https://support.microsoft.com/en-us/office/now-function-3337fd29-145a-4347-b2e6-20c904739c46）
       check_argc(args, 0, 0)
-      num(ctx.env.now)
+      date_result(ctx.env.now, ctx)
     }
     "DATE" => fn_date(args, ctx)
     "YEAR" | "MONTH" | "DAY" => {
@@ -440,7 +468,7 @@ fn dispatch(name : String, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
       let s = date_serial_arg(args, 0, ctx)
       let m = int_trunc(num_arg(args, 1, ctx))
       match @core.end_of_month(s, m) {
-        Some(r) => num(r.to_double())
+        Some(r) => date_result(r.to_double(), ctx)
         None => raise Fail(Num)
       }
     }
@@ -451,7 +479,7 @@ fn dispatch(name : String, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
       let s = date_serial_arg(args, 0, ctx)
       let m = int_trunc(num_arg(args, 1, ctx))
       match @core.add_months(s, m) {
-        Some(r) => num(r.to_double())
+        Some(r) => date_result(r.to_double(), ctx)
         None => raise Fail(Num)
       }
     }
@@ -479,8 +507,7 @@ fn dispatch(name : String, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
       check_argc(args, 1, 1)
       match value_arg(args, 0, ctx) {
         Text(s) =>
-          match
-            parse_datetime_text(s.trim(chars=" ").to_owned(), ctx.env.today) {
+          match parse_datetime_text(s.trim(chars=" ").to_owned(), ctx.env) {
             Some(x) if x >= 1.0 => num(x.floor())
             _ => raise Fail(Value)
           }
@@ -785,7 +812,9 @@ fn int_trunc(x : Double) -> Int32 raise Fail {
 }
 
 ///|
-/// 日付の引数。小数部（時刻）を捨てた 0 以上のシリアル値。負と範囲の外は #NUM!。
+/// 日付の引数。小数部（時刻）を捨てた、1900 年基準のシリアル値（core の日付の関数が読む形）。
+/// セルの値はブックの基準（Env の date_system）なので、ここでずらす。負と範囲の外は #NUM!。
+/// 日付を返す関数は、1900 年基準で求めた値を date_result で基準に戻す。
 fn date_serial_arg(
   args : Array[Expr],
   i : Int32,
@@ -795,7 +824,13 @@ fn date_serial_arg(
   if x < 0.0 || x >= (@core.MAX_DATE_SERIAL + 1).to_double() {
     raise Fail(Num)
   }
-  x.floor().to_int()
+  ctx.env.date_system.to_1900(x.floor()).to_int()
+}
+
+///|
+/// 1900 年基準で求めた日付（小数部は時刻）を、ブックの基準のシリアル値にして返す。
+fn date_result(serial_1900 : Double, ctx : Ctx) -> Val raise Fail {
+  num(ctx.env.date_system.from_1900(serial_1900))
 }
 
 ///|
@@ -819,7 +854,7 @@ fn fn_date(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
   }
   let y = if y < 1900 { y + 1900 } else { y }
   match @core.date_to_serial(y, m, d) {
-    Some(s) => num(s.to_double())
+    Some(s) => date_result(s.to_double(), ctx)
     None => raise Fail(Num)
   }
 }
@@ -976,7 +1011,7 @@ fn holidays_arg(
           if x < 0.0 {
             raise Fail(Num)
           }
-          holidays.insert(x.floor().to_int())
+          holidays.insert(ctx.env.date_system.to_1900(x.floor()).to_int())
         }
       }
     })
@@ -1043,7 +1078,7 @@ fn workday(
       left -= 1
     }
   }
-  num(d.to_double())
+  date_result(d.to_double(), ctx)
 }
 
 ///|

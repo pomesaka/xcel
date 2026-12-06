@@ -15,10 +15,12 @@ pub(all) struct Env {
   sheet : String
   /// 式のあるセル。ROW() と暗黙の交差に使う
   cell : @core.CellRef
-  /// 今日の日付のシリアル値。TODAY() が返す
+  /// 今日の日付の、1900 年基準のシリアル値。TODAY() は date_system の基準にして返す
   today : Int32
-  /// 今の日付と時刻のシリアル値（小数部が時刻）。NOW() が返す。整数部は today と同じ日にする
+  /// 今の日付と時刻の、1900 年基準のシリアル値（小数部が時刻）。NOW() が返す。整数部は today と同じ日にする
   now : Double
+  /// ブックの日付のシリアル値の基準（Workbook::date_system の写し）。日付の関数は、セルの値と返す値をこの基準で扱う
+  date_system : @core.DateSystem
   /// シートと位置からセルの値を引く。空のセルは Empty
   get_cell : (String, @core.CellRef) -> @core.Value
   /// シートの大きさ。None はそのシートが無いことを表し、参照は #REF! になる
@@ -149,6 +151,9 @@ priv struct Ctx {
   /// 呼んでいる関数が 3D 参照を引数に受けるか（cube_functions）。call が関数ごとに決め、引数を読む each_item が見る。
   /// 引数の中で別の関数を呼べば、その関数の値に変わる（`SUM(ABS(Sheet1:Sheet2!A1))` の ABS は受けない）
   cube_args : Bool
+  /// 呼んでいる関数が、数の引数に来た真偽値を数にせず #VALUE! にするか（bool_rejecting_functions）。
+  /// call が関数ごとに決め、to_number が見る。演算子（operator_number）は見ない
+  rejects_bool : Bool
   /// 評価の再帰の深さ。1 つの式の評価（名前と関数の値の中も）で共有する
   budget : Budget
   /// ずらして評価する式の、行だけ、列だけで決まる部分木の控え（eval_value の memo）
@@ -179,6 +184,7 @@ fn Ctx::top(
     dcol: shift.1,
     locals: [],
     cube_args: false,
+    rejects_bool: false,
     budget: { depth: 0, },
     memo,
   }

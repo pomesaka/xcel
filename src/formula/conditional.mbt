@@ -21,6 +21,17 @@ fn offset_ref(at : @core.CellRef, i : Int32, j : Int32) -> @core.CellRef {
 }
 
 ///|
+/// args[i] を条件として読む。エラー値の条件は伝えず、同じエラー値のセルに当てる（COUNTIF(AA7:AA13, 1/0) は
+/// #DIV/0! のセルの数）。根拠: Apache POI の FormulaEvalTestData_Copy.xlsx を Excel で保存した値。
+fn criteria_arg(
+  args : Array[Expr],
+  i : Int32,
+  ctx : Ctx,
+) -> Criteria raise Fail {
+  parse_criteria(scalar(eval(args[i], ctx), ctx), ctx.env)
+}
+
+///|
 /// args[from] から (範囲, 条件) の組を読む。範囲はどれも h×w でなければ #VALUE!。
 /// 根拠: COUNTIFS の文書「追加の範囲は、最初の範囲と同じ行と列の数でなければならない」
 /// （https://support.microsoft.com/en-us/office/countifs-function-dda3dc6e-f74e-4aee-88bc-aa8c2a866842）。
@@ -41,7 +52,7 @@ fn cond_ranges(
     if range_shape(r) != (h, w) {
       raise Fail(Value)
     }
-    let crit = parse_criteria(value_arg(args, k + 1, ctx), ctx.env.today)
+    let crit = criteria_arg(args, k + 1, ctx)
     out.push({ sheet: s, start: r.start, crit, })
   }
   out
@@ -60,7 +71,7 @@ fn each_match(
   also : Array[(String, @core.CellRef)],
   visit : (Int32, Int32) -> Unit raise Fail,
 ) -> Double raise Fail {
-  let today = ctx.env.today
+  let env = ctx.env
   let mut hh = 0
   let mut ww = 0
   let sources = conds.map(c => (c.sheet, c.start))
@@ -80,7 +91,7 @@ fn each_match(
         .all(c => {
           c.crit.matches(
             cell_value(ctx, c.sheet, offset_ref(c.start, i, j)),
-            today,
+            env,
           )
         }) {
         visit(i, j)
@@ -88,7 +99,7 @@ fn each_match(
     }
   }
   let outside = h.to_double() * w.to_double() - hh.to_double() * ww.to_double()
-  if outside > 0.0 && conds.iter().all(c => c.crit.matches(Empty, today)) {
+  if outside > 0.0 && conds.iter().all(c => c.crit.matches(Empty, env)) {
     outside
   } else {
     0.0
@@ -149,11 +160,11 @@ fn fn_countifs(
       num(n + outside)
     }
     _ if is_single => {
-      let crit = parse_criteria(value_arg(args, 1, ctx), ctx.env.today)
+      let crit = criteria_arg(args, 1, ctx)
       let mut n = 0
       for row in grid(first, ctx) {
         for v in row {
-          if crit.matches(v, ctx.env.today) {
+          if crit.matches(v, ctx.env) {
             n += 1
           }
         }

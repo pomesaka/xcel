@@ -22,6 +22,13 @@ test "key_action: 編集していない間と、編集中のキー" {
     ("z", true, true, false, Redo),
     ("Z", true, true, false, Redo),
     ("y", false, true, false, Redo),
+    ("l", true, true, false, ToggleFilter),
+    ("a", false, true, false, SelectAll),
+    ("A", false, true, false, SelectAll),
+    ("a", true, true, false, Pass),
+    ("L", true, true, false, ToggleFilter),
+    ("l", false, true, false, Pass),
+    ("L", true, false, false, Pass),
     ("c", false, true, false, Pass),
     ("b", false, true, false, Bold),
     ("B", false, true, false, Bold),
@@ -49,6 +56,7 @@ test "key_action: 編集していない間と、編集中のキー" {
     ("ArrowUp", false, false, true, Pass),
     ("Delete", false, false, true, Pass),
     ("z", false, true, true, Pass),
+    ("L", true, true, true, Pass),
   ]
   for c in cases {
     assert_eq(
@@ -196,6 +204,20 @@ test "History: 新しく書くとやり直しの列を消し、やり直しで�
   h.undone(h.undo.pop().unwrap())
   h.wrote(step("B1"))
   assert_eq((h.undo.length(), h.redo.length()), (1, 0))
+}
+
+///|
+test "history_buttons: 帯の元に戻すとやり直すは、それぞれの列に歩があれば押せる" {
+  let step = Step::Format(sheet="S", restyled=[])
+  let h : History = { undo: [], redo: [], }
+  assert_eq(history_buttons(h), (false, false))
+  h.wrote(step)
+  assert_eq(history_buttons(h), (true, false))
+  h.undone(h.undo.pop().unwrap())
+  assert_eq(history_buttons(h), (false, true))
+  h.wrote(step)
+  // 新しく書くとやり直しの列は消える
+  assert_eq(history_buttons(h), (true, false))
 }
 
 ///|
@@ -617,7 +639,12 @@ test "format_patch: 操作を書式の差分にし、太字と揃えは打つ先
     horizontal: None,
     wrap: None,
   }
-  let plain : FormatState = { bold: false, fill: None, align: Some(General), }
+  let plain : FormatState = {
+    bold: false,
+    fill: None,
+    align: Some(General),
+    num_fmt: Some("General"),
+  }
   let cases : Array[(String, FormatAction, FormatState?, @core.FormatPatch)] = [
     (
       "太字でないセルで切り替えると付ける",
@@ -679,6 +706,12 @@ test "format_patch: 操作を書式の差分にし、太字と揃えは打つ先
       Some(plain),
       { ..none, num_fmt: Some(@core.NumFmtSpec::Code("0.00")), },
     ),
+    (
+      "罫線は差分に入れない（本文の border で送る）",
+      Border({ op: All, line: Thin, }),
+      Some(plain),
+      none,
+    ),
   ]
   for c in cases {
     assert_eq(format_patch(c.1, c.2), c.3, msg=c.0)
@@ -697,9 +730,31 @@ test "FormatAction::parse: 帯のボタンの綴りを読み、読めないも�
     ("num", "0.00", Some(NumFmt("0.00"))),
     ("num", "", None),
     ("italic", "", None),
+    ("border", "bottom thin", Some(Border({ op: Bottom, line: Thin, }))),
+    ("border", "outside medium", Some(Border({ op: Outside, line: Medium, }))),
+    ("border", "none thin", Some(Border({ op: NoBorder, line: Thin, }))),
+    ("border", "diagonal thin", None),
+    ("border", "bottom thick", None),
+    ("border", "bottom", None),
+    ("border", "", None),
   ]
   for c in cases {
     assert_eq(FormatAction::parse(c.0, c.1), c.2, msg="\{c.0} \{c.1}")
+  }
+}
+
+///|
+test "border_items: 罫線のメニューの項目の arg は、同じ罫線として読み戻せる" {
+  assert_eq(border_items.map(b => border_arg(b.1)), [
+    "bottom thin", "top thin", "left thin", "right thin", "outside thin", "all thin",
+    "outside medium", "none thin",
+  ])
+  for b in border_items {
+    assert_eq(
+      FormatAction::parse("border", border_arg(b.1)),
+      Some(Border(b.1)),
+      msg=b.0,
+    )
   }
 }
 
@@ -709,24 +764,83 @@ test "FormatState::of_reply: /api/cell の format を読む" {
   let cases : Array[(String, String, FormatState?)] = [
     (
       "太字で塗りで中央",
-      "{\"input\":\"x\",\"format\":{\"bold\":true,\"fill\":\"#FFFF00\",\"align\":\"center\"}}",
-      Some({ bold: true, fill: Some("#FFFF00"), align: Some(Center), }),
+      "{\"input\":\"x\",\"format\":{\"bold\":true,\"fill\":\"#FFFF00\",\"align\":\"center\",\"num_fmt\":\"0.00\"}}",
+      Some({
+        bold: true,
+        fill: Some("#FFFF00"),
+        align: Some(Center),
+        num_fmt: Some("0.00"),
+      }),
     ),
     (
       "塗りなしで標準",
-      "{\"format\":{\"bold\":false,\"fill\":null,\"align\":\"general\"}}",
-      Some({ bold: false, fill: None, align: Some(General), }),
+      "{\"format\":{\"bold\":false,\"fill\":null,\"align\":\"general\",\"num_fmt\":null}}",
+      Some({ bold: false, fill: None, align: Some(General), num_fmt: None, }),
     ),
     (
       "帯に無い揃え",
       "{\"format\":{\"bold\":false,\"fill\":null,\"align\":null}}",
-      Some({ bold: false, fill: None, align: None, }),
+      Some({ bold: false, fill: None, align: None, num_fmt: None, }),
     ),
     ("format が無い（古いサーバー）", "{\"input\":\"x\"}", None),
     ("bold が無い", "{\"format\":{\"fill\":null}}", None),
   ]
   for c in cases {
     assert_eq(FormatState::of_reply(parse(c.1)), c.2, msg=c.0)
+  }
+}
+
+///|
+test "decimals_step: 打つ先の形式から次の形式を決め、変えられないときと分からないときを分ける" {
+  let plain : FormatState = {
+    bold: false,
+    fill: None,
+    align: Some(General),
+    num_fmt: Some("General"),
+  }
+  let fmt_of = (code : String) => Some({ ..plain, num_fmt: Some(code), })
+  // (名前, 打つ先の書式, 増やすか, 見えている文字, 期待)
+  let cases : Array[(String, FormatState?, Bool, String, DecimalsStep)] = [
+    ("小数の桁を増やす", fmt_of("0.00"), true, "1.50", Next("0.000")),
+    (
+      "標準のセルは見えている文字から",
+      Some(plain),
+      true,
+      "12",
+      Next("0.0"),
+    ),
+    ("小数の無い形式は減らさない", fmt_of("0"), false, "3", Fixed),
+    ("日付は変えない", fmt_of("yyyy/mm/dd"), true, "2026/12/06", Fixed),
+    ("書式が届く前", None, true, "1.5", Unknown),
+    (
+      "形式の文字が分からない",
+      Some({ ..plain, num_fmt: None, }),
+      true,
+      "1.5",
+      Unknown,
+    ),
+  ]
+  for c in cases {
+    assert_eq(decimals_step(c.1, c.2, c.3), c.4, msg=c.0)
+  }
+}
+
+///|
+test "num_fmt_name: メニューの項目と同じ形式はその名前、ほかは None" {
+  let cases : Array[(String?, String?)] = [
+    (Some("\"¥\"#,##0"), Some("通貨")),
+    (Some("h:mm"), Some("時刻")),
+    (Some("#,##0.00"), Some("小数2桁")),
+    (Some("General"), Some("標準")),
+    (Some("0.000"), None),
+    (None, None),
+  ]
+  for c in cases {
+    assert_eq(num_fmt_name(c.0), c.1, msg=c.0.unwrap_or("None"))
+  }
+  // メニューの書式はどれも読める
+  for n in num_fmt_items {
+    assert_true(@core.NumFmt::parse(n.1) is Ok(_), msg=n.0)
   }
 }
 
@@ -945,7 +1059,7 @@ test "並べ替えの 1 歩: 返事の undo を client だけ替えて送り、u
 }
 
 ///|
-test "line_step_of_reply: 挿入と削除は返事の undo を逆の口へ、隠すと大きさは before を 1 つずつ戻し、戻せない削除は歩にしない" {
+test "line_step_of_reply: 挿入と削除は返事の undo を逆の口へ、隠すは before を 1 つずつ、大きさは before の並びを 1 つの本文で戻し、戻せない削除は歩にしない" {
   let ins = line_step_of_reply(
     "/api/rows/insert",
     { "sheet": "S", "at": 2, "count": 3 },
@@ -1030,6 +1144,36 @@ test "line_step_of_reply: 挿入と削除は返事の undo を逆の口へ、隠
     })
     is None,
   )
+  let widths : Json = {
+    "sheet": "S",
+    "widths": [{ "at": 4, "count": 1, "width": 8 }, { "at": 0, "width": 15 }],
+  }
+  let before : Json = [
+    { "at": 4, "count": 1, "width": 20, "expect": 8 },
+    { "at": 0, "count": 1, "width": null, "expect": 15 },
+  ]
+  let size = line_step_of_reply("/api/cols/width", widths, {
+    "version": 8,
+    "sheet": "S",
+    "before": before,
+    "skipped": [],
+  }).unwrap()
+  assert_eq(size.undo, [
+    ("/api/cols/width", { "sheet": "S", "widths": before, "base": 8 }),
+  ])
+  assert_eq(size.redo, [
+    (
+      "/api/cols/width",
+      {
+        "sheet": "S",
+        "widths": [
+          { "at": 4, "count": 1, "width": 8 },
+          { "at": 0, "width": 15 },
+        ],
+        "base": 8,
+      },
+    ),
+  ])
 }
 
 ///|
@@ -1515,11 +1659,10 @@ test "with_fit: 行を伸ばした返事の高さの歩を値の歩に付け、�
             (
               "/api/rows/height",
               {
-                "at": 3,
-                "count": 1,
-                "height": null,
-                "expect": 25.5,
                 "sheet": "S",
+                "heights": [
+                  { "at": 3, "count": 1, "height": null, "expect": 25.5 },
+                ],
                 "base": 9,
               },
             ),
@@ -1549,12 +1692,16 @@ test "with_fit: 行を伸ばした返事の高さの歩を値の歩に付け、�
             (
               "/api/rows/height",
               {
-                "at": 3,
-                "count": 1,
-                "height": 15,
-                "expect": 25.5,
-                "fit": true,
                 "sheet": "S",
+                "heights": [
+                  {
+                    "at": 3,
+                    "count": 1,
+                    "height": 15,
+                    "expect": 25.5,
+                    "fit": true,
+                  },
+                ],
                 "base": 9,
               },
             ),

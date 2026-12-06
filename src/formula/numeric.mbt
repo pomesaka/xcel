@@ -139,18 +139,14 @@ fn fn_mround(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
 ///|
 /// ISEVEN と ISODD。小数部は切り捨てる。数でない引数（数に読めない文字列）は #VALUE!。
 /// 根拠: ISEVEN の文書（https://support.microsoft.com/en-us/office/iseven-function-aa15929a-d77b-4fbb-92f4-2f479af55356）。
-/// FIXME: 論理値を #VALUE! にしている。文書に無く、実機で確かめていない。
+/// 論理値は #VALUE!（bool_rejecting_functions）。
 fn fn_is_even_odd(
   is_even : Bool,
   args : Array[Expr],
   ctx : Ctx,
 ) -> Val raise Fail {
   check_argc(args, 1, 1)
-  let v = value_arg(args, 0, ctx)
-  if v is Bool(_) {
-    raise Fail(Value)
-  }
-  let t = to_number(v, ctx)
+  let t = num_arg(args, 0, ctx)
   let t = if t < 0.0 { (-t).floor() } else { t.floor() }
   let even = t % 2.0 == 0.0
   Scalar(Bool(even == is_even))

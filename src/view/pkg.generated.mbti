@@ -18,6 +18,8 @@ pub const FLAG_BOLD : Int32 = 1
 
 pub const FLAG_ITALIC : Int32 = 2
 
+pub const FLAG_NOTE : Int32 = 64
+
 pub const FLAG_NUMBER : Int32 = 16
 
 pub const FLAG_WRAP : Int32 = 32
@@ -128,6 +130,10 @@ pub fn merge_path(MergeOp) -> String
 
 pub fn merge_route(String) -> MergeOp?
 
+pub fn note_json(@core.Note) -> @json.Json
+
+pub fn notes_json(@core.Sheet, range? : @core.Range) -> @json.Json
+
 pub fn parse_align(String) -> @core.HAlign?
 
 pub fn parse_autofilter_body(@json.Json, (String) -> @core.AutoFilter?) -> Result[AutoFilterBody, String]
@@ -226,6 +232,8 @@ pub fn size_key(@core.Axis) -> String
 
 pub fn size_limit(@core.Axis) -> Double
 
+pub fn size_list_key(@core.Axis) -> String
+
 pub fn size_path(@core.Axis) -> String
 
 pub fn size_route(String) -> @core.Axis?
@@ -276,6 +284,7 @@ pub(all) struct CellFormatView {
   bold : Bool
   fill : String?
   horizontal : @core.HAlign
+  num_fmt : String?
 }
 pub fn CellFormatView::to_json(Self) -> @json.Json
 
@@ -631,14 +640,20 @@ pub(all) enum SheetOp {
 pub(all) struct SizeBody {
   sheet : String
   axis : @core.Axis
+  spans : Array[SizeSpan]
+  base : Int32?
+}
+pub fn SizeBody::single(String, @core.Axis, SizeSpan, Int32?) -> Self
+pub fn SizeBody::to_json(Self) -> @json.Json
+
+#derive(Eq, @debug.Debug)
+pub(all) struct SizeSpan {
   at : Int32
   count : Int32
   size : Double?
   expect : Double??
   fit : Bool
-  base : Int32?
 }
-pub fn SizeBody::to_json(Self) -> @json.Json
 
 #derive(Eq, @debug.Debug)
 pub(all) struct SortBody {

@@ -73,6 +73,26 @@ pub fn Formula::spill(text : String, at : CellRef) -> Formula {
 }
 
 ///|
+/// xlsx のメモかスレッドのコメントの 1 件。at は書いた日時（ISO 8601）で、legacy のメモには無い。
+#derive(Eq, Debug)
+pub(all) struct NoteEntry {
+  author : String
+  at : String?
+  text : String
+}
+
+///|
+/// セルに付いた、xlsx のメモ（legacy のコメント）かスレッドのコメント。読むだけで、xcel からは書かない。
+/// xcel のコメント（src/comment）とは別のもの。
+#derive(Eq, Debug)
+pub(all) enum Note {
+  /// legacy のメモ（xl/comments の部品）
+  Memo(NoteEntry)
+  /// スレッドのコメント（xl/threadedComments の部品）。先頭が最初の書き込みで、後ろが返信
+  Thread(Array[NoteEntry])
+}
+
+///|
 /// セル。値と式と書式の番号。値も式も無く書式だけ持つセルもある（ガントの塗りの枠など）。
 /// 組み立ては Cell::new と with_* だけを通す（フィールドは外から読むだけ）。
 #derive(Eq, Debug)
@@ -86,6 +106,9 @@ pub struct Cell {
   /// 読み（ふりがな）。xlsx の共有文字列か inlineStr の `<rPh>` の `<t>` をつないだ写しで、値が文字で式の無いセルだけが持つ。
   /// 値を替えると消える（with_value）。セルと一緒に動くので、移動、並べ替え、行の挿入で付いていく。PHONETIC が返す
   phonetic : String?
+  /// xlsx のメモかスレッドのコメントの写し。読むだけ。値を替えても消えない（Excel は内容のクリアでもメモを残す）。
+  /// セルと一緒に動く。値も式も書式も無くメモだけのセルもある。保存はこれを書かず、部品の位置を当て直す（placed.mbt）
+  note : Note?
 }
 
 ///|
@@ -95,14 +118,21 @@ pub fn Cell::new(
   formula? : Formula,
   style~ : Int32 = 0,
   phonetic? : String,
+  note? : Note,
 ) -> Cell {
-  { value, formula, style, phonetic, }
+  { value, formula, style, phonetic, note, }
 }
 
 ///|
 /// 値を替えたセル。読みは元の文字のものなので消す。
 pub fn Cell::with_value(self : Cell, value : Value) -> Cell {
   { ..self, value, phonetic: None, }
+}
+
+///|
+/// メモだけを替えたセル。
+pub fn Cell::with_note(self : Cell, note : Note?) -> Cell {
+  { ..self, note, }
 }
 
 ///|
@@ -407,7 +437,7 @@ pub fn Sheet::set_style(
     Some(c) => c.with_style(style)
     None => Cell::new(Empty, style~)
   }
-  if cell is { value: Empty, formula: None, style: 0, .. } {
+  if cell is { value: Empty, formula: None, style: 0, note: None, .. } {
     self.remove(at)
     return Ok(())
   }
@@ -481,14 +511,20 @@ pub fn Sheet::cell_count(self : Sheet) -> Int32 {
 }
 
 ///|
-/// セルを含む最小の範囲。セルが無ければ None。行の情報だけの行は数えない。
+/// セルを含む最小の範囲。セルが無ければ None。行の情報だけの行と、値も式も書式も無くメモだけのセルは数えない
+/// （メモの位置は xlsx の <dimension> に入らず、読むだけのメモで範囲を広げないため）。
 pub fn Sheet::used_range(self : Sheet) -> Range? {
   let mut min_row = MAX_ROWS
   let mut max_row = -1
   let mut min_col = MAX_COLS
   let mut max_col = -1
   self.rows.each(fn(row, data) {
-    match (data.cells.cols.get(0), data.cells.cols.last()) {
+    let kept = data.cells
+      .iter()
+      .filter(p => !(p.1 is { value: Empty, formula: None, style: 0, .. }))
+      .map(p => p.0)
+      .collect()
+    match (kept.get(0), kept.last()) {
       (Some(c0), Some(c1)) => {
         if row < min_row {
           min_row = row

@@ -2088,6 +2088,7 @@ fn Pass::env(
     cell: key.at,
     today: calc.today,
     now: calc.now,
+    date_system: calc.book.date_system(),
     get_cell: (sheet, at) => {
       // シートを書かない参照は、式のシートの名前（env の sheet）がそのまま来る
       if physical_equal(sheet, key.sheet) && own is Some(s) {

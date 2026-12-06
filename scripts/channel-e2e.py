@@ -12,6 +12,8 @@ xcel-serve で作り物のブックを開き、xcel channel を子プロセス�
 3. 画面の「送る」（POST /api/comments）で、notifications/claude/channel が届く。meta の鍵は英数字と _ だけ
 4. reply の道具で、返事がコメントに付き、画面の SSE（/api/events）に event: comment が流れる
 5. resolve の道具で解決になり、SSE に流れる
+5b. 返事を待っているコメントを画面が解決にすると（by: human）、kind が resolved の知らせが届く
+0. チャネルがつながる前に送ったコメント（unsent）は、つながったときに自動で送り直され、1 回だけ届く
 6. 標準入力を閉じるとチャネルが終わり、届け先から外れる
 
 Claude Code の実際の手順のうち、公式の文書（https://code.claude.com/docs/en/channels-reference.md と mcp.md、
@@ -105,6 +107,7 @@ class Channel:
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env,
         )
         self.lines = queue.Queue()
+        self.held = []
         threading.Thread(target=self._pump, daemon=True).start()
 
     def _pump(self):
@@ -116,6 +119,9 @@ class Channel:
         self.proc.stdin.flush()
 
     def next(self, what):
+        # 要求の返事を待つ間に届いた知らせ（request が取り置いたもの）を先に返す
+        if self.held:
+            return self.held.pop(0)
         try:
             line = self.lines.get(timeout=TIMEOUT)
         except queue.Empty:
@@ -127,7 +133,16 @@ class Channel:
 
     def request(self, id_, method, params):
         self.send({"jsonrpc": "2.0", "id": id_, "method": method, "params": params})
-        msg = self.next("%s の返事" % method)
+        # 返事より先に届いた知らせ（id の無いもの）は取り置き、next で順に返す
+        while True:
+            try:
+                line = self.lines.get(timeout=TIMEOUT)
+            except queue.Empty:
+                raise Failed("%s の返事が %d 秒届かない" % (method, TIMEOUT))
+            msg = json.loads(line)
+            if "id" in msg:
+                break
+            self.held.append(msg)
         check(msg.get("id") == id_, "%s の返事の id が違う: %s" % (method, msg))
         return msg
 
@@ -181,6 +196,11 @@ def run(work):
             target=read_sse, args=("%s/api/events?k=%s" % (srv.base, srv.token), events), daemon=True,
         ).start()
 
+        # 0. チャネルがつながる前に送る。届け先が無いので unsent が立つ
+        early = srv.call("POST", "/api/comments", {"sheet": sheet, "range": "D4", "text": "先に送った"})
+        check(early["comment"].get("unsent") is True and early.get("sessions") == 0,
+              "届け先が無いのに unsent が立たない: %s" % early)
+
         # 親は Claude Code でないので、旗の判定（親の引数）の代わりに XCEL_CHANNEL_FORCE で聞いているものとする
         ch = Channel(dict(env, XCEL_CHANNEL_FORCE="1"), root)
         procs.append(ch.proc)
@@ -213,6 +233,11 @@ def run(work):
         ch.send({"jsonrpc": "2.0", "method": "notifications/initialized"})
         time.sleep(0.3)
         check(srv.channel_pids().count(ch.proc.pid) == 1, "initialized を 2 回受けて、届け先に 2 回加わった")
+        # 0 の続き。つながったので、先に送ったコメントが送り直されて届き、unsent が外れる
+        n = ch.next("つながったときの送り直しの知らせ")
+        check(n["params"]["meta"].get("comment") == early["comment"]["id"] and n["params"]["meta"].get("kind") == "comment",
+              "送り直しの知らせが違う: %s" % n)
+        next_comment_event(events, lambda c: c["id"] == early["comment"]["id"] and not c["unsent"], "送り直した後の unsent の外れ")
 
         # 3. 画面の「送る」
         sent = srv.call("POST", "/api/comments", {"sheet": sheet, "range": "A1:B2", "text": "合計を見て"})
@@ -240,6 +265,18 @@ def run(work):
         res = ch.request(3, "tools/call", {"name": "resolve", "arguments": {"book": meta["book"], "comment": comment_id}})
         check(res.get("result", {}).get("isError") is False, "resolve が失敗: %s" % res)
         next_comment_event(events, lambda c: c["id"] == comment_id and c["resolved"], "解決")
+
+        # 5b. 返事を待っているコメントを、画面が解決にする（by: human）。Claude に解決の知らせが届く
+        asked = srv.call("POST", "/api/comments", {"sheet": sheet, "range": "C3", "text": "C3 を直して"})
+        ch.next("2 つ目のコメントの知らせ")
+        srv.call("POST", "/api/comment/resolve", {"id": asked["comment"]["id"], "reopen": False, "by": "human"})
+        n = ch.next("解決の知らせ")
+        meta = n["params"]["meta"]
+        check(meta.get("kind") == "resolved" and meta.get("comment") == asked["comment"]["id"],
+              "解決の知らせの meta が違う: %s" % meta)
+        content = json.loads(n["params"]["content"])
+        check(content.get("kind") == "resolved" and content.get("range") == "C3",
+              "解決の知らせの content が違う: %s" % content)
 
         # 別のブックを指す reply は、道具の失敗（isError）で返す
         wrong = ch.request(4, "tools/call", {"name": "reply", "arguments": {
@@ -270,7 +307,7 @@ def main():
         return 1
     finally:
         shutil.rmtree(work, ignore_errors=True)
-    print("ok: initialize、initialized の後の届け先、送る→知らせ、reply と resolve の道具→SSE の comment、終わり")
+    print("ok: initialize、initialized の後の届け先、送る→知らせ、reply と resolve の道具→SSE の comment、返事待ちの解決→知らせ、つないだときの送り直し、終わり")
     return 0
 
 

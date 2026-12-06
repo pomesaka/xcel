@@ -30,6 +30,10 @@ priv enum KeyAction {
   Bold
   /// 開いたファイルに保存する（⌘S）。打っている途中は保存せず、確定を頼む
   Save
+  /// オートフィルターを付けるか外す（⌘⇧L。Excel と同じ）
+  ToggleFilter
+  /// ⌘A。値の続く範囲を選び、もう一度でシートの全部を選ぶ（Excel と同じ。select_all_range）
+  SelectAll
   /// 検索の面を開く（⌘F）。true は置換の行も出す（⌘H か Ctrl+H）。
   Find(Bool)
   /// 上の帯（シートのタブ）へ focus を移す（Excel の F6）。格子の中では Tab がセルを動かすので、キーだけで帯へ出る道。
@@ -81,6 +85,8 @@ fn key_action(
       "y" | "Y" => Redo
       "b" | "B" if !shift => Bold
       "s" | "S" if !shift => Save
+      "l" | "L" if shift => ToggleFilter
+      "a" | "A" if !shift => SelectAll
       "f" | "F" if !shift => Find(false)
       "h" | "H" if !shift => Find(true)
       _ => Pass
@@ -421,7 +427,8 @@ fn reverse_of_reply(reply : Json) -> (String, Json)? {
 
 ///|
 /// 行と列の口の返事から 1 歩を作る。path は送った口、body は送った本文。
-/// 隠すと大きさは返事の before（expect 付き）を 1 つずつ戻す本文に、挿入と削除は返事の undo（reverse_of_reply）にする。
+/// 隠すは返事の before（expect 付き）を 1 つずつ戻す本文に、大きさは before を範囲の並びにした 1 つの本文に、挿入と削除は
+/// 返事の undo（reverse_of_reply）にする。
 /// 戻せない削除（undo が null）と、何も変わらなかったときは None。layout は、隠すと大きさの歩の並びの版（LineStep）。
 fn line_step_of_reply(
   path : String,
@@ -446,12 +453,16 @@ fn line_step_of_reply(
   guard field(reply, "before") is Some(Array(items)) && !items.is_empty() else {
     return None
   }
-  Some({
-    sheet,
-    undo: items.map(it => (path, with_sheet_base(it, sheet, made))),
-    redo,
-    layout,
-  })
+  // 大きさの before は範囲の並びの本文 1 つで戻す（どれかの範囲だけが戻る歩にしない）。隠すは 1 つずつ送る
+  let undo = match @view.size_route(path) {
+    Some(axis) => {
+      let back : Map[String, Json] = { "sheet": Json::string(sheet) }
+      back[@view.size_list_key(axis)] = Json::array(items)
+      [(path, with_sheet_base(Json::object(back), sheet, made))]
+    }
+    None => items.map(it => (path, with_sheet_base(it, sheet, made)))
+  }
+  Some({ sheet, undo, redo, layout, })
 }
 
 ///|
@@ -667,6 +678,12 @@ fn History::replace(self : History, old : Step, new : Step) -> Unit {
       return
     }
   }
+}
+
+///|
+/// 帯の「元に戻す」と「やり直す」を押せるか。列に歩があるか（押しても、並びが古くなった歩は pop_sendable が捨てる）。
+fn history_buttons(h : History) -> (Bool, Bool) {
+  (!h.undo.is_empty(), !h.redo.is_empty())
 }
 
 ///|

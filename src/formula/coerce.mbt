@@ -3,13 +3,22 @@
 /// 読めなければ #VALUE!。
 /// 根拠: 演算子の文書の例 `="1"+"2"` は 3、`=1+"$4.00"` は 5、`=SQRT("8+1")` は #VALUE!
 /// （https://support.microsoft.com/en-us/office/calculation-operators-and-precedence-in-excel-48be406d-4975-4d31-b2b8-7af9e0e2878a）。
+/// 呼んでいる関数が bool_rejecting_functions にあれば、真偽値は数にせず #VALUE!（ctx.rejects_bool）。
 fn to_number(v : @core.Value, ctx : Ctx) -> Double raise Fail {
+  match v {
+    Bool(_) if ctx.rejects_bool => raise Fail(Value)
+    _ => coerce_number(v, ctx.env)
+  }
+}
+
+///|
+fn coerce_number(v : @core.Value, env : Env) -> Double raise Fail {
   match v {
     Empty => 0.0
     Number(n) => n
     Bool(b) => if b { 1.0 } else { 0.0 }
     Text(s) =>
-      match text_to_number(s, ctx.env.today) {
+      match text_to_number(s, env) {
         Some(n) => n
         None => raise Fail(Value)
       }
@@ -22,24 +31,25 @@ fn to_number(v : @core.Value, ctx : Ctx) -> Double raise Fail {
 /// Excel は `""+1` を #VALUE! にするが、Google スプレッドシートは 0 として足す。xcel は作成元を問わず 0 にする
 /// （実際のブックが Google スプレッドシートで作られ、Excel の決まりで計算し直すと、行の編集だけで約 1,900 セルが
 /// エラーに変わったため。2026-12-06 に pomesaka が決めた）。関数の引数と比べる演算子は、Excel の決まりのまま。
+/// 真偽値は、真偽値を数にしない関数の引数の中の演算子でも 1 と 0 にする（`EDATE(A1+0, 1)` の `A1+0` は数）。
 fn operator_number(v : @core.Value, ctx : Ctx) -> Double raise Fail {
   match v {
     Text("") => 0.0
-    _ => to_number(v, ctx)
+    _ => coerce_number(v, ctx.env)
   }
 }
 
 ///|
 /// 文字列を数値として読む。符号、桁区切りの `,`、`%`、先頭の `$`、前後の空白を受ける。
 /// 数値として読めなければ、日付と時刻として読む。
-fn text_to_number(s : String, today : Int32) -> Double? {
+fn text_to_number(s : String, env : Env) -> Double? {
   let t = s.trim(chars=" ").to_owned()
   if t.length() == 0 {
     return None
   }
   match plain_number(t) {
     Some(n) => Some(n)
-    None => parse_datetime_text(t, today)
+    None => parse_datetime_text(t, env)
   }
 }
 

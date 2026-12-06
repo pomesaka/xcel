@@ -469,6 +469,7 @@ fn read_json(
     "hidden_rows": lines(Rows),
     "hidden_cols": lines(Cols),
     "filter": filter_or_null(sheet),
+    "notes": notes_json(sheet, range?),
   }
 }
 

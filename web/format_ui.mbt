@@ -16,6 +16,8 @@ priv enum FormatAction {
   Align(@core.HAlign)
   /// 表示の形式の文字（`0.00`、`yyyy/mm/dd`）
   NumFmt(String)
+  /// 範囲に罫線を引くか消す。サーバーがセルごとの辺に開く（範囲の外隣のセルも替わる）
+  Border(@core.RangeBorder)
 }
 
 ///|
@@ -26,6 +28,20 @@ fn FormatAction::parse(kind : String, arg : String) -> FormatAction? {
     "fill" => @view.parse_fill(arg).map(f => Fill(f))
     "align" => @view.parse_align(arg).map(a => Align(a))
     "num" if arg != "" => Some(NumFmt(arg))
+    // arg は "<操作> <線>"（border_items の 2 つ目）
+    "border" =>
+      match arg.split(" ").to_array() {
+        [op, line] =>
+          match
+            (
+              @view.parse_border_op(op.to_owned()),
+              @view.parse_border_line(line.to_owned()),
+            ) {
+            (Some(op), Some(line)) => Some(Border({ op, line, }))
+            _ => None
+          }
+        _ => None
+      }
     _ => None
   }
 }
@@ -41,6 +57,8 @@ priv struct FormatState {
   fill : String?
   /// 横の揃え。帯のボタンに無い揃え（繰り返し、両端など）は None
   align : @core.HAlign?
+  /// 表示の形式の文字。番号がどこにも無い書式は None
+  num_fmt : String?
 }
 
 ///|
@@ -58,6 +76,10 @@ fn FormatState::of_reply(reply : Json) -> FormatState? {
     },
     align: match field(f, "align") {
       Some(String(a)) => @view.parse_align(a)
+      _ => None
+    },
+    num_fmt: match field(f, "num_fmt") {
+      Some(String(code)) => Some(code)
       _ => None
     },
   })
@@ -91,6 +113,105 @@ fn format_patch(action : FormatAction, cur : FormatState?) -> @core.FormatPatch 
       { ..none, horizontal: Some(if pressed { General } else { a }), }
     }
     NumFmt(code) => { ..none, num_fmt: Some(@core.NumFmtSpec::Code(code)), }
+    // 罫線は差分でなく、本文の border で送る（format_selection）
+    Border(_) => none
+  }
+}
+
+///|
+/// 小数の桁のボタンで当てる次の形式。
+// derive はテストの assert_eq だけが使う（本体のビルドでは使わないと出る）
+#warnings("-unused_value")
+#derive(Eq, Debug)
+priv enum DecimalsStep {
+  /// 当てる形式の文字
+  Next(String)
+  /// 打つ先の形式は小数の桁を変えられない（日付、文字、桁の上限）。Excel と同じく何もしない
+  Fixed
+  /// 打つ先の形式がまだ届いていないか、どこにも無い番号。分からないまま当てると別の形式で上書きする
+  Unknown
+}
+
+///|
+/// 打つ先のセルの書式 cur と見えている文字 shown から、小数の桁を 1 つ増やす（up）か減らす次の形式。
+fn decimals_step(cur : FormatState?, up : Bool, shown : String) -> DecimalsStep {
+  guard cur is Some({ num_fmt: Some(code), .. }) else { return Unknown }
+  match @core.step_decimals(code, up, shown~) {
+    Some(next) => Next(next)
+    None => Fixed
+  }
+}
+
+///|
+/// 罫線のメニューの項目（見せる名前, 引く罫線）。消す「罫線なし」は最後に置く。
+/// 罫線なしは線を引かないが、本文の line は要るので Thin を入れる。
+let border_items : Array[(String, @core.RangeBorder)] = [
+  ("下罫線", { op: Bottom, line: Thin, }),
+  ("上罫線", { op: Top, line: Thin, }),
+  ("左罫線", { op: Left, line: Thin, }),
+  ("右罫線", { op: Right, line: Thin, }),
+  ("外枠", { op: Outside, line: Thin, }),
+  ("格子", { op: All, line: Thin, }),
+  ("太い外枠", { op: Outside, line: Medium, }),
+  ("罫線なし", { op: NoBorder, line: Thin, }),
+]
+
+///|
+/// 罫線のメニューの項目のボタンが送る arg（"<操作> <線>"）。FormatAction::parse の "border" が読み戻す。
+fn border_arg(b : @core.RangeBorder) -> String {
+  @view.border_op_name(b.op) +
+  " " +
+  (match b.line {
+    Thin => "thin"
+    Medium => "medium"
+  })
+}
+
+///|
+/// setup_format_bar に渡す罫線のメニューの JSON。[[名前, arg, 操作の名前（絵の辺）, 太いか], ...]。
+fn border_menu_json() -> String {
+  Json::array(
+    border_items.map(b => {
+      Json::array([
+        Json::string(b.0),
+        Json::string(border_arg(b.1)),
+        Json::string(@view.border_op_name(b.1.op)),
+        Json::boolean(b.1.line is Medium),
+      ])
+    }),
+  ).stringify()
+}
+
+///|
+/// 表示の形式のメニューの項目（名前, 書式の文字, 見本）。Excel の帯の「表示形式」の、よく使う形だけを名前で選ばせる。
+let num_fmt_items : Array[(String, String, String)] = [
+  ("標準", "General", "1234.5"),
+  ("数値", "#,##0", "1,235"),
+  ("小数2桁", "#,##0.00", "1,234.50"),
+  ("通貨", "\"¥\"#,##0", "¥1,235"),
+  ("パーセント", "0%", "45%"),
+  ("日付", "yyyy/mm/dd", "2026/12/06"),
+  ("時刻", "h:mm", "9:30"),
+  ("文字列", "@", "001"),
+]
+
+///|
+/// setup_format_bar に渡す表示の形式のメニューの JSON。[[名前, 書式の文字, 見本], ...]。
+fn num_fmt_menu_json() -> String {
+  Json::array(
+    num_fmt_items.map(n => {
+      Json::array([Json::string(n.0), Json::string(n.1), Json::string(n.2)])
+    }),
+  ).stringify()
+}
+
+///|
+/// 表示の形式の文字が、メニューのどの項目か。項目に無い形式（ブックの独自の形式）は None。
+fn num_fmt_name(code : String?) -> String? {
+  guard code is Some(c) else { return None }
+  match num_fmt_items.search_by(n => n.1 == c) {
+    Some(i) => Some(num_fmt_items[i].0)
+    None => None
   }
 }
 
@@ -125,7 +246,7 @@ fn fill_label(fill : String?) -> String {
 /// 打つ先の書式が届く前（None）は、前の表示を残す（選び直すたびにボタンがちらつかないように）。
 fn render_format(app : App) -> Unit {
   guard app.sheet is Some(_) else {
-    render_format_bar(true, "", false, "", "", fill_label(None))
+    render_format_bar(true, "", false, "", "", fill_label(None), "", "")
     return
   }
   guard app.format_now is Some(s) else { return }
@@ -141,7 +262,40 @@ fn render_format(app : App) -> Unit {
       _ => ""
     },
     fill_label(s.fill),
+    s.num_fmt.unwrap_or(""),
+    num_fmt_name(s.num_fmt).unwrap_or(""),
   )
+}
+
+///|
+/// 帯の、書式でないボタンのうち描くたびに合わせるものの状態。
+#derive(Eq)
+priv struct BandButtons {
+  /// 元に戻すとやり直すを押せるか（history_buttons）
+  undo : Bool
+  redo : Bool
+  /// シートを開いているか（「フィルター」を押せるか）
+  sheet : Bool
+  /// 開いているシートにオートフィルターがあるか（「フィルター」の aria-pressed）
+  filter : Bool
+}
+
+///|
+/// 帯の「元に戻す」「やり直す」「フィルター」を、元に戻すの列と開いているシートに合わせる。
+/// 描くたびに呼び、前に写したものと同じなら DOM に触れない。
+fn render_band(app : App) -> Unit {
+  let (undo, redo) = history_buttons(app.history)
+  let now = {
+    undo,
+    redo,
+    sheet: app.sheet is Some(_),
+    filter: app.sheet is Some({ filter: Some(_), .. }),
+  }
+  if app.band_shown == Some(now) {
+    return
+  }
+  app.band_shown = Some(now)
+  render_band_buttons(now.undo, now.redo, now.sheet, now.filter)
 }
 
 ///|
@@ -179,12 +333,24 @@ fn load_format(app : App) -> Unit {
 }
 
 ///|
-/// 帯のボタンの操作。kind は bold、fill、align、num、merge、unmerge、arg はその値。
+/// 帯のボタンの操作。kind は bold、fill、align、num、border、merge、unmerge、undo、redo、filter、arg はその値。
 fn format_action(app : App, kind : String, arg : String) -> Unit {
-  if kind == "merge" {
+  if kind == "undo" || kind == "redo" {
+    // ⌘Z は打っている途中なら打った文字を戻す（key_action の Pass）。ボタンが書いたセルを戻すと、同じ名前で別のものを戻す
+    if app.editing {
+      app.edit_error = "打っている途中は元に戻さない。Enter で確定するか Esc で取り消してから押す"
+      show_errors(app)
+      return
+    }
+    revert(app, kind == "undo")
+  } else if kind == "filter" {
+    toggle_filter(app)
+  } else if kind == "merge" {
     merge_selection(app, Merge)
   } else if kind == "unmerge" {
     merge_selection(app, Unmerge)
+  } else if kind == "decimals" {
+    decimals_selection(app, arg == "up")
   } else if FormatAction::parse(kind, arg) is Some(action) {
     format_selection(app, action)
   }
@@ -212,7 +378,10 @@ fn format_selection(app : App, action : FormatAction) -> Unit {
     sheet=sv.name,
     range={ start: { row: m.r0, col: m.c0, }, end: { row: m.r1, col: m.c1, }, },
     patch=format_patch(action, app.format_now),
-    border=None,
+    border=match action {
+      Border(b) => Some(b)
+      _ => None
+    },
     client=app.client,
     base=Some(app.version),
   )
@@ -227,6 +396,34 @@ fn format_selection(app : App, action : FormatAction) -> Unit {
     },
     fn() { () },
   )
+}
+
+///|
+/// 小数の桁のボタン。打つ先のセルの形式から次の形式を決め、選んだ範囲に表示の形式として当てる。
+/// 当てた後は打つ先の形式を次の形式と見なす（返事と取り直しを待たずに続けて押しても、同じ形式を 2 度送らない）。
+fn decimals_selection(app : App, up : Bool) -> Unit {
+  guard app.sheet is Some(sv) else { return }
+  let shown = match sv.cell(app.sel.cursor.0, app.sel.cursor.1) {
+    Some(d) => d.text
+    None => ""
+  }
+  match decimals_step(app.format_now, up, shown) {
+    Next(next) => {
+      format_selection(app, NumFmt(next))
+      if app.format_now is Some(s) {
+        app.format_now = Some({ ..s, num_fmt: Some(next), })
+      }
+    }
+    Fixed =>
+      announce(
+        "この表示の形式は小数の桁を変えられない", false,
+      )
+    Unknown =>
+      announce(
+        "打つ先のセルの表示の形式を読み込んでいる途中なので、小数の桁を変えなかった。もう一度押す",
+        false,
+      )
+  }
 }
 
 ///|

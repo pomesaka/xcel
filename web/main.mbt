@@ -113,6 +113,8 @@ priv struct App {
   /// 届く前は None で、年を省いた日付は文字になる
   mut today : Int32?
   history : History
+  /// 帯の「元に戻す」「やり直す」「フィルター」に最後に写した状態（render_band）。同じなら DOM に書かない
+  mut band_shown : BandButtons?
   /// 帯に出す、書き込みの失敗と、戻さなかったセル。
   mut edit_error : String
   /// 帯に出す、選ぶ操作の断り。⌘-クリックで開けなかったリンクの理由と、格子の端へ寄せて選んだこと（link_ui.mbt）、
@@ -131,6 +133,14 @@ priv struct App {
   mut suggest_hidden : Bool
   /// ⌘-クリックで選んだときの select_seq。その /api/cell の返事でリンクを開く（follow_link）
   mut follow_seq : Int32
+  /// 打つ先のセルの xlsx のメモ（/api/cell の note）。無ければ None（note_ui.mbt）
+  mut note_sel : NoteAt?
+  /// ポインタを載せているメモのあるセル。中身は届くまで None（note_ui.mbt）
+  mut note_hover : ((Int32, Int32), Json?)?
+  /// 前に描いた札（中身と位置の文字）。同じなら DOM に書かない
+  mut note_drawn : String
+  /// ⌘A が値の続く範囲を聞いている間か（select_all.mbt）
+  mut select_all_asking : Bool
   /// コメントのパネル。
   comments : CommentPanel
   /// シートを開いた後に選ぶ範囲（行0, 列0, 行1, 列1）。別のシートのコメントを開いたときに使う。
@@ -1008,8 +1018,11 @@ fn draw(app : App, sv : SheetView) -> Unit {
   draw_clip_mark(app, sv, vw, vh)
   draw_fill_mark(app, sv, vw, vh)
   draw_filter_buttons(app, sv, vw, vh)
-  // 三角は選択の枠の上に描く（1 セルを選んでいると、枠が角の三角を覆うため）
+  // コメントの丸とメモの三角は選択の枠の上に描く（1 セルを選んでいると、枠が角の印を覆うため）
   draw_comment_corners(app, sv, vw, vh)
+  draw_note_corners(app, sv, vw, vh)
+  render_note(app, sv, vw, vh)
+  render_band(app)
   report("draw", now() - t0)
 }
 
@@ -1222,6 +1235,7 @@ fn open_sheet(app : App, i : Int32) -> Unit {
   set_hash_param("s", name)
   let t0 = now()
   app.open_seq += 1
+  forget_notes(app)
   let seq = app.open_seq
   fetch_text("/api/sheet?name=" + encode_component(name), app.token, fn(
     status,
@@ -1319,9 +1333,14 @@ fn main {
     date1904: false,
     today: None,
     history: { undo: [], redo: [], },
+    band_shown: None,
     edit_error: "",
     move_error: "",
     follow_seq: -1,
+    note_sel: None,
+    note_hover: None,
+    note_drawn: "",
+    select_all_asking: false,
     point: None,
     point_drag: false,
     point_keys: false,
@@ -1516,6 +1535,8 @@ fn main {
           Json::array([Json::string(s.0), Json::string(s.1)])
         }),
       ).stringify(),
+      border_menu_json(),
+      num_fmt_menu_json(),
       fn(kind, arg) { format_action(app, kind, arg) },
     )
     setup_find(fn(kind, arg) { on_find_event(app, kind, arg) })
@@ -1580,6 +1601,8 @@ fn on_rows(app : App, j : Json) -> Unit {
     return
   }
   shift_event(app, j)
+  // 番地がずれたので、札のメモを捨てる。打つ先のメモは下の load_input が取り直す
+  forget_notes(app)
   let dropped = app.history.shift_lines(sheet, edit)
   if dropped_steps_text(dropped) is Some(text) {
     app.edit_error = text

@@ -71,6 +71,8 @@ extern "js" fn on_scroll_and_resize(f : () -> Unit) -> Unit =
   #|  const fit_band = () => document.documentElement.style.setProperty("--band-h", band.offsetHeight + "px");
   #|  fit_band();
   #|  new ResizeObserver(() => { fit_band(); f(); }).observe(band);
+  #|  // コメントのパネルを開け閉めすると、窓の大きさは同じまま格子の幅だけが変わる（canvas の大きさとメモの札を合わせ直す）
+  #|  new ResizeObserver(() => f()).observe(document.getElementById("scroller"));
   #|}
 
 ///|
@@ -319,8 +321,12 @@ extern "js" fn setup_editing(
   #|    window.__xcelKeepFocus = false;
   #|  });
   #|  // 格子の外へ出ても範囲を広げ続け（見出しの境は大きさを変え続け）、どこで離しても終える
+  #|  // 格子の外へ出たら、外の座標 (-1, -1) で 1 回だけ知らせる（ポインタを載せたメモの札を消す）
+  #|  let outside = true;
+  #|  const leave = () => { if (!outside) { outside = true; on_pointer(-1, -1, 5); } };
+  #|  document.documentElement.addEventListener("mouseleave", leave);
   #|  window.addEventListener("mousemove", (e) => {
-  #|    if (!dragging) { const p = at(e); if (p) on_pointer(p[0], p[1], 5); return; }
+  #|    if (!dragging) { const p = at(e); if (p) { outside = false; on_pointer(p[0], p[1], 5); } else leave(); return; }
   #|    // 窓の外で離した（mouseup が届かない）
   #|    if ((e.buttons & 1) === 0) { release(e); return; }
   #|    const p = clamped(e);
@@ -346,7 +352,8 @@ extern "js" fn place_editor(
 ) -> Unit =
   #|(x, y, w, h, visible, label) => {
   #|  const ed = document.getElementById("editor");
-  #|  ed.style.left = x + "px"; ed.style.top = `calc(var(--band-h) + ${y}px)`;
+  #|  // 位置は #editor-clip（格子の左上）から
+  #|  ed.style.left = x + "px"; ed.style.top = y + "px";
   #|  ed.__cell = [x, w, h];
   #|  ed.classList.toggle("editing", visible);
   #|  ed.setAttribute("aria-label", label);
