@@ -265,7 +265,9 @@ test "読めない式を断る" {
     "LAMBDA(x,_xlop.y)", "A1.:.OFFSET(A1,1,1)", "A1:.INDEX(B:B,3)", "A1.:.", "A1:..B2",
     ".:A1", "", "=", "Sheet1!", "'Sheet1'A1", "1..2", "A1:",
     // 3D 参照の後に書けるのは A1 の形の参照だけ（[MS-XLSX] の sheet-range-reference）
-     "Sheet1:Sheet3!#REF!", "Sheet1:Sheet3!A1#", "Sheet1:Sheet3!A1.:.B2", "'A:B:C'!A1",
+     "Sheet1:Sheet3!#REF!",
+    // シート名の後に書けるエラー値は #REF! だけ。#REF! の後に番地は続けられない（FIXME は Parser::reference_after_sheet）
+     "Sheet1!#N/A", "#REF!$A$1", "Sheet1:Sheet3!A1#", "Sheet1:Sheet3!A1.:.B2", "'A:B:C'!A1",
     "':B'!A1",
   ]
   for src in cases {
@@ -352,5 +354,12 @@ test "括弧の無い和は parse_name だけが読み、parse は断る" {
       _ => false
     }
     assert_eq((p, n), (c.1, c.2), msg=c.0)
+  }
+}
+
+///|
+test "シート名の後の #REF! は、シートを書かない #REF! として読む" {
+  for src in ["Sheet1!#REF!", "'My S'!#REF!", "sheet1!#ref!"] {
+    assert_eq(@formula.parse(src), Error(Ref), msg=src)
   }
 }

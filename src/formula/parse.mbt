@@ -594,7 +594,11 @@ fn Parser::quoted_sheet(self : Parser) -> String raise ParseError {
 }
 
 ///|
-/// `Sheet1!` の後の参照。`#REF!` も受ける（参照先を消したシートの参照）。
+/// `Sheet1!` の後の参照。`#REF!` も受け（参照先を消した参照）、シートを書かない #REF! として持つ。ほかのエラー値は断る。
+/// 根拠: [MS-XLSX] 2.2.2 Formulas の `single-sheet-reference = single-sheet-prefix (A1-reference / "#REF!")`
+/// （https://learn.microsoft.com/en-us/openspecs/office_standards/ms-xlsx/3d025add-118d-4413-9856-ab65712ec1b0 、2026-12-06 に読んだ）。
+/// FIXME: Excel が名前の指すシートを消すと `#REF!$A$1` と書くと言われるが、一次の情報源で確かめていない。今は読めない式
+/// （読めない名前として、使う式を計算しない）。[MS-XLSX] の文法では `#REF` という名前のシートの参照としてしか読めない
 fn Parser::reference_after_sheet(
   self : Parser,
   sheet : String,
@@ -603,7 +607,15 @@ fn Parser::reference_after_sheet(
     return e
   }
   match self.peek() {
-    Some('#') => Error(self.error_lit())
+    Some('#') => {
+      let start = self.pos
+      let e = self.error_lit()
+      if e != Ref {
+        self.pos = start
+        self.fail("シート名の後に書けるエラー値は #REF! だけ")
+      }
+      Error(Ref)
+    }
     Some(c) if (c >= '0' && c <= '9') || c == '$' => {
       if self.try_row_area(Some(sheet)) is Some(e) {
         return e
