@@ -585,6 +585,11 @@ extern "js" fn stroke_rect(
   #|(ctx, x, y, w, h, color, lw) => { ctx.strokeStyle = color; ctx.lineWidth = lw; ctx.strokeRect(x, y, w, h); }
 
 ///|
+/// 打っている間の衝突の印（#clash）に文を出す。空なら隠す。
+extern "js" fn show_clash(text : String) -> Unit =
+  #|(text) => { const el = document.getElementById("clash"); el.textContent = text; el.hidden = text === ""; }
+
+///|
 /// 数式バーの文字だけを書く。編集していない間、editor は空のまま置く（打った文字で中身を置き換えるため）。
 extern "js" fn set_bar_text(text : String) -> Unit =
   #|(text) => { document.getElementById("input").value = text; window.__xcelFitBar?.(); }

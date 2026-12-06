@@ -288,6 +288,16 @@ curl -s -o /dev/null -w '%{http_code}\n' -H "x-xcel-token: $(cat ~/.cache/xcel/t
 - パネルの置き場: コメントのパネル（`#comments`）とエージェントの変更（`#agent-changes`）は同じ置き場で、開くのは 1 つだけ。開く前に `page.evaluate` で `MutationObserver`（`attributeFilter: ["hidden", "class"]`、`subtree: true`）を body に張り、`!comments.hidden && !agent.hidden` か、body の class に `comments-open` と `agent-open` が同時にある瞬間に `window.__both = true` を立てる。コメントを開いたまま「一覧を開く」、一覧を開いたまま `#comments-toggle`、一覧を開いたままコメントのあるセルを押して `#cell-comment` の順に押し、最後に `window.__both` が false。コメントは `POST /api/comments`（`{"sheet":"S","range":"A5","text":"…"}`）で付ける
 - 知らせのたびに見る場所は、選んだ打つ先、`scrollTop`、`#band` の `offsetHeight`。playwright の `run-code` の返事は 1 行の JSON 文字列にして返し、`rg '^"'` で拾う
 
+### 打っている間の衝突（画面）
+
+人がセルを打っている間に、ほかの書き手が同じセルを書くと、数式バーの下に印（`#clash`、role=status）が浮く。上と同じブックで S の B3 を選び、`x` を打つ（Enter は押さない）。
+
+- 印: 打っている間に `XCEL_PORT=<port> xcel set book.xlsx --sheet S B3 y` → `#clash` が見え、文が「打っている間にClaude が書き換えた（今は y）。…」。`#band` の `offsetHeight` と `#scroller` の rect の top は印の前と同じ
+- 断る: Enter → B3 は `y` のまま（`xcel read`）、`#status` に「ほかで変わったので、変えなかったセル: B3（今は y）」、編集は B3 で `x` のまま続き、`#clash` の文が「今は y。もう一度確定すると上書きする」
+- 上書き: もう一度 Enter → B3 が `x`、`#clash` が隠れる
+- 届かない場合: 打っている間に別のセル（B4）へ `xcel set` → 印は出ず、Enter で B3 に書ける。自分の画面の書き込み（ほかのタブでなく、この画面）では印は出ない
+- Esc で編集をやめると `#clash` が隠れる
+
 ## 入力規則と条件付き書式の規則
 
 - 見本のブック（`@testbook.sample()`）をファイルにするには、スクラッチの写しに `cmd/mkbook` を足す。`moon.pkg` は `moonbitlang/async/fs`、`moonbitlang/core/env`、`pomesaka/xcel/src/testbook` を import し、`supported_targets = "-all+native"` と `pkgtype(kind: "executable")` にする。`main` で `@fs.create(@env.args()[1], allow_existing=true)` に `@testbook.sample()` を書き、`mkbook.exe <スクラッチ>/work/sample.xlsx` を打つ。リポジトリには足さない
