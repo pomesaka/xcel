@@ -37,6 +37,8 @@ enum Command {
     rule~ : Int32?,
     today~ : Int32?,
   )
+  /// 検索。sheet を省けば全部のシート
+  Find(path~ : String, sheet~ : String?, query~ : @view.FindQuery)
   /// `cf --rules`。規則そのものの一覧
   CfRules(path~ : String, sheet~ : String?)
   Validations(path~ : String, sheet~ : String?, today~ : Int32?)
@@ -61,6 +63,7 @@ fn Command::inputs(self : Command) -> Array[String] {
     Help(_) => []
     Sheets(path~)
     | Read(path~, ..)
+    | Find(path~, ..)
     | Table(path~, ..)
     | Cf(path~, ..)
     | CfRules(path~, ..)
@@ -80,6 +83,7 @@ fn Command::needs_today(self : Command) -> Bool {
     Help(_) | Sheets(..) | Resave(..) | CfRules(..) => false
     Cf(today~, ..) | Validations(today~, ..) => today is None
     Read(..)
+    | Find(..)
     | Table(..)
     | DiffKeyed(..)
     | DiffPositional(..)
@@ -122,6 +126,10 @@ let commands : Array[(String, String, String)] = [
   (
     "read", "xcel read <book> [--sheet S] [--range A1:Z99] [--with-empty-formulas]",
     "セルの値、表示の文字、式、結合、隠れた行と列、オートフィルター",
+  ),
+  (
+    "find", "xcel find <book> <文字> [--sheet S] [--formulas] [--case] [--whole]",
+    "文字を含むセル（既定は表示の文字、--formulas は式と入れた値）。--case は大文字小文字を区別し、--whole はセル全体の一致",
   ),
   (
     "table", "xcel table <book> [--sheet S] [--header-rows N|N:M] [--range A1:Z99] [--key 見出し] [--as xwb]",
@@ -256,7 +264,7 @@ fn usage_of(name : String) -> String {
 }
 
 ///|
-let usage : String = "usage: xcel <sheets|read|table|cf|validations|diff|dump|resave|set|format|row-height|col-width|hide-rows|show-rows|hide-cols|show-cols|filter|merge|unmerge|set-validation|delete-validation|set-cf|delete-cf|add-sheet|rename-sheet|delete-sheet|insert-rows|delete-rows|insert-cols|delete-cols|move|changes|save|comments|reply|resolve|channels|channel> …  (xcel --help)"
+let usage : String = "usage: xcel <sheets|read|find|table|cf|validations|diff|dump|resave|set|format|row-height|col-width|hide-rows|show-rows|hide-cols|show-cols|filter|merge|unmerge|set-validation|delete-validation|set-cf|delete-cf|add-sheet|rename-sheet|delete-sheet|insert-rows|delete-rows|insert-cols|delete-cols|move|changes|save|comments|reply|resolve|channels|channel> …  (xcel --help)"
 
 ///|
 /// --help の文。
@@ -328,6 +336,26 @@ fn parse_command(args : Array[String]) -> Command raise UsageError {
         range=parse_range(flags.get("range")),
         with_empty_formulas=flags.has("with-empty-formulas"),
       )
+    }
+    "find" => {
+      let (pos, flags) = parse_flags(rest, ["sheet"], switches=[
+        "formulas", "case", "whole",
+      ])
+      guard pos is [path, text] else { raise bad() }
+      let on = (b : Bool) => if b { Some("1") } else { None }
+      let query = @view.parse_find_query(k => {
+        match k {
+          "q" => Some(text)
+          "in" => if flags.has("formulas") { Some("formulas") } else { None }
+          "case" => on(flags.has("case"))
+          "whole" => on(flags.has("whole"))
+          _ => None
+        }
+      })
+      match query {
+        Ok(query) => Find(path~, sheet=flags.get("sheet"), query~)
+        Err(e) => raise UsageError(e)
+      }
     }
     "table" => {
       let (pos, flags) = parse_flags(rest, [
@@ -598,6 +626,8 @@ fn execute(
       let (book, filled) = open_filled(path)
       json(read_json(book, filled, sheet, range, with_empty_formulas))
     }
+    Find(path~, sheet~, query~) =>
+      json(find_json(open_book(path), sheet, query, now))
     Table(path~, sheet~, header~, range~, key~, format=Values) =>
       json(table_json(open_filled(path), sheet, header, range, key))
     Table(path~, sheet~, header~, range~, key~, format=Xwb) =>

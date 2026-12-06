@@ -54,6 +54,8 @@ pub fn fallback_text(@core.Value) -> String
 
 pub fn filter_to_json(@core.AutoFilter, with_xml? : Bool) -> @json.Json
 
+pub fn find_cells(@core.Workbook, @core.Sheet, FindQuery, (@core.CellRef) -> Bool, Int32) -> (Array[FindHit], Bool)
+
 pub fn first_row_with_value(@core.Workbook, @core.Sheet, @core.Range) -> Int32?
 
 pub fn formula_text(@core.Formula) -> String
@@ -101,6 +103,8 @@ pub fn parse_entry(String, date_system? : @core.DateSystem) -> Entry
 pub fn parse_fill(String) -> @core.FillPatch?
 
 pub fn parse_filter(@json.Json, @core.AutoFilter?, allow_kept~ : Bool) -> Result[@core.AutoFilter?, String]
+
+pub fn parse_find_query((String) -> String?) -> Result[FindQuery, String]
 
 pub fn parse_format_body(@json.Json) -> Result[FormatBody, String]
 
@@ -276,6 +280,31 @@ pub(all) struct FieldCell {
   level : Int32
   at : @core.CellRef
 }
+
+#derive(Eq, @debug.Debug)
+pub(all) struct FindHit {
+  at : @core.CellRef
+  text : String
+  input : String
+}
+pub fn FindHit::to_json(Self) -> @json.Json
+
+#derive(Eq, @debug.Debug)
+pub(all) enum FindIn {
+  Values
+  Formulas
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct FindQuery {
+  text : String
+  look_in : FindIn
+  match_case : Bool
+  whole_cell : Bool
+}
+pub fn FindQuery::matches(Self, String) -> Bool
+pub fn FindQuery::replace(Self, String, String) -> String?
+pub fn FindQuery::to_params(Self) -> Array[(String, String)]
 
 #derive(Eq, @debug.Debug)
 pub(all) enum FlatValue {
