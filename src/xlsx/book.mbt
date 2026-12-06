@@ -188,7 +188,7 @@ pub fn Book::open(bytes : BytesView) -> Book raise XlsxError {
       }
       let target = rels[k].target
       try {
-        let t = read_table_model(archive, target)
+        let t = read_table_part(archive, target)
         model(target, wb.add_table(name, t))
         opened_tables[target] = t
       } catch {
