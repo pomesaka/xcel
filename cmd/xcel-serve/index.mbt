@@ -414,8 +414,8 @@ const INDEX_TAIL : String =
   #|    .fmt-toggle .ico { font-size: var(--text-action); }
   #|    .fmt-tools { display: none; flex: 1 0 100%; }
   #|    .fmt.open .fmt-tools { display: flex; }
-  #|    /* 狭い幅では帯が折り返し、行の頭に区切りの線だけが残る。区切りを線でなく余白で見せる */
-  #|    .fmt-sep { background: transparent; }
+  #|    /* 狭い幅では帯が折り返し、行の頭に区切りだけが残る（透明にしても、その幅だけ行の頭がずれる）。区切りを出さない */
+  #|    .fmt-sep { display: none; }
   #|  }
   #|</style>
   #|</head>
