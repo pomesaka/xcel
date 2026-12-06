@@ -72,3 +72,15 @@ test "共有文字列の番号: 件数 - 1 は読め、件数と同じ番号は�
     Some("xl/worksheets/sheet1.xml"),
   )
 }
+
+///|
+test "共有文字列の番号: 前後の空白は除いて読む" {
+  let strings = "<si><t>a</t></si><si><t>b</t></si>"
+  for v in ["1 ", " 1", "\n1\t"] {
+    let book = open_sheet(
+      "<row r=\"1\"><c r=\"A1\" t=\"s\"><v>\{v}</v></c></row>",
+      strings~,
+    )
+    assert_eq(cell_at(book, "A1").map(c => c.value), Some(Text("b")), msg=v)
+  }
+}
