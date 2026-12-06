@@ -205,3 +205,21 @@ fn Calc::expand(
     }
   }
 }
+
+///|
+/// sheet のセル at が HYPERLINK の式なら、その行き先（@formula.hyperlink_target）。計算済みの値を読む。
+/// 式の無いセル、シートの無いセルは None。
+pub fn Calc::hyperlink_target(
+  self : Calc,
+  sheet : String,
+  at : @core.CellRef,
+) -> String? {
+  guard self.canonical(sheet) is Some(name) &&
+    self.formula_expr(name, at) is Some(e) else {
+    return None
+  }
+  @formula.hyperlink_target(
+    e,
+    self.read_only().env({ sheet: name, at, }, (_, _) => ()),
+  )
+}

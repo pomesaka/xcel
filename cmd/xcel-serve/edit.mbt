@@ -398,7 +398,8 @@ fn changes_json(state : State, edits : Edits, clear : Bool) -> Json {
 
 ///|
 /// GET /api/cell の中身。数式バーに出す文字、書式の帯に出すセルの書式（@view.cell_format）、
-/// セルに入力規則が掛かっていれば validation（@view.validation_json の形。選択肢の ▼ と、打った値を確かめるかに使う）。
+/// セルに入力規則が掛かっていれば validation（@view.validation_json の形。選択肢の ▼ と、打った値を確かめるかに使う）、
+/// HYPERLINK の式のセルなら link（評価した行き先の文字。開いてよいかは画面が @view.link_target で決める）。
 fn cell_input_json(
   state : State,
   edits : Edits,
@@ -414,6 +415,10 @@ fn cell_input_json(
   }
   if validation_at_json(state, sheet, at) is Some(v) {
     o["validation"] = v
+  }
+  // 画面が ⌘-クリックで開く行き先。HYPERLINK の式のセルにだけ付ける
+  if state.calc.hyperlink_target(sheet.name(), at) is Some(link) {
+    o["link"] = Json::string(link)
   }
   Json::object(o)
 }

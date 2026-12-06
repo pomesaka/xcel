@@ -213,6 +213,10 @@ fn show_cell(app : App, sv : SheetView, r : Int32, c : Int32) -> Unit {
 fn load_input(app : App) -> Unit {
   guard app.sheet is Some(sv) else { return }
   app.select_seq += 1
+  if app.link_error != "" {
+    app.link_error = ""
+    show_errors(app)
+  }
   app.input_ready = false
   app.format_now = None
   app.rule = None
@@ -261,6 +265,10 @@ fn load_input(app : App) -> Unit {
       }
     } else if !app.editing {
       set_bar_text(app.input)
+    }
+    // ⌘-クリックで選んだセルのリンクを開く。ブックの中の行き先は選び直すので、このセルの中身を出し終えてから
+    if status == 200 && seq == app.follow_seq {
+      follow_link(app, j)
     }
   })
 }
@@ -622,10 +630,13 @@ priv enum PointerKind {
   Release
   /// 押さずに動かした（見出しの境の上でカーソルを変える）
   Hover
+  /// ⌘ を押しながら押した。Press と同じに選び、選んだセルのリンクを開く（link_ui.mbt）
+  LinkPress
 }
 
 ///|
-/// setup_editing が渡す押し方の番号（0 押した、1 ダブルクリック、2 Shift、3 ドラッグ、4 離した、5 押さずに動かした）。知らない番号は None。
+/// setup_editing が渡す押し方の番号（0 押した、1 ダブルクリック、2 Shift、3 ドラッグ、4 離した、5 押さずに動かした、
+/// 6 ⌘ を押しながら押した）。知らない番号は None。
 fn PointerKind::of_code(code : Int32) -> PointerKind? {
   match code {
     0 => Some(Press)
@@ -634,6 +645,7 @@ fn PointerKind::of_code(code : Int32) -> PointerKind? {
     3 => Some(Drag)
     4 => Some(Release)
     5 => Some(Hover)
+    6 => Some(LinkPress)
     _ => None
   }
 }
@@ -643,6 +655,9 @@ fn PointerKind::of_code(code : Int32) -> PointerKind? {
 /// 見出しの境は、押してドラッグすると大きさを変え（resize.mbt）、ダブルクリックすると中身に合わせる。
 fn on_pointer(app : App, x : Double, y : Double, kind : PointerKind) -> Unit {
   guard app.sheet is Some(sv) else { return }
+  // ⌘ を押しながらの押しは、ふつうの押しとして選んでから、選んだセルのリンクを開く
+  let link = kind is LinkPress
+  let kind = if link { Press } else { kind }
   let pos = scroll_pos()
   if app.resizing is Some(rz) {
     match kind {
@@ -777,7 +792,8 @@ fn on_pointer(app : App, x : Double, y : Double, kind : PointerKind) -> Unit {
           return
         }
         Press => ()
-        Release | Hover => return
+        // LinkPress は冒頭で Press に読み替えたので来ない
+        Release | Hover | LinkPress => return
       }
       if app.editing {
         commit(app, 0, 0)
@@ -787,6 +803,9 @@ fn on_pointer(app : App, x : Double, y : Double, kind : PointerKind) -> Unit {
         }
       }
       select_cell(app, r, c)
+      if link {
+        app.follow_seq = app.select_seq
+      }
     }
     _ => ()
   }

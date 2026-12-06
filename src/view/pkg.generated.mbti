@@ -88,6 +88,8 @@ pub fn line_edit_route(String) -> ((Int32, Int32) -> @core.LineEdit)?
 
 pub let line_limit : Int32
 
+pub fn link_target(String) -> LinkTarget
+
 pub fn locate_by_key(@core.Workbook, @core.Sheet, key~ : String, value~ : String, column~ : String, header? : HeaderRows) -> Result[@core.CellRef, String]
 
 pub fn merge_op_name(MergeOp) -> String
@@ -395,6 +397,13 @@ pub(all) struct KeyedRow {
   row_index : Int32
   cells : Array[(String, CellView)]
   levels : Array[(String, Int32)]
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum LinkTarget {
+  Web(String)
+  InBook(sheet~ : String?, range~ : @core.Range)
+  Refused(String)
 }
 
 #derive(Eq, @debug.Debug)
