@@ -52,14 +52,26 @@ let xlfn_functions : Array[String] = [
 let xlws_functions : Array[String] = ["FILTER", "PY", "SORT"]
 
 ///|
+/// xlfn_functions と xlws_functions を引く集合。
+/// WHY: 配列を頭から探すと、式を綴りに直す時間の約 4 割を占めた（実際のブックの Book::open の共有の式の展開、2026-12-06）
+let xlfn_function_set : @hashset.HashSet[String] = @hashset.HashSet::from_array(
+  xlfn_functions,
+)
+
+///|
+let xlws_function_set : @hashset.HashSet[String] = @hashset.HashSet::from_array(
+  xlws_functions,
+)
+
+///|
 /// 関数の名前の、xlsx に書くときの接頭辞。付けない関数は空。
 /// `__xludf.` は Google スプレッドシートの書き出しが、Excel に無い関数の式を包む DUMMYFUNCTION に付ける。
 fn function_prefix(name : String) -> String {
   if name == "DUMMYFUNCTION" {
     "__xludf."
-  } else if xlws_functions.contains(name) {
+  } else if xlws_function_set.contains(name) {
     "_xlfn._xlws."
-  } else if xlfn_functions.contains(name) {
+  } else if xlfn_function_set.contains(name) {
     "_xlfn."
   } else {
     ""
