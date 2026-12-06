@@ -136,6 +136,9 @@ class Book:
         self.warnings.append({"part": part, "message": msg})
 
     def xml(self, part):
+        """部品を読んだ根の要素。部品が無いか XML として読めなければ None（無いことは check_package が誤りにする）。"""
+        if part not in self.parts:
+            return None
         if part not in self.xml_cache:
             try:
                 self.xml_cache[part] = ET.fromstring(self.zip.read(part))
@@ -492,7 +495,9 @@ def preprocess(data):
     root = ET.fromstring(data)
     ignored_prefixes = strip_mc(root)
     ignored = {prefixes[p] for p in ignored_prefixes if p in prefixes}
-    if not ignored and not any(e.tag == q(NS_MC, "AlternateContent") for e in root.iter()):
+    if not ignored and not any(
+        e.tag == q(NS_MC, "AlternateContent") or (e.tag == T_TEXT and XML_SPACE in e.attrib) for e in root.iter()
+    ):
         return data
 
     def ns_of(tag):
@@ -502,6 +507,10 @@ def preprocess(data):
         for a in list(e.attrib):
             if ns_of(a) in ignored or a == q(NS_MC, "Ignorable"):
                 del e.attrib[a]
+        # ECMA の XSD は <t> を属性の無い単純型にしているが、Excel は <t xml:space="preserve"> を読み書きする
+        # （MS-OI29500 2.1.678）。XSD の欠けなので、部品の誤りにしない
+        if e.tag == T_TEXT:
+            e.attrib.pop(XML_SPACE, None)
         kept = []
         for ch in list(e):
             if ch.tag == q(NS_MC, "AlternateContent"):
@@ -524,6 +533,8 @@ def preprocess(data):
     return ET.tostring(root, encoding="utf-8", xml_declaration=True)
 
 
+T_TEXT = q(NS_MAIN, "t")
+XML_SPACE = "{http://www.w3.org/XML/1998/namespace}space"
 QUOTED = re.compile(r"'([^']*)'")
 
 

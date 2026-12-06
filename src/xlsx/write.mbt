@@ -707,7 +707,9 @@ fn CellWriter::plan_formula(
   let same_formula = orig.map(o => o.formula) == Some(cell.formula)
   let forced = self.plan.forced
   match (raw, cell.formula) {
-    (Some(_), None) if forced.contains(at) =>
+    // 元のモデルも式を持たないなら、読めなかった式で、展開できない。元が式を持っていれば、人が値で上書きしたセルで、
+    // 下の (_, None) で値だけを書く
+    (Some(_), None) if forced.contains(at) && same_formula =>
       raise fail(self.part, "cannot expand the shared formula at \{at.to_a1()}")
     (Some(raw), None) if same_formula =>
       if orig.map(o => o.value) == Some(cell.value) {
