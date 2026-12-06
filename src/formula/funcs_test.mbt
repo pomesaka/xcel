@@ -346,6 +346,8 @@ test "文字列の関数" {
       ("VALUE(\"1,000\")", n(1000.0)),
       ("VALUE(\"a\")", err(Value)),
       ("VALUE(3)", n(3.0)),
+      ("VALUE(TRUE)", err(Value)),
+      ("VALUE(1=2)", err(Value)),
     ],
     env,
   )
