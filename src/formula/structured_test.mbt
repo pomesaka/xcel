@@ -24,6 +24,7 @@ fn test_tables() -> Array[@core.SheetTable] {
         calculated: None,
         totals_formula: None,
       }),
+      auto_filter: None,
     },
   }
   [

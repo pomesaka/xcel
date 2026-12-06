@@ -10,6 +10,7 @@ fn table_of(name : String, a1 : String, cols : Array[String]) -> @core.Table {
       calculated: None,
       totals_formula: None,
     }),
+    auto_filter: None,
   }
 }
 
@@ -79,6 +80,30 @@ test "Workbook::add_table: 決まりに合わない表を断り、ブックを�
       "InvalidTable",
     ),
     (
+      "オートフィルターが表の下へはみ出す",
+      "T",
+      {
+        ..table_of("A", "A1:B3", ["a", "b"]),
+        auto_filter: Some({
+          range: @core.Range::parse("A1:B4").unwrap(),
+          columns: [],
+        }),
+      },
+      "InvalidTable",
+    ),
+    (
+      "オートフィルターが表の右へはみ出す",
+      "T",
+      {
+        ..table_of("A", "A1:B3", ["a", "b"]),
+        auto_filter: Some({
+          range: @core.Range::parse("A1:C3").unwrap(),
+          columns: [],
+        }),
+      },
+      "InvalidTable",
+    ),
+    (
       "集計の行が負",
       "T",
       { ..table_of("A", "A1:A3", ["a"]), totals_rows: -1, },
@@ -105,6 +130,15 @@ test "Workbook::add_table: 見出しと集計の無い 1 行の表、隣り合�
   let wb = table_book()
   let bare = { ..table_of("Bare", "E1:E1", ["a"]), header_rows: 0, }
   assert_true(wb.add_table("S", bare) is Ok(_))
+  // 表と同じ範囲のオートフィルターは受ける
+  let filtered = {
+    ..table_of("Filtered", "F1:F3", ["a"]),
+    auto_filter: Some({
+      range: @core.Range::parse("F1:F3").unwrap(),
+      columns: [],
+    }),
+  }
+  assert_true(wb.add_table("T", filtered) is Ok(_))
   assert_true(wb.add_table("S", table_of("Next", "D2:D5", ["x"])) is Ok(_))
   assert_eq(wb.sheet("S").unwrap().tables().map(t => t.name), [
     "Sales", "Bare", "Next",
@@ -347,4 +381,157 @@ test "表の列と行の削除を元に戻すと、表の範囲、列、見出�
       msg=@debug.to_string(e),
     )
   }
+}
+
+///|
+/// 表の中の範囲（オートフィルター、sortState）の移し方。xlsx の保存（save_table）も同じ関数を通す。
+test "Table::inner_after: 端が表の境にあれば表の新しい境に合わせ、ほかは範囲と同じにずらす" {
+  let t = { ..table_of("T", "A2:B7", ["a", "b"]), totals_rows: 1, }
+  let bare = { ..table_of("T", "A2:B7", ["a", "b"]), header_rows: 0, }
+  // (what, 表, 中の範囲, 編集, 結果)
+  let cases : Array[(String, @core.Table, String, @core.LineEdit, String)] = [
+    (
+      "集計を除く範囲は、集計の行の位置への挿入で伸びる",
+      t,
+      "A2:B6",
+      Insert(axis=Rows, at=6, count=1, across=Whole),
+      "A2:B7",
+    ),
+    (
+      "データの行の範囲は、最初のデータの行への挿入で伸びる",
+      t,
+      "A3:B6",
+      Insert(axis=Rows, at=2, count=2, across=Whole),
+      "A3:B8",
+    ),
+    (
+      "データの行の削除で縮む",
+      t,
+      "A3:A6",
+      Delete(axis=Rows, at=3, count=1, across=Whole),
+      "A3:A5",
+    ),
+    (
+      "境に無い端は範囲と同じにずらす",
+      t,
+      "A4:B5",
+      Insert(axis=Rows, at=0, count=1, across=Whole),
+      "A5:B6",
+    ),
+    (
+      "列の挿入は範囲と同じにずらす",
+      t,
+      "A2:B6",
+      Insert(axis=Cols, at=0, count=1, across=Whole),
+      "B2:C6",
+    ),
+    (
+      "境に無い下端は、集計の行の位置への挿入で変わらない",
+      t,
+      "A2:B4",
+      Insert(axis=Rows, at=6, count=1, across=Whole),
+      "A2:B4",
+    ),
+    (
+      "見出しの無い表の最初の行への挿入は、伸びずにずれる",
+      bare,
+      "A2:B7",
+      Insert(axis=Rows, at=1, count=1, across=Whole),
+      "A3:B8",
+    ),
+    (
+      "集計の無い表の最後の行の次への挿入では伸びない",
+      { ..t, totals_rows: 0, },
+      "A2:B7",
+      Insert(axis=Rows, at=7, count=1, across=Whole),
+      "A2:B7",
+    ),
+  ]
+  for c in cases {
+    let (what, table, inner, e, want) = c
+    let edits = [e]
+    let new = table.after_edit(e).unwrap().range
+    let got = table.inner_after(
+      new,
+      @core.Range::parse(inner).unwrap(),
+      edits[:],
+    )
+    assert_eq(got.map(r => r.to_a1()), Some(want), msg=what)
+  }
+}
+
+///|
+test "Table::after_edit: 表のオートフィルターは範囲と条件の列が表と一緒に動く" {
+  let cond = (col : Int32) => @core.FilterColumn::{
+    col,
+    criterion: Values(values=["x"], blank=false),
+  }
+  // 表 B2:D6（見出し 1、集計 1）、オートフィルター B2:D5、条件は 0 と 2 の列
+  let t = {
+    ..table_of("T", "B2:D6", ["a", "b", "c"]),
+    totals_rows: 1,
+    auto_filter: Some({
+      range: @core.Range::parse("B2:D5").unwrap(),
+      columns: [cond(0), cond(2)],
+    }),
+  }
+  // (what, 編集, 結果の範囲と条件の列)。範囲の境の決まりは Table::inner_after のテストで確かめ、ここはつながりの代表だけ
+  let cases : Array[(String, @core.LineEdit, (String, Array[Int32]))] = [
+    (
+      "集計の行の位置への挿入で伸びる",
+      Insert(axis=Rows, at=5, count=1, across=Whole),
+      ("B2:D6", [0, 2]),
+    ),
+    (
+      "表の上への挿入でずれる",
+      Insert(axis=Rows, at=1, count=1, across=Whole),
+      ("B3:D6", [0, 2]),
+    ),
+    (
+      "表の次の行への挿入では変わらない",
+      Insert(axis=Rows, at=6, count=1, across=Whole),
+      ("B2:D5", [0, 2]),
+    ),
+    (
+      "データの行の削除で縮む",
+      Delete(axis=Rows, at=3, count=1, across=Whole),
+      ("B2:D4", [0, 2]),
+    ),
+    (
+      "中への列の挿入で、右の条件の列がずれる",
+      Insert(axis=Cols, at=2, count=1, across=Whole),
+      ("B2:E5", [0, 3]),
+    ),
+    (
+      "左端の位置への列の挿入で、表ごとずれる",
+      Insert(axis=Cols, at=1, count=1, across=Whole),
+      ("C2:E5", [0, 2]),
+    ),
+    (
+      "条件のある列の削除で、その条件が消えて詰まる",
+      Delete(axis=Cols, at=1, count=1, across=Whole),
+      ("B2:C5", [1]),
+    ),
+    (
+      "条件の無い列の削除で、右の条件の列が詰まる",
+      Delete(axis=Cols, at=2, count=1, across=Whole),
+      ("B2:C5", [0, 1]),
+    ),
+  ]
+  for c in cases {
+    let (what, e, want) = c
+    let af = t.after_edit(e).unwrap().auto_filter.unwrap()
+    assert_eq((af.range.to_a1(), af.columns.map(f => f.col)), want, msg=what)
+  }
+  // 表より狭いオートフィルターの列が全部消える削除は断る（保存の save_table も断る）
+  let narrow = {
+    ..t,
+    auto_filter: Some({
+      range: @core.Range::parse("B2:B5").unwrap(),
+      columns: [],
+    }),
+  }
+  assert_true(
+    narrow.after_edit(Delete(axis=Cols, at=1, count=1, across=Whole)) is Err(_),
+  )
 }

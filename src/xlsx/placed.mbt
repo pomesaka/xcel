@@ -687,41 +687,6 @@ fn put_edits(
 }
 
 ///|
-/// 表の中の範囲（autoFilter、sortState、sortCondition の ref）が移る先。new は表の範囲の編集の後。
-/// 行の端が表の境（表の最初の行、最初のデータの行、最後のデータの行、最後の行）にあれば、表の新しい境に合わせる。
-/// WHY: 表は集計の行の位置への挿入で伸び、最初のデータの行への挿入で見出しの下に行が入るが、range_after は
-/// 範囲の端への挿入で伸ばさない。中の範囲を range_after だけで動かすと、足した行が絞り込みと並べ替えの外に出る
-fn TablePlace::inner_after(
-  self : TablePlace,
-  new : @core.Range,
-  inner : @core.Range,
-  moves : ArrayView[@core.LineEdit],
-) -> @core.Range? {
-  guard @core.range_after(moves, inner) is Some(base) else { return None }
-  let old = self.table.range
-  let data_first = (r : @core.Range) => r.start.row + self.table.header_rows
-  let data_last = (r : @core.Range) => r.end.row - self.table.totals_rows
-  let first = if inner.start.row == old.start.row {
-    new.start.row
-  } else if inner.start.row == data_first(old) {
-    data_first(new)
-  } else {
-    base.start.row
-  }
-  let last = if inner.end.row == old.end.row {
-    new.end.row
-  } else if inner.end.row == data_last(old) {
-    data_last(new)
-  } else {
-    base.end.row
-  }
-  Some({
-    start: { ..base.start, row: first, },
-    end: { ..base.end, row: last, },
-  })
-}
-
-///|
 /// 要素とその子孫の ref の属性を、shift で移した範囲にする。変わったら true。
 fn shift_refs(
   name : String,
@@ -800,7 +765,7 @@ fn save_table(
       ),
     )
   }
-  let shift = (r : @core.Range) => t.inner_after(range, r, moves[:])
+  let shift = (r : @core.Range) => t.table.inner_after(range, r, moves[:])
   for c in top.children {
     let slice = src.slice(c.span.start, c.span.end)
     match c.name {

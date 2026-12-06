@@ -19,6 +19,12 @@ pub(all) struct Table {
   totals_rows : Int32
   /// 左から順の列。数は範囲の列の数と同じ
   columns : Array[TableColumn]
+  /// 表のオートフィルター（xlsx の table の子の autoFilter）。シートのオートフィルターと同じ型で、別に持つ。
+  /// 範囲は表の中で、行と列の編集では Table::after_edit が表と一緒に動かす。部品に autoFilter が無いか、
+  /// ref の無い autoFilter（ref は省ける属性）なら None。
+  /// 今読むのは範囲だけ（SUBTOTAL の行の見え方、Sheet::filtered_row）。条件（columns）は、画面の ▼ と絞り込みの
+  /// 書き換えを足すときのために持つ。保存は部品の filterColumn を書き直し、この columns からは書かない
+  auto_filter : AutoFilter?
 }
 
 ///|
@@ -66,10 +72,16 @@ pub fn Table::column_index(self : Table, name : String) -> Int32? {
 }
 
 ///|
-/// 表の形の決まり（範囲、見出しと集計の行の数、列の数と名前）に合わなければ、その理由。
+/// 表の形の決まり（範囲、見出しと集計の行の数、列の数と名前、オートフィルターの範囲が表の中）に合わなければ、その理由。
 fn Table::shape_error(self : Table) -> String? {
   if self.name.is_empty() {
     return Some("名前が空")
+  }
+  if self.auto_filter is Some(af) &&
+    !(self.range.contains(af.range.start) && self.range.contains(af.range.end)) {
+    return Some(
+      "オートフィルターの範囲 \{af.range.to_a1()} が表の範囲 \{self.range.to_a1()} の外に出る",
+    )
   }
   if self.header_rows < 0 || self.header_rows > 1 {
     return Some("見出しの行の数 \{self.header_rows} は 0 か 1")
@@ -207,7 +219,67 @@ fn new_column_names(taken : Array[TableColumn], count : Int32) -> Array[String] 
 /// 計算列か集計の式があれば、最初のデータの行への挿入と、その行を含む削除も断る。式の A1 の参照を、Excel がどの行を基準に
 /// 読むかを確かめていないため。FIXME: Excel が最初のデータの行の挿入と削除で calculatedColumnFormula をどう書くかを確かめる。
 /// FIXME: 見出しか集計の行の削除、データの行と列の全部の削除、表を丸ごと含む帯の編集は、Excel は受ける（未検証）。今は断る
+///
+/// 表のオートフィルターは、範囲を Table::inner_after で、条件の列を filter_col_after で動かす（xlsx の保存が部品の
+/// autoFilter を書き直すのと同じ決まり）。オートフィルターの範囲が全部消える編集（表より狭いオートフィルターの列を
+/// 全部消す）は断る。シートのオートフィルター（AutoFilter::after_edit）は消して通すが、表の部品は保存（save_table）が
+/// 同じ編集を「the range … would be deleted」で断るので、編集の時点でそろえて断る。
 pub fn Table::after_edit(self : Table, e : LineEdit) -> Result[Table, String] {
+  let moved = match self.after_edit_shape(e) {
+    Ok(t) => t
+    Err(m) => return Err(m)
+  }
+  guard self.auto_filter is Some(af) else { return Ok(moved) }
+  let edits = [e]
+  guard self.inner_after(moved.range, af.range, edits[:]) is Some(range) else {
+    return Err(
+      "the auto filter \{af.range.to_a1()} of the table \{self.name} would be deleted",
+    )
+  }
+  let columns = af.columns.filter_map(c => {
+    filter_col_after(af.range, range, edits[:], c.col).map(col => { ..c, col, })
+  })
+  Ok({ ..moved, auto_filter: Some({ range, columns, }), })
+}
+
+///|
+/// 表の中の範囲（オートフィルター、xlsx の sortState と sortCondition の ref）が移る先。new は表の範囲の編集の後。
+/// 行の端が表の境（表の最初の行、最初のデータの行、最後のデータの行、最後の行）にあれば、表の新しい境に合わせる。
+/// WHY: 表は集計の行の位置への挿入で伸び、最初のデータの行への挿入で見出しの下に行が入るが、range_after は
+/// 範囲の端への挿入で伸ばさない。中の範囲を range_after だけで動かすと、足した行が絞り込みと並べ替えの外に出る
+pub fn Table::inner_after(
+  self : Table,
+  new : Range,
+  inner : Range,
+  edits : ArrayView[LineEdit],
+) -> Range? {
+  guard range_after(edits, inner) is Some(base) else { return None }
+  let old = self.range
+  let data_first = (r : Range) => r.start.row + self.header_rows
+  let data_last = (r : Range) => r.end.row - self.totals_rows
+  let first = if inner.start.row == old.start.row {
+    new.start.row
+  } else if inner.start.row == data_first(old) {
+    data_first(new)
+  } else {
+    base.start.row
+  }
+  let last = if inner.end.row == old.end.row {
+    new.end.row
+  } else if inner.end.row == data_last(old) {
+    data_last(new)
+  } else {
+    base.end.row
+  }
+  Some({
+    start: { ..base.start, row: first, },
+    end: { ..base.end, row: last, },
+  })
+}
+
+///|
+/// 表の範囲と列を 1 つの行か列の編集で動かす（Table::after_edit の、オートフィルターを除く部分）。
+fn Table::after_edit_shape(self : Table, e : LineEdit) -> Result[Table, String] {
   let range = self.range
   let name = self.name
   if e.across() is Band(..) {
@@ -392,4 +464,21 @@ pub fn Sheet::write_table_header(
     return Ok(cell.with_value(Text(name)))
   }
   Ok(cell)
+}
+
+///|
+/// 行が、条件のあるオートフィルター（シートのか、シートの表の）の、見出しの次の行から最後の行の中にあるか。
+/// 隠れたこの行を、SUBTOTAL と AGGREGATE がフィルターで隠れた行とみなす（@calc の行の見え方）。
+/// 条件の無いオートフィルター（▼ だけの表）は行を隠さないので、その範囲で隠れた行は手で隠した行とみなす。
+/// 根拠: ConditionalFormattingSamples.xlsx（Apache POI のテストデータ）で、条件の無い表の範囲の隠れた行を、
+/// Excel が保存した SUBTOTAL(9, …) は数え、条件のある表の範囲の隠れた行は数えない。
+pub fn Sheet::filtered_row(self : Sheet, row : Int32) -> Bool {
+  let in_body = (f : AutoFilter?) => {
+    f.filter(af => !af.columns.is_empty()).bind(af => af.body_rows())
+    is Some((first, last)) &&
+    row >= first &&
+    row <= last
+  }
+  in_body(self.auto_filter) ||
+  self.tables.iter().any(t => in_body(t.auto_filter))
 }

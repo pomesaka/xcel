@@ -996,6 +996,7 @@ test "set: 表の見出しに、列の名前にそろえると今と同じにな
       { name: "Column1", calculated: None, totals_formula: None, },
       { name: "b", calculated: None, totals_formula: None, },
     ],
+    auto_filter: None,
   })
   .unwrap()
   let s = State::new("t.xlsx", Built(wb), 46024.0)

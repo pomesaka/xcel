@@ -943,8 +943,8 @@ fn Calc::row_readers(
 }
 
 ///|
-/// 行の見え方。オートフィルターの範囲（見出しの行を除く）の中で隠れた行は、フィルターで隠れた行とみなす。
-/// シートが無ければ見える行。
+/// 行の見え方。条件のあるオートフィルター（シートのか表の）の範囲で隠れた行は、フィルターで隠れた行とみなす
+/// （決まりは core の Sheet::filtered_row）。シートが無ければ見える行。
 fn Calc::row_visibility(
   self : Calc,
   sheet : String,
@@ -955,10 +955,10 @@ fn Calc::row_visibility(
     s.row_info(row) is Some({ hidden: true, .. }) else {
     return Shown
   }
-  match s.auto_filter() {
-    Some({ range, .. }) if row > range.start.row && row <= range.end.row =>
-      Filtered
-    _ => Hidden
+  if s.filtered_row(row) {
+    Filtered
+  } else {
+    Hidden
   }
 }
 

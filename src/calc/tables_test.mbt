@@ -25,6 +25,7 @@ fn table_book(cells : Array[(String, Spec)]) -> @core.Workbook {
     header_rows: 1,
     totals_rows: 1,
     columns: cols(["a", "b", "c"]),
+    auto_filter: None,
   })
   .unwrap()
   book
@@ -34,6 +35,7 @@ fn table_book(cells : Array[(String, Spec)]) -> @core.Workbook {
     header_rows: 1,
     totals_rows: 0,
     columns: cols(["q"]),
+    auto_filter: None,
   })
   .unwrap()
   book
