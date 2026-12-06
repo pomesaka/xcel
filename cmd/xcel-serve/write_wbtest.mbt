@@ -957,3 +957,24 @@ test "元に戻す: 書き戻す式は、書く前の種類（普通の式か、
     assert_eq(kind is Normal, c.2, msg=c.0)
   }
 }
+
+///|
+test "POST /api/set: メモのあるセルに書いても、中身を消しても、xlsx のメモは残る" {
+  let s = write_state()
+  let e = Edits::new()
+  let at = @core.CellRef::parse("D4").unwrap()
+  let memo : @core.Note = Memo({ author: "x", at: None, text: "n", })
+  s.book.sheet("Zeta").unwrap().set(at, @core.Cell::new(Empty, note=memo))
+  |> ignore
+  for
+    body in [
+      "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"D4\",\"value\":5}]}", "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"D4\",\"value\":null}]}",
+    ] {
+    assert_eq(send(s, e, body).0, 200, msg=body)
+    assert_eq(
+      s.book.sheet("Zeta").unwrap().get(at).bind(c => c.note),
+      Some(memo),
+      msg=body,
+    )
+  }
+}

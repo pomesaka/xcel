@@ -269,6 +269,7 @@ fn[P : PartSource] read_sheet(
     }
   }
   expand_shared(part, sheet, shared)
+  read_cell_notes(archive, part, sheet)
   shared
 }
 

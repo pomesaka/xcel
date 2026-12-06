@@ -155,9 +155,11 @@ pub struct Cell {
   formula : Formula?
   style : Int32
   phonetic : String?
+  note : Note?
 }
-pub fn Cell::new(Value, formula? : Formula, style? : Int32, phonetic? : String) -> Self
+pub fn Cell::new(Value, formula? : Formula, style? : Int32, phonetic? : String, note? : Note) -> Self
 pub fn Cell::with_formula(Self, Formula?) -> Self
+pub fn Cell::with_note(Self, Note?) -> Self
 pub fn Cell::with_style(Self, Int32) -> Self
 pub fn Cell::with_value(Self, Value) -> Self
 
@@ -640,6 +642,19 @@ pub(all) enum NotRestored {
   Layout(String, LayoutPart)
   Names
   Formula(String, CellRef)
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Note {
+  Memo(NoteEntry)
+  Thread(Array[NoteEntry])
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct NoteEntry {
+  author : String
+  at : String?
+  text : String
 }
 
 pub struct NumFmt {

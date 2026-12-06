@@ -55,7 +55,7 @@ test "CommentBook: 全部を読み、id で置き換え、セルと印は未解�
   assert_eq(book.at("S", 2, 2).map(c => c.id), ["c1"])
   assert_eq(book.at("S", 0, 0).length(), 0)
   assert_eq(book.at("T", 2, 2).length(), 0)
-  assert_eq(book.corners("S").map(m => (m.0, m.1)), [(1, 2)])
+  assert_eq(book.corners("S").map(m => (m.0, m.1)), [(1, 1)])
   // 返事が届くと置き換わり、並びは変わらない
   book.put(
     @comment.Comment::from_json(
@@ -142,11 +142,11 @@ test "listed: シートの順、行、列の順。絞り込みと、名前に無
 }
 
 ///|
-test "corners: 範囲の右上の角に 1 つ。重なったら届いていない、返事あり、返事待ちの順。順を逆にしても同じ" {
+test "corners: 範囲の左上のセルに 1 つ。重なったら届いていない、返事あり、返事待ちの順。順を逆にしても同じ" {
   let list = [
     comment_on("c1", "S", "A1:C4", ["human"], false, false),
-    comment_on("c2", "S", "C1", ["human", "claude"], false, false),
-    comment_on("c3", "S", "B1:C2", ["human"], false, true),
+    comment_on("c2", "S", "A1", ["human", "claude"], false, false),
+    comment_on("c3", "S", "A1:B2", ["human"], false, true),
     comment_on("c4", "S", "E5", ["human"], false, false),
     comment_on("c5", "S", "F6", ["human"], true, true),
     comment_on("c6", "T", "A1", ["human"], false, true),
@@ -159,7 +159,7 @@ test "corners: 範囲の右上の角に 1 つ。重なったら届いていな�
     }
     let got = book.corners("S")
     got.sort_by((a, b) => a.0.compare(b.0))
-    assert_eq(got, [(0, 2, Unsent), (4, 4, Waiting)], msg="rev=\{rev}")
+    assert_eq(got, [(0, 0, Unsent), (4, 4, Waiting)], msg="rev=\{rev}")
   }
 }
 

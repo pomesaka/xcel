@@ -32,6 +32,8 @@ priv enum KeyAction {
   Save
   /// オートフィルターを付けるか外す（⌘⇧L。Excel と同じ）
   ToggleFilter
+  /// ⌘A。値の続く範囲を選び、もう一度でシートの全部を選ぶ（Excel と同じ。select_all_range）
+  SelectAll
   /// 検索の面を開く（⌘F）。true は置換の行も出す（⌘H か Ctrl+H）。
   Find(Bool)
   /// 上の帯（シートのタブ）へ focus を移す（Excel の F6）。格子の中では Tab がセルを動かすので、キーだけで帯へ出る道。
@@ -84,6 +86,7 @@ fn key_action(
       "b" | "B" if !shift => Bold
       "s" | "S" if !shift => Save
       "l" | "L" if shift => ToggleFilter
+      "a" | "A" if !shift => SelectAll
       "f" | "F" if !shift => Find(false)
       "h" | "H" if !shift => Find(true)
       _ => Pass
