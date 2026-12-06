@@ -103,4 +103,8 @@ test "読めない名前（括弧の無い和の印刷範囲）は、それを�
   assert_eq(value(book, "B1"), n(10.0))
   assert_eq(value(book, "C1"), n(7.0))
   assert_eq(r.changed, keys(["B1", "D1"]))
+  // 名前の中の参照が分からないので、どのセルを書いても C1 は古いかもしれない（保存で Excel に計算し直させる）
+  assert_eq(r.stale.map(s => s.0), [key("C1")])
+  let r = set_value(calc, "Z9", n(1.0))
+  assert_eq(r.stale.map(s => s.0), [key("C1")])
 }

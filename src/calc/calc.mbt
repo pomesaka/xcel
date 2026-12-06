@@ -30,8 +30,8 @@ pub(all) struct Report {
   /// set_cell では書いたセルの下流（計算できない式を経由した先も含む）、recalc_all では skipped の全部、
   /// recalc_missing では保存された値の無いものと、時計を読む式（TODAY、NOW）の下流。読む先の分からない式（読めない式、揮発性の関数か評価で決まる参照を含む式）は、
   /// どのセルを書いても下流とみなす。保存で、開いた Excel に計算し直させるかを決めるのに使う。順は skipped と同じ。
+  /// 読めない定義された名前を使う式も、名前の中の参照が分からないので、どのセルを書いても下流とみなす。
   /// FIXME: 計算できない配列数式は範囲を覚えないので、範囲の持ち主でないセルを読む式から先は下流に入らない。
-  /// 読めない定義された名前の中の参照も、読む先に入らない（Anything にするのが安全）
   stale : Array[(CellKey, Skip)]
 }
 
@@ -366,7 +366,11 @@ fn Calc::register(self : Calc, key : CellKey, formula : @core.Formula) -> Unit {
   })
   let missing = self.missing_functions(key.sheet, expr, [])
   if missing.length() > 0 {
-    let reads = if is_volatile || has_dynamic {
+    // missing の中のブックにある名前は、読めない名前（読める名前は中をたどり、名前自身は入らない）
+    let unreadable_name = missing
+      .iter()
+      .any(m => self.name_text(key.sheet, m) is Some(_))
+    let reads = if is_volatile || has_dynamic || unreadable_name {
       Anything
     } else {
       for p in precedents {
