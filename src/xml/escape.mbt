@@ -239,3 +239,81 @@ fn first_invalid_char(s : StringView) -> Int32? {
   }
   None
 }
+
+///|
+/// Reader が返したバイト列の一部（UTF-8 として確かめ済み）を、そのまま文字列にする。参照は戻さない。
+pub fn utf8_string(v : BytesView) -> String {
+  @utf8.decode_lossy(v)
+}
+
+///|
+/// Reader が返した文字データ（`Event::Text` の中身）を、意味の文字列にする。`unescape_text` と同じ規則。
+pub fn unescape_utf8(raw : BytesView) -> String {
+  unescape(utf8_string(raw), false)
+}
+
+///|
+/// `s[i]` から始まる UTF-8 の 1 文字の code point とバイトの数。最短でない形、サロゲート、U+10FFFF を超える値、
+/// 途中で切れた並びは None。
+fn utf8_decode_at(s : BytesView, i : Int32) -> (Int32, Int32)? {
+  let n = s.length()
+  let b0 = s.unsafe_get(i).to_int()
+  let (len, min, init) = if b0 < 0x80 {
+    return Some((b0, 1))
+  } else if b0 >= 0xC2 && b0 <= 0xDF {
+    (2, 0x80, b0 & 0x1F)
+  } else if b0 >= 0xE0 && b0 <= 0xEF {
+    (3, 0x800, b0 & 0x0F)
+  } else if b0 >= 0xF0 && b0 <= 0xF4 {
+    (4, 0x10000, b0 & 0x07)
+  } else {
+    return None
+  }
+  guard i + len <= n else { return None }
+  let mut cp = init
+  for k in 1..<len {
+    let b = s.unsafe_get(i + k).to_int()
+    guard (b & 0xC0) == 0x80 else { return None }
+    cp = (cp << 6) | (b & 0x3F)
+  }
+  guard cp >= min && cp <= 0x10FFFF && !(cp >= 0xD800 && cp <= 0xDFFF) else {
+    return None
+  }
+  Some((cp, len))
+}
+
+///|
+/// `s[i]` から始まる文字が、UTF-8 として読めて XML 1.0 の Char なら、そのバイトの数。でなければ 0。
+fn utf8_xml_char_len(s : BytesView, i : Int32) -> Int32 {
+  match utf8_decode_at(s, i) {
+    Some((cp, len)) if is_xml_char(cp) => len
+    _ => 0
+  }
+}
+
+///|
+/// UTF-8 として読めないか、XML 1.0 の Char でない最初の文字のバイトの位置。全部 Char なら None。
+fn first_invalid_utf8(s : BytesView) -> Int32? {
+  let mut i = 0
+  while i < s.length() {
+    let c = s.unsafe_get(i).to_int()
+    if c >= 0x20 && c < 0x80 {
+      i += 1
+      continue
+    }
+    match utf8_xml_char_len(s, i) {
+      0 => return Some(i)
+      len => i += len
+    }
+  }
+  None
+}
+
+///|
+/// バイト列が UTF-8 として読め、どの文字も XML 1.0 の Char なら何もしない。でなければ XmlError（offset はバイト位置）。
+/// Reader を通さずに部品の一部を文字列にする前に、部品全体を確かめるのに使う。
+pub fn check_chars(bytes : BytesView) -> Unit raise XmlError {
+  if first_invalid_utf8(bytes) is Some(i) {
+    raise XmlError(offset=i, message="character not allowed in XML")
+  }
+}

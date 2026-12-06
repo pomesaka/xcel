@@ -30,10 +30,10 @@ test "属性の値: 書かれたままのタブと改行は空白、参照は残
     let (raw, want) = c
     let src = "<a x=\"\{raw}\"/>"
     assert_eq(@xml.parse(src).root().attr("x"), Some(want))
-    guard @xml.Reader(src).next() is Some(StartTag(tag)) else {
+    guard @xml.Reader(@utf8.encode(src)).next() is Some(StartTag(tag)) else {
       fail("expected a start tag")
     }
-    assert_eq(tag.attrs[0].value(), want)
+    assert_eq(tag.attrs()[0].value(), want)
   }
 }
 

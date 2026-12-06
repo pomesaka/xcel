@@ -36,6 +36,48 @@ fn parse_bytes(
 }
 
 ///|
+/// 部品の文字。BOM を外した UTF-8 のバイト列で持ち、位置はバイトで数える。
+/// WHY String にしない: シートの部品は大きく（実際のブックで 9.6MB）、UTF-16 の String にすると 2 倍の大きさを取る。
+/// 位置（Span、編集の (始まり, 終わり, 文字)）は、ここから読んだ Reader の位置なので、切り出しはこの型の関数だけで行う。
+priv struct Src {
+  bytes : BytesView
+}
+
+///|
+/// 文字列から作る。部品の一部を文字列で組み立てた所を、Reader で読み直すときに使う。
+fn Src::of_string(s : StringView) -> Src {
+  Src::{ bytes: @utf8.encode(s), }
+}
+
+///|
+fn Src::length(self : Src) -> Int32 {
+  self.bytes.length()
+}
+
+///|
+/// [start, end) の文字。Reader で確かめた範囲か、check_chars で確かめた部品から切る。
+fn Src::slice(self : Src, start : Int32, end : Int32) -> String {
+  @xml.utf8_string(self.bytes[start:end])
+}
+
+///|
+/// [start, end) を写さずに切る。位置は切った所からの数え直しになる。
+fn Src::sub(self : Src, start : Int32, end : Int32) -> Src {
+  Src::{ bytes: self.bytes[start:end], }
+}
+
+///|
+/// from から先で pattern が始まる位置。
+fn Src::find(self : Src, pattern : Bytes, from~ : Int32 = 0) -> Int32? {
+  self.bytes[from:].find(pattern).map(i => from + i)
+}
+
+///|
+fn Src::reader(self : Src) -> @xml.Reader {
+  @xml.Reader(self.bytes)
+}
+
+///|
 /// 修飾名から接頭辞を除いた名前。xlsx の部品は既定の名前空間で書かれることが多いが、
 /// `x:row` のように接頭辞を付けて書くものもあるので、局所名で比べる。
 fn local_name(name : StringView) -> StringView {
@@ -43,6 +85,17 @@ fn local_name(name : StringView) -> StringView {
     Some((_, l)) => l
     None => name
   }
+}
+
+///|
+/// Reader の名前（バイト列）から接頭辞を除いた名前。
+fn tag_local(name : BytesView) -> BytesView {
+  for i in 0..<name.length() {
+    if name.unsafe_get(i) == b':' {
+      return name[i + 1:]
+    }
+  }
+  name
 }
 
 ///|

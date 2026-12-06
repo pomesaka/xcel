@@ -4,12 +4,13 @@ fn event_label(ev : @xml.Event, depth : Int32) -> String {
   let kind = match ev {
     Decl(_) => "decl"
     StartTag(t) =>
-      (if t.self_closing { "empty " } else { "start " }) + t.name.to_owned()
-    EndTag(name~, ..) => "end " + name.to_owned()
+      (if t.self_closing { "empty " } else { "start " }) +
+      @xml.utf8_string(t.name)
+    EndTag(name~, ..) => "end " + @xml.utf8_string(name)
     Text(_) => "text"
     CData(_) => "cdata"
     Comment(_) => "comment"
-    Pi(target~, ..) => "pi " + target.to_owned()
+    Pi(target~, ..) => "pi " + @xml.utf8_string(target)
     Doctype(_) => "doctype"
   }
   "\{kind}@\{depth}"
@@ -18,7 +19,7 @@ fn event_label(ev : @xml.Event, depth : Int32) -> String {
 ///|
 test "Reader は出来事を文書の順に返し、最後は None" {
   let src = "<?xml version=\"1.0\"?>\n<!DOCTYPE r><!-- c --><r><a><b/>t<![CDATA[x]]></a><?p d?></r>\n"
-  let r = @xml.Reader(src)
+  let r = @xml.Reader(@utf8.encode(src))
   let got = []
   while r.next() is Some(ev) {
     got.push(event_label(ev, r.depth()))
@@ -33,35 +34,37 @@ test "Reader は出来事を文書の順に返し、最後は None" {
 ///|
 test "Reader の出来事の範囲をつなぐと、元の文字列に戻る" {
   for src in roundtrip_cases {
-    let r = @xml.Reader(src)
-    let buf = StringBuilder()
+    let bytes = @utf8.encode(src)
+    let r = @xml.Reader(bytes)
+    let buf = Buffer()
     let mut prev_end = 0
     while r.next() is Some(_) {
       assert_eq(r.event_start(), prev_end)
       prev_end = r.event_end()
-      buf.write_view(src.unsafe_view(start=r.event_start(), end=r.event_end()))
+      buf.write_bytesview(bytes[r.event_start():r.event_end()])
     }
-    assert_eq(buf.to_string(), src)
+    assert_eq(buf.to_bytes(), bytes)
   }
 }
 
 ///|
 test "Reader の範囲で要素を1つ差し替えると、ほかは元のまま" {
   let src = "<sheetData><row r=\"1\"><c r=\"A1\"><v>1</v></c><c r=\"B1\" s='2'><v>2</v></c><c r=\"C1\"/></row></sheetData>"
-  let r = @xml.Reader(src)
+  let bytes = @utf8.encode(src)
+  let r = @xml.Reader(bytes)
   let mut start = -1
   let mut end = -1
   while r.next() is Some(ev) {
     match ev {
-      StartTag(t) if t.name == "c" && t.attrs.iter().any(a => a.raw == "B1") =>
+      StartTag(t) if t.name == b"c" && t.attr(b"r") == Some(b"B1"[:]) =>
         start = r.event_start()
-      EndTag(name="c", ..) if start >= 0 && end < 0 => end = r.event_end()
+      EndTag(name=b"c", ..) if start >= 0 && end < 0 => end = r.event_end()
       _ => ()
     }
   }
-  let replaced = src.unsafe_view(start=0, end=start).to_owned() +
+  let replaced = @xml.utf8_string(bytes[0:start]) +
     "<c r=\"B1\"><v>9</v></c>" +
-    src.unsafe_view(start=end, end=src.length()).to_owned()
+    @xml.utf8_string(bytes[end:])
   assert_eq(
     replaced, "<sheetData><row r=\"1\"><c r=\"A1\"><v>1</v></c><c r=\"B1\"><v>9</v></c><c r=\"C1\"/></row></sheetData>",
   )

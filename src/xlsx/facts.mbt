@@ -45,7 +45,7 @@ fn Book::part_facts(
   let refused = (cols : Bool) => {
     refusal(() => check_sheet_movable(part, src, top, true, cols, []))
   }
-  let slice = (s : Span) => src.unsafe_substring(start=s.start, end=s.end)
+  let slice = (s : Span) => src.slice(s.start, s.end)
   let hyperlinks = []
   let ext_lists = []
   for c in top.children {

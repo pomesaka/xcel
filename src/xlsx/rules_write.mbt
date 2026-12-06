@@ -16,13 +16,13 @@ let after_data_validations : Array[String] = [
 ///|
 /// 根の直下の子 c の今の文字。part_edits が書き直していれば、その文字を all から抜いて返す。
 fn take_child_text(
-  src : String,
+  src : Src,
   all : Array[(Int32, Int32, String)],
   span : Span,
 ) -> String {
   match all.search_by(e => e.0 == span.start && e.1 == span.end) {
     Some(j) => all.remove(j).2
-    None => src.unsafe_substring(start=span.start, end=span.end)
+    None => src.slice(span.start, span.end)
   }
 }
 
@@ -33,24 +33,26 @@ fn element_children(
   text : String,
   name : String,
 ) -> Array[String] raise XlsxError {
-  let top = top_level(part, text)
+  let src = Src::of_string(text)
+  let top = top_level(part, src)
   top.children
   .filter(c => c.name == name)
-  .map(c => text.unsafe_substring(start=c.span.start, end=c.span.end))
+  .map(c => src.slice(c.span.start, c.span.end))
 }
 
 ///|
 /// 開始タグの文字（`<x a="1">` か `<x a="1"/>`）。
 fn start_tag_text(part : String, text : String) -> String raise XlsxError {
-  let top = top_level(part, text)
-  text.unsafe_substring(start=top.root.start, end=top.root.tag_end)
+  let src = Src::of_string(text)
+  let top = top_level(part, src)
+  src.slice(top.root.start, top.root.tag_end)
 }
 
 ///|
 /// 元の要素を消し、first の位置に text を置く編集を all に入れる。元が無ければ、after の子の前（無ければ最後の子の後）に足す。
 fn replace_elements(
   part : String,
-  src : String,
+  src : Src,
   all : Array[(Int32, Int32, String)],
   spans : Array[Span],
   after : Array[String],

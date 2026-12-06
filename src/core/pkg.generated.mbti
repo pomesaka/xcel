@@ -142,6 +142,7 @@ pub(all) struct CellRef {
   col : Int32
 }
 pub fn CellRef::parse(StringView) -> Self?
+pub fn CellRef::parse_ascii(BytesView) -> Self?
 pub fn CellRef::to_a1(Self) -> String
 
 #derive(Eq, @debug.Debug)

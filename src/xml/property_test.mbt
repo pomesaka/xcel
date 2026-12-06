@@ -107,12 +107,12 @@ test "乱数の文書: 書き戻しが一致し、Reader の範囲がつなが�
     assert_eq(@xml.parse(src).to_string(), src, msg=src)
     let bytes = @utf8.encode(src)
     assert_eq(@xml.parse_bytes(bytes).to_bytes(), bytes)
-    let r = @xml.Reader(src)
-    let buf = StringBuilder()
+    let r = @xml.Reader(bytes)
+    let buf = Buffer()
     while r.next() is Some(_) {
-      buf.write_view(src.unsafe_view(start=r.event_start(), end=r.event_end()))
+      buf.write_bytesview(bytes[r.event_start():r.event_end()])
     }
-    assert_eq(buf.to_string(), src)
+    assert_eq(buf.to_bytes(), bytes)
     assert_eq(r.depth(), 0)
   }
 }

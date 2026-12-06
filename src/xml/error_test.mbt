@@ -10,7 +10,7 @@ fn error_offset(f : () -> Unit raise @xml.XmlError) -> Int32? {
 ///|
 /// Reader で最後まで読む。
 fn read_all(src : String) -> Unit raise @xml.XmlError {
-  let r = @xml.Reader(src)
+  let r = @xml.Reader(@utf8.encode(src))
   while r.next() is Some(_) {
 
   }
