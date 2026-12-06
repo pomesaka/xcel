@@ -150,6 +150,8 @@ priv struct App {
   mut filter_menu : FilterMenu?
   /// 右クリックのメニューを開いた先
   mut menu_target : MenuTarget?
+  /// 右クリックのメニューを開いた画面の座標。2 段目（挿入と削除の向き）を同じ所に開く
+  mut menu_at : (Double, Double)
   /// 行か列の見出しを押して、丸ごと選ぶ範囲を広げている向き（離すまで）
   mut header_drag : @core.Axis?
   /// 打つ先のセルの入力規則（/api/cell の validation）。選び直してから届くまでと、規則の無いセルは None
@@ -1328,6 +1330,7 @@ fn main {
     clip: None,
     filter_menu: None,
     menu_target: None,
+    menu_at: (0.0, 0.0),
     header_drag: None,
     clip_seq: 0,
     rule: None,
