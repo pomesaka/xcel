@@ -30,11 +30,11 @@ test "move_rewrite の stay: 動かない式の参照を、動いた先と上書
     (same, "C1", "Src", Some("C1")),
     // 範囲の和の中の参照も書き換える
     (same, "SUM((A1:B2,C1))", "Src", Some("SUM((D5:E6,C1))")),
-    // 端を切る参照も、普通の範囲と同じに書き換わり、点は残る
-    (same, "SUM(A1.:.B2)", "Src", Some("SUM(D5.:.E6)")),
-    (same, "SUM(D5:.E6)", "Src", Some("SUM(#REF!)")),
-    (other, "SUM(A1.:B2)", "Src", Some("SUM(Dst!D5.:E6)")),
-    (edge, "SUM(A1:.A10)", "Src", Some("SUM(A1:.A15)")),
+    // 端を切る参照は TRIMRANGE の呼び出しとして中の範囲が書き換わる
+    (same, "SUM(A1.:.B2)", "Src", Some("SUM(_xlfn.TRIMRANGE(D5:E6,3,3))")),
+    (same, "SUM(D5:.E6)", "Src", Some("SUM(_xlfn.TRIMRANGE(#REF!,2,2))")),
+    (other, "SUM(A1.:B2)", "Src", Some("SUM(_xlfn.TRIMRANGE(Dst!D5:E6,1,1))")),
+    (edge, "SUM(A1:.A10)", "Src", Some("SUM(_xlfn.TRIMRANGE(A1:A15,2,2))")),
     // 呼び出しの式（LAMBDA を引数に当てる）の中の参照も書き換える
     (
       same,
@@ -97,7 +97,7 @@ test "move_rewrite の moving: 動く式自身の参照はずらさず、指す�
     (other, "Dst!A1", "Src", Some("Dst!A1")),
     (other, "Dst!D5", "Src", Some("#REF!")),
     (other, "SUM(C1:C9)", "Src", Some("SUM(Src!C1:C9)")),
-    (other, "SUM(C1.:.C9)", "Src", Some("SUM(Src!C1.:.C9)")),
+    (other, "SUM(C1.:.C9)", "Src", Some("SUM(_xlfn.TRIMRANGE(Src!C1:C9,3,3))")),
     (other, "SUM(A:A)", "Src", Some("SUM(Src!A:A)")),
   ]
   for c in cases {

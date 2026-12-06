@@ -26,7 +26,7 @@ fn Expr::each_node(self : Expr, f : (Expr) -> Unit) -> Unit {
       callee.each_node(f)
       args.each(a => a.each_node(f))
     }
-    Unary(_, x) | Percent(x) | Paren(x) | Trimmed(_, x) => x.each_node(f)
+    Unary(_, x) | Percent(x) | Paren(x) => x.each_node(f)
     Binary(_, l, r) => {
       l.each_node(f)
       r.each_node(f)
@@ -95,7 +95,7 @@ fn Expr::each_value_node(self : Expr, f : (Expr) -> Unit) -> Unit {
       callee.each_value_node(f)
       args.each(a => a.each_value_node(f))
     }
-    Unary(_, x) | Percent(x) | Paren(x) | Trimmed(_, x) => x.each_value_node(f)
+    Unary(_, x) | Percent(x) | Paren(x) => x.each_value_node(f)
     Union(xs) => xs.each(x => x.each_value_node(f))
     Binary(_, l, r) => {
       l.each_value_node(f)

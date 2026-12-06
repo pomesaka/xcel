@@ -28,13 +28,13 @@ test "line_edit_rewrite は編集したシートを指す参照をずらし、�
     ("Sheet1", del, "SUM(A5,1)", "Sheet1", 0, Some("SUM(#REF!,1)")),
     // 範囲の和の中の参照も、範囲ごとにずらす
     ("Sheet1", ins, "SUM((A3:A5,B5))", "Sheet1", 0, Some("SUM((A3:A6,B6))")),
-    // 端を切る参照も、普通の範囲と同じにずれ、点は残る
-    ("Sheet1", ins, "A3.:.A5", "Sheet1", 0, Some("A3.:.A6")),
-    ("Sheet1", ins, "3:.5", "Sheet1", 0, Some("3:.6")),
+    // 端を切る参照は TRIMRANGE の呼び出しとして中の範囲がずれ、xlsx から読んだ綴りも TRIMRANGE で書き直る
+    ("Sheet1", ins, "A3.:.A5", "Sheet1", 0, Some("_xlfn.TRIMRANGE(A3:A6,3,3)")),
+    ("Sheet1", ins, "3:.5", "Sheet1", 0, Some("_xlfn.TRIMRANGE(3:6,2,2)")),
     ("Sheet1", ins, "A.:A", "Sheet1", 0, Some("A.:A")),
     ("Sheet1", ins, "sum( a1:.a3 )", "Sheet2", 0, Some("sum( a1:.a3 )")),
-    ("Sheet1", del, "A4.:A6", "Sheet1", 0, Some("A4.:A5")),
-    ("Sheet1", del, "A5:.A5", "Sheet1", 0, Some("#REF!")),
+    ("Sheet1", del, "A4.:A6", "Sheet1", 0, Some("_xlfn.TRIMRANGE(A4:A5,1,1)")),
+    ("Sheet1", del, "A5:.A5", "Sheet1", 0, Some("_xlfn.TRIMRANGE(#REF!,2,2)")),
     ("Sheet1", del, "SUM((A4:A6,B5))", "Sheet1", 0, Some("SUM((A4:A5,#REF!))")),
     // こぼれた範囲の参照は、持ち主のセルの参照としてずれ、xlsx の綴りに直る
     ("Sheet1", ins, "SUM(A5#)", "Sheet1", 0, Some("SUM(_xlfn.ANCHORARRAY(A6))")),
@@ -93,8 +93,8 @@ test "列の編集は参照を列でずらし、列全体の参照を動かし�
     (ins, "A1:C1", "S", "A1:D1"),
     (ins, "C1:A1", "S", "D1:A1"),
     (ins, "C:E", "S", "D:F"),
-    (ins, "C.:.E", "S", "D.:.F"),
-    (ins, "A1:.C1", "S", "A1:.D1"),
+    (ins, "C.:.E", "S", "_xlfn.TRIMRANGE(D:F,3,3)"),
+    (ins, "A1:.C1", "S", "_xlfn.TRIMRANGE(A1:D1,2,2)"),
     (ins, "$C:$C", "S", "$D:$D"),
     (ins, "A:B", "S", "A:B"),
     (ins, "3:5", "S", "3:5"),
