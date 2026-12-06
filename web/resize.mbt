@@ -276,12 +276,13 @@ fn send_size(
   axis : @core.Axis,
   i : Int32,
   size : Double?,
+  count~ : Int32 = 1,
 ) -> Unit {
   let body : @view.SizeBody = {
     sheet: sv.name,
     axis,
     at: i,
-    count: 1,
+    count,
     size,
     expect: None,
     base: Some(app.version),

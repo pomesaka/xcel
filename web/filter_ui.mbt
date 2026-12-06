@@ -162,6 +162,21 @@ fn on_filter_event(app : App, kind : String, arg : String) -> Unit {
       criterion_of_form(form, m.choices, m.blank)
     }
     "clear" => Ok(None)
+    "sort" => {
+      // 見出しの次の行から範囲の最後までを、この列で並べる（Excel の ▼ の並べ替えと同じ）
+      app.filter_menu = None
+      close_filter_menu()
+      focus_editor()
+      send_sort(
+        app,
+        m.sheet,
+        m.filter.range,
+        m.filter.range.start.col + m.col,
+        arg == "desc",
+        true,
+      )
+      return
+    }
     _ => {
       app.filter_menu = None
       close_filter_menu()
@@ -197,8 +212,36 @@ fn on_filter_event(app : App, kind : String, arg : String) -> Unit {
         FilterApi,
         body.to_json(),
         fn(step) { app.history.wrote(step) },
-        fn() { () },
+        // 断られたら（ほかで条件が変わった 409 など）、今のフィルターを読み直して ▼ を描き直す。帯には理由が出る
+        fn() { reload_layout(app, m.sheet) },
       )
     }
   }
+}
+
+///|
+/// range の行を col（シートの列）の値で並べ替える。header なら range の 1 行目を並べない。元に戻すの 1 歩になる。
+fn send_sort(
+  app : App,
+  sheet : String,
+  range : @core.Range,
+  col : Int32,
+  descending : Bool,
+  header : Bool,
+) -> Unit {
+  let body : @view.SortBody = {
+    sheet,
+    range,
+    how: Keys(keys=[{ col, descending, }], header~, case_sensitive=false),
+    restore: [],
+    client: app.client,
+    base: Some(app.version),
+  }
+  send_step(
+    app,
+    SortApi,
+    body.to_json(),
+    fn(step) { app.history.wrote(step) },
+    fn() { () },
+  )
 }

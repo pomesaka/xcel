@@ -1,0 +1,76 @@
+///|
+test "lines_target: 丸ごと選んだ行か列に入っていればその全部、でなければ押した 1 本を選び直す" {
+  let m = (r0 : Int32, c0 : Int32, r1 : Int32, c1 : Int32) => {
+    let x : Merge = { r0, c0, r1, c1, }
+    x
+  }
+  // (名前, 選んだ範囲, 向き, 押した番号, 期待)
+  let cases : Array[(String, Merge, @core.Axis, Int32, (MenuTarget, Bool))] = [
+    (
+      "選んだ行の中",
+      m(2, 0, 5, 9),
+      Rows,
+      3,
+      (Lines(axis=Rows, at=2, count=4), false),
+    ),
+    (
+      "選んだ行の外",
+      m(2, 0, 5, 9),
+      Rows,
+      7,
+      (Lines(axis=Rows, at=7, count=1), true),
+    ),
+    (
+      "行を丸ごと選んでいない",
+      m(2, 1, 5, 9),
+      Rows,
+      3,
+      (Lines(axis=Rows, at=3, count=1), true),
+    ),
+    (
+      "選んだ列の中",
+      m(0, 1, 19, 2),
+      Cols,
+      2,
+      (Lines(axis=Cols, at=1, count=2), false),
+    ),
+  ]
+  for c in cases {
+    assert_eq(
+      lines_target(c.1, c.2, c.3, if c.2 is Rows { 10 } else { 20 }),
+      c.4,
+      msg=c.0,
+    )
+  }
+}
+
+///|
+test "menu_items: 複数の行の数と、列の向きの言葉" {
+  assert_eq(menu_items(Lines(axis=Rows, at=0, count=3)).map(p => p.1), [
+    "上に行を挿入 3 行", "行を削除 3 行", "行を隠す", "行を表示する",
+    "行の高さ…",
+  ])
+  assert_eq(
+    menu_items(Lines(axis=Cols, at=0, count=1))[0].1,
+    "左に列を挿入",
+  )
+  assert_eq(menu_items(Cells({ r0: 0, c0: 0, r1: 0, c1: 0, })).map(p => p.0), [
+    "sort-asc", "sort-desc",
+  ])
+}
+
+///|
+test "sort_target: 範囲ならその範囲、1 つのセルはフィルターの範囲の中だけ" {
+  let f = @core.Range::parse("B2:D9").unwrap()
+  let range = (a1 : String) => @core.Range::parse(a1).unwrap()
+  assert_eq(
+    sort_target({ r0: 2, c0: 1, r1: 5, c1: 3, }, Some(f)),
+    Ok((range("B3:D6"), false)),
+  )
+  assert_eq(
+    sort_target({ r0: 4, c0: 2, r1: 4, c1: 2, }, Some(f)),
+    Ok((f, true)),
+  )
+  assert_true(sort_target({ r0: 4, c0: 5, r1: 4, c1: 5, }, Some(f)) is Err(_))
+  assert_true(sort_target({ r0: 4, c0: 2, r1: 4, c1: 2, }, None) is Err(_))
+}

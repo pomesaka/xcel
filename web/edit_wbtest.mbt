@@ -261,6 +261,7 @@ fn step_rows(list : Array[Step]) -> Array[(String, Array[Int32])] {
       Format(sheet~, restyled~) => (sheet, restyled.map(r => r.at.row))
       Move(b) => (b.mv.from_sheet, [b.mv.from.start.row])
       Filter(sheet~, ..) => (sheet, [])
+      Sort(b) => (b.sheet, [b.range.start.row])
     }
   })
 }
@@ -498,7 +499,7 @@ test "next_in_range: Enter は列の中を下へ、Tab は行の中を右へ回�
 fn written_of(s : Step) -> Array[@view.Written] {
   match s {
     Write(written~, ..) => written
-    Format(..) | Move(_) | Filter(..) => []
+    Format(..) | Move(_) | Filter(..) | Sort(_) => []
   }
 }
 
@@ -694,6 +695,7 @@ fn sheet_of(s : Step) -> String {
   match s {
     Write(sheet~, ..) | Format(sheet~, ..) | Filter(sheet~, ..) => sheet
     Move(b) => b.mv.from_sheet
+    Sort(b) => b.sheet
   }
 }
 
@@ -868,4 +870,24 @@ test "フィルターの 1 歩: 返事の before に sheet を足して戻し、
     "before": { "filter": null, "rows": [] },
   }
   assert_true(step_of_reply(FilterApi, same) is None)
+}
+
+///|
+test "並べ替えの 1 歩: 返事の undo を client だけ替えて送り、undo が null なら積まない" {
+  let undo : Json = {
+    "sheet": "S",
+    "range": "A2:B4",
+    "rows": [3, 2, 4],
+    "base": 7,
+  }
+  let step = step_of_reply(SortApi, { "version": 7, "sheet": "S", "undo": undo }).unwrap()
+  assert_eq(step.api().path(), "/api/sort")
+  assert_eq(revert_request(step, "c"), {
+    "sheet": "S",
+    "range": "A2:B4",
+    "rows": [3, 2, 4],
+    "client": "c",
+    "base": 7,
+  })
+  assert_true(step_of_reply(SortApi, { "version": 7, "undo": null }) is None)
 }
