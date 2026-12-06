@@ -22,6 +22,8 @@ priv struct ChangeLog {
 priv struct Tracked {
   /// 記録を消してから最初に書く直前の中身
   before : @view.Entry
+  /// before が式のときの式の種類（式でなければ None）。一覧から元に戻す人が、元の種類で書き戻すのに使う
+  before_kind : @view.FormulaKindRead?
   /// このセルを最後に書いた書き込みが上げた後の版（Edits.version）。1 回の書き込みで版はちょうど 1 上がるので、
   /// 同じ版のセルは 1 回の書き込みで変わった。削除の Removal.version と同じ数え方
   version : Int32
@@ -66,20 +68,21 @@ fn Edits::logs(self : Edits, client : String) -> (ChangeLog, ChangeLog) {
 
 ///|
 /// 書き手 client がセル key を書いた。相手の記録から外し（値が同じでも外す。最後に書いたのが誰かで決める）、
-/// 中身が変わったなら（changed）自分の記録に書く直前の中身 before と、書き込みが上げる版 version を残す。
+/// 中身が変わったなら（changed）自分の記録に書く直前の中身 before とその式の種類 before_kind と、書き込みが上げる版 version を残す。
 /// 1 つのセルは、最後に書いた書き手の記録だけにある。
 fn Edits::wrote(
   self : Edits,
   client : String,
   key : @calc.CellKey,
   before : @view.Entry,
+  before_kind~ : @view.FormulaKindRead?,
   changed~ : Bool,
   version~ : Int32,
 ) -> Unit {
   let (mine, theirs) = self.logs(client)
   theirs.cells.remove(key)
   if changed {
-    mine.track(key, before, version~)
+    mine.track(key, before, before_kind~, version~)
   }
 }
 

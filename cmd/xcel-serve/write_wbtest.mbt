@@ -379,16 +379,20 @@ test "pending_changes: 並び順の無いセル（シートが無い）は出さ
   let k = (sheet : String) => {
     ({ sheet, at: { row: 0, col: 0, }, } : @calc.CellKey)
   }
-  log.track(k("A"), Value(Number(1.0)), version=1)
-  log.track(k("A"), Value(Number(2.0)), version=3)
-  log.track(k("Gone"), Value(Number(1.0)), version=2)
+  log.track(k("A"), Value(Number(1.0)), before_kind=None, version=1)
+  log.track(k("A"), Formula("B1"), before_kind=Some(Normal), version=3)
+  log.track(k("Gone"), Value(Number(1.0)), before_kind=None, version=2)
   let out = pending_changes(
     log.cells,
     key => if key.sheet == "A" { Some(0) } else { None },
     _ => Value(Number(5.0)),
   )
   assert_eq(out.length(), 1)
-  assert_eq(out[0].1, { before: Value(Number(1.0)), version: 3, })
+  assert_eq(out[0].1, {
+    before: Value(Number(1.0)),
+    before_kind: None,
+    version: 3,
+  })
 }
 
 ///|

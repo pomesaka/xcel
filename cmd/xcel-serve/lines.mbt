@@ -427,9 +427,13 @@ fn record_lines(
     (Delete(..), Some(lines)) =>
       for f in lines.formulas() {
         if cut_by_delete(f, sheet.name(), edit) {
+          // 削除で変わるのは綴りだけで、式の種類は今のセルと同じ
           log.track(
             { sheet: f.sheet, at: f.at, },
             Formula(@formula.display_formula(f.before)),
+            before_kind=@view.kind_read_of_cell(
+              state.book.sheet(f.sheet).bind(s => s.get(f.at)),
+            ),
             version~,
           )
         }
@@ -438,7 +442,12 @@ fn record_lines(
       for p in sheet.cells_within(lines_range(edit)) {
         if header_column(sheet, p.0) is Some(_) &&
           human_entry(state, sheet, p.0) != Value(Empty) {
-          log.track({ sheet: sheet.name(), at: p.0, }, Value(Empty), version~)
+          log.track(
+            { sheet: sheet.name(), at: p.0, },
+            Value(Empty),
+            before_kind=None,
+            version~,
+          )
         }
       }
     _ => ()

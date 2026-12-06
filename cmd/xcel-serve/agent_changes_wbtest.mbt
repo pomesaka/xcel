@@ -562,3 +562,126 @@ test "記録: 人の書き込みを元に戻すと、書き込みの前の記録
     }
   }
 }
+
+///|
+/// エージェントの記録の各セルを、画面の一覧の「元に戻す」と同じ形（before を書き、after を expect に、before_kind を kind に）で
+/// 人が書き戻す本文。with_kind が偽なら kind を付けない（直す前の画面の形）。
+fn revert_agent_body(s : State, e : Edits, with_kind~ : Bool) -> String {
+  guard changes_json(s, e, e.agent, false)
+    is Object({ "changes": Array(list), .. }) else {
+    abort("changes")
+  }
+  let cells = list.map(c => {
+    guard c is Object(o) && o.get("before") is Some(Object(before)) else {
+      abort("before")
+    }
+    let w : Map[String, Json] = {
+      "at": get(c, "at"),
+      "expect": get(c, "after"),
+    }
+    for k, v in before {
+      w[k] = v
+    }
+    if with_kind && o.get("before_kind") is Some(k) {
+      w["kind"] = k
+    }
+    Json::object(w)
+  })
+  let body : Json = {
+    "sheet": "S",
+    "cells": Json::array(cells),
+    "client": "web",
+  }
+  body.stringify()
+}
+
+///|
+test "記録: before_kind は書く前の式の種類で、一覧から元に戻すとシートの XML が元と同じになる" {
+  // A1 は範囲を暗黙の共通部分で読む普通の式（こぼれる式なら A1:A2 にこぼれる）、C1 はこぼれる式（cm で動的配列の印を指す）
+  let sheet = @testbook.sheet_xml(
+    "<row r=\"1\"><c r=\"A1\"><f>B1:B2</f><v>1</v></c><c r=\"B1\"><v>1</v></c>" +
+    "<c r=\"C1\" cm=\"1\"><f t=\"array\" ref=\"C1:C2\">SEQUENCE(2)</f><v>1</v></c></row>" +
+    "<row r=\"2\"><c r=\"B2\"><v>2</v></c><c r=\"C2\"><v>2</v></c></row>",
+  )
+  let bytes = @testbook.build(
+    @testbook.with_part(
+      @testbook.with_metadata(
+        @testbook.minimal_parts(),
+        @testbook.dynamic_metadata,
+      ),
+      "xl/worksheets/sheet1.xml",
+      Some(sheet),
+    ),
+  )
+  let sheet_of = (b : Bytes) => {
+    let archive = @zip.read_all(b) catch { e => abort("\{e}") }
+    @utf8.decode_lossy(archive.get("xl/worksheets/sheet1.xml").unwrap())
+  }
+  // (名前, 本文に kind を付けるか, 保存したシートが元と同じか)
+  let cases : Array[(String, Bool, Bool)] = [
+    ("before_kind で書き戻す", true, true),
+    // 直す前の形。普通の式がこぼれる式になり、<f t="array"> と cm が付く
+    ("kind を付けないとこぼれる式になる", false, false),
+  ]
+  for c in cases {
+    let book = @xlsx.Book::open(bytes) catch { e => abort("\{e}") }
+    let s = State::new("b.xlsx", File(path="/w/b.xlsx", book~), 46024.0)
+    let original = sheet_of(saved_bytes(s))
+    let e = Edits::new()
+    let (status, _, _) = handle_set(
+      s, e, "{\"sheet\":\"S\",\"cells\":[{\"at\":\"A1\",\"value\":5},{\"at\":\"C1\",\"value\":7}]}",
+    )
+    assert_eq(status, 200)
+    let kinds = match changes_json(s, e, e.agent, false) {
+      Object({ "changes": Array(list), .. }) =>
+        list.map(c => (get(c, "at"), get(c, "before_kind")))
+      _ => abort("changes")
+    }
+    assert_eq(kinds, [
+      (Json::string("A1"), Json::string("normal")),
+      (Json::string("C1"), Json::string("spill")),
+    ])
+    let (status, reply, _) = handle_set(
+      s,
+      e,
+      revert_agent_body(s, e, with_kind=c.1),
+    )
+    assert_eq(status, 200, msg=c.0)
+    assert_eq(get(reply, "skipped"), Json::array([]), msg=c.0)
+    assert_eq(sheet_of(saved_bytes(s)) == original, c.2, msg=c.0)
+  }
+}
+
+///|
+test "記録: 配列数式を動かすと、元のセルの before_kind は array（set で書き戻せないと一覧に分かる）" {
+  let bytes = @testbook.build(
+    @testbook.with_part(
+      @testbook.minimal_parts(),
+      "xl/worksheets/sheet1.xml",
+      Some(
+        @testbook.sheet_xml(
+          "<row r=\"1\"><c r=\"A1\"><v>1</v></c><c r=\"B1\"><f t=\"array\" ref=\"B1\">A1*2</f><v>2</v></c></row>",
+        ),
+      ),
+    ),
+  )
+  let book = @xlsx.Book::open(bytes) catch { e => abort("\{e}") }
+  let s = State::new("b.xlsx", File(path="/w/b.xlsx", book~), 46024.0)
+  let e = Edits::new()
+  let (status, _, _) = handle_move(
+    s,
+    e,
+    @comment.Comments::new(),
+    "{\"sheet\":\"S\",\"from\":\"B1\",\"to\":\"D1\"}",
+  )
+  assert_eq(status, 200)
+  let kinds = match changes_json(s, e, e.agent, false) {
+    Object({ "changes": Array(list), .. }) =>
+      list.map(c => (get(c, "at"), get(c, "before_kind")))
+    _ => abort("changes")
+  }
+  assert_eq(kinds, [
+    (Json::string("B1"), Json::string("array")),
+    (Json::string("D1"), Json::null()),
+  ])
+}
