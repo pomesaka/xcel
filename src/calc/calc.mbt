@@ -224,6 +224,9 @@ pub struct Calc {
   /// ブックで今、循環参照になっている式のセル。計算のたびに、計算したセルの分だけ Report.circular で差し替える。
   /// build は作り直さない（edit_lines が番地をずらす）
   priv circular : @hashset.HashSet[CellKey]
+  /// 依存のグラフ（評価で決まった参照と、こぼれる式の範囲）を変えるたびに 1 つ増やす。
+  /// 計算の前と後でグラフが同じなら、循環を決め直さずに済ませる（Calc::run）
+  priv mut graph_version : Int32
 }
 
 ///|
@@ -296,6 +299,7 @@ pub fn Calc::new(book : @core.Workbook, today~ : Int32, now? : Double) -> Calc {
     names_parsed: Map([]),
     exprs: Map([]),
     circular: @hashset.HashSet([]),
+    graph_version: 0,
   }
   calc.build()
   calc
@@ -638,6 +642,7 @@ fn Calc::remember_dynamic(
     index_add(self.dynamic_index, f.0, { range: f.1, target: key, })
   }
   fc.dynamic = Evaluated(found)
+  self.graph_version += 1
 }
 
 ///|
@@ -990,6 +995,7 @@ fn Calc::set_spill_range(
   range : @core.Range,
 ) -> Unit {
   a.range = range
+  self.graph_version += 1
   guard self.sheets.get(a.sheet) is Some(s) &&
     s.get(a.owner.at) is Some({ formula: Some(f), .. } as c) &&
     f.kind != Spill(range) else {
@@ -1462,6 +1468,8 @@ fn Calc::run(
   let mut known : @hashset.HashSet[CellKey] = @hashset.HashSet(
     self.cycles_from(computed),
   )
+  // known を決めたときのグラフの版と、computed の数。どちらも同じなら、後で循環を決め直しても同じ答えになる
+  let mut known_at = (self.graph_version, computed.length())
   let mut report : Report? = None
   let mut dirty = dirty
   let mut stale = stale
@@ -1493,7 +1501,11 @@ fn Calc::run(
     // 評価で決まる参照が変わったので、循環を依存のグラフで決め直す。
     // 計算の前に循環と見て値を書かなかったが、もう循環でない式（OFFSET の範囲が外れた）は、下流ごと計算し直す。
     // 逆に計算の中で循環になった式は、値を書いた後なので、そのまま残す（Excel の「前回の計算値」）
-    owners = @hashset.HashSet(self.cycles_from(computed))
+    owners = if known_at == (self.graph_version, computed.length()) {
+      @hashset.HashSet(known.iter().collect())
+    } else {
+      @hashset.HashSet(self.cycles_from(computed))
+    }
     // 依存のグラフに載らない読み方（INDEX が切り出したセル）でできた循環は、計算の中で見つけたものを足す
     for k in report.unwrap().circular {
       owners.insert(k)
@@ -1507,6 +1519,7 @@ fn Calc::run(
     dirty = d
     stale = s.iter().collect()
     known = owners
+    known_at = (self.graph_version, computed.length() - d.length())
     rounds += 1
   }
   let mut report = report.unwrap()
