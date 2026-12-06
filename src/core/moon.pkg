@@ -6,5 +6,6 @@ import {
 }
 
 import {
+  "moonbitlang/core/debug",
   "moonbitlang/core/random",
 } for "test"

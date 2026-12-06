@@ -108,7 +108,7 @@ async fn row_edit(
   }
   let calc = @calc.Calc::new(book.workbook, today=0)
   let report = match calc.edit_lines(sheet.name(), edit) {
-    Ok(r) => r
+    Ok(r) => r.0
     Err(Model(SplitsArray(_, _))) =>
       die("断る: 配列数式の一部を動かす")
     Err(Model(UnreadableFormula(_, _))) =>

@@ -428,7 +428,9 @@ pub(all) struct RowsBody {
   sheet : String
   edit : @core.LineEdit
   base : Int32?
+  deleted : Int32?
 }
+pub fn RowsBody::to_json(Self) -> @json.Json
 
 #derive(Eq, @debug.Debug)
 pub(all) enum RuleAction {

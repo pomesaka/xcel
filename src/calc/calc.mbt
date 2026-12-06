@@ -2097,12 +2097,65 @@ fn Calc::style_at(self : Calc, sheet : String, at : @core.CellRef) -> Int32 {
 /// 依存を作り直すので、評価で決まる参照（OFFSET など）を持つ式と揮発性の関数は、読む先をまだ覚えていない式として
 /// 編集のたびに全部計算し直す。ほかの式は今の値を残す。
 /// 書き戻せない編集（表のあるシートなど）は通るので、受ける口（サーバー）は先に src/xlsx の Book::check_line_edit で確かめる。
+/// 削除なら、元に戻すための控え（Calc::undo_delete に渡す）も返す。挿入では None。
 pub fn Calc::edit_lines(
   self : Calc,
   sheet : String,
   edit : @core.LineEdit,
-) -> Result[Report, CalcError] {
+) -> Result[(Report, @core.DeletedLines?), CalcError] {
   guard self.canonical(sheet) is Some(name) else { return Err(NoSheet(sheet)) }
+  let mut deleted = None
+  self
+  .after_line_edit(name, edit, () => {
+    self.book
+    .delete_lines(
+      name,
+      edit,
+      @formula.line_edit_rewrite(name, edit, read=self.reader()),
+    )
+    .map(r => {
+      deleted = r.1
+      r.0
+    })
+  })
+  .map(r => (r, deleted))
+}
+
+///|
+/// 行か列の削除を元に戻す（Workbook::undo_delete）。返すのは、計算し直した結果と、書き戻さなかった部分
+/// （削除の後にほかで変わったもの）。削除の後に番地のずれる編集があったら呼ばない（呼ぶ側が版で止める）。
+pub fn Calc::undo_delete(
+  self : Calc,
+  deleted : @core.DeletedLines,
+) -> Result[(Report, Array[@core.NotRestored]), CalcError] {
+  guard self.canonical(deleted.sheet()) is Some(name) else {
+    return Err(NoSheet(deleted.sheet()))
+  }
+  let edit = deleted.restoring_edit()
+  let mut skipped = []
+  self
+  .after_line_edit(name, edit, () => {
+    self.book
+    .undo_delete(
+      deleted,
+      @formula.line_edit_rewrite(name, edit, read=self.reader()),
+    )
+    .map(r => {
+      skipped = r.1
+      r.0
+    })
+  })
+  .map(r => (r, skipped))
+}
+
+///|
+/// 行か列の編集（apply で当てる）の前後の、こぼれる式の片付け、依存の作り直し、計算し直し。
+fn Calc::after_line_edit(
+  self : Calc,
+  name : String,
+  edit : @core.LineEdit,
+  apply : () -> Result[@core.LineEditReport, @core.ModelError],
+) -> Result[Report, CalcError] {
   // 持ち主が消えるこぼれる式。こぼした値が残るので、編集の後に空にする（編集の後の番地で控える）。
   // 範囲の中を編集したこぼれる式は、core が範囲をずらして式が書き換わる（rewritten）ので、持ち主を計算し直して範囲を決め直す
   let orphaned : Array[@core.Range] = []
@@ -2115,12 +2168,7 @@ pub fn Calc::edit_lines(
     }
   }
   let names_before = self.book.defined_names()
-  let done = self.book.apply_line_edit(
-    name,
-    edit,
-    @formula.line_edit_rewrite(name, edit, read=self.reader()),
-  )
-  let edited = match done {
+  let edited = match apply() {
     Ok(r) => r
     Err(e) => return Err(Model(e))
   }

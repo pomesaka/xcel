@@ -32,6 +32,7 @@ test "行の編集は、セルと式をずらし、版を上げ、返事に編�
     "changed": 0,
     "comments_removed": [],
     "circular": [],
+    "undo": { "sheet": "Zeta", "at": 0, "count": 2, "base": 1 },
   })
   assert_eq(entry_at(s, "Zeta", "A3"), Value(Number(1.0)))
   assert_eq(entry_at(s, "Zeta", "B3"), Formula("A3+1"))
@@ -391,4 +392,165 @@ test "行の編集の返事の circular は、ずれた後の番地でブック�
     { "sheet": "Zeta", "at": "A2" },
     { "sheet": "Zeta", "at": "B2" },
   ])
+}
+
+///|
+/// 削除の返事の undo を、挿入の口へ送る。
+fn send_undo(
+  s : State,
+  e : Edits,
+  cs : @comment.Comments,
+  reply : Json,
+) -> (Int32, Json, Bool) {
+  send_rows(s, e, cs, "insert", get(reply, "undo").stringify())
+}
+
+///|
+fn value_at(s : State, sheet : String, a1 : String) -> @core.Value {
+  s.book.sheet(sheet).unwrap().get(@core.CellRef::parse(a1).unwrap()).unwrap().value
+}
+
+///|
+/// Zeta の A1:A5 に 1..5、A7 に =SUM(A1:A5)、A4:B4 の結合、A5 のコメント。Alpha!A1 に =Zeta!A5*10。
+fn undo_state() -> (State, @comment.Comments) raise {
+  let wb = @core.Workbook::new()
+  let z = @core.Sheet::new("Zeta")
+  let at = (a : String) => @core.CellRef::parse(a).unwrap()
+  for i in 1..<=5 {
+    z.set(at("A\{i}"), {
+      ..@core.Cell::of_value(Number(i.to_double())),
+      style: i,
+    })
+    |> ignore
+  }
+  z.set(at("A7"), {
+    value: Empty,
+    formula: Some(@core.Formula::normal("SUM(A1:A5)")),
+    style: 0,
+  })
+  |> ignore
+  z.add_merge(@core.Range::parse("A4:B4").unwrap()) |> ignore
+  let a = @core.Sheet::new("Alpha")
+  a.set(at("A1"), {
+    value: Empty,
+    formula: Some(@core.Formula::normal("Zeta!A5*10")),
+    style: 0,
+  })
+  |> ignore
+  wb.add_sheet(z) |> ignore
+  wb.add_sheet(a) |> ignore
+  let cs = @comment.Comments::new()
+  let _ = cs.add(
+    sheet="Zeta",
+    range=@core.Range::parse("A5").unwrap(),
+    text="t",
+    at="t1",
+  )
+  (State::new("t.xlsx", Built(wb), 46024.0), cs)
+}
+
+///|
+test "行の削除の undo を挿入の口へ送ると、消えたセル、縮んだ式と #REF! の式、結合、コメントを戻し、計算し直す" {
+  let (s, cs) = undo_state()
+  let e = Edits::new()
+  let (status, reply, _) = send_rows(
+    s, e, cs, "delete", "{\"sheet\":\"Zeta\",\"at\":3,\"count\":2}",
+  )
+  assert_eq(status, 200)
+  assert_eq(get(reply, "undo"), {
+    "sheet": "Zeta",
+    "at": 3,
+    "count": 2,
+    "base": 1,
+    "deleted": 1,
+  })
+  assert_eq(entry_at(s, "Zeta", "A5"), Formula("SUM(A1:A3)"))
+  assert_eq(entry_at(s, "Alpha", "A1"), Formula("#REF!*10"))
+  assert_eq(get(reply, "comments_removed"), ["c1"])
+  let (status, back, flows) = send_undo(s, e, cs, reply)
+  assert_eq(status, 200)
+  assert_true(flows)
+  assert_eq(get(back, "restored"), { "comments": ["c1"], "skipped": [] })
+  assert_eq(entry_at(s, "Zeta", "A4"), Value(Number(4.0)))
+  assert_eq(entry_at(s, "Zeta", "A5"), Value(Number(5.0)))
+  let z = s.book.sheet("Zeta").unwrap()
+  assert_eq(z.get(@core.CellRef::parse("A5").unwrap()).unwrap().style, 5)
+  assert_eq(entry_at(s, "Zeta", "A7"), Formula("SUM(A1:A5)"))
+  assert_eq(value_at(s, "Zeta", "A7"), Number(15.0))
+  assert_eq(entry_at(s, "Alpha", "A1"), Formula("Zeta!A5*10"))
+  assert_eq(value_at(s, "Alpha", "A1"), Number(50.0))
+  assert_eq(z.merges().map(r => r.to_a1()), ["A4:B4"])
+  assert_eq(cs.get("c1").map(c => c.range.to_a1()), Some("A5"))
+  // 戻した返事の undo は削除の口へ送るやり直し
+  assert_eq(get(back, "undo"), {
+    "sheet": "Zeta",
+    "at": 3,
+    "count": 2,
+    "base": 2,
+  })
+  // 控えは 1 回だけ使える
+  assert_eq(send_undo(s, e, cs, reply).0, 409)
+}
+
+///|
+test "削除の後に行の編集があれば 409 で、削除の後に変わった式は戻さず skipped に入れる" {
+  let (s, cs) = undo_state()
+  let e = Edits::new()
+  let (_, reply, _) = send_rows(
+    s, e, cs, "delete", "{\"sheet\":\"Zeta\",\"at\":3,\"count\":2}",
+  )
+  let body = "{\"sheet\":\"Alpha\",\"cells\":[{\"at\":\"A1\",\"value\":7}]}"
+  assert_eq(send(s, e, body).0, 200)
+  let (status, back, _) = send_undo(s, e, cs, reply)
+  assert_eq(status, 200)
+  assert_eq(get(back, "restored"), {
+    "comments": ["c1"],
+    "skipped": [{ "sheet": "Alpha", "at": "A1" }],
+  })
+  assert_eq(entry_at(s, "Alpha", "A1"), Value(Number(7.0)))
+  // 削除の後の行の編集
+  let (_, again, _) = send_rows(
+    s, e, cs, "delete", "{\"sheet\":\"Zeta\",\"at\":0}",
+  )
+  assert_eq(
+    send_rows(s, e, cs, "insert", "{\"sheet\":\"Zeta\",\"at\":9}").0,
+    200,
+  )
+  assert_eq(send_undo(s, e, cs, again).0, 409)
+}
+
+///|
+test "deleted の削除と本文のシートか位置か数が合わなければ 400、base が無ければ 400 で、何も変えない" {
+  let (s, cs) = undo_state()
+  let e = Edits::new()
+  let (_, reply, _) = send_rows(
+    s, e, cs, "delete", "{\"sheet\":\"Zeta\",\"at\":3,\"count\":2}",
+  )
+  let bodies = [
+    "{\"sheet\":\"Alpha\",\"at\":3,\"count\":2,\"base\":1,\"deleted\":1}", "{\"sheet\":\"Zeta\",\"at\":2,\"count\":2,\"base\":1,\"deleted\":1}",
+    "{\"sheet\":\"Zeta\",\"at\":3,\"count\":1,\"base\":1,\"deleted\":1}", "{\"sheet\":\"Zeta\",\"at\":3,\"count\":2,\"deleted\":1}",
+  ]
+  for b in bodies {
+    assert_eq(send_rows(s, e, cs, "insert", b).0, 400, msg=b)
+  }
+  assert_eq(e.version, 1)
+  // 合う本文は通る
+  assert_eq(send_undo(s, e, cs, reply).0, 200)
+}
+
+///|
+test "削除の後に結合を変えると、結合は戻さず skipped に sheet と part で返す" {
+  let (s, cs) = undo_state()
+  let e = Edits::new()
+  let (_, reply, _) = send_rows(
+    s, e, cs, "delete", "{\"sheet\":\"Zeta\",\"at\":3,\"count\":2}",
+  )
+  s.book.sheet("Zeta").unwrap().add_merge(@core.Range::parse("D1:E1").unwrap())
+  |> ignore
+  let (status, back, _) = send_undo(s, e, cs, reply)
+  assert_eq(status, 200)
+  assert_eq(get(get(back, "restored"), "skipped"), [
+    { "sheet": "Zeta", "part": "merges" },
+  ])
+  assert_eq(entry_at(s, "Zeta", "A4"), Value(Number(4.0)))
 }
