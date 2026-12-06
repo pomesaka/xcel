@@ -165,10 +165,15 @@ fn dispatch_info(
       )
     }
     // 根拠: T の文書「文字ならその文字、ほかは空の文字列」
-    // （https://support.microsoft.com/en-us/office/t-function-fb83aeec-45e7-4924-af95-53e073541228）
+    // （https://support.microsoft.com/en-us/office/t-function-fb83aeec-45e7-4924-af95-53e073541228）。
+    // 普通の式のセルでは、範囲は暗黙の交差でなく左上のセルを見る（Excel が保存した値で確かめた）
     "T" => {
       check_argc(args, 1, 1)
-      match value_arg(args, 0, ctx) {
+      let v = match eval(args[0], ctx) {
+        Ref(s, r) if !ctx.array => need(cell_value(ctx, s, r.start))
+        v => need(scalar(v, ctx, arg=args[0]))
+      }
+      match v {
         Text(s) => Scalar(Text(s))
         _ => Scalar(Text(""))
       }

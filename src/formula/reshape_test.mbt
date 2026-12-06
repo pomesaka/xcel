@@ -127,6 +127,8 @@ test "TAKE と DROP は先頭か末尾から行と列を取るか除く" {
     ("TAKE(A2:C4,5)", [nums([1, 2, 3]), nums([4, 5, 6]), nums([7, 8, 9])]),
     ("TAKE(A2:C4,0)", [[e(Calc)]]),
     ("TAKE(A2:C4,1,0)", [[e(Calc)]]),
+    // 空のセルは 0
+    ("TAKE(A2:C4,Z1)", [[e(Calc)]]),
     ("DROP(A2:C4,2)", [nums([7, 8, 9])]),
     ("DROP(A2:C4,,2)", [nums([3]), nums([6]), nums([9])]),
     ("DROP(A2:C4,-2)", [nums([1, 2, 3])]),
@@ -134,7 +136,10 @@ test "TAKE と DROP は先頭か末尾から行と列を取るか除く" {
     ("DROP(A2:C4,1.9)", [nums([4, 5, 6]), nums([7, 8, 9])]),
     ("DROP(A2:C4,3)", [[e(Calc)]]),
     ("DROP(A2:C4,-5)", [[e(Calc)]]),
-    ("DROP(A2:C4,0)", [[e(Calc)]]),
+    // 0 はその向きで何も除かない（TAKE の 0 は #CALC!）
+    ("DROP(A2:C4,0)", [nums([1, 2, 3]), nums([4, 5, 6]), nums([7, 8, 9])]),
+    ("DROP(A2:C4,0,2)", [nums([3]), nums([6]), nums([9])]),
+    ("DROP(A2:C4,Z1)", [nums([1, 2, 3]), nums([4, 5, 6]), nums([7, 8, 9])]),
   ]
   for c in cases {
     assert_eq(ev_rows(c.0, env), c.1, msg=c.0)

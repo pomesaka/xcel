@@ -110,10 +110,10 @@ fn fn_roman(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
 
 ///|
 /// ARABIC(text)。ローマ数字を数にする。大文字小文字を区別せず、前後の空白を無視し、先頭の - で負にする。"" は 0。
-/// 右の文字より小さい文字は引く（簡略の形の "MXMVII" も 1997 になる）。
+/// 右から読み、それより右の文字の最も大きい値より小さい文字は引く（簡略の形の "MXMVII" も 1997 になる）。
+/// すぐ右の文字とだけ比べるのでないことは、Excel が保存した値で確かめた（コーパスのブックの 2 件）。
 /// 根拠: ARABIC の文書「正しくない値（数、日付、ローマ数字でない文字）は #VALUE!。255 文字まで」
-/// （https://support.microsoft.com/en-us/office/arabic-function-9a8da418-c17b-4ef9-a657-9370a30a674f）。
-/// FIXME: "IIII" や "IC" のような並びも足し引きで読む。Excel がどこまで受け付けるかは確かめていない
+/// （https://support.microsoft.com/en-us/office/arabic-function-9a8da418-c17b-4ef9-a657-9370a30a674f）
 fn fn_arabic(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
   check_argc(args, 1, 1)
   let s = match value_arg(args, 0, ctx) {
@@ -137,11 +137,13 @@ fn fn_arabic(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
     }
   }
   let mut total = 0
-  for i, v in vals {
-    if i + 1 < vals.length() && v < vals[i + 1] {
+  let mut most = 0
+  for v in vals.rev_iter() {
+    if v < most {
       total -= v
     } else {
       total += v
+      most = v
     }
   }
   num((if neg { -total } else { total }).to_double())

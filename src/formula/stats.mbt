@@ -511,10 +511,16 @@ fn slope(xs : Array[Double], ys : Array[Double]) -> Double raise Fail {
 /// FREQUENCY(data_array, bins_array)。bins の要素ごとに、その値以下で、それより小さい bins の最大の値より大きい
 /// データの数を、bins と同じ順に縦に並べる。最後に、最大の bins より大きいデータの数を足す。
 /// 根拠: FREQUENCY の文書（https://support.microsoft.com/en-us/office/frequency-function-44e3be2b-eca0-42cd-a3f7-fd9ea898fdb9）。
+/// bins に数が無いときは、文書の「データの数を返す」と違い、0 の bins が 1 つあるものとして 2 行を返す。
+/// Excel が保存した値（空のセルの bins で、0 以下の数と 0 より大きい数の 2 行）で確かめた。
+/// FIXME: bins が文字だけのときも同じかは確かめていない
 fn fn_frequency(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
   check_argc(args, 2, 2)
   let data = numbers_of(args[0:1].to_owned(), ctx)
-  let bins = numbers_of(args[1:2].to_owned(), ctx)
+  let bins = match numbers_of(args[1:2].to_owned(), ctx) {
+    [] => [0.0]
+    bins => bins
+  }
   let sorted = bins.copy()
   sorted.sort()
   let out = bins.map(b => {

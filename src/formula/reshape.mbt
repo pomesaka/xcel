@@ -81,17 +81,17 @@ fn take_span(len : Int32, n : Int32) -> (Int32, Int32) {
 
 ///|
 /// TAKE(array, rows, [columns]) と DROP。rows か columns を省くと、その向きは全部を残す（DROP は何も除かない）。
-/// 負の数は末尾から数える。0 は #CALC!、何も残らなければ #CALC!。
+/// 負の数は末尾から数える。TAKE の 0 は #CALC!、DROP の 0 はその向きで何も除かない。何も残らなければ #CALC!。
 /// 根拠: TAKE の文書「rows か columns が 0 なら #CALC!」
 /// （https://support.microsoft.com/en-us/excel/functions/take-function）、
-/// DROP の文書（https://support.microsoft.com/en-us/excel/functions/drop-function）。
-/// FIXME: DROP の 0 の #CALC! は、文書の文が TAKE と同じで、元の配列を返すのかもしれない。実機で確かめていない。
+/// DROP の文書（https://support.microsoft.com/en-us/excel/functions/drop-function）。DROP の文書にも同じ文があるが、
+/// Excel が保存した値では、DROP の rows が 0 か空のセルなら元の配列で、全部を除けば #CALC!（リッチな値の errorType 13）だった
 fn fn_take_drop(take : Bool, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
   check_argc(args, 2, 3)
   let g = array_arg(args, 0, ctx)
   let rows = opt_count(args, 1, ctx)
   let cols = opt_count(args, 2, ctx)
-  if rows is Some(0) || cols is Some(0) {
+  if take && (rows is Some(0) || cols is Some(0)) {
     raise Fail(Calc)
   }
   let pick = (len : Int32, n : Int32?) => {
