@@ -1,6 +1,9 @@
 ///|
 /// 分布の関数が使う特殊関数（ガンマ関数、正則化した不完全ガンマ関数と不完全ベータ関数）と、累積分布の逆関数を
-/// 求める探索。式は Numerical Recipes（3rd ed.）の 6.1、6.2、6.4 節による。
+/// 求める探索。
+/// 式の出典: 不完全ガンマ関数の級数は DLMF 8.7.1（https://dlmf.nist.gov/8.7.E1）、上側の連分数は DLMF 8.9.2
+/// （https://dlmf.nist.gov/8.9.E2）、不完全ベータ関数の連分数は DLMF 8.17.22（https://dlmf.nist.gov/8.17.E22）。
+/// 連分数は、修正した Lentz の方法（Thompson と Barnett, J. Comput. Phys. 64 (1986)）で評価する。
 
 ///|
 let lanczos : Array[Double] = [
@@ -10,7 +13,7 @@ let lanczos : Array[Double] = [
 ]
 
 ///|
-/// ガンマ関数の絶対値の対数。Lanczos の近似（g=7）。0.5 より小さい x は反射公式で求める。
+/// ガンマ関数の絶対値の対数。Lanczos の近似（g=7、係数 9 個。係数は Paul Godfrey が求めた値）。0.5 より小さい x は反射公式で求める。
 fn log_gamma(x : Double) -> Double {
   if x < 0.5 {
     return @math.ln(@math.PI / @math.sin(@math.PI * x).abs()) -
@@ -46,13 +49,41 @@ fn gamma_fn(x : Double) -> Double raise Fail {
 }
 
 ///|
+/// 連分数の評価を止める、項の比の 1 からのずれ。
 let special_eps : Double = 1.0e-16
 
 ///|
+/// 修正した Lentz の方法で、0 で割らないよう置く小さな数。
 let special_tiny : Double = 1.0e-300
 
 ///|
-/// 正則化した下側の不完全ガンマ関数 P(a, x)（a > 0、x >= 0）。
+/// 連分数 a(1)/(b(1) + a(2)/(b(2) + a(3)/(b(3) + ...))) を、修正した Lentz の方法で評価する。
+fn continued_fraction(a : (Int32) -> Double, b : (Int32) -> Double) -> Double {
+  let nonzero = (v : Double) => {
+    if v.abs() < special_tiny {
+      special_tiny
+    } else {
+      v
+    }
+  }
+  // f(0) = 0 は tiny に置き換えて始める
+  let mut f = special_tiny
+  let mut c = f
+  let mut d = 0.0
+  for n in 1..<20000 {
+    d = 1.0 / nonzero(b(n) + a(n) * d)
+    c = nonzero(b(n) + a(n) / c)
+    let ratio = c * d
+    f *= ratio
+    if (ratio - 1.0).abs() < special_eps {
+      break
+    }
+  }
+  f
+}
+
+///|
+/// 正則化した下側の不完全ガンマ関数 P(a, x)（a > 0、x >= 0）。x が小さければ級数、大きければ上側の連分数から求める。
 fn gamma_p(a : Double, x : Double) -> Double {
   if x <= 0.0 {
     0.0
@@ -76,52 +107,44 @@ fn gamma_q(a : Double, x : Double) -> Double {
 }
 
 ///|
-/// P(a, x) の級数。
+/// P(a, x) = x^a e^(-x) / Γ(a+1) · Σ_{k>=0} x^k / ((a+1)(a+2)...(a+k))（DLMF 8.7.1 を正則化した形）。
 fn gamma_series(a : Double, x : Double) -> Double {
-  let mut ap = a
-  let mut del = 1.0 / a
-  let mut sum = del
-  for _ in 0..<10000 {
-    ap += 1.0
-    del *= x / ap
-    sum += del
-    if del.abs() < sum.abs() * special_eps {
+  let mut term = 1.0
+  let mut total = 1.0
+  let mut k = 1.0
+  while k < 10000.0 {
+    term = term * x / (a + k)
+    total += term
+    if term < total * special_eps {
       break
     }
+    k += 1.0
   }
-  sum * @math.exp(-x + a * @math.ln(x) - log_gamma(a))
+  total * @math.exp(a * @math.ln(x) - x - log_gamma(a + 1.0))
 }
 
 ///|
-/// Q(a, x) の連分数（Lentz の方法）。
+/// Q(a, x) = x^a e^(-x) / Γ(a) · 1/(x + (1-a)/(1 + 1/(x + (2-a)/(1 + 2/(x + ...)))))（DLMF 8.9.2）。
+/// 連分数の n 番目の項は、n が 1 なら 1/x、偶数なら (n/2 - a)/1、3 以上の奇数なら ((n-1)/2)/x。
 fn gamma_cf(a : Double, x : Double) -> Double {
-  let mut b = x + 1.0 - a
-  let mut c = 1.0 / special_tiny
-  let mut d = 1.0 / b
-  let mut h = d
-  for i in 1..<10000 {
-    let an = -i.to_double() * (i.to_double() - a)
-    b += 2.0
-    d = an * d + b
-    if d.abs() < special_tiny {
-      d = special_tiny
-    }
-    c = b + an / c
-    if c.abs() < special_tiny {
-      c = special_tiny
-    }
-    d = 1.0 / d
-    let del = d * c
-    h *= del
-    if (del - 1.0).abs() < special_eps {
-      break
-    }
-  }
-  @math.exp(-x + a * @math.ln(x) - log_gamma(a)) * h
+  let frac = continued_fraction(
+    n => {
+      if n == 1 {
+        1.0
+      } else if n % 2 == 0 {
+        (n / 2).to_double() - a
+      } else {
+        ((n - 1) / 2).to_double()
+      }
+    },
+    n => if n % 2 == 1 { x } else { 1.0 },
+  )
+  @math.exp(a * @math.ln(x) - x - log_gamma(a)) * frac
 }
 
 ///|
-/// 正則化した不完全ベータ関数 I_x(a, b)（a > 0、b > 0）。
+/// 正則化した不完全ベータ関数 I_x(a, b)（a > 0、b > 0）。連分数が速く収まる側（x < (a+1)/(a+b+2)）で求め、
+/// 反対側は I_x(a, b) = 1 - I_(1-x)(b, a) で求める。
 fn beta_i(x : Double, a : Double, b : Double) -> Double {
   if x <= 0.0 {
     return 0.0
@@ -129,53 +152,37 @@ fn beta_i(x : Double, a : Double, b : Double) -> Double {
   if x >= 1.0 {
     return 1.0
   }
-  let bt = @math.exp(
-    log_gamma(a + b) -
-    log_gamma(a) -
-    log_gamma(b) +
-    a * @math.ln(x) +
-    b * @math.ln(1.0 - x),
-  )
   if x < (a + 1.0) / (a + b + 2.0) {
-    bt * beta_cf(a, b, x) / a
+    beta_cf(x, a, b)
   } else {
-    1.0 - bt * beta_cf(b, a, 1.0 - x) / b
+    1.0 - beta_cf(1.0 - x, b, a)
   }
 }
 
 ///|
-/// I_x(a, b) の連分数（Lentz の方法）。
-fn beta_cf(a : Double, b : Double, x : Double) -> Double {
-  let qab = a + b
-  let qap = a + 1.0
-  let qam = a - 1.0
-  let clamp = (v : Double) => {
-    if v.abs() < special_tiny {
-      special_tiny
+/// I_x(a, b) = x^a (1-x)^b / (a B(a, b)) · 1/(1 + d1/(1 + d2/(1 + ...)))（DLMF 8.17.22）。
+/// d(2m) = m(b-m)x / ((a+2m-1)(a+2m))、d(2m+1) = -(a+m)(a+b+m)x / ((a+2m)(a+2m+1))。
+fn beta_cf(x : Double, a : Double, b : Double) -> Double {
+  let d = (n : Int32) => {
+    let m = (n / 2).to_double()
+    if n % 2 == 0 {
+      m * (b - m) * x / ((a + 2.0 * m - 1.0) * (a + 2.0 * m))
     } else {
-      v
+      -(a + m) * (a + b + m) * x / ((a + 2.0 * m) * (a + 2.0 * m + 1.0))
     }
   }
-  let mut c = 1.0
-  let mut d = 1.0 / clamp(1.0 - qab * x / qap)
-  let mut h = d
-  for i in 1..<10000 {
-    let m = i.to_double()
-    let m2 = 2.0 * m
-    let aa = m * (b - m) * x / ((qam + m2) * (a + m2))
-    d = 1.0 / clamp(1.0 + aa * d)
-    c = clamp(1.0 + aa / c)
-    h *= d * c
-    let ab = -(a + m) * (qab + m) * x / ((a + m2) * (qap + m2))
-    d = 1.0 / clamp(1.0 + ab * d)
-    c = clamp(1.0 + ab / c)
-    let del = d * c
-    h *= del
-    if (del - 1.0).abs() < special_eps {
-      break
-    }
-  }
-  h
+  // 1/(1 + d1/(1 + d2/(1 + ...))) は、a(1) = 1、a(n) = d(n-1)、b(n) = 1 の連分数
+  let frac = continued_fraction(n => if n == 1 { 1.0 } else { d(n - 1) }, _ => {
+    1.0
+  })
+  let front = @math.exp(
+    a * @math.ln(x) +
+    b * @math.ln(1.0 - x) +
+    log_gamma(a + b) -
+    log_gamma(a) -
+    log_gamma(b),
+  )
+  front * frac / a
 }
 
 ///|
