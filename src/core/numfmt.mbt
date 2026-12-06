@@ -68,9 +68,15 @@ pub struct Locale {
   builtin_datetime : String
   /// 東アジアの組み込みの番号（27〜36、50〜81）の書式。ロケールが表を持たない番号は無い。
   builtin_east_asian : Map[Int32, String]
-  /// ロケールの指定の無い書式の `e` と `ee` を、元号の年で出すか。偽なら西暦の 4 桁の年
-  /// （MS-OI29500 2.1.713 の注記 f「e and ee become yyyy in all locales other than JPN/CHT」）。
-  japanese_era : Bool
+  /// 言語の小文字の 2 文字（`en`、`ja`）。地域ごとの振る舞いは、ここから導く（`Locale::japanese_era`）
+  lang : String
+}
+
+///|
+/// ロケールの指定の無い書式の `e` と `ee` を、元号の年で出すか。偽なら西暦の 4 桁の年
+/// （MS-OI29500 2.1.713 の注記 f「e and ee become yyyy in all locales other than JPN/CHT」）。
+fn Locale::japanese_era(self : Locale) -> Bool {
+  self.lang == "ja"
 }
 
 ///|
@@ -93,7 +99,7 @@ pub fn Locale::en_us() -> Locale {
     builtin_date: "m/d/yyyy",
     builtin_datetime: "m/d/yyyy h:mm",
     builtin_east_asian: Map([]),
-    japanese_era: false,
+    lang: "en",
   }
 }
 
@@ -114,7 +120,7 @@ pub fn Locale::ja_jp() -> Locale {
     ..Locale::en_us(),
     builtin_date: "yyyy/m/d",
     builtin_datetime: "yyyy/m/d h:mm",
-    japanese_era: true,
+    lang: "ja",
     builtin_east_asian: Map([
       (27, wareki),
       (28, wareki_long),
@@ -2116,7 +2122,7 @@ fn format_datetime(tokens : Array[Tok], x : Double, locale : Locale) -> String? 
         }
       EraYear(k, mode) => {
         let japanese = match mode {
-          ByLocale => locale.japanese_era
+          ByLocale => locale.japanese_era()
           Japanese | Gannen => true
           Gregorian => false
         }
