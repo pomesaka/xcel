@@ -234,7 +234,28 @@ test "selection_range: 2 つの角の長方形を、重なる結合の全体ま�
   for i, c in cases {
     let m = selection_range(merges, c.0.0, c.0.1, c.1.0, c.1.1)
     assert_eq(m, c.2, msg="case \{i}")
-    assert_eq(range_address(merges, m), c.3, msg="case \{i}")
+    assert_eq(range_address(merges, m, 100, 26), c.3, msg="case \{i}")
+  }
+}
+
+///|
+test "range_address: 行を丸ごと選べば 3:5、列なら C:E、全部なら範囲の形" {
+  // 格子は 100 行 × 26 列。B2:C3 が結合
+  let merges : Array[Merge] = [{ r0: 1, c0: 1, r1: 2, c1: 2, }]
+  // (名前, 範囲, 番地)
+  let cases : Array[(String, Merge, String)] = [
+    ("行 1 本", { r0: 2, c0: 0, r1: 2, c1: 25, }, "3:3"),
+    ("行いくつか", { r0: 2, c0: 0, r1: 4, c1: 25, }, "3:5"),
+    ("列 1 本", { r0: 0, c0: 2, r1: 99, c1: 2, }, "C:C"),
+    ("列いくつか", { r0: 0, c0: 2, r1: 99, c1: 4, }, "C:E"),
+    ("最後の列", { r0: 0, c0: 25, r1: 99, c1: 25, }, "Z:Z"),
+    ("全部", { r0: 0, c0: 0, r1: 99, c1: 25, }, "A1:Z100"),
+    ("右端の手前まで", { r0: 2, c0: 0, r1: 2, c1: 24, }, "A3:Y3"),
+    ("左端から始まらない", { r0: 2, c0: 1, r1: 2, c1: 25, }, "B3:Z3"),
+    ("結合 1 つ", { r0: 1, c0: 1, r1: 2, c1: 2, }, "B2"),
+  ]
+  for c in cases {
+    assert_eq(range_address(merges, c.1, 100, 26), c.2, msg=c.0)
   }
 }
 

@@ -8,6 +8,12 @@ fn address(r : Int32, c : Int32) -> String {
 }
 
 ///|
+/// シート sv の範囲 m の番地。結合と、行か列を丸ごと選んだかを、sv の今の形で決める。
+fn sheet_address(sv : SheetView, m : Merge) -> String {
+  range_address(sv.merges, m, sv.rows.count(), sv.cols.count())
+}
+
+///|
 /// セル (r, c) を描く位置（格子の左上からの CSS ピクセル。x, y, 幅, 高さ）。結合したセルは結合の全体。
 fn cell_rect(
   sv : SheetView,
@@ -136,7 +142,7 @@ fn apply_selection(
 ) -> Unit {
   app.sel = next
   show_cell(app, sv, shown.0, shown.1)
-  set_address(range_address(sv.merges, app.range(sv)))
+  set_address(sheet_address(sv, app.range(sv)))
   render_merge(app)
   if load {
     load_input(app)
