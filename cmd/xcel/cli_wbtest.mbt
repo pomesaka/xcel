@@ -1447,3 +1447,32 @@ fn str_of(j : Json?) -> String {
     _ => ""
   }
 }
+
+///|
+test "read: 番号 14 の日付の text は、渡した地域の短い日付" {
+  // 見本のブックの B2（46440）の書式を、番号 14 の書式（cellXfs の 5）に替える
+  let parts = @testbook.sample_parts().map(p => {
+    if p.0 == "xl/worksheets/sheet1.xml" {
+      (p.0, p.1.replace(old="<c r=\"B2\" s=\"1\">", new="<c r=\"B2\" s=\"5\">"))
+    } else {
+      p
+    }
+  })
+  let cases : Array[(String, String)] = [
+    ("ja_JP.UTF-8", "2027/2/22"),
+    ("C", "2/22/2027"),
+  ]
+  for c in cases {
+    let out = @json.parse(
+      execute(
+        parse_command(["read", "b.xlsx"]),
+        _ => @testbook.build(parts),
+        locale=@core.Locale::from_lang(c.0),
+      ).stdout,
+    )
+    assert_eq(
+      (c.0, cell_of(out, "B2").bind(b => field(b, "text"))),
+      (c.0, Some(Json::string(c.1))),
+    )
+  }
+}

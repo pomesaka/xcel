@@ -196,7 +196,7 @@ pub struct StyleTable {
   borders : Array[Border]
   cell_formats : Array[CellFormat]
   dxfs : Array[DiffFormat]
-  /// 番号 14 と 22 の書式と、月と曜日の名前を決めるロケール。読んだ写しと食い違わないよう、
+  /// 番号 14 と 22、東アジアの番号の書式と、月と曜日の名前を決めるロケール。読んだ写しと食い違わないよう、
   /// ロケールはここだけに持ち、set_locale で変える。
   priv mut locale : Locale
   /// num_fmt_id ごとに読んだ NumFmt。セルごとに読み直さないための写し。
@@ -255,8 +255,8 @@ pub fn StyleTable::num_fmt_code(self : StyleTable, id : Int32) -> String? {
 ///|
 /// セルの書式の番号から、読んだ表示の形式を引く。
 /// - 番号が cellXfs の範囲の外か、表示の形式の番号がどこにも無ければ Err(Invalid)
-/// - 東アジアの組み込みの番号（27〜36、50〜81）は、styles.xml に書かれずに使われることがあり、
-///   まだ持っていないので Err(Unsupported)
+/// - 東アジアの組み込みの番号（27〜36、50〜81）は、styles.xml に書かれずに使われることがある。
+///   地域が表を持たない番号は Err(Unsupported)。表にあっても和暦（g、e）の書式は、NumFmt::parse が Err(Unsupported) にする
 pub fn StyleTable::num_fmt_of(
   self : StyleTable,
   style : Int32,
@@ -302,7 +302,7 @@ pub fn StyleTable::locale(self : StyleTable) -> Locale {
 }
 
 ///|
-/// ロケールを変える。番号 14 と 22 の書式が変わるので、読んだ写しを捨てる。
+/// ロケールを変える。番号 14 と 22、東アジアの番号の書式が変わるので、読んだ写しを捨てる。
 pub fn StyleTable::set_locale(self : StyleTable, locale : Locale) -> Unit {
   self.locale = locale
   self.parsed.clear()
@@ -539,8 +539,10 @@ pub fn StyleTable::check_num_fmt(
   spec : NumFmtSpec,
 ) -> Result[Unit, NumFmtError] {
   match spec {
+    // 地域の表（東アジアの番号）は見ない。同じ指定が手元の地域で通ったり断られたりせず、
+    // numFmts に書かれずに残る番号を、ほかの地域の Excel が別の形式で出すのを避ける
     Builtin(id) =>
-      if self.num_fmt_code(id) is Some(_) {
+      if self.num_fmts.get(id) is Some(_) || builtin_numfmt(id) is Some(_) {
         Ok(())
       } else {
         Err(

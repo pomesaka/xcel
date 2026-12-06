@@ -107,6 +107,63 @@ test "組み込みの番号" {
 }
 
 ///|
+test "地域で変わる組み込みの番号" {
+  let ja = @core.Locale::ja_jp()
+  let en = @core.Locale::en_us()
+  // (地域, 番号, 値, 表示の文字)。日本語の 27〜36、50〜58 のうち和暦（g、e）の番号は、まだ書式を読めない
+  let cases : Array[(String, @core.Locale, Int32, Double, String)] = [
+    ("en", en, 14, 46027.0, "1/5/2026"),
+    ("en", en, 22, 46027.75, "1/5/2026 18:00"),
+    ("ja", ja, 14, 46027.0, "2026/1/5"),
+    ("ja", ja, 22, 46027.75, "2026/1/5 18:00"),
+    ("ja", ja, 15, 46027.0, "5-Jan-26"),
+    ("ja", ja, 30, 46027.0, "1/5/26"),
+    ("ja", ja, 31, 46027.0, "2026年1月5日"),
+    ("ja", ja, 32, 0.75, "18時00分"),
+    ("ja", ja, 33, 0.75, "18時00分00秒"),
+    ("ja", ja, 34, 46027.0, "2026年1月"),
+    ("ja", ja, 35, 46027.0, "1月5日"),
+    ("ja", ja, 52, 46027.0, "2026年1月"),
+    ("ja", ja, 56, 46027.0, "1月5日"),
+  ]
+  for case in cases {
+    let (name, locale, id, x, want) = case
+    let f = @core.builtin_numfmt(id, locale~).unwrap()
+    let got = @core.NumFmt::parse(f).unwrap().format(Number(x), locale~).text
+    assert_eq((name, id, got), (name, id, want))
+  }
+  // 表の無い番号は、どちらの地域でも無い
+  for id in [23, 59, 81, 164] {
+    assert_eq(@core.builtin_numfmt(id, locale=ja), None, msg="\{id}")
+  }
+  // 名前は日本語の地域でも英語のまま
+  let f = @core.NumFmt::parse("ddd mmm AM/PM").unwrap()
+  assert_eq(f.format(Number(46027.75), locale=ja).text, "Mon Jan PM")
+}
+
+///|
+test "Locale::from_lang" {
+  let cases : Array[(String, String)] = [
+    ("ja_JP.UTF-8", "yyyy/m/d"),
+    ("ja", "yyyy/m/d"),
+    ("ja_JP", "yyyy/m/d"),
+    ("JA_JP", "yyyy/m/d"),
+    ("ja.UTF-8", "yyyy/m/d"),
+    ("ja@x", "yyyy/m/d"),
+    ("", "m/d/yyyy"),
+    ("C", "m/d/yyyy"),
+    ("POSIX", "m/d/yyyy"),
+    ("en_US.UTF-8", "m/d/yyyy"),
+    ("jav_ID", "m/d/yyyy"),
+    ("de_DE", "m/d/yyyy"),
+  ]
+  for c in cases {
+    let got = @core.builtin_numfmt(14, locale=@core.Locale::from_lang(c.0))
+    assert_eq((c.0, got), (c.0, Some(c.1)))
+  }
+}
+
+///|
 test "日付と時刻の書式" {
   // 45292 は 2024-01-01（月曜）
   let cases : Array[(String, Double, String)] = [
