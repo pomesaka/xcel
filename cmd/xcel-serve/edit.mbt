@@ -167,6 +167,12 @@ fn human_entry(
 }
 
 ///|
+/// セル key の、人から見た今の中身（human_entry）。シートが無ければ None。
+fn human_entry_of(state : State, key : @calc.CellKey) -> @view.Entry? {
+  state.book.sheet(key.sheet).map(s => human_entry(state, s, key.at))
+}
+
+///|
 /// 書いたセルを記録する。記録にまだ無いときだけ、書く直前の中身を残す（2 回目からは最初の中身のまま）。
 /// 操作の種類は前の操作に op を合わせ（WriteOp::then）、版は書くたびに、書いている書き込みが上げる版 version にする。
 fn ChangeLog::track(
@@ -544,6 +550,7 @@ fn apply_set(
         records,
         undoes=req.undoes,
         only=Some(wrote_keys),
+        now=k => human_entry_of(state, k),
       )
     }
     edits.version += 1
@@ -630,7 +637,8 @@ fn changes_json(
 ) -> Json {
   let list = pending_of(state, log).map(c => {
     let (key, t, after) = c
-    let text = match state.book.sheet(key.sheet) {
+    let sheet = state.book.sheet(key.sheet)
+    let text = match sheet {
       Some(s) =>
         match @view.cell_view(state.book, s, key.at) {
           Some(v) => v.text
@@ -638,11 +646,20 @@ fn changes_json(
         }
       None => ""
     }
+    // before と after を、セルの今の表示の形式で（日付のセルの数を日付で）見せる文字
+    let shown = (e : @view.Entry) => {
+      match sheet {
+        Some(s) => @view.entry_shown(state.book, s, key.at, e)
+        None => ""
+      }
+    }
     let j : Map[String, Json] = {
       "sheet": Json::string(key.sheet),
       "at": Json::string(key.at.to_a1()),
       "after": after.to_json(),
       "text": Json::string(text),
+      "before_text": Json::string(shown(t.before.entry())),
+      "after_text": Json::string(shown(after)),
       // 同じ版のセルは 1 回の書き込みで変わった
       "version": Json::number(t.version.to_double()),
     }

@@ -678,7 +678,7 @@ fn fn_address(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
     _ => sheet
   }
   let prefix = if sheet != "" && sheet_needs_quote(name) {
-    "'" + sheet.replace_all(old="'", new="''") + "'"
+    quoted_sheet_name(sheet)
   } else {
     sheet
   }

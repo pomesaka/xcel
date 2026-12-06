@@ -21,29 +21,33 @@ priv struct EditClash {
 }
 
 ///|
-/// 人が札を見たか。札が出た後に人がキーを 1 つでも打っていれば、札を見て打ち続けたとみなし、次の確定は上書きにする。
-/// キーを打たずに確定が来たら（change が確定の直前に届いた）、人は札を見ていないので、1 回だけ断る。
+/// 人が札を見たか。札が出た後に人が打っている文を変えていれば、札を見て打ち続けたとみなし、次の確定は上書きにする。
+/// 文を変えずに確定が来たら（change が確定の直前に届いた）、人は札を見ていないので、1 回だけ断る。
+/// 文が変わったかは、入力欄の input のイベントと、人の操作で文を書き換える put_typed（参照の差し込み、F4、関数の候補）で見る。
+/// WHY キーでなく文で決める: IME の変換中のキー、Dead、caret だけを動かす矢印は、文を変えずに打てる。IME の確定だけ、
+/// caret を動かしただけで Enter を押すと、札を見ないまま上書きする
 // Debug はテストの assert_eq だけが使う
 #warnings("-unused_value")
 #derive(Eq, Debug)
 priv enum ClashSeen {
-  /// 札が出てから、まだキーを打っていない。確定はこの中身（札が出る前に人が見ていた中身）を expect に付けて送り、
-  /// 今の中身と違うのでサーバーが断る
-  Unseen(@view.Entry)
-  /// 札が出てからキーを打ったか、1 回断られた。確定は今の中身（now）を expect に付けて上書きする
+  /// 札が出てから、打っている文が札の出たときの文（2 つ目）のまま。確定はこの中身（札が出る前に人が見ていた中身）を
+  /// expect に付けて送り、今の中身と違うのでサーバーが断る
+  Unseen(@view.Entry, String)
+  /// 札が出てから打っている文を変えたか、1 回断られた。確定は今の中身（now）を expect に付けて上書きする
   Seen
 }
 
 ///|
 /// 打っている (sheet, at) に、change の event の data が届いた後の衝突。data がほかの書き手の書き込みで、written に
 /// 打っているセルがあれば、衝突にし、札が新しく出たので Unseen にする（人が見ていた中身は、前の衝突の確定の expect か、
-/// 初めてなら written の before）。それ以外は prev のまま。own は自分の client。
+/// 初めてなら written の before）。それ以外は prev のまま。own は自分の client、typed は届いたときに打っている文。
 fn EditClash::of_event(
   prev : EditClash?,
   sheet : String,
   at : @core.CellRef,
   data : Json,
   own : String,
+  typed : String,
 ) -> EditClash? {
   guard str(field(data, "sheet")) is Some(s) &&
     s == sheet &&
@@ -62,28 +66,34 @@ fn EditClash::of_event(
       Some(p) if p.sheet == sheet && p.at == at => p.commit_expect()
       _ => before
     }
-    return Some({ sheet, at, author, now, seen: Unseen(seen_before), })
+    return Some({ sheet, at, author, now, seen: Unseen(seen_before, typed), })
   }
   prev
 }
 
 ///|
-/// 打っている間にキー key を打った後の衝突。確定と取り消しのキー（Enter、Tab、Esc）と、修飾のキーだけでは見たことにしない。
-// FIXME: IME の変換中のキー（Process）、Dead、CapsLock、矢印、F4 も「見た」に数えるので、札が出た後に IME の確定や
-// caret の移動だけをして Enter を押すと、1 回も断らずに上書きする。キーの名前でなく、入力欄の中身が変わった（input の
-// イベント）ときに Seen へ移す
-fn EditClash::on_key(self : EditClash, key : String) -> EditClash {
-  match key {
-    "Enter" | "Tab" | "Escape" | "Shift" | "Meta" | "Control" | "Alt" => self
-    _ => { ..self, seen: Seen, }
+/// 入力欄の input のイベントの後の衝突。打っている文 typed が札の出たときの文と違えば、見たことにする。
+/// IME の確定は文が同じでも input を出すので、イベントでなく文を比べる。
+fn EditClash::on_input(self : EditClash, typed : String) -> EditClash {
+  match self.seen {
+    Unseen(_, shown) if shown != typed => { ..self, seen: Seen, }
+    _ => self
   }
+}
+
+///|
+/// 人の操作（参照の差し込み、F4 の `$`、関数の候補の確定）で、打っている文を text にし caret を置く。input のイベントは
+/// 出ないので、衝突の札を見たかもここで決める（ほかの書き手の変更に合わせた書き換えは、これを通さない）。
+fn put_typed(app : App, text : String, caret : Int32) -> Unit {
+  set_input_text_caret(text, caret)
+  app.clash = app.clash.map(c => c.on_input(text))
 }
 
 ///|
 /// 確定で expect に付ける中身。
 fn EditClash::commit_expect(self : EditClash) -> @view.Entry {
   match self.seen {
-    Unseen(e) => e
+    Unseen(e, _) => e
     Seen => self.now
   }
 }
@@ -111,8 +121,27 @@ fn EditClash::refused(self : EditClash, now : @view.Entry) -> EditClash {
 ///|
 /// 札の文。人が選べる操作で書く。今の中身は長ければ切る（札は数式バーの右の端の 1 行に収める）。
 fn EditClash::text(self : EditClash) -> String {
-  let now = clash_value_text(entry_text(self.now.to_json()))
-  "\{self.author.label()}このセルを \{now} にした。Esc で \{now} を残す、Enter で上書き"
+  clash_sentence(self.author, clash_value_text(entry_text(self.now.to_json())))
+}
+
+///|
+/// 札の全文（title）。今の中身を切らない。札の 1 行に収まらず切れた文の残りを、ポインタを載せて読む。
+fn EditClash::full_text(self : EditClash) -> String {
+  clash_sentence(self.author, entry_text(self.now.to_json()))
+}
+
+///|
+/// 札を出す（None なら隠す）。札の文は切った中身で、title に全文を入れる。
+fn show_clash(clash : EditClash?) -> Unit {
+  match clash {
+    Some(c) => set_clash(c.text(), c.full_text())
+    None => set_clash("", "")
+  }
+}
+
+///|
+fn clash_sentence(author : Author, now : String) -> String {
+  "\{author.label()}このセルを \{now} にした。Esc で \{now} を残す、Enter で上書き"
 }
 
 ///|
@@ -168,10 +197,11 @@ fn clash_on_change(app : App, data : Json) -> Unit {
     app.cursor(),
     data,
     app.client,
+    input_text_now(),
   )
   if next != app.clash {
     app.clash = next
-    show_clash(next.map(c => c.text()).unwrap_or(""))
+    show_clash(next)
   }
 }
 
@@ -182,7 +212,7 @@ fn clash_on_change(app : App, data : Json) -> Unit {
 fn clear_clash(app : App) -> Unit {
   if app.clash is Some(_) {
     app.clash = None
-    show_clash("")
+    show_clash(None)
     load_input(app)
   }
 }
@@ -201,7 +231,7 @@ fn clash_refused_back(
   }
   let next = clash.refused(now)
   app.clash = Some(next)
-  show_clash(next.text())
+  show_clash(Some(next))
   true
 }
 

@@ -15,6 +15,8 @@ test "数の書式" {
     ("General", 0.1 + 0.2, "0.3"),
     ("General", -5.0, "-5"),
     ("General", 123456789012.0, "1.23457E+11"),
+    ("G/標準", 1234.5, "1234.5"),
+    ("[$-411]G/標準", 1234.5, "1234.5"),
     ("General", 1.0e-10, "1E-10"),
     ("General", 2.0 / 3.0, "0.666666667"),
     ("General", -1.234567891, "-1.234567891"),
@@ -103,6 +105,63 @@ test "組み込みの番号" {
   }
   for id in [27, 36, 50, -1] {
     assert_eq(@core.builtin_numfmt(id), None)
+  }
+}
+
+///|
+test "地域で変わる組み込みの番号" {
+  let ja = @core.Locale::ja_jp()
+  let en = @core.Locale::en_us()
+  // (地域, 番号, 値, 表示の文字)。和暦の番号は「日本語の組み込みの和暦の番号」で見る
+  let cases : Array[(String, @core.Locale, Int32, Double, String)] = [
+    ("en", en, 14, 46027.0, "1/5/2026"),
+    ("en", en, 22, 46027.75, "1/5/2026 18:00"),
+    ("ja", ja, 14, 46027.0, "2026/1/5"),
+    ("ja", ja, 22, 46027.75, "2026/1/5 18:00"),
+    ("ja", ja, 15, 46027.0, "5-Jan-26"),
+    ("ja", ja, 30, 46027.0, "1/5/26"),
+    ("ja", ja, 31, 46027.0, "2026年1月5日"),
+    ("ja", ja, 32, 0.75, "18時00分"),
+    ("ja", ja, 33, 0.75, "18時00分00秒"),
+    ("ja", ja, 34, 46027.0, "2026年1月"),
+    ("ja", ja, 35, 46027.0, "1月5日"),
+    ("ja", ja, 52, 46027.0, "2026年1月"),
+    ("ja", ja, 56, 46027.0, "1月5日"),
+  ]
+  for case in cases {
+    let (name, locale, id, x, want) = case
+    let f = @core.builtin_numfmt(id, locale~).unwrap()
+    let got = @core.NumFmt::parse(f).unwrap().format(Number(x), locale~).text
+    assert_eq((name, id, got), (name, id, want))
+  }
+  // 表の無い番号は、どちらの地域でも無い
+  for id in [23, 59, 81, 164] {
+    assert_eq(@core.builtin_numfmt(id, locale=ja), None, msg="\{id}")
+  }
+  // 名前は日本語の地域でも英語のまま
+  let f = @core.NumFmt::parse("ddd mmm AM/PM").unwrap()
+  assert_eq(f.format(Number(46027.75), locale=ja).text, "Mon Jan PM")
+}
+
+///|
+test "Locale::from_lang" {
+  let cases : Array[(String, String)] = [
+    ("ja_JP.UTF-8", "yyyy/m/d"),
+    ("ja", "yyyy/m/d"),
+    ("ja_JP", "yyyy/m/d"),
+    ("JA_JP", "yyyy/m/d"),
+    ("ja.UTF-8", "yyyy/m/d"),
+    ("ja@x", "yyyy/m/d"),
+    ("", "m/d/yyyy"),
+    ("C", "m/d/yyyy"),
+    ("POSIX", "m/d/yyyy"),
+    ("en_US.UTF-8", "m/d/yyyy"),
+    ("jav_ID", "m/d/yyyy"),
+    ("de_DE", "m/d/yyyy"),
+  ]
+  for c in cases {
+    let got = @core.builtin_numfmt(14, locale=@core.Locale::from_lang(c.0))
+    assert_eq((c.0, got), (c.0, Some(c.1)))
   }
 }
 
@@ -212,8 +271,9 @@ test "読めない書式" {
     ("# ?/? ?/?", Unsupported("分母の後ろに桁のある分数の書式")),
     ("?/4?", Unsupported("分母の後ろに桁のある分数の書式")),
     ("[DBNum1]0", Unsupported("[DBNum1]")),
-    ("aaa", Unsupported("a の日付の書式")),
-    ("ggge", Unsupported("g の日付の書式")),
+    ("aa", Unsupported("a の日付の書式")),
+    ("aaaaa", Unsupported("a の日付の書式")),
+    ("bbbb", Unsupported("b の日付の書式")),
     ("\"abc", Invalid("閉じていない引用符")),
     ("[Red0", Invalid("閉じていない [")),
     ("0;0;0;@;0", Invalid("節が 4 つより多い")),
@@ -597,5 +657,63 @@ test "step_decimals: 増やして減らすと元に戻る" {
         }
       }
     }
+  }
+}
+
+///|
+test "和暦と日本語の曜日" {
+  let ja = @core.Locale::ja_jp()
+  let en = @core.Locale::en_us()
+  // (書式, 地域, シリアル値, 表示)。境の前日と当日を並べる
+  let cases : Array[(String, @core.Locale, Double, String)] = [
+    ("ggge", ja, 4594.0, "明治45"),
+    ("ggge", ja, 4595.0, "大正1"),
+    ("ggge", ja, 9855.0, "大正15"),
+    ("ggge", ja, 9856.0, "昭和1"),
+    ("ggge", ja, 32515.0, "昭和64"),
+    ("ggge", ja, 32516.0, "平成1"),
+    ("ggge", ja, 43585.0, "平成31"),
+    ("ggge", ja, 43586.0, "令和1"),
+    ("ggge", ja, 61.0, "明治33"),
+    ("g", ja, 43586.0, "R"),
+    ("gg", ja, 32516.0, "平"),
+    ("gggg", ja, 9856.0, "昭和"),
+    ("gee", ja, 43586.0, "R01"),
+    ("eee", ja, 46027.0, "08"),
+    // 元年は、gannen の指定でだけ「元」
+    ("[$-ja-JP-x-gannen]ggge\"年\"", en, 43586.0, "令和元年"),
+    ("[$-ja-JP-x-gannen,80]ggge\"年\"", en, 43831.0, "令和2年"),
+    // e と ee は、日本語でない地域かロケールの指定では西暦の 4 桁（MS-OI29500 の注記 f）。g は地域に依らず元号（未検証）
+    ("e", en, 46027.0, "2026"),
+    ("ee", en, 46027.0, "2026"),
+    ("ggg", en, 46027.0, "令和"),
+    ("[$-411]ge.m.d", en, 46027.0, "R8.1.5"),
+    ("[$-0411]ggge", en, 46027.0, "令和8"),
+    ("[$-ja-JP]ggge", en, 46027.0, "令和8"),
+    ("[$-409]e", ja, 46027.0, "2026"),
+    ("aaa", en, 46027.0, "月"),
+    ("aaaa", ja, 46026.0, "日曜日"),
+    ("m/d(aaa)", ja, 43586.0, "5/1(水)"),
+  ]
+  for c in cases {
+    let (code, locale, x, want) = c
+    let got = @core.NumFmt::parse(code).unwrap().format(Number(x), locale~).text
+    assert_eq((code, x, got), (code, x, want))
+  }
+}
+
+///|
+test "日本語の組み込みの和暦の番号" {
+  let ja = @core.Locale::ja_jp()
+  let cases : Array[(Int32, String)] = [
+    (27, "R8.1.5"),
+    (28, "令和8年1月5日"),
+    (36, "R8.1.5"),
+    (58, "令和8年1月5日"),
+  ]
+  for c in cases {
+    let f = @core.builtin_numfmt(c.0, locale=ja).unwrap()
+    let got = @core.NumFmt::parse(f).unwrap().format(Number(46027.0), locale=ja).text
+    assert_eq((c.0, got), c)
   }
 }

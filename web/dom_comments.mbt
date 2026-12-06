@@ -122,6 +122,7 @@ extern "js" fn stroke_dashed(
 /// on_action(kind, arg) の kind と arg:
 /// - toggle、close、esc、back、this_sheet、new、cancel_new、cell、reload、undo_close: arg は空
 /// - open、resend、resolve、reopen: arg はコメントの id
+/// - go: arg は Claude の文の中の番地の行き先（`'シート'!範囲`）
 /// - filter: arg は open か resolved
 /// - send_new、send_reply: arg は書いた文（前後の空白を落とし、空なら送らない）
 /// Cmd+Option+M（Ctrl+Alt+M）は、どこに focus があっても new にする（Option で e.key が変わるので e.code で見る）。
@@ -273,7 +274,9 @@ extern "js" fn render_comment_panel(
   #|    const items = T.messages.map((x) => h("li", { class: "msg " + x.by },
   #|      h("div", { class: "meta" }, x.by === "claude" ? h("span", { class: "who" }, "Claude") : h("span", { class: "sr-only" }, "あなた"),
   #|        h("time", { datetime: x.at }, x.time), x.unsent ? stateEl("unsent") : null),
-  #|      h("p", { class: "text" }, x.text)));
+  #|      // Claude の文の中の番地は、押すとそのセルへ移るボタンにする（片は MoonBit が決める。src/view/text_refs.mbt）
+  #|      h("p", { class: "text" }, ...(x.parts ? x.parts.map((p) => p.go == null ? p.text
+  #|        : h("button", { type: "button", class: "ref", onclick: () => act("go", p.go) }, p.text)) : [x.text]))));
   #|    if (T.status === "waiting") items.push(h("li", { class: "msg claude", "aria-busy": "true" },
   #|      h("div", { class: "meta" }, h("span", { class: "who" }, "Claude"), h("span", { class: "spinner" }), "返事待ち")));
   #|    $("thread-body").replaceChildren(h("ol", { class: "thread", "aria-label": "やりとり" }, items),

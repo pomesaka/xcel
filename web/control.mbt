@@ -813,10 +813,6 @@ fn on_key(
   from_bar : Bool,
 ) -> Bool {
   guard app.sheet is Some(sv) else { return false }
-  // 衝突の札が出た後に打ったキーは、札を見たことにする（clash_ui.mbt の EditClash::on_key）
-  if app.editing {
-    app.clash = app.clash.map(c => c.on_key(key))
-  }
   if key == "Escape" && cancel_fill(app) {
     return true
   }
@@ -1051,6 +1047,8 @@ fn on_input(app : App, from_bar : Bool) -> Unit {
       show_cursor(app)
     }
   }
+  // 衝突の札が出た後に打っている文を変えたら、札を見たことにする
+  app.clash = app.clash.map(c => c.on_input(input_text_now()))
   // 式の参照の色と枠（refs_ui.mbt）を、打った文字に合わせて描き直す
   schedule(app)
 }

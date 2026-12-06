@@ -605,9 +605,9 @@ extern "js" fn stroke_rect(
   #|(ctx, x, y, w, h, color, lw) => { ctx.strokeStyle = color; ctx.lineWidth = lw; ctx.strokeRect(x, y, w, h); }
 
 ///|
-/// 打っている間の衝突の印（#clash）に文を出す。空なら隠す。
-extern "js" fn show_clash(text : String) -> Unit =
-  #|(text) => { const el = document.getElementById("clash"); el.textContent = text; el.hidden = text === ""; }
+/// 打っている間の衝突の印（#clash）に文 text と全文 title を出す。text が空なら隠す。
+extern "js" fn set_clash(text : String, title : String) -> Unit =
+  #|(text, title) => { const el = document.getElementById("clash"); el.textContent = text; el.title = title; el.hidden = text === ""; }
 
 ///|
 /// 数式バーの文字だけを書く。編集していない間、editor は空のまま置く（打った文字で中身を置き換えるため）。

@@ -26,7 +26,7 @@ test "EditClash::of_event: ほかの書き手が打っているセルを書い�
       at: b3,
       author,
       now,
-      seen: Unseen(seen_before),
+      seen: Unseen(seen_before, "ab"),
     })
   }
   // (名前, 前の衝突, event, 後の衝突)
@@ -75,7 +75,7 @@ test "EditClash::of_event: ほかの書き手が打っているセルを書い�
     ),
   ]
   for c in cases {
-    assert_eq(EditClash::of_event(c.1, "S", b3, c.2, "me"), c.3, msg=c.0)
+    assert_eq(EditClash::of_event(c.1, "S", b3, c.2, "me", "ab"), c.3, msg=c.0)
   }
 }
 
@@ -146,48 +146,45 @@ test "clash_refused: 打ったセルが「ほかで変わった」で断られ�
 priv enum ClashStep {
   /// ほかの書き手が y を書いた change が届いた（前は before）
   Wrote(Json, Json)
-  /// 人がキーを打った
-  Key(String)
+  /// 入力欄の input のイベント（そのときの打っている文）
+  Input(String)
   /// 確定が断られた（今の中身）
   Refused(@view.Entry)
 }
 
 ///|
-test "EditClash: 札が出た後にキーを打ったら上書き、打たずに確定したら 1 回だけ断る" {
+test "EditClash: 札が出た後に打っている文を変えたら上書き、変えずに確定したら 1 回だけ断る" {
   let b3 = @core.CellRef::parse("B3").unwrap()
   let empty : Json = { "value": Json::null() }
   let y : Json = { "value": "y" }
   let z : Json = { "value": "z" }
+  // 札が出たとき、人は "ab" を打っている（Wrote はそのときの文を "ab" にする）。
   // (名前, 起きたこと, 確定で expect に付ける中身)。expect が今の中身なら上書き、違えばサーバーが断る
   let cases : Array[(String, Array[ClashStep], @view.Entry)] = [
     (
-      "キーを打たずに確定（change が確定の直前に届いた）は断る",
+      "打たずに確定（change が確定の直前に届いた）は断る",
       [Wrote(empty, y)],
       Value(Empty),
     ),
     (
       "札の後に文字を打った",
-      [Wrote(empty, y), Key("a")],
+      [Wrote(empty, y), Input("abc")],
       Value(Text("y")),
     ),
     (
-      "札の後に Backspace や矢印を打った",
-      [Wrote(empty, y), Key("ArrowLeft")],
+      "札の後に Backspace で消した",
+      [Wrote(empty, y), Input("a")],
       Value(Text("y")),
     ),
     (
-      "修飾のキーと Esc、Tab、Enter だけでは見たことにしない",
-      [
-        Wrote(empty, y),
-        Key("Shift"),
-        Key("Meta"),
-        Key("Control"),
-        Key("Alt"),
-        Key("Escape"),
-        Key("Tab"),
-        Key("Enter"),
-      ],
+      "IME の確定のように、文の変わらない input だけでは見たことにしない",
+      [Wrote(empty, y), Input("ab"), Input("ab")],
       Value(Empty),
+    ),
+    (
+      "文を変えてから元の文に戻しても、見たことにする",
+      [Wrote(empty, y), Input("abc"), Input("ab")],
+      Value(Text("y")),
     ),
     (
       "1 回断られた後は上書き",
@@ -201,7 +198,12 @@ test "EditClash: 札が出た後にキーを打ったら上書き、打たずに
     ),
     (
       "打った後に次の change が届いたら、また見ていないことにし、見ていた中身を expect にする",
-      [Wrote(empty, y), Key("a"), Wrote(y, z)],
+      [Wrote(empty, y), Input("abc"), Wrote(y, z)],
+      Value(Text("y")),
+    ),
+    (
+      "次の change が届いた後は、届いたときの文と比べる",
+      [Wrote(empty, y), Input("abc"), Wrote(y, z), Input("abc")],
       Value(Text("y")),
     ),
     (
@@ -211,12 +213,13 @@ test "EditClash: 札が出た後にキーを打ったら上書き、打たずに
     ),
     (
       "続けて届いた後に打てば、最後の中身で上書き",
-      [Wrote(empty, y), Wrote(y, z), Key("b")],
+      [Wrote(empty, y), Wrote(y, z), Input("abd")],
       Value(Text("z")),
     ),
   ]
   for c in cases {
     let mut clash : EditClash? = None
+    let mut typed = "ab"
     for step in c.1 {
       clash = match step {
         Wrote(before, after) =>
@@ -226,8 +229,12 @@ test "EditClash: 札が出た後にキーを打ったら上書き、打たずに
             b3,
             clash_event("S", "", [("B3", before, after)]),
             "me",
+            typed,
           )
-        Key(k) => clash.map(x => x.on_key(k))
+        Input(t) => {
+          typed = t
+          clash.map(x => x.on_input(t))
+        }
         Refused(now) => clash.map(x => x.refused(now))
       }
     }
@@ -277,4 +284,19 @@ test "EditClash::text: 札は選べる操作で書き、長い今の中身は切
   for x in cases {
     assert_eq(x.1, x.2, msg=x.0)
   }
+}
+
+///|
+test "EditClash::full_text: title の全文は長い今の中身も切らない" {
+  let c = EditClash::{
+    sheet: "S",
+    at: @core.CellRef::parse("B3").unwrap(),
+    author: Cli,
+    now: Value(Text("abcdefghijklmnopq")),
+    seen: Seen,
+  }
+  assert_eq(
+    c.full_text(),
+    "Claude がこのセルを abcdefghijklmnopq にした。Esc で abcdefghijklmnopq を残す、Enter で上書き",
+  )
 }

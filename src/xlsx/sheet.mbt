@@ -435,8 +435,9 @@ fn raw_attr(tag : @xml.RawTag, name : BytesView) -> String? {
 }
 
 ///|
+/// 前後の空白は除く。XSD の数の型は whiteSpace が collapse で、Excel Online は共有文字列の番号を `<v>2 </v>` と書く。
 fn parse_index(part : String, s : StringView) -> Int32 raise XlsxError {
-  @string.parse_int(s) catch {
+  @string.parse_int(s.trim(chars=" \t\r\n")) catch {
     _ => raise fail(part, "\"\{s}\" is not an integer")
   }
 }

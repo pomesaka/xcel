@@ -66,6 +66,17 @@ pub struct Locale {
   /// 組み込みの番号 14（短い日付）と 22（日付と時刻）の書式。
   builtin_date : String
   builtin_datetime : String
+  /// 東アジアの組み込みの番号（27〜36、50〜81）の書式。ロケールが表を持たない番号は無い。
+  builtin_east_asian : Map[Int32, String]
+  /// 言語の小文字の 2 文字（`en`、`ja`）。地域ごとの振る舞いは、ここから導く（`Locale::japanese_era`）
+  lang : String
+}
+
+///|
+/// ロケールの指定の無い書式の `e` と `ee` を、元号の年で出すか。偽なら西暦の 4 桁の年
+/// （MS-OI29500 2.1.713 の注記 f「e and ee become yyyy in all locales other than JPN/CHT」）。
+fn Locale::japanese_era(self : Locale) -> Bool {
+  self.lang == "ja"
 }
 
 ///|
@@ -87,13 +98,74 @@ pub fn Locale::en_us() -> Locale {
     pm: "PM",
     builtin_date: "m/d/yyyy",
     builtin_datetime: "m/d/yyyy h:mm",
+    builtin_east_asian: Map([]),
+    lang: "en",
+  }
+}
+
+///|
+/// 日本語（ja-JP）。月と曜日の名前と AM/PM は英語のまま（日本語版の Excel も `ddd` は `Mon` で、
+/// 日本語の曜日は `aaa` で出す）。変わるのは組み込みの番号の書式だけ。
+/// - 27〜36、50〜58 は ECMA-376 Part 1 の 18.8.30 の ja-jp の表
+///   （https://learn.microsoft.com/en-us/dotnet/api/documentformat.openxml.spreadsheet.numberingformat に転載）
+/// - 14 と 22 は、18.8.30 にも MS-OI29500 2.1.712（en-US の m/d/yyyy だけを書く）にも ja-JP の値が無い。
+///   日本語版の Excel の短い日付に合わせた仮の決め
+/// FIXME: 日本語版の Excel で、番号 14 と 22 のセルの表示を確かめる
+pub fn Locale::ja_jp() -> Locale {
+  let wareki = "[$-411]ge.m.d"
+  let wareki_long = "[$-411]ggge\"年\"m\"月\"d\"日\""
+  let year_month = "yyyy\"年\"m\"月\""
+  let month_day = "m\"月\"d\"日\""
+  {
+    ..Locale::en_us(),
+    builtin_date: "yyyy/m/d",
+    builtin_datetime: "yyyy/m/d h:mm",
+    lang: "ja",
+    builtin_east_asian: Map([
+      (27, wareki),
+      (28, wareki_long),
+      (29, wareki_long),
+      (30, "m/d/yy"),
+      (31, "yyyy\"年\"m\"月\"d\"日\""),
+      (32, "h\"時\"mm\"分\""),
+      (33, "h\"時\"mm\"分\"ss\"秒\""),
+      (34, year_month),
+      (35, month_day),
+      (36, wareki),
+      (50, wareki),
+      (51, wareki_long),
+      (52, year_month),
+      (53, month_day),
+      (54, wareki_long),
+      (55, year_month),
+      (56, month_day),
+      (57, wareki),
+      (58, wareki_long),
+    ]),
+  }
+}
+
+///|
+/// POSIX のロケール名（`ja_JP.UTF-8`、`ja`、`C`）から。言語の部分（`_` `.` `@` の前）が `ja` なら
+/// 日本語、ほかと空は en-US。
+pub fn Locale::from_lang(name : String) -> Locale {
+  let mut end = name.length()
+  for i, c in name {
+    if c == '_' || c == '.' || c == '@' {
+      end = i
+      break
+    }
+  }
+  match slice(name, 0, end).to_lower() {
+    "ja" => Locale::ja_jp()
+    _ => Locale::en_us()
   }
 }
 
 ///|
 /// 組み込みの番号（`numFmtId` の 0〜49）の書式。xlsx の styles.xml に書かれない番号で、
 /// ECMA-376 の 18.8.30 の表と Excel（en-US）の表示に合わせる。番号 27〜36 と 50 以降は、
-/// 東アジアのロケールの書式なので None。
+/// 東アジアのロケールの書式で、ロケールが表を持たなければ None。
 pub fn builtin_numfmt(
   id : Int32,
   locale~ : Locale = Locale::en_us(),
@@ -138,7 +210,7 @@ pub fn builtin_numfmt(
     47 => Some("mm:ss.0")
     48 => Some("##0.0E+0")
     49 => Some("@")
-    _ => None
+    _ => locale.builtin_east_asian.get(id)
   }
 }
 
@@ -187,10 +259,28 @@ priv enum Tok {
   Num(DigitKind)
   /// 分数の `/`。
   Slash
+  /// `aaa`（3、`月`）と `aaaa`（4、`月曜日`）。日本語の曜日。
+  JaWeekday(Int32)
+  /// `g`（1、`R`）、`gg`（2、`令`）、`ggg`（3、`令和`）。元号の名前。
+  EraName(Int32)
+  /// `e`（1）と `ee`（2、ゼロ埋め）。元号の年か西暦の年かは EraYearMode で決まる。
+  EraYear(Int32, EraYearMode)
   /// 分数の分母の桁（`?` か `#`）。桁の数で分母の上限が決まる（`??` なら 99）。
   Denom(DigitKind)
   /// 決まった分母（`?/4` の 4）。
   FixedDenom(Int32)
+}
+
+///|
+/// `e` と `ee` の年の出し方。節のロケールの指定（`[$-411]` など）で決まり、指定が無ければ表示の Locale に従う。
+priv enum EraYearMode {
+  ByLocale
+  /// 元号の年。元年は 1。
+  Japanese
+  /// 元号の年で、元年を `元`（`[$-ja-JP-x-gannen]`）。
+  Gannen
+  /// 日本語でないロケールの指定。西暦の 4 桁の年。
+  Gregorian
 }
 
 ///|
@@ -774,6 +864,10 @@ fn parse_section(chars : Array[Char]) -> Result[Section, NumFmtError] {
         if starts_with(i, "general") {
           tokens.push(General)
           i = i + 7
+        } else if starts_with(i, "g/標準") {
+          // 日本語版の Excel が General を表す綴り。g の元号より先に見る
+          tokens.push(General)
+          i = i + 4
         } else if starts_with(i, "am/pm") {
           tokens.push(AmPm(String::from_array(chars[i:i + 5].to_owned())))
           i = i + 5
@@ -808,8 +902,28 @@ fn parse_section(chars : Array[Char]) -> Result[Section, NumFmtError] {
               tokens.push(Second(if k > 2 { 2 } else { k }))
               i = i + k
             }
-            'a' | 'b' | 'e' | 'g' =>
-              // aaa（日本語の曜日）、e と g（和暦）、b（仏暦）。
+            'a' => {
+              // aaa と aaaa は日本語の曜日。Microsoft の文書に記述が無く、a、aa と 5 つ以上は分からないので断る（未検証）
+              let k = run(i, 'a')
+              if k != 3 && k != 4 {
+                return Err(Unsupported(c.to_string() + " の日付の書式"))
+              }
+              tokens.push(JaWeekday(k))
+              i = i + k
+            }
+            'g' => {
+              // 日本語でない地域とロケールの指定でも元号の名前を出す。e と違い Microsoft の文書に記述が無い（未検証）
+              let k = run(i, 'g')
+              tokens.push(EraName(if k > 3 { 3 } else { k }))
+              i = i + k
+            }
+            'e' => {
+              let k = run(i, 'e')
+              tokens.push(EraYear(if k > 2 { 2 } else { k }, ByLocale))
+              i = i + k
+            }
+            'b' =>
+              // b（仏暦）。
               return Err(Unsupported(c.to_string() + " の日付の書式"))
             _ => {
               lit(c.to_string())
@@ -866,8 +980,30 @@ fn is_date_tok(t : Tok) -> Bool {
     | Hour(_)
     | Second(_)
     | AmPm(_)
-    | Elapsed(_, _) => true
+    | Elapsed(_, _)
+    | JaWeekday(_)
+    | EraName(_)
+    | EraYear(_, _) => true
     _ => false
+  }
+}
+
+///|
+/// 節のロケールの指定（`[$-411]` の `411`。小文字にした綴り）から、`e` と `ee` の出し方を決める。
+/// `,` の後ろ（`[$-ja-JP-x-gannen,80]` の数の体系）は見ない。
+fn era_year_mode(code : String?) -> EraYearMode {
+  guard code is Some(code) && code != "" else { return ByLocale }
+  let lang = match code.find(",") {
+    Some(k) => slice(code, 0, k)
+    None => code
+  }
+  match lang {
+    // `ja-jp-x-gannen` の綴りは Microsoft の文書に無い。SpreadJS と @IT の記事の綴り（未検証）
+    "ja-jp-x-gannen" => Gannen
+    "411" | "0411" | "ja-jp" | "ja" => Japanese
+    // LCID の下の 2 バイトが 0411 なら日本語（`[$-30411]` のように暦や数の体系のバイトが付く）
+    l if l.length() > 4 && l.has_suffix("0411") => Japanese
+    _ => Gregorian
   }
 }
 
@@ -987,6 +1123,12 @@ fn finish_section(
           Unsupported("ロケール " + code + " の月と曜日の名前"),
         )
       _ => ()
+    }
+    let mode = era_year_mode(locale_code)
+    for j in 0..<out.length() {
+      if out[j] is EraYear(k, _) {
+        out[j] = EraYear(k, mode)
+      }
     }
     return Ok({ tokens: out, color, cond, kind: DateSection, currency, })
   }
@@ -1956,6 +2098,39 @@ fn format_datetime(tokens : Array[Tok], x : Double, locale : Locale) -> String? 
           buf.write_string(ch)
         } else {
           buf.write_string(if pm { locale.pm } else { locale.am })
+        }
+      }
+      JaWeekday(k) => {
+        let wd = match weekday(dt.serial) {
+          Some(w) => w.index()
+          None => 0
+        }
+        let name = ja_weekdays[wd]
+        buf.write_string(if k == 3 { name } else { name + "曜日" })
+      }
+      EraName(k) =>
+        match japanese_era(dt.date) {
+          Some((era, _)) =>
+            buf.write_string(
+              match k {
+                1 => era.letter
+                2 => era.short
+                _ => era.name
+              },
+            )
+          None => ()
+        }
+      EraYear(k, mode) => {
+        let japanese = match mode {
+          ByLocale => locale.japanese_era()
+          Japanese | Gannen => true
+          Gregorian => false
+        }
+        match (japanese, japanese_era(dt.date)) {
+          (true, Some((_, 1))) if mode is Gannen => buf.write_string("元")
+          (true, Some((_, y))) => buf.write_string(zero_pad(y, k))
+          // 明治より前と、日本語でない地域は西暦の 4 桁
+          _ => buf.write_string(dt.date.year.to_string())
         }
       }
       Elapsed(unit, k) => {

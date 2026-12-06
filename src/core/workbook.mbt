@@ -179,15 +179,22 @@ pub fn Workbook::display(
   guard sheet.get(at) is Some(cell) else {
     return Ok({ text: "", color: None, })
   }
-  match self.styles.num_fmt_of(cell.style) {
+  self.display_value(cell.style, cell.value)
+}
+
+///|
+/// 値 v を、書式の番号 style の表示の形式で表示の文字にする（display と同じ決まりで、セルの今の値でない値を見せる。
+/// 変更の一覧の、書き込みの前の値など）。書式の番号が無いか、表示の形式が読めなければ Err。
+pub fn Workbook::display_value(
+  self : Workbook,
+  style : Int32,
+  v : Value,
+) -> Result[Display, NumFmtError] {
+  match self.styles.num_fmt_of(style) {
     Err(e) => Err(e)
     Ok(nf) =>
       Ok(
-        nf.format(
-          cell.value,
-          locale=self.styles.locale(),
-          date_system=self.date_system,
-        ),
+        nf.format(v, locale=self.styles.locale(), date_system=self.date_system),
       )
   }
 }

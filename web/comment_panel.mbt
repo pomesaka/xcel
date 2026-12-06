@@ -55,6 +55,11 @@ priv struct CommentPanel {
   mut sending : Sending?
   /// 最後に送れなかった理由（送る欄の上に出す）。送り直すか、別の画面へ移ると消す
   mut send_error : String?
+  /// シートの名前から、使っている範囲の写し（GET /api/region の used。セルが無ければ None）。やりとりの Claude の文で、
+  /// シート名の無い番地を押せる片にするかを決める（@view.text_parts）。版を上げる event で全部捨て、描くときに取り直す
+  used : Map[String, @core.Range?]
+  /// used を取りにいっているシート。同じシートを重ねて聞かない
+  asking_used : Map[String, Unit]
 }
 
 ///|
@@ -68,6 +73,8 @@ fn CommentPanel::new() -> CommentPanel {
     load: Loading,
     sending: None,
     send_error: None,
+    used: Map([]),
+    asking_used: Map([]),
   }
 }
 
@@ -174,7 +181,13 @@ fn CommentPanel::model(
     List => o["list"] = self.list_model(around, here)
     Thread(_) =>
       match self.thread() {
-        Some(c) => o["thread"] = thread_model(c, around.today)
+        Some(c) =>
+          o["thread"] = thread_model(
+            c,
+            around.today,
+            around.names,
+            self.used.get(c.sheet).unwrap_or(None),
+          )
         // 開いていたコメントが無くなった（行を消して範囲ごと消えた）。一覧を出す
         None => {
           o["view"] = Json::string("list")
@@ -318,19 +331,31 @@ fn empty_list(
 }
 
 ///|
-fn thread_model(c : @comment.Comment, today : String) -> Json {
+/// names はブックのシートの名前、used はコメントのシートの使っている範囲。Claude の文の中の番地を、押すと移る片
+/// （parts）にするのに使う。
+fn thread_model(
+  c : @comment.Comment,
+  today : String,
+  names : Array[String],
+  used : @core.Range?,
+) -> Json {
   let st = comment_status(c)
   let last = c.thread.length() - 1
   let messages = c.thread.mapi((i, m) => {
     let human = m.by is Human
-    (
-      {
-        "by": Json::string(if human { "human" } else { "claude" }),
-        "at": Json::string(m.at),
-        "time": Json::string(message_time(m.at, today)),
-        "text": Json::string(m.text),
-        "unsent": Json::boolean(i == last && human && st is Unsent),
-      } : Json)
+    let o : Map[String, Json] = {
+      "by": Json::string(if human { "human" } else { "claude" }),
+      "at": Json::string(m.at),
+      "time": Json::string(message_time(m.at, today)),
+      "text": Json::string(m.text),
+      "unsent": Json::boolean(i == last && human && st is Unsent),
+    }
+    if !human {
+      o["parts"] = Json::array(
+        @view.text_parts(m.text, c.sheet, names, used).map(p => p.to_json()),
+      )
+    }
+    Json::object(o)
   })
   {
     "id": Json::string(c.id),
@@ -367,6 +392,8 @@ priv enum CommentAction {
   /// 帯の 2 行目の、選んだセルのコメントの入口
   Cell
   Reload
+  /// Claude の文の中の番地を押した。arg は行き先（link_target の `#` を除いた形）
+  Go(String)
 }
 
 ///|
@@ -390,6 +417,7 @@ fn CommentAction::parse(kind : String, arg : String) -> CommentAction? {
     "undo_close" => Some(UndoClose)
     "cell" => Some(Cell)
     "reload" => Some(Reload)
+    "go" => Some(Go(arg))
     _ => None
   }
 }

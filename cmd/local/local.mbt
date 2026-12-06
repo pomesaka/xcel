@@ -64,3 +64,20 @@ pub async fn resolve(path : String) -> String {
     _ => absolute(path)
   }
 }
+
+///|
+/// 表示の形式の地域（組み込みの番号 14 と 22 の日付の書式など）。CLI とサーバーが同じ書式で表示の文字を出すよう、ここで決める。
+pub fn locale() -> @core.Locale {
+  @core.Locale::from_lang(time_locale_name(@env.get_env_var))
+}
+
+///|
+/// 日付と時刻の地域の名前。POSIX の順で LC_ALL、LC_TIME、LANG の、最初に空でない値。どれも無ければ空。
+fn time_locale_name(get : (String) -> String?) -> String {
+  for name in ["LC_ALL", "LC_TIME", "LANG"] {
+    if get(name) is Some(v) && v != "" {
+      return v
+    }
+  }
+  ""
+}
