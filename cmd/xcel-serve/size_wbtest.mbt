@@ -75,6 +75,37 @@ test "POST /api/rows/height と /api/cols/width: 誤った要求は断り、何�
     (Cols, "{\"sheet\":\"Zeta\",\"at\":0,\"width\":10,\"fit\":true}", 400),
     (Rows, "{\"sheet\":\"Zeta\",\"at\":0,\"height\":10,\"fit\":\"yes\"}", 400),
     (Rows, "{\"sheet\":\"Zeta\",\"at\":0,\"height\":null,\"fit\":true}", 400),
+    // 範囲の並び。空、重なる、1 つの範囲の欄と一緒、項目の誤り、合計が上限を超える
+    (Cols, "{\"sheet\":\"Zeta\",\"widths\":[]}", 400),
+    (
+      Cols,
+      "{\"sheet\":\"Zeta\",\"widths\":[{\"at\":2,\"count\":2,\"width\":10},{\"at\":3,\"width\":12}]}",
+      400,
+    ),
+    (
+      Cols,
+      "{\"sheet\":\"Zeta\",\"width\":10,\"widths\":[{\"at\":0,\"width\":10}]}",
+      400,
+    ),
+    (
+      Cols,
+      "{\"sheet\":\"Zeta\",\"at\":0,\"widths\":[{\"at\":0,\"width\":10}]}",
+      400,
+    ),
+    (Cols, "{\"sheet\":\"Zeta\",\"widths\":[{\"at\":0}]}", 400),
+    (Cols, "{\"sheet\":\"Zeta\",\"widths\":{\"at\":0,\"width\":10}}", 400),
+    // 列の口の並びは heights を読まない（範囲が無いので断る）
+    (Cols, "{\"sheet\":\"Zeta\",\"heights\":[{\"at\":0,\"height\":10}]}", 400),
+    (
+      Cols,
+      "{\"sheet\":\"Zeta\",\"widths\":[{\"at\":0,\"width\":10},{\"at\":1,\"width\":10,\"fit\":true}]}",
+      400,
+    ),
+    (
+      Rows,
+      "{\"sheet\":\"Zeta\",\"heights\":[{\"at\":0,\"count\":65536,\"height\":10},{\"at\":70000,\"height\":10}]}",
+      400,
+    ),
   ]
   for c in cases {
     let s = write_state()
@@ -313,4 +344,78 @@ test "POST /api/rows/height: 元に戻すは高さの種類まで戻し、expect
   assert_true(changed)
   assert_eq(kinds(z, [6]), [("none", 0.0)])
   assert_eq(get(reply, "skipped"), [])
+}
+
+///|
+test "POST /api/cols/width の範囲の並び: 範囲ごとに書き、before をつなぎ、版は 1 つだけ上がる" {
+  let s = write_state()
+  let e = Edits::new()
+  let z = s.book.sheet("Zeta").unwrap()
+  z.set_column_width(4, 4, Some(20.0)).unwrap()
+  let (status, reply, changed) = handle_size(
+    s,
+    e,
+    Cols,
+    "{\"sheet\":\"Zeta\",\"widths\":[{\"at\":4,\"width\":8},{\"at\":0,\"count\":2,\"width\":15}]}",
+  )
+  assert_eq((status, changed, e.version), (200, true, 1))
+  assert_eq([0, 1, 2, 4].map(c => z.custom_column_width(c)), [
+    Some(15.0),
+    Some(15.0),
+    None,
+    Some(8.0),
+  ])
+  assert_eq(get(reply, "before"), [
+    { "at": 4, "count": 1, "width": 20, "expect": 8 },
+    { "at": 0, "count": 2, "width": Json::null(), "expect": 15 },
+  ])
+  // 1 つの範囲の本文だけが持つ欄は付けない
+  guard reply is Object(o) else { fail("reply") }
+  assert_eq(["at", "count", "size"].map(k => o.contains(k)), [
+    false, false, false,
+  ])
+  // 元に戻すは before を並びで 1 回送る。後からほかで変えた列は飛ばす
+  z.set_column_width(1, 1, Some(30.0)).unwrap()
+  let undo : Json = { "sheet": "Zeta", "widths": get(reply, "before") }
+  let (status, back, changed) = handle_size(s, e, Cols, undo.stringify())
+  assert_eq((status, changed, e.version), (200, true, 2))
+  assert_eq([0, 1, 4].map(c => z.custom_column_width(c)), [
+    None,
+    Some(30.0),
+    Some(20.0),
+  ])
+  assert_eq(get(back, "skipped"), [
+    { "at": 1, "count": 1, "width": 30, "why": "changed" },
+  ])
+  // 変わらない並びを送り直しても、版は上がらない
+  let (_, _, changed) = handle_size(s, e, Cols, undo.stringify())
+  assert_eq((changed, e.version), (false, 2))
+}
+
+///|
+test "POST /api/rows/height: 中身に合わせた行と手で決めた行が混ざった範囲の高さを変え、元に戻すと種類まで戻る" {
+  let s = write_state()
+  let e = Edits::new()
+  let z = s.book.sheet("Zeta").unwrap()
+  z.set_row_height(4, 4, Some(Fitted(20.0))).unwrap()
+  z.set_row_height(5, 5, Some(Custom(30.0))).unwrap()
+  let (_, reply, _) = handle_size(
+    s,
+    e,
+    Rows,
+    "{\"sheet\":\"Zeta\",\"at\":4,\"count\":3,\"height\":40}",
+  )
+  assert_eq(kinds(z, [4, 5, 6]), [
+    ("custom", 40.0),
+    ("custom", 40.0),
+    ("custom", 40.0),
+  ])
+  let undo : Json = { "sheet": "Zeta", "heights": get(reply, "before") }
+  let (status, _, changed) = handle_size(s, e, Rows, undo.stringify())
+  assert_eq((status, changed, e.version), (200, true, 2))
+  assert_eq(kinds(z, [4, 5, 6]), [
+    ("fitted", 20.0),
+    ("custom", 30.0),
+    ("none", 0.0),
+  ])
 }

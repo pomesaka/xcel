@@ -276,11 +276,12 @@ xcel table plan.xlsx --sheet WBS --header-rows 3 --range A3:F40 --as xwb \
 
 - 行は`3`か`3:8`（1 から数える）、列は`C`か`C:F`で渡す。1 回に 65,536 本まで。大きさは 10 進の数だけを受ける
 - 行の高さは 2 種類ある。手で決めた高さ（xlsx の`customHeight="1"`の付いた`ht`）と、中身に合わせた高さ（`customHeight`の無い`ht`。Excel が書くか、画面が改行に合わせて伸ばした）。`xcel row-height`はいつも手で決めた高さを書く
-- 返事は `{"version", "sheet", "axis": "rows"|"cols", "at": 0 から数えた行か列, "count", "size", "before": [{"at", "count", "height" か "width", "expect", "fit"?}], "skipped": [{"at", "count", "height" か "width", "why"}]}`。`before`は変える前の大きさを、同じ大きさと種類が続く範囲にまとめたもの（`null`は既定）。項目の`expect`は書いた後の大きさで、`fit`は前の高さが中身に合わせた高さだったときだけ`true`。何も変わらなければ版は上がらない
-- 元に戻すは、`before`の項目に`sheet`を足して 1 つずつ HTTP の口へ送る（欄は本文と同じ`height`か`width`と`fit`）。`expect`の付いた本文は、今の大きさが`expect`と違う行か列（書いた後にほかで変えたもの）を書かず、`skipped`に`"why": "changed"`と今の大きさを返す
+- 返事は `{"version", "sheet", "axis": "rows"|"cols", "at": 0 から数えた行か列, "count", "size", "before": [{"at", "count", "height" か "width", "expect", "fit"?}], "skipped": [{"at", "count", "height" か "width", "why"}]}`。`before`は変える前の大きさを、同じ大きさと種類が続く範囲にまとめたもの（`null`は既定）。項目の`expect`は書いた後の大きさで、`fit`は前の高さが中身に合わせた高さだったときだけ`true`。何も変わらなければ版は上がらない。範囲が 2 つ以上の本文（下の範囲の並び）では、`at`、`count`、`size`を付けず、`before`と`skipped`は全部の範囲の分を本文の順につなぐ
+- 元に戻すは、`before`を範囲の並び（`{"sheet", "heights" か "widths": before}`）にして HTTP の口へ 1 回で送る。`expect`の付いた範囲は、今の大きさが`expect`と違う行か列（書いた後にほかで変えたもの）を書かず、`skipped`に`"why": "changed"`と今の大きさを返す
 - 大きさの変更は`xcel changes`に入らない
 - 保存は、行の`ht`と`customHeight`、`<cols>`の`<col>`の範囲と`width`と`customWidth`だけを書き、ほかの属性は元のまま残す
 - HTTP は`POST /api/rows/height`（`{"sheet", "at", "count"?, "height": 数 | null, "expect"?: 数 | null, "fit"?: bool, "base"?}`）と`POST /api/cols/width`（`"width"`）
+- 離れた範囲に別々の大きさを 1 回で書くときは、範囲の並び`{"sheet", "heights": [{"at", "count"?, "height", "expect"?, "fit"?}], "base"?}`（列は`"widths"`と`"width"`）を送る。どれかが変われば版は 1 つだけ上がる。範囲が重なる、並びが空、並びと`at`などの 1 つの範囲の欄を両方書いた本文は 400 で、何も変えない。行か列の合計は 1 回に 65,536 本まで。画面の「幅を中身に合わせる」（列の見出しの右クリックと、丸ごと選んだ列の境のダブルクリック）は、列ごとに測った幅をこの形で送る。CLI は 1 つの範囲の形だけを送る
 - `"fit": true`は、中身に合わせた高さとして書く。`expect`が無ければ、手で決めた高さの行を書かず、`skipped`に`"why": "custom"`で返す（人が決めた高さを変えない）。`height`は数だけで、`null`か列の口に付けると 400。画面が改行に合わせて行を伸ばすときに送る
 
 ## 行と列を隠す

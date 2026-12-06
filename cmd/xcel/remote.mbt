@@ -671,17 +671,13 @@ fn remote_request(
         Ok(n) => n
         Err(m) => return Err(m)
       }
-      let body : @view.SizeBody = {
-        sheet: name,
+      let body = @view.SizeBody::single(
+        name,
         axis,
-        at,
-        count,
-        size,
-        expect: None,
         // CLI の高さは人（かエージェント）が決めた高さ
-        fit: false,
-        base: None,
-      }
+        { at, count, size, expect: None, fit: false, },
+        None,
+      )
       Ok((POST, @view.size_path(axis), Some(body.to_json())))
     }
     Hidden(sheet~, axis~, at~, count~, hidden~) => {

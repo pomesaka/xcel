@@ -1,7 +1,10 @@
 ///|
-/// POST /api/rows/height と /api/cols/width の本文。
-/// `{"sheet", "at": 0 から数えた行か列, "count"?: 数（既定 1）, "height" か "width": 数 | null, "expect"?: 数 | null,
-/// "base"?: 読んだ版}`。null はシートの既定の大きさに戻す。行か列かは口で決まる。
+/// POST /api/rows/height と /api/cols/width の本文。形は 2 つある。
+/// 1 つの範囲: `{"sheet", "at": 0 から数えた行か列, "count"?: 数（既定 1）, "height" か "width": 数 | null, "expect"?: 数 | null,
+/// "fit"?: bool, "base"?: 読んだ版}`。
+/// 範囲の並び: `{"sheet", "heights" か "widths": [{"at", "count"?, "height" か "width", "expect"?, "fit"?}], "base"?}`。
+/// 項目の欄は 1 つの範囲の形と同じ。並びの範囲が重なるもの、空の並び、両方の形の欄を書いた本文は断る。
+/// null はシートの既定の大きさに戻す。行か列かは口で決まる。
 /// expect は、元に戻すときに返事の before が付ける、書いた後の大きさ。今の大きさが違う行か列は書かずに飛ばす
 /// （書いた後にほかで変えた大きさを、元に戻すが上書きしないため）。省けば全部を書く。
 /// fit は行の高さだけが持つ。true なら中身に合わせた高さ（@core.RowHeight::Fitted、xlsx の customHeight の無い ht）として書き、
@@ -10,6 +13,15 @@
 pub(all) struct SizeBody {
   sheet : String
   axis : @core.Axis
+  /// 重ならず、1 つ以上ある
+  spans : Array[SizeSpan]
+  base : Int32?
+}
+
+///|
+/// 本文の 1 つの範囲。
+#derive(Eq, Debug)
+pub(all) struct SizeSpan {
   at : Int32
   count : Int32
   size : Double?
@@ -17,7 +29,17 @@ pub(all) struct SizeBody {
   expect : Double??
   /// 中身に合わせた高さとして書くか。列では false
   fit : Bool
-  base : Int32?
+}
+
+///|
+/// 1 つの範囲の本文。
+pub fn SizeBody::single(
+  sheet : String,
+  axis : @core.Axis,
+  span : SizeSpan,
+  base : Int32?,
+) -> SizeBody {
+  { sheet, axis, spans: [span], base, }
 }
 
 ///|
@@ -60,8 +82,73 @@ pub fn size_route(path : String) -> @core.Axis? {
 }
 
 ///|
+/// 範囲の並びの欄の名前（`heights` か `widths`）。
+pub fn size_list_key(axis : @core.Axis) -> String {
+  size_key(axis) + "s"
+}
+
+///|
 pub fn parse_size_body(j : Json, axis : @core.Axis) -> Result[SizeBody, String] {
-  let (o, span) = match parse_line_span(j, axis) {
+  let (o, sheet, base) = match parse_line_head(j) {
+    Ok(r) => r
+    Err(m) => return Err(m)
+  }
+  let list_key = size_list_key(axis)
+  let spans = match o.get(list_key) {
+    None =>
+      match parse_size_span(o, axis) {
+        Ok(s) => [s]
+        Err(m) => return Err(m)
+      }
+    Some(Array(items)) => {
+      for k in ["at", "count", size_key(axis), "expect", "fit"] {
+        if o.contains(k) {
+          return Err(
+            "\{list_key} と \{k} を一緒に書かない（範囲ごとの欄は \{list_key} の項目に書く）",
+          )
+        }
+      }
+      if items.is_empty() {
+        return Err("\{list_key} に範囲を 1 つ以上書く")
+      }
+      let out = []
+      for it in items {
+        guard it is Object(io) else {
+          return Err(
+            "\{list_key} の項目は JSON のオブジェクトで書く",
+          )
+        }
+        match parse_size_span(io, axis) {
+          Ok(s) => out.push(s)
+          Err(m) => return Err("\{list_key} の項目: " + m)
+        }
+      }
+      out
+    }
+    Some(_) => return Err("\{list_key} は範囲の配列で書く")
+  }
+  let sorted = spans.copy()
+  sorted.sort_by_key(s => s.at)
+  let mut total = 0
+  for i, s in sorted {
+    if i > 0 && sorted[i - 1].at + sorted[i - 1].count > s.at {
+      return Err("\{list_key} の範囲が重なる（at \{s.at}）")
+    }
+    total += s.count
+  }
+  match check_line_limit(axis, total) {
+    Some(m) => Err(m)
+    None => Ok({ sheet, axis, spans, base, })
+  }
+}
+
+///|
+/// 1 つの範囲の欄（at、count、大きさ、expect、fit）を読む。
+fn parse_size_span(
+  o : Map[String, Json],
+  axis : @core.Axis,
+) -> Result[SizeSpan, String] {
+  let (at, count) = match parse_line_range(o, axis) {
     Ok(r) => r
     Err(m) => return Err(m)
   }
@@ -94,36 +181,45 @@ pub fn parse_size_body(j : Json, axis : @core.Axis) -> Result[SizeBody, String] 
       )
     (Some(_), _) => return Err("fit は true か false")
   }
-  Ok({
-    sheet: span.sheet,
-    axis,
-    at: span.at,
-    count: span.count,
-    size,
-    expect,
-    fit,
-    base: span.base,
-  })
+  Ok({ at, count, size, expect, fit, })
 }
 
 ///|
+/// 範囲が 1 つなら 1 つの範囲の形、2 つ以上なら範囲の並びの形で書く。
 pub fn SizeBody::to_json(self : SizeBody) -> Json {
-  let o : Map[String, Json] = {
-    "sheet": Json::string(self.sheet),
-    "at": Json::number(self.at.to_double()),
-    "count": Json::number(self.count.to_double()),
+  let o : Map[String, Json] = { "sheet": Json::string(self.sheet) }
+  match self.spans {
+    [s] => s.write_into(o, self.axis)
+    spans =>
+      o[size_list_key(self.axis)] = Json::array(
+        spans.map(s => {
+          let io : Map[String, Json] = Map([])
+          s.write_into(io, self.axis)
+          Json::object(io)
+        }),
+      )
   }
-  o[size_key(self.axis)] = size_json(self.size)
+  if self.base is Some(b) {
+    o["base"] = Json::number(b.to_double())
+  }
+  Json::object(o)
+}
+
+///|
+fn SizeSpan::write_into(
+  self : SizeSpan,
+  o : Map[String, Json],
+  axis : @core.Axis,
+) -> Unit {
+  o["at"] = Json::number(self.at.to_double())
+  o["count"] = Json::number(self.count.to_double())
+  o[size_key(axis)] = size_json(self.size)
   if self.expect is Some(e) {
     o["expect"] = size_json(e)
   }
   if self.fit {
     o["fit"] = Json::boolean(true)
   }
-  if self.base is Some(b) {
-    o["base"] = Json::number(b.to_double())
-  }
-  Json::object(o)
 }
 
 ///|

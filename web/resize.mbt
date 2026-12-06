@@ -1,7 +1,7 @@
 ///|
 /// 列と行の見出しの境をドラッグして大きさを変える。ドラッグの間は画面の軸だけを変えて描き、離したときに
 /// POST /api/cols/width か /api/rows/height を 1 回送る。届いた event: size で形を取り直す（main.mbt の on_layout_event）。
-/// 境のダブルクリックは、列なら文字の幅を画面で測った幅に、行なら既定の高さにする。
+/// 境のダブルクリックは、列なら文字の幅を画面で測った幅に（丸ごと選んだ列の境なら選んだ列の全部を）、行なら既定の高さにする。
 /// FIXME: ドラッグとダブルクリックのほかに、キーとタッチで大きさを変える道が無い（ui-design の DESIGN.md「drag には代替を残す」）。
 /// Excel の「列の幅」のように数を打つ欄を足す
 
@@ -233,56 +233,86 @@ fn finish_resize(app : App, sv : SheetView, rz : Resizing) -> Unit {
   guard rz.index < ax.count() else { return }
   let px = ax.size(rz.index)
   if px != rz.from_px {
-    send_size(app, sv, rz.axis, rz.index, Some(size_of_px(rz.axis, px)))
+    send_size(app, sv, rz.axis, [
+      size_span(rz.index, Some(size_of_px(rz.axis, px))),
+    ])
   }
 }
 
 ///|
-/// 境をダブルクリックした。列は文字の幅に合わせ、行は既定の高さに戻す。
+/// 境をダブルクリックした。列は文字の幅に合わせ、行は既定の高さに戻す。丸ごと選んだ列か行の中の境なら、選んだ全部に当てる
+/// （Excel と同じ。右クリックのメニューと同じ lines_target で決める）。
 fn fit_line(app : App, sv : SheetView, axis : @core.Axis, i : Int32) -> Unit {
+  let (at, count) = match
+    lines_target(app.range(sv), axis, i, cross_count(sv, axis)).0 {
+    Lines(at~, count~, ..) => (at, count)
+    _ => (i, 1)
+  }
   match axis {
-    Rows => send_size(app, sv, Rows, i, None)
-    Cols => fit_column(app, sv, i)
+    Rows => send_size(app, sv, Rows, [size_span(at, None, count~)])
+    Cols => fit_columns(app, sv, Array::makei(count, k => at + k))
   }
 }
 
 ///|
-/// 幅を合わせるときに文字を測る行の数の上限。列の塊を全部取りにいくので、1 回のダブルクリックで頼むのを
-/// 256 個（64 行の塊）までにする。それより下の行の文字は測らない。
-let fit_rows_limit : Int32 = 16384
+/// 幅を合わせるときに 1 回で取りにいく塊の数の上限。選んだ列の掛かる塊の列（32 列ごと）が多いほど、測る行を上から減らす
+/// （塊の列が 1 つなら 256 個の塊で 16,384 行。シートの全部の列を選んでも、少なくとも塊 1 つの 64 行は測る）。
+/// それより下の行の文字は測らない。
+let fit_chunk_limit : Int32 = 256
 
 ///|
-/// 列 c の文字を測るのに要る塊を取り、そろったら一番長い文字に合わせた幅を送る。
+/// 列 cols（昇順）の文字を測るのに要る塊を取り、そろったら列ごとに一番長い文字に合わせた幅を、範囲の並びの本文 1 つで送る
+/// （元に戻すも 1 歩）。文字の無い列と隠した列は入れない。シートの形の外の列は測らない。
 /// 文字はサーバーでなく画面で測る（サーバーは文字から大きさを見積もらない）。
 /// 取り終えていない塊（取りにいっている途中と、取れなかったもの）も取り直し、1 つでも取れなければ送らない
 /// （欠けた文字で測った狭い幅を、正しい幅として残さない）。
-fn fit_column(app : App, sv : SheetView, c : Int32) -> Unit {
-  let n = @cmp.minimum(sv.rows.count(), fit_rows_limit)
-  let cc = c / sv.chunk_cols
+fn fit_columns(app : App, sv : SheetView, cols : Array[Int32]) -> Unit {
+  let cols = cols.filter(c => c < sv.cols.count() && sv.cols.size(c) > 0.0)
+  if cols.is_empty() {
+    return
+  }
+  // cols は昇順なので、塊の列は続けて同じ番号が並ぶ
+  let ccs : Array[Int32] = []
+  for c in cols {
+    let cc = c / sv.chunk_cols
+    if ccs.last() != Some(cc) {
+      ccs.push(cc)
+    }
+  }
+  let per_col = @cmp.maximum(1, fit_chunk_limit / ccs.length())
+  let n = @cmp.minimum(sv.rows.count(), per_col * sv.chunk_rows)
   let missing = []
-  for cr in 0..<=((n - 1) / sv.chunk_rows) {
-    if !(sv.chunks.get(chunk_key(cr, cc)) is Some(true)) {
-      missing.push((cr, cc))
+  for cc in ccs {
+    for cr in 0..<=((n - 1) / sv.chunk_rows) {
+      if !(sv.chunks.get(chunk_key(cr, cc)) is Some(true)) {
+        missing.push((cr, cc))
+      }
     }
   }
   let measure = fn() {
     // 取っている間にシートを開き直していたら送らない
     guard app.sheet is Some(cur) && physical_equal(cur, sv) else { return }
-    let mut widest = 0.0
-    for r in 0..<n {
-      guard sv.rows.size(r) > 0.0 && sv.cell(r, c) is Some(d) && d.text != "" else {
-        continue
+    let spans = []
+    for c in cols {
+      let mut widest = 0.0
+      for r in 0..<n {
+        guard sv.rows.size(r) > 0.0 && sv.cell(r, c) is Some(d) && d.text != "" else {
+          continue
+        }
+        if merge_at(sv.merges, r, c) is Some(_) {
+          continue
+        }
+        if d.width < 0.0 {
+          d.width = measure_text(app.ctx, d.text, font_of(d.flags))
+        }
+        widest = @cmp.maximum(widest, d.width)
       }
-      if merge_at(sv.merges, r, c) is Some(_) {
-        continue
+      if fit_col_width(widest) is Some(w) {
+        spans.push(size_span(c, Some(w)))
       }
-      if d.width < 0.0 {
-        d.width = measure_text(app.ctx, d.text, font_of(d.flags))
-      }
-      widest = @cmp.maximum(widest, d.width)
     }
-    if fit_col_width(widest) is Some(w) {
-      send_size(app, sv, Cols, c, Some(w))
+    if !spans.is_empty() {
+      send_size(app, sv, Cols, spans)
     }
   }
   if missing.is_empty() {
@@ -297,7 +327,7 @@ fn fit_column(app : App, sv : SheetView, c : Int32) -> Unit {
       failed = failed || !ok
       if left == 0 {
         if failed {
-          app.edit_error = "列の文字を読めなかったので、幅を合わせなかった。もう一度ダブルクリックする"
+          app.edit_error = "列の文字を読めなかったので、幅を合わせなかった。もう一度合わせ直す"
           show_errors(app)
         } else {
           measure()
@@ -308,24 +338,25 @@ fn fit_column(app : App, sv : SheetView, c : Int32) -> Unit {
 }
 
 ///|
-/// 行か列の大きさを送る。size が None なら既定に戻す。断られたら形を取り直して元の大きさに戻し、帯に理由を出す。
+/// 大きさの本文の 1 つの範囲。比べず（expect 無し）、手で決めた大きさ（fit 無し）で書く。
+fn size_span(at : Int32, size : Double?, count~ : Int32 = 1) -> @view.SizeSpan {
+  { at, count, size, expect: None, fit: false, }
+}
+
+///|
+/// 行か列の大きさを範囲 spans ごとに 1 回で送る。範囲の size が None なら既定に戻す。断られたら形を取り直して元の大きさに戻し、
+/// 帯に理由を出す。
 /// 通った後の形は、届いた event: size で取り直す。
 fn send_size(
   app : App,
   sv : SheetView,
   axis : @core.Axis,
-  i : Int32,
-  size : Double?,
-  count~ : Int32 = 1,
+  spans : Array[@view.SizeSpan],
 ) -> Unit {
   let body : @view.SizeBody = {
     sheet: sv.name,
     axis,
-    at: i,
-    count,
-    size,
-    expect: None,
-    fit: false,
+    spans,
     base: Some(app.version),
   }
   post_json(@view.size_path(axis), app.token, body.to_json().stringify(), fn(

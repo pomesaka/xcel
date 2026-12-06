@@ -1059,7 +1059,7 @@ test "並べ替えの 1 歩: 返事の undo を client だけ替えて送り、u
 }
 
 ///|
-test "line_step_of_reply: 挿入と削除は返事の undo を逆の口へ、隠すと大きさは before を 1 つずつ戻し、戻せない削除は歩にしない" {
+test "line_step_of_reply: 挿入と削除は返事の undo を逆の口へ、隠すは before を 1 つずつ、大きさは before の並びを 1 つの本文で戻し、戻せない削除は歩にしない" {
   let ins = line_step_of_reply(
     "/api/rows/insert",
     { "sheet": "S", "at": 2, "count": 3 },
@@ -1144,6 +1144,36 @@ test "line_step_of_reply: 挿入と削除は返事の undo を逆の口へ、隠
     })
     is None,
   )
+  let widths : Json = {
+    "sheet": "S",
+    "widths": [{ "at": 4, "count": 1, "width": 8 }, { "at": 0, "width": 15 }],
+  }
+  let before : Json = [
+    { "at": 4, "count": 1, "width": 20, "expect": 8 },
+    { "at": 0, "count": 1, "width": null, "expect": 15 },
+  ]
+  let size = line_step_of_reply("/api/cols/width", widths, {
+    "version": 8,
+    "sheet": "S",
+    "before": before,
+    "skipped": [],
+  }).unwrap()
+  assert_eq(size.undo, [
+    ("/api/cols/width", { "sheet": "S", "widths": before, "base": 8 }),
+  ])
+  assert_eq(size.redo, [
+    (
+      "/api/cols/width",
+      {
+        "sheet": "S",
+        "widths": [
+          { "at": 4, "count": 1, "width": 8 },
+          { "at": 0, "width": 15 },
+        ],
+        "base": 8,
+      },
+    ),
+  ])
 }
 
 ///|
@@ -1629,11 +1659,10 @@ test "with_fit: 行を伸ばした返事の高さの歩を値の歩に付け、�
             (
               "/api/rows/height",
               {
-                "at": 3,
-                "count": 1,
-                "height": null,
-                "expect": 25.5,
                 "sheet": "S",
+                "heights": [
+                  { "at": 3, "count": 1, "height": null, "expect": 25.5 },
+                ],
                 "base": 9,
               },
             ),
@@ -1663,12 +1692,16 @@ test "with_fit: 行を伸ばした返事の高さの歩を値の歩に付け、�
             (
               "/api/rows/height",
               {
-                "at": 3,
-                "count": 1,
-                "height": 15,
-                "expect": 25.5,
-                "fit": true,
                 "sheet": "S",
+                "heights": [
+                  {
+                    "at": 3,
+                    "count": 1,
+                    "height": 15,
+                    "expect": 25.5,
+                    "fit": true,
+                  },
+                ],
                 "base": 9,
               },
             ),

@@ -241,7 +241,7 @@ fn on_menu_item(app : App, act : String) -> Unit {
         }
         match n {
           v if v > 0.0 && v <= @view.size_limit(axis) =>
-            send_size(app, sv, axis, at, Some(v), count~)
+            send_size(app, sv, axis, [size_span(at, Some(v), count~)])
           _ => {
             app.edit_error = "\{title}は 0 より大きく \{@view.size_limit(axis)} までの数で打つ"
             show_errors(app)
@@ -249,6 +249,8 @@ fn on_menu_item(app : App, act : String) -> Unit {
         }
       })
     }
+    (Lines(axis=Cols, at~, count~), "fit") =>
+      fit_columns(app, sv, Array::makei(count, k => at + k))
     (Cells(m), "sort-asc" | "sort-desc") => {
       let filter = sv.filter.map(f => f.range())
       let desc = act == "sort-desc"

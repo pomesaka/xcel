@@ -1,5 +1,5 @@
 ///|
-/// 右クリックのメニューの、DOM に触れない決まり。行か列の見出しなら行と列の操作（挿入、削除、隠す、表示する、高さと幅）、
+/// 右クリックのメニューの、DOM に触れない決まり。行か列の見出しなら行と列の操作（挿入、削除、隠す、表示する、高さと幅、列の幅を中身に合わせる）、
 /// セルなら切り取りから書式までを出す。
 
 ///|
@@ -89,13 +89,19 @@ fn menu_items(t : MenuTarget, can_format~ : Bool = true) -> Array[MenuItem] {
   match t {
     Lines(axis~, count~, ..) => {
       let (line, _, size) = line_words(axis)
-      [
+      let items = [
         insert_item("insert", axis, count),
         delete_item("delete", axis, count),
         menu_item("hide", "\{line}を隠す"),
         menu_item("show", "\{line}を表示する"),
         menu_item("size", size),
       ]
+      // 行は出さない。行の高さは折り返しで決まり、画面は打って確定したセルの分だけ伸ばす（fit_row_height）。行の全部のセルから
+      // 高さを測り直す決まりは無く、行の境のダブルクリックは既定の高さに戻す
+      if axis is Cols {
+        items.push(menu_item("fit", "幅を中身に合わせる"))
+      }
+      items
     }
     // FIXME: 並びを Microsoft の文書で確かめる。セルのメニューの並びを書いた support と learn の頁が見つからず、
     // Excel for Windows の並び（切り取り、コピー、貼り付け、挿入、削除、内容のクリア、並べ替え、コメント、セルの書式）に合わせた

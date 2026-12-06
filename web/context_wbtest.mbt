@@ -50,10 +50,10 @@ test "menu_items: 複数の行の数と、列の向きの言葉" {
     "上に行を挿入 3 行", "行を削除 3 行", "行を隠す", "行を表示する",
     "行の高さ…",
   ])
-  assert_eq(
-    menu_items(Lines(axis=Cols, at=0, count=1))[0].label,
-    "左に列を挿入",
-  )
+  assert_eq(menu_items(Lines(axis=Cols, at=0, count=1)).map(i => i.label), [
+    "左に列を挿入", "列を削除", "列を隠す", "列を表示する", "列の幅…",
+    "幅を中身に合わせる",
+  ])
   assert_eq(menu_items(Lines(axis=Rows, at=0, count=1)).map(i => i.danger), [
     false, true, false, false, false,
   ])
