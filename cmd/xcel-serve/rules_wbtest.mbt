@@ -395,3 +395,86 @@ test "range_input_json: 表示の形式が日付のセルだけに date を付�
     false, true, true, true, false,
   ])
 }
+
+///|
+test "POST /api/validations と /api/cf: expect が指した番号の今の規則と違えば 409 で断り、同じか省けば当てる" {
+  // (名前, 口, 指す番号, rule, expect を読む番号（None は省く）, 状態の番号)
+  let v0 = "{\"ranges\":[\"F2:F4\"],\"type\":\"list\",\"source\":\"\\\"a,b\\\"\"}"
+  let cases : Array[(String, @view.RuleOp, Int32, String, Int32?, Int32)] = [
+    (
+      "入力規則を読んだとおりに置き換える",
+      Validation,
+      0,
+      v0,
+      Some(0),
+      200,
+    ),
+    (
+      "入力規則の番号がずれた（別の規則を読んでいた）",
+      Validation,
+      0,
+      v0,
+      Some(1),
+      409,
+    ),
+    (
+      "入力規則を消すとき、番号がずれた",
+      Validation,
+      0,
+      "null",
+      Some(1),
+      409,
+    ),
+    ("省けば比べない", Validation, 0, "null", None, 200),
+    (
+      "条件付き書式を読んだとおりに消す",
+      Cf,
+      1,
+      "null",
+      Some(1),
+      200,
+    ),
+    ("条件付き書式の priority がずれた", Cf, 1, "null", Some(2), 409),
+  ]
+  for c in cases {
+    let s = rules_state()
+    let e = Edits::new()
+    let sheet = s.book.sheet("タスク").unwrap()
+    let validations = sheet.validations().copy()
+    let cf = sheet.cf_rules().copy()
+    let expect = match c.4 {
+      None => ""
+      Some(i) => {
+        let now = match c.1 {
+          Validation =>
+            @view.validation_json(
+              sheet.validations()[i],
+              i,
+              ev=s.calc.validation_evaluator("タスク"),
+            )
+          Cf => {
+            let k = sheet
+              .cf_rules()
+              .search_by(x => x.rule.priority == i)
+              .unwrap()
+            @view.cf_rule_json(sheet.cf_rules()[k], s.book.styles)
+          }
+        }
+        ",\"expect\":\{now.stringify()}"
+      }
+    }
+    let key = @view.rule_key(c.1)
+    let (status, reply, _) = send_rule(
+      s,
+      e,
+      c.1,
+      "{\"sheet\":\"タスク\",\"\{key}\":\{c.2},\"rule\":\{c.3}\{expect}}",
+    )
+    assert_eq(status, c.5, msg=c.0 + " " + reply.stringify())
+    if status == 409 {
+      assert_eq(e.version, 0, msg=c.0)
+      assert_eq(sheet.validations(), validations, msg=c.0)
+      assert_eq(sheet.cf_rules(), cf, msg=c.0)
+    }
+  }
+}

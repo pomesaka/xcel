@@ -140,6 +140,8 @@ pub fn revert_body(String, Array[Written], String) -> SetBody
 
 pub fn rows_json(Array[(Int32, Int32, Bool)]) -> @json.Json
 
+pub fn rule_expect_matches(@json.Json, @json.Json) -> Bool
+
 pub fn rule_key(RuleOp) -> String
 
 pub fn rule_path(RuleOp) -> String
@@ -157,6 +159,10 @@ pub fn sheet_op_name(SheetOp) -> String
 pub fn sheet_path(SheetOp) -> String
 
 pub fn sheet_route(String) -> SheetOp?
+
+pub fn size_json(Double?) -> @json.Json
+
+pub fn size_key(@core.Axis) -> String
 
 pub fn size_limit(@core.Axis) -> Double
 
@@ -189,6 +195,7 @@ pub(all) struct AutoFilterBody {
   sheet : String
   filter : @core.AutoFilter?
   rows : Array[(Int32, Int32, Bool)]?
+  expect : @core.AutoFilter??
   base : Int32?
 }
 pub fn AutoFilterBody::to_json(Self) -> @json.Json
@@ -345,6 +352,7 @@ pub(all) struct HiddenBody {
   at : Int32
   count : Int32
   hidden : Bool
+  expect : Bool?
   base : Int32?
 }
 pub fn HiddenBody::to_json(Self) -> @json.Json
@@ -434,6 +442,7 @@ pub fn RuleAction::name(Self) -> String
 pub(all) struct RuleBody {
   sheet : String
   action : RuleAction
+  expect : @json.Json?
   base : Int32?
 }
 pub fn RuleBody::to_json(Self, RuleOp) -> @json.Json
@@ -475,6 +484,7 @@ pub(all) struct SizeBody {
   at : Int32
   count : Int32
   size : Double?
+  expect : Double??
   base : Int32?
 }
 pub fn SizeBody::to_json(Self) -> @json.Json

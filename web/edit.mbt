@@ -301,7 +301,9 @@ fn Api::fail_text(self : Api, status : Int32, why : String) -> String {
     // 409 は、移動の後に戻す先が変わったときのほか、戻す間に結合されたなどで動かせないときにも返る。理由は why に任せる
     MoveBackApi => "移動を戻せなかった（\{status}）: " + why
     FilterApi =>
-      "フィルターを変えられなかった（\{status}）: " + why
+      "フィルターを変えられなかった（\{status}）: " +
+      why +
+      (if status == 409 { "。▼ から開き直す" } else { "" })
     SortApi => "並べ替えられなかった（\{status}）: " + why
   }
 }

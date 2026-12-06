@@ -601,6 +601,7 @@ fn remote_request(
         at,
         count,
         size,
+        expect: None,
         base: None,
       }
       Ok((POST, @view.size_path(axis), Some(body.to_json())))
@@ -616,6 +617,7 @@ fn remote_request(
         at,
         count,
         hidden,
+        expect: None,
         base: None,
       }
       Ok((POST, @view.hidden_path(axis), Some(body.to_json())))
@@ -629,6 +631,8 @@ fn remote_request(
         sheet: name,
         filter,
         rows: None,
+        // CLI は条件を全部書いて置くので、今のフィルターと比べない
+        expect: None,
         base: None,
       }
       Ok((POST, @view.autofilter_path, Some(body.to_json())))
@@ -647,7 +651,12 @@ fn remote_request(
         Ok(n) => n
         Err(m) => return Err(m)
       }
-      let body : @view.RuleBody = { sheet: name, action, base: None, }
+      let body : @view.RuleBody = {
+        sheet: name,
+        action,
+        expect: None,
+        base: None,
+      }
       Ok((POST, @view.rule_path(op), Some(body.to_json(op))))
     }
     Move(sheet~, from~, to_sheet~, to~) => {

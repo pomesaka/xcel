@@ -127,6 +127,11 @@ test "parse_rule_body: 足す、置き換える、消す。消すのに番号が
     (Validation, "{\"sheet\":\"S\",\"rule\":{}}", Add({})),
     (Validation, "{\"sheet\":\"S\",\"index\":0,\"rule\":{}}", Replace(0, {})),
     (Cf, "{\"sheet\":\"S\",\"priority\":3,\"rule\":null}", Delete(3)),
+    (
+      Cf,
+      "{\"sheet\":\"S\",\"priority\":3,\"rule\":null,\"expect\":{\"priority\":3}}",
+      Delete(3),
+    ),
   ]
   for c in ok {
     let got = @view.parse_rule_body(obj(c.1), c.0)
@@ -141,8 +146,47 @@ test "parse_rule_body: 足す、置き換える、消す。消すのに番号が
     (Validation, "{\"sheet\":\"S\",\"index\":\"1\",\"rule\":null}"),
     (Cf, "{\"sheet\":\"S\",\"rule\":{},\"base\":\"x\"}"),
     (Cf, "{\"sheet\":\"S\",\"rule\":[1]}"),
+    // 足す規則には比べる今の規則が無い
+    (Validation, "{\"sheet\":\"S\",\"rule\":{},\"expect\":{}}"),
+    (Validation, "{\"sheet\":\"S\",\"index\":0,\"rule\":null,\"expect\":[]}"),
   ]
   for c in bad {
     assert_true(@view.parse_rule_body(obj(c.1), c.0) is Err(_), msg=c.1)
+  }
+}
+
+///|
+test "rule_expect_matches: 欄の順、index、選択肢の展開は見ず、ほかの欄の違いと欠けは違うとする" {
+  let now = "{\"index\":1,\"ranges\":[\"A1:A3\"],\"type\":\"list\",\"prompt\":{\"title\":\"t\",\"text\":\"x\"},\"choices\":[\"a\"]}"
+  let cases : Array[(String, String, Bool)] = [
+    ("同じ", now, true),
+    (
+      "欄の順が違う", "{\"type\":\"list\",\"ranges\":[\"A1:A3\"],\"index\":1,\"prompt\":{\"text\":\"x\",\"title\":\"t\"},\"choices\":[\"a\"]}",
+      true,
+    ),
+    (
+      "index と選択肢が違う（番号と値は中身でない）", "{\"index\":0,\"ranges\":[\"A1:A3\"],\"type\":\"list\",\"prompt\":{\"title\":\"t\",\"text\":\"x\"},\"choices\":[\"b\"]}",
+      true,
+    ),
+    (
+      "範囲が違う", "{\"index\":1,\"ranges\":[\"A1:A4\"],\"type\":\"list\",\"prompt\":{\"title\":\"t\",\"text\":\"x\"}}",
+      false,
+    ),
+    (
+      "入れ子の欄が違う", "{\"index\":1,\"ranges\":[\"A1:A3\"],\"type\":\"list\",\"prompt\":{\"title\":\"t\",\"text\":\"y\"}}",
+      false,
+    ),
+    (
+      "欄が欠けている", "{\"index\":1,\"ranges\":[\"A1:A3\"],\"type\":\"list\"}",
+      false,
+    ),
+    ("オブジェクトでない", "[]", false),
+  ]
+  for c in cases {
+    assert_eq(
+      @view.rule_expect_matches(@json.parse(c.1), @json.parse(now)),
+      c.2,
+      msg=c.0,
+    )
   }
 }

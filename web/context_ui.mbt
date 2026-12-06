@@ -144,6 +144,7 @@ fn on_menu_item(app : App, act : String) -> Unit {
         at,
         count,
         hidden: act == "hide",
+        expect: None,
         base: Some(app.version),
       }
       post_line(app, @view.hidden_path(axis), body.to_json())

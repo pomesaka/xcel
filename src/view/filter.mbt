@@ -202,14 +202,19 @@ pub fn parse_filter(
 }
 
 ///|
-/// POST /api/autofilter の本文。`{"sheet", "filter": filter | null, "rows"?: [{"at", "count", "hidden"}], "base"?}`。
+/// POST /api/autofilter の本文。`{"sheet", "filter": filter | null, "rows"?: [{"at", "count", "hidden"}], "expect"?: filter | null, "base"?}`。
 /// rows を書けば条件を当てずに、その隠れを置く（返事の before を送り直して元に戻す）。
+/// expect は、送る側が読んだ今のフィルター（filter の形。null は「フィルターが無い」）。サーバーの今のフィルターと違えば断る。
+/// 1 つの列だけを直して送ると、読んだ後にほかで変わった列の条件を上書きするため（POST /api/set の expect と同じ考え方）。
+/// 省けば比べない。
 #derive(Eq, Debug)
 pub(all) struct AutoFilterBody {
   sheet : String
   filter : @core.AutoFilter?
   /// (最初の行, 最後の行, 隠すか)。行は 0 から数える
   rows : Array[(Int32, Int32, Bool)]?
+  /// None は比べない。Some(None) は「フィルターが無い」のはず
+  expect : @core.AutoFilter??
   base : Int32?
 }
 
@@ -264,6 +269,15 @@ pub fn parse_autofilter_body(
     Ok(f) => f
     Err(m) => return Err(m)
   }
+  // 画面は解釈しない条件の列を xml 無しで持つので、kept の列を受け、今のフィルターから写す
+  let expect = match o.get("expect") {
+    None => None
+    Some(ej) =>
+      match parse_filter(ej, current(sheet), allow_kept=true) {
+        Ok(f) => Some(f)
+        Err(m) => return Err("expect: " + m)
+      }
+  }
   let base = match o.get("base") {
     None | Some(Null) => None
     Some(_) =>
@@ -273,7 +287,7 @@ pub fn parse_autofilter_body(
           return Err("base に読んだ版（0 以上の整数）を書く")
       }
   }
-  Ok({ sheet, filter, rows, base, })
+  Ok({ sheet, filter, rows, expect, base, })
 }
 
 ///|
@@ -288,6 +302,12 @@ pub fn AutoFilterBody::to_json(self : AutoFilterBody) -> Json {
   }
   if self.rows is Some(rows) {
     o["rows"] = rows_json(rows)
+  }
+  if self.expect is Some(e) {
+    o["expect"] = match e {
+      Some(f) => filter_to_json(f, with_xml=true)
+      None => Json::null()
+    }
   }
   if self.base is Some(b) {
     o["base"] = Json::number(b.to_double())

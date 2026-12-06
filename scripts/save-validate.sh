@@ -248,6 +248,35 @@ all_cases() {
   run filter_add "$b/size.xlsx"
 }
 
+# 実際のブックで並べる範囲と鍵を選び、「シート<TAB>範囲<TAB>鍵」を出す。選べなければ何も出さない
+sort_target() {
+  local n
+  for n in $(XCEL_PORT="$port" "$cli" sheets "$book" | jq -r '.[].name | @base64'); do
+    local pick
+    pick="$(XCEL_PORT="$port" "$cli" read "$book" --sheet "$(echo "$n" | base64 -d)" | jq -r '
+      def col: capture("^(?<c>[A-Z]+)").c;
+      def idx: explode | reduce .[] as $ch (0; . * 26 + $ch - 64);
+      def letters: if . <= 26 then [. + 64] | implode else ((. - 1) / 26 | floor | letters) + ([(. - 1) % 26 + 65] | implode) end;
+      def row: capture("(?<r>[0-9]+)$").r | tonumber;
+      .cells as $cells |
+      ([$cells[] | select(.date != null)] | group_by(.ref | col) | max_by(length) // []) as $dates |
+      if ($dates | length) < 3 then empty else
+        ($dates[0].ref | col) as $d |
+        ([$dates[].ref | row] | min) as $r0 | ([$dates[].ref | row] | max) as $r1 |
+        [$cells[] | select((.ref | row) >= $r0 and (.ref | row) <= $r1)] as $rows |
+        ([$rows[].ref | col | idx] | min | letters) as $c0 |
+        ([$rows[].ref | col | idx] | max | letters) as $c1 |
+        ([$rows[] | select((.ref | col) != $d)] | group_by(.ref | col) | max_by(length) // [] |
+          if length == 0 then "" else "," + (.[0].ref | col) end) as $second |
+        "\($c0)\($r0):\($c1)\($r1)\t\($d)\($second)"
+      end')"
+    if [ -n "$pick" ]; then
+      printf '%s\t%s\n' "$(echo "$n" | base64 -d)" "$pick"
+      return
+    fi
+  done
+}
+
 if [ "${1:-}" = "--book" ]; then
   # 実際のブック: 最初のシートの使っている範囲の外と中を、名前を出さずに編集する
   src="$2"
@@ -276,7 +305,22 @@ if [ "${1:-}" = "--book" ]; then
     x add-sheet xcel-check
     x set --sheet xcel-check A1 '=SEQUENCE(3)'
   }
+  # 並べ替え: 日付のセルがいちばん多い列を第 1 の鍵（昇順）、同じ行の範囲で値のいちばん多いほかの列を第 2 の鍵にし、
+  # その列の日付のある最初の行から最後の行までを、値のある列の幅で並べる。名前と値は出さない
+  case_sort_real() {
+    local t
+    t="$(sort_target)"
+    if [ -z "$t" ]; then
+      echo "失敗: 日付の列が 3 つ以上のセルを持つシートが無い" >&2
+      failed=1
+      return
+    fi
+    local s range keys
+    IFS=$'\t' read -r s range keys <<<"$t"
+    x sort --sheet "$s" "$range" --key "$keys"
+  }
   run real "$src"
+  run sort_real "$src"
 else
   all_cases
 fi

@@ -253,7 +253,8 @@ xcel table plan.xlsx --sheet WBS --header-rows 3 --range A3:F40 --as xwb \
 - シートの拡張（x14）に入力規則か条件付き書式があれば、そのシートの規則は書けない（409）。`xcel cf --rules`の`x14`が`true`のシート
 - 返事は`{"version", "sheet", "kind": "validation"|"cf", "op": "add"|"replace"|"delete", "before"?, "rule"?}`。`before`は変える前の規則、`rule`は書いた後の規則で、どちらも読む形。元に戻すときは`before`をそのまま送り返す。同じ中身への置き換えは版を上げない
 - 規則の変更は`xcel changes`に入らない。保存は、変わった`<conditionalFormatting>`と`<dataValidations>`だけを書き直し、書式を足したときは styles.xml の`<dxfs>`の後ろに足す
-- HTTP は`POST /api/validations`（`{"sheet", "index"?, "rule", "base"?}`）と`POST /api/cf`（`{"sheet", "priority"?, "rule", "base"?}`）。`rule`が`null`なら消す。SSE は`event: rules`（返事と同じ形）
+- `--index`と`--priority`は、打った時点のその番号の規則を書き換えるか消す。読んだ後に人が規則を足すか消すと番号がずれ、別の規則を書き換える。直す前に`xcel validations`か`xcel cf --rules`で読み直し、番号の規則が直したいものかを確かめてから打つ
+- HTTP は`POST /api/validations`（`{"sheet", "index"?, "rule", "expect"?, "base"?}`）と`POST /api/cf`（`{"sheet", "priority"?, "rule", "expect"?, "base"?}`）。`rule`が`null`なら消す。`expect`には、置き換えるか消すときに、読んだその番号の規則を読む形のまま書く（`index`と、入力規則の`choices`と`choices_error`は比べない）。今の規則と違えば 409 で、何も変えない。省けば比べない（CLI は送らない）。SSE は`event: rules`（返事と同じ形）
 - 入力規則は、画面で人がセルに打ったときと ▼ から選んだときだけ効く。`xcel set`、貼り付け、`POST /api/set`は規則を見ずに書く（Excel と同じ）。画面は、選んだセルの規則を`GET /api/cell`の`validation`（読む形）で受け、打った値を`GET /api/validate?name=S&at=B3&input=<打った文字>`で書く前に確かめる。返事は`{"ok": true}`、`{"ok": false, "rule"}`、確かめられなければ`{"ok": null, "error"}`
 
 ## 行の高さと列の幅
@@ -261,10 +262,11 @@ xcel table plan.xlsx --sheet WBS --header-rows 3 --range A3:F40 --as xwb \
 `xcel row-height`と`xcel col-width`は、範囲の行か列の大きさだけを変え、隠す、書式、グループは残す。値と式は変えない。
 
 - 行は`3`か`3:8`（1 から数える）、列は`C`か`C:F`で渡す。1 回に 65,536 本まで。大きさは 10 進の数だけを受ける
-- 返事は `{"version", "sheet", "axis": "rows"|"cols", "at": 0 から数えた行か列, "count", "size", "before": [{"at", "count", "size"}]}`。`before`は変える前の大きさを、同じ大きさが続く範囲にまとめたもの（`null`は既定）。何も変わらなければ版は上がらない
+- 返事は `{"version", "sheet", "axis": "rows"|"cols", "at": 0 から数えた行か列, "count", "size", "before": [{"at", "count", "height" か "width", "expect"}], "skipped": [{"at", "count", "height" か "width"}]}`。`before`は変える前の大きさを、同じ大きさが続く範囲にまとめたもの（`null`は既定）。項目の`expect`は書いた後の大きさ。何も変わらなければ版は上がらない
+- 元に戻すは、`before`の項目に`sheet`を足して 1 つずつ HTTP の口へ送る（欄は本文と同じ`height`か`width`）。`expect`の付いた本文は、今の大きさが`expect`と違う行か列（書いた後にほかで変えたもの）を書かず、`skipped`に今の大きさを返す
 - 大きさの変更は`xcel changes`に入らない
 - 保存は、行の`ht`と`customHeight`、`<cols>`の`<col>`の範囲と`width`と`customWidth`だけを書き、ほかの属性は元のまま残す
-- HTTP は`POST /api/rows/height`（`{"sheet", "at", "count"?, "height": 数 | null, "base"?}`）と`POST /api/cols/width`（`"width"`）
+- HTTP は`POST /api/rows/height`（`{"sheet", "at", "count"?, "height": 数 | null, "expect"?: 数 | null, "base"?}`）と`POST /api/cols/width`（`"width"`）
 
 ## 行と列を隠す
 
@@ -273,10 +275,10 @@ xcel table plan.xlsx --sheet WBS --header-rows 3 --range A3:F40 --as xwb \
 - 行は`3`か`3:8`（1 から数える）、列は`C`か`C:F`で渡す。1 回に 65,536 本まで
 - 行を隠すか見せると、その行を読む`SUBTOTAL`と`AGGREGATE`（ほかのシートからの参照と、名前の中の式も）と、その下流を計算し直す。`SUBTOTAL`の 1〜11 は手で隠した行を数え、101〜111 は数えない。オートフィルターの範囲（見出しの行の次から）の中で隠れた行は、フィルターで隠れた行として、どの番号でも数えない
 - 列の隠れは式の値を変えない（`SUBTOTAL`と`AGGREGATE`は隠れた列を除かない）
-- 返事は `{"version", "sheet", "axis": "rows"|"cols", "at": 0 から数えた行か列, "count", "hidden", "before": [{"at", "count", "hidden"}], "changed": 値の変わったセルの数, "circular"}`。`before`は変える前の隠れを、同じ値が続く範囲にまとめたもの。何も変わらなければ版は上がらない
+- 返事は `{"version", "sheet", "axis": "rows"|"cols", "at": 0 から数えた行か列, "count", "hidden", "before": [{"at", "count", "hidden", "expect"}], "skipped": [{"at", "count", "hidden"}], "changed": 値の変わったセルの数, "circular"}`。`before`は変える前の隠れを、同じ値が続く範囲にまとめたもの。項目の`expect`は書いた後の隠れ。何も変わらなければ版は上がらない
 - 隠す変更は`xcel changes`に入らない
 - 保存は、行の`<row>`の`hidden`と、`<cols>`の`<col>`の`hidden`を書く。隠れた列に幅が無ければ、`width`の無い`<col>`を書く
-- HTTP は`POST /api/rows/hidden`と`POST /api/cols/hidden`。本文は`{"sheet", "at", "count"?, "hidden": 真偽値, "base"?}`。返事は CLI と同じで、変わったときは同じ data を`event: hidden`で流す。値の変わったセルは流さないので、画面は見えている塊を取り直す。元に戻すは、返事の`before`を 1 つずつ送る
+- HTTP は`POST /api/rows/hidden`と`POST /api/cols/hidden`。本文は`{"sheet", "at", "count"?, "hidden": 真偽値, "expect"?: 真偽値, "base"?}`。返事は CLI と同じで、変わったときは同じ data を`event: hidden`で流す。値の変わったセルは流さないので、画面は見えている塊を取り直す。元に戻すは、返事の`before`を 1 つずつ送る。`expect`の付いた本文は、今の隠れが`expect`と違う行か列（書いた後にほかで変えたもの）を書かず、`skipped`に今の隠れを返す
 
 ## オートフィルター
 
@@ -302,7 +304,7 @@ xcel table plan.xlsx --sheet WBS --header-rows 3 --range A3:F40 --as xwb \
 - 返事は `{"version", "sheet", "filter": フィルター | null, "rows": [{"at", "count", "hidden"}], "before": {"filter", "rows"}, "changed": 値の変わったセルの数, "circular"}`。`rows`は隠れを変えた行（0 から数える）の今の隠れ、`before.rows`は同じ行の前の隠れ。何も変わらなければ版は上がらない
 - フィルターの変更は`xcel changes`に入らない
 - 保存は`<autoFilter>`を書き直す。条件の変わらない`<filterColumn>`、解釈しない条件の列、`<sortState>`は元の文字のまま残す。定義された名前`_xlnm._FilterDatabase`は書き換えない
-- HTTP は`POST /api/autofilter`。本文は`{"sheet", "filter": フィルター | null, "rows"?: [{"at", "count", "hidden"}], "base"?}`。`rows`を書くと条件を当てずに、その隠れを置く。元に戻すは、返事の`before`に`sheet`を足して送る（`kept`の列は、このときだけ書ける。`xml`の無い`kept`の列は、今のフィルターの同じ列の条件を使う）。変わったときは、返事と同じ data を`event: autofilter`で流す。値の変わったセルは流さないので、画面はシートの形と見えている塊を取り直す
+- HTTP は`POST /api/autofilter`。本文は`{"sheet", "filter": フィルター | null, "rows"?: [{"at", "count", "hidden"}], "expect"?: フィルター | null, "base"?}`。`rows`を書くと条件を当てずに、その隠れを置く。`expect`には、送る側が読んだ今のフィルターを書く（`kept`の列は`xml`を省いてよい）。今のフィルターと違えば 409 で断る。1つの列だけを直して送るとき、読んだ後にほかで変わった列の条件を上書きしないためだ。省けば比べない（CLI の`xcel filter`は条件を全部書いて置くので送らない）。元に戻すは、返事の`before`に`sheet`を足して送る（`kept`の列は、このときだけ書ける。`xml`の無い`kept`の列は、今のフィルターの同じ列の条件を使う）。変わったときは、返事と同じ data を`event: autofilter`で流す。値の変わったセルは流さないので、画面はシートの形と見えている塊を取り直す
 
 ## 行と列の挿入と削除
 
