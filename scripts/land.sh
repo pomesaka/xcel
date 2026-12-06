@@ -28,14 +28,25 @@ if ! ./scripts/check.sh; then
   echo "land: 検査が通らなかったので main は動かしていない" >&2
   exit 1
 fi
-# xlsx の書き出しかサーバーを変えたときは、編集の種類ごとに保存したファイルを ECMA-376 の XSD と部品の整合で確かめる。
-# 走るのに release のビルドが要り、1 回十数秒かかるので、check.sh でなくここで、関わる変更のときだけ回す。
-if [ -n "$(jj diff --name-only --from main --to @ -- src/xlsx cmd/xcel-serve src/core)" ]; then
+# 入口から動かす検査。release のビルドが要り数秒ずつかかるので、check.sh でなくここで、関わる変更のときだけ回す。
+changed() { [ -n "$(jj diff --name-only --from main --to @ -- "$@")" ]; }
+if changed src/xlsx src/core cmd/xcel-serve cmd/xcel; then
   moon build --target native --release >/dev/null
+fi
+# xlsx の書き出しかサーバーを変えたときは、編集の種類ごとに保存したファイルを ECMA-376 の XSD と部品の整合で確かめる
+if changed src/xlsx src/core cmd/xcel-serve; then
   if ! scripts/save-validate.sh >"${TMPDIR:-/tmp}/land-save-validate.log" 2>&1; then
     grep -v '"errors":\[\],' "${TMPDIR:-/tmp}/land-save-validate.log" >&2 || true
     jj abandon @
     echo "land: 保存したファイルの検査（scripts/save-validate.sh）が通らなかったので main は動かしていない" >&2
+    exit 1
+  fi
+fi
+# CLI かサーバーを変えたときは、コメントのチャネルを偽の Claude Code で端から端まで確かめる
+if changed cmd/xcel cmd/xcel-serve; then
+  if ! python3 -I scripts/channel-e2e.py >&2; then
+    jj abandon @
+    echo "land: チャネルの確かめ（scripts/channel-e2e.py）が通らなかったので main は動かしていない" >&2
     exit 1
   fi
 fi

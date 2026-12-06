@@ -15,6 +15,7 @@ moon run cmd/xcel -- <引数>           # CLI を動かす
 scripts/serve-bench.sh <book.xlsx>   # サーバーを実際のブックで測る（開く時間、常駐、塊を返す時間）。release でビルドしてから
 scripts/edit-bench.sh <book.xlsx> …   # 編集（set、undo、行、移動、保存）の時間と RSS を測る
 scripts/save-validate.sh [--book <book.xlsx>]  # 編集して保存したファイルを ECMA-376 の XSD と部品の整合で確かめる。land.sh が src/xlsx、src/core、cmd/xcel-serve の変更で回す
+python3 -I scripts/channel-e2e.py     # コメントのチャネルを偽の Claude Code で端から端まで確かめる。land.sh が cmd/xcel、cmd/xcel-serve の変更で回す
 ```
 
 mise を有効にしていないシェルでは、`mise exec -- moon …`の形で打つ。MoonBitの書き方は、雛形が置く`AGENTS.md`の決め（`///|`で区切るブロック、`_test.mbt`と`_wbtest.mbt`、`moon info`で`.mbti`を更新）に従う。
