@@ -252,6 +252,12 @@ fn comment_action(app : App, kind : String, arg : String) -> Unit {
     Open(id) => open_comment(app, id)
     Go(target) =>
       if @view.link_target("#" + target) is InBook(sheet~, range~) {
+        // エージェントの変更の一覧から移るのと同じく、狭い幅では下から出るシートが移った先を覆うので閉じ、
+        // 格子をキーで続けて動かせるよう focus を editor へ移す
+        if narrow_screen() {
+          set_side(app, Closed)
+        }
+        focus_editor()
         let failed = go_to_link(app, sheet, range)
         if failed != "" {
           app.move_error = failed
