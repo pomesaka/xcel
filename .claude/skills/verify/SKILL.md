@@ -203,6 +203,9 @@ curl -s -o /dev/null -w '%{http_code}\n' -H "x-xcel-token: $(cat ~/.cache/xcel/t
   - 素早く押す: 返事を待たずに `keyboard.press` を続けても、local では返事が先に返ることがある。控える道を通すには、fetch を包む init script（「コメントのパネル」の形に `if (window.__delay && String(u).includes(window.__delay)) return new Promise(r => setTimeout(r, 800)).then(() => f(u, o));`）を張って `reload` し、`window.__delay = "/api/edge"` にしてから押す。3 回押した直後の `#addr` が A1 のままで、3 秒後に A10。待つ間にセルを押すと、返事と控えを捨てて押したセルに残る
   - 待つ間のふつうの矢印、Shift+矢印、Enter、Tab も控え、返事の後に押した順に当てる。`window.__delay = "/api/edge"` で値の続く A1:A20 の A1 から ⌘↓ → を押すと、押した直後の `#addr` は A1、返事の後は B20。⌘↓ ⌘↑ → は B1。待つ間に文字を打って編集を始めると、返事と控えを捨て、editor は打ち始めたセルに残る
   - Tab の後の Enter: B2 で `a` Tab `b` Tab `c` Enter と打つと B3（最初に Tab を押した列の次の行）。打たずに Tab Tab Enter でも同じ。Tab の後に矢印かセルを押すか、Shift+Enter を押すと、覚えた列を忘れる
+- セルの中の改行: `styled.xlsx` の B15 で `abc` を打ち ⌥Enter（⌃⌥Enter も）、`def`、Enter。`/api/cell` の input が `"abc\ndef"`、`/api/cells` の flags に 32（FLAG_WRAP）が立ち、Cmd+Z 1 回で値と flags が戻る。行が 20px なら下の行の def だけが見える。上のセル（B14）に `Mgjy above` を置き、B15 の字の欠片が B14 に描かれないことを拡大した screenshot で見る。`XCEL_PORT=<port> xcel row-height styled.xlsx --sheet S 15 30` で 2 行が下揃えに見える
+  - 数式バーは、改行のある中身を押すと 6 行まで伸びて格子の上に重なる（`#input.multi`、`rows`）。`#band` と `#scroller` の矩形は変わらない。格子を押すと 1 行に戻る
+  - 変換中の Enter は、`run-code` の中で `page.context().newCDPSession(page)` の `Input.imeSetComposition` と、`windowsVirtualKeyCode` 229 の `Input.dispatchKeyEvent` で作り、`Input.insertText` で確定する。変換中の Enter と ⌥Enter は書き込まない
   - Home、⌘Home: E5 で Home は A5、⇧Home は `A5:E5`。F12 で ⌘Home は B3（固定の外の左上）、⌘⇧Home は `B3:F12`
   - PageDown: 1280x800 で格子の高さは 720、見える行の長さは 720 - 22 - 40（固定の 2 行）= 658px。B5 から PageDown で B39、`scrollTop` 0 から 640、選んだセルは画面の同じ高さに残る。続く PageUp は B5 と `scrollTop` 0 に戻る（非表示の行の無い所でも、B40 から PageDown、PageUp で B40 に戻るかを見る）。⌥PageDown は B5 から U5、`scrollLeft` 1152
   - 打っている間: C3 で `abc` を打ってから ⌘←、Home、⌘↓、PageDown、⌘Home を押すと `#addr` は C3 のまま、⌘← と Home で `#editor` の `selectionStart` が 0。数式バー（`#input` を押して End、打つ）でも `#addr` は動かない
