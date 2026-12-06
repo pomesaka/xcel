@@ -56,10 +56,12 @@ pub fn RangeMove::reverse(self : RangeMove) -> RangeMove {
 
 ///|
 /// 範囲を動かし（apply_move）、元に戻すための控えも返す。断るときは apply_move と同じで、ブックを変えない。
+/// reach は apply_move に渡す。
 pub fn Workbook::move_with_undo(
   self : Workbook,
   mv : RangeMove,
   rewrite : MoveRewrite,
+  reach~ : MoveReach = Everywhere,
 ) -> Result[(MoveReport, MovedRange), ModelError] {
   guard self.find_index(mv.from_sheet) is Some(fi) else {
     return Err(NoSheet(mv.from_sheet))
@@ -78,14 +80,15 @@ pub fn Workbook::move_with_undo(
   // 上書きされる配列数式。一部だけを上書きする移動は apply_move が断るので、範囲の全部のセルを控える
   let arrays = []
   if mv.check() is Ok(_) {
-    for p in dst.cells() {
+    // 上書きされる持ち主は先の範囲にある
+    for p in dst.cells_within(mv.dest()) {
       if p.1.formula is Some({ kind: Array(r), .. }) &&
         mv.overwritten(dst.name, p.0) {
         arrays.push((r, dst.cells_in(r).map(at => (at, dst.get(at).unwrap()))))
       }
     }
   }
-  let report = match self.apply_move(mv, rewrite) {
+  let report = match self.apply_move(mv, rewrite, reach~) {
     Ok(r) => r
     Err(e) => return Err(e)
   }
@@ -119,11 +122,12 @@ pub fn Workbook::move_with_undo(
 /// 綴りに戻す。移動が変えて、移動の後にほかで変わった部分は戻さずに返す。
 /// rewrite は逆向きの移動の式の書き換え。
 /// 返す report の rewritten は、逆向きの移動と書き戻しで綴りの変わった式（計算し直す式を決めるのに使う）。
-/// 断るのは、逆向きの移動を apply_move が断るとき（ブックは変えない）。
+/// 断るのは、逆向きの移動を apply_move が断るとき（ブックは変えない）。reach は逆向きの移動の apply_move に渡す。
 pub fn Workbook::undo_move(
   self : Workbook,
   m : MovedRange,
   rewrite : MoveRewrite,
+  reach~ : MoveReach = Everywhere,
 ) -> Result[(MoveReport, Array[NotRestored]), ModelError] {
   let skipped : Array[NotRestored] = []
   let layouts = self.layouts_now(m.layouts, skipped)
@@ -142,7 +146,7 @@ pub fn Workbook::undo_move(
     }
     same
   })
-  let report = match self.apply_move(m.restoring_move(), rewrite) {
+  let report = match self.apply_move(m.restoring_move(), rewrite, reach~) {
     Ok(r) => r
     Err(e) => return Err(e)
   }

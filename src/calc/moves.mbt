@@ -10,10 +10,11 @@ pub fn Calc::move_range(
   mv : @core.RangeMove,
 ) -> Result[(Report, @core.MoveReport, @core.MovedRange), CalcError] {
   let (report, moved_report, moved) = match
-    self.after_move(mv, mv => {
+    self.after_move(mv, (mv, reach) => {
       self.book.move_with_undo(
         mv,
         @formula.move_rewrite(mv, read=self.reader()),
+        reach~,
       )
     }) {
     Ok(r) => r
@@ -41,8 +42,12 @@ pub fn Calc::undo_move(
   self : Calc,
   moved : @core.MovedRange,
 ) -> Result[(Report, @core.MoveReport, Array[@core.NotRestored]), CalcError] {
-  self.after_move(moved.restoring_move(), mv => {
-    self.book.undo_move(moved, @formula.move_rewrite(mv, read=self.reader()))
+  self.after_move(moved.restoring_move(), (mv, reach) => {
+    self.book.undo_move(
+      moved,
+      @formula.move_rewrite(mv, read=self.reader()),
+      reach~,
+    )
   })
 }
 
@@ -52,7 +57,10 @@ pub fn Calc::undo_move(
 fn[T] Calc::after_move(
   self : Calc,
   mv : @core.RangeMove,
-  apply : (@core.RangeMove) -> Result[(@core.MoveReport, T), @core.ModelError],
+  apply : (@core.RangeMove, @core.MoveReach) -> Result[
+    (@core.MoveReport, T),
+    @core.ModelError,
+  ],
 ) -> Result[(Report, @core.MoveReport, T), CalcError] {
   guard self.canonical(mv.from_sheet) is Some(from_sheet) else {
     return Err(NoSheet(mv.from_sheet))
@@ -83,7 +91,7 @@ fn[T] Calc::after_move(
     dependents_in_range(self.dynamic_index, r.0, r.1, add_reader)
   }
   let names_before = self.book.defined_names()
-  let (report, extra) = match apply(mv) {
+  let (report, extra) = match apply(mv, self.move_reach(mv)) {
     Ok(r) => r
     Err(e) => return Err(Model(e))
   }
@@ -211,6 +219,24 @@ fn[T] Calc::after_move(
     changed_ranges=report.changed,
   )
   Ok((self.with_cleared(recalc, cleared), report, extra))
+}
+
+///|
+/// 範囲の移動（シート名はブックの綴り）で、元と先の範囲の外で apply_move が見るセル（@core.MoveReach）。
+/// 綴りが変わりうるのは、元か先の範囲を参照する式だけなので、静的な参照の逆引きから引く（名前を通して読む式も入るが、
+/// 余分なだけで害は無い）。読む先の分からない計算しない式と、配列数式とこぼれる式の持ち主は、全部入れる。
+fn Calc::move_reach(self : Calc, mv : @core.RangeMove) -> @core.MoveReach {
+  let out : Array[(String, @core.CellRef)] = []
+  let add = (k : CellKey) => out.push((k.sheet, k.at))
+  dependents_in_range(self.index, mv.from_sheet, mv.from, add)
+  dependents_in_range(self.index, mv.to_sheet, mv.dest(), add)
+  for k, _ in self.skipped {
+    add(k)
+  }
+  for a in self.arrays {
+    add(a.owner)
+  }
+  Cells(out)
 }
 
 ///|
