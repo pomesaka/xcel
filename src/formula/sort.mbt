@@ -112,6 +112,8 @@ fn sort_char_rank(c : Char) -> Int32 {
 /// 鍵が全部同じ行は元の順を保つ（安定）。
 /// 安定は公式の文書に記述が無く、Excel 互換の Apiary の文書（https://docs.grid.is/apiary/explain/sort-cells/）に合わせた。
 /// spec は呼ぶ側が SortSpec::check で確かめてあること。
+/// 文字はセルの値で比べ、読み（Cell::phonetic）は使わない（docs/requirements.md の並べ替え）。
+/// FIXME: 日本語の Excel の「ふりがなを使う」の既定を実機で確かめ、既定なら読みで比べる
 pub fn sort_order(spec : @core.SortSpec, sheet : @core.Sheet) -> @core.RowOrder {
   let r = spec.range
   let visible : Array[Int32] = []

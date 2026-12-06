@@ -303,9 +303,7 @@ test "共有の式の組のセルを値で上書きしてから行か列を動�
     let (name, written, edit, text_cell, formulas) = c
     let book = @xlsx.Book::open(@testbook.build(cols_parts()))
     let calc = @calc.Calc::new(book.workbook, today=0)
-    calc
-    .set_cell("S", cell_ref(written), @core.Cell::of_value(Text("x")))
-    .unwrap()
+    calc.set_cell("S", cell_ref(written), @core.Cell::new(Text("x"))).unwrap()
     |> ignore
     calc.edit_lines("S", edit).unwrap() |> ignore
     let out = book.save() catch {

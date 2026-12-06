@@ -2,7 +2,7 @@
 test "decimal_digits は倍精度の値を正確に 15 桁へ丸める" {
   let digits = fn(x : Double) -> String {
     let (ds, point) = @core.decimal_digits(x)
-    let b = StringBuilder::new()
+    let b = StringBuilder()
     for d in ds {
       b.write_string(d.to_string())
     }

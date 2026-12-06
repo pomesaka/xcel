@@ -161,6 +161,8 @@ let function_signatures : Map[String, Array[String]] = {
     "text", "pattern", "replacement", "[occurrence]", "[case_sensitivity]",
   ],
   "REGEXTEST": ["text", "pattern", "[case_sensitivity]"],
+  // https://support.microsoft.com/en-us/office/phonetic-function-9a329dac-0c0f-42f8-9a55-639086988554 の Syntax
+  "PHONETIC": ["reference"],
 }
 
 ///|

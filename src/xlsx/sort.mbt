@@ -31,7 +31,7 @@ pub fn Book::check_sort(
     let name = self.parts.sheet_names[k].0
     let lines = moves_of(history.lines, name)
     if placed.overlap(name, lines[:], order.range) is Some(m) {
-      raise fail(part, m)
+      raise fail(part, m.message())
     }
   }
   for r in facts.hyperlinks {

@@ -1299,7 +1299,10 @@ test "suggest_json: 選んだ候補が入るように 8 件ずつ見せ、候補
   let names = Array::makei(12, i => "F\{i}")
   let first = (active : Int32) => {
     let s : Suggest = { start: 1, names, active, }
-    suggest_json(Some(s), []).as_object().unwrap().get("first")
+    match suggest_json(Some(s), []) {
+      Object(o) => o.get("first")
+      _ => None
+    }
   }
   assert_eq(first(0), Some(Json::number(0.0)))
   assert_eq(first(7), Some(Json::number(0.0)))

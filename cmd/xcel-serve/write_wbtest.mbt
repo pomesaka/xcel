@@ -5,28 +5,22 @@ fn write_state() -> State {
   let wb = @core.Workbook::new()
   let z = @core.Sheet::new("Zeta")
   let at = (a : String) => @core.CellRef::parse(a).unwrap()
-  z.set(at("A1"), @core.Cell::of_value(Number(1.0))) |> ignore
-  z.set(at("B1"), {
-    value: Empty,
-    formula: Some(@core.Formula::normal("A1+1")),
-    style: 0,
-  })
+  z.set(at("A1"), @core.Cell::new(Number(1.0))) |> ignore
+  z.set(at("B1"), @core.Cell::new(Empty, formula=@core.Formula::normal("A1+1")))
   |> ignore
-  z.set(at("C1"), {
-    value: Empty,
-    formula: Some({
+  z.set(
+    at("C1"),
+    @core.Cell::new(Empty, formula={
       text: "A1:A2",
       kind: Array(@core.Range::parse("C1:C2").unwrap()),
     }),
-    style: 0,
-  })
+  )
   |> ignore
   let a = @core.Sheet::new("Alpha")
-  a.set(at("A1"), {
-    value: Empty,
-    formula: Some(@core.Formula::normal("Zeta!A1*10")),
-    style: 0,
-  })
+  a.set(
+    at("A1"),
+    @core.Cell::new(Empty, formula=@core.Formula::normal("Zeta!A1*10")),
+  )
   |> ignore
   wb.add_sheet(z) |> ignore
   wb.add_sheet(a) |> ignore
@@ -654,7 +648,6 @@ test "set: cells は 1 回に cell_write_limit セルまで" {
 ///|
 test "range_input_json: 範囲のセルの打った形、表示の文字、書式の番号を行ごとに返す" {
   let s = write_state()
-  let e = Edits::new()
   let zeta = s.book.sheet("Zeta").unwrap()
   let (status, j) = range_input_json(s, zeta, "a1:b2")
   assert_eq(status, 200)
@@ -728,4 +721,33 @@ test "GET /api/cell: HYPERLINK の式のセルだけ link に評価した行き�
   )
   assert_eq(status, 200)
   assert_eq(link("D1"), Some(Json::string("https://example.com/7")))
+}
+
+///|
+test "GET /api/cell: Google の書き出しの包みの式のセルだけ google に元の式を返す" {
+  let s = write_state()
+  let e = Edits::new()
+  let (status, reply, _) = send(
+    s, e, "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"D1\",\"formula\":\"IFERROR(__xludf.DUMMYFUNCTION(\\\"=GOOGLEFINANCE(\\\"\\\"X\\\"\\\")\\\"),5)\"},{\"at\":\"D2\",\"formula\":\"IFERROR(__xludf.DUMMYFUNCTION(\\\"\\\"\\\"COMPUTED_VALUE\\\"\\\"\\\"),6)\"}]}",
+  )
+  assert_eq(status, 200, msg=reply.stringify())
+  let sheet = s.book.sheet("Zeta").unwrap()
+  let google = at => {
+    guard cell_input_json(s, e, sheet, @core.CellRef::parse(at).unwrap())
+      is Object(o) else {
+      fail("オブジェクトでない")
+    }
+    o.get("google")
+  }
+  assert_eq(
+    google("D1"),
+    Some({ "formula": Json::string("GOOGLEFINANCE(\"X\")") }),
+  )
+  assert_eq(google("D2"), Some({ "array_part": true }))
+  assert_eq(google("A1"), None)
+  // 包みの式は計算し、IFERROR が書き出した値を返す
+  assert_eq(
+    sheet.get(@core.CellRef::parse("D1").unwrap()).map(c => c.value),
+    Some(Number(5.0)),
+  )
 }

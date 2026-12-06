@@ -165,8 +165,8 @@ test "列の挿入は、手前の列の情報とセルの書式を写し、隠�
     collapsed: true,
   })
   .unwrap()
-  s.set(at("B2"), { value: Number(1.0), formula: None, style: 3, }).unwrap()
-  s.set(at("B3"), @core.Cell::of_value(Number(2.0))).unwrap()
+  s.set(at("B2"), @core.Cell::new(Number(1.0), style=3)).unwrap()
+  s.set(at("B3"), @core.Cell::new(Number(2.0))).unwrap()
   s.apply_line_edit("S", cins(2, 1), keep_formulas).unwrap()
   assert_eq(
     s.column_info(2),
@@ -181,7 +181,7 @@ test "列の挿入は、手前の列の情報とセルの書式を写し、隠�
     }),
   )
   assert_eq(s.column_info(1).map(c => c.hidden), Some(true))
-  assert_eq(s.get(at("C2")), Some({ value: Empty, formula: None, style: 3, }))
+  assert_eq(s.get(at("C2")), Some(@core.Cell::new(Empty, style=3)))
   assert_eq(s.get(at("C3")), None)
   // 列を消すと、列の情報も消える
   s.apply_line_edit("S", cdel(1, 2), keep_formulas).unwrap()
@@ -193,7 +193,7 @@ test "列の挿入は、手前の列の情報とセルの書式を写し、隠�
 test "列の挿入で端の外へ出るセルは、値があれば断る。列の check は MAX_COLS で決める" {
   let last : @core.CellRef = { row: 0, col: @core.MAX_COLS - 1, }
   let s = @core.Sheet::new("S")
-  s.set(last, @core.Cell::of_value(Number(1.0))).unwrap()
+  s.set(last, @core.Cell::new(Number(1.0))).unwrap()
   assert_true(
     s.apply_line_edit("S", cins(0, 1), keep_formulas) is Err(OutOfBounds(_)),
   )

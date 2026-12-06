@@ -112,7 +112,7 @@ fn drop_cell_formulas(sheet : @core.Sheet) -> Unit {
     } else {
       cell.value
     }
-    sheet.set(at, { ..cell, formula: None, value, }) |> ignore
+    sheet.set(at, cell.with_value(value).with_formula(None)) |> ignore
   }
 }
 
@@ -246,25 +246,37 @@ fn shared_plan(
       None => ()
     }
   }
-  // 組のセルの `<c>` の位置。組のセルのある行だけを読み直す
+  // 組のセルの `<c>` の位置。組のセルのある行だけを読み直し、組のセルの位置だけを残す。
+  // WHY 行の全部を残さない: 実際のブックでは組のある行に 1 行 700 ほどのセルがあり、全部を残すと保存の山が約 20MB 高くなった
   let rows_by_row : Map[Int32, RowSpan] = Map([])
   for rs in layout.rows {
     rows_by_row[rs.row] = rs
   }
-  let read_rows : Map[Int32, Array[CellSpan]] = Map([])
+  let wanted : Map[@core.CellRef, Bool] = Map([])
+  for _, list in members {
+    for m in list {
+      wanted[m.1] = true
+    }
+  }
+  for _, g in shared.groups {
+    if map_cell(moves, g.anchor) is Some(a) {
+      wanted[a] = true
+    }
+  }
+  let read_rows : Map[Int32, Bool] = Map([])
+  let found : Map[@core.CellRef, CellSpan] = Map([])
   let span_of = (at : @core.CellRef) => {
-    let cells = match read_rows.get(at.row) {
-      Some(cs) => cs
-      None => {
-        let cs = match rows_by_row.get(at.row) {
-          Some(rs) => layout.row_cells(part, rs)
-          None => []
+    if !read_rows.contains(at.row) {
+      read_rows[at.row] = true
+      if rows_by_row.get(at.row) is Some(rs) {
+        for c in layout.row_cells(part, rs) {
+          if c.to is Some(to) && wanted.contains(to) {
+            found[to] = c
+          }
         }
-        read_rows[at.row] = cs
-        cs
       }
     }
-    cells.iter().find_first(c => c.to == Some(at))
+    found.get(at)
   }
   for si, g in shared.groups {
     let list = members.get(si).unwrap_or([])
@@ -429,7 +441,7 @@ fn merge_cells_text(
 ///|
 /// 行の編集で変わる、sheetData の外の要素の書き直し。sheet は当て直した後のシート。
 fn part_edits(
-  archive : Overlay,
+  _archive : Overlay,
   part : String,
   src : String,
   sheet : @core.Sheet,
@@ -564,7 +576,8 @@ fn check_sheet_movable(
   cols : Bool,
   edited : Array[String],
 ) -> Unit raise XlsxError {
-  let slice = (s : Span) => src.unsafe_substring(start=s.start, end=s.end)
+  // 写さずに探す。sheetData は部品のほとんど（実際のブックで約 19MB の String）で、写すと保存の山がその分高くなる
+  let slice = (s : Span) => src.unsafe_view(start=s.start, end=s.end)
   for c in top.children {
     // 列の改ページは列の位置を持ち、ずらさない。ユーザー設定のビューのオートフィルターの絞り込みは、列の番号（colId）を持つ
     if cols &&
@@ -601,7 +614,8 @@ fn check_sheet_movable(
         )
       "extLst" => {
         let text = slice(c.span)
-        let refers = moving || edited.iter().any(n => mentions_sheet(text, n))
+        let refers = moving ||
+          edited.iter().any(n => mentions_sheet(text.to_owned(), n))
         if refers && (text.contains("sqref") || text.contains("xm:f")) {
           raise fail(
             part, "the extension list (x14 rules or sparklines) holds cell positions that a row or column edit cannot move",
@@ -1176,22 +1190,66 @@ pub fn Book::check_line_edit(
   // 範囲の移動は当て直さない（比べで書く）ので、移動の後の行の編集は、保存で移動の前の位置に当て直す。
   // 移動の前の位置で断る編集（配列数式を割る、値を端の外へ押し出す）は、保存で初めて断ることになるので、ここで試す
   if wb.range_moves() > 0 {
-    let orig = @core.Sheet::new(name)
-    read_sheet(
-      archive,
-      part,
-      orig,
-      self.parts.strings.texts,
-      wb.date_system(),
-      self.parts.dynamic.cells,
-      layout=SheetLayout::new(),
-    )
-    |> ignore
-    let lines = history.lines.copy()
-    lines.push((name, edit))
-    drop_cell_formulas(orig)
-    replay(part, orig, { lines, renames: [], })
+    self.check_replayed(archive, part, name, history.lines, edit)
   }
+}
+
+///|
+/// 開いたときの部品に、記録した行と列の編集（lines）を当て直したシート。lines は当てた編集で、ブックの記録の頭と同じ。
+/// 断る理由になるセル（値か式のあるセル）だけを持つ。
+priv struct ReplayedSheet {
+  sheet : @core.Sheet
+  lines : Array[(String, @core.LineEdit)]
+}
+
+///|
+/// 範囲の移動の後の行か列の編集 edit を、開いたときの部品に記録した編集 history を当て直したシートで試す。
+/// 当て直したシートは部品ごとに覚え、次は覚えた後に記録した編集だけを当てる。断らなければ edit も当てて覚える
+/// （サーバーはこの後に編集を当てて記録する。当てなかったら、次の確かめで記録の頭が合わず、作り直す）。
+/// WHY 覚える: 毎回作り直すと、部品の読み直し（実際のブックで約 65ms）と、開いてからの編集の全部の当て直しが
+/// 編集のたびに要り、移動の後の列の削除が 100 回目で 5 秒を超えた。
+/// WHY 値か式のあるセルだけ: Sheet::plan_line_edit が断るのは、配列数式を割るか、値か式のあるセルを端の外へ出すか、
+/// 読めない式のときだけで、値も式も無いセル（書式だけのセル。実際のブックで約 41 万）は断る理由にならない
+fn Book::check_replayed(
+  self : Book,
+  archive : Overlay,
+  part : String,
+  name : String,
+  history : Array[(String, @core.LineEdit)],
+  edit : @core.LineEdit,
+) -> Unit raise XlsxError {
+  let kept = match self.facts.replayed.get(part) {
+    Some(r) if r.lines.length() <= history.length() &&
+      r.lines.iter().zip(history.iter()).all(p => p.0 == p.1) => r
+    _ => {
+      let orig = @core.Sheet::new(name)
+      read_sheet(
+        archive,
+        part,
+        orig,
+        self.parts.strings,
+        self.workbook.date_system(),
+        self.parts.dynamic.cells,
+        layout=SheetLayout::new(),
+      )
+      |> ignore
+      // 消すより写す方が速い（セルを 1 つずつ消すと、実際のブックで約 0.8 秒かかった）
+      let sheet = @core.Sheet::new(name)
+      for p in orig.cells() {
+        if p.1.formula is Some(_) || p.1.value != Empty {
+          sheet.set(p.0, p.1) |> ignore
+        }
+      }
+      drop_cell_formulas(sheet)
+      { sheet, lines: [], }
+    }
+  }
+  let rest = history[kept.lines.length():].to_owned()
+  replay(part, kept.sheet, { lines: rest, renames: [], })
+  kept.lines.append(rest)
+  self.facts.replayed[part] = kept
+  replay(part, kept.sheet, { lines: [(name, edit)], renames: [], })
+  kept.lines.push((name, edit))
 }
 
 ///|
@@ -1227,13 +1285,26 @@ pub fn Book::line_delete_loses(
         end: { row: @core.MAX_ROWS - 1, col: at + count - 1, },
       }
   }
+  // 画面の帯にそのまま出すので、日本語で書く
+  let what = match axis {
+    Rows => "消す行"
+    Cols => "消す列"
+  }
   let facts = self.part_facts(Overlay::new(self.zip), part) catch {
-    e => return Some("the sheet part is not readable: \{e}")
+    e => return Some("シートの部品が読めない: \{e}")
   }
   let lines = moves_of(history.lines, name)
   if facts.placed is Ok(placed) &&
     placed.overlap(name, lines[:], deleted) is Some(m) {
-    return Some(m)
+    return Some(
+      match m {
+        Table(part~, ..) => "\{what}に表（\{part}）が掛かる"
+        Note(at~, ..) => "\{what}に \{at.to_a1()} のメモがある"
+        Drawing(at~, ..) => "\{what}に図（\{at.to_a1()}）が掛かる"
+        StuckDrawing(..) =>
+          "\{what}の近くに、位置を決められない図がある"
+      },
+    )
   }
   for r in facts.hyperlinks {
     // ハイパーリンクの ref は開いたときの番地。今の番地に動かしてから比べる
@@ -1242,7 +1313,7 @@ pub fn Book::line_delete_loses(
       now = now.bind(x => e.range(x))
     }
     if now is Some(x) && x.overlaps(deleted) {
-      return Some("a hyperlink at \{x.to_a1()} is in the deleted lines")
+      return Some("\{what}に \{x.to_a1()} のハイパーリンクがある")
     }
   }
   None

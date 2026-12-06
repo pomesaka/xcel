@@ -417,25 +417,20 @@ fn undo_state() -> (State, @comment.Comments) raise {
   let z = @core.Sheet::new("Zeta")
   let at = (a : String) => @core.CellRef::parse(a).unwrap()
   for i in 1..<=5 {
-    z.set(at("A\{i}"), {
-      ..@core.Cell::of_value(Number(i.to_double())),
-      style: i,
-    })
+    z.set(at("A\{i}"), @core.Cell::new(Number(i.to_double()), style=i))
     |> ignore
   }
-  z.set(at("A7"), {
-    value: Empty,
-    formula: Some(@core.Formula::normal("SUM(A1:A5)")),
-    style: 0,
-  })
+  z.set(
+    at("A7"),
+    @core.Cell::new(Empty, formula=@core.Formula::normal("SUM(A1:A5)")),
+  )
   |> ignore
   z.add_merge(@core.Range::parse("A4:B4").unwrap()) |> ignore
   let a = @core.Sheet::new("Alpha")
-  a.set(at("A1"), {
-    value: Empty,
-    formula: Some(@core.Formula::normal("Zeta!A5*10")),
-    style: 0,
-  })
+  a.set(
+    at("A1"),
+    @core.Cell::new(Empty, formula=@core.Formula::normal("Zeta!A5*10")),
+  )
   |> ignore
   wb.add_sheet(z) |> ignore
   wb.add_sheet(a) |> ignore

@@ -270,8 +270,8 @@ fn apply_set(
     let cell : @core.Cell = match w.entry {
       Formula(f) =>
         // Excel 365 と同じく、打った式は結果が配列なら範囲へこぼす
-        { value: Empty, formula: Some(@core.Formula::spill(f, w.at)), style, }
-      Value(v) => { value: v, formula: None, style, }
+        @core.Cell::new(Empty, formula=@core.Formula::spill(f, w.at), style~)
+      Value(v) => @core.Cell::new(v, style~)
     }
     match state.calc.set_cell(name, w.at, cell) {
       Ok(report) => {
@@ -401,7 +401,8 @@ fn changes_json(state : State, edits : Edits, clear : Bool) -> Json {
 ///|
 /// GET /api/cell の中身。数式バーに出す文字、書式の帯に出すセルの書式（@view.cell_format）、
 /// セルに入力規則が掛かっていれば validation（@view.validation_json の形。選択肢の ▼ と、打った値を確かめるかに使う）、
-/// HYPERLINK の式のセルなら link（評価した行き先の文字。開いてよいかは画面が @view.link_target で決める）。
+/// HYPERLINK の式のセルなら link（評価した行き先の文字。開いてよいかは画面が @view.link_target で決める）、
+/// Google の書き出しの包みの式なら google（@view.GoogleOriginal::to_json の形。数式バーに元の式を添える）。
 fn cell_input_json(
   state : State,
   edits : Edits,
@@ -421,6 +422,10 @@ fn cell_input_json(
   // 画面が ⌘-クリックで開く行き先。HYPERLINK の式のセルにだけ付ける
   if state.calc.hyperlink_target(sheet.name(), at) is Some(link) {
     o["link"] = Json::string(link)
+  }
+  if sheet.get(at) is Some({ formula: Some(f), .. }) &&
+    @view.google_original(f.text) is Some(g) {
+    o["google"] = g.to_json()
   }
   Json::object(o)
 }

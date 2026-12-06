@@ -51,8 +51,11 @@ let xlws_functions : Array[String] = ["FILTER", "PY", "SORT"]
 
 ///|
 /// 関数の名前の、xlsx に書くときの接頭辞。付けない関数は空。
+/// `__xludf.` は Google スプレッドシートの書き出しが、Excel に無い関数の式を包む DUMMYFUNCTION に付ける。
 fn function_prefix(name : String) -> String {
-  if xlws_functions.contains(name) {
+  if name == "DUMMYFUNCTION" {
+    "__xludf."
+  } else if xlws_functions.contains(name) {
     "_xlfn._xlws."
   } else if xlfn_functions.contains(name) {
     "_xlfn."
@@ -954,17 +957,19 @@ fn function_name(w : String) -> String {
     return String::from_array(w.to_array()[6:])
   }
   let up = w.to_upper()
-  for prefix in ["_XLFN._XLWS.", "_XLFN.", "_XLWS."] {
+  for prefix in ["_XLFN._XLWS.", "_XLFN.", "_XLWS.", "__XLUDF."] {
     if up.strip_prefix(prefix) is Some(rest) &&
       function_prefix(rest.to_owned()) != "" {
       return rest.to_owned()
     }
   }
-  if up.has_prefix("_XL") {
-    // 知らない接頭辞付きの関数は、書かれた綴りのまま持って書き戻す
-    w
-  } else {
+  // 実装した関数は大文字で持つ。実装していない関数（知らない接頭辞付きの関数、名前の管理に置いた LAMBDA の名前も）は、
+  // 書かれた綴りのまま持って書き戻す（Excel も知らない関数の名前は打った綴りのまま見せる）。
+  // 引く側（組み込みの関数、定義された名前、束縛した名前）は大文字小文字を区別しない
+  if implemented_functions.contains(up) {
     up
+  } else {
+    w
   }
 }
 

@@ -11,6 +11,7 @@ fn env_of(
   hidden_rows~ : Array[Int32] = [],
   filtered_rows~ : Array[Int32] = [],
   formulas~ : Array[(String, String)] = [],
+  phonetics~ : Array[(String, String)] = [],
   sheet_names~ : Array[String] = ["Sheet1", "Sheet2"],
 ) -> @formula.Env {
   let m : Map[String, @core.Value] = Map([])
@@ -29,8 +30,9 @@ fn env_of(
     sp[if x.0.contains("!") { x.0 } else { "Sheet1!" + x.0 }] = x.1
   }
   let nm : Map[String, String] = Map([])
+  // Env の決めどおり、名前は大文字小文字を区別せずに引く
   for n in names {
-    nm[n.0] = n.1
+    nm[n.0.to_upper()] = n.1
   }
   {
     sheet: "Sheet1",
@@ -53,7 +55,7 @@ fn env_of(
       @core.NumFmt::parse(fm.get(s + "!" + c.to_a1()).unwrap_or("General"))
     },
     defined_name: n => {
-      match nm.get(n) {
+      match nm.get(n.to_upper()) {
         Some(f) => Some(@formula.parse(f) catch { _ => panic() })
         None => None
       }
@@ -80,6 +82,15 @@ fn env_of(
         let key = if f.0.contains("!") { f.0 } else { "Sheet1!" + f.0 }
         if key == s + "!" + c.to_a1() {
           return Some(@formula.parse(f.1) catch { _ => panic() })
+        }
+      }
+      None
+    },
+    cell_phonetic: (s, c) => {
+      for p in phonetics {
+        let key = if p.0.contains("!") { p.0 } else { "Sheet1!" + p.0 }
+        if key == s + "!" + c.to_a1() {
+          return Some(p.1)
         }
       }
       None

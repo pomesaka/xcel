@@ -288,14 +288,10 @@ test "Workbook::filter_hidden_rows: 全部の列の条件を満たす行だけ�
     ("南", 1.5),
   ]
   for i, r in rows {
-    s.set({ row: i, col: 1, }, @core.Cell::of_value(Text(r.0))).unwrap()
+    s.set({ row: i, col: 1, }, @core.Cell::new(Text(r.0))).unwrap()
     if i > 0 {
       s
-      .set({ row: i, col: 2, }, {
-        value: Number(r.1),
-        formula: None,
-        style: two,
-      })
+      .set({ row: i, col: 2, }, @core.Cell::new(Number(r.1), style=two))
       .unwrap()
     }
   }

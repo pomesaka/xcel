@@ -77,7 +77,7 @@ test "find_reply: 合うセルは @view.cell_write_limit 件までで、超え�
   let wb = @core.Workbook::new()
   let z = @core.Sheet::new("Zeta")
   for i in 0..<=@view.cell_write_limit {
-    z.set({ row: i, col: 0, }, @core.Cell::of_value(Text("x"))) |> ignore
+    z.set({ row: i, col: 0, }, @core.Cell::new(Text("x"))) |> ignore
   }
   wb.add_sheet(z) |> ignore
   let s = State::new("t.xlsx", Built(wb), 46024.0)

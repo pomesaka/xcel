@@ -495,7 +495,7 @@ test "乱数の行と列の編集を、確かめて当てて保存すると、�
     assert_eq(
       model_view(reopened.workbook),
       model_view(book.workbook),
-      msg="seed=\{seed} \{done}",
+      msg="seed=\{seed} \{done.join(" ")}",
     )
     // メモは、comment の ref、VML の行と列、スレッドのコメントの ref が同じセルを指す（消えたら 3 つとも消える）
     let parts = unzip(out)
@@ -512,8 +512,8 @@ test "乱数の行と列の編集を、確かめて当てて保存すると、�
     let vml_refs = numbers_after(vml, "<x:Row>").mapi((i, r) => {
       @core.CellRef::{ row: r, col: numbers_after(vml, "<x:Column>")[i], }.to_a1()
     })
-    assert_eq(refs(comments), vml_refs, msg="seed=\{seed} \{done}")
-    assert_eq(refs(thread), vml_refs, msg="seed=\{seed} \{done}")
+    assert_eq(refs(comments), vml_refs, msg="seed=\{seed} \{done.join(" ")}")
+    assert_eq(refs(thread), vml_refs, msg="seed=\{seed} \{done.join(" ")}")
   }
   // 断られた編集ばかりで、保存を確かめていないことにならないよう
   assert_true(
@@ -577,4 +577,28 @@ test "comments の部品の無いメモは、VML の箱だけを動かし、移�
     })
     is Err(_)
   assert_true(refused)
+}
+
+///|
+test "line_delete_loses は、消す行か列に掛かる表、メモ、図を日本語の理由で返す" {
+  let book = @xlsx.Book::open(@testbook.build(placed_parts()))
+  // (編集, 理由)。表 A2:B5、メモ C3、図 E2:G5 と A7
+  let cases : Array[(@core.LineEdit, String?)] = [
+    (
+      rows_delete(2, 1),
+      Some("消す行に表（xl/tables/table1.xml）が掛かる"),
+    ),
+    (
+      Delete(axis=Cols, at=2, count=1),
+      Some("消す列に C3 のメモがある"),
+    ),
+    (
+      Delete(axis=Cols, at=5, count=1),
+      Some("消す列に図（E2:G5）が掛かる"),
+    ),
+    (rows_delete(9, 1), None),
+  ]
+  for i, c in cases {
+    assert_eq(book.line_delete_loses("S", c.0), c.1, msg="case \{i}")
+  }
 }

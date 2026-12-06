@@ -7,10 +7,7 @@ test "作り物のWBSを読み、能力の確かめのブックと同じ機能�
   ])
   let s = first_sheet(book)
   assert_eq(s.get(ref_("A2")).map(c => c.value), Some(Text("設計")))
-  assert_eq(
-    s.get(ref_("B2")),
-    Some({ value: Number(46440.0), formula: None, style: 1, }),
-  )
+  assert_eq(s.get(ref_("B2")), Some(@core.Cell::new(Number(46440.0), style=1)))
   assert_eq(
     s.get(ref_("C2")).bind(c => c.formula).map(f => f.text),
     Some("B2+2"),

@@ -5,12 +5,12 @@ test "POST /api/rows/hidden と /api/cols/hidden: 隠れを替え、版を 1 上
   let z = s.book.sheet("Zeta").unwrap()
   let at = (a : String) => @core.CellRef::parse(a).unwrap()
   // A1 は 1。D1 は見える行だけの合計
-  s.calc.set_cell("Zeta", at("A2"), @core.Cell::of_value(Number(2.0))) |> ignore
-  s.calc.set_cell("Zeta", at("D1"), {
-    value: Empty,
-    formula: Some(@core.Formula::normal("SUBTOTAL(109,A1:A2)")),
-    style: 0,
-  })
+  s.calc.set_cell("Zeta", at("A2"), @core.Cell::new(Number(2.0))) |> ignore
+  s.calc.set_cell(
+    "Zeta",
+    at("D1"),
+    @core.Cell::new(Empty, formula=@core.Formula::normal("SUBTOTAL(109,A1:A2)")),
+  )
   |> ignore
   z.set_row_hidden(2, 2, true).unwrap()
   let (status, reply, changed) = handle_hidden(

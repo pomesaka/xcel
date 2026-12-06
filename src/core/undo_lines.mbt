@@ -318,7 +318,7 @@ pub fn Workbook::undo_delete(
       s.get(at) is Some({ formula: Some(now), .. } as cell) else {
       continue
     }
-    s.set(at, { ..cell, formula: Some({ ..now, text: f.before, }), }) |> ignore
+    s.set(at, cell.with_formula(Some({ ..now, text: f.before, }))) |> ignore
     report.rewritten.push((s.name, at))
   }
   // 書き戻した行か列の式も、書き換わった式として計算し直させる

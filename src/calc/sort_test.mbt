@@ -32,7 +32,7 @@ test "並べ替えと書き込みを重ねても、要る式だけの計算は�
       let what = if rng.next(2) == 0 {
         let o = random_order(rng)
         calc.sort_rows(o).unwrap() |> ignore
-        "sort \{o.sheet}!\{o.range.to_a1()} \{o.rows.map(r => r + 1)}"
+        "sort \{o.sheet}!\{o.range.to_a1()} \{o.rows.map(r => (r + 1).to_string()).join(",")}"
       } else {
         let i = rng.next(72)
         match row_spec(rng, i) {
@@ -109,11 +109,11 @@ test "sort_rows を断るときは、値も式も変えない" {
   let calc = @calc.Calc::new(book, today=0)
   let at = key("C1").at
   calc
-  .set_cell("Sheet1", at, {
-    value: Empty,
-    formula: Some(@core.Formula::spill("$A$1:$A$2*2", at)),
-    style: 0,
-  })
+  .set_cell(
+    "Sheet1",
+    at,
+    @core.Cell::new(Empty, formula=@core.Formula::spill("$A$1:$A$2*2", at)),
+  )
   .unwrap()
   |> ignore
   let before = all_values(book)

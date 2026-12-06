@@ -21,6 +21,9 @@ if [ -n "$direct" ]; then
   exit 1
 fi
 moon info
+# 警告は直してから入れる。予約語の名前や古い API の警告が溜まると、新しい警告が埋もれて読まれなくなる
+moon check --target native --deny-warn
+moon check --target js --deny-warn
 moon test --target native
 moon test --target js
 # 保存したファイルの検査（scripts/xlsx-validate.py）が、壊したブックで落ちることを確かめる

@@ -171,7 +171,7 @@ async fn main {
       let cell = wb
         .sheet(k.sheet)
         .bind(s => s.get(k.at))
-        .unwrap_or(@core.Cell::of_value(Empty))
+        .unwrap_or(@core.Cell::new(Empty))
       calc
       .set_cell(k.sheet, k.at, cell)
       .map(r => r.changed.length())
@@ -191,7 +191,7 @@ async fn main {
     let cell = wb
       .sheet(k.sheet)
       .bind(s => s.get(k.at))
-      .unwrap_or(@core.Cell::of_value(Empty))
+      .unwrap_or(@core.Cell::new(Empty))
     let t = @bench.monotonic_clock_start()
     let r = calc.set_cell(k.sheet, k.at, cell)
     let dt = @bench.monotonic_clock_end(t) / 1000.0

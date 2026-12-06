@@ -138,7 +138,7 @@ fn number_to_text(x : Double) -> String {
     return "0"
   }
   let sign = if x < 0.0 { "-" } else { "" }
-  let sig = StringBuilder::new()
+  let sig = StringBuilder()
   for d in ds {
     sig.write_char(Int32::unsafe_to_char(d + 48))
   }

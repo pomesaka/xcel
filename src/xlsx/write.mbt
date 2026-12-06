@@ -174,10 +174,11 @@ fn check_sheet_unchanged(
 /// 1 枚のシートを書き戻す。書き換えるものが無ければ部品に触れず false。
 /// 行の編集かシートの名前の変更か削除があれば、開いたときの部品に同じ編集を当て直してから比べる（lines.mbt）。
 /// origin_name は開いたときのシートの名前（足したシートは今の名前）。
-/// FIXME: 実際のブック（シートの部品 9.6MB）で、行の編集 20 回の後の保存の RSS の山は約 150MB（開いた後は約 53MB。2026-12-06 に測った）。
-/// 山を作るのは、部品の UTF-16 の String（約 19MB。読み直しと書き出しの間ずっと持つ）、書き直す行の文字（行がずれると全部の行で約 17MB）、
-/// 元の部品を読み直した Sheet と行を動かした写し（base）を同時に持つこと。直すなら、部品をバイト列のまま読んで範囲で写し、
-/// base は写しを作らずに行の対応で引く。PM と確認して今はやらない
+/// FIXME: 実際のブック（シートの部品 9.6MB）で、行の編集 20 回の後の保存の RSS の山は、サーバーで約 100MB（開いた後は約 53MB、
+/// 編集の確かめの部品の読み直しで約 71MB。2026-12-06 に scripts/edit-bench.sh で測った）。挿入だけ 20 回で行がずれると、保存だけを
+/// 走らせて約 105MB。残る山は、部品の UTF-16 の String（約 19MB。読み直しと書き出しの間ずっと持つ）、行がずれたときに全部の行を
+/// 書き直す文字（約 17MB）、書き出しのバッファと Bytes への写し（約 10MB ずつ）。直すなら、部品をバイト列のまま読んで範囲で写し、
+/// 行の r の書き直しは書き出しながら行う。PM と確認して今はやらない
 fn save_sheet(
   archive : Overlay,
   part : String,
@@ -195,7 +196,7 @@ fn save_sheet(
     archive,
     part,
     orig,
-    book.parts.strings.texts,
+    book.parts.strings,
     book.workbook.date_system(),
     book.parts.dynamic.cells,
     layout~,
@@ -760,7 +761,9 @@ fn CellWriter::cell(
   let p = self.layout.prefix
   let plan = self.plan_formula(at, cell, span)
   let orig = self.orig.get(at)
-  let same_value = orig.map(o => o.value) == Some(cell.value)
+  // 読みが変われば、元の項目（元の読み）を指したままにできない
+  let same_value = orig.map(o => (o.value, o.phonetic)) ==
+    Some((cell.value, cell.phonetic))
   let form = match plan {
     Write(formula) => Some(formula_form(formula, cell.value, self.dynamic.cm))
     KeepRaw(_) | NoFormula => None
@@ -797,7 +800,7 @@ fn CellWriter::cell(
         // 値が変わらないセルは、元の項目（書式付きの文字かもしれない）を指したままにする
         (Some("s"), Some(i.to_string()))
       } else if self.strings.has_part {
-        (Some("s"), Some(self.strings.index(s).to_string()))
+        (Some("s"), Some(self.strings.index(s, cell.phonetic).to_string()))
       } else {
         (Some("inlineStr"), None)
       }
@@ -821,9 +824,7 @@ fn CellWriter::cell(
   match (kind, cell.value) {
     (Some("inlineStr"), Text(s)) =>
       buf.write_string(
-        "<\{p}is><\{p}t xml:space=\"preserve\">" +
-        xml_text(self.part, encode_xstring(s)) +
-        "</\{p}t></\{p}is>",
+        "<\{p}is>" + rst_xml(self.part, p, s, cell.phonetic) + "</\{p}is>",
       )
     _ => if value is Some(v) { buf.write_string("<\{p}v>\{v}</\{p}v>") }
   }
@@ -980,9 +981,10 @@ fn hex4(n : Int32) -> String {
 priv struct StringTable {
   has_part : Bool
   base : SharedStrings
-  added : Array[String]
-  /// 文字から番号。初めて引くときに作る
-  mut lookup : Map[String, Int32]?
+  /// 足した項目の文字と読み
+  added : Array[(String, String?)]
+  /// 文字と読みの組から番号。初めて引くときに作る
+  mut lookup : Map[(String, String?), Int32]?
 }
 
 ///|
@@ -996,28 +998,34 @@ fn StringTable::new(parts : BookParts) -> StringTable {
 }
 
 ///|
-/// 文字の番号。表に無ければ後ろに足す。
-fn StringTable::index(self : StringTable, s : String) -> Int32 {
+/// 文字と読みの組の番号。表に無ければ後ろに足す。
+fn StringTable::index(
+  self : StringTable,
+  s : String,
+  phonetic : String?,
+) -> Int32 {
   let lookup = match self.lookup {
     Some(m) => m
     None => {
-      let m : Map[String, Int32] = Map([])
+      let m : Map[(String, String?), Int32] = Map([])
       // 書式付きの項目は、同じ文字の新しいセルに書式が付くので使い回さない
       for i, t in self.base.texts {
-        if self.base.plain[i] && !m.contains(t) {
-          m.set(t, i)
+        let key = (t, self.base.phonetics[i])
+        if self.base.plain[i] && !m.contains(key) {
+          m.set(key, i)
         }
       }
       self.lookup = Some(m)
       m
     }
   }
-  match lookup.get(s) {
+  let key = (s, phonetic)
+  match lookup.get(key) {
     Some(i) => i
     None => {
       let i = self.base.texts.length() + self.added.length()
-      self.added.push(s)
-      lookup.set(s, i)
+      self.added.push(key)
+      lookup.set(key, i)
       i
     }
   }
@@ -1186,11 +1194,9 @@ fn save_shared_strings(
   }
   let p = prefix_of(top.root_name)
   let added = StringBuilder()
-  for s in strings.added {
+  for item in strings.added {
     added.write_string(
-      "<\{p}si><\{p}t xml:space=\"preserve\">" +
-      xml_text(part, encode_xstring(s)) +
-      "</\{p}t></\{p}si>",
+      "<\{p}si>" + rst_xml(part, p, item.0, item.1) + "</\{p}si>",
     )
   }
   let total = (strings.base.texts.length() + strings.added.length()).to_string()
@@ -1852,4 +1858,27 @@ fn dxf_xml(
   }
   out.write_string("</\{p}dxf>")
   out.to_string()
+}
+
+///|
+/// 共有文字列の項目か inlineStr の中身（CT_Rst）。読みがあれば、文字の全体に掛かる `<rPh>` を 1 つ付ける。
+/// sb と eb は、読みを付ける文字の始めと終わり（ECMA-376 Part 1 の 18.4.6 rPh）。
+/// FIXME: 文字の一部ごとの読み（rPh を何個も持つ項目）は、読んだときにつないで 1 つにしたので、書き戻すと全体に掛かる 1 つになる
+fn rst_xml(
+  part : String,
+  p : String,
+  s : String,
+  phonetic : String?,
+) -> String raise XlsxError {
+  let t = "<\{p}t xml:space=\"preserve\">" +
+    xml_text(part, encode_xstring(s)) +
+    "</\{p}t>"
+  match phonetic {
+    None => t
+    Some(ph) =>
+      t +
+      "<\{p}rPh sb=\"0\" eb=\"\{s.length()}\"><\{p}t>" +
+      xml_text(part, encode_xstring(ph)) +
+      "</\{p}t></\{p}rPh>"
+  }
 }

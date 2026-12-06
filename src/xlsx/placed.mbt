@@ -55,7 +55,7 @@ priv struct DrawingPlace {
 
 ///|
 /// 図のアンカー。
-#derive(Eq, Debug)
+#derive(Eq)
 priv enum Anchor {
   /// 両端がセルと一緒に動く（twoCellAnchor の editAs が twoCell か無い）
   TwoCell(from~ : Mark, to~ : Mark)
@@ -67,7 +67,7 @@ priv enum Anchor {
 
 ///|
 /// アンカーの点。セル（0 から数えた行と列）と、セルの左上からのずれ（EMU）。
-#derive(Eq, Debug)
+#derive(Eq)
 priv struct Mark {
   row : Int32
   row_off : Int64
@@ -343,6 +343,34 @@ fn Placed::check(
 }
 
 ///|
+/// 範囲が表、メモ、図に掛かる理由（Placed::overlap）。range は確かめた範囲。
+priv enum Overlap {
+  /// 表の部品の名前
+  Table(range~ : @core.Range, part~ : String)
+  /// メモのあるセル
+  Note(range~ : @core.Range, at~ : @core.CellRef)
+  /// 図のアンカーのセルの範囲
+  Drawing(range~ : @core.Range, at~ : @core.Range)
+  /// 位置を求められない図
+  StuckDrawing(range~ : @core.Range)
+}
+
+///|
+/// 範囲の移動と並べ替えの断り（XlsxError）の文。
+fn Overlap::message(self : Overlap) -> String {
+  match self {
+    Table(range~, part~) =>
+      "the range \{range.to_a1()} overlaps the table \{part}"
+    Note(range~, at~) =>
+      "the range \{range.to_a1()} has a note at \{at.to_a1()}"
+    Drawing(range~, at~) =>
+      "the range \{range.to_a1()} is under a drawing at \{at.to_a1()}"
+    StuckDrawing(range~) =>
+      "the range \{range.to_a1()} is near a drawing that cannot move"
+  }
+}
+
+///|
 /// 範囲（今の番地）が、表、メモのセル、図のアンカーに掛かれば、その理由。lines はシートの開いたときからの行と列の編集で、
 /// 今の位置を求めるのに使う。範囲の移動と並べ替えは部品を書き直さないので、掛かれば断る。
 /// FIXME: Excel は、切り取りと貼り付けと並べ替えでメモをセルと一緒に動かす（未検証）
@@ -351,20 +379,19 @@ fn Placed::overlap(
   sheet : String,
   lines : ArrayView[@core.LineEdit],
   range : @core.Range,
-) -> String? {
+) -> Overlap? {
   // lines は check を通った編集なので、after が断る枝（読めない式、動かせない図）には実際には届かない。届いたら断る側にする
   for t in self.tables {
     match t.after(sheet, lines) {
       Ok(r) if !r.overlaps(range) => ()
-      _ =>
-        return Some("the range \{range.to_a1()} overlaps the table \{t.part}")
+      _ => return Some(Table(range~, part=t.part))
     }
   }
   if self.notes is Some(n) {
     for c in n.cells {
       guard @core.cell_after(lines, c) is Some(at) else { continue }
       if range.overlaps({ start: at, end: at, }) {
-        return Some("the range \{range.to_a1()} has a note at \{at.to_a1()}")
+        return Some(Note(range~, at~))
       }
     }
   }
@@ -373,16 +400,10 @@ fn Placed::overlap(
       match a.after(lines) {
         Ok(x) =>
           match x.cells() {
-            Some(r) if r.overlaps(range) =>
-              return Some(
-                "the range \{range.to_a1()} is under a drawing at \{r.to_a1()}",
-              )
+            Some(r) if r.overlaps(range) => return Some(Drawing(range~, at=r))
             _ => ()
           }
-        Err(_) =>
-          return Some(
-            "the range \{range.to_a1()} is near a drawing that cannot move",
-          )
+        Err(_) => return Some(StuckDrawing(range~))
       }
     }
   }
@@ -732,15 +753,15 @@ fn TablePlace::inner_after(
 }
 
 ///|
-/// 要素とその子孫の ref の属性を、move で移した範囲にする。変わったら true。
+/// 要素とその子孫の ref の属性を、shift で移した範囲にする。変わったら true。
 fn shift_refs(
   name : String,
   e : @xml.Element,
-  move : (@core.Range) -> @core.Range?,
+  shift : (@core.Range) -> @core.Range?,
 ) -> Bool raise XlsxError {
   let mut changed = false
   if e.attr("ref") is Some(r) && @core.Range::parse(r) is Some(range) {
-    guard move(range) is Some(moved) else {
+    guard shift(range) is Some(moved) else {
       raise fail(name, "the range \{r} would be deleted")
     }
     if moved != range {
@@ -749,7 +770,7 @@ fn shift_refs(
     }
   }
   for c in e.elements() {
-    if shift_refs(name, c, move) {
+    if shift_refs(name, c, shift) {
       changed = true
     }
   }

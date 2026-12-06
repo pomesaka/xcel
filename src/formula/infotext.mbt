@@ -30,6 +30,27 @@ fn dispatch_info(
         None => raise Fail(NA)
       }
     }
+    // 根拠: PHONETIC の文書「reference が範囲なら、左上のセルのふりがな。離れたセルの範囲なら #N/A」
+    // （https://support.microsoft.com/en-us/office/phonetic-function-9a329dac-0c0f-42f8-9a55-639086988554）。
+    // 読みの無いセルは文字そのもの、文字でない値は空の文字列にする。
+    // FIXME: 読みの無いセルと数のセルの結果、範囲の左上だけを見ること（範囲の文字をつなぐという記事もある）は、実機で確かめていない
+    "PHONETIC" => {
+      check_argc(args, 1, 1)
+      match eval(args[0], ctx) {
+        Ref(s, r) =>
+          match (ctx.env.cell_phonetic)(s, r.start) {
+            Some(p) => Scalar(Text(p))
+            None =>
+              match (ctx.env.get_cell)(s, r.start) {
+                Text(t) => Scalar(Text(t))
+                Error(e) => raise Fail(e)
+                _ => Scalar(Text(""))
+              }
+          }
+        Refs(_, _) | Ref3d(_, _) => raise Fail(NA)
+        v => Scalar(Text(to_text(need(scalar(v, ctx)))))
+      }
+    }
     // 根拠: SHEET の文書「value を省くと式のあるシートの番号。正しい参照でなければ #REF!、正しいシート名でなければ #N/A」
     // （https://support.microsoft.com/en-us/office/sheet-function-44718b6f-8b87-47a1-a9d6-b701c06cff24）。
     // FIXME: グラフのシートなどのワークシートでないシートも数えるが、ブックのモデルはワークシートだけを持つ。

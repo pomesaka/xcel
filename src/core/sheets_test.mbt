@@ -22,11 +22,10 @@ fn sheets_book() -> @core.Workbook {
   let wb = @core.Workbook::new()
   let a = @core.Sheet::new("A")
   let old = @core.Sheet::new("Old")
-  a.set(@core.CellRef::parse("A1").unwrap(), {
-    value: Number(1.0),
-    formula: Some(@core.Formula::normal("Old!A1")),
-    style: 0,
-  })
+  a.set(
+    @core.CellRef::parse("A1").unwrap(),
+    @core.Cell::new(Number(1.0), formula=@core.Formula::normal("Old!A1")),
+  )
   |> ignore
   wb.add_sheet(a) |> ignore
   wb.add_sheet(old) |> ignore
@@ -147,11 +146,10 @@ test "Workbook::apply_sheet_edit: 断るときはブックを変えない" {
   wb
   .sheet("C")
   .unwrap()
-  .set(@core.CellRef::parse("B2").unwrap(), {
-    value: Empty,
-    formula: Some(@core.Formula::normal("BAD")),
-    style: 0,
-  })
+  .set(
+    @core.CellRef::parse("B2").unwrap(),
+    @core.Cell::new(Empty, formula=@core.Formula::normal("BAD")),
+  )
   |> ignore
   assert_true(
     wb.apply_sheet_edit(Delete(name="Old"), fake_rewrite("Old", None))

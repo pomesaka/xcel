@@ -44,7 +44,7 @@ let implemented_functions : Array[String] = [
    "WEEKNUM", "ISOWEEKNUM", "YEARFRAC", "DAYS360", "TIMEVALUE", "CHAR", "CODE", "CLEAN",
   "REPLACE", "T", "N", "UNICHAR", "UNICODE", "FIXED", "NUMBERVALUE", "ISERR", "ISNONTEXT",
   "ISREF", "TYPE", "ERROR.TYPE", "TRANSPOSE", "ADDRESS", "ISFORMULA", "FORMULATEXT",
-  "SHEET", "SHEETS",
+  "SHEET", "SHEETS", "PHONETIC",
   // 番号で選ぶ集計（aggregate.mbt）、乱数と行列（matrix.mbt）
    "SUBTOTAL", "AGGREGATE", "RAND", "RANDBETWEEN", "RANDARRAY", "MMULT", "MDETERM",
   "MINVERSE", "MUNIT",
@@ -92,7 +92,7 @@ let implemented_functions : Array[String] = [
   "F.TEST", "FTEST", "T.TEST", "TTEST", "Z.TEST", "ZTEST", "CHISQ.TEST", "CHITEST",
   "PROB",
   // 参照と環境の情報（refinfo.mbt）
-   "HYPERLINK", "AREAS", "TRIMRANGE", "PERCENTOF", "INFO",
+   "HYPERLINK", "AREAS", "TRIMRANGE", "PERCENTOF", "INFO", "DUMMYFUNCTION",
 ]
 
 ///|
@@ -503,6 +503,9 @@ fn dispatch(name : String, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
     }
     "OFFSET" => fn_offset(args, ctx)
     "ANCHORARRAY" => fn_anchorarray(args, ctx)
+    // Google スプレッドシートの書き出しは、Excel に無い関数の式を IFERROR(__xludf.DUMMYFUNCTION("元の式"), 値) で包む。
+    // Excel はこの関数を知らないので #NAME? になり、IFERROR が書き出した値を返す。引数は読まない
+    "DUMMYFUNCTION" => raise Fail(Name)
     "LET" => fn_let(args, ctx)
     "LAMBDA" => fn_lambda(args, ctx)
     "ISOMITTED" => fn_isomitted(args, ctx)

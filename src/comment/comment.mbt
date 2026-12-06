@@ -188,10 +188,12 @@ pub fn Comments::undo_delete(
     if p.1 is Some(_) || self.get(p.0.id) is Some(_) {
       continue
     }
-    // 保存の前に消えたコメントは gone にある。ファイルの置き場を持ったまま戻す
+    // 保存の前に消えたコメントは gone にある。ディスクの xlsx にまだその行か列があるので、置き場を持ったまま戻す。
+    // gone に無いのは、削除の後に保存したもの。ディスクの xlsx にその行か列は無く、戻すのは保存していない挿入の
+    // 行か列なので、保存の後に足したコメントと同じに、保存していない編集を逆にたどって書く
     let c = match self.gone.search_by(g => g.id == p.0.id) {
       Some(k) => self.gone.remove(k)
-      None => p.0
+      None => { ..p.0, place: Added, }
     }
     self.items.insert(
       if p.2 < self.items.length() {

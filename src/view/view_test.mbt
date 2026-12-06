@@ -20,11 +20,7 @@ fn book(
     for c in cells {
       let (a1, v, style) = c
       s
-      .set(@core.CellRef::parse(a1).unwrap(), {
-        value: v,
-        formula: None,
-        style,
-      })
+      .set(@core.CellRef::parse(a1).unwrap(), @core.Cell::new(v, style~))
       .unwrap()
     }
     let _ = wb.add_sheet(s)
@@ -331,21 +327,19 @@ test "dump" {
   ])
   let c = wb.sheet("C").unwrap()
   c
-  .set(cref("A2"), {
-    value: Number(6.0),
-    formula: Some(@core.Formula::normal("A1*2")),
-    style: 0,
-  })
+  .set(
+    cref("A2"),
+    @core.Cell::new(Number(6.0), formula=@core.Formula::normal("A1*2")),
+  )
   .unwrap()
   c
-  .set(cref("B1"), {
-    value: Number(1.0),
-    formula: Some({
+  .set(
+    cref("B1"),
+    @core.Cell::new(Number(1.0), formula={
       text: "TRANSPOSE(A1:A2)",
       kind: Array(@core.Range::parse("B1:C1").unwrap()),
     }),
-    style: 0,
-  })
+  )
   .unwrap()
   let want =
     #|B\tS!A1	1/1/2024
@@ -571,14 +565,13 @@ test "cell_view は式を画面の綴り（@formula.display_formula）で返す"
   let wb = book([("S", [])])
   let s = wb.sheet("S").unwrap()
   s
-  .set(cref("A1"), {
-    value: Number(1.0),
-    formula: Some({
+  .set(
+    cref("A1"),
+    @core.Cell::new(Number(1.0), formula={
       text: "_xlfn._xlws.SORT(B1:B2)",
       kind: Array(@core.Range::parse("A1:A2").unwrap()),
     }),
-    style: 0,
-  })
+  )
   .unwrap()
   assert_eq(
     @view.cell_view(wb, s, cref("A1")).bind(v => v.formula).map(f => f.text),
@@ -717,11 +710,7 @@ test "値として数えないセルと、範囲の始まり" {
   let s = wb.sheet("S").unwrap()
   // B2 は計算の結果の無い式。値として数えず、右の C2 から取る
   s
-  .set(cref("B2"), {
-    value: Empty,
-    formula: Some(@core.Formula::normal("X()")),
-    style: 0,
-  })
+  .set(cref("B2"), @core.Cell::new(Empty, formula=@core.Formula::normal("X()")))
   .unwrap()
   let t = @view.table(wb, s).unwrap()
   assert_eq(t.rows[0].cells[1], ("タスク", FlatText("画面")))
@@ -749,11 +738,10 @@ test "キーが計算の結果の無い式なら、空と数えず表を続け�
   let s = wb.sheet("S").unwrap()
   for a1 in ["A2", "A3", "A4"] {
     s
-    .set(cref(a1), {
-      value: Empty,
-      formula: Some(@core.Formula::normal("ROW()")),
-      style: 0,
-    })
+    .set(
+      cref(a1),
+      @core.Cell::new(Empty, formula=@core.Formula::normal("ROW()")),
+    )
     .unwrap()
   }
   let d = @view.diff_keyed(wb, wb, "S", "ID").unwrap()
@@ -801,7 +789,7 @@ fn priced(rows : Array[(String, Double)]) -> @core.Workbook {
     let at = cref("C" + (i + 2).to_string())
     let c = s.get(at).unwrap()
     s
-    .set(at, { ..c, formula: Some(@core.Formula::normal("B\{i + 2}*2")), })
+    .set(at, c.with_formula(Some(@core.Formula::normal("B\{i + 2}*2"))))
     .unwrap()
   }
   wb
@@ -824,7 +812,7 @@ test "キーがエラーの値の行は対応に使わず、error_keys に入れ
   let b = priced([("T1", 1.0), ("T2", 2.0)])
   let s = b.sheet("S").unwrap()
   for a1 in ["A2", "A3"] {
-    s.set(cref(a1), { value: Error(Value), formula: None, style: 0, }).unwrap()
+    s.set(cref(a1), @core.Cell::new(Error(Value))).unwrap()
   }
   let d = @view.diff_keyed(a, b, "S", "ID").unwrap()
   assert_eq(d.error_keys_after, [1, 2])

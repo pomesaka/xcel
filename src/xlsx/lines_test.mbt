@@ -510,22 +510,29 @@ test "行の削除を元に戻して保存すると、読み直したモデル�
 ///|
 test "line_delete_loses は、消す行か列にハイパーリンクか表、メモ、図が掛かれば理由を返す" {
   let book = @xlsx.Book::open(@testbook.build(rows_parts()))
-  // (編集, 理由があるか)。ハイパーリンクは A2
-  let cases : Array[(@core.LineEdit, Bool)] = [
-    (Delete(axis=Rows, at=1, count=1), true),
-    (Delete(axis=Rows, at=2, count=3), false),
-    (Delete(axis=Cols, at=0, count=1), true),
-    (Delete(axis=Cols, at=1, count=1), false),
-    (Insert(axis=Rows, at=1, count=1), false),
+  // (編集, 理由)。ハイパーリンクは A2。理由は画面の帯にそのまま出す
+  let cases : Array[(@core.LineEdit, String?)] = [
+    (
+      Delete(axis=Rows, at=1, count=1),
+      Some("消す行に A2 のハイパーリンクがある"),
+    ),
+    (Delete(axis=Rows, at=2, count=3), None),
+    (
+      Delete(axis=Cols, at=0, count=1),
+      Some("消す列に A2 のハイパーリンクがある"),
+    ),
+    (Delete(axis=Cols, at=1, count=1), None),
+    (Insert(axis=Rows, at=1, count=1), None),
   ]
   for i, c in cases {
-    assert_eq(book.line_delete_loses("S", c.0) is Some(_), c.1, msg="case \{i}")
+    assert_eq(book.line_delete_loses("S", c.0), c.1, msg="case \{i}")
   }
   // 行を 1 つ足した後は、ハイパーリンクは A3 にある
   let calc = @calc.Calc::new(book.workbook, today=0)
   calc.edit_lines("S", Insert(axis=Rows, at=0, count=1)).unwrap() |> ignore
-  assert_true(
-    book.line_delete_loses("S", Delete(axis=Rows, at=2, count=1)) is Some(_),
+  assert_eq(
+    book.line_delete_loses("S", Delete(axis=Rows, at=2, count=1)),
+    Some("消す行に A3 のハイパーリンクがある"),
   )
   assert_true(
     book.line_delete_loses("S", Delete(axis=Rows, at=1, count=1)) is None,
@@ -595,4 +602,138 @@ test "グループにした行と列の下か右を消して元に戻すと、�
       msg="case \{i}",
     )
   }
+}
+
+///|
+/// 保存して読み直したモデルが今のモデルと同じか確かめる。固定した行を全部消した間だけは保存を断る
+/// （rows.mbt の freeze_views）ので、そのときは確かめない。
+fn check_saved(book : @xlsx.Book, what : String) -> Unit raise {
+  let frozen = book.workbook.sheet("S").unwrap().freeze()
+  match (Ok(book.save()) catch { e => Err(e) }) {
+    Ok(out) =>
+      assert_eq(
+        model_view(@xlsx.Book::open(out).workbook),
+        model_view(book.workbook),
+        msg=what,
+      )
+    Err(e) => assert_true(frozen is None, msg="\{what} \{e}")
+  }
+}
+
+///|
+test "乱数の行か列の削除を新しい方から元に戻すと、間に保存を挟んでも、保存して読み直したモデルが削除の前と同じ" {
+  let rng = @random.Rand::chacha8(seed=b"xcel-xlsx-delete-undo-roundtrip!")
+  let original = model_view(
+    @xlsx.Book::open(@testbook.build(rows_parts())).workbook,
+  )
+  let mut undone = 0
+  for i in 0..<60 {
+    let book = @xlsx.Book::open(@testbook.build(rows_parts()))
+    let calc = @calc.Calc::new(book.workbook, today=0)
+    let deleted = []
+    for _ in 0..<(1 + rng.int(limit=3)) {
+      let sheet = if rng.int(limit=4) == 0 { "T" } else { "S" }
+      let at = rng.int(limit=10)
+      let count = 1 + rng.int(limit=3)
+      let edit : @core.LineEdit = if rng.boolean() {
+        Delete(axis=Rows, at~, count~)
+      } else {
+        Delete(axis=Cols, at~, count~)
+      }
+      // 戻せない削除（ハイパーリンクの掛かる削除）と、保存で書き戻せない削除は、サーバーが受けない
+      if book.line_delete_loses(sheet, edit) is Some(_) ||
+        (Ok(book.check_line_edit(sheet, edit)) catch { _ => Err(()) }) is Err(_) {
+        continue
+      }
+      let (_, d) = calc.edit_lines(sheet, edit).unwrap()
+      deleted.push(d.unwrap())
+      if rng.boolean() {
+        check_saved(book, "\{i} after delete")
+      }
+    }
+    while deleted.pop() is Some(d) {
+      let (_, skipped) = calc.undo_delete(d).unwrap()
+      assert_eq(skipped, [], msg="\{i}")
+      undone += 1
+      if rng.boolean() {
+        check_saved(book, "\{i} after undo")
+      }
+    }
+    assert_eq(
+      model_view(@xlsx.Book::open(book.save()).workbook),
+      original,
+      msg="\{i}",
+    )
+  }
+  assert_true(undone > 60)
+}
+
+///|
+/// 範囲の移動の後の確かめのテスト用のブック。シート S: A1 は 1、配列数式 D3:D4、最後の行の Z1048576 に値（行の挿入は、行を消すまで断る）。
+fn edge_parts() -> Array[(String, String)] {
+  @testbook.with_part(
+    @testbook.minimal_parts(),
+    "xl/worksheets/sheet1.xml",
+    Some(
+      @testbook.sheet_xml(
+        "<row r=\"1\"><c r=\"A1\"><v>1</v></c><c r=\"F1\"><v>5</v></c></row>" +
+        "<row r=\"3\"><c r=\"D3\"><f t=\"array\" ref=\"D3:D4\">A1*2</f><v>2</v></c></row>" +
+        "<row r=\"4\"><c r=\"D4\"><v>2</v></c></row>" +
+        "<row r=\"1048576\"><c r=\"Z1048576\"><v>1</v></c></row>",
+      ),
+    ),
+  )
+}
+
+///|
+test "範囲の移動の後の行と列の編集の確かめは、続けて確かめても、開き直して確かめても同じに断る" {
+  let rand = @random.Rand::chacha8(seed=b"xcel-xlsx-check-after-move-00001")
+  let bytes = @testbook.build(edge_parts())
+  // 配列数式を F 列へ動かす。確かめは、開いたときの位置（D3:D4）で配列数式を割る編集を断る
+  let moves : Array[@core.RangeMove] = [
+    { from_sheet: "S", from: rng("D3:D4"), to_sheet: "S", to: rng("H3").start, },
+    { from_sheet: "S", from: rng("F1"), to_sheet: "S", to: rng("J1").start, },
+  ]
+  let book = @xlsx.Book::open(bytes)
+  let calc = @calc.Calc::new(book.workbook, today=0)
+  for mv in moves {
+    calc.move_range(mv).unwrap() |> ignore
+  }
+  let accepted : Array[@core.LineEdit] = []
+  let mut refused = 0
+  for i in 0..<60 {
+    let at = rand.int(limit=6)
+    let count = 1 + rand.int(limit=2)
+    // 行の削除は端の値を上へずらし、後の行の挿入を通すので、少なくする
+    let edit : @core.LineEdit = match rand.int(limit=8) {
+      0 | 1 | 2 => Insert(axis=Rows, at~, count~)
+      3 => Delete(axis=Rows, at~, count~)
+      4 | 5 => Insert(axis=Cols, at~, count~)
+      _ => Delete(axis=Cols, at~, count~)
+    }
+    let checked = Ok(book.check_line_edit("S", edit)) catch { _ => Err(()) }
+    // 開き直したブックに同じ移動と編集を当ててから確かめる（覚えたシートは無い）
+    let fresh = @xlsx.Book::open(bytes)
+    let fresh_calc = @calc.Calc::new(fresh.workbook, today=0)
+    for mv in moves {
+      fresh_calc.move_range(mv).unwrap() |> ignore
+    }
+    for e in accepted {
+      fresh_calc.edit_lines("S", e).unwrap() |> ignore
+    }
+    let want = Ok(fresh.check_line_edit("S", edit)) catch { _ => Err(()) }
+    assert_eq(checked is Ok(_), want is Ok(_), msg="\{i}")
+    if checked is Err(_) {
+      refused += 1
+      continue
+    }
+    // 確かめを通っても、今の位置で配列数式を割る編集は calc が断る。そのときは記録しない
+    if calc.edit_lines("S", edit) is Ok(_) {
+      accepted.push(edit)
+    }
+  }
+  assert_true(
+    refused > 10 && accepted.length() > 10,
+    msg="refused=\{refused} accepted=\{accepted.length()}",
+  )
 }

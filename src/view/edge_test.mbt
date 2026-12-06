@@ -8,15 +8,10 @@ fn edge_sheet(
 ) -> @core.Sheet {
   let s = @core.Sheet::new("S")
   for c in cells {
-    let cell : @core.Cell = match c.1 {
-      "f" =>
-        {
-          value: Text(""),
-          formula: Some(@core.Formula::normal("\"\"")),
-          style: 0,
-        }
-      "s" => { value: Empty, formula: None, style: 1, }
-      _ => { value: Number(1.0), formula: None, style: 0, }
+    let cell = match c.1 {
+      "f" => @core.Cell::new(Text(""), formula=@core.Formula::normal("\"\""))
+      "s" => @core.Cell::new(Empty, style=1)
+      _ => @core.Cell::new(Number(1.0))
     }
     s.set(cref(c.0), cell).unwrap()
   }
@@ -223,7 +218,7 @@ test "edge: 始点と行き先の間の見えるセルは全部値か全部空�
       }
       r += d
     }
-    let msg = "round=\{round} cells=\{cells} hidden=\{hidden} at=\{at} d=\{d} to=\{to}"
+    let msg = "round=\{round} cells=\{cells.map(c => c.0).join(",")} hidden=\{hidden.map(h => h.to_string()).join(",")} at=\{at} d=\{d} to=\{to}"
     assert_true(between.all(b => b) || between.all(b => !b), msg~)
     // 上へのシートの端は、見える最初の行
     let mut edge_row = if d > 0 { @core.MAX_ROWS - 1 } else { 0 }

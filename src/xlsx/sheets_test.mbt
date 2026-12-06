@@ -70,10 +70,7 @@ test "XML や式で特別な文字を含むシートの名前を、保存の前�
     let wb = @xlsx.Book::open(out).workbook
     assert_eq(wb.sheets().map(s => s.name()), [name, "T"], msg=name)
     let s = wb.sheet(name).unwrap()
-    s.set(
-      @core.CellRef::parse("C1").unwrap(),
-      @core.Cell::of_value(Number(10.0)),
-    )
+    s.set(@core.CellRef::parse("C1").unwrap(), @core.Cell::new(Number(10.0)))
     |> ignore
     let calc = @calc.Calc::new(wb, today=46000)
     calc.recalc_all() |> ignore
@@ -122,7 +119,7 @@ test "シートを足して保存すると、空の部品と項目を作り、�
   let book = @xlsx.Book::open(@testbook.build(parts))
   sheet_edit(book, Add(name="New"))
   let s = book.workbook.sheet("New").unwrap()
-  s.set(@core.CellRef::parse("B2").unwrap(), @core.Cell::of_value(Number(7.0)))
+  s.set(@core.CellRef::parse("B2").unwrap(), @core.Cell::new(Number(7.0)))
   |> ignore
   s.add_merge(@core.Range::parse("C3:D3").unwrap()).unwrap()
   let out = book.save()

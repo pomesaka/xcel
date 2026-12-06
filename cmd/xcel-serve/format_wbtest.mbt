@@ -45,7 +45,7 @@ test "POST /api/format: 表示の形式を替えて表示の文字が変わっ�
   s.book
   .sheet("Zeta")
   .unwrap()
-  .set(@core.CellRef::parse("A2").unwrap(), @core.Cell::of_value(Text("x")))
+  .set(@core.CellRef::parse("A2").unwrap(), @core.Cell::new(Text("x")))
   |> ignore
   let (status, reply, _) = handle_format(
     s, e, "{\"sheet\":\"Zeta\",\"range\":\"A1:A2\",\"num_fmt\":\"0.00\"}",

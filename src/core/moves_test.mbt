@@ -127,10 +127,10 @@ test "apply_move はセルを書式ごと先へ動かし、元を空にし、先
   for c in cases {
     let book = two_sheets()
     let s = book.sheet("Src").unwrap()
-    s.set(at("A1"), @core.Cell::of_value(Number(1.0))).unwrap()
-    s.set(at("B1"), @core.Cell::of_value(Number(2.0))).unwrap()
-    s.set(at("C3"), @core.Cell::of_value(Number(9.0))).unwrap()
-    s.set(at("A4"), { value: Number(3.0), formula: None, style: 5, }).unwrap()
+    s.set(at("A1"), @core.Cell::new(Number(1.0))).unwrap()
+    s.set(at("B1"), @core.Cell::new(Number(2.0))).unwrap()
+    s.set(at("C3"), @core.Cell::new(Number(9.0))).unwrap()
+    s.set(at("A4"), @core.Cell::new(Number(3.0), style=5)).unwrap()
     book.apply_move(c.0, keep_moves).unwrap() |> ignore
     let label = "\{c.0.from.to_a1()} → \{c.0.to_sheet}!\{c.0.to.to_a1()}"
     assert_eq(numbers(s), c.1, msg=label)
@@ -149,10 +149,8 @@ test "apply_move は動く式に moving、動かない式と名前に stay を�
   }
   let book = two_sheets()
   let s = book.sheet("Src").unwrap()
-  let f = (t : String) => @core.Cell::{
-    value: Empty,
-    formula: Some(@core.Formula::normal(t)),
-    style: 0,
+  let f = (t : String) => {
+    @core.Cell::new(Empty, formula=@core.Formula::normal(t))
   }
   s.set(at("A1"), f("X")).unwrap()
   s.set(at("C1"), f("Y")).unwrap()
@@ -337,27 +335,27 @@ test "apply_move を断るときは、何も変えない" {
   let book = two_sheets()
   let s = book.sheet("Src").unwrap()
   s
-  .set(at("A1"), {
-    value: Number(1.0),
-    formula: Some({ text: "{1,2}", kind: Array(rng("A1:B1")), }),
-    style: 0,
-  })
+  .set(
+    at("A1"),
+    @core.Cell::new(Number(1.0), formula={
+      text: "{1,2}",
+      kind: Array(rng("A1:B1")),
+    }),
+  )
   .unwrap()
-  s.set(at("B1"), @core.Cell::of_value(Number(2.0))).unwrap()
+  s.set(at("B1"), @core.Cell::new(Number(2.0))).unwrap()
   s
-  .set(at("D1"), {
-    value: Number(1.0),
-    formula: Some({ text: "SEQUENCE(2)", kind: Spill(rng("D1:D2")), }),
-    style: 0,
-  })
+  .set(
+    at("D1"),
+    @core.Cell::new(Number(1.0), formula={
+      text: "SEQUENCE(2)",
+      kind: Spill(rng("D1:D2")),
+    }),
+  )
   .unwrap()
-  s.set(at("D2"), @core.Cell::of_value(Number(2.0))).unwrap()
+  s.set(at("D2"), @core.Cell::new(Number(2.0))).unwrap()
   s
-  .set(at("F1"), {
-    value: Empty,
-    formula: Some(@core.Formula::normal("BAD")),
-    style: 0,
-  })
+  .set(at("F1"), @core.Cell::new(Empty, formula=@core.Formula::normal("BAD")))
   .unwrap()
   let bad = (text : String, _h : String, _r : Int32, _c : Int32) => {
     if text == "BAD" {

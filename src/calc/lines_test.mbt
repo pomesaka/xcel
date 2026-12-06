@@ -49,20 +49,23 @@ fn all_values(book : @core.Workbook) -> Array[(String, String, @core.Value)] {
 }
 
 ///|
-/// 今の式と値で作り直したブックを全部計算した値。
+/// 今の式と値と定義された名前で作り直したブックを全部計算した値。
 fn fresh_values(book : @core.Workbook) -> Array[(String, String, @core.Value)] {
   let copy = @core.Workbook::new()
   for s in book.sheets() {
     let t = @core.Sheet::new(s.name())
     for p in s.cells() {
       let cell = if p.1.formula is Some(_) {
-        { ..p.1, value: Empty, }
+        p.1.with_value(Empty)
       } else {
         p.1
       }
       t.set(p.0, cell).unwrap()
     }
     copy.add_sheet(t).unwrap() |> ignore
+  }
+  for d in book.defined_names() {
+    copy.add_defined_name(d).unwrap()
   }
   @calc.Calc::new(copy, today=0).recalc_all() |> ignore
   all_values(copy)
@@ -220,4 +223,108 @@ test "列の edit_lines は綴りの変わった式、動いた COLUMN()、動�
   for c in cases {
     assert_eq(value(book, c.0), c.1, msg=c.0)
   }
+}
+
+///|
+/// ブックの全部のセル（式と値と書式）。
+fn all_cells(book : @core.Workbook) -> Array[(String, String, @core.Cell)] {
+  let out = []
+  for s in book.sheets() {
+    for p in s.cells() {
+      out.push((s.name(), p.0.to_a1(), p.1))
+    }
+  }
+  out
+}
+
+///|
+test "乱数の行か列の削除を元に戻すと、式も値も削除の前と同じで、続く書き込みも全部の計算し直しと同じ値になる" {
+  for seed in 1..<=60 {
+    let rng = { state: seed.to_uint64() + 7000UL, }
+    let specs = (0).until(72).map(i => (addr(i), row_spec(rng, i))).collect()
+    let book = book_of(specs, names=[("top", None, "Sheet1!$A$3:$B$4")])
+    book
+    .sheet("Sheet2")
+    .unwrap()
+    .set(
+      key("F6").at,
+      @core.Cell::new(Empty, formula=@core.Formula::normal("SUM(top)")),
+    )
+    .unwrap()
+    let calc = @calc.Calc::new(book, today=0)
+    calc.recalc_all() |> ignore
+    let before = all_cells(book)
+    let sheet = if rng.next(3) == 0 { "Sheet2" } else { "Sheet1" }
+    let at = rng.next(6)
+    let count = 1 + rng.next(3)
+    let edit : @core.LineEdit = if rng.next(2) == 0 {
+      Delete(axis=Rows, at~, count~)
+    } else {
+      Delete(axis=Cols, at~, count~)
+    }
+    let what = "seed=\{seed} \{sheet} \{edit.axis() is Rows} \{at} \{count}"
+    let (_, deleted) = calc.edit_lines(sheet, edit).unwrap()
+    let (_, skipped) = calc.undo_delete(deleted.unwrap()).unwrap()
+    assert_eq(skipped, [], msg=what)
+    assert_eq(all_cells(book), before, msg=what)
+    // 戻した式と、戻した行か列を読む式が、依存でつながっている
+    for _ in 0..<3 {
+      let i = rng.next(72)
+      match row_spec(rng, i) {
+        V(v) => set_value(calc, addr(i), v) |> ignore
+        F(f, _) => set_formula(calc, addr(i), f) |> ignore
+      }
+      assert_eq(
+        all_values(book),
+        fresh_values(book),
+        msg="\{what} set \{addr(i)}",
+      )
+    }
+  }
+}
+
+///|
+test "undo_delete は、削除で #REF! になった式と名前を戻して計算し直し、削除の後に書き換えた式は戻さない" {
+  let book = book_of(
+    [
+      ("A1", V(n(1.0))),
+      ("A2", V(n(2.0))),
+      ("A3", V(n(3.0))),
+      ("B1", F("A2*10", n(20.0))),
+      ("B3", F("SUM(mid)", n(2.0))),
+      ("C1", F("A3+1", n(4.0))),
+      ("Sheet2!A1", F("Sheet1!A2+100", n(102.0))),
+    ],
+    names=[("mid", None, "Sheet1!$A$2")],
+  )
+  let calc = @calc.Calc::new(book, today=0)
+  let (_, deleted) = calc
+    .edit_lines("Sheet1", Delete(axis=Rows, at=1, count=1))
+    .unwrap()
+  assert_eq(value(book, "B1"), Error(Ref))
+  assert_eq(value(book, "Sheet2!A1"), Error(Ref))
+  // 削除の後に C1（削除の後は A2+1、元の C1）を書き換える。戻すと C1 のまま、元の綴りに戻さない
+  set_formula(calc, "C1", "A1+5") |> ignore
+  let (_, skipped) = calc.undo_delete(deleted.unwrap()).unwrap()
+  assert_eq(skipped, [Formula("Sheet1", key("C1").at)])
+  // (セル, 式, 値)
+  let cases : Array[(String, String?, @core.Value)] = [
+    ("A2", None, n(2.0)),
+    ("B1", Some("A2*10"), n(20.0)),
+    ("B3", Some("SUM(mid)"), n(2.0)),
+    ("C1", Some("A1+5"), n(6.0)),
+    ("Sheet2!A1", Some("Sheet1!A2+100"), n(102.0)),
+  ]
+  for c in cases {
+    let k = key(c.0)
+    let cell = book.sheet(k.sheet).unwrap().get(k.at)
+    assert_eq(cell.bind(x => x.formula).map(f => f.text), c.1, msg=c.0)
+    assert_eq(value(book, c.0), c.2, msg=c.0)
+  }
+  assert_eq(book.defined_names().map(d => d.formula), ["Sheet1!$A$2"])
+  // 戻した A2 を書き換えると、読む式に届く
+  set_value(calc, "A2", n(7.0)) |> ignore
+  assert_eq(value(book, "B1"), n(70.0))
+  assert_eq(value(book, "B3"), n(7.0))
+  assert_eq(value(book, "Sheet2!A1"), n(107.0))
 }
