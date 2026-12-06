@@ -99,6 +99,10 @@ fn write_expr(
         }
       }
     }
+    OptionalParam(n) => {
+      buf.write_string("_xlop.")
+      buf.write_string(n)
+    }
     Name(n) => {
       if bound_spelling(scope, n) is Some(_) {
         buf.write_string("_xlpm.")
@@ -139,6 +143,9 @@ fn write_expr(
         }
         if binds_name(name, args, i) && a is Name(n) {
           buf.write_string("_xlpm.")
+          buf.write_string(n)
+        } else if a is OptionalParam(n) {
+          buf.write_string("_xlop.")
           buf.write_string(n)
         } else {
           write_expr(buf, a, 0, scope_at(name, args, i, scope))
@@ -320,6 +327,7 @@ pub fn Expr::shift(self : Expr, drow : Int32, dcol : Int32) -> Expr {
     | Bool(_)
     | Error(_)
     | Name(_)
+    | OptionalParam(_)
     | ArrayConst(_)
     | Missing => self
   }

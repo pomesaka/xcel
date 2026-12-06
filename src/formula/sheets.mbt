@@ -30,6 +30,7 @@ pub fn Expr::rename_sheet(self : Expr, from : String, to : String?) -> Expr {
       | Bool(_)
       | Error(_)
       | Name(_)
+      | OptionalParam(_)
       | ArrayConst(_)
       | Missing => e
     }

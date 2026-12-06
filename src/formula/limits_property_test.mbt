@@ -23,7 +23,7 @@ let wrappers : Array[String] = [
   "(_)", "-_", "_%", "ABS(_)", "IF(_,1,_)", "SUM(_,1)", "LET(x,_,x+1)", "LAMBDA(x,_)(1)",
   "MAP(_,LAMBDA(x,x*2))", "INDEX(_,1)", "OFFSET(A1,0,0,1,_)", "IFERROR(_,0)", "SEQUENCE(_)",
   "_xlfn.LET(_xlpm.x,_,_xlpm.x)", "SUMTO(_)", "LOOP(_)", "TEXTJOIN(\",\",TRUE,_)",
-  "REDUCE(0,_,LAMBDA(a,b,a+b))", "(_,A1)",
+  "REDUCE(0,_,LAMBDA(a,b,a+b))", "(_,A1)", "LAMBDA(x,[y],_)(1)", "LAMBDA(x,[y],IF(ISOMITTED(y),_,y))(1,_)",
 ]
 
 ///|

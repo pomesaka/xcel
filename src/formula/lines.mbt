@@ -84,6 +84,7 @@ pub fn Expr::edit_lines(
       | Bool(_)
       | Error(_)
       | Name(_)
+      | OptionalParam(_)
       | ArrayConst(_)
       | Missing => e
     }

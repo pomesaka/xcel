@@ -13,6 +13,15 @@ test "LAMBDA の引数の名前と、束縛した名前で呼ぶ関数に _xlpm.
     (
       "BYROW(A1:B2,LAMBDA(r1x,SUM(r1x)))", "_xlfn.BYROW(A1:B2,_xlfn.LAMBDA(_xlpm.r1x,SUM(_xlpm.r1x)))",
     ),
+    // 省ける引数の宣言は _xlop.、本体の名前は _xlpm.（[MS-XLSX] 2.2.2 の lambda-parameter-name）
+    (
+      "LAMBDA(x,[y],IF(ISOMITTED(y),x,x+y))(1)", "_xlfn.LAMBDA(_xlpm.x,_xlop.y,IF(_xlfn.ISOMITTED(_xlpm.y),_xlpm.x,_xlpm.x+_xlpm.y))(1)",
+    ),
+    (
+      "_xlfn.LAMBDA(_xlpm.x,_xlop.y,IF(_xlfn.ISOMITTED(_xlpm.y),_xlpm.x,_xlpm.x+_xlpm.y))(1)",
+      "_xlfn.LAMBDA(_xlpm.x,_xlop.y,IF(_xlfn.ISOMITTED(_xlpm.y),_xlpm.x,_xlpm.x+_xlpm.y))(1)",
+    ),
+    ("LAMBDA(x,[y],y)(1)+y", "_xlfn.LAMBDA(_xlpm.x,_xlop.y,_xlpm.y)(1)+y"),
   ]
   for c in cases {
     assert_eq(@formula.parse(c.0).to_formula(), c.1, msg=c.0)
@@ -25,6 +34,8 @@ test "束縛した名前で呼ぶ関数は実装していない関数に入ら�
     ("LET(f,LAMBDA(x,x),f(1))", [], []),
     ("TOCELSIUS(A2)", ["TOCELSIUS"], []),
     ("LAMBDA(x,F(x)+y)(1)", ["F"], ["y"]),
+    ("LAMBDA(x,[y],ISOMITTED(y)+y+Rate)(1)", [], ["Rate"]),
+    ("_xlfn.LAMBDA(_xlpm.x,_xlop.y,_xlpm.y)(1)", [], []),
   ]
   for c in cases {
     let e = @formula.parse(c.0)
@@ -53,6 +64,7 @@ test "LAMBDA は呼べば本体を評価し、呼ばずにセルに入れば #CA
       ("SUMTO", "LAMBDA(n,IF(n<=0,0,LET(m,n,m+SUMTO(n-1))))"),
       ("NOTFN", "1"),
       ("k", "1000"),
+      ("ADDOPT", "LAMBDA(x,[y],IF(ISOMITTED(y),x,x+y))"),
     ],
   )
   let cases : Array[(String, @core.Value)] = [
@@ -78,6 +90,36 @@ test "LAMBDA は呼べば本体を評価し、呼ばずにセルに入れば #CA
     // 引数の無い LAMBDA と、省いた引数
     ("LAMBDA(42)()", n(42.0)),
     ("LAMBDA(x,y,ISBLANK(y))(1,)", Bool(true)),
+    // 省ける引数と ISOMITTED。根拠: ISOMITTED の文書の例
+    (
+      "LAMBDA(x,y,IF(ISOMITTED(y),\"Missing second argument\",x+y))(1,)",
+      t("Missing second argument"),
+    ),
+    (
+      "LAMBDA(x,y,IF(ISOMITTED(y),\"Missing second argument\",x+y))(1,2)",
+      n(3.0),
+    ),
+    ("LAMBDA(x,[y],ISOMITTED(y))(1)", Bool(true)),
+    ("LAMBDA(x,[y],ISOMITTED(y))(1,)", Bool(true)),
+    ("LAMBDA(x,[y],ISOMITTED(y))(1,2)", Bool(false)),
+    ("LAMBDA(x,[y],y)(1,2)", n(2.0)),
+    ("LAMBDA(x,[y],[z],ISOMITTED(z))(1,2)", Bool(true)),
+    ("LAMBDA(x,[y],LET(y,1,ISOMITTED(y)))(1)", Bool(false)),
+    ("LAMBDA(x,[y],LAMBDA(z,ISOMITTED(y))(1))(1)", Bool(true)),
+    // 省いた引数を渡した先の引数は、空の値を受け取り、省いたことにならない
+    ("LAMBDA(x,[y],LAMBDA(z,ISOMITTED(z))(y))(1)", Bool(false)),
+    ("LET(z,1,ISOMITTED(z))", Bool(false)),
+    ("ISOMITTED(A9)", Bool(false)),
+    ("ISOMITTED(1)", Bool(false)),
+    // 省いた引数を計算に使えば空の値（FIXME の扱い）
+    ("LAMBDA(x,[y],y+1)(1)", n(1.0)),
+    ("LAMBDA(x,[y],y&\"a\")(1)", t("a")),
+    ("ADDOPT(1)", n(1.0)),
+    ("ADDOPT(1,2)", n(3.0)),
+    ("LAMBDA(x,[y],x)()", e(Value)),
+    ("LAMBDA(x,[y],x)(1,2,3)", e(Value)),
+    ("LAMBDA(x,[x],1)(1)", e(Value)),
+    ("LAMBDA([A1],1)(1)", e(Value)),
     // 誤り
     ("LAMBDA(x,x+1)", e(Calc)),
     ("LAMBDA(x,x+1)+1", e(Calc)),
@@ -123,6 +165,9 @@ test "BYROW、BYCOL、MAP、REDUCE、SCAN、MAKEARRAY" {
       [[n(1.0), n(2.0), n(3.0)], [n(4.0), n(25.0), n(36.0)]],
     ),
     ("MAP(E1:E2,F1:F2,LAMBDA(a,b,AND(a,b)))", [[Bool(true)], [Bool(false)]]),
+    // 省ける引数を持つ関数も渡せる
+    ("MAP(A1:B1,LAMBDA(a,[b],IF(ISOMITTED(b),a*10,a)))", [[n(10.0), n(20.0)]]),
+    ("REDUCE(0,{1,2},LAMBDA(a,b,[c],a+b))", [[n(3.0)]]),
     // initial_value を省けば、最初の値を初めの値にする（1 + 2^2 + ... + 6^2）
     ("REDUCE(, A1:C2, LAMBDA(a,b,a+b^2))", [[n(91.0)]]),
     ("REDUCE(0, A1:C2, LAMBDA(a,b,a+b^2))", [[n(91.0)]]),

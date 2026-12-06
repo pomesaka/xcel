@@ -17,7 +17,7 @@ let implemented_functions : Array[String] = [
   "DAYS", "ISEVEN", "ISODD", "SEQUENCE", "UNIQUE", "FILTER", "SORT", "SORTBY", "ANCHORARRAY",
   "LET", "VSTACK", "HSTACK", "TAKE", "DROP", "CHOOSECOLS", "CHOOSEROWS", "TOCOL",
   "TOROW", "WRAPROWS", "WRAPCOLS", "EXPAND", "TEXTSPLIT", "TEXTBEFORE", "TEXTAFTER",
-  "LAMBDA", "BYROW", "BYCOL", "MAP", "REDUCE", "SCAN", "MAKEARRAY",
+  "LAMBDA", "ISOMITTED", "BYROW", "BYCOL", "MAP", "REDUCE", "SCAN", "MAKEARRAY",
   // 統計（stats.mbt）
    "VAR.S", "VAR", "VAR.P", "VARP", "STDEV.S", "STDEV", "STDEV.P", "STDEVP", "VARA",
   "VARPA", "STDEVA", "STDEVPA", "AVERAGEA", "MAXA", "MINA", "MODE.SNGL", "MODE",
@@ -480,6 +480,7 @@ fn dispatch(name : String, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
     "ANCHORARRAY" => fn_anchorarray(args, ctx)
     "LET" => fn_let(args, ctx)
     "LAMBDA" => fn_lambda(args, ctx)
+    "ISOMITTED" => fn_isomitted(args, ctx)
     "BYROW" | "BYCOL" => fn_by_line(name == "BYROW", args, ctx)
     "MAP" => fn_map(args, ctx)
     "REDUCE" => fn_reduce(args, ctx)

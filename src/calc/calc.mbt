@@ -448,9 +448,10 @@ fn Calc::collect_precedents(
 }
 
 ///|
-/// 式が使う、実装していない関数。名前で呼ぶ関数がブックの定義された名前（名前の管理に置いた LAMBDA）で、
-/// その式を読めれば、実装していない関数でなく、名前の式の中の実装していない関数を数える。
-/// 読めない名前の式は defined_name が None を返すので、その名前は実装していない関数に残る（計算しない式にする）。
+/// 式が使う、実装していない関数と読めない名前。名前で呼ぶ関数がブックの定義された名前（名前の管理に置いた LAMBDA）で、
+/// その式を読めれば、実装していない関数でなく、名前の式の中の実装していない関数を数える。値として使う名前も、読めれば
+/// 中をたどる。ブックにあるが式を読めない名前（括弧の無い和で書かれた印刷範囲など）は、その名前を数える（計算しない式にし、
+/// 保存された値を残す）。ブックに無い名前は数えない（Excel と同じく #NAME? になる）。
 fn Calc::missing_functions(
   self : Calc,
   sheet : String,
@@ -458,19 +459,21 @@ fn Calc::missing_functions(
   seen : Array[String],
 ) -> Array[String] {
   let out = []
-  for name in expr.unimplemented_functions() {
+  let add = (m : String) => if !out.contains(m) { out.push(m) }
+  let called = expr.unimplemented_functions()
+  for name in [..called, ..expr.defined_names()] {
     let lower = name.to_lower()
-    match self.defined_name(sheet, name) {
-      Some(e) if !seen.contains(lower) => {
-        seen.push(lower)
-        for m in self.missing_functions(sheet, e, seen) {
-          if !out.contains(m) {
-            out.push(m)
+    match self.name_text(sheet, name) {
+      Some(text) =>
+        match self.parse_name(text) {
+          Some(e) if !seen.contains(lower) => {
+            seen.push(lower)
+            self.missing_functions(sheet, e, seen).each(add)
           }
+          Some(_) => ()
+          None => add(name)
         }
-      }
-      Some(_) => ()
-      None => if !out.contains(name) { out.push(name) }
+      None => if called.contains(name) { add(name) }
     }
   }
   out
@@ -478,12 +481,21 @@ fn Calc::missing_functions(
 
 ///|
 /// 定義された名前を、大文字小文字を区別せずに引く。シートに限った名前を、ブック全体の名前より先に使う。
-/// 読めない名前の式は無いものとして扱い、#NAME? になる。
+/// 読めない名前の式は無いものとして扱い、#NAME? になる（その名前を使う式は missing_functions が計算しない式にする）。
 fn Calc::defined_name(
   self : Calc,
   sheet : String,
   name : String,
 ) -> @formula.Expr? {
+  match self.name_text(sheet, name) {
+    Some(f) => self.parse_name(f)
+    None => None
+  }
+}
+
+///|
+/// 定義された名前の式の綴り。シートに限った名前を、ブック全体の名前より先に使う。無ければ None。
+fn Calc::name_text(self : Calc, sheet : String, name : String) -> String? {
   let lower = name.to_lower()
   let here = self.book.sheet_index(sheet)
   let mut global : String? = None
@@ -492,15 +504,12 @@ fn Calc::defined_name(
       continue
     }
     match d.local_sheet {
-      Some(i) if Some(i) == here => return self.parse_name(d.formula)
+      Some(i) if Some(i) == here => return Some(d.formula)
       Some(_) => ()
       None => global = Some(d.formula)
     }
   }
-  match global {
-    Some(f) => self.parse_name(f)
-    None => None
-  }
+  global
 }
 
 ///|

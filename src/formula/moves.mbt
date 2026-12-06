@@ -112,6 +112,7 @@ pub fn Expr::move_range(
       | Bool(_)
       | Error(_)
       | Name(_)
+      | OptionalParam(_)
       | ArrayConst(_)
       | Missing => e
     }

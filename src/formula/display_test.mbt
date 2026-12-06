@@ -5,6 +5,9 @@ test "display_formula" {
     ("_xlfn.XLOOKUP(A1,B:B,C:C)", "XLOOKUP(A1,B:B,C:C)"),
     ("_xlfn._xlws.SORT(A1:A3)", "SORT(A1:A3)"),
     ("_xlfn.LET(_xlpm.x,1,_xlpm.x+1)", "LET(x,1,x+1)"),
+    // 省ける引数の宣言は [y]
+    ("_xlfn.LAMBDA(_xlpm.x,_xlop.y,_xlpm.y)(1)", "LAMBDA(x,[y],y)(1)"),
+    ("\"_xlop.y\"&A1", "\"_xlop.y\"&A1"),
     ("\"_xlfn.X\"&A1", "\"_xlfn.X\"&A1"),
     ("'_xlfn.S'!A1", "'_xlfn.S'!A1"),
     ("'it''s _xlfn.'!A1+_xlfn.DAYS(1,2)", "'it''s _xlfn.'!A1+DAYS(1,2)"),

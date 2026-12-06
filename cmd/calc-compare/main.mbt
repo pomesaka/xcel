@@ -398,6 +398,7 @@ fn shape(x : @formula.Expr) -> String {
     Cell(_) => "セル"
     Area(_) => "範囲"
     Name(_) => "名前"
+    OptionalParam(_) => "省ける引数"
     Unary(_, y) | Percent(y) | Paren(y) => shape(y)
     Binary(op, l, r) => "(\{shape(l)} \{op_text(op)} \{shape(r)})"
     Call(n, args) => n + "(" + args.map(shape).join(",") + ")"

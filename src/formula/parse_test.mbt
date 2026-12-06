@@ -156,7 +156,9 @@ test "関数の呼び出しと省略した引数" {
 test "読めない式を断る" {
   let cases = [
     "1+", "(1", "SUM(1", "\"abc", "#FOO!", "A1 B1", "(A1,)", "(,A1)", "{1,A1}", "{1,2;3}",
-    "", "=", "Sheet1!", "'Sheet1'A1", "1..2", "A1:",
+    "LAMBDA(x,[y])", "LAMBDA([y])", "SUM([y])", "[y]+1", "LAMBDA(x,[y]+1,1)", "LAMBDA(x,[],1)",
+    "LAMBDA(x,[y,1)", "SUM(_xlop.y)", "LAMBDA(x,_xlop.y)", "", "=", "Sheet1!", "'Sheet1'A1",
+    "1..2", "A1:",
   ]
   for src in cases {
     let ok = try {
