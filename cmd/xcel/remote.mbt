@@ -606,6 +606,7 @@ fn remote_request(
             entry: typed.entry,
             expect: None,
             style: typed.num_fmt.map(n => @view.StyleWrite::Typed(n)),
+            kind: None,
           },
         ],
         client: "",

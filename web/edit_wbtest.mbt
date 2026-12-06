@@ -176,6 +176,7 @@ test "History: 新しく書くとやり直しの列を消し、やり直しで�
           after: Value(Empty),
           style_before: None,
           style_after: None,
+          before_kind: None,
         },
       ],
       fit=None,
@@ -273,6 +274,7 @@ fn step_at(sheet : String, rows : Array[Int32]) -> Step {
       after: Value(Empty),
       style_before: None,
       style_after: None,
+      before_kind: None,
     }),
     fit=None,
   )
@@ -367,6 +369,7 @@ test "History::shift_lines: 戻す中身の式の参照も書き換える。ほ�
       after,
       style_before: None,
       style_after: None,
+      before_kind: None,
     }
   }
   let h : History = {
@@ -423,6 +426,7 @@ test "History::shift_lines: 列の編集は列をずらし、消えた列を書�
       after: Value(Empty),
       style_before: None,
       style_after: None,
+      before_kind: None,
     }
   }
   let h : History = {
@@ -828,6 +832,7 @@ fn move_step(restore_sheet : String) -> Step {
           entry: Value(Empty),
           expect: None,
           style: None,
+          kind: None,
         },
       ),
     ],

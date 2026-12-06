@@ -319,6 +319,41 @@ fn save_sheet(
 }
 
 ///|
+/// 元の部品の式と今の式が、ファイルに書いて同じ意味か。種類が同じで、綴りが同じか、`_xlfn.` などの接頭辞を外した綴り
+/// （@formula.display_formula）が同じなら同じと見る。
+/// WHY: 元に戻すは式を画面の綴りで送り、サーバーはファイルの綴りに直すときに接頭辞を付け直す。接頭辞を付けずに書かれた
+/// ファイルの式（`TEXTJOIN(`）は、戻すと `_xlfn.TEXTJOIN(` になり、綴りで比べると変わったセルになって、共有の式の組ごと
+/// 書き直していた。同じと見たセルは元の `<f>` を写すので、元の書き方より悪くはならない。
+fn same_formula(a : @core.Formula?, b : @core.Formula?) -> Bool {
+  match (a, b) {
+    (Some(x), Some(y)) =>
+      x == y ||
+      (
+        x.kind == y.kind &&
+        @formula.display_formula(x.text) == @formula.display_formula(y.text)
+      )
+    (None, None) => true
+    _ => false
+  }
+}
+
+///|
+/// 元のセルと今のセルが、ファイルに書いて同じか。式は same_formula で比べる。
+fn same_cell(a : @core.Cell?, b : @core.Cell) -> Bool {
+  match a {
+    Some(x) =>
+      x == b ||
+      (
+        x.value == b.value &&
+        x.style == b.style &&
+        x.phonetic == b.phonetic &&
+        same_formula(x.formula, b.formula)
+      )
+    None => false
+  }
+}
+
+///|
 /// 元と今で違うセル（行、列の順）。共有の式の組を展開するセル（plan.forced）と、
 /// 組の `<f>` を書き直すセル（plan.fixed）も、書き直すセルに入れる。
 fn changed_cells(
@@ -328,7 +363,7 @@ fn changed_cells(
 ) -> Array[@core.CellRef] {
   let set : Map[@core.CellRef, Bool] = Map([])
   for p in cur.cells() {
-    if orig.get(p.0) != Some(p.1) {
+    if !same_cell(orig.get(p.0), p.1) {
       set.set(p.0, true)
     }
   }
@@ -729,7 +764,10 @@ fn CellWriter::plan_formula(
     return KeepRaw(f)
   }
   let orig = self.orig.get(at)
-  let same_formula = orig.map(o => o.formula) == Some(cell.formula)
+  let same_formula = match orig {
+    Some(o) => same_formula(o.formula, cell.formula)
+    None => false
+  }
   let forced = self.plan.forced
   match (raw, cell.formula) {
     // 元のモデルも式を持たないなら、読めなかった式で、展開できない。元が式を持っていれば、人が値で上書きしたセルで、

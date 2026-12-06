@@ -131,7 +131,7 @@ xcel table plan.xlsx --sheet WBS --header-rows 3 --range A3:F40 --as xwb \
 
 | コマンド | すること |
 |---|---|
-| `xcel set <book> [--sheet S] <A1> <入力>` | 1 つのセルに書き、再計算する。入力の読み方は下の表。返事は `{"version", "sheet", "written": [{"at", "before", "after", "style_before"?}], "skipped": [...], "cells": [{"at", "text"}], "circular": [{"sheet", "at"}]}`。`circular` はブック全体で今、循環参照になっている式（書いたセルと関係が無くても出す。無ければ `[]`）。`cells` は、書いたシートで書いたセルと再計算で変わったセルの表示の文字（別のシートで変わったセルは入らないので、要れば `read` で読む）。書けなかったセル（`skipped`）があれば終了コード 1 |
+| `xcel set <book> [--sheet S] <A1> <入力>` | 1 つのセルに書き、再計算する。入力の読み方は下の表。返事は `{"version", "sheet", "written": [{"at", "before", "after", "style_before"?, "before_kind"?}], "skipped": [...], "cells": [{"at", "text"}], "circular": [{"sheet", "at"}]}`。`circular` はブック全体で今、循環参照になっている式（書いたセルと関係が無くても出す。無ければ `[]`）。`cells` は、書いたシートで書いたセルと再計算で変わったセルの表示の文字（別のシートで変わったセルは入らないので、要れば `read` で読む）。書けなかったセル（`skipped`）があれば終了コード 1 |
 | `xcel set <book> [--sheet S] --key 見出し=値 --column 見出し [--header-rows N\|N:M] <入力>` | キーの欄がその値の行の、`--column` の欄のセルに書く。見出しとキーの探し方は `xcel table --key` と同じ（見出しの全体か、一意な最下段の見出し。値は `table` が出す文字で比べる）。サーバーが書くときに番地を決めるので、読んだ後に人が行を足しても、書くときの行に当たる。当たる行が無いか 2 つ以上あるとき、欄が複数の列にまたがるときは断る。返事は番地で書いたときと同じで、書いた番地は `written[].at` にある |
 | `xcel format <book> [--sheet S] <範囲> [--num-fmt 書式] [--bold\|--no-bold] [--fill #RRGGBB\|none] [--align general\|left\|center\|right] [--wrap\|--no-wrap]` | 範囲（`B2:D4` か `B2`）の全部のセルの書式を変える。下の「書式を変える」を見る |
 | `xcel add-sheet <book> <名前>` | 空のシートを末尾に足す。下の「シートの足し、名前の変更、削除」を見る |
@@ -181,6 +181,7 @@ xcel table plan.xlsx --sheet WBS --header-rows 3 --range A3:F40 --as xwb \
 - 日付は、サーバーが開いたブックの基準（1900 年か 1904 年）のシリアル値にして書く
 - こぼれる式がこぼした値のセル（持ち主でない、範囲の中のセル）の `before` と、人の変更の一覧の中身は空（`{"value": null}`）。こぼした値を書き戻すと範囲を塞ぐので、人が書いた中身と見ない
 - `style_before` と `style_after` は、書き込みでセルの書式を変えたとき（標準のセルに日付を打った、折り返さないセルに改行のある文字を書いた）だけ付く、書く前と書いた後の書式の番号。画面の元に戻すは、本文の `"style": style_before, "style_expect": style_after` で書式も戻す。今の書式が `style_expect` と違えば（書いた後に `xcel format` などで替わった）、値も書式も戻さず `skipped` の `why` を `changed` にし、今の書式を `style_now` に入れる
+- `before_kind` は、`before` が式のときの式の種類（`"normal"` はファイルの普通の式、`"spill"` は結果が配列なら範囲へこぼす式）。画面の元に戻すは、本文の `"kind": before_kind` で、書く前と同じ種類の式に書き戻す。`kind` の無い式は、人が打った式と同じくこぼれる式で置く。`kind` は `formula` の無いセルには付けられない（400）
 - 改行（`\n`）のある文字を書くと、そのセルに折り返し（xlsx の`wrapText`）を当て、改行が格子に見えるようにする（Excel で Alt+Enter を打ったときと同じ）。styles.xml の無いブックは値だけを書く。外すのは`xcel format --no-wrap`。行の高さは変えない（サーバーは文字から大きさを見積もらない）。改行の数だけ行を高くしたいときは、`xcel row-height`で決める。画面で人が打って確定した文字（改行を含むか、折り返すセルの文字）だけは、画面が行を中身に合わせて伸ばす
 - 本文の `"style_set": 書式の番号` は、今の書式に関わらずその書式を当てる。画面の貼り付けが、同じブックの元のセルの書式を写すのに使う。`num_fmt`、`style` とは一緒に書けない。書式だけを変えた書き込みは、人の変更の一覧に入らない
 

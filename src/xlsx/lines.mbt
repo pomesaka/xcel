@@ -293,7 +293,7 @@ fn shared_plan(
     let before = base.get(anchor).bind(c => c.formula)
     let after = cur.get(anchor).bind(c => c.formula)
     if moves.is_empty() {
-      if before != after {
+      if !same_formula(before, after) {
         expand()
       }
       continue

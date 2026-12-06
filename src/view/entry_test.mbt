@@ -315,7 +315,7 @@ test "parse_input: 年を省いた日付は today の年にし、時刻だけも
 }
 
 ///|
-test "SetBody: num_fmt と style を往復し、両方書くか整数でなければ断る" {
+test "SetBody: num_fmt、style、kind を往復し、両方書くか整数でないか、式でないセルの kind は断る" {
   let at = @core.CellRef::parse("B3").unwrap()
   let body : @view.SetBody = {
     sheet: "S",
@@ -325,20 +325,37 @@ test "SetBody: num_fmt と style を往復し、両方書くか整数でなけ�
         entry: Value(Number(1.0)),
         expect: None,
         style: Some(Typed(Builtin(14))),
+        kind: None,
       },
       {
         at,
         entry: Value(Number(1.5)),
         expect: None,
         style: Some(Typed(Code("\"$\"#,##0"))),
+        kind: None,
       },
       {
         at,
         entry: Value(Number(2.0)),
         expect: None,
         style: Some(Restore(to=3, expect=5)),
+        kind: None,
       },
-      { at, entry: Value(Number(3.0)), expect: None, style: None, },
+      { at, entry: Value(Number(3.0)), expect: None, style: None, kind: None, },
+      {
+        at,
+        entry: Formula("A1"),
+        expect: None,
+        style: None,
+        kind: Some(Normal),
+      },
+      {
+        at,
+        entry: Formula("A1"),
+        expect: None,
+        style: None,
+        kind: Some(Spill),
+      },
     ],
     client: "",
     base: None,
@@ -359,6 +376,10 @@ test "SetBody: num_fmt と style を往復し、両方書くか整数でなけ�
     ("{\"at\":\"A1\",\"value\":1,\"style\":0}", true),
     ("{\"at\":\"A1\",\"value\":1,\"style_expect\":0}", true),
     ("{\"at\":\"A1\",\"value\":1,\"num_fmt\":14,\"style_expect\":0}", true),
+    ("{\"at\":\"A1\",\"formula\":\"1\",\"kind\":\"normal\"}", false),
+    // 配列数式は書けない。kind は式のセルにだけ付ける
+    ("{\"at\":\"A1\",\"formula\":\"1\",\"kind\":\"array\"}", true),
+    ("{\"at\":\"A1\",\"value\":1,\"kind\":\"normal\"}", true),
   ]
   for c in cases {
     let j = @json.parse("{\"sheet\":\"S\",\"cells\":[\{c.0}]}")
@@ -367,7 +388,7 @@ test "SetBody: num_fmt と style を往復し、両方書くか整数でなけ�
 }
 
 ///|
-test "revert_body: 書式を変えたセルは、書く前の書式に戻す" {
+test "revert_body: 書式を変えたセルは書く前の書式に、式は書く前の種類に戻す" {
   let at = @core.CellRef::parse("A1").unwrap()
   let reply : Json = {
     "sheet": "S",
@@ -380,6 +401,12 @@ test "revert_body: 書式を変えたセルは、書く前の書式に戻す" {
         "style_after": 3,
       },
       { "at": "A2", "before": { "value": 1 }, "after": { "value": 2 } },
+      {
+        "at": "A3",
+        "before": { "formula": "A1" },
+        "after": { "value": 2 },
+        "before_kind": "normal",
+      },
     ],
   }
   let (sheet, written) = @view.written_of_reply(reply)
@@ -390,8 +417,11 @@ test "revert_body: 書式を変えたセルは、書く前の書式に戻す" {
     entry: Value(Empty),
     expect: Some(Value(Number(46441.0))),
     style: Some(Restore(to=0, expect=3)),
+    kind: None,
   })
   assert_eq(body.cells[1].style, None)
+  // 式は書く前の種類で書き戻す
+  assert_eq(body.cells[2].kind, Some(Normal))
 }
 
 ///|
