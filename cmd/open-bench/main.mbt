@@ -3,13 +3,21 @@
 /// 段ごとの時間の中央値をミリ秒で出す。取引先のブックを使うので、値や名前は出さない。
 /// くり返すので、`sample` などのプロファイラを当てて、どこで時間を使うかも見られる。
 ///
-/// 3 つ目の引数（read、xlsx、new）を渡すと、その段で止める。`/usr/bin/time -l`で、段ごとの最大常駐を比べられる。
+/// 3 つ目の引数を渡すと、その段で止める。
+/// - read: ファイルを読むだけ
+/// - inflate: いちばん大きいシートの部品を、展開の大きさの配列 1 つに展開して持つ（Book::open が部品を展開するのと同じ形）
+/// - parse: inflate に加えて、その部品を XML の読み手で終わりまで読む。モデルには入れない
+/// - xlsx: Book::open まで
+/// - xlsx-all: Book::open を n 回して、開いた本を全部持つ
+/// - new: Calc::new まで
 ///
-/// `moon run cmd/open-bench --target native --release -- <xlsx> [n] [read|xlsx|new]`
+/// 止めた後、標準出力に `ready` を出して 60 秒待つ。`scripts/open-footprint.sh`がその間に vmmap で footprint を読む。
+///
+/// `moon run cmd/open-bench --target native --release -- <xlsx> [n] [read|inflate|parse|xlsx|new]`
 async fn main {
   let args = @env.args()
   guard args.length() >= 2 else {
-    println("usage: open-bench <xlsx> [n] [read|xlsx|new]")
+    println("usage: open-bench <xlsx> [n] [read|inflate|parse|xlsx|new]")
     @env.exit(2)
   }
   let n = if args.length() >= 3 {
@@ -22,12 +30,44 @@ async fn main {
   let stop = if args.length() >= 4 { args[3] } else { "" }
   let bytes = @fs.read_binary(args[1])
   if stop == "read" {
-    println("{\"bytes\": \{bytes.length()}}")
+    hold("{\"bytes\": \{bytes.length()}}")
+    return
+  }
+  if stop == "dropped" {
+    // 展開して捨てた後。捨てた配列が OS に返るなら、footprint は read に戻り、peak だけが残る
+    let mut len = 0
+    for _ in 0..<n {
+      len = (largest_sheet(bytes) catch { _ => b"" }).length()
+    }
+    hold("{\"part_bytes\": \{len}}")
+    return
+  }
+  if stop == "inflate" || stop == "parse" {
+    let part = largest_sheet(bytes) catch {
+      e => {
+        println("読めない: \{e}")
+        @env.exit(1)
+      }
+    }
+    let mut events = 0
+    if stop == "parse" {
+      let r = @xml.Reader(part)
+      while (r.next() catch { _ => None }) is Some(_) {
+        events += 1
+      }
+    }
+    hold(
+      "{\"part_bytes\": \{part.length()}, \"events\": \{events}, \"file_bytes\": \{bytes.length()}}",
+    )
     return
   }
   let t_open : Array[Double] = []
   let t_new : Array[Double] = []
   let t_missing : Array[Double] = []
+  // 最後の回のブックと Calc を、待つ間も持っておく（footprint に入れるため）
+  let mut last : (@xlsx.Book, @calc.Calc?)? = None
+  // xlsx-all は、開いた本を全部持つ。2 冊目からの footprint の増えが、1 冊のモデルの大きさ
+  let all : Array[@xlsx.Book] = []
   for _ in 0..<n {
     let t0 = @bench.monotonic_clock_start()
     let book = @xlsx.Book::open(bytes) catch {
@@ -37,12 +77,17 @@ async fn main {
       }
     }
     t_open.push(@bench.monotonic_clock_end(t0) / 1000.0)
-    if stop == "xlsx" {
+    if stop == "xlsx" || stop == "xlsx-all" {
+      last = Some((book, None))
+      if stop == "xlsx-all" {
+        all.push(book)
+      }
       continue
     }
     let t1 = @bench.monotonic_clock_start()
     let calc = @calc.Calc::new(book.workbook, today=46357)
     t_new.push(@bench.monotonic_clock_end(t1) / 1000.0)
+    last = Some((book, Some(calc)))
     if stop == "new" {
       continue
     }
@@ -50,9 +95,58 @@ async fn main {
     calc.recalc_missing() |> ignore
     t_missing.push(@bench.monotonic_clock_end(t2) / 1000.0)
   }
-  println(
-    "{\"n\": \{n}, \"open_ms\": \{median(t_open)}, \"calc_new_ms\": \{median(t_new)}, \"recalc_missing_ms\": \{median(t_missing)}}",
+  hold(
+    "{\"n\": \{n}, \"open_ms\": \{median(t_open)}, \"calc_new_ms\": \{median(t_new)}, \"recalc_missing_ms\": \{median(t_missing)}, \"kept\": \{last is Some(_)}, \"books\": \{all.length()}}",
   )
+}
+
+///|
+/// 結果の行と `ready` を出して待つ。
+/// WHY println を使わない: 標準出力が端末でないと、println は終わるまで書き出さず、待つ間に読めない。
+async fn hold(result : String) -> Unit {
+  @stdio.stdout.text.write("\{result}\nready\n") catch {
+    _ => ()
+  }
+  @async.sleep(60000)
+}
+
+///|
+/// いちばん大きいシートの部品を、目次の展開の大きさの配列 1 つに展開する。
+fn largest_sheet(bytes : Bytes) -> BytesView raise {
+  let reader = @zip.DirectoryReader(bytes.length().to_uint64())
+  let dir = for input = (b"" : BytesView) {
+    match reader.advance(input) {
+      NeedRead(r) =>
+        continue bytes[r.offset().to_int():r.offset().to_int() + r.length()]
+      Done(d) => break d
+    }
+  }
+  let mut best = -1
+  for i, e in dir.entries() {
+    if e.name().has_prefix("xl/worksheets/") &&
+      (
+        best < 0 ||
+        e.uncompressed_size() > dir.entries()[best].uncompressed_size()
+      ) {
+      best = i
+    }
+  }
+  guard best >= 0 else { fail("no sheet") }
+  let size = dir.entries()[best].uncompressed_size().to_int()
+  let out = FixedArray::make(size + 1, b'\x00')
+  let er = dir.open_entry(best)
+  let mut pos = 0
+  for input = (b"" : BytesView) {
+    let step = er.step(input, out.mut_view(start=pos))
+    pos += er.last_produced()
+    match step {
+      NeedRead(r) =>
+        continue bytes[r.offset().to_int():r.offset().to_int() + r.length()]
+      NeedMoreOutput => fail("no room")
+      Done => break
+    }
+  }
+  out.unsafe_reinterpret_as_bytes()[:pos]
 }
 
 ///|
