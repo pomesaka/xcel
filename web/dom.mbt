@@ -459,8 +459,8 @@ extern "js" fn setup_notice(on_go : () -> Unit, on_close : () -> Unit) -> Unit =
   #|}
 
 ///|
-/// 帯の知らせを出すか隠す。go が空ならボタンを出さない（消したシートのように移れないとき）。
-/// 帯の高さが変わりうるので、格子の上端（--band-h）を合わせ直す。
+/// 帯の下に浮く知らせを出すか隠す。go が空ならボタンを出さない（消したシートのように移れないとき）。
+/// 帯の流れの外にあるので、出し入れで帯の高さと格子の位置は変わらない。
 extern "js" fn set_notice(show : Bool, text : String, go : String) -> Unit =
   #|(show, text, go) => {
   #|  const n = document.getElementById("notice");
@@ -469,7 +469,6 @@ extern "js" fn set_notice(show : Bool, text : String, go : String) -> Unit =
   #|  const b = document.getElementById("notice-go");
   #|  b.textContent = go;
   #|  b.hidden = go === "";
-  #|  window.dispatchEvent(new Event("resize"));
   #|}
 
 ///|
