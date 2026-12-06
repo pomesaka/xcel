@@ -30,18 +30,27 @@ priv enum KeyAction {
   Find(Bool)
   /// 上の帯（シートのタブ）へ focus を移す（Excel の F6）。格子の中では Tab がセルを動かすので、キーだけで帯へ出る道。
   FocusBand
+  /// ⌘矢印。その向きへ値の端まで動く（端はサーバーの GET /api/edge が決める）。true なら範囲を広げる（⌘⇧矢印）。
+  Edge(@view.EdgeDir, Bool)
+  /// Home。行の先頭の列へ。true なら範囲を広げる。
+  RowStart(Bool)
+  /// ⌘Home。A1 か、固定があれば固定の外の左上へ（sheet_start）。true なら範囲を広げる。
+  SheetStart(Bool)
+  /// PageUp と PageDown（行）、⌥ を押しながらなら列。(行, 列) の向きへ 1 画面分動く（page_index）。true なら範囲を広げる。
+  Page(Int32, Int32, Bool)
   /// 何もしない（ブラウザの既定の動きに任せる。文字を打てば編集が始まる）。
   Pass
 }
 
 ///|
-/// 押したキーの動き。key は KeyboardEvent.key、shift と cmd（Mac の ⌘ か Ctrl）は修飾キー。
+/// 押したキーの動き。key は KeyboardEvent.key、shift と cmd（Mac の ⌘ か Ctrl）と alt（⌥）は修飾キー。
 /// editing は、セルか数式バーで編集している間。
 fn key_action(
   key : String,
   shift : Bool,
   cmd : Bool,
   editing : Bool,
+  alt~ : Bool = false,
 ) -> KeyAction {
   let back = if shift { -1 } else { 1 }
   if editing {
@@ -56,6 +65,11 @@ fn key_action(
   }
   if cmd {
     return match key {
+      "ArrowUp" => Edge(Up, shift)
+      "ArrowDown" => Edge(Down, shift)
+      "ArrowLeft" => Edge(Left, shift)
+      "ArrowRight" => Edge(Right, shift)
+      "Home" => SheetStart(shift)
       "z" | "Z" => if shift { Redo } else { Undo }
       "y" | "Y" => Redo
       "b" | "B" if !shift => Bold
@@ -70,6 +84,9 @@ fn key_action(
     "ArrowDown" => arrow(1, 0)
     "ArrowLeft" => arrow(0, -1)
     "ArrowRight" => arrow(0, 1)
+    "Home" => RowStart(shift)
+    "PageUp" => if alt { Page(0, -1, shift) } else { Page(-1, 0, shift) }
+    "PageDown" => if alt { Page(0, 1, shift) } else { Page(1, 0, shift) }
     "Enter" => Advance(back, 0)
     "Tab" => Advance(0, back)
     "F2" => Edit
@@ -92,6 +109,99 @@ fn step_index(axis : Axis, i : Int32, d : Int32) -> Int32 {
   } else {
     j
   }
+}
+
+///|
+/// PageUp と PageDown。番号 i から d（-1 か 1）の向きへ、見える長さ view だけ進んだ番号。
+/// 行の高さがまちまちでも、位置で view だけ進んだ所の行にする。非表示の行には止まらず、端の外へは出ない。
+/// 固定した先頭 frozen 個の外から戻るときは、固定の中へは入らない。view が 1 つの行より短くても、1 つは進む。
+fn page_index(
+  axis : Axis,
+  frozen : Int32,
+  i : Int32,
+  view : Double,
+  d : Int32,
+) -> Int32 {
+  let n = axis.count()
+  if n == 0 {
+    return i
+  }
+  let target = axis.start(i) + d.to_double() * view
+  let mut j = axis.index_at(target)
+  // 上へは、途中で切れる行（始まりが target より上）を数えない。下へ進む数と同じにする（PageDown の後の PageUp で戻る）
+  if d < 0 && target > 0.0 && axis.start(j) < target {
+    j = step_index(axis, j, 1)
+  }
+  if d < 0 && i >= frozen && j < frozen {
+    j = frozen
+  }
+  // 端に寄せた先が非表示なら、戻って見える番号にする
+  while j != i && axis.size(j) == 0.0 {
+    j -= d
+  }
+  if j == i {
+    step_index(axis, i, d)
+  } else {
+    j
+  }
+}
+
+///|
+/// ⌘矢印の返事（GET /api/edge の行き先 to）で次に選ぶもの。画面の格子は値のある範囲の少し先までしか無いので、
+/// 格子の外は最後の見える行と列で切る。wide（⌘⇧矢印）なら打つ先を残して動く角を、そうでなければ行き先を選ぶ
+/// （結合の中なら左上）。返すのは次の Selection と、見えるようにスクロールするセル。
+fn edge_landing(
+  sel : Selection,
+  rows : Axis,
+  cols : Axis,
+  merges : Array[Merge],
+  to : (Int32, Int32),
+  wide : Bool,
+) -> (Selection, (Int32, Int32)) {
+  let cut = fn(axis : Axis, i : Int32) {
+    let n = axis.count()
+    if i < n {
+      return i
+    }
+    let mut j = n - 1
+    while j > 0 && axis.size(j) == 0.0 {
+      j -= 1
+    }
+    j
+  }
+  let p = (cut(rows, to.0), cut(cols, to.1))
+  if wide {
+    (sel.widen_to(p.0, p.1), p)
+  } else {
+    let next = Selection::at(merges, p.0, p.1)
+    (next, next.cursor)
+  }
+}
+
+///|
+/// 番号 from から後ろで、最初の見える（大きさが 0 でない）番号。無ければ 0。
+fn first_visible(axis : Axis, from : Int32) -> Int32 {
+  let mut i = from
+  while i < axis.count() && axis.size(i) == 0.0 {
+    i += 1
+  }
+  if i >= axis.count() {
+    0
+  } else {
+    i
+  }
+}
+
+///|
+/// ⌘Home の行き先。固定の外で最初の見える行と列（固定が無ければ A1。A1 が非表示なら次の見える行と列）。
+/// 固定の外に見える行か列が無ければ、その向きは 0。
+fn sheet_start(
+  rows : Axis,
+  cols : Axis,
+  freeze_rows : Int32,
+  freeze_cols : Int32,
+) -> (Int32, Int32) {
+  (first_visible(rows, freeze_rows), first_visible(cols, freeze_cols))
 }
 
 ///|

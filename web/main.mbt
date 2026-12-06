@@ -96,6 +96,10 @@ priv struct App {
   mut writing : Int32
   /// 書き込みの返事を待つ間に押した、元に戻す（true）とやり直す（false）。
   queued_reverts : Array[Bool]
+  /// ⌘矢印の端をサーバーに聞いている間に押した ⌘矢印（向き, 広げるか）。返事の後に、新しい位置から順に聞く。
+  queued_edges : Array[(@view.EdgeDir, Bool)]
+  /// ⌘矢印の端をサーバーに聞いているか。
+  mut edge_waiting : Bool
   /// ブックが 1904 年基準か。打った日付をこの基準で読む。
   mut date1904 : Bool
   history : History
@@ -1252,6 +1256,8 @@ fn main {
     edit_in_bar: false,
     writing: 0,
     queued_reverts: [],
+    queued_edges: [],
+    edge_waiting: false,
     date1904: false,
     history: { undo: [], redo: [], },
     edit_error: "",
@@ -1310,7 +1316,9 @@ fn main {
     }
     on_scroll_and_resize(fn() { schedule(app) })
     setup_editing(
-      fn(key, shift, cmd, from_bar) { on_key(app, key, shift, cmd, from_bar) },
+      fn(key, shift, cmd, alt, from_bar) {
+        on_key(app, key, shift, cmd, alt, from_bar)
+      },
       fn(from_bar) { on_input(app, from_bar) },
       fn(x, y, code) {
         match PointerKind::of_code(code) {
