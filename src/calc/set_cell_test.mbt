@@ -220,3 +220,28 @@ test "端を切る参照は、端のセルを空にすると縮んだ範囲で�
   set_value(calc, "A2", Empty) |> ignore
   assert_eq(value(book, "Z1"), Error(Calc))
 }
+
+///|
+test "シートで絞った名前 Sheet2!名前 は、そのシートに限った名前を引き、指す先を書けば計算し直す" {
+  // 同じ名前の、Sheet1 に限った名前（A1）と Sheet2 に限った名前（A2）
+  let book = book_of(
+    [
+      ("A1", V(n(1.0))),
+      ("A2", V(n(2.0))),
+      ("Z1", F("Sheet2!率*10", Empty)),
+      ("Z2", F("率*10", Empty)),
+      ("Z3", F("sheet2!率+Nope!率", Empty)),
+    ],
+    names=[("率", Some(0), "Sheet1!$A$1"), ("率", Some(1), "Sheet1!$A$2")],
+  )
+  let calc = @calc.Calc::new(book, today=0)
+  calc.recalc_all() |> ignore
+  assert_eq(value(book, "Z1"), n(20.0))
+  assert_eq(value(book, "Z2"), n(10.0))
+  // 無いシートで絞った名前は #NAME?
+  assert_eq(value(book, "Z3"), @core.Value::Error(Name))
+  let r = set_value(calc, "A2", n(5.0))
+  assert_eq(value(book, "Z1"), n(50.0))
+  assert_true(r.changed.contains(key("Z1")))
+  assert_true(!r.changed.contains(key("Z2")))
+}

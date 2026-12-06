@@ -91,6 +91,7 @@ fn ShiftMemo::collect(
     | Ref3d(_, _)
     | Union(_)
     | Name(_)
+    | SheetName(_, _)
     | Apply(_, _)
     | Structured(_) => {
       // 中の部分木は控えられることがあるので、子は見る

@@ -406,6 +406,22 @@ fn Parser::primary(self : Parser) -> Expr raise ParseError {
     Some('"') => Text(self.string_lit())
     Some('#') => Error(self.error_lit())
     Some('{') => self.array_const()
+    // `[0]!名前` は、自分のブックの名前として、`名前` と同じに読む。根拠: Excel が保存した値。公開のテストのブック
+    // （POI の test-data/spreadsheet/56737.xlsx）で、`[0]!NR_Global_B2` の式の値はブックの名前 NR_Global_B2 の指す
+    // セルの値だった（2026-12-06 に確かめた）。仕様の文書の番号 0 の定めは読んでいない。
+    // FIXME: [1] 以上の外部のブックの参照は読まない（外部のブックの値を持たない）
+    Some('[') if self.peek_at(self.pos + 1) == Some('0') &&
+      self.peek_at(self.pos + 2) == Some(']') &&
+      self.peek_at(self.pos + 3) == Some('!') => {
+      self.pos += 4
+      let start = self.pos
+      let w = self.read_word()
+      if !is_name_spelling(w) {
+        self.pos = start
+        self.fail("[0]! の後に名前が要る")
+      }
+      Name(w)
+    }
     // 表の名前を省いた構造化参照 `[列]`（式のセルを含む表）
     Some('[') => self.structured(None)
     Some('\'') => {
@@ -662,8 +678,8 @@ fn Parser::sheet_ref_word(
   }
   match parse_cell_addr(w) {
     Some(a) => self.spill_suffix(Cell(Some(sheet), a))
+    None if is_name_spelling(w) => SheetName(sheet, w)
     None => {
-      // FIXME: シートで絞った定義された名前（`Sheet1!名前`）を読む
       self.pos = start
       self.fail("シート名の後に参照が要る")
       Missing

@@ -32,8 +32,9 @@ pub(all) struct Env {
   ]
   /// 定義された名前の式。知らない名前は None で、#NAME? になる。名前は式に書かれた綴りのまま渡すので、
   /// 引く側が大文字小文字を区別せずに引く（Excel の名前は大文字小文字を区別しない）。
-  /// シートに限った名前と、ブック全体の名前のどちらを返すかも、引く側が sheet を見て決める
-  defined_name : (String) -> Expr?
+  /// シートに限った名前と、ブック全体の名前のどちらを返すかも、引く側が sheet を見て決める。sheet は、
+  /// `Sheet1!名前` と書かれたときはそのシート名（書かれた綴りのまま）、名前だけのときは None で式のシート
+  defined_name : (String?, String) -> Expr?
   /// 評価で作った参照の範囲（OFFSET の結果と、片側が関数か名前の `:`）を知らせる。シート名は書かれた綴りのまま。
   /// 再計算は、これを次の評価までの依存として覚える（Expr::has_dynamic_refs）。使わないなら何もしない関数を渡す
   dynamic_ref : (String, @core.Range) -> Unit
@@ -317,12 +318,18 @@ fn eval_node(e : Expr, ctx : Ctx) -> Val {
       if bound_value(ctx, n) is Some(v) {
         return v
       }
-      match (ctx.env.defined_name)(n) {
+      match (ctx.env.defined_name)(None, n) {
         Some(x) if ctx.depth < 32 =>
           eval(x, { ..ctx, depth: ctx.depth + 1, drow: 0, dcol: 0, locals: [], })
         _ => Scalar(Error(Name))
       }
     }
+    SheetName(s, n) =>
+      match (ctx.env.defined_name)(Some(s), n) {
+        Some(x) if ctx.depth < 32 =>
+          eval(x, { ..ctx, depth: ctx.depth + 1, drow: 0, dcol: 0, locals: [], })
+        _ => Scalar(Error(Name))
+      }
     Unary(Plus, x) => eval(x, ctx)
     Unary(Neg, x) =>
       lift1(eval(x, ctx), ctx, v => Number(-operator_number(v, ctx)))

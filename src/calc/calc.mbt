@@ -501,11 +501,20 @@ fn Calc::walk_names(
   fn go(e : @formula.Expr) -> Unit {
     visit_expr(e)
     let called = e.unimplemented_functions()
-    for name in [..called, ..e.defined_names()] {
-      let found = self.lookup_name(sheet, name)
+    let uses = [..called, ..e.defined_names()].map(n => (sheet, n))
+    // `Sheet1!名前` は書かれたシートで引く。無いシートは引かない（評価で #NAME? になる）
+    for q in e.sheet_names() {
+      if self.canonical(q.0) is Some(s) {
+        uses.push((s, q.1))
+      }
+    }
+    for u in uses {
+      let (at, name) = u
+      let found = self.lookup_name(at, name)
       visit_name(name, called.contains(name), found)
-      if found is Readable(x) && !seen.contains(name.to_lower()) {
-        seen.push(name.to_lower())
+      let key = at.to_lower() + "!" + name.to_lower()
+      if found is Readable(x) && !seen.contains(key) {
+        seen.push(key)
         go(x)
       }
     }
@@ -2160,7 +2169,12 @@ fn Pass::env(
     },
     sheet_extent: sheet => calc.extent(sheet),
     number_format: (sheet, at) => calc.number_format(sheet, at),
-    defined_name: name => calc.defined_name(key.sheet, name),
+    defined_name: (sheet, name) => {
+      match sheet {
+        None => calc.defined_name(key.sheet, name)
+        Some(s) => calc.canonical(s).bind(s => calc.defined_name(s, name))
+      }
+    },
     dynamic_ref,
     spill_range: (sheet, at) => self.spill_range(sheet, at),
     row_visibility: (sheet, row) => calc.row_visibility(sheet, row),

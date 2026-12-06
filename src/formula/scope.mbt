@@ -221,7 +221,7 @@ fn fn_isomitted(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
 /// 組み込みでない名前で呼ぶ関数。定義された名前（名前の管理に置いた LAMBDA）を引いて呼ぶ。
 /// 名前が無ければ #NAME?、関数の値でなければ #VALUE!。
 fn call_defined(name : String, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
-  guard (ctx.env.defined_name)(name) is Some(x) && ctx.depth < 32 else {
+  guard (ctx.env.defined_name)(None, name) is Some(x) && ctx.depth < 32 else {
     raise Fail(Name)
   }
   let v = eval(x, { ..ctx, depth: ctx.depth + 1, drow: 0, dcol: 0, locals: [], })

@@ -113,6 +113,7 @@ pub fn Expr::edit_lines(
       | Bool(_)
       | Error(_)
       | Name(_)
+      | SheetName(_, _)
       | Structured(_)
       | OptionalParam(_)
       | ArrayConst(_)

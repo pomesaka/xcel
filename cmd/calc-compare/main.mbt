@@ -422,7 +422,7 @@ fn first_error(
             }
           }
       }
-    Name(_) =>
+    Name(_) | SheetName(_, _) =>
       match value(e) {
         Error(err) => Some("名前 → \{err.to_excel()}")
         _ => None
@@ -442,7 +442,7 @@ fn shape(x : @formula.Expr) -> String {
     Cell(_) => "セル"
     Area(_) => "範囲"
     Ref3d(_) => "3D 参照"
-    Name(_) => "名前"
+    Name(_) | SheetName(_, _) => "名前"
     OptionalParam(_) => "省ける引数"
     Unary(_, y) | Percent(y) | Paren(y) => shape(y)
     Binary(op, l, r) => "(\{shape(l)} \{op_text(op)} \{shape(r)})"

@@ -113,6 +113,10 @@ pub(all) enum Expr {
   Ref3d(SheetSpan, AreaRef)
   /// 定義された名前
   Name(String)
+  /// シートで絞った定義された名前 `Sheet1!名前`。そのシートに限った名前を引き、無ければブック全体の名前を引く。
+  /// シート名は書かれた綴りのまま持つ。行と列の編集と範囲の移動では動かず、シートの名前の変更と削除だけで変わる。
+  /// FIXME: そのシートに限った名前が無いとき、Excel がブック全体の名前を引くかは確かめていない
+  SheetName(String, String)
   Unary(UnaryOp, Expr)
   Percent(Expr)
   Binary(BinaryOp, Expr, Expr)
