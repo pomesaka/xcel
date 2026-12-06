@@ -507,11 +507,17 @@ fn revert(app : App, undo : Bool) -> Unit {
       } else {
         l.redo
       },
-      fn(v) {
-        let re = (xs : Array[(String, Json)]) => {
-          xs.map(p => (p.0, with_sheet_base(p.1, l.sheet, v)))
+      fn(v, last) {
+        match next_line_step(l, undo, v, last) {
+          Some(next) => push(Lines(next))
+          // やり直した削除が、今度は戻せない（その間に表などが掛かった）
+          None => app.edit_error = delete_blocked_text
         }
-        push(Lines({ ..l, undo: re(l.undo), redo: re(l.redo), made: v, }))
+        let note = restore_skipped_text(last)
+        if note != "" {
+          app.edit_error = note
+        }
+        show_errors(app)
       },
       fn() { list.push(step) },
     )
@@ -892,19 +898,19 @@ fn drag_tick(app : App, x : Double, y : Double, w : Double, h : Double) -> Bool 
 }
 
 ///|
-/// 行と列の 1 歩の本文を順に送る。全部通ったら最後の返事の版で on_done、どれかが断られたら帯に出して止め、on_fail。
+/// 行と列の 1 歩の本文を順に送る。全部通ったら最後の返事の版と最後の返事で on_done、どれかが断られたら帯に出して止め、on_fail。
 /// 通った後の形は、届いた event（rows、hidden、size）で取り直す。
 fn send_lines(
   app : App,
   items : Array[(String, Json)],
-  on_done : (Int32) -> Unit,
+  on_done : (Int32, Json) -> Unit,
   on_fail : () -> Unit,
 ) -> Unit {
   app.writing += 1
-  fn go(i : Int32, v : Int32) -> Unit {
+  fn go(i : Int32, v : Int32, last : Json) -> Unit {
     if i >= items.length() {
       app.writing -= 1
-      on_done(v)
+      on_done(v, last)
       if app.writing == 0 && !app.queued_reverts.is_empty() {
         revert(app, app.queued_reverts.remove(0))
       }
@@ -928,8 +934,9 @@ fn send_lines(
           Some(Number(n, ..)) => n.to_int()
           _ => v
         },
+        reply,
       )
     })
   }
-  go(0, app.version)
+  go(0, app.version, Json::null())
 }

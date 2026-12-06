@@ -255,7 +255,7 @@ priv enum Step {
   /// 並べ替え（▼ のメニューと右クリックのメニュー）。持つのは POST /api/sort の返事の undo（逆の並びの本文）で、戻すときは
   /// そのまま送る。undo の base は並べた後の版で、その後に番地のずれる編集があればサーバーが 409 で断る
   Sort(@view.SortBody)
-  /// 行と列の挿入、隠す、大きさ（見出しのメニューとドラッグ）。送る本文の並びを持ち、戻すときは順に送る。
+  /// 行と列の挿入、削除、隠す、大きさ（見出しのメニューとドラッグ）。送る本文の並びを持ち、戻すときは順に送る。
   /// 行の番号を持つので、そのシートのほかの行の編集で捨てる
   Lines(LineStep)
 }
@@ -281,9 +281,26 @@ fn with_sheet_base(body : Json, sheet : String, base : Int32) -> Json {
 }
 
 ///|
+/// 行と列の挿入か削除の返事の undo（サーバーが作る逆の本文）を、送る口と組にする。挿入の undo は削除の口へ、
+/// 削除の undo は挿入の口へ送る（削除の undo は deleted を持ち、サーバーの控えで消えたものを書き戻す）。
+/// undo が null（戻せない削除）か、挿入と削除の返事でなければ None。
+fn reverse_of_reply(reply : Json) -> (String, Json)? {
+  guard field(reply, "undo") is Some(Object(_) as undo) &&
+    field(reply, "edit") is Some(e) &&
+    @view.parse_line_edit(e) is Ok(edit) else {
+    return None
+  }
+  let back : @core.LineEdit = match edit {
+    Insert(axis~, at~, count~) => Delete(axis~, at~, count~)
+    Delete(axis~, at~, count~) => Insert(axis~, at~, count~)
+  }
+  Some((@view.line_edit_path(back), undo))
+}
+
+///|
 /// 行と列の口の返事から 1 歩を作る。path は送った口、body は送った本文。
-/// 隠すと大きさは返事の before（expect 付き）を 1 つずつ戻す本文に、挿入は同じ所の削除にする。
-/// 削除は作らない（逆の挿入は空の行を足すだけで、消えた値を戻せない）。何も変わらなければ None。
+/// 隠すと大きさは返事の before（expect 付き）を 1 つずつ戻す本文に、挿入と削除は返事の undo（reverse_of_reply）にする。
+/// 戻せない削除（undo が null）と、何も変わらなかったときは None。
 fn line_step_of_reply(path : String, body : Json, reply : Json) -> LineStep? {
   guard field(reply, "sheet") is Some(String(sheet)) &&
     field(reply, "version") is Some(Number(v, ..)) else {
@@ -291,30 +308,8 @@ fn line_step_of_reply(path : String, body : Json, reply : Json) -> LineStep? {
   }
   let made = v.to_int()
   let redo = [(path, with_sheet_base(body, sheet, made))]
-  match field(reply, "edit") {
-    Some(e) =>
-      return match @view.parse_line_edit(e) {
-        Ok(Insert(axis~, at~, count~)) => {
-          let back : @core.LineEdit = Delete(axis~, at~, count~)
-          let undo_body : Json = {
-            "at": Json::number(at.to_double()),
-            "count": Json::number(count.to_double()),
-          }
-          Some({
-            sheet,
-            undo: [
-              (
-                @view.line_edit_path(back),
-                with_sheet_base(undo_body, sheet, made),
-              ),
-            ],
-            redo,
-            made,
-          })
-        }
-        _ => None
-      }
-    None => ()
+  if field(reply, "edit") is Some(_) {
+    return reverse_of_reply(reply).map(u => { sheet, undo: [u], redo, made, })
   }
   guard field(reply, "before") is Some(Array(items)) && !items.is_empty() else {
     return None
@@ -820,4 +815,56 @@ fn History::apply_sheet_edit(
   self.redo.clear()
   self.redo.append(redo)
   dropped
+}
+
+///|
+/// 戻せない削除（表、メモ、図、ハイパーリンクに掛かる）を帯に出す文。
+/// FIXME: サーバーの delete_undo_blocker が持つ理由を返事に入れてもらい、それを出す（メモと図を戻すように広げると、この文が古くなる）
+let delete_blocked_text = "この削除は元に戻せない（表、メモ、図、ハイパーリンクに掛かる）"
+
+///|
+/// 行と列の削除の返事が、戻せない削除か（undo が null）。
+fn delete_blocked(reply : Json) -> Bool {
+  field(reply, "undo") is Some(Null) &&
+  field(reply, "edit")
+  .bind(e => @view.parse_line_edit(e).to_option())
+  .map(e => e is Delete(..))
+  .unwrap_or(false)
+}
+
+///|
+/// 行と列の 1 歩を送った（undo なら元に戻した、でなければやり直した）後の歩。v は最後の返事の版、last は最後の返事。
+/// 挿入と削除は、最後の返事の undo を逆向きの本文にする（削除の undo はサーバーの控えを指す deleted を持ち、
+/// 前の本文の base を替えただけでは送れないため）。ほかは本文の base を v に替える。
+/// やり直した削除が戻せない（delete_blocked）なら None で、歩を積まない。
+fn next_line_step(
+  l : LineStep,
+  undo : Bool,
+  v : Int32,
+  last : Json,
+) -> LineStep? {
+  if delete_blocked(last) {
+    return None
+  }
+  let re = (xs : Array[(String, Json)]) => {
+    xs.map(p => (p.0, with_sheet_base(p.1, l.sheet, v)))
+  }
+  let back = reverse_of_reply(last).map(u => [u])
+  let (u, r) = if undo {
+    (re(l.undo), back.unwrap_or(re(l.redo)))
+  } else {
+    (back.unwrap_or(re(l.undo)), re(l.redo))
+  }
+  Some({ ..l, undo: u, redo: r, made: v, })
+}
+
+///|
+/// 削除を元に戻した返事の restored.skipped（削除の後にほかで変わったので書き戻さなかった部分）を伝える文。無ければ空。
+fn restore_skipped_text(reply : Json) -> String {
+  guard field(reply, "restored").bind(r => field(r, "skipped"))
+    is Some(Array(list)) &&
+    !list.is_empty() else {
+    return ""
+  }
+  "削除を元に戻したが、削除の後にほかで変わった \{list.length()} か所（結合、規則、名前、式など）は書き戻さなかった"
 }
