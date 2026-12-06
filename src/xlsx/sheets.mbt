@@ -310,10 +310,7 @@ fn removable_parts(
   let out = []
   for r in read_rels(archive, part) {
     let drawing = top.children.search_by(c => {
-      c.name == "drawing" &&
-      c.attrs
-      .iter()
-      .any(a => (a.0 == "id" || a.0.has_suffix(":id")) && a.1 == r.id)
+      c.name == "drawing" && rel_id(c.attrs) == Some(r.id)
     })
     guard drawing is Some(d) && empty_drawing(archive, part, top.children[d]) else {
       raise fail(

@@ -83,7 +83,7 @@ test "保存で書き戻せない部品のあるシートの並べ替えは、�
     (rows_parts(), row_order("S", "A1:A3", [3, 2, 1]), true),
     // ハイパーリンクの外
     (rows_parts(), row_order("S", "B1:C3", [3, 2, 1]), false),
-    // 表とメモのあるシート
+    // 関係（rId9）の無い、見つからない表とメモのあるシート。範囲に掛かるかを決められないので断る
     (
       rows_parts(
         s_after="<tableParts count=\"1\"><tablePart r:id=\"rId9\"/></tableParts>",

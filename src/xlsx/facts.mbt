@@ -11,6 +11,8 @@ priv struct PartFacts {
   hyperlinks : Array[@core.Range]
   /// `<extLst>` の文字。ほかのシートを指すかを、範囲の移動で調べる
   ext_lists : Array[String]
+  /// 表、メモ、図の開いたときの位置。読めなければ断る理由（rows と cols にも入る）
+  placed : Result[Placed, XlsxError]
 }
 
 ///|
@@ -39,7 +41,7 @@ fn Book::part_facts(
   let (_, src) = part_text(archive, part)
   let top = top_level(part, src)
   let refused = (cols : Bool) => {
-    refusal(() => check_sheet_movable(archive, part, src, top, true, cols, []))
+    refusal(() => check_sheet_movable(part, src, top, true, cols, []))
   }
   let slice = (s : Span) => src.unsafe_substring(start=s.start, end=s.end)
   let hyperlinks = []
@@ -51,7 +53,16 @@ fn Book::part_facts(
       _ => ()
     }
   }
-  let f = { rows: refused(false), cols: refused(true), hyperlinks, ext_lists, }
+  let placed : Result[Placed, XlsxError] = Ok(
+    read_placed(archive, part, src, top),
+  ) catch {
+    e => Err(e)
+  }
+  let (rows, cols) = match placed {
+    Ok(_) => (refused(false), refused(true))
+    Err(e) => (Some(e), Some(e))
+  }
+  let f = { rows, cols, hyperlinks, ext_lists, placed, }
   self.facts.parts[part] = f
   f
 }
