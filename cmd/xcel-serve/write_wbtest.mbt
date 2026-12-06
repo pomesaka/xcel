@@ -759,3 +759,54 @@ test "set: /api/book の today で打った日付と時刻を読み、標準の�
     assert_eq(shown(s, "Zeta", "E\{i + 1}"), c.2, msg=c.0)
   }
 }
+
+///|
+test "GET /api/cells: 条件付き書式は、書き込みの後の塊を新しい値で当てる" {
+  let s = write_state()
+  let e = Edits::new()
+  let z = s.book.sheet("Zeta").unwrap()
+  // A2:A3 に、行だけで決まる $A1 と列だけで決まる A$1 を比べる規則（評価器が部分木の値を控える形）
+  s.book.styles.dxfs.push({
+    num_fmt: None,
+    bold: Some(true),
+    italic: None,
+    font_color: None,
+    fill: None,
+  })
+  z
+  .add_conditional_format({
+    ranges: [@core.Range::parse("A2:A3").unwrap()],
+    rules: [
+      {
+        kind: Expression("AND($A1>5,A$1>5)"),
+        priority: 1,
+        stop_if_true: false,
+        dxf: Some(s.book.styles.dxfs.length() - 1),
+      },
+    ],
+  })
+  .unwrap()
+  let bold_a2 = () => {
+    guard s.chunk_json(z, 0, 0) is Some(Object(o)) &&
+      o.get("cells") is Some(Array(cells)) else {
+      fail("塊が無い")
+    }
+    cells
+    .iter()
+    .any(c => {
+      c is Array([Number(1.0, ..), Number(0.0, ..), .., Number(flags, ..)]) &&
+      (flags.to_int() & @view.FLAG_BOLD) != 0
+    })
+  }
+  // 文字の無いセルは塊に入らないので、A2 に値を置く
+  handle_set(
+    s, e, "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"A2\",\"value\":2}]}",
+  )
+  |> ignore
+  assert_false(bold_a2())
+  let (status, _, _) = handle_set(
+    s, e, "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"A1\",\"value\":9}]}",
+  )
+  assert_eq(status, 200)
+  assert_true(bold_a2())
+}
