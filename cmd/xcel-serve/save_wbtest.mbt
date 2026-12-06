@@ -407,11 +407,36 @@ async test "write_atomic: 置き換えたファイルは元の mode を引き継
 }
 
 ///|
-test "read_only_text: 読み取り専用であることと直し方を書く" {
-  let t = read_only_text("/a/b.xlsx")
-  assert_true(t.contains("/a/b.xlsx"), msg=t)
-  assert_true(t.contains("読み取り専用"), msg=t)
-  assert_true(t.contains("chmod u+w"), msg=t)
+test "write_failure_text: 分けた訳には直し方を書き、分けられなかった訳は OS の言い方を見せる" {
+  // (訳, 含む文字)。パスに access や read-only を含んでも訳は変わらない
+  let path = "/access/read-only/b.xlsx"
+  let cases : Array[(WriteFailure, Array[String])] = [
+    (ReadOnly, ["読み取り専用", "chmod u+w"]),
+    (Denied("EACCES"), ["フォルダに書く権限が無い"]),
+    (Other("ENOSPC: no space"), ["書けなかった", "ENOSPC: no space"]),
+  ]
+  for c in cases {
+    let t = write_failure_text(path, c.0)
+    assert_true(t.has_prefix(path), msg=t)
+    for want in c.1 {
+      assert_true(t.contains(want), msg=t)
+    }
+  }
+}
+
+///|
+async test "write_failure_of: 権限の誤りは Denied、ほかは Other に分ける" {
+  // (誤り, Denied か)
+  let cases : Array[(Error, Bool)] = [
+    (@os_error.OsError::from_errno(13, context="/access/b.xlsx"), true),
+    (@os_error.OsError::from_errno(1, context="x"), true),
+    (@os_error.OsError::from_errno(30, context="x"), true),
+    (@os_error.OsError::from_errno(28, context="/access/read-only"), false),
+    (Failure("permission"), false),
+  ]
+  for c in cases {
+    assert_eq(write_failure_of(c.0) is Denied(_), c.1, msg="\{c.0}")
+  }
 }
 
 ///|
@@ -450,7 +475,11 @@ async test "save: 書けないときは断り、中身と mode と saved_version
     assert_true(status != 200, msg~)
     if read_only {
       assert_eq(status, 409, msg~)
-      assert_eq(get(reply, "error"), Json::string(read_only_text(path)), msg~)
+      assert_eq(
+        get(reply, "error"),
+        Json::string(write_failure_text(path, ReadOnly)),
+        msg~,
+      )
     }
     assert_eq(after, before, msg~)
     assert_eq(mode, Some(file), msg~)

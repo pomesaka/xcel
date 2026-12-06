@@ -115,11 +115,20 @@ fn save_book(app : App) -> Unit {
       }
       return
     }
-    app.edit_error = "保存できなかった: " +
-      str(field(j, "error")).unwrap_or(
-        "xcel-serve から返事が無い（\{status}）。xcel-serve が動いているかを確かめ、もう一度保存する",
-      )
+    app.edit_error = "保存できなかった: " + save_failure_text(status, j)
     show_errors(app)
     render_save(app)
   })
+}
+
+///|
+/// 保存が断られたときの理由。サーバーの error を出す。返事が届かなかった（status が 0）か、読めない返事なら、そう書く。
+fn save_failure_text(status : Int32, j : Json) -> String {
+  match str(field(j, "error")) {
+    Some(e) => e
+    None if status == 0 =>
+      "xcel-serve から返事が無い。xcel-serve が動いているかを確かめ、もう一度保存する"
+    None =>
+      "xcel-serve が読めない返事を返した（\{status}）。xcel-serve を起動し直してから、もう一度保存する"
+  }
 }

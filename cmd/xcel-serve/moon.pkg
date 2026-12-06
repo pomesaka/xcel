@@ -8,6 +8,7 @@ import {
   "pomesaka/xcel/cmd/local",
   "moonbitlang/core/async",
   "moonbitlang/core/async/fs",
+  "moonbitlang/core/async/os_error",
   "moonbitlang/core/async/http",
   "moonbitlang/core/async/process",
   "moonbitlang/core/async/socket",

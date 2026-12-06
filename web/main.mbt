@@ -127,8 +127,6 @@ priv struct App {
   mut flashes : Array[Flash]
   /// 帯に積んだ、ほかの書き手の変更の知らせ（flash_ui.mbt）。人が移るか閉じるまで残す
   mut notices : Array[Notice]
-  /// 知らせから別のシートへ移るときの先。開いた後に中央へ寄せて光らせ直す
-  mut arrive : (String, @core.Range)?
   /// エージェントの変更の一覧のパネル（agent_ui.mbt）
   agent : AgentPanel
   /// 式に差し込んでいる参照（point_ui.mbt）。打つか、編集を終えると捨てる
@@ -154,8 +152,8 @@ priv struct App {
   mut select_all_asking : Bool
   /// コメントのパネル。
   comments : CommentPanel
-  /// シートを開いた後に選ぶ範囲（行0, 列0, 行1, 列1）。別のシートのコメントを開いたときに使う。
-  mut select_after_open : (Int32, Int32, Int32, Int32)?
+  /// シートを開いた後に選ぶ範囲。別のシートのコメント、リンク、知らせから移るときに使う。
+  mut select_after_open : AfterOpen?
   /// 打つ先のセルの書式（/api/cell の format）。選び直してから届くまでは None。
   mut format_now : FormatState?
   /// 見出しの境を掴んでいる間（resize.mbt）。
@@ -192,6 +190,15 @@ priv struct App {
   mut filling : Filling?
   /// 検索と置換の面（find_ui.mbt）
   find : FindState
+}
+
+///|
+/// シートを開いた後に選ぶ範囲と、光らせ直す範囲。開けなかったか、ほかのシートを開いたら捨てる。
+priv struct AfterOpen {
+  /// 選ぶ範囲（行0, 列0, 行1, 列1）
+  sel : (Int32, Int32, Int32, Int32)
+  /// 縦の中央に寄せて光らせ直す範囲（知らせから移ったとき）
+  flash : @core.Range?
 }
 
 ///|
@@ -1295,13 +1302,19 @@ fn open_sheet(app : App, i : Int32) -> Unit {
     app.edit_when_ready = false
     set_input_text("")
     match app.select_after_open {
-      Some((r0, c0, r1, c1)) => {
+      Some(a) => {
         app.select_after_open = None
-        select_in_grid(app, sv, (r0, c0, r1, c1))
-        arrive_after_open(app, sv)
+        select_in_grid(app, sv, a.sel)
+        // 知らせから移った先は、縦の中央に寄せて光らせ直す（go_to_flash の続き）
+        if a.flash is Some(r) {
+          center_cell(app, sv, r.start.row, r.start.col)
+          reflash(app, sv.name, r)
+        }
       }
       None => select_cell(app, 0, 0)
     }
+    // 知らせの文は今のシートで「S!」を省くので、開いたシートで作り直す
+    render_notice(app)
     // 開いた検索の面の数を、開いたシートで数え直す
     refresh_find(app)
     // 最初に開いたときだけ格子に focus を置く。タブをキーで切り替えたときは、タブに focus を残す
@@ -1354,7 +1367,6 @@ fn main {
     move_error: "",
     flashes: [],
     notices: [],
-    arrive: None,
     agent: AgentPanel::new(),
     follow_seq: -1,
     note_sel: None,

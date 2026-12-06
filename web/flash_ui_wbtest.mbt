@@ -1,43 +1,51 @@
 ///|
-test "writer_label: 自分の書き込みは知らせず、CLI は「CLI から」、ほかの画面は「ほかの画面で」" {
-  assert_eq(writer_label("me", "me"), None)
-  assert_eq(writer_label("", "me"), Some("CLI から"))
-  assert_eq(writer_label("other", "me"), Some("ほかの画面で"))
+test "author_of: 自分の書き込みは知らせず、名乗りが空なら CLI、ほかはほかの画面" {
+  // (名乗り, 期待, 帯の言い方)
+  let cases : Array[(String, Author?, String?)] = [
+    ("me", None, None),
+    ("", Some(Cli), Some("CLI から")),
+    ("other", Some(OtherScreen), Some("ほかの画面で")),
+  ]
+  for c in cases {
+    let got = author_of(c.0, "me")
+    assert_eq(got, c.1, msg=c.0)
+    assert_eq(got.map(a => a.label()), c.2, msg=c.0)
+  }
 }
 
 ///|
 test "changed_of_event: 版を上げる event の種類ごとに、変えた所と動きを読む" {
   // (event の名前, data, 期待（シート, 範囲の綴り, 動き）)
-  let cases : Array[(String, Json, (String, Array[String], String)?)] = [
+  let cases : Array[(String, Json, (String, Array[String], Phrase)?)] = [
     (
       "change",
       { "sheet": "S", "written": [{ "at": "B2" }, { "at": "C3" }] },
-      Some(("S", ["B2", "C3"], "に書いた")),
+      Some(("S", ["B2", "C3"], After("に書いた"))),
     ),
     (
       "format",
       { "sheet": "S", "range": "A1:B2" },
-      Some(("S", ["A1:B2"], "の書式を変えた")),
+      Some(("S", ["A1:B2"], After("の書式を変えた"))),
     ),
     (
       "merge",
       { "sheet": "S", "removed": ["A1:B2", "D1:E1"] },
-      Some(("S", ["A1:B2", "D1:E1"], "の結合を変えた")),
+      Some(("S", ["A1:B2", "D1:E1"], After("の結合を変えた"))),
     ),
     (
       "size",
       { "sheet": "S", "axis": "cols", "before": [{ "at": 2, "count": 2 }] },
-      Some(("S", ["C:D"], "の大きさを変えた")),
+      Some(("S", ["C:D"], After("の大きさを変えた"))),
     ),
     (
       "hidden",
       { "sheet": "S", "axis": "rows", "before": [{ "at": 4, "count": 1 }] },
-      Some(("S", ["5:6"], "の表示と非表示を変えた")),
+      Some(("S", ["5:6"], After("の表示と非表示を変えた"))),
     ),
     (
       "autofilter",
       { "sheet": "S", "filter": { "range": "A1:D9" } },
-      Some(("S", ["A1:D9"], "のフィルターを変えた")),
+      Some(("S", ["A1:D9"], After("のフィルターを変えた"))),
     ),
     (
       "rows",
@@ -45,7 +53,7 @@ test "changed_of_event: 版を上げる event の種類ごとに、変えた所�
         "sheet": "S",
         "edit": { "axis": "rows", "kind": "insert", "at": 2, "count": 3 },
       },
-      Some(("S", ["3:5"], "3行目に3行を挿入した")),
+      Some(("S", ["3:5"], Placed("3行目に3行を挿入した"))),
     ),
     (
       "rows",
@@ -53,7 +61,7 @@ test "changed_of_event: 版を上げる event の種類ごとに、変えた所�
         "sheet": "S",
         "edit": { "axis": "cols", "kind": "delete", "at": 1, "count": 4 },
       },
-      Some(("S", ["B:B"], "B列から4列を削除した")),
+      Some(("S", ["B:B"], Placed("B列から4列を削除した"))),
     ),
     (
       "rows",
@@ -67,37 +75,37 @@ test "changed_of_event: 版を上げる event の種類ごとに、変えた所�
           "across": { "first": 1, "last": 2 },
         },
       },
-      Some(("S", ["B3:C4"], "にセルを挿入した")),
+      Some(("S", ["B3:C4"], After("にセルを挿入した"))),
     ),
     (
       "move",
       { "sheet": "S", "to_sheet": "T", "to": "E5:F6" },
-      Some(("T", ["E5:F6"], "へ動かした")),
+      Some(("T", ["E5:F6"], After("へ動かした"))),
     ),
     (
       "sort",
       { "sheet": "S", "range": "A2:C9" },
-      Some(("S", ["A2:C9"], "を並べ替えた")),
+      Some(("S", ["A2:C9"], After("を並べ替えた"))),
     ),
     (
       "rules",
       { "sheet": "S" },
-      Some(("S", [], "の条件付き書式か入力規則を変えた")),
+      Some(("S", [], After("の条件付き書式か入力規則を変えた"))),
     ),
     (
       "sheets",
       { "sheet": "S", "op": "add" },
-      Some(("S", [], "シート S を足した")),
+      Some(("S", [], Named("シート S を足した"))),
     ),
     (
       "sheets",
       { "sheet": "T", "op": "rename", "from": "S" },
-      Some(("T", [], "シート S の名前を T に変えた")),
+      Some(("T", [], Named("シート S の名前を T に変えた"))),
     ),
     (
       "sheets",
       { "sheet": "S", "op": "delete" },
-      Some(("S", [], "シート S を消した")),
+      Some(("S", [], Named("シート S を消した"))),
     ),
     ("saved", { "sheet": "S" }, None),
     ("change", { "written": [] }, None),
@@ -111,7 +119,7 @@ test "changed_of_event: 版を上げる event の種類ごとに、変えた所�
   }
   for c in cases {
     let got = changed_of_event(c.0, c.1).map(x => {
-      (x.sheet, x.ranges.map(range_text), x.verb)
+      (x.sheet, x.ranges.map(range_text), x.phrase)
     })
     assert_eq(got, c.2, msg=c.0 + " " + c.1.stringify())
   }
@@ -129,8 +137,7 @@ test "notice_text: 今のシートなら S! を省き、範囲が 2 つ以上な
   let c = (ranges, verb) => {
     sheet: "S",
     ranges,
-    verb,
-    whole: false,
+    phrase: After(verb),
     reachable: true,
   }
   // (変えた所, 今のシート, 期待)
@@ -150,7 +157,7 @@ test "notice_text: 今のシートなら S! を省き、範囲が 2 つ以上な
     (
       c([r("D4"), r("E5"), r("F6")], "に書いた"),
       "S",
-      "CLI から D4 など3か所 に書いた",
+      "CLI から D4 など3か所に書いた",
     ),
     (rows(4, 1), "S", "CLI から 5行目に1行を挿入した"),
     (rows(4, 1), "T", "CLI から シート S の5行目に1行を挿入した"),
@@ -161,74 +168,75 @@ test "notice_text: 今のシートなら S! を省き、範囲が 2 つ以上な
     ),
   ]
   for x in cases {
-    assert_eq(notice_text("CLI から", x.0, x.1), x.2)
+    assert_eq(notice_text(Cli, x.0, x.1), x.2)
   }
 }
 
 ///|
-test "notice_view: 1 件は出来事と移る先、2 件からは件数でまとめ、CLI があれば一覧を開く" {
-  let n = (label : String, sheet : String, at : String?, reachable : Bool) => Notice::{
-    label,
-    agent: label == "CLI から",
-    text: "\{label} の出来事",
-    sheet,
-    at: at.map(a => @core.Range::parse(a).unwrap()),
-    reachable,
+test "notice_view: 1 件は今のシートで作った文と移る先、2 件からは回数でまとめ、CLI があれば一覧を開く" {
+  let n = (author : Author, sheet : String, at : String?, reachable : Bool) => Notice::{
+    author,
+    changed: {
+      sheet,
+      ranges: match at {
+        Some(a) => [@core.Range::parse(a).unwrap()]
+        None => []
+      },
+      phrase: After("に書いた"),
+      reachable,
+    },
   }
   let show = (v : (String, (String, NoticeGo)?)?) => {
     v.map(x => (x.0, x.1.map(g => g.0)))
   }
-  // (知らせ, 期待（文, ボタンの文）)
-  let cases : Array[(Array[Notice], (String, String?)?)] = [
-    ([], None),
+  // (知らせ, 今のシート, 期待（文, ボタンの文）)
+  let cases : Array[(Array[Notice], String, (String, String?)?)] = [
+    ([], "S", None),
     (
-      [n("CLI から", "S", Some("A250"), true)],
-      Some(("CLI から の出来事", Some("A250 へ移る"))),
+      [n(Cli, "S", Some("A250"), true)],
+      "S",
+      Some(("CLI から A250 に書いた", Some("A250 へ移る"))),
+    ),
+    // 積んだ後にほかのシートへ移ったら、どのシートの話かを文に書く
+    (
+      [n(Cli, "S", Some("A250"), true)],
+      "T",
+      Some(("CLI から S!A250 に書いた", Some("A250 へ移る"))),
     ),
     (
-      [n("CLI から", "T", Some("B2"), true)],
-      Some(("CLI から の出来事", Some("B2 へ移る"))),
-    ),
-    (
-      [n("CLI から", "T", None, true)],
-      Some(("CLI から の出来事", Some("シートを開く"))),
+      [n(Cli, "T", None, true)],
+      "S",
+      Some(("CLI から シート T に書いた", Some("シートを開く"))),
     ),
     // 消したシートには移れない
     (
-      [n("CLI から", "T", None, false)],
-      Some(("CLI から の出来事", None)),
+      [n(Cli, "T", None, false)],
+      "S",
+      Some(("CLI から シート T に書いた", None)),
+    ),
+    (
+      [n(Cli, "S", Some("A1"), true), n(Cli, "S", Some("B1"), true)],
+      "S",
+      Some(("CLI から2回変えた", Some("一覧を開く"))),
     ),
     (
       [
-        n("CLI から", "S", Some("A1"), true),
-        n("CLI から", "S", Some("B1"), true),
+        n(OtherScreen, "S", Some("A1"), true),
+        n(OtherScreen, "S", Some("B1"), true),
       ],
-      Some(("CLI から2か所を変えた", Some("一覧を開く"))),
+      "S",
+      Some(("ほかの画面で2回変えた", Some("最後の所へ移る"))),
     ),
     (
-      [
-        n("ほかの画面で", "S", Some("A1"), true),
-        n("ほかの画面で", "S", Some("B1"), true),
-      ],
+      [n(OtherScreen, "S", Some("A1"), true), n(Cli, "S", None, true)],
+      "S",
       Some(
-        ("ほかの画面で2か所を変えた", Some("最後の所へ移る")),
-      ),
-    ),
-    (
-      [
-        n("ほかの画面で", "S", Some("A1"), true),
-        n("CLI から", "S", None, true),
-      ],
-      Some(
-        (
-          "CLI とほかの画面から2か所を変えた",
-          Some("一覧を開く"),
-        ),
+        ("CLI とほかの画面から2回変えた", Some("一覧を開く")),
       ),
     ),
   ]
   for c in cases {
-    assert_eq(show(notice_view(c.0)), c.1)
+    assert_eq(show(notice_view(c.0, c.1)), c.2)
   }
 }
 

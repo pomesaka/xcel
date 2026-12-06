@@ -51,6 +51,23 @@ fn Edits::logs(self : Edits, client : String) -> (ChangeLog, ChangeLog) {
 }
 
 ///|
+/// 書き手 client がセル key を書いた。相手の記録から外し（値が同じでも外す。最後に書いたのが誰かで決める）、
+/// 中身が変わったなら（changed）自分の記録に書く直前の中身 before を残す。1 つのセルは、最後に書いた書き手の記録だけにある。
+fn Edits::wrote(
+  self : Edits,
+  client : String,
+  key : @calc.CellKey,
+  before : @view.Entry,
+  changed~ : Bool,
+) -> Unit {
+  let (mine, theirs) = self.logs(client)
+  theirs.cells.remove(key)
+  if changed {
+    mine.track(key, before)
+  }
+}
+
+///|
 /// 両方の記録。行の編集、シートの編集、元に戻した後の掃除のように、書き手に関わらず同じに合わせるときに使う。
 fn Edits::both_logs(self : Edits) -> Array[ChangeLog] {
   [self.human, self.agent]

@@ -263,11 +263,12 @@ fn apply_move(
   // 動いたセルを指していたために綴りの変わった、動かない式も記録する（動いたセルの式は touched にある）
   for r in moved.rewritten {
     if r.sheet == r.before_sheet && r.at == r.before_at {
-      // 綴りを変えたのは書き手なので、相手の記録から外す（1 つのセルは最後に書き換えた書き手の記録だけ）
-      theirs.cells.remove({ sheet: r.sheet, at: r.at, })
-      mine.track(
+      // 綴りを変えたのは書き手なので、相手の記録から外す
+      edits.wrote(
+        req.client,
         { sheet: r.sheet, at: r.at, },
         Formula(@formula.display_formula(r.before)),
+        changed=true,
       )
     }
   }

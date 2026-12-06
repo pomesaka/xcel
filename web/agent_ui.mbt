@@ -153,6 +153,8 @@ fn load_agent_changes(app : App) -> Unit {
 
 ///|
 /// パネルを開く（帯の知らせの「一覧を開く」）。コメントのパネルは閉じる（同じ置き場）。
+/// FIXME: 「両方は開かない」を comments.open と agent.open の 2 つの Bool で守っている。App に Side { Closed | Comments | Agent } を
+/// 1 つ持たせて型で止める。今は、シートを開く前（comment_around が None）だとコメントのパネルが描き直されずに残る
 fn open_agent_changes(app : App) -> Unit {
   if app.comments.open {
     app.comments.open = false
@@ -191,9 +193,9 @@ fn agent_action(app : App, kind : String, arg : Int32) -> Unit {
           p.load = Ready([])
           announce("エージェントの変更を見たことにした", false)
         } else {
-          p.load = Failed(
-            "見たことにできなかった。xcel-serve が動いているかを確かめ、もう一度押す",
-          )
+          // 一覧は読めているので消さず、断りだけを帯の下に出す
+          app.edit_error = "エージェントの変更を見たことにできなかった（\{status}）。xcel-serve が動いているかを確かめ、もう一度「見た」を押す"
+          show_errors(app)
         }
         // 「見た」のボタンは空の一覧では隠れるので、focus をパネルの見出しに移す（body に落とさない）
         render_agent(app, focus=true)

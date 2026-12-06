@@ -37,3 +37,21 @@ test "save_button: 押せるのは保存していない変更があるときだ�
     ],
   )
 }
+
+///|
+test "save_failure_text: サーバーの error を出し、届かない返事と読めない返事を分ける" {
+  // (状態, 返事, 含む文字)
+  let cases : Array[(Int32, Json, String)] = [
+    (
+      409,
+      { "error": "読み取り専用なので保存できない" },
+      "読み取り専用",
+    ),
+    (0, Json::null(), "返事が無い"),
+    (502, Json::null(), "読めない返事を返した（502）"),
+  ]
+  for c in cases {
+    let t = save_failure_text(c.0, c.1)
+    assert_true(t.contains(c.2), msg=t)
+  }
+}

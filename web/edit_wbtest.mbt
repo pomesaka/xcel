@@ -1868,3 +1868,22 @@ test "shift_lines: 版を持つ移動と並べ替えの歩は残し（送ると�
     assert_eq(h.undo.length() == 1, c.2, msg=c.0)
   }
 }
+
+///|
+test "scroll_to_center: 固定した行の後ろの真ん中に置き、上の端より前には戻さない" {
+  let rows = Axis::new(Array::make(1000, 20.0))
+  // (固定した行の数, 行の番号, 見える高さ, 今のスクロール, 期待)
+  let cases : Array[(Int32, Int32, Double, Double, Double)] = [
+    (0, 100, 200.0, 0.0, 2000.0 - 90.0),
+    (0, 2, 200.0, 50.0, 0.0),
+    (2, 100, 240.0, 0.0, 2000.0 - 40.0 - 90.0),
+    (2, 1, 240.0, 70.0, 70.0),
+  ]
+  for c in cases {
+    assert_eq(
+      scroll_to_center(rows, c.0, c.1, c.2, c.3),
+      c.4,
+      msg=c.1.to_string(),
+    )
+  }
+}

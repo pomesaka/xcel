@@ -182,7 +182,7 @@ fn open_comment(app : App, id : String) -> Unit {
     _ =>
       match app.names.search(c.sheet) {
         Some(k) => {
-          app.select_after_open = Some((r0, c0, r1, c1))
+          app.select_after_open = Some({ sel: (r0, c0, r1, c1), flash: None, })
           open_sheet(app, k)
         }
         // 非表示のシートのコメントは、範囲を選ばずにやりとりだけを出す
