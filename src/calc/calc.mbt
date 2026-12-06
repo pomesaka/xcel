@@ -2085,7 +2085,8 @@ fn Calc::style_at(self : Calc, sheet : String, at : @core.CellRef) -> Int32 {
 ///|
 /// 行の挿入か削除（@core.LineEdit）を当て、依存を作り直し、要る式だけを計算し直す。
 /// 計算し直すのは、参照がずれて綴りの変わった式、位置で値の変わる式（ROW() のような）が動いたもの、
-/// 動いたか消えたセルの位置を読む式（`SUM(A:A)` のように綴りの変わらない式も）と、それらの下流。
+/// 動いたか消えたセルの位置を読む式（`SUM(A:A)` のように綴りの変わらない式も）、綴りの変わった名前を使う式
+/// （Calc::name_readers）と、それらの下流。
 /// 依存を作り直すので、評価で決まる参照（OFFSET など）を持つ式と揮発性の関数は、読む先をまだ覚えていない式として
 /// 編集のたびに全部計算し直す。ほかの式は今の値を残す。
 /// 書き戻せない編集（表のあるシートなど）は通るので、受ける口（サーバー）は先に src/xlsx の Book::check_line_edit で確かめる。
@@ -2106,6 +2107,7 @@ pub fn Calc::edit_lines(
       orphaned.push(r)
     }
   }
+  let names_before = self.book.defined_names()
   let done = self.book.apply_line_edit(
     name,
     edit,
@@ -2157,6 +2159,11 @@ pub fn Calc::edit_lines(
   for p in edited.moved {
     let key = { sheet: p.0, at: p.1, }
     if self.formulas.get(key) is Some(f) && f.expr.depends_on_position() {
+      seeds.push(key)
+    }
+  }
+  for key in self.name_readers(names_before) {
+    if !seeds.contains(key) {
       seeds.push(key)
     }
   }

@@ -121,7 +121,13 @@ fn apply_sheet(
   // 削除で #REF! になった式（名前の定義を通して読む式を含む）とその下流だけを計算し直す
   let mut changed = 0
   if edit is Delete(..) {
-    for p in deleted_readers(book, names_before, report.rewritten) {
+    let readers = report.rewritten.copy()
+    for k in state.calc.name_readers(names_before) {
+      if !readers.contains((k.sheet, k.at)) {
+        readers.push((k.sheet, k.at))
+      }
+    }
+    for p in readers {
       guard book.sheet(p.0).bind(s => s.get(p.1)) is Some(cell) else {
         continue
       }
@@ -192,61 +198,4 @@ fn rename_pending(
   for k in kept {
     pending[k.0] = k.1
   }
-}
-
-///|
-/// シートを消した後に計算し直すセル。式の綴りが変わったセル（rewritten）と、綴りが変わった名前の定義を
-/// （ほかの名前を通しても）読む式のセル。名前は大文字小文字を区別せず、シートだけの名前も同じ名前として広めに拾う。
-fn deleted_readers(
-  book : @core.Workbook,
-  names_before : Array[@core.DefinedName],
-  rewritten : Array[(String, @core.CellRef)],
-) -> Array[(String, @core.CellRef)] {
-  let before : Map[String, Array[String]] = Map([])
-  for n in names_before {
-    let k = n.name.to_lower()
-    match before.get(k) {
-      Some(a) => a.push(n.formula)
-      None => before[k] = [n.formula]
-    }
-  }
-  let names = book.defined_names()
-  let uses = (text : String) => {
-    (@formula.parse(text) catch { _ => return [] })
-    .defined_names()
-    .map(x => x.to_lower())
-  }
-  let affected : Set[String] = Set([])
-  for n in names {
-    if before.get(n.name.to_lower()) is Some(a) && !a.contains(n.formula) {
-      affected.insert(n.name.to_lower())
-    }
-  }
-  // 変わった名前を読む名前も、変わった名前とみなす
-  let mut grew = !affected.is_empty()
-  while grew {
-    grew = false
-    for n in names {
-      let k = n.name.to_lower()
-      if !affected.contains(k) &&
-        uses(n.formula).iter().any(x => affected.contains(x)) {
-        affected.insert(k)
-        grew = true
-      }
-    }
-  }
-  let out = rewritten.copy()
-  if affected.is_empty() {
-    return out
-  }
-  for s in book.sheets() {
-    for p in s.cells() {
-      guard p.1.formula is Some(f) else { continue }
-      if uses(f.text).iter().any(x => affected.contains(x)) &&
-        !out.iter().any(o => o.0 == s.name() && o.1 == p.0) {
-        out.push((s.name(), p.0))
-      }
-    }
-  }
-  out
 }
