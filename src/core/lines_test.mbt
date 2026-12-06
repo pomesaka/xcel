@@ -144,7 +144,7 @@ fn edit_sheet() -> @core.Sheet {
   .set_row_info(
     3,
     Some({
-      height: Some(30.0),
+      height: Some(Custom(30.0)),
       hidden: false,
       style: Some(1),
       outline_level: 0,
@@ -284,8 +284,8 @@ test "挿入した行は、上の行の情報とセルの書式の番号を写�
   // 行 4 の情報（高さ 30）の行を写す: 行 5 の前に入れる
   let s = edit_sheet()
   s.apply_line_edit("S", ins(4, 1), keep_formulas).unwrap()
-  assert_eq(s.row_info(3).bind(i => i.height), Some(30.0))
-  assert_eq(s.row_info(4).bind(i => i.height), Some(30.0))
+  assert_eq(s.row_info(3).bind(i => i.height), Some(Custom(30.0)))
+  assert_eq(s.row_info(4).bind(i => i.height), Some(Custom(30.0)))
   assert_eq(s.row_info(5), None)
   // 値は写さない: C5 の行（4）の下に入れても C6 は空
   let s = edit_sheet()

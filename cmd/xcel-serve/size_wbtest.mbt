@@ -71,6 +71,10 @@ test "POST /api/rows/height と /api/cols/width: 誤った要求は断り、何�
     (Rows, "{\"sheet\":\"Zeta\",\"at\":0,\"count\":65537,\"height\":10}", 400),
     (Cols, "{\"sheet\":\"Nope\",\"at\":0,\"width\":10}", 404),
     (Cols, "{\"sheet\":\"Zeta\",\"at\":0,\"width\":10,\"base\":5}", 400),
+    // fit は行の高さの数だけに付ける
+    (Cols, "{\"sheet\":\"Zeta\",\"at\":0,\"width\":10,\"fit\":true}", 400),
+    (Rows, "{\"sheet\":\"Zeta\",\"at\":0,\"height\":10,\"fit\":\"yes\"}", 400),
+    (Rows, "{\"sheet\":\"Zeta\",\"at\":0,\"height\":null,\"fit\":true}", 400),
   ]
   for c in cases {
     let s = write_state()
@@ -167,10 +171,146 @@ test "POST /api/cols/width: 元に戻すは、書いた後にほかで変えた�
     Some(30.0),
     None,
   ])
-  assert_eq(get(undo, "skipped"), [{ "at": 1, "count": 1, "width": 30 }])
+  assert_eq(get(undo, "skipped"), [
+    { "at": 1, "count": 1, "width": 30, "why": "changed" },
+  ])
   // 元に戻した返事の before は、戻した列だけ（やり直しで B 列を書かない）
   assert_eq(get(undo, "before"), [
     { "at": 0, "count": 1, "width": 12.5, "expect": Json::null() },
     { "at": 2, "count": 1, "width": 12.5, "expect": Json::null() },
   ])
+}
+
+///|
+/// 行 4 から 6 の高さを (種類, 高さ) で読む。種類は "custom"、"fitted"、既定は "none"。
+fn kinds(z : @core.Sheet, rows : Array[Int32]) -> Array[(String, Double)] {
+  rows.map(r => {
+    match z.row_height_kind(r) {
+      Some(Custom(h)) => ("custom", h)
+      Some(Fitted(h)) => ("fitted", h)
+      None => ("none", 0.0)
+    }
+  })
+}
+
+///|
+test "POST /api/rows/height の fit: 中身に合わせた高さで書き、前が中身に合わせた高さの範囲だけ before に fit を付ける" {
+  let s = write_state()
+  let e = Edits::new()
+  let z = s.book.sheet("Zeta").unwrap()
+  z.set_row_height(5, 5, Some(Fitted(20.0))).unwrap()
+  let (status, reply, changed) = handle_size(
+    s,
+    e,
+    Rows,
+    "{\"sheet\":\"Zeta\",\"at\":4,\"count\":2,\"height\":30,\"fit\":true}",
+  )
+  assert_eq((status, changed, e.version), (200, true, 1))
+  assert_eq(kinds(z, [4, 5]), [("fitted", 30.0), ("fitted", 30.0)])
+  assert_eq(get(reply, "before"), [
+    { "at": 4, "count": 1, "height": Json::null(), "expect": 30 },
+    { "at": 5, "count": 1, "height": 20, "expect": 30, "fit": true },
+  ])
+  assert_eq(get(reply, "skipped"), [])
+  // 同じ高さの送り直しは版を上げない
+  let (_, _, changed) = handle_size(
+    s,
+    e,
+    Rows,
+    "{\"sheet\":\"Zeta\",\"at\":4,\"count\":2,\"height\":30,\"fit\":true}",
+  )
+  assert_eq((changed, e.version), (false, 1))
+  // fit の無い同じ数は、手で決めた高さに替わる（種類だけが替わっても変更）
+  let (_, reply, changed) = handle_size(
+    s,
+    e,
+    Rows,
+    "{\"sheet\":\"Zeta\",\"at\":4,\"height\":30}",
+  )
+  assert_eq((changed, e.version), (true, 2))
+  assert_eq(kinds(z, [4]), [("custom", 30.0)])
+  assert_eq(get(reply, "before"), [
+    { "at": 4, "count": 1, "height": 30, "expect": 30, "fit": true },
+  ])
+}
+
+///|
+test "POST /api/rows/height の fit: 手で決めた高さの行は書かず、skipped に why custom で返す" {
+  // (説明, 範囲の最初, 数, (変えたか, 版), 書いた後の行 4〜6, before, skipped)
+  let cases : Array[
+    (String, Int32, Int32, (Bool, Int32), Array[(String, Double)], Json, Json),
+  ] = [
+    (
+      "1 行",
+      5,
+      1,
+      (false, 0),
+      [("none", 0.0), ("custom", 20.0), ("none", 0.0)],
+      [],
+      [{ "at": 5, "count": 1, "height": 20, "why": "custom" }],
+    ),
+    (
+      "範囲の真ん中だけ",
+      4,
+      3,
+      (true, 1),
+      [("fitted", 40.0), ("custom", 20.0), ("fitted", 40.0)],
+      [
+        { "at": 4, "count": 1, "height": Json::null(), "expect": 40 },
+        { "at": 6, "count": 1, "height": Json::null(), "expect": 40 },
+      ],
+      [{ "at": 5, "count": 1, "height": 20, "why": "custom" }],
+    ),
+  ]
+  for c in cases {
+    let s = write_state()
+    let e = Edits::new()
+    let z = s.book.sheet("Zeta").unwrap()
+    z.set_row_height(5, 5, Some(Custom(20.0))).unwrap()
+    let (status, reply, changed) = handle_size(
+      s,
+      e,
+      Rows,
+      "{\"sheet\":\"Zeta\",\"at\":\{c.1},\"count\":\{c.2},\"height\":40,\"fit\":true}",
+    )
+    assert_eq(status, 200, msg=c.0)
+    assert_eq((changed, e.version), c.3, msg=c.0)
+    assert_eq(kinds(z, [4, 5, 6]), c.4, msg=c.0)
+    assert_eq(get(reply, "before"), c.5, msg=c.0)
+    assert_eq(get(reply, "skipped"), c.6, msg=c.0)
+  }
+}
+
+///|
+test "POST /api/rows/height: 元に戻すは高さの種類まで戻し、expect の付いた fit は手で決めた高さの行も書く" {
+  let s = write_state()
+  let e = Edits::new()
+  let z = s.book.sheet("Zeta").unwrap()
+  // 中身に合わせた 20 の行を手で 40 にして、元に戻す
+  z.set_row_height(4, 4, Some(Fitted(20.0))).unwrap()
+  let (_, reply, _) = handle_size(
+    s,
+    e,
+    Rows,
+    "{\"sheet\":\"Zeta\",\"at\":4,\"height\":40}",
+  )
+  guard get(reply, "before") is Array([Object(b)]) else { fail("before") }
+  let undo = Json::object(b.copy()..set("sheet", Json::string("Zeta")))
+  let (_, _, changed) = handle_size(s, e, Rows, undo.stringify())
+  assert_true(changed)
+  assert_eq(kinds(z, [4]), [("fitted", 20.0)])
+  // 既定の行を fit で 40 にした後、ほかで手で 40 にしても、元に戻す（expect 付き）は既定に戻す
+  let (_, reply, _) = handle_size(
+    s,
+    e,
+    Rows,
+    "{\"sheet\":\"Zeta\",\"at\":6,\"height\":40,\"fit\":true}",
+  )
+  z.set_row_height(6, 6, Some(Custom(40.0))).unwrap()
+  guard get(reply, "before") is Array([Object(b)]) else { fail("before") }
+  let undo = Json::object(b.copy()..set("sheet", Json::string("Zeta")))
+  let (_, reply, changed) = handle_size(s, e, Rows, undo.stringify())
+  assert_true(changed)
+  assert_eq(kinds(z, [6]), [("none", 0.0)])
+  assert_eq(get(reply, "skipped"), [])
 }

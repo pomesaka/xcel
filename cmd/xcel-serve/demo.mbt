@@ -122,7 +122,7 @@ fn demo_book(rows : Int32, cols : Int32) -> @core.Workbook {
   .set_row_info(
     0,
     Some({
-      height: Some(30.0),
+      height: Some(Custom(30.0)),
       hidden: false,
       style: None,
       outline_level: 0,

@@ -92,7 +92,7 @@ test "行の情報と高さ" {
     s.set_row_info(
       2,
       Some({
-        height: Some(30.0),
+        height: Some(Custom(30.0)),
         hidden: false,
         style: None,
         outline_level: 0,
@@ -521,7 +521,7 @@ test "Sheet::set_row_height: 高さだけを替え、既定だけになった行
   .set_row_info(
     1,
     Some({
-      height: Some(20.0),
+      height: Some(Custom(20.0)),
       hidden: true,
       style: None,
       outline_level: 0,
@@ -533,7 +533,7 @@ test "Sheet::set_row_height: 高さだけを替え、既定だけになった行
   .set_row_info(
     2,
     Some({
-      height: Some(20.0),
+      height: Some(Custom(20.0)),
       hidden: false,
       style: None,
       outline_level: 0,
@@ -541,12 +541,12 @@ test "Sheet::set_row_height: 高さだけを替え、既定だけになった行
     }),
   )
   .unwrap()
-  s.set_row_height(0, 3, Some(30.0)).unwrap()
+  s.set_row_height(0, 3, Some(Custom(30.0))).unwrap()
   assert_eq(s.rows_with_info().map(p => (p.0, p.1.height, p.1.hidden)), [
-    (0, Some(30.0), false),
-    (1, Some(30.0), true),
-    (2, Some(30.0), false),
-    (3, Some(30.0), false),
+    (0, Some(Custom(30.0)), false),
+    (1, Some(Custom(30.0)), true),
+    (2, Some(Custom(30.0)), false),
+    (3, Some(Custom(30.0)), false),
   ])
   s.set_row_height(0, 3, None).unwrap()
   assert_eq(s.rows_with_info().map(p => (p.0, p.1.height, p.1.hidden)), [

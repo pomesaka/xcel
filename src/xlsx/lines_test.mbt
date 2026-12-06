@@ -365,7 +365,7 @@ test "書式を持つ行が多いシートの上に入れても、行を足す�
   assert_eq(model_view(reopened.workbook), model_view(book.workbook))
   assert_eq(
     reopened.workbook.sheet("S").unwrap().row_info(1).bind(i => i.height),
-    Some(20.0),
+    Some(Custom(20.0)),
   )
 }
 
