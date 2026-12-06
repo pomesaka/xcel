@@ -133,13 +133,16 @@ priv suberror Fail {
 ///|
 priv struct Ctx {
   env : Env
+  /// 式のあるセル。ROW() と暗黙の交差に使う。外から渡した Env の cell で始め、ShiftedEval が評価のたびに書き換える
+  mut cell : @core.CellRef
   /// 配列数式として評価するか。true なら、演算子に渡った範囲を暗黙の交差にせず要素ごとに計算する
   array : Bool
   /// 定義された名前をたどった深さ。自分を指す名前で止まらなくなるのを防ぐ
   depth : Int32
-  /// 式の相対参照をずらす行と列の数（Expr::shift と同じずらし方）。名前の中の参照はずらさない
-  drow : Int32
-  dcol : Int32
+  /// 式の相対参照をずらす行と列の数（Expr::shift と同じずらし方）。名前の中の参照はずらさない。
+  /// ShiftedEval が評価のたびに書き換える
+  mut drow : Int32
+  mut dcol : Int32
   /// 囲む LET と LAMBDA が束縛した名前（小文字）と値。後ろのほうが内側で、同じ名前なら後ろを使う。
   /// 定義された名前の中へ入るときは空にする（名前の式からは、使う側の LET の名前は見えない）
   locals : Array[(String, Binding)]
@@ -148,6 +151,8 @@ priv struct Ctx {
   cube_args : Bool
   /// 評価の再帰の深さ。1 つの式の評価（名前と関数の値の中も）で共有する
   budget : Budget
+  /// ずらして評価する式の、行だけ、列だけで決まる部分木の控え（eval_value の memo）
+  memo : ShiftMemo?
 }
 
 ///|
@@ -163,9 +168,11 @@ fn Ctx::top(
   env : Env,
   array~ : Bool = false,
   shift~ : (Int32, Int32) = (0, 0),
+  memo? : ShiftMemo,
 ) -> Ctx {
   {
     env,
+    cell: env.cell,
     array,
     depth: 0,
     drow: shift.0,
@@ -173,6 +180,7 @@ fn Ctx::top(
     locals: [],
     cube_args: false,
     budget: { depth: 0, },
+    memo,
   }
 }
 
@@ -187,12 +195,18 @@ pub fn evaluate(expr : Expr, env : Env, array~ : Bool = false) -> Val {
 /// （`=A1` の A1 が空なら Excel は 0 を表示する）。
 /// shift を渡すと、式を `expr.shift(shift.0, shift.1)` にしてから評価したのと同じ値を、木を作り直さずに出す
 /// （条件付き書式の式は、範囲のセルの数だけずらして評価するため）。
+/// 同じ式を多くのセルへずらして評価するなら、ShiftedEval を使う。
 pub fn eval_value(
   expr : Expr,
   env : Env,
   shift~ : (Int32, Int32) = (0, 0),
 ) -> @core.Value {
-  let ctx = Ctx::top(env, shift~)
+  cell_result(expr, Ctx::top(env, shift~))
+}
+
+///|
+/// eval_value の本体。
+fn cell_result(expr : Expr, ctx : Ctx) -> @core.Value {
   let v = scalar(eval(expr, ctx), ctx) catch { Fail(e) => Error(e) }
   match v {
     Empty => Number(0.0)
@@ -208,7 +222,10 @@ fn eval(e : Expr, ctx : Ctx) -> Val {
     return Scalar(Error(Num))
   }
   ctx.budget.depth += 1
-  let v = eval_node(e, ctx)
+  let v = match ctx.memo {
+    Some(m) => m.eval(e, ctx)
+    None => eval_node(e, ctx)
+  }
   ctx.budget.depth -= 1
   v
 }
@@ -292,7 +309,9 @@ fn eval_node(e : Expr, ctx : Ctx) -> Val {
       }
     Binary(Intersect, l, r) => intersect(eval(l, ctx), eval(r, ctx))
     Binary(op, l, r) =>
-      lift2(eval(l, ctx), eval(r, ctx), ctx, fn(a, b) { binary(op, a, b, ctx) })
+      lift2(operand_of(l, ctx), operand_of(r, ctx), ctx, fn(a, b) {
+        binary(op, a, b, ctx)
+      })
     ArrayConst(rows) => Arr(rows)
     Call(name, args) => call(name, args, ctx)
     Apply(callee, args) =>
@@ -433,6 +452,33 @@ fn make_ref(
 }
 
 ///|
+/// 演算子の項を評価する。式のシートの 1 つのセルなら、参照（Ref）を作らずに値を読む。eval の後に operand を
+/// 通したのと同じ値になる（1 つのセルの参照は、配列の評価でも暗黙の交差でもそのセルの値）。条件付き書式の式は
+/// `CF$3>=$O5` のような比べを範囲のセルの数だけ評価するので、項ごとに参照の物を作らない。
+/// 控え（ShiftMemo）が項の値を持っていれば、セルを引かずにそれを使う。
+fn operand_of(e : Expr, ctx : Ctx) -> Val {
+  guard e is Cell(None, a) else { return eval(e, ctx) }
+  if ctx.memo is Some(m) && m.find_operand(e) is Some(i) {
+    if m.operand_value(i, ctx) is Some(v) {
+      return Scalar(v)
+    }
+    let v = shifted_cell_value(a, ctx)
+    m.keep_operand_value(i, ctx, v)
+    return Scalar(v)
+  }
+  Scalar(shifted_cell_value(a, ctx))
+}
+
+///|
+/// 式のシートの、ずらした a のセルの値。
+fn shifted_cell_value(a : CellAddr, ctx : Ctx) -> @core.Value {
+  match shift_addr(a, ctx.drow, ctx.dcol) {
+    Some(a) => cell_value(ctx, ctx.env.sheet, a.to_cell_ref())
+    None => Error(Ref)
+  }
+}
+
+///|
 fn cell_value(ctx : Ctx, sheet : String, c : @core.CellRef) -> @core.Value {
   (ctx.env.get_cell)(sheet, c)
 }
@@ -446,7 +492,7 @@ fn scalar(v : Val, ctx : Ctx) -> @core.Value raise Fail {
     Arr(rows) => rows[0][0]
     Lambda(_) | Refs(_, _) | Ref3d(_, _) => raise Fail(v.unvalued_error())
     Ref(sheet, r) => {
-      let here = ctx.env.cell
+      let here = ctx.cell
       if r.start == r.end {
         cell_value(ctx, sheet, r.start)
       } else if r.start.col == r.end.col &&

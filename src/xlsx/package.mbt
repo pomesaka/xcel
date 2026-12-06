@@ -63,15 +63,16 @@ fn slice(
 }
 
 ///|
-/// 目次の i 番目の部品を、out へ展開する。out が埋まると grow を呼び、次の配列をもらう。
-/// 展開した大きさを返す。CRC と大きさは、読み手が最後（Done）で確かめる。
+/// 目次の i 番目の部品を、out の先頭から展開する。out が埋まると grow を（配列, 書いた位置）で呼び、
+/// 次に書く配列と位置をもらう（伸ばした配列と同じ位置か、捨てて読むなら同じ配列と 0）。
+/// 最後の配列と、展開した合計の大きさを返す。CRC と大きさは、読み手が最後（Done）で確かめる。
 /// 大きさの上限は目次の大きさにし、目次より多く出る部品は読み手が断る。
 fn Package::inflate(
   self : Package,
   name : String,
   i : Int32,
   out : FixedArray[Byte],
-  grow : (FixedArray[Byte], Int32) -> FixedArray[Byte] raise XlsxError,
+  grow : (FixedArray[Byte], Int32) -> (FixedArray[Byte], Int32) raise XlsxError,
 ) -> (FixedArray[Byte], Int32) raise XlsxError {
   let declared = self.directory.entries()[i].uncompressed_size()
   guard declared <= MAX_PART_BYTES else {
@@ -84,16 +85,25 @@ fn Package::inflate(
     e => raise fail(name, "zip: \{e}")
   }
   let mut out = out
+  // out の中で次に書く位置と、展開した合計
+  let mut pos = 0
   let mut produced = 0
   for input = (b"" : BytesView) {
-    let step = reader.step(input, out.mut_view(start=produced)) catch {
+    let step = reader.step(input, out.mut_view(start=pos)) catch {
       e => raise fail(name, "zip: \{e}")
     }
+    pos += reader.last_produced()
     produced += reader.last_produced()
     match step {
       NeedRead(range) => continue slice(self.bytes, range)
       NeedMoreOutput => {
-        out = grow(out, produced)
+        let (next, at) = grow(out, pos)
+        // 書く先が空のまま続けると、読み手は何も出せずに NeedMoreOutput を返し続け、終わらない
+        guard at < next.length() else {
+          raise fail(name, "zip: no room to inflate into")
+        }
+        out = next
+        pos = at
         continue b""
       }
       Done => break
@@ -122,14 +132,14 @@ fn Package::get(
     name,
     i,
     FixedArray::make(first.to_int(), b'\x00'),
-    (out, produced) => {
+    (out, pos) => {
       // 伸ばすのは目次の大きさと余りの 1 バイトまで。それより多く出る部品は、読み手が上限（open_entry の limits）で断る
       let grown = FixedArray::make(
         @cmp.minimum(out.length().to_int64() * 2L, cap).to_int(),
         b'\x00',
       )
-      out.blit_to(grown, len=produced)
-      grown
+      out.blit_to(grown, len=pos)
+      (grown, pos)
     },
   )
   // 展開を終えた配列は、ここから先で書き換えないので、写さずにバイト列として渡す
@@ -144,7 +154,8 @@ fn Package::verify_rest(self : Package) -> Unit raise XlsxError {
   let scratch = FixedArray::make(64 * 1024, b'\x00')
   for i, e in self.directory.entries() {
     if !self.verified[i] {
-      self.inflate(e.name(), i, scratch, (out, _) => out) |> ignore
+      // 展開したものは持たないので、埋まったら同じ配列の先頭から書き直す
+      self.inflate(e.name(), i, scratch, (out, _) => (out, 0)) |> ignore
     }
   }
 }

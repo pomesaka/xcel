@@ -1,78 +1,208 @@
 ///|
-/// 開始タグの属性1つを、書かれたままの部品で持つ。どれも読んでいる文字列の一部を指す。
+/// 開始タグの属性1つを、書かれたままの部品で持つ。どれも読んでいるバイト列（UTF-8）の一部を指す。
 /// `<c  r = 'A1'>` なら、space=`  `、name=`r`、eq=` = `、quote=`'`、raw=`A1`。
 pub(all) struct RawAttr {
-  space : StringView
-  name : StringView
-  eq : StringView
+  space : BytesView
+  name : BytesView
+  eq : BytesView
   quote : Quote
-  raw : StringView
+  raw : BytesView
 }
 
 ///|
 /// 開始タグ。tail は最後の属性の後ろから `>` か `/>` までの空白。
+/// 属性は、名前の後ろから tail の前までの書かれたままの並び（attr_text）で持ち、`attr` か `attrs` で読む。
+/// WHY 属性ごとに RawAttr を作らない: シートのセルの数（数十万）だけ開始タグを読み、属性ごとの割り当てと解放が
+/// 開く時間の大きな部分を占めていた。並びは Reader が読むときに確かめているので、切り出しは失敗しない。
 pub(all) struct RawTag {
-  name : StringView
-  attrs : Array[RawAttr]
-  tail : StringView
+  name : BytesView
+  attr_text : BytesView
+  tail : BytesView
   self_closing : Bool
 }
 
 ///|
-/// 引き出し型（pull）で読む1つの出来事。中身は読んでいる文字列の一部を指し、書かれたままの形で返す。
-/// 文字の参照を戻すには、文字データは `unescape_text`、属性は `RawAttr::value` を使う。
-pub(all) enum Event {
-  /// `<?xml ...?>`。中身は `xml` の後ろから `?>` の前まで（先頭の空白を含む）
-  Decl(StringView)
-  StartTag(RawTag)
-  /// `</name tail>`
-  EndTag(name~ : StringView, tail~ : StringView)
-  /// 文字データ。参照は戻していない
-  Text(StringView)
-  /// `<![CDATA[` と `]]>` の間
-  CData(StringView)
-  /// `<!--` と `-->` の間
-  Comment(StringView)
-  /// `<?target rest?>`。rest は target の後ろから `?>` の前まで（先頭の空白を含む）
-  Pi(target~ : StringView, rest~ : StringView)
-  /// `<!DOCTYPE` と `>` の間。内部サブセットの宣言は解釈しない
-  Doctype(StringView)
+/// 開始タグの属性を、割り当てずに前から 1 つずつ読む読み手。`advance` が true を返す間、`name_is` と `raw` で今の属性を見る。
+/// 属性ごとに RawAttr を作らず、名前ごとに並びを読み直さないため、セルの数だけ読むシートで使う。
+pub struct AttrCursor {
+  priv text : BytesView
+  priv mut next : Int32
+  priv mut space : Int32
+  priv mut name : Int32
+  priv mut name_end : Int32
+  priv mut value : Int32
+  priv mut value_end : Int32
 }
 
 ///|
-/// XML の文字列を前から読み、出来事を1つずつ返す。
+pub fn RawTag::cursor(self : RawTag) -> AttrCursor {
+  {
+    text: self.attr_text,
+    next: 0,
+    space: 0,
+    name: 0,
+    name_end: 0,
+    value: 0,
+    value_end: 0,
+  }
+}
+
+///|
+/// 次の属性へ進む。もう無ければ false。並びは Reader が読むときに確かめているので、ここでは確かめない。
+pub fn AttrCursor::advance(self : AttrCursor) -> Bool {
+  let t = self.text
+  let n = t.length()
+  let mut i = self.next
+  if i >= n {
+    return false
+  }
+  self.space = i
+  while i < n && is_space(t.unsafe_get(i).to_int()) {
+    i += 1
+  }
+  self.name = i
+  while i < n && t.unsafe_get(i) != b'=' && !is_space(t.unsafe_get(i).to_int()) {
+    i += 1
+  }
+  self.name_end = i
+  while t.unsafe_get(i) != b'"' && t.unsafe_get(i) != b'\'' {
+    i += 1
+  }
+  let q = t.unsafe_get(i)
+  i += 1
+  self.value = i
+  while t.unsafe_get(i) != q {
+    i += 1
+  }
+  self.value_end = i
+  self.next = i + 1
+  true
+}
+
+///|
+/// 今の属性の名前が name か。接頭辞を含めて比べる。
+pub fn AttrCursor::name_is(self : AttrCursor, name : BytesView) -> Bool {
+  same_bytes(self.text, self.name, self.name_end, name)
+}
+
+///|
+/// 今の属性の書かれたままの値（引用符の内側）。
+pub fn AttrCursor::raw(self : AttrCursor) -> BytesView {
+  self.text[self.value:self.value_end]
+}
+
+///|
+/// 今の属性を RawAttr にする。
+fn AttrCursor::to_attr(self : AttrCursor) -> RawAttr {
+  let t = self.text
+  {
+    space: t[self.space:self.name],
+    name: t[self.name:self.name_end],
+    eq: t[self.name_end:self.value - 1],
+    quote: if t[self.value - 1] == b'"' {
+      Double
+    } else {
+      Single
+    },
+    raw: t[self.value:self.value_end],
+  }
+}
+
+///|
+/// 属性の書かれたままの値（引用符の内側）。名前は接頭辞を含めて比べる。無ければ None。
+pub fn RawTag::attr(self : RawTag, name : BytesView) -> BytesView? {
+  let c = self.cursor()
+  while c.advance() {
+    if c.name_is(name) {
+      return Some(c.raw())
+    }
+  }
+  None
+}
+
+///|
+/// 属性を書かれた順に。
+pub fn RawTag::attrs(self : RawTag) -> Array[RawAttr] {
+  let c = self.cursor()
+  let out = []
+  while c.advance() {
+    out.push(c.to_attr())
+  }
+  out
+}
+
+///|
+/// t[a:b] が name と同じバイトか。
+fn same_bytes(t : BytesView, a : Int32, b : Int32, name : BytesView) -> Bool {
+  guard b - a == name.length() else { return false }
+  for k in 0..<(b - a) {
+    if t.unsafe_get(a + k) != name.unsafe_get(k) {
+      return false
+    }
+  }
+  true
+}
+
+///|
+/// 引き出し型（pull）で読む1つの出来事。中身は読んでいるバイト列の一部を指し、書かれたままの形で返す。
+/// 文字の参照を戻すには、文字データは `unescape_utf8`、属性は `RawAttr::value` を使う。参照の無い部分を
+/// 文字列にするには `utf8_string` を使う。Reader が UTF-8 として確かめた後なので、どれも失敗しない。
+pub(all) enum Event {
+  /// `<?xml ...?>`。中身は `xml` の後ろから `?>` の前まで（先頭の空白を含む）
+  Decl(BytesView)
+  StartTag(RawTag)
+  /// `</name tail>`
+  EndTag(name~ : BytesView, tail~ : BytesView)
+  /// 文字データ。参照は戻していない
+  Text(BytesView)
+  /// `<![CDATA[` と `]]>` の間
+  CData(BytesView)
+  /// `<!--` と `-->` の間
+  Comment(BytesView)
+  /// `<?target rest?>`。rest は target の後ろから `?>` の前まで（先頭の空白を含む）
+  Pi(target~ : BytesView, rest~ : BytesView)
+  /// `<!DOCTYPE` と `>` の間。内部サブセットの宣言は解釈しない
+  Doctype(BytesView)
+}
+
+///|
+/// UTF-8 の XML のバイト列を前から読み、出来事を1つずつ返す。BOM は渡す前に外す。
 /// 木を作らないので、大きなシートを読むときや、変えたセルの所だけを差し替えて書き戻すときに使う。
-/// 出来事の位置は `event_start` と `event_end` で分かる。元の文字列のその範囲が、出来事の書かれたままの形。
-/// 整形式（タグの対応、属性の重複、参照の綴り、根の要素が1つ）は読みながら確かめ、破れていれば XmlError。
+/// WHY 文字列でなくバイト列を読む: 10MB ほどのシートを UTF-16 の String にすると、2 倍の大きさを一時に取る。
+/// 出来事の位置は `event_start` と `event_end` で分かる（バイトの位置）。元のバイト列のその範囲が、出来事の書かれたままの形。
+/// 整形式（タグの対応、属性の重複、参照の綴り、根の要素が1つ、UTF-8 と XML 1.0 の Char）は読みながら確かめ、破れていれば XmlError。
 struct Reader {
-  src : String
+  src : BytesView
   mut pos : Int32
   mut ev_start : Int32
-  stack : Array[StringView]
+  stack : Array[BytesView]
+  /// read_start_tag が属性の名前の位置を控える（タグごとに空にして使い回す）
+  names : Array[Int32]
   mut seen_root : Bool
   mut seen_doctype : Bool
 }
 
 ///|
-pub fn Reader::Reader(src : String) -> Reader {
+pub fn Reader::Reader(src : BytesView) -> Reader {
   {
     src,
     pos: 0,
     ev_start: 0,
     stack: [],
+    names: [],
     seen_root: false,
     seen_doctype: false,
   }
 }
 
 ///|
-/// 直前に返した出来事の、元の文字列での始まり。
+/// 直前に返した出来事の、元のバイト列での始まり。
 pub fn Reader::event_start(self : Reader) -> Int32 {
   self.ev_start
 }
 
 ///|
-/// 直前に返した出来事の、元の文字列での終わり（その次の位置）。
+/// 直前に返した出来事の、元のバイト列での終わり（その次の位置）。
 pub fn Reader::event_end(self : Reader) -> Int32 {
   self.pos
 }
@@ -86,17 +216,23 @@ pub fn Reader::depth(self : Reader) -> Int32 {
 ///|
 /// 属性の意味の値。参照を戻し、書かれたままのタブと改行を空白にする。
 pub fn RawAttr::value(self : RawAttr) -> String {
-  unescape_attr(self.raw)
+  attr_value(self.raw)
+}
+
+///|
+/// 属性の書かれたままの値（`RawTag::attr` が返すもの）を、意味の値にする。`RawAttr::value` と同じ。
+pub fn attr_value(raw : BytesView) -> String {
+  unescape_attr(utf8_string(raw))
 }
 
 ///|
 /// `view` の中に XML 1.0 の Char でない文字があれば断る。`base` は view の始まりの位置。
 fn Reader::check_chars(
   self : Reader,
-  view : StringView,
+  view : BytesView,
   base : Int32,
 ) -> Unit raise XmlError {
-  if first_invalid_char(view) is Some(i) {
+  if first_invalid_utf8(view) is Some(i) {
     raise self.fail("character not allowed in XML", at=base + i)
   }
 }
@@ -110,21 +246,20 @@ fn Reader::fail(self : Reader, message : String, at? : Int32) -> XmlError {
 fn Reader::peek(self : Reader, offset : Int32) -> Int32 {
   let i = self.pos + offset
   if i < self.src.length() {
-    self.src.at(i).to_int()
+    self.src.unsafe_get(i).to_int()
   } else {
     -1
   }
 }
 
 ///|
-fn Reader::view(self : Reader, start : Int32, end : Int32) -> StringView {
+fn Reader::view(self : Reader, start : Int32, end : Int32) -> BytesView {
   self.src.unsafe_view(start~, end~)
 }
 
 ///|
-fn Reader::starts_with(self : Reader, s : String) -> Bool {
-  self.pos + s.length() <= self.src.length() &&
-  self.src.unsafe_range_equal(start=self.pos, s, other_start=0, len=s.length())
+fn Reader::starts_with(self : Reader, s : Bytes) -> Bool {
+  self.view(self.pos, self.src.length()).has_prefix(s)
 }
 
 ///|
@@ -136,25 +271,25 @@ pub fn Reader::next(self : Reader) -> Event? raise XmlError {
   if self.pos >= n {
     if self.stack.length() > 0 {
       let open = self.stack[self.stack.length() - 1]
-      raise self.fail("unclosed element <\{open}>")
+      raise self.fail("unclosed element <\{utf8_string(open)}>")
     }
     if !self.seen_root {
       raise self.fail("no root element")
     }
     return None
   }
-  if src.at(self.pos) != '<' {
+  if src.unsafe_get(self.pos) != b'<' {
     return Some(self.read_text())
   }
   match self.peek(1) {
     '/' => Some(self.read_end_tag())
     '?' => Some(self.read_pi())
     '!' =>
-      if self.starts_with("<!--") {
+      if self.starts_with(b"<!--") {
         Some(self.read_comment())
-      } else if self.starts_with("<![CDATA[") {
+      } else if self.starts_with(b"<![CDATA[") {
         Some(self.read_cdata())
-      } else if self.starts_with("<!DOCTYPE") {
+      } else if self.starts_with(b"<!DOCTYPE") {
         Some(self.read_doctype())
       } else {
         raise self.fail("unknown markup <!")
@@ -169,10 +304,9 @@ fn Reader::read_text(self : Reader) -> Event raise XmlError {
   let n = src.length()
   let start = self.pos
   let in_root = self.stack.length() > 0
-  let all = self.view(0, n)
   let mut i = start
   while i < n {
-    let c = src.at(i).to_int()
+    let c = src.unsafe_get(i).to_int()
     if c == '<' {
       break
     }
@@ -185,23 +319,31 @@ fn Reader::read_text(self : Reader) -> Event raise XmlError {
     }
     if c == '>' &&
       i - 2 >= start &&
-      src.at(i - 1) == ']' &&
-      src.at(i - 2) == ']' {
+      src.unsafe_get(i - 1) == b']' &&
+      src.unsafe_get(i - 2) == b']' {
       raise self.fail("]]> is not allowed in text", at=i - 2)
     }
-    i += self.char_len(all, i, c)
+    i += self.char_len(i, c)
   }
   self.pos = i
   Text(self.view(start, i))
 }
 
 ///|
-/// `src[at]` の `&` から始まる参照を確かめ、`;` の次の位置を返す。
+/// `src[at]` の `&` から始まる参照を確かめ、`;` の次の位置を返す。参照の綴りは ASCII なので、`;` までを文字列にして読む。
 fn Reader::check_reference(self : Reader, at : Int32) -> Int32 raise XmlError {
-  let rest = self.view(at, self.src.length())
-  match decode_reference(rest, 0) {
-    Some((_, next)) => at + next
-    None => raise self.fail("bad reference", at~)
+  let n = self.src.length()
+  let semi = for i in (at + 1)..<n {
+    if self.src.unsafe_get(i) == b';' {
+      break i
+    }
+  } nobreak {
+    raise self.fail("bad reference", at~)
+  }
+  let text = @utf8.decode_lossy(self.view(at, semi + 1))
+  match decode_reference(text, 0) {
+    Some((_, next)) if next == text.length() => semi + 1
+    _ => raise self.fail("bad reference", at~)
   }
 }
 
@@ -218,7 +360,7 @@ fn Reader::skip_space(self : Reader) -> Unit {
 }
 
 ///|
-/// 名前の文字。ASCII の外は、XML 1.0 の範囲を細かく分けずに受け入れる。
+/// 名前の文字（code point）。ASCII の外は、XML 1.0 の範囲を細かく分けずに受け入れる。
 fn is_name_start(c : Int32) -> Bool {
   (c >= 'a' && c <= 'z') ||
   (c >= 'A' && c <= 'Z') ||
@@ -237,14 +379,37 @@ fn is_name_char(c : Int32) -> Bool {
 }
 
 ///|
-fn Reader::read_name(self : Reader) -> StringView raise XmlError {
+fn Reader::read_name(self : Reader) -> BytesView raise XmlError {
   let start = self.pos
-  guard is_name_start(self.peek(0)) else { raise self.fail("expected a name") }
-  self.pos += 1
-  while is_name_char(self.peek(0)) {
-    self.pos += 1
+  guard self.name_char_len(true) is len && len > 0 else {
+    raise self.fail("expected a name")
+  }
+  self.pos += len
+  while self.name_char_len(false) is len && len > 0 {
+    self.pos += len
   }
   self.view(start, self.pos)
+}
+
+///|
+/// pos から始まる名前の文字のバイトの数。名前の文字でなければ 0。ASCII の外は UTF-8 として読めるものだけを受ける。
+fn Reader::name_char_len(self : Reader, first : Bool) -> Int32 {
+  let c = self.peek(0)
+  if c < 0 {
+    0
+  } else if c < 0x80 {
+    let ok = if first { is_name_start(c) } else { is_name_char(c) }
+    if ok {
+      1
+    } else {
+      0
+    }
+  } else {
+    match utf8_decode_at(self.src, self.pos) {
+      Some((cp, len)) if is_name_char(cp) && is_xml_char(cp) => len
+      _ => 0
+    }
+  }
 }
 
 ///|
@@ -254,24 +419,26 @@ fn Reader::read_start_tag(self : Reader) -> Event raise XmlError {
   }
   self.pos += 1
   let name = self.read_name()
-  let attrs : Array[RawAttr] = []
+  let attrs_start = self.pos
+  // 属性の名前の (始まり, 終わり)。重なりを確かめるのに使い、タグごとに空にする
+  let names = self.names
+  names.clear()
   let src = self.src
   let n = src.length()
-  let mut tail = self.view(self.pos, self.pos)
+  let mut attrs_end = self.pos
   let mut self_closing = false
   while true {
     let space_start = self.pos
     self.skip_space()
-    let space = self.view(space_start, self.pos)
     match self.peek(0) {
       '>' => {
-        tail = space
+        attrs_end = space_start
         self.pos += 1
         break
       }
       '/' => {
         guard self.peek(1) == '>' else { raise self.fail("expected />") }
-        tail = space
+        attrs_end = space_start
         self_closing = true
         self.pos += 2
         break
@@ -279,26 +446,23 @@ fn Reader::read_start_tag(self : Reader) -> Event raise XmlError {
       -1 => raise self.fail("unexpected end in a start tag")
       _ => ()
     }
-    guard space.length() > 0 else {
+    guard self.pos > space_start else {
       raise self.fail("expected a space before an attribute")
     }
     let name_start = self.pos
     let attr_name = self.read_name()
-    let eq_start = self.pos
     self.skip_space()
     guard self.peek(0) == '=' else { raise self.fail("expected =") }
     self.pos += 1
     self.skip_space()
-    let eq = self.view(eq_start, self.pos)
     let q = self.peek(0)
     guard q == '"' || q == '\'' else { raise self.fail("expected a quote") }
     self.pos += 1
     let value_start = self.pos
-    let all = self.view(0, n)
     let mut i = value_start
     while true {
       guard i < n else { raise self.fail("unclosed attribute value", at=i) }
-      let c = src.at(i).to_int()
+      let c = src.unsafe_get(i).to_int()
       if c == q {
         break
       }
@@ -309,32 +473,28 @@ fn Reader::read_start_tag(self : Reader) -> Event raise XmlError {
         i = self.check_reference(i)
         continue
       }
-      i += self.char_len(all, i, c)
+      i += self.char_len(i, c)
     }
-    let raw = self.view(value_start, i)
     self.pos = i + 1
-    for a in attrs {
-      if a.name == attr_name {
-        raise self.fail("duplicate attribute \{attr_name}", at=name_start)
+    let name_end = name_start + attr_name.length()
+    for k = 0; k < names.length(); k = k + 2 {
+      if same_bytes(src, names[k], names[k + 1], attr_name) {
+        raise self.fail(
+          "duplicate attribute \{utf8_string(attr_name)}",
+          at=name_start,
+        )
       }
     }
-    attrs.push({
-      space,
-      name: attr_name,
-      eq,
-      quote: if q == '"' {
-        Double
-      } else {
-        Single
-      },
-      raw,
-    })
+    names.push(name_start)
+    names.push(name_end)
   }
   self.seen_root = true
   if !self_closing {
     self.stack.push(name)
   }
-  StartTag({ name, attrs, tail, self_closing, })
+  let attr_text = self.view(attrs_start, attrs_end)
+  let tail = self.view(attrs_end, self.pos - (if self_closing { 2 } else { 1 }))
+  StartTag({ name, attr_text, tail, self_closing, })
 }
 
 ///|
@@ -348,10 +508,13 @@ fn Reader::read_end_tag(self : Reader) -> Event raise XmlError {
   guard self.peek(0) == '>' else { raise self.fail("expected >") }
   self.pos += 1
   guard self.stack.pop() is Some(open) else {
-    raise self.fail("end tag </\{name}> without a start tag", at~)
+    raise self.fail("end tag </\{utf8_string(name)}> without a start tag", at~)
   }
   guard open == name else {
-    raise self.fail("end tag </\{name}> does not match <\{open}>", at~)
+    raise self.fail(
+      "end tag </\{utf8_string(name)}> does not match <\{utf8_string(open)}>",
+      at~,
+    )
   }
   EndTag(name~, tail~)
 }
@@ -360,10 +523,10 @@ fn Reader::read_end_tag(self : Reader) -> Event raise XmlError {
 /// `end` を探し、見つけた位置を返す。pos は動かさない。
 fn Reader::find(
   self : Reader,
-  end : String,
+  end : Bytes,
   what : String,
 ) -> Int32 raise XmlError {
-  match self.src.unsafe_view(start=self.pos, end=self.src.length()).find(end) {
+  match self.view(self.pos, self.src.length()).find(end) {
     Some(i) => self.pos + i
     None => raise self.fail("unclosed \{what}")
   }
@@ -373,8 +536,8 @@ fn Reader::find(
 fn Reader::read_comment(self : Reader) -> Event raise XmlError {
   self.pos += 4
   let start = self.pos
-  let end = self.find("--", "comment")
-  guard self.src.unsafe_view(start=end, end=self.src.length()).has_prefix("-->") else {
+  let end = self.find(b"--", "comment")
+  guard self.view(end, self.src.length()).has_prefix(b"-->") else {
     raise self.fail("-- is not allowed in a comment", at=end)
   }
   self.pos = end + 3
@@ -390,7 +553,7 @@ fn Reader::read_cdata(self : Reader) -> Event raise XmlError {
   }
   self.pos += 9
   let start = self.pos
-  let end = self.find("]]>", "CDATA section")
+  let end = self.find(b"]]>", "CDATA section")
   self.pos = end + 3
   let body = self.view(start, end)
   self.check_chars(body, start)
@@ -406,12 +569,12 @@ fn Reader::read_pi(self : Reader) -> Event raise XmlError {
   if !(self.peek(0) == '?' && self.peek(1) == '>') && !is_space(self.peek(0)) {
     raise self.fail("expected a space after the processing instruction target")
   }
-  let end = self.find("?>", "processing instruction")
+  let end = self.find(b"?>", "processing instruction")
   self.pos = end + 2
   let rest = self.view(rest_start, end)
   self.check_chars(rest, rest_start)
-  if target.to_lower() == "xml" {
-    guard target == "xml" && at == 0 else {
+  if target is [b'x' | b'X', b'm' | b'M', b'l' | b'L'] {
+    guard target == b"xml" && at == 0 else {
       raise self.fail("the XML declaration must be at the start", at~)
     }
     return Decl(rest)
@@ -435,7 +598,7 @@ fn Reader::read_doctype(self : Reader) -> Event raise XmlError {
   let mut depth = 0
   let mut quote = -1
   while self.pos < n {
-    let c = src.at(self.pos).to_int()
+    let c = src.unsafe_get(self.pos).to_int()
     if quote >= 0 {
       if c == quote {
         quote = -1
@@ -458,17 +621,16 @@ fn Reader::read_doctype(self : Reader) -> Event raise XmlError {
 }
 
 ///|
-/// `src[i]`（code unit は c）から始まる文字の code unit の数。XML 1.0 の Char でなければ断る。
+/// `src[i]`（バイトは c）から始まる文字のバイトの数。UTF-8 として読めないか、XML 1.0 の Char でなければ断る。
 fn Reader::char_len(
   self : Reader,
-  all : StringView,
   i : Int32,
   c : Int32,
 ) -> Int32 raise XmlError {
-  if c >= 0x20 && c < 0xD800 {
+  if c >= 0x20 && c < 0x80 {
     return 1
   }
-  match xml_char_len(all, i) {
+  match utf8_xml_char_len(self.src, i) {
     0 => raise self.fail("character not allowed in XML", at=i)
     len => len
   }

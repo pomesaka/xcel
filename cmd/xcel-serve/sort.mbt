@@ -5,9 +5,10 @@
 /// "changed": 値の変わったセルの数, "restored": {"written", "skipped"}, "comments_moved": [id], "circular",
 /// "undo": 同じ口へ送ると元に戻る本文}`。位置の変わる行が無ければ何も変えず、版を上げず、undo は null。
 /// undo は逆の並び（rows）と、逆の並びで戻らない式（シートの端の外へ出て #REF! にした参照）の restore を持ち、
-/// base に並べた後の版を入れる。その後に行の編集か移動か並べ替えがあれば 409 で断る（番地がずれた後に逆の並びを当てない）。
+/// base に並べた後の版を入れる。その後に行の編集か移動か並べ替えがあれば、それを元に戻すまで 409 で断る（番地がずれた後に逆の並びを当てない）。
 /// undo の返事の undo を送ると、やり直しになる。並べ替えと restore は 1 つの版で当てる。
-/// 番地のずれる編集なので、行の編集と同じく rows_version を上げ、並べ替えの前の base の書き込みを 409 で断る。
+/// 番地のずれる編集なので、行の編集と同じく rows_version を上げ、並べ替えの前の base の書き込みを 409 で断る
+/// （並べ替えを元に戻した後なら通る。stale_base）。
 /// 断るとき（4xx）は何も変えない。
 fn handle_sort(
   state : State,
@@ -153,11 +154,9 @@ fn apply_sort(
       track_human(edits.pending, { sheet: name, at: p.0, }, p.1)
     }
   }
-  // 条件付き書式の当たるセルの値が変わる
-  state.cf.clear()
   let comments_moved = comments.sort_rows(order)
   edits.version = version
-  edits.rows_version = version
+  edits.shifted(version, Sort(order))
   let reply : Json = {
     "version": Json::number(version.to_double()),
     "sheet": Json::string(name),
@@ -171,6 +170,7 @@ fn apply_sort(
     "comments_moved": Json::array(comments_moved.map(id => Json::string(id))),
     "circular": state.circular_json(),
     "undo": { ..undo, base: Some(version), }.to_json(),
+    "same_rows": edits.same_rows_json(),
   }
   Ok((reply, true))
 }

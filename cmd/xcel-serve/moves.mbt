@@ -7,7 +7,8 @@
 /// 移動の undo は moved に移動の後の版を持ち、サーバーが持つ控え（Moved）で、restore で書けないものも戻す。
 /// そのとき restored.skipped には、戻さなかった控えの部分（not_restored_json）も入る。
 /// undo の返事の undo を送ると、やり直しになる。移動と restore は 1 つの版で当てる。
-/// 番地のずれる編集なので、行の編集と同じく rows_version を上げ、移動の前の base の書き込みを 409 で断る。
+/// 番地のずれる編集なので、行の編集と同じく rows_version を上げ、移動の前の base の書き込みを 409 で断る
+/// （移動を元に戻した後なら通る。stale_base）。
 /// 断るとき（4xx）は何も変えない。
 fn handle_move(
   state : State,
@@ -62,13 +63,21 @@ fn apply_move(
           message: "版 \{v} の移動の控えが無い（サーバーを起動し直したか、古い）ので元に戻せない",
         })
       }
-      if edits.moves[k].range.restoring_move() != mv {
+      let m = edits.moves[k]
+      // undo の本文は base も持つが、画面が base を外して送る本文（revert_request）もあるので、ここでも確かめる
+      if !edits.same_layout(m.version) {
+        return Err({
+          status: 409,
+          message: "版 \{v} の移動の後に行か列の編集、ほかの範囲の移動、並べ替え、シートの編集があり、番地がずれたので元に戻せない",
+        })
+      }
+      if m.range.restoring_move() != mv {
         return Err({
           status: 400,
           message: "moved の移動を逆に動かす移動と、本文の移動が合わない",
         })
       }
-      Some((k, edits.moves[k].range))
+      Some((k, m))
     }
   }
   // 元と同じ所への移動は何も変えない。set と同じく版を上げない（ほかの書き手の base を古くしない）
@@ -111,8 +120,10 @@ fn apply_move(
   let overwritten : Array[Overwritten] = []
   // 上書きされる配列数式の範囲。restore（POST /api/set の形）は配列数式を書けないので、restore に入れない
   // （元に戻すときは、控え（Moved）で戻す）
-  let arrays = dst
-    .cells()
+  // 上書きされるセルは先の範囲にだけあるので、先の範囲のセルだけを見る
+  let in_dest = dst.cells_within(dest)
+  let arrays = in_dest
+    .iter()
     .filter_map(p => {
       match p.1.formula {
         Some({ kind: Array(r), .. }) if mv.overwritten(dst.name(), p.0) =>
@@ -121,7 +132,7 @@ fn apply_move(
       }
     })
     .collect()
-  for p in dst.cells() {
+  for p in in_dest {
     if mv.overwritten(dst.name(), p.0) {
       overwritten.push({
         at: p.0,
@@ -159,7 +170,7 @@ fn apply_move(
   let touched : Array[(@core.Sheet, @core.CellRef, @view.Entry)] = []
   // 人の移動は、中身の変わるセル（元の範囲のセルと、先で置かれるか上書きされるセル）を記録する
   if req.client != "" {
-    for p in src.cells() {
+    for p in src.cells_within(mv.from) {
       if mv.moved(src.name(), p.0) is Some(to) {
         touched.push((src, p.0, human_entry(state, src, p.0)))
         touched.push((dst, to, human_entry(state, dst, to)))
@@ -170,7 +181,8 @@ fn apply_move(
     }
   }
   let done = match undoing {
-    Some((_, m)) => state.calc.undo_move(m).map(r => (r.0, r.1, None, r.2))
+    Some((_, m)) =>
+      state.calc.undo_move(m.range).map(r => (r.0, r.1, None, r.2))
     None => state.calc.move_range(mv).map(r => (r.0, r.1, Some(r.2), []))
   }
   let (report, moved, kept, not_restored) = match done {
@@ -216,7 +228,7 @@ fn apply_move(
   let (written, skipped) = apply_restore(state, edits, req.restore, req.client)
   // 元に戻す移動が上書きするセルの、この本文を当て終えた後の中身。元に戻すときの期待にする
   let expect = []
-  for p in src.cells() {
+  for p in src.cells_within(undo.mv.dest()) {
     if undo.mv.overwritten(src.name(), p.0) {
       let e = human_entry(state, src, p.0)
       if e != Value(Empty) {
@@ -228,9 +240,9 @@ fn apply_move(
   for t in touched {
     track_human(edits.pending, { sheet: t.0.name(), at: t.1, }, t.2)
   }
-  // 条件付き書式の範囲と式が変わる。ほかのシートの式も動いたセルを指しうるので、全部作り直す
-  state.cf.clear()
   let comments_moved = comments.move_range(mv)
+  edits.version = version
+  edits.shifted(version, Move(mv, restoring=undoing is Some(_)))
   match (undoing, kept) {
     (Some((k, _)), _) => edits.moves.remove(k) |> ignore
     (None, Some(range)) => {
@@ -241,8 +253,6 @@ fn apply_move(
     }
     (None, None) => ()
   }
-  edits.version = version
-  edits.rows_version = version
   let reply : Json = {
     "version": Json::number(version.to_double()),
     "sheet": Json::string(mv.from_sheet),
@@ -257,6 +267,7 @@ fn apply_move(
     "comments_moved": Json::array(comments_moved.map(id => Json::string(id))),
     "circular": state.circular_json(),
     "undo": undo.to_json(),
+    "same_rows": edits.same_rows_json(),
   }
   Ok((reply, true))
 }
@@ -286,8 +297,8 @@ priv struct Overwritten {
 /// 範囲の参照の片方の端だけを動かして並べ直した参照（A1:A2 の A1 を E1 へ動かした A1:E2）は、逆向きの移動で
 /// 戻らないので、セルの式は restore で戻す。restore で書けないもの（結合、条件付き書式と入力規則、定義された名前、
 /// 配列数式）は、kept なら moved（version の控え）で戻す。
-/// FIXME: 移動の後の行の編集は確かめない（逆向きの移動は古い番地で動かす）。base を付けると、続けて元に戻すときに
-/// 前の元に戻すが上げた行の版で断ってしまうので付けない。画面は、行かシートの編集が触れるシートの移動の歩を捨てる
+/// base は移動の後の版。その後に番地のずれる編集があれば断る。その編集を元に戻して並びが戻っていれば通る（stale_base）。
+/// やり直しの本文（元に戻した返事の undo）は控えを指さないので、base だけで確かめる
 fn move_undo(
   mv : @core.RangeMove,
   overwritten : Array[Overwritten],
@@ -350,6 +361,6 @@ fn move_undo(
       None
     },
     client: "",
-    base: None,
+    base: Some(version),
   }
 }

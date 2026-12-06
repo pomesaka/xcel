@@ -442,14 +442,23 @@ pub fn Sheet::cells(self : Sheet) -> Iter[(CellRef, Cell)] {
 ///|
 /// 範囲 r の中にあるセルの番地。範囲の行だけを見るので、シートの全部のセルをなめない。
 fn Sheet::cells_in(self : Sheet, r : Range) -> Array[CellRef] {
+  self.cells_within(r).map(p => p.0)
+}
+
+///|
+/// 範囲 r の中にあるセルを、行の順、行の中は列の順に返す。範囲の行だけを見るので、シートの全部のセルをなめない。
+pub fn Sheet::cells_within(self : Sheet, r : Range) -> Array[(CellRef, Cell)] {
   let out = []
   self.rows
   .range(low=r.start.row, high=r.end.row)
   .each((row, data) => {
-    for col in data.cells.cols {
-      if col >= r.start.col && col <= r.end.col {
-        out.push({ row, col, })
+    let (_, from) = data.cells.search(r.start.col)
+    for i = from; i < data.cells.cols.length(); i = i + 1 {
+      let col = data.cells.cols[i]
+      if col > r.end.col {
+        break
       }
+      out.push(({ row, col, }, data.cells.cells[i]))
     }
   })
   out

@@ -446,7 +446,7 @@ fn merge_cells_text(
 fn part_edits(
   _archive : Overlay,
   part : String,
-  src : String,
+  src : Src,
   sheet : @core.Sheet,
   before : SheetBefore,
   edits : Replay,
@@ -455,7 +455,7 @@ fn part_edits(
 ) -> Array[(Int32, Int32, String)] raise XlsxError {
   let top = top_level(part, src)
   let out : Array[(Int32, Int32, String)] = []
-  let slice = (s : Span) => src.unsafe_substring(start=s.start, end=s.end)
+  let slice = (s : Span) => src.slice(s.start, s.end)
   let cols_move = moves.iter().any(e => e.axis() is Cols)
   check_sheet_movable(
     part,
@@ -471,7 +471,7 @@ fn part_edits(
         if sheet.merges() != before.merges {
           let text = merge_cells_text(
             part,
-            src.unsafe_substring(start=c.span.start, end=c.span.tag_end),
+            src.slice(c.span.start, c.span.tag_end),
             sheet.merges(),
             prefix,
           )
@@ -499,7 +499,7 @@ fn part_edits(
                 _ => {
                   let tag = start_tag(
                     part,
-                    src.unsafe_substring(start=c.span.start, end=c.span.tag_end),
+                    src.slice(c.span.start, c.span.tag_end),
                     [("ref", Some(af.range.to_a1()))],
                   )
                   out.push((c.span.start, c.span.tag_end, tag))
@@ -573,14 +573,14 @@ fn part_edits(
 /// ユーザー設定のビュー（`<customSheetViews>`）は、改ページと並べ替えの状態を持たないものだけを通す。
 fn check_sheet_movable(
   part : String,
-  src : String,
+  src : Src,
   top : TopLevel,
   moving : Bool,
   cols : Bool,
   edited : Array[String],
 ) -> Unit raise XlsxError {
   // 写さずに探す。sheetData は部品のほとんど（実際のブックで約 19MB の String）で、写すと保存の山がその分高くなる
-  let slice = (s : Span) => src.unsafe_view(start=s.start, end=s.end)
+  let slice = (s : Span) => src.slice(s.start, s.end)
   for c in top.children {
     // 列の改ページは列の位置を持ち、ずらさない。ユーザー設定のビューのオートフィルターの絞り込みは、列の番号（colId）を持つ
     if cols &&
@@ -617,8 +617,7 @@ fn check_sheet_movable(
         )
       "extLst" => {
         let text = slice(c.span)
-        let refers = moving ||
-          edited.iter().any(n => mentions_sheet(text.to_owned(), n))
+        let refers = moving || edited.iter().any(n => mentions_sheet(text, n))
         if refers && (text.contains("sqref") || text.contains("xm:f")) {
           raise fail(
             part, "the extension list (x14 rules or sparklines) holds cell positions that a row or column edit cannot move",
@@ -642,7 +641,7 @@ fn empty_drawing(
   let rels = read_rels(archive, part)
   guard rels.search_by(r => r.id == id) is Some(i) else { return false }
   guard part_bytes(archive, rels[i].target) is Some(bytes) else { return false }
-  let text = (@xml.decode_utf8(bytes) catch { _ => return false }).1
+  let text = @utf8.decode(@xml.strip_bom(bytes).1) catch { _ => return false }
   !(text.contains("twoCellAnchor") ||
   text.contains("oneCellAnchor") ||
   text.contains("absoluteAnchor"))
@@ -735,7 +734,7 @@ fn freeze_views(
 /// 要素を core のモデルとして読み（apply_subtree）、同じ編集を当て、範囲（sqref）と式（`<formula>`）を書き戻す。
 fn conditional_edit(
   part : String,
-  src : String,
+  src : Src,
   span : Span,
   sheet_name : String,
   edits : Replay,
@@ -749,7 +748,7 @@ fn conditional_edit(
     return None
   }
   guard now is [cf] else { return Some("") }
-  let e = element_of(part, src.unsafe_substring(start=span.start, end=span.end))
+  let e = element_of(part, src.slice(span.start, span.end))
   set_attr(part, e, "sqref", sqref_text(cf.ranges))
   for i, r in children(e, "cfRule").to_array() {
     guard cf.rules.get(i) is Some(rule) else { break }
@@ -1064,7 +1063,7 @@ fn save_defined_names(
     put_text(archive, part, bom, apply_edits(src, [(span.start, span.end, "")]))
     return
   }
-  let e = element_of(part, src.unsafe_substring(start=span.start, end=span.end))
+  let e = element_of(part, src.slice(span.start, span.end))
   let removed : Array[@xml.Element] = []
   for k, d in children(e, "definedName").to_array() {
     guard before.get(k) is Some(b) else { break }
@@ -1135,7 +1134,7 @@ fn check_outside_names(
       continue
     }
     guard part_bytes(archive, name) is Some(bytes) else { continue }
-    let text = (@xml.decode_utf8(bytes) catch { _ => continue }).1
+    let text = @utf8.decode(@xml.strip_bom(bytes).1) catch { _ => continue }
     for n in names {
       if mentions_sheet(text, n) {
         raise fail(

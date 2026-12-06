@@ -46,8 +46,33 @@ async fn main {
     }
     Ok(None) => ()
   }
+  let command = parse_command(args) catch {
+    e => {
+      eprintln(error_json(e))
+      @env.exit(1)
+    }
+  }
+  // 読むコマンドは、そのブックを開いた xcel-serve があればその今の値で答える（保存していない書き込みも入る）。無ければファイルを読む
+  if command is Query(path~, query~, today~) {
+    let answered = run_read(path, query, today) catch {
+      e => {
+        eprintln(error_json(e))
+        @env.exit(1)
+      }
+    }
+    if answered is Some((out, code, to_stderr)) {
+      if to_stderr {
+        eprintln(out)
+      } else {
+        println(out)
+      }
+      if code != 0 {
+        @env.exit(code)
+      }
+      return
+    }
+  }
   let result = try {
-    let command = parse_command(args)
     let inputs : Map[String, Bytes] = Map([])
     for path in command.inputs() {
       inputs[path] = @fs.read_binary(path)

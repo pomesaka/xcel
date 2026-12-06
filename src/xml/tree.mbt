@@ -244,48 +244,40 @@ pub fn Document::root(self : Document) -> Element {
 /// UTF-16 など、ほかの符号化は扱わない（OOXML の部品は Excel が UTF-8 で書く）。
 /// XmlError の offset は、入力のバイト列での位置（BOM を含めて数える）。
 pub fn parse_bytes(bytes : BytesView) -> Document raise XmlError {
-  let (bom, src) = decode_utf8(bytes)
+  let (bom, src) = strip_bom(bytes)
   let doc = build(src) catch {
-    XmlError(offset~, message~) => {
-      let prefix = @utf8.encode(src.unsafe_view(start=0, end=offset)).length()
-      raise XmlError(offset=prefix + (if bom { 3 } else { 0 }), message~)
-    }
+    XmlError(offset~, message~) =>
+      raise XmlError(offset=offset + (if bom { 3 } else { 0 }), message~)
   }
   { ..doc, bom, }
 }
 
 ///|
-/// UTF-8 のバイト列を、BOM があったかと、BOM を外した文字列にする。大きな部品を Reader で読むときの前処理。
-/// XmlError の offset は、入力のバイト列での位置（BOM を含めて数える）。
-pub fn decode_utf8(bytes : BytesView) -> (Bool, String) raise XmlError {
-  let bom = bytes.length() >= 3 &&
-    bytes[0] == 0xEF &&
-    bytes[1] == 0xBB &&
-    bytes[2] == 0xBF
-  let body = if bom { bytes[3:] } else { bytes }
-  let src = @utf8.decode(body) catch {
-    @utf8.Malformed(rest) =>
-      raise XmlError(
-        offset=bytes.length() - rest.length(),
-        message="malformed UTF-8 (offset is in bytes)",
-      )
+/// UTF-8 のバイト列の先頭の BOM を外す。BOM があったかと、BOM を外したバイト列を返す。Reader に渡す前の前処理。
+pub fn strip_bom(bytes : BytesView) -> (Bool, BytesView) {
+  if bytes is [0xEF, 0xBB, 0xBF, .. rest] {
+    (true, rest)
+  } else {
+    (false, bytes)
   }
-  (bom, src)
 }
 
 ///|
 /// 文字列を読む。先頭の U+FEFF は BOM として外し、bom を true にする。XmlError の offset は UTF-16 の位置。
 pub fn parse(src : String) -> Document raise XmlError {
-  guard src.length() > 0 && src.at(0) == 0xFEFF else { return build(src) }
-  let doc = build(src.unsafe_substring(start=1, end=src.length())) catch {
-    XmlError(offset~, message~) => raise XmlError(offset=offset + 1, message~)
+  let bytes = @utf8.encode(src)
+  parse_bytes(bytes) catch {
+    XmlError(offset~, message~) =>
+      raise XmlError(
+        offset=@utf8.decode_lossy(bytes[0:offset]).length(),
+        message~,
+      )
   }
-  { ..doc, bom: true, }
 }
 
 ///|
-/// BOM を外した文字列から木を作る。
-fn build(src : String) -> Document raise XmlError {
+/// BOM を外したバイト列から木を作る。
+fn build(src : BytesView) -> Document raise XmlError {
   let r = Reader(src)
   let top : Array[Node] = []
   let stack : Array[Element] = []
@@ -300,10 +292,12 @@ fn build(src : String) -> Document raise XmlError {
     match ev {
       StartTag(tag) => {
         let e : Element = {
-          name: tag.name.to_owned(),
-          attrs: tag.attrs.map(a => {
-            name: a.name.to_owned(),
-            raw: a.raw.to_owned(),
+          name: utf8_string(tag.name),
+          attrs: tag
+          .attrs()
+          .map(a => {
+            name: utf8_string(a.name),
+            raw: utf8_string(a.raw),
             quote: a.quote,
             space: common(a.space),
             eq: common(a.eq),
@@ -321,13 +315,13 @@ fn build(src : String) -> Document raise XmlError {
       EndTag(tail~, ..) =>
         // Reader がタグの対応を確かめているので、stack は空でない
         stack.unsafe_pop().end_tail = common(tail)
-      Text(raw) => add(Text({ raw: raw.to_owned(), }))
-      CData(s) => add(CData(s.to_owned()))
-      Comment(s) => add(Comment(s.to_owned()))
+      Text(raw) => add(Text({ raw: utf8_string(raw), }))
+      CData(s) => add(CData(utf8_string(s)))
+      Comment(s) => add(Comment(utf8_string(s)))
       Pi(target~, rest~) =>
-        add(Pi(target=target.to_owned(), rest=rest.to_owned()))
-      Decl(rest) => add(Decl(rest.to_owned()))
-      Doctype(s) => add(Doctype(s.to_owned()))
+        add(Pi(target=utf8_string(target), rest=utf8_string(rest)))
+      Decl(rest) => add(Decl(utf8_string(rest)))
+      Doctype(s) => add(Doctype(utf8_string(s)))
     }
   }
   { bom: false, children: top, }
@@ -335,12 +329,12 @@ fn build(src : String) -> Document raise XmlError {
 
 ///|
 /// よく出る短い空白を、同じ文字列で共有する。数十万のセルを読むときの割り当てを減らす。
-fn common(v : StringView) -> String {
+fn common(v : BytesView) -> String {
   match v {
-    "" => ""
-    " " => " "
-    "=" => "="
-    _ => v.to_owned()
+    [] => ""
+    [b' '] => " "
+    [b'='] => "="
+    _ => utf8_string(v)
   }
 }
 

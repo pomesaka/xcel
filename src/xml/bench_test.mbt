@@ -37,7 +37,7 @@ test "bench: 10MB のシートを木で読み、書き戻す" (b : @bench.T) {
   let doc = try! @xml.parse_bytes(bytes)
   b.bench(name="to_bytes", () => b.keep(doc.to_bytes()))
   b.bench(name="pull", () => {
-    let r = @xml.Reader(src)
+    let r = @xml.Reader(bytes)
     let mut n = 0
     while (try! r.next()) is Some(_) {
       n += 1

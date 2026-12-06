@@ -241,6 +241,19 @@ pub(all) struct SheetSpan {
 pub fn SheetSpan::after_delete(Self, String, Array[String]) -> SpanAfterDelete
 pub fn SheetSpan::resolve(Self, Array[String]) -> Array[String]?
 
+pub struct ShiftMemo {
+  // private fields
+}
+pub fn ShiftMemo::new(Expr) -> Self
+pub fn ShiftMemo::operand_size(Self) -> Int32
+pub fn ShiftMemo::size(Self) -> Int32
+
+pub struct ShiftedEval {
+  // private fields
+}
+pub fn ShiftedEval::eval_at(Self, @core.CellRef) -> @core.Value
+pub fn ShiftedEval::new(Expr, Env, @core.CellRef) -> Self
+
 #derive(Eq, @debug.Debug)
 pub(all) enum SpanAfterDelete {
   Kept(SheetSpan)

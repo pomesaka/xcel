@@ -33,7 +33,7 @@ priv struct CellState {
   /// `<f>` があれば、その属性と中身
   mut formula : RawFormula?
   /// `<c>` の中で開いている要素の局所名（`v`、`f`、`is`、`r`、`t`、`rPh` …）
-  path : Array[StringView]
+  path : Array[BytesView]
 }
 
 ///|
@@ -69,12 +69,8 @@ fn[P : PartSource] read_sheet(
   guard part_bytes(archive, part) is Some(bytes) else {
     raise fail(part, "part not found")
   }
-  // FIXME: シートの部品を UTF-16 の String にしてから読むので、展開したバイト列の 2 倍を一時に取る
-  // （実際のブックの 9.6MB のシートで 19MB。開くときと、保存で読み直すとき）。@xml.Reader がバイト列を
-  // 読めれば消せるが、src/xml の大きな変更になり、待機の常駐への効きが小さいので後に回している
-  let (bom, src) = @xml.decode_utf8(bytes) catch {
-    e => raise fail(part, "\{e}")
-  }
+  let (bom, body) = @xml.strip_bom(bytes)
+  let src : Src = { bytes: body, }
   if layout is Some(l) {
     l.src = src
     l.bom = bom
@@ -83,7 +79,7 @@ fn[P : PartSource] read_sheet(
   // 書式だけのセル（値も式も無いセル）を、書式の番号ごとに 1 つの Cell で共有する。
   // 実際のブックでは、セルの大半が塗りや罫線だけのセルだった。Cell は書き換えられないので、共有しても見え方は変わらない
   let blanks : Map[Int32, @core.Cell] = Map([])
-  let r = @xml.Reader(src)
+  let r = src.reader()
   let mut row = -1
   let mut col = -1
   let mut cell : CellState? = None
@@ -104,14 +100,14 @@ fn[P : PartSource] read_sheet(
       // 根の worksheet
       StartTag(tag) if parent_depth(tag, depth) == 0 =>
         if layout is Some(l) {
-          l.prefix = match tag.name.split_once(":") {
-            Some((p, _)) => p.to_owned() + ":"
-            None => ""
-          }
+          let local_part = tag_local(tag.name)
+          l.prefix = @xml.utf8_string(
+            tag.name[0:tag.name.length() - local_part.length()],
+          )
         }
       // worksheet の直下の子
       StartTag(tag) if parent_depth(tag, depth) == 1 =>
-        if local_name(tag.name) == "sheetData" {
+        if tag_local(tag.name) == b"sheetData" {
           if layout is Some(l) {
             l.data = Some({
               start: r.event_start(),
@@ -121,7 +117,7 @@ fn[P : PartSource] read_sheet(
             })
           }
         } else if tag.self_closing {
-          if layout is Some(l) && local_name(tag.name) == "dimension" {
+          if layout is Some(l) && tag_local(tag.name) == b"dimension" {
             l.dimension = Some({
               start: r.event_start(),
               tag_end: r.event_end(),
@@ -134,13 +130,13 @@ fn[P : PartSource] read_sheet(
           subtree_start = r.event_start()
         }
       StartTag(tag) => {
-        let name = local_name(tag.name)
+        let name = tag_local(tag.name)
         match cell {
           Some(c) => if !tag.self_closing { c.path.push(name) }
           None =>
-            if name == "row" {
-              row = match attr_view(tag, "r") {
-                Some(v) => parse_index(part, v) - 1
+            if name == b"row" {
+              row = match attr_view(tag, b"r") {
+                Some(v) => attr_index(part, v) - 1
                 None => row + 1
               }
               col = -1
@@ -157,18 +153,35 @@ fn[P : PartSource] read_sheet(
                   },
                 })
               }
-            } else if name == "c" {
-              let at = cell_ref(part, tag, row, col)
+            } else if name == b"c" {
+              // セルの数だけ通るので、属性は 1 回の走査で拾う
+              let mut r_attr = None
+              let mut s_attr = None
+              let mut t_attr = None
+              let mut cm_attr = None
+              let attrs = tag.cursor()
+              while attrs.advance() {
+                if attrs.name_is(b"r") {
+                  r_attr = Some(unescaped(attrs.raw()))
+                } else if attrs.name_is(b"s") {
+                  s_attr = Some(unescaped(attrs.raw()))
+                } else if attrs.name_is(b"t") {
+                  t_attr = Some(@xml.attr_value(attrs.raw()))
+                } else if attrs.name_is(b"cm") {
+                  cm_attr = Some(unescaped(attrs.raw()))
+                }
+              }
+              let at = cell_ref_of(part, r_attr, row, col)
               col = at.col
               let c : CellState = {
                 at,
-                style: match attr_view(tag, "s") {
-                  Some(v) => parse_index(part, v)
+                style: match s_attr {
+                  Some(v) => attr_index(part, v)
                   None => 0
                 },
-                kind: raw_attr(tag, "t").unwrap_or("n"),
-                dynamic: match attr_view(tag, "cm") {
-                  Some(v) => dynamic_cm.contains(parse_index(part, v))
+                kind: t_attr.unwrap_or("n"),
+                dynamic: match cm_attr {
+                  Some(v) => dynamic_cm.contains(attr_index(part, v))
                   None => false
                 },
                 value: StringBuilder(),
@@ -185,9 +198,9 @@ fn[P : PartSource] read_sheet(
               }
             }
         }
-        if cell is Some(c) && name == "f" {
+        if cell is Some(c) && name == b"f" {
           c.formula = Some({
-            kind: match raw_attr(tag, "t") {
+            kind: match raw_attr(tag, b"t") {
               None | Some("normal") => Normal
               Some("shared") => Shared
               Some("array") => ArrayFormula
@@ -198,11 +211,11 @@ fn[P : PartSource] read_sheet(
                   "unknown formula type t=\"\{other}\" at \{c.at.to_a1()}",
                 )
             },
-            si: match raw_attr(tag, "si") {
+            si: match raw_attr(tag, b"si") {
               Some(v) => Some(parse_index(part, v))
               None => None
             },
-            ref_: raw_attr(tag, "ref"),
+            ref_: raw_attr(tag, b"ref"),
             text: StringBuilder(),
           })
         }
@@ -210,7 +223,7 @@ fn[P : PartSource] read_sheet(
       EndTag(name~, ..) =>
         match cell {
           Some(c) =>
-            if local_name(name) == "c" && c.path.is_empty() {
+            if tag_local(name) == b"c" && c.path.is_empty() {
               finish_cell(part, sheet, c, strings, shared, date_system, blanks)
               cell = None
             } else {
@@ -218,9 +231,9 @@ fn[P : PartSource] read_sheet(
             }
           None =>
             if layout is Some(l) {
-              match local_name(name) {
-                "row" => close_span(l.rows.last().map(x => x.span), r)
-                "sheetData" => close_span(l.data, r)
+              match tag_local(name) {
+                b"row" => close_span(l.rows.last().map(x => x.span), r)
+                b"sheetData" => close_span(l.data, r)
                 _ => ()
               }
             }
@@ -228,16 +241,16 @@ fn[P : PartSource] read_sheet(
       Text(raw) | CData(raw) =>
         if cell is Some(c) {
           let text = match ev {
-            Text(_) => @xml.unescape_text(raw)
-            _ => raw.to_owned()
+            Text(_) => @xml.unescape_utf8(raw)
+            _ => @xml.utf8_string(raw)
           }
           // inlineStr の規則（r/t をつなぎ、rPh は読みに分ける）は shared_strings.mbt の rich_text と phonetic_text と同じ。
           // セルごとに木を作らないよう、ここは引き出し型で同じ規則を書く。
           match c.path {
-            ["v"] => c.value.write_string(text)
-            ["f"] => if c.formula is Some(f) { f.text.write_string(text) }
-            ["is", "t"] | ["is", "r", "t"] => c.value.write_string(text)
-            ["is", "rPh", "t"] =>
+            [b"v"] => c.value.write_string(text)
+            [b"f"] => if c.formula is Some(f) { f.text.write_string(text) }
+            [b"is", b"t"] | [b"is", b"r", b"t"] => c.value.write_string(text)
+            [b"is", b"rPh", b"t"] =>
               match c.phonetic {
                 Some(b) => b.write_string(text)
                 None => c.phonetic = Some(StringBuilder()..write_string(text))
@@ -307,11 +320,22 @@ fn cell_ref(
   row : Int32,
   prev_col : Int32,
 ) -> @core.CellRef raise XlsxError {
-  match attr_view(tag, "r") {
+  cell_ref_of(part, attr_view(tag, b"r"), row, prev_col)
+}
+
+///|
+/// cell_ref の、r 属性の値（attr_view で切り出したもの）を受け取る形。
+fn cell_ref_of(
+  part : String,
+  r : BytesView?,
+  row : Int32,
+  prev_col : Int32,
+) -> @core.CellRef raise XlsxError {
+  match r {
     Some(v) =>
-      match @core.CellRef::parse(v) {
+      match @core.CellRef::parse_ascii(v) {
         Some(a) => a
-        None => raise fail(part, "bad cell reference \{v}")
+        None => raise fail(part, "bad cell reference \{@xml.utf8_string(v)}")
       }
     None => { row, col: prev_col + 1, }
   }
@@ -319,23 +343,43 @@ fn cell_ref(
 
 ///|
 /// 属性の値を、逃がし（`&amp;` など）が無ければ書かれたまま切り出す。セルの数だけ呼ぶ r と s に使い、文字列を作らない。
-fn attr_view(tag : @xml.RawTag, name : StringView) -> StringView? {
-  for a in tag.attrs {
-    if a.name == name {
-      return Some(if a.raw.contains("&") { a.value()[:] } else { a.raw })
-    }
-  }
-  None
+fn attr_view(tag : @xml.RawTag, name : BytesView) -> BytesView? {
+  tag.attr(name).map(unescaped)
 }
 
 ///|
-fn raw_attr(tag : @xml.RawTag, name : StringView) -> String? {
-  for a in tag.attrs {
-    if a.name == name {
-      return Some(a.value())
+/// 属性の書かれたままの値を、逃がしが無ければそのまま、あれば戻した値のバイト列にする。
+fn unescaped(raw : BytesView) -> BytesView {
+  for i in 0..<raw.length() {
+    if raw.unsafe_get(i) == b'&' {
+      return @utf8.encode(@xml.attr_value(raw))
     }
   }
-  None
+  raw
+}
+
+///|
+/// attr_view で切り出した属性の値を、整数として読む。0 から 9 だけの値は文字列を作らずに読み、
+/// ほかの形（符号、空白など）は parse_index と同じ規則で読む。
+fn attr_index(part : String, v : BytesView) -> Int32 raise XlsxError {
+  let n = v.length()
+  if n > 0 && n <= 9 {
+    let mut x = 0
+    for i in 0..<n {
+      let d = v.unsafe_get(i).to_int() - '0'
+      guard d >= 0 && d <= 9 else {
+        return parse_index(part, @xml.utf8_string(v))
+      }
+      x = x * 10 + d
+    }
+    return x
+  }
+  parse_index(part, @xml.utf8_string(v))
+}
+
+///|
+fn raw_attr(tag : @xml.RawTag, name : BytesView) -> String? {
+  tag.attr(name).map(@xml.attr_value)
 }
 
 ///|
@@ -352,32 +396,32 @@ fn read_row_info(
   tag : @xml.RawTag,
   row : Int32,
 ) -> Unit raise XlsxError {
-  let flag = (name : StringView) => {
+  let flag = (name : BytesView) => {
     match raw_attr(tag, name) {
       Some(v) => parse_bool(part, v)
       None => false
     }
   }
   // customHeight の無い ht は、Excel が中身に合わせて書いた高さ
-  let height : @core.RowHeight? = match raw_attr(tag, "ht") {
-    Some(v) if flag("customHeight") => Some(Custom(parse_number(part, v)))
+  let height : @core.RowHeight? = match raw_attr(tag, b"ht") {
+    Some(v) if flag(b"customHeight") => Some(Custom(parse_number(part, v)))
     Some(v) => Some(Fitted(parse_number(part, v)))
     None => None
   }
-  let hidden = flag("hidden")
-  let style = if flag("customFormat") {
-    match raw_attr(tag, "s") {
+  let hidden = flag(b"hidden")
+  let style = if flag(b"customFormat") {
+    match raw_attr(tag, b"s") {
       Some(v) => Some(parse_index(part, v))
       None => None
     }
   } else {
     None
   }
-  let outline_level = match raw_attr(tag, "outlineLevel") {
+  let outline_level = match raw_attr(tag, b"outlineLevel") {
     Some(v) => parse_index(part, v)
     None => 0
   }
-  let collapsed = flag("collapsed")
+  let collapsed = flag(b"collapsed")
   if height is Some(_) ||
     hidden ||
     style is Some(_) ||
@@ -574,15 +618,15 @@ fn iso_to_serial(part : String, s : String) -> Double raise XlsxError {
 }
 
 ///|
-/// worksheet の直下の、sheetData でない子を読む。src[start:end] がその要素の書かれたままの形。
+/// worksheet の直下の、sheetData でない子を読む。src の [start, end) がその要素の書かれたままの形。
 fn apply_subtree(
   part : String,
   sheet : @core.Sheet,
-  src : String,
+  src : Src,
   start : Int32,
   end : Int32,
 ) -> Unit raise XlsxError {
-  let e = (@xml.parse(src.unsafe_substring(start~, end~)) catch {
+  let e = (@xml.parse_bytes(src.bytes[start:end]) catch {
     err => raise fail(part, "\{err}")
   }).root()
   match local_name(e.name) {

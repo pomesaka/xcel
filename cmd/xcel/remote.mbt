@@ -774,13 +774,21 @@ fn stderr_reply(status : Int32) -> Bool {
 }
 
 ///|
-/// サーバーを通して実行し、（出す JSON, 終了コード, 標準エラーに出すか）を返す。
-/// サーバーにつながらないか、別のブックを開いていれば UsageError。
-async fn run_remote(cmd : RemoteCommand) -> (String, Int32, Bool) {
-  let want = @local.resolve(cmd.path)
+/// 渡したブックを開いている xcel-serve。base は `http://127.0.0.1:<ポート>`。
+priv struct Server {
+  base : String
+  headers : Map[@http.CaseInsensitiveString, String]
+  served : ServedBook
+}
+
+///|
+/// path のブックを開いている xcel-serve を探す。トークンが無い、つながらない、返事を読めない、別のブックか --demo を
+/// 開いているときは Err（理由と、起動を促す文）。書くコマンドは Err を断り、読むコマンドはファイルを読む。
+async fn find_server(path : String) -> Result[Server, String] {
+  let want = @local.resolve(path)
   let start = "xcel-serve \{want} を起動してから打つ"
   guard @local.read_token() is Some(token) else {
-    raise UsageError(
+    return Err(
       "xcel-serve が動いたことが無い（トークンが無い）。" +
       start,
     )
@@ -790,27 +798,52 @@ async fn run_remote(cmd : RemoteCommand) -> (String, Int32, Bool) {
   headers[@http.CaseInsensitiveString("x-xcel-token")] = token
   let (_, book_body) = @http.get(base + "/api/book", headers~) catch {
     _ =>
-      raise UsageError(
+      return Err(
         "xcel-serve につながらない（ポート \{@local.port()}）。" +
         start,
       )
   }
   let book = book_body.json() catch {
-    _ => raise UsageError("xcel-serve の返事を読めない。" + start)
+    _ => return Err("xcel-serve の返事を読めない。" + start)
   }
-  let served = match check_server(book, want) {
+  match check_server(book, want) {
+    Ok(served) => Ok({ base, headers, served, })
+    Err(m) => Err(m)
+  }
+}
+
+///|
+/// サーバーを通して実行し、（出す JSON, 終了コード, 標準エラーに出すか）を返す。
+/// サーバーにつながらないか、別のブックを開いていれば UsageError。
+async fn run_remote(cmd : RemoteCommand) -> (String, Int32, Bool) {
+  let server = match find_server(cmd.path) {
     Ok(s) => s
     Err(m) => raise UsageError(m)
   }
-  let (meth, path, body) = match remote_request(cmd.op, served) {
+  let (meth, path, body) = match remote_request(cmd.op, server.served) {
     Ok(r) => r
     Err(m) => raise UsageError(m)
   }
+  let (code, j) = send(server, meth, path, body)
+  (j.stringify(), exit_code(code, j), stderr_reply(code))
+}
+
+///|
+/// サーバーに要求を送り、（状態, 返事の JSON）を返す。途中で切れたか、返事が JSON でなければ UsageError。
+async fn send(
+  server : Server,
+  meth : Method,
+  path : String,
+  body : Json?,
+) -> (Int32, Json) {
+  let start = "xcel-serve を起動し直してから打つ"
   let (head, reply) = try {
     match (meth, body) {
-      (GET, _) => @http.get(base + path, headers~)
-      (POST, Some(j)) => @http.post_json(base + path, j, headers~)
-      (POST, None) => @http.post_text(base + path, "", headers~)
+      (GET, _) => @http.get(server.base + path, headers=server.headers)
+      (POST, Some(j)) =>
+        @http.post_json(server.base + path, j, headers=server.headers)
+      (POST, None) =>
+        @http.post_text(server.base + path, "", headers=server.headers)
     }
   } catch {
     _ =>
@@ -823,5 +856,62 @@ async fn run_remote(cmd : RemoteCommand) -> (String, Int32, Bool) {
     _ =>
       raise UsageError("xcel-serve の返事を読めない（\{head.code}）")
   }
-  (j.stringify(), exit_code(head.code, j), stderr_reply(head.code))
+  (head.code, j)
+}
+
+///|
+/// 読むコマンドを、path のブックを開いている xcel-serve の今の値で答える。（出す JSON, 終了コード, 標準エラーに出すか）。
+/// そういうサーバーが無ければ None（呼ぶ側がファイルを読む）。サーバーが見つかった後の誤り（通信が切れた、
+/// --today がサーバーの今日と違う）は UsageError で、ファイルへは逃げない。
+async fn run_read(
+  path : String,
+  query : @view.ReadQuery,
+  today : Int32?,
+) -> (String, Int32, Bool)? {
+  guard find_server(path) is Ok(server) else { return None }
+  if today_mismatch(server.served.today, today) is Some(m) {
+    raise UsageError(m)
+  }
+  let (code, j) = send(server, POST, "/api/read", Some(query.to_json()))
+  let (exit, to_stderr) = read_exit(query, code, j)
+  Some((j.stringify(), exit, to_stderr))
+}
+
+///|
+/// POST /api/read の（状態, 返事）から（終了コード, 標準エラーに出すか）。断った返事は標準エラーに出して 1、
+/// check が循環を見つけた返事は標準出力に出して 1（ファイルで読んだときと同じ）。
+fn read_exit(
+  query : @view.ReadQuery,
+  status : Int32,
+  reply : Json,
+) -> (Int32, Bool) {
+  if stderr_reply(status) {
+    (1, true)
+  } else if @view.read_failed(query, reply) {
+    (1, false)
+  } else {
+    (0, false)
+  }
+}
+
+///|
+/// --today が、サーバーが TODAY() に使う日（GET /api/book の today を check_server が読んだもの。1900 年基準のシリアル値）と違えば、断る理由。
+/// サーバーの Calc は起動した日で計算しているので、別の日では評価できない。
+fn today_mismatch(served : Int32?, today : Int32?) -> String? {
+  guard today is Some(want) else { return None }
+  let restart = "--today を外すか、XCEL_TODAY=yyyy-mm-dd を付けて xcel-serve を起動し直す"
+  match served {
+    Some(day) if day == want => None
+    Some(day) => {
+      let text = match @core.serial_to_datetime(day.to_double()) {
+        Some(d) => d.to_iso().split("T").next().unwrap_or("").to_owned()
+        None => day.to_string()
+      }
+      Some(
+        "xcel-serve は TODAY() を \{text} で計算している。" + restart,
+      )
+    }
+    None =>
+      Some("xcel-serve が TODAY() に使う日が分からない。" + restart)
+  }
 }

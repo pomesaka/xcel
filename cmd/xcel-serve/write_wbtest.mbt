@@ -532,48 +532,6 @@ test "set: 書式の表に無い style と、無い表示の形式の num_fmt �
 }
 
 ///|
-test "table_reply: 保存前の書き込みと再計算の入った今の値で、xwb の表の要素を返す" {
-  let s = write_state()
-  let e = Edits::new()
-  let (status, _, _) = send(
-    s, e, "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"A1\",\"value\":5}]}",
-  )
-  assert_eq(status, 200)
-  let q = (pairs : Array[(String, String)]) => Map::from_array(pairs)
-  // (クエリ, 状態, 本文)
-  let cases : Array[(Map[String, String], Int32, String)] = [
-    (
-      q([("name", "Zeta"), ("range", "A1:B2"), ("header_rows", "1")]),
-      200,
-      "{\"type\":\"table\",\"head\":[\"5\",\"6\"],\"rows\":[]}",
-    ),
-    (
-      q([("name", "Zeta"), ("range", "a1:b2")]),
-      200,
-      "{\"type\":\"table\",\"head\":[\"5\",\"6\"],\"rows\":[]}",
-    ),
-    (q([("name", "Nope")]), 404, ""),
-    (q([("name", "Zeta"), ("range", "A1:")]), 400, ""),
-    (q([("name", "Zeta"), ("header_rows", "3:2")]), 400, ""),
-    (q([("name", "Zeta"), ("header_rows", "0")]), 400, ""),
-    (q([("name", "Zeta"), ("key", "X")]), 400, ""),
-  ]
-  for i, c in cases {
-    let sheet = match c.0.get("name") {
-      Some(n) => s.book.sheet(n)
-      None => s.book.sheet_at(0)
-    }
-    let (st, j) = table_reply(s.book, sheet, c.0)
-    assert_eq(st, c.1, msg="case \{i}")
-    if c.2 != "" {
-      assert_eq(j.stringify(), c.2, msg="case \{i}")
-    } else {
-      assert_true(get(j, "error") is String(_), msg="case \{i}")
-    }
-  }
-}
-
-///|
 test "set の返事と book の返事は、ブック全体の今の循環を circular で返し、無ければ空の配列" {
   let s = write_state()
   let e = Edits::new()
@@ -829,4 +787,141 @@ test "set: /api/book の today で打った日付と時刻を読み、標準の�
     assert_eq(shown(s, "Zeta", "D\{i + 1}"), c.1, msg=c.0)
     assert_eq(shown(s, "Zeta", "E\{i + 1}"), c.2, msg=c.0)
   }
+}
+
+///|
+/// write_state の Zeta の A2:A3 に、行だけで決まる $A1 と列だけで決まる A$1 を比べて太字と塗りを当てる規則
+/// （評価器が部分木の値を控える形）を足し、A2 に 2 を書いた状態。A2 は A1 が 5 より大きいと太字で赤く塗る。
+fn bold_rule_state() -> (State, Edits) {
+  let s = write_state()
+  let e = Edits::new()
+  let z = s.book.sheet("Zeta").unwrap()
+  s.book.styles.dxfs.push({
+    num_fmt: None,
+    bold: Some(true),
+    italic: None,
+    font_color: None,
+    fill: Some(Solid(Rgb(0xFFFF0000))),
+  })
+  z
+  .add_conditional_format({
+    ranges: [@core.Range::parse("A2:A3").unwrap()],
+    rules: [
+      {
+        kind: Expression("AND($A1>5,A$1>5)"),
+        priority: 1,
+        stop_if_true: false,
+        dxf: Some(s.book.styles.dxfs.length() - 1),
+      },
+    ],
+  })
+  .unwrap()
+  // 文字の無いセルは塊に入らないので、A2 に値を置く
+  handle_set(
+    s, e, "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"A2\",\"value\":2}]}",
+  )
+  |> ignore
+  (s, e)
+}
+
+///|
+test "GET /api/cells: 条件付き書式は、書き込みの後の塊を新しい値で当てる" {
+  let (s, e) = bold_rule_state()
+  let z = s.book.sheet("Zeta").unwrap()
+  let bold_a2 = () => {
+    guard s.chunk_json(z, 0, 0, e.version) is Some(Object(o)) &&
+      o.get("cells") is Some(Array(cells)) else {
+      fail("塊が無い")
+    }
+    cells
+    .iter()
+    .any(c => {
+      c is Array([Number(1.0, ..), Number(0.0, ..), .., Number(flags, ..)]) &&
+      (flags.to_int() & @view.FLAG_BOLD) != 0
+    })
+  }
+  assert_false(bold_a2())
+  let (status, _, _) = handle_set(
+    s, e, "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"A1\",\"value\":9}]}",
+  )
+  assert_eq(status, 200)
+  assert_true(bold_a2())
+}
+
+///|
+test "GET /api/cells と POST /api/read の cf: 重複の規則は、書き込みの後の値の数で塗る" {
+  let s = write_state()
+  let e = Edits::new()
+  let z = s.book.sheet("Zeta").unwrap()
+  s.book.styles.dxfs.push({
+    num_fmt: None,
+    bold: Some(true),
+    italic: None,
+    font_color: None,
+    fill: Some(Solid(Rgb(0xFFFF0000))),
+  })
+  z
+  .add_conditional_format({
+    ranges: [@core.Range::parse("A2:A3").unwrap()],
+    rules: [
+      {
+        kind: DuplicateValues,
+        priority: 1,
+        stop_if_true: false,
+        dxf: Some(s.book.styles.dxfs.length() - 1),
+      },
+    ],
+  })
+  .unwrap()
+  handle_set(
+    s, e, "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"A2\",\"value\":1},{\"at\":\"A3\",\"value\":2}]}",
+  )
+  |> ignore
+  // 塊の中で太字のセルの行（0 から）
+  let bold_rows = () => {
+    guard s.chunk_json(z, 0, 0, e.version) is Some(Object(o)) &&
+      o.get("cells") is Some(Array(cells)) else {
+      fail("塊が無い")
+    }
+    cells
+    .filter(c => {
+      c is Array([_, Number(0.0, ..), .., Number(flags, ..)]) &&
+      (flags.to_int() & @view.FLAG_BOLD) != 0
+    })
+    .map(c => {
+      guard c is Array([Number(r, ..), ..]) else { fail("行が無い") }
+      r.to_int()
+    })
+  }
+  // xcel cf が塗る行の数
+  let painted = () => {
+    let body = @view.ReadQuery::Cf(
+      sheet=Some("Zeta"),
+      range=@core.Range::parse("A2:A3"),
+      header_row=None,
+      rule=None,
+    ).to_json()
+    let (status, j) = read_reply(s, e, body.stringify())
+    assert_eq(status, 200, msg=j.stringify())
+    // 同じ塗りが続く行は bands にまとまる
+    guard j is Object(o) &&
+      o.get("bars") is Some(Array(bars)) &&
+      o.get("bands") is Some(Array(bands)) else {
+      fail("bars か bands が無い: " + j.stringify())
+    }
+    bands.fold(init=bars.length(), (n, b) => {
+      guard b is Object(o) && o.get("row_count") is Some(Number(k, ..)) else {
+        fail("row_count が無い")
+      }
+      n + k.to_int()
+    })
+  }
+  assert_eq(bold_rows(), [])
+  assert_eq(painted(), 0)
+  let (status, _, _) = handle_set(
+    s, e, "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"A3\",\"value\":1}]}",
+  )
+  assert_eq(status, 200)
+  assert_eq(bold_rows(), [1, 2])
+  assert_eq(painted(), 2)
 }

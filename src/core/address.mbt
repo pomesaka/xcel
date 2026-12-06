@@ -67,16 +67,29 @@ pub fn letters_to_col(s : StringView) -> Int32? {
 ///|
 /// `B3` の形を CellRef にする。`$` は読み飛ばす（絶対参照かどうかは式の側が持つ）。
 pub fn CellRef::parse(s : StringView) -> CellRef? {
-  // xlsx を開くときにセルの数だけ呼ぶので、文字列を作らずに数で数える
+  parse_a1(s.length(), i => s.unsafe_get(i).to_int())
+}
+
+///|
+/// `CellRef::parse` と同じ規則で、ASCII のバイト列（xlsx の部品の `r` 属性）を読む。
+/// xlsx を開くときにセルの数だけ呼ぶので、文字列を作らずに読む。
+pub fn CellRef::parse_ascii(s : BytesView) -> CellRef? {
+  parse_a1(s.length(), i => s.unsafe_get(i).to_int())
+}
+
+///|
+/// `B3` の形の読み。at は i 番目の文字（code unit かバイト）。
+fn parse_a1(n : Int32, at : (Int32) -> Int32) -> CellRef? {
   let mut col = 0
   let mut letters = 0
   let mut row = 0
   let mut digits = 0
-  for c in s {
+  for i in 0..<n {
+    let c = at(i)
     if c == '$' {
       continue
     } else if c >= 'A' && c <= 'Z' && digits == 0 {
-      col = col * 26 + (c.to_int() - 64)
+      col = col * 26 + (c - 64)
       letters += 1
       if col > MAX_COLS {
         return None
@@ -86,7 +99,7 @@ pub fn CellRef::parse(s : StringView) -> CellRef? {
       if digits == 0 && c == '0' {
         return None
       }
-      row = row * 10 + (c.to_int() - 48)
+      row = row * 10 + (c - 48)
       digits += 1
       if row > MAX_ROWS {
         return None

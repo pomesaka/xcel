@@ -262,7 +262,7 @@ fn post_line(app : App, path : String, body : Json) -> Unit {
       return
     }
     note_version(app, reply)
-    if line_step_of_reply(path, body, reply) is Some(step) {
+    if line_step_of_reply(path, body, reply, layout=app.layout) is Some(step) {
       app.history.wrote(Lines(step))
     }
     // 表、メモ、図、ハイパーリンクに掛かる削除は、足し直しても保存で戻らないので、サーバーが undo を null にする

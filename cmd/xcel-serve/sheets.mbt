@@ -81,6 +81,8 @@ fn apply_sheet(
     }
   }
   let names_before = book.defined_names()
+  // 計算した値の印。作り直す Calc に、編集の後の名前で引き継ぐ（消したシートの印は keep_computed が捨てる）
+  let computed_before = state.calc.computed_cells()
   // 消すシートを読む式（3D 参照の並びの間に消すシートを持つ式は、綴りが変わらないので report に入らない）。
   // 作り直した Calc は消した後の依存しか持たないので、消す前の Calc から取る
   let sheet_readers = match edit {
@@ -127,6 +129,14 @@ fn apply_sheet(
     today=state.now.floor().to_int(),
     now=state.now,
   )
+  state.calc.keep_computed(
+    computed_before.map(k => {
+      match edit {
+        Rename(from~, to~) if k.sheet == from => { sheet: to, at: k.at, }
+        _ => k
+      }
+    }),
+  )
   // 削除で #REF! になった式（名前の定義を通して読む式を含む）と、消したシートを読んでいた式と、その下流だけを計算し直す
   let mut changed = 0
   if edit is Delete(..) {
@@ -160,17 +170,17 @@ fn apply_sheet(
       }
     }
   }
-  state.cf.clear()
   rename_pending(edits.pending, edit)
   let removed = comments.edit_sheet(edit)
   edits.version += 1
-  edits.rows_version = edits.version
+  edits.shifted(edits.version, Sheets)
   // op、sheet、from は画面が @view.sheet_edit_of_reply で読み戻すので、同じ所で組む
   let reply = @view.sheet_edit_fields(edit)
   reply["version"] = Json::number(edits.version.to_double())
   reply["sheets"] = Json::array(book.sheets().map(s => Json::string(s.name())))
   reply["changed"] = Json::number(changed.to_double())
   reply["comments_removed"] = Json::array(removed.map(id => Json::string(id)))
+  reply["same_rows"] = edits.same_rows_json()
   Ok((Json::object(reply), true))
 }
 
