@@ -17,12 +17,49 @@ fn parse_line_span(
   j : Json,
   axis : @core.Axis,
 ) -> Result[(Map[String, Json], LineSpan), String] {
+  let (o, sheet, base) = match parse_line_head(j) {
+    Ok(r) => r
+    Err(m) => return Err(m)
+  }
+  let (at, count) = match parse_line_range(o, axis) {
+    Ok(r) => r
+    Err(m) => return Err(m)
+  }
+  match check_line_limit(axis, count) {
+    Some(m) => Err(m)
+    None => Ok((o, { sheet, at, count, base, }))
+  }
+}
+
+///|
+/// 本文の sheet と base を読む。
+fn parse_line_head(
+  j : Json,
+) -> Result[(Map[String, Json], String, Int32?), String] {
   guard j is Object(o) else {
     return Err("本文は JSON のオブジェクトで書く")
   }
   guard o.get("sheet") is Some(String(sheet)) else {
     return Err("sheet にシートの名前を書く")
   }
+  let base = match o.get("base") {
+    None | Some(Null) => None
+    Some(_) =>
+      match int_field(o, "base") {
+        Some(b) => Some(b)
+        None =>
+          return Err("base に読んだ版（0 以上の整数）を書く")
+      }
+  }
+  Ok((o, sheet, base))
+}
+
+///|
+/// o の at と count（既定 1）を読み、シートの中に収まるかを確かめる。
+fn parse_line_range(
+  o : Map[String, Json],
+  axis : @core.Axis,
+) -> Result[(Int32, Int32), String] {
   let count = match o.get("count") {
     None => Some(1)
     Some(_) => int_field(o, "count")
@@ -41,20 +78,17 @@ fn parse_line_span(
       "範囲がシートの外に出る（\{label}は \{lines} 本まで）",
     )
   }
+  Ok((at, count))
+}
+
+///|
+/// 1 回に替える行か列の数 count が line_limit を超えれば、断る文。
+fn check_line_limit(axis : @core.Axis, count : Int32) -> String? {
   // 行ごとに行の情報を作るので、シート全体の行（約 100 万本）を 1 回で替えさせない
-  guard count <= line_limit else {
-    return Err(
-      "\{label}は 1 回に \{line_limit} 本まで（\{count} 本ある）",
-    )
+  guard count > line_limit else { return None }
+  let label = match axis {
+    Rows => "行"
+    Cols => "列"
   }
-  let base = match o.get("base") {
-    None | Some(Null) => None
-    Some(_) =>
-      match int_field(o, "base") {
-        Some(b) => Some(b)
-        None =>
-          return Err("base に読んだ版（0 以上の整数）を書く")
-      }
-  }
-  Ok((o, { sheet, at, count, base, }))
+  Some("\{label}は 1 回に \{line_limit} 本まで（\{count} 本ある）")
 }

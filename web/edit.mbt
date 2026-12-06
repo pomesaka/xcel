@@ -427,7 +427,8 @@ fn reverse_of_reply(reply : Json) -> (String, Json)? {
 
 ///|
 /// 行と列の口の返事から 1 歩を作る。path は送った口、body は送った本文。
-/// 隠すと大きさは返事の before（expect 付き）を 1 つずつ戻す本文に、挿入と削除は返事の undo（reverse_of_reply）にする。
+/// 隠すは返事の before（expect 付き）を 1 つずつ戻す本文に、大きさは before を範囲の並びにした 1 つの本文に、挿入と削除は
+/// 返事の undo（reverse_of_reply）にする。
 /// 戻せない削除（undo が null）と、何も変わらなかったときは None。layout は、隠すと大きさの歩の並びの版（LineStep）。
 fn line_step_of_reply(
   path : String,
@@ -452,12 +453,16 @@ fn line_step_of_reply(
   guard field(reply, "before") is Some(Array(items)) && !items.is_empty() else {
     return None
   }
-  Some({
-    sheet,
-    undo: items.map(it => (path, with_sheet_base(it, sheet, made))),
-    redo,
-    layout,
-  })
+  // 大きさの before は範囲の並びの本文 1 つで戻す（どれかの範囲だけが戻る歩にしない）。隠すは 1 つずつ送る
+  let undo = match @view.size_route(path) {
+    Some(axis) => {
+      let back : Map[String, Json] = { "sheet": Json::string(sheet) }
+      back[@view.size_list_key(axis)] = Json::array(items)
+      [(path, with_sheet_base(Json::object(back), sheet, made))]
+    }
+    None => items.map(it => (path, with_sheet_base(it, sheet, made)))
+  }
+  Some({ sheet, undo, redo, layout, })
 }
 
 ///|

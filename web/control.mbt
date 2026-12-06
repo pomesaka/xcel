@@ -482,17 +482,13 @@ fn send_fit(
   height : Double,
   step : Step,
 ) -> Unit {
-  let body : @view.SizeBody = {
+  let body = @view.SizeBody::single(
     sheet,
-    axis: Rows,
-    at: row,
-    count: 1,
-    size: Some(height),
-    expect: None,
-    fit: true,
+    Rows,
+    { ..size_span(row, Some(height)), fit: true, },
     // send_step が値の返事の版を note_version で覚えてから on_step（ここ）を呼ぶので、書いた後の版
-    base: Some(app.version),
-  }
+    Some(app.version),
+  )
   let path = @view.size_path(Rows)
   let json = body.to_json()
   // 本文の行の番号が指す並びの版。送った後に行が動けば、この歩の高さは pop_sendable が外す
