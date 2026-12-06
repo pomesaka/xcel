@@ -108,8 +108,9 @@ priv struct App {
   history : History
   /// 帯に出す、書き込みの失敗と、戻さなかったセル。
   mut edit_error : String
-  /// 帯に出す、⌘-クリックで開けなかったリンクの理由と、格子の端へ寄せて選んだこと（link_ui.mbt）。選び直すと消す
-  mut link_error : String
+  /// 帯に出す、選ぶ操作の断り。⌘-クリックで開けなかったリンクの理由と、格子の端へ寄せて選んだこと（link_ui.mbt）、
+  /// ⌘矢印の端を聞けなかったこと。人の操作で選び直すと消す（apply_selection）
+  mut move_error : String
   /// 式に差し込んでいる参照（point_ui.mbt）。打つか、編集を終えると捨てる
   mut point : PointEdit?
   /// 格子を押して参照を差し込み、ボタンを押したままの間。ドラッグで範囲を広げる
@@ -160,7 +161,7 @@ priv struct App {
 ///|
 fn show_errors(app : App) -> Unit {
   set_status(
-    [app.conn_error, app.load_error, app.edit_error, app.link_error]
+    [app.conn_error, app.load_error, app.edit_error, app.move_error]
     .filter(m => m != "")
     .join(" "),
   )
@@ -1265,7 +1266,7 @@ fn main {
     today: None,
     history: { undo: [], redo: [], },
     edit_error: "",
-    link_error: "",
+    move_error: "",
     follow_seq: -1,
     point: None,
     point_drag: false,

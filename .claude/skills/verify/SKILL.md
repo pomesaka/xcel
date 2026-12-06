@@ -203,7 +203,7 @@ curl -s -o /dev/null -w '%{http_code}\n' -H "x-xcel-token: $(cat ~/.cache/xcel/t
   - Home、⌘Home: E5 で Home は A5、⇧Home は `A5:E5`。F12 で ⌘Home は B3（固定の外の左上）、⌘⇧Home は `B3:F12`
   - PageDown: 1280x800 で格子の高さは 720、見える行の長さは 720 - 22 - 40（固定の 2 行）= 658px。B5 から PageDown で B39、`scrollTop` 0 から 640、選んだセルは画面の同じ高さに残る。続く PageUp は B5 と `scrollTop` 0 に戻る（非表示の行の無い所でも、B40 から PageDown、PageUp で B40 に戻るかを見る）。⌥PageDown は B5 から U5、`scrollLeft` 1152
   - 打っている間: C3 で `abc` を打ってから ⌘←、Home、⌘↓、PageDown、⌘Home を押すと `#addr` は C3 のまま、⌘← と Home で `#editor` の `selectionStart` が 0。数式バー（`#input` を押して End、打つ）でも `#addr` は動かない
-  - `/api/edge` の失敗は `page.route("**/api/edge*", r => r.fulfill({status: 500, …}))` で作り、`#status` に「端へ動けなかった（500）: …」
+  - `/api/edge` の失敗は `page.route("**/api/edge*", r => r.fulfill({status: 500, …}))` で作り、`#status` に「端へ動けなかった（500）: …」が出る。`unroute` の後に ⌘矢印が動くか、セルを押す（Shift で広げるのも）と消える
 - 範囲を消す上限: `--demo` で C2 を押し、`mousewheel 12000 0` と `mousewheel 0 3000` の後に Shift を押しながら右下を押す（C2:DG624 ほど）。Delete で帯（`#status`）に「消せるのは 10000 セルまで」が出て、版は変わらない
 - 固定の境: `python3 -I .claude/skills/verify/make_freeze_book.py <スクラッチ>/work fz`（1 行と 1 列を固定したシート F、コメント C3、C5:E7、D12）。c2 を開き、`scrollLeft` を 124、`scrollTop` を 24 ほどにすると、C3 の三角と c2 の破線は固定の行と列の側に描かれず、境で切れる。screenshot を `sips` で切り出して見る
 - xwb に貼る: `xcel table <book> --sheet One --range A1:F12 --as xwb` は `{"type","head","rows"}` だけを返し、ファイルの値を読む（`xcel set` で書いて保存していない値は `/api/table` にだけ出る）。xwb は既定のポート（4747）を会議で使っていることがあるので、`XWB_PORT=4891 ~/github.com/pomesaka/xwhiteboard/bin/xwb open <スクラッチ>/t.board.json --no-open` でスクラッチのボードを開き、docs/agent-guide.md の「xwb のボードに貼る」の例で貼る。`xwb ls`、`xwb check`、`xwb shot <board> <png>` で見て、終わったら `XWB_PORT=4891 xwb stop`

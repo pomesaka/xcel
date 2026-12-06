@@ -130,7 +130,7 @@ let selection_color = "#1f7a4d"
 ///|
 /// 次の選択を画面に当てる。shown のセルが見えるようスクロールし、番地の欄を範囲の番地にする。
 /// load なら数式バーに打つ先の中身を取り直す（範囲を広げるだけの操作は打つ先が変わらないので取らない）。
-/// 番地の右のコメントの印は打つ先に、パネルは範囲に合わせて描き直す。
+/// 番地の右のコメントの印は打つ先に、パネルは範囲に合わせて描き直す。前の選ぶ操作の断り（move_error）は消す。
 /// 人の操作（押す、キー）で選択を変えるときは、selection.mbt の関数で次の Selection を作ってから、ここを通す。
 /// 行と列の編集とつなぎ直しは人の操作でないので、スクロールせずに app.sel を入れ替え、番地の欄は reload_layout が出す。
 fn apply_selection(
@@ -141,6 +141,10 @@ fn apply_selection(
   load~ : Bool,
 ) -> Unit {
   app.sel = next
+  if app.move_error != "" {
+    app.move_error = ""
+    show_errors(app)
+  }
   show_cell(app, sv, shown.0, shown.1)
   set_address(sheet_address(sv, app.range(sv)))
   render_merge(app)
@@ -213,10 +217,6 @@ fn show_cell(app : App, sv : SheetView, r : Int32, c : Int32) -> Unit {
 fn load_input(app : App) -> Unit {
   guard app.sheet is Some(sv) else { return }
   app.select_seq += 1
-  if app.link_error != "" {
-    app.link_error = ""
-    show_errors(app)
-  }
   app.input_ready = false
   app.format_now = None
   app.rule = None
@@ -709,15 +709,10 @@ fn jump_to_edge(app : App, dir : @view.EdgeDir, wide : Bool) -> Unit {
       str(field(j, "at")) is Some(a1) &&
       @core.CellRef::parse(a1) is Some(to) else {
       app.queued_edges.clear()
-      app.edit_error = "端へ動けなかった（\{status}）: " +
+      app.move_error = "端へ動けなかった（\{status}）: " +
         str(field(j, "error")).unwrap_or(body)
       show_errors(app)
       return
-    }
-    // 前の ⌘矢印の失敗の断りを消す
-    if app.edit_error != "" {
-      app.edit_error = ""
-      show_errors(app)
     }
     let (next, shown) = edge_landing(
       app.sel,
