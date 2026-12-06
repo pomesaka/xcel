@@ -70,10 +70,11 @@ priv struct FormulaCell {
   excel_volatile : Bool
   /// 行の見え方を読む関数（SUBTOTAL、AGGREGATE）を、式か使う名前の中に含むか。行を隠すか見せたときに計算し直す
   reads_rows : Bool
-  /// 値を読む範囲（定義された名前の中の参照も含む）。シート名はブックの綴りに直してある
+  /// 読む範囲（定義された名前の中の参照も含む）。シート名はブックの綴りに直してある。
+  /// 前の value_reads 個が値を読む範囲（@formula.Expr::value_references）で、残りは OFFSET の基準や ROW の引数のように
+  /// 位置だけを使う範囲。値を読む範囲は循環参照の判定だけが見る
   precedents : Array[(String, @core.Range)]
-  /// precedents のうち値を読む範囲（@formula.Expr::value_references）。循環参照の判定だけに使う
-  value_precedents : Array[(String, @core.Range)]
+  value_reads : Int32
   /// 評価で決まる参照（OFFSET の結果など）の、いま覚えている範囲
   mut dynamic : Dynamic
 }
@@ -466,8 +467,9 @@ fn Calc::register(self : Calc, key : CellKey, formula : @core.Formula) -> Unit {
     }
   }
   // 式と、式が使う名前の式（ほかの名前を通しても）を 1 回たどり、読む範囲、関数の性質、計算できないものを集める
+  // 値を読む範囲を前に、位置だけを使う範囲を後ろに並べる（FormulaCell::value_reads）
   let precedents = []
-  let value_precedents = []
+  let positional = []
   let mut is_volatile = false
   let mut excel_volatile = false
   let mut has_dynamic = false
@@ -482,8 +484,9 @@ fn Calc::register(self : Calc, key : CellKey, formula : @core.Formula) -> Unit {
     key.sheet,
     expr,
     e => {
-      self.add_refs(key.sheet, e.references(), precedents)
-      self.add_refs(key.sheet, e.value_references(), value_precedents)
+      e.each_reference((u, value) => {
+        self.add_ref(key.sheet, u, if value { precedents } else { positional })
+      })
       is_volatile = is_volatile || e.is_volatile()
       excel_volatile = excel_volatile || e.is_excel_volatile()
       reads_rows = reads_rows || e.reads_row_visibility()
@@ -499,6 +502,8 @@ fn Calc::register(self : Calc, key : CellKey, formula : @core.Formula) -> Unit {
       }
     },
   )
+  let value_reads = precedents.length()
+  precedents.append(positional)
   if missing.names.length() > 0 {
     self.skipped[key] = {
       reason: UnreadableName(missing.names),
@@ -536,13 +541,21 @@ fn Calc::register(self : Calc, key : CellKey, formula : @core.Formula) -> Unit {
     excel_volatile,
     reads_rows,
     precedents,
-    value_precedents,
+    value_reads,
     dynamic,
   }
   self.formulas[key] = fc
   for p in precedents {
     index_add(self.index, p.0, { range: p.1, target: key, })
   }
+}
+
+///|
+/// 値を読む範囲。precedents の前の value_reads 個。
+fn FormulaCell::value_precedents(
+  self : FormulaCell,
+) -> Iter[(String, @core.Range)] {
+  self.precedents.iter().take(self.value_reads)
 }
 
 ///|
@@ -594,27 +607,22 @@ fn Calc::walk_names(
 }
 
 ///|
-/// 式の参照 refs を、シート名をブックの綴りに直して out に足す。シート名の無い参照は sheet を指す。無いシートは除く。
+/// 式の参照 r を、シート名をブックの綴りに直して out に足す。シート名の無い参照は sheet を指す。無いシートは除く。
 /// 3D 参照は、今のブックの並びで両端の間の全部のシートに広げる。並びが変わる編集（シートの削除）の後は、Calc を
 /// 作り直して広げ直す。
-fn Calc::add_refs(
+fn Calc::add_ref(
   self : Calc,
   sheet : String,
-  refs : Array[@formula.RefUse],
+  r : @formula.RefUse,
   out : Array[(String, @core.Range)],
 ) -> Unit {
-  for r in refs {
-    match r.sheet {
-      Here => out.push((sheet, r.range))
-      Named(name) =>
-        if self.canonical(name) is Some(s) {
-          out.push((s, r.range))
-        }
-      Span(span) =>
-        if span.resolve(self.book.sheets().map(x => x.name())) is Some(names) {
-          names.each(s => out.push((s, r.range)))
-        }
-    }
+  match r.sheet {
+    Here => out.push((sheet, r.range))
+    Named(name) => if self.canonical(name) is Some(s) { out.push((s, r.range)) }
+    Span(span) =>
+      if span.resolve(self.book.sheets().map(x => x.name())) is Some(names) {
+        names.each(s => out.push((s, r.range)))
+      }
   }
 }
 
@@ -1171,7 +1179,7 @@ pub fn Calc::recalc_missing(self : Calc) -> Report {
 
 ///|
 /// roots からたどれる依存のグラフで、循環に入る計算する式。式を評価しない。
-/// グラフの辺は、式が値を読む参照（value_precedents。OFFSET の基準や ROW の引数のように位置だけを使う参照は入らない）と、
+/// グラフの辺は、式が値を読む参照（FormulaCell::value_precedents。OFFSET の基準や ROW の引数のように位置だけを使う参照は入らない）と、
 /// 覚えている評価で決まった参照（OFFSET などの前の評価の範囲）。IF の通らない枝の参照も辺にする
 /// （評価で読んだセルで決めると、SUM が引数のエラーで止まるように、読む先が値と計算の順で変わり、
 /// 同じブックでも開き方で循環が変わる）。
@@ -1212,9 +1220,7 @@ fn Calc::value_dependents(
       let key = { sheet: k.sheet, at, }
       dependents_in(self.index, key, d => {
         if self.formulas.get(d) is Some(fc) &&
-          fc.value_precedents
-          .iter()
-          .any(p => p.0 == k.sheet && p.1.contains(at)) {
+          fc.value_precedents().any(p => p.0 == k.sheet && p.1.contains(at)) {
           f(d)
         }
       })
@@ -1439,7 +1445,7 @@ fn Calc::graph_edges(
     Unevaluated => None
     Evaluated(found) => Some(found)
   }
-  Some((fc.value_precedents, range, dynamic))
+  Some((fc.value_precedents().collect(), range, dynamic))
 }
 
 ///|

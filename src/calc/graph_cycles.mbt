@@ -2,7 +2,7 @@
 /// 依存のグラフ（Calc::cycles_from がたどる辺）の循環の控え。Calc::cycles_from(全部の式) の答えを、強連結成分ごとに持つ。
 /// 書き込みのたびに全部の式をたどり直さないために置く。
 /// 守る決まり: グラフの辺を変える操作は、辺の変わったセルを touch で知らせる。辺は、式のセルの有無と値を読む参照
-/// （value_precedents）、評価で決まった参照、配列数式とこぼれる式の範囲で決まる。知らせるのは、式のセルを置き換える
+/// （FormulaCell::value_precedents）、評価で決まった参照、配列数式とこぼれる式の範囲で決まる。知らせるのは、式のセルを置き換える
 /// Calc::set_cell と Calc::reregister_moved、評価で決まった参照を覚え直す Calc::remember_dynamic、こぼれる式の範囲を
 /// 変える Calc::set_spill_range の 4 か所。依存を全部作り直す Calc::build は reset で全部を決め直させる。
 /// 控えは計算の中で見つける循環（INDEX が切り出したセル。Pass::compute）を持たない。
