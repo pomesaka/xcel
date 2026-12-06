@@ -404,3 +404,70 @@ test "undo_move は、移動の後に動いたセルを指して書いた式を�
     "Sheet1!$A$1:$A$2", "Sheet1!$C$1",
   ])
 }
+
+///|
+/// ブックの全部の式の（シート, 番地, 綴り）。
+fn formula_texts(book : @core.Workbook) -> Array[String] {
+  let out = []
+  for s in book.sheets() {
+    for p in s.cells() {
+      if p.1.formula is Some(f) {
+        let kind = match f.kind {
+          Normal => ""
+          Array(r) => "array " + r.to_a1()
+          Spill(r) => "spill " + r.to_a1()
+        }
+        out.push("\{s.name()}!\{p.0.to_a1()} \{f.text} \{kind}")
+      }
+    }
+  }
+  out
+}
+
+///|
+test "move_range が依存の逆引きで絞って書き換えた式は、全部のセルを見た移動と同じ綴りになる" {
+  for seed in 1..<=60 {
+    let rng = { state: seed.to_uint64() + 7000UL, }
+    let specs = (0).until(72).map(i => (addr(i), row_spec(rng, i))).collect()
+    // 名前を通して読む式と、計算しない式（実装していない関数）も混ぜる
+    specs.push(("Sheet2!H1", F("SUM(nm)+NOSUCHFN(Sheet1!C3)", Empty)))
+    specs.push(("Sheet2!H2", F("SUM(Sheet1!B2:E5)+Sheet1!F6", Empty)))
+    let names = [("nm", None, "Sheet1!$A$1:$B$2")]
+    let book = book_of(specs, names~)
+    let twin = book_of(specs, names~)
+    let calc = @calc.Calc::new(book, today=0)
+    calc.recalc_all() |> ignore
+    for step in 0..<10 {
+      let mv = random_move(rng)
+      let got = calc.move_range(mv) is Ok(_)
+      let want = twin.apply_move(mv, @formula.move_rewrite(mv)) is Ok(_)
+      let what = "seed=\{seed} step=\{step} \{mv.from_sheet}!\{mv.from.to_a1()} → \{mv.to_sheet}!\{mv.to.to_a1()}"
+      assert_eq(got, want, msg=what)
+      assert_eq(formula_texts(book), formula_texts(twin), msg=what)
+      assert_eq(book.defined_names(), twin.defined_names(), msg=what)
+    }
+  }
+}
+
+///|
+test "動いた式が自分の番地を指していても、移動を元に戻すと元の綴りに戻る" {
+  let book = book_of([
+    ("A1", V(n(1.0))),
+    ("A2", F("OFFSET(A2,-1,0)+1", Empty)),
+    ("A3", F("A2+ROW(A3)", Empty)),
+  ])
+  let calc = @calc.Calc::new(book, today=0)
+  calc.recalc_all() |> ignore
+  let (_, _, moved) = calc.move_range(sheet1_move("A2:A3", "C5")).unwrap()
+  let text = (at : String) => {
+    book
+    .sheet("Sheet1")
+    .unwrap()
+    .get(@core.CellRef::parse(at).unwrap())
+    .unwrap().formula.unwrap().text
+  }
+  assert_eq(text("C5"), "OFFSET(C5,-1,0)+1")
+  calc.undo_move(moved).unwrap() |> ignore
+  assert_eq(text("A2"), "OFFSET(A2,-1,0)+1")
+  assert_eq(text("A3"), "A2+ROW(A3)")
+}
