@@ -324,3 +324,32 @@ test "save: 普通の式を値で上書きして元に戻してから保存す�
   assert_eq(status, 200)
   assert_true(saved_bytes(s) == original)
 }
+
+///|
+test "save: _xlfn. を付けずに書かれた共有の式の基準を、値で上書きして元に戻すと、保存は元の <f> を写す" {
+  let rows = "<row r=\"1\"><c r=\"A1\"><v>1</v></c><c r=\"B1\" t=\"str\"><f t=\"shared\" ref=\"B1:B2\" si=\"0\">TEXTJOIN(\",\",TRUE,A1)</f><v>1</v></c></row>" +
+    "<row r=\"2\"><c r=\"A2\"><v>2</v></c><c r=\"B2\" t=\"str\"><f t=\"shared\" si=\"0\"/><v>2</v></c></row>"
+  let (s, original) = file_state(rows)
+  let e = Edits::new()
+  let (_, reply, _) = handle_set(
+    s, e, "{\"sheet\":\"S\",\"cells\":[{\"at\":\"B1\",\"value\":5}],\"client\":\"c1\"}",
+  )
+  let (status, _, _) = handle_set(s, e, revert_body(reply, "c1"))
+  assert_eq(status, 200)
+  assert_true(saved_bytes(s) == original)
+  // 基準の値が変わっても、元の <f> を写して組を保つ（組のほかのセルが基準を失わない）
+  write_s(s, e, "A1", Json::number(3.0))
+  let formula = (bytes : Bytes, a1 : String) => {
+    let book = @xlsx.Book::open(bytes) catch { e => abort("\{e}") }
+    book.workbook
+    .sheet_at(0)
+    .unwrap()
+    .get(@core.CellRef::parse(a1).unwrap())
+    .bind(c => c.formula)
+  }
+  let saved = saved_bytes(s)
+  for a1 in ["B1", "B2"] {
+    assert_eq(formula(saved, a1), formula(original, a1), msg=a1)
+  }
+  assert_eq(cell_value(saved_bytes(s), "B1"), Text("3"))
+}
