@@ -190,3 +190,103 @@ test "filter_menu_json: 比べる条件の列はその値で埋め、値の列�
     Some("values"),
   )
 }
+
+///|
+test "filter_toggle: あれば外し、無ければ 2 セル以上はその範囲で付け、1 つのセルは範囲を聞く" {
+  let editable = Editable({ range: rng("A1:C9"), columns: [], })
+  let locked = Locked(range=rng("A1:C9"), kept=[0], conditioned=[0])
+  let cases : Array[(SheetFilter?, String, Bool, FilterToggle)] = [
+    // 範囲の外のセルを選んでいても外す
+    (Some(editable), "F20:F20", true, Remove),
+    (Some(locked), "B2:C3", false, Remove),
+    (None, "A1:C9", false, Add(rng("A1:C9"))),
+    (None, "A1:A2", false, Add(rng("A1:A2"))),
+    (None, "B3:B3", true, AskRegion(2, 1)),
+    // 1 つの結合だけを選んでいる（結合で広げた範囲は 2 セル以上）
+    (None, "B3:C4", true, AskRegion(2, 1)),
+  ]
+  for c in cases {
+    assert_eq(filter_toggle(c.0, rng(c.1), c.2, (2, 1)), c.3, msg=c.1)
+  }
+}
+
+///|
+test "filter_add_body と filter_remove_body: 付けるときは expect を null、外すときは直せるフィルターだけ expect を送る" {
+  assert_eq(filter_add_body("S", rng("A1:C9"), 7).to_json(), {
+    "sheet": "S",
+    "filter": { "range": "A1:C9", "columns": [] },
+    "expect": Json::null(),
+    "base": 7,
+  })
+  let f : @core.AutoFilter = {
+    range: rng("A1:C9"),
+    columns: [{ col: 1, criterion: Values(values=["x"], blank=false), }],
+  }
+  assert_eq(filter_remove_body("S", Editable(f), 8).to_json(), {
+    "sheet": "S",
+    "filter": Json::null(),
+    "expect": {
+      "range": "A1:C9",
+      "columns": [{ "col": "B", "values": ["x"], "blank": false }],
+    },
+    "base": 8,
+  })
+  assert_eq(
+    filter_remove_body(
+      "S",
+      Locked(range=rng("A1:C9"), kept=[0], conditioned=[0]),
+      8,
+    ).to_json(),
+    { "sheet": "S", "filter": Json::null(), "base": 8 },
+  )
+}
+
+///|
+test "filter_range_of_region: 2 セル以上の範囲を読み、1 つのセルと読めない返事は断る" {
+  let cases : Array[(Json, Result[@core.Range, String])] = [
+    ({ "range": "A1:C9", "header": true }, Ok(rng("A1:C9"))),
+    ({ "range": "A1:A2", "header": false }, Ok(rng("A1:A2"))),
+    (
+      { "range": "B3", "header": false },
+      Err("フィルターを付ける範囲を選んでから押す"),
+    ),
+    (
+      { "range": "B3:B3", "header": false },
+      Err("フィルターを付ける範囲を選んでから押す"),
+    ),
+    (
+      { "header": false },
+      Err(
+        "フィルターを付ける範囲を決められなかった。範囲を選んでから押す",
+      ),
+    ),
+    (
+      { "range": "x" },
+      Err(
+        "フィルターを付ける範囲を決められなかった。範囲を選んでから押す",
+      ),
+    ),
+  ]
+  for c in cases {
+    assert_eq(filter_range_of_region(c.0), c.1, msg=c.0.stringify())
+  }
+}
+
+///|
+test "single_target: 1 つのセルか、1 つの結合とちょうど同じ範囲だけ" {
+  let merges : Array[Merge] = [{ r0: 0, c0: 0, r1: 1, c1: 1, }]
+  let cases : Array[(Merge, Bool)] = [
+    ({ r0: 4, c0: 4, r1: 4, c1: 4, }, true),
+    ({ r0: 0, c0: 0, r1: 1, c1: 1, }, true),
+    // 結合を含むが、結合より広い
+    ({ r0: 0, c0: 0, r1: 2, c1: 1, }, false),
+    ({ r0: 4, c0: 4, r1: 5, c1: 4, }, false),
+  ]
+  for c in cases {
+    assert_eq(
+      single_target(merges, c.0),
+      c.1,
+      msg="\{c.0.r0},\{c.0.c0}:\{c.0.r1},\{c.0.c1}",
+    )
+  }
+}

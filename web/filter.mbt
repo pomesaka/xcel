@@ -274,3 +274,91 @@ fn criterion_of_form(
     }
   }
 }
+
+///|
+/// 帯の「フィルター」と ⌘⇧L で何をするか。
+#warnings("-unused_value")
+#derive(Eq, Debug)
+priv enum FilterToggle {
+  /// この範囲に条件の無いフィルターを付ける
+  Add(@core.Range)
+  /// 1 つのセルを選んでいる。そのセル（行, 列）から値の続く範囲をサーバー（GET /api/region）に聞いて付ける
+  AskRegion(Int32, Int32)
+  /// 今のフィルターを外す
+  Remove
+}
+
+///|
+/// 選んだ範囲 m（結合で広げた後）が 1 つのセルか、1 つの結合とちょうど同じか。フィルターの範囲をサーバーに聞くのはこのとき。
+fn single_target(merges : Array[Merge], m : Merge) -> Bool {
+  (m.r0 == m.r1 && m.c0 == m.c1) || merges.contains(m)
+}
+
+///|
+/// filter はシートの今のフィルター、range は選んだ範囲（結合で広げた後）、single は 1 つのセルか 1 つの結合だけを選んでいるか、
+/// cursor は打つ先。フィルターがあれば、選んだ範囲によらず外す（Excel と同じ）。
+fn filter_toggle(
+  filter : SheetFilter?,
+  range : @core.Range,
+  single : Bool,
+  cursor : (Int32, Int32),
+) -> FilterToggle {
+  if filter is Some(_) {
+    Remove
+  } else if single {
+    AskRegion(cursor.0, cursor.1)
+  } else {
+    Add(range)
+  }
+}
+
+///|
+/// 付ける本文。expect は null（送るまでにほかで付いていれば 409 で断らせる）。
+fn filter_add_body(
+  sheet : String,
+  range : @core.Range,
+  base : Int32,
+) -> @view.AutoFilterBody {
+  {
+    sheet,
+    filter: Some({ range, columns: [], }),
+    rows: None,
+    expect: Some(None),
+    base: Some(base),
+  }
+}
+
+///|
+/// 外す本文。条件を直せるフィルターは今のフィルターを expect に送り、ほかで変わっていれば断らせる。
+/// 解釈しない条件のフィルター（Locked）は画面が条件の全体を持たないので、expect を省く。
+fn filter_remove_body(
+  sheet : String,
+  filter : SheetFilter,
+  base : Int32,
+) -> @view.AutoFilterBody {
+  {
+    sheet,
+    filter: None,
+    rows: None,
+    expect: match filter {
+      Editable(f) => Some(Some(f))
+      Locked(..) => None
+    },
+    base: Some(base),
+  }
+}
+
+///|
+/// GET /api/region の返事から付ける範囲を読む。範囲が 1 つのセル（周りに値が無い）か、読めない返事なら断りの文。
+fn filter_range_of_region(reply : Json) -> Result[@core.Range, String] {
+  guard str(field(reply, "range")) is Some(a1) &&
+    @core.Range::parse(a1) is Some(range) else {
+    return Err(
+      "フィルターを付ける範囲を決められなかった。範囲を選んでから押す",
+    )
+  }
+  if range.start == range.end {
+    return Err("フィルターを付ける範囲を選んでから押す")
+  }
+  Ok(range)
+}

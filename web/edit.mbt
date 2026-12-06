@@ -30,6 +30,8 @@ priv enum KeyAction {
   Bold
   /// 開いたファイルに保存する（⌘S）。打っている途中は保存せず、確定を頼む
   Save
+  /// オートフィルターを付けるか外す（⌘⇧L。Excel と同じ）
+  ToggleFilter
   /// 検索の面を開く（⌘F）。true は置換の行も出す（⌘H か Ctrl+H）。
   Find(Bool)
   /// 上の帯（シートのタブ）へ focus を移す（Excel の F6）。格子の中では Tab がセルを動かすので、キーだけで帯へ出る道。
@@ -81,6 +83,7 @@ fn key_action(
       "y" | "Y" => Redo
       "b" | "B" if !shift => Bold
       "s" | "S" if !shift => Save
+      "l" | "L" if shift => ToggleFilter
       "f" | "F" if !shift => Find(false)
       "h" | "H" if !shift => Find(true)
       _ => Pass
@@ -667,6 +670,12 @@ fn History::replace(self : History, old : Step, new : Step) -> Unit {
       return
     }
   }
+}
+
+///|
+/// 帯の「元に戻す」と「やり直す」を押せるか。列に歩があるか（押しても、並びが古くなった歩は pop_sendable が捨てる）。
+fn history_buttons(h : History) -> (Bool, Bool) {
+  (!h.undo.is_empty(), !h.redo.is_empty())
 }
 
 ///|

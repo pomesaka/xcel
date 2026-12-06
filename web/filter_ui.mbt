@@ -245,3 +245,84 @@ fn send_sort(
     fn() { () },
   )
 }
+
+///|
+/// 帯の「フィルター」と ⌘⇧L。フィルターが無ければ付け、あれば外す。返事の before を元に戻すの 1 歩にする。
+/// 付いた後の ▼ と行の隠れは、届いた event: autofilter で形を取り直して描く（on_hidden）。
+fn toggle_filter(app : App) -> Unit {
+  guard app.sheet is Some(sv) else { return }
+  if app.editing {
+    app.edit_error = "打っている途中はフィルターを切り替えない。Enter で確定してから押す"
+    show_errors(app)
+    return
+  }
+  let send = fn(body : @view.AutoFilterBody, done : String) {
+    send_step(
+      app,
+      FilterApi,
+      body.to_json(),
+      fn(step) {
+        app.history.wrote(step)
+        announce(done, false)
+      },
+      // 断られたら（ほかで付いたか変わった 409 など）、今のフィルターを読み直す。帯には理由が出る
+      fn() { reload_layout(app, sv.name) },
+    )
+  }
+  let add = fn(range : @core.Range) {
+    send(
+      filter_add_body(sv.name, range, app.version),
+      "\{sv.name}!\{range.to_a1()} にフィルターを付けた",
+    )
+  }
+  let m = app.range(sv)
+  match
+    filter_toggle(
+      sv.filter,
+      core_range(m),
+      single_target(sv.merges, m),
+      app.sel.cursor,
+    ) {
+    Remove =>
+      match sv.filter {
+        Some(f) =>
+          send(
+            filter_remove_body(sv.name, f, app.version),
+            "フィルターを外した",
+          )
+        None => ()
+      }
+    Add(range) => add(range)
+    AskRegion(r, c) => {
+      let seq = app.open_seq
+      let url = "/api/region?name=" +
+        encode_component(sv.name) +
+        "&at=" +
+        address(r, c)
+      fetch_text(url, app.token, fn(status, body) {
+        // 聞いている間に別のシートかブックを開いていたら、付けない
+        guard app.open_seq == seq &&
+          app.sheet is Some(now) &&
+          now.name == sv.name else {
+          return
+        }
+        let j = @json.parse(body) catch { _ => Json::null() }
+        let range = if status == 200 {
+          filter_range_of_region(j)
+        } else {
+          Err(
+            "フィルターを付ける範囲を決められなかった（\{status}）: " +
+            str(field(j, "error")).unwrap_or(body),
+          )
+        }
+        match range {
+          Ok(range) => add(range)
+          Err(why) => {
+            app.edit_error = why
+            show_errors(app)
+          }
+        }
+      })
+    }
+  }
+}

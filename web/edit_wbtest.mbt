@@ -22,6 +22,10 @@ test "key_action: 編集していない間と、編集中のキー" {
     ("z", true, true, false, Redo),
     ("Z", true, true, false, Redo),
     ("y", false, true, false, Redo),
+    ("l", true, true, false, ToggleFilter),
+    ("L", true, true, false, ToggleFilter),
+    ("l", false, true, false, Pass),
+    ("L", true, false, false, Pass),
     ("c", false, true, false, Pass),
     ("b", false, true, false, Bold),
     ("B", false, true, false, Bold),
@@ -49,6 +53,7 @@ test "key_action: 編集していない間と、編集中のキー" {
     ("ArrowUp", false, false, true, Pass),
     ("Delete", false, false, true, Pass),
     ("z", false, true, true, Pass),
+    ("L", true, true, true, Pass),
   ]
   for c in cases {
     assert_eq(
@@ -196,6 +201,20 @@ test "History: 新しく書くとやり直しの列を消し、やり直しで�
   h.undone(h.undo.pop().unwrap())
   h.wrote(step("B1"))
   assert_eq((h.undo.length(), h.redo.length()), (1, 0))
+}
+
+///|
+test "history_buttons: 帯の元に戻すとやり直すは、それぞれの列に歩があれば押せる" {
+  let step = Step::Format(sheet="S", restyled=[])
+  let h : History = { undo: [], redo: [], }
+  assert_eq(history_buttons(h), (false, false))
+  h.wrote(step)
+  assert_eq(history_buttons(h), (true, false))
+  h.undone(h.undo.pop().unwrap())
+  assert_eq(history_buttons(h), (false, true))
+  h.wrote(step)
+  // 新しく書くとやり直しの列は消える
+  assert_eq(history_buttons(h), (true, false))
 }
 
 ///|
@@ -673,6 +692,12 @@ test "format_patch: 操作を書式の差分にし、太字と揃えは打つ先
       Some(plain),
       { ..none, num_fmt: Some(@core.NumFmtSpec::Code("0.00")), },
     ),
+    (
+      "罫線は差分に入れない（本文の border で送る）",
+      Border({ op: All, line: Thin, }),
+      Some(plain),
+      none,
+    ),
   ]
   for c in cases {
     assert_eq(format_patch(c.1, c.2), c.3, msg=c.0)
@@ -691,9 +716,31 @@ test "FormatAction::parse: 帯のボタンの綴りを読み、読めないも�
     ("num", "0.00", Some(NumFmt("0.00"))),
     ("num", "", None),
     ("italic", "", None),
+    ("border", "bottom thin", Some(Border({ op: Bottom, line: Thin, }))),
+    ("border", "outside medium", Some(Border({ op: Outside, line: Medium, }))),
+    ("border", "none thin", Some(Border({ op: NoBorder, line: Thin, }))),
+    ("border", "diagonal thin", None),
+    ("border", "bottom thick", None),
+    ("border", "bottom", None),
+    ("border", "", None),
   ]
   for c in cases {
     assert_eq(FormatAction::parse(c.0, c.1), c.2, msg="\{c.0} \{c.1}")
+  }
+}
+
+///|
+test "border_items: 罫線のメニューの項目の arg は、同じ罫線として読み戻せる" {
+  assert_eq(border_items.map(b => border_arg(b.1)), [
+    "bottom thin", "top thin", "left thin", "right thin", "outside thin", "all thin",
+    "outside medium", "none thin",
+  ])
+  for b in border_items {
+    assert_eq(
+      FormatAction::parse("border", border_arg(b.1)),
+      Some(Border(b.1)),
+      msg=b.0,
+    )
   }
 }
 
