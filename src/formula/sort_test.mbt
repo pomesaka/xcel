@@ -100,7 +100,7 @@ fn sorted_rows(
 
 ///|
 fn put(s : @core.Sheet, a1 : String, v : @core.Value) -> Unit {
-  s.set(@core.CellRef::parse(a1).unwrap(), @core.Cell::of_value(v)).unwrap()
+  s.set(@core.CellRef::parse(a1).unwrap(), @core.Cell::new(v)).unwrap()
 }
 
 ///|
@@ -141,11 +141,10 @@ test "sort_order は鍵を順に比べ、同じなら元の順を保つ" {
 test "sort_order は式の値で並べ、空の行を最後にする" {
   let s = @core.Sheet::new("S")
   s
-  .set(@core.CellRef::parse("A1").unwrap(), {
-    value: Number(9.0),
-    formula: Some(@core.Formula::normal("4+5")),
-    style: 0,
-  })
+  .set(
+    @core.CellRef::parse("A1").unwrap(),
+    @core.Cell::new(Number(9.0), formula=@core.Formula::normal("4+5")),
+  )
   .unwrap()
   // A2 は空
   put(s, "A3", Number(1.0))
@@ -188,7 +187,7 @@ test "sort_order の結果は置換で、隠れた行は残り、見える行は
         _ => Number(pick(3).to_double())
       }
       if v != Empty {
-        s.set({ row: i, col: 0, }, @core.Cell::of_value(v)).unwrap()
+        s.set({ row: i, col: 0, }, @core.Cell::new(v)).unwrap()
       }
       if pick(4) == 0 {
         s.set_row_hidden(i, i, true).unwrap()

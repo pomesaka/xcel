@@ -68,8 +68,9 @@ pub fn Formula::spill(text : String, at : CellRef) -> Formula {
 
 ///|
 /// セル。値と式と書式の番号。値も式も無く書式だけ持つセルもある（ガントの塗りの枠など）。
+/// 組み立ては Cell::new と with_* だけを通す（フィールドは外から読むだけ）。
 #derive(Eq, Debug)
-pub(all) struct Cell {
+pub struct Cell {
   /// 式があれば、最後に計算した値（xlsx の `<v>`）。
   value : Value
   /// 式。共有の式は、読む側がセルごとの式に展開して入れる。
@@ -79,9 +80,27 @@ pub(all) struct Cell {
 }
 
 ///|
-/// 値だけのセル。
-pub fn Cell::of_value(value : Value) -> Cell {
-  { value, formula: None, style: 0, }
+/// セル。式も書式も無いなら、値だけを渡す。
+pub fn Cell::new(value : Value, formula? : Formula, style~ : Int32 = 0) -> Cell {
+  { value, formula, style, }
+}
+
+///|
+/// 値だけを替えたセル。
+pub fn Cell::with_value(self : Cell, value : Value) -> Cell {
+  { ..self, value, }
+}
+
+///|
+/// 式だけを替えたセル。
+pub fn Cell::with_formula(self : Cell, formula : Formula?) -> Cell {
+  { ..self, formula, }
+}
+
+///|
+/// 書式の番号だけを替えたセル。
+pub fn Cell::with_style(self : Cell, style : Int32) -> Cell {
+  { ..self, style, }
 }
 
 ///|
@@ -349,8 +368,8 @@ pub fn Sheet::set_style(
   style : Int32,
 ) -> Result[Unit, ModelError] {
   let cell = match self.get(at) {
-    Some(c) => { ..c, style, }
-    None => { value: Empty, formula: None, style, }
+    Some(c) => c.with_style(style)
+    None => Cell::new(Empty, style~)
   }
   if cell is { value: Empty, formula: None, style: 0, } {
     self.remove(at)

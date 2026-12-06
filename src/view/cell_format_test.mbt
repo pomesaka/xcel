@@ -8,7 +8,7 @@ test "cell_format: セルの xf の太字、塗り、揃えを読み、塗りと
   st.cell_formats.push(@core.CellFormat::new(fill_id=2, horizontal=Fill)) // 2
   let colors : @core.ColorContext = { theme: [], indexed: None, }
   let cell = (style : Int32) => {
-    let c : @core.Cell = { value: Empty, formula: None, style, }
+    let c : @core.Cell = @core.Cell::new(Empty, style~)
     Some(c)
   }
   // (名前, セル, 期待する JSON)

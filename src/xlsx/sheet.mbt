@@ -275,7 +275,7 @@ fn expand_shared(
     let formula = e
       .shift(at.row - g.anchor.row, at.col - g.anchor.col)
       .to_formula()
-    sheet.set(at, { ..cell, formula: Some(@core.Formula::normal(formula)), })
+    sheet.set(at, cell.with_formula(Some(@core.Formula::normal(formula))))
     |> ignore
   }
 }
@@ -503,12 +503,12 @@ fn finish_cell(
       match blanks.get(c.style) {
         Some(b) => b
         None => {
-          let b : @core.Cell = { value: Empty, formula: None, style: c.style, }
+          let b : @core.Cell = @core.Cell::new(Empty, style=c.style)
           blanks[c.style] = b
           b
         }
       }
-    _ => { value, formula, style: c.style, }
+    _ => @core.Cell::new(value, formula?, style=c.style)
   }
   model(part, sheet.set(c.at, cell))
 }

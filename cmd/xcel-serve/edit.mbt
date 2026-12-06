@@ -270,8 +270,8 @@ fn apply_set(
     let cell : @core.Cell = match w.entry {
       Formula(f) =>
         // Excel 365 と同じく、打った式は結果が配列なら範囲へこぼす
-        { value: Empty, formula: Some(@core.Formula::spill(f, w.at)), style, }
-      Value(v) => { value: v, formula: None, style, }
+        @core.Cell::new(Empty, formula=@core.Formula::spill(f, w.at), style~)
+      Value(v) => @core.Cell::new(v, style~)
     }
     match state.calc.set_cell(name, w.at, cell) {
       Ok(report) => {

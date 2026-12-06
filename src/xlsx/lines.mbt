@@ -112,7 +112,7 @@ fn drop_cell_formulas(sheet : @core.Sheet) -> Unit {
     } else {
       cell.value
     }
-    sheet.set(at, { ..cell, formula: None, value, }) |> ignore
+    sheet.set(at, cell.with_value(value).with_formula(None)) |> ignore
   }
 }
 

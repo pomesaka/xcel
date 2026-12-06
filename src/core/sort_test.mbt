@@ -58,14 +58,9 @@ fn sort_book() -> @core.Workbook {
   let s = @core.Sheet::new("S")
   for i in 0..<3 {
     let n = (i + 1).to_double()
-    s
-    .set({ row: i, col: 0, }, {
-      ..@core.Cell::of_value(Number(n)),
-      style: i + 1,
-    })
-    .unwrap()
-    s.set({ row: i, col: 1, }, @core.Cell::of_value(Number(n * 10.0))).unwrap()
-    s.set({ row: i, col: 2, }, @core.Cell::of_value(Number(n * 100.0))).unwrap()
+    s.set({ row: i, col: 0, }, @core.Cell::new(Number(n), style=i + 1)).unwrap()
+    s.set({ row: i, col: 1, }, @core.Cell::new(Number(n * 10.0))).unwrap()
+    s.set({ row: i, col: 2, }, @core.Cell::new(Number(n * 100.0))).unwrap()
   }
   s.set_row_height(0, 0, Some(30.0)).unwrap()
   s.set_row_hidden(2, 2, true).unwrap()
@@ -113,10 +108,8 @@ test "apply_row_order はセルを書式ごと動かし、範囲の外、行の�
 test "apply_row_order は動いたセルの式にだけ rewrite を行の差で呼ぶ" {
   let book = @core.Workbook::new()
   let s = @core.Sheet::new("S")
-  let f = (text : String) => @core.Cell::{
-    value: Empty,
-    formula: Some(@core.Formula::normal(text)),
-    style: 0,
+  let f = (text : String) => {
+    @core.Cell::new(Empty, formula=@core.Formula::normal(text))
   }
   s.set(at("A1"), f("ONE")).unwrap()
   s.set(at("A2"), f("TWO")).unwrap()
@@ -153,31 +146,29 @@ test "apply_row_order を断るときは、何も変えない" {
   let book = @core.Workbook::new()
   let s = @core.Sheet::new("S")
   for i in 0..<6 {
-    s
-    .set({ row: i, col: 0, }, @core.Cell::of_value(Number(i.to_double())))
-    .unwrap()
+    s.set({ row: i, col: 0, }, @core.Cell::new(Number(i.to_double()))).unwrap()
   }
   s.add_merge(rng("B2:B3")).unwrap()
   s
-  .set(at("D1"), {
-    value: Number(1.0),
-    formula: Some({ text: "SEQUENCE(2)", kind: Spill(rng("D1:D2")), }),
-    style: 0,
-  })
+  .set(
+    at("D1"),
+    @core.Cell::new(Number(1.0), formula={
+      text: "SEQUENCE(2)",
+      kind: Spill(rng("D1:D2")),
+    }),
+  )
   .unwrap()
   s
-  .set(at("E5"), {
-    value: Number(1.0),
-    formula: Some({ text: "{1;2}", kind: Array(rng("E5:E6")), }),
-    style: 0,
-  })
+  .set(
+    at("E5"),
+    @core.Cell::new(Number(1.0), formula={
+      text: "{1;2}",
+      kind: Array(rng("E5:E6")),
+    }),
+  )
   .unwrap()
   s
-  .set(at("A6"), {
-    value: Empty,
-    formula: Some(@core.Formula::normal("BAD")),
-    style: 0,
-  })
+  .set(at("A6"), @core.Cell::new(Empty, formula=@core.Formula::normal("BAD")))
   .unwrap()
   book.add_sheet(s).unwrap() |> ignore
   let bad = (text : String, _h : String, _r : Int32, _c : Int32) => {
@@ -219,18 +210,19 @@ test "1 つのセルの配列数式とこぼれる式は、行と一緒に動く
   let book = @core.Workbook::new()
   let s = @core.Sheet::new("S")
   s
-  .set(at("A1"), {
-    value: Number(1.0),
-    formula: Some({ text: "{1}", kind: Array(rng("A1")), }),
-    style: 0,
-  })
+  .set(
+    at("A1"),
+    @core.Cell::new(Number(1.0), formula={
+      text: "{1}",
+      kind: Array(rng("A1")),
+    }),
+  )
   .unwrap()
   s
-  .set(at("A2"), {
-    value: Number(2.0),
-    formula: Some({ text: "2", kind: Spill(rng("A2")), }),
-    style: 0,
-  })
+  .set(
+    at("A2"),
+    @core.Cell::new(Number(2.0), formula={ text: "2", kind: Spill(rng("A2")), }),
+  )
   .unwrap()
   book.add_sheet(s).unwrap() |> ignore
   book.apply_row_order(order("S", "A1:A2", [2, 1]), keep_formulas).unwrap()
@@ -256,10 +248,13 @@ test "置換と逆の置換を当てると、セルが元に戻る（乱数）" 
       for j in 0..<3 {
         if rand.int(limit=4) != 0 {
           s
-          .set({ row: i, col: j, }, {
-            ..@core.Cell::of_value(Number(rand.int(limit=100).to_double())),
-            style: rand.int(limit=3),
-          })
+          .set(
+            { row: i, col: j, },
+            @core.Cell::new(
+              Number(rand.int(limit=100).to_double()),
+              style=rand.int(limit=3),
+            ),
+          )
           .unwrap()
         }
       }

@@ -325,7 +325,7 @@ pub fn Workbook::apply_move(
                 before: f.text,
               })
             }
-            { ..cell, formula: Some({ text, kind, }), }
+            cell.with_formula(Some({ text, kind, }))
           }
         }
         placed.push((to, cell))
@@ -540,7 +540,7 @@ pub fn Workbook::apply_move(
     let (k, at, f) = st
     let s = self.sheets[k]
     if s.get(at) is Some(c) {
-      s.set(at, { ..c, formula: Some(f), }).unwrap()
+      s.set(at, c.with_formula(Some(f))).unwrap()
     }
   }
   let block_cells = src.cells_in(mv.from)

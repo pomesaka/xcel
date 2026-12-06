@@ -34,8 +34,7 @@ test "名前の LAMBDA を使う式を計算して保存しても、名前の綴
   let calc = @calc.Calc::new(book.workbook, today=0)
   let at = (s : String) => @core.CellRef::parse(s).unwrap()
   // 根拠: LAMBDA の文書の例 ToCelsius（86 は 30）
-  calc.set_cell("S", at("A1"), @core.Cell::of_value(Number(86.0))).unwrap()
-  |> ignore
+  calc.set_cell("S", at("A1"), @core.Cell::new(Number(86.0))).unwrap() |> ignore
   let out = unzip(book.save())
   let wb = out.get("xl/workbook.xml").unwrap()
   assert_true(

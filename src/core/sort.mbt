@@ -230,7 +230,7 @@ pub fn Workbook::apply_row_order(
               before: f.text,
             })
           }
-          { ..cell, formula: Some({ text, kind, }), }
+          cell.with_formula(Some({ text, kind, }))
         }
       }
       placed.push((dest, cell))

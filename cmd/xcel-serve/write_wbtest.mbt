@@ -5,28 +5,22 @@ fn write_state() -> State {
   let wb = @core.Workbook::new()
   let z = @core.Sheet::new("Zeta")
   let at = (a : String) => @core.CellRef::parse(a).unwrap()
-  z.set(at("A1"), @core.Cell::of_value(Number(1.0))) |> ignore
-  z.set(at("B1"), {
-    value: Empty,
-    formula: Some(@core.Formula::normal("A1+1")),
-    style: 0,
-  })
+  z.set(at("A1"), @core.Cell::new(Number(1.0))) |> ignore
+  z.set(at("B1"), @core.Cell::new(Empty, formula=@core.Formula::normal("A1+1")))
   |> ignore
-  z.set(at("C1"), {
-    value: Empty,
-    formula: Some({
+  z.set(
+    at("C1"),
+    @core.Cell::new(Empty, formula={
       text: "A1:A2",
       kind: Array(@core.Range::parse("C1:C2").unwrap()),
     }),
-    style: 0,
-  })
+  )
   |> ignore
   let a = @core.Sheet::new("Alpha")
-  a.set(at("A1"), {
-    value: Empty,
-    formula: Some(@core.Formula::normal("Zeta!A1*10")),
-    style: 0,
-  })
+  a.set(
+    at("A1"),
+    @core.Cell::new(Empty, formula=@core.Formula::normal("Zeta!A1*10")),
+  )
   |> ignore
   wb.add_sheet(z) |> ignore
   wb.add_sheet(a) |> ignore

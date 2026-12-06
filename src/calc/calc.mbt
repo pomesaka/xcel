@@ -954,7 +954,7 @@ fn Calc::set_spill_range(
     f.kind != Spill(range) else {
     return
   }
-  s.set(a.owner.at, { ..c, formula: Some({ ..f, kind: Spill(range), }), })
+  s.set(a.owner.at, c.with_formula(Some({ ..f, kind: Spill(range), })))
   |> ignore
 }
 
@@ -1165,7 +1165,7 @@ pub fn Calc::set_cell(
   let old_span = self.span_of(key)
   let cell = match (old_span, cell.formula) {
     (Some({ kind: Spill, range, .. }), Some({ kind: Spill(_), .. } as f)) =>
-      { ..cell, formula: Some({ ..f, kind: Spill(range), }), }
+      cell.with_formula(Some({ ..f, kind: Spill(range), }))
     _ => cell
   }
   if s.set(at, cell) is Err(e) {
@@ -1210,10 +1210,10 @@ pub fn Calc::set_cell(
     self.span_of(key) is None &&
     s.get(at) is Some({ formula: Some({ kind: Spill(_), .. } as f), .. } as c) {
     clear_span(s, a, _ => false, cleared)
-    s.set(at, {
-      ..c,
-      formula: Some({ ..f, kind: Spill({ start: at, end: at, }), }),
-    })
+    s.set(
+      at,
+      c.with_formula(Some({ ..f, kind: Spill({ start: at, end: at, }), })),
+    )
     |> ignore
   }
   let report = self.recalc_from([key, ..owners], cleared.map(c => c.0))
@@ -1259,7 +1259,7 @@ fn clear_span(
         continue
       }
       if s.get(k.at) is Some(c) && c.value != Empty {
-        s.set(k.at, { ..c, value: Empty, }) |> ignore
+        s.set(k.at, c.with_value(Empty)) |> ignore
         cleared.push((k, c.value))
       }
     }
@@ -1903,11 +1903,11 @@ fn Pass::write(self : Pass, key : CellKey, v : @core.Value) -> Unit {
   }
   guard self.calc.sheets.get(key.sheet) is Some(s) else { return }
   let cell = match s.get(key.at) {
-    Some(c) => { ..c, value: v, }
+    Some(c) => c.with_value(v)
     None => {
       // 使っている範囲が広がるかもしれないので、控えた大きさを捨てる
       self.calc.extents.remove(key.sheet)
-      @core.Cell::of_value(v)
+      @core.Cell::new(v)
     }
   }
   s.set(key.at, cell) |> ignore
@@ -2191,7 +2191,7 @@ fn Calc::after_line_edit(
           let at : @core.CellRef = { row: i, col: j, }
           if s.get(at) is Some({ formula: None, value: v, .. } as cell) &&
             v != Empty {
-            s.set(at, { ..cell, value: Empty, }) |> ignore
+            s.set(at, cell.with_value(Empty)) |> ignore
             cleared.push(({ sheet: name, at, }, v))
           }
         }
