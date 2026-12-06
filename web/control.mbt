@@ -537,6 +537,7 @@ fn on_key(
   key : String,
   shift : Bool,
   cmd : Bool,
+  alt : Bool,
   from_bar : Bool,
 ) -> Bool {
   guard app.sheet is Some(sv) else { return false }
@@ -554,7 +555,7 @@ fn on_key(
   if app.editing && !cmd && point_key(app, sv, key, shift) {
     return true
   }
-  let action = key_action(key, shift, cmd, app.editing)
+  let action = key_action(key, shift, cmd, app.editing, alt~)
   // 編集していない数式バーのキーはブラウザに任せる（Tab で格子へ出る。セルは動かさない）。
   // ⌘B だけは、どこからでも書式を当てる
   if from_bar && !app.editing && !(action is (Bold | Find(_))) {
@@ -610,8 +611,124 @@ fn on_key(
       open_find(app, replace)
       true
     }
+    Edge(dir, wide) => {
+      jump_to_edge(app, dir, wide)
+      true
+    }
+    RowStart(wide) => {
+      let from = if wide { app.sel.corner } else { app.sel.cursor }
+      go_to(app, (from.0, first_visible(sv.cols, 0)), wide)
+      true
+    }
+    SheetStart(wide) => {
+      go_to(
+        app,
+        sheet_start(sv.rows, sv.cols, sv.freeze_rows, sv.freeze_cols),
+        wide,
+      )
+      true
+    }
+    Page(dr, dc, wide) => {
+      page(app, sv, dr, dc, wide)
+      true
+    }
     Pass => false
   }
+}
+
+///|
+/// キーで p へ動く。wide なら打つ先を残して範囲の動く角を p にし、そうでなければ p を選ぶ。
+fn go_to(app : App, p : (Int32, Int32), wide : Bool) -> Unit {
+  if wide {
+    extend_selection(app, p.0, p.1)
+  } else {
+    select_cell(app, p.0, p.1)
+  }
+}
+
+///|
+/// PageUp と PageDown（dc が 0）、⌥ を押しながらなら列（dr が 0）。打つ先（wide なら動く角）を 1 画面分動かし、
+/// 画面も同じだけスクロールする（Excel と同じく、選んだセルが画面の同じ所に残る）。
+fn page(app : App, sv : SheetView, dr : Int32, dc : Int32, wide : Bool) -> Unit {
+  let from = if wide { app.sel.corner } else { app.sel.cursor }
+  let size = fit_canvas(app.ctx)
+  let pos = scroll_pos()
+  let to = if dr != 0 {
+    let view = size[1] - gutter_h - sv.rows.start(sv.freeze_rows)
+    let r = page_index(sv.rows, sv.freeze_rows, from.0, view, dr)
+    let y = pos[1] + sv.rows.start(r) - sv.rows.start(from.0)
+    set_scroll(pos[0], @cmp.maximum(0.0, y))
+    (r, from.1)
+  } else {
+    let view = size[0] - gutter_w - sv.cols.start(sv.freeze_cols)
+    let c = page_index(sv.cols, sv.freeze_cols, from.1, view, dc)
+    let x = pos[0] + sv.cols.start(c) - sv.cols.start(from.1)
+    set_scroll(@cmp.maximum(0.0, x), pos[1])
+    (from.0, c)
+  }
+  go_to(app, to, wide)
+}
+
+///|
+/// ⌘矢印（wide なら ⌘⇧矢印）。打つ先（wide なら動く角）から (dr, dc) の向きの値の端をサーバーに聞いて動く。
+/// 画面は読み込んだ塊のセルしか持たないので、端は GET /api/edge が決める。
+/// 聞いている間に押した ⌘矢印は控え、返事で動いた後に新しい位置から順に聞く。聞いている間に選択が変わるか
+/// 別のシートを開いたら、返事と控えを捨てる（後から押した操作の結果を上書きしない）。
+/// FIXME: 返事を待つ間に押したふつうの矢印は控えず先に動くので、⌘↓ の直後の → は ⌘↓ の前の位置から動く（Excel は押した順に動く）
+fn jump_to_edge(app : App, dir : @view.EdgeDir, wide : Bool) -> Unit {
+  guard app.sheet is Some(sv) else { return }
+  if app.edge_waiting {
+    app.queued_edges.push((dir, wide))
+    return
+  }
+  let from = if wide { app.sel.corner } else { app.sel.cursor }
+  let url = "/api/edge?name=" +
+    encode_component(sv.name) +
+    "&at=" +
+    address(from.0, from.1) +
+    "&dir=" +
+    dir.name()
+  let sel = app.sel
+  let seq = app.open_seq
+  app.edge_waiting = true
+  fetch_text(url, app.token, fn(status, body) {
+    app.edge_waiting = false
+    guard app.open_seq == seq &&
+      app.sheet is Some(now) &&
+      now.name == sv.name &&
+      app.sel == sel else {
+      app.queued_edges.clear()
+      return
+    }
+    let j = @json.parse(body) catch { _ => Json::null() }
+    guard status == 200 &&
+      str(field(j, "at")) is Some(a1) &&
+      @core.CellRef::parse(a1) is Some(to) else {
+      app.queued_edges.clear()
+      app.edit_error = "端へ動けなかった（\{status}）: " +
+        str(field(j, "error")).unwrap_or(body)
+      show_errors(app)
+      return
+    }
+    // 前の ⌘矢印の失敗の断りを消す
+    if app.edit_error != "" {
+      app.edit_error = ""
+      show_errors(app)
+    }
+    let (next, shown) = edge_landing(
+      app.sel,
+      now.rows,
+      now.cols,
+      now.merges,
+      (to.row, to.col),
+      wide,
+    )
+    apply_selection(app, now, next, shown, load=!wide)
+    if !app.queued_edges.is_empty() {
+      let (dir, wide) = app.queued_edges.remove(0)
+      jump_to_edge(app, dir, wide)
+    }
+  })
 }
 
 ///|

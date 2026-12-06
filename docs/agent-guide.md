@@ -31,6 +31,8 @@
 | `xcel cf <book> --rules [--sheet S]` | 条件付き書式の規則そのもの。`{"sheet", "x14", "rules": [...]}`。各規則は`priority`、`ranges`、`type`（`expression` `cell_is` `duplicate_values` `unique_values` `other`）と種類ごとの式、`stop_if_true`、`dxf`（ブックの書式の番号）と`format`（その中身）。`other`は`xlsx_type`（`dataBar`など）を持つ。`x14`はシートの拡張に規則があるか。書く形は下の「入力規則と条件付き書式の規則を変える」にある |
 | `xcel validations <book> [--sheet S] [--today yyyy-mm-dd]` | 入力規則。`{"sheet", "rules": [...]}`。各規則は`index`（0 から。書くときに規則を指す番号）、`ranges`、`type`（`any` `list` `whole` `decimal` `date` `time` `text_length` `custom`）、`allow_blank`、`show_dropdown`、`error_style`（`stop` `warning` `information`）、`show_prompt`、`show_error`、あれば`prompt`と`error`（`title`、`text`）。`list`は`source`（書かれた式）と`choices`（選択肢の値。別のシートの範囲や名前は展開する。空のセルは入れない）。比べる種類は`operator`と`formulas`。`custom`は`formula`。選択肢を展開できなければ`choices`の代わりに`choices_error`（理由） |
 
+画面の ⌘矢印（値の端へ動く）は、`GET /api/edge?name=S&at=B3&dir=up|down|left|right`で行き先を読む。返事は`{"at": "B10"}`。決まりは Excel の Ctrl+矢印と同じで、B3 と隣が両方とも値か式のあるセルなら値の続く最後へ、そうでなければ次に値のあるセルへ、無ければシートの端（1048576 行か XFD 列）へ動く。保存していない書き込みも見る。隠れた行と列は飛ばし、結合は左上の値を結合の全部のセルの値とみなす。`at`か`dir`を読めなければ 400。CLI に同じコマンドは無い
+
 ### 表の読み方
 
 `table`は`{"sheet", "header_rows": [3, 4], "columns": [...], "rows": [...], "end_row": 534, "filter": オートフィルター | null}`を返す。

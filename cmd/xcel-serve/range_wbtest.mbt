@@ -35,3 +35,48 @@ test "region_reply: 番地から値の続く範囲と見出しの推しを返し
   assert_eq(region_reply(zeta, "").0, 400)
   assert_eq(region_reply(zeta, "A0").0, 400)
 }
+
+///|
+test "edge_reply: 読めない番地と向きは 400" {
+  let s = write_state()
+  let zeta = s.book.sheet("Zeta").unwrap()
+  // (名前, at, dir)
+  let cases : Array[(String, String, String)] = [
+    ("at が無い", "", "down"),
+    ("読めない番地", "A0", "down"),
+    ("dir が無い", "A1", ""),
+    ("大文字の向き", "A1", "Down"),
+    ("知らない向き", "A1", "x"),
+  ]
+  for c in cases {
+    let (status, j) = edge_reply(zeta, c.1, c.2)
+    assert_eq(status, 400, msg=c.0)
+    assert_true(j is Object(o) && o.get("error") is Some(String(_)), msg=c.0)
+  }
+}
+
+///|
+test "edge_reply: 保存していない書き込みを見て、値の端を返す" {
+  let s = write_state()
+  let e = Edits::new()
+  let (status, _, _) = handle_set(
+    s, e, "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"A10\",\"value\":5}]}",
+  )
+  assert_eq(status, 200)
+  let zeta = s.book.sheet("Zeta").unwrap()
+  // B1 は A1 の右の式。A1 と A10 の間は空
+  // (at, dir, 期待)
+  let cases : Array[(String, String, String)] = [
+    ("a1", "down", "A10"),
+    ("A10", "up", "A1"),
+    ("A10", "right", "XFD10"),
+    ("B1", "left", "A1"),
+  ]
+  for c in cases {
+    assert_eq(
+      edge_reply(zeta, c.0, c.1),
+      (200, { "at": c.2 }),
+      msg="\{c.0} \{c.1}",
+    )
+  }
+}

@@ -237,7 +237,7 @@ extern "js" fn encode_component(s : String) -> String = "(s) => encodeURICompone
 
 ///|
 /// セルを直す操作の受け口をつなぐ。
-/// - on_key(key, shift, cmd, from_bar): セルの editor か数式バーでキーを押した。true を返すと、ブラウザの既定の動きを止める。
+/// - on_key(key, shift, cmd, alt, from_bar): セルの editor か数式バーでキーを押した。true を返すと、ブラウザの既定の動きを止める。
 ///   日本語の変換の途中（isComposing）のキーは渡さない
 /// - on_input(from_bar): editor か数式バーの文字が変わった（打った、変換を確定した）。もう一方へ同じ文字を写してから呼ぶ
 /// - on_pointer(x, y, kind): 格子を押した。x、y は格子の左上からの CSS ピクセル。スクロールバーの上は渡さない。
@@ -246,7 +246,7 @@ extern "js" fn encode_component(s : String) -> String = "(s) => encodeURICompone
 /// - on_drag_tick(x, y, w, h): 押したまま動かしている間、毎フレーム呼ぶ（端での自動スクロール）。x、y は格子の左上からの
 ///   指の位置で、格子の外でも切り詰めない。w、h は見える格子の大きさ。false を返したら、指が次に動くまで呼ばない
 extern "js" fn setup_editing(
-  on_key : (String, Bool, Bool, Bool) -> Bool,
+  on_key : (String, Bool, Bool, Bool, Bool) -> Bool,
   on_input : (Bool) -> Unit,
   on_pointer : (Double, Double, Int32) -> Unit,
   on_drag_tick : (Double, Double, Double, Double) -> Bool,
@@ -257,7 +257,7 @@ extern "js" fn setup_editing(
   #|  for (const [el, from_bar] of [[ed, false], [bar, true]]) {
   #|    el.addEventListener("keydown", (e) => {
   #|      if (e.isComposing || e.keyCode === 229) return;
-  #|      if (on_key(e.key, e.shiftKey, e.metaKey || e.ctrlKey, from_bar)) e.preventDefault();
+  #|      if (on_key(e.key, e.shiftKey, e.metaKey || e.ctrlKey, e.altKey, from_bar)) e.preventDefault();
   #|    });
   #|    el.addEventListener("input", () => {
   #|      (from_bar ? ed : bar).value = el.value;
