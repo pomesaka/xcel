@@ -67,8 +67,36 @@ test "line_edit_rewrite は編集したシートを指す参照をずらし、�
       0,
       Some("#REF!"),
     ),
+    // 括弧の無い和（定義された名前の式）は、和の中の範囲をそれぞれずらし、括弧の無い綴りのまま
+    (
+      "Sheet1",
+      ins,
+      "Sheet1!$A$1:$B$5,Sheet1!$D$5",
+      "",
+      0,
+      Some("Sheet1!$A$1:$B$6,Sheet1!$D$6"),
+    ),
+    (
+      "Sheet1",
+      del,
+      "Sheet1!$A$1:$B$5,Sheet1!$D$5",
+      "",
+      0,
+      Some("Sheet1!$A$1:$B$4,#REF!"),
+    ),
+    ("Sheet1", ins, "Sheet2!A5,Sheet2!B5", "", 0, Some("Sheet2!A5,Sheet2!B5")),
+    // 括弧で囲んだ和は括弧ごと残る
+    (
+      "Sheet1",
+      ins,
+      "(Sheet1!A5,Sheet1!B1)",
+      "",
+      0,
+      Some("(Sheet1!A6,Sheet1!B1)"),
+    ),
     // 読めない式
     ("Sheet1", ins, "SUM(", "Sheet1", 0, None),
+    ("Sheet1", ins, "A1,", "Sheet1", 0, None),
   ]
   for c in cases {
     let f = @formula.line_edit_rewrite(c.0, c.1)

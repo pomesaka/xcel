@@ -33,6 +33,8 @@ pub fn move_rewrite(@core.RangeMove, read? : (String) -> Expr?) -> @core.MoveRew
 
 pub fn parse(String) -> Expr raise ParseError
 
+pub fn parse_name(String) -> NameFormula raise ParseError
+
 pub fn sheet_edit_rewrite(@core.SheetEdit) -> (String, String, Int32, Int32) -> String?
 
 pub fn sheet_rewrite(String, String?) -> (String, String, Int32, Int32) -> String?
@@ -168,6 +170,14 @@ pub(all) struct LineRef {
   index : Int32
   abs : Bool
 }
+
+#derive(Eq, @debug.Debug)
+pub(all) struct NameFormula {
+  items : Array[Expr]
+}
+pub fn NameFormula::expr(Self) -> Expr
+pub fn NameFormula::map(Self, (Expr) -> Expr) -> Self
+pub fn NameFormula::to_formula(Self) -> String
 
 #derive(Eq, @debug.Debug)
 pub(all) struct Param {

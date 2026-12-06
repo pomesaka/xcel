@@ -17,6 +17,14 @@ test "sheet_rewrite: 指すシートの名前を書き換え、消したシー�
       Some("AREAS((New!A1,New!B2))"),
     ),
     ("SUM((Old!A1,B1))", "Old", None, Some("SUM((#REF!,B1))")),
+    // 括弧の無い和（定義された名前の式）は、括弧の無い綴りのまま
+    (
+      "Old!$A$1:$B$2,Old!$D$1",
+      "Old",
+      Some("My Sheet"),
+      Some("'My Sheet'!$A$1:$B$2,'My Sheet'!$D$1"),
+    ),
+    ("Old!$A$1,Other!$D$1", "Old", None, Some("#REF!,Other!$D$1")),
     // 端を切る参照も
     (
       "SUM(Old!A1:.B2)",

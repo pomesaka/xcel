@@ -220,3 +220,67 @@ test "読めない位置を返す" {
     _ => fail("ParseError が要る")
   }
 }
+
+///|
+test "parse_name は括弧の無い和を読み、括弧の無い綴りに戻す" {
+  let s1 = (r : String) => @formula.parse(r)
+  // (名前の式, 読んだ items, 書き戻す綴り)
+  let cases : Array[(String, Array[@formula.Expr], String)] = [
+    (
+      "Sheet1!$A$1:$B$2,Sheet1!$D$1",
+      [s1("Sheet1!$A$1:$B$2"), s1("Sheet1!$D$1")],
+      "Sheet1!$A$1:$B$2,Sheet1!$D$1",
+    ),
+    (
+      "='My Sheet'!$A:$A, 'My Sheet'!$1:$1",
+      [s1("'My Sheet'!$A:$A"), s1("'My Sheet'!$1:$1")],
+      "'My Sheet'!$A:$A,'My Sheet'!$1:$1",
+    ),
+    // parse が読める式は 1 つ
+    ("Sheet1!$A$1", [s1("Sheet1!$A$1")], "Sheet1!$A$1"),
+    ("SUM(A1,B1)", [s1("SUM(A1,B1)")], "SUM(A1,B1)"),
+    ("(A1,B1)", [s1("(A1,B1)")], "(A1,B1)"),
+  ]
+  for c in cases {
+    let got = @formula.parse_name(c.0) catch {
+      @formula.ParseError(pos~, message~) => fail("\{c.0}: \{pos} \{message}")
+    }
+    assert_eq(got.items, c.1, msg=c.0)
+    assert_eq(got.to_formula(), c.2, msg=c.0)
+  }
+}
+
+///|
+test "parse_name の expr は、1 つならその式、2 つ以上なら範囲の和" {
+  let one = @formula.parse_name("Sheet1!A1")
+  assert_eq(one.expr(), @formula.parse("Sheet1!A1"))
+  let two = @formula.parse_name("Sheet1!A1,Sheet1!B2:C3")
+  assert_eq(two.expr(), @formula.parse("(Sheet1!A1,Sheet1!B2:C3)"))
+}
+
+///|
+test "括弧の無い和は parse_name だけが読み、parse は断る" {
+  // (式, parse が読めるか, parse_name が読めるか)
+  let cases : Array[(String, Bool, Bool)] = [
+    ("A1,B1", false, true),
+    ("A1,", false, false),
+    (",A1", false, false),
+    ("A1,,B1", false, false),
+    ("A1 B1", false, false),
+  ]
+  for c in cases {
+    let p = try {
+      @formula.parse(c.0) |> ignore
+      true
+    } catch {
+      _ => false
+    }
+    let n = try {
+      @formula.parse_name(c.0) |> ignore
+      true
+    } catch {
+      _ => false
+    }
+    assert_eq((p, n), (c.1, c.2), msg=c.0)
+  }
+}

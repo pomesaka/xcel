@@ -73,10 +73,52 @@ priv struct Parser {
 
 ///|
 /// 数式を読む。先頭の `=` はあってもなくてもよい（xlsx の `<f>` には `=` が無い）。
-/// 空白の交差の演算子は読まない。`,` の和の演算子は、括弧の中（`(A1,B1)`）だけで読む。
-/// FIXME: 定義された名前の式は、括弧の無い和（印刷範囲の `Sheet1!$A$1:$B$2,Sheet1!$D$1`）を書くが、読めない。
+/// 空白の交差の演算子は読まない。`,` の和の演算子は、括弧の中（`(A1,B1)`）だけで読む。括弧の無い和は、
+/// 定義された名前の式にだけ書け、parse_name で読む。
 /// 式の限り（limits.mbt）を超える式も断る。
 pub fn parse(formula : String) -> Expr raise ParseError {
+  read_items(formula, list=false)[0]
+}
+
+///|
+/// 定義された名前の式。items は括弧の外の `,` で並んだ式で、1 つ以上ある。
+/// Excel は、範囲の和の名前（印刷範囲など）を括弧の無い和 `Sheet1!$A$1:$B$2,Sheet1!$D$1` で書く。
+/// 書き換えた後も同じ綴りに戻すため、括弧の付いた和（Union）と分けて持つ。
+#derive(Eq, Debug)
+pub(all) struct NameFormula {
+  items : Array[Expr]
+}
+
+///|
+/// 定義された名前の式を読む。parse の読む式に加えて、括弧の無い和を読む。parse の読める綴りは、items が 1 つになる。
+pub fn parse_name(formula : String) -> NameFormula raise ParseError {
+  { items: read_items(formula, list=true), }
+}
+
+///|
+/// 名前の式の値を計算するときの式。1 つならその式、2 つ以上なら範囲の和。
+pub fn NameFormula::expr(self : NameFormula) -> Expr {
+  match self.items {
+    [e] => e
+    items => Union(items)
+  }
+}
+
+///|
+/// 名前の式を xlsx に書く綴りにする。items を `,` でつなぐ（括弧は付けない）。
+pub fn NameFormula::to_formula(self : NameFormula) -> String {
+  self.items.map(e => e.to_formula()).join(",")
+}
+
+///|
+/// 名前の式の items のどれにも f を当てる。
+pub fn NameFormula::map(self : NameFormula, f : (Expr) -> Expr) -> NameFormula {
+  { items: self.items.map(f), }
+}
+
+///|
+/// parse と parse_name の本体。list なら、括弧の外の `,` で式を並べて読む。限りは並び全体で測る。
+fn read_items(formula : String, list~ : Bool) -> Array[Expr] raise ParseError {
   let p = Parser::{ src: formula.to_array(), pos: 0, nesting: 0, functions: 0, }
   p.skip_ws()
   if p.peek() == Some('=') {
@@ -85,7 +127,10 @@ pub fn parse(formula : String) -> Expr raise ParseError {
   if formula_length(p.src, p.pos) > max_formula_length {
     p.fail("式が長すぎる（\{max_formula_length} 文字まで）")
   }
-  let e = p.expr()
+  let items = [p.expr()]
+  while list && p.eat(",") {
+    items.push(p.expr())
+  }
   p.skip_ws()
   if p.pos < p.src.length() {
     if p.pos > 0 && is_ws(p.src[p.pos - 1]) {
@@ -94,13 +139,15 @@ pub fn parse(formula : String) -> Expr raise ParseError {
     p.fail("読めない文字 '\{p.src[p.pos]}'")
   }
   // 左から結合する演算子の並び（`1+1+…`）は、読むときに再帰しないが木を深くするので、読み終えてから測る
-  if e.depth() > max_expr_depth {
-    p.pos = 0
-    p.fail(
-      "式が深すぎる（入れ子と演算子の並びで \{max_expr_depth} 段まで）",
-    )
+  for e in items {
+    if e.depth() > max_expr_depth {
+      p.pos = 0
+      p.fail(
+        "式が深すぎる（入れ子と演算子の並びで \{max_expr_depth} 段まで）",
+      )
+    }
   }
-  e
+  items
 }
 
 ///|

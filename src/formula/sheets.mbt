@@ -44,8 +44,8 @@ pub fn Expr::rename_sheet(self : Expr, from : String, to : String?) -> Expr {
 /// 行の編集と同じ形の関数にするため drow と dcol を受けるが、シートの編集では相対の参照を動かさないので使わない。
 pub fn sheet_rewrite(from : String, to : String?) -> @core.FormulaRewrite {
   fn(text, _home, _drow, _dcol) {
-    let e = parse(text) catch { _ => return None }
-    let out = e.rename_sheet(from, to)
+    guard read_rewritable(text, read_or_none) is Some(e) else { return None }
+    let out = e.map(x => x.rename_sheet(from, to))
     if out == e {
       Some(text)
     } else {

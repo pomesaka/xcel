@@ -82,18 +82,43 @@ test "名前の LAMBDA を呼ぶ式は計算し、本体が読むセルを書け
 }
 
 ///|
-/// 印刷範囲の名前は括弧の無い和（`Sheet1!$A$1:$B$2,Sheet1!$D$1`）で書かれ、構文解析が読めない。
+test "括弧の無い和の名前（印刷範囲）は範囲の和として計算し、中のセルを書けば計算し直す" {
+  let book = book_of(
+    [
+      ("A1", V(n(3.0))),
+      ("B2", V(n(4.0))),
+      ("D1", V(n(5.0))),
+      ("C1", F("SUM(_xlnm.Print_Area)", n(0.0))),
+      ("C2", F("AREAS(_xlnm.Print_Area)", n(0.0))),
+    ],
+    names=[("_xlnm.Print_Area", Some(0), "Sheet1!$A$1:$B$2,Sheet1!$D$1")],
+  )
+  let calc = @calc.Calc::new(book, today=0)
+  let r = calc.recalc_all()
+  assert_eq(r.skipped, [])
+  assert_eq(value(book, "C1"), n(12.0))
+  assert_eq(value(book, "C2"), n(2.0))
+  let r = set_value(calc, "D1", n(10.0))
+  assert_eq(value(book, "C1"), n(17.0))
+  assert_true(r.changed.contains(key("C1")))
+  // 名前の外のセルを書いても、計算し直さず、古いとも見ない
+  let r = set_value(calc, "Z9", n(1.0))
+  assert_eq(r.changed, [])
+  assert_eq(r.stale, [])
+}
+
+///|
 /// 読めない名前は、使わない式の計算を止めず、使う式だけが計算しない式になる。
-test "読めない名前（括弧の無い和の印刷範囲）は、それを使う式だけを計算しない" {
+test "読めない名前（空白の交差）は、それを使う式だけを計算しない" {
   let book = book_of(
     [
       ("A1", V(n(3.0))),
       ("B1", F("Rate*A1", n(0.0))),
-      ("C1", F("ROWS(_xlnm.Print_Area)", n(7.0))),
+      ("C1", F("ROWS(Cross)", n(7.0))),
       ("D1", F("A1+1", n(0.0))),
     ],
     names=[
-      ("_xlnm.Print_Area", Some(0), "Sheet1!$A$1:$B$2,Sheet1!$D$1"),
+      ("Cross", Some(0), "Sheet1!$A$1:$B$2 Sheet1!$A$1"),
       ("Rate", None, "2"),
     ],
   )
@@ -111,4 +136,44 @@ test "読めない名前（括弧の無い和の印刷範囲）は、それを�
   assert_eq(r.stale.map(s => s.0), [key("C1")])
   let r = set_value(calc, "Z9", n(1.0))
   assert_eq(r.stale.map(s => s.0), [key("C1")])
+}
+
+///|
+test "括弧の無い和の名前があっても、行の編集と範囲の移動は通り、和の中の範囲をそれぞれ書き換える" {
+  let names = [("_xlnm.Print_Area", Some(0), "Sheet1!$A$1:$B$2,Sheet1!$D$1")]
+  let cells = [
+    ("A1", V(n(3.0))),
+    ("B2", V(n(4.0))),
+    ("D1", V(n(5.0))),
+    ("F1", F("SUM(_xlnm.Print_Area)", n(0.0))),
+  ]
+  let formula = (book : @core.Workbook) => book.defined_names()[0].formula
+  // 行の挿入: 和の中の範囲がどれも下へずれ、値は同じ
+  let book = book_of(cells, names~)
+  let calc = @calc.Calc::new(book, today=0)
+  calc.recalc_all() |> ignore
+  calc.edit_lines("Sheet1", Insert(axis=Rows, at=0, count=1)).unwrap() |> ignore
+  assert_eq(formula(book), "Sheet1!$A$2:$B$3,Sheet1!$D$2")
+  assert_eq(value(book, "F2"), n(12.0))
+  // 別のシートの編集は、名前を変えない
+  calc.edit_lines("Sheet2", Insert(axis=Rows, at=0, count=1)).unwrap() |> ignore
+  assert_eq(formula(book), "Sheet1!$A$2:$B$3,Sheet1!$D$2")
+  // 列の削除で和の 1 つが全部消えれば、その要素だけが #REF!
+  calc.edit_lines("Sheet1", Delete(axis=Cols, at=3, count=1)).unwrap() |> ignore
+  assert_eq(formula(book), "Sheet1!$A$2:$B$3,#REF!")
+  // 範囲の移動: D1 を G5 へ動かすと、和の中の D1 だけが動く
+  let book = book_of(cells, names~)
+  let calc = @calc.Calc::new(book, today=0)
+  calc.recalc_all() |> ignore
+  calc
+  .move_range({
+    from_sheet: "Sheet1",
+    from: { start: { row: 0, col: 3, }, end: { row: 0, col: 3, }, },
+    to_sheet: "Sheet1",
+    to: { row: 4, col: 6, },
+  })
+  .unwrap()
+  |> ignore
+  assert_eq(formula(book), "Sheet1!$A$1:$B$2,Sheet1!$G$5")
+  assert_eq(value(book, "F1"), n(12.0))
 }
