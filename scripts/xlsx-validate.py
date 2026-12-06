@@ -136,6 +136,9 @@ class Book:
         self.warnings.append({"part": part, "message": msg})
 
     def xml(self, part):
+        """部品を読んだ根の要素。部品が無いか XML として読めなければ None（無いことは check_package が誤りにする）。"""
+        if part not in self.parts:
+            return None
         if part not in self.xml_cache:
             try:
                 self.xml_cache[part] = ET.fromstring(self.zip.read(part))
