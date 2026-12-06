@@ -90,23 +90,18 @@ const INDEX_TAIL : String =
   #|    #status { position: fixed; top: auto; bottom: var(--space-3); left: var(--space-3); right: var(--space-3); max-width: none; z-index: 5; }
   #|    body.comments-open #status, body.agent-open #status { bottom: calc(var(--sheet-h) + var(--space-3)); }
   #|  }
-  #|  /* ほかの書き手（CLI、ほかの画面）が見えていない所を変えた知らせ（flash_ui.mbt）。帯の流れに入れず、帯の下の左に浮かせる
-  #|  （帯に入れると、出るたびに帯が伸びて格子がずれる）。断り（#status、右）と同じく帯の外に置き、z-index も同じ。
+  #|  /* ほかの書き手（CLI、ほかの画面）が見えていない所を変えた知らせ（flash_ui.mbt）。帯の流れに入れず、格子の下の左に浮かせる
+  #|  （帯に入れると、出るたびに帯が伸びて格子がずれる。格子の上に置くと、選んだセルの多い上の行と見出しを覆う）。
   #|  人が移るか閉じるまで残す。出来事の文と、移るか一覧を開くボタン、閉じるボタンを分ける。色は吹き出しの対（popover） */
-  #|  #notice { position: absolute; top: calc(var(--band-h) + var(--space-1)); left: var(--space-3); z-index: 5; box-sizing: border-box;
-  #|    max-width: min(36rem, calc(50% - 2 * var(--space-3))); padding: 0 0 0 var(--space-3);
+  #|  #notice { position: absolute; bottom: var(--space-3); left: var(--space-3); z-index: 5; box-sizing: border-box;
+  #|    max-width: min(36rem, calc(100% - var(--panel-open) - 2 * var(--space-3))); padding: 0 0 0 var(--space-3);
   #|    border: 1px solid var(--border); border-radius: var(--radius-card); background: var(--popover); color: var(--popover-foreground);
   #|    box-shadow: var(--shadow-md); display: flex; align-items: center; gap: var(--space-1); min-width: 0; }
   #|  #notice[hidden] { display: none; }
-  #|  /* 打っている間の衝突の印（#clash）は帯の中にあり、帯の z-index（3）より上に描けないので、印を出している間は知らせを隠す。
-  #|  知らせは閉じたことにならず、印が消えると戻る */
-  #|  body:has(#clash:not([hidden])) #notice { display: none; }
   #|  #notice-text { flex: 1 1 auto; min-width: 8ch; padding: var(--space-2) var(--space-1) var(--space-2) 0; white-space: normal; overflow-wrap: anywhere; }
   #|  #notice .band-btn { color: var(--muted-foreground); }
   #|  #notice .band-btn:hover { color: var(--popover-foreground); }
   #|  #notice #notice-go { height: var(--control-hit-size); color: var(--popover-foreground); text-decoration: underline; text-underline-offset: 3px; }
-  #|  /* 知らせ（左）と断り（右）が同時に出ても重ならないよう、断りを右の半分に収める */
-  #|  @media (min-width: 640px) { body:has(#notice:not([hidden])) #status { max-width: min(40rem, calc(50% - var(--panel-open) - 2 * var(--space-3))); } }
   #|  #notice-go[hidden] { display: none; }
   #|  #notice-close { height: var(--control-hit-size); padding: 0; }
   #|  #notice-close .ico { font-size: var(--icon-size-action); }
@@ -140,10 +135,12 @@ const INDEX_TAIL : String =
   #|  #cell-comment:hover { background: color-mix(in srgb, var(--header-foreground) 22%, var(--header)); }
   #|  #cell-comment:focus-visible { outline: var(--focus-outline-width) solid var(--ring); outline-offset: 1px; }
   #|  #input-wrap { flex: 1 1 8rem; min-width: 0; min-height: var(--fmt-h); position: relative; display: flex; }
-  #|  /* 打っている間にほかの書き手が同じセルを書いた印（clash_ui.mbt）。帯の高さを変えないよう、数式バーの下に浮かせる */
-  #|  #clash { position: absolute; top: calc(100% + var(--space-1)); left: 0; z-index: 6; max-width: min(40rem, 100%); box-sizing: border-box; padding: var(--space-1) var(--space-2); border-radius: var(--radius-card); background: var(--warning); color: var(--warning-foreground); font-size: var(--text-detail); line-height: var(--text-detail-line-height); box-shadow: 0 2px 8px rgb(0 0 0 / 0.15); }
+  #|  /* 打っている間にほかの書き手が同じセルを書いた札（clash_ui.mbt）。#google-src と同じく数式バーの右の端に重ね、帯の高さと
+  #|  数式バーの幅を変えない。長い文は切って、全部は title で見せる */
+  #|  #clash { position: absolute; right: 3px; top: 3px; bottom: 3px; max-width: 70%; box-sizing: border-box;
+  #|    padding: 0 var(--space-2); border-radius: var(--radius-field); background: var(--warning); color: var(--warning-foreground);
+  #|    overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: calc(var(--fmt-h) - 6px); }
   #|  #clash[hidden] { display: none; }
-  #|  #input-wrap:has(#clash:not([hidden])) #input { box-shadow: inset 3px 0 0 var(--warning); }
   #|  /* セルの中の改行（⌥Enter）を持てるよう textarea にする。ふだんは 1 行の高さで、改行のある中身は打っている間だけ縦に伸ばす（fit_bar） */
   #|  #input { flex: 1 1 auto; min-width: 0; height: var(--fmt-h); box-sizing: border-box; padding: 0 var(--space-2); border: 0; border-radius: var(--radius-field);
   #|    background: var(--header-foreground); color: var(--header); font: inherit; line-height: var(--fmt-h); resize: none; overflow: hidden; white-space: pre; }
@@ -175,8 +172,11 @@ const INDEX_TAIL : String =
   #|    #save .label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
   #|    #comments-toggle .label, #agent-toggle .label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
   #|    #tabs-wrap { order: 2; flex: 1 0 100%; }
-  #|    /* 狭い幅では知らせを帯の下の幅いっぱいに浮かせる（断りは画面の下にある） */
-  #|    #notice { right: var(--space-3); max-width: none; }
+  #|    /* 狭い幅では知らせを画面の下の幅いっぱいに浮かせ、下から出るパネルを開いている間はパネルの上端の上に置く（断りと同じ） */
+  #|    #notice { position: fixed; right: var(--space-3); max-width: none; }
+  #|    body.comments-open #notice, body.agent-open #notice { bottom: calc(var(--sheet-h) + var(--space-3)); }
+  #|    /* 断りも同じ所に出るので、断りを出している間は知らせを隠す（閉じたことにはならず、断りを閉じると戻る） */
+  #|    body:has(#status:not([hidden])) #notice { display: none; }
   #|    #bar { order: 3; }
   #|  }
   #|  /* editor を格子の見える所で切る箱。選んだセルが画面の外にあっても、editor が document を広げない（狭い窓で横にスクロールできてしまう）。
@@ -248,11 +248,14 @@ const INDEX_TAIL : String =
   #|  .agent-row:focus-visible { outline: var(--focus-outline-width) solid var(--ring); outline-offset: calc(var(--focus-outline-width) * -1); }
   #|  .agent-place { font-weight: var(--weight-control); font-variant-numeric: tabular-nums; }
   #|  .agent-what { overflow-wrap: anywhere; }
-  #|  .agent-head { display: flex; align-items: stretch; }
-  #|  .agent-head .agent-row { flex: 1; min-width: 0; }
-  #|  .agent-expand { align-self: center; margin-right: var(--space-2); }
+  #|  .agent-head { display: flex; align-items: flex-start; }
+  #|  .agent-head .agent-row { flex: 1; min-width: 0; align-self: stretch; }
+  #|  /* 開くと元に戻すのボタンは、行の 1 行目（場所の行）の高さの中に揃える。行の上の余白に、ボタンと 1 行の高さの差の半分を足す
+  #|  （ボタンは場所の行と同じ字の大きさと行の高さなので、1lh が場所の行の高さ） */
+  #|  .agent-expand, .agent-revert { margin: calc(var(--space-3) + (1lh - var(--space-8)) / 2) var(--space-2) 0 0; }
+  #|  @media (pointer: coarse) { .agent-expand, .agent-revert { margin-top: calc(var(--space-3) + (1lh - var(--control-hit-size)) / 2); } }
   #|  .agent-expand[aria-expanded="true"] .ico { transform: rotate(180deg); }
-  #|  .agent-revert { align-self: center; margin-right: var(--space-2); white-space: nowrap; }
+  #|  .agent-revert { white-space: nowrap; }
   #|  .agent-cells { list-style: none; margin: 0; padding: 0 0 var(--space-2); }
   #|  .agent-cell { all: unset; box-sizing: border-box; display: flex; gap: var(--space-3); width: 100%; cursor: pointer;
   #|    padding: var(--space-1) var(--space-4) var(--space-1) var(--space-6); font-variant-numeric: tabular-nums; }

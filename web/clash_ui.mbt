@@ -1,6 +1,6 @@
 ///|
-/// 打っている間の衝突。人がセルを打っている間に、ほかの書き手（CLI かほかの画面）が同じセルを書いたら、数式バーの下に浮く印
-/// （#clash）を出し、数式バーの左端に線を引く。確定は、打ち始めたときの中身を expect に付けて送るので、サーバーは今の中身と違えば書かずに skipped で断る
+/// 打っている間の衝突。人がセルを打っている間に、ほかの書き手（CLI かほかの画面）が同じセルを書いたら、数式バーの右の端に
+/// 札（#clash）を重ねる。確定は、打ち始めたときの中身を expect に付けて送るので、サーバーは今の中身と違えば書かずに skipped で断る
 /// （後の書き込みが勝つ決まりは変えず、黙って上書きしないことだけを足す）。断られたら打った文のまま編集に戻り、
 /// 次の確定は届いた今の中身を expect にする（人が今の中身を見たうえで上書きする）。
 
@@ -74,7 +74,7 @@ fn EditClash::refused(self : EditClash, now : @view.Entry) -> EditClash {
 }
 
 ///|
-/// 数式バーの下の印の文。
+/// 数式バーの右の端の札の文。
 fn EditClash::text(self : EditClash) -> String {
   let now = entry_text(self.now.to_json())
   if self.expect == self.now {
@@ -112,9 +112,9 @@ fn entry_body(
 }
 
 ///|
-/// 打っている間に change が届いた。打っているセルが書かれていれば、印を出す。
+/// 打っている間に change が届いた。打っているセルが書かれていれば、札を出す。
 // FIXME: 拾うのは値の書き込み（event: change の written）だけ。ほかの書き手の範囲の移動、並べ替え、セルの挿入と削除で
-// 打っているセルの中身が替わっても印は出ず、確定はその中身を上書きする
+// 打っているセルの中身が替わっても札は出ず、確定はその中身を上書きする
 fn clash_on_change(app : App, data : Json) -> Unit {
   guard app.editing && app.sheet is Some(sv) else { return }
   let next = EditClash::of_event(
@@ -131,7 +131,7 @@ fn clash_on_change(app : App, data : Json) -> Unit {
 }
 
 ///|
-/// 衝突の印を消す（編集を終えたとき）。打っている間は届いた change で打つ先の中身を取り直さない（main.mbt）ので、
+/// 衝突の札を消す（編集を終えたとき）。打っている間は届いた change で打つ先の中身を取り直さない（main.mbt）ので、
 /// 衝突があれば、ほかの書き手が書いた今の中身を取り直す。取り直さないと、Esc の後の数式バーと F2 が古い中身のままで、
 /// 次の確定が expect 無しに上書きする。
 fn clear_clash(app : App) -> Unit {
@@ -143,20 +143,21 @@ fn clear_clash(app : App) -> Unit {
 }
 
 ///|
-/// 衝突のあるセルの確定が断られた。打った文 typed のまま、そのセルの編集に戻り、印を今の中身に直す。
+/// 衝突のあるセルの確定が断られた。打った文 typed のまま、そのセルの編集に戻り、札を今の中身に直す。戻れたら true。
 fn clash_refused_back(
   app : App,
   clash : EditClash,
   now : @view.Entry,
   typed : String,
-) -> Unit {
+) -> Bool {
   // 確定の後にほかのセルで打ち始めていたら、その編集を奪わない（帯の断りの文だけが残る）
   guard !app.editing && resume_edit(app, clash.sheet, clash.at, typed) else {
-    return
+    return false
   }
   let next = clash.refused(now)
   app.clash = Some(next)
   show_clash(next.text())
+  true
 }
 
 ///|
