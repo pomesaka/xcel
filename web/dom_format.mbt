@@ -91,6 +91,11 @@ extern "js" fn setup_format_bar(
   #|    e.preventDefault(); close(false);
   #|    rove(list[(to + list.length) % list.length]);
   #|  });
+  #|  // セルのメニューの「セルの書式…」（open_format_bar）。畳まれた帯は開き、最初のボタンへ移る
+  #|  fmt.addEventListener("xcel-open", () => {
+  #|    if (getComputedStyle($("#fmt-toggle")).display !== "none") { fmt.classList.add("open"); $("#fmt-toggle").setAttribute("aria-expanded", "true"); }
+  #|    rove(stops()[0]);
+  #|  });
   #|  // 帯の上で ⌘B（格子と数式バーのキーは setup_editing が受ける）
   #|  tools.addEventListener("keydown", (e) => {
   #|    if ((e.metaKey || e.ctrlKey) && !e.shiftKey && (e.key === "b" || e.key === "B")) { e.preventDefault(); act("bold", ""); }

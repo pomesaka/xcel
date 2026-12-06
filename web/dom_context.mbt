@@ -30,15 +30,29 @@ extern "js" fn setup_context_menu(
   #|}
 
 ///|
-/// メニューを画面の座標 (cx, cy) に開く。items は [[act, 見出し, 危ないか], ...] の JSON。最初の項目に focus を移す。
-extern "js" fn open_line_menu(cx : Double, cy : Double, items : String) -> Unit =
-  #|(cx, cy, items) => {
+/// メニューを画面の座標 (cx, cy) に開く。items は [[act, 見出し, キー, 危ないか, 前に区切り線を引くか], ...] の JSON、
+/// label はメニューの名前。最初の項目に focus を移す。
+extern "js" fn open_line_menu(
+  cx : Double,
+  cy : Double,
+  label : String,
+  items : String,
+) -> Unit =
+  #|(cx, cy, label, items) => {
   #|  const m = document.getElementById("line-menu");
   #|  m.textContent = "";
-  #|  for (const [act, label, danger] of JSON.parse(items)) {
+  #|  m.setAttribute("aria-label", label);
+  #|  m.classList.toggle("fmt-list", JSON.parse(items).some((x) => x[2] !== ""));
+  #|  for (const [act, text, key, danger, sep] of JSON.parse(items)) {
+  #|    if (sep && m.firstChild) { const hr = document.createElement("hr"); hr.className = "menu-sep"; m.append(hr); }
   #|    const b = document.createElement("button");
   #|    b.type = "button"; b.className = "fmt-item" + (danger ? " danger" : ""); b.setAttribute("role", "menuitem");
-  #|    b.tabIndex = -1; b.dataset.act = act; b.textContent = label;
+  #|    b.tabIndex = -1; b.dataset.act = act;
+  #|    const t = document.createElement("span"); t.textContent = text; b.append(t);
+  #|    if (key !== "") {
+  #|      const k = document.createElement("span"); k.className = "fmt-eg"; k.textContent = key; b.append(k);
+  #|      b.setAttribute("aria-keyshortcuts", key.startsWith("⌘") ? `Meta+${key.slice(1)} Control+${key.slice(1)}` : key);
+  #|    }
   #|    m.append(b);
   #|  }
   #|  m.hidden = false;
@@ -47,6 +61,12 @@ extern "js" fn open_line_menu(cx : Double, cy : Double, items : String) -> Unit 
   #|  m.style.top = Math.max(8, Math.min(cy, innerHeight - r.height - 8)) + "px";
   #|  m.querySelector("[data-act]").focus();
   #|}
+
+///|
+/// 書式の帯を開き（狭い幅では畳まれている）、最初のボタンに focus を移す。セルのメニューの「セルの書式…」。
+/// 帯の開閉と focus の移りは setup_format_bar が持つので、event で頼む。
+extern "js" fn open_format_bar() -> Unit =
+  #|() => document.getElementById("fmt").dispatchEvent(new Event("xcel-open"))
 
 ///|
 /// 高さか幅を打つ dialog を開く。value は今の大きさ。「変える」なら on_ok(打った文字)。閉じたら格子へ focus を戻す。

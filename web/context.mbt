@@ -1,6 +1,6 @@
 ///|
 /// 右クリックのメニューの、DOM に触れない決まり。行か列の見出しなら行と列の操作（挿入、削除、隠す、表示する、高さと幅）、
-/// セルなら並べ替えを出す。
+/// セルなら切り取りから書式までを出す。
 
 ///|
 /// メニューを開いた先。
@@ -11,6 +11,38 @@ priv enum MenuTarget {
   Lines(axis~ : @core.Axis, at~ : Int32, count~ : Int32)
   /// セルの範囲
   Cells(Merge)
+  /// セルのメニューの「挿入…」の 2 段目。範囲の行か列のどちらを丸ごと挿入するかを選ぶ。
+  /// セルをずらす挿入と削除は無い。サーバーに口が無い
+  InsertLines(Merge)
+  /// セルのメニューの「削除…」の 2 段目。範囲の行か列のどちらを丸ごと消すかを選ぶ
+  DeleteLines(Merge)
+}
+
+///|
+/// メニューの 1 項目。
+#warnings("-unused_value")
+#derive(Eq, Debug)
+priv struct MenuItem {
+  /// 押したときの動作の名前（on_menu_item が読む）
+  act : String
+  label : String
+  /// 同じ動きのキー。初めて触る人がメニューからキーを覚えられるよう、右に出す。無ければ空
+  key : String
+  /// 消す操作。危ない操作の色で出す
+  danger : Bool
+  /// 前に区切り線を引く
+  sep : Bool
+}
+
+///|
+fn menu_item(
+  act : String,
+  label : String,
+  key~ : String = "",
+  danger~ : Bool = false,
+  sep~ : Bool = false,
+) -> MenuItem {
+  { act, label, key, danger, sep, }
 }
 
 ///|
@@ -53,26 +85,103 @@ fn lines_target(
 }
 
 ///|
-/// メニューの項目（動作の名前, 見出し）。
-fn menu_items(t : MenuTarget) -> Array[(String, String)] {
+/// メニューの項目。can_format が偽（styles.xml の無いブック）なら「セルの書式…」を出さない。
+fn menu_items(t : MenuTarget, can_format~ : Bool = true) -> Array[MenuItem] {
   match t {
     Lines(axis~, count~, ..) => {
-      let (line, where_, size) = match axis {
-        Rows => ("行", "上", "行の高さ…")
-        Cols => ("列", "左", "列の幅…")
-      }
-      let n = if count > 1 { " \{group_digits(count)} \{line}" } else { "" }
+      let (line, _, size) = line_words(axis)
       [
-        ("insert", "\{where_}に\{line}を挿入\{n}"),
-        ("delete", "\{line}を削除\{n}"),
-        ("hide", "\{line}を隠す"),
-        ("show", "\{line}を表示する"),
-        ("size", size),
+        insert_item("insert", axis, count),
+        delete_item("delete", axis, count),
+        menu_item("hide", "\{line}を隠す"),
+        menu_item("show", "\{line}を表示する"),
+        menu_item("size", size),
       ]
     }
-    Cells(_) =>
-      [("sort-asc", "昇順に並べる"), ("sort-desc", "降順に並べる")]
+    // FIXME: 並びを Microsoft の文書で確かめる。セルのメニューの並びを書いた support と learn の頁が見つからず、
+    // Excel for Windows の並び（切り取り、コピー、貼り付け、挿入、削除、内容のクリア、並べ替え、コメント、セルの書式）に合わせた
+    Cells(_) => {
+      let items = [
+        menu_item("cut", "切り取り", key="⌘X"),
+        menu_item("copy", "コピー", key="⌘C"),
+        menu_item("paste", "貼り付け", key="⌘V"),
+        menu_item("insert", "挿入…", sep=true),
+        menu_item("delete", "削除…"),
+        menu_item("clear", "内容のクリア", key="Delete"),
+        menu_item("sort-asc", "昇順に並べる", sep=true),
+        menu_item("sort-desc", "降順に並べる"),
+        menu_item("comment", "コメントを書く", sep=true),
+      ]
+      if can_format {
+        items.push(menu_item("format", "セルの書式…", sep=true))
+      }
+      items
+    }
+    InsertLines(m) =>
+      [
+        insert_item("rows", Rows, span(m, Rows).1),
+        insert_item("cols", Cols, span(m, Cols).1),
+      ]
+    DeleteLines(m) =>
+      [
+        delete_item("rows", Rows, span(m, Rows).1),
+        delete_item("cols", Cols, span(m, Cols).1),
+      ]
   }
+}
+
+///|
+/// count 本の行（列）を上（左）に挿入する項目。
+fn insert_item(act : String, axis : @core.Axis, count : Int32) -> MenuItem {
+  let (line, where_, _) = line_words(axis)
+  menu_item(act, "\{where_}に\{line}を挿入\{line_count(count, line)}")
+}
+
+///|
+/// count 本の行（列）を消す項目。
+fn delete_item(act : String, axis : @core.Axis, count : Int32) -> MenuItem {
+  let (line, _, _) = line_words(axis)
+  menu_item(act, "\{line}を削除\{line_count(count, line)}", danger=true)
+}
+
+///|
+/// 向きの言葉（行か列、挿入する側、大きさの項目）。
+fn line_words(axis : @core.Axis) -> (String, String, String) {
+  match axis {
+    Rows => ("行", "上", "行の高さ…")
+    Cols => ("列", "左", "列の幅…")
+  }
+}
+
+///|
+/// 2 本以上なら「 3 行」。1 本なら数を出さない。
+fn line_count(count : Int32, line : String) -> String {
+  if count > 1 {
+    " \{group_digits(count)} \{line}"
+  } else {
+    ""
+  }
+}
+
+///|
+/// 範囲 m が axis の向きに掛かる (最初, 本数)。
+fn span(m : Merge, axis : @core.Axis) -> (Int32, Int32) {
+  match axis {
+    Rows => (m.r0, m.r1 - m.r0 + 1)
+    Cols => (m.c0, m.c1 - m.c0 + 1)
+  }
+}
+
+///|
+/// 2 段目（InsertLines か DeleteLines）の項目 act（"rows" か "cols"）を、行か列の挿入か削除の対象にする。ほかの act なら None。
+fn shift_target(m : Merge, act : String) -> MenuTarget? {
+  let axis : @core.Axis = match act {
+    "rows" => Rows
+    "cols" => Cols
+    _ => return None
+  }
+  let (at, count) = span(m, axis)
+  Some(Lines(axis~, at~, count~))
 }
 
 ///|
