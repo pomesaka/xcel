@@ -48,7 +48,7 @@ test "save_failure_text: サーバーの error を出し、届かない返事と
       "読み取り専用",
     ),
     (0, Json::null(), "返事が無い"),
-    (502, Json::null(), "読めない返事を返した（502）"),
+    (502, Json::null(), "読めない返事を返した。"),
   ]
   for c in cases {
     let t = save_failure_text(c.0, c.1)

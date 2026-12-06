@@ -387,6 +387,11 @@ fn notice_view(
   // ボタンの文にシートの名前を入れない（長い名前でボタンが縮まず、帯が伸びて格子を押し出す）。シートは文が名指す
   let move_label = (n : Notice) => {
     match n.at() {
+      // 行か列の丸ごとは「260:260」でなく、最初の行か列を言う
+      Some(r) if r.start.col == 0 && r.end.col == @core.MAX_COLS - 1 =>
+        "\{r.start.row + 1}行目へ移る"
+      Some(r) if r.start.row == 0 && r.end.row == @core.MAX_ROWS - 1 =>
+        @core.col_to_letters(r.start.col) + "列へ移る"
       Some(r) => range_text(r) + " へ移る"
       None => "シートを開く"
     }

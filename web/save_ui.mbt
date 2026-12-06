@@ -129,6 +129,6 @@ fn save_failure_text(status : Int32, j : Json) -> String {
     None if status == 0 =>
       "xcel-serve から返事が無い。xcel-serve が動いているかを確かめ、もう一度保存する"
     None =>
-      "xcel-serve が読めない返事を返した（\{status}）。xcel-serve を起動し直してから、もう一度保存する"
+      "xcel-serve が読めない返事を返した。xcel-serve の端末に出た誤りを確かめる"
   }
 }

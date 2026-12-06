@@ -748,3 +748,8 @@ extern "js" fn set_save_button(
   #|  b.setAttribute("aria-label", unsaved && !busy ? label + "（保存していない変更がある）" : label);
   #|  document.title = (unsaved ? "● " : "") + file + " - xcel";
   #|}
+
+///|
+/// 右のパネルが下から出るシートになる幅か（index.mbt の @media (max-width: 639px) と同じ）。
+extern "js" fn narrow_screen() -> Bool =
+  #|() => matchMedia("(max-width: 639px)").matches

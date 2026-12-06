@@ -181,6 +181,11 @@ fn agent_action(app : App, kind : String, arg : Int32) -> Unit {
   match kind {
     "row" =>
       if p.load is Ready(rows) && rows.get(arg) is Some(r) {
+        // 狭い幅ではパネルが下から出るシートで格子を覆い、移った先が隠れるので閉じる
+        if narrow_screen() {
+          p.open = false
+          render_agent(app)
+        }
         focus_editor()
         go_to_flash(app, r.sheet, r.at)
       }

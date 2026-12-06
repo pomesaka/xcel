@@ -179,6 +179,21 @@ test "notice_view: 1 件は今のシートで作った文と移る先、2 件か
     changed: {
       sheet,
       ranges: match at {
+        // 行か列の丸ごと（綴りは parse で読めないので組む）
+        Some("260:261") =>
+          [
+            {
+              start: { row: 259, col: 0, },
+              end: { row: 260, col: @core.MAX_COLS - 1, },
+            },
+          ]
+        Some("C:D") =>
+          [
+            {
+              start: { row: 0, col: 2, },
+              end: { row: @core.MAX_ROWS - 1, col: 3, },
+            },
+          ]
         Some(a) => [@core.Range::parse(a).unwrap()]
         None => []
       },
@@ -207,6 +222,17 @@ test "notice_view: 1 件は今のシートで作った文と移る先、2 件か
       [n(Cli, "T", None, true)],
       "S",
       Some(("CLI から シート T に書いた", Some("シートを開く"))),
+    ),
+    // 行か列の丸ごとは、最初の行か列へ移る
+    (
+      [n(Cli, "S", Some("260:261"), true)],
+      "S",
+      Some(("CLI から 260:261 に書いた", Some("260行目へ移る"))),
+    ),
+    (
+      [n(Cli, "S", Some("C:D"), true)],
+      "S",
+      Some(("CLI から C:D に書いた", Some("C列へ移る"))),
     ),
     // 消したシートには移れない
     (
