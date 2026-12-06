@@ -123,10 +123,18 @@ fn read_json(
       }
     })
     .map(m => Json::string(m.to_a1()))
+  let lines = (axis : @core.Axis) => {
+    Json::array(
+      @view.hidden_lines(sheet, axis, within?=range).map(t => Json::string(t)),
+    )
+  }
   {
     "sheet": Json::string(sheet.name()),
     "cells": Json::array(cells),
     "merged": Json::array(merged),
+    "hidden_rows": lines(Rows),
+    "hidden_cols": lines(Cols),
+    "filter": filter_json(sheet),
   }
 }
 
@@ -263,6 +271,10 @@ fn table_json(
       ),
     }
     levels_json(obj, r.levels)
+    // 隠れた行も返し、印を付ける（オートフィルターで絞った表でも、行の数は変わらない）
+    if sheet.row_hidden(r.row_index) {
+      obj["hidden"] = Json::boolean(true)
+    }
     Json::object(obj)
   })
   {
@@ -275,6 +287,16 @@ fn table_json(
       None => Json::null()
     },
     "end_row": opt_row(t.end),
+    "filter": filter_json(sheet),
+  }
+}
+
+///|
+/// シートのオートフィルター（@view.filter_to_json の形）。無ければ null。
+fn filter_json(sheet : @core.Sheet) -> Json {
+  match sheet.auto_filter() {
+    Some(f) => @view.filter_to_json(f)
+    None => Json::null()
   }
 }
 

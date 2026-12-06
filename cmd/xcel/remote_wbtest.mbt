@@ -124,6 +124,16 @@ test "parse_remote: set、changes、save の引数" {
       "b.xlsx POST /api/cols/hidden {\"sheet\":\"First\",\"at\":2,\"count\":1,\"hidden\":false}",
     ),
     (
+      [
+        "filter", "b.xlsx", "--sheet", "S", "{\"range\":\"A1:C9\",\"columns\":[{\"col\":\"b\",\"values\":[\"x\"]}]}",
+      ],
+      "b.xlsx POST /api/autofilter {\"sheet\":\"S\",\"filter\":{\"range\":\"A1:C9\",\"columns\":[{\"col\":\"B\",\"values\":[\"x\"],\"blank\":false}]}}",
+    ),
+    (
+      ["filter", "b.xlsx", "--clear"],
+      "b.xlsx POST /api/autofilter {\"sheet\":\"First\",\"filter\":null}",
+    ),
+    (
       ["format", "b.xlsx", "a1:b2", "--bold"],
       "b.xlsx POST /api/format {\"sheet\":\"First\",\"range\":\"A1:B2\",\"bold\":true}",
     ),
@@ -218,6 +228,16 @@ test "parse_remote: 引数の誤りを断る" {
     ["hide-rows", "b", "3", "x"],
     ["show-cols", "b", "3"],
     ["hide-cols", "b", "D:B"],
+    ["filter", "b"],
+    ["filter", "b", "{"],
+    ["filter", "b", "null"],
+    ["filter", "b", "--clear", "{\"range\":\"A1:C9\"}"],
+    [
+      "filter", "b", "{\"range\":\"A1:C9\",\"columns\":[{\"col\":\"D\",\"values\":[\"x\"]}]}",
+    ],
+    [
+      "filter", "b", "{\"range\":\"A1:C9\",\"columns\":[{\"col\":\"B\",\"kept\":true}]}",
+    ],
     ["format", "b", "--bold"],
     ["format", "b", "ZZZ", "--bold"],
     ["format", "b", "A1", "--bold", "--no-bold"],

@@ -13,9 +13,10 @@ if [ "$before" != "$(cat cmd/xcel-serve/theme.mbt)" ]; then
   exit 1
 fi
 # 行と列の隠れは Calc::set_hidden だけを通す。Sheet の口を直に呼ぶと、SUBTOTAL と AGGREGATE が古い値のまま残る
-direct=$(grep -rn --include='*.mbt' -e '\.set_row_hidden(' -e '\.set_column_hidden(' cmd web | grep -v -e '_test\.mbt:' -e '_wbtest\.mbt:' || true)
+# オートフィルターも Calc::set_auto_filter だけを通す（フィルターの範囲で、隠れた行の数え方が変わる）
+direct=$(grep -rn --include='*.mbt' -e '\.set_row_hidden(' -e '\.set_column_hidden(' -e '\.set_auto_filter(' cmd web | grep -v -e '_test\.mbt:' -e '_wbtest\.mbt:' -e 'calc\.set_auto_filter(' || true)
 if [ -n "$direct" ]; then
-  echo "行と列の隠れは Calc::set_hidden を通す（Sheet の口を直に呼んでいる）:" >&2
+  echo "行と列の隠れとオートフィルターは Calc::set_hidden と Calc::set_auto_filter を通す（Sheet の口を直に呼んでいる）:" >&2
   echo "$direct" >&2
   exit 1
 fi

@@ -23,7 +23,7 @@
 | コマンド | 返すもの |
 |---|---|
 | `xcel sheets <book>` | シートの一覧の配列。`name`、`index`（0 から）、`used_range`（値か書式を持つセルを含む最小の範囲。無ければ`null`）、`kind`（`worksheet` `chart` `dialog` `macro`。知らない種類は関係の種類の名前）、`visibility`（`visible` `hidden` `very_hidden`）、固定があれば`freeze`（`{"rows": 1, "cols": 2}`）。`worksheet`でないシートはセルを読まず、空のシートとして返す |
-| `xcel read <book> [--sheet S] [--range A1:Z99] [--with-empty-formulas]` | `{"sheet": 名前, "cells": [...], "merged": ["A6:C6", ...]}`。`cells`は値か式を持つセルを行の順に並べ、書式だけのセルは出さない。式の結果が空の文字列のセルも、既定では出さない（補助の列の式が中身を埋もれさせるため）。`--with-empty-formulas`で出す。各セルは`ref`、`value`、`type`（`number` `text` `bool` `error`、式だけで値が無ければ`empty`で`value`は`null`）、`text`（表示の形式が読めなければ General で出し、理由を`text_error`に入れる）、日付なら`date`、式があれば`formula`（先頭の`=`は付けない。共有の式も各セルの式に展開する）。配列数式は、範囲の左上のセルが`formula`と`array`（範囲）を持つ。範囲へこぼれた式は、持ち主のセルが`formula`と`spill`（こぼした範囲）を持ち、範囲のほかのセルは値だけを持つ。xcel の保存は、範囲が 2 つ以上のセルか `#SPILL!` のこぼれる式に Excel の動的配列の印（`cm`）を付けるので、開き直してもこぼれる式のまま。結果が 1 つのセルのこぼれる式は、開き直すと普通の式になる。エラー値の`value`は`#N/A`などの文字。`merged`は範囲に掛かる結合 |
+| `xcel read <book> [--sheet S] [--range A1:Z99] [--with-empty-formulas]` | `{"sheet": 名前, "cells": [...], "merged": ["A6:C6", ...]}`。`cells`は値か式を持つセルを行の順に並べ、書式だけのセルは出さない。式の結果が空の文字列のセルも、既定では出さない（補助の列の式が中身を埋もれさせるため）。`--with-empty-formulas`で出す。各セルは`ref`、`value`、`type`（`number` `text` `bool` `error`、式だけで値が無ければ`empty`で`value`は`null`）、`text`（表示の形式が読めなければ General で出し、理由を`text_error`に入れる）、日付なら`date`、式があれば`formula`（先頭の`=`は付けない。共有の式も各セルの式に展開する）。配列数式は、範囲の左上のセルが`formula`と`array`（範囲）を持つ。範囲へこぼれた式は、持ち主のセルが`formula`と`spill`（こぼした範囲）を持ち、範囲のほかのセルは値だけを持つ。xcel の保存は、範囲が 2 つ以上のセルか `#SPILL!` のこぼれる式に Excel の動的配列の印（`cm`）を付けるので、開き直してもこぼれる式のまま。結果が 1 つのセルのこぼれる式は、開き直すと普通の式になる。エラー値の`value`は`#N/A`などの文字。`merged`は範囲に掛かる結合。隠れた行と列のセルも`cells`に入る。`hidden_rows`と`hidden_cols`は範囲に掛かる隠れた行と列を続く範囲ごとの名前で並べ（`["5:9", "12"]`、`["B:D", "F"]`）、`filter`はシートのオートフィルター（下の「オートフィルター」の形。無ければ`null`） |
 | `xcel table <book> [--sheet S] [--header-rows N\|N:M] [--range …] [--key 見出し]` | シートを見出し付きの表として読む。下の「表の読み方」を見る |
 | `xcel table <book> … --as xwb` | 同じ表を、xwb のボードに貼る表の要素で出す。下の「xwb のボードに貼る」を見る |
 | `xcel cf <book> [--sheet S] [--range …] [--header-row N] [--rule P] [--today yyyy-mm-dd]` | 条件付き書式を評価した塗り。下の「条件付き書式の塗り」を見る |
@@ -32,9 +32,10 @@
 
 ### 表の読み方
 
-`table`は`{"sheet", "header_rows": [3, 4], "columns": [...], "rows": [...], "end_row": 534}`を返す。
+`table`は`{"sheet", "header_rows": [3, 4], "columns": [...], "rows": [...], "end_row": 534, "filter": オートフィルター | null}`を返す。
 
 - `rows`の各行は`{"row": 5, "cells": {"タスク": "…", "予定/開始": "2027-02-22"}, "levels": {"タスク": 2}}`。値は jq で扱いやすいよう平らにする。日付のセルは`yyyy-mm-dd`の文字、エラーは`#N/A`などの文字、ほかは数値、文字、真偽値。空のセル、空の文字列のセル（式の結果でも、文字として入っていても）、計算の結果の無い式のセルは入れない。すべて空の行は出さない
+- 隠れた行（手で隠した行も、オートフィルターで隠れた行も）も`rows`に入り、`"hidden": true`が付く。隠れていない行には`hidden`の欄が無い。見えている行だけを使うなら、`hidden`の付いた行を除く。`filter`はシートのオートフィルター（下の「オートフィルター」の形）
 - 見出しの段は`--header-rows`で渡す。`3`なら1段、`3:4`なら3行目から4行目の2段。1段のときも`header_rows`は`[3, 3]`と2つの数で返す。省くと、範囲の中で最初に値のある行を1段の見出しにする。見出しより上のタイトルの行は、`--header-rows`で飛ばす。`--range`の始まりが見出しより下なら、行は範囲の始まりから読む
 - 見出しの文字（`cells`のキー）は、最下段の文字（子）。最下段より上の段の文字を親として`/`でつなぐのは、その段のセルが横に結合されて2列以上をまたぐときだけ（「予定/開始」）。同じ結合が縦に続く段は1回だけ数え、別々の結合は同じ文字でも別に数える。縦に結合したセルは、最下段の文字として1回だけ数える。最下段が空なら、親でない上の段の文字のうち最も下のものを子にする（縦に結合せずに上の段にだけ書いた`ID`）。親でない上の段の文字は、子にならなければ見出しに入れない（表のタイトル、注記）。日付の見出しは`yyyy-mm-dd`
 - 見出しがどの段も空の列は、列の綴りを括弧に入れた`(F)`。同じ見出しが2回目以降に出たら、列の綴りを足す（`開始 (G)`）。それもほかの見出しと重なれば、さらに番号を足す（`開始 (G 2)`）
@@ -136,6 +137,7 @@ xcel table plan.xlsx --sheet WBS --header-rows 3 --range A3:F40 --as xwb \
 | `xcel col-width <book> [--sheet S] <列>[:<列>] <幅\|default>` | 列の幅（文字の幅、0 より大きく 255 まで）を変える。`default` でシートの既定の幅に戻す。下の「行の高さと列の幅」を見る |
 | `xcel hide-rows <book> [--sheet S] <行>[:<行>]` と `show-rows` | 行を隠すか見せる。下の「行と列を隠す」を見る |
 | `xcel hide-cols <book> [--sheet S] <列>[:<列>]` と `show-cols` | 列を隠すか見せる。下の「行と列を隠す」を見る |
+| `xcel filter <book> [--sheet S] '<JSON>'` と `--clear` | オートフィルターを置いて条件を当てるか、外す。下の「オートフィルター」を見る |
 | `xcel insert-rows <book> [--sheet S] <行> [<行の数>]` | `<行>`（1 から数える）の前に行を足す（行の数の既定は 1）。下の「行と列の挿入と削除」を見る |
 | `xcel delete-rows <book> [--sheet S] <行> [<行の数>]` | `<行>` から行を消す。下の「行と列の挿入と削除」を見る |
 | `xcel insert-cols <book> [--sheet S] <列> [<列の数>]` | `<列>`（`C` のような列の文字）の前に列を足す（列の数の既定は 1）。下の「行と列の挿入と削除」を見る |
@@ -270,6 +272,32 @@ xcel table plan.xlsx --sheet WBS --header-rows 3 --range A3:F40 --as xwb \
 - 隠す変更は`xcel changes`に入らない
 - 保存は、行の`<row>`の`hidden`と、`<cols>`の`<col>`の`hidden`を書く。隠れた列に幅が無ければ、`width`の無い`<col>`を書く
 - HTTP は`POST /api/rows/hidden`と`POST /api/cols/hidden`。本文は`{"sheet", "at", "count"?, "hidden": 真偽値, "base"?}`。返事は CLI と同じで、変わったときは同じ data を`event: hidden`で流す。値の変わったセルは流さないので、画面は見えている塊を取り直す。元に戻すは、返事の`before`を 1 つずつ送る
+
+## オートフィルター
+
+`xcel filter`は、シートのオートフィルターを置いて条件を当て、範囲の行の隠れを作り直す。`--clear`で外し、前の範囲の行を全部見せる。シートにオートフィルターは 1 つだけで、置くと前のものと替わる。
+
+フィルターの JSON（`xcel filter`の引数、HTTP の本文と返事が同じ形）:
+
+```json
+{"range": "A1:D20", "columns": [
+  {"col": "B", "values": ["東", "西"], "blank": true},
+  {"col": "C", "custom": {"all": true, "conds": [{"op": "greaterThanOrEqual", "value": "10"}, {"op": "lessThan", "value": "20"}]}}
+]}
+```
+
+- `range`の最初の行が見出しで、条件は次の行から最後の行に当てる。全部の列の条件を満たす行を見せ、ほかを隠す。範囲の外の行は変えない。範囲を縮めると、外れた行は見せる
+- `col`は範囲の中の列の名前。1 列に条件は 1 つ（`values`、`custom`のどちらか）。条件の無い列は書かない。`columns`が空なら全部の行を見せる
+- `values`は、セルの表示の文字（`1.50`の形式の数なら`"1.50"`）が一覧のどれかと同じ行を見せる。大文字と小文字は区別しない。`blank`が真なら空のセルの行も見せる。`values`が空で`blank`も偽なら断る
+- `custom`の`conds`は 1 つか 2 つ。`all`が真なら両方、偽ならどちらかを満たす行を見せる。`op`は`equal` `notEqual` `greaterThan` `greaterThanOrEqual` `lessThan` `lessThanOrEqual`。`value`は文字で書く。数のセルは、`value`が数として読めれば数で比べる。ほかはセルの表示の文字と比べる。`equal`と`notEqual`は大文字と小文字を区別せず、`*`（0 文字以上）と`?`（1 文字）を使える（`~*`でそのままの`*`）。数のセルにも使え、`{"op": "equal", "value": "1*"}`は 15 を満たす。大小（`greaterThan`など）は、文字のセルと数として読めない`value`を辞書順で比べ、ほかの組み合わせ（数のセルと数でない`value`、文字のセルと数の`value`、空のセル、真偽値、エラー値）は満たさない。文字のセルと数の`value`は、`notEqual`だけを満たす
+- 判定の細かい決め（大文字と小文字、ワイルドカード、型の違う値）は Excel の実機で確かめていない
+- 条件は当てたときだけ評価する。後でセルの値を変えても、行の隠れは変わらない（Excel と同じ）。開いたときは、ファイルの行の隠れをそのまま使う
+- ファイルのフィルターが xcel の解釈しない条件（上位 10、平均より上などの動的な条件、色、アイコン、日付のまとまり）を持つと、読む形ではその列が`{"col": "C", "kept": true}`になる。そのフィルターに条件を当て直すと 409 で断る（範囲だけを替えるのも同じ）。`--clear`で外すことはできる。返事の`before.filter`の kept の列は、条件の XML を`xml`に入れて運ぶので、外した後にも送り直して戻せる
+- 行の隠れが変わると、`SUBTOTAL`と`AGGREGATE`を計算し直す（「行と列を隠す」と同じ）。フィルターの範囲の中で隠れた行は、`SUBTOTAL`のどの番号でも数えない
+- 返事は `{"version", "sheet", "filter": フィルター | null, "rows": [{"at", "count", "hidden"}], "before": {"filter", "rows"}, "changed": 値の変わったセルの数, "circular"}`。`rows`は隠れを変えた行（0 から数える）の今の隠れ、`before.rows`は同じ行の前の隠れ。何も変わらなければ版は上がらない
+- フィルターの変更は`xcel changes`に入らない
+- 保存は`<autoFilter>`を書き直す。条件の変わらない`<filterColumn>`、解釈しない条件の列、`<sortState>`は元の文字のまま残す。定義された名前`_xlnm._FilterDatabase`は書き換えない
+- HTTP は`POST /api/autofilter`。本文は`{"sheet", "filter": フィルター | null, "rows"?: [{"at", "count", "hidden"}], "base"?}`。`rows`を書くと条件を当てずに、その隠れを置く。元に戻すは、返事の`before`に`sheet`を足して送る（`kept`の列は、このときだけ書ける。`xml`の無い`kept`の列は、今のフィルターの同じ列の条件を使う）。変わったときは、返事と同じ data を`event: autofilter`で流す。値の変わったセルは流さないので、画面はシートの形と見えている塊を取り直す
 
 ## 行と列の挿入と削除
 

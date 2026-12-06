@@ -21,7 +21,7 @@ test "作り物のWBSを読み、能力の確かめのブックと同じ機能�
   )
   assert_eq(s.merges(), [range_("A6:C6")])
   assert_eq(s.freeze(), Some({ rows: 1, cols: 2, }))
-  assert_eq(s.auto_filter(), Some({ range: range_("A1:G4"), }))
+  assert_eq(s.auto_filter(), Some({ range: range_("A1:G4"), columns: [], }))
   let cfs = s.conditional_formats()
   assert_eq(cfs.length(), 2)
   assert_eq(cfs[0].ranges, [range_("H2:J4")])

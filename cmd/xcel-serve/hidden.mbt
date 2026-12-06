@@ -56,7 +56,7 @@ fn handle_hidden(
     "at": Json::number(req.at.to_double()),
     "count": Json::number(req.count.to_double()),
     "hidden": Json::boolean(req.hidden),
-    "before": runs_json(before),
+    "before": @view.rows_json(before.map(r => (r.0, r.0 + r.1 - 1, r.2))),
     "changed": Json::number(values_changed.to_double()),
     "circular": state.circular_json(),
   }
@@ -80,19 +80,4 @@ fn[T : Eq] runs_of(
     }
   }
   out
-}
-
-///|
-/// 隠れの範囲を `[{"at", "count", "hidden"}]` にする。
-fn runs_json(runs : Array[(Int32, Int32, Bool)]) -> Json {
-  Json::array(
-    runs.map(r => {
-      let j : Json = {
-        "at": Json::number(r.0.to_double()),
-        "count": Json::number(r.1.to_double()),
-        "hidden": Json::boolean(r.2),
-      }
-      j
-    }),
-  )
 }

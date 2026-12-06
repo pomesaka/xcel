@@ -37,6 +37,8 @@ pub fn days_in_month(Int32, Int32) -> Int32
 
 pub fn end_of_month(Int32, Int32) -> Int32?
 
+pub fn filter_col_after(Range, Range, ArrayView[LineEdit], Int32) -> Int32?
+
 pub fn fold_bands(Array[CfBar], Map[Int32, Int32]) -> (Array[CfBar], Array[CfBand])
 
 pub fn general_number(Double) -> String
@@ -79,7 +81,11 @@ pub fn weekday(Int32) -> Weekday?
 #derive(Eq, @debug.Debug)
 pub(all) struct AutoFilter {
   range : Range
+  columns : Array[FilterColumn]
 }
+pub fn AutoFilter::after_edit(Self, LineEdit) -> Self?
+pub fn AutoFilter::body_rows(Self) -> (Int32, Int32)?
+pub fn AutoFilter::has_kept(Self) -> Bool
 
 #derive(Eq, @debug.Debug)
 pub(all) enum Axis {
@@ -363,6 +369,38 @@ pub(all) enum FillPatch {
   SolidFill(Color)
 }
 pub fn FillPatch::to_fill(Self) -> Fill
+
+#derive(Eq, @debug.Debug)
+pub(all) struct FilterColumn {
+  col : Int32
+  criterion : FilterCriterion
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct FilterCond {
+  op : FilterOp
+  value : String
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum FilterCriterion {
+  Values(values~ : Array[String], blank~ : Bool)
+  Custom(all~ : Bool, conds~ : Array[FilterCond])
+  Kept(String)
+}
+pub fn FilterCriterion::matches(Self, Value, String) -> Bool
+
+#derive(Eq, @debug.Debug)
+pub(all) enum FilterOp {
+  Equal
+  NotEqual
+  GreaterThan
+  GreaterThanOrEqual
+  LessThan
+  LessThanOrEqual
+}
+pub fn FilterOp::name(Self) -> String
+pub fn FilterOp::parse(String) -> Self?
 
 #derive(Eq, @debug.Debug)
 pub(all) struct Font {
@@ -778,6 +816,7 @@ pub fn Workbook::apply_sheet_edit(Self, SheetEdit, (String, String, Int32, Int32
 pub fn Workbook::date_system(Self) -> DateSystem
 pub fn Workbook::defined_names(Self) -> Array[DefinedName]
 pub fn Workbook::display(Self, Sheet, CellRef) -> Result[Display, NumFmtError]
+pub fn Workbook::filter_hidden_rows(Self, Sheet, AutoFilter) -> Array[(Int32, Bool)]
 pub fn Workbook::line_edits(Self) -> Array[(String, LineEdit)]
 pub fn Workbook::new() -> Self
 pub fn Workbook::range_moves(Self) -> Int32

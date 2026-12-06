@@ -206,7 +206,7 @@ test "結合、固定、オートフィルター" {
     ),
   )
   assert_eq(s.merges(), [range_("A1:B1"), range_("D2:E3")])
-  assert_eq(s.auto_filter(), Some({ range: range_("A1:C9"), }))
+  assert_eq(s.auto_filter(), Some({ range: range_("A1:C9"), columns: [], }))
   for
     bad in [
       "<mergeCells><mergeCell ref=\"A1:B2\"/><mergeCell ref=\"B2:C3\"/></mergeCells>",

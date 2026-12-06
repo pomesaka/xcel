@@ -125,6 +125,7 @@ fn apply_rows(
     // 行と列の編集はこれらの誤りを出さない。出たらサーバーの誤り
     Err(
       PartOfArray(_)
+      | KeptFilter(_)
       | Model(
         OverlappingMerge(_, _)
         | OverlappingColumns(_, _)

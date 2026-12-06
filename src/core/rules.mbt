@@ -174,13 +174,6 @@ pub(all) struct DataValidation {
 }
 
 ///|
-/// オートフィルター。並べ替えと絞り込みの条件はまだ解釈しない。
-#derive(Eq, Debug)
-pub(all) struct AutoFilter {
-  range : Range
-}
-
-///|
 /// 固定した行と列。rows 行と cols 列を固定する。0 はその向きに固定しない。
 #derive(Eq, Debug)
 pub(all) struct Freeze {

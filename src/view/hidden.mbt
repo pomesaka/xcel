@@ -71,3 +71,49 @@ pub fn HiddenBody::to_json(self : HiddenBody) -> Json {
   }
   Json::object(o)
 }
+
+///|
+/// シートの隠れた行か列を、続く範囲ごとの名前（行は`"5:9"`、`"12"`、列は`"B:D"`、`"F"`。1 から数える行と列の名前）にする。
+/// within を渡せば、その範囲に掛かる行か列だけ（範囲で切る）。`xcel read` の hidden_rows と hidden_cols。
+pub fn hidden_lines(
+  sheet : @core.Sheet,
+  axis : @core.Axis,
+  within? : @core.Range,
+) -> Array[String] {
+  let spans : Array[(Int32, Int32)] = match axis {
+    Rows => sheet.rows_with_info().filter(p => p.1.hidden).map(p => (p.0, p.0))
+    Cols => sheet.columns().filter(c => c.hidden).map(c => (c.min, c.max))
+  }
+  let (lo, hi) = match (within, axis) {
+    (Some(r), Rows) => (r.start.row, r.end.row)
+    (Some(r), Cols) => (r.start.col, r.end.col)
+    (None, Rows) => (0, @core.MAX_ROWS - 1)
+    (None, Cols) => (0, @core.MAX_COLS - 1)
+  }
+  // 続く範囲をまとめる（行は 1 本ずつ並ぶ）
+  let merged : Array[(Int32, Int32)] = []
+  for s in spans {
+    let first = @cmp.maximum(s.0, lo)
+    let last = @cmp.minimum(s.1, hi)
+    if first > last {
+      continue
+    }
+    match merged.last() {
+      Some((a, b)) if b + 1 == first => merged[merged.length() - 1] = (a, last)
+      _ => merged.push((first, last))
+    }
+  }
+  let name = (i : Int32) => {
+    match axis {
+      Rows => (i + 1).to_string()
+      Cols => @core.col_to_letters(i)
+    }
+  }
+  merged.map(m => {
+    if m.0 == m.1 {
+      name(m.0)
+    } else {
+      "\{name(m.0)}:\{name(m.1)}"
+    }
+  })
+}
