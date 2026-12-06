@@ -35,6 +35,9 @@ test "CHOOSE、LOOKUP、INDIRECT" {
       ("LOOKUP(2,{1,\"x\";2,\"y\";3,\"z\"})", t("y")),
       // 根拠: LOOKUP の文書。正方形の配列は 1 列目を探す
       ("LOOKUP(2,{1,\"x\";2,\"y\"})", t("y")),
+      // 3 つの引数で検索の範囲が 2 次元なら、1 列目を探して result_vector の同じ位置（pycel の lookup.xlsx）
+      ("LOOKUP(2,E1:F3,D1:D3)", t("b")),
+      ("LOOKUP(2.5,{1,\"x\";2,\"y\";3,\"z\"},D1:D3)", t("b")),
       ("INDIRECT(\"E2\")", n(2.0)),
       ("INDIRECT(\"Sheet2!A1\")", n(99.0)),
       ("SUM(INDIRECT(\"E1:E3\"))", n(6.0)),
