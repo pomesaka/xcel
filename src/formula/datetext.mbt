@@ -8,7 +8,7 @@
 /// 年を省くと today の年を使う。2 桁の年は 0〜29 を 2000 年代、30〜99 を 1900 年代にする。
 /// 根拠: DATEVALUE の文書の例 `DATEVALUE("2011/02/23")` は 40597、`DATEVALUE("8/22/2011")` は 40777、
 /// 年を省くと今年（https://support.microsoft.com/en-us/office/datevalue-function-df8b07d4-7761-4a93-bc33-b7471bbff252）。
-/// FIXME: 月/日/年と日/月/年のどちらで読むかは Excel ではロケールで決まる。ここでは米国の月/日/年に固定している。
+/// 数だけの日付の並び（月/日/年か日/月/年か）は、parse_date の `[m, d, y]` の枝で米国の月/日/年に決めている（FIXME はそこ）。
 /// 返す値は env.date_system の基準のシリアル値。時刻だけの文字（1 日の割合）はずらさない。
 fn parse_datetime_text(s : String, env : Env) -> Double? {
   match read_datetime_text(s, year=Some(this_year(env.today))) {
@@ -306,6 +306,9 @@ fn parse_date(s : String, year : Int32?) -> (Int32, Bool)? {
     [y, m, d] if fields[0].length() >= 3 =>
       valid_date(y, m, d).map(v => (v, true))
     // 月/日/年
+    // FIXME: Excel は数だけの日付の並びを地域の設定で決める（日/月/年の地域では "15/4/2005" が 4 月 15 日）。
+    // 表示の形式 14 を地域に従わせる設定（cmd から src へ渡す値）と同じ値を Env に持たせ、ここと年を省いた
+    // `[m, d]` の枝、@view.parse_input（read_datetime_text を呼ぶ）が、その 1 つの値で並びを決めるようにする
     [m, d, y] =>
       valid_date(expand_year(y, fields[2].length()), m, d).map(v => (v, true))
     // 年/月（その月の 1 日）
