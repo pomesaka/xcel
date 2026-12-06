@@ -4,7 +4,7 @@
 #   scripts/save-validate.sh                    # 作り物のブックで全部のケース
 #   scripts/save-validate.sh --book <book.xlsx> # 実際のブックの複製を、値、式、行、移動、書式で編集して確かめる
 # 前提: moon build --target native --release を済ませてある。XSD は scripts/fetch-ecma-xsd.sh が取る（初回だけネットが要る）。
-# 環境変数: XCEL_CHECK_PORT（既定 4996）、XCEL_CHECK_KEEP（保存したブックを写して残すフォルダ。誤りを調べるときに使う）
+# 環境変数: XCEL_CHECK_PORT（既定は空いているポート）、XCEL_CHECK_KEEP（保存したブックを写して残すフォルダ。誤りを調べるときに使う）
 # 誤りが 1 件でもあるか、編集のコマンドが失敗すれば終了コード 1。
 set -euo pipefail
 
@@ -13,7 +13,8 @@ bin="$root/_build/native/release/build"
 serve="$bin/cmd/xcel-serve/xcel-serve.exe"
 cli="$bin/cmd/xcel/xcel.exe"
 verify="$root/.claude/skills/verify"
-port="${XCEL_CHECK_PORT:-4996}"
+# 既定は空いているポート。決めた番号だと、ほかのセッションの検査や開いたままのサーバーと重なり、そちらの返事を読む
+port="${XCEL_CHECK_PORT:-$(python3 -I -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1])')}"
 work="$(mktemp -d)"
 pid=""
 cleanup() {

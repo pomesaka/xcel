@@ -32,7 +32,8 @@ fi
 # 走るのに release のビルドが要り、1 回十数秒かかるので、check.sh でなくここで、関わる変更のときだけ回す。
 if [ -n "$(jj diff --name-only --from main --to @ -- src/xlsx cmd/xcel-serve src/core)" ]; then
   moon build --target native --release >/dev/null
-  if ! scripts/save-validate.sh >/dev/null; then
+  if ! scripts/save-validate.sh >"${TMPDIR:-/tmp}/land-save-validate.log" 2>&1; then
+    grep -v '"errors":\[\],' "${TMPDIR:-/tmp}/land-save-validate.log" >&2 || true
     jj abandon @
     echo "land: 保存したファイルの検査（scripts/save-validate.sh）が通らなかったので main は動かしていない" >&2
     exit 1
