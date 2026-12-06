@@ -351,7 +351,7 @@ fn Calc::build(self : Calc) -> Unit {
   // 控えは、今のセルの式の綴りだけに作り直す。消えた式と書き換わる前の綴りを持ち続けない
   let kept = Map([])
   for sheet in self.book.sheets() {
-    for entry in sheet.cells() {
+    for entry in sheet.content_cells() {
       let (at, cell) = entry
       if cell.formula is Some(f) {
         self.register({ sheet: sheet.name(), at, }, f)
@@ -2609,7 +2609,7 @@ pub fn needs_recalc_on_open(book : @core.Workbook) -> Bool {
   .iter()
   .any(s => {
     s
-    .cells()
+    .content_cells()
     .any(p => {
       match p.1 {
         { formula: Some(_), value: Empty, .. } => true

@@ -14,7 +14,7 @@
 /// - new-all: Book::open と Calc::new を n 回して、開いた本と Calc を全部持つ
 /// - save: 開いた後にセルを 1 つ書き換えて保存する（save_once）
 /// - calc: 開いた後の再計算と書き込みの時間を測る（calc_times）
-/// - edit: 開いた後の行の挿入と削除、範囲の移動と元に戻すの時間を測る（edit_times）
+/// - edit: 開いた後の行と列の挿入と削除、範囲の移動と元に戻すの時間を測る（edit_times）
 ///
 /// 止めた後、標準出力に `ready` を出して 60 秒待つ。`scripts/open-footprint.sh`がその間に vmmap で footprint を読む。
 ///
@@ -323,6 +323,8 @@ async fn edit_times(bytes : Bytes, n : Int32) -> Unit {
   let t_delete : Array[Double] = []
   let t_move : Array[Double] = []
   let t_undo : Array[Double] = []
+  let t_col_insert : Array[Double] = []
+  let t_col_delete : Array[Double] = []
   let fails = []
   for _ in 0..<n {
     let t0 = @bench.monotonic_clock_start()
@@ -357,6 +359,21 @@ async fn edit_times(bytes : Bytes, n : Int32) -> Unit {
       }
       Err(_) => fails.push("move")
     }
+    let t4 = @bench.monotonic_clock_start()
+    let col_ins = calc.edit_lines(
+      name,
+      Insert(axis=Cols, at=5, count=1, across=Whole),
+    )
+    t_col_insert.push(@bench.monotonic_clock_end(t4) / 1000.0)
+    let t5 = @bench.monotonic_clock_start()
+    let col_del = calc.edit_lines(
+      name,
+      Delete(axis=Cols, at=5, count=1, across=Whole),
+    )
+    t_col_delete.push(@bench.monotonic_clock_end(t5) / 1000.0)
+    if col_ins is Err(_) || col_del is Err(_) {
+      fails.push("cols")
+    }
     if ins is Err(_) {
       fails.push("insert")
     }
@@ -365,7 +382,7 @@ async fn edit_times(bytes : Bytes, n : Int32) -> Unit {
     }
   }
   hold(
-    "{\"insert_ms\": \{median(t_insert)}, \"delete_ms\": \{median(t_delete)}, \"move_ms\": \{median(t_move)}, \"undo_move_ms\": \{median(t_undo)}, \"fails\": \{fails.length()}}",
+    "{\"insert_ms\": \{median(t_insert)}, \"delete_ms\": \{median(t_delete)}, \"move_ms\": \{median(t_move)}, \"undo_move_ms\": \{median(t_undo)}, \"col_insert_ms\": \{median(t_col_insert)}, \"col_delete_ms\": \{median(t_col_delete)}, \"fails\": \{fails.length()}}",
   )
 }
 

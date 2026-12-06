@@ -797,12 +797,17 @@ fn Sheet::plan_line_edit(
     // 式の無いセルで見ることは、消えるか端の外へ出るときに断ることと、列の編集で並べ直すことだけ。
     // 動かさないシートと、行の行き先がある行（行の編集は行を丸ごと動かす）では、式の無いセルを見なくてよい
     let skip_values = !moves || (by_rows && !band && row_to is Some(_))
-    for i in 0..<data.cells.length() {
-      let cell = data.cells.cells[i]
+    // 書式の帯のセルには式が無いので、見なくてよいなら中身のセルだけをなめる
+    let row_cells = if skip_values {
+      data.cells.content()
+    } else {
+      data.cells.iter(self.blanks)
+    }
+    for p in row_cells {
+      let (col, cell) = p
       if skip_values && cell.formula is None {
         continue
       }
-      let col = data.cells.cols[i]
       let at : CellRef = { row, col, }
       // 断るときだけ使う。セルの数だけ文字を作らない
       let place = () => "\{self.name}!\{at.to_a1()}"
@@ -881,7 +886,7 @@ fn Sheet::plan_line_edit(
     raise EditRefused(e)
   }
   if band {
-    band_copy_styles(edit, placed)
+    band_copy_styles(edit, placed, self.blanks)
     // 行の情報は元の行に残し、置き直したセルを行ごとに入れる
     for i in 0..<rows.length() {
       let (r, data) = rows[i]
@@ -906,14 +911,17 @@ fn Sheet::plan_line_edit(
       (Some(src_row), true) => {
         let source = rows.search_by(p => p.0 == src_row).map(i => rows[i].1)
         if source is Some(src) {
-          let styled = src.cells.iter().filter(p => p.1.style != 0).collect()
+          let styled = src.cells
+            .iter(self.blanks)
+            .filter(p => p.1.style != 0)
+            .collect()
           if src.info is Some(_) || !styled.is_empty() {
             for k in 0..<count {
               let row = at + k
               guard row < MAX_ROWS else { break }
               let cells = RowCells::new()
               for p in styled {
-                cells.set(p.0, Cell::new(Empty, style=p.1.style))
+                cells.set(p.0, self.blanks.get(p.1.style))
               }
               // 隠すとグループの畳みの印は写さない（見出しの行の印で、入れた行には付かない）
               let info = src.info.map(i => {
@@ -929,11 +937,11 @@ fn Sheet::plan_line_edit(
       }
       (Some(src_col), false) =>
         for p in rows {
-          if p.1.cells.get(src_col) is Some(c) && c.style != 0 {
+          if p.1.cells.get(src_col, self.blanks) is Some(c) && c.style != 0 {
             for k in 0..<count {
               let col = at + k
               guard col < MAX_COLS else { break }
-              p.1.cells.set(col, Cell::new(Empty, style=c.style))
+              p.1.cells.set(col, self.blanks.get(c.style))
             }
           }
         }
@@ -1124,7 +1132,11 @@ fn Sheet::plan_line_edit(
 /// 帯の挿入で足したセルに、手前のセル（下へずらすなら上、右へずらすなら左。at が 0 なら、動いた後の次のセル）の
 /// 書式の番号を写す。値と式は写さない。行の情報と列の情報は写さない（帯の外の行と列も持つため）。
 /// placed は置き直した後のセル（行の番号から）。
-fn band_copy_styles(edit : LineEdit, placed : Map[Int32, RowCells]) -> Unit {
+fn band_copy_styles(
+  edit : LineEdit,
+  placed : Map[Int32, RowCells],
+  blanks : Blanks,
+) -> Unit {
   guard edit is Insert(at~, count~, across=Band(first~, last~), ..) else {
     return
   }
@@ -1135,7 +1147,7 @@ fn band_copy_styles(edit : LineEdit, placed : Map[Int32, RowCells]) -> Unit {
   match edit.axis() {
     Rows =>
       if placed.get(from) is Some(cs) {
-        for p in cs.iter() {
+        for p in cs.iter(blanks) {
           if p.0 >= first && p.0 <= last && p.1.style != 0 {
             styled.push(({ row: from, col: p.0, }, p.1.style))
           }
@@ -1143,7 +1155,10 @@ fn band_copy_styles(edit : LineEdit, placed : Map[Int32, RowCells]) -> Unit {
       }
     Cols =>
       placed.each((r, cs) => {
-        if r >= first && r <= last && cs.get(from) is Some(c) && c.style != 0 {
+        if r >= first &&
+          r <= last &&
+          cs.get(from, blanks) is Some(c) &&
+          c.style != 0 {
           styled.push(({ row: r, col: from, }, c.style))
         }
       })
@@ -1154,10 +1169,10 @@ fn band_copy_styles(edit : LineEdit, placed : Map[Int32, RowCells]) -> Unit {
       guard i < edit.limit() else { break }
       let t = edit.with_pos(p.0, i)
       match placed.get(t.row) {
-        Some(cs) => cs.set(t.col, Cell::new(Empty, style=p.1))
+        Some(cs) => cs.set(t.col, blanks.get(p.1))
         None => {
           let cs = RowCells::new()
-          cs.set(t.col, Cell::new(Empty, style=p.1))
+          cs.set(t.col, blanks.get(p.1))
           placed[t.row] = cs
         }
       }
