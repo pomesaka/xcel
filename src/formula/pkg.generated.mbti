@@ -41,7 +41,7 @@ pub fn sheet_rewrite(String, String?) -> (String, String, Int32, Int32) -> Strin
 
 pub fn shift_formula(String, @core.CellRef, @core.CellRef) -> String raise ParseError
 
-pub fn text_may_read_clock(String) -> Bool
+pub fn text_may_be_excel_volatile(String) -> Bool
 
 // Errors
 #derive(Eq, @debug.Debug)
@@ -139,10 +139,10 @@ pub fn Expr::depends_on_position(Self) -> Bool
 pub fn Expr::edit_lines(Self, @core.LineEdit, home~ : String, edited~ : String) -> Self
 pub fn Expr::function_names(Self) -> Array[String]
 pub fn Expr::has_dynamic_refs(Self) -> Bool
+pub fn Expr::is_excel_volatile(Self) -> Bool
 pub fn Expr::is_volatile(Self) -> Bool
 pub fn Expr::may_return_reference(Self) -> Bool
 pub fn Expr::move_range(Self, @core.RangeMove, home~ : String, out_home~ : String) -> Self
-pub fn Expr::reads_clock(Self) -> Bool
 pub fn Expr::references(Self) -> Array[RefUse]
 pub fn Expr::rename_sheet(Self, String, String?) -> Self
 pub fn Expr::shift(Self, Int32, Int32) -> Self

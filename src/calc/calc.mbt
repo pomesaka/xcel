@@ -40,7 +40,7 @@ pub(all) struct Report {
   skipped : Array[(CellKey, Skip)]
   /// skipped のうち、今回の計算で計算し直すはずだったのに、計算できずに値を変えなかった式。値は古いかもしれない。
   /// set_cell では書いたセルの下流（計算できない式を経由した先も含む）、recalc_all では skipped の全部、
-  /// recalc_missing では保存された値の無いものと、時計を読む式（TODAY、NOW）の下流。読む先の分からない式（読めない式、揮発性の関数か評価で決まる参照を含む式）は、
+  /// recalc_missing では保存された値の無いものと、Excel が揮発性とする関数を使う式の下流。読む先の分からない式（読めない式、揮発性の関数か評価で決まる参照を含む式）は、
   /// どのセルを書いても下流とみなす。保存で、開いた Excel に計算し直させるかを決めるのに使う。順は skipped と同じ。
   /// 読めない定義された名前を使う式も、名前の中の参照が分からないので、どのセルを書いても下流とみなす。
   /// FIXME: 計算できない配列数式は範囲を覚えないので、範囲の持ち主でないセルを読む式から先は下流に入らない。
@@ -63,8 +63,8 @@ priv struct FormulaCell {
   /// 結果を配る形
   shape : Shape
   is_volatile : Bool
-  /// 時計を読む関数（TODAY、NOW）を、式か使う名前の中に含むか。開いたときに計算し直す
-  reads_clock : Bool
+  /// Excel が揮発性とする関数（TODAY、OFFSET、INDIRECT など）を、式か使う名前の中に含むか。開いたときに計算し直す
+  excel_volatile : Bool
   /// 値を読む範囲（定義された名前の中の参照も含む）。シート名はブックの綴りに直してある
   precedents : Array[(String, @core.Range)]
   /// precedents のうち値を読む範囲（@formula.Expr::value_references）。循環参照の判定だけに使う
@@ -369,11 +369,11 @@ fn Calc::register(self : Calc, key : CellKey, formula : @core.Formula) -> Unit {
   }
   let precedents = []
   let mut is_volatile = expr.is_volatile()
-  let mut reads_clock = expr.reads_clock()
+  let mut excel_volatile = expr.is_excel_volatile()
   let mut has_dynamic = expr.has_dynamic_refs()
   self.collect_precedents(key.sheet, expr, precedents, [], e => {
     is_volatile = is_volatile || e.is_volatile()
-    reads_clock = reads_clock || e.reads_clock()
+    excel_volatile = excel_volatile || e.is_excel_volatile()
     has_dynamic = has_dynamic || e.has_dynamic_refs()
   })
   let missing = self.missing(key.sheet, expr, [])
@@ -415,7 +415,7 @@ fn Calc::register(self : Calc, key : CellKey, formula : @core.Formula) -> Unit {
     expr,
     shape,
     is_volatile,
-    reads_clock,
+    excel_volatile,
     precedents,
     value_precedents,
     dynamic,
@@ -790,10 +790,9 @@ pub fn Calc::recalc_all(self : Calc) -> Report {
 }
 
 ///|
-/// 保存された値を信じ、保存された値の無い式（ほかの道具で書いたファイルで起きる）と、時計を読む式
-/// （TODAY、NOW）とその下流だけを計算する。ブックを開いたときに、recalc_all の代わりに使う。
-/// ほかの保存された値のある式は値を変えない。Excel と違い、OFFSET、INDIRECT などほかの揮発性の関数は
-/// 計算し直さない（docs/requirements.md の「Excelとの互換の範囲」）。
+/// 保存された値を信じ、保存された値の無い式（ほかの道具で書いたファイルで起きる）と、Excel が揮発性とする関数
+/// （TODAY、NOW、OFFSET、INDIRECT など。@formula.Expr::is_excel_volatile）を使う式とその下流だけを計算する。
+/// ブックを開いたときに、recalc_all の代わりに使う。ほかの保存された値のある式は値を変えない。
 /// 評価で決まる参照（OFFSET など）は、保存された値の上で式を評価して範囲だけを覚え、値は書かない。
 /// こうすると、後の set_cell は、書いたセルの下流だけを計算する（まだ評価していない式を毎回計算しない）。
 /// changed は計算で値の入ったセル（配列数式は範囲のセルも）。
@@ -810,11 +809,12 @@ pub fn Calc::recalc_missing(self : Calc) -> Report {
     }
     self.remember_dynamic(key, fc, found)
   }
-  // 時計を読む式は下流ごと計算し直す。値の無い式はその式だけを計算し、下流の保存された値は残す
-  // FIXME: 計算できない式そのものが TODAY や NOW を読むときは、stale に入らない（SkippedCell が関数の名前を持たない）
-  let clock = self.formulas
+  // Excel が揮発性とする関数を使う式は、Excel と同じく下流ごと計算し直す。値の無い式はその式だけを計算し、
+  // 下流の保存された値は残す
+  // FIXME: 計算できない式そのものが揮発性の関数を使うときは、stale に入らない（SkippedCell が関数の名前を持たない）
+  let volatile = self.formulas
     .iter()
-    .filter(e => e.1.reads_clock)
+    .filter(e => e.1.excel_volatile)
     .map(e => e.0)
     .collect()
   let missing = self.formulas
@@ -830,7 +830,7 @@ pub fn Calc::recalc_missing(self : Calc) -> Report {
     self.circular.insert(k)
   }
   let report = self.recalc_from(
-    clock,
+    volatile,
     [],
     with_volatile=false,
     only=(missing, missing_skipped),
@@ -2014,9 +2014,9 @@ pub fn Calc::edit_lines(
 }
 
 ///|
-/// 開いたときに recalc_missing で計算する式があるか。保存された値の無い式か、時計を読みそうな式（定義された名前の中も）が
-/// あれば true。false なら、依存のグラフを作らずに保存された値をそのまま使ってよい。時計は綴りで粗く見るので、
-/// TODAY や NOW を含む名前やシート名で true になっても、計算の手間が増えるだけで値は変わらない。
+/// 開いたときに recalc_missing で計算する式があるか。保存された値の無い式か、Excel が揮発性とする関数を使いそうな式
+/// （定義された名前の中も）があれば true。false なら、依存のグラフを作らずに保存された値をそのまま使ってよい。
+/// 関数は綴りで粗く見るので、TODAY や OFFSET を含む名前やシート名で true になっても、計算の手間が増えるだけで値は変わらない。
 pub fn needs_recalc_on_open(book : @core.Workbook) -> Bool {
   book
   .sheets()
@@ -2027,10 +2027,13 @@ pub fn needs_recalc_on_open(book : @core.Workbook) -> Bool {
     .any(p => {
       match p.1 {
         { formula: Some(_), value: Empty, .. } => true
-        { formula: Some(f), .. } => @formula.text_may_read_clock(f.text)
+        { formula: Some(f), .. } => @formula.text_may_be_excel_volatile(f.text)
         _ => false
       }
     })
   }) ||
-  book.defined_names().iter().any(d => @formula.text_may_read_clock(d.formula))
+  book
+  .defined_names()
+  .iter()
+  .any(d => @formula.text_may_be_excel_volatile(d.formula))
 }

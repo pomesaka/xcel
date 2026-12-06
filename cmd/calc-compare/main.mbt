@@ -219,6 +219,17 @@ async fn main {
   let calc_missing = @calc.Calc::new(fresh.workbook, today~)
   let missing = calc_missing.recalc_missing()
   let t_missing = @bench.monotonic_clock_end(t3) / 1000.0
+  // 開いたときの計算で、保存された値から変わった式
+  let mut open_changed = 0
+  for e in saved {
+    let now = match fresh.workbook.sheet(e.0.sheet) {
+      Some(s) => s.get(e.0.at).map(c => c.value).unwrap_or(Empty)
+      None => Empty
+    }
+    if !same(e.1, now) {
+      open_changed += 1
+    }
+  }
   println("式のセル: \{saved.length()}")
   println("一致: \{matched}")
   println("食い違い: \{mismatched.length()}（うち根 \{roots}）")
@@ -238,7 +249,7 @@ async fn main {
     "時間: Calc::new \{t_new} ms、recalc_all \{t_full} ms、1 セルの書き換え \{t_one} ms（読む式のいちばん多いセル。値の変わった式 \{one}）",
   )
   println(
-    "開いたときの計算: Calc::new と recalc_missing で \{t_missing} ms（値の無い式 \{missing.changed.length()}）",
+    "開いたときの計算: Calc::new と recalc_missing で \{t_missing} ms（計算し直して値の入った式 \{missing.changed.length()}、保存された値から変わった式 \{open_changed}）",
   )
   println(
     "値のセルの書き換え \{times.length()} 回: 中央値 \{pick(0.5)} ms、90% \{pick(0.9)} ms、最大 \{pick(1.0)} ms",
