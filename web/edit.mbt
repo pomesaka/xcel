@@ -327,7 +327,8 @@ fn hit_index(
 
 ///|
 /// 番号 i を見せるためのスクロール量。固定した部分（frozen_px）の後ろ、長さ view の中に収まるよう、cur から最小限だけ動かす。
-/// 固定した番号はスクロールに依らず見えるので cur のまま。
+/// 固定した番号はスクロールに依らず見えるので cur のまま。格子より先の番号は最後の番号にする（選ぶ側も格子の端に
+/// 丸める。select_in_grid）。
 fn scroll_to_show(
   axis : Axis,
   frozen : Int32,
@@ -335,6 +336,7 @@ fn scroll_to_show(
   view : Double,
   cur : Double,
 ) -> Double {
+  let i = @cmp.minimum(i, axis.count() - 1)
   if i < frozen {
     return cur
   }
@@ -371,6 +373,7 @@ fn scroll_to_keep(
 
 ///|
 /// 番号 i を、長さ view の固定した部分（frozen）の後ろの真ん中に置くスクロール量。固定した番号は cur のまま。
+/// 格子より先の番号は最後の番号にする（scroll_to_show と同じ）。
 fn scroll_to_center(
   axis : Axis,
   frozen : Int32,
@@ -378,6 +381,7 @@ fn scroll_to_center(
   view : Double,
   cur : Double,
 ) -> Double {
+  let i = @cmp.minimum(i, axis.count() - 1)
   if i < frozen {
     return cur
   }
