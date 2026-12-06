@@ -1154,9 +1154,20 @@ test "delete_blocked と restore_skipped_text: undo が null の削除だけ戻�
     let j : Json = { "axis": "cols", "kind": kind, "at": 0, "count": 1 }
     j
   }
-  assert_true(delete_blocked({ "edit": edit("delete"), "undo": null }))
-  assert_false(delete_blocked({ "edit": edit("insert"), "undo": null }))
-  assert_false(delete_blocked({ "edit": edit("delete"), "undo": {} }))
+  assert_eq(
+    delete_blocked({
+      "edit": edit("delete"),
+      "undo": null,
+      "undo_blocked": "表に掛かる",
+    }),
+    Some("この削除は元に戻せない（表に掛かる）"),
+  )
+  assert_eq(
+    delete_blocked({ "edit": edit("delete"), "undo": null }),
+    Some("この削除は元に戻せない"),
+  )
+  assert_eq(delete_blocked({ "edit": edit("insert"), "undo": null }), None)
+  assert_eq(delete_blocked({ "edit": edit("delete"), "undo": {} }), None)
   assert_eq(restore_skipped_text({ "restored": { "skipped": [] } }), "")
   assert_eq(
     restore_skipped_text({
@@ -1166,4 +1177,53 @@ test "delete_blocked と restore_skipped_text: undo が null の削除だけ戻�
     }),
     "削除を元に戻したが、削除の後にほかで変わった 2 か所（結合、規則、名前、式など）は書き戻さなかった",
   )
+}
+
+///|
+test "行と列の 1 歩: どのシートの行の編集かシートの編集でも捨て、自分の編集が起こした event（同じ版）では残す" {
+  let line : @core.LineEdit = Insert(axis=Rows, at=0, count=1)
+  let step = () => {
+    Step::Lines({
+      sheet: "S",
+      undo: [
+        ("/api/rows/delete", { "sheet": "S", "at": 0, "count": 1, "base": 5 }),
+      ],
+      redo: [
+        ("/api/rows/insert", { "sheet": "S", "at": 0, "count": 1, "base": 5 }),
+      ],
+      made: 5,
+    })
+  }
+  // (名前, 編集, 残るか)
+  let cases : Array[(String, (History) -> Int32, Bool)] = [
+    ("自分の挿入の event", h => h.shift_lines("S", line, version=5), true),
+    (
+      "同じシートの後の行の編集",
+      h => h.shift_lines("S", line, version=6),
+      false,
+    ),
+    (
+      "ほかのシートの行の編集",
+      h => h.shift_lines("T", line, version=6),
+      false,
+    ),
+    (
+      "名前の変更",
+      h => h.apply_sheet_edit(Rename(from="S", to="S2"), sheets=[]),
+      false,
+    ),
+    ("削除", h => h.apply_sheet_edit(Delete(name="S"), sheets=[]), false),
+    (
+      "ほかのシートの名前の変更",
+      h => h.apply_sheet_edit(Rename(from="U", to="U2"), sheets=[]),
+      false,
+    ),
+    ("足す", h => h.apply_sheet_edit(Add(name="U"), sheets=[]), false),
+  ]
+  for c in cases {
+    let h : History = { undo: [step()], redo: [step()], }
+    let dropped = (c.1)(h)
+    assert_eq(h.undo.length() == 1, c.2, msg=c.0)
+    assert_eq(dropped, if c.2 { 0 } else { 2 }, msg=c.0)
+  }
 }

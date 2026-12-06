@@ -666,8 +666,9 @@ fn History::shift_lines(
         Move(body) => if !body.touches(sheet) { out.push(step) }
         Filter(sheet=home, ..) => if home != sheet { out.push(step) }
         Sort(body) => if body.sheet != sheet { out.push(step) }
-        // 自分の挿入が起こした event（同じ版）では捨てない
-        Lines(l) => if l.sheet != sheet || l.made == version { out.push(step) }
+        // 行と列の歩の本文の base は、サーバーがブック全体の行の版（rows_version）と比べるので、どのシートの行の
+        // 編集の後でも 409 になる。自分の編集が起こした event（同じ版）のほかは捨てる
+        Lines(l) => if l.made == version { out.push(step) }
       }
     }
     out
@@ -787,13 +788,9 @@ fn History::apply_sheet_edit(
           }
         Sort(body) =>
           home_after(body.sheet).map(sheet => Sort({ ..body, sheet, }))
-        Lines(l) =>
-          home_after(l.sheet).map(sheet => {
-            let re = (list : Array[(String, Json)]) => {
-              list.map(p => (p.0, with_sheet_base(p.1, sheet, l.made)))
-            }
-            Lines({ ..l, sheet, undo: re(l.undo), redo: re(l.redo), })
-          })
+        // シートの編集はブック全体の行の版（rows_version）を上げ、行と列の歩の本文はどれも 409 になるので捨てる
+        // （削除の控えはシートの名前でも照らすので、base を直しても戻せない）
+        Lines(_) => None
         Filter(sheet=home, body~) =>
           home_after(home).map(sheet => {
             guard body is Object(o) else { return Filter(sheet~, body~) }
@@ -818,18 +815,20 @@ fn History::apply_sheet_edit(
 }
 
 ///|
-/// 戻せない削除（表、メモ、図、ハイパーリンクに掛かる）を帯に出す文。
-/// FIXME: サーバーの delete_undo_blocker が持つ理由を返事に入れてもらい、それを出す（メモと図を戻すように広げると、この文が古くなる）
-let delete_blocked_text = "この削除は元に戻せない（表、メモ、図、ハイパーリンクに掛かる）"
-
-///|
-/// 行と列の削除の返事が、戻せない削除か（undo が null）。
-fn delete_blocked(reply : Json) -> Bool {
-  field(reply, "undo") is Some(Null) &&
-  field(reply, "edit")
-  .bind(e => @view.parse_line_edit(e).to_option())
-  .map(e => e is Delete(..))
-  .unwrap_or(false)
+/// 行と列の削除の返事が戻せない削除（undo が null）なら、帯に出す文。理由はサーバーの返事の undo_blocked。
+/// 戻せる削除と、削除でない返事は None。
+fn delete_blocked(reply : Json) -> String? {
+  guard field(reply, "undo") is Some(Null) &&
+    field(reply, "edit")
+    .bind(e => @view.parse_line_edit(e).to_option())
+    .map(e => e is Delete(..))
+    .unwrap_or(false) else {
+    return None
+  }
+  Some(
+    "この削除は元に戻せない" +
+    str(field(reply, "undo_blocked")).map(w => "（\{w}）").unwrap_or(""),
+  )
 }
 
 ///|
@@ -843,7 +842,7 @@ fn next_line_step(
   v : Int32,
   last : Json,
 ) -> LineStep? {
-  if delete_blocked(last) {
+  if delete_blocked(last) is Some(_) {
     return None
   }
   let re = (xs : Array[(String, Json)]) => {

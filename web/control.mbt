@@ -511,7 +511,7 @@ fn revert(app : App, undo : Bool) -> Unit {
         match next_line_step(l, undo, v, last) {
           Some(next) => push(Lines(next))
           // やり直した削除が、今度は戻せない（その間に表などが掛かった）
-          None => app.edit_error = delete_blocked_text
+          None => app.edit_error = delete_blocked(last).unwrap_or("")
         }
         let note = restore_skipped_text(last)
         if note != "" {

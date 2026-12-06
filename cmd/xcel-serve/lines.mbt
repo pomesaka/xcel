@@ -56,7 +56,8 @@ fn shift_pending(
 /// make は口で決まる編集の作り方（行か列と数から LineEdit）。
 /// 返すのは（状態の番号, 返事, 流すか）。返事は event: rows の data と同じで、
 /// `{"version", "sheet", "edit": line_edit_json, "changed": 値の変わったセルの数, "comments_removed": [id],
-/// "circular": State::circular_json, "undo": 元に戻す本文か null, "restored"?}`。
+/// "circular": State::circular_json, "undo": 元に戻す本文か null, "undo_blocked"?, "restored"?}`。
+/// undo_blocked は、戻せない削除（undo が null）の理由（delete_undo_blocker の文）。
 /// undo は、削除なら挿入の口へ、挿入なら削除の口へ送る本文（@view.RowsBody::to_json。base は編集の後の版）。
 /// 削除の undo は deleted に削除の版を持ち、サーバーが持つ控え（Deletion）で消えたものを書き戻す。
 /// 元に戻した挿入の返事は restored（`{"comments": [書き戻したコメントの id], "skipped": [書き戻さなかった部分]}`）も持つ。
@@ -215,6 +216,9 @@ fn apply_rows(
     "comments_removed": Json::array(removed.map(id => Json::string(id))),
     "circular": state.circular_json(),
     "undo": undo,
+  }
+  if blocker is Some(why) {
+    reply["undo_blocked"] = Json::string(why)
   }
   if restored is Some(ids) {
     reply["restored"] = {
