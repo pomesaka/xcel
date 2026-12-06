@@ -282,6 +282,7 @@ pub(all) struct CellFormatView {
   bold : Bool
   fill : String?
   horizontal : @core.HAlign
+  num_fmt : String?
 }
 pub fn CellFormatView::to_json(Self) -> @json.Json
 

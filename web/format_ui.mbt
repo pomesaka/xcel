@@ -57,6 +57,8 @@ priv struct FormatState {
   fill : String?
   /// 横の揃え。帯のボタンに無い揃え（繰り返し、両端など）は None
   align : @core.HAlign?
+  /// 表示の形式の文字。番号がどこにも無い書式は None
+  num_fmt : String?
 }
 
 ///|
@@ -74,6 +76,10 @@ fn FormatState::of_reply(reply : Json) -> FormatState? {
     },
     align: match field(f, "align") {
       Some(String(a)) => @view.parse_align(a)
+      _ => None
+    },
+    num_fmt: match field(f, "num_fmt") {
+      Some(String(code)) => Some(code)
       _ => None
     },
   })
@@ -109,6 +115,30 @@ fn format_patch(action : FormatAction, cur : FormatState?) -> @core.FormatPatch 
     NumFmt(code) => { ..none, num_fmt: Some(@core.NumFmtSpec::Code(code)), }
     // 罫線は差分でなく、本文の border で送る（format_selection）
     Border(_) => none
+  }
+}
+
+///|
+/// 小数の桁のボタンで当てる次の形式。
+// derive はテストの assert_eq だけが使う（本体のビルドでは使わないと出る）
+#warnings("-unused_value")
+#derive(Eq, Debug)
+priv enum DecimalsStep {
+  /// 当てる形式の文字
+  Next(String)
+  /// 打つ先の形式は小数の桁を変えられない（日付、文字、桁の上限）。Excel と同じく何もしない
+  Fixed
+  /// 打つ先の形式がまだ届いていないか、どこにも無い番号。分からないまま当てると別の形式で上書きする
+  Unknown
+}
+
+///|
+/// 打つ先のセルの書式 cur と見えている文字 shown から、小数の桁を 1 つ増やす（up）か減らす次の形式。
+fn decimals_step(cur : FormatState?, up : Bool, shown : String) -> DecimalsStep {
+  guard cur is Some({ num_fmt: Some(code), .. }) else { return Unknown }
+  match @core.step_decimals(code, up, shown~) {
+    Some(next) => Next(next)
+    None => Fixed
   }
 }
 
@@ -153,6 +183,39 @@ fn border_menu_json() -> String {
 }
 
 ///|
+/// 表示の形式のメニューの項目（名前, 書式の文字, 見本）。Excel の帯の「表示形式」の、よく使う形だけを名前で選ばせる。
+let num_fmt_items : Array[(String, String, String)] = [
+  ("標準", "General", "1234.5"),
+  ("数値", "#,##0", "1,235"),
+  ("小数2桁", "#,##0.00", "1,234.50"),
+  ("通貨", "\"¥\"#,##0", "¥1,235"),
+  ("パーセント", "0%", "45%"),
+  ("日付", "yyyy/mm/dd", "2026/12/06"),
+  ("時刻", "h:mm", "9:30"),
+  ("文字列", "@", "001"),
+]
+
+///|
+/// setup_format_bar に渡す表示の形式のメニューの JSON。[[名前, 書式の文字, 見本], ...]。
+fn num_fmt_menu_json() -> String {
+  Json::array(
+    num_fmt_items.map(n => {
+      Json::array([Json::string(n.0), Json::string(n.1), Json::string(n.2)])
+    }),
+  ).stringify()
+}
+
+///|
+/// 表示の形式の文字が、メニューのどの項目か。項目に無い形式（ブックの独自の形式）は None。
+fn num_fmt_name(code : String?) -> String? {
+  guard code is Some(c) else { return None }
+  match num_fmt_items.search_by(n => n.1 == c) {
+    Some(i) => Some(num_fmt_items[i].0)
+    None => None
+  }
+}
+
+///|
 /// 帯の塗りの見本。セルに書く中身の色で、テーマの役割でない。名前は読み上げと title に使う。
 let fill_swatches : Array[(String, String)] = [
   ("黄", "#FFFF00"),
@@ -183,7 +246,7 @@ fn fill_label(fill : String?) -> String {
 /// 打つ先の書式が届く前（None）は、前の表示を残す（選び直すたびにボタンがちらつかないように）。
 fn render_format(app : App) -> Unit {
   guard app.sheet is Some(_) else {
-    render_format_bar(true, "", false, "", "", fill_label(None))
+    render_format_bar(true, "", false, "", "", fill_label(None), "", "")
     return
   }
   guard app.format_now is Some(s) else { return }
@@ -199,6 +262,8 @@ fn render_format(app : App) -> Unit {
       _ => ""
     },
     fill_label(s.fill),
+    s.num_fmt.unwrap_or(""),
+    num_fmt_name(s.num_fmt).unwrap_or(""),
   )
 }
 
@@ -284,6 +349,8 @@ fn format_action(app : App, kind : String, arg : String) -> Unit {
     merge_selection(app, Merge)
   } else if kind == "unmerge" {
     merge_selection(app, Unmerge)
+  } else if kind == "decimals" {
+    decimals_selection(app, arg == "up")
   } else if FormatAction::parse(kind, arg) is Some(action) {
     format_selection(app, action)
   }
@@ -329,6 +396,34 @@ fn format_selection(app : App, action : FormatAction) -> Unit {
     },
     fn() { () },
   )
+}
+
+///|
+/// 小数の桁のボタン。打つ先のセルの形式から次の形式を決め、選んだ範囲に表示の形式として当てる。
+/// 当てた後は打つ先の形式を次の形式と見なす（返事と取り直しを待たずに続けて押しても、同じ形式を 2 度送らない）。
+fn decimals_selection(app : App, up : Bool) -> Unit {
+  guard app.sheet is Some(sv) else { return }
+  let shown = match sv.cell(app.sel.cursor.0, app.sel.cursor.1) {
+    Some(d) => d.text
+    None => ""
+  }
+  match decimals_step(app.format_now, up, shown) {
+    Next(next) => {
+      format_selection(app, NumFmt(next))
+      if app.format_now is Some(s) {
+        app.format_now = Some({ ..s, num_fmt: Some(next), })
+      }
+    }
+    Fixed =>
+      announce(
+        "この表示の形式は小数の桁を変えられない", false,
+      )
+    Unknown =>
+      announce(
+        "打つ先のセルの表示の形式を読み込んでいる途中なので、小数の桁を変えなかった。もう一度押す",
+        false,
+      )
+  }
 }
 
 ///|

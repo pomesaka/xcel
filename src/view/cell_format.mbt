@@ -8,6 +8,8 @@ pub(all) struct CellFormatView {
   /// 単色の塗りの `#RRGGBB`。塗りが無いか、単色でなければ None
   fill : String?
   horizontal : @core.HAlign
+  /// 表示の形式の文字（`0.00`。組み込みの番号は対応する文字）。番号がどこにも無ければ None
+  num_fmt : String?
 }
 
 ///|
@@ -31,8 +33,15 @@ pub fn cell_format(
           _ => None
         },
         horizontal: xf.horizontal,
+        num_fmt: st.num_fmt_code(xf.num_fmt_id),
       }
-    None => { bold: false, fill: None, horizontal: General, }
+    None =>
+      {
+        bold: false,
+        fill: None,
+        horizontal: General,
+        num_fmt: Some("General"),
+      }
   }
 }
 
@@ -51,6 +60,10 @@ pub fn CellFormatView::to_json(self : CellFormatView) -> Json {
       Center => Json::string("center")
       Right => Json::string("right")
       _ => Json::null()
+    },
+    "num_fmt": match self.num_fmt {
+      Some(code) => Json::string(code)
+      None => Json::null()
     },
   }
 }
