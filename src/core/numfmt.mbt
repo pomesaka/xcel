@@ -66,6 +66,8 @@ pub struct Locale {
   /// 組み込みの番号 14（短い日付）と 22（日付と時刻）の書式。
   builtin_date : String
   builtin_datetime : String
+  /// 東アジアの組み込みの番号（27〜36、50〜81）の書式。ロケールが表を持たない番号は無い。
+  builtin_east_asian : Map[Int32, String]
 }
 
 ///|
@@ -87,13 +89,72 @@ pub fn Locale::en_us() -> Locale {
     pm: "PM",
     builtin_date: "m/d/yyyy",
     builtin_datetime: "m/d/yyyy h:mm",
+    builtin_east_asian: Map([]),
+  }
+}
+
+///|
+/// 日本語（ja-JP）。月と曜日の名前と AM/PM は英語のまま（日本語版の Excel も `ddd` は `Mon` で、
+/// 日本語の曜日は `aaa` で出す）。変わるのは組み込みの番号の書式だけ。
+/// - 27〜36、50〜58 は ECMA-376 Part 1 の 18.8.30 の ja-jp の表
+///   （https://learn.microsoft.com/en-us/dotnet/api/documentformat.openxml.spreadsheet.numberingformat に転載）
+/// - 14 と 22 は、18.8.30 にも MS-OI29500 2.1.712（en-US の m/d/yyyy だけを書く）にも ja-JP の値が無い。
+///   日本語版の Excel の短い日付に合わせた仮の決め
+/// FIXME: 日本語版の Excel で、番号 14 と 22 のセルの表示を確かめる
+pub fn Locale::ja_jp() -> Locale {
+  let wareki = "[$-411]ge.m.d"
+  let wareki_long = "[$-411]ggge\"年\"m\"月\"d\"日\""
+  let year_month = "yyyy\"年\"m\"月\""
+  let month_day = "m\"月\"d\"日\""
+  {
+    ..Locale::en_us(),
+    builtin_date: "yyyy/m/d",
+    builtin_datetime: "yyyy/m/d h:mm",
+    builtin_east_asian: Map([
+      (27, wareki),
+      (28, wareki_long),
+      (29, wareki_long),
+      (30, "m/d/yy"),
+      (31, "yyyy\"年\"m\"月\"d\"日\""),
+      (32, "h\"時\"mm\"分\""),
+      (33, "h\"時\"mm\"分\"ss\"秒\""),
+      (34, year_month),
+      (35, month_day),
+      (36, wareki),
+      (50, wareki),
+      (51, wareki_long),
+      (52, year_month),
+      (53, month_day),
+      (54, wareki_long),
+      (55, year_month),
+      (56, month_day),
+      (57, wareki),
+      (58, wareki_long),
+    ]),
+  }
+}
+
+///|
+/// POSIX のロケール名（`ja_JP.UTF-8`、`ja`、`C`）から。言語の部分（`_` `.` `@` の前）が `ja` なら
+/// 日本語、ほかと空は en-US。
+pub fn Locale::from_lang(name : String) -> Locale {
+  let mut end = name.length()
+  for i, c in name {
+    if c == '_' || c == '.' || c == '@' {
+      end = i
+      break
+    }
+  }
+  match slice(name, 0, end).to_lower() {
+    "ja" => Locale::ja_jp()
+    _ => Locale::en_us()
   }
 }
 
 ///|
 /// 組み込みの番号（`numFmtId` の 0〜49）の書式。xlsx の styles.xml に書かれない番号で、
 /// ECMA-376 の 18.8.30 の表と Excel（en-US）の表示に合わせる。番号 27〜36 と 50 以降は、
-/// 東アジアのロケールの書式なので None。
+/// 東アジアのロケールの書式で、ロケールが表を持たなければ None。
 pub fn builtin_numfmt(
   id : Int32,
   locale~ : Locale = Locale::en_us(),
@@ -138,7 +199,7 @@ pub fn builtin_numfmt(
     47 => Some("mm:ss.0")
     48 => Some("##0.0E+0")
     49 => Some("@")
-    _ => None
+    _ => locale.builtin_east_asian.get(id)
   }
 }
 

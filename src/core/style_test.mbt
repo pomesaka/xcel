@@ -306,3 +306,58 @@ test "Sheet::set_style: 書式だけを替え、値と式は変えない" {
     assert_eq(s.get(at("B2")), c.3, msg=c.0)
   }
 }
+
+///|
+test "set_locale: 組み込みの番号の表示が地域で変わり、numFmts に書かれた番号は地域に依らない" {
+  let st = @core.StyleTable::new()
+  st.cell_formats.push(@core.CellFormat::new(num_fmt_id=14)) // 1
+  st.cell_formats.push(@core.CellFormat::new(num_fmt_id=31)) // 2
+  st.cell_formats.push(@core.CellFormat::new(num_fmt_id=22)) // 3
+  st.cell_formats.push(@core.CellFormat::new(num_fmt_id=27)) // 4
+  let shown = fn(style : Int32) -> String {
+    match st.num_fmt_of(style) {
+      Ok(f) => f.format(Number(46027.0), locale=st.locale()).text
+      Err(Unsupported(_)) => "Unsupported"
+      Err(Invalid(_)) => "Invalid"
+    }
+  }
+  // (地域, 書式の番号, 表示)。地域を変えると、前に読んだ書式を使い回さない
+  let cases : Array[(String, Int32, String)] = [
+    ("en", 1, "1/5/2026"),
+    ("en", 2, "Unsupported"),
+    ("ja", 1, "2026/1/5"),
+    ("ja", 2, "2026年1月5日"),
+    // 和暦は日本語の地域でもまだ読めない
+    ("ja", 4, "Unsupported"),
+    ("en", 1, "1/5/2026"),
+  ]
+  for c in cases {
+    st.set_locale(@core.Locale::from_lang(c.0))
+    assert_eq((c.0, c.1, shown(c.1)), c)
+  }
+  // ブックが番号 22 に書式を書いていれば、地域でなくそれを使う
+  st.set_num_fmt(22, "d-mmm")
+  st.set_locale(@core.Locale::ja_jp())
+  assert_eq(shown(3), "5-Jan")
+}
+
+///|
+test "num_fmt_id_of: 番号の指定は地域に依らず、東アジアの番号は numFmts に無ければ断る" {
+  // (地域, 番号, 通るか)
+  let cases : Array[(String, Int32, Bool)] = [
+    ("en", 14, true),
+    ("ja", 14, true),
+    ("en", 31, false),
+    ("ja", 31, false),
+    ("ja", 27, false),
+  ]
+  for c in cases {
+    let st = @core.StyleTable::new()
+    st.set_locale(@core.Locale::from_lang(c.0))
+    assert_eq((c.0, c.1, st.num_fmt_id_of(Builtin(c.1)) is Ok(_)), c)
+  }
+  // numFmts に書かれた東アジアの番号は通す
+  let st = @core.StyleTable::new()
+  st.set_num_fmt(31, "yyyy\"年\"m\"月\"d\"日\"")
+  assert_eq(st.num_fmt_id_of(Builtin(31)), Ok(31))
+}

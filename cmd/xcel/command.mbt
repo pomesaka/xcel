@@ -575,18 +575,27 @@ fn parse_count(flag : String, s : StringView) -> Int32 raise UsageError {
 }
 
 ///|
+/// ファイルのブックを開き、表示の形式の地域を locale に合わせる。表示の文字を出すコマンドはこれで開く。
+fn open_book(bytes : Bytes, locale : @core.Locale) -> @xlsx.Book raise {
+  let book = @xlsx.Book::open(bytes)
+  book.workbook.styles.set_locale(locale)
+  book
+}
+
+///|
 /// コマンドを実行する。read はパスからブックのバイト列を引く関数、now は今の日付と時刻のシリアル値
 /// （--today を省いたコマンドと、計算の結果の無い式を埋めるときに使う。TODAY() はその整数部）。
-/// --today を渡すと、NOW() はその日の 0 時になる。ファイルの読み書きはしない。読むコマンドは、ここではいつもファイルを読む
+/// --today を渡すと、NOW() はその日の 0 時になる。locale は表示の形式の地域（main が環境から決める）。ファイルの読み書きはしない。読むコマンドは、ここではいつもファイルを読む
 /// （サーバーに聞くかは main が先に決める）。
 fn execute(
   command : Command,
   read : (String) -> Bytes raise,
   now~ : Double = 0.0,
+  locale~ : @core.Locale = @core.Locale::en_us(),
 ) -> Output raise {
   // 値を読むコマンドは、計算の結果を持たない式を計算した値で埋めてから読む。
   let open_filled = (path : String) => {
-    let book = @xlsx.Book::open(read(path))
+    let book = open_book(read(path), locale)
     fill_on_open(book.workbook, now) |> ignore
     book
   }
@@ -596,7 +605,7 @@ fn execute(
       let now = today.map(d => d.to_double()).unwrap_or(now)
       let reply = @view.answer(
         query,
-        file_source(@xlsx.Book::open(read(path)), query, now),
+        file_source(open_book(read(path), locale), query, now),
       ) catch {
         @view.ReadError(m) => raise UsageError(m)
         e => raise e

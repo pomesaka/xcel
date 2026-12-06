@@ -114,6 +114,7 @@ xcel table plan.xlsx --sheet WBS --header-rows 3 --range A3:F40 --as xwb \
 - 表示の形式が読めないセルは、`text`を General で出し、`text_error`（理由）も返す
 - 共有の式の展開に失敗したセルは、`formula`の代わりに`shared_from`（式を持つ基準のセル）を返す
 - `text`の曜日と月の名前は英語（`ddd`は`Mon`）で出す
+- 組み込みの日付の形式（日付を打ったセルの既定）は、サーバーと CLI を起動した環境の地域（`LC_ALL`、`LC_TIME`、`LANG`の順の最初の値）で変わる。`ja`なら`2026/1/5`と`2026/1/5 18:00`、ほかと未設定は`1/5/2026`と`1/5/2026 18:00`。`ja`では、日本語版の Excel の組み込みの形式（`2026年1月5日`など）も読む。和暦の番号（27 など）は`ja`でもまだ`text_error`になる。サーバーが開いているブックは、サーバーの地域で出る
 
 ## 保存し直す
 
@@ -201,7 +202,7 @@ xcel table plan.xlsx --sheet WBS --header-rows 3 --range A3:F40 --as xwb \
 - 返事は `{"version", "sheet", "range", "formatted": [{"at", "style_before", "style_after"}], "skipped": [], "cells": [{"at", "text"}]}`。`formatted`は書式が変わったセル、`cells`は表示の形式が変わって表示の文字が変わった、値のあるセル。何も変わらなければ版は上がらない
 - 書式の変更は`xcel changes`（人の変更の記録）に入らない
 - styles.xml の無いブックは断る。保存は、足した書式、フォント、塗り、罫線、表示の形式を styles.xml の後ろに足し、元の項目は書き換えない。ブックに同じ中身の書式（前の保存で足したものも）があればそれを使うので、開き直して同じ書式を当てても styles.xml は増えない
-- HTTP の`POST /api/format`は、同じ本文（`{"sheet", "range", "num_fmt"?, "bold"?, "fill"?, "align"?, "wrap"?, "border"?, "line"?, "base"?}`）を受ける。`border`と`line`は`--border`と`--line`と同じ綴りで、`line`だけを書くと 400。`num_fmt`は表示の形式の文字か、組み込みか numFmts の番号（`14` は開く Excel の言語の日付）。無い番号は 400。元に戻すは`{"sheet", "restore": [{"at", "style": style_before, "expect": style_after}]}`で、今の書式の番号が`expect`と違うセルは戻さず`skipped`（`{"at", "why": "changed", "now"}`）に入れる
+- HTTP の`POST /api/format`は、同じ本文（`{"sheet", "range", "num_fmt"?, "bold"?, "fill"?, "align"?, "wrap"?, "border"?, "line"?, "base"?}`）を受ける。`border`と`line`は`--border`と`--line`と同じ綴りで、`line`だけを書くと 400。`num_fmt`は表示の形式の文字か、組み込みか numFmts の番号（`14` は開く Excel の言語の日付）。無い番号は 400。東アジアの番号（27〜36、50〜81）は、ブックの numFmts に無ければ地域に依らず 400（形式の文字で渡す）。元に戻すは`{"sheet", "restore": [{"at", "style": style_before, "expect": style_after}]}`で、今の書式の番号が`expect`と違うセルは戻さず`skipped`（`{"at", "why": "changed", "now"}`）に入れる
 
 ## シートの足し、名前の変更、削除
 

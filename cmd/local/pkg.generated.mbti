@@ -1,12 +1,18 @@
 // Generated using `moon info`, DON'T EDIT IT
 package "pomesaka/xcel/cmd/local"
 
+import {
+  "pomesaka/xcel/src/core",
+}
+
 // Values
 pub const DEFAULT_PORT : Int32 = 4848
 
 pub fn absolute(String) -> String
 
 pub fn absolute_path(String, String) -> String
+
+pub fn locale() -> @core.Locale
 
 pub fn port() -> Int32
 

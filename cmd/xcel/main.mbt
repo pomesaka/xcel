@@ -93,7 +93,12 @@ async fn main {
       inputs[path] = @fs.read_binary(path)
     }
     let now = if command.needs_today() { local_now() } else { 0.0 }
-    let out = execute(command, path => inputs.get(path).unwrap(), now~)
+    let out = execute(
+      command,
+      path => inputs.get(path).unwrap(),
+      now~,
+      locale=@local.locale(),
+    )
     if out.file is Some((path, bytes)) {
       let f = @fs.create(path, allow_existing=true)
       f.write(bytes)

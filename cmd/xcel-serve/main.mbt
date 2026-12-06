@@ -63,6 +63,8 @@ async fn main {
       (base_name(path), Opened::File(path=@local.resolve(path), book~))
     }
   }
+  // 表示の形式の地域は、CLI がファイルを読むときと同じ手元の環境で決める
+  opened.workbook().styles.set_locale(@local.locale())
   let t1 = @env.now()
   let state = State::new(file, opened, now)
   let edits = Edits::new()

@@ -626,8 +626,11 @@ pub struct Locale {
   pm : String
   builtin_date : String
   builtin_datetime : String
+  builtin_east_asian : Map[Int32, String]
 }
 pub fn Locale::en_us() -> Self
+pub fn Locale::from_lang(String) -> Self
+pub fn Locale::ja_jp() -> Self
 
 #derive(Eq, @debug.Debug)
 pub(all) enum ModelError {
