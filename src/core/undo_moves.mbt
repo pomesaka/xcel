@@ -229,6 +229,7 @@ let layout_parts : Array[LayoutPart] = [
   Merges,
   Freeze,
   AutoFilter,
+  Tables,
   ConditionalFormats,
   Validations,
   Columns,
@@ -245,6 +246,7 @@ fn LayoutPart::same(
     Merges => a.merges == b.merges
     Freeze => a.freeze == b.freeze
     AutoFilter => a.auto_filter == b.auto_filter
+    Tables => a.tables == b.tables
     ConditionalFormats => a.conditional_formats == b.conditional_formats
     Validations => a.validations == b.validations
     Columns => a.columns == b.columns

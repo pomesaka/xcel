@@ -111,15 +111,22 @@ fn placed_edited(
       @xlsx.XlsxError(message~, ..) => Err(message)
     }
     if checked is Err(m) {
-      // 確かめで断る編集は、確かめずに当てても保存で断る
-      calc.edit_lines("S", e).unwrap() |> ignore
+      // 確かめで断る編集は、モデルが断るか、確かめずに当てても保存で断る
+      if calc.edit_lines("S", e) is Err(_) {
+        return Err(m)
+      }
       let saved : Result[Unit, String] = Ok(book.save() |> ignore) catch {
         @xlsx.XlsxError(_) => Err("")
       }
       assert_true(saved is Err(_), msg="saved after refused: \{m}")
       return Err(m)
     }
-    calc.edit_lines("S", e).unwrap() |> ignore
+    match calc.edit_lines("S", e) {
+      Ok(_) => ()
+      Err(Model(InvalidTable(_, why))) =>
+        fail("the model refused what the check accepted: \{why}")
+      Err(_) => fail("the model refused what the check accepted")
+    }
   }
   let out = book.save()
   let reopened = @xlsx.Book::open(out)

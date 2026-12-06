@@ -100,6 +100,8 @@ pub fn Book::open(bytes : BytesView) -> Book raise XlsxError {
     wb.set_date_system(Date1904)
   }
   let shared = []
+  // シートの位置ごとの、tableParts の関係の id
+  let table_ids : Array[Array[String]] = []
   for
     s in child(root, "sheets")
     .map(e => children(e, "sheet").to_array())
@@ -132,11 +134,21 @@ pub fn Book::open(bytes : BytesView) -> Book raise XlsxError {
     // マクロのシートはセルを持つが、Excel 4.0 のマクロの実行と表示は対象にしない。
     let part = if kind is Worksheet { Some(rels[i].target) } else { None }
     sheet_parts.push(part)
+    let ids = []
     let formulas = match part {
       Some(p) =>
-        read_sheet(archive, p, sheet, strings, wb.date_system(), dynamic.cells)
+        read_sheet(
+          archive,
+          p,
+          sheet,
+          strings,
+          wb.date_system(),
+          dynamic.cells,
+          table_ids=ids,
+        )
       None => { groups: {}, members: {}, }
     }
+    table_ids.push(ids)
     model(workbook_part, wb.add_sheet(sheet)) |> ignore
     shared.push(formulas)
   }
@@ -161,13 +173,21 @@ pub fn Book::open(bytes : BytesView) -> Book raise XlsxError {
   // placed.mbt が部品を読んで断る
   for i, p in sheet_parts {
     guard p is Some(part) else { continue }
+    guard !table_ids[i].is_empty() else { continue }
     let name = wb.sheets()[i].name()
-    for r in read_rels(archive, part).filter(r => rel_kind(r) == "table") {
+    let rels = read_rels(archive, part)
+    for id in table_ids[i] {
+      // 位置の書き戻し（placed.mbt の read_placed）と同じく、tableParts の tablePart が指す部品を読む
+      guard rels.search_by(r => r.id == id) is Some(k) else {
+        warnings.push("the table \{id} of \{part} is not read: no relationship")
+        continue
+      }
+      let target = rels[k].target
       try {
-        let t = read_table_model(archive, r.target)
-        model(r.target, wb.add_table(name, t))
+        let t = read_table_model(archive, target)
+        model(target, wb.add_table(name, t))
       } catch {
-        e => warnings.push("the table \{r.target} is not read: \{e}")
+        e => warnings.push("the table \{target} is not read: \{e}")
       }
     }
   }

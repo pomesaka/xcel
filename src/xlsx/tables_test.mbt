@@ -16,8 +16,12 @@ test "表の部品を core の Table に読む" {
         header_rows: 1,
         totals_rows: 0,
         columns: [
-          { name: "a\nb", calculated: None, },
-          { name: "b", calculated: Some("Sales[[#This Row],[a_x000a_b]]*2"), },
+          { name: "a\nb", calculated: None, totals_formula: None, },
+          {
+            name: "b",
+            calculated: Some("Sales[[#This Row],[a_x000a_b]]*2"),
+            totals_formula: None,
+          },
         ],
       },
     ),
@@ -31,8 +35,8 @@ test "表の部品を core の Table に読む" {
         header_rows: 0,
         totals_rows: 1,
         columns: [
-          { name: "a", calculated: None, },
-          { name: "b", calculated: None, },
+          { name: "a", calculated: None, totals_formula: None, },
+          { name: "b", calculated: None, totals_formula: None, },
         ],
       },
     ),

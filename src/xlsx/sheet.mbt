@@ -65,6 +65,7 @@ fn[P : PartSource] read_sheet(
   date_system : @core.DateSystem,
   dynamic_cm : Array[Int32],
   layout? : SheetLayout,
+  table_ids? : Array[String],
 ) -> SharedFormulas raise XlsxError {
   guard part_bytes(archive, part) is Some(bytes) else {
     raise fail(part, "part not found")
@@ -91,7 +92,14 @@ fn[P : PartSource] read_sheet(
     let depth = r.depth()
     if subtree_start >= 0 {
       if ev is EndTag(_) && depth == 1 {
-        apply_subtree(part, sheet, src, subtree_start, r.event_end())
+        apply_subtree(
+          part,
+          sheet,
+          src,
+          subtree_start,
+          r.event_end(),
+          table_ids?,
+        )
         subtree_start = -1
       }
       continue
@@ -125,7 +133,14 @@ fn[P : PartSource] read_sheet(
               end: r.event_end(),
             })
           }
-          apply_subtree(part, sheet, src, r.event_start(), r.event_end())
+          apply_subtree(
+            part,
+            sheet,
+            src,
+            r.event_start(),
+            r.event_end(),
+            table_ids?,
+          )
         } else {
           subtree_start = r.event_start()
         }
@@ -637,12 +652,14 @@ fn iso_to_serial(part : String, s : String) -> Double raise XlsxError {
 
 ///|
 /// worksheet の直下の、sheetData でない子を読む。src の [start, end) がその要素の書かれたままの形。
+/// table_ids を渡すと、tableParts の関係の id を足す（表の部品はシートの関係の先にあり、ここでは読めない）。
 fn apply_subtree(
   part : String,
   sheet : @core.Sheet,
   src : Src,
   start : Int32,
   end : Int32,
+  table_ids? : Array[String],
 ) -> Unit raise XlsxError {
   let e = (@xml.parse_bytes(src.bytes[start:end]) catch {
     err => raise fail(part, "\{err}")
@@ -696,6 +713,18 @@ fn apply_subtree(
     "dataValidations" =>
       for dv in children(e, "dataValidation") {
         model(part, sheet.add_validation(validation(part, dv)))
+      }
+    "tableParts" =>
+      if table_ids is Some(ids) {
+        for t in children(e, "tablePart") {
+          let attrs : Map[String, String] = Map([])
+          for a in t.attrs {
+            attrs[a.name] = a.value()
+          }
+          if rel_id(attrs) is Some(id) {
+            ids.push(id)
+          }
+        }
       }
     _ => ()
   }

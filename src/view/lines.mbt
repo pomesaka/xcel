@@ -258,6 +258,9 @@ pub fn line_edit_refusal(e : @core.ModelError) -> String? {
       )
     OutOfBounds(m) =>
       Some("値のあるセルがシートの端の外に出る: \{m}")
+    // 表の動かし方（@core.Table::after_edit）が断った理由。xlsx の確かめ（Book::check_line_edit）が先に同じ理由で断る
+    InvalidTable(name, why) =>
+      Some("表 \{name} は、この編集で動かせない: \{why}")
     OverlappingMerge(_, _)
     | OverlappingColumns(_, _)
     | InvalidSheetName(_)
@@ -267,8 +270,7 @@ pub fn line_edit_refusal(e : @core.ModelError) -> String? {
     | NoSheet(_)
     | LastVisibleSheet(_)
     | OverlappingValidation(_, _)
-    | NoRule(_)
-    | InvalidTable(_, _) => None
+    | NoRule(_) => None
   }
 }
 
