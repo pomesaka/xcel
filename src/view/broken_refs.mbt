@@ -29,7 +29,7 @@ pub fn broken_refs(book : @core.Workbook) -> Array[BrokenRef] {
   let out : Array[BrokenRef] = []
   for sheet in book.sheets() {
     let cells = sheet
-      .cells()
+      .content_cells()
       .filter(p => p.1.formula is Some(f) && f.text.contains("["))
       .collect()
     cells.sort_by((a, b) => compare((a.0.row, a.0.col), (b.0.row, b.0.col)))

@@ -1183,7 +1183,7 @@ fn header_column(sheet : @core.Sheet, at : @core.CellRef) -> HeaderColumn? {
 fn formula_texts(book : @core.Workbook) -> Map[@calc.CellKey, String] {
   let out : Map[@calc.CellKey, String] = Map([])
   for s in book.sheets() {
-    for p in s.cells() {
+    for p in s.content_cells() {
       if p.1.formula is Some(f) {
         out[{ sheet: s.name(), at: p.0, }] = f.text
       }

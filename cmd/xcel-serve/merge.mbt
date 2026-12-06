@@ -86,7 +86,7 @@ priv struct Blocking {
 fn merge_blocking(sheet : @core.Sheet, range : @core.Range) -> Blocking {
   let arrays = []
   let filled = []
-  for p in sheet.cells() {
+  for p in sheet.content_cells() {
     let (at, c) = p
     if c.formula is Some({ kind: Array(r) | Spill(r), .. }) && r.overlaps(range) {
       arrays.push(at.to_a1())

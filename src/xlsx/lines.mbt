@@ -114,7 +114,7 @@ fn replay(
 /// 値が空の式のセルも、端の外へ押し出せば断るよう、空でない値にする
 fn drop_cell_formulas(sheet : @core.Sheet) -> Unit {
   let plain = sheet
-    .cells()
+    .content_cells()
     .filter(p => p.1.formula is Some({ kind: Normal, .. }))
     .to_array()
   for p in plain {
@@ -1251,7 +1251,7 @@ fn Book::check_replayed(
       |> ignore
       // 消すより写す方が速い（セルを 1 つずつ消すと、実際のブックで約 0.8 秒かかった）
       let sheet = @core.Sheet::new(name)
-      for p in orig.cells() {
+      for p in orig.content_cells() {
         if p.1.formula is Some(_) || p.1.value != Empty {
           sheet.set(p.0, p.1) |> ignore
         }
