@@ -793,6 +793,55 @@ fn on_pointer(app : App, x : Double, y : Double, kind : PointerKind) -> Unit {
 }
 
 ///|
+/// 見える格子の端より内側で、ドラッグがスクロールを始める幅（右と下）。窓を広げた画面では、格子の外へ指を出せないため。
+let drag_edge = 16.0
+
+///|
+/// 押したまま動かしている間、毎フレーム呼ぶ。x、y は格子の左上からの位置（格子の外なら負か幅より大きい）、
+/// w、h は見える格子の幅と高さ。指が端の外（左と上は固定した行と列の手前、右と下は drag_edge の内側）にあれば
+/// スクロールし、端の行か列まで範囲を広げる。スクロールしたら true（呼ぶ側は次のフレームも呼ぶ）。
+/// 大きさを変えている間と、編集中（範囲を広げない）はスクロールしない。行の見出しのドラッグは縦だけ、列は横だけ動かす。
+fn drag_tick(app : App, x : Double, y : Double, w : Double, h : Double) -> Bool {
+  guard app.sheet is Some(sv) && app.resizing is None && !app.editing else {
+    return false
+  }
+  let left = gutter_w + sv.cols.start(sv.freeze_cols)
+  let top = gutter_h + sv.rows.start(sv.freeze_rows)
+  let dx = if app.header_drag is Some(Rows) {
+    0.0
+  } else {
+    edge_step(x, left, w - drag_edge)
+  }
+  let dy = if app.header_drag is Some(Cols) {
+    0.0
+  } else {
+    edge_step(y, top, h - drag_edge)
+  }
+  if dx == 0.0 && dy == 0.0 {
+    return false
+  }
+  let before = scroll_pos()
+  set_scroll(before[0] + dx, before[1] + dy)
+  let after = scroll_pos()
+  // 端まで来て動かなかった
+  if after[0] == before[0] && after[1] == before[1] {
+    return false
+  }
+  // スクロールした向きだけ、固定した行と列の手前を除いた端へ寄せる。動かなかった向きは指の位置のまま
+  // （固定した列の上で縦にドラッグしても、その列を選ぶ）
+  let clamp = fn(v : Double, lo : Double, hi : Double, moved : Bool) {
+    @cmp.maximum(if moved { lo } else { 0.0 }, @cmp.minimum(v, hi))
+  }
+  on_pointer(
+    app,
+    clamp(x, left, w - 1.0, after[0] != before[0]),
+    clamp(y, top, h - 1.0, after[1] != before[1]),
+    Drag,
+  )
+  true
+}
+
+///|
 /// 行と列の 1 歩の本文を順に送る。全部通ったら最後の返事の版で on_done、どれかが断られたら帯に出して止め、on_fail。
 /// 通った後の形は、届いた event（rows、hidden、size）で取り直す。
 fn send_lines(

@@ -1218,6 +1218,7 @@ fn main {
           None => ()
         }
       },
+      fn(x, y, w, h) { drag_tick(app, x, y, w, h) },
     )
     listen_events(
       "/api/events?k=" + app.token,

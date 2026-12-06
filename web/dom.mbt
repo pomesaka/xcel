@@ -230,12 +230,15 @@ extern "js" fn encode_component(s : String) -> String = "(s) => encodeURICompone
 /// - on_pointer(x, y, kind): 格子を押した。x、y は格子の左上からの CSS ピクセル。スクロールバーの上は渡さない。
 ///   kind は 0 押した、1 ダブルクリック、2 Shift を押しながら押した、3 押したまま動かした（ドラッグ）、4 離した、
 ///   5 押さずに格子の上で動かした
+/// - on_drag_tick(x, y, w, h): 押したまま動かしている間、毎フレーム呼ぶ（端での自動スクロール）。x、y は格子の左上からの
+///   指の位置で、格子の外でも切り詰めない。w、h は見える格子の大きさ。false を返したら、指が次に動くまで呼ばない
 extern "js" fn setup_editing(
   on_key : (String, Bool, Bool, Bool) -> Bool,
   on_input : (Bool) -> Unit,
   on_pointer : (Double, Double, Int32) -> Unit,
+  on_drag_tick : (Double, Double, Double, Double) -> Bool,
 ) -> Unit =
-  #|(on_key, on_input, on_pointer) => {
+  #|(on_key, on_input, on_pointer, on_drag_tick) => {
   #|  const ed = document.getElementById("editor"), bar = document.getElementById("input");
   #|  const sc = document.getElementById("scroller");
   #|  for (const [el, from_bar] of [[ed, false], [bar, true]]) {
@@ -255,7 +258,12 @@ extern "js" fn setup_editing(
   #|    const x = e.clientX - r.left, y = e.clientY - r.top;
   #|    return x < sc.clientWidth && y < sc.clientHeight ? [x, y] : null;
   #|  };
-  #|  let dragging = false;
+  #|  let dragging = false, raw = null, ticking = false;
+  #|  // 指が止まっていても、端の外にある間はスクロールを続ける
+  #|  const tick = () => {
+  #|    if (dragging && raw && on_drag_tick(raw[0], raw[1], sc.clientWidth, sc.clientHeight)) requestAnimationFrame(tick);
+  #|    else ticking = false;
+  #|  };
   #|  const clamped = (e) => {
   #|    const r = sc.getBoundingClientRect();
   #|    return [Math.min(Math.max(e.clientX - r.left, 0), sc.clientWidth - 1), Math.min(Math.max(e.clientY - r.top, 0), sc.clientHeight - 1)];
@@ -276,6 +284,9 @@ extern "js" fn setup_editing(
   #|    if ((e.buttons & 1) === 0) { release(e); return; }
   #|    const p = clamped(e);
   #|    on_pointer(p[0], p[1], 3);
+  #|    const r = sc.getBoundingClientRect();
+  #|    raw = [e.clientX - r.left, e.clientY - r.top];
+  #|    if (!ticking) { ticking = true; requestAnimationFrame(tick); }
   #|  });
   #|  window.addEventListener("mouseup", release);
   #|  sc.addEventListener("dblclick", (e) => { const p = at(e); if (p) on_pointer(p[0], p[1], 1); });

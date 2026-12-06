@@ -189,3 +189,20 @@ test "hidden_run_start: 隠れた並びの最初の番号だけが真" {
     true, false, false, true, false, true, false,
   ])
 }
+
+///|
+test "edge_step: 端の外で、離れるほど速くスクロールする" {
+  // (名前, pos, 期待) lo は 20、hi は 500
+  let cases : Array[(String, Double, Double)] = [
+    ("間", 200.0, 0.0),
+    ("lo ちょうど", 20.0, 0.0),
+    ("hi ちょうど", 500.0, 0.0),
+    ("lo の少し前", 18.0, -5.0),
+    ("hi の少し後ろ", 510.0, 9.0),
+    ("遠く上", -400.0, -64.0),
+    ("遠く下", 1000.0, 64.0),
+  ]
+  for c in cases {
+    assert_eq(edge_step(c.1, 20.0, 500.0), c.2, msg=c.0)
+  }
+}
