@@ -14,9 +14,9 @@ test "POST /api/cols/width と /api/rows/height: 大きさを替え、版を 1 �
   assert_eq(get(reply, "axis"), "cols")
   assert_eq(get(reply, "size"), 12.5)
   assert_eq(get(reply, "before"), [
-    { "at": 0, "count": 1, "size": Json::null(), "expect": 12.5 },
-    { "at": 1, "count": 1, "size": 20, "expect": 12.5 },
-    { "at": 2, "count": 1, "size": Json::null(), "expect": 12.5 },
+    { "at": 0, "count": 1, "width": Json::null(), "expect": 12.5 },
+    { "at": 1, "count": 1, "width": 20, "expect": 12.5 },
+    { "at": 2, "count": 1, "width": Json::null(), "expect": 12.5 },
   ])
   assert_eq([0, 1, 2].map(c => z.column_width(c)), [
     Some(12.5),
@@ -40,7 +40,7 @@ test "POST /api/cols/width と /api/rows/height: 大きさを替え、版を 1 �
   )
   assert_eq((status, changed, e.version), (200, true, 2))
   assert_eq(get(reply, "before"), [
-    { "at": 4, "count": 1, "size": Json::null(), "expect": 30 },
+    { "at": 4, "count": 1, "height": Json::null(), "expect": 30 },
   ])
   assert_eq(z.row_height(4), 30.0)
   let (_, _, changed) = handle_size(
@@ -155,8 +155,6 @@ test "POST /api/cols/width: 元に戻すは、書いた後にほかで変えた�
   z.set_column_width(1, 1, Some(30.0)).unwrap()
   guard get(reply, "before") is Array([Object(b)]) else { fail("before") }
   b["sheet"] = Json::string("Zeta")
-  b["width"] = b["size"]
-  b.remove("size")
   let (status, undo, changed) = handle_size(
     s,
     e,
@@ -169,10 +167,10 @@ test "POST /api/cols/width: 元に戻すは、書いた後にほかで変えた�
     Some(30.0),
     None,
   ])
-  assert_eq(get(undo, "skipped"), [{ "at": 1, "count": 1, "size": 30 }])
+  assert_eq(get(undo, "skipped"), [{ "at": 1, "count": 1, "width": 30 }])
   // 元に戻した返事の before は、戻した列だけ（やり直しで B 列を書かない）
   assert_eq(get(undo, "before"), [
-    { "at": 0, "count": 1, "size": 12.5, "expect": Json::null() },
-    { "at": 2, "count": 1, "size": 12.5, "expect": Json::null() },
+    { "at": 0, "count": 1, "width": 12.5, "expect": Json::null() },
+    { "at": 2, "count": 1, "width": 12.5, "expect": Json::null() },
   ])
 }
