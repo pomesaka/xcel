@@ -242,6 +242,7 @@ const INDEX_TAIL : String =
   #|  .agent-head .agent-row { flex: 1; min-width: 0; }
   #|  .agent-expand { align-self: center; margin-right: var(--space-2); }
   #|  .agent-expand[aria-expanded="true"] .ico { transform: rotate(180deg); }
+  #|  .agent-revert { align-self: center; margin-right: var(--space-2); white-space: nowrap; }
   #|  .agent-cells { list-style: none; margin: 0; padding: 0 0 var(--space-2); }
   #|  .agent-cell { all: unset; box-sizing: border-box; display: flex; gap: var(--space-3); width: 100%; cursor: pointer;
   #|    padding: var(--space-1) var(--space-4) var(--space-1) var(--space-6); font-variant-numeric: tabular-nums; }

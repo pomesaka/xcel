@@ -17,6 +17,9 @@ priv struct AgentCell {
   at : @core.CellRef
   /// 「1 → 2」
   what : String
+  /// 書き込みの前と後の中身（changes の before と after）。一覧から元に戻す本文を作る
+  before : @view.Entry
+  after : @view.Entry
 }
 
 ///|
@@ -116,6 +119,35 @@ fn AgentWrite::expandable(self : AgentWrite) -> Bool {
 }
 
 ///|
+/// 一覧から元に戻す POST /api/set の本文。変えたセルを before へ書き、expect を after にする（その後にほかで変わった
+/// セルはサーバーが書かずに skipped で返す）。人の書き込みとして送るので、戻したセルはエージェントの一覧から外れ、
+/// 人の記録（xcel changes）に入る（エージェントが、人が戻したことを読める）。
+/// 削除を含む書き込みとシートをまたぐ書き込みは、1 本の set で戻せないので None（半端に戻すボタンを出さない）。
+fn AgentWrite::revert_body(
+  self : AgentWrite,
+  client : String,
+) -> @view.SetBody? {
+  guard self.removed is None &&
+    !self.cells.is_empty() &&
+    self.cells.iter().all(c => c.sheet == self.sheet) else {
+    return None
+  }
+  Some({
+    sheet: self.sheet,
+    cells: self.cells.map(c => {
+      at: c.at,
+      entry: c.before,
+      expect: Some(c.after),
+      style: None,
+      kind: None,
+    }),
+    client,
+    base: None,
+    undoes: None,
+  })
+}
+
+///|
 /// 開いた行の鍵（版）。読み直しで並びが変わっても、同じ書き込みを開いたままにする。
 fn AgentWrite::key(self : AgentWrite) -> String {
   self.version.to_string()
@@ -195,13 +227,19 @@ fn agent_rows_of(j : Json) -> Array[AgentWrite]? {
       str(field(c, "at")).bind(a => @core.CellRef::parse(a)) is Some(at) else {
       continue
     }
-    guard version(c) is Some(v) else { return None }
-    let before = entry_text(field(c, "before").unwrap_or(Json::null()))
-    let after = entry_text(field(c, "after").unwrap_or(Json::null()))
+    guard version(c) is Some(v) &&
+      field(c, "before") is Some(bj) &&
+      field(c, "after") is Some(aj) &&
+      @view.entry_of_json(bj) is Ok(before) &&
+      @view.entry_of_json(aj) is Ok(after) else {
+      return None
+    }
     out[group(v, sheet)].cells.push({
       sheet,
       at,
-      what: before + " → " + after,
+      what: entry_text(bj) + " → " + entry_text(aj),
+      before,
+      after,
     })
   }
   for r in list("removed") {
@@ -300,6 +338,7 @@ fn AgentPanel::model(self : AgentPanel, open~ : Bool) -> Json {
           "place": Json::string(w.place()),
           "what": Json::string(w.what()),
           "expandable": Json::boolean(w.expandable()),
+          "revertible": Json::boolean(w.revert_body("") is Some(_)),
           "expanded": Json::boolean(expanded),
           "cells": Json::array(
             shown.map(c => {
@@ -466,10 +505,32 @@ fn agent_action(app : App, kind : String, i : Int32, j : Int32) -> Unit {
         // 「一覧を空にする」のボタンは空の一覧では隠れるので、focus をパネルの見出しに移す（body に落とさない）
         render_agent(app, focus=true)
       })
+    "revert" =>
+      if p.load is Ready(rows) &&
+        rows.get(i).bind(w => w.revert_body(app.client)) is Some(body) {
+        // 人の書き込みなので、⌘Z で Claude の中身へ戻せる歩を積む。一覧は event で読み直す
+        send_set(app, body.to_json(), fn(step) { app.history.wrote(step) }, fn() {
+          ()
+        })
+      }
     "close" => {
       set_side(app, Closed)
       focus_editor()
     }
     _ => ()
+  }
+}
+
+///|
+/// ⌘Z で戻す歩が無いときの吹き出し。Claude の変更（見ていない書き込み agent_writes）があれば、人の ⌘Z では
+/// 戻らず一覧から戻せることを言う。やり直す（undo が偽）のときと、並びが古くて歩を捨てた（dropped。その断りが出る）
+/// ときは出さない。
+fn no_undo_hint(undo : Bool, dropped : Int32, agent_writes : Int32) -> String? {
+  if undo && dropped == 0 && agent_writes > 0 {
+    Some(
+      "元に戻す操作は無い。Claude の変更は ⌘Z では戻らないので、帯の「エージェントの変更」の一覧の「元に戻す」で戻す",
+    )
+  } else {
+    None
   }
 }

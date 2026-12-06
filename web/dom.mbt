@@ -543,6 +543,11 @@ extern "js" fn render_agent_panel(model : String, focus : Bool) -> Unit =
   #|        x.setAttribute("aria-label", `${r.place} をセルごとに見る`);
   #|        head.append(x);
   #|      }
+  #|      if (r.revertible) {
+  #|        const u = btn("btn ghost agent-revert", "revert", i, null, ["元に戻す"]);
+  #|        u.setAttribute("aria-label", `${r.place} を Claude が書く前に戻す`);
+  #|        head.append(u);
+  #|      }
   #|      li.append(head);
   #|      if (r.expanded) {
   #|        const sub = document.createElement("ul"); sub.className = "agent-cells";
