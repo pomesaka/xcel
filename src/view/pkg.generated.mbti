@@ -30,6 +30,8 @@ pub fn axis_name(@core.Axis) -> String
 
 pub fn border_json(@core.Border, @core.ColorContext) -> @json.Json
 
+pub fn border_line_name(@core.BorderLine) -> String
+
 pub fn border_op_name(@core.BorderOp) -> String
 
 pub fn call_at(String, Int32) -> (String, Int32)?
@@ -151,6 +153,8 @@ pub fn parse_line_edit(@json.Json) -> Result[@core.LineEdit, String]
 pub fn parse_merge_body(@json.Json, MergeOp) -> Result[MergeBody, String]
 
 pub fn parse_move_body(@json.Json) -> Result[MoveBody, String]
+
+pub fn parse_range_border(String?, String?) -> Result[@core.RangeBorder?, String]
 
 pub fn parse_read_query(@json.Json) -> Result[ReadQuery, String]
 

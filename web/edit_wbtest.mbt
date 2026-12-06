@@ -605,7 +605,6 @@ test "format_patch: 操作を書式の差分にし、太字と揃えは打つ先
     fill: None,
     horizontal: None,
     wrap: None,
-    border: None,
   }
   let plain : FormatState = { bold: false, fill: None, align: Some(General), }
   let cases : Array[(String, FormatAction, FormatState?, @core.FormatPatch)] = [

@@ -136,9 +136,10 @@ fn check_unwritable(
     styles.fills[:fills.length()] == fills[:] else {
     raise fail("", "changing existing fills is not supported")
   }
-  // 罫線は足すだけ（StyleTable は元の罫線を書き換えない）。数だけを確かめる
-  guard styles.borders.length() >= book.parts.borders else {
-    raise fail("", "removing existing borders is not supported")
+  let borders = book.parts.borders
+  guard styles.borders.length() >= borders.length() &&
+    styles.borders[:borders.length()] == borders[:] else {
+    raise fail("", "changing existing borders is not supported")
   }
   let dxfs = book.parts.dxfs
   guard styles.dxfs.length() >= dxfs.length() &&
@@ -1312,7 +1313,7 @@ fn save_styles(
   let new_xfs = styles.cell_formats.length() - n_old
   let new_fonts = styles.fonts.length() - parts.fonts.length()
   let new_fills = styles.fills.length() - parts.fills.length()
-  let new_borders = styles.borders.length() - parts.borders
+  let new_borders = styles.borders.length() - parts.borders.length()
   let new_fmts = styles
     .custom_num_fmts()
     .filter(p => !parts.num_fmts.contains(p))
@@ -1398,12 +1399,44 @@ fn save_styles(
     }
   }
   if new_borders > 0 {
+    let old_borders = child_texts(part, src, top, "borders")
     let items = StringBuilder()
-    for b in styles.borders[parts.borders:] {
-      items.write_string(border_xml(p, b))
+    let n = parts.borders.length()
+    for i, b in styles.borders[n:] {
+      // 斜線などをモデルが持たないので、元の <border> があれば写して 4 辺だけを替える
+      match
+        styles.border_derived_from(n + i).bind(base => old_borders.get(base)) {
+        Some(text) => items.write_string(border_from(part, p, text, b))
+        None => items.write_string(border_xml(p, b))
+      }
     }
     if !append("borders", items.to_string(), styles.borders.length()) {
-      raise fail(part, "no borders")
+      // <borders> は省ける。無ければ、モデルの罫線（StyleTable::new の線の無い 1 つと、足した罫線）を全部書いて足す
+      let all = StringBuilder()
+      for b in styles.borders {
+        all.write_string(border_xml(p, b))
+      }
+      let at = match
+        top.children.search_by(c => {
+          local_name(c.name)
+          is ("cellStyleXfs"
+          | "cellXfs"
+          | "cellStyles"
+          | "dxfs"
+          | "tableStyles"
+          | "colors"
+          | "extLst")
+        }) {
+        Some(i) => top.children[i].span.start
+        None => top.root.close.unwrap_or(top.root.tag_end)
+      }
+      edits.push(
+        (
+          at,
+          at,
+          "<\{p}borders count=\"\{styles.borders.length()}\">\{all.to_string()}</\{p}borders>",
+        ),
+      )
     }
   }
   if new_xfs > 0 {
@@ -1578,9 +1611,32 @@ fn fill_xml(
 }
 
 ///|
-/// 足す `<border>`。辺は CT_Border の順（left、right、top、bottom、diagonal）に書き、線の無い辺は空の要素にする
-/// （Excel が書く形）。色の無い辺は `<color>` を書かない（自動の色）。
-fn border_xml(p : String, b : @core.Border) -> String {
+/// 元の `<border>` の文字 text を写し、4 辺（left、right、top、bottom。start と end の綴りも）だけを b に替える。
+/// 開始タグの属性（diagonalUp、diagonalDown、outline）と、ほかの子（diagonal、vertical、horizontal）は残す。
+/// 4 辺を先に書き、残す子はその後ろに元の順で書く（CT_Border の順で、4 辺は diagonal より前）。
+fn border_from(
+  part : String,
+  p : String,
+  text : String,
+  b : @core.Border,
+) -> String raise XlsxError {
+  let src = Src::of_string(text)
+  let top = top_level(part, src)
+  let (open, end_tag) = open_close(src.slice(0, top.root.tag_end))
+  let kept = StringBuilder()
+  for c in top.children {
+    guard !(local_name(c.name)
+      is ("left" | "right" | "top" | "bottom" | "start" | "end")) else {
+      continue
+    }
+    kept.write_string(src.slice(c.span.start, c.span.end))
+  }
+  open + border_sides(p, b) + kept.to_string() + end_tag
+}
+
+///|
+/// 罫線の 4 辺の子（left、right、top、bottom の順）。線の無い辺は空の要素、色の無い辺は `<color>` を書かない（自動の色）。
+fn border_sides(p : String, b : @core.Border) -> String {
   let side = (name : String, s : @core.BorderSide?) => {
     match s {
       None => "<\{p}\{name}/>"
@@ -1590,12 +1646,17 @@ fn border_xml(p : String, b : @core.Border) -> String {
         "<\{p}\{name} style=\"\{style.to_attr()}\"><\{p}color \{color_attrs(c)}/></\{p}\{name}>"
     }
   }
-  "<\{p}border>" +
   side("left", b.left) +
   side("right", b.right) +
   side("top", b.top) +
-  side("bottom", b.bottom) +
-  "<\{p}diagonal/></\{p}border>"
+  side("bottom", b.bottom)
+}
+
+///|
+/// 足す `<border>`。辺は CT_Border の順（left、right、top、bottom、diagonal）に書き、線の無い辺は空の要素にする
+/// （Excel が書く形）。色の無い辺は `<color>` を書かない（自動の色）。
+fn border_xml(p : String, b : @core.Border) -> String {
+  "<\{p}border>" + border_sides(p, b) + "<\{p}diagonal/></\{p}border>"
 }
 
 ///|

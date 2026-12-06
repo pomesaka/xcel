@@ -395,40 +395,14 @@ fn parse_remote(args : Array[String]) -> RemoteCommand? raise UsageError {
         fill,
         horizontal,
         wrap,
-        border: None,
       }
-      let line = match flags.get("line") {
-        Some(l) =>
-          match @view.parse_border_line(l) {
-            Some(x) => Some(x)
-            None => raise UsageError("bad --line \{l}: thin or medium")
-          }
-        None => None
+      // 名前の検査と line だけの指定は、本文と同じ @view.parse_range_border で断る
+      let border = match
+        @view.parse_range_border(flags.get("border"), flags.get("line")) {
+        Ok(b) => b
+        Err(m) => raise UsageError(m)
       }
-      let border = match (flags.get("border"), line) {
-        (Some(b), _) =>
-          match @view.parse_border_op(b) {
-            Some(op) =>
-              Some(@core.RangeBorder::{ op, line: line.unwrap_or(Thin), })
-            None =>
-              raise UsageError(
-                "bad --border \{b}: bottom, top, left, right, outside, all or none",
-              )
-          }
-        (None, Some(_)) =>
-          raise UsageError("--line は --border と一緒に使う")
-        (None, None) => None
-      }
-      guard border is Some(_) ||
-        patch !=
-        {
-          num_fmt: None,
-          bold: None,
-          fill: None,
-          horizontal: None,
-          wrap: None,
-          border: None,
-        } else {
+      guard border is Some(_) || patch != @core.FormatPatch::none() else {
         raise UsageError(
           "--num-fmt、--bold、--no-bold、--fill、--align、--wrap、--no-wrap、--border のどれかを渡す",
         )

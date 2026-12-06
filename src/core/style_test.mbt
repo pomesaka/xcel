@@ -45,7 +45,6 @@ fn patch(
   fill? : @core.FillPatch,
   horizontal? : @core.HAlign,
   wrap? : Bool,
-  border? : @core.BorderPatch,
 ) -> @core.FormatPatch {
   {
     num_fmt: num_fmt.map(c => @core.NumFmtSpec::Code(c)),
@@ -53,7 +52,6 @@ fn patch(
     fill,
     horizontal,
     wrap,
-    border,
   }
 }
 
