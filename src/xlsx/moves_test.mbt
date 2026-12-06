@@ -222,3 +222,107 @@ test "解釈しない種類の条件付き書式が掛かる範囲の移動は�
     assert_eq(refused, c.1, msg="\{c.0.to_sheet}!\{c.0.from.to_a1()}")
   }
 }
+
+///|
+/// rows_parts の T に、S!A1:A2 を読む配列数式 D1:D2 を足したブック。
+fn move_undo_parts() -> Array[(String, String)] {
+  let t = @testbook.sheet_xml(
+    "<row r=\"1\"><c r=\"A1\"><f>S!A3+1</f><v>4</v></c><c r=\"B1\"><v>5</v></c><c r=\"D1\"><f t=\"array\" ref=\"D1:D2\">S!A1:A2</f><v>1</v></c></row>" +
+    "<row r=\"2\"><c r=\"B2\"><v>6</v></c><c r=\"D2\"><v>2</v></c></row>",
+  )
+  @testbook.with_part(rows_parts(), "xl/worksheets/sheet2.xml", Some(t))
+}
+
+///|
+/// 範囲を動かして元に戻す。上書きしたセルと、移動が綴りを変えた普通の式は、サーバーの restore の代わりに
+/// 移動の前の中身を書き戻す。戻さなかった部分を返す。
+fn move_and_undo(
+  book : @xlsx.Book,
+  calc : @calc.Calc,
+  m : @core.RangeMove,
+) -> Array[@core.NotRestored] raise {
+  let wb = book.workbook
+  let before : Map[(String, @core.CellRef), @core.Cell] = Map([])
+  for s in wb.sheets() {
+    for p in s.cells() {
+      before[(s.name(), p.0)] = p.1
+    }
+  }
+  book.check_move(m)
+  let (_, report, moved) = calc.move_range(m).unwrap()
+  let (_, _, skipped) = calc.undo_move(moved).unwrap()
+  for k, cell in before {
+    let s = wb.sheet(k.0).unwrap()
+    let overwritten = m.overwritten(k.0, k.1) && s.get(k.1) is None
+    let rewritten = report.rewritten
+      .iter()
+      .any(r => r.before_sheet == k.0 && r.before_at == k.1) &&
+      !(cell.formula is Some({ kind: Array(_), .. }))
+    if overwritten || rewritten {
+      if calc.set_cell(k.0, k.1, cell) is Err(e) {
+        fail(
+          "\{k.0}!\{k.1.to_a1()} を書き戻せない: \{e is PartOfArray(_)}",
+        )
+      }
+    }
+  }
+  skipped
+}
+
+///|
+test "範囲を動かして元に戻して保存すると、結合、規則、名前、配列数式が戻り、読み直したモデルが移動の前と同じ" {
+  // (名前, 移動)
+  let cases : Array[(String, @core.RangeMove)] = [
+    ("結合を上書き", range_move("S", "A5:B6", "S", "A8")),
+    (
+      "名前と式を #REF!、規則の範囲を削る",
+      range_move("S", "C5", "S", "A3"),
+    ),
+    ("配列数式を上書き", range_move("T", "B1:B2", "T", "D1")),
+    ("範囲の端を動かして伸ばす", range_move("S", "A1", "S", "E1")),
+    ("別のシートへ", range_move("S", "A3", "T", "F1")),
+  ]
+  for c in cases {
+    let original = @xlsx.Book::open(@testbook.build(move_undo_parts()))
+    let book = @xlsx.Book::open(@testbook.build(move_undo_parts()))
+    let calc = @calc.Calc::new(book.workbook, today=0)
+    calc.recalc_all() |> ignore
+    @calc.Calc::new(original.workbook, today=0).recalc_all() |> ignore
+    let skipped = move_and_undo(book, calc, c.1)
+    assert_eq(skipped, [], msg=c.0)
+    let reopened = @xlsx.Book::open(book.save())
+    assert_eq(
+      model_view(reopened.workbook),
+      model_view(original.workbook),
+      msg=c.0,
+    )
+  }
+}
+
+///|
+test "移動の後に保存してから元に戻して保存しても、読み直したモデルが移動の前と同じ" {
+  let original = @xlsx.Book::open(@testbook.build(move_undo_parts()))
+  @calc.Calc::new(original.workbook, today=0).recalc_all() |> ignore
+  let book = @xlsx.Book::open(@testbook.build(move_undo_parts()))
+  let calc = @calc.Calc::new(book.workbook, today=0)
+  calc.recalc_all() |> ignore
+  let m = range_move("T", "B1:B2", "T", "D1")
+  let before : Map[(String, @core.CellRef), @core.Cell] = Map([])
+  for p in book.workbook.sheet("T").unwrap().cells() {
+    before[("T", p.0)] = p.1
+  }
+  let (_, _, moved) = calc.move_range(m).unwrap()
+  // 保存すると、開いたときの部品が移動の後のものに替わる
+  let book = @xlsx.Book::open(book.save())
+  let calc = @calc.Calc::new(book.workbook, today=0)
+  let (_, _, skipped) = calc.undo_move(moved).unwrap()
+  assert_eq(skipped, [])
+  let t = book.workbook.sheet("T").unwrap()
+  for k, cell in before {
+    if m.overwritten(k.0, k.1) && t.get(k.1) is None {
+      calc.set_cell(k.0, k.1, cell).unwrap() |> ignore
+    }
+  }
+  let reopened = @xlsx.Book::open(book.save())
+  assert_eq(model_view(reopened.workbook), model_view(original.workbook))
+}

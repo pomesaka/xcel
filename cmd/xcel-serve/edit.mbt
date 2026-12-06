@@ -9,13 +9,15 @@ priv struct Edits {
   mut version : Int32
   mut rows_version : Int32
   pending : Map[@calc.CellKey, @view.Entry]
-  /// 元に戻せる行か列の削除の控え。古いものから並び、DELETIONS_KEPT 件まで持つ
+  /// 元に戻せる行か列の削除の控え。古いものから並び、KEPT_FOR_UNDO 件まで持つ
   deletions : Array[Deletion]
+  /// 元に戻せる範囲の移動の控え。古いものから並び、KEPT_FOR_UNDO 件まで持つ
+  moves : Array[Moved]
 }
 
 ///|
 fn Edits::new() -> Edits {
-  { version: 0, rows_version: 0, pending: Map([]), deletions: [], }
+  { version: 0, rows_version: 0, pending: Map([]), deletions: [], moves: [], }
 }
 
 ///|
@@ -488,6 +490,9 @@ fn book_reply(state : State, edits : Edits) -> Json {
       o["version"] = Json::number(edits.version.to_double())
       // 画面と CLI は、打った日付をこの基準のシリアル値にする（@view.parse_entry の date_system）
       o["date1904"] = Json::boolean(state.book.date_system() is Date1904)
+      // サーバーの今日（XCEL_TODAY が効く。1900 年基準の整数のシリアル値）。画面と CLI は、打った `1/5` のような
+      // 年を省いた日付をこの年にする（@view.parse_input の today）
+      o["today"] = Json::number(state.now.floor())
       // 書式の口（handle_format）が styles.xml の無さで断るかと同じ条件。画面は false なら書式の帯を押せなくする
       o["can_format"] = Json::boolean(state.opened.can_add_formats())
       Json::object(o)

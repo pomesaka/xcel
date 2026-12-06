@@ -118,7 +118,7 @@ pub fn parse_autofilter_body(@json.Json, (String) -> @core.AutoFilter?) -> Resul
 
 pub fn parse_cf_rule(@json.Json, @core.StyleTable) -> Result[CfRuleSpec, String]
 
-pub fn parse_entry(String, date_system? : @core.DateSystem) -> Entry
+pub fn parse_entry(String, date_system? : @core.DateSystem, today? : Int32?) -> Entry
 
 pub fn parse_fill(String) -> @core.FillPatch?
 
@@ -130,7 +130,7 @@ pub fn parse_format_body(@json.Json) -> Result[FormatBody, String]
 
 pub fn parse_hidden_body(@json.Json, @core.Axis) -> Result[HiddenBody, String]
 
-pub fn parse_input(String, date_system? : @core.DateSystem) -> Input
+pub fn parse_input(String, date_system? : @core.DateSystem, today? : Int32?) -> Input
 
 pub fn parse_line_edit(@json.Json) -> Result[@core.LineEdit, String]
 
@@ -467,6 +467,7 @@ pub(all) struct MoveBody {
   mv : @core.RangeMove
   restore : Array[(String, CellWrite)]
   expect : Array[(@core.CellRef, Entry)]?
+  moved : Int32?
   client : String
   base : Int32?
 }

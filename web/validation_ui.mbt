@@ -23,14 +23,18 @@ priv struct CellRule {
 /// /api/cell の validation を読む。規則が無ければ None。
 /// "A,B" と並べた選択肢は、Excel と同じく打ったのと同じに読む（"1" は数の 1 になる）。範囲の選択肢はセルの値をそのまま書く。
 /// FIXME: 範囲の選択肢の数は標準の形で出す（Excel は元のセルの表示の形で出す。日付がシリアル値に見える）
-fn CellRule::of_json(j : Json?, date_system : @core.DateSystem) -> CellRule? {
+fn CellRule::of_json(
+  j : Json?,
+  date_system : @core.DateSystem,
+  today~ : Int32?,
+) -> CellRule? {
   guard j is Some(Object(_) as v) else { return None }
   let dropdown = field(v, "show_dropdown") is Some(True)
   let choices = match (str(field(v, "type")), field(v, "choices")) {
     (Some("list"), Some(Array(items))) if dropdown => {
       let literal = str(field(v, "source")).bind(@core.parse_list_literal)
         is Some(_)
-      Some(items.map(x => choice_of(x, literal, date_system)))
+      Some(items.map(x => choice_of(x, literal, date_system, today)))
     }
     _ => None
   }
@@ -42,10 +46,11 @@ fn choice_of(
   x : Json,
   literal : Bool,
   date_system : @core.DateSystem,
+  today : Int32?,
 ) -> Choice {
   match x {
     String(s) if literal =>
-      { text: s, entry: @view.parse_input(s, date_system~), }
+      { text: s, entry: @view.parse_input(s, date_system~, today~), }
     String(s) => { text: s, entry: { entry: Value(Text(s)), num_fmt: None, }, }
     Number(n, ..) =>
       {

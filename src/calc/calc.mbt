@@ -115,6 +115,10 @@ const MAX_BLOCKS : Int32 = 1024
 ///|
 /// シートごとの依存の逆引き。セルの列と行の塊から、そのセルを読む式を引く。
 priv struct SheetIndex {
+  /// 1 つのセルの番地（cell_key）から、そのセルだけを読む式。
+  /// WHY 塊と分ける: 多くの式が同じ塊のセルを 1 つずつ読むシートで、塊の並びが千を超え、
+  /// セルを 1 つ引くたびに、ほかのセルを読む項目をなめていた（実際のブックで、なめた項目の 97% が 1 セルの参照の外れ、2026-12-06）
+  cells : Map[Int64, Array[Dependent]]
   /// 列と行の塊（block_key）から、その塊に掛かる範囲を読む式
   blocks : Map[Int32, Array[Dependent]]
   /// 列から、その列の長い範囲を読む式
@@ -124,13 +128,19 @@ priv struct SheetIndex {
 
 ///|
 fn SheetIndex::new() -> SheetIndex {
-  { blocks: Map([]), tall: Map([]), wide: [], }
+  { cells: Map([]), blocks: Map([]), tall: Map([]), wide: [], }
 }
 
 ///|
 /// 列と行の塊の番号を 1 つの数にする。行の塊は 1048576 / 64 = 16384 個（14 ビット）に収まる。
 fn block_key(col : Int32, block : Int32) -> Int32 {
   (col << 14) | block
+}
+
+///|
+/// セルの番地を 1 つの数にする。行は 1048576 行（20 ビット）に収まる。
+fn cell_key(at : @core.CellRef) -> Int64 {
+  (at.col.to_int64() << 20) | at.row.to_int64()
 }
 
 ///|
@@ -141,6 +151,10 @@ fn SheetIndex::each_list(
   create : Bool,
   f : (Array[Dependent]) -> Unit,
 ) -> Unit {
+  if r.start == r.end {
+    list_at(self.cells, cell_key(r.start), create, f)
+    return
+  }
   let cols = r.end.col - r.start.col + 1
   if cols > WIDE_COLS {
     f(self.wide)
@@ -161,9 +175,9 @@ fn SheetIndex::each_list(
 }
 
 ///|
-fn list_at(
-  m : Map[Int32, Array[Dependent]],
-  k : Int32,
+fn[K : Hash + Eq] list_at(
+  m : Map[K, Array[Dependent]],
+  k : K,
   create : Bool,
   f : (Array[Dependent]) -> Unit,
 ) -> Unit {
@@ -210,6 +224,9 @@ pub struct Calc {
   /// ブックで今、循環参照になっている式のセル。計算のたびに、計算したセルの分だけ Report.circular で差し替える。
   /// build は作り直さない（edit_lines が番地をずらす）
   priv circular : @hashset.HashSet[CellKey]
+  /// 依存のグラフ（評価で決まった参照と、こぼれる式の範囲）を変えるたびに 1 つ増やす。
+  /// 計算の前と後でグラフが同じなら、循環を決め直さずに済ませる（Calc::run）
+  priv mut graph_version : Int32
 }
 
 ///|
@@ -282,6 +299,7 @@ pub fn Calc::new(book : @core.Workbook, today~ : Int32, now? : Double) -> Calc {
     names_parsed: Map([]),
     exprs: Map([]),
     circular: @hashset.HashSet([]),
+    graph_version: 0,
   }
   calc.build()
   calc
@@ -624,6 +642,7 @@ fn Calc::remember_dynamic(
     index_add(self.dynamic_index, f.0, { range: f.1, target: key, })
   }
   fc.dynamic = Evaluated(found)
+  self.graph_version += 1
 }
 
 ///|
@@ -644,6 +663,11 @@ fn dependents_in(
   f : (CellKey) -> Unit,
 ) -> Unit {
   guard index.get(key.sheet) is Some(ix) else { return }
+  if ix.cells.get(cell_key(key.at)) is Some(list) {
+    for d in list {
+      f(d.target)
+    }
+  }
   let lists = [
     ix.blocks.get(block_key(key.at.col, key.at.row / BLOCK_ROWS)),
     ix.tall.get(key.at.col),
@@ -672,6 +696,28 @@ fn dependents_in_range(
   f : (CellKey) -> Unit,
 ) -> Unit {
   guard index.get(sheet) is Some(ix) else { return }
+  // 範囲が小さければセルごとに引き、大きければ 1 セルの項目を全部なめる
+  let area = (range.end.row - range.start.row + 1).to_int64() *
+    (range.end.col - range.start.col + 1).to_int64()
+  if area <= ix.cells.length().to_int64() {
+    for r = range.start.row; r <= range.end.row; r = r + 1 {
+      for c = range.start.col; c <= range.end.col; c = c + 1 {
+        if ix.cells.get(cell_key({ row: r, col: c, })) is Some(list) {
+          for d in list {
+            f(d.target)
+          }
+        }
+      }
+    }
+  } else {
+    for _, list in ix.cells {
+      for d in list {
+        if range.contains(d.range.start) {
+          f(d.target)
+        }
+      }
+    }
+  }
   let b0 = range.start.row / BLOCK_ROWS
   let b1 = range.end.row / BLOCK_ROWS
   for k, list in ix.blocks {
@@ -949,6 +995,7 @@ fn Calc::set_spill_range(
   range : @core.Range,
 ) -> Unit {
   a.range = range
+  self.graph_version += 1
   guard self.sheets.get(a.sheet) is Some(s) &&
     s.get(a.owner.at) is Some({ formula: Some(f), .. } as c) &&
     f.kind != Spill(range) else {
@@ -1421,6 +1468,8 @@ fn Calc::run(
   let mut known : @hashset.HashSet[CellKey] = @hashset.HashSet(
     self.cycles_from(computed),
   )
+  // known を決めたときのグラフの版と、computed の数。どちらも同じなら、後で循環を決め直しても同じ答えになる
+  let mut known_at = (self.graph_version, computed.length())
   let mut report : Report? = None
   let mut dirty = dirty
   let mut stale = stale
@@ -1452,7 +1501,11 @@ fn Calc::run(
     // 評価で決まる参照が変わったので、循環を依存のグラフで決め直す。
     // 計算の前に循環と見て値を書かなかったが、もう循環でない式（OFFSET の範囲が外れた）は、下流ごと計算し直す。
     // 逆に計算の中で循環になった式は、値を書いた後なので、そのまま残す（Excel の「前回の計算値」）
-    owners = @hashset.HashSet(self.cycles_from(computed))
+    owners = if known_at == (self.graph_version, computed.length()) {
+      @hashset.HashSet(known.iter().collect())
+    } else {
+      @hashset.HashSet(self.cycles_from(computed))
+    }
     // 依存のグラフに載らない読み方（INDEX が切り出したセル）でできた循環は、計算の中で見つけたものを足す
     for k in report.unwrap().circular {
       owners.insert(k)
@@ -1466,6 +1519,7 @@ fn Calc::run(
     dirty = d
     stale = s.iter().collect()
     known = owners
+    known_at = (self.graph_version, computed.length() - d.length())
     rounds += 1
   }
   let mut report = report.unwrap()

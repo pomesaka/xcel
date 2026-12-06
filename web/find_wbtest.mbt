@@ -83,7 +83,15 @@ test "replace_all_writes: 数式バーの文字を書き換え、打ったとき
     // 合わない（書かない）
     found("C1", input="xyz"),
   ]
-  let got = replace_all_writes(hits, false, q, "B1", merges, Date1900)
+  let got = replace_all_writes(
+    hits,
+    false,
+    q,
+    "B1",
+    merges,
+    Date1900,
+    today=None,
+  )
   assert_eq(
     got,
     Ok([
@@ -105,6 +113,7 @@ test "replace_all_writes: 数式バーの文字を書き換え、打ったとき
       "",
       [],
       Date1900,
+      today=None,
     ).map(w => w.map(c => c.entry)),
     Ok([Value(Number(12.0))]),
   )
@@ -116,6 +125,7 @@ test "replace_all_writes: 数式バーの文字を書き換え、打ったとき
       "34",
       [],
       Date1900,
+      today=None,
     ).map(w => w.map(c => c.entry)),
     Ok([Value(Text("0034"))]),
   )
@@ -135,12 +145,18 @@ test "replace_all_writes: 一覧が切れているか上限を超えれば送ら
     input: "x",
   })
   assert_eq(
-    replace_all_writes(many, false, q, "y", [], Date1900).map(w => w.length()),
+    replace_all_writes(many, false, q, "y", [], Date1900, today=None).map(w => {
+      w.length()
+    }),
     Ok(@view.cell_write_limit),
   )
-  assert_true(replace_all_writes(many, true, q, "y", [], Date1900) is Err(_))
+  assert_true(
+    replace_all_writes(many, true, q, "y", [], Date1900, today=None) is Err(_),
+  )
   many.push({ row: @view.cell_write_limit, col: 0, input: "x", })
-  assert_true(replace_all_writes(many, false, q, "y", [], Date1900) is Err(_))
+  assert_true(
+    replace_all_writes(many, false, q, "y", [], Date1900, today=None) is Err(_),
+  )
 }
 
 ///|

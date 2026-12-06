@@ -467,6 +467,9 @@ fn reply_command(
 priv struct ServedBook {
   sheets : Array[String]
   date_system : @core.DateSystem
+  /// サーバーの今日（1900 年基準のシリアル値）。打った `1/5` のような年を省いた日付をこの年にする。
+  /// 古いサーバーで欄が無ければ None で、年を省いた日付は文字になる
+  today : Int32?
 }
 
 ///|
@@ -491,6 +494,10 @@ fn check_server(book : Json, want : String) -> Result[ServedBook, String] {
               Date1904
             } else {
               Date1900
+            },
+            today: match o.get("today") {
+              Some(Number(n, ..)) => Some(n.to_int())
+              _ => None
             },
           })
         }
@@ -557,7 +564,11 @@ fn remote_request(
         Ok(n) => n
         Err(m) => return Err(m)
       }
-      let typed = @view.parse_input(input, date_system=book.date_system)
+      let typed = @view.parse_input(
+        input,
+        date_system=book.date_system,
+        today=book.today,
+      )
       let body = @view.keyed_set_json(
         sheet=name,
         key~,
@@ -574,7 +585,11 @@ fn remote_request(
         Ok(n) => n
         Err(m) => return Err(m)
       }
-      let typed = @view.parse_input(input, date_system=book.date_system)
+      let typed = @view.parse_input(
+        input,
+        date_system=book.date_system,
+        today=book.today,
+      )
       let body : @view.SetBody = {
         sheet: name,
         cells: [
@@ -668,6 +683,7 @@ fn remote_request(
         mv: { from_sheet: name, from, to_sheet: to_sheet.unwrap_or(name), to, },
         restore: [],
         expect: None,
+        moved: None,
         client: "",
         base: None,
       }
