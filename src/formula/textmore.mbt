@@ -12,6 +12,9 @@ fn dispatch_text(
     "REGEXTEST" => fn_regextest(args, ctx)
     "REGEXEXTRACT" => fn_regexextract(args, ctx)
     "REGEXREPLACE" => fn_regexreplace(args, ctx)
+    "DOLLAR" => fn_dollar(args, ctx)
+    "VALUETOTEXT" => fn_valuetotext(args, ctx)
+    "ARRAYTOTEXT" => fn_arraytotext(args, ctx)
     _ => return None
   }
   Some(v)
@@ -175,4 +178,105 @@ fn expand_replacement(
     }
     buf.write_string(m.group(text, g).unwrap_or(""))
   }
+}
+
+///|
+/// DOLLAR(number, [decimals])。通貨の形 `$#,##0.00_);($#,##0.00)` の文字にする。decimals を省くと 2、負なら小数点の左で丸める。
+/// 根拠: DOLLAR の文書（https://support.microsoft.com/en-us/office/dollar-function-a6cd05d9-9740-4ad3-a469-8109d18ff611）、
+/// [MS-OI29500] の DOLLAR「decimals が 127 より大きければ #VALUE!」
+/// （https://learn.microsoft.com/en-us/openspecs/office_standards/ms-oi29500/8c4980c3-abb2-44b8-8791-0b5b00c8546a）。
+/// FIXME: 通貨の記号は言語の設定で変わる（日本語なら ¥）。ここでは FIXED や TEXT と同じく en-US の $ にした
+fn fn_dollar(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
+  check_argc(args, 1, 2)
+  let x = num_arg(args, 0, ctx)
+  let d = if absent(args, 1) { 2 } else { int_trunc(num_arg(args, 1, ctx)) }
+  if d > 127 {
+    raise Fail(Value)
+  }
+  let text = fixed_text(x, d, true)
+  Scalar(
+    Text(
+      if text.has_prefix("-") {
+        "($" + text[1:].to_owned() + ")"
+      } else {
+        "$" + text
+      },
+    ),
+  )
+}
+
+///|
+/// VALUETOTEXT と ARRAYTOTEXT の format（0 は読みやすい形、1 は式に書ける形）。ほかの値は #VALUE!。
+fn to_text_format(args : Array[Expr], i : Int32, ctx : Ctx) -> Bool raise Fail {
+  match opt_num(args, i, 0.0, ctx) {
+    0.0 => false
+    1.0 => true
+    _ => raise Fail(Value)
+  }
+}
+
+///|
+/// 1 つの値の文字。strict なら文字を `"` で囲み、中の `"` を 2 つにする。数、論理値、エラー値は囲まない。
+fn value_as_text(v : @core.Value, strict : Bool) -> String {
+  match v {
+    Text(s) if strict => "\"" + s.replace_all(old="\"", new="\"\"") + "\""
+    Text(s) => s
+    Number(x) => number_to_text(x)
+    Bool(b) => if b { "TRUE" } else { "FALSE" }
+    Error(e) => e.to_excel()
+    Empty => ""
+  }
+}
+
+///|
+/// VALUETOTEXT(value, [format])。値を文字にする。範囲や配列は要素ごとに文字にする。
+/// 根拠: VALUETOTEXT の文書「0 は一般の表示の形と同じ文字、1 は文字を引用符で囲む（論理値、数、エラー値は囲まない）。
+/// format が 0 と 1 のほかなら #VALUE!」（https://support.microsoft.com/en-us/office/valuetotext-function-5fff61a2-301a-4ab2-9ffa-0a5242a08fea）
+fn fn_valuetotext(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
+  check_argc(args, 1, 2)
+  let strict = to_text_format(args, 1, ctx)
+  // エラー値も文字にするので、エラーをそのまま通す lift1 は使わない
+  match operand(eval(args[0], ctx), ctx) {
+    Arr(rows) =>
+      Arr(rows.map(row => row.map(v => Text(value_as_text(v, strict)))))
+    Scalar(v) => Scalar(Text(value_as_text(v, strict)))
+    Ref(_, _) => raise Fail(Value)
+    Lambda(_) => raise Fail(Calc)
+  }
+}
+
+///|
+/// ARRAYTOTEXT(array, [format])。0 は要素を行の順に `, ` でつなぎ、1 は `{1,"a";2,"b"}` の形にする。
+/// 根拠: ARRAYTOTEXT の文書の例「{TRUE,#VALUE!;1234.01234,"Seattle";"Hello","1,123"}」
+/// （https://support.microsoft.com/en-us/office/arraytotext-function-9cdcad46-2fa5-4c6b-ac92-14e7bc862b8b）。
+/// FIXME: 文書の Remarks は 1 で入力と同じ形の配列を返すと書き、例は 1 つの文字を返している。例に合わせた。
+/// 空のセルは、どちらの形でも何も書かない（実機で確かめていない）
+fn fn_arraytotext(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
+  check_argc(args, 1, 2)
+  let strict = to_text_format(args, 1, ctx)
+  let rows = grid_arg(args, 0, ctx)
+  let buf = StringBuilder()
+  if strict {
+    buf.write_char('{')
+  }
+  for i, row in rows {
+    for j, v in row {
+      if i > 0 || j > 0 {
+        buf.write_string(
+          if !strict {
+            ", "
+          } else if j == 0 {
+            ";"
+          } else {
+            ","
+          },
+        )
+      }
+      buf.write_string(value_as_text(v, strict))
+    }
+  }
+  if strict {
+    buf.write_char('}')
+  }
+  Scalar(Text(buf.to_string()))
 }
