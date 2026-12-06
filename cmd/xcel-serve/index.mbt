@@ -242,6 +242,7 @@ const INDEX_TAIL : String =
   #|  .agent-head .agent-row { flex: 1; min-width: 0; }
   #|  .agent-expand { align-self: center; margin-right: var(--space-2); }
   #|  .agent-expand[aria-expanded="true"] .ico { transform: rotate(180deg); }
+  #|  .agent-revert { align-self: center; margin-right: var(--space-2); white-space: nowrap; }
   #|  .agent-cells { list-style: none; margin: 0; padding: 0 0 var(--space-2); }
   #|  .agent-cell { all: unset; box-sizing: border-box; display: flex; gap: var(--space-3); width: 100%; cursor: pointer;
   #|    padding: var(--space-1) var(--space-4) var(--space-1) var(--space-6); font-variant-numeric: tabular-nums; }
@@ -328,6 +329,7 @@ const INDEX_TAIL : String =
   #|  .state.resolved { color: var(--success); }
   #|  .list-new { padding: var(--space-3) var(--space-4) 0; }
   #|  .empty { padding: var(--space-6) var(--space-4); display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-3); }
+  #|  .empty h3 { margin: 0; font: 600 var(--text-body)/var(--text-body-line-height) var(--font-body); }
   #|  .empty p { margin: 0; color: var(--muted-foreground); font: var(--text-body)/var(--text-body-line-height) var(--font-body); }
   #|  .loading { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-6) var(--space-4); color: var(--reading-secondary); }
   #|  .msgbox { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--space-2) var(--space-3); margin: var(--space-3) var(--space-4) 0;
@@ -545,7 +547,7 @@ const INDEX_TAIL : String =
   #|<dialog id="sheet-dialog" aria-labelledby="sheet-dialog-title" aria-describedby="sheet-dialog-text"><form method="dialog"><h2 id="sheet-dialog-title"></h2><p id="sheet-dialog-text"></p><div class="actions"><button class="btn secondary" value="cancel" autofocus>やめる</button><button class="btn destructive" value="delete">シートを削除</button></div></form></dialog>
   #|<dialog id="rule-dialog" aria-labelledby="rule-dialog-title" aria-describedby="rule-dialog-text"><form method="dialog"><h2 id="rule-dialog-title"></h2><p id="rule-dialog-text"></p><div class="actions" id="rule-dialog-actions"></div></form></dialog>
   #|<aside id="agent-changes" aria-labelledby="agent-title" hidden>
-  #|  <div class="panel-head"><h2 id="agent-title" tabindex="-1">エージェントの変更</h2><button class="btn secondary" id="agent-seen" type="button">見た</button><button class="btn ghost icon close" type="button" aria-label="エージェントの変更を閉じる"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button></div>
+  #|  <div class="panel-head"><h2 id="agent-title" tabindex="-1">エージェントの変更</h2><button class="btn secondary" id="agent-seen" type="button">一覧を空にする</button><button class="btn ghost icon close" type="button" aria-label="エージェントの変更を閉じる"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button></div>
   #|  <div id="agent-list"></div>
   #|</aside>
   #|<aside id="comments" aria-label="コメント" hidden>

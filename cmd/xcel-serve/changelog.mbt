@@ -33,7 +33,7 @@ fn ChangeLog::new() -> ChangeLog {
 }
 
 ///|
-/// 記録を消す（changes の clear と、画面の「見た」）。
+/// 記録を消す（changes の clear と、画面の「一覧を空にする」）。
 fn ChangeLog::clear(self : ChangeLog) -> Unit {
   self.cells.clear()
   self.removed.clear()

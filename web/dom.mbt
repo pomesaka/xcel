@@ -92,6 +92,10 @@ extern "js" fn request_frame(f : () -> Unit) -> Unit = "(f) => requestAnimationF
 extern "js" fn now() -> Double = "() => performance.now()"
 
 ///|
+/// ms ミリ秒の後に f を 1 回呼ぶ。
+extern "js" fn set_timeout(ms : Double, f : () -> Unit) -> Unit = "(ms, f) => { setTimeout(() => f(), ms); }"
+
+///|
 extern "js" fn fetch_text(
   url : String,
   token : String,
@@ -538,6 +542,11 @@ extern "js" fn render_agent_panel(model : String, focus : Bool) -> Unit =
   #|        x.setAttribute("aria-expanded", String(r.expanded));
   #|        x.setAttribute("aria-label", `${r.place} をセルごとに見る`);
   #|        head.append(x);
+  #|      }
+  #|      if (r.revertible) {
+  #|        const u = btn("btn ghost agent-revert", "revert", i, null, ["元に戻す"]);
+  #|        u.setAttribute("aria-label", `${r.place} を Claude が書く前に戻す`);
+  #|        head.append(u);
   #|      }
   #|      li.append(head);
   #|      if (r.expanded) {

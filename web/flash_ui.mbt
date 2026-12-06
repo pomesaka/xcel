@@ -66,10 +66,11 @@ priv enum Author {
 }
 
 ///|
-/// 帯の文の頭の、書き手の言い方。CLI は人が打つこともあるので「Claude が」と言い切らない。
+/// 帯の文の頭の、書き手の言い方。CLI は人も打てるが、画面を開いている間に CLI で書くのはほとんど Claude Code なので、
+/// 人が分かる名前の「Claude」と書く（xcel-pm の判断、2026-12-06）。
 fn Author::label(self : Author) -> String {
   match self {
-    Cli => "CLI から"
+    Cli => "Claude が"
     OtherScreen => "ほかの画面で"
   }
 }
@@ -441,7 +442,7 @@ fn notice_view(
   let who = if list.iter().all(n => n.author == last.author) {
     last.author.label()
   } else {
-    "CLI とほかの画面から"
+    "Claude とほかの画面で"
   }
   // 数えるのは変えた回数（event の数）。1 回の書き込みで何セルを変えたかは数えない
   let text = "\{who}\{list.length()}回変えた"
@@ -496,6 +497,20 @@ fn notice_go(app : App) -> Unit {
     }
     OpenList => open_agent_changes(app)
   }
+}
+
+///|
+/// エージェントの変更の一覧を空にした（この画面か、ほかの画面で）後に残す知らせ。Claude（CLI）の知らせは、一覧を空にした人が
+/// 見たものとして消し、ほかの画面の知らせは一覧に載らないので残す。
+fn notices_after_clear(notices : Array[Notice]) -> Array[Notice] {
+  notices.filter(n => !(n.author is Cli))
+}
+
+///|
+/// エージェントの変更の一覧を空にした。帯の Claude の知らせも消す。
+fn agent_changes_cleared(app : App) -> Unit {
+  app.notices = notices_after_clear(app.notices)
+  render_notice(app)
 }
 
 ///|

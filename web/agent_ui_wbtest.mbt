@@ -226,3 +226,55 @@ test "AgentPanel::model: シートをまたぐ書き込みを開くと、ほか�
     Some(Json::string("T!B2")),
   ])
 }
+
+///|
+test "no_undo_hint: 戻す歩が無く Claude の変更があるときだけ、一覧から戻せると言う" {
+  // (名前, 元に戻すか, 捨てた歩, Claude の書き込みの数, 出すか)
+  let cases : Array[(String, Bool, Int32, Int32, Bool)] = [
+    ("Claude の変更がある", true, 0, 2, true),
+    ("Claude の変更が無い", true, 0, 0, false),
+    ("やり直す", false, 0, 2, false),
+    ("歩を捨てた（その断りが出る）", true, 1, 2, false),
+  ]
+  for c in cases {
+    assert_eq(no_undo_hint(c.1, c.2, c.3) is Some(_), c.4, msg=c.0)
+  }
+}
+
+///|
+test "revert_body: 1 つのシートのセルだけの書き込みを、before へ after の expect 付きで戻す本文にする" {
+  let at = (a : String) => @core.CellRef::parse(a).unwrap()
+  let cell = (sheet : String, a : String) => AgentCell::{
+    sheet,
+    at: at(a),
+    what: "",
+    before: Value(Empty),
+    after: Formula("A1+1"),
+  }
+  let w = (removed : (String, @core.Range?)?, cells : Array[AgentCell]) => AgentWrite::{
+    version: 3,
+    sheet: "S",
+    removed,
+    cells,
+  }
+  // (名前, 行, 本文の JSON。戻せないなら None)
+  let cases : Array[(String, AgentWrite, String?)] = [
+    (
+      "2 セル",
+      w(None, [cell("S", "A2"), cell("S", "B2")]),
+      Some(
+        "{\"sheet\":\"S\",\"cells\":[{\"at\":\"A2\",\"value\":null,\"expect\":{\"formula\":\"A1+1\"}},{\"at\":\"B2\",\"value\":null,\"expect\":{\"formula\":\"A1+1\"}}],\"client\":\"me\"}",
+      ),
+    ),
+    ("シートをまたぐ", w(None, [cell("S", "A2"), cell("T", "A2")]), None),
+    ("削除を含む", w(Some(("3行目", None)), [cell("S", "A2")]), None),
+    ("セルが無い", w(None, []), None),
+  ]
+  for c in cases {
+    assert_eq(
+      c.1.revert_body("me").map(b => b.to_json().stringify()),
+      c.2,
+      msg=c.0,
+    )
+  }
+}

@@ -39,7 +39,7 @@ extern "js" fn fill_corner(
   #|}
 
 ///|
-/// セルの左上の角 (x, y) に、xcel のコメントの印（角を中心にした 4 分の 1 の円）。h はセルの高さ、hollow は白抜き（返事待ち）。
+/// セルの左上の角 (x, y) に、xcel のコメントの印（角を中心にした、横に長い 4 分の 1 の楕円）。h はセルの高さ、hollow は白抜き（返事待ち）。
 /// 右上の三角は xlsx のメモの印（Excel と同じ）なので、形で分ける。
 extern "js" fn fill_comment_corner(
   ctx : Ctx,
@@ -53,8 +53,9 @@ extern "js" fn fill_comment_corner(
   #|  // 文字は下揃えでベースラインがセルの上から h - 5、11px の字の頭はおよそ h - 14。半径をそこまでにして、
   #|  // 左揃えの文字の頭に掛けない（既定の 20px の行で 6px。低い行では 3px まで縮める）
   #|  const r = Math.min(6, Math.max(3, h - 14));
-  #|  ctx.beginPath(); ctx.moveTo(x, y); ctx.arc(x, y, r, 0, Math.PI / 2); ctx.closePath();
-  #|  if (hollow) { ctx.fillStyle = "#ffffff"; ctx.fill(); ctx.strokeStyle = color; ctx.lineWidth = 1; ctx.stroke(); }
+  #|  // 文字の頭より上なら横へ伸ばしても文字に掛からないので、横に長い 4 分の 1 の楕円にして目に付く大きさにする
+  #|  ctx.beginPath(); ctx.moveTo(x, y); ctx.ellipse(x, y, r * 1.7, r, 0, 0, Math.PI / 2); ctx.closePath();
+  #|  if (hollow) { ctx.fillStyle = "#ffffff"; ctx.fill(); ctx.strokeStyle = color; ctx.lineWidth = 1.5; ctx.stroke(); }
   #|  else { ctx.fillStyle = color; ctx.fill(); }
   #|}
 
@@ -249,7 +250,8 @@ extern "js" fn render_comment_panel(
   #|    if (L.state === "loading") { list.setAttribute("aria-busy", "true"); list.replaceChildren(h("div", { class: "loading" }, h("span", { class: "spinner" }), "読み込み中")); }
   #|    else if (L.state === "error") list.replaceChildren(msgbox("error", "コメントを読み込めなかった", L.error,
   #|      [h("button", { class: "btn primary", type: "button", onclick: () => act("reload", "") }, "読み込み直す")], true));
-  #|    else if (!L.total) list.replaceChildren(h("div", { class: "empty" }, h("p", {}, "コメントはまだ無い"),
+  #|    else if (!L.total) list.replaceChildren(h("div", { class: "empty" }, h("h3", {}, "コメントはまだ無い"),
+  #|      h("p", {}, "セルや範囲に書いたコメントは、送ると Claude Code に届き、返事がここに付く"),
   #|      h("button", { class: "btn secondary", type: "button", onclick: () => act("new", "") }, icon("comment"), `${L.new_range} にコメントを書く`)));
   #|    else if (!L.groups.length) list.replaceChildren(h("div", { class: "empty" }, h("p", {}, L.show_resolved ? "解決済みのコメントは無い" : "未解決のコメントは無い")));
   #|    else list.replaceChildren(
@@ -292,7 +294,7 @@ extern "js" fn render_comment_panel(
   #|  }
   #|  if (m.view === "new") {
   #|    // Excel で開いた人にはコメントが見えないことを、書く前に知らせる
-  #|    $("new-store").textContent = m.new.store ? `コメントは xlsx に入らず、${m.new.store} に保存される` : "";
+  #|    $("new-store").textContent = m.new.store ? "コメントは xlsx に入らないので、取引先に渡すファイルには残らない" : "";
   #|    $("new-title").replaceChildren(...titleKids(m.new.sheet, m.new.range));
   #|    busy($("new-send"), m.sending === "new", "送る");
   #|    $("new-text").readOnly = m.sending === "new";

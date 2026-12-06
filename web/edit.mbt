@@ -772,12 +772,20 @@ fn skipped_text(reply : Json) -> String {
   for r in reasons {
     let ats = list.filter_map(s => {
       match (field(s, "why"), field(s, "at")) {
+        // ほかで変わったセルは、今の中身も言う（何に変わったので戻さなかったかが分かる）
+        (Some(String("changed")), Some(String(a))) if r.0 == "changed" =>
+          Some(
+            a +
+            field(s, "now")
+            .map(n => "（今は " + entry_text(n) + "）")
+            .unwrap_or(""),
+          )
         (Some(String(w)), Some(String(a))) if w == r.0 => Some(a)
         _ => None
       }
     })
     if !ats.is_empty() {
-      parts.push(r.1 + ats.join("、"))
+      parts.push(r.1 + cells_listed(ats))
     }
   }
   // 理由を知らない項目（invalid など）は、サーバーの message を添えて出す
@@ -795,6 +803,20 @@ fn skipped_text(reply : Json) -> String {
     parts.push("書けなかったセル: " + others.join("、"))
   }
   parts.join("。")
+}
+
+///|
+/// 断りの文に並べるセルの数。超えた分は「ほか N セル」にする（数千のセルの貼り付けで帯を埋めない）
+const SKIPPED_SHOWN : Int32 = 3
+
+///|
+/// セルの並びを、先頭の SKIPPED_SHOWN 件と残りの件数の文にする。
+fn cells_listed(ats : Array[String]) -> String {
+  if ats.length() <= SKIPPED_SHOWN {
+    return ats.join("、")
+  }
+  ats[:SKIPPED_SHOWN].join("、") +
+  " ほか \{ats.length() - SKIPPED_SHOWN} セル"
 }
 
 ///|

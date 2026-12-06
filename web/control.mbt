@@ -680,7 +680,13 @@ fn revert(app : App, undo : Bool) -> Unit {
   }
   // 捨てた歩で列が変わったので、送らないときも帯を合わせる
   render_band(app)
-  guard step is Some(step) else { return }
+  guard step is Some(step) else {
+    if no_undo_hint(undo, dropped, app.agent.writes) is Some(text) {
+      app.edit_error = text
+      show_errors(app)
+    }
+    return
+  }
   let push = fn(back : Step) {
     if undo {
       app.history.undone(back)
