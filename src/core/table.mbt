@@ -496,3 +496,85 @@ pub(all) struct ColumnRewrite {
   /// 名前を省いた参照が列と同じ名前を名指すなら、どの表かを決められないので書き換えずに断る
   unplaced : FormulaRewrite
 }
+
+///|
+/// 表の列の名前を変え、その列を名指す構造化参照の綴りをブック中で書き換える（シートの名前の変更
+/// Workbook::apply_sheet_edit の Rename の写し）。見出しの行があれば、見出しのセルの文字も新しい名前にする。
+/// rewrite は @formula.column_rewrite(table, from, Some(to)) で作る。式は場所で選んで書き換える（ColumnRewrite）。
+/// 断るのは、表か列が無い、名前が空か表のほかの列と重なる（大文字と小文字を問わない）、書き換えられない式がある、とき。
+/// 断るときはブックを変えない。返すのは綴りの変わった式のセル。
+/// 保存は表の部品の列の名前と式をモデルから書くので、シートの編集と違い、編集を記録しない。
+pub fn Workbook::rename_table_column(
+  self : Workbook,
+  table : String,
+  from : String,
+  to : String,
+  rewrite : ColumnRewrite,
+) -> Result[Array[(String, CellRef)], ModelError] {
+  guard self.find_table(table) is Some(st) &&
+    self.sheet(st.sheet) is Some(sheet) else {
+    return Err(InvalidTable(table, "表が無い"))
+  }
+  let t = st.table
+  guard t.column_index(from) is Some(k) else {
+    return Err(InvalidTable(t.name, "列 \{from} が無い"))
+  }
+  if to.is_empty() {
+    return Err(InvalidTable(t.name, "列の名前が空"))
+  }
+  match t.column_index(to) {
+    Some(i) if i != k =>
+      return Err(InvalidTable(t.name, "列の名前 \{to} が重なる"))
+    _ => ()
+  }
+  if t.columns[k].name == to {
+    return Ok([])
+  }
+  let lower = t.name.to_lower()
+  let home = st.sheet.to_lower()
+  let placed : PlacedRewrite = {
+    cell: (s, at) => {
+      if s.to_lower() == home && t.range.contains(at) {
+        rewrite.inside
+      } else {
+        rewrite.outside
+      }
+    },
+    table: u => {
+      if u.name.to_lower() == lower {
+        rewrite.inside
+      } else {
+        rewrite.outside
+      }
+    },
+  }
+  let report = { rewritten: [], }
+  match self.rewrite_all(rewrite.unplaced, None, report, placed~) {
+    Ok(_) => ()
+    Err(UnreadableFormula(at, f)) =>
+      return Err(
+        InvalidTable(
+          t.name,
+          "\{at} の式 =\{f} を書き換えられないので、列の名前を変えられない（読めないか、名前を省いた構造化参照がどの表を指すか決められない）",
+        ),
+      )
+    Err(e) => return Err(e)
+  }
+  // rewrite_all は表の列の名前を変えないので、ここで変え、見出しのセルにも書く
+  guard sheet.tables.search_by(u => u.name.to_lower() == lower) is Some(ti) else {
+    return Ok(report.rewritten)
+  }
+  let now = sheet.tables[ti]
+  let columns = now.columns.copy()
+  columns[k] = { ..columns[k], name: to, }
+  sheet.tables[ti] = { ..now, columns, }
+  if now.header_rows > 0 {
+    let at = { row: now.range.start.row, col: now.range.start.col + k, }
+    let cell = match sheet.get(at) {
+      Some(x) => x.with_value(Text(to))
+      None => Cell::new(Text(to))
+    }
+    sheet.set(at, cell) |> ignore
+  }
+  Ok(report.rewritten)
+}

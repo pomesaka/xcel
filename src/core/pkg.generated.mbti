@@ -1054,6 +1054,7 @@ pub fn Workbook::move_with_undo(Self, RangeMove, MoveRewrite, reach? : MoveReach
 pub fn Workbook::new() -> Self
 pub fn Workbook::range_moves(Self) -> Int32
 pub fn Workbook::rename_sheet(Self, Int32, String) -> Result[Unit, ModelError]
+pub fn Workbook::rename_table_column(Self, String, String, String, ColumnRewrite) -> Result[Array[(String, CellRef)], ModelError]
 pub fn Workbook::set_date_system(Self, DateSystem) -> Unit
 pub fn Workbook::sheet(Self, String) -> Sheet?
 pub fn Workbook::sheet_at(Self, Int32) -> Sheet?

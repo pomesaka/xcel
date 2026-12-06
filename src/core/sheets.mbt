@@ -121,11 +121,13 @@ pub fn Workbook::apply_sheet_edit(
 
 ///|
 /// skip のほかの全部のシートの式と、定義された名前の式を rewrite で書き換える。どれかが読めなければ何も変えない。
+/// placed があれば、セルの式と表の式はそれで書く（plan_line_edit）。
 fn Workbook::rewrite_all(
   self : Workbook,
   rewrite : FormulaRewrite,
   skip : Int32?,
   report : SheetEditReport,
+  placed? : PlacedRewrite,
 ) -> Result[Unit, ModelError] {
   let names = match
     rewrite_defined_names(
@@ -147,6 +149,7 @@ fn Workbook::rewrite_all(
           "",
           Insert(axis=Rows, at=0, count=1, across=Whole),
           rewrite,
+          placed?,
         ),
       ) catch {
         EditRefused(e) => Err(e)
