@@ -114,6 +114,10 @@ pub fn is_formula_text(String) -> Bool
 
 pub fn keyed_set_json(sheet~ : String, key~ : String, value~ : String, column~ : String, entry~ : Entry, num_fmt~ : @core.NumFmtSpec?, header~ : HeaderRows?) -> @json.Json
 
+pub fn kind_read_of_cell(@core.Cell?) -> FormulaKindRead?
+
+pub fn kind_read_of_json(@json.Json) -> FormulaKindRead?
+
 pub fn kind_write_of_cell(@core.Cell?) -> FormulaKindWrite?
 
 pub fn line_edit_json(@core.LineEdit) -> @json.Json
@@ -455,6 +459,15 @@ pub(all) enum FormatBody {
   Restore(sheet~ : String, items~ : Array[StyleRestore], client~ : String, base~ : Int32?)
 }
 pub fn FormatBody::to_json(Self) -> @json.Json
+
+#derive(Eq, @debug.Debug)
+pub(all) enum FormulaKindRead {
+  Normal
+  Spill
+  Array
+}
+pub fn FormulaKindRead::to_json(Self) -> @json.Json
+pub fn FormulaKindRead::to_write(Self) -> Result[FormulaKindWrite, Unit]
 
 #derive(Eq, @debug.Debug)
 pub(all) enum FormulaKindWrite {

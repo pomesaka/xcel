@@ -53,6 +53,59 @@ pub fn kind_write_of_cell(cell : @core.Cell?) -> FormulaKindWrite? {
 }
 
 ///|
+/// 変更の記録に残す、書く前の式の種類（changes の before_kind）。@core.FormulaKind の種類だけの写しで、範囲は持たない
+/// （記録は行の編集で番地がずれるが、範囲は合わせない）。FormulaKindWrite と違い、POST /api/set で書けない配列数式も持つ。
+/// 記録から元に戻す人は、Array のセルを set で書き戻せないと知る。
+#derive(Eq, Debug)
+pub(all) enum FormulaKindRead {
+  Normal
+  Spill
+  Array
+}
+
+///|
+pub fn FormulaKindRead::to_json(self : FormulaKindRead) -> Json {
+  match self {
+    Normal => Json::string("normal")
+    Spill => Json::string("spill")
+    Array => Json::string("array")
+  }
+}
+
+///|
+pub fn kind_read_of_json(j : Json) -> FormulaKindRead? {
+  match j {
+    String("normal") => Some(Normal)
+    String("spill") => Some(Spill)
+    String("array") => Some(Array)
+    _ => None
+  }
+}
+
+///|
+/// セルの式の種類。式が無ければ None。
+pub fn kind_read_of_cell(cell : @core.Cell?) -> FormulaKindRead? {
+  match cell {
+    Some({ formula: Some({ kind: Normal, .. }), .. }) => Some(Normal)
+    Some({ formula: Some({ kind: Spill(_), .. }), .. }) => Some(Spill)
+    Some({ formula: Some({ kind: Array(_), .. }), .. }) => Some(Array)
+    _ => None
+  }
+}
+
+///|
+/// set で書き戻すときの種類。配列数式は set で書けないので Err。
+pub fn FormulaKindRead::to_write(
+  self : FormulaKindRead,
+) -> Result[FormulaKindWrite, Unit] {
+  match self {
+    Normal => Ok(Normal)
+    Spill => Ok(Spill)
+    Array => Err(())
+  }
+}
+
+///|
 /// 書き込みでセルの書式をどう変えるか。
 #derive(Eq, Debug)
 pub(all) enum StyleWrite {

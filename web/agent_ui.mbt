@@ -20,6 +20,8 @@ priv struct AgentCell {
   /// 書き込みの前と後の中身（changes の before と after）。一覧から元に戻す本文を作る
   before : @view.Entry
   after : @view.Entry
+  /// before が式なら、その種類（changes の before_kind）。元の種類で書き戻す
+  before_kind : @view.FormulaKindRead?
 }
 
 ///|
@@ -122,7 +124,9 @@ fn AgentWrite::expandable(self : AgentWrite) -> Bool {
 /// 一覧から元に戻す POST /api/set の本文。変えたセルを before へ書き、expect を after にする（その後にほかで変わった
 /// セルはサーバーが書かずに skipped で返す）。人の書き込みとして送るので、戻したセルはエージェントの一覧から外れ、
 /// 人の記録（xcel changes）に入る（エージェントが、人が戻したことを読める）。
-/// 削除を含む書き込みとシートをまたぐ書き込みは、1 本の set で戻せないので None（半端に戻すボタンを出さない）。
+/// 式は書く前の種類（普通の式か、こぼれる式か）で書き戻す。
+/// 削除を含む書き込み、シートをまたぐ書き込み、前が配列数式のセルを含む書き込みは、1 本の set で戻せないので None
+/// （半端に戻すボタンを出さない）。
 fn AgentWrite::revert_body(
   self : AgentWrite,
   client : String,
@@ -132,19 +136,25 @@ fn AgentWrite::revert_body(
     self.cells.iter().all(c => c.sheet == self.sheet) else {
     return None
   }
-  Some({
-    sheet: self.sheet,
-    cells: self.cells.map(c => {
+  let cells = []
+  for c in self.cells {
+    let kind = match c.before_kind {
+      Some(k) =>
+        match k.to_write() {
+          Ok(w) => Some(w)
+          Err(_) => return None
+        }
+      None => None
+    }
+    cells.push(@view.CellWrite::{
       at: c.at,
       entry: c.before,
       expect: Some(c.after),
       style: None,
-      kind: None,
-    }),
-    client,
-    base: None,
-    undoes: None,
-  })
+      kind,
+    })
+  }
+  Some({ sheet: self.sheet, cells, client, base: None, undoes: None, })
 }
 
 ///|
@@ -240,6 +250,7 @@ fn agent_rows_of(j : Json) -> Array[AgentWrite]? {
       what: entry_text(bj) + " → " + entry_text(aj),
       before,
       after,
+      before_kind: field(c, "before_kind").bind(@view.kind_read_of_json),
     })
   }
   for r in list("removed") {

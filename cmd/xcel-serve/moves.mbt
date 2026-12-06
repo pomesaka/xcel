@@ -169,25 +169,32 @@ fn apply_move(
     }
   }
   let (mine, theirs) = edits.logs(req.client)
-  let touched : Array[(@core.Sheet, @core.CellRef, @view.Entry)] = []
+  // （シート, 番地, 移動の前の中身, その式の種類）
+  let touched : Array[
+    (@core.Sheet, @core.CellRef, @view.Entry, @view.FormulaKindRead?),
+  ] = []
   // 移動は、中身の変わるセル（元の範囲のセルと、先で置かれるか上書きされるセル）を書き手の記録に入れる
   {
     for p in src.cells_within(mv.from) {
       if mv.moved(src.name(), p.0) is Some(to) {
-        touched.push((src, p.0, human_entry(state, src, p.0)))
-        touched.push((dst, to, human_entry(state, dst, to)))
+        touched.push(
+          (src, p.0, human_entry(state, src, p.0), human_kind(state, src, p.0)),
+        )
+        touched.push(
+          (dst, to, human_entry(state, dst, to), human_kind(state, dst, to)),
+        )
       }
     }
     for o in overwritten {
-      touched.push((dst, o.at, o.entry))
+      touched.push((dst, o.at, o.entry, human_kind(state, dst, o.at)))
     }
   }
   // 相手の記録は、動いたセルの分を先の番地へ移す（相手が書いた中身は先にある）。先の before は移動の前の
   // 先の中身。動かさずに上書きしたセルの記録は、set と同じく外す
   let carried = carry_pending(theirs.cells, mv, key => {
     match state.book.sheet(key.sheet) {
-      Some(s) => human_entry(state, s, key.at)
-      None => Value(Empty)
+      Some(s) => (human_entry(state, s, key.at), human_kind(state, s, key.at))
+      None => (Value(Empty), None)
     }
   })
   let done = match undoing {
@@ -260,7 +267,7 @@ fn apply_move(
   }
   let undo = { ..undo, expect: Some(expect), }
   for t in touched {
-    mine.track({ sheet: t.0.name(), at: t.1, }, t.2, version~)
+    mine.track({ sheet: t.0.name(), at: t.1, }, t.2, before_kind=t.3, version~)
   }
   // 相手のセルを動かした先は、中身が相手のものなので相手の記録に残し、書き手の記録からは外す（1 つのセルは片方の記録だけ）
   for key, _ in theirs.cells {
@@ -274,6 +281,10 @@ fn apply_move(
         req.client,
         { sheet: r.sheet, at: r.at, },
         Formula(@formula.display_formula(r.before)),
+        // 綴りだけが変わり、式の種類は今のセルと同じ
+        before_kind=@view.kind_read_of_cell(
+          state.book.sheet(r.sheet).bind(s => s.get(r.at)),
+        ),
         changed=true,
         version~,
       )
@@ -414,12 +425,12 @@ fn move_undo(
 
 ///|
 /// エージェントの移動 mv の後の、人の変更の記録。動いたセルの記録は先の番地へ移し、before を移動の前の先の中身
-/// （dest_before）にする。版は動く前の記録のまま（中身を書いたのは記録の書き手で、移動した書き手でない）。
+/// （dest_before。中身とその式の種類）にする。版は動く前の記録のまま（中身を書いたのは記録の書き手で、移動した書き手でない）。
 /// 動かずに上書きされたセルの記録は外す。ほかの記録はそのまま。
 fn carry_pending(
   pending : Map[@calc.CellKey, Tracked],
   mv : @core.RangeMove,
-  dest_before : (@calc.CellKey) -> @view.Entry,
+  dest_before : (@calc.CellKey) -> (@view.Entry, @view.FormulaKindRead?),
 ) -> Map[@calc.CellKey, Tracked] {
   let out : Map[@calc.CellKey, Tracked] = Map([])
   let carried : Array[(@calc.CellKey, Int32)] = []
@@ -433,7 +444,8 @@ fn carry_pending(
     }
   }
   for c in carried {
-    out[c.0] = { before: dest_before(c.0), version: c.1, }
+    let (before, before_kind) = dest_before(c.0)
+    out[c.0] = { before, before_kind, version: c.1, }
   }
   out
 }

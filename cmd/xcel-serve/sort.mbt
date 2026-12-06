@@ -103,7 +103,8 @@ fn apply_sort(
     }
   }
   // 並べ替えは、中身の変わるセルを書き手の記録に入れる。前の中身を控え、並べた後に比べる
-  let before : Array[(@core.CellRef, @view.Entry)] = []
+  // （番地, 並べる前の中身, その式の種類）
+  let before : Array[(@core.CellRef, @view.Entry, @view.FormulaKindRead?)] = []
   {
     let start = range.start.row
     for i, row in order.rows {
@@ -112,7 +113,9 @@ fn apply_sort(
       }
       for col = range.start.col; col <= range.end.col; col = col + 1 {
         let at : @core.CellRef = { row: start + i, col, }
-        before.push((at, human_entry(state, sheet, at)))
+        before.push(
+          (at, human_entry(state, sheet, at), human_kind(state, sheet, at)),
+        )
       }
     }
   }
@@ -161,6 +164,7 @@ fn apply_sort(
         req.client,
         { sheet: name, at: p.0, },
         p.1,
+        before_kind=p.2,
         changed=true,
         version~,
       )

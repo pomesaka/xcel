@@ -167,17 +167,45 @@ fn human_entry(
 }
 
 ///|
-/// 書いたセルを記録する。記録にまだ無いときだけ、書く直前の中身を残す（2 回目からは最初の中身のまま）。
+/// 書いたセルを記録する。記録にまだ無いときだけ、書く直前の中身と式の種類を残す（2 回目からは最初の中身のまま）。
 /// 版は書くたびに、書いている書き込みが上げる版 version にする。
 fn ChangeLog::track(
   self : ChangeLog,
   key : @calc.CellKey,
   before : @view.Entry,
+  before_kind~ : @view.FormulaKindRead?,
   version~ : Int32,
 ) -> Unit {
   match self.cells.get(key) {
     Some(t) => self.cells[key] = { ..t, version, }
-    None => self.cells[key] = { before, version, }
+    None => self.cells[key] = { before, before_kind, version, }
+  }
+}
+
+///|
+/// set で書く直前の中身 before の式の種類。before が式でない（こぼれた先のセルを含む）なら None。
+fn before_kind_of(
+  before : @view.Entry,
+  current : @core.Cell?,
+) -> @view.FormulaKindRead? {
+  if before is Formula(_) {
+    @view.kind_read_of_cell(current)
+  } else {
+    None
+  }
+}
+
+///|
+/// 人の見方の中身（human_entry）の式の種類。こぼれた先のセルは式を持たないので None。
+fn human_kind(
+  state : State,
+  sheet : @core.Sheet,
+  at : @core.CellRef,
+) -> @view.FormulaKindRead? {
+  if state.calc.is_spilled(sheet.name(), at) {
+    None
+  } else {
+    @view.kind_read_of_cell(sheet.get(at))
   }
 }
 
@@ -456,6 +484,7 @@ fn apply_set(
           req.client,
           { sheet: name, at: w.at, },
           before,
+          before_kind=before_kind_of(before, current),
           changed=human_entry(state, sheet, w.at) != before,
           version=edits.version + 1,
         )
@@ -488,11 +517,9 @@ fn apply_set(
             } else {
               None
             },
-            before_kind: if before is Formula(_) {
-              @view.kind_write_of_cell(current)
-            } else {
-              None
-            },
+            before_kind: before_kind_of(before, current).bind(k => {
+              k.to_write().to_option()
+            }),
           }.to_json(),
         )
       }
@@ -617,7 +644,7 @@ fn changes_json(
         }
       None => ""
     }
-    let j : Json = {
+    let j : Map[String, Json] = {
       "sheet": Json::string(key.sheet),
       "at": Json::string(key.at.to_a1()),
       "before": t.before.to_json(),
@@ -626,7 +653,11 @@ fn changes_json(
       // 同じ版のセルは 1 回の書き込みで変わった
       "version": Json::number(t.version.to_double()),
     }
-    j
+    // before が式なら、その種類。一覧から元に戻す人が、元の種類で書き戻す
+    if t.before_kind is Some(k) {
+      j["before_kind"] = k.to_json()
+    }
+    Json::object(j)
   })
   let removed = log.removed.map(r => r.to_json())
   if clear {
@@ -1179,8 +1210,14 @@ fn track_renamed(
 ) -> Unit {
   for key, text in before {
     match book.sheet(key.sheet).bind(s => s.get(key.at)) {
-      Some({ formula: Some(f), .. }) if f.text != text =>
-        log.track(key, Formula(@formula.display_formula(text)), version~)
+      Some({ formula: Some(f), .. } as cell) if f.text != text =>
+        // 綴りだけが変わり、式の種類は書く前と同じ
+        log.track(
+          key,
+          Formula(@formula.display_formula(text)),
+          before_kind=@view.kind_read_of_cell(Some(cell)),
+          version~,
+        )
       _ => ()
     }
   }

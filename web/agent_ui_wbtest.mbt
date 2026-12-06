@@ -244,12 +244,22 @@ test "no_undo_hint: 戻す歩が無く Claude の変更があるときだけ、�
 ///|
 test "revert_body: 1 つのシートのセルだけの書き込みを、before へ after の expect 付きで戻す本文にする" {
   let at = (a : String) => @core.CellRef::parse(a).unwrap()
-  let cell = (sheet : String, a : String) => AgentCell::{
+  // 前が式 before で、その種類が kind のセル
+  let with_before = (
+    sheet : String,
+    a : String,
+    before : @view.Entry,
+    kind : @view.FormulaKindRead?,
+  ) => AgentCell::{
     sheet,
     at: at(a),
     what: "",
-    before: Value(Empty),
+    before,
     after: Formula("A1+1"),
+    before_kind: kind,
+  }
+  let cell = (sheet : String, a : String) => {
+    with_before(sheet, a, Value(Empty), None)
   }
   let w = (removed : (String, @core.Range?)?, cells : Array[AgentCell]) => AgentWrite::{
     version: 3,
@@ -266,6 +276,28 @@ test "revert_body: 1 つのシートのセルだけの書き込みを、before �
         "{\"sheet\":\"S\",\"cells\":[{\"at\":\"A2\",\"value\":null,\"expect\":{\"formula\":\"A1+1\"}},{\"at\":\"B2\",\"value\":null,\"expect\":{\"formula\":\"A1+1\"}}],\"client\":\"me\"}",
       ),
     ),
+    (
+      "前が普通の式は normal で書き戻す",
+      w(None, [with_before("S", "A2", Formula("B1"), Some(Normal))]),
+      Some(
+        "{\"sheet\":\"S\",\"cells\":[{\"at\":\"A2\",\"formula\":\"B1\",\"kind\":\"normal\",\"expect\":{\"formula\":\"A1+1\"}}],\"client\":\"me\"}",
+      ),
+    ),
+    (
+      "前がこぼれる式は spill で書き戻す",
+      w(None, [with_before("S", "A2", Formula("B1:B3"), Some(Spill))]),
+      Some(
+        "{\"sheet\":\"S\",\"cells\":[{\"at\":\"A2\",\"formula\":\"B1:B3\",\"kind\":\"spill\",\"expect\":{\"formula\":\"A1+1\"}}],\"client\":\"me\"}",
+      ),
+    ),
+    (
+      "前が配列数式のセルを含む",
+      w(None, [
+        cell("S", "A2"),
+        with_before("S", "B2", Formula("B1:B3*2"), Some(Array)),
+      ]),
+      None,
+    ),
     ("シートをまたぐ", w(None, [cell("S", "A2"), cell("T", "A2")]), None),
     ("削除を含む", w(Some(("3行目", None)), [cell("S", "A2")]), None),
     ("セルが無い", w(None, []), None),
@@ -276,5 +308,34 @@ test "revert_body: 1 つのシートのセルだけの書き込みを、before �
       c.2,
       msg=c.0,
     )
+  }
+}
+
+///|
+test "agent_rows_of: before_kind を読み、無い、読めないものは None" {
+  let change = (kind : Json?) => {
+    let o : Map[String, Json] = {
+      "sheet": "S",
+      "at": "A1",
+      "before": { "formula": "B1" },
+      "after": { "value": 1 },
+      "version": 2,
+    }
+    if kind is Some(k) {
+      o["before_kind"] = k
+    }
+    Json::object(o)
+  }
+  // (名前, before_kind, 読んだ種類)
+  let cases : Array[(String, Json?, @view.FormulaKindRead?)] = [
+    ("normal", Some(Json::string("normal")), Some(Normal)),
+    ("spill", Some(Json::string("spill")), Some(Spill)),
+    ("array", Some(Json::string("array")), Some(Array)),
+    ("無い", None, None),
+    ("読めない", Some(Json::string("x")), None),
+  ]
+  for c in cases {
+    let rows = agent_rows_of({ "changes": [change(c.1)], "removed": [] })
+    assert_eq(rows.map(r => r[0].cells[0].before_kind), Some(c.2), msg=c.0)
   }
 }
