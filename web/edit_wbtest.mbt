@@ -1295,7 +1295,7 @@ test "pop_sendable: 並びの版が same_rows にあるか、最後の event よ
 }
 
 ///|
-test "key_action: ⌘矢印、Home、⌘Home、PageUp と PageDown（⌥ で横）。編集中は使わない" {
+test "key_action: ⌘矢印、Home、⌘Home、PageUp と PageDown（⌥ で横）。編集中は使わない。編集中の ⌥Enter は改行" {
   // (キー, shift, cmd, alt, editing, 期待)
   let cases : Array[(String, Bool, Bool, Bool, Bool, KeyAction)] = [
     ("ArrowUp", false, true, false, false, Edge(Up, false)),
@@ -1320,6 +1320,12 @@ test "key_action: ⌘矢印、Home、⌘Home、PageUp と PageDown（⌥ で横�
     ("Home", false, true, false, true, Pass),
     ("PageDown", false, false, false, true, Pass),
     ("PageDown", false, false, true, true, Pass),
+    // 編集中の ⌥Enter、⌃⌥Enter（cmd は Ctrl も含む）、⇧⌥Enter は改行。編集していなければ ⌥ を見ない
+    ("Enter", false, false, true, true, NewLine),
+    ("Enter", false, true, true, true, NewLine),
+    ("Enter", true, false, true, true, NewLine),
+    ("Enter", false, false, false, true, Commit(1, 0)),
+    ("Enter", false, false, true, false, Advance(1, 0)),
   ]
   for c in cases {
     assert_eq(

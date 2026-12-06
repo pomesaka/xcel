@@ -442,6 +442,35 @@ test "set: 標準のセルにだけ打った形の形式を当て、元に戻す
 }
 
 ///|
+test "set: 改行のある文字は折り返しを当て、元に戻すと書式も戻る" {
+  let s = write_state()
+  let e = Edits::new()
+  let text = (a1 : String, t : String) => {
+    "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"\{a1}\",\"value\":\"\{t}\"}],\"client\":\"c1\"}"
+  }
+  let (_, reply, _) = send(s, e, text("D1", "a\\nb"))
+  let wrapped = style_at(s, "D1").unwrap()
+  assert_true(s.book.styles.cell_formats[wrapped].wrap)
+  assert_eq(
+    get(reply, "written").stringify(),
+    "[{\"at\":\"D1\",\"before\":{\"value\":null},\"after\":{\"value\":\"a\\nb\"},\"style_before\":0,\"style_after\":\{wrapped}}]",
+  )
+  // もう 1 つのセルにも同じ書式を使い回し、折り返すセルには当て直さない
+  send(s, e, text("E1", "c\\nd")) |> ignore
+  assert_eq(style_at(s, "E1"), Some(wrapped))
+  let (_, again, _) = send(s, e, text("E1", "x\\ny"))
+  assert_true(!get(again, "written").stringify().contains("style_before"))
+  // 改行の無い文字には当てない
+  send(s, e, text("F1", "plain")) |> ignore
+  assert_eq(style_at(s, "F1"), Some(0))
+  // 元に戻すと、中身と書式が書く前に戻る
+  let (_, back, _) = send(s, e, revert_body(reply, "c1"))
+  assert_eq(get(back, "skipped").stringify(), "[]")
+  assert_eq(entry_at(s, "Zeta", "D1"), Value(Empty))
+  assert_eq(style_at(s, "D1"), Some(0))
+}
+
+///|
 test "set: 書いた後に書式が替わったセルは、元に戻すで値も書式も戻さない" {
   let s = write_state()
   let e = Edits::new()

@@ -16,6 +16,8 @@ priv enum KeyAction {
   Extend(Int32, Int32)
   /// 編集を確定して、打つ先を Advance と同じく次へ送る。
   Commit(Int32, Int32)
+  /// 編集中の文字の caret の位置に改行を入れる（Excel の Alt+Enter。Mac は ⌥Enter か ⌃⌥Enter）。
+  NewLine
   /// 編集を取り消す（書かない）。
   Cancel
   /// 今の中身で編集を始める（F2）。
@@ -55,6 +57,7 @@ fn key_action(
   let back = if shift { -1 } else { 1 }
   if editing {
     return match key {
+      "Enter" if alt => NewLine
       "Enter" => Commit(back, 0)
       "Tab" => Commit(0, back)
       "Escape" => Cancel

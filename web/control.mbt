@@ -617,6 +617,11 @@ fn on_key(
       commit(app, dr, dc)
       true
     }
+    NewLine => {
+      // 差し込みは input の知らせを出すので、数式バーへの写しと参照の色は on_input が合わせる
+      insert_newline()
+      true
+    }
     Cancel => {
       end_edit(app)
       true

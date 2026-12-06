@@ -180,7 +180,8 @@ xcel table plan.xlsx --sheet WBS --header-rows 3 --range A3:F40 --as xwb \
 - サーバーが断った返事（シートが無い、式が読めない、保存できない）は、ほかのコマンドの誤りと同じく、終了コード 1 と標準エラーの `{"error"}`。`skipped` で終了コード 1 になるときは、返事を標準出力に出す
 - 日付は、サーバーが開いたブックの基準（1900 年か 1904 年）のシリアル値にして書く
 - こぼれる式がこぼした値のセル（持ち主でない、範囲の中のセル）の `before` と、人の変更の一覧の中身は空（`{"value": null}`）。こぼした値を書き戻すと範囲を塞ぐので、人が書いた中身と見ない
-- `style_before` と `style_after` は、書き込みでセルの書式を変えたとき（標準のセルに日付を打った）だけ付く、書く前と書いた後の書式の番号。画面の元に戻すは、本文の `"style": style_before, "style_expect": style_after` で書式も戻す。今の書式が `style_expect` と違えば（書いた後に `xcel format` などで替わった）、値も書式も戻さず `skipped` の `why` を `changed` にし、今の書式を `style_now` に入れる
+- `style_before` と `style_after` は、書き込みでセルの書式を変えたとき（標準のセルに日付を打った、折り返さないセルに改行のある文字を書いた）だけ付く、書く前と書いた後の書式の番号。画面の元に戻すは、本文の `"style": style_before, "style_expect": style_after` で書式も戻す。今の書式が `style_expect` と違えば（書いた後に `xcel format` などで替わった）、値も書式も戻さず `skipped` の `why` を `changed` にし、今の書式を `style_now` に入れる
+- 改行（`\n`）のある文字を書くと、そのセルに折り返し（xlsx の`wrapText`）を当て、改行が格子に見えるようにする（Excel で Alt+Enter を打ったときと同じ）。styles.xml の無いブックは値だけを書く。外すのは`xcel format --no-wrap`
 - 本文の `"style_set": 書式の番号` は、今の書式に関わらずその書式を当てる。画面の貼り付けが、同じブックの元のセルの書式を写すのに使う。`num_fmt`、`style` とは一緒に書けない。書式だけを変えた書き込みは、人の変更の一覧に入らない
 
 ## 書式を変える

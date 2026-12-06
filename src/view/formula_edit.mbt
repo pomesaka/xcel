@@ -22,7 +22,14 @@ pub fn ref_insert_point(text : String, caret : Int32) -> Bool {
   }
   guard quotes % 2 == 0 else { return false }
   let mut i = caret - 1
-  while i > 0 && text[i] == ' ' {
+  // 式の字句と同じく、空白、タブ、改行（⌥Enter で入れた）を読み飛ばす
+  while i > 0 &&
+        (
+          text[i] == ' ' ||
+          text[i] == '\n' ||
+          text[i] == '\r' ||
+          text[i] == '\t'
+        ) {
     i -= 1
   }
   match text[i] {
