@@ -23,8 +23,8 @@ test "POST /api/rows/hidden と /api/cols/hidden: 隠れを替え、版を 1 上
   assert_eq(get(reply, "axis"), "rows")
   assert_eq(get(reply, "hidden"), true)
   assert_eq(get(reply, "before"), [
-    { "at": 1, "count": 1, "hidden": false },
-    { "at": 2, "count": 1, "hidden": true },
+    { "at": 1, "count": 1, "hidden": false, "expect": true },
+    { "at": 2, "count": 1, "hidden": true, "expect": true },
   ])
   // A2 を隠したので D1 が 3 から 1 に変わる
   assert_eq(get(reply, "changed"), 1)
@@ -84,4 +84,29 @@ test "POST /api/rows/hidden と /api/cols/hidden: 誤った要求は断り、何
     let z = s.book.sheet("Zeta").unwrap()
     assert_eq((z.row_hidden(0), z.column_hidden(0)), (false, false), msg=c.1)
   }
+}
+
+///|
+test "POST /api/rows/hidden: 元に戻すは、書いた後にほかで見せた行を飛ばし、skipped に今の隠れを返す" {
+  let s = write_state()
+  let e = Edits::new()
+  let z = s.book.sheet("Zeta").unwrap()
+  let (_, reply, _) = handle_hidden(
+    s,
+    e,
+    Rows,
+    "{\"sheet\":\"Zeta\",\"at\":1,\"count\":3,\"hidden\":true}",
+  )
+  // 書いた後に、ほかの書き手が 3 行目を見せる
+  s.calc.set_hidden("Zeta", Rows, 2, 2, false).unwrap() |> ignore
+  guard get(reply, "before") is Array([Object(b)]) else { fail("before") }
+  b["sheet"] = Json::string("Zeta")
+  let (status, undo, _) = handle_hidden(s, e, Rows, Json::object(b).stringify())
+  assert_eq(status, 200)
+  assert_eq([1, 2, 3].map(r => z.row_hidden(r)), [false, false, false])
+  assert_eq(get(undo, "skipped"), [{ "at": 2, "count": 1, "hidden": false }])
+  assert_eq(get(undo, "before"), [
+    { "at": 1, "count": 1, "hidden": true, "expect": false },
+    { "at": 3, "count": 1, "hidden": true, "expect": false },
+  ])
 }

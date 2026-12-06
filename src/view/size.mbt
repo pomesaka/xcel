@@ -1,7 +1,9 @@
 ///|
 /// POST /api/rows/height と /api/cols/width の本文。
-/// `{"sheet", "at": 0 から数えた行か列, "count"?: 数（既定 1）, "height" か "width": 数 | null, "base"?: 読んだ版}`。
-/// null はシートの既定の大きさに戻す。行か列かは口で決まる。
+/// `{"sheet", "at": 0 から数えた行か列, "count"?: 数（既定 1）, "height" か "width": 数 | null, "expect"?: 数 | null,
+/// "base"?: 読んだ版}`。null はシートの既定の大きさに戻す。行か列かは口で決まる。
+/// expect は、元に戻すときに返事の before が付ける、書いた後の大きさ。今の大きさが違う行か列は書かずに飛ばす
+/// （書いた後にほかで変えた大きさを、元に戻すが上書きしないため）。省けば全部を書く。
 #derive(Eq, Debug)
 pub(all) struct SizeBody {
   sheet : String
@@ -9,6 +11,8 @@ pub(all) struct SizeBody {
   at : Int32
   count : Int32
   size : Double?
+  /// None は比べない。Some(None) は「既定の大きさ」のはず
+  expect : Double??
   base : Int32?
 }
 
@@ -67,12 +71,19 @@ pub fn parse_size_body(j : Json, axis : @core.Axis) -> Result[SizeBody, String] 
         "\{key} に 0 より大きく \{limit} 以下の数か、既定に戻す null を書く",
       )
   }
+  let expect = match o.get("expect") {
+    None => None
+    Some(Null) => Some(None)
+    Some(Number(n, ..)) => Some(Some(n))
+    Some(_) => return Err("expect は書いた後の大きさ（数か null）")
+  }
   Ok({
     sheet: span.sheet,
     axis,
     at: span.at,
     count: span.count,
     size,
+    expect,
     base: span.base,
   })
 }
@@ -84,12 +95,21 @@ pub fn SizeBody::to_json(self : SizeBody) -> Json {
     "at": Json::number(self.at.to_double()),
     "count": Json::number(self.count.to_double()),
   }
-  o[size_key(self.axis)] = match self.size {
-    Some(n) => Json::number(n)
-    None => Json::null()
+  o[size_key(self.axis)] = size_json(self.size)
+  if self.expect is Some(e) {
+    o["expect"] = size_json(e)
   }
   if self.base is Some(b) {
     o["base"] = Json::number(b.to_double())
   }
   Json::object(o)
+}
+
+///|
+/// 大きさの JSON。null は既定の大きさ。
+pub fn size_json(s : Double?) -> Json {
+  match s {
+    Some(n) => Json::number(n)
+    None => Json::null()
+  }
 }
