@@ -43,7 +43,7 @@ priv struct Removal {
 
 ///|
 /// changes の removed の 1 件の JSON。
-/// `{"sheet", "range": "3:5" | "B:C" | "B2:C4", "shift": "up" | "left", "cells": [{"at", "before"}], "more"?}`。
+/// `{"sheet", "range": "3:5" | "B:C" | "B2:C4", "version", "shift": "up" | "left", "cells": [{"at", "before"}], "more"?}`。
 /// cells は先頭の REMOVED_CELLS_SHOWN 件までで、残りの件数を more に書く。
 fn Removal::to_json(self : Removal) -> Json {
   let r = lines_range(self.edit)
@@ -540,6 +540,12 @@ fn apply_set(
 }
 
 ///|
+/// 記録したセル key の今の中身。シートが無くなったセルは None（一覧に出さない）。
+fn now_of(state : State, key : @calc.CellKey) -> @view.Entry? {
+  state.book.sheet(key.sheet).map(s => human_entry(state, s, key.at))
+}
+
+///|
 /// 記録 log の、今の一覧に出すセル（pending_changes。シートの並び、行、列の順）。
 fn pending_of(
   state : State,
@@ -549,22 +555,21 @@ fn pending_of(
   let order = fn(key : @calc.CellKey) -> Int32? {
     sheets.search_by(s => s.name() == key.sheet)
   }
-  let now = fn(key : @calc.CellKey) -> @view.Entry {
-    match state.book.sheet(key.sheet) {
-      Some(s) => human_entry(state, s, key.at)
-      None => Value(Empty)
-    }
-  }
-  pending_changes(log.cells, order, now)
+  pending_changes(log.cells, order, key => {
+    now_of(state, key).unwrap_or(Value(Empty))
+  })
 }
 
 ///|
-/// エージェントの変更の一覧に出る書き込みの数（画面の帯のボタンの件数）。一覧に出るセルの版と、消した帯の版を、
-/// 重ねずに数える（削除で意味の変わった式は、削除と同じ版で記録する）。
+/// エージェントの変更の一覧に出る書き込みの数（画面の帯のボタンの件数）。一覧に出るセル（pending_changes と同じ
+/// 決まり。シートがあり、今の中身が before と違う）の版と、消した帯の版を、重ねずに数える（削除で意味の変わった式は、
+/// 削除と同じ版で記録する）。書き込みの event のたびに数えるので、pending_of と違って並べない。
 fn agent_writes(state : State, edits : Edits) -> Int32 {
   let versions : @hashset.HashSet[Int32] = HashSet([])
-  for c in pending_of(state, edits.agent) {
-    versions.insert(c.1.version)
+  for key, t in edits.agent.cells {
+    if now_of(state, key) is Some(now) && now != t.before {
+      versions.insert(t.version)
+    }
   }
   for r in edits.agent.removed {
     versions.insert(r.version)

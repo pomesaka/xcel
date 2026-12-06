@@ -513,9 +513,8 @@ fn flash_event(app : App, name : String, j : Json) -> Unit {
     Some(Number(n, ..)) => Some(n.to_int())
     _ => None
   }
-  let client = str(field(j, "client"))
-  agent_writes_event(app, writes, cli=client is Some(""))
-  guard client is Some(client) &&
+  agent_writes_event(app, writes)
+  guard str(field(j, "client")) is Some(client) &&
     author_of(client, app.client) is Some(author) &&
     changed_of_event(name, j) is Some(c) else {
     return

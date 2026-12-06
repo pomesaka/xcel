@@ -136,8 +136,9 @@ fn entry_text(j : Json) -> String {
 
 ///|
 /// GET /api/agent-changes の返事から、一覧の行。changes と removed を（version, シート）でまとめ、新しい版から並べる。
-/// 同じ版の中は、出てきた順（changes はシートの並び、行、列の順）。
-fn agent_writes_of(j : Json) -> Array[AgentWrite] {
+/// 同じ版の中は、出てきた順（changes はシートの並び、行、列の順）。version の無い件があれば None（画面と違う版の
+/// サーバー。別々の書き込みを 1 行にまとめて見せない）。
+fn agent_rows_of(j : Json) -> Array[AgentWrite]? {
   let list = (key : String) => {
     match field(j, key) {
       Some(Array(a)) => a
@@ -146,8 +147,8 @@ fn agent_writes_of(j : Json) -> Array[AgentWrite] {
   }
   let version = (x : Json) => {
     match field(x, "version") {
-      Some(Number(n, ..)) => n.to_int()
-      _ => 0
+      Some(Number(n, ..)) => Some(n.to_int())
+      _ => None
     }
   }
   let out : Array[AgentWrite] = []
@@ -168,20 +169,19 @@ fn agent_writes_of(j : Json) -> Array[AgentWrite] {
       str(field(c, "at")).bind(a => @core.CellRef::parse(a)) is Some(at) else {
       continue
     }
+    guard version(c) is Some(v) else { return None }
     let before = entry_text(field(c, "before").unwrap_or(Json::null()))
     let after = entry_text(field(c, "after").unwrap_or(Json::null()))
-    out[group(version(c), sheet)].cells.push({
-      at,
-      what: before + " → " + after,
-    })
+    out[group(v, sheet)].cells.push({ at, what: before + " → " + after, })
   }
   for r in list("removed") {
     guard str(field(r, "sheet")) is Some(sheet) &&
       str(field(r, "range")) is Some(range) else {
       continue
     }
+    guard version(r) is Some(v) else { return None }
     // 消した所は詰まって無いので、消した所の境（詰めた後の最初の行か列）へ移る
-    let i = group(version(r), sheet)
+    let i = group(v, sheet)
     out[i] = {
       ..out[i],
       removed: Some((removed_text(range), removed_at(range))),
@@ -197,7 +197,7 @@ fn agent_writes_of(j : Json) -> Array[AgentWrite] {
       a.0.compare(b.0)
     }
   })
-  order.map(p => p.1)
+  Some(order.map(p => p.1))
 }
 
 ///|
@@ -317,7 +317,17 @@ fn load_agent_changes(app : App) -> Unit {
       )
     } else {
       let j = @json.parse(body) catch { _ => Json::null() }
-      p.load = Ready(agent_writes_of(j))
+      match agent_rows_of(j) {
+        Some(rows) => {
+          p.load = Ready(rows)
+          // 記録から消えた書き込みの開いた印を捨てる（「見た」の前でも、人の上書きで消えた書き込みがある）
+          p.opened.retain(k => rows.iter().any(w => w.key() == k))
+        }
+        None =>
+          p.load = Failed(
+            "エージェントの変更の形を読めなかった。xcel-serve と画面を同じ版でビルドし直す",
+          )
+      }
     }
     render_agent(app)
     if p.stale {
@@ -329,7 +339,7 @@ fn load_agent_changes(app : App) -> Unit {
 
 ///|
 /// パネルを開く（帯のボタン、⌘⌥A、帯の知らせの「一覧を開く」）。コメントのパネルは閉じる（同じ置き場）。
-/// 読めている一覧は読み直す間も出しておく（ボタンの件数を消さない）。
+/// 読めている一覧は読み直す間も出しておく（読み直すたびに「読んでいる…」へ戻して行の focus を失わない）。
 fn open_agent_changes(app : App) -> Unit {
   set_side(app, Agent)
   if app.agent.load is Failed(_) {
@@ -340,28 +350,18 @@ fn open_agent_changes(app : App) -> Unit {
 }
 
 ///|
-/// 版を上げる event か GET /api/book の agent_writes（見ていない書き込みの数。無ければ None）を受けた後の
-/// （ボタンの件数, 一覧を読み直すか）。一覧は開いている間だけ、件数が変わったか CLI の変更なら読み直す
-/// （人が上書きしてエージェントの変更が減ることもある）。閉じていれば読まない（数千のセルの一覧を送らせない）。
-fn agent_event(
-  current : Int32,
-  writes : Int32?,
-  cli~ : Bool,
-  open~ : Bool,
-) -> (Int32, Bool) {
-  let now = writes.unwrap_or(current)
-  (now, open && (now != current || cli))
+/// 版を上げる event、GET /api/book、「見た」の event の agent_writes（見ていない書き込みの数。無ければ None）を
+/// 受けた後の（ボタンの件数, 一覧を読み直すか）。一覧は開いている間だけ、どの event でも読み直す（人が
+/// 複数セルの書き込みの 1 セルだけを上書きすると、件数は同じでも一覧が変わる）。閉じていれば読まない（数千の
+/// セルの一覧を送らせない）。
+fn agent_event(current : Int32, writes : Int32?, open~ : Bool) -> (Int32, Bool) {
+  (writes.unwrap_or(current), open)
 }
 
 ///|
-fn agent_writes_event(app : App, writes : Int32?, cli~ : Bool) -> Unit {
+fn agent_writes_event(app : App, writes : Int32?) -> Unit {
   let p = app.agent
-  let (now, reload) = agent_event(
-    p.writes,
-    writes,
-    cli~,
-    open=app.side is Agent,
-  )
+  let (now, reload) = agent_event(p.writes, writes, open=app.side is Agent)
   let changed = now != p.writes
   p.writes = now
   if reload {

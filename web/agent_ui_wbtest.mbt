@@ -1,5 +1,5 @@
 ///|
-test "agent_writes_of: 1 セルの書き込みは「前 → 後」、消した帯は「削除した」で、移る先は左上か境" {
+test "agent_rows_of: 1 セルの書き込みは「前 → 後」、消した帯は「削除した」で、移る先は左上か境" {
   let j : Json = {
     "changes": [
       {
@@ -32,9 +32,9 @@ test "agent_writes_of: 1 セルの書き込みは「前 → 後」、消した�
     ],
   }
   assert_eq(
-    agent_writes_of(j).map(w => {
-      (w.place(), w.what(), w.at().map(a => a.to_a1()))
-    }),
+    agent_rows_of(j)
+    .unwrap()
+    .map(w => (w.place(), w.what(), w.at().map(a => a.to_a1()))),
     [
       ("S!B2:C4", "削除した", Some("B2")),
       ("S!250行目", "削除した", Some("A250")),
@@ -48,7 +48,7 @@ test "agent_writes_of: 1 セルの書き込みは「前 → 後」、消した�
 }
 
 ///|
-test "agent_writes_of: 同じ版の変更は 1 行にまとめ、新しい版から並べ、シートごとに分ける" {
+test "agent_rows_of: 同じ版の変更は 1 行にまとめ、新しい版から並べ、シートごとに分ける" {
   let cell = (sheet : String, at : String, v : Int32) => {
     let c : Json = {
       "sheet": sheet,
@@ -87,22 +87,13 @@ test "agent_writes_of: 同じ版の変更は 1 行にまとめ、新しい版か
       [{ "sheet": "S", "range": "3:5", "version": 4 }],
       [("S!3〜5行目", "削除した", true, 1)],
     ),
-    (
-      "版の無い返事（古いサーバー）は 1 つにまとまる",
-      [
-        { "sheet": "S", "at": "A1", "before": {}, "after": { "value": 1 } },
-        { "sheet": "S", "at": "A2", "before": {}, "after": { "value": 1 } },
-      ],
-      [],
-      [("S!A1:A2", "2 セル", true, 2)],
-    ),
   ]
   for c in cases {
     let j : Json = { "changes": Json::array(c.1), "removed": Json::array(c.2) }
     assert_eq(
-      agent_writes_of(j).map(w => {
-        (w.place(), w.what(), w.expandable(), w.cells.length())
-      }),
+      agent_rows_of(j)
+      .unwrap()
+      .map(w => (w.place(), w.what(), w.expandable(), w.cells.length())),
       c.3,
       msg=c.0,
     )
@@ -123,7 +114,7 @@ test "AgentPanel::model: 開いた行だけにセルを入れ、上限を超え�
   })
   let p = AgentPanel::new()
   p.load = Ready(
-    agent_writes_of({ "changes": Json::array(changes), "removed": [] }),
+    agent_rows_of({ "changes": Json::array(changes), "removed": [] }).unwrap(),
   )
   p.writes = 1
   let row = (m : Json) => {
@@ -145,14 +136,13 @@ test "AgentPanel::model: 開いた行だけにセルを入れ、上限を超え�
 }
 
 ///|
-test "agent_event: 件数は届いた agent_writes にし、一覧は開いている間だけ、件数が変わるか CLI の変更で読み直す" {
-  // (名前, 今の件数, 届いた数, CLI か, 開いているか, 期待の（件数, 読み直すか）)
-  let cases : Array[(String, Int32, Int32?, Bool, Bool, (Int32, Bool))] = [
+test "agent_event: 件数は届いた agent_writes にし、一覧は開いている間だけ読み直す" {
+  // (名前, 今の件数, 届いた数, 開いているか, 期待の（件数, 読み直すか）)
+  let cases : Array[(String, Int32, Int32?, Bool, (Int32, Bool))] = [
     (
       "閉じている間は件数だけ変える",
       0,
       Some(3),
-      true,
       false,
       (3, false),
     ),
@@ -160,37 +150,42 @@ test "agent_event: 件数は届いた agent_writes にし、一覧は開いて�
       "開いていて件数が変わったら読む",
       0,
       Some(3),
-      false,
       true,
       (3, true),
     ),
     (
-      "開いていて CLI の変更なら、件数が同じでも読む（同じセルを書き直した）",
+      "開いていれば、件数が同じでも読む（人が複数セルの書き込みの 1 セルを上書きした）",
       3,
       Some(3),
-      true,
       true,
       (3, true),
     ),
+    ("見たの後の 0", 3, Some(0), false, (0, false)),
+    ("数の無い data は今の件数のまま", 2, None, false, (2, false)),
+  ]
+  for c in cases {
+    assert_eq(agent_event(c.1, c.2, open=c.3), c.4, msg=c.0)
+  }
+}
+
+///|
+test "agent_rows_of: version の無い件があれば読めないとする（別々の書き込みを 1 行にまとめない）" {
+  let cases : Array[(String, Json)] = [
     (
-      "開いていても、人の変更で件数が同じなら読まない",
-      3,
-      Some(3),
-      false,
-      true,
-      (3, false),
+      "changes",
+      {
+        "changes": [
+          { "sheet": "S", "at": "A1", "before": {}, "after": { "value": 1 } },
+        ],
+        "removed": [],
+      },
     ),
-    ("見たの後の 0", 3, Some(0), false, false, (0, false)),
     (
-      "数の無い data は今の件数のまま",
-      2,
-      None,
-      false,
-      true,
-      (2, false),
+      "removed",
+      { "changes": [], "removed": [{ "sheet": "S", "range": "3:5" }] },
     ),
   ]
   for c in cases {
-    assert_eq(agent_event(c.1, c.2, cli=c.3, open=c.4), c.5, msg=c.0)
+    assert_true(agent_rows_of(c.1) is None, msg=c.0)
   }
 }

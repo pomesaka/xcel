@@ -357,6 +357,26 @@ test "記録: version はセルを最後に書いた書き込みの版で、運�
       ),
     ),
     (
+      "並べ替えで中身の変わったセルは並べ替えの版",
+      (s, e, cs) => {
+        send(s, e, set_body("", "D1", "3")) |> ignore
+        send(s, e, set_body("", "D2", "1")) |> ignore
+        let body : Json = {
+          "sheet": "Zeta",
+          "range": "D1:D2",
+          "keys": [{ "col": "D", "order": "asc" }],
+          "client": "",
+        }
+        handle_sort(s, e, cs, body.stringify()) |> ignore
+      },
+      (
+        [],
+        [
+          "\"Zeta\"!\"D1\" {\"value\":null} v3", "\"Zeta\"!\"D2\" {\"value\":null} v3",
+        ],
+      ),
+    ),
+    (
       "行の挿入でずれた記録は、書いた版のまま",
       (s, e, cs) => {
         send(s, e, set_body("", "A3", "5")) |> ignore

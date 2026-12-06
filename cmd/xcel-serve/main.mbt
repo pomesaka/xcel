@@ -11,7 +11,8 @@
 /// - GET /api/events  SSE。セルが変わると change を流す
 /// - POST /api/set    本文の JSON のセルを書いて再計算する（edit.mbt の handle_set）
 /// - GET /api/changes、POST /api/changes/clear  人の変更の記録
-/// - GET /api/agent-changes、POST /api/agent-changes/clear  エージェントの変更の記録（画面の一覧。clear は「見た」）
+/// - GET /api/agent-changes、POST /api/agent-changes/clear  エージェントの変更の記録（画面の一覧。clear は「見た」で、
+///   開いている画面へ event: agent-seen を流す）
 /// - POST /api/save   開いたファイルに上書きする（edit.mbt の save_reply）
 /// - コメントとチャネルの口は comments.mbt（comment_route）
 /// - 行と列の挿入と削除の口は lines.mbt（handle_rows）、セルの挿入と削除の口も同じ所（handle_cells）
@@ -215,11 +216,10 @@ async fn main {
         )
       (Post, "/api/agent-changes/clear") => {
         conn.skip_request_body()
-        send_json(
-          conn,
-          200,
-          changes_json(state, edits, edits.agent, true).stringify(),
-        )
+        let reply = changes_json(state, edits, edits.agent, true)
+        // ほかに開いている画面の帯の件数も 0 にする（版は上げない）
+        state.broadcast("event: agent-seen\ndata: {\"agent_writes\":0}\n\n")
+        send_json(conn, 200, reply.stringify())
       }
       (Post, "/api/save") => {
         conn.skip_request_body()

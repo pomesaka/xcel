@@ -1451,7 +1451,6 @@ fn main {
         Some(Number(n, ..)) => Some(n.to_int())
         _ => None
       },
-      cli=false,
     )
     take_sheet_list(app, j)
     if app.names.is_empty() {
@@ -1483,7 +1482,9 @@ fn main {
     })
     listen_events(
       "/api/events?k=" + app.token,
-      FixedArray::from_array(change_event_names + ["comment", "saved"]),
+      FixedArray::from_array(
+        change_event_names + ["comment", "saved", "agent-seen"],
+      ),
       fn(name, data) {
         if name == "comment" {
           match read_comment_reply(data) {
@@ -1496,6 +1497,11 @@ fn main {
         // 保存は版を変えない。印を消すだけ（この画面の保存も、エージェントの xcel save も届く）
         if name == "saved" {
           note_saved(app, j)
+          return
+        }
+        // ほかの画面で「見た」を押した。版は変わらない
+        if name == "agent-seen" {
+          agent_writes_event(app, Some(0))
           return
         }
         note_version(app, j)
