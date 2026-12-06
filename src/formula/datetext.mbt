@@ -74,7 +74,14 @@ pub fn read_datetime_text(
     return match time_text {
       Some(t) =>
         Some(
-          (time, Time(seconds=t.split(":").count() == 3, ampm=ampm is Some(_))),
+          (
+            time,
+            Time(
+              seconds=t.split(":").count() == 3 ||
+                (t.contains(".") && !t.has_suffix(".")),
+              ampm=ampm is Some(_),
+            ),
+          ),
         )
       None => None
     }
@@ -98,20 +105,48 @@ pub fn read_datetime_text(
 }
 
 ///|
+/// 時刻の文字 `h:m`、`h:m:s`、`m:s.f` を 1 日の割合にする。最後の欄は 60 以上でもよく、はみ出しを足す
+/// （`23:99` は 23 時間 99 分、`0:0:9999` は 9999 秒）。2 つの欄の後ろに小数点があれば分と秒（`59:9999.0` は
+/// 59 分 9999 秒、`23:59.012345` は 23 分 59.012345 秒）、小数点の後ろに数字が無ければ時と分（`23:59.`）。
+/// はみ出しは 10000 未満で、時が 24 未満のときだけ（`24:99`、`23:10000`、`0:0:10000` は文字のまま）。
+/// 根拠: Excel が保存した値。公開のテストのブック（pycel の tests/fixtures/text.xlsx）の TEXT(文字, "#.#####") の
+/// 値（2026-12-06 に確かめた）。
+/// FIXME: 真ん中の欄（h:m:s の分）と、m:s.f の分が 60 以上のときを Excel が読むかは確かめていない。読まないままにした
 fn parse_time(s : String, ampm : String?) -> Double? {
   let fields = s.split(":").map(p => p.to_owned()).collect()
-  if fields.length() < 2 || fields.length() > 3 {
-    return None
+  let (h, m, sec) = match fields {
+    [h, m] if m.has_suffix(".") =>
+      (
+        small_int(h),
+        small_int(m.unsafe_substring(start=0, end=m.length() - 1)),
+        Some(0.0),
+      )
+    [m, sec] if sec.contains(".") =>
+      match small_int(m) {
+        Some(m) if m < 60 => (Some(0), Some(m), seconds_text(sec))
+        _ => return None
+      }
+    [h, m] => (small_int(h), small_int(m), Some(0.0))
+    [h, m, sec] =>
+      match small_int(m) {
+        Some(m) if m < 60 => (small_int(h), Some(m), seconds_text(sec))
+        _ => return None
+      }
+    _ => return None
   }
-  let h = small_int(fields[0])
-  let m = small_int(fields[1])
-  let sec = if fields.length() == 3 {
-    plain_number(fields[2])
-  } else {
-    Some(0.0)
+  // 最後の欄が 60 以上なら、10000 未満で、時が 24 未満のときだけ読む（`24:99`、`23:10000`、`0:0:10000` は読まない）
+  let overflow_ok = (h : Int32, last : Double) => {
+    last < 60.0 || (last < 10000.0 && h < 24)
   }
   match (h, m, sec) {
-    (Some(h), Some(m), Some(sec)) if m < 60 && sec >= 0.0 && sec < 60.0 => {
+    (Some(h), Some(m), Some(sec)) if overflow_ok(
+        h,
+        if fields.length() == 3 || sec > 0.0 || fields[1].contains(".") {
+          sec
+        } else {
+          m.to_double()
+        },
+      ) => {
       let h = match ampm {
         None => h
         Some(_) if h < 1 || h > 12 => return None
@@ -122,6 +157,22 @@ fn parse_time(s : String, ampm : String?) -> Double? {
     }
     _ => None
   }
+}
+
+///|
+/// 秒の欄。数字と、小数点の後ろの数字（`9999`、`59.5`、`9999.0`）。符号と指数は読まない。
+fn seconds_text(s : String) -> Double? {
+  let (int_part, frac) = match s.split(".").map(p => p.to_owned()).collect() {
+    [i] => (i, "")
+    [i, f] => (i, f)
+    _ => return None
+  }
+  guard small_int(int_part) is Some(i) else { return None }
+  if frac == "" {
+    return Some(i.to_double())
+  }
+  guard frac.iter().all(c => c >= '0' && c <= '9') else { return None }
+  Some(@string.parse_double("\{i}.\{frac}") catch { _ => return None })
 }
 
 ///|

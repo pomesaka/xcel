@@ -89,14 +89,30 @@ fn fn_text(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
     v => v
   }
   let format = text_arg(args, 1, ctx)
-  // 空の書式は、値を問わず空の文字を返す（セルの表示の形式では空を General に読む）。
-  // 根拠: POI の FormatChoiceTests.xlsx などを Excel で保存した値（TEXT(空, 空) は ""）。
-  // FIXME: 値が空でないときも "" になるかは、Excel で確かめていない。
+  // 空の書式は、桁も文字も無い 1 つの節として当てる。数は負なら符号だけ、ほかは空、文字はそのまま
+  // （セルの表示の形式では空を General に読む）。
+  // 根拠: Excel が保存した値。POI の FormatChoiceTests.xlsx で TEXT(空, 空) は ""、pycel の tests/fixtures/text.xlsx で
+  // TEXT(-1, 空) は "-"、TEXT("Plugh", 空) は "Plugh"（2026-12-06 に確かめた）。
   if format == "" {
-    return Scalar(Text(""))
+    return Scalar(
+      Text(
+        match v {
+          Number(x) if x < 0.0 => "-"
+          Text(s) => s
+          _ => ""
+        },
+      ),
+    )
   }
+  // 日付と時刻の書式で表示できない値（範囲の外、1900 年基準の負の値）は #VALUE!。セルでは `#` で埋める値。
+  // 根拠: Excel が保存した値。pycel の tests/fixtures/text.xlsx で TEXT(2958466, "yy") と TEXT(-1, "[h]:m") は
+  // #VALUE!（2026-12-06 に確かめた）。
   match @core.NumFmt::parse(format) {
-    Ok(f) => Scalar(Text(f.format(v, date_system=ctx.env.date_system).text))
+    Ok(f) =>
+      match f.format_checked(v, date_system=ctx.env.date_system) {
+        Some(d) => Scalar(Text(d.text))
+        None => raise Fail(Value)
+      }
     Err(_) => raise Fail(Value)
   }
 }

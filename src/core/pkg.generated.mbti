@@ -703,6 +703,7 @@ pub struct NumFmt {
   // private fields
 }
 pub fn NumFmt::format(Self, Value, locale? : Locale, date_system? : DateSystem) -> Display
+pub fn NumFmt::format_checked(Self, Value, locale? : Locale, date_system? : DateSystem) -> Display?
 pub fn NumFmt::parse(String) -> Result[Self, NumFmtError]
 pub fn NumFmt::summary(Self) -> NumFmtSummary
 pub fn NumFmt::temporal(Self) -> TemporalKind?
