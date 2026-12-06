@@ -502,14 +502,7 @@ fn Calc::walk_names(
     visit_expr(e)
     let called = e.unimplemented_functions()
     for name in [..called, ..e.defined_names()] {
-      let found : NameLookup = match self.name_text(sheet, name) {
-        Some(text) =>
-          match self.parse_name(text) {
-            Some(x) => Readable(x)
-            None => Unreadable
-          }
-        None => Absent
-      }
+      let found = self.lookup_name(sheet, name)
       visit_name(name, called.contains(name), found)
       if found is Readable(x) && !seen.contains(name.to_lower()) {
         seen.push(name.to_lower())
@@ -553,9 +546,31 @@ fn Calc::defined_name(
   sheet : String,
   name : String,
 ) -> @formula.Expr? {
+  match self.lookup_name(sheet, name) {
+    Readable(x) => Some(x)
+    Unreadable | Absent => None
+  }
+}
+
+///|
+/// 式に書かれた名前を引く。定義された名前を先に、無ければ表の名前を引く。表の名前だけの `Sales` は、
+/// 表のデータの行の全部の列（`Sales[]`）を指す（Using structured references with Excel tables の
+/// 「表の名前だけを書けば、見出しと集計を除いた表のデータの全部」）。
+/// FIXME: core の add_table は定義された名前と重なる表を断るが、add_defined_name は表と重なる名前を断らない。
+/// 重なれば定義された名前を使う
+fn Calc::lookup_name(self : Calc, sheet : String, name : String) -> NameLookup {
   match self.name_text(sheet, name) {
-    Some(f) => self.parse_name(f)
-    None => None
+    Some(text) =>
+      match self.parse_name(text) {
+        Some(x) => Readable(x)
+        None => Unreadable
+      }
+    None =>
+      match self.book.find_table(name) {
+        Some(_) =>
+          Readable(Structured({ table: Some(name), items: Data, cols: None, }))
+        None => Absent
+      }
   }
 }
 
@@ -928,8 +943,8 @@ fn Calc::row_readers(
 }
 
 ///|
-/// 行の見え方。シートのオートフィルターか、シートの表のオートフィルターの範囲（見出しの行を除く）の中で隠れた行は、
-/// フィルターで隠れた行とみなす。シートが無ければ見える行。
+/// 行の見え方。条件のあるオートフィルター（シートのか表の）の範囲で隠れた行は、フィルターで隠れた行とみなす
+/// （決まりは core の Sheet::filtered_row）。シートが無ければ見える行。
 fn Calc::row_visibility(
   self : Calc,
   sheet : String,
@@ -1080,8 +1095,15 @@ pub fn Calc::recalc_missing(self : Calc) -> Report {
 /// 自分に戻ってきたときだけ見つかり（Pass::compute）、開いたときの保存された値の循環は見つからない
 fn Calc::cycles_from(self : Calc, roots : Array[CellKey]) -> Array[CellKey] {
   cycles(roots, k => {
+    // 1 つのセルを読む式は、表の列や列全体を読む式で数千になることがあるので、重なりを集合で除く
     let out : Array[CellKey] = []
-    self.value_dependents(k, d => if !out.contains(d) { out.push(d) })
+    let seen : @hashset.HashSet[CellKey] = @hashset.HashSet([])
+    self.value_dependents(k, d => {
+      if !seen.contains(d) {
+        seen.insert(d)
+        out.push(d)
+      }
+    })
     out
   })
 }
@@ -2123,6 +2145,12 @@ fn Pass::env(
       .bind(c => c.phonetic)
     },
     sheet_names: () => calc.book.sheets().map(s => s.name()),
+    table: (name, at) => {
+      match name {
+        Some(n) => calc.book.find_table(n)
+        None => calc.book.table_at(key.sheet, at)
+      }
+    },
   }
 }
 

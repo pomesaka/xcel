@@ -48,7 +48,10 @@ test "SUBTOTAL は、オートフィルターで隠れた行をどの番号で�
   let sheet = book.sheet("Sheet1").unwrap()
   sheet
   .set_auto_filter(
-    Some({ range: @core.Range::parse("A1:A4").unwrap(), columns: [], }),
+    Some({
+      range: @core.Range::parse("A1:A4").unwrap(),
+      columns: [{ col: 0, criterion: Kept("<top10 val=\"1\"/>"), }],
+    }),
   )
   .unwrap()
   let hide : @core.RowInfo = {
@@ -314,9 +317,13 @@ test "set_auto_filter: rows を渡すと条件を当てずにその隠れを置�
 }
 
 ///|
-/// 表 A1:A6（見出し 1、集計 1）のブック。オートフィルターは filter（無ければ付けない）。表の外の A7 にも値を置く。
+/// 表 A1:A6（見出し 1、集計 1）のブック。オートフィルターは filter（無ければ付けない）で、conditions なら
+/// 1 列目に条件（解釈しない条件）を持つ。表の外の A7 にも値を置く。
 /// 値は 1 から 32 の 2 の累乗で、隠した行が合計から分かる。SUBTOTAL はほかのシートから読む。
-fn table_filter_book(filter : String?) -> @core.Workbook {
+fn table_filter_book(
+  filter : String?,
+  conditions~ : Bool = true,
+) -> @core.Workbook {
   let book = book_of([
     ("A1", V(Text("a"))),
     ("A2", V(n(1.0))),
@@ -337,7 +344,11 @@ fn table_filter_book(filter : String?) -> @core.Workbook {
     columns: [{ name: "a", calculated: None, totals_formula: None, }],
     auto_filter: filter.map(f => @core.AutoFilter::{
       range: @core.Range::parse(f).unwrap(),
-      columns: [],
+      columns: if conditions {
+        [{ col: 0, criterion: Kept("<top10 val=\"1\"/>"), }]
+      } else {
+        []
+      },
     }),
   })
   .unwrap()
@@ -364,7 +375,8 @@ fn hide_row(book : @core.Workbook, row : Int32) -> Unit {
 
 ///|
 /// 表のオートフィルターの範囲（見出しを除く）の中で隠れた行は、フィルターで隠れた行として 9 でも除く。
-/// 範囲の外（集計の行、表の外）と、オートフィルターの無い表で隠れた行は手で隠した行で、9 では数える。
+/// 範囲の外（集計の行、表の外）と、オートフィルターの無い表か条件の無いオートフィルターの表で隠れた行は手で隠した行で、
+/// 9 では数える。
 test "SUBTOTAL は、表のオートフィルターで隠れた行をどの番号でも除く" {
   // (what, 表のオートフィルター, 隠す行（0 から）, SUBTOTAL(9), SUBTOTAL(109))
   let cases : Array[(String, String?, Int32, Double, Double)] = [
@@ -388,7 +400,13 @@ test "SUBTOTAL は、表のオートフィルターで隠れた行をどの番�
     calc.recalc_all() |> ignore
     assert_eq(value(book, "Sheet2!A1"), n(nine), msg=what)
     assert_eq(value(book, "Sheet2!A2"), n(hundred), msg=what)
-  }
+  } // 条件の無いオートフィルター（▼ だけ）は行を隠さないので、その範囲で隠れた行は手で隠した行
+  let book = table_filter_book(Some("A1:A5"), conditions=false)
+  hide_row(book, 4)
+  let calc = @calc.Calc::new(book, today=46000)
+  calc.recalc_all() |> ignore
+  assert_eq(value(book, "Sheet2!A1"), n(63.0))
+  assert_eq(value(book, "Sheet2!A2"), n(55.0))
 }
 
 ///|

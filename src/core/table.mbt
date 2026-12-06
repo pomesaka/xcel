@@ -467,11 +467,15 @@ pub fn Sheet::write_table_header(
 }
 
 ///|
-/// 行がオートフィルター（シートのか、シートの表の）の、見出しの次の行から最後の行の中にあるか。
+/// 行が、条件のあるオートフィルター（シートのか、シートの表の）の、見出しの次の行から最後の行の中にあるか。
 /// 隠れたこの行を、SUBTOTAL と AGGREGATE がフィルターで隠れた行とみなす（@calc の行の見え方）。
+/// 条件の無いオートフィルター（▼ だけの表）は行を隠さないので、その範囲で隠れた行は手で隠した行とみなす。
+/// 根拠: ConditionalFormattingSamples.xlsx（Apache POI のテストデータ）で、条件の無い表の範囲の隠れた行を、
+/// Excel が保存した SUBTOTAL(9, …) は数え、条件のある表の範囲の隠れた行は数えない。
 pub fn Sheet::filtered_row(self : Sheet, row : Int32) -> Bool {
   let in_body = (f : AutoFilter?) => {
-    f.bind(af => af.body_rows()) is Some((first, last)) &&
+    f.filter(af => !af.columns.is_empty()).bind(af => af.body_rows())
+    is Some((first, last)) &&
     row >= first &&
     row <= last
   }

@@ -394,7 +394,7 @@ test "図の editAs と種類ごとに、動き方を変える" {
 }
 
 ///|
-test "読めない表の式、メモでない VML の図形、mc:AlternateContent の図、構造化参照の式があれば行の編集を断る" {
+test "読めない表の式、メモでない VML の図形、mc:AlternateContent の図があれば行の編集を断り、構造化参照の式は通す" {
   let ns_main = "xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\""
   let table = (f : String) => {
     "<table \{ns_main} id=\"1\" name=\"Sales\" displayName=\"Sales\" ref=\"A2:B5\"><tableColumns count=\"2\"><tableColumn id=\"1\" name=\"a\"/><tableColumn id=\"2\" name=\"b\">\{f}</tableColumn></tableColumns></table>"
@@ -415,7 +415,7 @@ test "読めない表の式、メモでない VML の図形、mc:AlternateConten
           "<calculatedColumnFormula>Sales[[#This Row],[a]]*2</calculatedColumnFormula>",
         ),
       ),
-      true,
+      false,
     ),
     (placed_parts(vml=control), true),
     (placed_parts(drawing=alternate), true),
@@ -440,7 +440,7 @@ test "読めない表の式、メモでない VML の図形、mc:AlternateConten
     .unwrap()
     .contains("<calculatedColumnFormula>A4*2</calculatedColumnFormula>"),
   )
-  // 構造化参照のセルの式は読めないので、表の中への挿入（表が伸びる）は、モデルに当てる段で断る
+  // 構造化参照のセルの式があっても、表の中への挿入（表が伸びる）は通り、式は伸びた表を読む
   let parts = @testbook.with_part(
     placed_parts(),
     "xl/worksheets/sheet1.xml",
@@ -453,8 +453,16 @@ test "読めない表の式、メモでない VML の図形、mc:AlternateConten
   )
   let book = @xlsx.Book::open(@testbook.build(parts))
   let calc = @calc.Calc::new(book.workbook, today=0)
+  calc.recalc_all() |> ignore
   book.check_line_edit("S", rows_insert(3, 1))
-  assert_true(calc.edit_lines("S", rows_insert(3, 1)) is Err(_))
+  calc.edit_lines("S", rows_insert(3, 1)).unwrap() |> ignore
+  // 足した 4 行目は表の中なので、そこに書いた値を SUM が数える（式は A8 から A9 へ動く）
+  calc.set_cell("S", cell_ref("A4"), @core.Cell::new(Number(5.0))).unwrap()
+  |> ignore
+  assert_eq(
+    book.workbook.sheet("S").unwrap().get(cell_ref("A9")).map(c => c.value),
+    Some(Number(5.0)),
+  )
 }
 
 ///|

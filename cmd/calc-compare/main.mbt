@@ -434,6 +434,7 @@ fn shape(x : @formula.Expr) -> String {
     ArrayConst(_) => "配列"
     Union(xs) => "(" + xs.map(shape).join(",") + ")"
     Missing => "省略"
+    Structured(_) => "構造化参照"
   }
 }
 

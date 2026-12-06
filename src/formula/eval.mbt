@@ -50,12 +50,17 @@ pub(all) struct Env {
   cell_phonetic : (String, @core.CellRef) -> String?
   /// ブックのシートの名前（ブックの並びの順）。SHEET と SHEETS が、シートの番号と数に使う
   sheet_names : () -> Array[String]
+  /// 構造化参照の表。名前があれば名前で（大文字小文字を区別しない）、None なら式のシート（sheet）の、
+  /// 渡したセル（評価しているセル。ずらして評価する式ではずらした先）を含む表を引く。無ければ None で、
+  /// 構造化参照は #REF! になる
+  table : (String?, @core.CellRef) -> @core.SheetTable?
 }
 
 ///|
 /// 行の見え方。xlsx では手で隠した行もフィルターで隠れた行も `hidden="1"` で書かれるので、シートのオートフィルターか
-/// 表（ListObject）のオートフィルターの範囲（見出しの行を除く）の中で隠れた行をフィルターで隠れた行とみなす。
-/// FIXME: オートフィルターの範囲の中で手で隠した行も Filtered になる。
+/// 表（ListObject）の、条件のあるオートフィルターの範囲（見出しの行を除く）の中で隠れた行をフィルターで隠れた行とみなす
+/// （core の Sheet::filtered_row）。
+/// FIXME: 条件のあるオートフィルターの範囲の中で手で隠した行も Filtered になる。
 #derive(Eq, Debug)
 pub(all) enum RowVisibility {
   Shown
@@ -247,6 +252,7 @@ fn eval_node(e : Expr, ctx : Ctx) -> Val {
     Paren(x) => eval(x, ctx)
     // 構文解析は LAMBDA の引数にだけ置き、fn_lambda は評価せずに読む
     OptionalParam(_) => Scalar(Error(Value))
+    Structured(r) => eval_structured(r, ctx)
     Union(xs) => union(xs, ctx)
     Cell(sheet, a) =>
       match shift_addr(a, ctx.drow, ctx.dcol) {

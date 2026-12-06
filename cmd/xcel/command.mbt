@@ -99,7 +99,7 @@ let commands : Array[(String, String, String)] = [
     "dump", "xcel dump <book>", "ブック全体を 1 セル 1 行のテキストにする",
   ),
   (
-    "check", "xcel check <book>", "直さないと壊れたままのもの（循環参照）",
+    "check", "xcel check <book>", "直さないと壊れたままのもの（循環参照、指す先の無い構造化参照）",
   ),
   (
     "resave", "xcel resave <in> <out>", "読んで何も変えずに書く（往復の確かめ）",

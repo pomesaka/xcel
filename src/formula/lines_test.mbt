@@ -6,6 +6,15 @@ test "line_edit_rewrite は編集したシートを指す参照をずらし、�
   // (編集したシート, 編集, 式, 式のあるシート, 相対の行の数, 結果)
   let cases : Array[(String, @core.LineEdit, String, String, Int32, String?)] = [
     ("Sheet1", ins, "A5", "Sheet1", 0, Some("A6")),
+    // 構造化参照は綴りのまま通す
+    (
+      "Sheet1",
+      ins,
+      "SUM(Sales[a])+[@b]+A5",
+      "Sheet1",
+      0,
+      Some("SUM(Sales[a])+[[#This Row],[b]]+A6"),
+    ),
     ("Sheet1", ins, "$A$5", "Sheet1", 0, Some("$A$6")),
     ("Sheet1", ins, "A4", "Sheet1", 0, Some("A4")),
     ("Sheet1", ins, "A3:A5", "Sheet1", 0, Some("A3:A6")),

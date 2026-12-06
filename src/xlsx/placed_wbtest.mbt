@@ -182,7 +182,7 @@ test "表の部品は、読めない計算列の式があれば行と列の編�
     (
       table_place("B2:D6", calculated=Some("Sales[[#This Row],[a]]*2")),
       Insert(axis=Rows, at=3, count=1, across=Whole),
-      true,
+      false,
     ),
     (
       table_place("B2:D6", calculated=Some("B3*2")),

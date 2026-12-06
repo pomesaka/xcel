@@ -139,6 +139,7 @@ pub(all) struct Env {
   cell_formula : (String, @core.CellRef) -> Expr?
   cell_phonetic : (String, @core.CellRef) -> String?
   sheet_names : () -> Array[String]
+  table : (String?, @core.CellRef) -> @core.SheetTable?
 }
 
 #derive(Eq, @debug.Debug)
@@ -161,9 +162,11 @@ pub(all) enum Expr {
   Union(Array[Expr])
   OptionalParam(String)
   Missing
+  Structured(StructuredRef)
 }
 pub fn Expr::defined_names(Self) -> Array[String]
 pub fn Expr::depends_on_position(Self) -> Bool
+pub fn Expr::each_structured(Self, (StructuredRef) -> Unit) -> Unit
 pub fn Expr::edit_lines(Self, @core.LineEdit, home~ : String, edited~ : String) -> Self
 pub fn Expr::function_names(Self) -> Array[String]
 pub fn Expr::has_dynamic_refs(Self) -> Bool
@@ -175,6 +178,7 @@ pub fn Expr::reads_row_visibility(Self) -> Bool
 pub fn Expr::references(Self) -> Array[RefUse]
 pub fn Expr::rename_sheet(Self, String, String?, sheets~ : Array[String]) -> Self
 pub fn Expr::shift(Self, Int32, Int32, qualified? : Bool) -> Self
+pub fn Expr::structured_refs(Self) -> Array[(String?, String)]
 pub fn Expr::to_formula(Self) -> String
 pub fn Expr::unimplemented_functions(Self) -> Array[String]
 pub fn Expr::value_references(Self) -> Array[RefUse]
@@ -260,6 +264,35 @@ pub(all) enum SpanAfterDelete {
   Kept(SheetSpan)
   Single(String)
   Gone
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum StructuredFault {
+  NoTable
+  NoColumn(String)
+  NoHeaders
+  NoTotals
+  NoData
+  ThisRowOutside
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct StructuredRef {
+  table : String?
+  items : TableItems
+  cols : (String, String)?
+}
+pub fn StructuredRef::resolve(Self, @core.Table?, @core.CellRef) -> Result[@core.Range, StructuredFault]
+
+#derive(Eq, @debug.Debug)
+pub(all) enum TableItems {
+  Data
+  All
+  Headers
+  Totals
+  ThisRow
+  HeadersData
+  DataTotals
 }
 
 #derive(Eq, @debug.Debug)

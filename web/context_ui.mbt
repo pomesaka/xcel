@@ -249,8 +249,8 @@ fn on_menu_item(app : App, act : String) -> Unit {
         }
       })
     }
-    (Lines(axis=Cols, at~, count~), "fit") =>
-      fit_columns(app, sv, Array::makei(count, k => at + k))
+    (Lines(axis~, at~, count~), "fit") =>
+      fit_lines(app, sv, axis, Array::makei(count, k => at + k))
     (Cells(m), "sort-asc" | "sort-desc") => {
       let filter = sv.filter.map(f => f.range())
       let desc = act == "sort-desc"
