@@ -143,7 +143,6 @@ pub fn builtin_numfmt(
 }
 
 ///|
-#derive(Eq)
 priv enum DigitKind {
   Zero
   Hash
@@ -168,8 +167,8 @@ priv enum Tok {
   /// 1,000 で割る `,`。
   Scale
   Percent
-  /// `E+` なら true、`E-` なら false。
-  Exp(Bool)
+  /// 書かれた `E` か `e` と、`E+` なら true、`E-` なら false。
+  Exp(String, Bool)
   At
   General
   Year(Int32)
@@ -538,7 +537,7 @@ fn parse_section(chars : Array[Char]) -> Result[Section, NumFmtError] {
           i = i + 1
         }
       'E' | 'e' if i + 1 < n && (chars[i + 1] == '+' || chars[i + 1] == '-') => {
-        tokens.push(Exp(chars[i + 1] == '+'))
+        tokens.push(Exp(c.to_string(), chars[i + 1] == '+'))
         i = i + 2
       }
       _ =>
@@ -754,7 +753,7 @@ fn finish_section(
     }
   }
   if out.iter().any(fn(t) { t is Slash }) {
-    if out.iter().any(fn(t) { t is (Point | Exp(_)) }) {
+    if out.iter().any(fn(t) { t is (Point | Exp(_, _)) }) {
       return Err(Unsupported("小数点か指数のある分数の書式"))
     }
     // `/` の直前に続く桁が分子、それより前の桁が整数部。
@@ -1042,8 +1041,14 @@ fn place_right(
   let mut di = idc.length() - 1
   let mut pos = 0
   let with_sep = fn(ch : String, p : Int32) -> String {
-    if thousands && p > 0 && p % 3 == 0 && ch != "" && ch != " " {
-      ch + ","
+    // `?` の空白の位置に来る区切りも空白にする（`?,?????????` で 1234567 は 4 つの空白と 1,234,567）。
+    // 根拠: POI の NumberFormatTests.xlsx を Excel で保存した値。
+    if thousands && p > 0 && p % 3 == 0 && ch != "" {
+      if ch == " " {
+        "  "
+      } else {
+        ch + ","
+      }
     } else {
       ch
     }
@@ -1223,14 +1228,23 @@ fn format_digits(tokens : Array[Tok], x0 : Double) -> String {
           _ => exp_kinds.push(k)
         }
       Point => if part == 0 { part = 1 }
-      Exp(_) => part = 2
-      ThousandsSep => thousands = true
-      Scale => x = x / 1000.0
-      Percent => x = x * 100.0
+      Exp(_, _) => part = 2
+      ThousandsSep => if part == 0 { thousands = true }
       _ => ()
     }
   }
-  let has_exp = tokens.iter().any(fn(t) { t is Exp(_) })
+  let has_exp = tokens.iter().any(fn(t) { t is Exp(_, _) })
+  // 指数の書式では、`%` と 1,000 で割る `,` は値を変えない（`#%e-#` で 123456.789 は 1%e5）。
+  // 根拠: POI の NumberFormatApproxTests.xlsx を Excel で保存した値。
+  if !has_exp {
+    for t in tokens {
+      match t {
+        Scale => x = x / 1000.0
+        Percent => x = x * 100.0
+        _ => ()
+      }
+    }
+  }
   let d = frac_kinds.length()
   let (ds, point) = decimal_digits(x)
   let mut int_str = ""
@@ -1238,7 +1252,9 @@ fn format_digits(tokens : Array[Tok], x0 : Double) -> String {
   let mut exp_val = 0
   if has_exp {
     let n_int = if int_kinds.length() == 0 { 1 } else { int_kinds.length() }
-    let engineering = n_int > 1 && int_kinds.iter().any(fn(k) { k == Hash })
+    // 整数部の桁が 2 つ以上なら、指数を桁の数の倍数にする。`0` だけの桁（`0000.0000e-0` で 123456.789 は
+    // 0012.3457e4）も同じ。根拠: POI の NumberFormatApproxTests.xlsx を Excel で保存した値。
+    let engineering = n_int > 1
     let floor_div = fn(a : Int32, b : Int32) -> Int32 {
       if a >= 0 {
         a / b
@@ -1268,7 +1284,15 @@ fn format_digits(tokens : Array[Tok], x0 : Double) -> String {
     frac_str = r.1
   }
   // 整数部が 0 なら、`#` の位置には何も出さず、`0` の位置にだけ 0 を出す。
-  let int_digits = if int_str == "0" { "" } else { int_str }
+  // 指数の書式で値が 0 なら、整数部の桁の字句のどれにも 0 を出す（`#,######.####e-#` で 0 は 0,000,000.e0）。
+  // 根拠: POI の NumberFormatApproxTests.xlsx を Excel で保存した値。
+  let int_digits = if has_exp && ds.length() == 0 {
+    "0".repeat(int_kinds.length())
+  } else if int_str == "0" {
+    ""
+  } else {
+    int_str
+  }
   let (lead, int_out) = place_right(int_digits, int_kinds, thousands)
   // 小数部。末尾の 0 は、`#` なら出さず、`?` なら空白にする。
   let fc = frac_str.to_array()
@@ -1292,6 +1316,15 @@ fn format_digits(tokens : Array[Tok], x0 : Double) -> String {
   let mut ii = 0
   let mut fi = 0
   let mut lead_done = false
+  // 指数の符号は `E` の後ろでなく、指数の最初の桁の前に出す（`e+|0|` で e|+5|）。
+  let exp_plus = tokens.iter().any(fn(t) { t is Exp(_, true) })
+  let exp_sign = if exp_val < 0 { "-" } else if exp_plus { "+" } else { "" }
+  let (exp_lead, exp_out) = place_right(
+    exp_val.abs().to_string(),
+    exp_kinds,
+    false,
+  )
+  let mut ei = 0
   part = 0
   for t in tokens {
     match t {
@@ -1308,6 +1341,12 @@ fn format_digits(tokens : Array[Tok], x0 : Double) -> String {
         } else if part == 1 {
           buf.write_string(frac_out[fi])
           fi = fi + 1
+        } else {
+          if ei == 0 {
+            buf.write_string(exp_sign + exp_lead)
+          }
+          buf.write_string(exp_out[ei])
+          ei = ei + 1
         }
       Point =>
         if part == 0 {
@@ -1318,17 +1357,17 @@ fn format_digits(tokens : Array[Tok], x0 : Double) -> String {
           buf.write_string(".")
           part = 1
         }
-      Exp(plus) => {
+      Exp(e, _) => {
         if !lead_done {
           buf.write_string(lead)
           lead_done = true
         }
         part = 2
-        let sign = if exp_val < 0 { "-" } else if plus { "+" } else { "" }
-        let min_digits = exp_kinds.iter().filter(fn(k) { k == Zero }).count()
-        buf.write_string(
-          "E" + sign + exp_val.abs().to_string().pad_start(min_digits, '0'),
-        )
+        // 書かれたとおりの大文字か小文字で出す。
+        buf.write_string(e)
+        if exp_kinds.length() == 0 {
+          buf.write_string(exp_sign + exp_lead)
+        }
       }
       _ => ()
     }
@@ -1574,7 +1613,7 @@ pub fn NumFmt::summary(self : NumFmt) -> NumFmtSummary {
   for t in first.tokens {
     match t {
       Point => after_point = true
-      Exp(_) => break
+      Exp(_, _) => break
       Digit(_) if after_point => decimals = decimals + 1
       _ => ()
     }
@@ -1602,7 +1641,7 @@ pub fn NumFmt::summary(self : NumFmt) -> NumFmtSummary {
     },
     thousands: has(fn(t) { t is ThousandsSep }),
     percent: has(fn(t) { t is Percent }),
-    scientific: has(fn(t) { t is Exp(_) }),
+    scientific: has(fn(t) { t is Exp(_, _) }),
     currency: first.currency,
     year: has(fn(t) { t is Year(_) }),
     month_number: has(fn(t) { t is Month(k) && k <= 2 }),
