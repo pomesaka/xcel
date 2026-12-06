@@ -321,6 +321,8 @@ fn apply_set(
         @core.Cell::new(Empty, formula=@core.Formula::spill(f, w.at), style~)
       Value(v) => @core.Cell::new(v, style~)
     }
+    // xlsx のメモは値と一緒に消さない（Excel は内容のクリアでもメモを残す）
+    let cell = cell.with_note(sheet.get(w.at).bind(c => c.note))
     match state.calc.set_cell(name, w.at, cell) {
       Ok(report) => {
         if !report.stale.is_empty() {
