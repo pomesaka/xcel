@@ -27,6 +27,8 @@ priv struct CellState {
   kind : String
   /// `cm` が metadata.xml の動的配列の印（XLDAPR）を指す。t="array" の式なら、こぼれる式
   dynamic : Bool
+  /// `vm` が指すエラーのリッチな値のエラー。`<v>` の #VALUE! の代わりに読む
+  rich_error : @core.ErrorValue?
   value : StringBuilder
   /// inlineStr の `<rPh>` の `<t>`。`<rPh>` を見たら作る
   mut phonetic : StringBuilder?
@@ -64,6 +66,7 @@ fn[P : PartSource] read_sheet(
   strings : SharedStrings,
   date_system : @core.DateSystem,
   dynamic_cm : Array[Int32],
+  value_errors : Map[Int32, @core.ErrorValue],
   layout? : SheetLayout,
   table_ids? : Array[String],
 ) -> SharedFormulas raise XlsxError {
@@ -197,6 +200,7 @@ fn[P : PartSource] read_sheet(
               let mut s_attr = None
               let mut t_attr = None
               let mut cm_attr = None
+              let mut vm_attr = None
               let attrs = tag.cursor()
               while attrs.advance() {
                 if attrs.name_is(b"r") {
@@ -207,6 +211,8 @@ fn[P : PartSource] read_sheet(
                   t_attr = Some(@xml.attr_value(attrs.raw()))
                 } else if attrs.name_is(b"cm") {
                   cm_attr = Some(unescaped(attrs.raw()))
+                } else if attrs.name_is(b"vm") {
+                  vm_attr = Some(unescaped(attrs.raw()))
                 }
               }
               let at = cell_ref_of(part, r_attr, row, col)
@@ -236,6 +242,9 @@ fn[P : PartSource] read_sheet(
                   Some(v) => dynamic_cm.contains(attr_index(part, v))
                   None => false
                 },
+                rich_error: vm_attr.bind(v => {
+                  value_errors.get(attr_index(part, v))
+                }),
                 value: StringBuilder(),
                 phonetic: None,
                 formula: None,
@@ -552,9 +561,12 @@ fn finish_cell(
     }
     "b" => Bool(parse_bool(part, v))
     "e" =>
-      match @core.ErrorValue::from_excel(v) {
-        Some(e) => Error(e)
-        None => raise fail(part, "unknown error value \{v} at \{c.at.to_a1()}")
+      match (@core.ErrorValue::from_excel(v), c.rich_error) {
+        // Excel は <v> に書けないエラーを #VALUE! にし、本当の種類をリッチな値に持つ
+        (Some(Value), Some(e)) => Error(e)
+        (Some(e), _) => Error(e)
+        (None, _) =>
+          raise fail(part, "unknown error value \{v} at \{c.at.to_a1()}")
       }
     "str" | "inlineStr" => Text(decode_xstring(v))
     "d" =>
