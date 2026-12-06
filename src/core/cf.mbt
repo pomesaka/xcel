@@ -208,10 +208,8 @@ pub fn CfPlan::evaluate(
   let mut fill_priority = None
   let matched = []
   let failures = []
-  let cell_value = match sheet.get(at) {
-    Some(c) => c.value
-    None => Empty
-  }
+  // セル自身の値は、cellIs と重複の規則だけが読む。式の規則だけのシートで、セルの数だけ引かないよう、初めて要るときに引く
+  let mut own : Value? = None
   for i, e in self.entries {
     let (cf, rule) = e
     if !covers(cf.ranges, at) {
@@ -224,16 +222,22 @@ pub fn CfPlan::evaluate(
           Ok(v) => Ok(is_truthy(v))
           Err(reason) => Err(reason)
         }
-      CellIs(cmp) =>
-        eval_comparison(cmp, cell_value, fn(f) { (ev.eval)(f, origin, at) })
-      DuplicateValues | UniqueValues =>
-        match duplicate_key(cell_value) {
+      CellIs(cmp) => {
+        let v = own_value(own, sheet, at)
+        own = Some(v)
+        eval_comparison(cmp, v, fn(f) { (ev.eval)(f, origin, at) })
+      }
+      DuplicateValues | UniqueValues => {
+        let v = own_value(own, sheet, at)
+        own = Some(v)
+        match duplicate_key(v) {
           None => Ok(false)
           Some(k) => {
             let n = self.value_counts(i, sheet).get(k).unwrap_or(0)
             Ok(if rule.kind is DuplicateValues { n >= 2 } else { n == 1 })
           }
         }
+      }
       Unsupported(kind) => Err("未対応の規則の種類 " + kind)
     }
     match result {
@@ -265,6 +269,19 @@ pub fn CfPlan::evaluate(
     }
   }
   { format, matched, fill_priority, failures, }
+}
+
+///|
+/// at のセルの値。既に引いた値（known）があればそれを返す。
+fn own_value(known : Value?, sheet : Sheet, at : CellRef) -> Value {
+  match known {
+    Some(v) => v
+    None =>
+      match sheet.get(at) {
+        Some(c) => c.value
+        None => Empty
+      }
+  }
 }
 
 ///|

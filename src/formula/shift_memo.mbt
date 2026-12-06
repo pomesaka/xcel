@@ -13,6 +13,9 @@
 ///   範囲になりうるので「両方」
 /// - 評価するセルの位置か、評価のたびに違う値を読む関数（position_functions）と、定義された名前、LET と LAMBDA が
 ///   束縛した名前（Name と、実装した関数でない名前の呼び出し）、Apply は「両方」。LET と LAMBDA の中は子も控えない
+///
+/// 「両方」の演算子（`CF$3>=$O5`）の項になる 1 つのセルの参照（`$O5`）も、行ごと、列ごとに値を控える
+/// （operands）。項は参照でなく値として読む（operand_of）ので、控えるのはセルの値。
 pub struct ShiftMemo {
   /// 控える部分木（物として同じもので引く）。「両方」でない最も大きい部分木のうち、値を計算する節（関数、演算子）
   priv nodes : Array[Expr]
@@ -20,6 +23,12 @@ pub struct ShiftMemo {
   priv axes : Array[ShiftAxis]
   /// nodes と同じ並びの、キー（ShiftMemo::key）から 1 つの値
   priv values : Array[Map[Int32, Val]]
+  /// 値を控える、演算子の項の 1 つのセルの参照（式のシートのもの）
+  priv operands : Array[Expr]
+  /// operands と同じ並びの依存
+  priv operand_axes : Array[ShiftAxis]
+  /// operands と同じ並びの、ずらし（行だけなら行、列だけなら列）からセルの値
+  priv operand_values : Array[Map[Int32, @core.Value]]
 }
 
 ///|
@@ -44,7 +53,14 @@ let position_functions : Array[String] = [
 ///|
 /// 式を読んで、控える部分木を決める。控えるものが無ければ、評価は控えを見ずに進む。
 pub fn ShiftMemo::new(expr : Expr) -> ShiftMemo {
-  let memo = { nodes: [], axes: [], values: [], }
+  let memo = {
+    nodes: [],
+    axes: [],
+    values: [],
+    operands: [],
+    operand_axes: [],
+    operand_values: [],
+  }
   let implemented = implemented_function_names()
   let axis = memo.collect(expr, implemented)
   memo.keep(expr, axis)
@@ -60,6 +76,7 @@ fn ShiftMemo::collect(
   implemented : Array[String],
 ) -> ShiftAxis {
   let start = self.nodes.length()
+  let operand_start = self.operands.length()
   let axis = match e {
     Number(_)
     | Text(_)
@@ -82,11 +99,20 @@ fn ShiftMemo::collect(
     Binary(_, a, b) => {
       let ka = self.collect(a, implemented)
       let kb = self.collect(b, implemented)
-      let own = if e is Binary(Range, _, _) { Both } else { join(ka, kb) }
+      let own = if e is Binary(Range | Intersect, _, _) {
+        Both
+      } else {
+        join(ka, kb)
+      }
       // 行だけと列だけを合わせた節も「両方」になる（V$3+7>$O5）
       if own == Both {
         self.keep(a, ka)
         self.keep(b, kb)
+        // `:` と交わりの項は値でなく参照として読むので、値を控えない
+        if !(e is Binary(Range | Intersect, _, _)) {
+          self.keep_operand(a, ka)
+          self.keep_operand(b, kb)
+        }
       }
       own
     }
@@ -94,9 +120,7 @@ fn ShiftMemo::collect(
       let kinds = args.map(x => self.collect(x, implemented))
       // LET と LAMBDA の中は、束縛した名前が外の関数の名前を隠しうるので、子も控えない
       if name == "LET" || name == "LAMBDA" {
-        self.nodes.truncate(start)
-        self.axes.truncate(start)
-        self.values.truncate(start)
+        self.truncate(start, operand_start)
         return Both
       }
       let own = if position_functions.contains(name) ||
@@ -116,11 +140,37 @@ fn ShiftMemo::collect(
   }
   // 親が「両方」でなければ、子の控えは親の控えに含まれるので外す
   if axis != Both {
-    self.nodes.truncate(start)
-    self.axes.truncate(start)
-    self.values.truncate(start)
+    self.truncate(start, operand_start)
   }
   axis
+}
+
+///|
+/// collect が足した控えを、start と operand_start の後ろから外す。
+fn ShiftMemo::truncate(
+  self : ShiftMemo,
+  start : Int32,
+  operand_start : Int32,
+) -> Unit {
+  self.nodes.truncate(start)
+  self.axes.truncate(start)
+  self.values.truncate(start)
+  self.operands.truncate(operand_start)
+  self.operand_axes.truncate(operand_start)
+  self.operand_values.truncate(operand_start)
+}
+
+///|
+/// 演算子の項の、式のシートの 1 つのセルの参照で「両方」でないものを、値を控える項に足す（operand_of が引く）。
+fn ShiftMemo::keep_operand(
+  self : ShiftMemo,
+  e : Expr,
+  axis : ShiftAxis,
+) -> Unit {
+  guard axis != Both && e is Cell(None, _) else { return }
+  self.operands.push(e)
+  self.operand_axes.push(axis)
+  self.operand_values.push(Map([]))
 }
 
 ///|
@@ -158,6 +208,16 @@ fn join(a : ShiftAxis, b : ShiftAxis) -> ShiftAxis {
 }
 
 ///|
+/// 依存する方のずらし。
+fn ShiftAxis::shift(self : ShiftAxis, ctx : Ctx) -> Int32 {
+  match self {
+    RowOnly => ctx.drow
+    ColOnly => ctx.dcol
+    Fixed | Both => 0
+  }
+}
+
+///|
 /// e が控える部分木なら、その位置。
 fn ShiftMemo::find(self : ShiftMemo, e : Expr) -> Int32? {
   for i, n in self.nodes {
@@ -171,12 +231,7 @@ fn ShiftMemo::find(self : ShiftMemo, e : Expr) -> Int32? {
 ///|
 /// 控えのキー。依存する方のずらしと、配列として評価しているか（同じ部分木でも、配列の中では値が違いうる）。
 fn ShiftMemo::key(self : ShiftMemo, i : Int32, ctx : Ctx) -> Int32 {
-  let shift = match self.axes[i] {
-    RowOnly => ctx.drow
-    ColOnly => ctx.dcol
-    Fixed | Both => 0
-  }
-  shift * 2 + (if ctx.array { 1 } else { 0 })
+  self.axes[i].shift(ctx) * 2 + (if ctx.array { 1 } else { 0 })
 }
 
 ///|
@@ -195,7 +250,78 @@ fn ShiftMemo::eval(self : ShiftMemo, e : Expr, ctx : Ctx) -> Val {
 }
 
 ///|
+/// e が値を控える項なら、その位置。
+fn ShiftMemo::find_operand(self : ShiftMemo, e : Expr) -> Int32? {
+  for i, n in self.operands {
+    if physical_equal(n, e) {
+      return Some(i)
+    }
+  }
+  None
+}
+
+///|
+/// i 番目の項の、今のずらしでの値。1 つのセルの値は配列の評価でも同じなので、キーは依存する方のずらしだけ。
+fn ShiftMemo::operand_value(
+  self : ShiftMemo,
+  i : Int32,
+  ctx : Ctx,
+) -> @core.Value? {
+  self.operand_values[i].get(self.operand_axes[i].shift(ctx))
+}
+
+///|
+fn ShiftMemo::keep_operand_value(
+  self : ShiftMemo,
+  i : Int32,
+  ctx : Ctx,
+  v : @core.Value,
+) -> Unit {
+  self.operand_values[i].set(self.operand_axes[i].shift(ctx), v)
+}
+
+///|
 /// 控える部分木の数（テストで、決め方を確かめるのに使う）。
 pub fn ShiftMemo::size(self : ShiftMemo) -> Int32 {
   self.nodes.length()
+}
+
+///|
+/// 値を控える演算子の項の数（テストで、決め方を確かめるのに使う）。
+pub fn ShiftMemo::operand_size(self : ShiftMemo) -> Int32 {
+  self.operands.length()
+}
+
+///|
+/// 1 つの式を、origin のセルに書かれた式として、範囲のセルへずらして何度も評価する口（条件付き書式と入力規則）。
+/// 評価の状態は 1 度だけ作り、評価のたびに評価するセルとずらしだけを書き換える（セルの数だけ Env を写さない）。
+/// 部分木の控え（ShiftMemo）も持つので、作った後にブックの値が変われば作り直す。
+pub struct ShiftedEval {
+  priv expr : Expr
+  priv origin : @core.CellRef
+  priv ctx : Ctx
+}
+
+///|
+/// env の cell は使わない（評価のたびに at にする）。
+pub fn ShiftedEval::new(
+  expr : Expr,
+  env : Env,
+  origin : @core.CellRef,
+) -> ShiftedEval {
+  { expr, origin, ctx: Ctx::top(env, memo=ShiftMemo::new(expr)), }
+}
+
+///|
+/// at のセルの値。`eval_value(expr, { ..env, cell: at }, shift=(at - origin))` と同じ値になる。
+pub fn ShiftedEval::eval_at(
+  self : ShiftedEval,
+  at : @core.CellRef,
+) -> @core.Value {
+  let ctx = self.ctx
+  ctx.cell = at
+  ctx.drow = at.row - self.origin.row
+  ctx.dcol = at.col - self.origin.col
+  ctx.budget.depth = 0
+  cell_result(self.expr, ctx)
 }

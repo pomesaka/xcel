@@ -1063,7 +1063,7 @@ fn count_workdays(lo : Int32, hi : Int32, weekend : Array[Bool]) -> Int32 {
 fn fn_row_col(is_row : Bool, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
   check_argc(args, 0, 1)
   if absent(args, 0) {
-    let c = ctx.env.cell
+    let c = ctx.cell
     return num(((if is_row { c.row } else { c.col }) + 1).to_double())
   }
   let (_, r) = ref_arg(args, 0, ctx)
@@ -1329,7 +1329,7 @@ fn fn_cell(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
   check_argc(args, 1, 2)
   let info = text_arg(args, 0, ctx).to_lower()
   let (sheet, at) = if absent(args, 1) {
-    (ctx.env.sheet, ctx.env.cell)
+    (ctx.env.sheet, ctx.cell)
   } else {
     let (s, r) = ref_arg(args, 1, ctx)
     (s, r.start)

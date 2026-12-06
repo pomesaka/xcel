@@ -45,8 +45,8 @@ fn Calc::read_only(self : Calc) -> Pass {
 
 ///|
 /// sheet のセルで式を評価する関数を作る。返す関数は、origin のセルに書かれた式を at のセルへずらして評価する。
-/// 範囲のセルの数だけ呼ばれるので、読むだけの計算の状態と評価の口は 1 度だけ作り、式は木を作り直さずにずらす。
-/// 式と origin の組ごとに、行だけ、列だけで決まる部分木の値を控える（@formula.ShiftMemo）。控えは返す関数が持つので、
+/// 範囲のセルの数だけ呼ばれるので、読むだけの計算の状態と評価の口は 1 度だけ作り、式と origin の組ごとに
+/// 評価の状態（@formula.ShiftedEval）を 1 度だけ作る。ShiftedEval は行だけ、列だけで決まる部分木の値を控えるので、
 /// 返す関数は値の変わらない間（1 回の読む問い、塊 1 つの描画）だけ使い、書き込みの後は作り直す。
 /// input を渡すと、sheet のそのセルが打った値を持つとして評価する（with_input）。
 fn Calc::shifted_evaluator(
@@ -67,34 +67,23 @@ fn Calc::shifted_evaluator(
   // 規則の式は、同じ文字列の物のまま、セルごとに規則の数だけ繰り返して来る。式と origin の組を、綴りの表を
   // 引かずに物の同じさで探す（規則の数は少ない）
   let seen : Array[
-    (String, @core.CellRef, Result[(@formula.Expr, @formula.ShiftMemo), String]),
+    (String, @core.CellRef, Result[@formula.ShiftedEval, String]),
   ] = []
   (formula, origin, at) => {
     let found = seen.search_by(x => {
       physical_equal(x.0, formula) && x.1 == origin
     })
-    let parsed = match found {
+    let shifted = match found {
       Some(i) => seen[i].2
       None => {
         let r = self
           .parse_cached(formula)
-          .map(e => (e, @formula.ShiftMemo::new(e)))
+          .map(e => @formula.ShiftedEval::new(e, base, origin))
         seen.push((formula, origin, r))
         r
       }
     }
-    match parsed {
-      Err(e) => Err(e)
-      Ok((e, memo)) =>
-        Ok(
-          @formula.eval_value(
-            e,
-            { ..base, cell: at, },
-            shift=(at.row - origin.row, at.col - origin.col),
-            memo~,
-          ),
-        )
-    }
+    shifted.map(s => s.eval_at(at))
   }
 }
 
