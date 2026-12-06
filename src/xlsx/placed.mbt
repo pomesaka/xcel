@@ -448,52 +448,26 @@ fn read_placed(
 }
 
 ///|
-/// 表の部品を読む。名前、列、列の数がモデルの決まりに合わなくても、ref があれば読む（位置を書き戻すため）。
-fn read_table(archive : Overlay, name : String) -> TablePlace raise XlsxError {
-  let root = parse_part(archive, name)
-  guard root.attr("ref") is Some(r) && @core.Range::parse(r) is Some(range) else {
-    raise fail(name, "a table without ref")
-  }
-  let columns : Array[@core.TableColumn] = []
-  if child(root, "tableColumns") is Some(cols) {
-    for c in children(cols, "tableColumn") {
-      columns.push({
-        name: decode_xstring(c.attr("name").unwrap_or("")),
-        calculated: child(c, "calculatedColumnFormula").map(f => f.text()),
-        totals_formula: child(c, "totalsRowFormula").map(f => f.text()),
-      })
-    }
-  }
-  let width = range.end.col - range.start.col + 1
-  if columns.length() != width {
-    // 式は確かめに残し、数だけを幅に合わせる
-    let formulas = columns.filter(c => {
+/// 表の部品を、位置を書き戻すために読む。名前、列、列の数がモデルの決まりに合わなくても読む（read_table_part）。
+/// 列の数が範囲の幅と違えば、式のある列だけを残して幅に合わせる（編集を確かめるのに使う。部品の列は書き換えない）。
+/// 名前が無ければ部品の名前を、断る理由の文に使う。
+fn read_table(archive : Overlay, part : String) -> TablePlace raise XlsxError {
+  let t = read_table_part(archive, part)
+  let width = t.range.end.col - t.range.start.col + 1
+  let columns = if t.columns.length() == width {
+    t.columns
+  } else {
+    let formulas = t.columns.filter(c => {
       c.calculated is Some(_) || c.totals_formula is Some(_)
     })
-    columns.clear()
-    for i in 0..<width {
-      columns.push(
-        formulas
-        .get(i)
-        .unwrap_or({ name: "", calculated: None, totals_formula: None, }),
-      )
-    }
+    Array::makei(width, i => {
+      formulas
+      .get(i)
+      .unwrap_or({ name: "", calculated: None, totals_formula: None, })
+    })
   }
-  let table_name = match root.attr("displayName") {
-    Some(n) => n
-    None => root.attr("name").unwrap_or(name)
-  }
-  {
-    part: name,
-    table: {
-      name: table_name,
-      range,
-      header_rows: attr_int(name, root, "headerRowCount").unwrap_or(1),
-      totals_rows: attr_int(name, root, "totalsRowCount").unwrap_or(0),
-      columns,
-    },
-    model: None,
-  }
+  let name = if t.name.is_empty() { part } else { t.name }
+  { part, table: { ..t, name, columns, }, model: None, }
 }
 
 ///|
@@ -793,7 +767,10 @@ fn set_text(
 /// 表の部品を、編集の後の表に合わせて書き直す。ref、中の autoFilter（filterColumn の colId を列の位置で数え直し、
 /// 消えた列の絞り込みは除く）と sortState（消えた列の sortCondition は除く）、tableColumns（消えた列の要素を除き、
 /// 足した列は表の中で一意な id の要素を足す）、計算列と集計の式の参照。列の名前（tableColumn@name）は、モデルの表（model）の
-/// 列の名前にする。モデルに無い表（読めずに warnings に出た表）は、Table::after_edit が決めた名前にする。
+/// 列の名前にする。モデルに無い表（読めずに warnings に出た表）は、列の並びと名前を変えない。
+/// FIXME: 表の列を id か名前で指すほかの部品（スライサーのキャッシュの tableSlicerCache の tableId と column、
+/// クエリーテーブルの queryTableField の tableColumnId、表を元にしたピボットのキャッシュの worksheetSource と cacheField）を
+/// 確かめずに、列の挿入、削除、名前の変更を書く。これらのあるブックでは、列の数か名前を変える編集を断る
 fn save_table(
   archive : Overlay,
   t : TablePlace,

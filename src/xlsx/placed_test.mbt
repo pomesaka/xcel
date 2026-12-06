@@ -49,7 +49,7 @@ fn placed_parts(
     "xl/tables/table1.xml",
     Some(
       table.unwrap_or(
-        "<table \{ns_main} id=\"1\" name=\"T1\" displayName=\"T1\" ref=\"A2:B5\"><autoFilter ref=\"A2:B5\"/><tableColumns count=\"2\"><tableColumn id=\"1\" name=\"a\"/><tableColumn id=\"2\" name=\"b\"/></tableColumns></table>",
+        "<table \{ns_main} id=\"1\" name=\"Sales\" displayName=\"Sales\" ref=\"A2:B5\"><autoFilter ref=\"A2:B5\"/><tableColumns count=\"2\"><tableColumn id=\"1\" name=\"a\"/><tableColumn id=\"2\" name=\"b\"/></tableColumns></table>",
       ),
     ),
   )
@@ -397,7 +397,7 @@ test "図の editAs と種類ごとに、動き方を変える" {
 test "読めない表の式、メモでない VML の図形、mc:AlternateContent の図、構造化参照の式があれば行の編集を断る" {
   let ns_main = "xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\""
   let table = (f : String) => {
-    "<table \{ns_main} id=\"1\" name=\"T1\" displayName=\"T1\" ref=\"A2:B5\"><tableColumns count=\"2\"><tableColumn id=\"1\" name=\"a\"/><tableColumn id=\"2\" name=\"b\">\{f}</tableColumn></tableColumns></table>"
+    "<table \{ns_main} id=\"1\" name=\"Sales\" displayName=\"Sales\" ref=\"A2:B5\"><tableColumns count=\"2\"><tableColumn id=\"1\" name=\"a\"/><tableColumn id=\"2\" name=\"b\">\{f}</tableColumn></tableColumns></table>"
   }
   let control = "<xml xmlns:v=\"urn:schemas-microsoft-com:vml\" xmlns:x=\"urn:schemas-microsoft-com:office:excel\"><v:shape id=\"b\"><x:ClientData ObjectType=\"Button\"><x:Anchor>1, 0, 1, 0, 2, 0, 2, 0</x:Anchor></x:ClientData></v:shape></xml>"
   let alternate = "<xdr:wsDr xmlns:xdr=\"http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing\" xmlns:mc=\"http://schemas.openxmlformats.org/markup-compatibility/2006\"><mc:AlternateContent/></xdr:wsDr>"
@@ -412,7 +412,7 @@ test "読めない表の式、メモでない VML の図形、mc:AlternateConten
     (
       placed_parts(
         table=table(
-          "<calculatedColumnFormula>T1[[#This Row],[a]]*2</calculatedColumnFormula>",
+          "<calculatedColumnFormula>Sales[[#This Row],[a]]*2</calculatedColumnFormula>",
         ),
       ),
       true,
@@ -446,7 +446,7 @@ test "読めない表の式、メモでない VML の図形、mc:AlternateConten
     "xl/worksheets/sheet1.xml",
     Some(
       @testbook.sheet_xml(
-        "<row r=\"2\"><c r=\"A2\"><v>1</v></c></row><row r=\"8\"><c r=\"A8\"><f>SUM(T1[a])</f><v>1</v></c></row>",
+        "<row r=\"2\"><c r=\"A2\"><v>1</v></c></row><row r=\"8\"><c r=\"A8\"><f>SUM(Sales[a])</f><v>1</v></c></row>",
         after="<drawing r:id=\"rId1\"/><legacyDrawing r:id=\"rId2\"/><tableParts count=\"1\"><tablePart r:id=\"rId3\"/></tableParts>",
       ),
     ),
@@ -537,8 +537,8 @@ test "乱数の行と列の編集を、確かめて当てて保存すると、�
 ///|
 test "集計の行のある表で集計の位置に挿入すると、表と中の autoFilter が伸びる。表が 2 つでも、それぞれを書く" {
   let ns_main = "xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\""
-  let table = "<table \{ns_main} id=\"1\" name=\"T1\" displayName=\"T1\" ref=\"A2:B6\" totalsRowCount=\"1\"><autoFilter ref=\"A2:B5\"/><tableColumns count=\"2\"><tableColumn id=\"1\" name=\"a\"/><tableColumn id=\"2\" name=\"b\"/></tableColumns></table>"
-  let second = "<table \{ns_main} id=\"2\" name=\"T2\" displayName=\"T2\" ref=\"D8:E9\"><tableColumns count=\"2\"><tableColumn id=\"1\" name=\"c\"/><tableColumn id=\"2\" name=\"d\"/></tableColumns></table>"
+  let table = "<table \{ns_main} id=\"1\" name=\"Sales\" displayName=\"Sales\" ref=\"A2:B6\" totalsRowCount=\"1\"><autoFilter ref=\"A2:B5\"/><tableColumns count=\"2\"><tableColumn id=\"1\" name=\"a\"/><tableColumn id=\"2\" name=\"b\"/></tableColumns></table>"
+  let second = "<table \{ns_main} id=\"2\" name=\"Costs\" displayName=\"Costs\" ref=\"D8:E9\"><tableColumns count=\"2\"><tableColumn id=\"1\" name=\"c\"/><tableColumn id=\"2\" name=\"d\"/></tableColumns></table>"
   let parts = placed_parts(
     table~,
     sheet_after="<legacyDrawing r:id=\"rId2\"/><tableParts count=\"2\"><tablePart r:id=\"rId3\"/><tablePart r:id=\"rId9\"/></tableParts>",
