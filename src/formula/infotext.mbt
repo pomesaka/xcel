@@ -315,15 +315,17 @@ fn fn_weeknum(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
   let jan1 = date_serial({ year: d.year, month: 1, day: 1, })
   // 1 月 1 日の曜日の、週の始まりからのずれ
   let offset = (dow(jan1) - start + 7) % 7
-  num(((s - jan1 + offset) / 7 + 1).to_double())
+  // 1900-01-00（シリアル値 0）は 1 月 1 日より前なので 0 週目。根拠は Excel が保存した値（WEEKNUM(0,1) が 0）
+  num(((s - jan1 + offset).to_double() / 7.0).floor() + 1.0)
 }
 
 ///|
-/// 日曜を 0 とする曜日。シリアル値 1（1900/1/1）は日曜。
-fn dow(serial : Int32) -> Int32 {
-  // 1900 年の 2 月 29 日（シリアル値 60）より後は、Excel の暦の 1 日分を除いて数える
-  let s = if serial > 60 { serial - 1 } else { serial }
-  (s % 7 + 7) % 7
+/// 日曜を 0 とする曜日。WEEKDAY と同じく @core.weekday で数える（シリアル値 1 は日曜で、偽の 1900-02-29 の前も続けて数える）。
+fn dow(serial : Int32) -> Int32 raise Fail {
+  match @core.weekday(serial) {
+    Some(w) => w.index()
+    None => raise Fail(Num)
+  }
 }
 
 ///|
@@ -341,6 +343,11 @@ fn iso_week(serial : Int32) -> Int32 raise Fail {
   // 月曜を 0 とする曜日
   let wd = (dow(serial) + 6) % 7
   let thursday = serial - wd + 3
+  // 1900 年の第 1 週より前（シリアル値 0 と 1）は、1899 年の最後の週。根拠は Excel が保存した値（ISOWEEKNUM(0) と
+  // ISOWEEKNUM(1) が 52）
+  if thursday < 1 {
+    return 52
+  }
   let y = date_of(thursday).year
   let jan1 = date_serial({ year: y, month: 1, day: 1, })
   (thursday - jan1) / 7 + 1
