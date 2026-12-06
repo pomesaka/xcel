@@ -142,7 +142,8 @@ fn to_bool(v : @core.Value) -> Bool raise Fail {
 /// 数値を、Excel が `&` で文字列にするときの形にする。有効数字 15 桁で、末尾の 0 を落とす。
 /// FIXME: 指数表記に切り替える境目（ここでは 1E+15 以上と 1E-10 未満）は Excel の実機で確かめていない。
 /// 公式の文書には 15 桁の精度のことしか書かれていない。
-fn number_to_text(x : Double) -> String {
+/// min_fixed_exp より小さい指数は指数表記にする（複素数の関数は -5。cx_val の説明）。
+fn number_to_text(x : Double, min_fixed_exp~ : Int32 = -10) -> String {
   let (ds, point) = @core.decimal_digits(x)
   if ds.length() == 0 {
     return "0"
@@ -154,7 +155,7 @@ fn number_to_text(x : Double) -> String {
   }
   let sig = sig.to_string()
   let e = point - 1
-  if e >= 15 || e < -10 {
+  if e >= 15 || e < min_fixed_exp {
     let mant = if sig.length() == 1 {
       sig
     } else {
