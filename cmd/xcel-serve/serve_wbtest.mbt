@@ -1,4 +1,26 @@
 ///|
+/// 画面は sheet の名前を encodeURIComponent で送る。& < > ' " 空白と日本語の名前を、そのまま戻す。
+test "split_query: シートの名前の %xx と + を戻し、& で区切らない" {
+  // (クエリ, 期待する name)
+  let cases : Array[(String, String)] = [
+    ("name=A%26B&at=B1", "A&B"),
+    ("name=x%3Cy%3E", "x<y>"),
+    ("name=it's", "it's"),
+    ("name=it%27s", "it's"),
+    ("name=a%20b", "a b"),
+    ("name=a+b", "a b"),
+    ("name=%E6%97%A5%E6%9C%AC%E8%AA%9E", "日本語"),
+    ("name=q%22t", "q\"t"),
+    ("name=%2526", "%26"),
+    ("name=50%25", "50%"),
+  ]
+  for c in cases {
+    let (path, q) = split_query("/api/cell?" + c.0)
+    assert_eq((path, q.get("name")), ("/api/cell", Some(c.1)), msg=c.0)
+  }
+}
+
+///|
 test "parse_args: ブックのパスか --demo を 1 つだけ受ける" {
   let cases : Array[(Array[String], String)] = [
     ([], "err"),

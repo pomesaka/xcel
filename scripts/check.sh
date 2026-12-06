@@ -15,3 +15,5 @@ fi
 moon info
 moon test --target native
 moon test --target js
+# 保存したファイルの検査（scripts/xlsx-validate.py）が、壊したブックで落ちることを確かめる
+python3 -I scripts/xlsx-validate-selftest.py >/dev/null

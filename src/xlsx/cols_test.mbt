@@ -245,3 +245,82 @@ test "共有の式の組が全部同じだけ列で動き、ずらした式と�
   assert_true(s.contains("<c r=\"F1\"><f t=\"shared\" si=\"0\"/>"))
   assert_eq(model_view(reopened.workbook), model_view(book.workbook))
 }
+
+///|
+test "同じブックで続けて確かめても、行の編集と列の編集の断り方は 1 回目と同じ" {
+  // 列の改ページは、列の編集だけが断る。部品の確かめは 1 回目に覚えるので、2 回目も同じ答えになるかを見る
+  let book = @xlsx.Book::open(
+    @testbook.build(
+      cols_parts(
+        s_after="<colBreaks count=\"1\"><brk id=\"3\" max=\"1048575\" man=\"1\"/></colBreaks>",
+      ),
+    ),
+  )
+  let edits : Array[@core.LineEdit] = [
+    Insert(axis=Rows, at=1, count=1),
+    Insert(axis=Cols, at=1, count=1),
+    Insert(axis=Rows, at=1, count=1),
+    Insert(axis=Cols, at=1, count=1),
+  ]
+  let ok = edits.map(e => {
+    try {
+      book.check_line_edit("S", e)
+      true
+    } catch {
+      _ => false
+    }
+  })
+  assert_eq(ok, [true, false, true, false])
+}
+
+///|
+test "共有の式の組のセルを値で上書きしてから行か列を動かすと、そのセルは値で書き、ほかのセルは式のまま残す" {
+  // D1:F1 は D1 を基準にした共有の式 `A1*2`。上書きしたセルの式が組と合わないので、組は展開して書く
+  let cases : Array[(String, String, @core.LineEdit, String, Array[String])] = [
+    (
+      "組の途中のセルを上書きして列を挿入",
+      "E1",
+      Insert(axis=Cols, at=0, count=1),
+      "<c r=\"F1\" t=\"inlineStr\"><is><t xml:space=\"preserve\">x</t>",
+      ["<c r=\"E1\"><f>B1*2</f>", "<c r=\"G1\"><f>D1*2</f>"],
+    ),
+    (
+      "組の基準のセルを上書きして列を挿入",
+      "D1",
+      Insert(axis=Cols, at=0, count=1),
+      "<c r=\"E1\" t=\"inlineStr\"><is><t xml:space=\"preserve\">x</t>",
+      ["<c r=\"F1\"><f>C1*2</f>", "<c r=\"G1\"><f>D1*2</f>"],
+    ),
+    (
+      "組の途中のセルを上書きして行を挿入",
+      "E1",
+      Insert(axis=Rows, at=0, count=1),
+      "<c r=\"E2\" t=\"inlineStr\"><is><t xml:space=\"preserve\">x</t>",
+      ["<c r=\"D2\"><f>A2*2</f>", "<c r=\"F2\"><f>C2*2</f>"],
+    ),
+  ]
+  for c in cases {
+    let (name, written, edit, text_cell, formulas) = c
+    let book = @xlsx.Book::open(@testbook.build(cols_parts()))
+    let calc = @calc.Calc::new(book.workbook, today=0)
+    calc
+    .set_cell("S", cell_ref(written), @core.Cell::of_value(Text("x")))
+    .unwrap()
+    |> ignore
+    calc.edit_lines("S", edit).unwrap() |> ignore
+    let out = book.save() catch {
+      e => fail("\{name}: 保存できない: \{e}")
+    }
+    let s = unzip(out).get("xl/worksheets/sheet1.xml").unwrap()
+    assert_true(s.contains(text_cell), msg=name)
+    assert_true(!s.contains("t=\"shared\""), msg=name)
+    for f in formulas {
+      assert_true(s.contains(f), msg="\{name}: \{f}")
+    }
+    assert_eq(
+      model_view(@xlsx.Book::open(out).workbook),
+      model_view(book.workbook),
+      msg=name,
+    )
+  }
+}

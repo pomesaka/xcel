@@ -20,6 +20,8 @@ pub(all) enum ModelError {
   NoSheet(String)
   /// 行の編集が、配列数式の範囲の一部だけを動かす。(式のあるセル, 配列数式の範囲)
   SplitsArray(String, Range)
+  /// 範囲の移動が、結合の一部だけを動かすか上書きする。(シートの名前, 結合の範囲)
+  SplitsMerge(String, Range)
   /// 行の編集で参照をずらす式が読めない。(式のある場所, 式)
   UnreadableFormula(String, String)
   /// 消すと見えるシートが無くなる（最後の 1 枚か、ほかが全部隠れている）。消そうとしたシートの名前
@@ -389,6 +391,22 @@ pub fn Sheet::cells(self : Sheet) -> Iter[(CellRef, Cell)] {
     let (row, data) = rd
     data.cells.iter().map(fn(cc) { ({ row, col: cc.0, }, cc.1) })
   })
+}
+
+///|
+/// 範囲 r の中にあるセルの番地。範囲の行だけを見るので、シートの全部のセルをなめない。
+fn Sheet::cells_in(self : Sheet, r : Range) -> Array[CellRef] {
+  let out = []
+  self.rows
+  .range(low=r.start.row, high=r.end.row)
+  .each((row, data) => {
+    for col in data.cells.cols {
+      if col >= r.start.col && col <= r.end.col {
+        out.push({ row, col, })
+      }
+    }
+  })
+  out
 }
 
 ///|

@@ -46,16 +46,22 @@ fn Calc::read_only(self : Calc) -> Pass {
 ///|
 /// sheet のセルで式を評価する関数を作る。返す関数は、origin のセルに書かれた式を at のセルへずらして評価する。
 /// 範囲のセルの数だけ呼ばれるので、読むだけの計算の状態と評価の口は 1 度だけ作り、式は木を作り直さずにずらす。
+/// input を渡すと、sheet のそのセルが打った値を持つとして評価する（with_input）。
 fn Calc::shifted_evaluator(
   self : Calc,
   sheet : String,
+  input? : TypedInput,
 ) -> (String, @core.CellRef, @core.CellRef) -> Result[@core.Value, String] {
   guard self.canonical(sheet) is Some(name) else {
     return (_, _, _) => Err("シートが無い: " + sheet)
   }
-  let base = self
+  let base = self.with_input(
+    self
     .read_only()
-    .env({ sheet: name, at: { row: 0, col: 0, }, }, (_, _) => ())
+    .env({ sheet: name, at: { row: 0, col: 0, }, }, (_, _) => ()),
+    name,
+    input,
+  )
   // 同じ規則の式は同じ文字列のまま続けて来るので、直前の式は綴りを引き直さずに使う
   let mut last : (String, Result[@formula.Expr, String])? = None
   (formula, origin, at) => {
@@ -90,13 +96,74 @@ pub fn Calc::cf_evaluator(self : Calc, sheet : String) -> @core.CfEvaluator {
 ///|
 /// sheet の入力規則の式を評価する口。expand は範囲を返す式（`Sheet2!$A$1:$A$9`、名前、OFFSET）を、
 /// 範囲の値の並び（行の順、行の中は列の順）にする。列全体の範囲は、シートの使っている所で切る。
+/// input を渡すと、sheet のそのセルが打った値を持つとして評価する（with_input）。書く前に、打った値が
+/// 規則に合うかを確かめるため（ユーザー設定の規則の式は、ふつう規則を掛けたセル自身を読む）。
 pub fn Calc::validation_evaluator(
   self : Calc,
   sheet : String,
+  input? : TypedInput,
 ) -> @core.ValidationEvaluator {
   {
-    eval: self.shifted_evaluator(sheet),
-    expand: (f, origin) => self.expand(sheet, f, origin),
+    eval: self.shifted_evaluator(sheet, input?),
+    expand: (f, origin) => self.expand(sheet, f, origin, input?),
+  }
+}
+
+///|
+/// セルに打ったもの。書く前に、打った値で入力規則の式を評価するのに使う（@view.parse_input が読んだ値と形式）。
+#derive(Eq, Debug)
+pub(all) struct TypedInput {
+  at : @core.CellRef
+  value : @core.Value
+  /// 打った形が表す表示の形式。書けばセルの形式が標準のときだけ当たる
+  num_fmt : @core.NumFmtSpec?
+}
+
+///|
+/// 評価の口 env の、sheet（ブックの綴り）のセル input.at を、書いた後の値と表示の形式に差し替える。
+/// ブックのモデルは書き換えない。差し替えるのは、そのセルを読むところだけで、そのセルを読む式（下流）の値は今のまま読む。
+/// 形式は、書き込みと同じく、セルの形式が標準のときだけ打った形の形式にする（`CELL("format")` が日付と見るため）。
+/// FIXME: Excel が入力規則の式を評価するときに、下流の式を打った値で計算し直すかと、打った形の形式を当てた後で
+/// 評価するかは確かめていない。
+fn Calc::with_input(
+  self : Calc,
+  env : @formula.Env,
+  sheet : String,
+  input : TypedInput?,
+) -> @formula.Env {
+  guard input is Some({ at, value, num_fmt, }) else { return env }
+  let here = (s : String) => self.canonical(s) == Some(sheet)
+  let typed_format = match num_fmt {
+    Some(spec) if self.num_fmt_id_at(sheet, at) == 0 =>
+      self.book.styles.num_fmt_spec_code(spec).map(@core.NumFmt::parse)
+    _ => None
+  }
+  {
+    ..env,
+    get_cell: (s, c) => {
+      if c == at && here(s) {
+        value
+      } else {
+        (env.get_cell)(s, c)
+      }
+    },
+    number_format: (s, c) => {
+      match typed_format {
+        Some(f) if c == at && here(s) => f
+        _ => (env.number_format)(s, c)
+      }
+    },
+    sheet_extent: s => {
+      let ext = (env.sheet_extent)(s)
+      match ext {
+        Some(e) if here(s) =>
+          Some({
+            rows: @cmp.maximum(e.rows, at.row + 1),
+            cols: @cmp.maximum(e.cols, at.col + 1),
+          })
+        _ => ext
+      }
+    },
   }
 }
 
@@ -106,6 +173,7 @@ fn Calc::expand(
   sheet : String,
   formula : String,
   origin : @core.CellRef,
+  input? : TypedInput,
 ) -> Result[Array[@core.Value], String] {
   guard self.canonical(sheet) is Some(name) else {
     return Err("シートが無い: " + sheet)
@@ -114,13 +182,17 @@ fn Calc::expand(
     Ok(e) => e
     Err(e) => return Err(e)
   }
-  let env = self.read_only().env({ sheet: name, at: origin, }, (_, _) => ())
+  let env = self.with_input(
+    self.read_only().env({ sheet: name, at: origin, }, (_, _) => ()),
+    name,
+    input,
+  )
   match @formula.evaluate(e, env) {
     Scalar(v) => Ok([v])
     Lambda(_) => Ok([Error(Calc)])
     Arr(rows) => Ok(rows.iter().flat_map(r => r.iter()).collect())
     Ref(s, r) => {
-      let ext = self.extent(s).unwrap_or({ rows: 0, cols: 0, })
+      let ext = (env.sheet_extent)(s).unwrap_or({ rows: 0, cols: 0, })
       let last_row = @cmp.minimum(r.end.row, ext.rows - 1)
       let last_col = @cmp.minimum(r.end.col, ext.cols - 1)
       let out = []

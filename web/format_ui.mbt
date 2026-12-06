@@ -89,7 +89,7 @@ fn format_patch(action : FormatAction, cur : FormatState?) -> @core.FormatPatch 
       }
       { ..none, horizontal: Some(if pressed { General } else { a }), }
     }
-    NumFmt(code) => { ..none, num_fmt: Some(code), }
+    NumFmt(code) => { ..none, num_fmt: Some(@core.NumFmtSpec::Code(code)), }
   }
 }
 

@@ -18,6 +18,59 @@ let implemented_functions : Array[String] = [
   "LET", "VSTACK", "HSTACK", "TAKE", "DROP", "CHOOSECOLS", "CHOOSEROWS", "TOCOL",
   "TOROW", "WRAPROWS", "WRAPCOLS", "EXPAND", "TEXTSPLIT", "TEXTBEFORE", "TEXTAFTER",
   "LAMBDA", "BYROW", "BYCOL", "MAP", "REDUCE", "SCAN", "MAKEARRAY",
+  // 統計（stats.mbt）
+   "VAR.S", "VAR", "VAR.P", "VARP", "STDEV.S", "STDEV", "STDEV.P", "STDEVP", "VARA",
+  "VARPA", "STDEVA", "STDEVPA", "AVERAGEA", "MAXA", "MINA", "MODE.SNGL", "MODE",
+  "MODE.MULT", "RANK", "RANK.AVG", "PERCENTILE.INC", "PERCENTILE", "PERCENTILE.EXC",
+  "QUARTILE.INC", "QUARTILE", "QUARTILE.EXC", "PERCENTRANK.INC", "PERCENTRANK", "PERCENTRANK.EXC",
+  "GEOMEAN", "HARMEAN", "DEVSQ", "AVEDEV", "TRIMMEAN", "STANDARDIZE", "KURT", "SKEW",
+  "SKEW.P", "CORREL", "PEARSON", "RSQ", "SLOPE", "INTERCEPT", "FORECAST.LINEAR",
+  "FORECAST", "STEYX", "COVARIANCE.P", "COVAR", "COVARIANCE.S", "FREQUENCY",
+  // 分布（distrib.mbt）
+   "NORM.DIST", "NORMDIST", "NORM.S.DIST", "NORMSDIST", "NORM.INV", "NORMINV", "NORM.S.INV",
+  "NORMSINV",
+  // 財務（finance.mbt）
+   "PMT", "FV", "PV", "NPER", "RATE", "IPMT", "PPMT", "CUMIPMT", "CUMPRINC", "NPV",
+  "IRR", "XNPV", "XIRR", "MIRR", "SLN", "SYD", "DDB", "DB", "EFFECT", "NOMINAL",
+  "PDURATION", "RRI", "ISPMT", "FVSCHEDULE", "VDB", "DOLLARDE", "DOLLARFR",
+  // 数学と三角（mathfn.mbt）
+   "TRUNC", "SIGN", "PI", "EXP", "LN", "LOG10", "LOG", "SIN", "COS", "TAN", "ATAN",
+  "SINH", "COSH", "TANH", "ASINH", "ASIN", "ACOS", "ACOSH", "ATANH", "ATAN2", "COT",
+  "CSC", "SEC", "COTH", "CSCH", "SECH", "ACOT", "ACOTH", "DEGREES", "RADIANS", "EVEN",
+  "ODD", "FACT", "FACTDOUBLE", "COMBIN", "PERMUT", "COMBINA", "PERMUTATIONA", "GCD",
+  "LCM", "QUOTIENT", "SUMSQ", "SUMX2MY2", "SUMX2PY2", "SUMXMY2", "CEILING", "FLOOR",
+  "CEILING.PRECISE", "ISO.CEILING", "FLOOR.PRECISE",
+  // 日付、文字、情報、検索の残り（infotext.mbt）
+   "WEEKNUM", "ISOWEEKNUM", "YEARFRAC", "DAYS360", "TIMEVALUE", "CHAR", "CODE", "CLEAN",
+  "REPLACE", "T", "N", "UNICHAR", "UNICODE", "FIXED", "NUMBERVALUE", "ISERR", "ISNONTEXT",
+  "ISREF", "TYPE", "ERROR.TYPE", "TRANSPOSE", "ADDRESS", "ISFORMULA", "FORMULATEXT",
+  "SHEET", "SHEETS",
+  // 番号で選ぶ集計（aggregate.mbt）、乱数と行列（matrix.mbt）
+   "SUBTOTAL", "AGGREGATE", "RAND", "RANDBETWEEN", "RANDARRAY", "MMULT", "MDETERM",
+  "MINVERSE", "MUNIT",
+  // データベース（database.mbt）
+   "DAVERAGE", "DCOUNT", "DCOUNTA", "DGET", "DMAX", "DMIN", "DPRODUCT", "DSTDEV",
+  "DSTDEVP", "DSUM", "DVAR", "DVARP",
+  // 正規分布のほかの分布（probability.mbt）
+   "T.DIST", "T.DIST.2T", "T.DIST.RT", "T.INV", "T.INV.2T", "TDIST", "TINV", "CHISQ.DIST",
+  "CHISQ.DIST.RT", "CHISQ.INV", "CHISQ.INV.RT", "CHIDIST", "CHIINV", "BINOM.DIST",
+  "BINOM.DIST.RANGE", "BINOM.INV", "BINOMDIST", "CRITBINOM", "POISSON.DIST", "POISSON",
+  "EXPON.DIST", "EXPONDIST", "GAMMA", "GAMMA.DIST", "GAMMA.INV", "GAMMALN", "GAMMALN.PRECISE",
+  "GAMMADIST", "GAMMAINV", "BETA.DIST", "BETA.INV", "BETADIST", "BETAINV", "F.DIST",
+  "F.DIST.RT", "F.INV", "F.INV.RT", "FDIST", "FINV", "LOGNORM.DIST", "LOGNORM.INV",
+  "LOGNORMDIST", "LOGINV", "WEIBULL.DIST", "WEIBULL", "HYPGEOM.DIST", "HYPGEOMDIST",
+  "NEGBINOM.DIST", "NEGBINOMDIST",
+  // 回帰（regress.mbt）
+   "LINEST", "LOGEST", "TREND", "GROWTH",
+  // 文字の残り（textmore.mbt）
+   "REGEXTEST", "REGEXEXTRACT", "REGEXREPLACE", "DOLLAR", "VALUETOTEXT", "ARRAYTOTEXT",
+  "ASC", "DBCS", "LENB", "LEFTB", "RIGHTB", "MIDB", "FINDB", "SEARCHB", "REPLACEB",
+  // 数の書き方と数学の残り（numerals.mbt）
+   "ROMAN", "ARABIC", "BASE", "DECIMAL", "MULTINOMIAL", "SERIESSUM", "SQRTPI",
+  // エンジニアリング（engineering.mbt、convert.mbt）
+   "BIN2DEC", "BIN2HEX", "BIN2OCT", "DEC2BIN", "DEC2HEX", "DEC2OCT", "HEX2BIN", "HEX2DEC",
+  "HEX2OCT", "OCT2BIN", "OCT2DEC", "OCT2HEX", "DELTA", "GESTEP", "ERF", "ERF.PRECISE",
+  "ERFC", "ERFC.PRECISE", "CONVERT",
 ]
 
 ///|
@@ -439,10 +492,34 @@ fn dispatch(name : String, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
     "LOOKUP" => fn_lookup(args, ctx)
     "INDIRECT" => fn_indirect(args, ctx)
     _ =>
-      abort(
-        "implemented_functions にあって dispatch に枝の無い関数: \{name}",
-      )
+      match dispatch_more(name, args, ctx) {
+        Some(v) => v
+        None =>
+          abort(
+            "implemented_functions にあって dispatch に枝の無い関数: \{name}",
+          )
+      }
   }
+}
+
+///|
+/// 分けたファイルの関数を順に引く。
+fn dispatch_more(
+  name : String,
+  args : Array[Expr],
+  ctx : Ctx,
+) -> Val? raise Fail {
+  for
+    f in [
+      dispatch_stats, dispatch_distrib, dispatch_finance, dispatch_math, dispatch_info,
+      dispatch_aggregate, dispatch_matrix, dispatch_database, dispatch_probability,
+      dispatch_regress, dispatch_text, dispatch_bytes, dispatch_numerals, dispatch_engineering,
+    ] {
+    if f(name, args, ctx) is Some(v) {
+      return Some(v)
+    }
+  }
+  None
 }
 
 ///|

@@ -80,7 +80,7 @@ priv suberror RuleRefused {
 /// （`_xlfn.` などの接頭辞を外して読んだ規則をそのまま書き戻したときに、ファイルの式を変えないため）。
 fn rule_formula(text : String, old : Array[String]) -> String raise RuleRefused {
   for o in old {
-    if @view.display_formula(o) == text {
+    if @formula.display_formula(o) == text {
       return o
     }
   }
@@ -351,22 +351,26 @@ fn validate_reply(
   guard validation_with_index(sheet, at) is Some((index, v)) && v.show_error else {
     return { "ok": true }
   }
-  // FIXME: custom の式は、セル自身を指す（B2 の規則の式が B2 を読む）のがふつうだが、評価器は打った値を
-  // セルに置いて評価できず、今の値で答えてしまう。calc が打った値を差し込めるようになるまで確かめない
-  if v.kind is Custom(_) {
-    return {
-      "ok": Json::null(),
-      "error": "ユーザー設定（custom）の規則は、まだ確かめられない",
-    }
-  }
-  let ev = state.calc.validation_evaluator(sheet.name())
-  let value = match
-    @view.parse_entry(input, date_system=state.book.date_system()) {
+  let typed = @view.parse_input(input, date_system=state.book.date_system())
+  let value = match typed.entry {
     Value(x) => Ok(x)
     // 基準のセルを at にして、式の相対参照をずらさずに評価する
-    Formula(f) => (ev.eval)(f, at, at)
+    Formula(f) =>
+      (state.calc.validation_evaluator(sheet.name()).eval)(f, at, at)
   }
-  match value.bind(x => v.accepts(x, at, ev)) {
+  // 規則の式（custom はふつう規則を掛けたセル自身を読む）は、at が打った値を持つとして評価する。ブックは書き換えない
+  let checked = value.bind(x => {
+    v.accepts(
+      x,
+      at,
+      state.calc.validation_evaluator(sheet.name(), input={
+        at,
+        value: x,
+        num_fmt: typed.num_fmt,
+      }),
+    )
+  })
+  match checked {
     Ok(true) => { "ok": true }
     // 画面が使うのは断り方（error_style、error）だけなので、選択肢は展開し直さない
     Ok(false) => { "ok": false, "rule": @view.validation_json(v, index) }

@@ -135,74 +135,6 @@ test "paste_writes: タブ区切りは打ったときと同じに読み、欠け
 }
 
 ///|
-test "cut_clears: 貼る先で書けたセルの元だけを、読んだ中身を expect にして空にする" {
-  // 元は A1:C1（1、空、x）。貼った範囲は A1 からの 1 行 3 列
-  let src : PasteSource = {
-    origin: (0, 0),
-    rows: [
-      [
-        Cell(Value(Number(1.0)), 4),
-        Cell(Value(Empty), 2),
-        Cell(Value(Text("x")), 0),
-      ],
-    ],
-    styles: true,
-    shift: false,
-  }
-  let from : Merge = { r0: 0, c0: 0, r1: 0, c1: 2, }
-  let at = (a : String) => @core.CellRef::parse(a).unwrap()
-  // (名前, 貼った範囲, 同じシートか, 貼る先で書けたセル, 空にする番地)
-  let cases : Array[(String, Merge, Bool, Array[String], Array[String])] = [
-    (
-      "別のシートに全部書けた",
-      { r0: 5, c0: 0, r1: 5, c1: 2, },
-      false,
-      ["A6", "B6", "C6"],
-      ["A1", "B1", "C1"],
-    ),
-    (
-      "書けなかったセルの元は残す（空の元は書式だけ戻す）",
-      { r0: 5, c0: 0, r1: 5, c1: 2, },
-      false,
-      ["A6"],
-      ["A1", "B1"],
-    ),
-    (
-      "同じシートで右へ 1 列（重なる元は貼った中身が勝つ）",
-      { r0: 0, c0: 1, r1: 0, c1: 3, },
-      true,
-      ["B1", "C1", "D1"],
-      ["A1"],
-    ),
-    (
-      "別のシートなら同じ番地でも空にする",
-      from,
-      false,
-      ["A1", "B1", "C1"],
-      ["A1", "B1", "C1"],
-    ),
-  ]
-  for c in cases {
-    let (w, _) = cut_clears(src, from, c.1, c.2, c.3.map(at))
-    assert_eq(w.map(x => x.at.to_a1()), c.4, msg=c.0)
-    for x in w {
-      assert_eq(x.entry, Value(Empty), msg=c.0)
-      assert_eq(x.style, Some(Set(0)), msg=c.0)
-    }
-  }
-  let (w, kept) = cut_clears(
-    src,
-    from,
-    { r0: 5, c0: 0, r1: 5, c1: 2, },
-    false,
-    [at("A6")],
-  )
-  assert_eq(w[0].expect, Some(@view.Entry::Value(Number(1.0))))
-  // C1 の x は貼る先の C6 に書けなかったので残した
-  assert_eq(kept, 1)
-}
-
-///|
 test "paste_kind: 同じブックは読み直して写し、切り取りはこの画面のまだ貼っていない範囲だけ" {
   let clip = (path : String, cut : Bool, id : Int32) => {
     let c : Clip = {
@@ -330,5 +262,41 @@ test "in_merge_body: 結合の左上でない、結合の中のセル" {
       c.1,
       msg=c.0,
     )
+  }
+}
+
+///|
+test "move_of_cut: 選んだ範囲の左上へ、元の大きさで動かす本文と先の範囲" {
+  let clip : Clip = {
+    path: "/b.xlsx",
+    sheet: "Data",
+    range: { r0: 1, c0: 0, r1: 2, c1: 1, },
+    cut: true,
+    id: 1,
+  }
+  // (名前, 貼るシート, 選んだ範囲, 先の範囲の期待)
+  let cases : Array[(String, String, Merge, Merge)] = [
+    (
+      "同じシート、1 つのセルを選ぶ",
+      "Data",
+      { r0: 5, c0: 3, r1: 5, c1: 3, },
+      { r0: 5, c0: 3, r1: 6, c1: 4, },
+    ),
+    (
+      "別のシート、広く選んでも敷き詰めない",
+      "Calc",
+      { r0: 0, c0: 0, r1: 9, c1: 9, },
+      { r0: 0, c0: 0, r1: 1, c1: 1, },
+    ),
+  ]
+  for c in cases {
+    let (body, dest) = move_of_cut(clip, c.1, c.2, "c1", 7)
+    assert_eq(body.mv.from_sheet, "Data", msg=c.0)
+    assert_eq(body.mv.from.to_a1(), "A2:B3", msg=c.0)
+    assert_eq(body.mv.to_sheet, c.1, msg=c.0)
+    assert_eq(body.mv.to, { row: c.2.r0, col: c.2.c0, }, msg=c.0)
+    assert_eq(body.client, "c1", msg=c.0)
+    assert_eq(body.base, Some(7), msg=c.0)
+    assert_eq(dest, c.3, msg=c.0)
   }
 }

@@ -105,10 +105,20 @@ fn check_unwritable(
   guard wb.sheets().map(s => s.visibility()) == visibility else {
     raise fail(part, "hiding or showing sheets is not supported")
   }
-  let names = names_after(book, history)
-  guard wb.defined_names() == names.map(p => p.1) else {
+  let replayed = names_after(book, history)
+  // 名前の足し外しと付け替えは書けない。式は、記録しない編集（範囲の移動）でも書き換わるので、今のモデルの式を書く
+  let model_names = wb.defined_names()
+  let same_names = model_names.length() == replayed.length() &&
+    (0)
+    .until(model_names.length())
+    .all(k => {
+      let (d, r) = (model_names[k], replayed[k].1)
+      d.name == r.name && d.local_sheet == r.local_sheet && d.hidden == r.hidden
+    })
+  guard same_names else {
     raise fail(part, "changing defined names is not supported")
   }
+  let names = replayed.mapi((k, p) => (p.0, model_names[k]))
   let styles = wb.styles
   let n = book.parts.cell_formats.length()
   guard styles.cell_formats.length() >= n &&
@@ -180,6 +190,10 @@ fn check_sheet_unchanged(
 /// 1 枚のシートを書き戻す。書き換えるものが無ければ部品に触れず false。
 /// 行の編集かシートの名前の変更か削除があれば、開いたときの部品に同じ編集を当て直してから比べる（lines.mbt）。
 /// origin_name は開いたときのシートの名前（足したシートは今の名前）。
+/// FIXME: 実際のブック（シートの部品 9.6MB）で、行の編集 20 回の後の保存の RSS の山は約 150MB（開いた後は約 53MB。2026-12-06 に測った）。
+/// 山を作るのは、部品の UTF-16 の String（約 19MB。読み直しと書き出しの間ずっと持つ）、書き直す行の文字（行がずれると全部の行で約 17MB）、
+/// 元の部品を読み直した Sheet と行を動かした写し（base）を同時に持つこと。直すなら、部品をバイト列のまま読んで範囲で写し、
+/// base は写しを作らずに行の対応で引く。PM と確認して今はやらない
 fn save_sheet(
   archive : Overlay,
   part : String,
@@ -214,7 +228,8 @@ fn save_sheet(
       freeze: orig.freeze(),
       auto_filter: orig.auto_filter(),
     }
-    // orig を、当て直した後のシートにする（セルの外の比べと書き直しに使う）
+    // orig を、当て直した後のシートにする（セルの外の比べと書き直しに使う）。セルの比べは base で済んでいる
+    drop_cell_formulas(orig)
     replay(part, orig, edits)
     all.append(
       part_edits(
@@ -301,13 +316,12 @@ fn save_sheet(
       x.1.compare(y.1)
     }
   })
-  let text = apply_edits(layout.src, all)
-  if text == layout.src {
+  // 書き換えが元と同じ文字なら、部品に触れない
+  let src = layout.src
+  if all.iter().all(e => src.unsafe_view(start=e.0, end=e.1) == e.2) {
     return false
   }
-  let body = @utf8.encode(text)
-  let bytes = if layout.bom { b"\xEF\xBB\xBF" + body } else { body }
-  archive.replace(part, bytes)
+  archive.replace(part, edited_utf8(src, all, layout.bom))
   true
 }
 
@@ -526,6 +540,30 @@ fn apply_edits(src : String, edits : Array[(Int32, Int32, String)]) -> String {
 }
 
 ///|
+/// apply_edits を当てた文字を、UTF-8 のバイト列で作る（bom なら頭に BOM を付ける）。
+/// WHY: シートの部品は大きい（実際のブックで 9.6MB）。当てた文字を String（UTF-16 で 2 倍）に組んでから UTF-8 に
+/// 直すと、組む途中と写しと直した後が同時に残り、保存の RSS の山を押し上げる。元の文字は写さずに範囲で読む
+fn edited_utf8(
+  src : String,
+  edits : Array[(Int32, Int32, String)],
+  bom : Bool,
+) -> Bytes {
+  let buf = @buffer.Buffer(capacity=src.length() + 16)
+  if bom {
+    buf.write_bytesview(b"\xEF\xBB\xBF")
+  }
+  let mut pos = 0
+  for e in edits {
+    let (start, end, text) = e
+    buf.write_string_utf8(src.unsafe_view(start=pos, end=start))
+    buf.write_string_utf8(text)
+    pos = end
+  }
+  buf.write_string_utf8(src.unsafe_view(start=pos, end=src.length()))
+  buf.to_bytes()
+}
+
+///|
 /// 行と `<c>` を書くのに要るもの。
 priv struct CellWriter {
   part : String
@@ -669,7 +707,9 @@ fn CellWriter::plan_formula(
   let same_formula = orig.map(o => o.formula) == Some(cell.formula)
   let forced = self.plan.forced
   match (raw, cell.formula) {
-    (Some(_), None) if forced.contains(at) =>
+    // 元のモデルも式を持たないなら、読めなかった式で、展開できない。元が式を持っていれば、人が値で上書きしたセルで、
+    // 下の (_, None) で値だけを書く
+    (Some(_), None) if forced.contains(at) && same_formula =>
       raise fail(self.part, "cannot expand the shared formula at \{at.to_a1()}")
     (Some(raw), None) if same_formula =>
       if orig.map(o => o.value) == Some(cell.value) {

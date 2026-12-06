@@ -62,12 +62,12 @@ fn apply_format(
         for col = r.start.col; col <= r.end.col; col = col + 1 {
           let at : @core.CellRef = { row, col, }
           let before = style_of(at)
-          // 書式の文字は parse_format_body が確かめたので、ここでは読める
-          guard styles.with_format(before, patch) is Ok(after) else {
-            return Err({
-              status: 400,
-              message: "num_fmt の書式を読めない",
-            })
+          // 書式の文字は parse_format_body が確かめた。番号がブックに無いときだけここで断る。
+          // 断るのは最初のセルなので、何も足さない
+          let after = match styles.with_format(before, patch) {
+            Ok(after) => after
+            Err(Unsupported(m) | Invalid(m)) =>
+              return Err({ status: 400, message: "num_fmt: \{m}", })
           }
           if after != before {
             changes.push((at, before, after))

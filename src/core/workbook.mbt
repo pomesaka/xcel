@@ -31,6 +31,9 @@ pub struct Workbook {
   priv line_edits : Array[(String, LineEdit)]
   /// apply_sheet_edit で当てたシートの編集と、その時点の line_edits の数。当てた順
   priv sheet_edits : Array[(Int32, SheetEdit)]
+  /// apply_move で当てた範囲の移動の数。移動は記録せず、保存は比べで書く（moves.mbt）。行の編集の当て直しが、
+  /// 移動の前の位置で断らないかを、xlsx の入口の確かめが見るのに使う
+  priv mut range_moves : Int32
 }
 
 ///|
@@ -42,6 +45,7 @@ pub fn Workbook::new() -> Workbook {
     date_system: Date1900,
     line_edits: [],
     sheet_edits: [],
+    range_moves: 0,
   }
 }
 

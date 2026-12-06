@@ -1,6 +1,6 @@
 ///|
 /// POST /api/set の本文の形。画面、CLI、サーバー（とそのテスト）が、ここの関数で作って読む。
-/// 本文の JSON: {"sheet": 名前, "cells": [{"at": "B3", Entry の JSON の欄, "expect"?: Entry, "num_fmt"?: 番号, "style"?: 番号, "style_expect"?: 番号, "style_set"?: 番号}], "client"?: 文字, "base"?: 版}
+/// 本文の JSON: {"sheet": 名前, "cells": [{"at": "B3", Entry の JSON の欄, "expect"?: Entry, "num_fmt"?: 番号か書式の文字, "style"?: 番号, "style_expect"?: 番号, "style_set"?: 番号}], "client"?: 文字, "base"?: 版}
 
 ///|
 /// 1 つのセルへの書き込み。expect があれば、今の中身が expect のときだけ書く（元に戻すが、ほかで変わったセルを上書きしないため）。
@@ -18,7 +18,7 @@ pub(all) struct CellWrite {
 #derive(Eq, Debug)
 pub(all) enum StyleWrite {
   /// 打った形が表す表示の形式（Input の num_fmt。JSON の "num_fmt"）。今のセルの形式が標準のときだけ当てる
-  Typed(Int32)
+  Typed(@core.NumFmtSpec)
   /// 書式の番号 to（cellXfs の位置。JSON の "style"）へ戻す。元に戻すが、書き込みで変えた書式を戻すのに使う。
   /// 今の書式が expect（書き込みの後の番号。JSON の "style_expect"）でなければ、ほかで書式が替わったので戻さない
   Restore(to~ : Int32, expect~ : Int32)
@@ -50,7 +50,7 @@ pub fn SetBody::to_json(self : SetBody) -> Json {
       o["expect"] = x.to_json()
     }
     match w.style {
-      Some(Typed(n)) => o["num_fmt"] = Json::number(n.to_double())
+      Some(Typed(spec)) => o["num_fmt"] = spec.to_json()
       Some(Restore(to~, expect~)) => {
         o["style"] = Json::number(to.to_double())
         o["style_expect"] = Json::number(expect.to_double())
@@ -132,12 +132,23 @@ pub fn parse_set_body(j : Json) -> Result[SetBody, String] {
         Some(_) => Err(a1 + ": " + key + " は 0 以上の整数")
       }
     }
+    let num_fmt = match c.get("num_fmt") {
+      None => Ok(None)
+      Some(j) =>
+        match @core.NumFmtSpec::from_json(j) {
+          Some(spec) => Ok(Some(spec))
+          None =>
+            Err(
+              a1 +
+              ": num_fmt は 0 以上の整数か、表示の形式の文字",
+            )
+        }
+    }
     let set = match index("style_set") {
       Ok(s) => s
       Err(m) => return Err(m)
     }
-    let style = match
-      (index("num_fmt"), index("style"), index("style_expect")) {
+    let style = match (num_fmt, index("style"), index("style_expect")) {
       (Err(m), _, _) | (_, Err(m), _) | (_, _, Err(m)) => return Err(m)
       (Ok(None), Ok(None), Ok(None)) if set is Some(n) => Some(Set(n))
       _ if set is Some(_) =>

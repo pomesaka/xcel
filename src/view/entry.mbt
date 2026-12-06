@@ -14,7 +14,7 @@ pub(all) enum Entry {
 /// 1. 空 → 空のセル
 /// 2. "'" で始まる → 残りを文字（Excel と同じく、数や式に見える文字をそのまま入れる書き方）
 /// 3. "=" で始まり 2 文字以上 → 式
-/// 4. 前後の空白を除いて数に読める → 数
+/// 4. 前後の空白を除いて数に読める（parse_typed_number。桁区切り、%、$、括弧の負の数、指数も） → 数
 /// 5. TRUE、FALSE（大文字小文字を問わない） → 真偽
 /// 6. エラー値の綴り（#N/A など。大文字小文字を問わない） → エラー値
 /// 7. yyyy/m/d か yyyy-m-d（暦に無い日は除く）、後ろに h:mm か h:mm:ss が付いてもよい → 日付のシリアル値。
@@ -29,13 +29,14 @@ pub fn parse_entry(
 }
 
 ///|
-/// 打った文字を読んだもの。num_fmt は、打った形が表す表示の形式（組み込みの番号）。
+/// 打った文字を読んだもの。num_fmt は、打った形が表す表示の形式（組み込みの番号か書式の文字）。
 /// Excel と同じく、書くセルの形式が標準のときだけ、書く側（サーバー）がこの形式を当てる。
 #derive(Eq, Debug)
 pub(all) struct Input {
   entry : Entry
-  /// 日付は 14、時刻の付いた日付は 22。日付か時刻を返す関数を頭に置いた式も同じ（formula_num_fmt）。ほかは None
-  num_fmt : Int32?
+  /// 日付は 14、時刻の付いた日付は 22。日付か時刻を返す関数を頭に置いた式も同じ（formula_num_fmt）。
+  /// 桁区切り、%、$、指数を書いた数は、その形（parse_typed_number）。ほかは None
+  num_fmt : @core.NumFmtSpec?
 }
 
 ///|
@@ -58,12 +59,14 @@ pub fn parse_input(
         ),
       ),
       // 時刻を書いたら（0:00 でも）日時の形式
-      num_fmt: Some(if t.contains(" ") { 22 } else { 14 }),
+      num_fmt: Some(Builtin(if t.contains(" ") { 22 } else { 14 })),
     }
   }
   let entry = read_entry(text)
   let num_fmt = match entry {
-    Formula(f) => formula_num_fmt(f)
+    Formula(f) => formula_num_fmt(f).map(n => @core.NumFmtSpec::Builtin(n))
+    Value(Number(_)) if !text.has_prefix("'") =>
+      parse_typed_number(text.trim().to_owned()).bind(n => n.num_fmt)
     _ => None
   }
   { entry, num_fmt, }
@@ -97,8 +100,8 @@ fn read_entry(text : String) -> Entry {
     return Formula(text.exact_view(start=1).to_owned())
   }
   let t = text.trim().to_owned()
-  if parse_number(t) is Some(n) {
-    return Value(Number(n))
+  if parse_typed_number(t) is Some(n) {
+    return Value(Number(n.value))
   }
   match t.to_upper() {
     "TRUE" => return Value(Bool(true))
@@ -112,22 +115,163 @@ fn read_entry(text : String) -> Entry {
 }
 
 ///|
-/// 10 進の数だけを読む。"inf"、"nan"、"0x10" のような、parse_double が読める数でない綴りは読まない。
-fn parse_number(t : String) -> Double? {
-  let mut digits = 0
-  for c in t {
-    match c {
-      '0'..<='9' => digits += 1
-      '+' | '-' | '.' | 'e' | 'E' => ()
-      _ => return None
+/// 打った数の値と、打った形が表す表示の形式。
+priv struct TypedNumber {
+  value : Double
+  num_fmt : @core.NumFmtSpec?
+}
+
+///|
+/// Excel（en-US）が数として受ける打ち方を読む。読めなければ None（文字として入れる）。
+/// - 符号は先頭に 1 つまで。括弧で囲めば負の数（`(1,234)`）。括弧の中には符号を書けない
+/// - 先頭の `$` は通貨（`$1,234`、`-$5`、`$-5`）。形式は書式の文字 `"$"#,##0`（小数があれば `"$"#,##0.00`）。組み込みの
+///   通貨の 5〜8 は、ISO/IEC 29500-1 の numFmt の表に無く（"Ids not specified in the listing, such as 5, 6, 7, and 8, shall
+///   follow the number format specified by the formatCode attribute"）、開く Excel のロケールで記号が変わりうるので当てない。
+///   FIXME: Excel（en-US）が負の数に当てる形（`$#,##0_);($#,##0)` など）は確かめていない。負の数も同じ文字にしている
+/// - 後ろの `%` はパーセント（値は 100 で割る）。組み込みの 9（小数があれば 10）
+/// - 桁区切りの `,` は、先頭の組が 1〜3 桁、続く組がちょうど 3 桁。組み込みの 3（小数があれば 4）
+/// - 指数（`1e3`）。組み込みの 11（`0.00E+00`）
+/// 根拠: Microsoft の文書で確かめたのは、`10%` をパーセントの形式にすること（Microsoft 365 blog の
+/// "How to do percentages in Excel"）と、`1e9` を `1.00E+09` の指数にすること（"Stop automatically changing numbers
+/// to dates"）だけ（2026-12-06）。組み込みの番号の書式は ISO/IEC 29500-1 の numFmt の表。
+/// FIXME: 桁区切り、通貨、括弧の負の数の読み方と、小数の有無で形式の番号を変えること、`$` と `%` を一緒に書けないこと、
+/// 後ろのマイナス（`5-`）と位置のずれた桁区切り（`12,34`）を文字にすることは、文書に無く、実機で確かめていない。
+/// 通貨の記号は Windows の地域の設定に従うとの報告があり、en-US の `$` だけを読む。
+fn parse_typed_number(text : String) -> TypedNumber? {
+  let mut s : StringView = text[:]
+  let mut negative = false
+  if s.has_prefix("(") && s.has_suffix(")") {
+    negative = true
+    s = s[1:s.length() - 1]
+  }
+  let mut signed = false
+  let take_sign = (v : StringView) => {
+    if v.has_prefix("-") || v.has_prefix("+") {
+      (Some(v.has_prefix("-")), v[1:])
+    } else {
+      (None, v)
     }
   }
-  if digits == 0 {
+  let read_sign = () => {
+    let (sign, rest) = take_sign(s)
+    match sign {
+      Some(minus) => {
+        if signed || negative {
+          return false
+        }
+        signed = true
+        negative = minus
+        s = rest
+      }
+      None => ()
+    }
+    true
+  }
+  if !read_sign() {
     return None
   }
-  Some(@string.parse_double(t)) catch {
-    _ => None
+  let currency = s.has_prefix("$")
+  if currency {
+    s = s[1:]
+    if !read_sign() {
+      return None
+    }
   }
+  let percent = s.has_suffix("%")
+  if percent {
+    s = s[:s.length() - 1]
+  }
+  if currency && percent {
+    return None
+  }
+  guard parse_plain_number(s) is Some((v, grouped, decimals, exponent)) else {
+    return None
+  }
+  if exponent && (grouped || currency || percent) {
+    return None
+  }
+  let v = if percent { v / 100.0 } else { v }
+  let num_fmt : @core.NumFmtSpec? = if exponent {
+    Some(Builtin(11))
+  } else if percent {
+    Some(Builtin(if decimals { 10 } else { 9 }))
+  } else if currency {
+    Some(Code(if decimals { "\"$\"#,##0.00" } else { "\"$\"#,##0" }))
+  } else if grouped {
+    Some(Builtin(if decimals { 4 } else { 3 }))
+  } else {
+    None
+  }
+  Some({ value: if negative { -v } else { v }, num_fmt, })
+}
+
+///|
+/// 符号の無い 10 進の数（桁区切りの `,` と指数を含んでよい）。戻りは（値、桁区切りを書いたか、小数を書いたか、指数を書いたか）。
+/// "inf"、"nan"、"0x10" のような、parse_double が読める数でない綴りは読まない。
+fn parse_plain_number(s : StringView) -> (Double, Bool, Bool, Bool)? {
+  let cs = s.to_array()
+  let mut i = 0
+  let digits = StringBuilder()
+  // 整数の部分。桁区切りがあれば、先頭の組が 1〜3 桁、続く組がちょうど 3 桁
+  let mut group = 0
+  let mut grouped = false
+  let mut int_digits = 0
+  while i < cs.length() && (cs[i] is ('0'..<='9') || cs[i] == ',') {
+    if cs[i] == ',' {
+      if group == 0 || group > 3 || (grouped && group != 3) {
+        return None
+      }
+      grouped = true
+      group = 0
+    } else {
+      digits.write_char(cs[i])
+      group += 1
+      int_digits += 1
+    }
+    i += 1
+  }
+  if grouped && group != 3 {
+    return None
+  }
+  let mut frac_digits = 0
+  if i < cs.length() && cs[i] == '.' {
+    digits.write_char('.')
+    i += 1
+    while i < cs.length() && cs[i] is ('0'..<='9') {
+      digits.write_char(cs[i])
+      frac_digits += 1
+      i += 1
+    }
+  }
+  if int_digits + frac_digits == 0 {
+    return None
+  }
+  let mut exponent = false
+  if i < cs.length() && cs[i] is ('e' | 'E') {
+    exponent = true
+    digits.write_char('e')
+    i += 1
+    if i < cs.length() && cs[i] is ('+' | '-') {
+      digits.write_char(cs[i])
+      i += 1
+    }
+    let start = i
+    while i < cs.length() && cs[i] is ('0'..<='9') {
+      digits.write_char(cs[i])
+      i += 1
+    }
+    if i == start {
+      return None
+    }
+  }
+  if i != cs.length() {
+    return None
+  }
+  let v = @string.parse_double(digits.to_string()) catch { _ => return None }
+  if v.is_inf() || v.is_nan() {
+    return None
+  }
+  Some((v, grouped, frac_digits > 0, exponent))
 }
 
 ///|
@@ -188,7 +332,7 @@ fn small_int(s : String) -> Int32? {
 /// セルの中身。式があれば式、無ければ値。セルが無ければ空。
 pub fn entry_of_cell(cell : @core.Cell?) -> Entry {
   match cell {
-    Some({ formula: Some(f), .. }) => Formula(display_formula(f.text))
+    Some({ formula: Some(f), .. }) => Formula(@formula.display_formula(f.text))
     Some(c) => Value(c.value)
     None => Value(Empty)
   }

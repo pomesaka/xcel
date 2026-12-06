@@ -55,6 +55,18 @@ test "POST /api/format: 表示の形式を替えて表示の文字が変わっ�
 }
 
 ///|
+test "POST /api/format: num_fmt は組み込みの番号も受ける（言語で文字の変わる日付の 14 を当てる）" {
+  let s = write_state()
+  let e = Edits::new()
+  let (status, reply, _) = handle_format(
+    s, e, "{\"sheet\":\"Zeta\",\"range\":\"A1\",\"num_fmt\":14}",
+  )
+  assert_eq(status, 200, msg=reply.stringify())
+  let f = s.book.styles.cell_formats[style_at(s, "A1").unwrap()]
+  assert_eq(f.num_fmt_id, 14)
+}
+
+///|
 test "POST /api/format: 塗りを外して書式が 0 に戻った書式だけのセルは消える。色は小文字も受ける" {
   let s = write_state()
   let e = Edits::new()
@@ -111,6 +123,11 @@ test "POST /api/format: 誤った要求は断り、何も変えない" {
     ("{\"sheet\":\"Zeta\",\"range\":\"ZZZ\",\"bold\":true}", 400),
     ("{\"sheet\":\"Zeta\",\"range\":\"A1\",\"num_fmt\":\"[Red\"}", 400),
     ("{\"sheet\":\"Zeta\",\"range\":\"A1\",\"num_fmt\":\"\"}", 400),
+    // 番号は組み込みか numFmts にあるものだけ
+    ("{\"sheet\":\"Zeta\",\"range\":\"A1\",\"num_fmt\":9999}", 400),
+    ("{\"sheet\":\"Zeta\",\"range\":\"A1\",\"num_fmt\":-1}", 400),
+    ("{\"sheet\":\"Zeta\",\"range\":\"A1\",\"num_fmt\":1.5}", 400),
+    ("{\"sheet\":\"Zeta\",\"range\":\"A1\",\"num_fmt\":true}", 400),
     (
       "{\"sheet\":\"Zeta\",\"restore\":[{\"at\":\"A1\",\"style\":99,\"expect\":0}]}",
       400,

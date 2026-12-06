@@ -3,6 +3,7 @@ package "pomesaka/xcel/src/core"
 
 import {
   "moonbitlang/core/debug",
+  "moonbitlang/core/json",
 }
 
 // Values
@@ -373,7 +374,7 @@ pub fn Font::default() -> Self
 
 #derive(Eq, @debug.Debug)
 pub(all) struct FormatPatch {
-  num_fmt : String?
+  num_fmt : NumFmtSpec?
   bold : Bool?
   fill : FillPatch?
   horizontal : HAlign?
@@ -479,10 +480,31 @@ pub(all) enum ModelError {
   EmptyRanges
   NoSheet(String)
   SplitsArray(String, Range)
+  SplitsMerge(String, Range)
   UnreadableFormula(String, String)
   LastVisibleSheet(String)
   OverlappingValidation(Range, Range)
   NoRule(String)
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct MoveReport {
+  rewritten : Array[MovedFormula]
+  changed : Array[(String, Range)]
+}
+
+pub(all) struct MoveRewrite {
+  stay : (String, String, Int32, Int32) -> String?
+  moving : (String, String, Int32, Int32) -> String?
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct MovedFormula {
+  sheet : String
+  at : CellRef
+  before_sheet : String
+  before_at : CellRef
+  before : String
 }
 
 pub struct NumFmt {
@@ -506,6 +528,14 @@ pub(all) enum NumFmtKind {
   DateKind
   TextKind
 }
+
+#derive(Eq, @debug.Debug)
+pub(all) enum NumFmtSpec {
+  Builtin(Int32)
+  Code(String)
+}
+pub fn NumFmtSpec::from_json(@json.Json) -> Self?
+pub fn NumFmtSpec::to_json(Self) -> @json.Json
 
 #derive(Eq, @debug.Debug)
 pub(all) struct NumFmtSummary {
@@ -534,9 +564,27 @@ pub(all) struct Range {
   end : CellRef
 }
 pub fn Range::contains(Self, CellRef) -> Bool
+pub fn Range::intersect(Self, Self) -> Self?
 pub fn Range::overlaps(Self, Self) -> Bool
 pub fn Range::parse(StringView) -> Self?
+pub fn Range::subtract(Self, Self) -> Array[Self]
 pub fn Range::to_a1(Self) -> String
+
+#derive(Eq, @debug.Debug)
+pub(all) struct RangeMove {
+  from_sheet : String
+  from : Range
+  to_sheet : String
+  to : CellRef
+}
+pub fn RangeMove::check(Self) -> Result[Unit, ModelError]
+pub fn RangeMove::delta(Self) -> (Int32, Int32)
+pub fn RangeMove::dest(Self) -> Range
+pub fn RangeMove::moved(Self, String, CellRef) -> CellRef?
+pub fn RangeMove::moved_range(Self, String, Range) -> Range?
+pub fn RangeMove::overwritten(Self, String, CellRef) -> Bool
+pub fn RangeMove::overwritten_range(Self, String, Range) -> Bool
+pub fn RangeMove::same_sheet(Self) -> Bool
 
 #derive(Eq, @debug.Debug)
 pub(all) struct RowInfo {
@@ -640,6 +688,7 @@ pub struct StyleTable {
   dxfs : Array[DiffFormat]
   // private fields
 }
+pub fn StyleTable::check_num_fmt(Self, NumFmtSpec) -> Result[Unit, NumFmtError]
 pub fn StyleTable::colors(Self) -> ColorContext
 pub fn StyleTable::custom_num_fmts(Self) -> Array[(Int32, String)]
 pub fn StyleTable::derived_from(Self, Int32) -> Int32?
@@ -649,7 +698,9 @@ pub fn StyleTable::in_table(Self, Int32) -> Int32
 pub fn StyleTable::locale(Self) -> Locale
 pub fn StyleTable::new() -> Self
 pub fn StyleTable::num_fmt_code(Self, Int32) -> String?
+pub fn StyleTable::num_fmt_id_of(Self, NumFmtSpec) -> Result[Int32, NumFmtError]
 pub fn StyleTable::num_fmt_of(Self, Int32) -> Result[NumFmt, NumFmtError]
+pub fn StyleTable::num_fmt_spec_code(Self, NumFmtSpec) -> String?
 pub fn StyleTable::set_colors(Self, ColorContext) -> Unit
 pub fn StyleTable::set_kin(Self, xfs~ : Array[Int32], fonts~ : Array[Int32]) -> Unit
 pub fn StyleTable::set_locale(Self, Locale) -> Unit
@@ -718,12 +769,14 @@ pub struct Workbook {
 pub fn Workbook::add_defined_name(Self, DefinedName) -> Result[Unit, ModelError]
 pub fn Workbook::add_sheet(Self, Sheet) -> Result[Int32, ModelError]
 pub fn Workbook::apply_line_edit(Self, String, LineEdit, (String, String, Int32, Int32) -> String?) -> Result[LineEditReport, ModelError]
+pub fn Workbook::apply_move(Self, RangeMove, MoveRewrite) -> Result[MoveReport, ModelError]
 pub fn Workbook::apply_sheet_edit(Self, SheetEdit, (String, String, Int32, Int32) -> String?) -> Result[SheetEditReport, ModelError]
 pub fn Workbook::date_system(Self) -> DateSystem
 pub fn Workbook::defined_names(Self) -> Array[DefinedName]
 pub fn Workbook::display(Self, Sheet, CellRef) -> Result[Display, NumFmtError]
 pub fn Workbook::line_edits(Self) -> Array[(String, LineEdit)]
 pub fn Workbook::new() -> Self
+pub fn Workbook::range_moves(Self) -> Int32
 pub fn Workbook::rename_sheet(Self, Int32, String) -> Result[Unit, ModelError]
 pub fn Workbook::set_date_system(Self, DateSystem) -> Unit
 pub fn Workbook::sheet(Self, String) -> Sheet?

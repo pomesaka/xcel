@@ -242,6 +242,9 @@ priv enum Step {
   Write(sheet~ : String, written~ : Array[@view.Written])
   /// 書式の変更（POST /api/format の返事の formatted）。
   Format(sheet~ : String, restyled~ : Array[Restyled])
+  /// 範囲の移動（⌘X と ⌘V）。持つのは POST /api/move の返事の undo（逆向きの移動の本文）で、戻すときはそのまま送る。
+  /// undo は上書きするセルの期待（expect）を持ち、移動の後に変わっていればサーバーが 409 で断る。
+  Move(@view.MoveBody)
 }
 
 ///|
@@ -251,6 +254,10 @@ priv enum Api {
   SetApi
   /// POST /api/format（書式）
   FormatApi
+  /// POST /api/move（範囲の移動）
+  MoveApi
+  /// POST /api/move で、移動を元に戻すかやり直す（口は同じで、断られたときの文が違う）
+  MoveBackApi
 }
 
 ///|
@@ -258,6 +265,7 @@ fn Api::path(self : Api) -> String {
   match self {
     SetApi => "/api/set"
     FormatApi => "/api/format"
+    MoveApi | MoveBackApi => "/api/move"
   }
 }
 
@@ -270,6 +278,12 @@ fn Api::fail_text(self : Api, status : Int32, why : String) -> String {
       why +
       "。F2 で打った文字から直して、Enter で打ち直す"
     FormatApi => "書式を変えられなかった（\{status}）: " + why
+    MoveApi =>
+      "動かせなかった（\{status}）: " +
+      why +
+      "。もう一度切り取ってから貼る"
+    // 409 は、移動の後に戻す先が変わったときのほか、戻す間に結合されたなどで動かせないときにも返る。理由は why に任せる
+    MoveBackApi => "移動を戻せなかった（\{status}）: " + why
   }
 }
 
@@ -279,6 +293,7 @@ fn Step::api(self : Step) -> Api {
   match self {
     Write(..) => SetApi
     Format(..) => FormatApi
+    Move(_) => MoveBackApi
   }
 }
 
@@ -287,6 +302,14 @@ fn Step::api(self : Step) -> Api {
 fn step_of_reply(api : Api, reply : Json) -> Step? {
   if api is FormatApi {
     return format_step_of_reply(reply)
+  }
+  if api is (MoveApi | MoveBackApi) {
+    // 元と同じ所への移動は何も変えず、undo は null
+    return match field(reply, "undo") {
+      Some(Object(_) as u) =>
+        @view.parse_move_body(u).to_option().map(b => Move(b))
+      _ => None
+    }
   }
   let (sheet, written) = @view.written_of_reply(reply)
   if written.is_empty() {
@@ -334,7 +357,16 @@ fn revert_request(step : Step, client : String) -> Json {
         client~,
         base=None,
       ).to_json()
+    Move(body) => { ..body, client, base: None, }.to_json()
   }
+}
+
+///|
+/// 移動の 1 歩が sheet に触れるか（元か先のシートか、restore で書くシート）。
+fn @view.MoveBody::touches(self : @view.MoveBody, sheet : String) -> Bool {
+  self.mv.from_sheet == sheet ||
+  self.mv.to_sheet == sheet ||
+  self.restore.iter().any(p => p.0 == sheet)
 }
 
 ///|
@@ -505,6 +537,9 @@ fn History::shift_lines(
             out.push(Format(sheet=home, restyled=moved))
           }
         }
+        // 移動の歩は、編集したシートに触れていれば捨てる（範囲と restore と expect をずらし直す手間に見合わない）。
+        // 触れていなければ、そのまま残す
+        Move(body) => if !body.touches(sheet) { out.push(step) }
       }
     }
     out
@@ -606,6 +641,17 @@ fn History::apply_sheet_edit(self : History, edit : @core.SheetEdit) -> Int32 {
           })
         Format(sheet=home, restyled~) =>
           home_after(home).map(sheet => Format(sheet~, restyled~))
+        // 移動の歩は、名前を変えたか消したシートに触れていれば捨てる（shift_lines と同じ）
+        Move(body) =>
+          match edit {
+            Add(..) => Some(step)
+            Rename(from=name, ..) | Delete(name~) =>
+              if body.touches(name) {
+                None
+              } else {
+                Some(step)
+              }
+          }
       }
     })
   }

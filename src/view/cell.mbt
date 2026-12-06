@@ -34,7 +34,10 @@ pub fn cell_view(
       @core.serial_to_datetime(wb.to_1900_serial(x)).map(fn(dt) { dt.to_iso() })
     _ => None
   }
-  let formula = cell.formula.map(f => { ..f, text: display_formula(f.text), })
+  let formula = cell.formula.map(f => {
+    ..f,
+    text: @formula.display_formula(f.text),
+  })
   Some({ value: cell.value, text, format_error, formula, date, })
 }
 

@@ -8,6 +8,9 @@ fn env_of(
   names~ : Array[(String, String)] = [],
   sheet2_rows~ : Int32 = 100,
   spills~ : Array[(String, String)] = [],
+  hidden_rows~ : Array[Int32] = [],
+  filtered_rows~ : Array[Int32] = [],
+  formulas~ : Array[(String, String)] = [],
 ) -> @formula.Env {
   let m : Map[String, @core.Value] = Map([])
   for c in cells {
@@ -56,6 +59,29 @@ fn env_of(
     spill_range: (s, c) => {
       sp.get(s + "!" + c.to_a1()).map(r => @core.Range::parse(r).unwrap())
     },
+    // hidden_rows と filtered_rows は Sheet1 の 1 から数えた行の番号
+    row_visibility: (s, r) => {
+      if s != "Sheet1" {
+        Shown
+      } else if hidden_rows.contains(r + 1) {
+        Hidden
+      } else if filtered_rows.contains(r + 1) {
+        Filtered
+      } else {
+        Shown
+      }
+    },
+    // formulas は ("A1" か "Sheet2!A1", 式)。値は cells に別に書く
+    cell_formula: (s, c) => {
+      for f in formulas {
+        let key = if f.0.contains("!") { f.0 } else { "Sheet1!" + f.0 }
+        if key == s + "!" + c.to_a1() {
+          return Some(@formula.parse(f.1) catch { _ => panic() })
+        }
+      }
+      None
+    },
+    sheet_names: () => ["Sheet1", "Sheet2"],
   }
 }
 

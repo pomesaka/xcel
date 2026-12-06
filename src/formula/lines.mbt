@@ -94,12 +94,14 @@ pub fn Expr::edit_lines(
 /// 行の編集に合わせて式の綴りを書き換える関数（@core.Workbook::apply_line_edit に渡す）。
 /// 参照の変わらない式は、元の綴りのまま返す（綴りを作り直すと、空白や `_xlfn.` が変わり、書き戻しで変えたセルになるため）。
 /// 読めない式は None。drow と dcol は、先に相対の参照を動かす行と列の数（条件付き書式と入力規則の式で、範囲の始まりが変わったとき）。
+/// read は綴りを読む関数（読めなければ None）。読んだ結果を控えている呼び手（src/calc）が渡す。
 pub fn line_edit_rewrite(
   edited : String,
   edit : @core.LineEdit,
+  read~ : (String) -> Expr? = read_or_none,
 ) -> @core.FormulaRewrite {
   fn(text, home, drow, dcol) {
-    let e = parse(text) catch { _ => return None }
+    guard read(text) is Some(e) else { return None }
     let rebased = drow != 0 || dcol != 0
     let base = if rebased { e.shift(drow, dcol) } else { e }
     let out = base.edit_lines(edit, home~, edited~)
@@ -127,4 +129,12 @@ pub fn Expr::depends_on_position(self : Expr) -> Bool {
     }
   })
   found
+}
+
+///|
+/// 綴りを読む。読めなければ None。line_edit_rewrite と move_rewrite の既定の読み方。
+fn read_or_none(text : String) -> Expr? {
+  Some(parse(text)) catch {
+    _ => None
+  }
 }

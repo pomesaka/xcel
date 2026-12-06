@@ -21,7 +21,7 @@ fn stale_base(edits : Edits, base : Int32?) -> Refused? {
     Some(b) if b < edits.rows_version =>
       Some({
         status: 409,
-        message: "base（\{b}）の後に行か列の挿入か削除、シートの編集があり（版 \{edits.rows_version}）、番地がずれている。読み直してから書く",
+        message: "base（\{b}）の後に行か列の挿入か削除、範囲の移動、シートの編集があり（版 \{edits.rows_version}）、番地がずれている。読み直してから書く",
       })
     _ => None
   }
@@ -133,6 +133,7 @@ fn apply_rows(
         | DuplicateDefinedName(_)
         | EmptyRanges
         | LastVisibleSheet(_)
+        | SplitsMerge(_, _)
         | OverlappingValidation(_, _)
         | NoRule(_),
       ),

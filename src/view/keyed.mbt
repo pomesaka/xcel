@@ -162,7 +162,7 @@ pub fn keyed_set_json(
   value~ : String,
   column~ : String,
   entry~ : Entry,
-  num_fmt~ : Int32?,
+  num_fmt~ : @core.NumFmtSpec?,
   header~ : HeaderRows?,
 ) -> Json {
   let cell : Map[String, Json] = Map([])
@@ -175,8 +175,8 @@ pub fn keyed_set_json(
       cell[k] = v
     }
   }
-  if num_fmt is Some(n) {
-    cell["num_fmt"] = Json::number(n.to_double())
+  if num_fmt is Some(spec) {
+    cell["num_fmt"] = spec.to_json()
   }
   let body : Map[String, Json] = Map([])
   body["sheet"] = Json::string(sheet)

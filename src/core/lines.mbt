@@ -497,16 +497,23 @@ fn Sheet::plan_line_edit(
     }
     let row_to = if moves && by_rows { edit.index(row) } else { Some(row) }
     let cells = RowCells::new()
+    // 式の無いセルで見ることは、消えるか端の外へ出るときに断ることと、列の編集で並べ直すことだけ。
+    // 動かさないシートと、行の行き先がある行（行の編集は行を丸ごと動かす）では、式の無いセルを見なくてよい
+    let skip_values = !moves || (by_rows && row_to is Some(_))
     for i in 0..<data.cells.length() {
-      let col = data.cells.cols[i]
       let cell = data.cells.cells[i]
+      if skip_values && cell.formula is None {
+        continue
+      }
+      let col = data.cells.cols[i]
       let at : CellRef = { row, col, }
-      let place = "\{self.name}!\{at.to_a1()}"
+      // 断るときだけ使う。セルの数だけ文字を作らない
+      let place = () => "\{self.name}!\{at.to_a1()}"
       // 配列数式の範囲の一部だけを動かすか消す編集は、式のセルが消える行にあっても断る
       if moves &&
         cell.formula is Some({ kind: Array(range), .. }) &&
         edit.splits(range) {
-        failure = Some(SplitsArray(place, range))
+        failure = Some(SplitsArray(place(), range))
         return
       }
       let to = if moves { edit.cell(at) } else { Some(at) }
@@ -516,7 +523,9 @@ fn Sheet::plan_line_edit(
           if edit is Insert(..) &&
             (cell.formula is Some(_) || cell.value != Empty) {
             failure = Some(
-              OutOfBounds("\{place} が挿入でシートの端の外へ出る"),
+              OutOfBounds(
+                "\{place()} が挿入でシートの端の外へ出る",
+              ),
             )
             return
           }
@@ -545,7 +554,7 @@ fn Sheet::plan_line_edit(
               }
             }
             None => {
-              failure = Some(UnreadableFormula(place, f.text))
+              failure = Some(UnreadableFormula(place(), f.text))
               return
             }
           }
@@ -791,7 +800,9 @@ pub fn column_spans(
 }
 
 ///|
-/// 範囲の並びの左上（行が最も上、その中で列が最も左）。条件付き書式と入力規則の origin と同じ決め方。
+/// 範囲の並びの左上（行が最も上、その中で列が最も左）。条件付き書式と入力規則の式の基準のセル（origin）。
+/// 根拠: 能力の確かめのブックの入力規則は sqref の範囲が 2 つで、2 つ目の範囲（並びの左上）を基準に式を書いていた
+/// （2026-12-06）。FIXME: Microsoft の文書で確かめていない。左上が行と列で別の範囲にあるとき（B5 と A7）の決め方も同じ
 fn top_left(ranges : Array[Range]) -> CellRef {
   let mut best = ranges[0].start
   for r in ranges {

@@ -9,13 +9,27 @@ import {
 // Values
 pub fn cell_format_code(@core.NumFmt) -> String
 
+pub fn display_formula(String) -> String
+
 pub fn eval_value(Expr, Env, shift? : (Int32, Int32)) -> @core.Value
 
 pub fn evaluate(Expr, Env, array? : Bool) -> Val
 
+pub fn formula_pieces(String) -> Array[FormulaPiece]
+
 pub fn implemented_function_names() -> Array[String]
 
-pub fn line_edit_rewrite(String, @core.LineEdit) -> (String, String, Int32, Int32) -> String?
+pub fn line_edit_rewrite(String, @core.LineEdit, read? : (String) -> Expr?) -> (String, String, Int32, Int32) -> String?
+
+pub let max_arguments : Int32
+
+pub let max_expr_depth : Int32
+
+pub let max_formula_length : Int32
+
+pub let max_function_nesting : Int32
+
+pub fn move_rewrite(@core.RangeMove, read? : (String) -> Expr?) -> @core.MoveRewrite
 
 pub fn parse(String) -> Expr raise ParseError
 
@@ -87,6 +101,9 @@ pub(all) struct Env {
   defined_name : (String) -> Expr?
   dynamic_ref : (String, @core.Range) -> Unit
   spill_range : (String, @core.CellRef) -> @core.Range?
+  row_visibility : (String, Int32) -> RowVisibility
+  cell_formula : (String, @core.CellRef) -> Expr?
+  sheet_names : () -> Array[String]
 }
 
 #derive(Eq, @debug.Debug)
@@ -114,6 +131,7 @@ pub fn Expr::function_names(Self) -> Array[String]
 pub fn Expr::has_dynamic_refs(Self) -> Bool
 pub fn Expr::is_volatile(Self) -> Bool
 pub fn Expr::may_return_reference(Self) -> Bool
+pub fn Expr::move_range(Self, @core.RangeMove, home~ : String, out_home~ : String) -> Self
 pub fn Expr::reads_clock(Self) -> Bool
 pub fn Expr::references(Self) -> Array[RefUse]
 pub fn Expr::rename_sheet(Self, String, String?) -> Self
@@ -129,6 +147,15 @@ pub(all) struct Extent {
 }
 
 #derive(Eq, @debug.Debug)
+pub(all) enum FormulaPiece {
+  Word(String)
+  Sym(Char)
+  Quoted(String)
+  Raw(String)
+}
+pub fn FormulaPiece::text(Self) -> String
+
+#derive(Eq, @debug.Debug)
 pub(all) struct LineRef {
   index : Int32
   abs : Bool
@@ -138,6 +165,13 @@ pub(all) struct LineRef {
 pub(all) struct RefUse {
   sheet : String?
   range : @core.Range
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum RowVisibility {
+  Shown
+  Hidden
+  Filtered
 }
 
 #derive(Eq, @debug.Debug)

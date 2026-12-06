@@ -314,8 +314,8 @@ pub fn FillPatch::to_fill(self : FillPatch) -> Fill {
 /// 書式の一部を替える指定。None の項目は替えない。
 #derive(Eq, Debug)
 pub(all) struct FormatPatch {
-  /// 表示の形式の文字（`0.00`、`yyyy/mm/dd`）
-  num_fmt : String?
+  /// 表示の形式（`0.00`、`yyyy/mm/dd` の文字か、組み込みの番号）
+  num_fmt : NumFmtSpec?
   bold : Bool?
   fill : FillPatch?
   horizontal : HAlign?
@@ -338,12 +338,11 @@ pub fn StyleTable::with_format(
   let cur_style = self.in_table(style)
   let cur = self.cell_formats[cur_style]
   let num_fmt_id = match patch.num_fmt {
-    Some(code) => {
-      if NumFmt::parse(code) is Err(e) {
-        return Err(e)
+    Some(spec) =>
+      match self.num_fmt_id_of(spec) {
+        Ok(id) => id
+        Err(e) => return Err(e)
       }
-      self.num_fmt_id_for(code)
-    }
     None => cur.num_fmt_id
   }
   let font_id = match patch.bold {
@@ -426,6 +425,85 @@ fn StyleTable::add_derived(
   self.cell_formats.push(f)
   self.derived.set(i, base)
   i
+}
+
+///|
+/// 表示の形式の指定。書き込み（打った形の形式、書式の帯）が運ぶ。
+#derive(Eq, Debug)
+pub(all) enum NumFmtSpec {
+  /// 組み込みの番号か numFmts の番号。14（日付）と 22 のように、言語で文字の変わる組み込みを運ぶのに使う
+  Builtin(Int32)
+  /// 書式の文字（`"$"#,##0`、`0.00`）
+  Code(String)
+}
+
+///|
+/// 指定を JSON にする。番号は数、文字は文字。
+pub fn NumFmtSpec::to_json(self : NumFmtSpec) -> Json {
+  match self {
+    Builtin(n) => Json::number(n.to_double())
+    Code(c) => Json::string(c)
+  }
+}
+
+///|
+/// JSON の数（0 以上の整数）を番号に、文字を書式の文字にする。書式として読めるかは見ない（num_fmt_id_of が見る）。
+pub fn NumFmtSpec::from_json(j : Json) -> NumFmtSpec? {
+  match j {
+    Number(n, ..) if n >= 0.0 && n == n.floor() && n < 65536.0 =>
+      Some(Builtin(n.to_int()))
+    String(c) => Some(Code(c))
+    _ => None
+  }
+}
+
+///|
+/// 指定の書式の文字。番号が組み込みにも numFmts にも無ければ None。
+pub fn StyleTable::num_fmt_spec_code(
+  self : StyleTable,
+  spec : NumFmtSpec,
+) -> String? {
+  match spec {
+    Builtin(id) => self.num_fmt_code(id)
+    Code(c) => Some(c)
+  }
+}
+
+///|
+/// 指定の番号（numFmtId）。番号は、組み込みにも numFmts にも無ければ Err（書くと Excel が修復を求めうるため）。
+/// 文字は、読めなければ Err（何も足さない）。読めれば num_fmt_id_for で番号にする（無ければ numFmts に足す）。
+pub fn StyleTable::num_fmt_id_of(
+  self : StyleTable,
+  spec : NumFmtSpec,
+) -> Result[Int32, NumFmtError] {
+  if self.check_num_fmt(spec) is Err(e) {
+    return Err(e)
+  }
+  match spec {
+    Builtin(id) => Ok(id)
+    Code(code) => Ok(self.num_fmt_id_for(code))
+  }
+}
+
+///|
+/// 指定を当てられるか（num_fmt_id_of が Err にするか）を、表を変えずに見る。
+pub fn StyleTable::check_num_fmt(
+  self : StyleTable,
+  spec : NumFmtSpec,
+) -> Result[Unit, NumFmtError] {
+  match spec {
+    Builtin(id) =>
+      if self.num_fmt_code(id) is Some(_) {
+        Ok(())
+      } else {
+        Err(
+          Invalid(
+            "表示の形式の番号 \{id} は組み込みにも numFmts にも無い",
+          ),
+        )
+      }
+    Code(code) => NumFmt::parse(code).map(_ => ())
+  }
 }
 
 ///|

@@ -25,13 +25,16 @@ fn parse_set_request(j : Json) -> Result[@view.SetBody, String] {
     Err(m) => return Err(m)
   }
   // 打った式は、ブックのモデルにファイルの綴り（`_xlfn.` の接頭辞、`A1#` は `_xlfn.ANCHORARRAY(A1)`）で持つ。
-  // 綴りを直すのはこの 1 点だけで、保存は持っている綴りのまま書く。見せるときは @view.display_formula で外す
+  // 綴りを直すのはこの 1 点だけで、保存は持っている綴りのまま書く。見せるときは @formula.display_formula で外す
   let cells = []
   for w in body.cells {
     match w.entry {
       Formula(f) => {
         let e = @formula.parse(f) catch {
-          _ => return Err(w.at.to_a1() + ": 式を読めない: =" + f)
+          @formula.ParseError(message~, ..) =>
+            return Err(
+              w.at.to_a1() + ": 式を読めない（" + message + "）: =" + f,
+            )
         }
         cells.push({ ..w, entry: Formula(e.to_formula()), })
       }
@@ -167,12 +170,16 @@ fn apply_set(
       continue
     }
     // 中身の変わらない書き込み（空のセルを消す、F2 の後に Enter だけ）は、書かず、版も上げない。
-    // 書式を当てる貼り付け（style_set）は、値が同じでも書式が違えば書く
+    // 書式の番号を当てる書き込み（貼り付けの style_set と、範囲の移動の元に戻すが書式だけのセルを戻す style）は、
+    // 値が同じでも書式が違えば書く
     let style_now = match current {
       Some(c) => c.style
       None => 0
     }
-    let restyles = w.style is Some(Set(n)) && n != style_now
+    let restyles = match w.style {
+      Some(Set(n)) | Some(Restore(to=n, ..)) => n != style_now
+      _ => false
+    }
     if w.entry == before && !restyles {
       continue
     }
@@ -202,25 +209,25 @@ fn apply_set(
     let styles = state.book.styles
     let style = match w.style {
       // 組み込みにも numFmts にも無い番号は、書くと Excel が修復を求めうるので断る
-      Some(Typed(n)) if styles.num_fmt_code(n) is None => {
+      Some(Typed(spec)) if styles.check_num_fmt(spec)
+        is Err(Unsupported(m) | Invalid(m)) => {
         skipped.push({
           "at": Json::string(w.at.to_a1()),
           "why": "invalid",
           "now": before.to_json(),
-          "message": Json::string(
-            "num_fmt \{n} は組み込みにも numFmts にも無い表示の形式",
-          ),
+          "message": Json::string("num_fmt: \{m}"),
         })
         continue
       }
       // 書式を足せないブック（styles.xml が無い）では、形式を当てずに値だけを書く
       Some(Typed(_)) if !state.opened.can_add_formats() => old_style
       // Excel と同じく、形式が標準のセルにだけ、打った形の形式を当てる
-      Some(Typed(n)) =>
-        match styles.cell_formats.get(old_style) {
-          Some({ num_fmt_id: 0, .. }) | None =>
-            styles.with_num_fmt(old_style, n)
-          Some(_) => old_style
+      Some(Typed(spec)) =>
+        match (styles.cell_formats.get(old_style), styles.num_fmt_id_of(spec)) {
+          // 書式の文字は、numFmts に無ければここで足す（上で読めることを確かめた）
+          (Some({ num_fmt_id: 0, .. }) | None, Ok(id)) =>
+            styles.with_num_fmt(old_style, id)
+          _ => old_style
         }
       // 後の書き込みが勝つ: 書いた後に書式が替わっていれば（POST /api/format など）、値も書式も戻さない
       Some(Restore(expect~, ..)) if expect != old_style => {

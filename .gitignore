@@ -7,3 +7,6 @@
 _build/
 target/
 .mooncakes/
+
+# Python
+__pycache__/

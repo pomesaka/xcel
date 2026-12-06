@@ -16,6 +16,8 @@ pub struct Book {
   /// 開いたときに選ばれていたシート（workbook.xml の最初の workbookView の activeTab が指すシート）の名前。
   /// activeTab が無いか、シートの数の外を指していれば None。
   priv active_sheet : String?
+  /// 開いたときの部品から決まる、編集の確かめの控え（facts.mbt）
+  priv facts : Facts
 }
 
 ///|
@@ -185,7 +187,15 @@ pub fn Book::open(bytes : BytesView) -> Book raise XlsxError {
     .bind(v => attr_int(workbook_part, v, "activeTab") catch { _ => None })
     .bind(k => wb.sheets().get(k))
     .map(s => s.name())
-  { workbook: wb, zip: archive, shared, warnings, parts, active_sheet, }
+  {
+    workbook: wb,
+    zip: archive,
+    shared,
+    warnings,
+    parts,
+    active_sheet,
+    facts: Facts::new(),
+  }
 }
 
 ///|

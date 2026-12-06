@@ -40,8 +40,6 @@ pub fn diff_keyed(@core.Workbook, @core.Workbook, String, String, header? : Head
 
 pub fn diff_positional(@core.Workbook, @core.Workbook) -> PositionalDiff
 
-pub fn display_formula(String) -> String
-
 pub fn dump(@core.Workbook) -> String
 
 pub fn entry_of_cell(@core.Cell?) -> Entry
@@ -64,7 +62,7 @@ pub fn header_value(@core.Workbook, @core.Sheet, @core.CellRef) -> String?
 
 pub fn input_text(@core.Workbook, @core.Cell?) -> String
 
-pub fn keyed_set_json(sheet~ : String, key~ : String, value~ : String, column~ : String, entry~ : Entry, num_fmt~ : Int32?, header~ : HeaderRows?) -> @json.Json
+pub fn keyed_set_json(sheet~ : String, key~ : String, value~ : String, column~ : String, entry~ : Entry, num_fmt~ : @core.NumFmtSpec?, header~ : HeaderRows?) -> @json.Json
 
 pub fn line_edit_json(@core.LineEdit) -> @json.Json
 
@@ -95,6 +93,8 @@ pub fn parse_input(String, date_system? : @core.DateSystem) -> Input
 pub fn parse_line_edit(@json.Json) -> Result[@core.LineEdit, String]
 
 pub fn parse_merge_body(@json.Json, MergeOp) -> Result[MergeBody, String]
+
+pub fn parse_move_body(@json.Json) -> Result[MoveBody, String]
 
 pub fn parse_row_number(StringView) -> Int32?
 
@@ -283,7 +283,7 @@ pub(all) enum HeaderRowsError {
 #derive(Eq, @debug.Debug)
 pub(all) struct Input {
   entry : Entry
-  num_fmt : Int32?
+  num_fmt : @core.NumFmtSpec?
 }
 
 #derive(Eq, @debug.Debug)
@@ -329,6 +329,16 @@ pub(all) enum MergeOp {
   Merge
   Unmerge
 }
+
+#derive(Eq, @debug.Debug)
+pub(all) struct MoveBody {
+  mv : @core.RangeMove
+  restore : Array[(String, CellWrite)]
+  expect : Array[(@core.CellRef, Entry)]?
+  client : String
+  base : Int32?
+}
+pub fn MoveBody::to_json(Self) -> @json.Json
 
 #derive(Eq, @debug.Debug)
 pub(all) struct PositionalDiff {
@@ -409,7 +419,7 @@ pub(all) struct StyleRestore {
 
 #derive(Eq, @debug.Debug)
 pub(all) enum StyleWrite {
-  Typed(Int32)
+  Typed(@core.NumFmtSpec)
   Restore(to~ : Int32, expect~ : Int32)
   Set(Int32)
 }

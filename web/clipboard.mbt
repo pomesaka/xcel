@@ -4,8 +4,7 @@
 /// HTML の table の data-xcel に、xcel 同士で写すための元の場所（Clip の JSON）を入れる。
 /// 貼るときに data-xcel があり、同じブックなら、元の範囲の式と書式をサーバーから読み直して写す（式は貼った位置にずらす）。
 /// 無いか別のブックなら、タブ区切りの文字を、打ったときと同じに読む。
-/// FIXME: 切り取って貼っても、ほかのセルから元の範囲を指す式は書き換えない（Excel は移した先へ書き換える）。
-/// POST /api/move ができたら、切り取りの貼り付けをその口に替え、docs/requirements.md の「Excelと違う所（一時の制限）」を消す
+/// 切り取りの貼り付けは、元と先をサーバーの POST /api/move で 1 つの版で動かす（ほかのセルから元の範囲を指す式も先へ書き換わる）。
 
 ///|
 /// コピーか切り取りをした範囲。画面は点線で囲み、data-xcel の JSON にもこの形で入れる。
@@ -249,7 +248,7 @@ priv struct PasteSource {
   rows : Array[Array[Source]]
   /// 書式を写すか（同じブックのときだけ。書式の番号はブックごとに違う）
   styles : Bool
-  /// 式の相対参照を貼った位置へずらすか。コピーはずらし、切り取りはずらさない（Excel と同じく、動かした式は同じセルを指す）
+  /// 式の相対参照を貼った位置へずらすか。同じブックからのコピーはずらし、ほかのアプリの文字はずらさない（打ったのと同じに読む）
   shift : Bool
 }
 
@@ -303,49 +302,6 @@ fn paste_writes(
     }
   }
   out
-}
-
-///|
-/// 切り取りの貼り付けの後に、元の範囲 from を空にする書き込み。area は貼った範囲（from と同じ大きさ）、written は貼る先で書けたセル。
-/// 貼る先で書けなかった（結合や配列で飛ばされた）セルの元は、中身を失わないよう空にしない。空の元のセルは書式だけを戻す。
-/// 同じシートで貼った範囲と重なる元のセルは、貼った中身が勝つので書かない。
-/// expect に読んだときの中身を付け、読んだ後にほかで変わったセルは消さない。書式も標準（0）に戻す。
-/// 返すのは（書き込み, 貼れなかったので残した元のセルの数）。
-fn cut_clears(
-  src : PasteSource,
-  from : Merge,
-  area : Merge,
-  same_sheet : Bool,
-  written : Array[@core.CellRef],
-) -> (Array[@view.CellWrite], Int32) {
-  let out : Array[@view.CellWrite] = []
-  let mut kept = 0
-  for i, row in src.rows {
-    for j, s in row {
-      let r = from.r0 + i
-      let c = from.c0 + j
-      if same_sheet &&
-        r >= area.r0 &&
-        r <= area.r1 &&
-        c >= area.c0 &&
-        c <= area.c1 {
-        continue
-      }
-      guard s is Cell(entry, _) else { continue }
-      let moved = written.contains({ row: area.r0 + i, col: area.c0 + j, })
-      if !moved && entry != Value(Empty) {
-        kept += 1
-        continue
-      }
-      out.push({
-        at: { row: r, col: c, },
-        entry: Value(Empty),
-        expect: Some(entry),
-        style: Some(Set(0)),
-      })
-    }
-  }
-  (out, kept)
 }
 
 ///|
@@ -464,4 +420,38 @@ fn paste_refusal(
     }
   }
   None
+}
+
+///|
+/// 切り取った範囲 c を、sheet の選んだ範囲 sel の左上へ動かす本文と、動かした先の範囲。
+/// 敷き詰めず、元の大きさで動かす（Excel と同じ）。base は貼るときの版（切り取りの後の番地のずれは drop_clip が防ぐ）。
+fn move_of_cut(
+  c : Clip,
+  sheet : String,
+  sel : Merge,
+  client : String,
+  version : Int32,
+) -> (@view.MoveBody, Merge) {
+  let dest : Merge = {
+    r0: sel.r0,
+    c0: sel.c0,
+    r1: sel.r0 + c.range.r1 - c.range.r0,
+    c1: sel.c0 + c.range.c1 - c.range.c0,
+  }
+  let body : @view.MoveBody = {
+    mv: {
+      from_sheet: c.sheet,
+      from: {
+        start: { row: c.range.r0, col: c.range.c0, },
+        end: { row: c.range.r1, col: c.range.c1, },
+      },
+      to_sheet: sheet,
+      to: { row: sel.r0, col: sel.c0, },
+    },
+    restore: [],
+    expect: None,
+    client,
+    base: Some(version),
+  }
+  (body, dest)
 }

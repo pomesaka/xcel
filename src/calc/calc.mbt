@@ -86,10 +86,80 @@ priv struct Dependent {
 const WIDE_COLS : Int32 = 1024
 
 ///|
-/// シートごとの依存の逆引き。列の番号から、その列を読む式を引く。
+/// 逆引きの塊の行の数。列の中を、この行の数ごとの塊に分けて引く。
+/// 列ごとの 1 本の並びで持つと、1 列に n 個の式が並ぶシート（上のセルを読む鎖）で、セルを 1 つ引くたびに
+/// n 個をなめ、計算が n の 2 乗になった（2 万段の鎖のテストが 36 秒、2026-12-06）。
+const BLOCK_ROWS : Int32 = 64
+
+///|
+/// 1 つの範囲を塊に分けて入れる、塊の数の上限。超える範囲（列の長い範囲）は、列ごとの並び（tall）に入れる。
+/// 大きな範囲を読む式 1 つで、塊の項目が数万に増えないため。
+const MAX_BLOCKS : Int32 = 1024
+
+///|
+/// シートごとの依存の逆引き。セルの列と行の塊から、そのセルを読む式を引く。
 priv struct SheetIndex {
-  by_col : Map[Int32, Array[Dependent]]
+  /// 列と行の塊（block_key）から、その塊に掛かる範囲を読む式
+  blocks : Map[Int32, Array[Dependent]]
+  /// 列から、その列の長い範囲を読む式
+  tall : Map[Int32, Array[Dependent]]
   wide : Array[Dependent]
+}
+
+///|
+fn SheetIndex::new() -> SheetIndex {
+  { blocks: Map([]), tall: Map([]), wide: [], }
+}
+
+///|
+/// 列と行の塊の番号を 1 つの数にする。行の塊は 1048576 / 64 = 16384 個（14 ビット）に収まる。
+fn block_key(col : Int32, block : Int32) -> Int32 {
+  (col << 14) | block
+}
+
+///|
+/// 範囲を入れる先の並び。塊に分けるか、列ごとの並びか、まとめた並びか。
+fn SheetIndex::each_list(
+  self : SheetIndex,
+  r : @core.Range,
+  create : Bool,
+  f : (Array[Dependent]) -> Unit,
+) -> Unit {
+  let cols = r.end.col - r.start.col + 1
+  if cols > WIDE_COLS {
+    f(self.wide)
+    return
+  }
+  let b0 = r.start.row / BLOCK_ROWS
+  let b1 = r.end.row / BLOCK_ROWS
+  let by_block = cols * (b1 - b0 + 1) <= MAX_BLOCKS
+  for c = r.start.col; c <= r.end.col; c = c + 1 {
+    if by_block {
+      for b = b0; b <= b1; b = b + 1 {
+        list_at(self.blocks, block_key(c, b), create, f)
+      }
+    } else {
+      list_at(self.tall, c, create, f)
+    }
+  }
+}
+
+///|
+fn list_at(
+  m : Map[Int32, Array[Dependent]],
+  k : Int32,
+  create : Bool,
+  f : (Array[Dependent]) -> Unit,
+) -> Unit {
+  match m.get(k) {
+    Some(list) => f(list)
+    None =>
+      if create {
+        let list = []
+        m[k] = list
+        f(list)
+      }
+  }
 }
 
 ///|
@@ -118,6 +188,9 @@ pub struct Calc {
   priv parsed : Map[String, Result[@formula.Expr, String]]
   /// 定義された名前の式を、綴りから読んだ結果。読めない式は None
   priv names_parsed : Map[String, @formula.Expr?]
+  /// セルの式を、綴りから読んだ結果（読めなければ理由）。行の編集と範囲の移動は、式の書き換えと依存の作り直しで
+  /// 同じ式を 2 回読むので、1 回で済ませる。build が今のセルの式の綴りだけに作り直す（書き込みで足した綴りは次の build まで残る）
+  priv mut exprs : Map[String, Result[@formula.Expr, String]]
   /// ブックで今、循環参照になっている式のセル。計算のたびに、計算したセルの分だけ Report.circular で差し替える。
   /// build は作り直さない（edit_lines が番地をずらす）
   priv circular : @hashset.HashSet[CellKey]
@@ -191,6 +264,7 @@ pub fn Calc::new(book : @core.Workbook, today~ : Int32, now? : Double) -> Calc {
     arrays: [],
     parsed: Map([]),
     names_parsed: Map([]),
+    exprs: Map([]),
     circular: @hashset.HashSet([]),
   }
   calc.build()
@@ -213,17 +287,45 @@ fn Calc::build(self : Calc) -> Unit {
   for sheet in self.book.sheets() {
     self.sheets[sheet.name()] = sheet
     self.sheet_names[sheet.name().to_lower()] = sheet.name()
-    self.index[sheet.name()] = { by_col: Map([]), wide: [], }
-    self.dynamic_index[sheet.name()] = { by_col: Map([]), wide: [], }
+    self.index[sheet.name()] = SheetIndex::new()
+    self.dynamic_index[sheet.name()] = SheetIndex::new()
   }
+  // 控えは、今のセルの式の綴りだけに作り直す。消えた式と書き換わる前の綴りを持ち続けない
+  let kept = Map([])
   for sheet in self.book.sheets() {
     for entry in sheet.cells() {
       let (at, cell) = entry
       if cell.formula is Some(f) {
         self.register({ sheet: sheet.name(), at, }, f)
+        if self.exprs.get(f.text) is Some(r) {
+          kept[f.text] = r
+        }
       }
     }
   }
+  self.exprs = kept
+}
+
+///|
+/// セルの式の綴りを読む。控え（exprs）にあればそれを返し、無ければ読んで控える。
+fn Calc::read_formula(
+  self : Calc,
+  text : String,
+) -> Result[@formula.Expr, String] {
+  if self.exprs.get(text) is Some(r) {
+    return r
+  }
+  let r = Ok(@formula.parse(text)) catch {
+    @formula.ParseError(pos~, message~) => Err("\{pos}: \{message}")
+  }
+  self.exprs[text] = r
+  r
+}
+
+///|
+/// 式の書き換え（@formula.line_edit_rewrite、move_rewrite）に渡す読み方。控えを通す。
+fn Calc::reader(self : Calc) -> (String) -> @formula.Expr? {
+  text => self.read_formula(text).to_option()
 }
 
 ///|
@@ -246,12 +348,10 @@ fn Calc::canonical(self : Calc, sheet : String) -> String? {
 ///|
 /// 式のセルを登録する。読めない式と、実装していない関数を使う式は、評価しない一覧に入れる。
 fn Calc::register(self : Calc, key : CellKey, formula : @core.Formula) -> Unit {
-  let expr = @formula.parse(formula.text) catch {
-    @formula.ParseError(pos~, message~) => {
-      self.skipped[key] = {
-        reason: Unparsable("\{pos}: \{message}"),
-        reads: Anything,
-      }
+  let expr = match self.read_formula(formula.text) {
+    Ok(e) => e
+    Err(why) => {
+      self.skipped[key] = { reason: Unparsable(why), reads: Anything, }
       return
     }
   }
@@ -416,17 +516,7 @@ fn index_add(
   d : Dependent,
 ) -> Unit {
   guard index.get(sheet) is Some(ix) else { return }
-  let r = d.range
-  if r.end.col - r.start.col + 1 > WIDE_COLS {
-    ix.wide.push(d)
-    return
-  }
-  for c = r.start.col; c <= r.end.col; c = c + 1 {
-    match ix.by_col.get(c) {
-      Some(list) => list.push(d)
-      None => ix.by_col[c] = [d]
-    }
-  }
+  ix.each_list(d.range, true, list => list.push(d))
 }
 
 ///|
@@ -438,16 +528,7 @@ fn index_remove(
 ) -> Unit {
   for p in ranges {
     guard index.get(p.0) is Some(ix) else { continue }
-    let r = p.1
-    if r.end.col - r.start.col + 1 > WIDE_COLS {
-      ix.wide.retain(d => d.target != key)
-    } else {
-      for c = r.start.col; c <= r.end.col; c = c + 1 {
-        if ix.by_col.get(c) is Some(list) {
-          list.retain(d => d.target != key)
-        }
-      }
-    }
+    ix.each_list(p.1, false, list => list.retain(d => d.target != key))
   }
 }
 
@@ -506,7 +587,12 @@ fn dependents_in(
   f : (CellKey) -> Unit,
 ) -> Unit {
   guard index.get(key.sheet) is Some(ix) else { return }
-  if ix.by_col.get(key.at.col) is Some(list) {
+  let lists = [
+    ix.blocks.get(block_key(key.at.col, key.at.row / BLOCK_ROWS)),
+    ix.tall.get(key.at.col),
+  ]
+  for list in lists {
+    guard list is Some(list) else { continue }
     for d in list {
       if d.range.contains(key.at) {
         f(d.target)
@@ -529,7 +615,20 @@ fn dependents_in_range(
   f : (CellKey) -> Unit,
 ) -> Unit {
   guard index.get(sheet) is Some(ix) else { return }
-  for col, list in ix.by_col {
+  let b0 = range.start.row / BLOCK_ROWS
+  let b1 = range.end.row / BLOCK_ROWS
+  for k, list in ix.blocks {
+    let col = k >> 14
+    let b = k & 0x3fff
+    if col >= range.start.col && col <= range.end.col && b >= b0 && b <= b1 {
+      for d in list {
+        if d.range.overlaps(range) {
+          f(d.target)
+        }
+      }
+    }
+  }
+  for col, list in ix.tall {
     if col >= range.start.col && col <= range.end.col {
       for d in list {
         if d.range.overlaps(range) {
@@ -562,6 +661,46 @@ fn Calc::each_dependent(
       }
     }
     None => self.dependents_of(key, f)
+  }
+}
+
+///|
+/// 行の見え方。オートフィルターの範囲（見出しの行を除く）の中で隠れた行は、フィルターで隠れた行とみなす。
+/// シートが無ければ見える行。
+fn Calc::row_visibility(
+  self : Calc,
+  sheet : String,
+  row : Int32,
+) -> @formula.RowVisibility {
+  guard self.canonical(sheet) is Some(name) &&
+    self.sheets.get(name) is Some(s) &&
+    s.row_info(row) is Some({ hidden: true, .. }) else {
+    return Shown
+  }
+  match s.auto_filter() {
+    Some({ range, }) if row > range.start.row && row <= range.end.row =>
+      Filtered
+    _ => Hidden
+  }
+}
+
+///|
+/// セルの式。式の無いセル、こぼした値のセル、シートの無いセルは None。配列数式の範囲のセルは持ち主の式。
+fn Calc::formula_expr(
+  self : Calc,
+  sheet : String,
+  at : @core.CellRef,
+) -> @formula.Expr? {
+  guard self.canonical(sheet) is Some(name) else { return None }
+  let key = { sheet: name, at, }
+  match self.formulas.get(key) {
+    Some(fc) => Some(fc.expr)
+    // 配列数式（CSE）の範囲の、持ち主でないセルは、持ち主の式を持つ（こぼれる式のこぼした値のセルは持たない）
+    None =>
+      self.arrays
+      .search_by(a => !a.is_spill() && a.sheet == name && a.range.contains(at))
+      .bind(i => self.formulas.get(self.arrays[i].owner))
+      .map(fc => fc.expr)
   }
 }
 
@@ -1324,6 +1463,10 @@ fn Pass::value_in(self : Pass, s : @core.Sheet, key : CellKey) -> @core.Value {
 }
 
 ///|
+/// FIXME: 読む先のセルがまだ計算されていなければ、ここで再帰して計算する。依存のグラフの順（topo_order）で
+/// 並べた式はたいてい済んでいるが、評価で決まる参照（OFFSET で下のセルを読む鎖を逆順に置く）は、初めの計算で
+/// グラフに載らずにセルの数だけ再帰する。評価の深さの限り（@formula の max_eval_depth）は 1 つの式の中だけを
+/// 数えるので効かない。5,000 セルの鎖は native で通り、50,000 セルは確かめていない（2026-12-06）。
 fn Pass::compute(self : Pass, key : CellKey) -> @core.Value {
   match self.marks.get(key) {
     Some(Done) => return self.calc.stored(key)
@@ -1641,6 +1784,9 @@ fn Pass::env(
     defined_name: name => calc.defined_name(key.sheet, name),
     dynamic_ref,
     spill_range: (sheet, at) => self.spill_range(sheet, at),
+    row_visibility: (sheet, row) => calc.row_visibility(sheet, row),
+    cell_formula: (sheet, at) => calc.formula_expr(sheet, at),
+    sheet_names: () => calc.book.sheets().map(s => s.name()),
   }
 }
 
@@ -1704,8 +1850,27 @@ fn Calc::number_format(
   sheet : String,
   at : @core.CellRef,
 ) -> Result[@core.NumFmt, @core.NumFmtError] {
+  self.book.styles.num_fmt_of(self.style_at(sheet, at))
+}
+
+///|
+/// セルの表示の形式の番号（numFmtId）。0 は標準。
+fn Calc::num_fmt_id_at(
+  self : Calc,
+  sheet : String,
+  at : @core.CellRef,
+) -> Int32 {
+  match self.book.styles.cell_formats.get(self.style_at(sheet, at)) {
+    Some(f) => f.num_fmt_id
+    None => 0
+  }
+}
+
+///|
+/// セルの書式の番号（cellXfs の位置）。
+fn Calc::style_at(self : Calc, sheet : String, at : @core.CellRef) -> Int32 {
   // セルが無ければ書式の番号 0（cellXfs の最初の xf）を使う
-  let style = match self.canonical(sheet) {
+  match self.canonical(sheet) {
     Some(name) =>
       match self.sheets.get(name) {
         Some(s) =>
@@ -1717,7 +1882,6 @@ fn Calc::number_format(
       }
     None => 0
   }
-  self.book.styles.num_fmt_of(style)
 }
 
 ///|
@@ -1747,15 +1911,17 @@ pub fn Calc::edit_lines(
   let done = self.book.apply_line_edit(
     name,
     edit,
-    @formula.line_edit_rewrite(name, edit),
+    @formula.line_edit_rewrite(name, edit, read=self.reader()),
   )
   let edited = match done {
     Ok(r) => r
     Err(e) => return Err(Model(e))
   }
-  // FIXME: 依存を作り直さず、持っている式の読んだ結果（Expr）と逆引きのキーをずらせば、実際のブック
-  // （式 6091、1 行の挿入）で build の約 50ms が無くなる見込み（2026-12-06 に測った内訳。計 200ms、PM と確認して今はやらない）。
-  // apply_line_edit の書き直しも、ここの Expr を使えば式の読み直しの約 35ms が減る
+  // FIXME: 実際のブック（式 6040、1 行の挿入、計 約 110ms。2026-12-06 に測った内訳）で、build（依存の作り直し）が約 4 割、
+  // 書き換わった式を全部計算し直す recalc_from が約 3 割（式を読む回数は控え exprs で 1 回にした）。直すなら、
+  // build は依存を作り直さず、持っている Expr と逆引きのキーを編集に合わせてずらす。計算し直しは、書き換わった式のうち
+  // 範囲の大きさが変わった式、#REF! になった式、位置で値の変わる式（depends_on_position）だけにする（平行に動いただけの式は
+  // 同じセルを読むので値が変わらない）。calc の作りを変える危うさに見合わないので、PM と確認して今はやらない
   let cleared : Array[(CellKey, @core.Value)] = []
   if self.sheets.get(name) is Some(s) {
     for r in orphaned {
