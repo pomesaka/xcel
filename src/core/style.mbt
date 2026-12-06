@@ -256,7 +256,7 @@ pub fn StyleTable::num_fmt_code(self : StyleTable, id : Int32) -> String? {
 /// セルの書式の番号から、読んだ表示の形式を引く。
 /// - 番号が cellXfs の範囲の外か、表示の形式の番号がどこにも無ければ Err(Invalid)
 /// - 東アジアの組み込みの番号（27〜36、50〜81）は、styles.xml に書かれずに使われることがある。
-///   地域が表を持たない番号は Err(Unsupported)。表にあっても和暦（g、e）の書式は、NumFmt::parse が Err(Unsupported) にする
+///   地域が表を持たない番号は Err(Unsupported)
 pub fn StyleTable::num_fmt_of(
   self : StyleTable,
   style : Int32,
