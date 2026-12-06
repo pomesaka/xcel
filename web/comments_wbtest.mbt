@@ -370,3 +370,58 @@ test "keeps_undo: 解決の帯は、その帯の「元に戻す」だけが残�
     assert_eq(keeps_undo(c.1, c.2), c.3, msg=c.0)
   }
 }
+
+///|
+test "empty_list: コメントが 1 件も無ければ書く入口を、絞り込みで 0 件なら何が無いかを出す" {
+  let range = @core.Range::parse("B2:C3").unwrap()
+  // (名前, ブックの件数, 出す件数, 解決済みを見ているか, 文)
+  let cases : Array[(String, Int32, Int32, Bool, Json?)] = [
+    (
+      "1 件も無い",
+      0,
+      0,
+      false,
+      Some({
+        "title": "コメントはまだ無い",
+        "text": "セルや範囲に書いたコメントは、送ると Claude Code に届き、返事がここに付く",
+        "write": "B2:C3 にコメントを書く",
+      }),
+    ),
+    (
+      "未解決が無い",
+      2,
+      0,
+      false,
+      Some({ "text": "未解決のコメントは無い" }),
+    ),
+    (
+      "解決済みが無い",
+      2,
+      0,
+      true,
+      Some({ "text": "解決済みのコメントは無い" }),
+    ),
+    ("出すものがある", 2, 1, false, None),
+  ]
+  for c in cases {
+    assert_eq(empty_list(c.1, c.2, c.3, range), c.4, msg=c.0)
+  }
+}
+
+///|
+test "undo_at: 解決の帯は出してから UNDO_SHOWN_MS たつと消え、解決し直した帯は前の時間で消えない" {
+  let note = (at : Double) => Some(ResolvedNote::{ id: "c1", shown_at: at, })
+  // (名前, 帯, 今, 残るか)
+  let cases : Array[(String, ResolvedNote?, Double, Bool)] = [
+    ("出した直後", note(1000.0), 1000.0, true),
+    ("時間の手前", note(1000.0), 1000.0 + UNDO_SHOWN_MS - 1.0, true),
+    ("ちょうど時間", note(1000.0), 1000.0 + UNDO_SHOWN_MS, false),
+    ("時間の後", note(1000.0), 1000.0 + UNDO_SHOWN_MS + 500.0, false),
+    // 前の帯の時間（1000 + UNDO_SHOWN_MS）が来たとき、5000 に解決し直した帯は残る
+    ("解決し直した帯", note(5000.0), 1000.0 + UNDO_SHOWN_MS, true),
+    ("帯が無い", None, 0.0, false),
+  ]
+  for c in cases {
+    assert_eq(undo_at(c.1, c.2) is Some(_), c.3, msg=c.0)
+  }
+}
