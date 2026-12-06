@@ -26,8 +26,7 @@ pub fn ref_insert_point(text : String, caret : Int32) -> Bool {
     i -= 1
   }
   match text[i] {
-    '=' | '+' | '-' | '*' | '/' | '^' | '&' | '<' | '>' | '(' | ',' | ';' =>
-      true
+    '=' | '+' | '-' | '*' | '/' | '^' | '&' | '<' | '>' | '(' | ',' => true
     _ => false
   }
 }
@@ -152,7 +151,7 @@ pub fn call_at(text : String, caret : Int32) -> (String, Int32)? {
       }
       '{' => stack.push(("{", 0))
       ')' | '}' => ignore(stack.pop())
-      ',' | ';' =>
+      ',' =>
         match stack.last() {
           Some((name, k)) => stack[stack.length() - 1] = (name, k + 1)
           None => ()

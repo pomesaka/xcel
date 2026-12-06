@@ -7,6 +7,13 @@ test "ref_insert_point: =、演算子、(、, の後ろだけ" {
     ("=SUM(A1, ", 9, true),
     ("=A1*(B1)-", 9, true),
     ("=1>", 3, true),
+    ("=A1*", 4, true),
+    ("=A1/", 4, true),
+    ("=A1^", 4, true),
+    ("=A1<", 4, true),
+    ("=A1&", 4, true),
+    // 配列の定数の行の区切り（;）の後ろは参照を書けない
+    ("={1;", 4, false),
     ("=A1", 3, false),
     ("=SUM", 4, false),
     ("=\"a\"", 4, false),
@@ -67,6 +74,10 @@ test "function_candidates: 差し込める位置で打っている語で始ま�
     ("=S!ro", 5, None),
     ("=A1:ro", 6, None),
     ("=1", 2, None),
+    // 名前の数字と .、caret の後ろの文字
+    ("=log1", 5, Some((1, ["LOG10"]))),
+    ("=ceiling.m", 10, Some((1, ["CEILING.MATH"]))),
+    ("=vlo+A1", 4, Some((1, ["VLOOKUP"]))),
   ]
   for c in cases {
     assert_eq(@view.function_candidates(c.0, c.1), c.2, msg=c.0)
@@ -75,20 +86,28 @@ test "function_candidates: 差し込める位置で打っている語で始ま�
 
 ///|
 test "call_at: caret を囲む呼び出しの名前と引数の番号" {
-  let cases : Array[(String, (String, Int32)?)] = [
-    ("=SUM(", Some(("SUM", 0))),
-    ("=sum(A1,", Some(("SUM", 1))),
-    ("=IF(A1>0,VLOOKUP(B1,C:D,", Some(("VLOOKUP", 2))),
-    ("=IF(A1>0,VLOOKUP(B1,C:D,2),", Some(("IF", 2))),
-    ("=SUM((1+2", Some(("SUM", 0))),
-    ("=TEXT(A1,\"#,##0\"", Some(("TEXT", 1))),
-    ("=SUM('a,b'!A1,", Some(("SUM", 1))),
-    ("=SUM({1,2,3},", Some(("SUM", 1))),
-    ("=SUM(A1)", None),
-    ("=A1+", None),
-    ("SUM(", None),
+  // (式, caret。-1 は末尾, 期待)
+  let cases : Array[(String, Int32, (String, Int32)?)] = [
+    ("=SUM(", -1, Some(("SUM", 0))),
+    ("=sum(A1,", -1, Some(("SUM", 1))),
+    ("=IF(A1>0,VLOOKUP(B1,C:D,", -1, Some(("VLOOKUP", 2))),
+    ("=IF(A1>0,VLOOKUP(B1,C:D,2),", -1, Some(("IF", 2))),
+    ("=SUM((1+2", -1, Some(("SUM", 0))),
+    ("=TEXT(A1,\"#,##0\"", -1, Some(("TEXT", 1))),
+    ("=SUM('a,b'!A1,", -1, Some(("SUM", 1))),
+    ("=SUM({1,2,3},", -1, Some(("SUM", 1))),
+    ("=LOG10(", -1, Some(("LOG10", 0))),
+    // 閉じていない配列の定数の中は、外の呼び出しの引数
+    ("=SUM(A1,{1,2", -1, Some(("SUM", 1))),
+    // caret を前の引数へ戻す（後ろの文字は見ない）
+    ("=IF(A1>0,VLOOKUP(B1,C:D,2),3)", 9, Some(("IF", 1))),
+    ("=IF(A1>0,VLOOKUP(B1,C:D,2),3)", 21, Some(("VLOOKUP", 1))),
+    ("=SUM(A1)", -1, None),
+    ("=A1+", -1, None),
+    ("SUM(", -1, None),
   ]
   for c in cases {
-    assert_eq(@view.call_at(c.0, c.0.length()), c.1, msg=c.0)
+    let caret = if c.1 < 0 { c.0.length() } else { c.1 }
+    assert_eq(@view.call_at(c.0, caret), c.2, msg="\{c.0} \{caret}")
   }
 }

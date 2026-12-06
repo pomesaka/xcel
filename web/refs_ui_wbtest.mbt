@@ -19,3 +19,10 @@ test "ref_frames: 今のシートを指す参照だけを、格子の行と列�
     (5, 4, 1, 9, 1),
   ])
 }
+
+///|
+test "ref_frames: 格子の最後の行と列のセルは描き、その外は描かない" {
+  let refs = color_refs(@view.formula_refs("=A11+U1+T10"))
+  // 格子は 10 行 × 20 列。A11 と U1 は外、T10 は右下の角
+  assert_eq(ref_frames(refs, "One", 10, 20), [(2, 9, 19, 9, 19)])
+}
