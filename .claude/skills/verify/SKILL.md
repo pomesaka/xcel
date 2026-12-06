@@ -273,6 +273,19 @@ curl -s -o /dev/null -w '%{http_code}\n' -H "x-xcel-token: $(cat ~/.cache/xcel/t
 - 1 セルを選ぶと、印は選択の枠の上に描かれる。やりとりを開くと範囲に破線が出て、一覧に戻ると消える
 - 送っている間の印: 返事を遅らせるには、上の fetch を包む init script に `if (window.__delay && String(u).includes(window.__delay)) return new Promise(r => setTimeout(r, 4000)).then(() => f(u, o));` を足し、`eval '() => { window.__delay = "/api/comment/resolve"; return 1; }'` を打つ。「解決にする」を押した直後に `#resolve` だけが `aria-busy="true"` で、`#reply-send` は付かない。`run-code` の `page.route` で `setTimeout` を待つ書き方は、セッションごと閉じたので使わない
 
+### 帯の知らせとエージェントの変更の一覧（画面）
+
+ほかの書き手（CLI、ほかの画面）が見えていない所を変えると、帯に知らせ（`#notice`、role=group「ほかの書き手の変更」）が出る。見えている所の変更は光るだけで、知らせは出ない。python3 の zipfile で 2 枚のシート（S は A1:A60 に 1..60、T は A1 に 1）のブックを作り、`resize 1280 800` と `resize 390 800` で開く。書くのは `XCEL_PORT=<port> xcel set book.xlsx --sheet S A300 x`。行は 20px、列の見出しは 22px なので、選んだセルの行 r の格子の中の上端は `22 + 20*(r-1) - scroller.scrollTop`。これが 22 以上で、+20 が `#scroller` の `clientHeight` 以下なら見えている。文は `#notice-text`、ボタンは `#notice-go`（`getByRole("button", { name: /へ移る$/ })` か「一覧を開く」）、閉じるは `getByRole("button", { name: "知らせを閉じる" })`。
+
+- 残る: 知らせは、移るか閉じるまで残る。知らせが出ると帯が 44px 高くなり（1280 で 80 から 124、390 で 124 から 168）、`#scroller` が縮む。押す前に最下の見えている行（1280 で 34 行目、390 で 32 行目）を選んでいたら、`scrollTop` が 26 か 30 だけ進んでその行が見えたまま。`scrollTop = 1000` で選んだセルを外へ出しておくと、`scrollTop` は 1000 のまま
+- 文: 今のシートなら「CLI から A300 に書いた」と「A300 へ移る」。T のタブを押すと「CLI から S!A300 に書いた」に変わる。`xcel delete-rows book.xlsx --sheet S 250` は「CLI から 250行目から1行を削除した」と「250行目へ移る」、`delete-cols … Z` は「Z列へ移る」
+- まとめる: 閉じずに見えていない所へ 2 回書くと「CLI から2回変えた」と「一覧を開く」。見えている所に書いた回は数えない（2 つめを A20 にすると 1 件のまま）
+- 移る: T で「A300 へ移る」を押すと、S が開き `#addr` が A300 になり、その行が縦の中央に来る（行の上端が `(clientHeight - 22) / 2 + 22` の ±20px）。知らせは消える
+- 移るボタンの見た目: `#notice-go` の高さは `--control-hit-size`（44px）、背景は透明で下線付き。選んでいるタブ（`[role=tab][aria-selected=true]`）の背景の色と違う
+- 一覧: 「一覧を開く」で `#agent-changes` が開き、行は `#agent-list [data-i]`（`S!A300` と「空 → y1」。行の削除は `S!250:250`）。行を押すとそのセルへ移る。1280 ではパネルが開いたまま、390 ではパネルが閉じて、移った先のセルが見える。見出し（`getByRole("heading", { name: "エージェントの変更" })`）に focus を置いて Esc で閉じ、focus は `editor` に戻る。「見た」は `POST /api/agent-changes/clear`。サーバーを kill してから押すと、行は残り、`#status` に「エージェントの変更を見たことにできなかった。…」が出る
+- 断りとパネル: 一覧かコメントのパネル（`[aria-controls=comments]`）を開いたまま、ファイルを `chmod 444` か、フォルダを `chmod 555` にして保存のボタンを押す。`#status` と、閉じるボタン（`getByRole("button", { name: "エージェントの変更を閉じる" })`、「コメントを閉じる」）の `getBoundingClientRect` が重ならず、閉じるボタンを押せる。1280 では `#status` がパネルの左に寄り、390 ではパネルが下から出るシートで、`#status` は帯のすぐ下に出る。終わったら mode を戻す
+- 知らせのたびに見る場所は、選んだ打つ先、`scrollTop`、`#band` の `offsetHeight`。playwright の `run-code` の返事は 1 行の JSON 文字列にして返し、`rg '^"'` で拾う
+
 ## 入力規則と条件付き書式の規則
 
 - 見本のブック（`@testbook.sample()`）をファイルにするには、スクラッチの写しに `cmd/mkbook` を足す。`moon.pkg` は `moonbitlang/async/fs`、`moonbitlang/core/env`、`pomesaka/xcel/src/testbook` を import し、`supported_targets = "-all+native"` と `pkgtype(kind: "executable")` にする。`main` で `@fs.create(@env.args()[1], allow_existing=true)` に `@testbook.sample()` を書き、`mkbook.exe <スクラッチ>/work/sample.xlsx` を打つ。リポジトリには足さない

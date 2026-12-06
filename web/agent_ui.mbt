@@ -199,7 +199,7 @@ fn agent_action(app : App, kind : String, arg : Int32) -> Unit {
           announce("エージェントの変更を見たことにした", false)
         } else {
           // 一覧は読めているので消さず、断りだけを帯の下に出す
-          app.edit_error = "エージェントの変更を見たことにできなかった（\{status}）。xcel-serve が動いているかを確かめ、もう一度「見た」を押す"
+          app.edit_error = "エージェントの変更を見たことにできなかった。xcel-serve が動いているかを確かめ、もう一度「見た」を押す"
           show_errors(app)
         }
         // 「見た」のボタンは空の一覧では隠れるので、focus をパネルの見出しに移す（body に落とさない）
