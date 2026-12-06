@@ -502,3 +502,105 @@ test "移動の控えは KEPT_FOR_UNDO 件まで持ち、古いものから捨�
   assert_eq(e.moves[0].version, 2)
   assert_eq(e.moves[KEPT_FOR_UNDO - 1].version, KEPT_FOR_UNDO + 1)
 }
+
+///|
+test "移動の後に行の編集、ほかの移動、並べ替え、シートの編集があれば、移動の undo は 409 で何も変えない" {
+  // (名前, 移動の後にする番地のずれる編集)
+  let cases : Array[(String, (State, Edits, @comment.Comments) -> Int32)] = [
+    (
+      "行の挿入",
+      (s, e, cs) => {
+        send_rows(s, e, cs, "insert", "{\"sheet\":\"Zeta\",\"at\":0}").0
+      },
+    ),
+    (
+      "ほかの移動",
+      (s, e, cs) => {
+        send_move(s, e, cs, { "sheet": "Zeta", "from": "H1", "to": "H5" }).0
+      },
+    ),
+    (
+      "並べ替え",
+      (s, e, cs) => {
+        send_sort(s, e, cs, {
+          "sheet": "Zeta",
+          "range": "E1:E2",
+          "keys": [{ "col": "E", "order": "desc" }],
+        }).0
+      },
+    ),
+    (
+      "シートを足す",
+      (s, e, cs) => handle_sheet(s, e, cs, AddSheet, "{\"name\":\"Beta\"}").0,
+    ),
+  ]
+  for c in cases {
+    let s = move_undo_state()
+    let e = Edits::new()
+    let cs = @comment.Comments::new()
+    let (_, moved, _) = send_move(s, e, cs, {
+      "sheet": "Zeta",
+      "from": "A1:A2",
+      "to": "E1",
+    })
+    assert_eq((c.1)(s, e, cs), 200, msg=c.0)
+    let version = e.version
+    let (status, _, _) = send_move(s, e, cs, undo_of(moved))
+    assert_eq(status, 409, msg=c.0)
+    assert_eq(e.version, version, msg=c.0)
+    assert_eq(entry_at(s, "Zeta", "A1"), Value(Empty), msg=c.0)
+  }
+  // セルの書き込みだけなら通る
+  let s = move_undo_state()
+  let e = Edits::new()
+  let cs = @comment.Comments::new()
+  let (_, moved, _) = send_move(s, e, cs, {
+    "sheet": "Zeta",
+    "from": "A1:A2",
+    "to": "E1",
+  })
+  assert_eq(
+    send(s, e, "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"H9\",\"value\":1}]}").0,
+    200,
+  )
+  assert_eq(send_move(s, e, cs, undo_of(moved)).0, 200)
+}
+
+///|
+test "続けた移動を新しい順に元に戻せ、やり直しの後もまた元に戻せる" {
+  let s = move_undo_state()
+  let e = Edits::new()
+  let cs = @comment.Comments::new()
+  let z = s.book.sheet("Zeta").unwrap()
+  let view = () => {
+    (
+      z.cells().map(p => p.0.to_a1()).collect(),
+      z.merges().map(r => r.to_a1()),
+      s.book.defined_names().map(d => d.formula),
+    )
+  }
+  let before = view()
+  let (_, x, _) = send_move(s, e, cs, {
+    "sheet": "Zeta",
+    "from": "A1:A2",
+    "to": "E1",
+  })
+  let after_x = view()
+  let (_, y, _) = send_move(s, e, cs, {
+    "sheet": "Zeta",
+    "from": "E1:G5",
+    "to": "A1",
+  })
+  let (status, back_y, _) = send_move(s, e, cs, undo_of(y))
+  assert_eq(status, 200)
+  assert_eq(view(), after_x)
+  // y のやり直しと、その元に戻す
+  let (status, redo_y, _) = send_move(s, e, cs, undo_of(back_y))
+  assert_eq(status, 200)
+  assert_eq(send_move(s, e, cs, undo_of(redo_y)).0, 200)
+  assert_eq(view(), after_x)
+  let (status, back_x, _) = send_move(s, e, cs, undo_of(x))
+  assert_eq(status, 200)
+  assert_eq(get(get(back_x, "restored"), "skipped"), [])
+  assert_eq(view(), before)
+}

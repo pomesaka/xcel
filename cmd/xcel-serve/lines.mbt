@@ -190,7 +190,7 @@ fn apply_rows(
     (None, None) => (comments.edit_lines(name, req.edit), None)
   }
   edits.version = version
-  edits.rows_version = version
+  edits.rows_moved(version) |> ignore
   let undo : Json = match req.edit {
     Delete(axis~, at~, count~) if blocker is None =>
       @view.RowsBody::{

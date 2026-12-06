@@ -164,7 +164,7 @@ fn apply_sheet(
   rename_pending(edits.pending, edit)
   let removed = comments.edit_sheet(edit)
   edits.version += 1
-  edits.rows_version = edits.version
+  edits.rows_moved(edits.version) |> ignore
   // op、sheet、from は画面が @view.sheet_edit_of_reply で読み戻すので、同じ所で組む
   let reply = @view.sheet_edit_fields(edit)
   reply["version"] = Json::number(edits.version.to_double())
