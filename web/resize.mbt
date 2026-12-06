@@ -301,6 +301,10 @@ fn send_size(
       return
     }
     note_version(app, reply)
+    if line_step_of_reply(@view.size_path(axis), body.to_json(), reply)
+      is Some(step) {
+      app.history.wrote(Lines(step))
+    }
     if app.edit_error != "" {
       app.edit_error = ""
       show_errors(app)

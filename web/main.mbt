@@ -1388,7 +1388,14 @@ fn on_rows(app : App, j : Json) -> Unit {
     }
     return
   }
-  let dropped = app.history.shift_lines(sheet, edit)
+  let dropped = app.history.shift_lines(
+    sheet,
+    edit,
+    version=match field(j, "version") {
+      Some(Number(v, ..)) => v.to_int()
+      _ => -1
+    },
+  )
   if dropped_steps_text(dropped) is Some(text) {
     app.edit_error = text
     show_errors(app)

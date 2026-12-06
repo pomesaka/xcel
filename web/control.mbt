@@ -474,19 +474,34 @@ fn revert(app : App, undo : Bool) -> Unit {
   }
   let list = if undo { app.history.undo } else { app.history.redo }
   guard list.pop() is Some(step) else { return }
-  send_step(
-    app,
-    step.api(),
-    revert_request(step, app.client),
-    fn(back) {
+  let push = fn(back : Step) {
+    if undo {
+      app.history.undone(back)
+    } else {
+      app.history.redone(back)
+    }
+  }
+  if step is Lines(l) {
+    send_lines(
+      app,
       if undo {
-        app.history.undone(back)
+        l.undo
       } else {
-        app.history.redone(back)
-      }
-    },
-    fn() { list.push(step) },
-  )
+        l.redo
+      },
+      fn(v) {
+        let re = (xs : Array[(String, Json)]) => {
+          xs.map(p => (p.0, with_sheet_base(p.1, l.sheet, v)))
+        }
+        push(Lines({ ..l, undo: re(l.undo), redo: re(l.redo), made: v, }))
+      },
+      fn() { list.push(step) },
+    )
+    return
+  }
+  send_step(app, step.api(), revert_request(step, app.client), push, fn() {
+    list.push(step)
+  })
 }
 
 ///|
@@ -769,4 +784,47 @@ fn on_pointer(app : App, x : Double, y : Double, kind : PointerKind) -> Unit {
     }
     _ => ()
   }
+}
+
+///|
+/// 行と列の 1 歩の本文を順に送る。全部通ったら最後の返事の版で on_done、どれかが断られたら帯に出して止め、on_fail。
+/// 通った後の形は、届いた event（rows、hidden、size）で取り直す。
+fn send_lines(
+  app : App,
+  items : Array[(String, Json)],
+  on_done : (Int32) -> Unit,
+  on_fail : () -> Unit,
+) -> Unit {
+  app.writing += 1
+  fn go(i : Int32, v : Int32) -> Unit {
+    if i >= items.length() {
+      app.writing -= 1
+      on_done(v)
+      if app.writing == 0 && !app.queued_reverts.is_empty() {
+        revert(app, app.queued_reverts.remove(0))
+      }
+      return
+    }
+    let (path, body) = items[i]
+    post_json(path, app.token, body.stringify(), fn(status, text) {
+      let reply = @json.parse(text) catch { _ => Json::null() }
+      if status != 200 {
+        app.writing -= 1
+        app.edit_error = "元に戻せなかった（\{status}）: " +
+          str(field(reply, "error")).unwrap_or(text)
+        show_errors(app)
+        on_fail()
+        return
+      }
+      note_version(app, reply)
+      go(
+        i + 1,
+        match field(reply, "version") {
+          Some(Number(n, ..)) => n.to_int()
+          _ => v
+        },
+      )
+    })
+  }
+  go(0, app.version)
 }

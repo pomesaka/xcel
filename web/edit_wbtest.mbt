@@ -262,6 +262,7 @@ fn step_rows(list : Array[Step]) -> Array[(String, Array[Int32])] {
       Move(b) => (b.mv.from_sheet, [b.mv.from.start.row])
       Filter(sheet~, ..) => (sheet, [])
       Sort(b) => (b.sheet, [b.range.start.row])
+      Lines(l) => (l.sheet, [])
     }
   })
 }
@@ -499,7 +500,7 @@ test "next_in_range: Enter は列の中を下へ、Tab は行の中を右へ回�
 fn written_of(s : Step) -> Array[@view.Written] {
   match s {
     Write(written~, ..) => written
-    Format(..) | Move(_) | Filter(..) | Sort(_) => []
+    Format(..) | Move(_) | Filter(..) | Sort(_) | Lines(_) => []
   }
 }
 
@@ -696,6 +697,7 @@ fn sheet_of(s : Step) -> String {
     Write(sheet~, ..) | Format(sheet~, ..) | Filter(sheet~, ..) => sheet
     Move(b) => b.mv.from_sheet
     Sort(b) => b.sheet
+    Lines(l) => l.sheet
   }
 }
 
@@ -721,7 +723,7 @@ test "format_refusal と dropped_steps_text: 帯に出す断りと知らせ" {
   assert_eq(
     dropped_steps_text(3),
     Some(
-      "ほかで行か列が消されたので、そこに書いた 3 件の操作を元に戻せなくなった",
+      "ほかで行か列が足されたか消されたので、そこで行った 3 件の操作を元に戻せなくなった",
     ),
   )
 }
@@ -890,4 +892,67 @@ test "並べ替えの 1 歩: 返事の undo を client だけ替えて送り、u
     "base": 7,
   })
   assert_true(step_of_reply(SortApi, { "version": 7, "undo": null }) is None)
+}
+
+///|
+test "line_step_of_reply: 挿入は同じ所の削除、隠すと大きさは before を 1 つずつ戻し、削除は歩にしない" {
+  let ins = line_step_of_reply(
+    "/api/rows/insert",
+    { "sheet": "S", "at": 2, "count": 3 },
+    {
+      "version": 5,
+      "sheet": "S",
+      "edit": { "axis": "rows", "kind": "insert", "at": 2, "count": 3 },
+    },
+  ).unwrap()
+  assert_eq(ins.undo, [
+    ("/api/rows/delete", { "at": 2, "count": 3, "sheet": "S", "base": 5 }),
+  ])
+  assert_eq(ins.redo, [
+    ("/api/rows/insert", { "sheet": "S", "at": 2, "count": 3, "base": 5 }),
+  ])
+  let del = line_step_of_reply("/api/rows/delete", { "sheet": "S", "at": 2 }, {
+    "version": 5,
+    "sheet": "S",
+    "edit": { "axis": "rows", "kind": "delete", "at": 2, "count": 1 },
+  })
+  assert_true(del is None)
+  let hid = line_step_of_reply(
+    "/api/rows/hidden",
+    { "sheet": "S", "at": 1, "count": 3, "hidden": true },
+    {
+      "version": 6,
+      "sheet": "S",
+      "before": [
+        { "at": 1, "count": 1, "hidden": false, "expect": true },
+        { "at": 2, "count": 2, "hidden": true, "expect": true },
+      ],
+    },
+  ).unwrap()
+  assert_eq(hid.undo.map(p => p.1), [
+    {
+      "at": 1,
+      "count": 1,
+      "hidden": false,
+      "expect": true,
+      "sheet": "S",
+      "base": 6,
+    },
+    {
+      "at": 2,
+      "count": 2,
+      "hidden": true,
+      "expect": true,
+      "sheet": "S",
+      "base": 6,
+    },
+  ])
+  assert_true(
+    line_step_of_reply("/api/rows/hidden", {}, {
+      "version": 6,
+      "sheet": "S",
+      "before": [],
+    })
+    is None,
+  )
 }
