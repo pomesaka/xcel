@@ -253,7 +253,8 @@ xcel table plan.xlsx --sheet WBS --header-rows 3 --range A3:F40 --as xwb \
 - シートの拡張（x14）に入力規則か条件付き書式があれば、そのシートの規則は書けない（409）。`xcel cf --rules`の`x14`が`true`のシート
 - 返事は`{"version", "sheet", "kind": "validation"|"cf", "op": "add"|"replace"|"delete", "before"?, "rule"?}`。`before`は変える前の規則、`rule`は書いた後の規則で、どちらも読む形。元に戻すときは`before`をそのまま送り返す。同じ中身への置き換えは版を上げない
 - 規則の変更は`xcel changes`に入らない。保存は、変わった`<conditionalFormatting>`と`<dataValidations>`だけを書き直し、書式を足したときは styles.xml の`<dxfs>`の後ろに足す
-- HTTP は`POST /api/validations`（`{"sheet", "index"?, "rule", "base"?}`）と`POST /api/cf`（`{"sheet", "priority"?, "rule", "base"?}`）。`rule`が`null`なら消す。SSE は`event: rules`（返事と同じ形）
+- `--index`と`--priority`は、打った時点のその番号の規則を書き換えるか消す。読んだ後に人が規則を足すか消すと番号がずれ、別の規則を書き換える。直す前に`xcel validations`か`xcel cf --rules`で読み直し、番号の規則が直したいものかを確かめてから打つ
+- HTTP は`POST /api/validations`（`{"sheet", "index"?, "rule", "expect"?, "base"?}`）と`POST /api/cf`（`{"sheet", "priority"?, "rule", "expect"?, "base"?}`）。`rule`が`null`なら消す。`expect`には、置き換えるか消すときに、読んだその番号の規則を読む形のまま書く（`index`と、入力規則の`choices`と`choices_error`は比べない）。今の規則と違えば 409 で、何も変えない。省けば比べない（CLI は送らない）。SSE は`event: rules`（返事と同じ形）
 - 入力規則は、画面で人がセルに打ったときと ▼ から選んだときだけ効く。`xcel set`、貼り付け、`POST /api/set`は規則を見ずに書く（Excel と同じ）。画面は、選んだセルの規則を`GET /api/cell`の`validation`（読む形）で受け、打った値を`GET /api/validate?name=S&at=B3&input=<打った文字>`で書く前に確かめる。返事は`{"ok": true}`、`{"ok": false, "rule"}`、確かめられなければ`{"ok": null, "error"}`
 
 ## 行の高さと列の幅

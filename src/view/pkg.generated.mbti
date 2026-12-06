@@ -140,6 +140,8 @@ pub fn revert_body(String, Array[Written], String) -> SetBody
 
 pub fn rows_json(Array[(Int32, Int32, Bool)]) -> @json.Json
 
+pub fn rule_expect_matches(@json.Json, @json.Json) -> Bool
+
 pub fn rule_key(RuleOp) -> String
 
 pub fn rule_path(RuleOp) -> String
@@ -435,6 +437,7 @@ pub fn RuleAction::name(Self) -> String
 pub(all) struct RuleBody {
   sheet : String
   action : RuleAction
+  expect : @json.Json?
   base : Int32?
 }
 pub fn RuleBody::to_json(Self, RuleOp) -> @json.Json

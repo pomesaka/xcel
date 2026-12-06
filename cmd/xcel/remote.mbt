@@ -649,7 +649,12 @@ fn remote_request(
         Ok(n) => n
         Err(m) => return Err(m)
       }
-      let body : @view.RuleBody = { sheet: name, action, base: None, }
+      let body : @view.RuleBody = {
+        sheet: name,
+        action,
+        expect: None,
+        base: None,
+      }
       Ok((POST, @view.rule_path(op), Some(body.to_json(op))))
     }
     Move(sheet~, from~, to_sheet~, to~) => {

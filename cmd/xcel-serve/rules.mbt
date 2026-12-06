@@ -5,6 +5,7 @@
 /// before は置き換えか消した規則の読む形で、エージェントが元に戻すときの手がかり（規則の変更は xcel changes に入らない）。
 /// 規則は値を変えないので計算し直さない。今と同じ中身への置き換えは、版を上げず流さない。断るとき（4xx）は何も変えない。
 /// シートの拡張に x14 の規則があれば断る（範囲の重なりと priority を、見えない規則と比べられないため）。
+/// 本文の expect が、指した番号の今の規則と違えば 409（rule_changed）。
 fn handle_rules(
   state : State,
   edits : Edits,
@@ -44,8 +45,8 @@ fn handle_rules(
     }
   }
   let result = match op {
-    Validation => apply_validation(state, sheet, req.action)
-    Cf => apply_cf(state, sheet, req.action)
+    Validation => apply_validation(state, sheet, req.action, req.expect)
+    Cf => apply_cf(state, sheet, req.action, req.expect)
   }
   match result {
     Err(r) => (r.status, error_json(r.message), false)
@@ -115,15 +116,33 @@ fn model_refused(e : @core.ModelError) -> Refused {
 }
 
 ///|
+/// expect が今の規則の読む形 now と違うときの断り。
+fn rule_changed(expect : Json?, now : Json) -> Refused? {
+  match expect {
+    Some(e) if !@view.rule_expect_matches(e, now) =>
+      Some({
+        status: 409,
+        message: "規則が読んだ後に変わった（番号がずれたか、中身が直された）。規則を読み直して送る",
+      })
+    _ => None
+  }
+}
+
+///|
 fn apply_validation(
   state : State,
   sheet : @core.Sheet,
   action : @view.RuleAction,
+  expect : Json?,
 ) -> Result[(Map[String, Json], Bool), Refused] {
   let ev = () => state.calc.validation_evaluator(sheet.name())
   let find = (i : Int32) => {
     match sheet.validations().get(i) {
-      Some(v) => Ok(v)
+      Some(v) =>
+        match rule_changed(expect, @view.validation_json(v, i)) {
+          Some(r) => Err(r)
+          None => Ok(v)
+        }
       None =>
         Err({ status: 404, message: "入力規則が無い: index \{i}", })
     }
@@ -185,6 +204,7 @@ fn apply_cf(
   state : State,
   sheet : @core.Sheet,
   action : @view.RuleAction,
+  expect : Json?,
 ) -> Result[(Map[String, Json], Bool), Refused] {
   // priority で規則を 1 つに決められないと、before と置き換える規則が食い違う
   if sheet.duplicate_cf_priorities() is [p, ..] {
@@ -196,7 +216,13 @@ fn apply_cf(
   let styles = state.book.styles
   let find = (p : Int32) => {
     match sheet.cf_rules().search_by(e => e.rule.priority == p) {
-      Some(k) => Ok(sheet.cf_rules()[k])
+      Some(k) => {
+        let e = sheet.cf_rules()[k]
+        match rule_changed(expect, @view.cf_rule_json(e, styles)) {
+          Some(r) => Err(r)
+          None => Ok(e)
+        }
+      }
       None =>
         Err({
           status: 404,
