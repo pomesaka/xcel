@@ -186,6 +186,11 @@ test "統計の関数: エラーと数え方" {
       ("MODE(\"1\",1,#DIV/0!,2,3)", err(Value)),
       ("MODE(B1,2,Z1)", err(Value)),
       ("MODE(A1:A3,1)", n(1.0)),
+      // 1 つのセルの論理値と、直に書いた "" は飛ばす（formulas のコーパスを Excel で保存した値）
+      ("MODE(A3,C1)", err(NA)),
+      ("MODE(A3,B1,B2)", n(2.0)),
+      ("MODE.SNGL(B1:B2,\"\")", n(2.0)),
+      ("MODE(C1:C3,\"\")", err(NA)),
       ("RANK.AVG(2,B1:C3)", n(3.0)),
       ("RANK.AVG(9,C1:C3)", err(NA)),
       // 百分位と四分位
