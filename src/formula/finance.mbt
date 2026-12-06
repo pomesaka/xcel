@@ -384,13 +384,19 @@ fn npv(r : Double, xs : Array[Double]) -> Double {
 /// IRR(values, [guess])。正の値と負の値が要る。
 /// 根拠: IRR の文書「正の値と負の値を 1 つずつ含む。guess を省くと 10%。20 回で 0.00001% に収まらなければ #NUM!」
 /// （https://support.microsoft.com/en-us/office/irr-function-64925eaa-9988-495b-b290-3ad0c163c1bc）。
+/// guess を values より先に読み、values の中のエラー値は、そのエラーでなく #VALUE! にする。根拠: Excel が保存した値
+/// （formulas のコーパス）。values が #N/A、#DIV/0! などを含む IRR はどれも #VALUE!、guess が数に読めない文字なら、
+/// 正の値の無い values でも #VALUE! だった。
 fn fn_irr(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
   check_argc(args, 1, 2)
-  let xs = numbers_of(args[0:1].to_owned(), ctx)
+  let mut r = opt_num(args, 1, 0.1, ctx)
+  let xs = numbers_of(args[0:1].to_owned(), ctx) catch {
+    Fail(_) => raise Fail(Value)
+    e => raise e
+  }
   if !xs.iter().any(x => x > 0.0) || !xs.iter().any(x => x < 0.0) {
     raise Fail(Num)
   }
-  let mut r = opt_num(args, 1, 0.1, ctx)
   for _ in 0..<20 {
     if r <= -1.0 {
       raise Fail(Num)
