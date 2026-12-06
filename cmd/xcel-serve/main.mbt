@@ -222,11 +222,21 @@ async fn main {
         match sheet_of() {
           None => send_json(conn, 404, "{\"error\": \"シートが無い\"}")
           Some(s) => {
-            let (status, j) = range_input_json(
+            let (status, j) = range_reply(
               state,
+              edits,
               s,
               query.get("range").unwrap_or(""),
+              query.get("base").unwrap_or(""),
             )
+            send_json(conn, status, j.stringify())
+          }
+        }
+      (Get, "/api/region") =>
+        match sheet_of() {
+          None => send_json(conn, 404, "{\"error\": \"シートが無い\"}")
+          Some(s) => {
+            let (status, j) = region_reply(s, query.get("at").unwrap_or(""))
             send_json(conn, status, j.stringify())
           }
         }

@@ -76,25 +76,31 @@ fn menu_items(t : MenuTarget) -> Array[(String, String)] {
 }
 
 ///|
-/// セルの右クリックの並べ替えで並べる範囲と、1 行目を見出しとして並べないか。範囲を選んでいればその範囲（見出しなし）。
-/// 1 つのセルなら、オートフィルターの範囲の中ならその範囲（見出しあり）、外なら断る。
-/// FIXME: Excel は 1 つのセルから値の続く範囲を広げて、見出しの有無も推す
-fn sort_target(
-  m : Merge,
-  filter : @core.Range?,
-) -> Result[(@core.Range, Bool), String] {
-  let range : @core.Range = {
-    start: { row: m.r0, col: m.c0, },
-    end: { row: m.r1, col: m.c1, },
-  }
+/// セルの右クリックの並べ替えで並べる範囲。
+#warnings("-unused_value")
+#derive(Eq, Debug)
+priv enum SortTarget {
+  /// この範囲を並べる。header なら 1 行目を見出しとして並べない
+  Fixed(@core.Range, header~ : Bool)
+  /// 画面は全部のセルを持たないので、値の続く範囲と見出しの推しをサーバー（GET /api/region）に聞く
+  Region
+}
+
+///|
+/// 範囲を選んでいればその範囲（見出しなし）。1 行だけなら、オートフィルターの範囲の中ならその範囲（見出しあり）、
+/// 外なら値の続く範囲（Excel と同じ）。
+fn sort_target(m : Merge, filter : @core.Range?) -> SortTarget {
   if m.r0 < m.r1 {
-    return Ok((range, false))
+    return Fixed(
+      { start: { row: m.r0, col: m.c0, }, end: { row: m.r1, col: m.c1, }, },
+      header=false,
+    )
   }
   match filter {
     Some(f) if f.start.row <= m.r0 &&
       m.r0 <= f.end.row &&
       f.start.col <= m.c0 &&
-      m.c1 <= f.end.col => Ok((f, true))
-    _ => Err("並べる行の範囲を選んでから並べ替える")
+      m.c1 <= f.end.col => Fixed(f, header=true)
+    _ => Region
   }
 }

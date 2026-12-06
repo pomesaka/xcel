@@ -60,17 +60,17 @@ test "menu_items: 複数の行の数と、列の向きの言葉" {
 }
 
 ///|
-test "sort_target: 範囲ならその範囲、1 つのセルはフィルターの範囲の中だけ" {
+test "sort_target: 範囲ならその範囲、1 行はフィルターの範囲の中ならそれ、外なら値の続く範囲を聞く" {
   let f = @core.Range::parse("B2:D9").unwrap()
   let range = (a1 : String) => @core.Range::parse(a1).unwrap()
   assert_eq(
     sort_target({ r0: 2, c0: 1, r1: 5, c1: 3, }, Some(f)),
-    Ok((range("B3:D6"), false)),
+    Fixed(range("B3:D6"), header=false),
   )
   assert_eq(
     sort_target({ r0: 4, c0: 2, r1: 4, c1: 2, }, Some(f)),
-    Ok((f, true)),
+    Fixed(f, header=true),
   )
-  assert_true(sort_target({ r0: 4, c0: 5, r1: 4, c1: 5, }, Some(f)) is Err(_))
-  assert_true(sort_target({ r0: 4, c0: 2, r1: 4, c1: 2, }, None) is Err(_))
+  assert_eq(sort_target({ r0: 4, c0: 5, r1: 4, c1: 5, }, Some(f)), Region)
+  assert_eq(sort_target({ r0: 4, c0: 2, r1: 4, c1: 2, }, None), Region)
 }

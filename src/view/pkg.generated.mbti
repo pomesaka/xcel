@@ -38,6 +38,8 @@ pub fn cf_rule_json(@core.CfEntry, @core.StyleTable) -> @json.Json
 
 pub fn circular_json(Array[(String, @core.CellRef)]) -> @json.Json
 
+pub fn current_region(@core.Sheet, @core.CellRef) -> @core.Range
+
 pub fn diff_keyed(@core.Workbook, @core.Workbook, String, String, header? : HeaderRows) -> Result[KeyedDiff, ViewError]
 
 pub fn diff_positional(@core.Workbook, @core.Workbook) -> PositionalDiff
@@ -63,6 +65,8 @@ pub fn formula_text(@core.Formula) -> String
 pub fn general_align(@core.Value) -> Align
 
 pub fn grid_chunk(@core.Workbook, @core.Sheet, @core.Range, @core.ColorContext, (@core.CfPlan, @core.CfEvaluator)?) -> @json.Json
+
+pub fn guess_header(@core.Sheet, @core.Range) -> Bool
 
 pub fn header_value(@core.Workbook, @core.Sheet, @core.CellRef) -> String?
 

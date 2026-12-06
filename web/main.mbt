@@ -997,7 +997,7 @@ fn schedule(app : App) -> Unit {
 /// 番地の欄に、今の形の結合で広げた選んだ範囲の番地を出し、帯の結合と解除を押せるかを合わせる。
 fn show_range_address(app : App) -> Unit {
   guard app.sheet is Some(sv) else { return }
-  set_address(range_address(sv.merges, app.range(sv)))
+  set_address(sheet_address(sv, app.range(sv)))
   // 結合が変わると、同じ選択でも結合と解除を押せるかが変わる
   render_merge(app)
 }
@@ -1218,6 +1218,7 @@ fn main {
           None => ()
         }
       },
+      fn(x, y, w, h) { drag_tick(app, x, y, w, h) },
     )
     listen_events(
       "/api/events?k=" + app.token,

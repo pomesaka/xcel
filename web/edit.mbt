@@ -584,8 +584,19 @@ fn selection_range(
 }
 
 ///|
-/// 範囲の番地（1 つのセルか 1 つの結合なら B3、ほかは B3:D5）。
-fn range_address(merges : Array[Merge], m : Merge) -> String {
+/// 範囲の番地（1 つのセルか 1 つの結合なら B3、ほかは B3:D5）。行を丸ごと選んでいれば 3:5、列なら C:E（Excel と同じ）。
+/// n_rows、n_cols は格子の行と列の数（丸ごとかを whole_lines で決める）。全部を選んでいれば B3:D5 の形にする。
+fn range_address(
+  merges : Array[Merge],
+  m : Merge,
+  n_rows : Int32,
+  n_cols : Int32,
+) -> String {
+  match (whole_lines(m, Rows, n_cols), whole_lines(m, Cols, n_rows)) {
+    (Some((a, b)), None) => return "\{a + 1}:\{b + 1}"
+    (None, Some((a, b))) => return col_letters(a) + ":" + col_letters(b)
+    _ => ()
+  }
   let one = (m.r0 == m.r1 && m.c0 == m.c1) || merges.iter().any(x => x == m)
   if one {
     address(m.r0, m.c0)
