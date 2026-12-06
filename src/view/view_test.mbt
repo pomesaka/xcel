@@ -566,26 +566,7 @@ test "階層の欄の差分" {
 }
 
 ///|
-test "式の接頭辞を外す" {
-  let cases = [
-    ("_xlfn.XLOOKUP(A1,B:B,C:C)", "XLOOKUP(A1,B:B,C:C)"),
-    ("_xlfn._xlws.SORT(A1:A3)", "SORT(A1:A3)"),
-    ("_xlfn.LET(_xlpm.x,1,_xlpm.x+1)", "LET(x,1,x+1)"),
-    ("\"_xlfn.X\"&A1", "\"_xlfn.X\"&A1"),
-    ("'_xlfn.S'!A1", "'_xlfn.S'!A1"),
-    ("'it''s _xlfn.'!A1+_xlfn.DAYS(1,2)", "'it''s _xlfn.'!A1+DAYS(1,2)"),
-    ("\"a\"\"_xlfn.\"&_xlfn.CONCAT(A1)", "\"a\"\"_xlfn.\"&CONCAT(A1)"),
-    ("SUM(A1:A3)", "SUM(A1:A3)"),
-    ("_XLFN.DAYS(1,2)", "DAYS(1,2)"), // 大文字も外す
-    ("SUM(T[['#a]])+_xlfn.DAYS(1,2)", "SUM(T[['#a]])+DAYS(1,2)"), // 構造化参照の中の ' は逃がしの印
-    (
-      "T[[#This Row],[x]]&_xlfn.CONCAT(\"'\")", "T[[#This Row],[x]]&CONCAT(\"'\")",
-    ),
-  ]
-  for case in cases {
-    let (f, want) = case
-    assert_eq(@view.display_formula(f), want)
-  }
+test "cell_view は式を画面の綴り（@formula.display_formula）で返す" {
   // cell_view も外す。配列数式でも同じ。
   let wb = book([("S", [])])
   let s = wb.sheet("S").unwrap()

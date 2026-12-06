@@ -20,14 +20,13 @@ fn dispatch_info(
     }
     // 根拠: FORMULATEXT の文書「式の入っていないセルを指せば #N/A」
     // （https://support.microsoft.com/en-us/office/formulatext-function-0a786771-54fd-4ae2-96ee-09cda35439c8）。
-    // 範囲は左上のセルを見る。xlsx の接頭辞（_xlfn. など）を付けない画面の綴りで、先頭に = を付ける。
-    // FIXME: 配列数式の { } と、ANCHORARRAY と SINGLE を x# と @x に直すことはしていない。空白と大文字小文字は
-    // 書いたとおりでなく、読んだ式を書き直した綴りになる
+    // 範囲は左上のセルを見る。画面の綴り（display_formula）で、先頭に = を付ける。
+    // FIXME: 配列数式の { } は付けていない。空白と大文字小文字は、書いたとおりでなく、読んだ式を書き直した綴りになる
     "FORMULATEXT" => {
       check_argc(args, 1, 1)
       let (s, r) = ref_arg(args, 0, ctx)
       match (ctx.env.cell_formula)(s, r.start) {
-        Some(e) => Scalar(Text("=" + e.to_display_formula()))
+        Some(e) => Scalar(Text("=" + display_formula(e.to_formula())))
         None => raise Fail(NA)
       }
     }

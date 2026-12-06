@@ -159,7 +159,7 @@ fn range_cells(
         cell["date"] = Json::string(d)
       }
       if v.formula is Some(f) {
-        cell["formula"] = Json::string(@view.display_formula(f.text))
+        cell["formula"] = Json::string(@formula.display_formula(f.text))
       }
       out.push(Json::object(cell))
     }
