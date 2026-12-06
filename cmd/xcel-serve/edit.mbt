@@ -20,6 +20,8 @@ priv struct Edits {
   deletions : Array[Deletion]
   /// 元に戻せる範囲の移動の控え。古いものから並び、KEPT_FOR_UNDO 件まで持つ
   moves : Array[Moved]
+  /// 最後に保存が通ったときの version。開いた直後は 0（開いたファイルと同じ）。画面は version と違えば「保存していない」とする
+  mut saved_version : Int32
 }
 
 ///|
@@ -33,6 +35,7 @@ fn Edits::new() -> Edits {
     pending: Map([]),
     deletions: [],
     moves: [],
+    saved_version: 0,
   }
 }
 
@@ -445,6 +448,8 @@ fn changes_json(state : State, edits : Edits, clear : Bool) -> Json {
   }
   {
     "version": Json::number(edits.version.to_double()),
+    // 保存の要否をエージェントが判断できるよう、最後に保存した版も返す
+    "saved_version": Json::number(edits.saved_version.to_double()),
     "changes": Json::array(list),
   }
 }
@@ -537,6 +542,7 @@ fn book_reply(state : State, edits : Edits) -> Json {
         None => Json::null()
       }
       o["version"] = Json::number(edits.version.to_double())
+      o["saved_version"] = Json::number(edits.saved_version.to_double())
       // 画面と CLI は、打った日付をこの基準のシリアル値にする（@view.parse_entry の date_system）
       o["date1904"] = Json::boolean(state.book.date_system() is Date1904)
       // サーバーの今日（XCEL_TODAY が効く。1900 年基準の整数のシリアル値）。画面と CLI は、打った `1/5` のような
@@ -584,10 +590,13 @@ async fn save_reply(
   // 書くバイト列に入れた行の編集の数。書けたときだけ、ディスクの xlsx に入ったとみなす
   let saving = state.book.line_edits().length()
   let saving_sheets = state.book.sheet_edits().length()
+  // 書くバイト列に入れた版。書くのを待つ間に別の書き込みが通っても、それはファイルに入っていないので、ここで控える
+  let saving_version = edits.version
   match write_atomic(path, bytes) {
     Ok(_) => {
       state.saved_line_edits = saving
       state.saved_sheet_edits = saving_sheets
+      edits.saved_version = saving_version
       hub.comments.saved(state.unsaved_edits())
       hub.save(state.unsaved_edits()) catch {
         e =>
@@ -598,7 +607,7 @@ async fn save_reply(
             ),
           )
       }
-      (200, saved_json(path, edits.version, state.stale))
+      (200, saved_json(path, saving_version, state.stale))
     }
     Err(m) => (500, error_json("ファイルに書けない: " + m))
   }
@@ -627,6 +636,8 @@ fn saved_json(path : String, version : Int32, full_calc_on_load : Bool) -> Json 
   {
     "saved": Json::string(path),
     "version": Json::number(version.to_double()),
+    // 保存した版。画面は event: saved のこれで「保存していない」の印を消す
+    "saved_version": Json::number(version.to_double()),
     "full_calc_on_load": Json::boolean(full_calc_on_load),
   }
 }

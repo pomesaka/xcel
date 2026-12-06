@@ -125,7 +125,7 @@ extern "js" fn open_link(url : String) -> Bool =
 
 ///|
 extern "js" fn set_file_name(text : String) -> Unit =
-  #|(text) => { document.getElementById("file").textContent = text; document.title = text + " - xcel"; }
+  #|(text) => { document.getElementById("file").textContent = text; }
 
 ///|
 /// 測った値を window.__xcel に置く。速さを測る道具（playwright など）がそこから読む。
@@ -623,3 +623,36 @@ extern "js" fn show_suggest(json : String) -> Unit =
 /// 数式バーの右に、Google の書き出しの元の式を出す。空なら隠す。長くて切れた文字は title で全部見せる。
 extern "js" fn set_google_source(text : String) -> Unit =
   #|(text) => { const el = document.getElementById("google-src"); el.textContent = text; el.title = text; el.hidden = text === ""; }
+
+///|
+/// 帯の保存のボタンを組む。押したら on_save。
+extern "js" fn setup_save_button(on_save : () -> Unit) -> Unit =
+  #|(on_save) => {
+  #|  const b = document.getElementById("save");
+  #|  // 押しても focus を取らない（格子の選択を残す）
+  #|  b.addEventListener("mousedown", (e) => e.preventDefault());
+  #|  b.addEventListener("click", () => { if (b.getAttribute("aria-disabled") !== "true") on_save(); });
+  #|}
+
+///|
+/// 保存のボタンの文字と状態と、タブの題（file - xcel）。unsaved なら印を出し、題の頭に「● 」を付ける。
+/// タブの題はここだけが組む。
+extern "js" fn set_save_button(
+  label : String,
+  title : String,
+  disabled : Bool,
+  unsaved : Bool,
+  busy : Bool,
+  file : String,
+) -> Unit =
+  #|(label, title, disabled, unsaved, busy, file) => {
+  #|  const b = document.getElementById("save");
+  #|  b.querySelector(".label").textContent = label;
+  #|  b.title = title;
+  #|  b.setAttribute("aria-disabled", String(disabled));
+  #|  b.setAttribute("aria-busy", String(busy));
+  #|  b.classList.toggle("unsaved", unsaved);
+  #|  // 印は見た目だけなので、名前にも入れる
+  #|  b.setAttribute("aria-label", unsaved && !busy ? label + "（保存していない変更がある）" : label);
+  #|  document.title = (unsaved ? "● " : "") + file + " - xcel";
+  #|}

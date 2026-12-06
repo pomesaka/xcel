@@ -74,7 +74,17 @@ const INDEX_TAIL : String =
   #|    border: 1px solid var(--border); border-radius: var(--radius-card); background: var(--popover); color: var(--popover-foreground);
   #|    box-shadow: var(--shadow-md); }
   #|  #status:empty { display: none; }
-  #|  #comments-toggle { height: var(--control-hit-size); margin-left: auto; }
+  #|  #comments-toggle, #save { height: var(--control-hit-size); }
+  #|  /* 保存とコメントを帯の右に寄せる */
+  #|  #save { margin-left: auto; }
+  #|  #save .ico { font-size: var(--icon-size-action); }
+  #|  /* 保存していない変更がある間は、文字を強め、icon の右上に印を付ける（色だけに任せない） */
+  #|  #save.unsaved { color: var(--header-foreground); }
+  #|  #save { position: relative; }
+  #|  #save.unsaved::after { content: ""; position: absolute; top: calc(50% - var(--space-3)); left: calc(var(--space-3) + var(--icon-size-action) - var(--space-1));
+  #|    width: var(--space-2); height: var(--space-2); border-radius: 50%; background: var(--header-accent-foreground); }
+  #|  #save[aria-disabled="true"] { cursor: default; }
+  #|  #save[aria-disabled="true"]:hover { color: var(--header-muted-foreground); }
   #|  #comments-toggle .ico { font-size: var(--icon-size-action); }
   #|  .count { display: inline-flex; align-items: center; gap: var(--space-1); padding: 0 var(--space-2); border-radius: var(--radius-full);
   #|    font-variant-numeric: tabular-nums; line-height: var(--text-caption-line-height); }
@@ -119,7 +129,8 @@ const INDEX_TAIL : String =
   #|  #google-src[hidden], #input:focus ~ #google-src, body:has(#editor.editing) #google-src { display: none; }
   #|  @media (max-width: 639px) {
   #|    #file { flex: 1 1 0; max-width: none; }
-  #|    #comments-toggle { order: 1; }
+  #|    #save, #comments-toggle { order: 1; }
+  #|    #save .label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
   #|    #comments-toggle .label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
   #|    #tabs-wrap { order: 2; flex: 1 0 100%; }
   #|    #bar { order: 4; }
@@ -405,6 +416,7 @@ const INDEX_TAIL : String =
   #|</head>
   #|<body>
   #|<header id="band"><h1 id="file"></h1><div id="tabs-wrap"><nav id="tabs" role="tablist" aria-label="シート"></nav><button id="sheet-add" class="band-btn" type="button" aria-label="シートを足す" title="シートを足す"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/><path d="M12 5v14"/></svg></button></div><p id="status" role="alert"></p>
+  #|<button id="save" class="band-btn" type="button" aria-disabled="true" aria-keyshortcuts="Meta+S Control+S"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M15.2 3a2 2 0 0 1 1.4.6l3.8 3.8a2 2 0 0 1 .6 1.4V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z"/><path d="M17 21v-7a1 1 0 0 0-1-1H8a1 1 0 0 0-1 1v7"/><path d="M7 3v4a1 1 0 0 0 1 1h7"/></svg><span class="label">保存</span></button>
   #|<button id="comments-toggle" class="band-btn" type="button" aria-controls="comments" aria-expanded="false" aria-keyshortcuts="Meta+Alt+M Control+Alt+M"></button>
   #|<div id="bar"><span id="addr" aria-hidden="true"></span><button id="cell-comment" type="button" hidden></button><span id="input-wrap"><textarea id="input" rows="1" wrap="off" aria-label="数式バー" autocomplete="off" spellcheck="false" aria-describedby="google-src"></textarea><button id="bar-more" type="button" aria-label="数式バーを広げる" aria-controls="input" title="数式バーを広げる" hidden><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button><span id="google-src" hidden></span></span>
   #|<div id="fmt" class="fmt">

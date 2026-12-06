@@ -152,6 +152,12 @@ priv struct App {
   mut menu_target : MenuTarget?
   /// 右クリックのメニューを開いた画面の座標。2 段目（挿入と削除の向き）を同じ所に開く
   mut menu_at : (Double, Double)
+  /// 最後に保存した版（サーバーの saved_version）。version がこれより大きければ保存していない変更がある
+  mut saved_version : Int32
+  /// 開いたファイルの名前（帯とタブの題に出す）
+  mut file : String
+  /// 保存の返事を待っている
+  mut saving : Bool
   /// 行か列の見出しを押して、丸ごと選ぶ範囲を広げている向き（離すまで）
   mut header_drag : @core.Axis?
   /// 打つ先のセルの入力規則（/api/cell の validation）。選び直してから届くまでと、規則の無いセルは None
@@ -1331,6 +1337,9 @@ fn main {
     filter_menu: None,
     menu_target: None,
     menu_at: (0.0, 0.0),
+    saved_version: 0,
+    file: "",
+    saving: false,
     header_drag: None,
     clip_seq: 0,
     rule: None,
@@ -1355,7 +1364,8 @@ fn main {
         return
       }
     }
-    set_file_name(str(field(j, "file")).unwrap_or(""))
+    app.file = str(field(j, "file")).unwrap_or("")
+    set_file_name(app.file)
     note_version(app, j)
     app.date1904 = field(j, "date1904") is Some(True)
     app.today = match field(j, "today") {
@@ -1365,6 +1375,8 @@ fn main {
     // 欄が無ければ押せるとし、断るかはサーバーの 409 に任せる（理由を取り違えて出さない）
     app.can_format = !(field(j, "can_format") is Some(False))
     app.path = str(field(j, "path")).unwrap_or("")
+    note_saved(app, j)
+    setup_save_button(fn() { save_book(app) })
     take_sheet_list(app, j)
     if app.names.is_empty() {
       load_failed(
@@ -1395,7 +1407,7 @@ fn main {
       "/api/events?k=" + app.token,
       FixedArray::from_array([
         "change", "rows", "comment", "format", "size", "merge", "sheets", "rules",
-        "move", "hidden", "autofilter", "sort",
+        "move", "hidden", "autofilter", "sort", "saved",
       ]),
       fn(name, data) {
         if name == "comment" {
@@ -1406,6 +1418,11 @@ fn main {
           return
         }
         let j = @json.parse(data) catch { _ => Json::null() }
+        // 保存は版を変えない。印を消すだけ（この画面の保存も、エージェントの xcel save も届く）
+        if name == "saved" {
+          note_saved(app, j)
+          return
+        }
         note_version(app, j)
         drop_clip_on_event(app, name)
         // 数の文を今の中身で数え直す（版が変わったので取り直す）
@@ -1605,6 +1622,8 @@ fn reload_version(app : App) -> Unit {
     }
     let j = @json.parse(body) catch { _ => return }
     app.version = num(field(j, "version")).to_int()
+    // 保存した版も同じ理由で上書きする。切れている間に届かなかった event: saved もここで取り戻す
+    app.saved_version = num(field(j, "saved_version")).to_int()
     app.date1904 = field(j, "date1904") is Some(True)
     app.today = match field(j, "today") {
       Some(Number(n, ..)) => Some(n.to_int())
@@ -1612,7 +1631,9 @@ fn reload_version(app : App) -> Unit {
     }
     // 起動し直したサーバーは別のブックを開いていることがある
     app.can_format = !(field(j, "can_format") is Some(False))
+    app.path = str(field(j, "path")).unwrap_or("")
     render_format(app)
+    render_save(app)
   })
 }
 

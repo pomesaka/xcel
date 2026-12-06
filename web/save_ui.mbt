@@ -1,0 +1,123 @@
+///|
+/// 保存のボタン（帯の右）と ⌘S。開いたファイルに POST /api/save で上書きする。
+/// 保存していない変更があるかは、画面が数えず、サーバーの版（version）と最後に保存した版（saved_version）の差で決める。
+/// エージェントの xcel set も版を上げるので「保存していない」に入り、xcel save の event: saved で印が消える。
+
+///|
+/// 保存のボタンの状態。
+#warnings("-unused_value")
+#derive(Eq, Debug)
+priv enum SaveView {
+  /// ファイルを開いていない（--demo）。保存できない
+  NoFile
+  /// 保存の返事を待っている
+  Saving
+  /// 最後に保存した後に、版が上がっている
+  Unsaved
+  /// 保存していない変更は無い
+  Saved
+}
+
+///|
+fn save_view(
+  has_file : Bool,
+  version : Int32,
+  saved_version : Int32,
+  saving : Bool,
+) -> SaveView {
+  if !has_file {
+    NoFile
+  } else if saving {
+    Saving
+  } else if version > saved_version {
+    Unsaved
+  } else {
+    Saved
+  }
+}
+
+///|
+/// ボタンの (文字, title, 押せないか, 保存していない印を出すか)。
+fn save_button(v : SaveView) -> (String, String, Bool, Bool) {
+  match v {
+    NoFile =>
+      (
+        "保存", "--demo のブックはファイルが無いので保存できない",
+        true, false,
+      )
+    Saving =>
+      ("保存中…", "開いたファイルに書いている", true, true)
+    Unsaved =>
+      (
+        "保存", "保存していない変更を、開いたファイルに書く（⌘S）",
+        false, true,
+      )
+    Saved =>
+      (
+        "保存済み", "保存していない変更は無い（⌘S）", true, false,
+      )
+  }
+}
+
+///|
+fn app_save_view(app : App) -> SaveView {
+  save_view(app.path != "", app.version, app.saved_version, app.saving)
+}
+
+///|
+/// ボタンとタブの題を今の状態にする。版が変わるたびに呼ぶ（note_version）。
+fn render_save(app : App) -> Unit {
+  let v = app_save_view(app)
+  let (label, title, disabled, unsaved) = save_button(v)
+  set_save_button(label, title, disabled, unsaved, v is Saving, app.file)
+}
+
+///|
+/// 保存の返事か event: saved の saved_version を覚える。前より古い版は覚えない（返事と event の届く順が入れ替わっても戻さない）。
+/// サーバーを起動し直して版が 0 から数え直したときは、つなぎ直しの reload_version が上書きする。
+fn note_saved(app : App, j : Json) -> Unit {
+  let v = num(field(j, "saved_version")).to_int()
+  if v > app.saved_version {
+    app.saved_version = v
+  }
+  render_save(app)
+}
+
+///|
+/// 保存する（ボタンか ⌘S）。打っている途中と、保存していない変更が無いときは送らない。
+fn save_book(app : App) -> Unit {
+  if app.editing {
+    app.edit_error = "打っている途中は保存しない。Enter で確定してから保存する"
+    show_errors(app)
+    return
+  }
+  match app_save_view(app) {
+    Unsaved => ()
+    NoFile => {
+      app.edit_error = save_button(NoFile).1
+      show_errors(app)
+      return
+    }
+    Saving | Saved => return
+  }
+  app.saving = true
+  render_save(app)
+  post_json("/api/save", app.token, "{}", fn(status, text) {
+    app.saving = false
+    let j = @json.parse(text) catch { _ => Json::null() }
+    if status == 200 {
+      note_saved(app, j)
+      announce("保存した", false)
+      // 前の断り（打っている途中の ⌘S など）が残ると、保存できなかったと読まれる
+      if app.edit_error != "" {
+        app.edit_error = ""
+        show_errors(app)
+      }
+      return
+    }
+    app.edit_error = "保存できなかった（\{status}）: " +
+      str(field(j, "error")).unwrap_or(text)
+    show_errors(app)
+    render_save(app)
+  })
+}
