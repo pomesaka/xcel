@@ -136,3 +136,44 @@ fn cells_of(rows : Array[Array[@core.Value]]) -> Array[(String, @core.Value)] {
   }
   out
 }
+
+///|
+/// T.TEST の対の検定（type 1）の、要素のエラー。組を前から見て、array1 の要素のエラー、無ければ array2 の要素の
+/// エラーを返し、組のエラーが #NULL! ならその組を除く。根拠: Excel が保存した値（formulas のコーパス）。値は自分で組んだ。
+test "T.TEST: 対の検定の要素のエラー" {
+  let env = env_of([
+    ("A1", n(1.0)),
+    ("A2", err(Value)),
+    ("A3", n(4.0)),
+    ("A4", n(6.0)),
+    ("B1", err(NA)),
+    ("B2", err(Div0)),
+    ("B3", n(2.0)),
+    ("B4", n(3.0)),
+    ("C1", err(Null)),
+    ("C2", err(Num)),
+    ("D1", err(Ref)),
+    ("D2", n(1.0)),
+    ("E1", err(Null)),
+    ("E2", n(4.0)),
+    ("E3", n(7.0)),
+    ("F1", err(Ref)),
+    ("F2", n(1.0)),
+    ("F3", n(2.0)),
+  ])
+  check_table(
+    [
+      // 先の組の array2 のエラーが、後の組の array1 のエラーより先
+      ("T.TEST(A1:A2,B1:B2,2,1)", err(NA)),
+      ("TTEST(A1:A2,B1:B2,2,1)", err(NA)),
+      // 同じ組では array1 のエラーが先
+      ("T.TEST(A2:A3,B2:B3,2,1)", err(Value)),
+      // 組のエラーが #NULL! なら除き、次の組のエラーを返す
+      ("T.TEST(C1:C2,D1:D2,2,1)", err(Num)),
+      ("T.TEST(B2:B3,C1:C2,2,1)", err(Div0)),
+      // #NULL! の組を除いた残りで検定する
+      ("T.TEST(E1:E3,F1:F3,2,1)=T.TEST(E2:E3,F2:F3,2,1)", b(true)),
+    ],
+    env,
+  )
+}

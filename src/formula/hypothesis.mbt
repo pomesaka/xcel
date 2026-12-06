@@ -83,8 +83,9 @@ fn dispatch_hypothesis(
     // （https://support.microsoft.com/en-US/excel/functions/t-test-function）。
     // t 統計量と自由度は、文書に式が無いので、対の検定（差の平均 / 差の標準誤差、自由度 n-1）、等分散の 2 標本（合併した分散、
     // 自由度 n1+n2-2）、不等分散の 2 標本（Welch の t、自由度は Welch–Satterthwaite の式）の定義から書いた。
-    // FIXME: type 3 の自由度を丸めるか、数でない要素の扱い（対の検定はどちらかが数でない組を除いた）、要素が足りないときの
-    // エラーは確かめていない
+    // 対の検定は、組を前から見て、array1 の要素がエラーならそれを、でなければ array2 の要素のエラーを返す。ただし組の
+    // エラーが #NULL! ならエラーとみなさず、数でない組として除く（pair_error）。
+    // FIXME: type 3 の自由度を丸めるか、要素が足りないときのエラー、type 2 と 3 の要素のエラーの先後は確かめていない
     "T.TEST" | "TTEST" => {
       check_argc(args, 4, 4)
       let tails = int_trunc(a(2))
@@ -100,6 +101,9 @@ fn dispatch_hypothesis(
         }
         let diffs = []
         for i, x in xs {
+          if pair_error(x, ys[i]) is Some(e) {
+            raise Fail(e)
+          }
           if (x, ys[i]) is (Number(p), Number(q)) {
             diffs.push(p - q)
           }
@@ -231,6 +235,23 @@ fn dispatch_hypothesis(
 
 ///|
 /// 引数の範囲か配列の値を、行の順に並べる。
+/// 対にして読む 2 つの並びの、i 番目の組のエラー。array1 の要素がエラーならそれ、でなければ array2 の要素のエラー。
+/// その組のエラーが #NULL! なら None（数でない組として除く）。
+/// 根拠: Excel が保存した T.TEST の対の検定の値（formulas のコーパス）。組 (TRUE, #N/A)、(#VALUE!, #DIV/0!) なら #N/A、
+/// (#VALUE!, #DIV/0!)、(#N/A, #NAME?) なら #VALUE!、(#NULL!, #REF!)、(#NUM!, 数) なら #NUM! だった。
+fn pair_error(x : @core.Value, y : @core.Value) -> @core.ErrorValue? {
+  let e = match (x, y) {
+    (Error(e), _) | (_, Error(e)) => e
+    _ => return None
+  }
+  if e == Null {
+    None
+  } else {
+    Some(e)
+  }
+}
+
+///|
 fn flat_values(
   args : Array[Expr],
   i : Int32,
