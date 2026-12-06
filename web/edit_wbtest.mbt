@@ -22,6 +22,10 @@ test "key_action: 編集していない間と、編集中のキー" {
     ("z", true, true, false, Redo),
     ("Z", true, true, false, Redo),
     ("y", false, true, false, Redo),
+    ("l", true, true, false, ToggleFilter),
+    ("L", true, true, false, ToggleFilter),
+    ("l", false, true, false, Pass),
+    ("L", true, false, false, Pass),
     ("c", false, true, false, Pass),
     ("b", false, true, false, Bold),
     ("B", false, true, false, Bold),
@@ -49,6 +53,7 @@ test "key_action: 編集していない間と、編集中のキー" {
     ("ArrowUp", false, false, true, Pass),
     ("Delete", false, false, true, Pass),
     ("z", false, true, true, Pass),
+    ("L", true, true, true, Pass),
   ]
   for c in cases {
     assert_eq(

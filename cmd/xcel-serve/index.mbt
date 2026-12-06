@@ -439,6 +439,8 @@ const INDEX_TAIL : String =
   #|<span class="fmt-sep" aria-hidden="true"></span>
   #|<button id="fmt-merge" class="fmt-btn fmt-text" type="button" data-merge="merge" data-own title="選んだ範囲を結合" tabindex="-1" aria-disabled="true"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M12 3v6"/><path d="M12 15v6"/><path d="M3 9h18"/><path d="M3 15h18"/></svg>結合</button>
   #|<button id="fmt-unmerge" class="fmt-btn fmt-text" type="button" data-merge="unmerge" data-own title="範囲に掛かる結合を解除" tabindex="-1" aria-disabled="true"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M12 9v6"/><path d="M3 9h18"/><path d="M3 15h18"/></svg>解除</button>
+  #|<span class="fmt-sep" aria-hidden="true"></span>
+  #|<button id="fmt-filter" class="fmt-btn fmt-text" type="button" data-own aria-pressed="false" aria-keyshortcuts="Meta+Shift+L Control+Shift+L" title="フィルターを付ける（⌘⇧L）" tabindex="-1" aria-disabled="true"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 20a1 1 0 0 0 .55.9l2 1A1 1 0 0 0 14 21v-7a2 2 0 0 1 .52-1.34L21.7 4.67A1 1 0 0 0 21 3H3a1 1 0 0 0-.74 1.67l7.22 7.99A2 2 0 0 1 10 14z"/></svg>フィルター</button>
   #|</div></div></div></header>
   #|<div id="scroller" data-theme="luma-light" role="tabpanel" tabindex="-1"><div id="spacer"></div></div><canvas id="grid"></canvas>
   #|<textarea id="editor" rows="1" wrap="off" autocomplete="off" spellcheck="false"></textarea>

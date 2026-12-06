@@ -146,14 +146,27 @@ fn render_format(app : App) -> Unit {
 }
 
 ///|
-/// 帯の「元に戻す」と「やり直す」を、元に戻すの列に合わせる。描くたびに呼び、前に写したものと同じなら DOM に触れない。
-fn render_history(app : App) -> Unit {
-  let now = history_buttons(app.history)
-  if app.undo_shown == Some(now) {
+/// 帯の、書式でないボタンのうち描くたびに合わせるものの状態。
+#derive(Eq)
+priv struct BandButtons {
+  /// 元に戻すとやり直すを押せるか（history_buttons）
+  undo : Bool
+  redo : Bool
+  /// 開いているシートにオートフィルターがあるか（「フィルター」の aria-pressed）
+  filter : Bool
+}
+
+///|
+/// 帯の「元に戻す」「やり直す」「フィルター」を、元に戻すの列と開いているシートに合わせる。
+/// 描くたびに呼び、前に写したものと同じなら DOM に触れない。
+fn render_band(app : App) -> Unit {
+  let (undo, redo) = history_buttons(app.history)
+  let now = { undo, redo, filter: app.sheet is Some({ filter: Some(_), .. }), }
+  if app.band_shown == Some(now) {
     return
   }
-  app.undo_shown = Some(now)
-  render_undo_buttons(now.0, now.1)
+  app.band_shown = Some(now)
+  render_band_buttons(now.undo, now.redo, app.sheet is Some(_), now.filter)
 }
 
 ///|
@@ -191,10 +204,12 @@ fn load_format(app : App) -> Unit {
 }
 
 ///|
-/// 帯のボタンの操作。kind は bold、fill、align、num、merge、unmerge、undo、redo、arg はその値。
+/// 帯のボタンの操作。kind は bold、fill、align、num、merge、unmerge、undo、redo、filter、arg はその値。
 fn format_action(app : App, kind : String, arg : String) -> Unit {
   if kind == "undo" || kind == "redo" {
     revert(app, kind == "undo")
+  } else if kind == "filter" {
+    toggle_filter(app)
   } else if kind == "merge" {
     merge_selection(app, Merge)
   } else if kind == "unmerge" {

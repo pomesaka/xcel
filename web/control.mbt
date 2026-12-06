@@ -544,7 +544,7 @@ fn send_step(
       revert(app, app.queued_reverts.remove(0))
     })
     // 列が変わった（積んだか、断られて戻した）。通ったときは event でも描き直すが、断られたときは描かない
-    defer render_history(app)
+    defer render_band(app)
     let reply = @json.parse(text) catch { _ => Json::null() }
     if status != 200 {
       app.edit_error = api.fail_text(
@@ -809,6 +809,10 @@ fn on_key(
     }
     Save => {
       save_book(app)
+      true
+    }
+    ToggleFilter => {
+      toggle_filter(app)
       true
     }
     Pass => false
@@ -1256,7 +1260,7 @@ fn send_lines(
           str(field(reply, "error")).unwrap_or(text)
         show_errors(app)
         on_fail()
-        render_history(app)
+        render_band(app)
         return
       }
       note_version(app, reply)

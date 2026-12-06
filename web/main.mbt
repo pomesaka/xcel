@@ -113,8 +113,8 @@ priv struct App {
   /// 届く前は None で、年を省いた日付は文字になる
   mut today : Int32?
   history : History
-  /// 帯の「元に戻す」と「やり直す」に最後に写した、押せるか（history_buttons）。同じなら DOM に書かない
-  mut undo_shown : (Bool, Bool)?
+  /// 帯の「元に戻す」「やり直す」「フィルター」に最後に写した状態（render_band）。同じなら DOM に書かない
+  mut band_shown : BandButtons?
   /// 帯に出す、書き込みの失敗と、戻さなかったセル。
   mut edit_error : String
   /// 帯に出す、選ぶ操作の断り。⌘-クリックで開けなかったリンクの理由と、格子の端へ寄せて選んだこと（link_ui.mbt）、
@@ -1012,7 +1012,7 @@ fn draw(app : App, sv : SheetView) -> Unit {
   draw_filter_buttons(app, sv, vw, vh)
   // 三角は選択の枠の上に描く（1 セルを選んでいると、枠が角の三角を覆うため）
   draw_comment_corners(app, sv, vw, vh)
-  render_history(app)
+  render_band(app)
   report("draw", now() - t0)
 }
 
@@ -1322,7 +1322,7 @@ fn main {
     date1904: false,
     today: None,
     history: { undo: [], redo: [], },
-    undo_shown: None,
+    band_shown: None,
     edit_error: "",
     move_error: "",
     follow_seq: -1,

@@ -5,7 +5,7 @@
 ///|
 /// 帯を組む。swatches は塗りの見本の [[名前, #RRGGBB], ...] の JSON。
 /// on_action(kind, arg): kind は bold、fill（arg は #RRGGBB か none）、align（left、center、right）、num（表示の形式の文字）、
-/// merge と unmerge、undo と redo（arg は空）。
+/// merge と unmerge、undo と redo、filter（arg は空）。
 /// ボタンは押しても focus を取らない（格子の選択と、打っている文字を残す）。帯の上で Esc を押すと格子へ戻る。
 extern "js" fn setup_format_bar(
   swatches : String,
@@ -23,7 +23,7 @@ extern "js" fn setup_format_bar(
   #|  const disabled = () => $("#fmt-bold").getAttribute("aria-disabled") === "true";
   #|  const editor = () => $("#editor");
   #|  // 帯の上のボタン（Tab で止まるのは 1 つ）
-  #|  const stops = () => $$("#fmt-undo, #fmt-redo, #fmt-bold, #fmt-fill, [data-align], #fmt-num, [data-merge]", tools);
+  #|  const stops = () => $$("#fmt-undo, #fmt-redo, #fmt-bold, #fmt-fill, [data-align], #fmt-num, [data-merge], #fmt-filter", tools);
   #|  const rove = (b) => { stops().forEach((x) => x.tabIndex = x === b ? 0 : -1); b.focus(); };
   #|  let open = null; // 開いているメニューのボタン
   #|  let byKey = false; // キーで開いたか。項目を当てた後、キーで開いたなら focus をボタンへ戻す
@@ -60,11 +60,12 @@ extern "js" fn setup_format_bar(
   #|  $("#fmt-bold").addEventListener("click", () => act("bold", ""));
   #|  $$("[data-align]", tools).forEach((b) => b.addEventListener("click", () => act("align", b.dataset.align)));
   #|  // 結合と解除、元に戻すとやり直すは書式でないので、styles.xml の無いブックでも押せる（data-own）。
-  #|  // 押せるかはボタンごとに render_merge_buttons と render_undo_buttons が決める
+  #|  // 押せるかはボタンごとに render_merge_buttons と render_band_buttons が決める
   #|  const own = (b, kind) => b.addEventListener("click", () => { if (b.getAttribute("aria-disabled") !== "true") on_action(kind, ""); });
   #|  $$("[data-merge]", tools).forEach((b) => own(b, b.dataset.merge));
   #|  own($("#fmt-undo"), "undo");
   #|  own($("#fmt-redo"), "redo");
+  #|  own($("#fmt-filter"), "filter");
   #|  for (const id of ["#fmt-fill", "#fmt-num"]) {
   #|    const b = $(id);
   #|    b.addEventListener("click", (e) => show(b, e.detail === 0));
@@ -157,9 +158,18 @@ extern "js" fn render_merge_buttons(
   #|}
 
 ///|
-/// 帯の「元に戻す」と「やり直す」を押せるかを写す。
-extern "js" fn render_undo_buttons(can_undo : Bool, can_redo : Bool) -> Unit =
-  #|(can_undo, can_redo) => {
+/// 帯の「元に戻す」と「やり直す」を押せるか、「フィルター」を押せるか（シートを開いているか）と押した状態（付いているか）を写す。
+extern "js" fn render_band_buttons(
+  can_undo : Bool,
+  can_redo : Bool,
+  has_sheet : Bool,
+  filtered : Bool,
+) -> Unit =
+  #|(can_undo, can_redo, has_sheet, filtered) => {
   #|  document.getElementById("fmt-undo").setAttribute("aria-disabled", String(!can_undo));
   #|  document.getElementById("fmt-redo").setAttribute("aria-disabled", String(!can_redo));
+  #|  const f = document.getElementById("fmt-filter");
+  #|  f.setAttribute("aria-disabled", String(!has_sheet));
+  #|  f.setAttribute("aria-pressed", String(filtered));
+  #|  f.title = filtered ? "フィルターを外す（⌘⇧L）" : "フィルターを付ける（⌘⇧L）";
   #|}
