@@ -479,3 +479,8 @@ extern "js" fn set_input_text_caret(text : String, caret : Int32) -> Unit =
 ///|
 /// 次の格子の押しで、editor へ focus を移さない（setup_editing の mousedown が見る）。
 extern "js" fn keep_focus_once() -> Unit = "() => { window.__xcelKeepFocus = true; }"
+
+///|
+/// 数式バーの右に、Google の書き出しの元の式を出す。空なら隠す。長くて切れた文字は title で全部見せる。
+extern "js" fn set_google_source(text : String) -> Unit =
+  #|(text) => { const el = document.getElementById("google-src"); el.textContent = text; el.title = text; el.hidden = text === ""; }

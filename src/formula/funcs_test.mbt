@@ -471,7 +471,8 @@ test "実装した関数の一覧と分岐が揃っている" {
   )
   for name in @formula.implemented_function_names() {
     let v = ev(name + "()", env)
-    assert_true(v != err(Name), msg=name)
+    // DUMMYFUNCTION は、Excel と同じく #NAME? を返すのが実装
+    assert_true(name == "DUMMYFUNCTION" || v != err(Name), msg=name)
   }
 }
 
@@ -536,5 +537,23 @@ test "EDATE と DATEDIF" {
       ("DATEDIF(DATE(2020,1,15),DATE(2024,3,10),\"X\")", err(Num)),
     ],
     env_of([]),
+  )
+}
+
+///|
+/// Google スプレッドシートの書き出しの包みは、DUMMYFUNCTION が #NAME? になり、IFERROR が書き出した値を返す。
+test "DUMMYFUNCTION は引数を読まずに #NAME? を返す" {
+  let env = env_of([("A1", n(7.0))])
+  check_table(
+    [
+      ("__xludf.DUMMYFUNCTION(\"=GOOGLEFINANCE(\"\"X\"\")\")", err(Name)),
+      ("DUMMYFUNCTION(1/0)", err(Name)),
+      ("IFERROR(__xludf.DUMMYFUNCTION(\"=FOO()\"),A1)", n(7.0)),
+    ],
+    env,
+  )
+  assert_eq(
+    @formula.parse("IFERROR(__xludf.DUMMYFUNCTION(\"x\"),1)").unimplemented_functions(),
+    [],
   )
 }

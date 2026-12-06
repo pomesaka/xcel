@@ -68,6 +68,8 @@ pub fn formula_text(@core.Formula) -> String
 
 pub fn general_align(@core.Value) -> Align
 
+pub fn google_original(String) -> GoogleOriginal?
+
 pub fn grid_chunk(@core.Workbook, @core.Sheet, @core.Range, @core.ColorContext, (@core.CfPlan, @core.CfEvaluator)?) -> @json.Json
 
 pub fn guess_header(@core.Sheet, @core.Range) -> Bool
@@ -353,6 +355,13 @@ pub(all) struct FormulaRef {
   sheet : String?
   range : @core.Range
 }
+
+#derive(Eq, @debug.Debug)
+pub(all) enum GoogleOriginal {
+  Formula(String)
+  ArrayPart
+}
+pub fn GoogleOriginal::to_json(Self) -> @json.Json
 
 #derive(Eq, @debug.Debug)
 pub(all) struct HeaderRows {

@@ -224,6 +224,7 @@ fn load_input(app : App) -> Unit {
   if !app.editing {
     set_bar_text("")
   }
+  set_google_source("")
   let seq = app.select_seq
   let url = "/api/cell?name=" +
     encode_component(sv.name) +
@@ -241,6 +242,7 @@ fn load_input(app : App) -> Unit {
     }
     app.input_ready = true
     if status == 200 {
+      set_google_source(google_label(field(j, "google")))
       app.format_now = FormatState::of_reply(j)
       render_format(app)
       app.rule = CellRule::of_json(
@@ -939,4 +941,17 @@ fn send_lines(
     })
   }
   go(0, app.version, Json::null())
+}
+
+///|
+/// /api/cell の google（@view.GoogleOriginal::to_json の形）を、数式バーの右に出す文字にする。無ければ空。
+fn google_label(g : Json?) -> String {
+  guard g is Some(g) else { return "" }
+  if str(field(g, "formula")) is Some(f) {
+    "Google の元の式: =" + f
+  } else if field(g, "array_part") is Some(True) {
+    "Google の配列の結果の一部"
+  } else {
+    ""
+  }
 }
