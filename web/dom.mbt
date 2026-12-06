@@ -429,20 +429,72 @@ extern "js" fn post_json(
 extern "js" fn set_alpha(ctx : Ctx, a : Double) -> Unit = "(ctx, a) => { ctx.globalAlpha = a; }"
 
 ///|
-/// 帯の左に、押すと on_click を呼ぶ知らせを ms ミリ秒だけ出す。新しい知らせは前のものを置き換える。
-extern "js" fn show_notice(
-  text : String,
-  ms : Int32,
-  on_click : () -> Unit,
-) -> Unit =
-  #|(text, ms, on_click) => {
-  #|  const b = document.getElementById("notice");
-  #|  b.textContent = text;
-  #|  b.title = "押すと、そこへ移る";
-  #|  b.hidden = false;
-  #|  b.onclick = () => { b.hidden = true; clearTimeout(b.__timer); on_click(); };
-  #|  clearTimeout(b.__timer);
-  #|  b.__timer = setTimeout(() => { b.hidden = true; }, ms);
+/// 帯の知らせ（#notice）のボタンを組む。移るか一覧を開くボタンで on_go、閉じるボタンで on_close。
+extern "js" fn setup_notice(on_go : () -> Unit, on_close : () -> Unit) -> Unit =
+  #|(on_go, on_close) => {
+  #|  document.getElementById("notice-go").addEventListener("click", () => on_go());
+  #|  document.getElementById("notice-close").addEventListener("click", () => on_close());
+  #|}
+
+///|
+/// 帯の知らせを出すか隠す。go が空ならボタンを出さない（消したシートのように移れないとき）。
+/// 帯の高さが変わりうるので、格子の上端（--band-h）を合わせ直す。
+extern "js" fn set_notice(show : Bool, text : String, go : String) -> Unit =
+  #|(show, text, go) => {
+  #|  const n = document.getElementById("notice");
+  #|  n.hidden = !show;
+  #|  document.getElementById("notice-text").textContent = text;
+  #|  const b = document.getElementById("notice-go");
+  #|  b.textContent = go;
+  #|  b.hidden = go === "";
+  #|  window.dispatchEvent(new Event("resize"));
+  #|}
+
+///|
+/// エージェントの変更のパネルの操作を受ける。on_action(kind, i): row（i は行の番号）、seen、close。
+extern "js" fn setup_agent_panel(on_action : (String, Int32) -> Unit) -> Unit =
+  #|(on_action) => {
+  #|  const p = document.getElementById("agent-changes");
+  #|  p.addEventListener("click", (e) => {
+  #|    const row = e.target.closest("[data-i]");
+  #|    if (row) return on_action("row", Number(row.dataset.i));
+  #|    if (e.target.closest("#agent-seen")) return on_action("seen", 0);
+  #|    if (e.target.closest(".close")) return on_action("close", 0);
+  #|  });
+  #|  p.addEventListener("keydown", (e) => { if (e.key === "Escape") { e.preventDefault(); on_action("close", 0); } });
+  #|}
+
+///|
+/// エージェントの変更のパネルを、AgentPanel::model の JSON のとおりに描く。focus なら見出しへ focus を移す。
+extern "js" fn render_agent_panel(model : String, focus : Bool) -> Unit =
+  #|(model, focus) => {
+  #|  const m = JSON.parse(model);
+  #|  const p = document.getElementById("agent-changes");
+  #|  document.body.classList.toggle("agent-open", m.open);
+  #|  p.hidden = !m.open;
+  #|  const list = document.getElementById("agent-list");
+  #|  const seen = document.getElementById("agent-seen");
+  #|  seen.hidden = !(m.state === "ok" && m.rows.length);
+  #|  const msg = (cls, text) => { const d = document.createElement("p"); d.className = cls; d.textContent = text; return d; };
+  #|  if (m.state === "loading") list.replaceChildren(msg("agent-empty", "読んでいる…"));
+  #|  else if (m.state === "failed") { const d = msg("agent-error", m.error); d.setAttribute("role", "alert"); list.replaceChildren(d); }
+  #|  else if (!m.rows.length) list.replaceChildren(msg("agent-empty", "見ていないエージェントの変更は無い"));
+  #|  else {
+  #|    const ul = document.createElement("ul");
+  #|    ul.className = "agent-rows";
+  #|    m.rows.forEach((r, i) => {
+  #|      const li = document.createElement("li");
+  #|      const b = document.createElement("button");
+  #|      b.type = "button"; b.className = "agent-row"; b.dataset.i = String(i);
+  #|      const at = document.createElement("span"); at.className = "agent-place"; at.textContent = r.place;
+  #|      const what = document.createElement("span"); what.className = "agent-what"; what.textContent = r.what;
+  #|      b.append(at, what);
+  #|      li.append(b);
+  #|      ul.append(li);
+  #|    });
+  #|    list.replaceChildren(ul);
+  #|  }
+  #|  if (focus && m.open) document.getElementById("agent-title").focus();
   #|}
 
 ///|

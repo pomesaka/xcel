@@ -740,7 +740,29 @@ async fn save_reply(
       }
       (200, saved_json(path, saving_version, state.stale))
     }
-    Err(m) => (500, error_json("ファイルに書けない: " + m))
+    Err(m) => {
+      let j = error_json(write_failure_text(path, m))
+      // エージェントが原因を追えるよう、OS の言い方は detail に残す（画面は error だけを出す）
+      if j is Object(o) {
+        o["detail"] = Json::string(m)
+      }
+      (500, j)
+    }
+  }
+}
+
+///|
+/// ファイルに書けなかったときの、人が読む断り。OS の誤り m は見せず、何が起きたかと直し方を書く。
+fn write_failure_text(path : String, m : String) -> String {
+  let lower = m.to_lower()
+  if lower.contains("permission") ||
+    lower.contains("access") ||
+    lower.contains("eacces") ||
+    lower.contains("eperm") ||
+    lower.contains("read-only") {
+    "\{path} かそのフォルダに書く権限が無いので保存できない。ファイルとフォルダの権限で書き込みを許すか、書ける場所に複製して xcel-serve で開き直す"
+  } else {
+    "\{path} に書けなかったので保存できない。ディスクの空きと、ほかのアプリがファイルを開いていないかを確かめてから、もう一度保存する"
   }
 }
 

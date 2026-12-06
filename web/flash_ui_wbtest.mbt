@@ -45,7 +45,7 @@ test "changed_of_event: 版を上げる event の種類ごとに、変えた所�
         "sheet": "S",
         "edit": { "axis": "rows", "kind": "insert", "at": 2, "count": 3 },
       },
-      Some(("S", ["3:5"], "に行を挿入した")),
+      Some(("S", ["3:5"], "3行目に3行を挿入した")),
     ),
     (
       "rows",
@@ -53,7 +53,7 @@ test "changed_of_event: 版を上げる event の種類ごとに、変えた所�
         "sheet": "S",
         "edit": { "axis": "cols", "kind": "delete", "at": 1, "count": 4 },
       },
-      Some(("S", ["B:B"], "で列を削除した")),
+      Some(("S", ["B:B"], "B列から4列を削除した")),
     ),
     (
       "rows",
@@ -84,7 +84,21 @@ test "changed_of_event: 版を上げる event の種類ごとに、変えた所�
       { "sheet": "S" },
       Some(("S", [], "の条件付き書式か入力規則を変えた")),
     ),
-    ("sheets", { "sheet": "S" }, Some(("S", [], "を変えた"))),
+    (
+      "sheets",
+      { "sheet": "S", "op": "add" },
+      Some(("S", [], "シート S を足した")),
+    ),
+    (
+      "sheets",
+      { "sheet": "T", "op": "rename", "from": "S" },
+      Some(("T", [], "シート S の名前を T に変えた")),
+    ),
+    (
+      "sheets",
+      { "sheet": "S", "op": "delete" },
+      Some(("S", [], "シート S を消した")),
+    ),
     ("saved", { "sheet": "S" }, None),
     ("change", { "written": [] }, None),
   ]
@@ -104,34 +118,131 @@ test "changed_of_event: 版を上げる event の種類ごとに、変えた所�
 }
 
 ///|
-test "notice_text: 範囲の数ごとの帯の文" {
+test "notice_text: 今のシートなら S! を省き、範囲が 2 つ以上なら件数を書く" {
   let r = (s : String) => @core.Range::parse(s).unwrap()
-  // (範囲, 場所の後ろ, 期待)
-  let cases : Array[(Array[@core.Range], String, String)] = [
+  let rows = (a : Int32, n : Int32) => {
+    changed_of_event("rows", {
+      "sheet": "S",
+      "edit": { "axis": "rows", "kind": "insert", "at": a, "count": n },
+    }).unwrap()
+  }
+  let c = (ranges, verb) => {
+    sheet: "S",
+    ranges,
+    verb,
+    whole: false,
+    reachable: true,
+  }
+  // (変えた所, 今のシート, 期待)
+  let cases : Array[(Changed, String, String)] = [
     (
-      [],
-      "の条件付き書式か入力規則を変えた",
+      c([], "の条件付き書式か入力規則を変えた"),
+      "S",
+      "CLI から このシートの条件付き書式か入力規則を変えた",
+    ),
+    (
+      c([], "の条件付き書式か入力規則を変えた"),
+      "T",
       "CLI から シート S の条件付き書式か入力規則を変えた",
     ),
-    ([], "を変えた", "CLI から シート S を変えた"),
-    ([r("D4:F9")], "に書いた", "CLI から S!D4:F9 に書いた"),
-    ([r("D4"), r("E5")], "に書いた", "CLI から S!D4 ほかに書いた"),
+    (c([r("D4:F9")], "に書いた"), "S", "CLI から D4:F9 に書いた"),
+    (c([r("D4:F9")], "に書いた"), "T", "CLI から S!D4:F9 に書いた"),
+    (
+      c([r("D4"), r("E5"), r("F6")], "に書いた"),
+      "S",
+      "CLI から D4 など3か所 に書いた",
+    ),
+    (rows(4, 1), "S", "CLI から 5行目に1行を挿入した"),
+    (rows(4, 1), "T", "CLI から シート S の5行目に1行を挿入した"),
+    (
+      changed_of_event("sheets", { "sheet": "S", "op": "delete" }).unwrap(),
+      "T",
+      "CLI から シート S を消した",
+    ),
+  ]
+  for x in cases {
+    assert_eq(notice_text("CLI から", x.0, x.1), x.2)
+  }
+}
+
+///|
+test "notice_view: 1 件は出来事と移る先、2 件からは件数でまとめ、CLI があれば一覧を開く" {
+  let n = (label : String, sheet : String, at : String?, reachable : Bool) => Notice::{
+    label,
+    agent: label == "CLI から",
+    text: "\{label} の出来事",
+    sheet,
+    at: at.map(a => @core.Range::parse(a).unwrap()),
+    reachable,
+  }
+  let show = (v : (String, (String, NoticeGo)?)?) => {
+    v.map(x => (x.0, x.1.map(g => g.0)))
+  }
+  // (知らせ, 期待（文, ボタンの文）)
+  let cases : Array[(Array[Notice], (String, String?)?)] = [
+    ([], None),
+    (
+      [n("CLI から", "S", Some("A250"), true)],
+      Some(("CLI から の出来事", Some("A250 へ移る"))),
+    ),
+    (
+      [n("CLI から", "T", Some("B2"), true)],
+      Some(("CLI から の出来事", Some("B2 へ移る"))),
+    ),
+    (
+      [n("CLI から", "T", None, true)],
+      Some(("CLI から の出来事", Some("シートを開く"))),
+    ),
+    // 消したシートには移れない
+    (
+      [n("CLI から", "T", None, false)],
+      Some(("CLI から の出来事", None)),
+    ),
     (
       [
-        @core.Range::{
-          start: { row: 2, col: 0, },
-          end: { row: 4, col: @core.MAX_COLS - 1, },
-        },
+        n("CLI から", "S", Some("A1"), true),
+        n("CLI から", "S", Some("B1"), true),
       ],
-      "に行を挿入した",
-      "CLI から S!3:5 に行を挿入した",
+      Some(("CLI から2か所を変えた", Some("一覧を開く"))),
+    ),
+    (
+      [
+        n("ほかの画面で", "S", Some("A1"), true),
+        n("ほかの画面で", "S", Some("B1"), true),
+      ],
+      Some(
+        ("ほかの画面で2か所を変えた", Some("最後の所へ移る")),
+      ),
+    ),
+    (
+      [
+        n("ほかの画面で", "S", Some("A1"), true),
+        n("CLI から", "S", None, true),
+      ],
+      Some(
+        (
+          "CLI とほかの画面から2か所を変えた",
+          Some("一覧を開く"),
+        ),
+      ),
     ),
   ]
   for c in cases {
-    assert_eq(
-      notice_text("CLI から", { sheet: "S", ranges: c.0, verb: c.1, }),
-      c.2,
-    )
+    assert_eq(show(notice_view(c.0)), c.1)
+  }
+}
+
+///|
+test "flash_alpha: 1.2 秒は濃いまま、1.8 秒で消える" {
+  let cases : Array[(Double, Double)] = [
+    (0.0, 1.0),
+    (1200.0, 1.0),
+    (1500.0, 0.5),
+    (1800.0, 0.0),
+    (2500.0, 0.0),
+  ]
+  for c in cases {
+    assert_eq(flash_alpha(c.0), c.1, msg=c.0.to_string())
   }
 }
 

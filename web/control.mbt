@@ -210,6 +210,30 @@ fn show_cell(app : App, sv : SheetView, r : Int32, c : Int32) -> Unit {
 }
 
 ///|
+/// セル (r, c) を、格子の縦の中央に来るようにスクロールする。横は見えるだけ動かす（show_cell と同じ）。
+fn center_cell(app : App, sv : SheetView, r : Int32, c : Int32) -> Unit {
+  let size = fit_canvas(app.ctx)
+  let pos = scroll_pos()
+  let nx = scroll_to_show(
+    sv.cols,
+    sv.freeze_cols,
+    c,
+    size[0] - gutter_w,
+    pos[0],
+  )
+  let ny = scroll_to_center(
+    sv.rows,
+    sv.freeze_rows,
+    r,
+    size[1] - gutter_h,
+    pos[1],
+  )
+  if nx != pos[0] || ny != pos[1] {
+    set_scroll(nx, ny)
+  }
+}
+
+///|
 /// 選んだセルの中身（数式バーの文字）を取る。編集していなければ数式バーに出す。
 /// 届くまでは input_ready が偽で、数式バーは空にしておく（前のセルの中身を出したまま打たせない）。
 /// 届く前に今の中身からの編集（F2、ダブルクリック、数式バーに打つ）を始めていたら、届いた中身の後ろに、

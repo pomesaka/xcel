@@ -115,8 +115,10 @@ fn save_book(app : App) -> Unit {
       }
       return
     }
-    app.edit_error = "保存できなかった（\{status}）: " +
-      str(field(j, "error")).unwrap_or(text)
+    app.edit_error = "保存できなかった: " +
+      str(field(j, "error")).unwrap_or(
+        "xcel-serve から返事が無い（\{status}）。xcel-serve が動いているかを確かめ、もう一度保存する",
+      )
     show_errors(app)
     render_save(app)
   })
