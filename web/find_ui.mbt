@@ -184,12 +184,18 @@ fn refresh_find(app : App) -> Unit {
 
 ///|
 /// 選んでいるセルから forward の向きへ、次に合うセルを選んで見せる。
-/// FIXME: 隠れた行と列（手で隠した、オートフィルターで隠れた）の合うセルも選ぶ。Excel が隠れたセルを飛ばすかを確かめていない
+/// 隠れた行と列（手で隠した、オートフィルターで隠れた）のセルは飛ばす（Excel と同じ）。
 fn find_go(app : App, forward : Bool) -> Unit {
-  with_hits(app, fn(_) {
-    match find_step(app.find.hits, app.sel.cursor, forward) {
+  with_hits(app, fn(sv) {
+    let shown = app.find.hits.filter(h => {
+      h.row < sv.rows.count() &&
+      h.col < sv.cols.count() &&
+      sv.rows.size(h.row) > 0.0 &&
+      sv.cols.size(h.col) > 0.0
+    })
+    match find_step(shown, app.sel.cursor, forward) {
       Some(i) => {
-        let h = app.find.hits[i]
+        let h = shown[i]
         select_cell(app, h.row, h.col)
         match app.sheet {
           Some(sv) => {
@@ -199,7 +205,11 @@ fn find_go(app : App, forward : Bool) -> Unit {
           None => ()
         }
       }
-      None => ()
+      None =>
+        if !app.find.hits.is_empty() {
+          app.edit_error = "合う \{group_digits(app.find.hits.length())} 件は、どれも隠れた行か列にある"
+          show_errors(app)
+        }
     }
     show_find(app)
   })
