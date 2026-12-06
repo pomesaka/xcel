@@ -419,6 +419,13 @@ test "参照と検索の関数" {
       ("INDEX({1,2,3},2)", n(2.0)),
       ("SUM(INDEX(A1:C3,0,3))", n(60.0)),
       ("INDEX(A1:B3,4,1)", err(Ref)),
+      // 負の番号は #VALUE!
+      ("INDEX(A1:B3,-1,1)", err(Value)),
+      ("INDEX({1,2;3,4},,-1)", err(Value)),
+      ("INDEX({1,2;3,4},1,3)", err(Ref)),
+      // 近似の探し方では、空のセルの検索の値を 0 として探す
+      ("VLOOKUP(Z99,{0,\"a\";1,\"b\"},2)", t("a")),
+      ("MATCH(Z99,{0,1,2})", n(1.0)),
       // 根拠: VLOOKUP の文書
       ("VLOOKUP(3,A1:B3,2,FALSE)", t("three")),
       ("VLOOKUP(4,A1:B3,2,FALSE)", err(NA)),

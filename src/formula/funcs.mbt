@@ -1375,7 +1375,13 @@ fn fn_index(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
   } else if absent(args, 2) && w == 1 {
     col = 1
   }
-  if row < 0 || col < 0 || row > h || col > w {
+  // 負の番号は #VALUE!、大きすぎる番号は #REF!。根拠: Excel が保存した値。公開のテストのブック（pycel の
+  // tests/fixtures/lookup.xlsx の Index のシート）で、row_num か column_num が -1 の式は #VALUE!、範囲の外の正の番号は
+  // #REF! だった（2026-12-06 に確かめた）。文書は #REF! しか書いていない
+  if row < 0 || col < 0 {
+    raise Fail(Value)
+  }
+  if row > h || col > w {
     raise Fail(Ref)
   }
   let (r0, r1) = if row == 0 { (0, h - 1) } else { (row - 1, row - 1) }
@@ -1445,6 +1451,10 @@ fn lookup_index(
     }
     return None
   }
+  // 近似の探し方では、空の検索の値を 0 として探す。根拠: Excel が保存した値。公開のテストのブック（pycel の
+  // tests/fixtures/lookup.xlsx）で、空のセルを検索の値にした近似の VLOOKUP、HLOOKUP、LOOKUP、MATCH は、0 の行か列を
+  // 返した（2026-12-06 に確かめた）。FIXME: 完全一致（mode 0）で空の検索の値をどう扱うかは確かめていない
+  let lookup = if lookup is Empty { @core.Value::Number(0.0) } else { lookup }
   let mut found : Int32? = None
   for i, v in items {
     if v is (Empty | Error(_)) || type_rank(v) != type_rank(lookup) {
