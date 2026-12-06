@@ -87,11 +87,20 @@ fn Bond::period_days(self : Bond, pcd : Int32, ncd : Int32) -> Double {
 }
 
 ///|
-/// 受渡日から次の利払い日までの日数（COUPDAYSNC）。
-/// FIXME: basis 0 と 4 で 30/360 で数えた（COUPDAYBS と同じ数え方）。Excel が期間の日数から COUPDAYBS を引いた値を
-/// 返すかは確かめていない
-fn Bond::days_to_next(self : Bond, ncd : Int32) -> Double raise Fail {
-  basis_days(self.settlement, ncd, self.basis)
+/// 受渡日から次の利払い日までの日数（COUPDAYSNC）。basis 0 は期間の日数から前の利払い日からの日数（COUPDAYBS）を引く。
+/// 30/360 の月末の決まりで数えると、4 月 15 日から 4 月 30 日が 16 日になり、15 日と食い違う。
+/// 根拠は Excel が保存した値（ODDFPRICE("2005-4-15","2009-7-30","2000-6-13","2007-7-30",0,6.5%,100,4) が 75.8269772998066 で、
+/// 割り引きの指数が 15/90 のときの値）。
+/// FIXME: basis 4 も 30/360 で数えた。期間の日数から引くかは確かめていない
+fn Bond::days_to_next(
+  self : Bond,
+  pcd : Int32,
+  ncd : Int32,
+) -> Double raise Fail {
+  match self.basis {
+    0 => self.period_days(pcd, ncd) - basis_days(pcd, self.settlement, 0)
+    _ => basis_days(self.settlement, ncd, self.basis)
+  }
 }
 
 ///|
@@ -108,7 +117,7 @@ fn Bond::price(
   let (pcd, ncd, n) = self.coupons()
   let f = self.frequency.to_double()
   let e = self.period_days(pcd, ncd)
-  let dsc = self.days_to_next(ncd)
+  let dsc = self.days_to_next(pcd, ncd)
   let a = basis_days(pcd, self.settlement, self.basis)
   let coupon = 100.0 * rate / f
   let base = 1.0 + yld / f
@@ -140,7 +149,7 @@ fn Bond::duration(
 ) -> Double raise Fail {
   let (pcd, ncd, n) = self.coupons()
   let f = self.frequency.to_double()
-  let lead = self.days_to_next(ncd) / self.period_days(pcd, ncd)
+  let lead = self.days_to_next(pcd, ncd) / self.period_days(pcd, ncd)
   let coupon = 100.0 * rate / f
   let base = 1.0 + yld / f
   let mut weighted = 0.0
@@ -280,7 +289,7 @@ fn dispatch_bonds(
         match name {
           "COUPDAYBS" => basis_days(pcd, bond.settlement, bond.basis)
           "COUPDAYS" => bond.period_days(pcd, ncd)
-          "COUPDAYSNC" => bond.days_to_next(ncd)
+          "COUPDAYSNC" => bond.days_to_next(pcd, ncd)
           "COUPNCD" => ctx.env.date_system.from_1900(ncd.to_double())
           "COUPNUM" => n.to_double()
           _ => ctx.env.date_system.from_1900(pcd.to_double())
