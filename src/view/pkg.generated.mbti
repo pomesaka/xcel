@@ -200,7 +200,7 @@ pub fn ref_insert_point(String, Int32) -> Bool
 
 pub fn resolve_keyed_cells(@core.Workbook, @json.Json) -> Result[@json.Json, String]
 
-pub fn revert_body(String, Array[Written], String) -> SetBody
+pub fn revert_body(String, Array[Written], String, version~ : Int32?) -> SetBody
 
 pub fn row_number_json(Int32) -> @json.Json
 
@@ -636,6 +636,7 @@ pub(all) struct SetBody {
   cells : Array[CellWrite]
   client : String
   base : Int32?
+  undoes : Int32?
 }
 pub fn SetBody::to_json(Self) -> @json.Json
 

@@ -441,6 +441,7 @@ fn clear_range(app : App, sv : SheetView) -> Unit {
     cells,
     client: app.client,
     base: Some(app.version),
+    undoes: None,
   }
   send_set(app, body.to_json(), fn(step) { app.history.wrote(step) }, fn() {
     ()
@@ -476,6 +477,7 @@ fn write_entry(
     ],
     client: app.client,
     base: Some(app.version),
+    undoes: None,
   }
   send_set(
     app,
@@ -686,7 +688,7 @@ fn revert(app : App, undo : Bool) -> Unit {
       app.history.redone(back)
     }
   }
-  if step is Write(fit=Some(l), ..) {
+  if step is Write({ fit: Some(l), .. }) {
     revert_fitted(app, step, l, undo, push, s => list.push(s))
     return
   }
@@ -734,7 +736,7 @@ fn revert_fitted(
   let plain = step.without_fit()
   let attach = (back : Step, fit : LineStep?) => {
     match back {
-      Write(sheet~, written~, ..) => Write(sheet~, written~, fit~)
+      Write(w) => Write({ ..w, fit, })
       _ => back
     }
   }

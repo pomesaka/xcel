@@ -1,6 +1,6 @@
 ///|
 /// POST /api/set の本文の形。画面、CLI、サーバー（とそのテスト）が、ここの関数で作って読む。
-/// 本文の JSON: {"sheet": 名前, "cells": [{"at": "B3", Entry の JSON の欄, "kind"?: "normal" | "spill", "expect"?: Entry, "num_fmt"?: 番号か書式の文字, "style"?: 番号, "style_expect"?: 番号, "style_set"?: 番号}], "client"?: 文字, "base"?: 版}
+/// 本文の JSON: {"sheet": 名前, "cells": [{"at": "B3", Entry の JSON の欄, "kind"?: "normal" | "spill", "expect"?: Entry, "num_fmt"?: 番号か書式の文字, "style"?: 番号, "style_expect"?: 番号, "style_set"?: 番号}], "client"?: 文字, "base"?: 版, "undoes"?: 元に戻す書き込みの版}
 
 ///|
 /// 1 つのセルへの書き込み。expect があれば、今の中身が expect のときだけ書く（元に戻すが、ほかで変わったセルを上書きしないため）。
@@ -73,6 +73,9 @@ pub(all) struct SetBody {
   cells : Array[CellWrite]
   client : String
   base : Int32?
+  /// 元に戻す本文なら、元に戻す書き込みの版（その書き込みの返事の version）。サーバーは、その書き込みで控えた
+  /// 変更の記録を、元に戻したセルについて書き戻す（範囲の移動と並べ替えの undoes と同じ）
+  undoes : Int32?
 }
 
 ///|
@@ -110,6 +113,9 @@ pub fn SetBody::to_json(self : SetBody) -> Json {
   }
   if self.base is Some(b) {
     o["base"] = Json::number(b.to_double())
+  }
+  if self.undoes is Some(v) {
+    o["undoes"] = Json::number(v.to_double())
   }
   Json::object(o)
 }
@@ -234,7 +240,15 @@ pub fn parse_set_body(j : Json) -> Result[SetBody, String] {
     Some(_) =>
       return Err("base は読んだときの版（0 以上の整数）")
   }
-  Ok({ sheet, cells, client, base, })
+  let undoes = match o.get("undoes") {
+    None | Some(Null) => None
+    Some(Number(n, ..)) if n >= 0.0 && n == n.floor() => Some(n.to_int())
+    Some(_) =>
+      return Err(
+        "undoes に元に戻す書き込みの版（0 以上の整数）を書く",
+      )
+  }
+  Ok({ sheet, cells, client, base, undoes, })
 }
 
 ///|
@@ -311,10 +325,12 @@ pub fn written_of_reply(reply : Json) -> (String, Array[Written]) {
 /// 書いたセルを、書く前の中身に戻す本文。書いた後の中身を expect に付けるので、
 /// その後にほかで変わったセルは、サーバーが書かずに skipped で返す。
 /// 書き込みで書式を変えたセルは、書く前の書式に戻す（書いた後の書式を style_expect に付ける）。元に戻した返事の written を渡すと、やり直しになる。
+/// version は written を返した書き込みの版で、undoes に入れる（サーバーがその書き込みの前の変更の記録を書き戻す）。
 pub fn revert_body(
   sheet : String,
   written : Array[Written],
   client : String,
+  version~ : Int32?,
 ) -> SetBody {
   {
     sheet,
@@ -330,5 +346,6 @@ pub fn revert_body(
     }),
     client,
     base: None,
+    undoes: version,
   }
 }

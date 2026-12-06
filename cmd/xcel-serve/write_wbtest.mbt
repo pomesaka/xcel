@@ -302,7 +302,11 @@ test "changes の clear: 返してから記録を消す。その後の before �
 /// 返事の written を戻す本文（画面の元に戻すと同じ @view.revert_body を通す）。
 fn revert_body(reply : Json, client : String) -> String {
   let (sheet, written) = @view.written_of_reply(reply)
-  @view.revert_body(sheet, written, client).to_json().stringify()
+  let version = match reply {
+    Object(o) if o.get("version") is Some(Number(v, ..)) => Some(v.to_int())
+    _ => None
+  }
+  @view.revert_body(sheet, written, client, version~).to_json().stringify()
 }
 
 ///|

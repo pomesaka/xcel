@@ -212,6 +212,7 @@ fn paste_source(
     cells: writes,
     client: app.client,
     base: Some(app.version),
+    undoes: None,
   }
   send_set(
     app,

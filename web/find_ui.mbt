@@ -243,6 +243,7 @@ fn replace_one(app : App) -> Unit {
       cells,
       client: app.client,
       base: Some(app.version),
+      undoes: None,
     }
     send_set(
       app,
@@ -285,6 +286,7 @@ fn replace_all(app : App) -> Unit {
           cells,
           client: app.client,
           base: Some(app.version),
+          undoes: None,
         }
         send_set(
           app,

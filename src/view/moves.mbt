@@ -163,7 +163,13 @@ pub fn parse_move_body(j : Json) -> Result[MoveBody, String] {
 fn restore_to_json(restore : Array[(String, CellWrite)]) -> Json {
   Json::array(
     restore.map(p => {
-      let body = { sheet: p.0, cells: [p.1], client: "", base: None, }
+      let body = {
+        sheet: p.0,
+        cells: [p.1],
+        client: "",
+        base: None,
+        undoes: None,
+      }
       guard body.to_json() is Object(b) &&
         b.get("cells") is Some(Array([Object(cell)])) else {
         abort("SetBody::to_json の形が変わった")
