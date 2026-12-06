@@ -258,6 +258,8 @@ extern "js" fn setup_editing(
   #|    el.addEventListener("keydown", (e) => {
   #|      if (e.isComposing || e.keyCode === 229) return;
   #|      if (on_key(e.key, e.shiftKey, e.metaKey || e.ctrlKey, e.altKey, from_bar)) e.preventDefault();
+  #|      // textarea の Enter は改行を入れるので、改行のキー（⌥Enter）のほかは止める（input だった頃と同じく何もしない）
+  #|      else if (e.key === "Enter" && !e.altKey) e.preventDefault();
   #|    });
   #|    el.addEventListener("input", () => {
   #|      (from_bar ? ed : bar).value = el.value;
@@ -267,6 +269,16 @@ extern "js" fn setup_editing(
   #|    // 変換を始めた時点で編集に入り、editor をセルの上に見せる（打った文字が見える所に出る）
   #|    el.addEventListener("compositionstart", () => on_input(from_bar));
   #|  }
+  #|  // 数式バーは 1 行の高さで見せ、改行のある中身は focus している間だけ行の数（6 行まで）に伸ばす
+  #|  window.__xcelFitBar = () => {
+  #|    const lines = bar.value.split("\n").length;
+  #|    const multi = lines > 1 && document.activeElement === bar;
+  #|    bar.classList.toggle("multi", multi);
+  #|    bar.rows = multi ? Math.min(lines, 6) : 1;
+  #|    if (!multi) bar.scrollTop = 0;
+  #|  };
+  #|  bar.addEventListener("focus", () => window.__xcelFitBar());
+  #|  bar.addEventListener("blur", () => window.__xcelFitBar());
   #|  const at = (e) => {
   #|    const r = sc.getBoundingClientRect();
   #|    const x = e.clientX - r.left, y = e.clientY - r.top;
@@ -323,21 +335,31 @@ extern "js" fn place_editor(
   #|(x, y, w, h, visible, label) => {
   #|  const ed = document.getElementById("editor");
   #|  ed.style.left = x + "px"; ed.style.top = `calc(var(--band-h) + ${y}px)`;
-  #|  ed.__cell = [x, w];
-  #|  ed.style.height = h + "px";
+  #|  ed.__cell = [x, w, h];
   #|  ed.classList.toggle("editing", visible);
   #|  ed.setAttribute("aria-label", label);
-  #|  // Excel と同じく、打った文字が収まるまで editor を右へ伸ばし、格子の右端で止める（その先は横にスクロールする）
+  #|  // Excel と同じく、打った文字が収まるまで editor を右へ伸ばし、格子の右端で止める（その先は横にスクロールする）。
+  #|  // 改行（⌥Enter）があれば、いちばん長い行に合わせて伸ばし、行の数だけ下へ伸ばす
   #|  window.__xcelFitEditor ??= () => {
-  #|    const [cx, cw] = ed.__cell, cs = getComputedStyle(ed);
+  #|    const [cx, cw, ch] = ed.__cell, cs = getComputedStyle(ed);
   #|    const ctx = (window.__xcelMeasure ??= document.createElement("canvas").getContext("2d"));
   #|    ctx.font = cs.font;
   #|    const pad = parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight) + parseFloat(cs.borderLeftWidth) + parseFloat(cs.borderRightWidth);
+  #|    const padv = parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom) + parseFloat(cs.borderTopWidth) + parseFloat(cs.borderBottomWidth);
   #|    const room = Math.max(cw, document.getElementById("scroller").clientWidth - cx);
-  #|    ed.style.width = Math.min(room, Math.max(cw, Math.ceil(ctx.measureText(ed.value).width + pad + 2))) + "px";
+  #|    const lines = ed.value.split("\n");
+  #|    const widest = Math.max(...lines.map((l) => ctx.measureText(l).width));
+  #|    ed.style.width = Math.min(room, Math.max(cw, Math.ceil(widest + pad + 2))) + "px";
+  #|    ed.style.height = Math.max(ch, lines.length * parseFloat(cs.lineHeight) + padv) + "px";
+  #|    window.__xcelFitBar?.();
   #|  };
   #|  window.__xcelFitEditor();
   #|}
+
+///|
+/// 打っている欄（editor か数式バー）の caret の位置に改行を入れる。ブラウザの元に戻すの列に入り、input の知らせを出す。
+extern "js" fn insert_newline() -> Unit =
+  #|() => { document.execCommand("insertText", false, "\n"); }
 
 ///|
 /// editor と数式バーの文字を同じに書く。
@@ -401,7 +423,7 @@ extern "js" fn stroke_rect(
 ///|
 /// 数式バーの文字だけを書く。編集していない間、editor は空のまま置く（打った文字で中身を置き換えるため）。
 extern "js" fn set_bar_text(text : String) -> Unit =
-  #|(text) => { document.getElementById("input").value = text; }
+  #|(text) => { document.getElementById("input").value = text; window.__xcelFitBar?.(); }
 
 ///|
 /// 選んでいるシートのタブへ focus を移す。
@@ -419,7 +441,7 @@ extern "js" fn set_grid_cursor(cursor : String) -> Unit =
   #|(cursor) => { const s = document.getElementById("scroller"); if (s.style.cursor !== cursor) s.style.cursor = cursor; }
 
 ///|
-/// editor と数式バーの文字の一部に色を付ける。input は文字に色を付けられないので、同じ位置に同じ書体で文字を描いた
+/// editor と数式バーの文字の一部に色を付ける。textarea は文字に色を付けられないので、同じ位置に同じ書体で文字を描いた
 /// 写し（.ref-mirror）を重ね、input の文字は透かす（カーソルと選んだ文字の地は input が描く）。
 /// spans は `[[始まり, 終わり, 色], …]`（UTF-16 の位置）の JSON。空なら写しを隠し、input の文字を戻す。
 extern "js" fn paint_input_spans(spans : String) -> Unit =
@@ -432,7 +454,7 @@ extern "js" fn paint_input_spans(spans : String) -> Unit =
   #|      m = document.createElement("div"); m.className = "ref-mirror"; m.setAttribute("aria-hidden", "true"); m.hidden = true;
   #|      el.after(m); el.__mirror = m;
   #|      // カーソルを矢印で動かしただけでも input は横にスクロールするので、選択が変わったときも合わせる
-  #|      const sync = () => { m.scrollLeft = el.scrollLeft; };
+  #|      const sync = () => { m.scrollLeft = el.scrollLeft; m.scrollTop = el.scrollTop; };
   #|      el.addEventListener("scroll", sync);
   #|      document.addEventListener("selectionchange", () => requestAnimationFrame(sync));
   #|    }
@@ -452,7 +474,8 @@ extern "js" fn paint_input_spans(spans : String) -> Unit =
   #|      left: (r.left - p.left - pb) + "px", top: (r.top - p.top - pt) + "px", width: r.width + "px", height: r.height + "px",
   #|      font: cs.font, letterSpacing: cs.letterSpacing, color: base, zIndex: cs.zIndex,
   #|      padding: cs.padding, borderStyle: "solid", borderWidth: cs.borderWidth,
-  #|      lineHeight: (el.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom)) + "px",
+  #|      // 欄の行の高さに合わせる（textarea は 1 行でも複数行でも、line-height で行を置く）
+  #|      lineHeight: cs.lineHeight,
   #|    });
   #|    const v = el.value;
   #|    m.textContent = "";
@@ -464,7 +487,7 @@ extern "js" fn paint_input_spans(spans : String) -> Unit =
   #|    }
   #|    if (at < v.length) m.append(v.slice(at));
   #|    m.hidden = false;
-  #|    m.scrollLeft = el.scrollLeft;
+  #|    m.scrollLeft = el.scrollLeft; m.scrollTop = el.scrollTop;
   #|  }
   #|}
 
