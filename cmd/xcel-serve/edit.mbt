@@ -266,6 +266,13 @@ fn apply_set(
   }
   let name = sheet.name()
   let (mine, theirs) = edits.logs(req.client)
+  // 記録を変える前に、書くセルの記録を控える（人が元に戻すときに書き戻す）
+  let records = edits.snapshot(
+    [],
+    keys=req.cells.map(w => @calc.CellKey::{ sheet: name, at: w.at, }),
+  )
+  // 書き戻したセル。元に戻す書き込みは、このセルの記録だけを書き込みの前に戻す
+  let wrote_keys : Array[@calc.CellKey] = []
   let written : Array[Json] = []
   let skipped : Array[Json] = []
   // 表の見出しを書いて変わった列の名前。返事と event: change の renamed
@@ -442,6 +449,7 @@ fn apply_set(
           }
         }
         touched.insert(w.at)
+        wrote_keys.push({ sheet: name, at: w.at, })
         // 相手の記録から外す。値が同じでも外す（相手の書いた中身が残っているかでなく、最後に書いたのが誰かで決める）。
         // 書式だけを変えた貼り付け（style_set）は、書式の口と同じく自分の記録に入れない
         edits.wrote(
@@ -506,6 +514,17 @@ fn apply_set(
     }
   }
   if !written.is_empty() {
+    // 元に戻すのは画面（人）だけなので、人の書き込みだけを控える。
+    // WHY エージェントの書き込みを控えない: 控えは KEPT_FOR_UNDO 件までで、エージェントが続けて書くと人の控えが押し出される
+    if writer_of(req.client) is Human {
+      edits.keep_records(
+        edits.version + 1,
+        records,
+        undoes=req.undoes,
+        only=Some(wrote_keys),
+        state,
+      )
+    }
     edits.version += 1
   }
   let touched = touched.iter().collect()
@@ -922,7 +941,7 @@ fn apply_restore(
     let cells = restore.filter(p => p.0 == name).map(p => p.1)
     let set_req = match
       parse_set_request(
-        @view.SetBody::{ sheet: name, cells, client, base: None, }.to_json(),
+        @view.SetBody::{ sheet: name, cells, client, base: None, undoes: None, }.to_json(),
       ) {
       Ok(r) => r
       Err(m) => {

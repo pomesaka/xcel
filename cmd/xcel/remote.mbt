@@ -663,6 +663,7 @@ fn remote_request(
         ],
         client: "",
         base: None,
+        undoes: None,
       }
       Ok((POST, "/api/set", Some(body.to_json())))
     }

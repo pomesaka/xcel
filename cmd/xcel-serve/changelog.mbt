@@ -153,7 +153,17 @@ fn Edits::restore(self : Edits, snap : RecordSnapshot) -> Unit {
 }
 
 ///|
-/// 元に戻せる範囲の移動か並べ替えで控えた記録。version は操作の後の版で、undo の本文の undoes に入れる。
+/// 控えのうち keys のセルだけ。値の書き込みを元に戻すとき、書き戻したセルの記録だけを戻すのに使う（その後にほかの書き手が
+/// 変えて書かなかったセルは、今の記録のままにする）。
+fn RecordSnapshot::only(
+  self : RecordSnapshot,
+  keys : Array[@calc.CellKey],
+) -> RecordSnapshot {
+  { areas: [], cells: self.cells.filter(c => keys.contains(c.0)), }
+}
+
+///|
+/// 元に戻せる値の書き込み、範囲の移動、並べ替えで控えた記録。version は操作の後の版で、元に戻す本文の undoes に入れる。
 priv struct KeptRecords {
   version : Int32
   records : RecordSnapshot
@@ -161,7 +171,7 @@ priv struct KeptRecords {
 
 ///|
 /// 版 version の操作の前の記録 records を控える。undoes が元に戻す操作の版なら、先にその操作の前の記録を
-/// 書き戻し、控えを捨てる。控えが無いとき（起動し直した、KEPT_FOR_UNDO 件より古い）と、操作の後に番地のずれる
+/// 書き戻し（only があれば、その中のセルの記録だけ）、控えを捨てる。控えが無いとき（起動し直した、KEPT_FOR_UNDO 件より古い）と、操作の後に番地のずれる
 /// 編集があったとき（base を外した本文。控えの番地が合わない）は、書き戻さずに今の記録のままにする。
 /// 元に戻す操作も控える（元に戻した返事の undo を送るやり直しで、元に戻す前の記録に戻す）。
 fn Edits::keep_records(
@@ -169,13 +179,20 @@ fn Edits::keep_records(
   version : Int32,
   records : RecordSnapshot,
   undoes~ : Int32?,
+  only~ : Array[@calc.CellKey]? = None,
   state : State,
 ) -> Unit {
   let found = undoes.bind(v => {
     self.kept_records.search_by(k => k.version == v && self.same_layout(v))
   })
   if found is Some(k) {
-    self.restore(self.kept_records[k].records)
+    let records = self.kept_records[k].records
+    self.restore(
+      match only {
+        Some(keys) => records.only(keys)
+        None => records
+      },
+    )
     for log in self.both_logs() {
       log.drop_undone(state)
     }

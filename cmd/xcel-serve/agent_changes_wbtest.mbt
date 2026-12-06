@@ -514,3 +514,51 @@ test "記録: 表の見出しを書いて綴りの変わった式は、見出し
     "\"Zeta\"!\"H9\" {\"value\":null} v1",
   ])
 }
+
+///|
+test "記録: 人の書き込みを元に戻すと、書き込みの前の記録に戻り、やり直すと戻す前の記録に戻る。後でほかが書いたセルは戻さない" {
+  // (名前, 人が書く前にエージェントが書くか, 人が書いた後にエージェントが A1 を書くか, 元に戻した後の (人, エージェント) の記録)
+  let cases = [
+    (
+      "エージェントが書いたセルを人が書いて戻すと、エージェントの記録に戻る",
+      true,
+      false,
+      ("", "\"Zeta\" \"A1\" {\"value\":1} {\"value\":2}"),
+    ),
+    (
+      "人だけが書いたセルを戻すと、どちらの記録にも残らない",
+      false,
+      false,
+      ("", ""),
+    ),
+    (
+      "人が書いた後にエージェントが書いたセルは、書かず、エージェントの記録のまま",
+      true,
+      true,
+      ("", "\"Zeta\" \"A1\" {\"value\":3} {\"value\":5}"),
+    ),
+  ]
+  for c in cases {
+    let (name, agent_first, agent_after, want) = c
+    let s = write_state()
+    let e = Edits::new()
+    if agent_first {
+      send(s, e, set_body("", "A1", "2")) |> ignore
+    }
+    let before = logs_of(s, e, "web")
+    let (_, reply, _) = send(s, e, set_body("web", "A1", "3"))
+    if agent_after {
+      send(s, e, set_body("", "A1", "5")) |> ignore
+    }
+    let after = logs_of(s, e, "web")
+    let (status, undone, _) = send(s, e, revert_body(reply, "web"))
+    assert_eq(status, 200, msg=name)
+    assert_eq(logs_of(s, e, "web"), want, msg=name)
+    if !agent_after {
+      assert_eq(logs_of(s, e, "web"), before, msg=name)
+      // 元に戻した返事から戻す本文は、やり直し
+      send(s, e, revert_body(undone, "web")) |> ignore
+      assert_eq(logs_of(s, e, "web"), after, msg=name)
+    }
+  }
+}

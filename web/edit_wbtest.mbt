@@ -176,11 +176,11 @@ fn reply_of(cells : Array[(String, String, String)]) -> Json {
   }) catch {
     _ => []
   }
-  { "sheet": "S", "written": Json::array(written), "skipped": [] }
+  { "version": 7, "sheet": "S", "written": Json::array(written), "skipped": [] }
 }
 
 ///|
-test "revert_request: before を after の expect 付きで送る。やり直しも同じ形" {
+test "revert_request: before を after の expect 付きで、書き込みの版を undoes に入れて送る。やり直しも同じ形" {
   let step = step_of_reply(
     SetApi,
     reply_of([
@@ -190,7 +190,7 @@ test "revert_request: before を after の expect 付きで送る。やり直し
   ).unwrap()
   assert_eq(
     revert_request(step, "c1").stringify(),
-    "{\"sheet\":\"S\",\"cells\":[{\"at\":\"A1\",\"value\":1,\"expect\":{\"formula\":\"B1\"}},{\"at\":\"A2\",\"value\":null,\"expect\":{\"value\":\"x\"}}],\"client\":\"c1\"}",
+    "{\"sheet\":\"S\",\"cells\":[{\"at\":\"A1\",\"value\":1,\"expect\":{\"formula\":\"B1\"}},{\"at\":\"A2\",\"value\":null,\"expect\":{\"value\":\"x\"}}],\"client\":\"c1\",\"undoes\":7}",
   )
   // 戻した返事（before と after が入れ替わる）を戻すと、やり直しになる
   let undone = step_of_reply(
@@ -199,7 +199,7 @@ test "revert_request: before を after の expect 付きで送る。やり直し
   ).unwrap()
   assert_eq(
     revert_request(undone, "c1").stringify(),
-    "{\"sheet\":\"S\",\"cells\":[{\"at\":\"A1\",\"formula\":\"B1\",\"expect\":{\"value\":1}}],\"client\":\"c1\"}",
+    "{\"sheet\":\"S\",\"cells\":[{\"at\":\"A1\",\"formula\":\"B1\",\"expect\":{\"value\":1}}],\"client\":\"c1\",\"undoes\":7}",
   )
   assert_true(step_of_reply(SetApi, reply_of([])) is None)
 }
@@ -207,9 +207,9 @@ test "revert_request: before を after の expect 付きで送る。やり直し
 ///|
 test "History: 新しく書くとやり直しの列を消し、やり直しでは消さない" {
   let step = (at : String) => {
-    Step::Write(
-      sheet="S",
-      written=[
+    write_of(
+      "S",
+      [
         {
           at: @core.CellRef::parse(at).unwrap(),
           before: Value(Empty),
@@ -320,9 +320,9 @@ test "range_address: 行を丸ごと選べば 3:5、列なら C:E、全部なら
 
 ///|
 fn step_at(sheet : String, rows : Array[Int32]) -> Step {
-  Write(
-    sheet~,
-    written=rows.map(r => {
+  write_of(
+    sheet,
+    rows.map(r => {
       at: { row: r, col: 0, },
       before: Value(Empty),
       after: Value(Empty),
@@ -339,7 +339,7 @@ fn step_at(sheet : String, rows : Array[Int32]) -> Step {
 fn step_rows(list : Array[Step]) -> Array[(String, Array[Int32])] {
   list.map(s => {
     match s {
-      Write(sheet~, written~, ..) => (sheet, written.map(w => w.at.row))
+      Write(w) => (w.sheet, w.written.map(x => x.at.row))
       Format(sheet~, restyled~) => (sheet, restyled.map(r => r.at.row))
       Move(b) => (b.mv.from_sheet, [b.mv.from.start.row])
       Filter(sheet~, ..) => (sheet, [])
@@ -429,15 +429,11 @@ test "History::shift_lines: 戻す中身の式の参照も書き換える。ほ�
   let h : History = {
     undo: [
       // S の A5 の =A1 を 3 に変えた
-      Write(
-        sheet="S",
-        written=[w(4, Formula("A1"), Value(Number(3.0)))],
-        fit=None,
-      ),
+      write_of("S", [w(4, Formula("A1"), Value(Number(3.0)))], fit=None),
       // T の A1 に =S!A2 を書いた
-      Write(sheet="T", written=[w(0, Value(Empty), Formula("S!A2"))], fit=None),
+      write_of("T", [w(0, Value(Empty), Formula("S!A2"))], fit=None),
       // T の A2 の =A1 は T の中だけを指す
-      Write(sheet="T", written=[w(1, Formula("A1"), Value(Empty))], fit=None),
+      write_of("T", [w(1, Formula("A1"), Value(Empty))], fit=None),
     ],
     redo: [],
   }
@@ -485,9 +481,9 @@ test "History::shift_lines: 列の編集は列をずらし、消えた列を書�
   }
   let h : History = {
     undo: [
-      Write(sheet="S", written=[w(2)], fit=None),
-      Write(sheet="S", written=[w(1)], fit=None),
-      Write(sheet="T", written=[w(1)], fit=None),
+      write_of("S", [w(2)], fit=None),
+      write_of("S", [w(1)], fit=None),
+      write_of("T", [w(1)], fit=None),
     ],
     redo: [],
   }
@@ -591,7 +587,7 @@ test "next_in_range: Enter は列の中を下へ、Tab は行の中を右へ回�
 /// 書き込みの 1 歩の written。書式の 1 歩なら空。
 fn written_of(s : Step) -> Array[@view.Written] {
   match s {
-    Write(written~, ..) => written
+    Write(w) => w.written
     Format(..) | Move(_) | Filter(..) | Sort(_) | Lines(_) => []
   }
 }
@@ -882,7 +878,8 @@ test "fill_label: 見本の色は名前で、ほかの色は番号で言う" {
 /// 1 歩のシート。
 fn sheet_of(s : Step) -> String {
   match s {
-    Write(sheet~, ..) | Format(sheet~, ..) | Filter(sheet~, ..) => sheet
+    Write(w) => w.sheet
+    Format(sheet~, ..) | Filter(sheet~, ..) => sheet
     Move(b) => b.mv.from_sheet
     Sort(b) => b.sheet
     Lines(l) => l.sheet
@@ -1480,12 +1477,12 @@ test "pop_sendable: 並びの版が same_rows にあるか、最後の event よ
     ("same_rows にある版の移動", moved(Some(2)), true),
     ("same_rows に無い版の移動", moved(Some(4)), false),
     ("版の無い移動", moved(None), true),
-    ("書き込み", Step::Write(sheet="S", written=[], fit=None), true),
+    ("書き込み", write_of("S", [], fit=None), true),
   ]
   for c in cases {
     for undo in [true, false] {
       // 送れない歩の下に、送れる書き込みを積む。捨てた後に、その書き込みを取り出す
-      let below = Step::Write(sheet="T", written=[], fit=None)
+      let below = write_of("T", [], fit=None)
       let h : History = if undo {
         { undo: [below, c.1], redo: [], }
       } else {
@@ -1675,7 +1672,7 @@ test "with_fit: 行を伸ばした返事の高さの歩を値の歩に付け、�
   let body : Json = { "sheet": "S", "at": 3, "height": 25.5, "fit": true }
   let fitted = (s : Step) => {
     match s {
-      Write(fit~, ..) => fit
+      Write(w) => w.fit
       _ => None
     }
   }
@@ -1796,10 +1793,8 @@ fn grown_reply() -> Json {
 ///|
 test "値と高さの 1 歩: 高さの並びが古ければ送るときに高さだけを外し、シートの編集では高さを外して値の歩を残す" {
   let fit : LineStep = { sheet: "S", undo: [], redo: [], layout: 4, }
-  let both = () => {
-    Step::Write(sheet="S", written=written_of(step_at("S", [3])), fit=Some(fit))
-  }
-  let has_fit = (s : Step?) => s is Some(Write(fit=Some(_), ..))
+  let both = () => write_of("S", written_of(step_at("S", [3])), fit=Some(fit))
+  let has_fit = (s : Step?) => s is Some(Write({ fit: Some(_), .. }))
   // (名前, same_rows, layout, 高さを残すか)
   let cases : Array[(String, Array[Int32], Int32, Bool)] = [
     ("作った版の並び", [4], 4, true),
@@ -1893,4 +1888,14 @@ test "scroll_to_center: 固定した行の後ろの真ん中に置き、上の�
       msg=c.1.to_string(),
     )
   }
+}
+
+///|
+/// 書き込みの 1 歩（版は 0）。
+fn write_of(
+  sheet : String,
+  written : Array[@view.Written],
+  fit~ : LineStep?,
+) -> Step {
+  Write({ sheet, written, version: 0, fit, })
 }

@@ -54,6 +54,8 @@ priv enum Kind {
   Delete
   Move
   Sort
+  /// 値の書き込み（番地はずれない。記録の試しだけで使う）
+  Set
 }
 
 ///|
@@ -80,6 +82,7 @@ priv enum Back {
   Lines(@core.Axis, Kind, Json)
   Move(Json)
   Sort(Json)
+  Set(Json)
 }
 
 ///|
@@ -94,12 +97,22 @@ fn send_back(
     Lines(axis, kind, body) => send_lines(s, e, cs, axis, kind, body)
     Move(body) => send_move(s, e, cs, body)
     Sort(body) => send_sort(s, e, cs, body)
+    Set(body) => send(s, e, body.stringify())
   }
 }
 
 ///|
 /// 返事の undo から、元に戻す 1 歩を作る。行と列の挿入の undo は削除の口へ、削除の undo は挿入の口へ送る。
 fn back_of(kind : Kind, axis : @core.Axis, reply : Json) -> Back? {
+  // 値の書き込みは返事に undo を持たず、画面と同じく written から戻す本文を作る（戻すのは人）
+  if kind is Set {
+    guard reply is Object(o) && o.get("written") is Some(Array([_, ..])) else {
+      return None
+    }
+    return Some(
+      Set(@json.parse(revert_body(reply, "web")) catch { _ => return None }),
+    )
+  }
   guard reply is Object(o) && o.get("undo") is Some(Object(_)) else {
     return None
   }
@@ -109,6 +122,7 @@ fn back_of(kind : Kind, axis : @core.Axis, reply : Json) -> Back? {
     Delete => Some(Lines(axis, Insert, body))
     Move => Some(Move(body))
     Sort => Some(Sort(body))
+    Set => None
   }
 }
 
@@ -446,6 +460,7 @@ test "番地のずれる編集のちょうど逆の後だけ、前の並びの b
             Lines(axis, kind, _) => back_of(kind, axis, r.1)
             Move(_) => back_of(Move, Rows, r.1)
             Sort(_) => back_of(Sort, Rows, r.1)
+            Set(_) => back_of(Kind::Set, Rows, r.1)
           }
           (r.0, back)
         }
@@ -493,7 +508,7 @@ fn records_view(s : State, e : Edits) -> (String, String) {
 }
 
 ///|
-test "人とエージェントの書き込みの後に、移動、挿入、削除、並べ替えを混ぜ、新しい順に元に戻すと、記録は毎回その操作の前と同じ" {
+test "人とエージェントの書き込みの後に、人の値の書き込み、移動、挿入、削除、並べ替えを混ぜ、新しい順に元に戻すと、記録は毎回その操作の前と同じ" {
   let undone : Array[Kind] = []
   for seed in 1..<=60 {
     let s = shift_state()
@@ -515,7 +530,24 @@ test "人とエージェントの書き込みの後に、移動、挿入、削�
       let c = client()
       let axis : @core.Axis = if rand.below(2) == 0 { Rows } else { Cols }
       let before = records_view(s, e)
-      let (kind, reply) = match rand.below(5) {
+      let (kind, reply) = match rand.below(6) {
+        // 人の値の書き込み（元に戻すのは画面だけなので、書き手は人）。中身の変わるセルと変わらないセルを混ぜる
+        5 => {
+          let cells = []
+          for _ in 0..<(1 + rand.below(3)) {
+            let at = "\{col(rand.below(5))}\{1 + rand.below(8)}"
+            cells.push("{\"at\":\"\{at}\",\"value\":\{rand.below(3) + 100}}")
+          }
+          steps.push("web:set \{cells.join(" ")}")
+          (
+            Kind::Set,
+            send(
+              s,
+              e,
+              "{\"sheet\":\"Zeta\",\"client\":\"web\",\"cells\":[\{cells.join(",")}]}",
+            ).1,
+          )
+        }
         0 | 1 => {
           let kind = if rand.below(2) == 0 { Insert } else { Delete }
           steps.push("\{c}:\{@debug.to_string(kind)} \{@debug.to_string(axis)}")
@@ -572,6 +604,7 @@ test "人とエージェントの書き込みの後に、移動、挿入、削�
           Lines(a, k, body) => Back::Lines(a, k, with_client(body))
           Move(body) => Move(with_client(body))
           Sort(body) => Sort(with_client(body))
+          Set(body) => Set(body)
         }
         backs.push((kind, b, before))
       }
@@ -588,7 +621,7 @@ test "人とエージェントの書き込みの後に、移動、挿入、削�
       )
     }
   }
-  for k in [Insert, Delete, Move, Sort] {
+  for k in [Insert, Delete, Move, Sort, Set] {
     assert_true(undone.contains(k))
   }
 }
