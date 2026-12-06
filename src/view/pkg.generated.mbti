@@ -60,6 +60,10 @@ pub fn grid_chunk(@core.Workbook, @core.Sheet, @core.Range, @core.ColorContext, 
 
 pub fn header_value(@core.Workbook, @core.Sheet, @core.CellRef) -> String?
 
+pub fn hidden_path(@core.Axis) -> String
+
+pub fn hidden_route(String) -> @core.Axis?
+
 pub fn input_text(@core.Workbook, @core.Cell?) -> String
 
 pub fn keyed_set_json(sheet~ : String, key~ : String, value~ : String, column~ : String, entry~ : Entry, num_fmt~ : @core.NumFmtSpec?, header~ : HeaderRows?) -> @json.Json
@@ -69,6 +73,8 @@ pub fn line_edit_json(@core.LineEdit) -> @json.Json
 pub fn line_edit_path(@core.LineEdit) -> String
 
 pub fn line_edit_route(String) -> ((Int32, Int32) -> @core.LineEdit)?
+
+pub let line_limit : Int32
 
 pub fn locate_by_key(@core.Workbook, @core.Sheet, key~ : String, value~ : String, column~ : String, header? : HeaderRows) -> Result[@core.CellRef, String]
 
@@ -87,6 +93,8 @@ pub fn parse_entry(String, date_system? : @core.DateSystem) -> Entry
 pub fn parse_fill(String) -> @core.FillPatch?
 
 pub fn parse_format_body(@json.Json) -> Result[FormatBody, String]
+
+pub fn parse_hidden_body(@json.Json, @core.Axis) -> Result[HiddenBody, String]
 
 pub fn parse_input(String, date_system? : @core.DateSystem) -> Input
 
@@ -133,8 +141,6 @@ pub fn sheet_path(SheetOp) -> String
 pub fn sheet_route(String) -> SheetOp?
 
 pub fn size_limit(@core.Axis) -> Double
-
-pub let size_line_limit : Int32
 
 pub fn size_path(@core.Axis) -> String
 
@@ -279,6 +285,17 @@ pub(all) enum HeaderRowsError {
   BadRow(String)
   Reversed
 }
+
+#derive(Eq, @debug.Debug)
+pub(all) struct HiddenBody {
+  sheet : String
+  axis : @core.Axis
+  at : Int32
+  count : Int32
+  hidden : Bool
+  base : Int32?
+}
+pub fn HiddenBody::to_json(Self) -> @json.Json
 
 #derive(Eq, @debug.Debug)
 pub(all) struct Input {

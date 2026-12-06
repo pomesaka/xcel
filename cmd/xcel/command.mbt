@@ -164,6 +164,18 @@ let commands : Array[(String, String, String)] = [
     "動いている xcel-serve を通して、列の幅（文字の幅、255 まで）を変える。default でシートの既定の幅に戻す",
   ),
   (
+    "hide-rows", "xcel hide-rows <book> [--sheet S] <行>[:<行>]", "動いている xcel-serve を通して、行を隠す。SUBTOTAL と AGGREGATE を計算し直す",
+  ),
+  (
+    "show-rows", "xcel show-rows <book> [--sheet S] <行>[:<行>]", "動いている xcel-serve を通して、隠れた行を見せる。SUBTOTAL と AGGREGATE を計算し直す",
+  ),
+  (
+    "hide-cols", "xcel hide-cols <book> [--sheet S] <列>[:<列>]", "動いている xcel-serve を通して、列を隠す。式の値は変わらない",
+  ),
+  (
+    "show-cols", "xcel show-cols <book> [--sheet S] <列>[:<列>]", "動いている xcel-serve を通して、隠れた列を見せる。式の値は変わらない",
+  ),
+  (
     "add-sheet", "xcel add-sheet <book> <名前>", "動いている xcel-serve を通して、空のシートを末尾に足す",
   ),
   (
@@ -241,7 +253,7 @@ fn usage_of(name : String) -> String {
 }
 
 ///|
-let usage : String = "usage: xcel <sheets|read|table|cf|validations|diff|dump|resave|set|format|row-height|col-width|merge|unmerge|set-validation|delete-validation|set-cf|delete-cf|add-sheet|rename-sheet|delete-sheet|insert-rows|delete-rows|insert-cols|delete-cols|move|changes|save|comments|reply|resolve|channels|channel> …  (xcel --help)"
+let usage : String = "usage: xcel <sheets|read|table|cf|validations|diff|dump|resave|set|format|row-height|col-width|hide-rows|show-rows|hide-cols|show-cols|merge|unmerge|set-validation|delete-validation|set-cf|delete-cf|add-sheet|rename-sheet|delete-sheet|insert-rows|delete-rows|insert-cols|delete-cols|move|changes|save|comments|reply|resolve|channels|channel> …  (xcel --help)"
 
 ///|
 /// --help の文。

@@ -12,6 +12,13 @@ if [ "$before" != "$(cat cmd/xcel-serve/theme.mbt)" ]; then
   echo "cmd/xcel-serve/theme.mbt が theme/ の CSS と合わない。scripts/gen-theme.sh で作り直した。差分をコミットする" >&2
   exit 1
 fi
+# 行と列の隠れは Calc::set_hidden だけを通す。Sheet の口を直に呼ぶと、SUBTOTAL と AGGREGATE が古い値のまま残る
+direct=$(grep -rn --include='*.mbt' -e '\.set_row_hidden(' -e '\.set_column_hidden(' cmd web | grep -v -e '_test\.mbt:' -e '_wbtest\.mbt:' || true)
+if [ -n "$direct" ]; then
+  echo "行と列の隠れは Calc::set_hidden を通す（Sheet の口を直に呼んでいる）:" >&2
+  echo "$direct" >&2
+  exit 1
+fi
 moon info
 moon test --target native
 moon test --target js

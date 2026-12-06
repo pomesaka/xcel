@@ -7,8 +7,23 @@
 /// フィルターで隠れた行は、SUBTOTAL ではどの番号でも除く（文書「フィルターの結果に入らない行は、function_num に
 /// よらず無視する」）。AGGREGATE では、隠れた行を除く options のときだけ除く。
 /// FIXME: AGGREGATE がフィルターで隠れた行をどう扱うかは、文書に無く、実機で確かめていない。
-/// FIXME: 行を隠す、見せる口がまだ無いので、行の非表示が変わったときに SUBTOTAL を計算し直す依存は持たない。
-/// 口を足すときは、そのシートの SUBTOTAL と AGGREGATE を計算し直す。
+/// 行の非表示が変わったときは、src/calc が Expr::reads_row_visibility の式を計算し直す。
+
+///|
+/// 行の見え方（Env の row_visibility）を読む関数。
+let row_visibility_functions : Array[String] = ["SUBTOTAL", "AGGREGATE"]
+
+///|
+/// 式が行の見え方を読む関数（SUBTOTAL、AGGREGATE）を含むか。行を隠すか見せたときに、計算し直す式を選ぶのに使う。
+pub fn Expr::reads_row_visibility(self : Expr) -> Bool {
+  let mut v = false
+  self.each_node(e => {
+    if e is Call(name, _) && row_visibility_functions.contains(name) {
+      v = true
+    }
+  })
+  v
+}
 
 ///|
 /// aggregate.mbt の関数を呼ぶ。名前が無ければ None。

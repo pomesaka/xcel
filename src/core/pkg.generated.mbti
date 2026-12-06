@@ -608,6 +608,7 @@ pub fn Sheet::auto_filter(Self) -> AutoFilter?
 pub fn Sheet::cell_count(Self) -> Int32
 pub fn Sheet::cells(Self) -> Iter[(CellRef, Cell)]
 pub fn Sheet::cf_rules(Self) -> Array[CfEntry]
+pub fn Sheet::column_hidden(Self, Int32) -> Bool
 pub fn Sheet::column_info(Self, Int32) -> ColumnInfo?
 pub fn Sheet::column_width(Self, Int32) -> Double?
 pub fn Sheet::columns(Self) -> Array[ColumnInfo]
@@ -634,16 +635,19 @@ pub fn Sheet::remove_validation(Self, Int32) -> Result[DataValidation, ModelErro
 pub fn Sheet::rewrite_formulas(Self, (String, String, Int32, Int32) -> String?) -> Result[Array[CellRef], ModelError]
 pub fn Sheet::row_cells(Self, Int32) -> Array[(Int32, Cell)]
 pub fn Sheet::row_height(Self, Int32) -> Double
+pub fn Sheet::row_hidden(Self, Int32) -> Bool
 pub fn Sheet::row_info(Self, Int32) -> RowInfo?
 pub fn Sheet::rows_with_info(Self) -> Array[(Int32, RowInfo)]
 pub fn Sheet::set(Self, CellRef, Cell) -> Result[Unit, ModelError]
 pub fn Sheet::set_auto_filter(Self, AutoFilter?) -> Result[Unit, ModelError]
+pub fn Sheet::set_column_hidden(Self, Int32, Int32, Bool) -> Result[Unit, ModelError]
 pub fn Sheet::set_column_width(Self, Int32, Int32, Double?) -> Result[Unit, ModelError]
 pub fn Sheet::set_default_col_width(Self, Double?) -> Unit
 pub fn Sheet::set_default_row_height(Self, Double) -> Unit
 pub fn Sheet::set_freeze(Self, Freeze?) -> Result[Unit, ModelError]
 pub fn Sheet::set_kind(Self, SheetKind) -> Unit
 pub fn Sheet::set_row_height(Self, Int32, Int32, Double?) -> Result[Unit, ModelError]
+pub fn Sheet::set_row_hidden(Self, Int32, Int32, Bool) -> Result[Unit, ModelError]
 pub fn Sheet::set_row_info(Self, Int32, RowInfo?) -> Result[Unit, ModelError]
 pub fn Sheet::set_style(Self, CellRef, Int32) -> Result[Unit, ModelError]
 pub fn Sheet::set_visibility(Self, SheetVisibility) -> Unit

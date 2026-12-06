@@ -108,6 +108,22 @@ test "parse_remote: set、changes、save の引数" {
       "b.xlsx POST /api/cols/width {\"sheet\":\"First\",\"at\":1,\"count\":3,\"width\":12}",
     ),
     (
+      ["hide-rows", "b.xlsx", "3:5"],
+      "b.xlsx POST /api/rows/hidden {\"sheet\":\"First\",\"at\":2,\"count\":3,\"hidden\":true}",
+    ),
+    (
+      ["show-rows", "b.xlsx", "--sheet", "S", "4"],
+      "b.xlsx POST /api/rows/hidden {\"sheet\":\"S\",\"at\":3,\"count\":1,\"hidden\":false}",
+    ),
+    (
+      ["hide-cols", "b.xlsx", "b:d"],
+      "b.xlsx POST /api/cols/hidden {\"sheet\":\"First\",\"at\":1,\"count\":3,\"hidden\":true}",
+    ),
+    (
+      ["show-cols", "b.xlsx", "C"],
+      "b.xlsx POST /api/cols/hidden {\"sheet\":\"First\",\"at\":2,\"count\":1,\"hidden\":false}",
+    ),
+    (
       ["format", "b.xlsx", "a1:b2", "--bold"],
       "b.xlsx POST /api/format {\"sheet\":\"First\",\"range\":\"A1:B2\",\"bold\":true}",
     ),
@@ -195,6 +211,13 @@ test "parse_remote: 引数の誤りを断る" {
     ["col-width", "b", "3", "10"],
     ["col-width", "b", "D:B", "10"],
     ["col-width", "b", "B", "10", "x"],
+    ["hide-rows", "b"],
+    ["hide-rows", "b", "0"],
+    ["hide-rows", "b", "5:3"],
+    ["hide-rows", "b", "C"],
+    ["hide-rows", "b", "3", "x"],
+    ["show-cols", "b", "3"],
+    ["hide-cols", "b", "D:B"],
     ["format", "b", "--bold"],
     ["format", "b", "ZZZ", "--bold"],
     ["format", "b", "A1", "--bold", "--no-bold"],
