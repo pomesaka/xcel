@@ -40,6 +40,10 @@ priv struct SheetView {
   /// 塊の番号（chunk_key）から、取り終えたら true、取りにいっている間は false。
   /// 取れなかった塊も false のまま残し、取り直さない（失敗は帯に出す）。
   chunks : Map[Int32, Bool]
+  /// 塊の番号から、最後に見える範囲に入った描画の番号（tick）。古いものから捨てる（evict_chunks）
+  used : Map[Int32, Int32]
+  /// 塊を取りにいく描画のたびに増やす
+  mut tick : Int32
   /// change で塊を捨てるたびに増やす。古い要求の返事を捨てるのに使う。
   mut generation : Int32
   /// オートフィルター（/api/sheet の filter）。見出しのセルに ▼ を描く
@@ -318,6 +322,8 @@ fn SheetView::from_json(j : Json) -> SheetView {
     chunk_cols: @cmp.maximum(1, num(chunk.bind(fn(c) { item(c, 1) })).to_int()),
     cells: Map([]),
     chunks: Map([]),
+    used: Map([]),
+    tick: 0,
     generation: 0,
     filter: field(j, "filter").bind(sheet_filter_of_json),
   }
@@ -327,6 +333,12 @@ fn SheetView::from_json(j : Json) -> SheetView {
 /// 塊の番号を 1 つの数に。列の塊は 16384 / 32 = 512 個までなので、1024 倍で重ならない。
 fn chunk_key(cr : Int32, cc : Int32) -> Int32 {
   cr * 1024 + cc
+}
+
+///|
+/// chunk_key の逆。
+fn chunk_of_key(k : Int32) -> (Int32, Int32) {
+  (k / 1024, k % 1024)
 }
 
 ///|
@@ -346,6 +358,61 @@ fn SheetView::cell(self : SheetView, r : Int32, c : Int32) -> CellData? {
 }
 
 ///|
+/// 塊 (cr, cc) の範囲のセルを捨てる。
+fn SheetView::clear_chunk_cells(
+  self : SheetView,
+  cr : Int32,
+  cc : Int32,
+) -> Unit {
+  let r_from = cr * self.chunk_rows
+  let c_from = cc * self.chunk_cols
+  for r in r_from..<(r_from + self.chunk_rows) {
+    match self.cells.get(r) {
+      Some(row) => {
+        for c in c_from..<(c_from + self.chunk_cols) {
+          row.remove(c)
+        }
+        if row.is_empty() {
+          self.cells.remove(r)
+        }
+      }
+      None => ()
+    }
+  }
+}
+
+///|
+/// 持っておく塊の数の上限。シート全体を見て回ると、塊を捨てなければ画面のヒープは塊の数だけ増える
+/// （619 行 × 686 列の実際のブックで 245 個、GC の後に 49MB）。縦と横に 1 往復ずつした分（その本で 57 個）は
+/// 取り直さずに戻れる数にした。
+let chunk_cap = 96
+
+///|
+/// 持っている塊が chunk_cap を超えたら、今の見える範囲に入っていない塊を、最後に見えたのが古いものから捨てる。
+/// 取りにいっている塊（false）は捨てない。
+fn SheetView::evict_chunks(self : SheetView) -> Unit {
+  let extra = self.chunks.length() - chunk_cap
+  if extra <= 0 {
+    return
+  }
+  let old = []
+  for k, done in self.chunks {
+    let t = self.used.get(k).unwrap_or(0)
+    if done && t < self.tick {
+      old.push((t, k))
+    }
+  }
+  old.sort_by((a, b) => a.0.compare(b.0))
+  for i in 0..<@cmp.minimum(extra, old.length()) {
+    let k = old[i].1
+    let (cr, cc) = chunk_of_key(k)
+    self.clear_chunk_cells(cr, cc)
+    self.chunks.remove(k)
+    self.used.remove(k)
+  }
+}
+
+///|
 /// 届いた塊を入れる。前に持っていた同じ範囲のセルは捨てる（値が消えたセルを残さない）。
 fn SheetView::put_chunk(
   self : SheetView,
@@ -353,17 +420,7 @@ fn SheetView::put_chunk(
   cc : Int32,
   j : Json,
 ) -> Unit {
-  let r_from = cr * self.chunk_rows
-  let c_from = cc * self.chunk_cols
-  for r in r_from..<(r_from + self.chunk_rows) {
-    match self.cells.get(r) {
-      Some(row) =>
-        for c in c_from..<(c_from + self.chunk_cols) {
-          row.remove(c)
-        }
-      None => ()
-    }
-  }
+  self.clear_chunk_cells(cr, cc)
   // 塊の罫線の表。セルの 7 つ目はこの表の位置で、同じ罫線のセルは同じ Sides を指す
   let borders : Array[Sides?] = match field(j, "borders") {
     Some(Array(list)) => list.map(parse_sides)
@@ -919,6 +976,15 @@ fn request_chunks(
       want.push((m.r0 / sv.chunk_rows, m.c0 / sv.chunk_cols))
     }
   }
+  sv.tick += 1
+  for k in want {
+    sv.used.set(chunk_key(k.0, k.1), sv.tick)
+  }
+  // 取りにいっている間は捨てない。列の幅を合わせる処理（resize.mbt）は、持っている塊と取った塊を合わせて測るので、
+  // 取り終えるまでの描画で、持っていた塊を捨てると測り損なう
+  if app.in_flight == 0 {
+    sv.evict_chunks()
+  }
   for k in want {
     if !sv.chunks.contains(chunk_key(k.0, k.1)) {
       fetch_chunk(app, sv, k, fn(_) { () })
@@ -979,7 +1045,15 @@ fn fetch_chunk(
 fn refetch_chunks(app : App) -> Unit {
   guard app.sheet is Some(sv) else { return }
   sv.generation += 1
+  // 見えていない塊のセルは、取り直すまで描かないので捨てる（残すと、塊の印が無いので evict_chunks が捨てられない）
+  for k, _ in sv.chunks {
+    if sv.used.get(k).unwrap_or(0) < sv.tick {
+      let (cr, cc) = chunk_of_key(k)
+      sv.clear_chunk_cells(cr, cc)
+    }
+  }
   sv.chunks.clear()
+  sv.used.clear()
   schedule(app)
 }
 
