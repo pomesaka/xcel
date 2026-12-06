@@ -429,7 +429,8 @@ fn reverse_of_reply(reply : Json) -> (String, Json)? {
 /// 行と列の口の返事から 1 歩を作る。path は送った口、body は送った本文。
 /// 隠すは返事の before（expect 付き）を 1 つずつ戻す本文に、大きさは before を範囲の並びにした 1 つの本文に、挿入と削除は
 /// 返事の undo（reverse_of_reply）にする。
-/// 戻せない削除（undo が null）と、何も変わらなかったときは None。layout は、隠すと大きさの歩の並びの版（LineStep）。
+/// 戻せない削除（undo が null）と、何も変わらなかった（版が本文の base から上がらない）ときは None。layout は、隠すと大きさの歩の
+/// 並びの版（LineStep）。
 fn line_step_of_reply(
   path : String,
   body : Json,
@@ -441,6 +442,11 @@ fn line_step_of_reply(
     return None
   }
   let made = v.to_int()
+  // 本文の base（読んだ版）から版が上がっていなければ、何も変えていない。返事の before は書いた範囲を全部並べるので、
+  // 同じ大きさの書き直しでも空でなく、歩を積むと何も戻らない ⌘Z が 1 回挟まる
+  if field(body, "base") is Some(Number(b, ..)) && b.to_int() == made {
+    return None
+  }
   let redo = [(path, with_sheet_base(body, sheet, made))]
   if field(reply, "edit") is Some(_) {
     return reverse_of_reply(reply).map(u => {
