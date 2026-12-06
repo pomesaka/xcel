@@ -19,6 +19,8 @@ priv struct Clip {
   cut : Bool
   /// 切り取りを 1 回だけ貼るための番号。同じ画面で切り取った範囲かを比べる
   id : Int32
+  /// コピーか切り取りをした画面（App の client）。この画面のコピーかを比べる。古い data-xcel に無ければ ""
+  client : String
 }
 
 ///|
@@ -30,6 +32,7 @@ fn Clip::to_json(self : Clip) -> Json {
     "range": Json::string(merge_a1(self.range)),
     "cut": Json::boolean(self.cut),
     "id": Json::number(self.id.to_double()),
+    "client": Json::string(self.client),
   }
 }
 
@@ -50,6 +53,10 @@ fn clip_of_json(j : Json) -> Clip? {
     range: { r0: r.start.row, c0: r.start.col, r1: r.end.row, c1: r.end.col, },
     cut: o.get("cut") is Some(True),
     id: id.to_int(),
+    client: match o.get("client") {
+      Some(String(c)) => c
+      _ => ""
+    },
   })
 }
 
@@ -336,12 +343,25 @@ priv enum PasteKind {
 /// path が空（--demo）なら、別の --demo の画面と区別できないので、同じブックと見なさずタブ区切りで貼る。
 /// 切り取りは、この画面で切り取ったまま、まだ貼っていない範囲だけを貼る（Excel と同じく 1 回だけ）。
 /// 貼った後に同じクリップボードを貼り直すと、空にした元の範囲を写してしまうため。
-fn paste_kind(clip : Clip?, path : String, mine : Clip?) -> PasteKind {
+/// この画面（client）でコピーした範囲で、点線を捨てた後（番地のずれる編集か Esc。clip_after_event）は、範囲を読み直さず
+/// タブ区切りで貼る。読み直すと、行が足された後なら、ずれた別のセルを写すため（コピーしたときの文字はクリップボードにある）。
+/// 別の画面のコピーは、その画面の点線が残っているかを知れないので、読み直す。
+fn paste_kind(
+  clip : Clip?,
+  path : String,
+  mine : Clip?,
+  client : String,
+) -> PasteKind {
   match clip {
     Some(c) if path != "" && c.path == path && c.cut && mine != Some(c) =>
       Refuse(
         "切り取った範囲は 1 回だけ、切り取った画面でだけ貼れる。もう一度切り取ってから貼る",
       )
+    Some(c) if path != "" &&
+      c.path == path &&
+      client != "" &&
+      c.client == client &&
+      mine != Some(c) => FromText
     Some(c) if path != "" && c.path == path => FromBook(c)
     _ => FromText
   }

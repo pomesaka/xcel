@@ -19,6 +19,7 @@ fn copy_selection(app : App, cut : Bool) -> Bool {
     range: m,
     cut,
     id: app.clip_seq,
+    client: app.client,
   }
   app.clip = Some(clip)
   schedule(app)
@@ -61,7 +62,7 @@ fn paste_clipboard(app : App, html : String, text : String) -> Bool {
   }
   app.edit_error = ""
   show_errors(app)
-  match paste_kind(clip, app.path, app.clip) {
+  match paste_kind(clip, app.path, app.clip, app.client) {
     Refuse(why) => {
       app.edit_error = why
       show_errors(app)

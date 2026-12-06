@@ -36,6 +36,7 @@ test "html_of: data-xcel に元の場所を入れ、clip_of_json で読み戻せ
     range: { r0: 1, c0: 0, r1: 2, c1: 1, },
     cut: true,
     id: 3,
+    client: "",
   }
   let html = html_of([["<a>", "&"]], Some(clip))
   assert_true(html.contains("<td>&lt;a&gt;</td><td>&amp;</td>"))
@@ -136,13 +137,14 @@ test "paste_writes: タブ区切りは打ったときと同じに読み、欠け
 
 ///|
 test "paste_kind: 同じブックは読み直して写し、切り取りはこの画面のまだ貼っていない範囲だけ" {
-  let clip = (path : String, cut : Bool, id : Int32) => {
+  let clip = (path : String, cut : Bool, id : Int32, client : String) => {
     let c : Clip = {
       path,
       sheet: "S",
       range: { r0: 0, c0: 0, r1: 0, c1: 0, },
       cut,
       id,
+      client,
     }
     c
   }
@@ -151,43 +153,64 @@ test "paste_kind: 同じブックは読み直して写し、切り取りはこ�
     ("data-xcel が無い", None, "/b.xlsx", None, "text"),
     (
       "別のブック",
-      Some(clip("/a.xlsx", false, 1)),
+      Some(clip("/a.xlsx", false, 1, "me")),
       "/b.xlsx",
       None,
       "text",
     ),
     (
-      "同じブックのコピー",
-      Some(clip("/b.xlsx", false, 1)),
+      "別の画面の同じブックのコピー",
+      Some(clip("/b.xlsx", false, 1, "other")),
       "/b.xlsx",
       None,
       "book",
     ),
     (
-      "この画面で切り取ったまま",
-      Some(clip("/b.xlsx", true, 2)),
+      "古い data-xcel（client が無い）",
+      Some(clip("/b.xlsx", false, 1, "")),
       "/b.xlsx",
-      Some(clip("/b.xlsx", true, 2)),
+      None,
+      "book",
+    ),
+    (
+      "この画面のコピーの点線が残っている",
+      Some(clip("/b.xlsx", false, 1, "me")),
+      "/b.xlsx",
+      Some(clip("/b.xlsx", false, 1, "me")),
+      "book",
+    ),
+    (
+      "この画面のコピーで、点線を捨てた後（行が足された）",
+      Some(clip("/b.xlsx", false, 1, "me")),
+      "/b.xlsx",
+      None,
+      "text",
+    ),
+    (
+      "この画面で切り取ったまま",
+      Some(clip("/b.xlsx", true, 2, "me")),
+      "/b.xlsx",
+      Some(clip("/b.xlsx", true, 2, "me")),
       "book",
     ),
     (
       "切り取りを貼った後",
-      Some(clip("/b.xlsx", true, 2)),
+      Some(clip("/b.xlsx", true, 2, "me")),
       "/b.xlsx",
       None,
       "refuse",
     ),
     (
       "別の画面で切り取った",
-      Some(clip("/b.xlsx", true, 2)),
+      Some(clip("/b.xlsx", true, 2, "me")),
       "/b.xlsx",
-      Some(clip("/b.xlsx", false, 3)),
+      Some(clip("/b.xlsx", false, 3, "me")),
       "refuse",
     ),
-    ("--demo どうし", Some(clip("", false, 1)), "", None, "text"),
+    ("--demo どうし", Some(clip("", false, 1, "me")), "", None, "text"),
   ]
   for c in cases {
-    let got = match paste_kind(c.1, c.2, c.3) {
+    let got = match paste_kind(c.1, c.2, c.3, "me") {
       FromBook(_) => "book"
       FromText => "text"
       Refuse(_) => "refuse"
@@ -273,6 +296,7 @@ test "move_of_cut: 選んだ範囲の左上へ、元の大きさで動かす本�
     range: { r0: 1, c0: 0, r1: 2, c1: 1, },
     cut: true,
     id: 1,
+    client: "",
   }
   // (名前, 貼るシート, 選んだ範囲, 先の範囲の期待)
   let cases : Array[(String, String, Merge, Merge)] = [
@@ -309,6 +333,7 @@ test "clip_after_event: 番地のずれる編集で範囲を捨て、ほかの e
     range: { r0: 1, c0: 0, r1: 2, c1: 1, },
     cut: true,
     id: 1,
+    client: "",
   }
   // (event, 残るか)
   let cases : Array[(String, Bool)] = [
@@ -320,6 +345,8 @@ test "clip_after_event: 番地のずれる編集で範囲を捨て、ほかの e
     ("size", true),
     ("merge", true),
     ("rules", true),
+    ("hidden", true),
+    ("autofilter", true),
   ]
   for c in cases {
     let want = if c.1 { Some(clip) } else { None }
