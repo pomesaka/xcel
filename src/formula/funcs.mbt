@@ -800,6 +800,10 @@ fn fn_logical(op : Logical, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
       Error(e) => raise Fail(e)
       Empty => None
       Text(_) if from_ref => None
+      // 直接の文字は、TRUE か FALSE に読めなければ #VALUE!。根拠: Excel（Windows）が保存した値。POI の
+      // FormulaEvalTestData の AND("1",1) は #VALUE!。AND の文書は参照と配列の中の文字を無視するとだけ書き、
+      // 直接の文字には触れていない。Mac の Excel が保存した formulas のコーパスは AND(TRUE,"0") を TRUE とし、
+      // こちらと食い違うので合わせていない
       Text(_) => Some(to_bool(v))
     }
     if b is Some(b) {
