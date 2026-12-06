@@ -858,6 +858,10 @@ fn parse_section(chars : Array[Char]) -> Result[Section, NumFmtError] {
         if starts_with(i, "general") {
           tokens.push(General)
           i = i + 7
+        } else if starts_with(i, "g/標準") {
+          // 日本語版の Excel が General を表す綴り。g の元号より先に見る
+          tokens.push(General)
+          i = i + 4
         } else if starts_with(i, "am/pm") {
           tokens.push(AmPm(String::from_array(chars[i:i + 5].to_owned())))
           i = i + 5
@@ -902,6 +906,7 @@ fn parse_section(chars : Array[Char]) -> Result[Section, NumFmtError] {
               i = i + k
             }
             'g' => {
+              // 日本語でない地域とロケールの指定でも元号の名前を出す。e と違い Microsoft の文書に記述が無い（未検証）
               let k = run(i, 'g')
               tokens.push(EraName(if k > 3 { 3 } else { k }))
               i = i + k
