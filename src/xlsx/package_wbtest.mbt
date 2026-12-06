@@ -110,3 +110,20 @@ test "Package::get は、目次と食い違う部品を断る（回り続けず�
     assert_true(result is None, msg=c.0)
   }
 }
+
+///|
+test "inflate は、書く先が空のまま続けさせる grow を、回らずに断る" {
+  let archive = @zip.Archive()
+  archive.insert("big", Bytes::make(1000, b'a'), compression=Store)
+  let pkg = Package::open(@zip.write(archive))
+  let got = try {
+    pkg.inflate("big", 0, FixedArray::make(10, b'\x00'), (out, pos) => {
+      (out, pos)
+    })
+    |> ignore
+    "展開した"
+  } catch {
+    e => "\{e}"
+  }
+  assert_true(got.contains("no room to inflate into"), msg=got)
+}
