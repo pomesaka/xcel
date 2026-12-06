@@ -1,6 +1,7 @@
 import {
   "moonbitlang/core/json",
   "moonbitlang/core/cmp",
+  "moonbitlang/core/math",
   "pomesaka/xcel/src/view",
   "pomesaka/xcel/src/core",
   "pomesaka/xcel/src/comment",

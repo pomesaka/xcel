@@ -420,7 +420,7 @@ fn selection_range(
   while grew {
     grew = false
     for m in merges {
-      if m.r0 <= r1 && m.r1 >= r0 && m.c0 <= c1 && m.c1 >= c0 {
+      if m.meets({ r0, c0, r1, c1, }) {
         if m.r0 < r0 || m.r1 > r1 || m.c0 < c0 || m.c1 > c1 {
           r0 = @cmp.minimum(r0, m.r0)
           r1 = @cmp.maximum(r1, m.r1)

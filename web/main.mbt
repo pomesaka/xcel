@@ -117,6 +117,8 @@ priv struct App {
   /// 打った値をサーバーで確かめている間（返事か、断りの dialog の答えまで）。この間は編集を始めない
   /// （答えが打ったセルへ選択を戻すので、次のセルに打っていた文字が別のセルに書かれるのを防ぐ）
   mut checking : Bool
+  /// フィルのハンドルを掴んでいる間（fill_ui.mbt）。
+  mut filling : Filling?
 }
 
 ///|
@@ -836,6 +838,7 @@ fn draw(app : App, sv : SheetView) -> Unit {
   draw_comment_marks(app, sv, vw, vh)
   draw_selection(app, sv, vw, vh)
   draw_clip_mark(app, sv, vw, vh)
+  draw_fill_mark(app, sv, vw, vh)
   // 三角は選択の枠の上に描く（1 セルを選んでいると、枠が角の三角を覆うため）
   draw_comment_corners(app, sv, vw, vh)
   report("draw", now() - t0)
@@ -1135,6 +1138,7 @@ fn main {
     rule: None,
     rule_stale: false,
     checking: false,
+    filling: None,
   }
   fetch_text("/api/book", app.token, fn(status, body) {
     if status != 200 {

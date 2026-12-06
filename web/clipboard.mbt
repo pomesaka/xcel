@@ -79,6 +79,26 @@ fn Merge::count(self : Merge) -> Int64 {
 }
 
 ///|
+/// 2 つの範囲が 1 つでもセルを共にするか。
+fn Merge::meets(self : Merge, other : Merge) -> Bool {
+  self.r0 <= other.r1 &&
+  other.r0 <= self.r1 &&
+  self.c0 <= other.c1 &&
+  other.c0 <= self.c1
+}
+
+///|
+/// 2 つの範囲を両方含む、いちばん小さい範囲。
+fn Merge::union(self : Merge, other : Merge) -> Merge {
+  {
+    r0: @cmp.minimum(self.r0, other.r0),
+    c0: @cmp.minimum(self.c0, other.c0),
+    r1: @cmp.maximum(self.r1, other.r1),
+    c1: @cmp.maximum(self.c1, other.c1),
+  }
+}
+
+///|
 /// タブ区切りの文字。Excel と同じく、タブ、改行、" を含むセルは " で囲み、中の " は 2 つにする。行は CRLF で終える。
 fn tsv_of(rows : Array[Array[String]]) -> String {
   let buf = StringBuilder()
@@ -256,6 +276,7 @@ fn paste_writes(
             col: src.origin.1 + j,
           }
           let entry : @view.Entry = match entry {
+            // FIXME: 読めない式をずらさずに写している。フィル（fill.mbt の entry_at）と同じく、断って理由を出す
             Formula(f) if src.shift =>
               Formula(@formula.shift_formula(f, from, at) catch { _ => f })
             v => v
@@ -431,10 +452,7 @@ fn paste_refusal(
     )
   }
   for m in merges {
-    let overlaps = m.r0 <= area.r1 &&
-      m.r1 >= area.r0 &&
-      m.c0 <= area.c1 &&
-      m.c1 >= area.c0
+    let overlaps = m.meets(area)
     let inside = m.r0 >= area.r0 &&
       m.r1 <= area.r1 &&
       m.c0 >= area.c0 &&
