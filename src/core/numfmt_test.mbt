@@ -358,3 +358,166 @@ test "分数の書式" {
     assert_eq((f, x, fmt(f, Number(x))), (f, x, want))
   }
 }
+
+///|
+/// step_decimals の答えが Some なら、NumFmt::parse で読めることも確かめる。
+fn check_step(
+  code : String,
+  up : Bool,
+  shown : String,
+  want : String?,
+) -> Unit raise {
+  let got = @core.step_decimals(code, up, shown~)
+  assert_eq(
+    got,
+    want,
+    msg="\{code} \{if up { "増やす" } else { "減らす" }} \{shown}",
+  )
+  if got is Some(g) {
+    assert_true(@core.NumFmt::parse(g) is Ok(_), msg=g)
+  }
+}
+
+///|
+test "step_decimals: 増やす" {
+  let d29 = "0." + "0".repeat(29)
+  let d30 = "0." + "0".repeat(30)
+  let cases : Array[(String, String?)] = [
+    ("0", Some("0.0")),
+    ("0.00", Some("0.000")),
+    ("#,##0", Some("#,##0.0")),
+    // 桁の後ろの尺度の , より前に足す
+    ("#,##0,", Some("#,##0.0,")),
+    ("000-0000", Some("000-0000.0")),
+    ("0%", Some("0.0%")),
+    ("\"¥\"#,##0", Some("\"¥\"#,##0.0")),
+    ("0\" kg\"", Some("0.0\" kg\"")),
+    ("0\\ \\k\\g", Some("0.0\\ \\k\\g")),
+    ("_(* #,##0_)", Some("_(* #,##0.0_)")),
+    // 引用符、\、角括弧の中の 0 と . は桁と見ない
+    ("0\"0.0\"", Some("0.0\"0.0\"")),
+    ("0\\.0", Some("0\\.0.0")),
+    ("[>100.5]0", Some("[>100.5]0.0")),
+    ("[$¥-411]#,##0", Some("[$¥-411]#,##0.0")),
+    ("[Red]0.00", Some("[Red]0.000")),
+    // 小数の # も小数の桁に数える
+    ("0.0#", Some("0.0#0")),
+    // 指数は仮数の小数を変える
+    ("0.00E+00", Some("0.000E+00")),
+    ("0E+00", Some("0.0E+00")),
+    ("##0.0E+0", Some("##0.00E+0")),
+    // 節ごと
+    ("#,##0_);[Red](#,##0)", Some("#,##0.0_);[Red](#,##0.0)")),
+    ("0.00;-0.00;0.00;@", Some("0.000;-0.000;0.000;@")),
+    // 会計の 0 の節（"-"）は桁が無いので変えない
+    (
+      "_(* #,##0_);_(* \\(#,##0\\);_(* \"-\"_);_(@_)",
+      Some("_(* #,##0.0_);_(* \\(#,##0.0\\);_(* \"-\"_);_(@_)"),
+    ),
+    ("0;@", Some("0.0;@")),
+    // 変えられる節が無い
+    ("yyyy/mm/dd", None),
+    ("h:mm", None),
+    ("mm:ss.0", None),
+    ("[h]:mm:ss", None),
+    ("# ?/?", None),
+    ("@", None),
+    ("\"N/A\"", None),
+    // 30 桁まで。30 桁の節は増やさず、ほかの節だけ増やす
+    (d29, Some(d30)),
+    (d30, None),
+    (d30 + ";0", Some(d30 + ";0.0")),
+    // 読めない書式
+    ("0\"", None),
+  ]
+  for c in cases {
+    check_step(c.0, true, "", c.1)
+  }
+}
+
+///|
+test "step_decimals: 減らす" {
+  let cases : Array[(String, String?)] = [
+    ("0.00", Some("0.0")),
+    ("0.0", Some("0")),
+    ("#,##0.0", Some("#,##0")),
+    ("0.0%", Some("0%")),
+    ("#.##", Some("#.#")),
+    ("0.0E+00", Some("0E+00")),
+    ("0E+00", None),
+    ("0.0;0", Some("0;0")),
+    ("0;0.0", Some("0;0")),
+    ("0", None),
+    ("#,##0_);[Red](#,##0)", None),
+    ("0;@", None),
+    ("yyyy/mm/dd", None),
+    ("0." + "0".repeat(30), Some("0." + "0".repeat(29))),
+  ]
+  for c in cases {
+    check_step(c.0, false, "", c.1)
+  }
+}
+
+///|
+test "step_decimals: General は見えている文字の小数の桁から作る" {
+  // (書式, 増やすか, 見えている文字, 期待)
+  let cases : Array[(String, Bool, String, String?)] = [
+    ("General", true, "1234.5", Some("0.00")),
+    ("General", true, "12", Some("0.0")),
+    ("", true, "", Some("0.0")),
+    ("General", true, "-0.25", Some("0.000")),
+    ("General", true, "1.2E+10", Some("0.00E+00")),
+    // 数でない文字は小数 0 桁（E を含んでも指数にしない）
+    ("General", true, "TRUE", Some("0.0")),
+    ("General", true, "Hello", Some("0.0")),
+    ("General", true, "v1.25", Some("0.0")),
+    ("General", false, "Yes", None),
+    ("General", false, "1234.5", Some("0")),
+    ("General", false, "1.25", Some("0.0")),
+    ("General", false, "12", None),
+    ("General", false, "", None),
+  ]
+  for c in cases {
+    check_step(c.0, c.1, c.2, c.3)
+  }
+}
+
+///|
+test "step_decimals: 当てた形式の表示の小数が 1 桁ずつ変わる" {
+  let cases : Array[(String, Double, String)] = [
+    ("0%", 0.1234, "12.3%"),
+    ("\"¥\"#,##0", 1234.56, "¥1,234.6"),
+    ("0.00E+00", 12345.0, "1.235E+04"),
+  ]
+  for c in cases {
+    let next = @core.step_decimals(c.0, true, shown="").unwrap()
+    assert_eq(fmt(next, Number(c.1)), c.2, msg=c.0)
+  }
+}
+
+///|
+test "step_decimals: 増やして減らすと元に戻る" {
+  let heads = ["", "\"¥\"", "[Red]", "_("]
+  let ints = ["0", "#,##0", "#,##0,", "#"]
+  let tails = ["", "%", "E+00", "_)", "\" kg\""]
+  for h in heads {
+    for i in ints {
+      for d in [0, 1, 2, 29] {
+        for t in tails {
+          let sec = h + i + (if d > 0 { "." + "0".repeat(d) } else { "" }) + t
+          for code in [sec, sec + ";" + sec, sec + ";" + sec + ";" + sec + ";@"] {
+            guard @core.step_decimals(code, true, shown="") is Some(up) else {
+              fail("増やせない: \{code}")
+            }
+            assert_true(@core.NumFmt::parse(up) is Ok(_), msg=up)
+            assert_eq(
+              @core.step_decimals(up, false, shown=""),
+              Some(code),
+              msg=code,
+            )
+          }
+        }
+      }
+    }
+  }
+}

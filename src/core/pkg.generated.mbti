@@ -79,6 +79,8 @@ pub fn serial_to_date(Int32) -> Date?
 
 pub fn serial_to_datetime(Double, subsecond_digits? : Int32) -> DateTime?
 
+pub fn step_decimals(String, Bool, shown~ : String) -> String?
+
 pub fn time_to_fraction(Int32, Int32, Double) -> Double
 
 pub fn weekday(Int32) -> Weekday?

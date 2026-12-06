@@ -347,6 +347,8 @@ const INDEX_TAIL : String =
   #|
   #|  /* メニュー。帯の下に浮く面 */
   #|  .fmt-wrap { position: relative; display: inline-flex; }
+  #|  /* 小数の桁の増やすと減らすは対なので、折り返しても離さない */
+  #|  .fmt-pair { display: inline-flex; gap: var(--space-1); }
   #|  .fmt-pop { position: absolute; top: calc(100% + var(--space-1)); right: 0; z-index: 5; box-sizing: border-box;
   #|    padding: var(--space-1); border: 1px solid var(--border); border-radius: var(--radius-card);
   #|    background: var(--popover); color: var(--popover-foreground); box-shadow: var(--shadow-md); }
@@ -453,8 +455,10 @@ const INDEX_TAIL : String =
   #|<button class="fmt-btn" type="button" aria-pressed="false" data-align="center" aria-label="中央揃え" title="中央揃え" tabindex="-1" aria-disabled="true"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 5H3"/><path d="M17 12H7"/><path d="M19 19H5"/></svg></button>
   #|<button class="fmt-btn" type="button" aria-pressed="false" data-align="right" aria-label="右揃え" title="右揃え" tabindex="-1" aria-disabled="true"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 5H3"/><path d="M21 12H9"/><path d="M21 19H7"/></svg></button>
   #|<span class="fmt-sep" aria-hidden="true"></span>
-  #|<div class="fmt-wrap"><button id="fmt-num" class="fmt-btn fmt-text" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="fmt-num-menu" title="表示の形式" tabindex="-1" aria-disabled="true">形式<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
-  #|<div id="fmt-num-menu" class="fmt-pop fmt-list" role="menu" aria-label="表示の形式" hidden><button class="fmt-item" role="menuitem" data-num="General" type="button" tabindex="-1"><span>標準</span><span class="fmt-eg">1234.5</span></button><button class="fmt-item" role="menuitem" data-num="#,##0" type="button" tabindex="-1"><span>数値</span><span class="fmt-eg">1,235</span></button><button class="fmt-item" role="menuitem" data-num="#,##0.00" type="button" tabindex="-1"><span>小数2桁</span><span class="fmt-eg">1,234.50</span></button><button class="fmt-item" role="menuitem" data-num="0%" type="button" tabindex="-1"><span>パーセント</span><span class="fmt-eg">45%</span></button><button class="fmt-item" role="menuitem" data-num="yyyy/mm/dd" type="button" tabindex="-1"><span>日付</span><span class="fmt-eg">2026/12/06</span></button><button class="fmt-item" role="menuitem" data-num="@" type="button" tabindex="-1"><span>文字列</span><span class="fmt-eg">001</span></button></div></div>
+  #|<div class="fmt-wrap"><button id="fmt-num" class="fmt-btn fmt-text" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="fmt-num-menu" aria-label="表示の形式" title="表示の形式" tabindex="-1" aria-disabled="true"><span class="fmt-num-name">形式</span><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
+  #|<div id="fmt-num-menu" class="fmt-pop fmt-list" role="menu" aria-label="表示の形式" hidden></div></div>
+  #|<span class="fmt-pair"><button class="fmt-btn fmt-text" type="button" data-decimals="up" aria-label="小数の桁を増やす" title="小数の桁を増やす" tabindex="-1" aria-disabled="true">.0<sup>+</sup></button>
+  #|<button class="fmt-btn fmt-text" type="button" data-decimals="down" aria-label="小数の桁を減らす" title="小数の桁を減らす" tabindex="-1" aria-disabled="true">.0<sup>−</sup></button></span>
   #|<span class="fmt-sep" aria-hidden="true"></span>
   #|<button id="fmt-merge" class="fmt-btn fmt-text" type="button" data-merge="merge" data-own title="選んだ範囲を結合" tabindex="-1" aria-disabled="true"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M12 3v6"/><path d="M12 15v6"/><path d="M3 9h18"/><path d="M3 15h18"/></svg>結合</button>
   #|<button id="fmt-unmerge" class="fmt-btn fmt-text" type="button" data-merge="unmerge" data-own title="範囲に掛かる結合を解除" tabindex="-1" aria-disabled="true"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M12 9v6"/><path d="M3 9h18"/><path d="M3 15h18"/></svg>解除</button>
