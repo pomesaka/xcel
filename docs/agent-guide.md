@@ -262,8 +262,8 @@ xcel table plan.xlsx --sheet WBS --header-rows 3 --range A3:F40 --as xwb \
 `xcel row-height`と`xcel col-width`は、範囲の行か列の大きさだけを変え、隠す、書式、グループは残す。値と式は変えない。
 
 - 行は`3`か`3:8`（1 から数える）、列は`C`か`C:F`で渡す。1 回に 65,536 本まで。大きさは 10 進の数だけを受ける
-- 返事は `{"version", "sheet", "axis": "rows"|"cols", "at": 0 から数えた行か列, "count", "size", "before": [{"at", "count", "size", "expect"}], "skipped": [{"at", "count", "size"}]}`。`before`は変える前の大きさを、同じ大きさが続く範囲にまとめたもの（`null`は既定）。項目の`expect`は書いた後の大きさ。何も変わらなければ版は上がらない
-- 元に戻すは、`before`の項目を 1 つずつ、`size`を`height`か`width`に替えて HTTP の口へ送る。`expect`の付いた本文は、今の大きさが`expect`と違う行か列（書いた後にほかで変えたもの）を書かず、`skipped`に今の大きさを返す
+- 返事は `{"version", "sheet", "axis": "rows"|"cols", "at": 0 から数えた行か列, "count", "size", "before": [{"at", "count", "height" か "width", "expect"}], "skipped": [{"at", "count", "height" か "width"}]}`。`before`は変える前の大きさを、同じ大きさが続く範囲にまとめたもの（`null`は既定）。項目の`expect`は書いた後の大きさ。何も変わらなければ版は上がらない
+- 元に戻すは、`before`の項目に`sheet`を足して 1 つずつ HTTP の口へ送る（欄は本文と同じ`height`か`width`）。`expect`の付いた本文は、今の大きさが`expect`と違う行か列（書いた後にほかで変えたもの）を書かず、`skipped`に今の大きさを返す
 - 大きさの変更は`xcel changes`に入らない
 - 保存は、行の`ht`と`customHeight`、`<cols>`の`<col>`の範囲と`width`と`customWidth`だけを書き、ほかの属性は元のまま残す
 - HTTP は`POST /api/rows/height`（`{"sheet", "at", "count"?, "height": 数 | null, "expect"?: 数 | null, "base"?}`）と`POST /api/cols/width`（`"width"`）

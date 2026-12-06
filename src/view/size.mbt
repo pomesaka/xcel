@@ -26,8 +26,8 @@ pub fn size_limit(axis : @core.Axis) -> Double {
 }
 
 ///|
-/// 大きさの欄の名前（`height` か `width`）。
-fn size_key(axis : @core.Axis) -> String {
+/// 大きさの欄の名前（`height` か `width`）。本文と、返事の before と skipped の項目が使う。
+pub fn size_key(axis : @core.Axis) -> String {
   match axis {
     Rows => "height"
     Cols => "width"

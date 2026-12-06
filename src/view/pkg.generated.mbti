@@ -162,6 +162,8 @@ pub fn sheet_route(String) -> SheetOp?
 
 pub fn size_json(Double?) -> @json.Json
 
+pub fn size_key(@core.Axis) -> String
+
 pub fn size_limit(@core.Axis) -> Double
 
 pub fn size_path(@core.Axis) -> String

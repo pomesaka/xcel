@@ -1,8 +1,8 @@
 ///|
 /// POST /api/rows/height と /api/cols/width。本文の形は @view.parse_size_body。返すのは（状態の番号, 返事, event: size で流すか）。
-/// 返事は `{"version", "sheet", "axis": "rows"|"cols", "at", "count", "size", "before": [{"at", "count", "size", "expect"}],
-/// "skipped": [{"at", "count", "size"}]}`。before は替える前の大きさを、同じ大きさが続く行か列ごとにまとめたもの
-/// （null は既定）。項目の expect は書いた後の大きさ。元に戻すは、これを 1 つずつ送る。本文の expect と今の大きさが違う
+/// 返事は `{"version", "sheet", "axis": "rows"|"cols", "at", "count", "size", "before": [{"at", "count", "height" か "width", "expect"}],
+/// "skipped": [{"at", "count", "height" か "width"}]}`。before は替える前の大きさを、同じ大きさが続く行か列ごとにまとめたもの
+/// （null は既定）。項目の expect は書いた後の大きさ。元に戻すは、これに sheet を足して 1 つずつ送る（欄は本文と同じ）。本文の expect と今の大きさが違う
 /// 行か列は書かず、skipped に今の大きさを返す（元に戻すが、後からほかで変えた大きさを上書きしない）。
 /// 大きさは値と式を変えないので、再計算せず、人の変更の記録（changes）にも入れない。断るとき（4xx）は何も変えない。
 fn handle_size(
@@ -61,23 +61,23 @@ fn handle_size(
     "size": size_json(req.size),
     "before": Json::array(
       before.map(b => {
-        let j : Json = {
+        let j : Map[String, Json] = {
           "at": Json::number(b.0.to_double()),
           "count": Json::number(b.1.to_double()),
-          "size": size_json(b.2),
           "expect": size_json(req.size),
         }
-        j
+        j[@view.size_key(axis)] = size_json(b.2)
+        Json::object(j)
       }),
     ),
     "skipped": Json::array(
       skipped.map(b => {
-        let j : Json = {
+        let j : Map[String, Json] = {
           "at": Json::number(b.0.to_double()),
           "count": Json::number(b.1.to_double()),
-          "size": size_json(b.2),
         }
-        j
+        j[@view.size_key(axis)] = size_json(b.2)
+        Json::object(j)
       }),
     ),
   }
