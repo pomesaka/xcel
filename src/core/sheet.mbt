@@ -314,6 +314,12 @@ fn RowCells::remove(self : RowCells, col : Int32) -> Unit {
 }
 
 ///|
+fn RowCells::shrink_to_fit(self : RowCells) -> Unit {
+  self.cols.shrink_to_fit()
+  self.cells.shrink_to_fit()
+}
+
+///|
 fn RowCells::length(self : RowCells) -> Int32 {
   self.cols.length()
 }
@@ -501,6 +507,16 @@ pub fn Sheet::cells_within(self : Sheet, r : Range) -> Array[(CellRef, Cell)] {
     }
   })
   out
+}
+
+///|
+/// 行ごとのセルの並びを、今のセルの数の大きさに詰める。ファイルを読み終えた後に 1 回呼ぶ。
+/// WHY: 読むときは並びの末尾に足していくので、並びの容量が倍々に伸び、余りが残る。実際のブック（42 万セル）で
+/// 容量の和がセルの数の 1.5 倍になり、詰めるとモデルが 13.2MB から 8.6MB になった（2026-12-06）
+pub fn Sheet::shrink_to_fit(self : Sheet) -> Unit {
+  for _, rd in self.rows {
+    rd.cells.shrink_to_fit()
+  }
 }
 
 ///|

@@ -888,6 +888,7 @@ pub fn Sheet::set_row_hidden(Self, Int32, Int32, Bool) -> Result[Unit, ModelErro
 pub fn Sheet::set_row_info(Self, Int32, RowInfo?) -> Result[Unit, ModelError]
 pub fn Sheet::set_style(Self, CellRef, Int32) -> Result[Unit, ModelError]
 pub fn Sheet::set_visibility(Self, SheetVisibility) -> Unit
+pub fn Sheet::shrink_to_fit(Self) -> Unit
 pub fn Sheet::tables(Self) -> Array[Table]
 pub fn Sheet::used_range(Self) -> Range?
 pub fn Sheet::validation_at(Self, CellRef) -> DataValidation?
