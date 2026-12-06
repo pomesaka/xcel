@@ -36,6 +36,16 @@ test "文書の例: 検索/行列" {
     // COLUMNS: https://support.microsoft.com/en-us/excel/functions/columns-function
     doc("COLUMNS", "=COLUMNS(C1:E4)", Exact(n(3))),
     doc("COLUMNS", "=COLUMNS({1,2,3;4,5,6})", Exact(n(3))),
+    // FORMULATEXT: https://support.microsoft.com/en-us/excel/functions/formulatext-function
+    // C2 の式が、=TODAY() を持つ A2 の式を文字で返す。A2 の値は doc の既定の今日
+    doc(
+      "FORMULATEXT",
+      "=FORMULATEXT(A2)",
+      Exact(t("=TODAY()")),
+      at="C2",
+      cells=[("A2", n(46000))],
+      formulas=[("A2", "=TODAY()")],
+    ),
     // HLOOKUP: https://support.microsoft.com/en-us/excel/functions/hlookup-function
     doc(
       "HLOOKUP",
@@ -104,9 +114,12 @@ test "文書の例: 検索/行列" {
     doc("INDEX", "=SUM(INDEX(A1:C11, 0, 3, 1))", Exact(n(216)), cells=fruit()),
     doc("INDEX", "=SUM(B2:INDEX(A2:C6, 5, 2))", Rounded(2.42, 2), cells=fruit()),
     // INDIRECT: https://support.microsoft.com/en-us/excel/functions/indirect-function
-    // 文書の 3 行目（定義された名前 George）は、表の行が名前を持てないので入れていない
     doc("INDIRECT", "=INDIRECT(A2)", Exact(n(1.333)), cells=indirect()),
     doc("INDIRECT", "=INDIRECT(A3)", Exact(n(45)), cells=indirect()),
+    // B4 に定義した名前 George を、A4 の文字 "George" が指す
+    doc("INDIRECT", "=INDIRECT(A4)", Exact(n(10)), cells=indirect(), names=[
+      ("George", "Sheet1!$B$4"),
+    ]),
     doc("INDIRECT", "=INDIRECT(\"B\"&A5)", Exact(n(62)), cells=indirect()),
     // LOOKUP: https://support.microsoft.com/en-us/excel/functions/lookup-function
     doc(
@@ -142,7 +155,8 @@ test "文書の例: 検索/行列" {
     ),
     doc("OFFSET", "=OFFSET(D3, -3, -3)", Exact(err(Ref)), cells=offset()),
     // ROW: https://support.microsoft.com/en-us/excel/functions/row-function
-    // 文書の =ROW() の行（結果 2）は、式を置いたセルが書かれていないので入れていない
+    // =ROW() の式のセルは書かれていない。表を A1 に貼ると見出しが 1 行目で、この式は 2 行目に来る（結果も 2）ので A2 に置いた
+    doc("ROW", "=ROW()", Exact(n(2)), at="A2"),
     doc("ROW", "=ROW(C10)", Exact(n(10))),
     // ROWS: https://support.microsoft.com/en-us/excel/functions/rows-function
     doc("ROWS", "=ROWS(C1:E4)", Exact(n(4))),
