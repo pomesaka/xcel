@@ -19,6 +19,8 @@ pub fn evaluate(Expr, Env, array? : Bool) -> Val
 
 pub fn formula_pieces(String) -> Array[FormulaPiece]
 
+pub fn formula_shift(read? : (String) -> Expr?) -> (String, Int32, Int32) -> String?
+
 pub fn function_args(String) -> Array[String]?
 
 pub fn hyperlink_target(Expr, Env) -> String?

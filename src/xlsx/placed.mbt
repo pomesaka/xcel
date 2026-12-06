@@ -220,9 +220,19 @@ fn TablePlace::after(
   edits : ArrayView[@core.LineEdit],
 ) -> Result[@core.Table, String] {
   let mut t = self.table
+  // モデルに入らなかった表の計算列の式は、部品の式に編集を当て直して書く（table_formula_after）ので、
+  // 式を読む基準の最初のデータの行が動く編集は書けない。モデルの表は、モデルの式から書く
+  let calculated = self.table.columns.iter().any(c => c.calculated is Some(_))
   for e in edits {
     match t.after_edit(e) {
-      Ok(x) => t = x
+      Ok(x) => {
+        if self.model is None && calculated && t.moves_calculated_base(x, e) {
+          return Err(
+            "the table \{t.name} was not read (see warnings), so its first data row with a calculated column cannot be inserted or deleted",
+          )
+        }
+        t = x
+      }
       Err(m) => return Err(m)
     }
   }

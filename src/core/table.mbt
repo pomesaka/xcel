@@ -232,8 +232,7 @@ fn new_column_names(taken : Array[TableColumn], count : Int32) -> Array[String] 
 /// - 列の削除: 消す列を表から外す。表の列が全部消えるなら断る
 /// - 帯の編集（セルの挿入と削除）は、表のセルを動かすなら断る。Excel も「テーブル内のセルを移動しようとしている」で断る
 ///
-/// 計算列か集計の式があれば、最初のデータの行への挿入と、その行を含む削除も断る。式の A1 の参照を、Excel がどの行を基準に
-/// 読むかを確かめていないため。FIXME: Excel が最初のデータの行の挿入と削除で calculatedColumnFormula をどう書くかを確かめる。
+/// 計算列と集計の式の綴りは、行の編集の計画（Sheet::plan_line_edit）が Table::calculated_base を基準に書き換える。
 /// FIXME: 見出しか集計の行の削除、データの行と列の全部の削除、表を丸ごと含む帯の編集は、Excel は受ける（未検証）。今は断る
 ///
 /// 表のオートフィルターは、範囲を Table::inner_after で、条件の列を filter_col_after で動かす（xlsx の保存が部品の
@@ -256,6 +255,48 @@ pub fn Table::after_edit(self : Table, e : LineEdit) -> Result[Table, String] {
     filter_col_after(af.range, range, edits[:], c.col).map(col => { ..c, col, })
   })
   Ok({ ..moved, auto_filter: Some({ range, columns, }), })
+}
+
+///|
+/// 表の計算列の式（最初のデータの行のセルに置いた式の綴り。Excel が保存したブックの calculatedColumnFormula が
+/// そう書かれている）を、行の編集の後にどの行から見た式にするか。
+priv enum CalculatedBase {
+  /// 新しい最初のデータの行は、編集の前にもあった行。値は、その行の編集の前の位置と元の最初のデータの行の差
+  Before(Int32)
+  /// 新しい最初のデータの行は、編集で足した行。値は、動いた元の最初のデータの行から新しい最初のデータの行への差
+  Inserted(Int32)
+}
+
+///|
+/// t は編集の前、x は編集の後（Table::after_edit）の表。moves は表のシートの行を動かす編集か。
+/// FIXME: 最初のデータの行への挿入（Inserted）は、データの行より上を相対で指す参照（前の行との差など）が、
+/// 元の最初のデータの行から見た位置のまま足した行へ写る。Excel が計算列の式をどう直すかは文書で確かめられなかった
+fn Table::calculated_base(
+  t : Table,
+  x : Table,
+  edit : LineEdit,
+  moves : Bool,
+) -> CalculatedBase {
+  guard moves && edit.axis() is Rows && edit.across() is Whole else {
+    return Before(0)
+  }
+  let old_first = t.range.start.row + t.header_rows
+  let new_first = x.range.start.row + x.header_rows
+  match edit.cell_before({ row: new_first, col: x.range.start.col, }) {
+    Some(c) => Before(c.row - old_first)
+    None => Inserted(new_first - edit.index(old_first).unwrap_or(old_first))
+  }
+}
+
+///|
+/// 行の編集が、計算列の式を読む基準の行（最初のデータの行）を動かすか。xlsx の保存が、モデルに入らなかった表
+/// （計算列の式をモデルから書けない）への編集を断るのに使う。after は編集の後（Table::after_edit）の表。
+pub fn Table::moves_calculated_base(
+  self : Table,
+  after : Table,
+  edit : LineEdit,
+) -> Bool {
+  !(self.calculated_base(after, edit, true) is Before(0))
 }
 
 ///|
@@ -303,21 +344,6 @@ fn Table::after_edit_shape(self : Table, e : LineEdit) -> Result[Table, String] 
       Err("shifting cells of the table \{name} is not supported")
     } else {
       Ok(self)
-    }
-  }
-  let has_formulas = self.columns
-    .iter()
-    .any(c => c.calculated is Some(_) || c.totals_formula is Some(_))
-  if has_formulas && e.axis() is Rows {
-    let first = range.start.row + self.header_rows
-    let touches = match e {
-      Insert(at~, ..) => self.header_rows > 0 && at == first
-      Delete(at~, count~, ..) => at <= first && first <= at + count - 1
-    }
-    if touches {
-      return Err(
-        "inserting or deleting the first data row of the table \{name} with a calculated column or totals formula is not supported",
-      )
     }
   }
   let past_edge = Err("the table \{name} would go past the edge of the sheet")
@@ -651,4 +677,55 @@ pub fn Workbook::check_column_deletes(
     }
   }
   Ok(())
+}
+
+///|
+/// 行の挿入で表に足したデータの行の、計算列のセルに式を書く。式は計算列の式（最初のデータの行から見た綴り）を
+/// その行へ shift でずらしたもの。書式は挿入が写したものを残す。書いたセルを返す。編集を当てた後に呼ぶ。
+/// 表の中への挿入だけが表のデータの行を足す（Table::after_edit）ので、足した行が編集の後の表のデータの行にあれば書く。
+/// FIXME: 計算列に、計算列の式と違う式か値の例外のセルがあっても書く。Excel が例外のある列の足した行に
+/// 計算列の式を入れるかは文書で確かめていない
+pub fn Workbook::fill_calculated_rows(
+  self : Workbook,
+  sheet : String,
+  edit : LineEdit,
+  shift : FormulaShift,
+) -> Result[Array[CellRef], ModelError] {
+  guard edit is Insert(axis=Rows, at~, count~, across=Whole) else {
+    return Ok([])
+  }
+  guard self.sheet(sheet) is Some(s) else { return Err(NoSheet(sheet)) }
+  // 読めない式があれば何も書かずに断るので、式を全部作ってから書く
+  let planned : Array[(CellRef, String)] = []
+  for t in s.tables {
+    guard t.data_rows() is Some((first, last)) else { continue }
+    let from = @cmp.maximum(at, first)
+    let to = @cmp.minimum(at + count - 1, last)
+    for k, c in t.columns {
+      guard c.calculated is Some(text) else { continue }
+      let col = t.range.start.col + k
+      for row = from; row <= to; row = row + 1 {
+        guard shift(text, row - first, 0) is Some(f) else {
+          return Err(
+            UnreadableFormula("表 \{t.name} の計算列の式", text),
+          )
+        }
+        planned.push(({ row, col, }, f))
+      }
+    }
+  }
+  let written = []
+  for p in planned {
+    let (at, text) = p
+    let formula = Some({ text, kind: Normal, })
+    let cell = match s.get(at) {
+      Some(x) => x.with_value(Empty).with_formula(formula)
+      None => Cell::new(Empty).with_formula(formula)
+    }
+    match s.set(at, cell) {
+      Ok(_) => written.push(at)
+      Err(e) => return Err(e)
+    }
+  }
+  Ok(written)
 }

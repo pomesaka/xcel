@@ -284,6 +284,47 @@ test "読めずにモデルに入らなかった表の中への列の挿入と�
 }
 
 ///|
+test "読めずにモデルに入らなかった表の計算列は、最初のデータの行への挿入とその行の削除を断り、中への挿入は通す" {
+  // 列の数が範囲の幅と違うので読めない。計算列の式は部品の式に編集を当て直して書く
+  let narrow = "<table \{table_ns} id=\"1\" displayName=\"T1\" ref=\"A2:B5\"><tableColumns count=\"1\">" +
+    "<tableColumn id=\"1\" name=\"a\"><calculatedColumnFormula>A3*2</calculatedColumnFormula></tableColumn>" +
+    "</tableColumns></table>"
+  let cases : Array[(String, @core.LineEdit, Bool)] = [
+    (
+      "最初のデータの行への挿入",
+      Insert(axis=Rows, at=2, count=1, across=Whole),
+      true,
+    ),
+    (
+      "最初のデータの行の削除",
+      Delete(axis=Rows, at=2, count=1, across=Whole),
+      true,
+    ),
+    (
+      "データの行の間への挿入",
+      Insert(axis=Rows, at=3, count=1, across=Whole),
+      false,
+    ),
+    (
+      "表の上への挿入",
+      Insert(axis=Rows, at=0, count=1, across=Whole),
+      false,
+    ),
+  ]
+  for c in cases {
+    let (what, e, refuse) = c
+    let book = @xlsx.Book::open(@testbook.build(placed_parts(table=narrow)))
+    let refused = try {
+      book.check_line_edit("S", e)
+      false
+    } catch {
+      _ => true
+    }
+    assert_eq(refused, refuse, msg=what)
+  }
+}
+
+///|
 test "同じシートの、名前が大文字小文字だけ違う読めなかった表に、モデルの表の列の名前を書かない" {
   let rel = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
   let parts = @testbook.with_part(
@@ -417,4 +458,43 @@ test "見出しの書き換えで直した条件付き書式と入力規則の�
   let now = book.workbook.sheet("S").unwrap()
   assert_eq(reopened.conditional_formats(), now.conditional_formats())
   assert_eq(reopened.validations(), now.validations())
+}
+
+///|
+test "表のデータの行への挿入で計算列の足した行に書いた式と、書き換えた計算列の式を保存する" {
+  let table = "<table \{table_ns} id=\"1\" displayName=\"Tbl\" ref=\"A2:B5\"><tableColumns count=\"2\">" +
+    "<tableColumn id=\"1\" name=\"a\"/>" +
+    "<tableColumn id=\"2\" name=\"b\"><calculatedColumnFormula>A3*2</calculatedColumnFormula></tableColumn>" +
+    "</tableColumns></table>"
+  // (挿入の位置（0 から）, 足した行の式のセル, その式, 部品の計算列の式)
+  let cases : Array[(Int32, String, String, String)] = [
+    (2, "B3", "A3*2", "A3*2"), // 最初のデータの行
+    (3, "B4", "A4*2", "A3*2"), // データの行の間
+  ]
+  for c in cases {
+    let (at, cell, formula, calculated) = c
+    let (book, xml) = table_saved(table, calc => {
+      calc
+      .edit_lines("S", Insert(axis=Rows, at~, count=1, across=Whole))
+      .unwrap()
+      |> ignore
+    })
+    let a = @core.CellRef::parse(cell).unwrap()
+    assert_eq(
+      book.workbook
+      .sheet("S")
+      .unwrap()
+      .get(a)
+      .bind(x => x.formula)
+      .map(f => f.text),
+      Some(formula),
+      msg=cell,
+    )
+    assert_true(
+      xml.contains(
+        "<calculatedColumnFormula>\{calculated}</calculatedColumnFormula>",
+      ),
+      msg=xml,
+    )
+  }
 }
