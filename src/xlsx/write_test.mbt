@@ -1007,7 +1007,6 @@ fn patch(
   fill? : @core.FillPatch,
   horizontal? : @core.HAlign,
   wrap? : Bool,
-  border? : @core.BorderPatch,
 ) -> @core.FormatPatch {
   {
     num_fmt: num_fmt.map(c => @core.NumFmtSpec::Code(c)),
@@ -1015,7 +1014,6 @@ fn patch(
     fill,
     horizontal,
     wrap,
-    border,
   }
 }
 
@@ -1254,7 +1252,7 @@ test "共有文字列の count は、保存した後の t=\"s\" のセルの数�
     (book : @xlsx.Book) => {
       @calc.Calc::new(book.workbook, today=0).edit_lines(
         "S",
-        Delete(axis=Rows, at~, count=1),
+        Delete(axis=Rows, at~, count=1, across=Whole),
       )
       |> ignore
     }
@@ -1409,4 +1407,52 @@ test "共有の文字の部品が無いブックは、読みを <is> の <rPh> �
     .map(c => (c.value, c.phonetic)),
     Some((Text("東京<"), Some("トウキョウ&"))),
   )
+}
+
+///|
+test "足す先の要素（numFmts、fonts、fills、cellXfs、dxfs）の無い styles.xml でも、CT_Stylesheet の順に作って保存し、開き直すと同じ書式" {
+  let font = "<fonts count=\"1\"><font/></fonts>"
+  let fill = "<fills count=\"2\"><fill><patternFill patternType=\"none\"/></fill><fill><patternFill patternType=\"gray125\"/></fill></fills>"
+  let xfs = "<cellXfs count=\"1\"><xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\"/></cellXfs>"
+  let all = patch(num_fmt="0.000", bold=true, fill=SolidFill(Rgb(0xFFFF8800)))
+  // (styles.xml の中身, 当てる指定)
+  let cases : Array[(String, @core.FormatPatch)] = [
+    (font + xfs, patch(fill=SolidFill(Rgb(0xFFFF8800)))),
+    (fill + xfs, patch(bold=true)),
+    (font + fill, all),
+    (font + fill + xfs + "<tableStyles count=\"0\"/>", all),
+    ("", all),
+  ]
+  for c in cases {
+    let parts = @testbook.with_part(
+      wb_parts(),
+      "xl/styles.xml",
+      Some(@testbook.styles_xml(c.0)),
+    )
+    let book = @xlsx.Book::open(@testbook.build(parts))
+    let st = book.workbook.styles
+    let style = st.with_format(0, c.1).unwrap()
+    let dxf : @core.DiffFormat = {
+      num_fmt: None,
+      bold: Some(true),
+      italic: None,
+      font_color: None,
+      fill: None,
+    }
+    let _ = st.with_dxf(dxf, reuse_from=0)
+    let saved = book.save()
+    let text = unzip(saved).get("xl/styles.xml").unwrap()
+    // 作った要素は CT_Stylesheet の順に並ぶ
+    let at = [
+      "<numFmts", "<fonts", "<fills", "<borders", "<cellXfs", "<dxfs", "<tableStyles",
+    ].filter_map(name => text.find(name))
+    assert_eq(at, at.copy()..sort(), msg=text)
+    let again = @xlsx.Book::open(saved).workbook.styles
+    assert_eq(again.fonts, st.fonts, msg=text)
+    assert_eq(again.fills, st.fills, msg=text)
+    assert_eq(again.cell_formats, st.cell_formats, msg=text)
+    assert_eq(again.dxfs, st.dxfs, msg=text)
+    assert_eq(again.custom_num_fmts(), st.custom_num_fmts(), msg=text)
+    assert_eq(again.cell_formats[style], st.cell_formats[style])
+  }
 }

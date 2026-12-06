@@ -30,6 +30,8 @@ pub fn axis_name(@core.Axis) -> String
 
 pub fn border_json(@core.Border, @core.ColorContext) -> @json.Json
 
+pub fn border_line_name(@core.BorderLine) -> String
+
 pub fn border_op_name(@core.BorderOp) -> String
 
 pub fn call_at(String, Int32) -> (String, Int32)?
@@ -41,6 +43,8 @@ pub fn cell_format(@core.Workbook, @core.Cell?, @core.ColorContext) -> CellForma
 pub fn cell_view(@core.Workbook, @core.Sheet, @core.CellRef) -> CellView?
 
 pub let cell_write_limit : Int32
+
+pub fn cells_edit_path(Bool) -> String
 
 pub fn cf_rule_json(@core.CfEntry, @core.StyleTable) -> @json.Json
 
@@ -108,6 +112,8 @@ pub fn line_edit_json(@core.LineEdit) -> @json.Json
 
 pub fn line_edit_path(@core.LineEdit) -> String
 
+pub fn line_edit_refusal(@core.ModelError) -> String?
+
 pub fn line_edit_route(String) -> ((Int32, Int32) -> @core.LineEdit)?
 
 pub let line_limit : Int32
@@ -129,6 +135,8 @@ pub fn parse_autofilter_body(@json.Json, (String) -> @core.AutoFilter?) -> Resul
 pub fn parse_border_line(String) -> @core.BorderLine?
 
 pub fn parse_border_op(String) -> @core.BorderOp?
+
+pub fn parse_cells_body(@json.Json, Bool) -> Result[CellsBody, String]
 
 pub fn parse_cf_rule(@json.Json, @core.StyleTable) -> Result[CfRuleSpec, String]
 
@@ -152,6 +160,8 @@ pub fn parse_merge_body(@json.Json, MergeOp) -> Result[MergeBody, String]
 
 pub fn parse_move_body(@json.Json) -> Result[MoveBody, String]
 
+pub fn parse_range_border(String?, String?) -> Result[@core.RangeBorder?, String]
+
 pub fn parse_read_query(@json.Json) -> Result[ReadQuery, String]
 
 pub fn parse_row_number(StringView) -> Int32?
@@ -163,6 +173,8 @@ pub fn parse_rule_body(@json.Json, RuleOp) -> Result[RuleBody, String]
 pub fn parse_set_body(@json.Json) -> Result[SetBody, String]
 
 pub fn parse_sheet_body(@json.Json, SheetOp) -> Result[SheetBody, String]
+
+pub fn parse_shift(String, Bool) -> Result[@core.CellShift, String]
 
 pub fn parse_size_body(@json.Json, @core.Axis) -> Result[SizeBody, String]
 
@@ -205,6 +217,8 @@ pub fn sheet_op_name(SheetOp) -> String
 pub fn sheet_path(SheetOp) -> String
 
 pub fn sheet_route(String) -> SheetOp?
+
+pub fn shift_name(@core.CellShift) -> String
 
 pub fn size_json(Double?) -> @json.Json
 
@@ -284,6 +298,15 @@ pub(all) struct CellWrite {
   style : StyleWrite?
   kind : FormulaKindWrite?
 }
+
+pub(all) struct CellsBody {
+  sheet : String
+  range : @core.Range
+  shift : @core.CellShift
+  base : Int32?
+}
+pub fn CellsBody::edit(Self) -> @core.LineEdit
+pub fn CellsBody::to_json(Self) -> @json.Json
 
 #derive(Eq, @debug.Debug)
 pub(all) enum CfFormat {

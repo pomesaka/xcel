@@ -177,6 +177,14 @@ let commands : Array[(String, String, String)] = [
     "delete-cols", "xcel delete-cols <book> [--sheet S] <列> [<列の数>]", "動いている xcel-serve を通して、<列> から列を消す。消えたセルを指す参照は #REF! になる",
   ),
   (
+    "insert-cells", "xcel insert-cells <book> [--sheet S] <範囲> --shift down|right",
+    "動いている xcel-serve を通して、<範囲> にセルを足し、元のセルを下か右へずらす（Excel のセルの挿入）。ずれるのは範囲の列（右なら行）の帯の中だけ",
+  ),
+  (
+    "delete-cells", "xcel delete-cells <book> [--sheet S] <範囲> --shift up|left",
+    "動いている xcel-serve を通して、<範囲> のセルを消し、下か右のセルを詰める（Excel のセルの削除）。消えたセルを指す参照は #REF! になる",
+  ),
+  (
     "move", "xcel move <book> [--sheet S] [--to-sheet T] <範囲> <先の左上>",
     "動いている xcel-serve を通して、範囲を動かす（Excel の切り取りと貼り付け）。動いたセルを指す式は動いた先を指し、上書きしたセルを指す参照は #REF! になる",
   ),
@@ -217,7 +225,7 @@ fn usage_of(name : String) -> String {
 }
 
 ///|
-let usage : String = "usage: xcel <sheets|read|find|table|cf|validations|diff|dump|resave|set|format|row-height|col-width|hide-rows|show-rows|hide-cols|show-cols|filter|merge|unmerge|set-validation|delete-validation|set-cf|delete-cf|add-sheet|rename-sheet|delete-sheet|insert-rows|delete-rows|insert-cols|delete-cols|move|sort|changes|save|comments|reply|resolve|channels|channel> …  (xcel --help)"
+let usage : String = "usage: xcel <sheets|read|find|table|cf|validations|diff|dump|resave|set|format|row-height|col-width|hide-rows|show-rows|hide-cols|show-cols|filter|merge|unmerge|set-validation|delete-validation|set-cf|delete-cf|add-sheet|rename-sheet|delete-sheet|insert-rows|delete-rows|insert-cols|delete-cols|insert-cells|delete-cells|move|sort|changes|save|comments|reply|resolve|channels|channel> …  (xcel --help)"
 
 ///|
 /// --help の文。
@@ -644,7 +652,7 @@ fn execute(
 /// 値を読む問いで、計算の結果を持たない式（ほかの道具で書いたファイルで起きる）か、Excel が揮発性とする関数（TODAY、OFFSET など）を
 /// 使う式があれば、先に計算して埋める（Calc::recalc_missing。ほかの計算の結果を持つセルは、ファイルの値のまま残す）。
 /// 計算する式が無ければ、計算は値を変えないので、評価器が要るときまで作らない（多くのブックはこれで済む）。
-/// FIXME: now は 1900 年基準のシリアル値。1904 年基準のブックの TODAY() と NOW() は 1462 日ずれる
+/// now は 1900 年基準のシリアル値で、1904 年基準のブックでは TODAY() と NOW() がブックの基準にずらして返す。
 fn file_source(
   book : @xlsx.Book,
   query : @view.ReadQuery,

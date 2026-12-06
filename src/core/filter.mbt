@@ -259,11 +259,26 @@ pub fn AutoFilter::after_edit(
 ///|
 /// 列の編集の後の、オートフィルターの列の位置。old は編集の前の範囲、new は後の範囲、col は old の左から数えた位置。
 /// 列が消えれば None。モデル（AutoFilter::after_edit）と xlsx の書き戻し（filterColumn の colId）が同じ決まりで数え直すため、ここだけで決める。
+/// 帯の列の編集は、範囲が全部帯の中のときだけ列を動かす（帯の外か一部だけ掛かる範囲は LineEdit::range が動かさない）。
 pub fn filter_col_after(
   old : Range,
   new : Range,
   edits : ArrayView[LineEdit],
   col : Int32,
 ) -> Int32? {
-  index_after(edits, Cols, old.start.col + col).map(c => c - new.start.col)
+  let mut r = old
+  let mut c = old.start.col + col
+  for e in edits {
+    if e.axis() is Cols && e.cover(r) is Inside {
+      match e.index(c) {
+        Some(x) => c = x
+        None => return None
+      }
+    }
+    match e.range(r) {
+      Some(x) => r = x
+      None => return None
+    }
+  }
+  Some(c - new.start.col)
 }

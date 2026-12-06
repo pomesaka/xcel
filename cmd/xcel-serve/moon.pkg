@@ -27,4 +27,9 @@ pkgtype(kind: "executable")
 
 import {
   "pomesaka/xcel/src/testbook",
+  "moonbitlang/core/archive/zip",
 } for "wbtest"
+
+options(
+  "allow-experimental-packages": [ "moonbitlang/core/archive/zip" ],
+)

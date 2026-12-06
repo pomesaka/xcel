@@ -21,7 +21,7 @@ priv enum Criteria {
 /// 空のセルを 0 として扱う」（https://support.microsoft.com/en-us/office/countifs-function-dda3dc6e-f74e-4aee-88bc-aa8c2a866842）。
 /// FIXME: `""`、`"="`、`"<>"` の違いと、数値の条件が数値に読める文字列のセルに当たることは、
 /// 公式の文書に無く、Excel の実機でも確かめていない。
-fn parse_criteria(c : @core.Value, today : Int32) -> Criteria {
+fn parse_criteria(c : @core.Value, env : Env) -> Criteria {
   match c {
     Number(n) => Num(Eq, n)
     Bool(b) => BoolC(Eq, b)
@@ -52,7 +52,7 @@ fn parse_criteria(c : @core.Value, today : Int32) -> Criteria {
           Str(op, "")
         }
       }
-      match text_to_number(rest, today) {
+      match text_to_number(rest, env) {
         Some(n) => return Num(op, n)
         None => ()
       }
@@ -89,14 +89,14 @@ fn num_cmp(x : Double, y : Double) -> Int32 {
 
 ///|
 /// セルの値が条件に当たるか。<> は、型の違う値（空を含む）にも当たる。
-fn Criteria::matches(self : Criteria, v : @core.Value, today : Int32) -> Bool {
+fn Criteria::matches(self : Criteria, v : @core.Value, env : Env) -> Bool {
   match self {
     EmptyOnly => v is Empty
     NonEmpty => !(v is Empty)
     Num(op, n) => {
       let x = match v {
         Number(x) => Some(x)
-        Text(s) => text_to_number(s, today)
+        Text(s) => text_to_number(s, env)
         _ => None
       }
       match x {

@@ -87,6 +87,12 @@ pub fn weekday(Int32) -> Weekday?
 
 // Types and methods
 #derive(Eq, @debug.Debug)
+pub(all) enum Across {
+  Whole
+  Band(first~ : Int32, last~ : Int32)
+}
+
+#derive(Eq, @debug.Debug)
 pub(all) struct AutoFilter {
   range : Range
   columns : Array[FilterColumn]
@@ -174,6 +180,14 @@ pub(all) struct CellRef {
 pub fn CellRef::parse(StringView) -> Self?
 pub fn CellRef::parse_ascii(BytesView) -> Self?
 pub fn CellRef::to_a1(Self) -> String
+
+#derive(Eq, @debug.Debug)
+pub(all) enum CellShift {
+  Down
+  Right
+  Up
+  Left
+}
 
 #derive(Eq, @debug.Debug)
 pub(all) struct CfBand {
@@ -340,6 +354,8 @@ pub(all) enum DateSystem {
   Date1900
   Date1904
 }
+pub fn DateSystem::from_1900(Self, Double) -> Double
+pub fn DateSystem::to_1900(Self, Double) -> Double
 
 #derive(Eq, @debug.Debug)
 pub(all) struct DateTime {
@@ -462,8 +478,8 @@ pub(all) struct FormatPatch {
   fill : FillPatch?
   horizontal : HAlign?
   wrap : Bool?
-  border : BorderPatch?
 }
+pub fn FormatPatch::none() -> Self
 
 #derive(Eq, @debug.Debug)
 pub(all) struct Formula {
@@ -512,14 +528,18 @@ pub fn LayoutPart::name(Self) -> String
 
 #derive(Eq, @debug.Debug)
 pub(all) enum LineEdit {
-  Insert(axis~ : Axis, at~ : Int32, count~ : Int32)
-  Delete(axis~ : Axis, at~ : Int32, count~ : Int32)
+  Insert(axis~ : Axis, at~ : Int32, count~ : Int32, across~ : Across)
+  Delete(axis~ : Axis, at~ : Int32, count~ : Int32, across~ : Across)
 }
+pub fn LineEdit::across(Self) -> Across
 pub fn LineEdit::axis(Self) -> Axis
 pub fn LineEdit::below(Self) -> Range
 pub fn LineEdit::cell(Self, CellRef) -> CellRef?
 pub fn LineEdit::cell_before(Self, CellRef) -> CellRef?
+pub fn LineEdit::cells(Range, CellShift) -> Self
 pub fn LineEdit::check(Self) -> Result[Unit, ModelError]
+pub fn LineEdit::covers(Self, Range) -> Bool
+pub fn LineEdit::in_band(Self, CellRef) -> Bool
 pub fn LineEdit::index(Self, Int32) -> Int32?
 pub fn LineEdit::index_before(Self, Int32) -> Int32?
 pub fn LineEdit::pos(Self, CellRef) -> Int32
@@ -578,6 +598,8 @@ pub(all) enum ModelError {
   NoSheet(String)
   SplitsArray(String, Range)
   SplitsMerge(String, Range)
+  SplitsSpill(String, Range)
+  SplitsFilter(String, Range)
   UnreadableFormula(String, String)
   LastVisibleSheet(String)
   OverlappingValidation(Range, Range)
@@ -623,7 +645,7 @@ pub(all) enum NotRestored {
 pub struct NumFmt {
   // private fields
 }
-pub fn NumFmt::format(Self, Value, locale? : Locale) -> Display
+pub fn NumFmt::format(Self, Value, locale? : Locale, date_system? : DateSystem) -> Display
 pub fn NumFmt::parse(String) -> Result[Self, NumFmtError]
 pub fn NumFmt::summary(Self) -> NumFmtSummary
 pub fn NumFmt::temporal(Self) -> TemporalKind?
@@ -879,6 +901,7 @@ pub struct StyleTable {
   dxfs : Array[DiffFormat]
   // private fields
 }
+pub fn StyleTable::border_derived_from(Self, Int32) -> Int32?
 pub fn StyleTable::check_num_fmt(Self, NumFmtSpec) -> Result[Unit, NumFmtError]
 pub fn StyleTable::colors(Self) -> ColorContext
 pub fn StyleTable::custom_num_fmts(Self) -> Array[(Int32, String)]
@@ -893,11 +916,11 @@ pub fn StyleTable::num_fmt_id_of(Self, NumFmtSpec) -> Result[Int32, NumFmtError]
 pub fn StyleTable::num_fmt_of(Self, Int32) -> Result[NumFmt, NumFmtError]
 pub fn StyleTable::num_fmt_spec_code(Self, NumFmtSpec) -> String?
 pub fn StyleTable::set_colors(Self, ColorContext) -> Unit
-pub fn StyleTable::set_kin(Self, xfs~ : Array[Int32], fonts~ : Array[Int32]) -> Unit
+pub fn StyleTable::set_kin(Self, xfs~ : Array[Int32], fonts~ : Array[Int32], borders? : Array[Int32]) -> Unit
 pub fn StyleTable::set_locale(Self, Locale) -> Unit
 pub fn StyleTable::set_num_fmt(Self, Int32, String) -> Unit
 pub fn StyleTable::with_dxf(Self, DiffFormat, reuse_from~ : Int32) -> Int32
-pub fn StyleTable::with_format(Self, Int32, FormatPatch) -> Result[Int32, NumFmtError]
+pub fn StyleTable::with_format(Self, Int32, FormatPatch, border? : BorderPatch) -> Result[Int32, NumFmtError]
 pub fn StyleTable::with_num_fmt(Self, Int32, Int32) -> Int32
 
 #derive(Eq, @debug.Debug)

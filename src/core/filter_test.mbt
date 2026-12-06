@@ -333,12 +333,12 @@ test "AutoFilter::after_edit: 列の編集で条件の列を数え直す" {
   let cases : Array[(String, @core.LineEdit, @core.AutoFilter?)] = [
     (
       "範囲の左に挿入すると範囲がずれ、位置は変わらない",
-      Insert(axis=Cols, at=0, count=1),
+      Insert(axis=Cols, at=0, count=1, across=Whole),
       Some({ ..af, range: @core.Range::parse("C1:E9").unwrap(), }),
     ),
     (
       "範囲の中に挿入すると、後ろの列の位置がずれる",
-      Insert(axis=Cols, at=2, count=1),
+      Insert(axis=Cols, at=2, count=1, across=Whole),
       Some({
         range: @core.Range::parse("B1:E9").unwrap(),
         columns: [
@@ -349,7 +349,7 @@ test "AutoFilter::after_edit: 列の編集で条件の列を数え直す" {
     ),
     (
       "条件の列を消すと、その条件が消える",
-      Delete(axis=Cols, at=1, count=1),
+      Delete(axis=Cols, at=1, count=1, across=Whole),
       Some({
         range: @core.Range::parse("B1:C9").unwrap(),
         columns: [{ col: 1, criterion: vals(["c"]), }],
@@ -357,7 +357,7 @@ test "AutoFilter::after_edit: 列の編集で条件の列を数え直す" {
     ),
     (
       "範囲を全部消すと無くなる",
-      Delete(axis=Cols, at=1, count=3),
+      Delete(axis=Cols, at=1, count=3, across=Whole),
       None,
     ),
   ]

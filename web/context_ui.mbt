@@ -155,10 +155,28 @@ fn on_menu_item(app : App, act : String) -> Unit {
       send_line_edit(app, sv, act == "insert", axis, at, count)
     (Cells(m), "insert") => show_menu(app, InsertLines(m))
     (Cells(m), "delete") => show_menu(app, DeleteLines(m))
-    (InsertLines(m) | DeleteLines(m), _) =>
-      if shift_target(m, act) is Some(Lines(axis~, at~, count~)) {
-        send_line_edit(app, sv, target is InsertLines(_), axis, at, count)
+    (InsertLines(m) | DeleteLines(m), _) => {
+      let insert = target is InsertLines(_)
+      match second_step(m, act, insert) {
+        Some(WholeLines(axis~, at~, count~)) =>
+          send_line_edit(app, sv, insert, axis, at, count)
+        Some(ShiftCells(range, shift)) => {
+          let body : @view.CellsBody = {
+            sheet: sv.name,
+            range,
+            shift,
+            base: Some(app.version),
+          }
+          post_line(
+            app,
+            @view.cells_edit_path(insert),
+            body.to_json(),
+            what="セル",
+          )
+        }
+        None => ()
       }
+    }
     (Cells(_), "cut" | "copy") => copy_selection(app, act == "cut") |> ignore
     (Cells(_), "paste") => {
       // 許可を聞いている間に、別のシートかブックを開くか、選び直していたら貼らない（⌘V は押したときの選択に貼る）
@@ -256,9 +274,9 @@ fn send_line_edit(
   count : Int32,
 ) -> Unit {
   let edit : @core.LineEdit = if insert {
-    Insert(axis~, at~, count~)
+    Insert(axis~, at~, count~, across=Whole)
   } else {
-    Delete(axis~, at~, count~)
+    Delete(axis~, at~, count~, across=Whole)
   }
   post_line(app, @view.line_edit_path(edit), {
     "sheet": Json::string(sv.name),
@@ -310,11 +328,16 @@ fn sort_region(
 
 ///|
 /// 行と列の口へ送る。通った後の形は event で取り直す。断られたら帯に出す。
-fn post_line(app : App, path : String, body : Json) -> Unit {
+fn post_line(
+  app : App,
+  path : String,
+  body : Json,
+  what~ : String = "行か列",
+) -> Unit {
   post_json(path, app.token, body.stringify(), fn(status, text) {
     let reply = @json.parse(text) catch { _ => Json::null() }
     if status != 200 {
-      app.edit_error = "行か列を変えられなかった（\{status}）: " +
+      app.edit_error = "\{what}を変えられなかった（\{status}）: " +
         str(field(reply, "error")).unwrap_or(text)
       show_errors(app)
       return

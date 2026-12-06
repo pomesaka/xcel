@@ -131,6 +131,14 @@ fn Anchor::after_one(
   self : Anchor,
   e : @core.LineEdit,
 ) -> Result[Anchor, String] {
+  // 帯の編集は、図の下のセルを動かすなら断り、動かさないなら図もそのまま
+  if e.across() is Band(..) {
+    return match self.cells() {
+      Some(r) if e.below().overlaps(r) =>
+        Err("shifting cells under a drawing is not supported")
+      _ => Ok(self)
+    }
+  }
   let axis = e.axis()
   match self {
     Absolute => Ok(self)
@@ -213,6 +221,16 @@ fn TablePlace::after_one(
   e : @core.LineEdit,
 ) -> Result[@core.Range, String] {
   let name = self.part
+  // 帯の編集（セルの挿入と削除）は、表のセルを動かすなら断り、動かさないなら表もそのまま。
+  // Excel も、表のセルをずらすセルの挿入と削除を断る（「テーブル内のセルを移動しようとしている」）。
+  // FIXME: Excel が表を丸ごと含む帯の編集で表を動かすかは、実機で確かめていない。今は断る
+  if e.across() is Band(..) {
+    return if e.below().overlaps(range) {
+      Err("shifting cells of the table \{name} is not supported")
+    } else {
+      Ok(range)
+    }
+  }
   // 計算列と集計の式の A1 の参照を、Excel がどの行を基準に読むか（最初のデータの行か）は確かめていない。
   // 最初のデータの行が変わる編集では、式をずらす向きが決まらないので断る。
   // FIXME: Excel が最初のデータの行の挿入と削除で calculatedColumnFormula をどう書くかを、保存した XML で確かめる
@@ -337,6 +355,23 @@ fn Placed::check(
     for a in d.anchors {
       if a.after(edits) is Err(m) {
         raise fail(part, m)
+      }
+    }
+  }
+  // 帯の編集は、メモのあるセルを動かすなら断る。FIXME: Excel はメモをセルと一緒に動かす（未検証）。
+  // 保存の vml の位置を帯ごとに当て直す作りを確かめていないので、今は断る
+  if self.notes is Some(n) {
+    for c in n.cells {
+      let mut now : @core.CellRef? = Some(c)
+      for e in edits {
+        guard now is Some(at) else { break }
+        if e.across() is Band(..) && e.below().overlaps({ start: at, end: at, }) {
+          raise fail(
+            part,
+            "shifting the cell \{at.to_a1()} with a note is not supported",
+          )
+        }
+        now = e.cell(at)
       }
     }
   }

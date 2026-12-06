@@ -808,12 +808,18 @@ pub fn NumFmt::temporal(self : NumFmt) -> TemporalKind? {
 }
 
 ///|
-/// 値を表示の文字にする。
+/// 値を表示の文字にする。date_system は値のシリアル値の基準。
+/// 1904 年基準でずらすのは日付だけで、経過時間（`[h]`）は長さなのでずらさない。
 pub fn NumFmt::format(
   self : NumFmt,
   v : Value,
   locale~ : Locale = Locale::en_us(),
+  date_system~ : DateSystem = Date1900,
 ) -> Display {
+  let v = match (v, self.temporal()) {
+    (Number(x), Some(DateValue)) => Value::Number(date_system.to_1900(x))
+    (v, _) => v
+  }
   match v {
     Empty => { text: "", color: None, }
     Bool(b) => { text: if b { "TRUE" } else { "FALSE" }, color: None, }

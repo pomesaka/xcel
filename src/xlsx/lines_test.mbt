@@ -108,7 +108,7 @@ fn model_view(
 ///|
 test "行の編集を保存すると、部品の行、セル、範囲、式、名前を書き直し、読み直すと今のモデルと同じ" {
   let (out, reopened, book) = row_edited([
-    ("S", Insert(axis=Rows, at=1, count=1)),
+    ("S", Insert(axis=Rows, at=1, count=1, across=Whole)),
   ])
   let s = out.get("xl/worksheets/sheet1.xml").unwrap()
   // (含む文字, 含むか)
@@ -143,7 +143,7 @@ test "行の編集を保存すると、部品の行、セル、範囲、式、�
   )
   // ユーザー設定のビューのオートフィルターもずらす
   let (views, _, _) = row_edited(
-    [("S", Insert(axis=Rows, at=1, count=1))],
+    [("S", Insert(axis=Rows, at=1, count=1, across=Whole))],
     parts=rows_parts(
       s_after="<customSheetViews><customSheetView guid=\"{0}\"><autoFilter ref=\"A1:C6\"/></customSheetView></customSheetViews>",
     ),
@@ -169,24 +169,24 @@ test "共有の式の組は、全部が同じだけ動き、ずらした式と�
   let cases : Array[(@core.LineEdit, Array[String])] = [
     // 組の上に入れる: 基準の式と ref を書き直し、ほかのセルは si だけのまま
     (
-      Insert(axis=Rows, at=0, count=1),
+      Insert(axis=Rows, at=0, count=1, across=Whole),
       [
         "<c r=\"B2\"><f t=\"shared\" ref=\"B2:B4\" si=\"0\">A2*2</f>", "<c r=\"B3\"><f t=\"shared\" si=\"0\"/>",
       ],
     ),
     // 組より下を消す: 組はそのまま
     (
-      Delete(axis=Rows, at=6, count=1),
+      Delete(axis=Rows, at=6, count=1, across=Whole),
       ["<c r=\"B1\"><f t=\"shared\" ref=\"B1:B3\" si=\"0\">A1*2</f>"],
     ),
     // 基準の行を消す: 展開する
     (
-      Delete(axis=Rows, at=0, count=1),
+      Delete(axis=Rows, at=0, count=1, across=Whole),
       ["<c r=\"B1\"><f>A1*2</f>", "<c r=\"B2\"><f>A2*2</f>"],
     ),
     // 組の途中を消す: 読む先が消えたセルは無いが、全部が同じだけ動かないので展開する
     (
-      Delete(axis=Rows, at=1, count=1),
+      Delete(axis=Rows, at=1, count=1, across=Whole),
       ["<c r=\"B1\"><f>A1*2</f>", "<c r=\"B2\"><f>A2*2</f>"],
     ),
   ]
@@ -214,7 +214,7 @@ test "読む先が組の中で違うだけ動く共有の式は、セルが動�
     Some(sheet),
   )
   let (out, reopened, book) = row_edited(
-    [("S", Insert(axis=Rows, at=4, count=1))],
+    [("S", Insert(axis=Rows, at=4, count=1, across=Whole))],
     parts~,
   )
   let s = out.get("xl/worksheets/sheet1.xml").unwrap()
@@ -261,14 +261,20 @@ test "ずらせない部品か、見つからない表、メモ、図のある�
     let parts = rows_parts(s_after=c.0, t_after=c.1)
     let book = @xlsx.Book::open(@testbook.build(parts))
     let checked = (Ok(
-        book.check_line_edit("S", Insert(axis=Rows, at=0, count=1)),
+        book.check_line_edit(
+          "S",
+          Insert(axis=Rows, at=0, count=1, across=Whole),
+        ),
       ) catch {
         @xlsx.XlsxError(_) => Err(())
       })
       is Err(_)
     assert_eq(checked, c.2, msg="check " + c.0 + c.1)
     let refused = (Ok(
-        row_edited([("S", Insert(axis=Rows, at=0, count=1))], parts~),
+        row_edited(
+          [("S", Insert(axis=Rows, at=0, count=1, across=Whole))],
+          parts~,
+        ),
       ) catch {
         @xlsx.XlsxError(_) => Err(())
         e => raise e
@@ -291,7 +297,7 @@ test "データテーブルと、シートを指すシートの外の部品と�
   )
   // (部品, シート, 編集, 断るか)
   let cases : Array[(Array[(String, String)], String, @core.LineEdit, Bool)] = [
-    (dt_parts, "S", Insert(axis=Rows, at=5, count=1), true),
+    (dt_parts, "S", Insert(axis=Rows, at=5, count=1, across=Whole), true),
     // 表の計算列が S を指す。名前が S で始まるだけのシート（Sx）なら断らない
     (
       @testbook.with_part(
@@ -302,7 +308,7 @@ test "データテーブルと、シートを指すシートの外の部品と�
         ),
       ),
       "S",
-      Insert(axis=Rows, at=0, count=1),
+      Insert(axis=Rows, at=0, count=1, across=Whole),
       true,
     ),
     (
@@ -314,7 +320,7 @@ test "データテーブルと、シートを指すシートの外の部品と�
         ),
       ),
       "S",
-      Insert(axis=Rows, at=0, count=1),
+      Insert(axis=Rows, at=0, count=1, across=Whole),
       false,
     ),
     (
@@ -324,12 +330,12 @@ test "データテーブルと、シートを指すシートの外の部品と�
         Some("<c:f>&apos;S&apos;!$A$1:$A$3</c:f>"),
       ),
       "S",
-      Insert(axis=Rows, at=0, count=1),
+      Insert(axis=Rows, at=0, count=1, across=Whole),
       true,
     ),
     // 固定した 2 行を全部消す
-    (rows_parts(), "S", Delete(axis=Rows, at=0, count=2), true),
-    (rows_parts(), "S", Delete(axis=Rows, at=1, count=2), false),
+    (rows_parts(), "S", Delete(axis=Rows, at=0, count=2, across=Whole), true),
+    (rows_parts(), "S", Delete(axis=Rows, at=1, count=2, across=Whole), false),
   ]
   for i, c in cases {
     let book = @xlsx.Book::open(@testbook.build(c.0))
@@ -359,7 +365,7 @@ test "書式を持つ行が多いシートの上に入れても、行を足す�
     Some(@testbook.sheet_xml(rows.to_string())),
   )
   let (_, reopened, book) = row_edited(
-    [("S", Insert(axis=Rows, at=1, count=1))],
+    [("S", Insert(axis=Rows, at=1, count=1, across=Whole))],
     parts~,
   )
   assert_eq(model_view(reopened.workbook), model_view(book.workbook))
@@ -372,8 +378,8 @@ test "書式を持つ行が多いシートの上に入れても、行を足す�
 ///|
 test "編集を重ねたら、開いたときの部品に順に当て直す" {
   let (out, reopened, book) = row_edited([
-    ("S", Insert(axis=Rows, at=2, count=3)),
-    ("S", Delete(axis=Rows, at=0, count=1)),
+    ("S", Insert(axis=Rows, at=2, count=3, across=Whole)),
+    ("S", Delete(axis=Rows, at=0, count=1, across=Whole)),
   ])
   let s = out.get("xl/worksheets/sheet1.xml").unwrap()
   assert_true(s.contains("<row r=\"1\"><c r=\"A1\"><v>2</v></c>"))
@@ -386,7 +392,7 @@ test "どの部品にも触れない行の編集は、元と同じバイト列�
   let bytes = @testbook.build(rows_parts())
   let book = @xlsx.Book::open(bytes)
   @calc.Calc::new(book.workbook, today=0)
-  .edit_lines("S", Insert(axis=Rows, at=100, count=2))
+  .edit_lines("S", Insert(axis=Rows, at=100, count=2, across=Whole))
   .unwrap()
   |> ignore
   assert_eq(book.save(), bytes)
@@ -404,9 +410,9 @@ test "乱数の行の編集を保存して読み直すと、今のモデルと�
       let at = rng.int(limit=10)
       let count = 1 + rng.int(limit=2)
       let edit : @core.LineEdit = if rng.boolean() {
-        Insert(axis=Rows, at~, count~)
+        Insert(axis=Rows, at~, count~, across=Whole)
       } else {
-        Delete(axis=Rows, at~, count~)
+        Delete(axis=Rows, at~, count~, across=Whole)
       }
       calc.edit_lines(sheet, edit).unwrap() |> ignore
     }
@@ -457,14 +463,22 @@ test "アンカーの無い図だけを持つシートは、行を動かして�
     }
     let book = @xlsx.Book::open(@testbook.build(parts))
     let checked = (Ok(
-        book.check_line_edit("S", Insert(axis=Rows, at=0, count=1)),
+        book.check_line_edit(
+          "S",
+          Insert(axis=Rows, at=0, count=1, across=Whole),
+        ),
       ) catch {
         @xlsx.XlsxError(_) => Err(())
       })
       is Err(_)
     assert_eq(checked, c.2, msg="check \{i}")
     match
-      (Ok(row_edited([("S", Insert(axis=Rows, at=0, count=1))], parts~)) catch {
+      (Ok(
+        row_edited(
+          [("S", Insert(axis=Rows, at=0, count=1, across=Whole))],
+          parts~,
+        ),
+      ) catch {
         @xlsx.XlsxError(_) => Err(())
         e => raise e
       }) {
@@ -487,8 +501,8 @@ test "アンカーの無い図だけを持つシートは、行を動かして�
 test "行の削除を元に戻して保存すると、読み直したモデルが削除の前と同じ" {
   // 3 行目から 9 行目を消す（セル、行の高さ、結合を全部、規則とオートフィルターの端、ほかのシートと名前の参照）
   let cases : Array[@core.LineEdit] = [
-    Delete(axis=Rows, at=2, count=7),
-    Delete(axis=Cols, at=1, count=2),
+    Delete(axis=Rows, at=2, count=7, across=Whole),
+    Delete(axis=Cols, at=1, count=2, across=Whole),
   ]
   for i, edit in cases {
     let original = @xlsx.Book::open(@testbook.build(rows_parts()))
@@ -513,29 +527,31 @@ test "line_delete_loses は、消す行か列にハイパーリンクか表、�
   // (編集, 理由)。ハイパーリンクは A2。理由は画面の帯にそのまま出す
   let cases : Array[(@core.LineEdit, String?)] = [
     (
-      Delete(axis=Rows, at=1, count=1),
+      Delete(axis=Rows, at=1, count=1, across=Whole),
       Some("消す行に A2 のハイパーリンクがある"),
     ),
-    (Delete(axis=Rows, at=2, count=3), None),
+    (Delete(axis=Rows, at=2, count=3, across=Whole), None),
     (
-      Delete(axis=Cols, at=0, count=1),
+      Delete(axis=Cols, at=0, count=1, across=Whole),
       Some("消す列に A2 のハイパーリンクがある"),
     ),
-    (Delete(axis=Cols, at=1, count=1), None),
-    (Insert(axis=Rows, at=1, count=1), None),
+    (Delete(axis=Cols, at=1, count=1, across=Whole), None),
+    (Insert(axis=Rows, at=1, count=1, across=Whole), None),
   ]
   for i, c in cases {
     assert_eq(book.line_delete_loses("S", c.0), c.1, msg="case \{i}")
   }
   // 行を 1 つ足した後は、ハイパーリンクは A3 にある
   let calc = @calc.Calc::new(book.workbook, today=0)
-  calc.edit_lines("S", Insert(axis=Rows, at=0, count=1)).unwrap() |> ignore
+  calc.edit_lines("S", Insert(axis=Rows, at=0, count=1, across=Whole)).unwrap()
+  |> ignore
   assert_eq(
-    book.line_delete_loses("S", Delete(axis=Rows, at=2, count=1)),
+    book.line_delete_loses("S", Delete(axis=Rows, at=2, count=1, across=Whole)),
     Some("消す行に A3 のハイパーリンクがある"),
   )
   assert_true(
-    book.line_delete_loses("S", Delete(axis=Rows, at=1, count=1)) is None,
+    book.line_delete_loses("S", Delete(axis=Rows, at=1, count=1, across=Whole))
+    is None,
   )
 }
 
@@ -545,7 +561,7 @@ test "削除の後に保存してから元に戻して保存しても、読み�
   let book = @xlsx.Book::open(@testbook.build(rows_parts()))
   let calc = @calc.Calc::new(book.workbook, today=0)
   let (_, deleted) = calc
-    .edit_lines("S", Delete(axis=Rows, at=2, count=7))
+    .edit_lines("S", Delete(axis=Rows, at=2, count=7, across=Whole))
     .unwrap()
   // 保存すると、開いたときの部品が削除の後のものに替わる
   let book = @xlsx.Book::open(book.save())
@@ -580,8 +596,8 @@ test "グループにした行と列の下か右を消して元に戻すと、�
     }
   })
   let cases : Array[@core.LineEdit] = [
-    Delete(axis=Rows, at=2, count=1),
-    Delete(axis=Cols, at=1, count=1),
+    Delete(axis=Rows, at=2, count=1, across=Whole),
+    Delete(axis=Cols, at=1, count=1, across=Whole),
   ]
   for i, edit in cases {
     let original = @xlsx.Book::open(@testbook.build(parts))
@@ -636,9 +652,9 @@ test "乱数の行か列の削除を新しい方から元に戻すと、間に�
       let at = rng.int(limit=10)
       let count = 1 + rng.int(limit=3)
       let edit : @core.LineEdit = if rng.boolean() {
-        Delete(axis=Rows, at~, count~)
+        Delete(axis=Rows, at~, count~, across=Whole)
       } else {
-        Delete(axis=Cols, at~, count~)
+        Delete(axis=Cols, at~, count~, across=Whole)
       }
       // 戻せない削除（ハイパーリンクの掛かる削除）と、保存で書き戻せない削除は、サーバーが受けない
       if book.line_delete_loses(sheet, edit) is Some(_) ||
@@ -706,10 +722,10 @@ test "範囲の移動の後の行と列の編集の確かめは、続けて確�
     let count = 1 + rand.int(limit=2)
     // 行の削除は端の値を上へずらし、後の行の挿入を通すので、少なくする
     let edit : @core.LineEdit = match rand.int(limit=8) {
-      0 | 1 | 2 => Insert(axis=Rows, at~, count~)
-      3 => Delete(axis=Rows, at~, count~)
-      4 | 5 => Insert(axis=Cols, at~, count~)
-      _ => Delete(axis=Cols, at~, count~)
+      0 | 1 | 2 => Insert(axis=Rows, at~, count~, across=Whole)
+      3 => Delete(axis=Rows, at~, count~, across=Whole)
+      4 | 5 => Insert(axis=Cols, at~, count~, across=Whole)
+      _ => Delete(axis=Cols, at~, count~, across=Whole)
     }
     let checked = Ok(book.check_line_edit("S", edit)) catch { _ => Err(()) }
     // 開き直したブックに同じ移動と編集を当ててから確かめる（覚えたシートは無い）

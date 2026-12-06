@@ -74,28 +74,23 @@ fn apply_format(
       for row = r.start.row - pad; row <= r.end.row + pad; row = row + 1 {
         for col = r.start.col - pad; col <= r.end.col + pad; col = col + 1 {
           let at : @core.CellRef = { row, col, }
-          let inside = r.contains(at)
           // 外隣のセルは、罫線の辺だけを替える
-          let patch : @core.FormatPatch = if inside {
-            { ..patch, border: sides.get(at), }
-          } else if sides.get(at) is Some(side) {
-            {
-              num_fmt: None,
-              bold: None,
-              fill: None,
-              horizontal: None,
-              wrap: None,
-              border: Some(side),
-            }
+          let patch = if r.contains(at) {
+            patch
+          } else if sides.contains(at) {
+            @core.FormatPatch::none()
           } else {
             continue
           }
           let before = style_of(at)
-          // 書式の文字は parse_format_body が、番号は上で確かめた
-          let after = match styles.with_format(before, patch) {
+          // 書式の文字は parse_format_body が、番号は上で確かめたので、断られたらサーバーの誤り
+          let after = match
+            styles.with_format(before, patch, border?=sides.get(at)) {
             Ok(after) => after
-            Err(Unsupported(m) | Invalid(m)) =>
-              return Err({ status: 400, message: "num_fmt: \{m}", })
+            Err(e) =>
+              abort(
+                "with_format が \{at.to_a1()} を断った: \{@debug.to_string(e)}",
+              )
           }
           if after != before {
             changes.push((at, before, after))

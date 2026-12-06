@@ -34,9 +34,10 @@ priv struct BookParts {
   strings : SharedStrings
   styles : String?
   cell_formats : Array[@core.CellFormat]
-  /// 元の styles.xml のフォントと塗り（元の順）。保存は、これが書き換わっていないことを確かめ、後ろに足した分だけを書く
+  /// 元の styles.xml のフォント、罫線、塗り（元の順）。保存は、これが書き換わっていないことを確かめ、後ろに足した分だけを書く。
+  /// styles.xml に `<borders>` が無ければ、罫線は StyleTable::new の線の無い 1 つ
   fonts : Array[@core.Font]
-  borders : Int32
+  borders : Array[@core.Border]
   fills : Array[@core.Fill]
   /// 元の styles.xml にある、組み込みでない表示の形式
   num_fmts : Array[(Int32, String)]
@@ -168,7 +169,7 @@ pub fn Book::open(bytes : BytesView) -> Book raise XlsxError {
     },
     cell_formats: wb.styles.cell_formats.copy(),
     fonts: wb.styles.fonts.copy(),
-    borders: wb.styles.borders.length(),
+    borders: wb.styles.borders.copy(),
     fills: wb.styles.fills.copy(),
     num_fmts: wb.styles.custom_num_fmts(),
     dxfs: wb.styles.dxfs.copy(),

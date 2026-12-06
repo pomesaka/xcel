@@ -68,6 +68,14 @@ test "parse_remote: set、changes、save の引数" {
       "b.xlsx POST /api/cols/delete {\"sheet\":\"S\",\"at\":27,\"count\":3}",
     ),
     (
+      ["insert-cells", "b.xlsx", "--sheet", "S", "a3:b4", "--shift", "down"],
+      "b.xlsx POST /api/cells/insert {\"sheet\":\"S\",\"range\":\"A3:B4\",\"shift\":\"down\"}",
+    ),
+    (
+      ["delete-cells", "b.xlsx", "B2", "--shift", "left"],
+      "b.xlsx POST /api/cells/delete {\"sheet\":\"First\",\"range\":\"B2\",\"shift\":\"left\"}",
+    ),
+    (
       ["add-sheet", "b.xlsx", "New"],
       "b.xlsx POST /api/sheets/add {\"name\":\"New\"}",
     ),
@@ -233,6 +241,11 @@ test "parse_remote: 引数の誤りを断る" {
     ["insert-cols", "b", "C1"],
     ["insert-cols", "b", "XFE"],
     ["delete-cols", "b", "A", "0"],
+    ["insert-cells", "b", "A3:B4"],
+    ["insert-cells", "b", "A3:B4", "--shift", "up"],
+    ["delete-cells", "b", "A3:B4", "--shift", "down"],
+    ["insert-cells", "b", "A3:", "--shift", "down"],
+    ["insert-cells", "b", "--shift", "down"],
     ["add-sheet", "b"],
     ["rename-sheet", "b", "First"],
     ["delete-sheet", "b", "First", "x"],

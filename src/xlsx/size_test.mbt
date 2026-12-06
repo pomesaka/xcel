@@ -223,9 +223,9 @@ test "乱数の幅と高さと隠れと、行と列の編集を混ぜて保存�
         _ => {
           let axis : @core.Axis = if rng.boolean() { Rows } else { Cols }
           let edit : @core.LineEdit = if rng.boolean() {
-            Insert(axis~, at=a, count=1)
+            Insert(axis~, at=a, count=1, across=Whole)
           } else {
-            Delete(axis~, at=a, count=1)
+            Delete(axis~, at=a, count=1, across=Whole)
           }
           calc.edit_lines("S", edit).unwrap() |> ignore
         }

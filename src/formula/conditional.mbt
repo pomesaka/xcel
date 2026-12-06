@@ -41,7 +41,7 @@ fn cond_ranges(
     if range_shape(r) != (h, w) {
       raise Fail(Value)
     }
-    let crit = parse_criteria(value_arg(args, k + 1, ctx), ctx.env.today)
+    let crit = parse_criteria(value_arg(args, k + 1, ctx), ctx.env)
     out.push({ sheet: s, start: r.start, crit, })
   }
   out
@@ -60,7 +60,7 @@ fn each_match(
   also : Array[(String, @core.CellRef)],
   visit : (Int32, Int32) -> Unit raise Fail,
 ) -> Double raise Fail {
-  let today = ctx.env.today
+  let env = ctx.env
   let mut hh = 0
   let mut ww = 0
   let sources = conds.map(c => (c.sheet, c.start))
@@ -80,7 +80,7 @@ fn each_match(
         .all(c => {
           c.crit.matches(
             cell_value(ctx, c.sheet, offset_ref(c.start, i, j)),
-            today,
+            env,
           )
         }) {
         visit(i, j)
@@ -88,7 +88,7 @@ fn each_match(
     }
   }
   let outside = h.to_double() * w.to_double() - hh.to_double() * ww.to_double()
-  if outside > 0.0 && conds.iter().all(c => c.crit.matches(Empty, today)) {
+  if outside > 0.0 && conds.iter().all(c => c.crit.matches(Empty, env)) {
     outside
   } else {
     0.0
@@ -149,11 +149,11 @@ fn fn_countifs(
       num(n + outside)
     }
     _ if is_single => {
-      let crit = parse_criteria(value_arg(args, 1, ctx), ctx.env.today)
+      let crit = parse_criteria(value_arg(args, 1, ctx), ctx.env)
       let mut n = 0
       for row in grid(first, ctx) {
         for v in row {
-          if crit.matches(v, ctx.env.today) {
+          if crit.matches(v, ctx.env) {
             n += 1
           }
         }

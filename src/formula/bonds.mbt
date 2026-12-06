@@ -281,9 +281,9 @@ fn dispatch_bonds(
           "COUPDAYBS" => basis_days(pcd, bond.settlement, bond.basis)
           "COUPDAYS" => bond.period_days(pcd, ncd)
           "COUPDAYSNC" => bond.days_to_next(ncd)
-          "COUPNCD" => ncd.to_double()
+          "COUPNCD" => ctx.env.date_system.from_1900(ncd.to_double())
           "COUPNUM" => n.to_double()
-          _ => pcd.to_double()
+          _ => ctx.env.date_system.from_1900(pcd.to_double())
         },
       )
     }

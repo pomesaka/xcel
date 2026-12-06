@@ -172,7 +172,8 @@ test "列を挿入して条件を替えた保存は、数え直した colId の�
   let book = @xlsx.Book::open(@testbook.build(cols_parts()))
   let calc = @calc.Calc::new(book.workbook, today=0)
   // A1:F5 の B と D に条件がある。A の前に列を足すと B1:G5 の C と E になる（colId は 1 と 3 のまま）
-  calc.edit_lines("S", Insert(axis=Cols, at=0, count=1)).unwrap() |> ignore
+  calc.edit_lines("S", Insert(axis=Cols, at=0, count=1, across=Whole)).unwrap()
+  |> ignore
   let s = book.workbook.sheet("S").unwrap()
   let af = s.auto_filter().unwrap()
   assert_eq(af.range, @core.Range::parse("B1:G5").unwrap())
@@ -203,7 +204,8 @@ test "列を挿入して条件を替えた保存は、数え直した colId の�
 test "条件の列を消して保存すると、条件が消えて後ろの colId が詰まる" {
   let book = @xlsx.Book::open(@testbook.build(cols_parts()))
   let calc = @calc.Calc::new(book.workbook, today=0)
-  calc.edit_lines("S", Delete(axis=Cols, at=1, count=1)).unwrap() |> ignore
+  calc.edit_lines("S", Delete(axis=Cols, at=1, count=1, across=Whole)).unwrap()
+  |> ignore
   let xml = unzip(book.save()).get("xl/worksheets/sheet1.xml").unwrap()
   assert_true(
     xml.contains(

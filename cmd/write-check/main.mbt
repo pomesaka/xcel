@@ -99,9 +99,9 @@ async fn row_edit(
   }
   let axis : @core.Axis = if kind.has_suffix("-cols") { Cols } else { Rows }
   let edit : @core.LineEdit = if kind.has_prefix("insert") {
-    Insert(axis~, at~, count=n)
+    Insert(axis~, at~, count=n, across=Whole)
   } else {
-    Delete(axis~, at~, count=n)
+    Delete(axis~, at~, count=n, across=Whole)
   }
   book.check_line_edit(sheet.name(), edit) catch {
     e => die("編集の前の確かめで断る: \{e}")

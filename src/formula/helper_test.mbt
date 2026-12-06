@@ -4,6 +4,7 @@ fn env_of(
   cells : Array[(String, @core.Value)],
   at~ : String = "Z100",
   today~ : Int32 = 46000,
+  date_system~ : @core.DateSystem = Date1900,
   formats~ : Array[(String, String)] = [],
   names~ : Array[(String, String)] = [],
   sheet2_rows~ : Int32 = 100,
@@ -39,6 +40,7 @@ fn env_of(
     cell: @core.CellRef::parse(at).unwrap(),
     today,
     now: today.to_double() + 0.75,
+    date_system,
     get_cell: (s, c) => m.get(s + "!" + c.to_a1()).unwrap_or(Empty),
     sheet_extent: s => {
       if s == "Sheet1" {

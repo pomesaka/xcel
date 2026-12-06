@@ -97,13 +97,20 @@ test "menu_items: 挿入と削除の 2 段目は、選んだ範囲の行と列�
     (
       true,
       [
+        ("right", "セルを右へずらす", false),
+        ("down", "セルを下へずらす", false),
         ("rows", "上に行を挿入 3 行", false),
         ("cols", "左に列を挿入", false),
       ],
     ),
     (
       false,
-      [("rows", "行を削除 3 行", true), ("cols", "列を削除", true)],
+      [
+        ("left", "セルを左へ詰める", true),
+        ("up", "セルを上へ詰める", true),
+        ("rows", "行を削除 3 行", true),
+        ("cols", "列を削除", true),
+      ],
     ),
   ]
   for c in cases {
@@ -118,15 +125,24 @@ test "menu_items: 挿入と削除の 2 段目は、選んだ範囲の行と列�
 }
 
 ///|
-test "shift_target: 選んだ範囲の行か列を丸ごと対象にする" {
+test "second_step: 行か列は選んだ範囲を丸ごと、ずらす向きは挿入と削除で受ける向きだけ" {
   let m : Merge = { r0: 2, c0: 1, r1: 4, c1: 3, }
-  let cases : Array[(String, MenuTarget?)] = [
-    ("rows", Some(Lines(axis=Rows, at=2, count=3))),
-    ("cols", Some(Lines(axis=Cols, at=1, count=3))),
-    ("sort-asc", None),
+  let range = @core.Range::parse("B3:D5").unwrap()
+  // (act, 挿入か, 期待)
+  let cases : Array[(String, Bool, SecondStep?)] = [
+    ("rows", true, Some(WholeLines(axis=Rows, at=2, count=3))),
+    ("cols", false, Some(WholeLines(axis=Cols, at=1, count=3))),
+    ("right", true, Some(ShiftCells(range, Right))),
+    ("down", true, Some(ShiftCells(range, Down))),
+    ("left", false, Some(ShiftCells(range, Left))),
+    ("up", false, Some(ShiftCells(range, Up))),
+    // 挿入で詰める向き、削除でずらす向きは受けない
+    ("up", true, None),
+    ("right", false, None),
+    ("sort-asc", true, None),
   ]
   for c in cases {
-    assert_eq(shift_target(m, c.0), c.1, msg=c.0)
+    assert_eq(second_step(m, c.0, c.1), c.2, msg="\{c.0} \{c.1}")
   }
 }
 

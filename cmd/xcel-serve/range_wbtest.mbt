@@ -8,7 +8,7 @@ test "range_reply: base の後に番地のずれる編集があれば 409、新�
     s,
     e,
     cs,
-    (at, count) => Insert(axis=Rows, at~, count~),
+    (at, count) => Insert(axis=Rows, at~, count~, across=Whole),
     "{\"sheet\":\"zeta\",\"at\":0,\"count\":1}",
   )
   // (名前, base, 状態)

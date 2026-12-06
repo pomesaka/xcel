@@ -67,9 +67,9 @@ fn send_lines(
   body : Json,
 ) -> (Int32, Json, Bool) {
   let make : (Int32, Int32) -> @core.LineEdit = if kind == Insert {
-    (at, count) => Insert(axis~, at~, count~)
+    (at, count) => Insert(axis~, at~, count~, across=Whole)
   } else {
-    (at, count) => Delete(axis~, at~, count~)
+    (at, count) => Delete(axis~, at~, count~, across=Whole)
   }
   handle_rows(s, e, cs, make, body.stringify())
 }

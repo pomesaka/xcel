@@ -124,13 +124,7 @@ pub fn parse_format_body(j : Json) -> Result[FormatBody, String] {
       guard @core.Range::parse(r) is Some(range) else {
         return Err("range に範囲（B2:D4 か B2）を書く")
       }
-      let n = (range.end.row - range.start.row + 1).to_int64() *
-        (range.end.col - range.start.col + 1).to_int64()
-      guard n <= cell_write_limit.to_int64() else {
-        return Err(
-          "range は \{cell_write_limit} セルまで（\{n} セルある）",
-        )
-      }
+
       guard has_patch else {
         return Err(
           "num_fmt、bold、fill、align、wrap、border のどれかを書く",
@@ -185,31 +179,39 @@ pub fn parse_format_body(j : Json) -> Result[FormatBody, String] {
         Some(False) => Some(false)
         Some(_) => return Err("wrap は true か false")
       }
-      let line = match o.get("line") {
-        None => None
-        Some(String(s)) =>
-          match parse_border_line(s) {
-            Some(l) => Some(l)
-            None => return Err("line は thin か medium: \{s}")
-          }
-        Some(_) => return Err("line は thin か medium")
+      let text = (key : String) => {
+        match o.get(key) {
+          None => Ok(None)
+          Some(String(s)) => Ok(Some(s))
+          Some(_) => Err(key + " は文字で書く")
+        }
       }
-      let border = match (o.get("border"), line) {
-        (None, Some(_)) => return Err("line は border と一緒に書く")
-        (None, None) => None
-        (Some(String(s)), _) =>
-          match parse_border_op(s) {
-            Some(op) =>
-              Some(@core.RangeBorder::{ op, line: line.unwrap_or(Thin), })
-            None => return Err(border_op_message + ": \{s}")
-          }
-        (Some(_), _) => return Err(border_op_message)
+      let border = match
+        text("border").bind(b => {
+          text("line").bind(l => parse_range_border(b, l))
+        }) {
+        Ok(b) => b
+        Err(m) => return Err(m)
+      }
+      // 罫線は範囲の外隣のセルも替え、返事の formatted に入る。元に戻すの restore が上限に収まるよう、外隣も数える
+      let pad = if border is Some(_) { 2 } else { 0 }
+      let n = (range.end.row - range.start.row + 1 + pad).to_int64() *
+        (range.end.col - range.start.col + 1 + pad).to_int64()
+      guard n <= cell_write_limit.to_int64() else {
+        let what = if border is Some(_) {
+          "（罫線は外隣の 1 行と 1 列も数える）"
+        } else {
+          ""
+        }
+        return Err(
+          "range は \{cell_write_limit} セルまで\{what}（\{n} セルある）",
+        )
       }
       Ok(
         Apply(
           sheet~,
           range~,
-          patch={ num_fmt, bold, fill, horizontal, wrap, border: None, },
+          patch={ num_fmt, bold, fill, horizontal, wrap, },
           border~,
           client~,
           base~,
@@ -220,9 +222,6 @@ pub fn parse_format_body(j : Json) -> Result[FormatBody, String] {
     (None, None) => Err("range か restore を書く")
   }
 }
-
-///|
-let border_op_message = "border は bottom、top、left、right、outside、all、none のどれか"
 
 ///|
 /// 罫線の操作の名前（本文の border と CLI の --border）。
@@ -254,12 +253,50 @@ pub fn parse_border_op(s : String) -> @core.BorderOp? {
 }
 
 ///|
-/// 罫線の線の名前（本文の line と CLI の --line）。知らない名前は None。
+/// 罫線の線の名前（本文の line と CLI の --line）。
+pub fn border_line_name(line : @core.BorderLine) -> String {
+  match line {
+    Thin => "thin"
+    Medium => "medium"
+  }
+}
+
+///|
+/// border_line_name の逆。知らない名前は None。
 pub fn parse_border_line(s : String) -> @core.BorderLine? {
   match s {
     "thin" => Some(Thin)
     "medium" => Some(Medium)
     _ => None
+  }
+}
+
+///|
+/// 本文の border と line（CLI の --border と --line）を読む。どちらも無ければ None。line だけ、知らない名前は Err。
+/// line を省けば thin。
+pub fn parse_range_border(
+  border : String?,
+  line : String?,
+) -> Result[@core.RangeBorder?, String] {
+  let line = match line {
+    None => None
+    Some(s) =>
+      match parse_border_line(s) {
+        Some(l) => Some(l)
+        None => return Err("line は thin か medium: \{s}")
+      }
+  }
+  match border {
+    None if line is Some(_) => Err("line は border と一緒に書く")
+    None => Ok(None)
+    Some(s) =>
+      match parse_border_op(s) {
+        Some(op) => Ok(Some({ op, line: line.unwrap_or(Thin), }))
+        None =>
+          Err(
+            "border は bottom、top、left、right、outside、all、none のどれか: \{s}",
+          )
+      }
   }
 }
 
@@ -283,12 +320,7 @@ pub fn FormatBody::to_json(self : FormatBody) -> Json {
       o["range"] = Json::string(range.to_a1())
       if border is Some({ op, line, }) {
         o["border"] = Json::string(border_op_name(op))
-        o["line"] = Json::string(
-          match line {
-            Thin => "thin"
-            Medium => "medium"
-          },
-        )
+        o["line"] = Json::string(border_line_name(line))
       }
       if patch.num_fmt is Some(spec) {
         o["num_fmt"] = spec.to_json()

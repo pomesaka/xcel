@@ -20,8 +20,9 @@ test "文書の例: 統計（A〜K）" {
     doc("AVERAGE", "=AVERAGE(A2:C2)", Exact(n(19)), cells=stats_a_average()),
     // AVERAGEA: https://support.microsoft.com/en-us/excel/functions/averagea-function
     doc("AVERAGEA", "=AVERAGEA(A2:A6)", Exact(n(5.6)), cells=stats_a_averagea()),
-    // FIXME: 実装が 7 を返す（文書は 5.6）。5.6 は A7 を 0 として 5 つで割った値。文書の表の A7 が空のセルか、
-    // 空のセルの引数を AVERAGEA が 0 と数えるかを Excel で確かめていない
+    // 文書の例は 5.6（A7 を 0 として 5 つで割った値）だが、同じ文書の Remarks は「参照の中の空のセルと文字は
+    // 数えない（Empty cells and text values in the array or reference are ignored）」と書く。実装は Remarks に
+    // 合わせて空の A7 を数えず 7 を返すので、例の行は入れない
     // doc(
     //   "AVERAGEA",
     //   "=AVERAGEA(A2:A5,A7)",

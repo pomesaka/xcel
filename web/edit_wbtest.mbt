@@ -334,21 +334,21 @@ test "History::shift_lines: 同じシートの番地をずらし、消えた行�
   ] = [
     (
       "3 行目に 3 行足すと、3 行目から下が 3 つ下がる",
-      Insert(axis=Rows, at=2, count=3),
+      Insert(axis=Rows, at=2, count=3, across=Whole),
       [("S", [1, 5]), ("S", [6]), ("T", [2])],
       [("S", [0])],
       0,
     ),
     (
       "3 行目から 2 行消すと、そこを書いた 1 歩は一部でも捨てる",
-      Delete(axis=Rows, at=2, count=2),
+      Delete(axis=Rows, at=2, count=2, across=Whole),
       [("T", [2])],
       [("S", [0])],
       2,
     ),
     (
       "1 行目を消すと、下の行が上がり、1 行目を書いたやり直しは捨てる",
-      Delete(axis=Rows, at=0, count=1),
+      Delete(axis=Rows, at=0, count=1, across=Whole),
       [("S", [0, 1]), ("S", [2]), ("T", [2])],
       [],
       1,
@@ -369,11 +369,11 @@ test "History::shift_lines: 同じシートの番地をずらし、消えた行�
 test "shift_selected: ずらし、消えたら消した所の行、シートの外なら最後の行" {
   // (編集, 選んでいた行, 編集の後の行の数, 期待)
   let cases : Array[(@core.LineEdit, Int32, Int32, Int32)] = [
-    (Insert(axis=Rows, at=2, count=3), 1, 20, 1),
-    (Insert(axis=Rows, at=2, count=3), 2, 20, 5),
-    (Delete(axis=Rows, at=2, count=2), 5, 20, 3),
-    (Delete(axis=Rows, at=2, count=2), 3, 20, 2),
-    (Delete(axis=Rows, at=8, count=2), 9, 8, 7),
+    (Insert(axis=Rows, at=2, count=3, across=Whole), 1, 20, 1),
+    (Insert(axis=Rows, at=2, count=3, across=Whole), 2, 20, 5),
+    (Delete(axis=Rows, at=2, count=2, across=Whole), 5, 20, 3),
+    (Delete(axis=Rows, at=2, count=2, across=Whole), 3, 20, 2),
+    (Delete(axis=Rows, at=8, count=2, across=Whole), 9, 8, 7),
   ]
   for i, c in cases {
     assert_eq(shift_selected(c.0, c.1, c.2), c.3, msg="case \{i}")
@@ -411,7 +411,7 @@ test "History::shift_lines: 戻す中身の式の参照も書き換える。ほ�
     ],
     redo: [],
   }
-  h.shift_lines("S", Insert(axis=Rows, at=0, count=1)) |> ignore
+  h.shift_lines("S", Insert(axis=Rows, at=0, count=1, across=Whole)) |> ignore
   let got = h.undo.map(s => {
     let x = written_of(s)[0]
     (sheet_of(s), x.at.row, x.before, x.after)
@@ -461,7 +461,10 @@ test "History::shift_lines: 列の編集は列をずらし、消えた列を書�
     ],
     redo: [],
   }
-  assert_eq(h.shift_lines("S", Delete(axis=Cols, at=1, count=1)), 1)
+  assert_eq(
+    h.shift_lines("S", Delete(axis=Cols, at=1, count=1, across=Whole)),
+    1,
+  )
   let got = h.undo.map(s => {
     let x = written_of(s)[0]
     (sheet_of(s), x.at.col, x.before)
@@ -616,7 +619,10 @@ test "History::shift_lines: 書式の 1 歩も番地をずらし、消えた行�
     undo: [f("S", [1, 2]), step_at("S", [3]), f("S", [5]), f("T", [2])],
     redo: [],
   }
-  assert_eq(h.shift_lines("S", Delete(axis=Rows, at=2, count=1)), 1)
+  assert_eq(
+    h.shift_lines("S", Delete(axis=Rows, at=2, count=1, across=Whole)),
+    1,
+  )
   assert_eq(step_rows(h.undo), [("S", [2]), ("S", [4]), ("T", [2])])
   assert_true(h.undo[1] is Format(..))
 }
@@ -629,7 +635,6 @@ test "format_patch: 操作を書式の差分にし、太字と揃えは打つ先
     fill: None,
     horizontal: None,
     wrap: None,
-    border: None,
   }
   let plain : FormatState = { bold: false, fill: None, align: Some(General), }
   let cases : Array[(String, FormatAction, FormatState?, @core.FormatPatch)] = [
@@ -899,7 +904,7 @@ fn move_step(restore_sheet : String) -> Step {
 ///|
 test "移動の 1 歩: 行かシートの編集が触れるシートなら捨て、触れなければ残す" {
   // (名前, restore のシート, 編集, 残るか)
-  let line : @core.LineEdit = Insert(axis=Rows, at=0, count=1)
+  let line : @core.LineEdit = Insert(axis=Rows, at=0, count=1, across=Whole)
   let cases : Array[(String, String, (History) -> Int32, Bool)] = [
     ("行: 元のシート", "S", h => h.shift_lines("T", line), false),
     ("行: 先のシート", "S", h => h.shift_lines("S", line), false),
@@ -1274,7 +1279,7 @@ test "delete_blocked と restore_skipped_text: undo が null の削除だけ戻�
 
 ///|
 test "行と列の 1 歩: 行の編集では捨てず（送るときに pop_sendable が決める）、シートの編集では捨てる" {
-  let line : @core.LineEdit = Insert(axis=Rows, at=0, count=1)
+  let line : @core.LineEdit = Insert(axis=Rows, at=0, count=1, across=Whole)
   let step = () => {
     Step::Lines({
       sheet: "S",
@@ -1671,7 +1676,7 @@ test "値と高さの 1 歩: 高さの並びが古ければ送るときに高さ
   }
   // 行の挿入: 値の歩の番地はずらし、高さは残す（送るときに pop_sendable が決める）
   let h : History = { undo: [both()], redo: [], }
-  h.shift_lines("S", Insert(axis=Rows, at=0, count=1)) |> ignore
+  h.shift_lines("S", Insert(axis=Rows, at=0, count=1, across=Whole)) |> ignore
   assert_eq(step_rows(h.undo), [("S", [4])])
   assert_true(has_fit(h.undo.last()))
   // シートの名前の変更: 値の歩は新しい名前で残し、高さは外す
@@ -1714,7 +1719,7 @@ test "shift_lines: 版を持つ移動と並べ替えの歩は残し（送ると�
       s => s
     }
   }
-  let line : @core.LineEdit = Insert(axis=Rows, at=0, count=1)
+  let line : @core.LineEdit = Insert(axis=Rows, at=0, count=1, across=Whole)
   // (名前, 歩, 同じシートの行の編集の後に残るか)
   let cases : Array[(String, Step, Bool)] = [
     ("行の歩", lines(2), true),

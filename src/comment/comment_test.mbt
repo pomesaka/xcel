@@ -210,25 +210,25 @@ test "edit_lines: 編集したシートのコメントの範囲だけをずら�
   ] = [
     (
       "タスク",
-      Insert(axis=Rows, at=0, count=2),
+      Insert(axis=Rows, at=0, count=2, across=Whole),
       [("c1", "B5:C7"), ("c2", "A1"), ("c3", "D6")],
       [],
     ),
     (
       "タスク",
-      Delete(axis=Rows, at=3, count=1),
+      Delete(axis=Rows, at=3, count=1, across=Whole),
       [("c1", "B3:C4"), ("c2", "A1")],
       ["c3"],
     ),
     (
       "一覧",
-      Delete(axis=Rows, at=0, count=1),
+      Delete(axis=Rows, at=0, count=1, across=Whole),
       [("c1", "B3:C5"), ("c3", "D4")],
       ["c2"],
     ),
     (
       "一覧",
-      Insert(axis=Rows, at=5, count=1),
+      Insert(axis=Rows, at=5, count=1, across=Whole),
       [("c1", "B3:C5"), ("c2", "A1"), ("c3", "D4")],
       [],
     ),
@@ -276,7 +276,10 @@ test "sort_rows: 1 行の中で列が範囲の中のコメントだけを、行�
 test "edit_lines: シートの名前は大文字小文字を区別しない" {
   let cs = @comment.Comments::new()
   let _ = cs.add(sheet="Sheet1", range=range("A2"), text="x", at="t1")
-  let _ = cs.edit_lines("SHEET1", Insert(axis=Rows, at=0, count=1))
+  let _ = cs.edit_lines(
+    "SHEET1",
+    Insert(axis=Rows, at=0, count=1, across=Whole),
+  )
   assert_eq(cs.get("c1").map(c => c.range.to_a1()), Some("A3"))
 }
 
@@ -291,8 +294,8 @@ test "to_file_json: 保存していない行の編集を逆に当てた番地で
     at="t5",
   )
   let unsaved : Array[@comment.BookEdit] = [
-    Lines("タスク", Insert(axis=Rows, at=0, count=1)),
-    Lines("一覧", Delete(axis=Rows, at=1, count=1)),
+    Lines("タスク", Insert(axis=Rows, at=0, count=1, across=Whole)),
+    Lines("一覧", Delete(axis=Rows, at=1, count=1, across=Whole)),
   ]
   let back = @comment.Comments::parse(cs.to_file_json(unsaved[:]).stringify())
   let got = ["c1", "c2", "c3", "c4"].map(id => {
@@ -336,7 +339,7 @@ test "to_file_json: 保存していない列の編集も逆に当て、足した
     at="t5",
   )
   let unsaved : Array[@comment.BookEdit] = [
-    Lines("タスク", Insert(axis=Cols, at=1, count=1)),
+    Lines("タスク", Insert(axis=Cols, at=1, count=1, across=Whole)),
   ]
   let back = @comment.Comments::parse(cs.to_file_json(unsaved[:]).stringify())
   let got = ["c1", "c3", "c4"].map(id => {
@@ -356,7 +359,7 @@ test "ファイルから読んだコメントは、保存していない削除�
     "{\"id\":\"c1\",\"sheet\":\"S\",\"range\":\"B2:C3\",\"thread\":[{\"by\":\"human\",\"at\":\"t\",\"text\":\"x\"}]}," +
     "{\"id\":\"c2\",\"sheet\":\"S\",\"range\":\"A2\",\"thread\":[{\"by\":\"human\",\"at\":\"t\",\"text\":\"y\"}]}]}"
   let cs = @comment.Comments::parse(file)
-  let del : @core.LineEdit = Delete(axis=Rows, at=1, count=1)
+  let del : @core.LineEdit = Delete(axis=Rows, at=1, count=1, across=Whole)
   assert_eq(cs.edit_lines("S", del), ["c2"])
   // 画面と API には今の番地で、消えたコメントは出ない
   assert_eq(cs.get("c1").map(c => c.range.to_a1()), Some("B2:C2"))
@@ -443,13 +446,13 @@ test "open_on_sheet: 未解決で画面に見えるコメントがあるとき�
   // 行の削除で範囲が消えて保存を待つ未解決のコメントは数えない
   let d = on_disk("S")
   assert_true(d.open_on_sheet("s"))
-  let _ = d.edit_lines("S", Delete(axis=Rows, at=0, count=1))
+  let _ = d.edit_lines("S", Delete(axis=Rows, at=0, count=1, across=Whole))
   assert_true(!d.open_on_sheet("S"))
 }
 
 ///|
 test "to_file_json: 保存していないシートの編集を逆にたどり、ディスクのシートの名前で書く" {
-  let ins : @core.LineEdit = Insert(axis=Rows, at=0, count=1)
+  let ins : @core.LineEdit = Insert(axis=Rows, at=0, count=1, across=Whole)
   let cases : Array[(Array[@comment.BookEdit], String, (String, String))] = [
     // (保存していない編集, 編集の後に足すコメントのシート, (足したコメントのシート, 範囲))
     ([Sheet(Rename(from="S", to="T"))], "t", ("S", "A2")),
@@ -533,7 +536,7 @@ test "saved: ファイルの名前を今の名前に揃え、残った編集は�
     ([Sheet(Rename(from="T", to="U"))], ("T", "A1")),
     (
       [
-        Lines("T", Insert(axis=Rows, at=0, count=1)),
+        Lines("T", Insert(axis=Rows, at=0, count=1, across=Whole)),
         Sheet(Rename(from="T", to="U")),
       ],
       ("T", "A1"),
@@ -565,19 +568,36 @@ test "undo_delete: 削除で消えたか縮んだコメントを、元の範囲�
   // sample は c1 タスク!B3:C5、c2 一覧!A1、c3 タスク!D4
   // (シート, 削除, 消える id, 書き戻す id)
   let cases : Array[(String, @core.LineEdit, Array[String], Array[String])] = [
-    ("タスク", Delete(axis=Rows, at=3, count=1), ["c3"], ["c1", "c3"]),
-    ("タスク", Delete(axis=Cols, at=1, count=2), ["c1"], ["c3", "c1"]),
-    ("タスク", Delete(axis=Rows, at=0, count=10), ["c1", "c3"], ["c1", "c3"]),
-    ("一覧", Delete(axis=Rows, at=0, count=1), ["c2"], ["c2"]),
-    ("タスク", Delete(axis=Rows, at=20, count=1), [], []),
+    (
+      "タスク",
+      Delete(axis=Rows, at=3, count=1, across=Whole),
+      ["c3"],
+      ["c1", "c3"],
+    ),
+    (
+      "タスク",
+      Delete(axis=Cols, at=1, count=2, across=Whole),
+      ["c1"],
+      ["c3", "c1"],
+    ),
+    (
+      "タスク",
+      Delete(axis=Rows, at=0, count=10, across=Whole),
+      ["c1", "c3"],
+      ["c1", "c3"],
+    ),
+    ("一覧", Delete(axis=Rows, at=0, count=1, across=Whole), ["c2"], ["c2"]),
+    ("タスク", Delete(axis=Rows, at=20, count=1, across=Whole), [], []),
   ]
   for i, c in cases {
     let cs = sample()
     let before = listed(cs)
     let (removed, d) = cs.delete_lines(c.0, c.1)
     assert_eq(removed, c.2, msg="case \{i}")
-    guard c.1 is Delete(axis~, at~, count~) else { fail("case \{i}") }
-    let restored = cs.undo_delete(d, Insert(axis~, at~, count~))
+    guard c.1 is Delete(axis~, at~, count~, across=Whole) else {
+      fail("case \{i}")
+    }
+    let restored = cs.undo_delete(d, Insert(axis~, at~, count~, across=Whole))
     assert_eq(restored, c.3, msg="case \{i}")
     assert_eq(listed(cs), before, msg="case \{i}")
   }
@@ -587,7 +607,10 @@ test "undo_delete: 削除で消えたか縮んだコメントを、元の範囲�
 test "undo_delete: 削除の後に動かしたコメントの範囲は戻さず、書き足したやりとりは残す" {
   let cs = sample()
   // 4 行目を消すと c1 は B3:C4 に縮み、c3 は消える
-  let (_, d) = cs.delete_lines("タスク", Delete(axis=Rows, at=3, count=1))
+  let (_, d) = cs.delete_lines(
+    "タスク",
+    Delete(axis=Rows, at=3, count=1, across=Whole),
+  )
   let _ = cs.say("c1", by=Human, text="追記", at="t5")
   let _ = cs.move_range({
     from_sheet: "一覧",
@@ -595,10 +618,18 @@ test "undo_delete: 削除の後に動かしたコメントの範囲は戻さず�
     to_sheet: "一覧",
     to: range("E1").start,
   })
-  let (_, d2) = cs.delete_lines("一覧", Delete(axis=Cols, at=4, count=1))
+  let (_, d2) = cs.delete_lines(
+    "一覧",
+    Delete(axis=Cols, at=4, count=1, across=Whole),
+  )
   // c2 は E1 に動いてから消えた。先に c2 の削除を戻してから、c1 と c3 の削除を戻す
-  assert_eq(cs.undo_delete(d2, Insert(axis=Cols, at=4, count=1)), ["c2"])
-  assert_eq(cs.undo_delete(d, Insert(axis=Rows, at=3, count=1)), ["c1", "c3"])
+  assert_eq(
+    cs.undo_delete(d2, Insert(axis=Cols, at=4, count=1, across=Whole)),
+    ["c2"],
+  )
+  assert_eq(cs.undo_delete(d, Insert(axis=Rows, at=3, count=1, across=Whole)), [
+    "c1", "c3",
+  ])
   assert_eq(listed(cs), [
     ("c1", "タスク", "B3:C5", 3),
     ("c2", "一覧", "E1", 1),
@@ -606,21 +637,26 @@ test "undo_delete: 削除の後に動かしたコメントの範囲は戻さず�
   ])
   // 縮んだ後に動かしたコメントは、元の範囲に戻さず、足した行に合わせてずらすだけ
   let cs = sample()
-  let (_, d) = cs.delete_lines("タスク", Delete(axis=Rows, at=3, count=1))
+  let (_, d) = cs.delete_lines(
+    "タスク",
+    Delete(axis=Rows, at=3, count=1, across=Whole),
+  )
   let _ = cs.move_range({
     from_sheet: "タスク",
     from: range("B3:C4"),
     to_sheet: "タスク",
     to: range("B7").start,
   })
-  assert_eq(cs.undo_delete(d, Insert(axis=Rows, at=3, count=1)), ["c3"])
+  assert_eq(cs.undo_delete(d, Insert(axis=Rows, at=3, count=1, across=Whole)), [
+    "c3",
+  ])
   assert_eq(cs.get("c1").map(c => c.range.to_a1()), Some("B8:C9"))
 }
 
 ///|
 test "undo_delete: 戻したディスクのコメントは、保存の前も後もファイルに 1 回だけディスクの番地で書く" {
-  let del : @core.LineEdit = Delete(axis=Rows, at=0, count=1)
-  let ins : @core.LineEdit = Insert(axis=Rows, at=0, count=1)
+  let del : @core.LineEdit = Delete(axis=Rows, at=0, count=1, across=Whole)
+  let ins : @core.LineEdit = Insert(axis=Rows, at=0, count=1, across=Whole)
   // 保存しないで戻す: ディスクの xlsx にはまだその行がある
   let cs = on_disk("S")
   let (_, d) = cs.delete_lines("S", del)

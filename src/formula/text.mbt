@@ -79,14 +79,14 @@ fn fn_text(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
   let v = match value_arg(args, 0, ctx) {
     Empty => @core.Value::Number(0.0)
     Text(s) =>
-      match text_to_number(s, ctx.env.today) {
+      match text_to_number(s, ctx.env) {
         Some(n) => Number(n)
         None => Text(s)
       }
     v => v
   }
   match @core.NumFmt::parse(text_arg(args, 1, ctx)) {
-    Ok(f) => Scalar(Text(f.format(v).text))
+    Ok(f) => Scalar(Text(f.format(v, date_system=ctx.env.date_system).text))
     Err(_) => raise Fail(Value)
   }
 }

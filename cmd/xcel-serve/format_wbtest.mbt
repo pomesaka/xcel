@@ -362,3 +362,120 @@ test "POST /api/format の border: 範囲に罫線を引き、外隣の向き合
   |> ignore
   assert_eq(view(s.book), ["11.1", "....", "....", "111.", "...."])
 }
+
+///|
+/// styles の中身と、シートの行から、ファイルから開いたブックの State を作る。
+fn styled_state(styles : String, rows : String) -> State {
+  let bytes = @testbook.build(
+    @testbook.with_part(
+      @testbook.minimal_parts(styles~),
+      "xl/worksheets/sheet1.xml",
+      Some(@testbook.sheet_xml(rows)),
+    ),
+  )
+  let book = @xlsx.Book::open(bytes) catch { e => abort("\{e}") }
+  State::new("b.xlsx", File(path="/w/b.xlsx", book~), 46024.0)
+}
+
+///|
+/// 保存した styles.xml の文字。
+fn saved_styles(s : State) -> String {
+  let archive = @zip.read_all(saved_bytes(s)) catch { e => abort("\{e}") }
+  @utf8.decode_lossy(archive.get("xl/styles.xml").unwrap())
+}
+
+///|
+test "POST /api/format の border: 斜線などモデルが持たない部分は、引いても残り、4 辺が同じでも持たない罫線を選ばない" {
+  // 0: 線無し、1: 斜線だけ、2: 下が細い線、3: 斜線と下の細い線
+  let styles = "<fonts count=\"1\"><font><sz val=\"11\"/></font></fonts>" +
+    "<fills count=\"2\"><fill><patternFill patternType=\"none\"/></fill><fill><patternFill patternType=\"gray125\"/></fill></fills>" +
+    "<borders count=\"4\"><border><left/><right/><top/><bottom/><diagonal/></border>" +
+    "<border diagonalUp=\"1\"><left/><right/><top/><bottom/><diagonal style=\"thin\"/></border>" +
+    "<border><left/><right/><top/><bottom style=\"thin\"/><diagonal/></border>" +
+    "<border diagonalUp=\"1\"><left/><right/><top/><bottom style=\"thin\"/><diagonal style=\"thin\"/></border></borders>" +
+    "<cellXfs count=\"2\"><xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\" xfId=\"0\"/>" +
+    "<xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"1\" xfId=\"0\" applyBorder=\"1\"/></cellXfs>"
+  // A1 は斜線のセル、C1 は線の無いセル（間を空け、外隣が重ならないようにする）
+  let s = styled_state(
+    styles, "<row r=\"1\"><c r=\"A1\" s=\"1\"><v>1</v></c><c r=\"C1\"><v>2</v></c></row>",
+  )
+  let e = Edits::new()
+  let border_id = (a1 : String) => {
+    let st = s.book.styles
+    let style = s.book
+      .sheet_at(0)
+      .unwrap()
+      .get(@core.CellRef::parse(a1).unwrap())
+      .unwrap().style
+    st.cell_formats[style].border_id
+  }
+  // 斜線のセルに下罫線: 斜線と下の線を持つ 3 を選ぶ（4 辺が同じで斜線の無い 2 は選ばない）
+  handle_format(
+    s, e, "{\"sheet\":\"S\",\"range\":\"A1\",\"border\":\"bottom\"}",
+  )
+  |> ignore
+  assert_eq(border_id("A1"), 3)
+  // 線の無いセルに下罫線: 斜線の無い 2 を選ぶ（4 辺が同じ 3 は選ばない）
+  handle_format(
+    s, e, "{\"sheet\":\"S\",\"range\":\"C1\",\"border\":\"bottom\"}",
+  )
+  |> ignore
+  assert_eq(border_id("C1"), 2)
+  // 斜線のセルに左罫線: 表に無いので足し、保存は元の <border> を写して斜線を残す
+  handle_format(s, e, "{\"sheet\":\"S\",\"range\":\"A1\",\"border\":\"left\"}")
+  |> ignore
+  assert_eq(border_id("A1"), 4)
+  let saved = saved_styles(s)
+  assert_true(
+    saved.contains("<borders count=\"5\">") &&
+    saved.contains(
+      "<diagonal style=\"thin\"/></border><border diagonalUp=\"1\"><left style=\"thin\"/><right/><top/><bottom style=\"thin\"/><diagonal style=\"thin\"/></border></borders>",
+    ),
+    msg=saved,
+  )
+}
+
+///|
+test "POST /api/format の border: <borders> の無い styles.xml でも、引いて保存し、開き直すと同じ罫線" {
+  let styles = "<fonts count=\"1\"><font><sz val=\"11\"/></font></fonts>" +
+    "<fills count=\"2\"><fill><patternFill patternType=\"none\"/></fill><fill><patternFill patternType=\"gray125\"/></fill></fills>" +
+    "<cellXfs count=\"1\"><xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" xfId=\"0\"/></cellXfs>"
+  let s = styled_state(styles, "<row r=\"1\"><c r=\"A1\"><v>1</v></c></row>")
+  let e = Edits::new()
+  let (status, _, _) = handle_format(
+    s, e, "{\"sheet\":\"S\",\"range\":\"A1\",\"border\":\"outside\"}",
+  )
+  assert_eq(status, 200)
+  let reopened = @xlsx.Book::open(saved_bytes(s)) catch { e => abort("\{e}") }
+  assert_eq(sides_at(reopened.workbook, "A1"), "1111")
+}
+
+///|
+test "POST /api/format の border: 範囲の上限に外隣の 1 行と 1 列も数え、上限いっぱいでも元に戻せる" {
+  // 254 × 254 の範囲は、外隣を足して 256 × 256 = 65,536 セルで上限に収まる。255 × 255 は 257 × 257 で断る
+  // (範囲, 状態の番号)
+  let cases : Array[(String, Int32)] = [("B2:IU255", 200), ("B2:IV256", 400)]
+  for c in cases {
+    let s = write_state()
+    let e = Edits::new()
+    let (status, reply, _) = handle_format(
+      s,
+      e,
+      "{\"sheet\":\"Zeta\",\"range\":\"\{c.0}\",\"border\":\"all\"}",
+    )
+    assert_eq(status, c.1, msg="\{c.0} \{reply.stringify()}")
+    if status == 200 {
+      let (status, back, _) = handle_format(s, e, format_restore(reply, "Zeta"))
+      assert_eq(status, 200, msg="\{c.0} \{get(back, "error").stringify()}")
+      assert_eq(style_at(s, "B2").unwrap_or(0), 0, msg=c.0)
+    }
+  }
+  // 罫線の無い書式は、今まで通り範囲だけを数える
+  let s = write_state()
+  let (status, _, _) = handle_format(
+    s,
+    Edits::new(),
+    "{\"sheet\":\"Zeta\",\"range\":\"A1:IV256\",\"bold\":true}",
+  )
+  assert_eq(status, 200)
+}

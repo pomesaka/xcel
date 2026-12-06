@@ -8,6 +8,24 @@ pub(all) enum DateSystem {
 }
 
 ///|
+/// この基準のシリアル値を、date.mbt の関数が読む 1900 年基準のシリアル値にする。
+pub fn DateSystem::to_1900(self : DateSystem, serial : Double) -> Double {
+  match self {
+    Date1900 => serial
+    Date1904 => serial + 1462.0
+  }
+}
+
+///|
+/// 1900 年基準のシリアル値を、この基準のシリアル値にする。
+pub fn DateSystem::from_1900(self : DateSystem, serial : Double) -> Double {
+  match self {
+    Date1900 => serial
+    Date1904 => serial - 1462.0
+  }
+}
+
+///|
 /// 名前の定義。xlsx の `<definedName>`。
 #derive(Eq, Debug)
 pub(all) struct DefinedName {
@@ -144,10 +162,7 @@ pub fn Workbook::sheets(self : Workbook) -> Array[Sheet] {
 ///|
 /// 1904 年基準のブックの日付を、date.mbt の関数が読む 1900 年基準のシリアル値にする。
 pub fn Workbook::to_1900_serial(self : Workbook, serial : Double) -> Double {
-  match self.date_system {
-    Date1900 => serial
-    Date1904 => serial + 1462.0
-  }
+  self.date_system.to_1900(serial)
 }
 
 ///|
@@ -163,14 +178,14 @@ pub fn Workbook::display(
   }
   match self.styles.num_fmt_of(cell.style) {
     Err(e) => Err(e)
-    Ok(nf) => {
-      // 1904 年基準でずらすのは日付だけ。経過時間（[h]）は長さなのでずらさない。
-      let v = match (cell.value, nf.temporal()) {
-        (Number(x), Some(DateValue)) => Value::Number(self.to_1900_serial(x))
-        (v, _) => v
-      }
-      Ok(nf.format(v, locale=self.styles.locale()))
-    }
+    Ok(nf) =>
+      Ok(
+        nf.format(
+          cell.value,
+          locale=self.styles.locale(),
+          date_system=self.date_system,
+        ),
+      )
   }
 }
 
