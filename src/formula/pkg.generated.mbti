@@ -11,7 +11,7 @@ pub fn cell_format_code(@core.NumFmt) -> String
 
 pub fn display_formula(String) -> String
 
-pub fn eval_value(Expr, Env, shift? : (Int32, Int32)) -> @core.Value
+pub fn eval_value(Expr, Env, shift? : (Int32, Int32), memo? : ShiftMemo) -> @core.Value
 
 pub fn evaluate(Expr, Env, array? : Bool) -> Val
 
@@ -240,6 +240,12 @@ pub(all) struct SheetSpan {
 }
 pub fn SheetSpan::after_delete(Self, String, Array[String]) -> SpanAfterDelete
 pub fn SheetSpan::resolve(Self, Array[String]) -> Array[String]?
+
+pub struct ShiftMemo {
+  // private fields
+}
+pub fn ShiftMemo::new(Expr) -> Self
+pub fn ShiftMemo::size(Self) -> Int32
 
 #derive(Eq, @debug.Debug)
 pub(all) enum SpanAfterDelete {

@@ -148,6 +148,8 @@ priv struct Ctx {
   cube_args : Bool
   /// 評価の再帰の深さ。1 つの式の評価（名前と関数の値の中も）で共有する
   budget : Budget
+  /// ずらして評価する式の、行だけ、列だけで決まる部分木の控え（eval_value の memo）
+  memo : ShiftMemo?
 }
 
 ///|
@@ -163,6 +165,7 @@ fn Ctx::top(
   env : Env,
   array~ : Bool = false,
   shift~ : (Int32, Int32) = (0, 0),
+  memo? : ShiftMemo,
 ) -> Ctx {
   {
     env,
@@ -173,6 +176,7 @@ fn Ctx::top(
     locals: [],
     cube_args: false,
     budget: { depth: 0, },
+    memo,
   }
 }
 
@@ -187,12 +191,15 @@ pub fn evaluate(expr : Expr, env : Env, array~ : Bool = false) -> Val {
 /// （`=A1` の A1 が空なら Excel は 0 を表示する）。
 /// shift を渡すと、式を `expr.shift(shift.0, shift.1)` にしてから評価したのと同じ値を、木を作り直さずに出す
 /// （条件付き書式の式は、範囲のセルの数だけずらして評価するため）。
+/// memo を渡すと、行だけ、列だけで決まる部分木を、その控えから引く（ShiftMemo。memo は expr から作ったもので、
+/// 作った後にブックの値が変わっていないこと）。
 pub fn eval_value(
   expr : Expr,
   env : Env,
   shift~ : (Int32, Int32) = (0, 0),
+  memo? : ShiftMemo,
 ) -> @core.Value {
-  let ctx = Ctx::top(env, shift~)
+  let ctx = Ctx::top(env, shift~, memo?)
   let v = scalar(eval(expr, ctx), ctx) catch { Fail(e) => Error(e) }
   match v {
     Empty => Number(0.0)
@@ -208,7 +215,10 @@ fn eval(e : Expr, ctx : Ctx) -> Val {
     return Scalar(Error(Num))
   }
   ctx.budget.depth += 1
-  let v = eval_node(e, ctx)
+  let v = match ctx.memo {
+    Some(m) => m.eval(e, ctx)
+    None => eval_node(e, ctx)
+  }
   ctx.budget.depth -= 1
   v
 }
@@ -292,7 +302,9 @@ fn eval_node(e : Expr, ctx : Ctx) -> Val {
       }
     Binary(Intersect, l, r) => intersect(eval(l, ctx), eval(r, ctx))
     Binary(op, l, r) =>
-      lift2(eval(l, ctx), eval(r, ctx), ctx, fn(a, b) { binary(op, a, b, ctx) })
+      lift2(operand_of(l, ctx), operand_of(r, ctx), ctx, fn(a, b) {
+        binary(op, a, b, ctx)
+      })
     ArrayConst(rows) => Arr(rows)
     Call(name, args) => call(name, args, ctx)
     Apply(callee, args) =>
@@ -430,6 +442,21 @@ fn make_ref(
     start: { row: @cmp.minimum(s.row, t.row), col: @cmp.minimum(s.col, t.col), },
     end: { row: @cmp.maximum(s.row, t.row), col: @cmp.maximum(s.col, t.col), },
   })
+}
+
+///|
+/// 演算子の項を評価する。式のシートの 1 つのセルなら、参照（Ref）を作らずに値を読む。eval の後に operand を
+/// 通したのと同じ値になる（1 つのセルの参照は、配列の評価でも暗黙の交差でもそのセルの値）。条件付き書式の式は
+/// `CF$3>=$O5` のような比べを範囲のセルの数だけ評価するので、項ごとに参照の物を作らない。
+fn operand_of(e : Expr, ctx : Ctx) -> Val {
+  match e {
+    Cell(None, a) =>
+      match shift_addr(a, ctx.drow, ctx.dcol) {
+        Some(a) => Scalar(cell_value(ctx, ctx.env.sheet, a.to_cell_ref()))
+        None => Scalar(Error(Ref))
+      }
+    _ => eval(e, ctx)
+  }
 }
 
 ///|

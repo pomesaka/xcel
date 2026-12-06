@@ -9,8 +9,8 @@ priv struct State {
   /// シートの編集の後は作り直す（Calc はシートの名前で式を引くため）
   mut calc : @calc.Calc
   colors : @core.ColorContext
-  /// シートの名前から、条件付き書式の表と式の評価器。初めて塊を取ったときに作る。
-  cf : Map[String, (@core.CfPlan, @core.CfEvaluator)]
+  /// シートの名前から、条件付き書式の表。初めて塊を取ったときに作る。式の評価器は値を控えるので、ここに持たず塊ごとに作る
+  cf : Map[String, @core.CfPlan]
   listeners : Array[@http.ServerConnection]
   /// 開いてから、計算できない式の値が古いまま残ったことがあるか（開いたときの recalc_missing か、
   /// 書き込みの set_cell の Report.stale）。保存で fullCalcOnLoad を立てるかを決める。
@@ -22,6 +22,10 @@ priv struct State {
   mut saved_sheet_edits : Int32
   /// 起動したときの今の日付と時刻。シートの編集で Calc を作り直すときに同じ値を渡す
   now : Double
+  /// 最後に答えた cf の問い（POST /api/read）の（版、問いの JSON の文字、答え）。同じ版の同じ問いには評価し直さずに返す。
+  /// ブックの値と書式と規則は版を上げる書き込みでしか変わらず、版は上がるだけなので、版が違えば使わない
+  /// （TODAY() と NOW() は起動したときの値に決まっている）
+  mut cf_answer : (Int32, String, Json)?
 }
 
 ///|
@@ -88,6 +92,7 @@ fn State::new(file : String, opened : Opened, now : Double) -> State {
     saved_line_edits: 0,
     saved_sheet_edits: 0,
     now,
+    cf_answer: None,
   }
 }
 
@@ -181,14 +186,16 @@ fn State::chunk_json(
   c : Int32,
 ) -> Json? {
   guard chunk_range(r, c) is Some(range) else { return None }
-  let cf = match self.cf.get(sheet.name()) {
+  let plan = match self.cf.get(sheet.name()) {
     Some(p) => p
     None => {
-      let p = (@core.CfPlan::new(sheet), self.calc.cf_evaluator(sheet.name()))
+      let p = @core.CfPlan::new(sheet)
       self.cf.set(sheet.name(), p)
       p
     }
   }
+  // 評価器は塊ごとに作る。評価器は規則の式の部分木の値を控えるので、書き込みの後まで持つと古い値で塗る
+  let cf = (plan, self.calc.cf_evaluator(sheet.name()))
   Some(
     @view.grid_chunk(
       self.book,
