@@ -77,3 +77,25 @@ fn exact_digits15(x : Double) -> (Int64, Int32) {
   }
   abort("exact_digits15: 桁が収まらない")
 }
+
+///|
+/// 有効数字 15 桁に丸めた数。Excel は値を 15 桁の精度で比べる。
+/// 桁は decimal_digits と同じ正確な丸めで作り、比べる値と文字にした値の 15 桁目を揃える。
+/// 丸めた 10 進を倍精度へ戻すのは、文字から数を読む正確な丸め（parse_double）に任せる。
+pub fn round15(x : Double) -> Double {
+  if x == 0.0 || x.is_nan() || x.is_inf() {
+    return x
+  }
+  // 15 桁に収まる整数はそのまま（日付と件数が多い）
+  if x.abs() < 1.0e15 && x == x.floor() {
+    return x
+  }
+  let (q, e) = exact_digits15(x.abs())
+  let text = q.to_string() + "e" + (e - 14).to_string()
+  let r = @string.parse_double(text) catch { _ => return x }
+  if x < 0.0 {
+    -r
+  } else {
+    r
+  }
+}

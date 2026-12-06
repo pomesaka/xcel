@@ -721,7 +721,7 @@ fn round_digits(name : String, x : Double, digits : Int32) -> Double {
     return 0.0
   }
   let p = @math.pow(10.0, digits.abs().to_double())
-  let scaled = round15(if digits >= 0 { x * p } else { x / p })
+  let scaled = @core.round15(if digits >= 0 { x * p } else { x / p })
   let a = scaled.abs()
   let r = match name {
     "ROUND" => (a + 0.5).floor()
