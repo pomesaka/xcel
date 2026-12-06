@@ -253,6 +253,7 @@ curl -s -o /dev/null -w '%{http_code}\n' -H "x-xcel-token: $(cat ~/.cache/xcel/t
 - 帯の `#comments-toggle` に返事あり 2、届いていない 1。C2、B3（白抜き）、E8 の右上に三角があり、Two の A1 には無い
 - B2:C3 を選んで `press Meta+Alt+KeyM` で `#view-new` が開く。D4 を選び直すと `#new-title` が D4 になる。`#new-text` に打って `Meta+Enter` で、`/api/comments` の本文の range が D4、やりとりに「届いていない」と「送り直す」、帯の届いていないが 2。「送り直す」の本文は `{"id","text":""}`
 - `XCEL_PORT=<port> xcel reply cb.xlsx <id> <文>` で、開いているやりとりに返事が出て、帯が変わる。一覧（`#list [data-id]`）の並びは変わらない
+- コメントのある一覧でも、頭の `.list-new` に「〈選んだ範囲〉にコメントを書く」が出て、押すと `#view-new` が開く。帯の `#comments-toggle` の `title` は `aria-label` と同じ文。右クリックの「コメントを書く」には ⌘⌥M が添えてある
 - 1 件のセル（E8）でアドレスの右の `#cell-comment` に状態が出て、押すとやりとり。2 件のセル（B3）は「2件」で、押すと「このシートだけ」の一覧
 - やりとりの「解決にする」で一覧に戻り、`#undo` に「〈範囲〉を解決にした 元に戻す」、印が消える。「元に戻す」で `{"id","reopen":true}` が送られ、印が戻る。一覧から Two のコメントを押すと、タブが Two に替わる
 - 編集中の `Meta+Alt+KeyM` と `Meta+Alt+Shift+KeyM` は何もしない。`Control+Alt+KeyM` は開く

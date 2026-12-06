@@ -248,6 +248,7 @@ const INDEX_TAIL : String =
   #|  .state.unsent { color: var(--warning); }
   #|  .state.waiting { color: var(--reading-secondary); }
   #|  .state.resolved { color: var(--success); }
+  #|  .list-new { padding: var(--space-3) var(--space-4) 0; }
   #|  .empty { padding: var(--space-6) var(--space-4); display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-3); }
   #|  .empty p { margin: 0; color: var(--muted-foreground); font: var(--text-body)/var(--text-body-line-height) var(--font-body); }
   #|  .loading { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-6) var(--space-4); color: var(--reading-secondary); }

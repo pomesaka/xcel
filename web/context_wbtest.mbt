@@ -71,7 +71,7 @@ test "menu_items: セルのメニューの並び、キー、区切り" {
     ("clear", "Delete", false),
     ("sort-asc", "", true),
     ("sort-desc", "", false),
-    ("comment", "", true),
+    ("comment", "⌘⌥M", true),
     ("format", "", true),
   ]
   assert_eq(

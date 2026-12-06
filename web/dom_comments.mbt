@@ -151,6 +151,7 @@ extern "js" fn render_comment_panel(
   #|  t.replaceChildren(...kids);
   #|  const parts = ["コメント"]; if (m.reply) parts.push(`返事あり ${m.reply}件`); if (m.unsent) parts.push(`届いていない ${m.unsent}件`);
   #|  t.setAttribute("aria-label", parts.join("、"));
+  #|  t.title = parts.join("、");
   #|  t.setAttribute("aria-expanded", String(m.open));
   #|  const cb = $("cell-comment");
   #|  if (!m.cell) cb.hidden = true;
@@ -189,7 +190,11 @@ extern "js" fn render_comment_panel(
   #|    else if (!L.total) list.replaceChildren(h("div", { class: "empty" }, h("p", {}, "コメントはまだ無い"),
   #|      h("button", { class: "btn secondary", type: "button", onclick: () => act("new", "") }, icon("comment"), `${L.new_range} にコメントを書く`)));
   #|    else if (!L.groups.length) list.replaceChildren(h("div", { class: "empty" }, h("p", {}, L.show_resolved ? "解決済みのコメントは無い" : "未解決のコメントは無い")));
-  #|    else list.replaceChildren(...L.groups.flatMap((g) => [
+  #|    else list.replaceChildren(
+  #|      // コメントがあるときも、選んだ範囲に書く入口を一覧の頭に置く（右クリックと ⌘⌥M を知らなくても書ける）
+  #|      h("div", { class: "list-new" }, h("button", { class: "btn secondary", type: "button", onclick: () => act("new", "") },
+  #|        icon("comment"), `${L.new_range} にコメントを書く`)),
+  #|      ...L.groups.flatMap((g) => [
   #|      g.sheet != null ? h("h3", { class: "group-name" }, g.sheet) : null,
   #|      h("ul", { class: "rows", "aria-label": g.sheet }, g.rows.map((r) => h("li", {},
   #|        h("button", { class: "row is-" + r.status, type: "button", "data-id": r.id, "aria-current": String(r.current), onclick: () => act("open", r.id) },
@@ -214,7 +219,7 @@ extern "js" fn render_comment_panel(
   #|    const resend = h("button", { class: "btn primary", type: "button", id: "resend", onclick: () => act("resend", T.id) });
   #|    busy(resend, m.sending === "resend", "送り直す");
   #|    $("reply-unsent").replaceChildren(T.status !== "unsent" ? "" : msgbox("warning", "Claude Code に届いていない",
-  #|      ["このブックのフォルダで、xcel のチャネルを付けた Claude Code が動いていない。次のコマンドで起動してから、送り直す。",
+  #|      ["送ったときに、このブックのフォルダで xcel のチャネルを付けた Claude Code が動いていなかった。動いていなければ次のコマンドで起動し、送り直す。",
   #|       h("code", { class: "cmd" }, "claude --dangerously-load-development-channels server:xcel")], [resend], true));
   #|    $("reply-form").hidden = T.resolved;
   #|    // 届いていない間は「送り直す」を主操作にし、書く欄の「送る」は控えめにする
