@@ -1444,6 +1444,8 @@ fn main {
     setup_notice(fn() { notice_go(app) }, fn() { notice_close(app) })
     setup_status(fn() { close_errors(app) })
     setup_agent_panel(fn(kind, i) { agent_action(app, kind, i) })
+    // 帯のボタンの件数
+    load_agent_changes(app)
     take_sheet_list(app, j)
     if app.names.is_empty() {
       load_failed(

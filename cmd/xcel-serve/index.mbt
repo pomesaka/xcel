@@ -98,7 +98,7 @@ const INDEX_TAIL : String =
   #|  #notice-go[hidden] { display: none; }
   #|  #notice-close { height: var(--control-hit-size); padding: 0; }
   #|  #notice-close .ico { font-size: var(--icon-size-action); }
-  #|  #comments-toggle, #save { height: var(--control-hit-size); }
+  #|  #comments-toggle, #agent-toggle, #save { height: var(--control-hit-size); }
   #|  /* 保存とコメントを帯の右に寄せる */
   #|  #save { margin-left: auto; }
   #|  #save .ico { font-size: var(--icon-size-action); }
@@ -109,10 +109,11 @@ const INDEX_TAIL : String =
   #|    width: var(--space-2); height: var(--space-2); border-radius: 50%; background: var(--header-accent-foreground); }
   #|  #save[aria-disabled="true"] { cursor: default; }
   #|  #save[aria-disabled="true"]:hover { color: var(--header-muted-foreground); }
-  #|  #comments-toggle .ico { font-size: var(--icon-size-action); }
+  #|  #comments-toggle .ico, #agent-toggle .ico { font-size: var(--icon-size-action); }
   #|  .count { display: inline-flex; align-items: center; gap: var(--space-1); padding: 0 var(--space-2); border-radius: var(--radius-full);
   #|    font-variant-numeric: tabular-nums; line-height: var(--text-caption-line-height); }
-  #|  .count-reply { background: var(--header-foreground); color: var(--header); }
+  #|  .count[hidden] { display: none; }
+  #|  .count-reply, .count-agent { background: var(--header-foreground); color: var(--header); }
   #|  .count-unsent { background: var(--warning); color: var(--warning-foreground); }
   #|  .count .ico { width: 0.875em; height: 0.875em; }
   #|  /* 数式バー。帯の 2 行目に置き、帯の高さ（--band-h）に入れる */
@@ -158,9 +159,9 @@ const INDEX_TAIL : String =
   #|  #bar { order: 2; }
   #|  @media (max-width: 639px) {
   #|    #file { flex: 1 1 0; max-width: none; }
-  #|    #save, #comments-toggle { order: 1; }
+  #|    #save, #comments-toggle, #agent-toggle { order: 1; }
   #|    #save .label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
-  #|    #comments-toggle .label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  #|    #comments-toggle .label, #agent-toggle .label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
   #|    #tabs-wrap { order: 2; flex: 1 0 100%; }
   #|    /* 狭い幅では知らせを 1 行に置き、文を折り返す（切ると何が変わったかが読めない） */
   #|    #notice { order: 3; }
@@ -487,6 +488,7 @@ const INDEX_TAIL : String =
   #|<header id="band"><h1 id="file"></h1><div id="tabs-wrap"><nav id="tabs" role="tablist" aria-label="シート"></nav><button id="sheet-add" class="band-btn" type="button" aria-label="シートを足す" title="シートを足す"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/><path d="M12 5v14"/></svg></button></div><div id="notice" role="group" aria-label="ほかの書き手の変更" hidden><span id="notice-text"></span><button id="notice-go" class="band-btn" type="button"></button><button id="notice-close" class="band-btn" type="button" aria-label="知らせを閉じる"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button></div>
   #|<button id="save" class="band-btn" type="button" aria-disabled="true" aria-keyshortcuts="Meta+S Control+S"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M15.2 3a2 2 0 0 1 1.4.6l3.8 3.8a2 2 0 0 1 .6 1.4V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z"/><path d="M17 21v-7a1 1 0 0 0-1-1H8a1 1 0 0 0-1 1v7"/><path d="M7 3v4a1 1 0 0 0 1 1h7"/></svg><span class="label">保存</span></button>
   #|<button id="comments-toggle" class="band-btn" type="button" aria-controls="comments" aria-expanded="false" aria-keyshortcuts="Meta+Alt+M Control+Alt+M"></button>
+  #|<button id="agent-toggle" class="band-btn" type="button" aria-controls="agent-changes" aria-expanded="false" aria-keyshortcuts="Meta+Alt+A Control+Alt+A" aria-label="エージェントの変更" title="エージェントの変更（⌘⌥A）"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/></svg><span class="label">エージェントの変更</span><span class="count count-agent" aria-hidden="true" hidden></span></button>
   #|<div id="bar"><span id="addr" aria-hidden="true"></span><button id="cell-comment" type="button" hidden></button><span id="input-wrap"><textarea id="input" rows="1" wrap="off" aria-label="数式バー" autocomplete="off" spellcheck="false" aria-describedby="google-src"></textarea><button id="bar-more" type="button" aria-label="数式バーを広げる" aria-controls="input" title="数式バーを広げる" hidden><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button><span id="google-src" hidden></span></span>
   #|<div id="fmt" class="fmt">
   #|<button id="fmt-toggle" class="fmt-btn fmt-toggle" type="button" aria-expanded="false" aria-controls="fmt-tools" aria-disabled="true">書式<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>

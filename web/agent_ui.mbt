@@ -1,5 +1,7 @@
 ///|
-/// エージェントの変更の一覧のパネル。帯の知らせ（flash_ui.mbt）を押すと開き、サーバーの GET /api/agent-changes
+/// エージェントの変更の一覧のパネル。帯の「エージェントの変更」のボタンか ⌘⌥A（Ctrl+Alt+A）で開け閉めし、
+/// 帯の知らせ（flash_ui.mbt）からも開く。ボタンには見ていない件数を出すので、閉じている間も CLI の変更のたびに読み直す。
+/// サーバーの GET /api/agent-changes
 /// （人の変更の記録の写しで、書き手の向きが逆）を「シート!番地 前 → 後」で並べる。行を押すとそのセルへ移り、
 /// 「見た」で POST /api/agent-changes/clear を送って記録を消す。置き場はコメントのパネルと同じで、片方を開くと
 /// もう片方を閉じる。
@@ -26,11 +28,24 @@ priv enum AgentLoad {
 ///|
 priv struct AgentPanel {
   mut load : AgentLoad
+  /// 読み直しを送って、返事を待っている
+  mut fetching : Bool
+  /// 待っている間に CLI の変更が届いた。返事の後にもう一度読む（続けて届いた変更で、読み直しを重ねて送らない）
+  mut stale : Bool
 }
 
 ///|
 fn AgentPanel::new() -> AgentPanel {
-  { load: Loading, }
+  { load: Loading, fetching: false, stale: false, }
+}
+
+///|
+/// 帯のボタンに出す件数。読めていなければ 0（出さない）。
+fn AgentPanel::count(self : AgentPanel) -> Int32 {
+  match self.load {
+    Ready(rows) => rows.length()
+    Loading | Failed(_) => 0
+  }
 }
 
 ///|
@@ -129,7 +144,8 @@ fn removed_at(range : String) -> @core.Range? {
 }
 
 ///|
-/// パネルを描く JSON。`{"open", "state": "loading" | "ok" | "failed", "error", "rows": [{"place", "what"}]}`。
+/// パネルと帯のボタンを描く JSON。
+/// `{"open", "count", "state": "loading" | "ok" | "failed", "error", "rows": [{"place", "what"}]}`。
 fn AgentPanel::model(self : AgentPanel, open~ : Bool) -> Json {
   let (state, error, rows) = match self.load {
     Loading => ("loading", "", [])
@@ -138,6 +154,7 @@ fn AgentPanel::model(self : AgentPanel, open~ : Bool) -> Json {
   }
   {
     "open": Json::boolean(open),
+    "count": Json::number(self.count().to_double()),
     "state": Json::string(state),
     "error": Json::string(error),
     "rows": Json::array(
@@ -160,10 +177,16 @@ fn render_agent(app : App, focus~ : Bool = false) -> Unit {
 }
 
 ///|
-/// 一覧を読み直す。
+/// 一覧を読み直す。読んでいる間に頼まれたら、返事の後にもう一度だけ読む。
 fn load_agent_changes(app : App) -> Unit {
+  let p = app.agent
+  if p.fetching {
+    p.stale = true
+    return
+  }
+  p.fetching = true
   fetch_text("/api/agent-changes", app.token, fn(status, body) {
-    let p = app.agent
+    p.fetching = false
     if status != 200 {
       p.load = Failed(
         "エージェントの変更を読めなかった。xcel-serve が動いているかを確かめ、パネルを開き直す",
@@ -173,31 +196,43 @@ fn load_agent_changes(app : App) -> Unit {
       p.load = Ready(agent_rows(j))
     }
     render_agent(app)
+    if p.stale {
+      p.stale = false
+      load_agent_changes(app)
+    }
   })
 }
 
 ///|
-/// パネルを開く（帯の知らせの「一覧を開く」）。コメントのパネルは閉じる（同じ置き場）。
+/// パネルを開く（帯のボタン、⌘⌥A、帯の知らせの「一覧を開く」）。コメントのパネルは閉じる（同じ置き場）。
+/// 読めている一覧は読み直す間も出しておく（ボタンの件数を消さない）。
 fn open_agent_changes(app : App) -> Unit {
   set_side(app, Agent)
-  app.agent.load = Loading
+  if app.agent.load is Failed(_) {
+    app.agent.load = Loading
+  }
   render_agent(app, focus=true)
   load_agent_changes(app)
 }
 
 ///|
-/// CLI の変更の event を受けた。パネルを開いていれば読み直す。
+/// CLI の変更の event を受けた。ボタンの件数のため、閉じていても読み直す。
 fn agent_changes_event(app : App) -> Unit {
-  if app.side is Agent {
-    load_agent_changes(app)
-  }
+  load_agent_changes(app)
 }
 
 ///|
-/// パネルの操作。kind は row（arg は行の番号）、seen、close。
+/// パネルの操作。kind は toggle（帯のボタンと ⌘⌥A）、row（arg は行の番号）、seen、close。
 fn agent_action(app : App, kind : String, arg : Int32) -> Unit {
   let p = app.agent
   match kind {
+    "toggle" =>
+      if app.side is Agent {
+        set_side(app, Closed)
+        focus_editor()
+      } else {
+        open_agent_changes(app)
+      }
     "row" =>
       if p.load is Ready(rows) && rows.get(arg) is Some(r) {
         // 狭い幅ではパネルが下から出るシートで格子を覆い、移った先が隠れるので閉じる
