@@ -353,3 +353,43 @@ xcel table plan.xlsx --sheet WBS --header-rows 3 --range A3:F40 --as xwb \
 ### 届く先と、届かなかったとき
 
 届くのは、チャネルを聞く旗つきで起動したセッションのうち、作業フォルダ（`--root`）の下にそのブックがあるセッション。複数あれば全部に届く。1 つも無ければ、コメントは残り`unsent`が立つ。人は画面で送り直せる。Claude Code は届いたかをチャネルに返さないので、届いていないと言われたら`xcel comments`で`thread`を読む。
+
+### 実際の Claude Code で確かめる
+
+`scripts/channel-e2e.py`は Claude Code の代わりの偽のクライアントで確かめる。実物の Claude Code で届くかは、次の手順で確かめる。チャネルは研究プレビューの機能で、旗の書き方と手順は変わることがある（https://code.claude.com/docs/en/channels.md と channels-reference.md、2026-12-06 に確認）。
+
+前提:
+
+- Claude Code に claude.ai のアカウントか Console の API キーでログインしている。Bedrock、Google Cloud、Microsoft Foundry では使えない
+- claude.ai の Team か Enterprise の組織では、管理者が Organization settings > Claude Code > Channels で有効にするか、managed settings に`channelsEnabled: true`を置く。個人の Pro と Max は設定が要らない
+- `-p`や Agent SDK で起動したセッションでは、開発用の旗が無視され、チャネルにならない。対話のセッションで確かめる
+
+手順:
+
+1. `moon build --target native --release`で`xcel`と`xcel-serve`を作る
+2. 確かめる用のフォルダにブックを置き、そのフォルダの`.mcp.json`に`xcel channel`を入れる。旗の`server:xcel`は、この鍵の名前`xcel`を指す
+
+   ```json
+   {
+     "mcpServers": {
+       "xcel": { "command": "<xcel のリポジトリ>/_build/native/release/build/cmd/xcel/xcel.exe", "args": ["channel"] }
+     }
+   }
+   ```
+
+3. 別の端末で`xcel-serve <フォルダ>/<book>.xlsx`を起動し、出た URL をブラウザで開く
+4. そのフォルダで`claude --dangerously-load-development-channels server:xcel`を起動する。フォルダの信頼、`.mcp.json`のサーバーの承認、開発用のチャネルの警告の順に確認が出るので、全部承認する。`--channels server:xcel`は、許可のリストに無いので使えない
+5. Claude Code の`/mcp`で`xcel`がつながっていることを見る。`xcel channels`に、`listening: true`の行が 1 つ出る
+6. 画面でセルを選んでコメントを書き、「送る」を押す。セッションに`<channel source="xcel" kind="comment" …>`が届き、Claude が`reply`の道具（`mcp__xcel__reply`）で返事を書く。道具の許可を聞かれたら承認する
+7. 画面のコメントに返事が出て、Claude が`resolve`の道具を呼べば解決になる
+
+届かないときに見ること:
+
+- `xcel channels`が空: セッションの起動の前に`xcel-serve`が動いていたか（チャネルは 2 秒ごとにつなぎ直す）、`/mcp`で`xcel`が失敗していないか
+- `listening`が`false`: 旗を付けずに起動した。旗のあるセッションの子でないと判定したときは、`.mcp.json`の`env`に`XCEL_CHANNEL_FORCE: "1"`を入れる
+- `listening`が`true`で届かない: 起動のときに、チャネルを登録しなかった知らせが出ていないかを見る。Claude Code の v2 の MCP クライアントは、版 2026-07-28 で接続したサーバーをチャネルとして登録しない。`xcel channel`はその版を返さないが、疑うときは`MCP_SDK_GENERATION=v1`か`MCP_PROTOCOL_NEGOTIATION=legacy`を付けて起動し直して比べる
+
+公式の文書に無く、実物で確かめていないこと:
+
+- Claude Code が initialize で送る版と capabilities、要求の順。偽のクライアントは MCP の仕様と MCP TypeScript SDK の Client に合わせた推定
+- `<channel>`の`source`が`.mcp.json`の鍵とサーバーの名前（`serverInfo.name`）のどちらから付くか。どちらも`xcel`にしてあるので、違いは出ない
