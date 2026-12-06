@@ -1231,17 +1231,19 @@ test "check は保存された値のある循環をファイルから見つけ�
   let cases : Array[(String, String, Bool)] = [
     (
       "<row r=\"1\"><c r=\"A1\"><f>B1+1</f><v>7</v></c><c r=\"B1\"><f>A1</f><v>7</v></c><c r=\"C1\"><f>A1+1</f><v>8</v></c></row>",
-      "{\"circular\":[{\"sheet\":\"S\",\"at\":\"A1\"},{\"sheet\":\"S\",\"at\":\"B1\"}],\"warnings\":[],\"source\":\"file\"}",
+      "{\"circular\":[{\"sheet\":\"S\",\"at\":\"A1\"},{\"sheet\":\"S\",\"at\":\"B1\"}],\"broken_refs\":[],\"warnings\":[],\"source\":\"file\"}",
       true,
     ),
     (
       "<row r=\"1\"><c r=\"A1\"><v>1</v></c><c r=\"B1\"><f>A1</f><v>1</v></c></row>",
-      "{\"circular\":[],\"warnings\":[],\"source\":\"file\"}", false,
+      "{\"circular\":[],\"broken_refs\":[],\"warnings\":[],\"source\":\"file\"}",
+      false,
     ),
     // 上のセルを読む OFFSET の基準に自分を渡す式（能力の確かめのブックに多い形）は、循環でない
     (
       "<row r=\"1\"><c r=\"A1\"><v>1</v></c></row><row r=\"2\"><c r=\"A2\"><f>IF(OFFSET(A2,-1,0)=\"\",\"\",COUNTA(OFFSET($A$1,0,0,ROW(A2)-1,1)))</f><v>1</v></c></row>",
-      "{\"circular\":[],\"warnings\":[],\"source\":\"file\"}", false,
+      "{\"circular\":[],\"broken_refs\":[],\"warnings\":[],\"source\":\"file\"}",
+      false,
     ),
   ]
   for c in cases {

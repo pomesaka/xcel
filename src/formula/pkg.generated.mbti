@@ -267,11 +267,22 @@ pub(all) enum SpanAfterDelete {
 }
 
 #derive(Eq, @debug.Debug)
+pub(all) enum StructuredFault {
+  NoTable
+  NoColumn(String)
+  NoHeaders
+  NoTotals
+  NoData
+  ThisRowOutside
+}
+
+#derive(Eq, @debug.Debug)
 pub(all) struct StructuredRef {
   table : String?
   items : TableItems
   cols : (String, String)?
 }
+pub fn StructuredRef::resolve(Self, @core.Table?, @core.CellRef) -> Result[@core.Range, StructuredFault]
 
 #derive(Eq, @debug.Debug)
 pub(all) enum TableItems {
