@@ -9,6 +9,8 @@ import {
 // Values
 pub fn cell_format_code(@core.NumFmt) -> String
 
+pub fn column_rewrite(String, String, String?, read? : (String) -> Expr?) -> @core.ColumnRewrite
+
 pub fn display_formula(String) -> String
 
 pub fn eval_value(Expr, Env, shift? : (Int32, Int32)) -> @core.Value
@@ -16,6 +18,8 @@ pub fn eval_value(Expr, Env, shift? : (Int32, Int32)) -> @core.Value
 pub fn evaluate(Expr, Env, array? : Bool) -> Val
 
 pub fn formula_pieces(String) -> Array[FormulaPiece]
+
+pub fn formula_shift(read? : (String) -> Expr?) -> (String, Int32, Int32) -> String?
 
 pub fn function_args(String) -> Array[String]?
 

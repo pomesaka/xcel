@@ -188,7 +188,15 @@ pub fn Book::open(bytes : BytesView) -> Book raise XlsxError {
       }
       let target = rels[k].target
       try {
-        let t = read_table_part(archive, target)
+        let mut t = read_table_part(archive, target)
+        // 表の外に出るオートフィルターは、表ごと外さずにオートフィルターだけを読まない（表の名前を使う式を残すため）
+        if t.auto_filter is Some(af) &&
+          !(t.range.contains(af.range.start) && t.range.contains(af.range.end)) {
+          warnings.push(
+            "the auto filter \{af.range.to_a1()} of the table \{target} is not read: outside the table \{t.range.to_a1()}",
+          )
+          t = { ..t, auto_filter: None, }
+        }
         model(target, wb.add_table(name, t))
         opened_tables[target] = t
       } catch {

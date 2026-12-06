@@ -105,7 +105,7 @@ fn send_comment(
   p.sending = Some(sending)
   p.send_error = None
   render_comments(app, "")
-  post_json(url, app.token, body.stringify(), fn(status, text) {
+  post_json(url, app.token, app.client, body.stringify(), fn(status, text) {
     p.sending = None
     let c = if status == 200 { read_comment_reply(text) } else { None }
     match c {

@@ -248,9 +248,9 @@ test "changes: client のある書き込みだけを、セルごとに最初の 
   agent("D2", "5", ",\"client\":\"\"") |> ignore
   // 下流の B1 は再計算で変わったが、人が書いたのは A1 だけ
   assert_eq(change_list(s, e), "\"Zeta\" \"A1\" {\"value\":1} {\"value\":3}")
-  // 人の後にエージェントが同じセルを書いても、before は人の前の値のまま
+  // 人の後にエージェントが同じセルを書くと、人の変更の記録から外す
   agent("A1", "4", "") |> ignore
-  assert_eq(change_list(s, e), "\"Zeta\" \"A1\" {\"value\":1} {\"value\":4}")
+  assert_eq(change_list(s, e), "")
 }
 
 ///|
@@ -996,6 +996,7 @@ test "set: 表の見出しに、列の名前にそろえると今と同じにな
       { name: "Column1", calculated: None, totals_formula: None, },
       { name: "b", calculated: None, totals_formula: None, },
     ],
+    auto_filter: None,
   })
   .unwrap()
   let s = State::new("t.xlsx", Built(wb), 46024.0)

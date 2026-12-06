@@ -148,6 +148,7 @@ fn table_place(
       header_rows: header,
       totals_rows: totals,
       columns,
+      auto_filter: None,
     },
     model: Some("T"),
   }
@@ -202,29 +203,6 @@ test "表の部品は、読めない計算列の式があれば行と列の編�
       "the calculated column formula of the column a of the table T cannot be read, so its references cannot be moved: =SUM(",
     ),
   )
-}
-
-///|
-test "表の中の範囲は、端が表の境にあれば表の新しい境に合わせ、ほかは範囲と同じにずらす" {
-  // 表 A2:B7（見出し 1、集計 1）。データは 3 から 6 行目（0 から数えて 2 から 5）
-  let t = table_place("A2:B7", totals=1)
-  // (中の範囲, 編集, 結果)
-  let cases : Array[(String, @core.LineEdit, String)] = [
-    // autoFilter（集計の行を除く）は、集計の行の位置への挿入で伸びる
-    ("A2:B6", Insert(axis=Rows, at=6, count=1, across=Whole), "A2:B7"),
-    // sortState（データの行）は、最初のデータの行への挿入で伸びる
-    ("A3:B6", Insert(axis=Rows, at=2, count=2, across=Whole), "A3:B8"),
-    ("A3:A6", Delete(axis=Rows, at=3, count=1, across=Whole), "A3:A5"),
-    // 境に無い端は範囲と同じにずらす
-    ("A4:B5", Insert(axis=Rows, at=0, count=1, across=Whole), "A5:B6"),
-    ("A2:B6", Insert(axis=Cols, at=0, count=1, across=Whole), "B2:C6"),
-  ]
-  for i, c in cases {
-    let edits = [c.1]
-    let new = t.after("S", edits[:]).unwrap().range
-    let got = t.inner_after(new, @core.Range::parse(c.0).unwrap(), edits[:])
-    assert_eq(got.map(r => r.to_a1()), Some(c.2), msg="case \{i}")
-  }
 }
 
 ///|

@@ -249,8 +249,8 @@ fn on_menu_item(app : App, act : String) -> Unit {
         }
       })
     }
-    (Lines(axis=Cols, at~, count~), "fit") =>
-      fit_columns(app, sv, Array::makei(count, k => at + k))
+    (Lines(axis~, at~, count~), "fit") =>
+      fit_lines(app, sv, axis, Array::makei(count, k => at + k))
     (Cells(m), "sort-asc" | "sort-desc") => {
       let filter = sv.filter.map(f => f.range())
       let desc = act == "sort-desc"
@@ -336,7 +336,7 @@ fn post_line(
   body : Json,
   what~ : String = "行か列",
 ) -> Unit {
-  post_json(path, app.token, body.stringify(), fn(status, text) {
+  post_json(path, app.token, app.client, body.stringify(), fn(status, text) {
     let reply = @json.parse(text) catch { _ => Json::null() }
     if status != 200 {
       app.edit_error = "\{what}を変えられなかった（\{status}）: " +

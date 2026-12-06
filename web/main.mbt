@@ -50,6 +50,9 @@ priv struct SheetView {
   mut generation : Int32
   /// オートフィルター（/api/sheet の filter）。見出しのセルに ▼ を描く
   filter : SheetFilter?
+  /// 書かれた行の高さ（ポイント。/api/sheet の row_heights の写し）。既定の高さの行は入らない。
+  /// 中身に合わせるときに、送る本文の expect（今の高さ）にする（rows のピクセルから戻すと丸めでずれる）
+  row_heights : Map[Int32, Double]
 }
 
 ///|
@@ -120,6 +123,8 @@ priv struct App {
   /// 帯に出す、選ぶ操作の断り。⌘-クリックで開けなかったリンクの理由と、格子の端へ寄せて選んだこと（link_ui.mbt）、
   /// ⌘矢印の端を聞けなかったこと。人の操作で選び直すと消す（apply_selection）
   mut move_error : String
+  /// ほかの書き手が変えて、光らせている範囲（flash_ui.mbt）
+  mut flashes : Array[Flash]
   /// 式に差し込んでいる参照（point_ui.mbt）。打つか、編集を終えると捨てる
   mut point : PointEdit?
   /// 格子を押して参照を差し込み、ボタンを押したままの間。ドラッグで範囲を広げる
@@ -291,10 +296,12 @@ fn SheetView::from_json(j : Json) -> SheetView {
     _ => 8.43
   }
   let heights = Array::make(n_rows, row_px(def_h))
+  let row_heights : Map[Int32, Double] = Map([])
   match field(j, "row_heights") {
     Some(Array(list)) =>
       for p in list {
         let r = num(item(p, 0)).to_int()
+        row_heights[r] = num(item(p, 1))
         if r < n_rows {
           heights[r] = row_px(num(item(p, 1)))
         }
@@ -370,6 +377,7 @@ fn SheetView::from_json(j : Json) -> SheetView {
     tick: 0,
     generation: 0,
     filter: field(j, "filter").bind(sheet_filter_of_json),
+    row_heights,
   }
 }
 
@@ -1011,6 +1019,7 @@ fn draw(app : App, sv : SheetView) -> Unit {
   }
   draw_comment_marks(app, sv, vw, vh)
   draw_selection(app, sv, vw, vh)
+  draw_flashes(app, sv, vw, vh)
   let refs = editing_refs(app)
   draw_ref_frames(app, sv, refs, vw, vh)
   paint_ref_text(refs)
@@ -1336,6 +1345,7 @@ fn main {
     band_shown: None,
     edit_error: "",
     move_error: "",
+    flashes: [],
     follow_seq: -1,
     note_sel: None,
     note_hover: None,
@@ -1424,10 +1434,7 @@ fn main {
     })
     listen_events(
       "/api/events?k=" + app.token,
-      FixedArray::from_array([
-        "change", "rows", "comment", "format", "size", "merge", "sheets", "rules",
-        "move", "hidden", "autofilter", "sort", "saved",
-      ]),
+      FixedArray::from_array(change_event_names + ["comment", "saved"]),
       fn(name, data) {
         if name == "comment" {
           match read_comment_reply(data) {
@@ -1443,6 +1450,11 @@ fn main {
           return
         }
         note_version(app, j)
+        // ほかの書き手が表の列の名前を変えたら、打っている式の綴りも直す
+        if name == "change" {
+          follow_renamed(app, j)
+        }
+        flash_event(app, name, j)
         drop_clip_on_event(app, name)
         // 数の文を今の中身で数え直す（版が変わったので取り直す）
         refresh_find(app)

@@ -1,7 +1,7 @@
 ///|
 /// 列と行の見出しの境をドラッグして大きさを変える。ドラッグの間は画面の軸だけを変えて描き、離したときに
 /// POST /api/cols/width か /api/rows/height を 1 回送る。届いた event: size で形を取り直す（main.mbt の on_layout_event）。
-/// 境のダブルクリックは、列なら文字の幅を画面で測った幅に（丸ごと選んだ列の境なら選んだ列の全部を）、行なら既定の高さにする。
+/// 境のダブルクリックは、列なら文字の幅を画面で測った幅に、行なら中身の高さに合わせる（丸ごと選んだ中の境なら選んだ全部を）。
 /// FIXME: ドラッグとダブルクリックのほかに、キーとタッチで大きさを変える道が無い（ui-design の DESIGN.md「drag には代替を残す」）。
 /// Excel の「列の幅」のように数を打つ欄を足す
 
@@ -114,11 +114,17 @@ fn fit_text(
 }
 
 ///|
+/// n 行に分けて描く文字に要る行の高さ（CSS ピクセル）。1 行ごとに wrap_line_h と、上下に 3 ピクセルずつ足す（1 行なら既定の
+/// 20 ピクセル。下揃えで描く wrap_baseline の、いちばん上の行の字がセルの上の端に掛からない高さ）。
+fn wrap_rows_px(n : Int32) -> Double {
+  n.to_double() * wrap_line_h + 6.0
+}
+
+///|
 /// 確定した文字 text を描くのに要る行の高さ（サーバーに送るポイント）。今の行の高さ current_px（CSS ピクセル）より高くなる
 /// ときだけ Some で、低いか同じなら None（行は伸ばすだけで縮めない。縮めるには行の全部のセルが要るが、画面は見えている塊しか
 /// 持たないため）。折り返さないセル（wrap が偽）は 1 行に描くので None。
-/// 行は wrap_lines で列の文字の幅 avail に分け、1 行ごとに wrap_line_h と、上下に 3 ピクセルずつ足す（1 行なら既定の 20 ピクセル。
-/// 下揃えで描く wrap_baseline の、いちばん上の行の字がセルの上の端に掛からない高さ）。
+/// 行は wrap_lines で列の文字の幅 avail に分け、wrap_rows_px で高さにする。
 fn fit_row_height(
   text : String,
   wrap : Bool,
@@ -129,8 +135,7 @@ fn fit_row_height(
   if !wrap || text == "" {
     return None
   }
-  let n = wrap_lines(text, avail, measure).length()
-  let px = n.to_double() * wrap_line_h + 6.0
+  let px = wrap_rows_px(wrap_lines(text, avail, measure).length())
   if px <= current_px {
     None
   } else {
@@ -240,7 +245,7 @@ fn finish_resize(app : App, sv : SheetView, rz : Resizing) -> Unit {
 }
 
 ///|
-/// 境をダブルクリックした。列は文字の幅に合わせ、行は既定の高さに戻す。丸ごと選んだ列か行の中の境なら、選んだ全部に当てる
+/// 境をダブルクリックした。列は文字の幅に、行は中身の高さに合わせる。丸ごと選んだ列か行の中の境なら、選んだ全部に当てる
 /// （Excel と同じ。右クリックのメニューと同じ lines_target で決める）。
 fn fit_line(app : App, sv : SheetView, axis : @core.Axis, i : Int32) -> Unit {
   let (at, count) = match
@@ -248,67 +253,92 @@ fn fit_line(app : App, sv : SheetView, axis : @core.Axis, i : Int32) -> Unit {
     Lines(at~, count~, ..) => (at, count)
     _ => (i, 1)
   }
-  match axis {
-    Rows => send_size(app, sv, Rows, [size_span(at, None, count~)])
-    Cols => fit_columns(app, sv, Array::makei(count, k => at + k))
-  }
+  fit_lines(app, sv, axis, Array::makei(count, k => at + k))
 }
 
 ///|
-/// 幅を合わせるときに 1 回で取りにいく塊の数の上限。選んだ列の掛かる塊の列（32 列ごと）が多いほど、測る行を上から減らす
-/// （塊の列が 1 つなら 256 個の塊で 16,384 行。シートの全部の列を選んでも、少なくとも塊 1 つの 64 行は測る）。
-/// それより下の行の文字は測らない。
+/// 中身に合わせるときに 1 回で取りにいく塊の数の上限。合わせる行か列の掛かる塊が多いほど、測る反対の向きの数を手前から減らす
+/// （塊が 1 つ分なら 256 個の塊で、列なら 16,384 行、行なら 8,192 列。全部の列を選んでも、少なくとも塊 1 つの 64 行は測る）。
+/// その先の文字は測らない。
 let fit_chunk_limit : Int32 = 256
 
 ///|
-/// 幅を合わせる列と、文字を測る行の数と、要る塊。
+/// 中身に合わせる行か列と、測る反対の向きの数と、要る塊。
 // derive はテストの assert_eq だけが使う
 #warnings("-unused_value")
 #derive(Eq, Debug)
 priv struct FitPlan {
-  /// 測る列（昇順。形の外の列と隠した列を除く）
-  cols : Array[Int32]
-  /// 上から測る行の数
-  rows : Int32
+  /// 合わせる行か列（昇順。形の外と隠したものを除く）
+  lines : Array[Int32]
+  /// 手前（上か左）から測る、反対の向きの行か列の数
+  cross : Int32
   /// 要る塊の (塊の行, 塊の列)。取ったかは問わない
   chunks : Array[(Int32, Int32)]
 }
 
 ///|
-/// 列 cols の幅を合わせる段取り。col_axis は今の列の大きさ（数は形の列の数、0 は隠した列）、n_rows は形の行の数、
-/// chunk_rows と chunk_cols は塊の大きさ。塊の数は fit_chunk_limit まで。測る列が無ければ None。
+/// axis の向きの lines を中身に合わせる段取り。line_axis は今のその向きの大きさ（数は形の数、0 は隠したもの）、n_cross は
+/// 反対の向きの形の数、chunk_rows と chunk_cols は塊の大きさ。塊の数は fit_chunk_limit まで。合わせるものが無ければ None。
 fn fit_plan(
-  cols : Array[Int32],
-  col_axis : Axis,
-  n_rows : Int32,
+  axis : @core.Axis,
+  lines : Array[Int32],
+  line_axis : Axis,
+  n_cross : Int32,
   chunk_rows : Int32,
   chunk_cols : Int32,
 ) -> FitPlan? {
-  let cols = cols.filter(c => {
-    c >= 0 && c < col_axis.count() && col_axis.size(c) > 0.0
+  let lines = lines.filter(i => {
+    i >= 0 && i < line_axis.count() && line_axis.size(i) > 0.0
   })
-  if cols.is_empty() {
+  if lines.is_empty() {
     return None
   }
-  cols.sort()
-  cols.dedup()
-  // 昇順なので、塊の列は続けて同じ番号が並ぶ
-  let ccs : Array[Int32] = []
-  for c in cols {
-    let cc = c / chunk_cols
-    if ccs.last() != Some(cc) {
-      ccs.push(cc)
+  lines.sort()
+  lines.dedup()
+  let (along, across) = match axis {
+    Cols => (chunk_cols, chunk_rows)
+    Rows => (chunk_rows, chunk_cols)
+  }
+  // 昇順なので、塊の番号は続けて同じものが並ぶ
+  let ks : Array[Int32] = []
+  for i in lines {
+    let k = i / along
+    if ks.last() != Some(k) {
+      ks.push(k)
     }
   }
-  let per_col = @cmp.maximum(1, fit_chunk_limit / ccs.length())
-  let rows = @cmp.minimum(n_rows, per_col * chunk_rows)
+  let per = @cmp.maximum(1, fit_chunk_limit / ks.length())
+  let cross = @cmp.minimum(n_cross, per * across)
   let chunks = []
-  for cc in ccs {
-    for cr in 0..<=((rows - 1) / chunk_rows) {
-      chunks.push((cr, cc))
+  for k in ks {
+    for x in 0..<=((cross - 1) / across) {
+      chunks.push(if axis is Cols { (x, k) } else { (k, x) })
     }
   }
-  Some({ cols, rows, chunks, })
+  Some({ lines, cross, chunks, })
+}
+
+///|
+/// 行を合わせるときに、反対の向き（列）の全部を測る段取りか。列の幅は測らない行があると狭くなるだけだが、行の高さは測らない
+/// 列の折り返しを見落とすと、人の決めた高さを既定の高さへ縮めてしまうので、全部の列を測れるときだけ合わせる。
+/// 塊の数も上限まで（合わせる行が多いと、塊の行の数だけ増える）。
+fn FitPlan::covers(self : FitPlan, n_cross : Int32) -> Bool {
+  self.cross >= n_cross && self.chunks.length() <= fit_chunk_limit
+}
+
+///|
+/// 1 つの行のセル（文字、折り返すか、文字を置ける幅、そのセルの書体で文字の幅を測る関数）から、一番多い描く行の数。
+/// 折り返すセルは wrap_lines の数、ほかは 1。セルが無ければ 0。
+fn fit_row_lines(
+  cells : Array[(String, Bool, Double, (String) -> Double)],
+) -> Int32 {
+  let mut n = 0
+  for cell in cells {
+    let (text, wrap, avail, measure) = cell
+    let k = if wrap { wrap_lines(text, avail, measure).length() } else { 1 }
+    n = @cmp.maximum(n, k)
+  }
+  n
 }
 
 ///|
@@ -318,41 +348,105 @@ fn fit_spans(widest : Array[(Int32, Double)]) -> Array[@view.SizeSpan] {
 }
 
 ///|
-/// 列 cols の文字を測るのに要る塊（fit_plan）を取り、そろったら列ごとに一番長い文字に合わせた幅を、範囲の並びの本文 1 つで送る
-/// （元に戻すも 1 歩）。文字の無い列と隠した列は入れない。シートの形の外の列は測らない。
+/// 行 row の中身の高さの範囲。lines は行の中で一番多い、描く行の数（折り返すセルの wrap_lines の数、ほかの文字は 1）、
+/// written は今書かれた高さ（ポイント。既定なら None）。1 行までなら既定の高さ（null）に戻し、2 行からは中身に合わせた高さ
+/// （fit）で書く。expect に今の高さを付けるので、サーバーは手で決めた高さ（Custom）の行も書き、中身に合わせた高さに変える
+/// （Excel の中身に合わせると同じ）。今の高さが後から変わっていれば、サーバーは書かずに skipped に返す。
+fn fit_row_span(
+  row : Int32,
+  lines : Int32,
+  written : Double?,
+) -> @view.SizeSpan {
+  if lines <= 1 {
+    return { ..size_span(row, None), expect: Some(written), }
+  }
+  {
+    ..size_span(row, Some(row_height_of_px(wrap_rows_px(lines)))),
+    expect: Some(written),
+    fit: true,
+  }
+}
+
+///|
+/// axis の向きの lines を中身に合わせる。要る塊（fit_plan）を取り、そろったら列は一番長い文字の幅に、行は一番多く折り返す
+/// セルの高さにして、範囲の並びの本文 1 つで送る（元に戻すも 1 歩）。文字の無い列は入れない。隠したものと形の外は測らない。
 /// 文字はサーバーでなく画面で測る（サーバーは文字から大きさを見積もらない）。
 /// 取り終えていない塊（取りにいっている途中と、取れなかったもの）も取り直し、1 つでも取れなければ送らない
-/// （欠けた文字で測った狭い幅を、正しい幅として残さない）。
-fn fit_columns(app : App, sv : SheetView, cols : Array[Int32]) -> Unit {
-  guard fit_plan(cols, sv.cols, sv.rows.count(), sv.chunk_rows, sv.chunk_cols)
+/// （欠けた文字で測った大きさを、正しい大きさとして残さない）。
+fn fit_lines(
+  app : App,
+  sv : SheetView,
+  axis : @core.Axis,
+  lines : Array[Int32],
+) -> Unit {
+  let (line_axis, n_cross) = match axis {
+    Cols => (sv.cols, sv.rows.count())
+    Rows => (sv.rows, sv.cols.count())
+  }
+  guard fit_plan(axis, lines, line_axis, n_cross, sv.chunk_rows, sv.chunk_cols)
     is Some(plan) else {
+    return
+  }
+  if axis is Rows && !plan.covers(n_cross) {
+    app.edit_error = "選んだ行が多く、全部の列の文字を測れないので、高さを合わせなかった。行を分けて合わせる"
+    show_errors(app)
     return
   }
   let missing = plan.chunks.filter(k => {
     !(sv.chunks.get(chunk_key(k.0, k.1)) is Some(true))
   })
+  // 測るセルの文字。隠したもの、文字の無いもの、結合の中は None
+  let text_at = (r : Int32, c : Int32) => {
+    guard sv.rows.size(r) > 0.0 &&
+      sv.cols.size(c) > 0.0 &&
+      sv.cell(r, c) is Some(d) &&
+      d.text != "" &&
+      !(merge_at(sv.merges, r, c) is Some(_)) else {
+      return None
+    }
+    Some(d)
+  }
   let measure = fn() {
     // 取っている間にシートを開き直していたら送らない
     guard app.sheet is Some(cur) && physical_equal(cur, sv) else { return }
-    let widest = plan.cols.map(c => {
-      let mut w = 0.0
-      for r in 0..<plan.rows {
-        guard sv.rows.size(r) > 0.0 && sv.cell(r, c) is Some(d) && d.text != "" else {
-          continue
-        }
-        if merge_at(sv.merges, r, c) is Some(_) {
-          continue
-        }
-        if d.width < 0.0 {
-          d.width = measure_text(app.ctx, d.text, font_of(d.flags))
-        }
-        w = @cmp.maximum(w, d.width)
-      }
-      (c, w)
-    })
-    let spans = fit_spans(widest)
+    let spans = match axis {
+      Cols =>
+        fit_spans(
+          plan.lines.map(c => {
+            let mut w = 0.0
+            for r in 0..<plan.cross {
+              if text_at(r, c) is Some(d) {
+                if d.width < 0.0 {
+                  d.width = measure_text(app.ctx, d.text, font_of(d.flags))
+                }
+                w = @cmp.maximum(w, d.width)
+              }
+            }
+            (c, w)
+          }),
+        )
+      Rows =>
+        plan.lines.map(r => {
+          let cells = []
+          for c in 0..<plan.cross {
+            if text_at(r, c) is Some(d) {
+              // 文字の大きさはどのセルも同じ（font_px）だが、太字と斜体で幅が変わるので、セルの書体で測る
+              let font = font_of(d.flags)
+              cells.push(
+                (
+                  d.text,
+                  (d.flags & @view.FLAG_WRAP) != 0,
+                  sv.cols.size(c) - 2.0 * pad,
+                  (t : String) => measure_text(app.ctx, t, font),
+                ),
+              )
+            }
+          }
+          fit_row_span(r, fit_row_lines(cells), sv.row_heights.get(r))
+        })
+    }
     if !spans.is_empty() {
-      send_size(app, sv, Cols, spans)
+      send_size(app, sv, axis, spans)
     }
   }
   if missing.is_empty() {
@@ -361,13 +455,14 @@ fn fit_columns(app : App, sv : SheetView, cols : Array[Int32]) -> Unit {
   }
   let mut left = missing.length()
   let mut failed = false
+  let what = if axis is Cols { "列" } else { "行" }
   for k in missing {
     fetch_chunk(app, sv, k, fn(ok) {
       left -= 1
       failed = failed || !ok
       if left == 0 {
         if failed {
-          app.edit_error = "列の文字を読めなかったので、幅を合わせなかった。もう一度合わせ直す"
+          app.edit_error = "\{what}の文字を読めなかったので、大きさを合わせなかった。もう一度合わせ直す"
           show_errors(app)
         } else {
           measure()
@@ -399,32 +494,46 @@ fn send_size(
     spans,
     base: Some(app.version),
   }
-  post_json(@view.size_path(axis), app.token, body.to_json().stringify(), fn(
-    status,
-    text,
-  ) {
-    let reply = @json.parse(text) catch { _ => Json::null() }
-    if status != 200 {
-      let what = if axis is Cols { "列の幅" } else { "行の高さ" }
-      app.edit_error = "\{what}を変えられなかった（\{status}）: " +
-        str(field(reply, "error")).unwrap_or(text)
-      show_errors(app)
-      reload_layout(app, sv.name)
-      return
-    }
-    note_version(app, reply)
-    if line_step_of_reply(
-        @view.size_path(axis),
-        body.to_json(),
-        reply,
-        layout=app.layout,
-      )
-      is Some(step) {
-      app.history.wrote(Lines(step))
-    }
-    if app.edit_error != "" {
-      app.edit_error = ""
-      show_errors(app)
-    }
-  })
+  post_json(
+    @view.size_path(axis),
+    app.token,
+    app.client,
+    body.to_json().stringify(),
+    fn(status, text) {
+      let reply = @json.parse(text) catch { _ => Json::null() }
+      if status != 200 {
+        let what = if axis is Cols { "列の幅" } else { "行の高さ" }
+        app.edit_error = "\{what}を変えられなかった（\{status}）: " +
+          str(field(reply, "error")).unwrap_or(text)
+        show_errors(app)
+        reload_layout(app, sv.name)
+        return
+      }
+      note_version(app, reply)
+      let skipped = match field(reply, "skipped") {
+        Some(Array(list)) => list.length()
+        _ => 0
+      }
+      if line_step_of_reply(
+          @view.size_path(axis),
+          body.to_json(),
+          reply,
+          layout=app.layout,
+        )
+        is Some(step) {
+        app.history.wrote(Lines(step))
+      }
+      // expect を付けて送る（中身に合わせた行の高さ）と、送った後にほかで変わった行はサーバーが書かずに skipped に返す
+      let what = if axis is Cols { "列" } else { "行" }
+      let msg = if skipped > 0 {
+        "ほかで大きさが変わったので、\{skipped} か所の\{what}は変えなかった。もう一度合わせ直す"
+      } else {
+        ""
+      }
+      if app.edit_error != msg {
+        app.edit_error = msg
+        show_errors(app)
+      }
+    },
+  )
 }

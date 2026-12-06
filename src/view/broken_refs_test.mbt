@@ -27,6 +27,7 @@ fn broken_book(cells : Array[(String, String)]) -> @core.Workbook {
     header_rows: 1,
     totals_rows: 1,
     columns: cols(["a", "b", "c"]),
+    auto_filter: None,
   })
   .unwrap()
   wb
@@ -36,6 +37,7 @@ fn broken_book(cells : Array[(String, String)]) -> @core.Workbook {
     header_rows: 0,
     totals_rows: 0,
     columns: cols(["x"]),
+    auto_filter: None,
   })
   .unwrap()
   wb

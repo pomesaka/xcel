@@ -74,6 +74,14 @@ const INDEX_TAIL : String =
   #|    border: 1px solid var(--border); border-radius: var(--radius-card); background: var(--popover); color: var(--popover-foreground);
   #|    box-shadow: var(--shadow-md); }
   #|  #status:empty { display: none; }
+  #|  /* ほかの書き手（CLI、ほかの画面）が見えていない所を変えた知らせ（flash_ui.mbt）。#status と同じく帯の下に重ね、左に置く。
+  #|  押すとそこへ移るので、リンクの色にする */
+  #|  #notice { all: unset; position: absolute; top: calc(100% + var(--space-1)); left: var(--space-3); z-index: 4; box-sizing: border-box;
+  #|    max-width: min(32rem, calc(50% - 2 * var(--space-3))); padding: var(--space-2) var(--space-3); cursor: pointer;
+  #|    border: 1px solid var(--border); border-radius: var(--radius-card); background: var(--popover); color: var(--info);
+  #|    box-shadow: var(--shadow-md); text-decoration: underline; text-underline-offset: 2px; }
+  #|  #notice[hidden] { display: none; }
+  #|  #notice:focus-visible { outline: var(--focus-outline-width) solid var(--ring); outline-offset: 1px; }
   #|  #comments-toggle, #save { height: var(--control-hit-size); }
   #|  /* 保存とコメントを帯の右に寄せる */
   #|  #save { margin-left: auto; }
@@ -437,7 +445,7 @@ const INDEX_TAIL : String =
   #|</style>
   #|</head>
   #|<body>
-  #|<header id="band"><h1 id="file"></h1><div id="tabs-wrap"><nav id="tabs" role="tablist" aria-label="シート"></nav><button id="sheet-add" class="band-btn" type="button" aria-label="シートを足す" title="シートを足す"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/><path d="M12 5v14"/></svg></button></div><p id="status" role="alert"></p>
+  #|<header id="band"><h1 id="file"></h1><div id="tabs-wrap"><nav id="tabs" role="tablist" aria-label="シート"></nav><button id="sheet-add" class="band-btn" type="button" aria-label="シートを足す" title="シートを足す"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/><path d="M12 5v14"/></svg></button></div><p id="status" role="alert"></p><button id="notice" type="button" aria-live="polite" hidden></button>
   #|<button id="save" class="band-btn" type="button" aria-disabled="true" aria-keyshortcuts="Meta+S Control+S"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M15.2 3a2 2 0 0 1 1.4.6l3.8 3.8a2 2 0 0 1 .6 1.4V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z"/><path d="M17 21v-7a1 1 0 0 0-1-1H8a1 1 0 0 0-1 1v7"/><path d="M7 3v4a1 1 0 0 0 1 1h7"/></svg><span class="label">保存</span></button>
   #|<button id="comments-toggle" class="band-btn" type="button" aria-controls="comments" aria-expanded="false" aria-keyshortcuts="Meta+Alt+M Control+Alt+M"></button>
   #|<div id="bar"><span id="addr" aria-hidden="true"></span><button id="cell-comment" type="button" hidden></button><span id="input-wrap"><textarea id="input" rows="1" wrap="off" aria-label="数式バー" autocomplete="off" spellcheck="false" aria-describedby="google-src"></textarea><button id="bar-more" type="button" aria-label="数式バーを広げる" aria-controls="input" title="数式バーを広げる" hidden><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button><span id="google-src" hidden></span></span>

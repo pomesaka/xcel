@@ -301,16 +301,55 @@ test "fit_plan: 形の外と隠した列を除いて昇順に並べ、塊の数�
     ),
   ]
   for c in cases {
-    let got = fit_plan(c.1, c.2, c.3, 64, 32).map(p => {
-      (p.cols, p.rows, p.chunks.length(), p.chunks[0])
+    let got = fit_plan(Cols, c.1, c.2, c.3, 64, 32).map(p => {
+      (p.lines, p.cross, p.chunks.length(), p.chunks[0])
     })
     assert_eq(got, c.4, msg=c.0)
   }
   // 塊の列ごとに、上から塊の行を並べる
   assert_eq(
-    fit_plan([40, 3], cols(64, []), 100, 64, 32).map(p => p.chunks),
+    fit_plan(Cols, [40, 3], cols(64, []), 100, 64, 32).map(p => p.chunks),
     Some([(0, 0), (1, 0), (0, 1), (1, 1)]),
   )
+  // 行は、塊の行ごとに、左から塊の列を並べる。1 つの塊の行で 256 個なら 8,192 列まで測る
+  assert_eq(
+    fit_plan(Rows, [70, 3], cols(100, []), 100, 64, 32).map(p => {
+      (p.lines, p.cross, p.chunks)
+    }),
+    Some(
+      (
+        [3, 70],
+        100,
+        [(0, 0), (0, 1), (0, 2), (0, 3), (1, 0), (1, 1), (1, 2), (1, 3)],
+      ),
+    ),
+  )
+  assert_eq(
+    fit_plan(Rows, [5], cols(10, []), 16384, 64, 32).map(p => {
+      (p.cross, p.chunks.length())
+    }),
+    Some((8192, 256)),
+  )
+}
+
+///|
+test "fit_row_span: 1 行までは既定の高さに戻し、2 行からは中身に合わせた高さを、今の高さを expect にして書く" {
+  // (説明, 描く行の数, 今の高さ, 期待（大きさ, expect, fit）)
+  let cases : Array[(String, Int32, Double?, (Double?, Double??, Bool))] = [
+    ("文字の無い行", 0, Some(30.0), (None, Some(Some(30.0)), false)),
+    ("1 行で既定の行", 1, None, (None, Some(None), false)),
+    (
+      "3 行。手で決めた 40 の行も中身に合わせる",
+      3,
+      Some(40.0),
+      (Some(36.0), Some(Some(40.0)), true),
+    ),
+  ]
+  for c in cases {
+    let s = fit_row_span(7, c.1, c.2)
+    assert_eq((s.at, s.count), (7, 1), msg=c.0)
+    assert_eq((s.size, s.expect, s.fit), c.3, msg=c.0)
+  }
 }
 
 ///|
@@ -321,4 +360,63 @@ test "fit_spans: 文字の無い列を除き、列ごとに 1 つの範囲にす
     (4, 1, fit_col_width(10.0), None, false),
   ])
   assert_eq(fit_spans([(0, 0.0)]), [])
+}
+
+///|
+test "fit_row_lines: 折り返すセルは分けた行の数、ほかは 1、行の中で一番多い数" {
+  // 1 文字 10 ピクセル
+  let m = (t : String) => t.length().to_double() * 10.0
+  // (説明, セル, 期待)
+  let cases : Array[
+    (String, Array[(String, Bool, Double, (String) -> Double)], Int32),
+  ] = [
+    ("セルが無い", [], 0),
+    (
+      "折り返さない長い文字は 1 行",
+      [("abcdefghij", false, 30.0, m)],
+      1,
+    ),
+    ("折り返すと幅で分ける", [("abcdefghij", true, 30.0, m)], 4),
+    (
+      "一番多いセルの数",
+      [
+        ("ab", true, 30.0, m),
+        ("a\nb\nc", true, 30.0, m),
+        ("xyz", false, 10.0, m),
+      ],
+      3,
+    ),
+  ]
+  for c in cases {
+    assert_eq(fit_row_lines(c.1), c.2, msg=c.0)
+  }
+}
+
+///|
+test "FitPlan::covers: 行は全部の列を、塊の上限までで測れるときだけ合わせる" {
+  let axis = (n : Int32) => Axis::new(Array::make(n, 20.0))
+  // (説明, 行, 形の行の数, 形の列の数, 期待)
+  let cases : Array[(String, Array[Int32], Int32, Int32, Bool)] = [
+    (
+      "1 行、列は 1 つの塊の行の上限（8,192 列）まで",
+      [3],
+      100,
+      8192,
+      true,
+    ),
+    ("1 行で 8,193 列は測りきれない", [3], 100, 8193, false),
+    ("塊の行 2 つなら 4,096 列まで", [3, 70], 100, 4096, true),
+    ("塊の行 2 つで 4,097 列", [3, 70], 100, 4097, false),
+    (
+      "塊の行が 257 個なら、列が少なくても塊が上限を超える",
+      Array::makei(257, k => k * 64),
+      16448,
+      30,
+      false,
+    ),
+  ]
+  for c in cases {
+    let plan = fit_plan(Rows, c.1, axis(c.2), c.3, 64, 32).unwrap()
+    assert_eq(plan.covers(c.3), c.4, msg=c.0)
+  }
 }

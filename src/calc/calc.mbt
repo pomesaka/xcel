@@ -952,8 +952,8 @@ fn Calc::row_readers(
 }
 
 ///|
-/// 行の見え方。オートフィルターの範囲（見出しの行を除く）の中で隠れた行は、フィルターで隠れた行とみなす。
-/// シートが無ければ見える行。
+/// 行の見え方。条件のあるオートフィルター（シートのか表の）の範囲で隠れた行は、フィルターで隠れた行とみなす
+/// （決まりは core の Sheet::filtered_row）。シートが無ければ見える行。
 fn Calc::row_visibility(
   self : Calc,
   sheet : String,
@@ -964,10 +964,10 @@ fn Calc::row_visibility(
     s.row_info(row) is Some({ hidden: true, .. }) else {
     return Shown
   }
-  match s.auto_filter() {
-    Some({ range, .. }) if row > range.start.row && row <= range.end.row =>
-      Filtered
-    _ => Hidden
+  if s.filtered_row(row) {
+    Filtered
+  } else {
+    Hidden
   }
 }
 
@@ -1251,13 +1251,38 @@ pub fn Calc::set_cell(
       cell.with_formula(Some({ ..f, kind: Spill(range), }))
     _ => cell
   }
-  // 表の見出しのセルは、列の名前と同じ文字にする（@core.Sheet::write_table_header が列の名前も変える）
-  let cell = match s.write_table_header(at, cell) {
-    Ok(c) => c
+  // 表の見出しのセルは、列の名前と同じ文字にする。文字が変わるなら列の名前を変え、名指す式の綴りも直す。
+  // 断るならセルを書かない
+  let (cell, rename) = match s.write_table_header(at, cell) {
+    Ok(p) => p
     Err(e) => return Err(Model(e))
+  }
+  let renamed = match rename {
+    Some(r) =>
+      match
+        self.book.rename_table_column(
+          r.table,
+          r.from,
+          r.to,
+          @formula.column_rewrite(
+            r.table,
+            r.from,
+            Some(r.to),
+            read=self.reader(),
+          ),
+        ) {
+        Ok(cells) => cells.map(p => { sheet: p.0, at: p.1, })
+        Err(e) => return Err(Model(e))
+      }
+    None => []
   }
   if s.set(at, cell) is Err(e) {
     return Err(Model(e))
+  }
+  // 綴りの変わった式（条件付き書式と入力規則と名前の式も）を読み直す。列の名前の変更はまれなので、依存を作り直す。
+  // 指す先は変わらないが、書き換えたセルも計算し直す（読み直した式で値が変わらないことを確かめる）
+  if rename is Some(_) {
+    self.build()
   }
   // 置き換えた配列数式かこぼれる式が値を配っていた、持ち主の外のセルを空にする。新しい配列数式が配るセルは、
   // 計算で上書きするので残す（同じ値になったセルを changed に載せないため）
@@ -1306,7 +1331,10 @@ pub fn Calc::set_cell(
     )
     |> ignore
   }
-  let report = self.recalc_from([key, ..owners], cleared.map(c => c.0))
+  let report = self.recalc_from(
+    [key, ..owners, ..renamed],
+    cleared.map(c => c.0),
+  )
   Ok(self.with_cleared(report, cleared))
 }
 
@@ -2272,19 +2300,38 @@ pub fn Calc::edit_lines(
   edit : @core.LineEdit,
 ) -> Result[(Report, @core.DeletedLines?), CalcError] {
   guard self.canonical(sheet) is Some(name) else { return Err(NoSheet(sheet)) }
+  // 表の列を消すなら、消える列を名指す式が無いかを先に確かめる
+  if self.book.check_column_deletes(name, edit, (t, c) => {
+      @formula.column_rewrite(t, c, None, read=self.reader())
+    })
+    is Err(e) {
+    return Err(Model(e))
+  }
   let mut deleted = None
   self
   .after_line_edit(name, edit, () => {
-    self.book
-    .delete_lines(
-      name,
-      edit,
-      @formula.line_edit_rewrite(name, edit, read=self.reader()),
-    )
-    .map(r => {
-      deleted = r.1
-      r.0
-    })
+    let shift = @formula.formula_shift(read=self.reader())
+    let (report, d) = match
+      self.book.delete_lines(
+        name,
+        edit,
+        @formula.line_edit_rewrite(name, edit, read=self.reader()),
+        shift~,
+      ) {
+      Ok(r) => r
+      Err(e) => return Err(e)
+    }
+    deleted = d
+    // 表に足したデータの行の計算列に式を書く。build の前なので依存に入り、書き換わった式として計算し直す
+    match self.book.fill_calculated_rows(name, edit, shift) {
+      Ok(cells) => {
+        for at in cells {
+          report.rewritten.push((name, at))
+        }
+        Ok(report)
+      }
+      Err(e) => Err(e)
+    }
   })
   .map(r => (r, deleted))
 }
@@ -2307,6 +2354,7 @@ pub fn Calc::undo_delete(
     .undo_delete(
       deleted,
       @formula.line_edit_rewrite(name, edit, read=self.reader()),
+      shift=@formula.formula_shift(read=self.reader()),
     )
     .map(r => {
       skipped = r.1

@@ -10,6 +10,7 @@ fn table_of(name : String, a1 : String, cols : Array[String]) -> @core.Table {
       calculated: None,
       totals_formula: None,
     }),
+    auto_filter: None,
   }
 }
 
@@ -79,6 +80,30 @@ test "Workbook::add_table: 決まりに合わない表を断り、ブックを�
       "InvalidTable",
     ),
     (
+      "オートフィルターが表の下へはみ出す",
+      "T",
+      {
+        ..table_of("A", "A1:B3", ["a", "b"]),
+        auto_filter: Some({
+          range: @core.Range::parse("A1:B4").unwrap(),
+          columns: [],
+        }),
+      },
+      "InvalidTable",
+    ),
+    (
+      "オートフィルターが表の右へはみ出す",
+      "T",
+      {
+        ..table_of("A", "A1:B3", ["a", "b"]),
+        auto_filter: Some({
+          range: @core.Range::parse("A1:C3").unwrap(),
+          columns: [],
+        }),
+      },
+      "InvalidTable",
+    ),
+    (
       "集計の行が負",
       "T",
       { ..table_of("A", "A1:A3", ["a"]), totals_rows: -1, },
@@ -105,6 +130,15 @@ test "Workbook::add_table: 見出しと集計の無い 1 行の表、隣り合�
   let wb = table_book()
   let bare = { ..table_of("Bare", "E1:E1", ["a"]), header_rows: 0, }
   assert_true(wb.add_table("S", bare) is Ok(_))
+  // 表と同じ範囲のオートフィルターは受ける
+  let filtered = {
+    ..table_of("Filtered", "F1:F3", ["a"]),
+    auto_filter: Some({
+      range: @core.Range::parse("F1:F3").unwrap(),
+      columns: [],
+    }),
+  }
+  assert_true(wb.add_table("T", filtered) is Ok(_))
   assert_true(wb.add_table("S", table_of("Next", "D2:D5", ["x"])) is Ok(_))
   assert_eq(wb.sheet("S").unwrap().tables().map(t => t.name), [
     "Sales", "Bare", "Next",
@@ -246,7 +280,7 @@ test "Table::after_edit: 列の挿入は中なら列を足し、列の削除は�
 }
 
 ///|
-test "Table::after_edit: 帯の編集は表のセルを動かすなら断り、計算列か集計の式があれば最初のデータの行の挿入と削除を断る" {
+test "Table::after_edit: 帯の編集は表のセルを動かすなら断る。計算列か集計の式があっても最初のデータの行の挿入と削除は通す" {
   let t = table_of("T", "B2:C6", ["a", "b"])
   let calc = {
     ..t,
@@ -283,16 +317,17 @@ test "Table::after_edit: 帯の編集は表のセルを動かすなら断り、�
     (t, band(Rows, 3, 4, 6), Some("B2:C6 a,b")), // 表の右の帯
     (t, band(Rows, 7, 1, 2), Some("B2:C6 a,b")), // 表の下
     (t, band(Cols, 0, 1, 1), None), // 表の行で右へずらす
-    (calc, row(2, true), None),
-    (calc, row(2, false), None),
+    // 計算列の式の綴りは行の編集の計画が書き換える（lines_test）。表の形は式に依らない
+    (calc, row(2, true), Some("B2:C7 a,b")),
+    (calc, row(2, false), Some("B2:C5 a,b")),
     (calc, row(3, true), Some("B2:C7 a,b")),
     (calc, row(3, false), Some("B2:C5 a,b")),
     (calc, row(1, true), Some("B3:C7 a,b")), // 見出しの位置は表ごとずれる
-    (totals, row(2, true), None),
+    (totals, row(2, true), Some("B2:C7 a,b")),
     (t, row(2, false), Some("B2:C5 a,b")),
-    // 見出しの無い表は、最初の行への挿入で下へずれるだけ。最初の行の削除は断る
+    // 見出しの無い表は、最初の行への挿入で下へずれるだけ
     ({ ..calc, header_rows: 0, }, row(1, true), Some("B3:C7 a,b")),
-    ({ ..calc, header_rows: 0, }, row(1, false), None),
+    ({ ..calc, header_rows: 0, }, row(1, false), Some("B2:C5 a,b")),
   ]
   for i, c in cases {
     assert_eq(edited(c.0, c.1), c.2, msg="case \{i}")
@@ -368,5 +403,246 @@ test "表の列と行の削除を元に戻すと、表の範囲、列、見出�
       before,
       msg=@debug.to_string(e),
     )
+  }
+}
+
+///|
+/// 表の中の範囲（オートフィルター、sortState）の移し方。xlsx の保存（save_table）も同じ関数を通す。
+test "Table::inner_after: 端が表の境にあれば表の新しい境に合わせ、ほかは範囲と同じにずらす" {
+  let t = { ..table_of("T", "A2:B7", ["a", "b"]), totals_rows: 1, }
+  let bare = { ..table_of("T", "A2:B7", ["a", "b"]), header_rows: 0, }
+  // (what, 表, 中の範囲, 編集, 結果)
+  let cases : Array[(String, @core.Table, String, @core.LineEdit, String)] = [
+    (
+      "集計を除く範囲は、集計の行の位置への挿入で伸びる",
+      t,
+      "A2:B6",
+      Insert(axis=Rows, at=6, count=1, across=Whole),
+      "A2:B7",
+    ),
+    (
+      "データの行の範囲は、最初のデータの行への挿入で伸びる",
+      t,
+      "A3:B6",
+      Insert(axis=Rows, at=2, count=2, across=Whole),
+      "A3:B8",
+    ),
+    (
+      "データの行の削除で縮む",
+      t,
+      "A3:A6",
+      Delete(axis=Rows, at=3, count=1, across=Whole),
+      "A3:A5",
+    ),
+    (
+      "境に無い端は範囲と同じにずらす",
+      t,
+      "A4:B5",
+      Insert(axis=Rows, at=0, count=1, across=Whole),
+      "A5:B6",
+    ),
+    (
+      "列の挿入は範囲と同じにずらす",
+      t,
+      "A2:B6",
+      Insert(axis=Cols, at=0, count=1, across=Whole),
+      "B2:C6",
+    ),
+    (
+      "境に無い下端は、集計の行の位置への挿入で変わらない",
+      t,
+      "A2:B4",
+      Insert(axis=Rows, at=6, count=1, across=Whole),
+      "A2:B4",
+    ),
+    (
+      "見出しの無い表の最初の行への挿入は、伸びずにずれる",
+      bare,
+      "A2:B7",
+      Insert(axis=Rows, at=1, count=1, across=Whole),
+      "A3:B8",
+    ),
+    (
+      "集計の無い表の最後の行の次への挿入では伸びない",
+      { ..t, totals_rows: 0, },
+      "A2:B7",
+      Insert(axis=Rows, at=7, count=1, across=Whole),
+      "A2:B7",
+    ),
+  ]
+  for c in cases {
+    let (what, table, inner, e, want) = c
+    let edits = [e]
+    let new = table.after_edit(e).unwrap().range
+    let got = table.inner_after(
+      new,
+      @core.Range::parse(inner).unwrap(),
+      edits[:],
+    )
+    assert_eq(got.map(r => r.to_a1()), Some(want), msg=what)
+  }
+}
+
+///|
+test "Table::after_edit: 表のオートフィルターは範囲と条件の列が表と一緒に動く" {
+  let cond = (col : Int32) => @core.FilterColumn::{
+    col,
+    criterion: Values(values=["x"], blank=false),
+  }
+  // 表 B2:D6（見出し 1、集計 1）、オートフィルター B2:D5、条件は 0 と 2 の列
+  let t = {
+    ..table_of("T", "B2:D6", ["a", "b", "c"]),
+    totals_rows: 1,
+    auto_filter: Some({
+      range: @core.Range::parse("B2:D5").unwrap(),
+      columns: [cond(0), cond(2)],
+    }),
+  }
+  // (what, 編集, 結果の範囲と条件の列)。範囲の境の決まりは Table::inner_after のテストで確かめ、ここはつながりの代表だけ
+  let cases : Array[(String, @core.LineEdit, (String, Array[Int32]))] = [
+    (
+      "集計の行の位置への挿入で伸びる",
+      Insert(axis=Rows, at=5, count=1, across=Whole),
+      ("B2:D6", [0, 2]),
+    ),
+    (
+      "表の上への挿入でずれる",
+      Insert(axis=Rows, at=1, count=1, across=Whole),
+      ("B3:D6", [0, 2]),
+    ),
+    (
+      "表の次の行への挿入では変わらない",
+      Insert(axis=Rows, at=6, count=1, across=Whole),
+      ("B2:D5", [0, 2]),
+    ),
+    (
+      "データの行の削除で縮む",
+      Delete(axis=Rows, at=3, count=1, across=Whole),
+      ("B2:D4", [0, 2]),
+    ),
+    (
+      "中への列の挿入で、右の条件の列がずれる",
+      Insert(axis=Cols, at=2, count=1, across=Whole),
+      ("B2:E5", [0, 3]),
+    ),
+    (
+      "左端の位置への列の挿入で、表ごとずれる",
+      Insert(axis=Cols, at=1, count=1, across=Whole),
+      ("C2:E5", [0, 2]),
+    ),
+    (
+      "条件のある列の削除で、その条件が消えて詰まる",
+      Delete(axis=Cols, at=1, count=1, across=Whole),
+      ("B2:C5", [1]),
+    ),
+    (
+      "条件の無い列の削除で、右の条件の列が詰まる",
+      Delete(axis=Cols, at=2, count=1, across=Whole),
+      ("B2:C5", [0, 1]),
+    ),
+  ]
+  for c in cases {
+    let (what, e, want) = c
+    let af = t.after_edit(e).unwrap().auto_filter.unwrap()
+    assert_eq((af.range.to_a1(), af.columns.map(f => f.col)), want, msg=what)
+  }
+  // 表より狭いオートフィルターの列が全部消える削除は断る（保存の save_table も断る）
+  let narrow = {
+    ..t,
+    auto_filter: Some({
+      range: @core.Range::parse("B2:B5").unwrap(),
+      columns: [],
+    }),
+  }
+  assert_true(
+    narrow.after_edit(Delete(axis=Cols, at=1, count=1, across=Whole)) is Err(_),
+  )
+}
+
+///|
+/// 列の名前の変更の偽の書き換え。式の場所ごとに印を付け、unplaced で "BAD" を断る
+fn tagging_rewrite() -> @core.ColumnRewrite {
+  let tag = (mark : String) => {
+    fn(text : String, _home : String, _r : Int32, _c : Int32) -> String? {
+      if text == "BAD" {
+        None
+      } else {
+        Some("\{mark}(\{text})")
+      }
+    }
+  }
+  { inside: tag("in"), outside: tag("out"), unplaced: tag("un"), }
+}
+
+///|
+fn rename_book(name_formula~ : String = "x") -> @core.Workbook {
+  let wb = sheet_with_table()
+  wb.add_sheet(@core.Sheet::new("U")).unwrap() |> ignore
+  let f = (sheet : String, a1 : String, text : String) => {
+    wb
+    .sheet(sheet)
+    .unwrap()
+    .set(
+      @core.CellRef::parse(a1).unwrap(),
+      @core.Cell::new(Empty, formula=@core.Formula::normal(text)),
+    )
+    .unwrap()
+  }
+  // 表 T は S!B2:D5。表の中、表の外、ほかのシートの同じ番地
+  f("S", "C3", "x")
+  f("S", "F3", "x")
+  f("U", "C3", "x")
+  wb
+  .add_defined_name({
+    name: "N",
+    local_sheet: None,
+    formula: name_formula,
+    hidden: false,
+  })
+  .unwrap()
+  wb
+}
+
+///|
+test "Workbook::rename_table_column: 式を場所で選んだ書き換えで書き、列の名前と見出しのセルを変える" {
+  let wb = rename_book()
+  let got = wb.rename_table_column("t", "B", "Qty", tagging_rewrite()).unwrap()
+  let text = (sheet : String, a1 : String) => {
+    wb.sheet(sheet).unwrap().get(@core.CellRef::parse(a1).unwrap()).unwrap().formula.unwrap().text
+  }
+  assert_eq(text("S", "C3"), "in(x)")
+  assert_eq(text("S", "F3"), "out(x)")
+  assert_eq(text("U", "C3"), "out(x)")
+  assert_eq(wb.defined_names()[0].formula, "un(x)")
+  assert_eq(got.length(), 3)
+  let s = wb.sheet("S").unwrap()
+  assert_eq(s.tables()[0].columns.map(c => c.name), ["a", "Qty", "c"])
+  assert_eq(s.get({ row: 1, col: 2, }).map(c => c.value), Some(Text("Qty")))
+  // 大文字と小文字だけの変更も変える
+  wb.rename_table_column("T", "qty", "QTY", tagging_rewrite()).unwrap()
+  |> ignore
+  assert_eq(s.tables()[0].columns[1].name, "QTY")
+  assert_eq(s.get({ row: 1, col: 2, }).map(c => c.value), Some(Text("QTY")))
+}
+
+///|
+test "Workbook::rename_table_column: 断るときはブックを変えない" {
+  // (説明, 表, 前の名前, 新しい名前, 定義された名前の式)
+  let cases : Array[(String, String, String, String, String)] = [
+    ("表が無い", "X", "a", "z", "x"),
+    ("列が無い", "T", "z", "y", "x"),
+    ("名前が空", "T", "a", "", "x"),
+    ("ほかの列と重なる", "T", "a", "C", "x"),
+    ("書き換えられない式がある", "T", "a", "z", "BAD"),
+  ]
+  for c in cases {
+    let wb = rename_book(name_formula=c.4)
+    let before = sheet_view(wb.sheet("S").unwrap())
+    let tables = wb.sheet("S").unwrap().tables()
+    let got = wb.rename_table_column(c.1, c.2, c.3, tagging_rewrite())
+    assert_true(got is Err(InvalidTable(_, _)), msg=c.0)
+    assert_eq(sheet_view(wb.sheet("S").unwrap()), before, msg=c.0)
+    assert_eq(wb.sheet("S").unwrap().tables(), tables, msg=c.0)
+    assert_eq(wb.defined_names()[0].formula, c.4, msg=c.0)
   }
 }

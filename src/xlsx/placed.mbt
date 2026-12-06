@@ -220,9 +220,19 @@ fn TablePlace::after(
   edits : ArrayView[@core.LineEdit],
 ) -> Result[@core.Table, String] {
   let mut t = self.table
+  // モデルに入らなかった表の計算列の式は、部品の式に編集を当て直して書く（table_formula_after）ので、
+  // 式を読む基準の最初のデータの行が動く編集は書けない。モデルの表は、モデルの式から書く
+  let calculated = self.table.columns.iter().any(c => c.calculated is Some(_))
   for e in edits {
     match t.after_edit(e) {
-      Ok(x) => t = x
+      Ok(x) => {
+        if self.model is None && calculated && t.moves_calculated_base(x, e) {
+          return Err(
+            "the table \{t.name} was not read (see warnings), so its first data row with a calculated column cannot be inserted or deleted",
+          )
+        }
+        t = x
+      }
       Err(m) => return Err(m)
     }
   }
@@ -635,7 +645,8 @@ fn read_anchor(name : String, e : @xml.Element) -> Anchor raise XlsxError {
 
 ///|
 /// 表、メモ、図の部品を書く。moves はそのシートの行と列の編集（当てた順）、sheet はシートの開いたときの名前。
-/// tables はモデルのそのシートの表で、表の部品の列の名前（tableColumn@name。見出しのセルを書き換えると変わる）を合わせる。
+/// tables はモデルのそのシートの表で、表の部品の列の名前（tableColumn@name。見出しのセルを書き換えると変わる）と、
+/// 計算列と集計の式（シートの名前と列の名前の変更で変わる）を合わせる。
 /// 変わらない部品は元のバイト列のまま。
 fn save_placed(
   archive : Overlay,
@@ -685,41 +696,6 @@ fn put_edits(
   }
   edits.sort_by((x, y) => x.0.compare(y.0))
   put_text(archive, name, bom, apply_edits(src, edits))
-}
-
-///|
-/// 表の中の範囲（autoFilter、sortState、sortCondition の ref）が移る先。new は表の範囲の編集の後。
-/// 行の端が表の境（表の最初の行、最初のデータの行、最後のデータの行、最後の行）にあれば、表の新しい境に合わせる。
-/// WHY: 表は集計の行の位置への挿入で伸び、最初のデータの行への挿入で見出しの下に行が入るが、range_after は
-/// 範囲の端への挿入で伸ばさない。中の範囲を range_after だけで動かすと、足した行が絞り込みと並べ替えの外に出る
-fn TablePlace::inner_after(
-  self : TablePlace,
-  new : @core.Range,
-  inner : @core.Range,
-  moves : ArrayView[@core.LineEdit],
-) -> @core.Range? {
-  guard @core.range_after(moves, inner) is Some(base) else { return None }
-  let old = self.table.range
-  let data_first = (r : @core.Range) => r.start.row + self.table.header_rows
-  let data_last = (r : @core.Range) => r.end.row - self.table.totals_rows
-  let first = if inner.start.row == old.start.row {
-    new.start.row
-  } else if inner.start.row == data_first(old) {
-    data_first(new)
-  } else {
-    base.start.row
-  }
-  let last = if inner.end.row == old.end.row {
-    new.end.row
-  } else if inner.end.row == data_last(old) {
-    data_last(new)
-  } else {
-    base.end.row
-  }
-  Some({
-    start: { ..base.start, row: first, },
-    end: { ..base.end, row: last, },
-  })
 }
 
 ///|
@@ -801,7 +777,7 @@ fn save_table(
       ),
     )
   }
-  let shift = (r : @core.Range) => t.inner_after(range, r, moves[:])
+  let shift = (r : @core.Range) => t.table.inner_after(range, r, moves[:])
   for c in top.children {
     let slice = src.slice(c.span.start, c.span.end)
     match c.name {
@@ -906,6 +882,9 @@ fn save_table(
             set_attr(name, col, "name", encode_xstring(want))
             changed = true
           }
+          if model_formulas(name, col, m.columns[k]) {
+            changed = true
+          }
           out.push(@xml.Node::element(col))
         }
         if changed {
@@ -919,6 +898,44 @@ fn save_table(
     }
   }
   put_edits(archive, name, bom, src, edits)
+}
+
+///|
+/// 表の列の部品の計算列と集計の式を、モデルの式にそろえる。部品の式は編集を当て直した綴り（save_table）で、
+/// 意味が同じなら（same_formula と同じ決まり）その綴りを残す。書き換えたら true。
+/// モデルの式は、編集を当て直すほかに、シートの名前の変更と表の列の名前の変更で変わる。
+/// 部品とモデルで式のある無しが違えば断る（式を足すか消す編集はまだ無い）。
+fn model_formulas(
+  part : String,
+  col : @xml.Element,
+  model : @core.TableColumn,
+) -> Bool raise XlsxError {
+  let mut changed = false
+  for
+    pair in [
+      ("calculatedColumnFormula", model.calculated),
+      ("totalsRowFormula", model.totals_formula),
+    ] {
+    let (tag, want) = pair
+    let found = col.elements().filter(f => named(f, tag)).collect()
+    match (found.get(0), want) {
+      (None, None) => ()
+      (Some(f), Some(w)) =>
+        if !same_formula(
+            Some(@core.Formula::normal(f.text())),
+            Some(@core.Formula::normal(w)),
+          ) {
+          set_text(part, f, w)
+          changed = true
+        }
+      _ =>
+        raise fail(
+          part,
+          "the \{tag} of the column \{model.name} differs between the part and the model",
+        )
+    }
+  }
+  changed
 }
 
 ///|

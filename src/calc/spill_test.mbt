@@ -609,6 +609,7 @@ test "結果の大きさの範囲にファイルの表のセルがあれば #SPI
         { name: "a", calculated: None, totals_formula: None, },
         { name: "b", calculated: None, totals_formula: None, },
       ],
+      auto_filter: None,
     })
     .unwrap()
     let calc = @calc.Calc::new(book, today=0)

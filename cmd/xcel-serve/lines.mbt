@@ -69,6 +69,7 @@ fn handle_rows(
   hub : @comment.Comments,
   make : (Int32, Int32) -> @core.LineEdit,
   body : String,
+  client~ : String = "",
 ) -> (Int32, Json, Bool) {
   let j = @json.parse(body) catch {
     _ => return (400, error_json("本文が JSON でない"), false)
@@ -77,7 +78,7 @@ fn handle_rows(
     Ok(r) => r
     Err(m) => return (400, error_json(m), false)
   }
-  match apply_rows(state, edits, hub, req) {
+  match apply_rows(state, edits, hub, req, client~) {
     Ok(data) => (200, data, true)
     Err(r) => (r.status, error_json(r.message), false)
   }
@@ -93,6 +94,7 @@ fn handle_cells(
   hub : @comment.Comments,
   insert : Bool,
   body : String,
+  client~ : String = "",
 ) -> (Int32, Json, Bool) {
   let j = @json.parse(body) catch {
     _ => return (400, error_json("本文が JSON でない"), false)
@@ -107,7 +109,7 @@ fn handle_cells(
     base: req.base,
     deleted: None,
   }
-  match apply_rows(state, edits, hub, rows) {
+  match apply_rows(state, edits, hub, rows, client~) {
     Ok(data) => (200, data, true)
     Err(r) => (r.status, error_json(r.message), false)
   }
@@ -119,6 +121,8 @@ priv struct Deletion {
   version : Int32
   lines : @core.DeletedLines
   comments : @comment.DeletedComments
+  /// 消えた帯の人の変更の記録（削除の前の番地）。元に戻すと、記録に書き戻す
+  pending : Array[(@calc.CellKey, @view.Entry)]
 }
 
 ///|
@@ -145,11 +149,14 @@ fn delete_undo_blocker(
 ///|
 /// 行か列の編集を当てる。保存で書き戻せない編集は、モデルに当てる前に断る（当てると戻せないため）。
 /// deleted のある挿入は、その削除を元に戻す。
+/// client は書いた画面の名乗り（x-xcel-client。CLI は ""）。人（client が空でない）の編集は、人の変更の記録に入れる
+/// （record_human_lines）。
 fn apply_rows(
   state : State,
   edits : Edits,
   comments : @comment.Comments,
   req : @view.RowsBody,
+  client~ : String = "",
 ) -> Result[Json, Refused] {
   if check_base(edits, req.base) is Some(r) {
     return Err(r)
@@ -195,6 +202,21 @@ fn apply_rows(
     }
   }
   let blocker = delete_undo_blocker(state, name, req.edit)
+  // 挿入した行をそのまま消す削除（挿入の元に戻す）は、並びを挿入の前に戻す。消える帯に人が書いていない中身
+  // （挿入の後にエージェントが書いたもの）が無ければ、人が消したものは無いので removed に入れない
+  let reverting = edits.reverts(
+    Lines(name, req.edit, restoring=undoing is Some(_)),
+  )
+  let removing = if client != "" && undoing is None {
+    match removed_cells(state, edits.pending, sheet, req.edit) {
+      Some(cells) if reverting && cells.is_empty() => None
+      r => r
+    }
+  } else {
+    None
+  }
+  // 消える帯の人の記録。削除を元に戻すときに書き戻す（shift_pending が捨てるため）
+  let dropped = pending_within(edits.pending, name, req.edit)
   let done = match undoing {
     Some((_, d)) => state.calc.undo_delete(d.lines).map(r => (r.0, None, r.1))
     None => state.calc.edit_lines(name, req.edit).map(r => (r.0, r.1, []))
@@ -208,6 +230,23 @@ fn apply_rows(
   }
   shift_pending(edits.pending, name, req.edit)
   let version = edits.version + 1
+  // 挿入を元に戻す削除で番地が戻っただけの式は、cut_by_delete が入れない
+  if client != "" && undoing is None {
+    record_human_lines(state, edits.pending, sheet, req.edit, deleted)
+  }
+  match (undoing, removing) {
+    (Some((_, d)), _) => {
+      let v = d.version
+      edits.removed.retain(r => r.version != v)
+      for p in d.pending {
+        track_human(edits.pending, p.0, p.1)
+      }
+      drop_undone(state, edits.pending)
+    }
+    (None, Some(cells)) =>
+      edits.removed.push({ version, sheet: name, edit: req.edit, cells, })
+    (None, None) => ()
+  }
   let (removed, restored) = match (undoing, deleted) {
     (Some((k, d)), _) => {
       edits.deletions.remove(k) |> ignore
@@ -216,7 +255,12 @@ fn apply_rows(
     (None, Some(lines)) => {
       let (removed, kept) = comments.delete_lines(name, req.edit)
       if blocker is None {
-        edits.deletions.push({ version, lines, comments: kept, })
+        edits.deletions.push({
+          version,
+          lines,
+          comments: kept,
+          pending: dropped,
+        })
         if edits.deletions.length() > KEPT_FOR_UNDO {
           edits.deletions.remove(0) |> ignore
         }
@@ -296,4 +340,99 @@ fn line_edit_refused(e : @calc.CalcError) -> Refused {
         message: "行か列の編集が想定しない誤りで断られた: \{@debug.to_string(e)}",
       }
   }
+}
+
+///|
+/// 人の削除 edit で消えるセルの、記録を消した後に人が書く前の中身（記録にあれば記録の before、無ければ今の中身）。
+/// 空だったセルは入れない。削除でなければ None。編集を当てる前に呼ぶ。
+fn removed_cells(
+  state : State,
+  pending : Map[@calc.CellKey, @view.Entry],
+  sheet : @core.Sheet,
+  edit : @core.LineEdit,
+) -> Array[(@core.CellRef, @view.Entry)]? {
+  guard edit is Delete(..) else { return None }
+  let name = sheet.name()
+  let before : Map[@core.CellRef, @view.Entry] = Map([])
+  for p in sheet.cells_within(lines_range(edit)) {
+    before[p.0] = human_entry(state, sheet, p.0)
+  }
+  // 人が空にしたか動かしたセルは格納に無いので、記録からも拾う。記録の before が勝つ
+  for p in pending_within(pending, name, edit) {
+    before[p.0.at] = p.1
+  }
+  let out = before.iter().filter(p => p.1 != Value(Empty)).collect()
+  out.sort_by((a, b) => {
+    let r = a.0.row.compare(b.0.row)
+    if r != 0 {
+      r
+    } else {
+      a.0.col.compare(b.0.col)
+    }
+  })
+  Some(out)
+}
+
+///|
+/// 人の変更の記録のうち、sheet のシートで、行か列の編集 edit が足すか消す帯（lines_range）の中のもの。
+fn pending_within(
+  pending : Map[@calc.CellKey, @view.Entry],
+  sheet : String,
+  edit : @core.LineEdit,
+) -> Array[(@calc.CellKey, @view.Entry)] {
+  guard edit is Delete(..) else { return [] }
+  let r = lines_range(edit)
+  pending.iter().filter(p => p.0.sheet == sheet && r.contains(p.0.at)).collect()
+}
+
+///|
+/// 人の行か列の編集で、人が書かずに変わったセルを人の変更の記録に入れる。編集を当てて記録をずらした後に呼ぶ。
+/// - 削除: 参照が消えて意味の変わった式（cut_by_delete）。番地が詰まっただけの式は入れない（changes の removed で分かる）
+/// - 挿入: 足した列に入った表の見出し（Column1 など）。before は空。表に足した行の計算列の式は入れない（挿入 1 件の
+///   一部で、見出しと違い、エージェントが式で名指す列の名前を変えない）
+fn record_human_lines(
+  state : State,
+  pending : Map[@calc.CellKey, @view.Entry],
+  sheet : @core.Sheet,
+  edit : @core.LineEdit,
+  deleted : @core.DeletedLines?,
+) -> Unit {
+  match (edit, deleted) {
+    (Delete(..), Some(lines)) =>
+      for f in lines.formulas() {
+        if cut_by_delete(f, sheet.name(), edit) {
+          track_human(
+            pending,
+            { sheet: f.sheet, at: f.at, },
+            Formula(@formula.display_formula(f.before)),
+          )
+        }
+      }
+    (Insert(..), _) =>
+      for p in sheet.cells_within(lines_range(edit)) {
+        if header_column(sheet, p.0) is Some(_) &&
+          human_entry(state, sheet, p.0) != Value(Empty) {
+          track_human(pending, { sheet: sheet.name(), at: p.0, }, Value(Empty))
+        }
+      }
+    _ => ()
+  }
+}
+
+///|
+/// 削除 edit で綴りの変わった式 f が、意味まで変わったか。消した行か列を同じ所に足し直す書き換えで、削除の前の式に
+/// 戻らなければ変わった（#REF! になった参照、端が消えて縮んだ範囲）。戻るなら番地が詰まっただけ。
+fn cut_by_delete(
+  f : @core.RewrittenFormula,
+  sheet : String,
+  edit : @core.LineEdit,
+) -> Bool {
+  let back = match edit {
+    Delete(axis~, at~, count~, across~) | Insert(axis~, at~, count~, across~) =>
+      @formula.line_edit_rewrite(sheet, Insert(axis~, at~, count~, across~))
+  }
+  guard back(f.after, f.sheet, 0, 0) is Some(undone) else { return true }
+  let a = @formula.parse(undone) catch { _ => return true }
+  let b = @formula.parse(f.before) catch { _ => return true }
+  a != b
 }

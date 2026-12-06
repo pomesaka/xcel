@@ -23,6 +23,7 @@ test "表の部品を core の Table に読む" {
             totals_formula: None,
           },
         ],
+        auto_filter: None,
       },
     ),
     (
@@ -38,6 +39,40 @@ test "表の部品を core の Table に読む" {
           { name: "a", calculated: None, totals_formula: None, },
           { name: "b", calculated: None, totals_formula: None, },
         ],
+        auto_filter: None,
+      },
+    ),
+    (
+      "ref の無い autoFilter は読まない",
+      "<table \{table_ns} id=\"1\" displayName=\"N\" ref=\"A2:A5\"><autoFilter/>" +
+      "<tableColumns count=\"1\"><tableColumn id=\"1\" name=\"a\"/></tableColumns></table>",
+      {
+        name: "N",
+        range: @core.Range::parse("A2:A5").unwrap(),
+        header_rows: 1,
+        totals_rows: 0,
+        columns: [{ name: "a", calculated: None, totals_formula: None, }],
+        auto_filter: None,
+      },
+    ),
+    (
+      "表の autoFilter を範囲と条件まで読む",
+      "<table \{table_ns} id=\"1\" displayName=\"F\" ref=\"A2:B6\" totalsRowCount=\"1\"><autoFilter ref=\"A2:B5\">" +
+      "<filterColumn colId=\"1\"><filters><filter val=\"x\"/></filters></filterColumn></autoFilter>" +
+      "<tableColumns count=\"2\"><tableColumn id=\"1\" name=\"a\"/><tableColumn id=\"2\" name=\"b\"/></tableColumns></table>",
+      {
+        name: "F",
+        range: @core.Range::parse("A2:B6").unwrap(),
+        header_rows: 1,
+        totals_rows: 1,
+        columns: [
+          { name: "a", calculated: None, totals_formula: None, },
+          { name: "b", calculated: None, totals_formula: None, },
+        ],
+        auto_filter: Some({
+          range: @core.Range::parse("A2:B5").unwrap(),
+          columns: [{ col: 1, criterion: Values(values=["x"], blank=false), }],
+        }),
       },
     ),
   ]
@@ -249,6 +284,47 @@ test "読めずにモデルに入らなかった表の中への列の挿入と�
 }
 
 ///|
+test "読めずにモデルに入らなかった表の計算列は、最初のデータの行への挿入とその行の削除を断り、中への挿入は通す" {
+  // 列の数が範囲の幅と違うので読めない。計算列の式は部品の式に編集を当て直して書く
+  let narrow = "<table \{table_ns} id=\"1\" displayName=\"T1\" ref=\"A2:B5\"><tableColumns count=\"1\">" +
+    "<tableColumn id=\"1\" name=\"a\"><calculatedColumnFormula>A3*2</calculatedColumnFormula></tableColumn>" +
+    "</tableColumns></table>"
+  let cases : Array[(String, @core.LineEdit, Bool)] = [
+    (
+      "最初のデータの行への挿入",
+      Insert(axis=Rows, at=2, count=1, across=Whole),
+      true,
+    ),
+    (
+      "最初のデータの行の削除",
+      Delete(axis=Rows, at=2, count=1, across=Whole),
+      true,
+    ),
+    (
+      "データの行の間への挿入",
+      Insert(axis=Rows, at=3, count=1, across=Whole),
+      false,
+    ),
+    (
+      "表の上への挿入",
+      Insert(axis=Rows, at=0, count=1, across=Whole),
+      false,
+    ),
+  ]
+  for c in cases {
+    let (what, e, refuse) = c
+    let book = @xlsx.Book::open(@testbook.build(placed_parts(table=narrow)))
+    let refused = try {
+      book.check_line_edit("S", e)
+      false
+    } catch {
+      _ => true
+    }
+    assert_eq(refused, refuse, msg=what)
+  }
+}
+
+///|
 test "同じシートの、名前が大文字小文字だけ違う読めなかった表に、モデルの表の列の名前を書かない" {
   let rel = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
   let parts = @testbook.with_part(
@@ -304,4 +380,121 @@ test "見出しに書いた _xHHHH_ の綴りは、列の名前を開き直し�
     book.workbook.sheet("S").unwrap().tables()[0].columns[1].name,
     "q_x0041_",
   )
+}
+
+///|
+test "表の範囲の外に出る autoFilter は読まずに warnings に出し、表は読む" {
+  let xml = "<table \{table_ns} id=\"1\" displayName=\"T1\" ref=\"A2:B5\"><autoFilter ref=\"A2:B7\"/><tableColumns count=\"2\"><tableColumn id=\"1\" name=\"a\"/><tableColumn id=\"2\" name=\"b\"/></tableColumns></table>"
+  let book = @xlsx.Book::open(@testbook.build(placed_parts(table=xml)))
+  let tables = book.workbook.sheet("S").unwrap().tables()
+  assert_eq(tables.map(t => (t.name, t.auto_filter)), [("T1", None)])
+  let w = book.warnings()
+  assert_eq(w.length(), 1)
+  assert_true(
+    w[0].has_prefix(
+      "the auto filter A2:B7 of the table xl/tables/table1.xml is not read",
+    ),
+  )
+}
+
+///|
+test "表の計算列と集計の式はモデルから書き、意味が変わらなければ部品の綴りを残す" {
+  let table = (calc : String) => {
+    "<table \{table_ns} id=\"1\" displayName=\"Tbl\" ref=\"A2:B5\" totalsRowCount=\"1\"><tableColumns count=\"2\">" +
+    "<tableColumn id=\"1\" name=\"a\"><totalsRowFormula>SUBTOTAL(109,Tbl[a])</totalsRowFormula></tableColumn>" +
+    "<tableColumn id=\"2\" name=\"b\"><calculatedColumnFormula>\{calc}</calculatedColumnFormula></tableColumn>" +
+    "</tableColumns></table>"
+  }
+  // 見出しを書き換えると、名指す式を新しい列の名前で書く
+  let (_, xml) = table_saved(table("Tbl[[#This Row],[a]]*2"), calc => {
+    match
+      calc.set_cell("S", { row: 1, col: 0, }, @core.Cell::new(Text("Qty"))) {
+      Ok(_) => ()
+      Err(_) => abort("set_cell refused")
+    }
+  })
+  assert_true(
+    xml.contains(
+      "<calculatedColumnFormula>Tbl[[#This Row],[Qty]]*2</calculatedColumnFormula>",
+    ),
+    msg=xml,
+  )
+  assert_true(
+    xml.contains("<totalsRowFormula>SUBTOTAL(109,Tbl[Qty])</totalsRowFormula>"),
+    msg=xml,
+  )
+  // 何も変えずに保存すると、部品は元のバイト列のまま（空白と小文字の綴りも残す）
+  let parts = placed_parts(table=table("tbl[[#This Row],[a]] * 2"))
+  let book = @xlsx.Book::open(@testbook.build(parts))
+  assert_eq(
+    unzip(book.save()).get("xl/tables/table1.xml"),
+    unzip(@testbook.build(parts)).get("xl/tables/table1.xml"),
+  )
+}
+
+///|
+test "見出しの書き換えで直した条件付き書式と入力規則の式を、保存でシートの部品に書く" {
+  let table = "<table \{table_ns} id=\"1\" displayName=\"Tbl\" ref=\"A2:B5\"><tableColumns count=\"2\">" +
+    "<tableColumn id=\"1\" name=\"a\"/><tableColumn id=\"2\" name=\"b\"/></tableColumns></table>"
+  let rules = "<conditionalFormatting sqref=\"D3:D4\"><cfRule type=\"expression\" priority=\"1\"><formula>COUNTIF(Tbl[a],D3)&gt;1</formula></cfRule></conditionalFormatting>" +
+    "<dataValidations count=\"1\"><dataValidation type=\"custom\" sqref=\"E3\"><formula1>SUM(Tbl[a])&gt;0</formula1></dataValidation></dataValidations>" +
+    "<drawing r:id=\"rId1\"/><legacyDrawing r:id=\"rId2\"/><tableParts count=\"1\"><tablePart r:id=\"rId3\"/></tableParts>"
+  let book = @xlsx.Book::open(
+    @testbook.build(placed_parts(table~, sheet_after=rules)),
+  )
+  let calc = @calc.Calc::new(book.workbook, today=0)
+  match calc.set_cell("S", { row: 1, col: 0, }, @core.Cell::new(Text("Qty"))) {
+    Ok(_) => ()
+    Err(_) => abort("set_cell refused")
+  }
+  let out = book.save()
+  let xml = unzip(out).get("xl/worksheets/sheet1.xml").unwrap()
+  assert_true(
+    xml.contains("<formula>COUNTIF(Tbl[Qty],D3)&gt;1</formula>"),
+    msg=xml,
+  )
+  assert_true(xml.contains("<formula1>SUM(Tbl[Qty])&gt;0</formula1>"), msg=xml)
+  let reopened = @xlsx.Book::open(out).workbook.sheet("S").unwrap()
+  let now = book.workbook.sheet("S").unwrap()
+  assert_eq(reopened.conditional_formats(), now.conditional_formats())
+  assert_eq(reopened.validations(), now.validations())
+}
+
+///|
+test "表のデータの行への挿入で計算列の足した行に書いた式と、書き換えた計算列の式を保存する" {
+  let table = "<table \{table_ns} id=\"1\" displayName=\"Tbl\" ref=\"A2:B5\"><tableColumns count=\"2\">" +
+    "<tableColumn id=\"1\" name=\"a\"/>" +
+    "<tableColumn id=\"2\" name=\"b\"><calculatedColumnFormula>A3*2</calculatedColumnFormula></tableColumn>" +
+    "</tableColumns></table>"
+  // (挿入の位置（0 から）, 足した行の式のセル, その式, 部品の計算列の式)
+  let cases : Array[(Int32, String, String, String)] = [
+    (2, "B3", "A3*2", "A3*2"), // 最初のデータの行
+    (3, "B4", "A4*2", "A3*2"), // データの行の間
+  ]
+  for c in cases {
+    let (at, cell, formula, calculated) = c
+    let (book, xml) = table_saved(table, calc => {
+      calc
+      .edit_lines("S", Insert(axis=Rows, at~, count=1, across=Whole))
+      .unwrap()
+      |> ignore
+    })
+    let a = @core.CellRef::parse(cell).unwrap()
+    assert_eq(
+      book.workbook
+      .sheet("S")
+      .unwrap()
+      .get(a)
+      .bind(x => x.formula)
+      .map(f => f.text),
+      Some(formula),
+      msg=cell,
+    )
+    assert_true(
+      xml.contains(
+        "<calculatedColumnFormula>\{calculated}</calculatedColumnFormula>",
+      ),
+      msg=xml,
+    )
+  }
 }

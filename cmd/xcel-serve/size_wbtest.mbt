@@ -419,3 +419,27 @@ test "POST /api/rows/height: 中身に合わせた行と手で決めた行が混
     ("none", 0.0),
   ])
 }
+
+///|
+test "POST /api/rows/height: 今の高さを expect に付けた fit（画面の中身に合わせる）は、手で決めた高さの行を中身に合わせた高さに変える" {
+  // (説明, 本文の高さ, 期待の種類と高さ)
+  let cases : Array[(String, Int32, (String, Double))] = [
+    ("高さが変わる", 40, ("fitted", 40.0)),
+    ("高さは同じで、種類だけが変わる", 30, ("fitted", 30.0)),
+  ]
+  for c in cases {
+    let s = write_state()
+    let e = Edits::new()
+    let z = s.book.sheet("Zeta").unwrap()
+    z.set_row_height(4, 4, Some(Custom(30.0))).unwrap()
+    let (status, reply, changed) = handle_size(
+      s,
+      e,
+      Rows,
+      "{\"sheet\":\"Zeta\",\"heights\":[{\"at\":4,\"height\":\{c.1},\"expect\":30,\"fit\":true}]}",
+    )
+    assert_eq((status, changed, e.version), (200, true, 1), msg=c.0)
+    assert_eq(kinds(z, [4]), [c.2], msg=c.0)
+    assert_eq(get(reply, "skipped"), [], msg=c.0)
+  }
+}
