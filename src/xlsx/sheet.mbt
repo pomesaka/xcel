@@ -173,12 +173,19 @@ fn[P : PartSource] read_sheet(
               }
               let at = cell_ref_of(part, r_attr, row, col)
               col = at.col
+              let style = match s_attr {
+                Some(v) => attr_index(part, v)
+                None => 0
+              }
+              // 型の無い空要素は値も式も無いセル（finish_cell で Empty になる）。実際のブックではセルの 98% がこれなので、
+              // CellState と StringBuilder を作らずに置く
+              if tag.self_closing && t_attr is None {
+                model(part, sheet.set(at, blank_cell(blanks, style)))
+                continue
+              }
               let c : CellState = {
                 at,
-                style: match s_attr {
-                  Some(v) => attr_index(part, v)
-                  None => 0
-                },
+                style,
                 kind: t_attr.unwrap_or("n"),
                 dynamic: match cm_attr {
                   Some(v) => dynamic_cm.contains(attr_index(part, v))
@@ -263,6 +270,19 @@ fn[P : PartSource] read_sheet(
   }
   expand_shared(part, sheet, shared)
   shared
+}
+
+///|
+/// 値も式も無い、書式だけのセル。書式の番号ごとに 1 つの Cell を共有する（Cell は書き換えられないので、共有しても見え方は変わらない）。
+fn blank_cell(blanks : Map[Int32, @core.Cell], style : Int32) -> @core.Cell {
+  match blanks.get(style) {
+    Some(b) => b
+    None => {
+      let b : @core.Cell = @core.Cell::new(Empty, style~)
+      blanks[style] = b
+      b
+    }
+  }
 }
 
 ///|
@@ -551,15 +571,7 @@ fn finish_cell(
       Some(@core.Formula::normal(text.to_string()))
   }
   let cell : @core.Cell = match (value, formula) {
-    (Empty, None) =>
-      match blanks.get(c.style) {
-        Some(b) => b
-        None => {
-          let b : @core.Cell = @core.Cell::new(Empty, style=c.style)
-          blanks[c.style] = b
-          b
-        }
-      }
+    (Empty, None) => blank_cell(blanks, c.style)
     _ => {
       // 読みは、式の無い文字のセルだけが持つ（式の結果の文字に <rPh> は無い）
       let phonetic = match (value, formula, c.kind) {
