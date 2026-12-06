@@ -5,43 +5,68 @@ test "式が読む範囲、名前、揮発性、評価で決まる参照" {
   let cases : Array[(String, Array[@formula.RefUse], Array[String], Bool, Bool)] = [
     (
       "A1+B2",
-      [{ sheet: None, range: r("A1"), }, { sheet: None, range: r("B2"), }],
+      [{ sheet: Here, range: r("A1"), }, { sheet: Here, range: r("B2"), }],
       [],
       false,
       false,
     ),
     (
       "SUM(Sheet2!B3:A1)",
-      [{ sheet: Some("Sheet2"), range: r("A1:B3"), }],
+      [{ sheet: Named("Sheet2"), range: r("A1:B3"), }],
       [],
       false,
       false,
     ),
     (
       "COUNTA($A:$B)",
-      [{ sheet: None, range: r("A1:B1048576"), }],
+      [{ sheet: Here, range: r("A1:B1048576"), }],
       [],
       false,
       false,
     ),
-    ("SUM(2:3)", [{ sheet: None, range: r("A2:XFD3"), }], [], false, false),
+    ("SUM(2:3)", [{ sheet: Here, range: r("A2:XFD3"), }], [], false, false),
+    // 3D 参照は並びのまま返す。間のシートは使う側がブックの並びから導く
+    (
+      "SUM(Sheet1:Sheet3!B3:A1)",
+      [
+        {
+          sheet: Span({ first: "Sheet1", last: "Sheet3", }),
+          range: r("A1:B3"),
+        },
+      ],
+      [],
+      false,
+      false,
+    ),
+    (
+      "SUM(Sheet3:Sheet1!A:A)",
+      [
+        {
+          sheet: Span({ first: "Sheet3", last: "Sheet1", }),
+          range: r("A1:A1048576"),
+        },
+      ],
+      [],
+      false,
+      false,
+    ),
     // 端を切る参照は、切る前の範囲全体を読む
-    ("SUM(A1.:.E6)", [{ sheet: None, range: r("A1:E6"), }], [], false, false),
+    ("SUM(A1.:.E6)", [{ sheet: Here, range: r("A1:E6"), }], [], false, false),
     (
       "COUNTA($A:.$B)",
-      [{ sheet: None, range: r("A1:B1048576"), }],
+      [{ sheet: Here, range: r("A1:B1048576"), }],
       [],
       false,
       false,
     ),
     (
       "SUM(Sheet2!B3:.A1)",
-      [{ sheet: Some("Sheet2"), range: r("A1:B3"), }],
+      [{ sheet: Named("Sheet2"), range: r("A1:B3"), }],
       [],
       false,
       false,
     ),
-    ("OFFSET(A1,1,1)", [{ sheet: None, range: r("A1"), }], [], false, true),
+    ("OFFSET(A1,1,1)", [{ sheet: Here, range: r("A1"), }], [], false, true),
     ("IF(x,today(),Rate+x)", [], ["x", "Rate"], true, false),
     ("OFFSET(INDIRECT(\"A1\"),1,0)", [], [], true, true),
     ("{1,2}*\"A1\"", [], [], false, false),
@@ -49,9 +74,9 @@ test "式が読む範囲、名前、揮発性、評価で決まる参照" {
       "SUM(B1:A1:A3)",
       [
         // 親の `:` を先に訪ねる
-        { sheet: None, range: r("A1:B3"), },
-        { sheet: None, range: r("A1:B1"), },
-        { sheet: None, range: r("A3"), },
+        { sheet: Here, range: r("A1:B3"), },
+        { sheet: Here, range: r("A1:B1"), },
+        { sheet: Here, range: r("A3"), },
       ],
       [],
       false,
@@ -60,14 +85,47 @@ test "式が読む範囲、名前、揮発性、評価で決まる参照" {
     (
       "SUM(A1:INDEX(B:B,3))",
       [
-        { sheet: None, range: r("A1"), },
-        { sheet: None, range: r("B1:B1048576"), },
+        { sheet: Here, range: r("A1"), },
+        { sheet: Here, range: r("B1:B1048576"), },
       ],
       [],
       false,
       true,
     ),
     ("SUM(start_at:end_at)", [], ["start_at", "end_at"], false, true),
+    // 書かれたとおりに決まる交差は重なりだけを読み、重ならなければ何も読まない
+    ("SUM(A1:C3 B:B)", [{ sheet: Here, range: r("B1:B3"), }], [], false, false),
+    ("A1:B2 C1:C2", [], [], false, false),
+    (
+      "SUM((A1:B2,C3:D4) B:C)",
+      [
+        { sheet: Here, range: r("A1:B2"), },
+        { sheet: Here, range: r("C3:D4"), },
+        { sheet: Here, range: r("B1:C1048576"), },
+      ],
+      [],
+      false,
+      false,
+    ),
+    ("SUM(A1:C3 B:B 2:2)", [{ sheet: Here, range: r("B2"), }], [], false, false),
+    // 片側が評価で決まるか名前なら、両側を読む
+    (
+      "SUM(OFFSET(A1,0,0,3,3) B:B)",
+      [
+        { sheet: Here, range: r("A1"), },
+        { sheet: Here, range: r("B1:B1048576"), },
+      ],
+      [],
+      false,
+      true,
+    ),
+    (
+      "SUM(Rng B:B)",
+      [{ sheet: Here, range: r("B1:B1048576"), }],
+      ["Rng"],
+      false,
+      false,
+    ),
   ]
   // 揮発性の関数は、どれも評価で決まる参照を作らない
   for
@@ -141,6 +199,8 @@ test "value_references は、位置だけを使う引数に直に書かれた参
   // (式, 値を読む参照の範囲)
   let cases : Array[(String, Array[String])] = [
     ("OFFSET(A2,-1,0)+B1", ["B1"]),
+    ("ROWS(A1:C3 B:B)", []),
+    ("SUM(A1:C3 B:B)", ["B1:B3"]),
     ("INDEX(A1:A9,C1)", ["C1"]),
     ("ROW(A2)+COLUMN(B2)+ROWS(A1:A3)+COLUMNS(A1:C1)+AREAS(D1)", []),
     ("ISREF(A1)", []),
@@ -158,6 +218,9 @@ test "value_references は、位置だけを使う引数に直に書かれた参
     ("AREAS(((A1,B1),C1))+ISREF((A1,B1))", []),
     // 端を切るには中のセルが空かを読むので、位置だけを使う引数でも読む
     ("ROWS(A1:.A20)", ["A1:A20"]),
+    // 3D 参照も、集計の関数に渡せば読み、SHEETS に渡せば読まない
+    ("SUM(Sheet1:Sheet2!A1)", ["A1"]),
+    ("SHEETS(Sheet1:Sheet3!A1)", []),
   ]
   for c in cases {
     let got = @formula.parse(c.0).value_references().map(u => u.range.to_a1())
@@ -169,7 +232,7 @@ test "value_references は、位置だけを使う引数に直に書かれた参
 test "A1# は持ち主のセルを読み、評価で決まる参照として範囲を知らせる" {
   let e = @formula.parse("SUM(A1#)")
   assert_eq(e.references(), [
-    { sheet: None, range: @core.Range::parse("A1").unwrap(), },
+    { sheet: Here, range: @core.Range::parse("A1").unwrap(), },
   ])
   assert_true(e.has_dynamic_refs())
   let got : Array[(String, @core.Range)] = []

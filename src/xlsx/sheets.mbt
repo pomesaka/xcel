@@ -79,6 +79,7 @@ fn sheet_history(book : Book) -> SheetHistory {
 ///|
 /// 開いたときの名前の定義に、行の編集とシートの編集を当て直した結果。（開いたときの位置, 名前の定義）の並びで、
 /// 消したシートだけの名前は除く。モデルの Workbook::apply_line_edit と apply_sheet_edit と同じ決まり。
+/// シートの編集では式を書き換えない。保存は名前の式をモデルから書き、ここの結果は名前、localSheetId、hidden を比べるのにだけ使う。
 fn names_after(
   book : Book,
   history : SheetHistory,
@@ -98,15 +99,6 @@ fn names_after(
   }
   let mut out = names.mapi((k, d) => (k, d))
   for r in history.renames {
-    let rewritten = model(
-      part,
-      @core.rewrite_defined_names(
-        out.map(p => p.1),
-        sheets,
-        @formula.sheet_rewrite(r.0, r.1),
-      ),
-    )
-    out = out.mapi((k, p) => (p.0, rewritten[k]))
     let lower = r.0.to_lower()
     guard sheets.search_by(n => n.to_lower() == lower) is Some(i) else {
       continue

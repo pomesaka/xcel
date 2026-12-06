@@ -26,6 +26,8 @@ pub fn axis_name(@core.Axis) -> String
 
 pub fn border_json(@core.Border, @core.ColorContext) -> @json.Json
 
+pub fn call_at(String, Int32) -> (String, Int32)?
+
 pub fn cell_align(@core.HAlign, @core.Value) -> Align
 
 pub fn cell_format(@core.Workbook, @core.Cell?, @core.ColorContext) -> CellFormatView
@@ -37,6 +39,10 @@ pub let cell_write_limit : Int32
 pub fn cf_rule_json(@core.CfEntry, @core.StyleTable) -> @json.Json
 
 pub fn circular_json(Array[(String, @core.CellRef)]) -> @json.Json
+
+pub fn current_region(@core.Sheet, @core.CellRef) -> @core.Range
+
+pub fn cycle_absolute(String, Int32) -> (String, Int32)?
 
 pub fn diff_keyed(@core.Workbook, @core.Workbook, String, String, header? : HeaderRows) -> Result[KeyedDiff, ViewError]
 
@@ -58,11 +64,19 @@ pub fn find_cells(@core.Workbook, @core.Sheet, FindQuery, (@core.CellRef) -> Boo
 
 pub fn first_row_with_value(@core.Workbook, @core.Sheet, @core.Range) -> Int32?
 
+pub fn formula_refs(String) -> Array[FormulaRef]
+
 pub fn formula_text(@core.Formula) -> String
+
+pub fn function_candidates(String, Int32) -> (Int32, Array[String])?
 
 pub fn general_align(@core.Value) -> Align
 
+pub fn google_original(String) -> GoogleOriginal?
+
 pub fn grid_chunk(@core.Workbook, @core.Sheet, @core.Range, @core.ColorContext, (@core.CfPlan, @core.CfEvaluator)?) -> @json.Json
+
+pub fn guess_header(@core.Sheet, @core.Range) -> Bool
 
 pub fn header_value(@core.Workbook, @core.Sheet, @core.CellRef) -> String?
 
@@ -74,6 +88,8 @@ pub fn hidden_route(String) -> @core.Axis?
 
 pub fn input_text(@core.Workbook, @core.Cell?) -> String
 
+pub fn is_formula_text(String) -> Bool
+
 pub fn keyed_set_json(sheet~ : String, key~ : String, value~ : String, column~ : String, entry~ : Entry, num_fmt~ : @core.NumFmtSpec?, header~ : HeaderRows?) -> @json.Json
 
 pub fn line_edit_json(@core.LineEdit) -> @json.Json
@@ -83,6 +99,8 @@ pub fn line_edit_path(@core.LineEdit) -> String
 pub fn line_edit_route(String) -> ((Int32, Int32) -> @core.LineEdit)?
 
 pub let line_limit : Int32
+
+pub fn link_target(String) -> LinkTarget
 
 pub fn locate_by_key(@core.Workbook, @core.Sheet, key~ : String, value~ : String, column~ : String, header? : HeaderRows) -> Result[@core.CellRef, String]
 
@@ -133,6 +151,8 @@ pub fn parse_size_body(@json.Json, @core.Axis) -> Result[SizeBody, String]
 pub fn parse_sort_body(@json.Json) -> Result[SortBody, String]
 
 pub fn parse_validation(@json.Json) -> Result[@core.DataValidation, String]
+
+pub fn ref_insert_point(String, Int32) -> Bool
 
 pub fn resolve_keyed_cells(@core.Workbook, @json.Json) -> Result[@json.Json, String]
 
@@ -333,6 +353,21 @@ pub(all) enum FormatBody {
 pub fn FormatBody::to_json(Self) -> @json.Json
 
 #derive(Eq, @debug.Debug)
+pub(all) struct FormulaRef {
+  start : Int32
+  end : Int32
+  sheet : String?
+  range : @core.Range
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum GoogleOriginal {
+  Formula(String)
+  ArrayPart
+}
+pub fn GoogleOriginal::to_json(Self) -> @json.Json
+
+#derive(Eq, @debug.Debug)
 pub(all) struct HeaderRows {
   first : Int32
   last : Int32
@@ -391,6 +426,13 @@ pub(all) struct KeyedRow {
   row_index : Int32
   cells : Array[(String, CellView)]
   levels : Array[(String, Int32)]
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum LinkTarget {
+  Web(String)
+  InBook(sheet~ : String?, range~ : @core.Range)
+  Refused(String)
 }
 
 #derive(Eq, @debug.Debug)

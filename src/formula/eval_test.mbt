@@ -213,6 +213,61 @@ test "範囲の演算子は両側を囲む" {
 }
 
 ///|
+/// 根拠: 演算子の文書の例 =SUM(B7:D7 C6:C8) は C7 の値。重ならなければ #NULL!（FIXME は eval.mbt の intersect）。
+test "空白の交差は両側の重なりを参照として返す" {
+  let env = env_of(
+    [
+      ("A1", n(1.0)),
+      ("B1", n(2.0)),
+      ("A2", n(10.0)),
+      ("B2", n(20.0)),
+      ("C2", n(40.0)),
+      ("B3", n(200.0)),
+      ("C7", n(5.0)),
+      ("C3", n(400.0)),
+      ("D4", n(1000.0)),
+      ("Sheet2!A1", n(9.0)),
+    ],
+    names=[("範囲", "Sheet1!$A$1:$C$3")],
+  )
+  check_table(
+    [
+      ("SUM(B7:D7 C6:C8)", n(5.0)),
+      ("SUM(A1:C3 B:B)", n(222.0)),
+      ("SUM(A1:B2 B2:C3)", n(20.0)),
+      ("A1:B2 C1:C2", err(Null)),
+      ("SUM(B2:A1 A1)", n(1.0)),
+      ("SUM(A1:C3 B:B 2:2)", n(20.0)),
+      ("-A1:C3 B2", n(-20.0)),
+      ("ROWS(A1:C3 B2:B3)", n(2.0)),
+      ("ISREF(A1 A1)", b(true)),
+      // 評価で決まる参照と名前も交差に使える
+      ("SUM(OFFSET(A1,0,0,3,3) B:B)", n(222.0)),
+      ("SUM(INDEX(A1:C3,0,2) 2:2)", n(20.0)),
+      ("SUM(範囲 A2)", n(10.0)),
+      // 和は範囲ごとの重なりを集める
+      ("SUM((A1:B2,C3:D4) B:C)", n(422.0)),
+      ("AREAS((A1:B2,C3:D4) B:C)", n(2.0)),
+      ("AREAS((A1:B2,C3:D4) A:A)", n(1.0)),
+      ("(A1,C3) B:B", err(Null)),
+      // 参照でない項、エラー値、シートの違う参照
+      ("(1) A1", err(Value)),
+      ("1 A1", err(Value)),
+      ("(1/0) A1", err(Div0)),
+      ("A1 (1/0)", err(Div0)),
+      ("#REF! B:B", err(Ref)),
+      ("NoSheet!A1 A1", err(Ref)),
+      ("Sheet2!A1:B2 A1", err(Value)),
+      ("Sheet1:Sheet2!A1 A1", err(Value)),
+      ("SUM(Sheet2!A1:C3 Sheet2!A:A)", n(9.0)),
+    ],
+    env,
+  )
+  // 重なりの範囲をセルの値として使うと、暗黙の交差になる
+  check_table([("A1:C3 A:A", n(10.0))], env_of([("A2", n(10.0))], at="B2"))
+}
+
+///|
 test "こぼれた範囲の参照 A1# は、持ち主の今の範囲を参照として返す" {
   let env = env_of(
     [

@@ -56,7 +56,7 @@ fn fresh_values(book : @core.Workbook) -> Array[(String, String, @core.Value)] {
     let t = @core.Sheet::new(s.name())
     for p in s.cells() {
       let cell = if p.1.formula is Some(_) {
-        { ..p.1, value: Empty, }
+        p.1.with_value(Empty)
       } else {
         p.1
       }
@@ -246,11 +246,10 @@ test "乱数の行か列の削除を元に戻すと、式も値も削除の前�
     book
     .sheet("Sheet2")
     .unwrap()
-    .set(key("F6").at, {
-      value: Empty,
-      formula: Some(@core.Formula::normal("SUM(top)")),
-      style: 0,
-    })
+    .set(
+      key("F6").at,
+      @core.Cell::new(Empty, formula=@core.Formula::normal("SUM(top)")),
+    )
     .unwrap()
     let calc = @calc.Calc::new(book, today=0)
     calc.recalc_all() |> ignore

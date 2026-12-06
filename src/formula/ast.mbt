@@ -33,6 +33,36 @@ pub(all) enum AreaRef {
 }
 
 ///|
+/// 3D 参照のシートの並び（`Sheet1:Sheet3!`）。両端のシートの名前を書かれた綴りと順のまま持つ。間のシートは持たず、
+/// 評価と依存の取り出しのたびにブックのシートの並びから導く（Excel は、間に足したシートを含め、間から出したシートを
+/// 除く）。両端がブックの並びで逆でも、両端の間のシートを指す。
+/// 根拠: 3D 参照の文書（https://support.microsoft.com/en-us/office/create-a-3-d-reference-to-the-same-cell-range-on-multiple-worksheets-40ca91ff-9dcb-4ad1-99d2-787d0bc888b6）と
+/// [MS-XLSX] 2.2.2 Formulas の `sheet-range = sheet-name ":" sheet-name / apostrophe sheet-name-special ":" sheet-name-special apostrophe`
+/// （https://learn.microsoft.com/en-us/openspecs/office_standards/ms-xlsx/3d025add-118d-4413-9856-ab65712ec1b0 、2026-12-06 に読んだ）。
+#derive(Eq, Debug)
+pub(all) struct SheetSpan {
+  first : String
+  last : String
+}
+
+///|
+/// 両端の間のシート（両端を含む）を、order（ブックのシートの並び）の順と綴りで返す。名前は大文字小文字を区別せずに比べる。
+/// どちらかの端が order に無ければ None（参照は #REF!）。
+pub fn SheetSpan::resolve(
+  self : SheetSpan,
+  order : Array[String],
+) -> Array[String]? {
+  let find = (name : String) => {
+    let lower = name.to_lower()
+    order.search_by(n => n.to_lower() == lower)
+  }
+  guard (find(self.first), find(self.last)) is (Some(i), Some(j)) else {
+    return None
+  }
+  Some(order[@cmp.minimum(i, j):@cmp.maximum(i, j) + 1].to_owned())
+}
+
+///|
 #derive(Eq, Debug)
 pub(all) enum UnaryOp {
   Neg
@@ -40,10 +70,17 @@ pub(all) enum UnaryOp {
 }
 
 ///|
-/// 2 項の演算子。Range は `:` で、両側の参照を囲む範囲を作る。
+/// 2 項の演算子。Range は `:` で、両側の参照を囲む範囲を作る。Intersect は空白（`B2:D4 C3:E5`）で、両側の参照の
+/// 重なる範囲を作る。参照の演算子（`:`、空白、`,`）は単項の `-` より強い。
+/// 根拠: 演算子の文書の「参照の演算子」と「優先順位」の表
+/// （https://support.microsoft.com/en-us/office/calculation-operators-and-precedence-in-excel-48be406d-4975-4d31-b2b8-7af9e0e2878a）と、
+/// [MS-XLSX] 2.2.2 Formulas の `intersection-operator = space`（2026-12-06 に読んだ）。
+/// FIXME: 文書の表は 3 つを同じ強さの行に置き、左から結合するとだけ書く。ここでは `:` を空白より強くした
+/// （`A1 B1:C2` は `A1 (B1:C2)`）。Excel の実機で確かめていない
 #derive(Eq, Debug)
 pub(all) enum BinaryOp {
   Range
+  Intersect
   Pow
   Mul
   Div
@@ -71,13 +108,16 @@ pub(all) enum Expr {
   Cell(String?, CellAddr)
   /// `A1:B2`、`A:C`、`1:3`
   Area(String?, AreaRef)
+  /// 3D 参照 `Sheet1:Sheet3!A1`、`'A:C'!B2:B5`。1 つのセルも `Cells(a, a)` で持ち、両端が同じなら `A1` と書く。
+  /// 文法に `Sheet1:Sheet3!#REF!` は無い（[MS-XLSX] の sheet-range-reference は A1-reference だけを受ける）
+  Ref3d(SheetSpan, AreaRef)
   /// 定義された名前
   Name(String)
   Unary(UnaryOp, Expr)
   Percent(Expr)
   Binary(BinaryOp, Expr, Expr)
-  /// 関数の名前は大文字で持ち、xlsx の `_xlfn.` の接頭辞は外す。LET と LAMBDA が束縛した名前で呼ぶ
-  /// `f(3)`（xlsx では `_xlpm.f(3)`）は、接頭辞を外した綴りのまま持つ
+  /// 実装した関数の名前は大文字で持ち、xlsx の `_xlfn.` の接頭辞は外す。実装していない関数は書かれた綴りのまま持つ。
+  /// LET と LAMBDA が束縛した名前で呼ぶ `f(3)`（xlsx では `_xlpm.f(3)`）は、接頭辞を外した綴りのまま持つ
   Call(String, Array[Expr])
   /// 関数の値を返す式を、その場で呼ぶ（`LAMBDA(x,x+1)(5)`）
   Apply(Expr, Array[Expr])

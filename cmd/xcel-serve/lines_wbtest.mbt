@@ -417,25 +417,20 @@ fn undo_state() -> (State, @comment.Comments) raise {
   let z = @core.Sheet::new("Zeta")
   let at = (a : String) => @core.CellRef::parse(a).unwrap()
   for i in 1..<=5 {
-    z.set(at("A\{i}"), {
-      ..@core.Cell::of_value(Number(i.to_double())),
-      style: i,
-    })
+    z.set(at("A\{i}"), @core.Cell::new(Number(i.to_double()), style=i))
     |> ignore
   }
-  z.set(at("A7"), {
-    value: Empty,
-    formula: Some(@core.Formula::normal("SUM(A1:A5)")),
-    style: 0,
-  })
+  z.set(
+    at("A7"),
+    @core.Cell::new(Empty, formula=@core.Formula::normal("SUM(A1:A5)")),
+  )
   |> ignore
   z.add_merge(@core.Range::parse("A4:B4").unwrap()) |> ignore
   let a = @core.Sheet::new("Alpha")
-  a.set(at("A1"), {
-    value: Empty,
-    formula: Some(@core.Formula::normal("Zeta!A5*10")),
-    style: 0,
-  })
+  a.set(
+    at("A1"),
+    @core.Cell::new(Empty, formula=@core.Formula::normal("Zeta!A5*10")),
+  )
   |> ignore
   wb.add_sheet(z) |> ignore
   wb.add_sheet(a) |> ignore
@@ -553,4 +548,44 @@ test "削除の後に結合を変えると、結合は戻さず skipped に shee
     { "sheet": "Zeta", "part": "merges" },
   ])
   assert_eq(entry_at(s, "Zeta", "A4"), Value(Number(4.0)))
+}
+
+///|
+test "ハイパーリンクに掛かる削除は、undo を null にし、undo_blocked に理由を入れる。掛からない削除には入れない" {
+  let bytes = @testbook.build(
+    @testbook.with_part(
+      @testbook.minimal_parts(),
+      "xl/worksheets/sheet1.xml",
+      Some(
+        @testbook.sheet_xml(
+          "<row r=\"1\"><c r=\"A1\"><v>1</v></c></row><row r=\"3\"><c r=\"A3\"><v>3</v></c></row>",
+          after="<hyperlinks><hyperlink ref=\"A1\" location=\"A3\"/></hyperlinks>",
+        ),
+      ),
+    ),
+  )
+  let book = @xlsx.Book::open(bytes) catch { err => abort("\{err}") }
+  let s = State::new("b.xlsx", File(path="/w/b.xlsx", book~), 46024)
+  let e = Edits::new()
+  let name = Json::string(s.book.sheet_at(0).unwrap().name()).stringify()
+  let cs = @comment.Comments::new()
+  let (_, free, _) = send_rows(
+    s,
+    e,
+    cs,
+    "delete",
+    "{\"sheet\":\{name},\"at\":2}",
+  )
+  assert_true(get(free, "undo") is Object(_))
+  assert_true(free is Object(o) && !o.contains("undo_blocked"))
+  let (status, blocked, _) = send_rows(
+    s,
+    e,
+    cs,
+    "delete",
+    "{\"sheet\":\{name},\"at\":0}",
+  )
+  assert_eq(status, 200)
+  assert_eq(get(blocked, "undo"), Json::null())
+  assert_true(get(blocked, "undo_blocked") is String(why) && why != "")
 }

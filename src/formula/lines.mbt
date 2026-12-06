@@ -72,6 +72,8 @@ pub fn Expr::edit_lines(
       Area(sheet, Cols(a, b)) if hits(sheet) && !by_rows =>
         line_area(sheet, a, b, (x, y) => Cols(x, y))
       Cell(_) | Area(_) => e
+      // FIXME: 3D 参照は、並びの 1 枚のシートの行と列を足しても消しても動かさない。Excel が動かすかは確かめていない
+      Ref3d(_) => e
       Unary(op, x) => Unary(op, go(x))
       Percent(x) => Percent(go(x))
       Binary(op, l, r) => Binary(op, go(l), go(r))

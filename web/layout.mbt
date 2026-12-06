@@ -207,3 +207,17 @@ fn hidden_mark_offset(i : Int32) -> Double {
 ///|
 /// 隠れた行と列の印の色。見出しの線（#c8c8c8）より濃くし、見出しの文字（#555555）より薄くする
 let hidden_mark_color : String = "#8a8a8a"
+
+///|
+/// ドラッグで選ぶとき、端でスクロールする 1 フレームの量。pos が lo より前なら負、hi より後ろなら正、間なら 0。
+/// 端から離れるほど速くする（Excel と同じ）。最も遅くて 4px、最も速くて 64px。
+fn edge_step(pos : Double, lo : Double, hi : Double) -> Double {
+  let speed = fn(d : Double) { @cmp.minimum(4.0 + d / 2.0, 64.0) }
+  if pos < lo {
+    -speed(lo - pos)
+  } else if pos > hi {
+    speed(pos - hi)
+  } else {
+    0.0
+  }
+}

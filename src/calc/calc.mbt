@@ -499,6 +499,8 @@ fn Calc::walk_names(
 
 ///|
 /// 式の参照 refs を、シート名をブックの綴りに直して out に足す。シート名の無い参照は sheet を指す。無いシートは除く。
+/// 3D 参照は、今のブックの並びで両端の間の全部のシートに広げる。並びが変わる編集（シートの削除）の後は、Calc を
+/// 作り直して広げ直す。
 fn Calc::add_refs(
   self : Calc,
   sheet : String,
@@ -506,12 +508,16 @@ fn Calc::add_refs(
   out : Array[(String, @core.Range)],
 ) -> Unit {
   for r in refs {
-    let s = match r.sheet {
-      None => Some(sheet)
-      Some(name) => self.canonical(name)
-    }
-    if s is Some(s) {
-      out.push((s, r.range))
+    match r.sheet {
+      Here => out.push((sheet, r.range))
+      Named(name) =>
+        if self.canonical(name) is Some(s) {
+          out.push((s, r.range))
+        }
+      Span(span) =>
+        if span.resolve(self.book.sheets().map(x => x.name())) is Some(names) {
+          names.each(s => out.push((s, r.range)))
+        }
     }
   }
 }
@@ -948,7 +954,7 @@ fn Calc::set_spill_range(
     f.kind != Spill(range) else {
     return
   }
-  s.set(a.owner.at, { ..c, formula: Some({ ..f, kind: Spill(range), }), })
+  s.set(a.owner.at, c.with_formula(Some({ ..f, kind: Spill(range), })))
   |> ignore
 }
 
@@ -985,7 +991,7 @@ pub fn Calc::recalc_missing(self : Calc) -> Report {
   // Excel が揮発性とする関数を使う式は、Excel と同じく下流ごと計算し直す。値の無い式はその式だけを計算し、
   // 下流の保存された値は残す
   // FIXME: 計算できない式そのものが揮発性の関数を使うときは、stale に入らない（SkippedCell が関数の名前を持たない）
-  let volatile = self.formulas
+  let volatile_keys = self.formulas
     .iter()
     .filter(e => e.1.excel_volatile)
     .map(e => e.0)
@@ -1003,7 +1009,7 @@ pub fn Calc::recalc_missing(self : Calc) -> Report {
     self.circular.insert(k)
   }
   let report = self.recalc_from(
-    volatile,
+    volatile_keys,
     [],
     with_volatile=false,
     only=(missing, missing_skipped),
@@ -1159,7 +1165,7 @@ pub fn Calc::set_cell(
   let old_span = self.span_of(key)
   let cell = match (old_span, cell.formula) {
     (Some({ kind: Spill, range, .. }), Some({ kind: Spill(_), .. } as f)) =>
-      { ..cell, formula: Some({ ..f, kind: Spill(range), }), }
+      cell.with_formula(Some({ ..f, kind: Spill(range), }))
     _ => cell
   }
   if s.set(at, cell) is Err(e) {
@@ -1204,10 +1210,10 @@ pub fn Calc::set_cell(
     self.span_of(key) is None &&
     s.get(at) is Some({ formula: Some({ kind: Spill(_), .. } as f), .. } as c) {
     clear_span(s, a, _ => false, cleared)
-    s.set(at, {
-      ..c,
-      formula: Some({ ..f, kind: Spill({ start: at, end: at, }), }),
-    })
+    s.set(
+      at,
+      c.with_formula(Some({ ..f, kind: Spill({ start: at, end: at, }), })),
+    )
     |> ignore
   }
   let report = self.recalc_from([key, ..owners], cleared.map(c => c.0))
@@ -1253,7 +1259,7 @@ fn clear_span(
         continue
       }
       if s.get(k.at) is Some(c) && c.value != Empty {
-        s.set(k.at, { ..c, value: Empty, }) |> ignore
+        s.set(k.at, c.with_value(Empty)) |> ignore
         cleared.push((k, c.value))
       }
     }
@@ -1845,7 +1851,7 @@ fn spill_rows(
     Arr(rows) if rows.length() > 0 && rows[0].length() > 0 => rows
     Arr(_) => [[Error(Calc)]]
     Scalar(x) => [[x]]
-    Lambda(_) | Refs(_, _) => [[Error(v.unvalued_error())]]
+    Lambda(_) | Refs(_, _) | Ref3d(_, _) => [[Error(v.unvalued_error())]]
     Ref(s, rr) => {
       let (last_row, last_col) = match (env.sheet_extent)(s) {
         Some(e) =>
@@ -1897,11 +1903,11 @@ fn Pass::write(self : Pass, key : CellKey, v : @core.Value) -> Unit {
   }
   guard self.calc.sheets.get(key.sheet) is Some(s) else { return }
   let cell = match s.get(key.at) {
-    Some(c) => { ..c, value: v, }
+    Some(c) => c.with_value(v)
     None => {
       // 使っている範囲が広がるかもしれないので、控えた大きさを捨てる
       self.calc.extents.remove(key.sheet)
-      @core.Cell::of_value(v)
+      @core.Cell::new(v)
     }
   }
   s.set(key.at, cell) |> ignore
@@ -1919,7 +1925,7 @@ fn spread(
   let rows : Array[Array[@core.Value]] = match v {
     Arr(rows) => rows
     Scalar(x) => [[x]]
-    Lambda(_) | Refs(_, _) => [[Error(v.unvalued_error())]]
+    Lambda(_) | Refs(_, _) | Ref3d(_, _) => [[Error(v.unvalued_error())]]
     Ref(s, rr) => {
       // 配る先の大きさの分だけ読む（`{=A:A}` で 1,048,576 行を読まない）
       let last_row = @cmp.minimum(
@@ -1991,6 +1997,13 @@ fn Pass::env(
     spill_range: (sheet, at) => self.spill_range(sheet, at),
     row_visibility: (sheet, row) => calc.row_visibility(sheet, row),
     cell_formula: (sheet, at) => calc.formula_expr(sheet, at),
+    cell_phonetic: (sheet, at) => {
+      calc
+      .canonical(sheet)
+      .bind(name => calc.book.sheet(name))
+      .bind(s => s.get(at))
+      .bind(c => c.phonetic)
+    },
     sheet_names: () => calc.book.sheets().map(s => s.name()),
   }
 }
@@ -2185,7 +2198,7 @@ fn Calc::after_line_edit(
           let at : @core.CellRef = { row: i, col: j, }
           if s.get(at) is Some({ formula: None, value: v, .. } as cell) &&
             v != Empty {
-            s.set(at, { ..cell, value: Empty, }) |> ignore
+            s.set(at, cell.with_value(Empty)) |> ignore
             cleared.push(({ sheet: name, at, }, v))
           }
         }

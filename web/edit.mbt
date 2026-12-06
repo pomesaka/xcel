@@ -252,6 +252,74 @@ priv enum Step {
   /// オートフィルターの条件の変更（▼ のメニュー）。持つのは POST /api/autofilter の返事の before に sheet を足した本文で、
   /// 戻すときはそのまま送る（条件を当て直さず、前の行の隠れを置く）。行の番号を持つので、そのシートの行の編集で捨てる
   Filter(sheet~ : String, body~ : Json)
+  /// 並べ替え（▼ のメニューと右クリックのメニュー）。持つのは POST /api/sort の返事の undo（逆の並びの本文）で、戻すときは
+  /// そのまま送る。undo の base は並べた後の版で、その後に番地のずれる編集があればサーバーが 409 で断る
+  Sort(@view.SortBody)
+  /// 行と列の挿入、削除、隠す、大きさ（見出しのメニューとドラッグ）。送る本文の並びを持ち、戻すときは順に送る。
+  /// 行の番号を持つので、そのシートのほかの行の編集で捨てる
+  Lines(LineStep)
+}
+
+///|
+/// 行と列の 1 歩。undo と redo は (口, 本文) の並び。本文の base は、作った版（made）か、戻した返事の版。
+priv struct LineStep {
+  sheet : String
+  undo : Array[(String, Json)]
+  redo : Array[(String, Json)]
+  /// この歩を作った（か戻した）返事の版。同じ版の event: rows は、この歩を作った編集そのもの
+  made : Int32
+}
+
+///|
+/// 本文の sheet と base を替える。
+fn with_sheet_base(body : Json, sheet : String, base : Int32) -> Json {
+  guard body is Object(o) else { return body }
+  let o = o.copy()
+  o["sheet"] = Json::string(sheet)
+  o["base"] = Json::number(base.to_double())
+  Json::object(o)
+}
+
+///|
+/// 行と列の挿入か削除の返事の undo（サーバーが作る逆の本文）を、送る口と組にする。挿入の undo は削除の口へ、
+/// 削除の undo は挿入の口へ送る（削除の undo は deleted を持ち、サーバーの控えで消えたものを書き戻す）。
+/// undo が null（戻せない削除）か、挿入と削除の返事でなければ None。
+fn reverse_of_reply(reply : Json) -> (String, Json)? {
+  guard field(reply, "undo") is Some(Object(_) as undo) &&
+    field(reply, "edit") is Some(e) &&
+    @view.parse_line_edit(e) is Ok(edit) else {
+    return None
+  }
+  let back : @core.LineEdit = match edit {
+    Insert(axis~, at~, count~) => Delete(axis~, at~, count~)
+    Delete(axis~, at~, count~) => Insert(axis~, at~, count~)
+  }
+  Some((@view.line_edit_path(back), undo))
+}
+
+///|
+/// 行と列の口の返事から 1 歩を作る。path は送った口、body は送った本文。
+/// 隠すと大きさは返事の before（expect 付き）を 1 つずつ戻す本文に、挿入と削除は返事の undo（reverse_of_reply）にする。
+/// 戻せない削除（undo が null）と、何も変わらなかったときは None。
+fn line_step_of_reply(path : String, body : Json, reply : Json) -> LineStep? {
+  guard field(reply, "sheet") is Some(String(sheet)) &&
+    field(reply, "version") is Some(Number(v, ..)) else {
+    return None
+  }
+  let made = v.to_int()
+  let redo = [(path, with_sheet_base(body, sheet, made))]
+  if field(reply, "edit") is Some(_) {
+    return reverse_of_reply(reply).map(u => { sheet, undo: [u], redo, made, })
+  }
+  guard field(reply, "before") is Some(Array(items)) && !items.is_empty() else {
+    return None
+  }
+  Some({
+    sheet,
+    undo: items.map(it => (path, with_sheet_base(it, sheet, made))),
+    redo,
+    made,
+  })
 }
 
 ///|
@@ -267,6 +335,8 @@ priv enum Api {
   MoveBackApi
   /// POST /api/autofilter（▼ のメニューの条件と、その元に戻す）
   FilterApi
+  /// POST /api/sort（並べ替えと、その元に戻す）
+  SortApi
 }
 
 ///|
@@ -276,6 +346,7 @@ fn Api::path(self : Api) -> String {
     FormatApi => "/api/format"
     MoveApi | MoveBackApi => "/api/move"
     FilterApi => @view.autofilter_path
+    SortApi => "/api/sort"
   }
 }
 
@@ -295,7 +366,10 @@ fn Api::fail_text(self : Api, status : Int32, why : String) -> String {
     // 409 は、移動の後に戻す先が変わったときのほか、戻す間に結合されたなどで動かせないときにも返る。理由は why に任せる
     MoveBackApi => "移動を戻せなかった（\{status}）: " + why
     FilterApi =>
-      "フィルターを変えられなかった（\{status}）: " + why
+      "フィルターを変えられなかった（\{status}）: " +
+      why +
+      (if status == 409 { "。▼ から開き直す" } else { "" })
+    SortApi => "並べ替えられなかった（\{status}）: " + why
   }
 }
 
@@ -307,6 +381,9 @@ fn Step::api(self : Step) -> Api {
     Format(..) => FormatApi
     Move(_) => MoveBackApi
     Filter(..) => FilterApi
+    Sort(_) => SortApi
+    // 行と列の歩は口を本文ごとに持ち、send_lines が送る（ここの口は使わない）
+    Lines(_) => SetApi
   }
 }
 
@@ -315,6 +392,14 @@ fn Step::api(self : Step) -> Api {
 fn step_of_reply(api : Api, reply : Json) -> Step? {
   if api is FormatApi {
     return format_step_of_reply(reply)
+  }
+  if api is SortApi {
+    // 位置の変わる行が無ければ undo は null で、戻す歩を積まない
+    return match field(reply, "undo") {
+      Some(Object(_) as u) =>
+        @view.parse_sort_body(u).to_option().map(b => Sort(b))
+      _ => None
+    }
   }
   if api is FilterApi {
     // 条件も隠れも変わらない送り直しは、戻す歩を積まない
@@ -382,6 +467,9 @@ fn revert_request(step : Step, client : String) -> Json {
       ).to_json()
     Move(body) => { ..body, client, base: None, }.to_json()
     Filter(body~, ..) => body
+    // base は並べた後の版のまま送る（その後の番地のずれる編集をサーバーが断る）
+    Sort(body) => { ..body, client, }.to_json()
+    Lines(_) => Json::null()
   }
 }
 
@@ -491,8 +579,19 @@ fn selection_range(
 }
 
 ///|
-/// 範囲の番地（1 つのセルか 1 つの結合なら B3、ほかは B3:D5）。
-fn range_address(merges : Array[Merge], m : Merge) -> String {
+/// 範囲の番地（1 つのセルか 1 つの結合なら B3、ほかは B3:D5）。行を丸ごと選んでいれば 3:5、列なら C:E（Excel と同じ）。
+/// n_rows、n_cols は格子の行と列の数（丸ごとかを whole_lines で決める）。全部を選んでいれば B3:D5 の形にする。
+fn range_address(
+  merges : Array[Merge],
+  m : Merge,
+  n_rows : Int32,
+  n_cols : Int32,
+) -> String {
+  match (whole_lines(m, Rows, n_cols), whole_lines(m, Cols, n_rows)) {
+    (Some((a, b)), None) => return "\{a + 1}:\{b + 1}"
+    (None, Some((a, b))) => return col_letters(a) + ":" + col_letters(b)
+    _ => ()
+  }
   let one = (m.r0 == m.r1 && m.c0 == m.c1) || merges.iter().any(x => x == m)
   if one {
     address(m.r0, m.c0)
@@ -511,7 +610,10 @@ fn History::shift_lines(
   self : History,
   sheet : String,
   edit : @core.LineEdit,
+  version~ : Int32 = -1,
 ) -> Int32 {
+  // version が分からない（-1）ときは、版を持つ歩を捨てない（呼ぶ側の on_rows は、版の無い event を受けない）
+  let stale = self.drop_stale_rows(version)
   let rewrite = @formula.line_edit_rewrite(sheet, edit)
   let entry = fn(home : String, e : @view.Entry) -> @view.Entry {
     match e {
@@ -565,6 +667,9 @@ fn History::shift_lines(
         // 触れていなければ、そのまま残す
         Move(body) => if !body.touches(sheet) { out.push(step) }
         Filter(sheet=home, ..) => if home != sheet { out.push(step) }
+        Sort(body) => if body.sheet != sheet { out.push(step) }
+        // 版を持つ歩は drop_stale_rows が先に捨てた。残るのはこの編集の版より後に作った歩
+        Lines(_) => out.push(step)
       }
     }
     out
@@ -579,17 +684,45 @@ fn History::shift_lines(
   self.undo.append(undo)
   self.redo.clear()
   self.redo.append(redo)
-  dropped
+  dropped + stale
 }
 
 ///|
-/// 行か列の編集で、元に戻すの歩を捨てたときに帯に出す文。捨てていなければ None。
+/// 行と列、移動、並べ替えの歩が持つ版（本文の base）。サーバーはこれをブック全体の行の版（rows_version）と比べ、
+/// その後に行の編集、移動、並べ替え、シートの編集があれば 409 で断る。版を持たない歩は None。
+fn Step::rows_base(self : Step) -> Int32? {
+  match self {
+    Lines(l) => Some(l.made)
+    Sort(b) => b.base
+    // 移動の元に戻す本文は base を持たない（revert_request とサーバーの返事の undo のどちらも None）
+    Move(_) | Write(..) | Format(..) | Filter(..) => None
+  }
+}
+
+///|
+/// 行の版が version に上がった（行の編集、移動、並べ替え、シートの編集の event）ので、それより前の版を持つ歩を捨てる。
+/// サーバーの stale_base と同じく、版が version より小さい歩だけを捨てる（version で作った歩と、event より後に届いた
+/// 返事で作った歩は残す）。捨てた数を返す。歩を古くする規則はここだけに置く
+fn History::drop_stale_rows(self : History, version : Int32) -> Int32 {
+  let fresh = (s : Step) => !(s.rows_base() is Some(b) && b < version)
+  let n = self.undo.length() + self.redo.length()
+  let undo = self.undo.filter(fresh)
+  let redo = self.redo.filter(fresh)
+  self.undo.clear()
+  self.undo.append(undo)
+  self.redo.clear()
+  self.redo.append(redo)
+  n - undo.length() - redo.length()
+}
+
+///|
+/// 行、列、範囲、シートが動いて、元に戻すの歩を捨てたときに帯に出す文。捨てていなければ None。
 fn dropped_steps_text(dropped : Int32) -> String? {
   if dropped <= 0 {
     None
   } else {
     Some(
-      "ほかで行か列が消されたので、そこに書いた \{dropped} 件の操作を元に戻せなくなった",
+      "ほかで行、列、範囲かシートが動いたので、その前に行った \{dropped} 件の操作を元に戻せなくなった",
     )
   }
 }
@@ -628,9 +761,14 @@ fn shift_selected(edit : @core.LineEdit, i : Int32, count : Int32) -> Int32 {
 /// シートの足し、名前の変更、削除に合わせて、履歴を直す。サーバーが編集でしたのと同じことを、戻す中身にもする。
 /// - 書いた式の参照は、どのシートの 1 歩でも @formula.sheet_edit_rewrite で書き換える（名前を変えたシートを指せば新しい名前、消したシートなら #REF!）
 /// - 名前を変えたシートの 1 歩は、新しい名前のシートの 1 歩にする。消したシートの 1 歩は、戻す先が無いので捨てる
+/// sheets は編集の前のシートの並び（3D 参照の端のシートを消したとき、端を寄せるのに使う）。
 /// 返すのは、元に戻すとやり直すの列から捨てた歩の数。
-fn History::apply_sheet_edit(self : History, edit : @core.SheetEdit) -> Int32 {
-  let rewrite = @formula.sheet_edit_rewrite(edit)
+fn History::apply_sheet_edit(
+  self : History,
+  edit : @core.SheetEdit,
+  sheets~ : Array[String],
+) -> Int32 {
+  let rewrite = @formula.sheet_edit_rewrite(edit, sheets~)
   let entry = fn(home : String, e : @view.Entry) -> @view.Entry {
     match e {
       Formula(text) =>
@@ -677,6 +815,11 @@ fn History::apply_sheet_edit(self : History, edit : @core.SheetEdit) -> Int32 {
                 Some(step)
               }
           }
+        Sort(body) =>
+          home_after(body.sheet).map(sheet => Sort({ ..body, sheet, }))
+        // 行と列の歩は、呼ぶ側（on_sheets）が先に drop_stale_rows で捨てるので、ここへは来ない。来ても、削除の控えは
+        // シートの名前でも照らすので名前を直して残せない
+        Lines(_) => None
         Filter(sheet=home, body~) =>
           home_after(home).map(sheet => {
             guard body is Object(o) else { return Filter(sheet~, body~) }
@@ -698,4 +841,58 @@ fn History::apply_sheet_edit(self : History, edit : @core.SheetEdit) -> Int32 {
   self.redo.clear()
   self.redo.append(redo)
   dropped
+}
+
+///|
+/// 行と列の削除の返事が戻せない削除（undo が null）なら、帯に出す文。理由はサーバーの返事の undo_blocked。
+/// 戻せる削除と、削除でない返事は None。
+fn delete_blocked(reply : Json) -> String? {
+  guard field(reply, "undo") is Some(Null) &&
+    field(reply, "edit")
+    .bind(e => @view.parse_line_edit(e).to_option())
+    .map(e => e is Delete(..))
+    .unwrap_or(false) else {
+    return None
+  }
+  Some(
+    "この削除は元に戻せない" +
+    str(field(reply, "undo_blocked")).map(w => "（\{w}）").unwrap_or(""),
+  )
+}
+
+///|
+/// 行と列の 1 歩を送った（undo なら元に戻した、でなければやり直した）後の歩。v は最後の返事の版、last は最後の返事。
+/// 挿入と削除は、最後の返事の undo を逆向きの本文にする（削除の undo はサーバーの控えを指す deleted を持ち、
+/// 前の本文の base を替えただけでは送れないため）。ほかは本文の base を v に替える。
+/// やり直した削除が戻せない（delete_blocked）なら None で、歩を積まない。
+fn next_line_step(
+  l : LineStep,
+  undo : Bool,
+  v : Int32,
+  last : Json,
+) -> LineStep? {
+  if delete_blocked(last) is Some(_) {
+    return None
+  }
+  let re = (xs : Array[(String, Json)]) => {
+    xs.map(p => (p.0, with_sheet_base(p.1, l.sheet, v)))
+  }
+  let back = reverse_of_reply(last).map(u => [u])
+  let (u, r) = if undo {
+    (re(l.undo), back.unwrap_or(re(l.redo)))
+  } else {
+    (back.unwrap_or(re(l.undo)), re(l.redo))
+  }
+  Some({ ..l, undo: u, redo: r, made: v, })
+}
+
+///|
+/// 削除を元に戻した返事の restored.skipped（削除の後にほかで変わったので書き戻さなかった部分）を伝える文。無ければ空。
+fn restore_skipped_text(reply : Json) -> String {
+  guard field(reply, "restored").bind(r => field(r, "skipped"))
+    is Some(Array(list)) &&
+    !list.is_empty() else {
+    return ""
+  }
+  "削除を元に戻したが、削除の後にほかで変わった \{list.length()} か所（結合、規則、名前、式など）は書き戻さなかった"
 }

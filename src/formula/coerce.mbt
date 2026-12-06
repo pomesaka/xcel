@@ -129,55 +129,21 @@ fn to_bool(v : @core.Value) -> Bool raise Fail {
 }
 
 ///|
-/// 有効数字 15 桁に丸める。Excel は値を 15 桁の精度で比べ、文字列にする。
-fn round15(x : Double) -> Double {
-  if x == 0.0 || x.is_nan() || x.is_inf() {
-    return x
-  }
-  // 15 桁に収まる整数はそのまま（日付と件数が多く、log10 と pow を避ける）
-  if x.abs() < 1.0e15 && x == x.floor() {
-    return x
-  }
-  let e = @math.floor(@math.log10(x.abs())).to_int()
-  let scale = 14 - e
-  if scale > 300 || scale < -300 {
-    return x
-  }
-  if scale >= 0 {
-    let p = @math.pow(10.0, scale.to_double())
-    (x * p).round() / p
-  } else {
-    let p = @math.pow(10.0, (-scale).to_double())
-    (x / p).round() * p
-  }
-}
-
-///|
 /// 数値を、Excel が `&` で文字列にするときの形にする。有効数字 15 桁で、末尾の 0 を落とす。
 /// FIXME: 指数表記に切り替える境目（ここでは 1E+15 以上と 1E-10 未満）は Excel の実機で確かめていない。
 /// 公式の文書には 15 桁の精度のことしか書かれていない。
 fn number_to_text(x : Double) -> String {
-  if x == 0.0 {
+  let (ds, point) = @core.decimal_digits(x)
+  if ds.length() == 0 {
     return "0"
   }
-  let r = round15(x)
-  let a = r.abs()
-  let sign = if r < 0.0 { "-" } else { "" }
-  let e = @math.floor(@math.log10(a)).to_int()
-  // 15 桁の整数の仮数
-  let m = if e >= 14 {
-    (a / @math.pow(10.0, (e - 14).to_double())).round()
-  } else {
-    (a * @math.pow(10.0, (14 - e).to_double())).round()
+  let sign = if x < 0.0 { "-" } else { "" }
+  let sig = StringBuilder()
+  for d in ds {
+    sig.write_char(Int32::unsafe_to_char(d + 48))
   }
-  let (m, e) = if m >= 1.0e15 { ((m / 10.0).round(), e + 1) } else { (m, e) }
-  let digits = m.to_int64().to_string()
-  // 末尾の 0 を落とした有効数字
-  let mut n = digits.length()
-  while n > 1 && digits[n - 1] == '0' {
-    n -= 1
-  }
-  let sig = digits[:n].to_owned()
+  let sig = sig.to_string()
+  let e = point - 1
   if e >= 15 || e < -10 {
     let mant = if sig.length() == 1 {
       sig
@@ -233,8 +199,8 @@ fn compare(a : @core.Value, b : @core.Value) -> Int32 {
   }
   match (a, b) {
     (Number(x), Number(y)) => {
-      let x = round15(x)
-      let y = round15(y)
+      let x = @core.round15(x)
+      let y = @core.round15(y)
       if x < y {
         -1
       } else if x > y {

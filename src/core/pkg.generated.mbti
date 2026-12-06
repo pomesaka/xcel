@@ -37,6 +37,8 @@ pub fn date_to_serial(Int32, Int32, Int32) -> Int32?
 
 pub fn days_in_month(Int32, Int32) -> Int32
 
+pub fn decimal_digits(Double) -> (Array[Int32], Int32)
+
 pub fn end_of_month(Int32, Int32) -> Int32?
 
 pub fn filter_col_after(Range, Range, ArrayView[LineEdit], Int32) -> Int32?
@@ -68,6 +70,8 @@ pub fn range_before(ArrayView[LineEdit], Range) -> (Range, Bool)
 pub fn rewrite_defined_names(Array[DefinedName], Array[String], (String, String, Int32, Int32) -> String?) -> Result[Array[DefinedName], ModelError]
 
 pub fn rgb_hex(UInt32) -> String
+
+pub fn round15(Double) -> Double
 
 pub fn serial_to_date(Int32) -> Date?
 
@@ -111,12 +115,16 @@ pub(all) struct BorderSide {
 }
 
 #derive(Eq, @debug.Debug)
-pub(all) struct Cell {
+pub struct Cell {
   value : Value
   formula : Formula?
   style : Int32
+  phonetic : String?
 }
-pub fn Cell::of_value(Value) -> Self
+pub fn Cell::new(Value, formula? : Formula, style? : Int32, phonetic? : String) -> Self
+pub fn Cell::with_formula(Self, Formula?) -> Self
+pub fn Cell::with_style(Self, Int32) -> Self
+pub fn Cell::with_value(Self, Value) -> Self
 
 #derive(Eq, @debug.Debug)
 pub(all) struct CellFormat {

@@ -107,10 +107,10 @@ fn fn_ceiling_floor(
   if sig == 0.0 {
     return num(0.0)
   }
-  let q = round15(x / sig)
+  let q = @core.round15(x / sig)
   let up = if x < 0.0 && mode != 0.0 { !is_ceiling } else { is_ceiling }
   // 倍数を掛けた 2 進の誤差（0.1 の倍数など）を、15 桁に揃えて落とす
-  num(round15((if up { q.ceil() } else { q.floor() }) * sig))
+  num(@core.round15((if up { q.ceil() } else { q.floor() }) * sig))
 }
 
 ///|
@@ -128,9 +128,9 @@ fn fn_mround(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
   if (x < 0.0 && m > 0.0) || (x > 0.0 && m < 0.0) {
     raise Fail(Num)
   }
-  let q = round15(x / m)
+  let q = @core.round15(x / m)
   num(
-    round15(
+    @core.round15(
       (q.abs() + 0.5).floor() * m.abs() * (if x < 0.0 { -1.0 } else { 1.0 }),
     ),
   )

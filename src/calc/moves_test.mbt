@@ -105,11 +105,11 @@ test "move_range はこぼれる式を動かして、先でこぼし直す" {
   calc.recalc_all() |> ignore
   let at = key("C1").at
   calc
-  .set_cell("Sheet1", at, {
-    value: Empty,
-    formula: Some(@core.Formula::spill("$A$1:$A$3*2", at)),
-    style: 0,
-  })
+  .set_cell(
+    "Sheet1",
+    at,
+    @core.Cell::new(Empty, formula=@core.Formula::spill("$A$1:$A$3*2", at)),
+  )
   .unwrap()
   |> ignore
   assert_eq(value(book, "C3"), n(6.0))
@@ -177,11 +177,14 @@ test "move_range は、上書きで消えたこぼれる式のこぼした値を
     let calc = @calc.Calc::new(book, today=0)
     let at = key("D1").at
     calc
-    .set_cell("Sheet1", at, {
-      value: Empty,
-      formula: Some(@core.Formula::spill("_xlfn.SEQUENCE(5)", at)),
-      style: 0,
-    })
+    .set_cell(
+      "Sheet1",
+      at,
+      @core.Cell::new(
+        Empty,
+        formula=@core.Formula::spill("_xlfn.SEQUENCE(5)", at),
+      ),
+    )
     .unwrap()
     |> ignore
     calc.move_range(c.2).unwrap() |> ignore

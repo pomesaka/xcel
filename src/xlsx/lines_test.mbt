@@ -667,3 +667,73 @@ test "乱数の行か列の削除を新しい方から元に戻すと、間に�
   }
   assert_true(undone > 60)
 }
+
+///|
+/// 範囲の移動の後の確かめのテスト用のブック。シート S: A1 は 1、配列数式 D3:D4、最後の行の Z1048576 に値（行の挿入は、行を消すまで断る）。
+fn edge_parts() -> Array[(String, String)] {
+  @testbook.with_part(
+    @testbook.minimal_parts(),
+    "xl/worksheets/sheet1.xml",
+    Some(
+      @testbook.sheet_xml(
+        "<row r=\"1\"><c r=\"A1\"><v>1</v></c><c r=\"F1\"><v>5</v></c></row>" +
+        "<row r=\"3\"><c r=\"D3\"><f t=\"array\" ref=\"D3:D4\">A1*2</f><v>2</v></c></row>" +
+        "<row r=\"4\"><c r=\"D4\"><v>2</v></c></row>" +
+        "<row r=\"1048576\"><c r=\"Z1048576\"><v>1</v></c></row>",
+      ),
+    ),
+  )
+}
+
+///|
+test "範囲の移動の後の行と列の編集の確かめは、続けて確かめても、開き直して確かめても同じに断る" {
+  let rand = @random.Rand::chacha8(seed=b"xcel-xlsx-check-after-move-00001")
+  let bytes = @testbook.build(edge_parts())
+  // 配列数式を F 列へ動かす。確かめは、開いたときの位置（D3:D4）で配列数式を割る編集を断る
+  let moves : Array[@core.RangeMove] = [
+    { from_sheet: "S", from: rng("D3:D4"), to_sheet: "S", to: rng("H3").start, },
+    { from_sheet: "S", from: rng("F1"), to_sheet: "S", to: rng("J1").start, },
+  ]
+  let book = @xlsx.Book::open(bytes)
+  let calc = @calc.Calc::new(book.workbook, today=0)
+  for mv in moves {
+    calc.move_range(mv).unwrap() |> ignore
+  }
+  let accepted : Array[@core.LineEdit] = []
+  let mut refused = 0
+  for i in 0..<60 {
+    let at = rand.int(limit=6)
+    let count = 1 + rand.int(limit=2)
+    // 行の削除は端の値を上へずらし、後の行の挿入を通すので、少なくする
+    let edit : @core.LineEdit = match rand.int(limit=8) {
+      0 | 1 | 2 => Insert(axis=Rows, at~, count~)
+      3 => Delete(axis=Rows, at~, count~)
+      4 | 5 => Insert(axis=Cols, at~, count~)
+      _ => Delete(axis=Cols, at~, count~)
+    }
+    let checked = Ok(book.check_line_edit("S", edit)) catch { _ => Err(()) }
+    // 開き直したブックに同じ移動と編集を当ててから確かめる（覚えたシートは無い）
+    let fresh = @xlsx.Book::open(bytes)
+    let fresh_calc = @calc.Calc::new(fresh.workbook, today=0)
+    for mv in moves {
+      fresh_calc.move_range(mv).unwrap() |> ignore
+    }
+    for e in accepted {
+      fresh_calc.edit_lines("S", e).unwrap() |> ignore
+    }
+    let want = Ok(fresh.check_line_edit("S", edit)) catch { _ => Err(()) }
+    assert_eq(checked is Ok(_), want is Ok(_), msg="\{i}")
+    if checked is Err(_) {
+      refused += 1
+      continue
+    }
+    // 確かめを通っても、今の位置で配列数式を割る編集は calc が断る。そのときは記録しない
+    if calc.edit_lines("S", edit) is Ok(_) {
+      accepted.push(edit)
+    }
+  }
+  assert_true(
+    refused > 10 && accepted.length() > 10,
+    msg="refused=\{refused} accepted=\{accepted.length()}",
+  )
+}

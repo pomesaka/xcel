@@ -21,6 +21,9 @@ priv struct Clip {
   id : Int32
   /// コピーか切り取りをした画面（App の client）。この画面のコピーかを比べる。古い data-xcel に無ければ ""
   client : String
+  /// コピーしたときのブックの版。読み直すときに base で送り、その後に番地のずれる編集があればサーバーが断る。
+  /// 古い data-xcel に無ければ None（確かめずに読む）
+  version : Int32?
 }
 
 ///|
@@ -33,6 +36,10 @@ fn Clip::to_json(self : Clip) -> Json {
     "cut": Json::boolean(self.cut),
     "id": Json::number(self.id.to_double()),
     "client": Json::string(self.client),
+    "version": match self.version {
+      Some(v) => Json::number(v.to_double())
+      None => Json::null()
+    },
   }
 }
 
@@ -56,6 +63,10 @@ fn clip_of_json(j : Json) -> Clip? {
     client: match o.get("client") {
       Some(String(c)) => c
       _ => ""
+    },
+    version: match o.get("version") {
+      Some(Number(v, ..)) if v >= 0.0 => Some(v.to_int())
+      _ => None
     },
   })
 }
@@ -482,7 +493,7 @@ fn move_of_cut(
 /// そのまま貼ると、ずれた別のセルを写すか動かすため。値、書式、大きさ、結合、規則、コメントの変更では番地が変わらないので残す。
 fn clip_after_event(clip : Clip?, event : String) -> Clip? {
   match event {
-    "rows" | "move" | "sheets" => None
+    "rows" | "move" | "sheets" | "sort" => None
     _ => clip
   }
 }

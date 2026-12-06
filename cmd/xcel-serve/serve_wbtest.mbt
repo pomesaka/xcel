@@ -199,11 +199,7 @@ test "range_cells: 値か式のあるセルだけを、上限まで" {
   let sheet = @core.Sheet::new("S")
   for row in 0..<(PAYLOAD_CELLS_MAX + 1) {
     sheet
-    .set({ row, col: 0, }, {
-      value: Number(row.to_double()),
-      formula: None,
-      style: 0,
-    })
+    .set({ row, col: 0, }, @core.Cell::new(Number(row.to_double())))
     .unwrap()
   }
   ignore(book.add_sheet(sheet))

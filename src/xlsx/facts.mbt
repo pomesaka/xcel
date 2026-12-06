@@ -19,13 +19,15 @@ priv struct PartFacts {
 /// 部品の確かめの結果（PartFacts）と、シートの外の部品がシートを指すか（check_outside_names）の控え。
 priv struct Facts {
   parts : Map[String, PartFacts]
+  /// シートの部品ごとの、範囲の移動の後の行と列の編集の確かめに使うシート（Book::check_replayed）
+  replayed : Map[String, ReplayedSheet]
   /// 開いたときのシートの名前ごとに、シートの外の部品（グラフ、ピボットのキャッシュ、表）がそのシートを指すときの断る理由
   outside : Map[String, XlsxError?]
 }
 
 ///|
 fn Facts::new() -> Facts {
-  { parts: Map([]), outside: Map([]), }
+  { parts: Map([]), outside: Map([]), replayed: Map([]), }
 }
 
 ///|

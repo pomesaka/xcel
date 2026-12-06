@@ -194,3 +194,42 @@ test "SHEET と SHEETS" {
     env_of([]),
   )
 }
+
+///|
+/// PHONETIC は、Env の cell_phonetic でセルの読みを見る。
+test "PHONETIC" {
+  let env = env_of(
+    [
+      ("A1", t("漢字")),
+      ("A2", t("かな")),
+      ("A3", n(3.0)),
+      ("A4", err(Div0)),
+      ("B2", t("山")),
+      ("Sheet2!A1", t("東")),
+    ],
+    phonetics=[
+      ("A1", "カンジ"),
+      ("B2", "ヤマ"),
+      ("Sheet2!A1", "ヒガシ"),
+    ],
+  )
+  check_table(
+    [
+      ("PHONETIC(A1)", t("カンジ")),
+      // 読みの無い文字のセルは文字そのもの
+      ("PHONETIC(A2)", t("かな")),
+      ("PHONETIC(A3)", t("")),
+      ("PHONETIC(Z9)", t("")),
+      ("PHONETIC(A4)", err(Div0)),
+      // 範囲は左上のセルだけを見る
+      ("PHONETIC(A1:B2)", t("カンジ")),
+      ("PHONETIC(A2:B2)", t("かな")),
+      ("PHONETIC((A1,B2))", err(NA)),
+      ("PHONETIC(Sheet2!A1)", t("ヒガシ")),
+      ("PHONETIC(OFFSET(A1,0,0))", t("カンジ")),
+      ("PHONETIC(\"abc\")", t("abc")),
+      ("PHONETIC(1/0)", err(Div0)),
+    ],
+    env,
+  )
+}

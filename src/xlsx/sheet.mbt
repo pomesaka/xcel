@@ -28,6 +28,8 @@ priv struct CellState {
   /// `cm` が metadata.xml の動的配列の印（XLDAPR）を指す。t="array" の式なら、こぼれる式
   dynamic : Bool
   value : StringBuilder
+  /// inlineStr の `<rPh>` の `<t>`。`<rPh>` を見たら作る
+  mut phonetic : StringBuilder?
   /// `<f>` があれば、その属性と中身
   mut formula : RawFormula?
   /// `<c>` の中で開いている要素の局所名（`v`、`f`、`is`、`r`、`t`、`rPh` …）
@@ -59,7 +61,7 @@ fn[P : PartSource] read_sheet(
   archive : P,
   part : String,
   sheet : @core.Sheet,
-  strings : Array[String],
+  strings : SharedStrings,
   date_system : @core.DateSystem,
   dynamic_cm : Array[Int32],
   layout? : SheetLayout,
@@ -170,6 +172,7 @@ fn[P : PartSource] read_sheet(
                   None => false
                 },
                 value: StringBuilder(),
+                phonetic: None,
                 formula: None,
                 path: [],
               }
@@ -228,12 +231,17 @@ fn[P : PartSource] read_sheet(
             Text(_) => @xml.unescape_text(raw)
             _ => raw.to_owned()
           }
-          // inlineStr の規則（r/t をつなぎ、rPh を除く）は shared_strings.mbt の rich_text と同じ。
+          // inlineStr の規則（r/t をつなぎ、rPh は読みに分ける）は shared_strings.mbt の rich_text と phonetic_text と同じ。
           // セルごとに木を作らないよう、ここは引き出し型で同じ規則を書く。
           match c.path {
             ["v"] => c.value.write_string(text)
             ["f"] => if c.formula is Some(f) { f.text.write_string(text) }
             ["is", "t"] | ["is", "r", "t"] => c.value.write_string(text)
+            ["is", "rPh", "t"] =>
+              match c.phonetic {
+                Some(b) => b.write_string(text)
+                None => c.phonetic = Some(StringBuilder()..write_string(text))
+              }
             _ => ()
           }
         }
@@ -275,7 +283,7 @@ fn expand_shared(
     let formula = e
       .shift(at.row - g.anchor.row, at.col - g.anchor.col)
       .to_formula()
-    sheet.set(at, { ..cell, formula: Some(@core.Formula::normal(formula)), })
+    sheet.set(at, cell.with_formula(Some(@core.Formula::normal(formula))))
     |> ignore
   }
 }
@@ -420,7 +428,7 @@ fn finish_cell(
   part : String,
   sheet : @core.Sheet,
   c : CellState,
-  strings : Array[String],
+  strings : SharedStrings,
   shared : SharedFormulas,
   date_system : @core.DateSystem,
   blanks : Map[Int32, @core.Cell],
@@ -434,10 +442,10 @@ fn finish_cell(
     "n" => Number(parse_number(part, v))
     "s" => {
       let i = parse_index(part, v)
-      guard i >= 0 && i < strings.length() else {
+      guard i >= 0 && i < strings.texts.length() else {
         raise fail(part, "shared string \{i} at \{c.at.to_a1()} does not exist")
       }
-      Text(strings[i])
+      Text(strings.texts[i])
     }
     "b" => Bool(parse_bool(part, v))
     "e" =>
@@ -503,12 +511,21 @@ fn finish_cell(
       match blanks.get(c.style) {
         Some(b) => b
         None => {
-          let b : @core.Cell = { value: Empty, formula: None, style: c.style, }
+          let b : @core.Cell = @core.Cell::new(Empty, style=c.style)
           blanks[c.style] = b
           b
         }
       }
-    _ => { value, formula, style: c.style, }
+    _ => {
+      // 読みは、式の無い文字のセルだけが持つ（式の結果の文字に <rPh> は無い）
+      let phonetic = match (value, formula, c.kind) {
+        (Text(_), None, "s") => strings.phonetics[parse_index(part, v)]
+        (Text(_), None, "inlineStr") =>
+          c.phonetic.map(b => decode_xstring(b.to_string()))
+        _ => None
+      }
+      @core.Cell::new(value, formula?, style=c.style, phonetic?)
+    }
   }
   model(part, sheet.set(c.at, cell))
 }

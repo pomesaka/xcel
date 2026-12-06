@@ -44,6 +44,8 @@ pub(all) struct Env {
   /// セルの式。式の無いセル（こぼした値のセルも）は None。シート名は書かれた綴りのまま。
   /// SUBTOTAL と AGGREGATE が、範囲の中の SUBTOTAL と AGGREGATE の式のセルを除くのに使う
   cell_formula : (String, @core.CellRef) -> Expr?
+  /// セルの読み（ふりがな、core の Cell::phonetic）。読みの無いセルは None。シート名は書かれた綴りのまま。PHONETIC が使う
+  cell_phonetic : (String, @core.CellRef) -> String?
   /// ブックのシートの名前（ブックの並びの順）。SHEET と SHEETS が、シートの番号と数に使う
   sheet_names : () -> Array[String]
 }
@@ -73,6 +75,9 @@ pub(all) enum Val {
   /// （https://support.microsoft.com/en-us/office/index-function-a5dcf0dd-996d-40a4-a822-b56b061328bd）。
   /// FIXME: INDEX のほかの関数でも、シートの違う和が #VALUE! になるかは確かめていない
   Refs(String, Array[@core.Range])
+  /// 3D 参照の値。シートはブックの並びの順で 1 枚以上、どのシートでも同じ範囲を指す。
+  /// 受けるのは 3D 参照を受ける関数（cube_functions）と SHEETS だけで、ほかは #VALUE!
+  Ref3d(Array[String], @core.Range)
   /// 配列の定数か、配列の演算の結果。行の並びで、どの行も同じ長さ
   Arr(Array[Array[@core.Value]])
   /// LAMBDA が作った関数の値。評価の途中にだけあり、セルの値にはならない（セルに入れば #CALC!）
@@ -138,6 +143,9 @@ priv struct Ctx {
   /// 囲む LET と LAMBDA が束縛した名前（小文字）と値。後ろのほうが内側で、同じ名前なら後ろを使う。
   /// 定義された名前の中へ入るときは空にする（名前の式からは、使う側の LET の名前は見えない）
   locals : Array[(String, Binding)]
+  /// 呼んでいる関数が 3D 参照を引数に受けるか（cube_functions）。call が関数ごとに決め、引数を読む each_item が見る。
+  /// 引数の中で別の関数を呼べば、その関数の値に変わる（`SUM(ABS(Sheet1:Sheet2!A1))` の ABS は受けない）
+  cube_args : Bool
   /// 評価の再帰の深さ。1 つの式の評価（名前と関数の値の中も）で共有する
   budget : Budget
 }
@@ -150,17 +158,28 @@ priv struct Budget {
 }
 
 ///|
-/// 式を評価する。array は xlsx の `t="array"` の式（配列数式）で true にする。
-pub fn evaluate(expr : Expr, env : Env, array~ : Bool = false) -> Val {
-  eval(expr, {
+/// 外から式を評価するときの最初の評価の状態。名前の深さ、LET の束縛、再帰の数は空から始める。
+fn Ctx::top(
+  env : Env,
+  array~ : Bool = false,
+  shift~ : (Int32, Int32) = (0, 0),
+) -> Ctx {
+  {
     env,
     array,
     depth: 0,
-    drow: 0,
-    dcol: 0,
+    drow: shift.0,
+    dcol: shift.1,
     locals: [],
+    cube_args: false,
     budget: { depth: 0, },
-  })
+  }
+}
+
+///|
+/// 式を評価する。array は xlsx の `t="array"` の式（配列数式）で true にする。
+pub fn evaluate(expr : Expr, env : Env, array~ : Bool = false) -> Val {
+  eval(expr, Ctx::top(env, array~))
 }
 
 ///|
@@ -173,15 +192,7 @@ pub fn eval_value(
   env : Env,
   shift~ : (Int32, Int32) = (0, 0),
 ) -> @core.Value {
-  let ctx = {
-    env,
-    array: false,
-    depth: 0,
-    drow: shift.0,
-    dcol: shift.1,
-    locals: [],
-    budget: { depth: 0, },
-  }
+  let ctx = Ctx::top(env, shift~)
   let v = scalar(eval(expr, ctx), ctx) catch { Fail(e) => Error(e) }
   match v {
     Empty => Number(0.0)
@@ -227,6 +238,27 @@ fn eval_node(e : Expr, ctx : Ctx) -> Val {
         }
         None => Scalar(Error(Ref))
       }
+    Ref3d(span, area) =>
+      match shift_area(area, ctx.drow, ctx.dcol) {
+        Some(area) =>
+          match span.resolve((ctx.env.sheet_names)()) {
+            Some(sheets) => {
+              let (s, t) = area_bounds(area)
+              Ref3d(sheets, {
+                start: {
+                  row: @cmp.minimum(s.row, t.row),
+                  col: @cmp.minimum(s.col, t.col),
+                },
+                end: {
+                  row: @cmp.maximum(s.row, t.row),
+                  col: @cmp.maximum(s.col, t.col),
+                },
+              })
+            }
+            None => Scalar(Error(Ref))
+          }
+        None => Scalar(Error(Ref))
+      }
     Name(n) => {
       if bound_value(ctx, n) is Some(v) {
         return v
@@ -258,6 +290,7 @@ fn eval_node(e : Expr, ctx : Ctx) -> Val {
         (Scalar(Error(err)), _) | (_, Scalar(Error(err))) => Scalar(Error(err))
         _ => Scalar(Error(Value))
       }
+    Binary(Intersect, l, r) => intersect(eval(l, ctx), eval(r, ctx))
     Binary(op, l, r) =>
       lift2(eval(l, ctx), eval(r, ctx), ctx, fn(a, b) { binary(op, a, b, ctx) })
     ArrayConst(rows) => Arr(rows)
@@ -295,6 +328,49 @@ fn union(xs : Array[Expr], ctx : Ctx) -> Val {
     ranges.append(rs)
   }
   Refs(sheet.unwrap(), ranges)
+}
+
+///|
+/// 交差の演算子（`B2:D4 C3:E5`）の値。両側の範囲の重なりで、和（`(A1:B2,C3:D4)`）は範囲ごとの重なりを集める。
+/// 重なりが無ければ #NULL!。参照でない項は #VALUE!、エラー値はそのエラー（左を先に見る）。
+/// 重なりは両側の範囲の中にあるので、依存は両側の参照で足りる（評価で作った参照として知らせない）。
+/// 根拠: 演算子の文書の "Intersection operator, which produces a reference to cells common to the two references"
+/// （https://support.microsoft.com/en-us/office/calculation-operators-and-precedence-in-excel-48be406d-4975-4d31-b2b8-7af9e0e2878a）。
+/// FIXME: 重ならないときの #NULL! は #NULL! の文書で確かめていない（文書の URL を見つけられなかった）。
+/// シートの違う参照の交差を Excel が #VALUE! にするかも確かめていない
+fn intersect(left : Val, right : Val) -> Val {
+  let areas = (v : Val) => {
+    match v {
+      Ref(s, r) => Ok((s, [r]))
+      Refs(s, rs) => Ok((s, rs))
+      Scalar(Error(e)) => Err(e)
+      _ => Err(@core.ErrorValue::Value)
+    }
+  }
+  let (s1, a) = match areas(left) {
+    Ok(p) => p
+    Err(e) => return Scalar(Error(e))
+  }
+  let (s2, b) = match areas(right) {
+    Ok(p) => p
+    Err(e) => return Scalar(Error(e))
+  }
+  if s1.to_lower() != s2.to_lower() {
+    return Scalar(Error(Value))
+  }
+  let out = []
+  for x in a {
+    for y in b {
+      if overlap(x, y) is Some(o) {
+        out.push(o)
+      }
+    }
+  }
+  match out {
+    [] => Scalar(Error(Null))
+    [r] => Ref(s1, r)
+    rs => Refs(s1, rs)
+  }
 }
 
 ///|
@@ -368,7 +444,7 @@ fn scalar(v : Val, ctx : Ctx) -> @core.Value raise Fail {
   match v {
     Scalar(x) => x
     Arr(rows) => rows[0][0]
-    Lambda(_) | Refs(_, _) => raise Fail(v.unvalued_error())
+    Lambda(_) | Refs(_, _) | Ref3d(_, _) => raise Fail(v.unvalued_error())
     Ref(sheet, r) => {
       let here = ctx.env.cell
       if r.start == r.end {
@@ -461,7 +537,7 @@ fn operand(v : Val, ctx : Ctx) -> Val {
   match v {
     Ref(sheet, r) if ctx.array && r.start != r.end =>
       Arr(materialize(ctx, sheet, r))
-    Ref(_, _) | Refs(_, _) =>
+    Ref(_, _) | Refs(_, _) | Ref3d(_, _) =>
       Scalar(scalar(v, ctx) catch { Fail(e) => Error(e) })
     _ => v
   }
@@ -488,7 +564,8 @@ fn lift1(
     Arr(rows) => Arr(rows.map(fn(row) { row.map(fn(x) { apply1(x, f) }) }))
     Scalar(x) => Scalar(apply1(x, f))
     Ref(_, _) => Scalar(Error(Value))
-    Lambda(_) | Refs(_, _) as x => Scalar(Error(x.unvalued_error()))
+    Lambda(_) | Refs(_, _) | Ref3d(_, _) as x =>
+      Scalar(Error(x.unvalued_error()))
   }
 }
 
@@ -532,7 +609,7 @@ fn to_rows(v : Val) -> Array[Array[@core.Value]] {
     Arr(rows) => rows
     Scalar(x) => [[x]]
     Ref(_, _) => [[Error(Value)]]
-    Lambda(_) | Refs(_, _) => [[Error(v.unvalued_error())]]
+    Lambda(_) | Refs(_, _) | Ref3d(_, _) => [[Error(v.unvalued_error())]]
   }
 }
 
@@ -586,7 +663,7 @@ fn binary(
       Le => Bool(compare(a, b) <= 0)
       Gt => Bool(compare(a, b) > 0)
       Ge => Bool(compare(a, b) >= 0)
-      Range => Error(Value)
+      Range | Intersect => Error(Value)
     }
   } catch {
     Fail(e) => Error(e)

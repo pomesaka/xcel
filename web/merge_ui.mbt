@@ -77,7 +77,7 @@ fn merge_selection(app : App, op : @view.MergeOp) -> Unit {
     range: core_range(m),
     base: Some(app.version),
   }
-  let label = range_address(sv.merges, m)
+  let label = sheet_address(sv, m)
   post_json(@view.merge_path(op), app.token, body.to_json().stringify(), fn(
     status,
     text,

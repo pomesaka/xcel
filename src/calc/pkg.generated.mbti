@@ -18,6 +18,7 @@ pub struct Calc {
 pub fn Calc::cf_evaluator(Self, String) -> @core.CfEvaluator
 pub fn Calc::circular(Self) -> Array[CellKey]
 pub fn Calc::edit_lines(Self, String, @core.LineEdit) -> Result[(Report, @core.DeletedLines?), CalcError]
+pub fn Calc::hyperlink_target(Self, String, @core.CellRef) -> String?
 pub fn Calc::is_spilled(Self, String, @core.CellRef) -> Bool
 pub fn Calc::move_range(Self, @core.RangeMove) -> Result[(Report, @core.MoveReport), CalcError]
 pub fn Calc::name_readers(Self, Array[@core.DefinedName]) -> Array[CellKey]
@@ -27,6 +28,7 @@ pub fn Calc::recalc_missing(Self) -> Report
 pub fn Calc::set_auto_filter(Self, String, @core.AutoFilter?, rows? : Array[(Int32, Int32, Bool)]) -> Result[(Report, Array[(Int32, Bool)]), CalcError]
 pub fn Calc::set_cell(Self, String, @core.CellRef, @core.Cell) -> Result[Report, CalcError]
 pub fn Calc::set_hidden(Self, String, @core.Axis, Int32, Int32, Bool) -> Result[Report, CalcError]
+pub fn Calc::sheet_readers(Self, String) -> Array[CellKey]
 pub fn Calc::sort_rows(Self, @core.RowOrder) -> Result[(Report, @core.RowOrderReport), CalcError]
 pub fn Calc::undo_delete(Self, @core.DeletedLines) -> Result[(Report, Array[@core.NotRestored]), CalcError]
 pub fn Calc::validation_evaluator(Self, String, input? : TypedInput) -> @core.ValidationEvaluator

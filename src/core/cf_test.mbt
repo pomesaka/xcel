@@ -282,7 +282,7 @@ test "cellIs でセルの値を比べる" {
   for case in cases {
     let (v, cmp, want) = case
     let s = @core.Sheet::new("S")
-    let _ = s.set(cref("A1"), @core.Cell::of_value(v))
+    let _ = s.set(cref("A1"), @core.Cell::new(v))
     add_cf(s, { ranges: [rng("A1")], rules: [rule(CellIs(cmp), 1, Some(0))], })
     let out = @core.CfPlan::new(s).evaluate(s, dxfs, cref("A1"), fake([]))
     assert_eq((v, cmp, out.matched.length() == 1), (v, cmp, want))
@@ -446,7 +446,7 @@ test "duplicateValues と uniqueValues" {
     ("C1", Number(1.0)), // 2 つめの範囲
   ]
   for c in cells {
-    s.set(cref(c.0), @core.Cell::of_value(c.1)).unwrap()
+    s.set(cref(c.0), @core.Cell::new(c.1)).unwrap()
   }
   // 範囲が重なっても、A1 は 1 回だけ数える
   let ranges = [

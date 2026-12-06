@@ -30,6 +30,27 @@ fn dispatch_info(
         None => raise Fail(NA)
       }
     }
+    // 根拠: PHONETIC の文書「reference が範囲なら、左上のセルのふりがな。離れたセルの範囲なら #N/A」
+    // （https://support.microsoft.com/en-us/office/phonetic-function-9a329dac-0c0f-42f8-9a55-639086988554）。
+    // 読みの無いセルは文字そのもの、文字でない値は空の文字列にする。
+    // FIXME: 読みの無いセルと数のセルの結果、範囲の左上だけを見ること（範囲の文字をつなぐという記事もある）は、実機で確かめていない
+    "PHONETIC" => {
+      check_argc(args, 1, 1)
+      match eval(args[0], ctx) {
+        Ref(s, r) =>
+          match (ctx.env.cell_phonetic)(s, r.start) {
+            Some(p) => Scalar(Text(p))
+            None =>
+              match (ctx.env.get_cell)(s, r.start) {
+                Text(t) => Scalar(Text(t))
+                Error(e) => raise Fail(e)
+                _ => Scalar(Text(""))
+              }
+          }
+        Refs(_, _) | Ref3d(_, _) => raise Fail(NA)
+        v => Scalar(Text(to_text(need(scalar(v, ctx)))))
+      }
+    }
     // 根拠: SHEET の文書「value を省くと式のあるシートの番号。正しい参照でなければ #REF!、正しいシート名でなければ #N/A」
     // （https://support.microsoft.com/en-us/office/sheet-function-44718b6f-8b87-47a1-a9d6-b701c06cff24）。
     // FIXME: グラフのシートなどのワークシートでないシートも数えるが、ブックのモデルはワークシートだけを持つ。
@@ -53,7 +74,7 @@ fn dispatch_info(
     }
     // 根拠: SHEETS の文書「reference を省くとブックのシートの数。正しい値でなければ #REF!」
     // （https://support.microsoft.com/en-us/office/sheets-function-770515eb-e1e8-45ce-8066-b557e5e4b80b）。
-    // 3D 参照（Sheet1:Sheet3!A1）は読めないので、参照はいつも 1 枚。FIXME: 3D 参照を読むようになったら数える
+    // 3D 参照は並びのシートの数（文書の例「Sheet2 と Sheet3 を含む 3D 参照の名前 My3DRef で 2」）。
     "SHEETS" => {
       check_argc(args, 0, 1)
       if absent(args, 0) {
@@ -61,6 +82,7 @@ fn dispatch_info(
       } else {
         match eval(args[0], ctx) {
           Ref(_, _) => num(1.0)
+          Ref3d(sheets, _) => num(sheets.length().to_double())
           Scalar(Error(e)) => raise Fail(e)
           _ => raise Fail(Ref)
         }
@@ -204,8 +226,8 @@ fn dispatch_info(
     "ISREF" => {
       check_argc(args, 1, 1)
       let r = eval(args[0], ctx)
-      // FIXME: 範囲の和を TRUE にしたのは文書に無い（参照の集まりなので参照とみなした）
-      Scalar(Bool(r is (Ref(_, _) | Refs(_, _))))
+      // FIXME: 範囲の和と 3D 参照を TRUE にしたのは文書に無い（参照の集まりなので参照とみなした）
+      Scalar(Bool(r is (Ref(_, _) | Refs(_, _) | Ref3d(_, _))))
     }
     // 根拠: TYPE の文書の表「数 1、文字 2、論理値 4、エラー値 16、配列 64、複合データ 128」
     // （https://support.microsoft.com/en-us/office/type-function-45b4e688-4bc3-48b3-a105-ffa892995899）

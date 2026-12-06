@@ -8,6 +8,12 @@ fn address(r : Int32, c : Int32) -> String {
 }
 
 ///|
+/// シート sv の範囲 m の番地。結合と、行か列を丸ごと選んだかを、sv の今の形で決める。
+fn sheet_address(sv : SheetView, m : Merge) -> String {
+  range_address(sv.merges, m, sv.rows.count(), sv.cols.count())
+}
+
+///|
 /// セル (r, c) を描く位置（格子の左上からの CSS ピクセル。x, y, 幅, 高さ）。結合したセルは結合の全体。
 fn cell_rect(
   sv : SheetView,
@@ -136,7 +142,7 @@ fn apply_selection(
 ) -> Unit {
   app.sel = next
   show_cell(app, sv, shown.0, shown.1)
-  set_address(range_address(sv.merges, app.range(sv)))
+  set_address(sheet_address(sv, app.range(sv)))
   render_merge(app)
   if load {
     load_input(app)
@@ -207,6 +213,10 @@ fn show_cell(app : App, sv : SheetView, r : Int32, c : Int32) -> Unit {
 fn load_input(app : App) -> Unit {
   guard app.sheet is Some(sv) else { return }
   app.select_seq += 1
+  if app.link_error != "" {
+    app.link_error = ""
+    show_errors(app)
+  }
   app.input_ready = false
   app.format_now = None
   app.rule = None
@@ -214,6 +224,7 @@ fn load_input(app : App) -> Unit {
   if !app.editing {
     set_bar_text("")
   }
+  set_google_source("")
   let seq = app.select_seq
   let url = "/api/cell?name=" +
     encode_component(sv.name) +
@@ -231,6 +242,7 @@ fn load_input(app : App) -> Unit {
     }
     app.input_ready = true
     if status == 200 {
+      set_google_source(google_label(field(j, "google")))
       app.format_now = FormatState::of_reply(j)
       render_format(app)
       app.rule = CellRule::of_json(
@@ -256,6 +268,10 @@ fn load_input(app : App) -> Unit {
     } else if !app.editing {
       set_bar_text(app.input)
     }
+    // ⌘-クリックで選んだセルのリンクを開く。ブックの中の行き先は選び直すので、このセルの中身を出し終えてから
+    if status == 200 && seq == app.follow_seq {
+      follow_link(app, j)
+    }
   })
 }
 
@@ -268,6 +284,7 @@ fn start_edit(app : App, keep : Bool) -> Unit {
   }
   app.editing = true
   app.edit_in_bar = false
+  app.point_keys = false
   if keep && !app.input_ready {
     app.edit_when_ready = true
     set_input_text("")
@@ -282,6 +299,11 @@ fn start_edit(app : App, keep : Bool) -> Unit {
 /// 編集を終える（確定でも取り消しでも）。editor は空に、数式バーは選んだセルの中身に戻す。
 fn end_edit(app : App) -> Unit {
   app.editing = false
+  app.point = None
+  app.point_drag = false
+  app.point_keys = false
+  app.suggest = None
+  app.suggest_hidden = false
   app.edit_when_ready = false
   set_input_text("")
   set_bar_text(if app.input_ready { app.input } else { "" })
@@ -474,19 +496,40 @@ fn revert(app : App, undo : Bool) -> Unit {
   }
   let list = if undo { app.history.undo } else { app.history.redo }
   guard list.pop() is Some(step) else { return }
-  send_step(
-    app,
-    step.api(),
-    revert_request(step, app.client),
-    fn(back) {
+  let push = fn(back : Step) {
+    if undo {
+      app.history.undone(back)
+    } else {
+      app.history.redone(back)
+    }
+  }
+  if step is Lines(l) {
+    send_lines(
+      app,
       if undo {
-        app.history.undone(back)
+        l.undo
       } else {
-        app.history.redone(back)
-      }
-    },
-    fn() { list.push(step) },
-  )
+        l.redo
+      },
+      fn(v, last) {
+        match next_line_step(l, undo, v, last) {
+          Some(next) => push(Lines(next))
+          // やり直した削除が、今度は戻せない（その間に表などが掛かった）
+          None => app.edit_error = delete_blocked(last).unwrap_or("")
+        }
+        let note = restore_skipped_text(last)
+        if note != "" {
+          app.edit_error = note
+        }
+        show_errors(app)
+      },
+      fn() { list.push(step) },
+    )
+    return
+  }
+  send_step(app, step.api(), revert_request(step, app.client), push, fn() {
+    list.push(step)
+  })
 }
 
 ///|
@@ -503,6 +546,14 @@ fn on_key(
     return true
   }
   if key == "Escape" && !from_bar && cancel_clip(app) {
+    return true
+  }
+  // 関数の名前の候補を出している間は、↑↓、Tab、Esc を候補に使う
+  if app.editing && !cmd && !shift && suggest_key(app, key) {
+    return true
+  }
+  // 式を打っている途中の矢印と F4 は、参照の差し込みと $ の切り替えに使う（差し込めない位置なら caret を動かす）
+  if app.editing && !cmd && point_key(app, sv, key, shift) {
     return true
   }
   let action = key_action(key, shift, cmd, app.editing)
@@ -574,15 +625,20 @@ fn on_input(app : App, from_bar : Bool) -> Unit {
     set_input_text("")
     return
   }
+  // 打った文字で、差し込んでいた参照は終わる（続けて矢印を押すと、caret を動かすか新しく差し込む）
+  app.point = None
+  app.suggest_hidden = false
   if !app.editing {
     app.editing = true
+    app.point_keys = !from_bar
     // セルに打つのは中身を置き換える。数式バーに打つのは中身を直すので、届いていなければ届いた中身の後ろへ足す
     app.edit_in_bar = from_bar
     if from_bar && !app.input_ready {
       app.edit_when_ready = true
     }
-    schedule(app)
   }
+  // 式の参照の色と枠（refs_ui.mbt）を、打った文字に合わせて描き直す
+  schedule(app)
 }
 
 ///|
@@ -601,10 +657,13 @@ priv enum PointerKind {
   Release
   /// 押さずに動かした（見出しの境の上でカーソルを変える）
   Hover
+  /// ⌘ を押しながら押した。Press と同じに選び、選んだセルのリンクを開く（link_ui.mbt）
+  LinkPress
 }
 
 ///|
-/// setup_editing が渡す押し方の番号（0 押した、1 ダブルクリック、2 Shift、3 ドラッグ、4 離した、5 押さずに動かした）。知らない番号は None。
+/// setup_editing が渡す押し方の番号（0 押した、1 ダブルクリック、2 Shift、3 ドラッグ、4 離した、5 押さずに動かした、
+/// 6 ⌘ を押しながら押した）。知らない番号は None。
 fn PointerKind::of_code(code : Int32) -> PointerKind? {
   match code {
     0 => Some(Press)
@@ -613,6 +672,7 @@ fn PointerKind::of_code(code : Int32) -> PointerKind? {
     3 => Some(Drag)
     4 => Some(Release)
     5 => Some(Hover)
+    6 => Some(LinkPress)
     _ => None
   }
 }
@@ -622,6 +682,9 @@ fn PointerKind::of_code(code : Int32) -> PointerKind? {
 /// 見出しの境は、押してドラッグすると大きさを変え（resize.mbt）、ダブルクリックすると中身に合わせる。
 fn on_pointer(app : App, x : Double, y : Double, kind : PointerKind) -> Unit {
   guard app.sheet is Some(sv) else { return }
+  // ⌘ を押しながらの押しは、ふつうの押しとして選んでから、選んだセルのリンクを開く
+  let link = kind is LinkPress
+  let kind = if link { Press } else { kind }
   let pos = scroll_pos()
   if app.resizing is Some(rz) {
     match kind {
@@ -650,6 +713,36 @@ fn on_pointer(app : App, x : Double, y : Double, kind : PointerKind) -> Unit {
     }
     return
   }
+  if app.header_drag is Some(axis) {
+    match kind {
+      Drag => {
+        let i = match axis {
+          Rows =>
+            hit_index(
+              sv.rows,
+              sv.freeze_rows,
+              gutter_h,
+              pos[1],
+              @cmp.maximum(y, gutter_h),
+            )
+          Cols =>
+            hit_index(
+              sv.cols,
+              sv.freeze_cols,
+              gutter_w,
+              pos[0],
+              @cmp.maximum(x, gutter_w),
+            )
+        }
+        if i is Some(i) {
+          select_lines(app, sv, axis, line_anchor(app, axis), i)
+        }
+      }
+      Release => app.header_drag = None
+      _ => ()
+    }
+    return
+  }
   let border = header_border(sv, x, y, (pos[0], pos[1]))
   if kind is (Press | Double) && border is None {
     if filter_button_at(sv, x, y) is Some(i) {
@@ -672,7 +765,10 @@ fn on_pointer(app : App, x : Double, y : Double, kind : PointerKind) -> Unit {
       )
       return
     }
-    (Release, _) => return
+    (Release, _) => {
+      app.point_drag = false
+      return
+    }
     (Press | ShiftPress, Some((axis, i))) => {
       if app.editing {
         commit(app, 0, 0)
@@ -693,6 +789,20 @@ fn on_pointer(app : App, x : Double, y : Double, kind : PointerKind) -> Unit {
     }
     _ => ()
   }
+  // 行か列の見出しを押すと丸ごと選び、Shift を押しながらかドラッグで広げる（Excel と同じ）
+  if kind is (Press | ShiftPress) && header_at(sv, x, y) is Some((axis, i)) {
+    if app.editing {
+      commit(app, 0, 0)
+      if app.editing {
+        return
+      }
+    }
+    // Shift なら、今の範囲の起点の行（列）から広げる（1 つのセルを選んでいても、その行から）
+    let from = if kind is ShiftPress { line_anchor(app, axis) } else { i }
+    select_lines(app, sv, axis, from, i)
+    app.header_drag = Some(axis)
+    return
+  }
   match
     (
       hit_index(sv.rows, sv.freeze_rows, gutter_h, pos[1], y),
@@ -701,18 +811,35 @@ fn on_pointer(app : App, x : Double, y : Double, kind : PointerKind) -> Unit {
     (Some(r), Some(c)) => {
       match kind {
         Double => {
-          start_edit(app, true)
+          // 式に参照を差し込んだ押しの 2 回目は、打っている式を中身で上書きしない
+          if !(app.editing && app.point is Some(_)) {
+            start_edit(app, true)
+          }
           return
         }
-        // 範囲を広げる操作は、編集中なら受けない（打っている式に範囲を入れる操作は、まだ無い）
+        // 編集中は、差し込んでいる参照の範囲を広げる（Shift か、押して差し込んだままのドラッグ）
         ShiftPress | Drag => {
-          if !app.editing && (r, c) != app.sel.corner {
+          if app.editing {
+            if kind is ShiftPress || app.point_drag {
+              point_press(app, sv, r, c, widen=true) |> ignore
+            }
+            return
+          }
+          if (r, c) != app.sel.corner {
             extend_selection(app, r, c)
           }
           return
         }
         Press => ()
-        Release | Hover => return
+        // LinkPress は冒頭で Press に読み替えたので来ない
+        Release | Hover | LinkPress => return
+      }
+      // 式の参照を差し込める位置で押したら、確定せずに押したセルを差し込む
+      if app.editing && point_press(app, sv, r, c, widen=false) {
+        app.point_drag = true
+        // 数式バーで打っていれば、数式バーに focus を残す（差し込んだ参照の後ろの caret で続けるため）
+        keep_focus_once()
+        return
       }
       if app.editing {
         commit(app, 0, 0)
@@ -722,7 +849,116 @@ fn on_pointer(app : App, x : Double, y : Double, kind : PointerKind) -> Unit {
         }
       }
       select_cell(app, r, c)
+      if link {
+        app.follow_seq = app.select_seq
+      }
     }
     _ => ()
+  }
+}
+
+///|
+/// 見える格子の端より内側で、ドラッグがスクロールを始める幅（右と下）。窓を広げた画面では、格子の外へ指を出せないため。
+let drag_edge = 16.0
+
+///|
+/// 押したまま動かしている間、毎フレーム呼ぶ。x、y は格子の左上からの位置（格子の外なら負か幅より大きい）、
+/// w、h は見える格子の幅と高さ。指が端の外（左と上は固定した行と列の手前、右と下は drag_edge の内側）にあれば
+/// スクロールし、端の行か列まで範囲を広げる。スクロールしたら true（呼ぶ側は次のフレームも呼ぶ）。
+/// 大きさを変えている間と、編集中（範囲を広げない）はスクロールしない。行の見出しのドラッグは縦だけ、列は横だけ動かす。
+fn drag_tick(app : App, x : Double, y : Double, w : Double, h : Double) -> Bool {
+  guard app.sheet is Some(sv) && app.resizing is None && !app.editing else {
+    return false
+  }
+  let left = gutter_w + sv.cols.start(sv.freeze_cols)
+  let top = gutter_h + sv.rows.start(sv.freeze_rows)
+  let dx = if app.header_drag is Some(Rows) {
+    0.0
+  } else {
+    edge_step(x, left, w - drag_edge)
+  }
+  let dy = if app.header_drag is Some(Cols) {
+    0.0
+  } else {
+    edge_step(y, top, h - drag_edge)
+  }
+  if dx == 0.0 && dy == 0.0 {
+    return false
+  }
+  let before = scroll_pos()
+  set_scroll(before[0] + dx, before[1] + dy)
+  let after = scroll_pos()
+  // 端まで来て動かなかった
+  if after[0] == before[0] && after[1] == before[1] {
+    return false
+  }
+  // スクロールした向きだけ、固定した行と列の手前を除いた端へ寄せる。動かなかった向きは指の位置のまま
+  // （固定した列の上で縦にドラッグしても、その列を選ぶ）
+  let clamp = fn(v : Double, lo : Double, hi : Double, moved : Bool) {
+    @cmp.maximum(if moved { lo } else { 0.0 }, @cmp.minimum(v, hi))
+  }
+  on_pointer(
+    app,
+    clamp(x, left, w - 1.0, after[0] != before[0]),
+    clamp(y, top, h - 1.0, after[1] != before[1]),
+    Drag,
+  )
+  true
+}
+
+///|
+/// 行と列の 1 歩の本文を順に送る。全部通ったら最後の返事の版と最後の返事で on_done、どれかが断られたら帯に出して止め、on_fail。
+/// 通った後の形は、届いた event（rows、hidden、size）で取り直す。
+fn send_lines(
+  app : App,
+  items : Array[(String, Json)],
+  on_done : (Int32, Json) -> Unit,
+  on_fail : () -> Unit,
+) -> Unit {
+  app.writing += 1
+  fn go(i : Int32, v : Int32, last : Json) -> Unit {
+    if i >= items.length() {
+      app.writing -= 1
+      on_done(v, last)
+      if app.writing == 0 && !app.queued_reverts.is_empty() {
+        revert(app, app.queued_reverts.remove(0))
+      }
+      return
+    }
+    let (path, body) = items[i]
+    post_json(path, app.token, body.stringify(), fn(status, text) {
+      let reply = @json.parse(text) catch { _ => Json::null() }
+      if status != 200 {
+        app.writing -= 1
+        app.edit_error = "元に戻せなかった（\{status}）: " +
+          str(field(reply, "error")).unwrap_or(text)
+        show_errors(app)
+        on_fail()
+        return
+      }
+      note_version(app, reply)
+      go(
+        i + 1,
+        match field(reply, "version") {
+          Some(Number(n, ..)) => n.to_int()
+          _ => v
+        },
+        reply,
+      )
+    })
+  }
+  go(0, app.version, Json::null())
+}
+
+///|
+/// /api/cell の google（@view.GoogleOriginal::to_json の形）を、数式バーの右に出す文字にする。無ければ空。
+fn google_label(g : Json?) -> String {
+  guard g is Some(g) else { return "" }
+  if str(field(g, "formula")) is Some(f) {
+    "Google の元の式: =" + f
+  } else if field(g, "array_part") is Some(True) {
+    "Google の配列の結果の一部"
+  } else {
+    ""
   }
 }

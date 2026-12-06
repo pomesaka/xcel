@@ -1,5 +1,5 @@
 ///|
-/// エンジニアリングの関数（2 進、8 進、10 進、16 進の変換、DELTA、GESTEP、誤差関数、単位の変換）。
+/// エンジニアリングの関数（2 進、8 進、10 進、16 進の変換、DELTA、GESTEP、誤差関数、単位の変換、ビットの演算）。
 
 ///|
 /// engineering.mbt の関数を呼ぶ。名前が無ければ None。
@@ -36,6 +36,41 @@ fn dispatch_engineering(
         radix_arg(args, 0, ctx, radix_of(from)).to_double()
       }
       Scalar(Text(radix_text(x, radix_of(name[4:7]), args, ctx)))
+    }
+    // 根拠: BITAND、BITOR、BITXOR の文書「引数は 0 以上。負か整数でないか (2^48)-1 より大きければ #NUM!、数でなければ #VALUE!」
+    // （https://support.microsoft.com/en-us/excel/functions/bitand-function 、2026-12-06 に読んだ）。
+    // FIXME: 整数でない引数の #NUM! は BITAND の文書にだけあり、BITOR と BITXOR は「制約の外は #NUM!」とだけ書く。同じにした
+    "BITAND" | "BITOR" | "BITXOR" => {
+      check_argc(args, 2, 2)
+      let a = bit_operand(num_arg(args, 0, ctx))
+      let b = bit_operand(num_arg(args, 1, ctx))
+      let r = match name {
+        "BITAND" => a & b
+        "BITOR" => a | b
+        _ => a ^ b
+      }
+      num(r.to_double())
+    }
+    // 根拠: BITLSHIFT と BITRSHIFT の文書「number は 0 以上 (2^48)-1 以下の整数、shift_amount は整数で、絶対値が 53 を
+    // 超えれば #NUM!。負の shift_amount は逆の向きにずらす」
+    // （https://support.microsoft.com/en-us/office/bitlshift-function-c55bb27e-cacd-4c7c-b258-d80861a03c9c 、2026-12-06 に読んだ）。
+    // FIXME: 結果の上限は文書に無い。左へずらした結果は (2^48)-1 を超えても返す（BITLSHIFT(1,53) は 2^53）
+    "BITLSHIFT" | "BITRSHIFT" => {
+      check_argc(args, 2, 2)
+      let x = bit_operand(num_arg(args, 0, ctx))
+      let s = num_arg(args, 1, ctx)
+      if s != s.floor() || s.abs() > 53.0 {
+        raise Fail(Num)
+      }
+      let s = s.to_int()
+      let left = if name == "BITLSHIFT" { s } else { -s }
+      num(
+        if left >= 0 {
+          x.to_double() * @math.pow(2.0, left.to_double())
+        } else {
+          (x >> -left).to_double()
+        },
+      )
     }
     // 根拠: DELTA の文書「number2 を省くと 0。等しければ 1、違えば 0。数でなければ #VALUE!」
     // （https://support.microsoft.com/en-us/office/delta-function-2f763672-c959-4e07-ac33-fe03220ba432）
@@ -213,4 +248,13 @@ fn erfc(x : Double) -> Double {
   } else {
     1.0 - erf(x)
   }
+}
+
+///|
+/// ビットの演算の引数。0 以上 (2^48)-1 以下の整数でなければ #NUM!。
+fn bit_operand(x : Double) -> Int64 raise Fail {
+  if x < 0.0 || x != x.floor() || x > 281474976710655.0 {
+    raise Fail(Num)
+  }
+  x.to_int64()
 }

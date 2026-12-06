@@ -44,7 +44,7 @@ let implemented_functions : Array[String] = [
    "WEEKNUM", "ISOWEEKNUM", "YEARFRAC", "DAYS360", "TIMEVALUE", "CHAR", "CODE", "CLEAN",
   "REPLACE", "T", "N", "UNICHAR", "UNICODE", "FIXED", "NUMBERVALUE", "ISERR", "ISNONTEXT",
   "ISREF", "TYPE", "ERROR.TYPE", "TRANSPOSE", "ADDRESS", "ISFORMULA", "FORMULATEXT",
-  "SHEET", "SHEETS",
+  "SHEET", "SHEETS", "PHONETIC",
   // 番号で選ぶ集計（aggregate.mbt）、乱数と行列（matrix.mbt）
    "SUBTOTAL", "AGGREGATE", "RAND", "RANDBETWEEN", "RANDARRAY", "MMULT", "MDETERM",
   "MINVERSE", "MUNIT",
@@ -70,18 +70,29 @@ let implemented_functions : Array[String] = [
   // エンジニアリング（engineering.mbt、convert.mbt）
    "BIN2DEC", "BIN2HEX", "BIN2OCT", "DEC2BIN", "DEC2HEX", "DEC2OCT", "HEX2BIN", "HEX2DEC",
   "HEX2OCT", "OCT2BIN", "OCT2DEC", "OCT2HEX", "DELTA", "GESTEP", "ERF", "ERF.PRECISE",
-  "ERFC", "ERFC.PRECISE", "CONVERT",
+  "ERFC", "ERFC.PRECISE", "CONVERT", "BITAND", "BITOR", "BITXOR", "BITLSHIFT", "BITRSHIFT",
+  // Bessel 関数（bessel.mbt）
+   "BESSELI", "BESSELJ", "BESSELK", "BESSELY",
+  // 複素数（complex.mbt）
+   "COMPLEX", "IMABS", "IMAGINARY", "IMREAL", "IMARGUMENT", "IMCONJUGATE", "IMCOS",
+  "IMCOSH", "IMCOT", "IMCSC", "IMCSCH", "IMDIV", "IMEXP", "IMLN", "IMLOG10", "IMLOG2",
+  "IMPOWER", "IMPRODUCT", "IMSEC", "IMSECH", "IMSIN", "IMSINH", "IMSQRT", "IMSUB",
+  "IMSUM", "IMTAN",
   // 債券（bonds.mbt）
    "COUPDAYBS", "COUPDAYS", "COUPDAYSNC", "COUPNCD", "COUPNUM", "COUPPCD", "PRICE",
   "YIELD", "DURATION", "MDURATION", "PRICEDISC", "YIELDDISC", "DISC", "INTRATE",
   "RECEIVED", "PRICEMAT", "YIELDMAT", "ACCRINTM", "TBILLPRICE", "TBILLYIELD", "TBILLEQ",
   "ACCRINT",
+  // 半端な期間の債券（oddbonds.mbt）
+   "ODDFPRICE", "ODDFYIELD", "ODDLPRICE", "ODDLYIELD",
+  // フランスの会計の減価償却（amort.mbt）
+   "AMORLINC", "AMORDEGRC",
   // 推定と検定（hypothesis.mbt）
    "FISHER", "FISHERINV", "GAUSS", "PHI", "CONFIDENCE.NORM", "CONFIDENCE", "CONFIDENCE.T",
   "F.TEST", "FTEST", "T.TEST", "TTEST", "Z.TEST", "ZTEST", "CHISQ.TEST", "CHITEST",
   "PROB",
   // 参照と環境の情報（refinfo.mbt）
-   "HYPERLINK", "AREAS", "TRIMRANGE", "PERCENTOF", "INFO",
+   "HYPERLINK", "AREAS", "TRIMRANGE", "PERCENTOF", "INFO", "DUMMYFUNCTION",
 ]
 
 ///|
@@ -107,9 +118,23 @@ pub fn Expr::unimplemented_functions(self : Expr) -> Array[String] {
 }
 
 ///|
+/// 3D 参照を引数に受ける関数。ほかの関数に渡した 3D 参照は #VALUE!。SHEETS も 3D 参照を受ける（数を返す）が、
+/// 値を読まないので infotext.mbt で別に見る。
+/// 根拠: 3D 参照の文書の関数の表
+/// （https://support.microsoft.com/en-us/office/create-a-3-d-reference-to-the-same-cell-range-on-multiple-worksheets-40ca91ff-9dcb-4ad1-99d2-787d0bc888b6 、
+/// 2026-12-06 に読んだ）。VAR.S や STDEV.S のような新しい名前の関数は表に無いので受けない。
+/// FIXME: 表に無い関数（VAR.S、SUMIF など）に渡したときの #VALUE! は、実機で確かめていない
+let cube_functions : Array[String] = [
+  "SUM", "AVERAGE", "AVERAGEA", "COUNT", "COUNTA", "HSTACK", "MAX", "MAXA", "MIN",
+  "MINA", "PRODUCT", "STDEV", "STDEVA", "STDEVP", "STDEVPA", "VAR", "VARA", "VARP",
+  "VARPA", "VSTACK",
+]
+
+///|
 /// 関数を呼ぶ。名前は大文字で来る（束縛した名前で呼ぶ `_xlpm.f(3)` は書かれた綴り）。
 /// 囲む LET と LAMBDA が束縛した名前、組み込みの関数、定義された名前の順に引く。どれでもなければ #NAME?。
 fn call(name : String, args : Array[Expr], ctx : Ctx) -> Val {
+  let ctx = { ..ctx, cube_args: cube_functions.contains(name), }
   try {
     match bound_value(ctx, name) {
       Some(v) => apply_val(v, args, ctx)
@@ -471,12 +496,16 @@ fn dispatch(name : String, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
         Scalar(Error(e)) => raise Fail(e)
         Scalar(_) => (1, 1)
         // FIXME: ROWS((A1:A3,B1:B2)) の値を文書で確かめていない
-        Lambda(_) | Refs(_, _) as v => raise Fail(v.unvalued_error())
+        Lambda(_) | Refs(_, _) | Ref3d(_, _) as v =>
+          raise Fail(v.unvalued_error())
       }
       num((if name == "ROWS" { h } else { w }).to_double())
     }
     "OFFSET" => fn_offset(args, ctx)
     "ANCHORARRAY" => fn_anchorarray(args, ctx)
+    // Google スプレッドシートの書き出しは、Excel に無い関数の式を IFERROR(__xludf.DUMMYFUNCTION("元の式"), 値) で包む。
+    // Excel はこの関数を知らないので #NAME? になり、IFERROR が書き出した値を返す。引数は読まない
+    "DUMMYFUNCTION" => raise Fail(Name)
     "LET" => fn_let(args, ctx)
     "LAMBDA" => fn_lambda(args, ctx)
     "ISOMITTED" => fn_isomitted(args, ctx)
@@ -527,7 +556,8 @@ fn dispatch_more(
       dispatch_stats, dispatch_distrib, dispatch_finance, dispatch_math, dispatch_info,
       dispatch_aggregate, dispatch_matrix, dispatch_database, dispatch_probability,
       dispatch_regress, dispatch_text, dispatch_bytes, dispatch_numerals, dispatch_engineering,
-      dispatch_bonds, dispatch_hypothesis, dispatch_refinfo,
+      dispatch_complex, dispatch_bonds, dispatch_hypothesis, dispatch_refinfo, dispatch_bessel,
+      dispatch_oddbonds, dispatch_amort,
     ] {
     if f(name, args, ctx) is Some(v) {
       return Some(v)
@@ -701,7 +731,7 @@ fn round_digits(name : String, x : Double, digits : Int32) -> Double {
     return 0.0
   }
   let p = @math.pow(10.0, digits.abs().to_double())
-  let scaled = round15(if digits >= 0 { x * p } else { x / p })
+  let scaled = @core.round15(if digits >= 0 { x * p } else { x / p })
   let a = scaled.abs()
   let r = match name {
     "ROUND" => (a + 0.5).floor()
@@ -1141,7 +1171,7 @@ fn fn_index(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
     Scalar(Error(e)) => raise Fail(e)
     Scalar(_) => (1, 1)
     // Refs は上の area で 1 つの範囲にしたので来ない
-    Lambda(_) | Refs(_, _) => raise Fail(v.unvalued_error())
+    Lambda(_) | Refs(_, _) | Ref3d(_, _) => raise Fail(v.unvalued_error())
   }
   let mut row = to_int(opt_num(args, 1, 0.0, ctx))
   let mut col = to_int(opt_num(args, 2, 0.0, ctx))
@@ -1182,7 +1212,7 @@ fn sub_val(v : Val, r0 : Int32, r1 : Int32, c0 : Int32, c1 : Int32) -> Val {
       }
     }
     Scalar(_) | Lambda(_) => v
-    Refs(_, _) => Scalar(Error(v.unvalued_error()))
+    Refs(_, _) | Ref3d(_, _) => Scalar(Error(v.unvalued_error()))
   }
 }
 

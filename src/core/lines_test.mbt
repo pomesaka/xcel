@@ -137,9 +137,9 @@ test "挿入して同じ所を消すと、端に触れない範囲は元に戻�
 /// - 結合 A3:B5 と D3:D4、条件付き書式 A1:A3 と C5、入力規則 C5:C8、オートフィルター A1:D10、固定 3 行
 fn edit_sheet() -> @core.Sheet {
   let s = @core.Sheet::new("S")
-  s.set(at("A1"), @core.Cell::of_value(Number(1.0))).unwrap()
-  s.set(at("B3"), { value: Empty, formula: None, style: 2, }).unwrap()
-  s.set(at("C5"), @core.Cell::of_value(Number(5.0))).unwrap()
+  s.set(at("A1"), @core.Cell::new(Number(1.0))).unwrap()
+  s.set(at("B3"), @core.Cell::new(Empty, style=2)).unwrap()
+  s.set(at("C5"), @core.Cell::new(Number(5.0))).unwrap()
   s
   .set_row_info(
     3,
@@ -278,8 +278,8 @@ test "挿入した行は、上の行の情報とセルの書式の番号を写�
   let s = edit_sheet()
   // 行 4（0 から数えて 3）の前に 2 行。上の行 3（B3 の書式 2 だけ）を写す
   s.apply_line_edit("S", ins(3, 2), keep_formulas).unwrap()
-  assert_eq(s.get(at("B4")), Some({ value: Empty, formula: None, style: 2, }))
-  assert_eq(s.get(at("B5")), Some({ value: Empty, formula: None, style: 2, }))
+  assert_eq(s.get(at("B4")), Some(@core.Cell::new(Empty, style=2)))
+  assert_eq(s.get(at("B5")), Some(@core.Cell::new(Empty, style=2)))
   assert_eq(s.row_info(3), None)
   // 行 4 の情報（高さ 30）の行を写す: 行 5 の前に入れる
   let s = edit_sheet()
@@ -303,13 +303,13 @@ test "挿入した行は、上の行の情報とセルの書式の番号を写�
 test "挿入で端の外へ出るセルは、値か式があれば断り、書式だけなら消える" {
   let last : @core.CellRef = { row: @core.MAX_ROWS - 1, col: 0, }
   let s = @core.Sheet::new("S")
-  s.set(last, @core.Cell::of_value(Number(1.0))).unwrap()
+  s.set(last, @core.Cell::new(Number(1.0))).unwrap()
   assert_true(
     s.apply_line_edit("S", ins(0, 1), keep_formulas) is Err(OutOfBounds(_)),
   )
   assert_eq(s.get(last).map(c => c.value), Some(Number(1.0)))
   let s = @core.Sheet::new("S")
-  s.set(last, { value: Empty, formula: None, style: 3, }).unwrap()
+  s.set(last, @core.Cell::new(Empty, style=3)).unwrap()
   s.apply_line_edit("S", ins(0, 1), keep_formulas).unwrap()
   assert_eq(s.cells().count(), 0)
 }
@@ -356,28 +356,25 @@ fn edit_book() -> @core.Workbook {
   book.add_sheet(@core.Sheet::new("Sheet1")).unwrap() |> ignore
   book.add_sheet(@core.Sheet::new("Sheet2")).unwrap() |> ignore
   let s1 = book.sheet("Sheet1").unwrap()
-  s1.set(at("A1"), @core.Cell::of_value(Number(1.0))).unwrap()
+  s1.set(at("A1"), @core.Cell::new(Number(1.0))).unwrap()
   s1
-  .set(at("A3"), {
-    value: Number(1.0),
-    formula: Some({ text: "B1:B3", kind: Array(rng("A3:A5")), }),
-    style: 0,
-  })
+  .set(
+    at("A3"),
+    @core.Cell::new(Number(1.0), formula={
+      text: "B1:B3",
+      kind: Array(rng("A3:A5")),
+    }),
+  )
   .unwrap()
   s1
-  .set(at("C7"), {
-    value: Empty,
-    formula: Some(@core.Formula::normal("A1")),
-    style: 0,
-  })
+  .set(at("C7"), @core.Cell::new(Empty, formula=@core.Formula::normal("A1")))
   .unwrap()
   let s2 = book.sheet("Sheet2").unwrap()
   s2
-  .set(at("A1"), {
-    value: Empty,
-    formula: Some(@core.Formula::normal("Sheet1!C7")),
-    style: 0,
-  })
+  .set(
+    at("A1"),
+    @core.Cell::new(Empty, formula=@core.Formula::normal("Sheet1!C7")),
+  )
   .unwrap()
   book
   .add_defined_name({
@@ -439,11 +436,10 @@ test "ブックの行の編集を断るときは、何も変えず記録もし�
       book
       .sheet("Sheet2")
       .unwrap()
-      .set(at("B1"), {
-        value: Empty,
-        formula: Some(@core.Formula::normal("BAD")),
-        style: 0,
-      })
+      .set(
+        at("B1"),
+        @core.Cell::new(Empty, formula=@core.Formula::normal("BAD")),
+      )
       .unwrap()
     }
     let r = book.apply_line_edit(c.0, c.1, mark)

@@ -85,8 +85,11 @@ fn replay(
       sheet.apply_line_edit(e.0, e.1, @formula.line_edit_rewrite(e.0, e.1)),
     )
   }
+  // シートの削除では書き換えない。消したシートを指す規則の式は、モデルでは #REF! になって元と違うので、
+  // 規則の書き直し（rules_write.mbt）がモデルの式を書く。セルと名前の式は、保存がモデルから書く
   for r in edits.renames {
-    model(part, sheet.rewrite_formulas(@formula.sheet_rewrite(r.0, r.1)))
+    guard r.1 is Some(to) else { continue }
+    model(part, sheet.rewrite_formulas(@formula.sheet_rename_rewrite(r.0, to)))
     |> ignore
   }
 }
@@ -109,7 +112,7 @@ fn drop_cell_formulas(sheet : @core.Sheet) -> Unit {
     } else {
       cell.value
     }
-    sheet.set(at, { ..cell, formula: None, value, }) |> ignore
+    sheet.set(at, cell.with_value(value).with_formula(None)) |> ignore
   }
 }
 
@@ -131,14 +134,18 @@ fn hyperlink_renames(
     guard h.attr("location") is Some(loc) else { continue }
     let mut now = loc
     for r in renames {
-      let t = @formula.sheet_rewrite(r.0, r.1)(now, "", 0, 0)
-      guard t is Some(t) && t != now else { continue }
-      // 消したシートを指すリンクは元のまま残し、後の名前の変更（消した名前を別のシートに付ける）でも書き換えない
-      if r.1 is None {
-        now = loc
-        break
+      match r.1 {
+        // 消したシートを指すリンクは元のまま残し、後の名前の変更（消した名前を別のシートに付ける）でも書き換えない
+        None =>
+          if @formula.refers_to_sheet(now, r.0) {
+            now = loc
+            break
+          }
+        Some(to) =>
+          if @formula.sheet_rename_rewrite(r.0, to)(now, "", 0, 0) is Some(t) {
+            now = t
+          }
       }
-      now = t
     }
     if now != loc {
       set_attr(part, h, "location", now)
@@ -434,7 +441,7 @@ fn merge_cells_text(
 ///|
 /// 行の編集で変わる、sheetData の外の要素の書き直し。sheet は当て直した後のシート。
 fn part_edits(
-  archive : Overlay,
+  _archive : Overlay,
   part : String,
   src : String,
   sheet : @core.Sheet,
@@ -608,7 +615,7 @@ fn check_sheet_movable(
       "extLst" => {
         let text = slice(c.span)
         let refers = moving ||
-          edited.iter().any(n => mentions_sheet(text.to_string(), n))
+          edited.iter().any(n => mentions_sheet(text.to_owned(), n))
         if refers && (text.contains("sqref") || text.contains("xm:f")) {
           raise fail(
             part, "the extension list (x14 rules or sparklines) holds cell positions that a row or column edit cannot move",
@@ -1183,22 +1190,66 @@ pub fn Book::check_line_edit(
   // 範囲の移動は当て直さない（比べで書く）ので、移動の後の行の編集は、保存で移動の前の位置に当て直す。
   // 移動の前の位置で断る編集（配列数式を割る、値を端の外へ押し出す）は、保存で初めて断ることになるので、ここで試す
   if wb.range_moves() > 0 {
-    let orig = @core.Sheet::new(name)
-    read_sheet(
-      archive,
-      part,
-      orig,
-      self.parts.strings.texts,
-      wb.date_system(),
-      self.parts.dynamic.cells,
-      layout=SheetLayout::new(),
-    )
-    |> ignore
-    let lines = history.lines.copy()
-    lines.push((name, edit))
-    drop_cell_formulas(orig)
-    replay(part, orig, { lines, renames: [], })
+    self.check_replayed(archive, part, name, history.lines, edit)
   }
+}
+
+///|
+/// 開いたときの部品に、記録した行と列の編集（lines）を当て直したシート。lines は当てた編集で、ブックの記録の頭と同じ。
+/// 断る理由になるセル（値か式のあるセル）だけを持つ。
+priv struct ReplayedSheet {
+  sheet : @core.Sheet
+  lines : Array[(String, @core.LineEdit)]
+}
+
+///|
+/// 範囲の移動の後の行か列の編集 edit を、開いたときの部品に記録した編集 history を当て直したシートで試す。
+/// 当て直したシートは部品ごとに覚え、次は覚えた後に記録した編集だけを当てる。断らなければ edit も当てて覚える
+/// （サーバーはこの後に編集を当てて記録する。当てなかったら、次の確かめで記録の頭が合わず、作り直す）。
+/// WHY 覚える: 毎回作り直すと、部品の読み直し（実際のブックで約 65ms）と、開いてからの編集の全部の当て直しが
+/// 編集のたびに要り、移動の後の列の削除が 100 回目で 5 秒を超えた。
+/// WHY 値か式のあるセルだけ: Sheet::plan_line_edit が断るのは、配列数式を割るか、値か式のあるセルを端の外へ出すか、
+/// 読めない式のときだけで、値も式も無いセル（書式だけのセル。実際のブックで約 41 万）は断る理由にならない
+fn Book::check_replayed(
+  self : Book,
+  archive : Overlay,
+  part : String,
+  name : String,
+  history : Array[(String, @core.LineEdit)],
+  edit : @core.LineEdit,
+) -> Unit raise XlsxError {
+  let kept = match self.facts.replayed.get(part) {
+    Some(r) if r.lines.length() <= history.length() &&
+      r.lines.iter().zip(history.iter()).all(p => p.0 == p.1) => r
+    _ => {
+      let orig = @core.Sheet::new(name)
+      read_sheet(
+        archive,
+        part,
+        orig,
+        self.parts.strings,
+        self.workbook.date_system(),
+        self.parts.dynamic.cells,
+        layout=SheetLayout::new(),
+      )
+      |> ignore
+      // 消すより写す方が速い（セルを 1 つずつ消すと、実際のブックで約 0.8 秒かかった）
+      let sheet = @core.Sheet::new(name)
+      for p in orig.cells() {
+        if p.1.formula is Some(_) || p.1.value != Empty {
+          sheet.set(p.0, p.1) |> ignore
+        }
+      }
+      drop_cell_formulas(sheet)
+      { sheet, lines: [], }
+    }
+  }
+  let rest = history[kept.lines.length():].to_owned()
+  replay(part, kept.sheet, { lines: rest, renames: [], })
+  kept.lines.append(rest)
+  self.facts.replayed[part] = kept
+  replay(part, kept.sheet, { lines: [(name, edit)], renames: [], })
+  kept.lines.push((name, edit))
 }
 
 ///|

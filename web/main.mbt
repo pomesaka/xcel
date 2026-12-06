@@ -40,6 +40,10 @@ priv struct SheetView {
   /// 塊の番号（chunk_key）から、取り終えたら true、取りにいっている間は false。
   /// 取れなかった塊も false のまま残し、取り直さない（失敗は帯に出す）。
   chunks : Map[Int32, Bool]
+  /// 塊の番号から、最後に見える範囲に入った描画の番号（tick）。古いものから捨てる（evict_chunks）
+  used : Map[Int32, Int32]
+  /// 塊を取りにいく描画のたびに増やす
+  mut tick : Int32
   /// change で塊を捨てるたびに増やす。古い要求の返事を捨てるのに使う。
   mut generation : Int32
   /// オートフィルター（/api/sheet の filter）。見出しのセルに ▼ を描く
@@ -97,6 +101,21 @@ priv struct App {
   history : History
   /// 帯に出す、書き込みの失敗と、戻さなかったセル。
   mut edit_error : String
+  /// 帯に出す、⌘-クリックで開けなかったリンクの理由と、格子の端へ寄せて選んだこと（link_ui.mbt）。選び直すと消す
+  mut link_error : String
+  /// 式に差し込んでいる参照（point_ui.mbt）。打つか、編集を終えると捨てる
+  mut point : PointEdit?
+  /// 格子を押して参照を差し込み、ボタンを押したままの間。ドラッグで範囲を広げる
+  mut point_drag : Bool
+  /// 矢印キーで参照を差し込む編集か。セルに打って始めた編集だけ真（Excel の「入力」）。F2、ダブルクリック、
+  /// 数式バーで始めた編集（Excel の「編集」）では、矢印は caret を動かす
+  mut point_keys : Bool
+  /// 出している関数の名前の候補（suggest_ui.mbt）
+  mut suggest : Suggest?
+  /// Esc で候補を閉じた。次に打つまで出さない
+  mut suggest_hidden : Bool
+  /// ⌘-クリックで選んだときの select_seq。その /api/cell の返事でリンクを開く（follow_link）
+  mut follow_seq : Int32
   /// コメントのパネル。
   comments : CommentPanel
   /// シートを開いた後に選ぶ範囲（行0, 列0, 行1, 列1）。別のシートのコメントを開いたときに使う。
@@ -114,6 +133,10 @@ priv struct App {
   mut clip_seq : Int32
   /// 開いている ▼ のメニュー
   mut filter_menu : FilterMenu?
+  /// 右クリックのメニューを開いた先
+  mut menu_target : MenuTarget?
+  /// 行か列の見出しを押して、丸ごと選ぶ範囲を広げている向き（離すまで）
+  mut header_drag : @core.Axis?
   /// 打つ先のセルの入力規則（/api/cell の validation）。選び直してから届くまでと、規則の無いセルは None
   mut rule : CellRule?
   /// 編集の間に規則が変わり、rule が古いかもしれない。確定のときに確かめる。load_input で下ろす
@@ -130,7 +153,7 @@ priv struct App {
 ///|
 fn show_errors(app : App) -> Unit {
   set_status(
-    [app.conn_error, app.load_error, app.edit_error]
+    [app.conn_error, app.load_error, app.edit_error, app.link_error]
     .filter(m => m != "")
     .join(" "),
   )
@@ -310,6 +333,8 @@ fn SheetView::from_json(j : Json) -> SheetView {
     chunk_cols: @cmp.maximum(1, num(chunk.bind(fn(c) { item(c, 1) })).to_int()),
     cells: Map([]),
     chunks: Map([]),
+    used: Map([]),
+    tick: 0,
     generation: 0,
     filter: field(j, "filter").bind(sheet_filter_of_json),
   }
@@ -319,6 +344,12 @@ fn SheetView::from_json(j : Json) -> SheetView {
 /// 塊の番号を 1 つの数に。列の塊は 16384 / 32 = 512 個までなので、1024 倍で重ならない。
 fn chunk_key(cr : Int32, cc : Int32) -> Int32 {
   cr * 1024 + cc
+}
+
+///|
+/// chunk_key の逆。
+fn chunk_of_key(k : Int32) -> (Int32, Int32) {
+  (k / 1024, k % 1024)
 }
 
 ///|
@@ -338,6 +369,61 @@ fn SheetView::cell(self : SheetView, r : Int32, c : Int32) -> CellData? {
 }
 
 ///|
+/// 塊 (cr, cc) の範囲のセルを捨てる。
+fn SheetView::clear_chunk_cells(
+  self : SheetView,
+  cr : Int32,
+  cc : Int32,
+) -> Unit {
+  let r_from = cr * self.chunk_rows
+  let c_from = cc * self.chunk_cols
+  for r in r_from..<(r_from + self.chunk_rows) {
+    match self.cells.get(r) {
+      Some(row) => {
+        for c in c_from..<(c_from + self.chunk_cols) {
+          row.remove(c)
+        }
+        if row.is_empty() {
+          self.cells.remove(r)
+        }
+      }
+      None => ()
+    }
+  }
+}
+
+///|
+/// 持っておく塊の数の上限。シート全体を見て回ると、塊を捨てなければ画面のヒープは塊の数だけ増える
+/// （619 行 × 686 列の実際のブックで 245 個、GC の後に 49MB）。縦と横に 1 往復ずつした分（その本で 57 個）は
+/// 取り直さずに戻れる数にした。
+let chunk_cap = 96
+
+///|
+/// 持っている塊が chunk_cap を超えたら、今の見える範囲に入っていない塊を、最後に見えたのが古いものから捨てる。
+/// 取りにいっている塊（false）は捨てない。
+fn SheetView::evict_chunks(self : SheetView) -> Unit {
+  let extra = self.chunks.length() - chunk_cap
+  if extra <= 0 {
+    return
+  }
+  let old = []
+  for k, done in self.chunks {
+    let t = self.used.get(k).unwrap_or(0)
+    if done && t < self.tick {
+      old.push((t, k))
+    }
+  }
+  old.sort_by((a, b) => a.0.compare(b.0))
+  for i in 0..<@cmp.minimum(extra, old.length()) {
+    let k = old[i].1
+    let (cr, cc) = chunk_of_key(k)
+    self.clear_chunk_cells(cr, cc)
+    self.chunks.remove(k)
+    self.used.remove(k)
+  }
+}
+
+///|
 /// 届いた塊を入れる。前に持っていた同じ範囲のセルは捨てる（値が消えたセルを残さない）。
 fn SheetView::put_chunk(
   self : SheetView,
@@ -345,17 +431,7 @@ fn SheetView::put_chunk(
   cc : Int32,
   j : Json,
 ) -> Unit {
-  let r_from = cr * self.chunk_rows
-  let c_from = cc * self.chunk_cols
-  for r in r_from..<(r_from + self.chunk_rows) {
-    match self.cells.get(r) {
-      Some(row) =>
-        for c in c_from..<(c_from + self.chunk_cols) {
-          row.remove(c)
-        }
-      None => ()
-    }
-  }
+  self.clear_chunk_cells(cr, cc)
   // 塊の罫線の表。セルの 7 つ目はこの表の位置で、同じ罫線のセルは同じ Sides を指す
   let borders : Array[Sides?] = match field(j, "borders") {
     Some(Array(list)) => list.map(parse_sides)
@@ -865,6 +941,10 @@ fn draw(app : App, sv : SheetView) -> Unit {
   }
   draw_comment_marks(app, sv, vw, vh)
   draw_selection(app, sv, vw, vh)
+  let refs = editing_refs(app)
+  draw_ref_frames(app, sv, refs, vw, vh)
+  paint_ref_text(refs)
+  paint_suggest(app)
   draw_clip_mark(app, sv, vw, vh)
   draw_fill_mark(app, sv, vw, vh)
   draw_filter_buttons(app, sv, vw, vh)
@@ -910,6 +990,15 @@ fn request_chunks(
     if m.r1 >= r0 && m.r0 < r1 && m.c1 >= c0 && m.c0 < c1 {
       want.push((m.r0 / sv.chunk_rows, m.c0 / sv.chunk_cols))
     }
+  }
+  sv.tick += 1
+  for k in want {
+    sv.used.set(chunk_key(k.0, k.1), sv.tick)
+  }
+  // 取りにいっている間は捨てない。列の幅を合わせる処理（resize.mbt）は、持っている塊と取った塊を合わせて測るので、
+  // 取り終えるまでの描画で、持っていた塊を捨てると測り損なう
+  if app.in_flight == 0 {
+    sv.evict_chunks()
   }
   for k in want {
     if !sv.chunks.contains(chunk_key(k.0, k.1)) {
@@ -971,7 +1060,15 @@ fn fetch_chunk(
 fn refetch_chunks(app : App) -> Unit {
   guard app.sheet is Some(sv) else { return }
   sv.generation += 1
+  // 見えていない塊のセルは、取り直すまで描かないので捨てる（残すと、塊の印が無いので evict_chunks が捨てられない）
+  for k, _ in sv.chunks {
+    if sv.used.get(k).unwrap_or(0) < sv.tick {
+      let (cr, cc) = chunk_of_key(k)
+      sv.clear_chunk_cells(cr, cc)
+    }
+  }
   sv.chunks.clear()
+  sv.used.clear()
   schedule(app)
 }
 
@@ -993,7 +1090,7 @@ fn schedule(app : App) -> Unit {
 /// 番地の欄に、今の形の結合で広げた選んだ範囲の番地を出し、帯の結合と解除を押せるかを合わせる。
 fn show_range_address(app : App) -> Unit {
   guard app.sheet is Some(sv) else { return }
-  set_address(range_address(sv.merges, app.range(sv)))
+  set_address(sheet_address(sv, app.range(sv)))
   // 結合が変わると、同じ選択でも結合と解除を押せるかが変わる
   render_merge(app)
 }
@@ -1111,7 +1208,7 @@ fn open_sheet(app : App, i : Int32) -> Unit {
     match app.select_after_open {
       Some((r0, c0, r1, c1)) => {
         app.select_after_open = None
-        select_range(app, r0, c0, r1, c1)
+        select_in_grid(app, sv, (r0, c0, r1, c1))
       }
       None => select_cell(app, 0, 0)
     }
@@ -1158,6 +1255,13 @@ fn main {
     date1904: false,
     history: { undo: [], redo: [], },
     edit_error: "",
+    link_error: "",
+    follow_seq: -1,
+    point: None,
+    point_drag: false,
+    point_keys: false,
+    suggest: None,
+    suggest_hidden: false,
     comments: CommentPanel::new(),
     select_after_open: None,
     format_now: None,
@@ -1166,6 +1270,8 @@ fn main {
     path: "",
     clip: None,
     filter_menu: None,
+    menu_target: None,
+    header_drag: None,
     clip_seq: 0,
     rule: None,
     rule_stale: false,
@@ -1212,12 +1318,18 @@ fn main {
           None => ()
         }
       },
+      fn(x, y, w, h) { drag_tick(app, x, y, w, h) },
     )
+    setup_suggest(fn(k) { accept_suggest(app, k) }, fn() {
+      if app.editing {
+        schedule(app)
+      }
+    })
     listen_events(
       "/api/events?k=" + app.token,
       FixedArray::from_array([
         "change", "rows", "comment", "format", "size", "merge", "sheets", "rules",
-        "move", "hidden", "autofilter",
+        "move", "hidden", "autofilter", "sort",
       ]),
       fn(name, data) {
         if name == "comment" {
@@ -1236,7 +1348,8 @@ fn main {
           on_rows(app, j)
           return
         }
-        if name == "move" {
+        // 並べ替えも、行と一緒にセルとコメントが動く（move と同じく読み直す）
+        if name == "move" || name == "sort" {
           on_move(app, j)
           return
         }
@@ -1324,6 +1437,11 @@ fn main {
     )
     setup_find(fn(kind, arg) { on_find_event(app, kind, arg) })
     setup_filter_menu(fn(kind, arg) { on_filter_event(app, kind, arg) })
+    setup_context_menu(fn(x, y, cx, cy) { on_context(app, x, y, cx, cy) }, fn(
+      act,
+    ) {
+      on_menu_item(app, act)
+    })
     load_comments(app)
     // URL の指定、ブックで選ばれていたシート（activeTab）、先頭の順に開く
     let start = match app.names.search(hash_param("s")) {
@@ -1343,6 +1461,15 @@ fn main {
 /// 画面にも写すことになり、サーバーと 2 か所で同じ決まりを持つため。ほかで動いたセルを指す歩は、戻すときにサーバーが
 /// expect で外れを見つけて飛ばす。編集中のセルも同じ番地のまま書く（ほかからの set と同じ扱い）。
 fn on_move(app : App, j : Json) -> Unit {
+  // 移動と並べ替えも行の版を上げるので、それより前の版を持つ歩は戻せない
+  let dropped = match field(j, "version") {
+    Some(Number(v, ..)) => app.history.drop_stale_rows(v.to_int())
+    _ => 0
+  }
+  if dropped_steps_text(dropped) is Some(text) {
+    app.edit_error = text
+    show_errors(app)
+  }
   if field(j, "comments_moved") is Some(Array(ids)) && !ids.is_empty() {
     load_comments(app)
   }
@@ -1376,7 +1503,14 @@ fn on_rows(app : App, j : Json) -> Unit {
     }
     return
   }
-  let dropped = app.history.shift_lines(sheet, edit)
+  let dropped = app.history.shift_lines(
+    sheet,
+    edit,
+    version=match field(j, "version") {
+      Some(Number(v, ..)) => v.to_int()
+      _ => -1
+    },
+  )
   if dropped_steps_text(dropped) is Some(text) {
     app.edit_error = text
     show_errors(app)

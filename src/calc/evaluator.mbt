@@ -189,7 +189,7 @@ fn Calc::expand(
   )
   match @formula.evaluate(e, env) {
     Scalar(v) => Ok([v])
-    Lambda(_) | Refs(_, _) as v => Ok([Error(v.unvalued_error())])
+    Lambda(_) | Refs(_, _) | Ref3d(_, _) as v => Ok([Error(v.unvalued_error())])
     Arr(rows) => Ok(rows.iter().flat_map(r => r.iter()).collect())
     Ref(s, r) => {
       let ext = (env.sheet_extent)(s).unwrap_or({ rows: 0, cols: 0, })
@@ -204,4 +204,22 @@ fn Calc::expand(
       Ok(out)
     }
   }
+}
+
+///|
+/// sheet のセル at が HYPERLINK の式なら、その行き先（@formula.hyperlink_target）。計算済みの値を読む。
+/// 式の無いセル、シートの無いセルは None。
+pub fn Calc::hyperlink_target(
+  self : Calc,
+  sheet : String,
+  at : @core.CellRef,
+) -> String? {
+  guard self.canonical(sheet) is Some(name) &&
+    self.formula_expr(name, at) is Some(e) else {
+    return None
+  }
+  @formula.hyperlink_target(
+    e,
+    self.read_only().env({ sheet: name, at, }, (_, _) => ()),
+  )
 }

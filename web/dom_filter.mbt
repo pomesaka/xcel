@@ -2,7 +2,7 @@
 /// オートフィルターの ▼ のメニュー（#filter-menu）の DOM。何を出すかは MoonBit が JSON で渡し、押した結果は JSON で受ける。
 
 ///|
-/// メニューを組む。on_event(kind, arg): kind は ok（arg は form_json の形）、clear、cancel。
+/// メニューを組む。on_event(kind, arg): kind は ok（arg は form の JSON）、clear、sort（arg は asc か desc）、cancel。
 /// Esc とメニューの外の mousedown は cancel にする。
 extern "js" fn setup_filter_menu(on_event : (String, String) -> Unit) -> Unit =
   #|(on_event) => {
@@ -37,6 +37,8 @@ extern "js" fn setup_filter_menu(on_event : (String, String) -> Unit) -> Unit =
   #|  });
   #|  $("filter-ok").addEventListener("click", () => on_event("ok", form()));
   #|  $("filter-clear").addEventListener("click", () => on_event("clear", ""));
+  #|  $("filter-asc").addEventListener("click", () => on_event("sort", "asc"));
+  #|  $("filter-desc").addEventListener("click", () => on_event("sort", "desc"));
   #|  $("filter-cancel").addEventListener("click", () => on_event("cancel", ""));
   #|  m.addEventListener("keydown", (e) => {
   #|    if (e.isComposing || e.keyCode === 229) return;

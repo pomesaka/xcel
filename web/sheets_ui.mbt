@@ -183,11 +183,23 @@ fn reload_tabs(app : App, after~ : (App) -> Unit = _ => ()) -> Unit {
 fn on_sheets(app : App, j : Json) -> Unit {
   let edit = @view.sheet_edit_of_reply(j)
   match edit {
-    Some(e) =>
-      if dropped_sheet_steps_text(app.history.apply_sheet_edit(e)) is Some(t) {
-        app.edit_error = t
+    Some(e) => {
+      // シートの編集もブック全体の行の版を上げるので、それより前の版を持つ歩は戻せない
+      let stale = match field(j, "version") {
+        Some(Number(v, ..)) => app.history.drop_stale_rows(v.to_int())
+        _ => 0
+      }
+      let texts = [
+        dropped_sheet_steps_text(
+          app.history.apply_sheet_edit(e, sheets=app.names),
+        ),
+        dropped_steps_text(stale),
+      ].filter_map(t => t)
+      if !texts.is_empty() {
+        app.edit_error = texts.join("。")
         show_errors(app)
       }
+    }
     None => {
       // どのシートが変わったか分からない。シートの名前を持つ履歴は戻せないので捨てる
       app.history.undo.clear()

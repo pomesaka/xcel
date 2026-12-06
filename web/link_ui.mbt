@@ -1,0 +1,96 @@
+///|
+/// ⌘-クリックしたセルのリンク（HYPERLINK の式）を開く。行き先は、選んだときに取る /api/cell の link
+/// （load_input が follow_seq の返事で follow_link を呼ぶ）で、開いてよいかは @view.link_target で決める。
+/// Excel と同じく、リンクのセルも書式のとおりに描き、下線や色は足さない。
+/// FIXME: 行き先は押した後の fetch の返事で開くので、押した操作の外の window.open として、ブラウザ
+/// （非同期の後に厳しいと言われる Safari。確かめていない）がポップアップを止めることがある。止めたら帯に出す。
+/// 塊のセルにリンクの行き先を載せれば、押した時点で開ける
+
+///|
+/// ブックの中の行き先へ、どう移るか。
+#warnings("-unused_value")
+#derive(Eq, Debug)
+priv enum LinkMove {
+  /// 今のシートの中で選ぶ
+  Here
+  /// タブの i 番目のシートを開いてから選ぶ
+  Open(Int32)
+  /// 無いシートか、隠れたシート
+  Missing
+}
+
+///|
+/// 行き先のシート（None は今のシート）を、タブに出ているシートの中から探す（Excel のシート名は大文字小文字を
+/// 区別しない）。current は今のシートの名前。
+fn link_move(
+  names : Array[String],
+  current : String,
+  sheet : String?,
+) -> LinkMove {
+  guard sheet is Some(name) else { return Here }
+  let want = name.to_lower()
+  if want == current.to_lower() {
+    return Here
+  }
+  match names.search_by(n => n.to_lower() == want) {
+    Some(i) => Open(i)
+    None => Missing
+  }
+}
+
+///|
+/// 選んだセルの /api/cell の返事 j に link があれば開く。開けなければ、理由を帯に出す。
+fn follow_link(app : App, j : Json) -> Unit {
+  guard str(field(j, "link")) is Some(link) else { return }
+  let failed = match @view.link_target(link) {
+    Web(u) =>
+      if open_link(u) {
+        ""
+      } else {
+        "ブラウザがリンク（\{u}）を開くのを止めた。ポップアップを許してから、もう一度 ⌘（Mac の外では Ctrl）を押しながら押す"
+      }
+    InBook(sheet~, range~) => go_to_link(app, sheet, range)
+    Refused(why) => why
+  }
+  if failed != "" {
+    app.link_error = failed
+    show_errors(app)
+  }
+}
+
+///|
+/// ブックの中の行き先を選ぶ。別のシートなら、そのシートを開いてから選ぶ。開けなければ理由を返す。
+fn go_to_link(app : App, sheet : String?, range : @core.Range) -> String {
+  guard app.sheet is Some(sv) else { return "" }
+  let want = (range.start.row, range.start.col, range.end.row, range.end.col)
+  match link_move(app.names, sv.name, sheet) {
+    Here => {
+      select_in_grid(app, sv, want)
+      ""
+    }
+    Open(k) => {
+      app.select_after_open = Some(want)
+      open_sheet(app, k)
+      ""
+    }
+    Missing =>
+      "リンクの行き先のシート（\{sheet.unwrap_or("")}）が無いか、隠れている"
+  }
+}
+
+///|
+/// 範囲 (r0, c0, r1, c1) を選ぶ。格子（値のある範囲の先に描く行と列）の外なら、格子の端へ寄せ、帯にそう出す。
+fn select_in_grid(
+  app : App,
+  sv : SheetView,
+  want : (Int32, Int32, Int32, Int32),
+) -> Unit {
+  let (r0, c0, r1, c1) = want
+  let row = (i : Int32) => @cmp.minimum(i, sv.rows.count() - 1)
+  let col = (j : Int32) => @cmp.minimum(j, sv.cols.count() - 1)
+  select_range(app, row(r0), col(c0), row(r1), col(c1))
+  if row(r1) != r1 || col(c1) != c1 {
+    app.link_error = "選ぶ範囲（\{address(r0, c0)}）が描いている格子の外なので、格子の端を選んだ"
+    show_errors(app)
+  }
+}

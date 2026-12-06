@@ -234,7 +234,28 @@ test "selection_range: 2 つの角の長方形を、重なる結合の全体ま�
   for i, c in cases {
     let m = selection_range(merges, c.0.0, c.0.1, c.1.0, c.1.1)
     assert_eq(m, c.2, msg="case \{i}")
-    assert_eq(range_address(merges, m), c.3, msg="case \{i}")
+    assert_eq(range_address(merges, m, 100, 26), c.3, msg="case \{i}")
+  }
+}
+
+///|
+test "range_address: 行を丸ごと選べば 3:5、列なら C:E、全部なら範囲の形" {
+  // 格子は 100 行 × 26 列。B2:C3 が結合
+  let merges : Array[Merge] = [{ r0: 1, c0: 1, r1: 2, c1: 2, }]
+  // (名前, 範囲, 番地)
+  let cases : Array[(String, Merge, String)] = [
+    ("行 1 本", { r0: 2, c0: 0, r1: 2, c1: 25, }, "3:3"),
+    ("行いくつか", { r0: 2, c0: 0, r1: 4, c1: 25, }, "3:5"),
+    ("列 1 本", { r0: 0, c0: 2, r1: 99, c1: 2, }, "C:C"),
+    ("列いくつか", { r0: 0, c0: 2, r1: 99, c1: 4, }, "C:E"),
+    ("最後の列", { r0: 0, c0: 25, r1: 99, c1: 25, }, "Z:Z"),
+    ("全部", { r0: 0, c0: 0, r1: 99, c1: 25, }, "A1:Z100"),
+    ("右端の手前まで", { r0: 2, c0: 0, r1: 2, c1: 24, }, "A3:Y3"),
+    ("左端から始まらない", { r0: 2, c0: 1, r1: 2, c1: 25, }, "B3:Z3"),
+    ("結合 1 つ", { r0: 1, c0: 1, r1: 2, c1: 2, }, "B2"),
+  ]
+  for c in cases {
+    assert_eq(range_address(merges, c.1, 100, 26), c.2, msg=c.0)
   }
 }
 
@@ -261,6 +282,8 @@ fn step_rows(list : Array[Step]) -> Array[(String, Array[Int32])] {
       Format(sheet~, restyled~) => (sheet, restyled.map(r => r.at.row))
       Move(b) => (b.mv.from_sheet, [b.mv.from.start.row])
       Filter(sheet~, ..) => (sheet, [])
+      Sort(b) => (b.sheet, [b.range.start.row])
+      Lines(l) => (l.sheet, [])
     }
   })
 }
@@ -373,7 +396,8 @@ test "PointerKind::of_code: setup_editing の番号を読み、知らない番�
     (3, Some(Drag)),
     (4, Some(Release)),
     (5, Some(Hover)),
-    (6, None),
+    (6, Some(LinkPress)),
+    (7, None),
     (-1, None),
   ]
   for c in cases {
@@ -498,7 +522,7 @@ test "next_in_range: Enter は列の中を下へ、Tab は行の中を右へ回�
 fn written_of(s : Step) -> Array[@view.Written] {
   match s {
     Write(written~, ..) => written
-    Format(..) | Move(_) | Filter(..) => []
+    Format(..) | Move(_) | Filter(..) | Sort(_) | Lines(_) => []
   }
 }
 
@@ -694,6 +718,8 @@ fn sheet_of(s : Step) -> String {
   match s {
     Write(sheet~, ..) | Format(sheet~, ..) | Filter(sheet~, ..) => sheet
     Move(b) => b.mv.from_sheet
+    Sort(b) => b.sheet
+    Lines(l) => l.sheet
   }
 }
 
@@ -719,7 +745,7 @@ test "format_refusal と dropped_steps_text: 帯に出す断りと知らせ" {
   assert_eq(
     dropped_steps_text(3),
     Some(
-      "ほかで行か列が消されたので、そこに書いた 3 件の操作を元に戻せなくなった",
+      "ほかで行、列、範囲かシートが動いたので、その前に行った 3 件の操作を元に戻せなくなった",
     ),
   )
 }
@@ -812,22 +838,22 @@ test "移動の 1 歩: 行かシートの編集が触れるシートなら捨て
     (
       "名前の変更: 先のシート",
       "S",
-      h => h.apply_sheet_edit(Rename(from="S", to="S2")),
+      h => h.apply_sheet_edit(Rename(from="S", to="S2"), sheets=[]),
       false,
     ),
     (
       "削除: 元のシート",
       "S",
-      h => h.apply_sheet_edit(Delete(name="T")),
+      h => h.apply_sheet_edit(Delete(name="T"), sheets=[]),
       false,
     ),
     (
       "名前の変更: 関わらないシート",
       "S",
-      h => h.apply_sheet_edit(Rename(from="U", to="U2")),
+      h => h.apply_sheet_edit(Rename(from="U", to="U2"), sheets=[]),
       true,
     ),
-    ("足す", "S", h => h.apply_sheet_edit(Add(name="S")), true),
+    ("足す", "S", h => h.apply_sheet_edit(Add(name="S"), sheets=[]), true),
   ]
   for c in cases {
     let h : History = { undo: [move_step(c.1)], redo: [move_step(c.1)], }
@@ -868,4 +894,420 @@ test "フィルターの 1 歩: 返事の before に sheet を足して戻し、
     "before": { "filter": null, "rows": [] },
   }
   assert_true(step_of_reply(FilterApi, same) is None)
+}
+
+///|
+test "並べ替えの 1 歩: 返事の undo を client だけ替えて送り、undo が null なら積まない" {
+  let undo : Json = {
+    "sheet": "S",
+    "range": "A2:B4",
+    "rows": [3, 2, 4],
+    "base": 7,
+  }
+  let step = step_of_reply(SortApi, { "version": 7, "sheet": "S", "undo": undo }).unwrap()
+  assert_eq(step.api().path(), "/api/sort")
+  assert_eq(revert_request(step, "c"), {
+    "sheet": "S",
+    "range": "A2:B4",
+    "rows": [3, 2, 4],
+    "client": "c",
+    "base": 7,
+  })
+  assert_true(step_of_reply(SortApi, { "version": 7, "undo": null }) is None)
+}
+
+///|
+test "line_step_of_reply: 挿入と削除は返事の undo を逆の口へ、隠すと大きさは before を 1 つずつ戻し、戻せない削除は歩にしない" {
+  let ins = line_step_of_reply(
+    "/api/rows/insert",
+    { "sheet": "S", "at": 2, "count": 3 },
+    {
+      "version": 5,
+      "sheet": "S",
+      "edit": { "axis": "rows", "kind": "insert", "at": 2, "count": 3 },
+      "undo": { "sheet": "S", "at": 2, "count": 3, "base": 5 },
+    },
+  ).unwrap()
+  assert_eq(ins.undo, [
+    ("/api/rows/delete", { "sheet": "S", "at": 2, "count": 3, "base": 5 }),
+  ])
+  assert_eq(ins.redo, [
+    ("/api/rows/insert", { "sheet": "S", "at": 2, "count": 3, "base": 5 }),
+  ])
+  let del = line_step_of_reply(
+    "/api/cols/delete",
+    { "sheet": "S", "at": 1, "count": 2 },
+    {
+      "version": 7,
+      "sheet": "S",
+      "edit": { "axis": "cols", "kind": "delete", "at": 1, "count": 2 },
+      "undo": { "sheet": "S", "at": 1, "count": 2, "base": 7, "deleted": 7 },
+    },
+  ).unwrap()
+  assert_eq(del.undo, [
+    (
+      "/api/cols/insert",
+      { "sheet": "S", "at": 1, "count": 2, "base": 7, "deleted": 7 },
+    ),
+  ])
+  assert_eq(del.redo, [
+    ("/api/cols/delete", { "sheet": "S", "at": 1, "count": 2, "base": 7 }),
+  ])
+  let blocked = line_step_of_reply(
+    "/api/rows/delete",
+    { "sheet": "S", "at": 2 },
+    {
+      "version": 5,
+      "sheet": "S",
+      "edit": { "axis": "rows", "kind": "delete", "at": 2, "count": 1 },
+      "undo": null,
+    },
+  )
+  assert_true(blocked is None)
+  let hid = line_step_of_reply(
+    "/api/rows/hidden",
+    { "sheet": "S", "at": 1, "count": 3, "hidden": true },
+    {
+      "version": 6,
+      "sheet": "S",
+      "before": [
+        { "at": 1, "count": 1, "hidden": false, "expect": true },
+        { "at": 2, "count": 2, "hidden": true, "expect": true },
+      ],
+    },
+  ).unwrap()
+  assert_eq(hid.undo.map(p => p.1), [
+    {
+      "at": 1,
+      "count": 1,
+      "hidden": false,
+      "expect": true,
+      "sheet": "S",
+      "base": 6,
+    },
+    {
+      "at": 2,
+      "count": 2,
+      "hidden": true,
+      "expect": true,
+      "sheet": "S",
+      "base": 6,
+    },
+  ])
+  assert_true(
+    line_step_of_reply("/api/rows/hidden", {}, {
+      "version": 6,
+      "sheet": "S",
+      "before": [],
+    })
+    is None,
+  )
+}
+
+///|
+test "next_line_step: 挿入と削除は最後の返事の undo を逆の本文にし、ほかは base を替え、やり直した削除が戻せなければ None" {
+  let del_edit : Json = {
+    "axis": "rows",
+    "kind": "delete",
+    "at": 2,
+    "count": 1,
+  }
+  let ins_edit : Json = {
+    "axis": "rows",
+    "kind": "insert",
+    "at": 2,
+    "count": 1,
+  }
+  let step : LineStep = {
+    sheet: "S",
+    undo: [
+      (
+        "/api/rows/insert",
+        { "sheet": "S", "at": 2, "count": 1, "base": 5, "deleted": 5 },
+      ),
+    ],
+    redo: [
+      ("/api/rows/delete", { "sheet": "S", "at": 2, "count": 1, "base": 5 }),
+    ],
+    made: 5,
+  }
+  let hid : LineStep = {
+    sheet: "S",
+    undo: [
+      (
+        "/api/rows/hidden",
+        { "sheet": "S", "at": 1, "hidden": false, "base": 3 },
+      ),
+    ],
+    redo: [
+      ("/api/rows/hidden", { "sheet": "S", "at": 1, "hidden": true, "base": 3 }),
+    ],
+    made: 3,
+  }
+  // (名前, 歩, undo か, 最後の返事の版, 最後の返事, 次の歩の (undo, redo))
+  let cases : Array[
+    (
+      String,
+      LineStep,
+      Bool,
+      Int32,
+      Json,
+      (Array[(String, Json)], Array[(String, Json)])?,
+    ),
+  ] = [
+    (
+      "削除を戻すと、redo は挿入の返事の undo（削除）",
+      step,
+      true,
+      6,
+      {
+        "edit": ins_edit,
+        "undo": { "sheet": "S", "at": 2, "count": 1, "base": 6 },
+      },
+      Some(
+        (
+          [
+            (
+              "/api/rows/insert",
+              { "sheet": "S", "at": 2, "count": 1, "base": 6, "deleted": 5 },
+            ),
+          ],
+          [
+            (
+              "/api/rows/delete",
+              { "sheet": "S", "at": 2, "count": 1, "base": 6 },
+            ),
+          ],
+        ),
+      ),
+    ),
+    (
+      "削除をやり直すと、undo は新しい控えの版を指す",
+      step,
+      false,
+      7,
+      {
+        "edit": del_edit,
+        "undo": { "sheet": "S", "at": 2, "count": 1, "base": 7, "deleted": 7 },
+      },
+      Some(
+        (
+          [
+            (
+              "/api/rows/insert",
+              { "sheet": "S", "at": 2, "count": 1, "base": 7, "deleted": 7 },
+            ),
+          ],
+          [
+            (
+              "/api/rows/delete",
+              { "sheet": "S", "at": 2, "count": 1, "base": 7 },
+            ),
+          ],
+        ),
+      ),
+    ),
+    (
+      "やり直した削除が戻せなければ積まない",
+      step,
+      false,
+      7,
+      { "edit": del_edit, "undo": null },
+      None,
+    ),
+    (
+      "隠すは base を替える",
+      hid,
+      true,
+      4,
+      { "sheet": "S" },
+      Some(
+        (
+          [
+            (
+              "/api/rows/hidden",
+              { "sheet": "S", "at": 1, "hidden": false, "base": 4 },
+            ),
+          ],
+          [
+            (
+              "/api/rows/hidden",
+              { "sheet": "S", "at": 1, "hidden": true, "base": 4 },
+            ),
+          ],
+        ),
+      ),
+    ),
+  ]
+  for c in cases {
+    assert_eq(
+      next_line_step(c.1, c.2, c.3, c.4).map(s => (s.undo, s.redo)),
+      c.5,
+      msg=c.0,
+    )
+  }
+}
+
+///|
+test "delete_blocked と restore_skipped_text: undo が null の削除だけ戻せない、書き戻さなかった数を伝える" {
+  let edit = (kind : String) => {
+    let j : Json = { "axis": "cols", "kind": kind, "at": 0, "count": 1 }
+    j
+  }
+  assert_eq(
+    delete_blocked({
+      "edit": edit("delete"),
+      "undo": null,
+      "undo_blocked": "表に掛かる",
+    }),
+    Some("この削除は元に戻せない（表に掛かる）"),
+  )
+  assert_eq(
+    delete_blocked({ "edit": edit("delete"), "undo": null }),
+    Some("この削除は元に戻せない"),
+  )
+  assert_eq(delete_blocked({ "edit": edit("insert"), "undo": null }), None)
+  assert_eq(delete_blocked({ "edit": edit("delete"), "undo": {} }), None)
+  assert_eq(restore_skipped_text({ "restored": { "skipped": [] } }), "")
+  assert_eq(
+    restore_skipped_text({
+      "restored": {
+        "skipped": [{ "part": "names" }, { "sheet": "S", "at": "A1" }],
+      },
+    }),
+    "削除を元に戻したが、削除の後にほかで変わった 2 か所（結合、規則、名前、式など）は書き戻さなかった",
+  )
+}
+
+///|
+test "行と列の 1 歩: どのシートの行の編集かシートの編集でも捨て、自分の編集が起こした event（同じ版）では残す" {
+  let line : @core.LineEdit = Insert(axis=Rows, at=0, count=1)
+  let step = () => {
+    Step::Lines({
+      sheet: "S",
+      undo: [
+        ("/api/rows/delete", { "sheet": "S", "at": 0, "count": 1, "base": 5 }),
+      ],
+      redo: [
+        ("/api/rows/insert", { "sheet": "S", "at": 0, "count": 1, "base": 5 }),
+      ],
+      made: 5,
+    })
+  }
+  // (名前, 編集, 残るか)
+  let cases : Array[(String, (History) -> Int32, Bool)] = [
+    ("自分の挿入の event", h => h.shift_lines("S", line, version=5), true),
+    (
+      "同じシートの後の行の編集",
+      h => h.shift_lines("S", line, version=6),
+      false,
+    ),
+    (
+      "ほかのシートの行の編集",
+      h => h.shift_lines("T", line, version=6),
+      false,
+    ),
+    (
+      "名前の変更",
+      h => h.apply_sheet_edit(Rename(from="S", to="S2"), sheets=[]),
+      false,
+    ),
+    ("削除", h => h.apply_sheet_edit(Delete(name="S"), sheets=[]), false),
+    (
+      "ほかのシートの名前の変更",
+      h => h.apply_sheet_edit(Rename(from="U", to="U2"), sheets=[]),
+      false,
+    ),
+    ("足す", h => h.apply_sheet_edit(Add(name="U"), sheets=[]), false),
+  ]
+  for c in cases {
+    let h : History = { undo: [step()], redo: [step()], }
+    let dropped = (c.1)(h)
+    assert_eq(h.undo.length() == 1, c.2, msg=c.0)
+    assert_eq(dropped, if c.2 { 0 } else { 2 }, msg=c.0)
+  }
+}
+
+///|
+test "drop_stale_rows: 版を持つ歩（行と列、並べ替え）のうち、版が event の版より小さいものを捨てる" {
+  let lines = (made : Int32) => {
+    Step::Lines({ sheet: "S", undo: [], redo: [], made, })
+  }
+  let sorted = (base : Int32?) => {
+    Step::Sort({
+      sheet: "S",
+      range: @core.Range::parse("A1:B3").unwrap(),
+      how: Rows([2, 1, 3]),
+      restore: [],
+      client: "",
+      base,
+    })
+  }
+  // (名前, 歩, 版 5 の event の後に残るか)
+  let cases : Array[(String, Step, Bool)] = [
+    ("この版の行の歩", lines(5), true),
+    ("event より後に届いた返事の行の歩", lines(6), true),
+    ("前の版の行の歩", lines(4), false),
+    ("前の版の並べ替え", sorted(Some(4)), false),
+    ("版の無い並べ替え", sorted(None), true),
+    ("移動（本文は版を持たない）", move_step("S"), true),
+    ("書き込み", Step::Write(sheet="S", written=[]), true),
+  ]
+  for c in cases {
+    for in_undo in [true, false] {
+      let h : History = if in_undo {
+        { undo: [c.1], redo: [], }
+      } else {
+        { undo: [], redo: [c.1], }
+      }
+      let dropped = h.drop_stale_rows(5)
+      assert_eq(
+        h.undo.length() + h.redo.length() == 1,
+        c.2,
+        msg="\{c.0} \{in_undo}",
+      )
+      assert_eq(dropped, if c.2 { 0 } else { 1 }, msg="\{c.0} \{in_undo}")
+    }
+  }
+}
+
+///|
+test "hint_parts: n 番目の引数を太くし、... を越えたら ... の前、... が無く越えたら太くしない" {
+  let sum = ["number1", "[number2]", "..."]
+  let bold = (parts : Array[(String, Bool)]) => {
+    parts.filter(p => p.1).map(p => p.0)
+  }
+  let cases : Array[(String, Array[String], Int32, Array[String])] = [
+    ("SUM", sum, 0, ["number1"]),
+    ("SUM", sum, 1, ["[number2]"]),
+    ("SUM", sum, 5, ["[number2]"]),
+    ("ROUND", ["number", "num_digits"], 2, []),
+    ("TODAY", [], 0, []),
+  ]
+  for c in cases {
+    assert_eq(bold(hint_parts(c.0, c.1, c.2)), c.3, msg="\{c.0} \{c.2}")
+  }
+  assert_eq(
+    hint_parts("ROUND", ["number", "num_digits"], 1).map(p => p.0).join(""),
+    "ROUND(number, num_digits)",
+  )
+  assert_eq(hint_parts("TODAY", [], 0).map(p => p.0).join(""), "TODAY()")
+}
+
+///|
+test "suggest_json: 選んだ候補が入るように 8 件ずつ見せ、候補もヒントも無ければ null" {
+  let names = Array::makei(12, i => "F\{i}")
+  let first = (active : Int32) => {
+    let s : Suggest = { start: 1, names, active, }
+    match suggest_json(Some(s), []) {
+      Object(o) => o.get("first")
+      _ => None
+    }
+  }
+  assert_eq(first(0), Some(Json::number(0.0)))
+  assert_eq(first(7), Some(Json::number(0.0)))
+  assert_eq(first(8), Some(Json::number(1.0)))
+  assert_eq(first(11), Some(Json::number(4.0)))
+  assert_eq(suggest_json(None, []), Json::null())
+  assert_true(suggest_json(None, [("SUM(", false)]) is Object(_))
 }

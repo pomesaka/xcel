@@ -150,7 +150,7 @@ fn value_type(v : @core.Value) -> String {
 }
 
 ///|
-/// セルの見え方の欄（value、text、text_error、formula、array、date）。read と diff の before/after が共有する。
+/// セルの見え方の欄（value、text、text_error、formula、array、google、date）。read と diff の before/after が共有する。
 fn cell_fields(obj : Map[String, Json], v : @view.CellView) -> Unit {
   obj["value"] = @view.value_json(v.value)
   obj["text"] = Json::string(v.text)
@@ -163,6 +163,9 @@ fn cell_fields(obj : Map[String, Json], v : @view.CellView) -> Unit {
       Array(r) => obj["array"] = Json::string(r.to_a1())
       Spill(r) if r.start != r.end => obj["spill"] = Json::string(r.to_a1())
       _ => ()
+    }
+    if @view.google_original(f.text) is Some(g) {
+      obj["google"] = g.to_json()
     }
   }
   if v.date is Some(d) {

@@ -607,11 +607,7 @@ fn Sheet::plan_line_edit(
               guard row < MAX_ROWS else { break }
               let cells = RowCells::new()
               for p in styled {
-                cells.set(p.0, {
-                  value: Empty,
-                  formula: None,
-                  style: p.1.style,
-                })
+                cells.set(p.0, Cell::new(Empty, style=p.1.style))
               }
               // 隠すとグループの畳みの印は写さない（見出しの行の印で、入れた行には付かない）
               let info = src.info.map(i => {
@@ -631,11 +627,7 @@ fn Sheet::plan_line_edit(
             for k in 0..<count {
               let col = at + k
               guard col < MAX_COLS else { break }
-              p.1.cells.set(col, {
-                value: Empty,
-                formula: None,
-                style: c.style,
-              })
+              p.1.cells.set(col, Cell::new(Empty, style=c.style))
             }
           }
         }
@@ -843,7 +835,7 @@ fn Sheet::commit_line_edit(
   for p in plan.formulas {
     let (at, f, _) = p
     if self.get(at) is Some(c) {
-      self.set(at, { ..c, formula: Some(f), }) |> ignore
+      self.set(at, c.with_formula(Some(f))) |> ignore
     }
     report.rewritten.push((self.name, at))
   }

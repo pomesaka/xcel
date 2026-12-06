@@ -171,11 +171,10 @@ fn random_spill(rng : Rng, slot : Int32) -> String {
 
 ///|
 fn spill_cell(at : @core.CellRef, f : String) -> @core.Cell {
-  {
-    value: Empty,
-    formula: Some({ text: f, kind: Spill({ start: at, end: at, }), }),
-    style: 0,
-  }
+  @core.Cell::new(Empty, formula={
+    text: f,
+    kind: Spill({ start: at, end: at, }),
+  })
 }
 
 ///|
@@ -192,10 +191,7 @@ fn put_spills(
   }
   for b, v in blockers {
     sheet
-    .set(
-      @core.CellRef::parse(spill_blockers[b]).unwrap(),
-      @core.Cell::of_value(v),
-    )
+    .set(@core.CellRef::parse(spill_blockers[b]).unwrap(), @core.Cell::new(v))
     .unwrap()
   }
 }

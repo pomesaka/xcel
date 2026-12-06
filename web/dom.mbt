@@ -64,12 +64,13 @@ extern "js" fn on_scroll_and_resize(f : () -> Unit) -> Unit =
   #|  // 画面の倍率だけが変わったとき（別のモニターへ移したなど）は resize が来ないので、倍率の変化も見る
   #|  const watch_dpr = () => matchMedia(`(resolution: ${devicePixelRatio}dppx)`).addEventListener("change", () => { f(); watch_dpr(); }, { once: true });
   #|  watch_dpr();
-  #|  // 帯の高さ（折り返すと変わる）に格子の上端を合わせる
+  #|  // 帯の高さ（折り返すと変わる）に格子の上端を合わせる。最初の値はすぐに入れる。ResizeObserver の知らせは
+  #|  // 最初の描画（requestAnimationFrame）より後に届き、それまで --band-h の無い #scroller は中身（#spacer）の高さまで
+  #|  // 伸びるので、全部の行が見えるとして塊を取ってしまう
   #|  const band = document.getElementById("band");
-  #|  new ResizeObserver(() => {
-  #|    document.documentElement.style.setProperty("--band-h", band.offsetHeight + "px");
-  #|    f();
-  #|  }).observe(band);
+  #|  const fit_band = () => document.documentElement.style.setProperty("--band-h", band.offsetHeight + "px");
+  #|  fit_band();
+  #|  new ResizeObserver(() => { fit_band(); f(); }).observe(band);
   #|}
 
 ///|
@@ -109,6 +110,18 @@ extern "js" fn listen_events(
 ///|
 extern "js" fn set_status(text : String) -> Unit =
   #|(text) => { document.getElementById("status").textContent = text; }
+
+///|
+/// リンクを開く。http と https は別のタブで（開いた先から元の画面を触らせない）、mailto はメールのアプリに渡す。
+/// ブラウザがポップアップを止めたら false。
+extern "js" fn open_link(url : String) -> Bool =
+  #|(url) => {
+  #|  if (/^mailto:/i.test(url)) { const a = document.createElement("a"); a.href = url; a.click(); return true; }
+  #|  const w = window.open(url, "_blank");
+  #|  if (!w) return false;
+  #|  w.opener = null;
+  #|  return true;
+  #|}
 
 ///|
 extern "js" fn set_file_name(text : String) -> Unit =
@@ -229,13 +242,16 @@ extern "js" fn encode_component(s : String) -> String = "(s) => encodeURICompone
 /// - on_input(from_bar): editor か数式バーの文字が変わった（打った、変換を確定した）。もう一方へ同じ文字を写してから呼ぶ
 /// - on_pointer(x, y, kind): 格子を押した。x、y は格子の左上からの CSS ピクセル。スクロールバーの上は渡さない。
 ///   kind は 0 押した、1 ダブルクリック、2 Shift を押しながら押した、3 押したまま動かした（ドラッグ）、4 離した、
-///   5 押さずに格子の上で動かした
+///   5 押さずに格子の上で動かした、6 ⌘（Mac の外では Ctrl）を押しながら押した（リンクを開く）
+/// - on_drag_tick(x, y, w, h): 押したまま動かしている間、毎フレーム呼ぶ（端での自動スクロール）。x、y は格子の左上からの
+///   指の位置で、格子の外でも切り詰めない。w、h は見える格子の大きさ。false を返したら、指が次に動くまで呼ばない
 extern "js" fn setup_editing(
   on_key : (String, Bool, Bool, Bool) -> Bool,
   on_input : (Bool) -> Unit,
   on_pointer : (Double, Double, Int32) -> Unit,
+  on_drag_tick : (Double, Double, Double, Double) -> Bool,
 ) -> Unit =
-  #|(on_key, on_input, on_pointer) => {
+  #|(on_key, on_input, on_pointer, on_drag_tick) => {
   #|  const ed = document.getElementById("editor"), bar = document.getElementById("input");
   #|  const sc = document.getElementById("scroller");
   #|  for (const [el, from_bar] of [[ed, false], [bar, true]]) {
@@ -255,7 +271,12 @@ extern "js" fn setup_editing(
   #|    const x = e.clientX - r.left, y = e.clientY - r.top;
   #|    return x < sc.clientWidth && y < sc.clientHeight ? [x, y] : null;
   #|  };
-  #|  let dragging = false;
+  #|  let dragging = false, raw = null, ticking = false;
+  #|  // 指が止まっていても、端の外にある間はスクロールを続ける
+  #|  const tick = () => {
+  #|    if (dragging && raw && on_drag_tick(raw[0], raw[1], sc.clientWidth, sc.clientHeight)) requestAnimationFrame(tick);
+  #|    else ticking = false;
+  #|  };
   #|  const clamped = (e) => {
   #|    const r = sc.getBoundingClientRect();
   #|    return [Math.min(Math.max(e.clientX - r.left, 0), sc.clientWidth - 1), Math.min(Math.max(e.clientY - r.top, 0), sc.clientHeight - 1)];
@@ -265,9 +286,12 @@ extern "js" fn setup_editing(
   #|    const p = at(e); if (!p || e.button !== 0) return;
   #|    // 押しても editor から focus を外さない（キーを受け続けるため）
   #|    e.preventDefault();
-  #|    on_pointer(p[0], p[1], e.shiftKey ? 2 : 0);
+  #|    // Mac の Ctrl を押しながらの押しは右クリック（メニュー）なので、リンクは ⌘ で開く
+  #|    const link = /Mac/.test(navigator.platform) ? e.metaKey : e.ctrlKey;
+  #|    on_pointer(p[0], p[1], e.shiftKey ? 2 : link ? 6 : 0);
   #|    dragging = true;
-  #|    ed.focus({ preventScroll: true });
+  #|    if (!window.__xcelKeepFocus) ed.focus({ preventScroll: true });
+  #|    window.__xcelKeepFocus = false;
   #|  });
   #|  // 格子の外へ出ても範囲を広げ続け（見出しの境は大きさを変え続け）、どこで離しても終える
   #|  window.addEventListener("mousemove", (e) => {
@@ -276,6 +300,9 @@ extern "js" fn setup_editing(
   #|    if ((e.buttons & 1) === 0) { release(e); return; }
   #|    const p = clamped(e);
   #|    on_pointer(p[0], p[1], 3);
+  #|    const r = sc.getBoundingClientRect();
+  #|    raw = [e.clientX - r.left, e.clientY - r.top];
+  #|    if (!ticking) { ticking = true; requestAnimationFrame(tick); }
   #|  });
   #|  window.addEventListener("mouseup", release);
   #|  sc.addEventListener("dblclick", (e) => { const p = at(e); if (p) on_pointer(p[0], p[1], 1); });
@@ -378,3 +405,151 @@ extern "js" fn caret_to_end_in_bar() -> Unit =
 /// 格子の上のカーソル。"" は既定（見出しの境の上だけ col-resize か row-resize にする）。
 extern "js" fn set_grid_cursor(cursor : String) -> Unit =
   #|(cursor) => { const s = document.getElementById("scroller"); if (s.style.cursor !== cursor) s.style.cursor = cursor; }
+
+///|
+/// editor と数式バーの文字の一部に色を付ける。input は文字に色を付けられないので、同じ位置に同じ書体で文字を描いた
+/// 写し（.ref-mirror）を重ね、input の文字は透かす（カーソルと選んだ文字の地は input が描く）。
+/// spans は `[[始まり, 終わり, 色], …]`（UTF-16 の位置）の JSON。空なら写しを隠し、input の文字を戻す。
+extern "js" fn paint_input_spans(spans : String) -> Unit =
+  #|(json) => {
+  #|  const spans = JSON.parse(json);
+  #|  for (const id of ["editor", "input"]) {
+  #|    const el = document.getElementById(id);
+  #|    let m = el.__mirror;
+  #|    if (!m) {
+  #|      m = document.createElement("div"); m.className = "ref-mirror"; m.setAttribute("aria-hidden", "true"); m.hidden = true;
+  #|      el.after(m); el.__mirror = m;
+  #|      // カーソルを矢印で動かしただけでも input は横にスクロールするので、選択が変わったときも合わせる
+  #|      const sync = () => { m.scrollLeft = el.scrollLeft; };
+  #|      el.addEventListener("scroll", sync);
+  #|      document.addEventListener("selectionchange", () => requestAnimationFrame(sync));
+  #|    }
+  #|    if (spans.length === 0) {
+  #|      if (!m.hidden) { m.hidden = true; el.classList.remove("ref-colored"); el.style.caretColor = ""; }
+  #|      continue;
+  #|    }
+  #|    el.classList.remove("ref-colored");
+  #|    const cs = getComputedStyle(el);
+  #|    const base = cs.color;
+  #|    el.style.caretColor = base;
+  #|    el.classList.add("ref-colored");
+  #|    // offsetLeft などは整数に丸めるので、editor の小数の位置とずれる。矩形の差で置く
+  #|    const r = el.getBoundingClientRect(), p = (m.offsetParent || document.body).getBoundingClientRect();
+  #|    const pb = m.offsetParent ? m.offsetParent.clientLeft : 0, pt = m.offsetParent ? m.offsetParent.clientTop : 0;
+  #|    Object.assign(m.style, {
+  #|      left: (r.left - p.left - pb) + "px", top: (r.top - p.top - pt) + "px", width: r.width + "px", height: r.height + "px",
+  #|      font: cs.font, letterSpacing: cs.letterSpacing, color: base, zIndex: cs.zIndex,
+  #|      padding: cs.padding, borderStyle: "solid", borderWidth: cs.borderWidth,
+  #|      lineHeight: (el.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom)) + "px",
+  #|    });
+  #|    const v = el.value;
+  #|    m.textContent = "";
+  #|    let at = 0;
+  #|    for (const [s, e, color] of spans) {
+  #|      if (s > at) m.append(v.slice(at, s));
+  #|      const sp = document.createElement("span"); sp.style.color = color; sp.textContent = v.slice(s, e); m.append(sp);
+  #|      at = e;
+  #|    }
+  #|    if (at < v.length) m.append(v.slice(at));
+  #|    m.hidden = false;
+  #|    m.scrollLeft = el.scrollLeft;
+  #|  }
+  #|}
+
+///|
+/// 打っている欄（数式バーに focus があれば数式バー、ほかは editor）の caret の位置（UTF-16）。
+extern "js" fn input_caret() -> Int32 =
+  #|() => {
+  #|  const a = document.activeElement;
+  #|  const el = a && a.id === "input" ? a : document.getElementById("editor");
+  #|  return el.selectionStart ?? el.value.length;
+  #|}
+
+///|
+/// editor と数式バーの文字を text にし、打っている欄の caret を caret に置く（input の知らせは出ない）。
+extern "js" fn set_input_text_caret(text : String, caret : Int32) -> Unit =
+  #|(text, caret) => {
+  #|  const ed = document.getElementById("editor"), bar = document.getElementById("input");
+  #|  ed.value = text; bar.value = text;
+  #|  const el = document.activeElement === bar ? bar : ed;
+  #|  el.focus({ preventScroll: true });
+  #|  el.setSelectionRange(caret, caret);
+  #|}
+
+///|
+/// 次の格子の押しで、editor へ focus を移さない（setup_editing の mousedown が見る）。
+extern "js" fn keep_focus_once() -> Unit = "() => { window.__xcelKeepFocus = true; }"
+
+///|
+/// 関数の名前の候補とヒントの面を作る。候補を押すと on_pick(番号)、caret が動くと on_caret を呼ぶ。
+extern "js" fn setup_suggest(
+  on_pick : (Int32) -> Unit,
+  on_caret : () -> Unit,
+) -> Unit =
+  #|(on_pick, on_caret) => {
+  #|  const pop = document.createElement("div");
+  #|  pop.id = "fn-suggest"; pop.hidden = true;
+  #|  const list = document.createElement("div"); list.className = "fn-list"; list.setAttribute("role", "listbox"); list.setAttribute("aria-label", "関数の候補");
+  #|  const hint = document.createElement("div"); hint.className = "fn-hint";
+  #|  pop.append(list, hint);
+  #|  document.body.append(pop);
+  #|  // 押しても editor から focus を外さない
+  #|  pop.addEventListener("mousedown", (e) => e.preventDefault());
+  #|  list.addEventListener("click", (e) => {
+  #|    const b = e.target.closest("[data-k]"); if (b) on_pick(Number(b.dataset.k));
+  #|  });
+  #|  // editor と数式バーを、候補の一覧を持つ combobox として読み上げに伝える
+  #|  for (const id of ["editor", "input"]) {
+  #|    const el = document.getElementById(id);
+  #|    el.setAttribute("role", "combobox"); el.setAttribute("aria-autocomplete", "list");
+  #|    el.setAttribute("aria-controls", "fn-list"); el.setAttribute("aria-expanded", "false");
+  #|  }
+  #|  list.id = "fn-list";
+  #|  window.__xcelSuggest = { pop, list, hint };
+  #|  let last = -1;
+  #|  document.addEventListener("selectionchange", () => {
+  #|    const a = document.activeElement;
+  #|    if (!a || (a.id !== "editor" && a.id !== "input")) return;
+  #|    if (a.selectionStart !== last) { last = a.selectionStart; on_caret(); }
+  #|  });
+  #|}
+
+///|
+/// 候補とヒントの面を、打っている欄（数式バーに focus があれば数式バー、ほかは editor）の下に出す。json が null なら閉じる。
+extern "js" fn show_suggest(json : String) -> Unit =
+  #|(json) => {
+  #|  const s = window.__xcelSuggest; if (!s) return;
+  #|  const d = JSON.parse(json);
+  #|  const expand = (open, active) => {
+  #|    for (const id of ["editor", "input"]) {
+  #|      const el = document.getElementById(id);
+  #|      el.setAttribute("aria-expanded", open ? "true" : "false");
+  #|      if (active) el.setAttribute("aria-activedescendant", active); else el.removeAttribute("aria-activedescendant");
+  #|    }
+  #|  };
+  #|  if (!d) { s.pop.hidden = true; expand(false, null); return; }
+  #|  s.list.replaceChildren(...d.items.map((it, i) => {
+  #|    const b = document.createElement("div");
+  #|    b.className = "fn-item"; b.setAttribute("role", "option"); b.dataset.k = String(d.first + i); b.id = "fn-opt-" + (d.first + i);
+  #|    b.setAttribute("aria-selected", it.active ? "true" : "false");
+  #|    b.textContent = it.name;
+  #|    return b;
+  #|  }));
+  #|  s.list.hidden = d.items.length === 0;
+  #|  s.hint.replaceChildren(...d.hint.map(([t, bold]) => {
+  #|    const e = document.createElement(bold ? "b" : "span"); e.textContent = t; return e;
+  #|  }));
+  #|  s.hint.hidden = d.hint.length === 0;
+  #|  const a = document.activeElement;
+  #|  const el = a && a.id === "input" ? a : document.getElementById("editor");
+  #|  const r = el.getBoundingClientRect();
+  #|  s.pop.style.left = r.left + "px"; s.pop.style.top = (r.bottom + 2) + "px";
+  #|  s.pop.hidden = false;
+  #|  const act = d.items.findIndex((it) => it.active);
+  #|  expand(d.items.length > 0, act >= 0 ? "fn-opt-" + (d.first + act) : null);
+  #|}
+
+///|
+/// 数式バーの右に、Google の書き出しの元の式を出す。空なら隠す。長くて切れた文字は title で全部見せる。
+extern "js" fn set_google_source(text : String) -> Unit =
+  #|(text) => { const el = document.getElementById("google-src"); el.textContent = text; el.title = text; el.hidden = text === ""; }

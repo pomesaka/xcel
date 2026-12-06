@@ -221,7 +221,7 @@ fn format_selection(app : App, action : FormatAction) -> Unit {
     fn(step) {
       app.history.wrote(step)
       // 当てた結果は格子に出るので、画面には出さず読み上げだけにする
-      announce("\{range_address(sv.merges, m)} の書式を変えた", false)
+      announce("\{sheet_address(sv, m)} の書式を変えた", false)
     },
     fn() { () },
   )

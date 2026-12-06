@@ -115,12 +115,12 @@ async fn main {
       .references()
       .iter()
       .any(r => {
-        let sheet = r.sheet.unwrap_or(key.sheet).to_lower()
+        let sheets = ref_sheets(r, key.sheet, wb).map(n => n.to_lower())
         mismatched
         .iter()
         .any(o => {
           o.0 != key &&
-          o.0.sheet.to_lower() == sheet &&
+          sheets.contains(o.0.sheet.to_lower()) &&
           r.range.contains(o.0.at)
         })
       })
@@ -149,12 +149,11 @@ async fn main {
     let expr = @formula.parse(e.2) catch { _ => continue }
     for r in expr.references() {
       if r.range.start == r.range.end {
-        let k : @calc.CellKey = {
-          sheet: r.sheet.unwrap_or(e.0.sheet),
-          at: r.range.start,
-        }
-        if !saved_map.contains(k) {
-          readers[k] = readers.get(k).unwrap_or(0) + 1
+        for sheet in ref_sheets(r, e.0.sheet, wb) {
+          let k : @calc.CellKey = { sheet, at: r.range.start, }
+          if !saved_map.contains(k) {
+            readers[k] = readers.get(k).unwrap_or(0) + 1
+          }
         }
       }
     }
@@ -172,7 +171,7 @@ async fn main {
       let cell = wb
         .sheet(k.sheet)
         .bind(s => s.get(k.at))
-        .unwrap_or(@core.Cell::of_value(Empty))
+        .unwrap_or(@core.Cell::new(Empty))
       calc
       .set_cell(k.sheet, k.at, cell)
       .map(r => r.changed.length())
@@ -192,7 +191,7 @@ async fn main {
     let cell = wb
       .sheet(k.sheet)
       .bind(s => s.get(k.at))
-      .unwrap_or(@core.Cell::of_value(Empty))
+      .unwrap_or(@core.Cell::new(Empty))
     let t = @bench.monotonic_clock_start()
     let r = calc.set_cell(k.sheet, k.at, cell)
     let dt = @bench.monotonic_clock_end(t) / 1000.0
@@ -411,6 +410,7 @@ fn shape(x : @formula.Expr) -> String {
     Error(_) => "エラー"
     Cell(_) => "セル"
     Area(_) => "範囲"
+    Ref3d(_) => "3D 参照"
     Name(_) => "名前"
     OptionalParam(_) => "省ける引数"
     Unary(_, y) | Percent(y) | Paren(y) => shape(y)
@@ -427,6 +427,7 @@ fn shape(x : @formula.Expr) -> String {
 fn op_text(op : @formula.BinaryOp) -> String {
   match op {
     Range => ":"
+    Intersect => " "
     Pow => "^"
     Mul => "*"
     Div => "/"
@@ -483,4 +484,18 @@ fn text_class(t : String) -> String {
     parts.push("その他")
   }
   parts.join("+")
+}
+
+///|
+/// 参照が読むシートの名前。シートを書かない参照は home、3D 参照はブックの並びで両端の間の全部。
+fn ref_sheets(
+  r : @formula.RefUse,
+  home : String,
+  wb : @core.Workbook,
+) -> Array[String] {
+  match r.sheet {
+    Here => [home]
+    Named(s) => [s]
+    Span(span) => span.resolve(wb.sheets().map(x => x.name())).unwrap_or([])
+  }
 }

@@ -3,11 +3,14 @@
 fn set_spill(calc : @calc.Calc, s : String, f : String) -> @calc.Report {
   let k = key(s)
   calc
-  .set_cell(k.sheet, k.at, {
-    value: Empty,
-    formula: Some({ text: f, kind: Spill({ start: k.at, end: k.at, }), }),
-    style: 0,
-  })
+  .set_cell(
+    k.sheet,
+    k.at,
+    @core.Cell::new(Empty, formula={
+      text: f,
+      kind: Spill({ start: k.at, end: k.at, }),
+    }),
+  )
   .unwrap()
 }
 
@@ -114,11 +117,8 @@ test "塞がれていれば #SPILL! で、ほかにこぼさず、塞いだ値�
 test "こぼれたセルに書いても断らず、持ち主は #SPILL!。空に戻すと再びこぼす" {
   // (書く中身, 説明)
   let cases : Array[(@core.Cell, String)] = [
-    (@core.Cell::of_value(n(7.0)), "値"),
-    (
-      { value: Empty, formula: Some(@core.Formula::normal("1+6")), style: 0, },
-      "式",
-    ),
+    (@core.Cell::new(n(7.0)), "値"),
+    (@core.Cell::new(Empty, formula=@core.Formula::normal("1+6")), "式"),
   ]
   for c in cases {
     let book = book_of([("D1", F("C3+100", Empty))])
@@ -225,16 +225,18 @@ test "開いたときは、値のあるこぼれる式を残し、値の無い�
   let sheet = book.sheet("Sheet1").unwrap()
   let put = (s : String, f : String, r : String, v : @core.Value) => {
     sheet
-    .set(key(s).at, {
-      value: v,
-      formula: Some({ text: f, kind: Spill(@core.Range::parse(r).unwrap()), }),
-      style: 0,
-    })
+    .set(
+      key(s).at,
+      @core.Cell::new(v, formula={
+        text: f,
+        kind: Spill(@core.Range::parse(r).unwrap()),
+      }),
+    )
     .unwrap()
   }
   // 保存された値は、xcel の計算と違っても残す
   put("C1", "SEQUENCE(A1)", "C1:C2", n(5.0))
-  sheet.set(key("C2").at, @core.Cell::of_value(n(6.0))).unwrap()
+  sheet.set(key("C2").at, @core.Cell::new(n(6.0))).unwrap()
   // 値の無い式はこぼす
   put("E1", "SEQUENCE(A1,1,10)", "E1", Empty)
   let calc = @calc.Calc::new(book, today=0)
@@ -451,7 +453,7 @@ test "結果の大きさの範囲に結合のセルがあれば #SPILL! にし�
   .set_cell(
     "Sheet1",
     @core.CellRef::parse("A1").unwrap(),
-    @core.Cell::of_value(n(2.0)),
+    @core.Cell::new(n(2.0)),
   )
   .unwrap()
   |> ignore
