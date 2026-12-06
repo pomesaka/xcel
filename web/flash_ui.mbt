@@ -555,9 +555,11 @@ fn go_to_flash(app : App, sheet : String, at : @core.Range?) -> Unit {
           app,
           sv,
           (r.start.row, r.start.col, r.start.row, r.start.col),
+          then=fn(app, sv) {
+            center_cell(app, sv, r.start.row, r.start.col)
+            reflash(app, sheet, r)
+          },
         )
-        center_cell(app, sv, r.start.row, r.start.col)
-        reflash(app, sheet, r)
       }
     Open(k) => {
       if at is Some(r) {
