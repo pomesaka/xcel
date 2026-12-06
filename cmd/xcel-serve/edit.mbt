@@ -476,6 +476,10 @@ fn cell_input_json(
   if validation_at_json(state, sheet, at) is Some(v) {
     o["validation"] = v
   }
+  // xlsx のメモ。画面がセルの横に札で出す（読むだけ）
+  if sheet.get(at) is Some({ note: Some(n), .. }) {
+    o["note"] = @view.note_json(n)
+  }
   // 画面が ⌘-クリックで開く行き先。HYPERLINK の式のセルにだけ付ける
   if state.calc.hyperlink_target(sheet.name(), at) is Some(link) {
     o["link"] = Json::string(link)
