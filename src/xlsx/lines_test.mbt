@@ -596,3 +596,67 @@ test "グループにした行と列の下か右を消して元に戻すと、�
     )
   }
 }
+
+///|
+/// 保存して読み直したモデルが今のモデルと同じか確かめる。固定した行を全部消した間だけは保存を断る
+/// （rows.mbt の freeze_views）ので、そのときは確かめない。
+fn check_saved(book : @xlsx.Book, what : String) -> Unit raise {
+  let frozen = book.workbook.sheet("S").unwrap().freeze()
+  match (Ok(book.save()) catch { e => Err(e) }) {
+    Ok(out) =>
+      assert_eq(
+        model_view(@xlsx.Book::open(out).workbook),
+        model_view(book.workbook),
+        msg=what,
+      )
+    Err(e) => assert_true(frozen is None, msg="\{what} \{e}")
+  }
+}
+
+///|
+test "乱数の行か列の削除を新しい方から元に戻すと、間に保存を挟んでも、保存して読み直したモデルが削除の前と同じ" {
+  let rng = @random.Rand::chacha8(seed=b"xcel-xlsx-delete-undo-roundtrip!")
+  let original = model_view(
+    @xlsx.Book::open(@testbook.build(rows_parts())).workbook,
+  )
+  let mut undone = 0
+  for i in 0..<60 {
+    let book = @xlsx.Book::open(@testbook.build(rows_parts()))
+    let calc = @calc.Calc::new(book.workbook, today=0)
+    let deleted = []
+    for _ in 0..<(1 + rng.int(limit=3)) {
+      let sheet = if rng.int(limit=4) == 0 { "T" } else { "S" }
+      let at = rng.int(limit=10)
+      let count = 1 + rng.int(limit=3)
+      let edit : @core.LineEdit = if rng.boolean() {
+        Delete(axis=Rows, at~, count~)
+      } else {
+        Delete(axis=Cols, at~, count~)
+      }
+      // 戻せない削除（ハイパーリンクの掛かる削除）と、保存で書き戻せない削除は、サーバーが受けない
+      if book.line_delete_loses(sheet, edit) is Some(_) ||
+        (Ok(book.check_line_edit(sheet, edit)) catch { _ => Err(()) }) is Err(_) {
+        continue
+      }
+      let (_, d) = calc.edit_lines(sheet, edit).unwrap()
+      deleted.push(d.unwrap())
+      if rng.boolean() {
+        check_saved(book, "\{i} after delete")
+      }
+    }
+    while deleted.pop() is Some(d) {
+      let (_, skipped) = calc.undo_delete(d).unwrap()
+      assert_eq(skipped, [], msg="\{i}")
+      undone += 1
+      if rng.boolean() {
+        check_saved(book, "\{i} after undo")
+      }
+    }
+    assert_eq(
+      model_view(@xlsx.Book::open(book.save()).workbook),
+      original,
+      msg="\{i}",
+    )
+  }
+  assert_true(undone > 60)
+}
