@@ -167,6 +167,12 @@ fn human_entry(
 }
 
 ///|
+/// セル key の、人から見た今の中身（human_entry）。シートが無ければ None。
+fn human_entry_of(state : State, key : @calc.CellKey) -> @view.Entry? {
+  state.book.sheet(key.sheet).map(s => human_entry(state, s, key.at))
+}
+
+///|
 /// 書いたセルを記録する。記録にまだ無いときだけ、書く直前の中身を残す（2 回目からは最初の中身のまま）。
 /// 操作の種類は前の操作に op を合わせ（WriteOp::then）、版は書くたびに、書いている書き込みが上げる版 version にする。
 fn ChangeLog::track(
@@ -544,6 +550,7 @@ fn apply_set(
         records,
         undoes=req.undoes,
         only=Some(wrote_keys),
+        now=k => human_entry_of(state, k),
       )
     }
     edits.version += 1

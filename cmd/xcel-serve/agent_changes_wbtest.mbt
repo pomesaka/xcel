@@ -835,10 +835,13 @@ test "記録: 書いた後に行を足して戻さないと、隣のセルの控
   let (status, _, _) = send(s, e, body)
   assert_eq(status, 200)
   assert_eq(entry_at(s, "Zeta", "C6"), Value(Number(2.0)))
-  // 控えは書き戻さず、今の記録のまま（人の C6 の記録は残る）。控えの C6（行を足す前の C6。人もエージェントも記録が無い）を
-  // 今の C6 に当てると、人の記録が消える
-  assert_true(e.human.cells.contains(zeta_key("C6")))
+  // 控えは書き戻さない。控えの C5（行を足す前の C5。エージェントの記録がある）を今の C5 に当てると、書いていない
+  // 今の C5 にエージェントの記録ができる
+  assert_false(e.agent.cells.contains(zeta_key("C5")))
   assert_false(e.agent.cells.contains(zeta_key("C6")))
+  // 控えが使えないので、今の中身が before に戻った人の記録（C6 はエージェントの 2、C7 は空）は捨てる
+  assert_false(e.human.cells.contains(zeta_key("C6")))
+  assert_false(e.human.cells.contains(zeta_key("C7")))
 }
 
 ///|
@@ -1049,6 +1052,44 @@ test "記録: op と styled は、記録を消してからそのセルを変え�
       agent_op(s, e, c.2),
       Some((Json::string(c.3.0), Json::boolean(c.3.1))),
       msg=c.0,
+    )
+  }
+}
+
+///|
+test "元に戻す書き込み: 控えがあれば操作の前の記録に戻し、控えが無ければ今の中身が before と同じ記録だけを捨てる" {
+  // 人が A1 を 1 → 2（版 1）、1（版 2。記録の before と同じ中身）、5（版 3）と書いた後に、版 undoes を元に戻す本文で
+  // A1 に value を書く。(説明, undoes, value, A1 の人の記録が残るか)
+  let cases : Array[(String, Int32, String, Bool)] = [
+    (
+      "控えがある: 版 3 の前の記録（before が 1）に戻す", 3, "1",
+      true,
+    ),
+    (
+      "控えが無い: 今の中身が before と同じなので捨てる", 99,
+      "1", false,
+    ),
+    (
+      "控えが無い: 今の中身が before と違うので残す", 99, "7", true,
+    ),
+  ]
+  for c in cases {
+    let (what, undoes, value, kept) = c
+    let s = write_state()
+    let e = Edits::new()
+    for v in ["2", "1", "5"] {
+      send(s, e, set_body("web", "A1", v)) |> ignore
+    }
+    let body = "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"A1\",\"value\":\{value}}],\"client\":\"web\",\"undoes\":\{undoes}}"
+    let (status, _, _) = send(s, e, body)
+    assert_eq(status, 200, msg=what)
+    assert_eq(
+      e.human.cells.contains({
+        sheet: "Zeta",
+        at: @core.CellRef::parse("A1").unwrap(),
+      }),
+      kept,
+      msg=what,
     )
   }
 }
