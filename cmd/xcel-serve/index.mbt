@@ -75,7 +75,8 @@ const INDEX_TAIL : String =
   #|    border: 1px solid var(--border); border-radius: var(--radius-card); background: var(--popover); color: var(--popover-foreground);
   #|    box-shadow: var(--shadow-md); display: flex; align-items: flex-start; gap: var(--space-1); padding-right: 0; }
   #|  #status[hidden] { display: none; }
-  #|  #status-text { margin: 0; padding-top: var(--space-1); }
+  #|  /* 文は縮めて折り返す。長いパスで縮まないと、閉じるボタンを吹き出しと画面の外へ押し出す */
+  #|  #status-text { flex: 1 1 auto; min-width: 0; margin: 0; padding-top: var(--space-1); overflow-wrap: anywhere; }
   #|  /* 断りは次の操作まで残るので、人が閉じられるようにする。色は帯でなく吹き出しの対 */
   #|  #status-close { all: unset; box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; flex: none;
   #|    width: var(--control-hit-size); height: var(--control-hit-size); margin: calc(var(--space-2) * -1) 0; cursor: pointer; color: var(--muted-foreground); }
@@ -85,6 +86,9 @@ const INDEX_TAIL : String =
   #|  /* 狭い幅では文が折り返して高くなり、帯の下に置くと格子の上の行（選んだセルのことが多い）を覆うので、画面の下に置く */
   #|  @media (max-width: 639px) {
   #|    #status { position: fixed; top: auto; bottom: var(--space-3); left: var(--space-3); right: var(--space-3); max-width: none; z-index: 5; }
+  #|    /* 下から出るパネル（z-index 4）は帯（3）より上に描くので、帯の中の吹き出しはパネルに隠れる。パネルの上端の上に置く。
+  #|    高さは下の #comments, #agent-changes の height と同じ式 */
+  #|    body.comments-open #status, body.agent-open #status { bottom: calc(min(85dvh, max(60dvh, 26rem)) + var(--space-2)); }
   #|  }
   #|  /* ほかの書き手（CLI、ほかの画面）が見えていない所を変えた知らせ（flash_ui.mbt）。格子に重ねず、帯の 1 行に置く。
   #|  人が移るか閉じるまで残す。出来事の文と、移るか一覧を開くボタン、閉じるボタンを分ける。色は帯の対（header）。
