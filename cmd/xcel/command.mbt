@@ -176,6 +176,9 @@ let commands : Array[(String, String, String)] = [
     "show-cols", "xcel show-cols <book> [--sheet S] <列>[:<列>]", "動いている xcel-serve を通して、隠れた列を見せる。式の値は変わらない",
   ),
   (
+    "filter", "xcel filter <book> [--sheet S] '<JSON>' | --clear", "動いている xcel-serve を通して、オートフィルターを置いて条件を当て、行の隠れを作り直す。--clear で外して行を見せる",
+  ),
+  (
     "add-sheet", "xcel add-sheet <book> <名前>", "動いている xcel-serve を通して、空のシートを末尾に足す",
   ),
   (
@@ -253,7 +256,7 @@ fn usage_of(name : String) -> String {
 }
 
 ///|
-let usage : String = "usage: xcel <sheets|read|table|cf|validations|diff|dump|resave|set|format|row-height|col-width|hide-rows|show-rows|hide-cols|show-cols|merge|unmerge|set-validation|delete-validation|set-cf|delete-cf|add-sheet|rename-sheet|delete-sheet|insert-rows|delete-rows|insert-cols|delete-cols|move|changes|save|comments|reply|resolve|channels|channel> …  (xcel --help)"
+let usage : String = "usage: xcel <sheets|read|table|cf|validations|diff|dump|resave|set|format|row-height|col-width|hide-rows|show-rows|hide-cols|show-cols|filter|merge|unmerge|set-validation|delete-validation|set-cf|delete-cf|add-sheet|rename-sheet|delete-sheet|insert-rows|delete-rows|insert-cols|delete-cols|move|changes|save|comments|reply|resolve|channels|channel> …  (xcel --help)"
 
 ///|
 /// --help の文。

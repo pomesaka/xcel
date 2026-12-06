@@ -721,7 +721,7 @@ fn Sheet::plan_line_edit(
     (f, _) => f
   }
   let auto_filter = match (self.auto_filter, moves) {
-    (Some(af), true) => edit.range(af.range).map(r => { range: r, })
+    (Some(af), true) => af.after_edit(edit)
     (af, _) => af
   }
   {

@@ -136,6 +136,7 @@ xcel table plan.xlsx --sheet WBS --header-rows 3 --range A3:F40 --as xwb \
 | `xcel col-width <book> [--sheet S] <列>[:<列>] <幅\|default>` | 列の幅（文字の幅、0 より大きく 255 まで）を変える。`default` でシートの既定の幅に戻す。下の「行の高さと列の幅」を見る |
 | `xcel hide-rows <book> [--sheet S] <行>[:<行>]` と `show-rows` | 行を隠すか見せる。下の「行と列を隠す」を見る |
 | `xcel hide-cols <book> [--sheet S] <列>[:<列>]` と `show-cols` | 列を隠すか見せる。下の「行と列を隠す」を見る |
+| `xcel filter <book> [--sheet S] '<JSON>'` と `--clear` | オートフィルターを置いて条件を当てるか、外す。下の「オートフィルター」を見る |
 | `xcel insert-rows <book> [--sheet S] <行> [<行の数>]` | `<行>`（1 から数える）の前に行を足す（行の数の既定は 1）。下の「行と列の挿入と削除」を見る |
 | `xcel delete-rows <book> [--sheet S] <行> [<行の数>]` | `<行>` から行を消す。下の「行と列の挿入と削除」を見る |
 | `xcel insert-cols <book> [--sheet S] <列> [<列の数>]` | `<列>`（`C` のような列の文字）の前に列を足す（列の数の既定は 1）。下の「行と列の挿入と削除」を見る |
@@ -270,6 +271,32 @@ xcel table plan.xlsx --sheet WBS --header-rows 3 --range A3:F40 --as xwb \
 - 隠す変更は`xcel changes`に入らない
 - 保存は、行の`<row>`の`hidden`と、`<cols>`の`<col>`の`hidden`を書く。隠れた列に幅が無ければ、`width`の無い`<col>`を書く
 - HTTP は`POST /api/rows/hidden`と`POST /api/cols/hidden`。本文は`{"sheet", "at", "count"?, "hidden": 真偽値, "base"?}`。返事は CLI と同じで、変わったときは同じ data を`event: hidden`で流す。値の変わったセルは流さないので、画面は見えている塊を取り直す。元に戻すは、返事の`before`を 1 つずつ送る
+
+## オートフィルター
+
+`xcel filter`は、シートのオートフィルターを置いて条件を当て、範囲の行の隠れを作り直す。`--clear`で外し、前の範囲の行を全部見せる。シートにオートフィルターは 1 つだけで、置くと前のものと替わる。
+
+フィルターの JSON（`xcel filter`の引数、HTTP の本文と返事が同じ形）:
+
+```json
+{"range": "A1:D20", "columns": [
+  {"col": "B", "values": ["東", "西"], "blank": true},
+  {"col": "C", "custom": {"all": true, "conds": [{"op": "greaterThanOrEqual", "value": "10"}, {"op": "lessThan", "value": "20"}]}}
+]}
+```
+
+- `range`の最初の行が見出しで、条件は次の行から最後の行に当てる。全部の列の条件を満たす行を見せ、ほかを隠す。範囲の外の行は変えない。範囲を縮めると、外れた行は見せる
+- `col`は範囲の中の列の名前。1 列に条件は 1 つ（`values`、`custom`のどちらか）。条件の無い列は書かない。`columns`が空なら全部の行を見せる
+- `values`は、セルの表示の文字（`1.50`の形式の数なら`"1.50"`）が一覧のどれかと同じ行を見せる。大文字と小文字は区別しない。`blank`が真なら空のセルの行も見せる。`values`が空で`blank`も偽なら断る
+- `custom`の`conds`は 1 つか 2 つ。`all`が真なら両方、偽ならどちらかを満たす行を見せる。`op`は`equal` `notEqual` `greaterThan` `greaterThanOrEqual` `lessThan` `lessThanOrEqual`。`value`は文字で書く。数のセルは、`value`が数として読めれば数で比べる。ほかはセルの表示の文字と比べる。`equal`と`notEqual`は大文字と小文字を区別せず、`*`（0 文字以上）と`?`（1 文字）を使える（`~*`でそのままの`*`）。数のセルにも使え、`{"op": "equal", "value": "1*"}`は 15 を満たす。大小（`greaterThan`など）は、文字のセルと数として読めない`value`を辞書順で比べ、ほかの組み合わせ（数のセルと数でない`value`、文字のセルと数の`value`、空のセル、真偽値、エラー値）は満たさない。文字のセルと数の`value`は、`notEqual`だけを満たす
+- 判定の細かい決め（大文字と小文字、ワイルドカード、型の違う値）は Excel の実機で確かめていない
+- 条件は当てたときだけ評価する。後でセルの値を変えても、行の隠れは変わらない（Excel と同じ）。開いたときは、ファイルの行の隠れをそのまま使う
+- ファイルのフィルターが xcel の解釈しない条件（上位 10、平均より上などの動的な条件、色、アイコン、日付のまとまり）を持つと、読む形ではその列が`{"col": "C", "kept": true}`になる。そのフィルターに条件を当て直すと 409 で断る（範囲だけを替えるのも同じ）。`--clear`で外すことはできる。返事の`before.filter`の kept の列は、条件の XML を`xml`に入れて運ぶので、外した後にも送り直して戻せる
+- 行の隠れが変わると、`SUBTOTAL`と`AGGREGATE`を計算し直す（「行と列を隠す」と同じ）。フィルターの範囲の中で隠れた行は、`SUBTOTAL`のどの番号でも数えない
+- 返事は `{"version", "sheet", "filter": フィルター | null, "rows": [{"at", "count", "hidden"}], "before": {"filter", "rows"}, "changed": 値の変わったセルの数, "circular"}`。`rows`は隠れを変えた行（0 から数える）の今の隠れ、`before.rows`は同じ行の前の隠れ。何も変わらなければ版は上がらない
+- フィルターの変更は`xcel changes`に入らない
+- 保存は`<autoFilter>`を書き直す。条件の変わらない`<filterColumn>`、解釈しない条件の列、`<sortState>`は元の文字のまま残す。定義された名前`_xlnm._FilterDatabase`は書き換えない
+- HTTP は`POST /api/autofilter`。本文は`{"sheet", "filter": フィルター | null, "rows"?: [{"at", "count", "hidden"}], "base"?}`。`rows`を書くと条件を当てずに、その隠れを置く。元に戻すは、返事の`before`に`sheet`を足して送る（`kept`の列は、このときだけ書ける。`xml`の無い`kept`の列は、今のフィルターの同じ列の条件を使う）。変わったときは、返事と同じ data を`event: autofilter`で流す。値の変わったセルは流さないので、画面はシートの形と見えている塊を取り直す
 
 ## 行と列の挿入と削除
 

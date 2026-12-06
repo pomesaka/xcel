@@ -174,10 +174,9 @@ fn check_sheet_unchanged(
   orig : @core.Sheet,
   cur : @core.Sheet,
 ) -> Unit raise XlsxError {
-  // 行の高さと隠れ、列の情報、結合、規則は書ける（sheet_data_edits、cols_rewrite、merges_rewrite、rules_write.mbt）ので、ここでは比べない
+  // 行の高さと隠れ、列の情報、結合、オートフィルター、規則は書ける（sheet_data_edits、cols_rewrite、merges_rewrite、filter.mbt、rules_write.mbt）ので、ここでは比べない
   let same = rows_but_height_hidden(orig) == rows_but_height_hidden(cur) &&
     orig.freeze() == cur.freeze() &&
-    orig.auto_filter() == cur.auto_filter() &&
     orig.default_row_height() == cur.default_row_height() &&
     orig.default_col_width() == cur.default_col_width()
   guard same else {
@@ -251,6 +250,9 @@ fn save_sheet(
   }
   if orig.merges() != cur.merges() {
     merges_rewrite(part, layout, all, cur.merges())
+  }
+  if orig.auto_filter() != cur.auto_filter() {
+    auto_filter_rewrite(part, layout, all, cur.auto_filter())
   }
   if orig.conditional_formats() != cur.conditional_formats() {
     cf_rewrite(

@@ -362,6 +362,24 @@ async fn main {
         }
         send_json(conn, status, reply.stringify())
       }
+      (Post, "/api/autofilter") => {
+        let body = @utf8.decode(conn.read_all()) catch {
+          _ => {
+            send_json(
+              conn, 400, "{\"error\": \"本文を UTF-8 で読めない\"}",
+            )
+            return
+          }
+        }
+        let (status, reply, changed) = handle_autofilter(state, edits, body)
+        // /api/set と同じく、先に流してから返事を書く
+        if changed {
+          state.broadcast(
+            "event: autofilter\ndata: " + reply.stringify() + "\n\n",
+          )
+        }
+        send_json(conn, status, reply.stringify())
+      }
       (Post, "/api/format") => {
         let body = @utf8.decode(conn.read_all()) catch {
           _ => {

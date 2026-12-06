@@ -1,5 +1,5 @@
 ///|
-/// 動いている xcel-serve を通すコマンド（set、format、row-height、col-width、hide-rows、show-rows、hide-cols、show-cols、merge、unmerge、set-validation、
+/// 動いている xcel-serve を通すコマンド（set、format、row-height、col-width、hide-rows、show-rows、hide-cols、show-cols、filter、merge、unmerge、set-validation、
 /// delete-validation、set-cf、delete-cf、add-sheet、rename-sheet、delete-sheet、insert-rows、delete-rows、insert-cols、delete-cols、move、changes、save、comments、reply、resolve）。
 /// 書き込みはサーバーの 1 点を通すので、CLI はファイルを直に書かない。サーバーが無ければ断る。
 priv enum RemoteOp {
@@ -23,6 +23,8 @@ priv enum RemoteOp {
     count~ : Int32,
     hidden~ : Bool,
   )
+  /// オートフィルターを置くか外す（filter が None）
+  Filter(sheet~ : String?, filter~ : @core.AutoFilter?)
   /// シートの足し、名前の変更、削除。本文はそのまま送る
   Sheet(op~ : @view.SheetOp, body~ : @view.SheetBody)
   /// 結合か解除
@@ -178,6 +180,27 @@ fn parse_remote(args : Array[String]) -> RemoteCommand? raise UsageError {
           hidden~,
         ),
       })
+    }
+    "filter" => {
+      let (pos, flags) = parse_flags(rest, ["sheet"], switches=["clear"])
+      let filter = match (pos, flags.has("clear")) {
+        ([_], true) => None
+        ([_, text], false) => {
+          let j = @json.parse(text) catch {
+            _ => raise UsageError("フィルターが JSON でない: " + text)
+          }
+          guard !(j is Null) else {
+            raise UsageError("外すときは --clear を使う")
+          }
+          // kept の列は元に戻すときだけ書けるので、CLI では受けない
+          match @view.parse_filter(j, None, allow_kept=false) {
+            Ok(f) => f
+            Err(m) => raise UsageError(m)
+          }
+        }
+        _ => raise bad()
+      }
+      Some({ path: pos[0], op: Filter(sheet=flags.get("sheet"), filter~), })
     }
     "add-sheet" => {
       guard rest is [path, sheet_name] else { raise bad() }
@@ -554,6 +577,19 @@ fn remote_request(
         base: None,
       }
       Ok((POST, @view.hidden_path(axis), Some(body.to_json())))
+    }
+    Filter(sheet~, filter~) => {
+      let name = match sheet_name(sheet) {
+        Ok(n) => n
+        Err(m) => return Err(m)
+      }
+      let body : @view.AutoFilterBody = {
+        sheet: name,
+        filter,
+        rows: None,
+        base: None,
+      }
+      Ok((POST, @view.autofilter_path, Some(body.to_json())))
     }
     Sheet(op~, body~) => Ok((POST, @view.sheet_path(op), Some(body.to_json())))
     Merge(sheet~, op~, range~) => {
