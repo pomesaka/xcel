@@ -213,6 +213,12 @@ pub(all) enum FormulaPiece {
 }
 pub fn FormulaPiece::text(Self) -> String
 
+pub struct FormulaShape {
+  // private fields
+}
+pub fn FormulaShape::at(Self, @core.CellRef) -> Expr
+pub fn FormulaShape::of(Expr, @core.CellRef) -> Self
+
 #derive(Eq, @debug.Debug)
 pub(all) struct LineRef {
   index : Int32
@@ -252,6 +258,13 @@ pub(all) enum RowVisibility {
   Hidden
   Filtered
 }
+
+pub struct ShapeTable {
+  // private fields
+}
+pub fn ShapeTable::intern(Self, Expr, @core.CellRef) -> FormulaShape
+pub fn ShapeTable::length(Self) -> Int32
+pub fn ShapeTable::new() -> Self
 
 #derive(Eq, @debug.Debug)
 pub(all) struct SheetSpan {

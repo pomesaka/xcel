@@ -10,6 +10,7 @@ pub fn Calc::move_range(
   self : Calc,
   mv : @core.RangeMove,
 ) -> Result[(Report, @core.MoveReport, @core.MovedRange), CalcError] {
+  defer self.lent.clear()
   let (report, moved_report, moved) = match
     self.after_move(mv, (mv, reach) => {
       self.book.move_with_undo(
@@ -43,6 +44,7 @@ pub fn Calc::undo_move(
   self : Calc,
   moved : @core.MovedRange,
 ) -> Result[(Report, @core.MoveReport, Array[@core.NotRestored]), CalcError] {
+  defer self.lent.clear()
   self.after_move(moved.restoring_move(), (mv, reach) => {
     self.book.undo_move(
       moved,

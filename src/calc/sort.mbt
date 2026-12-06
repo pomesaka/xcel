@@ -8,6 +8,7 @@ pub fn Calc::sort_rows(
   self : Calc,
   order : @core.RowOrder,
 ) -> Result[(Report, @core.RowOrderReport), CalcError] {
+  defer self.lent.clear()
   guard self.canonical(order.sheet) is Some(sheet) else {
     return Err(NoSheet(order.sheet))
   }
