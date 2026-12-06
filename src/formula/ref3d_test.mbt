@@ -96,7 +96,7 @@ test "VSTACK はシートの順に縦に、HSTACK は横に積む" {
 }
 
 ///|
-test "sheet_rewrite: 3D 参照の端の名前を変え、消した端を内側へ寄せ、間の編集では綴りを変えない" {
+test "sheet_edit_rewrite: 3D 参照の端の名前を変え、消した端を内側へ寄せ、間の編集では綴りを変えない" {
   let sheets = [
     "Sheet1", "Sheet2", "Sheet3", "Sheet4", "Sheet5", "Sheet6", "Sheet7", "My S",
   ]
@@ -121,7 +121,13 @@ test "sheet_rewrite: 3D 参照の端の名前を変え、消した端を内側�
   ]
   for c in cases {
     assert_eq(
-      @formula.sheet_rewrite(c.1, c.2, sheets~)(c.0, "Sheet1", 0, 0),
+      @formula.sheet_edit_rewrite(
+        match c.2 {
+          Some(t) => Rename(from=c.1, to=t)
+          None => Delete(name=c.1)
+        },
+        sheets~,
+      )(c.0, "Sheet1", 0, 0),
       Some(c.3),
       msg=c.0 + " / " + c.1,
     )

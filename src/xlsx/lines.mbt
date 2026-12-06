@@ -83,11 +83,11 @@ fn replay(
       sheet.apply_line_edit(e.0, e.1, @formula.line_edit_rewrite(e.0, e.1)),
     )
   }
+  // シートの削除では書き換えない。消したシートを指す規則の式は、モデルでは #REF! になって元と違うので、
+  // 規則の書き直し（rules_write.mbt）がモデルの式を書く。セルと名前の式は、保存がモデルから書く
   for r in edits.renames {
-    model(
-      part,
-      sheet.rewrite_formulas(@formula.sheet_rewrite(r.0, r.1, sheets=r.2)),
-    )
+    guard r.1 is Some(to) else { continue }
+    model(part, sheet.rewrite_formulas(@formula.sheet_rename_rewrite(r.0, to)))
     |> ignore
   }
 }
@@ -121,7 +121,7 @@ fn drop_cell_formulas(sheet : @core.Sheet) -> Unit {
 fn hyperlink_renames(
   part : String,
   text : String,
-  renames : Array[(String, String?, Array[String])],
+  renames : Array[(String, String?)],
 ) -> String? raise XlsxError {
   if renames.iter().all(r => r.1 is None) {
     return None
@@ -132,14 +132,18 @@ fn hyperlink_renames(
     guard h.attr("location") is Some(loc) else { continue }
     let mut now = loc
     for r in renames {
-      let t = @formula.sheet_rewrite(r.0, r.1, sheets=r.2)(now, "", 0, 0)
-      guard t is Some(t) && t != now else { continue }
-      // 消したシートを指すリンクは元のまま残し、後の名前の変更（消した名前を別のシートに付ける）でも書き換えない
-      if r.1 is None {
-        now = loc
-        break
+      match r.1 {
+        // 消したシートを指すリンクは元のまま残し、後の名前の変更（消した名前を別のシートに付ける）でも書き換えない
+        None =>
+          if @formula.refers_to_sheet(now, r.0) {
+            now = loc
+            break
+          }
+        Some(to) =>
+          if @formula.sheet_rename_rewrite(r.0, to)(now, "", 0, 0) is Some(t) {
+            now = t
+          }
       }
-      now = t
     }
     if now != loc {
       set_attr(part, h, "location", now)
@@ -155,11 +159,11 @@ fn hyperlink_renames(
 
 ///|
 /// 開いたときの部品に当て直す編集。行の編集（シートの名前は開いたときの名前）を当ててから、シートの名前の変更と
-/// 削除（元の名前, 新しい名前。消したら None, 編集の前のシートの並び）を当てた順に当てる。名前の変更と削除は行を動かさないので、
+/// 削除（元の名前, 新しい名前。消したら None）を当てた順に当てる。名前の変更と削除は行を動かさないので、
 /// 行の編集との順を入れ替えても結果は同じ（sheets.mbt の sheet_history）。
 priv struct Replay {
   lines : Array[(String, @core.LineEdit)]
-  renames : Array[(String, String?, Array[String])]
+  renames : Array[(String, String?)]
 }
 
 ///|

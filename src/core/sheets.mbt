@@ -52,7 +52,7 @@ pub fn names_after_sheet_delete(
 
 ///|
 /// シートの編集を当てる。確かめてから一度に変えるので、断るときはブックを変えない。
-/// rewrite は名前の変更か削除で式の綴りを書き換える関数（@formula.sheet_rewrite）。Add では使わない。
+/// rewrite は名前の変更か削除で式の綴りを書き換える関数（@formula.sheet_edit_rewrite）。Add では使わない。
 /// 断るのは、名前が決まりに合わないか重なる、シートが無い、消すと見えるシートが無くなる、読めない式がある、のとき。
 pub fn Workbook::apply_sheet_edit(
   self : Workbook,

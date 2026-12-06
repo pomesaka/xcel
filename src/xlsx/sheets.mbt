@@ -17,9 +17,8 @@
 priv struct SheetHistory {
   /// 行の編集。シートの名前は開いたときの名前に直してある。足したシートの行の編集は入れない（元の部品が無い）
   lines : Array[(String, @core.LineEdit)]
-  /// シートの名前の変更と削除（その時点の名前, 新しい名前。消したら None, 編集の前のシートの並び）。当てた順。
-  /// 並びは、3D 参照の端のシートを消したときに端を寄せるのに使う（@formula.sheet_rewrite）
-  renames : Array[(String, String?, Array[String])]
+  /// シートの名前の変更と削除（その時点の名前, 新しい名前。消したら None）。当てた順
+  renames : Array[(String, String?)]
   /// 今のシートごとの、開いたときの位置。足したシートは None
   origins : Array[Int32?]
   /// シートの編集を当て直した後の、今のシートの名前。モデルの名前と違えば、記録の無い名前の変更なので断る
@@ -48,12 +47,12 @@ fn sheet_history(book : Book) -> SheetHistory {
         Add(name~) => cur.push((None, name))
         Rename(from~, to~) =>
           if find(from) is Some(i) {
-            renames.push((cur[i].1, Some(to), cur.map(c => c.1)))
+            renames.push((cur[i].1, Some(to)))
             cur[i] = (cur[i].0, to)
           }
         Delete(name~) =>
           if find(name) is Some(i) {
-            renames.push((cur[i].1, None, cur.map(c => c.1)))
+            renames.push((cur[i].1, None))
             cur.remove(i) |> ignore
           }
       }
@@ -80,6 +79,7 @@ fn sheet_history(book : Book) -> SheetHistory {
 ///|
 /// 開いたときの名前の定義に、行の編集とシートの編集を当て直した結果。（開いたときの位置, 名前の定義）の並びで、
 /// 消したシートだけの名前は除く。モデルの Workbook::apply_line_edit と apply_sheet_edit と同じ決まり。
+/// シートの編集では式を書き換えない。保存は名前の式をモデルから書き、ここの結果は名前、localSheetId、hidden を比べるのにだけ使う。
 fn names_after(
   book : Book,
   history : SheetHistory,
@@ -99,15 +99,6 @@ fn names_after(
   }
   let mut out = names.mapi((k, d) => (k, d))
   for r in history.renames {
-    let rewritten = model(
-      part,
-      @core.rewrite_defined_names(
-        out.map(p => p.1),
-        sheets,
-        @formula.sheet_rewrite(r.0, r.1, sheets=r.2),
-      ),
-    )
-    out = out.mapi((k, p) => (p.0, rewritten[k]))
     let lower = r.0.to_lower()
     guard sheets.search_by(n => n.to_lower() == lower) is Some(i) else {
       continue
@@ -397,7 +388,7 @@ pub fn Book::check_sheet_edit(
   let origin = self.parts.sheet_names[k].0
   check_renamed_refs(archive, self, {
     lines: [],
-    renames: [(origin, None, [])],
+    renames: [(origin, None)],
     origins: [],
     names: [],
     edited: true,

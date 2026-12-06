@@ -126,7 +126,7 @@ pub fn SheetSpan::after_delete(
 /// 指す先の変わらない式は元の綴りのまま返す（綴りを作り直すと、空白や `_xlfn.` が変わるため）。読めない式は None。
 /// sheets は編集の前のブックのシートの並び（Expr::rename_sheet）。
 /// 行の編集と同じ形の関数にするため drow と dcol を受けるが、シートの編集では相対の参照を動かさないので使わない。
-pub fn sheet_rewrite(
+fn sheet_rewrite(
   from : String,
   to : String?,
   sheets~ : Array[String],
@@ -140,6 +140,23 @@ pub fn sheet_rewrite(
       Some(out.to_formula())
     }
   }
+}
+
+///|
+/// シートの名前の変更で式の綴りを書き換える関数。名前の変更はシートの並びに関わらないので、並びを受けない。
+/// xlsx の保存の当て直しが使う（消したシートの式の書き換えは、保存がモデルの式を書くので要らない）。
+pub fn sheet_rename_rewrite(from : String, to : String) -> @core.FormulaRewrite {
+  // Expr::rename_sheet は名前の変更で sheets を読まない
+  sheet_rewrite(from, Some(to), sheets=[])
+}
+
+///|
+/// 式が name のシートを、シート名を付けた参照（`name!A1`、`name!A1:B2`）で指すか（大文字と小文字は区別しない）。
+/// 3D 参照の並びと、読めない式は偽。xlsx の保存が、消したシートを指すハイパーリンクの行き先を見分けるのに使う。
+pub fn refers_to_sheet(text : String, name : String) -> Bool {
+  guard read_or_none(text) is Some(e) else { return false }
+  let lower = name.to_lower()
+  e.references().iter().any(u => u.sheet is Named(s) && s.to_lower() == lower)
 }
 
 ///|
