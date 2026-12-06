@@ -1,6 +1,6 @@
 ///|
-/// 打っている間の衝突。人がセルを打っている間に、ほかの書き手（CLI かほかの画面）が同じセルを書いたら、数式バーの左に印を
-/// 出す。確定は、打ち始めたときの中身を expect に付けて送るので、サーバーは今の中身と違えば書かずに skipped で断る
+/// 打っている間の衝突。人がセルを打っている間に、ほかの書き手（CLI かほかの画面）が同じセルを書いたら、数式バーの下に浮く印
+/// （#clash）を出し、数式バーの左端に線を引く。確定は、打ち始めたときの中身を expect に付けて送るので、サーバーは今の中身と違えば書かずに skipped で断る
 /// （後の書き込みが勝つ決まりは変えず、黙って上書きしないことだけを足す）。断られたら打った文のまま編集に戻り、
 /// 次の確定は届いた今の中身を expect にする（人が今の中身を見たうえで上書きする）。
 
@@ -74,7 +74,7 @@ fn EditClash::refused(self : EditClash, now : @view.Entry) -> EditClash {
 }
 
 ///|
-/// 数式バーの左の印の文。
+/// 数式バーの下の印の文。
 fn EditClash::text(self : EditClash) -> String {
   let now = entry_text(self.now.to_json())
   if self.expect == self.now {
@@ -113,6 +113,8 @@ fn entry_body(
 
 ///|
 /// 打っている間に change が届いた。打っているセルが書かれていれば、印を出す。
+// FIXME: 拾うのは値の書き込み（event: change の written）だけ。ほかの書き手の範囲の移動、並べ替え、セルの挿入と削除で
+// 打っているセルの中身が替わっても印は出ず、確定はその中身を上書きする
 fn clash_on_change(app : App, data : Json) -> Unit {
   guard app.editing && app.sheet is Some(sv) else { return }
   let next = EditClash::of_event(

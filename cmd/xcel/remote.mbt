@@ -101,11 +101,17 @@ fn parse_set_cells(
     )
   }
   let out = []
+  let seen : Map[@core.CellRef, String] = Map([])
   for a1, v in o {
     // 番地は Excel と同じく小文字でも受ける
     guard @core.CellRef::parse(a1.to_upper()) is Some(at) else {
       raise UsageError("--cells: not a cell address: " + a1)
     }
+    // a1 と A1 のように、同じセルを 2 回書く指定は、どちらを書くかが決まらないので断る
+    if seen.get(at) is Some(first) {
+      raise UsageError("--cells: \{first} と \{a1} は同じセル")
+    }
+    seen[at] = a1
     guard v is String(input) else {
       raise UsageError(
         "--cells: \{a1} の値は文字で書く（数も \"12\"、式は \"=B1\"、消すのは \"\"）",

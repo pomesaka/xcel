@@ -106,6 +106,27 @@ pub fn FormulaKindRead::to_write(
 }
 
 ///|
+/// 変更の記録の 1 セル（changes の at、before、after、before_kind）を、書く前の中身へ戻す書き込み。式は書く前の種類で
+/// 書き戻し、after を expect に付ける（その後にほかで変わったセルはサーバーが書かずに skipped で返す）。
+/// 前が配列数式なら set で書けないので Err。
+pub fn undo_change(
+  at : @core.CellRef,
+  before : Entry,
+  after : Entry,
+  before_kind : FormulaKindRead?,
+) -> Result[CellWrite, Unit] {
+  let kind = match before_kind {
+    Some(k) =>
+      match k.to_write() {
+        Ok(w) => Some(w)
+        Err(e) => return Err(e)
+      }
+    None => None
+  }
+  Ok({ at, entry: before, expect: Some(after), style: None, kind, })
+}
+
+///|
 /// 書き込みでセルの書式をどう変えるか。
 #derive(Eq, Debug)
 pub(all) enum StyleWrite {

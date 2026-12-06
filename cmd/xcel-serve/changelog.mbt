@@ -162,7 +162,8 @@ fn RecordSnapshot::only(
   self : RecordSnapshot,
   keys : Array[@calc.CellKey],
 ) -> RecordSnapshot {
-  { areas: [], cells: self.cells.filter(c => keys.contains(c.0)), }
+  let wanted = @hashset.HashSet::from_array(keys)
+  { areas: [], cells: self.cells.filter(c => wanted.contains(c.0)), }
 }
 
 ///|

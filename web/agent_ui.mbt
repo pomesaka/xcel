@@ -138,21 +138,10 @@ fn AgentWrite::revert_body(
   }
   let cells = []
   for c in self.cells {
-    let kind = match c.before_kind {
-      Some(k) =>
-        match k.to_write() {
-          Ok(w) => Some(w)
-          Err(_) => return None
-        }
-      None => None
+    match @view.undo_change(c.at, c.before, c.after, c.before_kind) {
+      Ok(w) => cells.push(w)
+      Err(_) => return None
     }
-    cells.push(@view.CellWrite::{
-      at: c.at,
-      entry: c.before,
-      expect: Some(c.after),
-      style: None,
-      kind,
-    })
   }
   Some({ sheet: self.sheet, cells, client, base: None, undoes: None, })
 }
