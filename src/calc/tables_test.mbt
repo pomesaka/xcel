@@ -252,3 +252,43 @@ test "表の見出しの書き換えで直せない式があれば、断って�
   assert_eq(formula_text(book, "Z1"), Some("SUM(Sales[a])"))
   assert_eq(book.sheet("Sheet1").unwrap().tables()[0].columns[0].name, "a")
 }
+
+///|
+test "表の列を消す編集は、消える列を名指す式があれば断ってブックを変えず、無ければ通す" {
+  // (説明, 式のセル, 式, 断るか)。消すのは表 Sales の列 b（C 列）
+  let cases : Array[(String, String, String, Bool)] = [
+    ("表の名前の付いた参照", "Z1", "SUM(Sales[b])", true),
+    ("列の範囲の端", "Z1", "SUM(Sales[[a]:[b]])", true),
+    ("表の中の、名前を省いた参照", "D3", "[@b]*2", true),
+    ("ほかのシート", "Sheet2!B1", "SUM(Sales[b])", true),
+    ("ほかの列", "Z1", "SUM(Sales[c])", false),
+    ("列の範囲の間の列", "Z1", "SUM(Sales[[a]:[c]])", false),
+    ("表の外の、名前を省いた参照", "Z1", "SUM([b])", false),
+  ]
+  for c in cases {
+    let (why, at, f, refused) = c
+    let book = table_book([(at, F(f, n(0.0)))])
+    let calc = @calc.Calc::new(book, today=0)
+    calc.recalc_all() |> ignore
+    let got = calc.edit_lines(
+      "Sheet1",
+      Delete(axis=Cols, at=2, count=1, across=Whole),
+    )
+    if refused {
+      assert_true(got is Err(Model(InvalidTable("Sales", _))), msg=why)
+      assert_eq(
+        book.sheet("Sheet1").unwrap().tables()[0].columns.length(),
+        3,
+        msg=why,
+      )
+      assert_eq(formula_text(book, at), Some(f), msg=why)
+    } else {
+      assert_true(got is Ok(_), msg=why)
+      assert_eq(
+        book.sheet("Sheet1").unwrap().tables()[0].columns.map(x => x.name),
+        ["a", "c"],
+        msg=why,
+      )
+    }
+  }
+}

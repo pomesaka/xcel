@@ -544,23 +544,7 @@ pub fn Workbook::rename_table_column(
     return Ok([])
   }
   let lower = t.name.to_lower()
-  let home = st.sheet.to_lower()
-  let placed : PlacedRewrite = {
-    cell: (s, at) => {
-      if s.to_lower() == home && t.range.contains(at) {
-        rewrite.inside
-      } else {
-        rewrite.outside
-      }
-    },
-    table: u => {
-      if u.name.to_lower() == lower {
-        rewrite.inside
-      } else {
-        rewrite.outside
-      }
-    },
-  }
+  let placed = column_placed(st, rewrite)
   let report = { rewritten: [], }
   match self.rewrite_all(rewrite.unplaced, None, report, placed~) {
     Ok(_) => ()
@@ -590,4 +574,65 @@ pub fn Workbook::rename_table_column(
     sheet.set(at, cell) |> ignore
   }
   Ok(report.rewritten)
+}
+
+///|
+/// 表の列を名指す式の書き換え（ColumnRewrite）を、式の場所で選ぶ形にする。表の中のセルと表の式は inside、
+/// ほかのセルとほかの表の式は outside。条件付き書式、入力規則、名前の定義は、呼ぶ側が unplaced を渡す。
+fn column_placed(st : SheetTable, rewrite : ColumnRewrite) -> PlacedRewrite {
+  let lower = st.table.name.to_lower()
+  let home = st.sheet.to_lower()
+  {
+    cell: (s, at) => {
+      if s.to_lower() == home && st.table.range.contains(at) {
+        rewrite.inside
+      } else {
+        rewrite.outside
+      }
+    },
+    table: u => {
+      if u.name.to_lower() == lower {
+        rewrite.inside
+      } else {
+        rewrite.outside
+      }
+    },
+  }
+}
+
+///|
+/// 列の削除（行と列の編集の、列を丸ごと消す Delete）で表から外れる列を、名指す式があれば断る。ブックは変えない。
+/// rewrite は表と列の名前から @formula.column_rewrite(表, 列, None) を作る関数で、名指す式と読めない式で None を返す。
+/// 行と列の編集の前に呼ぶ（Calc::edit_lines）。
+/// FIXME: Excel は消した列を名指す構造化参照を #REF! にすると考えられるが、文書で確かめられなかったので断る
+pub fn Workbook::check_column_deletes(
+  self : Workbook,
+  sheet : String,
+  edit : LineEdit,
+  rewrite : (String, String) -> ColumnRewrite,
+) -> Result[Unit, ModelError] {
+  guard edit is Delete(axis=Cols, at~, count~, across=Whole) else {
+    return Ok(())
+  }
+  guard self.sheet(sheet) is Some(s) else { return Ok(()) }
+  for t in s.tables {
+    for i, c in t.columns {
+      let col = t.range.start.col + i
+      guard col >= at && col < at + count else { continue }
+      let rw = rewrite(t.name, c.name)
+      let placed = column_placed({ sheet: s.name(), table: t, }, rw)
+      match self.plan_rewrite_all(rw.unplaced, None, placed~) {
+        Ok(_) => ()
+        Err(UnreadableFormula(place, f)) =>
+          return Err(
+            InvalidTable(
+              t.name,
+              "列 \{c.name} を消すと、\{place} の式 =\{f} が指す先を失う（読めない式でも断る）",
+            ),
+          )
+        Err(e) => return Err(e)
+      }
+    }
+  }
+  Ok(())
 }

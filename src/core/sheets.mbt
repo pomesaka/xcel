@@ -129,6 +129,28 @@ fn Workbook::rewrite_all(
   report : SheetEditReport,
   placed? : PlacedRewrite,
 ) -> Result[Unit, ModelError] {
+  let (names, plans) = match self.plan_rewrite_all(rewrite, skip, placed?) {
+    Ok(p) => p
+    Err(e) => return Err(e)
+  }
+  let lines = { rewritten: [], moved: [], shifted: [], }
+  for p in plans {
+    p.0.commit_line_edit(p.1, lines)
+  }
+  report.rewritten.append(lines.rewritten)
+  self.defined_names.clear()
+  self.defined_names.append(names)
+  Ok(())
+}
+
+///|
+/// rewrite_all の、ブックを変えずに書き換えた結果を作る所。名前の定義と、シートごとの計画。
+fn Workbook::plan_rewrite_all(
+  self : Workbook,
+  rewrite : FormulaRewrite,
+  skip : Int32?,
+  placed? : PlacedRewrite,
+) -> Result[(Array[DefinedName], Array[(Sheet, SheetPlan)]), ModelError] {
   let names = match
     rewrite_defined_names(
       self.defined_names,
@@ -158,14 +180,7 @@ fn Workbook::rewrite_all(
       Err(e) => return Err(e)
     }
   }
-  let lines = { rewritten: [], moved: [], shifted: [], }
-  for p in plans {
-    p.0.commit_line_edit(p.1, lines)
-  }
-  report.rewritten.append(lines.rewritten)
-  self.defined_names.clear()
-  self.defined_names.append(names)
-  Ok(())
+  Ok((names, plans))
 }
 
 ///|

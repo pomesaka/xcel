@@ -1050,6 +1050,7 @@ pub fn Workbook::apply_line_edit(Self, String, LineEdit, (String, String, Int32,
 pub fn Workbook::apply_move(Self, RangeMove, MoveRewrite, reach? : MoveReach) -> Result[MoveReport, ModelError]
 pub fn Workbook::apply_row_order(Self, RowOrder, (String, String, Int32, Int32) -> String?) -> Result[RowOrderReport, ModelError]
 pub fn Workbook::apply_sheet_edit(Self, SheetEdit, (String, String, Int32, Int32) -> String?) -> Result[SheetEditReport, ModelError]
+pub fn Workbook::check_column_deletes(Self, String, LineEdit, (String, String) -> ColumnRewrite) -> Result[Unit, ModelError]
 pub fn Workbook::date_system(Self) -> DateSystem
 pub fn Workbook::defined_names(Self) -> Array[DefinedName]
 pub fn Workbook::delete_lines(Self, String, LineEdit, (String, String, Int32, Int32) -> String?) -> Result[(LineEditReport, DeletedLines?), ModelError]

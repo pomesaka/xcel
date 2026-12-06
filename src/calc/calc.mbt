@@ -2291,6 +2291,13 @@ pub fn Calc::edit_lines(
   edit : @core.LineEdit,
 ) -> Result[(Report, @core.DeletedLines?), CalcError] {
   guard self.canonical(sheet) is Some(name) else { return Err(NoSheet(sheet)) }
+  // 表の列を消すなら、消える列を名指す式が無いかを先に確かめる
+  if self.book.check_column_deletes(name, edit, (t, c) => {
+      @formula.column_rewrite(t, c, None, read=self.reader())
+    })
+    is Err(e) {
+    return Err(Model(e))
+  }
   let mut deleted = None
   self
   .after_line_edit(name, edit, () => {
