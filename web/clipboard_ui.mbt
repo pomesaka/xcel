@@ -75,16 +75,21 @@ fn paste_clipboard(app : App, html : String, text : String) -> Bool {
 }
 
 ///|
-/// タブ区切りの文字を、打ったのと同じに貼る。
-fn paste_text(app : App, sv : SheetView, text : String) -> Unit {
+/// タブ区切りの文字を、打ったのと同じに貼る。note は、通ったら帯に出す知らせ。
+fn paste_text(app : App, sv : SheetView, text : String, note? : String) -> Unit {
   let rows = parse_tsv(text)
   if !rows.is_empty() {
-    paste_source(app, sv, {
-      origin: (0, 0),
-      rows: rows.map(r => r.map(t => Typed(t))),
-      styles: false,
-      shift: false,
-    })
+    paste_source(
+      app,
+      sv,
+      {
+        origin: (0, 0),
+        rows: rows.map(r => r.map(t => Typed(t))),
+        styles: false,
+        shift: false,
+      },
+      note?,
+    )
   }
 }
 
@@ -109,9 +114,18 @@ fn paste_from_book(app : App, sv : SheetView, c : Clip, text : String) -> Unit {
     let j = @json.parse(body) catch { _ => Json::null() }
     if c.version is Some(_) && (status == 409 || status == 400) {
       guard app.sheet is Some(now) && now.name == sv.name else { return }
-      paste_text(app, now, text)
-      app.edit_error = "コピーした後に行か列がずれたので、コピーしたときの文字で貼った（式と書式は写さない）"
-      show_errors(app)
+      // 知らせは書き込みの返事で帯を書き直すときに出す（先に出すと、返事が消す）
+      let why = if status == 409 {
+        "コピーした後に行か列がずれた"
+      } else {
+        "コピーした後にブックを開き直した"
+      }
+      paste_text(
+        app,
+        now,
+        text,
+        note="\{why}ので、コピーしたときの文字で貼った（式と書式は写さない）",
+      )
       return
     }
     guard status == 200 && range_rows(j) is Some((cells, _)) else {
@@ -165,8 +179,13 @@ fn move_cut(app : App, sv : SheetView, c : Clip) -> Unit {
 }
 
 ///|
-/// src を今の選択に貼る。
-fn paste_source(app : App, sv : SheetView, src : PasteSource) -> Unit {
+/// src を今の選択に貼る。note は、通ったら帯に出す知らせ。
+fn paste_source(
+  app : App,
+  sv : SheetView,
+  src : PasteSource,
+  note? : String,
+) -> Unit {
   let rows = src.rows.length()
   let cols = src.rows.fold(init=1, (n, r) => @cmp.maximum(n, r.length()))
   let sel = app.range(sv)
@@ -192,9 +211,13 @@ fn paste_source(app : App, sv : SheetView, src : PasteSource) -> Unit {
     client: app.client,
     base: Some(app.version),
   }
-  send_set(app, body.to_json(), fn(step) { app.history.wrote(step) }, fn() {
-    ()
-  })
+  send_set(
+    app,
+    body.to_json(),
+    fn(step) { app.history.wrote(step) },
+    fn() { () },
+    note?,
+  )
   let next : Selection = {
     cursor: (area.r0, area.c0),
     anchor: (area.r0, area.c0),
