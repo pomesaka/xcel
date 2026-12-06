@@ -198,3 +198,27 @@ test "BIT 系: 文書の例とエラー" {
     env_of([]),
   )
 }
+
+///|
+/// 数でない値のセル。GCD と LCM は 1 つのセルの参照が空、文字、論理値なら #VALUE!、進数の変換は論理値なら #VALUE!。
+test "数でない値のセルを渡した GCD、LCM、進数の変換" {
+  check_table(
+    [
+      ("GCD(A1)", err(Value)),
+      ("GCD(A2)", err(Value)),
+      ("LCM(4,A3)", err(Value)),
+      ("GCD(A4)", err(Div0)),
+      ("GCD(A5,6)", n(3.0)),
+      ("GCD(A1:A3,A5)", n(9.0)),
+      ("BIN2DEC(A3)", err(Value)),
+      ("HEX2OCT(A3)", err(Value)),
+      ("BIN2DEC(A1)", n(0.0)),
+    ],
+    env_of([
+      ("A2", t("x")),
+      ("A3", @core.Value::Bool(true)),
+      ("A4", err(Div0)),
+      ("A5", n(9.0)),
+    ]),
+  )
+}

@@ -195,6 +195,17 @@ fn dispatch_math(
     // 根拠: GCD の文書「値は切り捨て、負の値があれば #NUM!」
     // （https://support.microsoft.com/en-us/office/gcd-function-d5107a51-69e3-461f-8e4c-ddfc21b5073a）
     "GCD" | "LCM" => {
+      // 1 つのセルの参照が数でなければ（空、文字、論理値）#VALUE!。根拠は Excel が保存した値（空のセル、"ciao" のセル、
+      // TRUE のセルを渡した GCD と LCM が #VALUE!）。FIXME: 範囲の中の数でない値は、これまでどおり飛ばす（未検証）
+      for a in args {
+        if eval(a, ctx) is Ref(sheet, r) && r.start == r.end {
+          match cell_value(ctx, sheet, r.start) {
+            Number(_) => ()
+            Error(e) => raise Fail(e)
+            _ => raise Fail(Value)
+          }
+        }
+      }
       let xs = numbers_of(args, ctx).map(x => x.floor())
       if xs.length() == 0 ||
         xs.iter().any(x => x < 0.0 || x >= 9007199254740992.0) {

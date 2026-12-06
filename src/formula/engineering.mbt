@@ -154,6 +154,8 @@ fn radix_arg(
     Text(s) => s
     Number(x) if x >= 0.0 && x == x.floor() => number_to_text(x)
     Empty => ""
+    // 論理値は #VALUE!。根拠は Excel が保存した値（TRUE のセルを渡した BIN2DEC、HEX2BIN、OCT2HEX などが #VALUE!）
+    Bool(_) => raise Fail(Value)
     _ => raise Fail(Num)
   }
   if s.length() > 10 {
