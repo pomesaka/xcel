@@ -36,12 +36,7 @@ pub fn broken_refs(book : @core.Workbook) -> Array[BrokenRef] {
     for p in cells {
       let (at, cell) = p
       guard cell.formula is Some(f) else { continue }
-      let lookup = (table : String?) => {
-        match table {
-          Some(n) => book.find_table(n)
-          None => book.table_at(sheet.name(), at)
-        }
-      }
+      let lookup = (table : String?) => book.table_for(table, sheet.name(), at)
       if first_fault(f.text, lookup, at) is Some(reason) {
         out.push({ place: Cell(sheet.name(), at), formula: f.text, reason, })
       }

@@ -141,6 +141,28 @@ test "Workbook::find_table と table_at" {
 }
 
 ///|
+test "Workbook::table_for は、名前があれば名前で、無ければ式のセルの位置で引く" {
+  let wb = table_book()
+  wb.add_table("T", table_of("Other", "A1:A3", ["v"])).unwrap()
+  // (名前, シート, 式のセル, 引く表)
+  let cases : Array[(String?, String, String, String?)] = [
+    // 名前があれば、式のセルが別の表の中でも名前の表
+    (Some("other"), "S", "C5", Some("Other")),
+    (Some("Missing"), "S", "C5", None),
+    (None, "S", "C5", Some("Sales")),
+    (None, "S", "D5", None),
+  ]
+  for c in cases {
+    let at = @core.CellRef::parse(c.2).unwrap()
+    assert_eq(
+      wb.table_for(c.0, c.1, at).map(x => x.table.name),
+      c.3,
+      msg="\{c.0.unwrap_or("-")} \{c.1}!\{c.2}",
+    )
+  }
+}
+
+///|
 test "Table::data_rows と column_index" {
   let t = table_of("A", "B2:C5", ["Item", "Qty"])
   assert_eq(t.data_rows(), Some((2, 4)))

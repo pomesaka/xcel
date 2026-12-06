@@ -2145,12 +2145,7 @@ fn Pass::env(
       .bind(c => c.phonetic)
     },
     sheet_names: () => calc.book.sheets().map(s => s.name()),
-    table: (name, at) => {
-      match name {
-        Some(n) => calc.book.find_table(n)
-        None => calc.book.table_at(key.sheet, at)
-      }
-    },
+    table: (name, at) => calc.book.table_for(name, key.sheet, at),
   }
 }
 

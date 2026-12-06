@@ -1053,6 +1053,7 @@ pub fn Workbook::sheet_edits(Self) -> Array[(Int32, SheetEdit)]
 pub fn Workbook::sheet_index(Self, String) -> Int32?
 pub fn Workbook::sheets(Self) -> Array[Sheet]
 pub fn Workbook::table_at(Self, String, CellRef) -> SheetTable?
+pub fn Workbook::table_for(Self, String?, String, CellRef) -> SheetTable?
 pub fn Workbook::to_1900_serial(Self, Double) -> Double
 pub fn Workbook::undo_delete(Self, DeletedLines, (String, String, Int32, Int32) -> String?) -> Result[(LineEditReport, Array[NotRestored]), ModelError]
 pub fn Workbook::undo_move(Self, MovedRange, MoveRewrite, reach? : MoveReach) -> Result[(MoveReport, Array[NotRestored]), ModelError]
