@@ -1195,6 +1195,60 @@ pub fn Book::check_line_edit(
 }
 
 ///|
+/// 行か列の削除が、元に戻す（同じ位置に足し直す）で戻せない形で、表、メモ、図、ハイパーリンクを変えるなら、その理由。
+/// これらは core のモデルに入れず、保存で開いたときの部品に記録した編集を当て直して書くので、消した行か列に
+/// 掛かっていたもの（消えたメモとハイパーリンク、端に寄った図、縮んだ表）は、足し直しても元に戻らない。
+/// 掛かるかで粗く決める（真ん中を消して足し直せば戻る図と表も、戻せないとする）。
+/// 削除を受けるか（Book::check_line_edit）は別に確かめる。
+pub fn Book::line_delete_loses(
+  self : Book,
+  sheet : String,
+  edit : @core.LineEdit,
+) -> String? {
+  guard edit is Delete(axis~, at~, count~) else { return None }
+  let wb = self.workbook
+  guard wb.sheet_index(sheet) is Some(i) else { return None }
+  let history = sheet_history(self)
+  // 足したシートは部品を持たない
+  guard history.origins[i] is Some(k) &&
+    self.parts.sheets.get(k) is Some(Some(part)) else {
+    return None
+  }
+  let name = self.parts.sheet_names[k].0
+  let deleted : @core.Range = match axis {
+    Rows =>
+      {
+        start: { row: at, col: 0, },
+        end: { row: at + count - 1, col: @core.MAX_COLS - 1, },
+      }
+    Cols =>
+      {
+        start: { row: 0, col: at, },
+        end: { row: @core.MAX_ROWS - 1, col: at + count - 1, },
+      }
+  }
+  let facts = self.part_facts(Overlay::new(self.zip), part) catch {
+    e => return Some("the sheet part is not readable: \{e}")
+  }
+  let lines = moves_of(history.lines, name)
+  if facts.placed is Ok(placed) &&
+    placed.overlap(name, lines[:], deleted) is Some(m) {
+    return Some(m)
+  }
+  for r in facts.hyperlinks {
+    // ハイパーリンクの ref は開いたときの番地。今の番地に動かしてから比べる
+    let mut now : @core.Range? = Some(r)
+    for e in lines {
+      now = now.bind(x => e.range(x))
+    }
+    if now is Some(x) && x.overlaps(deleted) {
+      return Some("a hyperlink at \{x.to_a1()} is in the deleted lines")
+    }
+  }
+  None
+}
+
+///|
 /// 固定した行か列を全部消す編集を断る。
 fn check_freeze(
   part : String,

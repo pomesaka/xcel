@@ -7,7 +7,7 @@
 /// - 共有の式の基準のセルの式が変わったら、その組のほかのセルを、それぞれのセルの式に展開して書く
 /// - 新しい文字は sharedStrings.xml の後ろに足し、新しい書式（cellXfs、fonts、fills、numFmts）は styles.xml の後ろに足す
 /// - セルを変えたら、calcChain.xml（と関係、[Content_Types].xml の項目）を消す。Excel は開いたときに作り直す
-/// - 行の高さと隠れは `<row>` の ht、customHeight、hidden を、列の幅と隠れは `<cols>` の `<col>` の範囲、幅、hidden を書き直す（ほかの属性は元のまま）
+/// - 行の情報は `<row>` の ht、customHeight、hidden、s、customFormat、outlineLevel、collapsed を、列の情報は `<cols>` の `<col>` の範囲、width、customWidth、hidden、style、outlineLevel、collapsed を、変わったものだけ書き直す（ほかの属性は元のまま）
 /// - 結合が変われば `<mergeCells>` を書き直す（無ければ CT_Worksheet の順の位置に足す）
 /// - シートの足し、名前の変更、削除は sheets.mbt が書く
 /// - セルと足した書式、行の高さ、列の幅、結合、シートの編集のほか（シートの表示、行と列のほかの情報、条件付き書式、定義された名前、
@@ -153,35 +153,19 @@ fn check_unwritable(
 }
 
 ///|
-/// 行の情報から高さを除いたもの。高さだけを持つ行は入れない。
-fn rows_but_height_hidden(sheet : @core.Sheet) -> Array[(Int32, @core.RowInfo)] {
-  sheet
-  .rows_with_info()
-  .filter_map(p => {
-    let i = { ..p.1, height: None, hidden: false, }
-    if i.is_plain() {
-      None
-    } else {
-      Some((p.0, i))
-    }
-  })
-}
-
-///|
 /// シートの、セルの外のモデルが元と同じかを確かめる。違えば断る。
 fn check_sheet_unchanged(
   part : String,
   orig : @core.Sheet,
   cur : @core.Sheet,
 ) -> Unit raise XlsxError {
-  // 行の高さと隠れ、列の情報、結合、オートフィルター、規則は書ける（sheet_data_edits、cols_rewrite、merges_rewrite、filter.mbt、rules_write.mbt）ので、ここでは比べない
-  let same = rows_but_height_hidden(orig) == rows_but_height_hidden(cur) &&
-    orig.freeze() == cur.freeze() &&
+  // 行と列の情報、結合、オートフィルター、規則は書ける（sheet_data_edits、cols_rewrite、merges_rewrite、filter.mbt、rules_write.mbt）ので、ここでは比べない
+  let same = orig.freeze() == cur.freeze() &&
     orig.default_row_height() == cur.default_row_height() &&
     orig.default_col_width() == cur.default_col_width()
   guard same else {
     raise fail(
-      part, "only cells, row heights and hiding, column widths and hiding, merges and rules can be saved; other row and column information and views are not written",
+      part, "only cells, row and column information, merges and rules can be saved; views and default sizes are not written",
     )
   }
 }
@@ -639,6 +623,29 @@ fn CellWriter::row(
   let hidden = self.cur.row_hidden(rs.row)
   if hidden != self.orig.row_hidden(rs.row) {
     line_edits.push(("hidden", if hidden { Some("1") } else { None }))
+  }
+  // 書式とグループ。行の削除を元に戻すと、足し直した行が上の行から写した書式とグループを、消した行のものに戻す
+  let info = (i : @core.RowInfo?) => {
+    match i {
+      Some(i) => (i.style, i.outline_level, i.collapsed)
+      None => (None, 0, false)
+    }
+  }
+  let (style, level, collapsed) = info(self.cur.row_info(rs.row))
+  let (orig_style, orig_level, orig_collapsed) = info(
+    self.orig.row_info(rs.row),
+  )
+  if style != orig_style {
+    line_edits.push(("s", style.map(n => n.to_string())))
+    line_edits.push(("customFormat", style.map(_ => "1")))
+  }
+  if level != orig_level {
+    line_edits.push(
+      ("outlineLevel", if level > 0 { Some(level.to_string()) } else { None }),
+    )
+  }
+  if collapsed != orig_collapsed {
+    line_edits.push(("collapsed", if collapsed { Some("1") } else { None }))
   }
   let tag = if line_edits.is_empty() {
     tag
@@ -1710,23 +1717,31 @@ fn cols_rewrite(
   let infos = sources.map(c => read_col(part, c))
   let out = StringBuilder()
   for c in cols {
-    let plain = { ..c, width: None, hidden: false, }
     match infos.search_by(i => i.min <= c.min && c.min <= i.max) {
       Some(k) => {
         let src_info = infos[k]
-        guard {
-            ..src_info,
-            min: c.min,
-            max: c.max,
-            width: None,
-            hidden: false,
-          } ==
-          plain else {
-          raise fail(
-            part, "only column widths and hiding can be changed; styles and outline levels are not written",
-          )
-        }
         let e = element_of(part, sources[k].to_string())
+        // 書式とグループ。列の削除を元に戻すと、足し直した列が左の列から写した書式とグループを、消した列のものに戻す
+        if c.style != src_info.style {
+          match c.style {
+            Some(n) => set_attr(part, e, "style", n.to_string())
+            None => e.remove_attr("style") |> ignore
+          }
+        }
+        if c.outline_level != src_info.outline_level {
+          if c.outline_level > 0 {
+            set_attr(part, e, "outlineLevel", c.outline_level.to_string())
+          } else {
+            e.remove_attr("outlineLevel") |> ignore
+          }
+        }
+        if c.collapsed != src_info.collapsed {
+          if c.collapsed {
+            set_attr(part, e, "collapsed", "1")
+          } else {
+            e.remove_attr("collapsed") |> ignore
+          }
+        }
         set_attr(part, e, "min", (c.min + 1).to_string())
         set_attr(part, e, "max", (c.max + 1).to_string())
         if c.width != src_info.width {
@@ -1753,19 +1768,24 @@ fn cols_rewrite(
         out.write_string(e.to_string())
       }
       None => {
-        guard plain.is_plain() else {
-          raise fail(
-            part, "only column widths and hiding can be added to columns without information",
-          )
-        }
-        // CT_Col の属性の順に、width、customWidth、hidden を書く。幅の無い隠れた列は width を省く（省ける属性）
+        // 幅の無い隠れた列は width を省く（省ける属性）
         let width = match c.width {
           Some(w) => " width=\"\{number_text_plain(w)}\" customWidth=\"1\""
           None => ""
         }
+        let style = match c.style {
+          Some(n) => " style=\"\{n}\""
+          None => ""
+        }
         let hidden = if c.hidden { " hidden=\"1\"" } else { "" }
+        let level = if c.outline_level > 0 {
+          " outlineLevel=\"\{c.outline_level}\""
+        } else {
+          ""
+        }
+        let collapsed = if c.collapsed { " collapsed=\"1\"" } else { "" }
         out.write_string(
-          "<\{p}col min=\"\{c.min + 1}\" max=\"\{c.max + 1}\"\{width}\{hidden}/>",
+          "<\{p}col min=\"\{c.min + 1}\" max=\"\{c.max + 1}\"\{width}\{style}\{hidden}\{level}\{collapsed}/>",
         )
       }
     }

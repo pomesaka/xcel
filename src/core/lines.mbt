@@ -362,6 +362,17 @@ pub fn Workbook::apply_line_edit(
   edit : LineEdit,
   rewrite : FormulaRewrite,
 ) -> Result[LineEditReport, ModelError] {
+  self.line_edit_with_plans(sheet, edit, rewrite).map(p => p.0)
+}
+
+///|
+/// apply_line_edit の本体。当てた計画も返す（削除の控えが、式の前の綴りを読むのに使う）。
+fn Workbook::line_edit_with_plans(
+  self : Workbook,
+  sheet : String,
+  edit : LineEdit,
+  rewrite : FormulaRewrite,
+) -> Result[(LineEditReport, Array[SheetPlan]), ModelError] {
   guard self.find_index(sheet) is Some(i) else { return Err(NoSheet(sheet)) }
   if edit.check() is Err(e) {
     return Err(e)
@@ -394,7 +405,7 @@ pub fn Workbook::apply_line_edit(
   self.defined_names.clear()
   self.defined_names.append(names)
   self.line_edits.push((name, edit))
-  Ok(report)
+  Ok((report, plans))
 }
 
 ///|
@@ -460,8 +471,8 @@ priv struct SheetPlan {
   moves : Bool
   /// 動かした後の行（行の番号から、行の情報とセル）。moves でなければ空で、元の行のまま
   rows : Array[(Int32, RowData)]
-  /// 式の綴りを書き換えるセル（編集の後の位置）と新しい式
-  formulas : Array[(CellRef, Formula)]
+  /// 式の綴りを書き換えるセル（編集の後の位置）と新しい式と、前の綴り
+  formulas : Array[(CellRef, Formula, String)]
   /// 位置が変わった式のセル（編集の後の位置）
   moved : Array[CellRef]
   /// 中身が動いたか消えたかもしれない範囲。moves のときだけ
@@ -488,7 +499,7 @@ fn Sheet::plan_line_edit(
   let by_rows = edit.axis() is Rows
   // 動かした後の行。行の番号から（行の情報、セル）。列の編集では行の番号と行の情報は変わらない
   let rows : Array[(Int32, RowData)] = []
-  let formulas : Array[(CellRef, Formula)] = []
+  let formulas : Array[(CellRef, Formula, String)] = []
   let moved : Array[CellRef] = []
   let mut failure : ModelError? = None
   self.rows.each(fn(row, data) {
@@ -550,7 +561,7 @@ fn Sheet::plan_line_edit(
             Some(text) => {
               let nf = { text, kind: new_kind, }
               if nf != f {
-                formulas.push((t, nf))
+                formulas.push((t, nf, f.text))
               }
             }
             None => {
@@ -830,7 +841,7 @@ fn Sheet::commit_line_edit(
     }
   }
   for p in plan.formulas {
-    let (at, f) = p
+    let (at, f, _) = p
     if self.get(at) is Some(c) {
       self.set(at, { ..c, formula: Some(f), }) |> ignore
     }
