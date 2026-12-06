@@ -262,10 +262,11 @@ xcel table plan.xlsx --sheet WBS --header-rows 3 --range A3:F40 --as xwb \
 `xcel row-height`と`xcel col-width`は、範囲の行か列の大きさだけを変え、隠す、書式、グループは残す。値と式は変えない。
 
 - 行は`3`か`3:8`（1 から数える）、列は`C`か`C:F`で渡す。1 回に 65,536 本まで。大きさは 10 進の数だけを受ける
-- 返事は `{"version", "sheet", "axis": "rows"|"cols", "at": 0 から数えた行か列, "count", "size", "before": [{"at", "count", "size"}]}`。`before`は変える前の大きさを、同じ大きさが続く範囲にまとめたもの（`null`は既定）。何も変わらなければ版は上がらない
+- 返事は `{"version", "sheet", "axis": "rows"|"cols", "at": 0 から数えた行か列, "count", "size", "before": [{"at", "count", "size", "expect"}], "skipped": [{"at", "count", "size"}]}`。`before`は変える前の大きさを、同じ大きさが続く範囲にまとめたもの（`null`は既定）。項目の`expect`は書いた後の大きさ。何も変わらなければ版は上がらない
+- 元に戻すは、`before`の項目を 1 つずつ、`size`を`height`か`width`に替えて HTTP の口へ送る。`expect`の付いた本文は、今の大きさが`expect`と違う行か列（書いた後にほかで変えたもの）を書かず、`skipped`に今の大きさを返す
 - 大きさの変更は`xcel changes`に入らない
 - 保存は、行の`ht`と`customHeight`、`<cols>`の`<col>`の範囲と`width`と`customWidth`だけを書き、ほかの属性は元のまま残す
-- HTTP は`POST /api/rows/height`（`{"sheet", "at", "count"?, "height": 数 | null, "base"?}`）と`POST /api/cols/width`（`"width"`）
+- HTTP は`POST /api/rows/height`（`{"sheet", "at", "count"?, "height": 数 | null, "expect"?: 数 | null, "base"?}`）と`POST /api/cols/width`（`"width"`）
 
 ## 行と列を隠す
 
@@ -274,10 +275,10 @@ xcel table plan.xlsx --sheet WBS --header-rows 3 --range A3:F40 --as xwb \
 - 行は`3`か`3:8`（1 から数える）、列は`C`か`C:F`で渡す。1 回に 65,536 本まで
 - 行を隠すか見せると、その行を読む`SUBTOTAL`と`AGGREGATE`（ほかのシートからの参照と、名前の中の式も）と、その下流を計算し直す。`SUBTOTAL`の 1〜11 は手で隠した行を数え、101〜111 は数えない。オートフィルターの範囲（見出しの行の次から）の中で隠れた行は、フィルターで隠れた行として、どの番号でも数えない
 - 列の隠れは式の値を変えない（`SUBTOTAL`と`AGGREGATE`は隠れた列を除かない）
-- 返事は `{"version", "sheet", "axis": "rows"|"cols", "at": 0 から数えた行か列, "count", "hidden", "before": [{"at", "count", "hidden"}], "changed": 値の変わったセルの数, "circular"}`。`before`は変える前の隠れを、同じ値が続く範囲にまとめたもの。何も変わらなければ版は上がらない
+- 返事は `{"version", "sheet", "axis": "rows"|"cols", "at": 0 から数えた行か列, "count", "hidden", "before": [{"at", "count", "hidden", "expect"}], "skipped": [{"at", "count", "hidden"}], "changed": 値の変わったセルの数, "circular"}`。`before`は変える前の隠れを、同じ値が続く範囲にまとめたもの。項目の`expect`は書いた後の隠れ。何も変わらなければ版は上がらない
 - 隠す変更は`xcel changes`に入らない
 - 保存は、行の`<row>`の`hidden`と、`<cols>`の`<col>`の`hidden`を書く。隠れた列に幅が無ければ、`width`の無い`<col>`を書く
-- HTTP は`POST /api/rows/hidden`と`POST /api/cols/hidden`。本文は`{"sheet", "at", "count"?, "hidden": 真偽値, "base"?}`。返事は CLI と同じで、変わったときは同じ data を`event: hidden`で流す。値の変わったセルは流さないので、画面は見えている塊を取り直す。元に戻すは、返事の`before`を 1 つずつ送る
+- HTTP は`POST /api/rows/hidden`と`POST /api/cols/hidden`。本文は`{"sheet", "at", "count"?, "hidden": 真偽値, "expect"?: 真偽値, "base"?}`。返事は CLI と同じで、変わったときは同じ data を`event: hidden`で流す。値の変わったセルは流さないので、画面は見えている塊を取り直す。元に戻すは、返事の`before`を 1 つずつ送る。`expect`の付いた本文は、今の隠れが`expect`と違う行か列（書いた後にほかで変えたもの）を書かず、`skipped`に今の隠れを返す
 
 ## オートフィルター
 

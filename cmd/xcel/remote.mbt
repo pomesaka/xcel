@@ -601,6 +601,7 @@ fn remote_request(
         at,
         count,
         size,
+        expect: None,
         base: None,
       }
       Ok((POST, @view.size_path(axis), Some(body.to_json())))
@@ -616,6 +617,7 @@ fn remote_request(
         at,
         count,
         hidden,
+        expect: None,
         base: None,
       }
       Ok((POST, @view.hidden_path(axis), Some(body.to_json())))

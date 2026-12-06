@@ -160,6 +160,8 @@ pub fn sheet_path(SheetOp) -> String
 
 pub fn sheet_route(String) -> SheetOp?
 
+pub fn size_json(Double?) -> @json.Json
+
 pub fn size_limit(@core.Axis) -> Double
 
 pub fn size_path(@core.Axis) -> String
@@ -348,6 +350,7 @@ pub(all) struct HiddenBody {
   at : Int32
   count : Int32
   hidden : Bool
+  expect : Bool?
   base : Int32?
 }
 pub fn HiddenBody::to_json(Self) -> @json.Json
@@ -479,6 +482,7 @@ pub(all) struct SizeBody {
   at : Int32
   count : Int32
   size : Double?
+  expect : Double??
   base : Int32?
 }
 pub fn SizeBody::to_json(Self) -> @json.Json
