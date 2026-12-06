@@ -98,6 +98,9 @@ const INDEX_TAIL : String =
   #|    border: 1px solid var(--border); border-radius: var(--radius-card); background: var(--popover); color: var(--popover-foreground);
   #|    box-shadow: var(--shadow-md); display: flex; align-items: center; gap: var(--space-1); min-width: 0; }
   #|  #notice[hidden] { display: none; }
+  #|  /* 打っている間の衝突の印（#clash）は帯の中にあり、帯の z-index（3）より上に描けないので、印を出している間は知らせを隠す。
+  #|  知らせは閉じたことにならず、印が消えると戻る */
+  #|  body:has(#clash:not([hidden])) #notice { display: none; }
   #|  #notice-text { flex: 1 1 auto; min-width: 8ch; padding: var(--space-2) var(--space-1) var(--space-2) 0; white-space: normal; overflow-wrap: anywhere; }
   #|  #notice .band-btn { color: var(--muted-foreground); }
   #|  #notice .band-btn:hover { color: var(--popover-foreground); }

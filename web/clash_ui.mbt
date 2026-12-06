@@ -131,11 +131,14 @@ fn clash_on_change(app : App, data : Json) -> Unit {
 }
 
 ///|
-/// 衝突の印を消す（編集を終えたとき）。
+/// 衝突の印を消す（編集を終えたとき）。打っている間は届いた change で打つ先の中身を取り直さない（main.mbt）ので、
+/// 衝突があれば、ほかの書き手が書いた今の中身を取り直す。取り直さないと、Esc の後の数式バーと F2 が古い中身のままで、
+/// 次の確定が expect 無しに上書きする。
 fn clear_clash(app : App) -> Unit {
   if app.clash is Some(_) {
     app.clash = None
     show_clash("")
+    load_input(app)
   }
 }
 
