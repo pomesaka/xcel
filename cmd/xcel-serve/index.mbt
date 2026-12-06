@@ -140,6 +140,12 @@ const INDEX_TAIL : String =
   #|    padding: 0 var(--space-2); border-radius: var(--radius-field); background: var(--muted); color: var(--muted-foreground);
   #|    overflow: hidden; text-overflow: ellipsis; white-space: nowrap; pointer-events: none; }
   #|  #google-src[hidden], #input:focus ~ #google-src, body:has(#editor.editing) #google-src { display: none; }
+  #|  /* 1023 以下では、知らせを帯の 1 行に置いて文を折り返す（同じ行に入れると、文が切れてタブの列が縮む） */
+  #|  @media (max-width: 1023px) {
+  #|    #notice { order: 1; flex: 1 0 100%; max-width: none; margin-left: 0; }
+  #|    #notice-text { white-space: normal; min-width: 8ch; overflow-wrap: anywhere; }
+  #|    #bar { order: 2; }
+  #|  }
   #|  @media (max-width: 639px) {
   #|    #file { flex: 1 1 0; max-width: none; }
   #|    #save, #comments-toggle { order: 1; }
@@ -147,8 +153,7 @@ const INDEX_TAIL : String =
   #|    #comments-toggle .label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
   #|    #tabs-wrap { order: 2; flex: 1 0 100%; }
   #|    /* 狭い幅では知らせを 1 行に置き、文を折り返す（切ると何が変わったかが読めない） */
-  #|    #notice { order: 3; flex: 1 0 100%; max-width: none; margin-left: 0; }
-  #|    #notice-text { white-space: normal; min-width: 8ch; overflow-wrap: anywhere; }
+  #|    #notice { order: 3; }
   #|    #bar { order: 4; }
   #|  }
   #|  /* editor を格子の見える所で切る箱。選んだセルが画面の外にあっても、editor が document を広げない（狭い窓で横にスクロールできてしまう）。
@@ -220,6 +225,7 @@ const INDEX_TAIL : String =
   #|  .agent-row:focus-visible { outline: var(--focus-outline-width) solid var(--ring); outline-offset: calc(var(--focus-outline-width) * -1); }
   #|  .agent-place { font-weight: var(--weight-control); font-variant-numeric: tabular-nums; }
   #|  .agent-what { overflow-wrap: anywhere; }
+  #|  #agent-seen[hidden] { display: none; }
   #|  .agent-empty, .agent-error { margin: 0; padding: var(--space-4); }
   #|  .agent-empty { color: var(--muted-foreground); }
   #|  .agent-error { color: var(--destructive); }
