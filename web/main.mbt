@@ -139,6 +139,8 @@ priv struct App {
   mut note_hover : ((Int32, Int32), Json?)?
   /// 前に描いた札（中身と位置の文字）。同じなら DOM に書かない
   mut note_drawn : String
+  /// ⌘A が値の続く範囲を聞いている間か（select_all.mbt）
+  mut select_all_asking : Bool
   /// コメントのパネル。
   comments : CommentPanel
   /// シートを開いた後に選ぶ範囲（行0, 列0, 行1, 列1）。別のシートのコメントを開いたときに使う。
@@ -1338,6 +1340,7 @@ fn main {
     note_sel: None,
     note_hover: None,
     note_drawn: "",
+    select_all_asking: false,
     point: None,
     point_drag: false,
     point_keys: false,

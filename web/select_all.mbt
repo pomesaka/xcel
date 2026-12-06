@@ -63,6 +63,13 @@ fn select_sheet(app : App, sv : SheetView) -> Unit {
 /// ⌘A。値の続く範囲をサーバーに聞いてから選ぶ。聞いている間に、シートを変えるか選び直していたら選ばない。
 fn select_all(app : App) -> Unit {
   guard app.sheet is Some(sv) else { return }
+  // 1 回目の返事が届く前の 2 回目は、Excel の 2 回目と同じくシートの全部（届いた 1 回目は選び直したので捨てる）
+  if app.select_all_asking {
+    app.select_all_asking = false
+    select_sheet(app, sv)
+    return
+  }
+  app.select_all_asking = true
   let seq = app.open_seq
   let sel = app.sel
   let url = "/api/region?name=" +
@@ -70,6 +77,7 @@ fn select_all(app : App) -> Unit {
     "&at=" +
     address(sel.cursor.0, sel.cursor.1)
   fetch_text(url, app.token, fn(status, body) {
+    app.select_all_asking = false
     guard app.open_seq == seq &&
       app.sheet is Some(now) &&
       now.name == sv.name &&
