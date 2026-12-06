@@ -163,20 +163,13 @@ fn[T] Calc::after_move(
     .map(a => a.owner)
   self.extents.clear()
   self.build()
-  // 循環のセルの控えを、移動の後の番地に移す。上書きされたセルは外す。式が変わったセルは下の計算が決め直す
-  let circular = self.circular
-    .iter()
-    .filter_map(k => {
-      match mv.moved(k.sheet, k.at) {
-        Some(at) => Some({ sheet: to_sheet, at, })
-        None => if mv.overwritten(k.sheet, k.at) { None } else { Some(k) }
-      }
-    })
-    .collect()
-  self.circular.clear()
-  for k in circular {
-    self.circular.insert(k)
-  }
+  // 循環のセルと計算したセルの控えを、移動の後の番地に移す。上書きされたセルは外す。式が変わったセルは下の計算が決め直す
+  self.shift_marks(k => {
+    match mv.moved(k.sheet, k.at) {
+      Some(at) => Some({ sheet: to_sheet, at, })
+      None => if mv.overwritten(k.sheet, k.at) { None } else { Some(k) }
+    }
+  })
   let seeds : Array[CellKey] = report.rewritten.map(p => {
     sheet: p.sheet,
     at: p.at,

@@ -4,7 +4,7 @@
 /// 伸ばし方の根拠は Microsoft の文書（support の「Fill data automatically」「Project values in a series」
 /// 「Enter a series of numbers, dates, or other items」、learn の XlAutoFillType）。未確認の振る舞いは FIXME を付けた。
 /// 入れていない操作: Ctrl を押して引く、オートフィルのオプション、範囲の中へ引き戻して消す、
-/// ハンドルのダブルクリックで下まで埋める、ユーザー設定リスト。
+/// ユーザー設定リスト。ハンドルのダブルクリックは、サーバーの GET /api/fill-down が決めた範囲へ下へ引いたのと同じに書く。
 
 ///|
 /// 引いた向き。

@@ -11,7 +11,7 @@ pub fn cell_format_code(@core.NumFmt) -> String
 
 pub fn display_formula(String) -> String
 
-pub fn eval_value(Expr, Env, shift? : (Int32, Int32)) -> @core.Value
+pub fn eval_value(Expr, Env, shift? : (Int32, Int32), memo? : ShiftMemo) -> @core.Value
 
 pub fn evaluate(Expr, Env, array? : Bool) -> Val
 
@@ -38,6 +38,8 @@ pub fn move_rewrite(@core.RangeMove, read? : (String) -> Expr?) -> @core.MoveRew
 pub fn parse(String) -> Expr raise ParseError
 
 pub fn parse_name(String) -> NameFormula raise ParseError
+
+pub fn read_datetime_text(String, year~ : Int32?) -> (Double, DateTextShape)?
 
 pub fn refers_to_sheet(String, String) -> Bool
 
@@ -111,6 +113,14 @@ pub(all) struct Closure {
   locals : Array[(String, Binding)]
   drow : Int32
   dcol : Int32
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum DateTextShape {
+  Date
+  DateNoYear
+  DateTime
+  Time(seconds~ : Bool, ampm~ : Bool)
 }
 
 pub(all) struct Env {
@@ -230,6 +240,12 @@ pub(all) struct SheetSpan {
 }
 pub fn SheetSpan::after_delete(Self, String, Array[String]) -> SpanAfterDelete
 pub fn SheetSpan::resolve(Self, Array[String]) -> Array[String]?
+
+pub struct ShiftMemo {
+  // private fields
+}
+pub fn ShiftMemo::new(Expr) -> Self
+pub fn ShiftMemo::size(Self) -> Int32
 
 #derive(Eq, @debug.Debug)
 pub(all) enum SpanAfterDelete {

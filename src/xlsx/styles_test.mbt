@@ -82,15 +82,22 @@ test "色の書き方" {
 }
 
 ///|
-test "styles: xf の横の揃え。無い、知らない綴りは標準" {
-  // (alignment の書き方, 期待する揃え, warnings に出るか)
-  let cases : Array[(String, @core.HAlign, Bool)] = [
-    ("", General, false),
-    ("<alignment vertical=\"top\"/>", General, false),
-    ("<alignment horizontal=\"center\"/>", Center, false),
-    ("<alignment horizontal=\"centerContinuous\"/>", CenterContinuous, false),
-    ("<alignment horizontal=\"right\" wrapText=\"1\"/>", Right, false),
-    ("<alignment horizontal=\"bogus\"/>", General, true),
+test "styles: xf の横の揃えと折り返し。無い、知らない綴りは標準" {
+  // (alignment の書き方, 期待する揃え, warnings に出るか, 折り返すか)
+  let cases : Array[(String, @core.HAlign, Bool, Bool)] = [
+    ("", General, false, false),
+    ("<alignment vertical=\"top\"/>", General, false, false),
+    ("<alignment horizontal=\"center\"/>", Center, false, false),
+    (
+      "<alignment horizontal=\"centerContinuous\"/>",
+      CenterContinuous,
+      false,
+      false,
+    ),
+    ("<alignment horizontal=\"right\" wrapText=\"1\"/>", Right, false, true),
+    ("<alignment wrapText=\"true\"/>", General, false, true),
+    ("<alignment wrapText=\"0\"/>", General, false, false),
+    ("<alignment horizontal=\"bogus\"/>", General, true, false),
   ]
   for c in cases {
     let book = open_sheet(
@@ -98,6 +105,7 @@ test "styles: xf の横の揃え。無い、知らない綴りは標準" {
       styles="<cellXfs><xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\">\{c.0}</xf></cellXfs>",
     )
     assert_eq(book.workbook.styles.cell_formats[0].horizontal, c.1, msg=c.0)
+    assert_eq(book.workbook.styles.cell_formats[0].wrap, c.3, msg=c.0)
     assert_eq(
       book.warnings().iter().any(w => w.contains("alignment")),
       c.2,

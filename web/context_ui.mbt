@@ -16,9 +16,19 @@ fn select_lines(
   let pos = scroll_pos()
   let next : Selection = match axis {
     Rows =>
-      { cursor: (a, 0), anchor: (a, 0), corner: (b, sv.cols.count() - 1), }
+      {
+        cursor: (a, 0),
+        anchor: (a, 0),
+        corner: (b, sv.cols.count() - 1),
+        tab_col: None,
+      }
     Cols =>
-      { cursor: (0, a), anchor: (0, a), corner: (sv.rows.count() - 1, b), }
+      {
+        cursor: (0, a),
+        anchor: (0, a),
+        corner: (sv.rows.count() - 1, b),
+        tab_col: None,
+      }
   }
   // 見せるのは押した行（列）で、反対の向きはスクロールを動かさない（今の左上の番号）
   let shown = match axis {

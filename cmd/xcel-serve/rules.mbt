@@ -53,8 +53,6 @@ fn handle_rules(
     Ok((reply, changed)) => {
       if changed {
         edits.version += 1
-        // 条件付き書式の表と評価器はシートの規則から作るので、作り直させる
-        state.cf.remove(sheet.name())
       }
       reply["version"] = Json::number(edits.version.to_double())
       reply["sheet"] = Json::string(sheet.name())
@@ -377,7 +375,11 @@ fn validate_reply(
   guard validation_with_index(sheet, at) is Some((index, v)) && v.show_error else {
     return { "ok": true }
   }
-  let typed = @view.parse_input(input, date_system=state.book.date_system())
+  let typed = @view.parse_input(
+    input,
+    date_system=state.book.date_system(),
+    today=Some(state.now.floor().to_int()),
+  )
   let value = match typed.entry {
     Value(x) => Ok(x)
     // 基準のセルを at にして、式の相対参照をずらさずに評価する

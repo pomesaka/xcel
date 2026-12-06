@@ -20,6 +20,10 @@ pub const FLAG_ITALIC : Int32 = 2
 
 pub const FLAG_NUMBER : Int32 = 16
 
+pub const FLAG_WRAP : Int32 = 32
+
+pub fn answer(ReadQuery, ReadSource) -> @json.Json raise ReadError
+
 pub let autofilter_path : String
 
 pub fn axis_name(@core.Axis) -> String
@@ -59,6 +63,8 @@ pub fn entry_of_json(@json.Json) -> Result[Entry, String]
 pub fn escape_field(String) -> String
 
 pub fn fallback_text(@core.Value) -> String
+
+pub fn fill_down_target(@core.Sheet, @core.Range) -> @core.Range?
 
 pub fn filter_to_json(@core.AutoFilter, with_xml? : Bool) -> @json.Json
 
@@ -118,7 +124,7 @@ pub fn parse_autofilter_body(@json.Json, (String) -> @core.AutoFilter?) -> Resul
 
 pub fn parse_cf_rule(@json.Json, @core.StyleTable) -> Result[CfRuleSpec, String]
 
-pub fn parse_entry(String, date_system? : @core.DateSystem) -> Entry
+pub fn parse_entry(String, date_system? : @core.DateSystem, today? : Int32?) -> Entry
 
 pub fn parse_fill(String) -> @core.FillPatch?
 
@@ -130,13 +136,15 @@ pub fn parse_format_body(@json.Json) -> Result[FormatBody, String]
 
 pub fn parse_hidden_body(@json.Json, @core.Axis) -> Result[HiddenBody, String]
 
-pub fn parse_input(String, date_system? : @core.DateSystem) -> Input
+pub fn parse_input(String, date_system? : @core.DateSystem, today? : Int32?) -> Input
 
 pub fn parse_line_edit(@json.Json) -> Result[@core.LineEdit, String]
 
 pub fn parse_merge_body(@json.Json, MergeOp) -> Result[MergeBody, String]
 
 pub fn parse_move_body(@json.Json) -> Result[MoveBody, String]
+
+pub fn parse_read_query(@json.Json) -> Result[ReadQuery, String]
 
 pub fn parse_row_number(StringView) -> Int32?
 
@@ -154,11 +162,17 @@ pub fn parse_sort_body(@json.Json) -> Result[SortBody, String]
 
 pub fn parse_validation(@json.Json) -> Result[@core.DataValidation, String]
 
+pub fn put_levels(Map[String, @json.Json], Array[(String, Int32)]) -> Unit
+
+pub fn read_failed(ReadQuery, @json.Json) -> Bool
+
 pub fn ref_insert_point(String, Int32) -> Bool
 
 pub fn resolve_keyed_cells(@core.Workbook, @json.Json) -> Result[@json.Json, String]
 
 pub fn revert_body(String, Array[Written], String) -> SetBody
+
+pub fn row_number_json(Int32) -> @json.Json
 
 pub fn rows_json(Array[(Int32, Int32, Bool)]) -> @json.Json
 
@@ -175,6 +189,8 @@ pub fn sheet_edit_fields(@core.SheetEdit) -> Map[String, @json.Json]
 pub fn sheet_edit_of_reply(@json.Json) -> @core.SheetEdit?
 
 pub fn sheet_layout(@core.Sheet) -> @json.Json
+
+pub fn sheet_named(@core.Workbook, String?) -> @core.Sheet raise ReadError
 
 pub fn sheet_op_name(SheetOp) -> String
 
@@ -203,6 +219,9 @@ pub fn value_json(@core.Value) -> @json.Json
 pub fn written_of_reply(@json.Json) -> (String, Array[Written])
 
 // Errors
+pub suberror ReadError {
+  ReadError(String)
+}
 
 // Types and methods
 #derive(Eq, @debug.Debug)
@@ -247,6 +266,7 @@ pub(all) struct CellView {
   date : String?
 }
 pub fn CellView::flat(Self) -> FlatValue?
+pub fn CellView::put_fields(Self, Map[String, @json.Json]) -> Unit
 
 #derive(Eq, @debug.Debug)
 pub(all) struct CellWrite {
@@ -480,6 +500,39 @@ pub(all) struct PositionalDiff {
   cells : Array[CellChange]
 }
 
+#derive(Eq, @debug.Debug)
+pub(all) enum ReadOrigin {
+  Server
+  File
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum ReadQuery {
+  Sheets
+  Read(sheet~ : String?, range~ : @core.Range?, with_empty_formulas~ : Bool)
+  Table(sheet~ : String?, header~ : HeaderRows?, range~ : @core.Range?, key~ : String?, xwb~ : Bool)
+  Cf(sheet~ : String?, range~ : @core.Range?, header_row~ : Int32?, rule~ : Int32?)
+  CfRules(sheet~ : String?)
+  Validations(sheet~ : String?)
+  Find(sheet~ : String?, query~ : FindQuery)
+  Check
+}
+pub fn ReadQuery::reads_values(Self) -> Bool
+pub fn ReadQuery::to_json(Self) -> @json.Json
+
+pub(all) struct ReadSource {
+  origin : ReadOrigin
+  book : @core.Workbook
+  cf_evaluator : (String) -> @core.CfEvaluator
+  validation_evaluator : (String) -> @core.ValidationEvaluator
+  is_spilled : (String, @core.CellRef) -> Bool
+  circular : () -> Array[(String, @core.CellRef)]
+  computed : (String, @core.CellRef) -> Bool
+  shared_anchor : (Int32, @core.CellRef) -> @core.CellRef?
+  rule_extensions : (String) -> Bool raise
+  warnings : Array[String]
+}
+
 pub(all) struct RowsBody {
   sheet : String
   edit : @core.LineEdit
@@ -609,6 +662,7 @@ pub(all) enum ViewError {
   NoHeaderRow
   BadHeaderRows(HeaderRows)
 }
+pub fn ViewError::message(Self) -> String
 
 #derive(Eq, @debug.Debug)
 pub(all) struct Written {

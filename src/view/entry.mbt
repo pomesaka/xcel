@@ -17,15 +17,17 @@ pub(all) enum Entry {
 /// 4. 前後の空白を除いて数に読める（parse_typed_number。桁区切り、%、$、括弧の負の数、指数も） → 数
 /// 5. TRUE、FALSE（大文字小文字を問わない） → 真偽
 /// 6. エラー値の綴り（#N/A など。大文字小文字を問わない） → エラー値
-/// 7. yyyy/m/d か yyyy-m-d（暦に無い日は除く）、後ろに h:mm か h:mm:ss が付いてもよい → 日付のシリアル値。
-///    date_system が Date1904 のブックでは 1904 年基準で返す
+/// 7. 日付か時刻（@formula.read_datetime_text。DATEVALUE と同じ形で、`2026/1/2`、`1/5`、`1月5日`、`5-Jan`、`9:30`、
+///    `2026/1/2 9:30` など。暦に無い日と 1900/3/1 より前は除く） → シリアル値。年を省いた日付は today の年にし、
+///    today が None なら読まない（文字になる）。date_system が Date1904 のブックでは、日付を 1904 年基準で返す
 /// 8. ほか → 打ったままの文字
 /// 打った文字が表す表示の形式は parse_input が返す。
 pub fn parse_entry(
   text : String,
   date_system~ : @core.DateSystem = Date1900,
+  today~ : Int32? = None,
 ) -> Entry {
-  parse_input(text, date_system~).entry
+  parse_input(text, date_system~, today~).entry
 }
 
 ///|
@@ -41,25 +43,22 @@ pub(all) struct Input {
 
 ///|
 /// parse_entry と同じ順に読み、打った形が表す表示の形式も返す。
+/// today は 1900 年基準の今日のシリアル値（サーバーの /api/book の today）。年を省いた日付の年にだけ使う。
 pub fn parse_input(
   text : String,
   date_system~ : @core.DateSystem = Date1900,
+  today~ : Int32? = None,
 ) -> Input {
-  let t = text.trim().to_owned()
-  if parse_date(t) is Some(serial) &&
-    !text.has_prefix("'") &&
-    !text.has_prefix("=") {
+  if !text.has_prefix("'") &&
+    !text.has_prefix("=") &&
+    read_date(text.trim().to_owned(), today) is Some((serial, shape)) {
+    let value = match (shape, date_system) {
+      (Time(..), _) | (_, Date1900) => serial
+      (_, Date1904) => serial - 1462.0
+    }
     return {
-      entry: Value(
-        Number(
-          match date_system {
-            Date1900 => serial
-            Date1904 => serial - 1462.0
-          },
-        ),
-      ),
-      // 時刻を書いたら（0:00 でも）日時の形式
-      num_fmt: Some(Builtin(if t.contains(" ") { 22 } else { 14 })),
+      entry: Value(Number(value)),
+      num_fmt: Some(Builtin(date_fmt(shape))),
     }
   }
   let entry = read_entry(text)
@@ -275,57 +274,39 @@ fn parse_plain_number(s : StringView) -> (Double, Bool, Bool, Bool)? {
 }
 
 ///|
-/// yyyy/m/d か yyyy-m-d と、任意の h:mm か h:mm:ss を、1900 年基準のシリアル値にする。
-fn parse_date(t : String) -> Double? {
-  let (day_part, time_part) = match t.find(" ") {
-    Some(i) =>
-      (t.exact_view(end=i).to_owned(), Some(t.exact_view(start=i + 1).trim()))
-    None => (t, None)
-  }
-  let sep = if day_part.contains("/") { "/" } else { "-" }
-  let ymd = day_part.split(sep).map(fn(s) { small_int(s.to_owned()) }).collect()
-  guard ymd is [Some(y), Some(m), Some(d)] && y >= 1900 else { return None }
-  // 1900/3/1（61）より前は読まない。Excel は 1900/2/29 があるものとして数えるので、その前後で数がずれる
-  guard @core.date_to_serial(y, m, d) is Some(serial) && serial >= 61 else {
+/// 打った文字を日付か時刻として読む。1900/3/1（61）より前の日付は読まない。Excel は 1900/2/29 があるものとして
+/// 数えるので、その前後で数がずれる。
+fn read_date(t : String, today : Int32?) -> (Double, @formula.DateTextShape)? {
+  let year = today.bind(d => @core.serial_to_date(d)).map(d => d.year)
+  guard @formula.read_datetime_text(t, year~) is Some((serial, shape)) else {
     return None
   }
-  // date_to_serial は 2 月 30 日を 3 月へ繰り越すので、戻して同じ日かを見る
-  guard @core.serial_to_date(serial) is Some(back) &&
-    back.year == y &&
-    back.month == m &&
-    back.day == d else {
+  guard shape is Time(..) || serial >= 61.0 else { return None }
+  // DATEVALUE の読み方は時に上限を置かない（`25:00` も読む）。セルに打った時刻は 0〜23 時だけを読み、ほかは文字にする
+  // FIXME: Excel が `25:00` を打ったセルをどう読むかは確かめていない
+  if t.split(" ").filter(p => p.contains(":")).collect() is [clock, ..] &&
+    clock.split(":").collect() is [h, ..] &&
+    (@string.parse_int(h) catch { _ => 0 }) > 23 {
     return None
   }
-  let frac = match time_part {
-    None => 0.0
-    Some(tp) => {
-      let hms = tp.split(":").map(fn(s) { small_int(s.to_owned()) }).collect()
-      let (h, mi, s) = match hms {
-        [Some(h), Some(mi)] => (h, mi, 0)
-        [Some(h), Some(mi), Some(s)] => (h, mi, s)
-        _ => return None
-      }
-      if h > 23 || mi > 59 || s > 59 {
-        return None
-      }
-      (h * 3600 + mi * 60 + s).to_double() / 86400.0
-    }
-  }
-  Some(serial.to_double() + frac)
+  Some((serial, shape))
 }
 
 ///|
-/// 1〜4 桁の 10 進の数字だけからなる文字を読む。
-fn small_int(s : String) -> Int32? {
-  if s.length() == 0 || s.length() > 4 {
-    return None
+/// 打った日付か時刻の形に当てる、組み込みの表示の形式の番号（ISO/IEC 29500-1 の numFmt の表）。
+/// 年を省いた日付は 16（d-mmm）。Microsoft の "Stop automatically changing numbers to dates" に
+/// 「12/2 changes to 2-Dec」とある（2026-12-06 に確かめた）。年を省いたときに今年になることは、DATEVALUE の文書で確かめた。
+/// FIXME: 時刻だけの 18〜21 は、文書で確かめていない。
+fn date_fmt(shape : @formula.DateTextShape) -> Int32 {
+  match shape {
+    Date => 14
+    DateNoYear => 16
+    DateTime => 22
+    Time(seconds=false, ampm=false) => 20
+    Time(seconds=true, ampm=false) => 21
+    Time(seconds=false, ampm=true) => 18
+    Time(seconds=true, ampm=true) => 19
   }
-  let mut n = 0
-  for c in s {
-    guard c is ('0'..<='9') else { return None }
-    n = n * 10 + (c.to_int() - '0'.to_int())
-  }
-  Some(n)
 }
 
 ///|
@@ -357,11 +338,18 @@ pub fn input_text(wb : @core.Workbook, cell : @core.Cell?) -> String {
             Some(s) => s
             None => number_input(x)
           }
+        Ok(nf) if nf.temporal() is Some(TimeOfDay) =>
+          match time_input(x) {
+            Some(s) => s
+            None => number_input(x)
+          }
         _ => number_input(x)
       }
     }
     Value(Text(s)) =>
-      if parse_entry(s, date_system=wb.date_system()) is Value(Text(back)) &&
+      // 年を省いた日付（`1/5`）も、今日を渡して打ち直せば日付になるので、どの年でも読める形にして確かめる
+      if parse_entry(s, date_system=wb.date_system(), today=Some(46000))
+        is Value(Text(back)) &&
         back == s {
         s
       } else {
@@ -376,6 +364,28 @@ pub fn input_text(wb : @core.Workbook, cell : @core.Cell?) -> String {
 /// 元の数に戻る最短の 10 進。
 fn number_input(x : Double) -> String {
   x.to_string()
+}
+
+///|
+/// 0 以上 1 未満の数（1 日に対する割合）を h:mm:ss にする。秒より細かい時刻を持つ値と、範囲の外は None。
+fn time_input(x : Double) -> String? {
+  if x < 0.0 || x >= 1.0 {
+    return None
+  }
+  let secs = x * 86400.0
+  let whole = secs.round()
+  if (secs - whole).abs() > 1.0e-6 || whole >= 86400.0 {
+    return None
+  }
+  let total = whole.to_int()
+  let pad = fn(n : Int32) {
+    if n < 10 {
+      "0" + n.to_string()
+    } else {
+      n.to_string()
+    }
+  }
+  "\{total / 3600}:\{pad(total / 60 % 60)}:\{pad(total % 60)}" |> Some
 }
 
 ///|

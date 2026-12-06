@@ -120,6 +120,8 @@ test "POST /api/format: 誤った要求は断り、何も変えない" {
     ("{\"sheet\":\"Zeta\",\"range\":\"A1\",\"fill\":\"FF8800\"}", 400),
     ("{\"sheet\":\"Zeta\",\"range\":\"A1\",\"fill\":\"red\"}", 400),
     ("{\"sheet\":\"Zeta\",\"range\":\"A1\",\"bold\":1}", 400),
+    ("{\"sheet\":\"Zeta\",\"range\":\"A1\",\"wrap\":\"yes\"}", 400),
+    ("{\"sheet\":\"Zeta\",\"restore\":[],\"wrap\":true}", 400),
     ("{\"sheet\":\"Zeta\",\"range\":\"ZZZ\",\"bold\":true}", 400),
     ("{\"sheet\":\"Zeta\",\"range\":\"A1\",\"num_fmt\":\"[Red\"}", 400),
     ("{\"sheet\":\"Zeta\",\"range\":\"A1\",\"num_fmt\":\"\"}", 400),
@@ -226,7 +228,7 @@ test "POST /api/format の後に保存でき、開き直すと同じ書式に読
   let s = State::new("b.xlsx", File(path="/w/b.xlsx", book~), 46024.0)
   let e = Edits::new()
   let (status, _, _) = handle_format(
-    s, e, "{\"sheet\":\"S\",\"range\":\"A1:B1\",\"num_fmt\":\"0.000\",\"bold\":true,\"fill\":\"#00FF00\",\"align\":\"center\"}",
+    s, e, "{\"sheet\":\"S\",\"range\":\"A1:B1\",\"num_fmt\":\"0.000\",\"bold\":true,\"fill\":\"#00FF00\",\"align\":\"center\",\"wrap\":true}",
   )
   assert_eq(status, 200)
   let reopened = @xlsx.Book::open(saved_bytes(s)) catch { e => abort("\{e}") }
@@ -239,6 +241,7 @@ test "POST /api/format の後に保存でき、開き直すと同じ書式に読
     assert_true(wb.styles.fonts[f.font_id].bold, msg=a1)
     assert_eq(wb.styles.fills[f.fill_id], Solid(Rgb(0xFF00FF00)), msg=a1)
     assert_eq(f.horizontal, Center, msg=a1)
+    assert_true(f.wrap, msg=a1)
   }
   assert_eq(
     sheet.get(@core.CellRef::parse("A1").unwrap()).map(c => c.value),

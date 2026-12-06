@@ -224,6 +224,10 @@ pub struct Calc {
   /// ブックで今、循環参照になっている式のセル。計算のたびに、計算したセルの分だけ Report.circular で差し替える。
   /// build は作り直さない（edit_lines が番地をずらす）
   priv circular : @hashset.HashSet[CellKey]
+  /// このCalcが計算して値を変えたセル（Pass::write）。読む口の computed の印で、ファイルやExcelが保存した値でなく
+  /// xcel の値だと知らせる。セルの番地につくので、行の編集、移動、並べ替えで circular と一緒にずらす（Calc::shift_marks）。
+  /// 定数を書いたセルからは set_cell が外す。値が空になったセルは残りうるので、読む側が値のあるセルだけを見る
+  priv computed : @hashset.HashSet[CellKey]
   /// 依存のグラフ（評価で決まった参照と、こぼれる式の範囲）を変えるたびに 1 つ増やす。
   /// 計算の前と後でグラフが同じなら、循環を決め直さずに済ませる（Calc::run）
   priv mut graph_version : Int32
@@ -299,6 +303,7 @@ pub fn Calc::new(book : @core.Workbook, today~ : Int32, now? : Double) -> Calc {
     names_parsed: Map([]),
     exprs: Map([]),
     circular: @hashset.HashSet([]),
+    computed: @hashset.HashSet([]),
     graph_version: 0,
   }
   calc.build()
@@ -1244,6 +1249,8 @@ pub fn Calc::set_cell(
   self.skipped.remove(key)
   // 計算する式なら recalc_from が計算して決め直す。値と計算できない式は計算しないので、ここで外す
   self.circular.remove(key)
+  // 書いた中身は書き手の値。式なら recalc_from が計算して値を変えたときに印を付け直す
+  self.computed.remove(key)
   self.touch_extent(name, at)
   for k in cleared {
     self.touch_extent(name, k.0.at)
@@ -1555,6 +1562,47 @@ pub fn Calc::circular(self : Calc) -> Array[CellKey] {
   let out = self.circular.iter().collect()
   out.sort_by_key(self.rank())
   out
+}
+
+///|
+/// このCalcが計算して値を変えたセルか（Calc::computed_cells の一つか）。sheet はブックの綴りでも、大文字と小文字が違ってもよい。
+pub fn Calc::computed(self : Calc, sheet : String, at : @core.CellRef) -> Bool {
+  match self.canonical(sheet) {
+    Some(name) => self.computed.contains({ sheet: name, at, })
+    None => false
+  }
+}
+
+///|
+/// このCalcが作られてから計算して値を変えたセル（Calc::new の後の recalc_missing で埋めた値、書き込みの下流など）。シートの順、行、列の順。
+/// 値が空になったセルも含みうる。
+pub fn Calc::computed_cells(self : Calc) -> Array[CellKey] {
+  let out = self.computed.iter().collect()
+  out.sort_by_key(self.rank())
+  out
+}
+
+///|
+/// 前のCalcが計算したセルの印を引き継ぐ。シートの編集でCalcを作り直すときに、編集の後の名前と番地にした
+/// computed_cells を渡す。無いシートのセルは捨てる。
+pub fn Calc::keep_computed(self : Calc, keys : Array[CellKey]) -> Unit {
+  for k in keys {
+    if self.canonical(k.sheet) is Some(name) {
+      self.computed.insert({ sheet: name, at: k.at, })
+    }
+  }
+}
+
+///|
+/// セルの番地につく控え（循環のセルと、計算したセルの印）を、編集の後の番地に移す。moved が None を返したセルは外す。
+fn Calc::shift_marks(self : Calc, moved : (CellKey) -> CellKey?) -> Unit {
+  for set in [self.circular, self.computed] {
+    let next = set.iter().filter_map(moved).collect()
+    set.clear()
+    for k in next {
+      set.insert(k)
+    }
+  }
 }
 
 ///|
@@ -1966,6 +2014,7 @@ fn Pass::write(self : Pass, key : CellKey, v : @core.Value) -> Unit {
   }
   s.set(key.at, cell) |> ignore
   self.changed.push(key)
+  self.calc.computed.insert(key)
 }
 
 ///|
@@ -2260,20 +2309,13 @@ fn Calc::after_line_edit(
     }
   }
   self.build()
-  // 循環のセルの控えを、編集の後の番地に移す。消えたセルは外す。式が変わったセルは下の計算が決め直す
-  let moved = self.circular
-    .iter()
-    .filter_map(k => {
-      if k.sheet != name {
-        return Some(k)
-      }
-      edit.cell(k.at).map(at => { sheet: name, at, })
-    })
-    .collect()
-  self.circular.clear()
-  for k in moved {
-    self.circular.insert(k)
-  }
+  // 循環のセルと計算したセルの控えを、編集の後の番地に移す。消えたセルは外す。式が変わったセルは下の計算が決め直す
+  self.shift_marks(k => {
+    if k.sheet != name {
+      return Some(k)
+    }
+    edit.cell(k.at).map(at => { sheet: name, at, })
+  })
   let seeds : Array[CellKey] = edited.rewritten.map(p => {
     sheet: p.0,
     at: p.1,

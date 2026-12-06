@@ -176,8 +176,6 @@ fn apply_rows(
   if !report.stale.is_empty() {
     state.stale = true
   }
-  // 条件付き書式の範囲と式が変わる。ほかのシートの式もこのシートを指しうるので、全部作り直す
-  state.cf.clear()
   shift_pending(edits.pending, name, req.edit)
   let version = edits.version + 1
   let (removed, restored) = match (undoing, deleted) {

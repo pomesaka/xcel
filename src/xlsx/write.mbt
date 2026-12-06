@@ -1360,17 +1360,16 @@ fn save_styles(
         items.write_string(derived_xf(part, p, text, orig, f))
         continue
       }
-      // FIXME: core の CellFormat は横の揃えのほかの配置（縦の揃え、折り返し）と保護を持たないので、足した xf には書かない
+      // FIXME: core の CellFormat は横の揃えと折り返しのほかの配置（縦の揃え）と保護を持たないので、足した xf には書かない
       items.write_string(
         "<\{p}xf numFmtId=\"\{f.num_fmt_id}\" fontId=\"\{f.font_id}\" fillId=\"\{f.fill_id}\" borderId=\"\{f.border_id}\" xfId=\"0\"" +
         (if f.num_fmt_id != 0 { " applyNumberFormat=\"1\"" } else { "" }) +
         (if f.font_id != 0 { " applyFont=\"1\"" } else { "" }) +
         (if f.fill_id != 0 { " applyFill=\"1\"" } else { "" }) +
         (if f.border_id != 0 { " applyBorder=\"1\"" } else { "" }) +
-        (match horizontal_attr(f.horizontal) {
-          Some(h) =>
-            " applyAlignment=\"1\"><\{p}alignment horizontal=\"\{h}\"/></\{p}xf>"
-          None => "/>"
+        (match alignment_attrs(f) {
+          "" => "/>"
+          a => " applyAlignment=\"1\"><\{p}alignment\{a}/></\{p}xf>"
         }),
       )
     }
@@ -1448,7 +1447,7 @@ fn set_child(
 }
 
 ///|
-/// 元の xf の文字 text を写し、元の書式 orig から変わった項目（表示の形式、フォント、塗り、横の揃え）だけを替える。
+/// 元の xf の文字 text を写し、元の書式 orig から変わった項目（表示の形式、フォント、塗り、横の揃え、折り返し）だけを替える。
 fn derived_xf(
   part : String,
   p : String,
@@ -1473,7 +1472,8 @@ fn derived_xf(
     attrs.push(("borderId", Some(f.border_id.to_string())))
     attrs.push(("applyBorder", Some("1")))
   }
-  if f.horizontal != orig.horizontal {
+  let align_changed = f.horizontal != orig.horizontal || f.wrap != orig.wrap
+  if align_changed {
     attrs.push(("applyAlignment", Some("1")))
   }
   let src = Src::of_string(text)
@@ -1481,19 +1481,23 @@ fn derived_xf(
   let tag_end = top.root.tag_end
   let out = start_tag(part, src.slice(0, tag_end), attrs) +
     src.slice(tag_end, src.length())
-  if f.horizontal != orig.horizontal {
-    let h = horizontal_attr(f.horizontal)
+  if align_changed {
+    // 変わった属性だけを替え、縦の揃えなどほかの属性は残す
+    let edits : Array[(String, String?)] = []
+    if f.horizontal != orig.horizontal {
+      edits.push(("horizontal", horizontal_attr(f.horizontal)))
+    }
+    if f.wrap != orig.wrap {
+      edits.push(("wrapText", if f.wrap { Some("1") } else { None }))
+    }
     let align = match top.children.search_by(c => c.name == "alignment") {
       Some(i) => {
         let c = top.children[i]
-        // 縦の揃えと折り返しは残し、横の揃えだけを替える
         as_empty(
-          start_tag(part, src.slice(c.span.start, c.span.tag_end), [
-            ("horizontal", h),
-          ]),
+          start_tag(part, src.slice(c.span.start, c.span.tag_end), edits),
         )
       }
-      None => "<\{p}alignment horizontal=\"\{h.unwrap_or("general")}\"/>"
+      None => "<\{p}alignment\{alignment_attrs(f)}/>"
     }
     return set_child(part, out, "alignment", Some(align))
   }
@@ -1529,6 +1533,16 @@ fn color_attrs(c : @core.Color) -> String {
         "theme=\"\{t}\" tint=\"\{tint}\""
       }
   }
+}
+
+///|
+/// 足す `<alignment>` の属性（先頭に空白を付ける）。横の揃えが標準で折り返さなければ空。
+fn alignment_attrs(f : @core.CellFormat) -> String {
+  (match horizontal_attr(f.horizontal) {
+    Some(h) => " horizontal=\"\{h}\""
+    None => ""
+  }) +
+  (if f.wrap { " wrapText=\"1\"" } else { "" })
 }
 
 ///|

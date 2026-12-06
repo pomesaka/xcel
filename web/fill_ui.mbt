@@ -178,6 +178,7 @@ fn finish_fill(app : App, f : Filling) -> Unit {
           cursor: (f.src.r0, f.src.c0),
           anchor: (all.r0, all.c0),
           corner: (all.r1, all.c1),
+          tab_col: None,
         }
         apply_selection(app, sv, next, (all.r1, all.c1), load=true)
       },
@@ -225,4 +226,47 @@ fn fill_cells(j : Json) -> Array[Array[FillCell]]? {
     out.push(line)
   }
   Some(out)
+}
+
+///|
+/// ハンドルをダブルクリックした。隣の列の値の続く所まで、下へ引いたのと同じに書く。
+/// 埋める範囲は GET /api/fill-down が @view.fill_down_target で決める（画面が読み込んでいない塊のセルも見るため）。
+fn autofill(app : App, sv : SheetView) -> Unit {
+  let src = app.range(sv)
+  let url = "/api/fill-down?name=" +
+    encode_component(sv.name) +
+    "&range=" +
+    merge_a1(src)
+  let sel = app.sel
+  let seq = app.open_seq
+  fetch_text(url, app.token, fn(status, body) {
+    // 聞いている間に選び直す、別のシートを開く、打ち始める、ハンドルを掴むのどれかをしたら書かない
+    guard app.open_seq == seq &&
+      app.sel == sel &&
+      !app.editing &&
+      app.filling is None else {
+      return
+    }
+    let j = @json.parse(body) catch { _ => Json::null() }
+    guard status == 200 && field(j, "range") is Some(target) else {
+      app.edit_error = "フィルできない。埋める範囲を読めなかった（\{status}）: " +
+        str(field(j, "error")).unwrap_or(body)
+      show_errors(app)
+      return
+    }
+    guard str(Some(target)) is Some(a1) else { return }
+    guard @core.Range::parse(a1) is Some(t) && t.start.row > src.r1 else {
+      return
+    }
+    finish_fill(app, {
+      sheet: sv.name,
+      src,
+      target: Some(
+        (
+          Down,
+          { r0: t.start.row, c0: t.start.col, r1: t.end.row, c1: t.end.col, },
+        ),
+      ),
+    })
+  })
 }

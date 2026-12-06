@@ -130,7 +130,7 @@ let selection_color = "#1f7a4d"
 ///|
 /// 次の選択を画面に当てる。shown のセルが見えるようスクロールし、番地の欄を範囲の番地にする。
 /// load なら数式バーに打つ先の中身を取り直す（範囲を広げるだけの操作は打つ先が変わらないので取らない）。
-/// 番地の右のコメントの印は打つ先に、パネルは範囲に合わせて描き直す。
+/// 番地の右のコメントの印は打つ先に、パネルは範囲に合わせて描き直す。前の選ぶ操作の断り（move_error）は消す。
 /// 人の操作（押す、キー）で選択を変えるときは、selection.mbt の関数で次の Selection を作ってから、ここを通す。
 /// 行と列の編集とつなぎ直しは人の操作でないので、スクロールせずに app.sel を入れ替え、番地の欄は reload_layout が出す。
 fn apply_selection(
@@ -141,6 +141,10 @@ fn apply_selection(
   load~ : Bool,
 ) -> Unit {
   app.sel = next
+  if app.move_error != "" {
+    app.move_error = ""
+    show_errors(app)
+  }
   show_cell(app, sv, shown.0, shown.1)
   set_address(sheet_address(sv, app.range(sv)))
   render_merge(app)
@@ -213,10 +217,6 @@ fn show_cell(app : App, sv : SheetView, r : Int32, c : Int32) -> Unit {
 fn load_input(app : App) -> Unit {
   guard app.sheet is Some(sv) else { return }
   app.select_seq += 1
-  if app.link_error != "" {
-    app.link_error = ""
-    show_errors(app)
-  }
   app.input_ready = false
   app.format_now = None
   app.rule = None
@@ -252,6 +252,7 @@ fn load_input(app : App) -> Unit {
         } else {
           Date1900
         },
+        today=app.today,
       )
       // ▼ を出し直す
       schedule(app)
@@ -330,6 +331,7 @@ fn commit(app : App, dr : Int32, dc : Int32) -> Unit {
   let input = @view.parse_input(
     text,
     date_system=if app.date1904 { Date1904 } else { Date1900 },
+    today=app.today,
   )
   if check {
     check_then_write(app, sv.name, at, text, input)
@@ -596,17 +598,19 @@ fn on_key(
     return false
   }
   match action {
-    Move(dr, dc) => {
-      move_selection(app, dr, dc)
-      true
-    }
-    Advance(dr, dc) => {
-      advance(app, dr, dc)
-      true
-    }
-    Extend(dr, dc) => {
-      let next = app.sel.widen_by(sv.rows, sv.cols, sv.merges, dr, dc)
-      apply_selection(app, sv, next, next.corner, load=false)
+    Move(_)
+    | Advance(_)
+    | Extend(_)
+    | Edge(_)
+    | RowStart(_)
+    | SheetStart(_)
+    | Page(_) => {
+      // ⌘矢印の端を聞いている間に押した、選択を動かすキーは控え、返事の後に押した順に当てる（Excel と同じく押した順）
+      if app.edge_waiting {
+        app.queued_moves.push(action)
+      } else {
+        move_by_key(app, sv, action)
+      }
       true
     }
     Commit(dr, dc) => {
@@ -645,28 +649,33 @@ fn on_key(
       open_find(app, replace)
       true
     }
-    Edge(dir, wide) => {
-      jump_to_edge(app, dir, wide)
-      true
+    Pass => false
+  }
+}
+
+///|
+/// 選択を動かすキーの動き（Move、Advance、Extend、Edge、RowStart、SheetStart、Page）を当てる。ほかの動きは何もしない。
+fn move_by_key(app : App, sv : SheetView, action : KeyAction) -> Unit {
+  match action {
+    Move(dr, dc) => move_selection(app, dr, dc)
+    Advance(dr, dc) => advance(app, dr, dc)
+    Extend(dr, dc) => {
+      let next = app.sel.widen_by(sv.rows, sv.cols, sv.merges, dr, dc)
+      apply_selection(app, sv, next, next.corner, load=false)
     }
+    Edge(dir, wide) => jump_to_edge(app, dir, wide)
     RowStart(wide) => {
       let from = if wide { app.sel.corner } else { app.sel.cursor }
       go_to(app, (from.0, first_visible(sv.cols, 0)), wide)
-      true
     }
-    SheetStart(wide) => {
+    SheetStart(wide) =>
       go_to(
         app,
         sheet_start(sv.rows, sv.cols, sv.freeze_rows, sv.freeze_cols),
         wide,
       )
-      true
-    }
-    Page(dr, dc, wide) => {
-      page(app, sv, dr, dc, wide)
-      true
-    }
-    Pass => false
+    Page(dr, dc, wide) => page(app, sv, dr, dc, wide)
+    _ => ()
   }
 }
 
@@ -706,15 +715,14 @@ fn page(app : App, sv : SheetView, dr : Int32, dc : Int32, wide : Bool) -> Unit 
 ///|
 /// ⌘矢印（wide なら ⌘⇧矢印）。打つ先（wide なら動く角）から (dr, dc) の向きの値の端をサーバーに聞いて動く。
 /// 画面は読み込んだ塊のセルしか持たないので、端は GET /api/edge が決める。
-/// 聞いている間に押した ⌘矢印は控え、返事で動いた後に新しい位置から順に聞く。聞いている間に選択が変わるか
-/// 別のシートを開いたら、返事と控えを捨てる（後から押した操作の結果を上書きしない）。
-/// FIXME: 返事を待つ間に押したふつうの矢印は控えず先に動くので、⌘↓ の直後の → は ⌘↓ の前の位置から動く（Excel は押した順に動く）
+/// 聞いている間に押した選択を動かすキー（矢印、⌘矢印、Enter、Home など）は on_key が控え（queued_moves）、
+/// 返事で動いた後に押した順に当てる。控えの中の ⌘矢印は新しい位置から聞き、その返事の後に残りを当てる。
+/// 聞いている間に選択が変わる（押す）、別のシートを開く、文字を打って編集を始める、のどれかをしたら、返事と控えを捨てる
+/// （後からした操作の結果を上書きしない。打っている editor を行き先へ動かして、別のセルに書かせない）。
+/// FIXME: Excel は、待つ間に打った文字も ⌘矢印の行き先のセルに入る（押した順）。控えるのは選択を動かすキーだけで、
+/// 打った文字、Delete、⌘C などは控えず、⌘矢印の前の位置に当たる
 fn jump_to_edge(app : App, dir : @view.EdgeDir, wide : Bool) -> Unit {
   guard app.sheet is Some(sv) else { return }
-  if app.edge_waiting {
-    app.queued_edges.push((dir, wide))
-    return
-  }
   let from = if wide { app.sel.corner } else { app.sel.cursor }
   let url = "/api/edge?name=" +
     encode_component(sv.name) +
@@ -730,24 +738,20 @@ fn jump_to_edge(app : App, dir : @view.EdgeDir, wide : Bool) -> Unit {
     guard app.open_seq == seq &&
       app.sheet is Some(now) &&
       now.name == sv.name &&
-      app.sel == sel else {
-      app.queued_edges.clear()
+      app.sel == sel &&
+      !app.editing else {
+      app.queued_moves.clear()
       return
     }
     let j = @json.parse(body) catch { _ => Json::null() }
     guard status == 200 &&
       str(field(j, "at")) is Some(a1) &&
       @core.CellRef::parse(a1) is Some(to) else {
-      app.queued_edges.clear()
-      app.edit_error = "端へ動けなかった（\{status}）: " +
+      app.queued_moves.clear()
+      app.move_error = "端へ動けなかった（\{status}）: " +
         str(field(j, "error")).unwrap_or(body)
       show_errors(app)
       return
-    }
-    // 前の ⌘矢印の失敗の断りを消す
-    if app.edit_error != "" {
-      app.edit_error = ""
-      show_errors(app)
     }
     let (next, shown) = edge_landing(
       app.sel,
@@ -758,9 +762,9 @@ fn jump_to_edge(app : App, dir : @view.EdgeDir, wide : Bool) -> Unit {
       wide,
     )
     apply_selection(app, now, next, shown, load=!wide)
-    if !app.queued_edges.is_empty() {
-      let (dir, wide) = app.queued_edges.remove(0)
-      jump_to_edge(app, dir, wide)
+    // 控えを押した順に当てる。⌘矢印でまた聞き始めたら、残りはその返事の後に当てる
+    while !app.edge_waiting && !app.queued_moves.is_empty() {
+      move_by_key(app, now, app.queued_moves.remove(0))
     }
   })
 }
@@ -898,6 +902,13 @@ fn on_pointer(app : App, x : Double, y : Double, kind : PointerKind) -> Unit {
       press_filter_button(app, sv, i)
       return
     }
+  }
+  if kind is Double &&
+    border is None &&
+    !app.editing &&
+    on_fill_handle(app, sv, x, y) {
+    autofill(app, sv)
+    return
   }
   if kind is Press && border is None && on_fill_handle(app, sv, x, y) {
     start_fill(app, sv)

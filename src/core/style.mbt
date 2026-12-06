@@ -36,6 +36,8 @@ pub(all) struct CellFormat {
   border_id : Int32
   /// 横の揃え（`<alignment horizontal>`）。書かれていなければ General。
   horizontal : HAlign
+  /// 折り返す（`<alignment wrapText>`）。書かれていなければ偽。
+  wrap : Bool
 }
 
 ///|
@@ -46,8 +48,9 @@ pub fn CellFormat::new(
   fill_id~ : Int32 = 0,
   border_id~ : Int32 = 0,
   horizontal~ : HAlign = General,
+  wrap~ : Bool = false,
 ) -> CellFormat {
-  { num_fmt_id, font_id, fill_id, border_id, horizontal, }
+  { num_fmt_id, font_id, fill_id, border_id, horizontal, wrap, }
 }
 
 ///|
@@ -319,6 +322,8 @@ pub(all) struct FormatPatch {
   bold : Bool?
   fill : FillPatch?
   horizontal : HAlign?
+  /// 折り返す（wrapText）か
+  wrap : Bool?
 }
 
 ///|
@@ -359,6 +364,7 @@ pub fn StyleTable::with_format(
     font_id,
     fill_id,
     horizontal: patch.horizontal.unwrap_or(cur.horizontal),
+    wrap: patch.wrap.unwrap_or(cur.wrap),
   }
   if next == cur {
     return Ok(cur_style)

@@ -238,8 +238,6 @@ fn apply_move(
   for t in touched {
     track_human(edits.pending, { sheet: t.0.name(), at: t.1, }, t.2)
   }
-  // 条件付き書式の範囲と式が変わる。ほかのシートの式も動いたセルを指しうるので、全部作り直す
-  state.cf.clear()
   let comments_moved = comments.move_range(mv)
   edits.version = version
   edits.shifted(version, Move(mv, restoring=undoing is Some(_)))
