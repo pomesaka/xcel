@@ -86,9 +86,9 @@ const INDEX_TAIL : String =
   #|  /* 狭い幅では文が折り返して高くなり、帯の下に置くと格子の上の行（選んだセルのことが多い）を覆うので、画面の下に置く */
   #|  @media (max-width: 639px) {
   #|    #status { position: fixed; top: auto; bottom: var(--space-3); left: var(--space-3); right: var(--space-3); max-width: none; z-index: 5; }
-  #|    /* 下から出るパネル（z-index 4）は帯（3）より上に描くので、帯の中の吹き出しはパネルに隠れる。パネルの上端の上に置く。
-  #|    高さは下の #comments, #agent-changes の height と同じ式 */
-  #|    body.comments-open #status, body.agent-open #status { bottom: calc(min(85dvh, max(60dvh, 26rem)) + var(--space-2)); }
+  #|    /* 下から出るパネル（z-index 4）は帯（3）より上に描くので、帯の中の吹き出しはパネルに隠れる。パネルを開いている間は
+  #|    画面の上端（帯の上）に置く。パネルの上端の上に置くと、低い窓（390x480）では吹き出しが画面の上へはみ出し、閉じるボタンを押せない */
+  #|    body.comments-open #status, body.agent-open #status { top: var(--space-2); bottom: auto; }
   #|  }
   #|  /* ほかの書き手（CLI、ほかの画面）が見えていない所を変えた知らせ（flash_ui.mbt）。格子に重ねず、帯の 1 行に置く。
   #|  人が移るか閉じるまで残す。出来事の文と、移るか一覧を開くボタン、閉じるボタンを分ける。色は帯の対（header）。
