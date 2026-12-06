@@ -96,8 +96,9 @@ priv struct App {
   mut writing : Int32
   /// 書き込みの返事を待つ間に押した、元に戻す（true）とやり直す（false）。
   queued_reverts : Array[Bool]
-  /// ⌘矢印の端をサーバーに聞いている間に押した ⌘矢印（向き, 広げるか）。返事の後に、新しい位置から順に聞く。
-  queued_edges : Array[(@view.EdgeDir, Bool)]
+  /// ⌘矢印の端をサーバーに聞いている間に押した、選択を動かすキーの動き（Move、Advance、Extend、Edge、RowStart、SheetStart、Page）。
+  /// 返事の後に押した順に当てる（jump_to_edge）。
+  queued_moves : Array[KeyAction]
   /// ⌘矢印の端をサーバーに聞いているか。
   mut edge_waiting : Bool
   /// ブックが 1904 年基準か。打った日付をこの基準で読む。
@@ -1260,7 +1261,7 @@ fn main {
     edit_in_bar: false,
     writing: 0,
     queued_reverts: [],
-    queued_edges: [],
+    queued_moves: [],
     edge_waiting: false,
     date1904: false,
     today: None,

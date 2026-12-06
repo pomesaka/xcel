@@ -566,17 +566,19 @@ fn on_key(
     return false
   }
   match action {
-    Move(dr, dc) => {
-      move_selection(app, dr, dc)
-      true
-    }
-    Advance(dr, dc) => {
-      advance(app, dr, dc)
-      true
-    }
-    Extend(dr, dc) => {
-      let next = app.sel.widen_by(sv.rows, sv.cols, sv.merges, dr, dc)
-      apply_selection(app, sv, next, next.corner, load=false)
+    Move(_)
+    | Advance(_)
+    | Extend(_)
+    | Edge(_)
+    | RowStart(_)
+    | SheetStart(_)
+    | Page(_) => {
+      // ⌘矢印の端を聞いている間に押した、選択を動かすキーは控え、返事の後に押した順に当てる（Excel と同じ）
+      if app.edge_waiting {
+        app.queued_moves.push(action)
+      } else {
+        move_by_key(app, sv, action)
+      }
       true
     }
     Commit(dr, dc) => {
@@ -615,28 +617,33 @@ fn on_key(
       open_find(app, replace)
       true
     }
-    Edge(dir, wide) => {
-      jump_to_edge(app, dir, wide)
-      true
+    Pass => false
+  }
+}
+
+///|
+/// 選択を動かすキーの動き（Move、Advance、Extend、Edge、RowStart、SheetStart、Page）を当てる。ほかの動きは何もしない。
+fn move_by_key(app : App, sv : SheetView, action : KeyAction) -> Unit {
+  match action {
+    Move(dr, dc) => move_selection(app, dr, dc)
+    Advance(dr, dc) => advance(app, dr, dc)
+    Extend(dr, dc) => {
+      let next = app.sel.widen_by(sv.rows, sv.cols, sv.merges, dr, dc)
+      apply_selection(app, sv, next, next.corner, load=false)
     }
+    Edge(dir, wide) => jump_to_edge(app, dir, wide)
     RowStart(wide) => {
       let from = if wide { app.sel.corner } else { app.sel.cursor }
       go_to(app, (from.0, first_visible(sv.cols, 0)), wide)
-      true
     }
-    SheetStart(wide) => {
+    SheetStart(wide) =>
       go_to(
         app,
         sheet_start(sv.rows, sv.cols, sv.freeze_rows, sv.freeze_cols),
         wide,
       )
-      true
-    }
-    Page(dr, dc, wide) => {
-      page(app, sv, dr, dc, wide)
-      true
-    }
-    Pass => false
+    Page(dr, dc, wide) => page(app, sv, dr, dc, wide)
+    _ => ()
   }
 }
 
@@ -676,15 +683,11 @@ fn page(app : App, sv : SheetView, dr : Int32, dc : Int32, wide : Bool) -> Unit 
 ///|
 /// ⌘矢印（wide なら ⌘⇧矢印）。打つ先（wide なら動く角）から (dr, dc) の向きの値の端をサーバーに聞いて動く。
 /// 画面は読み込んだ塊のセルしか持たないので、端は GET /api/edge が決める。
-/// 聞いている間に押した ⌘矢印は控え、返事で動いた後に新しい位置から順に聞く。聞いている間に選択が変わるか
-/// 別のシートを開いたら、返事と控えを捨てる（後から押した操作の結果を上書きしない）。
-/// FIXME: 返事を待つ間に押したふつうの矢印は控えず先に動くので、⌘↓ の直後の → は ⌘↓ の前の位置から動く（Excel は押した順に動く）
+/// 聞いている間に押した選択を動かすキー（矢印、⌘矢印、Enter、Home など）は on_key が控え（queued_moves）、
+/// 返事で動いた後に押した順に当てる。控えの中の ⌘矢印は新しい位置から聞き、その返事の後に残りを当てる。
+/// 聞いている間に選択が変わる（押す）か別のシートを開いたら、返事と控えを捨てる（後から押した操作の結果を上書きしない）。
 fn jump_to_edge(app : App, dir : @view.EdgeDir, wide : Bool) -> Unit {
   guard app.sheet is Some(sv) else { return }
-  if app.edge_waiting {
-    app.queued_edges.push((dir, wide))
-    return
-  }
   let from = if wide { app.sel.corner } else { app.sel.cursor }
   let url = "/api/edge?name=" +
     encode_component(sv.name) +
@@ -701,14 +704,14 @@ fn jump_to_edge(app : App, dir : @view.EdgeDir, wide : Bool) -> Unit {
       app.sheet is Some(now) &&
       now.name == sv.name &&
       app.sel == sel else {
-      app.queued_edges.clear()
+      app.queued_moves.clear()
       return
     }
     let j = @json.parse(body) catch { _ => Json::null() }
     guard status == 200 &&
       str(field(j, "at")) is Some(a1) &&
       @core.CellRef::parse(a1) is Some(to) else {
-      app.queued_edges.clear()
+      app.queued_moves.clear()
       app.move_error = "端へ動けなかった（\{status}）: " +
         str(field(j, "error")).unwrap_or(body)
       show_errors(app)
@@ -723,9 +726,9 @@ fn jump_to_edge(app : App, dir : @view.EdgeDir, wide : Bool) -> Unit {
       wide,
     )
     apply_selection(app, now, next, shown, load=!wide)
-    if !app.queued_edges.is_empty() {
-      let (dir, wide) = app.queued_edges.remove(0)
-      jump_to_edge(app, dir, wide)
+    // 控えを押した順に当てる。⌘矢印でまた聞き始めたら、残りはその返事の後に当てる
+    while !app.edge_waiting && !app.queued_moves.is_empty() {
+      move_by_key(app, now, app.queued_moves.remove(0))
     }
   })
 }
