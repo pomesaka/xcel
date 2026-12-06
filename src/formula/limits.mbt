@@ -69,7 +69,7 @@ fn Expr::depth(self : Expr) -> Int32 {
         stack.push((l, d + 1))
         stack.push((r, d + 1))
       }
-      Call(_, args) => args.each(a => stack.push((a, d + 1)))
+      Call(_, args) | Union(args) => args.each(a => stack.push((a, d + 1)))
       Apply(callee, args) => {
         stack.push((callee, d + 1))
         args.each(a => stack.push((a, d + 1)))

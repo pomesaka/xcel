@@ -19,6 +19,8 @@ priv struct Clip {
   cut : Bool
   /// 切り取りを 1 回だけ貼るための番号。同じ画面で切り取った範囲かを比べる
   id : Int32
+  /// コピーか切り取りをした画面（App の client）。この画面のコピーかを比べる。古い data-xcel に無ければ ""
+  client : String
 }
 
 ///|
@@ -30,6 +32,7 @@ fn Clip::to_json(self : Clip) -> Json {
     "range": Json::string(merge_a1(self.range)),
     "cut": Json::boolean(self.cut),
     "id": Json::number(self.id.to_double()),
+    "client": Json::string(self.client),
   }
 }
 
@@ -50,6 +53,10 @@ fn clip_of_json(j : Json) -> Clip? {
     range: { r0: r.start.row, c0: r.start.col, r1: r.end.row, c1: r.end.col, },
     cut: o.get("cut") is Some(True),
     id: id.to_int(),
+    client: match o.get("client") {
+      Some(String(c)) => c
+      _ => ""
+    },
   })
 }
 
@@ -336,12 +343,25 @@ priv enum PasteKind {
 /// path が空（--demo）なら、別の --demo の画面と区別できないので、同じブックと見なさずタブ区切りで貼る。
 /// 切り取りは、この画面で切り取ったまま、まだ貼っていない範囲だけを貼る（Excel と同じく 1 回だけ）。
 /// 貼った後に同じクリップボードを貼り直すと、空にした元の範囲を写してしまうため。
-fn paste_kind(clip : Clip?, path : String, mine : Clip?) -> PasteKind {
+/// この画面（client）でコピーした範囲で、点線を捨てた後（番地のずれる編集か Esc。clip_after_event）は、範囲を読み直さず
+/// タブ区切りで貼る。読み直すと、行が足された後なら、ずれた別のセルを写すため（コピーしたときの文字はクリップボードにある）。
+/// 別の画面のコピーは、その画面の点線が残っているかを知れないので、読み直す。
+fn paste_kind(
+  clip : Clip?,
+  path : String,
+  mine : Clip?,
+  client : String,
+) -> PasteKind {
   match clip {
     Some(c) if path != "" && c.path == path && c.cut && mine != Some(c) =>
       Refuse(
         "切り取った範囲は 1 回だけ、切り取った画面でだけ貼れる。もう一度切り取ってから貼る",
       )
+    Some(c) if path != "" &&
+      c.path == path &&
+      client != "" &&
+      c.client == client &&
+      mine != Some(c) => FromText
     Some(c) if path != "" && c.path == path => FromBook(c)
     _ => FromText
   }
@@ -424,7 +444,7 @@ fn paste_refusal(
 
 ///|
 /// 切り取った範囲 c を、sheet の選んだ範囲 sel の左上へ動かす本文と、動かした先の範囲。
-/// 敷き詰めず、元の大きさで動かす（Excel と同じ）。base は貼るときの版（切り取りの後の番地のずれは drop_clip が防ぐ）。
+/// 敷き詰めず、元の大きさで動かす（Excel と同じ）。base は貼るときの版（切り取りの後の番地のずれは clip_after_event が防ぐ）。
 fn move_of_cut(
   c : Clip,
   sheet : String,
@@ -454,4 +474,15 @@ fn move_of_cut(
     base: Some(version),
   }
   (body, dest)
+}
+
+///|
+/// SSE の event を受けた後の、コピーか切り取りの範囲。番地のずれる編集（行と列の挿入と削除の rows、範囲の移動の move、
+/// シートの足し、名前の変更、削除の sheets）では捨てる（Excel も点線を消す）。控えた範囲は編集の前の番地なので、
+/// そのまま貼ると、ずれた別のセルを写すか動かすため。値、書式、大きさ、結合、規則、コメントの変更では番地が変わらないので残す。
+fn clip_after_event(clip : Clip?, event : String) -> Clip? {
+  match event {
+    "rows" | "move" | "sheets" => None
+    _ => clip
+  }
 }

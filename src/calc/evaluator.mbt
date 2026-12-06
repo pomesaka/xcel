@@ -189,7 +189,7 @@ fn Calc::expand(
   )
   match @formula.evaluate(e, env) {
     Scalar(v) => Ok([v])
-    Lambda(_) => Ok([Error(Calc)])
+    Lambda(_) | Refs(_, _) as v => Ok([Error(v.unvalued_error())])
     Arr(rows) => Ok(rows.iter().flat_map(r => r.iter()).collect())
     Ref(s, r) => {
       let ext = (env.sheet_extent)(s).unwrap_or({ rows: 0, cols: 0, })

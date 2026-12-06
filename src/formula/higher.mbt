@@ -24,7 +24,7 @@ fn single_value(v : Val, ctx : Ctx) -> @core.Value? raise Fail {
     Scalar(x) => Some(x)
     Ref(_, r) if r.start == r.end => Some(scalar(v, ctx))
     Arr(rows) if rows.length() == 1 && rows[0].length() == 1 => Some(rows[0][0])
-    Lambda(_) => Some(Error(Calc))
+    Lambda(_) => Some(Error(v.unvalued_error()))
     _ => None
   }
 }

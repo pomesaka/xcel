@@ -56,6 +56,7 @@ async fn main {
   let skipped : @hashset.HashSet[@calc.CellKey] = @hashset.HashSet([])
   let unimplemented : Map[String, Int32] = Map([])
   let mut unparsable = 0
+  let mut unreadable_names = 0
   for e in report.skipped {
     skipped.insert(e.0)
     match e.1 {
@@ -64,6 +65,8 @@ async fn main {
           bump(unimplemented, n)
         }
       Unparsable(_) => unparsable += 1
+      // 名前はブックの値なので出さず、数だけを数える
+      UnreadableName(_) => unreadable_names += 1
     }
   }
   let circular : @hashset.HashSet[@calc.CellKey] = @hashset.HashSet([])
@@ -216,11 +219,22 @@ async fn main {
   let calc_missing = @calc.Calc::new(fresh.workbook, today~)
   let missing = calc_missing.recalc_missing()
   let t_missing = @bench.monotonic_clock_end(t3) / 1000.0
+  // 開いたときの計算で、保存された値から変わった式
+  let mut open_changed = 0
+  for e in saved {
+    let now = match fresh.workbook.sheet(e.0.sheet) {
+      Some(s) => s.get(e.0.at).map(c => c.value).unwrap_or(Empty)
+      None => Empty
+    }
+    if !same(e.1, now) {
+      open_changed += 1
+    }
+  }
   println("式のセル: \{saved.length()}")
   println("一致: \{matched}")
   println("食い違い: \{mismatched.length()}（うち根 \{roots}）")
   println(
-    "評価しなかった: \{skipped.length()}（読めない \{unparsable}）",
+    "評価しなかった: \{skipped.length()}（読めない \{unparsable}、読めない名前を使う \{unreadable_names}）",
   )
   println("循環: \{circular.length()}")
   print_counts("食い違いの根の関数", by_function)
@@ -235,7 +249,7 @@ async fn main {
     "時間: Calc::new \{t_new} ms、recalc_all \{t_full} ms、1 セルの書き換え \{t_one} ms（読む式のいちばん多いセル。値の変わった式 \{one}）",
   )
   println(
-    "開いたときの計算: Calc::new と recalc_missing で \{t_missing} ms（値の無い式 \{missing.changed.length()}）",
+    "開いたときの計算: Calc::new と recalc_missing で \{t_missing} ms（計算し直して値の入った式 \{missing.changed.length()}、保存された値から変わった式 \{open_changed}）",
   )
   println(
     "値のセルの書き換え \{times.length()} 回: 中央値 \{pick(0.5)} ms、90% \{pick(0.9)} ms、最大 \{pick(1.0)} ms",
@@ -398,11 +412,13 @@ fn shape(x : @formula.Expr) -> String {
     Cell(_) => "セル"
     Area(_) => "範囲"
     Name(_) => "名前"
+    OptionalParam(_) => "省ける引数"
     Unary(_, y) | Percent(y) | Paren(y) => shape(y)
     Binary(op, l, r) => "(\{shape(l)} \{op_text(op)} \{shape(r)})"
     Call(n, args) => n + "(" + args.map(shape).join(",") + ")"
     Apply(f, args) => shape(f) + "(" + args.map(shape).join(",") + ")"
     ArrayConst(_) => "配列"
+    Union(xs) => "(" + xs.map(shape).join(",") + ")"
     Missing => "省略"
   }
 }

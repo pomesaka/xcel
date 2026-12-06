@@ -4,7 +4,8 @@
 /// 名前は大文字小文字を区別しない（小文字にして比べる）。
 /// - LET(name1, value1, [name2, value2, ...], calculation) の偶数番目（0 から、最後を除く）が名前の引数で、
 ///   i 番目の引数からは、それより前の組（名前と値）の名前が見える。名前の値の式からは、その名前自身は見えない
-/// - LAMBDA([param1, ...], calculation) の最後を除く引数が名前の引数で、最後の式から全部が見える
+/// - LAMBDA([param1, ...], calculation) の最後を除く引数が名前の引数で、最後の式から全部が見える。
+///   省ける引数（`[y]`、Expr::OptionalParam）も名前の引数
 /// 印字（`_xlpm.` を付ける）、定義された名前の一覧、実装していない関数の一覧、評価が、この決まりをここから引く。
 
 ///|
@@ -45,7 +46,9 @@ fn scope_at(
   }
   let out = scope.copy()
   for j = 0; j < i; j = j + 1 {
-    if visible(j) && binds_name(name, args, j) && args[j] is Name(n) {
+    if visible(j) &&
+      binds_name(name, args, j) &&
+      args[j] is (Name(n) | OptionalParam(n)) {
       out.push(n)
     }
   }
@@ -82,6 +85,7 @@ fn Expr::each_free_name(
       }
     }
     Unary(_, x) | Percent(x) | Paren(x) => go(x, scope)
+    Union(xs) => xs.each(x => go(x, scope))
     Binary(_, l, r) => {
       go(l, scope)
       go(r, scope)
@@ -109,7 +113,7 @@ fn fn_let(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
       raise Fail(Value)
     }
     let v = eval(args[i + 1], { ..ctx, locals, })
-    locals = [..locals, (name.to_lower(), v)]
+    locals = [..locals, (name.to_lower(), Bound(v))]
   }
   eval(args[n - 1], { ..ctx, locals, })
 }
@@ -125,15 +129,20 @@ fn fn_lambda(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
   if n < 1 || n > 254 {
     raise Fail(Value)
   }
-  let params : Array[String] = []
+  let params : Array[Param] = []
   for i = 0; i < n - 1; i = i + 1 {
     // LET と違い "r" と "c" は断らない（MAKEARRAY の文書の例が LAMBDA(r,c,r*c) を使う）
-    guard args[i] is Name(name) &&
-      !name.contains(".") &&
-      !params.contains(name.to_lower()) else {
+    let (name, optional) = match args[i] {
+      Name(name) => (name, false)
+      // 構文解析が Name にしない綴り（セルの参照、TRUE、数で始まる語など）は、Name と同じく名前にならない
+      OptionalParam(name) if is_name_spelling(name) => (name, true)
+      _ => raise Fail(Value)
+    }
+    let lower = name.to_lower()
+    if name.contains(".") || params.iter().any(p => p.name == lower) {
       raise Fail(Value)
     }
-    params.push(name.to_lower())
+    params.push({ name: lower, optional, })
   }
   Lambda({
     params,
@@ -155,22 +164,57 @@ fn apply_val(v : Val, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
 }
 
 ///|
+/// 空にして書いた引数（`f(1,)`）は、省ける引数でなくても省いたことになる（ISOMITTED の文書の例
+/// `LAMBDA(x,y,IF(ISOMITTED(y),…))(1,)`。https://support.microsoft.com/en-us/office/isomitted-function-831d6fbc-0f07-40c4-9c5b-9c73fd1d60c1）。
 fn apply_closure(c : Closure, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
-  call_closure(c, args.map(a => eval(a, ctx)), ctx)
+  bind_and_call(
+    c,
+    args.map(a => if a is Missing { Omitted } else { Bound(eval(a, ctx)) }),
+    ctx,
+  )
 }
 
 ///|
-/// 関数の値を値の並びで呼ぶ。引数の数が合わなければ #VALUE!。自分を呼ぶ再帰は、評価の深さの限り（eval）で #NUM! になる。
-/// 本体は、作ったときの束縛とずらし方に、引数の名前を足して評価する。
+/// 関数の値を値の並びで呼ぶ（MAP や REDUCE が呼ぶ）。
 fn call_closure(c : Closure, vals : Array[Val], ctx : Ctx) -> Val raise Fail {
-  if vals.length() != c.params.length() {
+  bind_and_call(c, vals.map(v => Bound(v)), ctx)
+}
+
+///|
+/// 引数を名前に束縛して本体を評価する。書かなかった後ろの引数は、省ける引数なら省いたことにし、省けない引数なら #VALUE!。
+/// 多すぎても #VALUE!（文書「引数の数が合わなければ #VALUE!」）。自分を呼ぶ再帰は、評価の深さの限り（eval）で #NUM! になる。
+/// FIXME: 省けない引数を省ける引数の後ろに置く `LAMBDA([y],x,x)` を Excel が断るかは確かめていない（xcel は受け、x を書かなければ #VALUE!）。
+/// FIXME: MAP、REDUCE などの文書は「LAMBDA の引数の数が違えば #VALUE!」と書く。省ける引数を数に入れず受けるかは確かめていない
+/// 本体は、作ったときの束縛とずらし方に、引数の名前を足して評価する。
+fn bind_and_call(
+  c : Closure,
+  given : Array[Binding],
+  ctx : Ctx,
+) -> Val raise Fail {
+  if given.length() > c.params.length() {
     raise Fail(Value)
   }
   let locals = c.locals.copy()
   for i, p in c.params {
-    locals.push((p, vals[i]))
+    let b = match given.get(i) {
+      Some(b) => b
+      None if p.optional => Omitted
+      None => raise Fail(Value)
+    }
+    locals.push((p.name, b))
   }
   eval(c.body, { ..ctx, depth: 0, drow: c.drow, dcol: c.dcol, locals, })
+}
+
+///|
+/// ISOMITTED(argument)。LAMBDA の引数の名前を渡し、その引数を省いていれば TRUE。ほかの値（省いていない引数、
+/// LET の名前、参照、定数）は FALSE。
+/// 根拠: ISOMITTED の文書「LAMBDA の値が省かれているかを調べ、TRUE か FALSE を返す」
+/// （https://support.microsoft.com/en-us/office/isomitted-function-831d6fbc-0f07-40c4-9c5b-9c73fd1d60c1）。
+/// FIXME: 名前でない引数を FALSE にしたのは文書に無い
+fn fn_isomitted(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
+  check_argc(args, 1, 1)
+  Scalar(Bool(args[0] is Name(n) && binding_of(ctx, n) is Some(Omitted)))
 }
 
 ///|

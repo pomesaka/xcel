@@ -17,7 +17,7 @@ let implemented_functions : Array[String] = [
   "DAYS", "ISEVEN", "ISODD", "SEQUENCE", "UNIQUE", "FILTER", "SORT", "SORTBY", "ANCHORARRAY",
   "LET", "VSTACK", "HSTACK", "TAKE", "DROP", "CHOOSECOLS", "CHOOSEROWS", "TOCOL",
   "TOROW", "WRAPROWS", "WRAPCOLS", "EXPAND", "TEXTSPLIT", "TEXTBEFORE", "TEXTAFTER",
-  "LAMBDA", "BYROW", "BYCOL", "MAP", "REDUCE", "SCAN", "MAKEARRAY",
+  "LAMBDA", "ISOMITTED", "BYROW", "BYCOL", "MAP", "REDUCE", "SCAN", "MAKEARRAY",
   // 統計（stats.mbt）
    "VAR.S", "VAR", "VAR.P", "VARP", "STDEV.S", "STDEV", "STDEV.P", "STDEVP", "VARA",
   "VARPA", "STDEVA", "STDEVPA", "AVERAGEA", "MAXA", "MINA", "MODE.SNGL", "MODE",
@@ -470,7 +470,8 @@ fn dispatch(name : String, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
         Arr(rows) => (rows.length(), rows[0].length())
         Scalar(Error(e)) => raise Fail(e)
         Scalar(_) => (1, 1)
-        Lambda(_) => raise Fail(Calc)
+        // FIXME: ROWS((A1:A3,B1:B2)) の値を文書で確かめていない
+        Lambda(_) | Refs(_, _) as v => raise Fail(v.unvalued_error())
       }
       num((if name == "ROWS" { h } else { w }).to_double())
     }
@@ -478,6 +479,7 @@ fn dispatch(name : String, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
     "ANCHORARRAY" => fn_anchorarray(args, ctx)
     "LET" => fn_let(args, ctx)
     "LAMBDA" => fn_lambda(args, ctx)
+    "ISOMITTED" => fn_isomitted(args, ctx)
     "BYROW" | "BYCOL" => fn_by_line(name == "BYROW", args, ctx)
     "MAP" => fn_map(args, ctx)
     "REDUCE" => fn_reduce(args, ctx)
@@ -1117,15 +1119,29 @@ fn fn_anchorarray(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
 ///|
 /// 参照に使えば参照を、配列に使えば値を返す。row か col の 0 は、列全体か行全体。
 /// 根拠: INDEX の文書（https://support.microsoft.com/en-gb/office/index-function-a5dcf0dd-996d-40a4-a822-b56b061328bd）。
+/// area_num は範囲の和の何番目の範囲か（1 から、省けば 1）。文書「row_num、column_num、area_num は reference の中を
+/// 指さなければ #REF!」。
+/// FIXME: 範囲の和でない参照と配列で area_num が 1 のほかなら #REF! にした（文書に無い）
 fn fn_index(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
-  check_argc(args, 2, 3)
-  let v = eval(args[0], ctx)
+  check_argc(args, 2, 4)
+  let first = eval(args[0], ctx)
+  if first is Scalar(Error(e)) {
+    raise Fail(e)
+  }
+  let area = to_int(opt_num(args, 3, 1.0, ctx))
+  let v = match first {
+    Refs(s, rs) if area >= 1 && area <= rs.length() => Ref(s, rs[area - 1])
+    Refs(_, _) => raise Fail(Ref)
+    _ if area != 1 => raise Fail(Ref)
+    v => v
+  }
   let (h, w) = match v {
     Ref(_, r) => (r.end.row - r.start.row + 1, r.end.col - r.start.col + 1)
     Arr(rows) => (rows.length(), rows[0].length())
     Scalar(Error(e)) => raise Fail(e)
     Scalar(_) => (1, 1)
-    Lambda(_) => raise Fail(Calc)
+    // Refs は上の area で 1 つの範囲にしたので来ない
+    Lambda(_) | Refs(_, _) => raise Fail(v.unvalued_error())
   }
   let mut row = to_int(opt_num(args, 1, 0.0, ctx))
   let mut col = to_int(opt_num(args, 2, 0.0, ctx))
@@ -1166,6 +1182,7 @@ fn sub_val(v : Val, r0 : Int32, r1 : Int32, c0 : Int32, c1 : Int32) -> Val {
       }
     }
     Scalar(_) | Lambda(_) => v
+    Refs(_, _) => Scalar(Error(v.unvalued_error()))
   }
 }
 

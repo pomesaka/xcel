@@ -14,6 +14,12 @@ fn l(index : Int32, abs~ : Bool = false) -> @formula.LineRef {
 }
 
 ///|
+/// 端を切る参照を読んだ式。mode は TRIMRANGE の trim_rows と trim_cols（.: は 1、:. は 2、.:. は 3）
+fn tr(mode : Double, area : @formula.Expr) -> @formula.Expr {
+  Call("TRIMRANGE", [area, Number(mode), Number(mode)])
+}
+
+///|
 test "値と参照の字句を読む" {
   let cases : Array[(String, @formula.Expr)] = [
     ("1.5", Number(1.5)),
@@ -38,6 +44,40 @@ test "値と参照の字句を読む" {
     ("A:C", Area(None, Cols(l(0), l(2)))),
     ("$A:C", Area(None, Cols(l(0, abs=true), l(2)))),
     ("1:3", Area(None, Rows(l(0), l(2)))),
+    // 端を切る参照は TRIMRANGE(範囲,n,n) の呼び出しに読む
+    ("A1.:.E10", tr(3, Area(None, Cells(a(0, 0), a(9, 4))))),
+    ("A1:.E10", tr(2, Area(None, Cells(a(0, 0), a(9, 4))))),
+    ("A1.:E10", tr(1, Area(None, Cells(a(0, 0), a(9, 4))))),
+    (
+      "$A$1.:.$E$10",
+      tr(
+        3,
+        Area(
+          None,
+          Cells(
+            a(0, 0, row_abs=true, col_abs=true),
+            a(9, 4, row_abs=true, col_abs=true),
+          ),
+        ),
+      ),
+    ),
+    ("a1:.b2", tr(2, Area(None, Cells(a(0, 0), a(1, 1))))),
+    ("A:.A", tr(2, Area(None, Cols(l(0), l(0))))),
+    ("1.:.3", tr(3, Area(None, Rows(l(0), l(2))))),
+    // ファイルの綴りも同じ式
+    ("_xlfn.TRIMRANGE(A1:E10,3,3)", tr(3, Area(None, Cells(a(0, 0), a(9, 4))))),
+    // `.` を含む名前と関数は前と同じに読む
+    ("Tax.Rate", Name("Tax.Rate")),
+    (
+      "STDEV.S(A1:.A3)",
+      Call("STDEV.S", [tr(2, Area(None, Cells(a(0, 0), a(2, 0))))]),
+    ),
+    ("Sheet2!A1:.B5", tr(2, Area(Some("Sheet2"), Cells(a(0, 0), a(4, 1))))),
+    (
+      "'My Sheet'!A1.:.B5",
+      tr(3, Area(Some("My Sheet"), Cells(a(0, 0), a(4, 1)))),
+    ),
+    ("Data_2.x!A1.:.B2", tr(3, Area(Some("Data_2.x"), Cells(a(0, 0), a(1, 1))))),
     ("$2:$2", Area(None, Rows(l(1, abs=true), l(1, abs=true)))),
     ("Sheet1!A1", Cell(Some("Sheet1"), a(0, 0))),
     ("'My Sheet'!A1:B2", Area(Some("My Sheet"), Cells(a(0, 0), a(1, 1)))),
@@ -110,6 +150,26 @@ test "演算子の優先順位と結合" {
 test "関数の呼び出しと省略した引数" {
   let cases : Array[(String, @formula.Expr)] = [
     ("IF(A1,,2)", Call("IF", [Cell(None, a(0, 0)), Missing, Number(2.0)])),
+    // 括弧の中の `,` だけが和。関数の引数の `,` は区切り
+    ("(A1,B1)", Union([Cell(None, a(0, 0)), Cell(None, a(0, 1))])),
+    (
+      "SUM((A1,B1),A1)",
+      Call("SUM", [
+        Union([Cell(None, a(0, 0)), Cell(None, a(0, 1))]),
+        Cell(None, a(0, 0)),
+      ]),
+    ),
+    (
+      "SUM((A1),B1)",
+      Call("SUM", [Paren(Cell(None, a(0, 0))), Cell(None, a(0, 1))]),
+    ),
+    (
+      "((A1,B1),C1)",
+      Union([
+        Union([Cell(None, a(0, 0)), Cell(None, a(0, 1))]),
+        Cell(None, a(0, 2)),
+      ]),
+    ),
     ("TODAY()", Call("TODAY", [])),
     ("F(,)", Call("F", [Missing, Missing])),
     ("sum(1)", Call("SUM", [Number(1.0)])),
@@ -135,8 +195,11 @@ test "関数の呼び出しと省略した引数" {
 ///|
 test "読めない式を断る" {
   let cases = [
-    "1+", "(1", "SUM(1", "\"abc", "#FOO!", "A1 B1", "(A1,B1)", "{1,A1}", "{1,2;3}",
-    "", "=", "Sheet1!", "'Sheet1'A1", "1..2", "A1:",
+    "1+", "(1", "SUM(1", "\"abc", "#FOO!", "A1 B1", "(A1,)", "(,A1)", "{1,A1}", "{1,2;3}",
+    "LAMBDA(x,[y])", "LAMBDA([y])", "SUM([y])", "[y]+1", "LAMBDA(x,[y]+1,1)", "LAMBDA(x,[],1)",
+    "LAMBDA(x,[y,1)", "SUM(_xlop.y)", "LAMBDA(x,_xlop.y)", "A1.:.OFFSET(A1,1,1)",
+    "A1:.INDEX(B:B,3)", "A1.:.", "A1:..B2", ".:A1", "", "=", "Sheet1!", "'Sheet1'A1",
+    "1..2", "A1:",
   ]
   for src in cases {
     let ok = try {
@@ -157,5 +220,69 @@ test "読めない位置を返す" {
   match r {
     Err(@formula.ParseError(pos~, ..)) => assert_eq(pos, 2)
     _ => fail("ParseError が要る")
+  }
+}
+
+///|
+test "parse_name は括弧の無い和を読み、括弧の無い綴りに戻す" {
+  let s1 = (r : String) => @formula.parse(r)
+  // (名前の式, 読んだ items, 書き戻す綴り)
+  let cases : Array[(String, Array[@formula.Expr], String)] = [
+    (
+      "Sheet1!$A$1:$B$2,Sheet1!$D$1",
+      [s1("Sheet1!$A$1:$B$2"), s1("Sheet1!$D$1")],
+      "Sheet1!$A$1:$B$2,Sheet1!$D$1",
+    ),
+    (
+      "='My Sheet'!$A:$A, 'My Sheet'!$1:$1",
+      [s1("'My Sheet'!$A:$A"), s1("'My Sheet'!$1:$1")],
+      "'My Sheet'!$A:$A,'My Sheet'!$1:$1",
+    ),
+    // parse が読める式は 1 つ
+    ("Sheet1!$A$1", [s1("Sheet1!$A$1")], "Sheet1!$A$1"),
+    ("SUM(A1,B1)", [s1("SUM(A1,B1)")], "SUM(A1,B1)"),
+    ("(A1,B1)", [s1("(A1,B1)")], "(A1,B1)"),
+  ]
+  for c in cases {
+    let got = @formula.parse_name(c.0) catch {
+      @formula.ParseError(pos~, message~) => fail("\{c.0}: \{pos} \{message}")
+    }
+    assert_eq(got.items, c.1, msg=c.0)
+    assert_eq(got.to_formula(), c.2, msg=c.0)
+  }
+}
+
+///|
+test "parse_name の expr は、1 つならその式、2 つ以上なら範囲の和" {
+  let one = @formula.parse_name("Sheet1!A1")
+  assert_eq(one.expr(), @formula.parse("Sheet1!A1"))
+  let two = @formula.parse_name("Sheet1!A1,Sheet1!B2:C3")
+  assert_eq(two.expr(), @formula.parse("(Sheet1!A1,Sheet1!B2:C3)"))
+}
+
+///|
+test "括弧の無い和は parse_name だけが読み、parse は断る" {
+  // (式, parse が読めるか, parse_name が読めるか)
+  let cases : Array[(String, Bool, Bool)] = [
+    ("A1,B1", false, true),
+    ("A1,", false, false),
+    (",A1", false, false),
+    ("A1,,B1", false, false),
+    ("A1 B1", false, false),
+  ]
+  for c in cases {
+    let p = try {
+      @formula.parse(c.0) |> ignore
+      true
+    } catch {
+      _ => false
+    }
+    let n = try {
+      @formula.parse_name(c.0) |> ignore
+      true
+    } catch {
+      _ => false
+    }
+    assert_eq((p, n), (c.1, c.2), msg=c.0)
   }
 }

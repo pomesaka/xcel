@@ -29,10 +29,20 @@ fn field_changed(a : FieldCell?, b : FieldCell?, sheet : String) -> Bool {
     (Some(x), Some(y)) =>
       cell_changed(Some(x.view), Some(y.view), same_formula=(fx, fy) => {
         relative_kind(fx.kind, x.at) == relative_kind(fy.kind, y.at) &&
-        relative_formula(fx.text, x.at, sheet) ==
-        relative_formula(fy.text, y.at, sheet)
+        relative_formula(written_spelling(fx.text), x.at, sheet) ==
+        relative_formula(written_spelling(fy.text), y.at, sheet)
       })
     _ => cell_changed(a.map(c => c.view), b.map(c => c.view))
+  }
+}
+
+///|
+/// 式を、xcel が書き換えたときに書く綴り（Expr::to_formula）に揃える。読めない式は元の文字のまま。
+/// 行の編集や範囲の移動で書き換えた式は綴りを作り直すので、ファイルから読んだ綴り（`sum( a1:.a10 )`）と
+/// 書き換えた綴り（`SUM(_xlfn.TRIMRANGE(A2:A11,2,2))`）が、ずれただけの同じ式でも文字では違うため。
+fn written_spelling(text : String) -> String {
+  @formula.parse(text).to_formula() catch {
+    _ => text
   }
 }
 

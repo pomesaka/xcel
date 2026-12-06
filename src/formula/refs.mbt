@@ -21,7 +21,7 @@ let volatile_functions : Array[String] = [
 fn Expr::each_node(self : Expr, f : (Expr) -> Unit) -> Unit {
   f(self)
   match self {
-    Call(_, args) => args.each(a => a.each_node(f))
+    Call(_, args) | Union(args) => args.each(a => a.each_node(f))
     Apply(callee, args) => {
       callee.each_node(f)
       args.each(a => a.each_node(f))
@@ -58,7 +58,7 @@ pub fn Expr::references(self : Expr) -> Array[RefUse] {
 ///|
 /// 式が値を読む参照。references から、位置だけを使う引数（値を読まない引数）に直に書かれた参照を除く。
 /// 位置だけを使う引数は、OFFSET と INDEX の 1 つ目、ROW、COLUMN、ROWS、COLUMNS、AREAS、ISREF の引数、
-/// CELL の 2 つ目（1 つ目が "contents" のときは値を読むので除かない）。
+/// CELL の 2 つ目（1 つ目が "contents" のときは値を読むので除かない）。書かれた参照の和 `(A1,B2)` も除く。
 /// 循環参照の判定に使う（`=OFFSET(A2,-1,0)+1` を A2 に書いても、A2 の値は読まない）。
 /// OFFSET が作る範囲と INDEX が切り出したセルは値を読むが、評価で決まるので、ここには入らない。
 /// 引数が関数の呼び出し（`ROW(IF(B1,A1,A2))`）なら、中の参照は値を読むものとして残す。
@@ -86,7 +86,7 @@ fn Expr::each_value_node(self : Expr, f : (Expr) -> Unit) -> Unit {
   match self {
     Call(name, args) =>
       for i, a in args {
-        if position_only(name, args, i) && static_ref(a) is Some(_) {
+        if position_only(name, args, i) && is_static_reference(a) {
           continue
         }
         a.each_value_node(f)
@@ -96,6 +96,7 @@ fn Expr::each_value_node(self : Expr, f : (Expr) -> Unit) -> Unit {
       args.each(a => a.each_value_node(f))
     }
     Unary(_, x) | Percent(x) | Paren(x) => x.each_value_node(f)
+    Union(xs) => xs.each(x => x.each_value_node(f))
     Binary(_, l, r) => {
       l.each_value_node(f)
       r.each_value_node(f)
@@ -113,6 +114,16 @@ fn position_only(name : String, args : Array[Expr], i : Int32) -> Bool {
     "CELL" =>
       i == 1 && !(args.get(0) is Some(Text(t)) && t.to_lower() == "contents")
     _ => false
+  }
+}
+
+///|
+/// 書かれたとおりに決まる参照か、その和（`(A1:B2,C3)`）か。
+fn is_static_reference(e : Expr) -> Bool {
+  match e {
+    Union(xs) => xs.iter().all(is_static_reference)
+    Paren(x) => is_static_reference(x)
+    _ => static_ref(e) is Some(_)
   }
 }
 
@@ -186,24 +197,28 @@ pub fn Expr::defined_names(self : Expr) -> Array[String] {
 }
 
 ///|
-/// 時計を読む関数。揮発性の関数のうち、値が今の日付と時刻だけで決まるもの。
-/// ブックを開いたときに、保存された値を捨てて計算し直す（Calc::recalc_missing）。
-let clock_functions : Array[String] = ["TODAY", "NOW"]
+/// Excel が揮発性とする関数。Excel と同じく、ブックを開いたときに、保存された値を捨てて計算し直す
+/// （Calc::recalc_missing）。volatile_functions に、xcel が評価で決まる参照として依存に覚える OFFSET を足したもの。
+/// 根拠: Excel の再計算の文書の「The following Excel functions are volatile」の一覧（NOW、TODAY、RANDBETWEEN、OFFSET、
+/// INDIRECT、引数によって INFO、CELL、SUMIF）（https://learn.microsoft.com/en-us/office/client-developer/excel/excel-recalculation 、
+/// 2026-12-06 に読んだ）。RAND と RANDARRAY は一覧に無いが、volatile_functions にあるので開いたときも計算し直す。
+/// FIXME: SUMIF が引数によって揮発性になる条件は文書に無く、入れていない。INFO と CELL は引数に依らず入れている
+let excel_volatile_functions : Array[String] = [..volatile_functions, "OFFSET"]
 
 ///|
-/// 式の文字が、時計を読む関数の名前を含みうるか。式を読まずに綴りで粗く見る（大文字小文字を問わない）。
-/// 名前やシート名に同じ綴りがあっても true になる。false なら、その式は時計を読まない。
-pub fn text_may_read_clock(text : String) -> Bool {
+/// 式の文字が、Excel が揮発性とする関数の名前を含みうるか。式を読まずに綴りで粗く見る（大文字小文字を問わない）。
+/// 名前やシート名に同じ綴りがあっても true になる。false なら、その式は Excel が揮発性とする関数を使わない。
+pub fn text_may_be_excel_volatile(text : String) -> Bool {
   let t = text.to_upper()
-  clock_functions.iter().any(f => t.contains(f))
+  excel_volatile_functions.iter().any(f => t.contains(f))
 }
 
 ///|
-/// 式が時計を読む関数（TODAY、NOW）を含むか。
-pub fn Expr::reads_clock(self : Expr) -> Bool {
+/// 式が、Excel が揮発性とする関数（excel_volatile_functions）を含むか。
+pub fn Expr::is_excel_volatile(self : Expr) -> Bool {
   let mut v = false
   self.each_node(e => {
-    if e is Call(name, _) && clock_functions.contains(name) {
+    if e is Call(name, _) && excel_volatile_functions.contains(name) {
       v = true
     }
   })

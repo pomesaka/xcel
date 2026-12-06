@@ -78,11 +78,13 @@ pub fn Expr::edit_lines(
       Call(name, args) => Call(name, args.map(go))
       Apply(f, args) => Apply(go(f), args.map(go))
       Paren(x) => Paren(go(x))
+      Union(xs) => Union(xs.map(go))
       Number(_)
       | Text(_)
       | Bool(_)
       | Error(_)
       | Name(_)
+      | OptionalParam(_)
       | ArrayConst(_)
       | Missing => e
     }
@@ -101,10 +103,10 @@ pub fn line_edit_rewrite(
   read~ : (String) -> Expr? = read_or_none,
 ) -> @core.FormulaRewrite {
   fn(text, home, drow, dcol) {
-    guard read(text) is Some(e) else { return None }
+    guard read_rewritable(text, read) is Some(e) else { return None }
     let rebased = drow != 0 || dcol != 0
-    let base = if rebased { e.shift(drow, dcol) } else { e }
-    let out = base.edit_lines(edit, home~, edited~)
+    let base = if rebased { e.map(x => x.shift(drow, dcol)) } else { e }
+    let out = base.map(x => x.edit_lines(edit, home~, edited~))
     if !rebased && out == e {
       Some(text)
     } else {
@@ -129,6 +131,17 @@ pub fn Expr::depends_on_position(self : Expr) -> Bool {
     }
   })
   found
+}
+
+///|
+/// 書き換える綴りを読む。読めなければ None。@core の書き換えは、セルの式にも定義された名前の式にも同じ関数を当てるので、
+/// 名前の式の文法（parse_name）で読む。read は parse の結果を控えた読み方で、parse の読める綴りは parse_name でも
+/// 1 つの式になるため、read で読めた綴りはそのまま使い、読めなかった綴りだけを parse_name で読み直す。
+fn read_rewritable(text : String, read : (String) -> Expr?) -> NameFormula? {
+  match read(text) {
+    Some(e) => Some({ items: [e], })
+    None => Some(parse_name(text)) catch { _ => None }
+  }
 }
 
 ///|

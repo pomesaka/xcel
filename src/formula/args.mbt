@@ -106,7 +106,8 @@ fn grid(v : Val, ctx : Ctx) -> Array[Array[@core.Value]] raise Fail {
     Arr(rows) => rows
     Scalar(Error(e)) => raise Fail(e)
     Scalar(x) => [[x]]
-    Lambda(_) => raise Fail(Calc)
+    // FIXME: 範囲を 1 つの並びとして読む関数（LARGE、SMALL、RANK など）が範囲の和を受けるかは確かめていない
+    Lambda(_) | Refs(_, _) => raise Fail(v.unvalued_error())
   }
 }
 
@@ -123,15 +124,19 @@ fn each_item(
     if args[i] is Missing {
       continue
     }
-    match eval(args[i], ctx) {
-      Ref(s, r) => {
-        let r = clip(ctx, s, r)
-        for row = r.start.row; row <= r.end.row; row = row + 1 {
-          for col = r.start.col; col <= r.end.col; col = col + 1 {
-            f(cell_value(ctx, s, { row, col, }), true)
-          }
+    let read = (s : String, r : @core.Range) => {
+      let r = clip(ctx, s, r)
+      for row = r.start.row; row <= r.end.row; row = row + 1 {
+        for col = r.start.col; col <= r.end.col; col = col + 1 {
+          f(cell_value(ctx, s, { row, col, }), true)
         }
       }
+    }
+    match eval(args[i], ctx) {
+      Ref(s, r) => read(s, r)
+      // 和は書いた順に範囲を読む。範囲が重なれば、重なったセルを 2 度数える（Excel の SUM((A1:A2,A2)) と同じつもり。
+      // FIXME: 重なりを 2 度数えるかを文書で確かめていない）
+      Refs(s, rs) => rs.each(r => read(s, r))
       Arr(rows) =>
         for row in rows {
           for x in row {
@@ -139,7 +144,7 @@ fn each_item(
           }
         }
       Scalar(x) => f(x, false)
-      Lambda(_) => raise Fail(Calc)
+      Lambda(_) as v => raise Fail(v.unvalued_error())
     }
   }
 }

@@ -121,29 +121,31 @@ fn ref_values(
     if args[i] is Missing {
       continue
     }
-    match eval(args[i], ctx) {
-      Ref(s, r) => {
-        let r = clip(ctx, s, r)
-        for row = r.start.row; row <= r.end.row; row = row + 1 {
-          if skip_rows.length() > 0 &&
-            skip_rows.contains((ctx.env.row_visibility)(s, row)) {
+    let read = (s : String, r : @core.Range) => {
+      let r = clip(ctx, s, r)
+      for row = r.start.row; row <= r.end.row; row = row + 1 {
+        if skip_rows.length() > 0 &&
+          skip_rows.contains((ctx.env.row_visibility)(s, row)) {
+          continue
+        }
+        for col = r.start.col; col <= r.end.col; col = col + 1 {
+          let at : @core.CellRef = { row, col, }
+          if skip_nested && is_nested_aggregate((ctx.env.cell_formula)(s, at)) {
             continue
           }
-          for col = r.start.col; col <= r.end.col; col = col + 1 {
-            let at : @core.CellRef = { row, col, }
-            if skip_nested && is_nested_aggregate((ctx.env.cell_formula)(s, at)) {
-              continue
-            }
-            vals.push(cell_value(ctx, s, at))
-          }
+          vals.push(cell_value(ctx, s, at))
         }
       }
+    }
+    match eval(args[i], ctx) {
+      Ref(s, r) => read(s, r)
+      Refs(s, rs) => rs.each(r => read(s, r))
       Arr(rows) =>
         for row in rows {
           vals.append(row)
         }
       Scalar(x) => vals.push(x)
-      Lambda(_) => raise Fail(Calc)
+      Lambda(_) as v => raise Fail(v.unvalued_error())
     }
   }
   vals

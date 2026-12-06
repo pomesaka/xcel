@@ -79,25 +79,10 @@ fn write_expr(
       write_sheet(buf, sheet)
       write_cell_addr(buf, a)
     }
-    Area(sheet, area) => {
-      write_sheet(buf, sheet)
-      match area {
-        Cells(a, b) => {
-          write_cell_addr(buf, a)
-          buf.write_char(':')
-          write_cell_addr(buf, b)
-        }
-        Cols(a, b) => {
-          write_line(buf, a, true)
-          buf.write_char(':')
-          write_line(buf, b, true)
-        }
-        Rows(a, b) => {
-          write_line(buf, a, false)
-          buf.write_char(':')
-          write_line(buf, b, false)
-        }
-      }
+    Area(sheet, area) => write_area(buf, sheet, area)
+    OptionalParam(n) => {
+      buf.write_string("_xlop.")
+      buf.write_string(n)
     }
     Name(n) => {
       if bound_spelling(scope, n) is Some(_) {
@@ -177,10 +162,42 @@ fn write_expr(
       write_expr(buf, x, 0, scope)
       buf.write_char(')')
     }
+    Union(xs) => {
+      buf.write_char('(')
+      for i, x in xs {
+        if i > 0 {
+          buf.write_char(',')
+        }
+        write_expr(buf, x, 0, scope)
+      }
+      buf.write_char(')')
+    }
     Missing => ()
   }
   if wrap {
     buf.write_char(')')
+  }
+}
+
+///|
+fn write_area(buf : StringBuilder, sheet : String?, area : AreaRef) -> Unit {
+  write_sheet(buf, sheet)
+  match area {
+    Cells(a, b) => {
+      write_cell_addr(buf, a)
+      buf.write_char(':')
+      write_cell_addr(buf, b)
+    }
+    Cols(a, b) => {
+      write_line(buf, a, true)
+      buf.write_char(':')
+      write_line(buf, b, true)
+    }
+    Rows(a, b) => {
+      write_line(buf, a, false)
+      buf.write_char(':')
+      write_line(buf, b, false)
+    }
   }
 }
 
@@ -311,11 +328,13 @@ pub fn Expr::shift(
     Call(name, args) => Call(name, args.map(go))
     Apply(f, args) => Apply(go(f), args.map(go))
     Paren(x) => Paren(go(x))
+    Union(xs) => Union(xs.map(go))
     Number(_)
     | Text(_)
     | Bool(_)
     | Error(_)
     | Name(_)
+    | OptionalParam(_)
     | ArrayConst(_)
     | Missing => self
   }

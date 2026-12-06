@@ -19,6 +19,7 @@ fn copy_selection(app : App, cut : Bool) -> Bool {
     range: m,
     cut,
     id: app.clip_seq,
+    client: app.client,
   }
   app.clip = Some(clip)
   schedule(app)
@@ -61,7 +62,7 @@ fn paste_clipboard(app : App, html : String, text : String) -> Bool {
   }
   app.edit_error = ""
   show_errors(app)
-  match paste_kind(clip, app.path, app.clip) {
+  match paste_kind(clip, app.path, app.clip, app.client) {
     Refuse(why) => {
       app.edit_error = why
       show_errors(app)
@@ -186,11 +187,11 @@ fn paste_source(app : App, sv : SheetView, src : PasteSource) -> Unit {
 }
 
 ///|
-/// 番地のずれる編集（行と列、範囲の移動、シート）が届いたら、コピーか切り取りの範囲を捨てる（Excel も点線を消す）。
-/// 控えた範囲は編集の前の番地なので、そのまま貼ると、ずれた別のセルを写すか動かすため。
-fn drop_clip(app : App) -> Unit {
-  if app.clip is Some(_) {
-    app.clip = None
+/// SSE の event を受けたら、番地のずれる編集ならコピーか切り取りの範囲を捨てる（clip_after_event）。
+fn drop_clip_on_event(app : App, event : String) -> Unit {
+  guard app.clip is Some(_) else { return }
+  app.clip = clip_after_event(app.clip, event)
+  if app.clip is None {
     schedule(app)
   }
 }
@@ -215,6 +216,8 @@ fn draw_clip_mark(app : App, sv : SheetView, vw : Double, vh : Double) -> Unit {
   let y0 = row_y(sv, m.r0, pos[1])
   let x1 = col_x(sv, m.c1 + 1, pos[0])
   let y1 = row_y(sv, m.r1 + 1, pos[1])
+  // 範囲の行か列が全部隠れていれば描かない（幅の無い点線が境に残る）
+  guard x1 - x0 > 8.0 && y1 - y0 > 8.0 else { return }
   let (cx, cy) = clip_origin(sv, m.r0, m.c0)
   clip_begin(app.ctx, cx, cy, vw - cx, vh - cy)
   stroke_dashed(
