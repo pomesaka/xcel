@@ -274,7 +274,47 @@ fn CommentPanel::list_model(
   }
   flush(cur)
   o["groups"] = Json::array(groups)
+  if empty_list(
+      self.book.items.length(),
+      groups.length(),
+      self.show_resolved,
+      around.range,
+    )
+    is Some(e) {
+    o["empty"] = e
+  }
   Json::object(o)
+}
+
+///|
+/// 一覧に出すコメントが無いときの文（{"title"?, "text", "write"?}。write は書く入口のボタンの文）。
+/// ブックにコメントが 1 件も無ければ、何が書けるかと、選んだ範囲 range に書く入口を出す。
+/// コメントはあるが絞り込みで 0 件なら、何が無いかだけを出す。出すものがあれば None。
+fn empty_list(
+  total : Int32,
+  shown : Int32,
+  show_resolved : Bool,
+  range : @core.Range,
+) -> Json? {
+  if total == 0 {
+    Some({
+      "title": "コメントはまだ無い",
+      "text": "セルや範囲に書いたコメントは、送ると Claude Code に届き、返事がここに付く",
+      "write": Json::string("\{range.to_a1()} にコメントを書く"),
+    })
+  } else if shown == 0 {
+    Some({
+      "text": Json::string(
+        if show_resolved {
+          "解決済みのコメントは無い"
+        } else {
+          "未解決のコメントは無い"
+        },
+      ),
+    })
+  } else {
+    None
+  }
 }
 
 ///|
@@ -382,10 +422,18 @@ fn comment_store(file : String) -> String {
 }
 
 ///|
-/// 解決にした直後の「〈範囲〉を解決にした 元に戻す」の帯。1 回の解決ごとに作り、時間で消すときは同じ帯かを
-/// physical_equal で見る（同じコメントを解決し直した後の帯を、前の時間で消さない）。
+/// 解決にした直後の「〈範囲〉を解決にした 元に戻す」の帯。1 回の解決ごとに作る。
 priv struct ResolvedNote {
   id : String
+  /// 帯を出した時刻（now のミリ秒）
+  shown_at : Double
+}
+
+///|
+/// 時刻 now に、解決の帯 undo をまだ出しておくか。出してから UNDO_SHOWN_MS たった帯は消す。同じコメントを解決し直した
+/// 後の帯は新しい時刻を持つので、前の帯の時間では消えない。
+fn undo_at(undo : ResolvedNote?, now : Double) -> ResolvedNote? {
+  undo.filter(u => now - u.shown_at < UNDO_SHOWN_MS)
 }
 
 ///|

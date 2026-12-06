@@ -140,35 +140,38 @@ test "notice_text: 今のシートなら S! を省き、範囲が 2 つ以上な
     phrase: After(verb),
     reachable: true,
   }
-  // (変えた所, 今のシート, 期待)
+  // (変えた所, 今のシート, 書き手の後の文)。書き手の言い方（Author::label）は author_of のテストが見るので、ここでは
+  // 書き手の後に空白を挟んで続くことだけを見る
   let cases : Array[(Changed, String, String)] = [
     (
       c([], "の条件付き書式か入力規則を変えた"),
       "S",
-      "Claude が このシートの条件付き書式か入力規則を変えた",
+      "このシートの条件付き書式か入力規則を変えた",
     ),
     (
       c([], "の条件付き書式か入力規則を変えた"),
       "T",
-      "Claude が シート S の条件付き書式か入力規則を変えた",
+      "シート S の条件付き書式か入力規則を変えた",
     ),
-    (c([r("D4:F9")], "に書いた"), "S", "Claude が D4:F9 に書いた"),
-    (c([r("D4:F9")], "に書いた"), "T", "Claude が S!D4:F9 に書いた"),
+    (c([r("D4:F9")], "に書いた"), "S", "D4:F9 に書いた"),
+    (c([r("D4:F9")], "に書いた"), "T", "S!D4:F9 に書いた"),
     (
       c([r("D4"), r("E5"), r("F6")], "に書いた"),
       "S",
-      "Claude が D4 など3か所に書いた",
+      "D4 など3か所に書いた",
     ),
-    (rows(4, 1), "S", "Claude が 5行目に1行を挿入した"),
-    (rows(4, 1), "T", "Claude が シート S の5行目に1行を挿入した"),
+    (rows(4, 1), "S", "5行目に1行を挿入した"),
+    (rows(4, 1), "T", "シート S の5行目に1行を挿入した"),
     (
       changed_of_event("sheets", { "sheet": "S", "op": "delete" }).unwrap(),
       "T",
-      "Claude が シート S を消した",
+      "シート S を消した",
     ),
   ]
   for x in cases {
-    assert_eq(notice_text(Cli, x.0, x.1), x.2)
+    for a in [Cli, OtherScreen] {
+      assert_eq(notice_text(a, x.0, x.1), a.label() + " " + x.2)
+    }
   }
 }
 

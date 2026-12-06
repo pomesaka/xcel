@@ -308,10 +308,10 @@ fn comment_action(app : App, kind : String, arg : String) -> Unit {
         resolve_body(id, false),
         Resolve,
         fn(c) {
-          let note = { id: c.id, }
-          p.undo = Some(note)
+          p.undo = Some({ id: c.id, shown_at: now(), })
           set_timeout(UNDO_SHOWN_MS, fn() {
-            if p.undo is Some(u) && physical_equal(u, note) {
+            let next = undo_at(p.undo, now())
+            if next is None && p.undo is Some(_) {
               p.undo = None
               render_comments(app, "")
             }

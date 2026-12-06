@@ -250,10 +250,9 @@ extern "js" fn render_comment_panel(
   #|    if (L.state === "loading") { list.setAttribute("aria-busy", "true"); list.replaceChildren(h("div", { class: "loading" }, h("span", { class: "spinner" }), "読み込み中")); }
   #|    else if (L.state === "error") list.replaceChildren(msgbox("error", "コメントを読み込めなかった", L.error,
   #|      [h("button", { class: "btn primary", type: "button", onclick: () => act("reload", "") }, "読み込み直す")], true));
-  #|    else if (!L.total) list.replaceChildren(h("div", { class: "empty" }, h("h3", {}, "コメントはまだ無い"),
-  #|      h("p", {}, "セルや範囲に書いたコメントは、送ると Claude Code に届き、返事がここに付く"),
-  #|      h("button", { class: "btn secondary", type: "button", onclick: () => act("new", "") }, icon("comment"), `${L.new_range} にコメントを書く`)));
-  #|    else if (!L.groups.length) list.replaceChildren(h("div", { class: "empty" }, h("p", {}, L.show_resolved ? "解決済みのコメントは無い" : "未解決のコメントは無い")));
+  #|    // 一覧に出すコメントが無いときの文は MoonBit が決める（comment_panel.mbt の empty_list）
+  #|    else if (L.empty) list.replaceChildren(h("div", { class: "empty" }, ...(L.empty.title ? [h("h3", {}, L.empty.title)] : []), h("p", {}, L.empty.text),
+  #|      ...(L.empty.write ? [h("button", { class: "btn secondary", type: "button", onclick: () => act("new", "") }, icon("comment"), L.empty.write)] : [])));
   #|    else list.replaceChildren(
   #|      // コメントがあるときも、選んだ範囲に書く入口を一覧の頭に置く（右クリックと ⌘⌥M を知らなくても書ける）
   #|      h("div", { class: "list-new" }, h("button", { class: "btn secondary", type: "button", onclick: () => act("new", "") },
