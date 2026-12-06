@@ -31,8 +31,23 @@ fn fn_lookup(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
       (g.map(row => row[0]), g.map(row => row[w - 1]))
     }
   } else {
-    guard vector_of(g) is Some((keys, _)) &&
-      vector_of(grid_arg(args, 2, ctx)) is Some((results, _)) else {
+    // 検索の範囲が 2 次元なら、配列の形と同じに、列より行が多くない範囲は 1 列目、ほかは 1 行目を探す。
+    // 根拠: Excel が保存した値。pycel の tests/fixtures/lookup.xlsx で LOOKUP(2, B5:C9, D5:D9) は B5:B9 で 2 を探し、
+    // D5:D9 の同じ位置を返した（2026-12-06 に確かめた）。
+    // FIXME: 列が行より多い 2 次元の範囲で 1 行目を探すかは確かめていない
+    let keys = match vector_of(g) {
+      Some((keys, _)) => keys
+      None => {
+        let h = g.length()
+        let w = g[0].length()
+        if w > h {
+          g[0]
+        } else {
+          g.map(row => row[0])
+        }
+      }
+    }
+    guard vector_of(grid_arg(args, 2, ctx)) is Some((results, _)) else {
       raise Fail(NA)
     }
     (keys, results)
