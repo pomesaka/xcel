@@ -28,18 +28,18 @@ fn fn_median(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
 /// LARGE(array, k) と SMALL。k 番目に大きい（小さい）数。
 /// 根拠: LARGE の文書「配列が空か、k が 0 以下か個数より大きければ #NUM!」
 /// （https://support.microsoft.com/en-us/office/large-function-3af0af19-1190-42bb-bb8b-01672ec00a64）。
-/// FIXME: k の小数は切り上げている。文書に無く、実機で確かめていない。
+/// k の小数は、丸める前の k が 1 以上で個数以下かを確かめてから、LARGE は切り上げ、SMALL は切り捨てる。
+/// 根拠は Excel が保存した値（数が 5 つのとき、k が 0.9 なら両方 #NUM!、k が 2.2 なら LARGE は 3 番目、SMALL は 2 番目）。
 fn fn_large_small(
   is_large : Bool,
   args : Array[Expr],
   ctx : Ctx,
 ) -> Val raise Fail {
   let (k, xs) = k_then_sorted(args, ctx)
-  let k = k.ceil()
   if k < 1.0 || k > xs.length().to_double() {
     raise Fail(Num)
   }
-  let k = k.to_int()
+  let k = (if is_large { k.ceil() } else { k.floor() }).to_int()
   num(if is_large { xs[xs.length() - k] } else { xs[k - 1] })
 }
 

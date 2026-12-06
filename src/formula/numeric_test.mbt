@@ -33,7 +33,14 @@ test "MEDIAN、LARGE、SMALL、RANK.EQ、PRODUCT" {
       ("LARGE(B1:B4,0)", err(Num)),
       ("LARGE(B1:B4,5)", err(Num)),
       ("LARGE(C1:C2,1)", err(Num)),
+      // k の小数は、1 以上で個数以下かを丸める前に確かめ、LARGE は切り上げ、SMALL は切り捨てる
       ("LARGE({1,5,3},1.5)", n(3.0)),
+      ("SMALL({1,5,3},1.5)", n(1.0)),
+      ("LARGE({1,5,3},2.5)", n(1.0)),
+      ("SMALL({1,5,3},2.5)", n(3.0)),
+      ("LARGE({1,5,3},0.5)", err(Num)),
+      ("SMALL({1,5,3},0.5)", err(Num)),
+      ("SMALL({1,5,3},3.5)", err(Num)),
       // 根拠: RANK.EQ の文書。同じ数は同じ順位、order が 0 でなければ小さい順
       ("RANK.EQ(20,B1:B4)", n(2.0)),
       ("RANK.EQ(10,B1:B4)", n(4.0)),
