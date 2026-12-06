@@ -196,3 +196,65 @@ test "depends_on_position は ROW() と COLUMN()、揮発性の関数を見分�
     assert_eq(@formula.parse(c.0).depends_on_position(), c.1, msg=c.0)
   }
 }
+
+///|
+test "帯の編集は、帯の中の単独のセルと、直交の幅が全部帯の中の範囲だけをずらす" {
+  // 行の帯 B..C（0 から数えて 1..2）、5 行目の前に 1 行
+  let ins : @core.LineEdit = Insert(
+    axis=Rows,
+    at=4,
+    count=1,
+    across=Band(first=1, last=2),
+  )
+  let del : @core.LineEdit = Delete(
+    axis=Rows,
+    at=4,
+    count=1,
+    across=Band(first=1, last=2),
+  )
+  // 列の帯 2..3 行目（0 から数えて 1..2）、B 列の前に 1 列
+  let right : @core.LineEdit = Insert(
+    axis=Cols,
+    at=1,
+    count=1,
+    across=Band(first=1, last=2),
+  )
+  // 全部の列を覆う帯は、行全体の参照も動かす
+  let full : @core.LineEdit = Insert(
+    axis=Rows,
+    at=4,
+    count=1,
+    across=Band(first=0, last=@core.MAX_COLS - 1),
+  )
+  // (編集, 式, 式のあるシート, 結果)
+  let cases : Array[(@core.LineEdit, String, String, String)] = [
+    (ins, "B5", "S", "B6"),
+    (ins, "$C$5", "S", "$C$6"),
+    (ins, "A5", "S", "A5"),
+    (ins, "D5", "S", "D5"),
+    (ins, "B4", "S", "B4"),
+    (ins, "B3:C5", "S", "B3:C6"),
+    (ins, "C5:B3", "S", "C6:B3"),
+    (ins, "A3:C5", "S", "A3:C5"),
+    (ins, "D3:D5", "S", "D3:D5"),
+    (ins, "3:5", "S", "3:5"),
+    (ins, "B:B", "S", "B:B"),
+    (ins, "S!B5", "T", "S!B6"),
+    (ins, "B5", "T", "B5"),
+    (del, "B5", "S", "#REF!"),
+    (del, "B3:C6", "S", "B3:C5"),
+    (del, "B5:C5", "S", "#REF!"),
+    (del, "A5", "S", "A5"),
+    (right, "B2", "S", "C2"),
+    (right, "B4", "S", "B4"),
+    (right, "B2:C4", "S", "B2:C4"),
+    (right, "B2:C3", "S", "C2:D3"),
+    (right, "B:B", "S", "B:B"),
+    (full, "3:5", "S", "3:6"),
+    (full, "A5", "S", "A6"),
+  ]
+  for c in cases {
+    let f = @formula.line_edit_rewrite("S", c.0)
+    assert_eq(f(c.1, c.2, 0, 0), Some(c.3), msg="\{c.1} on \{c.2}")
+  }
+}

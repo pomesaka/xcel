@@ -254,39 +254,13 @@ fn not_restored_json(n : @core.NotRestored) -> Json {
 /// 行か列の編集を calc が断った理由。
 fn line_edit_refused(e : @calc.CalcError) -> Refused {
   match e {
-    Model(SplitsArray(_, range)) =>
-      {
-        status: 409,
-        message: "配列数式の範囲 \{range.to_a1()} の一部だけを動かす編集は断る",
-      }
-    Model(UnreadableFormula(sheet, formula)) =>
-      {
-        status: 409,
-        message: "式を読めないので、参照をずらせない: \{sheet} の =\{formula}",
-      }
-    Model(OutOfBounds(m)) =>
-      {
-        status: 409,
-        message: "値のあるセルがシートの端の外に出る: \{m}",
-      }
     // シートは呼ぶ側が確かめ、編集の範囲は parse_rows_body が確かめた
     NoSheet(s) | Model(NoSheet(s)) =>
       { status: 404, message: "シートが無い: " + s, }
+    Model(m) if @view.line_edit_refusal(m) is Some(message) =>
+      { status: 409, message, }
     // 行と列の編集はこれらの誤りを出さない。出たらサーバーの誤り
-    PartOfArray(_)
-    | KeptFilter(_)
-    | Model(
-      OverlappingMerge(_, _)
-      | OverlappingColumns(_, _)
-      | InvalidSheetName(_)
-      | DuplicateSheetName(_)
-      | DuplicateDefinedName(_)
-      | EmptyRanges
-      | LastVisibleSheet(_)
-      | SplitsMerge(_, _)
-      | OverlappingValidation(_, _)
-      | NoRule(_),
-    ) =>
+    PartOfArray(_) | KeptFilter(_) | Model(_) =>
       {
         status: 500,
         message: "行か列の編集が想定しない誤りで断られた: \{@debug.to_string(e)}",

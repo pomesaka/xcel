@@ -72,6 +72,25 @@ fn fresh_values(book : @core.Workbook) -> Array[(String, String, @core.Value)] {
 }
 
 ///|
+/// 乱数の直交する幅。半分は Whole、半分は 0..5 の中の帯（セルの挿入と削除）。
+fn random_across(rng : Rng) -> @core.Across {
+  if rng.next(2) == 0 {
+    Whole
+  } else {
+    let first = rng.next(5)
+    Band(first~, last=first + rng.next(3))
+  }
+}
+
+///|
+fn across_label(a : @core.Across) -> String {
+  match a {
+    Whole => "whole"
+    Band(first~, last~) => "band \{first}..\{last}"
+  }
+}
+
+///|
 test "行の編集と書き込みを重ねても、要る式だけの計算は全部の計算し直しと同じ値になる" {
   for seed in 1..<=60 {
     let rng = { state: seed.to_uint64() + 1000UL, }
@@ -85,13 +104,18 @@ test "行の編集と書き込みを重ねても、要る式だけの計算は�
         let at = rng.next(8)
         let count = 1 + rng.next(2)
         let insert = rng.next(2) == 0
+        let across = random_across(rng)
         let edit : @core.LineEdit = if insert {
-          Insert(axis=Rows, at~, count~, across=Whole)
+          Insert(axis=Rows, at~, count~, across~)
         } else {
-          Delete(axis=Rows, at~, count~, across=Whole)
+          Delete(axis=Rows, at~, count~, across~)
         }
-        calc.edit_lines(sheet, edit).unwrap() |> ignore
-        "\{sheet} \{if insert { "insert" } else { "delete" }} \{at} \{count}"
+        // 帯の編集は、帯を一部だけ含む参照を変えないので、式が自分か下流を読む循環を作ることがある。循環の式は前の値を残し
+        // （Excel の「前回の計算値」）、全部の計算し直しと値が違うので、そこで比べるのをやめる
+        if calc.edit_lines(sheet, edit).unwrap().0.circular.length() > 0 {
+          break
+        }
+        "\{sheet} \{if insert { "insert" } else { "delete" }} \{at} \{count} \{across_label(across)}"
       } else {
         let i = rng.next(72)
         match row_spec(rng, i) {
@@ -266,16 +290,21 @@ test "乱数の行か列の削除を元に戻すと、式も値も削除の前�
     let sheet = if rng.next(3) == 0 { "Sheet2" } else { "Sheet1" }
     let at = rng.next(6)
     let count = 1 + rng.next(3)
+    let across = random_across(rng)
     let edit : @core.LineEdit = if rng.next(2) == 0 {
-      Delete(axis=Rows, at~, count~, across=Whole)
+      Delete(axis=Rows, at~, count~, across~)
     } else {
-      Delete(axis=Cols, at~, count~, across=Whole)
+      Delete(axis=Cols, at~, count~, across~)
     }
-    let what = "seed=\{seed} \{sheet} \{edit.axis() is Rows} \{at} \{count}"
-    let (_, deleted) = calc.edit_lines(sheet, edit).unwrap()
+    let what = "seed=\{seed} \{sheet} \{edit.axis() is Rows} \{at} \{count} \{across_label(across)}"
+    let (report, deleted) = calc.edit_lines(sheet, edit).unwrap()
     let (_, skipped) = calc.undo_delete(deleted.unwrap()).unwrap()
     assert_eq(skipped, [], msg=what)
     assert_eq(all_cells(book), before, msg=what)
+    // 循環のときは上の break と同じ理由で、続く書き込みの値を比べない
+    if report.circular.length() > 0 {
+      continue
+    }
     // 戻した式と、戻した行か列を読む式が、依存でつながっている
     for _ in 0..<3 {
       let i = rng.next(72)

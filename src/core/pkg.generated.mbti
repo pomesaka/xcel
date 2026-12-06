@@ -536,6 +536,7 @@ pub fn LineEdit::cell(Self, CellRef) -> CellRef?
 pub fn LineEdit::cell_before(Self, CellRef) -> CellRef?
 pub fn LineEdit::cells(Range, CellShift) -> Self
 pub fn LineEdit::check(Self) -> Result[Unit, ModelError]
+pub fn LineEdit::covers(Self, Range) -> Bool
 pub fn LineEdit::in_band(Self, CellRef) -> Bool
 pub fn LineEdit::index(Self, Int32) -> Int32?
 pub fn LineEdit::index_before(Self, Int32) -> Int32?
@@ -595,6 +596,8 @@ pub(all) enum ModelError {
   NoSheet(String)
   SplitsArray(String, Range)
   SplitsMerge(String, Range)
+  SplitsSpill(String, Range)
+  SplitsFilter(String, Range)
   UnreadableFormula(String, String)
   LastVisibleSheet(String)
   OverlappingValidation(Range, Range)
