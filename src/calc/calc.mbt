@@ -115,6 +115,10 @@ const MAX_BLOCKS : Int32 = 1024
 ///|
 /// シートごとの依存の逆引き。セルの列と行の塊から、そのセルを読む式を引く。
 priv struct SheetIndex {
+  /// 1 つのセルの番地（cell_key）から、そのセルだけを読む式。
+  /// WHY 塊と分ける: 多くの式が同じ塊のセルを 1 つずつ読むシートで、塊の並びが千を超え、
+  /// セルを 1 つ引くたびに、ほかのセルを読む項目をなめていた（実際のブックで、なめた項目の 97% が 1 セルの参照の外れ、2026-12-06）
+  cells : Map[Int64, Array[Dependent]]
   /// 列と行の塊（block_key）から、その塊に掛かる範囲を読む式
   blocks : Map[Int32, Array[Dependent]]
   /// 列から、その列の長い範囲を読む式
@@ -124,13 +128,19 @@ priv struct SheetIndex {
 
 ///|
 fn SheetIndex::new() -> SheetIndex {
-  { blocks: Map([]), tall: Map([]), wide: [], }
+  { cells: Map([]), blocks: Map([]), tall: Map([]), wide: [], }
 }
 
 ///|
 /// 列と行の塊の番号を 1 つの数にする。行の塊は 1048576 / 64 = 16384 個（14 ビット）に収まる。
 fn block_key(col : Int32, block : Int32) -> Int32 {
   (col << 14) | block
+}
+
+///|
+/// セルの番地を 1 つの数にする。行は 1048576 行（20 ビット）に収まる。
+fn cell_key(at : @core.CellRef) -> Int64 {
+  (at.col.to_int64() << 20) | at.row.to_int64()
 }
 
 ///|
@@ -141,6 +151,10 @@ fn SheetIndex::each_list(
   create : Bool,
   f : (Array[Dependent]) -> Unit,
 ) -> Unit {
+  if r.start == r.end {
+    list_at(self.cells, cell_key(r.start), create, f)
+    return
+  }
   let cols = r.end.col - r.start.col + 1
   if cols > WIDE_COLS {
     f(self.wide)
@@ -161,9 +175,9 @@ fn SheetIndex::each_list(
 }
 
 ///|
-fn list_at(
-  m : Map[Int32, Array[Dependent]],
-  k : Int32,
+fn[K : Hash + Eq] list_at(
+  m : Map[K, Array[Dependent]],
+  k : K,
   create : Bool,
   f : (Array[Dependent]) -> Unit,
 ) -> Unit {
@@ -644,6 +658,11 @@ fn dependents_in(
   f : (CellKey) -> Unit,
 ) -> Unit {
   guard index.get(key.sheet) is Some(ix) else { return }
+  if ix.cells.get(cell_key(key.at)) is Some(list) {
+    for d in list {
+      f(d.target)
+    }
+  }
   let lists = [
     ix.blocks.get(block_key(key.at.col, key.at.row / BLOCK_ROWS)),
     ix.tall.get(key.at.col),
@@ -672,6 +691,28 @@ fn dependents_in_range(
   f : (CellKey) -> Unit,
 ) -> Unit {
   guard index.get(sheet) is Some(ix) else { return }
+  // 範囲が小さければセルごとに引き、大きければ 1 セルの項目を全部なめる
+  let area = (range.end.row - range.start.row + 1).to_int64() *
+    (range.end.col - range.start.col + 1).to_int64()
+  if area <= ix.cells.length().to_int64() {
+    for r = range.start.row; r <= range.end.row; r = r + 1 {
+      for c = range.start.col; c <= range.end.col; c = c + 1 {
+        if ix.cells.get(cell_key({ row: r, col: c, })) is Some(list) {
+          for d in list {
+            f(d.target)
+          }
+        }
+      }
+    }
+  } else {
+    for _, list in ix.cells {
+      for d in list {
+        if range.contains(d.range.start) {
+          f(d.target)
+        }
+      }
+    }
+  }
   let b0 = range.start.row / BLOCK_ROWS
   let b1 = range.end.row / BLOCK_ROWS
   for k, list in ix.blocks {
