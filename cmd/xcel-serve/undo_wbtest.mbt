@@ -48,7 +48,7 @@ fn book_view(s : State) -> Array[String] {
 
 ///|
 /// 番地のずれる編集の種類。
-#derive(Eq)
+#derive(Eq, Debug)
 priv enum Kind {
   Insert
   Delete
@@ -480,4 +480,115 @@ test "挿入と元に戻すを何度くり返しても、same_rows は控えの�
     assert_eq(send_lines(s, e, cs, Rows, Delete, undo_of(r)).0, 200)
   }
   assert_true(e.same_rows.length() <= KEPT_FOR_UNDO + 1)
+}
+
+///|
+/// 両方の変更の記録を、一覧の JSON の changes と removed の文で読む（今の版は操作のたびに上がるので比べない）。
+fn records_view(s : State, e : Edits) -> (String, String) {
+  let view = (log : ChangeLog) => {
+    let j = changes_json(s, e, log, false)
+    get(j, "changes").stringify() + get(j, "removed").stringify()
+  }
+  (view(e.human), view(e.agent))
+}
+
+///|
+test "人とエージェントの書き込みの後に、移動、挿入、削除、並べ替えを混ぜ、新しい順に元に戻すと、記録は毎回その操作の前と同じ" {
+  let undone : Array[Kind] = []
+  for seed in 1..<=60 {
+    let s = shift_state()
+    let e = Edits::new()
+    let cs = @comment.Comments::new()
+    let rand : Rand = { x: seed.to_uint64(), }
+    let client = () => if rand.below(2) == 0 { "" } else { "web" }
+    let col = (n : Int32) => @core.col_to_letters(n)
+    let steps : Array[String] = []
+    // 記録の元になる書き込み。元に戻さない
+    for _ in 0..<(3 + rand.below(4)) {
+      let c = client()
+      let at = "\{col(rand.below(5))}\{1 + rand.below(8)}"
+      steps.push("\{c}:set \{at}")
+      send(s, e, set_body(c, at, (rand.below(90) + 100).to_string())) |> ignore
+    }
+    let backs : Array[(Kind, Back, (String, String))] = []
+    for _ in 0..<(4 + rand.below(5)) {
+      let c = client()
+      let axis : @core.Axis = if rand.below(2) == 0 { Rows } else { Cols }
+      let before = records_view(s, e)
+      let (kind, reply) = match rand.below(5) {
+        0 | 1 => {
+          let kind = if rand.below(2) == 0 { Insert } else { Delete }
+          steps.push("\{c}:\{@debug.to_string(kind)} \{@debug.to_string(axis)}")
+          (
+            kind,
+            send_lines(s, e, cs, axis, kind, {
+              "sheet": "Zeta",
+              "at": rand.below(8),
+              "count": 1 + rand.below(2),
+              "client": c,
+            }).1,
+          )
+        }
+        2 | 3 => {
+          let cc = rand.below(5)
+          let r = 1 + rand.below(8)
+          let from = "\{col(cc)}\{r}:\{col(cc + rand.below(2))}\{r + rand.below(3)}"
+          let to = "\{col(rand.below(7))}\{1 + rand.below(10)}"
+          steps.push("\{c}:move \{from}→\{to}")
+          (
+            Move,
+            send_move(s, e, cs, {
+              "sheet": "Zeta",
+              "from": from,
+              "to": to,
+              "client": c,
+            }).1,
+          )
+        }
+        _ => {
+          let top = 1 + rand.below(5)
+          let range = "A\{top}:E\{top + 2 + rand.below(3)}"
+          steps.push("\{c}:sort \{range}")
+          (
+            Sort,
+            send_sort(s, e, cs, {
+              "sheet": "Zeta",
+              "range": range,
+              "keys": [{ "col": "B", "order": "desc" }],
+              "client": c,
+            }).1,
+          )
+        }
+      }
+      // 元に戻す書き手は、操作した書き手と同じ
+      if back_of(kind, axis, reply) is Some(b) {
+        let with_client = (body : Json) => {
+          guard body is Object(o) else { body }
+          let o = o.copy()
+          o["client"] = Json::string(c)
+          Json::object(o)
+        }
+        let b = match b {
+          Lines(a, k, body) => Back::Lines(a, k, with_client(body))
+          Move(body) => Move(with_client(body))
+          Sort(body) => Sort(with_client(body))
+        }
+        backs.push((kind, b, before))
+      }
+    }
+    while backs.pop() is Some((kind, b, before)) {
+      let (status, reply, _) = send_back(s, e, cs, b)
+      assert_eq(status, 200, msg="seed \{seed}: \{reply.stringify()}")
+      undone.push(kind)
+      assert_eq(
+        records_view(s, e),
+        before,
+        msg="seed \{seed}: 元に戻した \{@debug.to_string(kind)}: " +
+          steps.join(" / "),
+      )
+    }
+  }
+  for k in [Insert, Delete, Move, Sort] {
+    assert_true(undone.contains(k))
+  }
 }

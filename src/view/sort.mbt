@@ -13,6 +13,9 @@ pub(all) struct SortBody {
   restore : Array[(String, CellWrite)]
   client : String
   base : Int32?
+  /// 元に戻す本文なら、元に戻す並べ替えの版（その並べ替えの返事の version）。サーバーは、その並べ替えで控えた
+  /// 変更の記録を書き戻す。元に戻す本文は返事の undo にサーバーが付ける
+  undoes : Int32?
 }
 
 ///|
@@ -56,6 +59,9 @@ pub fn SortBody::to_json(self : SortBody) -> Json {
   }
   if self.base is Some(b) {
     o["base"] = Json::number(b.to_double())
+  }
+  if self.undoes is Some(v) {
+    o["undoes"] = Json::number(v.to_double())
   }
   Json::object(o)
 }
@@ -169,5 +175,16 @@ pub fn parse_sort_body(j : Json) -> Result[SortBody, String] {
           return Err("base に読んだ版（0 以上の整数）を書く")
       }
   }
-  Ok({ sheet, range, how, restore, client, base, })
+  let undoes = match o.get("undoes") {
+    None | Some(Null) => None
+    Some(_) =>
+      match int_field(o, "undoes") {
+        Some(v) => Some(v)
+        None =>
+          return Err(
+            "undoes に元に戻す並べ替えの版（0 以上の整数）を書く",
+          )
+      }
+  }
+  Ok({ sheet, range, how, restore, client, base, undoes, })
 }

@@ -52,6 +52,7 @@ test "move は同じシートの範囲を 1 つの版で動かし、指す式を
       "expect": [],
       "moved": 1,
       "base": 1,
+      "undoes": 1,
     },
     "same_rows": [1],
   })

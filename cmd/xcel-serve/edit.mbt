@@ -23,6 +23,8 @@ priv struct Edits {
   deletions : Array[Deletion]
   /// 元に戻せる範囲の移動の控え。古いものから並び、KEPT_FOR_UNDO 件まで持つ
   moves : Array[Moved]
+  /// 範囲の移動と並べ替えで控えた変更の記録。古いものから並び、KEPT_FOR_UNDO 件まで持つ
+  kept_records : Array[KeptRecords]
   /// 最後に保存が通ったときの version。開いた直後は 0（開いたファイルと同じ）。画面は version と違えば「保存していない」とする
   mut saved_version : Int32
 }
@@ -116,6 +118,7 @@ fn Edits::new() -> Edits {
     agent: ChangeLog::new(),
     deletions: [],
     moves: [],
+    kept_records: [],
     saved_version: 0,
   }
 }

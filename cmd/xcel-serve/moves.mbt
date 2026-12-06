@@ -237,6 +237,12 @@ fn apply_move(
   let undo = move_undo(mv, overwritten, after, version, kept is Some(_))
   // 元に戻すときの restore は、移動と同じ版で書く（apply_set が上げた版は下で戻す）
   // restore（エージェントの set と同じく記録を外す）より先に当てる
+  // 記録を変える前に、触るセルの記録を控える（元に戻すときに書き戻す）
+  let records = edits.snapshot(
+    [(mv.from_sheet, mv.from), (mv.to_sheet, dest)],
+    keys=moved.rewritten.map(r => @calc.CellKey::{ sheet: r.sheet, at: r.at, }) +
+      req.restore.map(p => @calc.CellKey::{ sheet: p.0, at: p.1.at, }),
+  )
   theirs.cells.clear()
   for k, v in carried {
     theirs.cells[k] = v
@@ -273,11 +279,8 @@ fn apply_move(
       )
     }
   }
-  if undoing is Some(_) {
-    for log in edits.both_logs() {
-      log.drop_undone(state)
-    }
-  }
+  // 元に戻す移動なら、移動の前の記録（最初の中身と版）を書き戻す。元に戻した移動を新しい変更として残さない
+  edits.keep_records(version, records, undoes=req.undoes, state)
   let comments_moved = comments.move_range(mv)
   edits.version = version
   edits.shifted(version, Move(mv, restoring=undoing is Some(_)))
@@ -405,6 +408,7 @@ fn move_undo(
     },
     client: "",
     base: Some(version),
+    undoes: Some(version),
   }
 }
 

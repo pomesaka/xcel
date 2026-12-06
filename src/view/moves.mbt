@@ -18,6 +18,9 @@ pub(all) struct MoveBody {
   moved : Int32?
   client : String
   base : Int32?
+  /// 元に戻す本文なら、元に戻す移動の版（その移動の返事の version）。サーバーは、その移動で控えた変更の記録を
+  /// 書き戻す。moved（restore で書けないものの控え）の有無に依らず、返事の undo にサーバーが付ける
+  undoes : Int32?
 }
 
 ///|
@@ -55,6 +58,9 @@ pub fn MoveBody::to_json(self : MoveBody) -> Json {
   }
   if self.base is Some(b) {
     o["base"] = Json::number(b.to_double())
+  }
+  if self.undoes is Some(v) {
+    o["undoes"] = Json::number(v.to_double())
   }
   Json::object(o)
 }
@@ -137,7 +143,18 @@ pub fn parse_move_body(j : Json) -> Result[MoveBody, String] {
           )
       }
   }
-  Ok({ mv, restore, expect, moved, client, base, })
+  let undoes = match o.get("undoes") {
+    None | Some(Null) => None
+    Some(_) =>
+      match int_field(o, "undoes") {
+        Some(v) => Some(v)
+        None =>
+          return Err(
+            "undoes に元に戻す移動の版（0 以上の整数）を書く",
+          )
+      }
+  }
+  Ok({ mv, restore, expect, moved, client, base, undoes, })
 }
 
 ///|
