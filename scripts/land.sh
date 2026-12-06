@@ -28,6 +28,16 @@ if ! ./scripts/check.sh; then
   echo "land: 検査が通らなかったので main は動かしていない" >&2
   exit 1
 fi
+# xlsx の書き出しかサーバーを変えたときは、編集の種類ごとに保存したファイルを ECMA-376 の XSD と部品の整合で確かめる。
+# 走るのに release のビルドが要り、1 回十数秒かかるので、check.sh でなくここで、関わる変更のときだけ回す。
+if [ -n "$(jj diff --name-only --from main --to @ -- src/xlsx cmd/xcel-serve src/core)" ]; then
+  moon build --target native --release >/dev/null
+  if ! scripts/save-validate.sh >/dev/null; then
+    jj abandon @
+    echo "land: 保存したファイルの検査（scripts/save-validate.sh）が通らなかったので main は動かしていない" >&2
+    exit 1
+  fi
+fi
 # 検査で .mbti が変わったら、マージのコミットに含める
 jj bookmark set main -r @
 jj new main
