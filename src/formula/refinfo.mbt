@@ -17,12 +17,17 @@ fn dispatch_refinfo(
       let link = value_arg(args, 0, ctx)
       Scalar(if absent(args, 1) { link } else { value_arg(args, 1, ctx) })
     }
-    // 根拠: AREAS の文書「参照の中の範囲の数」（https://support.microsoft.com/en-us/office/areas-function-8392ba32-7a41-43b3-96b0-3695d2ec6152）。
-    // FIXME: 範囲の和 (A1:B2,C3) を式の構文がまだ持たないので、参照は 1 つの範囲だけ。参照でない値は #VALUE! にした（文書に無い）
+    // 根拠: AREAS の文書「参照の中の範囲の数」と例「=AREAS((B2:D4,E5,F6:I9)) は 3」
+    // （https://support.microsoft.com/en-us/office/areas-function-8392ba32-7a41-43b3-96b0-3695d2ec6152）。
+    // FIXME: 参照でない値は #VALUE! にした（文書に無い）
     "AREAS" => {
       check_argc(args, 1, 1)
-      let _ = ref_arg(args, 0, ctx)
-      num(1.0)
+      match eval(args[0], ctx) {
+        Ref(_, _) => num(1.0)
+        Refs(_, rs) => num(rs.length().to_double())
+        Scalar(Error(e)) => raise Fail(e)
+        _ => raise Fail(Value)
+      }
     }
     // 根拠: TRIMRANGE の文書「範囲か配列の外側の空の行と列を除く。trim_rows と trim_cols は 0 が除かない、1 が先頭、
     // 2 が末尾、3（省略）が両方」（https://support.microsoft.com/en-us/office/trimrange-function-d7812248-3bc5-4c6b-901c-1afa9564f999）。
@@ -42,23 +47,7 @@ fn dispatch_refinfo(
         m
       }
       let v = eval(args[0], ctx)
-      let rows_mode = mode(1)
-      let cols_mode = mode(2)
-      let g = grid(v, ctx)
-      guard trim_bounds(g, rows_mode, cols_mode) is Some((r0, r1, c0, c1)) else {
-        raise Fail(Calc)
-      }
-      match v {
-        Ref(s, r) =>
-          Ref(s, {
-            start: { row: r.start.row + r0, col: r.start.col + c0, },
-            end: { row: r.start.row + r1, col: r.start.col + c1, },
-          })
-        _ =>
-          Arr(
-            g[r0:r1 + 1].iter().map(row => row[c0:c1 + 1].to_owned()).collect(),
-          )
-      }
+      trim_range(v, mode(1), mode(2), ctx)
     }
     // 根拠: PERCENTOF の文書「SUM(data_subset)/SUM(data_all) と同じ」
     // （https://support.microsoft.com/en-us/office/percentof-function-7c66da0a-ac30-45d0-bfc7-834a8bd7c962）
@@ -90,6 +79,29 @@ fn dispatch_refinfo(
     _ => return None
   }
   Some(v)
+}
+
+///|
+/// TRIMRANGE の本体。端を切る参照（Expr::Trimmed）も使う。参照は除いた後の参照に、ほかは配列にする。全部が空なら #CALC!。
+fn trim_range(
+  v : Val,
+  rows_mode : Int32,
+  cols_mode : Int32,
+  ctx : Ctx,
+) -> Val raise Fail {
+  let g = grid(v, ctx)
+  guard trim_bounds(g, rows_mode, cols_mode) is Some((r0, r1, c0, c1)) else {
+    raise Fail(Calc)
+  }
+  match v {
+    Ref(s, r) =>
+      Ref(s, {
+        start: { row: r.start.row + r0, col: r.start.col + c0, },
+        end: { row: r.start.row + r1, col: r.start.col + c1, },
+      })
+    _ =>
+      Arr(g[r0:r1 + 1].iter().map(row => row[c0:c1 + 1].to_owned()).collect())
+  }
 }
 
 ///|

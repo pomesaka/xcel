@@ -20,6 +20,8 @@ pub const FLAG_ITALIC : Int32 = 2
 
 pub const FLAG_NUMBER : Int32 = 16
 
+pub let autofilter_path : String
+
 pub fn axis_name(@core.Axis) -> String
 
 pub fn border_json(@core.Border, @core.ColorContext) -> @json.Json
@@ -50,6 +52,8 @@ pub fn escape_field(String) -> String
 
 pub fn fallback_text(@core.Value) -> String
 
+pub fn filter_to_json(@core.AutoFilter, with_xml? : Bool) -> @json.Json
+
 pub fn find_cells(@core.Workbook, @core.Sheet, FindQuery, (@core.CellRef) -> Bool, Int32) -> (Array[FindHit], Bool)
 
 pub fn first_row_with_value(@core.Workbook, @core.Sheet, @core.Range) -> Int32?
@@ -62,6 +66,12 @@ pub fn grid_chunk(@core.Workbook, @core.Sheet, @core.Range, @core.ColorContext, 
 
 pub fn header_value(@core.Workbook, @core.Sheet, @core.CellRef) -> String?
 
+pub fn hidden_lines(@core.Sheet, @core.Axis, within? : @core.Range) -> Array[String]
+
+pub fn hidden_path(@core.Axis) -> String
+
+pub fn hidden_route(String) -> @core.Axis?
+
 pub fn input_text(@core.Workbook, @core.Cell?) -> String
 
 pub fn keyed_set_json(sheet~ : String, key~ : String, value~ : String, column~ : String, entry~ : Entry, num_fmt~ : @core.NumFmtSpec?, header~ : HeaderRows?) -> @json.Json
@@ -71,6 +81,8 @@ pub fn line_edit_json(@core.LineEdit) -> @json.Json
 pub fn line_edit_path(@core.LineEdit) -> String
 
 pub fn line_edit_route(String) -> ((Int32, Int32) -> @core.LineEdit)?
+
+pub let line_limit : Int32
 
 pub fn locate_by_key(@core.Workbook, @core.Sheet, key~ : String, value~ : String, column~ : String, header? : HeaderRows) -> Result[@core.CellRef, String]
 
@@ -82,15 +94,21 @@ pub fn merge_route(String) -> MergeOp?
 
 pub fn parse_align(String) -> @core.HAlign?
 
+pub fn parse_autofilter_body(@json.Json, (String) -> @core.AutoFilter?) -> Result[AutoFilterBody, String]
+
 pub fn parse_cf_rule(@json.Json, @core.StyleTable) -> Result[CfRuleSpec, String]
 
 pub fn parse_entry(String, date_system? : @core.DateSystem) -> Entry
 
 pub fn parse_fill(String) -> @core.FillPatch?
 
+pub fn parse_filter(@json.Json, @core.AutoFilter?, allow_kept~ : Bool) -> Result[@core.AutoFilter?, String]
+
 pub fn parse_find_query((String) -> String?) -> Result[FindQuery, String]
 
 pub fn parse_format_body(@json.Json) -> Result[FormatBody, String]
+
+pub fn parse_hidden_body(@json.Json, @core.Axis) -> Result[HiddenBody, String]
 
 pub fn parse_input(String, date_system? : @core.DateSystem) -> Input
 
@@ -118,6 +136,8 @@ pub fn resolve_keyed_cells(@core.Workbook, @json.Json) -> Result[@json.Json, Str
 
 pub fn revert_body(String, Array[Written], String) -> SetBody
 
+pub fn rows_json(Array[(Int32, Int32, Bool)]) -> @json.Json
+
 pub fn rule_key(RuleOp) -> String
 
 pub fn rule_path(RuleOp) -> String
@@ -137,8 +157,6 @@ pub fn sheet_path(SheetOp) -> String
 pub fn sheet_route(String) -> SheetOp?
 
 pub fn size_limit(@core.Axis) -> Double
-
-pub let size_line_limit : Int32
 
 pub fn size_path(@core.Axis) -> String
 
@@ -163,6 +181,15 @@ pub(all) enum Align {
   Right
   Center
 }
+
+#derive(Eq, @debug.Debug)
+pub(all) struct AutoFilterBody {
+  sheet : String
+  filter : @core.AutoFilter?
+  rows : Array[(Int32, Int32, Bool)]?
+  base : Int32?
+}
+pub fn AutoFilterBody::to_json(Self) -> @json.Json
 
 #derive(Eq, @debug.Debug)
 pub(all) struct CellChange {
@@ -308,6 +335,17 @@ pub(all) enum HeaderRowsError {
   BadRow(String)
   Reversed
 }
+
+#derive(Eq, @debug.Debug)
+pub(all) struct HiddenBody {
+  sheet : String
+  axis : @core.Axis
+  at : Int32
+  count : Int32
+  hidden : Bool
+  base : Int32?
+}
+pub fn HiddenBody::to_json(Self) -> @json.Json
 
 #derive(Eq, @debug.Debug)
 pub(all) struct Input {

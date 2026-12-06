@@ -188,6 +188,26 @@ case_size_full() {
   x row-height --sheet A 2 30
   x col-width --sheet B D 5
 }
+case_hidden() {
+  x hide-cols --sheet S1 B:C
+  x hide-cols --sheet S1 H
+  x hide-rows --sheet S1 3:5
+  x hide-rows --sheet S1 40
+  x show-rows --sheet S1 4
+}
+case_hidden_full() {
+  x hide-rows --sheet A 2
+  x hide-cols --sheet B D
+}
+case_filter() {
+  x filter --sheet N '{"range":"A1:C4","columns":[{"col":"A","values":["1","<&>"]},{"col":"B","custom":{"all":true,"conds":[{"op":"greaterThan","value":"0"},{"op":"lessThan","value":"9"}]}}]}'
+}
+case_filter_clear() {
+  x filter --sheet N --clear
+}
+case_filter_add() {
+  x filter --sheet S1 '{"range":"A1:D20","columns":[{"col":"B","values":[],"blank":true}]}'
+}
 
 all_cases() {
   local b="$work/books"
@@ -215,6 +235,11 @@ all_cases() {
   run merge_full "$b/full.xlsx"
   run size "$b/size.xlsx"
   run size_full "$b/full.xlsx"
+  run hidden "$b/size.xlsx"
+  run hidden_full "$b/full.xlsx"
+  run filter "$b/merge.xlsx"
+  run filter_clear "$b/merge.xlsx"
+  run filter_add "$b/size.xlsx"
 }
 
 if [ "${1:-}" = "--book" ]; then
@@ -235,6 +260,13 @@ if [ "${1:-}" = "--book" ]; then
     x delete-cols --sheet "$s" B
     x format --sheet "$s" A1:B2 --bold
     x col-width --sheet "$s" A 20
+    x hide-cols --sheet "$s" XZ
+    x hide-rows --sheet "$s" 2
+    x show-rows --sheet "$s" 2
+    x hide-rows --sheet "$s" 3
+    # 元のフィルターは解釈しない条件を持ちうる（当て直しは断られる）ので、外してから使っている範囲の外に置く
+    x filter --sheet "$s" --clear
+    x filter --sheet "$s" '{"range":"XA1:XB5","columns":[{"col":"XA","custom":{"all":false,"conds":[{"op":"equal","value":"2"}]}}]}'
     x add-sheet xcel-check
     x set --sheet xcel-check A1 '=SEQUENCE(3)'
   }

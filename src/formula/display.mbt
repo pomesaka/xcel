@@ -105,6 +105,7 @@ let hidden_prefixes : Array[String] = ["_xlfn.", "_xlws.", "_xlpm."]
 
 ///|
 /// 式を Excel の画面に近い綴りにする。語の頭の `_xlfn.` `_xlws.` `_xlpm.` の接頭辞を外す（大文字と小文字を区別しない）。
+/// LAMBDA の省ける引数の `_xlop.y` は `[y]` にする。
 /// 文字列の定数 `"…"`、引用したシート名 `'…'`、構造化参照の `[…]` の中は変えない。
 /// `_xlfn.ANCHORARRAY(x)` は `x#`、`_xlfn.SINGLE(x)` は `@x` にする。`#` は x が参照（シート名と `:` を含んでよい）の
 /// とき、`@` は x が参照か 1 つの関数の呼び出しのときだけ付け、ほかは接頭辞だけを外す。
@@ -147,6 +148,14 @@ fn write_display(
             buf.write_char('#')
           }
           i = j + 1
+          continue
+        }
+        // LAMBDA の省ける引数の宣言は、画面では `[y]`
+        if l.has_prefix("_xlop.") && w.length() > 6 {
+          buf.write_char('[')
+          buf.write_string(String::from_array(w.to_array()[6:]))
+          buf.write_char(']')
+          i += 1
           continue
         }
         let mut w = w

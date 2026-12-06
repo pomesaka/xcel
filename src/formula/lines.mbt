@@ -78,11 +78,14 @@ pub fn Expr::edit_lines(
       Call(name, args) => Call(name, args.map(go))
       Apply(f, args) => Apply(go(f), args.map(go))
       Paren(x) => Paren(go(x))
+      Trimmed(t, x) => Trimmed(t, go(x))
+      Union(xs) => Union(xs.map(go))
       Number(_)
       | Text(_)
       | Bool(_)
       | Error(_)
       | Name(_)
+      | OptionalParam(_)
       | ArrayConst(_)
       | Missing => e
     }

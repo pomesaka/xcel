@@ -64,12 +64,13 @@ fn Expr::depth(self : Expr) -> Int32 {
       deepest = d
     }
     match e {
-      Unary(_, x) | Percent(x) | Paren(x) => stack.push((x, d + 1))
+      Unary(_, x) | Percent(x) | Paren(x) | Trimmed(_, x) =>
+        stack.push((x, d + 1))
       Binary(_, l, r) => {
         stack.push((l, d + 1))
         stack.push((r, d + 1))
       }
-      Call(_, args) => args.each(a => stack.push((a, d + 1)))
+      Call(_, args) | Union(args) => args.each(a => stack.push((a, d + 1)))
       Apply(callee, args) => {
         stack.push((callee, d + 1))
         args.each(a => stack.push((a, d + 1)))

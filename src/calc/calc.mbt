@@ -14,6 +14,18 @@ pub(all) enum Skip {
   Unimplemented(Array[String])
   /// 式を読めない（読めなかった理由）
   Unparsable(String)
+  /// ブックにあるが式を読めない定義された名前を使っている（名前。括弧の無い和で書かれた印刷範囲など）。
+  /// 名前の中の参照が分からないので、どのセルを書いても古いかもしれない式になる
+  UnreadableName(Array[String])
+}
+
+///|
+/// 式が使う、計算できないもの（Calc::missing が集める）。
+priv struct Missing {
+  /// 実装していない関数
+  functions : Array[String]
+  /// ブックにあるが読めない定義された名前
+  names : Array[String]
 }
 
 ///|
@@ -30,8 +42,8 @@ pub(all) struct Report {
   /// set_cell では書いたセルの下流（計算できない式を経由した先も含む）、recalc_all では skipped の全部、
   /// recalc_missing では保存された値の無いものと、時計を読む式（TODAY、NOW）の下流。読む先の分からない式（読めない式、揮発性の関数か評価で決まる参照を含む式）は、
   /// どのセルを書いても下流とみなす。保存で、開いた Excel に計算し直させるかを決めるのに使う。順は skipped と同じ。
+  /// 読めない定義された名前を使う式も、名前の中の参照が分からないので、どのセルを書いても下流とみなす。
   /// FIXME: 計算できない配列数式は範囲を覚えないので、範囲の持ち主でないセルを読む式から先は下流に入らない。
-  /// 読めない定義された名前の中の参照も、読む先に入らない（Anything にするのが安全）
   stale : Array[(CellKey, Skip)]
 }
 
@@ -42,6 +54,8 @@ pub(all) enum CalcError {
   /// 配列数式の範囲の、持ち主でないセルを書こうとした。中身は持ち主のセル
   PartOfArray(CellKey)
   Model(@core.ModelError)
+  /// 解釈しない条件（@core.FilterCriterion::Kept）を持つフィルターに、条件を当て直そうとした。中身はシートの名前
+  KeptFilter(String)
 }
 
 ///|
@@ -53,6 +67,8 @@ priv struct FormulaCell {
   is_volatile : Bool
   /// 時計を読む関数（TODAY、NOW）を、式か使う名前の中に含むか。開いたときに計算し直す
   reads_clock : Bool
+  /// 行の見え方を読む関数（SUBTOTAL、AGGREGATE）を、式か使う名前の中に含むか。行を隠すか見せたときに計算し直す
+  reads_rows : Bool
   /// 値を読む範囲（定義された名前の中の参照も含む）。シート名はブックの綴りに直してある
   precedents : Array[(String, @core.Range)]
   /// precedents のうち値を読む範囲（@formula.Expr::value_references）。循環参照の判定だけに使う
@@ -359,13 +375,22 @@ fn Calc::register(self : Calc, key : CellKey, formula : @core.Formula) -> Unit {
   let mut is_volatile = expr.is_volatile()
   let mut reads_clock = expr.reads_clock()
   let mut has_dynamic = expr.has_dynamic_refs()
+  let mut reads_rows = expr.reads_row_visibility()
   self.collect_precedents(key.sheet, expr, precedents, [], e => {
     is_volatile = is_volatile || e.is_volatile()
     reads_clock = reads_clock || e.reads_clock()
+    reads_rows = reads_rows || e.reads_row_visibility()
     has_dynamic = has_dynamic || e.has_dynamic_refs()
   })
-  let missing = self.missing_functions(key.sheet, expr, [])
-  if missing.length() > 0 {
+  let missing = self.missing(key.sheet, expr, [])
+  if missing.names.length() > 0 {
+    self.skipped[key] = {
+      reason: UnreadableName(missing.names),
+      reads: Anything,
+    }
+    return
+  }
+  if missing.functions.length() > 0 {
     let reads = if is_volatile || has_dynamic {
       Anything
     } else {
@@ -374,7 +399,7 @@ fn Calc::register(self : Calc, key : CellKey, formula : @core.Formula) -> Unit {
       }
       Known(precedents)
     }
-    self.skipped[key] = { reason: Unimplemented(missing), reads, }
+    self.skipped[key] = { reason: Unimplemented(missing.functions), reads, }
     return
   }
   let span = (kind : SpanKind, r : @core.Range) => {
@@ -397,6 +422,7 @@ fn Calc::register(self : Calc, key : CellKey, formula : @core.Formula) -> Unit {
     shape,
     is_volatile,
     reads_clock,
+    reads_rows,
     precedents,
     value_precedents,
     dynamic,
@@ -443,29 +469,38 @@ fn Calc::collect_precedents(
 }
 
 ///|
-/// 式が使う、実装していない関数。名前で呼ぶ関数がブックの定義された名前（名前の管理に置いた LAMBDA）で、
-/// その式を読めれば、実装していない関数でなく、名前の式の中の実装していない関数を数える。
-/// 読めない名前の式は defined_name が None を返すので、その名前は実装していない関数に残る（計算しない式にする）。
-fn Calc::missing_functions(
+/// 式が使う、実装していない関数と読めない名前。名前で呼ぶ関数がブックの定義された名前（名前の管理に置いた LAMBDA）で、
+/// その式を読めれば、実装していない関数でなく、名前の式の中の実装していない関数を数える。値として使う名前も、読めれば
+/// 中をたどる。ブックにあるが式を読めない名前（括弧の無い和で書かれた印刷範囲など）は names に入る（計算しない式にし、
+/// 保存された値を残す）。ブックに無い名前は数えない（Excel と同じく #NAME? になる）。
+fn Calc::missing(
   self : Calc,
   sheet : String,
   expr : @formula.Expr,
   seen : Array[String],
-) -> Array[String] {
-  let out = []
-  for name in expr.unimplemented_functions() {
+) -> Missing {
+  let out : Missing = { functions: [], names: [], }
+  let add = (to : Array[String], m : String) => {
+    if !to.contains(m) {
+      to.push(m)
+    }
+  }
+  let called = expr.unimplemented_functions()
+  for name in [..called, ..expr.defined_names()] {
     let lower = name.to_lower()
-    match self.defined_name(sheet, name) {
-      Some(e) if !seen.contains(lower) => {
-        seen.push(lower)
-        for m in self.missing_functions(sheet, e, seen) {
-          if !out.contains(m) {
-            out.push(m)
+    match self.name_text(sheet, name) {
+      Some(text) =>
+        match self.parse_name(text) {
+          Some(e) if !seen.contains(lower) => {
+            seen.push(lower)
+            let inner = self.missing(sheet, e, seen)
+            inner.functions.each(m => add(out.functions, m))
+            inner.names.each(m => add(out.names, m))
           }
+          Some(_) => ()
+          None => add(out.names, name)
         }
-      }
-      Some(_) => ()
-      None => if !out.contains(name) { out.push(name) }
+      None => if called.contains(name) { add(out.functions, name) }
     }
   }
   out
@@ -473,12 +508,21 @@ fn Calc::missing_functions(
 
 ///|
 /// 定義された名前を、大文字小文字を区別せずに引く。シートに限った名前を、ブック全体の名前より先に使う。
-/// 読めない名前の式は無いものとして扱い、#NAME? になる。
+/// 読めない名前の式は無いものとして扱い、#NAME? になる（その名前を使う式は Calc::missing が計算しない式にする）。
 fn Calc::defined_name(
   self : Calc,
   sheet : String,
   name : String,
 ) -> @formula.Expr? {
+  match self.name_text(sheet, name) {
+    Some(f) => self.parse_name(f)
+    None => None
+  }
+}
+
+///|
+/// 定義された名前の式の綴り。シートに限った名前を、ブック全体の名前より先に使う。無ければ None。
+fn Calc::name_text(self : Calc, sheet : String, name : String) -> String? {
   let lower = name.to_lower()
   let here = self.book.sheet_index(sheet)
   let mut global : String? = None
@@ -487,15 +531,12 @@ fn Calc::defined_name(
       continue
     }
     match d.local_sheet {
-      Some(i) if Some(i) == here => return self.parse_name(d.formula)
+      Some(i) if Some(i) == here => return Some(d.formula)
       Some(_) => ()
       None => global = Some(d.formula)
     }
   }
-  match global {
-    Some(f) => self.parse_name(f)
-    None => None
-  }
+  global
 }
 
 ///|
@@ -665,6 +706,161 @@ fn Calc::each_dependent(
 }
 
 ///|
+/// 行か列 first から last（0 から数え、両端を含む）を隠すか見せる。行の隠れを変える唯一の入口
+/// （Sheet::set_row_hidden を直に呼ぶと、行の見え方を読む式が古い値のまま残る）。
+/// 行のときは、行の見え方を読む式（SUBTOTAL、AGGREGATE）のうち、変えた行を読む式とその下流を計算し直す。
+/// 列の隠れは式の値を変えない（SUBTOTAL と AGGREGATE は隠れた列を除かない）ので、計算しない。
+pub fn Calc::set_hidden(
+  self : Calc,
+  sheet : String,
+  axis : @core.Axis,
+  first : Int32,
+  last : Int32,
+  hidden : Bool,
+) -> Result[Report, CalcError] {
+  guard self.canonical(sheet) is Some(name) && self.sheets.get(name) is Some(s) else {
+    return Err(NoSheet(sheet))
+  }
+  let r = match axis {
+    Rows => s.set_row_hidden(first, last, hidden)
+    Cols => s.set_column_hidden(first, last, hidden)
+  }
+  if r is Err(e) {
+    return Err(Model(e))
+  }
+  let seeds = match axis {
+    Rows => self.row_readers(name, first, last)
+    Cols => []
+  }
+  Ok(self.recalc_from(seeds, [], with_volatile=false))
+}
+
+///|
+/// シートのオートフィルターを filter にし、行の隠れを作り直す。オートフィルターを変える唯一の入口。
+/// - rows が None なら、filter の条件を当てる（Workbook::filter_hidden_rows）。見出しの次の行から最後の行までを作り直し、
+///   前のフィルターの範囲にあって新しい範囲に無い行は見せる。filter が None なら、前の範囲の行を全部見せる
+/// - rows が Some なら、条件を当てずに、その (最初, 最後, 隠すか) のとおりに隠れを置く。元に戻すのに使う（返事の before）
+/// 条件を当てるとき、前か新しいフィルターが解釈しない条件（Kept）を持てば KeptFilter で断り、何も変えない
+/// （評価できない条件で隠れた行を作り直すと、Excel の見え方と変わる）。外す（filter が None）のは受ける。
+/// 隠れが変わった行と、フィルターの範囲が変わった行（フィルターで隠れた行か、手で隠した行かが変わる）を読む
+/// SUBTOTAL と AGGREGATE とその下流を計算し直す。返すのは、計算の結果と、隠れを変えた行の (行, 前に隠れていたか)。
+pub fn Calc::set_auto_filter(
+  self : Calc,
+  sheet : String,
+  filter : @core.AutoFilter?,
+  rows? : Array[(Int32, Int32, Bool)],
+) -> Result[(Report, Array[(Int32, Bool)]), CalcError] {
+  guard self.canonical(sheet) is Some(name) && self.sheets.get(name) is Some(s) else {
+    return Err(NoSheet(sheet))
+  }
+  if rows is Some(runs) {
+    for r in runs {
+      if r.0 < 0 || r.0 > r.1 || r.1 >= @core.MAX_ROWS {
+        return Err(Model(OutOfBounds("rows \{r.0}..\{r.1}")))
+      }
+    }
+  }
+  let old = s.auto_filter()
+  let kept = (f : @core.AutoFilter?) => f is Some(af) && af.has_kept()
+  if rows is None && filter is Some(_) && (kept(old) || kept(filter)) {
+    return Err(KeptFilter(name))
+  }
+  // 置く隠れ（行, 隠すか）
+  let plan : Array[(Int32, Bool)] = match rows {
+    Some(runs) => {
+      let out = []
+      for r in runs {
+        for row = r.0; row <= r.1; row = row + 1 {
+          out.push((row, r.2))
+        }
+      }
+      out
+    }
+    None => {
+      let out = match filter {
+        Some(af) => self.book.filter_hidden_rows(s, af)
+        None => []
+      }
+      let covered = match filter.bind(af => af.body_rows()) {
+        Some((first, last)) => (row : Int32) => row >= first && row <= last
+        None => (_ : Int32) => false
+      }
+      if old.bind(af => af.body_rows()) is Some((first, last)) {
+        for row = first; row <= last; row = row + 1 {
+          if !covered(row) {
+            out.push((row, false))
+          }
+        }
+      }
+      out
+    }
+  }
+  if s.set_auto_filter(filter) is Err(e) {
+    return Err(Model(e))
+  }
+  let changed : Array[(Int32, Bool)] = []
+  for p in plan {
+    let was = s.row_hidden(p.0)
+    if was != p.1 {
+      // 行は、filter_hidden_rows とフィルターの範囲（set_auto_filter が確かめた）か、上で確かめた rows が決めたので、シートの中
+      s.set_row_hidden(p.0, p.0, p.1) |> ignore
+      changed.push((p.0, was))
+    }
+  }
+  changed.sort_by((a, b) => a.0.compare(b.0))
+  // 読み直す行: 隠れを変えた行と、前と新しいフィルターの範囲（見え方の種類が変わりうる）
+  let spans : Array[(Int32, Int32)] = changed.map(p => (p.0, p.0))
+  if old != filter {
+    for f in [old, filter] {
+      if f.bind(af => af.body_rows()) is Some(span) {
+        spans.push(span)
+      }
+    }
+  }
+  // 行ごとに式を探すと、行の数だけ全部の式をなめるので、囲む 1 つの範囲で探す（余分に計算し直す式は値が変わらない）
+  let seeds = match spans {
+    [] => []
+    _ => {
+      let first = spans.fold(init=spans[0].0, (m, p) => @cmp.minimum(m, p.0))
+      let last = spans.fold(init=spans[0].1, (m, p) => @cmp.maximum(m, p.1))
+      self.row_readers(name, first, last)
+    }
+  }
+  Ok((self.recalc_from(seeds, [], with_volatile=false), changed))
+}
+
+///|
+/// 行の見え方を読む式のうち、シート name の行 first から last を読むもの。評価で決まる参照をまだ覚えていない式も入れる。
+fn Calc::row_readers(
+  self : Calc,
+  name : String,
+  first : Int32,
+  last : Int32,
+) -> Array[CellKey] {
+  let rows : @core.Range = {
+    start: { row: first, col: 0, },
+    end: { row: last, col: @core.MAX_COLS - 1, },
+  }
+  let touches = (refs : Array[(String, @core.Range)]) => {
+    refs.iter().any(p => p.0 == name && p.1.overlaps(rows))
+  }
+  let out = []
+  for key, f in self.formulas {
+    guard f.reads_rows else { continue }
+    let reads = touches(f.precedents) ||
+      (match f.dynamic {
+        NoDynamic => false
+        Unevaluated => true
+        Evaluated(refs) => touches(refs)
+      })
+    if reads {
+      out.push(key)
+    }
+  }
+  out
+}
+
+///|
 /// 行の見え方。オートフィルターの範囲（見出しの行を除く）の中で隠れた行は、フィルターで隠れた行とみなす。
 /// シートが無ければ見える行。
 fn Calc::row_visibility(
@@ -678,7 +874,7 @@ fn Calc::row_visibility(
     return Shown
   }
   match s.auto_filter() {
-    Some({ range, }) if row > range.start.row && row <= range.end.row =>
+    Some({ range, .. }) if row > range.start.row && row <= range.end.row =>
       Filtered
     _ => Hidden
   }
@@ -1638,6 +1834,8 @@ fn spill_rows(
   match v {
     Arr(rows) if rows.length() > 0 && rows[0].length() > 0 => rows
     Arr(_) => [[Error(Calc)]]
+    // 範囲の和はセルの値にならない（eval_value と同じ #VALUE!）
+    Refs(_, _) => [[Error(Value)]]
     Scalar(x) => [[x]]
     // 関数の値（呼ばない LAMBDA）はセルの値にならない
     Lambda(_) => [[Error(Calc)]]
@@ -1714,6 +1912,7 @@ fn spread(
   let rows : Array[Array[@core.Value]] = match v {
     Arr(rows) => rows
     Scalar(x) => [[x]]
+    Refs(_, _) => [[Error(Value)]]
     Lambda(_) => [[Error(Calc)]]
     Ref(s, rr) => {
       // 配る先の大きさの分だけ読む（`{=A:A}` で 1,048,576 行を読まない）

@@ -591,7 +591,12 @@ fn apply_subtree(
     "autoFilter" =>
       model(
         part,
-        sheet.set_auto_filter(Some({ range: range_attr(part, e, "ref"), })),
+        sheet.set_auto_filter(
+          Some({
+            range: range_attr(part, e, "ref"),
+            columns: filter_columns(part, e),
+          }),
+        ),
       )
     "conditionalFormatting" =>
       model(

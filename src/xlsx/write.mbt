@@ -7,7 +7,7 @@
 /// - 共有の式の基準のセルの式が変わったら、その組のほかのセルを、それぞれのセルの式に展開して書く
 /// - 新しい文字は sharedStrings.xml の後ろに足し、新しい書式（cellXfs、fonts、fills、numFmts）は styles.xml の後ろに足す
 /// - セルを変えたら、calcChain.xml（と関係、[Content_Types].xml の項目）を消す。Excel は開いたときに作り直す
-/// - 行の高さは `<row>` の ht と customHeight を、列の幅は `<cols>` の `<col>` の範囲と幅を書き直す（ほかの属性は元のまま）
+/// - 行の高さと隠れは `<row>` の ht、customHeight、hidden を、列の幅と隠れは `<cols>` の `<col>` の範囲、幅、hidden を書き直す（ほかの属性は元のまま）
 /// - 結合が変われば `<mergeCells>` を書き直す（無ければ CT_Worksheet の順の位置に足す）
 /// - シートの足し、名前の変更、削除は sheets.mbt が書く
 /// - セルと足した書式、行の高さ、列の幅、結合、シートの編集のほか（シートの表示、行と列のほかの情報、条件付き書式、定義された名前、
@@ -154,11 +154,11 @@ fn check_unwritable(
 
 ///|
 /// 行の情報から高さを除いたもの。高さだけを持つ行は入れない。
-fn rows_but_height(sheet : @core.Sheet) -> Array[(Int32, @core.RowInfo)] {
+fn rows_but_height_hidden(sheet : @core.Sheet) -> Array[(Int32, @core.RowInfo)] {
   sheet
   .rows_with_info()
   .filter_map(p => {
-    let i = { ..p.1, height: None, }
+    let i = { ..p.1, height: None, hidden: false, }
     if i.is_plain() {
       None
     } else {
@@ -174,15 +174,14 @@ fn check_sheet_unchanged(
   orig : @core.Sheet,
   cur : @core.Sheet,
 ) -> Unit raise XlsxError {
-  // 行の高さ、列の情報、結合、規則は書ける（sheet_data_edits、cols_rewrite、merges_rewrite、rules_write.mbt）ので、ここでは比べない
-  let same = rows_but_height(orig) == rows_but_height(cur) &&
+  // 行の高さと隠れ、列の情報、結合、オートフィルター、規則は書ける（sheet_data_edits、cols_rewrite、merges_rewrite、filter.mbt、rules_write.mbt）ので、ここでは比べない
+  let same = rows_but_height_hidden(orig) == rows_but_height_hidden(cur) &&
     orig.freeze() == cur.freeze() &&
-    orig.auto_filter() == cur.auto_filter() &&
     orig.default_row_height() == cur.default_row_height() &&
     orig.default_col_width() == cur.default_col_width()
   guard same else {
     raise fail(
-      part, "only cells, row heights, column widths, merges and rules can be saved; other row and column information and views are not written",
+      part, "only cells, row heights and hiding, column widths and hiding, merges and rules can be saved; other row and column information and views are not written",
     )
   }
 }
@@ -251,6 +250,9 @@ fn save_sheet(
   }
   if orig.merges() != cur.merges() {
     merges_rewrite(part, layout, all, cur.merges())
+  }
+  if orig.auto_filter() != cur.auto_filter() {
+    auto_filter_rewrite(part, layout, all, cur.auto_filter())
   }
   if orig.conditional_formats() != cur.conditional_formats() {
     cf_rewrite(
@@ -628,6 +630,10 @@ fn CellWriter::row(
   if h != self.orig.custom_row_height(rs.row) {
     line_edits.push(("ht", h.map(number_text_plain)))
     line_edits.push(("customHeight", h.map(_ => "1")))
+  }
+  let hidden = self.cur.row_hidden(rs.row)
+  if hidden != self.orig.row_hidden(rs.row) {
+    line_edits.push(("hidden", if hidden { Some("1") } else { None }))
   }
   let tag = if line_edits.is_empty() {
     tag
@@ -1657,8 +1663,8 @@ fn merges_rewrite(
 ///|
 /// `<cols>` を、今の列の情報 cols に書き直す編集を all に入れる。行と列の編集で part_edits が `<cols>` を書き直していれば、
 /// その文字を元にする（all のその編集を置き換える）。
-/// 各 `<col>` は、元の `<col>` のうちその範囲の始まりを含むものを写し、範囲と幅だけを替える。元の `<col>` と幅のほか
-/// （隠す、書式、グループ）が違う範囲と、元の `<col>` の無い列で幅のほかを持つ範囲は書けないので断る。
+/// 各 `<col>` は、元の `<col>` のうちその範囲の始まりを含むものを写し、範囲と幅と隠れだけを替える。元の `<col>` と幅と隠れのほか
+/// （書式、グループ）が違う範囲と、元の `<col>` の無い列で幅と隠れのほかを持つ範囲は書けないので断る。
 fn cols_rewrite(
   part : String,
   layout : SheetLayout,
@@ -1699,13 +1705,20 @@ fn cols_rewrite(
   let infos = sources.map(c => read_col(part, c))
   let out = StringBuilder()
   for c in cols {
-    let plain = { ..c, width: None, }
+    let plain = { ..c, width: None, hidden: false, }
     match infos.search_by(i => i.min <= c.min && c.min <= i.max) {
       Some(k) => {
         let src_info = infos[k]
-        guard { ..src_info, min: c.min, max: c.max, width: None, } == plain else {
+        guard {
+            ..src_info,
+            min: c.min,
+            max: c.max,
+            width: None,
+            hidden: false,
+          } ==
+          plain else {
           raise fail(
-            part, "only column widths can be changed; hiding, styles and outline levels are not written",
+            part, "only column widths and hiding can be changed; styles and outline levels are not written",
           )
         }
         let e = element_of(part, sources[k].to_string())
@@ -1725,16 +1738,29 @@ fn cols_rewrite(
             }
           }
         }
+        if c.hidden != src_info.hidden {
+          if c.hidden {
+            set_attr(part, e, "hidden", "1")
+          } else {
+            e.remove_attr("hidden") |> ignore
+          }
+        }
         out.write_string(e.to_string())
       }
       None => {
-        guard c.width is Some(w) && plain.is_plain() else {
+        guard plain.is_plain() else {
           raise fail(
-            part, "only column widths can be added to columns without information",
+            part, "only column widths and hiding can be added to columns without information",
           )
         }
+        // CT_Col の属性の順に、width、customWidth、hidden を書く。幅の無い隠れた列は width を省く（省ける属性）
+        let width = match c.width {
+          Some(w) => " width=\"\{number_text_plain(w)}\" customWidth=\"1\""
+          None => ""
+        }
+        let hidden = if c.hidden { " hidden=\"1\"" } else { "" }
         out.write_string(
-          "<\{p}col min=\"\{c.min + 1}\" max=\"\{c.max + 1}\" width=\"\{number_text_plain(w)}\" customWidth=\"1\"/>",
+          "<\{p}col min=\"\{c.min + 1}\" max=\"\{c.max + 1}\"\{width}\{hidden}/>",
         )
       }
     }

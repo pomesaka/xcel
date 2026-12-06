@@ -49,12 +49,15 @@ test "名前の LAMBDA を呼ぶ式は計算し、本体が読むセルを書け
       ("C3", F("BROKEN(1)", n(7.0))),
       ("C4", F("WEB(1)", n(8.0))),
       ("C5", F("LET(f,LAMBDA(x,x*2),f(A1))", n(0.0))),
+      // 値として使う名前の中の実装していない関数も数える
+      ("C6", F("W&\"\"", n(9.0))),
     ],
     names=[
       ("TOCELSIUS", None, "_xlfn.LAMBDA(_xlpm.temp,(5/9)*(_xlpm.Temp-32))"),
       ("ADDB", None, "LAMBDA(x,x+Sheet1!$B$1)"),
       ("BROKEN", None, "LAMBDA(x,"),
       ("WEB", None, "LAMBDA(x,WEBSERVICE(x))"),
+      ("W", None, "WEBSERVICE(\"x\")"),
     ],
   )
   let calc = @calc.Calc::new(book, today=0)
@@ -64,8 +67,9 @@ test "名前の LAMBDA を呼ぶ式は計算し、本体が読むセルを書け
   assert_eq(value(book, "C5"), n(208.0))
   // 読めない名前は呼ぶ名前のまま、名前の中の未実装の関数はその名前で知らせ、保存された値を残す
   assert_eq(r.skipped, [
-    (key("C3"), Unimplemented(["BROKEN"])),
+    (key("C3"), UnreadableName(["BROKEN"])),
     (key("C4"), Unimplemented(["WEBSERVICE"])),
+    (key("C6"), Unimplemented(["WEBSERVICE"])),
   ])
   assert_eq(value(book, "C3"), n(7.0))
   // 本体が読むセルを書けば、名前を呼ぶ式も計算し直す
@@ -75,4 +79,36 @@ test "名前の LAMBDA を呼ぶ式は計算し、本体が読むセルを書け
   let r = set_value(calc, "A1", n(32.0))
   assert_eq(value(book, "C1"), n(0.0))
   assert_eq(r.changed, keys(["C1", "C5"]))
+}
+
+///|
+/// 印刷範囲の名前は括弧の無い和（`Sheet1!$A$1:$B$2,Sheet1!$D$1`）で書かれ、構文解析が読めない。
+/// 読めない名前は、使わない式の計算を止めず、使う式だけが計算しない式になる。
+test "読めない名前（括弧の無い和の印刷範囲）は、それを使う式だけを計算しない" {
+  let book = book_of(
+    [
+      ("A1", V(n(3.0))),
+      ("B1", F("Rate*A1", n(0.0))),
+      ("C1", F("ROWS(_xlnm.Print_Area)", n(7.0))),
+      ("D1", F("A1+1", n(0.0))),
+    ],
+    names=[
+      ("_xlnm.Print_Area", Some(0), "Sheet1!$A$1:$B$2,Sheet1!$D$1"),
+      ("Rate", None, "2"),
+    ],
+  )
+  let calc = @calc.Calc::new(book, today=0)
+  let r = calc.recalc_all()
+  assert_eq(value(book, "B1"), n(6.0))
+  assert_eq(value(book, "D1"), n(4.0))
+  assert_eq(value(book, "C1"), n(7.0))
+  assert_eq(r.skipped.map(s => s.0), [key("C1")])
+  let r = set_value(calc, "A1", n(5.0))
+  assert_eq(value(book, "B1"), n(10.0))
+  assert_eq(value(book, "C1"), n(7.0))
+  assert_eq(r.changed, keys(["B1", "D1"]))
+  // 名前の中の参照が分からないので、どのセルを書いても C1 は古いかもしれない（保存で Excel に計算し直させる）
+  assert_eq(r.stale.map(s => s.0), [key("C1")])
+  let r = set_value(calc, "Z9", n(1.0))
+  assert_eq(r.stale.map(s => s.0), [key("C1")])
 }

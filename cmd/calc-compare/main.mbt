@@ -56,6 +56,7 @@ async fn main {
   let skipped : @hashset.HashSet[@calc.CellKey] = @hashset.HashSet([])
   let unimplemented : Map[String, Int32] = Map([])
   let mut unparsable = 0
+  let mut unreadable_names = 0
   for e in report.skipped {
     skipped.insert(e.0)
     match e.1 {
@@ -64,6 +65,8 @@ async fn main {
           bump(unimplemented, n)
         }
       Unparsable(_) => unparsable += 1
+      // 名前はブックの値なので出さず、数だけを数える
+      UnreadableName(_) => unreadable_names += 1
     }
   }
   let circular : @hashset.HashSet[@calc.CellKey] = @hashset.HashSet([])
@@ -220,7 +223,7 @@ async fn main {
   println("一致: \{matched}")
   println("食い違い: \{mismatched.length()}（うち根 \{roots}）")
   println(
-    "評価しなかった: \{skipped.length()}（読めない \{unparsable}）",
+    "評価しなかった: \{skipped.length()}（読めない \{unparsable}、読めない名前を使う \{unreadable_names}）",
   )
   println("循環: \{circular.length()}")
   print_counts("食い違いの根の関数", by_function)
@@ -331,7 +334,8 @@ fn first_error(
         _ => None
       }
     }
-    Unary(_, x) | Percent(x) | Paren(x) => first_error(x, key, ev, saved)
+    Unary(_, x) | Percent(x) | Paren(x) | Trimmed(_, x) =>
+      first_error(x, key, ev, saved)
     Binary(op, l, r) =>
       match first_error(l, key, ev, saved) {
         Some(d) => Some(d)
@@ -398,11 +402,13 @@ fn shape(x : @formula.Expr) -> String {
     Cell(_) => "セル"
     Area(_) => "範囲"
     Name(_) => "名前"
-    Unary(_, y) | Percent(y) | Paren(y) => shape(y)
+    OptionalParam(_) => "省ける引数"
+    Unary(_, y) | Percent(y) | Paren(y) | Trimmed(_, y) => shape(y)
     Binary(op, l, r) => "(\{shape(l)} \{op_text(op)} \{shape(r)})"
     Call(n, args) => n + "(" + args.map(shape).join(",") + ")"
     Apply(f, args) => shape(f) + "(" + args.map(shape).join(",") + ")"
     ArrayConst(_) => "配列"
+    Union(xs) => "(" + xs.map(shape).join(",") + ")"
     Missing => "省略"
   }
 }

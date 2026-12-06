@@ -175,7 +175,7 @@ fn edit_sheet() -> @core.Sheet {
     error: None,
   })
   .unwrap()
-  s.set_auto_filter(Some({ range: rng("A1:D10"), })).unwrap()
+  s.set_auto_filter(Some({ range: rng("A1:D10"), columns: [], })).unwrap()
   s.set_freeze(Some({ rows: 3, cols: 0, })).unwrap()
   s
 }

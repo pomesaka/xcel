@@ -16,7 +16,7 @@ XCEL_PORT=4861 ./_build/native/release/build/cmd/xcel-serve/xcel-serve.exe --dem
 echo $!                                 # 止めるときはこの PID だけを kill する
 ```
 
-- 既定のポートは 4848。確かめでは別のポート（4861 など）を使う
+- 既定のポートは 4848。確かめでは別のポート（4861 など）を使う。ほかのセッションが同じポートで動かしていることがあるので、起動の前に `lsof -nP -iTCP:<port> -sTCP:LISTEN` が空かを見る。使われていると、ログに `Address already in use` が出てプロセスは終わる
 - 1 行目に `http://127.0.0.1:<port>/#k=<トークン>` が出る。トークンは `~/.cache/xcel/token` にある。会話、ファイル、ログに書き写さない。2 行目は `open_ms`（読み込み）と `recalc_ms`（開いたときの再計算）
 - `XCEL_TODAY=yyyy-mm-dd` で TODAY() の日を決める。無ければ手元の日付
 - `--demo` の大きさは `XCEL_DEMO_ROWS`、`XCEL_DEMO_COLS`。`XCEL_DEMO_DENSE=1` で全部のセルに文字を入れる（いちばん重い場合。このときガントの塗りは条件付き書式でなくセルの書式）
@@ -56,6 +56,9 @@ curl -s -o /dev/null -w '%{http_code}\n' -H "x-xcel-token: $(cat ~/.cache/xcel/t
   - サーバーを止めて同じブックで開き直すと、書いた値が `GET /api/cells` と `xcel read` に出る
   - `--demo` に `POST /api/save` は 409 と `{"error"}`。`xcel save` は、サーバーへ送る前に「ファイルを開いていない」で終了コード 1。書けないフォルダ（`chmod a-w`）では 500 と `{"error"}` で、一時ファイルは残らない
 - 格子が伸びる: 格子はシートの値のある範囲の先に 200 行と 26 列を足して描く（値が数行のブックでは 202 行）。最後の近くのセルに書くと（画面からでも `xcel set` からでも）、`#spacer` の高さか幅が伸び、`#addr`（選んでいるセル）、`scroller.scrollTop`、編集中の `#editor` の値は残る。`#spacer` の高さは行の高さの合計 + 22px、幅は列の幅の合計 + 46px
+- 数式の構文と評価: 書式も規則も要らないので、python3 の `zipfile` で最小のブックを組む（「保存」の部品に、Sheet1 の B2=2、B9=9 と、別のシート Trim の B2:C3 に値）。式は `XCEL_PORT=<port> xcel set <ブック> --sheet Sheet1 E1 '=SUM((B2,B9))'` で書き、返事の `written[].after.formula`（読み直した綴り）と `cells[].text`（値）を見る。保存の前の式は `GET /api/cell?name=<シート>&at=<番地>` の `input`、ファイルに書いた綴りは `xcel save` の後に `unzip -p <ブック> xl/worksheets/sheet1.xml` の `<f>`（`[y]` は `_xlop.y`、LAMBDA の引数は `_xlpm.`）、CLI の綴りは `xcel dump`
+  - workbook.xml の `definedNames` に xcel が読めない名前（括弧の無い和 `Sheet1!$A$1:$B$2,Sheet1!$D$1` の `_xlnm.Print_Area` など）があると、`insert-rows`、`delete-rows`、`move` はどのシートでも「式を読めないので、参照をずらせない」で断る。行の編集と移動は、`definedNames` を持たない別のブックで確かめる
+  - 読めない名前を使う式の保存の値と `full_calc_on_load` は、計算できない式（`NOSUCHFN(B9)`）を同じ所に置いたブックと並べて比べる
 - 書式（色、揃え、罫線、日付）: `python3 -I .claude/skills/verify/make_style_book.py <スクラッチ>/work` で、`styled.xlsx`（theme1.xml の accent1 が FF0000、accent2 が 00AA00、indexedColors の 10 番が FF8800）と、同じセルでテーマと indexedColors を持たない `notheme.xlsx`、それぞれの `.orig.xlsx` を作る。2 つを別のポートで開き、`GET /api/cells?name=S&r=0&c=0` と画面（`resize 1100 380` で全部が収まる）を比べる
   - 色: styled は A1（塗り theme 4）が `#FF0000`、B1（塗り indexed 10）が `#FF8800`、C1 の文字（theme 5）が `#00AA00`。notheme は Office の既定の `#4472C4`、`#FF0000`、`#ED7D31`
   - 横の揃え: 塊の 6 つ目（flags）の 4 と 8 のビットが揃え（0 左、4 右、8 中央）、16 が数。3 行目は A3 中央 8、B3 右 4、C3 左の数 16、D3 centerContinuous 8、E3 標準の文字 0、F3 標準の数 20、G3 中央の数 24

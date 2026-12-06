@@ -17,7 +17,17 @@ fn row_spec(rng : Rng, i : Int32) -> Spec {
     // 評価で決まる参照。同じ行で右へ伸びるだけなので、行の編集でも読む順は崩れない
     6 | 4 if i < 36 || rng.next(2) == 0 =>
       "SUM(OFFSET(" + ref_of(t) + ",0,0,1," + width + "))"
-    1 => "SUM(" + ref_of(t) + ":" + ref_of(t + room - 1) + ")+" + b
+    // 区切りは普通の範囲か端を切る参照（乱数を新しく引かず、t で選ぶ）
+    // 端を切る参照は、シート名を前の端にだけ書く（xcel は `Sheet1!A1:.Sheet1!B1` を読まない）
+    1 => {
+      let last = ref_of(t + room - 1).split("!").collect().last().unwrap()
+      "SUM(" +
+      ref_of(t) +
+      [":", ":.", ".:", ".:."][t % 4] +
+      last.to_owned() +
+      ")+" +
+      b
+    }
     2 => "ROW()*10+" + a
     3 => "IF(" + a + ">4," + b + ",1)"
     4 => "SUM(Sheet1!A:A)+" + b

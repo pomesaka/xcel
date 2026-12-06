@@ -73,6 +73,12 @@ pub(all) enum BinaryOp {
 }
 
 #derive(Eq, @debug.Debug)
+pub(all) enum Binding {
+  Bound(Val)
+  Omitted
+}
+
+#derive(Eq, @debug.Debug)
 pub(all) struct CellAddr {
   row : Int32
   col : Int32
@@ -83,9 +89,9 @@ pub fn CellAddr::to_cell_ref(Self) -> @core.CellRef
 
 #derive(Eq, @debug.Debug)
 pub(all) struct Closure {
-  params : Array[String]
+  params : Array[Param]
   body : Expr
-  locals : Array[(String, Val)]
+  locals : Array[(String, Binding)]
   drow : Int32
   dcol : Int32
 }
@@ -122,6 +128,9 @@ pub(all) enum Expr {
   Apply(Expr, Array[Expr])
   ArrayConst(Array[Array[@core.Value]])
   Paren(Expr)
+  Union(Array[Expr])
+  Trimmed(Trim, Expr)
+  OptionalParam(String)
   Missing
 }
 pub fn Expr::defined_names(Self) -> Array[String]
@@ -133,6 +142,7 @@ pub fn Expr::is_volatile(Self) -> Bool
 pub fn Expr::may_return_reference(Self) -> Bool
 pub fn Expr::move_range(Self, @core.RangeMove, home~ : String, out_home~ : String) -> Self
 pub fn Expr::reads_clock(Self) -> Bool
+pub fn Expr::reads_row_visibility(Self) -> Bool
 pub fn Expr::references(Self) -> Array[RefUse]
 pub fn Expr::rename_sheet(Self, String, String?) -> Self
 pub fn Expr::shift(Self, Int32, Int32) -> Self
@@ -162,6 +172,12 @@ pub(all) struct LineRef {
 }
 
 #derive(Eq, @debug.Debug)
+pub(all) struct Param {
+  name : String
+  optional : Bool
+}
+
+#derive(Eq, @debug.Debug)
 pub(all) struct RefUse {
   sheet : String?
   range : @core.Range
@@ -175,6 +191,13 @@ pub(all) enum RowVisibility {
 }
 
 #derive(Eq, @debug.Debug)
+pub(all) enum Trim {
+  Leading
+  Trailing
+  Both
+}
+
+#derive(Eq, @debug.Debug)
 pub(all) enum UnaryOp {
   Neg
   Plus
@@ -184,6 +207,7 @@ pub(all) enum UnaryOp {
 pub(all) enum Val {
   Scalar(@core.Value)
   Ref(String, @core.Range)
+  Refs(String, Array[@core.Range])
   Arr(Array[Array[@core.Value]])
   Lambda(Closure)
 }

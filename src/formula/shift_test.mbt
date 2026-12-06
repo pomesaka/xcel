@@ -29,6 +29,14 @@ test "共有の式をずらすと $ の無い行と列だけが動く" {
     // 範囲は片端だけ出ても全体が #REF!
     ("A1:B2", "B2", "A2", "#REF!"),
     ("SUM(Sheet2!A1)", "B1", "A1", "SUM(#REF!)"),
+    // 範囲の和の中もずらす
+    ("SUM((A1,$B$1:C2))", "A1", "B2", "SUM((B2,$B$1:D3))"),
+    ("(A1,B2)", "B2", "A1", "(#REF!,A1)"),
+    // 端を切る参照も、点を残してずれる
+    ("A1.:.B2", "A1", "B2", "B2.:.C3"),
+    ("$A:.C", "A1", "B2", "$A:.D"),
+    ("1.:3", "A1", "B2", "2.:4"),
+    ("A1:.B2", "B2", "A2", "#REF!"),
   ]
   for c in cases {
     let (f, from, to, want) = c
@@ -42,7 +50,9 @@ test "共有の式をずらすと $ の無い行と列だけが動く" {
 
 ///|
 test "ずらして戻すと元の式になる" {
-  let cases = ["$A1:B$2+C3", "SUM(A:C,2:3)", "OFFSET(Sheet2!B2,1,1)"]
+  let cases = [
+    "$A1:B$2+C3", "SUM(A:C,2:3)", "OFFSET(Sheet2!B2,1,1)", "SUM($A1.:.B$5,C:.C)",
+  ]
   for f in cases {
     let e = @formula.parse(f)
     assert_eq(e.shift(0, 0), e)

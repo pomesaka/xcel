@@ -25,6 +25,22 @@ test "式が読む範囲、名前、揮発性、評価で決まる参照" {
       false,
     ),
     ("SUM(2:3)", [{ sheet: None, range: r("A2:XFD3"), }], [], false, false),
+    // 端を切る参照は、切る前の範囲全体を読む
+    ("SUM(A1.:.E6)", [{ sheet: None, range: r("A1:E6"), }], [], false, false),
+    (
+      "COUNTA($A:.$B)",
+      [{ sheet: None, range: r("A1:B1048576"), }],
+      [],
+      false,
+      false,
+    ),
+    (
+      "SUM(Sheet2!B3:.A1)",
+      [{ sheet: Some("Sheet2"), range: r("A1:B3"), }],
+      [],
+      false,
+      false,
+    ),
     ("OFFSET(A1,1,1)", [{ sheet: None, range: r("A1"), }], [], false, true),
     ("IF(x,today(),Rate+x)", [], ["x", "Rate"], true, false),
     ("OFFSET(INDIRECT(\"A1\"),1,0)", [], [], true, true),
@@ -135,6 +151,13 @@ test "value_references は、位置だけを使う引数に直に書かれた参
     ("SUM(OFFSET(A1:A3,1,0))", []),
     ("OFFSET((A1),D1,0)", ["D1"]),
     ("A1:A3", ["A1:A3"]),
+    // 範囲の和も、位置だけを使う引数に書けば読まない。集計の関数に渡せば全部を読む
+    ("AREAS((A1,B1:B2))+INDEX((A1,C1),1,1,2)", []),
+    ("SUM((A1,B1:B2))", ["A1", "B1:B2"]),
+    ("AREAS((A1,OFFSET(A1,1,0)))", ["A1"]),
+    ("AREAS(((A1,B1),C1))+ISREF((A1,B1))", []),
+    // 端を切るには中のセルが空かを読むので、位置だけを使う引数でも読む
+    ("ROWS(A1:.A20)", ["A1:A20"]),
   ]
   for c in cases {
     let got = @formula.parse(c.0).value_references().map(u => u.range.to_a1())

@@ -67,6 +67,12 @@ pub(all) enum RowVisibility {
 pub(all) enum Val {
   Scalar(@core.Value)
   Ref(String, @core.Range)
+  /// 範囲の和（`(A1:B2,C3)`）。範囲は 2 つ以上で、書いた順に持ち、どれも同じシートにある。
+  /// 受けるのは AREAS、INDEX の参照の形、集計の関数（each_item で範囲を順に読む）だけで、ほかは #VALUE!。
+  /// 根拠: INDEX の文書「和の範囲はどれも 1 つのシートになければならず、違えば #VALUE!」
+  /// （https://support.microsoft.com/en-us/office/index-function-a5dcf0dd-996d-40a4-a822-b56b061328bd）。
+  /// FIXME: INDEX のほかの関数でも、シートの違う和が #VALUE! になるかは確かめていない
+  Refs(String, Array[@core.Range])
   /// 配列の定数か、配列の演算の結果。行の並びで、どの行も同じ長さ
   Arr(Array[Array[@core.Value]])
   /// LAMBDA が作った関数の値。評価の途中にだけあり、セルの値にはならない（セルに入れば #CALC!）
@@ -74,15 +80,32 @@ pub(all) enum Val {
 }
 
 ///|
-/// 関数の値。params は引数の名前（小文字）、locals は作ったときに見えていた LET と LAMBDA の束縛。
+/// 関数の値。params は引数、locals は作ったときに見えていた LET と LAMBDA の束縛。
 /// drow と dcol は、作ったときの式のずらし方（本体の相対参照を同じにずらす）。
 #derive(Eq, Debug)
 pub(all) struct Closure {
-  params : Array[String]
+  params : Array[Param]
   body : Expr
-  locals : Array[(String, Val)]
+  locals : Array[(String, Binding)]
   drow : Int32
   dcol : Int32
+}
+
+///|
+/// LAMBDA の引数。name は小文字。optional は `[y]` と書いた省ける引数で、呼ぶときに書かなくてよい。
+#derive(Eq, Debug)
+pub(all) struct Param {
+  name : String
+  optional : Bool
+}
+
+///|
+/// LET と LAMBDA が名前に束縛したもの。Omitted は、LAMBDA を呼ぶときに省いた引数（`f(1,)` の 2 つ目と、
+/// 書かなかった省ける引数）。ISOMITTED だけが Omitted を見分け、ほかの使い方では空の値になる。
+#derive(Eq, Debug)
+pub(all) enum Binding {
+  Bound(Val)
+  Omitted
 }
 
 ///|
@@ -103,7 +126,7 @@ priv struct Ctx {
   dcol : Int32
   /// 囲む LET と LAMBDA が束縛した名前（小文字）と値。後ろのほうが内側で、同じ名前なら後ろを使う。
   /// 定義された名前の中へ入るときは空にする（名前の式からは、使う側の LET の名前は見えない）
-  locals : Array[(String, Val)]
+  locals : Array[(String, Binding)]
   /// 評価の再帰の深さ。1 つの式の評価（名前と関数の値の中も）で共有する
   budget : Budget
 }
@@ -177,6 +200,19 @@ fn eval_node(e : Expr, ctx : Ctx) -> Val {
     Error(err) => Scalar(Error(err))
     Missing => Scalar(Empty)
     Paren(x) => eval(x, ctx)
+    // 構文解析は LAMBDA の引数にだけ置き、fn_lambda は評価せずに読む
+    OptionalParam(_) => Scalar(Error(Value))
+    Union(xs) => union(xs, ctx)
+    Trimmed(t, x) => {
+      let m = match t {
+        Leading => 1
+        Trailing => 2
+        Both => 3
+      }
+      trim_range(eval(x, ctx), m, m, ctx) catch {
+        Fail(err) => Scalar(Error(err))
+      }
+    }
     Cell(sheet, a) =>
       match shift_addr(a, ctx.drow, ctx.dcol) {
         Some(a) => make_ref(ctx, sheet, a.to_cell_ref(), a.to_cell_ref())
@@ -238,8 +274,30 @@ fn eval_node(e : Expr, ctx : Ctx) -> Val {
 }
 
 ///|
-/// 囲む LET が束縛した名前の値。
-fn bound_value(ctx : Ctx, name : String) -> Val? {
+/// 範囲の和を評価する。要素が参照でなければ #VALUE!、エラー値ならそのエラー。入れ子の和は平らにする。
+fn union(xs : Array[Expr], ctx : Ctx) -> Val {
+  let mut sheet : String? = None
+  let ranges = []
+  for x in xs {
+    let (s, rs) = match eval(x, ctx) {
+      Ref(s, r) => (s, [r])
+      Refs(s, rs) => (s, rs)
+      Scalar(Error(e)) => return Scalar(Error(e))
+      _ => return Scalar(Error(Value))
+    }
+    match sheet {
+      None => sheet = Some(s)
+      Some(t) if t.to_lower() != s.to_lower() => return Scalar(Error(Value))
+      Some(_) => ()
+    }
+    ranges.append(rs)
+  }
+  Refs(sheet.unwrap(), ranges)
+}
+
+///|
+/// 囲む LET と LAMBDA が名前に束縛したもの。
+fn binding_of(ctx : Ctx, name : String) -> Binding? {
   if ctx.locals.is_empty() {
     return None
   }
@@ -250,6 +308,18 @@ fn bound_value(ctx : Ctx, name : String) -> Val? {
     }
   }
   None
+}
+
+///|
+/// 囲む LET と LAMBDA が束縛した名前の値。省いた引数は空の値にする。
+/// FIXME: 省いた引数を計算に使ったときの値は文書に無い。関数の省いた引数（`IF(A1,,2)`）と同じ空の値（数では 0、
+/// 文字では ""）にした
+fn bound_value(ctx : Ctx, name : String) -> Val? {
+  match binding_of(ctx, name) {
+    Some(Bound(v)) => Some(v)
+    Some(Omitted) => Some(Scalar(Empty))
+    None => None
+  }
 }
 
 ///|
@@ -298,6 +368,8 @@ fn scalar(v : Val, ctx : Ctx) -> @core.Value raise Fail {
     Arr(rows) => rows[0][0]
     // 関数の値はセルの値にならない
     Lambda(_) => raise Fail(Calc)
+    // FIXME: 範囲の和を 1 つの値として使ったとき（セルの `=(A1,B1)`、`(A1,B1)+1`）の Excel の値を確かめていない
+    Refs(_, _) => raise Fail(Value)
     Ref(sheet, r) => {
       let here = ctx.env.cell
       if r.start == r.end {
@@ -390,7 +462,8 @@ fn operand(v : Val, ctx : Ctx) -> Val {
   match v {
     Ref(sheet, r) if ctx.array && r.start != r.end =>
       Arr(materialize(ctx, sheet, r))
-    Ref(_, _) => Scalar(scalar(v, ctx) catch { Fail(e) => Error(e) })
+    Ref(_, _) | Refs(_, _) =>
+      Scalar(scalar(v, ctx) catch { Fail(e) => Error(e) })
     _ => v
   }
 }
@@ -415,7 +488,7 @@ fn lift1(
   match operand(v, ctx) {
     Arr(rows) => Arr(rows.map(fn(row) { row.map(fn(x) { apply1(x, f) }) }))
     Scalar(x) => Scalar(apply1(x, f))
-    Ref(_, _) => Scalar(Error(Value))
+    Ref(_, _) | Refs(_, _) => Scalar(Error(Value))
     Lambda(_) => Scalar(Error(Calc))
   }
 }
@@ -459,7 +532,7 @@ fn to_rows(v : Val) -> Array[Array[@core.Value]] {
   match v {
     Arr(rows) => rows
     Scalar(x) => [[x]]
-    Ref(_, _) => [[Error(Value)]]
+    Ref(_, _) | Refs(_, _) => [[Error(Value)]]
     Lambda(_) => [[Error(Calc)]]
   }
 }

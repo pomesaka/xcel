@@ -1291,6 +1291,72 @@ test "cf --rules: 規則そのものを priority の順に、書く形と同じ�
 }
 
 ///|
+/// 見出し A1:B1、値 A2:B6。行 3 と 4 と 6 が隠れ、列 C:D と F が隠れ、A1:B6 にオートフィルター（A 列の値の一覧）。
+fn filtered_book() -> Bytes {
+  let rows = "<row r=\"1\"><c r=\"A1\" t=\"inlineStr\"><is><t>k</t></is></c><c r=\"B1\" t=\"inlineStr\"><is><t>v</t></is></c></row>" +
+    "<row r=\"2\"><c r=\"A2\"><v>1</v></c><c r=\"B2\"><v>10</v></c></row>" +
+    "<row r=\"3\" hidden=\"1\"><c r=\"A3\"><v>2</v></c><c r=\"B3\"><v>20</v></c></row>" +
+    "<row r=\"4\" hidden=\"1\"><c r=\"A4\"><v>3</v></c><c r=\"B4\"><v>30</v></c></row>" +
+    "<row r=\"5\"><c r=\"A5\"><v>1</v></c><c r=\"B5\"><v>50</v></c></row>" +
+    "<row r=\"6\" hidden=\"1\"><c r=\"A6\"><v>4</v></c><c r=\"B6\"><v>60</v></c></row>"
+  let sheet = @testbook.sheet_xml(
+    rows,
+    after="<autoFilter ref=\"A1:B6\"><filterColumn colId=\"0\"><filters><filter val=\"1\"/></filters></filterColumn></autoFilter>",
+  ).replace(
+    old="<sheetData>",
+    new="<cols><col min=\"3\" max=\"4\" hidden=\"1\"/><col min=\"6\" max=\"6\" width=\"5\" hidden=\"1\"/></cols><sheetData>",
+  )
+  @testbook.build(
+    @testbook.with_part(
+      @testbook.minimal_parts(),
+      "xl/worksheets/sheet1.xml",
+      Some(sheet),
+    ),
+  )
+}
+
+///|
+fn run_filtered(args : Array[String]) -> Json raise {
+  @json.parse(execute(parse_command(args), _ => filtered_book()).stdout)
+}
+
+///|
+test "read: 隠れた行と列を続く範囲の名前で、オートフィルターを filter で返す" {
+  let filter : Json = {
+    "range": "A1:B6",
+    "columns": [{ "col": "A", "values": ["1"], "blank": false }],
+  }
+  let read = run_filtered(["read", "b.xlsx"])
+  assert_eq(field(read, "hidden_rows"), Some(["3:4", "6"]))
+  assert_eq(field(read, "hidden_cols"), Some(["C:D", "F"]))
+  assert_eq(field(read, "filter"), Some(filter))
+  // 範囲を渡すと、その範囲に掛かる行と列だけ
+  let part = run_filtered(["read", "b.xlsx", "--range", "A4:D5"])
+  assert_eq(field(part, "hidden_rows"), Some(["4"]))
+  assert_eq(field(part, "hidden_cols"), Some(["C:D"]))
+  // 隠れた行も cells に入る
+  assert_true(cell_of(read, "A3") is Some(_))
+  // フィルターの無いシートは null
+  let plain = run_sample(["read", "book.xlsx", "--sheet", "一覧"])
+  assert_eq(field(plain, "hidden_cols"), Some([]))
+  assert_eq(field(plain, "filter"), Some(Json::null()))
+}
+
+///|
+test "table: 隠れた行も返して hidden を付け、上に filter を付ける" {
+  let t = run_filtered(["table", "b.xlsx"])
+  guard field(t, "rows") is Some(Array(rows)) else { fail("no rows") }
+  assert_eq(rows.map(r => (field(r, "row"), field(r, "hidden"))), [
+    (Some(2), None),
+    (Some(3), Some(true)),
+    (Some(4), Some(true)),
+    (Some(5), None),
+    (Some(6), Some(true)),
+  ])
+  assert_eq(field(field(t, "filter").unwrap(), "range"), Some("A1:B6"))
+}
+
+///|
 test "find: ファイルを読み、@view.find_cells で探す（共有の式の子も展開した式で見る）" {
   // (名前, 引数, (シート, 番地, 数式バーの文字))
   let cases : Array[(String, Array[String], Array[(String, String, String)])] = [

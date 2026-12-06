@@ -927,9 +927,8 @@ fn filter_columns_edit(
     guard attr_int(part, fc, "colId") is Some(id) else {
       raise fail(part, "filterColumn without colId")
     }
-    match @core.index_after(moves[:], Cols, old.start.col + id) {
-      Some(col) => {
-        let new_id = col - new.start.col
+    match @core.filter_col_after(old, new, moves[:], id) {
+      Some(new_id) => {
         if new_id != id {
           changed = true
           set_attr(part, fc, "colId", new_id.to_string())

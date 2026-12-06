@@ -125,7 +125,7 @@ let commands : Array[(String, String, String)] = [
   ),
   (
     "read", "xcel read <book> [--sheet S] [--range A1:Z99] [--with-empty-formulas]",
-    "セルの値、表示の文字、式、結合",
+    "セルの値、表示の文字、式、結合、隠れた行と列、オートフィルター",
   ),
   (
     "find", "xcel find <book> <文字> [--sheet S] [--formulas] [--case] [--whole]",
@@ -170,6 +170,21 @@ let commands : Array[(String, String, String)] = [
   (
     "col-width", "xcel col-width <book> [--sheet S] <列>[:<列>] <幅|default>",
     "動いている xcel-serve を通して、列の幅（文字の幅、255 まで）を変える。default でシートの既定の幅に戻す",
+  ),
+  (
+    "hide-rows", "xcel hide-rows <book> [--sheet S] <行>[:<行>]", "動いている xcel-serve を通して、行を隠す。SUBTOTAL と AGGREGATE を計算し直す",
+  ),
+  (
+    "show-rows", "xcel show-rows <book> [--sheet S] <行>[:<行>]", "動いている xcel-serve を通して、隠れた行を見せる。SUBTOTAL と AGGREGATE を計算し直す",
+  ),
+  (
+    "hide-cols", "xcel hide-cols <book> [--sheet S] <列>[:<列>]", "動いている xcel-serve を通して、列を隠す。式の値は変わらない",
+  ),
+  (
+    "show-cols", "xcel show-cols <book> [--sheet S] <列>[:<列>]", "動いている xcel-serve を通して、隠れた列を見せる。式の値は変わらない",
+  ),
+  (
+    "filter", "xcel filter <book> [--sheet S] '<JSON>' | --clear", "動いている xcel-serve を通して、オートフィルターを置いて条件を当て、行の隠れを作り直す。--clear で外して行を見せる",
   ),
   (
     "add-sheet", "xcel add-sheet <book> <名前>", "動いている xcel-serve を通して、空のシートを末尾に足す",
@@ -249,7 +264,7 @@ fn usage_of(name : String) -> String {
 }
 
 ///|
-let usage : String = "usage: xcel <sheets|read|find|table|cf|validations|diff|dump|resave|set|format|row-height|col-width|merge|unmerge|set-validation|delete-validation|set-cf|delete-cf|add-sheet|rename-sheet|delete-sheet|insert-rows|delete-rows|insert-cols|delete-cols|move|changes|save|comments|reply|resolve|channels|channel> …  (xcel --help)"
+let usage : String = "usage: xcel <sheets|read|find|table|cf|validations|diff|dump|resave|set|format|row-height|col-width|hide-rows|show-rows|hide-cols|show-cols|filter|merge|unmerge|set-validation|delete-validation|set-cf|delete-cf|add-sheet|rename-sheet|delete-sheet|insert-rows|delete-rows|insert-cols|delete-cols|move|changes|save|comments|reply|resolve|channels|channel> …  (xcel --help)"
 
 ///|
 /// --help の文。
