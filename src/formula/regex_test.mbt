@@ -82,8 +82,14 @@ test "正規表現の関数: 構文と境目" {
       ("REGEXTEST(\"a.b\",\"a\\.b\")", b(true)),
       ("REGEXTEST(\"axb\",\"a\\.b\")", b(false)),
       ("REGEXTEST(\"A\",\"\\x41\")", b(true)),
-      // 後戻りが増えすぎる式は止める
+      // 後戻りが増えすぎる式は、手数の上限で止めて #VALUE! にする（サーバーが止まらないための守り）
       ("REGEXTEST(REPT(\"a\",30)&\"!\",\"(a+)+b\")", err(Value)),
+      ("REGEXTEST(REPT(\"a\",30000)&\"!\",\"(a|aa)*b\")", err(Value)),
+      // 長い文字の繰り返しでも、スタックを溢れさせずに照合する
+      ("REGEXTEST(REPT(\"ab\",15000),\"^(ab)*$\")", b(true)),
+      ("REGEXTEST(REPT(\"a\",30000),\"^(a|b)*$\")", b(true)),
+      // 命令が増えすぎる式は断る
+      ("REGEXTEST(\"a\",\"(a{1000}){1000}\")", err(Value)),
       // REGEXEXTRACT の形
       ("REGEXEXTRACT(\"abc\",\"x\")", err(NA)),
       ("REGEXEXTRACT(\"abc\",\"x\",1)", err(NA)),

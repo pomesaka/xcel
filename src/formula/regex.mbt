@@ -47,7 +47,9 @@ priv enum RxNode {
 
 ///|
 priv struct Regex {
-  root : RxNode
+  prog : Array[RxInst]
+  /// 繰り返しが覚える位置の数
+  regs : Int32
   /// 組の数（0 番は一致の全体なので数えない）
   groups : Int32
   names : Array[(String, Int32)]
@@ -102,7 +104,9 @@ fn Regex::parse(pattern : String, icase : Bool) -> Regex raise Fail {
       None => raise Fail(Value)
     }
   }
-  { root, groups: p.groups, names: p.names, }
+  let c : RxCompiler = { regs: 0, }
+  let prog = c.program(root)
+  { prog, regs: c.regs, groups: p.groups, names: p.names, }
 }
 
 ///|
@@ -719,11 +723,355 @@ fn set_has(
 const RX_STEP_LIMIT : Int32 = 10000000
 
 ///|
-priv struct RxMatcher {
+/// 命令の数の上限。`{n,m}` は中身を写して並べるので、`(a{1000}){1000}` のような式で命令が増えすぎるのを防ぐ。
+/// FIXME: 上限を超えた式を #VALUE! にした。PCRE2 も式の大きさに上限を持つが、同じ値ではない
+const RX_PROG_LIMIT : Int32 = 100000
+
+///|
+/// 照合の命令。照合は、後戻りの分かれ目を配列の積み荷に積んで進め、再帰しない（長い文字でもスタックが溢れない）。
+/// 再帰するのは、先読み、後読み、原子の組の中身だけで、深さは式の入れ子の深さで決まる。
+priv enum RxInst {
+  Char(Char, Bool)
+  Any(Bool)
+  Set(Array[RxClass], Bool, Bool)
+  LineStart(Bool)
+  LineEnd(Bool)
+  TextStart
+  TextEnd
+  TextEndNl
+  WordBound(Bool)
+  /// 1 つ目の行き先へ進み、合わなければ 2 つ目から後戻りでやり直す
+  Split(Int32, Int32)
+  Jmp(Int32)
+  /// 組の始まりか終わり（caps の番号）にいまの位置を書く
+  Save(Int32)
+  /// 繰り返しの 1 回の始まりの位置を覚える（regs の番号）
+  Mark(Int32)
+  /// 覚えた位置から進んでいなければ合わない（空の回で止まらなくなるのを防ぐ）
+  Progress(Int32)
+  Backref(Ref[Int32], Bool)
+  /// 中身、前を見るか、否定か
+  Look(Array[RxInst], Bool, Bool)
+  Atomic(Array[RxInst])
+  Match
+}
+
+///|
+priv struct RxCompiler {
+  mut regs : Int32
+}
+
+///|
+/// 1 つの式（先読みなどの中身も）を、Match で終わる命令の列にする。
+fn RxCompiler::program(
+  self : RxCompiler,
+  n : RxNode,
+) -> Array[RxInst] raise Fail {
+  let out = []
+  self.emit(n, out)
+  out.push(Match)
+  out
+}
+
+///|
+fn RxCompiler::emit(
+  self : RxCompiler,
+  n : RxNode,
+  out : Array[RxInst],
+) -> Unit raise Fail {
+  if out.length() > RX_PROG_LIMIT {
+    raise Fail(Value)
+  }
+  match n {
+    Empty => ()
+    Lit(c, icase) => out.push(Char(c, icase))
+    Any(dotall) => out.push(Any(dotall))
+    Set(items, negated, icase) => out.push(Set(items, negated, icase))
+    LineStart(m) => out.push(LineStart(m))
+    LineEnd(m) => out.push(LineEnd(m))
+    TextStart => out.push(TextStart)
+    TextEnd => out.push(TextEnd)
+    TextEndNl => out.push(TextEndNl)
+    WordBound(w) => out.push(WordBound(w))
+    Seq(items) =>
+      for item in items {
+        self.emit(item, out)
+      }
+    Alt(alts) => {
+      let jumps = []
+      for k, a in alts {
+        if k + 1 < alts.length() {
+          let split = out.length()
+          out.push(Split(split + 1, -1))
+          self.emit(a, out)
+          jumps.push(out.length())
+          out.push(Jmp(-1))
+          out[split] = Split(split + 1, out.length())
+        } else {
+          self.emit(a, out)
+        }
+      }
+      for j in jumps {
+        out[j] = Jmp(out.length())
+      }
+    }
+    Group(g, inner) => {
+      out.push(Save(2 * g))
+      self.emit(inner, out)
+      out.push(Save(2 * g + 1))
+    }
+    NonCap(inner) => self.emit(inner, out)
+    Repeat(inner, min, max, greedy, possessive) =>
+      if possessive {
+        out.push(Atomic(self.program(Repeat(inner, min, max, true, false))))
+      } else {
+        self.emit_repeat(inner, min, max, greedy, out)
+      }
+    Look(inner, ahead, negate) =>
+      out.push(Look(self.program(inner), ahead, negate))
+    Atomic(inner) => out.push(Atomic(self.program(inner)))
+    Backref(slot, icase) => out.push(Backref(slot, icase))
+  }
+}
+
+///|
+/// 分かれ目。欲張りなら先へ進むほうを、控えめなら飛ばすほうを先に試す。
+fn split_to(greedy : Bool, here : Int32, skip : Int32) -> RxInst {
+  if greedy {
+    Split(here + 1, skip)
+  } else {
+    Split(skip, here + 1)
+  }
+}
+
+///|
+/// 繰り返し。最小の回数だけ中身を並べ、上限まで飛ばせる中身を並べる。上限が無ければ輪にする。
+fn RxCompiler::emit_repeat(
+  self : RxCompiler,
+  inner : RxNode,
+  min : Int32,
+  max : Int32,
+  greedy : Bool,
+  out : Array[RxInst],
+) -> Unit raise Fail {
+  for _ in 0..<min {
+    self.emit(inner, out)
+  }
+  if max < 0 {
+    // L: Split(本体, 出口); Mark; 本体; Progress; Jmp L
+    let reg = self.regs
+    self.regs += 1
+    let top = out.length()
+    out.push(Split(-1, -1))
+    out.push(Mark(reg))
+    self.emit(inner, out)
+    out.push(Progress(reg))
+    out.push(Jmp(top))
+    out[top] = split_to(greedy, top, out.length())
+  } else {
+    let splits = []
+    for _ in min..<max {
+      splits.push(out.length())
+      out.push(Split(-1, -1))
+      self.emit(inner, out)
+    }
+    for s in splits {
+      out[s] = split_to(greedy, s, out.length())
+    }
+  }
+}
+
+///|
+/// 後戻りの積み荷。分かれ目と、書き換えた caps と regs の元の値。
+priv enum RxFrame {
+  Branch(Int32, Int32)
+  Cap(Int32, Int32)
+  Reg(Int32, Int32)
+}
+
+///|
+priv struct RxVm {
   text : Array[Char]
-  /// 組ごとの始まりと終わり（2n と 2n+1）。合っていない組は -1
-  caps : Array[Int32]
   mut steps : Int32
+}
+
+///|
+fn RxVm::is_word_at(self : RxVm, i : Int32) -> Bool {
+  i >= 0 && i < self.text.length() && rx_word_char(self.text[i])
+}
+
+///|
+/// prog を start から照合する。合えば終わりの位置を返し、caps と regs は合ったときの値になる。
+/// 合わなければ None で、caps と regs は元に戻る。target が 0 以上なら、終わりがそこでなければ合わないとする（後読み）。
+fn RxVm::exec(
+  self : RxVm,
+  prog : Array[RxInst],
+  start : Int32,
+  target : Int32,
+  caps : Array[Int32],
+  regs : Array[Int32],
+) -> Int32? raise Fail {
+  let t = self.text
+  let len = t.length()
+  let stack : Array[RxFrame] = []
+  let mut pc = 0
+  let mut pos = start
+  while true {
+    self.steps += 1
+    if self.steps > RX_STEP_LIMIT {
+      raise Fail(Value)
+    }
+    let ok = match prog[pc] {
+      Char(c, icase) =>
+        if pos < len &&
+          (t[pos] == c || (icase && fold_char(t[pos]) == fold_char(c))) {
+          pos += 1
+          true
+        } else {
+          false
+        }
+      Any(dotall) =>
+        if pos < len && (dotall || t[pos] != '\n') {
+          pos += 1
+          true
+        } else {
+          false
+        }
+      Set(items, negated, icase) =>
+        if pos < len && set_has(items, negated, icase, t[pos]) {
+          pos += 1
+          true
+        } else {
+          false
+        }
+      LineStart(multi) => pos == 0 || (multi && t[pos - 1] == '\n')
+      LineEnd(multi) =>
+        pos == len ||
+        (pos == len - 1 && t[pos] == '\n') ||
+        (multi && t[pos] == '\n')
+      TextStart => pos == 0
+      TextEnd => pos == len
+      TextEndNl => pos == len || (pos == len - 1 && t[pos] == '\n')
+      WordBound(want) =>
+        (self.is_word_at(pos - 1) != self.is_word_at(pos)) == want
+      Split(a, b) => {
+        stack.push(Branch(b, pos))
+        pc = a
+        continue
+      }
+      Jmp(a) => {
+        pc = a
+        continue
+      }
+      Save(s) => {
+        stack.push(Cap(s, caps[s]))
+        caps[s] = pos
+        true
+      }
+      Mark(r) => {
+        stack.push(Reg(r, regs[r]))
+        regs[r] = pos
+        true
+      }
+      Progress(r) => pos != regs[r]
+      Backref(slot, icase) => {
+        let g = slot.val
+        let s = caps[2 * g]
+        let e = caps[2 * g + 1]
+        if s < 0 || e < 0 || pos + (e - s) > len {
+          false
+        } else {
+          let mut same = true
+          for j in 0..<(e - s) {
+            let a = t[s + j]
+            let b = t[pos + j]
+            if !(a == b || (icase && fold_char(a) == fold_char(b))) {
+              same = false
+              break
+            }
+          }
+          if same {
+            pos += e - s
+          }
+          same
+        }
+      }
+      Look(sub, ahead, negate) => {
+        let c2 = caps.copy()
+        let found = if ahead {
+          self.exec(sub, pos, -1, c2, regs.copy()) is Some(_)
+        } else {
+          let mut hit = false
+          for s = pos; s >= 0; s = s - 1 {
+            if self.exec(sub, s, pos, c2, regs.copy()) is Some(_) {
+              hit = true
+              break
+            }
+          }
+          hit
+        }
+        if found && !negate {
+          // 肯定の先読みと後読みの中の組は、外から見える
+          adopt_caps(caps, c2, stack)
+        }
+        found != negate
+      }
+      Atomic(sub) => {
+        let c2 = caps.copy()
+        match self.exec(sub, pos, -1, c2, regs.copy()) {
+          Some(e) => {
+            adopt_caps(caps, c2, stack)
+            pos = e
+            true
+          }
+          None => false
+        }
+      }
+      Match =>
+        if target < 0 || pos == target {
+          return Some(pos)
+        } else {
+          false
+        }
+    }
+    if ok {
+      pc += 1
+      continue
+    }
+    // 合わなかった。書き換えを戻しながら、いちばん近い分かれ目まで戻る
+    let mut resumed = false
+    while stack.pop() is Some(f) {
+      match f {
+        Cap(s, v) => caps[s] = v
+        Reg(r, v) => regs[r] = v
+        Branch(b, p) => {
+          pc = b
+          pos = p
+          resumed = true
+          break
+        }
+      }
+    }
+    if !resumed {
+      return None
+    }
+  }
+  None
+}
+
+///|
+/// 中で合った組の値を、後戻りで戻せるように積んでから写す。
+fn adopt_caps(
+  caps : Array[Int32],
+  got : Array[Int32],
+  stack : Array[RxFrame],
+) -> Unit {
+  for s, v in got {
+    if caps[s] != v {
+      stack.push(Cap(s, caps[s]))
+      caps[s] = v
+    }
+  }
 }
 
 ///|
@@ -760,21 +1108,17 @@ fn Regex::find_from(
   text : Array[Char],
   from : Int32,
 ) -> RxMatch? raise Fail {
-  let m : RxMatcher = {
-    text,
-    caps: Array::make(2 * (self.groups + 1), -1),
-    steps: 0,
-  }
+  let vm : RxVm = { text, steps: 0, }
+  let caps = Array::make(2 * (self.groups + 1), -1)
+  let regs = Array::make(self.regs, -1)
   for start = from; start <= text.length(); start = start + 1 {
-    m.caps.fill(-1)
-    let mut end = -1
-    if m.run(self.root, start, e => {
-        end = e
-        true
-      }) {
-      m.caps[0] = start
-      m.caps[1] = end
-      return Some({ caps: m.caps.copy(), })
+    match vm.exec(self.prog, start, -1, caps, regs) {
+      Some(end) => {
+        caps[0] = start
+        caps[1] = end
+        return Some({ caps: caps.copy(), })
+      }
+      None => ()
     }
   }
   None
@@ -794,256 +1138,4 @@ fn Regex::find_all(
     pos = if m.end() == m.start() { m.end() + 1 } else { m.end() }
   }
   out
-}
-
-///|
-fn RxMatcher::tick(self : RxMatcher) -> Unit raise Fail {
-  self.steps += 1
-  if self.steps > RX_STEP_LIMIT {
-    raise Fail(Value)
-  }
-}
-
-///|
-/// 1 文字に合う形なら、その判定。
-fn RxMatcher::one(self : RxMatcher, n : RxNode, i : Int32) -> Bool? {
-  let t = self.text
-  match n {
-    Lit(c, icase) =>
-      Some(
-        i < t.length() &&
-        (t[i] == c || (icase && fold_char(t[i]) == fold_char(c))),
-      )
-    Any(dotall) => Some(i < t.length() && (dotall || t[i] != '\n'))
-    Set(items, negated, icase) =>
-      Some(i < t.length() && set_has(items, negated, icase, t[i]))
-    _ => None
-  }
-}
-
-///|
-fn RxMatcher::is_word_at(self : RxMatcher, i : Int32) -> Bool {
-  i >= 0 && i < self.text.length() && rx_word_char(self.text[i])
-}
-
-///|
-/// n を i から照合し、合った終わりで k を呼ぶ。k が真を返せば真。偽なら後戻りして別の合い方を試す。
-fn RxMatcher::run(
-  self : RxMatcher,
-  n : RxNode,
-  i : Int32,
-  k : (Int32) -> Bool raise Fail,
-) -> Bool raise Fail {
-  self.tick()
-  let t = self.text
-  let len = t.length()
-  match n {
-    Empty => k(i)
-    Lit(_, _) | Any(_) | Set(_, _, _) =>
-      if self.one(n, i) == Some(true) {
-        k(i + 1)
-      } else {
-        false
-      }
-    LineStart(multi) => (i == 0 || (multi && t[i - 1] == '\n')) && k(i)
-    LineEnd(multi) =>
-      (i == len || (i == len - 1 && t[i] == '\n') || (multi && t[i] == '\n')) &&
-      k(i)
-    TextStart => i == 0 && k(i)
-    TextEnd => i == len && k(i)
-    TextEndNl => (i == len || (i == len - 1 && t[i] == '\n')) && k(i)
-    WordBound(want) =>
-      (self.is_word_at(i - 1) != self.is_word_at(i)) == want && k(i)
-    Seq(items) => self.run_seq(items, 0, i, k)
-    Alt(alts) => {
-      for a in alts {
-        if self.run(a, i, k) {
-          return true
-        }
-      }
-      false
-    }
-    Group(g, inner) => {
-      let os = self.caps[2 * g]
-      let oe = self.caps[2 * g + 1]
-      if self.run(inner, i, e => {
-          let ps = self.caps[2 * g]
-          let pe = self.caps[2 * g + 1]
-          self.caps[2 * g] = i
-          self.caps[2 * g + 1] = e
-          if k(e) {
-            true
-          } else {
-            self.caps[2 * g] = ps
-            self.caps[2 * g + 1] = pe
-            false
-          }
-        }) {
-        true
-      } else {
-        self.caps[2 * g] = os
-        self.caps[2 * g + 1] = oe
-        false
-      }
-    }
-    NonCap(inner) => self.run(inner, i, k)
-    Repeat(inner, min, max, greedy, possessive) =>
-      if possessive {
-        self.run(Atomic(Repeat(inner, min, max, true, false)), i, k)
-      } else if self.one(inner, i) is Some(_) {
-        self.run_simple_repeat(inner, min, max, greedy, i, k)
-      } else {
-        self.run_repeat(inner, min, max, greedy, 0, i, k)
-      }
-    Look(inner, ahead, negate) => {
-      let saved = self.caps.copy()
-      let hit = if ahead {
-        self.run(inner, i, _ => true)
-      } else {
-        let mut found = false
-        for s = i; s >= 0; s = s - 1 {
-          if self.run(inner, s, e => e == i) {
-            found = true
-            break
-          }
-        }
-        found
-      }
-      if hit == negate {
-        self.restore(saved)
-        return false
-      }
-      if negate {
-        self.restore(saved)
-      }
-      if k(i) {
-        true
-      } else {
-        self.restore(saved)
-        false
-      }
-    }
-    Atomic(inner) => {
-      let saved = self.caps.copy()
-      let mut end = -1
-      if !self.run(inner, i, e => {
-          end = e
-          true
-        }) {
-        return false
-      }
-      if k(end) {
-        true
-      } else {
-        self.restore(saved)
-        false
-      }
-    }
-    Backref(slot, icase) => {
-      let g = slot.val
-      let s = self.caps[2 * g]
-      if s < 0 {
-        return false
-      }
-      let e = self.caps[2 * g + 1]
-      let n = e - s
-      if i + n > len {
-        return false
-      }
-      for j in 0..<n {
-        let a = t[s + j]
-        let b = t[i + j]
-        if !(a == b || (icase && fold_char(a) == fold_char(b))) {
-          return false
-        }
-      }
-      k(i + n)
-    }
-  }
-}
-
-///|
-fn RxMatcher::restore(self : RxMatcher, saved : Array[Int32]) -> Unit {
-  for j, v in saved {
-    self.caps[j] = v
-  }
-}
-
-///|
-fn RxMatcher::run_seq(
-  self : RxMatcher,
-  items : Array[RxNode],
-  j : Int32,
-  i : Int32,
-  k : (Int32) -> Bool raise Fail,
-) -> Bool raise Fail {
-  if j == items.length() {
-    k(i)
-  } else {
-    self.run(items[j], i, e => self.run_seq(items, j + 1, e, k))
-  }
-}
-
-///|
-/// 1 文字に合う形の繰り返し。合う数を先に数え、多い（控えめなら少ない）ほうから試す。再帰を深くしない。
-fn RxMatcher::run_simple_repeat(
-  self : RxMatcher,
-  inner : RxNode,
-  min : Int32,
-  max : Int32,
-  greedy : Bool,
-  i : Int32,
-  k : (Int32) -> Bool raise Fail,
-) -> Bool raise Fail {
-  let mut n = 0
-  while (max < 0 || n < max) && self.one(inner, i + n) == Some(true) {
-    n += 1
-  }
-  if n < min {
-    return false
-  }
-  if greedy {
-    for c = n; c >= min; c = c - 1 {
-      self.tick()
-      if k(i + c) {
-        return true
-      }
-    }
-  } else {
-    for c = min; c <= n; c = c + 1 {
-      self.tick()
-      if k(i + c) {
-        return true
-      }
-    }
-  }
-  false
-}
-
-///|
-/// ふつうの繰り返し。空に合った回で繰り返しを終える（止まらなくなるのを防ぐ）。
-fn RxMatcher::run_repeat(
-  self : RxMatcher,
-  inner : RxNode,
-  min : Int32,
-  max : Int32,
-  greedy : Bool,
-  count : Int32,
-  i : Int32,
-  k : (Int32) -> Bool raise Fail,
-) -> Bool raise Fail {
-  let more = fn(e : Int32) -> Bool raise Fail {
-    if e == i {
-      // 空の回。残りの最小回数も空で満たせる
-      k(e)
-    } else {
-      self.run_repeat(inner, min, max, greedy, count + 1, e, k)
-    }
-  }
-  let can_more = max < 0 || count < max
-  if greedy {
-    (can_more && self.run(inner, i, more)) || (count >= min && k(i))
-  } else {
-    (count >= min && k(i)) || (can_more && self.run(inner, i, more))
-  }
 }
