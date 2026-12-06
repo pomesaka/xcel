@@ -170,6 +170,22 @@ pub fn Workbook::find_table(self : Workbook, name : String) -> SheetTable? {
 }
 
 ///|
+/// 構造化参照の表。名前があればその名前の表（find_table。どのシートでもよい）、名前を省いた形（`[列]`）なら、
+/// 式のあるセル（sheet の at）を含む表（table_at）。式を計算する所（calc）と、指す先を確かめる所（view の check）が
+/// 同じ決まりで引くよう、ここに寄せる。
+pub fn Workbook::table_for(
+  self : Workbook,
+  name : String?,
+  sheet : String,
+  at : CellRef,
+) -> SheetTable? {
+  match name {
+    Some(n) => self.find_table(n)
+    None => self.table_at(sheet, at)
+  }
+}
+
+///|
 /// セルを含む表。表の名前を省いた構造化参照（`[列]`）が、式のあるセルの表を引くのに使う。
 pub fn Workbook::table_at(
   self : Workbook,
