@@ -66,7 +66,7 @@ fn dispatch_engineering(
       let left = if name == "BITLSHIFT" { s } else { -s }
       num(
         if left >= 0 {
-          x.to_double() * 2.0.pow(left.to_double())
+          x.to_double() * @math.pow(2.0, left.to_double())
         } else {
           (x >> -left).to_double()
         },

@@ -39,11 +39,7 @@ test "formula_refs: 式の中の参照の位置、シート名、範囲" {
   for c in cases {
     let (text, want) = c
     let got = @view.formula_refs(text).map(f => {
-      (
-        text.view(start_offset=f.start, end_offset=f.end).to_string(),
-        f.sheet,
-        f.range,
-      )
+      (text.exact_view(start=f.start, end=f.end).to_owned(), f.sheet, f.range)
     })
     assert_eq(got, want, msg=text)
   }

@@ -495,7 +495,7 @@ test "乱数の行と列の編集を、確かめて当てて保存すると、�
     assert_eq(
       model_view(reopened.workbook),
       model_view(book.workbook),
-      msg="seed=\{seed} \{done}",
+      msg="seed=\{seed} \{done.join(" ")}",
     )
     // メモは、comment の ref、VML の行と列、スレッドのコメントの ref が同じセルを指す（消えたら 3 つとも消える）
     let parts = unzip(out)
@@ -512,8 +512,8 @@ test "乱数の行と列の編集を、確かめて当てて保存すると、�
     let vml_refs = numbers_after(vml, "<x:Row>").mapi((i, r) => {
       @core.CellRef::{ row: r, col: numbers_after(vml, "<x:Column>")[i], }.to_a1()
     })
-    assert_eq(refs(comments), vml_refs, msg="seed=\{seed} \{done}")
-    assert_eq(refs(thread), vml_refs, msg="seed=\{seed} \{done}")
+    assert_eq(refs(comments), vml_refs, msg="seed=\{seed} \{done.join(" ")}")
+    assert_eq(refs(thread), vml_refs, msg="seed=\{seed} \{done.join(" ")}")
   }
   // 断られた編集ばかりで、保存を確かめていないことにならないよう
   assert_true(

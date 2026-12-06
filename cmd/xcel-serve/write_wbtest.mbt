@@ -648,7 +648,6 @@ test "set: cells は 1 回に cell_write_limit セルまで" {
 ///|
 test "range_input_json: 範囲のセルの打った形、表示の文字、書式の番号を行ごとに返す" {
   let s = write_state()
-  let e = Edits::new()
   let zeta = s.book.sheet("Zeta").unwrap()
   let (status, j) = range_input_json(s, zeta, "a1:b2")
   assert_eq(status, 200)

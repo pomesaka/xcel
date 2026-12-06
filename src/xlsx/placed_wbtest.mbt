@@ -99,7 +99,7 @@ test "twoCellAnchor の点を行の挿入と削除で動かし、図の下を全
       Ok(a) => Some(a)
       Err(_) => None
     }
-    assert_eq(got, c.2, msg="case \{i}")
+    assert_true(got == c.2, msg="case \{i}")
   }
 }
 
@@ -155,7 +155,7 @@ test "表の範囲は、中への行の挿入で伸び、見出しと集計の�
       Ok(r) => Some(r.to_a1())
       Err(_) => None
     }
-    assert_eq(got, c.2, msg="case \{i}")
+    assert_true(got == c.2, msg="case \{i}")
   }
 }
 

@@ -53,9 +53,9 @@ fn place_point(
 ) -> Unit {
   let text = input_text_now()
   let addr = point_address(anchor, corner)
-  let next = text.view(end_offset=start).to_string() +
+  let next = text.exact_view(end=start).to_owned() +
     addr +
-    text.view(start_offset=end).to_string()
+    text.exact_view(start=end).to_owned()
   set_input_text_caret(next, start + addr.length())
   app.point = Some({ start, end: start + addr.length(), anchor, corner, })
   show_cell(app, sv, corner.0, corner.1)

@@ -73,7 +73,7 @@ pub fn guess_header(sheet : @core.Sheet, r : @core.Range) -> Bool {
   let mut differs = false
   for c in r.start.col..<=r.end.col {
     guard sheet.get({ row: r.start.row, col: c, })
-      is Some({ value: Text(_), formula: None, style: head_style, }) else {
+      is Some({ value: Text(_), formula: None, style: head_style, .. }) else {
       return false
     }
     // 2 行目の空のセルは比べない
