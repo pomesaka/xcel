@@ -144,3 +144,29 @@ test "入力規則の式を、評価するセルが打った値を持つとし�
   // 確かめるだけで書かない
   assert_eq(sheet.get(cr("O8")).unwrap().value, n(1.0))
 }
+
+///|
+test "hyperlink_target: セルの HYPERLINK の式の行き先を、計算済みの値で評価する" {
+  let book = book_of([
+    ("A1", V(Text("https://example.com/"))),
+    ("B1", F("HYPERLINK(A1&\"q\",\"開く\")", Empty)),
+    ("B2", F("HYPERLINK(\"#Sheet2!A1\")", Empty)),
+    ("B3", F("A1", Empty)),
+    ("B4", V(Text("https://example.com/"))),
+  ])
+  let calc = @calc.Calc::new(book, today=46000)
+  calc.recalc_all() |> ignore
+  let cr = (s : String) => @core.CellRef::parse(s).unwrap()
+  let cases : Array[(String, String, String?)] = [
+    ("Sheet1", "B1", Some("https://example.com/q")),
+    ("sheet1", "B2", Some("#Sheet2!A1")),
+    ("Sheet1", "B3", None),
+    // 文字だけのセルと空のセルはリンクでない
+    ("Sheet1", "B4", None),
+    ("Sheet1", "Z9", None),
+    ("無い", "B1", None),
+  ]
+  for c in cases {
+    assert_eq(calc.hyperlink_target(c.0, cr(c.1)), c.2, msg=c.0 + "!" + c.1)
+  }
+}

@@ -144,3 +144,27 @@ fn trim_bounds(
   }
   Some((r0, r1, c0, c1))
 }
+
+///|
+/// HYPERLINK の式のセルの行き先（link_location）。式のいちばん外が HYPERLINK の呼び出しなら、第 1 引数を
+/// env のセルで評価した文字を返す。ほかの式、行き先が空かエラーの式、引数の数が合わない式は None。
+/// 画面が ⌘-クリックしたセルのリンクを開くのに使う（開いてよい行き先かは @view.link_target が決める）。
+/// FIXME: IF などの中の HYPERLINK（Excel は、値が HYPERLINK から来ればリンクとして開く）は見ない。
+/// Excel の「リンクの挿入」で付くリンク（xlsx の `<hyperlinks>` の部品）は、モデルに入れていないので開かない
+pub fn hyperlink_target(e : Expr, env : Env) -> String? {
+  match e {
+    Paren(inner) => hyperlink_target(inner, env)
+    Call("HYPERLINK", args) if args.length() is (1 | 2) => {
+      let ctx = Ctx::top(env)
+      let link = to_text(scalar(eval(args[0], ctx), ctx)) catch {
+        Fail(_) => return None
+      }
+      if link == "" {
+        None
+      } else {
+        Some(link)
+      }
+    }
+    _ => None
+  }
+}

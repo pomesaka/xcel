@@ -111,6 +111,18 @@ extern "js" fn set_status(text : String) -> Unit =
   #|(text) => { document.getElementById("status").textContent = text; }
 
 ///|
+/// リンクを開く。http と https は別のタブで（開いた先から元の画面を触らせない）、mailto はメールのアプリに渡す。
+/// ブラウザがポップアップを止めたら false。
+extern "js" fn open_link(url : String) -> Bool =
+  #|(url) => {
+  #|  if (/^mailto:/i.test(url)) { const a = document.createElement("a"); a.href = url; a.click(); return true; }
+  #|  const w = window.open(url, "_blank");
+  #|  if (!w) return false;
+  #|  w.opener = null;
+  #|  return true;
+  #|}
+
+///|
 extern "js" fn set_file_name(text : String) -> Unit =
   #|(text) => { document.getElementById("file").textContent = text; document.title = text + " - xcel"; }
 
@@ -229,7 +241,7 @@ extern "js" fn encode_component(s : String) -> String = "(s) => encodeURICompone
 /// - on_input(from_bar): editor か数式バーの文字が変わった（打った、変換を確定した）。もう一方へ同じ文字を写してから呼ぶ
 /// - on_pointer(x, y, kind): 格子を押した。x、y は格子の左上からの CSS ピクセル。スクロールバーの上は渡さない。
 ///   kind は 0 押した、1 ダブルクリック、2 Shift を押しながら押した、3 押したまま動かした（ドラッグ）、4 離した、
-///   5 押さずに格子の上で動かした
+///   5 押さずに格子の上で動かした、6 ⌘（Mac の外では Ctrl）を押しながら押した（リンクを開く）
 /// - on_drag_tick(x, y, w, h): 押したまま動かしている間、毎フレーム呼ぶ（端での自動スクロール）。x、y は格子の左上からの
 ///   指の位置で、格子の外でも切り詰めない。w、h は見える格子の大きさ。false を返したら、指が次に動くまで呼ばない
 extern "js" fn setup_editing(
@@ -273,7 +285,9 @@ extern "js" fn setup_editing(
   #|    const p = at(e); if (!p || e.button !== 0) return;
   #|    // 押しても editor から focus を外さない（キーを受け続けるため）
   #|    e.preventDefault();
-  #|    on_pointer(p[0], p[1], e.shiftKey ? 2 : 0);
+  #|    // Mac の Ctrl を押しながらの押しは右クリック（メニュー）なので、リンクは ⌘ で開く
+  #|    const link = /Mac/.test(navigator.platform) ? e.metaKey : e.ctrlKey;
+  #|    on_pointer(p[0], p[1], e.shiftKey ? 2 : link ? 6 : 0);
   #|    dragging = true;
   #|    ed.focus({ preventScroll: true });
   #|  });

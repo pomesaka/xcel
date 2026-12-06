@@ -107,3 +107,35 @@ test "範囲の和を AREAS、INDEX、集計の関数が受け、ほかの使い
     ]),
   )
 }
+
+///|
+/// HYPERLINK の行き先は、式のいちばん外の HYPERLINK の第 1 引数を評価した文字。
+test "hyperlink_target: いちばん外の HYPERLINK の第 1 引数" {
+  let env = env_of([
+    ("A1", t("https://example.com/r")),
+    ("A2", n(42.0)),
+    ("A3", err(NA)),
+  ])
+  let cases : Array[(String, String?)] = [
+    (
+      "HYPERLINK(\"https://example.com\",\"開く\")",
+      Some("https://example.com"),
+    ),
+    ("HYPERLINK(\"#Sheet2!B3\")", Some("#Sheet2!B3")),
+    ("(HYPERLINK(A1))", Some("https://example.com/r")),
+    (
+      "HYPERLINK(\"mailto:\"&\"a@example.com\",\"x\")",
+      Some("mailto:a@example.com"),
+    ),
+    ("HYPERLINK(A2)", Some("42")),
+    // 行き先がエラーか空、引数の数の違い、外側が HYPERLINK でない式
+    ("HYPERLINK(A3,\"x\")", None),
+    ("HYPERLINK(B9,\"x\")", None),
+    ("HYPERLINK(\"a\",\"b\",\"c\")", None),
+    ("IF(TRUE,HYPERLINK(\"https://example.com\"))", None),
+    ("A1", None),
+  ]
+  for c in cases {
+    assert_eq(@formula.hyperlink_target(@formula.parse(c.0), env), c.1, msg=c.0)
+  }
+}

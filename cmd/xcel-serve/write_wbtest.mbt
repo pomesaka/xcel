@@ -703,3 +703,29 @@ test "set: 式の限りを超える式は、超えた限りを error に書い�
   )
   assert_eq(status, 200)
 }
+
+///|
+test "GET /api/cell: HYPERLINK の式のセルだけ link に評価した行き先を返し、書いた値に追う" {
+  let s = write_state()
+  let e = Edits::new()
+  let (status, reply, _) = send(
+    s, e, "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"D1\",\"formula\":\"HYPERLINK(\\\"https://example.com/\\\"&A1,\\\"開く\\\")\"}]}",
+  )
+  assert_eq(status, 200, msg=reply.stringify())
+  let sheet = s.book.sheet("Zeta").unwrap()
+  let link = at => {
+    guard cell_input_json(s, e, sheet, @core.CellRef::parse(at).unwrap())
+      is Object(o) else {
+      fail("オブジェクトでない")
+    }
+    o.get("link")
+  }
+  assert_eq(link("D1"), Some(Json::string("https://example.com/1")))
+  assert_eq(link("B1"), None)
+  assert_eq(link("A1"), None)
+  let (status, _, _) = send(
+    s, e, "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"A1\",\"value\":7}]}",
+  )
+  assert_eq(status, 200)
+  assert_eq(link("D1"), Some(Json::string("https://example.com/7")))
+}

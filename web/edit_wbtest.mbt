@@ -396,7 +396,8 @@ test "PointerKind::of_code: setup_editing の番号を読み、知らない番�
     (3, Some(Drag)),
     (4, Some(Release)),
     (5, Some(Hover)),
-    (6, None),
+    (6, Some(LinkPress)),
+    (7, None),
     (-1, None),
   ]
   for c in cases {

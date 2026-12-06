@@ -150,17 +150,27 @@ priv struct Budget {
 }
 
 ///|
-/// 式を評価する。array は xlsx の `t="array"` の式（配列数式）で true にする。
-pub fn evaluate(expr : Expr, env : Env, array~ : Bool = false) -> Val {
-  eval(expr, {
+/// 外から式を評価するときの最初の評価の状態。名前の深さ、LET の束縛、再帰の数は空から始める。
+fn Ctx::top(
+  env : Env,
+  array~ : Bool = false,
+  shift~ : (Int32, Int32) = (0, 0),
+) -> Ctx {
+  {
     env,
     array,
     depth: 0,
-    drow: 0,
-    dcol: 0,
+    drow: shift.0,
+    dcol: shift.1,
     locals: [],
     budget: { depth: 0, },
-  })
+  }
+}
+
+///|
+/// 式を評価する。array は xlsx の `t="array"` の式（配列数式）で true にする。
+pub fn evaluate(expr : Expr, env : Env, array~ : Bool = false) -> Val {
+  eval(expr, Ctx::top(env, array~))
 }
 
 ///|
@@ -173,15 +183,7 @@ pub fn eval_value(
   env : Env,
   shift~ : (Int32, Int32) = (0, 0),
 ) -> @core.Value {
-  let ctx = {
-    env,
-    array: false,
-    depth: 0,
-    drow: shift.0,
-    dcol: shift.1,
-    locals: [],
-    budget: { depth: 0, },
-  }
+  let ctx = Ctx::top(env, shift~)
   let v = scalar(eval(expr, ctx), ctx) catch { Fail(e) => Error(e) }
   match v {
     Empty => Number(0.0)

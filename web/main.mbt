@@ -97,6 +97,10 @@ priv struct App {
   history : History
   /// 帯に出す、書き込みの失敗と、戻さなかったセル。
   mut edit_error : String
+  /// 帯に出す、⌘-クリックで開けなかったリンクの理由と、格子の端へ寄せて選んだこと（link_ui.mbt）。選び直すと消す
+  mut link_error : String
+  /// ⌘-クリックで選んだときの select_seq。その /api/cell の返事でリンクを開く（follow_link）
+  mut follow_seq : Int32
   /// コメントのパネル。
   comments : CommentPanel
   /// シートを開いた後に選ぶ範囲（行0, 列0, 行1, 列1）。別のシートのコメントを開いたときに使う。
@@ -134,7 +138,7 @@ priv struct App {
 ///|
 fn show_errors(app : App) -> Unit {
   set_status(
-    [app.conn_error, app.load_error, app.edit_error]
+    [app.conn_error, app.load_error, app.edit_error, app.link_error]
     .filter(m => m != "")
     .join(" "),
   )
@@ -1115,7 +1119,7 @@ fn open_sheet(app : App, i : Int32) -> Unit {
     match app.select_after_open {
       Some((r0, c0, r1, c1)) => {
         app.select_after_open = None
-        select_range(app, r0, c0, r1, c1)
+        select_in_grid(app, sv, (r0, c0, r1, c1))
       }
       None => select_cell(app, 0, 0)
     }
@@ -1162,6 +1166,8 @@ fn main {
     date1904: false,
     history: { undo: [], redo: [], },
     edit_error: "",
+    link_error: "",
+    follow_seq: -1,
     comments: CommentPanel::new(),
     select_after_open: None,
     format_now: None,
