@@ -3,15 +3,17 @@
 /// メニューの開閉と、帯の中の focus の移り（roving tabindex）は、書式の状態でなく focus の振る舞いなので、ここで持つ。
 
 ///|
-/// 帯を組む。swatches は塗りの見本の [[名前, #RRGGBB], ...] の JSON。
+/// 帯を組む。swatches は塗りの見本の [[名前, #RRGGBB], ...]、borders は罫線のメニューの [[名前, "<操作> <線>"], ...] の JSON。
 /// on_action(kind, arg): kind は bold、fill（arg は #RRGGBB か none）、align（left、center、right）、num（表示の形式の文字）、
+/// border（arg は borders の 2 つ目）、
 /// merge と unmerge、undo と redo、filter（arg は空）。
 /// ボタンは押しても focus を取らない（格子の選択と、打っている文字を残す）。帯の上で Esc を押すと格子へ戻る。
 extern "js" fn setup_format_bar(
   swatches : String,
+  borders : String,
   on_action : (String, String) -> Unit,
 ) -> Unit =
-  #|(swatches, on_action) => {
+  #|(swatches, borders, on_action) => {
   #|  const $ = (s, r = document) => r.querySelector(s);
   #|  const $$ = (s, r = document) => [...r.querySelectorAll(s)];
   #|  const fmt = $("#fmt"), tools = $("#fmt-tools");
@@ -20,10 +22,18 @@ extern "js" fn setup_format_bar(
   #|    const v = parseInt(h.slice(1), 16), lum = (0.299 * (v >> 16) + 0.587 * ((v >> 8) & 255) + 0.114 * (v & 255)) / 255;
   #|    return `<button class="sw${lum < 0.55 ? " dark" : ""}" role="menuitemradio" aria-checked="false" aria-label="${n}" title="${n}" data-fill="${h}" type="button" tabindex="-1" style="--sw:${h}">${check}</button>`;
   #|  }).join("");
+  #|  // 罫線の項目の絵。薄い点線の格子の上に、引く辺を描く（太い外枠は太く。罫線なしは格子だけ）
+  #|  const sides = { bottom: ["M4 20h16"], top: ["M4 4h16"], left: ["M4 4v16"], right: ["M20 4v16"],
+  #|    outside: ["M4 4h16v16H4z"], all: ["M4 4h16v16H4z", "M12 4v16", "M4 12h16"], none: [] };
+  #|  $("#fmt-border-menu").innerHTML = JSON.parse(borders).map(([n, arg]) => {
+  #|    const [op, line] = arg.split(" ");
+  #|    const paths = sides[op].map((d) => `<path d="${d}" stroke-width="${line === "medium" ? 3.5 : 2}"/>`).join("");
+  #|    return `<button class="fmt-item" role="menuitem" data-border="${arg}" type="button" tabindex="-1"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v16H4zM12 4v16M4 12h16" stroke-dasharray="2 2" stroke-width="1" opacity="0.5"/>${paths}</svg>${n}</button>`;
+  #|  }).join("");
   #|  const disabled = () => $("#fmt-bold").getAttribute("aria-disabled") === "true";
   #|  const editor = () => $("#editor");
   #|  // 帯の上のボタン（Tab で止まるのは 1 つ）
-  #|  const stops = () => $$("#fmt-undo, #fmt-redo, #fmt-bold, #fmt-fill, [data-align], #fmt-num, [data-merge], #fmt-filter", tools);
+  #|  const stops = () => $$("#fmt-undo, #fmt-redo, #fmt-bold, #fmt-border, #fmt-fill, [data-align], #fmt-num, [data-merge], #fmt-filter", tools);
   #|  const rove = (b) => { stops().forEach((x) => x.tabIndex = x === b ? 0 : -1); b.focus(); };
   #|  let open = null; // 開いているメニューのボタン
   #|  let byKey = false; // キーで開いたか。項目を当てた後、キーで開いたなら focus をボタンへ戻す
@@ -66,7 +76,7 @@ extern "js" fn setup_format_bar(
   #|  own($("#fmt-undo"), "undo");
   #|  own($("#fmt-redo"), "redo");
   #|  own($("#fmt-filter"), "filter");
-  #|  for (const id of ["#fmt-fill", "#fmt-num"]) {
+  #|  for (const id of ["#fmt-border", "#fmt-fill", "#fmt-num"]) {
   #|    const b = $(id);
   #|    b.addEventListener("click", (e) => show(b, e.detail === 0));
   #|    // 開いた後に同じ ↓ が帯の keydown へ上がって 1 つ先へ動かないよう、ここで止める
@@ -74,6 +84,7 @@ extern "js" fn setup_format_bar(
   #|  }
   #|  $$("[data-fill]", $("#fmt-fill-menu")).forEach((x) => x.addEventListener("click", () => { close(byKey); act("fill", x.dataset.fill); }));
   #|  $$("[data-num]", $("#fmt-num-menu")).forEach((x) => x.addEventListener("click", () => { close(byKey); act("num", x.dataset.num); }));
+  #|  $$("[data-border]", $("#fmt-border-menu")).forEach((x) => x.addEventListener("click", () => { close(byKey); act("border", x.dataset.border); }));
   #|  // メニューの中の矢印。塗りは見本が 4 列に並ぶので、上下で 4 つ動く（塗りなしは最初の段の上）
   #|  const menuKey = (e) => {
   #|    const list = items(open), i = list.indexOf(document.activeElement);

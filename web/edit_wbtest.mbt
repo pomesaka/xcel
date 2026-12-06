@@ -693,6 +693,12 @@ test "format_patch: 操作を書式の差分にし、太字と揃えは打つ先
       Some(plain),
       { ..none, num_fmt: Some(@core.NumFmtSpec::Code("0.00")), },
     ),
+    (
+      "罫線は差分に入れない（本文の border で送る）",
+      Border({ op: All, line: Thin, }),
+      Some(plain),
+      none,
+    ),
   ]
   for c in cases {
     assert_eq(format_patch(c.1, c.2), c.3, msg=c.0)
@@ -711,9 +717,27 @@ test "FormatAction::parse: 帯のボタンの綴りを読み、読めないも�
     ("num", "0.00", Some(NumFmt("0.00"))),
     ("num", "", None),
     ("italic", "", None),
+    ("border", "bottom thin", Some(Border({ op: Bottom, line: Thin, }))),
+    ("border", "outside medium", Some(Border({ op: Outside, line: Medium, }))),
+    ("border", "none thin", Some(Border({ op: NoBorder, line: Thin, }))),
+    ("border", "diagonal thin", None),
+    ("border", "bottom thick", None),
+    ("border", "bottom", None),
+    ("border", "", None),
   ]
   for c in cases {
     assert_eq(FormatAction::parse(c.0, c.1), c.2, msg="\{c.0} \{c.1}")
+  }
+}
+
+///|
+test "border_items: 罫線のメニューの項目は、どれも Border として読める" {
+  assert_eq(border_items.map(b => b.1), [
+    "bottom thin", "top thin", "left thin", "right thin", "outside thin", "all thin",
+    "outside medium", "none thin",
+  ])
+  for b in border_items {
+    assert_true(FormatAction::parse("border", b.1) is Some(Border(_)), msg=b.0)
   }
 }
 

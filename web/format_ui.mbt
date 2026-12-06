@@ -16,6 +16,8 @@ priv enum FormatAction {
   Align(@core.HAlign)
   /// 表示の形式の文字（`0.00`、`yyyy/mm/dd`）
   NumFmt(String)
+  /// 範囲に罫線を引くか消す。サーバーがセルごとの辺に開く（範囲の外隣のセルも替わる）
+  Border(@core.RangeBorder)
 }
 
 ///|
@@ -26,6 +28,20 @@ fn FormatAction::parse(kind : String, arg : String) -> FormatAction? {
     "fill" => @view.parse_fill(arg).map(f => Fill(f))
     "align" => @view.parse_align(arg).map(a => Align(a))
     "num" if arg != "" => Some(NumFmt(arg))
+    // arg は "<操作> <線>"（border_items の 2 つ目）
+    "border" =>
+      match arg.split(" ").to_array() {
+        [op, line] =>
+          match
+            (
+              @view.parse_border_op(op.to_owned()),
+              @view.parse_border_line(line.to_owned()),
+            ) {
+            (Some(op), Some(line)) => Some(Border({ op, line, }))
+            _ => None
+          }
+        _ => None
+      }
     _ => None
   }
 }
@@ -92,8 +108,23 @@ fn format_patch(action : FormatAction, cur : FormatState?) -> @core.FormatPatch 
       { ..none, horizontal: Some(if pressed { General } else { a }), }
     }
     NumFmt(code) => { ..none, num_fmt: Some(@core.NumFmtSpec::Code(code)), }
+    // 罫線は差分でなく、本文の border で送る（format_selection）
+    Border(_) => none
   }
 }
+
+///|
+/// 罫線のメニューの項目（見せる名前, FormatAction::parse の "border" の arg）。消す「罫線なし」は最後に置く。
+let border_items : Array[(String, String)] = [
+  ("下罫線", "bottom thin"),
+  ("上罫線", "top thin"),
+  ("左罫線", "left thin"),
+  ("右罫線", "right thin"),
+  ("外枠", "outside thin"),
+  ("格子", "all thin"),
+  ("太い外枠", "outside medium"),
+  ("罫線なし", "none thin"),
+]
 
 ///|
 /// 帯の塗りの見本。セルに書く中身の色で、テーマの役割でない。名前は読み上げと title に使う。
@@ -204,7 +235,7 @@ fn load_format(app : App) -> Unit {
 }
 
 ///|
-/// 帯のボタンの操作。kind は bold、fill、align、num、merge、unmerge、undo、redo、filter、arg はその値。
+/// 帯のボタンの操作。kind は bold、fill、align、num、border、merge、unmerge、undo、redo、filter、arg はその値。
 fn format_action(app : App, kind : String, arg : String) -> Unit {
   if kind == "undo" || kind == "redo" {
     revert(app, kind == "undo")
@@ -241,7 +272,10 @@ fn format_selection(app : App, action : FormatAction) -> Unit {
     sheet=sv.name,
     range={ start: { row: m.r0, col: m.c0, }, end: { row: m.r1, col: m.c1, }, },
     patch=format_patch(action, app.format_now),
-    border=None,
+    border=match action {
+      Border(b) => Some(b)
+      _ => None
+    },
     client=app.client,
     base=Some(app.version),
   )
