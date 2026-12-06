@@ -3,6 +3,7 @@ import {
   "pomesaka/xcel/src/formula",
   "pomesaka/xcel/src/xml",
   "moonbitlang/core/cmp",
+  "moonbitlang/core/hashset",
   "moonbitlang/core/string",
 }
 

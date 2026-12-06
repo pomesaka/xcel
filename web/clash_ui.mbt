@@ -69,6 +69,9 @@ fn EditClash::of_event(
 
 ///|
 /// 打っている間にキー key を打った後の衝突。確定と取り消しのキー（Enter、Tab、Esc）と、修飾のキーだけでは見たことにしない。
+// FIXME: IME の変換中のキー（Process）、Dead、CapsLock、矢印、F4 も「見た」に数えるので、札が出た後に IME の確定や
+// caret の移動だけをして Enter を押すと、1 回も断らずに上書きする。キーの名前でなく、入力欄の中身が変わった（input の
+// イベント）ときに Seen へ移す
 fn EditClash::on_key(self : EditClash, key : String) -> EditClash {
   match key {
     "Enter" | "Tab" | "Escape" | "Shift" | "Meta" | "Control" | "Alt" => self
