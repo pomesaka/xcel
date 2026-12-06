@@ -3,11 +3,15 @@
 /// - version: 書き込みか行の編集が通るたびに 1 増える。起動したときは 0。読んだ側は、書くときに読んだ版（base）を付ける。
 /// - rows_version: 最後に行の挿入か削除をした後の版。起動したときは 0。base がこれより前の書き込みは、
 ///   読んだときと番地がずれているので断る（docs/requirements.md の「アドレスがずれる問題」）
+/// - same_rows: 番地が今と同じ並びだった行の版（rows_version）。番地のずれる編集で [その版] になり、移動を元に戻すと、
+///   移動の前の same_rows も足す（元に戻すと番地が移動の前と同じになるので、その前に控えた移動も元に戻せる）。
+///   移動の控え（Moved）を使えるかを決める
 /// - pending: 人（client を名乗る画面）が書いたセルごとに、記録を消してから初めて書く直前の中身。xwb の pending と同じ考え方。
 ///   再計算で変わった下流のセルは記録しない（人が変えたのは書いたセルだけ）
 priv struct Edits {
   mut version : Int32
   mut rows_version : Int32
+  mut same_rows : Array[Int32]
   pending : Map[@calc.CellKey, @view.Entry]
   /// 元に戻せる行か列の削除の控え。古いものから並び、KEPT_FOR_UNDO 件まで持つ
   deletions : Array[Deletion]
@@ -17,7 +21,14 @@ priv struct Edits {
 
 ///|
 fn Edits::new() -> Edits {
-  { version: 0, rows_version: 0, pending: Map([]), deletions: [], moves: [], }
+  {
+    version: 0,
+    rows_version: 0,
+    same_rows: [0],
+    pending: Map([]),
+    deletions: [],
+    moves: [],
+  }
 }
 
 ///|
@@ -641,4 +652,14 @@ fn apply_restore(
     }
   }
   (written, skipped)
+}
+
+///|
+/// 番地のずれる編集（行と列の編集、範囲の移動、並べ替え、シートの編集）を version で当てた。rows_version を上げ、
+/// same_rows を [version] にする。返すのは、編集の前の same_rows（移動の控えが持ち、元に戻すときに足し直す）。
+fn Edits::rows_moved(self : Edits, version : Int32) -> Array[Int32] {
+  let before = self.same_rows
+  self.rows_version = version
+  self.same_rows = [version]
+  before
 }

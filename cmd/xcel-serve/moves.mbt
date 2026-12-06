@@ -62,13 +62,20 @@ fn apply_move(
           message: "版 \{v} の移動の控えが無い（サーバーを起動し直したか、古い）ので元に戻せない",
         })
       }
-      if edits.moves[k].range.restoring_move() != mv {
+      let m = edits.moves[k]
+      if !edits.same_rows.contains(m.version) {
+        return Err({
+          status: 409,
+          message: "版 \{v} の移動の後に行か列の編集、ほかの範囲の移動、並べ替え、シートの編集があり、番地がずれたので元に戻せない",
+        })
+      }
+      if m.range.restoring_move() != mv {
         return Err({
           status: 400,
           message: "moved の移動を逆に動かす移動と、本文の移動が合わない",
         })
       }
-      Some((k, edits.moves[k].range))
+      Some((k, m))
     }
   }
   // 元と同じ所への移動は何も変えない。set と同じく版を上げない（ほかの書き手の base を古くしない）
@@ -170,7 +177,8 @@ fn apply_move(
     }
   }
   let done = match undoing {
-    Some((_, m)) => state.calc.undo_move(m).map(r => (r.0, r.1, None, r.2))
+    Some((_, m)) =>
+      state.calc.undo_move(m.range).map(r => (r.0, r.1, None, r.2))
     None => state.calc.move_range(mv).map(r => (r.0, r.1, Some(r.2), []))
   }
   let (report, moved, kept, not_restored) = match done {
@@ -231,18 +239,22 @@ fn apply_move(
   // 条件付き書式の範囲と式が変わる。ほかのシートの式も動いたセルを指しうるので、全部作り直す
   state.cf.clear()
   let comments_moved = comments.move_range(mv)
+  edits.version = version
+  let rows_before = edits.rows_moved(version)
   match (undoing, kept) {
-    (Some((k, _)), _) => edits.moves.remove(k) |> ignore
+    (Some((k, m)), _) => {
+      edits.moves.remove(k) |> ignore
+      // 番地が移動の前と同じに戻ったので、移動の前に控えた移動も元に戻せる
+      edits.same_rows.append(m.rows_before)
+    }
     (None, Some(range)) => {
-      edits.moves.push({ version, range, })
+      edits.moves.push({ version, range, rows_before, })
       if edits.moves.length() > KEPT_FOR_UNDO {
         edits.moves.remove(0) |> ignore
       }
     }
     (None, None) => ()
   }
-  edits.version = version
-  edits.rows_version = version
   let reply : Json = {
     "version": Json::number(version.to_double()),
     "sheet": Json::string(mv.from_sheet),
@@ -266,6 +278,8 @@ fn apply_move(
 priv struct Moved {
   version : Int32
   range : @core.MovedRange
+  /// 移動の前の same_rows（Edits）。元に戻したら足し直す
+  rows_before : Array[Int32]
 }
 
 ///|
@@ -286,8 +300,8 @@ priv struct Overwritten {
 /// 範囲の参照の片方の端だけを動かして並べ直した参照（A1:A2 の A1 を E1 へ動かした A1:E2）は、逆向きの移動で
 /// 戻らないので、セルの式は restore で戻す。restore で書けないもの（結合、条件付き書式と入力規則、定義された名前、
 /// 配列数式）は、kept なら moved（version の控え）で戻す。
-/// FIXME: 移動の後の行の編集は確かめない（逆向きの移動は古い番地で動かす）。base を付けると、続けて元に戻すときに
-/// 前の元に戻すが上げた行の版で断ってしまうので付けない。画面は、行かシートの編集が触れるシートの移動の歩を捨てる
+/// base は付けない。移動の後の番地のずれる編集は、サーバーが控えと Edits の same_rows で確かめる（base で確かめると、
+/// 続けて元に戻すときに、前の元に戻すが上げた行の版で断ってしまう）
 fn move_undo(
   mv : @core.RangeMove,
   overwritten : Array[Overwritten],
