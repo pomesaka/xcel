@@ -130,6 +130,10 @@ const INDEX_TAIL : String =
   #|  #cell-comment:hover { background: color-mix(in srgb, var(--header-foreground) 22%, var(--header)); }
   #|  #cell-comment:focus-visible { outline: var(--focus-outline-width) solid var(--ring); outline-offset: 1px; }
   #|  #input-wrap { flex: 1 1 8rem; min-width: 0; min-height: var(--fmt-h); position: relative; display: flex; }
+  #|  /* 打っている間にほかの書き手が同じセルを書いた印（clash_ui.mbt）。帯の高さを変えないよう、数式バーの下に浮かせる */
+  #|  #clash { position: absolute; top: calc(100% + var(--space-1)); left: 0; z-index: 6; max-width: min(40rem, 100%); box-sizing: border-box; padding: var(--space-1) var(--space-2); border-radius: var(--radius-card); background: var(--warning); color: var(--warning-foreground); font-size: var(--text-detail); line-height: var(--text-detail-line-height); box-shadow: 0 2px 8px rgb(0 0 0 / 0.15); }
+  #|  #clash[hidden] { display: none; }
+  #|  #input-wrap:has(#clash:not([hidden])) #input { box-shadow: inset 3px 0 0 var(--warning); }
   #|  /* セルの中の改行（⌥Enter）を持てるよう textarea にする。ふだんは 1 行の高さで、改行のある中身は打っている間だけ縦に伸ばす（fit_bar） */
   #|  #input { flex: 1 1 auto; min-width: 0; height: var(--fmt-h); box-sizing: border-box; padding: 0 var(--space-2); border: 0; border-radius: var(--radius-field);
   #|    background: var(--header-foreground); color: var(--header); font: inherit; line-height: var(--fmt-h); resize: none; overflow: hidden; white-space: pre; }
@@ -506,7 +510,7 @@ const INDEX_TAIL : String =
   #|<button id="save" class="band-btn" type="button" aria-disabled="true" aria-keyshortcuts="Meta+S Control+S"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M15.2 3a2 2 0 0 1 1.4.6l3.8 3.8a2 2 0 0 1 .6 1.4V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z"/><path d="M17 21v-7a1 1 0 0 0-1-1H8a1 1 0 0 0-1 1v7"/><path d="M7 3v4a1 1 0 0 0 1 1h7"/></svg><span class="label">保存</span></button>
   #|<button id="comments-toggle" class="band-btn" type="button" aria-controls="comments" aria-expanded="false" aria-keyshortcuts="Meta+Alt+M Control+Alt+M"></button>
   #|<button id="agent-toggle" class="band-btn" type="button" aria-controls="agent-changes" aria-expanded="false" aria-keyshortcuts="Meta+Alt+A Control+Alt+A" aria-label="エージェントの変更" title="エージェントの変更（⌘⌥A）"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/></svg><span class="label">エージェントの変更</span><span class="count count-agent" aria-hidden="true" hidden></span></button>
-  #|<div id="bar"><span id="addr" aria-hidden="true"></span><button id="cell-comment" type="button" hidden></button><span id="input-wrap"><textarea id="input" rows="1" wrap="off" aria-label="数式バー" autocomplete="off" spellcheck="false" aria-describedby="google-src"></textarea><button id="bar-more" type="button" aria-label="数式バーを広げる" aria-controls="input" title="数式バーを広げる" hidden><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button><span id="google-src" hidden></span></span>
+  #|<div id="bar"><span id="addr" aria-hidden="true"></span><button id="cell-comment" type="button" hidden></button><span id="input-wrap"><textarea id="input" rows="1" wrap="off" aria-label="数式バー" autocomplete="off" spellcheck="false" aria-describedby="google-src"></textarea><button id="bar-more" type="button" aria-label="数式バーを広げる" aria-controls="input" title="数式バーを広げる" hidden><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button><span id="google-src" hidden></span><span id="clash" role="status" hidden></span></span>
   #|<div id="fmt" class="fmt">
   #|<button id="fmt-toggle" class="fmt-btn fmt-toggle" type="button" aria-expanded="false" aria-controls="fmt-tools" aria-disabled="true">書式<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
   #|<div id="fmt-tools" class="fmt-tools" role="toolbar" aria-label="書式">

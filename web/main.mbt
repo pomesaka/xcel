@@ -138,6 +138,8 @@ priv struct App {
   mut point_keys : Bool
   /// 出している関数の名前の候補（suggest_ui.mbt）
   mut suggest : Suggest?
+  /// 打っているセルを、ほかの書き手が書いたこと（clash_ui.mbt）。編集を終えると捨てる
+  mut clash : EditClash?
   /// Esc で候補を閉じた。次に打つまで出さない
   mut suggest_hidden : Bool
   /// ⌘-クリックで選んだときの select_seq。その /api/cell の返事でリンクを開く（follow_link）
@@ -1412,6 +1414,7 @@ fn main {
     point_drag: false,
     point_keys: false,
     suggest: None,
+    clash: None,
     suggest_hidden: false,
     comments: CommentPanel::new(),
     side: Closed,
@@ -1533,6 +1536,7 @@ fn main {
         // ほかの書き手が表の列の名前を変えたら、打っている式の綴りも直す
         if name == "change" {
           follow_renamed(app, j)
+          clash_on_change(app, j)
         }
         flash_event(app, name, j)
         drop_clip_on_event(app, name)

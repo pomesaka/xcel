@@ -141,6 +141,7 @@ fn check_then_write(
   at : @core.CellRef,
   text : String,
   input : @view.Input,
+  clash? : ClashCommit,
 ) -> Unit {
   let url = "/api/validate?name=" +
     encode_component(sheet) +
@@ -153,17 +154,17 @@ fn check_then_write(
     match Checked::of_reply(status, body) {
       Accepted => {
         app.checking = false
-        write_entry(app, sheet, at, input)
+        write_entry(app, sheet, at, input, clash?)
       }
       Refused(r) =>
         ask_refusal(r, fn(answer) {
           app.checking = false
-          answer_refusal(app, sheet, at, text, input, answer)
+          answer_refusal(app, sheet, at, text, input, answer, clash?)
         })
       // 書けた後の帯に理由を残す（send_step は書けたときに帯を note で書き直す）
       Unchecked(note) => {
         app.checking = false
-        write_entry(app, sheet, at, input, note~)
+        write_entry(app, sheet, at, input, note~, clash?)
       }
     }
   })
@@ -203,23 +204,36 @@ fn answer_refusal(
   text : String,
   input : @view.Input,
   answer : RefusalAnswer,
+  clash? : ClashCommit,
 ) -> Unit {
   match answer {
-    KeepInput => write_entry(app, sheet, at, input)
-    Retry | Discard => {
+    KeepInput => write_entry(app, sheet, at, input, clash?)
+    // Excel と同じく、打った文字のまま編集に戻る
+    Retry => resume_edit(app, sheet, at, text) |> ignore
+    Discard =>
       // 確定で動いた選択を、打ったセルへ戻す。別のシートへ移っていたら戻さない
-      guard app.sheet is Some(sv) && sv.name == sheet else { return }
-      select_cell(app, at.row, at.col)
-      if answer == Retry {
-        // Excel と同じく、打った文字のまま編集に戻る
-        app.editing = true
-        app.edit_in_bar = false
-        set_input_text(text)
-        select_editor_text()
-        schedule(app)
+      if app.sheet is Some(sv) && sv.name == sheet {
+        select_cell(app, at.row, at.col)
       }
-    }
   }
+}
+
+///|
+/// 確定で動いた選択を、打ったセル (sheet, at) へ戻し、打った文字 text のまま編集に戻る。別のシートへ移っていたら戻さず偽。
+fn resume_edit(
+  app : App,
+  sheet : String,
+  at : @core.CellRef,
+  text : String,
+) -> Bool {
+  guard app.sheet is Some(sv) && sv.name == sheet else { return false }
+  select_cell(app, at.row, at.col)
+  app.editing = true
+  app.edit_in_bar = false
+  set_input_text(text)
+  select_editor_text()
+  schedule(app)
+  true
 }
 
 ///|
