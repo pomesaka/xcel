@@ -224,6 +224,7 @@ fn apply_rows(
     "comments_removed": Json::array(removed.map(id => Json::string(id))),
     "circular": state.circular_json(),
     "undo": undo,
+    "same_rows": edits.same_rows_json(),
   }
   if blocker is Some(why) {
     reply["undo_blocked"] = Json::string(why)

@@ -172,6 +172,7 @@ fn apply_sort(
     "comments_moved": Json::array(comments_moved.map(id => Json::string(id))),
     "circular": state.circular_json(),
     "undo": { ..undo, base: Some(version), }.to_json(),
+    "same_rows": edits.same_rows_json(),
   }
   Ok((reply, true))
 }

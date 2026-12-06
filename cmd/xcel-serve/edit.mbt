@@ -728,6 +728,13 @@ fn Edits::shifted(self : Edits, version : Int32, edit : Shifting) -> Unit {
 }
 
 ///|
+/// 番地のずれる編集の返事（と event）に載せる same_rows。画面は、元に戻すの歩のうち、本文の並びの版がここにあるものを残す
+/// （web の History::drop_stale_rows。stale_base と同じ決まり）。
+fn Edits::same_rows_json(self : Edits) -> Json {
+  Json::array(self.same_rows.map(v => Json::number(v.to_double())))
+}
+
+///|
 /// 版 b のときの番地の並びが、今と同じか。b の並びは、b 以下で最後の番地のずれる編集の版（無ければ 0）で決まる。
 /// 捨てた控えより前の版は、並びの版が分からないので偽（同じと言えない）。
 fn Edits::same_layout(self : Edits, b : Int32) -> Bool {

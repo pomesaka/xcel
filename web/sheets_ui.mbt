@@ -184,16 +184,12 @@ fn on_sheets(app : App, j : Json) -> Unit {
   let edit = @view.sheet_edit_of_reply(j)
   match edit {
     Some(e) => {
-      // シートの編集もブック全体の行の版を上げるので、それより前の版を持つ歩は戻せない
-      let stale = match field(j, "version") {
-        Some(Number(v, ..)) => app.history.drop_stale_rows(v.to_int())
-        _ => 0
-      }
+      // シートの編集も番地のずれる編集。今と違う並びで作った歩は、送るときに捨てる（History::pop_sendable）
+      shift_event(app, j)
       let texts = [
         dropped_sheet_steps_text(
           app.history.apply_sheet_edit(e, sheets=app.names),
         ),
-        dropped_steps_text(stale),
       ].filter_map(t => t)
       if !texts.is_empty() {
         app.edit_error = texts.join("。")

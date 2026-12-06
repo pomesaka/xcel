@@ -1031,7 +1031,7 @@ test "next_line_step: 挿入と削除は最後の返事の undo を逆の本文�
     redo: [
       ("/api/rows/delete", { "sheet": "S", "at": 2, "count": 1, "base": 5 }),
     ],
-    made: 5,
+    layout: 5,
   }
   let hid : LineStep = {
     sheet: "S",
@@ -1044,7 +1044,7 @@ test "next_line_step: 挿入と削除は最後の返事の undo を逆の本文�
     redo: [
       ("/api/rows/hidden", { "sheet": "S", "at": 1, "hidden": true, "base": 3 }),
     ],
-    made: 3,
+    layout: 3,
   }
   // (名前, 歩, undo か, 最後の返事の版, 最後の返事, 次の歩の (undo, redo))
   let cases : Array[
@@ -1205,7 +1205,7 @@ test "delete_blocked と restore_skipped_text: undo が null の削除だけ戻�
 }
 
 ///|
-test "行と列の 1 歩: どのシートの行の編集かシートの編集でも捨て、自分の編集が起こした event（同じ版）では残す" {
+test "行と列の 1 歩: 行の編集では捨てず（送るときに pop_sendable が決める）、シートの編集では捨てる" {
   let line : @core.LineEdit = Insert(axis=Rows, at=0, count=1)
   let step = () => {
     Step::Lines({
@@ -1216,18 +1216,13 @@ test "行と列の 1 歩: どのシートの行の編集かシートの編集で
       redo: [
         ("/api/rows/insert", { "sheet": "S", "at": 0, "count": 1, "base": 5 }),
       ],
-      made: 5,
+      layout: 5,
     })
   }
   // (名前, 編集, 残るか)
   let cases : Array[(String, (History) -> Int32, Bool)] = [
-    ("自分の挿入の event", h => h.shift_lines("S", line, version=5), true),
-    // 後の版の行の編集は、同じシートでも drop_stale_rows が捨てる（その表で見る）。ここはほかのシートの代表
-    (
-      "ほかのシートの行の編集",
-      h => h.shift_lines("T", line, version=6),
-      false,
-    ),
+    ("同じシートの行の編集", h => h.shift_lines("S", line), true),
+    ("ほかのシートの行の編集", h => h.shift_lines("T", line), true),
     // シートの編集は、どのシートのどの編集でも捨てる。代表に、ほかのシートの名前の変更
     (
       "ほかのシートの名前の変更",
@@ -1244,9 +1239,9 @@ test "行と列の 1 歩: どのシートの行の編集かシートの編集で
 }
 
 ///|
-test "drop_stale_rows: 版を持つ歩（行と列、並べ替え）のうち、版が event の版より小さいものを捨てる" {
+test "pop_sendable: 並びの版が same_rows にあるか、最後の event より後の歩を送り、ほかは捨てる" {
   let lines = (made : Int32) => {
-    Step::Lines({ sheet: "S", undo: [], redo: [], made, })
+    Step::Lines({ sheet: "S", undo: [], redo: [], layout: made, })
   }
   let sorted = (base : Int32?) => {
     Step::Sort({
@@ -1258,30 +1253,42 @@ test "drop_stale_rows: 版を持つ歩（行と列、並べ替え）のうち、
       base,
     })
   }
-  // (名前, 歩, 版 5 の event の後に残るか)
+  let moved = (base : Int32?) => {
+    match move_step("S") {
+      Move(b) => Step::Move({ ..b, base, })
+      s => s
+    }
+  }
+  // (名前, 歩, 版 5 で same_rows [5, 2] の event の後に送れるか)
   let cases : Array[(String, Step, Bool)] = [
     ("この版の行の歩", lines(5), true),
     ("event より後に届いた返事の行の歩", lines(6), true),
-    ("前の版の行の歩", lines(4), false),
-    ("前の版の並べ替え", sorted(Some(4)), false),
+    // 上の歩を元に戻して、番地がこの歩を作ったときの並びに戻った
+    ("same_rows にある前の版の行の歩", lines(2), true),
+    ("same_rows に無い前の版の行の歩", lines(4), false),
+    ("same_rows にある版の並べ替え", sorted(Some(2)), true),
+    ("same_rows に無い版の並べ替え", sorted(Some(4)), false),
     ("版の無い並べ替え", sorted(None), true),
-    ("移動（本文は版を持たない）", move_step("S"), true),
+    ("same_rows にある版の移動", moved(Some(2)), true),
+    ("same_rows に無い版の移動", moved(Some(4)), false),
+    ("版の無い移動", moved(None), true),
     ("書き込み", Step::Write(sheet="S", written=[]), true),
   ]
   for c in cases {
-    for in_undo in [true, false] {
-      let h : History = if in_undo {
-        { undo: [c.1], redo: [], }
+    for undo in [true, false] {
+      // 送れない歩の下に、送れる書き込みを積む。捨てた後に、その書き込みを取り出す
+      let below = Step::Write(sheet="T", written=[])
+      let h : History = if undo {
+        { undo: [below, c.1], redo: [], }
       } else {
-        { undo: [], redo: [c.1], }
+        { undo: [], redo: [below, c.1], }
       }
-      let dropped = h.drop_stale_rows(5)
-      assert_eq(
-        h.undo.length() + h.redo.length() == 1,
-        c.2,
-        msg="\{c.0} \{in_undo}",
-      )
-      assert_eq(dropped, if c.2 { 0 } else { 1 }, msg="\{c.0} \{in_undo}")
+      let (step, dropped) = h.pop_sendable(undo, same=[5, 2], layout=5)
+      let msg = "\{c.0} \{undo}"
+      // 送れる歩なら、その歩を取り出して下の書き込みが残る。送れなければ捨てて、下の書き込みを取り出す
+      let rest = h.undo.length() + h.redo.length()
+      assert_eq((step is Some(_), rest), (true, if c.2 { 1 } else { 0 }), msg~)
+      assert_eq(dropped, if c.2 { 0 } else { 1 }, msg~)
     }
   }
 }
@@ -1446,5 +1453,42 @@ test "edge_landing: 格子の外は最後の見える行と列で切り、広げ
       (c.3, c.4),
       msg=c.0,
     )
+  }
+}
+
+///|
+test "shift_lines: 版を持つ移動と並べ替えの歩は残し（送るときに pop_sendable が決める）、版の無い移動は触れれば捨てる" {
+  let lines = (layout : Int32) => {
+    Step::Lines({ sheet: "S", undo: [], redo: [], layout, })
+  }
+  let sorted = (base : Int32?) => {
+    Step::Sort({
+      sheet: "S",
+      range: @core.Range::parse("A1:B3").unwrap(),
+      how: Rows([2, 1, 3]),
+      restore: [],
+      client: "",
+      base,
+    })
+  }
+  let moved = (base : Int32?) => {
+    match move_step("S") {
+      Move(b) => Step::Move({ ..b, base, })
+      s => s
+    }
+  }
+  let line : @core.LineEdit = Insert(axis=Rows, at=0, count=1)
+  // (名前, 歩, 同じシートの行の編集の後に残るか)
+  let cases : Array[(String, Step, Bool)] = [
+    ("行の歩", lines(2), true),
+    ("版のある並べ替え", sorted(Some(2)), true),
+    ("版のある移動", moved(Some(2)), true),
+    // 版を持たない移動（画面が作る revert_request）は、編集したシートに触れれば捨てる
+    ("版の無い移動", moved(None), false),
+  ]
+  for c in cases {
+    let h : History = { undo: [c.1], redo: [], }
+    h.shift_lines("S", line) |> ignore
+    assert_eq(h.undo.length() == 1, c.2, msg=c.0)
   }
 }

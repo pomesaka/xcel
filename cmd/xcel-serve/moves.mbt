@@ -267,6 +267,7 @@ fn apply_move(
     "comments_moved": Json::array(comments_moved.map(id => Json::string(id))),
     "circular": state.circular_json(),
     "undo": undo.to_json(),
+    "same_rows": edits.same_rows_json(),
   }
   Ok((reply, true))
 }

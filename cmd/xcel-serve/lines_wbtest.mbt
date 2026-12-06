@@ -33,6 +33,7 @@ test "行の編集は、セルと式をずらし、版を上げ、返事に編�
     "comments_removed": [],
     "circular": [],
     "undo": { "sheet": "Zeta", "at": 0, "count": 2, "base": 1 },
+    "same_rows": [1],
   })
   assert_eq(entry_at(s, "Zeta", "A3"), Value(Number(1.0)))
   assert_eq(entry_at(s, "Zeta", "B3"), Formula("A3+1"))

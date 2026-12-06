@@ -79,6 +79,10 @@ priv struct App {
   client : String
   /// 知っている中で最新のブックの版。書き込みに base として付ける。
   mut version : Int32
+  /// 知っている中で最後の、番地のずれる編集の版（event の version）。隠すと大きさの歩の並びの版にする（LineStep の layout）
+  mut layout : Int32
+  /// その event の same_rows（番地が今と同じ並びだった版）。元に戻すの歩を送れるかを決める（History::pop_sendable）
+  mut same_rows : Array[Int32]
   /// 選んでいるセル（打つ先）と範囲。変えるのは selection.mbt の関数の結果を入れるときだけ。
   mut sel : Selection
   /// セルか数式バーで編集している間。
@@ -1247,6 +1251,8 @@ fn main {
     load_error: "",
     client: new_client_id(),
     version: 0,
+    layout: 0,
+    same_rows: [0],
     sel: Selection::at([], 0, 0),
     editing: false,
     input: "",
@@ -1469,15 +1475,8 @@ fn main {
 /// 画面にも写すことになり、サーバーと 2 か所で同じ決まりを持つため。ほかで動いたセルを指す歩は、戻すときにサーバーが
 /// expect で外れを見つけて飛ばす。編集中のセルも同じ番地のまま書く（ほかからの set と同じ扱い）。
 fn on_move(app : App, j : Json) -> Unit {
-  // 移動と並べ替えも行の版を上げるので、それより前の版を持つ歩は戻せない
-  let dropped = match field(j, "version") {
-    Some(Number(v, ..)) => app.history.drop_stale_rows(v.to_int())
-    _ => 0
-  }
-  if dropped_steps_text(dropped) is Some(text) {
-    app.edit_error = text
-    show_errors(app)
-  }
+  // 移動と並べ替えも番地のずれる編集。今と違う並びで作った歩は、送るときに捨てる（History::pop_sendable）
+  shift_event(app, j)
   if field(j, "comments_moved") is Some(Array(ids)) && !ids.is_empty() {
     load_comments(app)
   }
@@ -1511,14 +1510,8 @@ fn on_rows(app : App, j : Json) -> Unit {
     }
     return
   }
-  let dropped = app.history.shift_lines(
-    sheet,
-    edit,
-    version=match field(j, "version") {
-      Some(Number(v, ..)) => v.to_int()
-      _ => -1
-    },
-  )
+  shift_event(app, j)
+  let dropped = app.history.shift_lines(sheet, edit)
   if dropped_steps_text(dropped) is Some(text) {
     app.edit_error = text
     show_errors(app)

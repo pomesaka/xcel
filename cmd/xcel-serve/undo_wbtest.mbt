@@ -128,7 +128,10 @@ test "範囲の移動、行の挿入、挿入の undo、移動の undo の順に
     "at": 3,
   })
   assert_eq(status, 200)
-  assert_eq(send_lines(s, e, cs, Rows, Delete, undo_of(inserted)).0, 200)
+  let (status, back, _) = send_lines(s, e, cs, Rows, Delete, undo_of(inserted))
+  assert_eq(status, 200)
+  // 返事（と event）の same_rows に、移動の後の版（1）が戻る。画面は、これで移動の歩を残す
+  assert_eq(get(back, "same_rows"), [3, 1])
   assert_eq(send_move(s, e, cs, undo_of(moved)).0, 200)
   assert_eq(book_view(s), before)
 }

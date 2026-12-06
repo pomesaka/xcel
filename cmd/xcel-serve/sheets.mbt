@@ -171,6 +171,7 @@ fn apply_sheet(
   reply["sheets"] = Json::array(book.sheets().map(s => Json::string(s.name())))
   reply["changed"] = Json::number(changed.to_double())
   reply["comments_removed"] = Json::array(removed.map(id => Json::string(id)))
+  reply["same_rows"] = edits.same_rows_json()
   Ok((Json::object(reply), true))
 }
 

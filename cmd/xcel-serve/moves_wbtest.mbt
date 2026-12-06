@@ -53,6 +53,7 @@ test "move は同じシートの範囲を 1 つの版で動かし、指す式を
       "moved": 1,
       "base": 1,
     },
+    "same_rows": [1],
   })
   assert_eq(entry_at(s, "Zeta", "A1"), Value(Empty))
   assert_eq(entry_at(s, "Zeta", "E1"), Value(Number(1.0)))
