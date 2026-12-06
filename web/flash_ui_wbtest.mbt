@@ -35,12 +35,12 @@ test "changed_of_event: 版を上げる event の種類ごとに、変えた所�
     (
       "size",
       { "sheet": "S", "axis": "cols", "before": [{ "at": 2, "count": 2 }] },
-      Some(("S", ["C:D"], After("の大きさを変えた"))),
+      Some(("S", ["C〜D列"], After("の大きさを変えた"))),
     ),
     (
       "hidden",
       { "sheet": "S", "axis": "rows", "before": [{ "at": 4, "count": 1 }] },
-      Some(("S", ["5:6"], After("の表示と非表示を変えた"))),
+      Some(("S", ["5〜6行目"], After("の表示と非表示を変えた"))),
     ),
     (
       "autofilter",
@@ -53,7 +53,7 @@ test "changed_of_event: 版を上げる event の種類ごとに、変えた所�
         "sheet": "S",
         "edit": { "axis": "rows", "kind": "insert", "at": 2, "count": 3 },
       },
-      Some(("S", ["3:5"], Placed("3行目に3行を挿入した"))),
+      Some(("S", ["3〜5行目"], Placed("3行目に3行を挿入した"))),
     ),
     (
       "rows",
@@ -61,7 +61,7 @@ test "changed_of_event: 版を上げる event の種類ごとに、変えた所�
         "sheet": "S",
         "edit": { "axis": "cols", "kind": "delete", "at": 1, "count": 4 },
       },
-      Some(("S", ["B:B"], Placed("B列から4列を削除した"))),
+      Some(("S", ["B列"], Placed("B列から4列を削除した"))),
     ),
     (
       "rows",
@@ -227,12 +227,14 @@ test "notice_view: 1 件は今のシートで作った文と移る先、2 件か
     (
       [n(Cli, "S", Some("260:261"), true)],
       "S",
-      Some(("CLI から 260:261 に書いた", Some("260行目へ移る"))),
+      Some(
+        ("CLI から 260〜261行目に書いた", Some("260行目へ移る")),
+      ),
     ),
     (
       [n(Cli, "S", Some("C:D"), true)],
       "S",
-      Some(("CLI から C:D に書いた", Some("C列へ移る"))),
+      Some(("CLI から C〜D列に書いた", Some("C列へ移る"))),
     ),
     // 消したシートには移れない
     (

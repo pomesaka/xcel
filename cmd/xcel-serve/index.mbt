@@ -69,12 +69,25 @@ const INDEX_TAIL : String =
   #|  #tabs button[aria-selected="true"], .band-btn[aria-expanded="true"] { background: var(--header-accent); color: var(--header-accent-foreground); }
   #|  #tabs button:focus-visible, .band-btn:focus-visible { outline: var(--focus-outline-width) solid var(--ring); outline-offset: calc(var(--focus-outline-width) * -1); }
   #|  /* 状態と断りの文は帯の流れに入れず、帯の下の右に重ねる。長い文で帯が伸びて格子がずれないように。
-  #|  右のパネルが開いていれば、その左に置く。帯は z-index 3 でパネル（2）より上なので、重なるとパネルの見出しのボタンを覆う */
-  #|  #status { position: absolute; top: calc(100% + var(--space-1)); right: calc(var(--panel-open) + var(--space-3)); z-index: 4; box-sizing: border-box;
+  #|  右のパネルが開いていれば、その左に置く（重なるとパネルの見出しのボタンを覆う）。帯の外に置き、帯（3）と、狭い幅で下から出る
+  #|  パネル（4）より上に描く。帯の中に置くと、帯の z-index の中に閉じ込められ、狭い幅のパネルに隠れる */
+  #|  #status { position: absolute; top: calc(var(--band-h) + var(--space-1)); right: calc(var(--panel-open) + var(--space-3)); z-index: 5; box-sizing: border-box;
   #|    max-width: min(40rem, calc(100% - var(--panel-open) - 2 * var(--space-3))); margin: 0; padding: var(--space-2) var(--space-3);
   #|    border: 1px solid var(--border); border-radius: var(--radius-card); background: var(--popover); color: var(--popover-foreground);
-  #|    box-shadow: var(--shadow-md); }
-  #|  #status:empty { display: none; }
+  #|    box-shadow: var(--shadow-md); display: flex; align-items: flex-start; gap: var(--space-1); padding-right: 0; }
+  #|  #status[hidden] { display: none; }
+  #|  /* 文は縮めて折り返す。長いパスで縮まないと、閉じるボタンを吹き出しと画面の外へ押し出す */
+  #|  #status-text { flex: 1 1 auto; min-width: 0; margin: 0; padding-top: var(--space-1); overflow-wrap: anywhere; }
+  #|  /* 断りは次の操作まで残るので、人が閉じられるようにする。色は帯でなく吹き出しの対 */
+  #|  #status-close { all: unset; box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; flex: none;
+  #|    width: var(--control-hit-size); height: var(--control-hit-size); margin: calc(var(--space-2) * -1) 0; cursor: pointer; color: var(--muted-foreground); }
+  #|  #status-close:hover { color: var(--popover-foreground); }
+  #|  #status-close:focus-visible { outline: var(--focus-outline-width) solid var(--ring); outline-offset: calc(var(--focus-outline-width) * -1); }
+  #|  #status-close .ico { font-size: var(--icon-size-action); }
+  #|  /* 狭い幅では文が折り返して高くなり、帯の下に置くと格子の上の行（選んだセルのことが多い）を覆うので、画面の下に置く */
+  #|  @media (max-width: 639px) {
+  #|    #status { position: fixed; top: auto; bottom: var(--space-3); left: var(--space-3); right: var(--space-3); max-width: none; z-index: 5; }
+  #|  }
   #|  /* ほかの書き手（CLI、ほかの画面）が見えていない所を変えた知らせ（flash_ui.mbt）。格子に重ねず、帯の 1 行に置く。
   #|  人が移るか閉じるまで残す。出来事の文と、移るか一覧を開くボタン、閉じるボタンを分ける。色は帯の対（header）。
   #|  header-accent は選んでいるシートのタブの対なので、移るボタンには使わない */
@@ -471,7 +484,7 @@ const INDEX_TAIL : String =
   #|</style>
   #|</head>
   #|<body>
-  #|<header id="band"><h1 id="file"></h1><div id="tabs-wrap"><nav id="tabs" role="tablist" aria-label="シート"></nav><button id="sheet-add" class="band-btn" type="button" aria-label="シートを足す" title="シートを足す"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/><path d="M12 5v14"/></svg></button></div><div id="notice" role="group" aria-label="ほかの書き手の変更" hidden><span id="notice-text"></span><button id="notice-go" class="band-btn" type="button"></button><button id="notice-close" class="band-btn" type="button" aria-label="知らせを閉じる"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button></div><p id="status" role="alert"></p>
+  #|<header id="band"><h1 id="file"></h1><div id="tabs-wrap"><nav id="tabs" role="tablist" aria-label="シート"></nav><button id="sheet-add" class="band-btn" type="button" aria-label="シートを足す" title="シートを足す"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/><path d="M12 5v14"/></svg></button></div><div id="notice" role="group" aria-label="ほかの書き手の変更" hidden><span id="notice-text"></span><button id="notice-go" class="band-btn" type="button"></button><button id="notice-close" class="band-btn" type="button" aria-label="知らせを閉じる"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button></div>
   #|<button id="save" class="band-btn" type="button" aria-disabled="true" aria-keyshortcuts="Meta+S Control+S"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M15.2 3a2 2 0 0 1 1.4.6l3.8 3.8a2 2 0 0 1 .6 1.4V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z"/><path d="M17 21v-7a1 1 0 0 0-1-1H8a1 1 0 0 0-1 1v7"/><path d="M7 3v4a1 1 0 0 0 1 1h7"/></svg><span class="label">保存</span></button>
   #|<button id="comments-toggle" class="band-btn" type="button" aria-controls="comments" aria-expanded="false" aria-keyshortcuts="Meta+Alt+M Control+Alt+M"></button>
   #|<div id="bar"><span id="addr" aria-hidden="true"></span><button id="cell-comment" type="button" hidden></button><span id="input-wrap"><textarea id="input" rows="1" wrap="off" aria-label="数式バー" autocomplete="off" spellcheck="false" aria-describedby="google-src"></textarea><button id="bar-more" type="button" aria-label="数式バーを広げる" aria-controls="input" title="数式バーを広げる" hidden><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button><span id="google-src" hidden></span></span>
@@ -501,7 +514,7 @@ const INDEX_TAIL : String =
   #|<button id="fmt-unmerge" class="fmt-btn fmt-text" type="button" data-merge="unmerge" data-own title="範囲に掛かる結合を解除" tabindex="-1" aria-disabled="true"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M12 9v6"/><path d="M3 9h18"/><path d="M3 15h18"/></svg>解除</button>
   #|<span class="fmt-sep" aria-hidden="true"></span>
   #|<button id="fmt-filter" class="fmt-btn fmt-text" type="button" data-own aria-pressed="false" aria-keyshortcuts="Meta+Shift+L Control+Shift+L" title="フィルターを付ける（⌘⇧L）" tabindex="-1" aria-disabled="true"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 20a1 1 0 0 0 .55.9l2 1A1 1 0 0 0 14 21v-7a2 2 0 0 1 .52-1.34L21.7 4.67A1 1 0 0 0 21 3H3a1 1 0 0 0-.74 1.67l7.22 7.99A2 2 0 0 1 10 14z"/></svg>フィルター</button>
-  #|</div></div></div></header>
+  #|</div></div></div></header><div id="status" hidden><p id="status-text" role="alert"></p><button id="status-close" type="button" aria-label="断りを閉じる"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button></div>
   #|<div id="scroller" data-theme="luma-light" role="tabpanel" tabindex="-1"><div id="spacer"></div></div><canvas id="grid"></canvas>
   #|<div id="note-card" role="note" aria-label="Excel のメモ" hidden></div>
   #|<div id="editor-clip"><textarea id="editor" rows="1" wrap="off" autocomplete="off" spellcheck="false"></textarea></div>

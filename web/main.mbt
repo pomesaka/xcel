@@ -152,6 +152,8 @@ priv struct App {
   mut select_all_asking : Bool
   /// コメントのパネル。
   comments : CommentPanel
+  /// 格子の右の置き場に開いているパネル（side.mbt）
+  mut side : Side
   /// シートを開いた後に選ぶ範囲。別のシートのコメント、リンク、知らせから移るときに使う。
   mut select_after_open : AfterOpen?
   /// 打つ先のセルの書式（/api/cell の format）。選び直してから届くまでは None。
@@ -208,6 +210,16 @@ fn show_errors(app : App) -> Unit {
     .filter(m => m != "")
     .join(" "),
   )
+}
+
+///|
+/// 吹き出しを閉じた。操作の断り（edit_error、move_error）は消す。つながりと読み込みの失敗は、直るまで状態として残す。
+/// 格子に focus を戻す（閉じたボタンが消えて body に落ちないように）。
+fn close_errors(app : App) -> Unit {
+  app.edit_error = ""
+  app.move_error = ""
+  show_errors(app)
+  focus_editor()
 }
 
 ///|
@@ -1379,6 +1391,7 @@ fn main {
     suggest: None,
     suggest_hidden: false,
     comments: CommentPanel::new(),
+    side: Closed,
     select_after_open: None,
     format_now: None,
     resizing: None,
@@ -1429,6 +1442,7 @@ fn main {
     note_saved(app, j)
     setup_save_button(fn() { save_book(app) })
     setup_notice(fn() { notice_go(app) }, fn() { notice_close(app) })
+    setup_status(fn() { close_errors(app) })
     setup_agent_panel(fn(kind, i) { agent_action(app, kind, i) })
     take_sheet_list(app, j)
     if app.names.is_empty() {

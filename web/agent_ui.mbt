@@ -25,13 +25,12 @@ priv enum AgentLoad {
 
 ///|
 priv struct AgentPanel {
-  mut open : Bool
   mut load : AgentLoad
 }
 
 ///|
 fn AgentPanel::new() -> AgentPanel {
-  { open: false, load: Loading, }
+  { load: Loading, }
 }
 
 ///|
@@ -79,13 +78,39 @@ fn agent_rows(j : Json) -> Array[AgentRow] {
     }
     // 消した所は詰まって無いので、消した所の境（詰めた後の最初の行か列）へ移る
     out.push({
-      place: sheet + "!" + range,
+      place: sheet + "!" + removed_text(range),
       what: "削除した",
       sheet,
       at: removed_at(range),
     })
   }
   out
+}
+
+///|
+/// removed の range（「3:5」「B:C」「B2:C4」）の見せ方。行か列の丸ごとは帯の知らせと同じ「3〜5行目」「B〜C列」。
+fn removed_text(range : String) -> String {
+  let parts = range.split(":").map(p => p.to_owned()).collect()
+  guard parts is [a, b] else { return range }
+  let digits = (s : String) => {
+    s != "" && s.iter().all(ch => ch >= '0' && ch <= '9')
+  }
+  let letters = (s : String) => {
+    s != "" && s.iter().all(ch => ch >= 'A' && ch <= 'Z')
+  }
+  if digits(a) && digits(b) {
+    match (@core.CellRef::parse("A" + a), @core.CellRef::parse("A" + b)) {
+      (Some(x), Some(y)) => lines_text(Rows, x.row, y.row)
+      _ => range
+    }
+  } else if letters(a) && letters(b) {
+    match (@core.CellRef::parse(a + "1"), @core.CellRef::parse(b + "1")) {
+      (Some(x), Some(y)) => lines_text(Cols, x.col, y.col)
+      _ => range
+    }
+  } else {
+    range
+  }
 }
 
 ///|
@@ -105,14 +130,14 @@ fn removed_at(range : String) -> @core.Range? {
 
 ///|
 /// パネルを描く JSON。`{"open", "state": "loading" | "ok" | "failed", "error", "rows": [{"place", "what"}]}`。
-fn AgentPanel::model(self : AgentPanel) -> Json {
+fn AgentPanel::model(self : AgentPanel, open~ : Bool) -> Json {
   let (state, error, rows) = match self.load {
     Loading => ("loading", "", [])
     Failed(m) => ("failed", m, [])
     Ready(rows) => ("ok", "", rows)
   }
   {
-    "open": Json::boolean(self.open),
+    "open": Json::boolean(open),
     "state": Json::string(state),
     "error": Json::string(error),
     "rows": Json::array(
@@ -129,7 +154,7 @@ fn AgentPanel::model(self : AgentPanel) -> Json {
 
 ///|
 fn render_agent(app : App, focus~ : Bool = false) -> Unit {
-  render_agent_panel(app.agent.model().stringify(), focus)
+  render_agent_panel(app.agent.model(open=app.side is Agent).stringify(), focus)
   // パネルの開け閉めで格子の幅が変わる
   schedule(app)
 }
@@ -153,14 +178,8 @@ fn load_agent_changes(app : App) -> Unit {
 
 ///|
 /// パネルを開く（帯の知らせの「一覧を開く」）。コメントのパネルは閉じる（同じ置き場）。
-/// FIXME: 「両方は開かない」を comments.open と agent.open の 2 つの Bool で守っている。App に Side { Closed | Comments | Agent } を
-/// 1 つ持たせて型で止める。今は、シートを開く前（comment_around が None）だとコメントのパネルが描き直されずに残る
 fn open_agent_changes(app : App) -> Unit {
-  if app.comments.open {
-    app.comments.open = false
-    render_comments(app, "")
-  }
-  app.agent.open = true
+  set_side(app, Agent)
   app.agent.load = Loading
   render_agent(app, focus=true)
   load_agent_changes(app)
@@ -169,7 +188,7 @@ fn open_agent_changes(app : App) -> Unit {
 ///|
 /// CLI の変更の event を受けた。パネルを開いていれば読み直す。
 fn agent_changes_event(app : App) -> Unit {
-  if app.agent.open {
+  if app.side is Agent {
     load_agent_changes(app)
   }
 }
@@ -183,8 +202,7 @@ fn agent_action(app : App, kind : String, arg : Int32) -> Unit {
       if p.load is Ready(rows) && rows.get(arg) is Some(r) {
         // 狭い幅ではパネルが下から出るシートで格子を覆い、移った先が隠れるので閉じる
         if narrow_screen() {
-          p.open = false
-          render_agent(app)
+          set_side(app, Closed)
         }
         focus_editor()
         go_to_flash(app, r.sheet, r.at)
@@ -206,8 +224,7 @@ fn agent_action(app : App, kind : String, arg : Int32) -> Unit {
         render_agent(app, focus=true)
       })
     "close" => {
-      p.open = false
-      render_agent(app)
+      set_side(app, Closed)
       focus_editor()
     }
     _ => ()
