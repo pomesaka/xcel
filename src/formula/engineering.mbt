@@ -175,19 +175,20 @@ fn radix_text(
 }
 
 ///|
-/// 誤差関数。0 の近くは級数で、ほかは標準正規分布の累積分布（norm_cdf）から求める（erf(x) = 2Φ(x√2) - 1）。
+/// 誤差関数。|x| < 2 は級数 erf(x) = 2/√π e^(-x²) Σ 2^n x^(2n+1) / (1·3·5···(2n+1))（DLMF 7.6.2。項がどれも同じ符号で、
+/// 桁が落ちない）、ほかは erfc から求める。
 fn erf(x : Double) -> Double {
-  if x.abs() < 0.5 {
-    // erf(x) = 2/√π Σ (-1)^n x^(2n+1) / (n! (2n+1))
+  if x.abs() < 2.0 {
+    let x2 = x * x
     let mut term = x
     let mut sum = x
-    let mut n = 0
-    while term.abs() > 1.0e-17 * sum.abs() && n < 60 {
-      n += 1
-      term = -term * x * x / n.to_double()
-      sum += term / (2 * n + 1).to_double()
+    let mut k = 0
+    while term.abs() > 1.0e-17 * sum.abs() && k < 200 {
+      k += 1
+      term = term * 2.0 * x2 / (2 * k + 1).to_double()
+      sum += term
     }
-    sum * 2.0 / @math.PI.sqrt()
+    2.0 / @math.PI.sqrt() * @math.exp(-x2) * sum
   } else if x > 0.0 {
     1.0 - erfc(x)
   } else {
@@ -196,11 +197,20 @@ fn erf(x : Double) -> Double {
 }
 
 ///|
-/// 相補誤差関数（erfc(x) = 1 - erf(x) = 2Φ(-x√2)）。大きい x でも桁を落とさない。
+/// 相補誤差関数。x >= 2 は連分数 erfc(x) = x e^(-x²)/√π · 1/(x² + (1/2)/(1 + 1/(x² + (3/2)/(1 + 2/(x² + ...)))))
+/// （DLMF 7.9.2）で、小さな値も桁を落とさずに求める。x <= -2 は erfc(x) = 2 - erfc(-x)、ほかは 1 - erf(x)。
 fn erfc(x : Double) -> Double {
-  if x.abs() < 0.5 {
-    1.0 - erf(x)
+  if x >= 2.0 {
+    let x2 = x * x
+    // 連分数の n 番目の項: n が 1 なら 1/x²、偶数なら ((n-1)/2)/1、3 以上の奇数なら ((n-1)/2)/x²
+    let frac = continued_fraction(
+      n => if n == 1 { 1.0 } else { (n - 1).to_double() / 2.0 },
+      n => if n % 2 == 1 { x2 } else { 1.0 },
+    )
+    x * @math.exp(-x2) / @math.PI.sqrt() * frac
+  } else if x <= -2.0 {
+    2.0 - erfc(-x)
   } else {
-    2.0 * norm_cdf(-x * 2.0.sqrt())
+    1.0 - erf(x)
   }
 }
