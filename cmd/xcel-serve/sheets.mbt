@@ -170,8 +170,10 @@ fn apply_sheet(
       }
     }
   }
-  rename_pending(edits.pending, edit)
-  rename_removed(edits.removed, edit)
+  for log in edits.both_logs() {
+    rename_pending(log.cells, edit)
+    rename_removed(log.removed, edit)
+  }
   let removed = comments.edit_sheet(edit)
   edits.version += 1
   edits.shifted(edits.version, Sheets)
@@ -200,7 +202,7 @@ fn unchanged_reply(edits : Edits, book : @core.Workbook, name : String) -> Json 
 }
 
 ///|
-/// 人の変更の記録を、シートの編集に合わせて付け替える。名前を変えたシートの記録は新しい名前に、消したシートの記録は消す。
+/// 記録のセルを、シートの編集に合わせて付け替える。名前を変えたシートの記録は新しい名前に、消したシートの記録は消す。
 fn rename_pending(
   pending : Map[@calc.CellKey, @view.Entry],
   edit : @core.SheetEdit,
@@ -226,7 +228,7 @@ fn rename_pending(
 }
 
 ///|
-/// 人が消した行と列の記録（Edits::removed）を、シートの編集に合わせて付け替える。rename_pending と同じ決まり。
+/// 消した行と列の記録（ChangeLog::removed）を、シートの編集に合わせて付け替える。rename_pending と同じ決まり。
 /// cells の before の式は、rename_pending の before と同じく書き換えない（人かエージェントが見た、そのときの綴り）。
 fn rename_removed(removed : Array[Removal], edit : @core.SheetEdit) -> Unit {
   let (from, to) = match edit {

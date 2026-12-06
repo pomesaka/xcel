@@ -214,7 +214,7 @@ test "人の move は、元と先のセルと、動いたセルを指してい�
     "client": "web",
   })
   assert_eq(status, 200)
-  let changes = get(changes_json(s, e, false), "changes")
+  let changes = get(changes_json(s, e, e.human, false), "changes")
   guard changes is Array(list) else { fail("changes が配列でない") }
   assert_eq(
     list.map(c => {
@@ -230,7 +230,7 @@ test "人の move は、元と先のセルと、動いたセルを指してい�
   )
   // 元に戻すと、どれも動かす前の中身に戻り、一覧から消える
   assert_eq(send_move(s, e, cs, undo_of(reply)).0, 200)
-  assert_eq(get(changes_json(s, e, false), "changes"), [])
+  assert_eq(get(changes_json(s, e, e.human, false), "changes"), [])
 }
 
 ///|
@@ -244,7 +244,7 @@ test "エージェントの move では、綴りの変わったほかのセル�
     "to": "E2",
   })
   assert_eq(status, 200)
-  assert_eq(get(changes_json(s, e, false), "changes"), [])
+  assert_eq(get(changes_json(s, e, e.human, false), "changes"), [])
 }
 
 ///|
@@ -669,7 +669,7 @@ test "エージェントの move と set は、人の変更の記録を動かす
       send(s, e, c.1.stringify()).0
     }
     assert_eq(status, 200, msg=c.1.stringify())
-    let changes = get(changes_json(s, e, false), "changes")
+    let changes = get(changes_json(s, e, e.human, false), "changes")
     guard changes is Array(list) else { fail("changes が配列でない") }
     assert_eq(
       list.map(x => {

@@ -381,7 +381,7 @@ test "人の sort は、中身の変わったセルだけを人の変更の記�
     "client": "web",
   })
   assert_eq(status, 200)
-  let changes = get(changes_json(s, e, false), "changes")
+  let changes = get(changes_json(s, e, e.human, false), "changes")
   guard changes is Array(list) else { fail("changes が配列でない") }
   assert_eq(list.map(c => get(c, "at")), ["A3", "A4"])
 }

@@ -29,14 +29,14 @@ fn stale_base(edits : Edits, base : Int32?) -> Refused? {
 }
 
 ///|
-/// 人の変更の記録の番地を、シートの行か列の編集に合わせてずらす。消えたセルの記録は捨てる。
-fn shift_pending(
-  pending : Map[@calc.CellKey, @view.Entry],
+/// 記録の番地を、シートの行か列の編集に合わせてずらす。消えたセルの記録は捨てる。
+fn ChangeLog::shift(
+  self : ChangeLog,
   sheet : String,
   edit : @core.LineEdit,
 ) -> Unit {
   let moved : Array[(@calc.CellKey, @view.Entry)] = []
-  for key, before in pending {
+  for key, before in self.cells {
     if key.sheet != sheet {
       moved.push((key, before))
       continue
@@ -46,9 +46,9 @@ fn shift_pending(
       None => ()
     }
   }
-  pending.clear()
+  self.cells.clear()
   for m in moved {
-    pending[m.0] = m.1
+    self.cells[m.0] = m.1
   }
 }
 
@@ -122,7 +122,9 @@ priv struct Deletion {
   lines : @core.DeletedLines
   comments : @comment.DeletedComments
   /// 消えた帯の人の変更の記録（削除の前の番地）。元に戻すと、記録に書き戻す
-  pending : Array[(@calc.CellKey, @view.Entry)]
+  human : Array[(@calc.CellKey, @view.Entry)]
+  /// 消えた帯のエージェントの変更の記録。human と同じ
+  agent : Array[(@calc.CellKey, @view.Entry)]
 }
 
 ///|
@@ -149,8 +151,7 @@ fn delete_undo_blocker(
 ///|
 /// 行か列の編集を当てる。保存で書き戻せない編集は、モデルに当てる前に断る（当てると戻せないため）。
 /// deleted のある挿入は、その削除を元に戻す。
-/// client は書いた画面の名乗り（x-xcel-client。CLI は ""）。人（client が空でない）の編集は、人の変更の記録に入れる
-/// （record_human_lines）。
+/// client は書いた画面の名乗り（x-xcel-client。CLI は ""）。編集は書き手の記録に入れる（record_lines）。
 fn apply_rows(
   state : State,
   edits : Edits,
@@ -202,21 +203,23 @@ fn apply_rows(
     }
   }
   let blocker = delete_undo_blocker(state, name, req.edit)
-  // 挿入した行をそのまま消す削除（挿入の元に戻す）は、並びを挿入の前に戻す。消える帯に人が書いていない中身
-  // （挿入の後にエージェントが書いたもの）が無ければ、人が消したものは無いので removed に入れない
+  let (mine, theirs) = edits.logs(client)
+  // 挿入した行をそのまま消す削除（挿入の元に戻す）は、並びを挿入の前に戻す。消える帯に書き手が書いていない中身
+  // （挿入の後に相手が書いたもの）が無ければ、書き手が消したものは無いので removed に入れない
   let reverting = edits.reverts(
     Lines(name, req.edit, restoring=undoing is Some(_)),
   )
-  let removing = if client != "" && undoing is None {
-    match removed_cells(state, edits.pending, sheet, req.edit) {
+  let removing = if undoing is None {
+    match removed_cells(state, mine.cells, sheet, req.edit) {
       Some(cells) if reverting && cells.is_empty() => None
       r => r
     }
   } else {
     None
   }
-  // 消える帯の人の記録。削除を元に戻すときに書き戻す（shift_pending が捨てるため）
-  let dropped = pending_within(edits.pending, name, req.edit)
+  // 消える帯の記録。削除を元に戻すときに書き戻す（ChangeLog::shift が捨てるため）
+  let dropped_human = pending_within(edits.human.cells, name, req.edit)
+  let dropped_agent = pending_within(edits.agent.cells, name, req.edit)
   let done = match undoing {
     Some((_, d)) => state.calc.undo_delete(d.lines).map(r => (r.0, None, r.1))
     None => state.calc.edit_lines(name, req.edit).map(r => (r.0, r.1, []))
@@ -228,23 +231,31 @@ fn apply_rows(
   if !report.stale.is_empty() {
     state.stale = true
   }
-  shift_pending(edits.pending, name, req.edit)
+  for log in edits.both_logs() {
+    log.shift(name, req.edit)
+  }
   let version = edits.version + 1
   // 挿入を元に戻す削除で番地が戻っただけの式は、cut_by_delete が入れない
-  if client != "" && undoing is None {
-    record_human_lines(state, edits.pending, sheet, req.edit, deleted)
+  if undoing is None {
+    record_lines(state, mine, sheet, req.edit, deleted)
+    // 書き手の編集で変わった相手のセル（#REF! になった式）は、最後に書き換えたのが書き手なので相手の記録から外す
+    for key, _ in mine.cells {
+      theirs.cells.remove(key)
+    }
   }
   match (undoing, removing) {
     (Some((_, d)), _) => {
       let v = d.version
-      edits.removed.retain(r => r.version != v)
-      for p in d.pending {
-        track_human(edits.pending, p.0, p.1)
+      for (log, kept) in [(edits.human, d.human), (edits.agent, d.agent)] {
+        log.removed.retain(r => r.version != v)
+        for p in kept {
+          log.track(p.0, p.1)
+        }
+        log.drop_undone(state)
       }
-      drop_undone(state, edits.pending)
     }
     (None, Some(cells)) =>
-      edits.removed.push({ version, sheet: name, edit: req.edit, cells, })
+      mine.removed.push({ version, sheet: name, edit: req.edit, cells, })
     (None, None) => ()
   }
   let (removed, restored) = match (undoing, deleted) {
@@ -259,7 +270,8 @@ fn apply_rows(
           version,
           lines,
           comments: kept,
-          pending: dropped,
+          human: dropped_human,
+          agent: dropped_agent,
         })
         if edits.deletions.length() > KEPT_FOR_UNDO {
           edits.deletions.remove(0) |> ignore
@@ -343,7 +355,8 @@ fn line_edit_refused(e : @calc.CalcError) -> Refused {
 }
 
 ///|
-/// 人の削除 edit で消えるセルの、記録を消した後に人が書く前の中身（記録にあれば記録の before、無ければ今の中身）。
+/// 書き手の削除 edit で消えるセルの、記録を消した後に書き手が書く前の中身（書き手の記録 pending にあれば記録の before、
+/// 無ければ今の中身）。
 /// 空だったセルは入れない。削除でなければ None。編集を当てる前に呼ぶ。
 fn removed_cells(
   state : State,
@@ -357,7 +370,7 @@ fn removed_cells(
   for p in sheet.cells_within(lines_range(edit)) {
     before[p.0] = human_entry(state, sheet, p.0)
   }
-  // 人が空にしたか動かしたセルは格納に無いので、記録からも拾う。記録の before が勝つ
+  // 書き手が空にしたか動かしたセルは格納に無いので、記録からも拾う。記録の before が勝つ
   for p in pending_within(pending, name, edit) {
     before[p.0.at] = p.1
   }
@@ -374,7 +387,7 @@ fn removed_cells(
 }
 
 ///|
-/// 人の変更の記録のうち、sheet のシートで、行か列の編集 edit が足すか消す帯（lines_range）の中のもの。
+/// 記録 pending のうち、sheet のシートで、行か列の編集 edit が足すか消す帯（lines_range）の中のもの。
 fn pending_within(
   pending : Map[@calc.CellKey, @view.Entry],
   sheet : String,
@@ -386,13 +399,13 @@ fn pending_within(
 }
 
 ///|
-/// 人の行か列の編集で、人が書かずに変わったセルを人の変更の記録に入れる。編集を当てて記録をずらした後に呼ぶ。
+/// 行か列の編集で、書き手が書かずに変わったセルを書き手の記録 log に入れる。編集を当てて記録をずらした後に呼ぶ。
 /// - 削除: 参照が消えて意味の変わった式（cut_by_delete）。番地が詰まっただけの式は入れない（changes の removed で分かる）
 /// - 挿入: 足した列に入った表の見出し（Column1 など）。before は空。表に足した行の計算列の式は入れない（挿入 1 件の
 ///   一部で、見出しと違い、エージェントが式で名指す列の名前を変えない）
-fn record_human_lines(
+fn record_lines(
   state : State,
-  pending : Map[@calc.CellKey, @view.Entry],
+  log : ChangeLog,
   sheet : @core.Sheet,
   edit : @core.LineEdit,
   deleted : @core.DeletedLines?,
@@ -401,8 +414,7 @@ fn record_human_lines(
     (Delete(..), Some(lines)) =>
       for f in lines.formulas() {
         if cut_by_delete(f, sheet.name(), edit) {
-          track_human(
-            pending,
+          log.track(
             { sheet: f.sheet, at: f.at, },
             Formula(@formula.display_formula(f.before)),
           )
@@ -412,7 +424,7 @@ fn record_human_lines(
       for p in sheet.cells_within(lines_range(edit)) {
         if header_column(sheet, p.0) is Some(_) &&
           human_entry(state, sheet, p.0) != Value(Empty) {
-          track_human(pending, { sheet: sheet.name(), at: p.0, }, Value(Empty))
+          log.track({ sheet: sheet.name(), at: p.0, }, Value(Empty))
         }
       }
     _ => ()

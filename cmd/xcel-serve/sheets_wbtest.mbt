@@ -226,7 +226,7 @@ test "人の変更の記録と人が消した行（removed）は、名前を変�
     assert_eq(handle_rows(s, e, hub, make, body, client="w").0, 200)
   }
   let removed = () => {
-    guard get(changes_json(s, e, false), "removed") is Array(list) else {
+    guard get(changes_json(s, e, e.human, false), "removed") is Array(list) else {
       abort("removed が配列でない")
     }
     list.map(r => get(r, "sheet"))
@@ -236,7 +236,7 @@ test "人の変更の記録と人が消した行（removed）は、名前を変�
     a.sort()
     a
   }
-  let sheets = () => sorted(e.pending.keys().map(k => k.sheet).collect())
+  let sheets = () => sorted(e.human.cells.keys().map(k => k.sheet).collect())
   assert_eq(
     handle_sheet(
       s,

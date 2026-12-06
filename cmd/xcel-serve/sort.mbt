@@ -102,9 +102,9 @@ fn apply_sort(
         })
     }
   }
-  // 人の並べ替えは、中身の変わるセルを記録する。前の中身を控え、並べた後に比べる
+  // 並べ替えは、中身の変わるセルを書き手の記録に入れる。前の中身を控え、並べた後に比べる
   let before : Array[(@core.CellRef, @view.Entry)] = []
-  if req.client != "" {
+  {
     let start = range.start.row
     for i, row in order.rows {
       if row == start + i {
@@ -149,9 +149,10 @@ fn apply_sort(
   let version = edits.version + 1
   // 元に戻すときの restore は、並べ替えと同じ版で書く（apply_set が上げた版は下で戻す）
   let (written, skipped) = apply_restore(state, edits, req.restore, req.client)
+  let (mine, _) = edits.logs(req.client)
   for p in before {
     if human_entry(state, sheet, p.0) != p.1 {
-      track_human(edits.pending, { sheet: name, at: p.0, }, p.1)
+      mine.track({ sheet: name, at: p.0, }, p.1)
     }
   }
   let comments_moved = comments.sort_rows(order)

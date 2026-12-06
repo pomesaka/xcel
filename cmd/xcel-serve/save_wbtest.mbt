@@ -116,12 +116,12 @@ test "save: 書いたセルと下流だけが変わり、保存しても版と�
     "client": "c1",
   }
   handle_set(s, e, body.stringify()) |> ignore
-  let changes = changes_json(s, e, false).stringify()
+  let changes = changes_json(s, e, e.human, false).stringify()
   let first = saved_bytes(s)
   let second = saved_bytes(s)
   assert_eq(first, second)
   assert_eq(e.version, 1)
-  assert_eq(changes_json(s, e, false).stringify(), changes)
+  assert_eq(changes_json(s, e, e.human, false).stringify(), changes)
   // (セル, 元の値, 保存した値)
   let cells : Array[(String, @core.Value, @core.Value)] = [
     ("A1", Number(1.0), Number(5.0)),
@@ -360,7 +360,7 @@ async test "save: saved_version は保存が通ったときだけ今の版にな
   let e = Edits::new()
   let versions = () => {
     let b = book_reply(s, e)
-    let c = changes_json(s, e, false)
+    let c = changes_json(s, e, e.human, false)
     (get(b, "version"), get(b, "saved_version"), get(c, "saved_version"))
   }
   assert_eq(
