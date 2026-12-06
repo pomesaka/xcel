@@ -591,6 +591,7 @@ test "format_patch: 操作を書式の差分にし、太字と揃えは打つ先
     bold: None,
     fill: None,
     horizontal: None,
+    wrap: None,
   }
   let plain : FormatState = { bold: false, fill: None, align: Some(General), }
   let cases : Array[(String, FormatAction, FormatState?, @core.FormatPatch)] = [

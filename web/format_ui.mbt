@@ -72,6 +72,7 @@ fn format_patch(action : FormatAction, cur : FormatState?) -> @core.FormatPatch 
     bold: None,
     fill: None,
     horizontal: None,
+    wrap: None,
   }
   match action {
     ToggleBold => {

@@ -20,6 +20,8 @@ pub const FLAG_ITALIC : Int32 = 2
 
 pub const FLAG_NUMBER : Int32 = 16
 
+pub const FLAG_WRAP : Int32 = 32
+
 pub let autofilter_path : String
 
 pub fn axis_name(@core.Axis) -> String

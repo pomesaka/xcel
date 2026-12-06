@@ -156,6 +156,14 @@ test "parse_remote: set、changes、save の引数" {
       "b.xlsx POST /api/format {\"sheet\":\"S\",\"range\":\"C3\",\"num_fmt\":\"0.00\",\"bold\":false,\"fill\":\"#FF8800\",\"align\":\"center\"}",
     ),
     (
+      ["format", "b.xlsx", "A1", "--wrap"],
+      "b.xlsx POST /api/format {\"sheet\":\"First\",\"range\":\"A1\",\"wrap\":true}",
+    ),
+    (
+      ["format", "b.xlsx", "A1", "--no-wrap"],
+      "b.xlsx POST /api/format {\"sheet\":\"First\",\"range\":\"A1\",\"wrap\":false}",
+    ),
+    (
       ["format", "b.xlsx", "B2:A1", "--fill", "none"],
       "b.xlsx POST /api/format {\"sheet\":\"First\",\"range\":\"A1:B2\",\"fill\":\"none\"}",
     ),
@@ -259,6 +267,7 @@ test "parse_remote: 引数の誤りを断る" {
     ["format", "b", "--bold"],
     ["format", "b", "ZZZ", "--bold"],
     ["format", "b", "A1", "--bold", "--no-bold"],
+    ["format", "b", "A1", "--wrap", "--no-wrap"],
     ["format", "b", "A1", "--fill"],
     ["format", "b", "A1", "--fill", "red"],
     ["format", "b", "A1", "--align", "middle"],

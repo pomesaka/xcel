@@ -147,7 +147,7 @@ test "general_align: 値の型で揃える" {
 }
 
 ///|
-/// grid_chunk のテストのブック。書式 1 は太字で斜体、2 は赤の塗り、3 は日付、4 は文字の色が青。
+/// grid_chunk のテストのブック。書式 1 は太字で斜体、2 は赤の塗り、3 は日付、4 は文字の色が青、5 は折り返す。
 fn chunk_book() -> (@core.Workbook, @core.Sheet) {
   let wb = @core.Workbook::new()
   let st = wb.styles
@@ -166,6 +166,7 @@ fn chunk_book() -> (@core.Workbook, @core.Sheet) {
   st.cell_formats.push(
     @core.CellFormat::new(num_fmt_id=0, font_id=2, fill_id=0),
   ) // 4
+  st.cell_formats.push(@core.CellFormat::new(wrap=true)) // 5
   st.dxfs.push({
     num_fmt: None,
     bold: Some(true),
@@ -213,15 +214,16 @@ test "grid_chunk: 1 つのセルの文字、塗り、文字の色、flags" {
     ("A7", Number(2.0), Some("1+1"), 0, ["2", null, null, 20]),
     ("A8", Text("青"), None, 4, ["青", null, "#0000FF", 0]),
     ("A9", Empty, None, 2, ["", "#FF0000", null, 0]),
+    ("A10", Text("a\nb"), None, 5, ["a\nb", null, null, 32]),
   ]
   for c in cases {
     put(c.0, c.1, c.2, c.3)
   }
-  put("A10", Empty, None, 1) // 太字だけで値も塗りも無い
+  put("A11", Empty, None, 1) // 太字だけで値も塗りも無い
   let j = @view.grid_chunk(
     wb,
     s,
-    @core.Range::parse("A1:A10").unwrap(),
+    @core.Range::parse("A1:A11").unwrap(),
     { theme: [], indexed: None, },
     None,
   )
@@ -232,7 +234,7 @@ test "grid_chunk: 1 つのセルの文字、塗り、文字の色、flags" {
     }
     assert_eq((c.0, got), (c.0, Some(c.4)))
   }
-  assert_eq(cell_of(j, 9, 0), None)
+  assert_eq(cell_of(j, 10, 0), None)
 }
 
 ///|

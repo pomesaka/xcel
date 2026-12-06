@@ -152,10 +152,14 @@ pub const FLAG_ALIGN_SHIFT : Int32 = 2
 pub const FLAG_NUMBER : Int32 = 16
 
 ///|
+/// 折り返す（xf の wrapText）。画面は列の幅で折り返して描く。
+pub const FLAG_WRAP : Int32 = 32
+
+///|
 /// range の中のセルを、画面が描く形にする。
 /// 戻りは {"cells": [[行, 列, 表示の文字, 塗り, 文字の色, flags], ...], "borders": [border_json, ...]}。cells は行、列の順。
 /// - 塗りと文字の色は #RRGGBB か null（null は塗り無し、文字は既定の色）
-/// - flags は FLAG_BOLD、FLAG_ITALIC、揃え（FLAG_ALIGN_SHIFT から 2 ビット）、FLAG_NUMBER の和
+/// - flags は FLAG_BOLD、FLAG_ITALIC、揃え（FLAG_ALIGN_SHIFT から 2 ビット）、FLAG_NUMBER、FLAG_WRAP の和
 /// - 罫線のあるセルだけ、7 つ目に borders の位置を足す。borders は塊の中の罫線を、書式の表の番号ごとに、初めて出た順に 1 回ずつ持つ
 ///   WHY 罫線をセルごとに書かない: 実際のブックで、塊の JSON の 6 割がセルごとに同じ罫線を繰り返した形だった
 ///   （左上の塊で 164KB のうち 101KB、異なる罫線は 15 個。2026-12-06）
@@ -193,7 +197,7 @@ pub fn grid_chunk(
         Some(c) => c.style
         None => 0
       }
-      let (base_fill, font, horizontal, border) = match
+      let (base_fill, font, horizontal, wrap, border) = match
         st.cell_formats.get(style) {
         Some(xf) =>
           (
@@ -203,6 +207,7 @@ pub fn grid_chunk(
             },
             st.fonts.get(xf.font_id).unwrap_or(@core.Font::default()),
             xf.horizontal,
+            xf.wrap,
             st.borders.get(xf.border_id).unwrap_or(@core.Border::none()),
           )
         None =>
@@ -210,6 +215,7 @@ pub fn grid_chunk(
             None,
             @core.Font::default(),
             @core.HAlign::General,
+            false,
             @core.Border::none(),
           )
       }
@@ -260,7 +266,8 @@ pub fn grid_chunk(
       let flags = (if bold { FLAG_BOLD } else { 0 }) |
         (if italic { FLAG_ITALIC } else { 0 }) |
         (align << FLAG_ALIGN_SHIFT) |
-        (if value is Number(_) { FLAG_NUMBER } else { 0 })
+        (if value is Number(_) { FLAG_NUMBER } else { 0 }) |
+        (if wrap { FLAG_WRAP } else { 0 })
       let opt = fn(s : String?) -> Json {
         match s {
           Some(s) => Json::string(s)

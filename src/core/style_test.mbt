@@ -44,12 +44,14 @@ fn patch(
   bold? : Bool,
   fill? : @core.FillPatch,
   horizontal? : @core.HAlign,
+  wrap? : Bool,
 ) -> @core.FormatPatch {
   {
     num_fmt: num_fmt.map(c => @core.NumFmtSpec::Code(c)),
     bold,
     fill,
     horizontal,
+    wrap,
   }
 }
 
