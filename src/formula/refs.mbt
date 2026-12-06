@@ -329,7 +329,8 @@ pub fn Expr::has_dynamic_refs(self : Expr) -> Bool {
 
 ///|
 fn is_dynamic_ref(e : Expr) -> Bool {
-  e is Call("OFFSET" | "ANCHORARRAY", _) ||
+  // 構造化参照の範囲は表の今の形で決まる
+  e is (Call("OFFSET" | "ANCHORARRAY", _) | Structured(_)) ||
   (e is Binary(Range, _, _) && static_ref(e) is None)
 }
 

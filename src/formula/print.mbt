@@ -182,6 +182,7 @@ fn write_expr(
       buf.write_char(')')
     }
     Missing => ()
+    Structured(r) => write_structured(buf, r)
   }
   if wrap {
     buf.write_char(')')
@@ -366,6 +367,7 @@ pub fn Expr::shift(
     | Bool(_)
     | Error(_)
     | Name(_)
+    | Structured(_)
     | OptionalParam(_)
     | ArrayConst(_)
     | Missing => self

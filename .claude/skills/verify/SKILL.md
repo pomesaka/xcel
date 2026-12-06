@@ -234,6 +234,8 @@ curl -s -o /dev/null -w '%{http_code}\n' -H "x-xcel-token: $(cat ~/.cache/xcel/t
   - 手順は `.claude/skills/verify/perf/` の 3 つを `playwright-cli -s=<セッション> run-code "$(cat <ファイル>)"` で流す（どれも reload から始め、数と時間だけを返す）。`open.js` は開くのを 5 回（`cells_fetch` は見える塊の数。描く前に `#scroller` が中身の高さまで伸びると、全部の行の塊を取って増える）、`scroll.js` は縦 200px、横 300px ずつ 1 フレームごとに端まで行って戻り、33ms を超えたフレームの数、描画の ms、塊を取った数と重なりの無い数、`sweep.js` はシート全体を見て回った後の、GC の後のヒープ（塊を捨てる上限 `chunk_cap` が効いているか）
   - 2026-12-06 に、619 行 × 686 列の能力の確かめのブックを 1440x900 で測った値: 開くのは塊 2 個で 22〜31ms、スクロールは 33ms を超えるフレーム 0、描画は 1 回 7ms 以下、同じ塊の取り直し 0、見て回った後のヒープは 8.7MB（捨てる前は 49MB）。機械が混んでいると揺れるので `uptime` を添える
 
+- 構造化参照（Excel の表の`Sales[列]`）: Apache POI の公開のテストのブック（Apache-2.0、`~/.claude/tmp/xcel-calc/corpus/poi-src/repo/test-data/spreadsheet/`）の`StructuredReferences.xlsx`（表`\_Prime.1`が Table!A1:C7、Formulas から暗黙の交差）と`ExcelTables.xlsx`（表 TableName が G1:I4、名前 TableAsRangeName が`TableName[#All]`）を、スクラッチに写して開く。Excel の保存した値と比べるには、式のセルの`<v>`を外した複製を`xcel read`で読む（`xcel read`は揮発性でない式の保存された値を計算し直さない）。表の上に行、左に列を足した後に書いた構造化参照が、新しい範囲を読むかを見る。`DataTableCities.xlsx`は、グラフとピボットが Table シートを指すので、行と列の編集の確かめに使えない
+
 ## コメントとチャネル
 
 コメントは`--demo`では保存も届けもしないので、xlsx のファイルを開いて確かめる（中身の無い小さなブックで足りる）。

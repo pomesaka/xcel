@@ -25,6 +25,8 @@ test "move_rewrite の stay: 動かない式の参照を、動いた先と上書
   // (移動, 式, 式のあるシート, 結果)
   let cases : Array[(@core.RangeMove, String, String, String?)] = [
     (same, "A1", "Src", Some("D5")),
+    // 構造化参照は綴りのまま通す
+    (same, "SUM(Sales[a])+A1", "Src", Some("SUM(Sales[a])+D5")),
     (same, "$B$2", "Src", Some("$E$6")),
     (same, "$A1+B$2", "Src", Some("$D5+E$6")),
     (same, "C1", "Src", Some("C1")),

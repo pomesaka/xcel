@@ -14,6 +14,7 @@ fn env_of(
   formulas~ : Array[(String, String)] = [],
   phonetics~ : Array[(String, String)] = [],
   sheet_names~ : Array[String] = ["Sheet1", "Sheet2"],
+  tables~ : Array[@core.SheetTable] = [],
 ) -> @formula.Env {
   let m : Map[String, @core.Value] = Map([])
   for c in cells {
@@ -98,6 +99,20 @@ fn env_of(
       None
     },
     sheet_names: () => sheet_names,
+    table: (name, here) => {
+      for st in tables {
+        let hit = match name {
+          Some(n) => st.table.name.to_lower() == n.to_lower()
+          None =>
+            st.sheet == "Sheet1" &&
+            st.table.range.overlaps({ start: here, end: here, })
+        }
+        if hit {
+          return Some(st)
+        }
+      }
+      None
+    },
   }
 }
 
