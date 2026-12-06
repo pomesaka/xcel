@@ -12,7 +12,7 @@
 /// - exprs: Book::open の後、セルの式を全部 @formula.parse して、n 組を持つ
 /// - new: Calc::new まで
 /// - new-all: Book::open と Calc::new を n 回して、開いた本と Calc を全部持つ
-/// - save: 開いた後にセルを 1 つ書き換えて保存する（save_once）
+/// - save: 開いた後にセルを 1 つ書き換えて、n 回保存する（save_once）。時間は中央値
 /// - calc: 開いた後の再計算と書き込みの時間を測る（calc_times）
 /// - edit: 開いた後の行と列の挿入と削除、範囲の移動と元に戻すの時間を測る（edit_times）
 ///
@@ -106,7 +106,7 @@ async fn main {
     return
   }
   if stop == "save" {
-    save_once(bytes)
+    save_once(bytes, n)
     return
   }
   if stop == "calc" {
@@ -166,7 +166,7 @@ async fn main {
 /// サーバーが開いた後と同じ形（Book::open、Calc::new、recalc_missing）にし、セルの数がいちばん多いシートの、
 /// 式の無い数のセルを 1 つ書き換えて保存する。保存したバイト列を持ったまま待つ。peak から開いた後の footprint
 /// （new の段）を引いた分が、保存で増える分。
-async fn save_once(bytes : Bytes) -> Unit {
+async fn save_once(bytes : Bytes, n : Int32) -> Unit {
   let book = @xlsx.Book::open(bytes) catch {
     e => {
       println("読めない: \{e}")
@@ -206,15 +206,20 @@ async fn save_once(bytes : Bytes) -> Unit {
     }
   }
   let stale = !missing.stale.is_empty() || !report.stale.is_empty()
-  let t0 = @bench.monotonic_clock_start()
-  let out = book.save(full_calc_on_load=stale) catch {
-    e => {
-      println("保存できない: \{e}")
-      @env.exit(1)
+  // 同じ版を n 回保存する（sample を当てて内訳を見るため）。時間は中央値
+  let times : Array[Double] = []
+  let mut out = b""
+  for _ in 0..<n {
+    let t0 = @bench.monotonic_clock_start()
+    out = book.save(full_calc_on_load=stale) catch {
+      e => {
+        println("保存できない: \{e}")
+        @env.exit(1)
+      }
     }
+    times.push(@bench.monotonic_clock_end(t0) / 1000.0)
   }
-  let ms = @bench.monotonic_clock_end(t0) / 1000.0
-  hold("{\"save_ms\": \{ms}, \"out_bytes\": \{out.length()}}")
+  hold("{\"save_ms\": \{median(times)}, \"out_bytes\": \{out.length()}}")
 }
 
 ///|
@@ -294,8 +299,16 @@ async fn calc_times(bytes : Bytes, n : Int32) -> Unit {
   } else {
     (0.0, 0)
   }
+  // 下流のいちばん多いセルの、シートの位置と番地（値と名前は出さない）。scripts で同じセルに書いて測るのに使う
+  let heavy_at = if best >= 0 {
+    let (name, at, _, _) = numbers[best]
+    let i = sheets.search_by(s => s.name() == name).unwrap_or(-1)
+    "\"\{i}!\{at.to_a1()}\""
+  } else {
+    "null"
+  }
   hold(
-    "{\"recalc_all_ms\": \{median(t_all)}, \"far_write_ms\": \{far}, \"heavy_write_ms\": \{heavy}, \"heavy_changed\": \{heavy_changed}}",
+    "{\"recalc_all_ms\": \{median(t_all)}, \"far_write_ms\": \{far}, \"heavy_write_ms\": \{heavy}, \"heavy_changed\": \{heavy_changed}, \"heavy_at\": \{heavy_at}}",
   )
 }
 
