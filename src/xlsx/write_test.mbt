@@ -1202,3 +1202,103 @@ test "組はモデルが持たない部分で分ける。下線や保護の違�
   let n = st.with_format(0, patch(num_fmt="0.00")).unwrap()
   assert_true(n != 1 && n >= 2)
 }
+
+///|
+test "共有文字列の count は、保存した後の t=\"s\" のセルの数に数え直す" {
+  // A7 と A8 が共有の文字の x を指す。sst_attrs は元の <sst> の属性
+  let parts_with = (sst_attrs : String) => {
+    let parts = wb_parts()
+    let sheet = part_of(parts, "xl/worksheets/sheet1.xml").replace(
+      old="</row></sheetData>",
+      new="</row><row r=\"8\"><c r=\"A8\" t=\"s\"><v>0</v></c></row></sheetData>",
+    )
+    let parts = @testbook.with_part(
+      parts,
+      "xl/worksheets/sheet1.xml",
+      Some(sheet),
+    )
+    @testbook.with_part(
+      parts,
+      "xl/sharedStrings.xml",
+      Some(
+        @testbook.shared_strings_xml("<si><t>x</t></si>").replace(
+          old="<sst ",
+          new="<sst \{sst_attrs} ",
+        ),
+      ),
+    )
+  }
+  let text = (s : String) => {
+    ({ value: Text(s), formula: None, style: 0, } : @core.Cell)
+  }
+  let delete_row = (at : Int32) => {
+    (book : @xlsx.Book) => {
+      @calc.Calc::new(book.workbook, today=0).edit_lines(
+        "S",
+        Delete(axis=Rows, at~, count=1),
+      )
+      |> ignore
+    }
+  }
+  // (名前, 元の <sst> の属性, 変え方, 保存した <sst> の開始タグ)
+  let cases : Array[(String, String, (@xlsx.Book) -> Unit, String)] = [
+    (
+      "文字のセルを行ごと消すと減る",
+      "count=\"2\" uniqueCount=\"1\"",
+      delete_row(7),
+      "count=\"1\" uniqueCount=\"1\"",
+    ),
+    (
+      "文字のセルを数にすると減る",
+      "count=\"2\" uniqueCount=\"1\"",
+      book => set(book, "A7", { value: Number(1.0), formula: None, style: 0, }),
+      "count=\"1\" uniqueCount=\"1\"",
+    ),
+    (
+      "新しい文字を書くと、count と uniqueCount が増える",
+      "count=\"2\" uniqueCount=\"1\"",
+      book => set(book, "C1", text("y")),
+      "count=\"3\" uniqueCount=\"2\"",
+    ),
+    (
+      "元の count が古くても、数え直す",
+      "count=\"9\" uniqueCount=\"1\"",
+      book => set(book, "A1", { value: Number(5.0), formula: None, style: 0, }),
+      "count=\"2\" uniqueCount=\"1\"",
+    ),
+    (
+      "元に count が無ければ足さない",
+      "uniqueCount=\"1\"",
+      delete_row(7),
+      "<sst uniqueCount=\"1\" xmlns",
+    ),
+  ]
+  for c in cases {
+    let (_, after, _) = edited(c.2, parts=parts_with(c.1))
+    let sst = after.get("xl/sharedStrings.xml").unwrap()
+    let head = sst.split(">").to_array()[1].to_owned() + ">"
+    assert_true(head.contains(c.3), msg="\{c.0}: \{head}")
+  }
+}
+
+///|
+test "共有文字列を指すセルの数が変わらなければ、sharedStrings.xml は元のバイト列のまま" {
+  let parts = @testbook.with_part(
+    wb_parts(),
+    "xl/sharedStrings.xml",
+    Some(
+      @testbook.shared_strings_xml("<si><t>x</t></si>").replace(
+        old="<sst ",
+        new="<sst count=\"1\" uniqueCount=\"1\" ",
+      ),
+    ),
+  )
+  let (before, after, _) = edited(
+    book => set(book, "A2", { value: Number(2.5), formula: None, style: 0, }),
+    parts~,
+  )
+  assert_eq(
+    after.get("xl/sharedStrings.xml"),
+    before.get("xl/sharedStrings.xml"),
+  )
+}
