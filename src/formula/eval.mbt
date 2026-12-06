@@ -302,7 +302,9 @@ fn eval_node(e : Expr, ctx : Ctx) -> Val {
       }
     Binary(Intersect, l, r) => intersect(eval(l, ctx), eval(r, ctx))
     Binary(op, l, r) =>
-      lift2(eval(l, ctx), eval(r, ctx), ctx, fn(a, b) { binary(op, a, b, ctx) })
+      lift2(operand_of(l, ctx), operand_of(r, ctx), ctx, fn(a, b) {
+        binary(op, a, b, ctx)
+      })
     ArrayConst(rows) => Arr(rows)
     Call(name, args) => call(name, args, ctx)
     Apply(callee, args) =>
@@ -440,6 +442,21 @@ fn make_ref(
     start: { row: @cmp.minimum(s.row, t.row), col: @cmp.minimum(s.col, t.col), },
     end: { row: @cmp.maximum(s.row, t.row), col: @cmp.maximum(s.col, t.col), },
   })
+}
+
+///|
+/// 演算子の項を評価する。式のシートの 1 つのセルなら、参照（Ref）を作らずに値を読む。eval の後に operand を
+/// 通したのと同じ値になる（1 つのセルの参照は、配列の評価でも暗黙の交差でもそのセルの値）。条件付き書式の式は
+/// `CF$3>=$O5` のような比べを範囲のセルの数だけ評価するので、項ごとに参照の物を作らない。
+fn operand_of(e : Expr, ctx : Ctx) -> Val {
+  match e {
+    Cell(None, a) =>
+      match shift_addr(a, ctx.drow, ctx.dcol) {
+        Some(a) => Scalar(cell_value(ctx, ctx.env.sheet, a.to_cell_ref()))
+        None => Scalar(Error(Ref))
+      }
+    _ => eval(e, ctx)
+  }
 }
 
 ///|
