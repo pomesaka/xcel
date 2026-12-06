@@ -64,7 +64,8 @@ let implemented_functions : Array[String] = [
    "LINEST", "LOGEST", "TREND", "GROWTH",
   // 文字の残り（textmore.mbt）
    "REGEXTEST", "REGEXEXTRACT", "REGEXREPLACE", "DOLLAR", "VALUETOTEXT", "ARRAYTOTEXT",
-  "ASC", "DBCS", "LENB", "LEFTB", "RIGHTB", "MIDB", "FINDB", "SEARCHB", "REPLACEB",
+  "ASC", "DBCS", "JIS", "ENCODEURL", "LENB", "LEFTB", "RIGHTB", "MIDB", "FINDB",
+  "SEARCHB", "REPLACEB",
   // 数の書き方と数学の残り（numerals.mbt）
    "ROMAN", "ARABIC", "BASE", "DECIMAL", "MULTINOMIAL", "SERIESSUM", "SQRTPI",
   // エンジニアリング（engineering.mbt、convert.mbt）
