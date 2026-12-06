@@ -12,7 +12,7 @@ let ref_colors : Array[String] = [
 ///|
 /// 色を付けた参照。color は ref_colors の位置。
 priv struct ColoredRef {
-  ref : @view.FormulaRef
+  formula_ref : @view.FormulaRef
   color : Int32
 }
 
@@ -33,7 +33,7 @@ fn color_refs(refs : Array[@view.FormulaRef]) -> Array[ColoredRef] {
         k
       }
     }
-    { ref: f, color, }
+    { formula_ref: f, color, }
   })
 }
 
@@ -56,7 +56,7 @@ fn ref_frames(
   cols : Int32,
 ) -> Array[(Int32, Int32, Int32, Int32, Int32)] {
   refs.filter_map(cr => {
-    let f = cr.ref
+    let f = cr.formula_ref
     guard f.sheet.map(s => s.to_lower() == sheet.to_lower()).unwrap_or(true) &&
       f.range.start.row < rows &&
       f.range.start.col < cols else {
@@ -114,8 +114,8 @@ fn paint_ref_text(refs : Array[ColoredRef]) -> Unit {
   let spans = Json::array(
     refs.map(cr => {
       Json::array([
-        Json::number(cr.ref.start.to_double()),
-        Json::number(cr.ref.end.to_double()),
+        Json::number(cr.formula_ref.start.to_double()),
+        Json::number(cr.formula_ref.end.to_double()),
         Json::string(ref_colors[cr.color]),
       ])
     }),

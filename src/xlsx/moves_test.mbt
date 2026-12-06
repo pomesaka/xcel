@@ -153,7 +153,7 @@ test "乱数の範囲の移動を保存して読み直すと、今のモデル�
     assert_eq(
       model_view(reopened.workbook),
       model_view(book.workbook),
-      msg="seed=\{seed} \{done}",
+      msg="seed=\{seed} \{done.join(" ")}",
     )
   }
   // 断られた移動ばかりで、保存を確かめていないことにならないよう

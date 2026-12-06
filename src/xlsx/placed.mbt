@@ -55,7 +55,7 @@ priv struct DrawingPlace {
 
 ///|
 /// 図のアンカー。
-#derive(Eq, Debug)
+#derive(Eq)
 priv enum Anchor {
   /// 両端がセルと一緒に動く（twoCellAnchor の editAs が twoCell か無い）
   TwoCell(from~ : Mark, to~ : Mark)
@@ -67,7 +67,7 @@ priv enum Anchor {
 
 ///|
 /// アンカーの点。セル（0 から数えた行と列）と、セルの左上からのずれ（EMU）。
-#derive(Eq, Debug)
+#derive(Eq)
 priv struct Mark {
   row : Int32
   row_off : Int64
@@ -732,15 +732,15 @@ fn TablePlace::inner_after(
 }
 
 ///|
-/// 要素とその子孫の ref の属性を、move で移した範囲にする。変わったら true。
+/// 要素とその子孫の ref の属性を、shift で移した範囲にする。変わったら true。
 fn shift_refs(
   name : String,
   e : @xml.Element,
-  move : (@core.Range) -> @core.Range?,
+  shift : (@core.Range) -> @core.Range?,
 ) -> Bool raise XlsxError {
   let mut changed = false
   if e.attr("ref") is Some(r) && @core.Range::parse(r) is Some(range) {
-    guard move(range) is Some(moved) else {
+    guard shift(range) is Some(moved) else {
       raise fail(name, "the range \{r} would be deleted")
     }
     if moved != range {
@@ -749,7 +749,7 @@ fn shift_refs(
     }
   }
   for c in e.elements() {
-    if shift_refs(name, c, move) {
+    if shift_refs(name, c, shift) {
       changed = true
     }
   }

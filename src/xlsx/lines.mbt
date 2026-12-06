@@ -429,7 +429,7 @@ fn merge_cells_text(
 ///|
 /// 行の編集で変わる、sheetData の外の要素の書き直し。sheet は当て直した後のシート。
 fn part_edits(
-  archive : Overlay,
+  _archive : Overlay,
   part : String,
   src : String,
   sheet : @core.Sheet,

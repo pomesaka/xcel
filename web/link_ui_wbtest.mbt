@@ -10,7 +10,7 @@ test "link_move: 行き先のシートを大文字小文字を区別せずにタ
     (Some("Hidden"), Missing),
   ]
   for c in cases {
-    assert_eq(link_move(names, "Data", c.0), c.1, msg="\{c.0}")
+    assert_eq(link_move(names, "Data", c.0), c.1, msg=@debug.to_string(c.0))
   }
 }
 

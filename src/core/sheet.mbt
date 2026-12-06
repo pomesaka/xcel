@@ -379,7 +379,7 @@ pub fn Sheet::set_style(
     Some(c) => c.with_style(style)
     None => Cell::new(Empty, style~)
   }
-  if cell is { value: Empty, formula: None, style: 0, } {
+  if cell is { value: Empty, formula: None, style: 0, .. } {
     self.remove(at)
     return Ok(())
   }

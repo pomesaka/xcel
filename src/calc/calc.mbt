@@ -991,7 +991,7 @@ pub fn Calc::recalc_missing(self : Calc) -> Report {
   // Excel が揮発性とする関数を使う式は、Excel と同じく下流ごと計算し直す。値の無い式はその式だけを計算し、
   // 下流の保存された値は残す
   // FIXME: 計算できない式そのものが揮発性の関数を使うときは、stale に入らない（SkippedCell が関数の名前を持たない）
-  let volatile = self.formulas
+  let volatile_keys = self.formulas
     .iter()
     .filter(e => e.1.excel_volatile)
     .map(e => e.0)
@@ -1009,7 +1009,7 @@ pub fn Calc::recalc_missing(self : Calc) -> Report {
     self.circular.insert(k)
   }
   let report = self.recalc_from(
-    volatile,
+    volatile_keys,
     [],
     with_volatile=false,
     only=(missing, missing_skipped),

@@ -284,7 +284,7 @@ fn cx_pow(z : Cx, n : Double) -> Cx raise Fail {
     }
     return { re: 0.0, im: 0.0, }
   }
-  let r = cx_abs(z).pow(n)
+  let r = @math.pow(cx_abs(z), n)
   let t = @math.atan2(z.im, z.re) * n
   { re: r * @math.cos(t), im: r * @math.sin(t), }
 }
