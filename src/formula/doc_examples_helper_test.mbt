@@ -18,6 +18,8 @@ priv struct DocExample {
   cells : Array[(String, @core.Value)]
   formula : String
   want : DocWant
+  /// TODAY と NOW が返す日のシリアル値。文書の例が「今日」を決めて結果を書いたときに合わせる。
+  today : Int32
 }
 
 ///|
@@ -26,8 +28,9 @@ fn doc(
   formula : String,
   want : DocWant,
   cells~ : Array[(String, @core.Value)] = [],
+  today~ : Int32 = 46000,
 ) -> DocExample {
-  { name, cells, formula, want, }
+  { name, cells, formula, want, today, }
 }
 
 ///|
@@ -35,7 +38,7 @@ fn doc(
 fn doc_failures(rows : Array[DocExample]) -> Array[String] {
   let out = []
   for r in rows {
-    let env = env_of(r.cells)
+    let env = env_of(r.cells, today=r.today)
     let got = ev(r.formula, env) catch {
       e => {
         out.push("\{r.name}: \{r.formula}: 読めない \{e}")
@@ -66,4 +69,36 @@ fn check_doc_examples(rows : Array[DocExample]) -> Unit raise {
   if failures.length() > 0 {
     fail(failures.join("\n"))
   }
+}
+
+///|
+/// 日付の値（日のシリアル値）。
+fn ymd(y : Int32, m : Int32, d : Int32) -> @core.Value {
+  Number(@core.date_to_serial(y, m, d).unwrap().to_double())
+}
+
+///|
+/// 日付と時刻の値。
+fn ymd_hms(
+  y : Int32,
+  m : Int32,
+  d : Int32,
+  h : Int32,
+  mi : Int32,
+  s : Int32,
+) -> @core.Value {
+  Number(
+    @core.date_to_serial(y, m, d).unwrap().to_double() + hms_days(h, mi, s),
+  )
+}
+
+///|
+/// 時刻の値（1 日に対する割合）。
+fn hms(h : Int32, mi : Int32, s : Int32) -> @core.Value {
+  Number(hms_days(h, mi, s))
+}
+
+///|
+fn hms_days(h : Int32, mi : Int32, s : Int32) -> Double {
+  (h * 3600 + mi * 60 + s).to_double() / 86400.0
 }

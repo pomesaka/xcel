@@ -608,6 +608,7 @@ pub(all) enum NumFmtKind {
   GeneralKind
   NumberKind
   DateKind
+  FractionKind
   TextKind
 }
 
