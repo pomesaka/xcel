@@ -79,6 +79,7 @@ test "範囲の和を AREAS、INDEX、集計の関数が受け、ほかの使い
       ("INDEX((A1:C6, A8:C11), 2, 2, 0)", err(Ref)),
       ("INDEX(A1:C6, 2, 2, 1)", n(2.0)),
       ("INDEX(A1:C6, 2, 2, 2)", err(Ref)),
+      ("INDEX(1/0, 1, 1, 2)", err(Div0)),
       ("ROWS(INDEX((A1:C6, A8:C11), 0, 1, 2))", n(4.0)),
       ("SUM((B2,B9),B2)", n(13.0)),
       ("COUNT((A1:C6,A8:C11))", n(2.0)),

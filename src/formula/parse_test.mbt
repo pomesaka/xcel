@@ -58,6 +58,12 @@ test "値と参照の字句を読む" {
     ("a1:.b2", Trimmed(Trailing, Area(None, Cells(a(0, 0), a(1, 1))))),
     ("A:.A", Trimmed(Trailing, Area(None, Cols(l(0), l(0))))),
     ("1.:.3", Trimmed(Both, Area(None, Rows(l(0), l(2))))),
+    // `.` を含む名前と関数は前と同じに読む
+    ("Tax.Rate", Name("Tax.Rate")),
+    (
+      "STDEV.S(A1:.A3)",
+      Call("STDEV.S", [Trimmed(Trailing, Area(None, Cells(a(0, 0), a(2, 0))))]),
+    ),
     (
       "Sheet2!A1:.B5",
       Trimmed(Trailing, Area(Some("Sheet2"), Cells(a(0, 0), a(4, 1)))),

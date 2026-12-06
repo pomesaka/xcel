@@ -581,16 +581,13 @@ fn Parser::try_trim_area(self : Parser, sheet : String?) -> Expr? {
     String::from_array(self.src[s:self.pos])
   }
   let a = end_text()
-  let trim : Trim = if self.at(".:.") {
-    Both
-  } else if self.at(".:") {
-    Leading
-  } else if self.at(":.") {
-    Trailing
-  } else {
+  // `.:.` を `.:` より先に見る
+  guard [Both, Leading, Trailing].search_by(t => self.at(trim_symbol(t)))
+    is Some(k) else {
     self.pos = start
     return None
   }
+  let trim : Trim = [Both, Leading, Trailing][k]
   self.pos += trim_symbol(trim).length()
   let b = end_text()
   let area : AreaRef? = if self.peek() is Some(c) &&
@@ -662,25 +659,14 @@ fn Parser::try_row_area(self : Parser, sheet : String?) -> Expr? {
 
 ///|
 fn Parser::row_part(self : Parser) -> (Int32, Bool)? {
-  let abs = self.peek() == Some('$')
-  if abs {
+  let start = self.pos
+  if self.peek() == Some('$') {
     self.pos += 1
   }
-  let start = self.pos
   while self.peek() is Some(c) && c >= '0' && c <= '9' {
     self.pos += 1
   }
-  if self.pos == start {
-    return None
-  }
-  let n = @string.parse_int(String::from_array(self.src[start:self.pos])) catch {
-    _ => return None
-  }
-  if n < 1 || n > @core.MAX_ROWS {
-    None
-  } else {
-    Some((n - 1, abs))
-  }
+  parse_row_part(String::from_array(self.src[start:self.pos]))
 }
 
 ///|
@@ -796,6 +782,16 @@ fn Parser::word(self : Parser) -> Expr raise ParseError {
     Some(_) => Name(String::from_array(w.to_array()[6:]))
     None => Name(w)
   }
+}
+
+///|
+/// 構文解析が定義された名前か束縛した名前（Expr::Name）として読む綴りか。数、`.`、`$` で始まる語、TRUE と FALSE、
+/// セルの参照に読める語は、ほかの式になる。
+fn is_name_spelling(w : String) -> Bool {
+  guard w.to_array().get(0) is Some(c) && is_word_char(c) else { return false }
+  !((c >= '0' && c <= '9') || c == '.' || c == '$') &&
+  !(w.to_upper() is ("TRUE" | "FALSE")) &&
+  parse_cell_addr(w) is None
 }
 
 ///|

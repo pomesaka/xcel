@@ -62,6 +62,7 @@ fn val_shape(v : Val) -> (Int32, Int32) {
   match v {
     Ref(_, r) => range_shape(r)
     Arr(rows) => (rows.length(), rows[0].length())
+    // 範囲の和は形を持たない。1×1 とし、値を読む所（grid）が #VALUE! にする
     Scalar(_) | Lambda(_) | Refs(_, _) => (1, 1)
   }
 }

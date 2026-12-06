@@ -120,6 +120,10 @@ test "LAMBDA は呼べば本体を評価し、呼ばずにセルに入れば #CA
     ("LAMBDA(x,[y],x)(1,2,3)", e(Value)),
     ("LAMBDA(x,[x],1)(1)", e(Value)),
     ("LAMBDA([A1],1)(1)", e(Value)),
+    // 省ける引数の名前も、普通の引数と同じく名前の綴りでなければ断る
+    ("LAMBDA(x,[TRUE],1)(1)", e(Value)),
+    ("LAMBDA(x,[1],1)(1)", e(Value)),
+    ("LAMBDA(x,[$A],1)(1)", e(Value)),
     // 誤り
     ("LAMBDA(x,x+1)", e(Calc)),
     ("LAMBDA(x,x+1)+1", e(Calc)),

@@ -128,9 +128,6 @@ fn write_expr(
         if binds_name(name, args, i) && a is Name(n) {
           buf.write_string("_xlpm.")
           buf.write_string(n)
-        } else if a is OptionalParam(n) {
-          buf.write_string("_xlop.")
-          buf.write_string(n)
         } else {
           write_expr(buf, a, 0, scope_at(name, args, i, scope))
         }

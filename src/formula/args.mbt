@@ -107,6 +107,7 @@ fn grid(v : Val, ctx : Ctx) -> Array[Array[@core.Value]] raise Fail {
     Scalar(Error(e)) => raise Fail(e)
     Scalar(x) => [[x]]
     Lambda(_) => raise Fail(Calc)
+    // FIXME: 範囲を 1 つの並びとして読む関数（LARGE、SMALL、RANK など）が範囲の和を受けるかは確かめていない
     Refs(_, _) => raise Fail(Value)
   }
 }

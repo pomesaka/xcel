@@ -134,8 +134,8 @@ fn fn_lambda(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
     // LET と違い "r" と "c" は断らない（MAKEARRAY の文書の例が LAMBDA(r,c,r*c) を使う）
     let (name, optional) = match args[i] {
       Name(name) => (name, false)
-      // Name と同じく、セルの参照に読める綴り（構文解析が Cell にする）は名前にならない
-      OptionalParam(name) if parse_cell_addr(name) is None => (name, true)
+      // 構文解析が Name にしない綴り（セルの参照、TRUE、数で始まる語など）は、Name と同じく名前にならない
+      OptionalParam(name) if is_name_spelling(name) => (name, true)
       _ => raise Fail(Value)
     }
     let lower = name.to_lower()
@@ -183,6 +183,8 @@ fn call_closure(c : Closure, vals : Array[Val], ctx : Ctx) -> Val raise Fail {
 ///|
 /// 引数を名前に束縛して本体を評価する。書かなかった後ろの引数は、省ける引数なら省いたことにし、省けない引数なら #VALUE!。
 /// 多すぎても #VALUE!（文書「引数の数が合わなければ #VALUE!」）。自分を呼ぶ再帰は、評価の深さの限り（eval）で #NUM! になる。
+/// FIXME: 省けない引数を省ける引数の後ろに置く `LAMBDA([y],x,x)` を Excel が断るかは確かめていない（xcel は受け、x を書かなければ #VALUE!）。
+/// FIXME: MAP、REDUCE などの文書は「LAMBDA の引数の数が違えば #VALUE!」と書く。省ける引数を数に入れず受けるかは確かめていない
 /// 本体は、作ったときの束縛とずらし方に、引数の名前を足して評価する。
 fn bind_and_call(
   c : Closure,
