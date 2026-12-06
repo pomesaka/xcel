@@ -327,8 +327,7 @@ test "set_locale: 組み込みの番号の表示が地域で変わり、numFmts 
     ("en", 2, "Unsupported"),
     ("ja", 1, "2026/1/5"),
     ("ja", 2, "2026年1月5日"),
-    // 和暦は日本語の地域でもまだ読めない
-    ("ja", 4, "Unsupported"),
+    ("ja", 4, "R8.1.5"),
     ("en", 1, "1/5/2026"),
   ]
   for c in cases {
