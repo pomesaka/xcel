@@ -67,6 +67,10 @@ let implemented_functions : Array[String] = [
   "ASC", "DBCS", "LENB", "LEFTB", "RIGHTB", "MIDB", "FINDB", "SEARCHB", "REPLACEB",
   // 数の書き方と数学の残り（numerals.mbt）
    "ROMAN", "ARABIC", "BASE", "DECIMAL", "MULTINOMIAL", "SERIESSUM", "SQRTPI",
+  // エンジニアリング（engineering.mbt、convert.mbt）
+   "BIN2DEC", "BIN2HEX", "BIN2OCT", "DEC2BIN", "DEC2HEX", "DEC2OCT", "HEX2BIN", "HEX2DEC",
+  "HEX2OCT", "OCT2BIN", "OCT2DEC", "OCT2HEX", "DELTA", "GESTEP", "ERF", "ERF.PRECISE",
+  "ERFC", "ERFC.PRECISE", "CONVERT",
 ]
 
 ///|
@@ -509,7 +513,7 @@ fn dispatch_more(
     f in [
       dispatch_stats, dispatch_distrib, dispatch_finance, dispatch_math, dispatch_info,
       dispatch_aggregate, dispatch_matrix, dispatch_database, dispatch_probability,
-      dispatch_regress, dispatch_text, dispatch_bytes, dispatch_numerals,
+      dispatch_regress, dispatch_text, dispatch_bytes, dispatch_numerals, dispatch_engineering,
     ] {
     if f(name, args, ctx) is Some(v) {
       return Some(v)
