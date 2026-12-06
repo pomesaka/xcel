@@ -37,6 +37,8 @@ pub fn date_to_serial(Int32, Int32, Int32) -> Int32?
 
 pub fn days_in_month(Int32, Int32) -> Int32
 
+pub fn decimal_digits(Double) -> (Array[Int32], Int32)
+
 pub fn end_of_month(Int32, Int32) -> Int32?
 
 pub fn filter_col_after(Range, Range, ArrayView[LineEdit], Int32) -> Int32?

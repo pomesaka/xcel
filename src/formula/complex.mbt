@@ -341,7 +341,17 @@ fn cx_unary(name : String, z : Cx) -> Cx raise Fail {
       }
       { re: @math.sin(2.0 * x) / d, im: -@math.sinh(2.0 * y) / d, }
     }
-    "IMSEC" => cx_div(one, cos)
+    "IMSEC" => {
+      // sec(x+iy) = (2 cos x cosh y + i 2 sin x sinh y) / (cos 2x + cosh 2y)。1/cos で割ると文書の例と実部の桁が違った
+      let d = @math.cos(2.0 * x) + @math.cosh(2.0 * y)
+      if d == 0.0 {
+        raise Fail(Num)
+      }
+      {
+        re: 2.0 * @math.cos(x) * @math.cosh(y) / d,
+        im: 2.0 * @math.sin(x) * @math.sinh(y) / d,
+      }
+    }
     "IMCSC" => cx_div(one, sin)
     "IMSINH" => sinh
     "IMCOSH" => cosh

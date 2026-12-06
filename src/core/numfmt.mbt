@@ -887,51 +887,6 @@ fn NumFmt::format_number(self : NumFmt, x : Double, locale : Locale) -> Display 
 }
 
 ///|
-/// 10 進の有効数字 15 桁（Excel が値として保つ桁）。x = 0.digits × 10^point。
-/// digits の末尾の 0 は落とす。x が 0 なら digits は空。
-fn decimal_digits(x : Double) -> (Array[Int32], Int32) {
-  if x == 0.0 {
-    return ([], 0)
-  }
-  let mut e = @math.log10(x).floor().to_int()
-  let scaled = fn(e : Int32) -> Double {
-    // x / 10^(e-14) を、10 の累乗の誤差が少ない向きで計算する。10^k は k が 308 を超えると
-    // 無限大になるので（1e-300 の k は 314）、2 回に分けて掛ける。
-    let k = 14 - e
-    if k > 300 {
-      x * @math.pow(10.0, 300.0) * @math.pow(10.0, (k - 300).to_double())
-    } else if k >= 0 {
-      x * @math.pow(10.0, k.to_double())
-    } else {
-      x / @math.pow(10.0, (-k).to_double())
-    }
-  }
-  let mut m = scaled(e)
-  if m >= 1.0e15 {
-    e = e + 1
-    m = scaled(e)
-  } else if m < 1.0e14 {
-    e = e - 1
-    m = scaled(e)
-  }
-  let mut n = m.round().to_int64()
-  let mut point = e + 1
-  if n >= 1000000000000000L {
-    n = n / 10L
-    point = point + 1
-  }
-  let s = n.to_string()
-  let ds : Array[Int32] = []
-  for c in s {
-    ds.push(c.to_int() - 48)
-  }
-  while ds.length() > 0 && ds[ds.length() - 1] == 0 {
-    let _ = ds.pop()
-  }
-  (ds, point)
-}
-
-///|
 /// 0.digits × 10^point を小数 d 桁に四捨五入し、整数部（0 なら "0"）と小数部（d 桁）を返す。
 fn round_decimal(
   ds : Array[Int32],
