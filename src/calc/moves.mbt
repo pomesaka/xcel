@@ -1,8 +1,9 @@
 ///|
-/// 範囲の移動（@core.RangeMove。Excel の切り取りと貼り付け）を当て、依存を作り直し、要る式だけを計算し直す。
+/// 範囲の移動（@core.RangeMove。Excel の切り取りと貼り付け）を当て、変わった式の依存を登録し直し、要る式だけを計算し直す。
 /// 計算し直すのは、参照が動いて綴りの変わった式、動いた式、先の範囲とこぼれた範囲が重なる式（塞がれて #SPILL! になる）、
-/// 空いた元の範囲に塞がれていたこぼれる式、移動の前と後に元の範囲と先の範囲を読む式（名前を通して読む式も）、
-/// 綴りの変わった名前を使う式と、それらの下流。依存を作り直すので、評価で決まる参照と揮発性の関数は全部計算し直す。
+/// 空いた元の範囲に塞がれていたこぼれる式、移動の前と後に元の範囲と先の範囲を読む式（名前を通して読む式と、評価で決まる参照で
+/// 読む式も）、綴りの変わった名前を使う式と、揮発性の関数と、それらの下流。名前が変わったときは依存を全部作り直すので、
+/// 評価で決まる参照を持つ式も全部計算し直す。
 /// 書き戻せない移動（表やメモのあるシートなど）も通るので、受ける口（サーバー）は先に src/xlsx の Book::check_move で確かめる。
 /// 元に戻すための控え（Calc::undo_move に渡す）も返す。
 pub fn Calc::move_range(
@@ -10,10 +11,11 @@ pub fn Calc::move_range(
   mv : @core.RangeMove,
 ) -> Result[(Report, @core.MoveReport, @core.MovedRange), CalcError] {
   let (report, moved_report, moved) = match
-    self.after_move(mv, mv => {
+    self.after_move(mv, (mv, reach) => {
       self.book.move_with_undo(
         mv,
         @formula.move_rewrite(mv, read=self.reader()),
+        reach~,
       )
     }) {
     Ok(r) => r
@@ -41,8 +43,12 @@ pub fn Calc::undo_move(
   self : Calc,
   moved : @core.MovedRange,
 ) -> Result[(Report, @core.MoveReport, Array[@core.NotRestored]), CalcError] {
-  self.after_move(moved.restoring_move(), mv => {
-    self.book.undo_move(moved, @formula.move_rewrite(mv, read=self.reader()))
+  self.after_move(moved.restoring_move(), (mv, reach) => {
+    self.book.undo_move(
+      moved,
+      @formula.move_rewrite(mv, read=self.reader()),
+      reach~,
+    )
   })
 }
 
@@ -52,7 +58,10 @@ pub fn Calc::undo_move(
 fn[T] Calc::after_move(
   self : Calc,
   mv : @core.RangeMove,
-  apply : (@core.RangeMove) -> Result[(@core.MoveReport, T), @core.ModelError],
+  apply : (@core.RangeMove, @core.MoveReach) -> Result[
+    (@core.MoveReport, T),
+    @core.ModelError,
+  ],
 ) -> Result[(Report, @core.MoveReport, T), CalcError] {
   guard self.canonical(mv.from_sheet) is Some(from_sheet) else {
     return Err(NoSheet(mv.from_sheet))
@@ -83,7 +92,7 @@ fn[T] Calc::after_move(
     dependents_in_range(self.dynamic_index, r.0, r.1, add_reader)
   }
   let names_before = self.book.defined_names()
-  let (report, extra) = match apply(mv) {
+  let (report, extra) = match apply(mv, self.move_reach(mv)) {
     Ok(r) => r
     Err(e) => return Err(Model(e))
   }
@@ -162,7 +171,12 @@ fn[T] Calc::after_move(
     })
     .map(a => a.owner)
   self.extents.clear()
-  self.build()
+  // 名前が変わると、名前を通して読む式の依存も変わるので、全部を作り直す
+  if self.book.defined_names() == names_before {
+    self.reregister_moved(from_sheet, mv.from, to_sheet, dest, report)
+  } else {
+    self.build()
+  }
   // 循環のセルと計算したセルの控えを、移動の後の番地に移す。上書きされたセルは外す。式が変わったセルは下の計算が決め直す
   self.shift_marks(k => {
     match mv.moved(k.sheet, k.at) {
@@ -211,6 +225,80 @@ fn[T] Calc::after_move(
     changed_ranges=report.changed,
   )
   Ok((self.with_cleared(recalc, cleared), report, extra))
+}
+
+///|
+/// 範囲の移動の後に、式の変わりうるセルだけを登録し直す（Calc::build の代わり）。式が変わりうるのは、
+/// 元と先の範囲のセル（動いたか、消えたか、置かれた）と、綴りの変わった式（report.rewritten）だけ。
+/// 名前が変わったときは使わない（名前を通して読む式の依存が変わる）。
+fn Calc::reregister_moved(
+  self : Calc,
+  from_sheet : String,
+  from : @core.Range,
+  to_sheet : String,
+  dest : @core.Range,
+  report : @core.MoveReport,
+) -> Unit {
+  let in_ranges = (k : CellKey) => {
+    (k.sheet == from_sheet && from.contains(k.at)) ||
+    (k.sheet == to_sheet && dest.contains(k.at))
+  }
+  let keys : @hashset.HashSet[CellKey] = @hashset.HashSet([])
+  for k, _ in self.formulas {
+    if in_ranges(k) {
+      keys.insert(k)
+    }
+  }
+  for k, _ in self.skipped {
+    if in_ranges(k) {
+      keys.insert(k)
+    }
+  }
+  for r in [(from_sheet, from), (to_sheet, dest)] {
+    if self.sheets.get(r.0) is Some(s) {
+      for p in s.cells_within(r.1) {
+        if p.1.formula is Some(_) {
+          keys.insert({ sheet: r.0, at: p.0, })
+        }
+      }
+    }
+  }
+  for f in report.rewritten {
+    if self.canonical(f.sheet) is Some(sheet) {
+      keys.insert({ sheet, at: f.at, })
+    }
+  }
+  for k in keys {
+    self.unindex(k)
+    self.formulas.remove(k)
+    self.skipped.remove(k)
+  }
+  self.arrays.retain(a => !keys.contains(a.owner))
+  for k in keys {
+    if self.sheets.get(k.sheet).bind(s => s.get(k.at))
+      is Some({ formula: Some(f), .. }) {
+      self.register(k, f)
+    }
+  }
+  self.graph_version += 1
+}
+
+///|
+/// 範囲の移動（シート名はブックの綴り）で、元と先の範囲の外で apply_move が見るセル（@core.MoveReach）。
+/// 綴りが変わりうるのは、元か先の範囲を参照する式だけなので、静的な参照の逆引きから引く（名前を通して読む式も入るが、
+/// 余分なだけで害は無い）。読む先の分からない計算しない式と、配列数式とこぼれる式の持ち主は、全部入れる。
+fn Calc::move_reach(self : Calc, mv : @core.RangeMove) -> @core.MoveReach {
+  let out : Array[(String, @core.CellRef)] = []
+  let add = (k : CellKey) => out.push((k.sheet, k.at))
+  dependents_in_range(self.index, mv.from_sheet, mv.from, add)
+  dependents_in_range(self.index, mv.to_sheet, mv.dest(), add)
+  for k, _ in self.skipped {
+    add(k)
+  }
+  for a in self.arrays {
+    add(a.owner)
+  }
+  Cells(out)
 }
 
 ///|

@@ -118,6 +118,26 @@ pub fn LineStyle::parse(s : StringView) -> LineStyle? {
 }
 
 ///|
+/// `style` の属性の値。LineStyle::parse の逆。
+pub fn LineStyle::to_attr(self : LineStyle) -> String {
+  match self {
+    Thin => "thin"
+    Medium => "medium"
+    Thick => "thick"
+    Hair => "hair"
+    Dotted => "dotted"
+    Dashed => "dashed"
+    DashDot => "dashDot"
+    DashDotDot => "dashDotDot"
+    Double => "double"
+    MediumDashed => "mediumDashed"
+    MediumDashDot => "mediumDashDot"
+    MediumDashDotDot => "mediumDashDotDot"
+    SlantDashDot => "slantDashDot"
+  }
+}
+
+///|
 /// 横の揃え。xlsx の ST_HorizontalAlignment。
 #derive(Eq, Debug)
 pub(all) enum HAlign {
@@ -192,6 +212,10 @@ pub struct StyleTable {
   priv mut xf_kin : Array[Int32]
   /// 読んだフォントごとの組の番号。太字のほか（大きさ、名前、下線など）が同じフォントは同じ組
   priv mut font_kin : Array[Int32]
+  /// with_format で足した罫線の番号から、元にした罫線の番号へ。保存は元の `<border>` を写して 4 辺だけを替える
+  priv derived_borders : Map[Int32, Int32]
+  /// 読んだ罫線ごとの組の番号。4 辺のほか（斜線、diagonalUp など、モデルが持たない部分）が同じ罫線は同じ組
+  priv mut border_kin : Array[Int32]
   /// 色を #RRGGBB に直す表。theme1.xml の clrScheme と styles.xml の indexedColors の写し。
   priv mut colors : ColorContext
 }
@@ -212,6 +236,8 @@ pub fn StyleTable::new() -> StyleTable {
     derived_fonts: Map([]),
     xf_kin: [],
     font_kin: [],
+    derived_borders: Map([]),
+    border_kin: [],
     colors: { theme: [], indexed: None, },
   }
 }
@@ -327,10 +353,18 @@ pub(all) struct FormatPatch {
 }
 
 ///|
+/// どの項目も替えない指定。
+pub fn FormatPatch::none() -> FormatPatch {
+  { num_fmt: None, bold: None, fill: None, horizontal: None, wrap: None, }
+}
+
+///|
 /// 書式 style の、patch に書いた項目だけを替えた書式の番号。何も変わらなければ style（表に無ければ 0）を返す。
 /// - 表示の形式は、言語に依らない組み込みの番号か numFmts に同じ文字があればその番号、無ければ 164 以上の空いた番号に足す
 /// - 太字は、読んだフォントのうち同じ組（set_kin）で同じ中身のものがあればそれ、無ければ元のフォントを写して太字だけ替えたフォントを足す
 /// - 塗りは、同じ値の塗りが表にあればそれを使い、無ければ足す
+/// - 罫線は、border（セルごとの辺の替え方。範囲の操作は border_patches で開いてから渡す）を今の罫線に当て、
+///   border_with で番号を決める
 /// - 書式は、読んだ書式のうち元と同じ組で同じ中身のもの、同じ元から前に足したものの順に探し、無ければ足す（with_num_fmt と同じ）
 ///
 /// 表示の形式の文字が読めなければ Err（何も足さない）。
@@ -339,6 +373,7 @@ pub fn StyleTable::with_format(
   self : StyleTable,
   style : Int32,
   patch : FormatPatch,
+  border? : BorderPatch,
 ) -> Result[Int32, NumFmtError] {
   let cur_style = self.in_table(style)
   let cur = self.cell_formats[cur_style]
@@ -358,11 +393,15 @@ pub fn StyleTable::with_format(
     Some(f) => self.fill_id_for(f.to_fill())
     None => cur.fill_id
   }
-  let next = {
-    ..cur,
+  let border_id = match border {
+    Some(b) => self.border_with(cur.border_id, b)
+    None => cur.border_id
+  }
+  let next : CellFormat = {
     num_fmt_id,
     font_id,
     fill_id,
+    border_id,
     horizontal: patch.horizontal.unwrap_or(cur.horizontal),
     wrap: patch.wrap.unwrap_or(cur.wrap),
   }
@@ -390,14 +429,16 @@ fn StyleTable::base_of(self : StyleTable, style : Int32) -> Int32 {
 }
 
 ///|
-/// 読んだ xf と読んだフォントの組の番号を入れる。xfs と fonts は、読んだ順の各項目の組の番号（同じ番号は同じ組）。
+/// 読んだ xf、フォント、罫線の組の番号を入れる。xfs、fonts、borders は、読んだ順の各項目の組の番号（同じ番号は同じ組）。
 pub fn StyleTable::set_kin(
   self : StyleTable,
   xfs~ : Array[Int32],
   fonts~ : Array[Int32],
+  borders~ : Array[Int32] = [],
 ) -> Unit {
   self.xf_kin = xfs
   self.font_kin = fonts
+  self.border_kin = borders
 }
 
 ///|
@@ -579,6 +620,53 @@ fn StyleTable::fill_id_for(self : StyleTable, f : Fill) -> Int32 {
       self.fills.length() - 1
     }
   }
+}
+
+///|
+/// 罫線 border_id に替え方 patch を当てた罫線の番号。font_with_bold と同じく、読んだ罫線のうち同じ組（set_kin）で
+/// 同じ 4 辺のもの、同じ元から前に足したものの順に探し、無ければ元の罫線を元にして後ろに足す（元の罫線は書き換えない）。
+/// 組で探すのは、モデルが持たない斜線などを持つ罫線を、4 辺が同じだけで選ばないため。
+/// 表に無い番号（xf の borderId が borders の外）は 0 番として扱う。
+fn StyleTable::border_with(
+  self : StyleTable,
+  border_id : Int32,
+  patch : BorderPatch,
+) -> Int32 {
+  let id = if border_id >= 0 && border_id < self.borders.length() {
+    border_id
+  } else {
+    0
+  }
+  let b = patch.apply(self.borders[id])
+  if b == self.borders[id] {
+    return id
+  }
+  let base = self.derived_borders.get(id).unwrap_or(id)
+  for i, g in self.borders {
+    if g == b &&
+      !self.derived_borders.contains(i) &&
+      same_kin(self.border_kin, i, base) {
+      return i
+    }
+  }
+  for i, x in self.derived_borders {
+    if x == base && self.borders[i] == b {
+      return i
+    }
+  }
+  let i = self.borders.length()
+  self.borders.push(b)
+  self.derived_borders.set(i, base)
+  i
+}
+
+///|
+/// with_format で足した罫線なら、元にした罫線の番号。
+pub fn StyleTable::border_derived_from(
+  self : StyleTable,
+  border : Int32,
+) -> Int32? {
+  self.derived_borders.get(border)
 }
 
 ///|

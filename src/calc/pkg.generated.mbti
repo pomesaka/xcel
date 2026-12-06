@@ -43,6 +43,7 @@ pub(all) enum CalcError {
   PartOfArray(CellKey)
   Model(@core.ModelError)
   KeptFilter(String)
+  ShiftsReadTable(String)
 }
 
 #derive(Compare, Eq, Hash, @debug.Debug)

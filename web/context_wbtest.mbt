@@ -46,17 +46,104 @@ test "lines_target: 丸ごと選んだ行か列に入っていればその全部
 
 ///|
 test "menu_items: 複数の行の数と、列の向きの言葉" {
-  assert_eq(menu_items(Lines(axis=Rows, at=0, count=3)).map(p => p.1), [
+  assert_eq(menu_items(Lines(axis=Rows, at=0, count=3)).map(i => i.label), [
     "上に行を挿入 3 行", "行を削除 3 行", "行を隠す", "行を表示する",
     "行の高さ…",
   ])
   assert_eq(
-    menu_items(Lines(axis=Cols, at=0, count=1))[0].1,
+    menu_items(Lines(axis=Cols, at=0, count=1))[0].label,
     "左に列を挿入",
   )
-  assert_eq(menu_items(Cells({ r0: 0, c0: 0, r1: 0, c1: 0, })).map(p => p.0), [
-    "sort-asc", "sort-desc",
+  assert_eq(menu_items(Lines(axis=Rows, at=0, count=1)).map(i => i.danger), [
+    false, true, false, false, false,
   ])
+}
+
+///|
+test "menu_items: セルのメニューの並び、キー、区切り" {
+  // (動作, キー, 前に区切り線)
+  let want = [
+    ("cut", "⌘X", false),
+    ("copy", "⌘C", false),
+    ("paste", "⌘V", false),
+    ("insert", "", true),
+    ("delete", "", false),
+    ("clear", "Delete", false),
+    ("sort-asc", "", true),
+    ("sort-desc", "", false),
+    ("comment", "⌘⌥M", true),
+    ("format", "", true),
+  ]
+  assert_eq(
+    menu_items(Cells({ r0: 0, c0: 0, r1: 0, c1: 0, })).map(i => {
+      (i.act, i.key, i.sep)
+    }),
+    want,
+  )
+  // styles.xml の無いブックは書式を変えられないので、「セルの書式…」を出さない
+  assert_eq(
+    menu_items(Cells({ r0: 0, c0: 0, r1: 0, c1: 0, }), can_format=false).map(i => {
+      i.act
+    }),
+    want.map(w => w.0).filter(a => a != "format"),
+  )
+}
+
+///|
+test "menu_items: 挿入と削除の 2 段目は、選んだ範囲の行と列の数" {
+  let m : Merge = { r0: 2, c0: 1, r1: 4, c1: 1, }
+  // (挿入か, 期待の (動作, 見出し, 危ないか))
+  let cases : Array[(Bool, Array[(String, String, Bool)])] = [
+    (
+      true,
+      [
+        ("right", "セルを右へずらす", false),
+        ("down", "セルを下へずらす", false),
+        ("rows", "上に行を挿入 3 行", false),
+        ("cols", "左に列を挿入", false),
+      ],
+    ),
+    (
+      false,
+      [
+        ("left", "セルを左へ詰める", true),
+        ("up", "セルを上へ詰める", true),
+        ("rows", "行を削除 3 行", true),
+        ("cols", "列を削除", true),
+      ],
+    ),
+  ]
+  for c in cases {
+    assert_eq(
+      menu_items(if c.0 { InsertLines(m) } else { DeleteLines(m) }).map(i => {
+        (i.act, i.label, i.danger)
+      }),
+      c.1,
+      msg=c.0.to_string(),
+    )
+  }
+}
+
+///|
+test "second_step: 行か列は選んだ範囲を丸ごと、ずらす向きは挿入と削除で受ける向きだけ" {
+  let m : Merge = { r0: 2, c0: 1, r1: 4, c1: 3, }
+  let range = @core.Range::parse("B3:D5").unwrap()
+  // (act, 挿入か, 期待)
+  let cases : Array[(String, Bool, SecondStep?)] = [
+    ("rows", true, Some(WholeLines(axis=Rows, at=2, count=3))),
+    ("cols", false, Some(WholeLines(axis=Cols, at=1, count=3))),
+    ("right", true, Some(ShiftCells(range, Right))),
+    ("down", true, Some(ShiftCells(range, Down))),
+    ("left", false, Some(ShiftCells(range, Left))),
+    ("up", false, Some(ShiftCells(range, Up))),
+    // 挿入で詰める向き、削除でずらす向きは受けない
+    ("up", true, None),
+    ("right", false, None),
+    ("sort-asc", true, None),
+  ]
+  for c in cases {
+    assert_eq(second_step(m, c.0, c.1), c.2, msg="\{c.0} \{c.1}")
+  }
 }
 
 ///|

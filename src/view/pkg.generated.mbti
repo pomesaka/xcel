@@ -18,6 +18,8 @@ pub const FLAG_BOLD : Int32 = 1
 
 pub const FLAG_ITALIC : Int32 = 2
 
+pub const FLAG_NOTE : Int32 = 64
+
 pub const FLAG_NUMBER : Int32 = 16
 
 pub const FLAG_WRAP : Int32 = 32
@@ -30,6 +32,10 @@ pub fn axis_name(@core.Axis) -> String
 
 pub fn border_json(@core.Border, @core.ColorContext) -> @json.Json
 
+pub fn border_line_name(@core.BorderLine) -> String
+
+pub fn border_op_name(@core.BorderOp) -> String
+
 pub fn call_at(String, Int32) -> (String, Int32)?
 
 pub fn cell_align(@core.HAlign, @core.Value) -> Align
@@ -39,6 +45,8 @@ pub fn cell_format(@core.Workbook, @core.Cell?, @core.ColorContext) -> CellForma
 pub fn cell_view(@core.Workbook, @core.Sheet, @core.CellRef) -> CellView?
 
 pub let cell_write_limit : Int32
+
+pub fn cells_edit_path(Bool) -> String
 
 pub fn cf_rule_json(@core.CfEntry, @core.StyleTable) -> @json.Json
 
@@ -100,9 +108,13 @@ pub fn is_formula_text(String) -> Bool
 
 pub fn keyed_set_json(sheet~ : String, key~ : String, value~ : String, column~ : String, entry~ : Entry, num_fmt~ : @core.NumFmtSpec?, header~ : HeaderRows?) -> @json.Json
 
+pub fn kind_write_of_cell(@core.Cell?) -> FormulaKindWrite?
+
 pub fn line_edit_json(@core.LineEdit) -> @json.Json
 
 pub fn line_edit_path(@core.LineEdit) -> String
+
+pub fn line_edit_refusal(@core.ModelError) -> String?
 
 pub fn line_edit_route(String) -> ((Int32, Int32) -> @core.LineEdit)?
 
@@ -118,9 +130,19 @@ pub fn merge_path(MergeOp) -> String
 
 pub fn merge_route(String) -> MergeOp?
 
+pub fn note_json(@core.Note) -> @json.Json
+
+pub fn notes_json(@core.Sheet, range? : @core.Range) -> @json.Json
+
 pub fn parse_align(String) -> @core.HAlign?
 
 pub fn parse_autofilter_body(@json.Json, (String) -> @core.AutoFilter?) -> Result[AutoFilterBody, String]
+
+pub fn parse_border_line(String) -> @core.BorderLine?
+
+pub fn parse_border_op(String) -> @core.BorderOp?
+
+pub fn parse_cells_body(@json.Json, Bool) -> Result[CellsBody, String]
 
 pub fn parse_cf_rule(@json.Json, @core.StyleTable) -> Result[CfRuleSpec, String]
 
@@ -144,6 +166,8 @@ pub fn parse_merge_body(@json.Json, MergeOp) -> Result[MergeBody, String]
 
 pub fn parse_move_body(@json.Json) -> Result[MoveBody, String]
 
+pub fn parse_range_border(String?, String?) -> Result[@core.RangeBorder?, String]
+
 pub fn parse_read_query(@json.Json) -> Result[ReadQuery, String]
 
 pub fn parse_row_number(StringView) -> Int32?
@@ -155,6 +179,8 @@ pub fn parse_rule_body(@json.Json, RuleOp) -> Result[RuleBody, String]
 pub fn parse_set_body(@json.Json) -> Result[SetBody, String]
 
 pub fn parse_sheet_body(@json.Json, SheetOp) -> Result[SheetBody, String]
+
+pub fn parse_shift(String, Bool) -> Result[@core.CellShift, String]
 
 pub fn parse_size_body(@json.Json, @core.Axis) -> Result[SizeBody, String]
 
@@ -197,6 +223,8 @@ pub fn sheet_op_name(SheetOp) -> String
 pub fn sheet_path(SheetOp) -> String
 
 pub fn sheet_route(String) -> SheetOp?
+
+pub fn shift_name(@core.CellShift) -> String
 
 pub fn size_json(Double?) -> @json.Json
 
@@ -274,7 +302,17 @@ pub(all) struct CellWrite {
   entry : Entry
   expect : Entry?
   style : StyleWrite?
+  kind : FormulaKindWrite?
 }
+
+pub(all) struct CellsBody {
+  sheet : String
+  range : @core.Range
+  shift : @core.CellShift
+  base : Int32?
+}
+pub fn CellsBody::edit(Self) -> @core.LineEdit
+pub fn CellsBody::to_json(Self) -> @json.Json
 
 #derive(Eq, @debug.Debug)
 pub(all) enum CfFormat {
@@ -380,10 +418,17 @@ pub fn FlatValue::key_text(Self) -> String
 
 #derive(Eq, @debug.Debug)
 pub(all) enum FormatBody {
-  Apply(sheet~ : String, range~ : @core.Range, patch~ : @core.FormatPatch, client~ : String, base~ : Int32?)
+  Apply(sheet~ : String, range~ : @core.Range, patch~ : @core.FormatPatch, border~ : @core.RangeBorder?, client~ : String, base~ : Int32?)
   Restore(sheet~ : String, items~ : Array[StyleRestore], client~ : String, base~ : Int32?)
 }
 pub fn FormatBody::to_json(Self) -> @json.Json
+
+#derive(Eq, @debug.Debug)
+pub(all) enum FormulaKindWrite {
+  Normal
+  Spill
+}
+pub fn FormulaKindWrite::to_json(Self) -> @json.Json
 
 #derive(Eq, @debug.Debug)
 pub(all) struct FormulaRef {
@@ -596,6 +641,7 @@ pub(all) struct SizeBody {
   count : Int32
   size : Double?
   expect : Double??
+  fit : Bool
   base : Int32?
 }
 pub fn SizeBody::to_json(Self) -> @json.Json
@@ -671,6 +717,7 @@ pub(all) struct Written {
   after : Entry
   style_before : Int32?
   style_after : Int32?
+  before_kind : FormulaKindWrite?
 }
 pub fn Written::to_json(Self) -> @json.Json
 

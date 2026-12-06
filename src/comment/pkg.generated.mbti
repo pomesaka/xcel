@@ -40,6 +40,7 @@ pub struct Comment {
 }
 pub fn Comment::from_json(@json.Json) -> Self raise CommentError
 pub fn Comment::payload(Self, book~ : String, at~ : String, cells~ : Array[@json.Json], cells_truncated~ : Bool) -> @json.Json raise CommentError
+pub fn Comment::resolved_payload(Self, book~ : String, at~ : String) -> @json.Json
 pub fn Comment::to_json(Self) -> @json.Json
 pub fn Comment::waiting(Self) -> Bool
 
@@ -65,6 +66,7 @@ pub fn Comments::sort_rows(Self, @core.RowOrder) -> Array[String]
 pub fn Comments::to_file_json(Self, ArrayView[BookEdit]) -> @json.Json
 pub fn Comments::to_json(Self) -> @json.Json
 pub fn Comments::undo_delete(Self, DeletedComments, @core.LineEdit) -> Array[String]
+pub fn Comments::unsent_asks(Self) -> Array[Comment]
 
 pub struct DeletedComments {
   sheet : String

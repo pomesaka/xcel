@@ -86,7 +86,13 @@ fn ShiftMemo::collect(
     | Missing
     | OptionalParam(_) => Fixed
     Cell(_, a) => axis_of(!a.row_abs, !a.col_abs)
-    Area(_, _) | Ref3d(_, _) | Union(_) | Name(_) | Apply(_, _) => {
+    // 構造化参照は、#This Row と表の名前を省いた形が式のセルで決まるので、行にも列にもよるとする
+    Area(_, _)
+    | Ref3d(_, _)
+    | Union(_)
+    | Name(_)
+    | Apply(_, _)
+    | Structured(_) => {
       // 中の部分木は控えられることがあるので、子は見る
       if e is (Union(xs) | Apply(_, xs)) {
         for x in xs {

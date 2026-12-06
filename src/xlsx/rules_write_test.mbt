@@ -148,7 +148,7 @@ test "行の挿入と規則の変更を同じ保存で混ぜても、両方が�
   for first in [true, false] {
     let book = @xlsx.Book::open(@testbook.sample())
     let wb = book.workbook
-    let edit : @core.LineEdit = Insert(axis=Rows, at=1, count=1)
+    let edit : @core.LineEdit = Insert(axis=Rows, at=1, count=1, across=Whole)
     let insert = () => {
       wb
       .apply_line_edit(

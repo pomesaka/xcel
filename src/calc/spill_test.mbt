@@ -370,9 +370,9 @@ test "行と列の編集: 範囲の外ならずらし、範囲の中なら計算
     let f = if axis is Rows { "SEQUENCE(3)" } else { "SEQUENCE(1,3)" }
     set_spill(calc, "B2", f) |> ignore
     let edit : @core.LineEdit = if insert {
-      Insert(axis~, at~, count=1)
+      Insert(axis~, at~, count=1, across=Whole)
     } else {
-      Delete(axis~, at~, count=1)
+      Delete(axis~, at~, count=1, across=Whole)
     }
     calc.edit_lines("Sheet1", edit).unwrap() |> ignore
     if owner != "" {
@@ -389,7 +389,10 @@ test "行の編集で作り直した後も、塞いでいたセルを空けれ�
   let calc = @calc.Calc::new(book, today=0)
   set_spill(calc, "C1", "SEQUENCE(3)") |> ignore
   assert_eq(value(book, "C1"), Error(Spill))
-  calc.edit_lines("Sheet1", Insert(axis=Rows, at=9, count=1)).unwrap() |> ignore
+  calc
+  .edit_lines("Sheet1", Insert(axis=Rows, at=9, count=1, across=Whole))
+  .unwrap()
+  |> ignore
   set_value(calc, "C3", Empty) |> ignore
   assert_eq(spill_range(book, "C1"), "C1:C3")
   assert_eq(value(book, "C3"), n(3.0))
@@ -512,25 +515,25 @@ test "A1# を読む式は、行の編集の後も持ち主を指す" {
   let cases : Array[(String, @core.LineEdit, String, @core.Value)] = [
     (
       "持ち主の上に行を足す",
-      Insert(axis=Rows, at=0, count=1),
+      Insert(axis=Rows, at=0, count=1, across=Whole),
       "SUM(_xlfn.ANCHORARRAY(Sheet1!A2))",
       n(6.0),
     ),
     (
       "範囲の中に行を足す",
-      Insert(axis=Rows, at=1, count=1),
+      Insert(axis=Rows, at=1, count=1, across=Whole),
       "SUM(Sheet1!A1#)",
       n(6.0),
     ),
     (
       "持ち主の行を消す",
-      Delete(axis=Rows, at=0, count=1),
+      Delete(axis=Rows, at=0, count=1, across=Whole),
       "SUM(_xlfn.ANCHORARRAY(#REF!))",
       Error(Ref),
     ),
     (
       "持ち主の前に列を足す",
-      Insert(axis=Cols, at=0, count=1),
+      Insert(axis=Cols, at=0, count=1, across=Whole),
       "SUM(_xlfn.ANCHORARRAY(Sheet1!B1))",
       n(6.0),
     ),

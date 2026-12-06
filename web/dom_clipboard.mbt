@@ -44,3 +44,23 @@ extern "js" fn xcel_payload_of_html(html : String) -> String =
   #|  const t = new DOMParser().parseFromString(html, "text/html").querySelector("table[data-xcel]");
   #|  return t ? t.getAttribute("data-xcel") : "";
   #|}
+
+///|
+/// クリップボードを navigator.clipboard.read で読む（メニューの「貼り付け」）。読めたら on_ok(html, text)。
+/// 許可が無いか、ブラウザが読ませなければ on_fail(理由)。
+extern "js" fn clipboard_read(
+  on_ok : (String, String) -> Unit,
+  on_fail : (String) -> Unit,
+) -> Unit =
+  #|(on_ok, on_fail) => {
+  #|  const fail = (e) => on_fail(String(e && e.message || e));
+  #|  if (!navigator.clipboard || !navigator.clipboard.read) { fail("このブラウザはクリップボードを読ませない"); return; }
+  #|  navigator.clipboard.read().then(async (items) => {
+  #|    let html = "", text = "";
+  #|    for (const it of items) {
+  #|      if (!html && it.types.includes("text/html")) html = await (await it.getType("text/html")).text();
+  #|      if (!text && it.types.includes("text/plain")) text = await (await it.getType("text/plain")).text();
+  #|    }
+  #|    on_ok(html, text);
+  #|  }).catch(fail);
+  #|}

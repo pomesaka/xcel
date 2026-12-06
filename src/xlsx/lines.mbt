@@ -33,15 +33,22 @@ fn moves_of(
 
 ///|
 fn map_row(moves : Array[@core.LineEdit], row : Int32) -> Int32? {
-  @core.index_after(moves[:], Rows, row)
+  @core.whole_index_after(moves[:], Rows, row)
 }
 
 ///|
+/// 部品の中のセルの文字が書き戻す位置。行全体と列全体の編集だけで動かす（map_row と同じ）。
+/// 帯の編集（セルの挿入と削除）で動いたセルは、ここで動かさず、元の位置と新しい位置の両方を変わったセルとして
+/// モデルから書き直す。WHY: 部品の文字は行ごとに並び、行をまたいでセルの文字を移す作りが無い
 fn map_cell(
   moves : Array[@core.LineEdit],
   at : @core.CellRef,
 ) -> @core.CellRef? {
-  @core.cell_after(moves[:], at)
+  guard map_row(moves, at.row) is Some(row) &&
+    @core.whole_index_after(moves[:], Cols, at.col) is Some(col) else {
+    return None
+  }
+  Some({ row, col, })
 }
 
 ///|
@@ -56,7 +63,7 @@ fn cols_moving(
   }
   let moved = orig
     .cells()
-    .any(p => @core.index_after(cols[:], Cols, p.0.col) != Some(p.0.col))
+    .any(p => @core.whole_index_after(cols[:], Cols, p.0.col) != Some(p.0.col))
   if moved {
     cols
   } else {
@@ -293,7 +300,7 @@ fn shared_plan(
     let before = base.get(anchor).bind(c => c.formula)
     let after = cur.get(anchor).bind(c => c.formula)
     if moves.is_empty() {
-      if before != after {
+      if !same_formula(before, after) {
         expand()
       }
       continue
@@ -361,8 +368,11 @@ fn row_attrs(row : Int32, info : @core.RowInfo?) -> String {
   if i.style is Some(s) {
     buf.write_string(" s=\"\{s}\" customFormat=\"1\"")
   }
-  if i.height is Some(h) {
-    buf.write_string(" ht=\"\{number_text_plain(h)}\" customHeight=\"1\"")
+  match i.height {
+    Some(Custom(h)) =>
+      buf.write_string(" ht=\"\{number_text_plain(h)}\" customHeight=\"1\"")
+    Some(Fitted(h)) => buf.write_string(" ht=\"\{number_text_plain(h)}\"")
+    None => ()
   }
   if i.hidden {
     buf.write_string(" hidden=\"1\"")
@@ -453,7 +463,8 @@ fn part_edits(
   let top = top_level(part, src)
   let out : Array[(Int32, Int32, String)] = []
   let slice = (s : Span) => src.slice(s.start, s.end)
-  let cols_move = moves.iter().any(e => e.axis() is Cols)
+  // 列全体を動かす編集。帯の列の編集は、列の情報と列の改ページを動かさない
+  let cols_move = moves.iter().any(e => e.axis() is Cols && e.across() is Whole)
   check_sheet_movable(
     part,
     src,
@@ -477,7 +488,8 @@ fn part_edits(
       "autoFilter" => {
         let text = slice(c.span)
         // 絞り込みの列の番号は、範囲が変わらなくても列が動けばずれる（足して消す、範囲が端で止まる）
-        let refilter = cols_move && text.contains("filterColumn")
+        let refilter = moves.iter().any(e => e.axis() is Cols) &&
+          text.contains("filterColumn")
         if sheet.auto_filter() != before.auto_filter || refilter {
           match (sheet.auto_filter(), before.auto_filter) {
             (None, _) => out.push((c.span.start, c.span.end, ""))
@@ -866,7 +878,7 @@ fn cols_edit(
   let e = element_of(part, text)
   let mut changed = false
   for edit in moves {
-    guard edit.axis() is Cols else { continue }
+    guard edit.axis() is Cols && edit.across() is Whole else { continue }
     let cols = e.elements().filter(c => local_name(c.name) == "col").collect()
     let spans = []
     for c in cols {
@@ -1262,7 +1274,7 @@ pub fn Book::line_delete_loses(
   sheet : String,
   edit : @core.LineEdit,
 ) -> String? {
-  guard edit is Delete(axis~, at~, count~) else { return None }
+  guard edit is Delete(axis~, at~, count~, ..) else { return None }
   let wb = self.workbook
   guard wb.sheet_index(sheet) is Some(i) else { return None }
   let history = sheet_history(self)
@@ -1272,7 +1284,7 @@ pub fn Book::line_delete_loses(
     return None
   }
   let name = self.parts.sheet_names[k].0
-  let deleted : @core.Range = match axis {
+  let lines_gone : @core.Range = match axis {
     Rows =>
       {
         start: { row: at, col: 0, },
@@ -1284,6 +1296,8 @@ pub fn Book::line_delete_loses(
         end: { row: @core.MAX_ROWS - 1, col: at + count - 1, },
       }
   }
+  // 帯の編集（セルの削除）は帯の中だけを消す
+  let deleted = lines_gone.intersect(edit.below()).unwrap_or(lines_gone)
   // 画面の帯にそのまま出すので、日本語で書く
   let what = match axis {
     Rows => "消す行"
@@ -1325,7 +1339,8 @@ fn check_freeze(
   s : @core.Sheet,
   edit : @core.LineEdit,
 ) -> Unit raise XlsxError {
-  if s.freeze() is Some(fz) {
+  // 帯の編集は固定を変えない
+  if edit.across() is Whole && s.freeze() is Some(fz) {
     let frozen = match edit.axis() {
       Rows => fz.rows
       Cols => fz.cols

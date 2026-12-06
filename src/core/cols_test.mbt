@@ -1,11 +1,11 @@
 ///|
 fn cins(at : Int32, count : Int32) -> @core.LineEdit {
-  Insert(axis=Cols, at~, count~)
+  Insert(axis=Cols, at~, count~, across=Whole)
 }
 
 ///|
 fn cdel(at : Int32, count : Int32) -> @core.LineEdit {
-  Delete(axis=Cols, at~, count~)
+  Delete(axis=Cols, at~, count~, across=Whole)
 }
 
 ///|
@@ -219,7 +219,10 @@ test "列の編集の below は at から右の全部、cell と cell_before は
   assert_eq(cins(3, 2).cell_before(at("G7")), Some(at("E7")))
   assert_eq(cdel(1, 1).range(rng("B2:D5")), Some(rng("B2:C5")))
   assert_eq(cdel(1, 1).range_before(rng("B2:C5")), (rng("C2:D5"), false))
-  assert_eq(@core.index_after([ins(0, 1), cins(0, 2)][:], Cols, 1), Some(3))
+  assert_eq(
+    @core.whole_index_after([ins(0, 1), cins(0, 2)][:], Cols, 1),
+    Some(3),
+  )
   assert_eq(
     @core.cell_after([ins(0, 1), cins(0, 2)][:], at("B1")),
     Some(at("D2")),

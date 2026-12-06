@@ -152,3 +152,99 @@ test "Axis::set_size: 1 つの大きさを変え、後ろの始まりをずら�
   assert_eq(a.starts, [0.0, 64.0, 164.0, 228.0])
   assert_eq(a.size(1), 100.0)
 }
+
+///|
+test "fit_row_height: 確定した文字に要る行の高さを、今の行より高いときだけ返す" {
+  // 1 文字 7 ピクセルの作り物で測る。行は 14 ピクセルずつ、上下に 3 ピクセル
+  let measure = (s : String) => s.length().to_double() * 7.0
+  // (名前, 文字, 折り返すか, 文字の幅, 今の行の高さ（ピクセル）, 期待（ポイント）)
+  let cases : Array[(String, String, Bool, Double, Double, Double?)] = [
+    ("改行 1 つで 2 行", "a\nb", true, 100.0, 20.0, Some(25.5)),
+    ("改行 2 つで 3 行", "a\nb\nc", true, 100.0, 20.0, Some(36.0)),
+    ("折り返さないセル", "a\nb", false, 100.0, 20.0, None),
+    ("1 行に収まる", "abc", true, 100.0, 20.0, None),
+    ("幅で 2 行に折り返す", "abcdefgh", true, 30.0, 20.0, Some(25.5)),
+    ("要る高さと今の高さが同じ", "a\nb", true, 100.0, 34.0, None),
+    (
+      "今の行の方が高い（手で高くした）",
+      "a\nb",
+      true,
+      100.0,
+      60.0,
+      None,
+    ),
+    ("空", "", true, 100.0, 20.0, None),
+  ]
+  for c in cases {
+    assert_eq(fit_row_height(c.1, c.2, c.3, measure, c.4), c.5, msg=c.0)
+  }
+}
+
+///|
+test "fit_text: 文字の値だけを測り、折り返すかを書式か改行で決める" {
+  let text = (t : String) => @view.Entry::Value(Text(t))
+  // (名前, 値, flags, 書式を足せるか, 結合の中か, 今の高さ, 期待)
+  let cases : Array[
+    (String, @view.Entry, Int32, Bool, Bool, Double, (String, Bool)?),
+  ] = [
+    (
+      "改行のある文字",
+      text("a\nb"),
+      0,
+      true,
+      false,
+      20.0,
+      Some(("a\nb", true)),
+    ),
+    (
+      "書式を足せないブックの改行は折り返さない",
+      text("a\nb"),
+      0,
+      false,
+      false,
+      20.0,
+      Some(("a\nb", false)),
+    ),
+    (
+      "折り返すセルの改行の無い文字",
+      text("long"),
+      @view.FLAG_WRAP,
+      true,
+      false,
+      20.0,
+      Some(("long", true)),
+    ),
+    (
+      "折り返さないセルの改行の無い文字",
+      text("long"),
+      0,
+      true,
+      false,
+      20.0,
+      Some(("long", false)),
+    ),
+    (
+      "数",
+      @view.Entry::Value(Number(1.0)),
+      @view.FLAG_WRAP,
+      true,
+      false,
+      20.0,
+      None,
+    ),
+    (
+      "式",
+      @view.Entry::Formula("A1&\"x\""),
+      @view.FLAG_WRAP,
+      true,
+      false,
+      20.0,
+      None,
+    ),
+    ("結合の中", text("a\nb"), 0, true, true, 20.0, None),
+    ("隠した行", text("a\nb"), 0, true, false, 0.0, None),
+  ]
+  for c in cases {
+    assert_eq(fit_text(c.1, c.2, c.3, c.4, c.5), c.6, msg=c.0)
+  }
+}

@@ -35,7 +35,7 @@ test "sheet_layout: 大きさ、固定、結合" {
   .set_row_info(
     2,
     Some({
-      height: Some(30.0),
+      height: Some(Custom(30.0)),
       hidden: false,
       style: None,
       outline_level: 0,
@@ -400,4 +400,32 @@ test "border_json: 線の種類ごとの太さと描き方" {
       msg="case \{i}",
     )
   }
+}
+
+///|
+test "grid_chunk: 値も書式も無くメモだけのセルも、FLAG_NOTE を付けて出す" {
+  let (wb, s) = chunk_book()
+  let memo : @core.Note = Memo({ author: "x", at: None, text: "n", })
+  s
+  .set(@core.CellRef::parse("B2").unwrap(), @core.Cell::new(Empty, note=memo))
+  .unwrap()
+  s
+  .set(@core.CellRef::parse("C2").unwrap(), @core.Cell::new(Text("v")))
+  .unwrap()
+  let j = @view.grid_chunk(
+    wb,
+    s,
+    @core.Range::parse("A1:D4").unwrap(),
+    { theme: [], indexed: None, },
+    None,
+  )
+  let flags = match field(j, "cells") {
+    Some(Array(a)) =>
+      a.map(fn(x) {
+        guard x is Array(y) && y[5] is Number(f, ..) else { -1 }
+        f.to_int() & @view.FLAG_NOTE
+      })
+    _ => []
+  }
+  assert_eq(flags, [@view.FLAG_NOTE, 0])
 }

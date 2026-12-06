@@ -21,6 +21,8 @@ pub fn add_months(Int32, Int32) -> Int32?
 
 pub fn argb_hex(UInt32) -> String
 
+pub fn border_patches(RangeBorder, Range) -> Array[(CellRef, BorderPatch)]
+
 pub fn builtin_numfmt(Int32, locale? : Locale) -> String?
 
 pub fn cell_after(ArrayView[LineEdit], CellRef) -> CellRef?
@@ -46,8 +48,6 @@ pub fn filter_col_after(Range, Range, ArrayView[LineEdit], Int32) -> Int32?
 pub fn fold_bands(Array[CfBar], Map[Int32, Int32]) -> (Array[CfBar], Array[CfBand])
 
 pub fn general_number(Double) -> String
-
-pub fn index_after(ArrayView[LineEdit], Axis, Int32) -> Int32?
 
 pub fn is_leap_year(Int32) -> Bool
 
@@ -81,9 +81,17 @@ pub fn time_to_fraction(Int32, Int32, Double) -> Double
 
 pub fn weekday(Int32) -> Weekday?
 
+pub fn whole_index_after(ArrayView[LineEdit], Axis, Int32) -> Int32?
+
 // Errors
 
 // Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) enum Across {
+  Whole
+  Band(first~ : Int32, last~ : Int32)
+}
+
 #derive(Eq, @debug.Debug)
 pub(all) struct AutoFilter {
   range : Range
@@ -109,6 +117,33 @@ pub(all) struct Border {
 pub fn Border::none() -> Self
 
 #derive(Eq, @debug.Debug)
+pub(all) enum BorderLine {
+  Thin
+  Medium
+}
+pub fn BorderLine::side(Self) -> BorderSide
+
+#derive(Eq, @debug.Debug)
+pub(all) enum BorderOp {
+  Bottom
+  Top
+  Left
+  Right
+  Outside
+  All
+  NoBorder
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct BorderPatch {
+  left : SidePatch?
+  right : SidePatch?
+  top : SidePatch?
+  bottom : SidePatch?
+}
+pub fn BorderPatch::apply(Self, Border) -> Border
+
+#derive(Eq, @debug.Debug)
 pub(all) struct BorderSide {
   style : LineStyle
   color : Color?
@@ -120,9 +155,11 @@ pub struct Cell {
   formula : Formula?
   style : Int32
   phonetic : String?
+  note : Note?
 }
-pub fn Cell::new(Value, formula? : Formula, style? : Int32, phonetic? : String) -> Self
+pub fn Cell::new(Value, formula? : Formula, style? : Int32, phonetic? : String, note? : Note) -> Self
 pub fn Cell::with_formula(Self, Formula?) -> Self
+pub fn Cell::with_note(Self, Note?) -> Self
 pub fn Cell::with_style(Self, Int32) -> Self
 pub fn Cell::with_value(Self, Value) -> Self
 
@@ -145,6 +182,14 @@ pub(all) struct CellRef {
 pub fn CellRef::parse(StringView) -> Self?
 pub fn CellRef::parse_ascii(BytesView) -> Self?
 pub fn CellRef::to_a1(Self) -> String
+
+#derive(Eq, @debug.Debug)
+pub(all) enum CellShift {
+  Down
+  Right
+  Up
+  Left
+}
 
 #derive(Eq, @debug.Debug)
 pub(all) struct CfBand {
@@ -436,6 +481,7 @@ pub(all) struct FormatPatch {
   horizontal : HAlign?
   wrap : Bool?
 }
+pub fn FormatPatch::none() -> Self
 
 #derive(Eq, @debug.Debug)
 pub(all) struct Formula {
@@ -484,14 +530,18 @@ pub fn LayoutPart::name(Self) -> String
 
 #derive(Eq, @debug.Debug)
 pub(all) enum LineEdit {
-  Insert(axis~ : Axis, at~ : Int32, count~ : Int32)
-  Delete(axis~ : Axis, at~ : Int32, count~ : Int32)
+  Insert(axis~ : Axis, at~ : Int32, count~ : Int32, across~ : Across)
+  Delete(axis~ : Axis, at~ : Int32, count~ : Int32, across~ : Across)
 }
+pub fn LineEdit::across(Self) -> Across
 pub fn LineEdit::axis(Self) -> Axis
 pub fn LineEdit::below(Self) -> Range
 pub fn LineEdit::cell(Self, CellRef) -> CellRef?
 pub fn LineEdit::cell_before(Self, CellRef) -> CellRef?
+pub fn LineEdit::cells(Range, CellShift) -> Self
 pub fn LineEdit::check(Self) -> Result[Unit, ModelError]
+pub fn LineEdit::covers(Self, Range) -> Bool
+pub fn LineEdit::in_band(Self, CellRef) -> Bool
 pub fn LineEdit::index(Self, Int32) -> Int32?
 pub fn LineEdit::index_before(Self, Int32) -> Int32?
 pub fn LineEdit::pos(Self, CellRef) -> Int32
@@ -524,6 +574,7 @@ pub(all) enum LineStyle {
   SlantDashDot
 }
 pub fn LineStyle::parse(StringView) -> Self?
+pub fn LineStyle::to_attr(Self) -> String
 
 pub struct Locale {
   month_names : Array[String]
@@ -549,10 +600,18 @@ pub(all) enum ModelError {
   NoSheet(String)
   SplitsArray(String, Range)
   SplitsMerge(String, Range)
+  SplitsSpill(String, Range)
+  SplitsFilter(String, Range)
   UnreadableFormula(String, String)
   LastVisibleSheet(String)
   OverlappingValidation(Range, Range)
   NoRule(String)
+  InvalidTable(String, String)
+}
+
+pub(all) enum MoveReach {
+  Everywhere
+  Cells(Array[(String, CellRef)])
 }
 
 #derive(Eq, @debug.Debug)
@@ -584,6 +643,19 @@ pub(all) enum NotRestored {
   Layout(String, LayoutPart)
   Names
   Formula(String, CellRef)
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Note {
+  Memo(NoteEntry)
+  Thread(Array[NoteEntry])
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct NoteEntry {
+  author : String
+  at : String?
+  text : String
 }
 
 pub struct NumFmt {
@@ -651,6 +723,12 @@ pub fn Range::subtract(Self, Self) -> Array[Self]
 pub fn Range::to_a1(Self) -> String
 
 #derive(Eq, @debug.Debug)
+pub(all) struct RangeBorder {
+  op : BorderOp
+  line : BorderLine
+}
+
+#derive(Eq, @debug.Debug)
 pub(all) struct RangeMove {
   from_sheet : String
   from : Range
@@ -676,8 +754,15 @@ pub(all) struct RewrittenFormula {
 }
 
 #derive(Eq, @debug.Debug)
+pub(all) enum RowHeight {
+  Custom(Double)
+  Fitted(Double)
+}
+pub fn RowHeight::points(Self) -> Double
+
+#derive(Eq, @debug.Debug)
 pub(all) struct RowInfo {
-  height : Double?
+  height : RowHeight?
   hidden : Bool
   style : Int32?
   outline_level : Int32
@@ -714,6 +799,7 @@ pub fn Sheet::apply_line_edit(Self, String, LineEdit, (String, String, Int32, In
 pub fn Sheet::auto_filter(Self) -> AutoFilter?
 pub fn Sheet::cell_count(Self) -> Int32
 pub fn Sheet::cells(Self) -> Iter[(CellRef, Cell)]
+pub fn Sheet::cells_within(Self, Range) -> Array[(CellRef, Cell)]
 pub fn Sheet::cf_rules(Self) -> Array[CfEntry]
 pub fn Sheet::column_hidden(Self, Int32) -> Bool
 pub fn Sheet::column_info(Self, Int32) -> ColumnInfo?
@@ -742,6 +828,7 @@ pub fn Sheet::remove_validation(Self, Int32) -> Result[DataValidation, ModelErro
 pub fn Sheet::rewrite_formulas(Self, (String, String, Int32, Int32) -> String?) -> Result[Array[CellRef], ModelError]
 pub fn Sheet::row_cells(Self, Int32) -> Array[(Int32, Cell)]
 pub fn Sheet::row_height(Self, Int32) -> Double
+pub fn Sheet::row_height_kind(Self, Int32) -> RowHeight?
 pub fn Sheet::row_hidden(Self, Int32) -> Bool
 pub fn Sheet::row_info(Self, Int32) -> RowInfo?
 pub fn Sheet::rows_with_info(Self) -> Array[(Int32, RowInfo)]
@@ -753,11 +840,12 @@ pub fn Sheet::set_default_col_width(Self, Double?) -> Unit
 pub fn Sheet::set_default_row_height(Self, Double) -> Unit
 pub fn Sheet::set_freeze(Self, Freeze?) -> Result[Unit, ModelError]
 pub fn Sheet::set_kind(Self, SheetKind) -> Unit
-pub fn Sheet::set_row_height(Self, Int32, Int32, Double?) -> Result[Unit, ModelError]
+pub fn Sheet::set_row_height(Self, Int32, Int32, RowHeight?) -> Result[Unit, ModelError]
 pub fn Sheet::set_row_hidden(Self, Int32, Int32, Bool) -> Result[Unit, ModelError]
 pub fn Sheet::set_row_info(Self, Int32, RowInfo?) -> Result[Unit, ModelError]
 pub fn Sheet::set_style(Self, CellRef, Int32) -> Result[Unit, ModelError]
 pub fn Sheet::set_visibility(Self, SheetVisibility) -> Unit
+pub fn Sheet::tables(Self) -> Array[Table]
 pub fn Sheet::used_range(Self) -> Range?
 pub fn Sheet::validation_at(Self, CellRef) -> DataValidation?
 pub fn Sheet::validations(Self) -> Array[DataValidation]
@@ -795,10 +883,22 @@ pub(all) struct SheetStructure {
 }
 
 #derive(Eq, @debug.Debug)
+pub(all) struct SheetTable {
+  sheet : String
+  table : Table
+}
+
+#derive(Eq, @debug.Debug)
 pub(all) enum SheetVisibility {
   Visible
   Hidden
   VeryHidden
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum SidePatch {
+  Draw(BorderSide)
+  Erase
 }
 
 #derive(Eq, @debug.Debug)
@@ -824,6 +924,7 @@ pub struct StyleTable {
   dxfs : Array[DiffFormat]
   // private fields
 }
+pub fn StyleTable::border_derived_from(Self, Int32) -> Int32?
 pub fn StyleTable::check_num_fmt(Self, NumFmtSpec) -> Result[Unit, NumFmtError]
 pub fn StyleTable::colors(Self) -> ColorContext
 pub fn StyleTable::custom_num_fmts(Self) -> Array[(Int32, String)]
@@ -838,12 +939,29 @@ pub fn StyleTable::num_fmt_id_of(Self, NumFmtSpec) -> Result[Int32, NumFmtError]
 pub fn StyleTable::num_fmt_of(Self, Int32) -> Result[NumFmt, NumFmtError]
 pub fn StyleTable::num_fmt_spec_code(Self, NumFmtSpec) -> String?
 pub fn StyleTable::set_colors(Self, ColorContext) -> Unit
-pub fn StyleTable::set_kin(Self, xfs~ : Array[Int32], fonts~ : Array[Int32]) -> Unit
+pub fn StyleTable::set_kin(Self, xfs~ : Array[Int32], fonts~ : Array[Int32], borders? : Array[Int32]) -> Unit
 pub fn StyleTable::set_locale(Self, Locale) -> Unit
 pub fn StyleTable::set_num_fmt(Self, Int32, String) -> Unit
 pub fn StyleTable::with_dxf(Self, DiffFormat, reuse_from~ : Int32) -> Int32
-pub fn StyleTable::with_format(Self, Int32, FormatPatch) -> Result[Int32, NumFmtError]
+pub fn StyleTable::with_format(Self, Int32, FormatPatch, border? : BorderPatch) -> Result[Int32, NumFmtError]
 pub fn StyleTable::with_num_fmt(Self, Int32, Int32) -> Int32
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Table {
+  name : String
+  range : Range
+  header_rows : Int32
+  totals_rows : Int32
+  columns : Array[TableColumn]
+}
+pub fn Table::column_index(Self, String) -> Int32?
+pub fn Table::data_rows(Self) -> (Int32, Int32)?
+
+#derive(Eq, @debug.Debug)
+pub(all) struct TableColumn {
+  name : String
+  calculated : String?
+}
 
 #derive(Eq, @debug.Debug)
 pub(all) enum TemporalKind {
@@ -904,8 +1022,9 @@ pub struct Workbook {
 }
 pub fn Workbook::add_defined_name(Self, DefinedName) -> Result[Unit, ModelError]
 pub fn Workbook::add_sheet(Self, Sheet) -> Result[Int32, ModelError]
+pub fn Workbook::add_table(Self, String, Table) -> Result[Unit, ModelError]
 pub fn Workbook::apply_line_edit(Self, String, LineEdit, (String, String, Int32, Int32) -> String?) -> Result[LineEditReport, ModelError]
-pub fn Workbook::apply_move(Self, RangeMove, MoveRewrite) -> Result[MoveReport, ModelError]
+pub fn Workbook::apply_move(Self, RangeMove, MoveRewrite, reach? : MoveReach) -> Result[MoveReport, ModelError]
 pub fn Workbook::apply_row_order(Self, RowOrder, (String, String, Int32, Int32) -> String?) -> Result[RowOrderReport, ModelError]
 pub fn Workbook::apply_sheet_edit(Self, SheetEdit, (String, String, Int32, Int32) -> String?) -> Result[SheetEditReport, ModelError]
 pub fn Workbook::date_system(Self) -> DateSystem
@@ -913,8 +1032,9 @@ pub fn Workbook::defined_names(Self) -> Array[DefinedName]
 pub fn Workbook::delete_lines(Self, String, LineEdit, (String, String, Int32, Int32) -> String?) -> Result[(LineEditReport, DeletedLines?), ModelError]
 pub fn Workbook::display(Self, Sheet, CellRef) -> Result[Display, NumFmtError]
 pub fn Workbook::filter_hidden_rows(Self, Sheet, AutoFilter) -> Array[(Int32, Bool)]
+pub fn Workbook::find_table(Self, String) -> SheetTable?
 pub fn Workbook::line_edits(Self) -> Array[(String, LineEdit)]
-pub fn Workbook::move_with_undo(Self, RangeMove, MoveRewrite) -> Result[(MoveReport, MovedRange), ModelError]
+pub fn Workbook::move_with_undo(Self, RangeMove, MoveRewrite, reach? : MoveReach) -> Result[(MoveReport, MovedRange), ModelError]
 pub fn Workbook::new() -> Self
 pub fn Workbook::range_moves(Self) -> Int32
 pub fn Workbook::rename_sheet(Self, Int32, String) -> Result[Unit, ModelError]
@@ -925,9 +1045,10 @@ pub fn Workbook::sheet_count(Self) -> Int32
 pub fn Workbook::sheet_edits(Self) -> Array[(Int32, SheetEdit)]
 pub fn Workbook::sheet_index(Self, String) -> Int32?
 pub fn Workbook::sheets(Self) -> Array[Sheet]
+pub fn Workbook::table_at(Self, String, CellRef) -> SheetTable?
 pub fn Workbook::to_1900_serial(Self, Double) -> Double
 pub fn Workbook::undo_delete(Self, DeletedLines, (String, String, Int32, Int32) -> String?) -> Result[(LineEditReport, Array[NotRestored]), ModelError]
-pub fn Workbook::undo_move(Self, MovedRange, MoveRewrite) -> Result[(MoveReport, Array[NotRestored]), ModelError]
+pub fn Workbook::undo_move(Self, MovedRange, MoveRewrite, reach? : MoveReach) -> Result[(MoveReport, Array[NotRestored]), ModelError]
 
 // Type aliases
 pub type FormulaRewrite = (String, String, Int32, Int32) -> String?

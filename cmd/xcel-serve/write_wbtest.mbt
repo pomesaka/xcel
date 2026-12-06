@@ -925,3 +925,56 @@ test "GET /api/cells と POST /api/read の cf: 重複の規則は、書き込�
   assert_eq(bold_rows(), [1, 2])
   assert_eq(painted(), 2)
 }
+
+///|
+test "元に戻す: 書き戻す式は、書く前の種類（普通の式か、こぼれる式か）で置く" {
+  // (名前, 書く前に打つ式（None なら write_state の B1 の普通の式のまま）, 期待する種類が普通の式か)
+  let cases : Array[(String, String?, Bool)] = [
+    ("ファイルの普通の式", None, true),
+    ("人が打った式", Some("A1+2"), false),
+  ]
+  for c in cases {
+    let s = write_state()
+    let e = Edits::new()
+    if c.1 is Some(f) {
+      let (status, _, _) = send(
+        s,
+        e,
+        "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"B1\",\"formula\":\"\{f}\"}]}",
+      )
+      assert_eq(status, 200, msg=c.0)
+    }
+    let (_, reply, _) = send(
+      s, e, "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"B1\",\"value\":50}],\"client\":\"c1\"}",
+    )
+    let (status, _, _) = send(s, e, revert_body(reply, "c1"))
+    assert_eq(status, 200, msg=c.0)
+    let kind = s.book
+      .sheet("Zeta")
+      .unwrap()
+      .get(@core.CellRef::parse("B1").unwrap())
+      .unwrap().formula.unwrap().kind
+    assert_eq(kind is Normal, c.2, msg=c.0)
+  }
+}
+
+///|
+test "POST /api/set: メモのあるセルに書いても、中身を消しても、xlsx のメモは残る" {
+  let s = write_state()
+  let e = Edits::new()
+  let at = @core.CellRef::parse("D4").unwrap()
+  let memo : @core.Note = Memo({ author: "x", at: None, text: "n", })
+  s.book.sheet("Zeta").unwrap().set(at, @core.Cell::new(Empty, note=memo))
+  |> ignore
+  for
+    body in [
+      "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"D4\",\"value\":5}]}", "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"D4\",\"value\":null}]}",
+    ] {
+    assert_eq(send(s, e, body).0, 200, msg=body)
+    assert_eq(
+      s.book.sheet("Zeta").unwrap().get(at).bind(c => c.note),
+      Some(memo),
+      msg=body,
+    )
+  }
+}

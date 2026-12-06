@@ -100,7 +100,10 @@ pub fn sheet_layout(sheet : @core.Sheet) -> Json {
   for p in sheet.rows_with_info() {
     match p.1.height {
       Some(h) =>
-        row_heights.push([Json::number(p.0.to_double()), Json::number(h)])
+        row_heights.push([
+          Json::number(p.0.to_double()),
+          Json::number(h.points()),
+        ])
       None => ()
     }
     if p.1.hidden {
@@ -156,10 +159,14 @@ pub const FLAG_NUMBER : Int32 = 16
 pub const FLAG_WRAP : Int32 = 32
 
 ///|
+/// xlsx のメモかスレッドのコメントがあるセル（Cell::note）。画面は右上に三角を描く。
+pub const FLAG_NOTE : Int32 = 64
+
+///|
 /// range の中のセルを、画面が描く形にする。
 /// 戻りは {"cells": [[行, 列, 表示の文字, 塗り, 文字の色, flags], ...], "borders": [border_json, ...]}。cells は行、列の順。
 /// - 塗りと文字の色は #RRGGBB か null（null は塗り無し、文字は既定の色）
-/// - flags は FLAG_BOLD、FLAG_ITALIC、揃え（FLAG_ALIGN_SHIFT から 2 ビット）、FLAG_NUMBER、FLAG_WRAP の和
+/// - flags は FLAG_BOLD、FLAG_ITALIC、揃え（FLAG_ALIGN_SHIFT から 2 ビット）、FLAG_NUMBER、FLAG_WRAP、FLAG_NOTE の和
 /// - 罫線のあるセルだけ、7 つ目に borders の位置を足す。borders は塊の中の罫線を、書式の表の番号ごとに、初めて出た順に 1 回ずつ持つ
 ///   WHY 罫線をセルごとに書かない: 実際のブックで、塊の JSON の 6 割がセルごとに同じ罫線を繰り返した形だった
 ///   （左上の塊で 164KB のうち 101KB、異なる罫線は 15 個。2026-12-06）
@@ -255,7 +262,8 @@ pub fn grid_chunk(
         None => ""
       }
       let has_border = border != @core.Border::none()
-      if text == "" && fill is None && !has_border {
+      let has_note = cell is Some({ note: Some(_), .. })
+      if text == "" && fill is None && !has_border && !has_note {
         continue
       }
       let align = match cell_align(horizontal, value) {
@@ -267,7 +275,8 @@ pub fn grid_chunk(
         (if italic { FLAG_ITALIC } else { 0 }) |
         (align << FLAG_ALIGN_SHIFT) |
         (if value is Number(_) { FLAG_NUMBER } else { 0 }) |
-        (if wrap { FLAG_WRAP } else { 0 })
+        (if wrap { FLAG_WRAP } else { 0 }) |
+        (if has_note { FLAG_NOTE } else { 0 })
       let opt = fn(s : String?) -> Json {
         match s {
           Some(s) => Json::string(s)

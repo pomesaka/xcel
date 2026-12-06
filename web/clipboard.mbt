@@ -304,7 +304,7 @@ fn paste_writes(
           } else {
             None
           }
-          out.push({ at, entry, expect: None, style, })
+          out.push({ at, entry, expect: None, style, kind: None, })
         }
         Some(Typed(text)) => {
           let input = @view.parse_input(text, date_system~, today~)
@@ -313,10 +313,17 @@ fn paste_writes(
             entry: input.entry,
             expect: None,
             style: input.num_fmt.map(n => @view.StyleWrite::Typed(n)),
+            kind: None,
           })
         }
         None =>
-          out.push({ at, entry: Value(Empty), expect: None, style: None, })
+          out.push({
+            at,
+            entry: Value(Empty),
+            expect: None,
+            style: None,
+            kind: None,
+          })
       }
     }
   }

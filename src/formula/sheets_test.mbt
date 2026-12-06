@@ -3,6 +3,8 @@ test "sheet_edit_rewrite: 指すシートの名前を書き換え、消したシ
   // (式, 元の名前, 新しい名前, 期待)
   let cases : Array[(String, String, String?, String?)] = [
     ("Old!A1+1", "Old", Some("New"), Some("New!A1+1")),
+    // 構造化参照は綴りのまま通す
+    ("SUM(Sales[a])+Old!A1", "Old", Some("New"), Some("SUM(Sales[a])+New!A1")),
     ("SUM(old!A1:B2)", "OLD", Some("New"), Some("SUM(New!A1:B2)")),
     ("Old!A1+1", "Old", Some("My Sheet"), Some("'My Sheet'!A1+1")),
     ("'My Sheet'!$A$1", "my sheet", Some("X"), Some("X!$A$1")),

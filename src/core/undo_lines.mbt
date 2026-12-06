@@ -100,7 +100,7 @@ struct DeletedLines {
   sheet : String
   edit : LineEdit
   /// 行の削除: 消えた行（削除の前の行の番号と、行の情報とセル）。
-  /// 列の削除: 行ごとの、消えた列のセル（行の情報は持たない）
+  /// 列の削除とセルの削除（帯の編集）: 行ごとの、消えたセル（行の情報は持たない。帯の編集は行の情報を動かさない）
   lines : Array[(Int32, RowData)]
   /// 削除で並びの変わったシートの（名前、前、後）
   layouts : Array[(String, SheetStructure, SheetStructure)]
@@ -119,8 +119,8 @@ pub fn DeletedLines::sheet(self : DeletedLines) -> String {
 /// 削除を元に戻す挿入（同じ位置、同じ数）。
 pub fn DeletedLines::restoring_edit(self : DeletedLines) -> LineEdit {
   match self.edit {
-    Delete(axis~, at~, count~) | Insert(axis~, at~, count~) =>
-      Insert(axis~, at~, count~)
+    Delete(axis~, at~, count~, across~) | Insert(axis~, at~, count~, across~) =>
+      Insert(axis~, at~, count~, across~)
   }
 }
 
@@ -142,13 +142,31 @@ pub fn Workbook::delete_lines(
   edit : LineEdit,
   rewrite : FormulaRewrite,
 ) -> Result[(LineEditReport, DeletedLines?), ModelError] {
-  guard edit is Delete(axis~, at~, count~) else {
+  guard edit is Delete(axis~, at~, count~, ..) else {
     return self.apply_line_edit(sheet, edit, rewrite).map(r => (r, None))
   }
   guard self.find_index(sheet) is Some(i) else { return Err(NoSheet(sheet)) }
   let target = self.sheets[i]
   let lines : Array[(Int32, RowData)] = []
+  // 消える所。行と列の座標で、帯の編集なら帯の中だけ
+  let gone = (row : Int32, col : Int32) => {
+    let c : CellRef = { row, col, }
+    let p = edit.pos(c)
+    p >= at && p < at + count && edit.in_band(c)
+  }
   match axis {
+    _ if edit.across() is Band(..) =>
+      target.rows.each(fn(row, d) {
+        let cells = RowCells::new()
+        for p in d.cells.iter() {
+          if gone(row, p.0) {
+            cells.set(p.0, p.1)
+          }
+        }
+        if !cells.is_empty() {
+          lines.push((row, { info: None, cells, }))
+        }
+      })
     Rows =>
       for row = at; row < at + count; row = row + 1 {
         if target.rows.get(row) is Some(d) {
@@ -248,8 +266,31 @@ pub fn Workbook::undo_delete(
     Ok(r) => r
     Err(e) => return Err(e)
   }
-  guard insert is Insert(axis~, at~, count~) else { panic() }
+  guard insert is Insert(axis~, at~, count~, ..) else { panic() }
   match axis {
+    // 帯の編集は、足したセルに写した書式を帯の中だけ消してから、消えたセルを置く。帯の外のセルと行の情報は削除で
+    // 動いていないので触らない（削除の後に書いたものを上書きしない）
+    _ if insert.across() is Band(..) => {
+      target.rows.each(fn(row, data) {
+        let added = data.cells.cols.filter(col => {
+          let c : CellRef = { row, col, }
+          let p = insert.pos(c)
+          p >= at && p < at + count && insert.in_band(c)
+        })
+        for c in added {
+          data.cells.remove(c)
+        }
+      })
+      for p in d.lines {
+        match target.rows.get(p.0) {
+          Some(data) =>
+            for c in p.1.cells.iter() {
+              data.cells.set(c.0, c.1)
+            }
+          None => target.rows.set(p.0, { info: None, cells: p.1.cells.copy(), })
+        }
+      }
+    }
     Rows => {
       for row = at; row < at + count; row = row + 1 {
         target.rows.remove(row)

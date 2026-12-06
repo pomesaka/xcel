@@ -120,8 +120,10 @@ fn apply_move(
   let overwritten : Array[Overwritten] = []
   // 上書きされる配列数式の範囲。restore（POST /api/set の形）は配列数式を書けないので、restore に入れない
   // （元に戻すときは、控え（Moved）で戻す）
-  let arrays = dst
-    .cells()
+  // 上書きされるセルは先の範囲にだけあるので、先の範囲のセルだけを見る
+  let in_dest = dst.cells_within(dest)
+  let arrays = in_dest
+    .iter()
     .filter_map(p => {
       match p.1.formula {
         Some({ kind: Array(r), .. }) if mv.overwritten(dst.name(), p.0) =>
@@ -130,12 +132,13 @@ fn apply_move(
       }
     })
     .collect()
-  for p in dst.cells() {
+  for p in in_dest {
     if mv.overwritten(dst.name(), p.0) {
       overwritten.push({
         at: p.0,
         entry: human_entry(state, dst, p.0),
         style: p.1.style,
+        kind: @view.kind_write_of_cell(Some(p.1)),
         in_array: arrays.iter().any(r => r.contains(p.0)),
       })
     }
@@ -168,7 +171,7 @@ fn apply_move(
   let touched : Array[(@core.Sheet, @core.CellRef, @view.Entry)] = []
   // 人の移動は、中身の変わるセル（元の範囲のセルと、先で置かれるか上書きされるセル）を記録する
   if req.client != "" {
-    for p in src.cells() {
+    for p in src.cells_within(mv.from) {
       if mv.moved(src.name(), p.0) is Some(to) {
         touched.push((src, p.0, human_entry(state, src, p.0)))
         touched.push((dst, to, human_entry(state, dst, to)))
@@ -216,8 +219,9 @@ fn apply_move(
   let after = moved.rewritten.filter_map(r => {
     match state.book.sheet(r.sheet).bind(s => s.get(r.at)) {
       Some({ formula: Some({ kind: Array(_), .. }), .. }) => None
-      Some({ formula: Some(f), .. }) => Some((r, f.text))
-      _ => Some((r, r.before))
+      Some({ formula: Some(f), .. } as c) =>
+        Some((r, f.text, @view.kind_write_of_cell(Some(c))))
+      _ => Some((r, r.before, None))
     }
   })
   let version = edits.version + 1
@@ -226,7 +230,7 @@ fn apply_move(
   let (written, skipped) = apply_restore(state, edits, req.restore, req.client)
   // 元に戻す移動が上書きするセルの、この本文を当て終えた後の中身。元に戻すときの期待にする
   let expect = []
-  for p in src.cells() {
+  for p in src.cells_within(undo.mv.dest()) {
     if undo.mv.overwritten(src.name(), p.0) {
       let e = human_entry(state, src, p.0)
       if e != Value(Empty) {
@@ -283,6 +287,8 @@ priv struct Overwritten {
   at : @core.CellRef
   entry : @view.Entry
   style : Int32
+  /// 式のセルの式の種類。元に戻すときに、この種類で書き戻す
+  kind : @view.FormulaKindWrite?
   /// 配列数式の範囲のセル
   in_array : Bool
 }
@@ -300,7 +306,7 @@ priv struct Overwritten {
 fn move_undo(
   mv : @core.RangeMove,
   overwritten : Array[Overwritten],
-  after : Array[(@core.MovedFormula, String)],
+  after : Array[(@core.MovedFormula, String, @view.FormulaKindWrite?)],
   version : Int32,
   kept : Bool,
 ) -> @view.MoveBody {
@@ -323,12 +329,13 @@ fn move_undo(
           } else {
             None
           },
+          kind: o.kind,
         },
       ),
     )
   }
   for p in after {
-    let (r, text) = p
+    let (r, text, kind) = p
     // 逆向きの移動で、この式は動く前の番地へ戻る。戻った後の綴りを、逆向きの書き換えで求める
     let moving = back.from_sheet.to_lower() == r.sheet.to_lower() &&
       back.from.contains(r.at)
@@ -345,6 +352,8 @@ fn move_undo(
           entry: Formula(@formula.display_formula(r.before)),
           expect: Some(Formula(@formula.display_formula(undone))),
           style: None,
+          // 範囲の移動は式の種類を変えないので、今の種類が移動の前の種類
+          kind,
         },
       ),
     )

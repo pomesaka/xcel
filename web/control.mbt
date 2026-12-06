@@ -225,6 +225,7 @@ fn load_input(app : App) -> Unit {
     set_bar_text("")
   }
   set_google_source("")
+  app.note_sel = None
   let seq = app.select_seq
   let url = "/api/cell?name=" +
     encode_component(sv.name) +
@@ -242,6 +243,10 @@ fn load_input(app : App) -> Unit {
     }
     app.input_ready = true
     if status == 200 {
+      app.note_sel = field(j, "note").map(n => {
+        at: (app.sel.cursor.0, app.sel.cursor.1),
+        note: n,
+      })
       set_google_source(google_label(field(j, "google")))
       app.format_now = FormatState::of_reply(j)
       render_format(app)
@@ -375,6 +380,7 @@ fn clear_range(app : App, sv : SheetView) -> Unit {
         entry: Value(Empty),
         expect: None,
         style: None,
+        kind: None,
       })
     }
   }
@@ -394,7 +400,9 @@ fn clear_range(app : App, sv : SheetView) -> Unit {
 let clear_max : Int32 = 10000
 
 ///|
-/// 1 つのセルを書く。
+/// 1 つのセルを書く。書く文字が改行を含むか折り返して、今の行に収まらなければ、書いた後に行を伸ばす（send_fit）。
+/// 画面から確定した書き込みだけがここを通る。SSE で届いたほかの書き込み（エージェントの xcel set など）では伸ばさない
+/// （サーバーは文字から大きさを見積もらず、画面の無い書き込みの高さは決められないため）。
 fn write_entry(
   app : App,
   sheet : String,
@@ -402,6 +410,7 @@ fn write_entry(
   input : @view.Input,
   note? : String,
 ) -> Unit {
+  let fit = fit_of_entry(app, sheet, at, input.entry)
   let body : @view.SetBody = {
     sheet,
     cells: [
@@ -410,6 +419,7 @@ fn write_entry(
         entry: input.entry,
         expect: None,
         style: input.num_fmt.map(n => @view.StyleWrite::Typed(n)),
+        kind: None,
       },
     ],
     client: app.client,
@@ -418,10 +428,93 @@ fn write_entry(
   send_set(
     app,
     body.to_json(),
-    fn(step) { app.history.wrote(step) },
+    fn(step) {
+      match fit {
+        Some(h) => send_fit(app, sheet, at.row, h, step)
+        None => app.history.wrote(step)
+      }
+    },
     fn() { () },
     note?,
   )
+}
+
+///|
+/// at に文字の値 entry を書いた後に要る行の高さ（ポイント）。今の行に収まるか、伸ばさないセル（式、数、結合の中、隠した行）なら None。
+/// 折り返すかは、今のセルの書式か、改行を含む文字（サーバーが折り返しを当てる。書式を足せないブックでは当てない）で決める。
+fn fit_of_entry(
+  app : App,
+  sheet : String,
+  at : @core.CellRef,
+  entry : @view.Entry,
+) -> Double? {
+  guard app.sheet is Some(sv) && sv.name == sheet else { return None }
+  let current = sv.rows.size(at.row)
+  let flags = sv.cell(at.row, at.col).map(d => d.flags).unwrap_or(0)
+  guard fit_text(
+      entry,
+      flags,
+      app.can_format,
+      merge_at(sv.merges, at.row, at.col) is Some(_),
+      current,
+    )
+    is Some((t, wrap)) else {
+    return None
+  }
+  let font = font_of(flags)
+  fit_row_height(
+    t,
+    wrap,
+    sv.cols.size(at.col) - 2.0 * pad,
+    s => measure_text(app.ctx, s, font),
+    current,
+  )
+}
+
+///|
+/// 値を書いた歩 step の後に、行 row を高さ height（ポイント）へ中身に合わせて伸ばし（POST /api/rows/height の fit）、
+/// 値と高さを 1 歩にして積む。手で決めた高さの行はサーバーが変えず、そのときは値だけの歩を積む。
+/// 送っている間は writing を上げ、その間の元に戻すは返事の後に回す（値だけの歩を戻してしまわないため）。
+fn send_fit(
+  app : App,
+  sheet : String,
+  row : Int32,
+  height : Double,
+  step : Step,
+) -> Unit {
+  let body : @view.SizeBody = {
+    sheet,
+    axis: Rows,
+    at: row,
+    count: 1,
+    size: Some(height),
+    expect: None,
+    fit: true,
+    // send_step が値の返事の版を note_version で覚えてから on_step（ここ）を呼ぶので、書いた後の版
+    base: Some(app.version),
+  }
+  let path = @view.size_path(Rows)
+  let json = body.to_json()
+  // 本文の行の番号が指す並びの版。送った後に行が動けば、この歩の高さは pop_sendable が外す
+  let layout = app.layout
+  // 値の歩は先に積み、高さの返事で同じ歩を差し替える（返事を待つ間に次の書き込みの歩が積まれても、順が入れ替わらない）
+  app.history.wrote(step)
+  app.writing += 1
+  post_json(path, app.token, json.stringify(), fn(status, text) {
+    app.writing -= 1
+    let reply = @json.parse(text) catch { _ => Json::null() }
+    if status == 200 {
+      note_version(app, reply)
+      app.history.replace(step, with_fit(step, path, json, reply, layout~))
+    } else {
+      app.edit_error = "書いた文字に合わせて行の高さを変えられなかった（\{status}）: " +
+        str(field(reply, "error")).unwrap_or(text)
+      show_errors(app)
+    }
+    if app.writing == 0 && !app.queued_reverts.is_empty() {
+      revert(app, app.queued_reverts.remove(0))
+    }
+  })
 }
 
 ///|
@@ -455,6 +548,8 @@ fn send_step(
     defer (if app.writing == 0 && !app.queued_reverts.is_empty() {
       revert(app, app.queued_reverts.remove(0))
     })
+    // 列が変わった（積んだか、断られて戻した）。通ったときは event でも描き直すが、断られたときは描かない
+    defer render_band(app)
     let reply = @json.parse(text) catch { _ => Json::null() }
     if status != 200 {
       app.edit_error = api.fail_text(
@@ -483,6 +578,7 @@ fn note_version(app : App, j : Json) -> Unit {
   let v = num(field(j, "version")).to_int()
   if v > app.version {
     app.version = v
+    render_save(app)
   }
 }
 
@@ -529,6 +625,8 @@ fn revert(app : App, undo : Bool) -> Unit {
     app.edit_error = text
     show_errors(app)
   }
+  // 捨てた歩で列が変わったので、送らないときも帯を合わせる
+  render_band(app)
   guard step is Some(step) else { return }
   let push = fn(back : Step) {
     if undo {
@@ -536,6 +634,10 @@ fn revert(app : App, undo : Bool) -> Unit {
     } else {
       app.history.redone(back)
     }
+  }
+  if step is Write(fit=Some(l), ..) {
+    revert_fitted(app, step, l, undo, push, s => list.push(s))
+    return
   }
   if step is Lines(l) {
     send_lines(
@@ -567,6 +669,64 @@ fn revert(app : App, undo : Bool) -> Unit {
 }
 
 ///|
+/// 値と高さの 1 歩 step（l はその高さの歩）を戻すかやり直す。元に戻すは高さを戻してから値を、やり直すは値を書いてから
+/// 高さを送る。戻した歩を push（反対の列）に、戻せなかった歩を keep（元の列）に渡す。初めの送りが断られたら step を keep に戻す。
+/// 元に戻すで値だけが断られたら、値の歩を keep に、戻した高さの歩を push に分ける。やり直すで高さだけが断られたら、値の歩だけを push に渡す。
+fn revert_fitted(
+  app : App,
+  step : Step,
+  l : LineStep,
+  undo : Bool,
+  push : (Step) -> Unit,
+  keep : (Step) -> Unit,
+) -> Unit {
+  let plain = step.without_fit()
+  let attach = (back : Step, fit : LineStep?) => {
+    match back {
+      Write(sheet~, written~, ..) => Write(sheet~, written~, fit~)
+      _ => back
+    }
+  }
+  if undo {
+    send_lines(
+      app,
+      l.undo,
+      fn(v, last) {
+        let next = next_line_step(l, true, v, last)
+        send_step(
+          app,
+          SetApi,
+          revert_request(plain, app.client),
+          back => push(attach(back, next)),
+          fn() {
+            keep(plain)
+            if next is Some(n) {
+              push(Lines(n))
+            }
+          },
+        )
+      },
+      fn() { keep(step) },
+    )
+  } else {
+    send_step(
+      app,
+      SetApi,
+      revert_request(plain, app.client),
+      back => {
+        send_lines(
+          app,
+          l.redo,
+          fn(v, last) { push(attach(back, next_line_step(l, false, v, last))) },
+          fn() { push(back) },
+        )
+      },
+      fn() { keep(step) },
+    )
+  }
+}
+
+///|
 /// editor か数式バーのキー。true を返すと、ブラウザの既定の動きを止める。
 fn on_key(
   app : App,
@@ -593,8 +753,8 @@ fn on_key(
   }
   let action = key_action(key, shift, cmd, app.editing, alt~)
   // 編集していない数式バーのキーはブラウザに任せる（Tab で格子へ出る。セルは動かさない）。
-  // ⌘B だけは、どこからでも書式を当てる
-  if from_bar && !app.editing && !(action is (Bold | Find(_))) {
+  // ⌘B、⌘F、⌘S は、どこからでも効く
+  if from_bar && !app.editing && !(action is (Bold | Find(_) | Save)) {
     return false
   }
   match action {
@@ -652,6 +812,18 @@ fn on_key(
     }
     Find(replace) => {
       open_find(app, replace)
+      true
+    }
+    Save => {
+      save_book(app)
+      true
+    }
+    ToggleFilter => {
+      toggle_filter(app)
+      true
+    }
+    SelectAll => {
+      select_all(app)
       true
     }
     Pass => false
@@ -921,6 +1093,7 @@ fn on_pointer(app : App, x : Double, y : Double, kind : PointerKind) -> Unit {
   }
   match (kind, border) {
     (Hover, _) => {
+      hover_note(app, sv, x, y)
       set_grid_cursor(
         match border {
           Some((Cols, _)) => "col-resize"
@@ -953,6 +1126,17 @@ fn on_pointer(app : App, x : Double, y : Double, kind : PointerKind) -> Unit {
       return
     }
     _ => ()
+  }
+  // 左上の角（行と列の見出しが交わる所）を押すと、シートの全部を選ぶ（Excel と同じ）
+  if kind is (Press | ShiftPress) && x < gutter_w && y < gutter_h {
+    if app.editing {
+      commit(app, 0, 0)
+      if app.editing {
+        return
+      }
+    }
+    select_sheet(app, sv)
+    return
   }
   // 行か列の見出しを押すと丸ごと選び、Shift を押しながらかドラッグで広げる（Excel と同じ）
   if kind is (Press | ShiftPress) && header_at(sv, x, y) is Some((axis, i)) {
@@ -1099,6 +1283,7 @@ fn send_lines(
           str(field(reply, "error")).unwrap_or(text)
         show_errors(app)
         on_fail()
+        render_band(app)
         return
       }
       note_version(app, reply)

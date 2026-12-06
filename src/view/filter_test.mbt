@@ -148,7 +148,7 @@ test "hidden_lines: 隠れた行と列を続く範囲の名前にし、範囲で
   s.set_column_hidden(1, 3, true).unwrap()
   s.set_column_hidden(27, 27, true).unwrap()
   // 隠れていない行の情報は数えない
-  s.set_row_height(9, 9, Some(30.0)).unwrap()
+  s.set_row_height(9, 9, Some(Custom(30.0))).unwrap()
   assert_eq(@view.hidden_lines(s, Rows), ["3:5", "7"])
   assert_eq(@view.hidden_lines(s, Cols), ["B:D", "AB"])
   let r = @core.Range::parse("C4:Z9").unwrap()

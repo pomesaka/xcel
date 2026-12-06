@@ -1231,17 +1231,17 @@ test "check は保存された値のある循環をファイルから見つけ�
   let cases : Array[(String, String, Bool)] = [
     (
       "<row r=\"1\"><c r=\"A1\"><f>B1+1</f><v>7</v></c><c r=\"B1\"><f>A1</f><v>7</v></c><c r=\"C1\"><f>A1+1</f><v>8</v></c></row>",
-      "{\"circular\":[{\"sheet\":\"S\",\"at\":\"A1\"},{\"sheet\":\"S\",\"at\":\"B1\"}],\"source\":\"file\"}",
+      "{\"circular\":[{\"sheet\":\"S\",\"at\":\"A1\"},{\"sheet\":\"S\",\"at\":\"B1\"}],\"warnings\":[],\"source\":\"file\"}",
       true,
     ),
     (
       "<row r=\"1\"><c r=\"A1\"><v>1</v></c><c r=\"B1\"><f>A1</f><v>1</v></c></row>",
-      "{\"circular\":[],\"source\":\"file\"}", false,
+      "{\"circular\":[],\"warnings\":[],\"source\":\"file\"}", false,
     ),
     // 上のセルを読む OFFSET の基準に自分を渡す式（能力の確かめのブックに多い形）は、循環でない
     (
       "<row r=\"1\"><c r=\"A1\"><v>1</v></c></row><row r=\"2\"><c r=\"A2\"><f>IF(OFFSET(A2,-1,0)=\"\",\"\",COUNTA(OFFSET($A$1,0,0,ROW(A2)-1,1)))</f><v>1</v></c></row>",
-      "{\"circular\":[],\"source\":\"file\"}", false,
+      "{\"circular\":[],\"warnings\":[],\"source\":\"file\"}", false,
     ),
   ]
   for c in cases {
@@ -1256,6 +1256,44 @@ test "check は保存された値のある循環をファイルから見つけ�
     assert_eq(out.stdout, c.1, msg=c.0)
     assert_eq(out.failed, c.2, msg=c.0)
   }
+}
+
+///|
+test "check は読めなかった表を warnings に出し、終了コードは 0" {
+  let rel = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+  let parts = @testbook.with_part(
+    @testbook.minimal_parts(),
+    "xl/worksheets/sheet1.xml",
+    Some(
+      @testbook.sheet_xml(
+        "<row r=\"1\"><c r=\"A1\"><v>1</v></c></row>",
+        after="<tableParts count=\"1\"><tablePart r:id=\"rId1\"/></tableParts>",
+      ),
+    ),
+  )
+  let parts = @testbook.with_part(
+    parts,
+    "xl/worksheets/_rels/sheet1.xml.rels",
+    Some(
+      "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"rId1\" Type=\"\{rel}/table\" Target=\"../tables/table1.xml\"/></Relationships>",
+    ),
+  )
+  // 列の数（1）が範囲の幅（2）と違う
+  let parts = @testbook.with_part(
+    parts,
+    "xl/tables/table1.xml",
+    Some(
+      "<table xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\" id=\"1\" displayName=\"T1\" ref=\"A1:B2\"><tableColumns count=\"1\"><tableColumn id=\"1\" name=\"a\"/></tableColumns></table>",
+    ),
+  )
+  let bytes = @testbook.build(parts)
+  let out = execute(parse_command(["check", "b.xlsx"]), _ => bytes)
+  assert_false(out.failed)
+  guard @json.parse(out.stdout) is Object(o) &&
+    o.get("warnings") is Some(Array([String(w)])) else {
+    fail("warnings が 1 件でない: \{out.stdout}")
+  }
+  assert_true(w.has_prefix("the table xl/tables/table1.xml is not read: "))
 }
 
 ///|

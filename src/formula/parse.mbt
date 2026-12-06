@@ -406,6 +406,8 @@ fn Parser::primary(self : Parser) -> Expr raise ParseError {
     Some('"') => Text(self.string_lit())
     Some('#') => Error(self.error_lit())
     Some('{') => self.array_const()
+    // 表の名前を省いた構造化参照 `[列]`（式のセルを含む表）
+    Some('[') => self.structured(None)
     Some('\'') => {
       let start = self.pos
       let sheet = self.quoted_sheet()
@@ -903,6 +905,10 @@ fn Parser::word(self : Parser) -> Expr raise ParseError {
     }
     self.pos = save
   }
+  // 構造化参照 `T1[列]`。表の名前と `[` の間に空白は入らない
+  if self.peek() == Some('[') && is_name_spelling(w) {
+    return self.structured(Some(w))
+  }
   // 関数の名前と `(` の間に空白は入らない
   if self.peek() == Some('(') {
     self.pos += 1
@@ -1047,7 +1053,9 @@ fn Parser::optional_param(self : Parser) -> String? {
     rest.to_owned()
   }
   self.skip_ws()
-  if self.peek() is Some(',' | ')') {
+  // 最後の引数（後ろが `)`）は LAMBDA の計算の式なので、`[y]` は表の名前を省いた構造化参照として読む
+  let last_ok = self.src[start] != '['
+  if self.peek() == Some(',') || (last_ok && self.peek() == Some(')')) {
     Some(name)
   } else {
     self.pos = start

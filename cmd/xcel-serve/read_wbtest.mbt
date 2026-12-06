@@ -78,6 +78,7 @@ test "POST /api/read: check は書き込みで作った循環を返す" {
       { "sheet": "Zeta", "at": "A1" },
       { "sheet": "Zeta", "at": "B1" },
     ],
+    "warnings": [],
     "source": "server",
   })
 }

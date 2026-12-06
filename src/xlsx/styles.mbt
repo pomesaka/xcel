@@ -40,10 +40,17 @@ fn[P : PartSource] read_styles(
       table.fills.push(read_fill(part, f, false))
     }
   }
+  let border_keys = []
   if child(root, "borders") is Some(borders) {
     table.borders.clear()
     for b in children(borders, "border") {
       table.borders.push(read_border(part, b))
+      border_keys.push(
+        canonical(b, skip_child=c => {
+          local_name(c.name)
+          is ("left" | "right" | "top" | "bottom" | "start" | "end")
+        }),
+      )
     }
   }
   let xf_keys = []
@@ -81,7 +88,11 @@ fn[P : PartSource] read_styles(
       })
     }
   }
-  table.set_kin(xfs=kin_of(xf_keys), fonts=kin_of(font_keys))
+  table.set_kin(
+    xfs=kin_of(xf_keys),
+    fonts=kin_of(font_keys),
+    borders=kin_of(border_keys),
+  )
   if child(root, "dxfs") is Some(dxfs) {
     for d in children(dxfs, "dxf") {
       let font = child(d, "font")

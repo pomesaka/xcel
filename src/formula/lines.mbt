@@ -3,6 +3,8 @@
 /// 編集の軸に沿って移る先へ動かす（@core.LineEdit の決まり）。シート名の無い参照は、式のある home のシートを指す。
 /// 単独のセルの参照が消えたら #REF!、範囲は残った部分に縮み、全部が消えたら #REF! にする。
 /// 軸に沿わない全体の参照（行の編集の `A:A`、列の編集の `1:1`）は変えない。
+/// 帯の編集（セルの挿入と削除）では、帯の中の単独のセルと、直交の幅が全部帯の中の範囲だけを動かす（@core.LineEdit::range）。
+/// 行全体か列全体の参照は、帯がシートの幅を全部覆うときだけ動かす。
 pub fn Expr::edit_lines(
   self : Expr,
   edit : @core.LineEdit,
@@ -19,6 +21,7 @@ pub fn Expr::edit_lines(
   let by_rows = edit.axis() is @core.Axis::Rows
   // 軸の座標を CellAddr から読み、書く
   let pos = (a : CellAddr) => if by_rows { a.row } else { a.col }
+  let pos_of = (c : @core.CellRef) => if by_rows { c.row } else { c.col }
   let put = (a : CellAddr, i : Int32) => {
     if by_rows {
       { ..a, row: i, }
@@ -38,6 +41,19 @@ pub fn Expr::edit_lines(
     } else {
       (b.index, a.index)
     }
+    // 行全体（`3:5`）か列全体（`B:D`）の範囲。帯がその直交の幅を全部覆わなければ動かさない
+    let whole : @core.Range = if by_rows {
+      {
+        start: { row: lo, col: 0, },
+        end: { row: hi, col: @core.MAX_COLS - 1, },
+      }
+    } else {
+      {
+        start: { row: 0, col: lo, },
+        end: { row: @core.MAX_ROWS - 1, col: hi, },
+      }
+    }
+    guard edit.covers(whole) else { return Area(sheet, make(a, b)) }
     match edit.span(lo, hi) {
       Some((f, l)) =>
         if a.index <= b.index {
@@ -51,12 +67,23 @@ pub fn Expr::edit_lines(
   fn go(e : Expr) -> Expr {
     match e {
       Cell(sheet, a) if hits(sheet) =>
-        match edit.index(pos(a)) {
-          Some(i) => Cell(sheet, put(a, i))
+        match edit.cell({ row: a.row, col: a.col, }) {
+          Some(c) => Cell(sheet, put(a, pos_of(c)))
           None => Error(Ref)
         }
       Area(sheet, Cells(a, b)) if hits(sheet) => {
         let (first, last) = if pos(a) <= pos(b) { (a, b) } else { (b, a) }
+        let box : @core.Range = {
+          start: {
+            row: @cmp.minimum(a.row, b.row),
+            col: @cmp.minimum(a.col, b.col),
+          },
+          end: {
+            row: @cmp.maximum(a.row, b.row),
+            col: @cmp.maximum(a.col, b.col),
+          },
+        }
+        guard edit.covers(box) else { return e }
         match edit.span(pos(first), pos(last)) {
           Some((f, l)) =>
             if pos(a) <= pos(b) {
@@ -86,6 +113,7 @@ pub fn Expr::edit_lines(
       | Bool(_)
       | Error(_)
       | Name(_)
+      | Structured(_)
       | OptionalParam(_)
       | ArrayConst(_)
       | Missing => e

@@ -1,11 +1,11 @@
 ///|
 fn ins(at : Int32, count : Int32) -> @core.LineEdit {
-  Insert(axis=Rows, at~, count~)
+  Insert(axis=Rows, at~, count~, across=Whole)
 }
 
 ///|
 fn del(at : Int32, count : Int32) -> @core.LineEdit {
-  Delete(axis=Rows, at~, count~)
+  Delete(axis=Rows, at~, count~, across=Whole)
 }
 
 ///|
@@ -144,7 +144,7 @@ fn edit_sheet() -> @core.Sheet {
   .set_row_info(
     3,
     Some({
-      height: Some(30.0),
+      height: Some(Custom(30.0)),
       hidden: false,
       style: Some(1),
       outline_level: 0,
@@ -284,8 +284,8 @@ test "挿入した行は、上の行の情報とセルの書式の番号を写�
   // 行 4 の情報（高さ 30）の行を写す: 行 5 の前に入れる
   let s = edit_sheet()
   s.apply_line_edit("S", ins(4, 1), keep_formulas).unwrap()
-  assert_eq(s.row_info(3).bind(i => i.height), Some(30.0))
-  assert_eq(s.row_info(4).bind(i => i.height), Some(30.0))
+  assert_eq(s.row_info(3).bind(i => i.height), Some(Custom(30.0)))
+  assert_eq(s.row_info(4).bind(i => i.height), Some(Custom(30.0)))
   assert_eq(s.row_info(5), None)
   // 値は写さない: C5 の行（4）の下に入れても C6 は空
   let s = edit_sheet()
@@ -523,7 +523,12 @@ test "range_before は挿入の range の逆になる" {
             start: { row: s, col: 1, },
             end: { row: e, col: 2, },
           }
-          let edit : @core.LineEdit = Insert(axis=Rows, at~, count~)
+          let edit : @core.LineEdit = Insert(
+            axis=Rows,
+            at~,
+            count~,
+            across=Whole,
+          )
           guard edit.range(before) is Some(after) else { continue }
           assert_eq(
             edit.range_before(after),
@@ -533,5 +538,126 @@ test "range_before は挿入の range の逆になる" {
         }
       }
     }
+  }
+}
+
+///|
+fn band_rng(a : String) -> @core.Range {
+  @core.Range::parse(a).unwrap()
+}
+
+///|
+test "LineEdit::cells は範囲と向きから帯の編集を作る" {
+  let cases : Array[(String, @core.CellShift, @core.LineEdit)] = [
+    (
+      "B3:C4",
+      Down,
+      Insert(axis=Rows, at=2, count=2, across=Band(first=1, last=2)),
+    ),
+    (
+      "B3:C4",
+      Up,
+      Delete(axis=Rows, at=2, count=2, across=Band(first=1, last=2)),
+    ),
+    (
+      "B3:D4",
+      Right,
+      Insert(axis=Cols, at=1, count=3, across=Band(first=2, last=3)),
+    ),
+    (
+      "B3:D4",
+      Left,
+      Delete(axis=Cols, at=1, count=3, across=Band(first=2, last=3)),
+    ),
+  ]
+  for c in cases {
+    assert_eq(@core.LineEdit::cells(band_rng(c.0), c.1), c.2)
+  }
+}
+
+///|
+test "帯の編集は、帯の中のセルと、直交の幅が全部帯の中の範囲だけを動かす" {
+  // A3:B3 に 2 セル下へ挿入（列 A:B の 3 行目から下が 2 行下へ）
+  let ins = @core.LineEdit::cells(band_rng("A3:B4"), Down)
+  // A3:B4 を消して上へ詰める
+  let del = @core.LineEdit::cells(band_rng("A3:B4"), Up)
+  // (編集, 範囲, 移る先。None は消える)
+  let cases : Array[(@core.LineEdit, String, String?)] = [
+    (ins, "A5", Some("A7")),
+    (ins, "C5", Some("C5")),
+    (ins, "A2", Some("A2")),
+    // またぐ範囲は伸びる
+    (ins, "A1:A10", Some("A1:A12")),
+    (ins, "A1:B10", Some("A1:B12")),
+    // 帯を一部だけ含む範囲と帯の外の範囲は変えない
+    (ins, "A1:C10", Some("A1:C10")),
+    (ins, "C1:D10", Some("C1:D10")),
+    (del, "A5", Some("A3")),
+    (del, "A4", None),
+    (del, "C4", Some("C4")),
+    // 始まりが消える範囲は、残った部分に縮む（範囲の移動の写しにしない理由）
+    (del, "A4:A10", Some("A3:A8")),
+    (del, "A3:B4", None),
+    (del, "A1:C10", Some("A1:C10")),
+  ]
+  for i, c in cases {
+    let r = band_rng(c.1)
+    let got = if r.start == r.end {
+      c.0.cell(r.start).map(x => x.to_a1())
+    } else {
+      c.0.range(r).map(x => x.to_a1())
+    }
+    assert_eq(got, c.2, msg="\{i}")
+  }
+}
+
+///|
+test "帯の編集の range_before は range の逆で、帯の外は変えない" {
+  let ins = @core.LineEdit::cells(band_rng("A3:B4"), Down)
+  let del = @core.LineEdit::cells(band_rng("A3:B4"), Up)
+  let cases : Array[(@core.LineEdit, String, String)] = [
+    (ins, "A1:A12", "A1:A10"),
+    (ins, "A1:C10", "A1:C10"),
+    (del, "A3:A8", "A5:A10"),
+    (del, "C1:C9", "C1:C9"),
+  ]
+  for c in cases {
+    assert_eq(c.0.range_before(band_rng(c.1)).0.to_a1(), c.2, msg=c.1)
+  }
+}
+
+///|
+test "帯の編集は、帯を一部だけ含む範囲を、動く所に掛かるときだけ切る" {
+  let ins = @core.LineEdit::cells(band_rng("A3:B4"), Down)
+  let cases : Array[(String, Bool)] = [
+    // 帯を一部だけ含み、3 行目から下に掛かる
+    ("B5:C6", true),
+    ("A3:C3", true),
+    // 帯を一部だけ含むが、動く所より上
+    ("A1:C2", false),
+    // 帯の外
+    ("C3:D9", false),
+    // 全部が帯の中で、挿入の位置をまたがない
+    ("A5:B6", false),
+    // 全部が帯の中で、挿入の位置をまたぐ
+    ("A2:B6", true),
+  ]
+  for c in cases {
+    assert_eq(ins.splits(band_rng(c.0)), c.1, msg=c.0)
+  }
+}
+
+///|
+test "帯の編集の check は、帯がシートの外か逆向きなら断る" {
+  let cases : Array[(@core.Across, Bool)] = [
+    (Band(first=0, last=0), true),
+    (Band(first=2, last=1), false),
+    (Band(first=-1, last=1), false),
+    (Band(first=0, last=@core.MAX_COLS), false),
+    (Whole, true),
+  ]
+  for i, c in cases {
+    let e : @core.LineEdit = Insert(axis=Rows, at=1, count=1, across=c.0)
+    assert_eq(e.check() is Ok(_), c.1, msg="\{i}")
   }
 }

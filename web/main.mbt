@@ -113,6 +113,8 @@ priv struct App {
   /// 届く前は None で、年を省いた日付は文字になる
   mut today : Int32?
   history : History
+  /// 帯の「元に戻す」「やり直す」「フィルター」に最後に写した状態（render_band）。同じなら DOM に書かない
+  mut band_shown : BandButtons?
   /// 帯に出す、書き込みの失敗と、戻さなかったセル。
   mut edit_error : String
   /// 帯に出す、選ぶ操作の断り。⌘-クリックで開けなかったリンクの理由と、格子の端へ寄せて選んだこと（link_ui.mbt）、
@@ -131,6 +133,14 @@ priv struct App {
   mut suggest_hidden : Bool
   /// ⌘-クリックで選んだときの select_seq。その /api/cell の返事でリンクを開く（follow_link）
   mut follow_seq : Int32
+  /// 打つ先のセルの xlsx のメモ（/api/cell の note）。無ければ None（note_ui.mbt）
+  mut note_sel : NoteAt?
+  /// ポインタを載せているメモのあるセル。中身は届くまで None（note_ui.mbt）
+  mut note_hover : ((Int32, Int32), Json?)?
+  /// 前に描いた札（中身と位置の文字）。同じなら DOM に書かない
+  mut note_drawn : String
+  /// ⌘A が値の続く範囲を聞いている間か（select_all.mbt）
+  mut select_all_asking : Bool
   /// コメントのパネル。
   comments : CommentPanel
   /// シートを開いた後に選ぶ範囲（行0, 列0, 行1, 列1）。別のシートのコメントを開いたときに使う。
@@ -150,6 +160,14 @@ priv struct App {
   mut filter_menu : FilterMenu?
   /// 右クリックのメニューを開いた先
   mut menu_target : MenuTarget?
+  /// 右クリックのメニューを開いた画面の座標。2 段目（挿入と削除の向き）を同じ所に開く
+  mut menu_at : (Double, Double)
+  /// 最後に保存した版（サーバーの saved_version）。version がこれより大きければ保存していない変更がある
+  mut saved_version : Int32
+  /// 開いたファイルの名前（帯とタブの題に出す）
+  mut file : String
+  /// 保存の返事を待っている
+  mut saving : Bool
   /// 行か列の見出しを押して、丸ごと選ぶ範囲を広げている向き（離すまで）
   mut header_drag : @core.Axis?
   /// 打つ先のセルの入力規則（/api/cell の validation）。選び直してから届くまでと、規則の無いセルは None
@@ -1000,8 +1018,11 @@ fn draw(app : App, sv : SheetView) -> Unit {
   draw_clip_mark(app, sv, vw, vh)
   draw_fill_mark(app, sv, vw, vh)
   draw_filter_buttons(app, sv, vw, vh)
-  // 三角は選択の枠の上に描く（1 セルを選んでいると、枠が角の三角を覆うため）
+  // コメントの丸とメモの三角は選択の枠の上に描く（1 セルを選んでいると、枠が角の印を覆うため）
   draw_comment_corners(app, sv, vw, vh)
+  draw_note_corners(app, sv, vw, vh)
+  render_note(app, sv, vw, vh)
+  render_band(app)
   report("draw", now() - t0)
 }
 
@@ -1214,6 +1235,7 @@ fn open_sheet(app : App, i : Int32) -> Unit {
   set_hash_param("s", name)
   let t0 = now()
   app.open_seq += 1
+  forget_notes(app)
   let seq = app.open_seq
   fetch_text("/api/sheet?name=" + encode_component(name), app.token, fn(
     status,
@@ -1311,9 +1333,14 @@ fn main {
     date1904: false,
     today: None,
     history: { undo: [], redo: [], },
+    band_shown: None,
     edit_error: "",
     move_error: "",
     follow_seq: -1,
+    note_sel: None,
+    note_hover: None,
+    note_drawn: "",
+    select_all_asking: false,
     point: None,
     point_drag: false,
     point_keys: false,
@@ -1328,6 +1355,10 @@ fn main {
     clip: None,
     filter_menu: None,
     menu_target: None,
+    menu_at: (0.0, 0.0),
+    saved_version: 0,
+    file: "",
+    saving: false,
     header_drag: None,
     clip_seq: 0,
     rule: None,
@@ -1352,7 +1383,8 @@ fn main {
         return
       }
     }
-    set_file_name(str(field(j, "file")).unwrap_or(""))
+    app.file = str(field(j, "file")).unwrap_or("")
+    set_file_name(app.file)
     note_version(app, j)
     app.date1904 = field(j, "date1904") is Some(True)
     app.today = match field(j, "today") {
@@ -1362,6 +1394,8 @@ fn main {
     // 欄が無ければ押せるとし、断るかはサーバーの 409 に任せる（理由を取り違えて出さない）
     app.can_format = !(field(j, "can_format") is Some(False))
     app.path = str(field(j, "path")).unwrap_or("")
+    note_saved(app, j)
+    setup_save_button(fn() { save_book(app) })
     take_sheet_list(app, j)
     if app.names.is_empty() {
       load_failed(
@@ -1392,7 +1426,7 @@ fn main {
       "/api/events?k=" + app.token,
       FixedArray::from_array([
         "change", "rows", "comment", "format", "size", "merge", "sheets", "rules",
-        "move", "hidden", "autofilter", "sort",
+        "move", "hidden", "autofilter", "sort", "saved",
       ]),
       fn(name, data) {
         if name == "comment" {
@@ -1403,6 +1437,11 @@ fn main {
           return
         }
         let j = @json.parse(data) catch { _ => Json::null() }
+        // 保存は版を変えない。印を消すだけ（この画面の保存も、エージェントの xcel save も届く）
+        if name == "saved" {
+          note_saved(app, j)
+          return
+        }
         note_version(app, j)
         drop_clip_on_event(app, name)
         // 数の文を今の中身で数え直す（版が変わったので取り直す）
@@ -1496,6 +1535,7 @@ fn main {
           Json::array([Json::string(s.0), Json::string(s.1)])
         }),
       ).stringify(),
+      border_menu_json(),
       fn(kind, arg) { format_action(app, kind, arg) },
     )
     setup_find(fn(kind, arg) { on_find_event(app, kind, arg) })
@@ -1560,6 +1600,8 @@ fn on_rows(app : App, j : Json) -> Unit {
     return
   }
   shift_event(app, j)
+  // 番地がずれたので、札のメモを捨てる。打つ先のメモは下の load_input が取り直す
+  forget_notes(app)
   let dropped = app.history.shift_lines(sheet, edit)
   if dropped_steps_text(dropped) is Some(text) {
     app.edit_error = text
@@ -1569,7 +1611,9 @@ fn on_rows(app : App, j : Json) -> Unit {
   load_comments(app)
   match app.sheet {
     Some(sv) if sv.name == sheet => {
+      // セルの挿入と削除（帯の編集）は、シートの行と列の数を変えない
       let delta = match edit {
+        _ if edit.across() is Band(..) => 0
         Insert(count~, ..) => count
         Delete(count~, ..) => -count
       }
@@ -1581,7 +1625,12 @@ fn on_rows(app : App, j : Json) -> Unit {
         Rows => sv.rows.count()
         Cols => sv.cols.count()
       }
-      app.sel = app.sel.shift_lines(edit, n + delta)
+      // 帯の編集では、選んだ点をセルの動いた先へずらす（帯の外は動かない）。打っているセルについていく
+      app.sel = if edit.across() is Whole {
+        app.sel.shift_lines(edit, n + delta)
+      } else {
+        app.sel.shift_cells(edit)
+      }
       if !app.editing {
         load_input(app)
       }
@@ -1602,6 +1651,8 @@ fn reload_version(app : App) -> Unit {
     }
     let j = @json.parse(body) catch { _ => return }
     app.version = num(field(j, "version")).to_int()
+    // 保存した版も同じ理由で上書きする。切れている間に届かなかった event: saved もここで取り戻す
+    app.saved_version = num(field(j, "saved_version")).to_int()
     app.date1904 = field(j, "date1904") is Some(True)
     app.today = match field(j, "today") {
       Some(Number(n, ..)) => Some(n.to_int())
@@ -1609,7 +1660,9 @@ fn reload_version(app : App) -> Unit {
     }
     // 起動し直したサーバーは別のブックを開いていることがある
     app.can_format = !(field(j, "can_format") is Some(False))
+    app.path = str(field(j, "path")).unwrap_or("")
     render_format(app)
+    render_save(app)
   })
 }
 

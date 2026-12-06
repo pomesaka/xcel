@@ -20,6 +20,8 @@ priv struct Edits {
   deletions : Array[Deletion]
   /// 元に戻せる範囲の移動の控え。古いものから並び、KEPT_FOR_UNDO 件まで持つ
   moves : Array[Moved]
+  /// 最後に保存が通ったときの version。開いた直後は 0（開いたファイルと同じ）。画面は version と違えば「保存していない」とする
+  mut saved_version : Int32
 }
 
 ///|
@@ -33,6 +35,7 @@ fn Edits::new() -> Edits {
     pending: Map([]),
     deletions: [],
     moves: [],
+    saved_version: 0,
   }
 }
 
@@ -200,7 +203,10 @@ fn apply_set(
       Some(Set(n)) | Some(Restore(to=n, ..)) => n != style_now
       _ => false
     }
-    if w.entry == before && !restyles {
+    // 元に戻すが種類だけの違う式を書き戻すときも書く（綴りが同じでも、ファイルに書く式が変わる）
+    let rekinds = w.kind is Some(k) &&
+      @view.kind_write_of_cell(current) != Some(k)
+    if w.entry == before && !restyles && !rekinds {
       continue
     }
     // 結合の中の左上のほかのセルには、値も式も書かない（人に見えない値になる）。空にするのは受ける
@@ -307,11 +313,16 @@ fn apply_set(
       _ => style
     }
     let cell : @core.Cell = match w.entry {
+      // 元に戻すは、書く前の種類（kind）で書き戻す
+      Formula(f) if w.kind is Some(Normal) =>
+        @core.Cell::new(Empty, formula=@core.Formula::normal(f), style~)
       Formula(f) =>
         // Excel 365 と同じく、打った式は結果が配列なら範囲へこぼす
         @core.Cell::new(Empty, formula=@core.Formula::spill(f, w.at), style~)
       Value(v) => @core.Cell::new(v, style~)
     }
+    // xlsx のメモは値と一緒に消さない（Excel は内容のクリアでもメモを残す）
+    let cell = cell.with_note(sheet.get(w.at).bind(c => c.note))
     match state.calc.set_cell(name, w.at, cell) {
       Ok(report) => {
         if !report.stale.is_empty() {
@@ -339,6 +350,11 @@ fn apply_set(
             },
             style_after: if style != old_style {
               Some(style)
+            } else {
+              None
+            },
+            before_kind: if before is Formula(_) {
+              @view.kind_write_of_cell(current)
             } else {
               None
             },
@@ -433,6 +449,8 @@ fn changes_json(state : State, edits : Edits, clear : Bool) -> Json {
   }
   {
     "version": Json::number(edits.version.to_double()),
+    // 保存の要否をエージェントが判断できるよう、最後に保存した版も返す
+    "saved_version": Json::number(edits.saved_version.to_double()),
     "changes": Json::array(list),
   }
 }
@@ -457,6 +475,10 @@ fn cell_input_json(
   }
   if validation_at_json(state, sheet, at) is Some(v) {
     o["validation"] = v
+  }
+  // xlsx のメモ。画面がセルの横に札で出す（読むだけ）
+  if sheet.get(at) is Some({ note: Some(n), .. }) {
+    o["note"] = @view.note_json(n)
   }
   // 画面が ⌘-クリックで開く行き先。HYPERLINK の式のセルにだけ付ける
   if state.calc.hyperlink_target(sheet.name(), at) is Some(link) {
@@ -525,6 +547,7 @@ fn book_reply(state : State, edits : Edits) -> Json {
         None => Json::null()
       }
       o["version"] = Json::number(edits.version.to_double())
+      o["saved_version"] = Json::number(edits.saved_version.to_double())
       // 画面と CLI は、打った日付をこの基準のシリアル値にする（@view.parse_entry の date_system）
       o["date1904"] = Json::boolean(state.book.date_system() is Date1904)
       // サーバーの今日（XCEL_TODAY が効く。1900 年基準の整数のシリアル値）。画面と CLI は、打った `1/5` のような
@@ -572,10 +595,13 @@ async fn save_reply(
   // 書くバイト列に入れた行の編集の数。書けたときだけ、ディスクの xlsx に入ったとみなす
   let saving = state.book.line_edits().length()
   let saving_sheets = state.book.sheet_edits().length()
+  // 書くバイト列に入れた版。書くのを待つ間に別の書き込みが通っても、それはファイルに入っていないので、ここで控える
+  let saving_version = edits.version
   match write_atomic(path, bytes) {
     Ok(_) => {
       state.saved_line_edits = saving
       state.saved_sheet_edits = saving_sheets
+      edits.saved_version = saving_version
       hub.comments.saved(state.unsaved_edits())
       hub.save(state.unsaved_edits()) catch {
         e =>
@@ -586,7 +612,7 @@ async fn save_reply(
             ),
           )
       }
-      (200, saved_json(path, edits.version, state.stale))
+      (200, saved_json(path, saving_version, state.stale))
     }
     Err(m) => (500, error_json("ファイルに書けない: " + m))
   }
@@ -615,6 +641,8 @@ fn saved_json(path : String, version : Int32, full_calc_on_load : Bool) -> Json 
   {
     "saved": Json::string(path),
     "version": Json::number(version.to_double()),
+    // 保存した版。画面は event: saved のこれで「保存していない」の印を消す
+    "saved_version": Json::number(version.to_double()),
     "full_calc_on_load": Json::boolean(full_calc_on_load),
   }
 }
@@ -702,10 +730,10 @@ priv enum Shifting {
 fn Shifting::inverse(self : Shifting) -> Shifting? {
   match self {
     // 挿入の逆（挿入した行を消す）は、控えなしの削除。挿入した行の中身は、元に戻せば消えるもの
-    Lines(sheet, Insert(axis~, at~, count~), ..) =>
-      Some(Lines(sheet, Delete(axis~, at~, count~), restoring=false))
-    Lines(sheet, Delete(axis~, at~, count~), ..) =>
-      Some(Lines(sheet, Insert(axis~, at~, count~), restoring=true))
+    Lines(sheet, Insert(axis~, at~, count~, across~), ..) =>
+      Some(Lines(sheet, Delete(axis~, at~, count~, across~), restoring=false))
+    Lines(sheet, Delete(axis~, at~, count~, across~), ..) =>
+      Some(Lines(sheet, Insert(axis~, at~, count~, across~), restoring=true))
     Sort(order) => Some(Sort(order.inverse()))
     // 元に戻した移動の逆（やり直し）は、控えなしの移動
     Move(mv, restoring~) => Some(Move(mv.reverse(), restoring=!restoring))

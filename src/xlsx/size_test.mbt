@@ -67,12 +67,12 @@ test "行の高さを替えて保存すると、行の ht と customHeight だ�
   let cases : Array[(String, (@core.Sheet) -> Unit raise, String)] = [
     (
       "元の行",
-      s => s.set_row_height(0, 0, Some(30.0)).unwrap(),
+      s => s.set_row_height(0, 0, Some(Custom(30.0))).unwrap(),
       "<row r=\"1\" spans=\"1:6\" ht=\"30\" customHeight=\"1\"><c r=\"A1\"><v>1</v></c>",
     ),
     (
       "元に無い行",
-      s => s.set_row_height(4, 5, Some(7.5)).unwrap(),
+      s => s.set_row_height(4, 5, Some(Custom(7.5))).unwrap(),
       "</row><row r=\"5\" ht=\"7.5\" customHeight=\"1\"/><row r=\"6\" ht=\"7.5\" customHeight=\"1\"/></sheetData>",
     ),
   ]
@@ -90,7 +90,7 @@ test "行の高さを替えて保存すると、行の ht と customHeight だ�
   // 高さを既定に戻すと、ht と customHeight を外し、元と同じ文字になる
   let book = @xlsx.Book::open(@testbook.build(cols_parts()))
   let s = book.workbook.sheet("S").unwrap()
-  s.set_row_height(0, 0, Some(30.0)).unwrap()
+  s.set_row_height(0, 0, Some(Custom(30.0))).unwrap()
   let once = @xlsx.Book::open(book.save())
   once.workbook.sheet("S").unwrap().set_row_height(0, 0, None).unwrap()
   assert_eq(
@@ -206,15 +206,26 @@ test "乱数の幅と高さと隠れと、行と列の編集を混ぜて保存�
       }
       match rng.int(limit=5) {
         0 => s.set_column_width(a, b, size).unwrap()
-        1 => s.set_row_height(a, b, size).unwrap()
+        1 => {
+          // 中身に合わせた高さ（customHeight の無い ht）も混ぜる
+          let fitted = rng.boolean()
+          let h = size.map(h => {
+            if fitted {
+              @core.Fitted(h)
+            } else {
+              @core.Custom(h)
+            }
+          })
+          s.set_row_height(a, b, h).unwrap()
+        }
         2 => s.set_column_hidden(a, b, rng.boolean()).unwrap()
         3 => s.set_row_hidden(a, b, rng.boolean()).unwrap()
         _ => {
           let axis : @core.Axis = if rng.boolean() { Rows } else { Cols }
           let edit : @core.LineEdit = if rng.boolean() {
-            Insert(axis~, at=a, count=1)
+            Insert(axis~, at=a, count=1, across=Whole)
           } else {
-            Delete(axis~, at=a, count=1)
+            Delete(axis~, at=a, count=1, across=Whole)
           }
           calc.edit_lines("S", edit).unwrap() |> ignore
         }
@@ -266,6 +277,95 @@ test "元にある行の書式とグループの変更も保存し、読み直�
     let reopened = @xlsx.Book::open(book.save())
     assert_eq(
       reopened.workbook.sheet("S").unwrap().rows_with_info(),
+      s.rows_with_info(),
+      msg=c.0,
+    )
+  }
+}
+
+///|
+/// 中身に合わせた高さ（ht だけ）と手で決めた高さ（customHeight）の行が混ざったシート。Excel の書く形をまねる。
+fn mixed_heights_bytes() -> Bytes {
+  @testbook.build(
+    @testbook.with_part(
+      @testbook.minimal_parts(),
+      "xl/worksheets/sheet1.xml",
+      Some(
+        @testbook.sheet_xml(
+          "<row r=\"1\" spans=\"1:3\" ht=\"30\"><c r=\"A1\"><v>1</v></c></row>" +
+          "<row r=\"2\" spans=\"1:3\" ht=\"20\" customHeight=\"1\"><c r=\"A2\"><v>2</v></c></row>" +
+          "<row r=\"3\" spans=\"1:3\" ht=\"24\" customHeight=\"0\"><c r=\"A3\"><v>3</v></c></row>" +
+          "<row r=\"4\" spans=\"1:3\" ht=\"18\" customHeight=\"true\"><c r=\"A4\"><v>4</v></c></row>",
+        ),
+      ),
+    ),
+  )
+}
+
+///|
+test "customHeight の有無で、手で決めた高さと中身に合わせた高さを分けて読み、変えずに保存すると元と同じバイト列" {
+  let bytes = mixed_heights_bytes()
+  let book = @xlsx.Book::open(bytes)
+  let s = book.workbook.sheet_at(0).unwrap()
+  assert_eq([0, 1, 2, 3, 4].map(r => s.row_height_kind(r)), [
+    Some(Fitted(30.0)),
+    Some(Custom(20.0)),
+    Some(Fitted(24.0)),
+    Some(Custom(18.0)),
+    None,
+  ])
+  // 種類によらず、書かれた高さの数を返す
+  assert_eq(s.custom_row_height(0), Some(30.0))
+  assert_eq(s.row_height(1), 20.0)
+  assert_eq(book.save(), bytes)
+}
+
+///|
+test "高さの種類を替えて保存すると、変えた行の customHeight だけを書き直し、中身に合わせた高さは ht だけを書く" {
+  // (名前, 替え方, シートの部品に含む文字)
+  let cases : Array[(String, (@core.Sheet) -> Unit raise, String)] = [
+    (
+      "中身に合わせた行を手で決めた高さにする",
+      s => s.set_row_height(0, 0, Some(Custom(30.0))).unwrap(),
+      "<row r=\"1\" spans=\"1:3\" ht=\"30\" customHeight=\"1\">",
+    ),
+    (
+      "手で決めた行を中身に合わせた高さにすると customHeight を外す",
+      s => s.set_row_height(1, 1, Some(Fitted(40.0))).unwrap(),
+      "<row r=\"2\" spans=\"1:3\" ht=\"40\">",
+    ),
+    (
+      "元に無い行を中身に合わせた高さにする",
+      s => s.set_row_height(5, 5, Some(Fitted(18.0))).unwrap(),
+      "<row r=\"6\" ht=\"18\"/>",
+    ),
+    (
+      // セルを足した行は spans を外す（今の決まり）が、customHeight は足さない
+      "中身に合わせた行にセルを足しても、customHeight を足さない",
+      s => {
+        s
+        .set(@core.CellRef::parse("B1").unwrap(), @core.Cell::new(Number(5.0)))
+        .unwrap()
+      },
+      "<row r=\"1\" ht=\"30\">",
+    ),
+  ]
+  for c in cases {
+    let book = @xlsx.Book::open(mixed_heights_bytes())
+    let s = book.workbook.sheet_at(0).unwrap()
+    (c.1)(s)
+    let out = book.save()
+    let xml = unzip(out).get("xl/worksheets/sheet1.xml").unwrap()
+    assert_true(xml.contains(c.2), msg=c.0 + ": " + xml)
+    // 変えていない手で決めた行の開始タグは元の文字のまま
+    assert_true(
+      xml.contains(
+        "<row r=\"4\" spans=\"1:3\" ht=\"18\" customHeight=\"true\">",
+      ),
+      msg=c.0,
+    )
+    assert_eq(
+      @xlsx.Book::open(out).workbook.sheet_at(0).unwrap().rows_with_info(),
       s.rows_with_info(),
       msg=c.0,
     )

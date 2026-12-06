@@ -1,12 +1,14 @@
 ///|
 /// 動いている xcel-serve を通すコマンド（set、format、row-height、col-width、hide-rows、show-rows、hide-cols、show-cols、filter、merge、unmerge、set-validation、
-/// delete-validation、set-cf、delete-cf、add-sheet、rename-sheet、delete-sheet、insert-rows、delete-rows、insert-cols、delete-cols、move、sort、changes、save、comments、reply、resolve）。
+/// delete-validation、set-cf、delete-cf、add-sheet、rename-sheet、delete-sheet、insert-rows、delete-rows、insert-cols、delete-cols、insert-cells、delete-cells、move、sort、changes、save、comments、reply、resolve）。
 /// 書き込みはサーバーの 1 点を通すので、CLI はファイルを直に書かない。サーバーが無ければ断る。
 priv enum RemoteOp {
   /// input は打ったままの文字。ブックの日付の基準が分かってから @view.parse_entry で読む
   Set(sheet~ : String?, target~ : SetTarget, input~ : String)
   /// 行か列の挿入と削除。送る先の口は @view.line_edit_path が編集から決める
   Lines(sheet~ : String?, edit~ : @core.LineEdit)
+  /// セルの挿入か削除。shift が down か right なら挿入（@view.CellsBody）
+  Cells(sheet~ : String?, range~ : @core.Range, shift~ : @core.CellShift)
   /// 行の高さか列の幅。size が None なら既定に戻す
   Size(
     sheet~ : String?,
@@ -47,7 +49,12 @@ priv enum RemoteOp {
     case_sensitive~ : Bool,
   )
   /// 範囲の書式を変える
-  Format(sheet~ : String?, range~ : @core.Range, patch~ : @core.FormatPatch)
+  Format(
+    sheet~ : String?,
+    range~ : @core.Range,
+    patch~ : @core.FormatPatch,
+    border~ : @core.RangeBorder?,
+  )
   Changes(clear~ : Bool)
   Save
   Comments
@@ -134,11 +141,34 @@ fn parse_remote(args : Array[String]) -> RemoteCommand? raise UsageError {
         _ => raise UsageError("bad <数> \{count}: a number from 1")
       }
       let edit : @core.LineEdit = if kind == "insert" {
-        Insert(axis~, at~, count~)
+        Insert(axis~, at~, count~, across=Whole)
       } else {
-        Delete(axis~, at~, count~)
+        Delete(axis~, at~, count~, across=Whole)
       }
       Some({ path, op: Lines(sheet=flags.get("sheet"), edit~), })
+    }
+    "insert-cells" | "delete-cells" => {
+      let (pos, flags) = parse_flags(rest, ["sheet", "shift"])
+      guard pos is [path, r] else { raise bad() }
+      // 番地は Excel と同じく小文字でも受ける（サーバーの parse_cells_body と同じ）
+      guard @core.Range::parse(r.to_upper()) is Some(range) else {
+        raise UsageError("not a range: " + r)
+      }
+      let insert = name == "insert-cells"
+      guard flags.get("shift") is Some(s) else {
+        raise UsageError(
+          if insert {
+            "--shift down か --shift right を付ける"
+          } else {
+            "--shift up か --shift left を付ける"
+          },
+        )
+      }
+      let shift = match @view.parse_shift(s, insert) {
+        Ok(x) => x
+        Err(m) => raise UsageError(m)
+      }
+      Some({ path, op: Cells(sheet=flags.get("sheet"), range~, shift~), })
     }
     "row-height" | "col-width" => {
       let (pos, flags) = parse_flags(rest, ["sheet"])
@@ -342,7 +372,7 @@ fn parse_remote(args : Array[String]) -> RemoteCommand? raise UsageError {
     "format" => {
       let (pos, flags) = parse_flags(
         rest,
-        ["sheet", "num-fmt", "fill", "align"],
+        ["sheet", "num-fmt", "fill", "align", "border", "line"],
         switches=["bold", "no-bold", "wrap", "no-wrap"],
       )
       guard pos is [path, r] else { raise bad() }
@@ -391,13 +421,21 @@ fn parse_remote(args : Array[String]) -> RemoteCommand? raise UsageError {
         horizontal,
         wrap,
       }
-      guard patch !=
-        { num_fmt: None, bold: None, fill: None, horizontal: None, wrap: None, } else {
+      // 名前の検査と line だけの指定は、本文と同じ @view.parse_range_border で断る
+      let border = match
+        @view.parse_range_border(flags.get("border"), flags.get("line")) {
+        Ok(b) => b
+        Err(m) => raise UsageError(m)
+      }
+      guard border is Some(_) || patch != @core.FormatPatch::none() else {
         raise UsageError(
-          "--num-fmt、--bold、--no-bold、--fill、--align、--wrap、--no-wrap のどれかを渡す",
+          "--num-fmt、--bold、--no-bold、--fill、--align、--wrap、--no-wrap、--border のどれかを渡す",
         )
       }
-      Some({ path, op: Format(sheet=flags.get("sheet"), range~, patch~), })
+      Some({
+        path,
+        op: Format(sheet=flags.get("sheet"), range~, patch~, border~),
+      })
     }
     "changes" => {
       let (pos, flags) = parse_flags(rest, [], switches=["clear"])
@@ -567,6 +605,20 @@ fn remote_request(
         ),
       )
     }
+    Cells(sheet~, range~, shift~) => {
+      let name = match sheet_name(sheet) {
+        Ok(n) => n
+        Err(m) => return Err(m)
+      }
+      let body : @view.CellsBody = { sheet: name, range, shift, base: None, }
+      Ok(
+        (
+          POST,
+          @view.cells_edit_path(shift is (Down | Right)),
+          Some(body.to_json()),
+        ),
+      )
+    }
     Set(sheet~, target=Key(key~, value~, column~, header~), input~) => {
       let name = match sheet_name(sheet) {
         Ok(n) => n
@@ -606,6 +658,7 @@ fn remote_request(
             entry: typed.entry,
             expect: None,
             style: typed.num_fmt.map(n => @view.StyleWrite::Typed(n)),
+            kind: None,
           },
         ],
         client: "",
@@ -625,6 +678,8 @@ fn remote_request(
         count,
         size,
         expect: None,
+        // CLI の高さは人（かエージェント）が決めた高さ
+        fit: false,
         base: None,
       }
       Ok((POST, @view.size_path(axis), Some(body.to_json())))
@@ -712,7 +767,7 @@ fn remote_request(
       }
       Ok((POST, "/api/sort", Some(body.to_json())))
     }
-    Format(sheet~, range~, patch~) => {
+    Format(sheet~, range~, patch~, border~) => {
       let name = match sheet_name(sheet) {
         Ok(n) => n
         Err(m) => return Err(m)
@@ -721,6 +776,7 @@ fn remote_request(
         sheet=name,
         range~,
         patch~,
+        border~,
         client="",
         base=None,
       )

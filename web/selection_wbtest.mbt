@@ -62,17 +62,17 @@ test "Selection: 出来事ごとの次の選択と、打つ先が範囲の中に
     ),
     (
       "上に行を足すと 3 つともずれる",
-      ab_sent.shift_lines(Insert(axis=Rows, at=0, count=2), 8),
+      ab_sent.shift_lines(Insert(axis=Rows, at=0, count=2, across=Whole), 8),
       { cursor: (3, 0), anchor: (2, 0), corner: (3, 1), tab_col: None, },
     ),
     (
       "列を消すと、消えた列の点は消した所の後へ寄る",
-      ab.shift_lines(Delete(axis=Cols, at=1, count=1), 3),
+      ab.shift_lines(Delete(axis=Cols, at=1, count=1, across=Whole), 3),
       { cursor: (0, 0), anchor: (0, 0), corner: (1, 1), tab_col: None, },
     ),
     (
       "打つ先の行を消すと、範囲の残りに寄る",
-      ab_sent.shift_lines(Delete(axis=Rows, at=1, count=1), 5),
+      ab_sent.shift_lines(Delete(axis=Rows, at=1, count=1, across=Whole), 5),
       { cursor: (1, 0), anchor: (0, 0), corner: (1, 1), tab_col: None, },
     ),
     (
@@ -194,17 +194,17 @@ test "Selection: Tab で打ち始めた列と、次の Enter" {
     ),
     (
       "左に列を足すと、覚えた列もずれる",
-      tabbed.shift_lines(Insert(axis=Cols, at=0, count=2), 6),
+      tabbed.shift_lines(Insert(axis=Cols, at=0, count=2, across=Whole), 6),
       one(1, 3, Some(2)),
     ),
     (
       "覚えた列を消すと、消した所の後へ寄る",
-      tabbed.shift_lines(Delete(axis=Cols, at=0, count=1), 3),
+      tabbed.shift_lines(Delete(axis=Cols, at=0, count=1, across=Whole), 3),
       one(1, 0, Some(0)),
     ),
     (
       "行を足しても覚えた列は変わらない",
-      tabbed.shift_lines(Insert(axis=Rows, at=0, count=2), 8),
+      tabbed.shift_lines(Insert(axis=Rows, at=0, count=2, across=Whole), 8),
       one(3, 1, Some(0)),
     ),
     (
@@ -246,5 +246,30 @@ test "Selection: Tab と Shift+Tab をどう押しても、Enter は下の行の
         )
       }
     }
+  }
+}
+
+///|
+test "セルの挿入と削除の後、選んだ点は帯の中ならセルの動いた先へ、帯の外と消えたセルならそのまま" {
+  let sel = (p : (Int32, Int32)) => Selection::{
+    cursor: p,
+    anchor: p,
+    corner: p,
+    tab_col: None,
+  }
+  // 列 B:C の 3 行目から下を 1 行下へ（B3:C3 に挿入）
+  let down = @core.LineEdit::cells(@core.Range::parse("B3:C3").unwrap(), Down)
+  let up = @core.LineEdit::cells(@core.Range::parse("B3:C3").unwrap(), Up)
+  // (編集, 点, ずれた先)
+  let cases : Array[(@core.LineEdit, (Int32, Int32), (Int32, Int32))] = [
+    (down, (4, 1), (5, 1)),
+    (down, (4, 0), (4, 0)),
+    (down, (1, 1), (1, 1)),
+    (up, (4, 2), (3, 2)),
+    // 消えたセルの点は、その番地に残る
+    (up, (2, 1), (2, 1)),
+  ]
+  for c in cases {
+    assert_eq(sel(c.1).shift_cells(c.0).cursor, c.2, msg="\{c.1.0},\{c.1.1}")
   }
 }

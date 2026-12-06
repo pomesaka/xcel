@@ -13,7 +13,7 @@
 /// - GET /api/changes、POST /api/changes/clear  人の変更の記録
 /// - POST /api/save   開いたファイルに上書きする（edit.mbt の save_reply）
 /// - コメントとチャネルの口は comments.mbt（comment_route）
-/// - 行の挿入と削除の口は rows.mbt（handle_rows）
+/// - 行と列の挿入と削除の口は lines.mbt（handle_rows）、セルの挿入と削除の口も同じ所（handle_cells）
 /// - 範囲の移動の口は moves.mbt（handle_move）
 /// - 並べ替えの口は sort.mbt（handle_sort）
 /// API はトークン（ヘッダー x-xcel-token か、EventSource のためにクエリの k）を求める。
@@ -194,7 +194,17 @@ async fn main {
       }
       (Post, "/api/save") => {
         conn.skip_request_body()
+        let before = edits.saved_version
         let (status, j) = save_reply(state, edits, comments)
+        // xlsx を書けたら（後でコメントのファイルに失敗して 500 でも）、開いている画面の「保存していない」の印を消す。
+        // CLI の xcel save も画面の保存もここを通る
+        if edits.saved_version != before {
+          let saved : Json = {
+            "version": Json::number(edits.version.to_double()),
+            "saved_version": Json::number(edits.saved_version.to_double()),
+          }
+          state.broadcast("event: saved\ndata: " + saved.stringify() + "\n\n")
+        }
         send_json(conn, status, j.stringify())
       }
       (Get, "/api/sheet") =>
@@ -447,7 +457,9 @@ async fn main {
         "/api/rows/insert"
         | "/api/rows/delete"
         | "/api/cols/insert"
-        | "/api/cols/delete",
+        | "/api/cols/delete"
+        | "/api/cells/insert"
+        | "/api/cells/delete",
       ) => {
         let body = @utf8.decode(conn.read_all()) catch {
           _ => {
@@ -457,18 +469,22 @@ async fn main {
             return
           }
         }
-        // 口はこの match で 4 つに絞っている
-        guard @view.line_edit_route(path) is Some(make) else {
-          send_json(conn, 404, "{\"error\": \"無い\"}")
-          return
+        // 口はこの match で 6 つに絞っている
+        let (status, reply, changed) = if path.has_prefix("/api/cells/") {
+          handle_cells(
+            state,
+            edits,
+            comments.comments,
+            path == @view.cells_edit_path(true),
+            body,
+          )
+        } else {
+          guard @view.line_edit_route(path) is Some(make) else {
+            send_json(conn, 404, "{\"error\": \"無い\"}")
+            return
+          }
+          handle_rows(state, edits, comments.comments, make, body)
         }
-        let (status, reply, changed) = handle_rows(
-          state,
-          edits,
-          comments.comments,
-          make,
-          body,
-        )
         // /api/set と同じく、先に流してから返事を書く
         if changed {
           state.broadcast("event: rows\ndata: " + reply.stringify() + "\n\n")

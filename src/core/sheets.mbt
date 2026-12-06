@@ -26,7 +26,11 @@ pub fn Sheet::rewrite_formulas(
   self : Sheet,
   rewrite : FormulaRewrite,
 ) -> Result[Array[CellRef], ModelError] {
-  let plan = self.plan_line_edit("", Insert(axis=Rows, at=0, count=1), rewrite) catch {
+  let plan = self.plan_line_edit(
+    "",
+    Insert(axis=Rows, at=0, count=1, across=Whole),
+    rewrite,
+  ) catch {
     EditRefused(e) => return Err(e)
   }
   let report = { rewritten: [], moved: [], shifted: [], }
@@ -138,7 +142,13 @@ fn Workbook::rewrite_all(
       continue
     }
     match
-      (Ok(s.plan_line_edit("", Insert(axis=Rows, at=0, count=1), rewrite)) catch {
+      (Ok(
+        s.plan_line_edit(
+          "",
+          Insert(axis=Rows, at=0, count=1, across=Whole),
+          rewrite,
+        ),
+      ) catch {
         EditRefused(e) => Err(e)
       }) {
       Ok(p) => plans.push((s, p))

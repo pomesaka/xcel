@@ -84,6 +84,36 @@ fn handle_rows(
 }
 
 ///|
+/// POST /api/cells/insert と /api/cells/delete（@view.CellsBody）。セルの挿入と削除は、行か列の編集を範囲の帯に
+/// 限ったもの（@core.LineEdit::cells）なので、行と列の口と同じ道（apply_rows）で当て、返事も同じ形にする。
+/// 返事の edit と undo は across を持ち、undo は /api/rows/* か /api/cols/* へ送る。
+fn handle_cells(
+  state : State,
+  edits : Edits,
+  hub : @comment.Comments,
+  insert : Bool,
+  body : String,
+) -> (Int32, Json, Bool) {
+  let j = @json.parse(body) catch {
+    _ => return (400, error_json("本文が JSON でない"), false)
+  }
+  let req = match @view.parse_cells_body(j, insert) {
+    Ok(r) => r
+    Err(m) => return (400, error_json(m), false)
+  }
+  let rows : @view.RowsBody = {
+    sheet: req.sheet,
+    edit: req.edit(),
+    base: req.base,
+    deleted: None,
+  }
+  match apply_rows(state, edits, hub, rows) {
+    Ok(data) => (200, data, true)
+    Err(r) => (r.status, error_json(r.message), false)
+  }
+}
+
+///|
 /// 元に戻せる行か列の削除の控え。version は削除の後の版で、undo の本文の deleted と base に入れる。
 priv struct Deletion {
   version : Int32
@@ -198,18 +228,18 @@ fn apply_rows(
   edits.version = version
   edits.shifted(version, Lines(name, req.edit, restoring=undoing is Some(_)))
   let undo : Json = match req.edit {
-    Delete(axis~, at~, count~) if blocker is None =>
+    Delete(axis~, at~, count~, across~) if blocker is None =>
       @view.RowsBody::{
         sheet: name,
-        edit: Insert(axis~, at~, count~),
+        edit: Insert(axis~, at~, count~, across~),
         base: Some(version),
         deleted: Some(version),
       }.to_json()
     Delete(..) => Json::null()
-    Insert(axis~, at~, count~) =>
+    Insert(axis~, at~, count~, across~) =>
       @view.RowsBody::{
         sheet: name,
-        edit: Delete(axis~, at~, count~),
+        edit: Delete(axis~, at~, count~, across~),
         base: Some(version),
         deleted: None,
       }.to_json()
@@ -254,39 +284,18 @@ fn not_restored_json(n : @core.NotRestored) -> Json {
 /// 行か列の編集を calc が断った理由。
 fn line_edit_refused(e : @calc.CalcError) -> Refused {
   match e {
-    Model(SplitsArray(_, range)) =>
-      {
-        status: 409,
-        message: "配列数式の範囲 \{range.to_a1()} の一部だけを動かす編集は断る",
-      }
-    Model(UnreadableFormula(sheet, formula)) =>
-      {
-        status: 409,
-        message: "式を読めないので、参照をずらせない: \{sheet} の =\{formula}",
-      }
-    Model(OutOfBounds(m)) =>
-      {
-        status: 409,
-        message: "値のあるセルがシートの端の外に出る: \{m}",
-      }
     // シートは呼ぶ側が確かめ、編集の範囲は parse_rows_body が確かめた
     NoSheet(s) | Model(NoSheet(s)) =>
       { status: 404, message: "シートが無い: " + s, }
+    Model(m) if @view.line_edit_refusal(m) is Some(message) =>
+      { status: 409, message, }
+    ShiftsReadTable(t) =>
+      {
+        status: 409,
+        message: "表 \{t} を構造化参照で読む式があるので、表をずらすか伸び縮みさせる行と列の編集はまだできない",
+      }
     // 行と列の編集はこれらの誤りを出さない。出たらサーバーの誤り
-    PartOfArray(_)
-    | KeptFilter(_)
-    | Model(
-      OverlappingMerge(_, _)
-      | OverlappingColumns(_, _)
-      | InvalidSheetName(_)
-      | DuplicateSheetName(_)
-      | DuplicateDefinedName(_)
-      | EmptyRanges
-      | LastVisibleSheet(_)
-      | SplitsMerge(_, _)
-      | OverlappingValidation(_, _)
-      | NoRule(_),
-    ) =>
+    PartOfArray(_) | KeptFilter(_) | Model(_) =>
       {
         status: 500,
         message: "行か列の編集が想定しない誤りで断られた: \{@debug.to_string(e)}",

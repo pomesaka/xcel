@@ -4,7 +4,9 @@
 /// - POST /api/comments                 {sheet, range, text}。人が新しいコメントを書き、Claude へ送る
 /// - POST /api/comment/send             {id, text}。人の文を足して送る。text が空なら、今の中身を送り直す
 /// - POST /api/comment/reply            {id, text}。Claude の返事（xcel reply）
-/// - POST /api/comment/resolve          {id, reopen}。解決済みにする（reopen: true で戻す）
+/// - POST /api/comment/resolve          {id, reopen, by?}。解決済みにする（reopen: true で戻す）。by が "human"（画面）で、
+///   Claude の返事を待っていたコメントを解決にしたら、Claude へ解決の知らせ（kind "resolved"）を届ける。
+///   by を省くのは Claude（CLI と道具）で、自分で解決したので知らせない
 /// - GET  /api/channel?root=&pid=&listening=  SSE。チャネルのプロセスがつなぎ、feedback を受ける
 /// - GET  /api/channels                 つながっているチャネル
 /// CLI は、先に GET /api/book の path で、渡されたブックをこのサーバーが開いているかを確かめてから呼ぶ（cmd/xcel の check_server）。
@@ -168,6 +170,86 @@ fn range_cells(
 }
 
 ///|
+/// コメントの書き込みのあとに、Claude へ何を届けるか。
+priv enum Delivery {
+  /// 届けない（Claude の返事、Claude が解決した、未解決に戻した）
+  Silent
+  /// 人の文を届ける（kind "comment"）。届け先が無ければ unsent を立てる
+  Ask
+  /// 返事を待っていたコメントを人が解決にしたと届ける（kind "resolved"）。届かなくても unsent は立てない
+  /// （頼みは取り下げたので、送り直すものが無い）
+  ResolvedNotice
+}
+
+///|
+/// テストの出力に使う名前。
+#warnings("-unused_value")
+fn Delivery::name(self : Delivery) -> String {
+  match self {
+    Silent => "none"
+    Ask => "ask"
+    ResolvedNotice => "resolved"
+  }
+}
+
+///|
+/// 書き込みのあとの知らせを届け、届けた数を返す。Silent は何もしない。
+async fn CommentHub::notify(
+  self : CommentHub,
+  state : State,
+  c : @comment.Comment,
+  d : Delivery,
+) -> Int32 {
+  match d {
+    Silent => 0
+    Ask => self.deliver(state, c)
+    ResolvedNotice => {
+      let targets = self.targets()
+      if targets.is_empty() {
+        return 0
+      }
+      let line = c.resolved_payload(
+        book=self.book_path.unwrap_or(""),
+        at=self.now(),
+      )
+      self.send_feedback(state, c, "resolved", line, targets).length()
+    }
+  }
+}
+
+///|
+/// 知らせを届け先へ流し、書けたチャネルを返す。書けなかったチャネル（セッションが終わった）は届け先から外す。
+async fn CommentHub::send_feedback(
+  self : CommentHub,
+  state : State,
+  c : @comment.Comment,
+  kind : String,
+  line : Json,
+  targets : Array[Channel],
+) -> Array[Channel] {
+  let data : Json = {
+    "book": Json::string(self.book_path.unwrap_or("")),
+    "title": Json::string(state.file),
+    "meta": {
+      "kind": Json::string(kind),
+      "comment": Json::string(c.id),
+      "sheet": Json::string(c.sheet),
+      "range": Json::string(c.range.to_a1()),
+    },
+    "line": line,
+  }
+  let text = "event: feedback\ndata: " + data.stringify() + "\n\n"
+  let alive = deliver(targets, async fn(ch) {
+    ch.conn.write(@utf8.encode(text))
+  })
+  self.channels.retain(ch => {
+    !targets.iter().any(t => physical_equal(t, ch)) ||
+    alive.iter().any(a => physical_equal(a, ch))
+  })
+  alive
+}
+
+///|
 /// コメントを届け先のチャネルへ流し、届けた数を返す。届け先が無ければ unsent の印を立てる。
 async fn CommentHub::deliver(
   self : CommentHub,
@@ -189,28 +271,34 @@ async fn CommentHub::deliver(
     cells~,
     cells_truncated=truncated,
   )
-  let data : Json = {
-    "book": Json::string(self.book_path.unwrap_or("")),
-    "title": Json::string(state.file),
-    "meta": {
-      "kind": Json::string("comment"),
-      "comment": Json::string(c.id),
-      "sheet": Json::string(c.sheet),
-      "range": Json::string(c.range.to_a1()),
-    },
-    "line": line,
-  }
-  let text = "event: feedback\ndata: " + data.stringify() + "\n\n"
-  let alive = deliver(targets, async fn(ch) {
-    ch.conn.write(@utf8.encode(text))
-  })
-  // 書けなかったチャネル（セッションが終わった）は届け先から外す
-  self.channels.retain(ch => {
-    !targets.iter().any(t => physical_equal(t, ch)) ||
-    alive.iter().any(a => physical_equal(a, ch))
-  })
+  let alive = self.send_feedback(state, c, "comment", line, targets)
   let _ = self.comments.set_unsent(c.id, alive.is_empty())
   alive.length()
+}
+
+///|
+/// 届いていない頼み（Comments::unsent_asks）を、今の届け先へ送り直す。送るたびに直前の状態を見直し、
+/// ほかのチャネルのつなぎ込みが先に送っていれば（unsent が外れている）送らない。送ったら保存し、画面へ流す。
+async fn CommentHub::resend_unsent(self : CommentHub, state : State) -> Unit {
+  let ids = self.comments.unsent_asks().map(c => c.id)
+  let changed = []
+  for id in ids {
+    guard self.comments.get(id) is Some(c) && c.unsent else { continue }
+    if self.deliver(state, c) > 0 {
+      changed.push(c)
+    }
+  }
+  if changed.is_empty() {
+    return
+  }
+  self.save(state.unsaved_edits())
+  for c in changed {
+    state.broadcast(
+      "event: comment\ndata: " +
+      ({ "comment": c.to_json() } : Json).stringify() +
+      "\n\n",
+    )
+  }
 }
 
 ///|
@@ -277,6 +365,15 @@ async fn comment_route(
       )
       hub.channels.push(channel)
       defer hub.channels.retain(c => !physical_equal(c, channel))
+      // 届け先が無い間に送られた頼みを、このチャネルが受けるなら送り直す
+      if routes_to(channel.root, channel.listening, hub.book_path) {
+        hub.resend_unsent(state) catch {
+          e =>
+            eprintln(
+              "xcel-serve: 届いていないコメントを送り直せない: \{e}",
+            )
+        }
+      }
       @async.with_task_group(async fn(g) {
         // 20 秒ごとにコメントの行を送り、黙って切れた接続（相手の機械が止まった）にも気づく
         g.spawn_bg(no_wait=true, async fn() {
@@ -332,7 +429,7 @@ async fn comment_route(
       return true
     }
   }
-  let (c, send) = apply_comment_op(
+  let (c, delivery) = apply_comment_op(
     hub.comments,
     name => state.book.sheet(name) is Some(_),
     path,
@@ -345,9 +442,9 @@ async fn comment_route(
     }
   }
   // 変えた後は、届けるのに失敗しても、保存と通知はする（変えたコメントをメモリにだけ残さない）
-  let sessions = if send {
+  let sessions = if !(delivery is Silent) {
     Some(
-      hub.deliver(state, c) catch {
+      hub.notify(state, c, delivery) catch {
         e => {
           eprintln(
             "xcel-serve: コメント \{c.id} を届けられない: \{e}",
@@ -385,14 +482,14 @@ async fn comment_route(
 
 ///|
 /// コメントの書き込みの口（path）を、本文（body）のとおりにコメントへ当てる。at はやりとりの時刻。
-/// 返すのは変わったコメントと、Claude へ届けるか（人が書いたとき）。届けるのは呼ぶ側。
+/// 返すのは変わったコメントと、Claude へ何を届けるか。届けるのは呼ぶ側。
 fn apply_comment_op(
   comments : @comment.Comments,
   has_sheet : (String) -> Bool,
   path : String,
   body : Map[String, Json],
   at : String,
-) -> (@comment.Comment, Bool) raise @comment.CommentError {
+) -> (@comment.Comment, Delivery) raise @comment.CommentError {
   let id = body_string(body, "id")
   let text = body_string(body, "text")
   match path {
@@ -406,21 +503,34 @@ fn apply_comment_op(
           "範囲が読めない: " + body_string(body, "range"),
         )
       }
-      (comments.add(sheet~, range~, text~, at~), true)
+      (comments.add(sheet~, range~, text~, at~), Ask)
     }
     "/api/comment/send" =>
       // 本文が空なら、今の中身を送り直す（届け先が無かったときの「送り直す」）
       if text.trim() == "" {
         match comments.get(id) {
-          Some(c) => (c, true)
+          Some(c) => (c, Ask)
           None => raise @comment.CommentError("コメントが無い: " + id)
         }
       } else {
-        (comments.say(id, by=Human, text~, at~), true)
+        (comments.say(id, by=Human, text~, at~), Ask)
       }
-    "/api/comment/reply" => (comments.say(id, by=Claude, text~, at~), false)
-    "/api/comment/resolve" =>
-      (comments.set_resolved(id, !(body.get("reopen") is Some(True))), false)
+    "/api/comment/reply" => (comments.say(id, by=Claude, text~, at~), Silent)
+    "/api/comment/resolve" => {
+      let resolve = !(body.get("reopen") is Some(True))
+      // 解決にする前に、Claude が頼みを受けて返事を書いているところか（waiting）を見る
+      let was_waiting = comments.get(id).map(c => c.waiting()).unwrap_or(false)
+      let c = comments.set_resolved(id, resolve)
+      let by_human = body_string(body, "by") == "human"
+      (
+        c,
+        if resolve && was_waiting && by_human {
+          ResolvedNotice
+        } else {
+          Silent
+        },
+      )
+    }
     _ => raise @comment.CommentError("知らない口: " + path)
   }
 }

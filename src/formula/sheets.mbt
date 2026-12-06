@@ -61,6 +61,7 @@ pub fn Expr::rename_sheet(
       | Bool(_)
       | Error(_)
       | Name(_)
+      | Structured(_)
       | OptionalParam(_)
       | ArrayConst(_)
       | Missing => e

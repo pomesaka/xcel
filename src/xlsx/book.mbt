@@ -34,9 +34,10 @@ priv struct BookParts {
   strings : SharedStrings
   styles : String?
   cell_formats : Array[@core.CellFormat]
-  /// 元の styles.xml のフォントと塗り（元の順）。保存は、これが書き換わっていないことを確かめ、後ろに足した分だけを書く
+  /// 元の styles.xml のフォント、罫線、塗り（元の順）。保存は、これが書き換わっていないことを確かめ、後ろに足した分だけを書く。
+  /// styles.xml に `<borders>` が無ければ、罫線は StyleTable::new の線の無い 1 つ
   fonts : Array[@core.Font]
-  borders : Int32
+  borders : Array[@core.Border]
   fills : Array[@core.Fill]
   /// 元の styles.xml にある、組み込みでない表示の形式
   num_fmts : Array[(Int32, String)]
@@ -155,6 +156,21 @@ pub fn Book::open(bytes : BytesView) -> Book raise XlsxError {
       )
     }
   }
+  // 表の名前は定義された名前と重ならないので、名前を読んだ後に足す（Workbook::add_table が確かめる）。
+  // 読めない表はモデルに入れず、開くのは止めない（表を使わない式と編集には関わらない）。その表に掛かる行と列の編集は
+  // placed.mbt が部品を読んで断る
+  for i, p in sheet_parts {
+    guard p is Some(part) else { continue }
+    let name = wb.sheets()[i].name()
+    for r in read_rels(archive, part).filter(r => rel_kind(r) == "table") {
+      try {
+        let t = read_table_model(archive, r.target)
+        model(r.target, wb.add_table(name, t))
+      } catch {
+        e => warnings.push("the table \{r.target} is not read: \{e}")
+      }
+    }
+  }
   let parts : BookParts = {
     workbook: workbook_part,
     sheets: sheet_parts,
@@ -168,7 +184,7 @@ pub fn Book::open(bytes : BytesView) -> Book raise XlsxError {
     },
     cell_formats: wb.styles.cell_formats.copy(),
     fonts: wb.styles.fonts.copy(),
-    borders: wb.styles.borders.length(),
+    borders: wb.styles.borders.copy(),
     fills: wb.styles.fills.copy(),
     num_fmts: wb.styles.custom_num_fmts(),
     dxfs: wb.styles.dxfs.copy(),

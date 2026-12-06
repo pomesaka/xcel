@@ -1,6 +1,6 @@
 ---
 name: verify
-description: xcel の画面（cmd/xcel-serve と web/）を起動し、ブラウザで開いて確かめる手順。
+description: xcel の画面（cmd/xcel-serve と web/）を起動し、ブラウザで開いて確かめる手順。セルと行と列の挿入と削除は、実際のブックの複製を開いたサーバーに HTTP と CLI から当てて確かめる節もある。
 ---
 
 # 画面を動かして確かめる
@@ -56,6 +56,7 @@ curl -s -o /dev/null -w '%{http_code}\n' -H "x-xcel-token: $(cat ~/.cache/xcel/t
   - 続けてもう 1 回 save すると `cmp` で同じバイト列。`xcel changes` の中身と `GET /api/book` の `version` は save の前後で変わらない
   - サーバーを止めて同じブックで開き直すと、書いた値が `GET /api/cells` と `xcel read` に出る
   - `--demo` に `POST /api/save` は 409 と `{"error"}`。`xcel save` は、サーバーへ送る前に「ファイルを開いていない」で終了コード 1。書けないフォルダ（`chmod a-w`）では 500 と `{"error"}` で、一時ファイルは残らない
+  - 画面の保存のボタン（`#save`）: 状態は `.label` の文字、`aria-disabled`、class `unsaved`、`document.title` の頭の「● 」で見る。`GET /api/book` と `xcel changes` の `saved_version` が `version` と同じなら「保存済み」。`event: saved` は `saved_version` が変わった保存でだけ流れ、同じ版をもう一度保存しても流れない。書けないフォルダは 500 で、`#status` に「保存できなかった（500）: …」が出て印が残る。画面の「+」で足したシートは保存できるので、保存の断りはこの 500 で作る。起動し直した後の見誤りは、書いて保存してから xcel-serve を起動し直し、つなぎ直した画面で見えている行に書いて「保存」になるかを見る（見えていない行を押すと書けず、版が 0 のまま）
 - 格子が伸びる: 格子はシートの値のある範囲の先に 200 行と 26 列を足して描く（値が数行のブックでは 202 行）。最後の近くのセルに書くと（画面からでも `xcel set` からでも）、`#spacer` の高さか幅が伸び、`#addr`（選んでいるセル）、`scroller.scrollTop`、編集中の `#editor` の値は残る。`#spacer` の高さは行の高さの合計 + 22px、幅は列の幅の合計 + 46px
 - 数式の構文と評価: 書式も規則も要らないので、python3 の `zipfile` で最小のブックを組む（「保存」の部品に、Sheet1 の B2=2、B9=9 と、別のシート Trim の B2:C3 に値）。式は `XCEL_PORT=<port> xcel set <ブック> --sheet Sheet1 E1 '=SUM((B2,B9))'` で書き、返事の `written[].after.formula`（読み直した綴り）と `cells[].text`（値）を見る。保存の前の式は `GET /api/cell?name=<シート>&at=<番地>` の `input`、ファイルに書いた綴りは `xcel save` の後に `unzip -p <ブック> xl/worksheets/sheet1.xml` の `<f>`（`[y]` は `_xlop.y`、LAMBDA の引数は `_xlpm.`）、CLI の綴りは `xcel dump`
   - 括弧の無い和の名前（`<definedName name="_xlnm.Print_Area" localSheetId="0">Sheet1!$A$1:$B$2,Sheet1!$D$1</definedName>`）は読める。`insert-rows`、`move`、`delete-cols` の後に `xcel save` し、`unzip -p <ブック> xl/workbook.xml | rg -o '<definedName [^>]*>([^<]*)' -r '$1'` で括弧の無いままずれたか（1 行目の上に挿入で `Sheet1!$A$2:$B$3,Sheet1!$D$2`）を見る。`<definedName[^>]*>` と書くと `<definedNames>` にも当たり、空の行が混ざる。xcel がまだ読めない名前があると、`insert-rows`、`delete-rows`、`move` は「式を読めないので、参照をずらせない」で断る
@@ -70,9 +71,12 @@ curl -s -o /dev/null -w '%{http_code}\n' -H "x-xcel-token: $(cat ~/.cache/xcel/t
   - 書式を変える口: `styled.xlsx` を開き、`/api/events` を聞きながら `XCEL_PORT=<port> xcel format styled.xlsx F3:G3 --num-fmt 0.00`、`xcel format styled.xlsx E3 --bold --fill '#FFFF00' --align right`、`xcel format styled.xlsx H1:H2 --fill '#123456'`（空のセル）、`xcel format styled.xlsx A1 --fill none` を打つ。返事の `formatted[].at` と `cells[].text`（F3 は `456.00`）、`event: format` が 1 回ずつ届くこと、`GET /api/cells?name=S&r=0&c=0` の 6 つ目の flags（1 太字、揃えは 4 右 8 中央、16 数）と塗りを見る。同じ書式をもう 1 回当てると `formatted` が空で `version` は上がらず、event も来ない
   - 書式の保存: `xcel save` の後に `python3 -I .claude/skills/verify/styles_check.py styled.orig.xlsx styled.xlsx` で、元の fonts、fills、cellXfs などが先頭にそのまま残り count が合うか（最後の行が `STYLES_OK`）を見る。件数と真偽だけを出すので、能力の確かめのブックにも使える。`xcel read` はファイルを読み直すので保存の後に表示の文字が変わる。何も変えずに（同じ書式を当て直しただけでも）保存したファイルは `cmp` で元と同じ
   - 書式の誤り: `--fill red`、範囲 `ZZZ`、`--bold --no-bold`、項目なしは、終了コード 1、標準出力は空、標準エラーに `{"error"}`
-- 書式の帯（画面）: `styled.xlsx` を開き `resize 1280 800`。`make_comment_book.py` の `cb.xlsx` と `merge.xlsx` は `styles.xml` を持たないので、`GET /api/book` の `can_format` が false で、書式のボタン（結合と解除を除く）は `aria-disabled="true"`、`title` が「このブックは styles.xml を持たないので、書式を変えられない」になり、押せない。⌘B は `/api/format` を送らず `#status` に同じ理由を出す。結合と解除、390 幅の `#fmt-toggle` は押せる。書式の確かめには使えない。見出しは `/api/set` で A13:F13 に文字を書いて作る。列の中心の x は A 90、B 180、C 268、D 357、E 446、F 535、行 r の y は 112 + (r-1)*20（390 の幅で「書式」を開くと帯が 36px 伸び、y は 192 + (r-1)*20）
+- 書式の帯（画面）: `styled.xlsx` を開き `resize 1280 800`。`make_comment_book.py` の `cb.xlsx` と `merge.xlsx` は `styles.xml` を持たないので、`GET /api/book` の `can_format` が false で、書式のボタン（結合と解除を除く）は `aria-disabled="true"`、`title` が「このブックは styles.xml を持たないので、書式を変えられない」になり、押せない。⌘B は `/api/format` を送らず `#status` に同じ理由を出す。結合と解除、390 幅の `#fmt-toggle` は押せる。書式の確かめには使えない。見出しは `/api/set` で A13:F13 に文字を書いて作る。列の中心の x は A 90、B 180、C 268、D 357、E 446、F 535、行 r の y は 112 + (r-1)*20（390 の幅で「書式」を開くと帯が 2 行に折り返し、`#scroller` の top が 124 から 192 に下がって、y は 224 + (r-1)*20）
   - 判定は帯の `aria-pressed`、`#fmt-fill` の `aria-label`、`GET /api/cell?sheet=S&at=<番地>` の `format`（`{"bold","fill","align"}`。条件付き書式は入らない）で見る。塊の flags は標準の数でも右（4）を持つので、揃えを決めたかは `format.align` で見る
   - 帯のボタンは `run-code` の `page.click('#fmt-bold')` で押す。`playwright-cli click` は snapshot の ref を取り、CSS のセレクタは効かない。押した後も `document.activeElement.id` が `editor` のままか見る。`aria-disabled="true"` のボタンは playwright が「not enabled」で 5 秒待って失敗するので、押せないボタンを押して何も送らないことを見るときは `page.click('#fmt-unmerge', { force: true })` で押す
+  - 元に戻すとやり直す（`#fmt-undo`、`#fmt-redo`）: 押せるかは `aria-disabled`。押すと ⌘Z、⌘⇧Z と同じ本文の `/api/set` か `/api/format` が 1 回。`cb.xlsx` でも押せる。描き直しで属性を書かないことは、`MutationObserver` を 2 つと `#fmt-filter` に張り、矢印、PageDown、wheel の後に数えて 0 を見る
+  - 罫線（`#fmt-border`、`#fmt-border-menu`）: 項目は `page.getByRole("menuitem", { name: "格子" })` で押す。`/api/format` に `{"range","border":"all","line":"thin"}`（太い外枠は `outside` と `medium`）。線は `GET /api/cells?name=S&r=0&c=0` の 7 つ目と `borders` で見る（選んだ枠が線に重なり、screenshot では見分けにくい）。キーは `page.focus("#fmt-border")` の後に Enter か ↓ で開き、Esc で閉じて focus がボタンに戻る
+  - 390 と明暗: `page.emulateMedia({ colorScheme: "dark" })` で `data-theme` が `luma-dark` になる（格子の canvas は明るいまま）。溢れは `document.documentElement.scrollWidth` が `innerWidth` と同じか、メニューの `getBoundingClientRect()` が窓の中かで見る
   - ほかから変える: `XCEL_PORT=<port> xcel format styled.xlsx C3 --fill '#123456'` を、画面で帯を押した後と Cmd+Z の前の間に打つ。2 つめのタブは `run-code` の中で `page.context().newPage()` を作り `page.url()` へ `goto` すると、トークンを打たずに開ける
   - 65536 セルを超える範囲は `styled.xlsx` の格子（224 行 × 37 列ほど）では作れない。`--demo` を別のポートと別のセッション（`-s=demo`）で開き、A 列を押してから `scroller.scrollTop = 12000; scrollLeft = 6000` の後に Shift を押しながら右下を押す（A302:GZ633 ほど）。範囲の内で当てると全部のセルに付くので、Cmd+Z で戻す
   - 条件付き書式の塗り: `--demo` を開いた直後の N2（x 812、y 152）は条件付き書式で青いが、`#fmt-fill` は「塗りなし」
@@ -121,7 +125,7 @@ curl -s -o /dev/null -w '%{http_code}\n' -H "x-xcel-token: $(cat ~/.cache/xcel/t
   - シート名をセルの番地に見える名前（`S2`、`S4`）にしない。`S2:S4!A1` は `S2`（今のシートのセル）から `'S4'!A1` への範囲と読まれ、3D 参照にならない。番地に見える名前の 3D 参照は `'S2:S4'!A1` と引用して書く
 - 人の変更: 画面でセルを直すと `xcel changes <ブック>` に `before` と `after` が出る。`xcel set` で書いたセルは出ない。画面で書いて元に戻したセルも出ない
 - 切れた SSE: SSE を 2 本つなぎ、1 本の curl を kill してから POST を送っても、返事が返り、残りの 1 本に change が届く（以前は返事が無く接続が切られていた）
-- 画面: `playwright-cli -s=xcel open <URL>` で開き、`resize 1440 900`。`playwright-cli` は今のフォルダに `.playwright-cli/`（トークン入りの URL が載るログ）を書き、セッションもそのフォルダに結び付く。リポジトリの直下でなく、スクラッチのフォルダで打つ。screenshot で次を見る。サーバーを起動し直した後や、ビルドし直した後は、`goto <URL>` の後に `reload` も打つ。URL が `#` の後だけ違う `goto` はページを読み込み直さず、古い `app.js` が動き続ける。マウスの移動は `mousemove`（`mouse-move` は何も起きず、エラーも出ない）。`playwright-cli mousewheel` は、`--help` の順と違い、1 つめの数が縦、2 つめが横に効く。負の数は `mousewheel -- -9000 0` と `--` の後に書く。続けて打つと前のスクロールが効く前に次が届くことがあるので、間に `sleep 0.5` を置き、`scrollTop` を読んで確かめる
+- 画面: `playwright-cli -s=xcel open <URL>` で開き、`resize 1440 900`。ビルドし直すかサーバーを起動し直した後は `reload` で読み込み直し、直した文言が画面に出たのを 1 つ見てから操作に入る。`#` の後だけ違う URL への `goto` は読み込み直さず、古い `app.js` のまま押す操作が時間切れになるだけで、原因は出ない。`playwright-cli` は今のフォルダに `.playwright-cli/`（トークン入りの URL が載るログ）を書き、セッションもそのフォルダに結び付く。リポジトリの直下でなく、スクラッチのフォルダで打つ。screenshot で次を見る。マウスの移動は `mousemove`（`mouse-move` は何も起きず、エラーも出ない）。`playwright-cli mousewheel` は、`--help` の順と違い、1 つめの数が縦、2 つめが横に効く。負の数は `mousewheel -- -9000 0` と `--` の後に書く。続けて打つと前のスクロールが効く前に次が届くことがあるので、間に `sleep 0.5` を置き、`scrollTop` を読んで確かめる
   - 上の帯にファイル名とシートのタブ。非表示のシートはタブに出ない。タブを押すか、左右の矢印で切り替わる
   - 固定した行と列、列の幅、行の高さ、非表示の列
   - `--demo` の 10 行ごと（4、14、24 …行目）の長いメモが右の空いたセルへはみ出し、はみ出した先に縦の罫線が無い
@@ -164,11 +168,15 @@ curl -s -o /dev/null -w '%{http_code}\n' -H "x-xcel-token: $(cat ~/.cache/xcel/t
   - ▼ のメニュー: `python3 -I .claude/skills/verify/make_filter_book.py <スクラッチ>/work` で `filter.xlsx`（S の A に 1..9、B に 東 と 西、6 行目の B だけ空）と、A 列に解釈しない条件（top10）を持つ `locked.xlsx` を作る。`filter.xlsx` を開き、`xcel filter filter.xlsx --sheet S '{"range":"A1:B10","columns":[]}'` で A1 と B1 に ▼ が出る。▼ は見出しのセルの右下の 16px で、0 から数えた列 c の ▼ の中心は `#scroller` の left + 46 + 64c + 55、top + 33。メニューは `#filter-menu`（`#filter-kind [data-kind=values|custom]`、`#filter-all`、`#filter-list input`、`#filter-op1`、`#filter-v1`、`#filter-join [data-all]`、`#filter-ok`、`#filter-clear`、`#filter-cancel`、`#filter-error`）。判定は `GET /api/sheet?name=S` の `hidden_rows`（0 から数えた行）と `filter`、送った本文は `page.on("request")` で読む。チェックボックスは `page.locator("#filter-list input")` の `check()` と `uncheck()` で操作する（`#filter-all` は途中の状態から押すと全部を外す）
   - event が届く前の操作（▼ の OK の 409 など）: `run-code` で `await page.route("**/api/events*", r => r.abort()); await page.reload();` を打って SSE を止める。帯に「サーバーとつながっていない…」も出る。戻すときは `page.unroute("**/api/events*")` の後に `reload`
   - `locked.xlsx` は別のポートで開く。▼ は灰色で、押すと POST を送らず `#status` に「このフィルターは xcel が解釈しない条件…」
+  - 帯の「フィルター」（`#fmt-filter`）と ⌘⇧L: `filter.xlsx` の A1 で押すと `GET /api/region?name=S&at=A1` の後に `/api/autofilter` へ `{"filter":{"range":"A1:C10","columns":[]},"expect":null,"base"}`。A2 から Shift で B5 なら A2:B5 で region を聞かない。H20 は region だけで POST が無く `#status` に断り。付いていれば `filter:null` と `expect`（`locked.xlsx` は `expect` 無し）。`cb.xlsx` の B6（結合）は A1:F12。判定は `aria-pressed` と `GET /api/sheet?name=S` の `filter`。⌘⇧L は `page.keyboard.press("Meta+Shift+l")`
 - 見出しで丸ごと選ぶ、右クリックのメニュー、並べ替え（画面）: `make_filter_book.py` の `filter.xlsx` を開き `resize 1280 800`。行 r の見出しは `#scroller` の left + 20、top + 22 + 20(r-1) + 10、0 から数えた列 c の見出しは left + 46 + 64c + 32、top + 10。押すと `#addr` が格子の描く範囲の全部（`A3:AC3`、`B1:B210`）になる。Shift を押しながら押すかドラッグで広がる
-  - メニューは `#line-menu` の `[data-act]`（行と列は insert、delete、hide、show、size。セルは sort-asc、sort-desc）。右クリックは `page.mouse.click(x, y, { button: "right" })`。見出しの dialog は `#size-dialog`（`#size-dialog-value`、`button[value=ok]`）。値は `/api/range?name=S&range=A1:C10` の `text`、隠れと大きさは `/api/sheet` の `hidden_rows`、`row_heights`、`col_widths` で見る
+  - メニューは `#line-menu` の `[data-act]`（行と列は insert、delete、hide、show、size。セルは cut、copy、paste、insert、delete、clear、sort-asc、sort-desc、comment、format。セルの insert と delete は同じ所に 2 段目を開き直し、その項目は rows と cols）。右クリックは `page.mouse.click(x, y, { button: "right" })`。見出しの dialog は `#size-dialog`（`#size-dialog-value`、`button[value=ok]`）。値は `/api/range?name=S&range=A1:C10` の `text`、隠れと大きさは `/api/sheet` の `hidden_rows`、`row_heights`、`col_widths` で見る
   - 並べ替え: B2 を押して Shift で A6（打つ先は B）、範囲の中を右クリックして「昇順に並べる」で `/api/sort` に `{"range":"A2:B6","keys":[{"col":"B","order":"asc"}]}`。1 つのセルはオートフィルターの範囲の中なら見出しを除いて並べ、外なら `#status` に「並べる行の範囲を選んでから並べ替える」。▼ のメニューは `#filter-asc`、`#filter-desc`
   - メニューの項目を押した後は focus が body に落ちる版がある。⌘Z を見る前に `document.activeElement` を確かめる
-  - 行と列の操作の ⌘Z: 挿入、隠す、高さと幅（dialog、境のドラッグ、ダブルクリック）は ⌘Z で戻り、⌘⇧Z でやり直す。挿入の戻しは `/api/rows/delete`、隠すの戻しは `/api/rows/hidden` を送る。CLI で 3:5 を先に隠してから 2:6 を隠して ⌘Z すると `hidden_rows` は `[2,3,4]` に戻る。挿入の後に `xcel insert-rows … --sheet S 1` を打ってから ⌘Z すると、何も送らず `#status` に文が出る。削除は歩にならず、削除の後の ⌘Z は前の歩だけを戻す
+  - 行と列の操作の ⌘Z: 挿入、隠す、高さと幅（dialog、境のドラッグ、ダブルクリック）は ⌘Z で戻り、⌘⇧Z でやり直す。挿入の戻しは `/api/rows/delete`、隠すの戻しは `/api/rows/hidden` を送る。CLI で 3:5 を先に隠してから 2:6 を隠して ⌘Z すると `hidden_rows` は `[2,3,4]` に戻る。挿入の後に `xcel insert-rows … --sheet S 1` を打ってから ⌘Z すると、何も送らず `#status` に文が出る。削除の ⌘Z は返事の `undo` を `/api/cols/insert`（`"deleted"` 付き）で送り返す（下の「行と列の削除の元に戻す」）
+  - セルのメニュー: 項目は `page.locator("#line-menu [data-act=copy]").click()` で押す。区切りは `#line-menu > hr.menu-sep`、キーの手がかりは `.fmt-eg`、`aria-keyshortcuts` は `Meta+C Control+C` の形。`can_format` が偽のブック（`cb.xlsx`）では「セルの書式…」（format）が出ない。切り取り、コピーの確かめは「コピーと貼り付け」と同じで、メニューの切り取りからメニューの貼り付けで `/api/move` が 1 回
+  - メニューの貼り付けは `navigator.clipboard.read` を使うので `clipboard-read` の許可が要る（⌘V の paste イベントは要らない）。断りは別のセッションで `page.context().clearPermissions()` の後に `reload` して押すと、`#status` に「クリップボードを読めなかった（… Read permission denied.）。⌘V で貼り付けてください」。許可を聞いている間の選び直しは、`page.evaluate` で `navigator.clipboard.read` を `setTimeout` で 1.5 秒遅らせる形に包んで作る（reload で外れる）
+  - セルの書式…: 1280 では `#fmt` に `open` が付かず focus が `#fmt-bold`。390 では `#fmt` に `open`、`#fmt-toggle` の `aria-expanded` が true で focus が `#fmt-bold`
 - フィルのハンドル: `make_style_book.py` の `styled.xlsx`（A:L は 89px、M から 64px）を開き `resize 1280 1000`。元のセルは `XCEL_PORT=<port> xcel set styled.xlsx <番地> <値>` で書く（`2026/12/5` は日付の形式になり、`/api/range` に `date: true` が付く）。A20:L20 に 5、2026/12/5、Mon、MON、月、1月、第4四半期、Item1、Item09、abc、TRUE、`=M20` を、A26:D27 に 1/3、0.1/0.2、Mon/Wed、1/a を置き、`xcel format styled.xlsx A20 --bold --fill '#FFFF00'` で書式を付ける。ハンドルは選んだ範囲の右下の角（列の右端、行の下端）で、`page.mouse.move` で乗ると `#scroller` の `style.cursor` が `crosshair`。`mouse.down`、`move` を 2 回、`mouse.up` で引く。送った本文は init script の `window.__reqs` で読む
   - ハンドルのダブルクリック（`page.mouse.dblclick` を角の 1px 内側で）: 左の列、すぐ下が空なら右の列の、値の続く所まで下へ埋め、`/api/set` を 1 回送り、`#addr` が元と埋めた範囲を合わせた範囲になる。埋める範囲は `GET /api/fill-down` が返す。隣の列の値が 1 行で切れるなら 1 行だけ、左右が空なら何も送らない。編集中は何もしない。Cmd+Z 1 回で戻る
   - A20:L20 を L23 まで下へ引くと、`/api/set` が 1 回だけ送られる。21〜23 行は 5、12/6〜12/8、Tue、TUE、火、2月、第1四半期、Item2、Item10、abc、TRUE、`=M21` などになり、A22 の `format` は A20 と同じ。`#addr` は A20:L23、数式バーは A20 の中身。⌘Z 1 回で全部空に戻る。A26:D27 を 30 行まで引くと 5,7,9、0.3（`/api/range` の `value` が 0.3 ちょうど）、Fri,Sun,Tue、1,a,1。A33:A34（1,3）を上へ引くと -1、-3、F39:G39（5,3）を左へ引くと 7、9。B20:C20 を上へ引くと 12/4、Sun
@@ -190,6 +198,7 @@ curl -s -o /dev/null -w '%{http_code}\n' -H "x-xcel-token: $(cat ~/.cache/xcel/t
 - 式の参照の色: `make_link_book.py` の `link.xlsx` を開き、One の E2 に `=SUM(A1:B3)+C5*Two!A1+a1+"D9"` を打つ。editor の写し（`document.getElementById("editor").__mirror` の `span`）が A1:B3、C5、Two!A1、a1 の 4 つで色が違い、`"D9"` と関数の名前は色が無い。格子には A1:B3 と C5 と A1（a1）に同じ色の枠が出て、Two!A1 は出ない。数式バー（`#input` の写し）も同じ色。Esc で写しが隠れ、editor の class から `ref-colored` が外れる
 - 行と列の削除の元に戻す: `link.xlsx` の One で行 2 の見出しを右クリックして「行を削除」、⌘Z で `GET /api/cell?name=One&at=A2` が `mail` の式に戻り、⇧⌘Z で消え、もう一度の ⌘Z で戻る（2 回目の ⌘Z は、やり直しの返事の undo を送る）。Two の行 1 は `<hyperlinks>` に掛かるので、削除すると帯に「この削除は元に戻せない（<返事の undo_blocked>）」が出て、⌘Z は何もしない。One の C1 に書いてから行 5 を消し、`POST /api/sheets/rename`（`{"sheet": "Two", "name": "Two2"}`）で名前を変えた後の ⌘Z は、行の削除の歩を捨てて C1 の書き込みを戻す（帯に「元に戻せなかった（409）」が出ない）
 - 関数の候補とヒント: One の H3 で `=su` を打つと、`#fn-suggest` に SU で始まる関数が辞書順に 8 件出て、1 つめが選ばれている（`aria-selected`）。↓ で 2 つめ、↑ で戻り、Tab で `=SUBSTITUTE(` になり、`.fn-hint` に `SUBSTITUTE(text, ...)` が出て `text` が太い。`A1,` を打つと `old_text` が太くなる。Esc で候補を閉じ、次に打つまで出さない。引数名の表（`src/formula/signatures.mbt`）に無い関数は、候補だけを出してヒントを出さない。`resize 1280 800` で R34 に `=VLOOKUP(` を打つと、`#fn-suggest` は editor の上に出て、`getBoundingClientRect()` の right が 1280 以下、ヒントは 1 行（高さ 30px ほど）
+  - 面の位置は caret の下: 面の left が、欄の left + padding-left + caret の前の文字の幅（canvas の `measureText` に欄の `getComputedStyle().font` を当てて測る）と 1px ほどで合う。top は 1 行の欄なら欄の bottom + 2、⌥Enter の 2 行目なら欄の top + padding + 2 × line-height（editor は 14px、数式バーは 19.5px）+ 2。下に入らないセル（1280x800 の 33 行目）では、面の bottom が caret の行の top - 2 で、前の行に重なる
 - Google の元の式: `link.xlsx` の One の F1 に `xcel set` で `=IFERROR(__xludf.DUMMYFUNCTION("=SPLIT(A5,"" "")"),"x")`、G1 に `=IFERROR(__xludf.DUMMYFUNCTION("""COMPUTED_VALUE"""),"y")` を書く。F1 を選ぶと数式バーの右の端に `#google-src` が「Google では =SPLIT(A5," ")」、G1 では「Google では配列の結果の一部」で重なり、E1 を選んだときと `#input` の `offsetWidth` が同じ。数式バーを押すか F2 で直している間は `display` が `none`、Esc で戻る
 - 参照の色は 7 色で、緑を入れない（選んだセルの枠の緑と見分ける）。H3 に `=A1+B2+C3+D4+E5+F6+G7` を打ち、格子の枠が 7 つとも違う色で、どれも選んだセルの枠と見分けられるかを screenshot で見る
 - セルの中の editor の幅: E2 に `=SUM(A1:B3)+C5*Two!A1+a1+"D9"` を打つと、`#editor` の `offsetWidth` が `scrollWidth` 以上で、`scrollLeft` は 0（式の頭が見える）。`=1+2` では列の幅（64）のまま。格子の右端の列で打つと、`#scroller` の右端で止まり、その先は横にスクロールする
@@ -203,15 +212,20 @@ curl -s -o /dev/null -w '%{http_code}\n' -H "x-xcel-token: $(cat ~/.cache/xcel/t
   - 素早く押す: 返事を待たずに `keyboard.press` を続けても、local では返事が先に返ることがある。控える道を通すには、fetch を包む init script（「コメントのパネル」の形に `if (window.__delay && String(u).includes(window.__delay)) return new Promise(r => setTimeout(r, 800)).then(() => f(u, o));`）を張って `reload` し、`window.__delay = "/api/edge"` にしてから押す。3 回押した直後の `#addr` が A1 のままで、3 秒後に A10。待つ間にセルを押すと、返事と控えを捨てて押したセルに残る
   - 待つ間のふつうの矢印、Shift+矢印、Enter、Tab も控え、返事の後に押した順に当てる。`window.__delay = "/api/edge"` で値の続く A1:A20 の A1 から ⌘↓ → を押すと、押した直後の `#addr` は A1、返事の後は B20。⌘↓ ⌘↑ → は B1。待つ間に文字を打って編集を始めると、返事と控えを捨て、editor は打ち始めたセルに残る
   - Tab の後の Enter: B2 で `a` Tab `b` Tab `c` Enter と打つと B3（最初に Tab を押した列の次の行）。打たずに Tab Tab Enter でも同じ。Tab の後に矢印かセルを押すか、Shift+Enter を押すと、覚えた列を忘れる
-- セルの中の改行: `styled.xlsx` の B15 で `abc` を打ち ⌥Enter（⌃⌥Enter も）、`def`、Enter。`/api/cell` の input が `"abc\ndef"`、`/api/cells` の flags に 32（FLAG_WRAP）が立ち、Cmd+Z 1 回で値と flags が戻る。行が 20px なら下の行の def だけが見える。上のセル（B14）に `Mgjy above` を置き、B15 の字の欠片が B14 に描かれないことを拡大した screenshot で見る。`XCEL_PORT=<port> xcel row-height styled.xlsx --sheet S 15 30` で 2 行が下揃えに見える
-  - 数式バーは、改行のある中身を押すと 6 行まで伸びて格子の上に重なる（`#input.multi`、`rows`）。`#band` と `#scroller` の矩形は変わらない。格子を押すと 1 行に戻る
+- セルの中の改行: `styled.xlsx` の B15 で `abc` を打ち ⌥Enter（⌃⌥Enter も）、`def`、Enter。`/api/cell` の input が `"abc\ndef"`、`/api/cells` の flags に 32（FLAG_WRAP）が立ち、Cmd+Z 1 回で値と flags が戻る。画面で確定すると行が中身に合わせて伸びる（下の「行を中身に合わせる」）。行が 20px のまま下の行の def だけが見える形は、`XCEL_PORT=<port> xcel set styled.xlsx B15 $'abc\ndef'` で作る（エージェントの書き込みは行を伸ばさない）。上のセル（B14）に `Mgjy above` を置き、B15 の字の欠片が B14 に描かれないことを拡大した screenshot で見る。`XCEL_PORT=<port> xcel row-height styled.xlsx --sheet S 15 30` で 2 行が下揃えに見える
+  - 数式バーは、focus している間だけ改行のある中身の行の数（6 行まで、その先はスクロール）に伸びて格子の上に重なる（`#input.multi`、`rows`）。`#band` と `#scroller` の矩形は変わらない。格子を押すと 1 行に戻る
+  - 広げるボタン: focus していない数式バーに改行のある中身が出ると、右の端に `#bar-more`（`page.getByRole('button', { name: '数式バーを広げる' })`）が出て、`#input` の padding-right が 28px になる。改行の無いセルでは `hidden`。押すと focus が `input` に移り（`selectionStart` 0）、`rows` が行の数、ボタンは `hidden`。数式バーに focus があるとボタンは隠れるので、Tab の順（F6 の後 `tab-0`、`sheet-add`、`comments-toggle`、`input`、`fmt-bold`）には入らない。セルの editor で ⌥Enter を打っている間もボタンは出る
+- 行を中身に合わせる: `python3 -I .claude/skills/verify/make_fit_book.py <スクラッチ>/work` で `fit.xlsx` と `fit.orig.xlsx`（S の行 5 は `customHeight` の 30pt、行 6 は `customHeight` の無い 18pt、A2 に折り返しの 3 行）を作って開き、`resize 1280 800`。列はどれも 64px、行は `GET /api/sheet` の `row_heights`（ポイント。× 4/3 で px）を足して行の位置を出す。B9 で `abc` ⌥Enter `def` ⌥Enter `ghi` Enter で `row_heights` に `[8,36]`（48px）、⌘Z 1 回で値と高さが両方消え、⌘⇧Z で両方戻る。行 5 には 4 行を打っても 30 のまま、行 6 は 36 に伸びる。`xcel row-height fit.xlsx --sheet S 11 20` の行と、見出しの境をドラッグした行も伸びない。`xcel set fit.xlsx C3 $'l1\nl2'` は行を変えない。打った後に `xcel row-height` で同じ行を変えてから ⌘Z を押すと、値だけ戻り高さは残る。`xcel save` の後の `unzip -p fit.xlsx xl/worksheets/sheet1.xml` で、伸ばした行は `<row r="9" ht="36">`、手で決めた行は `customHeight="1"`
+  - 行が動いた後の ⌘Z: B9 を伸ばした後に行 3 の見出しを右クリックして `#line-menu [data-act=insert]`、⌘Z 2 回で挿入、値と高さの順に戻る。`XCEL_PORT=<port> xcel insert-rows fit.xlsx --sheet S 3` の後の ⌘Z は、ずれた先のセル（D12 に打ったなら D13）の値だけを戻し、高さは残し、`#status` は空。伸ばした行より下への挿入でも高さは残る。⌘X と ⌘V で別の範囲を動かした後は、⌘Z 2 回で移動、値と高さの順に戻る
+  - HTTP: `POST /api/rows/height` に `"fit": true` で行 5（at 4）を送ると `skipped` に `"why":"custom"`。`"height": null` と fit、`/api/cols/width` の fit、`"fit": "yes"` は 400
+  - 高さの送りを遅らせる、断るは、fetch を包む init script で `window.__delay = "/api/rows/height"`（1.5 秒）か、`window.__fail` に一致した URL へ `new Response('{"error":"boom"}', {status: 500})` を返して作る。遅らせている間の ⌘Z は返事の後に値と高さの両方を戻す。断られると `#status` に「書いた文字に合わせて行の高さを変えられなかった（500）: boom」が出て、⌘Z は値だけを戻す。`page.route` の中で `setTimeout` を待つと、セッションごと閉じる
   - 変換中の Enter は、`run-code` の中で `page.context().newCDPSession(page)` の `Input.imeSetComposition` と、`windowsVirtualKeyCode` 229 の `Input.dispatchKeyEvent` で作り、`Input.insertText` で確定する。変換中の Enter と ⌥Enter は書き込まない
   - Home、⌘Home: E5 で Home は A5、⇧Home は `A5:E5`。F12 で ⌘Home は B3（固定の外の左上）、⌘⇧Home は `B3:F12`
   - PageDown: 1280x800 で格子の高さは 720、見える行の長さは 720 - 22 - 40（固定の 2 行）= 658px。B5 から PageDown で B39、`scrollTop` 0 から 640、選んだセルは画面の同じ高さに残る。続く PageUp は B5 と `scrollTop` 0 に戻る（非表示の行の無い所でも、B40 から PageDown、PageUp で B40 に戻るかを見る）。⌥PageDown は B5 から U5、`scrollLeft` 1152
   - 打っている間: C3 で `abc` を打ってから ⌘←、Home、⌘↓、PageDown、⌘Home を押すと `#addr` は C3 のまま、⌘← と Home で `#editor` の `selectionStart` が 0。数式バー（`#input` を押して End、打つ）でも `#addr` は動かない
   - `/api/edge` の失敗は `page.route("**/api/edge*", r => r.fulfill({status: 500, …}))` で作り、`#status` に「端へ動けなかった（500）: …」が出る。`unroute` の後に、⌘矢印やふつうの矢印で動く、セルを押す、Shift で広げる、シートを替える、のどれでも消える
 - 範囲を消す上限: `--demo` で C2 を押し、`mousewheel 12000 0` と `mousewheel 0 3000` の後に Shift を押しながら右下を押す（C2:DG624 ほど）。Delete で帯（`#status`）に「消せるのは 10000 セルまで」が出て、版は変わらない
-- 固定の境: `python3 -I .claude/skills/verify/make_freeze_book.py <スクラッチ>/work fz`（1 行と 1 列を固定したシート F、コメント C3、C5:E7、D12）。c2 を開き、`scrollLeft` を 124、`scrollTop` を 24 ほどにすると、C3 の三角と c2 の破線は固定の行と列の側に描かれず、境で切れる。screenshot を `sips` で切り出して見る
+- 固定の境: `python3 -I .claude/skills/verify/make_freeze_book.py <スクラッチ>/work fz`（1 行と 1 列を固定したシート F、コメント C3、C5:E7、D12）。c2 を開き、`scrollLeft` を 124、`scrollTop` を 24 ほどにすると、C3 の丸と c2 の破線は固定の行と列の側に描かれず、境で切れる。screenshot を `sips` で切り出して見る
 - xwb に貼る: `xcel table <book> --sheet One --range A1:F12 --as xwb` は `{"type","head","rows"}` だけを返し、ファイルの値を読む（`xcel set` で書いて保存していない値は `/api/table` にだけ出る）。xwb は既定のポート（4747）を会議で使っていることがあるので、`XWB_PORT=4891 ~/github.com/pomesaka/xwhiteboard/bin/xwb open <スクラッチ>/t.board.json --no-open` でスクラッチのボードを開き、docs/agent-guide.md の「xwb のボードに貼る」の例で貼る。`xwb ls`、`xwb check`、`xwb shot <board> <png>` で見て、終わったら `XWB_PORT=4891 xwb stop`
 - 塊の取り方: `performance.getEntriesByType('resource')` で `/api/cells` の数を数える。開いた直後は見える塊だけ、スクロールして戻っても増えない、POST の後は見える塊の分だけ増える
 - devicePixelRatio 2: `run-code` で CDP の `Emulation.setDeviceMetricsOverride`（`deviceScaleFactor: 2`）を送る。CSS の幅が変わらないので resize が起きず、次に描くまで canvas は 1 倍のまま。`scroller.scrollTop = 1` で描き直させてから、`canvas.width` が `scroller.clientWidth` の 2 倍かを見る。`playwright-cli screenshot` は 1 倍で撮るので、にじみは `eval '() => document.getElementById("grid").toDataURL("image/png")'` の出力を PNG に戻して見る
@@ -236,16 +250,17 @@ curl -s -o /dev/null -w '%{http_code}\n' -H "x-xcel-token: $(cat ~/.cache/xcel/t
 
 `make_comment_book.py` の `cb.xlsx` を、チャネル無しで開く。コメントは c1 One B2:C3 返事あり、c2 One B3 返事待ち（B3 は c1 と重なる）、c3 One E8 届いていない、c4 Two A1 解決済み、c5 Two C4 返事あり。送った本文は、開く前に `run-code 'async page => { await page.addInitScript(() => { const f = window.fetch; window.__posts = []; window.fetch = (u, o) => { if (o && o.method === "POST") window.__posts.push([String(u), o.body]); return f(u, o); }; }); }'` を張って `reload` し、`window.__posts` で読む。
 
-- 帯の `#comments-toggle` に返事あり 2、届いていない 1。C2、B3（白抜き）、E8 の右上に三角があり、Two の A1 には無い
+- 帯の `#comments-toggle` に返事あり 2、届いていない 1。C2、B3（白抜き）、E8 の左上に丸があり、Two の A1 には無い
 - B2:C3 を選んで `press Meta+Alt+KeyM` で `#view-new` が開く。D4 を選び直すと `#new-title` が D4 になる。`#new-text` に打って `Meta+Enter` で、`/api/comments` の本文の range が D4、やりとりに「届いていない」と「送り直す」、帯の届いていないが 2。「送り直す」の本文は `{"id","text":""}`
 - `XCEL_PORT=<port> xcel reply cb.xlsx <id> <文>` で、開いているやりとりに返事が出て、帯が変わる。一覧（`#list [data-id]`）の並びは変わらない
+- コメントのある一覧でも、頭の `.list-new` に「〈選んだ範囲〉にコメントを書く」が出て、押すと `#view-new` が開く。帯の `#comments-toggle` の `title` は `aria-label` と同じ文。右クリックの「コメントを書く」には ⌘⌥M が添えてある
 - 1 件のセル（E8）でアドレスの右の `#cell-comment` に状態が出て、押すとやりとり。2 件のセル（B3）は「2件」で、押すと「このシートだけ」の一覧
 - やりとりの「解決にする」で一覧に戻り、`#undo` に「〈範囲〉を解決にした 元に戻す」、印が消える。「元に戻す」で `{"id","reopen":true}` が送られ、印が戻る。一覧から Two のコメントを押すと、タブが Two に替わる
 - 編集中の `Meta+Alt+KeyM` と `Meta+Alt+Shift+KeyM` は何もしない。`Control+Alt+KeyM` は開く
 - 失敗: `route '**/api/comments' --status 500 --body '{"error":"x"}'` で新しいコメントを送ると、`#new-error` に「送れなかった x」が出て文が残る。続けて書くは `**/api/comment/send` で同じ。`unroute` で外す。サーバーを kill すると `#panel-banner` に「返事を受け取れていない」が出て、送ると「xcel-serve とつながっていない」。`GET /api/comments` に 500 を返して `reload` すると、一覧の場所に「コメントを読み込めなかった」と「読み込み直す」。サーバーを止めたまま `reload` すると、画面そのものが読めないので、読み込めない場合はこの route で作る
 - 幅: 1280 と 768 はパネルが格子の右に並ぶ（768 は 320px）。390 は下から出るシートで、格子の上に重なる（高さは 60dvh、低い画面では 26rem まで、85dvh を超えない）
 - 狭い幅のやりとり: 返事を `xcel reply` で 3 つ足した c1 を 390x480 と 390x700 で開き、`#reply-form` の上端と、下までスクロールした `#thread-body` の最後の子の下端を比べる（下端が上端以下なら覆っていない）。639 以下は `#reply-form` が display:grid で、送るが書く欄の右に並ぶ。640 以上は flex で、送るは書く欄の下
-- 1 セルを選ぶと、三角は選択の枠の上に描かれる。やりとりを開くと範囲に破線が出て、一覧に戻ると消える
+- 1 セルを選ぶと、丸は選択の枠の上に描かれる。やりとりを開くと範囲に破線が出て、一覧に戻ると消える
 - 送っている間の印: 返事を遅らせるには、上の fetch を包む init script に `if (window.__delay && String(u).includes(window.__delay)) return new Promise(r => setTimeout(r, 4000)).then(() => f(u, o));` を足し、`eval '() => { window.__delay = "/api/comment/resolve"; return 1; }'` を打つ。「解決にする」を押した直後に `#resolve` だけが `aria-busy="true"` で、`#reply-send` は付かない。`run-code` の `page.route` で `setTimeout` を待つ書き方は、セッションごと閉じたので使わない
 
 ## 入力規則と条件付き書式の規則
@@ -254,6 +269,66 @@ curl -s -o /dev/null -w '%{http_code}\n' -H "x-xcel-token: $(cat ~/.cache/xcel/t
 - サーバーで規則を読む GET の口は、1 セルに掛かる入力規則を返す `GET /api/cell` の `validation` だけ。書いた後の状態は、返事の `rule`、`/api/cells` の塗り、`xcel save` の後の `xcel validations` と `xcel cf --rules` で見る
 - `cf --rules` の規則をそのまま `set-cf --priority P` で送り返すと通り、version が上がらない
 - `dxf` を残したまま `format` を変えると 400、`dxf: null` にすると通る。ファイルから読んだ dxf と同じ中身の `format` を足すと新しい dxf になり、2 回目からはそれを使い回す。dxf の数は `unzip -p <ブック> xl/styles.xml | grep -o '<dxfs count="[0-9]*"'` で見る
+
+## セルの挿入と削除を HTTP と CLI で確かめる
+
+セルの挿入と削除、行と列の挿入と削除の undo、式の参照のずらし、条件付き書式と入力規則の範囲の分け方を変えたときに使う。画面は通さず、実際のブックの複製を開いた release の xcel-serve に HTTP と CLI から当て、前後の読み、undo、保存と開き直し、calc-compare、XSD の検査で確かめる。
+
+コマンドはリポジトリの直下で、1 つずつ打つ。補助のスクリプトは `.claude/skills/verify/cells/` にあり、作業のフォルダ（`XCEL_VERIFY_DIR`、既定 `~/.claude/tmp/xcel-cells-verify`）の決まった名前のファイル（`port`、`pid`、`version`、`book.xlsx`）で次のコマンドに値を渡すので、シェルの変数を持ち越さなくてよい。
+
+能力の確かめのブック（`XCEL_CAPABILITY_XLSX`）は取引先の資料なので、スクリプトはセルの値とシート名を出さず、番地、件数、状態コードだけを出す。断る返事の `error` の文にはシート名が入るので、報告に写さない。
+
+### 起動
+
+```sh
+.claude/skills/verify/cells/prepare.sh            # 作業コピーを写して release でビルドし、ブックを複製し、空きポートを選ぶ。省けば $XCEL_CAPABILITY_XLSX
+.claude/skills/verify/cells/start.sh              # 複製を開く。「started pid=… port=…」が出れば使える
+```
+
+- `prepare.sh` は作業コピーを `$XCEL_VERIFY_DIR/snap` に写してからビルドする。ほかのセッションが同じ作業コピーで `moon build` しても、確かめているバイナリが入れ替わらない。写した版は `$XCEL_VERIFY_DIR/version` にある
+- `start.sh` はログ（`serve.log`）の `open_ms` の行を待ち、ポートの持ち主が控えた PID かを確かめる
+
+### 状態の確認
+
+```sh
+.claude/skills/verify/cells/status.sh
+```
+
+`OK pid=… port=… snap_version=…` が出れば操作してよい。PID が動いていない、ポートの持ち主が違う、開いているブックが `book.xlsx` でないときは `NG: …` で終わる。
+
+### 操作
+
+```sh
+python3 -I .claude/skills/verify/cells/cells_flow.py     # down、right、up、left を HTTP と CLI で当て、前後を比べ、undo を送る
+python3 -I .claude/skills/verify/cells/break_flow.py     # 間違えた本文、同時の 2 つ、書き込みやずれる編集を挟んだ undo、SSE
+python3 -I .claude/skills/verify/cells/break_flow2.py    # 端の外への押し出し、古い base
+python3 -I .claude/skills/verify/cells/formula_diff.py 0 H400:I401 left 8   # 1 つの操作で書き換わった式を前後で並べ、undo で戻す
+```
+
+- `cells_flow.py` は各ケースで、ブック全部のセルを `xcel read` で読み、操作し、読み直す。帯の中（`down` と `up` は範囲の列、`right` と `left` は範囲の行）のセルは期待どおりにずれたか、帯の外は同じ所にあるかを、型と値で比べる。式の値の違いは `band_bad` と `out_bad` に番地と `formula` で出る。帯を一部だけ含む範囲（`$G100:$J100` など）は変えない決まりなので、その式の値が変わるのは正しい。`formula_diff.py` で式の書き換えを見て、決まりどおりかを確かめる
+- その後に返事の `undo` を逆の口（挿入なら `/api/rows/delete` か `/api/cols/delete`、削除なら `/api/rows/insert` か `/api/cols/insert`）へ送り、全部のセルと結合が前と同じか（`undo_restored`）、同じ `undo` の 2 回めが 409 か（`undo_again_status`）を見る。結果は `$XCEL_VERIFY_DIR/cells_flow.out.json` にも書く
+- ケース（範囲と入口）は `cells_flow.py` の `CASES` にある。能力の確かめのブックの並び（最初のシートの B〜F 列と Q 列に式、結合が B3:E4 など、2 つめと 3 つめのシートにオートフィルター）に合わせてあるので、別のブックでは `xcel sheets` と `xcel read` の件数を見て選び直す
+- HTTP は `x-xcel-token`（`~/.cache/xcel/token`）と `host: 127.0.0.1:<port>` の見出しが要る。CLI は `XCEL_PORT=<port>` を付けると、そのサーバーを通す（`xc.py` の `cli` と `http`）
+
+### 証拠
+
+```sh
+python3 -I .claude/skills/verify/cells/save_flow.py     # 8 つの操作を当てて xcel save、サーバーを起動し直し、セル、結合、規則、条件付き書式の塗りが同じかを見る
+.claude/skills/verify/cells/compare-saved.sh            # 保存したブックの calc-compare と XSD の検査
+```
+
+- `save_flow.py` は保存したブックを `$XCEL_VERIFY_DIR/saved.xlsx` に写し、サーバーを起動し直す（PID は `pid` に書き直す）。`cells_and_merged_same True` と、シートごとの `validations_same`、`cf_rules_same`、`cf_eval_same` が全部 True であること
+- `compare-saved.sh` は `calc-compare` の「食い違い: 0」と、`scripts/xlsx-validate.py --baseline orig.xlsx saved.xlsx` の `errors` が 0 かを出す。`scripts/save-validate.sh --book <ブック>` は渡したブックをさらに編集し、渡したブックを基準（`--baseline`）にして比べるので、保存したブックが元から持つ誤りは数えない。セルの挿入と削除で入った誤りを見るのは `compare-saved.sh` のほう
+- `cells_flow.py` の後に打ってもよい。`right` の挿入を undo で戻した後も、条件付き書式と入力規則の範囲は分かれたまま残る（覆うセルと評価した塗りは前と同じ）ので、そのときの保存では `sqref` が長くなる。分かれ方は `unzip -p "$XCEL_VERIFY_DIR/saved.xlsx" xl/worksheets/sheet1.xml | rg -o 'sqref="[^"]*"'` で見る
+- 確かめた版は `$XCEL_VERIFY_DIR/version`
+
+### 片付け
+
+```sh
+.claude/skills/verify/cells/stop.sh
+```
+
+`start.sh` が控えた PID だけを止める。`orig.xlsx`、`saved.xlsx`、`cells_flow.out.json`、`serve.log` は `$XCEL_VERIFY_DIR` に残る。取引先のブックの複製なので、報告を書き終えたら `$XCEL_VERIFY_DIR` の `*.xlsx` を消す。
 
 ## 片付け
 

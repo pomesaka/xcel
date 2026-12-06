@@ -20,8 +20,12 @@ pub(all) enum ModelError {
   NoSheet(String)
   /// 行の編集が、配列数式の範囲の一部だけを動かす。(式のあるセル, 配列数式の範囲)
   SplitsArray(String, Range)
-  /// 範囲の移動が、結合の一部だけを動かすか上書きする。(シートの名前, 結合の範囲)
+  /// 範囲の移動か並べ替えかセルの挿入と削除が、結合の一部だけを動かすか上書きする。(シートの名前, 結合の範囲)
   SplitsMerge(String, Range)
+  /// セルの挿入と削除が、こぼれる式の範囲の一部だけを動かす。(式のあるセル, こぼれた範囲)
+  SplitsSpill(String, Range)
+  /// セルの挿入と削除が、オートフィルターの範囲の一部だけを動かす。(シートの名前, フィルターの範囲)
+  SplitsFilter(String, Range)
   /// 行の編集で参照をずらす式が読めない。(式のある場所, 式)
   UnreadableFormula(String, String)
   /// 消すと見えるシートが無くなる（最後の 1 枚か、ほかが全部隠れている）。消そうとしたシートの名前
@@ -30,6 +34,8 @@ pub(all) enum ModelError {
   OverlappingValidation(Range, Range)
   /// 指した規則が無い。入力規則なら index、条件付き書式なら priority を文字にしたもの
   NoRule(String)
+  /// 表が決まり（Workbook::add_table）に合わない。(表の名前, 理由)
+  InvalidTable(String, String)
 }
 
 ///|
@@ -67,6 +73,26 @@ pub fn Formula::spill(text : String, at : CellRef) -> Formula {
 }
 
 ///|
+/// xlsx のメモかスレッドのコメントの 1 件。at は書いた日時（ISO 8601）で、legacy のメモには無い。
+#derive(Eq, Debug)
+pub(all) struct NoteEntry {
+  author : String
+  at : String?
+  text : String
+}
+
+///|
+/// セルに付いた、xlsx のメモ（legacy のコメント）かスレッドのコメント。読むだけで、xcel からは書かない。
+/// xcel のコメント（src/comment）とは別のもの。
+#derive(Eq, Debug)
+pub(all) enum Note {
+  /// legacy のメモ（xl/comments の部品）
+  Memo(NoteEntry)
+  /// スレッドのコメント（xl/threadedComments の部品）。先頭が最初の書き込みで、後ろが返信
+  Thread(Array[NoteEntry])
+}
+
+///|
 /// セル。値と式と書式の番号。値も式も無く書式だけ持つセルもある（ガントの塗りの枠など）。
 /// 組み立ては Cell::new と with_* だけを通す（フィールドは外から読むだけ）。
 #derive(Eq, Debug)
@@ -80,6 +106,9 @@ pub struct Cell {
   /// 読み（ふりがな）。xlsx の共有文字列か inlineStr の `<rPh>` の `<t>` をつないだ写しで、値が文字で式の無いセルだけが持つ。
   /// 値を替えると消える（with_value）。セルと一緒に動くので、移動、並べ替え、行の挿入で付いていく。PHONETIC が返す
   phonetic : String?
+  /// xlsx のメモかスレッドのコメントの写し。読むだけ。値を替えても消えない（Excel は内容のクリアでもメモを残す）。
+  /// セルと一緒に動く。値も式も書式も無くメモだけのセルもある。保存はこれを書かず、部品の位置を当て直す（placed.mbt）
+  note : Note?
 }
 
 ///|
@@ -89,14 +118,21 @@ pub fn Cell::new(
   formula? : Formula,
   style~ : Int32 = 0,
   phonetic? : String,
+  note? : Note,
 ) -> Cell {
-  { value, formula, style, phonetic, }
+  { value, formula, style, phonetic, note, }
 }
 
 ///|
 /// 値を替えたセル。読みは元の文字のものなので消す。
 pub fn Cell::with_value(self : Cell, value : Value) -> Cell {
   { ..self, value, phonetic: None, }
+}
+
+///|
+/// メモだけを替えたセル。
+pub fn Cell::with_note(self : Cell, note : Note?) -> Cell {
+  { ..self, note, }
 }
 
 ///|
@@ -112,11 +148,30 @@ pub fn Cell::with_style(self : Cell, style : Int32) -> Cell {
 }
 
 ///|
-/// 行の情報。xlsx の `<row>` の ht、hidden、s（customFormat のとき）。
+/// 行に書かれた高さ（ポイント）。xlsx の `<row>` の ht と customHeight の写し。
+/// Custom は customHeight="1" の付いた高さで、人が決めた（見出しの境のドラッグ、メニュー、`xcel row-height`）。
+/// Fitted は customHeight の無い高さで、中身に合わせた（Excel が書くか、画面が改行に合わせて伸ばした）。
+/// 中身に合わせる書き込み（POST /api/rows/height の fit）は Custom の行を変えない。
+#derive(Eq, Debug)
+pub(all) enum RowHeight {
+  Custom(Double)
+  Fitted(Double)
+}
+
+///|
+/// 高さのポイント。種類を問わない。
+pub fn RowHeight::points(self : RowHeight) -> Double {
+  match self {
+    Custom(h) | Fitted(h) => h
+  }
+}
+
+///|
+/// 行の情報。xlsx の `<row>` の ht、customHeight、hidden、s（customFormat のとき）。
 #derive(Eq, Debug)
 pub(all) struct RowInfo {
-  /// ポイント。None はシートの既定の高さ。
-  height : Double?
+  /// None はシートの既定の高さ。
+  height : RowHeight?
   hidden : Bool
   style : Int32?
   /// グループ化の深さ（0〜7）と、畳んでいるか。xlsx の outlineLevel と collapsed。
@@ -292,6 +347,8 @@ pub struct Sheet {
   /// add_validation で足す。
   priv validations : Array[DataValidation]
   priv mut auto_filter : AutoFilter?
+  /// 重ならない。Workbook::add_table で足す（表の名前はブックの中で一意なので、ブックが確かめる）。
+  priv tables : Array[Table]
   /// ポイント。xlsx の sheetFormatPr の defaultRowHeight。
   priv mut default_row_height : Double
   /// 文字の幅を単位にした既定の幅。xlsx の sheetFormatPr の defaultColWidth。書かれていなければ None。
@@ -315,6 +372,7 @@ pub fn Sheet::new(name : String) -> Sheet {
     conditional_formats: [],
     validations: [],
     auto_filter: None,
+    tables: [],
     default_row_height: DEFAULT_ROW_HEIGHT,
     default_col_width: None,
   }
@@ -379,7 +437,7 @@ pub fn Sheet::set_style(
     Some(c) => c.with_style(style)
     None => Cell::new(Empty, style~)
   }
-  if cell is { value: Empty, formula: None, style: 0, .. } {
+  if cell is { value: Empty, formula: None, style: 0, note: None, .. } {
     self.remove(at)
     return Ok(())
   }
@@ -423,14 +481,23 @@ pub fn Sheet::cells(self : Sheet) -> Iter[(CellRef, Cell)] {
 ///|
 /// 範囲 r の中にあるセルの番地。範囲の行だけを見るので、シートの全部のセルをなめない。
 fn Sheet::cells_in(self : Sheet, r : Range) -> Array[CellRef] {
+  self.cells_within(r).map(p => p.0)
+}
+
+///|
+/// 範囲 r の中にあるセルを、行の順、行の中は列の順に返す。範囲の行だけを見るので、シートの全部のセルをなめない。
+pub fn Sheet::cells_within(self : Sheet, r : Range) -> Array[(CellRef, Cell)] {
   let out = []
   self.rows
   .range(low=r.start.row, high=r.end.row)
   .each((row, data) => {
-    for col in data.cells.cols {
-      if col >= r.start.col && col <= r.end.col {
-        out.push({ row, col, })
+    let (_, from) = data.cells.search(r.start.col)
+    for i = from; i < data.cells.cols.length(); i = i + 1 {
+      let col = data.cells.cols[i]
+      if col > r.end.col {
+        break
       }
+      out.push(({ row, col, }, data.cells.cells[i]))
     }
   })
   out
@@ -444,14 +511,20 @@ pub fn Sheet::cell_count(self : Sheet) -> Int32 {
 }
 
 ///|
-/// セルを含む最小の範囲。セルが無ければ None。行の情報だけの行は数えない。
+/// セルを含む最小の範囲。セルが無ければ None。行の情報だけの行と、値も式も書式も無くメモだけのセルは数えない
+/// （メモの位置は xlsx の <dimension> に入らず、読むだけのメモで範囲を広げないため）。
 pub fn Sheet::used_range(self : Sheet) -> Range? {
   let mut min_row = MAX_ROWS
   let mut max_row = -1
   let mut min_col = MAX_COLS
   let mut max_col = -1
   self.rows.each(fn(row, data) {
-    match (data.cells.cols.get(0), data.cells.cols.last()) {
+    let kept = data.cells
+      .iter()
+      .filter(p => !(p.1 is { value: Empty, formula: None, style: 0, .. }))
+      .map(p => p.0)
+      .collect()
+    match (kept.get(0), kept.last()) {
       (Some(c0), Some(c1)) => {
         if row < min_row {
           min_row = row
@@ -513,8 +586,14 @@ pub fn Sheet::set_row_info(
 }
 
 ///|
-/// 行の情報に書かれた高さ（ポイント）。無ければ None（シートの既定の高さ）。
+/// 行の情報に書かれた高さ（ポイント）。種類（Custom か Fitted）を問わない。無ければ None（シートの既定の高さ）。
 pub fn Sheet::custom_row_height(self : Sheet, row : Int32) -> Double? {
+  self.row_height_kind(row).map(RowHeight::points)
+}
+
+///|
+/// 行の情報に書かれた高さを、種類と一緒に返す。無ければ None（シートの既定の高さ）。
+pub fn Sheet::row_height_kind(self : Sheet, row : Int32) -> RowHeight? {
   match self.row_info(row) {
     Some({ height, .. }) => height
     None => None
@@ -534,7 +613,7 @@ pub fn Sheet::custom_column_width(self : Sheet, col : Int32) -> Double? {
 /// 行の高さ（ポイント）。行の情報に高さが無ければ、シートの既定の高さ。
 pub fn Sheet::row_height(self : Sheet, row : Int32) -> Double {
   match self.row_info(row) {
-    Some({ height: Some(h), .. }) => h
+    Some({ height: Some(h), .. }) => h.points()
     _ => self.default_row_height
   }
 }
@@ -611,13 +690,13 @@ pub fn Sheet::column_width(self : Sheet, col : Int32) -> Double? {
 }
 
 ///|
-/// 行 first から last（0 から数え、両端を含む）の高さを height（ポイント。None はシートの既定の高さ）にする。
+/// 行 first から last（0 から数え、両端を含む）の高さを height（None はシートの既定の高さ）にする。
 /// ほかの行の情報（隠す、書式、グループ）は残す。情報が既定だけになった行は、情報を持たない。
 pub fn Sheet::set_row_height(
   self : Sheet,
   first : Int32,
   last : Int32,
-  height : Double?,
+  height : RowHeight?,
 ) -> Result[Unit, ModelError] {
   self.update_rows(first, last, i => { ..i, height, })
 }

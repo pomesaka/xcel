@@ -208,6 +208,74 @@ pub(all) struct MoveReport {
 }
 
 ///|
+/// 範囲の移動で、元と先の範囲の外で見るセル。範囲の外のセルは、式の参照が元か先の範囲を指すときだけ綴りが変わり、
+/// 配列数式とこぼれる式の持ち主は、範囲と重なれば断るのに使う。どちらでもないセルは見なくてよい。
+pub(all) enum MoveReach {
+  /// ブックの全部のセルを見る。依存の逆引きを持たない呼び手が使う
+  Everywhere
+  /// 元と先の範囲のほかに見るセル（シート名, 番地）。元か先の範囲を参照しうる式（名前を通した参照も含めてよい）、
+  /// 読めないか読む先の分からない式、配列数式とこぼれる式の持ち主を、漏れなく入れる。余分なセルは入れてよい。
+  /// 依存の逆引きを持つ呼び手（src/calc）が渡す
+  Cells(Array[(String, CellRef)])
+}
+
+///|
+/// apply_move が見るセル（シートの位置, 番地, セル）。シートの順、シートの中は行と列の順で、重ならない。
+fn Workbook::move_cells(
+  self : Workbook,
+  fi : Int32,
+  ti : Int32,
+  from : Range,
+  dest : Range,
+  reach : MoveReach,
+) -> Array[(Int32, CellRef, Cell)] {
+  let out : Array[(Int32, CellRef, Cell)] = []
+  match reach {
+    Everywhere =>
+      for k, s in self.sheets {
+        for p in s.cells() {
+          out.push((k, p.0, p.1))
+        }
+      }
+    Cells(extra) => {
+      for p in self.sheets[fi].cells_within(from) {
+        out.push((fi, p.0, p.1))
+      }
+      for p in self.sheets[ti].cells_within(dest) {
+        out.push((ti, p.0, p.1))
+      }
+      for e in extra {
+        guard self.find_index(e.0) is Some(k) else { continue }
+        if self.sheets[k].get(e.1) is Some(cell) {
+          out.push((k, e.1, cell))
+        }
+      }
+      out.sort_by((a, b) => {
+        let c = a.0.compare(b.0)
+        if c != 0 {
+          return c
+        }
+        let c = a.1.row.compare(b.1.row)
+        if c != 0 {
+          c
+        } else {
+          a.1.col.compare(b.1.col)
+        }
+      })
+      let mut n = 0
+      for i, c in out {
+        if i == 0 || c.0 != out[n - 1].0 || c.1 != out[n - 1].1 {
+          out[n] = c
+          n += 1
+        }
+      }
+      out.truncate(n)
+    }
+  }
+  out
+}
+
+///|
 /// 1 枚のシートの、移動の後の条件付き書式と入力規則と結合。plan_move が作り、apply_move が当てる。
 priv struct MovePlanSheet {
   merges : Array[Range]
@@ -223,10 +291,12 @@ priv struct MovePlanSheet {
 /// 確かめてから一度に変えるので、断るときはブックを変えない。断るのは、シートが無い、範囲が上限の外、
 /// 元か先の範囲が結合や配列数式の一部だけと重なる、元の範囲がこぼれた値の一部を含む、読めない式がある、のとき。
 /// 移動は記録しない。保存は、開いたときの部品と今のモデルを比べて書く（行の編集と違い、動かないセルの位置は変わらない）。
+/// reach は元と先の範囲の外で見るセル（MoveReach）。
 pub fn Workbook::apply_move(
   self : Workbook,
   mv : RangeMove,
   rewrite : MoveRewrite,
+  reach~ : MoveReach = Everywhere,
 ) -> Result[MoveReport, ModelError] {
   guard self.find_index(mv.from_sheet) is Some(fi) else {
     return Err(NoSheet(mv.from_sheet))
@@ -265,8 +335,12 @@ pub fn Workbook::apply_move(
       return Err(SplitsMerge(dst.name, m))
     }
   }
-  for p in src.cells() {
-    let (at, cell) = p
+  let cells = self.move_cells(fi, ti, mv.from, dest, reach)
+  for c in cells {
+    let (k, at, cell) = c
+    if k != fi {
+      continue
+    }
     match cell.formula {
       Some({ kind: Array(r), .. }) if r.overlaps(mv.from) && !in_block(r) =>
         return Err(SplitsArray("\{src.name}!\{at.to_a1()}", r))
@@ -277,8 +351,11 @@ pub fn Workbook::apply_move(
       _ => ()
     }
   }
-  for p in dst.cells() {
-    let (at, cell) = p
+  for c in cells {
+    let (k, at, cell) = c
+    if k != ti {
+      continue
+    }
     let moving = mv.same_sheet() && mv.from.contains(at)
     match cell.formula {
       Some({ kind: Array(r), .. }) if r.overlaps(dest) && !in_dest(r) && !moving =>
@@ -286,70 +363,65 @@ pub fn Workbook::apply_move(
       _ => ()
     }
   }
-  // FIXME: 実際のブック（式 6040）で、ふつうの移動（3×3 のセルを空いた所へ）は計 約 188ms（2026-12-06 に測った内訳。目標 100ms）。
-  // 約 4 割は下のループで、動かないセルの式も全部書き換え関数に通す。約 2 割は calc の build（依存の作り直し）。
-  // 直すなら、元か先の範囲を指しうる式（同じシートを指す参照か、名前を持つ式）だけを書き換えに通し、build は書き換えた式の依存だけを
-  // 差し替える。PM と確認して今はやらない
   // 動くセル（先の番地と、式を書き換えたセル）
   let placed : Array[(CellRef, Cell)] = []
   let rewritten : Array[MovedFormula] = []
   // 動かないセルの式の書き換え（シートの位置, 番地, 新しい式）
   let stays : Array[(Int32, CellRef, Formula)] = []
-  for k, s in self.sheets {
-    for p in s.cells() {
-      let (at, cell) = p
-      let moving = k == fi && mv.from.contains(at)
-      // 断るときだけ使う。セルの数だけ文字を作らない
-      let place = () => "\{s.name}!\{at.to_a1()}"
-      if moving {
-        let to = shift(at)
-        let cell = match cell.formula {
-          None => cell
-          Some(f) => {
-            let text = match (rewrite.moving)(f.text, s.name, 0, 0) {
-              Some(t) => t
-              None => return Err(UnreadableFormula(place(), f.text))
-            }
-            let kind = match f.kind {
-              Normal => Normal
-              Array(r) => Array(shift_range(r))
-              // こぼした範囲は計算が決め直す
-              Spill(_) => Spill({ start: to, end: to, })
-            }
-            if text != f.text {
-              rewritten.push({
-                sheet: dst.name,
-                at: to,
-                before_sheet: s.name,
-                before_at: at,
-                before: f.text,
-              })
-            }
-            cell.with_formula(Some({ text, kind, }))
+  for c in cells {
+    let (k, at, cell) = c
+    let s = self.sheets[k]
+    let moving = k == fi && mv.from.contains(at)
+    // 断るときだけ使う。セルの数だけ文字を作らない
+    let place = () => "\{s.name}!\{at.to_a1()}"
+    if moving {
+      let to = shift(at)
+      let cell = match cell.formula {
+        None => cell
+        Some(f) => {
+          let text = match (rewrite.moving)(f.text, s.name, 0, 0) {
+            Some(t) => t
+            None => return Err(UnreadableFormula(place(), f.text))
           }
+          let kind = match f.kind {
+            Normal => Normal
+            Array(r) => Array(shift_range(r))
+            // こぼした範囲は計算が決め直す
+            Spill(_) => Spill({ start: to, end: to, })
+          }
+          if text != f.text {
+            rewritten.push({
+              sheet: dst.name,
+              at: to,
+              before_sheet: s.name,
+              before_at: at,
+              before: f.text,
+            })
+          }
+          cell.with_formula(Some({ text, kind, }))
         }
-        placed.push((to, cell))
-        continue
       }
-      // 上書きされるセルの式は消えるので書き換えない
-      if k == ti && overwritten.iter().any(r => r.contains(at)) {
-        continue
-      }
-      guard cell.formula is Some(f) else { continue }
-      let text = match (rewrite.stay)(f.text, s.name, 0, 0) {
-        Some(t) => t
-        None => return Err(UnreadableFormula(place(), f.text))
-      }
-      if text != f.text {
-        stays.push((k, at, { ..f, text, }))
-        rewritten.push({
-          sheet: s.name,
-          at,
-          before_sheet: s.name,
-          before_at: at,
-          before: f.text,
-        })
-      }
+      placed.push((to, cell))
+      continue
+    }
+    // 上書きされるセルの式は消えるので書き換えない
+    if k == ti && overwritten.iter().any(r => r.contains(at)) {
+      continue
+    }
+    guard cell.formula is Some(f) else { continue }
+    let text = match (rewrite.stay)(f.text, s.name, 0, 0) {
+      Some(t) => t
+      None => return Err(UnreadableFormula(place(), f.text))
+    }
+    if text != f.text {
+      stays.push((k, at, { ..f, text, }))
+      rewritten.push({
+        sheet: s.name,
+        at,
+        before_sheet: s.name,
+        before_at: at,
+        before: f.text,
+      })
     }
   }
   // 結合、条件付き書式、入力規則

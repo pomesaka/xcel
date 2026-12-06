@@ -74,7 +74,17 @@ const INDEX_TAIL : String =
   #|    border: 1px solid var(--border); border-radius: var(--radius-card); background: var(--popover); color: var(--popover-foreground);
   #|    box-shadow: var(--shadow-md); }
   #|  #status:empty { display: none; }
-  #|  #comments-toggle { height: var(--control-hit-size); margin-left: auto; }
+  #|  #comments-toggle, #save { height: var(--control-hit-size); }
+  #|  /* 保存とコメントを帯の右に寄せる */
+  #|  #save { margin-left: auto; }
+  #|  #save .ico { font-size: var(--icon-size-action); }
+  #|  /* 保存していない変更がある間は、文字を強め、icon の右上に印を付ける（色だけに任せない） */
+  #|  #save.unsaved { color: var(--header-foreground); }
+  #|  #save { position: relative; }
+  #|  #save.unsaved::after { content: ""; position: absolute; top: calc(50% - var(--space-3)); left: calc(var(--space-3) + var(--icon-size-action) - var(--space-1));
+  #|    width: var(--space-2); height: var(--space-2); border-radius: 50%; background: var(--header-accent-foreground); }
+  #|  #save[aria-disabled="true"] { cursor: default; }
+  #|  #save[aria-disabled="true"]:hover { color: var(--header-muted-foreground); }
   #|  #comments-toggle .ico { font-size: var(--icon-size-action); }
   #|  .count { display: inline-flex; align-items: center; gap: var(--space-1); padding: 0 var(--space-2); border-radius: var(--radius-full);
   #|    font-variant-numeric: tabular-nums; line-height: var(--text-caption-line-height); }
@@ -119,7 +129,8 @@ const INDEX_TAIL : String =
   #|  #google-src[hidden], #input:focus ~ #google-src, body:has(#editor.editing) #google-src { display: none; }
   #|  @media (max-width: 639px) {
   #|    #file { flex: 1 1 0; max-width: none; }
-  #|    #comments-toggle { order: 1; }
+  #|    #save, #comments-toggle { order: 1; }
+  #|    #save .label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
   #|    #comments-toggle .label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
   #|    #tabs-wrap { order: 2; flex: 1 0 100%; }
   #|    #bar { order: 4; }
@@ -190,6 +201,18 @@ const INDEX_TAIL : String =
   #|  .panel-head.back-head { padding-left: var(--space-1); }
   #|  #view-list .panel-head { align-items: flex-start; }
   #|  #view-new .composer { border-top: 0; padding-top: var(--space-4); }
+  #|  .store { margin: 0; color: var(--reading-secondary); font: var(--weight-body) var(--text-caption)/var(--text-caption-line-height) var(--font-control); overflow-wrap: anywhere; }
+  #|  .store:empty { display: none; }
+  #|  #note-card { position: fixed; z-index: 4; box-sizing: border-box; width: min(18rem, calc(100vw - 2 * var(--space-2))); max-height: 40vh; overflow: auto;
+  #|    padding: var(--space-2) var(--space-3); background: var(--popover); color: var(--popover-foreground); border: 1px solid var(--border); border-radius: var(--radius-card);
+  #|    box-shadow: var(--shadow-md); font: var(--weight-body) var(--text-body)/var(--text-body-line-height) var(--font-body); pointer-events: none; }
+  #|  #note-card p { margin: 0; }
+  #|  #note-card .note-kind, #note-card .note-foot { color: var(--reading-secondary); font: var(--weight-body) var(--text-caption)/var(--text-caption-line-height) var(--font-control); }
+  #|  #note-card .note-entry { margin-top: var(--space-1); }
+  #|  #note-card .note-entry.reply { padding-left: var(--space-3); border-left: 2px solid var(--border); }
+  #|  #note-card .note-who { font-weight: var(--weight-control); }
+  #|  #note-card .note-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+  #|  #note-card .note-foot { margin-top: var(--space-2); }
   #|  .panel-body { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; }
   #|  .grow { flex: 1; min-width: 0; }
   #|  .btn { all: unset; box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2); flex: none;
@@ -237,6 +260,7 @@ const INDEX_TAIL : String =
   #|  .state.unsent { color: var(--warning); }
   #|  .state.waiting { color: var(--reading-secondary); }
   #|  .state.resolved { color: var(--success); }
+  #|  .list-new { padding: var(--space-3) var(--space-4) 0; }
   #|  .empty { padding: var(--space-6) var(--space-4); display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-3); }
   #|  .empty p { margin: 0; color: var(--muted-foreground); font: var(--text-body)/var(--text-body-line-height) var(--font-body); }
   #|  .loading { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-6) var(--space-4); color: var(--reading-secondary); }
@@ -380,6 +404,8 @@ const INDEX_TAIL : String =
   #|
   #|  .fmt-list { min-width: 12rem; }
   #|  .fmt-list .fmt-item { justify-content: space-between; gap: var(--space-6); }
+  #|  /* 絵と名前の項目（罫線）は、名前を絵の隣に置く */
+  #|  .fmt-list.fmt-icons .fmt-item { justify-content: flex-start; gap: var(--space-2); }
   #|  .fmt-eg { color: var(--reading-secondary); font-weight: var(--weight-body); font-variant-numeric: tabular-nums; }
   #|
   #|  /* 塗りの見本。色はセルに書く中身の色で、テーマの役割でない（composition.md の「中身が主の画面」） */
@@ -400,18 +426,26 @@ const INDEX_TAIL : String =
   #|    .fmt-toggle .ico { font-size: var(--text-action); }
   #|    .fmt-tools { display: none; flex: 1 0 100%; }
   #|    .fmt.open .fmt-tools { display: flex; }
+  #|    /* 狭い幅では帯が折り返し、行の頭に区切りだけが残る（透明にしても、その幅だけ行の頭がずれる）。区切りを出さない */
+  #|    .fmt-sep { display: none; }
   #|  }
   #|</style>
   #|</head>
   #|<body>
   #|<header id="band"><h1 id="file"></h1><div id="tabs-wrap"><nav id="tabs" role="tablist" aria-label="シート"></nav><button id="sheet-add" class="band-btn" type="button" aria-label="シートを足す" title="シートを足す"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/><path d="M12 5v14"/></svg></button></div><p id="status" role="alert"></p>
+  #|<button id="save" class="band-btn" type="button" aria-disabled="true" aria-keyshortcuts="Meta+S Control+S"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M15.2 3a2 2 0 0 1 1.4.6l3.8 3.8a2 2 0 0 1 .6 1.4V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z"/><path d="M17 21v-7a1 1 0 0 0-1-1H8a1 1 0 0 0-1 1v7"/><path d="M7 3v4a1 1 0 0 0 1 1h7"/></svg><span class="label">保存</span></button>
   #|<button id="comments-toggle" class="band-btn" type="button" aria-controls="comments" aria-expanded="false" aria-keyshortcuts="Meta+Alt+M Control+Alt+M"></button>
   #|<div id="bar"><span id="addr" aria-hidden="true"></span><button id="cell-comment" type="button" hidden></button><span id="input-wrap"><textarea id="input" rows="1" wrap="off" aria-label="数式バー" autocomplete="off" spellcheck="false" aria-describedby="google-src"></textarea><button id="bar-more" type="button" aria-label="数式バーを広げる" aria-controls="input" title="数式バーを広げる" hidden><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button><span id="google-src" hidden></span></span>
   #|<div id="fmt" class="fmt">
   #|<button id="fmt-toggle" class="fmt-btn fmt-toggle" type="button" aria-expanded="false" aria-controls="fmt-tools" aria-disabled="true">書式<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
   #|<div id="fmt-tools" class="fmt-tools" role="toolbar" aria-label="書式">
-  #|<button id="fmt-bold" class="fmt-btn" type="button" aria-pressed="false" aria-label="太字" aria-keyshortcuts="Meta+B Control+B" title="太字（⌘B）" tabindex="0" aria-disabled="true"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 12h9a4 4 0 0 1 0 8H7a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h7a4 4 0 0 1 0 8"/></svg></button>
+  #|<button id="fmt-undo" class="fmt-btn" type="button" data-own aria-label="元に戻す" aria-keyshortcuts="Meta+Z Control+Z" title="元に戻す（⌘Z）" tabindex="0" aria-disabled="true"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg></button>
+  #|<button id="fmt-redo" class="fmt-btn" type="button" data-own aria-label="やり直す" aria-keyshortcuts="Meta+Shift+Z Control+Shift+Z Control+Y" title="やり直す（⌘⇧Z）" tabindex="-1" aria-disabled="true"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m15 14 5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/></svg></button>
   #|<span class="fmt-sep" aria-hidden="true"></span>
+  #|<button id="fmt-bold" class="fmt-btn" type="button" aria-pressed="false" aria-label="太字" aria-keyshortcuts="Meta+B Control+B" title="太字（⌘B）" tabindex="-1" aria-disabled="true"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 12h9a4 4 0 0 1 0 8H7a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h7a4 4 0 0 1 0 8"/></svg></button>
+  #|<span class="fmt-sep" aria-hidden="true"></span>
+  #|<div class="fmt-wrap"><button id="fmt-border" class="fmt-btn" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="fmt-border-menu" aria-label="罫線" title="罫線" tabindex="-1" aria-disabled="true"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v16H4z"/><path d="M12 4v16" stroke-dasharray="2 2"/><path d="M4 12h16" stroke-dasharray="2 2"/></svg></button>
+  #|<div id="fmt-border-menu" class="fmt-pop fmt-list fmt-icons" role="menu" aria-label="罫線" hidden></div></div>
   #|<div class="fmt-wrap"><button id="fmt-fill" class="fmt-btn fmt-fill" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="fmt-fill-menu" aria-label="塗りの色" title="塗りの色" tabindex="-1" data-fill="none" aria-disabled="true"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m19 11-8-8-8.6 8.6a2 2 0 0 0 0 2.8l5.2 5.2c.8.8 2 .8 2.8 0L19 11Z"/><path d="m5 2 5 5"/><path d="M2 13h15"/></svg><span class="fmt-swatch" aria-hidden="true"></span></button>
   #|<div id="fmt-fill-menu" class="fmt-pop" role="menu" aria-label="塗りの色" hidden><button class="fmt-item fmt-none" role="menuitemradio" aria-checked="false" data-fill="none" type="button" tabindex="-1"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="m4 20 16-16"/></svg>塗りなし</button><div class="fmt-swatches"></div></div></div>
   #|<span class="fmt-sep" aria-hidden="true"></span>
@@ -422,10 +456,13 @@ const INDEX_TAIL : String =
   #|<div class="fmt-wrap"><button id="fmt-num" class="fmt-btn fmt-text" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="fmt-num-menu" title="表示の形式" tabindex="-1" aria-disabled="true">形式<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
   #|<div id="fmt-num-menu" class="fmt-pop fmt-list" role="menu" aria-label="表示の形式" hidden><button class="fmt-item" role="menuitem" data-num="General" type="button" tabindex="-1"><span>標準</span><span class="fmt-eg">1234.5</span></button><button class="fmt-item" role="menuitem" data-num="#,##0" type="button" tabindex="-1"><span>数値</span><span class="fmt-eg">1,235</span></button><button class="fmt-item" role="menuitem" data-num="#,##0.00" type="button" tabindex="-1"><span>小数2桁</span><span class="fmt-eg">1,234.50</span></button><button class="fmt-item" role="menuitem" data-num="0%" type="button" tabindex="-1"><span>パーセント</span><span class="fmt-eg">45%</span></button><button class="fmt-item" role="menuitem" data-num="yyyy/mm/dd" type="button" tabindex="-1"><span>日付</span><span class="fmt-eg">2026/12/06</span></button><button class="fmt-item" role="menuitem" data-num="@" type="button" tabindex="-1"><span>文字列</span><span class="fmt-eg">001</span></button></div></div>
   #|<span class="fmt-sep" aria-hidden="true"></span>
-  #|<button id="fmt-merge" class="fmt-btn fmt-text" type="button" data-merge="merge" title="選んだ範囲を結合" tabindex="-1" aria-disabled="true"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M12 3v6"/><path d="M12 15v6"/><path d="M3 9h18"/><path d="M3 15h18"/></svg>結合</button>
-  #|<button id="fmt-unmerge" class="fmt-btn fmt-text" type="button" data-merge="unmerge" title="範囲に掛かる結合を解除" tabindex="-1" aria-disabled="true"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M12 9v6"/><path d="M3 9h18"/><path d="M3 15h18"/></svg>解除</button>
+  #|<button id="fmt-merge" class="fmt-btn fmt-text" type="button" data-merge="merge" data-own title="選んだ範囲を結合" tabindex="-1" aria-disabled="true"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M12 3v6"/><path d="M12 15v6"/><path d="M3 9h18"/><path d="M3 15h18"/></svg>結合</button>
+  #|<button id="fmt-unmerge" class="fmt-btn fmt-text" type="button" data-merge="unmerge" data-own title="範囲に掛かる結合を解除" tabindex="-1" aria-disabled="true"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M12 9v6"/><path d="M3 9h18"/><path d="M3 15h18"/></svg>解除</button>
+  #|<span class="fmt-sep" aria-hidden="true"></span>
+  #|<button id="fmt-filter" class="fmt-btn fmt-text" type="button" data-own aria-pressed="false" aria-keyshortcuts="Meta+Shift+L Control+Shift+L" title="フィルターを付ける（⌘⇧L）" tabindex="-1" aria-disabled="true"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 20a1 1 0 0 0 .55.9l2 1A1 1 0 0 0 14 21v-7a2 2 0 0 1 .52-1.34L21.7 4.67A1 1 0 0 0 21 3H3a1 1 0 0 0-.74 1.67l7.22 7.99A2 2 0 0 1 10 14z"/></svg>フィルター</button>
   #|</div></div></div></header>
   #|<div id="scroller" data-theme="luma-light" role="tabpanel" tabindex="-1"><div id="spacer"></div></div><canvas id="grid"></canvas>
+  #|<div id="note-card" role="note" aria-label="Excel のメモ" hidden></div>
   #|<textarea id="editor" rows="1" wrap="off" autocomplete="off" spellcheck="false"></textarea>
   #|<div id="find" role="search" aria-label="検索と置換" hidden><div class="find-row"><button id="find-mode" class="btn ghost icon find-icon" type="button" aria-controls="find-replace-row" aria-expanded="false" aria-label="置換を出す" aria-keyshortcuts="Control+H Meta+H" title="置換（Ctrl+H）"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg></button><input id="find-q" class="find-field" type="search" aria-label="探す文字" placeholder="検索" autocomplete="off" spellcheck="false" aria-keyshortcuts="Meta+F Control+F"><span id="find-count" class="find-count" aria-live="polite"></span><button id="find-prev" class="btn ghost icon find-icon" type="button" aria-label="前を探す" title="前（Shift+Enter）"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m18 15-6-6-6 6"/></svg></button><button id="find-next" class="btn ghost icon find-icon" type="button" aria-label="次を探す" title="次（Enter）"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button><button id="find-close" class="btn ghost icon find-icon" type="button" aria-label="閉じる" title="閉じる（Esc）"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button></div><div class="find-opts"><div class="seg" id="find-in" role="radiogroup" aria-label="探す対象"><button type="button" role="radio" data-in="values" aria-checked="true">値</button><button type="button" role="radio" data-in="formulas" aria-checked="false">式</button></div><button id="find-case" class="toggle" type="button" aria-pressed="false"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>大文字と小文字を区別</button><button id="find-whole" class="toggle" type="button" aria-pressed="false"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>セル全体</button></div><div class="find-row" id="find-replace-row" hidden><input id="find-with" class="find-field" aria-label="置き換える文字" placeholder="置換後の文字" autocomplete="off" spellcheck="false"><button id="find-replace" class="btn secondary" type="button" title="選んだセルを置換して次へ（Enter）">置換</button><button id="find-replace-all" class="btn secondary" type="button">すべて置換</button></div></div>
   #|<button id="dd-btn" type="button" tabindex="-1" aria-label="選択肢を開く" aria-haspopup="listbox" aria-controls="dd-list" aria-expanded="false" aria-keyshortcuts="Alt+ArrowDown" title="選択肢（Alt+↓）" hidden><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M1 3h8L5 8z" fill="currentColor"/></svg></button>
@@ -475,7 +512,8 @@ const INDEX_TAIL : String =
   #|    <form class="composer" id="new-form">
   #|      <div id="new-error"></div>
   #|      <label for="new-text">Claude に頼むこと</label>
-  #|      <textarea id="new-text" rows="4" aria-keyshortcuts="Meta+Enter Control+Enter"></textarea>
+  #|      <textarea id="new-text" rows="4" aria-keyshortcuts="Meta+Enter Control+Enter" aria-describedby="new-store"></textarea>
+  #|      <p class="store" id="new-store"></p>
   #|      <div class="actions">
   #|        <button class="btn secondary" type="button" id="new-cancel">やめる</button>
   #|        <button class="btn primary" type="submit" id="new-send">送る</button>

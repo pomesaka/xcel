@@ -150,6 +150,7 @@ test "read の computed は印のある値のセルにだけ付き、check は�
   let check = @view.answer(Check, src)
   assert_eq(check, {
     "circular": [{ "sheet": "S", "at": "B1" }],
+    "warnings": [],
     "source": "file",
   })
 }
@@ -188,4 +189,35 @@ test "read_failed は check が循環を見つけたときだけ真" {
   for c in cases {
     assert_eq(@view.read_failed(c.0, c.1), c.2, msg=c.1.stringify())
   }
+}
+
+///|
+test "read の notes は、範囲の中のメモだけを並べ、範囲が無ければ全部" {
+  let wb = small_book()
+  let s = wb.sheet("S").unwrap()
+  let memo : @core.Note = Memo({ author: "x", at: None, text: "n", })
+  s
+  .set(
+    @core.CellRef::parse("A1").unwrap(),
+    @core.Cell::new(Number(1.0), note=memo),
+  )
+  .unwrap()
+  s
+  .set(@core.CellRef::parse("F9").unwrap(), @core.Cell::new(Empty, note=memo))
+  .unwrap()
+  let refs = (range : @core.Range?) => {
+    let j = @view.answer(
+      Read(sheet=None, range~, with_empty_formulas=false),
+      plain_source(File, wb),
+    )
+    guard j is Object({ "notes": Array(a), .. }) else { return [] }
+    a.map(x => {
+      match x {
+        Object({ "ref": String(r), .. }) => r
+        _ => ""
+      }
+    })
+  }
+  assert_eq(refs(None), ["A1", "F9"])
+  assert_eq(refs(Some(@core.Range::parse("A1:B2").unwrap())), ["A1"])
 }

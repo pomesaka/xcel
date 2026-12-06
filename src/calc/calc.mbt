@@ -56,6 +56,9 @@ pub(all) enum CalcError {
   Model(@core.ModelError)
   /// 解釈しない条件（@core.FilterCriterion::Kept）を持つフィルターに、条件を当て直そうとした。中身はシートの名前
   KeptFilter(String)
+  /// 構造化参照で読まれている表を、行か列の編集でずらすか伸び縮みさせようとした。中身は表の名前。
+  /// FIXME: core の Table が行と列の編集でずれるようになったら（Workbook::apply_line_edit が表を動かす変更）、この断りを消す
+  ShiftsReadTable(String)
 }
 
 ///|
@@ -502,14 +505,7 @@ fn Calc::walk_names(
     visit_expr(e)
     let called = e.unimplemented_functions()
     for name in [..called, ..e.defined_names()] {
-      let found : NameLookup = match self.name_text(sheet, name) {
-        Some(text) =>
-          match self.parse_name(text) {
-            Some(x) => Readable(x)
-            None => Unreadable
-          }
-        None => Absent
-      }
+      let found = self.lookup_name(sheet, name)
       visit_name(name, called.contains(name), found)
       if found is Readable(x) && !seen.contains(name.to_lower()) {
         seen.push(name.to_lower())
@@ -546,6 +542,50 @@ fn Calc::add_refs(
 }
 
 ///|
+/// 編集がずらすか伸び縮みさせる sheet の表のうち、どこかの式が構造化参照（表の名前だけの式も）で読む表の名前。
+/// core の Table は行と列の編集でまだずれないので、ずらすと構造化参照が古い範囲を読む（ShiftsReadTable で断る）。
+/// 表の名前を省いた構造化参照は、どの表を読むかを式のセルで決めるので、同じシートの表を読むとみなす。
+fn Calc::read_table_shifted(
+  self : Calc,
+  sheet : String,
+  edit : @core.LineEdit,
+) -> String? {
+  let shifted = edit.below()
+  let tables = match self.book.sheet(sheet) {
+    Some(s) => s.tables().filter(t => t.range.overlaps(shifted))
+    None => []
+  }
+  if tables.is_empty() {
+    return None
+  }
+  let mut found : String? = None
+  for key, fc in self.formulas {
+    self.walk_names(
+      key.sheet,
+      fc.expr,
+      e => {
+        e.each_structured(r => {
+          for t in tables {
+            let hit = match r.table {
+              Some(n) => n.to_lower() == t.name.to_lower()
+              None => key.sheet == sheet
+            }
+            if hit && found is None {
+              found = Some(t.name)
+            }
+          }
+        })
+      },
+      (_, _, _) => (),
+    )
+    if found is Some(_) {
+      return found
+    }
+  }
+  None
+}
+
+///|
 /// 定義された名前を、大文字小文字を区別せずに引く。シートに限った名前を、ブック全体の名前より先に使う。
 /// 読めない名前の式は無いものとして扱い、#NAME? になる（その名前を使う式は計算しない式にする。Calc::walk_names）。
 fn Calc::defined_name(
@@ -553,9 +593,31 @@ fn Calc::defined_name(
   sheet : String,
   name : String,
 ) -> @formula.Expr? {
+  match self.lookup_name(sheet, name) {
+    Readable(x) => Some(x)
+    Unreadable | Absent => None
+  }
+}
+
+///|
+/// 式に書かれた名前を引く。定義された名前を先に、無ければ表の名前を引く。表の名前だけの `Sales` は、
+/// 表のデータの行の全部の列（`Sales[]`）を指す（Using structured references with Excel tables の
+/// 「表の名前だけを書けば、見出しと集計を除いた表のデータの全部」）。
+/// FIXME: core の add_table は定義された名前と重なる表を断るが、add_defined_name は表と重なる名前を断らない。
+/// 重なれば定義された名前を使う
+fn Calc::lookup_name(self : Calc, sheet : String, name : String) -> NameLookup {
   match self.name_text(sheet, name) {
-    Some(f) => self.parse_name(f)
-    None => None
+    Some(text) =>
+      match self.parse_name(text) {
+        Some(x) => Readable(x)
+        None => Unreadable
+      }
+    None =>
+      match self.book.find_table(name) {
+        Some(_) =>
+          Readable(Structured({ table: Some(name), items: Data, cols: None, }))
+        None => Absent
+      }
   }
 }
 
@@ -1080,8 +1142,15 @@ pub fn Calc::recalc_missing(self : Calc) -> Report {
 /// 自分に戻ってきたときだけ見つかり（Pass::compute）、開いたときの保存された値の循環は見つからない
 fn Calc::cycles_from(self : Calc, roots : Array[CellKey]) -> Array[CellKey] {
   cycles(roots, k => {
+    // 1 つのセルを読む式は、表の列や列全体を読む式で数千になることがあるので、重なりを集合で除く
     let out : Array[CellKey] = []
-    self.value_dependents(k, d => if !out.contains(d) { out.push(d) })
+    let seen : @hashset.HashSet[CellKey] = @hashset.HashSet([])
+    self.value_dependents(k, d => {
+      if !seen.contains(d) {
+        seen.insert(d)
+        out.push(d)
+      }
+    })
     out
   })
 }
@@ -2109,6 +2178,12 @@ fn Pass::env(
       .bind(c => c.phonetic)
     },
     sheet_names: () => calc.book.sheets().map(s => s.name()),
+    table: (name, at) => {
+      match name {
+        Some(n) => calc.book.find_table(n)
+        None => calc.book.table_at(key.sheet, at)
+      }
+    },
   }
 }
 
@@ -2283,6 +2358,9 @@ fn Calc::after_line_edit(
       edit.range(a.range) is Some(r) {
       orphaned.push(r)
     }
+  }
+  if self.read_table_shifted(name, edit) is Some(t) {
+    return Err(ShiftsReadTable(t))
   }
   let names_before = self.book.defined_names()
   let edited = match apply() {

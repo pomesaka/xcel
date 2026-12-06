@@ -165,6 +165,25 @@ fn Selection::shift_lines(
 }
 
 ///|
+/// 開いているシートのセルの挿入か削除（帯の編集）の後。3 つの点を、点のセルが動いた先へずらす（LineEdit::cell）。
+/// 帯の外の点は動かない。消えたセルにあった点は、その番地に残す（消した所に詰めて来たセルを指す）。
+/// 打っている間に別の書き手が帯の編集をしても、打ち先のセルについていく。
+fn Selection::shift_cells(self : Selection, edit : @core.LineEdit) -> Selection {
+  let shift = fn(p : (Int32, Int32)) {
+    match edit.cell({ row: p.0, col: p.1, }) {
+      Some(c) => (c.row, c.col)
+      None => p
+    }
+  }
+  {
+    cursor: shift(self.cursor),
+    anchor: shift(self.anchor),
+    corner: shift(self.corner),
+    tab_col: self.tab_col,
+  }
+}
+
+///|
 /// サーバーを起動し直した後（つなぎ直し）。保存していない編集は消え、どこへずれたかは分からないので、番地はそのままにして
 /// rows 行と cols 列のシートの中へ収める。3 つを同じく端へ寄せるので、打つ先は範囲の中に残る。
 fn Selection::clamp(self : Selection, rows : Int32, cols : Int32) -> Selection {

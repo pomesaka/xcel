@@ -68,7 +68,10 @@ test "計算した印は、行の編集、範囲の移動、並べ替えでセ�
   let calc = @calc.Calc::new(book, today=0)
   calc.recalc_missing() |> ignore
   assert_eq(calc.computed_cells(), keys(["B1"]))
-  calc.edit_lines("Sheet1", Insert(axis=Rows, at=0, count=1)).unwrap() |> ignore
+  calc
+  .edit_lines("Sheet1", Insert(axis=Rows, at=0, count=1, across=Whole))
+  .unwrap()
+  |> ignore
   assert_eq(calc.computed_cells(), keys(["B2"]))
   // 3 行目と 2 行目を入れ替える（A の昇順）
   let o : @core.RowOrder = {
@@ -81,7 +84,10 @@ test "計算した印は、行の編集、範囲の移動、並べ替えでセ�
   calc.move_range(sheet1_move("A2:B3", "D5")).unwrap() |> ignore
   assert_eq(calc.computed_cells(), keys(["E6"]))
   // 印のセルの列を消すと、印も消える
-  calc.edit_lines("Sheet1", Delete(axis=Cols, at=4, count=1)).unwrap() |> ignore
+  calc
+  .edit_lines("Sheet1", Delete(axis=Cols, at=4, count=1, across=Whole))
+  .unwrap()
+  |> ignore
   assert_eq(calc.computed_cells(), [])
 }
 

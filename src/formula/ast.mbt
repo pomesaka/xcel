@@ -132,4 +132,39 @@ pub(all) enum Expr {
   OptionalParam(String)
   /// 関数の省略した引数（`IF(A1,,2)` の 2 番目）。構文解析は関数の引数にだけ置く
   Missing
+  /// 構造化参照 `Sales[列]`、`Sales[[#This Row],[a]:[b]]`（Excel の表の名前と列の名前で範囲を指す。structured.mbt）。
+  /// 表の名前だけの `Sales` は、構文では Name で、calc が定義された名前に無く表にある名前を Structured に引く。
+  /// セルの番地に読める名前（`T1`）の後の `[` は構造化参照にならない（Excel も表の名前にセルの番地を許さない）
+  Structured(StructuredRef)
+}
+
+///|
+/// 構造化参照の中身。table が None は表の名前を省いた形（`[列]`）で、式のセルを含む表を指す。
+/// cols は列の名前の両端（1 列は (a, a)、書いた綴りのまま）。None は表の全部の列。
+#derive(Eq, Debug)
+pub(all) struct StructuredRef {
+  table : String?
+  items : TableItems
+  cols : (String, String)?
+}
+
+///|
+/// 構造化参照が指す行（[MS-XLSX] 2.2.2 Formulas の keyword と keyword-list）。
+/// 許される組は `[#Headers],[#Data]` と `[#Data],[#Totals]` だけで、#This Row はほかと組めない。
+#derive(Eq, Debug)
+pub(all) enum TableItems {
+  /// `[#Data]`。見出しと集計を除いた行。キーワードを書かない形（`T1[a]`、`T1[]`）もこれ
+  Data
+  /// `[#All]`
+  All
+  /// `[#Headers]`
+  Headers
+  /// `[#Totals]`
+  Totals
+  /// `[#This Row]`（画面の綴りは `@`）。式のセルの行
+  ThisRow
+  /// `[#Headers],[#Data]`
+  HeadersData
+  /// `[#Data],[#Totals]`
+  DataTotals
 }

@@ -125,7 +125,7 @@ extern "js" fn open_link(url : String) -> Bool =
 
 ///|
 extern "js" fn set_file_name(text : String) -> Unit =
-  #|(text) => { document.getElementById("file").textContent = text; document.title = text + " - xcel"; }
+  #|(text) => { document.getElementById("file").textContent = text; }
 
 ///|
 /// 測った値を window.__xcel に置く。速さを測る道具（playwright など）がそこから読む。
@@ -280,9 +280,15 @@ extern "js" fn setup_editing(
   #|    if (!multi) bar.scrollTop = 0;
   #|    more.hidden = !(lines > 1 && !multi);
   #|  };
-  #|  // 続く行を見せるボタン。押すと数式バーに focus を移す（focus した数式バーは全部の行に伸びる）
+  #|  // 続く行を見せるボタン。押すと数式バーに focus を移す（focus した数式バーは 6 行まで伸び、その先はスクロールする）。
+  #|  // セルの editor で打っている途中なら、editor の caret と選択を引き継ぐ（続けて打つ文字を同じ所に入れる）。
+  #|  // 打っていなければ、focus していない間の数式バーは先頭の行を見せていたので、caret も先頭に置く
   #|  more.addEventListener("mousedown", (e) => e.preventDefault());
-  #|  more.addEventListener("click", () => { bar.focus({ preventScroll: true }); bar.setSelectionRange(0, 0); });
+  #|  more.addEventListener("click", () => {
+  #|    const [s, e] = document.activeElement === ed ? [ed.selectionStart, ed.selectionEnd] : [0, 0];
+  #|    bar.focus({ preventScroll: true });
+  #|    bar.setSelectionRange(s, e);
+  #|  });
   #|  bar.addEventListener("focus", () => window.__xcelFitBar());
   #|  bar.addEventListener("blur", () => window.__xcelFitBar());
   #|  const at = (e) => {
@@ -313,8 +319,12 @@ extern "js" fn setup_editing(
   #|    window.__xcelKeepFocus = false;
   #|  });
   #|  // 格子の外へ出ても範囲を広げ続け（見出しの境は大きさを変え続け）、どこで離しても終える
+  #|  // 格子の外へ出たら、外の座標 (-1, -1) で 1 回だけ知らせる（ポインタを載せたメモの札を消す）
+  #|  let outside = true;
+  #|  const leave = () => { if (!outside) { outside = true; on_pointer(-1, -1, 5); } };
+  #|  document.documentElement.addEventListener("mouseleave", leave);
   #|  window.addEventListener("mousemove", (e) => {
-  #|    if (!dragging) { const p = at(e); if (p) on_pointer(p[0], p[1], 5); return; }
+  #|    if (!dragging) { const p = at(e); if (p) { outside = false; on_pointer(p[0], p[1], 5); } else leave(); return; }
   #|    // 窓の外で離した（mouseup が届かない）
   #|    if ((e.buttons & 1) === 0) { release(e); return; }
   #|    const p = clamped(e);
@@ -598,7 +608,8 @@ extern "js" fn show_suggest(json : String) -> Unit =
   #|  const lineTop = r.top + parseFloat(cs.borderTopWidth) + parseFloat(cs.paddingTop) + (before.length - 1) * lh - el.scrollTop;
   #|  const top = Math.max(r.top, lineTop), bottom = Math.min(r.bottom, lineTop + lh);
   #|  // 1 行の欄は、行でなく欄の下の端に付ける（数式バーの枠に重ねない）
-  #|  const under = el.value.includes("\n") ? bottom : r.bottom, over = el.value.includes("\n") ? top : r.top;
+  #|  const multi = el.value.includes("\n");
+  #|  const under = multi ? bottom : r.bottom, over = multi ? top : r.top;
   #|  // 幅は左端に置いて測る（右端の近くに置いたままだと、残りの幅に縮んで折り返す）
   #|  s.pop.style.left = "0px";
   #|  s.pop.hidden = false;
@@ -616,3 +627,36 @@ extern "js" fn show_suggest(json : String) -> Unit =
 /// 数式バーの右に、Google の書き出しの元の式を出す。空なら隠す。長くて切れた文字は title で全部見せる。
 extern "js" fn set_google_source(text : String) -> Unit =
   #|(text) => { const el = document.getElementById("google-src"); el.textContent = text; el.title = text; el.hidden = text === ""; }
+
+///|
+/// 帯の保存のボタンを組む。押したら on_save。
+extern "js" fn setup_save_button(on_save : () -> Unit) -> Unit =
+  #|(on_save) => {
+  #|  const b = document.getElementById("save");
+  #|  // 押しても focus を取らない（格子の選択を残す）
+  #|  b.addEventListener("mousedown", (e) => e.preventDefault());
+  #|  b.addEventListener("click", () => { if (b.getAttribute("aria-disabled") !== "true") on_save(); });
+  #|}
+
+///|
+/// 保存のボタンの文字と状態と、タブの題（file - xcel）。unsaved なら印を出し、題の頭に「● 」を付ける。
+/// タブの題はここだけが組む。
+extern "js" fn set_save_button(
+  label : String,
+  title : String,
+  disabled : Bool,
+  unsaved : Bool,
+  busy : Bool,
+  file : String,
+) -> Unit =
+  #|(label, title, disabled, unsaved, busy, file) => {
+  #|  const b = document.getElementById("save");
+  #|  b.querySelector(".label").textContent = label;
+  #|  b.title = title;
+  #|  b.setAttribute("aria-disabled", String(disabled));
+  #|  b.setAttribute("aria-busy", String(busy));
+  #|  b.classList.toggle("unsaved", unsaved);
+  #|  // 印は見た目だけなので、名前にも入れる
+  #|  b.setAttribute("aria-label", unsaved && !busy ? label + "（保存していない変更がある）" : label);
+  #|  document.title = (unsaved ? "● " : "") + file + " - xcel";
+  #|}

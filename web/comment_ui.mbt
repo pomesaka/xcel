@@ -14,6 +14,7 @@ fn comment_around(app : App) -> Around? {
     range: { start: { row: m.r0, col: m.c0, }, end: { row: m.r1, col: m.c1, }, },
     today: today_iso(),
     connected: app.conn_error == "",
+    file: app.file,
   })
 }
 
@@ -142,7 +143,8 @@ fn send_body(id : String, text : String) -> Json {
 ///|
 /// 解決にする（reopen が偽）か、未解決に戻す本文。
 fn resolve_body(id : String, reopen : Bool) -> Json {
-  { "id": Json::string(id), "reopen": Json::boolean(reopen) }
+  // by: human で、サーバーは Claude の返事を待っていたコメントの解決を Claude へ知らせる（CLI と道具は省く）
+  { "id": Json::string(id), "reopen": Json::boolean(reopen), "by": "human" }
 }
 
 ///|
@@ -409,7 +411,7 @@ fn draw_comment_marks(
 }
 
 ///|
-/// 未解決のコメントの範囲の右上の角に三角を描く。draw_selection の後に呼ぶ。
+/// 未解決のコメントの範囲の左上のセルに丸を描く（右上の三角は xlsx のメモの印）。draw_selection の後に呼ぶ。
 fn draw_comment_corners(
   app : App,
   sv : SheetView,
@@ -424,7 +426,7 @@ fn draw_comment_corners(
     }
     let (cx, cy) = clip_origin(sv, k.0, k.1)
     clip_begin(app.ctx, cx, cy, vw - cx, vh - cy)
-    fill_corner(app.ctx, x + w, y, 7.0, mark_color(k.2), k.2 is Waiting)
+    fill_dot(app.ctx, x, y, mark_color(k.2), k.2 is Waiting)
     clip_end(app.ctx)
   }
 }

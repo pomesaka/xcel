@@ -28,6 +28,12 @@ priv enum KeyAction {
   Redo
   /// 選んだ範囲の太字を切り替える（⌘B）。
   Bold
+  /// 開いたファイルに保存する（⌘S）。打っている途中は保存せず、確定を頼む
+  Save
+  /// オートフィルターを付けるか外す（⌘⇧L。Excel と同じ）
+  ToggleFilter
+  /// ⌘A。値の続く範囲を選び、もう一度でシートの全部を選ぶ（Excel と同じ。select_all_range）
+  SelectAll
   /// 検索の面を開く（⌘F）。true は置換の行も出す（⌘H か Ctrl+H）。
   Find(Bool)
   /// 上の帯（シートのタブ）へ focus を移す（Excel の F6）。格子の中では Tab がセルを動かすので、キーだけで帯へ出る道。
@@ -63,6 +69,8 @@ fn key_action(
       "Escape" => Cancel
       // 書式は打っている文字を変えないので、編集の間も当てる（Excel と同じ）
       "b" | "B" if cmd && !shift => Bold
+      // ブラウザの「ページを保存」を出さない
+      "s" | "S" if cmd && !shift => Save
       _ => Pass
     }
   }
@@ -76,6 +84,9 @@ fn key_action(
       "z" | "Z" => if shift { Redo } else { Undo }
       "y" | "Y" => Redo
       "b" | "B" if !shift => Bold
+      "s" | "S" if !shift => Save
+      "l" | "L" if shift => ToggleFilter
+      "a" | "A" if !shift => SelectAll
       "f" | "F" if !shift => Find(false)
       "h" | "H" if !shift => Find(true)
       _ => Pass
@@ -355,8 +366,11 @@ priv struct Restyled {
 /// 元に戻すの 1 歩。書き込みか書式の変更の 1 回の分で、どちらも変えたセルごとの前と後を持つ。
 /// 戻すときは、その種類の口へ、後の中身を期待（expect）として付けて前の中身を送る。ほかで変わったセルはサーバーが戻さない。
 priv enum Step {
-  /// 値と式の書き込み（POST /api/set の返事の written）。
-  Write(sheet~ : String, written~ : Array[@view.Written])
+  /// 値と式の書き込み（POST /api/set の返事の written）。fit は、書いた文字に合わせて行を伸ばした（POST /api/rows/height の
+  /// fit）高さの歩で、値と同じ 1 歩で戻す。元に戻すは高さを戻してから値を、やり直すは値を書いてから高さを送る。
+  /// 高さの本文は行の番号を持つので、並びが古くなれば pop_sendable が、シートの編集では apply_sheet_edit が fit だけを外し、
+  /// 値の歩は残す
+  Write(sheet~ : String, written~ : Array[@view.Written], fit~ : LineStep?)
   /// 書式の変更（POST /api/format の返事の formatted）。
   Format(sheet~ : String, restyled~ : Array[Restyled])
   /// 範囲の移動（⌘X と ⌘V）。持つのは POST /api/move の返事の undo（逆向きの移動の本文）で、戻すときはそのまま送る。
@@ -405,8 +419,8 @@ fn reverse_of_reply(reply : Json) -> (String, Json)? {
     return None
   }
   let back : @core.LineEdit = match edit {
-    Insert(axis~, at~, count~) => Delete(axis~, at~, count~)
-    Delete(axis~, at~, count~) => Insert(axis~, at~, count~)
+    Insert(axis~, at~, count~, across~) => Delete(axis~, at~, count~, across~)
+    Delete(axis~, at~, count~, across~) => Insert(axis~, at~, count~, across~)
   }
   Some((@view.line_edit_path(back), undo))
 }
@@ -547,7 +561,37 @@ fn step_of_reply(api : Api, reply : Json) -> Step? {
   if written.is_empty() {
     None
   } else {
-    Some(Write(sheet~, written~))
+    Some(Write(sheet~, written~, fit=None))
+  }
+}
+
+///|
+/// 値の書き込みの歩 write に、行を伸ばした返事（path に送った本文 body の返事 reply）の高さの歩を付ける。
+/// 伸ばさなかった（手で決めた高さの行で skipped、変わらない）ときと、値の書き込みでない歩は write のまま。
+/// layout は送ったときに知っていた番地の並びの版（隠すと大きさの歩と同じ。LineStep の layout）。
+fn with_fit(
+  write : Step,
+  path : String,
+  body : Json,
+  reply : Json,
+  layout~ : Int32,
+) -> Step {
+  match write {
+    Write(sheet~, written~, ..) =>
+      match line_step_of_reply(path, body, reply, layout~) {
+        Some(l) => Write(sheet~, written~, fit=Some(l))
+        None => write
+      }
+    _ => write
+  }
+}
+
+///|
+/// fit を外した歩。値の書き込みでなければそのまま。
+fn Step::without_fit(self : Step) -> Step {
+  match self {
+    Write(sheet~, written~, ..) => Write(sheet~, written~, fit=None)
+    _ => self
   }
 }
 
@@ -580,7 +624,7 @@ fn format_step_of_reply(reply : Json) -> Step? {
 /// 元に戻した返事の step を渡すと、やり直しになる。
 fn revert_request(step : Step, client : String) -> Json {
   match step {
-    Write(sheet~, written~) =>
+    Write(sheet~, written~, ..) =>
       @view.revert_body(sheet, written, client).to_json()
     Format(sheet~, restyled~) =>
       @view.FormatBody::Restore(
@@ -618,6 +662,23 @@ priv struct History {
 fn History::wrote(self : History, step : Step) -> Unit {
   self.undo.push(step)
   self.redo.clear()
+}
+
+///|
+/// 元に戻すの列の歩 old（同じ値）を new に替える。無ければ（その間に捨てた）何もしない。
+fn History::replace(self : History, old : Step, new : Step) -> Unit {
+  for i, s in self.undo {
+    if physical_equal(s, old) {
+      self.undo[i] = new
+      return
+    }
+  }
+}
+
+///|
+/// 帯の「元に戻す」と「やり直す」を押せるか。列に歩があるか（押しても、並びが古くなった歩は pop_sendable が捨てる）。
+fn history_buttons(h : History) -> (Bool, Bool) {
+  (!h.undo.is_empty(), !h.redo.is_empty())
 }
 
 ///|
@@ -760,7 +821,8 @@ fn History::shift_lines(
     let out = []
     for step in list {
       match step {
-        Write(sheet=home, written~) => {
+        // 値と高さの歩の高さ（fit）は、行の番号をずらさずに残す。行の歩と同じく、送るときに pop_sendable が並びで決める
+        Write(sheet=home, written~, fit~) => {
           let moved = []
           for w in written {
             guard shifted(home, w.at) is Some(at) else { break }
@@ -772,7 +834,7 @@ fn History::shift_lines(
             })
           }
           if moved.length() == written.length() {
-            out.push(Write(sheet=home, written=moved))
+            out.push(Write(sheet=home, written=moved, fit~))
           }
         }
         Format(sheet=home, restyled~) => {
@@ -833,6 +895,7 @@ fn Step::rows_base(self : Step) -> Int32? {
 /// 元に戻す（undo）かやり直す（redo）の列の先頭から、今の番地の並びで送れる歩を取り出す。
 /// 並びの版（rows_base）を持つ歩は、それが same（最後に届いた番地のずれる event の same_rows）にあるか、
 /// layout（その event の版）より後なら送れる。サーバーの stale_base と同じ決まり。送れない歩は捨て、その数も返す。
+/// 値と高さの歩（Write の fit）は、高さだけが古ければ、高さを外した値の歩を返す。
 /// WHY event で捨てない: 自分の編集の event では、下に積んだ歩の並びの版は same_rows に無い。上の歩を元に戻すと
 /// 番地が戻り（same_rows に戻り）、送れるようになる。ほかの画面の編集も、そこで元に戻されれば送れるようになる
 fn History::pop_sendable(
@@ -844,6 +907,12 @@ fn History::pop_sendable(
   let list = if undo { self.undo } else { self.redo }
   let mut dropped = 0
   while list.pop() is Some(step) {
+    // 値の歩に付けた高さの歩（fit）は、並びが古ければ高さだけを外して値の歩を送る（捨てた数には入れない）
+    if step is Write(fit=Some(l), ..) &&
+      l.layout < layout &&
+      !same.contains(l.layout) {
+      return (Some(step.without_fit()), dropped)
+    }
     match step.rows_base() {
       Some(b) if b < layout && !same.contains(b) => dropped += 1
       _ => return (Some(step), dropped)
@@ -873,12 +942,9 @@ fn axis_of(edit : @core.LineEdit) -> @core.Axis {
 }
 
 ///|
-/// 行か列の編集の後の、セルの番地。消えた行か列なら None。
+/// 行か列の編集の後の、セルの番地。消えた行か列なら None。セルの挿入と削除（帯の編集）では、帯の外のセルは動かない。
 fn shift_cell(edit : @core.LineEdit, at : @core.CellRef) -> @core.CellRef? {
-  match axis_of(edit) {
-    Rows => edit.index(at.row).map(row => { ..at, row, })
-    Cols => edit.index(at.col).map(col => { ..at, col, })
-  }
+  edit.cell(at)
 }
 
 ///|
@@ -928,7 +994,7 @@ fn History::apply_sheet_edit(
   let fix = fn(list : Array[Step]) -> Array[Step] {
     list.filter_map(step => {
       match step {
-        Write(sheet=home, written~) =>
+        Write(sheet=home, written~, ..) =>
           home_after(home).map(sheet => {
             Write(
               sheet~,
@@ -937,6 +1003,7 @@ fn History::apply_sheet_edit(
                 before: entry(home, w.before),
                 after: entry(home, w.after),
               }),
+              fit=None,
             )
           })
         Format(sheet=home, restyled~) =>

@@ -173,12 +173,19 @@ fn[P : PartSource] read_sheet(
               }
               let at = cell_ref_of(part, r_attr, row, col)
               col = at.col
+              let style = match s_attr {
+                Some(v) => attr_index(part, v)
+                None => 0
+              }
+              // 型の無い空要素は値も式も無いセル（finish_cell で Empty になる）。実際のブックではセルの 98% がこれなので、
+              // CellState と StringBuilder を作らずに置く
+              if tag.self_closing && t_attr is None {
+                model(part, sheet.set(at, blank_cell(blanks, style)))
+                continue
+              }
               let c : CellState = {
                 at,
-                style: match s_attr {
-                  Some(v) => attr_index(part, v)
-                  None => 0
-                },
+                style,
                 kind: t_attr.unwrap_or("n"),
                 dynamic: match cm_attr {
                   Some(v) => dynamic_cm.contains(attr_index(part, v))
@@ -262,7 +269,21 @@ fn[P : PartSource] read_sheet(
     }
   }
   expand_shared(part, sheet, shared)
+  read_cell_notes(archive, part, sheet)
   shared
+}
+
+///|
+/// 値も式も無い、書式だけのセル。書式の番号ごとに 1 つの Cell を共有する（Cell は書き換えられないので、共有しても見え方は変わらない）。
+fn blank_cell(blanks : Map[Int32, @core.Cell], style : Int32) -> @core.Cell {
+  match blanks.get(style) {
+    Some(b) => b
+    None => {
+      let b : @core.Cell = @core.Cell::new(Empty, style~)
+      blanks[style] = b
+      b
+    }
+  }
 }
 
 ///|
@@ -396,15 +417,17 @@ fn read_row_info(
   tag : @xml.RawTag,
   row : Int32,
 ) -> Unit raise XlsxError {
-  let height = match raw_attr(tag, b"ht") {
-    Some(v) => Some(parse_number(part, v))
-    None => None
-  }
   let flag = (name : BytesView) => {
     match raw_attr(tag, name) {
       Some(v) => parse_bool(part, v)
       None => false
     }
+  }
+  // customHeight の無い ht は、Excel が中身に合わせて書いた高さ
+  let height : @core.RowHeight? = match raw_attr(tag, b"ht") {
+    Some(v) if flag(b"customHeight") => Some(Custom(parse_number(part, v)))
+    Some(v) => Some(Fitted(parse_number(part, v)))
+    None => None
   }
   let hidden = flag(b"hidden")
   let style = if flag(b"customFormat") {
@@ -457,12 +480,17 @@ fn[T] model(
     SplitsArray(at, r) =>
       "the edit splits the array formula at \{at} (\{r.to_a1()})"
     SplitsMerge(sheet, r) =>
-      "the move splits the merge \{r.to_a1()} on \{sheet}"
+      "the edit splits the merge \{r.to_a1()} on \{sheet}"
+    SplitsSpill(at, r) =>
+      "the edit splits the spilled range of \{at} (\{r.to_a1()})"
+    SplitsFilter(sheet, r) =>
+      "the edit splits the auto filter \{r.to_a1()} on \{sheet}"
     UnreadableFormula(at, f) => "cannot read the formula at \{at}: \{f}"
     LastVisibleSheet(n) => "deleting \{n} leaves no visible sheet"
     OverlappingValidation(a, b) =>
       "data validation \{a.to_a1()} overlaps \{b.to_a1()}"
     NoRule(r) => "no rule \{r}"
+    InvalidTable(name, why) => "the table \{name} is refused: \{why}"
   }
   raise fail(part, message)
 }
@@ -551,15 +579,7 @@ fn finish_cell(
       Some(@core.Formula::normal(text.to_string()))
   }
   let cell : @core.Cell = match (value, formula) {
-    (Empty, None) =>
-      match blanks.get(c.style) {
-        Some(b) => b
-        None => {
-          let b : @core.Cell = @core.Cell::new(Empty, style=c.style)
-          blanks[c.style] = b
-          b
-        }
-      }
+    (Empty, None) => blank_cell(blanks, c.style)
     _ => {
       // 読みは、式の無い文字のセルだけが持つ（式の結果の文字に <rPh> は無い）
       let phonetic = match (value, formula, c.kind) {

@@ -1,6 +1,6 @@
 ///|
 /// POST /api/set の本文の形。画面、CLI、サーバー（とそのテスト）が、ここの関数で作って読む。
-/// 本文の JSON: {"sheet": 名前, "cells": [{"at": "B3", Entry の JSON の欄, "expect"?: Entry, "num_fmt"?: 番号か書式の文字, "style"?: 番号, "style_expect"?: 番号, "style_set"?: 番号}], "client"?: 文字, "base"?: 版}
+/// 本文の JSON: {"sheet": 名前, "cells": [{"at": "B3", Entry の JSON の欄, "kind"?: "normal" | "spill", "expect"?: Entry, "num_fmt"?: 番号か書式の文字, "style"?: 番号, "style_expect"?: 番号, "style_set"?: 番号}], "client"?: 文字, "base"?: 版}
 
 ///|
 /// 1 つのセルへの書き込み。expect があれば、今の中身が expect のときだけ書く（元に戻すが、ほかで変わったセルを上書きしないため）。
@@ -11,6 +11,45 @@ pub(all) struct CellWrite {
   expect : Entry?
   /// 書くときにセルの書式を変えるか。None なら今の書式のまま
   style : StyleWrite?
+  /// 式を置く種類。entry が式のときだけ持つ。None なら人が打った式と同じくこぼれる式（Spill）にする。
+  /// 元に戻すが、書く前の式を元の種類のまま書き戻すのに使う
+  kind : FormulaKindWrite?
+}
+
+///|
+/// 書く式の種類。@core.FormulaKind の Normal と Spill の写し。こぼした範囲は計算が決め直すので持たない。
+/// 配列数式（Array）は POST /api/set で書けないので無い。
+#derive(Eq, Debug)
+pub(all) enum FormulaKindWrite {
+  Normal
+  Spill
+}
+
+///|
+pub fn FormulaKindWrite::to_json(self : FormulaKindWrite) -> Json {
+  match self {
+    Normal => Json::string("normal")
+    Spill => Json::string("spill")
+  }
+}
+
+///|
+fn kind_write_of_json(j : Json) -> FormulaKindWrite? {
+  match j {
+    String("normal") => Some(Normal)
+    String("spill") => Some(Spill)
+    _ => None
+  }
+}
+
+///|
+/// セルの式を、書き戻すときの種類にする。式が無いか配列数式なら None。
+pub fn kind_write_of_cell(cell : @core.Cell?) -> FormulaKindWrite? {
+  match cell {
+    Some({ formula: Some({ kind: Normal, .. }), .. }) => Some(Normal)
+    Some({ formula: Some({ kind: Spill(_), .. }), .. }) => Some(Spill)
+    _ => None
+  }
 }
 
 ///|
@@ -45,6 +84,9 @@ pub fn SetBody::to_json(self : SetBody) -> Json {
       for k, v in e {
         o[k] = v
       }
+    }
+    if w.kind is Some(k) {
+      o["kind"] = k.to_json()
     }
     if w.expect is Some(x) {
       o["expect"] = x.to_json()
@@ -104,6 +146,7 @@ pub fn parse_set_body(j : Json) -> Result[SetBody, String] {
     let body : Map[String, Json] = Map([])
     for k, v in c {
       if k != "at" &&
+        k != "kind" &&
         k != "expect" &&
         k != "num_fmt" &&
         k != "style" &&
@@ -115,6 +158,16 @@ pub fn parse_set_body(j : Json) -> Result[SetBody, String] {
     let entry = match entry_of_json(Json::object(body)) {
       Ok(e) => e
       Err(m) => return Err(a1 + ": " + m)
+    }
+    let kind = match (c.get("kind"), entry) {
+      (None, _) => None
+      (Some(j), Formula(_)) =>
+        match kind_write_of_json(j) {
+          Some(k) => Some(k)
+          None => return Err(a1 + ": kind は \"normal\" か \"spill\"")
+        }
+      (Some(_), Value(_)) =>
+        return Err(a1 + ": kind は formula と一緒に書く")
     }
     let expect = match c.get("expect") {
       None => None
@@ -168,7 +221,7 @@ pub fn parse_set_body(j : Json) -> Result[SetBody, String] {
         return Err(a1 + ": style_expect は style と一緒に書く")
       _ => None
     }
-    cells.push({ at, entry, expect, style, })
+    cells.push({ at, entry, expect, style, kind, })
   }
   let client = match o.get("client") {
     Some(String(c)) => c
@@ -194,6 +247,8 @@ pub(all) struct Written {
   /// 書き込みでセルの書式を変えたときの、書く前と書いた後の書式の番号。変えなければ None
   style_before : Int32?
   style_after : Int32?
+  /// before が式のときの、その式の種類（kind_write_of_cell）。元に戻すときに、この種類で書き戻す
+  before_kind : FormulaKindWrite?
 }
 
 ///|
@@ -208,6 +263,9 @@ pub fn Written::to_json(self : Written) -> Json {
   }
   if self.style_after is Some(s) {
     o["style_after"] = Json::number(s.to_double())
+  }
+  if self.before_kind is Some(k) {
+    o["before_kind"] = k.to_json()
   }
   Json::object(o)
 }
@@ -243,6 +301,7 @@ pub fn written_of_reply(reply : Json) -> (String, Array[Written]) {
       after,
       style_before: style_of("style_before"),
       style_after: style_of("style_after"),
+      before_kind: wo.get("before_kind").bind(kind_write_of_json),
     })
   }
   (sheet, out)
@@ -267,6 +326,7 @@ pub fn revert_body(
         (Some(to), Some(expect)) => Some(StyleWrite::Restore(to~, expect~))
         _ => None
       },
+      kind: w.before_kind,
     }),
     client,
     base: None,

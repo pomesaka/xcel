@@ -68,6 +68,14 @@ test "parse_remote: set、changes、save の引数" {
       "b.xlsx POST /api/cols/delete {\"sheet\":\"S\",\"at\":27,\"count\":3}",
     ),
     (
+      ["insert-cells", "b.xlsx", "--sheet", "S", "a3:b4", "--shift", "down"],
+      "b.xlsx POST /api/cells/insert {\"sheet\":\"S\",\"range\":\"A3:B4\",\"shift\":\"down\"}",
+    ),
+    (
+      ["delete-cells", "b.xlsx", "B2", "--shift", "left"],
+      "b.xlsx POST /api/cells/delete {\"sheet\":\"First\",\"range\":\"B2\",\"shift\":\"left\"}",
+    ),
+    (
       ["add-sheet", "b.xlsx", "New"],
       "b.xlsx POST /api/sheets/add {\"name\":\"New\"}",
     ),
@@ -167,6 +175,14 @@ test "parse_remote: set、changes、save の引数" {
       ["format", "b.xlsx", "B2:A1", "--fill", "none"],
       "b.xlsx POST /api/format {\"sheet\":\"First\",\"range\":\"A1:B2\",\"fill\":\"none\"}",
     ),
+    (
+      ["format", "b.xlsx", "B2:C3", "--border", "outside", "--line", "medium"],
+      "b.xlsx POST /api/format {\"sheet\":\"First\",\"range\":\"B2:C3\",\"border\":\"outside\",\"line\":\"medium\"}",
+    ),
+    (
+      ["format", "b.xlsx", "A1", "--border", "none", "--bold"],
+      "b.xlsx POST /api/format {\"sheet\":\"First\",\"range\":\"A1\",\"border\":\"none\",\"line\":\"thin\",\"bold\":true}",
+    ),
   ]
   for c in ok {
     let cmd = parse_remote(c.0).unwrap()
@@ -192,6 +208,9 @@ test "parse_remote: set、changes、save の引数" {
 ///|
 test "parse_remote: 引数の誤りを断る" {
   let bad : Array[Array[String]] = [
+    ["format", "b", "A1", "--border", "box"],
+    ["format", "b", "A1", "--border", "all", "--line", "thick"],
+    ["format", "b", "A1", "--line", "thin"],
     ["set", "b"],
     ["set", "b", "A1"],
     ["set", "b", "A1", "x", "y"],
@@ -222,6 +241,11 @@ test "parse_remote: 引数の誤りを断る" {
     ["insert-cols", "b", "C1"],
     ["insert-cols", "b", "XFE"],
     ["delete-cols", "b", "A", "0"],
+    ["insert-cells", "b", "A3:B4"],
+    ["insert-cells", "b", "A3:B4", "--shift", "up"],
+    ["delete-cells", "b", "A3:B4", "--shift", "down"],
+    ["insert-cells", "b", "A3:", "--shift", "down"],
+    ["insert-cells", "b", "--shift", "down"],
     ["add-sheet", "b"],
     ["rename-sheet", "b", "First"],
     ["delete-sheet", "b", "First", "x"],

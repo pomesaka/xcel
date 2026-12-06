@@ -5,7 +5,7 @@
 /// - 変わっていない `<c>`、行、部品は、元の文字（圧縮したバイト列）のまま写す。何も変えていなければ元と同じバイト列
 /// - 式の文字が変わっていないセルは、元の `<f>` をそのまま写す（共有の式の si と ref も残る）
 /// - 共有の式の基準のセルの式が変わったら、その組のほかのセルを、それぞれのセルの式に展開して書く
-/// - 新しい文字は sharedStrings.xml の後ろに足し、新しい書式（cellXfs、fonts、fills、numFmts）は styles.xml の後ろに足す
+/// - 新しい文字は sharedStrings.xml の後ろに足し、新しい書式（cellXfs、fonts、fills、borders、numFmts、dxfs）は styles.xml の後ろに足す（足す先の要素が無ければ CT_Stylesheet の順の位置に作る）
 /// - セルを変えたら、calcChain.xml（と関係、[Content_Types].xml の項目）を消す。Excel は開いたときに作り直す
 /// - 行の情報は `<row>` の ht、customHeight、hidden、s、customFormat、outlineLevel、collapsed を、列の情報は `<cols>` の `<col>` の範囲、width、customWidth、hidden、style、outlineLevel、collapsed を、変わったものだけ書き直す（ほかの属性は元のまま）
 /// - 結合が変われば `<mergeCells>` を書き直す（無ければ CT_Worksheet の順の位置に足す）
@@ -135,6 +135,11 @@ fn check_unwritable(
   guard styles.fills.length() >= fills.length() &&
     styles.fills[:fills.length()] == fills[:] else {
     raise fail("", "changing existing fills is not supported")
+  }
+  let borders = book.parts.borders
+  guard styles.borders.length() >= borders.length() &&
+    styles.borders[:borders.length()] == borders[:] else {
+    raise fail("", "changing existing borders is not supported")
   }
   let dxfs = book.parts.dxfs
   guard styles.dxfs.length() >= dxfs.length() &&
@@ -319,6 +324,41 @@ fn save_sheet(
 }
 
 ///|
+/// 元の部品の式と今の式が、ファイルに書いて同じ意味か。種類が同じで、綴りが同じか、`_xlfn.` などの接頭辞を外した綴り
+/// （@formula.display_formula）が同じなら同じと見る。
+/// WHY: 元に戻すは式を画面の綴りで送り、サーバーはファイルの綴りに直すときに接頭辞を付け直す。接頭辞を付けずに書かれた
+/// ファイルの式（`TEXTJOIN(`）は、戻すと `_xlfn.TEXTJOIN(` になり、綴りで比べると変わったセルになって、共有の式の組ごと
+/// 書き直していた。同じと見たセルは元の `<f>` を写すので、元の書き方より悪くはならない。
+fn same_formula(a : @core.Formula?, b : @core.Formula?) -> Bool {
+  match (a, b) {
+    (Some(x), Some(y)) =>
+      x == y ||
+      (
+        x.kind == y.kind &&
+        @formula.display_formula(x.text) == @formula.display_formula(y.text)
+      )
+    (None, None) => true
+    _ => false
+  }
+}
+
+///|
+/// 元のセルと今のセルが、ファイルに書いて同じか。式は same_formula で比べる。
+fn same_cell(a : @core.Cell?, b : @core.Cell) -> Bool {
+  match a {
+    Some(x) =>
+      x == b ||
+      (
+        x.value == b.value &&
+        x.style == b.style &&
+        x.phonetic == b.phonetic &&
+        same_formula(x.formula, b.formula)
+      )
+    None => false
+  }
+}
+
+///|
 /// 元と今で違うセル（行、列の順）。共有の式の組を展開するセル（plan.forced）と、
 /// 組の `<f>` を書き直すセル（plan.fixed）も、書き直すセルに入れる。
 fn changed_cells(
@@ -328,7 +368,7 @@ fn changed_cells(
 ) -> Array[@core.CellRef] {
   let set : Map[@core.CellRef, Bool] = Map([])
   for p in cur.cells() {
-    if orig.get(p.0) != Some(p.1) {
+    if !same_cell(orig.get(p.0), p.1) {
       set.set(p.0, true)
     }
   }
@@ -613,10 +653,18 @@ fn CellWriter::row(
   if rs.row != rs.from {
     line_edits.push(("r", Some((rs.row + 1).to_string())))
   }
-  let h = self.cur.custom_row_height(rs.row)
-  if h != self.orig.custom_row_height(rs.row) {
-    line_edits.push(("ht", h.map(number_text_plain)))
-    line_edits.push(("customHeight", h.map(_ => "1")))
+  let h = self.cur.row_height_kind(rs.row)
+  if h != self.orig.row_height_kind(rs.row) {
+    line_edits.push(("ht", h.map(h => number_text_plain(h.points()))))
+    line_edits.push(
+      (
+        "customHeight",
+        match h {
+          Some(Custom(_)) => Some("1")
+          _ => None
+        },
+      ),
+    )
   }
   let hidden = self.cur.row_hidden(rs.row)
   if hidden != self.orig.row_hidden(rs.row) {
@@ -721,7 +769,10 @@ fn CellWriter::plan_formula(
     return KeepRaw(f)
   }
   let orig = self.orig.get(at)
-  let same_formula = orig.map(o => o.formula) == Some(cell.formula)
+  let same_formula = match orig {
+    Some(o) => same_formula(o.formula, cell.formula)
+    None => false
+  }
   let forced = self.plan.forced
   match (raw, cell.formula) {
     // 元のモデルも式を持たないなら、読めなかった式で、展開できない。元が式を持っていれば、人が値で上書きしたセルで、
@@ -1250,9 +1301,10 @@ fn shared_refs(part : String, src : Src) -> Int32 raise XlsxError {
 }
 
 ///|
-/// モデルに足した書式（cellXfs の xf、フォント、塗り、組み込みでない表示の形式、条件付き書式の dxf）を styles.xml の後ろに足す。
+/// モデルに足した書式（cellXfs の xf、フォント、塗り、罫線、組み込みでない表示の形式、条件付き書式の dxf）を styles.xml の後ろに足す。
 /// 足すものが無ければ何もしない（部品は元のバイト列のまま）。元の項目は書き換えない（check_unwritable が確かめる）。
-/// 罫線を足したモデルと、元の無いフォントは書けないので断る。
+/// 足す先の要素（`<fills>` など）が無ければ、CT_Stylesheet の順の位置に作り、モデルの項目を先頭から全部書く。
+/// 要素が無いとき、読んだモデルは StyleTable::new の既定の項目を持つので、それも書かないと番号がずれる。
 fn save_styles(
   archive : Overlay,
   parts : BookParts,
@@ -1262,6 +1314,7 @@ fn save_styles(
   let new_xfs = styles.cell_formats.length() - n_old
   let new_fonts = styles.fonts.length() - parts.fonts.length()
   let new_fills = styles.fills.length() - parts.fills.length()
+  let new_borders = styles.borders.length() - parts.borders.length()
   let new_fmts = styles
     .custom_num_fmts()
     .filter(p => !parts.num_fmts.contains(p))
@@ -1269,6 +1322,7 @@ fn save_styles(
   if new_xfs <= 0 &&
     new_fonts <= 0 &&
     new_fills <= 0 &&
+    new_borders <= 0 &&
     new_fmts.is_empty() &&
     new_dxfs <= 0 {
     return
@@ -1276,24 +1330,32 @@ fn save_styles(
   guard parts.styles is Some(part) else {
     raise fail("", "the workbook has no styles part to add formats to")
   }
-  guard styles.borders.length() == parts.borders else {
-    raise fail(part, "adding borders is not supported")
-  }
   let (bom, src) = part_text(archive, part)
   let top = top_level(part, src)
   let p = prefix_of(top.root_name)
   let edits : Array[(Int32, Int32, String)] = []
-  // (要素, 足す子の文字, 足した後の数)
-  let append = (name : String, items : String, count : Int32) => {
+  // 足す先の要素 name の、書き始める項目の番号。要素が無ければ 0（モデルの項目を全部書く）、あれば元の数 n
+  let first = (name : String, n : Int32) => {
     match top.children.search_by(c => c.name == name) {
-      Some(i) => {
+      Some(_) => n
+      None => 0
+    }
+  }
+  // 要素 name の後ろに items を足し、数を count にする。要素が無ければ、CT_Stylesheet の順の位置に作る
+  let add = (name : String, items : String, count : Int32) => {
+    match top.children.search_by(c => c.name == name) {
+      Some(i) =>
         edits.append(append_to_child(part, src, top.children[i], items, count))
-        true
+      None => {
+        let at = stylesheet_insert_at(part, top, name)
+        edits.push(
+          (at, at, "<\{p}\{name} count=\"\{count}\">\{items}</\{p}\{name}>"),
+        )
       }
-      None => false
     }
   }
   if !new_fmts.is_empty() {
+    // numFmts が無ければ parts.num_fmts は空なので、new_fmts がモデルの全部
     let items = StringBuilder()
     for f in new_fmts {
       let code = @xml.escape_attr(f.1, Double) catch {
@@ -1303,99 +1365,152 @@ fn save_styles(
         "<\{p}numFmt numFmtId=\"\{f.0}\" formatCode=\"\{code}\"/>",
       )
     }
-    let count = parts.num_fmts.length() + new_fmts.length()
-    if !append("numFmts", items.to_string(), count) {
-      // numFmts は styleSheet の最初の子
-      let at = match top.children {
-        [c, ..] => c.span.start
-        [] => top.root.close.unwrap_or(top.root.tag_end)
-      }
-      edits.push(
-        (
-          at,
-          at,
-          "<\{p}numFmts count=\"\{count}\">\{items.to_string()}</\{p}numFmts>",
-        ),
-      )
-    }
+    add(
+      "numFmts",
+      items.to_string(),
+      parts.num_fmts.length() + new_fmts.length(),
+    )
   }
   if new_fonts > 0 {
     let old_fonts = child_texts(part, src, top, "fonts")
     let items = StringBuilder()
-    let n = parts.fonts.length()
+    let n = first("fonts", parts.fonts.length())
     for i, f in styles.fonts[n:] {
-      // フォントの大きさと名前をモデルが持たないので、元の <font> を写して太字だけを替える
-      guard styles.font_derived_from(n + i) is Some(base) &&
-        old_fonts.get(base) is Some(text) else {
-        raise fail(
-          part, "adding a font that is not based on an existing font is not supported",
-        )
+      match styles.font_derived_from(n + i).bind(base => old_fonts.get(base)) {
+        // フォントの大きさと名前をモデルが持たないので、元の <font> を写して太字だけを替える
+        Some(text) =>
+          items.write_string(
+            set_child(
+              part,
+              text,
+              "b",
+              if f.bold {
+                Some("<\{p}b/>")
+              } else {
+                None
+              },
+            ),
+          )
+        None if n == 0 => items.write_string(font_xml(p, f))
+        None =>
+          raise fail(
+            part, "adding a font that is not based on an existing font is not supported",
+          )
       }
-      items.write_string(
-        set_child(part, text, "b", if f.bold { Some("<\{p}b/>") } else { None }),
-      )
     }
-    if !append("fonts", items.to_string(), styles.fonts.length()) {
-      raise fail(part, "no fonts")
-    }
+    add("fonts", items.to_string(), styles.fonts.length())
   }
   if new_fills > 0 {
     let items = StringBuilder()
-    for f in styles.fills[parts.fills.length():] {
+    for f in styles.fills[first("fills", parts.fills.length()):] {
       items.write_string(fill_xml(part, p, f))
     }
-    if !append("fills", items.to_string(), styles.fills.length()) {
-      raise fail(part, "no fills")
+    add("fills", items.to_string(), styles.fills.length())
+  }
+  if new_borders > 0 {
+    let old_borders = child_texts(part, src, top, "borders")
+    let items = StringBuilder()
+    let n = first("borders", parts.borders.length())
+    for i, b in styles.borders[n:] {
+      // 斜線などをモデルが持たないので、元の <border> があれば写して 4 辺だけを替える
+      match
+        styles.border_derived_from(n + i).bind(base => old_borders.get(base)) {
+        Some(text) => items.write_string(border_from(part, p, text, b))
+        None => items.write_string(border_xml(p, b))
+      }
     }
+    add("borders", items.to_string(), styles.borders.length())
   }
   if new_xfs > 0 {
     let items = StringBuilder()
     // 元の cellXfs の xf の文字。with_num_fmt と with_format で足した書式が写す
     let old_xfs = child_texts(part, src, top, "cellXfs")
-    for i, f in styles.cell_formats[n_old:] {
-      if styles.derived_from(n_old + i) is Some(base) &&
+    let n = first("cellXfs", n_old)
+    for i, f in styles.cell_formats[n:] {
+      if styles.derived_from(n + i) is Some(base) &&
         old_xfs.get(base) is Some(text) &&
         parts.cell_formats.get(base) is Some(orig) {
         // 元の xf を写すので、モデルが持たない配置（縦の揃え、折り返し）と保護も元と同じになる
         items.write_string(derived_xf(part, p, text, orig, f))
         continue
       }
-      // FIXME: core の CellFormat は横の揃えと折り返しのほかの配置（縦の揃え）と保護を持たないので、足した xf には書かない
-      items.write_string(
-        "<\{p}xf numFmtId=\"\{f.num_fmt_id}\" fontId=\"\{f.font_id}\" fillId=\"\{f.fill_id}\" borderId=\"\{f.border_id}\" xfId=\"0\"" +
-        (if f.num_fmt_id != 0 { " applyNumberFormat=\"1\"" } else { "" }) +
-        (if f.font_id != 0 { " applyFont=\"1\"" } else { "" }) +
-        (if f.fill_id != 0 { " applyFill=\"1\"" } else { "" }) +
-        (if f.border_id != 0 { " applyBorder=\"1\"" } else { "" }) +
-        (match alignment_attrs(f) {
-          "" => "/>"
-          a => " applyAlignment=\"1\"><\{p}alignment\{a}/></\{p}xf>"
-        }),
-      )
+      items.write_string(xf_xml(p, f))
     }
-    if !append("cellXfs", items.to_string(), styles.cell_formats.length()) {
-      raise fail(part, "no cellXfs")
-    }
+    add("cellXfs", items.to_string(), styles.cell_formats.length())
   }
   if new_dxfs > 0 {
     let items = StringBuilder()
-    for d in styles.dxfs[parts.dxfs.length():] {
+    for d in styles.dxfs[first("dxfs", parts.dxfs.length()):] {
       items.write_string(dxf_xml(part, p, d))
     }
-    let count = styles.dxfs.length()
-    if !append("dxfs", items.to_string(), count) {
-      // dxfs は cellStyles の後、tableStyles の前
-      let at = match top.children.search_by(c => after_dxfs.contains(c.name)) {
-        Some(k) => top.children[k].span.start
-        None => top.root.close.unwrap_or(top.root.tag_end)
-      }
-      edits.push(
-        (at, at, "<\{p}dxfs count=\"\{count}\">\{items.to_string()}</\{p}dxfs>"),
-      )
-    }
+    add("dxfs", items.to_string(), styles.dxfs.length())
   }
   edits.sort_by_key(e => e.0)
   put_text(archive, part, bom, apply_edits(src, edits))
+}
+
+///|
+/// styleSheet の子の順（ECMA-376 Part 1 の CT_Stylesheet）。
+let stylesheet_order : Array[String] = [
+  "numFmts", "fonts", "fills", "borders", "cellStyleXfs", "cellXfs", "cellStyles",
+  "dxfs", "tableStyles", "colors", "extLst",
+]
+
+///|
+/// 根の直下に無い子 name を作る位置。CT_Stylesheet の順で name より後ろに来る最初の子の前、無ければ根の終了タグの前。
+fn stylesheet_insert_at(
+  part : String,
+  top : TopLevel,
+  name : String,
+) -> Int32 raise XlsxError {
+  guard stylesheet_order.search(name) is Some(rank) else {
+    raise fail(part, "\{name} is not a styleSheet child")
+  }
+  match
+    top.children.search_by(c => {
+      stylesheet_order.search(c.name) is Some(r) && r > rank
+    }) {
+    Some(i) => top.children[i].span.start
+    None =>
+      match top.root.close {
+        Some(at) => at
+        None => raise fail(part, "cannot add \{name} to an empty styleSheet")
+      }
+  }
+}
+
+///|
+/// 元の `<font>` の無いフォントを書く `<font>`。モデルが持つ太字、斜体、色だけを書き、大きさと名前は書かない（CT_Font の子はどれも省ける）。
+fn font_xml(p : String, f : @core.Font) -> String {
+  let out = StringBuilder()
+  if f.bold {
+    out.write_string("<\{p}b/>")
+  }
+  if f.italic {
+    out.write_string("<\{p}i/>")
+  }
+  if f.color is Some(c) {
+    out.write_string("<\{p}color \{color_attrs(c)}/>")
+  }
+  match out.to_string() {
+    "" => "<\{p}font/>"
+    inner => "<\{p}font>\{inner}</\{p}font>"
+  }
+}
+
+///|
+/// 元の xf を写さずに書く `<xf>`。
+/// FIXME: core の CellFormat は横の揃えと折り返しのほかの配置（縦の揃え）と保護を持たないので書かない
+fn xf_xml(p : String, f : @core.CellFormat) -> String {
+  "<\{p}xf numFmtId=\"\{f.num_fmt_id}\" fontId=\"\{f.font_id}\" fillId=\"\{f.fill_id}\" borderId=\"\{f.border_id}\" xfId=\"0\"" +
+  (if f.num_fmt_id != 0 { " applyNumberFormat=\"1\"" } else { "" }) +
+  (if f.font_id != 0 { " applyFont=\"1\"" } else { "" }) +
+  (if f.fill_id != 0 { " applyFill=\"1\"" } else { "" }) +
+  (if f.border_id != 0 { " applyBorder=\"1\"" } else { "" }) +
+  (match alignment_attrs(f) {
+    "" => "/>"
+    a => " applyAlignment=\"1\"><\{p}alignment\{a}/></\{p}xf>"
+  })
 }
 
 ///|
@@ -1515,8 +1630,61 @@ fn fill_xml(
     NoFill => "<\{p}fill><\{p}patternFill patternType=\"none\"/></\{p}fill>"
     Solid(c) =>
       "<\{p}fill><\{p}patternFill patternType=\"solid\"><\{p}fgColor \{color_attrs(c)}/><\{p}bgColor indexed=\"64\"/></\{p}patternFill></\{p}fill>"
-    Other(kind) => raise fail(part, "adding a \{kind} fill is not supported")
+    Other("gradient") =>
+      raise fail(part, "adding a gradient fill is not supported")
+    // gray125 などの模様。<fills> の無い styles.xml で、StyleTable::new の既定の塗りを書くときに通る
+    Other(pattern) =>
+      "<\{p}fill><\{p}patternFill patternType=\"\{pattern}\"/></\{p}fill>"
   }
+}
+
+///|
+/// 元の `<border>` の文字 text を写し、4 辺（left、right、top、bottom。start と end の綴りも）だけを b に替える。
+/// 開始タグの属性（diagonalUp、diagonalDown、outline）と、ほかの子（diagonal、vertical、horizontal）は残す。
+/// 4 辺を先に書き、残す子はその後ろに元の順で書く（CT_Border の順で、4 辺は diagonal より前）。
+fn border_from(
+  part : String,
+  p : String,
+  text : String,
+  b : @core.Border,
+) -> String raise XlsxError {
+  let src = Src::of_string(text)
+  let top = top_level(part, src)
+  let (open, end_tag) = open_close(src.slice(0, top.root.tag_end))
+  let kept = StringBuilder()
+  for c in top.children {
+    guard !(local_name(c.name)
+      is ("left" | "right" | "top" | "bottom" | "start" | "end")) else {
+      continue
+    }
+    kept.write_string(src.slice(c.span.start, c.span.end))
+  }
+  open + border_sides(p, b) + kept.to_string() + end_tag
+}
+
+///|
+/// 罫線の 4 辺の子（left、right、top、bottom の順）。線の無い辺は空の要素、色の無い辺は `<color>` を書かない（自動の色）。
+fn border_sides(p : String, b : @core.Border) -> String {
+  let side = (name : String, s : @core.BorderSide?) => {
+    match s {
+      None => "<\{p}\{name}/>"
+      Some({ style, color: None, }) =>
+        "<\{p}\{name} style=\"\{style.to_attr()}\"/>"
+      Some({ style, color: Some(c), }) =>
+        "<\{p}\{name} style=\"\{style.to_attr()}\"><\{p}color \{color_attrs(c)}/></\{p}\{name}>"
+    }
+  }
+  side("left", b.left) +
+  side("right", b.right) +
+  side("top", b.top) +
+  side("bottom", b.bottom)
+}
+
+///|
+/// 足す `<border>`。辺は CT_Border の順（left、right、top、bottom、diagonal）に書き、線の無い辺は空の要素にする
+/// （Excel が書く形）。色の無い辺は `<color>` を書かない（自動の色）。
+fn border_xml(p : String, b : @core.Border) -> String {
+  "<\{p}border>" + border_sides(p, b) + "<\{p}diagonal/></\{p}border>"
 }
 
 ///|
@@ -1805,10 +1973,6 @@ fn cols_rewrite(
   }
   all.push((start, end, text))
 }
-
-///|
-/// styleSheet の子のうち、dxfs より後ろに来るもの（ECMA-376 の CT_Stylesheet の順）。
-let after_dxfs : Array[String] = ["tableStyles", "colors", "extLst"]
 
 ///|
 /// 足した条件付き書式の書式 `<dxf>`。子の順は font、numFmt、fill（CT_Dxf）。塗りは dxf の書き方に合わせて色を bgColor に書く。

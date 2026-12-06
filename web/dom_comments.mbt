@@ -25,19 +25,63 @@ extern "js" fn grid_theme_color(name : String) -> String =
   #|}
 
 ///|
-/// セルの右上の角 (x, y) から左と下へ size の三角。hollow は白抜き（返事待ち）。
+/// セルの右上の角 (x, y) から左と下へ size の三角。xlsx のメモの印。
 extern "js" fn fill_corner(
   ctx : Ctx,
   x : Double,
   y : Double,
   size : Double,
   color : String,
+) -> Unit =
+  #|(ctx, x, y, size, color) => {
+  #|  ctx.beginPath(); ctx.moveTo(x - size, y + 0.5); ctx.lineTo(x - 0.5, y + 0.5); ctx.lineTo(x - 0.5, y + size); ctx.closePath();
+  #|  ctx.fillStyle = color; ctx.fill();
+  #|}
+
+///|
+/// セルの左上の内側 (x, y) に、xcel のコメントの丸。hollow は白抜き（返事待ち）。
+/// 右上の三角は xlsx のメモの印（Excel と同じ）なので、形で分ける。
+extern "js" fn fill_dot(
+  ctx : Ctx,
+  x : Double,
+  y : Double,
+  color : String,
   hollow : Bool,
 ) -> Unit =
-  #|(ctx, x, y, size, color, hollow) => {
-  #|  ctx.beginPath(); ctx.moveTo(x - size, y + 0.5); ctx.lineTo(x - 0.5, y + 0.5); ctx.lineTo(x - 0.5, y + size); ctx.closePath();
+  #|(ctx, x, y, color, hollow) => {
+  #|  ctx.beginPath(); ctx.arc(x + 5, y + 5, 3.5, 0, Math.PI * 2);
   #|  if (hollow) { ctx.fillStyle = "#ffffff"; ctx.fill(); ctx.strokeStyle = color; ctx.lineWidth = 1; ctx.stroke(); }
   #|  else { ctx.fillStyle = color; ctx.fill(); }
+  #|}
+
+///|
+/// xlsx のメモの札。s は render_note の JSON（note、格子の左上からのセルの x、y、w、h）で、空なら隠す。
+/// セルの右に置き、画面の右に収まらなければ左に置く。上の端は列の見出しの下（top）より上へ出さない。
+extern "js" fn show_note_card(s : String) -> Unit =
+  #|(s) => {
+  #|  const card = document.getElementById("note-card");
+  #|  if (!s) { card.hidden = true; return; }
+  #|  const v = JSON.parse(s), sc = document.getElementById("scroller").getBoundingClientRect();
+  #|  card.textContent = "";
+  #|  const head = document.createElement("p"); head.className = "note-kind";
+  #|  head.textContent = v.note.kind === "thread" ? "Excel のコメント" : "Excel のメモ";
+  #|  card.append(head);
+  #|  v.note.entries.forEach((e, i) => {
+  #|    const item = document.createElement("div"); item.className = i > 0 ? "note-entry reply" : "note-entry";
+  #|    const who = document.createElement("p"); who.className = "note-who";
+  #|    who.textContent = (e.author || "名前なし") + (e.at ? "  " + e.at.slice(0, 16).replace("T", " ") : "");
+  #|    const text = document.createElement("p"); text.className = "note-text"; text.textContent = e.text;
+  #|    item.append(who, text); card.append(item);
+  #|  });
+  #|  const foot = document.createElement("p"); foot.className = "note-foot";
+  #|  foot.textContent = "xlsx に入っているメモ。xcel では直せない";
+  #|  card.append(foot);
+  #|  card.hidden = false;
+  #|  const r = card.getBoundingClientRect(), gap = 4;
+  #|  let left = sc.left + v.x + v.w + gap;
+  #|  if (left + r.width > window.innerWidth - gap) left = Math.max(gap, sc.left + v.x - r.width - gap);
+  #|  const top = Math.min(Math.max(sc.top + v.top, sc.top + v.y), window.innerHeight - r.height - gap);
+  #|  card.style.left = left + "px"; card.style.top = top + "px";
   #|}
 
 ///|
@@ -151,6 +195,7 @@ extern "js" fn render_comment_panel(
   #|  t.replaceChildren(...kids);
   #|  const parts = ["コメント"]; if (m.reply) parts.push(`返事あり ${m.reply}件`); if (m.unsent) parts.push(`届いていない ${m.unsent}件`);
   #|  t.setAttribute("aria-label", parts.join("、"));
+  #|  t.title = parts.join("、");
   #|  t.setAttribute("aria-expanded", String(m.open));
   #|  const cb = $("cell-comment");
   #|  if (!m.cell) cb.hidden = true;
@@ -189,7 +234,11 @@ extern "js" fn render_comment_panel(
   #|    else if (!L.total) list.replaceChildren(h("div", { class: "empty" }, h("p", {}, "コメントはまだ無い"),
   #|      h("button", { class: "btn secondary", type: "button", onclick: () => act("new", "") }, icon("comment"), `${L.new_range} にコメントを書く`)));
   #|    else if (!L.groups.length) list.replaceChildren(h("div", { class: "empty" }, h("p", {}, L.show_resolved ? "解決済みのコメントは無い" : "未解決のコメントは無い")));
-  #|    else list.replaceChildren(...L.groups.flatMap((g) => [
+  #|    else list.replaceChildren(
+  #|      // コメントがあるときも、選んだ範囲に書く入口を一覧の頭に置く（右クリックと ⌘⌥M を知らなくても書ける）
+  #|      h("div", { class: "list-new" }, h("button", { class: "btn secondary", type: "button", onclick: () => act("new", "") },
+  #|        icon("comment"), `${L.new_range} にコメントを書く`)),
+  #|      ...L.groups.flatMap((g) => [
   #|      g.sheet != null ? h("h3", { class: "group-name" }, g.sheet) : null,
   #|      h("ul", { class: "rows", "aria-label": g.sheet }, g.rows.map((r) => h("li", {},
   #|        h("button", { class: "row is-" + r.status, type: "button", "data-id": r.id, "aria-current": String(r.current), onclick: () => act("open", r.id) },
@@ -214,7 +263,7 @@ extern "js" fn render_comment_panel(
   #|    const resend = h("button", { class: "btn primary", type: "button", id: "resend", onclick: () => act("resend", T.id) });
   #|    busy(resend, m.sending === "resend", "送り直す");
   #|    $("reply-unsent").replaceChildren(T.status !== "unsent" ? "" : msgbox("warning", "Claude Code に届いていない",
-  #|      ["このブックのフォルダで、xcel のチャネルを付けた Claude Code が動いていない。次のコマンドで起動してから、送り直す。",
+  #|      ["送ったときに、このブックのフォルダで xcel のチャネルを付けた Claude Code が動いていなかった。動いていなければ次のコマンドで起動し、送り直す。",
   #|       h("code", { class: "cmd" }, "claude --dangerously-load-development-channels server:xcel")], [resend], true));
   #|    $("reply-form").hidden = T.resolved;
   #|    // 届いていない間は「送り直す」を主操作にし、書く欄の「送る」は控えめにする
@@ -224,6 +273,8 @@ extern "js" fn render_comment_panel(
   #|    $("reply-error").replaceChildren(sendErr());
   #|  }
   #|  if (m.view === "new") {
+  #|    // Excel で開いた人にはコメントが見えないことを、書く前に知らせる
+  #|    $("new-store").textContent = m.new.store ? `コメントは xlsx に入らず、${m.new.store} に保存される` : "";
   #|    $("new-title").replaceChildren(...titleKids(m.new.sheet, m.new.range));
   #|    busy($("new-send"), m.sending === "new", "送る");
   #|    $("new-text").readOnly = m.sending === "new";

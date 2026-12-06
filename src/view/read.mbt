@@ -92,7 +92,11 @@ pub fn answer(query : ReadQuery, src : ReadSource) -> Json raise ReadError {
     CfRules(sheet~) => cf_rules_json(src, sheet)
     Validations(sheet~) => validations_json(src, sheet)
     Find(sheet~, query~) => find_json(src, sheet, query)
-    Check => { "circular": circular_json((src.circular)()) }
+    Check =>
+      {
+        "circular": circular_json((src.circular)()),
+        "warnings": Json::array(src.warnings.map(w => Json::string(w))),
+      }
   }
   match body {
     Object(o) => {
@@ -465,6 +469,7 @@ fn read_json(
     "hidden_rows": lines(Rows),
     "hidden_cols": lines(Cols),
     "filter": filter_or_null(sheet),
+    "notes": notes_json(sheet, range?),
   }
 }
 

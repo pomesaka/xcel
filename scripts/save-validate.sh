@@ -114,11 +114,19 @@ case_format() {
   x format --sheet A G20:H21 --fill '#123456'   # 空のセル
   x format --sheet A B1 --num-fmt '0.0%'        # 既にある numFmt
   x format --sheet A A1 --fill none --no-bold
+  x format --sheet A B2:C4 --border all
+  x format --sheet A A6:C8 --border outside --line medium
+  x format --sheet A B3 --border none
+}
+# 書式の部品（numFmts、fonts、fills、borders）の無い styles.xml に、それぞれを足す
+case_format_bare() {
+  x format --sheet S A1:B2 --bold --fill '#FFFF00' --num-fmt '0.000' --border all
 }
 case_format_styled() {
   x format F3:G3 --num-fmt 0.00
   x format E3 --bold --fill '#FFFF00' --align right
   x format H1:H2 --fill '#123456'
+  x format E3:G4 --border outside --line medium
   x set B11 2026/12/5
 }
 case_rows_cols() {
@@ -127,6 +135,12 @@ case_rows_cols() {
   x insert-cols --sheet S1 C 2
   x delete-cols --sheet S1 B
   x insert-rows --sheet S2 2 3
+}
+case_cells() {
+  x insert-cells --sheet S1 B2:C3 --shift down
+  x delete-cells --sheet S1 B5 --shift left
+  x insert-cells --sheet S2 A1:A2 --shift right
+  x delete-cells --sheet S2 B1:B3 --shift up
 }
 case_rows_full() {
   x insert-rows --sheet A 2         # 結合、規則、こぼれる式の上
@@ -221,6 +235,26 @@ case_filter_add() {
   x filter --sheet S1 '{"range":"A1:D20","columns":[{"col":"B","values":[],"blank":true}]}'
 }
 
+# bare_styles <元> <先> : styles.xml を cellXfs（既定の 1 つ）と cellStyles だけにし、セルの s を外した複製を作る
+bare_styles() {
+  python3 -I - "$1" "$2" <<'PY'
+import re, sys, zipfile
+src, dst = sys.argv[1], sys.argv[2]
+ns = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
+styles = (f'<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<styleSheet xmlns="{ns}">'
+          '<cellXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellXfs>'
+          '<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>')
+with zipfile.ZipFile(src) as zin, zipfile.ZipFile(dst, "w", zipfile.ZIP_DEFLATED) as zout:
+    for info in zin.infolist():
+        data = zin.read(info.filename)
+        if info.filename == "xl/styles.xml":
+            data = styles.encode()
+        elif info.filename.startswith("xl/worksheets/"):
+            data = re.sub(rb' s="[0-9]+"', b"", data)
+        zout.writestr(info, data)
+PY
+}
+
 all_cases() {
   local b="$work/books"
   mkdir -p "$b"
@@ -228,6 +262,7 @@ all_cases() {
     python3 -I "$verify/make_${m}_book.py" "$b" >/dev/null
   done
   python3 -I "$root/scripts/make-check-book.py" "$b/full.xlsx"
+  bare_styles "$b/sort.xlsx" "$b/bare.xlsx"
   # 元の形は run が写すので、make_*_book.py の .orig.xlsx は使わない
   run value "$b/full.xlsx"
   run formula "$b/full.xlsx"
@@ -235,7 +270,9 @@ all_cases() {
   run spill_nometa "$b/styled.xlsx"
   run format "$b/full.xlsx"
   run format_styled "$b/styled.xlsx"
+  run format_bare "$b/bare.xlsx"
   run rows_cols "$b/cols.xlsx"
+  run cells "$b/cols.xlsx"
   run rows_full "$b/full.xlsx"
   run shared "$b/full.xlsx"
   run move "$b/move.xlsx"
