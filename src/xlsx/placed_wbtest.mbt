@@ -149,6 +149,7 @@ fn table_place(
       totals_rows: totals,
       columns,
     },
+    model: Some("T"),
   }
 }
 

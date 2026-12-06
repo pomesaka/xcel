@@ -180,3 +180,128 @@ test "見出しのセルを書き換えると列の名前が変わり、行の�
   )
   assert_true(refused is Err(Model(InvalidTable("T1", _))))
 }
+
+///|
+/// 部品の文字を、編集を当てて保存した後と比べる。
+fn part_after(
+  parts : Array[(String, String)],
+  part : String,
+  edit : (@calc.Calc) -> Unit,
+) -> (String, String) raise {
+  let bytes = @testbook.build(parts)
+  let book = @xlsx.Book::open(bytes)
+  let calc = @calc.Calc::new(book.workbook, today=0)
+  edit(calc)
+  (unzip(bytes).get(part).unwrap(), unzip(book.save()).get(part).unwrap())
+}
+
+///|
+test "読めずにモデルに入らなかった表の部品は、表と関係の無い編集の保存で書き換えない" {
+  let narrow = "<table \{table_ns} id=\"1\" displayName=\"T1\" ref=\"A2:B5\"><tableColumns count=\"1\"><tableColumn id=\"1\" name=\"a\"/></tableColumns></table>"
+  let edits : Array[(String, (@calc.Calc) -> Unit)] = [
+    (
+      "下の行の挿入",
+      calc => {
+        calc
+        .edit_lines("S", Insert(axis=Rows, at=50, count=1, across=Whole))
+        .unwrap()
+        |> ignore
+      },
+    ),
+    (
+      "セルへの書き込み",
+      calc => {
+        calc
+        .set_cell("S", { row: 9, col: 4, }, @core.Cell::new(Number(1.0)))
+        .unwrap()
+        |> ignore
+      },
+    ),
+  ]
+  for c in edits {
+    let (before, after) = part_after(
+      placed_parts(table=narrow),
+      "xl/tables/table1.xml",
+      c.1,
+    )
+    assert_eq(after, before, msg=c.0)
+  }
+}
+
+///|
+test "読めずにモデルに入らなかった表の中への列の挿入と、その表の列の削除は断る" {
+  let narrow = "<table \{table_ns} id=\"1\" displayName=\"T1\" ref=\"A2:B5\"><tableColumns count=\"1\"><tableColumn id=\"1\" name=\"a\"/></tableColumns></table>"
+  let cases : Array[(String, @core.LineEdit)] = [
+    ("挿入", Insert(axis=Cols, at=1, count=1, across=Whole)),
+    ("削除", Delete(axis=Cols, at=1, count=1, across=Whole)),
+  ]
+  for c in cases {
+    let (what, e) = c
+    let book = @xlsx.Book::open(@testbook.build(placed_parts(table=narrow)))
+    let refused = try {
+      book.check_line_edit("S", e)
+      false
+    } catch {
+      _ => true
+    }
+    assert_true(refused, msg=what)
+  }
+}
+
+///|
+test "同じシートの、名前が大文字小文字だけ違う読めなかった表に、モデルの表の列の名前を書かない" {
+  let rel = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+  let parts = @testbook.with_part(
+    placed_parts(
+      table="<table \{table_ns} id=\"1\" displayName=\"T1\" ref=\"A2:B5\"><tableColumns count=\"2\"><tableColumn id=\"1\" name=\"a\"/><tableColumn id=\"2\" name=\"b\"/></tableColumns></table>",
+      sheet_after="<tableParts count=\"2\"><tablePart r:id=\"rId3\"/><tablePart r:id=\"rId9\"/></tableParts>",
+    ),
+    "xl/worksheets/_rels/sheet1.xml.rels",
+    Some(
+      "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">" +
+      "<Relationship Id=\"rId3\" Type=\"\{rel}/table\" Target=\"../tables/table1.xml\"/>" +
+      "<Relationship Id=\"rId9\" Type=\"\{rel}/table\" Target=\"../tables/table2.xml\"/></Relationships>",
+    ),
+  )
+  let parts = @testbook.with_part(
+    parts,
+    "xl/tables/table2.xml",
+    Some(
+      "<table \{table_ns} id=\"2\" displayName=\"t1\" ref=\"D2:E5\"><tableColumns count=\"2\"><tableColumn id=\"1\" name=\"p\"/><tableColumn id=\"2\" name=\"q\"/></tableColumns></table>",
+    ),
+  )
+  let (before, after) = part_after(parts, "xl/tables/table2.xml", calc => {
+    calc
+    .set_cell("S", { row: 1, col: 1, }, @core.Cell::new(Text("bb")))
+    .unwrap()
+    |> ignore
+  })
+  assert_eq(after, before)
+}
+
+///|
+test "表の部品の ref の無い autoFilter は、保存を止めずにそのまま残す" {
+  let table = "<table \{table_ns} id=\"1\" displayName=\"T1\" ref=\"A2:B5\"><autoFilter/><tableColumns count=\"2\"><tableColumn id=\"1\" name=\"a\"/><tableColumn id=\"2\" name=\"b\"/></tableColumns></table>"
+  let (_, xml) = table_saved(table, calc => {
+    calc
+    .edit_lines("S", Insert(axis=Rows, at=3, count=1, across=Whole))
+    .unwrap()
+    |> ignore
+  })
+  assert_true(xml.contains("ref=\"A2:B6\"><autoFilter/>"), msg=xml)
+}
+
+///|
+test "見出しに書いた _xHHHH_ の綴りは、列の名前を開き直しても同じに保つ" {
+  let table = "<table \{table_ns} id=\"1\" displayName=\"T1\" ref=\"A2:B5\"><tableColumns count=\"2\"><tableColumn id=\"1\" name=\"a\"/><tableColumn id=\"2\" name=\"b\"/></tableColumns></table>"
+  let (book, _) = table_saved(table, calc => {
+    calc
+    .set_cell("S", { row: 1, col: 1, }, @core.Cell::new(Text("q_x0041_")))
+    .unwrap()
+    |> ignore
+  })
+  assert_eq(
+    book.workbook.sheet("S").unwrap().tables()[0].columns[1].name,
+    "q_x0041_",
+  )
+}

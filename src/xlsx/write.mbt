@@ -176,6 +176,21 @@ fn check_sheet_unchanged(
 }
 
 ///|
+/// シートの表のどれかの列の名前が、開いたときと違うか（見出しのセルを書き換えた）。
+/// 開いたときに無かった表は、列の名前を書く部品が無いので違うとする。
+fn Book::tables_renamed(self : Book, sheet : @core.Sheet) -> Bool {
+  sheet
+  .tables()
+  .iter()
+  .any(t => {
+    let names = t.columns.map(c => c.name)
+    !self.parts.tables
+    .values()
+    .any(o => o.name == t.name && o.columns.map(c => c.name) == names)
+  })
+}
+
+///|
 /// 1 枚のシートを書き戻す。書き換えるものが無ければ部品に触れず false。
 /// 行の編集かシートの名前の変更か削除があれば、開いたときの部品に同じ編集を当て直してから比べる（lines.mbt）。
 /// origin_name は開いたときのシートの名前（足したシートは今の名前）。
@@ -223,7 +238,7 @@ fn save_sheet(
     match book.part_facts(archive, part).placed {
       Ok(placed) =>
         save_placed(archive, part, origin_name, placed, moves, cur.tables())
-      Err(e) => if !moves.is_empty() { raise e }
+      Err(e) => if !moves.is_empty() || book.tables_renamed(cur) { raise e }
     }
     drop_cell_formulas(orig)
     replay(part, orig, edits)
@@ -242,10 +257,13 @@ fn save_sheet(
   }
   // 行と列の編集が無くても、見出しのセルを書き換えた表は列の名前（tableColumn@name）を書き直す。
   // 名前が部品と同じなら save_table は部品に触れない
-  if edits.is_empty() &&
-    !cur.tables().is_empty() &&
-    book.part_facts(archive, part).placed is Ok(placed) {
-    save_placed(archive, part, origin_name, placed, [], cur.tables())
+  if edits.is_empty() && !cur.tables().is_empty() {
+    match book.part_facts(archive, part).placed {
+      Ok(placed) =>
+        save_placed(archive, part, origin_name, placed, [], cur.tables())
+      // 部品が読めなくても、列の名前が変わっていなければ書くものが無い
+      Err(e) => if book.tables_renamed(cur) { raise e }
+    }
   }
   check_sheet_unchanged(part, orig, cur)
   if orig.columns() != cur.columns() {
