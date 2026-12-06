@@ -50,6 +50,9 @@ priv struct SheetView {
   mut generation : Int32
   /// オートフィルター（/api/sheet の filter）。見出しのセルに ▼ を描く
   filter : SheetFilter?
+  /// 書かれた行の高さ（ポイント。/api/sheet の row_heights の写し）。既定の高さの行は入らない。
+  /// 中身に合わせるときに、送る本文の expect（今の高さ）にする（rows のピクセルから戻すと丸めでずれる）
+  row_heights : Map[Int32, Double]
 }
 
 ///|
@@ -291,10 +294,12 @@ fn SheetView::from_json(j : Json) -> SheetView {
     _ => 8.43
   }
   let heights = Array::make(n_rows, row_px(def_h))
+  let row_heights : Map[Int32, Double] = Map([])
   match field(j, "row_heights") {
     Some(Array(list)) =>
       for p in list {
         let r = num(item(p, 0)).to_int()
+        row_heights[r] = num(item(p, 1))
         if r < n_rows {
           heights[r] = row_px(num(item(p, 1)))
         }
@@ -370,6 +375,7 @@ fn SheetView::from_json(j : Json) -> SheetView {
     tick: 0,
     generation: 0,
     filter: field(j, "filter").bind(sheet_filter_of_json),
+    row_heights,
   }
 }
 
