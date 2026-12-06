@@ -305,10 +305,19 @@ test "書式の帯: 乱数の編集を重ねても、セルの見え方は素朴
           let row = rand.int(rows_n)
           let col = rand.int(cols_n - 4)
           let style = rand.int(3)
+          // 半分は、ファイルを読むときと同じ RowWriter で置く
+          let writer = if rand.int(2) == 0 {
+            Some(sheet.row_writer(row))
+          } else {
+            None
+          }
           for c in col..<(col + 1 + rand.int(5)) {
             let at : CellRef = { row, col: c, }
             let cell = sheet.blank(style)
-            sheet.set(at, cell).unwrap()
+            match writer {
+              Some(w) => w.set_blank(c, style).unwrap()
+              None => sheet.set(at, cell).unwrap()
+            }
             naive.cells[at] = cell
           }
         }
