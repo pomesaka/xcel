@@ -282,7 +282,7 @@ curl -s -o /dev/null -w '%{http_code}\n' -H "x-xcel-token: $(cat ~/.cache/xcel/t
 - まとめる: 閉じずに見えていない所へ 2 回書くと「CLI から2回変えた」と「一覧を開く」。見えている所に書いた回は数えない（2 つめを A20 にすると 1 件のまま）
 - 移る: T で「A300 へ移る」を押すと、S が開き `#addr` が A300 になり、その行が縦の中央に来る（行の上端が `(clientHeight - 22) / 2 + 22` の ±20px）。知らせは消える
 - 移るボタンの見た目: `#notice-go` の高さは `--control-hit-size`（44px）、背景は透明で下線付き。選んでいるタブ（`[role=tab][aria-selected=true]`）の背景の色と違う
-- 一覧: 「一覧を開く」で `#agent-changes` が開き、行は `#agent-list [data-i]`（`S!A300` と「空 → y1」。行の削除は `S!250:250`）。行を押すとそのセルへ移る。1280 ではパネルが開いたまま、390 ではパネルが閉じて、移った先のセルが見える。見出し（`getByRole("heading", { name: "エージェントの変更" })`）に focus を置いて Esc で閉じ、focus は `editor` に戻る。「見た」は `POST /api/agent-changes/clear`。サーバーを kill してから押すと、行は残り、`#status` に「エージェントの変更を見たことにできなかった。…」が出る
+- 一覧: 「一覧を開く」で `#agent-changes` が開き、行は `#agent-list [data-i]`（`S!A300` と「空 → y1」。行の削除は `S!250行目`。帯の知らせのボタンも「250行目へ移る」）。行を押すとそのセルへ移る。1280 ではパネルが開いたまま、390 ではパネルが閉じて、移った先のセルが見える。見出し（`getByRole("heading", { name: "エージェントの変更" })`）に focus を置いて Esc で閉じ、focus は `editor` に戻る。「見た」は `POST /api/agent-changes/clear`。サーバーを kill してから押すと、行は残り、`#status` に「エージェントの変更を見たことにできなかった。…」が出る
 - 断りとパネル: 一覧かコメントのパネル（`[aria-controls=comments]`）を開いたまま、ファイルを `chmod 444` か、フォルダを `chmod 555` にして保存のボタンを押す。`#status` と、閉じるボタン（`getByRole("button", { name: "エージェントの変更を閉じる" })`、「コメントを閉じる」）の `getBoundingClientRect` が重ならず、閉じるボタンを押せる。1280 では `#status` がパネルの左に寄り、390 ではパネルが下から出るシートで、`#status` は帯のすぐ下に出る。終わったら mode を戻す
 - 知らせのたびに見る場所は、選んだ打つ先、`scrollTop`、`#band` の `offsetHeight`。playwright の `run-code` の返事は 1 行の JSON 文字列にして返し、`rg '^"'` で拾う
 

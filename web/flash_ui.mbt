@@ -253,16 +253,44 @@ fn changed_of_event(name : String, j : Json) -> Changed? {
 }
 
 ///|
-/// 範囲の綴り。行か列の丸ごとは「3:5」「C:D」にする。
+/// 範囲の綴り。行か列の丸ごとは「3〜5行目」「C〜D列」にする（lines_text）。
 fn range_text(r : @core.Range) -> String {
+  match full_lines(r) {
+    Some((axis, a, b)) => lines_text(axis, a, b)
+    None => r.to_a1()
+  }
+}
+
+///|
+/// 行か列の丸ごとの範囲なら（向き, 最初, 最後）。番号は 0 から。
+fn full_lines(r : @core.Range) -> (@core.Axis, Int32, Int32)? {
   if r.start.col == 0 && r.end.col == @core.MAX_COLS - 1 {
-    "\{r.start.row + 1}:\{r.end.row + 1}"
+    Some((Rows, r.start.row, r.end.row))
   } else if r.start.row == 0 && r.end.row == @core.MAX_ROWS - 1 {
-    let a = @core.CellRef::{ row: 0, col: r.start.col, }.to_a1()
-    let b = @core.CellRef::{ row: 0, col: r.end.col, }.to_a1()
-    a.trim_end(chars="1").to_owned() + ":" + b.trim_end(chars="1").to_owned()
+    Some((Cols, r.start.col, r.end.col))
   } else {
-    r.to_a1()
+    None
+  }
+}
+
+///|
+/// 行か列の丸ごとの綴り。「250行目」「250〜251行目」「C列」「C〜D列」。帯の知らせ、移るボタン、エージェントの変更の一覧の行が
+/// 同じ書き方になるよう、どれもここを通す。番号は 0 から。
+fn lines_text(axis : @core.Axis, a : Int32, b : Int32) -> String {
+  let name = (i : Int32) => {
+    match axis {
+      Rows => (i + 1).to_string()
+      Cols => @core.col_to_letters(i)
+    }
+  }
+  let unit = match axis {
+    Rows => "行目"
+    Cols => "列"
+  }
+  if a == b {
+    name(a) + unit
+  } else {
+    "\{name(a)}〜\{name(b)}\{unit}"
   }
 }
 
@@ -280,10 +308,12 @@ fn notice_text(author : Author, c : Changed, current : String) -> String {
     (After(t), [r, ..] as rs) => {
       let sheet = if here { "" } else { c.sheet + "!" }
       let at = sheet + range_text(r)
+      // 「行目」「列」で終わる綴りは日本語に続くので、助詞の前に空白を入れない
+      let space = if full_lines(r) is Some(_) { "" } else { " " }
       if rs.length() > 1 {
         "\{at} など\{rs.length()}か所\{t}"
       } else {
-        "\{at} \{t}"
+        "\{at}\{space}\{t}"
       }
     }
   }
@@ -387,11 +417,9 @@ fn notice_view(
   // ボタンの文にシートの名前を入れない（長い名前でボタンが縮まず、帯が伸びて格子を押し出す）。シートは文が名指す
   let move_label = (n : Notice) => {
     match n.at() {
-      // 行か列の丸ごとは「260:260」でなく、最初の行か列を言う
-      Some(r) if r.start.col == 0 && r.end.col == @core.MAX_COLS - 1 =>
-        "\{r.start.row + 1}行目へ移る"
-      Some(r) if r.start.row == 0 && r.end.row == @core.MAX_ROWS - 1 =>
-        @core.col_to_letters(r.start.col) + "列へ移る"
+      // 行か列の丸ごとは、最初の行か列へ移る
+      Some(r) if full_lines(r) is Some((axis, a, _)) =>
+        lines_text(axis, a, a) + "へ移る"
       Some(r) => range_text(r) + " へ移る"
       None => "シートを開く"
     }

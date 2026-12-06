@@ -78,13 +78,39 @@ fn agent_rows(j : Json) -> Array[AgentRow] {
     }
     // 消した所は詰まって無いので、消した所の境（詰めた後の最初の行か列）へ移る
     out.push({
-      place: sheet + "!" + range,
+      place: sheet + "!" + removed_text(range),
       what: "削除した",
       sheet,
       at: removed_at(range),
     })
   }
   out
+}
+
+///|
+/// removed の range（「3:5」「B:C」「B2:C4」）の見せ方。行か列の丸ごとは帯の知らせと同じ「3〜5行目」「B〜C列」。
+fn removed_text(range : String) -> String {
+  let parts = range.split(":").map(p => p.to_owned()).collect()
+  guard parts is [a, b] else { return range }
+  let digits = (s : String) => {
+    s != "" && s.iter().all(ch => ch >= '0' && ch <= '9')
+  }
+  let letters = (s : String) => {
+    s != "" && s.iter().all(ch => ch >= 'A' && ch <= 'Z')
+  }
+  if digits(a) && digits(b) {
+    match (@core.CellRef::parse("A" + a), @core.CellRef::parse("A" + b)) {
+      (Some(x), Some(y)) => lines_text(Rows, x.row, y.row)
+      _ => range
+    }
+  } else if letters(a) && letters(b) {
+    match (@core.CellRef::parse(a + "1"), @core.CellRef::parse(b + "1")) {
+      (Some(x), Some(y)) => lines_text(Cols, x.col, y.col)
+      _ => range
+    }
+  } else {
+    range
+  }
 }
 
 ///|
