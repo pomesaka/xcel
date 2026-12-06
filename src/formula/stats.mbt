@@ -59,29 +59,30 @@ fn dispatch_stats(
     }
     "RANK" => fn_rank(args, ctx)
     "RANK.AVG" => fn_rank_avg(args, ctx)
+    // k を先に読み、配列のエラー、k の範囲の順に断る（k_then_sorted の根拠）
     "PERCENTILE.INC" | "PERCENTILE" => {
-      check_argc(args, 2, 2)
-      num(percentile_inc(sorted_numbers(args, ctx), num_arg(args, 1, ctx)))
+      let (k, xs) = k_then_sorted(args, ctx)
+      num(percentile_inc(xs, k))
     }
     "PERCENTILE.EXC" => {
-      check_argc(args, 2, 2)
-      num(percentile_exc(sorted_numbers(args, ctx), num_arg(args, 1, ctx)))
+      let (k, xs) = k_then_sorted(args, ctx)
+      num(percentile_exc(xs, k))
     }
     "QUARTILE.INC" | "QUARTILE" => {
-      check_argc(args, 2, 2)
-      let q = num_arg(args, 1, ctx).floor()
+      let (q, xs) = k_then_sorted(args, ctx)
+      let q = q.floor()
       if q < 0.0 || q > 4.0 {
         raise Fail(Num)
       }
-      num(percentile_inc(sorted_numbers(args, ctx), q / 4.0))
+      num(percentile_inc(xs, q / 4.0))
     }
     "QUARTILE.EXC" => {
-      check_argc(args, 2, 2)
-      let q = num_arg(args, 1, ctx).floor()
+      let (q, xs) = k_then_sorted(args, ctx)
+      let q = q.floor()
       if q <= 0.0 || q >= 4.0 {
         raise Fail(Num)
       }
-      num(percentile_exc(sorted_numbers(args, ctx), q / 4.0))
+      num(percentile_exc(xs, q / 4.0))
     }
     "PERCENTRANK.INC" | "PERCENTRANK" => fn_percentrank(false, args, ctx)
     "PERCENTRANK.EXC" => fn_percentrank(true, args, ctx)
@@ -292,6 +293,20 @@ fn sorted_numbers(args : Array[Expr], ctx : Ctx) -> Array[Double] raise Fail {
   let xs = numbers_of(args[0:1].to_owned(), ctx)
   xs.sort()
   xs
+}
+
+///|
+/// (array, k) の 2 つの引数を取る関数（PERCENTILE、QUARTILE、LARGE、SMALL）の、k と並べた array の数。
+/// k のエラーを array の中のエラーより先に返し、k の範囲の検査は呼ぶ側で array を読んだ後にする。
+/// 根拠: Excel が保存した値。PERCENTILE(範囲,k) で範囲が #VALUE! を含み k が #N/A なら #N/A、
+/// QUARTILE(範囲,k) で範囲が #REF! を含み k が範囲の外の数なら #REF!（formulas のコーパス）。
+fn k_then_sorted(
+  args : Array[Expr],
+  ctx : Ctx,
+) -> (Double, Array[Double]) raise Fail {
+  check_argc(args, 2, 2)
+  let k = num_arg(args, 1, ctx)
+  (k, sorted_numbers(args, ctx))
 }
 
 ///|
