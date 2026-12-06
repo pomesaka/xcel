@@ -69,7 +69,7 @@ fn stored_zip() -> (Bytes, Int32) raise {
 }
 
 ///|
-test "Package::get は、目次と食い違う部品を断る（回り続けず、壊れた中身を返さない）" {
+test "Package::get と chunks_at は、目次と食い違う部品を断る（回り続けず、壊れた中身を返さない）" {
   let cases : Array[(String, (FixedArray[Byte]) -> Unit raise)] = [
     (
       "目次の展開後の大きさが実際より小さい",
@@ -108,6 +108,18 @@ test "Package::get は、目次と食い違う部品を断る（回り続けず�
       v => Some(v)
     }
     assert_true(result is None, msg=c.0)
+    // 開くときにシートを読む道（chunks_at）も、最後の塊までに断る
+    let chunked = try {
+      let c = Package::open(broken, chunk_bytes=7).chunks_at("p", 0)
+      while !(c.next)().1 {
+
+      }
+    } catch {
+      _ => false
+    } noraise {
+      _ => true
+    }
+    assert_false(chunked, msg="chunks: \{c.0}")
   }
 }
 

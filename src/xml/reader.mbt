@@ -169,12 +169,27 @@ pub(all) enum Event {
 /// UTF-8 の XML のバイト列を前から読み、出来事を1つずつ返す。BOM は渡す前に外す。
 /// 木を作らないので、大きなシートを読むときや、変えたセルの所だけを差し替えて書き戻すときに使う。
 /// WHY 文字列でなくバイト列を読む: 10MB ほどのシートを UTF-16 の String にすると、2 倍の大きさを一時に取る。
-/// 出来事の位置は `event_start` と `event_end` で分かる（バイトの位置）。元のバイト列のその範囲が、出来事の書かれたままの形。
+/// 出来事の位置は `event_start` と `event_end` で分かる（文書の頭からのバイトの位置）。元のバイト列のその範囲が、出来事の書かれたままの形。
 /// 整形式（タグの対応、属性の重複、参照の綴り、根の要素が1つ、UTF-8 と XML 1.0 の Char）は読みながら確かめ、破れていれば XmlError。
+///
+/// 文書を塊に分けて渡すこともできる（`Reader::streaming`、`feed`、`step`）。読み手は、読み終えていない残りと
+/// 新しい塊をつないだ窓（src）だけを持つ。窓は塊を受け取るたびに新しく作り、前の窓は書き換えないので、
+/// 前に返した出来事のバイト列は、その後に塊を受け取っても同じに読める。
+/// WHY: 展開すると 10MB ほどになるシートの部品を、全部を展開せずに読むため。
 struct Reader {
-  src : BytesView
+  /// 窓。文書の [base, base + src.length()) の部分
+  mut src : BytesView
+  /// 窓の頭の、文書の頭からの位置
+  mut base : Int32
+  /// 最後の塊まで受け取ったか。受け取る前は、窓の終わりで切れた出来事を断らずに NeedMore にする
+  mut final_ : Bool
+  /// 窓を作り直しても残す位置（文書の頭から）。`view` で切り出す範囲の頭
+  mut keep_from : Int32?
+  /// 窓の中の位置
   mut pos : Int32
   mut ev_start : Int32
+  /// 開いている要素の名前。窓を指すので、指している窓は要素が閉じるまで捨てられない。
+  /// 窓を書き換えずに作り直す決まりがあるので、塊を受け取った後も名前は同じに読める（窓を使い回すと壊れる）
   stack : Array[BytesView]
   /// read_start_tag が属性の名前の位置を控える（タグごとに空にして使い回す）
   names : Array[Int32]
@@ -183,9 +198,13 @@ struct Reader {
 }
 
 ///|
+/// 文書を丸ごと読む読み手。最後の塊を 1 つ受け取った読み手と同じ。
 pub fn Reader::Reader(src : BytesView) -> Reader {
   {
     src,
+    base: 0,
+    final_: true,
+    keep_from: None,
     pos: 0,
     ev_start: 0,
     stack: [],
@@ -196,15 +215,69 @@ pub fn Reader::Reader(src : BytesView) -> Reader {
 }
 
 ///|
+/// 塊を `feed` で受け取りながら読む読み手。まだ何も受け取っていない。
+pub fn Reader::streaming() -> Reader {
+  { ..Reader(b""), final_: false, }
+}
+
+///|
+/// `step` の答え。
+pub(all) enum Step {
+  /// 次の出来事
+  Ev(Event)
+  /// 次の出来事が窓の中で終わらない。`feed` で次の塊を渡してから、もう一度 `step` を呼ぶ
+  NeedMore
+  /// 文書の終わり
+  End
+}
+
+///|
+/// 次の塊を渡す。last は、それが最後の塊か。`step` が NeedMore を返した後か、読み始める前に呼ぶ。
+/// more は写すので、呼んだ後に書き換えてよい。
+/// 窓は、読み終えていない出来事の頭（keep があればそこ）から後ろを写し直す。1 つの出来事（大きな文字データ、
+/// keep で残す子）が長いほど、塊ごとに写す量が増える。壊れた出来事も、最後の塊までは NeedMore になるので、
+/// 壊れた所から後ろを全部窓に溜めてから断る。どちらも xlsx のシートでは、壊れたか稀なブックでしか起きない。
+pub fn Reader::feed(self : Reader, more : BytesView, last~ : Bool) -> Unit {
+  guard !self.final_ else { abort("feed after the last chunk") }
+  // 窓の中で残す所の頭。読み終えていない所か、keep の所の早い方
+  let cut = match self.keep_from {
+    Some(k) => if k - self.base < self.pos { k - self.base } else { self.pos }
+    None => self.pos
+  }
+  let rest = self.src[cut:]
+  let next = FixedArray::make(rest.length() + more.length(), b'\x00')
+  next.blit_from_bytesview(0, rest)
+  next.blit_from_bytesview(rest.length(), more)
+  self.src = next.unsafe_reinterpret_as_bytes()
+  self.base += cut
+  self.pos -= cut
+  self.ev_start -= cut
+  self.final_ = last
+}
+
+///|
+/// 窓を作り直しても、文書の at から先を残す。None で残すのをやめる。
+/// at から後の出来事を、終わってから `view` でまとめて切り出すときに使う。
+pub fn Reader::keep(self : Reader, at : Int32?) -> Unit {
+  self.keep_from = at
+}
+
+///|
+/// 文書の [start, end) のバイト列。窓の中（読み終えていない所か、keep で残した所）にある範囲だけを切れる。
+pub fn Reader::view(self : Reader, start : Int32, end : Int32) -> BytesView {
+  self.src[start - self.base:end - self.base]
+}
+
+///|
 /// 直前に返した出来事の、元のバイト列での始まり。
 pub fn Reader::event_start(self : Reader) -> Int32 {
-  self.ev_start
+  self.base + self.ev_start
 }
 
 ///|
 /// 直前に返した出来事の、元のバイト列での終わり（その次の位置）。
 pub fn Reader::event_end(self : Reader) -> Int32 {
-  self.pos
+  self.base + self.pos
 }
 
 ///|
@@ -239,7 +312,7 @@ fn Reader::check_chars(
 
 ///|
 fn Reader::fail(self : Reader, message : String, at? : Int32) -> XmlError {
-  XmlError(offset=at.unwrap_or(self.pos), message~)
+  XmlError(offset=self.base + at.unwrap_or(self.pos), message~)
 }
 
 ///|
@@ -253,22 +326,60 @@ fn Reader::peek(self : Reader, offset : Int32) -> Int32 {
 }
 
 ///|
-fn Reader::view(self : Reader, start : Int32, end : Int32) -> BytesView {
+/// 窓の中の位置で切る。
+fn Reader::in_window(self : Reader, start : Int32, end : Int32) -> BytesView {
   self.src.unsafe_view(start~, end~)
 }
 
 ///|
 fn Reader::starts_with(self : Reader, s : Bytes) -> Bool {
-  self.view(self.pos, self.src.length()).has_prefix(s)
+  self.in_window(self.pos, self.src.length()).has_prefix(s)
 }
 
 ///|
-/// 次の出来事。文書の終わりでは None。
+/// 次の出来事。文書の終わりでは None。塊を受け取りながら読む読み手では `step` を使う。
 pub fn Reader::next(self : Reader) -> Event? raise XmlError {
+  match self.step() {
+    Ev(e) => Some(e)
+    End => None
+    NeedMore => raise self.fail("more input is needed")
+  }
+}
+
+///|
+/// 次の出来事か、次の塊が要ることか、文書の終わり。
+/// 最後の塊を受け取る前は、窓の終わりで切れた出来事を断らずに NeedMore を返し、状態をその出来事の頭に戻す。
+/// 本当に壊れた出来事も、最後の塊を受け取るまでは NeedMore になり、受け取った後に同じ読みで断る。
+pub fn Reader::step(self : Reader) -> Step raise XmlError {
+  self.ev_start = self.pos
+  if self.final_ {
+    return match self.read_event() {
+      Some(e) => Ev(e)
+      None => End
+    }
+  }
+  // 断った読みが変える状態は seen_doctype だけ（積むのと降ろすのは、読みが通ってから）
+  let seen_doctype = self.seen_doctype
+  let ev = self.read_event() catch { _ => None }
+  match ev {
+    // 文字データは次の `<` で終わる。窓の終わりまで続いたら、続きがあるかもしれない
+    Some(Text(_)) if self.pos >= self.src.length() => ()
+    Some(e) => return Ev(e)
+    // 窓が尽きたか、窓の終わりで切れて読めなかった
+    None => ()
+  }
+  self.pos = self.ev_start
+  self.seen_doctype = seen_doctype
+  NeedMore
+}
+
+///|
+/// 窓の中の次の出来事を読む。窓が尽きたら None。
+fn Reader::read_event(self : Reader) -> Event? raise XmlError {
   let src = self.src
   let n = src.length()
-  self.ev_start = self.pos
   if self.pos >= n {
+    guard self.final_ else { return None }
     if self.stack.length() > 0 {
       let open = self.stack[self.stack.length() - 1]
       raise self.fail("unclosed element <\{utf8_string(open)}>")
@@ -326,7 +437,7 @@ fn Reader::read_text(self : Reader) -> Event raise XmlError {
     i += self.char_len(i, c)
   }
   self.pos = i
-  Text(self.view(start, i))
+  Text(self.in_window(start, i))
 }
 
 ///|
@@ -340,7 +451,7 @@ fn Reader::check_reference(self : Reader, at : Int32) -> Int32 raise XmlError {
   } nobreak {
     raise self.fail("bad reference", at~)
   }
-  let text = @utf8.decode_lossy(self.view(at, semi + 1))
+  let text = @utf8.decode_lossy(self.in_window(at, semi + 1))
   match decode_reference(text, 0) {
     Some((_, next)) if next == text.length() => semi + 1
     _ => raise self.fail("bad reference", at~)
@@ -388,7 +499,7 @@ fn Reader::read_name(self : Reader) -> BytesView raise XmlError {
   while self.name_char_len(false) is len && len > 0 {
     self.pos += len
   }
-  self.view(start, self.pos)
+  self.in_window(start, self.pos)
 }
 
 ///|
@@ -492,8 +603,11 @@ fn Reader::read_start_tag(self : Reader) -> Event raise XmlError {
   if !self_closing {
     self.stack.push(name)
   }
-  let attr_text = self.view(attrs_start, attrs_end)
-  let tail = self.view(attrs_end, self.pos - (if self_closing { 2 } else { 1 }))
+  let attr_text = self.in_window(attrs_start, attrs_end)
+  let tail = self.in_window(
+    attrs_end,
+    self.pos - (if self_closing { 2 } else { 1 }),
+  )
   StartTag({ name, attr_text, tail, self_closing, })
 }
 
@@ -504,18 +618,22 @@ fn Reader::read_end_tag(self : Reader) -> Event raise XmlError {
   let name = self.read_name()
   let tail_start = self.pos
   self.skip_space()
-  let tail = self.view(tail_start, self.pos)
+  let tail = self.in_window(tail_start, self.pos)
   guard self.peek(0) == '>' else { raise self.fail("expected >") }
   self.pos += 1
-  guard self.stack.pop() is Some(open) else {
+  // 合っているのを確かめてから降ろす。断るときに積んだものを変えないので、step は読みの前に戻せる
+  let depth = self.stack.length()
+  guard depth > 0 else {
     raise self.fail("end tag </\{utf8_string(name)}> without a start tag", at~)
   }
+  let open = self.stack[depth - 1]
   guard open == name else {
     raise self.fail(
       "end tag </\{utf8_string(name)}> does not match <\{utf8_string(open)}>",
       at~,
     )
   }
+  self.stack.unsafe_pop() |> ignore
   EndTag(name~, tail~)
 }
 
@@ -526,7 +644,7 @@ fn Reader::find(
   end : Bytes,
   what : String,
 ) -> Int32 raise XmlError {
-  match self.view(self.pos, self.src.length()).find(end) {
+  match self.in_window(self.pos, self.src.length()).find(end) {
     Some(i) => self.pos + i
     None => raise self.fail("unclosed \{what}")
   }
@@ -537,11 +655,11 @@ fn Reader::read_comment(self : Reader) -> Event raise XmlError {
   self.pos += 4
   let start = self.pos
   let end = self.find(b"--", "comment")
-  guard self.view(end, self.src.length()).has_prefix(b"-->") else {
+  guard self.in_window(end, self.src.length()).has_prefix(b"-->") else {
     raise self.fail("-- is not allowed in a comment", at=end)
   }
   self.pos = end + 3
-  let body = self.view(start, end)
+  let body = self.in_window(start, end)
   self.check_chars(body, start)
   Comment(body)
 }
@@ -555,7 +673,7 @@ fn Reader::read_cdata(self : Reader) -> Event raise XmlError {
   let start = self.pos
   let end = self.find(b"]]>", "CDATA section")
   self.pos = end + 3
-  let body = self.view(start, end)
+  let body = self.in_window(start, end)
   self.check_chars(body, start)
   CData(body)
 }
@@ -571,10 +689,10 @@ fn Reader::read_pi(self : Reader) -> Event raise XmlError {
   }
   let end = self.find(b"?>", "processing instruction")
   self.pos = end + 2
-  let rest = self.view(rest_start, end)
+  let rest = self.in_window(rest_start, end)
   self.check_chars(rest, rest_start)
   if target is [b'x' | b'X', b'm' | b'M', b'l' | b'L'] {
-    guard target == b"xml" && at == 0 else {
+    guard target == b"xml" && self.base + at == 0 else {
       raise self.fail("the XML declaration must be at the start", at~)
     }
     return Decl(rest)
@@ -611,7 +729,7 @@ fn Reader::read_doctype(self : Reader) -> Event raise XmlError {
       depth -= 1
     } else if c == '>' && depth == 0 {
       self.pos += 1
-      let body = self.view(start, self.pos - 1)
+      let body = self.in_window(start, self.pos - 1)
       self.check_chars(body, start)
       return Doctype(body)
     }
