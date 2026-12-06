@@ -264,7 +264,6 @@ fn apply_rows(
       edits.restore(d.records)
       for log in edits.both_logs() {
         log.removed.retain(r => r.version != v)
-        log.drop_undone(state)
       }
     }
     (None, Some(cells)) =>

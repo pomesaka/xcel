@@ -3,8 +3,10 @@
 /// GET /api/agent-changes で相手に見せる。2 つは同じ決まりで、書き手の向きだけが逆。
 /// - セルは、最初に書く直前の中身を before に残す（2 回目からは最初の before のまま。track）。最後に書いた書き込みの版も
 ///   残し、画面と changes の読み手は同じ版のセルを 1 回の書き込みとしてまとめる
-/// - 今の中身が before に戻ったセル（書いてから元に戻した）は一覧に出さない（pending_changes）。削除と移動を
-///   元に戻した後は記録からも捨てる（drop_undone）
+/// - 今の中身が before に戻ったセル（書いてから元に戻した）は一覧に出さない（pending_changes）。記録からは捨てない。
+///   削除、移動、並べ替え、値の書き込みを元に戻すときは、操作の前に控えた記録をそのまま書き戻す（restore）。
+///   中身が before と同じかで捨てると、ほかの操作（列の挿入で式の範囲が広がった、など）でたまたま同じになっていた
+///   記録まで消え、その操作を元に戻したときに戻らない
 /// - 相手が上書きしたセルは外れる（forget。人の中身が残っているかでなく、最後に書いたのが誰かで決める）
 /// - 消した行、列、セルの帯は removed に入れ、行の編集とシートの編集には両方の記録を同じに合わせる
 priv struct ChangeLog {
@@ -189,24 +191,22 @@ fn Edits::keep_records(
   records : RecordSnapshot,
   undoes~ : Int32?,
   only~ : Array[@calc.CellKey]? = None,
-  state : State,
 ) -> Unit {
   let found = undoes.bind(v => {
     self.kept_records.search_by(k => k.version == v && self.same_layout(v))
   })
   if found is Some(k) {
-    let records = self.kept_records[k].records
-    self.restore(
-      match only {
-        Some(keys) => records.only(keys)
-        None => records
-      },
-    )
-    for log in self.both_logs() {
-      log.drop_undone(state)
+    let records = match only {
+      Some(keys) => self.kept_records[k].records.only(keys)
+      None => self.kept_records[k].records
     }
+    self.restore(records)
     self.kept_records.remove(k) |> ignore
   }
+  // 同じ版の控えは、後のもので置き換える。移動と並べ替えを元に戻す本文の restore は、同じ版の set（apply_restore）として
+  // 先に控えを積むが、移動と並べ替えの控えはその前に取ってあり、restore のセルも含む。残すと、やり直し（undoes がこの版）が
+  // 先に積んだ restore の控えを拾い、移動が触ったほかのセルの記録を書き戻さない
+  self.kept_records.retain(k => k.version != version)
   self.kept_records.push({ version, records, })
   if self.kept_records.length() > KEPT_FOR_UNDO {
     self.kept_records.remove(0) |> ignore
