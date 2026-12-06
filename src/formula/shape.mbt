@@ -10,12 +10,25 @@
 /// 正しく読めた式を、読んだ位置で of にしてから同じ位置で at に戻すと、元の式と等しい。
 pub struct FormulaShape {
   priv relative : Expr
+  /// 戻した式を綴りに直して読み直すと、同じ木になるか（ShapeTable::guess が最初の 1 回だけ確かめる）
+  priv mut reprint : Reprint
+}
+
+///|
+/// 戻した式を綴りに直して読み直したときの木。
+priv enum Reprint {
+  /// まだ確かめていない
+  Unchecked
+  /// 戻した式と同じ木になった
+  Same
+  /// 違う木になった。この形では、綴りが同じでも読むのを省かない
+  Differs
 }
 
 ///|
 /// at のセルに書かれた式 e の形。
 pub fn FormulaShape::of(e : Expr, at : @core.CellRef) -> FormulaShape {
-  { relative: offset_refs(e, -at.row, -at.col), }
+  { relative: offset_refs(e, -at.row, -at.col), reprint: Unchecked, }
 }
 
 ///|
@@ -37,6 +50,32 @@ pub struct ShapeTable {
 ///|
 pub fn ShapeTable::new() -> ShapeTable {
   { buckets: Map([]), last_in_col: [], }
+}
+
+///|
+/// 式を読まずに、at のセルの綴り text の式と形を当てる。同じ列で最後に引いた形を at に戻し、綴りに直して text と同じなら
+/// それを返す。当たらなければ None（呼ぶ側が読んで intern する）。
+/// WHY: 下へ写した式は同じ列の上のセルと同じ形で、戻して綴りに直すほうが読むより軽い。実際のブックの共有の式の組の残り
+/// 5,518 セルで、読むのが 16.9ms、戻して綴りに直して比べるのが 5.0ms だった（2026-12-06）。
+/// 綴りが同じでも、読み直した木が戻した木と同じとは限らないので、形ごとに最初の 1 回だけ読んで比べ、違えば
+/// その形では当てない（Reprint::Differs）。
+/// 当てるのは同じ列の形だけなので、戻した式の列はシートの外へ出ない。行が上へ出た式は綴りが違うので当たらない。
+pub fn ShapeTable::guess(
+  self : ShapeTable,
+  text : String,
+  at : @core.CellRef,
+) -> (Expr, FormulaShape)? {
+  let cols = self.last_in_col
+  guard at.col < cols.length() && cols[at.col] is Some(f) else { return None }
+  guard !(f.reprint is Differs) else { return None }
+  let e = f.at(at)
+  guard e.to_formula() == text else { return None }
+  if f.reprint is Unchecked {
+    let same = (parse(text) catch { _ => Missing }) == e
+    f.reprint = if same { Same } else { Differs }
+    guard same else { return None }
+  }
+  Some((e, f))
 }
 
 ///|

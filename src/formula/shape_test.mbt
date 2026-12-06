@@ -52,3 +52,64 @@ test "置き場は、ずらして同じになる式を 1 つの形にまとめ�
     assert_eq(table.length(), if same { 1 } else { 2 }, msg="\{t1} と \{t2}")
   }
 }
+
+///|
+/// 乱数で式の綴りを作る。相対と絶対の参照、範囲、列全体、数、文字列、関数、演算子を混ぜる。
+fn gen_formula(rng : @random.Rand, depth : Int32) -> String {
+  let cell = () => {
+    let c = @core.col_to_letters(rng.int(limit=6))
+    let r = (rng.int(limit=40) + 1).to_string()
+    let d1 = if rng.int(limit=3) == 0 { "$" } else { "" }
+    let d2 = if rng.int(limit=3) == 0 { "$" } else { "" }
+    d1 + c + d2 + r
+  }
+  let leaf = () => {
+    match rng.int(limit=6) {
+      0 => (rng.int(limit=100) + 1).to_string()
+      1 => "\"t\{rng.int(limit=9)}\""
+      2 => cell() + ":" + cell()
+      3 => "Sheet2!" + cell()
+      4 => "$B:$B"
+      _ => cell()
+    }
+  }
+  if depth <= 0 {
+    return leaf()
+  }
+  match rng.int(limit=5) {
+    0 => "SUM(\{gen_formula(rng, depth - 1)},\{gen_formula(rng, depth - 1)})"
+    1 =>
+      "IF(\{gen_formula(rng, depth - 1)}>0,\{gen_formula(rng, depth - 1)},\{leaf()})"
+    2 => "\{gen_formula(rng, depth - 1)}+\{gen_formula(rng, depth - 1)}"
+    3 => "(\{gen_formula(rng, depth - 1)})*2"
+    _ => leaf()
+  }
+}
+
+///|
+test "下へ写した式は、当てた道でも読んだ道でも同じ木になる" {
+  let rng = @random.Rand::chacha8(seed=b"xcel-formula-shape-guess-seed-32")
+  let mut guessed = 0
+  for _ in 0..<200 {
+    let base = @formula.parse(gen_formula(rng, 3))
+    let col = rng.int(limit=4)
+    let top = rng.int(limit=50)
+    let table = @formula.ShapeTable::new()
+    // 下へ写した式（xlsx の共有の式の展開と同じく、基準の式をずらして綴りに直す）
+    for k in 0..<8 {
+      let at : @core.CellRef = { row: top + k, col, }
+      let text = base.shift(k, 0).to_formula()
+      let read = @formula.parse(text)
+      match table.guess(text, at) {
+        Some((e, f)) => {
+          guessed += 1
+          assert_eq(e, read, msg=text)
+          assert_true(physical_equal(table.intern(read, at), f), msg=text)
+        }
+        None => table.intern(read, at) |> ignore
+      }
+    }
+  }
+  // 当てる道を通ったことを確かめる（通らなければ、上の比べは何も確かめていない）
+  assert_true(guessed > 500)
+}
