@@ -388,7 +388,8 @@ fn pending_within(
 ///|
 /// 人の行か列の編集で、人が書かずに変わったセルを人の変更の記録に入れる。編集を当てて記録をずらした後に呼ぶ。
 /// - 削除: 参照が消えて意味の変わった式（cut_by_delete）。番地が詰まっただけの式は入れない（changes の removed で分かる）
-/// - 挿入: 足した行か列に入った中身（表の中に入れた列の見出しの Column1 など）。before は空
+/// - 挿入: 足した列に入った表の見出し（Column1 など）。before は空。表に足した行の計算列の式は入れない（挿入 1 件の
+///   一部で、見出しと違い、エージェントが式で名指す列の名前を変えない）
 fn record_human_lines(
   state : State,
   pending : Map[@calc.CellKey, @view.Entry],
@@ -409,7 +410,8 @@ fn record_human_lines(
       }
     (Insert(..), _) =>
       for p in sheet.cells_within(lines_range(edit)) {
-        if human_entry(state, sheet, p.0) != Value(Empty) {
+        if header_column(sheet, p.0) is Some(_) &&
+          human_entry(state, sheet, p.0) != Value(Empty) {
           track_human(pending, { sheet: sheet.name(), at: p.0, }, Value(Empty))
         }
       }
