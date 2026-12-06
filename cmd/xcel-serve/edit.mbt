@@ -805,3 +805,16 @@ fn Edits::same_layout(self : Edits, b : Int32) -> Bool {
   }
   self.same_rows.contains(at)
 }
+
+///|
+/// 版を上げた変更を開いている画面へ流す SSE の 1 つ（`event: <name>`）。data は返事に、書いた画面の client（CLI は ""）を
+/// 足したもの。版を上げる event はどれもここで組む（画面がほかの書き手の変更を光らせるのに client を読むので、種類ごとに
+/// 組むと足し漏れた種類だけ光らない）。
+fn change_event(name : String, reply : Json, client : String) -> String {
+  let data = match reply {
+    Object(o) => o.copy()
+    _ => Map([])
+  }
+  data["client"] = Json::string(client)
+  "event: \{name}\ndata: " + Json::object(data).stringify() + "\n\n"
+}

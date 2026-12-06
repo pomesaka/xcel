@@ -505,7 +505,7 @@ fn send_fit(
   // 値の歩は先に積み、高さの返事で同じ歩を差し替える（返事を待つ間に次の書き込みの歩が積まれても、順が入れ替わらない）
   app.history.wrote(step)
   app.writing += 1
-  post_json(path, app.token, json.stringify(), fn(status, text) {
+  post_json(path, app.token, app.client, json.stringify(), fn(status, text) {
     app.writing -= 1
     let reply = @json.parse(text) catch { _ => Json::null() }
     if status == 200 {
@@ -547,7 +547,10 @@ fn send_step(
   note? : String,
 ) -> Unit {
   app.writing += 1
-  post_json(api.path(), app.token, body.stringify(), fn(status, text) {
+  post_json(api.path(), app.token, app.client, body.stringify(), fn(
+    status,
+    text,
+  ) {
     app.writing -= 1
     // 待たせていた元に戻すとやり直すを、この返事を列に積んだ後で 1 つずつ流す
     defer (if app.writing == 0 && !app.queued_reverts.is_empty() {
@@ -1284,7 +1287,7 @@ fn send_lines(
       return
     }
     let (path, body) = items[i]
-    post_json(path, app.token, body.stringify(), fn(status, text) {
+    post_json(path, app.token, app.client, body.stringify(), fn(status, text) {
       let reply = @json.parse(text) catch { _ => Json::null() }
       if status != 200 {
         app.writing -= 1

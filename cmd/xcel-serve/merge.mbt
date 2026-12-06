@@ -115,11 +115,11 @@ fn merge_blocking(sheet : @core.Sheet, range : @core.Range) -> Blocking {
 
 ///|
 /// SSE の event: merge の 1 件。data は返事に op（"merge" か "unmerge"）を足したもの。
-fn merge_event(reply : Json, op : @view.MergeOp) -> String {
+fn merge_event(reply : Json, op : @view.MergeOp, client : String) -> String {
   let data = match reply {
     Object(o) => o.copy()
     _ => {}
   }
   data["op"] = Json::string(@view.merge_op_name(op))
-  "event: merge\ndata: " + Json::object(data).stringify() + "\n\n"
+  change_event("merge", Json::object(data), client)
 }

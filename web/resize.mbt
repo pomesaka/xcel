@@ -494,43 +494,46 @@ fn send_size(
     spans,
     base: Some(app.version),
   }
-  post_json(@view.size_path(axis), app.token, body.to_json().stringify(), fn(
-    status,
-    text,
-  ) {
-    let reply = @json.parse(text) catch { _ => Json::null() }
-    if status != 200 {
-      let what = if axis is Cols { "列の幅" } else { "行の高さ" }
-      app.edit_error = "\{what}を変えられなかった（\{status}）: " +
-        str(field(reply, "error")).unwrap_or(text)
-      show_errors(app)
-      reload_layout(app, sv.name)
-      return
-    }
-    note_version(app, reply)
-    let skipped = match field(reply, "skipped") {
-      Some(Array(list)) => list.length()
-      _ => 0
-    }
-    if line_step_of_reply(
-        @view.size_path(axis),
-        body.to_json(),
-        reply,
-        layout=app.layout,
-      )
-      is Some(step) {
-      app.history.wrote(Lines(step))
-    }
-    // expect を付けて送る（中身に合わせた行の高さ）と、送った後にほかで変わった行はサーバーが書かずに skipped に返す
-    let what = if axis is Cols { "列" } else { "行" }
-    let msg = if skipped > 0 {
-      "ほかで大きさが変わったので、\{skipped} か所の\{what}は変えなかった。もう一度合わせ直す"
-    } else {
-      ""
-    }
-    if app.edit_error != msg {
-      app.edit_error = msg
-      show_errors(app)
-    }
-  })
+  post_json(
+    @view.size_path(axis),
+    app.token,
+    app.client,
+    body.to_json().stringify(),
+    fn(status, text) {
+      let reply = @json.parse(text) catch { _ => Json::null() }
+      if status != 200 {
+        let what = if axis is Cols { "列の幅" } else { "行の高さ" }
+        app.edit_error = "\{what}を変えられなかった（\{status}）: " +
+          str(field(reply, "error")).unwrap_or(text)
+        show_errors(app)
+        reload_layout(app, sv.name)
+        return
+      }
+      note_version(app, reply)
+      let skipped = match field(reply, "skipped") {
+        Some(Array(list)) => list.length()
+        _ => 0
+      }
+      if line_step_of_reply(
+          @view.size_path(axis),
+          body.to_json(),
+          reply,
+          layout=app.layout,
+        )
+        is Some(step) {
+        app.history.wrote(Lines(step))
+      }
+      // expect を付けて送る（中身に合わせた行の高さ）と、送った後にほかで変わった行はサーバーが書かずに skipped に返す
+      let what = if axis is Cols { "列" } else { "行" }
+      let msg = if skipped > 0 {
+        "ほかで大きさが変わったので、\{skipped} か所の\{what}は変えなかった。もう一度合わせ直す"
+      } else {
+        ""
+      }
+      if app.edit_error != msg {
+        app.edit_error = msg
+        show_errors(app)
+      }
+    },
+  )
 }

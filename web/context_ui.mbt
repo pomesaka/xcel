@@ -336,7 +336,7 @@ fn post_line(
   body : Json,
   what~ : String = "行か列",
 ) -> Unit {
-  post_json(path, app.token, body.stringify(), fn(status, text) {
+  post_json(path, app.token, app.client, body.stringify(), fn(status, text) {
     let reply = @json.parse(text) catch { _ => Json::null() }
     if status != 200 {
       app.edit_error = "\{what}を変えられなかった（\{status}）: " +
