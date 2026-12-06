@@ -269,6 +269,27 @@ fn apply_set(
         }
       None => old_style
     }
+    // 改行のある文字を打ったら、折り返しを当てる（⌥Enter で入れた改行が格子に見えるように）。打った形の書式（Typed）と同じく、
+    // 書式を戻す書き込み（Restore、Set）では当てず、書式を足せないブック（styles.xml が無い）では値だけを書く
+    // FIXME: Excel が Alt+Enter のセルに折り返しを当てることは、Microsoft の文書で確かめていない
+    let style = match (w.entry, w.style) {
+      (Value(Text(t)), None | Some(Typed(_))) if t.contains("\n") &&
+        state.opened.can_add_formats() =>
+        match styles.cell_formats.get(style) {
+          Some({ wrap: true, .. }) => style
+          _ =>
+            styles
+            .with_format(style, {
+              num_fmt: None,
+              bold: None,
+              fill: None,
+              horizontal: None,
+              wrap: Some(true),
+            })
+            .unwrap_or(style)
+        }
+      _ => style
+    }
     let cell : @core.Cell = match w.entry {
       Formula(f) =>
         // Excel 365 と同じく、打った式は結果が配列なら範囲へこぼす
