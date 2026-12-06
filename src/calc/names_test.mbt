@@ -49,12 +49,15 @@ test "名前の LAMBDA を呼ぶ式は計算し、本体が読むセルを書け
       ("C3", F("BROKEN(1)", n(7.0))),
       ("C4", F("WEB(1)", n(8.0))),
       ("C5", F("LET(f,LAMBDA(x,x*2),f(A1))", n(0.0))),
+      // 値として使う名前の中の実装していない関数も数える
+      ("C6", F("W&\"\"", n(9.0))),
     ],
     names=[
       ("TOCELSIUS", None, "_xlfn.LAMBDA(_xlpm.temp,(5/9)*(_xlpm.Temp-32))"),
       ("ADDB", None, "LAMBDA(x,x+Sheet1!$B$1)"),
       ("BROKEN", None, "LAMBDA(x,"),
       ("WEB", None, "LAMBDA(x,WEBSERVICE(x))"),
+      ("W", None, "WEBSERVICE(\"x\")"),
     ],
   )
   let calc = @calc.Calc::new(book, today=0)
@@ -64,8 +67,9 @@ test "名前の LAMBDA を呼ぶ式は計算し、本体が読むセルを書け
   assert_eq(value(book, "C5"), n(208.0))
   // 読めない名前は呼ぶ名前のまま、名前の中の未実装の関数はその名前で知らせ、保存された値を残す
   assert_eq(r.skipped, [
-    (key("C3"), Unimplemented(["BROKEN"])),
+    (key("C3"), UnreadableName(["BROKEN"])),
     (key("C4"), Unimplemented(["WEBSERVICE"])),
+    (key("C6"), Unimplemented(["WEBSERVICE"])),
   ])
   assert_eq(value(book, "C3"), n(7.0))
   // 本体が読むセルを書けば、名前を呼ぶ式も計算し直す

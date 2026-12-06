@@ -56,6 +56,7 @@ async fn main {
   let skipped : @hashset.HashSet[@calc.CellKey] = @hashset.HashSet([])
   let unimplemented : Map[String, Int32] = Map([])
   let mut unparsable = 0
+  let mut unreadable_names = 0
   for e in report.skipped {
     skipped.insert(e.0)
     match e.1 {
@@ -64,6 +65,8 @@ async fn main {
           bump(unimplemented, n)
         }
       Unparsable(_) => unparsable += 1
+      // 名前はブックの値なので出さず、数だけを数える
+      UnreadableName(_) => unreadable_names += 1
     }
   }
   let circular : @hashset.HashSet[@calc.CellKey] = @hashset.HashSet([])
@@ -220,7 +223,7 @@ async fn main {
   println("一致: \{matched}")
   println("食い違い: \{mismatched.length()}（うち根 \{roots}）")
   println(
-    "評価しなかった: \{skipped.length()}（読めない \{unparsable}）",
+    "評価しなかった: \{skipped.length()}（読めない \{unparsable}、読めない名前を使う \{unreadable_names}）",
   )
   println("循環: \{circular.length()}")
   print_counts("食い違いの根の関数", by_function)

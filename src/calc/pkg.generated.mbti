@@ -51,6 +51,7 @@ pub(all) struct Report {
 pub(all) enum Skip {
   Unimplemented(Array[String])
   Unparsable(String)
+  UnreadableName(Array[String])
 }
 
 #derive(Eq, @debug.Debug)

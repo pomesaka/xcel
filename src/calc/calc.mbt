@@ -14,6 +14,18 @@ pub(all) enum Skip {
   Unimplemented(Array[String])
   /// 式を読めない（読めなかった理由）
   Unparsable(String)
+  /// ブックにあるが式を読めない定義された名前を使っている（名前。括弧の無い和で書かれた印刷範囲など）。
+  /// 名前の中の参照が分からないので、どのセルを書いても古いかもしれない式になる
+  UnreadableName(Array[String])
+}
+
+///|
+/// 式が使う、計算できないもの（Calc::missing が集める）。
+priv struct Missing {
+  /// 実装していない関数
+  functions : Array[String]
+  /// ブックにあるが読めない定義された名前
+  names : Array[String]
 }
 
 ///|
@@ -364,13 +376,16 @@ fn Calc::register(self : Calc, key : CellKey, formula : @core.Formula) -> Unit {
     reads_clock = reads_clock || e.reads_clock()
     has_dynamic = has_dynamic || e.has_dynamic_refs()
   })
-  let missing = self.missing_functions(key.sheet, expr, [])
-  if missing.length() > 0 {
-    // missing の中のブックにある名前は、読めない名前（読める名前は中をたどり、名前自身は入らない）
-    let unreadable_name = missing
-      .iter()
-      .any(m => self.name_text(key.sheet, m) is Some(_))
-    let reads = if is_volatile || has_dynamic || unreadable_name {
+  let missing = self.missing(key.sheet, expr, [])
+  if missing.names.length() > 0 {
+    self.skipped[key] = {
+      reason: UnreadableName(missing.names),
+      reads: Anything,
+    }
+    return
+  }
+  if missing.functions.length() > 0 {
+    let reads = if is_volatile || has_dynamic {
       Anything
     } else {
       for p in precedents {
@@ -378,7 +393,7 @@ fn Calc::register(self : Calc, key : CellKey, formula : @core.Formula) -> Unit {
       }
       Known(precedents)
     }
-    self.skipped[key] = { reason: Unimplemented(missing), reads, }
+    self.skipped[key] = { reason: Unimplemented(missing.functions), reads, }
     return
   }
   let span = (kind : SpanKind, r : @core.Range) => {
@@ -449,16 +464,20 @@ fn Calc::collect_precedents(
 ///|
 /// 式が使う、実装していない関数と読めない名前。名前で呼ぶ関数がブックの定義された名前（名前の管理に置いた LAMBDA）で、
 /// その式を読めれば、実装していない関数でなく、名前の式の中の実装していない関数を数える。値として使う名前も、読めれば
-/// 中をたどる。ブックにあるが式を読めない名前（括弧の無い和で書かれた印刷範囲など）は、その名前を数える（計算しない式にし、
+/// 中をたどる。ブックにあるが式を読めない名前（括弧の無い和で書かれた印刷範囲など）は names に入る（計算しない式にし、
 /// 保存された値を残す）。ブックに無い名前は数えない（Excel と同じく #NAME? になる）。
-fn Calc::missing_functions(
+fn Calc::missing(
   self : Calc,
   sheet : String,
   expr : @formula.Expr,
   seen : Array[String],
-) -> Array[String] {
-  let out = []
-  let add = (m : String) => if !out.contains(m) { out.push(m) }
+) -> Missing {
+  let out : Missing = { functions: [], names: [], }
+  let add = (to : Array[String], m : String) => {
+    if !to.contains(m) {
+      to.push(m)
+    }
+  }
   let called = expr.unimplemented_functions()
   for name in [..called, ..expr.defined_names()] {
     let lower = name.to_lower()
@@ -467,12 +486,14 @@ fn Calc::missing_functions(
         match self.parse_name(text) {
           Some(e) if !seen.contains(lower) => {
             seen.push(lower)
-            self.missing_functions(sheet, e, seen).each(add)
+            let inner = self.missing(sheet, e, seen)
+            inner.functions.each(m => add(out.functions, m))
+            inner.names.each(m => add(out.names, m))
           }
           Some(_) => ()
-          None => add(name)
+          None => add(out.names, name)
         }
-      None => if called.contains(name) { add(name) }
+      None => if called.contains(name) { add(out.functions, name) }
     }
   }
   out
@@ -480,7 +501,7 @@ fn Calc::missing_functions(
 
 ///|
 /// 定義された名前を、大文字小文字を区別せずに引く。シートに限った名前を、ブック全体の名前より先に使う。
-/// 読めない名前の式は無いものとして扱い、#NAME? になる（その名前を使う式は missing_functions が計算しない式にする）。
+/// 読めない名前の式は無いものとして扱い、#NAME? になる（その名前を使う式は Calc::missing が計算しない式にする）。
 fn Calc::defined_name(
   self : Calc,
   sheet : String,
