@@ -14,16 +14,30 @@ priv struct EditClash {
   at : @core.CellRef
   /// 最後に書いた書き手
   author : Author
-  /// 確定で expect に付ける中身。最初は打ち始めたときの中身（最初に届いた written の before）、断られた後は断りの now
-  expect : @view.Entry
   /// 届いた今の中身（最後に届いた written の after か、断りの now）
   now : @view.Entry
+  /// 人が札を見たか。確定で expect に付ける中身はここから決まる（commit_expect）
+  seen : ClashSeen
+}
+
+///|
+/// 人が札を見たか。札が出た後に人がキーを 1 つでも打っていれば、札を見て打ち続けたとみなし、次の確定は上書きにする。
+/// キーを打たずに確定が来たら（change が確定の直前に届いた）、人は札を見ていないので、1 回だけ断る。
+// Debug はテストの assert_eq だけが使う
+#warnings("-unused_value")
+#derive(Eq, Debug)
+priv enum ClashSeen {
+  /// 札が出てから、まだキーを打っていない。確定はこの中身（札が出る前に人が見ていた中身）を expect に付けて送り、
+  /// 今の中身と違うのでサーバーが断る
+  Unseen(@view.Entry)
+  /// 札が出てからキーを打ったか、1 回断られた。確定は今の中身（now）を expect に付けて上書きする
+  Seen
 }
 
 ///|
 /// 打っている (sheet, at) に、change の event の data が届いた後の衝突。data がほかの書き手の書き込みで、written に
-/// 打っているセルがあれば、衝突にする（前から衝突なら expect は前のまま、now と書き手は届いたものにする）。
-/// それ以外は prev のまま。own は自分の client。
+/// 打っているセルがあれば、衝突にし、札が新しく出たので Unseen にする（人が見ていた中身は、前の衝突の確定の expect か、
+/// 初めてなら written の before）。それ以外は prev のまま。own は自分の client。
 fn EditClash::of_event(
   prev : EditClash?,
   sheet : String,
@@ -44,13 +58,31 @@ fn EditClash::of_event(
       field(w, "after").map(@view.entry_of_json) is Some(Ok(now)) else {
       continue
     }
-    let expect = match prev {
-      Some(p) if p.sheet == sheet && p.at == at => p.expect
+    let seen_before = match prev {
+      Some(p) if p.sheet == sheet && p.at == at => p.commit_expect()
       _ => before
     }
-    return Some({ sheet, at, author, expect, now, })
+    return Some({ sheet, at, author, now, seen: Unseen(seen_before), })
   }
   prev
+}
+
+///|
+/// 打っている間にキー key を打った後の衝突。確定と取り消しのキー（Enter、Tab、Esc）と、修飾のキーだけでは見たことにしない。
+fn EditClash::on_key(self : EditClash, key : String) -> EditClash {
+  match key {
+    "Enter" | "Tab" | "Escape" | "Shift" | "Meta" | "Control" | "Alt" => self
+    _ => { ..self, seen: Seen, }
+  }
+}
+
+///|
+/// 確定で expect に付ける中身。
+fn EditClash::commit_expect(self : EditClash) -> @view.Entry {
+  match self.seen {
+    Unseen(e) => e
+    Seen => self.now
+  }
 }
 
 ///|
@@ -68,21 +100,31 @@ fn clash_refused(reply : Json, at : @core.CellRef) -> @view.Entry? {
 }
 
 ///|
-/// 断られた後の衝突。次の確定は、今の中身を expect にして上書きする。
+/// 断られた後の衝突。断りで人は札を見たので、次の確定は今の中身を expect にして上書きする。
 fn EditClash::refused(self : EditClash, now : @view.Entry) -> EditClash {
-  { ..self, expect: now, now, }
+  { ..self, now, seen: Seen, }
 }
 
 ///|
-/// 数式バーの右の端の札の文。
+/// 札の文。人が選べる操作で書く。今の中身は長ければ切る（札は数式バーの右の端の 1 行に収める）。
 fn EditClash::text(self : EditClash) -> String {
-  let now = entry_text(self.now.to_json())
-  if self.expect == self.now {
-    "今は \{now}。もう一度確定すると上書きする"
+  let now = clash_value_text(entry_text(self.now.to_json()))
+  "\{self.author.label()}このセルを \{now} にした。Esc で \{now} を残す、Enter で上書き"
+}
+
+///|
+/// 札に出す今の中身。clash_value_max 文字より長ければ切って … を付ける。
+fn clash_value_text(text : String) -> String {
+  let chars = text.to_array()
+  if chars.length() <= clash_value_max {
+    text
   } else {
-    "打っている間に\{self.author.label()}書き換えた（今は \{now}）。確定すると、上書きせずに知らせる"
+    String::from_array(chars[:clash_value_max - 1].to_owned()) + "…"
   }
 }
+
+///|
+let clash_value_max : Int32 = 16
 
 ///|
 /// 打った中身 input を (sheet, at) に書く本文。expect があれば、今の中身が expect のときだけ書く。

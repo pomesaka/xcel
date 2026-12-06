@@ -331,9 +331,60 @@ test "flash_seen: 固定した行と列の下、隠した行、画面の外、�
   ]
   for c in cases {
     assert_eq(
-      flash_seen(sv, c.0, [c.1], 0.0, c.2, 500.0, 300.0),
+      flash_seen(sv, c.0, [c.1], 0.0, c.2, 500.0, 300.0, []),
       c.3,
       msg="\{c.0}!\{range_text(c.1)} sy=\{c.2}",
+    )
+  }
+}
+
+///|
+test "flash_seen: 札（知らせ、狭い幅の断り）と一部でも重なる行は見えていない" {
+  // 既定の行は 20px、列は 75px、列の見出しは 22px。1 行目を固定、5 行目（0 から 4）を隠す。
+  // 行 k（k ≥ 5）の canvas の上端は 22 + 20(k-1)
+  let sv = SheetView::from_json({
+    "name": "S",
+    "rows": 0,
+    "cols": 0,
+    "default_row_height": 15,
+    "default_col_width": 10,
+    "freeze": [1, 0],
+    "hidden_rows": [4],
+  })
+  let r = (s : String) => @core.Range::parse(s).unwrap()
+  // 250〜290 は B13（242〜262）、B14、B15（282〜302）に重なる
+  let bottom = [(250.0, 290.0)]
+  // (名前, 範囲, 札, 期待)
+  let cases : Array[(String, @core.Range, Array[(Double, Double)], Bool)] = [
+    ("札の無いとき", r("B13"), [], true),
+    ("札の上の端が掛かる行", r("B13"), bottom, false),
+    ("札のすぐ上の行", r("B12"), bottom, true),
+    ("範囲の一部が札の上に出ている", r("B12:B13"), bottom, true),
+    (
+      "範囲の見えている所が全部札と重なる",
+      r("B13:B40"),
+      bottom,
+      false,
+    ),
+    ("固定した行に重なる札", r("A1"), [(30.0, 35.0)], false),
+    (
+      "続く 2 つの札で覆われる",
+      r("B8:B13"),
+      [(250.0, 290.0), (150.0, 250.0)],
+      false,
+    ),
+    (
+      "2 つの札の間に行が残る",
+      r("B8:B13"),
+      [(250.0, 290.0), (150.0, 200.0)],
+      true,
+    ),
+  ]
+  for c in cases {
+    assert_eq(
+      flash_seen(sv, "S", [c.1], 0.0, 0.0, 500.0, 300.0, c.2),
+      c.3,
+      msg=c.0,
     )
   }
 }

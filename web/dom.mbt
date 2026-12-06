@@ -29,6 +29,27 @@ extern "js" fn scroll_pos() -> FixedArray[Double] =
   #|() => { const s = document.getElementById("scroller"); return [s.scrollLeft, s.scrollTop]; }
 
 ///|
+/// 格子の上に浮く札が覆う縦の区間 (上, 下) を、canvas（#grid）の座標で並べる。知らせ（#notice）と、画面の下に置く狭い幅の
+/// 断り（#status が position: fixed のとき。広い幅では帯の下の右に小さく出て、覆う行の多くは左で見えている）だけを数える。
+/// 隠れているものは数えない。
+fn flash_covers() -> Array[(Double, Double)] {
+  let a = flash_covers_js()
+  Array::makei(a.length() / 2, i => (a[2 * i], a[2 * i + 1]))
+}
+
+///|
+extern "js" fn flash_covers_js() -> FixedArray[Double] =
+  #|() => {
+  #|  const g = document.getElementById("grid").getBoundingClientRect(); const out = [];
+  #|  for (const id of ["notice", "status"]) {
+  #|    const e = document.getElementById(id); if (!e || e.hidden) continue;
+  #|    const cs = getComputedStyle(e); if (cs.display === "none" || (id === "status" && cs.position !== "fixed")) continue;
+  #|    const r = e.getBoundingClientRect(); out.push(r.top - g.top, r.bottom - g.top);
+  #|  }
+  #|  return out;
+  #|}
+
+///|
 extern "js" fn set_spacer(w : Double, h : Double) -> Unit =
   #|(w, h) => { const d = document.getElementById("spacer"); d.style.width = w + "px"; d.style.height = h + "px"; }
 

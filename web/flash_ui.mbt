@@ -4,8 +4,8 @@
 /// 変えた範囲が今のシートの見えている所に無ければ、格子は動かさず（人の作業を邪魔しない）、帯の知らせ（#notice）に積む。
 /// 知らせは時間で消さず、人が移るか閉じるまで残す。積もったら件数でまとめ、押すとエージェントの変更の一覧
 /// （agent_ui.mbt）を開く。自分の操作は光らせない。
-/// 見えているかは、光の枠を描く draw_flashes が、描くのと同じ flash_rect で決める（固定した行と列の下に隠れる所も
-/// 見えていないとみなす）。event を受けた時点では決めず、次の描画で決める。
+/// 見えているかは、光の枠を描く draw_flashes が、描くのと同じ flash_rect で決める（固定した行と列の下に隠れる所と、
+/// 格子の上に浮く札（知らせ、狭い幅の断り）と重なる行も見えていないとみなす。flash_seen）。event を受けた時点では決めず、次の描画で決める。
 
 ///|
 /// 版を上げる event の名前（サーバーの change_event が client を付けて流すもの）。画面はこれと comment、saved を聞く。
@@ -368,7 +368,9 @@ fn flash_rect(
 }
 
 ///|
-/// 光らせる範囲のどれかが、今の格子で見えているか。
+/// 光らせる範囲のどれかが、今の格子で見えているか。covers は格子の上に浮く札（知らせと、狭い幅の断り）が覆う
+/// 縦の区間 (上, 下)（canvas の座標）で、札と重なる行は、一部でも覆われていれば見えていないとみなす（光っても札の下に隠れ、
+/// 知らせを出す理由の「見えない所の変更」に当たる）。
 fn flash_seen(
   sv : SheetView,
   sheet : String,
@@ -377,9 +379,60 @@ fn flash_seen(
   sy : Double,
   vw : Double,
   vh : Double,
+  covers : Array[(Double, Double)],
 ) -> Bool {
+  let rows = covers.map(c => cover_rows(sv, sy, c))
   sheet == sv.name &&
-  ranges.iter().any(r => flash_rect(sv, r, sx, sy, vw, vh) is Some(_))
+  ranges
+  .iter()
+  .any(r => {
+    guard flash_rect(sv, r, sx, sy, vw, vh) is Some(((_, y0, _, y1), (_, cy))) else {
+      return false
+    }
+    span_left(@cmp.maximum(y0, cy), @cmp.minimum(y1, vh), rows)
+  })
+}
+
+///|
+/// 札が覆う縦の区間 cover を、重なる行の上端と下端まで広げる。sy は縦のスクロール。
+fn cover_rows(
+  sv : SheetView,
+  sy : Double,
+  cover : (Double, Double),
+) -> (Double, Double) {
+  let frozen_h = sv.rows.start(sv.freeze_rows)
+  // canvas の y の所の行。固定した行の帯の中なら、スクロールしない位置で引く
+  let row_at = (y : Double) => {
+    let pos = y - gutter_h
+    if pos < frozen_h {
+      sv.rows.index_at(pos)
+    } else {
+      sv.rows.index_at(pos + sy)
+    }
+  }
+  let top = row_y(sv, row_at(cover.0), sy)
+  let last = row_at(cover.1)
+  let bottom = row_y(sv, last, sy) + sv.rows.size(last)
+  (@cmp.minimum(top, cover.0), @cmp.maximum(bottom, cover.1))
+}
+
+///|
+/// 縦の区間 [top, bottom) に、covers のどれにも覆われない所が残るか。
+fn span_left(
+  top : Double,
+  bottom : Double,
+  covers : Array[(Double, Double)],
+) -> Bool {
+  let sorted = covers.copy()
+  sorted.sort_by((a, b) => a.0.compare(b.0))
+  let mut at = top
+  for c in sorted {
+    if c.0 > at {
+      break
+    }
+    at = @cmp.maximum(at, c.1)
+  }
+  at < bottom
 }
 
 ///|
@@ -600,10 +653,11 @@ fn draw_flashes(app : App, sv : SheetView, vw : Double, vh : Double) -> Unit {
   let pos = scroll_pos()
   let (sx, sy) = (pos[0], pos[1])
   let color = grid_theme_color("--info")
+  let covers = flash_covers()
   for f in app.flashes {
     if f.pending is Some(n) {
       f.pending = None
-      if !flash_seen(sv, f.sheet, f.ranges, sx, sy, vw, vh) {
+      if !flash_seen(sv, f.sheet, f.ranges, sx, sy, vw, vh, covers) {
         app.notices.push(n)
         render_notice(app)
         announce(notice_text(n.author, n.changed, sv.name), false)

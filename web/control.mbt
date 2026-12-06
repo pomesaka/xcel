@@ -480,7 +480,7 @@ fn write_entry(
     input,
     app.client,
     app.version,
-    clash.map(c => c.clash.expect),
+    clash.map(c => c.clash.commit_expect()),
   )
   send_set(
     app,
@@ -813,6 +813,10 @@ fn on_key(
   from_bar : Bool,
 ) -> Bool {
   guard app.sheet is Some(sv) else { return false }
+  // 衝突の札が出た後に打ったキーは、札を見たことにする（clash_ui.mbt の EditClash::on_key）
+  if app.editing {
+    app.clash = app.clash.map(c => c.on_key(key))
+  }
   if key == "Escape" && cancel_fill(app) {
     return true
   }
