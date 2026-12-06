@@ -751,3 +751,53 @@ test "GET /api/cell: Google の書き出しの包みの式のセルだけ google
     Some(Number(5.0)),
   )
 }
+
+///|
+test "set: /api/book の today で打った日付と時刻を読み、標準のセルには打った形の形式を、日付の形式のセルには形式を変えずに書く" {
+  let s = write_state()
+  let e = Edits::new()
+  // write_state の今日は 2026/1/2
+  let today = match get(book_reply(s, e), "today") {
+    Number(n, ..) => n.to_int()
+    _ => panic()
+  }
+  assert_eq(today, 46024)
+  // E 列を日付の形式（14）にしておく
+  for r in 1..<=8 {
+    send(
+      s,
+      e,
+      "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"E\{r}\",\"value\":1,\"num_fmt\":14}]}",
+    )
+    |> ignore
+  }
+  // (打った文字, 標準のセル D に出る文字, 日付の形式のセル E に出る文字)
+  let cases : Array[(String, String, String)] = [
+    ("12/2", "2-Dec", "12/2/2026"),
+    ("1/5", "5-Jan", "1/5/2026"),
+    ("1月5日", "5-Jan", "1/5/2026"),
+    ("5-Jan", "5-Jan", "1/5/2026"),
+    ("9:30", "9:30", "1/0/1900"),
+    ("2026/1/2", "1/2/2026", "1/2/2026"),
+    ("1.2", "1.2", "1/1/1900"),
+    ("2.1.1", "2.1.1", "2.1.1"),
+  ]
+  for i, c in cases {
+    let typed = @view.parse_input(c.0, today=Some(today))
+    let cell = (col : String) => {
+      let o = match typed.entry.to_json() {
+        Object(o) => o
+        _ => panic()
+      }
+      o["at"] = Json::string("\{col}\{i + 1}")
+      if typed.num_fmt is Some(Builtin(n)) {
+        o["num_fmt"] = Json::number(n.to_double())
+      }
+      Json::object(o).stringify()
+    }
+    send(s, e, "{\"sheet\":\"Zeta\",\"cells\":[\{cell("D")},\{cell("E")}]}")
+    |> ignore
+    assert_eq(shown(s, "Zeta", "D\{i + 1}"), c.1, msg=c.0)
+    assert_eq(shown(s, "Zeta", "E\{i + 1}"), c.2, msg=c.0)
+  }
+}

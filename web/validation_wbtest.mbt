@@ -18,8 +18,11 @@ fn typed(v : @core.Value) -> @view.Input {
 
 ///|
 test "CellRule::of_json: 規則の無いセルは None" {
-  assert_eq(CellRule::of_json(None, Date1900) is None, true)
-  assert_eq(CellRule::of_json(Some(Json::null()), Date1900) is None, true)
+  assert_eq(CellRule::of_json(None, Date1900, today=None) is None, true)
+  assert_eq(
+    CellRule::of_json(Some(Json::null()), Date1900, today=None) is None,
+    true,
+  )
 }
 
 ///|
@@ -27,7 +30,7 @@ test "CellRule::of_json: 並びの選択肢は打ったのと同じに読み、�
   let list = "{\"type\":\"list\",\"show_dropdown\":true,\"source\":\"\\\"1,2024/1/1,A\\\"\",\"choices\":[\"1\",\"2024/1/1\",\"A\"]}"
   let date = @view.parse_input("2024/1/1")
   assert_eq(
-    choice_pairs(CellRule::of_json(rule_json(list), Date1900)),
+    choice_pairs(CellRule::of_json(rule_json(list), Date1900, today=None)),
     Some([
       ("1", typed(Number(1.0))),
       ("2024/1/1", date),
@@ -35,11 +38,16 @@ test "CellRule::of_json: 並びの選択肢は打ったのと同じに読み、�
     ]),
   )
   // 1904 年基準では日付のシリアル値だけが変わる
-  let pairs = choice_pairs(CellRule::of_json(rule_json(list), Date1904)).unwrap()
-  assert_eq(pairs[1].1, @view.parse_input("2024/1/1", date_system=Date1904))
+  let pairs = choice_pairs(
+    CellRule::of_json(rule_json(list), Date1904, today=None),
+  ).unwrap()
+  assert_eq(
+    pairs[1].1,
+    @view.parse_input("2024/1/1", date_system=Date1904, today=None),
+  )
   let range = "{\"type\":\"list\",\"show_dropdown\":true,\"source\":\"L!$A$1:$A$4\",\"choices\":[\"1\",3,0.5,true]}"
   assert_eq(
-    choice_pairs(CellRule::of_json(rule_json(range), Date1900)),
+    choice_pairs(CellRule::of_json(rule_json(range), Date1900, today=None)),
     Some([
       ("1", typed(Text("1"))),
       ("3", typed(Number(3.0))),
@@ -57,7 +65,7 @@ test "CellRule::of_json: ▼ を出すのは、選択肢の規則で、出す設
     "{\"type\":\"whole\",\"show_dropdown\":true}",
   ]
   for c in cases {
-    let r = CellRule::of_json(rule_json(c), Date1900)
+    let r = CellRule::of_json(rule_json(c), Date1900, today=None)
     assert_eq(r is Some({ choices: None, }), true, msg=c)
   }
 }

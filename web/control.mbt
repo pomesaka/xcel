@@ -252,6 +252,7 @@ fn load_input(app : App) -> Unit {
         } else {
           Date1900
         },
+        today=app.today,
       )
       // ▼ を出し直す
       schedule(app)
@@ -330,6 +331,7 @@ fn commit(app : App, dr : Int32, dc : Int32) -> Unit {
   let input = @view.parse_input(
     text,
     date_system=if app.date1904 { Date1904 } else { Date1900 },
+    today=app.today,
   )
   if check {
     check_then_write(app, sv.name, at, text, input)

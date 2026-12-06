@@ -99,7 +99,12 @@ test "paste_writes: 式は貼った位置へずらし、書式は同じブック
     styles: true,
     shift: true,
   }
-  let w = paste_writes(src, { r0: 2, c0: 1, r1: 3, c1: 2, }, Date1900)
+  let w = paste_writes(
+    src,
+    { r0: 2, c0: 1, r1: 3, c1: 2, },
+    Date1900,
+    today=None,
+  )
   assert_eq(w.map(x => (x.at.to_a1(), x.entry, x.style)), [
     ("B3", Formula("B4+$B$1"), Some(Set(7))),
     ("C3", Value(Number(1.0)), Some(Set(0))),
@@ -111,6 +116,7 @@ test "paste_writes: 式は貼った位置へずらし、書式は同じブック
     { ..src, origin: (5, 0), styles: false, },
     { r0: 0, c0: 0, r1: 0, c1: 0, },
     Date1900,
+    today=None,
   )
   assert_eq(w.map(x => (x.entry, x.style)), [(Formula("#REF!+$B$1"), None)])
   // 切り取り（shift が偽）は式をずらさない
@@ -118,6 +124,7 @@ test "paste_writes: 式は貼った位置へずらし、書式は同じブック
     { ..src, shift: false, },
     { r0: 2, c0: 1, r1: 2, c1: 1, },
     Date1900,
+    today=None,
   )
   assert_eq(w.map(x => x.entry), [Formula("A2+$B$1")])
 }
@@ -130,7 +137,12 @@ test "paste_writes: タブ区切りは打ったときと同じに読み、欠け
     styles: false,
     shift: false,
   }
-  let w = paste_writes(src, { r0: 0, c0: 0, r1: 1, c1: 1, }, Date1900)
+  let w = paste_writes(
+    src,
+    { r0: 0, c0: 0, r1: 1, c1: 1, },
+    Date1900,
+    today=None,
+  )
   assert_eq(w.map(x => (x.at.to_a1(), x.entry)), [
     ("A1", Value(Number(12.0))),
     ("B1", Formula("A1*2")),

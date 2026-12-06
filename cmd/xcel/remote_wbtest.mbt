@@ -165,6 +165,7 @@ test "parse_remote: set、changes、save の引数" {
     let (meth, path, body) = remote_request(cmd.op, {
       sheets: ["First", "Second"],
       date_system: Date1900,
+      today: None,
     }).unwrap()
     let m = match meth {
       GET => "GET"
@@ -273,7 +274,8 @@ test "parse_remote: 引数の誤りを断る" {
 test "remote_request: シートの無いブックへ --sheet を省いた set は断る" {
   let cmd = parse_remote(["set", "b.xlsx", "A1", "1"]).unwrap()
   assert_true(
-    remote_request(cmd.op, { sheets: [], date_system: Date1900, }) is Err(_),
+    remote_request(cmd.op, { sheets: [], date_system: Date1900, today: None, })
+    is Err(_),
   )
 }
 
@@ -283,6 +285,7 @@ test "remote_request: 1904 年基準のブックへは、日付を 1904 年基�
   let (_, _, body) = remote_request(cmd.op, {
     sheets: ["S"],
     date_system: Date1904,
+    today: None,
   }).unwrap()
   assert_eq(
     body.unwrap().stringify(),
@@ -318,6 +321,16 @@ test "check_server: 渡したブックを開いているサーバーだけを通
   )
   assert_true(check_server(book(Json::null()), "/w/b.xlsx") is Err(_))
   assert_true(check_server(Json::string("x"), "/w/b.xlsx") is Err(_))
+  // today は読めれば持ち、無ければ None（年を省いた日付を文字にする）
+  let with_today : Json = { "path": "/w/b.xlsx", "sheets": [], "today": 46024 }
+  assert_eq(
+    check_server(with_today, "/w/b.xlsx").map(b => b.today),
+    Ok(Some(46024)),
+  )
+  assert_eq(
+    check_server(book(Json::string("/w/b.xlsx")), "/w/b.xlsx").map(b => b.today),
+    Ok(None),
+  )
 }
 
 ///|
@@ -333,4 +346,23 @@ test "exit_code: 2xx でないか、書けなかったセルがあれば 1" {
   for c in cases {
     assert_eq(exit_code(c.0, @json.parse(c.1)), c.2, msg=c.1)
   }
+}
+
+///|
+test "remote_request: サーバーの today があれば、年を省いた日付をその年にし、d-mmm の形式を添える。無ければ文字" {
+  let cmd = parse_remote(["set", "b.xlsx", "A1", "1/5"]).unwrap()
+  let body = (today : Int32?) => {
+    remote_request(cmd.op, { sheets: ["S"], date_system: Date1900, today, }).unwrap().2
+    .unwrap()
+    .stringify()
+  }
+  // 46024 は 2026/1/2
+  assert_eq(
+    body(Some(46024)),
+    "{\"sheet\":\"S\",\"cells\":[{\"at\":\"A1\",\"value\":46027,\"num_fmt\":16}]}",
+  )
+  assert_eq(
+    body(None),
+    "{\"sheet\":\"S\",\"cells\":[{\"at\":\"A1\",\"value\":\"1/5\"}]}",
+  )
 }

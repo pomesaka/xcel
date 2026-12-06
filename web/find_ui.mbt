@@ -232,6 +232,7 @@ fn replace_one(app : App) -> Unit {
       find_with_text(),
       sv.merges,
       date_system(app),
+      today=app.today,
     )
     guard writes is Ok(cells) && !cells.is_empty() else {
       find_go(app, true)
@@ -268,6 +269,7 @@ fn replace_all(app : App) -> Unit {
         find_with_text(),
         sv.merges,
         date_system(app),
+        today=app.today,
       ) {
       Err(why) => {
         app.edit_error = why
