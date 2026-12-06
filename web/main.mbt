@@ -96,8 +96,9 @@ priv struct App {
   mut writing : Int32
   /// 書き込みの返事を待つ間に押した、元に戻す（true）とやり直す（false）。
   queued_reverts : Array[Bool]
-  /// ⌘矢印の端をサーバーに聞いている間に押した ⌘矢印（向き, 広げるか）。返事の後に、新しい位置から順に聞く。
-  queued_edges : Array[(@view.EdgeDir, Bool)]
+  /// ⌘矢印の端をサーバーに聞いている間に押した、選択を動かすキーの動き（Move、Advance、Extend、Edge、RowStart、SheetStart、Page）。
+  /// 返事の後に押した順に当てる（jump_to_edge）。
+  queued_moves : Array[KeyAction]
   /// ⌘矢印の端をサーバーに聞いているか。
   mut edge_waiting : Bool
   /// ブックが 1904 年基準か。打った日付をこの基準で読む。
@@ -108,8 +109,9 @@ priv struct App {
   history : History
   /// 帯に出す、書き込みの失敗と、戻さなかったセル。
   mut edit_error : String
-  /// 帯に出す、⌘-クリックで開けなかったリンクの理由と、格子の端へ寄せて選んだこと（link_ui.mbt）。選び直すと消す
-  mut link_error : String
+  /// 帯に出す、選ぶ操作の断り。⌘-クリックで開けなかったリンクの理由と、格子の端へ寄せて選んだこと（link_ui.mbt）、
+  /// ⌘矢印の端を聞けなかったこと。人の操作で選び直すと消す（apply_selection）
+  mut move_error : String
   /// 式に差し込んでいる参照（point_ui.mbt）。打つか、編集を終えると捨てる
   mut point : PointEdit?
   /// 格子を押して参照を差し込み、ボタンを押したままの間。ドラッグで範囲を広げる
@@ -160,7 +162,7 @@ priv struct App {
 ///|
 fn show_errors(app : App) -> Unit {
   set_status(
-    [app.conn_error, app.load_error, app.edit_error, app.link_error]
+    [app.conn_error, app.load_error, app.edit_error, app.move_error]
     .filter(m => m != "")
     .join(" "),
   )
@@ -1259,13 +1261,13 @@ fn main {
     edit_in_bar: false,
     writing: 0,
     queued_reverts: [],
-    queued_edges: [],
+    queued_moves: [],
     edge_waiting: false,
     date1904: false,
     today: None,
     history: { undo: [], redo: [], },
     edit_error: "",
-    link_error: "",
+    move_error: "",
     follow_seq: -1,
     point: None,
     point_drag: false,

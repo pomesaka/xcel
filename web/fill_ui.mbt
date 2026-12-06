@@ -178,6 +178,7 @@ fn finish_fill(app : App, f : Filling) -> Unit {
           cursor: (f.src.r0, f.src.c0),
           anchor: (all.r0, all.c0),
           corner: (all.r1, all.c1),
+          tab_col: None,
         }
         apply_selection(app, sv, next, (all.r1, all.c1), load=true)
       },
@@ -225,4 +226,62 @@ fn fill_cells(j : Json) -> Array[Array[FillCell]]? {
     out.push(line)
   }
   Some(out)
+}
+
+///|
+/// セル (r, c) に値があるか。そのセルの塊を読み込んでいなければ None。
+fn SheetView::loaded_value(self : SheetView, r : Int32, c : Int32) -> Bool? {
+  let key = chunk_key(r / self.chunk_rows, c / self.chunk_cols)
+  guard self.chunks.get(key) is Some(true) else { return None }
+  match self.cells.get(r).bind(row => row.get(c)) {
+    Some(cell) => Some(cell.text != "")
+    None => Some(false)
+  }
+}
+
+///|
+/// ハンドルをダブルクリックした。隣の列の値の続く所まで、下へ引いたのと同じに書く（autofill_plan）。
+fn autofill(app : App, sv : SheetView) -> Unit {
+  let src = app.range(sv)
+  let fill_to = fn(end : Int32) {
+    if end > src.r1 {
+      finish_fill(app, {
+        sheet: sv.name,
+        src,
+        target: Some((Down, { ..src, r0: src.r1 + 1, r1: end, })),
+      })
+    }
+  }
+  match autofill_plan(src, sv.cols.count(), (r, c) => sv.loaded_value(r, c)) {
+    Nothing => ()
+    NotLoaded => {
+      app.edit_error = "フィルできない。隣の列のセルをまだ読み込んでいない"
+      show_errors(app)
+    }
+    OneRow => fill_to(src.r1 + 1)
+    ToEdgeOf(c) => {
+      let url = "/api/edge?name=" +
+        encode_component(sv.name) +
+        "&at=" +
+        address(src.r1 + 1, c) +
+        "&dir=" +
+        @view.EdgeDir::Down.name()
+      let sel = app.sel
+      let seq = app.open_seq
+      fetch_text(url, app.token, fn(status, body) {
+        // 聞いている間に選び直すか別のシートを開いたら書かない
+        guard app.open_seq == seq && app.sel == sel else { return }
+        let j = @json.parse(body) catch { _ => Json::null() }
+        guard status == 200 &&
+          str(field(j, "at")) is Some(a1) &&
+          @core.CellRef::parse(a1) is Some(to) else {
+          app.edit_error = "フィルできない。隣の列の値の端を読めなかった（\{status}）: " +
+            str(field(j, "error")).unwrap_or(body)
+          show_errors(app)
+          return
+        }
+        fill_to(to.row)
+      })
+    }
+  }
 }

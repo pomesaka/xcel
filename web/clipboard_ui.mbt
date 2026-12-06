@@ -171,6 +171,7 @@ fn move_cut(app : App, sv : SheetView, c : Clip) -> Unit {
         cursor: (dest.r0, dest.c0),
         anchor: (dest.r0, dest.c0),
         corner: (dest.r1, dest.c1),
+        tab_col: None,
       }
       apply_selection(app, now, next, (dest.r0, dest.c0), load=true)
     },
@@ -223,6 +224,7 @@ fn paste_source(
     cursor: (area.r0, area.c0),
     anchor: (area.r0, area.c0),
     corner: (area.r1, area.c1),
+    tab_col: None,
   }
   apply_selection(app, sv, next, (area.r0, area.c0), load=true)
   schedule(app)

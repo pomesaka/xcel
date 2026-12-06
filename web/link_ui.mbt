@@ -53,7 +53,7 @@ fn follow_link(app : App, j : Json) -> Unit {
     Refused(why) => why
   }
   if failed != "" {
-    app.link_error = failed
+    app.move_error = failed
     show_errors(app)
   }
 }
@@ -90,7 +90,7 @@ fn select_in_grid(
   let col = (j : Int32) => @cmp.minimum(j, sv.cols.count() - 1)
   select_range(app, row(r0), col(c0), row(r1), col(c1))
   if row(r1) != r1 || col(c1) != c1 {
-    app.link_error = "選ぶ範囲（\{address(r0, c0)}）が描いている格子の外なので、格子の端を選んだ"
+    app.move_error = "選ぶ範囲（\{address(r0, c0)}）が描いている格子の外なので、格子の端を選んだ"
     show_errors(app)
   }
 }
