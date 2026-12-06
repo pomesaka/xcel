@@ -73,6 +73,12 @@ pub(all) enum BinaryOp {
 }
 
 #derive(Eq, @debug.Debug)
+pub(all) enum Binding {
+  Bound(Val)
+  Omitted
+}
+
+#derive(Eq, @debug.Debug)
 pub(all) struct CellAddr {
   row : Int32
   col : Int32
@@ -83,9 +89,9 @@ pub fn CellAddr::to_cell_ref(Self) -> @core.CellRef
 
 #derive(Eq, @debug.Debug)
 pub(all) struct Closure {
-  params : Array[String]
+  params : Array[Param]
   body : Expr
-  locals : Array[(String, Val)]
+  locals : Array[(String, Binding)]
   drow : Int32
   dcol : Int32
 }
@@ -123,6 +129,7 @@ pub(all) enum Expr {
   ArrayConst(Array[Array[@core.Value]])
   Paren(Expr)
   Union(Array[Expr])
+  OptionalParam(String)
   Missing
 }
 pub fn Expr::defined_names(Self) -> Array[String]
@@ -160,6 +167,12 @@ pub fn FormulaPiece::text(Self) -> String
 pub(all) struct LineRef {
   index : Int32
   abs : Bool
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Param {
+  name : String
+  optional : Bool
 }
 
 #derive(Eq, @debug.Debug)

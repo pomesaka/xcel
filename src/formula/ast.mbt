@@ -88,6 +88,8 @@ pub(all) enum Expr {
   /// `,` とは違う（構文解析は `(` の後に `,` が続いたときだけ作る）。要素はどれも参照になる式のつもりだが、構文では
   /// 限らず、評価で参照にならなければ #VALUE!
   Union(Array[Expr])
+  /// LAMBDA の省ける引数の名前 `[y]`（xlsx では `_xlop.y`）。構文解析は LAMBDA の最後でない引数にだけ置く
+  OptionalParam(String)
   /// 関数の省略した引数（`IF(A1,,2)` の 2 番目）。構文解析は関数の引数にだけ置く
   Missing
 }

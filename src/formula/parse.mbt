@@ -177,15 +177,18 @@ fn Parser::enter(self : Parser) -> Unit raise ParseError {
 }
 
 ///|
-/// 関数の引数の並びを読む。関数の入れ子を 1 段深くする。
-fn Parser::call_args(self : Parser) -> Array[Expr] raise ParseError {
+/// 関数の引数の並びを読む。関数の入れ子を 1 段深くする。lambda_params なら、LAMBDA の省ける引数（`[y]`）も読む。
+fn Parser::call_args(
+  self : Parser,
+  lambda_params~ : Bool = false,
+) -> Array[Expr] raise ParseError {
   self.functions += 1
   if self.functions > max_function_nesting {
     self.fail(
       "関数の入れ子が深すぎる（\{max_function_nesting} 段まで）",
     )
   }
-  let args = self.args()
+  let args = self.args(lambda_params~)
   self.functions -= 1
   args
 }
@@ -678,7 +681,10 @@ fn Parser::word(self : Parser) -> Expr raise ParseError {
   // 関数の名前と `(` の間に空白は入らない
   if self.peek() == Some('(') {
     self.pos += 1
-    return self.apply_suffix(Call(function_name(w), self.call_args()))
+    let name = function_name(w)
+    return self.apply_suffix(
+      Call(name, self.call_args(lambda_params=name == "LAMBDA")),
+    )
   }
   let up = w.to_upper()
   if up == "TRUE" {
@@ -696,6 +702,10 @@ fn Parser::word(self : Parser) -> Expr raise ParseError {
   if w.has_prefix("$") || w.length() == 0 {
     self.pos = start
     self.fail("参照が読めない")
+  }
+  if w.to_lower().has_prefix("_xlop.") {
+    self.pos = start
+    self.fail("省ける引数の名前は LAMBDA の引数にだけ書ける")
   }
   // LET が束縛した名前は、xlsx では `_xlpm.` を付けて書かれる。外して持ち、印字で付け直す
   match w.to_lower().strip_prefix("_xlpm.") {
@@ -737,14 +747,23 @@ fn function_name(w : String) -> String {
 }
 
 ///|
-fn Parser::args(self : Parser) -> Array[Expr] raise ParseError {
+fn Parser::args(
+  self : Parser,
+  lambda_params~ : Bool,
+) -> Array[Expr] raise ParseError {
   let args : Array[Expr] = []
   if self.eat(")") {
     return args
   }
   while true {
     self.skip_ws()
-    let arg = if self.peek() is Some(',' | ')') { Missing } else { self.expr() }
+    let arg = if self.peek() is Some(',' | ')') {
+      Missing
+    } else if lambda_params && self.optional_param() is Some(name) {
+      OptionalParam(name)
+    } else {
+      self.expr()
+    }
     args.push(arg)
     if args.length() > max_arguments {
       self.fail(
@@ -757,7 +776,46 @@ fn Parser::args(self : Parser) -> Array[Expr] raise ParseError {
     self.expect(")")
     break
   }
+  if args.last() is Some(OptionalParam(_)) {
+    self.fail(
+      "LAMBDA の最後の引数は計算の式で、省ける引数にできない",
+    )
+  }
   args
+}
+
+///|
+/// LAMBDA の省ける引数の名前（`[y]`、xlsx の `_xlop.y`）を読む。続くのが `,` か `)` のときだけ読み、違えば位置を戻して None。
+/// 根拠: LAMBDA の文書の構文「LAMBDA([parameter1, parameter2, …,] calculation)」と、[MS-XLSX] 2.2.2 Formulas の
+/// `lambda-parameter-name = parameter-name / "_xlop." Name`
+/// （https://learn.microsoft.com/en-us/openspecs/office_standards/ms-xlsx/3d025add-118d-4413-9856-ab65712ec1b0 、2026-12-06 に読んだ）。
+/// FIXME: Excel が保存したファイルで `_xlop.` の綴りを確かめていない
+fn Parser::optional_param(self : Parser) -> String? {
+  let start = self.pos
+  let name = if self.peek() == Some('[') {
+    self.pos += 1
+    let w = self.read_word()
+    if w == "" || self.peek() != Some(']') {
+      self.pos = start
+      return None
+    }
+    self.pos += 1
+    w
+  } else {
+    let w = self.read_word()
+    guard w.to_lower().strip_prefix("_xlop.") is Some(rest) && rest != "" else {
+      self.pos = start
+      return None
+    }
+    rest.to_owned()
+  }
+  self.skip_ws()
+  if self.peek() is Some(',' | ')') {
+    Some(name)
+  } else {
+    self.pos = start
+    None
+  }
 }
 
 ///|

@@ -80,15 +80,32 @@ pub(all) enum Val {
 }
 
 ///|
-/// 関数の値。params は引数の名前（小文字）、locals は作ったときに見えていた LET と LAMBDA の束縛。
+/// 関数の値。params は引数、locals は作ったときに見えていた LET と LAMBDA の束縛。
 /// drow と dcol は、作ったときの式のずらし方（本体の相対参照を同じにずらす）。
 #derive(Eq, Debug)
 pub(all) struct Closure {
-  params : Array[String]
+  params : Array[Param]
   body : Expr
-  locals : Array[(String, Val)]
+  locals : Array[(String, Binding)]
   drow : Int32
   dcol : Int32
+}
+
+///|
+/// LAMBDA の引数。name は小文字。optional は `[y]` と書いた省ける引数で、呼ぶときに書かなくてよい。
+#derive(Eq, Debug)
+pub(all) struct Param {
+  name : String
+  optional : Bool
+}
+
+///|
+/// LET と LAMBDA が名前に束縛したもの。Omitted は、LAMBDA を呼ぶときに省いた引数（`f(1,)` の 2 つ目と、
+/// 書かなかった省ける引数）。ISOMITTED だけが Omitted を見分け、ほかの使い方では空の値になる。
+#derive(Eq, Debug)
+pub(all) enum Binding {
+  Bound(Val)
+  Omitted
 }
 
 ///|
@@ -109,7 +126,7 @@ priv struct Ctx {
   dcol : Int32
   /// 囲む LET と LAMBDA が束縛した名前（小文字）と値。後ろのほうが内側で、同じ名前なら後ろを使う。
   /// 定義された名前の中へ入るときは空にする（名前の式からは、使う側の LET の名前は見えない）
-  locals : Array[(String, Val)]
+  locals : Array[(String, Binding)]
   /// 評価の再帰の深さ。1 つの式の評価（名前と関数の値の中も）で共有する
   budget : Budget
 }
@@ -183,6 +200,8 @@ fn eval_node(e : Expr, ctx : Ctx) -> Val {
     Error(err) => Scalar(Error(err))
     Missing => Scalar(Empty)
     Paren(x) => eval(x, ctx)
+    // 構文解析は LAMBDA の引数にだけ置き、fn_lambda は評価せずに読む
+    OptionalParam(_) => Scalar(Error(Value))
     Union(xs) => union(xs, ctx)
     Cell(sheet, a) =>
       match shift_addr(a, ctx.drow, ctx.dcol) {
@@ -267,8 +286,8 @@ fn union(xs : Array[Expr], ctx : Ctx) -> Val {
 }
 
 ///|
-/// 囲む LET が束縛した名前の値。
-fn bound_value(ctx : Ctx, name : String) -> Val? {
+/// 囲む LET と LAMBDA が名前に束縛したもの。
+fn binding_of(ctx : Ctx, name : String) -> Binding? {
   if ctx.locals.is_empty() {
     return None
   }
@@ -279,6 +298,18 @@ fn bound_value(ctx : Ctx, name : String) -> Val? {
     }
   }
   None
+}
+
+///|
+/// 囲む LET と LAMBDA が束縛した名前の値。省いた引数は空の値にする。
+/// FIXME: 省いた引数を計算に使ったときの値は文書に無い。関数の省いた引数（`IF(A1,,2)`）と同じ空の値（数では 0、
+/// 文字では ""）にした
+fn bound_value(ctx : Ctx, name : String) -> Val? {
+  match binding_of(ctx, name) {
+    Some(Bound(v)) => Some(v)
+    Some(Omitted) => Some(Scalar(Empty))
+    None => None
+  }
 }
 
 ///|
