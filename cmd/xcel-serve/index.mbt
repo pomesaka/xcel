@@ -68,20 +68,20 @@ const INDEX_TAIL : String =
   #|  #tabs button:hover, .band-btn:hover { color: var(--header-foreground); }
   #|  #tabs button[aria-selected="true"], .band-btn[aria-expanded="true"] { background: var(--header-accent); color: var(--header-accent-foreground); }
   #|  #tabs button:focus-visible, .band-btn:focus-visible { outline: var(--focus-outline-width) solid var(--ring); outline-offset: calc(var(--focus-outline-width) * -1); }
-  #|  /* 状態と断りの文は帯の流れに入れず、帯の下の右に重ねる。長い文で帯が伸びて格子がずれないように */
-  #|  #status { position: absolute; top: calc(100% + var(--space-1)); right: var(--space-3); z-index: 4; box-sizing: border-box;
-  #|    max-width: min(40rem, calc(100% - 2 * var(--space-3))); margin: 0; padding: var(--space-2) var(--space-3);
+  #|  /* 状態と断りの文は帯の流れに入れず、帯の下の右に重ねる。長い文で帯が伸びて格子がずれないように。
+  #|  右のパネルが開いていれば、その左に置く。帯は z-index 3 でパネル（2）より上なので、重なるとパネルの見出しのボタンを覆う */
+  #|  #status { position: absolute; top: calc(100% + var(--space-1)); right: calc(var(--panel-open) + var(--space-3)); z-index: 4; box-sizing: border-box;
+  #|    max-width: min(40rem, calc(100% - var(--panel-open) - 2 * var(--space-3))); margin: 0; padding: var(--space-2) var(--space-3);
   #|    border: 1px solid var(--border); border-radius: var(--radius-card); background: var(--popover); color: var(--popover-foreground);
   #|    box-shadow: var(--shadow-md); }
   #|  #status:empty { display: none; }
   #|  /* ほかの書き手（CLI、ほかの画面）が見えていない所を変えた知らせ（flash_ui.mbt）。格子に重ねず、帯の 1 行に置く。
-  #|  人が移るか閉じるまで残す。出来事の文と、移るか一覧を開くボタン、閉じるボタンを分ける。色は帯の対（header と header-accent） */
+  #|  人が移るか閉じるまで残す。出来事の文と、移るか一覧を開くボタン、閉じるボタンを分ける。色は帯の対（header）。
+  #|  header-accent は選んでいるシートのタブの対なので、移るボタンには使わない */
   #|  #notice { display: flex; align-items: center; gap: var(--space-1); min-width: 0; color: var(--header-foreground); }
   #|  #notice[hidden] { display: none; }
   #|  #notice-text { flex: 1 1 auto; padding-right: var(--space-1); }
-  #|  #notice-go { height: var(--space-8); align-self: center; border-radius: var(--radius-field);
-  #|    background: var(--header-accent); color: var(--header-accent-foreground); }
-  #|  #notice-go:hover { background: color-mix(in srgb, var(--header-foreground) 22%, var(--header)); }
+  #|  #notice-go { height: var(--control-hit-size); color: var(--header-foreground); text-decoration: underline; text-underline-offset: 3px; }
   #|  #notice-go[hidden] { display: none; }
   #|  #notice-close { height: var(--control-hit-size); padding: 0; }
   #|  #notice-close .ico { font-size: var(--icon-size-action); }

@@ -390,3 +390,104 @@ async test "save: saved_version は保存が通ったときだけ今の版にな
   assert_eq(save_reply(s, e, hub).0, 409)
   assert_eq(e.saved_version, 1)
 }
+
+///|
+async test "write_atomic: 置き換えたファイルは元の mode を引き継ぐ" {
+  // 644 は umask の既定と同じ、600 は既定より bit が少ない、664 は umask が落とす bit を持つ
+  for mode in [0o644, 0o600, 0o664] {
+    let dir = @fs.tmpdir(prefix="xcel-save")
+    let path = dir + "/b.xlsx"
+    @fs.write_binary(path, b"old")
+    @fs.chmod(path, mode)
+    assert_true(write_atomic(path, b"new") is Ok(_))
+    assert_eq(@fs.read_binary(path), b"new")
+    assert_eq(file_mode(path), Some(mode), msg="\{mode}")
+    @fs.remove(dir, recursive=true)
+  }
+}
+
+///|
+test "write_failure_text: 分けた訳には直し方を書き、分けられなかった訳は OS の言い方を見せる" {
+  // (訳, 含む文字)。パスに access や read-only を含んでも訳は変わらない
+  let path = "/access/read-only/b.xlsx"
+  let cases : Array[(WriteFailure, Array[String])] = [
+    (ReadOnly, ["読み取り専用", "chmod u+w"]),
+    (Denied("EACCES"), ["フォルダに書く権限が無い"]),
+    (Other("ENOSPC: no space"), ["書けなかった", "ENOSPC: no space"]),
+  ]
+  for c in cases {
+    let t = write_failure_text(path, c.0)
+    assert_true(t.has_prefix(path), msg=t)
+    for want in c.1 {
+      assert_true(t.contains(want), msg=t)
+    }
+  }
+}
+
+///|
+async test "write_failure_of: 権限の誤りは Denied、ほかは Other に分ける" {
+  // (誤り, Denied か)
+  let cases : Array[(Error, Bool)] = [
+    (@os_error.OsError::from_errno(13, context="/access/b.xlsx"), true),
+    (@os_error.OsError::from_errno(1, context="x"), true),
+    (@os_error.OsError::from_errno(30, context="x"), true),
+    (@os_error.OsError::from_errno(28, context="/access/read-only"), false),
+    (Failure("permission"), false),
+  ]
+  for c in cases {
+    assert_eq(write_failure_of(c.0) is Denied(_), c.1, msg="\{c.0}")
+  }
+}
+
+///|
+async test "save: 書けないときは断り、中身と mode と saved_version を変えず、一時ファイルを残さない" {
+  // (ファイルの mode, フォルダの mode, 読み取り専用の断りか)
+  let cases : Array[(Int32, Int32, Bool)] = [
+    (0o444, 0o755, true),
+    // group は書けるが持ち主は書けない。bit に w が 1 つでもあれば書けると見る作りを落とす
+    (0o464, 0o755, true),
+    // ファイルは書けるがフォルダが書けない
+    (0o644, 0o555, false),
+  ]
+  for c in cases {
+    let (file, folder, read_only) = c
+    let (path, s, hub) = comment_book()
+    let dir = path
+      .clamped_view(end=path.length() - "/b.xlsx".length())
+      .to_owned()
+    let e = Edits::new()
+    let body : Json = {
+      "sheet": "S",
+      "cells": [{ "at": "A1", "value": 5 }],
+      "client": "c1",
+    }
+    handle_set(s, e, body.stringify()) |> ignore
+    let before = @fs.read_binary(path)
+    @fs.chmod(path, file)
+    @fs.chmod(dir, folder)
+    let (status, reply) = save_reply(s, e, hub)
+    let after = @fs.read_binary(path)
+    let mode = file_mode(path)
+    let left = @fs.exists(path + ".xcel-saving")
+    @fs.chmod(dir, 0o755)
+    @fs.chmod(path, 0o644)
+    let msg = "\{file} \{folder} \{reply.stringify()}"
+    assert_true(status != 200, msg~)
+    if read_only {
+      assert_eq(status, 409, msg~)
+      assert_eq(
+        get(reply, "error"),
+        Json::string(write_failure_text(path, ReadOnly)),
+        msg~,
+      )
+    }
+    assert_eq(after, before, msg~)
+    assert_eq(mode, Some(file), msg~)
+    assert_false(left, msg~)
+    assert_eq(e.saved_version, 0, msg~)
+    // 書き込みを許せば、同じ変更をそのまま保存できる
+    assert_eq(save_reply(s, e, hub).0, 200, msg~)
+    assert_eq(e.saved_version, 1, msg~)
+    @fs.remove(dir, recursive=true)
+  }
+}

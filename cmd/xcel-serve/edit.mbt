@@ -436,10 +436,12 @@ fn apply_set(
         touched.insert(w.at)
         // 相手の記録から外す。値が同じでも外す（相手の書いた中身が残っているかでなく、最後に書いたのが誰かで決める）。
         // 書式だけを変えた貼り付け（style_set）は、書式の口と同じく自分の記録に入れない
-        theirs.cells.remove({ sheet: name, at: w.at, })
-        if human_entry(state, sheet, w.at) != before {
-          mine.track({ sheet: name, at: w.at, }, before)
-        }
+        edits.wrote(
+          req.client,
+          { sheet: name, at: w.at, },
+          before,
+          changed=human_entry(state, sheet, w.at) != before,
+        )
         if renaming is Some(texts) {
           track_renamed(state.book, mine, texts)
         }
@@ -740,10 +742,11 @@ async fn save_reply(
       }
       (200, saved_json(path, saving_version, state.stale))
     }
-    Err(m) => {
-      let j = error_json(write_failure_text(path, m))
+    Err(ReadOnly) => (409, error_json(write_failure_text(path, ReadOnly)))
+    Err(failure) => {
+      let j = error_json(write_failure_text(path, failure))
       // エージェントが原因を追えるよう、OS の言い方は detail に残す（画面は error だけを出す）
-      if j is Object(o) {
+      if (j, failure) is (Object(o), Denied(m) | Other(m)) {
         o["detail"] = Json::string(m)
       }
       (500, j)
@@ -752,37 +755,98 @@ async fn save_reply(
 }
 
 ///|
-/// ファイルに書けなかったときの、人が読む断り。OS の誤り m は見せず、何が起きたかと直し方を書く。
-fn write_failure_text(path : String, m : String) -> String {
-  let lower = m.to_lower()
-  if lower.contains("permission") ||
-    lower.contains("access") ||
-    lower.contains("eacces") ||
-    lower.contains("eperm") ||
-    lower.contains("read-only") {
-    "\{path} かそのフォルダに書く権限が無いので保存できない。ファイルとフォルダの権限で書き込みを許すか、書ける場所に複製して xcel-serve で開き直す"
-  } else {
-    "\{path} に書けなかったので保存できない。ディスクの空きと、ほかのアプリがファイルを開いていないかを確かめてから、もう一度保存する"
+/// ファイルに書けなかったときの、人が読む断り。分けられた訳には直し方を書き、分けられなかった訳は OS の言い方をそのまま見せる。
+fn write_failure_text(path : String, failure : WriteFailure) -> String {
+  match failure {
+    // 書いた中身はサーバーの中にだけあるので、開き直しは勧めない（保存していない変更が消える）
+    ReadOnly =>
+      "\{path} は読み取り専用。上書きしてよければ、ファイルの書き込みを許して（chmod u+w）から、もう一度保存する"
+    Denied(_) =>
+      "\{path} のフォルダに書く権限が無い。フォルダの書き込みを許してから、もう一度保存する"
+    Other(m) => "\{path} に書けなかった（\{m}）"
   }
 }
 
 ///|
+/// ファイルに書けなかった訳。Denied と Other は OS の誤りの文を持つ。
+enum WriteFailure {
+  /// ファイル自体に書く権限が無い。フォルダが書ければ置き換えは通ってしまうので、書く前に見て断る
+  ReadOnly
+  /// 一時ファイルを書くか置き換えるかで、OS が権限で断った（EACCES、EPERM、EROFS）。ファイルは書けるので、フォルダの権限
+  Denied(String)
+  /// ほかの訳で OS が断った
+  Other(String)
+}
+
+///|
+/// OS の誤りを WriteFailure に分ける。EPERM と EROFS は Kind に無く Unknown に入るので、番号で見る。
+fn write_failure_of(e : Error) -> WriteFailure {
+  match e {
+    @os_error.OsError(kind, raw_code~, ..) if kind == AccessDenied ||
+      raw_code == EPERM ||
+      raw_code == EROFS => Denied("\{e}")
+    _ => Other("\{e}")
+  }
+}
+
+///|
+/// EPERM と EROFS の番号。macOS と Linux で同じ。
+const EPERM : Int32 = 1
+
+///|
+const EROFS : Int32 = 30
+
+///|
 /// 同じフォルダの一時ファイルに書いてから置き換える。途中で失敗しても元のファイルは壊れず、一時ファイルも残さない。
-async fn write_atomic(path : String, bytes : Bytes) -> Result[Unit, String] {
+/// 置き換えたファイルは、元のファイルの mode を引き継ぐ。
+async fn write_atomic(
+  path : String,
+  bytes : Bytes,
+) -> Result[Unit, WriteFailure] {
+  if @fs.exists(path) && !@fs.can_write(path) {
+    return Err(ReadOnly)
+  }
+  let mode = file_mode(path)
   let tmp = path + ".xcel-saving"
   try {
     @fs.write_binary(tmp, bytes)
+    if mode is Some(m) {
+      @fs.chmod(tmp, m)
+    }
     @fs.rename(tmp, path)
   } catch {
     e => {
       @fs.remove(tmp, allow_missing=true) catch {
         _ => ()
       }
-      return Err("\{e}")
+      return Err(write_failure_of(e))
     }
   }
   Ok(())
 }
+
+///|
+/// path の権限の 12 bit（chmod に渡す形）。ファイルが無いか読めなければ None。
+fn file_mode(path : String) -> Int32? {
+  let utf8 = @utf8.encode(path)
+  let c = Bytes::makei(utf8.length() + 1, i => {
+    if i < utf8.length() {
+      utf8[i]
+    } else {
+      b'\x00'
+    }
+  })
+  let m = stat_mode(c)
+  if m < 0 {
+    None
+  } else {
+    Some(m)
+  }
+}
+
+///|
+#borrow(path)
+extern "C" fn stat_mode(path : Bytes) -> Int32 = "xcel_file_mode"
 
 ///|
 fn saved_json(path : String, version : Int32, full_calc_on_load : Bool) -> Json {

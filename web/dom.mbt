@@ -57,8 +57,12 @@ extern "js" fn clip_begin(
 extern "js" fn clip_end(ctx : Ctx) -> Unit = "(ctx) => { ctx.restore(); ctx.__font = null; }"
 
 ///|
-extern "js" fn on_scroll_and_resize(f : () -> Unit) -> Unit =
-  #|(f) => {
+/// on_band(delta) は、帯の高さが delta 変わって格子の上端を合わせ直した後に呼ぶ。
+extern "js" fn on_scroll_and_resize(
+  f : () -> Unit,
+  on_band : (Double) -> Unit,
+) -> Unit =
+  #|(f, on_band) => {
   #|  document.getElementById("scroller").addEventListener("scroll", f, { passive: true });
   #|  window.addEventListener("resize", f);
   #|  // 画面の倍率だけが変わったとき（別のモニターへ移したなど）は resize が来ないので、倍率の変化も見る
@@ -68,9 +72,15 @@ extern "js" fn on_scroll_and_resize(f : () -> Unit) -> Unit =
   #|  // 最初の描画（requestAnimationFrame）より後に届き、それまで --band-h の無い #scroller は中身（#spacer）の高さまで
   #|  // 伸びるので、全部の行が見えるとして塊を取ってしまう
   #|  const band = document.getElementById("band");
-  #|  const fit_band = () => document.documentElement.style.setProperty("--band-h", band.offsetHeight + "px");
+  #|  let band_h = band.offsetHeight;
+  #|  const fit_band = () => { band_h = band.offsetHeight; document.documentElement.style.setProperty("--band-h", band_h + "px"); };
   #|  fit_band();
-  #|  new ResizeObserver(() => { fit_band(); f(); }).observe(band);
+  #|  new ResizeObserver(() => {
+  #|    const before = band_h;
+  #|    fit_band();
+  #|    f();
+  #|    if (band_h !== before) on_band(band_h - before);
+  #|  }).observe(band);
   #|  // コメントのパネルを開け閉めすると、窓の大きさは同じまま格子の幅だけが変わる（canvas の大きさとメモの札を合わせ直す）
   #|  new ResizeObserver(() => f()).observe(document.getElementById("scroller"));
   #|}
@@ -738,3 +748,8 @@ extern "js" fn set_save_button(
   #|  b.setAttribute("aria-label", unsaved && !busy ? label + "（保存していない変更がある）" : label);
   #|  document.title = (unsaved ? "● " : "") + file + " - xcel";
   #|}
+
+///|
+/// 右のパネルが下から出るシートになる幅か（index.mbt の @media (max-width: 639px) と同じ）。
+extern "js" fn narrow_screen() -> Bool =
+  #|() => matchMedia("(max-width: 639px)").matches

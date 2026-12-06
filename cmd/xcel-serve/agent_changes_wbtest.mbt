@@ -193,7 +193,7 @@ test "記録: シートの名前を変えると、両方の記録が新しい名
 }
 
 ///|
-test "記録: 人とエージェントの set と move をどう並べても、1 つのセルは片方の記録にだけあり、set した直後のセルは相手の記録に無い" {
+test "記録: 人とエージェントの set と move と並べ替えをどう並べても、1 つのセルは片方の記録にだけあり、set した直後のセルは相手の記録に無い" {
   // 固定の種の線形合同法。並びが落ちたら、その手を上の表に足す
   let mut seed = 20261206L
   let next = (n : Int32) => {
@@ -212,7 +212,18 @@ test "記録: 人とエージェントの set と move をどう並べても、1
     for step = 0; step < 20; step = step + 1 {
       let client = if next(2) == 0 { "web" } else { "" }
       let at = cells[next(cells.length())]
-      if next(3) == 0 {
+      let kind = next(4)
+      if kind == 0 {
+        let order = if next(2) == 0 { "asc" } else { "desc" }
+        steps.push("\{client}:sort \{order}")
+        let body : Json = {
+          "sheet": "Zeta",
+          "range": "A1:C3",
+          "keys": [{ "col": "A", "order": Json::string(order) }],
+          "client": Json::string(client),
+        }
+        handle_sort(s, e, cs, body.stringify()) |> ignore
+      } else if kind == 1 {
         let to = cells[next(cells.length())]
         steps.push("\{client}:move \{at}→\{to}")
         send_move(s, e, cs, {
@@ -230,7 +241,10 @@ test "記録: 人とエージェントの set と move をどう並べても、1
         let (_, theirs) = e.logs(client)
         // 断った書き込み（配列数式の持ち主など）は書いていないので外さない。人の同じ中身の書き直し（F2 の後の
         // Enter）も、エージェントの記録を外さない決まり
-        let refused = get(reply, "skipped").stringify().contains("\"\{at}\"")
+        let refused = match get(reply, "skipped") {
+          Array(list) => list.iter().any(c => get(c, "at") == Json::string(at))
+          _ => false
+        }
         let same = entry_at(s, "Zeta", at) == was && client != ""
         assert_false(
           !refused &&

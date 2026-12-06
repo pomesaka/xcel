@@ -210,6 +210,25 @@ fn show_cell(app : App, sv : SheetView, r : Int32, c : Int32) -> Unit {
 }
 
 ///|
+/// 帯の高さが delta 変わり、格子の縦の長さが逆に delta 変わった後、その前に見えていた打つ先のセルを見えるままにする。
+fn keep_cursor(app : App, delta : Double) -> Unit {
+  guard app.sheet is Some(sv) else { return }
+  let size = fit_canvas(app.ctx)
+  let pos = scroll_pos()
+  let ny = scroll_to_keep(
+    sv.rows,
+    sv.freeze_rows,
+    app.sel.cursor.0,
+    size[1] - gutter_h,
+    delta,
+    pos[1],
+  )
+  if ny != pos[1] {
+    set_scroll(pos[0], ny)
+  }
+}
+
+///|
 /// セル (r, c) を、格子の縦の中央に来るようにスクロールする。横は見えるだけ動かす（show_cell と同じ）。
 fn center_cell(app : App, sv : SheetView, r : Int32, c : Int32) -> Unit {
   let size = fit_canvas(app.ctx)
