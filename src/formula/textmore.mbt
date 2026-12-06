@@ -240,8 +240,8 @@ fn fn_valuetotext(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
     Arr(rows) =>
       Arr(rows.map(row => row.map(v => Text(value_as_text(v, strict)))))
     Scalar(v) => Scalar(Text(value_as_text(v, strict)))
-    Ref(_, _) | Refs(_, _) => raise Fail(Value)
-    Lambda(_) => raise Fail(Calc)
+    Ref(_, _) => raise Fail(Value)
+    Lambda(_) | Refs(_, _) as v => raise Fail(v.unvalued_error())
   }
 }
 
