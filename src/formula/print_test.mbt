@@ -5,6 +5,9 @@ test "読んだ式を元の綴りに戻す" {
     ("'It''s'!A1", "'It''s'!A1"),
     ("'My Sheet'!A:C", "'My Sheet'!A:C"),
     ("Sheet1!$1:$3", "Sheet1!$1:$3"),
+    // シートで絞った名前
+    ("Defines!NR_To_A1*2", "Defines!NR_To_A1*2"),
+    ("'My Sheet'!率", "'My Sheet'!率"),
     // 3D 参照。シートの名前が引用を要れば、両端をまとめて引用する。両端が同じなら 1 つのセルを A1 と書く
     ("Sheet1:Sheet3!A1", "Sheet1:Sheet3!A1"),
     // 交差は空白 1 つで書く

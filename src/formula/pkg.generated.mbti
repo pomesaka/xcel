@@ -132,7 +132,7 @@ pub(all) struct Env {
   get_cell : (String, @core.CellRef) -> @core.Value
   sheet_extent : (String) -> Extent?
   number_format : (String, @core.CellRef) -> Result[@core.NumFmt, @core.NumFmtError]
-  defined_name : (String) -> Expr?
+  defined_name : (String?, String) -> Expr?
   dynamic_ref : (String, @core.Range) -> Unit
   spill_range : (String, @core.CellRef) -> @core.Range?
   row_visibility : (String, Int32) -> RowVisibility
@@ -152,6 +152,7 @@ pub(all) enum Expr {
   Area(String?, AreaRef)
   Ref3d(SheetSpan, AreaRef)
   Name(String)
+  SheetName(String, String)
   Unary(UnaryOp, Expr)
   Percent(Expr)
   Binary(BinaryOp, Expr, Expr)
@@ -177,6 +178,7 @@ pub fn Expr::move_range(Self, @core.RangeMove, home~ : String, out_home~ : Strin
 pub fn Expr::reads_row_visibility(Self) -> Bool
 pub fn Expr::references(Self) -> Array[RefUse]
 pub fn Expr::rename_sheet(Self, String, String?, sheets~ : Array[String]) -> Self
+pub fn Expr::sheet_names(Self) -> Array[(String, String)]
 pub fn Expr::shift(Self, Int32, Int32, qualified? : Bool) -> Self
 pub fn Expr::structured_refs(Self) -> Array[(String?, String)]
 pub fn Expr::to_formula(Self) -> String

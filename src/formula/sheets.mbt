@@ -25,7 +25,12 @@ pub fn Expr::rename_sheet(
           Some(t) => Area(Some(t), r)
           None => Error(Ref)
         }
-      Cell(_) | Area(_) => e
+      SheetName(sheet, n) if hits(Some(sheet)) =>
+        match to {
+          Some(t) => SheetName(t, n)
+          None => Error(Ref)
+        }
+      Cell(_) | Area(_) | SheetName(_, _) => e
       Ref3d(span, r) =>
         match to {
           Some(t) => {

@@ -662,8 +662,8 @@ fn Parser::sheet_ref_word(
   }
   match parse_cell_addr(w) {
     Some(a) => self.spill_suffix(Cell(Some(sheet), a))
+    None if is_name_spelling(w) => SheetName(sheet, w)
     None => {
-      // FIXME: シートで絞った定義された名前（`Sheet1!名前`）を読む
       self.pos = start
       self.fail("シート名の後に参照が要る")
       Missing

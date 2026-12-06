@@ -11,6 +11,9 @@ test "sheet_edit_rewrite: 指すシートの名前を書き換え、消したシ
     ("Other!A1 +  A2", "Old", Some("New"), Some("Other!A1 +  A2")),
     ("A1+Old!B:B", "Old", None, Some("A1+#REF!")),
     ("Old!A1", "Old", None, Some("#REF!")),
+    // シートで絞った名前も
+    ("Old!率+1", "Old", Some("My Sheet"), Some("'My Sheet'!率+1")),
+    ("Old!率+1", "Old", None, Some("#REF!+1")),
     // 範囲の和の中も書き換える
     (
       "AREAS((Old!A1,Old!B2))",

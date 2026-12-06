@@ -93,6 +93,10 @@ fn write_expr(
       buf.write_string("_xlop.")
       buf.write_string(n)
     }
+    SheetName(sheet, n) => {
+      write_sheet(buf, Some(sheet))
+      buf.write_string(n)
+    }
     Name(n) => {
       if bound_spelling(scope, n) is Some(_) {
         buf.write_string("_xlpm.")
@@ -367,6 +371,7 @@ pub fn Expr::shift(
     | Bool(_)
     | Error(_)
     | Name(_)
+    | SheetName(_, _)
     | Structured(_)
     | OptionalParam(_)
     | ArrayConst(_)
