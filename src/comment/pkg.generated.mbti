@@ -49,6 +49,7 @@ pub struct Comments {
   // private fields
 }
 pub fn Comments::add(Self, sheet~ : String, range~ : @core.Range, text~ : String, at~ : String) -> Comment raise CommentError
+pub fn Comments::delete_lines(Self, String, @core.LineEdit) -> (Array[String], DeletedComments)
 pub fn Comments::edit_lines(Self, String, @core.LineEdit) -> Array[String]
 pub fn Comments::edit_sheet(Self, @core.SheetEdit) -> Array[String]
 pub fn Comments::get(Self, String) -> Comment?
@@ -63,6 +64,13 @@ pub fn Comments::set_unsent(Self, String, Bool) -> Comment raise CommentError
 pub fn Comments::sort_rows(Self, @core.RowOrder) -> Array[String]
 pub fn Comments::to_file_json(Self, ArrayView[BookEdit]) -> @json.Json
 pub fn Comments::to_json(Self) -> @json.Json
+pub fn Comments::undo_delete(Self, DeletedComments, @core.LineEdit) -> Array[String]
+
+pub struct DeletedComments {
+  sheet : String
+  edit : @core.LineEdit
+  // private fields
+}
 
 #derive(Eq, @debug.Debug)
 pub struct Message {

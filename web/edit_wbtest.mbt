@@ -917,7 +917,7 @@ test "並べ替えの 1 歩: 返事の undo を client だけ替えて送り、u
 }
 
 ///|
-test "line_step_of_reply: 挿入は同じ所の削除、隠すと大きさは before を 1 つずつ戻し、削除は歩にしない" {
+test "line_step_of_reply: 挿入と削除は返事の undo を逆の口へ、隠すと大きさは before を 1 つずつ戻し、戻せない削除は歩にしない" {
   let ins = line_step_of_reply(
     "/api/rows/insert",
     { "sheet": "S", "at": 2, "count": 3 },
@@ -925,20 +925,45 @@ test "line_step_of_reply: 挿入は同じ所の削除、隠すと大きさは be
       "version": 5,
       "sheet": "S",
       "edit": { "axis": "rows", "kind": "insert", "at": 2, "count": 3 },
+      "undo": { "sheet": "S", "at": 2, "count": 3, "base": 5 },
     },
   ).unwrap()
   assert_eq(ins.undo, [
-    ("/api/rows/delete", { "at": 2, "count": 3, "sheet": "S", "base": 5 }),
+    ("/api/rows/delete", { "sheet": "S", "at": 2, "count": 3, "base": 5 }),
   ])
   assert_eq(ins.redo, [
     ("/api/rows/insert", { "sheet": "S", "at": 2, "count": 3, "base": 5 }),
   ])
-  let del = line_step_of_reply("/api/rows/delete", { "sheet": "S", "at": 2 }, {
-    "version": 5,
-    "sheet": "S",
-    "edit": { "axis": "rows", "kind": "delete", "at": 2, "count": 1 },
-  })
-  assert_true(del is None)
+  let del = line_step_of_reply(
+    "/api/cols/delete",
+    { "sheet": "S", "at": 1, "count": 2 },
+    {
+      "version": 7,
+      "sheet": "S",
+      "edit": { "axis": "cols", "kind": "delete", "at": 1, "count": 2 },
+      "undo": { "sheet": "S", "at": 1, "count": 2, "base": 7, "deleted": 7 },
+    },
+  ).unwrap()
+  assert_eq(del.undo, [
+    (
+      "/api/cols/insert",
+      { "sheet": "S", "at": 1, "count": 2, "base": 7, "deleted": 7 },
+    ),
+  ])
+  assert_eq(del.redo, [
+    ("/api/cols/delete", { "sheet": "S", "at": 1, "count": 2, "base": 7 }),
+  ])
+  let blocked = line_step_of_reply(
+    "/api/rows/delete",
+    { "sheet": "S", "at": 2 },
+    {
+      "version": 5,
+      "sheet": "S",
+      "edit": { "axis": "rows", "kind": "delete", "at": 2, "count": 1 },
+      "undo": null,
+    },
+  )
+  assert_true(blocked is None)
   let hid = line_step_of_reply(
     "/api/rows/hidden",
     { "sheet": "S", "at": 1, "count": 3, "hidden": true },
@@ -976,5 +1001,169 @@ test "line_step_of_reply: 挿入は同じ所の削除、隠すと大きさは be
       "before": [],
     })
     is None,
+  )
+}
+
+///|
+test "next_line_step: 挿入と削除は最後の返事の undo を逆の本文にし、ほかは base を替え、やり直した削除が戻せなければ None" {
+  let del_edit : Json = {
+    "axis": "rows",
+    "kind": "delete",
+    "at": 2,
+    "count": 1,
+  }
+  let ins_edit : Json = {
+    "axis": "rows",
+    "kind": "insert",
+    "at": 2,
+    "count": 1,
+  }
+  let step : LineStep = {
+    sheet: "S",
+    undo: [
+      (
+        "/api/rows/insert",
+        { "sheet": "S", "at": 2, "count": 1, "base": 5, "deleted": 5 },
+      ),
+    ],
+    redo: [
+      ("/api/rows/delete", { "sheet": "S", "at": 2, "count": 1, "base": 5 }),
+    ],
+    made: 5,
+  }
+  let hid : LineStep = {
+    sheet: "S",
+    undo: [
+      (
+        "/api/rows/hidden",
+        { "sheet": "S", "at": 1, "hidden": false, "base": 3 },
+      ),
+    ],
+    redo: [
+      ("/api/rows/hidden", { "sheet": "S", "at": 1, "hidden": true, "base": 3 }),
+    ],
+    made: 3,
+  }
+  // (名前, 歩, undo か, 最後の返事の版, 最後の返事, 次の歩の (undo, redo))
+  let cases : Array[
+    (
+      String,
+      LineStep,
+      Bool,
+      Int32,
+      Json,
+      (Array[(String, Json)], Array[(String, Json)])?,
+    ),
+  ] = [
+    (
+      "削除を戻すと、redo は挿入の返事の undo（削除）",
+      step,
+      true,
+      6,
+      {
+        "edit": ins_edit,
+        "undo": { "sheet": "S", "at": 2, "count": 1, "base": 6 },
+      },
+      Some(
+        (
+          [
+            (
+              "/api/rows/insert",
+              { "sheet": "S", "at": 2, "count": 1, "base": 6, "deleted": 5 },
+            ),
+          ],
+          [
+            (
+              "/api/rows/delete",
+              { "sheet": "S", "at": 2, "count": 1, "base": 6 },
+            ),
+          ],
+        ),
+      ),
+    ),
+    (
+      "削除をやり直すと、undo は新しい控えの版を指す",
+      step,
+      false,
+      7,
+      {
+        "edit": del_edit,
+        "undo": { "sheet": "S", "at": 2, "count": 1, "base": 7, "deleted": 7 },
+      },
+      Some(
+        (
+          [
+            (
+              "/api/rows/insert",
+              { "sheet": "S", "at": 2, "count": 1, "base": 7, "deleted": 7 },
+            ),
+          ],
+          [
+            (
+              "/api/rows/delete",
+              { "sheet": "S", "at": 2, "count": 1, "base": 7 },
+            ),
+          ],
+        ),
+      ),
+    ),
+    (
+      "やり直した削除が戻せなければ積まない",
+      step,
+      false,
+      7,
+      { "edit": del_edit, "undo": null },
+      None,
+    ),
+    (
+      "隠すは base を替える",
+      hid,
+      true,
+      4,
+      { "sheet": "S" },
+      Some(
+        (
+          [
+            (
+              "/api/rows/hidden",
+              { "sheet": "S", "at": 1, "hidden": false, "base": 4 },
+            ),
+          ],
+          [
+            (
+              "/api/rows/hidden",
+              { "sheet": "S", "at": 1, "hidden": true, "base": 4 },
+            ),
+          ],
+        ),
+      ),
+    ),
+  ]
+  for c in cases {
+    assert_eq(
+      next_line_step(c.1, c.2, c.3, c.4).map(s => (s.undo, s.redo)),
+      c.5,
+      msg=c.0,
+    )
+  }
+}
+
+///|
+test "delete_blocked と restore_skipped_text: undo が null の削除だけ戻せない、書き戻さなかった数を伝える" {
+  let edit = (kind : String) => {
+    let j : Json = { "axis": "cols", "kind": kind, "at": 0, "count": 1 }
+    j
+  }
+  assert_true(delete_blocked({ "edit": edit("delete"), "undo": null }))
+  assert_false(delete_blocked({ "edit": edit("insert"), "undo": null }))
+  assert_false(delete_blocked({ "edit": edit("delete"), "undo": {} }))
+  assert_eq(restore_skipped_text({ "restored": { "skipped": [] } }), "")
+  assert_eq(
+    restore_skipped_text({
+      "restored": {
+        "skipped": [{ "part": "names" }, { "sheet": "S", "at": "A1" }],
+      },
+    }),
+    "削除を元に戻したが、削除の後にほかで変わった 2 か所（結合、規則、名前、式など）は書き戻さなかった",
   )
 }

@@ -157,14 +157,18 @@ fn cf_rewrite(
   let spans = top.children
     .filter(c => c.name == "conditionalFormatting")
     .map(c => c.span)
-  guard spans.length() == orig.length() else {
+  // 行と列の編集が消した組（part_edits が空の文字に書き直したもの）は、当て直した元（orig）に無い
+  let texts = []
+  for s in spans {
+    let text = take_child_text(src, all, s)
+    if text != "" {
+      texts.push(text)
+    }
+  }
+  guard texts.length() == orig.length() else {
     raise fail(
       part, "the conditional formats in the part do not match the model",
     )
-  }
-  let texts = []
-  for s in spans {
-    texts.push(take_child_text(src, all, s))
   }
   // 元の規則の（組の番号, 規則, 文字）。使ったものは印を付けて、同じ文字を 2 度写さない
   let rules : Array[(Int32, @core.CfRule, String)] = []
@@ -331,15 +335,15 @@ fn validations_rewrite(
   let spans = top.children
     .filter(c => c.name == "dataValidations")
     .map(c => c.span)
-  let (tag, old) = match spans {
-    [s, ..] => {
-      let text = take_child_text(src, all, s)
-      (
-        start_tag_text(part, text),
-        element_children(part, text, "dataValidation"),
-      )
-    }
-    [] => ("<\{p}dataValidations>", [])
+  let text = match spans {
+    [s, ..] => take_child_text(src, all, s)
+    [] => ""
+  }
+  // 行と列の編集が要素を消したら（part_edits が空の文字に書き直したら）、元に無いものとして書く
+  let (tag, old) = if text == "" {
+    ("<\{p}dataValidations>", [])
+  } else {
+    (start_tag_text(part, text), element_children(part, text, "dataValidation"))
   }
   guard old.length() == orig.length() else {
     raise fail(part, "the dataValidation elements do not match the model")

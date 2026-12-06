@@ -148,45 +148,43 @@ test "列と行を隠して保存すると、<col> と <row> に hidden を書�
 }
 
 ///|
-test "幅と隠れのほかの列の情報の変更は、保存で断る" {
+test "列の書式とグループの変更も保存し、読み直すと今の列の情報と同じ" {
   let outlined = (min : Int32, max : Int32) => {
     let c : @core.ColumnInfo = {
       min,
       max,
       width: None,
       hidden: false,
-      style: None,
+      style: Some(1),
       outline_level: 1,
-      collapsed: false,
+      collapsed: true,
     }
     c
   }
-  // (名前, 替え方, 断りの文に含む語)
-  let cases : Array[(String, (@core.Sheet) -> Unit raise, String)] = [
+  // (名前, 替え方)
+  let cases : Array[(String, (@core.Sheet) -> Unit raise)] = [
     (
       "元の <col> をグループにする",
       s => {
         s.set_column_width(1, 1, None).unwrap()
         s.add_columns(outlined(1, 1)) |> ignore
       },
-      "only column widths and hiding can be changed",
     ),
     (
       "元に無い列をグループにする",
       s => s.add_columns(outlined(9, 9)) |> ignore,
-      "only column widths and hiding can be added",
     ),
   ]
   for c in cases {
     let book = @xlsx.Book::open(@testbook.build(cols_parts()))
-    (c.1)(book.workbook.sheet("S").unwrap())
-    let why = try {
-      book.save() |> ignore
-      ""
-    } catch {
-      e => "\{e}"
-    }
-    assert_true(why.contains(c.2), msg=c.0 + ": " + why)
+    let s = book.workbook.sheet("S").unwrap()
+    (c.1)(s)
+    let reopened = @xlsx.Book::open(book.save())
+    assert_eq(
+      reopened.workbook.sheet("S").unwrap().columns(),
+      s.columns(),
+      msg=c.0,
+    )
   }
 }
 
@@ -240,5 +238,36 @@ test "乱数の幅と高さと隠れと、行と列の編集を混ぜて保存�
       Err(e) =>
         assert_true("\{e}".contains("frozen"), msg="round \{round}: \{e}")
     }
+  }
+}
+
+///|
+test "元にある行の書式とグループの変更も保存し、読み直すと今の行の情報と同じ" {
+  // (名前, 行の情報)
+  let cases : Array[(String, @core.RowInfo?)] = [
+    (
+      "グループにして書式を付ける",
+      Some({
+        height: None,
+        hidden: true,
+        style: Some(1),
+        outline_level: 2,
+        collapsed: true,
+      }),
+    ),
+    ("情報を外す", None),
+  ]
+  for c in cases {
+    let book = @xlsx.Book::open(@testbook.build(rows_parts()))
+    let s = book.workbook.sheet("S").unwrap()
+    // 1 行目と 6 行目（高さ 30 と書式）は、元の部品にある行
+    s.set_row_info(0, c.1).unwrap()
+    s.set_row_info(5, c.1).unwrap()
+    let reopened = @xlsx.Book::open(book.save())
+    assert_eq(
+      reopened.workbook.sheet("S").unwrap().rows_with_info(),
+      s.rows_with_info(),
+      msg=c.0,
+    )
   }
 }

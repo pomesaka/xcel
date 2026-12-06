@@ -13,9 +13,11 @@ one = "".join([
   '<row r="7">' + f("A7", 'HYPERLINK("#two!B9000","far")', "far") + '</row>',
   '<row r="8">' + f("A8", 'HYPERLINK("#D2","here")', "here") + '</row>',
 ])
-def sheet(rows):
+def sheet(rows, tail=""):
     return ('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
-      '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>' + rows + '</sheetData></worksheet>')
+      '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>' + rows + '</sheetData>' + tail + '</worksheet>')
+# Two の A1 のハイパーリンクの部品（行 1 の削除は元に戻せない）
+links = '<hyperlinks><hyperlink ref="A1" location="One!A1"/></hyperlinks>'
 two = '<row r="1"><c r="A1" t="inlineStr"><is><t>two</t></is></c></row>'
 ct = ('<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
   '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/>'
@@ -30,6 +32,6 @@ wrels = ('<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships 
 with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
     z.writestr("[Content_Types].xml", ct); z.writestr("_rels/.rels", rels)
     z.writestr("xl/workbook.xml", wb); z.writestr("xl/_rels/workbook.xml.rels", wrels)
-    z.writestr("xl/worksheets/sheet1.xml", sheet(one)); z.writestr("xl/worksheets/sheet2.xml", sheet(two)); z.writestr("xl/worksheets/sheet3.xml", sheet(two))
+    z.writestr("xl/worksheets/sheet1.xml", sheet(one)); z.writestr("xl/worksheets/sheet2.xml", sheet(two, links)); z.writestr("xl/worksheets/sheet3.xml", sheet(two))
 shutil.copy(out, sys.argv[1] + "/link.orig.xlsx")
 print(out)

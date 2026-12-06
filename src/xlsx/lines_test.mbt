@@ -482,3 +482,117 @@ test "アンカーの無い図だけを持つシートは、行を動かして�
     }
   }
 }
+
+///|
+test "行の削除を元に戻して保存すると、読み直したモデルが削除の前と同じ" {
+  // 3 行目から 9 行目を消す（セル、行の高さ、結合を全部、規則とオートフィルターの端、ほかのシートと名前の参照）
+  let cases : Array[@core.LineEdit] = [
+    Delete(axis=Rows, at=2, count=7),
+    Delete(axis=Cols, at=1, count=2),
+  ]
+  for i, edit in cases {
+    let original = @xlsx.Book::open(@testbook.build(rows_parts()))
+    let book = @xlsx.Book::open(@testbook.build(rows_parts()))
+    let calc = @calc.Calc::new(book.workbook, today=0)
+    assert_eq(book.line_delete_loses("S", edit), None)
+    let (_, deleted) = calc.edit_lines("S", edit).unwrap()
+    let (_, skipped) = calc.undo_delete(deleted.unwrap()).unwrap()
+    assert_eq(skipped, [])
+    let reopened = @xlsx.Book::open(book.save())
+    assert_eq(
+      model_view(reopened.workbook),
+      model_view(original.workbook),
+      msg="case \{i}",
+    )
+  }
+}
+
+///|
+test "line_delete_loses は、消す行か列にハイパーリンクか表、メモ、図が掛かれば理由を返す" {
+  let book = @xlsx.Book::open(@testbook.build(rows_parts()))
+  // (編集, 理由があるか)。ハイパーリンクは A2
+  let cases : Array[(@core.LineEdit, Bool)] = [
+    (Delete(axis=Rows, at=1, count=1), true),
+    (Delete(axis=Rows, at=2, count=3), false),
+    (Delete(axis=Cols, at=0, count=1), true),
+    (Delete(axis=Cols, at=1, count=1), false),
+    (Insert(axis=Rows, at=1, count=1), false),
+  ]
+  for i, c in cases {
+    assert_eq(book.line_delete_loses("S", c.0) is Some(_), c.1, msg="case \{i}")
+  }
+  // 行を 1 つ足した後は、ハイパーリンクは A3 にある
+  let calc = @calc.Calc::new(book.workbook, today=0)
+  calc.edit_lines("S", Insert(axis=Rows, at=0, count=1)).unwrap() |> ignore
+  assert_true(
+    book.line_delete_loses("S", Delete(axis=Rows, at=2, count=1)) is Some(_),
+  )
+  assert_true(
+    book.line_delete_loses("S", Delete(axis=Rows, at=1, count=1)) is None,
+  )
+}
+
+///|
+test "削除の後に保存してから元に戻して保存しても、読み直したモデルが削除の前と同じ" {
+  let original = @xlsx.Book::open(@testbook.build(rows_parts()))
+  let book = @xlsx.Book::open(@testbook.build(rows_parts()))
+  let calc = @calc.Calc::new(book.workbook, today=0)
+  let (_, deleted) = calc
+    .edit_lines("S", Delete(axis=Rows, at=2, count=7))
+    .unwrap()
+  // 保存すると、開いたときの部品が削除の後のものに替わる
+  let book = @xlsx.Book::open(book.save())
+  let calc = @calc.Calc::new(book.workbook, today=0)
+  let (_, skipped) = calc.undo_delete(deleted.unwrap()).unwrap()
+  assert_eq(skipped, [])
+  let reopened = @xlsx.Book::open(book.save())
+  assert_eq(model_view(reopened.workbook), model_view(original.workbook))
+}
+
+///|
+test "グループにした行と列の下か右を消して元に戻すと、足し直した行と列の書式とグループを戻して保存できる" {
+  // 行 2 と列 A をグループにして隠す。削除で足し直す行と列は、それを写す
+  let parts = rows_parts(
+    s_after="<cols><col min=\"1\" max=\"1\" hidden=\"1\" outlineLevel=\"1\" style=\"1\"/></cols>",
+  ).map(p => {
+    if p.0 == "xl/worksheets/sheet1.xml" {
+      let x = p.1.replace(
+        old="<row r=\"2\">",
+        new="<row r=\"2\" s=\"1\" customFormat=\"1\" hidden=\"1\" outlineLevel=\"1\" collapsed=\"1\">",
+      )
+      // cols は sheetData の前に置く
+      let cols = "<cols><col min=\"1\" max=\"1\" hidden=\"1\" outlineLevel=\"1\" style=\"1\"/></cols>"
+      (
+        p.0,
+        x
+        .replace(old=cols, new="")
+        .replace(old="<sheetData>", new=cols + "<sheetData>"),
+      )
+    } else {
+      p
+    }
+  })
+  let cases : Array[@core.LineEdit] = [
+    Delete(axis=Rows, at=2, count=1),
+    Delete(axis=Cols, at=1, count=1),
+  ]
+  for i, edit in cases {
+    let original = @xlsx.Book::open(@testbook.build(parts))
+    let book = @xlsx.Book::open(@testbook.build(parts))
+    let calc = @calc.Calc::new(book.workbook, today=0)
+    let (_, deleted) = calc.edit_lines("S", edit).unwrap()
+    let (_, skipped) = calc.undo_delete(deleted.unwrap()).unwrap()
+    assert_eq(skipped, [], msg="case \{i}")
+    let reopened = @xlsx.Book::open(book.save())
+    assert_eq(
+      model_view(reopened.workbook),
+      model_view(original.workbook),
+      msg="case \{i}",
+    )
+    assert_eq(
+      reopened.workbook.sheet("S").unwrap().columns(),
+      original.workbook.sheet("S").unwrap().columns(),
+      msg="case \{i}",
+    )
+  }
+}

@@ -52,6 +52,21 @@ test "parse_rows_body は口の作り方で編集を作り、count の既定は 
     (true, { "at": 2 }, Err(())),
     (true, { "sheet": "S" }, Err(())),
     (true, { "sheet": "S", "at": 2, "base": -1 }, Err(())),
+    (
+      true,
+      { "sheet": "S", "at": 2, "base": 5, "deleted": 5 },
+      Ok(
+        (
+          "S",
+          { "axis": "rows", "kind": "insert", "at": 2, "count": 1 },
+          Some(5),
+        ),
+      ),
+    ),
+    // deleted は base と一緒に、挿入の口だけで書く
+    (true, { "sheet": "S", "at": 2, "deleted": 5 }, Err(())),
+    (false, { "sheet": "S", "at": 2, "base": 5, "deleted": 5 }, Err(())),
+    (true, { "sheet": "S", "at": 2, "base": 5, "deleted": -1 }, Err(())),
   ]
   for c in cases {
     let make : (Int32, Int32) -> @core.LineEdit = if c.0 {
@@ -60,7 +75,14 @@ test "parse_rows_body は口の作り方で編集を作り、count の既定は 
       (at, count) => Delete(axis=Rows, at~, count~)
     }
     let got = match @view.parse_rows_body(c.1, make) {
-      Ok(b) => Ok((b.sheet, @view.line_edit_json(b.edit), b.base))
+      Ok(b) => {
+        // to_json で書いた本文は、同じ本文として読み直せる
+        assert_eq(
+          @view.parse_rows_body(b.to_json(), make).map(x => x.to_json()),
+          Ok(b.to_json()),
+        )
+        Ok((b.sheet, @view.line_edit_json(b.edit), b.base))
+      }
       Err(_) => Err(())
     }
     assert_eq(got, c.2, msg=c.1.stringify())

@@ -132,6 +132,81 @@ pub fn Comments::edit_lines(
 }
 
 ///|
+/// 行か列の削除で消えたか範囲の変わったコメントの控え。Comments::delete_lines が作り、Comments::undo_delete が書き戻す。
+/// 項目は（削除の前のコメント、削除の後の範囲。消えたら None、並びの位置）。
+pub struct DeletedComments {
+  sheet : String
+  edit : @core.LineEdit
+  priv items : Array[(Comment, @core.Range?, Int32)]
+}
+
+///|
+/// 行か列を消し（Comments::edit_lines）、元に戻すための控えも返す。消したコメントの id も返す。
+pub fn Comments::delete_lines(
+  self : Comments,
+  sheet : String,
+  edit : @core.LineEdit,
+) -> (Array[String], DeletedComments) {
+  let lower = sheet.to_lower()
+  let items = []
+  for i, c in self.items {
+    if c.sheet.to_lower() == lower {
+      let after = edit.range(c.range)
+      if after != Some(c.range) {
+        items.push(({ ..c, thread: c.thread.copy(), }, after, i))
+      }
+    }
+  }
+  (self.edit_lines(sheet, edit), { sheet, edit, items, })
+}
+
+///|
+/// 削除を元に戻す。同じ位置に足した行か列に合わせて範囲をずらし（edit は足す編集）、消えたコメントを書き戻し、
+/// 範囲の変わったコメントのうち今も削除の後の範囲のものを、削除の前の範囲に戻す。書き戻したコメントの id を返す。
+/// 削除の後にほかで消したか範囲を変えたコメントは戻さない。
+pub fn Comments::undo_delete(
+  self : Comments,
+  d : DeletedComments,
+  edit : @core.LineEdit,
+) -> Array[String] {
+  // 範囲を戻すかは、足す前の今の範囲（削除の後の位置のまま）で決める
+  let shrunk = d.items.filter(p => {
+    p.1 is Some(after) && self.get(p.0.id) is Some(now) && now.range == after
+  })
+  self.edit_lines(d.sheet, edit) |> ignore
+  let restored = []
+  for p in shrunk {
+    if self.get(p.0.id) is Some(now) {
+      self.items[self.items.search_by(c => c.id == now.id).unwrap()] = {
+        ..now,
+        range: p.0.range,
+      }
+      restored.push(p.0.id)
+    }
+  }
+  for p in d.items {
+    if p.1 is Some(_) || self.get(p.0.id) is Some(_) {
+      continue
+    }
+    // 保存の前に消えたコメントは gone にある。ファイルの置き場を持ったまま戻す
+    let c = match self.gone.search_by(g => g.id == p.0.id) {
+      Some(k) => self.gone.remove(k)
+      None => p.0
+    }
+    self.items.insert(
+      if p.2 < self.items.length() {
+        p.2
+      } else {
+        self.items.length()
+      },
+      { ..c, range: p.0.range, },
+    )
+    restored.push(p.0.id)
+  }
+  restored
+}
+
+///|
 /// 範囲の移動（Excel の切り取りと貼り付け）に合わせて、全部が元の範囲の中にあるコメントを先へ動かす。
 /// 動かしたコメントの id を返す。一部だけ重なるコメントと、先の範囲で上書きされたセルのコメントは変えない
 /// （コメントは人と Claude のやりとりなので、セルの中身と一緒に消さない）。

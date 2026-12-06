@@ -69,11 +69,33 @@ fn int_field(o : Map[String, Json], key : String) -> Int32? {
 
 ///|
 /// POST /api/rows/insert、/api/rows/delete、/api/cols/insert、/api/cols/delete の本文。
-/// `{"sheet": シートの名前, "at": 0 から数えた行か列, "count": 数, "base"?: 読んだ版}`。行か列か、挿入か削除かは口で決まる。
+/// `{"sheet": シートの名前, "at": 0 から数えた行か列, "count": 数, "base"?: 読んだ版, "deleted"?: 削除の版}`。
+/// 行か列か、挿入か削除かは口で決まる。deleted は、削除の返事の undo が持つ、元に戻す削除の版（挿入の口だけで読む）。
 pub(all) struct RowsBody {
   sheet : String
   edit : @core.LineEdit
   base : Int32?
+  deleted : Int32?
+}
+
+///|
+/// 本文の JSON。送る先は line_edit_path(self.edit)。
+pub fn RowsBody::to_json(self : RowsBody) -> Json {
+  let (at, count) = match self.edit {
+    Insert(at~, count~, ..) | Delete(at~, count~, ..) => (at, count)
+  }
+  let o : Map[String, Json] = {
+    "sheet": Json::string(self.sheet),
+    "at": Json::number(at.to_double()),
+    "count": Json::number(count.to_double()),
+  }
+  if self.base is Some(b) {
+    o["base"] = Json::number(b.to_double())
+  }
+  if self.deleted is Some(d) {
+    o["deleted"] = Json::number(d.to_double())
+  }
+  Json::object(o)
 }
 
 ///|
@@ -110,7 +132,22 @@ pub fn parse_rows_body(
           return Err("base に読んだ版（0 以上の整数）を書く")
       }
   }
-  Ok({ sheet, edit, base, })
+  let deleted = match (o.get("deleted"), edit) {
+    (None | Some(Null), _) => None
+    (Some(_), Delete(..)) =>
+      return Err(
+        "deleted は挿入の口（削除を元に戻す）だけに書く",
+      )
+    (Some(_), Insert(..)) =>
+      match (int_field(o, "deleted"), base) {
+        (Some(d), Some(_)) => Some(d)
+        (Some(_), None) =>
+          return Err("deleted を書くときは base も書く")
+        (None, _) =>
+          return Err("deleted に削除の版（0 以上の整数）を書く")
+      }
+  }
+  Ok({ sheet, edit, base, deleted, })
 }
 
 ///|

@@ -56,7 +56,10 @@ fn shift_pending(
 /// make は口で決まる編集の作り方（行か列と数から LineEdit）。
 /// 返すのは（状態の番号, 返事, 流すか）。返事は event: rows の data と同じで、
 /// `{"version", "sheet", "edit": line_edit_json, "changed": 値の変わったセルの数, "comments_removed": [id],
-/// "circular": State::circular_json}`。
+/// "circular": State::circular_json, "undo": 元に戻す本文か null, "restored"?}`。
+/// undo は、削除なら挿入の口へ、挿入なら削除の口へ送る本文（@view.RowsBody::to_json。base は編集の後の版）。
+/// 削除の undo は deleted に削除の版を持ち、サーバーが持つ控え（Deletion）で消えたものを書き戻す。
+/// 元に戻した挿入の返事は restored（`{"comments": [書き戻したコメントの id], "skipped": [書き戻さなかった部分]}`）も持つ。
 /// 断るとき（4xx）は何も変えない。
 fn handle_rows(
   state : State,
@@ -79,7 +82,37 @@ fn handle_rows(
 }
 
 ///|
+/// 元に戻せる行か列の削除の控え。version は削除の後の版で、undo の本文の deleted と base に入れる。
+priv struct Deletion {
+  version : Int32
+  lines : @core.DeletedLines
+  comments : @comment.DeletedComments
+}
+
+///|
+/// サーバーが持つ削除の控えの数。画面の元に戻すの深さより多くしておく。
+/// WHY 限る: 列の削除の控えは、消えた列の全部の行のセルを持つ
+const DELETIONS_KEPT : Int32 = 100
+
+///|
+/// 削除を元に戻せない理由。None なら戻せる。削除を当てる前に呼ぶ（位置を今の番地で比べる）。
+/// 戻せないのは、core のモデルの外にあり、保存で部品に編集を当て直して書くもの（表、メモ、図、ハイパーリンク）が、
+/// 消す行か列に掛かるとき。
+/// FIXME: メモと図をモデルに入れて全部戻すように広げるときは、ここを直す
+fn delete_undo_blocker(
+  state : State,
+  sheet : String,
+  edit : @core.LineEdit,
+) -> String? {
+  match state.opened {
+    File(book~, ..) => book.line_delete_loses(sheet, edit)
+    _ => None
+  }
+}
+
+///|
 /// 行か列の編集を当てる。保存で書き戻せない編集は、モデルに当てる前に断る（当てると戻せないため）。
+/// deleted のある挿入は、その削除を元に戻す。
 fn apply_rows(
   state : State,
   edits : Edits,
@@ -93,6 +126,26 @@ fn apply_rows(
     return Err({ status: 404, message: "シートが無い: " + req.sheet, })
   }
   let name = sheet.name()
+  let undoing = match req.deleted {
+    None => None
+    Some(v) => {
+      guard edits.deletions.search_by(d => d.version == v) is Some(k) else {
+        return Err({
+          status: 409,
+          message: "版 \{v} の削除の控えが無い（サーバーを起動し直したか、古い）ので元に戻せない",
+        })
+      }
+      let d = edits.deletions[k]
+      if d.lines.sheet().to_lower() != name.to_lower() ||
+        d.lines.restoring_edit() != req.edit {
+        return Err({
+          status: 400,
+          message: "deleted の削除と、本文のシートか位置か数が合わない",
+        })
+      }
+      Some((k, d))
+    }
+  }
   if state.opened is File(book~, ..) {
     book.check_line_edit(name, req.edit) catch {
       e =>
@@ -102,47 +155,14 @@ fn apply_rows(
         })
     }
   }
-  let report = match state.calc.edit_lines(name, req.edit) {
+  let blocker = delete_undo_blocker(state, name, req.edit)
+  let done = match undoing {
+    Some((_, d)) => state.calc.undo_delete(d.lines).map(r => (r.0, None, r.1))
+    None => state.calc.edit_lines(name, req.edit).map(r => (r.0, r.1, []))
+  }
+  let (report, deleted, skipped) = match done {
     Ok(r) => r
-    Err(Model(SplitsArray(_, range))) =>
-      return Err({
-        status: 409,
-        message: "配列数式の範囲 \{range.to_a1()} の一部だけを動かす編集は断る",
-      })
-    Err(Model(UnreadableFormula(sheet, formula))) =>
-      return Err({
-        status: 409,
-        message: "式を読めないので、参照をずらせない: \{sheet} の =\{formula}",
-      })
-    Err(Model(OutOfBounds(m))) =>
-      return Err({
-        status: 409,
-        message: "値のあるセルがシートの端の外に出る: \{m}",
-      })
-    // シートは上で確かめ、編集の範囲は parse_rows_body が確かめた
-    Err(NoSheet(s) | Model(NoSheet(s))) =>
-      return Err({ status: 404, message: "シートが無い: " + s, })
-    // 行と列の編集はこれらの誤りを出さない。出たらサーバーの誤り
-    Err(
-      PartOfArray(_)
-      | KeptFilter(_)
-      | Model(
-        OverlappingMerge(_, _)
-        | OverlappingColumns(_, _)
-        | InvalidSheetName(_)
-        | DuplicateSheetName(_)
-        | DuplicateDefinedName(_)
-        | EmptyRanges
-        | LastVisibleSheet(_)
-        | SplitsMerge(_, _)
-        | OverlappingValidation(_, _)
-        | NoRule(_),
-      ),
-    ) as e =>
-      return Err({
-        status: 500,
-        message: "行か列の編集が想定しない誤りで断られた: \{@debug.to_string(e)}",
-      })
+    Err(e) => return Err(line_edit_refused(e))
   }
   if !report.stale.is_empty() {
     state.stale = true
@@ -150,15 +170,115 @@ fn apply_rows(
   // 条件付き書式の範囲と式が変わる。ほかのシートの式もこのシートを指しうるので、全部作り直す
   state.cf.clear()
   shift_pending(edits.pending, name, req.edit)
-  let removed = comments.edit_lines(name, req.edit)
-  edits.version += 1
-  edits.rows_version = edits.version
-  Ok({
-    "version": Json::number(edits.version.to_double()),
+  let version = edits.version + 1
+  let (removed, restored) = match (undoing, deleted) {
+    (Some((k, d)), _) => {
+      edits.deletions.remove(k) |> ignore
+      ([], Some(comments.undo_delete(d.comments, req.edit)))
+    }
+    (None, Some(lines)) => {
+      let (removed, kept) = comments.delete_lines(name, req.edit)
+      if blocker is None {
+        edits.deletions.push({ version, lines, comments: kept, })
+        if edits.deletions.length() > DELETIONS_KEPT {
+          edits.deletions.remove(0) |> ignore
+        }
+      }
+      (removed, None)
+    }
+    (None, None) => (comments.edit_lines(name, req.edit), None)
+  }
+  edits.version = version
+  edits.rows_version = version
+  let undo : Json = match req.edit {
+    Delete(axis~, at~, count~) if blocker is None =>
+      @view.RowsBody::{
+        sheet: name,
+        edit: Insert(axis~, at~, count~),
+        base: Some(version),
+        deleted: Some(version),
+      }.to_json()
+    Delete(..) => Json::null()
+    Insert(axis~, at~, count~) =>
+      @view.RowsBody::{
+        sheet: name,
+        edit: Delete(axis~, at~, count~),
+        base: Some(version),
+        deleted: None,
+      }.to_json()
+  }
+  let reply : Map[String, Json] = {
+    "version": Json::number(version.to_double()),
     "sheet": Json::string(name),
     "edit": @view.line_edit_json(req.edit),
     "changed": Json::number(report.changed.length().to_double()),
     "comments_removed": Json::array(removed.map(id => Json::string(id))),
     "circular": state.circular_json(),
-  })
+    "undo": undo,
+  }
+  if restored is Some(ids) {
+    reply["restored"] = {
+      "comments": Json::array(ids.map(id => Json::string(id))),
+      "skipped": Json::array(skipped.map(not_restored_json)),
+    }
+  }
+  Ok(Json::object(reply))
+}
+
+///|
+/// 削除を元に戻して書き戻さなかった部分（削除の後にほかで変わったもの）の JSON。
+/// `{"sheet", "part": "merges"|"freeze"|"auto_filter"|"conditional_formats"|"validations"|"columns"}`、
+/// `{"part": "names"}`、`{"sheet", "at"}`（式のセル。削除の後の番地）。
+fn not_restored_json(n : @core.NotRestored) -> Json {
+  match n {
+    Layout(sheet, part) =>
+      { "sheet": Json::string(sheet), "part": Json::string(part.name()) }
+    Names => { "part": "names" }
+    Formula(sheet, at) =>
+      { "sheet": Json::string(sheet), "at": Json::string(at.to_a1()) }
+  }
+}
+
+///|
+/// 行か列の編集を calc が断った理由。
+fn line_edit_refused(e : @calc.CalcError) -> Refused {
+  match e {
+    Model(SplitsArray(_, range)) =>
+      {
+        status: 409,
+        message: "配列数式の範囲 \{range.to_a1()} の一部だけを動かす編集は断る",
+      }
+    Model(UnreadableFormula(sheet, formula)) =>
+      {
+        status: 409,
+        message: "式を読めないので、参照をずらせない: \{sheet} の =\{formula}",
+      }
+    Model(OutOfBounds(m)) =>
+      {
+        status: 409,
+        message: "値のあるセルがシートの端の外に出る: \{m}",
+      }
+    // シートは呼ぶ側が確かめ、編集の範囲は parse_rows_body が確かめた
+    NoSheet(s) | Model(NoSheet(s)) =>
+      { status: 404, message: "シートが無い: " + s, }
+    // 行と列の編集はこれらの誤りを出さない。出たらサーバーの誤り
+    PartOfArray(_)
+    | KeptFilter(_)
+    | Model(
+      OverlappingMerge(_, _)
+      | OverlappingColumns(_, _)
+      | InvalidSheetName(_)
+      | DuplicateSheetName(_)
+      | DuplicateDefinedName(_)
+      | EmptyRanges
+      | LastVisibleSheet(_)
+      | SplitsMerge(_, _)
+      | OverlappingValidation(_, _)
+      | NoRule(_),
+    ) =>
+      {
+        status: 500,
+        message: "行か列の編集が想定しない誤りで断られた: \{@debug.to_string(e)}",
+      }
+  }
 }

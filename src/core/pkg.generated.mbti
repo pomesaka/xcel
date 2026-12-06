@@ -71,6 +71,8 @@ pub fn rewrite_defined_names(Array[DefinedName], Array[String], (String, String,
 
 pub fn rgb_hex(UInt32) -> String
 
+pub fn round15(Double) -> Double
+
 pub fn serial_to_date(Int32) -> Date?
 
 pub fn serial_to_datetime(Double, subsecond_digits? : Int32) -> DateTime?
@@ -323,6 +325,10 @@ pub(all) struct DefinedName {
   hidden : Bool
 }
 
+type DeletedLines
+pub fn DeletedLines::restoring_edit(Self) -> LineEdit
+pub fn DeletedLines::sheet(Self) -> String
+
 #derive(Eq, @debug.Debug)
 pub(all) struct DiffFormat {
   num_fmt : String?
@@ -457,6 +463,17 @@ pub(all) enum HAlign {
 pub fn HAlign::parse(StringView) -> Self?
 
 #derive(Eq, @debug.Debug)
+pub(all) enum LayoutPart {
+  Merges
+  Freeze
+  AutoFilter
+  ConditionalFormats
+  Validations
+  Columns
+}
+pub fn LayoutPart::name(Self) -> String
+
+#derive(Eq, @debug.Debug)
 pub(all) enum LineEdit {
   Insert(axis~ : Axis, at~ : Int32, count~ : Int32)
   Delete(axis~ : Axis, at~ : Int32, count~ : Int32)
@@ -549,6 +566,13 @@ pub(all) struct MovedFormula {
   before : String
 }
 
+#derive(Eq, @debug.Debug)
+pub(all) enum NotRestored {
+  Layout(String, LayoutPart)
+  Names
+  Formula(String, CellRef)
+}
+
 pub struct NumFmt {
   // private fields
 }
@@ -627,6 +651,14 @@ pub fn RangeMove::moved_range(Self, String, Range) -> Range?
 pub fn RangeMove::overwritten(Self, String, CellRef) -> Bool
 pub fn RangeMove::overwritten_range(Self, String, Range) -> Bool
 pub fn RangeMove::same_sheet(Self) -> Bool
+
+#derive(Eq, @debug.Debug)
+pub(all) struct RewrittenFormula {
+  sheet : String
+  at : CellRef
+  before : String
+  after : String
+}
 
 #derive(Eq, @debug.Debug)
 pub(all) struct RowInfo {
@@ -735,6 +767,16 @@ pub(all) enum SheetKind {
   Dialog
   Macro
   Other(String)
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct SheetStructure {
+  merges : Array[Range]
+  freeze : Freeze?
+  auto_filter : AutoFilter?
+  conditional_formats : Array[ConditionalFormat]
+  validations : Array[DataValidation]
+  columns : Array[ColumnInfo]
 }
 
 #derive(Eq, @debug.Debug)
@@ -853,6 +895,7 @@ pub fn Workbook::apply_row_order(Self, RowOrder, (String, String, Int32, Int32) 
 pub fn Workbook::apply_sheet_edit(Self, SheetEdit, (String, String, Int32, Int32) -> String?) -> Result[SheetEditReport, ModelError]
 pub fn Workbook::date_system(Self) -> DateSystem
 pub fn Workbook::defined_names(Self) -> Array[DefinedName]
+pub fn Workbook::delete_lines(Self, String, LineEdit, (String, String, Int32, Int32) -> String?) -> Result[(LineEditReport, DeletedLines?), ModelError]
 pub fn Workbook::display(Self, Sheet, CellRef) -> Result[Display, NumFmtError]
 pub fn Workbook::filter_hidden_rows(Self, Sheet, AutoFilter) -> Array[(Int32, Bool)]
 pub fn Workbook::line_edits(Self) -> Array[(String, LineEdit)]
@@ -867,6 +910,7 @@ pub fn Workbook::sheet_edits(Self) -> Array[(Int32, SheetEdit)]
 pub fn Workbook::sheet_index(Self, String) -> Int32?
 pub fn Workbook::sheets(Self) -> Array[Sheet]
 pub fn Workbook::to_1900_serial(Self, Double) -> Double
+pub fn Workbook::undo_delete(Self, DeletedLines, (String, String, Int32, Int32) -> String?) -> Result[(LineEditReport, Array[NotRestored]), ModelError]
 
 // Type aliases
 pub type FormulaRewrite = (String, String, Int32, Int32) -> String?
