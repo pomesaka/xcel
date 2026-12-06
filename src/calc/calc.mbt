@@ -240,9 +240,8 @@ pub struct Calc {
   /// xcel の値だと知らせる。セルの番地につくので、行の編集、移動、並べ替えで circular と一緒にずらす（Calc::shift_marks）。
   /// 定数を書いたセルからは set_cell が外す。値が空になったセルは残りうるので、読む側が値のあるセルだけを見る
   priv computed : @hashset.HashSet[CellKey]
-  /// 依存のグラフ（評価で決まった参照と、こぼれる式の範囲）を変えるたびに 1 つ増やす。
-  /// 計算の前と後でグラフが同じなら、循環を決め直さずに済ませる（Calc::run）
-  priv mut graph_version : Int32
+  /// 依存のグラフの循環の控え。計算の前に循環と見る式（Calc::run の known）を、全部の式をたどらずに決める
+  priv graph_cycles : GraphCycles
 }
 
 ///|
@@ -318,7 +317,7 @@ pub fn Calc::new(book : @core.Workbook, today~ : Int32, now? : Double) -> Calc {
     lent: Map([]),
     circular: @hashset.HashSet([]),
     computed: @hashset.HashSet([]),
-    graph_version: 0,
+    graph_cycles: GraphCycles::new(),
   }
   calc.build()
   calc
@@ -337,6 +336,7 @@ fn Calc::build(self : Calc) -> Unit {
   self.arrays.clear()
   self.parsed.clear()
   self.names_parsed.clear()
+  self.graph_cycles.reset()
   self.shapes = @formula.ShapeTable::new()
   for sheet in self.book.sheets() {
     self.sheets[sheet.name()] = sheet
@@ -742,7 +742,7 @@ fn Calc::remember_dynamic(
     index_add(self.dynamic_index, f.0, { range: f.1, target: key, })
   }
   fc.dynamic = Evaluated(found)
-  self.graph_version += 1
+  self.graph_cycles.touch(key)
 }
 
 ///|
@@ -1097,7 +1097,7 @@ fn Calc::set_spill_range(
   range : @core.Range,
 ) -> Unit {
   a.range = range
-  self.graph_version += 1
+  self.graph_cycles.touch(a.owner)
   guard self.sheets.get(a.sheet) is Some(s) &&
     s.get(a.owner.at) is Some({ formula: Some(f), .. } as c) &&
     f.kind != Spill(range) else {
@@ -1154,8 +1154,10 @@ pub fn Calc::recalc_missing(self : Calc) -> Report {
     .filter(k => self.stored(k) is Empty)
     .collect()
   // 保存された値のある循環も見つける。依存のグラフで決まるので、式を評価しない（保存された値を変えない）
-  for k in self.cycles_from(self.formulas.keys().collect()) {
-    self.circular.insert(k)
+  for comp in self.graph_cycles().comps.values() {
+    for k in comp {
+      self.circular.insert(k)
+    }
   }
   let report = self.recalc_from(
     volatile_keys,
@@ -1175,7 +1177,10 @@ pub fn Calc::recalc_missing(self : Calc) -> Report {
 /// 同じブックでも開き方で循環が変わる）。
 /// FIXME: INDEX が切り出したセルは評価で決まるが、依存として覚えない。INDEX だけでできた循環は、計算の中で
 /// 自分に戻ってきたときだけ見つかり（Pass::compute）、開いたときの保存された値の循環は見つからない
-fn Calc::cycles_from(self : Calc, roots : Array[CellKey]) -> Array[CellKey] {
+fn Calc::cycles_from(
+  self : Calc,
+  roots : Array[CellKey],
+) -> Array[Array[CellKey]] {
   cycles(roots, k => {
     // 1 つのセルを読む式は、表の列や列全体を読む式で数千になることがあるので、重なりを集合で除く
     let out : Array[CellKey] = []
@@ -1223,17 +1228,17 @@ fn Calc::value_dependents(
 }
 
 ///|
-/// nodes から next でたどるグラフの、循環に入る節。強連結成分（Tarjan）を明示のスタックで求め、
-/// 2 つ以上の節の成分と、自分へ辺のある節を返す。
+/// nodes から next でたどるグラフの、循環に入る強連結成分。Tarjan を明示のスタックで回し、
+/// 2 つ以上の節の成分と、自分へ辺のある節を返す。たどれた節の成分は、たどり始めの節によらず全部正しい。
 fn cycles(
   nodes : Array[CellKey],
   next : (CellKey) -> Array[CellKey],
-) -> Array[CellKey] {
+) -> Array[Array[CellKey]] {
   let index : Map[CellKey, Int32] = Map([])
   let low : Map[CellKey, Int32] = Map([])
   let on_stack : @hashset.HashSet[CellKey] = @hashset.HashSet([])
   let stack : Array[CellKey] = []
-  let out : Array[CellKey] = []
+  let out : Array[Array[CellKey]] = []
   let mut counter = 0
   for root in nodes {
     if index.contains(root) {
@@ -1276,7 +1281,7 @@ fn cycles(
         }
       }
       if component.length() > 1 || succ.contains(k) {
-        out.append(component)
+        out.push(component)
       }
     }
   }
@@ -1378,6 +1383,7 @@ pub fn Calc::set_cell(
       self.set_spill_range(a, { start: a.owner.at, end: a.owner.at, })
     }
   }
+  let edges_before = self.graph_edges(key)
   self.unindex(key)
   self.arrays.retain(a => a.owner != key)
   self.formulas.remove(key)
@@ -1392,6 +1398,10 @@ pub fn Calc::set_cell(
   }
   if cell.formula is Some(f) {
     self.register(key, f)
+  }
+  // 値を値で書き直すか、同じ参照の式に書き直したなら、循環は変わらない
+  if self.graph_edges(key) != edges_before {
+    self.graph_cycles.touch(key)
   }
   // こぼれる式を、評価しない式（読めない式、実装していない関数）で置き換えた。範囲を引き継いだが配る式が無いので、
   // 前にこぼした値を空にし、式の範囲を持ち主だけに戻す
@@ -1410,6 +1420,26 @@ pub fn Calc::set_cell(
     cleared.map(c => c.0),
   )
   Ok(self.with_cleared(report, cleared))
+}
+
+///|
+/// key のセルが依存のグラフ（Calc::cycles_from）に持つ辺を決めるもの。値を読む参照、こぼれる範囲、評価で決まった参照
+/// （まだ評価していなければ None）。計算する式でなければ None。書き込みの前後で比べ、変わったときだけ GraphCycles に知らせる。
+fn Calc::graph_edges(
+  self : Calc,
+  key : CellKey,
+) -> (Array[(String, @core.Range)], @core.Range?, Array[(String, @core.Range)]?)? {
+  guard self.formulas.get(key) is Some(fc) else { return None }
+  let range = match fc.shape {
+    Spans(a) => Some(a.range)
+    Single => None
+  }
+  let dynamic = match fc.dynamic {
+    NoDynamic => Some([])
+    Unevaluated => None
+    Evaluated(found) => Some(found)
+  }
+  Some((fc.value_precedents, range, dynamic))
 }
 
 ///|
@@ -1609,12 +1639,19 @@ fn Calc::run(
 ) -> Report {
   // 計算した式。循環のセルの控えを、この式の分だけ差し替える
   let computed = dirty.iter().collect()
-  // 循環の式は、計算しても値を書かない。計算の前の依存のグラフ（評価で決まる参照は前の評価の範囲）で決める
-  let mut known : @hashset.HashSet[CellKey] = @hashset.HashSet(
-    self.cycles_from(computed),
-  )
-  // known を決めたときのグラフの版と、computed の数。どちらも同じなら、後で循環を決め直しても同じ答えになる
-  let mut known_at = (self.graph_version, computed.length())
+  // 循環の式は、計算しても値を書かない。計算の前の依存のグラフ（評価で決まる参照は前の評価の範囲）で決める。
+  // dirty は下流をたどって集めたので、dirty から依存のグラフでたどれる循環は dirty の中にある
+  let in_cycles = (keys : Array[CellKey]) => {
+    let g = self.graph_cycles()
+    let out : @hashset.HashSet[CellKey] = @hashset.HashSet([])
+    for k in keys {
+      if g.contains(k) {
+        out.insert(k)
+      }
+    }
+    out
+  }
+  let mut known = in_cycles(computed)
   let mut report : Report? = None
   let mut dirty = dirty
   let mut stale = stale
@@ -1646,11 +1683,7 @@ fn Calc::run(
     // 評価で決まる参照が変わったので、循環を依存のグラフで決め直す。
     // 計算の前に循環と見て値を書かなかったが、もう循環でない式（OFFSET の範囲が外れた）は、下流ごと計算し直す。
     // 逆に計算の中で循環になった式は、値を書いた後なので、そのまま残す（Excel の「前回の計算値」）
-    owners = if known_at == (self.graph_version, computed.length()) {
-      @hashset.HashSet(known.iter().collect())
-    } else {
-      @hashset.HashSet(self.cycles_from(computed))
-    }
+    owners = in_cycles(computed)
     // 依存のグラフに載らない読み方（INDEX が切り出したセル）でできた循環は、計算の中で見つけたものを足す
     for k in report.unwrap().circular {
       owners.insert(k)
@@ -1664,7 +1697,6 @@ fn Calc::run(
     dirty = d
     stale = s.iter().collect()
     known = owners
-    known_at = (self.graph_version, computed.length() - d.length())
     rounds += 1
   }
   let mut report = report.unwrap()
