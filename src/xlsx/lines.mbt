@@ -1246,6 +1246,7 @@ fn Book::check_replayed(
         self.parts.strings,
         self.workbook.date_system(),
         self.parts.dynamic.cells,
+        self.parts.value_errors,
         layout=SheetLayout::new(),
       )
       |> ignore

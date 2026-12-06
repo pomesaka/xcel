@@ -45,6 +45,8 @@ priv struct BookParts {
   dxfs : Array[@core.DiffFormat]
   /// metadata.xml の動的配列の印
   dynamic : DynamicMeta
+  /// エラーのリッチな値を指す vm からエラーへの表（rich_error.mbt）
+  value_errors : Map[Int32, @core.ErrorValue]
   /// モデルに読んだ表の、部品の名前から開いたときの表。読めずに warnings に出た表は入らない。
   /// 保存は、表の部品とモデルの表をこれで対応させる（名前で引くと、モデルが断った同じ名前の表を取り違える）
   tables : Map[String, @core.Table]
@@ -101,6 +103,7 @@ fn Book::open_package(archive : Package) -> Book raise XlsxError {
     None => { texts: [], phonetics: [], plain: [], }
   }
   let dynamic = read_dynamic_meta(archive, rels)
+  let value_errors = read_value_errors(archive, rels)
   let sheet_parts = []
   let root = parse_part(archive, workbook_part)
   if child(root, "workbookPr") is Some(pr) &&
@@ -153,6 +156,7 @@ fn Book::open_package(archive : Package) -> Book raise XlsxError {
           strings,
           wb.date_system(),
           dynamic.cells,
+          value_errors,
           table_ids=ids,
         )
       None => { groups: {}, members: {}, }
@@ -228,6 +232,7 @@ fn Book::open_package(archive : Package) -> Book raise XlsxError {
     num_fmts: wb.styles.custom_num_fmts(),
     dxfs: wb.styles.dxfs.copy(),
     dynamic,
+    value_errors,
     tables: opened_tables,
   }
   archive.verify_rest()

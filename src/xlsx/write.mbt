@@ -219,6 +219,7 @@ fn save_sheet(
     book.parts.strings,
     book.workbook.date_system(),
     book.parts.dynamic.cells,
+    book.parts.value_errors,
     layout~,
   )
   let moves = moves_of(edits.lines, origin_name)
@@ -860,10 +861,11 @@ fn CellWriter::cell(
     Empty => (None, None)
     Number(x) => (None, Some(number_text(self.part, at, x)))
     Bool(b) => (Some("b"), Some(if b { "1" } else { "0" }))
-    // Office は <v> のエラーの文字を 7 種に限り（[MS-OI29500] 2.1 の v）、#SPILL! と #CALC! はリッチな値
-    // （vm と xl/richData/、[MS-XLSX] 2.3.6.1.3 の errorType 8 と 13）で持つ。リッチな値を書かないので、古いエラーの #VALUE! だけを書く
-    // FIXME: Excel が書く vm とリッチな値の部品の形を実物で確かめてから書けば、Excel でも #SPILL! と #CALC! に見える
-    Error(Spill | Calc) => (Some("e"), Some(@core.ErrorValue::Value.to_excel()))
+    // <v> に書けないエラーはリッチな値で持つ（rich_error.mbt）。リッチな値を書かないので、古いエラーの #VALUE! だけを書く。
+    // 値が変わらないセルは元の vm を残すので、開いたブックのリッチな値のエラーはそのまま残る
+    // FIXME: 新しく書くエラーにも、rich_error_types の errorType でリッチな値を足せば、Excel でも #SPILL! と #CALC! に見える
+    Error(e) if needs_rich_value(e) =>
+      (Some("e"), Some(@core.ErrorValue::Value.to_excel()))
     Error(e) => (Some("e"), Some(e.to_excel()))
     Text(s) =>
       if f is Some(_) {
