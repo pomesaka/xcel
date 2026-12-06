@@ -52,7 +52,7 @@ test "チャートのシートは、セルの無いシートとして位置を�
 }
 
 ///|
-test "ブックの部品の種類: xlsx、xlsm、テンプレートは読み、ほかは断る" {
+test "ブックの部品の種類: xlsx、xlsm、テンプレートは読み、ほかは断る。Override が無ければ拡張子の Default で決める" {
   let ok = [
     "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml",
     "application/vnd.ms-excel.sheet.macroEnabled.main+xml", "application/vnd.openxmlformats-officedocument.spreadsheetml.template.main+xml",
@@ -62,20 +62,26 @@ test "ブックの部品の種類: xlsx、xlsm、テンプレートは読み、�
     "<?xml version=\"1.0\"?><Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\">\{entry}</Types>"
   }
   for t in ok {
-    let parts = @testbook.with_part(
-      @testbook.minimal_parts(),
-      "[Content_Types].xml",
-      Some(
-        content_types(
-          "<Override PartName=\"/xl/workbook.xml\" ContentType=\"\{t}\"/>",
-        ),
-      ),
-    )
-    assert_eq(open_parts(parts).workbook.sheet_count(), 1, msg=t)
+    for
+      entry in [
+        "<Override PartName=\"/xl/workbook.xml\" ContentType=\"\{t}\"/>",
+        "<Default Extension=\"XML\" ContentType=\"\{t}\"/>",
+      ] {
+      let parts = @testbook.with_part(
+        @testbook.minimal_parts(),
+        "[Content_Types].xml",
+        Some(content_types(entry)),
+      )
+      assert_eq(open_parts(parts).workbook.sheet_count(), 1, msg=entry)
+    }
   }
   let bad = [
     "<Override PartName=\"/xl/workbook.xml\" ContentType=\"application/vnd.ms-excel.sheet.binary.macroEnabled.main\"/>",
     "",
+    "<Default Extension=\"xml\" ContentType=\"application/xml\"/>",
+    "<Default Extension=\"bin\" ContentType=\"\{ok[0]}\"/>",
+    // Override が Default より先に決まる
+    "<Default Extension=\"xml\" ContentType=\"\{ok[0]}\"/><Override PartName=\"/xl/workbook.xml\" ContentType=\"application/xml\"/>",
   ]
   for o in bad {
     let parts = @testbook.with_part(

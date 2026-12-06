@@ -282,6 +282,17 @@ fn[P : PartSource] check_content_type(
       return
     }
   }
+  // Override が無ければ、拡張子の Default で決まる（ECMA-376 Part 2 の Default の項目。拡張子の大文字と小文字を区別しないのは、節の番号を含めて未検証）
+  let lower = workbook_part.to_lower()
+  for d in children(root, "Default") {
+    if d.attr("Extension") is Some(e) && lower.has_suffix("." + e.to_lower()) {
+      let kind = d.attr("ContentType").unwrap_or("")
+      guard workbook_content_types.contains(kind) else {
+        raise fail(part, "unsupported workbook type \{kind}")
+      }
+      return
+    }
+  }
   raise fail(part, "no content type for \{workbook_part}")
 }
 
