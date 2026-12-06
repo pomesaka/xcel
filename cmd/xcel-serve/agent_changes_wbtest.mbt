@@ -1121,16 +1121,40 @@ test "記録: before_text と after_text は、中身をセルの今の表示の
       })
     _ => []
   }
-  let d = @view.entry_shown(
-    s.book,
-    s.book.sheet("Zeta").unwrap(),
-    @core.CellRef::parse("D1").unwrap(),
-    Value(Number(5.0)),
-  )
   // 標準の A1 は数のまま、日付の形式の D1 は before も after も日付
   assert_eq(got, [
     ("\"A1\"", "\"1\"", "\"2\"", "\"2\""),
-    ("\"D1\"", Json::string(d).stringify(), "\"12/5/2026\"", "\"12/5/2026\""),
+    ("\"D1\"", "\"1/5/1900\"", "\"12/5/2026\"", "\"12/5/2026\""),
   ])
-  assert_true(d != "5")
+}
+
+///|
+test "元に戻す移動: 控えが押し出された後は、移動の元と先のうち、今の中身が before と同じ記録を両方の書き手から捨てる" {
+  let s = write_state()
+  let e = Edits::new()
+  let cs = @comment.Comments::new()
+  // エージェントが F1 を、人が D1 を書き、人が D1 を F1 へ動かす
+  send(s, e, set_body("", "F1", "9")) |> ignore
+  send(s, e, set_body("web", "D1", "5")) |> ignore
+  let (status, reply, _) = send_move(s, e, cs, {
+    "sheet": "Zeta",
+    "from": "D1",
+    "to": "F1",
+    "client": "web",
+  })
+  assert_eq(status, 200)
+  // 人の書き込みを KEPT_FOR_UNDO 回より多く続け、移動の記録の控えを押し出す
+  for i in 0..<=KEPT_FOR_UNDO {
+    send(s, e, set_body("web", "H1", (i + 100).to_string())) |> ignore
+  }
+  let (status, _, _) = send_move(s, e, cs, undo_of(reply))
+  assert_eq(status, 200)
+  assert_eq(entry_at(s, "Zeta", "D1"), Value(Number(5.0)))
+  assert_eq(entry_at(s, "Zeta", "F1"), Value(Number(9.0)))
+  // F1 はエージェントの 9 に戻った（人の記録の before）ので、人の記録は捨てる。D1 は 5 で、人の記録の before（空）と違うので残る
+  let has = (log : ChangeLog, a1 : String) => log.cells.contains(zeta_key(a1))
+  assert_eq(
+    (has(e.human, "D1"), has(e.human, "F1"), has(e.agent, "F1")),
+    (true, false, false),
+  )
 }
