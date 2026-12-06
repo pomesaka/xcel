@@ -337,8 +337,7 @@ fn parse_remote(args : Array[String]) -> RemoteCommand? raise UsageError {
     "reply" => {
       let (pos, _) = parse_flags(rest, [])
       guard pos is [path, id, text] else { raise bad() }
-      guard text.trim() != "" else { raise UsageError("返事の本文が空") }
-      Some({ path, op: Reply(id~, text~), })
+      Some(reply_command(path, id, text))
     }
     "resolve" => {
       let (pos, flags) = parse_flags(rest, [], switches=["reopen"])
@@ -347,6 +346,17 @@ fn parse_remote(args : Array[String]) -> RemoteCommand? raise UsageError {
     }
     _ => None
   }
+}
+
+///|
+/// コメントへの返事。CLI の xcel reply とチャネルの reply の道具が、同じ決まりで作る。
+fn reply_command(
+  path : String,
+  id : String,
+  text : String,
+) -> RemoteCommand raise UsageError {
+  guard text.trim() != "" else { raise UsageError("返事の本文が空") }
+  { path, op: Reply(id~, text~), }
 }
 
 ///|

@@ -40,7 +40,7 @@ moon version --all
 
 ## コメントを Claude に届ける（Claude Code のチャネル）
 
-人が画面でセルや範囲に付けたコメントは、Claude Code の[チャネル](https://code.claude.com/docs/en/channels-reference.md)（研究プレビューの機能）を通ってセッションに届く。Claude は`xcel reply`でそのコメントに返事を書く。形は xwb と同じ。
+人が画面でセルや範囲に付けたコメントは、Claude Code の[チャネル](https://code.claude.com/docs/en/channels-reference.md)（研究プレビューの機能）を通ってセッションに届く。Claude はチャネルの`reply`の道具（CLI では`xcel reply`）でそのコメントに返事を書く。届く形は xwb と同じで、xwb と違い返事の道具を持つ。
 
 `moon build --target native --release`で`xcel`を作り、届けたいセッションのプロジェクトの`.mcp.json`に足す。
 

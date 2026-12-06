@@ -1,0 +1,278 @@
+#!/usr/bin/env python3
+"""Claude Code のチャネル（xcel channel）を、Claude Code の代わりの偽のクライアントで端から端まで確かめる。
+
+    python3 -I scripts/channel-e2e.py
+
+xcel-serve で作り物のブックを開き、xcel channel を子プロセスで起動して、Claude Code が MCP の stdio で送るのと
+同じ順（initialize、notifications/initialized、tools/list）の JSON-RPC を打つ。そのうえで次を 1 本で確かめる。
+
+1. initialize の返事に、チャネルの宣言（experimental の claude/channel）、tools、instructions がある。
+   求めた版が 2026-07-28 でも、その版を返さない（返すと Claude Code はチャネルとして登録しない）
+2. notifications/initialized の前はサーバーの届け先に数えず、後に数える
+3. 画面の「送る」（POST /api/comments）で、notifications/claude/channel が届く。meta の鍵は英数字と _ だけ
+4. reply の道具で、返事がコメントに付き、画面の SSE（/api/events）に event: comment が流れる
+5. resolve の道具で解決になり、SSE に流れる
+6. 標準入力を閉じるとチャネルが終わり、届け先から外れる
+
+Claude Code の実際の手順のうち、公式の文書（https://code.claude.com/docs/en/channels-reference.md と mcp.md、
+2026-12-06 に確認）に書かれていないもの（initialize で送る protocolVersion と capabilities、要求の順）は、
+MCP の仕様と MCP TypeScript SDK 1.x の Client の振る舞いに合わせた推定。実物の Claude Code での確かめ方は
+docs/agent-guide.md の「実際の Claude Code で確かめる」にある。
+
+前提: moon build --target native --release を済ませてある。HOME を一時のフォルダにするので、手元のトークンに触らない。
+環境変数: XCEL_E2E_PROTOCOL（initialize で求める版。既定 2026-07-28）。
+失敗すれば、どの段で何が違ったかを出して終了コード 1。
+"""
+
+import json
+import os
+import queue
+import re
+import shutil
+import socket
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import urllib.request
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+BIN = os.path.join(ROOT, "_build", "native", "release", "build", "cmd")
+SERVE = os.path.join(BIN, "xcel-serve", "xcel-serve.exe")
+CLI = os.path.join(BIN, "xcel", "xcel.exe")
+# MCP TypeScript SDK 1.32.2 の SUPPORTED_PROTOCOL_VERSIONS（xwb のチャネルが答える版）。
+# cmd/xcel/channel.mbt の protocol_versions と同じ並びにする
+SDK_VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05", "2024-10-07"]
+TIMEOUT = 10.0
+
+
+class Failed(Exception):
+    pass
+
+
+def check(cond, what):
+    if not cond:
+        raise Failed(what)
+
+
+def free_port():
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+class Server:
+    def __init__(self, port, token):
+        self.base = "http://127.0.0.1:%d" % port
+        self.token = token
+
+    def call(self, method, path, body=None):
+        data = None if body is None else json.dumps(body).encode()
+        req = urllib.request.Request(self.base + path, data=data, method=method)
+        req.add_header("x-xcel-token", self.token)
+        if data is not None:
+            req.add_header("content-type", "application/json")
+        with urllib.request.urlopen(req, timeout=TIMEOUT) as r:
+            return json.loads(r.read())
+
+    def channel_pids(self):
+        return [c.get("pid") for c in self.call("GET", "/api/channels")]
+
+
+def read_sse(url, out):
+    """画面と同じく /api/events を読み、(event, data) を out に入れ続ける。"""
+    with urllib.request.urlopen(url, timeout=60) as r:
+        event, data = "message", []
+        for raw in r:
+            line = raw.decode().rstrip("\r\n")
+            if line == "":
+                if data:
+                    out.put((event, "\n".join(data)))
+                event, data = "message", []
+            elif line.startswith("event: "):
+                event = line[7:]
+            elif line.startswith("data: "):
+                data.append(line[6:])
+
+
+class Channel:
+    """xcel channel の子プロセス。stdout の JSON-RPC を 1 行ずつ読む。"""
+
+    def __init__(self, env, root):
+        self.proc = subprocess.Popen(
+            [CLI, "channel", "--root", root],
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env,
+        )
+        self.lines = queue.Queue()
+        threading.Thread(target=self._pump, daemon=True).start()
+
+    def _pump(self):
+        for raw in self.proc.stdout:
+            self.lines.put(raw.decode())
+
+    def send(self, msg):
+        self.proc.stdin.write((json.dumps(msg) + "\n").encode())
+        self.proc.stdin.flush()
+
+    def next(self, what):
+        try:
+            line = self.lines.get(timeout=TIMEOUT)
+        except queue.Empty:
+            raise Failed("%s が %d 秒届かない" % (what, TIMEOUT))
+        try:
+            return json.loads(line)
+        except ValueError:
+            raise Failed("%s: JSON でない行: %r" % (what, line[:200]))
+
+    def request(self, id_, method, params):
+        self.send({"jsonrpc": "2.0", "id": id_, "method": method, "params": params})
+        msg = self.next("%s の返事" % method)
+        check(msg.get("id") == id_, "%s の返事の id が違う: %s" % (method, msg))
+        return msg
+
+
+def wait_until(cond, what):
+    end = time.time() + TIMEOUT
+    while time.time() < end:
+        if cond():
+            return
+        time.sleep(0.05)
+    raise Failed(what)
+
+
+def next_comment_event(events, cond, what):
+    end = time.time() + TIMEOUT
+    while time.time() < end:
+        try:
+            event, data = events.get(timeout=max(0.01, end - time.time()))
+        except queue.Empty:
+            break
+        if event == "comment":
+            c = json.loads(data)["comment"]
+            if cond(c):
+                return c
+    raise Failed("SSE に %s の event: comment が流れない" % what)
+
+
+def run(work):
+    home = os.path.join(work, "home")
+    root = os.path.join(work, "project")
+    os.makedirs(home)
+    os.makedirs(root)
+    book = os.path.join(root, "book.xlsx")
+    subprocess.run([sys.executable, "-I", os.path.join(ROOT, "scripts", "make-check-book.py"), book], check=True)
+    book = os.path.realpath(book)
+    port = free_port()
+    env = dict(os.environ, HOME=home, XCEL_PORT=str(port))
+    procs = []
+    try:
+        serve = subprocess.Popen([SERVE, book], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=env)
+        procs.append(serve)
+        # 1 行目は画面の URL（#k= の後ろがトークン）
+        first = serve.stdout.readline().decode()
+        m = re.search(r"#k=(\S+)", first)
+        check(m, "xcel-serve の 1 行目に URL が無い: %r" % first)
+        srv = Server(port, m.group(1))
+        sheet = srv.call("GET", "/api/book")["sheets"][0]["name"]
+
+        events = queue.Queue()
+        threading.Thread(
+            target=read_sse, args=("%s/api/events?k=%s" % (srv.base, srv.token), events), daemon=True,
+        ).start()
+
+        # 親は Claude Code でないので、旗の判定（親の引数）の代わりに XCEL_CHANNEL_FORCE で聞いているものとする
+        ch = Channel(dict(env, XCEL_CHANNEL_FORCE="1"), root)
+        procs.append(ch.proc)
+
+        # 1. initialize
+        asked = os.environ.get("XCEL_E2E_PROTOCOL", "2026-07-28")
+        init = ch.request(0, "initialize", {
+            "protocolVersion": asked,
+            "capabilities": {"roots": {}},
+            "clientInfo": {"name": "claude-code", "version": "e2e"},
+        })
+        r = init.get("result", {})
+        check(r.get("protocolVersion") in SDK_VERSIONS,
+              "initialize が返した版 %r（求めた版 %r）" % (r.get("protocolVersion"), asked))
+        caps = r.get("capabilities", {})
+        check(caps.get("experimental", {}).get("claude/channel") == {}, "experimental の claude/channel が {} でない: %s" % caps)
+        check(caps.get("tools") == {}, "tools が {} でない: %s" % caps)
+        check("claude/channel/permission" not in caps.get("experimental", {}), "許可の中継を宣言している")
+        check(isinstance(r.get("instructions"), str) and "reply" in r["instructions"], "instructions に reply の道具の説明が無い")
+
+        # 2. initialized の前は届け先に数えない。無いことの確かめなので、待つ条件が作れず、決めた時間だけ待つ
+        time.sleep(0.5)
+        check(ch.proc.pid not in srv.channel_pids(), "initialized の前にサーバーの届け先に加わった")
+        ch.send({"jsonrpc": "2.0", "method": "notifications/initialized"})
+        tools = ch.request(1, "tools/list", {})
+        names = [t["name"] for t in tools.get("result", {}).get("tools", [])]
+        check(names == ["reply", "resolve"], "tools/list の道具: %s" % names)
+        wait_until(lambda: ch.proc.pid in srv.channel_pids(), "initialized の後もサーバーの届け先に加わらない")
+        # initialized を 2 回受けても、届け先は 1 つ（知らせが 2 回届かない）
+        ch.send({"jsonrpc": "2.0", "method": "notifications/initialized"})
+        time.sleep(0.3)
+        check(srv.channel_pids().count(ch.proc.pid) == 1, "initialized を 2 回受けて、届け先に 2 回加わった")
+
+        # 3. 画面の「送る」
+        sent = srv.call("POST", "/api/comments", {"sheet": sheet, "range": "A1:B2", "text": "合計を見て"})
+        comment_id = sent["comment"]["id"]
+        n = ch.next("notifications/claude/channel")
+        check(n.get("method") == "notifications/claude/channel" and "id" not in n, "知らせの形が違う: %s" % n)
+        meta = n["params"]["meta"]
+        check(all(isinstance(v, str) for v in meta.values()), "meta に文字でない値: %s" % meta)
+        bad = [k for k in meta if not re.fullmatch(r"[A-Za-z0-9_]+", k)]
+        check(not bad, "meta の鍵に英数字と _ でない文字（Claude Code が捨てる）: %s" % bad)
+        check(meta.get("kind") == "comment" and meta.get("comment") == comment_id and meta.get("book") == book,
+              "meta が違う: %s" % meta)
+        content = json.loads(n["params"]["content"])
+        check(content.get("text") == "合計を見て", "content の text が違う: %s" % content.get("text"))
+        check(sent.get("sessions") == 1, "送った返事の sessions が 1 でない: %s" % sent.get("sessions"))
+
+        # 4. reply の道具。book と comment は届いた meta をそのまま渡す（instructions のとおり）
+        rep = ch.request(2, "tools/call", {"name": "reply", "arguments": {
+            "book": meta["book"], "comment": meta["comment"], "text": "合計は 6 です"}})
+        check(rep.get("result", {}).get("isError") is False, "reply が失敗: %s" % rep)
+        c = next_comment_event(events, lambda c: c["id"] == comment_id and c["thread"][-1]["by"] == "claude", "返事")
+        check(c["thread"][-1]["text"] == "合計は 6 です", "返事の本文が違う: %s" % c["thread"][-1])
+
+        # 5. resolve の道具
+        res = ch.request(3, "tools/call", {"name": "resolve", "arguments": {"book": meta["book"], "comment": comment_id}})
+        check(res.get("result", {}).get("isError") is False, "resolve が失敗: %s" % res)
+        next_comment_event(events, lambda c: c["id"] == comment_id and c["resolved"], "解決")
+
+        # 別のブックを指す reply は、道具の失敗（isError）で返す
+        wrong = ch.request(4, "tools/call", {"name": "reply", "arguments": {
+            "book": os.path.join(root, "other.xlsx"), "comment": comment_id, "text": "x"}})
+        check(wrong.get("result", {}).get("isError") is True, "別のブックへの reply が失敗にならない: %s" % wrong)
+
+        # 6. セッションが終わる
+        ch.proc.stdin.close()
+        check(ch.proc.wait(timeout=TIMEOUT) == 0, "標準入力を閉じてもチャネルが終わらないか、0 で終わらない")
+        wait_until(lambda: ch.proc.pid not in srv.channel_pids(), "チャネルが終わっても届け先から外れない")
+    finally:
+        for p in procs:
+            if p.poll() is None:
+                p.kill()
+                p.wait()
+
+
+def main():
+    for exe in (SERVE, CLI):
+        if not os.path.exists(exe):
+            print("無い: %s。moon build --target native --release を先に打つ" % exe, file=sys.stderr)
+            return 1
+    work = tempfile.mkdtemp()
+    try:
+        run(work)
+    except Failed as e:
+        print("失敗: %s" % e, file=sys.stderr)
+        return 1
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+    print("ok: initialize、initialized の後の届け先、送る→知らせ、reply と resolve の道具→SSE の comment、終わり")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
