@@ -398,7 +398,7 @@ pub fn Sheet::cells(self : Sheet) -> Iter[(CellRef, Cell)] {
 fn Sheet::cells_in(self : Sheet, r : Range) -> Array[CellRef] {
   let out = []
   self.rows
-  .range(r.start.row, r.end.row)
+  .range(low=r.start.row, high=r.end.row)
   .each((row, data) => {
     for col in data.cells.cols {
       if col >= r.start.col && col <= r.end.col {
