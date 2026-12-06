@@ -465,6 +465,14 @@ fn RowCells::put_run(self : RowCells, col : Int32, style : Int32) -> Unit {
 }
 
 ///|
+/// 帯の並びが同じか（同じ列に同じ書式の帯がある）。
+fn RowCells::same_runs(self : RowCells, other : RowCells) -> Bool {
+  self.run_first == other.run_first &&
+  self.run_last == other.run_last &&
+  self.run_style == other.run_style
+}
+
+///|
 fn RowCells::shrink_to_fit(self : RowCells) -> Unit {
   self.cols.shrink_to_fit()
   self.cells.shrink_to_fit()
@@ -703,6 +711,99 @@ pub fn Sheet::cells(self : Sheet) -> Iter[(CellRef, Cell)] {
     let (row, data) = rd
     data.cells.iter(self.blanks).map(fn(cc) { ({ row, col: cc.0, }, cc.1) })
   })
+}
+
+///|
+/// self を元のシートとして other と比べ、セルの有る無しが違う番地と、両方にあって same(元, 今) が偽の番地を、
+/// 行の順、行の中は列の順に返す。same は同じ Cell を同じと答えること（帯のセルは書式の番号ごとに 1 つの Cell なので、
+/// 帯の並びが同じ行は帯のセルを比べない）。
+/// WHY: 保存は、読み直した元のシートと今のシートを比べて書き換えるセルを決める。セルを 1 つずつ get で引くと、
+/// 実際のブック（42 万セルの大半が書式だけ）で保存の時間の 4 分の 1 をここで使った（2026-12-06）
+pub fn Sheet::changed_cells(
+  self : Sheet,
+  other : Sheet,
+  same : (Cell, Cell) -> Bool,
+) -> Array[CellRef] {
+  let out : Array[CellRef] = []
+  let all = (row : Int32, it : Iter[(Int32, Cell)]) => {
+    for p in it {
+      out.push({ row, col: p.0, })
+    }
+  }
+  let a = self.rows.iter()
+  let b = other.rows.iter()
+  let mut x = a.next()
+  let mut y = b.next()
+  while true {
+    match (x, y) {
+      (None, None) => break
+      (Some((ra, da)), Some((rb, db))) if ra == rb => {
+        if da.cells.same_runs(db.cells) {
+          diff_row(ra, da.cells.content(), db.cells.content(), same, out)
+        } else {
+          diff_row(
+            ra,
+            da.cells.iter(self.blanks),
+            db.cells.iter(other.blanks),
+            same,
+            out,
+          )
+        }
+        x = a.next()
+        y = b.next()
+      }
+      (Some((ra, da)), Some((rb, _))) if ra < rb => {
+        all(ra, da.cells.iter(self.blanks))
+        x = a.next()
+      }
+      (Some((ra, da)), None) => {
+        all(ra, da.cells.iter(self.blanks))
+        x = a.next()
+      }
+      (_, Some((rb, db))) => {
+        all(rb, db.cells.iter(other.blanks))
+        y = b.next()
+      }
+    }
+  }
+  out
+}
+
+///|
+/// 1 つの行の、列の順に並んだ元のセル a と今のセル b を比べ、違う列を out に足す。
+fn diff_row(
+  row : Int32,
+  a : Iter[(Int32, Cell)],
+  b : Iter[(Int32, Cell)],
+  same : (Cell, Cell) -> Bool,
+  out : Array[CellRef],
+) -> Unit {
+  let mut x = a.next()
+  let mut y = b.next()
+  while true {
+    match (x, y) {
+      (None, None) => break
+      (Some((ca, va)), Some((cb, vb))) if ca == cb => {
+        if !same(va, vb) {
+          out.push({ row, col: ca, })
+        }
+        x = a.next()
+        y = b.next()
+      }
+      (Some((ca, _)), Some((cb, _))) if ca < cb => {
+        out.push({ row, col: ca, })
+        x = a.next()
+      }
+      (Some((ca, _)), None) => {
+        out.push({ row, col: ca, })
+        x = a.next()
+      }
+      (_, Some((cb, _))) => {
+        out.push({ row, col: cb, })
+        y = b.next()
+      }
+    }
+  }
 }
 
 ///|

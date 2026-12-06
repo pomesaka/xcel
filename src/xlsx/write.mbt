@@ -370,18 +370,14 @@ fn same_formula(a : @core.Formula?, b : @core.Formula?) -> Bool {
 
 ///|
 /// 元のセルと今のセルが、ファイルに書いて同じか。式は same_formula で比べる。
-fn same_cell(a : @core.Cell?, b : @core.Cell) -> Bool {
-  match a {
-    Some(x) =>
-      x == b ||
-      (
-        x.value == b.value &&
-        x.style == b.style &&
-        x.phonetic == b.phonetic &&
-        same_formula(x.formula, b.formula)
-      )
-    None => false
-  }
+fn same_cell(x : @core.Cell, b : @core.Cell) -> Bool {
+  x == b ||
+  (
+    x.value == b.value &&
+    x.style == b.style &&
+    x.phonetic == b.phonetic &&
+    same_formula(x.formula, b.formula)
+  )
 }
 
 ///|
@@ -393,15 +389,8 @@ fn changed_cells(
   plan : SharedPlan,
 ) -> Array[@core.CellRef] {
   let set : Map[@core.CellRef, Bool] = Map([])
-  for p in cur.cells() {
-    if !same_cell(orig.get(p.0), p.1) {
-      set.set(p.0, true)
-    }
-  }
-  for p in orig.cells() {
-    if cur.get(p.0) is None {
-      set.set(p.0, true)
-    }
+  for at in orig.changed_cells(cur, same_cell) {
+    set.set(at, true)
   }
   for at, _ in plan.forced {
     set.set(at, true)
