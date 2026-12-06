@@ -285,3 +285,18 @@ test "EditClash::text: 札は選べる操作で書き、長い今の中身は切
     assert_eq(x.1, x.2, msg=x.0)
   }
 }
+
+///|
+test "EditClash::full_text: title の全文は長い今の中身も切らない" {
+  let c = EditClash::{
+    sheet: "S",
+    at: @core.CellRef::parse("B3").unwrap(),
+    author: Cli,
+    now: Value(Text("abcdefghijklmnopq")),
+    seen: Seen,
+  }
+  assert_eq(
+    c.full_text(),
+    "Claude がこのセルを abcdefghijklmnopq にした。Esc で abcdefghijklmnopq を残す、Enter で上書き",
+  )
+}

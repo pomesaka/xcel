@@ -293,7 +293,7 @@ curl -s -o /dev/null -w '%{http_code}\n' -H "x-xcel-token: $(cat ~/.cache/xcel/t
 
 人がセルを打っている間に、ほかの書き手が同じセルを書くと、数式バーの右の端に札（`#clash`、role=status）が重なる（`#google-src` と同じ置き方。長い文は切り、全部は `title`）。上と同じブックで S の B3 を選び、`x` を打つ（Enter は押さない）。
 
-- 札: 打っている間に `XCEL_PORT=<port> xcel set book.xlsx --sheet S B3 y` → `#clash` が見え、文が「Claude がこのセルを y にした。Esc で y を残す、Enter で上書き」（16 文字より長い中身は 15 文字と「…」に切る）。`#band` の `offsetHeight`、`#scroller` の rect の top、`#input` の rect の幅は札の前と同じ。札の rect は `#input` の rect の中の右に収まる。数式バーの左に線は出ない（`#input` の `box-shadow` が none）
+- 札: 打っている間に `XCEL_PORT=<port> xcel set book.xlsx --sheet S B3 y` → `#clash` が見え、文が「Claude がこのセルを y にした。Esc で y を残す、Enter で上書き」（16 文字より長い中身は 15 文字と「…」に切る）。`#clash` の `title` は中身を切らない全文で、札を隠すと空になる。`#band` の `offsetHeight`、`#scroller` の rect の top、`#input` の rect の幅は札の前と同じ。札の rect は `#input` の rect の中の右に収まる。数式バーの左に線は出ない（`#input` の `box-shadow` が none）
 - 上書き: 札が出た後に打っている文を変える（`a` か Backspace）→ Enter で B3 が `xa`（Backspace なら空）、`#clash` が隠れる。文を変えないキー（Shift、⌘、←、→、F4）だけでは打ったことにならず、Enter は断られる。IME の確定だけ（日本語の入力で、札が出る前から変換していた文を Enter で確定）でも断られる
 - 断る: 札が出た後に文を変えずに Enter（`xcel set` の直後）→ B3 は `y` のまま（`xcel read`）、`#status` は出ず（断りは札だけ）、編集は B3 で `x` のまま続き、札の文は同じ。もう一度 Enter で B3 が `x`。確定の後にほかのセルで打ち始めていて B3 の編集に戻れなかったときだけ、`#status` に「ほかで変わったので、変えなかったセル: B3（今は y）」が出る
 - 届かない場合: 打っている間に別のセル（B4）へ `xcel set` → 札は出ず、Enter で B3 に書ける。自分の画面の書き込み（ほかのタブでなく、この画面）では札は出ない

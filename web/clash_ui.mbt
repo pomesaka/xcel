@@ -112,8 +112,27 @@ fn EditClash::refused(self : EditClash, now : @view.Entry) -> EditClash {
 ///|
 /// 札の文。人が選べる操作で書く。今の中身は長ければ切る（札は数式バーの右の端の 1 行に収める）。
 fn EditClash::text(self : EditClash) -> String {
-  let now = clash_value_text(entry_text(self.now.to_json()))
-  "\{self.author.label()}このセルを \{now} にした。Esc で \{now} を残す、Enter で上書き"
+  clash_sentence(self.author, clash_value_text(entry_text(self.now.to_json())))
+}
+
+///|
+/// 札の全文（title）。今の中身を切らない。札の 1 行に収まらず切れた文の残りを、ポインタを載せて読む。
+fn EditClash::full_text(self : EditClash) -> String {
+  clash_sentence(self.author, entry_text(self.now.to_json()))
+}
+
+///|
+/// 札を出す（None なら隠す）。札の文は切った中身で、title に全文を入れる。
+fn show_clash(clash : EditClash?) -> Unit {
+  match clash {
+    Some(c) => set_clash(c.text(), c.full_text())
+    None => set_clash("", "")
+  }
+}
+
+///|
+fn clash_sentence(author : Author, now : String) -> String {
+  "\{author.label()}このセルを \{now} にした。Esc で \{now} を残す、Enter で上書き"
 }
 
 ///|
@@ -173,7 +192,7 @@ fn clash_on_change(app : App, data : Json) -> Unit {
   )
   if next != app.clash {
     app.clash = next
-    show_clash(next.map(c => c.text()).unwrap_or(""))
+    show_clash(next)
   }
 }
 
@@ -184,7 +203,7 @@ fn clash_on_change(app : App, data : Json) -> Unit {
 fn clear_clash(app : App) -> Unit {
   if app.clash is Some(_) {
     app.clash = None
-    show_clash("")
+    show_clash(None)
     load_input(app)
   }
 }
@@ -203,7 +222,7 @@ fn clash_refused_back(
   }
   let next = clash.refused(now)
   app.clash = Some(next)
-  show_clash(next.text())
+  show_clash(Some(next))
   true
 }
 

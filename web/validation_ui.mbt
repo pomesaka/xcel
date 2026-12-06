@@ -212,7 +212,7 @@ fn answer_refusal(
     Retry =>
       if resume_edit(app, sheet, at, text) && clash is Some(c) {
         app.clash = Some(c.clash)
-        show_clash(c.clash.text())
+        show_clash(Some(c.clash))
       }
     Discard =>
       // 確定で動いた選択を、打ったセルへ戻す。別のシートへ移っていたら戻さない
