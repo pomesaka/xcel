@@ -171,6 +171,7 @@ fn apply_sheet(
     }
   }
   rename_pending(edits.pending, edit)
+  rename_removed(edits.removed, edit)
   let removed = comments.edit_sheet(edit)
   edits.version += 1
   edits.shifted(edits.version, Sheets)
@@ -222,4 +223,26 @@ fn rename_pending(
   for k in kept {
     pending[k.0] = k.1
   }
+}
+
+///|
+/// 人が消した行と列の記録（Edits::removed）を、シートの編集に合わせて付け替える。rename_pending と同じ決まり。
+/// cells の before の式は、rename_pending の before と同じく書き換えない（人かエージェントが見た、そのときの綴り）。
+fn rename_removed(removed : Array[Removal], edit : @core.SheetEdit) -> Unit {
+  let (from, to) = match edit {
+    Add(..) => return
+    Rename(from~, to~) => (from, Some(to))
+    Delete(name~) => (name, None)
+  }
+  let lower = from.to_lower()
+  let kept = []
+  for r in removed {
+    if r.sheet.to_lower() != lower {
+      kept.push(r)
+    } else if to is Some(t) {
+      kept.push({ ..r, sheet: t, })
+    }
+  }
+  removed.clear()
+  removed.append(kept)
 }

@@ -22,6 +22,83 @@ priv struct Edits {
   moves : Array[Moved]
   /// 最後に保存が通ったときの version。開いた直後は 0（開いたファイルと同じ）。画面は version と違えば「保存していない」とする
   mut saved_version : Int32
+  /// 人が消した行、列、セルの帯。古いものから並ぶ。記録を消すと空になり、削除を元に戻すとその件が消える
+  removed : Array[Removal]
+}
+
+///|
+/// 人が消した行、列、セルの帯。changes の removed の 1 件。番地は消した時点のもので、その後の編集でずらさない。
+/// 挿入をそのまま消す削除（Edits::reverts）は、消える帯に人が書いていない中身があるときだけ作る（挿入で入った見出しと、
+/// 人が書いたセルは、記録の before が空なので cells に入らない）。
+priv struct Removal {
+  /// 削除の後の版。元に戻す本文の deleted と同じで、その削除を元に戻すとこの件を消す
+  version : Int32
+  sheet : String
+  /// 消した編集（Delete）
+  edit : @core.LineEdit
+  /// 消えたセルの、記録を消した後に人が書く前の中身。空のセルは入れない。行、列の順
+  cells : Array[(@core.CellRef, @view.Entry)]
+}
+
+///|
+/// changes の removed の 1 件の JSON。
+/// `{"sheet", "range": "3:5" | "B:C" | "B2:C4", "shift": "up" | "left", "cells": [{"at", "before"}], "more"?}`。
+/// cells は先頭の REMOVED_CELLS_SHOWN 件までで、残りの件数を more に書く。
+fn Removal::to_json(self : Removal) -> Json {
+  let r = lines_range(self.edit)
+  let range = match (self.edit.across(), self.edit.axis()) {
+    (Whole, Rows) => "\{r.start.row + 1}:\{r.end.row + 1}"
+    (Whole, Cols) =>
+      @core.col_to_letters(r.start.col) + ":" + @core.col_to_letters(r.end.col)
+    (Band(..), _) => r.to_a1()
+  }
+  let cells : Array[Json] = []
+  for c in self.cells {
+    if cells.length() >= REMOVED_CELLS_SHOWN {
+      break
+    }
+    cells.push({ "at": Json::string(c.0.to_a1()), "before": c.1.to_json() })
+  }
+  let o : Map[String, Json] = {
+    "sheet": Json::string(self.sheet),
+    "range": Json::string(range),
+    "shift": Json::string(
+      match self.edit.axis() {
+        Rows => "up"
+        Cols => "left"
+      },
+    ),
+    "cells": Json::array(cells),
+  }
+  if self.cells.length() > cells.length() {
+    o["more"] = Json::number((self.cells.length() - cells.length()).to_double())
+  }
+  Json::object(o)
+}
+
+///|
+/// changes の removed の 1 件に出す、消えたセルの数の上限。列を 1 つ消すと行の数だけ並び、エージェントの文脈を埋めるため
+const REMOVED_CELLS_SHOWN : Int32 = 50
+
+///|
+/// 行か列の編集が足すか消す行か列の範囲（行全体か列全体なら端から端まで、帯の編集なら帯の中だけ）。挿入なら編集の後の番地、
+/// 削除なら編集の前の番地。
+fn lines_range(edit : @core.LineEdit) -> @core.Range {
+  let (axis, at, count, across) = match edit {
+    Insert(axis~, at~, count~, across~) | Delete(axis~, at~, count~, across~) =>
+      (axis, at, count, across)
+  }
+  let (lo, hi) = match (across, axis) {
+    (Band(first~, last~), _) => (first, last)
+    (Whole, Rows) => (0, @core.MAX_COLS - 1)
+    (Whole, Cols) => (0, @core.MAX_ROWS - 1)
+  }
+  match axis {
+    Rows =>
+      { start: { row: at, col: lo, }, end: { row: at + count - 1, col: hi, }, }
+    Cols =>
+      { start: { row: lo, col: at, }, end: { row: hi, col: at + count - 1, }, }
+  }
 }
 
 ///|
@@ -36,6 +113,7 @@ fn Edits::new() -> Edits {
     deletions: [],
     moves: [],
     saved_version: 0,
+    removed: [],
   }
 }
 
@@ -180,6 +258,8 @@ fn apply_set(
   let name = sheet.name()
   let written : Array[Json] = []
   let skipped : Array[Json] = []
+  // 表の見出しを書いて変わった列の名前。返事と event: change の renamed
+  let renamed : Array[Json] = []
   let touched : @hashset.HashSet[@core.CellRef] = @hashset.HashSet([])
   for w in req.cells {
     let current = sheet.get(w.at)
@@ -327,6 +407,13 @@ fn apply_set(
     }
     // xlsx のメモは値と一緒に消さない（Excel は内容のクリアでもメモを残す）
     let cell = cell.with_note(sheet.get(w.at).bind(c => c.note))
+    // 人が表の見出しを書くと、列の名前が変わり、名指す式の綴りがブック中で変わる。変わった式を記録するため、前の綴りを控える
+    let header = header_column(sheet, w.at)
+    let renaming = if req.client != "" && header is Some(_) {
+      Some(formula_texts(state.book))
+    } else {
+      None
+    }
     match state.calc.set_cell(name, w.at, cell) {
       // 表の見出しのセルは、書いた値を列の名前にそろえて書く（空は Column1 など）。そろえた結果が今と同じなら、
       // 上の中身の変わらない書き込みと同じく、書かなかったことにする
@@ -350,6 +437,20 @@ fn apply_set(
           edits.pending.remove({ sheet: name, at: w.at, })
         } else if human_entry(state, sheet, w.at) != before {
           track_human(edits.pending, { sheet: name, at: w.at, }, before)
+        }
+        if renaming is Some(texts) {
+          track_renamed(state.book, edits.pending, texts)
+        }
+        match (header, header_column(sheet, w.at)) {
+          (Some(h), Some(now)) if h.name != now.name =>
+            renamed.push({
+              "sheet": Json::string(name),
+              "table": Json::string(h.table),
+              "range": Json::string(h.range.to_a1()),
+              "from": Json::string(h.name),
+              "to": Json::string(now.name),
+            })
+          _ => ()
         }
         written.push(
           @view.Written::{
@@ -387,7 +488,7 @@ fn apply_set(
           "at": Json::string(w.at.to_a1()),
           "why": "invalid",
           "now": before.to_json(),
-          "message": Json::string(@debug.to_string(e)),
+          "message": Json::string(set_refusal(e)),
         })
     }
   }
@@ -421,6 +522,9 @@ fn apply_set(
     "skipped": Json::array(skipped),
     "cells": Json::array(cells),
     "circular": state.circular_json(),
+  }
+  if !renamed.is_empty() && data is Object(o) {
+    o["renamed"] = Json::array(renamed)
   }
   Ok((data, !written.is_empty()))
 }
@@ -457,14 +561,17 @@ fn changes_json(state : State, edits : Edits, clear : Bool) -> Json {
     }
     j
   })
+  let removed = edits.removed.map(r => r.to_json())
   if clear {
     edits.pending.clear()
+    edits.removed.clear()
   }
   {
     "version": Json::number(edits.version.to_double()),
     // 保存の要否をエージェントが判断できるよう、最後に保存した版も返す
     "saved_version": Json::number(edits.saved_version.to_double()),
     "changes": Json::array(list),
+    "removed": Json::array(removed),
   }
 }
 
@@ -770,12 +877,10 @@ priv struct Shift {
 /// 編集の種類（削除、挿入、移動、並べ替え）を問わずここだけで決める。
 fn Edits::shifted(self : Edits, version : Int32, edit : Shifting) -> Unit {
   let same = [version]
-  for s in self.shifts {
-    if s.inverse == Some(edit) && self.same_rows.contains(s.version) {
-      for v in s.rows_before {
-        if !same.contains(v) {
-          same.push(v)
-        }
+  for s in self.reverted(edit) {
+    for v in s.rows_before {
+      if !same.contains(v) {
+        same.push(v)
       }
     }
   }
@@ -790,6 +895,20 @@ fn Edits::shifted(self : Edits, version : Int32, edit : Shifting) -> Unit {
   self.rows_version = version
   // same_layout は forgotten より前の版を引かない。残すと、挿入と元に戻すの往復のたびに伸び続ける
   self.same_rows = same.filter(v => v >= self.forgotten)
+}
+
+///|
+/// edit が逆にする控え。今の並びを作った編集（same_rows の版）のうち、edit がその逆のもの。
+fn Edits::reverted(self : Edits, edit : Shifting) -> Array[Shift] {
+  self.shifts.filter(s => {
+    s.inverse == Some(edit) && self.same_rows.contains(s.version)
+  })
+}
+
+///|
+/// edit を当てると、今の並びを作った編集の前の並びに戻るか（挿入した行をそのまま消す削除など）。
+fn Edits::reverts(self : Edits, edit : Shifting) -> Bool {
+  !self.reverted(edit).is_empty()
 }
 
 ///|
@@ -830,4 +949,104 @@ fn change_event(name : String, reply : Json, client : String) -> String {
   }
   data["client"] = Json::string(client)
   "event: \{name}\ndata: " + Json::object(data).stringify() + "\n\n"
+}
+
+///|
+/// 表の見出しのセルが名乗る列。
+priv struct HeaderColumn {
+  table : String
+  /// 表の範囲
+  range : @core.Range
+  /// 列の名前
+  name : String
+}
+
+///|
+/// at が sheet の表の見出しの行のセルなら、その列。
+fn header_column(sheet : @core.Sheet, at : @core.CellRef) -> HeaderColumn? {
+  for t in sheet.tables() {
+    if t.header_rows > 0 &&
+      at.row == t.range.start.row &&
+      at.col >= t.range.start.col &&
+      at.col <= t.range.end.col {
+      return t.columns
+        .get(at.col - t.range.start.col)
+        .map(c => { table: t.name, range: t.range, name: c.name, })
+    }
+  }
+  None
+}
+
+///|
+/// ブックの式のセルの綴り（ファイルの綴り）。表の見出しを書く前に控え、track_renamed で比べる。
+/// WHY 全部を控える: 列の名前の変更で綴りの変わるセルを calc が返さない。見出しを書くのはまれなので、控える手間は問わない
+fn formula_texts(book : @core.Workbook) -> Map[@calc.CellKey, String] {
+  let out : Map[@calc.CellKey, String] = Map([])
+  for s in book.sheets() {
+    for p in s.cells() {
+      if p.1.formula is Some(f) {
+        out[{ sheet: s.name(), at: p.0, }] = f.text
+      }
+    }
+  }
+  out
+}
+
+///|
+/// 人が表の見出しを書いて列の名前が変わり、綴りの変わった式を人の変更の記録に入れる。before は書く前の式。
+/// WHY 削除で番地が詰まっただけの式（record_human_lines）と違って入れる: 名前の変更で変わるのはその列を名指す式だけで
+/// 数が限られ、エージェントが覚えている綴り（Sales[売上]）は使えなくなる。詰まりは削除の下の式の全部に及び、
+/// 番地の差は removed から求まる
+fn track_renamed(
+  book : @core.Workbook,
+  pending : Map[@calc.CellKey, @view.Entry],
+  before : Map[@calc.CellKey, String],
+) -> Unit {
+  for key, text in before {
+    match book.sheet(key.sheet).bind(s => s.get(key.at)) {
+      Some({ formula: Some(f), .. }) if f.text != text =>
+        track_human(pending, key, Formula(@formula.display_formula(text)))
+      _ => ()
+    }
+  }
+}
+
+///|
+/// set でモデルが断ったセルの理由を、エージェントが読む 1 行の文にする。
+fn set_refusal(e : @calc.CalcError) -> String {
+  match e {
+    // 表の見出しの決まり（Sheet::write_table_header）と列の名前の変更（Workbook::rename_table_column）が断った理由
+    Model(InvalidTable(name, why)) => "表 \{name}: \{why}"
+    Model(m) if @view.line_edit_refusal(m) is Some(why) => why
+    // set_cell はほかの誤りを出さない。出たら、形のまま 1 行に詰めて返す
+    _ =>
+      @debug.to_string(e)
+      .split("\n")
+      .map(l => l.trim().to_owned())
+      .collect()
+      .join("")
+  }
+}
+
+///|
+/// 人の変更の記録のうち、今の中身が before に戻ったものを捨てる。人の削除か移動を元に戻した後に呼ぶ。
+/// WHY 捨てる: 残すと一覧には出ないが、後でエージェントがそのセルを変えたとき（式を #REF! にする削除など）に、
+/// 人の変更として出てしまう
+fn drop_undone(
+  state : State,
+  pending : Map[@calc.CellKey, @view.Entry],
+) -> Unit {
+  let back = pending
+    .iter()
+    .filter(p => {
+      match state.book.sheet(p.0.sheet) {
+        Some(s) => human_entry(state, s, p.0.at) == p.1
+        None => false
+      }
+    })
+    .map(p => p.0)
+    .collect()
+  for k in back {
+    pending.remove(k)
+  }
 }

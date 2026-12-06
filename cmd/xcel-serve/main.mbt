@@ -481,13 +481,14 @@ async fn main {
             comments.comments,
             path == @view.cells_edit_path(true),
             body,
+            client~,
           )
         } else {
           guard @view.line_edit_route(path) is Some(make) else {
             send_json(conn, 404, "{\"error\": \"無い\"}")
             return
           }
-          handle_rows(state, edits, comments.comments, make, body)
+          handle_rows(state, edits, comments.comments, make, body, client~)
         }
         // /api/set と同じく、先に流してから返事を書く
         if changed {

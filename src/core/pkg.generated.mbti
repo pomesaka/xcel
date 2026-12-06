@@ -394,6 +394,7 @@ pub(all) struct DefinedName {
 }
 
 type DeletedLines
+pub fn DeletedLines::formulas(Self) -> Array[RewrittenFormula]
 pub fn DeletedLines::restoring_edit(Self) -> LineEdit
 pub fn DeletedLines::sheet(Self) -> String
 

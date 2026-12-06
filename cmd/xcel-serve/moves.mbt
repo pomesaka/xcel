@@ -263,6 +263,21 @@ fn apply_move(
   for t in touched {
     track_human(edits.pending, { sheet: t.0.name(), at: t.1, }, t.2)
   }
+  // 人の移動で、動いたセルを指していたために綴りの変わった、動かない式も記録する（動いたセルの式は touched にある）
+  if req.client != "" {
+    for r in moved.rewritten {
+      if r.sheet == r.before_sheet && r.at == r.before_at {
+        track_human(
+          edits.pending,
+          { sheet: r.sheet, at: r.at, },
+          Formula(@formula.display_formula(r.before)),
+        )
+      }
+    }
+  }
+  if undoing is Some(_) {
+    drop_undone(state, edits.pending)
+  }
   let comments_moved = comments.move_range(mv)
   edits.version = version
   edits.shifted(version, Move(mv, restoring=undoing is Some(_)))
