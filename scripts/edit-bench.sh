@@ -6,7 +6,9 @@
 # 前提: moon build --target native --release と --target js --release を済ませてある。
 # 保存（POST /api/save）は開いたファイルに書くので、ブックは一時のディレクトリに写してから開く。
 # 環境変数: BENCH_PORT（既定 4997）、BENCH_REPEAT（1 つの口を測る回数、既定 10）、
-#   BENCH_ROUNDS（set 100 回と行の挿入と削除 10 回ずつを 1 巡として、RSS を見る巡の数、既定 3）
+#   BENCH_ROUNDS（set 100 回と行の挿入と削除 10 回ずつを 1 巡として、RSS を見る巡の数、既定 3）、
+#   BENCH_COL_DELETES（最後に、同じ列（BENCH_DELETE_COL、0 から、既定 5）から BENCH_DELETE_COUNT 列（既定 1）を消すことを続ける回数。既定 0。
+#   サーバーが持つ削除の控えの RSS を見る。10 回ごとの RSS と、undo を返した（控えを持った）回数を出す）
 #
 # 時間は curl の time_total（サーバーが返すまで）。RSS の山は、ps を約 10ms おきに読んだ値の最大で、
 # 10ms より短い山は取りこぼす。
@@ -139,10 +141,25 @@ for ((k = 0; k < rounds; k++)); do
   rss_rounds+=("$(rss_kb)")
 done
 
-printf '{"open_ms": %s, "recalc_ms": %s, "ready_ms": %d, "rss_open_kb": %s, "peak_open_kb": %s, "set_ms": %s, "undo_ms": %s, "peak_set_kb": %s, "insert_row_ms": %s, "delete_row_ms": %s, "peak_rows_kb": %s, "move_ms": %s, "unmove_ms": %s, "peak_move_kb": %s, "save_ms": %s, "peak_save_kb": %s, "rss_rounds_kb": [%s], "fails": %d}\n' \
+# 同じ列を消し続ける（削除の控えが溜まる）
+col_deletes="${BENCH_COL_DELETES:-0}"
+delete_col="${BENCH_DELETE_COL:-5}"
+delete_count="${BENCH_DELETE_COUNT:-1}"
+rss_deletes=("$(rss_kb)"); del_col_t=(); undoable=0
+for ((i = 0; i < col_deletes; i++)); do
+  post /api/cols/delete "$(jq -nc --arg s "$sheet" --argjson c "$delete_col" --argjson n "$delete_count" '{sheet: $s, at: $c, count: $n}')"; del_col_t+=("$last_ms")
+  if [ "$(jq -r '.undo != null' "$work/reply.json")" = true ]; then undoable=$((undoable + 1)); fi
+  if (((i + 1) % 10 == 0)); then rss_deletes+=("$(rss_kb)"); fi
+done
+col_json=null
+if ((col_deletes > 0)); then
+  col_json="{\"n\": $col_deletes, \"undoable\": $undoable, \"delete_col_ms\": $(stats "${del_col_t[@]}"), \"rss_kb\": [$(IFS=,; echo "${rss_deletes[*]}")]}"
+fi
+
+printf '{"open_ms": %s, "recalc_ms": %s, "ready_ms": %d, "rss_open_kb": %s, "peak_open_kb": %s, "set_ms": %s, "undo_ms": %s, "peak_set_kb": %s, "insert_row_ms": %s, "delete_row_ms": %s, "peak_rows_kb": %s, "move_ms": %s, "unmove_ms": %s, "peak_move_kb": %s, "save_ms": %s, "peak_save_kb": %s, "rss_rounds_kb": [%s], "col_deletes": %s, "fails": %d}\n' \
   "$open_ms" "$recalc_ms" $((ready_ms - start_ms)) "$rss_open" "$peak_open" \
   "$(stats "${set_t[@]}")" "$(stats "${undo_t[@]}")" "$peak_set" \
   "$(stats "${ins_t[@]}")" "$(stats "${del_t[@]}")" "$peak_rows" \
   "$(stats "${move_t[@]}")" "$(stats "${unmove_t[@]}")" "$peak_move" \
   "$(stats "${save_t[@]}")" "$peak_save" \
-  "$(IFS=,; echo "${rss_rounds[*]}")" "$fails"
+  "$(IFS=,; echo "${rss_rounds[*]}")" "$col_json" "$fails"

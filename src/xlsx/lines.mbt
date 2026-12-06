@@ -246,25 +246,37 @@ fn shared_plan(
       None => ()
     }
   }
-  // 組のセルの `<c>` の位置。組のセルのある行だけを読み直す
+  // 組のセルの `<c>` の位置。組のセルのある行だけを読み直し、組のセルの位置だけを残す。
+  // WHY 行の全部を残さない: 実際のブックでは組のある行に 1 行 700 ほどのセルがあり、全部を残すと保存の山が約 20MB 高くなった
   let rows_by_row : Map[Int32, RowSpan] = Map([])
   for rs in layout.rows {
     rows_by_row[rs.row] = rs
   }
-  let read_rows : Map[Int32, Array[CellSpan]] = Map([])
+  let wanted : Map[@core.CellRef, Bool] = Map([])
+  for _, list in members {
+    for m in list {
+      wanted[m.1] = true
+    }
+  }
+  for _, g in shared.groups {
+    if map_cell(moves, g.anchor) is Some(a) {
+      wanted[a] = true
+    }
+  }
+  let read_rows : Map[Int32, Bool] = Map([])
+  let found : Map[@core.CellRef, CellSpan] = Map([])
   let span_of = (at : @core.CellRef) => {
-    let cells = match read_rows.get(at.row) {
-      Some(cs) => cs
-      None => {
-        let cs = match rows_by_row.get(at.row) {
-          Some(rs) => layout.row_cells(part, rs)
-          None => []
+    if !read_rows.contains(at.row) {
+      read_rows[at.row] = true
+      if rows_by_row.get(at.row) is Some(rs) {
+        for c in layout.row_cells(part, rs) {
+          if c.to is Some(to) && wanted.contains(to) {
+            found[to] = c
+          }
         }
-        read_rows[at.row] = cs
-        cs
       }
     }
-    cells.iter().find_first(c => c.to == Some(at))
+    found.get(at)
   }
   for si, g in shared.groups {
     let list = members.get(si).unwrap_or([])
@@ -564,7 +576,8 @@ fn check_sheet_movable(
   cols : Bool,
   edited : Array[String],
 ) -> Unit raise XlsxError {
-  let slice = (s : Span) => src.unsafe_substring(start=s.start, end=s.end)
+  // 写さずに探す。sheetData は部品のほとんど（実際のブックで約 19MB の String）で、写すと保存の山がその分高くなる
+  let slice = (s : Span) => src.unsafe_view(start=s.start, end=s.end)
   for c in top.children {
     // 列の改ページは列の位置を持ち、ずらさない。ユーザー設定のビューのオートフィルターの絞り込みは、列の番号（colId）を持つ
     if cols &&
@@ -601,7 +614,8 @@ fn check_sheet_movable(
         )
       "extLst" => {
         let text = slice(c.span)
-        let refers = moving || edited.iter().any(n => mentions_sheet(text, n))
+        let refers = moving ||
+          edited.iter().any(n => mentions_sheet(text.to_string(), n))
         if refers && (text.contains("sqref") || text.contains("xm:f")) {
           raise fail(
             part, "the extension list (x14 rules or sparklines) holds cell positions that a row or column edit cannot move",
