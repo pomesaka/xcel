@@ -16,12 +16,18 @@ fn clash_event(
 }
 
 ///|
-test "EditClash::of_event: ほかの書き手が打っているセルを書いたときだけ衝突にし、expect は打ち始めた中身" {
+test "EditClash::of_event: ほかの書き手が打っているセルを書いたときだけ衝突にし、札を見ていないことにする" {
   let b3 = @core.CellRef::parse("B3").unwrap()
   let empty : Json = { "value": Json::null() }
   let x : Json = { "value": "x" }
-  let clash = (author : Author, expect : @view.Entry, now : @view.Entry) => {
-    Some(EditClash::{ sheet: "S", at: b3, author, expect, now, })
+  let clash = (author : Author, seen_before : @view.Entry, now : @view.Entry) => {
+    Some(EditClash::{
+      sheet: "S",
+      at: b3,
+      author,
+      now,
+      seen: Unseen(seen_before),
+    })
   }
   // (名前, 前の衝突, event, 後の衝突)
   let cases : Array[(String, EditClash?, Json, EditClash?)] = [
@@ -136,20 +142,139 @@ test "clash_refused: 打ったセルが「ほかで変わった」で断られ�
 }
 
 ///|
-test "EditClash: 断られた後は今の中身を expect にし、印の文が上書きの文に変わる" {
-  let c = EditClash::{
-    sheet: "S",
-    at: @core.CellRef::parse("B3").unwrap(),
-    author: Cli,
-    expect: Value(Empty),
-    now: Value(Text("x")),
+/// 衝突のあるセルで起きること。
+priv enum ClashStep {
+  /// ほかの書き手が y を書いた change が届いた（前は before）
+  Wrote(Json, Json)
+  /// 人がキーを打った
+  Key(String)
+  /// 確定が断られた（今の中身）
+  Refused(@view.Entry)
+}
+
+///|
+test "EditClash: 札が出た後にキーを打ったら上書き、打たずに確定したら 1 回だけ断る" {
+  let b3 = @core.CellRef::parse("B3").unwrap()
+  let empty : Json = { "value": Json::null() }
+  let y : Json = { "value": "y" }
+  let z : Json = { "value": "z" }
+  // (名前, 起きたこと, 確定で expect に付ける中身)。expect が今の中身なら上書き、違えばサーバーが断る
+  let cases : Array[(String, Array[ClashStep], @view.Entry)] = [
+    (
+      "キーを打たずに確定（change が確定の直前に届いた）は断る",
+      [Wrote(empty, y)],
+      Value(Empty),
+    ),
+    (
+      "札の後に文字を打った",
+      [Wrote(empty, y), Key("a")],
+      Value(Text("y")),
+    ),
+    (
+      "札の後に Backspace や矢印を打った",
+      [Wrote(empty, y), Key("ArrowLeft")],
+      Value(Text("y")),
+    ),
+    (
+      "修飾のキーと Esc、Tab、Enter だけでは見たことにしない",
+      [
+        Wrote(empty, y),
+        Key("Shift"),
+        Key("Meta"),
+        Key("Control"),
+        Key("Alt"),
+        Key("Escape"),
+        Key("Tab"),
+        Key("Enter"),
+      ],
+      Value(Empty),
+    ),
+    (
+      "1 回断られた後は上書き",
+      [Wrote(empty, y), Refused(Value(Text("y")))],
+      Value(Text("y")),
+    ),
+    (
+      "断りの今の中身が届いた change より新しい",
+      [Wrote(empty, y), Refused(Value(Text("z")))],
+      Value(Text("z")),
+    ),
+    (
+      "打った後に次の change が届いたら、また見ていないことにし、見ていた中身を expect にする",
+      [Wrote(empty, y), Key("a"), Wrote(y, z)],
+      Value(Text("y")),
+    ),
+    (
+      "見ていないうちに続けて届いたら、最初の中身のまま",
+      [Wrote(empty, y), Wrote(y, z)],
+      Value(Empty),
+    ),
+    (
+      "続けて届いた後に打てば、最後の中身で上書き",
+      [Wrote(empty, y), Wrote(y, z), Key("b")],
+      Value(Text("z")),
+    ),
+  ]
+  for c in cases {
+    let mut clash : EditClash? = None
+    for step in c.1 {
+      clash = match step {
+        Wrote(before, after) =>
+          EditClash::of_event(
+            clash,
+            "S",
+            b3,
+            clash_event("S", "", [("B3", before, after)]),
+            "me",
+          )
+        Key(k) => clash.map(x => x.on_key(k))
+        Refused(now) => clash.map(x => x.refused(now))
+      }
+    }
+    assert_eq(clash.map(x => x.commit_expect()), Some(c.2), msg=c.0)
   }
-  assert_eq(
-    c.text(),
-    "打っている間にClaude が書き換えた（今は x）。確定すると、上書きせずに知らせる",
-  )
-  let r = c.refused(Value(Number(2.0)))
-  assert_eq(r.expect, Value(Number(2.0)))
-  assert_eq(r.now, Value(Number(2.0)))
-  assert_eq(r.text(), "今は 2。もう一度確定すると上書きする")
+}
+
+///|
+test "EditClash::text: 札は選べる操作で書き、長い今の中身は切る" {
+  let c = (author : Author, now : @view.Entry) => {
+    EditClash::{
+      sheet: "S",
+      at: @core.CellRef::parse("B3").unwrap(),
+      author,
+      now,
+      seen: Seen,
+    }.text()
+  }
+  // (名前, 札, 文)
+  let cases : Array[(String, String, String)] = [
+    (
+      "Claude が文字を書いた",
+      c(Cli, Value(Text("y"))),
+      "Claude がこのセルを y にした。Esc で y を残す、Enter で上書き",
+    ),
+    (
+      "ほかの画面が式を書いた",
+      c(OtherScreen, Formula("A1+2")),
+      "ほかの画面でこのセルを =A1+2 にした。Esc で =A1+2 を残す、Enter で上書き",
+    ),
+    (
+      "空にした",
+      c(Cli, Value(Empty)),
+      "Claude がこのセルを 空 にした。Esc で 空 を残す、Enter で上書き",
+    ),
+    (
+      "16 文字より長い中身は切る",
+      c(Cli, Value(Text("abcdefghijklmnopq"))),
+      "Claude がこのセルを abcdefghijklmno… にした。Esc で abcdefghijklmno… を残す、Enter で上書き",
+    ),
+    (
+      "16 文字ちょうどは切らない",
+      c(Cli, Value(Text("abcdefghijklmnop"))),
+      "Claude がこのセルを abcdefghijklmnop にした。Esc で abcdefghijklmnop を残す、Enter で上書き",
+    ),
+  ]
+  for x in cases {
+    assert_eq(x.1, x.2, msg=x.0)
+  }
 }
