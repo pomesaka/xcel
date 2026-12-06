@@ -76,10 +76,10 @@ const INDEX_TAIL : String =
   #|  #status:empty { display: none; }
   #|  /* ほかの書き手（CLI、ほかの画面）が見えていない所を変えた知らせ（flash_ui.mbt）。格子に重ねず帯の流れに入れ、保存の左に置く。
   #|  人が移るか閉じるまで残す。出来事の文と、移るか一覧を開くボタン、閉じるボタンを分ける。色は帯の対（header と header-accent） */
-  #|  #notice { display: flex; align-items: center; gap: var(--space-1); min-width: 0; flex: 0 1 auto; margin-left: auto;
+  #|  #notice { display: flex; align-items: center; gap: var(--space-1); min-width: 0; flex: 0 1 auto; max-width: 50%; margin-left: auto;
   #|    color: var(--header-foreground); }
   #|  #notice[hidden] { display: none; }
-  #|  #notice-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding-right: var(--space-1); }
+  #|  #notice-text { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding-right: var(--space-1); }
   #|  #notice-go { height: var(--space-8); align-self: center; border-radius: var(--radius-field);
   #|    background: var(--header-accent); color: var(--header-accent-foreground); }
   #|  #notice-go:hover { background: color-mix(in srgb, var(--header-foreground) 22%, var(--header)); }
@@ -147,8 +147,8 @@ const INDEX_TAIL : String =
   #|    #comments-toggle .label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
   #|    #tabs-wrap { order: 2; flex: 1 0 100%; }
   #|    /* 狭い幅では知らせを 1 行に置き、文を折り返す（切ると何が変わったかが読めない） */
-  #|    #notice { order: 3; flex: 1 0 100%; margin-left: 0; }
-  #|    #notice-text { white-space: normal; flex: 1 1 auto; }
+  #|    #notice { order: 3; flex: 1 0 100%; max-width: none; margin-left: 0; }
+  #|    #notice-text { white-space: normal; min-width: 8ch; overflow-wrap: anywhere; }
   #|    #bar { order: 4; }
   #|  }
   #|  /* editor を格子の見える所で切る箱。選んだセルが画面の外にあっても、editor が document を広げない（狭い窓で横にスクロールできてしまう）。

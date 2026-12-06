@@ -349,21 +349,16 @@ priv enum NoticeGo {
 }
 
 ///|
-/// 帯の知らせの（文, ボタンの文と行き先）。知らせが無ければ None。current は今のシートの名前。
+/// 帯の知らせの（文, ボタンの文と行き先）。知らせが無ければ None。
 /// 1 件なら出来事の文と移る先を、2 件からは件数でまとめる。まとめた中に CLI の変更があれば、押すとエージェントの
 /// 変更の一覧を開く。ほかの画面の変更だけなら、最後の所へ移る。
-fn notice_view(
-  list : Array[Notice],
-  current : String,
-) -> (String, (String, NoticeGo)?)? {
+fn notice_view(list : Array[Notice]) -> (String, (String, NoticeGo)?)? {
   guard list.last() is Some(last) else { return None }
+  // ボタンの文にシートの名前を入れない（長い名前でボタンが縮まず、帯が伸びて格子を押し出す）。シートは文が名指す
   let move_label = (n : Notice) => {
     match n.at {
-      Some(r) =>
-        (if n.sheet == current { "" } else { n.sheet + "!" }) +
-        range_text(r) +
-        " へ移る"
-      None => "シート \{n.sheet} を開く"
+      Some(r) => range_text(r) + " へ移る"
+      None => "シートを開く"
     }
   }
   if list.length() == 1 {
@@ -396,11 +391,7 @@ fn notice_view(
 ///|
 /// 帯の知らせを今の積み方で描き直す。
 fn render_notice(app : App) -> Unit {
-  let current = match app.sheet {
-    Some(sv) => sv.name
-    None => ""
-  }
-  match notice_view(app.notices, current) {
+  match notice_view(app.notices) {
     None => set_notice(false, "", "")
     Some((text, go)) =>
       set_notice(
@@ -417,13 +408,7 @@ fn render_notice(app : App) -> Unit {
 ///|
 /// 帯の知らせのボタン（移る、一覧を開く）を押した。知らせを畳み、格子に focus を戻す。
 fn notice_go(app : App) -> Unit {
-  let current = match app.sheet {
-    Some(sv) => sv.name
-    None => ""
-  }
-  guard notice_view(app.notices, current) is Some((_, Some((_, go)))) else {
-    return
-  }
+  guard notice_view(app.notices) is Some((_, Some((_, go)))) else { return }
   app.notices = []
   render_notice(app)
   match go {

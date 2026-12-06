@@ -195,7 +195,8 @@ fn agent_action(app : App, kind : String, arg : Int32) -> Unit {
             "見たことにできなかった。xcel-serve が動いているかを確かめ、もう一度押す",
           )
         }
-        render_agent(app)
+        // 「見た」のボタンは空の一覧では隠れるので、focus をパネルの見出しに移す（body に落とさない）
+        render_agent(app, focus=true)
       })
     "close" => {
       p.open = false

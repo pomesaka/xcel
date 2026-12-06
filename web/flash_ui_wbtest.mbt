@@ -187,11 +187,11 @@ test "notice_view: 1 件は出来事と移る先、2 件からは件数でまと
     ),
     (
       [n("CLI から", "T", Some("B2"), true)],
-      Some(("CLI から の出来事", Some("T!B2 へ移る"))),
+      Some(("CLI から の出来事", Some("B2 へ移る"))),
     ),
     (
       [n("CLI から", "T", None, true)],
-      Some(("CLI から の出来事", Some("シート T を開く"))),
+      Some(("CLI から の出来事", Some("シートを開く"))),
     ),
     // 消したシートには移れない
     (
@@ -228,7 +228,7 @@ test "notice_view: 1 件は出来事と移る先、2 件からは件数でまと
     ),
   ]
   for c in cases {
-    assert_eq(show(notice_view(c.0, "S")), c.1)
+    assert_eq(show(notice_view(c.0)), c.1)
   }
 }
 
