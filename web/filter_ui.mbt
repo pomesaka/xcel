@@ -185,6 +185,8 @@ fn on_filter_event(app : App, kind : String, arg : String) -> Unit {
         sheet: m.sheet,
         filter: Some(with_column(m.filter, m.col, cr)),
         rows: None,
+        // 開いたときのフィルターを送り、送るまでにサーバーで変わっていたら 409 で断らせる
+        expect: Some(Some(m.filter)),
         base: Some(app.version),
       }
       app.filter_menu = None

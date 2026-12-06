@@ -302,7 +302,7 @@ xcel table plan.xlsx --sheet WBS --header-rows 3 --range A3:F40 --as xwb \
 - 返事は `{"version", "sheet", "filter": フィルター | null, "rows": [{"at", "count", "hidden"}], "before": {"filter", "rows"}, "changed": 値の変わったセルの数, "circular"}`。`rows`は隠れを変えた行（0 から数える）の今の隠れ、`before.rows`は同じ行の前の隠れ。何も変わらなければ版は上がらない
 - フィルターの変更は`xcel changes`に入らない
 - 保存は`<autoFilter>`を書き直す。条件の変わらない`<filterColumn>`、解釈しない条件の列、`<sortState>`は元の文字のまま残す。定義された名前`_xlnm._FilterDatabase`は書き換えない
-- HTTP は`POST /api/autofilter`。本文は`{"sheet", "filter": フィルター | null, "rows"?: [{"at", "count", "hidden"}], "base"?}`。`rows`を書くと条件を当てずに、その隠れを置く。元に戻すは、返事の`before`に`sheet`を足して送る（`kept`の列は、このときだけ書ける。`xml`の無い`kept`の列は、今のフィルターの同じ列の条件を使う）。変わったときは、返事と同じ data を`event: autofilter`で流す。値の変わったセルは流さないので、画面はシートの形と見えている塊を取り直す
+- HTTP は`POST /api/autofilter`。本文は`{"sheet", "filter": フィルター | null, "rows"?: [{"at", "count", "hidden"}], "expect"?: フィルター | null, "base"?}`。`rows`を書くと条件を当てずに、その隠れを置く。`expect`には、送る側が読んだ今のフィルターを書く（`kept`の列は`xml`を省いてよい）。今のフィルターと違えば 409 で断る。1つの列だけを直して送るとき、読んだ後にほかで変わった列の条件を上書きしないためだ。省けば比べない（CLI の`xcel filter`は条件を全部書いて置くので送らない）。元に戻すは、返事の`before`に`sheet`を足して送る（`kept`の列は、このときだけ書ける。`xml`の無い`kept`の列は、今のフィルターの同じ列の条件を使う）。変わったときは、返事と同じ data を`event: autofilter`で流す。値の変わったセルは流さないので、画面はシートの形と見えている塊を取り直す
 
 ## 行と列の挿入と削除
 

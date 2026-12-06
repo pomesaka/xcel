@@ -189,6 +189,7 @@ pub(all) struct AutoFilterBody {
   sheet : String
   filter : @core.AutoFilter?
   rows : Array[(Int32, Int32, Bool)]?
+  expect : @core.AutoFilter??
   base : Int32?
 }
 pub fn AutoFilterBody::to_json(Self) -> @json.Json

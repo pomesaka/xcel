@@ -629,6 +629,8 @@ fn remote_request(
         sheet: name,
         filter,
         rows: None,
+        // CLI は条件を全部書いて置くので、今のフィルターと比べない
+        expect: None,
         base: None,
       }
       Ok((POST, @view.autofilter_path, Some(body.to_json())))

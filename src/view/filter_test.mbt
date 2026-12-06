@@ -105,6 +105,7 @@ test "parse_autofilter_body: rows と base を読み、本文に書き戻す" {
     sheet: "S",
     filter: None,
     rows: Some([(2, 4, true)]),
+    expect: None,
     base: Some(4),
   })
   assert_eq(body.to_json().stringify(), text)
@@ -112,13 +113,30 @@ test "parse_autofilter_body: rows と base を読み、本文に書き戻す" {
     "{\"filter\":null}", "{\"sheet\":\"S\"}", "{\"sheet\":\"S\",\"filter\":null,\"rows\":[{\"at\":0,\"count\":0,\"hidden\":true}]}",
     "{\"sheet\":\"S\",\"filter\":null,\"rows\":[{\"at\":0,\"count\":1,\"hidden\":1}]}",
     "{\"sheet\":\"S\",\"filter\":null,\"rows\":[{\"at\":1048575,\"count\":2,\"hidden\":true}]}",
-    "{\"sheet\":\"S\",\"filter\":null,\"base\":\"x\"}",
+    "{\"sheet\":\"S\",\"filter\":null,\"base\":\"x\"}", "{\"sheet\":\"S\",\"filter\":null,\"expect\":3}",
+    "{\"sheet\":\"S\",\"filter\":null,\"expect\":{\"range\":\"A1:B4\",\"columns\":[{\"col\":\"A\",\"kept\":true}]}}",
   ]
   for t in bad {
     assert_true(
       @view.parse_autofilter_body(@json.parse(t), _ => None) is Err(_),
       msg=t,
     )
+  }
+}
+
+///|
+test "parse_autofilter_body: expect を読み、本文に書き戻す（null は「フィルターが無い」、省けば比べない）" {
+  let f = "{\"range\":\"A1:B4\",\"columns\":[{\"col\":\"B\",\"values\":[\"x\"],\"blank\":false}]}"
+  let cases : Array[(String, Bool)] = [
+    ("{\"sheet\":\"S\",\"filter\":null,\"expect\":null}", true),
+    ("{\"sheet\":\"S\",\"filter\":null,\"expect\":\{f}}", true),
+    ("{\"sheet\":\"S\",\"filter\":null}", false),
+  ]
+  for c in cases {
+    let body = @view.parse_autofilter_body(@json.parse(c.0), _ => None).unwrap()
+    assert_eq(body.expect is Some(_), c.1, msg=c.0)
+    let again = @view.parse_autofilter_body(body.to_json(), _ => None).unwrap()
+    assert_eq(again, body, msg=c.0)
   }
 }
 
