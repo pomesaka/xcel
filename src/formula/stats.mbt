@@ -465,8 +465,12 @@ fn pairs(
   let xs = []
   let ys = []
   for i, x in a {
+    // 組のエラーは pair_error の決まり（#NULL! の組は除く）。根拠: Excel が保存した値（formulas のコーパス）。
+    // COVAR、PEARSON、RSQ、SLOPE、INTERCEPT、STEYX で、組 (#NULL!, #REF!)、(#NUM!, 数) なら #NUM! だった
+    if pair_error(x, b[i]) is Some(e) {
+      raise Fail(e)
+    }
     match (x, b[i]) {
-      (Error(e), _) | (_, Error(e)) => raise Fail(e)
       (Number(p), Number(q)) => {
         xs.push(p)
         ys.push(q)

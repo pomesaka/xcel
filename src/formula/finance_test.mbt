@@ -154,3 +154,30 @@ test "VDB、DOLLARDE、DOLLARFR" {
     env_of([]),
   )
 }
+
+///|
+/// IRR は guess を values より先に読み、values の中のエラー値は #VALUE! にする。
+/// 根拠: Excel が保存した値（formulas のコーパス）。値は自分で組んだ。
+test "IRR: 引数のエラー" {
+  let env = env_of([
+    ("A1", n(-10.0)),
+    ("A2", n(6.0)),
+    ("A3", err(NA)),
+    ("A4", n(6.0)),
+    ("B1", t("x")),
+    ("B2", err(Div0)),
+  ])
+  check_table(
+    [
+      ("IRR(A1:A4)", err(Value)),
+      ("IRR({-10,6,#DIV/0!,6})", err(Value)),
+      ("IRR(A1:A4,B2)", err(Div0)),
+      // guess が数に読めなければ、values の正負を見る前に #VALUE!
+      ("IRR({1,2},B1)", err(Value)),
+      ("IRR({1,2})", err(Num)),
+      // エラーが無ければ値
+      ("ROUND(IRR({-10,6,6}),10)", n(0.1306623863)),
+    ],
+    env,
+  )
+}

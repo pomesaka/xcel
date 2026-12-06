@@ -229,8 +229,13 @@ fn dispatch_math(
       each_number(args, ctx, x => s += x * x)
       num(s)
     }
+    // 数の組が 1 つも無ければ #DIV/0!。根拠: Excel が保存した値（POI と formulas のコーパス。空のセル、文字、論理値の
+    // 組だけの並びは 3 つの関数とも #DIV/0! だった）
     "SUMX2MY2" | "SUMX2PY2" | "SUMXMY2" => {
       let (xs, ys) = pairs(args, ctx)
+      if xs.length() == 0 {
+        raise Fail(Div0)
+      }
       let mut s = 0.0
       for i, x in xs {
         let y = ys[i]

@@ -120,3 +120,27 @@ test "数学と三角の関数: エラー" {
     env_of([]),
   )
 }
+
+///|
+/// SUMX2MY2、SUMX2PY2、SUMXMY2 は、数の組が 1 つも無ければ #DIV/0!。
+/// 根拠: Excel が保存した値（POI と formulas のコーパス）。値は自分で組んだ。
+test "SUMX2MY2、SUMX2PY2、SUMXMY2: 数の組の無い並び" {
+  let env = env_of([
+    ("A1", n(3.0)),
+    ("A2", t("x")),
+    ("B2", b(true)),
+    ("B3", n(1.0)),
+  ])
+  check_table(
+    [
+      ("SUMX2MY2(A1:A2,B1:B2)", err(Div0)),
+      ("SUMX2PY2(A1:A2,B1:B2)", err(Div0)),
+      ("SUMXMY2(A1:A2,B1:B2)", err(Div0)),
+      // 数の組が 1 つでもあれば、その組だけで計算する
+      ("SUMX2MY2(A1:A2,B3:B4)", n(8.0)),
+      ("SUMX2PY2(A1:A2,B3:B4)", n(10.0)),
+      ("SUMXMY2(A1:A2,B3:B4)", n(4.0)),
+    ],
+    env,
+  )
+}
