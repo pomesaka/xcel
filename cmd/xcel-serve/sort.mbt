@@ -189,8 +189,9 @@ fn sort_undo(
   let restore : Array[(String, @view.CellWrite)] = []
   let sheet = state.book.sheet(order.sheet)
   for r in sorted.rewritten {
-    let text = match sheet.bind(s => s.get(r.at)) {
-      Some({ formula: Some(f), .. }) => f.text
+    let (text, kind) = match sheet.bind(s => s.get(r.at)) {
+      Some({ formula: Some(f), .. } as c) =>
+        (f.text, @view.kind_write_of_cell(Some(c)))
       _ => continue
     }
     // 逆の並びで、この式は前の番地へ戻る。戻った後の綴りを、逆の行の差で求める
@@ -208,6 +209,8 @@ fn sort_undo(
           entry: Formula(@formula.display_formula(r.before)),
           expect: Some(Formula(@formula.display_formula(undone))),
           style: None,
+          // 並べ替えは式の種類を変えないので、今の種類が並べ替えの前の種類
+          kind,
         },
       ),
     )

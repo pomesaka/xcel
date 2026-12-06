@@ -184,6 +184,14 @@ priv enum Tok {
   /// 書かれた綴り（`AM/PM`、`am/pm`、`A/P`、`a/p`）。
   AmPm(String)
   Elapsed(ElapsedUnit, Int32)
+  /// 分数の分子の桁。読むときは Digit で、`/` の直前に続く桁を finish_section が Num にする。
+  Num(DigitKind)
+  /// 分数の `/`。
+  Slash
+  /// 分数の分母の桁（`?` か `#`）。桁の数で分母の上限が決まる（`??` なら 99）。
+  Denom(DigitKind)
+  /// 決まった分母（`?/4` の 4）。
+  FixedDenom(Int32)
 }
 
 ///|
@@ -191,6 +199,8 @@ priv enum SectionKind {
   NumberSection
   DateSection
   GeneralSection
+  /// 分数（`# ?/?`、`?/4`）の節。
+  FractionSection
   /// `@` だけ、または文字だけの節。
   TextSection
 }
@@ -480,6 +490,7 @@ fn parse_section(chars : Array[Char]) -> Result[Section, NumFmtError] {
         i = i + 1
       }
       '/' =>
+        // 桁の後ろの `/` で、後ろが `?`、`#`、数字なら分数。
         if tokens.iter().any(is_digit_tok) &&
           i + 1 < n &&
           (
@@ -487,7 +498,38 @@ fn parse_section(chars : Array[Char]) -> Result[Section, NumFmtError] {
             chars[i + 1] == '#' ||
             chars[i + 1].is_ascii_digit()
           ) {
-          return Err(Unsupported("分数の書式"))
+          if !(tokens.last() is Some(Digit(_))) {
+            // FIXME: 分子と `/` の間に文字のある書式（`0 /?`）を Excel が分数として読むか確かめていない。断る
+            return Err(Unsupported("分子と / が離れた分数の書式"))
+          }
+          tokens.push(Slash)
+          i = i + 1
+          if chars[i] == '0' {
+            // FIXME: 分母の 0 の桁（`?/0?` など）の表示を文書で確かめていない。読まずに断る
+            return Err(Unsupported("分母が 0 で始まる分数の書式"))
+          } else if chars[i].is_ascii_digit() {
+            let mut d = 0
+            while i < n && chars[i].is_ascii_digit() {
+              d = d * 10 + (chars[i].to_int() - 48)
+              if d > 99999 {
+                return Err(
+                  Unsupported("分母が 99999 より大きい分数の書式"),
+                )
+              }
+              i = i + 1
+            }
+            tokens.push(FixedDenom(d))
+          } else {
+            while i < n && (chars[i] == '?' || chars[i] == '#') {
+              tokens.push(Denom(if chars[i] == '?' { Question } else { Hash }))
+              i = i + 1
+            }
+            if tokens.filter(fn(t) { t is Denom(_) }).length() > 5 {
+              return Err(
+                Unsupported("分母の桁が 5 より多い分数の書式"),
+              )
+            }
+          }
         } else {
           lit("/")
           i = i + 1
@@ -705,6 +747,29 @@ fn finish_section(
       }
     }
   }
+  if out.iter().any(fn(t) { t is Slash }) {
+    if out.iter().any(fn(t) { t is (Point | Exp(_)) }) {
+      return Err(Unsupported("小数点か指数のある分数の書式"))
+    }
+    // `/` の直前に続く桁が分子、それより前の桁が整数部。
+    let mut slash = 0
+    while !(out[slash] is Slash) {
+      slash = slash + 1
+    }
+    // 分母の後ろに桁か 2 つめの分数があると、どの桁がどの部分か決まらない。
+    // FIXME: Excel がこの形（`# ?/? 0`、`?/4?`）をどう読むか確かめていない。断る
+    for t in out[slash + 1:] {
+      if t is (Digit(_) | Slash) {
+        return Err(Unsupported("分母の後ろに桁のある分数の書式"))
+      }
+    }
+    let mut j = slash - 1
+    while j >= 0 && out[j] is Digit(k) {
+      out[j] = Num(k)
+      j = j - 1
+    }
+    return Ok({ tokens: out, color, cond, kind: FractionSection, currency, })
+  }
   let kind = if out.iter().any(is_digit_tok) {
     NumberSection
   } else if out.iter().any(fn(t) { t is General }) {
@@ -868,6 +933,7 @@ fn NumFmt::format_number(self : NumFmt, x : Double, locale : Locale) -> Display 
           Some(buf.to_string())
         }
         NumberSection => Some(format_digits(sec.tokens, ax))
+        FractionSection => Some(format_fraction(sec.tokens, ax))
         DateSection => format_datetime(sec.tokens, x, locale)
       }
       match body {
@@ -946,6 +1012,181 @@ fn pad_of(k : DigitKind) -> String {
 }
 
 ///|
+/// 整数の桁の字句ごとの出力を、右から当てる。桁の字句より多い桁は、いちばん左の字句の前に付ける
+/// （返す組の 1 つめ）。thousands なら 3 桁ごとに `,` を付ける。
+fn place_right(
+  digits : String,
+  kinds : Array[DigitKind],
+  thousands : Bool,
+) -> (String, Array[String]) {
+  let out : Array[String] = Array::make(kinds.length(), "")
+  let idc = digits.to_array()
+  let mut di = idc.length() - 1
+  let mut pos = 0
+  let with_sep = fn(ch : String, p : Int32) -> String {
+    if thousands && p > 0 && p % 3 == 0 && ch != "" && ch != " " {
+      ch + ","
+    } else {
+      ch
+    }
+  }
+  for k = kinds.length() - 1; k >= 0; k = k - 1 {
+    let ch = if di >= 0 { idc[di].to_string() } else { pad_of(kinds[k]) }
+    out[k] = with_sep(ch, pos)
+    di = di - 1
+    pos = pos + 1
+  }
+  let lead_chars : Array[String] = []
+  while di >= 0 {
+    lead_chars.push(with_sep(idc[di].to_string(), pos))
+    di = di - 1
+    pos = pos + 1
+  }
+  let lead = StringBuilder()
+  for j = lead_chars.length() - 1; j >= 0; j = j - 1 {
+    lead.write_string(lead_chars[j])
+  }
+  (lead.to_string(), out)
+}
+
+///|
+/// 0 以上の整数の値を、桁の文字にする。
+fn integer_digits(v : Double) -> String {
+  let (ds, point) = decimal_digits(v)
+  round_decimal(ds, point, 0).0
+}
+
+///|
+/// 0 以上の f にいちばん近い分数 n/d（d は 1〜max_den）。近さが同じなら分母の小さいほう。
+/// 分母を全部試すので、分母の桁が 5 つ（max_den が 99999）の書式では 1 セルに 0.1ms ほどかかる。
+fn nearest_fraction(f : Double, max_den : Int32) -> (Double, Int32) {
+  let mut best = (0.0, 1)
+  let mut best_err = f
+  for d in 1..<=max_den {
+    let dd = d.to_double()
+    let n = (f * dd + 0.5).floor()
+    let err = (f - n / dd).abs()
+    // 1/3 と 3/9 のように同じ値の分数を、丸めの誤差で大きい分母に取らないよう、差に余裕を持たせる。
+    if err < best_err - 1.0e-12 {
+      best = (n, d)
+      best_err = err
+    }
+  }
+  best
+}
+
+///|
+/// 分数の節の字句に、0 以上の値 x を当てはめる。
+/// 根拠: TEXT の文書の例（TEXT(4.34,"# ?/?") は 4 1/3、TRIM(TEXT(0.34,"# ?/?")) は 1/3 で、TRIM の前は
+/// 頭に空白が付く）と、数の書式の文書の例（`# ???/???` で 5.25 は 5 1/4、5.3 は 5 3/10 で、分子をそろえる）。
+/// `?` は使わない桁を空白にする。分子は右に、分母は左に寄せる（空白は分子の左、分母の右に付く）。
+/// FIXME: 文書に書かれていない次の振る舞いを Excel で確かめる。分母の桁が k 個なら分母が 10^k - 1 以下で
+/// いちばん近い分数にし、近さが同じなら分母の小さいほうを取ること（例の 1/3 と 1/4 から推した）、分数が 0 になるとき（4 を `# ?/?` で）
+/// 分数の位置を空白で埋めること、値が 0 のとき整数部の `#` に 0 を出すこと、整数部の無い書式（`?/4`）で
+/// 整数を分子に含めること（1.25 は 5/4）、決まった分母への丸め、負の数の符号の位置（`- 1/3` になる）
+fn format_fraction(tokens : Array[Tok], x0 : Double) -> String {
+  let mut x = x0
+  let int_kinds : Array[DigitKind] = []
+  let num_kinds : Array[DigitKind] = []
+  let den_kinds : Array[DigitKind] = []
+  let mut fixed : Int32? = None
+  let mut thousands = false
+  for t in tokens {
+    match t {
+      Digit(k) => int_kinds.push(k)
+      Num(k) => num_kinds.push(k)
+      Denom(k) => den_kinds.push(k)
+      FixedDenom(d) => fixed = Some(d)
+      ThousandsSep => thousands = true
+      Scale => x = x / 1000.0
+      Percent => x = x * 100.0
+      _ => ()
+    }
+  }
+  let has_int = int_kinds.length() > 0
+  let mut whole = if has_int { x.floor() } else { 0.0 }
+  let f = x - whole
+  let (num0, den) = match fixed {
+    Some(d) => ((f * d.to_double() + 0.5).floor(), d)
+    None => {
+      let mut max_den = 1
+      for _ in den_kinds {
+        max_den = max_den * 10
+      }
+      nearest_fraction(f, max_den - 1)
+    }
+  }
+  let mut num = num0
+  if has_int && num == den.to_double() {
+    whole = whole + 1.0
+    num = 0.0
+  }
+  // 整数部のある書式で分数が 0 なら、分数の位置を空白にする。
+  let blank = has_int && num == 0.0
+  let int_digits = if whole == 0.0 && !blank {
+    ""
+  } else {
+    integer_digits(whole)
+  }
+  let (int_lead, int_out) = place_right(int_digits, int_kinds, thousands)
+  let (num_lead, num_out) = place_right(integer_digits(num), num_kinds, false)
+  let den_str = den.to_string().to_array()
+  let den_out : Array[String] = []
+  for j in 0..<den_kinds.length() {
+    den_out.push(
+      if j < den_str.length() {
+        den_str[j].to_string()
+      } else {
+        pad_of(den_kinds[j])
+      },
+    )
+  }
+  let buf = StringBuilder()
+  let mut ii = 0
+  let mut ni = 0
+  let mut di = 0
+  for t in tokens {
+    match t {
+      Lit(l) => buf.write_string(l)
+      Percent => buf.write_string("%")
+      Digit(_) => {
+        if ii == 0 {
+          buf.write_string(int_lead)
+        }
+        buf.write_string(int_out[ii])
+        ii = ii + 1
+      }
+      Num(_) => {
+        if blank {
+          buf.write_string(" ")
+        } else {
+          if ni == 0 {
+            buf.write_string(num_lead)
+          }
+          buf.write_string(num_out[ni])
+        }
+        ni = ni + 1
+      }
+      Slash => buf.write_string(if blank { " " } else { "/" })
+      Denom(_) => {
+        buf.write_string(if blank { " " } else { den_out[di] })
+        di = di + 1
+      }
+      FixedDenom(d) =>
+        buf.write_string(
+          if blank {
+            " ".repeat(d.to_string().length())
+          } else {
+            d.to_string()
+          },
+        )
+      _ => ()
+    }
+  }
+  buf.to_string()
+}
+
+///|
 /// 数の節の字句に、0 以上の値 x を当てはめる。
 fn format_digits(tokens : Array[Tok], x0 : Double) -> String {
   let mut x = x0
@@ -1010,35 +1251,7 @@ fn format_digits(tokens : Array[Tok], x0 : Double) -> String {
   }
   // 整数部が 0 なら、`#` の位置には何も出さず、`0` の位置にだけ 0 を出す。
   let int_digits = if int_str == "0" { "" } else { int_str }
-  // 整数部の桁の字句ごとの出力を、右から当てる。桁の字句より多い桁は、いちばん左の字句の前に付ける。
-  let int_out : Array[String] = Array::make(int_kinds.length(), "")
-  let idc = int_digits.to_array()
-  let mut di = idc.length() - 1
-  let mut pos = 0
-  let with_sep = fn(ch : String, p : Int32) -> String {
-    if thousands && p > 0 && p % 3 == 0 && ch != "" && ch != " " {
-      ch + ","
-    } else {
-      ch
-    }
-  }
-  for k = int_kinds.length() - 1; k >= 0; k = k - 1 {
-    let ch = if di >= 0 { idc[di].to_string() } else { pad_of(int_kinds[k]) }
-    int_out[k] = with_sep(ch, pos)
-    di = di - 1
-    pos = pos + 1
-  }
-  let lead = StringBuilder()
-  let lead_chars : Array[String] = []
-  while di >= 0 {
-    lead_chars.push(with_sep(idc[di].to_string(), pos))
-    di = di - 1
-    pos = pos + 1
-  }
-  for j = lead_chars.length() - 1; j >= 0; j = j - 1 {
-    lead.write_string(lead_chars[j])
-  }
-  let lead = lead.to_string()
+  let (lead, int_out) = place_right(int_digits, int_kinds, thousands)
   // 小数部。末尾の 0 は、`#` なら出さず、`?` なら空白にする。
   let fc = frac_str.to_array()
   let mut last_sig = -1
@@ -1275,12 +1488,12 @@ pub(all) enum NumFmtKind {
   GeneralKind
   NumberKind
   DateKind
+  FractionKind
   TextKind
 }
 
 ///|
 /// 読んだ表示の形式の要約。CELL("format") のように、書式の種類だけを知りたい側が使う。
-/// 分数の書式は NumFmt::parse が Err(Unsupported("分数の書式")) を返すので、ここには来ない。
 #derive(Eq, Debug)
 pub(all) struct NumFmtSummary {
   kind : NumFmtKind
@@ -1335,6 +1548,7 @@ pub fn NumFmt::summary(self : NumFmt) -> NumFmtSummary {
       GeneralSection => GeneralKind
       NumberSection => NumberKind
       DateSection => DateKind
+      FractionSection => FractionKind
       TextSection => TextKind
     },
     decimals: if first.kind is NumberSection {

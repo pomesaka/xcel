@@ -57,13 +57,41 @@ fn apply_format(
     Restore(..) => None
   }
   match req {
-    Apply(range=r, patch~, ..) =>
-      for row = r.start.row; row <= r.end.row; row = row + 1 {
-        for col = r.start.col; col <= r.end.col; col = col + 1 {
+    Apply(range=r, patch~, border~, ..) => {
+      // 罫線は範囲に対する操作なので、セルごとの辺の替え方に開く（範囲の外隣のセルも替わる）
+      let sides : Map[@core.CellRef, @core.BorderPatch] = Map([])
+      if border is Some(b) {
+        for p in @core.border_patches(b, r) {
+          sides[p.0] = p.1
+        }
+      }
+      // 書式の番号がブックに無ければ、セルを替える前に断る（外隣のセルに罫線を足してから断らない）
+      if patch.num_fmt is Some(spec) &&
+        styles.check_num_fmt(spec) is Err(Unsupported(m) | Invalid(m)) {
+        return Err({ status: 400, message: "num_fmt: \{m}", })
+      }
+      let pad = if border is Some(_) { 1 } else { 0 }
+      for row = r.start.row - pad; row <= r.end.row + pad; row = row + 1 {
+        for col = r.start.col - pad; col <= r.end.col + pad; col = col + 1 {
           let at : @core.CellRef = { row, col, }
+          let inside = r.contains(at)
+          // 外隣のセルは、罫線の辺だけを替える
+          let patch : @core.FormatPatch = if inside {
+            { ..patch, border: sides.get(at), }
+          } else if sides.get(at) is Some(side) {
+            {
+              num_fmt: None,
+              bold: None,
+              fill: None,
+              horizontal: None,
+              wrap: None,
+              border: Some(side),
+            }
+          } else {
+            continue
+          }
           let before = style_of(at)
-          // 書式の文字は parse_format_body が確かめた。番号がブックに無いときだけここで断る。
-          // 断るのは最初のセルなので、何も足さない
+          // 書式の文字は parse_format_body が、番号は上で確かめた
           let after = match styles.with_format(before, patch) {
             Ok(after) => after
             Err(Unsupported(m) | Invalid(m)) =>
@@ -74,6 +102,7 @@ fn apply_format(
           }
         }
       }
+    }
     Restore(items~, ..) => {
       for it in items {
         guard it.style < styles.cell_formats.length() else {

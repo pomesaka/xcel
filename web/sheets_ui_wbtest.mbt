@@ -82,6 +82,7 @@ test "History::apply_sheet_edit: 名前を変えたシートの 1 歩は新し�
       after: Value(Empty),
       style_before: None,
       style_after: None,
+      before_kind: None,
     }
   }
   // 元に戻すの列は S（T を指す式）と T、やり直すの列は S（小文字の t を指す式）と T

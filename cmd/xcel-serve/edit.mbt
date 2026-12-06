@@ -203,7 +203,10 @@ fn apply_set(
       Some(Set(n)) | Some(Restore(to=n, ..)) => n != style_now
       _ => false
     }
-    if w.entry == before && !restyles {
+    // 元に戻すが種類だけの違う式を書き戻すときも書く（綴りが同じでも、ファイルに書く式が変わる）
+    let rekinds = w.kind is Some(k) &&
+      @view.kind_write_of_cell(current) != Some(k)
+    if w.entry == before && !restyles && !rekinds {
       continue
     }
     // 結合の中の左上のほかのセルには、値も式も書かない（人に見えない値になる）。空にするのは受ける
@@ -304,12 +307,16 @@ fn apply_set(
               fill: None,
               horizontal: None,
               wrap: Some(true),
+              border: None,
             })
             .unwrap_or(style)
         }
       _ => style
     }
     let cell : @core.Cell = match w.entry {
+      // 元に戻すは、書く前の種類（kind）で書き戻す
+      Formula(f) if w.kind is Some(Normal) =>
+        @core.Cell::new(Empty, formula=@core.Formula::normal(f), style~)
       Formula(f) =>
         // Excel 365 と同じく、打った式は結果が配列なら範囲へこぼす
         @core.Cell::new(Empty, formula=@core.Formula::spill(f, w.at), style~)
@@ -342,6 +349,11 @@ fn apply_set(
             },
             style_after: if style != old_style {
               Some(style)
+            } else {
+              None
+            },
+            before_kind: if before is Formula(_) {
+              @view.kind_write_of_cell(current)
             } else {
               None
             },

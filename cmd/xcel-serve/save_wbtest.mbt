@@ -272,6 +272,89 @@ test "set: 打った式はファイルの綴りで持って保存し、見せる
 }
 
 ///|
+/// A1:A3 に 1..3、B1:B3 に共有の式 =A1*2、C1 に普通の式 =SUM(A1:A3)、D1:D2 に共有の式 =SUM(A1:A2)、E5 に 9。
+/// 値は保存された値と同じ。
+fn shared_rows() -> String {
+  "<row r=\"1\"><c r=\"A1\"><v>1</v></c><c r=\"B1\"><f t=\"shared\" ref=\"B1:B3\" si=\"0\">A1*2</f><v>2</v></c>" +
+  "<c r=\"C1\"><f>SUM(A1:A3)</f><v>6</v></c>" +
+  "<c r=\"D1\"><f t=\"shared\" ref=\"D1:D2\" si=\"1\">SUM(A1:A2)</f><v>3</v></c></row>" +
+  "<row r=\"2\"><c r=\"A2\"><v>2</v></c><c r=\"B2\"><f t=\"shared\" si=\"0\"/><v>4</v></c>" +
+  "<c r=\"D2\"><f t=\"shared\" si=\"1\"/><v>5</v></c></row>" +
+  "<row r=\"3\"><c r=\"A3\"><v>3</v></c><c r=\"B3\"><f t=\"shared\" si=\"0\"/><v>6</v></c></row>" +
+  "<row r=\"5\"><c r=\"E5\"><v>9</v></c></row>"
+}
+
+///|
+test "save: 移動して元に戻してから保存すると、開いたときと同じバイト列を書く" {
+  // (名前, 動かす範囲, 先)
+  let cases : Array[(String, String, String)] = [
+    ("値の範囲ごと動かす", "A1:A3", "G1"),
+    ("範囲の参照の片方の端だけを動かす", "A1", "G1"),
+    ("普通の式を上書きする", "E5", "C1"),
+    ("共有の式を動かす", "B1:B3", "G1"),
+    ("共有の式を上書きする", "E5", "B2"),
+    (
+      "共有の式の範囲の参照の片方の端だけを動かす", "A2", "G2",
+    ),
+  ]
+  for c in cases {
+    let (s, original) = file_state(shared_rows())
+    let e = Edits::new()
+    let cs = @comment.Comments::new()
+    let (status, moved, _) = send_move(s, e, cs, {
+      "sheet": "S",
+      "from": Json::string(c.1),
+      "to": Json::string(c.2),
+    })
+    assert_eq(status, 200, msg=c.0)
+    let (status, _, _) = send_move(s, e, cs, undo_of(moved))
+    assert_eq(status, 200, msg=c.0)
+    assert_true(saved_bytes(s) == original, msg=c.0)
+  }
+}
+
+///|
+test "save: 普通の式を値で上書きして元に戻してから保存すると、開いたときと同じバイト列を書く" {
+  let (s, original) = file_state(shared_rows())
+  let e = Edits::new()
+  let (_, reply, _) = handle_set(
+    s, e, "{\"sheet\":\"S\",\"cells\":[{\"at\":\"B2\",\"value\":5}],\"client\":\"c1\"}",
+  )
+  let (status, _, _) = handle_set(s, e, revert_body(reply, "c1"))
+  assert_eq(status, 200)
+  assert_true(saved_bytes(s) == original)
+}
+
+///|
+test "save: _xlfn. を付けずに書かれた共有の式の基準を、値で上書きして元に戻すと、保存は元の <f> を写す" {
+  let rows = "<row r=\"1\"><c r=\"A1\"><v>1</v></c><c r=\"B1\" t=\"str\"><f t=\"shared\" ref=\"B1:B2\" si=\"0\">TEXTJOIN(\",\",TRUE,A1)</f><v>1</v></c></row>" +
+    "<row r=\"2\"><c r=\"A2\"><v>2</v></c><c r=\"B2\" t=\"str\"><f t=\"shared\" si=\"0\"/><v>2</v></c></row>"
+  let (s, original) = file_state(rows)
+  let e = Edits::new()
+  let (_, reply, _) = handle_set(
+    s, e, "{\"sheet\":\"S\",\"cells\":[{\"at\":\"B1\",\"value\":5}],\"client\":\"c1\"}",
+  )
+  let (status, _, _) = handle_set(s, e, revert_body(reply, "c1"))
+  assert_eq(status, 200)
+  assert_true(saved_bytes(s) == original)
+  // 基準の値が変わっても、元の <f> を写して組を保つ（組のほかのセルが基準を失わない）
+  write_s(s, e, "A1", Json::number(3.0))
+  let formula = (bytes : Bytes, a1 : String) => {
+    let book = @xlsx.Book::open(bytes) catch { e => abort("\{e}") }
+    book.workbook
+    .sheet_at(0)
+    .unwrap()
+    .get(@core.CellRef::parse(a1).unwrap())
+    .bind(c => c.formula)
+  }
+  let saved = saved_bytes(s)
+  for a1 in ["B1", "B2"] {
+    assert_eq(formula(saved, a1), formula(original, a1), msg=a1)
+  }
+  assert_eq(cell_value(saved_bytes(s), "B1"), Text("3"))
+}
+
+///|
 async test "save: saved_version は保存が通ったときだけ今の版になり、book と changes の返事に出る" {
   let (_, s, hub) = comment_book()
   let e = Edits::new()

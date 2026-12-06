@@ -138,6 +138,7 @@ fn apply_move(
         at: p.0,
         entry: human_entry(state, dst, p.0),
         style: p.1.style,
+        kind: @view.kind_write_of_cell(Some(p.1)),
         in_array: arrays.iter().any(r => r.contains(p.0)),
       })
     }
@@ -218,8 +219,9 @@ fn apply_move(
   let after = moved.rewritten.filter_map(r => {
     match state.book.sheet(r.sheet).bind(s => s.get(r.at)) {
       Some({ formula: Some({ kind: Array(_), .. }), .. }) => None
-      Some({ formula: Some(f), .. }) => Some((r, f.text))
-      _ => Some((r, r.before))
+      Some({ formula: Some(f), .. } as c) =>
+        Some((r, f.text, @view.kind_write_of_cell(Some(c))))
+      _ => Some((r, r.before, None))
     }
   })
   let version = edits.version + 1
@@ -285,6 +287,8 @@ priv struct Overwritten {
   at : @core.CellRef
   entry : @view.Entry
   style : Int32
+  /// 式のセルの式の種類。元に戻すときに、この種類で書き戻す
+  kind : @view.FormulaKindWrite?
   /// 配列数式の範囲のセル
   in_array : Bool
 }
@@ -302,7 +306,7 @@ priv struct Overwritten {
 fn move_undo(
   mv : @core.RangeMove,
   overwritten : Array[Overwritten],
-  after : Array[(@core.MovedFormula, String)],
+  after : Array[(@core.MovedFormula, String, @view.FormulaKindWrite?)],
   version : Int32,
   kept : Bool,
 ) -> @view.MoveBody {
@@ -325,12 +329,13 @@ fn move_undo(
           } else {
             None
           },
+          kind: o.kind,
         },
       ),
     )
   }
   for p in after {
-    let (r, text) = p
+    let (r, text, kind) = p
     // 逆向きの移動で、この式は動く前の番地へ戻る。戻った後の綴りを、逆向きの書き換えで求める
     let moving = back.from_sheet.to_lower() == r.sheet.to_lower() &&
       back.from.contains(r.at)
@@ -347,6 +352,8 @@ fn move_undo(
           entry: Formula(@formula.display_formula(r.before)),
           expect: Some(Formula(@formula.display_formula(undone))),
           style: None,
+          // 範囲の移動は式の種類を変えないので、今の種類が移動の前の種類
+          kind,
         },
       ),
     )

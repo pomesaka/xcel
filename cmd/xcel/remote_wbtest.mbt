@@ -167,6 +167,14 @@ test "parse_remote: set、changes、save の引数" {
       ["format", "b.xlsx", "B2:A1", "--fill", "none"],
       "b.xlsx POST /api/format {\"sheet\":\"First\",\"range\":\"A1:B2\",\"fill\":\"none\"}",
     ),
+    (
+      ["format", "b.xlsx", "B2:C3", "--border", "outside", "--line", "medium"],
+      "b.xlsx POST /api/format {\"sheet\":\"First\",\"range\":\"B2:C3\",\"border\":\"outside\",\"line\":\"medium\"}",
+    ),
+    (
+      ["format", "b.xlsx", "A1", "--border", "none", "--bold"],
+      "b.xlsx POST /api/format {\"sheet\":\"First\",\"range\":\"A1\",\"border\":\"none\",\"line\":\"thin\",\"bold\":true}",
+    ),
   ]
   for c in ok {
     let cmd = parse_remote(c.0).unwrap()
@@ -192,6 +200,9 @@ test "parse_remote: set、changes、save の引数" {
 ///|
 test "parse_remote: 引数の誤りを断る" {
   let bad : Array[Array[String]] = [
+    ["format", "b", "A1", "--border", "box"],
+    ["format", "b", "A1", "--border", "all", "--line", "thick"],
+    ["format", "b", "A1", "--line", "thin"],
     ["set", "b"],
     ["set", "b", "A1"],
     ["set", "b", "A1", "x", "y"],

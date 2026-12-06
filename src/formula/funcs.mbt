@@ -1358,8 +1358,7 @@ fn fn_cell(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
     "format" =>
       match (ctx.env.number_format)(sheet, at) {
         Ok(f) => Scalar(Text(cell_format_code(f)))
-        // CELL の文書の表で、分数の書式（# ?/?）は G。NumFmt は分数を Unsupported で断る。
-        // FIXME: 分数でない Unsupported（東アジアの組み込みの形式など）も G にしている。実機で確かめていない
+        // FIXME: 読めない書式（東アジアの組み込みの形式など）を G にしている。実機で確かめていない
         Err(Unsupported(_)) => Scalar(Text("G"))
         // 壊れた書式は Excel が保存したブックでは起きないので、分類を作らずにエラーにする
         Err(Invalid(_)) => raise Fail(Value)
