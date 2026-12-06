@@ -267,7 +267,7 @@ priv struct RowData {
 /// 1. 1 つの列は、中身のセル、ちょうど 1 本の帯、どちらでもない、のどれか 1 つにだけ入る
 /// 2. 帯は列の昇順で重ならず、隣り合う同じ書式の帯は 1 本につなぐ
 /// 3. 帯には書式だけのセルだけが入り、中身のセルの並びには書式だけのセルを入れない
-/// 帯の割りとつなぎは set と remove だけが行う。
+/// 帯の割りとつなぎは set、put_blank、remove だけが行う。
 priv struct RowCells {
   cols : Array[Int32]
   cells : Array[Cell]
@@ -372,11 +372,7 @@ fn RowCells::get(self : RowCells, col : Int32, blanks : Blanks) -> Cell? {
 /// セルを置く。同じ列のセルは置き換える。書式だけのセルは帯に入れ、ほかは中身のセルに入れる。
 fn RowCells::set(self : RowCells, col : Int32, cell : Cell) -> Unit {
   if cell.is_style_only() {
-    if self.search(col) is (true, i) {
-      self.cols.remove(i) |> ignore
-      self.cells.remove(i) |> ignore
-    }
-    self.put_run(col, cell.style)
+    self.put_blank(col, cell.style)
   } else {
     self.cut_run(col)
     match self.search(col) {
@@ -391,6 +387,16 @@ fn RowCells::set(self : RowCells, col : Int32, cell : Cell) -> Unit {
         }
     }
   }
+}
+
+///|
+/// col に書式 style だけのセルを置く。同じ列の中身のセルは外す。
+fn RowCells::put_blank(self : RowCells, col : Int32, style : Int32) -> Unit {
+  if self.search(col) is (true, i) {
+    self.cols.remove(i) |> ignore
+    self.cells.remove(i) |> ignore
+  }
+  self.put_run(col, style)
 }
 
 ///|
@@ -428,6 +434,20 @@ fn RowCells::cut_run(self : RowCells, col : Int32) -> Unit {
 ///|
 /// col を書式 style の帯に入れる。隣の帯が同じ書式なら、つなぐ。col は中身のセルに無いこと。
 fn RowCells::put_run(self : RowCells, col : Int32, style : Int32) -> Unit {
+  // 右端に足す（ファイルを読むときはたいていこれ）
+  let n = self.run_last.length()
+  if n == 0 || self.run_last[n - 1] < col {
+    if n > 0 &&
+      self.run_last[n - 1] == col - 1 &&
+      self.run_style[n - 1] == style {
+      self.run_last[n - 1] = col
+    } else {
+      self.run_first.push(col)
+      self.run_last.push(col)
+      self.run_style.push(style)
+    }
+    return
+  }
   if self.run_at(col) is Some(j) {
     if self.run_style[j] == style {
       return
@@ -639,6 +659,19 @@ pub fn Sheet::get(self : Sheet, at : CellRef) -> Cell? {
 }
 
 ///|
+/// row の行。無ければ、行の情報もセルも無い行を作って入れる（セルを置く前に呼ぶ）。
+fn Sheet::row_data_or_new(self : Sheet, row : Int32) -> RowData {
+  match self.rows.get(row) {
+    Some(r) => r
+    None => {
+      let r : RowData = { info: None, cells: RowCells::new(), }
+      self.rows.set(row, r)
+      r
+    }
+  }
+}
+
+///|
 /// セルを置く。同じ位置のセルは置き換える。
 pub fn Sheet::set(
   self : Sheet,
@@ -648,14 +681,7 @@ pub fn Sheet::set(
   guard in_bounds(at) else {
     return Err(OutOfBounds("row=\{at.row} col=\{at.col}"))
   }
-  let row = match self.rows.get(at.row) {
-    Some(r) => r
-    None => {
-      let r : RowData = { info: None, cells: RowCells::new(), }
-      self.rows.set(at.row, r)
-      r
-    }
-  }
+  let row = self.row_data_or_new(at.row)
   row.cells.set(at.col, cell)
   Ok(())
 }
@@ -895,6 +921,48 @@ pub fn Sheet::shrink_to_fit(self : Sheet) -> Unit {
 /// WHY: ファイルを読むときに書式だけのセルを置く。セルの数だけ Cell を作らない
 pub fn Sheet::blank(self : Sheet, style : Int32) -> Cell {
   self.blanks.get(style)
+}
+
+///|
+/// 1 つの行に、書式だけのセルを続けて置く書き手。行を毎回シートから引かない。
+/// ファイルを読む間だけ使う。作った後に、その行を消す編集（Sheet::remove でセルを全部消す、行の編集）を挟まない
+/// （挟むと、シートから外れた行に書く）。
+/// WHY: ファイルを読むときに、セルの大半（実際のブックで 98%）を書式だけのセルとして置く。セルごとに行を木から引くと、
+/// 開く時間の 3% を使った（2026-12-06、open-bench の xlsx を 80 回くり返す所に sample を当てた）。
+/// WHY NOT Sheet::set の中で最後に引いた行を控える: 行を rows から外す所（remove、set_row_info、行の編集、元に戻す）の
+/// 全部で控えを消す必要があり、1 つ漏れると外れた行に書く。使う所を読み込みに限る書き手の方が、漏れを検査で止められる
+/// （scripts/check.sh が src/xlsx/sheet.mbt とテストの外での row_writer を止める）
+pub struct RowWriter {
+  priv sheet : Sheet
+  priv row : Int32
+  priv mut data : RowData?
+}
+
+///|
+pub fn Sheet::row_writer(self : Sheet, row : Int32) -> RowWriter {
+  { sheet: self, row, data: self.rows.get(row), }
+}
+
+///|
+/// 書き手の行の col に、値も式も無く書式 style だけを持つセルを置く。Sheet::set(at, Sheet::blank(style)) と同じ。
+pub fn RowWriter::set_blank(
+  self : RowWriter,
+  col : Int32,
+  style : Int32,
+) -> Result[Unit, ModelError] {
+  guard in_bounds({ row: self.row, col, }) else {
+    return Err(OutOfBounds("row=\{self.row} col=\{col}"))
+  }
+  let data = match self.data {
+    Some(d) => d
+    None => {
+      let d = self.sheet.row_data_or_new(self.row)
+      self.data = Some(d)
+      d
+    }
+  }
+  data.cells.put_blank(col, style)
+  Ok(())
 }
 
 ///|

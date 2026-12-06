@@ -830,6 +830,11 @@ pub(all) struct RowOrderReport {
   changed : Range
 }
 
+pub struct RowWriter {
+  // private fields
+}
+pub fn RowWriter::set_blank(Self, Int32, Int32) -> Result[Unit, ModelError]
+
 pub struct Sheet {
   // private fields
 }
@@ -877,6 +882,7 @@ pub fn Sheet::row_height(Self, Int32) -> Double
 pub fn Sheet::row_height_kind(Self, Int32) -> RowHeight?
 pub fn Sheet::row_hidden(Self, Int32) -> Bool
 pub fn Sheet::row_info(Self, Int32) -> RowInfo?
+pub fn Sheet::row_writer(Self, Int32) -> RowWriter
 pub fn Sheet::rows_with_info(Self) -> Array[(Int32, RowInfo)]
 pub fn Sheet::set(Self, CellRef, Cell) -> Result[Unit, ModelError]
 pub fn Sheet::set_auto_filter(Self, AutoFilter?) -> Result[Unit, ModelError]

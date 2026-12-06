@@ -91,6 +91,8 @@ fn[P : PartSource] read_sheet(
   let shared : SharedFormulas = { groups: {}, members: {}, }
   let mut row = -1
   let mut col = -1
+  // 今の行の、書式だけのセルの書き手
+  let mut writer = sheet.row_writer(-1)
   let mut cell : CellState? = None
   // sheetData の外の子を木にするときの始まり
   let mut subtree_start = -1
@@ -176,6 +178,7 @@ fn[P : PartSource] read_sheet(
               }
               col = -1
               read_row_info(part, sheet, tag, row)
+              writer = sheet.row_writer(row)
               if layout is Some(l) {
                 l.rows.push({
                   row,
@@ -215,7 +218,14 @@ fn[P : PartSource] read_sheet(
               // 型の無い空要素は値も式も無いセル（finish_cell で Empty になる）。実際のブックではセルの 98% がこれなので、
               // CellState と StringBuilder を作らずに置く
               if tag.self_closing && t_attr is None {
-                model(part, sheet.set(at, sheet.blank(style)))
+                model(
+                  part,
+                  if at.row == row {
+                    writer.set_blank(at.col, style)
+                  } else {
+                    sheet.set(at, sheet.blank(style))
+                  },
+                )
                 continue
               }
               let c : CellState = {

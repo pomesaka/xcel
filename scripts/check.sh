@@ -28,6 +28,13 @@ if [ -n "$raw" ]; then
   echo "$raw" >&2
   exit 1
 fi
+# RowWriter はファイルを読む間だけ使う（作った後に行を消すと、シートから外れた行に書く）
+writer=$(grep -rn --include='*.mbt' -e '\.row_writer(' src cmd web | grep -v -e '_test\.mbt:' -e '_wbtest\.mbt:' -e '^src/xlsx/sheet\.mbt:' || true)
+if [ -n "$writer" ]; then
+  echo "Sheet::row_writer はファイルを読む所（src/xlsx/sheet.mbt）だけで使う。書式だけのセルは Sheet::set(at, sheet.blank(style)) で置く:" >&2
+  echo "$writer" >&2
+  exit 1
+fi
 moon info
 # 警告は直してから入れる。予約語の名前や古い API の警告が溜まると、新しい警告が埋もれて読まれなくなる
 moon check --target native --deny-warn
