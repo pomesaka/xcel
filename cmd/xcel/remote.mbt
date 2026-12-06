@@ -3,8 +3,8 @@
 /// delete-validation、set-cf、delete-cf、add-sheet、rename-sheet、delete-sheet、insert-rows、delete-rows、insert-cols、delete-cols、insert-cells、delete-cells、move、sort、changes、save、comments、reply、resolve）。
 /// 書き込みはサーバーの 1 点を通すので、CLI はファイルを直に書かない。サーバーが無ければ断る。
 priv enum RemoteOp {
-  /// input は打ったままの文字。ブックの日付の基準が分かってから @view.parse_entry で読む
-  Set(sheet~ : String?, target~ : SetTarget, input~ : String)
+  /// 書く先と、打ったままの文字。ブックの日付の基準が分かってから @view.parse_input で読む
+  Set(sheet~ : String?, target~ : SetTarget)
   /// 行か列の挿入と削除。送る先の口は @view.line_edit_path が編集から決める
   Lines(sheet~ : String?, edit~ : @core.LineEdit)
   /// セルの挿入か削除。shift が down か right なら挿入（@view.CellsBody）
@@ -63,15 +63,77 @@ priv enum RemoteOp {
 }
 
 ///|
-/// set の書く先。番地か、キーの欄の値と欄の見出し（サーバーが書くときに番地に直す）。
+/// set の書く先と打った文字（input）。番地と打った文字の並び（1 回の POST /api/set で書き、版は 1 つ上がる）か、
+/// キーの欄の値と欄の見出し（サーバーが書くときに番地に直す）。
 priv enum SetTarget {
-  At(@core.CellRef)
+  Cells(Array[(@core.CellRef, String)])
   Key(
     key~ : String,
     value~ : String,
     column~ : String,
     header~ : @view.HeaderRows?,
+    input~ : String,
   )
+}
+
+///|
+/// xcel set --cells で 1 回に書けるセルの数。
+const SET_CELLS_MAX : Int32 = 65536
+
+///|
+/// --cells の JSON（`{"A1": "=B1", "B2": "'12"}`。値は 1 セルの set に打つのと同じ文字）を、番地と文字の並びにする。
+/// 並びは行、列の順。
+fn parse_set_cells(
+  text : String,
+) -> Array[(@core.CellRef, String)] raise UsageError {
+  let j = @json.parse(text) catch {
+    _ => raise UsageError("--cells が JSON でない: " + text)
+  }
+  guard j is Object(o) else {
+    raise UsageError(
+      "--cells は番地と打つ文字のオブジェクトで書く（{\"A1\": \"=B1\", \"B2\": \"12\"}）",
+    )
+  }
+  guard !o.is_empty() else { raise UsageError("--cells が空") }
+  guard o.length() <= SET_CELLS_MAX else {
+    raise UsageError(
+      "--cells は 1 回に \{SET_CELLS_MAX} セルまで（\{o.length()} セル）。分けて書く",
+    )
+  }
+  let out = []
+  for a1, v in o {
+    // 番地は Excel と同じく小文字でも受ける
+    guard @core.CellRef::parse(a1.to_upper()) is Some(at) else {
+      raise UsageError("--cells: not a cell address: " + a1)
+    }
+    guard v is String(input) else {
+      raise UsageError(
+        "--cells: \{a1} の値は文字で書く（数も \"12\"、式は \"=B1\"、消すのは \"\"）",
+      )
+    }
+    out.push((at, input))
+  }
+  out.sort_by((a, b) => {
+    let r = a.0.row.compare(b.0.row)
+    if r != 0 {
+      r
+    } else {
+      a.0.col.compare(b.0.col)
+    }
+  })
+  out
+}
+
+///|
+/// args が標準入力から --cells を読む set（`--cells -`）か。main は、そのときだけ標準入力を読んで parse_remote に渡す。
+fn reads_stdin(args : Array[String]) -> Bool {
+  guard args is ["set", .. rest] else { return false }
+  for i, a in rest {
+    if a == "--cells=-" || (a == "--cells" && rest.get(i + 1) == Some("-")) {
+      return true
+    }
+  }
+  false
 }
 
 ///|
@@ -82,15 +144,42 @@ priv struct RemoteCommand {
 
 ///|
 /// args がサーバーを通すコマンドなら読む。ほかのコマンドなら None（parse_command に任せる）。
-fn parse_remote(args : Array[String]) -> RemoteCommand? raise UsageError {
+/// stdin は、`set --cells -` のときに main が読んだ標準入力（reads_stdin）。
+fn parse_remote(
+  args : Array[String],
+  stdin? : String,
+) -> RemoteCommand? raise UsageError {
   guard args is [name, .. rest] else { return None }
   let bad = () => UsageError(usage_of(name))
   match name {
     "set" => {
       let (pos, flags) = parse_flags(rest, [
-        "sheet", "key", "column", "header-rows",
+        "sheet", "key", "column", "header-rows", "cells",
       ])
       let sheet = flags.get("sheet")
+      if flags.get("cells") is Some(cells) {
+        guard pos is [path] &&
+          flags.get("key") is None &&
+          flags.get("column") is None &&
+          flags.get("header-rows") is None else {
+          raise UsageError(
+            "--cells は番地と値の引数、--key、--column、--header-rows と一緒に使えない。" +
+            usage_of(name),
+          )
+        }
+        let text = if cells == "-" {
+          guard stdin is Some(t) else {
+            raise UsageError("--cells - は標準入力の JSON を読む")
+          }
+          t
+        } else {
+          cells
+        }
+        return Some({
+          path,
+          op: Set(sheet~, target=Cells(parse_set_cells(text))),
+        })
+      }
       match (flags.get("key"), flags.get("column"), pos) {
         (Some(k), Some(column), [path, input]) => {
           guard k.split_once("=") is Some((key, value)) && key != "" else {
@@ -101,15 +190,16 @@ fn parse_remote(args : Array[String]) -> RemoteCommand? raise UsageError {
             value=value.to_owned(),
             column~,
             header=parse_header_rows(flags.get("header-rows")),
+            input~,
           )
-          Some({ path, op: Set(sheet~, target~, input~), })
+          Some({ path, op: Set(sheet~, target~), })
         }
         (None, None, [path, a1, input]) if flags.get("header-rows") is None => {
           // 番地は Excel と同じく小文字でも受ける
           guard @core.CellRef::parse(a1.to_upper()) is Some(at) else {
             raise UsageError("not a cell address: " + a1)
           }
-          Some({ path, op: Set(sheet~, target=At(at), input~), })
+          Some({ path, op: Set(sheet~, target=Cells([(at, input)])), })
         }
         _ => raise bad()
       }
@@ -619,7 +709,7 @@ fn remote_request(
         ),
       )
     }
-    Set(sheet~, target=Key(key~, value~, column~, header~), input~) => {
+    Set(sheet~, target=Key(key~, value~, column~, header~, input~)) => {
       let name = match sheet_name(sheet) {
         Ok(n) => n
         Err(m) => return Err(m)
@@ -640,27 +730,27 @@ fn remote_request(
       )
       Ok((POST, "/api/set", Some(body)))
     }
-    Set(sheet~, target=At(at), input~) => {
+    Set(sheet~, target=Cells(cells)) => {
       let name = match sheet_name(sheet) {
         Ok(n) => n
         Err(m) => return Err(m)
       }
-      let typed = @view.parse_input(
-        input,
-        date_system=book.date_system,
-        today=book.today,
-      )
       let body : @view.SetBody = {
         sheet: name,
-        cells: [
+        cells: cells.map(c => {
+          let typed = @view.parse_input(
+            c.1,
+            date_system=book.date_system,
+            today=book.today,
+          )
           {
-            at,
+            at: c.0,
             entry: typed.entry,
             expect: None,
             style: typed.num_fmt.map(n => @view.StyleWrite::Typed(n)),
             kind: None,
-          },
-        ],
+          }
+        }),
         client: "",
         base: None,
         undoes: None,
