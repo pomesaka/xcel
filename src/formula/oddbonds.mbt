@@ -55,7 +55,7 @@ fn odd_first_price(
   let next = quasi.coupon_date(nq)
   let prev = quasi.coupon_date(nq + 1)
   let lead = nq.to_double() +
-    basis_days(settlement, next, basis) / quasi.period_days(prev, next)
+    quasi.days_to_next(prev, next) / quasi.period_days(prev, next)
   let dc = quasi_fraction(first_coupon, frequency, basis, issue, first_coupon)
   let a = quasi_fraction(first_coupon, frequency, basis, issue, settlement)
   let regular : Bond = { settlement: first_coupon, maturity, frequency, basis, }
