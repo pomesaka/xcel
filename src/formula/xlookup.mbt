@@ -13,37 +13,48 @@ fn xmatch_modes(
   if !(mm is (-1 | 0 | 1 | 2)) || !(sm is (-2 | -1 | 1 | 2)) {
     raise Fail(Value)
   }
+  // ワイルドカードは二分探索と組めない（formulas のテストのブックを Excel で保存した値で #VALUE!）。
+  if mm == 2 && (sm == 2 || sm == -2) {
+    raise Fail(Value)
+  }
   (mm, sm)
 }
 
 ///|
 /// 並びの中で lookup の位置（0 から）を探す。match_mode は 0 が完全一致、-1 が一致か次に小さい値、
 /// 1 が一致か次に大きい値、2 がワイルドカードの一致。文字列は大文字小文字を区別しない。
-/// 型の違う値、空、エラーには当たらない。search_mode が -1 なら末尾から探す。
-/// FIXME: search_mode の 2 と -2（二分探索）も先頭からの線形の探索にしている。整列した並びでは同じ値を返すが、
-/// 同じ値が並ぶときにどれを返すかと、整列していない並びの結果は Excel と違うことがある。
+/// 空とエラーには当たらない。完全一致とワイルドカードは型の同じ値にだけ当たり、次に小さい値と次に大きい値は、
+/// 型の違う値も並べ替えの順（数、文字、FALSE、TRUE。空の lookup はどれより大きい）で比べる。
+/// 根拠: 並べ替えの文書の既定の順（数、文字、論理値、エラー、空は最後）と、formulas（Python）のテストのブックを
+/// Excel で保存した値（XMATCH(文字,{FALSE,2.1,TRUE,4.1},-1) は 4、XMATCH(空,…,-1) は 3）。
+/// search_mode が -1 なら末尾から探す。
+/// search_mode の 2 と -2 は二分探索（binary_index）。
 fn xmatch_index(
   lookup : @core.Value,
   items : Array[@core.Value],
   match_mode : Int32,
   search_mode : Int32,
 ) -> Int32? {
+  if search_mode == 2 || search_mode == -2 {
+    return binary_index(lookup, items, match_mode, search_mode == -2)
+  }
   let n = items.length()
   let mut best : Int32? = None
   for k in 0..<n {
     let i = if search_mode == -1 { n - 1 - k } else { k }
     let v = items[i]
-    if v is (Empty | Error(_)) || type_rank(v) != type_rank(lookup) {
+    if v is (Empty | Error(_)) {
       continue
     }
-    let exact = match (match_mode, lookup, v) {
-      (2, Text(p), Text(t)) => wildcard_match(p, t)
-      _ => compare(lookup, v) == 0
-    }
+    let exact = type_rank(v) == type_rank(lookup) &&
+      (match (match_mode, lookup, v) {
+        (2, Text(p), Text(t)) => wildcard_match(p, t)
+        _ => compare(lookup, v) == 0
+      })
     if exact {
       return Some(i)
     }
-    let c = compare(v, lookup)
+    let c = if lookup is Empty { -1 } else { compare(v, lookup) }
     let closer = match best {
       None => true
       Some(b) => compare(v, items[b]) * match_mode < 0
@@ -123,5 +134,56 @@ fn fn_xmatch(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
   match xmatch_index(lookup, items, mm, sm) {
     Some(i) => num((i + 1).to_double())
     None => raise Fail(NA)
+  }
+}
+
+///|
+/// 二分探索。並びが lookup の型を含めて昇順（desc なら降順）に並ぶとみなし、真ん中（(lo + hi) / 2）と比べて
+/// 範囲を半分にする。完全一致が見つかればその位置、ほかは match_mode -1 なら最後に lookup より小さかった位置、
+/// 1 なら最後に大きかった位置。
+/// FIXME: Excel の二分探索の進め方は文書に無い。真ん中の取り方と、同じ値が並ぶときにどれを返すかは、formulas の
+/// テストのブックを Excel で保存した値に合うかで選んだ。整列していない並びの結果は Excel と違うことがある
+fn binary_index(
+  lookup : @core.Value,
+  items : Array[@core.Value],
+  match_mode : Int32,
+  desc : Bool,
+) -> Int32? {
+  let mut lo = 0
+  let mut hi = items.length() - 1
+  let mut below : Int32? = None
+  let mut above : Int32? = None
+  while lo <= hi {
+    let mid = (lo + hi) / 2
+    let v = items[mid]
+    let c0 = if v is Error(_) {
+      1
+    } else if lookup is Empty {
+      if v is Empty {
+        0
+      } else {
+        -1
+      }
+    } else if v is Empty {
+      1
+    } else {
+      compare(v, lookup)
+    }
+    let c = if desc { -c0 } else { c0 }
+    if c0 == 0 && type_rank(v) == type_rank(lookup) {
+      return Some(mid)
+    }
+    if c < 0 {
+      below = Some(mid)
+      lo = mid + 1
+    } else {
+      above = Some(mid)
+      hi = mid - 1
+    }
+  }
+  match match_mode {
+    -1 => if desc { above } else { below }
+    1 => if desc { below } else { above }
+    _ => None
   }
 }
