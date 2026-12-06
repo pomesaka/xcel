@@ -149,32 +149,8 @@ fn fn_filter(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
 }
 
 ///|
-/// 並べ替えの比べ方。数値 < 文字列 < 論理値 < エラー の順で、空は順の向きによらず最後。
-/// FIXME: 空とエラーの置き場所は実機で確かめていない。
-fn sort_compare(a : @core.Value, b : @core.Value, desc : Bool) -> Int32 {
-  match (a, b) {
-    (Empty, Empty) => 0
-    (Empty, _) => 1
-    (_, Empty) => -1
-    _ => {
-      let c = match (a, b) {
-        (Error(_), Error(_)) => 0
-        (Error(_), _) => 1
-        (_, Error(_)) => -1
-        _ => compare(a, b)
-      }
-      if desc {
-        -c
-      } else {
-        c
-      }
-    }
-  }
-}
-
-///|
-/// sort_order の引数。1 は昇順、-1 は降順。ほかは #VALUE!。
-fn sort_order(v : Double) -> Bool raise Fail {
+/// SORT と SORTBY の sort_order の引数。1 は昇順、-1 は降順。ほかは #VALUE!。
+fn sort_desc_arg(v : Double) -> Bool raise Fail {
   if v == 1.0 {
     false
   } else if v == -1.0 {
@@ -195,7 +171,12 @@ fn sort_lines(
   idx.sort_by((x, y) => {
     for key in keys {
       let (vals, desc) = key
-      let c = sort_compare(vals[x], vals[y], desc)
+      let c = sort_compare(
+        vals[x],
+        vals[y],
+        descending=desc,
+        case_sensitive=false,
+      )
       if c != 0 {
         return c
       }
@@ -218,7 +199,7 @@ fn fn_sort(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
   if k < 1.0 || k > lines[0].length().to_double() {
     raise Fail(Value)
   }
-  let desc = sort_order(opt_num(args, 2, 1.0, ctx))
+  let desc = sort_desc_arg(opt_num(args, 2, 1.0, ctx))
   let k = k.to_int() - 1
   let out = sort_lines(lines, [(lines.map(l => l[k]), desc)])
   array_result(if by_col { transpose(out) } else { out })
@@ -239,7 +220,7 @@ fn fn_sortby(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
   let mut i = 1
   while i < args.length() {
     let b = array_arg(args, i, ctx)
-    let desc = sort_order(opt_num(args, i + 1, 1.0, ctx))
+    let desc = sort_desc_arg(opt_num(args, i + 1, 1.0, ctx))
     let (vals, col) = if b[0].length() == 1 && b.length() == g.length() {
       (b.map(row => row[0]), false)
     } else if b.length() == 1 && b[0].length() == g[0].length() {
