@@ -149,9 +149,12 @@ pub fn Workbook::delete_lines(
   sheet : String,
   edit : LineEdit,
   rewrite : FormulaRewrite,
+  shift? : FormulaShift,
 ) -> Result[(LineEditReport, DeletedLines?), ModelError] {
   guard edit is Delete(axis~, at~, count~, ..) else {
-    return self.apply_line_edit(sheet, edit, rewrite).map(r => (r, None))
+    return self
+      .apply_line_edit(sheet, edit, rewrite, shift?)
+      .map(r => (r, None))
   }
   guard self.find_index(sheet) is Some(i) else { return Err(NoSheet(sheet)) }
   let target = self.sheets[i]
@@ -196,7 +199,8 @@ pub fn Workbook::delete_lines(
   }
   let before = self.sheets.map(s => s.layout())
   let names_before = self.defined_names.copy()
-  let (report, plans) = match self.line_edit_with_plans(sheet, edit, rewrite) {
+  let (report, plans) = match
+    self.line_edit_with_plans(sheet, edit, rewrite, shift?) {
     Ok(r) => r
     Err(e) => return Err(e)
   }
@@ -242,6 +246,7 @@ pub fn Workbook::undo_delete(
   self : Workbook,
   d : DeletedLines,
   rewrite : FormulaRewrite,
+  shift? : FormulaShift,
 ) -> Result[(LineEditReport, Array[NotRestored]), ModelError] {
   guard self.find_index(d.sheet) is Some(i) else {
     return Err(NoSheet(d.sheet))
@@ -270,7 +275,8 @@ pub fn Workbook::undo_delete(
     same
   })
   let insert = d.restoring_edit()
-  let report = match self.apply_line_edit(target.name, insert, rewrite) {
+  let report = match
+    self.apply_line_edit(target.name, insert, rewrite, shift?) {
     Ok(r) => r
     Err(e) => return Err(e)
   }

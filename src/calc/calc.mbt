@@ -2301,16 +2301,28 @@ pub fn Calc::edit_lines(
   let mut deleted = None
   self
   .after_line_edit(name, edit, () => {
-    self.book
-    .delete_lines(
-      name,
-      edit,
-      @formula.line_edit_rewrite(name, edit, read=self.reader()),
-    )
-    .map(r => {
-      deleted = r.1
-      r.0
-    })
+    let shift = @formula.formula_shift(read=self.reader())
+    let (report, d) = match
+      self.book.delete_lines(
+        name,
+        edit,
+        @formula.line_edit_rewrite(name, edit, read=self.reader()),
+        shift~,
+      ) {
+      Ok(r) => r
+      Err(e) => return Err(e)
+    }
+    deleted = d
+    // 表に足したデータの行の計算列に式を書く。build の前なので依存に入り、書き換わった式として計算し直す
+    match self.book.fill_calculated_rows(name, edit, shift) {
+      Ok(cells) => {
+        for at in cells {
+          report.rewritten.push((name, at))
+        }
+        Ok(report)
+      }
+      Err(e) => Err(e)
+    }
   })
   .map(r => (r, deleted))
 }
@@ -2333,6 +2345,7 @@ pub fn Calc::undo_delete(
     .undo_delete(
       deleted,
       @formula.line_edit_rewrite(name, edit, read=self.reader()),
+      shift=@formula.formula_shift(read=self.reader()),
     )
     .map(r => {
       skipped = r.1

@@ -89,7 +89,12 @@ fn replay(
   for e in edits.lines {
     model(
       part,
-      sheet.apply_line_edit(e.0, e.1, @formula.line_edit_rewrite(e.0, e.1)),
+      sheet.apply_line_edit(
+        e.0,
+        e.1,
+        @formula.line_edit_rewrite(e.0, e.1),
+        shift=@formula.formula_shift(),
+      ),
     )
   }
   // シートの削除では書き換えない。消したシートを指す規則の式は、モデルでは #REF! になって元と違うので、

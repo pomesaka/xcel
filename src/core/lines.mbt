@@ -574,6 +574,11 @@ fn LineEdit::cuts(self : LineEdit, r : Range) -> Bool {
 pub type FormulaRewrite = (String, String, Int32, Int32) -> String?
 
 ///|
+/// 式の綴りを、式のあるセルから (行の数, 列の数) ずらしたセルの式にする（セルの式のコピーと同じく、`$` の無い行と列だけが動く）。
+/// ずらさないなら元の綴りのまま、読めない式は None。表の計算列の式を、最初のデータの行から別の行へ写すのに使う。
+pub type FormulaShift = (String, Int32, Int32) -> String?
+
+///|
 /// 行の編集で変わった式のセル。計算し直す式を決めるのに使う。位置は編集の後。
 #derive(Eq, Debug)
 pub(all) struct LineEditReport {
@@ -597,8 +602,9 @@ pub fn Workbook::apply_line_edit(
   sheet : String,
   edit : LineEdit,
   rewrite : FormulaRewrite,
+  shift? : FormulaShift,
 ) -> Result[LineEditReport, ModelError] {
-  self.line_edit_with_plans(sheet, edit, rewrite).map(p => p.0)
+  self.line_edit_with_plans(sheet, edit, rewrite, shift?).map(p => p.0)
 }
 
 ///|
@@ -608,6 +614,7 @@ fn Workbook::line_edit_with_plans(
   sheet : String,
   edit : LineEdit,
   rewrite : FormulaRewrite,
+  shift? : FormulaShift,
 ) -> Result[(LineEditReport, Array[SheetPlan]), ModelError] {
   guard self.find_index(sheet) is Some(i) else { return Err(NoSheet(sheet)) }
   if edit.check() is Err(e) {
@@ -618,7 +625,7 @@ fn Workbook::line_edit_with_plans(
   let plans : Array[SheetPlan] = []
   for s in self.sheets {
     match
-      (Ok(s.plan_line_edit(name, edit, rewrite)) catch {
+      (Ok(s.plan_line_edit(name, edit, rewrite, shift?)) catch {
         EditRefused(e) => Err(e)
       }) {
       Ok(p) => plans.push(p)
@@ -742,6 +749,7 @@ fn Sheet::plan_line_edit(
   edit : LineEdit,
   rewrite : FormulaRewrite,
   placed? : PlacedRewrite,
+  shift? : FormulaShift,
 ) -> SheetPlan raise EditRefused {
   let cell_rewrite = (at : CellRef) => {
     match placed {
@@ -1051,26 +1059,44 @@ fn Sheet::plan_line_edit(
     } else {
       t
     }
-    let shift = (f : String?, what : String) => {
-      match f {
-        Some(text) =>
-          Some(
-            rewrite_with(
-              table_rewrite(t),
-              text,
-              self.name,
-              0,
-              0,
-              "表 \{t.name} の\{what}",
-            ),
-          )
-        None => None
+    let write = (text : String, drow : Int32, what : String) => {
+      rewrite_with(
+        table_rewrite(t),
+        text,
+        self.name,
+        drow,
+        0,
+        "表 \{t.name} の\{what}",
+      )
+    }
+    let calculated = (text : String) => {
+      match t.calculated_base(x, edit, moves) {
+        // 新しい最初のデータの行が、編集の前にあった行。そこから見た式に直してからずらす（条件付き書式の式と同じ）
+        Before(drow) => write(text, drow, "計算列の式")
+        // 新しい最初のデータの行が足した行。元の最初のデータの行の式として動かし、足した行へ写す
+        Inserted(back) => {
+          guard shift is Some(sh) else {
+            raise EditRefused(
+              InvalidTable(
+                t.name,
+                "inserting at the first data row of the table \{t.name} with a calculated column is not supported",
+              ),
+            )
+          }
+          match sh(write(text, 0, "計算列の式"), back, 0) {
+            Some(f) => f
+            None =>
+              raise EditRefused(
+                UnreadableFormula("表 \{t.name} の計算列の式", text),
+              )
+          }
+        }
       }
     }
     let columns = x.columns.map(c => {
       ..c,
-      calculated: shift(c.calculated, "計算列の式"),
-      totals_formula: shift(c.totals_formula, "集計の式"),
+      calculated: c.calculated.map(calculated),
+      totals_formula: c.totals_formula.map(f => write(f, 0, "集計の式")),
     })
     { ..x, columns, }
   })
@@ -1261,8 +1287,9 @@ pub fn Sheet::apply_line_edit(
   edited : String,
   edit : LineEdit,
   rewrite : FormulaRewrite,
+  shift? : FormulaShift,
 ) -> Result[Unit, ModelError] {
-  let plan = self.plan_line_edit(edited, edit, rewrite) catch {
+  let plan = self.plan_line_edit(edited, edit, rewrite, shift?) catch {
     EditRefused(e) => return Err(e)
   }
   self.commit_line_edit(plan, { rewritten: [], moved: [], shifted: [], })

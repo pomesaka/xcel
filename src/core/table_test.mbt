@@ -258,7 +258,7 @@ test "Table::after_edit: 列の挿入は中なら列を足し、列の削除は�
 }
 
 ///|
-test "Table::after_edit: 帯の編集は表のセルを動かすなら断り、計算列か集計の式があれば最初のデータの行の挿入と削除を断る" {
+test "Table::after_edit: 帯の編集は表のセルを動かすなら断る。計算列か集計の式があっても最初のデータの行の挿入と削除は通す" {
   let t = table_of("T", "B2:C6", ["a", "b"])
   let calc = {
     ..t,
@@ -295,16 +295,17 @@ test "Table::after_edit: 帯の編集は表のセルを動かすなら断り、�
     (t, band(Rows, 3, 4, 6), Some("B2:C6 a,b")), // 表の右の帯
     (t, band(Rows, 7, 1, 2), Some("B2:C6 a,b")), // 表の下
     (t, band(Cols, 0, 1, 1), None), // 表の行で右へずらす
-    (calc, row(2, true), None),
-    (calc, row(2, false), None),
+    // 計算列の式の綴りは行の編集の計画が書き換える（lines_test）。表の形は式に依らない
+    (calc, row(2, true), Some("B2:C7 a,b")),
+    (calc, row(2, false), Some("B2:C5 a,b")),
     (calc, row(3, true), Some("B2:C7 a,b")),
     (calc, row(3, false), Some("B2:C5 a,b")),
     (calc, row(1, true), Some("B3:C7 a,b")), // 見出しの位置は表ごとずれる
-    (totals, row(2, true), None),
+    (totals, row(2, true), Some("B2:C7 a,b")),
     (t, row(2, false), Some("B2:C5 a,b")),
-    // 見出しの無い表は、最初の行への挿入で下へずれるだけ。最初の行の削除は断る
+    // 見出しの無い表は、最初の行への挿入で下へずれるだけ
     ({ ..calc, header_rows: 0, }, row(1, true), Some("B3:C7 a,b")),
-    ({ ..calc, header_rows: 0, }, row(1, false), None),
+    ({ ..calc, header_rows: 0, }, row(1, false), Some("B2:C5 a,b")),
   ]
   for i, c in cases {
     assert_eq(edited(c.0, c.1), c.2, msg="case \{i}")

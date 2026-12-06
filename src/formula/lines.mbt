@@ -181,3 +181,20 @@ fn read_or_none(text : String) -> Expr? {
     _ => None
   }
 }
+
+///|
+/// 式を (drow, dcol) ずらしたセルの式にする関数（@core.Workbook::apply_line_edit と fill_calculated_rows に渡す）。
+/// ずらさないなら元の綴りのまま返す。読めない式は None。read は綴りを読む関数（line_edit_rewrite と同じ）。
+pub fn formula_shift(
+  read~ : (String) -> Expr? = read_or_none,
+) -> @core.FormulaShift {
+  fn(text, drow, dcol) {
+    if drow == 0 && dcol == 0 {
+      return Some(text)
+    }
+    // 行の編集の書き換え（line_edit_rewrite）と同じ読み方にする。書き換えで通った綴りは、ここでも読める
+    read_rewritable(text, read).map(e => {
+      e.map(x => x.shift(drow, dcol)).to_formula()
+    })
+  }
+}

@@ -292,3 +292,148 @@ test "表の列を消す編集は、消える列を名指す式があれば断�
     }
   }
 }
+
+///|
+/// Sheet1 の表 Calc（B2:D5、見出し 2 行目、データ 3〜5 行目、集計なし）。列 b は A1 の参照の計算列（B3*2）、
+/// 列 c は構造化参照だけの計算列。データの行のセルにはその行の式がある。F10 は空で、編集で動く絶対の参照を確かめる。
+fn calculated_book() -> @core.Workbook {
+  let book = book_of([
+    ("B3", V(n(1.0))),
+    ("B4", V(n(2.0))),
+    ("B5", V(n(4.0))),
+    ("C3", F("B3*2+$F$10", n(0.0))),
+    ("C4", F("B4*2+$F$10", n(0.0))),
+    ("C5", F("B5*2+$F$10", n(0.0))),
+    ("D3", F("Calc[[#This Row],[a]]+1", n(0.0))),
+    ("D4", F("Calc[[#This Row],[a]]+1", n(0.0))),
+    ("D5", F("Calc[[#This Row],[a]]+1", n(0.0))),
+  ])
+  book
+  .add_table("Sheet1", {
+    name: "Calc",
+    range: @core.Range::parse("B2:D5").unwrap(),
+    header_rows: 1,
+    totals_rows: 0,
+    columns: [
+      { name: "a", calculated: None, totals_formula: None, },
+      { name: "b", calculated: Some("B3*2+$F$10"), totals_formula: None, },
+      {
+        name: "c",
+        calculated: Some("Calc[[#This Row],[a]]+1"),
+        totals_formula: None,
+      },
+    ],
+    auto_filter: None,
+  })
+  .unwrap()
+  book
+}
+
+///|
+fn calculated_text(book : @core.Workbook) -> String? {
+  book.find_table("Calc").unwrap().table.columns[1].calculated
+}
+
+///|
+test "表のデータの行への挿入は、計算列の足した行のセルに式を書いて計算し、計算列の式は最初のデータの行から見た綴りに保つ" {
+  // (挿入の位置（0 から）, 数, 足した行（1 から）)
+  let cases : Array[(Int32, Int32, Array[Int32])] = [
+    (3, 1, [4]), // データの行の間
+    (2, 1, [3]), // 最初のデータの行
+    (3, 2, [4, 5]), // 2 行
+  ]
+  for i, c in cases {
+    let (at, count, rows) = c
+    let book = calculated_book()
+    let calc = @calc.Calc::new(book, today=0)
+    calc.recalc_all() |> ignore
+    calc
+    .edit_lines("Sheet1", Insert(axis=Rows, at~, count~, across=Whole))
+    .unwrap()
+    |> ignore
+    assert_eq(
+      calculated_text(book),
+      Some("B3*2+$F$\{10 + count}"),
+      msg="case \{i}",
+    )
+    for row in rows {
+      assert_eq(
+        (formula_text(book, "C\{row}"), formula_text(book, "D\{row}")),
+        (Some("B\{row}*2+$F$\{10 + count}"), Some("Calc[[#This Row],[a]]+1")),
+        msg="case \{i}",
+      )
+      // 書いた式は依存に入っている。同じ行の値を書けば計算し直す
+      assert_eq(value(book, "C\{row}"), n(0.0), msg="case \{i}")
+      set_value(calc, "B\{row}", n(7.0)) |> ignore
+      assert_eq(
+        (value(book, "C\{row}"), value(book, "D\{row}")),
+        (n(14.0), n(8.0)),
+        msg="case \{i}",
+      )
+    }
+  }
+}
+
+///|
+test "表の外への挿入は計算列のセルに式を書かず、計算列の式の参照だけをずらす" {
+  // (挿入の位置（0 から）, 足した行（1 から）, 編集の後の計算列の式)
+  let cases : Array[(Int32, Int32, String)] = [
+    (5, 6, "B3*2+$F$11"), // 最後の行の次（集計の行が無いので表は伸びない）
+    (0, 1, "B4*2+$F$11"), // 表の上。表ごとずれる
+  ]
+  for i, c in cases {
+    let (at, row, after) = c
+    let book = calculated_book()
+    let calc = @calc.Calc::new(book, today=0)
+    calc.recalc_all() |> ignore
+    calc
+    .edit_lines("Sheet1", Insert(axis=Rows, at~, count=1, across=Whole))
+    .unwrap()
+    |> ignore
+    assert_eq(calculated_text(book), Some(after), msg="case \{i}")
+    assert_eq(
+      (formula_text(book, "C\{row}"), formula_text(book, "D\{row}")),
+      (None, None),
+      msg="case \{i}",
+    )
+  }
+}
+
+///|
+test "表に足した行を消すと、足した行の式も消え、計算列の式は元の綴りに戻る" {
+  let book = calculated_book()
+  let calc = @calc.Calc::new(book, today=0)
+  calc.recalc_all() |> ignore
+  calc
+  .edit_lines("Sheet1", Insert(axis=Rows, at=2, count=1, across=Whole))
+  .unwrap()
+  |> ignore
+  calc
+  .edit_lines("Sheet1", Delete(axis=Rows, at=2, count=1, across=Whole))
+  .unwrap()
+  |> ignore
+  assert_eq(calculated_text(book), Some("B3*2+$F$10"))
+  assert_eq(
+    (formula_text(book, "C3"), value(book, "C3"), formula_text(book, "C6")),
+    (Some("B3*2+$F$10"), n(2.0), None),
+  )
+}
+
+///|
+test "最初のデータの行を含む削除は通し、計算列の式は残った最初のデータの行から見た綴りにする。元に戻すと戻る" {
+  let book = calculated_book()
+  let calc = @calc.Calc::new(book, today=0)
+  calc.recalc_all() |> ignore
+  let (_, deleted) = calc
+    .edit_lines("Sheet1", Delete(axis=Rows, at=2, count=1, across=Whole))
+    .unwrap()
+  assert_eq(calculated_text(book), Some("B3*2+$F$9"))
+  assert_eq(formula_text(book, "C3"), Some("B3*2+$F$9"))
+  assert_eq(value(book, "C3"), n(4.0))
+  calc.undo_delete(deleted.unwrap()).unwrap() |> ignore
+  assert_eq(calculated_text(book), Some("B3*2+$F$10"))
+  assert_eq(
+    (formula_text(book, "C3"), value(book, "C3"), value(book, "C4")),
+    (Some("B3*2+$F$10"), n(2.0), n(4.0)),
+  )
+}
