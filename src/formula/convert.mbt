@@ -3,8 +3,8 @@
 /// 単位の名前と分類は CONVERT の文書の表
 /// （https://support.microsoft.com/en-us/office/convert-function-d785bef1-808e-4aac-bdcd-666c810f9af2）、
 /// 大きさは単位の定義（国際ヤード・ポンド、SI の定義定数、米国の慣用単位）から、分類ごとの基準の単位で書いた。
-/// FIXME: Excel が持つ係数そのものは確かめていない。定義の丸め方（u、eV、mmHg、BTU など）の違いで、末尾の桁が
-/// Excel と食い違うことがある
+/// 定義の改まった物理定数（u、eV、parsec）と mmHg は、Excel が保存した CONVERT の値に合わせて古い値を持つ。
+/// 接頭辞を付けられるかも、Excel が保存した値（単位ごとに 21 の接頭辞を付けて変換した表）で決めた
 
 ///|
 #derive(Eq)
@@ -73,8 +73,9 @@ const LIGHT_YEAR_M : Double = 9460730472580800.0
 let survey_foot_m : Double = 1200.0 / 3937.0
 
 ///|
-/// 1 パーセク（m）。天文単位 149597870700 m の 648000/π 倍。
-let parsec_m : Double = 149597870700.0 * 648000.0 / @math.PI
+/// 1 パーセク（m）。Excel の値で、天文単位 149597870700 m の 648000/π 倍（3.0856775814913673e16）より
+/// 7 桁目から小さい。Excel が保存した CONVERT(1,"parsec","km") の 30856775812815.53 から。
+const PARSEC_M : Double = 30856775812815531.0
 
 ///|
 /// 力のポンド（N）。
@@ -106,7 +107,7 @@ let units : Array[MeasureUnit] = [
   unit(["g"], Mass, 1.0, prefix=true),
   unit(["sg"], Mass, lbf_n / FOOT_M * 1000.0),
   unit(["lbm"], Mass, LBM_G),
-  unit(["u"], Mass, 1.66053906660e-24, prefix=true),
+  unit(["u"], Mass, 1.660538782e-24, prefix=true),
   unit(["ozm"], Mass, LBM_G / 16.0),
   unit(["grain"], Mass, LBM_G / 7000.0),
   unit(["cwt", "shweight"], Mass, LBM_G * 100.0),
@@ -124,7 +125,7 @@ let units : Array[MeasureUnit] = [
   unit(["ang"], Distance, 1.0e-10, prefix=true),
   unit(["ell"], Distance, 45.0 * INCH_M),
   unit(["ly"], Distance, LIGHT_YEAR_M, prefix=true),
-  unit(["parsec", "pc"], Distance, parsec_m, prefix=true),
+  unit(["parsec", "pc"], Distance, PARSEC_M, prefix=true),
   unit(["Picapt", "Pica"], Distance, point_m),
   unit(["pica"], Distance, pica_m),
   unit(["survey_mi"], Distance, 5280.0 * survey_foot_m),
@@ -137,7 +138,7 @@ let units : Array[MeasureUnit] = [
   // 圧力（Pa）
   unit(["Pa", "p"], Pressure, 1.0, prefix=true),
   unit(["atm", "at"], Pressure, 101325.0, prefix=true),
-  unit(["mmHg"], Pressure, 133.322387415, prefix=true),
+  unit(["mmHg"], Pressure, 133.322, prefix=true),
   unit(["psi"], Pressure, lbf_n / (INCH_M * INCH_M)),
   unit(["Torr"], Pressure, 101325.0 / 760.0),
   // 力（N）
@@ -149,7 +150,7 @@ let units : Array[MeasureUnit] = [
   unit(["e"], Energy, 1.0e-7, prefix=true),
   unit(["c"], Energy, 4.184, prefix=true),
   unit(["cal"], Energy, 4.1868, prefix=true),
-  unit(["eV", "ev"], Energy, 1.602176634e-19, prefix=true),
+  unit(["eV", "ev"], Energy, 1.602176487e-19, prefix=true),
   unit(["HPh", "hh"], Energy, horsepower_w * 3600.0),
   unit(["Wh", "wh"], Energy, 3600.0, prefix=true),
   unit(["flb"], Energy, FOOT_M * lbf_n),
@@ -174,7 +175,7 @@ let units : Array[MeasureUnit] = [
   unit(["oz"], Volume, us_gallon_m3 / 128.0),
   unit(["cup"], Volume, us_gallon_m3 / 16.0),
   unit(["pt", "us_pt"], Volume, us_gallon_m3 / 8.0),
-  unit(["uk_pt"], Volume, UK_GALLON_M3 / 8.0),
+  unit(["uk_pt"], Volume, UK_GALLON_M3 / 8.0, prefix=true),
   unit(["qt"], Volume, us_gallon_m3 / 4.0),
   unit(["uk_qt"], Volume, UK_GALLON_M3 / 4.0),
   unit(["gal"], Volume, us_gallon_m3),
@@ -185,13 +186,7 @@ let units : Array[MeasureUnit] = [
   unit(["bushel"], Volume, 2150.42 * INCH_M * INCH_M * INCH_M),
   unit(["ft3", "ft^3"], Volume, FOOT_M * FOOT_M * FOOT_M),
   unit(["in3", "in^3"], Volume, INCH_M * INCH_M * INCH_M),
-  unit(
-    ["ly3", "ly^3"],
-    Volume,
-    LIGHT_YEAR_M * LIGHT_YEAR_M * LIGHT_YEAR_M,
-    prefix=true,
-    dim=3,
-  ),
+  unit(["ly3", "ly^3"], Volume, LIGHT_YEAR_M * LIGHT_YEAR_M * LIGHT_YEAR_M),
   unit(["m3", "m^3"], Volume, 1.0, prefix=true, dim=3),
   unit(["mi3", "mi^3"], Volume, MILE_M * MILE_M * MILE_M),
   unit(["yd3", "yd^3"], Volume, 27.0 * FOOT_M * FOOT_M * FOOT_M),
@@ -211,13 +206,7 @@ let units : Array[MeasureUnit] = [
   unit(["ft2", "ft^2"], Surface, FOOT_M * FOOT_M),
   unit(["ha"], Surface, 10000.0),
   unit(["in2", "in^2"], Surface, INCH_M * INCH_M),
-  unit(
-    ["ly2", "ly^2"],
-    Surface,
-    LIGHT_YEAR_M * LIGHT_YEAR_M,
-    prefix=true,
-    dim=2,
-  ),
+  unit(["ly2", "ly^2"], Surface, LIGHT_YEAR_M * LIGHT_YEAR_M),
   unit(["m2", "m^2"], Surface, 1.0, prefix=true, dim=2),
   unit(["Morgen"], Surface, 2500.0),
   unit(["mi2", "mi^2"], Surface, MILE_M * MILE_M),
@@ -232,7 +221,7 @@ let units : Array[MeasureUnit] = [
   unit(["kn"], Speed, NMI_M / 3600.0),
   unit(["m/h", "m/hr"], Speed, 1.0 / 3600.0, prefix=true),
   unit(["m/s", "m/sec"], Speed, 1.0, prefix=true),
-  unit(["mph"], Speed, MILE_M / 3600.0),
+  unit(["mph"], Speed, MILE_M / 3600.0, prefix=true),
 ]
 
 ///|
@@ -285,28 +274,30 @@ fn unit_named(name : StringView) -> MeasureUnit? {
 }
 
 ///|
-/// 単位の名前を読む。名前そのものが表にあればそれを、無ければ接頭辞と単位に分けて読む。倍率は接頭辞の大きさ。
-/// 根拠: CONVERT の文書「単位の名前と接頭辞は大文字小文字を区別する。単位が無いか、2 進の接頭辞を付けられない単位なら #N/A」。
-/// FIXME: 接頭辞を付けられる単位（metric）を文書は挙げていないので、SI の単位とその仲間（g、m、s、Pa、J、W、l、bit など）にした
-fn parse_unit(name : String) -> (MeasureUnit, Double)? {
+/// 単位の名前の読み方を、名前そのもの、2 進の接頭辞、10 進の接頭辞の順に全部並べる。倍率は接頭辞の大きさ。
+/// 1 つの名前が 2 通りに読めることがある（"pc" はパーセクとピコカロリー）ので、どれを使うかは相手の単位の分類で決める。
+/// 根拠: CONVERT の文書「単位の名前と接頭辞は大文字小文字を区別する。単位が無いか、2 進の接頭辞を付けられない単位なら #N/A」と、
+/// Excel が保存した CONVERT(1,"pc","J") の 4.184e-12。
+fn parse_unit(name : String) -> Array[(MeasureUnit, Double)] {
+  let out = []
   if unit_named(name) is Some(u) {
-    return Some((u, 1.0))
+    out.push((u, 1.0))
   }
   for p in binary_prefixes {
     if name.has_prefix(p.0) &&
       unit_named(name[p.0.length():]) is Some(u) &&
       u.kind == Information {
-      return Some((u, p.1))
+      out.push((u, p.1))
     }
   }
   for p in decimal_prefixes {
     if name.has_prefix(p.0) &&
       unit_named(name[p.0.length():]) is Some(u) &&
       u.prefix {
-      return Some((u, @math.pow(p.1, u.dim.to_double())))
+      out.push((u, @math.pow(p.1, u.dim.to_double())))
     }
   }
-  None
+  out
 }
 
 ///|
@@ -341,11 +332,15 @@ fn fn_convert(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
   let x = num_arg(args, 0, ctx)
   let from = text_arg(args, 1, ctx)
   let to = text_arg(args, 2, ctx)
-  guard parse_unit(from) is Some((fu, fs)) else { raise Fail(NA) }
-  guard parse_unit(to) is Some((tu, ts)) else { raise Fail(NA) }
-  if fu.kind != tu.kind {
-    raise Fail(NA)
+  let pairs = []
+  for f in parse_unit(from) {
+    for t in parse_unit(to) {
+      if f.0.kind == t.0.kind {
+        pairs.push((f, t))
+      }
+    }
   }
+  guard pairs is [((fu, fs), (tu, ts)), ..] else { raise Fail(NA) }
   if fu.kind == Temperature {
     let k = temperature_to_kelvin(fu, x * fs)
     return num(kelvin_to_temperature(tu, k) / ts)
