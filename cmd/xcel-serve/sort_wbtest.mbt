@@ -82,7 +82,13 @@ test "sort は鍵で並べ、見出しを除き、1 つの版で rows_version �
     "restored": { "written": [], "skipped": [] },
     "comments_moved": ["c1"],
     "circular": [],
-    "undo": { "sheet": "Data", "range": "A2:C4", "rows": [4, 2, 3], "base": 1 },
+    "undo": {
+      "sheet": "Data",
+      "range": "A2:C4",
+      "rows": [4, 2, 3],
+      "base": 1,
+      "undoes": 1,
+    },
     "same_rows": [1],
   })
   assert_eq(data_rows(s), [

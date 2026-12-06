@@ -180,16 +180,24 @@ fn chunk_book() -> (@core.Workbook, @core.Sheet) {
 }
 
 ///|
-fn cell_of(j : Json, r : Int32, c : Int32) -> Json? {
-  guard field(j, "cells") is Some(Array(cells)) else { return None }
-  for x in cells {
-    if x is Array(a) &&
-      a[0] == Json::number(r.to_double()) &&
-      a[1] == Json::number(c.to_double()) {
-      return Some(x)
+fn cell_of(j : Json, r : Int32, c : Int32) -> @view.ChunkCell? {
+  let cells = chunk_cells(j)
+  cells.search_by(d => d.row == r && d.col == c).map(i => cells[i])
+}
+
+///|
+/// 塊のセルを each_chunk_cell で読み、行、列の順に並べる。
+fn chunk_cells(j : Json) -> Array[@view.ChunkCell] {
+  let out = []
+  @view.each_chunk_cell(j, d => out.push(d))
+  out.sort_by((a, b) => {
+    if a.row != b.row {
+      a.row - b.row
+    } else {
+      a.col - b.col
     }
-  }
-  None
+  })
+  out
 }
 
 ///|
@@ -203,18 +211,20 @@ test "grid_chunk: 1 つのセルの文字、塗り、文字の色、flags" {
     )
     .unwrap()
   }
-  // (番地, 値, 式, 書式, 期待する [文字, 塗り, 文字の色, flags])
-  let cases : Array[(String, @core.Value, String?, Int32, Json)] = [
-    ("A1", Text("見出し"), None, 1, ["見出し", null, null, 3]),
-    ("A2", Number(1.5), None, 0, ["1.5", null, null, 20]),
-    ("A3", Number(46441.0), None, 3, ["2/23/2027", null, null, 20]),
-    ("A4", Bool(true), None, 0, ["TRUE", null, null, 8]),
-    ("A5", Error(Div0), None, 0, ["#DIV/0!", null, null, 8]),
-    ("A6", Text("x"), Some("\"x\""), 0, ["x", null, null, 0]),
-    ("A7", Number(2.0), Some("1+1"), 0, ["2", null, null, 20]),
-    ("A8", Text("青"), None, 4, ["青", null, "#0000FF", 0]),
-    ("A9", Empty, None, 2, ["", "#FF0000", null, 0]),
-    ("A10", Text("a\nb"), None, 5, ["a\nb", null, null, 32]),
+  // (番地, 値, 式, 書式, 期待する (文字, 塗り, 文字の色, flags))
+  let cases : Array[
+    (String, @core.Value, String?, Int32, (String, String?, String?, Int32)),
+  ] = [
+    ("A1", Text("見出し"), None, 1, ("見出し", None, None, 3)),
+    ("A2", Number(1.5), None, 0, ("1.5", None, None, 20)),
+    ("A3", Number(46441.0), None, 3, ("2/23/2027", None, None, 20)),
+    ("A4", Bool(true), None, 0, ("TRUE", None, None, 8)),
+    ("A5", Error(Div0), None, 0, ("#DIV/0!", None, None, 8)),
+    ("A6", Text("x"), Some("\"x\""), 0, ("x", None, None, 0)),
+    ("A7", Number(2.0), Some("1+1"), 0, ("2", None, None, 20)),
+    ("A8", Text("青"), None, 4, ("青", None, Some("#0000FF"), 0)),
+    ("A9", Empty, None, 2, ("", Some("#FF0000"), None, 0)),
+    ("A10", Text("a\nb"), None, 5, ("a\nb", None, None, 32)),
   ]
   for c in cases {
     put(c.0, c.1, c.2, c.3)
@@ -228,10 +238,7 @@ test "grid_chunk: 1 つのセルの文字、塗り、文字の色、flags" {
     None,
   )
   for i, c in cases {
-    let got = match cell_of(j, i, 0) {
-      Some(Array(a)) => Some(Json::array(a[2:].to_owned()))
-      _ => None
-    }
+    let got = cell_of(j, i, 0).map(d => (d.text, d.fill, d.color, d.flags))
     assert_eq((c.0, got), (c.0, Some(c.4)))
   }
   assert_eq(cell_of(j, 10, 0), None)
@@ -251,11 +258,7 @@ test "grid_chunk: range の外のセルは入れない" {
     { theme: [], indexed: None, },
     None,
   )
-  let got = match field(j, "cells") {
-    Some(Array(a)) => a.map(fn(x) { if x is Array(y) { y[2] } else { null } })
-    _ => []
-  }
-  assert_eq(got, ["B2", "C3"])
+  assert_eq(chunk_cells(j).map(d => d.text), ["B2", "C3"])
 }
 
 ///|
@@ -290,22 +293,20 @@ test "grid_chunk: 条件付き書式をセルの書式より優先して重ね�
     colors,
     Some((@core.CfPlan::new(s), ev)),
   )
-  let want : Json = {
-    "cells": [
-      [0, 0, "a", "#0000FF", "#00FF00", 1], // 赤の上に青、太字が立つ
-      [1, 0, "b", "#0000FF", "#00FF00", 1],
-      [2, 0, "", "#0000FF", "#00FF00", 1], // 値も書式も無いセルにも塗りが付く
-    ],
-    "borders": [],
+  let look = (d : @view.ChunkCell) => {
+    (d.row, d.col, d.text, d.fill, d.color, d.flags)
   }
-  assert_eq(j, want)
+  assert_eq(chunk_cells(j).map(look), [
+    (0, 0, "a", Some("#0000FF"), Some("#00FF00"), 1), // 赤の上に青、太字が立つ
+    (1, 0, "b", Some("#0000FF"), Some("#00FF00"), 1),
+    (2, 0, "", Some("#0000FF"), Some("#00FF00"), 1), // 値も書式も無いセルにも塗りが付く
+  ])
   // cf が None ならセルの書式だけ
   let j = @view.grid_chunk(wb, s, range, colors, None)
-  let want : Json = {
-    "cells": [[0, 0, "a", "#FF0000", null, 0], [1, 0, "b", null, null, 0]],
-    "borders": [],
-  }
-  assert_eq(j, want)
+  assert_eq(chunk_cells(j).map(look), [
+    (0, 0, "a", Some("#FF0000"), None, 0),
+    (1, 0, "b", None, None, 0),
+  ])
 }
 
 ///|
@@ -318,7 +319,7 @@ fn field(j : Json, key : String) -> Json? {
 }
 
 ///|
-test "grid_chunk: 罫線のあるセルは、値が無くても 7 つ目に borders の位置を足し、同じ罫線は 1 回だけ送る" {
+test "grid_chunk: 罫線のあるセルは、値が無くても xf に borders の位置を持ち、同じ罫線は 1 回だけ送る" {
   let (wb, s) = chunk_book()
   let st = wb.styles
   st.borders.push({
@@ -353,13 +354,13 @@ test "grid_chunk: 罫線のあるセルは、値が無くても 7 つ目に bord
     { theme: [], indexed: None, },
     None,
   )
-  let at = fn(c : Int32) -> Json? {
-    match cell_of(j, 0, c) {
-      Some(Array(a)) => a.get(6)
-      _ => None
-    }
-  }
-  assert_eq([at(0), at(1), at(2), at(3)], [Some(0), Some(1), Some(0), None])
+  let at = fn(c : Int32) { cell_of(j, 0, c).map(d => d.border) }
+  assert_eq([at(0), at(1), at(2), at(3)], [
+    Some(Some(0)),
+    Some(Some(1)),
+    Some(Some(0)),
+    Some(None),
+  ])
   guard j is Object(o) else { fail("not an object") }
   assert_eq(
     o.get("borders"),
@@ -419,13 +420,265 @@ test "grid_chunk: 値も書式も無くメモだけのセルも、FLAG_NOTE を�
     { theme: [], indexed: None, },
     None,
   )
-  let flags = match field(j, "cells") {
+  assert_eq(chunk_cells(j).map(d => d.flags & @view.FLAG_NOTE), [
+    @view.FLAG_NOTE,
+    0,
+  ])
+}
+
+///|
+test "grid_chunk: 文字の無い同じ xf のセルは、同じ行で続く間だけ runs の 1 件にまとめる" {
+  let (wb, s) = chunk_book()
+  // 書式 2 は赤の塗り、書式 1 は太字（塗りが無いので文字が無ければ入らない）
+  let red = 2
+  let memo : @core.Note = Memo({ author: "x", at: None, text: "n", })
+  let cases : Array[(String, @core.Value, Int32, @core.Note?)] = [
+    ("A1", Empty, red, None),
+    ("B1", Empty, red, None),
+    ("C1", Text("x"), red, None), // 文字があるので切れる
+    ("D1", Empty, red, None),
+    ("E1", Empty, red, Some(memo)), // メモがあるので切れる
+    ("F1", Empty, red, None),
+    ("H1", Empty, red, None), // G1 が空いているので切れる
+    ("A2", Empty, red, None), // 行が替わると切れる
+  ]
+  for p in cases {
+    s
+    .set(
+      @core.CellRef::parse(p.0).unwrap(),
+      @core.Cell::new(p.1, style=p.2, note?=p.3),
+    )
+    .unwrap()
+  }
+  let j = @view.grid_chunk(
+    wb,
+    s,
+    @core.Range::parse("A1:H2").unwrap(),
+    { theme: [], indexed: None, },
+    None,
+  )
+  guard j is Object(o) else { fail("not an object") }
+  assert_eq(
+    o.get("runs"),
+    Some([
+      [0, 0, 1, red],
+      [0, 3, 3, red],
+      [0, 5, 5, red],
+      [0, 7, 7, red],
+      [1, 0, 0, red],
+    ]),
+  )
+  // xf の見た目は塊に 1 回だけ
+  assert_eq(o.get("xfs"), Some({ "2": ["#FF0000", null, 0, null] }))
+  // 広げると、まとめる前と同じセルが同じ見た目で出る
+  assert_eq(chunk_cells(j).map(d => (d.row, d.col, d.text, d.fill)), [
+    (0, 0, "", Some("#FF0000")),
+    (0, 1, "", Some("#FF0000")),
+    (0, 2, "x", Some("#FF0000")),
+    (0, 3, "", Some("#FF0000")),
+    (0, 4, "", Some("#FF0000")),
+    (0, 5, "", Some("#FF0000")),
+    (0, 7, "", Some("#FF0000")),
+    (1, 0, "", Some("#FF0000")),
+  ])
+}
+
+///|
+test "grid_chunk: 条件付き書式で見た目が変わったセルだけが上書きを持ち、変わらなければ runs に入る" {
+  let (wb, s) = chunk_book()
+  // A1:A2 は赤の塗り。規則は A1 で真、A2 で偽
+  for a1 in ["A1", "A2"] {
+    s
+    .set(@core.CellRef::parse(a1).unwrap(), @core.Cell::new(Empty, style=2))
+    .unwrap()
+  }
+  s
+  .add_conditional_format({
+    ranges: [@core.Range::parse("A1:A2").unwrap()],
+    rules: [
+      {
+        kind: Expression("TRUE"),
+        priority: 1,
+        stop_if_true: false,
+        dxf: Some(0),
+      },
+    ],
+  })
+  .unwrap()
+  let ev : @core.CfEvaluator = {
+    eval: fn(_f, _o, at) { Ok(Bool(at.row == 0)) },
+  }
+  let j = @view.grid_chunk(
+    wb,
+    s,
+    @core.Range::parse("A1:A2").unwrap(),
+    { theme: [], indexed: None, },
+    Some((@core.CfPlan::new(s), ev)),
+  )
+  guard j is Object(o) else { fail("not an object") }
+  assert_eq(o.get("cells"), Some([[0, 0, "", 2, 0, ["#0000FF", "#00FF00", 1]]]))
+  assert_eq(o.get("runs"), Some([[1, 0, 0, 2]]))
+  assert_eq(chunk_cells(j).map(d => (d.fill, d.color, d.flags)), [
+    (Some("#0000FF"), Some("#00FF00"), 1),
+    (Some("#FF0000"), None, 0),
+  ])
+}
+
+///|
+test "each_chunk_cell: 上書きのあるセルも xf の折り返しを残し、xfs に無い xf のセルは既定の見た目で文字を出す" {
+  let (wb, s) = chunk_book()
+  // 書式 5 は折り返す
+  s
+  .set(@core.CellRef::parse("A1").unwrap(), @core.Cell::new(Text("w"), style=5))
+  .unwrap()
+  s
+  .add_conditional_format({
+    ranges: [@core.Range::parse("A1").unwrap()],
+    rules: [
+      {
+        kind: Expression("TRUE"),
+        priority: 1,
+        stop_if_true: false,
+        dxf: Some(0),
+      },
+    ],
+  })
+  .unwrap()
+  let ev : @core.CfEvaluator = { eval: fn(_f, _o, _a) { Ok(Bool(true)) }, }
+  let j = @view.grid_chunk(
+    wb,
+    s,
+    @core.Range::parse("A1").unwrap(),
+    { theme: [], indexed: None, },
+    Some((@core.CfPlan::new(s), ev)),
+  )
+  assert_eq(
+    cell_of(j, 0, 0).map(d => (d.fill, d.flags)),
+    Some((Some("#0000FF"), @view.FLAG_BOLD | @view.FLAG_WRAP)),
+  )
+  // xfs に無い xf 7 を指すセル
+  let lost : Json = { "xfs": {}, "cells": [[0, 1, "t", 7, 0]], "runs": [] }
+  assert_eq(
+    chunk_cells(lost).map(d => (d.col, d.text, d.fill, d.flags, d.border)),
+    [(1, "t", None, 0, None)],
+  )
+}
+
+///|
+/// 塊の cells と runs の 1 件ずつを、比べやすい文字にする。
+fn chunk_items(
+  j : Json,
+) -> (Array[String], Array[(Int32, Int32, Int32, Int32)]) {
+  guard j is Object(o) else { return ([], []) }
+  let cells = match o.get("cells") {
+    Some(Array(a)) => a.map(c => c.stringify())
+    _ => []
+  }
+  let runs = match o.get("runs") {
     Some(Array(a)) =>
-      a.map(fn(x) {
-        guard x is Array(y) && y[5] is Number(f, ..) else { -1 }
-        f.to_int() & @view.FLAG_NOTE
+      a.map(r => {
+        guard r
+          is Array([Number(a, ..), Number(b, ..), Number(c, ..), Number(d, ..)]) else {
+          abort("runs の形")
+        }
+        (a.to_int(), b.to_int(), c.to_int(), d.to_int())
       })
     _ => []
   }
-  assert_eq(flags, [@view.FLAG_NOTE, 0])
+  (cells, runs)
+}
+
+///|
+test "grid_chunk: 書式の帯のある塊は、セルを 1 つずつ見た塊と同じセルを出し、runs は続く同じ xf を 1 件にまとめる" {
+  let mut seed = 7UL
+  let rand = fn(n : Int32) {
+    seed = seed * 6364136223846793005UL + 1442695040888963407UL
+    ((seed >> 33).to_int() & 0x7fffffff) % n
+  }
+  let colors : @core.ColorContext = { theme: [], indexed: None, }
+  let memo : @core.Note = Memo({ author: "x", at: None, text: "n", })
+  for _ in 0..<30 {
+    let (wb, s) = chunk_book()
+    // 書式 0 と 1 は塗りも罫線も無いので、書式だけのセルは塊に出ない。書式 2 は赤の塗り
+    for _ in 0..<40 {
+      let at : @core.CellRef = { row: rand(6), col: rand(10), }
+      let style = rand(3)
+      let cell = match rand(10) {
+        0 => @core.Cell::new(Text("x"), style~)
+        1 => @core.Cell::new(Empty, style~, note=memo)
+        2 =>
+          @core.Cell::new(Empty, formula=@core.Formula::normal("\"\""), style~)
+        _ => @core.Cell::new(Empty, style~)
+      }
+      s.set(at, cell).unwrap()
+    }
+    let cf = if rand(2) == 0 {
+      let r0 = rand(5)
+      let c0 = rand(8)
+      s
+      .add_conditional_format({
+        ranges: [
+          { start: { row: r0, col: c0, }, end: { row: r0 + 1, col: c0 + 2, }, },
+        ],
+        rules: [
+          {
+            kind: Expression("TRUE"),
+            priority: 1,
+            stop_if_true: false,
+            dxf: Some(0),
+          },
+        ],
+      })
+      .unwrap()
+      let ev : @core.CfEvaluator = {
+        eval: fn(_f, _o, at) { Ok(Bool(at.col % 2 == 0)) },
+      }
+      Some((@core.CfPlan::new(s), ev))
+    } else {
+      None
+    }
+    let range : @core.Range = {
+      start: { row: 0, col: 1, },
+      end: { row: 5, col: 8, },
+    }
+    let (cells, runs) = chunk_items(grid_chunk_of(wb, s, range, colors, cf))
+    // セルを 1 つずつ取った塊を並べたもの
+    let one_cells = []
+    let one_runs = []
+    for row in range.start.row..<=range.end.row {
+      for col in range.start.col..<=range.end.col {
+        let at : @core.CellRef = { row, col, }
+        let (c, r) = chunk_items(
+          grid_chunk_of(wb, s, { start: at, end: at, }, colors, cf),
+        )
+        one_cells.append(c)
+        one_runs.append(r)
+      }
+    }
+    assert_eq(cells, one_cells)
+    // runs を 1 セルずつに広げると、1 つずつ取った runs と同じ
+    let spread = []
+    for r in runs {
+      for col in r.1..<=r.2 {
+        spread.push((r.0, col, col, r.3))
+      }
+    }
+    assert_eq(spread, one_runs)
+    // まとめ切っている: 隣り合う 2 件が、同じ行で続く同じ xf でない
+    for i in 1..<runs.length() {
+      let (a, b) = (runs[i - 1], runs[i])
+      assert_false(a.0 == b.0 && a.2 + 1 == b.1 && a.3 == b.3)
+    }
+  }
+}
+
+///|
+fn grid_chunk_of(
+  wb : @core.Workbook,
+  s : @core.Sheet,
+  range : @core.Range,
+  colors : @core.ColorContext,
+  cf : (@core.CfPlan, @core.CfEvaluator)?,
+) -> Json {
+  @view.grid_chunk(wb, s, range, colors, cf)
 }

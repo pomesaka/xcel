@@ -66,6 +66,8 @@ pub fn diff_positional(@core.Workbook, @core.Workbook) -> PositionalDiff
 
 pub fn dump(@core.Workbook) -> String
 
+pub fn each_chunk_cell(@json.Json, (ChunkCell) -> Unit) -> Unit
+
 pub fn edge(@core.Sheet, @core.CellRef, EdgeDir) -> @core.CellRef
 
 pub fn entry_of_cell(@core.Cell?) -> Entry
@@ -111,6 +113,10 @@ pub fn input_text(@core.Workbook, @core.Cell?) -> String
 pub fn is_formula_text(String) -> Bool
 
 pub fn keyed_set_json(sheet~ : String, key~ : String, value~ : String, column~ : String, entry~ : Entry, num_fmt~ : @core.NumFmtSpec?, header~ : HeaderRows?) -> @json.Json
+
+pub fn kind_read_of_cell(@core.Cell?) -> FormulaKindRead?
+
+pub fn kind_read_of_json(@json.Json) -> FormulaKindRead?
 
 pub fn kind_write_of_cell(@core.Cell?) -> FormulaKindWrite?
 
@@ -200,7 +206,7 @@ pub fn ref_insert_point(String, Int32) -> Bool
 
 pub fn resolve_keyed_cells(@core.Workbook, @json.Json) -> Result[@json.Json, String]
 
-pub fn revert_body(String, Array[Written], String) -> SetBody
+pub fn revert_body(String, Array[Written], String, version~ : Int32?) -> SetBody
 
 pub fn row_number_json(Int32) -> @json.Json
 
@@ -245,6 +251,8 @@ pub fn size_route(String) -> @core.Axis?
 pub fn table(@core.Workbook, @core.Sheet, header? : HeaderRows, range? : @core.Range, key? : String) -> Result[Table, ViewError]
 
 pub fn text_table(@core.Workbook, @core.Sheet, header? : HeaderRows, range? : @core.Range, key? : String) -> Result[TextTable, ViewError]
+
+pub fn undo_change(@core.CellRef, Entry, Entry, FormulaKindRead?) -> Result[CellWrite, Unit]
 
 pub fn validation_json(@core.DataValidation, Int32, ev? : @core.ValidationEvaluator) -> @json.Json
 
@@ -359,6 +367,17 @@ pub(all) struct ChangedRow {
 }
 
 #derive(Eq, @debug.Debug)
+pub struct ChunkCell {
+  row : Int32
+  col : Int32
+  text : String
+  fill : String?
+  color : String?
+  flags : Int32
+  border : Int32?
+}
+
+#derive(Eq, @debug.Debug)
 pub(all) struct Column {
   from_col : Int32
   to_col : Int32
@@ -442,6 +461,15 @@ pub(all) enum FormatBody {
   Restore(sheet~ : String, items~ : Array[StyleRestore], client~ : String, base~ : Int32?)
 }
 pub fn FormatBody::to_json(Self) -> @json.Json
+
+#derive(Eq, @debug.Debug)
+pub(all) enum FormulaKindRead {
+  Normal
+  Spill
+  Array
+}
+pub fn FormulaKindRead::to_json(Self) -> @json.Json
+pub fn FormulaKindRead::to_write(Self) -> Result[FormulaKindWrite, Unit]
 
 #derive(Eq, @debug.Debug)
 pub(all) enum FormulaKindWrite {
@@ -555,6 +583,7 @@ pub(all) struct MoveBody {
   moved : Int32?
   client : String
   base : Int32?
+  undoes : Int32?
 }
 pub fn MoveBody::to_json(Self) -> @json.Json
 
@@ -635,6 +664,7 @@ pub(all) struct SetBody {
   cells : Array[CellWrite]
   client : String
   base : Int32?
+  undoes : Int32?
 }
 pub fn SetBody::to_json(Self) -> @json.Json
 
@@ -680,6 +710,7 @@ pub(all) struct SortBody {
   restore : Array[(String, CellWrite)]
   client : String
   base : Int32?
+  undoes : Int32?
 }
 pub fn SortBody::to_json(Self) -> @json.Json
 

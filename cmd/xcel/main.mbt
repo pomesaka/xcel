@@ -21,7 +21,22 @@ async fn main {
     }
   }
   // set、changes、save は動いているサーバーを通す。返事は 2xx でなくても標準出力に出し、終了コードで成否を返す
-  let remote = Ok(parse_remote(args)) catch { e => Err(e) }
+  // set --cells - は、本文の JSON を標準入力から読む
+  let stdin = if reads_stdin(args) {
+    Some(
+      @utf8.decode_lossy(
+        @stdio.stdin.read_all() catch {
+          e => {
+            eprintln(error_json(e))
+            @env.exit(1)
+          }
+        },
+      ),
+    )
+  } else {
+    None
+  }
+  let remote = Ok(parse_remote(args, stdin?)) catch { e => Err(e) }
   match remote {
     Ok(Some(cmd)) => {
       let (out, code, to_stderr) = run_remote(cmd) catch {

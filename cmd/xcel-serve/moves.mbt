@@ -169,25 +169,32 @@ fn apply_move(
     }
   }
   let (mine, theirs) = edits.logs(req.client)
-  let touched : Array[(@core.Sheet, @core.CellRef, @view.Entry)] = []
+  // （シート, 番地, 移動の前の中身, その式の種類）
+  let touched : Array[
+    (@core.Sheet, @core.CellRef, @view.Entry, @view.FormulaKindRead?),
+  ] = []
   // 移動は、中身の変わるセル（元の範囲のセルと、先で置かれるか上書きされるセル）を書き手の記録に入れる
   {
     for p in src.cells_within(mv.from) {
       if mv.moved(src.name(), p.0) is Some(to) {
-        touched.push((src, p.0, human_entry(state, src, p.0)))
-        touched.push((dst, to, human_entry(state, dst, to)))
+        touched.push(
+          (src, p.0, human_entry(state, src, p.0), human_kind(state, src, p.0)),
+        )
+        touched.push(
+          (dst, to, human_entry(state, dst, to), human_kind(state, dst, to)),
+        )
       }
     }
     for o in overwritten {
-      touched.push((dst, o.at, o.entry))
+      touched.push((dst, o.at, o.entry, human_kind(state, dst, o.at)))
     }
   }
   // 相手の記録は、動いたセルの分を先の番地へ移す（相手が書いた中身は先にある）。先の before は移動の前の
   // 先の中身。動かさずに上書きしたセルの記録は、set と同じく外す
   let carried = carry_pending(theirs.cells, mv, key => {
     match state.book.sheet(key.sheet) {
-      Some(s) => human_entry(state, s, key.at)
-      None => Value(Empty)
+      Some(s) => (human_entry(state, s, key.at), human_kind(state, s, key.at))
+      None => (Value(Empty), None)
     }
   })
   let done = match undoing {
@@ -237,6 +244,12 @@ fn apply_move(
   let undo = move_undo(mv, overwritten, after, version, kept is Some(_))
   // 元に戻すときの restore は、移動と同じ版で書く（apply_set が上げた版は下で戻す）
   // restore（エージェントの set と同じく記録を外す）より先に当てる
+  // 記録を変える前に、触るセルの記録を控える（元に戻すときに書き戻す）
+  let records = edits.snapshot(
+    [(mv.from_sheet, mv.from), (mv.to_sheet, dest)],
+    keys=moved.rewritten.map(r => @calc.CellKey::{ sheet: r.sheet, at: r.at, }) +
+      req.restore.map(p => @calc.CellKey::{ sheet: p.0, at: p.1.at, }),
+  )
   theirs.cells.clear()
   for k, v in carried {
     theirs.cells[k] = v
@@ -254,7 +267,7 @@ fn apply_move(
   }
   let undo = { ..undo, expect: Some(expect), }
   for t in touched {
-    mine.track({ sheet: t.0.name(), at: t.1, }, t.2)
+    mine.track({ sheet: t.0.name(), at: t.1, }, t.2, before_kind=t.3, version~)
   }
   // 相手のセルを動かした先は、中身が相手のものなので相手の記録に残し、書き手の記録からは外す（1 つのセルは片方の記録だけ）
   for key, _ in theirs.cells {
@@ -268,15 +281,17 @@ fn apply_move(
         req.client,
         { sheet: r.sheet, at: r.at, },
         Formula(@formula.display_formula(r.before)),
+        // 綴りだけが変わり、式の種類は今のセルと同じ
+        before_kind=@view.kind_read_of_cell(
+          state.book.sheet(r.sheet).bind(s => s.get(r.at)),
+        ),
         changed=true,
+        version~,
       )
     }
   }
-  if undoing is Some(_) {
-    for log in edits.both_logs() {
-      log.drop_undone(state)
-    }
-  }
+  // 元に戻す移動なら、移動の前の記録（最初の中身と版）を書き戻す。元に戻した移動を新しい変更として残さない
+  edits.keep_records(version, records, undoes=req.undoes, state)
   let comments_moved = comments.move_range(mv)
   edits.version = version
   edits.shifted(version, Move(mv, restoring=undoing is Some(_)))
@@ -404,30 +419,33 @@ fn move_undo(
     },
     client: "",
     base: Some(version),
+    undoes: Some(version),
   }
 }
 
 ///|
 /// エージェントの移動 mv の後の、人の変更の記録。動いたセルの記録は先の番地へ移し、before を移動の前の先の中身
-/// （dest_before）にする。動かずに上書きされたセルの記録は外す。ほかの記録はそのまま。
+/// （dest_before。中身とその式の種類）にする。版は動く前の記録のまま（中身を書いたのは記録の書き手で、移動した書き手でない）。
+/// 動かずに上書きされたセルの記録は外す。ほかの記録はそのまま。
 fn carry_pending(
-  pending : Map[@calc.CellKey, @view.Entry],
+  pending : Map[@calc.CellKey, Tracked],
   mv : @core.RangeMove,
-  dest_before : (@calc.CellKey) -> @view.Entry,
-) -> Map[@calc.CellKey, @view.Entry] {
-  let out : Map[@calc.CellKey, @view.Entry] = Map([])
-  let carried : Array[@calc.CellKey] = []
-  for key, before in pending {
+  dest_before : (@calc.CellKey) -> (@view.Entry, @view.FormulaKindRead?),
+) -> Map[@calc.CellKey, Tracked] {
+  let out : Map[@calc.CellKey, Tracked] = Map([])
+  let carried : Array[(@calc.CellKey, Int32)] = []
+  for key, t in pending {
     match mv.moved(key.sheet, key.at) {
-      Some(to) => carried.push({ sheet: mv.to_sheet, at: to, })
+      Some(to) => carried.push(({ sheet: mv.to_sheet, at: to, }, t.version))
       None =>
         if !mv.overwritten(key.sheet, key.at) && !out.contains(key) {
-          out[key] = before
+          out[key] = t
         }
     }
   }
-  for key in carried {
-    out[key] = dest_before(key)
+  for c in carried {
+    let (before, before_kind) = dest_before(c.0)
+    out[c.0] = { before, before_kind, version: c.1, }
   }
   out
 }

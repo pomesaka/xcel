@@ -350,3 +350,23 @@ test "model: 書く面は、コメントの置き場（<ブック>.xcel.json）�
     true,
   )
 }
+
+///|
+test "keeps_undo: 解決の帯は、その帯の「元に戻す」だけが残し、ほかの操作で消える" {
+  // (名前, 操作, 帯のコメント, 残すか)
+  let cases : Array[(String, CommentAction, String?, Bool)] = [
+    ("帯の元に戻す", Reopen("c1"), Some("c1"), true),
+    (
+      "ほかのコメントを未解決に戻す",
+      Reopen("c2"),
+      Some("c1"),
+      false,
+    ),
+    ("帯を閉じる", UndoClose, Some("c1"), false),
+    ("一覧の切り替え", Filter(resolved=true), Some("c1"), false),
+    ("帯が無い", Reopen("c1"), None, false),
+  ]
+  for c in cases {
+    assert_eq(keeps_undo(c.1, c.2), c.3, msg=c.0)
+  }
+}

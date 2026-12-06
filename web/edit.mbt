@@ -327,7 +327,8 @@ fn hit_index(
 
 ///|
 /// 番号 i を見せるためのスクロール量。固定した部分（frozen_px）の後ろ、長さ view の中に収まるよう、cur から最小限だけ動かす。
-/// 固定した番号はスクロールに依らず見えるので cur のまま。
+/// 固定した番号はスクロールに依らず見えるので cur のまま。格子より先の番号は最後の番号にする（選ぶ側も格子の端に
+/// 丸める。select_in_grid）。
 fn scroll_to_show(
   axis : Axis,
   frozen : Int32,
@@ -335,6 +336,7 @@ fn scroll_to_show(
   view : Double,
   cur : Double,
 ) -> Double {
+  let i = @cmp.minimum(i, axis.count() - 1)
   if i < frozen {
     return cur
   }
@@ -371,6 +373,7 @@ fn scroll_to_keep(
 
 ///|
 /// 番号 i を、長さ view の固定した部分（frozen）の後ろの真ん中に置くスクロール量。固定した番号は cur のまま。
+/// 格子より先の番号は最後の番号にする（scroll_to_show と同じ）。
 fn scroll_to_center(
   axis : Axis,
   frozen : Int32,
@@ -378,6 +381,7 @@ fn scroll_to_center(
   view : Double,
   cur : Double,
 ) -> Double {
+  let i = @cmp.minimum(i, axis.count() - 1)
   if i < frozen {
     return cur
   }
@@ -405,7 +409,7 @@ priv enum Step {
   /// fit）高さの歩で、値と同じ 1 歩で戻す。元に戻すは高さを戻してから値を、やり直すは値を書いてから高さを送る。
   /// 高さの本文は行の番号を持つので、並びが古くなれば pop_sendable が、シートの編集では apply_sheet_edit が fit だけを外し、
   /// 値の歩は残す
-  Write(sheet~ : String, written~ : Array[@view.Written], fit~ : LineStep?)
+  Write(WriteStep)
   /// 書式の変更（POST /api/format の返事の formatted）。
   Format(sheet~ : String, restyled~ : Array[Restyled])
   /// 範囲の移動（⌘X と ⌘V）。持つのは POST /api/move の返事の undo（逆向きの移動の本文）で、戻すときはそのまま送る。
@@ -420,6 +424,26 @@ priv enum Step {
   /// 行と列の挿入、削除、隠す、大きさ（見出しのメニューとドラッグ）。送る本文の並びを持ち、戻すときは順に送る。
   /// 行の番号を持つので、そのシートのほかの行の編集で捨てる
   Lines(LineStep)
+}
+
+///|
+/// 値と式の書き込みの 1 歩（Step::Write）。組むのは write_step_of_reply だけで、ほかは { ..w, … } で欄を替える。
+priv struct WriteStep {
+  sheet : String
+  written : Array[@view.Written]
+  /// written を返した書き込みの版。戻す本文の undoes に入れ、サーバーがその書き込みの前の変更の記録を書き戻す
+  version : Int32
+  fit : LineStep?
+}
+
+///|
+/// POST /api/set の返事から書き込みの 1 歩を作る。1 つも書いていなければ None。
+fn write_step_of_reply(reply : Json) -> WriteStep? {
+  let (sheet, written) = @view.written_of_reply(reply)
+  guard !written.is_empty() && field(reply, "version") is Some(Number(v, ..)) else {
+    return None
+  }
+  Some({ sheet, written, version: v.to_int(), fit: None, })
 }
 
 ///|
@@ -561,7 +585,7 @@ fn Api::fail_text(self : Api, status : Int32, why : String) -> String {
 /// この 1 歩を戻すときに送る口。
 fn Step::api(self : Step) -> Api {
   match self {
-    Write(..) => SetApi
+    Write(_) => SetApi
     Format(..) => FormatApi
     Move(_) => MoveBackApi
     Filter(..) => FilterApi
@@ -603,12 +627,7 @@ fn step_of_reply(api : Api, reply : Json) -> Step? {
       _ => None
     }
   }
-  let (sheet, written) = @view.written_of_reply(reply)
-  if written.is_empty() {
-    None
-  } else {
-    Some(Write(sheet~, written~, fit=None))
-  }
+  write_step_of_reply(reply).map(w => Write(w))
 }
 
 ///|
@@ -623,9 +642,9 @@ fn with_fit(
   layout~ : Int32,
 ) -> Step {
   match write {
-    Write(sheet~, written~, ..) =>
+    Write(w) =>
       match line_step_of_reply(path, body, reply, layout~) {
-        Some(l) => Write(sheet~, written~, fit=Some(l))
+        Some(l) => Write({ ..w, fit: Some(l), })
         None => write
       }
     _ => write
@@ -636,7 +655,7 @@ fn with_fit(
 /// fit を外した歩。値の書き込みでなければそのまま。
 fn Step::without_fit(self : Step) -> Step {
   match self {
-    Write(sheet~, written~, ..) => Write(sheet~, written~, fit=None)
+    Write(w) => Write({ ..w, fit: None, })
     _ => self
   }
 }
@@ -670,8 +689,8 @@ fn format_step_of_reply(reply : Json) -> Step? {
 /// 元に戻した返事の step を渡すと、やり直しになる。
 fn revert_request(step : Step, client : String) -> Json {
   match step {
-    Write(sheet~, written~, ..) =>
-      @view.revert_body(sheet, written, client).to_json()
+    Write(w) =>
+      @view.revert_body(w.sheet, w.written, client, version=Some(w.version)).to_json()
     Format(sheet~, restyled~) =>
       @view.FormatBody::Restore(
         sheet~,
@@ -753,12 +772,20 @@ fn skipped_text(reply : Json) -> String {
   for r in reasons {
     let ats = list.filter_map(s => {
       match (field(s, "why"), field(s, "at")) {
+        // ほかで変わったセルは、今の中身も言う（何に変わったので戻さなかったかが分かる）
+        (Some(String("changed")), Some(String(a))) if r.0 == "changed" =>
+          Some(
+            a +
+            field(s, "now")
+            .map(n => "（今は " + entry_text(n) + "）")
+            .unwrap_or(""),
+          )
         (Some(String(w)), Some(String(a))) if w == r.0 => Some(a)
         _ => None
       }
     })
     if !ats.is_empty() {
-      parts.push(r.1 + ats.join("、"))
+      parts.push(r.1 + cells_listed(ats))
     }
   }
   // 理由を知らない項目（invalid など）は、サーバーの message を添えて出す
@@ -776,6 +803,20 @@ fn skipped_text(reply : Json) -> String {
     parts.push("書けなかったセル: " + others.join("、"))
   }
   parts.join("。")
+}
+
+///|
+/// 断りの文に並べるセルの数。超えた分は「ほか N セル」にする（数千のセルの貼り付けで帯を埋めない）
+const SKIPPED_SHOWN : Int32 = 3
+
+///|
+/// セルの並びを、先頭の SKIPPED_SHOWN 件と残りの件数の文にする。
+fn cells_listed(ats : Array[String]) -> String {
+  if ats.length() <= SKIPPED_SHOWN {
+    return ats.join("、")
+  }
+  ats[:SKIPPED_SHOWN].join("、") +
+  " ほか \{ats.length() - SKIPPED_SHOWN} セル"
 }
 
 ///|
@@ -868,7 +909,7 @@ fn History::shift_lines(
     for step in list {
       match step {
         // 値と高さの歩の高さ（fit）は、行の番号をずらさずに残す。行の歩と同じく、送るときに pop_sendable が並びで決める
-        Write(sheet=home, written~, fit~) => {
+        Write({ sheet: home, written, .. } as ws) => {
           let moved = []
           for w in written {
             guard shifted(home, w.at) is Some(at) else { break }
@@ -880,7 +921,7 @@ fn History::shift_lines(
             })
           }
           if moved.length() == written.length() {
-            out.push(Write(sheet=home, written=moved, fit~))
+            out.push(Write({ ..ws, written: moved, }))
           }
         }
         Format(sheet=home, restyled~) => {
@@ -933,7 +974,7 @@ fn Step::rows_base(self : Step) -> Int32? {
     Sort(b) => b.base
     // 画面が作る移動の本文（revert_request）は base を持たない。shift_lines が編集したシートで捨てる
     Move(b) => b.base
-    Write(..) | Format(..) | Filter(..) => None
+    Write(_) | Format(..) | Filter(..) => None
   }
 }
 
@@ -954,7 +995,7 @@ fn History::pop_sendable(
   let mut dropped = 0
   while list.pop() is Some(step) {
     // 値の歩に付けた高さの歩（fit）は、並びが古ければ高さだけを外して値の歩を送る（捨てた数には入れない）
-    if step is Write(fit=Some(l), ..) &&
+    if step is Write({ fit: Some(l), .. }) &&
       l.layout < layout &&
       !same.contains(l.layout) {
       return (Some(step.without_fit()), dropped)
@@ -1040,17 +1081,18 @@ fn History::apply_sheet_edit(
   let fix = fn(list : Array[Step]) -> Array[Step] {
     list.filter_map(step => {
       match step {
-        Write(sheet=home, written~, ..) =>
+        Write({ sheet: home, written, .. } as ws) =>
           home_after(home).map(sheet => {
-            Write(
-              sheet~,
-              written=written.map(w => {
+            Write({
+              ..ws,
+              sheet,
+              written: written.map(w => {
                 ..w,
                 before: entry(home, w.before),
                 after: entry(home, w.after),
               }),
-              fit=None,
-            )
+              fit: None,
+            })
           })
         Format(sheet=home, restyled~) =>
           home_after(home).map(sheet => Format(sheet~, restyled~))

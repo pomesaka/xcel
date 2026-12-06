@@ -175,7 +175,7 @@ pub fn Workbook::delete_lines(
     _ if edit.across() is Band(..) =>
       target.rows.each(fn(row, d) {
         let cells = RowCells::new()
-        for p in d.cells.iter() {
+        for p in d.cells.iter(target.blanks) {
           if gone(row, p.0) {
             cells.set(p.0, p.1)
           }
@@ -193,10 +193,11 @@ pub fn Workbook::delete_lines(
     Cols =>
       target.rows.each(fn(row, d) {
         let cells = RowCells::new()
-        for p in d.cells.iter() {
-          if p.0 >= at && p.0 < at + count {
-            cells.set(p.0, p.1)
+        for p in d.cells.iter_from(at, target.blanks) {
+          if p.0 >= at + count {
+            break
           }
+          cells.set(p.0, p.1)
         }
         if !cells.is_empty() {
           lines.push((row, { info: None, cells, }))
@@ -292,11 +293,15 @@ pub fn Workbook::undo_delete(
     // 動いていないので触らない（削除の後に書いたものを上書きしない）
     _ if insert.across() is Band(..) => {
       target.rows.each(fn(row, data) {
-        let added = data.cells.cols.filter(col => {
-          let c : CellRef = { row, col, }
-          let p = insert.pos(c)
-          p >= at && p < at + count && insert.in_band(c)
-        })
+        let added = data.cells
+          .iter(target.blanks)
+          .map(p => p.0)
+          .filter(col => {
+            let c : CellRef = { row, col, }
+            let p = insert.pos(c)
+            p >= at && p < at + count && insert.in_band(c)
+          })
+          .collect()
         for c in added {
           data.cells.remove(c)
         }
@@ -304,7 +309,7 @@ pub fn Workbook::undo_delete(
       for p in d.lines {
         match target.rows.get(p.0) {
           Some(data) =>
-            for c in p.1.cells.iter() {
+            for c in p.1.cells.iter(target.blanks) {
               data.cells.set(c.0, c.1)
             }
           None => target.rows.set(p.0, { info: None, cells: p.1.cells.copy(), })
@@ -322,7 +327,11 @@ pub fn Workbook::undo_delete(
     Cols => {
       // 足した列に写した書式を消してから、消えた列のセルを置く
       target.rows.each(fn(_, data) {
-        let added = data.cells.cols.filter(c => c >= at && c < at + count)
+        let added = data.cells
+          .iter_from(at, target.blanks)
+          .map(p => p.0)
+          .take_while(c => c < at + count)
+          .collect()
         for c in added {
           data.cells.remove(c)
         }
@@ -330,7 +339,7 @@ pub fn Workbook::undo_delete(
       for p in d.lines {
         match target.rows.get(p.0) {
           Some(data) =>
-            for c in p.1.cells.iter() {
+            for c in p.1.cells.iter(target.blanks) {
               data.cells.set(c.0, c.1)
             }
           None => target.rows.set(p.0, { info: None, cells: p.1.cells.copy(), })
@@ -359,16 +368,11 @@ pub fn Workbook::undo_delete(
   }
   // 書き戻した行か列の式も、書き換わった式として計算し直させる
   for p in d.lines {
-    for c in p.1.cells.iter() {
+    for c in p.1.cells.content() {
       if c.1.formula is Some(_) {
         report.rewritten.push((target.name, { row: p.0, col: c.0, }))
       }
     }
   }
   Ok((report, skipped))
-}
-
-///|
-fn RowCells::copy(self : RowCells) -> RowCells {
-  { cols: self.cols.copy(), cells: self.cells.copy(), }
 }

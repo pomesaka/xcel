@@ -338,7 +338,7 @@ fn CfPlan::value_counts(
   let m : Map[String, Int32] = Map([])
   let seen : Map[CellRef, Bool] = Map([])
   for r in self.entries[i].0.ranges {
-    for p in sheet.cells() {
+    for p in sheet.content_cells() {
       let (at, cell) = p
       if r.contains(at) && !seen.contains(at) {
         seen.set(at, true)

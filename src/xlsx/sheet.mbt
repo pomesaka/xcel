@@ -89,9 +89,6 @@ fn[P : PartSource] read_sheet(
   }
   let mut first_chunk = true
   let shared : SharedFormulas = { groups: {}, members: {}, }
-  // 書式だけのセル（値も式も無いセル）を、書式の番号ごとに 1 つの Cell で共有する。
-  // 実際のブックでは、セルの大半が塗りや罫線だけのセルだった。Cell は書き換えられないので、共有しても見え方は変わらない
-  let blanks : Map[Int32, @core.Cell] = Map([])
   let mut row = -1
   let mut col = -1
   let mut cell : CellState? = None
@@ -218,7 +215,7 @@ fn[P : PartSource] read_sheet(
               // 型の無い空要素は値も式も無いセル（finish_cell で Empty になる）。実際のブックではセルの 98% がこれなので、
               // CellState と StringBuilder を作らずに置く
               if tag.self_closing && t_attr is None {
-                model(part, sheet.set(at, blank_cell(blanks, style)))
+                model(part, sheet.set(at, sheet.blank(style)))
                 continue
               }
               let c : CellState = {
@@ -235,9 +232,7 @@ fn[P : PartSource] read_sheet(
                 path: [],
               }
               if tag.self_closing {
-                finish_cell(
-                  part, sheet, c, strings, shared, date_system, blanks,
-                )
+                finish_cell(part, sheet, c, strings, shared, date_system)
               } else {
                 cell = Some(c)
               }
@@ -269,7 +264,7 @@ fn[P : PartSource] read_sheet(
         match cell {
           Some(c) =>
             if tag_local(name) == b"c" && c.path.is_empty() {
-              finish_cell(part, sheet, c, strings, shared, date_system, blanks)
+              finish_cell(part, sheet, c, strings, shared, date_system)
               cell = None
             } else {
               c.path.pop() |> ignore
@@ -308,20 +303,8 @@ fn[P : PartSource] read_sheet(
   }
   expand_shared(part, sheet, shared)
   read_cell_notes(archive, part, sheet)
+  sheet.shrink_to_fit()
   shared
-}
-
-///|
-/// 値も式も無い、書式だけのセル。書式の番号ごとに 1 つの Cell を共有する（Cell は書き換えられないので、共有しても見え方は変わらない）。
-fn blank_cell(blanks : Map[Int32, @core.Cell], style : Int32) -> @core.Cell {
-  match blanks.get(style) {
-    Some(b) => b
-    None => {
-      let b : @core.Cell = @core.Cell::new(Empty, style~)
-      blanks[style] = b
-      b
-    }
-  }
 }
 
 ///|
@@ -541,7 +524,6 @@ fn finish_cell(
   strings : SharedStrings,
   shared : SharedFormulas,
   date_system : @core.DateSystem,
-  blanks : Map[Int32, @core.Cell],
 ) -> Unit raise XlsxError {
   let v = c.value.to_string()
   guard c.kind is ("n" | "s" | "b" | "e" | "str" | "inlineStr" | "d") else {
@@ -617,7 +599,7 @@ fn finish_cell(
       Some(@core.Formula::normal(text.to_string()))
   }
   let cell : @core.Cell = match (value, formula) {
-    (Empty, None) => blank_cell(blanks, c.style)
+    (Empty, None) => sheet.blank(c.style)
     _ => {
       // 読みは、式の無い文字のセルだけが持つ（式の結果の文字に <rPh> は無い）
       let phonetic = match (value, formula, c.kind) {

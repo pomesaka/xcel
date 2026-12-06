@@ -49,8 +49,8 @@ priv struct CommentPanel {
   mut show_resolved : Bool
   /// 一覧を開いているシートだけにするか
   mut this_sheet : Bool
-  /// 解決にした直後のコメントの id。一覧の上に「元に戻す」を出す
-  mut undo : String?
+  /// 解決にした直後のコメント。一覧の上に「元に戻す」を出し、次の操作（keeps_undo）か UNDO_SHOWN_MS で消す
+  mut undo : ResolvedNote?
   mut load : CommentsLoad
   mut sending : Sending?
   /// 最後に送れなかった理由（送る欄の上に出す）。送り直すか、別の画面へ移ると消す
@@ -225,7 +225,7 @@ fn CommentPanel::list_model(
   o["n_open"] = Json::number(n_open.to_double())
   o["n_resolved"] = Json::number((pool.length() - n_open).to_double())
   o["total"] = Json::number(self.book.items.length().to_double())
-  match self.undo.bind(id => self.book.items.search_by(c => c.id == id)) {
+  match self.undo.bind(u => self.book.items.search_by(c => c.id == u.id)) {
     Some(i) => {
       let c = self.book.items[i]
       o["undo"] = {
@@ -378,5 +378,26 @@ fn comment_store(file : String) -> String {
     ""
   } else {
     file + ".xcel.json"
+  }
+}
+
+///|
+/// 解決にした直後の「〈範囲〉を解決にした 元に戻す」の帯。1 回の解決ごとに作り、時間で消すときは同じ帯かを
+/// physical_equal で見る（同じコメントを解決し直した後の帯を、前の時間で消さない）。
+priv struct ResolvedNote {
+  id : String
+}
+
+///|
+/// 解決の帯を出しておく時間（ミリ秒）。読む間は消えず、関係の無い後の操作で戻す口が残り続けない長さ
+const UNDO_SHOWN_MS : Double = 10000.0
+
+///|
+/// パネルの操作 action の後も、解決の帯 undo（解決にしたコメントの id）を残すか。帯の「元に戻す」だけが残し、
+/// ほかの操作（帯を閉じる、一覧の切り替え、ほかのコメントを開くなど）は次の操作として帯を消す。
+fn keeps_undo(action : CommentAction, undo : String?) -> Bool {
+  match (action, undo) {
+    (Reopen(id), Some(u)) => id == u
+    _ => false
   }
 }

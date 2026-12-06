@@ -105,8 +105,8 @@ let commands : Array[(String, String, String)] = [
     "resave", "xcel resave <in> <out>", "読んで何も変えずに書く（往復の確かめ）",
   ),
   (
-    "set", "xcel set <book> [--sheet S] <A1> <値|=式> | xcel set <book> [--sheet S] --key 見出し=値 --column 見出し [--header-rows N|N:M] <値|=式>",
-    "動いている xcel-serve を通して 1 つのセルに書く（'12 は文字の 12）。--key は、キーの欄がその値の行の、--column の欄に書く",
+    "set", "xcel set <book> [--sheet S] <A1> <値|=式> | xcel set <book> [--sheet S] --cells '{\"A1\": \"値\", \"B2\": \"=式\"}' | xcel set <book> [--sheet S] --cells - （JSON を標準入力から） | xcel set <book> [--sheet S] --key 見出し=値 --column 見出し [--header-rows N|N:M] <値|=式>",
+    "動いている xcel-serve を通して 1 つのセルに書く（'12 は文字の 12）。--cells は番地と値の JSON で複数のセルを 1 回で書く。--key は、キーの欄がその値の行の、--column の欄に書く",
   ),
   (
     "format", "xcel format <book> [--sheet S] <A1:B2> [--num-fmt 書式] [--bold|--no-bold] [--fill #RRGGBB|none] [--align general|left|center|right]",

@@ -92,6 +92,10 @@ extern "js" fn request_frame(f : () -> Unit) -> Unit = "(f) => requestAnimationF
 extern "js" fn now() -> Double = "() => performance.now()"
 
 ///|
+/// ms ミリ秒の後に f を 1 回呼ぶ。
+extern "js" fn set_timeout(ms : Double, f : () -> Unit) -> Unit = "(ms, f) => { setTimeout(() => f(), ms); }"
+
+///|
 extern "js" fn fetch_text(
   url : String,
   token : String,
@@ -455,8 +459,8 @@ extern "js" fn setup_notice(on_go : () -> Unit, on_close : () -> Unit) -> Unit =
   #|}
 
 ///|
-/// 帯の知らせを出すか隠す。go が空ならボタンを出さない（消したシートのように移れないとき）。
-/// 帯の高さが変わりうるので、格子の上端（--band-h）を合わせ直す。
+/// 帯の下に浮く知らせを出すか隠す。go が空ならボタンを出さない（消したシートのように移れないとき）。
+/// 帯の流れの外にあるので、出し入れで帯の高さと格子の位置は変わらない。
 extern "js" fn set_notice(show : Bool, text : String, go : String) -> Unit =
   #|(show, text, go) => {
   #|  const n = document.getElementById("notice");
@@ -465,28 +469,30 @@ extern "js" fn set_notice(show : Bool, text : String, go : String) -> Unit =
   #|  const b = document.getElementById("notice-go");
   #|  b.textContent = go;
   #|  b.hidden = go === "";
-  #|  window.dispatchEvent(new Event("resize"));
   #|}
 
 ///|
-/// エージェントの変更のパネルの操作を受ける。on_action(kind, i): toggle（帯のボタンと ⌘⌥A）、row（i は行の番号）、
-/// seen、close。⌘⌥A（Ctrl+Alt+A）は、どこに focus があっても受ける（Option で e.key が変わるので e.code で見る）。
-extern "js" fn setup_agent_panel(on_action : (String, Int32) -> Unit) -> Unit =
+/// エージェントの変更のパネルの操作を受ける。on_action(kind, i, j): toggle（帯のボタンと ⌘⌥A）、row（i は行の番号）、
+/// expand（i の行を開くか閉じる）、cell（i の行の j 番目のセル）、seen、close。
+/// ⌘⌥A（Ctrl+Alt+A）は、どこに focus があっても受ける（Option で e.key が変わるので e.code で見る）。
+extern "js" fn setup_agent_panel(
+  on_action : (String, Int32, Int32) -> Unit,
+) -> Unit =
   #|(on_action) => {
-  #|  document.getElementById("agent-toggle").onclick = () => on_action("toggle", 0);
+  #|  document.getElementById("agent-toggle").onclick = () => on_action("toggle", 0, 0);
   #|  window.addEventListener("keydown", (e) => {
   #|    if (e.code === "KeyA" && e.altKey && (e.metaKey || e.ctrlKey) && !e.shiftKey) {
-  #|      e.preventDefault(); e.stopPropagation(); on_action("toggle", 0);
+  #|      e.preventDefault(); e.stopPropagation(); on_action("toggle", 0, 0);
   #|    }
   #|  }, true);
   #|  const p = document.getElementById("agent-changes");
   #|  p.addEventListener("click", (e) => {
-  #|    const row = e.target.closest("[data-i]");
-  #|    if (row) return on_action("row", Number(row.dataset.i));
-  #|    if (e.target.closest("#agent-seen")) return on_action("seen", 0);
-  #|    if (e.target.closest(".close")) return on_action("close", 0);
+  #|    const t = e.target.closest("[data-act]");
+  #|    if (t) return on_action(t.dataset.act, Number(t.dataset.i), Number(t.dataset.j ?? 0));
+  #|    if (e.target.closest("#agent-seen")) return on_action("seen", 0, 0);
+  #|    if (e.target.closest(".close")) return on_action("close", 0, 0);
   #|  });
-  #|  p.addEventListener("keydown", (e) => { if (e.key === "Escape") { e.preventDefault(); on_action("close", 0); } });
+  #|  p.addEventListener("keydown", (e) => { if (e.key === "Escape") { e.preventDefault(); on_action("close", 0, 0); } });
   #|}
 
 ///|
@@ -513,19 +519,49 @@ extern "js" fn render_agent_panel(model : String, focus : Bool) -> Unit =
   #|  else if (m.state === "failed") { const d = msg("agent-error", m.error); d.setAttribute("role", "alert"); list.replaceChildren(d); }
   #|  else if (!m.rows.length) list.replaceChildren(msg("agent-empty", "見ていないエージェントの変更は無い"));
   #|  else {
+  #|    // 描き直しで focus を失わないよう、focus のあったボタンの data を控えて戻す
+  #|    const had = document.activeElement && list.contains(document.activeElement) ? document.activeElement.dataset : null;
+  #|    const key = had ? `${had.act}/${had.i}/${had.j ?? ""}` : "";
+  #|    const btn = (cls, act, i, j, kids) => {
+  #|      const b = document.createElement("button");
+  #|      b.type = "button"; b.className = cls; b.dataset.act = act; b.dataset.i = String(i);
+  #|      if (j != null) b.dataset.j = String(j);
+  #|      b.append(...kids); return b;
+  #|    };
+  #|    const span = (cls, text) => { const s = document.createElement("span"); s.className = cls; s.textContent = text; return s; };
   #|    const ul = document.createElement("ul");
   #|    ul.className = "agent-rows";
   #|    m.rows.forEach((r, i) => {
   #|      const li = document.createElement("li");
-  #|      const b = document.createElement("button");
-  #|      b.type = "button"; b.className = "agent-row"; b.dataset.i = String(i);
-  #|      const at = document.createElement("span"); at.className = "agent-place"; at.textContent = r.place;
-  #|      const what = document.createElement("span"); what.className = "agent-what"; what.textContent = r.what;
-  #|      b.append(at, what);
-  #|      li.append(b);
+  #|      const head = document.createElement("div"); head.className = "agent-head";
+  #|      head.append(btn("agent-row", "row", i, null, [span("agent-place", r.place), span("agent-what", r.what)]));
+  #|      if (r.expandable) {
+  #|        const x = btn("btn ghost icon agent-expand", "expand", i, null, []);
+  #|        x.innerHTML = '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>';
+  #|        x.setAttribute("aria-expanded", String(r.expanded));
+  #|        x.setAttribute("aria-label", `${r.place} をセルごとに見る`);
+  #|        head.append(x);
+  #|      }
+  #|      if (r.revertible) {
+  #|        const u = btn("btn ghost agent-revert", "revert", i, null, ["元に戻す"]);
+  #|        u.setAttribute("aria-label", `${r.place} を Claude が書く前に戻す`);
+  #|        head.append(u);
+  #|      }
+  #|      li.append(head);
+  #|      if (r.expanded) {
+  #|        const sub = document.createElement("ul"); sub.className = "agent-cells";
+  #|        r.cells.forEach((c, j) => {
+  #|          const ci = document.createElement("li");
+  #|          ci.append(btn("agent-cell", "cell", i, j, [span("agent-place", c.place), span("agent-what", c.what)]));
+  #|          sub.append(ci);
+  #|        });
+  #|        if (r.more) { const mi = document.createElement("li"); mi.append(span("agent-more", `ほか ${r.more.toLocaleString("en-US")} セル`)); sub.append(mi); }
+  #|        li.append(sub);
+  #|      }
   #|      ul.append(li);
   #|    });
   #|    list.replaceChildren(ul);
+  #|    if (key) { const [a, i, j] = key.split("/"); list.querySelector(`[data-act="${a}"][data-i="${i}"]${j ? `[data-j="${j}"]` : ""}`)?.focus(); }
   #|  }
   #|  if (focus && m.open) document.getElementById("agent-title").focus();
   #|}
@@ -546,6 +582,11 @@ extern "js" fn stroke_rect(
   lw : Double,
 ) -> Unit =
   #|(ctx, x, y, w, h, color, lw) => { ctx.strokeStyle = color; ctx.lineWidth = lw; ctx.strokeRect(x, y, w, h); }
+
+///|
+/// 打っている間の衝突の印（#clash）に文を出す。空なら隠す。
+extern "js" fn show_clash(text : String) -> Unit =
+  #|(text) => { const el = document.getElementById("clash"); el.textContent = text; el.hidden = text === ""; }
 
 ///|
 /// 数式バーの文字だけを書く。編集していない間、editor は空のまま置く（打った文字で中身を置き換えるため）。

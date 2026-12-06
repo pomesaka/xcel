@@ -181,7 +181,7 @@ pub fn Workbook::apply_row_order(
     }
   }
   let single = (r : Range) => r.start == r.end
-  for p in s.cells() {
+  for p in s.content_cells() {
     let (at, cell) = p
     match cell.formula {
       Some({ kind: Array(r) | Spill(r), .. }) if !single(r) && r.overlaps(range) =>

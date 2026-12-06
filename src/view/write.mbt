@@ -1,6 +1,6 @@
 ///|
 /// POST /api/set の本文の形。画面、CLI、サーバー（とそのテスト）が、ここの関数で作って読む。
-/// 本文の JSON: {"sheet": 名前, "cells": [{"at": "B3", Entry の JSON の欄, "kind"?: "normal" | "spill", "expect"?: Entry, "num_fmt"?: 番号か書式の文字, "style"?: 番号, "style_expect"?: 番号, "style_set"?: 番号}], "client"?: 文字, "base"?: 版}
+/// 本文の JSON: {"sheet": 名前, "cells": [{"at": "B3", Entry の JSON の欄, "kind"?: "normal" | "spill", "expect"?: Entry, "num_fmt"?: 番号か書式の文字, "style"?: 番号, "style_expect"?: 番号, "style_set"?: 番号}], "client"?: 文字, "base"?: 版, "undoes"?: 元に戻す書き込みの版}
 
 ///|
 /// 1 つのセルへの書き込み。expect があれば、今の中身が expect のときだけ書く（元に戻すが、ほかで変わったセルを上書きしないため）。
@@ -53,6 +53,80 @@ pub fn kind_write_of_cell(cell : @core.Cell?) -> FormulaKindWrite? {
 }
 
 ///|
+/// 変更の記録に残す、書く前の式の種類（changes の before_kind）。@core.FormulaKind の種類だけの写しで、範囲は持たない
+/// （記録は行の編集で番地がずれるが、範囲は合わせない）。FormulaKindWrite と違い、POST /api/set で書けない配列数式も持つ。
+/// 記録から元に戻す人は、Array のセルを set で書き戻せないと知る。
+#derive(Eq, Debug)
+pub(all) enum FormulaKindRead {
+  Normal
+  Spill
+  Array
+}
+
+///|
+pub fn FormulaKindRead::to_json(self : FormulaKindRead) -> Json {
+  match self {
+    Normal => Json::string("normal")
+    Spill => Json::string("spill")
+    Array => Json::string("array")
+  }
+}
+
+///|
+pub fn kind_read_of_json(j : Json) -> FormulaKindRead? {
+  match j {
+    String("normal") => Some(Normal)
+    String("spill") => Some(Spill)
+    String("array") => Some(Array)
+    _ => None
+  }
+}
+
+///|
+/// セルの式の種類。式が無ければ None。
+pub fn kind_read_of_cell(cell : @core.Cell?) -> FormulaKindRead? {
+  match cell {
+    Some({ formula: Some({ kind: Normal, .. }), .. }) => Some(Normal)
+    Some({ formula: Some({ kind: Spill(_), .. }), .. }) => Some(Spill)
+    Some({ formula: Some({ kind: Array(_), .. }), .. }) => Some(Array)
+    _ => None
+  }
+}
+
+///|
+/// set で書き戻すときの種類。配列数式は set で書けないので Err。
+pub fn FormulaKindRead::to_write(
+  self : FormulaKindRead,
+) -> Result[FormulaKindWrite, Unit] {
+  match self {
+    Normal => Ok(Normal)
+    Spill => Ok(Spill)
+    Array => Err(())
+  }
+}
+
+///|
+/// 変更の記録の 1 セル（changes の at、before、after、before_kind）を、書く前の中身へ戻す書き込み。式は書く前の種類で
+/// 書き戻し、after を expect に付ける（その後にほかで変わったセルはサーバーが書かずに skipped で返す）。
+/// 前が配列数式なら set で書けないので Err。
+pub fn undo_change(
+  at : @core.CellRef,
+  before : Entry,
+  after : Entry,
+  before_kind : FormulaKindRead?,
+) -> Result[CellWrite, Unit] {
+  let kind = match before_kind {
+    Some(k) =>
+      match k.to_write() {
+        Ok(w) => Some(w)
+        Err(e) => return Err(e)
+      }
+    None => None
+  }
+  Ok({ at, entry: before, expect: Some(after), style: None, kind, })
+}
+
+///|
 /// 書き込みでセルの書式をどう変えるか。
 #derive(Eq, Debug)
 pub(all) enum StyleWrite {
@@ -73,6 +147,9 @@ pub(all) struct SetBody {
   cells : Array[CellWrite]
   client : String
   base : Int32?
+  /// 元に戻す本文なら、元に戻す書き込みの版（その書き込みの返事の version）。サーバーは、その書き込みで控えた
+  /// 変更の記録を、元に戻したセルについて書き戻す（範囲の移動と並べ替えの undoes と同じ）
+  undoes : Int32?
 }
 
 ///|
@@ -110,6 +187,9 @@ pub fn SetBody::to_json(self : SetBody) -> Json {
   }
   if self.base is Some(b) {
     o["base"] = Json::number(b.to_double())
+  }
+  if self.undoes is Some(v) {
+    o["undoes"] = Json::number(v.to_double())
   }
   Json::object(o)
 }
@@ -234,7 +314,15 @@ pub fn parse_set_body(j : Json) -> Result[SetBody, String] {
     Some(_) =>
       return Err("base は読んだときの版（0 以上の整数）")
   }
-  Ok({ sheet, cells, client, base, })
+  let undoes = match o.get("undoes") {
+    None | Some(Null) => None
+    Some(Number(n, ..)) if n >= 0.0 && n == n.floor() => Some(n.to_int())
+    Some(_) =>
+      return Err(
+        "undoes に元に戻す書き込みの版（0 以上の整数）を書く",
+      )
+  }
+  Ok({ sheet, cells, client, base, undoes, })
 }
 
 ///|
@@ -311,10 +399,12 @@ pub fn written_of_reply(reply : Json) -> (String, Array[Written]) {
 /// 書いたセルを、書く前の中身に戻す本文。書いた後の中身を expect に付けるので、
 /// その後にほかで変わったセルは、サーバーが書かずに skipped で返す。
 /// 書き込みで書式を変えたセルは、書く前の書式に戻す（書いた後の書式を style_expect に付ける）。元に戻した返事の written を渡すと、やり直しになる。
+/// version は written を返した書き込みの版で、undoes に入れる（サーバーがその書き込みの前の変更の記録を書き戻す）。
 pub fn revert_body(
   sheet : String,
   written : Array[Written],
   client : String,
+  version~ : Int32?,
 ) -> SetBody {
   {
     sheet,
@@ -330,5 +420,6 @@ pub fn revert_body(
     }),
     client,
     base: None,
+    undoes: version,
   }
 }

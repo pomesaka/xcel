@@ -84,17 +84,26 @@ const INDEX_TAIL : String =
   #|  #status-close:hover { color: var(--popover-foreground); }
   #|  #status-close:focus-visible { outline: var(--focus-outline-width) solid var(--ring); outline-offset: calc(var(--focus-outline-width) * -1); }
   #|  #status-close .ico { font-size: var(--icon-size-action); }
-  #|  /* 狭い幅では文が折り返して高くなり、帯の下に置くと格子の上の行（選んだセルのことが多い）を覆うので、画面の下に置く */
+  #|  /* 狭い幅では文が折り返して高くなり、帯の下に置くと格子の上の行（選んだセルのことが多い）を覆うので、画面の下に置く。
+  #|  下から出るパネルを開いている間は、パネルの上端の上に置く（パネルの下の行を覆わない） */
   #|  @media (max-width: 639px) {
   #|    #status { position: fixed; top: auto; bottom: var(--space-3); left: var(--space-3); right: var(--space-3); max-width: none; z-index: 5; }
+  #|    body.comments-open #status, body.agent-open #status { bottom: calc(var(--sheet-h) + var(--space-3)); }
   #|  }
-  #|  /* ほかの書き手（CLI、ほかの画面）が見えていない所を変えた知らせ（flash_ui.mbt）。格子に重ねず、帯の 1 行に置く。
-  #|  人が移るか閉じるまで残す。出来事の文と、移るか一覧を開くボタン、閉じるボタンを分ける。色は帯の対（header）。
-  #|  header-accent は選んでいるシートのタブの対なので、移るボタンには使わない */
-  #|  #notice { display: flex; align-items: center; gap: var(--space-1); min-width: 0; color: var(--header-foreground); }
+  #|  /* ほかの書き手（CLI、ほかの画面）が見えていない所を変えた知らせ（flash_ui.mbt）。帯の流れに入れず、帯の下の左に浮かせる
+  #|  （帯に入れると、出るたびに帯が伸びて格子がずれる）。断り（#status、右）と同じく帯の外に置き、z-index も同じ。
+  #|  人が移るか閉じるまで残す。出来事の文と、移るか一覧を開くボタン、閉じるボタンを分ける。色は吹き出しの対（popover） */
+  #|  #notice { position: absolute; top: calc(var(--band-h) + var(--space-1)); left: var(--space-3); z-index: 5; box-sizing: border-box;
+  #|    max-width: min(36rem, calc(50% - 2 * var(--space-3))); padding: 0 0 0 var(--space-3);
+  #|    border: 1px solid var(--border); border-radius: var(--radius-card); background: var(--popover); color: var(--popover-foreground);
+  #|    box-shadow: var(--shadow-md); display: flex; align-items: center; gap: var(--space-1); min-width: 0; }
   #|  #notice[hidden] { display: none; }
-  #|  #notice-text { flex: 1 1 auto; padding-right: var(--space-1); }
-  #|  #notice-go { height: var(--control-hit-size); color: var(--header-foreground); text-decoration: underline; text-underline-offset: 3px; }
+  #|  #notice-text { flex: 1 1 auto; min-width: 8ch; padding: var(--space-2) var(--space-1) var(--space-2) 0; white-space: normal; overflow-wrap: anywhere; }
+  #|  #notice .band-btn { color: var(--muted-foreground); }
+  #|  #notice .band-btn:hover { color: var(--popover-foreground); }
+  #|  #notice #notice-go { height: var(--control-hit-size); color: var(--popover-foreground); text-decoration: underline; text-underline-offset: 3px; }
+  #|  /* 知らせ（左）と断り（右）が同時に出ても重ならないよう、断りを右の半分に収める */
+  #|  @media (min-width: 640px) { body:has(#notice:not([hidden])) #status { max-width: min(40rem, calc(50% - var(--panel-open) - 2 * var(--space-3))); } }
   #|  #notice-go[hidden] { display: none; }
   #|  #notice-close { height: var(--control-hit-size); padding: 0; }
   #|  #notice-close .ico { font-size: var(--icon-size-action); }
@@ -128,6 +137,10 @@ const INDEX_TAIL : String =
   #|  #cell-comment:hover { background: color-mix(in srgb, var(--header-foreground) 22%, var(--header)); }
   #|  #cell-comment:focus-visible { outline: var(--focus-outline-width) solid var(--ring); outline-offset: 1px; }
   #|  #input-wrap { flex: 1 1 8rem; min-width: 0; min-height: var(--fmt-h); position: relative; display: flex; }
+  #|  /* 打っている間にほかの書き手が同じセルを書いた印（clash_ui.mbt）。帯の高さを変えないよう、数式バーの下に浮かせる */
+  #|  #clash { position: absolute; top: calc(100% + var(--space-1)); left: 0; z-index: 6; max-width: min(40rem, 100%); box-sizing: border-box; padding: var(--space-1) var(--space-2); border-radius: var(--radius-card); background: var(--warning); color: var(--warning-foreground); font-size: var(--text-detail); line-height: var(--text-detail-line-height); box-shadow: 0 2px 8px rgb(0 0 0 / 0.15); }
+  #|  #clash[hidden] { display: none; }
+  #|  #input-wrap:has(#clash:not([hidden])) #input { box-shadow: inset 3px 0 0 var(--warning); }
   #|  /* セルの中の改行（⌥Enter）を持てるよう textarea にする。ふだんは 1 行の高さで、改行のある中身は打っている間だけ縦に伸ばす（fit_bar） */
   #|  #input { flex: 1 1 auto; min-width: 0; height: var(--fmt-h); box-sizing: border-box; padding: 0 var(--space-2); border: 0; border-radius: var(--radius-field);
   #|    background: var(--header-foreground); color: var(--header); font: inherit; line-height: var(--fmt-h); resize: none; overflow: hidden; white-space: pre; }
@@ -152,10 +165,6 @@ const INDEX_TAIL : String =
   #|    padding: 0 var(--space-2); border-radius: var(--radius-field); background: var(--muted); color: var(--muted-foreground);
   #|    overflow: hidden; text-overflow: ellipsis; white-space: nowrap; pointer-events: none; }
   #|  #google-src[hidden], #input:focus ~ #google-src, body:has(#editor.editing) #google-src { display: none; }
-  #|  /* どの幅でも、知らせは帯の 1 行に置いて文を折り返す。タブと同じ行に入れると、長いシート名の文でタブの列が縮み、
-  #|  狭い幅では文が切れる（幅 768〜1280 で確かめた） */
-  #|  #notice { order: 1; flex: 1 0 100%; max-width: none; margin-left: 0; }
-  #|  #notice-text { white-space: normal; min-width: 8ch; overflow-wrap: anywhere; }
   #|  #bar { order: 2; }
   #|  @media (max-width: 639px) {
   #|    #file { flex: 1 1 0; max-width: none; }
@@ -163,9 +172,9 @@ const INDEX_TAIL : String =
   #|    #save .label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
   #|    #comments-toggle .label, #agent-toggle .label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
   #|    #tabs-wrap { order: 2; flex: 1 0 100%; }
-  #|    /* 狭い幅では知らせを 1 行に置き、文を折り返す（切ると何が変わったかが読めない） */
-  #|    #notice { order: 3; }
-  #|    #bar { order: 4; }
+  #|    /* 狭い幅では知らせを帯の下の幅いっぱいに浮かせる（断りは画面の下にある） */
+  #|    #notice { right: var(--space-3); max-width: none; }
+  #|    #bar { order: 3; }
   #|  }
   #|  /* editor を格子の見える所で切る箱。選んだセルが画面の外にあっても、editor が document を広げない（狭い窓で横にスクロールできてしまう）。
   #|  clip は hidden と違い、focus や caret で箱の中身がスクロールしない */
@@ -236,13 +245,27 @@ const INDEX_TAIL : String =
   #|  .agent-row:focus-visible { outline: var(--focus-outline-width) solid var(--ring); outline-offset: calc(var(--focus-outline-width) * -1); }
   #|  .agent-place { font-weight: var(--weight-control); font-variant-numeric: tabular-nums; }
   #|  .agent-what { overflow-wrap: anywhere; }
+  #|  .agent-head { display: flex; align-items: stretch; }
+  #|  .agent-head .agent-row { flex: 1; min-width: 0; }
+  #|  .agent-expand { align-self: center; margin-right: var(--space-2); }
+  #|  .agent-expand[aria-expanded="true"] .ico { transform: rotate(180deg); }
+  #|  .agent-revert { align-self: center; margin-right: var(--space-2); white-space: nowrap; }
+  #|  .agent-cells { list-style: none; margin: 0; padding: 0 0 var(--space-2); }
+  #|  .agent-cell { all: unset; box-sizing: border-box; display: flex; gap: var(--space-3); width: 100%; cursor: pointer;
+  #|    padding: var(--space-1) var(--space-4) var(--space-1) var(--space-6); font-variant-numeric: tabular-nums; }
+  #|  .agent-cell:hover { background: var(--accent); color: var(--accent-foreground); }
+  #|  .agent-cell:focus-visible { outline: var(--focus-outline-width) solid var(--ring); outline-offset: calc(var(--focus-outline-width) * -1); }
+  #|  .agent-cell .agent-place { flex: none; min-width: 5ch; }
+  #|  .agent-more { display: block; padding: var(--space-1) var(--space-4) var(--space-1) var(--space-6); color: var(--muted-foreground); }
   #|  #agent-seen[hidden] { display: none; }
   #|  .agent-empty, .agent-error { margin: 0; padding: var(--space-4); }
   #|  .agent-empty { color: var(--muted-foreground); }
   #|  .agent-error { color: var(--destructive); }
+  #|  /* 狭い幅で下から出るパネルの高さ。断りの吹き出しも、開いている間はこの上に置く */
+  #|  :root { --sheet-h: min(85dvh, max(60dvh, 26rem)); }
   #|  @media (max-width: 639px) {
   #|    body.comments-open, body.agent-open { --panel-open: 0px; }
-  #|    #comments, #agent-changes { position: fixed; top: auto; left: 0; right: 0; bottom: 0; width: auto; height: min(85dvh, max(60dvh, 26rem)); z-index: 4; border-left: 0;
+  #|    #comments, #agent-changes { position: fixed; top: auto; left: 0; right: 0; bottom: 0; width: auto; height: var(--sheet-h); z-index: 4; border-left: 0;
   #|      border-top: 1px solid var(--border); border-radius: var(--radius-drawer) var(--radius-drawer) 0 0; box-shadow: var(--shadow-lg); }
   #|  }
   #|  .view { display: flex; flex-direction: column; min-height: 0; flex: 1; }
@@ -313,6 +336,7 @@ const INDEX_TAIL : String =
   #|  .state.resolved { color: var(--success); }
   #|  .list-new { padding: var(--space-3) var(--space-4) 0; }
   #|  .empty { padding: var(--space-6) var(--space-4); display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-3); }
+  #|  .empty h3 { margin: 0; font: 600 var(--text-body)/var(--text-body-line-height) var(--font-body); }
   #|  .empty p { margin: 0; color: var(--muted-foreground); font: var(--text-body)/var(--text-body-line-height) var(--font-body); }
   #|  .loading { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-6) var(--space-4); color: var(--reading-secondary); }
   #|  .msgbox { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--space-2) var(--space-3); margin: var(--space-3) var(--space-4) 0;
@@ -485,11 +509,11 @@ const INDEX_TAIL : String =
   #|</style>
   #|</head>
   #|<body>
-  #|<header id="band"><h1 id="file"></h1><div id="tabs-wrap"><nav id="tabs" role="tablist" aria-label="シート"></nav><button id="sheet-add" class="band-btn" type="button" aria-label="シートを足す" title="シートを足す"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/><path d="M12 5v14"/></svg></button></div><div id="notice" role="group" aria-label="ほかの書き手の変更" hidden><span id="notice-text"></span><button id="notice-go" class="band-btn" type="button"></button><button id="notice-close" class="band-btn" type="button" aria-label="知らせを閉じる"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button></div>
+  #|<header id="band"><h1 id="file"></h1><div id="tabs-wrap"><nav id="tabs" role="tablist" aria-label="シート"></nav><button id="sheet-add" class="band-btn" type="button" aria-label="シートを足す" title="シートを足す"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/><path d="M12 5v14"/></svg></button></div>
   #|<button id="save" class="band-btn" type="button" aria-disabled="true" aria-keyshortcuts="Meta+S Control+S"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M15.2 3a2 2 0 0 1 1.4.6l3.8 3.8a2 2 0 0 1 .6 1.4V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z"/><path d="M17 21v-7a1 1 0 0 0-1-1H8a1 1 0 0 0-1 1v7"/><path d="M7 3v4a1 1 0 0 0 1 1h7"/></svg><span class="label">保存</span></button>
   #|<button id="comments-toggle" class="band-btn" type="button" aria-controls="comments" aria-expanded="false" aria-keyshortcuts="Meta+Alt+M Control+Alt+M"></button>
   #|<button id="agent-toggle" class="band-btn" type="button" aria-controls="agent-changes" aria-expanded="false" aria-keyshortcuts="Meta+Alt+A Control+Alt+A" aria-label="エージェントの変更" title="エージェントの変更（⌘⌥A）"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/></svg><span class="label">エージェントの変更</span><span class="count count-agent" aria-hidden="true" hidden></span></button>
-  #|<div id="bar"><span id="addr" aria-hidden="true"></span><button id="cell-comment" type="button" hidden></button><span id="input-wrap"><textarea id="input" rows="1" wrap="off" aria-label="数式バー" autocomplete="off" spellcheck="false" aria-describedby="google-src"></textarea><button id="bar-more" type="button" aria-label="数式バーを広げる" aria-controls="input" title="数式バーを広げる" hidden><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button><span id="google-src" hidden></span></span>
+  #|<div id="bar"><span id="addr" aria-hidden="true"></span><button id="cell-comment" type="button" hidden></button><span id="input-wrap"><textarea id="input" rows="1" wrap="off" aria-label="数式バー" autocomplete="off" spellcheck="false" aria-describedby="google-src"></textarea><button id="bar-more" type="button" aria-label="数式バーを広げる" aria-controls="input" title="数式バーを広げる" hidden><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button><span id="google-src" hidden></span><span id="clash" role="status" hidden></span></span>
   #|<div id="fmt" class="fmt">
   #|<button id="fmt-toggle" class="fmt-btn fmt-toggle" type="button" aria-expanded="false" aria-controls="fmt-tools" aria-disabled="true">書式<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
   #|<div id="fmt-tools" class="fmt-tools" role="toolbar" aria-label="書式">
@@ -516,7 +540,7 @@ const INDEX_TAIL : String =
   #|<button id="fmt-unmerge" class="fmt-btn fmt-text" type="button" data-merge="unmerge" data-own title="範囲に掛かる結合を解除" tabindex="-1" aria-disabled="true"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M12 9v6"/><path d="M3 9h18"/><path d="M3 15h18"/></svg>解除</button>
   #|<span class="fmt-sep" aria-hidden="true"></span>
   #|<button id="fmt-filter" class="fmt-btn fmt-text" type="button" data-own aria-pressed="false" aria-keyshortcuts="Meta+Shift+L Control+Shift+L" title="フィルターを付ける（⌘⇧L）" tabindex="-1" aria-disabled="true"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 20a1 1 0 0 0 .55.9l2 1A1 1 0 0 0 14 21v-7a2 2 0 0 1 .52-1.34L21.7 4.67A1 1 0 0 0 21 3H3a1 1 0 0 0-.74 1.67l7.22 7.99A2 2 0 0 1 10 14z"/></svg>フィルター</button>
-  #|</div></div></div></header><div id="status" hidden><p id="status-text" role="alert"></p><button id="status-close" type="button" aria-label="断りを閉じる"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button></div>
+  #|</div></div></div></header><div id="notice" role="group" aria-label="ほかの書き手の変更" hidden><span id="notice-text"></span><button id="notice-go" class="band-btn" type="button"></button><button id="notice-close" class="band-btn" type="button" aria-label="知らせを閉じる"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button></div><div id="status" hidden><p id="status-text" role="alert"></p><button id="status-close" type="button" aria-label="断りを閉じる"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button></div>
   #|<div id="scroller" data-theme="luma-light" role="tabpanel" tabindex="-1"><div id="spacer"></div></div><canvas id="grid"></canvas>
   #|<div id="note-card" role="note" aria-label="Excel のメモ" hidden></div>
   #|<div id="editor-clip"><textarea id="editor" rows="1" wrap="off" autocomplete="off" spellcheck="false"></textarea></div>
@@ -530,7 +554,7 @@ const INDEX_TAIL : String =
   #|<dialog id="sheet-dialog" aria-labelledby="sheet-dialog-title" aria-describedby="sheet-dialog-text"><form method="dialog"><h2 id="sheet-dialog-title"></h2><p id="sheet-dialog-text"></p><div class="actions"><button class="btn secondary" value="cancel" autofocus>やめる</button><button class="btn destructive" value="delete">シートを削除</button></div></form></dialog>
   #|<dialog id="rule-dialog" aria-labelledby="rule-dialog-title" aria-describedby="rule-dialog-text"><form method="dialog"><h2 id="rule-dialog-title"></h2><p id="rule-dialog-text"></p><div class="actions" id="rule-dialog-actions"></div></form></dialog>
   #|<aside id="agent-changes" aria-labelledby="agent-title" hidden>
-  #|  <div class="panel-head"><h2 id="agent-title" tabindex="-1">エージェントの変更</h2><button class="btn secondary" id="agent-seen" type="button">見た</button><button class="btn ghost icon close" type="button" aria-label="エージェントの変更を閉じる"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button></div>
+  #|  <div class="panel-head"><h2 id="agent-title" tabindex="-1">エージェントの変更</h2><button class="btn secondary" id="agent-seen" type="button">一覧を空にする</button><button class="btn ghost icon close" type="button" aria-label="エージェントの変更を閉じる"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button></div>
   #|  <div id="agent-list"></div>
   #|</aside>
   #|<aside id="comments" aria-label="コメント" hidden>

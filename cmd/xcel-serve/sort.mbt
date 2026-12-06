@@ -103,7 +103,8 @@ fn apply_sort(
     }
   }
   // 並べ替えは、中身の変わるセルを書き手の記録に入れる。前の中身を控え、並べた後に比べる
-  let before : Array[(@core.CellRef, @view.Entry)] = []
+  // （番地, 並べる前の中身, その式の種類）
+  let before : Array[(@core.CellRef, @view.Entry, @view.FormulaKindRead?)] = []
   {
     let start = range.start.row
     for i, row in order.rows {
@@ -112,7 +113,9 @@ fn apply_sort(
       }
       for col = range.start.col; col <= range.end.col; col = col + 1 {
         let at : @core.CellRef = { row: start + i, col, }
-        before.push((at, human_entry(state, sheet, at)))
+        before.push(
+          (at, human_entry(state, sheet, at), human_kind(state, sheet, at)),
+        )
       }
     }
   }
@@ -147,13 +150,28 @@ fn apply_sort(
   }
   let undo = sort_undo(state, order, sorted)
   let version = edits.version + 1
+  // 記録を変える前に、並べる範囲と書き換えた式のセルの記録を控える（元に戻すときに書き戻す）
+  let records = edits.snapshot(
+    [(name, range)],
+    keys=sorted.rewritten.map(r => @calc.CellKey::{ sheet: r.sheet, at: r.at, }) +
+      req.restore.map(p => @calc.CellKey::{ sheet: p.0, at: p.1.at, }),
+  )
   // 元に戻すときの restore は、並べ替えと同じ版で書く（apply_set が上げた版は下で戻す）
   let (written, skipped) = apply_restore(state, edits, req.restore, req.client)
   for p in before {
     if human_entry(state, sheet, p.0) != p.1 {
-      edits.wrote(req.client, { sheet: name, at: p.0, }, p.1, changed=true)
+      edits.wrote(
+        req.client,
+        { sheet: name, at: p.0, },
+        p.1,
+        before_kind=p.2,
+        changed=true,
+        version~,
+      )
     }
   }
+  // 元に戻す並べ替えなら、元の並べ替えの前の記録を書き戻す
+  edits.keep_records(version, records, undoes=req.undoes, state)
   let comments_moved = comments.sort_rows(order)
   edits.version = version
   edits.shifted(version, Sort(order))
@@ -169,7 +187,7 @@ fn apply_sort(
     },
     "comments_moved": Json::array(comments_moved.map(id => Json::string(id))),
     "circular": state.circular_json(),
-    "undo": { ..undo, base: Some(version), }.to_json(),
+    "undo": { ..undo, base: Some(version), undoes: Some(version), }.to_json(),
     "same_rows": edits.same_rows_json(),
   }
   Ok((reply, true))
@@ -222,5 +240,6 @@ fn sort_undo(
     restore,
     client: "",
     base: None,
+    undoes: None,
   }
 }

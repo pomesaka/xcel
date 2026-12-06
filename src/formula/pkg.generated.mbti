@@ -178,6 +178,7 @@ pub(all) enum Expr {
 }
 pub fn Expr::defined_names(Self) -> Array[String]
 pub fn Expr::depends_on_position(Self) -> Bool
+pub fn Expr::each_reference(Self, (RefUse, Bool) -> Unit) -> Unit
 pub fn Expr::each_structured(Self, (StructuredRef) -> Unit) -> Unit
 pub fn Expr::edit_lines(Self, @core.LineEdit, home~ : String, edited~ : String) -> Self
 pub fn Expr::function_names(Self) -> Array[String]

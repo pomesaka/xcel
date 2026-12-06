@@ -440,3 +440,106 @@ test "remote_request: サーバーの today があれば、年を省いた日付
     "{\"sheet\":\"S\",\"cells\":[{\"at\":\"A1\",\"value\":\"1/5\"}]}",
   )
 }
+
+///|
+test "parse_remote: set --cells は複数のセルを 1 本の POST /api/set にする（標準入力の JSON も同じ）" {
+  let two = "{\"B2\":\"'12\",\"a1\":\"=B1\"}"
+  let two_body = "{\"sheet\":\"S\",\"cells\":[{\"at\":\"A1\",\"formula\":\"B1\"},{\"at\":\"B2\",\"value\":\"12\"}]}"
+  // (引数, 標準入力, 本文)
+  let cases : Array[(Array[String], String?, String)] = [
+    (["set", "b.xlsx", "--sheet", "S", "--cells", two], None, two_body),
+    (["set", "b.xlsx", "--sheet", "S", "--cells", "-"], Some(two), two_body),
+    (["set", "b.xlsx", "--sheet=S", "--cells=-"], Some(two), two_body),
+    (
+      ["set", "b.xlsx", "--cells", "{\"C3\":\"\"}"],
+      None,
+      "{\"sheet\":\"First\",\"cells\":[{\"at\":\"C3\",\"value\":null}]}",
+    ),
+  ]
+  for c in cases {
+    let cmd = parse_remote(c.0, stdin?=c.1).unwrap()
+    let (_, path, body) = remote_request(cmd.op, {
+      sheets: ["First"],
+      date_system: Date1900,
+      today: None,
+    }).unwrap()
+    assert_eq(path, "/api/set", msg=c.0.join(" "))
+    assert_eq(body.unwrap().stringify(), c.2, msg=c.0.join(" "))
+  }
+  // 上限ちょうどは通る
+  let max = Map::from_array(
+    Array::makei(SET_CELLS_MAX, i => ("A\{i + 1}", Json::string("1"))),
+  )
+  let cmd = parse_remote([
+    "set",
+    "b.xlsx",
+    "--cells",
+    Json::object(max).stringify(),
+  ]).unwrap()
+  guard cmd.op is Set(target=Cells(cells), ..) else { abort("cells") }
+  assert_eq(cells.length(), SET_CELLS_MAX)
+}
+
+///|
+test "parse_remote: set --cells の誤りは送らずに断る" {
+  let over = Map::from_array(
+    Array::makei(SET_CELLS_MAX + 1, i => ("A\{i + 1}", Json::string("1"))),
+  )
+  // (引数, 標準入力)
+  let cases : Array[(Array[String], String?)] = [
+    (["set", "b", "--cells", "{\"A0\":\"1\"}"], None),
+    (["set", "b", "--cells", "{}"], None),
+    (["set", "b", "--cells", "[]"], None),
+    (["set", "b", "--cells", "{"], None),
+    (["set", "b", "--cells", "{\"A1\":1}"], None),
+    (["set", "b", "--cells", "{\"a1\":\"1\",\"A1\":\"2\"}"], None),
+    (["set", "b", "--cells", Json::object(over).stringify()], None),
+    (["set", "b", "--cells", "{\"A1\":\"1\"}", "A1", "1"], None),
+    (["set", "b", "--cells", "{\"A1\":\"1\"}", "--key", "ID=1"], None),
+    (
+      [
+        "set", "b", "--cells", "{\"A1\":\"1\"}", "--key", "ID=1", "--column", "x",
+      ],
+      None,
+    ),
+    (["set", "b", "--cells", "{\"A1\":\"1\"}", "--header-rows", "1"], None),
+    // 標準入力を読んでいない
+    (["set", "b", "--cells", "-"], None),
+    (["set", "b", "--cells", "-"], Some("[1]")),
+  ]
+  for c in cases {
+    let r = Ok(parse_remote(c.0, stdin?=c.1)) catch { e => Err(e) }
+    assert_true(r is Err(UsageError(_)), msg=c.0.join(" "))
+  }
+}
+
+///|
+test "remote_request: 1904 年基準のブックへは、--cells の日付のセルだけを 1904 年基準で送る" {
+  let cmd = parse_remote([
+    "set", "b.xlsx", "--cells", "{\"A1\":\"2026/1/2\",\"B1\":\"5\"}",
+  ]).unwrap()
+  let (_, _, body) = remote_request(cmd.op, {
+    sheets: ["S"],
+    date_system: Date1904,
+    today: None,
+  }).unwrap()
+  assert_eq(
+    body.unwrap().stringify(),
+    "{\"sheet\":\"S\",\"cells\":[{\"at\":\"A1\",\"value\":44562,\"num_fmt\":14},{\"at\":\"B1\",\"value\":5}]}",
+  )
+}
+
+///|
+test "reads_stdin: set の --cells - のときだけ標準入力を読む" {
+  // (引数, 読むか)
+  let cases : Array[(Array[String], Bool)] = [
+    (["set", "b", "--cells", "-"], true),
+    (["set", "b", "--cells=-"], true),
+    (["set", "b", "--cells", "{}"], false),
+    (["set", "b", "A1", "-"], false),
+    (["format", "b", "--cells", "-"], false),
+  ]
+  for c in cases {
+    assert_eq(reads_stdin(c.0), c.1, msg=c.0.join(" "))
+  }
+}

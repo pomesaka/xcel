@@ -165,6 +165,7 @@ fn finish_fill(app : App, f : Filling) -> Unit {
       cells: writes,
       client: app.client,
       base: Some(app.version),
+      undoes: None,
     }
     send_set(
       app,

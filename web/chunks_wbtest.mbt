@@ -5,13 +5,13 @@ fn put_marked(sv : SheetView, cr : Int32, cc : Int32, t : String) -> Unit {
     cr,
     cc,
     Json::object({
+      "xfs": { "0": [null, null, 0, null] },
       "cells": Json::array([
         Json::array([
           Json::number((cr * sv.chunk_rows).to_double()),
           Json::number((cc * sv.chunk_cols).to_double()),
           Json::string(t),
-          Json::null(),
-          Json::null(),
+          Json::number(0.0),
           Json::number(0.0),
         ]),
       ]),

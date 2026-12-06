@@ -35,7 +35,7 @@ fn ChangeLog::shift(
   sheet : String,
   edit : @core.LineEdit,
 ) -> Unit {
-  let moved : Array[(@calc.CellKey, @view.Entry)] = []
+  let moved : Array[(@calc.CellKey, Tracked)] = []
   for key, before in self.cells {
     if key.sheet != sheet {
       moved.push((key, before))
@@ -121,10 +121,8 @@ priv struct Deletion {
   version : Int32
   lines : @core.DeletedLines
   comments : @comment.DeletedComments
-  /// 消えた帯の人の変更の記録（削除の前の番地）。元に戻すと、記録に書き戻す
-  human : Array[(@calc.CellKey, @view.Entry)]
-  /// 消えた帯のエージェントの変更の記録。human と同じ
-  agent : Array[(@calc.CellKey, @view.Entry)]
+  /// 消えた帯の両方の変更の記録（削除の前の番地）。元に戻すと、記録に書き戻す
+  records : RecordSnapshot
 }
 
 ///|
@@ -217,9 +215,6 @@ fn apply_rows(
   } else {
     None
   }
-  // 消える帯の記録。削除を元に戻すときに書き戻す（ChangeLog::shift が捨てるため）
-  let dropped_human = pending_within(edits.human.cells, name, req.edit)
-  let dropped_agent = pending_within(edits.agent.cells, name, req.edit)
   let done = match undoing {
     Some((_, d)) => state.calc.undo_delete(d.lines).map(r => (r.0, None, r.1))
     None => state.calc.edit_lines(name, req.edit).map(r => (r.0, r.1, []))
@@ -231,13 +226,32 @@ fn apply_rows(
   if !report.stale.is_empty() {
     state.stale = true
   }
+  // 記録を変える前に、消える帯と、削除で綴りの変わった式のセル（削除の前の番地）の記録を控える。削除を元に戻すときに
+  // 書き戻す（ChangeLog::shift が帯の記録を捨て、record_lines が式に削除の版を付けるため）
+  let dropped = edits.snapshot(
+    [(name, lines_range(req.edit))],
+    keys=match deleted {
+      Some(lines) =>
+        lines
+        .formulas()
+        .filter_map(f => {
+          let at = if f.sheet.to_lower() == name.to_lower() {
+            req.edit.cell_before(f.at)
+          } else {
+            Some(f.at)
+          }
+          at.map(at => @calc.CellKey::{ sheet: f.sheet, at, })
+        })
+      None => []
+    },
+  )
   for log in edits.both_logs() {
     log.shift(name, req.edit)
   }
   let version = edits.version + 1
   // 挿入を元に戻す削除で番地が戻っただけの式は、cut_by_delete が入れない
   if undoing is None {
-    record_lines(state, mine, sheet, req.edit, deleted)
+    record_lines(state, mine, sheet, req.edit, deleted, version~)
     // 書き手の編集で変わった相手のセル（#REF! になった式）は、最後に書き換えたのが書き手なので相手の記録から外す
     for key, _ in mine.cells {
       theirs.cells.remove(key)
@@ -246,11 +260,10 @@ fn apply_rows(
   match (undoing, removing) {
     (Some((_, d)), _) => {
       let v = d.version
-      for (log, kept) in [(edits.human, d.human), (edits.agent, d.agent)] {
+      // 消える前の記録（最初の中身と版）をそのまま戻す
+      edits.restore(d.records)
+      for log in edits.both_logs() {
         log.removed.retain(r => r.version != v)
-        for p in kept {
-          log.track(p.0, p.1)
-        }
         log.drop_undone(state)
       }
     }
@@ -270,8 +283,7 @@ fn apply_rows(
           version,
           lines,
           comments: kept,
-          human: dropped_human,
-          agent: dropped_agent,
+          records: dropped,
         })
         if edits.deletions.length() > KEPT_FOR_UNDO {
           edits.deletions.remove(0) |> ignore
@@ -360,7 +372,7 @@ fn line_edit_refused(e : @calc.CalcError) -> Refused {
 /// 空だったセルは入れない。削除でなければ None。編集を当てる前に呼ぶ。
 fn removed_cells(
   state : State,
-  pending : Map[@calc.CellKey, @view.Entry],
+  pending : Map[@calc.CellKey, Tracked],
   sheet : @core.Sheet,
   edit : @core.LineEdit,
 ) -> Array[(@core.CellRef, @view.Entry)]? {
@@ -372,7 +384,7 @@ fn removed_cells(
   }
   // 書き手が空にしたか動かしたセルは格納に無いので、記録からも拾う。記録の before が勝つ
   for p in pending_within(pending, name, edit) {
-    before[p.0.at] = p.1
+    before[p.0.at] = p.1.before
   }
   let out = before.iter().filter(p => p.1 != Value(Empty)).collect()
   out.sort_by((a, b) => {
@@ -389,10 +401,10 @@ fn removed_cells(
 ///|
 /// 記録 pending のうち、sheet のシートで、行か列の編集 edit が足すか消す帯（lines_range）の中のもの。
 fn pending_within(
-  pending : Map[@calc.CellKey, @view.Entry],
+  pending : Map[@calc.CellKey, Tracked],
   sheet : String,
   edit : @core.LineEdit,
-) -> Array[(@calc.CellKey, @view.Entry)] {
+) -> Array[(@calc.CellKey, Tracked)] {
   guard edit is Delete(..) else { return [] }
   let r = lines_range(edit)
   pending.iter().filter(p => p.0.sheet == sheet && r.contains(p.0.at)).collect()
@@ -409,14 +421,20 @@ fn record_lines(
   sheet : @core.Sheet,
   edit : @core.LineEdit,
   deleted : @core.DeletedLines?,
+  version~ : Int32,
 ) -> Unit {
   match (edit, deleted) {
     (Delete(..), Some(lines)) =>
       for f in lines.formulas() {
         if cut_by_delete(f, sheet.name(), edit) {
+          // 削除で変わるのは綴りだけで、式の種類は今のセルと同じ
           log.track(
             { sheet: f.sheet, at: f.at, },
             Formula(@formula.display_formula(f.before)),
+            before_kind=@view.kind_read_of_cell(
+              state.book.sheet(f.sheet).bind(s => s.get(f.at)),
+            ),
+            version~,
           )
         }
       }
@@ -424,7 +442,12 @@ fn record_lines(
       for p in sheet.cells_within(lines_range(edit)) {
         if header_column(sheet, p.0) is Some(_) &&
           human_entry(state, sheet, p.0) != Value(Empty) {
-          log.track({ sheet: sheet.name(), at: p.0, }, Value(Empty))
+          log.track(
+            { sheet: sheet.name(), at: p.0, },
+            Value(Empty),
+            before_kind=None,
+            version~,
+          )
         }
       }
     _ => ()

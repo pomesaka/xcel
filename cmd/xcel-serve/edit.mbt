@@ -23,6 +23,8 @@ priv struct Edits {
   deletions : Array[Deletion]
   /// 元に戻せる範囲の移動の控え。古いものから並び、KEPT_FOR_UNDO 件まで持つ
   moves : Array[Moved]
+  /// 人の値の書き込み、範囲の移動、並べ替えで控えた変更の記録。古いものから並び、3 つを合わせて KEPT_FOR_UNDO 件まで持つ
+  kept_records : Array[KeptRecords]
   /// 最後に保存が通ったときの version。開いた直後は 0（開いたファイルと同じ）。画面は version と違えば「保存していない」とする
   mut saved_version : Int32
 }
@@ -43,7 +45,7 @@ priv struct Removal {
 
 ///|
 /// changes の removed の 1 件の JSON。
-/// `{"sheet", "range": "3:5" | "B:C" | "B2:C4", "shift": "up" | "left", "cells": [{"at", "before"}], "more"?}`。
+/// `{"sheet", "range": "3:5" | "B:C" | "B2:C4", "version", "shift": "up" | "left", "cells": [{"at", "before"}], "more"?}`。
 /// cells は先頭の REMOVED_CELLS_SHOWN 件までで、残りの件数を more に書く。
 fn Removal::to_json(self : Removal) -> Json {
   let r = lines_range(self.edit)
@@ -63,6 +65,8 @@ fn Removal::to_json(self : Removal) -> Json {
   let o : Map[String, Json] = {
     "sheet": Json::string(self.sheet),
     "range": Json::string(range),
+    // 削除した書き込みが上げた後の版。changes の version と同じ数え方で、同じ版は 1 回の書き込み
+    "version": Json::number(self.version.to_double()),
     "shift": Json::string(
       match self.edit.axis() {
         Rows => "up"
@@ -114,6 +118,7 @@ fn Edits::new() -> Edits {
     agent: ChangeLog::new(),
     deletions: [],
     moves: [],
+    kept_records: [],
     saved_version: 0,
   }
 }
@@ -162,31 +167,49 @@ fn human_entry(
 }
 
 ///|
-/// 書いたセルを記録する。記録にまだ無いときだけ、書く直前の中身を残す（2 回目からは最初の中身のまま）。
+/// 書いたセルを記録する。記録にまだ無いときだけ、書く直前の中身と式の種類を残す（2 回目からは最初の中身のまま）。
+/// 版は書くたびに、書いている書き込みが上げる版 version にする。
 fn ChangeLog::track(
   self : ChangeLog,
   key : @calc.CellKey,
   before : @view.Entry,
+  before_kind~ : @view.FormulaKindRead?,
+  version~ : Int32,
 ) -> Unit {
-  if !self.cells.contains(key) {
-    self.cells[key] = before
+  match self.cells.get(key) {
+    Some(t) => self.cells[key] = { ..t, version, }
+    None => self.cells[key] = { before, before_kind, version, }
   }
 }
 
 ///|
-/// 人の変更の一覧。記録した中身と今の中身が同じセル（書いてから元に戻した）は入れない。
+/// 人の見方の中身（human_entry）の式の種類。こぼれた先のセルは式を持たないので None。
+fn human_kind(
+  state : State,
+  sheet : @core.Sheet,
+  at : @core.CellRef,
+) -> @view.FormulaKindRead? {
+  if state.calc.is_spilled(sheet.name(), at) {
+    None
+  } else {
+    @view.kind_read_of_cell(sheet.get(at))
+  }
+}
+
+///|
+/// 人の変更の一覧（セル, 記録, 今の中身）。記録した中身と今の中身が同じセル（書いてから元に戻した）は入れない。
 /// order はセルの並べ順（シートの並び、行、列）。シートが無くなったセルは None を返し、一覧に入れない。
 fn pending_changes(
-  pending : Map[@calc.CellKey, @view.Entry],
+  pending : Map[@calc.CellKey, Tracked],
   order : (@calc.CellKey) -> Int32?,
   now : (@calc.CellKey) -> @view.Entry,
-) -> Array[(@calc.CellKey, @view.Entry, @view.Entry)] {
-  let out : Array[(Int32, @calc.CellKey, @view.Entry, @view.Entry)] = []
-  for key, before in pending {
+) -> Array[(@calc.CellKey, Tracked, @view.Entry)] {
+  let out : Array[(Int32, @calc.CellKey, Tracked, @view.Entry)] = []
+  for key, t in pending {
     guard order(key) is Some(i) else { continue }
     let after = now(key)
-    if after != before {
-      out.push((i, key, before, after))
+    if after != t.before {
+      out.push((i, key, t, after))
     }
   }
   out.sort_by((a, b) => {
@@ -258,6 +281,20 @@ fn apply_set(
   }
   let name = sheet.name()
   let (mine, theirs) = edits.logs(req.client)
+  // 記録を変える前に、書くセルの記録を控える（人が元に戻すときに書き戻す）。元に戻すのは画面（人）だけなので、
+  // エージェントの書き込みでは控えない（xcel set --cells の大きな書き込みのたびに、使わない控えを作らない）
+  let records = match writer_of(req.client) {
+    Human =>
+      Some(
+        edits.snapshot(
+          [],
+          keys=req.cells.map(w => @calc.CellKey::{ sheet: name, at: w.at, }),
+        ),
+      )
+    Agent => None
+  }
+  // 書き戻したセル。元に戻す書き込みは、このセルの記録だけを書き込みの前に戻す
+  let wrote_keys : Array[@calc.CellKey] = []
   let written : Array[Json] = []
   let skipped : Array[Json] = []
   // 表の見出しを書いて変わった列の名前。返事と event: change の renamed
@@ -266,6 +303,7 @@ fn apply_set(
   for w in req.cells {
     let current = sheet.get(w.at)
     let before = human_entry(state, sheet, w.at)
+    let before_kind = human_kind(state, sheet, w.at)
     if w.expect is Some(e) && e != before {
       skipped.push({
         "at": Json::string(w.at.to_a1()),
@@ -434,16 +472,21 @@ fn apply_set(
           }
         }
         touched.insert(w.at)
+        wrote_keys.push({ sheet: name, at: w.at, })
         // 相手の記録から外す。値が同じでも外す（相手の書いた中身が残っているかでなく、最後に書いたのが誰かで決める）。
         // 書式だけを変えた貼り付け（style_set）は、書式の口と同じく自分の記録に入れない
         edits.wrote(
           req.client,
           { sheet: name, at: w.at, },
           before,
+          before_kind~,
           changed=human_entry(state, sheet, w.at) != before,
+          version=edits.version + 1,
         )
+        // FIXME: 綴りが変わった式のセルは、書く前に分からないので控え（records）に入らない。元に戻しても、その記録は
+        // 書き込みの前に戻らず、元に戻した書き込みの版になる（agent-guide に書いた）
         if renaming is Some(texts) {
-          track_renamed(state.book, mine, texts)
+          track_renamed(state.book, mine, texts, version=edits.version + 1)
         }
         match (header, header_column(sheet, w.at)) {
           (Some(h), Some(now)) if h.name != now.name =>
@@ -471,11 +514,7 @@ fn apply_set(
             } else {
               None
             },
-            before_kind: if before is Formula(_) {
-              @view.kind_write_of_cell(current)
-            } else {
-              None
-            },
+            before_kind: before_kind.bind(k => k.to_write().to_option()),
           }.to_json(),
         )
       }
@@ -497,6 +536,17 @@ fn apply_set(
     }
   }
   if !written.is_empty() {
+    // 元に戻すのは画面（人）だけなので、人の書き込みだけを控える。
+    // WHY エージェントの書き込みを控えない: 控えは KEPT_FOR_UNDO 件までで、エージェントが続けて書くと人の控えが押し出される
+    if records is Some(records) {
+      edits.keep_records(
+        edits.version + 1,
+        records,
+        undoes=req.undoes,
+        only=Some(wrote_keys),
+        state,
+      )
+    }
     edits.version += 1
   }
   let touched = touched.iter().collect()
@@ -534,6 +584,44 @@ fn apply_set(
 }
 
 ///|
+/// 記録したセル key の今の中身。シートが無くなったセルは None（一覧に出さない）。
+fn now_of(state : State, key : @calc.CellKey) -> @view.Entry? {
+  state.book.sheet(key.sheet).map(s => human_entry(state, s, key.at))
+}
+
+///|
+/// 記録 log の、今の一覧に出すセル（pending_changes。シートの並び、行、列の順）。
+fn pending_of(
+  state : State,
+  log : ChangeLog,
+) -> Array[(@calc.CellKey, Tracked, @view.Entry)] {
+  let sheets = state.book.sheets()
+  let order = fn(key : @calc.CellKey) -> Int32? {
+    sheets.search_by(s => s.name() == key.sheet)
+  }
+  pending_changes(log.cells, order, key => {
+    now_of(state, key).unwrap_or(Value(Empty))
+  })
+}
+
+///|
+/// エージェントの変更の一覧に出る書き込みの数（画面の帯のボタンの件数）。一覧に出るセル（pending_changes と同じ
+/// 決まり。シートがあり、今の中身が before と違う）の版と、消した帯の版を、重ねずに数える（削除で意味の変わった式は、
+/// 削除と同じ版で記録する）。書き込みの event のたびに数えるので、pending_of と違って並べない。
+fn agent_writes(state : State, edits : Edits) -> Int32 {
+  let versions : @hashset.HashSet[Int32] = HashSet([])
+  for key, t in edits.agent.cells {
+    if now_of(state, key) is Some(now) && now != t.before {
+      versions.insert(t.version)
+    }
+  }
+  for r in edits.agent.removed {
+    versions.insert(r.version)
+  }
+  versions.length()
+}
+
+///|
 /// GET /api/changes（人の記録）と GET /api/agent-changes（エージェントの記録）の中身。clear なら返した後に記録を消す。
 fn changes_json(
   state : State,
@@ -541,18 +629,8 @@ fn changes_json(
   log : ChangeLog,
   clear : Bool,
 ) -> Json {
-  let sheets = state.book.sheets()
-  let order = fn(key : @calc.CellKey) -> Int32? {
-    sheets.search_by(s => s.name() == key.sheet)
-  }
-  let now = fn(key : @calc.CellKey) -> @view.Entry {
-    match state.book.sheet(key.sheet) {
-      Some(s) => human_entry(state, s, key.at)
-      None => Value(Empty)
-    }
-  }
-  let list = pending_changes(log.cells, order, now).map(c => {
-    let (key, before, after) = c
+  let list = pending_of(state, log).map(c => {
+    let (key, t, after) = c
     let text = match state.book.sheet(key.sheet) {
       Some(s) =>
         match @view.cell_view(state.book, s, key.at) {
@@ -561,14 +639,20 @@ fn changes_json(
         }
       None => ""
     }
-    let j : Json = {
+    let j : Map[String, Json] = {
       "sheet": Json::string(key.sheet),
       "at": Json::string(key.at.to_a1()),
-      "before": before.to_json(),
+      "before": t.before.to_json(),
       "after": after.to_json(),
       "text": Json::string(text),
+      // 同じ版のセルは 1 回の書き込みで変わった
+      "version": Json::number(t.version.to_double()),
     }
-    j
+    // before が式なら、その種類。一覧から元に戻す人が、元の種類で書き戻す
+    if t.before_kind is Some(k) {
+      j["before_kind"] = k.to_json()
+    }
+    Json::object(j)
   })
   let removed = log.removed.map(r => r.to_json())
   if clear {
@@ -676,6 +760,8 @@ fn book_reply(state : State, edits : Edits) -> Json {
       }
       o["version"] = Json::number(edits.version.to_double())
       o["saved_version"] = Json::number(edits.saved_version.to_double())
+      // 画面の帯の「エージェントの変更」の件数。後は版を上げる event の data で受ける
+      o["agent_writes"] = Json::number(agent_writes(state, edits).to_double())
       // 画面と CLI は、打った日付をこの基準のシリアル値にする（@view.parse_entry の date_system）
       o["date1904"] = Json::boolean(state.book.date_system() is Date1904)
       // サーバーの今日（XCEL_TODAY が効く。1900 年基準の整数のシリアル値）。画面と CLI は、打った `1/5` のような
@@ -881,7 +967,7 @@ fn apply_restore(
     let cells = restore.filter(p => p.0 == name).map(p => p.1)
     let set_req = match
       parse_set_request(
-        @view.SetBody::{ sheet: name, cells, client, base: None, }.to_json(),
+        @view.SetBody::{ sheet: name, cells, client, base: None, undoes: None, }.to_json(),
       ) {
       Ok(r) => r
       Err(m) => {
@@ -1031,16 +1117,38 @@ fn Edits::same_layout(self : Edits, b : Int32) -> Bool {
 }
 
 ///|
-/// 版を上げた変更を開いている画面へ流す SSE の 1 つ（`event: <name>`）。data は返事に、書いた画面の client（CLI は ""）を
+/// 版を上げた変更を開いている画面へ流す SSE の 1 つ（`event: <name>`）。data は返事に、書いた画面の client（CLI は ""）と、
+/// 書いた後のエージェントの変更の書き込みの数（agent_writes。帯のボタンの件数で、一覧を読み直さずに済ませる）を
 /// 足したもの。版を上げる event はどれもここで組む（画面がほかの書き手の変更を光らせるのに client を読むので、種類ごとに
 /// 組むと足し漏れた種類だけ光らない）。
-fn change_event(name : String, reply : Json, client : String) -> String {
+fn change_event(
+  name : String,
+  reply : Json,
+  client : String,
+  agent_writes~ : Int32,
+) -> String {
   let data = match reply {
     Object(o) => o.copy()
     _ => Map([])
   }
   data["client"] = Json::string(client)
+  data["agent_writes"] = Json::number(agent_writes.to_double())
   "event: \{name}\ndata: " + Json::object(data).stringify() + "\n\n"
+}
+
+///|
+/// 版を上げた変更を開いている画面へ流す。版を上げる口はどれもここを通す（change_event の data に、今の
+/// エージェントの書き込みの数を足すのはここだけ。口ごとに足すと、足し漏れた口の後だけ帯の件数が古いまま残る）。
+async fn State::broadcast_change(
+  self : State,
+  edits : Edits,
+  name : String,
+  reply : Json,
+  client : String,
+) -> Unit {
+  self.broadcast(
+    change_event(name, reply, client, agent_writes=agent_writes(self, edits)),
+  )
 }
 
 ///|
@@ -1075,7 +1183,7 @@ fn header_column(sheet : @core.Sheet, at : @core.CellRef) -> HeaderColumn? {
 fn formula_texts(book : @core.Workbook) -> Map[@calc.CellKey, String] {
   let out : Map[@calc.CellKey, String] = Map([])
   for s in book.sheets() {
-    for p in s.cells() {
+    for p in s.content_cells() {
       if p.1.formula is Some(f) {
         out[{ sheet: s.name(), at: p.0, }] = f.text
       }
@@ -1093,11 +1201,18 @@ fn track_renamed(
   book : @core.Workbook,
   log : ChangeLog,
   before : Map[@calc.CellKey, String],
+  version~ : Int32,
 ) -> Unit {
   for key, text in before {
     match book.sheet(key.sheet).bind(s => s.get(key.at)) {
-      Some({ formula: Some(f), .. }) if f.text != text =>
-        log.track(key, Formula(@formula.display_formula(text)))
+      Some({ formula: Some(f), .. } as cell) if f.text != text =>
+        // 綴りだけが変わり、式の種類は書く前と同じ
+        log.track(
+          key,
+          Formula(@formula.display_formula(text)),
+          before_kind=@view.kind_read_of_cell(Some(cell)),
+          version~,
+        )
       _ => ()
     }
   }
@@ -1129,7 +1244,7 @@ fn ChangeLog::drop_undone(self : ChangeLog, state : State) -> Unit {
     .iter()
     .filter(p => {
       match state.book.sheet(p.0.sheet) {
-        Some(s) => human_entry(state, s, p.0.at) == p.1
+        Some(s) => human_entry(state, s, p.0.at) == p.1.before
         None => false
       }
     })

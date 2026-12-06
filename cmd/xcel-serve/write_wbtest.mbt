@@ -302,7 +302,11 @@ test "changes の clear: 返してから記録を消す。その後の before �
 /// 返事の written を戻す本文（画面の元に戻すと同じ @view.revert_body を通す）。
 fn revert_body(reply : Json, client : String) -> String {
   let (sheet, written) = @view.written_of_reply(reply)
-  @view.revert_body(sheet, written, client).to_json().stringify()
+  let version = match reply {
+    Object(o) if o.get("version") is Some(Number(v, ..)) => Some(v.to_int())
+    _ => None
+  }
+  @view.revert_body(sheet, written, client, version~).to_json().stringify()
 }
 
 ///|
@@ -349,7 +353,7 @@ test "元に戻す: before を書き戻すと元の中身に戻り、ほかで�
 }
 
 ///|
-test "book と cell の返事に version。--demo の path は null" {
+test "book と cell の返事に version、book にエージェントの書き込みの数。--demo の path は null" {
   let s = write_state()
   let e = Edits::new()
   send(s, e, "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"A1\",\"value\":2}]}")
@@ -357,6 +361,8 @@ test "book と cell の返事に version。--demo の path は null" {
   let b = book_reply(s, e)
   assert_eq(get(b, "version"), Json::number(1.0))
   assert_eq(get(b, "path"), Json::null())
+  // client の無い書き込みはエージェントの書き込み
+  assert_eq(get(b, "agent_writes"), Json::number(1.0))
   let sheet = s.book.sheet("Zeta").unwrap()
   let c = cell_input_json(s, e, sheet, @core.CellRef::parse("B1").unwrap())
   assert_eq(get(c, "input"), Json::string("=A1+1"))
@@ -368,21 +374,25 @@ test "book と cell の返事に version。--demo の path は null" {
 }
 
 ///|
-test "pending_changes: 並び順の無いセル（シートが無い）は出さない" {
+test "pending_changes: 並び順の無いセル（シートが無い）は出さず、before は最初の中身、版は最後に書いた版" {
   let log = ChangeLog::new()
   let k = (sheet : String) => {
     ({ sheet, at: { row: 0, col: 0, }, } : @calc.CellKey)
   }
-  log.track(k("A"), Value(Number(1.0)))
-  log.track(k("A"), Value(Number(2.0)))
-  log.track(k("Gone"), Value(Number(1.0)))
+  log.track(k("A"), Value(Number(1.0)), before_kind=None, version=1)
+  log.track(k("A"), Formula("B1"), before_kind=Some(Normal), version=3)
+  log.track(k("Gone"), Value(Number(1.0)), before_kind=None, version=2)
   let out = pending_changes(
     log.cells,
     key => if key.sheet == "A" { Some(0) } else { None },
     _ => Value(Number(5.0)),
   )
   assert_eq(out.length(), 1)
-  assert_eq(out[0].1, Value(Number(1.0)))
+  assert_eq(out[0].1, {
+    before: Value(Number(1.0)),
+    before_kind: None,
+    version: 3,
+  })
 }
 
 ///|
@@ -832,16 +842,16 @@ test "GET /api/cells: 条件付き書式は、書き込みの後の塊を新し�
   let (s, e) = bold_rule_state()
   let z = s.book.sheet("Zeta").unwrap()
   let bold_a2 = () => {
-    guard s.chunk_json(z, 0, 0, e.version) is Some(Object(o)) &&
-      o.get("cells") is Some(Array(cells)) else {
+    guard s.chunk_json(z, 0, 0, e.version) is Some(j) else {
       fail("塊が無い")
     }
-    cells
-    .iter()
-    .any(c => {
-      c is Array([Number(1.0, ..), Number(0.0, ..), .., Number(flags, ..)]) &&
-      (flags.to_int() & @view.FLAG_BOLD) != 0
+    let mut bold = false
+    @view.each_chunk_cell(j, d => {
+      if d.row == 1 && d.col == 0 && (d.flags & @view.FLAG_BOLD) != 0 {
+        bold = true
+      }
     })
+    bold
   }
   assert_false(bold_a2())
   let (status, _, _) = handle_set(
@@ -882,19 +892,17 @@ test "GET /api/cells と POST /api/read の cf: 重複の規則は、書き込�
   |> ignore
   // 塊の中で太字のセルの行（0 から）
   let bold_rows = () => {
-    guard s.chunk_json(z, 0, 0, e.version) is Some(Object(o)) &&
-      o.get("cells") is Some(Array(cells)) else {
+    guard s.chunk_json(z, 0, 0, e.version) is Some(j) else {
       fail("塊が無い")
     }
-    cells
-    .filter(c => {
-      c is Array([_, Number(0.0, ..), .., Number(flags, ..)]) &&
-      (flags.to_int() & @view.FLAG_BOLD) != 0
+    let rows = []
+    @view.each_chunk_cell(j, d => {
+      if d.col == 0 && (d.flags & @view.FLAG_BOLD) != 0 {
+        rows.push(d.row)
+      }
     })
-    .map(c => {
-      guard c is Array([Number(r, ..), ..]) else { fail("行が無い") }
-      r.to_int()
-    })
+    rows.sort()
+    rows
   }
   // xcel cf が塗る行の数
   let painted = () => {

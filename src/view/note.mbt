@@ -23,7 +23,7 @@ pub fn note_json(n : @core.Note) -> Json {
 /// シートの、範囲（無ければ全部）に掛かるメモ。行の順に `{"ref", note_json の欄}` を並べる。
 pub fn notes_json(sheet : @core.Sheet, range? : @core.Range) -> Json {
   let out : Array[Json] = []
-  for pair in sheet.cells() {
+  for pair in sheet.content_cells() {
     let (at, cell) = pair
     guard cell.note is Some(n) else { continue }
     if range is Some(r) && !r.contains(at) {

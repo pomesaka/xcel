@@ -1,10 +1,10 @@
 ///|
-/// 1 つのセルの見た目。サーバーの /api/cells の 1 件（@view.grid_chunk の形）を写したもの。
+/// 1 つのセルの見た目。サーバーの /api/cells の塊を @view.each_chunk_cell で読んだ 1 件（@view.ChunkCell）を写したもの。
 priv struct CellData {
   text : String
   fill : String?
   color : String?
-  /// @view.grid_chunk の flags。
+  /// @view.ChunkCell の flags（xf の見た目とセルの flags を合わせた和）。
   flags : Int32
   /// 罫線。無ければ None。
   borders : Sides?
@@ -138,6 +138,8 @@ priv struct App {
   mut point_keys : Bool
   /// 出している関数の名前の候補（suggest_ui.mbt）
   mut suggest : Suggest?
+  /// 打っているセルを、ほかの書き手が書いたこと（clash_ui.mbt）。編集を終えると捨てる
+  mut clash : EditClash?
   /// Esc で候補を閉じた。次に打つまで出さない
   mut suggest_hidden : Bool
   /// ⌘-クリックで選んだときの select_seq。その /api/cell の返事でリンクを開く（follow_link）
@@ -156,6 +158,9 @@ priv struct App {
   mut side : Side
   /// シートを開いた後に選ぶ範囲。別のシートのコメント、リンク、知らせから移るときに使う。
   mut select_after_open : AfterOpen?
+  /// シートの名前から、移ろうとした一番遠い行と列。格子を、値のある範囲の先だけでなく、ここの先まで描く
+  /// （帯の知らせ、リンク、⌘-クリックで、値の無い遠いセルへ移れるように）
+  reach : Map[String, (Int32, Int32)]
   /// 打つ先のセルの書式（/api/cell の format）。選び直してから届くまでは None。
   mut format_now : FormatState?
   /// 見出しの境を掴んでいる間（resize.mbt）。
@@ -305,15 +310,25 @@ fn str(j : Json?) -> String? {
 }
 
 ///|
-fn SheetView::from_json(j : Json) -> SheetView {
-  // 書き足せるように、値のある範囲の先にも行と列を足して描く（Excel の格子は端まで続く）
+fn SheetView::from_json(
+  j : Json,
+  reach~ : (Int32, Int32) = (0, 0),
+) -> SheetView {
+  // 書き足せるように、値のある範囲の先にも行と列を足して描く（Excel の格子は端まで続く）。
+  // 移ろうとした遠いセル（reach）があれば、その先にも同じだけ足す
   let n_rows = @cmp.minimum(
     1048576,
-    @cmp.maximum(num(field(j, "rows")).to_int() + extra_rows, min_rows),
+    @cmp.maximum(
+      @cmp.maximum(num(field(j, "rows")).to_int(), reach.0 + 1) + extra_rows,
+      min_rows,
+    ),
   )
   let n_cols = @cmp.minimum(
     16384,
-    @cmp.maximum(num(field(j, "cols")).to_int() + extra_cols, min_cols),
+    @cmp.maximum(
+      @cmp.maximum(num(field(j, "cols")).to_int(), reach.1 + 1) + extra_cols,
+      min_cols,
+    ),
   )
   let def_h = num(field(j, "default_row_height"))
   let def_w = match field(j, "default_col_width") {
@@ -498,40 +513,30 @@ fn SheetView::put_chunk(
   j : Json,
 ) -> Unit {
   self.clear_chunk_cells(cr, cc)
-  // 塊の罫線の表。セルの 7 つ目はこの表の位置で、同じ罫線のセルは同じ Sides を指す
+  // 塊の罫線の表。xf の罫線の位置はこの表の位置で、同じ罫線のセルは同じ Sides を指す
   let borders : Array[Sides?] = match field(j, "borders") {
     Some(Array(list)) => list.map(parse_sides)
     _ => []
   }
-  match field(j, "cells") {
-    Some(Array(list)) =>
-      for x in list {
-        guard x is Array(a) && a.length() >= 6 else { continue }
-        let r = num(Some(a[0])).to_int()
-        let c = num(Some(a[1])).to_int()
-        let row = match self.cells.get(r) {
-          Some(m) => m
-          None => {
-            let m = Map([])
-            self.cells.set(r, m)
-            m
-          }
-        }
-        row.set(c, {
-          text: str(Some(a[2])).unwrap_or(""),
-          fill: str(Some(a[3])),
-          color: str(Some(a[4])),
-          flags: num(Some(a[5])).to_int(),
-          borders: match a.get(6) {
-            Some(Number(i, ..)) => borders.get(i.to_int()).bind(x => x)
-            _ => None
-          },
-          width: -1.0,
-          wrapped: None,
-        })
+  @view.each_chunk_cell(j, fn(d) {
+    let row = match self.cells.get(d.row) {
+      Some(m) => m
+      None => {
+        let m = Map([])
+        self.cells.set(d.row, m)
+        m
       }
-    _ => ()
-  }
+    }
+    row.set(d.col, {
+      text: d.text,
+      fill: d.fill,
+      color: d.color,
+      flags: d.flags,
+      borders: d.border.bind(i => borders.get(i).bind(x => x)),
+      width: -1.0,
+      wrapped: None,
+    })
+  })
   self.chunks.set(chunk_key(cr, cc), true)
 }
 
@@ -1235,7 +1240,10 @@ fn reload_layout(
       show_range_address(app)
       return
     }
-    let sv = SheetView::from_json(j)
+    let sv = SheetView::from_json(
+      j,
+      reach=app.reach.get(name).unwrap_or((0, 0)),
+    )
     app.sheet = Some(sv)
     set_spacer(gutter_w + sv.cols.total(), gutter_h + sv.rows.total())
     if after is Some(f) {
@@ -1299,7 +1307,14 @@ fn open_sheet(app : App, i : Int32) -> Unit {
     app.load_error = ""
     show_errors(app)
     let first = app.sheet is None
-    let sv = SheetView::from_json(j)
+    // 開いた後に選ぶ範囲が値のある範囲の先でも、格子をそこまで描く
+    if app.select_after_open is Some({ sel: (_, _, r1, c1), .. }) {
+      stretch_reach(app, name, r1, c1)
+    }
+    let sv = SheetView::from_json(
+      j,
+      reach=app.reach.get(name).unwrap_or((0, 0)),
+    )
     report("layout_ms", now() - t0)
     report("layout_bytes", body.length().to_double())
     app.sheet = Some(sv)
@@ -1389,10 +1404,12 @@ fn main {
     point_drag: false,
     point_keys: false,
     suggest: None,
+    clash: None,
     suggest_hidden: false,
     comments: CommentPanel::new(),
     side: Closed,
     select_after_open: None,
+    reach: Map([]),
     format_now: None,
     resizing: None,
     can_format: false,
@@ -1443,9 +1460,15 @@ fn main {
     setup_save_button(fn() { save_book(app) })
     setup_notice(fn() { notice_go(app) }, fn() { notice_close(app) })
     setup_status(fn() { close_errors(app) })
-    setup_agent_panel(fn(kind, i) { agent_action(app, kind, i) })
+    setup_agent_panel(fn(kind, i, j) { agent_action(app, kind, i, j) })
     // 帯のボタンの件数
-    load_agent_changes(app)
+    agent_writes_event(
+      app,
+      match field(j, "agent_writes") {
+        Some(Number(n, ..)) => Some(n.to_int())
+        _ => None
+      },
+    )
     take_sheet_list(app, j)
     if app.names.is_empty() {
       load_failed(
@@ -1476,7 +1499,9 @@ fn main {
     })
     listen_events(
       "/api/events?k=" + app.token,
-      FixedArray::from_array(change_event_names + ["comment", "saved"]),
+      FixedArray::from_array(
+        change_event_names + ["comment", "saved", "agent-seen"],
+      ),
       fn(name, data) {
         if name == "comment" {
           match read_comment_reply(data) {
@@ -1491,10 +1516,17 @@ fn main {
           note_saved(app, j)
           return
         }
+        // ほかの画面で「一覧を空にする」を押した。版は変わらない
+        if name == "agent-seen" {
+          agent_writes_event(app, Some(0))
+          agent_changes_cleared(app)
+          return
+        }
         note_version(app, j)
         // ほかの書き手が表の列の名前を変えたら、打っている式の綴りも直す
         if name == "change" {
           follow_renamed(app, j)
+          clash_on_change(app, j)
         }
         flash_event(app, name, j)
         drop_clip_on_event(app, name)

@@ -839,6 +839,7 @@ pub fn Sheet::add_merge(Self, Range) -> Result[Unit, ModelError]
 pub fn Sheet::add_validation(Self, DataValidation) -> Result[Unit, ModelError]
 pub fn Sheet::apply_line_edit(Self, String, LineEdit, (String, String, Int32, Int32) -> String?, shift? : (String, Int32, Int32) -> String?) -> Result[Unit, ModelError]
 pub fn Sheet::auto_filter(Self) -> AutoFilter?
+pub fn Sheet::blank(Self, Int32) -> Cell
 pub fn Sheet::cell_count(Self) -> Int32
 pub fn Sheet::cells(Self) -> Iter[(CellRef, Cell)]
 pub fn Sheet::cells_within(Self, Range) -> Array[(CellRef, Cell)]
@@ -848,6 +849,7 @@ pub fn Sheet::column_info(Self, Int32) -> ColumnInfo?
 pub fn Sheet::column_width(Self, Int32) -> Double?
 pub fn Sheet::columns(Self) -> Array[ColumnInfo]
 pub fn Sheet::conditional_formats(Self) -> Array[ConditionalFormat]
+pub fn Sheet::content_cells(Self) -> Iter[(CellRef, Cell)]
 pub fn Sheet::custom_column_width(Self, Int32) -> Double?
 pub fn Sheet::custom_row_height(Self, Int32) -> Double?
 pub fn Sheet::default_col_width(Self) -> Double?
@@ -888,6 +890,8 @@ pub fn Sheet::set_row_hidden(Self, Int32, Int32, Bool) -> Result[Unit, ModelErro
 pub fn Sheet::set_row_info(Self, Int32, RowInfo?) -> Result[Unit, ModelError]
 pub fn Sheet::set_style(Self, CellRef, Int32) -> Result[Unit, ModelError]
 pub fn Sheet::set_visibility(Self, SheetVisibility) -> Unit
+pub fn Sheet::shrink_to_fit(Self) -> Unit
+pub fn Sheet::style_runs(Self, Range) -> Array[StyleRun]
 pub fn Sheet::tables(Self) -> Array[Table]
 pub fn Sheet::used_range(Self) -> Range?
 pub fn Sheet::validation_at(Self, CellRef) -> DataValidation?
@@ -960,6 +964,14 @@ pub(all) struct SortSpec {
   case_sensitive : Bool
 }
 pub fn SortSpec::check(Self) -> Result[Unit, String]
+
+#derive(Eq, @debug.Debug)
+pub(all) struct StyleRun {
+  row : Int32
+  first : Int32
+  last : Int32
+  style : Int32
+}
 
 pub struct StyleTable {
   fonts : Array[Font]

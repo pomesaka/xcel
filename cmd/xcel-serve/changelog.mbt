@@ -1,16 +1,32 @@
 ///|
 /// 書き手の 1 人（人か、エージェント）の変更の記録。人の記録は GET /api/changes で、エージェントの記録は
 /// GET /api/agent-changes で相手に見せる。2 つは同じ決まりで、書き手の向きだけが逆。
-/// - セルは、最初に書く直前の中身を before に残す（2 回目からは最初の before のまま。track）
+/// - セルは、最初に書く直前の中身を before に残す（2 回目からは最初の before のまま。track）。最後に書いた書き込みの版も
+///   残し、画面と changes の読み手は同じ版のセルを 1 回の書き込みとしてまとめる
 /// - 今の中身が before に戻ったセル（書いてから元に戻した）は一覧に出さない（pending_changes）。削除と移動を
 ///   元に戻した後は記録からも捨てる（drop_undone）
 /// - 相手が上書きしたセルは外れる（forget。人の中身が残っているかでなく、最後に書いたのが誰かで決める）
 /// - 消した行、列、セルの帯は removed に入れ、行の編集とシートの編集には両方の記録を同じに合わせる
 priv struct ChangeLog {
-  /// 書いたセルの、最初に書く直前の中身
-  cells : Map[@calc.CellKey, @view.Entry]
+  /// 書いたセルの、最初に書く直前の中身と、最後に書いた版
+  cells : Map[@calc.CellKey, Tracked]
   /// 消した行、列、セルの帯。古いものから並ぶ。記録を消すと空になり、削除を元に戻すとその件が消える
   removed : Array[Removal]
+}
+
+///|
+/// 記録の 1 セル。
+// derive はテストの assert_eq だけが使う
+#warnings("-unused_value")
+#derive(Eq, Debug)
+priv struct Tracked {
+  /// 記録を消してから最初に書く直前の中身
+  before : @view.Entry
+  /// before が式のときの式の種類（式でなければ None）。一覧から元に戻す人が、元の種類で書き戻すのに使う
+  before_kind : @view.FormulaKindRead?
+  /// このセルを最後に書いた書き込みが上げた後の版（Edits.version）。1 回の書き込みで版はちょうど 1 上がるので、
+  /// 同じ版のセルは 1 回の書き込みで変わった。削除の Removal.version と同じ数え方
+  version : Int32
 }
 
 ///|
@@ -19,7 +35,7 @@ fn ChangeLog::new() -> ChangeLog {
 }
 
 ///|
-/// 記録を消す（changes の clear と、画面の「見た」）。
+/// 記録を消す（changes の clear と、画面の「一覧を空にする」）。
 fn ChangeLog::clear(self : ChangeLog) -> Unit {
   self.cells.clear()
   self.removed.clear()
@@ -52,18 +68,21 @@ fn Edits::logs(self : Edits, client : String) -> (ChangeLog, ChangeLog) {
 
 ///|
 /// 書き手 client がセル key を書いた。相手の記録から外し（値が同じでも外す。最後に書いたのが誰かで決める）、
-/// 中身が変わったなら（changed）自分の記録に書く直前の中身 before を残す。1 つのセルは、最後に書いた書き手の記録だけにある。
+/// 中身が変わったなら（changed）自分の記録に書く直前の中身 before とその式の種類 before_kind と、書き込みが上げる版 version を残す。
+/// 1 つのセルは、最後に書いた書き手の記録だけにある。
 fn Edits::wrote(
   self : Edits,
   client : String,
   key : @calc.CellKey,
   before : @view.Entry,
+  before_kind~ : @view.FormulaKindRead?,
   changed~ : Bool,
+  version~ : Int32,
 ) -> Unit {
   let (mine, theirs) = self.logs(client)
   theirs.cells.remove(key)
   if changed {
-    mine.track(key, before)
+    mine.track(key, before, before_kind~, version~)
   }
 }
 
@@ -71,4 +90,120 @@ fn Edits::wrote(
 /// 両方の記録。行の編集、シートの編集、元に戻した後の掃除のように、書き手に関わらず同じに合わせるときに使う。
 fn Edits::both_logs(self : Edits) -> Array[ChangeLog] {
   [self.human, self.agent]
+}
+
+///|
+/// 書き込みが触るセルの、両方の記録の書き込みの前の中身（記録に無ければ None）。行の削除、範囲の移動、並べ替えを
+/// 元に戻すときに restore で書き戻し、元に戻した後の記録を書き込みの前と同じにする（元に戻した書き込みが一覧に
+/// 新しい変更として残らず、元の書き込みの行も分かれない）。番地は書き込みの前のもので、元に戻した後の番地と同じ。
+priv struct RecordSnapshot {
+  /// 控えた範囲（シートと範囲）。書き戻すとき、この中で cells に無い記録は外す
+  areas : Array[(String, @core.Range)]
+  cells : Array[(@calc.CellKey, Tracked?, Tracked?)]
+}
+
+///|
+/// 両方の記録の、areas（シートと範囲）の中のセルと、keys のセルの今の中身を控える。
+fn Edits::snapshot(
+  self : Edits,
+  areas : Array[(String, @core.Range)],
+  keys~ : Array[@calc.CellKey] = [],
+) -> RecordSnapshot {
+  let seen : Map[@calc.CellKey, Unit] = Map([])
+  for k in keys {
+    seen[k] = ()
+  }
+  for log in self.both_logs() {
+    for k, _ in log.cells {
+      if areas.iter().any(a => k.sheet == a.0 && a.1.contains(k.at)) {
+        seen[k] = ()
+      }
+    }
+  }
+  {
+    areas,
+    cells: seen
+    .keys()
+    .map(k => (k, self.human.cells.get(k), self.agent.cells.get(k)))
+    .collect(),
+  }
+}
+
+///|
+/// 控えた記録を書き戻す。控えた後に記録から消えたセルは戻し、控えたときに無かったセルは記録から外す。
+fn Edits::restore(self : Edits, snap : RecordSnapshot) -> Unit {
+  for log in self.both_logs() {
+    let inside = log.cells
+      .keys()
+      .filter(k => {
+        snap.areas.iter().any(a => k.sheet == a.0 && a.1.contains(k.at))
+      })
+      .collect()
+    for k in inside {
+      log.cells.remove(k)
+    }
+  }
+  let put = (log : ChangeLog, key : @calc.CellKey, t : Tracked?) => {
+    match t {
+      Some(t) => log.cells[key] = t
+      None => log.cells.remove(key)
+    }
+  }
+  for c in snap.cells {
+    put(self.human, c.0, c.1)
+    put(self.agent, c.0, c.2)
+  }
+}
+
+///|
+/// 控えのうち keys のセルだけ。値の書き込みを元に戻すとき、書き戻したセルの記録だけを戻すのに使う（その後にほかの書き手が
+/// 変えて書かなかったセルは、今の記録のままにする）。
+fn RecordSnapshot::only(
+  self : RecordSnapshot,
+  keys : Array[@calc.CellKey],
+) -> RecordSnapshot {
+  let wanted = @hashset.HashSet::from_array(keys)
+  { areas: [], cells: self.cells.filter(c => wanted.contains(c.0)), }
+}
+
+///|
+/// 元に戻せる値の書き込み、範囲の移動、並べ替えで控えた記録。version は操作の後の版で、元に戻す本文の undoes に入れる。
+priv struct KeptRecords {
+  version : Int32
+  records : RecordSnapshot
+}
+
+///|
+/// 版 version の操作の前の記録 records を控える。undoes が元に戻す操作の版なら、先にその操作の前の記録を
+/// 書き戻し（only があれば、その中のセルの記録だけ）、控えを捨てる。控えが無いとき（起動し直した、KEPT_FOR_UNDO 件より古い）と、操作の後に番地のずれる
+/// 編集があったとき（base を外した本文。控えの番地が合わない）は、書き戻さずに今の記録のままにする。
+/// 元に戻す操作も控える（元に戻した返事の undo を送るやり直しで、元に戻す前の記録に戻す）。
+fn Edits::keep_records(
+  self : Edits,
+  version : Int32,
+  records : RecordSnapshot,
+  undoes~ : Int32?,
+  only~ : Array[@calc.CellKey]? = None,
+  state : State,
+) -> Unit {
+  let found = undoes.bind(v => {
+    self.kept_records.search_by(k => k.version == v && self.same_layout(v))
+  })
+  if found is Some(k) {
+    let records = self.kept_records[k].records
+    self.restore(
+      match only {
+        Some(keys) => records.only(keys)
+        None => records
+      },
+    )
+    for log in self.both_logs() {
+      log.drop_undone(state)
+    }
+    self.kept_records.remove(k) |> ignore
+  }
+  self.kept_records.push({ version, records, })
+  if self.kept_records.length() > KEPT_FOR_UNDO {
+    self.kept_records.remove(0) |> ignore
+  }
 }

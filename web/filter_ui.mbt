@@ -236,6 +236,7 @@ fn send_sort(
     restore: [],
     client: app.client,
     base: Some(app.version),
+    undoes: None,
   }
   send_step(
     app,

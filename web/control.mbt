@@ -357,6 +357,7 @@ fn show_cursor(app : App) -> Unit {
 /// 編集を終える（確定でも取り消しでも）。editor は空に、数式バーは選んだセルの中身に戻す。
 fn end_edit(app : App) -> Unit {
   app.editing = false
+  clear_clash(app)
   app.point = None
   app.point_drag = false
   app.point_keys = false
@@ -382,6 +383,12 @@ fn commit(app : App, dr : Int32, dc : Int32) -> Unit {
   let at = app.cursor()
   // 規則が掛かっているか、まだ分からない（/api/cell が届く前に打った）なら、書く前にサーバーで確かめる
   let check = !app.input_ready || app.rule is Some(_) || app.rule_stale
+  // 打っている間にほかの書き手がこのセルを書いていれば、打ち始めた中身を expect に付けて送る
+  let clash = match app.clash {
+    Some(c) if c.sheet == sv.name && c.at == at =>
+      Some({ clash: c, typed: text, })
+    _ => None
+  }
   // 打ったものを先に数式バーの中身にしておく（返事が来て取り直すまでの間）
   app.input = text
   end_edit(app)
@@ -391,9 +398,9 @@ fn commit(app : App, dr : Int32, dc : Int32) -> Unit {
     today=app.today,
   )
   if check {
-    check_then_write(app, sv.name, at, text, input)
+    check_then_write(app, sv.name, at, text, input, clash?)
   } else {
-    write_entry(app, sv.name, at, input)
+    write_entry(app, sv.name, at, input, clash?)
   }
   advance(app, dr, dc)
 }
@@ -441,6 +448,7 @@ fn clear_range(app : App, sv : SheetView) -> Unit {
     cells,
     client: app.client,
     base: Some(app.version),
+    undoes: None,
   }
   send_set(app, body.to_json(), fn(step) { app.history.wrote(step) }, fn() {
     ()
@@ -455,28 +463,24 @@ let clear_max : Int32 = 10000
 /// 1 つのセルを書く。書く文字が改行を含むか折り返して、今の行に収まらなければ、書いた後に行を伸ばす（send_fit）。
 /// 画面から確定した書き込みだけがここを通る。SSE で届いたほかの書き込み（エージェントの xcel set など）では伸ばさない
 /// （サーバーは文字から大きさを見積もらず、画面の無い書き込みの高さは決められないため）。
+/// clash があれば（打っている間にほかの書き手がこのセルを書いた）、expect を付けて送り、断られたら打った文で編集に戻る。
 fn write_entry(
   app : App,
   sheet : String,
   at : @core.CellRef,
   input : @view.Input,
   note? : String,
+  clash? : ClashCommit,
 ) -> Unit {
   let fit = fit_of_entry(app, sheet, at, input.entry)
-  let body : @view.SetBody = {
+  let body = entry_body(
     sheet,
-    cells: [
-      {
-        at,
-        entry: input.entry,
-        expect: None,
-        style: input.num_fmt.map(n => @view.StyleWrite::Typed(n)),
-        kind: None,
-      },
-    ],
-    client: app.client,
-    base: Some(app.version),
-  }
+    at,
+    input,
+    app.client,
+    app.version,
+    clash.map(c => c.clash.expect),
+  )
   send_set(
     app,
     body.to_json(),
@@ -488,6 +492,11 @@ fn write_entry(
     },
     fn() { () },
     note?,
+    on_reply=reply => {
+      if clash is Some(c) && clash_refused(reply, at) is Some(now) {
+        clash_refused_back(app, c.clash, now, c.typed)
+      }
+    },
   )
 }
 
@@ -573,13 +582,14 @@ fn send_set(
   on_step : (Step) -> Unit,
   on_fail : () -> Unit,
   note? : String,
+  on_reply? : (Json) -> Unit,
 ) -> Unit {
-  send_step(app, SetApi, body, on_step, on_fail, note?)
+  send_step(app, SetApi, body, on_step, on_fail, note?, on_reply?)
 }
 
 ///|
 /// 書き込みか書式の口（api）へ送り、変えた分を 1 歩にして on_step に渡す。失敗したら on_fail を呼ぶ。
-/// 失敗と、ほかで変わって変えなかったセルは帯に出す。通ったら note も帯に足す。
+/// 失敗と、ほかで変わって変えなかったセルは帯に出す。通ったら note も帯に足し、on_reply に返事を渡す。
 /// 送っている間は writing が正で、その間の元に戻すとやり直すは受けない（返事の前に戻すと、1 つ前の 1 歩を戻すため）。
 fn send_step(
   app : App,
@@ -588,6 +598,7 @@ fn send_step(
   on_step : (Step) -> Unit,
   on_fail : () -> Unit,
   note? : String,
+  on_reply? : (Json) -> Unit,
 ) -> Unit {
   app.writing += 1
   post_json(api.path(), app.token, app.client, body.stringify(), fn(
@@ -620,6 +631,9 @@ fn send_step(
       .join("。")
     show_errors(app)
     load_input(app)
+    if on_reply is Some(f) {
+      f(reply)
+    }
   })
 }
 
@@ -678,7 +692,13 @@ fn revert(app : App, undo : Bool) -> Unit {
   }
   // 捨てた歩で列が変わったので、送らないときも帯を合わせる
   render_band(app)
-  guard step is Some(step) else { return }
+  guard step is Some(step) else {
+    if no_undo_hint(undo, dropped, app.agent.writes) is Some(text) {
+      app.edit_error = text
+      show_errors(app)
+    }
+    return
+  }
   let push = fn(back : Step) {
     if undo {
       app.history.undone(back)
@@ -686,7 +706,7 @@ fn revert(app : App, undo : Bool) -> Unit {
       app.history.redone(back)
     }
   }
-  if step is Write(fit=Some(l), ..) {
+  if step is Write({ fit: Some(l), .. }) {
     revert_fitted(app, step, l, undo, push, s => list.push(s))
     return
   }
@@ -734,7 +754,7 @@ fn revert_fitted(
   let plain = step.without_fit()
   let attach = (back : Step, fit : LineStep?) => {
     match back {
-      Write(sheet~, written~, ..) => Write(sheet~, written~, fit~)
+      Write(w) => Write({ ..w, fit, })
       _ => back
     }
   }
