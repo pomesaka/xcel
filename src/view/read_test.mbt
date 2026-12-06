@@ -150,6 +150,7 @@ test "read の computed は印のある値のセルにだけ付き、check は�
   let check = @view.answer(Check, src)
   assert_eq(check, {
     "circular": [{ "sheet": "S", "at": "B1" }],
+    "warnings": [],
     "source": "file",
   })
 }

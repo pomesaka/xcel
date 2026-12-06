@@ -267,7 +267,8 @@ pub fn line_edit_refusal(e : @core.ModelError) -> String? {
     | NoSheet(_)
     | LastVisibleSheet(_)
     | OverlappingValidation(_, _)
-    | NoRule(_) => None
+    | NoRule(_)
+    | InvalidTable(_, _) => None
   }
 }
 

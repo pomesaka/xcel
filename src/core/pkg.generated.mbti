@@ -602,6 +602,7 @@ pub(all) enum ModelError {
   LastVisibleSheet(String)
   OverlappingValidation(Range, Range)
   NoRule(String)
+  InvalidTable(String, String)
 }
 
 pub(all) enum MoveReach {
@@ -827,6 +828,7 @@ pub fn Sheet::set_row_hidden(Self, Int32, Int32, Bool) -> Result[Unit, ModelErro
 pub fn Sheet::set_row_info(Self, Int32, RowInfo?) -> Result[Unit, ModelError]
 pub fn Sheet::set_style(Self, CellRef, Int32) -> Result[Unit, ModelError]
 pub fn Sheet::set_visibility(Self, SheetVisibility) -> Unit
+pub fn Sheet::tables(Self) -> Array[Table]
 pub fn Sheet::used_range(Self) -> Range?
 pub fn Sheet::validation_at(Self, CellRef) -> DataValidation?
 pub fn Sheet::validations(Self) -> Array[DataValidation]
@@ -861,6 +863,12 @@ pub(all) struct SheetStructure {
   conditional_formats : Array[ConditionalFormat]
   validations : Array[DataValidation]
   columns : Array[ColumnInfo]
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct SheetTable {
+  sheet : String
+  table : Table
 }
 
 #derive(Eq, @debug.Debug)
@@ -922,6 +930,23 @@ pub fn StyleTable::with_format(Self, Int32, FormatPatch, border? : BorderPatch) 
 pub fn StyleTable::with_num_fmt(Self, Int32, Int32) -> Int32
 
 #derive(Eq, @debug.Debug)
+pub(all) struct Table {
+  name : String
+  range : Range
+  header_rows : Int32
+  totals_rows : Int32
+  columns : Array[TableColumn]
+}
+pub fn Table::column_index(Self, String) -> Int32?
+pub fn Table::data_rows(Self) -> (Int32, Int32)?
+
+#derive(Eq, @debug.Debug)
+pub(all) struct TableColumn {
+  name : String
+  calculated : String?
+}
+
+#derive(Eq, @debug.Debug)
 pub(all) enum TemporalKind {
   DateValue
   TimeOfDay
@@ -980,6 +1005,7 @@ pub struct Workbook {
 }
 pub fn Workbook::add_defined_name(Self, DefinedName) -> Result[Unit, ModelError]
 pub fn Workbook::add_sheet(Self, Sheet) -> Result[Int32, ModelError]
+pub fn Workbook::add_table(Self, String, Table) -> Result[Unit, ModelError]
 pub fn Workbook::apply_line_edit(Self, String, LineEdit, (String, String, Int32, Int32) -> String?) -> Result[LineEditReport, ModelError]
 pub fn Workbook::apply_move(Self, RangeMove, MoveRewrite, reach? : MoveReach) -> Result[MoveReport, ModelError]
 pub fn Workbook::apply_row_order(Self, RowOrder, (String, String, Int32, Int32) -> String?) -> Result[RowOrderReport, ModelError]
@@ -989,6 +1015,7 @@ pub fn Workbook::defined_names(Self) -> Array[DefinedName]
 pub fn Workbook::delete_lines(Self, String, LineEdit, (String, String, Int32, Int32) -> String?) -> Result[(LineEditReport, DeletedLines?), ModelError]
 pub fn Workbook::display(Self, Sheet, CellRef) -> Result[Display, NumFmtError]
 pub fn Workbook::filter_hidden_rows(Self, Sheet, AutoFilter) -> Array[(Int32, Bool)]
+pub fn Workbook::find_table(Self, String) -> SheetTable?
 pub fn Workbook::line_edits(Self) -> Array[(String, LineEdit)]
 pub fn Workbook::move_with_undo(Self, RangeMove, MoveRewrite, reach? : MoveReach) -> Result[(MoveReport, MovedRange), ModelError]
 pub fn Workbook::new() -> Self
@@ -1001,6 +1028,7 @@ pub fn Workbook::sheet_count(Self) -> Int32
 pub fn Workbook::sheet_edits(Self) -> Array[(Int32, SheetEdit)]
 pub fn Workbook::sheet_index(Self, String) -> Int32?
 pub fn Workbook::sheets(Self) -> Array[Sheet]
+pub fn Workbook::table_at(Self, String, CellRef) -> SheetTable?
 pub fn Workbook::to_1900_serial(Self, Double) -> Double
 pub fn Workbook::undo_delete(Self, DeletedLines, (String, String, Int32, Int32) -> String?) -> Result[(LineEditReport, Array[NotRestored]), ModelError]
 pub fn Workbook::undo_move(Self, MovedRange, MoveRewrite, reach? : MoveReach) -> Result[(MoveReport, Array[NotRestored]), ModelError]
