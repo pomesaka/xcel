@@ -7,7 +7,7 @@ xcel-serve で作り物のブックを開き、xcel channel を子プロセス�
 同じ順（initialize、notifications/initialized、tools/list）の JSON-RPC を打つ。そのうえで次を 1 本で確かめる。
 チャネルは xwb と同じく届けるだけで、道具を持たない。返事と解決は、Claude が CLI の xcel reply と xcel resolve で書く。
 
-1. initialize の前に読めない 1 行（UTF-8 でない、JSON でない）を送ると、id が null の parse error（-32700）が
+1. initialize の前に読めない 1 行（UTF-8 でない、JSON でない）を送ると、id を省いた parse error（-32700）が
    返り、ログが残り、チャネルは動き続ける。
    initialize の返事に、チャネルの宣言（experimental の claude/channel）と instructions があり、tools は無い。
    tools/list は method not found で返す。
@@ -257,13 +257,13 @@ def run(work):
         ch = Channel(dict(env, XCEL_CHANNEL_FORCE="1"), root)
         procs.append(ch.proc)
 
-        # 1. 読めない 1 行（UTF-8 でない、JSON でない）には、id が null の parse error（-32700）を返し、ログを残して
+        # 1. 読めない 1 行（UTF-8 でない、JSON でない）には、id を省いた parse error（-32700）を返し、ログを残して
         #    読み続ける。その後の initialize にも答える
         for raw, what in ((b"{\"jsonrpc\": \"2.0\", \"id\": 9, \"method\": \"\xff\"}\n", "UTF-8 でない行"),
                           (b"{\"jsonrpc\": \"2.0\", \"id\": 9,\n", "JSON でない行")):
             ch.send_raw(raw)
             err = ch.next("%s への返事" % what)
-            check(err.get("id", "無い") is None and err.get("error", {}).get("code") == -32700,
+            check("id" not in err and err.get("error", {}).get("code") == -32700,
                   "%s に parse error が返らない: %s" % (what, err))
         asked = os.environ.get("XCEL_E2E_PROTOCOL", "2026-07-28")
         init = ch.request(0, "initialize", {

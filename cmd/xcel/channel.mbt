@@ -130,28 +130,44 @@ priv enum Rpc {
   Answer(Json)
   /// notifications/initialized。これを受けてからサーバーにつなぎ、知らせを送り始める
   Initialized
-  /// 要求として読めない行。JSON-RPC 2.0 の決まりどおり、id を null にした誤り（answer）を返し、ログ（log）を残す。
-  /// UTF-8 でも JSON でもない行は Parse error（-32700）、JSON だがオブジェクトでない行は Invalid Request（-32600）
+  /// 要求として読めない行。誤り（answer、rpc_error）を返し、ログ（log）を残す。UTF-8 でも JSON でもない行は
+  /// Parse error（-32700）。オブジェクトでない行、jsonrpc が 2.0 でないか method が文字でない要求、id が文字でも数でもない
+  /// 要求は Invalid Request（-32600）。id は、要求から読めたときだけ付ける
   Unreadable(answer~ : Json, log~ : String)
   /// 返事の要らない知らせ、空の行
   Ignore
 }
 
 ///|
-/// 要求として読めない行への返事（JSON-RPC 2.0 の 5.1。要求の id を読めないので null）。
-/// FIXME: MCP のスキーマ（JSONRPCError の id）が null を受けるかは確かめていない
-fn unreadable_answer(code : Int32, message : String, log : String) -> Rpc {
-  Unreadable(
-    answer={
-      "jsonrpc": "2.0",
-      "id": Json::null(),
-      "error": {
-        "code": Json::number(code.to_double()),
-        "message": Json::string(message),
-      },
-    },
-    log~,
-  )
+/// JSON-RPC の誤りの返事。id を読めなかった（None）なら id を省く。
+/// WHY null でなく省く: JSON-RPC 2.0 は id を null にするが、MCP のスキーマはどの版も誤りの id に null を許さない。
+/// 2025-11-25 の JSONRPCErrorResponse は id を省ける（id?: RequestId）ので、negotiate_version が 2025-11-25 を選ぶ
+/// 接続（今の Claude Code）ではこの形で通る。2025-06-18 の JSONRPCError は id を必須にするので、クライアント
+/// （TypeScript SDK v1.x）は検証で弾いて onerror に渡し、接続は閉じない（null を送っても同じ）。
+/// 出典（2026-12-07 に確認）: modelcontextprotocol/modelcontextprotocol の main の schema/2025-11-25/schema.ts と
+/// schema/2025-06-18/schema.ts、modelcontextprotocol/typescript-sdk の v1.x の src/types.ts（RequestIdSchema）
+fn rpc_error(id : Json?, code : Int32, message : String) -> Json {
+  // 鍵の順は jsonrpc、id、error（ほかの返事と同じ）
+  let o : Map[String, Json] = { "jsonrpc": "2.0" }
+  if id is Some(id) {
+    o["id"] = id
+  }
+  o["error"] = {
+    "code": Json::number(code.to_double()),
+    "message": Json::string(message),
+  }
+  Json::object(o)
+}
+
+///|
+/// 要求として読めない行（Rpc::Unreadable）。id は読めたときだけ返事に付ける。
+fn unreadable_answer(
+  code : Int32,
+  message : String,
+  log : String,
+  id? : Json,
+) -> Rpc {
+  Unreadable(answer=rpc_error(id, code, message), log~)
 }
 
 ///|
@@ -177,19 +193,36 @@ fn rpc_route(line : String) -> Rpc {
       return unreadable_answer(
         -32700,
         "Parse error",
-        "標準入力の 1 行を JSON として読めない（\{line.length()} 文字）",
+        "標準入力の 1 行を JSON として読めない（\{@utf8.encode(line).length()} バイト）",
       )
   }
+  // 配列（JSON-RPC のバッチ）も、要素ごとに答えず -32600 を 1 つ返す。MCP は 2025-06-18 でバッチを外し、
+  // Claude Code は送らない
   guard msg is Object(o) else {
     return unreadable_answer(
       -32600, "Invalid Request", "標準入力の 1 行が JSON-RPC の要求のオブジェクトでない",
     )
   }
-  let rpc_method = match o.get("method") {
-    Some(String(m)) => m
-    _ => ""
+  // id は MCP の RequestId（文字か数）だけを受ける。null と無いのは知らせ
+  let id = match o.get("id") {
+    Some(Null) | None => None
+    Some(String(_) | Number(_, ..) as id) => Some(id)
+    Some(_) =>
+      return unreadable_answer(
+        -32600, "Invalid Request", "標準入力の 1 行の id が文字でも数でもない",
+      )
   }
-  guard o.get("id") is Some(id) && !(id is Null) else {
+  // jsonrpc が 2.0 でないか、method が文字でない要求は Invalid Request（JSON-RPC 2.0 の 5.1）。id が読めればその id で返す
+  guard o.get("jsonrpc") is Some(String("2.0")) &&
+    o.get("method") is Some(String(rpc_method)) else {
+    return unreadable_answer(
+      -32600,
+      "Invalid Request",
+      "標準入力の 1 行が jsonrpc 2.0 か method を持たない",
+      id?,
+    )
+  }
+  guard id is Some(id) else {
     return if rpc_method == "notifications/initialized" {
       Initialized
     } else {
@@ -200,14 +233,7 @@ fn rpc_route(line : String) -> Rpc {
     Answer({ "jsonrpc": "2.0", "id": id, "result": result })
   }
   let err = (code : Int32, message : String) => {
-    Answer({
-      "jsonrpc": "2.0",
-      "id": id,
-      "error": {
-        "code": Json::number(code.to_double()),
-        "message": Json::string(message),
-      },
-    })
+    Answer(rpc_error(Some(id), code, message))
   }
   let params = match o.get("params") {
     Some(Object(p)) => p
@@ -304,7 +330,7 @@ async fn run_channel(root_flag : String?) -> Unit {
   let mut connected = false
   @async.with_task_group(async fn(g) {
     while @stdio.stdin.read_until(b"\n") is Some(bytes) {
-      // 要求として読めない 1 行（UTF-8 でも JSON でもない、オブジェクトでない）には誤りを返し、ログに残して読み続ける。
+      // 要求として読めない 1 行（Rpc::Unreadable）には誤りを返し、ログに残して読み続ける。
       // WHY 置き換えて読まない: 届くのは Claude Code の制御の要求で、壊れたバイトが来るのはクライアントが壊れたとき。
       // 置き換えた文字のまま答えるより、誤りを返して残すほうが原因を追える。止めると後のコメントが全部届かない
       match rpc_line(bytes) {

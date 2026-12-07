@@ -76,9 +76,7 @@ fn parse_set_cells(
 ) -> Array[(@core.CellRef, String)] raise UsageError {
   // 空の文字と {} は同じ誤り（引数でも標準入力でも）
   guard text.trim() != "" else { raise UsageError("--cells が空") }
-  let j = @json.parse(text) catch {
-    e => raise UsageError("--cells が JSON でない（\{json_error_at(e)}）")
-  }
+  let j = parse_json_arg("--cells が", text)
   guard j is Object(o) else {
     raise UsageError(
       "--cells は番地と打つ文字のオブジェクトで書く（{\"A1\": \"=B1\", \"B2\": \"12\"}）",
@@ -308,12 +306,7 @@ fn parse_command_op(
       let filter = match (pos, flags.has("clear")) {
         ([_], true) => None
         ([_, text], false) => {
-          let j = @json.parse(text) catch {
-            e =>
-              raise UsageError(
-                "フィルターが JSON でない（\{json_error_at(e)}）",
-              )
-          }
+          let j = parse_json_arg("フィルターが", text)
           guard !(j is Null) else {
             raise UsageError("外すときは --clear を使う")
           }
@@ -450,12 +443,7 @@ fn parse_command_op(
           }
         }
         (false, [path, text]) => {
-          let rule = @json.parse(text) catch {
-            e =>
-              raise UsageError(
-                "規則が JSON でない（\{json_error_at(e)}）",
-              )
-          }
+          let rule = parse_json_arg("規則が", text)
           guard rule is Object(_) else {
             raise UsageError("規則は JSON のオブジェクトで書く")
           }
@@ -981,6 +969,15 @@ priv struct ServerConn {
 }
 
 ///|
+/// 引数の JSON を読む。読めなければ「<subject> JSON でない（位置と種類）」の誤り（json_error_at）。
+/// subject は「--cells が」のように、助詞まで含めた主語。
+fn parse_json_arg(subject : String, text : String) -> Json raise UsageError {
+  @json.parse(text) catch {
+    e => raise UsageError("\{subject} JSON でない（\{json_error_at(e)}）")
+  }
+}
+
+///|
 /// JSON の読めなかった位置と種類。入力の字は入れない（打った値はブックの値で、誤りの文とログに残さない）。
 /// WHY 文から読む: ParseError は構成子で分けると「抽象になる」警告になり、位置を返す関数も無い（1.0.0-rc1）。
 /// 文の形は「<種類> … at line <行>, column <0 からの列>」（json/types.mbt の Show）
@@ -995,6 +992,7 @@ fn json_error_at(e : @json.ParseError) -> String {
     ("Invalid character", "読めない字"),
     ("Invalid number", "読めない数"),
     ("Invalid escape", "読めない逃がし"),
+    // reject_duplicate_keys=true で読んだときの種類
     ("Duplicate key", "同じ鍵が 2 つ"),
   ]
   guard kinds.search_by(k => text.has_prefix(k.0)) is Some(i) else {
