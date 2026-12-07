@@ -27,6 +27,10 @@ pub fn Book::save(
   let history = sheet_history(self)
   let edits = history.lines
   let names = check_unwritable(self, history)
+  let added = match styles_appended(self.parts, self.workbook.styles) {
+    Ok(a) => a
+    Err(why) => raise fail("", why)
+  }
   let archive = Overlay::new(self.zip)
   if !edits.is_empty() {
     check_outside_refs(archive, edits)
@@ -67,7 +71,7 @@ pub fn Book::save(
       changed = true
     }
   }
-  save_styles(archive, self.parts, self.workbook.styles)
+  save_styles(archive, self.parts, self.workbook.styles, added)
   // セルを書き換えると共有文字列を指すセルの数（count）が変わるので、保存した後のシートの部品で数え直す
   if changed || strings.added.length() > 0 {
     save_shared_strings(archive, self.parts, strings, parts.filter_map(p => p))
@@ -83,7 +87,8 @@ pub fn Book::save(
 }
 
 ///|
-/// ブックの、シートの部品の外で書けない変更を断る。書くべき定義された名前（開いたときの名前に行の編集を当て直したもの）を返す。
+/// ブックの、シートの部品の外で書けない変更（シートの名前と表示、定義された名前）を断る。スタイルの表は styles_appended が見る。
+/// 書くべき定義された名前（開いたときの名前に行の編集を当て直したもの）を返す。
 fn check_unwritable(
   book : Book,
   history : SheetHistory,
@@ -119,42 +124,7 @@ fn check_unwritable(
   guard same_names else {
     raise fail(part, "changing defined names is not supported")
   }
-  let names = replayed.mapi((k, p) => (p.0, model_names[k]))
-  let styles = wb.styles
-  let n = book.parts.cell_formats.length()
-  guard styles.cell_formats.length() >= n &&
-    styles.cell_formats[:n] == book.parts.cell_formats[:] else {
-    raise fail("", "changing existing cell formats is not supported")
-  }
-  let fonts = book.parts.fonts
-  guard styles.fonts.length() >= fonts.length() &&
-    styles.fonts[:fonts.length()] == fonts[:] else {
-    raise fail("", "changing existing fonts is not supported")
-  }
-  let fills = book.parts.fills
-  guard styles.fills.length() >= fills.length() &&
-    styles.fills[:fills.length()] == fills[:] else {
-    raise fail("", "changing existing fills is not supported")
-  }
-  let borders = book.parts.borders
-  guard styles.borders.length() >= borders.length() &&
-    styles.borders[:borders.length()] == borders[:] else {
-    raise fail("", "changing existing borders is not supported")
-  }
-  let dxfs = book.parts.dxfs
-  guard styles.dxfs.length() >= dxfs.length() &&
-    styles.dxfs[:dxfs.length()] == dxfs[:] else {
-    raise fail(
-      "", "changing existing conditional formats (dxf) is not supported",
-    )
-  }
-  let fmts = styles.custom_num_fmts()
-  for f in book.parts.num_fmts {
-    guard fmts.contains(f) else {
-      raise fail("", "changing existing number formats is not supported")
-    }
-  }
-  names
+  replayed.mapi((k, p) => (p.0, model_names[k]))
 }
 
 ///|
