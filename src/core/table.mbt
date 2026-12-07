@@ -436,9 +436,9 @@ fn Sheet::write_added_headers(
 ) -> Unit {
   for i, t in after {
     guard t.header_rows > 0 else { continue }
-    let before = before[i]
+    let old = before[i]
     for k, c in t.columns {
-      if before.column_index(c.name) is Some(_) {
+      if old.column_index(c.name) is Some(_) {
         continue
       }
       let at = { row: t.range.start.row, col: t.range.start.col + k, }

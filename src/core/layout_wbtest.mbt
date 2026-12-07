@@ -1,5 +1,5 @@
 ///|
-test "layout_parts の全部の単位を take すると、並びの全部の欄が写る" {
+test "layout_parts の全部の単位を take すると全部の欄が写り、set_layout は全部の欄を当てる" {
   let r : Range = { start: { row: 0, col: 0, }, end: { row: 1, col: 1, }, }
   let empty : SheetLayout = {
     merges: [],
@@ -69,6 +69,12 @@ test "layout_parts の全部の単位を take すると、並びの全部の欄�
     out = part.take(full, out)
   }
   assert_eq(out, full)
+  // set_layout が全部の欄を当てる
+  let s = Sheet::new("S")
+  s.set_layout(full)
+  assert_eq(s.layout(), full)
+  s.set_layout(empty)
+  assert_eq(s.layout(), empty)
 }
 
 ///|

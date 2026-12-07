@@ -432,3 +432,45 @@ test "動いた条件付き書式の規則には、元の priority の順に新�
   got.sort_by((a, b) => a.1.compare(b.1))
   assert_eq(got.map(g => g.0), [1, 2])
 }
+
+///|
+test "移動で読めない規則の式が 2 つあれば、残る規則の式を先に断る" {
+  // 規則の式は、全部のシートの残る規則を書き換えてから、動く規則を書き換える。動くだけの条件付き書式の BAD1 より、
+  // 残る入力規則の BAD2 で断る
+  let book = two_sheets()
+  let s = book.sheet("Src").unwrap()
+  s
+  .add_conditional_format({
+    ranges: [rng("A1")],
+    rules: [
+      { kind: Expression("BAD1"), priority: 1, stop_if_true: false, dxf: None, },
+    ],
+  })
+  .unwrap()
+  s
+  .add_validation({
+    ranges: [rng("C5")],
+    kind: Custom("BAD2"),
+    allow_blank: true,
+    show_dropdown: false,
+    error_style: Stop,
+    show_prompt: false,
+    show_error: false,
+    prompt: None,
+    error: None,
+  })
+  .unwrap()
+  let bad = (text : String, _h : String, _r : Int32, _c : Int32) => {
+    if text.has_prefix("BAD") {
+      None
+    } else {
+      Some(text)
+    }
+  }
+  let got = match
+    book.apply_move(mv("Src!A1", "Src", "E1"), { stay: bad, moving: bad, }) {
+    Err(UnreadableFormula(place, formula)) => "\{place} \{formula}"
+    _ => "other"
+  }
+  assert_eq(got, "Src の入力規則 BAD2")
+}

@@ -763,6 +763,7 @@ pub(all) struct Range {
 }
 pub fn Range::contains(Self, CellRef) -> Bool
 pub fn Range::intersect(Self, Self) -> Self?
+pub fn Range::offset(Self, Int32, Int32) -> Self
 pub fn Range::overlaps(Self, Self) -> Bool
 pub fn Range::parse(StringView) -> Self?
 pub fn Range::subtract(Self, Self) -> Array[Self]
