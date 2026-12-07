@@ -54,7 +54,7 @@ fn fn_lookup(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
 /// INDIRECT(ref_text, [a1])。文字列を A1 形式の参照（シート名、範囲、定義された名前を含む）として読み、その参照を返す。
 /// 根拠: INDIRECT の文書「ref_text が正しい参照でなければ #REF!」
 /// （https://support.microsoft.com/en-us/office/indirect-function-474b3a3a-65ca-4553-b0aa-d8f9a6f2ae64）。
-/// 読む先が式から分からないので、揮発性の関数として毎回計算する（refs.mbt の volatile_functions）。
+/// 読む先が式から分からないので、揮発性の関数として毎回計算する（FnSpec の volatility が Always）。
 /// FIXME: a1 が FALSE（R1C1 形式）と、外部のブックへの参照は #REF! にしている。
 fn fn_indirect(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
   check_argc(args, 1, 2)

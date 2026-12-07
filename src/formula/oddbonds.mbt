@@ -87,74 +87,118 @@ fn odd_last_fractions(
 }
 
 ///|
-/// oddbonds.mbt の関数を呼ぶ。名前が無ければ None。
-fn dispatch_oddbonds(
+/// oddbonds.mbt の関数の仕様。
+fn oddbonds_specs() -> Array[FnSpec] {
+  [
+    spec(
+      "ODDFPRICE",
+      Documented([
+        "settlement", "maturity", "issue", "first_coupon", "rate", "yld", "redemption",
+        "frequency", "[basis]",
+      ]),
+      by_name("ODDFPRICE", impl_oddfprice),
+      toolpak=true,
+    ),
+    spec(
+      "ODDFYIELD",
+      Documented([
+        "settlement", "maturity", "issue", "first_coupon", "rate", "pr", "redemption",
+        "frequency", "[basis]",
+      ]),
+      by_name("ODDFYIELD", impl_oddfprice),
+      toolpak=true,
+    ),
+    spec(
+      "ODDLPRICE",
+      Documented([
+        "settlement", "maturity", "last_interest", "rate", "yld", "redemption", "frequency",
+        "[basis]",
+      ]),
+      by_name("ODDLPRICE", impl_oddlprice),
+      toolpak=true,
+    ),
+    spec(
+      "ODDLYIELD",
+      Documented([
+        "settlement", "maturity", "last_interest", "rate", "pr", "redemption", "frequency",
+        "[basis]",
+      ]),
+      by_name("ODDLYIELD", impl_oddlprice),
+      toolpak=true,
+    ),
+  ]
+}
+
+///|
+/// ODDFPRICE、ODDFYIELD。
+fn impl_oddfprice(
   name : String,
   args : Array[Expr],
   ctx : Ctx,
-) -> Val? raise Fail {
-  let v = match name {
-    "ODDFPRICE" | "ODDFYIELD" => {
-      check_argc(args, 8, 9)
-      let settlement = date_serial_arg(args, 0, ctx)
-      let maturity = date_serial_arg(args, 1, ctx)
-      let issue = date_serial_arg(args, 2, ctx)
-      let first_coupon = date_serial_arg(args, 3, ctx)
-      let rate = nonnegative(num_arg(args, 4, ctx))
-      let fifth = num_arg(args, 5, ctx)
-      let redemption = positive(num_arg(args, 6, ctx))
-      let frequency = frequency_arg(args, 7, ctx)
-      let basis = basis_arg(args, 8, ctx)
-      if !(maturity > first_coupon &&
-        first_coupon > settlement &&
-        settlement > issue) {
-        raise Fail(Num)
-      }
-      let price = fn(yld : Double) raise Fail {
-        odd_first_price(
-          settlement, maturity, issue, first_coupon, rate, yld, redemption, frequency,
-          basis,
-        )
-      }
-      if name == "ODDFPRICE" {
-        num(price(nonnegative(fifth)))
-      } else {
-        // 文書は Newton 法で 100 回まで反復すると書く。価格は利回りについて減るので、同じ根を二分法で求める
-        num(solve_yield(frequency, positive(fifth), price))
-      }
-    }
-    "ODDLPRICE" | "ODDLYIELD" => {
-      check_argc(args, 7, 8)
-      let settlement = date_serial_arg(args, 0, ctx)
-      let maturity = date_serial_arg(args, 1, ctx)
-      let last_interest = date_serial_arg(args, 2, ctx)
-      let rate = nonnegative(num_arg(args, 3, ctx))
-      let fourth = num_arg(args, 4, ctx)
-      let redemption = positive(num_arg(args, 5, ctx))
-      let frequency = frequency_arg(args, 6, ctx)
-      let basis = basis_arg(args, 7, ctx)
-      if !(maturity > settlement && settlement > last_interest) {
-        raise Fail(Num)
-      }
-      let f = frequency.to_double()
-      let c = 100.0 * rate / f
-      let (dc, a, dsc) = odd_last_fractions(
-        settlement, maturity, last_interest, frequency, basis,
-      )
-      if name == "ODDLPRICE" {
-        // ODDLYIELD の式を価格について解いた形: (redemption + DC·c) / (1 + DSC·yld/f) - A·c
-        let yld = nonnegative(fourth)
-        num((redemption + dc * c) / (1.0 + dsc * yld / f) - a * c)
-      } else {
-        // DAX の文書の式。式の par は引数の pr と読んだ
-        let pr = positive(fourth)
-        let paid = pr + a * c
-        num((redemption + dc * c - paid) / paid * (f / dsc))
-      }
-    }
-    _ => return None
+) -> Val raise Fail {
+  check_argc(args, 8, 9)
+  let settlement = date_serial_arg(args, 0, ctx)
+  let maturity = date_serial_arg(args, 1, ctx)
+  let issue = date_serial_arg(args, 2, ctx)
+  let first_coupon = date_serial_arg(args, 3, ctx)
+  let rate = nonnegative(num_arg(args, 4, ctx))
+  let fifth = num_arg(args, 5, ctx)
+  let redemption = positive(num_arg(args, 6, ctx))
+  let frequency = frequency_arg(args, 7, ctx)
+  let basis = basis_arg(args, 8, ctx)
+  if !(maturity > first_coupon &&
+    first_coupon > settlement &&
+    settlement > issue) {
+    raise Fail(Num)
   }
-  Some(v)
+  let price = fn(yld : Double) raise Fail {
+    odd_first_price(
+      settlement, maturity, issue, first_coupon, rate, yld, redemption, frequency,
+      basis,
+    )
+  }
+  if name == "ODDFPRICE" {
+    num(price(nonnegative(fifth)))
+  } else {
+    // 文書は Newton 法で 100 回まで反復すると書く。価格は利回りについて減るので、同じ根を二分法で求める
+    num(solve_yield(frequency, positive(fifth), price))
+  }
+}
+
+///|
+/// ODDLPRICE、ODDLYIELD。
+fn impl_oddlprice(
+  name : String,
+  args : Array[Expr],
+  ctx : Ctx,
+) -> Val raise Fail {
+  check_argc(args, 7, 8)
+  let settlement = date_serial_arg(args, 0, ctx)
+  let maturity = date_serial_arg(args, 1, ctx)
+  let last_interest = date_serial_arg(args, 2, ctx)
+  let rate = nonnegative(num_arg(args, 3, ctx))
+  let fourth = num_arg(args, 4, ctx)
+  let redemption = positive(num_arg(args, 5, ctx))
+  let frequency = frequency_arg(args, 6, ctx)
+  let basis = basis_arg(args, 7, ctx)
+  if !(maturity > settlement && settlement > last_interest) {
+    raise Fail(Num)
+  }
+  let f = frequency.to_double()
+  let c = 100.0 * rate / f
+  let (dc, a, dsc) = odd_last_fractions(
+    settlement, maturity, last_interest, frequency, basis,
+  )
+  if name == "ODDLPRICE" {
+    // ODDLYIELD の式を価格について解いた形: (redemption + DC·c) / (1 + DSC·yld/f) - A·c
+    let yld = nonnegative(fourth)
+    num((redemption + dc * c) / (1.0 + dsc * yld / f) - a * c)
+  } else {
+    // DAX の文書の式。式の par は引数の pr と読んだ
+    let pr = positive(fourth)
+    let paid = pr + a * c
+    num((redemption + dc * c - paid) / paid * (f / dsc))
+  }
 }
 
 ///|

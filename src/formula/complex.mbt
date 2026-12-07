@@ -21,114 +21,271 @@ priv struct CxArg {
 }
 
 ///|
-/// complex.mbt の関数を呼ぶ。名前が無ければ None。
-fn dispatch_complex(
+/// complex.mbt の関数の仕様。
+fn complex_specs() -> Array[FnSpec] {
+  [
+    spec(
+      "COMPLEX",
+      Documented(["real_num", "i_num", "[suffix]"]),
+      Native((args, ctx) => {
+        check_argc(args, 2, 3)
+        let re = num_arg(args, 0, ctx)
+        let im = num_arg(args, 1, ctx)
+        let suffix = if absent(args, 2) {
+          'i'
+        } else {
+          match text_arg(args, 2, ctx) {
+            "i" => 'i'
+            "j" => 'j'
+            // 文書の例は無いが、空の文字は省いたのと同じにする（FIXME: 実機で確かめていない）
+            "" => 'i'
+            _ => raise Fail(Value)
+          }
+        }
+        cx_val({ re, im, }, suffix)
+      }),
+      toolpak=true,
+    ),
+    spec(
+      "IMREAL",
+      Documented(["inumber"]),
+      by_name("IMREAL", impl_imreal),
+      toolpak=true,
+    ),
+    spec(
+      "IMAGINARY",
+      Documented(["inumber"]),
+      by_name("IMAGINARY", impl_imreal),
+      toolpak=true,
+    ),
+    spec(
+      "IMABS",
+      Documented(["inumber"]),
+      by_name("IMABS", impl_imreal),
+      toolpak=true,
+    ),
+    spec(
+      "IMARGUMENT",
+      Documented(["inumber"]),
+      by_name("IMARGUMENT", impl_imreal),
+      toolpak=true,
+    ),
+    spec(
+      "IMCONJUGATE",
+      Documented(["inumber"]),
+      by_name("IMCONJUGATE", impl_imconjugate),
+      toolpak=true,
+    ),
+    spec(
+      "IMEXP",
+      Documented(["inumber"]),
+      by_name("IMEXP", impl_imconjugate),
+      toolpak=true,
+    ),
+    spec(
+      "IMLN",
+      Documented(["inumber"]),
+      by_name("IMLN", impl_imconjugate),
+      toolpak=true,
+    ),
+    spec(
+      "IMLOG10",
+      Documented(["inumber"]),
+      by_name("IMLOG10", impl_imconjugate),
+      toolpak=true,
+    ),
+    spec(
+      "IMLOG2",
+      Documented(["inumber"]),
+      by_name("IMLOG2", impl_imconjugate),
+      toolpak=true,
+    ),
+    spec(
+      "IMSQRT",
+      Documented(["inumber"]),
+      by_name("IMSQRT", impl_imconjugate),
+      toolpak=true,
+    ),
+    spec(
+      "IMSIN",
+      Documented(["inumber"]),
+      by_name("IMSIN", impl_imconjugate),
+      toolpak=true,
+    ),
+    spec(
+      "IMCOS",
+      Documented(["inumber"]),
+      by_name("IMCOS", impl_imconjugate),
+      toolpak=true,
+    ),
+    spec(
+      "IMTAN",
+      Documented(["inumber"]),
+      by_name("IMTAN", impl_imconjugate),
+      prefix=Xlfn,
+      toolpak=true,
+    ),
+    spec(
+      "IMCOT",
+      Documented(["inumber"]),
+      by_name("IMCOT", impl_imconjugate),
+      prefix=Xlfn,
+      toolpak=true,
+    ),
+    spec(
+      "IMSEC",
+      Documented(["inumber"]),
+      by_name("IMSEC", impl_imconjugate),
+      prefix=Xlfn,
+      toolpak=true,
+    ),
+    spec(
+      "IMCSC",
+      Documented(["inumber"]),
+      by_name("IMCSC", impl_imconjugate),
+      prefix=Xlfn,
+      toolpak=true,
+    ),
+    spec(
+      "IMSINH",
+      Documented(["inumber"]),
+      by_name("IMSINH", impl_imconjugate),
+      prefix=Xlfn,
+      toolpak=true,
+    ),
+    spec(
+      "IMCOSH",
+      Documented(["inumber"]),
+      by_name("IMCOSH", impl_imconjugate),
+      prefix=Xlfn,
+      toolpak=true,
+    ),
+    spec(
+      "IMSECH",
+      Documented(["inumber"]),
+      by_name("IMSECH", impl_imconjugate),
+      prefix=Xlfn,
+      toolpak=true,
+    ),
+    spec(
+      "IMCSCH",
+      Documented(["inumber"]),
+      by_name("IMCSCH", impl_imconjugate),
+      prefix=Xlfn,
+      toolpak=true,
+    ),
+    spec(
+      "IMPOWER",
+      Documented(["inumber", "number"]),
+      Native((args, ctx) => {
+        check_argc(args, 2, 2)
+        let a = cx_arg(args, 0, ctx)
+        let n = num_arg(args, 1, ctx)
+        cx_val(cx_pow(a.z, n), a.suffix.unwrap_or('i'))
+      }),
+      toolpak=true,
+    ),
+    spec(
+      "IMDIV",
+      Documented(["inumber1", "inumber2"]),
+      by_name("IMDIV", impl_imdiv),
+      toolpak=true,
+    ),
+    spec(
+      "IMSUB",
+      Documented(["inumber1", "inumber2"]),
+      by_name("IMSUB", impl_imdiv),
+      toolpak=true,
+    ),
+    spec(
+      "IMSUM",
+      Documented(["inumber1", "[inumber2]", "..."]),
+      by_name("IMSUM", impl_imsum),
+      toolpak=true,
+    ),
+    spec(
+      "IMPRODUCT",
+      Documented(["inumber1", "[inumber2]", "..."]),
+      by_name("IMPRODUCT", impl_imsum),
+      toolpak=true,
+    ),
+  ]
+}
+
+///|
+/// IMREAL、IMAGINARY、IMABS、IMARGUMENT。
+fn impl_imreal(name : String, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
+  check_argc(args, 1, 1)
+  let z = cx_arg(args, 0, ctx).z
+  num(
+    match name {
+      "IMREAL" => z.re
+      "IMAGINARY" => z.im
+      "IMABS" => cx_abs(z)
+      _ => {
+        if z.re == 0.0 && z.im == 0.0 {
+          raise Fail(Div0)
+        }
+        @math.atan2(z.im, z.re)
+      }
+    },
+  )
+}
+
+///|
+/// IMCONJUGATE、IMEXP、IMLN、IMLOG10、IMLOG2、IMSQRT、IMSIN、IMCOS、IMTAN、IMCOT、IMSEC、IMCSC、IMSINH、IMCOSH、IMSECH、IMCSCH。
+fn impl_imconjugate(
   name : String,
   args : Array[Expr],
   ctx : Ctx,
-) -> Val? raise Fail {
-  let v = match name {
-    "COMPLEX" => {
-      check_argc(args, 2, 3)
-      let re = num_arg(args, 0, ctx)
-      let im = num_arg(args, 1, ctx)
-      let suffix = if absent(args, 2) {
-        'i'
-      } else {
-        match text_arg(args, 2, ctx) {
-          "i" => 'i'
-          "j" => 'j'
-          // 文書の例は無いが、空の文字は省いたのと同じにする（FIXME: 実機で確かめていない）
-          "" => 'i'
-          _ => raise Fail(Value)
-        }
-      }
-      cx_val({ re, im, }, suffix)
-    }
-    "IMREAL" | "IMAGINARY" | "IMABS" | "IMARGUMENT" => {
-      check_argc(args, 1, 1)
-      let z = cx_arg(args, 0, ctx).z
-      num(
-        match name {
-          "IMREAL" => z.re
-          "IMAGINARY" => z.im
-          "IMABS" => cx_abs(z)
-          _ => {
-            if z.re == 0.0 && z.im == 0.0 {
-              raise Fail(Div0)
-            }
-            @math.atan2(z.im, z.re)
-          }
-        },
-      )
-    }
-    "IMCONJUGATE"
-    | "IMEXP"
-    | "IMLN"
-    | "IMLOG10"
-    | "IMLOG2"
-    | "IMSQRT"
-    | "IMSIN"
-    | "IMCOS"
-    | "IMTAN"
-    | "IMCOT"
-    | "IMSEC"
-    | "IMCSC"
-    | "IMSINH"
-    | "IMCOSH"
-    | "IMSECH"
-    | "IMCSCH" => {
-      check_argc(args, 1, 1)
-      let a = cx_arg(args, 0, ctx)
-      cx_val(cx_unary(name, a.z), a.suffix.unwrap_or('i'))
-    }
-    "IMPOWER" => {
-      check_argc(args, 2, 2)
-      let a = cx_arg(args, 0, ctx)
-      let n = num_arg(args, 1, ctx)
-      cx_val(cx_pow(a.z, n), a.suffix.unwrap_or('i'))
-    }
-    "IMDIV" | "IMSUB" => {
-      check_argc(args, 2, 2)
-      let a = cx_arg(args, 0, ctx)
-      let b = cx_arg(args, 1, ctx)
-      // i と j が混ざれば #NUM!（IMSUM と IMPRODUCT は #VALUE!）。根拠は Excel が保存した値
-      // （IMDIV("3.1+2j","-3+2i") と IMSUB の同じ組が #NUM!、IMPRODUCT と IMSUM の同じ組が #VALUE!）
-      let suffix = same_suffix([a.suffix, b.suffix], mismatch=Num)
-      cx_val(
-        if name == "IMSUB" {
-          { re: a.z.re - b.z.re, im: a.z.im - b.z.im, }
-        } else {
-          cx_div(a.z, b.z)
-        },
-        suffix,
-      )
-    }
-    "IMSUM" | "IMPRODUCT" => {
-      check_argc(args, 1, 255)
-      let suffixes = []
-      let mut acc : Cx = if name == "IMSUM" {
-        { re: 0.0, im: 0.0, }
-      } else {
-        { re: 1.0, im: 0.0, }
-      }
-      each_item(args, 0, ctx, (v, in_range) => {
-        if in_range && v is Empty {
-          return
-        }
-        let a = cx_value(v)
-        suffixes.push(a.suffix)
-        acc = if name == "IMSUM" {
-          { re: acc.re + a.z.re, im: acc.im + a.z.im, }
-        } else {
-          cx_mul(acc, a.z)
-        }
-      })
-      cx_val(acc, same_suffix(suffixes))
-    }
-    _ => return None
+) -> Val raise Fail {
+  check_argc(args, 1, 1)
+  let a = cx_arg(args, 0, ctx)
+  cx_val(cx_unary(name, a.z), a.suffix.unwrap_or('i'))
+}
+
+///|
+/// IMDIV、IMSUB。
+fn impl_imdiv(name : String, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
+  check_argc(args, 2, 2)
+  let a = cx_arg(args, 0, ctx)
+  let b = cx_arg(args, 1, ctx)
+  // i と j が混ざれば #NUM!（IMSUM と IMPRODUCT は #VALUE!）。根拠は Excel が保存した値
+  // （IMDIV("3.1+2j","-3+2i") と IMSUB の同じ組が #NUM!、IMPRODUCT と IMSUM の同じ組が #VALUE!）
+  let suffix = same_suffix([a.suffix, b.suffix], mismatch=Num)
+  cx_val(
+    if name == "IMSUB" {
+      { re: a.z.re - b.z.re, im: a.z.im - b.z.im, }
+    } else {
+      cx_div(a.z, b.z)
+    },
+    suffix,
+  )
+}
+
+///|
+/// IMSUM、IMPRODUCT。
+fn impl_imsum(name : String, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
+  check_argc(args, 1, 255)
+  let suffixes = []
+  let mut acc : Cx = if name == "IMSUM" {
+    { re: 0.0, im: 0.0, }
+  } else {
+    { re: 1.0, im: 0.0, }
   }
-  Some(v)
+  each_item(args, 0, ctx, (v, in_range) => {
+    if in_range && v is Empty {
+      return
+    }
+    let a = cx_value(v)
+    suffixes.push(a.suffix)
+    acc = if name == "IMSUM" {
+      { re: acc.re + a.z.re, im: acc.im + a.z.im, }
+    } else {
+      cx_mul(acc, a.z)
+    }
+  })
+  cx_val(acc, same_suffix(suffixes))
 }
 
 ///|

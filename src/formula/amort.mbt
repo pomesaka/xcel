@@ -123,15 +123,24 @@ fn round_half_away(x : Double) -> Double {
 }
 
 ///|
-/// amort.mbt の関数を呼ぶ。名前が無ければ None。
-fn dispatch_amort(
-  name : String,
-  args : Array[Expr],
-  ctx : Ctx,
-) -> Val? raise Fail {
-  match name {
-    "AMORLINC" => Some(num(amorlinc(asset_args(args, ctx))))
-    "AMORDEGRC" => Some(num(amordegrc(asset_args(args, ctx))))
-    _ => None
-  }
+/// amort.mbt の関数の仕様。
+fn amort_specs() -> Array[FnSpec] {
+  [
+    spec(
+      "AMORLINC",
+      Documented([
+        "cost", "date_purchased", "first_period", "salvage", "period", "rate", "[basis]",
+      ]),
+      Native((args, ctx) => num(amorlinc(asset_args(args, ctx)))),
+      toolpak=true,
+    ),
+    spec(
+      "AMORDEGRC",
+      Documented([
+        "cost", "date_purchased", "first_period", "salvage", "period", "rate", "[basis]",
+      ]),
+      Native((args, ctx) => num(amordegrc(asset_args(args, ctx)))),
+      toolpak=true,
+    ),
+  ]
 }

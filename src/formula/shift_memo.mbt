@@ -9,9 +9,9 @@
 /// 依存の決め方（保守的に「両方」に倒し、控えない）:
 /// - 1 つのセルの参照は、相対の行と列に依る。2 つ以上のセルの範囲（3D 参照、範囲の和も）は、暗黙の交差（scalar）が
 ///   評価するセルの位置を読むので「両方」
-/// - 参照を返しうる関数（reference_functions。OFFSET($A$1,0,0,5) は 1 つのセルの引数から範囲を作る）と `:` の演算子も、
+/// - 参照を返しうる関数（FnSpec の returns_ref。OFFSET($A$1,0,0,5) は 1 つのセルの引数から範囲を作る）と `:` の演算子も、
 ///   範囲になりうるので「両方」
-/// - 評価するセルの位置か、評価のたびに違う値を読む関数（position_functions）と、定義された名前、LET と LAMBDA が
+/// - 評価するセルの位置か、評価のたびに違う値を読む関数（FnSpec の varies_by_cell）と、定義された名前、LET と LAMBDA が
 ///   束縛した名前（Name と、実装した関数でない名前の呼び出し）、Apply は「両方」。LET と LAMBDA の中は子も控えない
 ///
 /// 「両方」の演算子（`CF$3>=$O5`）の項になる 1 つのセルの参照（`$O5`）も、行ごと、列ごとに値を控える
@@ -45,12 +45,6 @@ priv enum ShiftAxis {
 }
 
 ///|
-/// 評価するセルの位置か、評価のたびに違う値を読む関数。引数があっても「両方」にする（ROW(A1) は控えられるが、まれなので分けない）。
-let position_functions : Array[String] = [
-  "ROW", "COLUMN", "CELL", "RAND", "RANDBETWEEN", "RANDARRAY",
-]
-
-///|
 /// 式を読んで、控える部分木を決める。控えるものが無ければ、評価は控えを見ずに進む。
 pub fn ShiftMemo::new(expr : Expr) -> ShiftMemo {
   let memo = {
@@ -61,8 +55,7 @@ pub fn ShiftMemo::new(expr : Expr) -> ShiftMemo {
     operand_axes: [],
     operand_values: [],
   }
-  let implemented = implemented_function_names()
-  let axis = memo.collect(expr, implemented)
+  let axis = memo.collect(expr)
   memo.keep(expr, axis)
   memo
 }
@@ -70,11 +63,7 @@ pub fn ShiftMemo::new(expr : Expr) -> ShiftMemo {
 ///|
 /// 部分木の依存を返し、控える部分木を nodes に足す。子が控えられても、親が「両方」でなければ親だけを控える
 /// （collect は子から先に決めるので、親を足すときに、その下で足した子を外す）。
-fn ShiftMemo::collect(
-  self : ShiftMemo,
-  e : Expr,
-  implemented : Array[String],
-) -> ShiftAxis {
+fn ShiftMemo::collect(self : ShiftMemo, e : Expr) -> ShiftAxis {
   let start = self.nodes.length()
   let operand_start = self.operands.length()
   let axis = match e {
@@ -98,15 +87,15 @@ fn ShiftMemo::collect(
       // 中の部分木は控えられることがあるので、子は見る
       if e is (Union(xs) | Apply(_, xs)) {
         for x in xs {
-          self.keep(x, self.collect(x, implemented))
+          self.keep(x, self.collect(x))
         }
       }
       Both
     }
-    Unary(_, x) | Percent(x) | Paren(x) => self.collect(x, implemented)
+    Unary(_, x) | Percent(x) | Paren(x) => self.collect(x)
     Binary(_, a, b) => {
-      let ka = self.collect(a, implemented)
-      let kb = self.collect(b, implemented)
+      let ka = self.collect(a)
+      let kb = self.collect(b)
       let own = if e is Binary(Range | Intersect, _, _) {
         Both
       } else {
@@ -125,15 +114,17 @@ fn ShiftMemo::collect(
       own
     }
     Call(name, args) => {
-      let kinds = args.map(x => self.collect(x, implemented))
+      let kinds = args.map(x => self.collect(x))
       // LET と LAMBDA の中は、束縛した名前が外の関数の名前を隠しうるので、子も控えない
       if name == "LET" || name == "LAMBDA" {
         self.truncate(start, operand_start)
         return Both
       }
-      let own = if position_functions.contains(name) ||
-        reference_functions.contains(name) ||
-        !implemented.contains(name) {
+      // 評価するセルの位置か、評価のたびに違う値を読む関数（FnSpec の varies_by_cell）。引数があっても「両方」にする
+      // （ROW(A1) は控えられるが、まれなので分けない）
+      let own = if registry().get(name)
+        is Some({ varies_by_cell: true, .. } | { returns_ref: true, .. }) ||
+        implemented_spec(name) is None {
         Both
       } else {
         kinds.fold(init=Fixed, join)
