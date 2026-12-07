@@ -79,7 +79,7 @@ fn merge_selection(app : App, op : @view.MergeOp) -> Unit {
   }
   let label = sheet_address(sv, m)
   post_json(
-    @view.Route::Merge(op).path(),
+    @view.Route::Merge(op),
     app.token,
     app.client,
     body.to_json().stringify(),

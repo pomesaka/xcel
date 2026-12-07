@@ -354,21 +354,22 @@ test "clip_after_event: 番地のずれる編集で範囲を捨て、ほかの e
     version: None,
   }
   // (event, 残るか)
-  let cases : Array[(String, Bool)] = [
-    ("rows", false),
-    ("move", false),
-    ("sheets", false),
-    ("change", true),
-    ("format", true),
-    ("size", true),
-    ("merge", true),
-    ("rules", true),
-    ("hidden", true),
-    ("autofilter", true),
+  let cases : Array[(@view.ChangeKind, Bool)] = [
+    (Lines, false),
+    (Move, false),
+    (Sheets, false),
+    (Sort, false),
+    (CellValues, true),
+    (Format, true),
+    (Size, true),
+    (Merge, true),
+    (Rules, true),
+    (Hidden, true),
+    (AutoFilter, true),
   ]
   for c in cases {
     let want = if c.1 { Some(clip) } else { None }
-    assert_eq(clip_after_event(Some(clip), c.0), want, msg=c.0)
-    assert_eq(clip_after_event(None, c.0), None, msg=c.0)
+    assert_eq(clip_after_event(Some(clip), c.0), want, msg=c.0.event_name())
+    assert_eq(clip_after_event(None, c.0), None, msg=c.0.event_name())
   }
 }

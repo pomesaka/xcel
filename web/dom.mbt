@@ -117,7 +117,18 @@ extern "js" fn now() -> Double = "() => performance.now()"
 extern "js" fn set_timeout(ms : Double, f : () -> Unit) -> Unit = "(ms, f) => { setTimeout(() => f(), ms); }"
 
 ///|
-extern "js" fn fetch_text(
+/// 口（route）にクエリ（query。Route::url で逃がす）を付けて GET する。
+fn fetch_text(
+  route : @view.Route,
+  query : Array[(String, String)],
+  token : String,
+  done : (Int32, String) -> Unit,
+) -> Unit {
+  fetch_url(route.url(query), token, done)
+}
+
+///|
+extern "js" fn fetch_url(
   url : String,
   token : String,
   done : (Int32, String) -> Unit,
@@ -276,9 +287,6 @@ extern "js" fn set_hash_param(key : String, value : String) -> Unit =
   #|  const p = new URLSearchParams(location.hash.slice(1)); p.set(key, value);
   #|  history.replaceState(null, "", "#" + p.toString());
   #|}
-
-///|
-extern "js" fn encode_component(s : String) -> String = "(s) => encodeURIComponent(s)"
 
 ///|
 /// セルを直す操作の受け口をつなぐ。
@@ -453,8 +461,20 @@ extern "js" fn set_scroll(x : Double, y : Double) -> Unit =
   #|(x, y) => { const s = document.getElementById("scroller"); s.scrollLeft = x; s.scrollTop = y; }
 
 ///|
-/// client は書いた画面の名乗り（App.client）。サーバーが版を上げる event に付け、ほかの画面が光らせるかを決める。
-extern "js" fn post_json(
+/// 口（route）へ本文を POST する。client は書いた画面の名乗り（App.client）。サーバーが版を上げる event に付け、
+/// ほかの画面が光らせるかを決める。
+fn post_json(
+  route : @view.Route,
+  token : String,
+  client : String,
+  body : String,
+  done : (Int32, String) -> Unit,
+) -> Unit {
+  post_url(route.path(), token, client, body, done)
+}
+
+///|
+extern "js" fn post_url(
   url : String,
   token : String,
   client : String,

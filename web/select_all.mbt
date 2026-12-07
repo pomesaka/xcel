@@ -72,11 +72,8 @@ fn select_all(app : App) -> Unit {
   app.select_all_asking = true
   let seq = app.open_seq
   let sel = app.sel
-  let url = "/api/region?name=" +
-    encode_component(sv.name) +
-    "&at=" +
-    address(sel.cursor.0, sel.cursor.1)
-  fetch_text(url, app.token, fn(status, body) {
+  let query = [("name", sv.name), ("at", address(sel.cursor.0, sel.cursor.1))]
+  fetch_text(@view.Route::Region, query, app.token, fn(status, body) {
     app.select_all_asking = false
     guard app.open_seq == seq &&
       app.sheet is Some(now) &&

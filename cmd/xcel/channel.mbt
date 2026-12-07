@@ -372,13 +372,11 @@ async fn relay_feedback(
     try {
       let conn = local_conn()
       let url = conn.base +
-        @view.Route::Channel.path() +
-        "?root=" +
-        encode_query(root) +
-        "&pid=" +
-        me.to_string() +
-        "&listening=" +
-        (if listening { "1" } else { "0" })
+        @view.Route::Channel.url([
+          ("root", root),
+          ("pid", me.to_string()),
+          ("listening", if listening { "1" } else { "0" }),
+        ])
       let (head, stream) = @http.get_stream(url, headers=conn.headers)
       defer stream.close()
       if head.code != 200 {
@@ -477,29 +475,4 @@ async fn local_conn() -> ServerConn {
     raise UsageError(no_token("xcel-serve <book> で起動する"))
   }
   conn
-}
-
-///|
-/// クエリの値を %xx に逃がす（英数字と -_.~ と / はそのまま）。サーバーの decode（cmd/xcel-serve/main.mbt）が戻す。
-fn encode_query(s : String) -> String {
-  let out = StringBuilder()
-  let digits = "0123456789ABCDEF"
-  for b in @utf8.encode(s) {
-    let c = b.to_int()
-    if (c >= 48 && c <= 57) ||
-      (c >= 65 && c <= 90) ||
-      (c >= 97 && c <= 122) ||
-      c == 45 ||
-      c == 95 ||
-      c == 46 ||
-      c == 126 ||
-      c == 47 {
-      out.write_char(Int32::unsafe_to_char(c))
-    } else {
-      out.write_char('%')
-      out.write_char(digits.get_char(c / 16).unwrap())
-      out.write_char(digits.get_char(c % 16).unwrap())
-    }
-  }
-  out.to_string()
 }

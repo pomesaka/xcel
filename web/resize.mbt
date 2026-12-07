@@ -495,7 +495,7 @@ fn send_size(
     base: Some(app.version),
   }
   post_json(
-    @view.Route::Size(axis).path(),
+    @view.Route::Size(axis),
     app.token,
     app.client,
     body.to_json().stringify(),
@@ -515,7 +515,7 @@ fn send_size(
         _ => 0
       }
       if line_step_of_reply(
-          @view.Route::Size(axis).path(),
+          @view.Route::Size(axis),
           body.to_json(),
           reply,
           layout=app.layout,

@@ -24,13 +24,10 @@ fn copy_selection(app : App, cut : Bool) -> Bool {
   }
   app.clip = Some(clip)
   schedule(app)
-  let url = "/api/range?name=" +
-    encode_component(sv.name) +
-    "&range=" +
-    merge_a1(m)
+  let query = [("name", sv.name), ("range", merge_a1(m))]
   clipboard_write(
     fn(resolve, reject) {
-      fetch_text(url, app.token, fn(status, body) {
+      fetch_text(@view.Route::Range, query, app.token, fn(status, body) {
         let j = @json.parse(body) catch { _ => Json::null() }
         match (status, range_rows(j)) {
           (200, Some((_, texts))) =>
@@ -102,15 +99,12 @@ fn paste_from_book(app : App, sv : SheetView, c : Clip, text : String) -> Unit {
     move_cut(app, sv, c)
     return
   }
-  let url = "/api/range?name=" +
-    encode_component(c.sheet) +
-    "&range=" +
-    merge_a1(c.range) +
+  let query = [("name", c.sheet), ("range", merge_a1(c.range))] +
     (match c.version {
-      Some(v) => "&base=" + v.to_string()
-      None => ""
+      Some(v) => [("base", v.to_string())]
+      None => []
     })
-  fetch_text(url, app.token, fn(status, body) {
+  fetch_text(@view.Route::Range, query, app.token, fn(status, body) {
     let j = @json.parse(body) catch { _ => Json::null() }
     if c.version is Some(_) && (status == 409 || status == 400) {
       guard app.sheet is Some(now) && now.name == sv.name else { return }
@@ -226,9 +220,9 @@ fn paste_source(
 
 ///|
 /// SSE の event を受けたら、番地のずれる編集ならコピーか切り取りの範囲を捨てる（clip_after_event）。
-fn drop_clip_on_event(app : App, event : String) -> Unit {
+fn drop_clip_on_event(app : App, kind : @view.ChangeKind) -> Unit {
   guard app.clip is Some(_) else { return }
-  app.clip = clip_after_event(app.clip, event)
+  app.clip = clip_after_event(app.clip, kind)
   if app.clip is None {
     schedule(app)
   }

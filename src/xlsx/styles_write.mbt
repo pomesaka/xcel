@@ -199,7 +199,7 @@ fn save_styles(
     }
     add("dxfs", items.to_string(), styles.dxfs.length())
   }
-  sort_edits(edits)
+  sort_edits(part, edits)
   put_text(archive, part, bom, apply_edits(src, edits))
 }
 

@@ -99,7 +99,7 @@ async fn main {
       return
     }
     let (path, query) = split_query(req.path)
-    if path.has_prefix("/api/") {
+    if @view.is_api_path(path) {
       let given = match req.headers.get("x-xcel-token") {
         Some(t) => t
         None => query.get("k").unwrap_or("")
@@ -215,7 +215,7 @@ async fn main {
         conn.skip_request_body()
         let reply = changes_json(state, edits, edits.agent, true)
         // ほかに開いている画面の帯の件数も 0 にする（版は上げない）
-        state.broadcast("event: agent-seen\ndata: {\"agent_writes\":0}\n\n")
+        state.broadcast(@view.SseEvent::AgentSeen.frame({ "agent_writes": 0 }))
         send_json(conn, 200, reply.stringify())
       }
       Save => {
@@ -229,7 +229,7 @@ async fn main {
             "version": Json::number(edits.version.to_double()),
             "saved_version": Json::number(edits.saved_version.to_double()),
           }
-          state.broadcast("event: saved\ndata: " + saved.stringify() + "\n\n")
+          state.broadcast(@view.SseEvent::Saved.frame(saved))
         }
         send_json(conn, status, j.stringify())
       }

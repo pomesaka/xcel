@@ -105,11 +105,8 @@ fn hover_note(app : App, sv : SheetView, x : Double, y : Double) -> Unit {
     (Some(a), Some((b, _))) if a == b => ()
     (Some(a), _) => {
       app.note_hover = Some((a, None))
-      let url = "/api/cell?name=" +
-        encode_component(sv.name) +
-        "&at=" +
-        address(a.0, a.1)
-      fetch_text(url, app.token, fn(status, body) {
+      let query = [("name", sv.name), ("at", address(a.0, a.1))]
+      fetch_text(@view.Route::Cell, query, app.token, fn(status, body) {
         // 取っている間に別のセルへ移っていたら出さない
         guard app.note_hover is Some((now, None)) &&
           now == a &&

@@ -270,11 +270,11 @@ fn load_input(app : App) -> Unit {
   set_google_source("")
   app.note_sel = None
   let seq = app.select_seq
-  let url = "/api/cell?name=" +
-    encode_component(sv.name) +
-    "&at=" +
-    address(app.sel.cursor.0, app.sel.cursor.1)
-  fetch_text(url, app.token, fn(status, body) {
+  let query = [
+    ("name", sv.name),
+    ("at", address(app.sel.cursor.0, app.sel.cursor.1)),
+  ]
+  fetch_text(@view.Route::Cell, query, app.token, fn(status, body) {
     if seq != app.select_seq {
       return
     }
@@ -553,19 +553,19 @@ fn send_fit(
     // send_step が値の返事の版を note_version で覚えてから on_step（ここ）を呼ぶので、書いた後の版
     Some(app.version),
   )
-  let path = @view.Route::Size(Rows).path()
+  let route = @view.Route::Size(Rows)
   let json = body.to_json()
   // 本文の行の番号が指す並びの版。送った後に行が動けば、この歩の高さは pop_sendable が外す
   let layout = app.layout
   // 値の歩は先に積み、高さの返事で同じ歩を差し替える（返事を待つ間に次の書き込みの歩が積まれても、順が入れ替わらない）
   app.history.wrote(step)
   app.writing += 1
-  post_json(path, app.token, app.client, json.stringify(), fn(status, text) {
+  post_json(route, app.token, app.client, json.stringify(), fn(status, text) {
     app.writing -= 1
     let reply = @json.parse(text) catch { _ => Json::null() }
     if status == 200 {
       note_version(app, reply)
-      app.history.replace(step, with_fit(step, path, json, reply, layout~))
+      app.history.replace(step, with_fit(step, route, json, reply, layout~))
     } else {
       app.edit_error = "書いた文字に合わせて行の高さを変えられなかった（\{status}）: " +
         str(field(reply, "error")).unwrap_or(text)
@@ -604,7 +604,7 @@ fn send_step(
   on_reply? : (Json) -> Unit,
 ) -> Unit {
   app.writing += 1
-  post_json(api.path(), app.token, app.client, body.stringify(), fn(
+  post_json(api.route(), app.token, app.client, body.stringify(), fn(
     status,
     text,
   ) {
@@ -975,16 +975,15 @@ fn page(app : App, sv : SheetView, dr : Int32, dc : Int32, wide : Bool) -> Unit 
 fn jump_to_edge(app : App, dir : @view.EdgeDir, wide : Bool) -> Unit {
   guard app.sheet is Some(sv) else { return }
   let from = if wide { app.sel.corner } else { app.sel.cursor }
-  let url = "/api/edge?name=" +
-    encode_component(sv.name) +
-    "&at=" +
-    address(from.0, from.1) +
-    "&dir=" +
-    dir.name()
+  let query = [
+    ("name", sv.name),
+    ("at", address(from.0, from.1)),
+    ("dir", dir.name()),
+  ]
   let sel = app.sel
   let seq = app.open_seq
   app.edge_waiting = true
-  fetch_text(url, app.token, fn(status, body) {
+  fetch_text(@view.Route::Edge, query, app.token, fn(status, body) {
     app.edge_waiting = false
     guard app.open_seq == seq &&
       app.sheet is Some(now) &&
@@ -1340,7 +1339,7 @@ fn drag_tick(app : App, x : Double, y : Double, w : Double, h : Double) -> Bool 
 /// 通った後の形は、届いた event（rows、hidden、size）で取り直す。
 fn send_lines(
   app : App,
-  items : Array[(String, Json)],
+  items : Array[(@view.Route, Json)],
   on_done : (Int32, Json) -> Unit,
   on_fail : () -> Unit,
 ) -> Unit {
@@ -1354,8 +1353,8 @@ fn send_lines(
       }
       return
     }
-    let (path, body) = items[i]
-    post_json(path, app.token, app.client, body.stringify(), fn(status, text) {
+    let (route, body) = items[i]
+    post_json(route, app.token, app.client, body.stringify(), fn(status, text) {
       let reply = @json.parse(text) catch { _ => Json::null() }
       if status != 200 {
         app.writing -= 1

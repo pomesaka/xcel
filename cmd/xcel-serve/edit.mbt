@@ -1207,9 +1207,7 @@ fn change_event(
   }
   data["client"] = Json::string(writer.client())
   data["agent_writes"] = Json::number(agent_writes.to_double())
-  "event: \{kind.event_name()}\ndata: " +
-  Json::object(data).stringify() +
-  "\n\n"
+  @view.SseEvent::Changed(kind).frame(Json::object(data))
 }
 
 ///|

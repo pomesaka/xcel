@@ -1,8 +1,8 @@
 ///|
 /// xcel-serve の口（HTTP のメソッドと path）と、版を上げる SSE の event の種類。サーバーが受ける口、CLI と画面が送る先、
 /// 画面が聞く event の名前を、ここだけで決める。口の path の文字を書くのは Route::path だけ、event の名前を書くのは
-/// ChangeKind::event_name だけにする。
-/// FIXME: web/ に残る文字の path と event の名前を Route と ChangeKind に寄せ、このファイルの外の `"/api/` を止める検査を足す
+/// ChangeKind::event_name と SseEvent::name だけにする。
+/// FIXME: scripts/lint.sh に、このファイルの外の `"/api/` を止める規則を足し、SSE の event の規則を SseEvent::frame に合わせる
 
 ///|
 /// 口のメソッド。
@@ -218,6 +218,46 @@ pub fn Route::verb(self : Route) -> Method {
 }
 
 ///|
+/// 口の URL（サーバーの基の後ろ）。query は (名前, 値) の並びで、値を encode_query で逃がして並びのまま付ける。
+pub fn Route::url(self : Route, query : Array[(String, String)]) -> String {
+  if query.is_empty() {
+    return self.path()
+  }
+  self.path() + "?" + query.map(q => q.0 + "=" + encode_query(q.1)).join("&")
+}
+
+///|
+/// クエリの値を %xx に逃がす（英数字と -_.~ と / はそのまま）。サーバーの decode（cmd/xcel-serve/main.mbt）が戻す。
+fn encode_query(s : String) -> String {
+  let out = StringBuilder()
+  let digits = "0123456789ABCDEF"
+  for b in @utf8.encode(s) {
+    let c = b.to_int()
+    if (c >= 48 && c <= 57) ||
+      (c >= 65 && c <= 90) ||
+      (c >= 97 && c <= 122) ||
+      c == 45 ||
+      c == 95 ||
+      c == 46 ||
+      c == 126 ||
+      c == 47 {
+      out.write_char(Int32::unsafe_to_char(c))
+    } else {
+      out.write_char('%')
+      out.write_char(digits.get_char(c / 16).unwrap())
+      out.write_char(digits.get_char(c % 16).unwrap())
+    }
+  }
+  out.to_string()
+}
+
+///|
+/// path（クエリを除く）が口の下にあるか。サーバーは、口の下の要求にだけトークンを求める。どの Route::path もこの下にある。
+pub fn is_api_path(path : String) -> Bool {
+  path.has_prefix("/api/")
+}
+
+///|
 /// メソッドと path（クエリを除く）の口。無ければ None（サーバーは 404 を返す。メソッドだけが違うときも同じ）。
 pub fn Route::parse(verb : Method, path : String) -> Route? {
   routes.iter().find_first(r => r.verb() == verb && r.path() == path)
@@ -268,4 +308,61 @@ pub fn ChangeKind::event_name(self : ChangeKind) -> String {
     AutoFilter => "autofilter"
     Sort => "sort"
   }
+}
+
+///|
+/// 画面の SSE（GET /api/events）に流す event。名前を書くのは SseEvent::name だけ、1 件の文（`event: …\ndata: …`）を組むのは
+/// SseEvent::frame だけにする。接続の初めの hello と、チャネル（GET /api/channel）の流れは入れない。
+#derive(Eq, Debug)
+pub(all) enum SseEvent {
+  /// 版を上げた変更。data は口の返事に client と agent_writes を足したもの
+  Changed(ChangeKind)
+  /// コメントが変わった。data は {"comment": …}
+  CommentChanged
+  /// 保存した。data は version と saved_version。版は上げない
+  Saved
+  /// ほかの画面でエージェントの変更の一覧を空にした。data は {"agent_writes": 0}。版は上げない
+  AgentSeen
+}
+
+///|
+/// 画面が聞く event の全部。SseEvent::parse はここから引く。
+pub let sse_events : Array[SseEvent] = [
+  Changed(CellValues),
+  Changed(Lines),
+  Changed(Format),
+  Changed(Size),
+  Changed(Merge),
+  Changed(Sheets),
+  Changed(Rules),
+  Changed(Move),
+  Changed(Hidden),
+  Changed(AutoFilter),
+  Changed(Sort),
+  CommentChanged,
+  Saved,
+  AgentSeen,
+]
+
+///|
+/// SSE の event の名前。
+pub fn SseEvent::name(self : SseEvent) -> String {
+  match self {
+    Changed(kind) => kind.event_name()
+    CommentChanged => "comment"
+    Saved => "saved"
+    AgentSeen => "agent-seen"
+  }
+}
+
+///|
+/// event の名前の種類。画面が聞かない名前なら None。
+pub fn SseEvent::parse(name : String) -> SseEvent? {
+  sse_events.iter().find_first(e => e.name() == name)
+}
+
+///|
+/// SSE の 1 件の文。
+pub fn SseEvent::frame(self : SseEvent, data : Json) -> String {
+  "event: \{self.name()}\ndata: " + data.stringify() + "\n\n"
 }

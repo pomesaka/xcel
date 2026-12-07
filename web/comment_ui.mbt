@@ -50,23 +50,22 @@ fn ask_used(app : App) -> Unit {
   }
   let sheet = c.sheet
   p.asking_used[sheet] = ()
-  fetch_text(
-    "/api/region?name=" + encode_component(sheet) + "&at=A1",
-    app.token,
-    fn(status, body) {
-      p.asking_used.remove(sheet)
-      guard status == 200 else { return }
-      let j = @json.parse(body) catch { _ => return }
-      p.used[sheet] = str(field(j, "used")).bind(a => @core.Range::parse(a))
-      render_comments(app, "")
-    },
-  )
+  fetch_text(@view.Route::Region, [("name", sheet), ("at", "A1")], app.token, fn(
+    status,
+    body,
+  ) {
+    p.asking_used.remove(sheet)
+    guard status == 200 else { return }
+    let j = @json.parse(body) catch { _ => return }
+    p.used[sheet] = str(field(j, "used")).bind(a => @core.Range::parse(a))
+    render_comments(app, "")
+  })
 }
 
 ///|
 /// コメントの全部を読み直す。最初と、つなぎ直したときと、行を挿入か削除したとき（サーバーが範囲をずらす）。
 fn load_comments(app : App) -> Unit {
-  fetch_text("/api/comments", app.token, fn(status, body) {
+  fetch_text(@view.Route::Comments, [], app.token, fn(status, body) {
     let p = app.comments
     if status != 200 {
       p.load = Failed(load_reason(status, body))
@@ -132,7 +131,7 @@ fn take_comment(app : App, c : @comment.Comment) -> Unit {
 /// 返事のコメントを入れてから done を呼ぶ。送れなければ send_error に理由を置く。
 fn send_comment(
   app : App,
-  url : String,
+  op : @view.CommentOp,
   body : Json,
   sending : Sending,
   done : (@comment.Comment) -> Unit,
@@ -142,7 +141,10 @@ fn send_comment(
   p.sending = Some(sending)
   p.send_error = None
   render_comments(app, "")
-  post_json(url, app.token, app.client, body.stringify(), fn(status, text) {
+  post_json(@view.Route::Comment(op), app.token, app.client, body.stringify(), fn(
+    status,
+    text,
+  ) {
     p.sending = None
     let c = if status == 200 { read_comment_reply(text) } else { None }
     match c {
@@ -294,7 +296,7 @@ fn comment_action(app : App, kind : String, arg : String) -> Unit {
       guard p.compose is Some(at) else { return }
       send_comment(
         app,
-        "/api/comments",
+        Add,
         new_comment_body(at.sheet, at.range, text),
         NewComment,
         fn(c) {
@@ -310,16 +312,14 @@ fn comment_action(app : App, kind : String, arg : String) -> Unit {
     }
     SendReply(text) =>
       if p.view is Thread(id) {
-        send_comment(app, "/api/comment/send", send_body(id, text), Reply, fn(
-          c,
-        ) {
+        send_comment(app, Send, send_body(id, text), Reply, fn(c) {
           let (note, loud) = sent_note(c)
           announce(note, loud)
           render_comments(app, "reply-text", clear="reply-text")
         })
       }
     Resend(id) =>
-      send_comment(app, "/api/comment/send", send_body(id, ""), Resend, fn(c) {
+      send_comment(app, Send, send_body(id, ""), Resend, fn(c) {
         let (note, loud) = sent_note(c)
         announce(note, loud)
         render_comments(app, if c.unsent { "resend" } else { "reply-text" })
@@ -337,52 +337,40 @@ fn comment_action(app : App, kind : String, arg : String) -> Unit {
           .map(c => c.id)
         None => []
       }
-      send_comment(
-        app,
-        "/api/comment/resolve",
-        resolve_body(id, false),
-        Resolve,
-        fn(c) {
-          p.undo = Some({ id: c.id, shown_at: now(), })
-          set_timeout(UNDO_SHOWN_MS, fn() {
-            let next = undo_at(p.undo, now())
-            if next is None && p.undo is Some(_) {
-              p.undo = None
-              render_comments(app, "")
-            }
-          })
-          p.view = List
-          p.show_resolved = false
-          let next = next_after(ids, c.id)
-          announce("\{c.range.to_a1()} を解決にした", false)
-          render_comments(
-            app,
-            match next {
-              Some(n) => "row:" + n
-              None => "undo"
-            },
-          )
-        },
-      )
+      send_comment(app, Resolve, resolve_body(id, false), Resolve, fn(c) {
+        p.undo = Some({ id: c.id, shown_at: now(), })
+        set_timeout(UNDO_SHOWN_MS, fn() {
+          let next = undo_at(p.undo, now())
+          if next is None && p.undo is Some(_) {
+            p.undo = None
+            render_comments(app, "")
+          }
+        })
+        p.view = List
+        p.show_resolved = false
+        let next = next_after(ids, c.id)
+        announce("\{c.range.to_a1()} を解決にした", false)
+        render_comments(
+          app,
+          match next {
+            Some(n) => "row:" + n
+            None => "undo"
+          },
+        )
+      })
     }
     Reopen(id) => {
       let from_undo = from_undo == Some(id)
-      send_comment(
-        app,
-        "/api/comment/resolve",
-        resolve_body(id, true),
-        Resolve,
-        fn(c) {
-          p.undo = None
-          announce("\{c.range.to_a1()} を未解決に戻した", false)
-          if from_undo {
-            p.show_resolved = false
-            render_comments(app, "row:" + c.id)
-          } else {
-            render_comments(app, "resolve")
-          }
-        },
-      )
+      send_comment(app, Resolve, resolve_body(id, true), Resolve, fn(c) {
+        p.undo = None
+        announce("\{c.range.to_a1()} を未解決に戻した", false)
+        if from_undo {
+          p.show_resolved = false
+          render_comments(app, "row:" + c.id)
+        } else {
+          render_comments(app, "resolve")
+        }
+      })
     }
     UndoClose => {
       p.undo = None

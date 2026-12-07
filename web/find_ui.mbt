@@ -123,11 +123,8 @@ fn with_hits(app : App, then : (SheetView) -> Unit) -> Unit {
     show_find(app)
     return
   }
-  let params = q
-    .to_params()
-    .map(p => p.0 + "=" + encode_component(p.1))
-    .join("&")
-  let key = sv.name + "\u{0}" + app.version.to_string() + "\u{0}" + params
+  let query = [("name", sv.name)] + q.to_params()
+  let key = app.version.to_string() + "\u{0}" + @view.Route::Find.url(query)
   if f.key == key && !f.busy {
     then(sv)
     return
@@ -141,35 +138,31 @@ fn with_hits(app : App, then : (SheetView) -> Unit) -> Unit {
   let seq = f.seq
   f.busy = true
   show_find(app)
-  fetch_text(
-    "/api/find?name=" + encode_component(sv.name) + "&" + params,
-    app.token,
-    fn(status, body) {
-      guard seq == f.seq else { return }
-      f.busy = false
-      let waiters = f.waiters.copy()
-      f.waiters.clear()
-      let j = @json.parse(body) catch { _ => Json::null() }
-      guard status == 200 && found_of_reply(j) is Some((hits, truncated)) else {
-        f.hits = []
-        f.key = ""
-        app.edit_error = "探せなかった（\{status}）: " +
-          str(field(j, "error")).unwrap_or(body)
-        show_errors(app)
-        show_find(app)
-        return
-      }
-      f.hits = hits
-      f.truncated = truncated
-      f.key = key
+  fetch_text(@view.Route::Find, query, app.token, fn(status, body) {
+    guard seq == f.seq else { return }
+    f.busy = false
+    let waiters = f.waiters.copy()
+    f.waiters.clear()
+    let j = @json.parse(body) catch { _ => Json::null() }
+    guard status == 200 && found_of_reply(j) is Some((hits, truncated)) else {
+      f.hits = []
+      f.key = ""
+      app.edit_error = "探せなかった（\{status}）: " +
+        str(field(j, "error")).unwrap_or(body)
+      show_errors(app)
       show_find(app)
-      // 取っている間に別のシートを開いていたら、選ばない
-      guard app.sheet is Some(now) && now.name == sv.name else { return }
-      for w in waiters {
-        w(now)
-      }
-    },
-  )
+      return
+    }
+    f.hits = hits
+    f.truncated = truncated
+    f.key = key
+    show_find(app)
+    // 取っている間に別のシートを開いていたら、選ばない
+    guard app.sheet is Some(now) && now.name == sv.name else { return }
+    for w in waiters {
+      w(now)
+    }
+  })
 }
 
 ///|

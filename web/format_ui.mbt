@@ -316,10 +316,8 @@ fn load_format(app : App) -> Unit {
   guard app.sheet is Some(sv) else { return }
   let seq = app.select_seq
   fetch_text(
-    "/api/cell?name=" +
-    encode_component(sv.name) +
-    "&at=" +
-    address(app.sel.cursor.0, app.sel.cursor.1),
+    @view.Route::Cell,
+    [("name", sv.name), ("at", address(app.sel.cursor.0, app.sel.cursor.1))],
     app.token,
     fn(status, body) {
       if seq != app.select_seq || status != 200 {

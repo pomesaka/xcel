@@ -288,7 +288,7 @@ fn save_sheet(
     return false
   }
   // 行を足す挿入を、同じ位置で始まるその行の書き直しより先に置くのは、sort_edits の終わりの順に頼る
-  sort_edits(all)
+  sort_edits(part, all)
   // 書き換えが元と同じ文字なら、部品に触れない
   let src = layout.src
   if all.iter().all(e => src.slice(e.start, e.end) == e.text) {

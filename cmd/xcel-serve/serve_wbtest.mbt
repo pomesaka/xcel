@@ -266,7 +266,7 @@ test "range_cells: 値か式のあるセルだけを、上限まで" {
 }
 
 ///|
-test "decode: CLI の encode_query が逃がした文字を戻す" {
-  // cmd/xcel の encode_query("/a b+あ") の出力（cli_wbtest の同じ名前のテストと組）
+test "decode: Route::url が逃がした文字を戻す" {
+  // @view.Route::url が値 "/a b+あ" を逃がした形（route_test の Route::url のテストと組）
   assert_eq(decode("/a%20b%2B%E3%81%82"), "/a b+あ")
 }

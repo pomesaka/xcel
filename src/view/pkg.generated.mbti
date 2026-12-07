@@ -104,6 +104,8 @@ pub fn hidden_lines(@core.Sheet, @core.Axis, within? : @core.Range) -> Array[Str
 
 pub fn input_text(@core.Workbook, @core.Cell?) -> String
 
+pub fn is_api_path(String) -> Bool
+
 pub fn is_formula_text(String) -> Bool
 
 pub fn keyed_set_json(sheet~ : String, key~ : String, value~ : String, column~ : String, entry~ : Entry, num_fmt~ : @core.NumFmtSpec?, header~ : HeaderRows?) -> @json.Json
@@ -225,6 +227,8 @@ pub fn size_key(@core.Axis) -> String
 pub fn size_limit(@core.Axis) -> Double
 
 pub fn size_list_key(@core.Axis) -> String
+
+pub let sse_events : Array[SseEvent]
 
 pub fn table(@core.Workbook, @core.Sheet, header? : HeaderRows, range? : @core.Range, key? : String) -> Result[Table, ViewError]
 
@@ -694,6 +698,7 @@ pub(all) enum Route {
 }
 pub fn Route::parse(Method, String) -> Self?
 pub fn Route::path(Self) -> String
+pub fn Route::url(Self, Array[(String, String)]) -> String
 pub fn Route::verb(Self) -> Method
 
 pub(all) struct RowsBody {
@@ -786,6 +791,17 @@ pub(all) enum SortHow {
   Keys(keys~ : Array[@core.SortKey], header~ : Bool, case_sensitive~ : Bool)
   Rows(Array[Int32])
 }
+
+#derive(Eq, @debug.Debug)
+pub(all) enum SseEvent {
+  Changed(ChangeKind)
+  CommentChanged
+  Saved
+  AgentSeen
+}
+pub fn SseEvent::frame(Self, @json.Json) -> String
+pub fn SseEvent::name(Self) -> String
+pub fn SseEvent::parse(String) -> Self?
 
 #derive(Eq, @debug.Debug)
 pub(all) struct StyleRestore {

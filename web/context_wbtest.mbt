@@ -128,21 +128,21 @@ test "menu_items: 挿入と削除の 2 段目は、選んだ範囲の行と列�
 test "second_step: 行か列は選んだ範囲を丸ごと、ずらす向きは挿入と削除で受ける向きだけ" {
   let m : Merge = { r0: 2, c0: 1, r1: 4, c1: 3, }
   let range = @core.Range::parse("B3:D5").unwrap()
-  // (act, 挿入か, 期待)
-  let cases : Array[(String, Bool, SecondStep?)] = [
-    ("rows", true, Some(WholeLines(axis=Rows, at=2, count=3))),
-    ("cols", false, Some(WholeLines(axis=Cols, at=1, count=3))),
-    ("right", true, Some(ShiftCells(range, Right))),
-    ("down", true, Some(ShiftCells(range, Down))),
-    ("left", false, Some(ShiftCells(range, Left))),
-    ("up", false, Some(ShiftCells(range, Up))),
+  // (act, 挿入か削除か, 期待)
+  let cases : Array[(String, @view.LineOp, SecondStep?)] = [
+    ("rows", Insert, Some(WholeLines(axis=Rows, at=2, count=3))),
+    ("cols", Delete, Some(WholeLines(axis=Cols, at=1, count=3))),
+    ("right", Insert, Some(ShiftCells(range, Right))),
+    ("down", Insert, Some(ShiftCells(range, Down))),
+    ("left", Delete, Some(ShiftCells(range, Left))),
+    ("up", Delete, Some(ShiftCells(range, Up))),
     // 挿入で詰める向き、削除でずらす向きは受けない
-    ("up", true, None),
-    ("right", false, None),
-    ("sort-asc", true, None),
+    ("up", Insert, None),
+    ("right", Delete, None),
+    ("sort-asc", Insert, None),
   ]
   for c in cases {
-    assert_eq(second_step(m, c.0, c.1), c.2, msg="\{c.0} \{c.1}")
+    assert_eq(second_step(m, c.0, c.1), c.2, msg=c.0)
   }
 }
 
