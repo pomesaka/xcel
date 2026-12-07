@@ -18,22 +18,6 @@ pub(all) enum SheetBody {
 }
 
 ///|
-/// 口の path。CLI が送る先と、サーバーが受ける口を sheet_route と対にして 1 か所で決める。
-pub fn sheet_path(op : SheetOp) -> String {
-  match op {
-    AddSheet => "/api/sheets/add"
-    RenameSheet => "/api/sheets/rename"
-    DeleteSheet => "/api/sheets/delete"
-  }
-}
-
-///|
-pub fn sheet_route(path : String) -> SheetOp? {
-  let ops = [AddSheet, RenameSheet, DeleteSheet]
-  ops.search_by(op => sheet_path(op) == path).map(i => ops[i])
-}
-
-///|
 /// 返事と SSE に書く操作の名前。
 pub fn sheet_op_name(op : SheetOp) -> String {
   match op {

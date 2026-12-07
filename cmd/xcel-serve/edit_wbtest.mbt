@@ -7,7 +7,7 @@ test "change_event: 返事に書いた画面の client を足し、CLI は空に
   ]
   for c in cases {
     let ev = change_event(
-      "format",
+      Format,
       { "version": 3, "sheet": "S" },
       Writer::of_header(Some(c.0)),
       agent_writes=2,

@@ -279,7 +279,8 @@ fn parse_cell_writes(
     }
     let style = match (num_fmt, index("style"), index("style_expect")) {
       (Err(m), _, _) | (_, Err(m), _) | (_, _, Err(m)) => return Err(m)
-      (Ok(None), Ok(None), Ok(None)) if set is Some(n) => Some(Set(n))
+      (Ok(None), Ok(None), Ok(None)) if set is Some(n) =>
+        Some(StyleWrite::Set(n))
       _ if set is Some(_) =>
         return Err(
           a1 + ": style_set は num_fmt、style と一緒に書かない",

@@ -26,8 +26,6 @@ pub const FLAG_WRAP : Int32 = 32
 
 pub fn answer(ReadQuery, ReadSource) -> @json.Json raise ReadError
 
-pub let autofilter_path : String
-
 pub fn axis_name(@core.Axis) -> String
 
 pub fn border_json(@core.Border, @core.ColorContext) -> @json.Json
@@ -49,8 +47,6 @@ pub fn cell_format(@core.Workbook, @core.Cell?, @core.ColorContext) -> CellForma
 pub fn cell_view(@core.Workbook, @core.Sheet, @core.CellRef) -> CellView?
 
 pub let cell_write_limit : Int32
-
-pub fn cells_edit_path(Bool) -> String
 
 pub fn cf_rule_json(@core.CfEntry, @core.StyleTable) -> @json.Json
 
@@ -106,10 +102,6 @@ pub fn header_value(@core.Workbook, @core.Sheet, @core.CellRef) -> String?
 
 pub fn hidden_lines(@core.Sheet, @core.Axis, within? : @core.Range) -> Array[String]
 
-pub fn hidden_path(@core.Axis) -> String
-
-pub fn hidden_route(String) -> @core.Axis?
-
 pub fn input_text(@core.Workbook, @core.Cell?) -> String
 
 pub fn is_formula_text(String) -> Bool
@@ -124,23 +116,17 @@ pub fn kind_write_of_cell(@core.Cell?) -> FormulaKindWrite?
 
 pub fn line_edit_json(@core.LineEdit) -> @json.Json
 
-pub fn line_edit_path(@core.LineEdit) -> String
-
 pub fn line_edit_refusal(@core.ModelError) -> String?
 
-pub fn line_edit_route(String) -> ((Int32, Int32) -> @core.LineEdit)?
-
 pub let line_limit : Int32
+
+pub fn line_route(@core.LineEdit) -> Route
 
 pub fn link_target(String) -> LinkTarget
 
 pub fn locate_by_key(@core.Workbook, @core.Sheet, key~ : String, value~ : String, column~ : String, header? : HeaderRows) -> Result[@core.CellRef, String]
 
 pub fn merge_op_name(MergeOp) -> String
-
-pub fn merge_path(MergeOp) -> String
-
-pub fn merge_route(String) -> MergeOp?
 
 pub fn note_json(@core.Note) -> @json.Json
 
@@ -154,7 +140,7 @@ pub fn parse_border_line(String) -> @core.BorderLine?
 
 pub fn parse_border_op(String) -> @core.BorderOp?
 
-pub fn parse_cells_body(@json.Json, Bool) -> Result[CellsBody, String]
+pub fn parse_cells_body(@json.Json, LineOp) -> Result[CellsBody, String]
 
 pub fn parse_cf_rule(@json.Json, @core.StyleTable) -> Result[CfRuleSpec, String]
 
@@ -192,7 +178,7 @@ pub fn parse_set_body(@json.Json) -> Result[SetBody, String]
 
 pub fn parse_sheet_body(@json.Json, SheetOp) -> Result[SheetBody, String]
 
-pub fn parse_shift(String, Bool) -> Result[@core.CellShift, String]
+pub fn parse_shift(String, LineOp) -> Result[@core.CellShift, String]
 
 pub fn parse_size_body(@json.Json, @core.Axis) -> Result[SizeBody, String]
 
@@ -210,6 +196,8 @@ pub fn resolve_keyed_cells(@core.Workbook, @json.Json) -> Result[@json.Json, Str
 
 pub fn revert_body(String, Array[Written], version~ : Int32?) -> SetBody
 
+pub let routes : Array[Route]
+
 pub fn row_number_json(Int32) -> @json.Json
 
 pub fn rows_json(Array[(Int32, Int32, Bool)]) -> @json.Json
@@ -217,10 +205,6 @@ pub fn rows_json(Array[(Int32, Int32, Bool)]) -> @json.Json
 pub fn rule_expect_matches(@json.Json, @json.Json) -> Bool
 
 pub fn rule_key(RuleOp) -> String
-
-pub fn rule_path(RuleOp) -> String
-
-pub fn rule_route(String) -> RuleOp?
 
 pub fn sheet_edit_fields(@core.SheetEdit) -> Map[String, @json.Json]
 
@@ -232,10 +216,6 @@ pub fn sheet_named(@core.Workbook, String?) -> @core.Sheet raise ReadError
 
 pub fn sheet_op_name(SheetOp) -> String
 
-pub fn sheet_path(SheetOp) -> String
-
-pub fn sheet_route(String) -> SheetOp?
-
 pub fn shift_name(@core.CellShift) -> String
 
 pub fn size_json(Double?) -> @json.Json
@@ -245,10 +225,6 @@ pub fn size_key(@core.Axis) -> String
 pub fn size_limit(@core.Axis) -> Double
 
 pub fn size_list_key(@core.Axis) -> String
-
-pub fn size_path(@core.Axis) -> String
-
-pub fn size_route(String) -> @core.Axis?
 
 pub fn table(@core.Workbook, @core.Sheet, header? : HeaderRows, range? : @core.Range, key? : String) -> Result[Table, ViewError]
 
@@ -363,6 +339,22 @@ pub(all) struct CfRuleSpec {
 }
 
 #derive(Eq, @debug.Debug)
+pub(all) enum ChangeKind {
+  CellValues
+  Lines
+  Format
+  Size
+  Merge
+  Sheets
+  Rules
+  Move
+  Hidden
+  AutoFilter
+  Sort
+}
+pub fn ChangeKind::event_name(Self) -> String
+
+#derive(Eq, @debug.Debug)
 pub(all) struct ChangedRow {
   key : String
   before_row_index : Int32
@@ -397,6 +389,14 @@ pub(all) struct ColumnChange {
   after : CellView?
   before_level : Int32?
   after_level : Int32?
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum CommentOp {
+  Add
+  Send
+  Reply
+  Resolve
 }
 
 #derive(Eq, @debug.Debug)
@@ -559,6 +559,14 @@ pub(all) struct KeyedRow {
 }
 
 #derive(Eq, @debug.Debug)
+pub(all) enum LineOp {
+  Insert
+  Delete
+}
+pub fn LineOp::line_edit(Self, @core.Axis) -> (Int32, Int32) -> @core.LineEdit
+pub fn LineOp::of_shift(@core.CellShift) -> Self
+
+#derive(Eq, @debug.Debug)
 pub(all) enum LinkTarget {
   Web(String)
   InBook(sheet~ : String?, range~ : @core.Range)
@@ -577,6 +585,12 @@ pub fn MergeBody::to_json(Self) -> @json.Json
 pub(all) enum MergeOp {
   Merge
   Unmerge
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Method {
+  Get
+  Post
 }
 
 #derive(Eq, @debug.Debug)
@@ -641,6 +655,46 @@ pub fn RecordedEntry::of_cell(@core.Cell?) -> Self
 pub fn RecordedEntry::of_json(@json.Json?, @json.Json?) -> Result[Self, String]
 pub fn RecordedEntry::respelled(String, @core.Cell?) -> Self
 pub fn RecordedEntry::write_json(Self, Map[String, @json.Json]) -> Unit
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Route {
+  Book
+  Cell
+  Sheet
+  Cells
+  Range
+  Region
+  FillDown
+  Edge
+  Find
+  Validate
+  Events
+  Read
+  Changes
+  AgentChanges
+  ChangesClear
+  AgentChangesClear
+  Save
+  Set
+  Format
+  Move
+  Sort
+  AutoFilter
+  Sheets(SheetOp)
+  Merge(MergeOp)
+  Rules(RuleOp)
+  Size(@core.Axis)
+  Hidden(@core.Axis)
+  Lines(@core.Axis, LineOp)
+  ShiftCells(LineOp)
+  Comments
+  Comment(CommentOp)
+  Channel
+  Channels
+}
+pub fn Route::parse(Method, String) -> Self?
+pub fn Route::path(Self) -> String
+pub fn Route::verb(Self) -> Method
 
 pub(all) struct RowsBody {
   sheet : String

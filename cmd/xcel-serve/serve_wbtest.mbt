@@ -131,8 +131,8 @@ test "apply_comment_op: 口ごとの書き込みと、Claude へ届けるか" {
   let sheet_name = (n : String) => {
     ["S", "Two Sheet"].iter().find_first(s => s.to_lower() == n.to_lower())
   }
-  let run = (path : String, body : Map[String, Json]) => {
-    let (c, d) = apply_comment_op(cs, sheet_name, path, body, "t") catch {
+  let run = (op : @view.CommentOp, body : Map[String, Json]) => {
+    let (c, d) = apply_comment_op(cs, sheet_name, op, body, "t") catch {
       @comment.CommentError(m) => return "error: " + m
     }
     let changed = match c.thread.last() {
@@ -143,82 +143,50 @@ test "apply_comment_op: 口ごとの書き込みと、Claude へ届けるか" {
     }
     "\{c.id} send=\{d.name()} n=\{c.thread.length()} resolved=\{c.resolved}\{changed}"
   }
-  let cases : Array[(String, Map[String, Json], String)] = [
+  let cases : Array[(@view.CommentOp, Map[String, Json], String)] = [
     (
-      "/api/comments",
+      Add,
       { "sheet": "S", "range": "B2:C3", "text": "何？" },
       "c1 send=ask n=1 resolved=false",
     ),
     (
-      "/api/comments",
+      Add,
       { "sheet": "X", "range": "A1", "text": "何？" },
       "error: シートが無い: X",
     ),
     (
-      "/api/comments",
+      Add,
       { "sheet": "S", "range": "A0", "text": "何？" },
       "error: 範囲が読めない: A0",
     ),
-    (
-      "/api/comments",
-      { "sheet": "S", "range": "A1", "text": " " },
-      "error: 本文が空",
-    ),
-    (
-      "/api/comment/reply",
-      { "id": "c1", "text": "答え" },
-      "c1 send=none n=2 resolved=false",
-    ),
-    (
-      "/api/comment/send",
-      { "id": "c1", "text": "続き" },
-      "c1 send=ask n=3 resolved=false",
-    ),
-    ("/api/comment/send", { "id": "c1" }, "c1 send=ask n=3 resolved=false"),
-    ("/api/comment/send", { "id": "c9" }, "error: コメントが無い: c9"),
-    ("/api/comment/resolve", { "id": "c1" }, "c1 send=none n=3 resolved=true"),
-    (
-      "/api/comment/resolve",
-      { "id": "c1", "reopen": true },
-      "c1 send=none n=3 resolved=false",
-    ),
-    ("/api/comment/reply", { "id": "c1", "text": "" }, "error: 本文が空"),
+    (Add, { "sheet": "S", "range": "A1", "text": " " }, "error: 本文が空"),
+    (Reply, { "id": "c1", "text": "答え" }, "c1 send=none n=2 resolved=false"),
+    (Send, { "id": "c1", "text": "続き" }, "c1 send=ask n=3 resolved=false"),
+    (Send, { "id": "c1" }, "c1 send=ask n=3 resolved=false"),
+    (Send, { "id": "c9" }, "error: コメントが無い: c9"),
+    (Resolve, { "id": "c1" }, "c1 send=none n=3 resolved=true"),
+    (Resolve, { "id": "c1", "reopen": true }, "c1 send=none n=3 resolved=false"),
+    (Reply, { "id": "c1", "text": "" }, "error: 本文が空"),
     // 画面が、返事を待っているコメントを解決にすると、Claude へ解決を知らせる
     (
-      "/api/comment/send",
+      Send,
       { "id": "c1", "text": "もう一つ" },
       "c1 send=ask n=4 resolved=false",
     ),
     (
-      "/api/comment/resolve",
+      Resolve,
       { "id": "c1", "by": "human" },
       "c1 send=resolved n=4 resolved=true",
     ),
     // 解決済みをもう一度解決にしても、待っていないので知らせない
-    (
-      "/api/comment/resolve",
-      { "id": "c1", "by": "human" },
-      "c1 send=none n=4 resolved=true",
-    ),
+    (Resolve, { "id": "c1", "by": "human" }, "c1 send=none n=4 resolved=true"),
     // Claude の返事の後（待っていない）は、画面が解決にしても知らせない
-    (
-      "/api/comment/resolve",
-      { "id": "c1", "reopen": true },
-      "c1 send=none n=4 resolved=false",
-    ),
-    (
-      "/api/comment/reply",
-      { "id": "c1", "text": "済み" },
-      "c1 send=none n=5 resolved=false",
-    ),
-    (
-      "/api/comment/resolve",
-      { "id": "c1", "by": "human" },
-      "c1 send=none n=5 resolved=true",
-    ),
+    (Resolve, { "id": "c1", "reopen": true }, "c1 send=none n=4 resolved=false"),
+    (Reply, { "id": "c1", "text": "済み" }, "c1 send=none n=5 resolved=false"),
+    (Resolve, { "id": "c1", "by": "human" }, "c1 send=none n=5 resolved=true"),
     // 返事の変えた範囲。シートを省けばコメントのシート、引用したシート名も読み、シートはブックの綴りにする
     (
-      "/api/comment/reply",
+      Reply,
       {
         "id": "c1",
         "text": "直した",
@@ -227,27 +195,27 @@ test "apply_comment_op: 口ごとの書き込みと、Claude へ届けるか" {
       "c1 send=none n=6 resolved=true changed=S!D6:D8,Two Sheet!A1,S!B2",
     ),
     (
-      "/api/comment/reply",
+      Reply,
       { "id": "c1", "text": "直した", "changed": [] },
       "c1 send=none n=7 resolved=true",
     ),
     (
-      "/api/comment/reply",
+      Reply,
       { "id": "c1", "text": "直した", "changed": ["D0"] },
       "error: 変えた範囲が読めない: D0（D6:D8 か シート!D6:D8 の形で書く）",
     ),
     (
-      "/api/comment/reply",
+      Reply,
       { "id": "c1", "text": "直した", "changed": ["Nope!A1"] },
       "error: 変えた範囲のシートが無い: Nope!A1（xcel sheets でシートの名前を確かめる）",
     ),
     (
-      "/api/comment/reply",
+      Reply,
       { "id": "c1", "text": "直した", "changed": "D6" },
       "error: changed が範囲の文字の配列でない",
     ),
     (
-      "/api/comment/reply",
+      Reply,
       { "id": "c9", "text": "直した", "changed": ["D6"] },
       "error: コメントが無い: c9",
     ),

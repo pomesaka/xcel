@@ -18,27 +18,6 @@ pub(all) struct MergeBody {
 }
 
 ///|
-/// 口の path。CLI が送る先と、サーバーが受ける口を merge_route と対にして 1 か所で決める。
-pub fn merge_path(op : MergeOp) -> String {
-  match op {
-    Merge => "/api/merge"
-    Unmerge => "/api/unmerge"
-  }
-}
-
-///|
-/// path が結合の口なら、その操作。
-pub fn merge_route(path : String) -> MergeOp? {
-  if path == merge_path(Merge) {
-    Some(Merge)
-  } else if path == merge_path(Unmerge) {
-    Some(Unmerge)
-  } else {
-    None
-  }
-}
-
-///|
 /// 返事と SSE に書く操作の名前。
 pub fn merge_op_name(op : MergeOp) -> String {
   match op {

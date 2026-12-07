@@ -61,27 +61,6 @@ pub fn size_key(axis : @core.Axis) -> String {
 }
 
 ///|
-/// 大きさを受ける口の path。CLI が送る先と、サーバーが受ける口を size_route と対にして 1 か所で決める。
-pub fn size_path(axis : @core.Axis) -> String {
-  match axis {
-    Rows => "/api/rows/height"
-    Cols => "/api/cols/width"
-  }
-}
-
-///|
-/// path が大きさの口なら、その軸。
-pub fn size_route(path : String) -> @core.Axis? {
-  if path == size_path(Rows) {
-    Some(Rows)
-  } else if path == size_path(Cols) {
-    Some(Cols)
-  } else {
-    None
-  }
-}
-
-///|
 /// 範囲の並びの欄の名前（`heights` か `widths`）。
 pub fn size_list_key(axis : @core.Axis) -> String {
   size_key(axis) + "s"

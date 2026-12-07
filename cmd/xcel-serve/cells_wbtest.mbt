@@ -7,7 +7,7 @@ test "セルの挿入の返事は行と列の口と同じ形で across を持ち
     s,
     e,
     cs,
-    true,
+    Insert,
     "{\"sheet\":\"Zeta\",\"range\":\"A1\",\"shift\":\"down\"}",
     writer=Agent,
   )
@@ -64,7 +64,7 @@ test "セルの削除の undo を /api/rows/insert に送ると、消えたセ�
     s,
     e,
     cs,
-    false,
+    Delete,
     "{\"sheet\":\"Zeta\",\"range\":\"A1\",\"shift\":\"up\"}",
     writer=Agent,
   )
@@ -88,17 +88,21 @@ test "セルの削除の undo を /api/rows/insert に送ると、消えたセ�
 
 ///|
 test "断るセルの挿入と削除は、ブックも版も記録も変えない" {
-  // (挿入の口か, 本文, 状態の番号)
-  let cases : Array[(Bool, String, Int32)] = [
+  // (挿入か削除か, 本文, 状態の番号)
+  let cases : Array[(@view.LineOp, String, Int32)] = [
     // 配列数式 C1:C2 の 1 行目だけを右へずらす
-    (true, "{\"sheet\":\"Zeta\",\"range\":\"A1\",\"shift\":\"right\"}", 409),
-    (true, "{\"sheet\":\"Zeta\",\"range\":\"A1\",\"shift\":\"up\"}", 400),
-    (false, "{\"sheet\":\"Zeta\",\"range\":\"A1\",\"shift\":\"down\"}", 400),
-    (true, "{\"sheet\":\"Zeta\",\"range\":\"A1\",\"shift\":\"sideways\"}", 400),
-    (true, "{\"sheet\":\"Zeta\",\"range\":\"A1\"}", 400),
-    (true, "{\"sheet\":\"Zeta\",\"range\":\"nope\",\"shift\":\"down\"}", 400),
-    (true, "{\"sheet\":\"Nope\",\"range\":\"A1\",\"shift\":\"down\"}", 404),
-    (true, "not json", 400),
+    (Insert, "{\"sheet\":\"Zeta\",\"range\":\"A1\",\"shift\":\"right\"}", 409),
+    (Insert, "{\"sheet\":\"Zeta\",\"range\":\"A1\",\"shift\":\"up\"}", 400),
+    (Delete, "{\"sheet\":\"Zeta\",\"range\":\"A1\",\"shift\":\"down\"}", 400),
+    (
+      Insert,
+      "{\"sheet\":\"Zeta\",\"range\":\"A1\",\"shift\":\"sideways\"}",
+      400,
+    ),
+    (Insert, "{\"sheet\":\"Zeta\",\"range\":\"A1\"}", 400),
+    (Insert, "{\"sheet\":\"Zeta\",\"range\":\"nope\",\"shift\":\"down\"}", 400),
+    (Insert, "{\"sheet\":\"Nope\",\"range\":\"A1\",\"shift\":\"down\"}", 404),
+    (Insert, "not json", 400),
   ]
   for c in cases {
     let s = write_state()
@@ -129,7 +133,7 @@ test "セルの挿入の後は、前の版の base の書き込みを 409 で断
     s,
     e,
     cs,
-    true,
+    Insert,
     "{\"sheet\":\"Zeta\",\"range\":\"A1:A2\",\"shift\":\"down\"}",
     writer=Agent,
   )

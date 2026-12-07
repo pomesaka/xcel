@@ -1,28 +1,22 @@
 // 人の変更の記録（changes）のうち、行と列とセルの削除と挿入で入るもの（removed、削除で意味の変わった式、挿入で入った中身）。
 
 ///|
-/// 行か列の口へ本文を送る。path は /api/rows/insert などで、client は x-xcel-client の名乗り。
+/// 行か列かセルの挿入か削除の口（route）へ本文を送る。client は x-xcel-client の名乗り。
 fn send_human_lines(
   s : State,
   e : Edits,
-  path : String,
+  route : @view.Route,
   body : Json,
   client~ : String = "web",
 ) -> (Int32, Json, Bool) {
   let cs = @comment.Comments::new()
   let writer = Writer::of_header(Some(client))
-  if path.has_prefix("/api/cells/") {
-    return handle_cells(
-      s,
-      e,
-      cs,
-      path == "/api/cells/insert",
-      body.stringify(),
-      writer~,
-    )
+  match route {
+    ShiftCells(op) => handle_cells(s, e, cs, op, body.stringify(), writer~)
+    Lines(axis, op) =>
+      handle_rows(s, e, cs, op.line_edit(axis), body.stringify(), writer~)
+    _ => abort("行か列かセルの挿入か削除の口を渡す")
   }
-  guard @view.line_edit_route(path) is Some(make) else { abort(path) }
-  handle_rows(s, e, cs, make, body.stringify(), writer~)
 }
 
 ///|
@@ -31,10 +25,10 @@ fn undo_lines(
   s : State,
   e : Edits,
   reply : Json,
-  axis : String,
+  axis : @core.Axis,
   client~ : String = "web",
 ) -> Int32 {
-  send_human_lines(s, e, "/api/\{axis}/insert", get(reply, "undo"), client~).0
+  send_human_lines(s, e, Lines(axis, Insert), get(reply, "undo"), client~).0
 }
 
 ///|
@@ -104,16 +98,16 @@ test "cut_by_delete は、消した行を足し直しても前の式に戻らな
 ///|
 test "人の削除は、参照の消えた式を changes に入れ、番地が詰まっただけの式は入れない" {
   // (口, 本文, 期待の changes)
-  let cases : Array[(String, Json, Array[(Json, Json, Json, Json)])] = [
+  let cases : Array[(@view.Route, Json, Array[(Json, Json, Json, Json)])] = [
     // 3 行目を消す。B2 の A3 は消え、B4 の A10 は A9 に詰まるだけ。B3 は消えた行の中（removed に入る）
     (
-      "/api/rows/delete",
+      Lines(Rows, Delete),
       { "sheet": "Zeta", "at": 2 },
       [("Zeta", "B2", { "formula": "A3" }, { "formula": "#REF!" })],
     ),
     // 10 行目を消す。範囲の終わりの端が消えた SUM と、A10 を指す式が入る
     (
-      "/api/rows/delete",
+      Lines(Rows, Delete),
       { "sheet": "Zeta", "at": 9 },
       [
         (
@@ -127,12 +121,12 @@ test "人の削除は、参照の消えた式を changes に入れ、番地が�
     ),
     // 1 行目を消す。Zeta の式は詰まるだけで、別のシートの Zeta!A1 が消える
     (
-      "/api/rows/delete",
+      Lines(Rows, Delete),
       { "sheet": "Zeta", "at": 0 },
       [("Alpha", "A1", { "formula": "Zeta!A1*10" }, { "formula": "#REF!*10" })],
     ),
     (
-      "/api/cols/delete",
+      Lines(Cols, Delete),
       { "sheet": "Zeta", "at": 0 },
       [
         ("Zeta", "A2", { "formula": "A3" }, { "formula": "#REF!" }),
@@ -148,7 +142,7 @@ test "人の削除は、参照の消えた式を changes に入れ、番地が�
     ),
     // A3 を上へ詰める。範囲の始まりの端が消えた SUM も入る
     (
-      "/api/cells/delete",
+      ShiftCells(Delete),
       { "sheet": "Zeta", "range": "A3", "shift": "up" },
       [
         ("Zeta", "B2", { "formula": "A3" }, { "formula": "#REF!" }),
@@ -162,7 +156,7 @@ test "人の削除は、参照の消えた式を changes に入れ、番地が�
     ),
     // A3 を左へ詰める。A3 を指す B2 は #REF! になる。B3 の式は A3 へ動くが、範囲 A3:A10 は帯を一部だけ含むので変えない
     (
-      "/api/cells/delete",
+      ShiftCells(Delete),
       { "sheet": "Zeta", "range": "A3", "shift": "left" },
       [("Zeta", "B2", { "formula": "A3" }, { "formula": "#REF!" })],
     ),
@@ -170,17 +164,17 @@ test "人の削除は、参照の消えた式を changes に入れ、番地が�
   for c in cases {
     let s = lines_state([("B2", "A3"), ("B3", "SUM(A3:A10)"), ("B4", "A10")])
     let e = Edits::new()
-    assert_eq(send_human_lines(s, e, c.0, c.1).0, 200, msg=c.0)
-    assert_eq(change_rows(e, s), c.2, msg=c.0 + " " + c.1.stringify())
+    assert_eq(send_human_lines(s, e, c.0, c.1).0, 200, msg=c.0.path())
+    assert_eq(change_rows(e, s), c.2, msg=c.0.path() + " " + c.1.stringify())
   }
 }
 
 ///|
 test "人の削除は removed に 1 件、消した時点の番地と詰める向きと、空でない消えたセルの中身で入る" {
   // (口, 本文, 期待の removed の 1 件)
-  let cases : Array[(String, Json, Json)] = [
+  let cases : Array[(@view.Route, Json, Json)] = [
     (
-      "/api/rows/delete",
+      Lines(Rows, Delete),
       { "sheet": "Zeta", "at": 2, "count": 3 },
       {
         "sheet": "Zeta",
@@ -197,7 +191,7 @@ test "人の削除は removed に 1 件、消した時点の番地と詰める�
       },
     ),
     (
-      "/api/rows/delete",
+      Lines(Rows, Delete),
       { "sheet": "Zeta", "at": 11 },
       {
         "sheet": "Zeta",
@@ -208,7 +202,7 @@ test "人の削除は removed に 1 件、消した時点の番地と詰める�
       },
     ),
     (
-      "/api/cols/delete",
+      Lines(Cols, Delete),
       { "sheet": "Zeta", "at": 2, "count": 2 },
       {
         "sheet": "Zeta",
@@ -219,7 +213,7 @@ test "人の削除は removed に 1 件、消した時点の番地と詰める�
       },
     ),
     (
-      "/api/cells/delete",
+      ShiftCells(Delete),
       { "sheet": "Zeta", "range": "B2:C3", "shift": "up" },
       {
         "sheet": "Zeta",
@@ -233,7 +227,7 @@ test "人の削除は removed に 1 件、消した時点の番地と詰める�
       },
     ),
     (
-      "/api/cells/delete",
+      ShiftCells(Delete),
       { "sheet": "Zeta", "range": "A9:A10", "shift": "left" },
       {
         "sheet": "Zeta",
@@ -266,7 +260,7 @@ test "removed の消えたセルは、人が記録の後に書いたセルなら
   let body = "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"A1\",\"value\":null},{\"at\":\"B1\",\"value\":7}]}"
   assert_eq(send(s, e, body, writer=Human(client="web")).0, 200)
   assert_eq(
-    send_human_lines(s, e, "/api/rows/delete", { "sheet": "Zeta", "at": 0 }).0,
+    send_human_lines(s, e, Lines(Rows, Delete), { "sheet": "Zeta", "at": 0 }).0,
     200,
   )
   assert_eq(get(changes_json(s, e, e.human, false), "removed"), [
@@ -288,12 +282,12 @@ test "エージェントの削除と、挿入をそのまま消す削除は、ch
     let s = lines_state([("B2", "A3")])
     let e = Edits::new()
     if c.0 {
-      let (_, r, _) = send_human_lines(s, e, "/api/rows/insert", {
+      let (_, r, _) = send_human_lines(s, e, Lines(Rows, Insert), {
         "sheet": "Zeta",
         "at": 2,
       })
       assert_eq(
-        send_human_lines(s, e, "/api/rows/delete", get(r, "undo"), client=c.1).0,
+        send_human_lines(s, e, Lines(Rows, Delete), get(r, "undo"), client=c.1).0,
         200,
       )
     } else {
@@ -301,7 +295,7 @@ test "エージェントの削除と、挿入をそのまま消す削除は、ch
         send_human_lines(
           s,
           e,
-          "/api/rows/delete",
+          Lines(Rows, Delete),
           { "sheet": "Zeta", "at": 2 },
           client=c.1,
         ).0,
@@ -321,11 +315,11 @@ test "エージェントの削除と、挿入をそのまま消す削除は、ch
 test "削除を元に戻すと、その削除の removed の件と、その削除で入った式の記録が消える。--clear でも removed は消える" {
   let s = lines_state([("B2", "A3"), ("B4", "A10")])
   let e = Edits::new()
-  let (_, first, _) = send_human_lines(s, e, "/api/rows/delete", {
+  let (_, first, _) = send_human_lines(s, e, Lines(Rows, Delete), {
     "sheet": "Zeta",
     "at": 9,
   })
-  let (_, second, _) = send_human_lines(s, e, "/api/rows/delete", {
+  let (_, second, _) = send_human_lines(s, e, Lines(Rows, Delete), {
     "sheet": "Zeta",
     "at": 2,
   })
@@ -338,15 +332,15 @@ test "削除を元に戻すと、その削除の removed の件と、その削�
   // 起きた順に並び、前の件の番地は後の削除でずらさない
   assert_eq(ranges(), ["10:10", "3:3"])
   assert_eq(change_rows(e, s).map(r => r.1), ["B2", "B3"])
-  assert_eq(undo_lines(s, e, second, "rows"), 200)
+  assert_eq(undo_lines(s, e, second, Rows), 200)
   assert_eq(ranges(), ["10:10"])
   assert_eq(change_rows(e, s).map(r => r.1), ["B4"])
-  assert_eq(undo_lines(s, e, first, "rows"), 200)
+  assert_eq(undo_lines(s, e, first, Rows), 200)
   assert_eq(ranges(), [])
   assert_eq(change_rows(e, s), [])
   // --clear は返してから消す
   assert_eq(
-    send_human_lines(s, e, "/api/rows/delete", { "sheet": "Zeta", "at": 0 }).0,
+    send_human_lines(s, e, Lines(Rows, Delete), { "sheet": "Zeta", "at": 0 }).0,
     200,
   )
   assert_eq(
@@ -394,14 +388,14 @@ test "人が表の中に列を挿入すると、入った見出しのセルを b
     let (status, r, _) = send_human_lines(
       s,
       e,
-      "/api/cols/insert",
+      Lines(Cols, Insert),
       { "sheet": "Zeta", "at": c.0 },
       client=c.1,
     )
     assert_eq(status, 200, msg="\{c.0} \{c.1}")
     assert_eq(change_rows(e, s), c.2, msg="\{c.0} \{c.1}")
     assert_eq(
-      send_human_lines(s, e, "/api/cols/delete", get(r, "undo"), client=c.1).0,
+      send_human_lines(s, e, Lines(Cols, Delete), get(r, "undo"), client=c.1).0,
       200,
     )
     assert_eq(change_rows(e, s), [], msg="\{c.0} \{c.1}")
@@ -423,7 +417,7 @@ test "removed の消えたセルは、人が動かして格納から外れたセ
     ).0,
     200,
   )
-  let (_, r, _) = send_human_lines(s, e, "/api/rows/delete", {
+  let (_, r, _) = send_human_lines(s, e, Lines(Rows, Delete), {
     "sheet": "Zeta",
     "at": 0,
   })
@@ -439,7 +433,7 @@ test "removed の消えたセルは、人が動かして格納から外れたセ
   // Alpha!A1 は、移動で綴りの変わった式（Zeta!A1*10 が Zeta!E2*10 に）
   let cells = () => change_rows(e, s).map(c => (c.0, c.1))
   assert_eq(cells(), [("Zeta", "E1"), ("Alpha", "A1")])
-  assert_eq(undo_lines(s, e, r, "rows"), 200)
+  assert_eq(undo_lines(s, e, r, Rows), 200)
   assert_eq(cells(), [("Zeta", "A1"), ("Zeta", "E2"), ("Alpha", "A1")])
 }
 
@@ -447,7 +441,7 @@ test "removed の消えたセルは、人が動かして格納から外れたセ
 test "挿入をそのまま消す削除でも、挿入の後にエージェントが書いた中身が消えるなら removed に入れる" {
   let s = lines_state([])
   let e = Edits::new()
-  let (_, r, _) = send_human_lines(s, e, "/api/rows/insert", {
+  let (_, r, _) = send_human_lines(s, e, Lines(Rows, Insert), {
     "sheet": "Zeta",
     "at": 2,
   })
@@ -455,7 +449,7 @@ test "挿入をそのまま消す削除でも、挿入の後にエージェン�
     send(s, e, "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"B3\",\"value\":99}]}").0,
     200,
   )
-  assert_eq(send_human_lines(s, e, "/api/rows/delete", get(r, "undo")).0, 200)
+  assert_eq(send_human_lines(s, e, Lines(Rows, Delete), get(r, "undo")).0, 200)
   assert_eq(get(changes_json(s, e, e.human, false), "removed"), [
     {
       "sheet": "Zeta",
@@ -478,7 +472,7 @@ test "removed の cells は 50 件までで、残りの件数を more に書く"
   let s = State::new("t.xlsx", Built(wb), 46024.0)
   let e = Edits::new()
   assert_eq(
-    send_human_lines(s, e, "/api/cols/delete", { "sheet": "Zeta", "at": 0 }).0,
+    send_human_lines(s, e, Lines(Cols, Delete), { "sheet": "Zeta", "at": 0 }).0,
     200,
   )
   guard get(changes_json(s, e, e.human, false), "removed") is Array([one]) else {
@@ -592,11 +586,11 @@ test "人の削除か移動を元に戻した後に、エージェントが同�
     let s = lines_state([("B2", "A3")])
     let e = Edits::new()
     if c == "delete" {
-      let (_, r, _) = send_human_lines(s, e, "/api/rows/delete", {
+      let (_, r, _) = send_human_lines(s, e, Lines(Rows, Delete), {
         "sheet": "Zeta",
         "at": 2,
       })
-      assert_eq(undo_lines(s, e, r, "rows"), 200)
+      assert_eq(undo_lines(s, e, r, Rows), 200)
     } else {
       let cs = @comment.Comments::new()
       let (_, r, _) = post_move(
@@ -615,7 +609,7 @@ test "人の削除か移動を元に戻した後に、エージェントが同�
       send_human_lines(
         s,
         e,
-        "/api/rows/delete",
+        Lines(Rows, Delete),
         { "sheet": "Zeta", "at": 2 },
         client="",
       ).0,

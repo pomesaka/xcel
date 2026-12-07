@@ -481,7 +481,7 @@ fn reverse_of_reply(reply : Json) -> (String, Json)? {
     Insert(axis~, at~, count~, across~) => Delete(axis~, at~, count~, across~)
     Delete(axis~, at~, count~, across~) => Insert(axis~, at~, count~, across~)
   }
-  Some((@view.line_edit_path(back), undo))
+  Some((@view.line_route(back).path(), undo))
 }
 
 ///|
@@ -519,13 +519,13 @@ fn line_step_of_reply(
     return None
   }
   // 大きさの before は範囲の並びの本文 1 つで戻す（どれかの範囲だけが戻る歩にしない）。隠すは 1 つずつ送る
-  let undo = match @view.size_route(path) {
-    Some(axis) => {
+  let undo = match @view.Route::parse(Post, path) {
+    Some(Size(axis)) => {
       let back : Map[String, Json] = { "sheet": Json::string(sheet) }
       back[@view.size_list_key(axis)] = Json::array(items)
       [(path, with_sheet_base(Json::object(back), sheet, made))]
     }
-    None => items.map(it => (path, with_sheet_base(it, sheet, made)))
+    _ => items.map(it => (path, with_sheet_base(it, sheet, made)))
   }
   Some({ sheet, undo, redo, layout, })
 }
@@ -550,11 +550,11 @@ priv enum Api {
 ///|
 fn Api::path(self : Api) -> String {
   match self {
-    SetApi => "/api/set"
-    FormatApi => "/api/format"
-    MoveApi | MoveBackApi => "/api/move"
-    FilterApi => @view.autofilter_path
-    SortApi => "/api/sort"
+    SetApi => @view.Route::Set.path()
+    FormatApi => @view.Route::Format.path()
+    MoveApi | MoveBackApi => @view.Route::Move.path()
+    FilterApi => @view.Route::AutoFilter.path()
+    SortApi => @view.Route::Sort.path()
   }
 }
 
