@@ -92,12 +92,15 @@ fn send_back(
   e : Edits,
   cs : @comment.Comments,
   b : Back,
+  client~ : String = "web",
 ) -> (Int32, Json, Bool) {
   match b {
     Lines(axis, kind, body) => send_lines(s, e, cs, axis, kind, body)
-    Move(body) => send_move(s, e, cs, body)
-    Sort(body) => send_sort(s, e, cs, body)
-    Set(body) => send(s, e, body.stringify())
+    // 範囲の移動と並べ替えを戻す書き手は、client の名乗り（空ならエージェント）
+    Move(body) => send_move(s, e, cs, body, writer=as_writer(client))
+    Sort(body) => send_sort(s, e, cs, body, writer=as_writer(client))
+    // 値の書き込みを戻すのは人（画面）だけ
+    Set(body) => send(s, e, body.stringify(), writer=Human(client="web"))
   }
 }
 
@@ -109,9 +112,7 @@ fn back_of(kind : Kind, axis : @core.Axis, reply : Json) -> Back? {
     guard reply is Object(o) && o.get("written") is Some(Array([_, ..])) else {
       return None
     }
-    return Some(
-      Set(@json.parse(revert_body(reply, "web")) catch { _ => return None }),
-    )
+    return Some(Set(@json.parse(revert_body(reply)) catch { _ => return None }))
   }
   guard reply is Object(o) && o.get("undo") is Some(Object(_)) else {
     return None
@@ -146,7 +147,10 @@ test "範囲の移動、行の挿入、挿入の undo、移動の undo の順に
   assert_eq(status, 200)
   // 返事（と event）の same_rows に、移動の後の版（1）が戻る。画面は、これで移動の歩を残す
   assert_eq(get(back, "same_rows"), [3, 1])
-  assert_eq(send_move(s, e, cs, undo_of(moved)).0, 200)
+  assert_eq(
+    send_move(s, e, cs, undo_of(moved), writer=Human(client="web")).0,
+    200,
+  )
   assert_eq(book_view(s), before)
 }
 
@@ -190,7 +194,10 @@ test "元に戻した後に逆でない番地のずれる編集をすると、�
   )
   let version = e.version
   let view = book_view(s)
-  assert_eq(send_move(s, e, cs, undo_of(moved)).0, 409)
+  assert_eq(
+    send_move(s, e, cs, undo_of(moved), writer=Human(client="web")).0,
+    409,
+  )
   assert_eq((e.version, book_view(s)), (version, view))
 }
 
@@ -524,7 +531,7 @@ test "人とエージェントの書き込みの後に、人の値の書き込�
       let c = client()
       let at = "\{col(rand.below(5))}\{1 + rand.below(8)}"
       steps.push("\{c}:set \{at}")
-      send(s, e, set_body(c, at, (rand.below(90) + 100).to_string())) |> ignore
+      set_as(s, e, c, at, (rand.below(90) + 100).to_string()) |> ignore
     }
     // (操作の種類, 行か列か, 書き手, 元に戻す 1 歩, 操作の前の記録)
     let backs : Array[(Kind, @core.Axis, String, Back, (String, String))] = []
@@ -563,9 +570,9 @@ test "人とエージェントの書き込みの後に、人の値の書き込�
               e,
               Json::object({
                 "sheet": "Zeta",
-                "client": "web",
                 "cells": Json::array(cells.map(Json::object)),
               }).stringify(),
+              writer=Human(client="web"),
             ).1,
           )
         }
@@ -589,7 +596,8 @@ test "人とエージェントの書き込みの後に、人の値の書き込�
             send(
               s,
               e,
-              "{\"sheet\":\"Zeta\",\"client\":\"web\",\"cells\":[\{cells.join(",")}]}",
+              "{\"sheet\":\"Zeta\",\"cells\":[\{cells.join(",")}]}",
+              writer=Human(client="web"),
             ).1,
           )
         }
@@ -602,7 +610,6 @@ test "人とエージェントの書き込みの後に、人の値の書き込�
               "sheet": "Zeta",
               "at": rand.below(8),
               "count": 1 + rand.below(2),
-              "client": c,
             }).1,
           )
         }
@@ -614,12 +621,13 @@ test "人とエージェントの書き込みの後に、人の値の書き込�
           steps.push("\{c}:move \{from}→\{to}")
           (
             Move,
-            send_move(s, e, cs, {
-              "sheet": "Zeta",
-              "from": from,
-              "to": to,
-              "client": c,
-            }).1,
+            send_move(
+              s,
+              e,
+              cs,
+              { "sheet": "Zeta", "from": from, "to": to },
+              writer=as_writer(c),
+            ).1,
           )
         }
         _ => {
@@ -628,24 +636,28 @@ test "人とエージェントの書き込みの後に、人の値の書き込�
           steps.push("\{c}:sort \{range}")
           (
             Sort,
-            send_sort(s, e, cs, {
-              "sheet": "Zeta",
-              "range": range,
-              "keys": [{ "col": "B", "order": "desc" }],
-              "client": c,
-            }).1,
+            send_sort(
+              s,
+              e,
+              cs,
+              {
+                "sheet": "Zeta",
+                "range": range,
+                "keys": [{ "col": "B", "order": "desc" }],
+              },
+              writer=as_writer(c),
+            ).1,
           )
         }
       }
       // 元に戻す書き手は、操作した書き手と同じ
       if back_of(kind, axis, reply) is Some(b) {
-        let b = with_client(b, c)
         backs.push((kind, axis, c, b, before))
       }
     }
     while backs.pop() is Some((kind, axis, c, b, before)) {
       let after = records_view(s, e)
-      let (status, reply, _) = send_back(s, e, cs, b)
+      let (status, reply, _) = send_back(s, e, cs, b, client=c)
       assert_eq(status, 200, msg="seed \{seed}: \{reply.stringify()}")
       undone.push(kind)
       let what = @debug.to_string(kind)
@@ -665,7 +677,7 @@ test "人とエージェントの書き込みの後に、人の値の書き込�
         guard back_of(undo_kind, axis, reply) is Some(redo) else {
           abort("seed \{seed}: やり直しの本文が無い \{what}")
         }
-        let (status, redo_reply, _) = send_back(s, e, cs, with_client(redo, c))
+        let (status, redo_reply, _) = send_back(s, e, cs, redo, client=c)
         assert_eq(status, 200, msg="seed \{seed}: \{redo_reply.stringify()}")
         redone.push(kind)
         assert_eq(
@@ -676,12 +688,7 @@ test "人とエージェントの書き込みの後に、人の値の書き込�
         guard back_of(kind, axis, redo_reply) is Some(again) else {
           abort("seed \{seed}: やり直しを戻す本文が無い \{what}")
         }
-        let (status, again_reply, _) = send_back(
-          s,
-          e,
-          cs,
-          with_client(again, c),
-        )
+        let (status, again_reply, _) = send_back(s, e, cs, again, client=c)
         assert_eq(status, 200, msg="seed \{seed}: \{again_reply.stringify()}")
         assert_eq(
           records_view(s, e),
@@ -697,22 +704,5 @@ test "人とエージェントの書き込みの後に、人の値の書き込�
   }
   for k in [Kind::Move, Kind::Sort, Kind::Set] {
     assert_true(redone.contains(k))
-  }
-}
-
-///|
-/// 元に戻す 1 歩の本文の client を c にする。値の書き込みを戻すのは人（画面）だけなので、そのまま。
-fn with_client(b : Back, c : String) -> Back {
-  let put = (body : Json) => {
-    guard body is Object(o) else { body }
-    let o = o.copy()
-    o["client"] = Json::string(c)
-    Json::object(o)
-  }
-  match b {
-    Lines(a, k, body) => Lines(a, k, put(body))
-    Move(body) => Move(put(body))
-    Sort(body) => Sort(put(body))
-    Set(body) => Set(body)
   }
 }

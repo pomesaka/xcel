@@ -163,7 +163,6 @@ fn finish_fill(app : App, f : Filling) -> Unit {
     let body : @view.SetBody = {
       sheet: f.sheet,
       cells: writes,
-      client: app.client,
       base: Some(app.version),
       undoes: None,
     }

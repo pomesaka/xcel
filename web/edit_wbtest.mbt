@@ -189,8 +189,8 @@ test "revert_request: before を after の expect 付きで、書き込みの版
     ]),
   ).unwrap()
   assert_eq(
-    revert_request(step, "c1").stringify(),
-    "{\"sheet\":\"S\",\"cells\":[{\"at\":\"A1\",\"value\":1,\"expect\":{\"formula\":\"B1\"}},{\"at\":\"A2\",\"value\":null,\"expect\":{\"value\":\"x\"}}],\"client\":\"c1\",\"undoes\":7}",
+    revert_request(step).stringify(),
+    "{\"sheet\":\"S\",\"cells\":[{\"at\":\"A1\",\"value\":1,\"expect\":{\"formula\":\"B1\"}},{\"at\":\"A2\",\"value\":null,\"expect\":{\"value\":\"x\"}}],\"undoes\":7}",
   )
   // 戻した返事（before と after が入れ替わる）を戻すと、やり直しになる
   let undone = step_of_reply(
@@ -198,8 +198,8 @@ test "revert_request: before を after の expect 付きで、書き込みの版
     reply_of([("A1", "{\"formula\":\"B1\"}", "{\"value\":1}")]),
   ).unwrap()
   assert_eq(
-    revert_request(undone, "c1").stringify(),
-    "{\"sheet\":\"S\",\"cells\":[{\"at\":\"A1\",\"formula\":\"B1\",\"expect\":{\"value\":1}}],\"client\":\"c1\",\"undoes\":7}",
+    revert_request(undone).stringify(),
+    "{\"sheet\":\"S\",\"cells\":[{\"at\":\"A1\",\"formula\":\"B1\",\"expect\":{\"value\":1}}],\"undoes\":7}",
   )
   assert_true(step_of_reply(SetApi, reply_of([])) is None)
 }
@@ -613,8 +613,8 @@ test "書式の 1 歩: 返事から作り、restore で戻し、戻した返事�
   let step = step_of_reply(FormatApi, reply).unwrap()
   assert_eq(step.api().path(), "/api/format")
   assert_eq(
-    revert_request(step, "c1").stringify(),
-    "{\"sheet\":\"S\",\"client\":\"c1\",\"restore\":[{\"at\":\"A1\",\"style\":0,\"expect\":5},{\"at\":\"B1\",\"style\":2,\"expect\":6}]}",
+    revert_request(step).stringify(),
+    "{\"sheet\":\"S\",\"restore\":[{\"at\":\"A1\",\"style\":0,\"expect\":5},{\"at\":\"B1\",\"style\":2,\"expect\":6}]}",
   )
   // 戻した返事（前と後が入れ替わる）から作った 1 歩を戻すと、やり直しになる
   let undone = step_of_reply(
@@ -624,8 +624,8 @@ test "書式の 1 歩: 返事から作り、restore で戻し、戻した返事�
     ),
   ).unwrap()
   assert_eq(
-    revert_request(undone, "c1").stringify(),
-    "{\"sheet\":\"S\",\"client\":\"c1\",\"restore\":[{\"at\":\"A1\",\"style\":5,\"expect\":0}]}",
+    revert_request(undone).stringify(),
+    "{\"sheet\":\"S\",\"restore\":[{\"at\":\"A1\",\"style\":5,\"expect\":0}]}",
   )
   // (名前, 返事) 1 歩にならない返事
   let cases : Array[(String, String)] = [
@@ -938,18 +938,18 @@ fn move_reply(undo : String) -> Json {
 }
 
 ///|
-test "移動の 1 歩: 返事の undo から作り、戻すときは client を付けてそのまま送る" {
+test "移動の 1 歩: 返事の undo から作り、戻すときはそのまま送る" {
   let undo = "{\"sheet\":\"S\",\"from\":\"D1:D2\",\"to\":\"A1\",\"expect\":[{\"at\":\"A1\",\"value\":7}],\"moved\":4}"
   guard step_of_reply(MoveApi, move_reply(undo)) is Some(Move(b) as step) else {
     fail("移動の 1 歩にならなかった")
   }
   assert_eq(b.mv.from.to_a1(), "D1:D2")
   assert_eq(b.mv.to.to_a1(), "A1")
-  let sent = revert_request(step, "c1")
+  let sent = revert_request(step)
   guard @view.parse_move_body(sent) is Ok(back) else {
     fail("送る本文を読めなかった")
   }
-  assert_eq(back, { ..b, client: "c1", })
+  assert_eq(back, b)
   assert_eq(sent.stringify().contains("\"expect\""), true)
   assert_eq(back.moved, Some(4))
   // やり直しの返事（MoveBackApi で送った返事）からも 1 歩になる
@@ -999,7 +999,6 @@ fn move_step(restore_sheet : String) -> Step {
     ],
     expect: None,
     moved: None,
-    client: "",
     base: None,
     undoes: None,
   })
@@ -1060,7 +1059,7 @@ test "フィルターの 1 歩: 返事の before に sheet を足して戻し、
   }
   let step = step_of_reply(FilterApi, reply).unwrap()
   assert_eq(step.api().path(), "/api/autofilter")
-  assert_eq(revert_request(step, "c"), {
+  assert_eq(revert_request(step), {
     "filter": null,
     "rows": [{ "at": 2, "count": 1, "hidden": false }],
     "sheet": "S",
@@ -1076,7 +1075,7 @@ test "フィルターの 1 歩: 返事の before に sheet を足して戻し、
 }
 
 ///|
-test "並べ替えの 1 歩: 返事の undo を client だけ替えて送り、undo が null なら積まない" {
+test "並べ替えの 1 歩: 返事の undo をそのまま送り、undo が null なら積まない" {
   let undo : Json = {
     "sheet": "S",
     "range": "A2:B4",
@@ -1085,11 +1084,10 @@ test "並べ替えの 1 歩: 返事の undo を client だけ替えて送り、u
   }
   let step = step_of_reply(SortApi, { "version": 7, "sheet": "S", "undo": undo }).unwrap()
   assert_eq(step.api().path(), "/api/sort")
-  assert_eq(revert_request(step, "c"), {
+  assert_eq(revert_request(step), {
     "sheet": "S",
     "range": "A2:B4",
     "rows": [3, 2, 4],
-    "client": "c",
     "base": 7,
   })
   assert_true(step_of_reply(SortApi, { "version": 7, "undo": null }) is None)
@@ -1465,7 +1463,6 @@ test "pop_sendable: 並びの版が same_rows にあるか、最後の event よ
       range: @core.Range::parse("A1:B3").unwrap(),
       how: Rows([2, 1, 3]),
       restore: [],
-      client: "",
       base,
       undoes: None,
     })
@@ -1854,7 +1851,6 @@ test "shift_lines: 版を持つ移動と並べ替えの歩は残し（送ると�
       range: @core.Range::parse("A1:B3").unwrap(),
       how: Rows([2, 1, 3]),
       restore: [],
-      client: "",
       base,
       undoes: None,
     })

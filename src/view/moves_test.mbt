@@ -28,3 +28,53 @@ test "parse_move_body は moved を読み、to_json と往復する。数でな�
     }
   }
 }
+
+///|
+test "parse_move_body の restore: シートごとに POST /api/set の cells と同じ検査を通し、本文の並びのまま読む" {
+  // (restore の JSON, 読んだ (シート, 番地) の並びか、断るときの文)
+  let cases : Array[(String, Result[String, String])] = [
+    (
+      "[{\"sheet\":\"S\",\"at\":\"A1\",\"value\":1},{\"sheet\":\"T\",\"at\":\"A1\",\"value\":2},{\"sheet\":\"S\",\"at\":\"B1\",\"value\":3}]",
+      Ok("S!A1 T!A1 S!B1"),
+    ),
+    (
+      "[{\"sheet\":\"S\",\"at\":\"A1\",\"value\":1},{\"sheet\":\"S\",\"at\":\"A1\",\"value\":2}]",
+      Err(
+        "restore（シート S）: A1: 同じセルを cells に 2 回書かない",
+      ),
+    ),
+    (
+      "[{\"at\":\"A1\",\"value\":1}]",
+      Err(
+        "restore の項目は {\"sheet\": …, \"at\": …, \"value\" か \"formula\": …}",
+      ),
+    ),
+    ("{}", Err("restore は配列で書く")),
+  ]
+  for c in cases {
+    let body = "{\"sheet\":\"S\",\"from\":\"A1\",\"to\":\"D1\",\"restore\":\{c.0}}"
+    let got = match @view.parse_move_body(@json.parse(body)) {
+      Ok(b) => Ok(b.restore.map(p => p.0 + "!" + p.1.at.to_a1()).join(" "))
+      Err(m) => Err(m)
+    }
+    assert_eq((c.0, got), (c.0, c.1))
+  }
+}
+
+///|
+test "parse_move_body の restore は、POST /api/set の件数の上限で断らない（サーバーが組んだ undo を送り返せる）" {
+  let n = @view.cell_write_limit + 1
+  let items : Array[Json] = Array::makei(n, i => {
+    "sheet": "S",
+    "at": Json::string(@core.CellRef::{ row: i, col: 0, }.to_a1()),
+    "value": 1,
+  })
+  let body : Json = {
+    "sheet": "S",
+    "from": "A1",
+    "to": "D1",
+    "restore": Json::array(items),
+  }
+  guard @view.parse_move_body(body) is Ok(b) else { fail("断った") }
+  assert_eq(b.restore.length(), n)
+}

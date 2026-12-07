@@ -72,8 +72,8 @@ test "列の編集は、/api/cols の口でセルと式を列でずらし、人�
     text="u",
     at="t2",
   )
-  let body = "{\"sheet\":\"Zeta\",\"client\":\"web\",\"cells\":[{\"at\":\"C9\",\"value\":4}]}"
-  assert_eq(send(s, e, body).0, 200)
+  let body = "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"C9\",\"value\":4}]}"
+  assert_eq(send(s, e, body, writer=Human(client="web")).0, 200)
   let make = (at, count) => {
     @core.LineEdit::Insert(axis=Cols, at~, count~, across=Whole)
   }
@@ -193,11 +193,11 @@ test "人の変更の記録とコメントの番地をずらし、消えた行�
     text="u",
     at="t2",
   )
-  let body = "{\"sheet\":\"Zeta\",\"client\":\"web\",\"cells\":[{\"at\":\"A4\",\"value\":4},{\"at\":\"A6\",\"value\":6}]}"
-  assert_eq(send(s, e, body).0, 200)
+  let body = "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"A4\",\"value\":4},{\"at\":\"A6\",\"value\":6}]}"
+  assert_eq(send(s, e, body, writer=Human(client="web")).0, 200)
   // ほかのシートの記録は動かない
-  let other = "{\"sheet\":\"Alpha\",\"client\":\"web\",\"cells\":[{\"at\":\"B9\",\"value\":9}]}"
-  assert_eq(send(s, e, other).0, 200)
+  let other = "{\"sheet\":\"Alpha\",\"cells\":[{\"at\":\"B9\",\"value\":9}]}"
+  assert_eq(send(s, e, other, writer=Human(client="web")).0, 200)
   // 4 行目を消す
   let (status, reply, _) = send_rows(
     s, e, cs, "delete", "{\"sheet\":\"Zeta\",\"at\":3}",

@@ -2,7 +2,7 @@
 /// POST /api/move の本文。画面、CLI、サーバーが、ここの関数で作って読む。
 /// 本文の JSON: {"sheet": 元のシート, "from": "A1:B3", "to": "D5"（先の左上）, "to_sheet"?: 先のシート（省けば sheet）,
 /// "restore"?: [{"sheet": シート, "at": "B3", Entry の JSON の欄, "expect"?, "style"?, "style_expect"?}],
-/// "expect"?: [{"at": "D1", Entry の JSON の欄}], "moved"?: 元に戻す移動の後の版, "client"?, "base"?}
+/// "expect"?: [{"at": "D1", Entry の JSON の欄}], "moved"?: 元に戻す移動の後の版, "base"?}
 /// restore は、動かした後に同じ版で書くセル（元に戻すときに、上書きしたセルと #REF! にした式を戻す）。
 /// expect は、移動が上書きするセル（先の範囲のうち元の範囲と重なる所を除いた、先のシートのセル）の今の中身の期待。
 /// 挙げないセルは空のはず。外れたら動かさずに断る。元に戻す本文とやり直しの本文が付ける（移動で空いたセルに後から
@@ -10,14 +10,12 @@
 /// moved は、元に戻す本文が付ける、戻す移動の後の版。サーバーは、その版で控えた移動の控えで、restore の形で書けない
 /// もの（結合、条件付き書式と入力規則、定義された名前、配列数式）も戻す。
 /// 1 つのセルの形は POST /api/set の cells と同じ（@view.parse_set_body）。
-/// FIXME: サーバーは本文の client を読まない（書き手は x-xcel-client のヘッダーで決める）。cmd/xcel-serve/main.mbt の FIXME で消す
 #derive(Eq, Debug)
 pub(all) struct MoveBody {
   mv : @core.RangeMove
   restore : Array[(String, CellWrite)]
   expect : Array[(@core.CellRef, Entry)]?
   moved : Int32?
-  client : String
   base : Int32?
   /// 元に戻す本文なら、元に戻す移動の版（その移動の返事の version）。サーバーは、その移動で控えた変更の記録を
   /// 書き戻す。moved（restore で書けないものの控え）の有無に依らず、返事の undo にサーバーが付ける
@@ -53,9 +51,6 @@ pub fn MoveBody::to_json(self : MoveBody) -> Json {
   }
   if self.moved is Some(v) {
     o["moved"] = Json::number(v.to_double())
-  }
-  if self.client != "" {
-    o["client"] = Json::string(self.client)
   }
   if self.base is Some(b) {
     o["base"] = Json::number(b.to_double())
@@ -120,10 +115,6 @@ pub fn parse_move_body(j : Json) -> Result[MoveBody, String] {
     }
     Some(_) => return Err("expect は配列で書く")
   }
-  let client = match o.get("client") {
-    Some(String(c)) => c
-    _ => ""
-  }
   let base = match o.get("base") {
     None | Some(Null) => None
     Some(_) =>
@@ -155,7 +146,7 @@ pub fn parse_move_body(j : Json) -> Result[MoveBody, String] {
           )
       }
   }
-  Ok({ mv, restore, expect, moved, client, base, undoes, })
+  Ok({ mv, restore, expect, moved, base, undoes, })
 }
 
 ///|
@@ -164,13 +155,7 @@ pub fn parse_move_body(j : Json) -> Result[MoveBody, String] {
 fn restore_to_json(restore : Array[(String, CellWrite)]) -> Json {
   Json::array(
     restore.map(p => {
-      let body = {
-        sheet: p.0,
-        cells: [p.1],
-        client: "",
-        base: None,
-        undoes: None,
-      }
+      let body = { sheet: p.0, cells: [p.1], base: None, undoes: None, }
       guard body.to_json() is Object(b) &&
         b.get("cells") is Some(Array([Object(cell)])) else {
         abort("SetBody::to_json の形が変わった")
@@ -186,36 +171,54 @@ fn restore_to_json(restore : Array[(String, CellWrite)]) -> Json {
 }
 
 ///|
-/// 本文の restore を読む（restore_to_json の逆）。無ければ空。
+/// 本文の restore を読む（restore_to_json の逆）。無ければ空。項目の並びは本文のまま。
+/// シートごとの項目を POST /api/set の cells と同じ検査（parse_cell_writes。同じセルの重なり）に通す。
+/// サーバーは restore をシートごとの書き込みとして当てるので、検査もシートごとにする。
+/// WHY 件数の上限を見ない: restore はサーバーが返事の undo に組んだもので、上書きしたセルと #REF! にした式の数だけある。
+/// 上限で断ると、サーバー自身が返した undo が送り返すと必ず断られる
 fn parse_restore(
   o : Map[String, Json],
 ) -> Result[Array[(String, CellWrite)], String] {
-  let restore = []
-  match o.get("restore") {
-    None | Some(Null) => ()
-    Some(Array(items)) =>
-      for item in items {
-        guard item is Object(c) && c.get("sheet") is Some(String(s)) else {
-          return Err(
-            "restore の項目は {\"sheet\": …, \"at\": …, \"value\" か \"formula\": …}",
-          )
-        }
-        let cell : Map[String, Json] = Map([])
-        for k, v in c {
-          if k != "sheet" {
-            cell[k] = v
-          }
-        }
-        let one : Json = {
-          "sheet": Json::string(s),
-          "cells": [Json::object(cell)],
-        }
-        match parse_set_body(one) {
-          Ok(b) => restore.push((s, b.cells[0]))
-          Err(m) => return Err("restore: " + m)
-        }
-      }
+  let items = match o.get("restore") {
+    None | Some(Null) => return Ok([])
+    Some(Array(items)) => items
     Some(_) => return Err("restore は配列で書く")
+  }
+  // 項目ごとのシートと、シートごとの cells（sheet を外した項目）
+  let order : Array[String] = []
+  let by_sheet : Map[String, Array[Json]] = Map([])
+  for item in items {
+    guard item is Object(c) && c.get("sheet") is Some(String(s)) else {
+      return Err(
+        "restore の項目は {\"sheet\": …, \"at\": …, \"value\" か \"formula\": …}",
+      )
+    }
+    let cell : Map[String, Json] = Map([])
+    for k, v in c {
+      if k != "sheet" {
+        cell[k] = v
+      }
+    }
+    order.push(s)
+    match by_sheet.get(s) {
+      Some(list) => list.push(Json::object(cell))
+      None => by_sheet[s] = [Json::object(cell)]
+    }
+  }
+  let parsed : Map[String, Array[CellWrite]] = Map([])
+  for s, list in by_sheet {
+    match parse_cell_writes(list, None) {
+      Ok(cells) => parsed[s] = cells
+      Err(m) => return Err("restore（シート \{s}）: " + m)
+    }
+  }
+  // 本文の並びに戻す（シートごとの並びは parse_cell_writes が保つ）
+  let next : Map[String, Int32] = Map([])
+  let restore = []
+  for s in order {
+    let i = next.get(s).unwrap_or(0)
+    next[s] = i + 1
+    restore.push((s, parsed[s][i]))
   }
   Ok(restore)
 }

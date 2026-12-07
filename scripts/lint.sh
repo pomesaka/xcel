@@ -6,22 +6,38 @@
 #   scripts/lint.sh --self-test  各規則の見本（sample）で、落ちる綴りで落ち、通る綴りで通ることを確かめる
 #
 # 規則を足すときは、rule_<名前> の関数と、sample_<名前> の見本を書く。規則の一覧は rule_ で始まる関数の定義から導く。
+# 定義は行頭に `rule_<名前>() {` と `sample_<名前>() {` の形で書き、{ の後ろには何も書かない。<名前> の型は DEF_NAME。ほかの書き方の定義は
+# 一覧に入らないので、自己検査が落とす。
 # 見本の種類は 3 つ。bad は落ちる綴り、good は型に当たらない綴り、excepted は型に当たり除く型で外れる綴り。
 # 落ちる見本の無い規則と、規則の無い見本は、自己検査が落とす（落ちることを確かめていない規則は、何も止めないかもしれない）。
 # FIXME: Edits::bump が入ったら、cmd/xcel-serve で `version += 1` を Edits::bump の外に書くのを止める規則を足す
-# FIXME: 行と列を手で比べて並べる所が、次の 3 か所で CellRef の Compare に寄ったら、それを止める規則を足す
-#   （2026-12-07 の main で、テストのファイルを除く）。
-#   - src/core の top_left（rewrite.mbt。r.start.row < best.row || (… && r.start.col < best.col) の連なり）
-#   - src/core/moves.mbt の並べ替え（a.1.row.compare(b.1.row) の後に col）
-#   - src/calc の Calc::rank（(シートの順位, k.at.row, k.at.col) のタプル。calc の分割の後）
-#   規則は、row の compare の後に col を比べる形に加えて、(x.row, x.col) のタプルのキーと、< の連なりも拾う。
-#   範囲の向きを確かめる start.row > end.row は並べ替えでないので、規則に掛けない
+# FIXME: src/calc の Calc::rank（pass.mbt。(シートの順位, k.at.row, k.at.col) のタプル）が CellRef の Compare に寄ったら、
+#   rule_cell_order の除く型から外す
 set -eu
 self="$(cd "$(dirname "$0")" && pwd)/$(basename "$0")"
 cd "$(dirname "$0")/.."
 
-RULES=$(sed -n 's/^rule_\([a-z_]*\)() {$/\1/p' "$self")
-SAMPLES=$(sed -n 's/^sample_\([a-z_]*\)() {$/\1/p' "$self")
+# 定義の形はここにだけ書く。一覧を導くのも、自己検査が形の崩れた定義を探すのも、この型を使う
+DEF_NAME='[a-z0-9_]+'
+
+# defs <rule|sample>: 決めた形の定義の名前を 1 行ずつ出す。rg が失敗したら落とす
+defs() {
+  set +e
+  out=$(rg --no-config -N -o -r '$1' -e "^$1_(${DEF_NAME})\(\) \{\$" "$self")
+  status=$?
+  set -e
+  if [ "$status" -ge 2 ]; then
+    echo "lint.sh: rg が失敗した（$1_ の定義を読む）" >&2
+    exit 2
+  fi
+  printf '%s\n' "$out"
+}
+RULES=$(defs rule)
+SAMPLES=$(defs sample)
+if [ -z "$RULES" ]; then
+  echo "lint.sh: 規則が 1 つも見つからない（rule_<名前>() { の定義）" >&2
+  exit 2
+fi
 failed=0
 
 # rule <説明と寄せる先> <除く行の rg の型（無ければ ''）> <rg の引数…>
@@ -153,10 +169,49 @@ sample_calc_direct() {
   sample calc_direct excepted cmd/xcel-serve/x.mbt '  state.calc.undo_delete(d.lines)'
   sample calc_direct excepted cmd/xcel-serve/x.mbt '  @calc.Calc::undo_move(calc, m)'
   sample calc_direct excepted cmd/xcel-serve/x.mbt '  comments.delete_lines(name, req.edit)'
+  sample calc_direct excepted cmd/xcel-serve/x.mbt '  Some(comments.undo_delete(d.comments, req.edit))'
   sample calc_direct excepted cmd/xcel-serve/x.mbt '  comments.undo_move(m.comments)'
+  sample calc_direct excepted cmd/calc-bench/main.mbt '    sheet.set({ row: r, col: c, }, cell).unwrap()'
   sample calc_direct excepted cmd/xcel-serve/demo.mbt '  s.set({ row: r, col: c, }, @core.Cell::new(v, style~))'
   sample calc_direct good cmd/xcel-serve/x.mbt '  seen.set(at, true)'
   sample calc_direct good cmd/xcel-serve/x.mbt '  let hidden = book.filter_hidden_rows(name)'
+}
+
+# セルの位置の順（行が先、同じ行なら列）は、CellRef の Compare（#derive。欄の順が row、col）で決める。行と列を手で
+# 比べて並べると、同じ決まりが散らばり、片方だけ列を先にしても型検査は通る。拾うのは並べ替えの形だけで、範囲の向きを
+# 確かめる start.row > end.row や、(at.row, at.col) を Map のキーにする形は拾わない。
+# 拾う形:
+# - row どうしの compare（a.row.compare(b.row)、Compare::compare(a.row, b.row)）。行の後に col を比べるかは見ないので、
+#   行だけで並べる正当な並べ替えも拾う。それは CellRef の Compare に寄せず、除く型に足す
+# - (x.row, x.col) のタプルの compare と sort_by_key
+# - < の連なり（a.row == b.row && a.col < b.col）
+# - 先頭に別のキーを置いた (k, x.row, x.col) を返す => の右辺。並べ替えのキーでない match の腕（Some(r) => (name, r.row, r.col)）
+#   も拾うので、そのときは除く型に足す
+# 拾わない形: && の左右を逆にした a.col < b.col && a.row == b.row と、複数の行に分けて書いたタプルのキー（行ごとの検査の限り）。
+# 除くもの: src/calc/pass.mbt の Calc::rank（(シートの順位, k.at.row, k.at.col)）。calc の担当（sana-2c83）が
+# (シートの順位, k.at) に寄せるまで除く（FIXME は lint.sh の頭）
+rule_cell_order() {
+  rule 'セルの位置の順は CellRef の Compare で決める（a.compare(b)、core の外では Compare::compare(a, b)、配列は sort()）。行と列を手で比べない。行だけで並べるなら lint.sh の除く型に足す' \
+    '^src/calc/pass\.mbt:[0-9]+:\s*k => \(sheet_order\.search\(k\.sheet\)\.unwrap_or\(0\), k\.at\.row, k\.at\.col\)$' \
+    -e '\.row\.compare\(' -e '\bcompare\(\s*[\w.]+\.row,' -e 'compare\(\(\s*[\w.]+\.row, *[\w.]+\.col\b' -e '\(\s*[\w.]+\.row, *[\w.]+\.col\)\.compare\(' \
+    -e 'sort_by_key\(.*[\w.]+\.row, *[\w.]+\.col\b' -e '\.row == [\w.]+\.row && [\w.]+\.col [<>]' \
+    -e '=> \(.+, [\w.]+\.row, *[\w.]+\.col\)' \
+    src cmd web
+}
+sample_cell_order() {
+  sample cell_order bad web/x.mbt '    let r = a.at.row.compare(b.at.row)'
+  sample cell_order bad web/x.mbt '    let r = Compare::compare(a.at.row, b.at.row)'
+  sample cell_order bad web/x.mbt '    let r = compare(a.row, b.row)'
+  sample cell_order bad src/view/x.mbt '    cells.sort_by((a, b) => compare((a.0.row, a.0.col), (b.0.row, b.0.col)))'
+  sample cell_order bad src/view/x.mbt '    (a.row, a.col).compare((b.row, b.col))'
+  sample cell_order bad src/view/x.mbt '        all.sort_by_key(fn(r) { (r.row, r.col) })'
+  sample cell_order bad src/core/x.mbt '      (r.start.row == best.row && r.start.col < best.col) {'
+  sample cell_order bad src/calc/x.mbt '  k => (order.search(k.sheet).unwrap_or(0), k.at.row, k.at.col)'
+  sample cell_order excepted src/calc/pass.mbt '  k => (sheet_order.search(k.sheet).unwrap_or(0), k.at.row, k.at.col)'
+  sample cell_order good web/x.mbt '  if r.start.row > r.end.row || r.start.col > r.end.col || r.start == r.end {'
+  sample cell_order good src/view/x.mbt '        seen.set((at.row, at.col), true)'
+  sample cell_order good src/calc/x.mbt '        None => (rr.start.row, rr.start.col)'
+  sample cell_order good src/core/x.mbt '        let rows = a.start.row == b.start.row && a.end.row == b.end.row'
 }
 
 # 行と列の隠れは Calc::set_hidden だけを通す。Sheet の口を直に呼ぶと、SUBTOTAL と AGGREGATE が古い値のまま残る。
@@ -186,6 +241,9 @@ rule_event() {
 sample_event() {
   sample event bad cmd/xcel-serve/x.mbt '  "event: moved\n"'
   sample event excepted cmd/xcel-serve/x.mbt '  "event: saved\n"'
+  sample event excepted cmd/xcel-serve/x.mbt '  "event: hello\n"'
+  sample event excepted cmd/xcel-serve/x.mbt '  "event: comment\n"'
+  sample event excepted cmd/xcel-serve/x.mbt '  "event: feedback\n"'
 }
 
 # RowWriter はファイルを読む間だけ使う（作った後に行を消すと、シートから外れた行に書く）
@@ -251,6 +309,25 @@ sample() {
 
 if [ "${1:-}" = "--self-test" ]; then
   self_failed=0
+  # 決めた形でない rule_ と sample_ の定義（空白、大文字、字下げ、空の名前、function の形、{ の後ろの注記）は、一覧から
+  # 黙って外れるので落とす
+  set +e
+  all_defs=$(rg --no-config -n -e '^\s*(function\s+)?(rule|sample)_\w*\s*(\(\s*\))?\s*(\{.*)?$' "$self")
+  status=$?
+  if [ "$status" -lt 2 ]; then
+    odd=$(printf '%s\n' "$all_defs" | rg --no-config -v -e "^[0-9]+:(rule|sample)_${DEF_NAME}\\(\\) \\{\$")
+    status=$?
+  fi
+  set -e
+  if [ "$status" -ge 2 ]; then
+    echo "lint.sh --self-test: rg が失敗した（定義の形を確かめる）" >&2
+    exit 2
+  fi
+  if [ -n "$odd" ]; then
+    echo "lint.sh --self-test: 決めた形（行頭の rule_<名前>() {）でない定義がある:" >&2
+    echo "$odd" >&2
+    self_failed=1
+  fi
   for r in $SAMPLES; do
     case " $(echo $RULES) " in
       *" $r "*) ;;
