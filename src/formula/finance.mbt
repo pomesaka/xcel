@@ -7,84 +7,80 @@
 fn finance_specs() -> Array[FnSpec] {
   [
     // 根拠: PMT の文書（https://support.microsoft.com/en-us/office/pmt-function-0214da64-9a63-4996-bc20-214433fa6441）
-    spec(
-      "PMT",
-      Documented(["rate", "nper", "pv", "[fv]", "[type]"]),
-      Native((args, ctx) => {
-        num(
-          pmt(
-            num_arg(args, 0, ctx),
-            num_arg(args, 1, ctx),
-            num_arg(args, 2, ctx),
-            opt_num(args, 3, 0.0, ctx),
-            pay_type(args, 4, ctx),
-          ),
-        )
-      }),
-    ),
+    spec("PMT", Documented(["rate", "nper", "pv", "[fv]", "[type]"]), (
+      args,
+      ctx,
+    ) => {
+      num(
+        pmt(
+          num_arg(args, 0, ctx),
+          num_arg(args, 1, ctx),
+          num_arg(args, 2, ctx),
+          opt_num(args, 3, 0.0, ctx),
+          pay_type(args, 4, ctx),
+        ),
+      )
+    }),
     // 根拠: FV の文書（https://support.microsoft.com/en-us/office/fv-function-2eef9f44-a084-4c61-bdd8-4fe4bb1b71b3）
-    spec(
-      "FV",
-      Documented(["rate", "nper", "pmt", "[pv]", "[type]"]),
-      Native((args, ctx) => {
-        num(
-          fv(
-            num_arg(args, 0, ctx),
-            num_arg(args, 1, ctx),
-            num_arg(args, 2, ctx),
-            opt_num(args, 3, 0.0, ctx),
-            pay_type(args, 4, ctx),
-          ),
-        )
-      }),
-    ),
+    spec("FV", Documented(["rate", "nper", "pmt", "[pv]", "[type]"]), (
+      args,
+      ctx,
+    ) => {
+      num(
+        fv(
+          num_arg(args, 0, ctx),
+          num_arg(args, 1, ctx),
+          num_arg(args, 2, ctx),
+          opt_num(args, 3, 0.0, ctx),
+          pay_type(args, 4, ctx),
+        ),
+      )
+    }),
     // 根拠: PV の文書（https://support.microsoft.com/en-us/office/pv-function-23879d31-0e02-4321-be01-da16e8168cbd）
-    spec(
-      "PV",
-      Documented(["rate", "nper", "pmt", "[fv]", "[type]"]),
-      Native((args, ctx) => {
-        let r = num_arg(args, 0, ctx)
-        let n = num_arg(args, 1, ctx)
-        let p = num_arg(args, 2, ctx)
-        let f = opt_num(args, 3, 0.0, ctx)
-        let t = pay_type(args, 4, ctx)
-        if r == 0.0 {
-          num(-(f + p * n))
-        } else {
-          let g = @math.pow(1.0 + r, n)
-          num(-(f + p * (1.0 + r * t) * (g - 1.0) / r) / g)
-        }
-      }),
-    ),
+    spec("PV", Documented(["rate", "nper", "pmt", "[fv]", "[type]"]), (
+      args,
+      ctx,
+    ) => {
+      let r = num_arg(args, 0, ctx)
+      let n = num_arg(args, 1, ctx)
+      let p = num_arg(args, 2, ctx)
+      let f = opt_num(args, 3, 0.0, ctx)
+      let t = pay_type(args, 4, ctx)
+      if r == 0.0 {
+        num(-(f + p * n))
+      } else {
+        let g = @math.pow(1.0 + r, n)
+        num(-(f + p * (1.0 + r * t) * (g - 1.0) / r) / g)
+      }
+    }),
     // 根拠: NPER の文書（https://support.microsoft.com/en-us/office/nper-function-240535b5-6653-4d2d-bfcf-b6a38151d815）
-    spec(
-      "NPER",
-      Documented(["rate", "pmt", "pv", "[fv]", "[type]"]),
-      Native((args, ctx) => {
-        let r = num_arg(args, 0, ctx)
-        let p = num_arg(args, 1, ctx)
-        let v = num_arg(args, 2, ctx)
-        let f = opt_num(args, 3, 0.0, ctx)
-        let t = pay_type(args, 4, ctx)
-        if r == 0.0 {
-          if p == 0.0 {
-            raise Fail(Div0)
-          }
-          num(-(v + f) / p)
-        } else {
-          let a = p * (1.0 + r * t)
-          let x = (a - f * r) / (a + v * r)
-          if x <= 0.0 || 1.0 + r <= 0.0 {
-            raise Fail(Num)
-          }
-          num(@math.ln(x) / @math.ln(1.0 + r))
+    spec("NPER", Documented(["rate", "pmt", "pv", "[fv]", "[type]"]), (
+      args,
+      ctx,
+    ) => {
+      let r = num_arg(args, 0, ctx)
+      let p = num_arg(args, 1, ctx)
+      let v = num_arg(args, 2, ctx)
+      let f = opt_num(args, 3, 0.0, ctx)
+      let t = pay_type(args, 4, ctx)
+      if r == 0.0 {
+        if p == 0.0 {
+          raise Fail(Div0)
         }
-      }),
-    ),
+        num(-(v + f) / p)
+      } else {
+        let a = p * (1.0 + r * t)
+        let x = (a - f * r) / (a + v * r)
+        if x <= 0.0 || 1.0 + r <= 0.0 {
+          raise Fail(Num)
+        }
+        num(@math.ln(x) / @math.ln(1.0 + r))
+      }
+    }),
     spec(
       "RATE",
       Documented(["nper", "pmt", "pv", "[fv]", "[type]", "[guess]"]),
-      Native((args, ctx) => fn_rate(args, ctx)),
+      (args, ctx) => fn_rate(args, ctx),
     ),
     spec(
       "IPMT",
@@ -112,134 +108,117 @@ fn finance_specs() -> Array[FnSpec] {
     // （https://support.microsoft.com/en-us/office/npv-function-8672cb67-2576-4d07-b67b-ac28acf2a568）。
     // FIXME: 直接の引数の空と論理値の扱いは、集計の関数（SUM）と同じにしている。文書の「空のセル、論理値も数える」と
     // 違いうるが、実機で確かめていない
-    spec(
-      "NPV",
-      Documented(["rate", "value1", "[value2]", "..."]),
-      Native((args, ctx) => {
-        if args.length() < 2 {
-          raise Fail(Value)
-        }
-        let r = num_arg(args, 0, ctx)
-        if r == -1.0 {
-          raise Fail(Div0)
-        }
-        let xs = numbers_of(args[1:].to_owned(), ctx)
-        num(npv(r, xs))
-      }),
-    ),
-    spec(
-      "IRR",
-      Documented(["values", "[guess]"]),
-      Native((args, ctx) => fn_irr(args, ctx)),
-    ),
+    spec("NPV", Documented(["rate", "value1", "[value2]", "..."]), (args, ctx) => {
+      if args.length() < 2 {
+        raise Fail(Value)
+      }
+      let r = num_arg(args, 0, ctx)
+      if r == -1.0 {
+        raise Fail(Div0)
+      }
+      let xs = numbers_of(args[1:].to_owned(), ctx)
+      num(npv(r, xs))
+    }),
+    spec("IRR", Documented(["values", "[guess]"]), (args, ctx) => {
+      fn_irr(args, ctx)
+    }),
     spec(
       "XNPV",
       Documented(["rate", "values", "dates"]),
-      Native((args, ctx) => {
+      (args, ctx) => {
         let r = num_arg(args, 0, ctx)
         let (vs, ds) = dated_values(args[1:].to_owned(), ctx)
         if r <= -1.0 {
           raise Fail(Num)
         }
         num(xnpv(r, vs, ds))
-      }),
+      },
       toolpak=true,
     ),
     spec(
       "XIRR",
       Documented(["values", "dates", "[guess]"]),
-      Native((args, ctx) => fn_xirr(args, ctx)),
+      (args, ctx) => fn_xirr(args, ctx),
       toolpak=true,
     ),
     // 根拠: MIRR の文書「正の値と負の値が 1 つずつ無ければ #DIV/0!」
     // （https://support.microsoft.com/en-us/office/mirr-function-b020f038-7492-4fb4-93c1-35c345b53524）
-    spec(
-      "MIRR",
-      Documented(["values", "finance_rate", "reinvest_rate"]),
-      Native((args, ctx) => {
-        let xs = numbers_of(args[0:1].to_owned(), ctx)
-        let fr = num_arg(args, 1, ctx)
-        let rr = num_arg(args, 2, ctx)
-        let n = xs.length().to_double()
-        let pos = xs.map(x => if x > 0.0 { x } else { 0.0 })
-        let neg = xs.map(x => if x < 0.0 { x } else { 0.0 })
-        let npv_neg = npv(fr, neg)
-        let npv_pos = npv(rr, pos)
-        if npv_neg == 0.0 || npv_pos == 0.0 || n < 2.0 {
-          raise Fail(Div0)
-        }
-        num(
-          @math.pow(
-            -npv_pos * @math.pow(1.0 + rr, n) / (npv_neg * (1.0 + fr)),
-            1.0 / (n - 1.0),
-          ) -
-          1.0,
-        )
-      }),
-    ),
+    spec("MIRR", Documented(["values", "finance_rate", "reinvest_rate"]), (
+      args,
+      ctx,
+    ) => {
+      let xs = numbers_of(args[0:1].to_owned(), ctx)
+      let fr = num_arg(args, 1, ctx)
+      let rr = num_arg(args, 2, ctx)
+      let n = xs.length().to_double()
+      let pos = xs.map(x => if x > 0.0 { x } else { 0.0 })
+      let neg = xs.map(x => if x < 0.0 { x } else { 0.0 })
+      let npv_neg = npv(fr, neg)
+      let npv_pos = npv(rr, pos)
+      if npv_neg == 0.0 || npv_pos == 0.0 || n < 2.0 {
+        raise Fail(Div0)
+      }
+      num(
+        @math.pow(
+          -npv_pos * @math.pow(1.0 + rr, n) / (npv_neg * (1.0 + fr)),
+          1.0 / (n - 1.0),
+        ) -
+        1.0,
+      )
+    }),
     // 根拠: SLN の文書（https://support.microsoft.com/en-us/office/sln-function-cdb666e5-c1c6-40a7-806a-e695edc2f1c8）
-    spec(
-      "SLN",
-      Documented(["cost", "salvage", "life"]),
-      Native((args, ctx) => {
-        let life = num_arg(args, 2, ctx)
-        if life == 0.0 {
-          raise Fail(Div0)
-        }
-        num((num_arg(args, 0, ctx) - num_arg(args, 1, ctx)) / life)
-      }),
-    ),
+    spec("SLN", Documented(["cost", "salvage", "life"]), (args, ctx) => {
+      let life = num_arg(args, 2, ctx)
+      if life == 0.0 {
+        raise Fail(Div0)
+      }
+      num((num_arg(args, 0, ctx) - num_arg(args, 1, ctx)) / life)
+    }),
     // 根拠: SYD の文書（https://support.microsoft.com/en-us/office/syd-function-069f8106-b60b-4ca2-98e0-2a0f206bdb27）
-    spec(
-      "SYD",
-      Documented(["cost", "salvage", "life", "per"]),
-      Native((args, ctx) => {
-        let cost = num_arg(args, 0, ctx)
-        let salvage = num_arg(args, 1, ctx)
-        let life = num_arg(args, 2, ctx)
-        let per = num_arg(args, 3, ctx)
-        if life <= 0.0 || per <= 0.0 || per > life {
-          raise Fail(Num)
-        }
-        num((cost - salvage) * (life - per + 1.0) * 2.0 / (life * (life + 1.0)))
-      }),
-    ),
-    spec(
-      "DDB",
-      Documented(["cost", "salvage", "life", "period", "[factor]"]),
-      Native((args, ctx) => fn_ddb(args, ctx)),
-    ),
-    spec(
-      "DB",
-      Documented(["cost", "salvage", "life", "period", "[month]"]),
-      Native((args, ctx) => fn_db(args, ctx)),
-    ),
+    spec("SYD", Documented(["cost", "salvage", "life", "per"]), (args, ctx) => {
+      let cost = num_arg(args, 0, ctx)
+      let salvage = num_arg(args, 1, ctx)
+      let life = num_arg(args, 2, ctx)
+      let per = num_arg(args, 3, ctx)
+      if life <= 0.0 || per <= 0.0 || per > life {
+        raise Fail(Num)
+      }
+      num((cost - salvage) * (life - per + 1.0) * 2.0 / (life * (life + 1.0)))
+    }),
+    spec("DDB", Documented(["cost", "salvage", "life", "period", "[factor]"]), (
+      args,
+      ctx,
+    ) => fn_ddb(args, ctx)),
+    spec("DB", Documented(["cost", "salvage", "life", "period", "[month]"]), (
+      args,
+      ctx,
+    ) => fn_db(args, ctx)),
     // 根拠: EFFECT の文書「npery は切り捨て、nominal_rate が 0 以下か npery が 1 より小さければ #NUM!」
     // （https://support.microsoft.com/en-us/office/effect-function-910d4e4c-79e2-4009-95e6-507e04f11bc4）
     spec(
       "EFFECT",
       Documented(["nominal_rate", "npery"]),
-      Native((args, ctx) => {
+      (args, ctx) => {
         let r = num_arg(args, 0, ctx)
         let p = num_arg(args, 1, ctx).floor()
         if r <= 0.0 || p < 1.0 {
           raise Fail(Num)
         }
         num(@math.pow(1.0 + r / p, p) - 1.0)
-      }),
+      },
       toolpak=true,
     ),
     spec(
       "NOMINAL",
       Documented(["effect_rate", "npery"]),
-      Native((args, ctx) => {
+      (args, ctx) => {
         let r = num_arg(args, 0, ctx)
         let p = num_arg(args, 1, ctx).floor()
         if r <= 0.0 || p < 1.0 {
           raise Fail(Num)
         }
         num(p * (@math.pow(1.0 + r, 1.0 / p) - 1.0))
-      }),
+      },
       toolpak=true,
     ),
     // 根拠: PDURATION の文書「引数が 0 以下なら #NUM!」
@@ -247,7 +226,7 @@ fn finance_specs() -> Array[FnSpec] {
     spec(
       "PDURATION",
       Documented(["rate", "pv", "fv"]),
-      Native((args, ctx) => {
+      (args, ctx) => {
         let r = num_arg(args, 0, ctx)
         let p = num_arg(args, 1, ctx)
         let f = num_arg(args, 2, ctx)
@@ -255,13 +234,13 @@ fn finance_specs() -> Array[FnSpec] {
           raise Fail(Num)
         }
         num((@math.ln(f) - @math.ln(p)) / @math.ln(1.0 + r))
-      }),
+      },
       prefix=Xlfn,
     ),
     spec(
       "RRI",
       Documented(["nper", "pv", "fv"]),
-      Native((args, ctx) => {
+      (args, ctx) => {
         let n = num_arg(args, 0, ctx)
         let p = num_arg(args, 1, ctx)
         let f = num_arg(args, 2, ctx)
@@ -269,33 +248,29 @@ fn finance_specs() -> Array[FnSpec] {
           raise Fail(Num)
         }
         num(@math.pow(f / p, 1.0 / n) - 1.0)
-      }),
+      },
       prefix=Xlfn,
     ),
-    spec(
-      "ISPMT",
-      Documented(["rate", "per", "nper", "pv"]),
-      Native((args, ctx) => {
-        let r = num_arg(args, 0, ctx)
-        let per = num_arg(args, 1, ctx)
-        let n = num_arg(args, 2, ctx)
-        let v = num_arg(args, 3, ctx)
-        if n == 0.0 {
-          raise Fail(Div0)
-        }
-        num(v * r * (per / n - 1.0))
-      }),
-    ),
+    spec("ISPMT", Documented(["rate", "per", "nper", "pv"]), (args, ctx) => {
+      let r = num_arg(args, 0, ctx)
+      let per = num_arg(args, 1, ctx)
+      let n = num_arg(args, 2, ctx)
+      let v = num_arg(args, 3, ctx)
+      if n == 0.0 {
+        raise Fail(Div0)
+      }
+      num(v * r * (per / n - 1.0))
+    }),
     spec(
       "FVSCHEDULE",
       Documented(["principal", "schedule"]),
-      Native((args, ctx) => {
+      (args, ctx) => {
         let mut p = num_arg(args, 0, ctx)
         for r in numbers_of(args[1:2].to_owned(), ctx) {
           p *= 1.0 + r
         }
         num(p)
-      }),
+      },
       toolpak=true,
     ),
     spec(
@@ -303,7 +278,7 @@ fn finance_specs() -> Array[FnSpec] {
       Documented([
         "cost", "salvage", "life", "start_period", "end_period", "[factor]", "[no_switch]",
       ]),
-      Native((args, ctx) => fn_vdb(args, ctx)),
+      (args, ctx) => fn_vdb(args, ctx),
     ),
     spec(
       "DOLLARDE",

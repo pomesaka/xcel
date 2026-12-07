@@ -179,65 +179,49 @@ fn byte_to_index(s : String, bytes : Int32) -> Int32 {
 /// widths.mbt の関数の仕様。
 fn bytes_specs() -> Array[FnSpec] {
   [
-    spec(
-      "ASC",
-      Documented(["text"]),
-      Native((args, ctx) => Scalar(Text(asc_text(text_arg(args, 0, ctx))))),
-    ),
-    spec("DBCS", Documented(["text"]), Native(impl_dbcs)),
-    spec("JIS", Documented(["text"]), Native(impl_dbcs)),
+    spec("ASC", Documented(["text"]), (args, ctx) => {
+      Scalar(Text(asc_text(text_arg(args, 0, ctx))))
+    }),
+    spec("DBCS", Documented(["text"]), impl_dbcs),
+    spec("JIS", Documented(["text"]), impl_dbcs),
     // 根拠: LEN と LENB の文書（https://support.microsoft.com/en-us/office/len-lenb-functions-29236f94-cedc-429d-affd-b5e33d2c67cb）
-    spec(
-      "LENB",
-      Unchecked,
-      Native((args, ctx) => {
-        check_argc(args, 1, 1)
-        num(byte_length(text_arg(args, 0, ctx)).to_double())
-      }),
-    ),
+    spec("LENB", Unchecked, (args, ctx) => {
+      check_argc(args, 1, 1)
+      num(byte_length(text_arg(args, 0, ctx)).to_double())
+    }),
     spec("LEFTB", Unchecked, by_name("LEFTB", impl_leftb)),
     spec("RIGHTB", Unchecked, by_name("RIGHTB", impl_leftb)),
     // 根拠: MID と MIDB の文書「start_num が 1 より小さいか num_bytes が負なら #VALUE!、長さより大きければ ""」
     // （https://support.microsoft.com/office/mid-midb-functions-d5f9e25c-d7d6-472e-b568-4ecb12433028）
-    spec(
-      "MIDB",
-      Unchecked,
-      Native((args, ctx) => {
-        check_argc(args, 3, 3)
-        let s = text_arg(args, 0, ctx)
-        let start = int_arg(args, 1, ctx)
-        let n = int_arg(args, 2, ctx)
-        if start < 1 || n < 0 {
-          raise Fail(Value)
-        }
-        Scalar(Text(take_bytes(s, start - 1, n)))
-      }),
-    ),
+    spec("MIDB", Unchecked, (args, ctx) => {
+      check_argc(args, 3, 3)
+      let s = text_arg(args, 0, ctx)
+      let start = int_arg(args, 1, ctx)
+      let n = int_arg(args, 2, ctx)
+      if start < 1 || n < 0 {
+        raise Fail(Value)
+      }
+      Scalar(Text(take_bytes(s, start - 1, n)))
+    }),
     spec("FINDB", Unchecked, by_name("FINDB", impl_findb)),
     spec("SEARCHB", Unchecked, by_name("SEARCHB", impl_findb)),
     // 根拠: REPLACE と REPLACEB の文書
     // （https://support.microsoft.com/en-us/office/replace-replaceb-functions-8d799074-2425-4a8a-84bc-82472868878a）。
     // 前を start_num - 1 バイト、後ろを start_num + num_bytes バイト目から残す（切った 2 バイトの文字は take_bytes のとおり空白）
-    spec(
-      "REPLACEB",
-      Unchecked,
-      Native((args, ctx) => {
-        check_argc(args, 4, 4)
-        let s = text_arg(args, 0, ctx)
-        let start = int_arg(args, 1, ctx)
-        let count = int_arg(args, 2, ctx)
-        let by = text_arg(args, 3, ctx)
-        if start < 1 || count < 0 {
-          raise Fail(Value)
-        }
-        let total = byte_length(s)
-        let from = @cmp.minimum(start - 1, total)
-        let to = @cmp.minimum(from + count, total)
-        Scalar(
-          Text(take_bytes(s, 0, from) + by + take_bytes(s, to, total - to)),
-        )
-      }),
-    ),
+    spec("REPLACEB", Unchecked, (args, ctx) => {
+      check_argc(args, 4, 4)
+      let s = text_arg(args, 0, ctx)
+      let start = int_arg(args, 1, ctx)
+      let count = int_arg(args, 2, ctx)
+      let by = text_arg(args, 3, ctx)
+      if start < 1 || count < 0 {
+        raise Fail(Value)
+      }
+      let total = byte_length(s)
+      let from = @cmp.minimum(start - 1, total)
+      let to = @cmp.minimum(from + count, total)
+      Scalar(Text(take_bytes(s, 0, from) + by + take_bytes(s, to, total - to)))
+    }),
   ]
 }
 

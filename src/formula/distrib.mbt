@@ -8,48 +8,46 @@ fn distrib_specs() -> Array[FnSpec] {
     spec(
       "NORM.DIST",
       Documented(["x", "mean", "standard_dev", "cumulative"]),
-      Native(impl_norm_dist),
+      impl_norm_dist,
       prefix=Xlfn,
     ),
     spec(
       "NORMDIST",
       Documented(["x", "mean", "standard_dev", "cumulative"]),
-      Native(impl_norm_dist),
+      impl_norm_dist,
     ),
     spec(
       "NORM.S.DIST",
       Documented(["z", "cumulative"]),
-      Native((args, ctx) => {
+      (args, ctx) => {
         let z = num_arg(args, 0, ctx)
         num(if bool_arg(args, 1, ctx) { norm_cdf(z) } else { norm_pdf(z) })
-      }),
+      },
       prefix=Xlfn,
     ),
     // 根拠: NORMSDIST の文書。累積分布だけを返す
     // （https://support.microsoft.com/en-us/office/normsdist-function-463369ea-0345-445d-802a-4ff0d6ce7cac）
-    spec(
-      "NORMSDIST",
-      Documented(["z"]),
-      Native((args, ctx) => num(norm_cdf(num_arg(args, 0, ctx)))),
-    ),
+    spec("NORMSDIST", Documented(["z"]), (args, ctx) => {
+      num(norm_cdf(num_arg(args, 0, ctx)))
+    }),
     spec(
       "NORM.INV",
       Documented(["probability", "mean", "standard_dev"]),
-      Native(impl_norm_inv),
+      impl_norm_inv,
       prefix=Xlfn,
     ),
     spec(
       "NORMINV",
       Documented(["probability", "mean", "standard_dev"]),
-      Native(impl_norm_inv),
+      impl_norm_inv,
     ),
     spec(
       "NORM.S.INV",
       Documented(["probability"]),
-      Native(impl_norm_s_inv),
+      impl_norm_s_inv,
       prefix=Xlfn,
     ),
-    spec("NORMSINV", Documented(["probability"]), Native(impl_norm_s_inv)),
+    spec("NORMSINV", Documented(["probability"]), impl_norm_s_inv),
   ]
 }
 

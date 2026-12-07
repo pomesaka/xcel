@@ -9,89 +9,85 @@ fn stats_specs() -> Array[FnSpec] {
     spec(
       "VAR.S",
       Documented(["number1", "[number2]", "..."]),
-      Native(impl_var_s),
+      impl_var_s,
       prefix=Xlfn,
     ),
     spec(
       "VAR",
       Documented(["number1", "[number2]", "..."]),
-      Native(impl_var_s),
+      impl_var_s,
       accepts_3d=true,
     ),
     spec(
       "VAR.P",
       Documented(["number1", "[number2]", "..."]),
-      Native(impl_var_p),
+      impl_var_p,
       prefix=Xlfn,
     ),
     spec(
       "VARP",
       Documented(["number1", "[number2]", "..."]),
-      Native(impl_var_p),
+      impl_var_p,
       accepts_3d=true,
     ),
     spec(
       "STDEV.S",
       Documented(["number1", "[number2]", "..."]),
-      Native(impl_stdev_s),
+      impl_stdev_s,
       prefix=Xlfn,
     ),
     spec(
       "STDEV",
       Documented(["number1", "[number2]", "..."]),
-      Native(impl_stdev_s),
+      impl_stdev_s,
       accepts_3d=true,
     ),
     spec(
       "STDEV.P",
       Documented(["number1", "[number2]", "..."]),
-      Native(impl_stdev_p),
+      impl_stdev_p,
       prefix=Xlfn,
     ),
     spec(
       "STDEVP",
       Documented(["number1", "[number2]", "..."]),
-      Native(impl_stdev_p),
+      impl_stdev_p,
       accepts_3d=true,
     ),
     spec(
       "VARA",
       Documented(["value1", "[value2]", "..."]),
-      Native((args, ctx) => num(variance(numbers_a(args, ctx), sample=true))),
+      (args, ctx) => num(variance(numbers_a(args, ctx), sample=true)),
       accepts_3d=true,
     ),
     spec(
       "VARPA",
       Documented(["value1", "[value2]", "..."]),
-      Native((args, ctx) => num(variance(numbers_a(args, ctx), sample=false))),
+      (args, ctx) => num(variance(numbers_a(args, ctx), sample=false)),
       accepts_3d=true,
     ),
     spec(
       "STDEVA",
       Documented(["value1", "[value2]", "..."]),
-      Native((args, ctx) => {
-        num(variance(numbers_a(args, ctx), sample=true).sqrt())
-      }),
+      (args, ctx) => num(variance(numbers_a(args, ctx), sample=true).sqrt()),
       accepts_3d=true,
     ),
     spec(
       "STDEVPA",
       Documented(["value1", "[value2]", "..."]),
-      Native((args, ctx) => {
-        num(variance(numbers_a(args, ctx), sample=false).sqrt())
-      }),
+      (args, ctx) => num(variance(numbers_a(args, ctx), sample=false).sqrt()),
       accepts_3d=true,
     ),
     spec(
       "AVERAGEA",
       Documented(["value1", "[value2]", "..."]),
-      Native((args, ctx) => {
+      (args, ctx) => {
         let xs = numbers_a(args, ctx)
         if xs.length() == 0 {
           raise Fail(Div0)
         }
         num(mean(xs))
-      }),
+      },
       accepts_3d=true,
     ),
     spec(
@@ -109,183 +105,149 @@ fn stats_specs() -> Array[FnSpec] {
     spec(
       "MODE.SNGL",
       Documented(["number1", "[number2]", "..."]),
-      Native(impl_mode_sngl),
+      impl_mode_sngl,
       prefix=Xlfn,
     ),
-    spec(
-      "MODE",
-      Documented(["number1", "[number2]", "..."]),
-      Native(impl_mode_sngl),
-    ),
+    spec("MODE", Documented(["number1", "[number2]", "..."]), impl_mode_sngl),
     spec(
       "MODE.MULT",
       Documented(["number1", "[number2]", "..."]),
-      Native((args, ctx) => {
+      (args, ctx) => {
         let modes = modes_of(mode_numbers(args, ctx))
         if modes.length() == 0 {
           raise Fail(NA)
         }
         Arr(modes.map(m => [Number(m)]))
-      }),
+      },
       prefix=Xlfn,
     ),
-    spec(
-      "RANK",
-      Documented(["number", "ref", "[order]"]),
-      Native((args, ctx) => fn_rank(args, ctx)),
-    ),
+    spec("RANK", Documented(["number", "ref", "[order]"]), (args, ctx) => {
+      fn_rank(args, ctx)
+    }),
     spec(
       "RANK.AVG",
       Documented(["number", "ref", "[order]"]),
-      Native((args, ctx) => fn_rank_avg(args, ctx)),
+      (args, ctx) => fn_rank_avg(args, ctx),
       prefix=Xlfn,
     ),
     spec(
       "PERCENTILE.INC",
       Documented(["array", "k"]),
-      Native(impl_percentile_inc),
+      impl_percentile_inc,
       prefix=Xlfn,
     ),
-    spec("PERCENTILE", Documented(["array", "k"]), Native(impl_percentile_inc)),
+    spec("PERCENTILE", Documented(["array", "k"]), impl_percentile_inc),
     spec(
       "PERCENTILE.EXC",
       Documented(["array", "k"]),
-      Native((args, ctx) => {
+      (args, ctx) => {
         let (k, xs) = k_then_sorted(args, ctx)
         num(percentile_exc(xs, k))
-      }),
+      },
       prefix=Xlfn,
     ),
     spec(
       "QUARTILE.INC",
       Documented(["array", "quart"]),
-      Native(impl_quartile_inc),
+      impl_quartile_inc,
       prefix=Xlfn,
     ),
-    spec("QUARTILE", Documented(["array", "quart"]), Native(impl_quartile_inc)),
+    spec("QUARTILE", Documented(["array", "quart"]), impl_quartile_inc),
     spec(
       "QUARTILE.EXC",
       Documented(["array", "quart"]),
-      Native((args, ctx) => {
+      (args, ctx) => {
         let (q, xs) = k_then_sorted(args, ctx)
         let q = q.floor()
         if q <= 0.0 || q >= 4.0 {
           raise Fail(Num)
         }
         num(percentile_exc(xs, q / 4.0))
-      }),
+      },
       prefix=Xlfn,
     ),
     spec(
       "PERCENTRANK.INC",
       Documented(["array", "x", "[significance]"]),
-      Native(impl_percentrank_inc),
+      impl_percentrank_inc,
       prefix=Xlfn,
     ),
     spec(
       "PERCENTRANK",
       Documented(["array", "x", "[significance]"]),
-      Native(impl_percentrank_inc),
+      impl_percentrank_inc,
     ),
     spec(
       "PERCENTRANK.EXC",
       Documented(["array", "x", "[significance]"]),
-      Native((args, ctx) => fn_percentrank(true, args, ctx)),
+      (args, ctx) => fn_percentrank(true, args, ctx),
       prefix=Xlfn,
     ),
-    spec(
-      "GEOMEAN",
-      Documented(["number1", "[number2]", "..."]),
-      Native((args, ctx) => {
-        let xs = numbers_of(args, ctx)
-        if xs.length() == 0 || xs.iter().any(x => x <= 0.0) {
-          raise Fail(Num)
-        }
-        num(@math.exp(mean(xs.map(x => @math.ln(x)))))
-      }),
-    ),
-    spec(
-      "HARMEAN",
-      Documented(["number1", "[number2]", "..."]),
-      Native((args, ctx) => {
-        let xs = numbers_of(args, ctx)
-        if xs.length() == 0 || xs.iter().any(x => x <= 0.0) {
-          raise Fail(Num)
-        }
-        num(xs.length().to_double() / sum_of(xs.map(x => 1.0 / x)))
-      }),
-    ),
-    spec(
-      "DEVSQ",
-      Documented(["number1", "[number2]", "..."]),
-      Native((args, ctx) => {
-        let xs = numbers_of(args, ctx)
-        if xs.length() == 0 {
-          raise Fail(Num)
-        }
-        num(sum_sq_dev(xs))
-      }),
-    ),
-    spec(
-      "AVEDEV",
-      Documented(["number1", "[number2]", "..."]),
-      Native((args, ctx) => {
-        let xs = numbers_of(args, ctx)
-        if xs.length() == 0 {
-          raise Fail(Num)
-        }
-        let m = mean(xs)
-        num(mean(xs.map(x => (x - m).abs())))
-      }),
-    ),
-    spec(
-      "TRIMMEAN",
-      Documented(["array", "percent"]),
-      Native((args, ctx) => {
-        let xs = sorted_numbers(args, ctx)
-        let p = num_arg(args, 1, ctx)
-        if p < 0.0 || p >= 1.0 || xs.length() == 0 {
-          raise Fail(Num)
-        }
-        // 根拠: TRIMMEAN の文書「外す数は 2 の倍数に切り捨て、上と下から同じ数を外す」
-        let k = (xs.length().to_double() * p / 2.0).floor().to_int()
-        num(mean(xs[k:xs.length() - k].to_owned()))
-      }),
-    ),
-    spec(
-      "STANDARDIZE",
-      Documented(["x", "mean", "standard_dev"]),
-      Native((args, ctx) => {
-        let x = num_arg(args, 0, ctx)
-        let m = num_arg(args, 1, ctx)
-        let sd = num_arg(args, 2, ctx)
-        if sd <= 0.0 {
-          raise Fail(Num)
-        }
-        num((x - m) / sd)
-      }),
-    ),
-    spec(
-      "KURT",
-      Documented(["number1", "[number2]", "..."]),
-      Native((args, ctx) => {
-        let xs = numbers_of(args, ctx)
-        let n = xs.length().to_double()
-        if xs.length() < 4 {
-          raise Fail(Div0)
-        }
-        let s = variance(xs, sample=true).sqrt()
-        if s == 0.0 {
-          raise Fail(Div0)
-        }
-        let m = mean(xs)
-        let s4 = sum_of(xs.map(x => @math.pow((x - m) / s, 4.0)))
-        num(
-          n * (n + 1.0) / ((n - 1.0) * (n - 2.0) * (n - 3.0)) * s4 -
-          3.0 * (n - 1.0) * (n - 1.0) / ((n - 2.0) * (n - 3.0)),
-        )
-      }),
-    ),
+    spec("GEOMEAN", Documented(["number1", "[number2]", "..."]), (args, ctx) => {
+      let xs = numbers_of(args, ctx)
+      if xs.length() == 0 || xs.iter().any(x => x <= 0.0) {
+        raise Fail(Num)
+      }
+      num(@math.exp(mean(xs.map(x => @math.ln(x)))))
+    }),
+    spec("HARMEAN", Documented(["number1", "[number2]", "..."]), (args, ctx) => {
+      let xs = numbers_of(args, ctx)
+      if xs.length() == 0 || xs.iter().any(x => x <= 0.0) {
+        raise Fail(Num)
+      }
+      num(xs.length().to_double() / sum_of(xs.map(x => 1.0 / x)))
+    }),
+    spec("DEVSQ", Documented(["number1", "[number2]", "..."]), (args, ctx) => {
+      let xs = numbers_of(args, ctx)
+      if xs.length() == 0 {
+        raise Fail(Num)
+      }
+      num(sum_sq_dev(xs))
+    }),
+    spec("AVEDEV", Documented(["number1", "[number2]", "..."]), (args, ctx) => {
+      let xs = numbers_of(args, ctx)
+      if xs.length() == 0 {
+        raise Fail(Num)
+      }
+      let m = mean(xs)
+      num(mean(xs.map(x => (x - m).abs())))
+    }),
+    spec("TRIMMEAN", Documented(["array", "percent"]), (args, ctx) => {
+      let xs = sorted_numbers(args, ctx)
+      let p = num_arg(args, 1, ctx)
+      if p < 0.0 || p >= 1.0 || xs.length() == 0 {
+        raise Fail(Num)
+      }
+      // 根拠: TRIMMEAN の文書「外す数は 2 の倍数に切り捨て、上と下から同じ数を外す」
+      let k = (xs.length().to_double() * p / 2.0).floor().to_int()
+      num(mean(xs[k:xs.length() - k].to_owned()))
+    }),
+    spec("STANDARDIZE", Documented(["x", "mean", "standard_dev"]), (args, ctx) => {
+      let x = num_arg(args, 0, ctx)
+      let m = num_arg(args, 1, ctx)
+      let sd = num_arg(args, 2, ctx)
+      if sd <= 0.0 {
+        raise Fail(Num)
+      }
+      num((x - m) / sd)
+    }),
+    spec("KURT", Documented(["number1", "[number2]", "..."]), (args, ctx) => {
+      let xs = numbers_of(args, ctx)
+      let n = xs.length().to_double()
+      if xs.length() < 4 {
+        raise Fail(Div0)
+      }
+      let s = variance(xs, sample=true).sqrt()
+      if s == 0.0 {
+        raise Fail(Div0)
+      }
+      let m = mean(xs)
+      let s4 = sum_of(xs.map(x => @math.pow((x - m) / s, 4.0)))
+      num(
+        n * (n + 1.0) / ((n - 1.0) * (n - 2.0) * (n - 3.0)) * s4 -
+        3.0 * (n - 1.0) * (n - 1.0) / ((n - 2.0) * (n - 3.0)),
+      )
+    }),
     spec(
       "SKEW",
       Documented(["number1", "[number2]", "..."]),
@@ -297,62 +259,46 @@ fn stats_specs() -> Array[FnSpec] {
       by_name("SKEW.P", impl_skew),
       prefix=Xlfn,
     ),
-    spec("CORREL", Documented(["array1", "array2"]), Native(impl_correl)),
-    spec("PEARSON", Documented(["array1", "array2"]), Native(impl_correl)),
-    spec(
-      "RSQ",
-      Documented(["known_y's", "known_x's"]),
-      Native((args, ctx) => {
-        let (ys, xs) = pairs(args, ctx)
-        let r = correl(xs, ys)
-        num(r * r)
-      }),
-    ),
-    spec(
-      "SLOPE",
-      Documented(["known_y's", "known_x's"]),
-      Native((args, ctx) => {
-        let (ys, xs) = pairs(args, ctx)
-        num(slope(xs, ys))
-      }),
-    ),
-    spec(
-      "INTERCEPT",
-      Documented(["known_y's", "known_x's"]),
-      Native((args, ctx) => {
-        let (ys, xs) = pairs(args, ctx)
-        num(mean(ys) - slope(xs, ys) * mean(xs))
-      }),
-    ),
+    spec("CORREL", Documented(["array1", "array2"]), impl_correl),
+    spec("PEARSON", Documented(["array1", "array2"]), impl_correl),
+    spec("RSQ", Documented(["known_y's", "known_x's"]), (args, ctx) => {
+      let (ys, xs) = pairs(args, ctx)
+      let r = correl(xs, ys)
+      num(r * r)
+    }),
+    spec("SLOPE", Documented(["known_y's", "known_x's"]), (args, ctx) => {
+      let (ys, xs) = pairs(args, ctx)
+      num(slope(xs, ys))
+    }),
+    spec("INTERCEPT", Documented(["known_y's", "known_x's"]), (args, ctx) => {
+      let (ys, xs) = pairs(args, ctx)
+      num(mean(ys) - slope(xs, ys) * mean(xs))
+    }),
     spec(
       "FORECAST.LINEAR",
       Documented(["x", "known_y's", "known_x's"]),
-      Native(impl_forecast_linear),
+      impl_forecast_linear,
       prefix=Xlfn,
     ),
     spec(
       "FORECAST",
       Documented(["x", "known_y's", "known_x's"]),
-      Native(impl_forecast_linear),
+      impl_forecast_linear,
     ),
-    spec(
-      "STEYX",
-      Documented(["known_y's", "known_x's"]),
-      Native((args, ctx) => {
-        let (ys, xs) = pairs(args, ctx)
-        let n = xs.length()
-        if n < 3 {
-          raise Fail(Div0)
-        }
-        let sxx = sum_sq_dev(xs)
-        let syy = sum_sq_dev(ys)
-        let sxy = sum_cross_dev(xs, ys)
-        if sxx == 0.0 {
-          raise Fail(Div0)
-        }
-        num(((syy - sxy * sxy / sxx) / (n - 2).to_double()).sqrt())
-      }),
-    ),
+    spec("STEYX", Documented(["known_y's", "known_x's"]), (args, ctx) => {
+      let (ys, xs) = pairs(args, ctx)
+      let n = xs.length()
+      if n < 3 {
+        raise Fail(Div0)
+      }
+      let sxx = sum_sq_dev(xs)
+      let syy = sum_sq_dev(ys)
+      let sxy = sum_cross_dev(xs, ys)
+      if sxx == 0.0 {
+        raise Fail(Div0)
+      }
+      num(((syy - sxy * sxy / sxx) / (n - 2).to_double()).sqrt())
+    }),
     spec(
       "COVARIANCE.P",
       Documented(["array1", "array2"]),
@@ -370,11 +316,9 @@ fn stats_specs() -> Array[FnSpec] {
       by_name("COVARIANCE.S", impl_covariance_p),
       prefix=Xlfn,
     ),
-    spec(
-      "FREQUENCY",
-      Documented(["data_array", "bins_array"]),
-      Native((args, ctx) => fn_frequency(args, ctx)),
-    ),
+    spec("FREQUENCY", Documented(["data_array", "bins_array"]), (args, ctx) => {
+      fn_frequency(args, ctx)
+    }),
   ]
 }
 

@@ -7,7 +7,7 @@
 pub fn Expr::unimplemented_functions(self : Expr) -> Array[String] {
   let out : Array[String] = []
   self.each_free_name([], _ => (), calls=name => {
-    if implemented_spec(name) is None && !out.contains(name) {
+    if registry().get(name) is None && !out.contains(name) {
       out.push(name)
     }
   })
@@ -18,7 +18,7 @@ pub fn Expr::unimplemented_functions(self : Expr) -> Array[String] {
 /// 関数を呼ぶ。名前は大文字で来る（束縛した名前で呼ぶ `_xlpm.f(3)` は書かれた綴り）。
 /// 囲む LET と LAMBDA が束縛した名前、組み込みの関数、定義された名前の順に引く。どれでもなければ #NAME?。
 fn call(name : String, args : Array[Expr], ctx : Ctx) -> Val {
-  call_once(name, args, { ..ctx, callee: implemented_spec(name), })
+  call_once(name, args, { ..ctx, callee: registry().get(name), })
 }
 
 ///|
@@ -27,14 +27,14 @@ fn invoke(name : String, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
   match bound_value(ctx, name) {
     Some(v) => apply_val(v, args, ctx)
     None =>
-      match implemented_spec(name) {
-        Some({ body: Native(f), params, .. }) => {
+      match registry().get(name) {
+        Some({ body: f, params, .. }) => {
           if params.arity() is Some((min, max)) {
             check_argc(args, min, max)
           }
           f(args, ctx)
         }
-        _ => call_defined(name, args, ctx)
+        None => call_defined(name, args, ctx)
       }
   }
 }
@@ -203,47 +203,39 @@ fn core_specs() -> Array[FnSpec] {
     spec(
       "IF",
       Documented(["logical_test", "value_if_true", "[value_if_false]"]),
-      Native((args, ctx) => fn_if(args, ctx)),
+      (args, ctx) => fn_if(args, ctx),
     ),
-    spec(
-      "IFERROR",
-      Documented(["value", "value_if_error"]),
-      Native((args, ctx) => {
-        let v = eval(args[0], ctx)
-        lift_many(v, args[0], ctx)
-        match operand(v, ctx) {
-          Scalar(Error(_)) => eval(args[1], ctx)
-          _ => v
-        }
-      }),
-    ),
+    spec("IFERROR", Documented(["value", "value_if_error"]), (args, ctx) => {
+      let v = eval(args[0], ctx)
+      lift_many(v, args[0], ctx)
+      match operand(v, ctx) {
+        Scalar(Error(_)) => eval(args[1], ctx)
+        _ => v
+      }
+    }),
     spec(
       "IFNA",
       Documented(["value", "value_if_na"]),
-      Native((args, ctx) => {
+      (args, ctx) => {
         let v = eval(args[0], ctx)
         lift_many(v, args[0], ctx)
         match operand(v, ctx) {
           Scalar(Error(NA)) => eval(args[1], ctx)
           _ => v
         }
-      }),
+      },
       prefix=Xlfn,
     ),
-    spec(
-      "AND",
-      Documented(["logical1", "[logical2]", "..."]),
-      Native((args, ctx) => fn_logical(And, args, ctx)),
-    ),
-    spec(
-      "OR",
-      Documented(["logical1", "[logical2]", "..."]),
-      Native((args, ctx) => fn_logical(Or, args, ctx)),
-    ),
+    spec("AND", Documented(["logical1", "[logical2]", "..."]), (args, ctx) => {
+      fn_logical(And, args, ctx)
+    }),
+    spec("OR", Documented(["logical1", "[logical2]", "..."]), (args, ctx) => {
+      fn_logical(Or, args, ctx)
+    }),
     spec(
       "XOR",
       Documented(["logical1", "[logical2]", "..."]),
-      Native((args, ctx) => fn_logical(Xor, args, ctx)),
+      (args, ctx) => fn_logical(Xor, args, ctx),
       prefix=Xlfn,
     ),
     spec(
@@ -252,7 +244,7 @@ fn core_specs() -> Array[FnSpec] {
         "logical_test1", "value_if_true1", "[logical_test2]", "[value_if_true2]",
         "...",
       ]),
-      Native((args, ctx) => fn_ifs(args, ctx)),
+      (args, ctx) => fn_ifs(args, ctx),
       prefix=Xlfn,
     ),
     spec(
@@ -260,52 +252,38 @@ fn core_specs() -> Array[FnSpec] {
       Documented([
         "expression", "value1", "result1", "[default or value2]", "[result2]", "...",
       ]),
-      Native((args, ctx) => fn_switch(args, ctx)),
+      (args, ctx) => fn_switch(args, ctx),
       prefix=Xlfn,
     ),
-    spec(
-      "NOT",
-      Documented(["logical"]),
-      Native((args, ctx) => Scalar(Bool(!bool_arg(args, 0, ctx)))),
-    ),
-    spec("TRUE", Documented([]), Native((_, _) => Scalar(Bool(true)))),
-    spec("FALSE", Documented([]), Native((_, _) => Scalar(Bool(false)))),
+    spec("NOT", Documented(["logical"]), (args, ctx) => {
+      Scalar(Bool(!bool_arg(args, 0, ctx)))
+    }),
+    spec("TRUE", Documented([]), (_, _) => Scalar(Bool(true))),
+    spec("FALSE", Documented([]), (_, _) => Scalar(Bool(false))),
     // 情報
-    spec(
-      "ISNUMBER",
-      Documented(["value"]),
-      Native((args, ctx) => is_fn(args, ctx, v => v is Number(_))),
-    ),
-    spec(
-      "ISTEXT",
-      Documented(["value"]),
-      Native((args, ctx) => is_fn(args, ctx, v => v is Text(_))),
-    ),
-    spec(
-      "ISBLANK",
-      Documented(["value"]),
-      Native((args, ctx) => is_fn(args, ctx, v => v is Empty)),
-    ),
-    spec(
-      "ISERROR",
-      Documented(["value"]),
-      Native((args, ctx) => is_fn(args, ctx, v => v is Error(_))),
-    ),
-    spec(
-      "ISNA",
-      Documented(["value"]),
-      Native((args, ctx) => is_fn(args, ctx, v => v is Error(NA))),
-    ),
-    spec(
-      "ISLOGICAL",
-      Documented(["value"]),
-      Native((args, ctx) => is_fn(args, ctx, v => v is Bool(_))),
-    ),
-    spec("NA", Documented([]), Native((_, _) => Scalar(Error(NA)))),
+    spec("ISNUMBER", Documented(["value"]), (args, ctx) => {
+      is_fn(args, ctx, v => v is Number(_))
+    }),
+    spec("ISTEXT", Documented(["value"]), (args, ctx) => {
+      is_fn(args, ctx, v => v is Text(_))
+    }),
+    spec("ISBLANK", Documented(["value"]), (args, ctx) => {
+      is_fn(args, ctx, v => v is Empty)
+    }),
+    spec("ISERROR", Documented(["value"]), (args, ctx) => {
+      is_fn(args, ctx, v => v is Error(_))
+    }),
+    spec("ISNA", Documented(["value"]), (args, ctx) => {
+      is_fn(args, ctx, v => v is Error(NA))
+    }),
+    spec("ISLOGICAL", Documented(["value"]), (args, ctx) => {
+      is_fn(args, ctx, v => v is Bool(_))
+    }),
+    spec("NA", Documented([]), (_, _) => Scalar(Error(NA))),
     spec(
       "CELL",
       Documented(["info_type", "[reference]"]),
-      Native((args, ctx) => fn_cell(args, ctx)),
+      (args, ctx) => fn_cell(args, ctx),
       volatility=Always,
       position_args=CellInfo,
       varies_by_cell=true,
@@ -314,17 +292,17 @@ fn core_specs() -> Array[FnSpec] {
     spec(
       "SUM",
       Documented(["number1", "[number2]", "..."]),
-      Native((args, ctx) => {
+      (args, ctx) => {
         let mut s = 0.0
         each_number(args, ctx, n => s += n)
         num(s)
-      }),
+      },
       accepts_3d=true,
     ),
     spec(
       "AVERAGE",
       Documented(["number1", "[number2]", "..."]),
-      Native((args, ctx) => {
+      (args, ctx) => {
         let mut s = 0.0
         let mut n = 0
         each_number(args, ctx, x => {
@@ -335,7 +313,7 @@ fn core_specs() -> Array[FnSpec] {
           raise Fail(Div0)
         }
         num(s / n.to_double())
-      }),
+      },
       accepts_3d=true,
     ),
     spec(
@@ -353,7 +331,7 @@ fn core_specs() -> Array[FnSpec] {
     spec(
       "COUNT",
       Documented(["value1", "[value2]", "..."]),
-      Native((args, ctx) => {
+      (args, ctx) => {
         let mut n = 0
         // 根拠: COUNT の文書「直接の引数の論理値と数値を表す文字列は数え、配列と参照の中では数値だけを数える」
         // （https://support.microsoft.com/en-us/office/count-function-a59cd7fc-b623-4d93-87a4-d23bf411294c）
@@ -367,42 +345,38 @@ fn core_specs() -> Array[FnSpec] {
           }
         })
         num(n.to_double())
-      }),
+      },
       accepts_3d=true,
     ),
     spec(
       "COUNTA",
       Documented(["value1", "[value2]", "..."]),
-      Native((args, ctx) => {
+      (args, ctx) => {
         let mut n = 0
         // 根拠: COUNTA の文書「エラー値と空の文字列を含め、空でないセルを数える」
         // （https://support.microsoft.com/en-us/office/counta-function-7dc98875-d5c1-46f1-9a82-53f3219e2509）
         each_item(args, 0, ctx, (v, _) => if !(v is Empty) { n += 1 })
         num(n.to_double())
-      }),
+      },
       accepts_3d=true,
     ),
-    spec(
-      "COUNTBLANK",
-      Documented(["range"]),
-      Native((args, ctx) => {
-        let (s, r) = ref_arg(args, 0, ctx)
-        let total = (r.end.row - r.start.row + 1).to_double() *
-          (r.end.col - r.start.col + 1).to_double()
-        // シートの大きさの外は空なので、中で空でないものを数えて引く
-        let c = clip(ctx, s, r)
-        let mut filled = 0.0
-        for i = c.start.row; i <= c.end.row; i = i + 1 {
-          for j = c.start.col; j <= c.end.col; j = j + 1 {
-            match cell_value(ctx, s, { row: i, col: j, }) {
-              Empty | Text("") => ()
-              _ => filled += 1.0
-            }
+    spec("COUNTBLANK", Documented(["range"]), (args, ctx) => {
+      let (s, r) = ref_arg(args, 0, ctx)
+      let total = (r.end.row - r.start.row + 1).to_double() *
+        (r.end.col - r.start.col + 1).to_double()
+      // シートの大きさの外は空なので、中で空でないものを数えて引く
+      let c = clip(ctx, s, r)
+      let mut filled = 0.0
+      for i = c.start.row; i <= c.end.row; i = i + 1 {
+        for j = c.start.col; j <= c.end.col; j = j + 1 {
+          match cell_value(ctx, s, { row: i, col: j, }) {
+            Empty | Text("") => ()
+            _ => filled += 1.0
           }
         }
-        num(total - filled)
-      }),
-    ),
+      }
+      num(total - filled)
+    }),
     spec(
       "COUNTIF",
       Documented(["range", "criteria"]),
@@ -459,33 +433,31 @@ fn core_specs() -> Array[FnSpec] {
       by_name("MINIFS", impl_maxifs),
       prefix=Xlfn,
     ),
-    spec(
-      "MEDIAN",
-      Documented(["number1", "[number2]", "..."]),
-      Native((args, ctx) => fn_median(args, ctx)),
-    ),
+    spec("MEDIAN", Documented(["number1", "[number2]", "..."]), (args, ctx) => {
+      fn_median(args, ctx)
+    }),
     spec(
       "SEQUENCE",
       Documented(["rows", "[columns]", "[start]", "[step]"]),
-      Native((args, ctx) => fn_sequence(args, ctx)),
+      (args, ctx) => fn_sequence(args, ctx),
       prefix=Xlfn,
     ),
     spec(
       "UNIQUE",
       Documented(["array", "[by_col]", "[exactly_once]"]),
-      Native((args, ctx) => fn_unique(args, ctx)),
+      (args, ctx) => fn_unique(args, ctx),
       prefix=Xlfn,
     ),
     spec(
       "FILTER",
       Documented(["array", "include", "[if_empty]"]),
-      Native((args, ctx) => fn_filter(args, ctx)),
+      (args, ctx) => fn_filter(args, ctx),
       prefix=Xlws,
     ),
     spec(
       "SORT",
       Documented(["array", "[sort_index]", "[sort_order]", "[by_col]"]),
-      Native((args, ctx) => fn_sort(args, ctx)),
+      (args, ctx) => fn_sort(args, ctx),
       prefix=Xlws,
     ),
     spec(
@@ -493,7 +465,7 @@ fn core_specs() -> Array[FnSpec] {
       Documented([
         "array", "by_array1", "[sort_order1]", "[by_array2]", "[sort_order2]", "...",
       ]),
-      Native((args, ctx) => fn_sortby(args, ctx)),
+      (args, ctx) => fn_sortby(args, ctx),
       prefix=Xlfn,
     ),
     spec("LARGE", Documented(["array", "k"]), by_name("LARGE", impl_large)),
@@ -501,65 +473,48 @@ fn core_specs() -> Array[FnSpec] {
     spec(
       "RANK.EQ",
       Documented(["number", "ref", "[order]"]),
-      Native((args, ctx) => fn_rank(args, ctx)),
+      (args, ctx) => fn_rank(args, ctx),
       prefix=Xlfn,
     ),
     spec(
       "PRODUCT",
       Documented(["number1", "[number2]", "..."]),
-      Native((args, ctx) => fn_product(args, ctx)),
+      (args, ctx) => fn_product(args, ctx),
       accepts_3d=true,
     ),
-    spec(
-      "SUMPRODUCT",
-      Documented(["array1", "[array2]", "[array3]", "..."]),
-      Native((args, ctx) => fn_sumproduct(args, ctx)),
-    ),
+    spec("SUMPRODUCT", Documented(["array1", "[array2]", "[array3]", "..."]), (
+      args,
+      ctx,
+    ) => fn_sumproduct(args, ctx)),
     // 数
-    spec(
-      "ABS",
-      Documented(["number"]),
-      Native((args, ctx) => num(num_arg(args, 0, ctx).abs())),
-    ),
-    spec(
-      "INT",
-      Documented(["number"]),
-      Native((args, ctx) => num(num_arg(args, 0, ctx).floor())),
-    ),
-    spec(
-      "MOD",
-      Documented(["number", "divisor"]),
-      Native((args, ctx) => {
-        let n = num_arg(args, 0, ctx)
-        let d = num_arg(args, 1, ctx)
-        if d == 0.0 {
-          raise Fail(Div0)
-        }
-        // 結果の符号は除数に合わせる
-        num(n - d * (n / d).floor())
-      }),
-    ),
-    spec(
-      "SQRT",
-      Documented(["number"]),
-      Native((args, ctx) => {
-        // 根拠: SQRT の文書「負の数なら #NUM!」
-        // （https://support.microsoft.com/en-us/office/sqrt-function-654975c2-05c4-4831-9a24-2c65e4040fdf）
-        let x = num_arg(args, 0, ctx)
-        if x < 0.0 {
-          raise Fail(Num)
-        }
-        num(x.sqrt())
-      }),
-    ),
-    spec(
-      "POWER",
-      Documented(["number", "power"]),
-      Native((args, ctx) => {
-        // ^ の演算子と同じ（0 の 0 乗は #NUM!、0 の負の乗は #DIV/0!）
-        num(power(num_arg(args, 0, ctx), num_arg(args, 1, ctx)))
-      }),
-    ),
+    spec("ABS", Documented(["number"]), (args, ctx) => {
+      num(num_arg(args, 0, ctx).abs())
+    }),
+    spec("INT", Documented(["number"]), (args, ctx) => {
+      num(num_arg(args, 0, ctx).floor())
+    }),
+    spec("MOD", Documented(["number", "divisor"]), (args, ctx) => {
+      let n = num_arg(args, 0, ctx)
+      let d = num_arg(args, 1, ctx)
+      if d == 0.0 {
+        raise Fail(Div0)
+      }
+      // 結果の符号は除数に合わせる
+      num(n - d * (n / d).floor())
+    }),
+    spec("SQRT", Documented(["number"]), (args, ctx) => {
+      // 根拠: SQRT の文書「負の数なら #NUM!」
+      // （https://support.microsoft.com/en-us/office/sqrt-function-654975c2-05c4-4831-9a24-2c65e4040fdf）
+      let x = num_arg(args, 0, ctx)
+      if x < 0.0 {
+        raise Fail(Num)
+      }
+      num(x.sqrt())
+    }),
+    spec("POWER", Documented(["number", "power"]), (args, ctx) => {
+      // ^ の演算子と同じ（0 の 0 乗は #NUM!、0 の負の乗は #DIV/0!）
+      num(power(num_arg(args, 0, ctx), num_arg(args, 1, ctx)))
+    }),
     spec(
       "CEILING.MATH",
       Documented(["number", "[significance]", "[mode]"]),
@@ -575,7 +530,7 @@ fn core_specs() -> Array[FnSpec] {
     spec(
       "MROUND",
       Documented(["number", "multiple"]),
-      Native((args, ctx) => fn_mround(args, ctx)),
+      (args, ctx) => fn_mround(args, ctx),
       toolpak=true,
     ),
     spec(
@@ -606,11 +561,9 @@ fn core_specs() -> Array[FnSpec] {
       by_name("ROUNDDOWN", impl_round),
     ),
     // 文字列
-    spec(
-      "LEN",
-      Documented(["text"]),
-      Native((args, ctx) => num(text_arg(args, 0, ctx).length().to_double())),
-    ),
+    spec("LEN", Documented(["text"]), (args, ctx) => {
+      num(text_arg(args, 0, ctx).length().to_double())
+    }),
     spec(
       "LEFT",
       Documented(["text", "[num_chars]"]),
@@ -621,33 +574,21 @@ fn core_specs() -> Array[FnSpec] {
       Documented(["text", "[num_chars]"]),
       by_name("RIGHT", impl_left),
     ),
-    spec(
-      "MID",
-      Documented(["text", "start_num", "num_chars"]),
-      Native(impl_mid),
-    ),
-    spec(
-      "UPPER",
-      Documented(["text"]),
-      Native((args, ctx) => Scalar(Text(text_arg(args, 0, ctx).to_upper()))),
-    ),
-    spec(
-      "LOWER",
-      Documented(["text"]),
-      Native((args, ctx) => Scalar(Text(text_arg(args, 0, ctx).to_lower()))),
-    ),
-    spec(
-      "TRIM",
-      Documented(["text"]),
-      Native((args, ctx) => {
-        let words = text_arg(args, 0, ctx)
-          .split(" ")
-          .filter(w => w.length() > 0)
-          .map(w => w.to_owned())
-          .collect()
-        Scalar(Text(words.join(" ")))
-      }),
-    ),
+    spec("MID", Documented(["text", "start_num", "num_chars"]), impl_mid),
+    spec("UPPER", Documented(["text"]), (args, ctx) => {
+      Scalar(Text(text_arg(args, 0, ctx).to_upper()))
+    }),
+    spec("LOWER", Documented(["text"]), (args, ctx) => {
+      Scalar(Text(text_arg(args, 0, ctx).to_lower()))
+    }),
+    spec("TRIM", Documented(["text"]), (args, ctx) => {
+      let words = text_arg(args, 0, ctx)
+        .split(" ")
+        .filter(w => w.length() > 0)
+        .map(w => w.to_owned())
+        .collect()
+      Scalar(Text(words.join(" ")))
+    }),
     spec(
       "CONCATENATE",
       Documented(["text1", "[text2]", "..."]),
@@ -662,7 +603,7 @@ fn core_specs() -> Array[FnSpec] {
     spec(
       "TEXTJOIN",
       Documented(["delimiter", "ignore_empty", "text1", "[text2]", "..."]),
-      Native((args, ctx) => fn_textjoin(args, ctx)),
+      (args, ctx) => fn_textjoin(args, ctx),
       prefix=Xlfn,
     ),
     spec("FIND", Unchecked, by_name("FIND", impl_find)),
@@ -674,50 +615,36 @@ fn core_specs() -> Array[FnSpec] {
     spec(
       "SUBSTITUTE",
       Documented(["text", "old_text", "new_text", "[instance_num]"]),
-      Native((args, ctx) => fn_substitute(args, ctx)),
+      (args, ctx) => fn_substitute(args, ctx),
     ),
-    spec(
-      "TEXT",
-      Documented(["value", "format_text"]),
-      Native((args, ctx) => fn_text(args, ctx)),
-    ),
-    spec(
-      "PROPER",
-      Documented(["text"]),
-      Native((args, ctx) => fn_proper(args, ctx)),
-    ),
-    spec(
-      "REPT",
-      Documented(["text", "number_times"]),
-      Native((args, ctx) => fn_rept(args, ctx)),
-    ),
-    spec(
-      "EXACT",
-      Documented(["text1", "text2"]),
-      Native((args, ctx) => fn_exact(args, ctx)),
-    ),
-    spec(
-      "VALUE",
-      Documented(["text"]),
-      Native((args, ctx) => {
-        match value_arg(args, 0, ctx) {
-          Text(s) =>
-            match text_to_number(s, ctx.env) {
-              Some(n) => num(n)
-              None => raise Fail(Value)
-            }
-          // 論理値は #VALUE!。根拠は Excel が保存した値（TRUE と FALSE のセルを渡した VALUE が #VALUE!）。
-          // FIXME: 直に TRUE と書いたときも同じにした。直の引数の保存値は確かめていない
-          Bool(_) => raise Fail(Value)
-          v => num(to_number(v, ctx))
-        }
-      }),
-    ),
+    spec("TEXT", Documented(["value", "format_text"]), (args, ctx) => {
+      fn_text(args, ctx)
+    }),
+    spec("PROPER", Documented(["text"]), (args, ctx) => fn_proper(args, ctx)),
+    spec("REPT", Documented(["text", "number_times"]), (args, ctx) => {
+      fn_rept(args, ctx)
+    }),
+    spec("EXACT", Documented(["text1", "text2"]), (args, ctx) => {
+      fn_exact(args, ctx)
+    }),
+    spec("VALUE", Documented(["text"]), (args, ctx) => {
+      match value_arg(args, 0, ctx) {
+        Text(s) =>
+          match text_to_number(s, ctx.env) {
+            Some(n) => num(n)
+            None => raise Fail(Value)
+          }
+        // 論理値は #VALUE!。根拠は Excel が保存した値（TRUE と FALSE のセルを渡した VALUE が #VALUE!）。
+        // FIXME: 直に TRUE と書いたときも同じにした。直の引数の保存値は確かめていない
+        Bool(_) => raise Fail(Value)
+        v => num(to_number(v, ctx))
+      }
+    }),
     // 日付
     spec(
       "TODAY",
       Documented([]),
-      Native((_, ctx) => date_result(ctx.env.today.to_double(), ctx)),
+      (_, ctx) => date_result(ctx.env.today.to_double(), ctx),
       volatility=Always,
     ),
     spec(
@@ -725,39 +652,35 @@ fn core_specs() -> Array[FnSpec] {
       Documented([]),
       // 根拠: NOW の文書「今の日付と時刻のシリアル値を返す。小数部が時刻」
       // （https://support.microsoft.com/en-us/office/now-function-3337fd29-145a-4347-b2e6-20c904739c46）
-      Native((_, ctx) => date_result(ctx.env.now, ctx)),
+      (_, ctx) => date_result(ctx.env.now, ctx),
       volatility=Always,
     ),
-    spec(
-      "DATE",
-      Documented(["year", "month", "day"]),
-      Native((args, ctx) => fn_date(args, ctx)),
-    ),
+    spec("DATE", Documented(["year", "month", "day"]), (args, ctx) => {
+      fn_date(args, ctx)
+    }),
     spec("YEAR", Documented(["serial_number"]), by_name("YEAR", impl_year)),
     spec("MONTH", Documented(["serial_number"]), by_name("MONTH", impl_year)),
     spec("DAY", Documented(["serial_number"]), by_name("DAY", impl_year)),
-    spec(
-      "WEEKDAY",
-      Documented(["serial_number", "[return_type]"]),
-      Native((args, ctx) => fn_weekday(args, ctx)),
-    ),
+    spec("WEEKDAY", Documented(["serial_number", "[return_type]"]), (args, ctx) => {
+      fn_weekday(args, ctx)
+    }),
     spec(
       "EOMONTH",
       Documented(["start_date", "months"]),
-      Native((args, ctx) => {
+      (args, ctx) => {
         let s = date_serial_arg(args, 0, ctx)
         let m = int_trunc(num_arg(args, 1, ctx))
         match @core.end_of_month(s, m) {
           Some(r) => date_result(r.to_double(), ctx)
           None => raise Fail(Num)
         }
-      }),
+      },
       toolpak=true,
     ),
     spec(
       "EDATE",
       Documented(["start_date", "months"]),
-      Native((args, ctx) => {
+      (args, ctx) => {
         // 根拠: EDATE の文書「months が整数でなければ切り捨てる」
         // （https://support.microsoft.com/en-us/office/edate-function-3c920eb2-6e66-44e7-a1f5-753ae47ee4f5）
         let s = date_serial_arg(args, 0, ctx)
@@ -766,70 +689,62 @@ fn core_specs() -> Array[FnSpec] {
           Some(r) => date_result(r.to_double(), ctx)
           None => raise Fail(Num)
         }
-      }),
+      },
       toolpak=true,
     ),
-    spec(
-      "DATEDIF",
-      Documented(["start_date", "end_date", "unit"]),
-      Native((args, ctx) => fn_datedif(args, ctx)),
-    ),
+    spec("DATEDIF", Documented(["start_date", "end_date", "unit"]), (args, ctx) => {
+      fn_datedif(args, ctx)
+    }),
     spec(
       "DAYS",
       Documented(["end_date", "start_date"]),
-      Native((args, ctx) => fn_days(args, ctx)),
+      (args, ctx) => fn_days(args, ctx),
       prefix=Xlfn,
     ),
-    spec(
-      "TIME",
-      Documented(["hour", "minute", "second"]),
-      Native((args, ctx) => fn_time(args, ctx)),
-    ),
+    spec("TIME", Documented(["hour", "minute", "second"]), (args, ctx) => {
+      fn_time(args, ctx)
+    }),
     spec("HOUR", Documented(["serial_number"]), by_name("HOUR", impl_hour)),
     spec("MINUTE", Documented(["serial_number"]), by_name("MINUTE", impl_hour)),
     spec("SECOND", Documented(["serial_number"]), by_name("SECOND", impl_hour)),
     spec(
       "NETWORKDAYS",
       Documented(["start_date", "end_date", "[holidays]"]),
-      Native((args, ctx) => networkdays(args, ctx, weekend_mask(None), 2)),
+      (args, ctx) => networkdays(args, ctx, weekend_mask(None), 2),
       toolpak=true,
     ),
     spec(
       "NETWORKDAYS.INTL",
       Documented(["start_date", "end_date", "[weekend]", "[holidays]"]),
-      Native((args, ctx) => {
+      (args, ctx) => {
         networkdays(args, ctx, weekend_arg(args, 2, ctx, on_error=Value), 3)
-      }),
+      },
       prefix=Xlfn,
     ),
     spec(
       "WORKDAY",
       Documented(["start_date", "days", "[holidays]"]),
-      Native((args, ctx) => workday(args, ctx, weekend_mask(None), 2)),
+      (args, ctx) => workday(args, ctx, weekend_mask(None), 2),
       toolpak=true,
     ),
     spec(
       "WORKDAY.INTL",
       Documented(["start_date", "days", "[weekend]", "[holidays]"]),
-      Native((args, ctx) => {
+      (args, ctx) => {
         workday(args, ctx, weekend_arg(args, 2, ctx, on_error=Num), 3)
-      }),
+      },
       prefix=Xlfn,
     ),
-    spec(
-      "DATEVALUE",
-      Documented(["date_text"]),
-      Native((args, ctx) => {
-        match value_arg(args, 0, ctx) {
-          Text(s) =>
-            match parse_datetime_text(s.trim(chars=" ").to_owned(), ctx.env) {
-              Some(x) if x >= 1.0 => num(x.floor())
-              _ => raise Fail(Value)
-            }
-          _ => raise Fail(Value)
-        }
-      }),
-    ),
+    spec("DATEVALUE", Documented(["date_text"]), (args, ctx) => {
+      match value_arg(args, 0, ctx) {
+        Text(s) =>
+          match parse_datetime_text(s.trim(chars=" ").to_owned(), ctx.env) {
+            Some(x) if x >= 1.0 => num(x.floor())
+            _ => raise Fail(Value)
+          }
+        _ => raise Fail(Value)
+      }
+    }),
     // 参照と検索
     spec(
       "ROW",
@@ -860,7 +775,7 @@ fn core_specs() -> Array[FnSpec] {
     spec(
       "OFFSET",
       Documented(["reference", "rows", "cols", "[height]", "[width]"]),
-      Native((args, ctx) => fn_offset(args, ctx)),
+      (args, ctx) => fn_offset(args, ctx),
       volatility=ExcelOnly,
       returns_ref=true,
       position_args=First,
@@ -868,37 +783,27 @@ fn core_specs() -> Array[FnSpec] {
     spec(
       "ANCHORARRAY",
       Unchecked,
-      Native((args, ctx) => fn_anchorarray(args, ctx)),
+      (args, ctx) => fn_anchorarray(args, ctx),
       prefix=Xlfn,
       returns_ref=true,
     ),
     // Google スプレッドシートの書き出しは、Excel に無い関数の式を IFERROR(__xludf.DUMMYFUNCTION("元の式"), 値) で包む。
     // Excel はこの関数を知らないので #NAME? になり、IFERROR が書き出した値を返す。引数は読まない
-    spec(
-      "DUMMYFUNCTION",
-      Unchecked,
-      Native((_, _) => raise Fail(Name)),
-      prefix=Xludf,
-    ),
+    spec("DUMMYFUNCTION", Unchecked, (_, _) => raise Fail(Name), prefix=Xludf),
     spec(
       "LET",
       Documented([
         "name1", "name_value1", "calculation_or_name2", "[name_value2]", "[calculation_or_name3]",
         "...",
       ]),
-      Native((args, ctx) => fn_let(args, ctx)),
+      (args, ctx) => fn_let(args, ctx),
       prefix=Xlfn,
     ),
-    spec(
-      "LAMBDA",
-      Unchecked,
-      Native((args, ctx) => fn_lambda(args, ctx)),
-      prefix=Xlfn,
-    ),
+    spec("LAMBDA", Unchecked, (args, ctx) => fn_lambda(args, ctx), prefix=Xlfn),
     spec(
       "ISOMITTED",
       Documented(["argument"]),
-      Native((args, ctx) => fn_isomitted(args, ctx)),
+      (args, ctx) => fn_isomitted(args, ctx),
       prefix=Xlfn,
     ),
     spec(
@@ -923,13 +828,13 @@ fn core_specs() -> Array[FnSpec] {
       // MAP(array1, lambda_or_array<#>) で、<#> は配列を続けて渡せることを表す（同じ頁が「渡した配列ごとに引数を持つ
       // LAMBDA」と書く）。この表の書き方に合わせて "..." を足した
       Documented(["array1", "lambda_or_array<#>", "..."]),
-      Native((args, ctx) => fn_map(args, ctx)),
+      (args, ctx) => fn_map(args, ctx),
       prefix=Xlfn,
     ),
     spec(
       "REDUCE",
       Documented(["[initial_value]", "array", "lambda"]),
-      Native((args, ctx) => fn_reduce(args, ctx)),
+      (args, ctx) => fn_reduce(args, ctx),
       prefix=Xlfn,
     ),
     spec(
@@ -937,13 +842,13 @@ fn core_specs() -> Array[FnSpec] {
       Documented([
         "[initial_value]", "array", "lambda(accumulator, value, body)",
       ]),
-      Native((args, ctx) => fn_scan(args, ctx)),
+      (args, ctx) => fn_scan(args, ctx),
       prefix=Xlfn,
     ),
     spec(
       "MAKEARRAY",
       Documented(["rows", "cols", "lambda(row, col)"]),
-      Native((args, ctx) => fn_makearray(args, ctx)),
+      (args, ctx) => fn_makearray(args, ctx),
       prefix=Xlfn,
     ),
     // 配列の形を変える
@@ -1012,7 +917,7 @@ fn core_specs() -> Array[FnSpec] {
     spec(
       "EXPAND",
       Documented(["array", "rows", "[columns]", "[pad_with]"]),
-      Native((args, ctx) => fn_expand(args, ctx)),
+      (args, ctx) => fn_expand(args, ctx),
       prefix=Xlfn,
     ),
     spec(
@@ -1021,7 +926,7 @@ fn core_specs() -> Array[FnSpec] {
         "text", "col_delimiter", "[row_delimiter]", "[ignore_empty]", "[match_mode]",
         "[pad_with]",
       ]),
-      Native((args, ctx) => fn_textsplit(args, ctx)),
+      (args, ctx) => fn_textsplit(args, ctx),
       prefix=Xlfn,
     ),
     spec(
@@ -1046,14 +951,14 @@ fn core_specs() -> Array[FnSpec] {
       // 2026-12-07 に読んだ）には配列の形 INDEX(array, row_num, [column_num]) と参照の形
       // INDEX(reference, row_num, [column_num], [area_num]) がある。名前は配列の形にし、参照の形の area_num を足した
       Documented(["array", "row_num", "[column_num]", "[area_num]"]),
-      Native((args, ctx) => fn_index(args, ctx)),
+      (args, ctx) => fn_index(args, ctx),
       returns_ref=true,
       position_args=First,
     ),
     spec(
       "MATCH",
       Documented(["lookup_value", "lookup_array", "[match_type]"]),
-      Native((args, ctx) => fn_match(args, ctx)),
+      (args, ctx) => fn_match(args, ctx),
     ),
     spec(
       "VLOOKUP",
@@ -1075,7 +980,7 @@ fn core_specs() -> Array[FnSpec] {
         "lookup_value", "lookup_array", "return_array", "[if_not_found]", "[match_mode]",
         "[search_mode]",
       ]),
-      Native((args, ctx) => fn_xlookup(args, ctx)),
+      (args, ctx) => fn_xlookup(args, ctx),
       prefix=Xlfn,
       returns_ref=true,
     ),
@@ -1084,24 +989,24 @@ fn core_specs() -> Array[FnSpec] {
       Documented([
         "lookup_value", "lookup_array", "[match_mode]", "[search_mode]",
       ]),
-      Native((args, ctx) => fn_xmatch(args, ctx)),
+      (args, ctx) => fn_xmatch(args, ctx),
       prefix=Xlfn,
     ),
     spec(
       "CHOOSE",
       Documented(["index_num", "value1", "[value2]", "..."]),
-      Native((args, ctx) => fn_choose(args, ctx)),
+      (args, ctx) => fn_choose(args, ctx),
       returns_ref=true,
     ),
     spec(
       "LOOKUP",
       Documented(["lookup_value", "lookup_vector", "[result_vector]"]),
-      Native((args, ctx) => fn_lookup(args, ctx)),
+      (args, ctx) => fn_lookup(args, ctx),
     ),
     spec(
       "INDIRECT",
       Documented(["ref_text", "[a1]"]),
-      Native((args, ctx) => fn_indirect(args, ctx)),
+      (args, ctx) => fn_indirect(args, ctx),
       volatility=Always,
       returns_ref=true,
     ),

@@ -29,13 +29,13 @@ fn aggregate_specs() -> Array[FnSpec] {
     spec(
       "SUBTOTAL",
       Documented(["function_num", "ref1", "[ref2]", "..."]),
-      Native((args, ctx) => fn_subtotal(args, ctx)),
+      (args, ctx) => fn_subtotal(args, ctx),
       reads_row_visibility=true,
     ),
     spec(
       "AGGREGATE",
       Documented(["function_num", "options", "ref1", "[ref2]", "..."]),
-      Native((args, ctx) => fn_aggregate(args, ctx)),
+      (args, ctx) => fn_aggregate(args, ctx),
       prefix=Xlfn,
       reads_row_visibility=true,
     ),

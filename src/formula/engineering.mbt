@@ -112,11 +112,11 @@ fn engineering_specs() -> Array[FnSpec] {
     spec(
       "DELTA",
       Documented(["number1", "[number2]"]),
-      Native((args, ctx) => {
+      (args, ctx) => {
         let a = num_arg(args, 0, ctx)
         let b = opt_num(args, 1, 0.0, ctx)
         num(if a == b { 1.0 } else { 0.0 })
-      }),
+      },
       toolpak=true,
     ),
     // 根拠: GESTEP の文書「step を省くと 0。number が step 以上なら 1、ほかは 0。数でなければ #VALUE!」
@@ -124,11 +124,11 @@ fn engineering_specs() -> Array[FnSpec] {
     spec(
       "GESTEP",
       Documented(["number", "[step]"]),
-      Native((args, ctx) => {
+      (args, ctx) => {
         let a = num_arg(args, 0, ctx)
         let b = opt_num(args, 1, 0.0, ctx)
         num(if a >= b { 1.0 } else { 0.0 })
-      }),
+      },
       toolpak=true,
     ),
     // 根拠: ERF の文書「upper_limit を省くと 0 から lower_limit まで。数でなければ #VALUE!」
@@ -137,7 +137,7 @@ fn engineering_specs() -> Array[FnSpec] {
     spec(
       "ERF",
       Documented(["lower_limit", "[upper_limit]"]),
-      Native((args, ctx) => {
+      (args, ctx) => {
         let lo = num_arg(args, 0, ctx)
         num(
           if absent(args, 1) {
@@ -146,7 +146,7 @@ fn engineering_specs() -> Array[FnSpec] {
             erf(num_arg(args, 1, ctx)) - erf(lo)
           },
         )
-      }),
+      },
       toolpak=true,
     ),
     // 根拠: ERF.PRECISE、ERFC、ERFC.PRECISE の文書（0 から x までの誤差関数と、x から無限までの相補誤差関数）
@@ -154,22 +154,22 @@ fn engineering_specs() -> Array[FnSpec] {
     spec(
       "ERF.PRECISE",
       Documented(["x"]),
-      Native((args, ctx) => num(erf(num_arg(args, 0, ctx)))),
+      (args, ctx) => num(erf(num_arg(args, 0, ctx))),
       prefix=Xlfn,
       toolpak=true,
     ),
-    spec("ERFC", Documented(["x"]), Native(impl_erfc), toolpak=true),
+    spec("ERFC", Documented(["x"]), impl_erfc, toolpak=true),
     spec(
       "ERFC.PRECISE",
       Documented(["x"]),
-      Native(impl_erfc),
+      impl_erfc,
       prefix=Xlfn,
       toolpak=true,
     ),
     spec(
       "CONVERT",
       Documented(["number", "from_unit", "to_unit"]),
-      Native((args, ctx) => fn_convert(args, ctx)),
+      (args, ctx) => fn_convert(args, ctx),
       toolpak=true,
     ),
   ]

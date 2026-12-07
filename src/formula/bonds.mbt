@@ -311,13 +311,13 @@ fn bonds_specs() -> Array[FnSpec] {
       Documented([
         "settlement", "maturity", "rate", "yld", "redemption", "frequency", "[basis]",
       ]),
-      Native((args, ctx) => {
+      (args, ctx) => {
         let bond = bond_args(args, 0, 1, 5, 6, ctx)
         let rate = nonnegative(num_arg(args, 2, ctx))
         let yld = nonnegative(num_arg(args, 3, ctx))
         let redemption = positive(num_arg(args, 4, ctx))
         num(bond.price(rate, yld, redemption))
-      }),
+      },
       toolpak=true,
     ),
     // 根拠: YIELD の文書（https://support.microsoft.com/en-us/office/yield-function-f5f5ca43-c4bd-434f-8bd2-ed3c9727a4fe）
@@ -327,7 +327,7 @@ fn bonds_specs() -> Array[FnSpec] {
       Documented([
         "settlement", "maturity", "rate", "pr", "redemption", "frequency", "[basis]",
       ]),
-      Native((args, ctx) => {
+      (args, ctx) => {
         let bond = bond_args(args, 0, 1, 5, 6, ctx)
         let rate = nonnegative(num_arg(args, 2, ctx))
         let pr = positive(num_arg(args, 3, ctx))
@@ -344,7 +344,7 @@ fn bonds_specs() -> Array[FnSpec] {
         } else {
           num(bond.yield_for(rate, pr, redemption))
         }
-      }),
+      },
       toolpak=true,
     ),
     spec(
@@ -370,13 +370,13 @@ fn bonds_specs() -> Array[FnSpec] {
     spec(
       "PRICEDISC",
       Documented(["settlement", "maturity", "discount", "redemption", "[basis]"]),
-      Native((args, ctx) => {
+      (args, ctx) => {
         let (s, m) = dated_pair(args, ctx)
         let discount = positive(num_arg(args, 2, ctx))
         let redemption = positive(num_arg(args, 3, ctx))
         let basis = basis_arg(args, 4, ctx)
         num(redemption - discount * redemption * frac_years(s, m, basis))
-      }),
+      },
       toolpak=true,
     ),
     spec(
@@ -422,13 +422,13 @@ fn bonds_specs() -> Array[FnSpec] {
     spec(
       "ACCRINTM",
       Documented(["issue", "settlement", "rate", "par", "[basis]"]),
-      Native((args, ctx) => {
+      (args, ctx) => {
         let (issue, s) = dated_pair(args, ctx)
         let rate = positive(num_arg(args, 2, ctx))
         let par = positive(num_arg(args, 3, ctx))
         let basis = basis_arg(args, 4, ctx)
         num(par * rate * frac_years(issue, s, basis))
-      }),
+      },
       toolpak=true,
     ),
     spec(
@@ -459,7 +459,7 @@ fn bonds_specs() -> Array[FnSpec] {
         "issue", "first_interest", "settlement", "rate", "par", "frequency", "[basis]",
         "[calc_method]",
       ]),
-      Native((args, ctx) => {
+      (args, ctx) => {
         let issue = date_serial_arg(args, 0, ctx)
         let first = date_serial_arg(args, 1, ctx)
         let settlement = date_serial_arg(args, 2, ctx)
@@ -493,7 +493,7 @@ fn bonds_specs() -> Array[FnSpec] {
           frequency.to_double() *
           grid.accrued_periods(start, settlement),
         )
-      }),
+      },
       toolpak=true,
     ),
   ]

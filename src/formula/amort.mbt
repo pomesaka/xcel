@@ -130,7 +130,7 @@ fn amort_specs() -> Array[FnSpec] {
       Documented([
         "cost", "date_purchased", "first_period", "salvage", "period", "rate", "[basis]",
       ]),
-      Native((args, ctx) => num(amorlinc(asset_args(args, ctx)))),
+      (args, ctx) => num(amorlinc(asset_args(args, ctx))),
       toolpak=true,
     ),
     spec(
@@ -138,7 +138,7 @@ fn amort_specs() -> Array[FnSpec] {
       Documented([
         "cost", "date_purchased", "first_period", "salvage", "period", "rate", "[basis]",
       ]),
-      Native((args, ctx) => num(amordegrc(asset_args(args, ctx)))),
+      (args, ctx) => num(amordegrc(asset_args(args, ctx))),
       toolpak=true,
     ),
   ]

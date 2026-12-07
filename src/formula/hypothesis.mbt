@@ -6,59 +6,51 @@
 fn hypothesis_specs() -> Array[FnSpec] {
   [
     // 根拠: FISHER の文書「x <= -1 か x >= 1 なら #NUM!。FISHER = 1/2 · ln((1+x)/(1-x))」
-    spec(
-      "FISHER",
-      Documented(["x"]),
-      Native((args, ctx) => {
-        let a = (i : Int32) => num_arg(args, i, ctx)
-        num(
-          {
-            let x = a(0)
-            if x <= -1.0 || x >= 1.0 {
-              raise Fail(Num)
-            }
-            0.5 * @math.ln((1.0 + x) / (1.0 - x))
-          },
-        )
-      }),
-    ),
+    spec("FISHER", Documented(["x"]), (args, ctx) => {
+      let a = (i : Int32) => num_arg(args, i, ctx)
+      num(
+        {
+          let x = a(0)
+          if x <= -1.0 || x >= 1.0 {
+            raise Fail(Num)
+          }
+          0.5 * @math.ln((1.0 + x) / (1.0 - x))
+        },
+      )
+    }),
     // 根拠: FISHERINV の文書「y = FISHER(x) なら FISHERINV(y) = x。FISHERINV = (e^(2y) - 1)/(e^(2y) + 1)」
-    spec(
-      "FISHERINV",
-      Documented(["y"]),
-      Native((args, ctx) => {
-        let a = (i : Int32) => num_arg(args, i, ctx)
-        num(
-          {
-            let y = a(0)
-            let e2 = @math.exp(2.0 * y)
-            if e2.is_inf() {
-              1.0
-            } else {
-              (e2 - 1.0) / (e2 + 1.0)
-            }
-          },
-        )
-      }),
-    ),
+    spec("FISHERINV", Documented(["y"]), (args, ctx) => {
+      let a = (i : Int32) => num_arg(args, i, ctx)
+      num(
+        {
+          let y = a(0)
+          let e2 = @math.exp(2.0 * y)
+          if e2.is_inf() {
+            1.0
+          } else {
+            (e2 - 1.0) / (e2 + 1.0)
+          }
+        },
+      )
+    }),
     // 根拠: GAUSS の文書「標準正規分布の平均から z 標準偏差までの確率。NORM.S.DIST(z,TRUE) - 0.5」
     spec(
       "GAUSS",
       Documented(["z"]),
-      Native((args, ctx) => {
+      (args, ctx) => {
         let a = (i : Int32) => num_arg(args, i, ctx)
         num(norm_cdf(a(0)) - 0.5)
-      }),
+      },
       prefix=Xlfn,
     ),
     // 根拠: PHI の文書「標準正規分布の密度の値」
     spec(
       "PHI",
       Documented(["x"]),
-      Native((args, ctx) => {
+      (args, ctx) => {
         let a = (i : Int32) => num_arg(args, i, ctx)
         num(norm_pdf(a(0)))
-      }),
+      },
       prefix=Xlfn,
     ),
     spec(
@@ -78,41 +70,36 @@ fn hypothesis_specs() -> Array[FnSpec] {
       by_name("CONFIDENCE.T", impl_confidence_norm),
       prefix=Xlfn,
     ),
-    spec(
-      "F.TEST",
-      Documented(["array1", "array2"]),
-      Native(impl_f_test),
-      prefix=Xlfn,
-    ),
-    spec("FTEST", Documented(["array1", "array2"]), Native(impl_f_test)),
+    spec("F.TEST", Documented(["array1", "array2"]), impl_f_test, prefix=Xlfn),
+    spec("FTEST", Documented(["array1", "array2"]), impl_f_test),
     spec(
       "T.TEST",
       Documented(["array1", "array2", "tails", "type"]),
-      Native(impl_t_test),
+      impl_t_test,
       prefix=Xlfn,
     ),
     spec(
       "TTEST",
       Documented(["array1", "array2", "tails", "type"]),
-      Native(impl_t_test),
+      impl_t_test,
     ),
     spec(
       "Z.TEST",
       Documented(["array", "x", "[sigma]"]),
-      Native(impl_z_test),
+      impl_z_test,
       prefix=Xlfn,
     ),
-    spec("ZTEST", Documented(["array", "x", "[sigma]"]), Native(impl_z_test)),
+    spec("ZTEST", Documented(["array", "x", "[sigma]"]), impl_z_test),
     spec(
       "CHISQ.TEST",
       Documented(["actual_range", "expected_range"]),
-      Native(impl_chisq_test),
+      impl_chisq_test,
       prefix=Xlfn,
     ),
     spec(
       "CHITEST",
       Documented(["actual_range", "expected_range"]),
-      Native(impl_chisq_test),
+      impl_chisq_test,
     ),
     // 根拠: PROB の文書「upper_limit を省けば lower_limit に等しい確率。数が違えば #N/A」と、[MS-OI29500] の PROB の節
     // 「確率の和が 1 でなければ #NUM!。確率の値が 0 以下や 1 より大きくてもよい」（文書は 0 以下と 1 超を #NUM! と書くが、
@@ -123,7 +110,7 @@ fn hypothesis_specs() -> Array[FnSpec] {
     spec(
       "PROB",
       Documented(["x_range", "prob_range", "[lower_limit]", "[upper_limit]"]),
-      Native((args, ctx) => {
+      (args, ctx) => {
         let a = (i : Int32) => num_arg(args, i, ctx)
         num(
           {
@@ -151,7 +138,7 @@ fn hypothesis_specs() -> Array[FnSpec] {
             hit
           },
         )
-      }),
+      },
     ),
   ]
 }

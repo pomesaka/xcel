@@ -18,7 +18,7 @@ fn probability_specs() -> Array[FnSpec] {
     spec(
       "T.DIST",
       Documented(["x", "deg_freedom", "cumulative"]),
-      Native((args, ctx) => {
+      (args, ctx) => {
         let a = (i : Int32) => num_arg(args, i, ctx)
         let flag = (i : Int32) => bool_arg(args, i, ctx)
         num(
@@ -32,13 +32,13 @@ fn probability_specs() -> Array[FnSpec] {
             }
           },
         )
-      }),
+      },
       prefix=Xlfn,
     ),
     spec(
       "T.DIST.2T",
       Documented(["x", "deg_freedom"]),
-      Native((args, ctx) => {
+      (args, ctx) => {
         let a = (i : Int32) => num_arg(args, i, ctx)
         num(
           {
@@ -50,13 +50,13 @@ fn probability_specs() -> Array[FnSpec] {
             2.0 * t_cdf(-x, df)
           },
         )
-      }),
+      },
       prefix=Xlfn,
     ),
     spec(
       "T.DIST.RT",
       Documented(["x", "deg_freedom"]),
-      Native((args, ctx) => {
+      (args, ctx) => {
         let a = (i : Int32) => num_arg(args, i, ctx)
         num(
           {
@@ -64,31 +64,27 @@ fn probability_specs() -> Array[FnSpec] {
             t_cdf(-x, t_df(a(1)))
           },
         )
-      }),
+      },
       prefix=Xlfn,
     ),
-    spec(
-      "TDIST",
-      Documented(["x", "deg_freedom", "tails"]),
-      Native((args, ctx) => {
-        let a = (i : Int32) => num_arg(args, i, ctx)
-        num(
-          {
-            let x = a(0)
-            let df = t_df(a(1))
-            let tails = trunc_num(a(2))
-            if x < 0.0 || (tails != 1.0 && tails != 2.0) {
-              raise Fail(Num)
-            }
-            tails * t_cdf(-x, df)
-          },
-        )
-      }),
-    ),
+    spec("TDIST", Documented(["x", "deg_freedom", "tails"]), (args, ctx) => {
+      let a = (i : Int32) => num_arg(args, i, ctx)
+      num(
+        {
+          let x = a(0)
+          let df = t_df(a(1))
+          let tails = trunc_num(a(2))
+          if x < 0.0 || (tails != 1.0 && tails != 2.0) {
+            raise Fail(Num)
+          }
+          tails * t_cdf(-x, df)
+        },
+      )
+    }),
     spec(
       "T.INV",
       Documented(["probability", "deg_freedom"]),
-      Native((args, ctx) => {
+      (args, ctx) => {
         let a = (i : Int32) => num_arg(args, i, ctx)
         num(
           {
@@ -100,25 +96,21 @@ fn probability_specs() -> Array[FnSpec] {
             t_inv(p, df)
           },
         )
-      }),
+      },
       prefix=Xlfn,
     ),
     spec(
       "T.INV.2T",
       Documented(["probability", "deg_freedom"]),
-      Native(impl_t_inv_2t),
+      impl_t_inv_2t,
       prefix=Xlfn,
     ),
-    spec(
-      "TINV",
-      Documented(["probability", "deg_freedom"]),
-      Native(impl_t_inv_2t),
-    ),
+    spec("TINV", Documented(["probability", "deg_freedom"]), impl_t_inv_2t),
     // カイ二乗分布
     spec(
       "CHISQ.DIST",
       Documented(["x", "deg_freedom", "cumulative"]),
-      Native((args, ctx) => {
+      (args, ctx) => {
         let a = (i : Int32) => num_arg(args, i, ctx)
         let flag = (i : Int32) => bool_arg(args, i, ctx)
         num(
@@ -132,24 +124,20 @@ fn probability_specs() -> Array[FnSpec] {
             }
           },
         )
-      }),
+      },
       prefix=Xlfn,
     ),
     spec(
       "CHISQ.DIST.RT",
       Documented(["x", "deg_freedom"]),
-      Native(impl_chisq_dist_rt),
+      impl_chisq_dist_rt,
       prefix=Xlfn,
     ),
-    spec(
-      "CHIDIST",
-      Documented(["x", "deg_freedom"]),
-      Native(impl_chisq_dist_rt),
-    ),
+    spec("CHIDIST", Documented(["x", "deg_freedom"]), impl_chisq_dist_rt),
     spec(
       "CHISQ.INV",
       Documented(["probability", "deg_freedom"]),
-      Native((args, ctx) => {
+      (args, ctx) => {
         let a = (i : Int32) => num_arg(args, i, ctx)
         num(
           {
@@ -158,35 +146,35 @@ fn probability_specs() -> Array[FnSpec] {
             gamma_inv(p, k / 2.0, 2.0)
           },
         )
-      }),
+      },
       prefix=Xlfn,
     ),
     spec(
       "CHISQ.INV.RT",
       Documented(["probability", "deg_freedom"]),
-      Native(impl_chisq_inv_rt),
+      impl_chisq_inv_rt,
       prefix=Xlfn,
     ),
     spec(
       "CHIINV",
       Documented(["probability", "deg_freedom"]),
-      Native(impl_chisq_inv_rt),
+      impl_chisq_inv_rt,
     ),
     spec(
       "BINOM.DIST",
       Documented(["number_s", "trials", "probability_s", "cumulative"]),
-      Native(impl_binom_dist),
+      impl_binom_dist,
       prefix=Xlfn,
     ),
     spec(
       "BINOMDIST",
       Documented(["number_s", "trials", "probability_s", "cumulative"]),
-      Native(impl_binom_dist),
+      impl_binom_dist,
     ),
     spec(
       "BINOM.DIST.RANGE",
       Documented(["trials", "probability_s", "number_s", "[number_s2]"]),
-      Native((args, ctx) => {
+      (args, ctx) => {
         let a = (i : Int32) => num_arg(args, i, ctx)
         num(
           {
@@ -206,7 +194,7 @@ fn probability_specs() -> Array[FnSpec] {
             sum
           },
         )
-      }),
+      },
       prefix=Xlfn,
     ),
     spec(
@@ -223,63 +211,54 @@ fn probability_specs() -> Array[FnSpec] {
     spec(
       "POISSON.DIST",
       Documented(["x", "mean", "cumulative"]),
-      Native(impl_poisson_dist),
+      impl_poisson_dist,
       prefix=Xlfn,
     ),
-    spec(
-      "POISSON",
-      Documented(["x", "mean", "cumulative"]),
-      Native(impl_poisson_dist),
-    ),
+    spec("POISSON", Documented(["x", "mean", "cumulative"]), impl_poisson_dist),
     spec(
       "EXPON.DIST",
       Documented(["x", "lambda", "cumulative"]),
-      Native(impl_expon_dist),
+      impl_expon_dist,
       prefix=Xlfn,
     ),
     spec(
       "EXPONDIST",
       Documented(["x", "lambda", "cumulative"]),
-      Native(impl_expon_dist),
+      impl_expon_dist,
     ),
     // ガンマ分布とガンマ関数
     spec(
       "GAMMA",
       Documented(["number"]),
-      Native((args, ctx) => {
+      (args, ctx) => {
         let a = (i : Int32) => num_arg(args, i, ctx)
         num(gamma_fn(a(0)))
-      }),
+      },
       prefix=Xlfn,
     ),
-    spec("GAMMALN", Documented(["x"]), Native(impl_gammaln)),
-    spec(
-      "GAMMALN.PRECISE",
-      Documented(["x"]),
-      Native(impl_gammaln),
-      prefix=Xlfn,
-    ),
+    spec("GAMMALN", Documented(["x"]), impl_gammaln),
+    spec("GAMMALN.PRECISE", Documented(["x"]), impl_gammaln, prefix=Xlfn),
     spec(
       "GAMMA.DIST",
       Documented(["x", "alpha", "beta", "cumulative"]),
-      Native(impl_gamma_dist),
+      impl_gamma_dist,
       prefix=Xlfn,
     ),
     spec(
       "GAMMADIST",
       Documented(["x", "alpha", "beta", "cumulative"]),
-      Native(impl_gamma_dist),
+      impl_gamma_dist,
     ),
     spec(
       "GAMMA.INV",
       Documented(["probability", "alpha", "beta"]),
-      Native(impl_gamma_inv),
+      impl_gamma_inv,
       prefix=Xlfn,
     ),
     spec(
       "GAMMAINV",
       Documented(["probability", "alpha", "beta"]),
-      Native(impl_gamma_inv),
+      impl_gamma_inv,
     ),
     spec(
       "BETA.DIST",
@@ -295,19 +274,19 @@ fn probability_specs() -> Array[FnSpec] {
     spec(
       "BETA.INV",
       Documented(["probability", "alpha", "beta", "[A]", "[B]"]),
-      Native(impl_beta_inv),
+      impl_beta_inv,
       prefix=Xlfn,
     ),
     spec(
       "BETAINV",
       Documented(["probability", "alpha", "beta", "[A]", "[B]"]),
-      Native(impl_beta_inv),
+      impl_beta_inv,
     ),
     // F 分布
     spec(
       "F.DIST",
       Documented(["x", "deg_freedom1", "deg_freedom2", "cumulative"]),
-      Native((args, ctx) => {
+      (args, ctx) => {
         let a = (i : Int32) => num_arg(args, i, ctx)
         let flag = (i : Int32) => bool_arg(args, i, ctx)
         num(
@@ -336,24 +315,24 @@ fn probability_specs() -> Array[FnSpec] {
             }
           },
         )
-      }),
+      },
       prefix=Xlfn,
     ),
     spec(
       "F.DIST.RT",
       Documented(["x", "deg_freedom1", "deg_freedom2"]),
-      Native(impl_f_dist_rt),
+      impl_f_dist_rt,
       prefix=Xlfn,
     ),
     spec(
       "FDIST",
       Documented(["x", "deg_freedom1", "deg_freedom2"]),
-      Native(impl_f_dist_rt),
+      impl_f_dist_rt,
     ),
     spec(
       "F.INV",
       Documented(["probability", "deg_freedom1", "deg_freedom2"]),
-      Native((args, ctx) => {
+      (args, ctx) => {
         let a = (i : Int32) => num_arg(args, i, ctx)
         num(
           {
@@ -366,19 +345,19 @@ fn probability_specs() -> Array[FnSpec] {
             solve_increasing(x => f_cdf(x, d1, d2), p, lo=0.0, hi=1.0)
           },
         )
-      }),
+      },
       prefix=Xlfn,
     ),
     spec(
       "F.INV.RT",
       Documented(["probability", "deg_freedom1", "deg_freedom2"]),
-      Native(impl_f_inv_rt),
+      impl_f_inv_rt,
       prefix=Xlfn,
     ),
     spec(
       "FINV",
       Documented(["probability", "deg_freedom1", "deg_freedom2"]),
-      Native(impl_f_inv_rt),
+      impl_f_inv_rt,
     ),
     spec(
       "LOGNORM.DIST",
@@ -394,24 +373,24 @@ fn probability_specs() -> Array[FnSpec] {
     spec(
       "LOGNORM.INV",
       Documented(["probability", "mean", "standard_dev"]),
-      Native(impl_lognorm_inv),
+      impl_lognorm_inv,
       prefix=Xlfn,
     ),
     spec(
       "LOGINV",
       Documented(["probability", "mean", "standard_dev"]),
-      Native(impl_lognorm_inv),
+      impl_lognorm_inv,
     ),
     spec(
       "WEIBULL.DIST",
       Documented(["x", "alpha", "beta", "cumulative"]),
-      Native(impl_weibull_dist),
+      impl_weibull_dist,
       prefix=Xlfn,
     ),
     spec(
       "WEIBULL",
       Documented(["x", "alpha", "beta", "cumulative"]),
-      Native(impl_weibull_dist),
+      impl_weibull_dist,
     ),
     spec(
       "HYPGEOM.DIST",

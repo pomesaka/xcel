@@ -5,125 +5,79 @@
 /// mathfn.mbt の関数の仕様。
 fn math_specs() -> Array[FnSpec] {
   [
-    spec(
-      "TRUNC",
-      Documented(["number", "[num_digits]"]),
-      Native((args, ctx) => {
-        let x = num_arg(args, 0, ctx)
-        let d = if absent(args, 1) {
-          0
-        } else {
-          int_trunc(num_arg(args, 1, ctx))
-        }
-        num(round_digits("ROUNDDOWN", x, d))
-      }),
-    ),
-    spec(
-      "SIGN",
-      Documented(["number"]),
-      Native((args, ctx) => {
-        let x = num_arg(args, 0, ctx)
-        num(if x > 0.0 { 1.0 } else if x < 0.0 { -1.0 } else { 0.0 })
-      }),
-    ),
-    spec("PI", Documented([]), Native((_, _) => num(@math.PI))),
-    spec(
-      "EXP",
-      Documented(["number"]),
-      Native((args, ctx) => num(@math.exp(num_arg(args, 0, ctx)))),
-    ),
+    spec("TRUNC", Documented(["number", "[num_digits]"]), (args, ctx) => {
+      let x = num_arg(args, 0, ctx)
+      let d = if absent(args, 1) { 0 } else { int_trunc(num_arg(args, 1, ctx)) }
+      num(round_digits("ROUNDDOWN", x, d))
+    }),
+    spec("SIGN", Documented(["number"]), (args, ctx) => {
+      let x = num_arg(args, 0, ctx)
+      num(if x > 0.0 { 1.0 } else if x < 0.0 { -1.0 } else { 0.0 })
+    }),
+    spec("PI", Documented([]), (_, _) => num(@math.PI)),
+    spec("EXP", Documented(["number"]), (args, ctx) => {
+      num(@math.exp(num_arg(args, 0, ctx)))
+    }),
     spec("LN", Documented(["number"]), by_name("LN", impl_ln)),
     spec("LOG10", Documented(["number"]), by_name("LOG10", impl_ln)),
-    spec(
-      "LOG",
-      Documented(["number", "[base]"]),
-      Native((args, ctx) => {
-        let x = positive(num_arg(args, 0, ctx))
-        let base = positive(opt_num(args, 1, 10.0, ctx))
-        if base == 1.0 {
-          raise Fail(Div0)
-        }
-        num(@math.ln(x) / @math.ln(base))
-      }),
-    ),
-    spec(
-      "SIN",
-      Documented(["number"]),
-      Native((args, ctx) => unary(args, ctx, @math.sin)),
-    ),
-    spec(
-      "COS",
-      Documented(["number"]),
-      Native((args, ctx) => unary(args, ctx, @math.cos)),
-    ),
-    spec(
-      "TAN",
-      Documented(["number"]),
-      Native((args, ctx) => unary(args, ctx, @math.tan)),
-    ),
-    spec(
-      "ATAN",
-      Documented(["number"]),
-      Native((args, ctx) => unary(args, ctx, @math.atan)),
-    ),
-    spec(
-      "SINH",
-      Documented(["number"]),
-      Native((args, ctx) => unary(args, ctx, @math.sinh)),
-    ),
-    spec(
-      "COSH",
-      Documented(["number"]),
-      Native((args, ctx) => unary(args, ctx, @math.cosh)),
-    ),
-    spec(
-      "TANH",
-      Documented(["number"]),
-      Native((args, ctx) => unary(args, ctx, @math.tanh)),
-    ),
-    spec(
-      "ASINH",
-      Documented(["number"]),
-      Native((args, ctx) => unary(args, ctx, @math.asinh)),
-    ),
+    spec("LOG", Documented(["number", "[base]"]), (args, ctx) => {
+      let x = positive(num_arg(args, 0, ctx))
+      let base = positive(opt_num(args, 1, 10.0, ctx))
+      if base == 1.0 {
+        raise Fail(Div0)
+      }
+      num(@math.ln(x) / @math.ln(base))
+    }),
+    spec("SIN", Documented(["number"]), (args, ctx) => {
+      unary(args, ctx, @math.sin)
+    }),
+    spec("COS", Documented(["number"]), (args, ctx) => {
+      unary(args, ctx, @math.cos)
+    }),
+    spec("TAN", Documented(["number"]), (args, ctx) => {
+      unary(args, ctx, @math.tan)
+    }),
+    spec("ATAN", Documented(["number"]), (args, ctx) => {
+      unary(args, ctx, @math.atan)
+    }),
+    spec("SINH", Documented(["number"]), (args, ctx) => {
+      unary(args, ctx, @math.sinh)
+    }),
+    spec("COSH", Documented(["number"]), (args, ctx) => {
+      unary(args, ctx, @math.cosh)
+    }),
+    spec("TANH", Documented(["number"]), (args, ctx) => {
+      unary(args, ctx, @math.tanh)
+    }),
+    spec("ASINH", Documented(["number"]), (args, ctx) => {
+      unary(args, ctx, @math.asinh)
+    }),
     spec("ASIN", Documented(["number"]), by_name("ASIN", impl_asin)),
     spec("ACOS", Documented(["number"]), by_name("ACOS", impl_asin)),
-    spec(
-      "ACOSH",
-      Documented(["number"]),
-      Native((args, ctx) => {
-        let x = num_arg(args, 0, ctx)
-        if x < 1.0 {
-          raise Fail(Num)
-        }
-        num(@math.acosh(x))
-      }),
-    ),
-    spec(
-      "ATANH",
-      Documented(["number"]),
-      Native((args, ctx) => {
-        let x = num_arg(args, 0, ctx)
-        if x <= -1.0 || x >= 1.0 {
-          raise Fail(Num)
-        }
-        num(@math.atanh(x))
-      }),
-    ),
+    spec("ACOSH", Documented(["number"]), (args, ctx) => {
+      let x = num_arg(args, 0, ctx)
+      if x < 1.0 {
+        raise Fail(Num)
+      }
+      num(@math.acosh(x))
+    }),
+    spec("ATANH", Documented(["number"]), (args, ctx) => {
+      let x = num_arg(args, 0, ctx)
+      if x <= -1.0 || x >= 1.0 {
+        raise Fail(Num)
+      }
+      num(@math.atanh(x))
+    }),
     // 根拠: ATAN2 の文書「ATAN2(x_num, y_num)。両方 0 なら #DIV/0!」
     // （https://support.microsoft.com/en-us/office/atan2-function-c04592ab-b9e3-4908-b428-c96b3a565033）
-    spec(
-      "ATAN2",
-      Documented(["x_num", "y_num"]),
-      Native((args, ctx) => {
-        let x = num_arg(args, 0, ctx)
-        let y = num_arg(args, 1, ctx)
-        if x == 0.0 && y == 0.0 {
-          raise Fail(Div0)
-        }
-        num(@math.atan2(y, x))
-      }),
-    ),
+    spec("ATAN2", Documented(["x_num", "y_num"]), (args, ctx) => {
+      let x = num_arg(args, 0, ctx)
+      let y = num_arg(args, 1, ctx)
+      if x == 0.0 && y == 0.0 {
+        raise Fail(Div0)
+      }
+      num(@math.atan2(y, x))
+    }),
     spec("COT", Documented(["number"]), by_name("COT", impl_cot), prefix=Xlfn),
     spec("CSC", Documented(["number"]), by_name("CSC", impl_cot), prefix=Xlfn),
     spec("SEC", Documented(["number"]), by_name("SEC", impl_cot), prefix=Xlfn),
@@ -133,33 +87,27 @@ fn math_specs() -> Array[FnSpec] {
     spec(
       "ACOT",
       Documented(["number"]),
-      Native((args, ctx) => {
-        num(@math.PI / 2.0 - @math.atan(num_arg(args, 0, ctx)))
-      }),
+      (args, ctx) => num(@math.PI / 2.0 - @math.atan(num_arg(args, 0, ctx))),
       prefix=Xlfn,
     ),
     spec(
       "ACOTH",
       Documented(["number"]),
-      Native((args, ctx) => {
+      (args, ctx) => {
         let x = num_arg(args, 0, ctx)
         if x.abs() <= 1.0 {
           raise Fail(Num)
         }
         num(0.5 * @math.ln((x + 1.0) / (x - 1.0)))
-      }),
+      },
       prefix=Xlfn,
     ),
-    spec(
-      "DEGREES",
-      Documented(["angle"]),
-      Native((args, ctx) => num(num_arg(args, 0, ctx) * 180.0 / @math.PI)),
-    ),
-    spec(
-      "RADIANS",
-      Documented(["angle"]),
-      Native((args, ctx) => num(num_arg(args, 0, ctx) * @math.PI / 180.0)),
-    ),
+    spec("DEGREES", Documented(["angle"]), (args, ctx) => {
+      num(num_arg(args, 0, ctx) * 180.0 / @math.PI)
+    }),
+    spec("RADIANS", Documented(["angle"]), (args, ctx) => {
+      num(num_arg(args, 0, ctx) * @math.PI / 180.0)
+    }),
     spec("EVEN", Documented(["number"]), by_name("EVEN", impl_even)),
     spec("ODD", Documented(["number"]), by_name("ODD", impl_even)),
     spec("FACT", Documented(["number"]), by_name("FACT", impl_fact)),
@@ -182,27 +130,27 @@ fn math_specs() -> Array[FnSpec] {
     spec(
       "COMBINA",
       Documented(["number", "number_chosen"]),
-      Native((args, ctx) => {
+      (args, ctx) => {
         let n = num_arg(args, 0, ctx).floor()
         let k = num_arg(args, 1, ctx).floor()
         if n < 0.0 || k < 0.0 || (n == 0.0 && k > 0.0) {
           raise Fail(Num)
         }
         num(if k == 0.0 { 1.0 } else { combin(n + k - 1.0, k) })
-      }),
+      },
       prefix=Xlfn,
     ),
     spec(
       "PERMUTATIONA",
       Documented(["number", "number-chosen"]),
-      Native((args, ctx) => {
+      (args, ctx) => {
         let n = num_arg(args, 0, ctx).floor()
         let k = num_arg(args, 1, ctx).floor()
         if n < 0.0 || k < 0.0 {
           raise Fail(Num)
         }
         num(@math.pow(n, k))
-      }),
+      },
       prefix=Xlfn,
     ),
     spec(
@@ -222,7 +170,7 @@ fn math_specs() -> Array[FnSpec] {
     spec(
       "QUOTIENT",
       Documented(["numerator", "denominator"]),
-      Native((args, ctx) => {
+      (args, ctx) => {
         let n = num_arg(args, 0, ctx)
         let d = num_arg(args, 1, ctx)
         if d == 0.0 {
@@ -230,18 +178,14 @@ fn math_specs() -> Array[FnSpec] {
         }
         let q = @core.round15(n / d)
         num(if q < 0.0 { q.ceil() } else { q.floor() })
-      }),
+      },
       toolpak=true,
     ),
-    spec(
-      "SUMSQ",
-      Documented(["number1", "[number2]", "..."]),
-      Native((args, ctx) => {
-        let mut s = 0.0
-        each_number(args, ctx, x => s += x * x)
-        num(s)
-      }),
-    ),
+    spec("SUMSQ", Documented(["number1", "[number2]", "..."]), (args, ctx) => {
+      let mut s = 0.0
+      each_number(args, ctx, x => s += x * x)
+      num(s)
+    }),
     spec(
       "SUMX2MY2",
       Documented(["array_x", "array_y"]),

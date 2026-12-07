@@ -27,7 +27,7 @@ fn complex_specs() -> Array[FnSpec] {
     spec(
       "COMPLEX",
       Documented(["real_num", "i_num", "[suffix]"]),
-      Native((args, ctx) => {
+      (args, ctx) => {
         let re = num_arg(args, 0, ctx)
         let im = num_arg(args, 1, ctx)
         let suffix = if absent(args, 2) {
@@ -42,7 +42,7 @@ fn complex_specs() -> Array[FnSpec] {
           }
         }
         cx_val({ re, im, }, suffix)
-      }),
+      },
       toolpak=true,
     ),
     spec(
@@ -176,11 +176,11 @@ fn complex_specs() -> Array[FnSpec] {
     spec(
       "IMPOWER",
       Documented(["inumber", "number"]),
-      Native((args, ctx) => {
+      (args, ctx) => {
         let a = cx_arg(args, 0, ctx)
         let n = num_arg(args, 1, ctx)
         cx_val(cx_pow(a.z, n), a.suffix.unwrap_or('i'))
-      }),
+      },
       toolpak=true,
     ),
     spec(

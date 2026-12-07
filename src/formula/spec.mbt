@@ -103,14 +103,6 @@ fn Params::arity(self : Params) -> (Int32, Int32)? {
 }
 
 ///|
-/// 関数の本体。
-priv enum Body {
-  Native((Array[Expr], Ctx) -> Val raise Fail)
-  /// 実装していないが、xlsx の接頭辞を外して読み、付けて書くために載せる名前。呼べば #NAME?
-  Unimplemented
-}
-
-///|
 priv struct FnSpec {
   name : String
   params : Params
@@ -142,7 +134,7 @@ priv struct FnSpec {
   varies_by_cell : Bool
   /// 行の見え方（Env の row_visibility）を読む（SUBTOTAL、AGGREGATE）。行を隠すか見せたときに計算し直す式を選ぶのに使う
   reads_row_visibility : Bool
-  body : Body
+  body : (Array[Expr], Ctx) -> Val raise Fail
 }
 
 ///|
@@ -150,7 +142,7 @@ priv struct FnSpec {
 fn spec(
   name : String,
   params : Params,
-  body : Body,
+  body : (Array[Expr], Ctx) -> Val raise Fail,
   prefix~ : Prefix = Plain,
   volatility~ : Volatility = Stable,
   returns_ref~ : Bool = false,
@@ -180,23 +172,23 @@ fn spec(
 fn by_name(
   name : String,
   f : (String, Array[Expr], Ctx) -> Val raise Fail,
-) -> Body {
-  Native((args, ctx) => f(name, args, ctx))
+) -> (Array[Expr], Ctx) -> Val raise Fail {
+  (args, ctx) => f(name, args, ctx)
 }
 
 ///|
-/// 実装していないが、xlsx の接頭辞のために載せる名前。
+/// 実装していないが、xlsx の式で接頭辞を外して読み、付けて書くために、接頭辞だけを持つ名前。呼べば #NAME?。
 /// 根拠は Prefix と同じ [MS-XLSX] の表
-fn unimplemented_specs() -> Array[FnSpec] {
+let unimplemented_prefixes : Map[String, Prefix] = Map::from_array(
   [
     ..[
       "COPILOT", "FIELDVALUE", "FILTERXML", "FORECAST.ETS", "FORECAST.ETS.CONFINT",
       "FORECAST.ETS.SEASONALITY", "FORECAST.ETS.STAT", "LONGTEXT", "PQSOURCE", "PYTHON_STR",
       "PYTHON_TYPE", "PYTHON_TYPENAME", "QUERYSTRING", "SINGLE", "WEBSERVICE",
-    ].map(n => spec(n, Unchecked, Unimplemented, prefix=Xlfn)),
-    spec("PY", Unchecked, Unimplemented, prefix=Xlws),
-  ]
-}
+    ].map(n => (n, Xlfn)),
+    ("PY", Xlws),
+  ],
+)
 
 ///|
 /// 全部の関数の仕様の控え。初めて引いたときに作る（registry）。
@@ -206,7 +198,7 @@ fn unimplemented_specs() -> Array[FnSpec] {
 let registry_cache : Ref[Map[String, FnSpec]?] = Ref(None)
 
 ///|
-/// 全部の関数の仕様。名前は大文字。同じ名前が 2 度あれば、作るときに止まる。
+/// 実装した関数の仕様。名前は大文字。同じ名前が 2 度あるか、unimplemented_prefixes にもあれば、作るときに止まる。
 fn registry() -> Map[String, FnSpec] {
   if registry_cache.val is Some(m) {
     return m
@@ -236,10 +228,9 @@ fn registry() -> Map[String, FnSpec] {
       stats_specs(),
       text_specs(),
       bytes_specs(),
-      unimplemented_specs(),
     ] {
     for s in specs {
-      if m.contains(s.name) {
+      if m.contains(s.name) || unimplemented_prefixes.contains(s.name) {
         abort("関数の仕様が 2 つある: \{s.name}")
       }
       m.set(s.name, s)
@@ -250,29 +241,16 @@ fn registry() -> Map[String, FnSpec] {
 }
 
 ///|
-/// 実装した関数の仕様。実装していない名前と、接頭辞のためだけに載せた名前は None。
-fn implemented_spec(name : String) -> FnSpec? {
-  match registry().get(name) {
-    Some({ body: Native(_), .. } as s) => Some(s)
-    _ => None
-  }
-}
-
-///|
 /// 実装した関数の名前（大文字）。画面が式を打つときの候補に使う。
 pub fn implemented_function_names() -> Array[String] {
-  registry()
-  .values()
-  .filter(s => s.body is Native(_))
-  .map(s => s.name)
-  .collect()
+  registry().keys().collect()
 }
 
 ///|
 /// 関数の引数名の並びを返す。名前は大文字で引く。文書と照らした名前が無ければ None。
 /// 返す配列は写しで、書き換えても仕様は変わらない。
 pub fn function_args(name : String) -> Array[String]? {
-  match implemented_spec(name) {
+  match registry().get(name) {
     Some({ params: Documented(ps), .. }) => Some(ps.copy())
     _ => None
   }
