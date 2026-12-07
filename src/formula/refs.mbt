@@ -129,12 +129,13 @@ fn Expr::each_node_reading(
 ///|
 /// 関数 name の i 番目（0 から）の引数が、参照の位置だけを使い、値を読まないか（FnSpec の position_args）。
 fn position_only(name : String, args : Array[Expr], i : Int32) -> Bool {
-  match registry().get(name) {
-    Some({ position_args: First, .. }) => i == 0
-    Some({ position_args: All, .. }) => true
-    Some({ position_args: CellInfo, .. }) =>
+  guard registry().get(name) is Some(s) else { return false }
+  match s.position_args {
+    NoArgs => false
+    First => i == 0
+    All => true
+    CellInfo =>
       i == 1 && !(args.get(0) is Some(Text(t)) && t.to_lower() == "contents")
-    _ => false
   }
 }
 
@@ -307,8 +308,8 @@ pub fn Expr::sheet_names(self : Expr) -> Array[(String, String)] {
 
 ///|
 /// Excel が揮発性とする関数の名前の控え。初めて引いたときに registry から作る。
-/// WHY 控える: text_may_be_excel_volatile は開くときに式のセルごとに呼ばれる。毎回 registry の全部をたどる形は、レビューで
-/// release の 10 万回を測ると、前の 9 件の配列の約 10 倍（24 ms と 233 ms）遅かった（2026-12-07）
+/// WHY 控える: text_may_be_excel_volatile は開くときに式のセルごとに呼ばれる。毎回 registry の全部をたどると、
+/// release で 10 万回に 233 ms かかった（2026-12-07）
 let excel_volatile_cache : Ref[Array[String]?] = Ref(None)
 
 ///|

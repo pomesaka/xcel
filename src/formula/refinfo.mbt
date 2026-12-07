@@ -12,7 +12,6 @@ fn refinfo_specs() -> Array[FnSpec] {
       "HYPERLINK",
       Documented(["link_location", "[friendly_name]"]),
       Native((args, ctx) => {
-        check_argc(args, 1, 2)
         let link = value_arg(args, 0, ctx)
         Scalar(if absent(args, 1) { link } else { value_arg(args, 1, ctx) })
       }),
@@ -24,7 +23,6 @@ fn refinfo_specs() -> Array[FnSpec] {
       "AREAS",
       Documented(["reference"]),
       Native((args, ctx) => {
-        check_argc(args, 1, 1)
         match eval(args[0], ctx) {
           Ref(_, _) => num(1.0)
           Refs(_, rs) => num(rs.length().to_double())
@@ -42,7 +40,6 @@ fn refinfo_specs() -> Array[FnSpec] {
       "TRIMRANGE",
       Documented(["range", "[trim_rows]", "[trim_cols]"]),
       Native((args, ctx) => {
-        check_argc(args, 1, 3)
         let mode = (i : Int32) => {
           let m = if absent(args, i) {
             3
@@ -65,7 +62,6 @@ fn refinfo_specs() -> Array[FnSpec] {
       "PERCENTOF",
       Documented(["data_subset", "data_all"]),
       Native((args, ctx) => {
-        check_argc(args, 2, 2)
         let part = sum_of(numbers_of([args[0]], ctx))
         let all = sum_of(numbers_of([args[1]], ctx))
         if all == 0.0 {
@@ -83,7 +79,6 @@ fn refinfo_specs() -> Array[FnSpec] {
       "INFO",
       Documented(["type_text"]),
       Native((args, ctx) => {
-        check_argc(args, 1, 1)
         match text_arg(args, 0, ctx).to_lower() {
           "numfile" => num((ctx.env.sheet_names)().length().to_double())
           "recalc" => Scalar(Text("Automatic"))

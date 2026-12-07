@@ -9,7 +9,6 @@ fn math_specs() -> Array[FnSpec] {
       "TRUNC",
       Documented(["number", "[num_digits]"]),
       Native((args, ctx) => {
-        check_argc(args, 1, 2)
         let x = num_arg(args, 0, ctx)
         let d = if absent(args, 1) {
           0
@@ -23,26 +22,15 @@ fn math_specs() -> Array[FnSpec] {
       "SIGN",
       Documented(["number"]),
       Native((args, ctx) => {
-        check_argc(args, 1, 1)
         let x = num_arg(args, 0, ctx)
         num(if x > 0.0 { 1.0 } else if x < 0.0 { -1.0 } else { 0.0 })
       }),
     ),
-    spec(
-      "PI",
-      Documented([]),
-      Native((args, _) => {
-        check_argc(args, 0, 0)
-        num(@math.PI)
-      }),
-    ),
+    spec("PI", Documented([]), Native((_, _) => num(@math.PI))),
     spec(
       "EXP",
       Documented(["number"]),
-      Native((args, ctx) => {
-        check_argc(args, 1, 1)
-        num(@math.exp(num_arg(args, 0, ctx)))
-      }),
+      Native((args, ctx) => num(@math.exp(num_arg(args, 0, ctx)))),
     ),
     spec("LN", Documented(["number"]), by_name("LN", impl_ln)),
     spec("LOG10", Documented(["number"]), by_name("LOG10", impl_ln)),
@@ -50,7 +38,6 @@ fn math_specs() -> Array[FnSpec] {
       "LOG",
       Documented(["number", "[base]"]),
       Native((args, ctx) => {
-        check_argc(args, 1, 2)
         let x = positive(num_arg(args, 0, ctx))
         let base = positive(opt_num(args, 1, 10.0, ctx))
         if base == 1.0 {
@@ -105,7 +92,6 @@ fn math_specs() -> Array[FnSpec] {
       "ACOSH",
       Documented(["number"]),
       Native((args, ctx) => {
-        check_argc(args, 1, 1)
         let x = num_arg(args, 0, ctx)
         if x < 1.0 {
           raise Fail(Num)
@@ -117,7 +103,6 @@ fn math_specs() -> Array[FnSpec] {
       "ATANH",
       Documented(["number"]),
       Native((args, ctx) => {
-        check_argc(args, 1, 1)
         let x = num_arg(args, 0, ctx)
         if x <= -1.0 || x >= 1.0 {
           raise Fail(Num)
@@ -131,7 +116,6 @@ fn math_specs() -> Array[FnSpec] {
       "ATAN2",
       Documented(["x_num", "y_num"]),
       Native((args, ctx) => {
-        check_argc(args, 2, 2)
         let x = num_arg(args, 0, ctx)
         let y = num_arg(args, 1, ctx)
         if x == 0.0 && y == 0.0 {
@@ -150,7 +134,6 @@ fn math_specs() -> Array[FnSpec] {
       "ACOT",
       Documented(["number"]),
       Native((args, ctx) => {
-        check_argc(args, 1, 1)
         num(@math.PI / 2.0 - @math.atan(num_arg(args, 0, ctx)))
       }),
       prefix=Xlfn,
@@ -159,7 +142,6 @@ fn math_specs() -> Array[FnSpec] {
       "ACOTH",
       Documented(["number"]),
       Native((args, ctx) => {
-        check_argc(args, 1, 1)
         let x = num_arg(args, 0, ctx)
         if x.abs() <= 1.0 {
           raise Fail(Num)
@@ -171,18 +153,12 @@ fn math_specs() -> Array[FnSpec] {
     spec(
       "DEGREES",
       Documented(["angle"]),
-      Native((args, ctx) => {
-        check_argc(args, 1, 1)
-        num(num_arg(args, 0, ctx) * 180.0 / @math.PI)
-      }),
+      Native((args, ctx) => num(num_arg(args, 0, ctx) * 180.0 / @math.PI)),
     ),
     spec(
       "RADIANS",
       Documented(["angle"]),
-      Native((args, ctx) => {
-        check_argc(args, 1, 1)
-        num(num_arg(args, 0, ctx) * @math.PI / 180.0)
-      }),
+      Native((args, ctx) => num(num_arg(args, 0, ctx) * @math.PI / 180.0)),
     ),
     spec("EVEN", Documented(["number"]), by_name("EVEN", impl_even)),
     spec("ODD", Documented(["number"]), by_name("ODD", impl_even)),
@@ -207,7 +183,6 @@ fn math_specs() -> Array[FnSpec] {
       "COMBINA",
       Documented(["number", "number_chosen"]),
       Native((args, ctx) => {
-        check_argc(args, 2, 2)
         let n = num_arg(args, 0, ctx).floor()
         let k = num_arg(args, 1, ctx).floor()
         if n < 0.0 || k < 0.0 || (n == 0.0 && k > 0.0) {
@@ -221,7 +196,6 @@ fn math_specs() -> Array[FnSpec] {
       "PERMUTATIONA",
       Documented(["number", "number-chosen"]),
       Native((args, ctx) => {
-        check_argc(args, 2, 2)
         let n = num_arg(args, 0, ctx).floor()
         let k = num_arg(args, 1, ctx).floor()
         if n < 0.0 || k < 0.0 {
@@ -249,7 +223,6 @@ fn math_specs() -> Array[FnSpec] {
       "QUOTIENT",
       Documented(["numerator", "denominator"]),
       Native((args, ctx) => {
-        check_argc(args, 2, 2)
         let n = num_arg(args, 0, ctx)
         let d = num_arg(args, 1, ctx)
         if d == 0.0 {
@@ -319,7 +292,6 @@ fn math_specs() -> Array[FnSpec] {
 /// 根拠: LN の文書（正の実数の自然対数）、LOG の文書（base を省くと 10）
 /// （https://support.microsoft.com/en-us/office/log-function-4e82f196-1ca9-4747-8fb0-6c4a3abb3280）
 fn impl_ln(name : String, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
-  check_argc(args, 1, 1)
   let x = positive(num_arg(args, 0, ctx))
   num(if name == "LN" { @math.ln(x) } else { @math.log10(x) })
 }
@@ -327,7 +299,6 @@ fn impl_ln(name : String, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
 ///|
 /// ASIN、ACOS。
 fn impl_asin(name : String, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
-  check_argc(args, 1, 1)
   let x = num_arg(args, 0, ctx)
   if x < -1.0 || x > 1.0 {
     raise Fail(Num)
@@ -338,7 +309,6 @@ fn impl_asin(name : String, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
 ///|
 /// COT、CSC、SEC、COTH、CSCH、SECH。
 fn impl_cot(name : String, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
-  check_argc(args, 1, 1)
   let x = num_arg(args, 0, ctx)
   let d = match name {
     "COT" => @math.tan(x)
@@ -359,7 +329,6 @@ fn impl_cot(name : String, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
 /// 根拠: EVEN の文書「0 から遠い方の偶数に切り上げる」
 /// （https://support.microsoft.com/en-us/office/even-function-197b5f06-c795-4c1e-8696-3c3b8a646cf9）
 fn impl_even(name : String, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
-  check_argc(args, 1, 1)
   let x = num_arg(args, 0, ctx)
   let a = @core.round15(x.abs()).ceil()
   let r = if name == "EVEN" {
@@ -381,7 +350,6 @@ fn impl_even(name : String, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
 /// 根拠: FACT の文書「整数でなければ切り捨て、負なら #NUM!」
 /// （https://support.microsoft.com/en-us/office/fact-function-ca8588c2-15f2-41c0-8e8c-c11bd471a4f3）
 fn impl_fact(name : String, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
-  check_argc(args, 1, 1)
   let x = num_arg(args, 0, ctx).floor()
   if x < 0.0 {
     raise Fail(Num)
@@ -404,7 +372,6 @@ fn impl_fact(name : String, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
 /// 根拠: COMBIN の文書「引数は切り捨て。number が 0 より小さいか、number_chosen が 0 より小さいか
 /// number より大きければ #NUM!」（https://support.microsoft.com/en-us/office/combin-function-12a3f276-0a21-423a-8de6-06990aaf638a）
 fn impl_combin(name : String, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
-  check_argc(args, 2, 2)
   let n = num_arg(args, 0, ctx).floor()
   let k = num_arg(args, 1, ctx).floor()
   // 根拠: PERMUT の文書「number が 0 以下か number_chosen が負、number が number_chosen より小さければ #NUM!」
@@ -480,7 +447,6 @@ fn impl_sumx2my2(
 /// （https://support.microsoft.com/en-us/office/ceiling-function-0a5cd7c8-0720-4f0a-bd2c-c943e510899f）
 /// 根拠: FLOOR の文書（https://support.microsoft.com/en-us/office/floor-function-14bb497c-24f2-4e04-b327-b0b4de5a8886）
 fn impl_ceiling(name : String, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
-  check_argc(args, 2, 2)
   let x = num_arg(args, 0, ctx)
   let sig = num_arg(args, 1, ctx)
   if x > 0.0 && sig < 0.0 {
@@ -507,7 +473,6 @@ fn impl_ceiling_precise(
   args : Array[Expr],
   ctx : Ctx,
 ) -> Val raise Fail {
-  check_argc(args, 1, 2)
   let x = num_arg(args, 0, ctx)
   let sig = opt_num(args, 1, 1.0, ctx).abs()
   if sig == 0.0 {
@@ -535,7 +500,6 @@ fn unary(
   ctx : Ctx,
   f : (Double) -> Double,
 ) -> Val raise Fail {
-  check_argc(args, 1, 1)
   num(f(num_arg(args, 0, ctx)))
 }
 

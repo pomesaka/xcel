@@ -47,7 +47,6 @@ fn transpose(g : Array[Array[@core.Value]]) -> Array[Array[@core.Value]] {
 /// FIXME: rows か columns が 0 のときの #CALC! と、負のときの #VALUE! は、実機で確かめていない。
 /// 大きさの上限はシートの行と列の数にしている。
 fn fn_sequence(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
-  check_argc(args, 1, 4)
   let h = num_arg(args, 0, ctx).floor()
   let w = opt_num(args, 1, 1.0, ctx).floor()
   let start = opt_num(args, 2, 1.0, ctx)
@@ -93,7 +92,6 @@ fn same_line(a : Array[@core.Value], b : Array[@core.Value]) -> Bool {
 /// 根拠: UNIQUE の文書（https://support.microsoft.com/en-us/office/unique-function-c5ab87fd-30a3-4ce9-9d1a-40204fb85e1e）。
 /// FIXME: 文字列の大文字小文字を区別しないことは、実機で確かめていない。
 fn fn_unique(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
-  check_argc(args, 1, 3)
   let g = array_arg(args, 0, ctx)
   let by_col = !absent(args, 1) && bool_arg(args, 1, ctx)
   let once = !absent(args, 2) && bool_arg(args, 2, ctx)
@@ -115,7 +113,6 @@ fn fn_unique(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
 /// 根拠: FILTER の文書「include の大きさが合わなければ #VALUE!。空の結果は #CALC!」
 /// （https://support.microsoft.com/en-us/office/filter-function-f4f7cb66-82eb-4767-8f7c-4877ad80c759）。
 fn fn_filter(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
-  check_argc(args, 2, 3)
   let g = array_arg(args, 0, ctx)
   let inc = array_arg(args, 1, ctx)
   let h = g.length()
@@ -193,7 +190,6 @@ fn sort_lines(
 /// FIXME: sort_order が 1 つの値なら全部の鍵に当て、数が sort_index と合わなければ #VALUE! にした。
 /// 文書に無く、実機で確かめていない
 fn fn_sort(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
-  check_argc(args, 1, 4)
   let g = array_arg(args, 0, ctx)
   let by_col = !absent(args, 3) && bool_arg(args, 3, ctx)
   let lines = if by_col { transpose(g) } else { g }

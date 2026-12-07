@@ -13,7 +13,6 @@ fn info_specs() -> Array[FnSpec] {
       "ISFORMULA",
       Documented(["reference"]),
       Native((args, ctx) => {
-        check_argc(args, 1, 1)
         let (s, r) = ref_arg(args, 0, ctx)
         Scalar(Bool((ctx.env.cell_formula)(s, r.start) is Some(_)))
       }),
@@ -27,7 +26,6 @@ fn info_specs() -> Array[FnSpec] {
       "FORMULATEXT",
       Documented(["reference"]),
       Native((args, ctx) => {
-        check_argc(args, 1, 1)
         let (s, r) = ref_arg(args, 0, ctx)
         match (ctx.env.cell_formula)(s, r.start) {
           Some(e) => Scalar(Text("=" + display_formula(e.to_formula())))
@@ -45,7 +43,6 @@ fn info_specs() -> Array[FnSpec] {
       "PHONETIC",
       Documented(["reference"]),
       Native((args, ctx) => {
-        check_argc(args, 1, 1)
         match eval(args[0], ctx) {
           Ref(s, r) =>
             match (ctx.env.cell_phonetic)(s, r.start) {
@@ -70,7 +67,6 @@ fn info_specs() -> Array[FnSpec] {
       "SHEETS",
       Documented(["[reference]"]),
       Native((args, ctx) => {
-        check_argc(args, 0, 1)
         if absent(args, 0) {
           num((ctx.env.sheet_names)().length().to_double())
         } else {
@@ -95,7 +91,6 @@ fn info_specs() -> Array[FnSpec] {
       "ISOWEEKNUM",
       Documented(["date"]),
       Native((args, ctx) => {
-        check_argc(args, 1, 1)
         num(iso_week(date_serial_arg(args, 0, ctx)).to_double())
       }),
       prefix=Xlfn,
@@ -111,7 +106,6 @@ fn info_specs() -> Array[FnSpec] {
       "DAYS360",
       Documented(["start_date", "end_date", "[method]"]),
       Native((args, ctx) => {
-        check_argc(args, 2, 3)
         let s = date_of(date_serial_arg(args, 0, ctx))
         let e = date_of(date_serial_arg(args, 1, ctx))
         let euro = !absent(args, 2) && bool_arg(args, 2, ctx)
@@ -124,7 +118,6 @@ fn info_specs() -> Array[FnSpec] {
       "TIMEVALUE",
       Documented(["time_text"]),
       Native((args, ctx) => {
-        check_argc(args, 1, 1)
         match value_arg(args, 0, ctx) {
           Text(s) =>
             match parse_datetime_text(s.trim(chars=" ").to_owned(), ctx.env) {
@@ -141,7 +134,6 @@ fn info_specs() -> Array[FnSpec] {
       "CHAR",
       Documented(["number"]),
       Native((args, ctx) => {
-        check_argc(args, 1, 1)
         let k = num_arg(args, 0, ctx).floor()
         if k < 1.0 || k > 255.0 {
           raise Fail(Value)
@@ -157,7 +149,6 @@ fn info_specs() -> Array[FnSpec] {
       "CODE",
       Documented(["text"]),
       Native((args, ctx) => {
-        check_argc(args, 1, 1)
         let s = text_arg(args, 0, ctx)
         guard s.iter().next() is Some(c) else { raise Fail(Value) }
         num(unicode_to_ansi(c.to_int()).to_double())
@@ -169,7 +160,6 @@ fn info_specs() -> Array[FnSpec] {
       "CLEAN",
       Documented(["text"]),
       Native((args, ctx) => {
-        check_argc(args, 1, 1)
         let buf = StringBuilder()
         for c in text_arg(args, 0, ctx) {
           if c.to_int() >= 32 {
@@ -185,7 +175,6 @@ fn info_specs() -> Array[FnSpec] {
       "REPLACE",
       Documented(["old_text", "start_num", "num_chars", "new_text"]),
       Native((args, ctx) => {
-        check_argc(args, 4, 4)
         let s = text_arg(args, 0, ctx).to_array()
         let start = int_arg(args, 1, ctx)
         let count = int_arg(args, 2, ctx)
@@ -207,7 +196,6 @@ fn info_specs() -> Array[FnSpec] {
       "T",
       Documented(["value"]),
       Native((args, ctx) => {
-        check_argc(args, 1, 1)
         let v = match eval(args[0], ctx) {
           Ref(s, r) if !ctx.array => need(cell_value(ctx, s, r.start))
           v => need(scalar(v, ctx, arg=args[0]))
@@ -224,7 +212,6 @@ fn info_specs() -> Array[FnSpec] {
       "N",
       Documented(["value"]),
       Native((args, ctx) => {
-        check_argc(args, 1, 1)
         match value_arg(args, 0, ctx) {
           Number(x) => num(x)
           Bool(x) => num(if x { 1.0 } else { 0.0 })
@@ -238,7 +225,6 @@ fn info_specs() -> Array[FnSpec] {
       "UNICHAR",
       Documented(["number"]),
       Native((args, ctx) => {
-        check_argc(args, 1, 1)
         let k = num_arg(args, 0, ctx).floor()
         if k < 1.0 || k > 1114111.0 {
           raise Fail(Value)
@@ -256,7 +242,6 @@ fn info_specs() -> Array[FnSpec] {
       "UNICODE",
       Documented(["text"]),
       Native((args, ctx) => {
-        check_argc(args, 1, 1)
         guard text_arg(args, 0, ctx).iter().next() is Some(c) else {
           raise Fail(Value)
         }
@@ -270,7 +255,6 @@ fn info_specs() -> Array[FnSpec] {
       "FIXED",
       Documented(["number", "[decimals]", "[no_commas]"]),
       Native((args, ctx) => {
-        check_argc(args, 1, 3)
         let x = num_arg(args, 0, ctx)
         let d = if absent(args, 1) {
           2
@@ -306,7 +290,6 @@ fn info_specs() -> Array[FnSpec] {
       "ISREF",
       Documented(["value"]),
       Native((args, ctx) => {
-        check_argc(args, 1, 1)
         let r = eval(args[0], ctx)
         // FIXME: 範囲の和と 3D 参照を TRUE にしたのは文書に無い（参照の集まりなので参照とみなした）
         Scalar(Bool(r is (Ref(_, _) | Refs(_, _) | Ref3d(_, _))))
@@ -319,7 +302,6 @@ fn info_specs() -> Array[FnSpec] {
       "TYPE",
       Documented(["value"]),
       Native((args, ctx) => {
-        check_argc(args, 1, 1)
         let v = eval(args[0], ctx)
         let t = match v {
           Arr(_) => 64
@@ -349,7 +331,6 @@ fn info_specs() -> Array[FnSpec] {
       "ERROR.TYPE",
       Documented(["error_val"]),
       Native((args, ctx) => {
-        check_argc(args, 1, 1)
         match arg_value(args[0], ctx) {
           Error(e) =>
             num(
@@ -375,7 +356,6 @@ fn info_specs() -> Array[FnSpec] {
       "TRANSPOSE",
       Documented(["array"]),
       Native((args, ctx) => {
-        check_argc(args, 1, 1)
         let g = grid_arg(args, 0, ctx)
         let h = g.length()
         let w = g[0].length()
@@ -397,7 +377,6 @@ fn info_specs() -> Array[FnSpec] {
 /// FIXME: グラフのシートなどのワークシートでないシートも数えるが、ブックのモデルはワークシートだけを持つ。
 /// 文字でも参照でもない値（数など）は、その文字の名前のシートとして探す（実機で確かめていない）
 fn impl_sheet(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
-  check_argc(args, 0, 1)
   let name = if absent(args, 0) {
     ctx.env.sheet
   } else {
@@ -419,7 +398,6 @@ fn impl_sheet(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
 /// 火曜〜土曜、17 は日曜）で、1 月 1 日を含む週を第 1 週とする。21 は ISO 8601 の週。ほかは #NUM!。
 /// 根拠: WEEKNUM の文書（https://support.microsoft.com/en-us/office/weeknum-function-e5c43a03-b4ab-426c-b411-b18c13c75340）。
 fn fn_weeknum(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
-  check_argc(args, 1, 2)
   let s = date_serial_arg(args, 0, ctx)
   let t = if absent(args, 1) { 1 } else { int_trunc(num_arg(args, 1, ctx)) }
   // 週の始まりの曜日（0 が日曜）
@@ -520,7 +498,6 @@ fn days360(s : @core.Date, e : @core.Date, euro : Bool) -> Int32 {
 /// 根拠: YEARFRAC の文書（https://support.microsoft.com/en-us/office/yearfrac-function-3844141e-c76d-4143-82b6-208454ddc6a8）。
 /// FIXME: basis 1 の、2 年以上にまたがるときの年の長さ（またがる年の日数の平均）は文書に無く、実機で確かめていない
 fn fn_yearfrac(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
-  check_argc(args, 2, 3)
   // basis を日付より先に読み、範囲も先に確かめる。根拠: Excel が保存した値。公開のテストのブック（pycel の
   // tests/fixtures/yearfrac.xlsx）で、basis が範囲の外か論理値で日付がエラー値の式は、basis の誤り（#NUM! か #VALUE!）だった
   // （2026-12-06 に確かめた）。文書に順は書かれていない
@@ -714,7 +691,6 @@ fn fixed_text(x : Double, d : Int32, commas : Bool) -> String {
 /// （https://support.microsoft.com/en-us/office/numbervalue-function-1b05c8cf-2bfa-4437-af70-596c7ea7d879）。
 /// FIXME: 区切りを省いたときは Excel では今のロケールの区切りを使う。ここでは en-US に固定している
 fn fn_numbervalue(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
-  check_argc(args, 1, 3)
   let text = text_arg(args, 0, ctx)
   let first = (i : Int32, default : Char) => {
     if absent(args, i) {
@@ -788,7 +764,6 @@ fn fn_numbervalue(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
 /// 根拠: ADDRESS の文書（https://support.microsoft.com/en-us/office/address-function-d0c26c0d-3991-446b-8de4-ab46431d4f89）。
 /// FIXME: 行と列の番号が範囲の外のときと、abs_num が 1〜4 の外のときの #VALUE! は文書に無く、実機で確かめていない
 fn fn_address(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
-  check_argc(args, 2, 5)
   let row = int_trunc(num_arg(args, 0, ctx))
   let col = int_trunc(num_arg(args, 1, ctx))
   let abs = if absent(args, 2) { 1 } else { int_trunc(num_arg(args, 2, ctx)) }

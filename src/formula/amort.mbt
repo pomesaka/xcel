@@ -22,7 +22,6 @@ priv struct Asset {
 
 ///|
 fn asset_args(args : Array[Expr], ctx : Ctx) -> Asset raise Fail {
-  check_argc(args, 6, 7)
   let cost = num_arg(args, 0, ctx)
   let purchased = date_serial_arg(args, 1, ctx)
   let first_end = date_serial_arg(args, 2, ctx)

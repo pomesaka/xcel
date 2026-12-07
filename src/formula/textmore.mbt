@@ -40,10 +40,7 @@ fn text_specs() -> Array[FnSpec] {
     spec(
       "ENCODEURL",
       Documented(["text"]),
-      Native((args, ctx) => {
-        check_argc(args, 1, 1)
-        Scalar(Text(encode_url(text_arg(args, 0, ctx))))
-      }),
+      Native((args, ctx) => Scalar(Text(encode_url(text_arg(args, 0, ctx))))),
     ),
   ]
 }
@@ -65,7 +62,6 @@ fn regex_icase(args : Array[Expr], i : Int32, ctx : Ctx) -> Bool raise Fail {
 /// 方言は PCRE2（regex.mbt）。読めない pattern は #VALUE!（FIXME: 文書に無く、実機で確かめていない）。
 /// text に配列や範囲を渡すと、配列の評価では要素ごとに計算する（持ち上げ、call_lifted）。
 fn fn_regextest(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
-  check_argc(args, 2, 3)
   let text = text_arg(args, 0, ctx)
   let re = Regex::parse(text_arg(args, 1, ctx), regex_icase(args, 2, ctx))
   Scalar(Bool(re.find_from(text.to_array(), 0) is Some(_)))
@@ -78,7 +74,6 @@ fn fn_regextest(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
 /// FIXME: 文書に無く、実機で確かめていない決め: 一致しなければ #N/A。1 は縦に、2 は横に並べる。2 で合わなかった組は ""、
 /// 組の無い式で 2 なら #N/A。return_mode が 0 から 2 のほかなら #VALUE!
 fn fn_regexextract(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
-  check_argc(args, 2, 4)
   let text = text_arg(args, 0, ctx).to_array()
   let pattern = text_arg(args, 1, ctx)
   let mode = opt_num(args, 2, 0.0, ctx).floor()
@@ -119,7 +114,6 @@ fn fn_regexextract(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
 /// FIXME: 文書に無く、実機で確かめていない決め: 一致が無いか、occurrence の回が無ければ text をそのまま返す。
 /// 無い組と、後ろが数字でも `{` でも `$` でもない `$` は #VALUE!（PCRE2 の置き換えのエラー）
 fn fn_regexreplace(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
-  check_argc(args, 3, 5)
   let text = text_arg(args, 0, ctx).to_array()
   let pattern = text_arg(args, 1, ctx)
   let replacement = text_arg(args, 2, ctx).to_array()
@@ -215,7 +209,6 @@ fn expand_replacement(
 /// （https://learn.microsoft.com/en-us/openspecs/office_standards/ms-oi29500/8c4980c3-abb2-44b8-8791-0b5b00c8546a）。
 /// FIXME: 通貨の記号は言語の設定で変わる（日本語なら ¥）。ここでは FIXED や TEXT と同じく en-US の $ にした
 fn fn_dollar(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
-  check_argc(args, 1, 2)
   let x = num_arg(args, 0, ctx)
   let d = if absent(args, 1) { 2 } else { int_trunc(num_arg(args, 1, ctx)) }
   if d > 127 {
@@ -261,7 +254,6 @@ fn value_as_text(v : @core.Value, strict : Bool) -> String {
 /// 根拠: VALUETOTEXT の文書「0 は一般の表示の形と同じ文字、1 は文字を引用符で囲む（論理値、数、エラー値は囲まない）。
 /// format が 0 と 1 のほかなら #VALUE!」（https://support.microsoft.com/en-us/office/valuetotext-function-5fff61a2-301a-4ab2-9ffa-0a5242a08fea）
 fn fn_valuetotext(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
-  check_argc(args, 1, 2)
   let strict = to_text_format(args, 1, ctx)
   // エラー値も文字にするので、エラーをそのまま通す lift1 は使わない
   match operand(eval(args[0], ctx), ctx) {
@@ -280,7 +272,6 @@ fn fn_valuetotext(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
 /// FIXME: 文書の Remarks は 1 で入力と同じ形の配列を返すと書き、例は 1 つの文字を返している。例に合わせた。
 /// 空のセルは、どちらの形でも何も書かない（実機で確かめていない）
 fn fn_arraytotext(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
-  check_argc(args, 1, 2)
   let strict = to_text_format(args, 1, ctx)
   let rows = grid_arg(args, 0, ctx)
   let buf = StringBuilder()

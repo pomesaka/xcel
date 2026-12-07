@@ -11,7 +11,6 @@ fn finance_specs() -> Array[FnSpec] {
       "PMT",
       Documented(["rate", "nper", "pv", "[fv]", "[type]"]),
       Native((args, ctx) => {
-        check_argc(args, 3, 5)
         num(
           pmt(
             num_arg(args, 0, ctx),
@@ -28,7 +27,6 @@ fn finance_specs() -> Array[FnSpec] {
       "FV",
       Documented(["rate", "nper", "pmt", "[pv]", "[type]"]),
       Native((args, ctx) => {
-        check_argc(args, 3, 5)
         num(
           fv(
             num_arg(args, 0, ctx),
@@ -45,7 +43,6 @@ fn finance_specs() -> Array[FnSpec] {
       "PV",
       Documented(["rate", "nper", "pmt", "[fv]", "[type]"]),
       Native((args, ctx) => {
-        check_argc(args, 3, 5)
         let r = num_arg(args, 0, ctx)
         let n = num_arg(args, 1, ctx)
         let p = num_arg(args, 2, ctx)
@@ -64,7 +61,6 @@ fn finance_specs() -> Array[FnSpec] {
       "NPER",
       Documented(["rate", "pmt", "pv", "[fv]", "[type]"]),
       Native((args, ctx) => {
-        check_argc(args, 3, 5)
         let r = num_arg(args, 0, ctx)
         let p = num_arg(args, 1, ctx)
         let v = num_arg(args, 2, ctx)
@@ -140,7 +136,6 @@ fn finance_specs() -> Array[FnSpec] {
       "XNPV",
       Documented(["rate", "values", "dates"]),
       Native((args, ctx) => {
-        check_argc(args, 3, 3)
         let r = num_arg(args, 0, ctx)
         let (vs, ds) = dated_values(args[1:].to_owned(), ctx)
         if r <= -1.0 {
@@ -162,7 +157,6 @@ fn finance_specs() -> Array[FnSpec] {
       "MIRR",
       Documented(["values", "finance_rate", "reinvest_rate"]),
       Native((args, ctx) => {
-        check_argc(args, 3, 3)
         let xs = numbers_of(args[0:1].to_owned(), ctx)
         let fr = num_arg(args, 1, ctx)
         let rr = num_arg(args, 2, ctx)
@@ -188,7 +182,6 @@ fn finance_specs() -> Array[FnSpec] {
       "SLN",
       Documented(["cost", "salvage", "life"]),
       Native((args, ctx) => {
-        check_argc(args, 3, 3)
         let life = num_arg(args, 2, ctx)
         if life == 0.0 {
           raise Fail(Div0)
@@ -201,7 +194,6 @@ fn finance_specs() -> Array[FnSpec] {
       "SYD",
       Documented(["cost", "salvage", "life", "per"]),
       Native((args, ctx) => {
-        check_argc(args, 4, 4)
         let cost = num_arg(args, 0, ctx)
         let salvage = num_arg(args, 1, ctx)
         let life = num_arg(args, 2, ctx)
@@ -228,7 +220,6 @@ fn finance_specs() -> Array[FnSpec] {
       "EFFECT",
       Documented(["nominal_rate", "npery"]),
       Native((args, ctx) => {
-        check_argc(args, 2, 2)
         let r = num_arg(args, 0, ctx)
         let p = num_arg(args, 1, ctx).floor()
         if r <= 0.0 || p < 1.0 {
@@ -242,7 +233,6 @@ fn finance_specs() -> Array[FnSpec] {
       "NOMINAL",
       Documented(["effect_rate", "npery"]),
       Native((args, ctx) => {
-        check_argc(args, 2, 2)
         let r = num_arg(args, 0, ctx)
         let p = num_arg(args, 1, ctx).floor()
         if r <= 0.0 || p < 1.0 {
@@ -258,7 +248,6 @@ fn finance_specs() -> Array[FnSpec] {
       "PDURATION",
       Documented(["rate", "pv", "fv"]),
       Native((args, ctx) => {
-        check_argc(args, 3, 3)
         let r = num_arg(args, 0, ctx)
         let p = num_arg(args, 1, ctx)
         let f = num_arg(args, 2, ctx)
@@ -273,7 +262,6 @@ fn finance_specs() -> Array[FnSpec] {
       "RRI",
       Documented(["nper", "pv", "fv"]),
       Native((args, ctx) => {
-        check_argc(args, 3, 3)
         let n = num_arg(args, 0, ctx)
         let p = num_arg(args, 1, ctx)
         let f = num_arg(args, 2, ctx)
@@ -288,7 +276,6 @@ fn finance_specs() -> Array[FnSpec] {
       "ISPMT",
       Documented(["rate", "per", "nper", "pv"]),
       Native((args, ctx) => {
-        check_argc(args, 4, 4)
         let r = num_arg(args, 0, ctx)
         let per = num_arg(args, 1, ctx)
         let n = num_arg(args, 2, ctx)
@@ -303,7 +290,6 @@ fn finance_specs() -> Array[FnSpec] {
       "FVSCHEDULE",
       Documented(["principal", "schedule"]),
       Native((args, ctx) => {
-        check_argc(args, 2, 2)
         let mut p = num_arg(args, 0, ctx)
         for r in numbers_of(args[1:2].to_owned(), ctx) {
           p *= 1.0 + r
@@ -339,7 +325,6 @@ fn finance_specs() -> Array[FnSpec] {
 /// 根拠: IPMT の文書「per は 1 から nper の間でなければ #NUM!」
 /// （https://support.microsoft.com/en-us/office/ipmt-function-5cce0ad6-8402-4a41-8d29-61a0b054cb6f）
 fn impl_ipmt(name : String, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
-  check_argc(args, 4, 6)
   let r = num_arg(args, 0, ctx)
   let per = num_arg(args, 1, ctx)
   let n = num_arg(args, 2, ctx)
@@ -359,7 +344,6 @@ fn impl_ipmt(name : String, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
 /// start_period が end_period より大きい、type が 0 と 1 のほかなら #NUM!」
 /// （https://support.microsoft.com/en-us/office/cumipmt-function-61067bb0-9016-427d-b95b-1a752af0e606）
 fn impl_cumipmt(name : String, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
-  check_argc(args, 6, 6)
   let r = num_arg(args, 0, ctx)
   let n = num_arg(args, 1, ctx)
   let v = num_arg(args, 2, ctx)
@@ -392,7 +376,6 @@ fn impl_dollarde(
   args : Array[Expr],
   ctx : Ctx,
 ) -> Val raise Fail {
-  check_argc(args, 2, 2)
   num(
     dollar_fraction(
       name == "DOLLARDE",
@@ -466,7 +449,6 @@ fn ipmt(
 /// 根拠: RATE の文書「guess を省くと 10%。20 回で 0.0000001 に収まらなければ #NUM!」
 /// （https://support.microsoft.com/en-us/office/rate-function-9f665657-4a7e-4bb7-a030-83fc59e748ce）。
 fn fn_rate(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
-  check_argc(args, 3, 6)
   let n = num_arg(args, 0, ctx)
   let p = num_arg(args, 1, ctx)
   let v = num_arg(args, 2, ctx)
@@ -522,7 +504,6 @@ fn npv(r : Double, xs : Array[Double]) -> Double {
 /// （formulas のコーパス）。values が #N/A、#DIV/0! などを含む IRR はどれも #VALUE!、guess が数に読めない文字なら、
 /// 正の値の無い values でも #VALUE! だった。
 fn fn_irr(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
-  check_argc(args, 1, 2)
   let mut r = opt_num(args, 1, 0.1, ctx)
   let xs = numbers_of(args[0:1].to_owned(), ctx) catch {
     Fail(_) => raise Fail(Value)
@@ -590,7 +571,6 @@ fn xnpv(r : Double, vs : Array[Double], ds : Array[Double]) -> Double {
 /// （https://support.microsoft.com/en-us/office/xirr-function-de1242ec-6477-445b-b11b-a303ad9adc9d）。
 /// Excelと違う所: 文書の例の 0.373362535 に対し、xcel は根を詰めて 0.3733625335 を返す（9 桁目が違う）。
 fn fn_xirr(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
-  check_argc(args, 2, 3)
   let (vs, ds) = dated_values(args, ctx)
   if !vs.iter().any(x => x > 0.0) || !vs.iter().any(x => x < 0.0) {
     raise Fail(Num)
@@ -624,7 +604,6 @@ fn fn_xirr(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
 /// 根拠: DDB の文書「factor を省くと 2。引数はどれも正の数」
 /// （https://support.microsoft.com/en-us/office/ddb-function-519a7a37-8772-4c96-85c0-ed2c209717a5）。
 fn fn_ddb(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
-  check_argc(args, 4, 5)
   let cost = num_arg(args, 0, ctx)
   let salvage = num_arg(args, 1, ctx)
   let life = num_arg(args, 2, ctx)
@@ -657,7 +636,6 @@ fn fn_ddb(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
 /// 1 期目は month か月分、life+1 期目は残りの 12-month か月分。
 /// 根拠: DB の文書（https://support.microsoft.com/en-us/office/db-function-354e7d28-5f93-4ff1-8a52-eb4ee549d9d7）。
 fn fn_db(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
-  check_argc(args, 4, 5)
   let cost = num_arg(args, 0, ctx)
   let salvage = num_arg(args, 1, ctx)
   let life = num_arg(args, 2, ctx)
@@ -736,7 +714,6 @@ fn dollar_fraction(
 /// FIXME: 期の途中の分け方を文書の例（0 から 0.875）でだけ確かめた。エラーの条件（start が負、end が start より小さいか
 /// life より大きい、cost が負、salvage が cost より大きい、factor が 0 以下なら #NUM!）は、実機で確かめていない
 fn fn_vdb(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
-  check_argc(args, 5, 7)
   let cost = num_arg(args, 0, ctx)
   let salvage = num_arg(args, 1, ctx)
   let life = num_arg(args, 2, ctx)

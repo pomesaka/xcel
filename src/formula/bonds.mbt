@@ -312,7 +312,6 @@ fn bonds_specs() -> Array[FnSpec] {
         "settlement", "maturity", "rate", "yld", "redemption", "frequency", "[basis]",
       ]),
       Native((args, ctx) => {
-        check_argc(args, 6, 7)
         let bond = bond_args(args, 0, 1, 5, 6, ctx)
         let rate = nonnegative(num_arg(args, 2, ctx))
         let yld = nonnegative(num_arg(args, 3, ctx))
@@ -329,7 +328,6 @@ fn bonds_specs() -> Array[FnSpec] {
         "settlement", "maturity", "rate", "pr", "redemption", "frequency", "[basis]",
       ]),
       Native((args, ctx) => {
-        check_argc(args, 6, 7)
         let bond = bond_args(args, 0, 1, 5, 6, ctx)
         let rate = nonnegative(num_arg(args, 2, ctx))
         let pr = positive(num_arg(args, 3, ctx))
@@ -373,7 +371,6 @@ fn bonds_specs() -> Array[FnSpec] {
       "PRICEDISC",
       Documented(["settlement", "maturity", "discount", "redemption", "[basis]"]),
       Native((args, ctx) => {
-        check_argc(args, 4, 5)
         let (s, m) = dated_pair(args, ctx)
         let discount = positive(num_arg(args, 2, ctx))
         let redemption = positive(num_arg(args, 3, ctx))
@@ -426,7 +423,6 @@ fn bonds_specs() -> Array[FnSpec] {
       "ACCRINTM",
       Documented(["issue", "settlement", "rate", "par", "[basis]"]),
       Native((args, ctx) => {
-        check_argc(args, 4, 5)
         let (issue, s) = dated_pair(args, ctx)
         let rate = positive(num_arg(args, 2, ctx))
         let par = positive(num_arg(args, 3, ctx))
@@ -464,7 +460,6 @@ fn bonds_specs() -> Array[FnSpec] {
         "[calc_method]",
       ]),
       Native((args, ctx) => {
-        check_argc(args, 6, 8)
         let issue = date_serial_arg(args, 0, ctx)
         let first = date_serial_arg(args, 1, ctx)
         let settlement = date_serial_arg(args, 2, ctx)
@@ -514,7 +509,6 @@ fn impl_coupdaybs(
   args : Array[Expr],
   ctx : Ctx,
 ) -> Val raise Fail {
-  check_argc(args, 3, 4)
   let bond = bond_args(args, 0, 1, 2, 3, ctx)
   let (pcd, ncd, n) = bond.coupons()
   num(
@@ -538,7 +532,6 @@ fn impl_duration(
   args : Array[Expr],
   ctx : Ctx,
 ) -> Val raise Fail {
-  check_argc(args, 5, 6)
   let bond = bond_args(args, 0, 1, 4, 5, ctx)
   let rate = nonnegative(num_arg(args, 2, ctx))
   let yld = nonnegative(num_arg(args, 3, ctx))
@@ -559,7 +552,6 @@ fn impl_yielddisc(
   args : Array[Expr],
   ctx : Ctx,
 ) -> Val raise Fail {
-  check_argc(args, 4, 5)
   let (s, m) = dated_pair(args, ctx)
   let pr = positive(num_arg(args, 2, ctx))
   let redemption = positive(num_arg(args, 3, ctx))
@@ -577,7 +569,6 @@ fn impl_yielddisc(
 ///|
 /// INTRATE、RECEIVED。
 fn impl_intrate(name : String, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
-  check_argc(args, 4, 5)
   let (s, m) = dated_pair(args, ctx)
   let investment = positive(num_arg(args, 2, ctx))
   let fourth = positive(num_arg(args, 3, ctx))
@@ -603,7 +594,6 @@ fn impl_pricemat(
   args : Array[Expr],
   ctx : Ctx,
 ) -> Val raise Fail {
-  check_argc(args, 5, 6)
   let (s, m) = dated_pair(args, ctx)
   let issue = date_serial_arg(args, 2, ctx)
   let rate = nonnegative(num_arg(args, 3, ctx))
@@ -638,7 +628,6 @@ fn impl_tbillprice(
   args : Array[Expr],
   ctx : Ctx,
 ) -> Val raise Fail {
-  check_argc(args, 3, 3)
   let (s, m) = dated_pair(args, ctx)
   let third = positive(num_arg(args, 2, ctx))
   guard @core.add_months(s, 12) is Some(limit) else { raise Fail(Num) }

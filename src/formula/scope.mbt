@@ -212,8 +212,7 @@ fn bind_and_call(
 /// 根拠: ISOMITTED の文書「LAMBDA の値が省かれているかを調べ、TRUE か FALSE を返す」
 /// （https://support.microsoft.com/en-us/office/isomitted-function-831d6fbc-0f07-40c4-9c5b-9c73fd1d60c1）。
 /// FIXME: 名前でない引数を FALSE にしたのは文書に無い
-fn fn_isomitted(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
-  check_argc(args, 1, 1)
+fn fn_isomitted(args : Array[Expr], ctx : Ctx) -> Val {
   Scalar(Bool(args[0] is Name(n) && binding_of(ctx, n) is Some(Omitted)))
 }
 

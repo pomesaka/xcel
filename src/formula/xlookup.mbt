@@ -117,7 +117,6 @@ fn xmatch_table(
 /// 根拠: XLOOKUP の文書「見つからず if_not_found が無ければ #N/A」。
 /// FIXME: return_array の大きさが lookup_array と合わないときの #VALUE! は、文書に無く、実機で確かめていない。
 fn fn_xlookup(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
-  check_argc(args, 3, 6)
   let lookup = value_arg(args, 0, ctx)
   let (table, vertical, len) = lookup_arg(args, 1, ctx)
   let ret = match eval(args[2], ctx) {
@@ -145,7 +144,6 @@ fn fn_xlookup(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
 /// 根拠: XMATCH の文書（https://support.microsoft.com/en-us/office/xmatch-function-d966da31-7a6b-4a13-a1c6-5a33ed6a0312）。
 /// FIXME: 見つからないときの #N/A は、文書に無く、実機で確かめていない。
 fn fn_xmatch(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
-  check_argc(args, 2, 4)
   let lookup = value_arg(args, 0, ctx)
   let (table, vertical, _) = lookup_arg(args, 1, ctx)
   let (mm, sm) = xmatch_modes(args, 2, ctx)

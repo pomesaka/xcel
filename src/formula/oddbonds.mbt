@@ -136,7 +136,6 @@ fn impl_oddfprice(
   args : Array[Expr],
   ctx : Ctx,
 ) -> Val raise Fail {
-  check_argc(args, 8, 9)
   let settlement = date_serial_arg(args, 0, ctx)
   let maturity = date_serial_arg(args, 1, ctx)
   let issue = date_serial_arg(args, 2, ctx)
@@ -172,7 +171,6 @@ fn impl_oddlprice(
   args : Array[Expr],
   ctx : Ctx,
 ) -> Val raise Fail {
-  check_argc(args, 7, 8)
   let settlement = date_serial_arg(args, 0, ctx)
   let maturity = date_serial_arg(args, 1, ctx)
   let last_interest = date_serial_arg(args, 2, ctx)

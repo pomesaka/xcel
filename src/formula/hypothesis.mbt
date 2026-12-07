@@ -13,7 +13,6 @@ fn hypothesis_specs() -> Array[FnSpec] {
         let a = (i : Int32) => num_arg(args, i, ctx)
         num(
           {
-            check_argc(args, 1, 1)
             let x = a(0)
             if x <= -1.0 || x >= 1.0 {
               raise Fail(Num)
@@ -31,7 +30,6 @@ fn hypothesis_specs() -> Array[FnSpec] {
         let a = (i : Int32) => num_arg(args, i, ctx)
         num(
           {
-            check_argc(args, 1, 1)
             let y = a(0)
             let e2 = @math.exp(2.0 * y)
             if e2.is_inf() {
@@ -49,12 +47,7 @@ fn hypothesis_specs() -> Array[FnSpec] {
       Documented(["z"]),
       Native((args, ctx) => {
         let a = (i : Int32) => num_arg(args, i, ctx)
-        num(
-          {
-            check_argc(args, 1, 1)
-            norm_cdf(a(0)) - 0.5
-          },
-        )
+        num(norm_cdf(a(0)) - 0.5)
       }),
       prefix=Xlfn,
     ),
@@ -64,12 +57,7 @@ fn hypothesis_specs() -> Array[FnSpec] {
       Documented(["x"]),
       Native((args, ctx) => {
         let a = (i : Int32) => num_arg(args, i, ctx)
-        num(
-          {
-            check_argc(args, 1, 1)
-            norm_pdf(a(0))
-          },
-        )
+        num(norm_pdf(a(0)))
       }),
       prefix=Xlfn,
     ),
@@ -130,6 +118,8 @@ fn hypothesis_specs() -> Array[FnSpec] {
     // 「確率の和が 1 でなければ #NUM!。確率の値が 0 以下や 1 より大きくてもよい」（文書は 0 以下と 1 超を #NUM! と書くが、
     // Office の振る舞いを書いた [MS-OI29500] に合わせた）
     // FIXME: 和が 1 かの比べ方（丸めの許し）は文書に無い。1e-12 まで許した
+    // FIXME: 文書（https://support.microsoft.com/en-us/excel/functions/prob-function、2026-12-07 に読んだ）は
+    // lower_limit を Optional とするが、本体は 3 個から受ける。2 個の式を Excel がどう計算するかは確かめていない
     spec(
       "PROB",
       Documented(["x_range", "prob_range", "[lower_limit]", "[upper_limit]"]),
@@ -178,7 +168,6 @@ fn impl_confidence_norm(
   let a = (i : Int32) => num_arg(args, i, ctx)
   num(
     {
-      check_argc(args, 3, 3)
       let alpha = a(0)
       let sd = a(1)
       let size = trunc_num(a(2))
@@ -207,7 +196,6 @@ fn impl_confidence_norm(
 fn impl_f_test(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
   num(
     {
-      check_argc(args, 2, 2)
       let xs = numbers_skipping_null(args, 0, ctx)
       let ys = numbers_skipping_null(args, 1, ctx)
       let vx = variance(xs, sample=true)
@@ -237,7 +225,6 @@ fn impl_t_test(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
   let a = (i : Int32) => num_arg(args, i, ctx)
   num(
     {
-      check_argc(args, 4, 4)
       let tails = int_trunc(a(2))
       let kind = int_trunc(a(3))
       if !(tails is (1 | 2)) || !(kind is (1 | 2 | 3)) {
@@ -309,7 +296,6 @@ fn impl_z_test(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
   let a = (i : Int32) => num_arg(args, i, ctx)
   num(
     {
-      check_argc(args, 2, 3)
       let x = a(1)
       let given = if absent(args, 2) {
         None
@@ -347,7 +333,6 @@ fn impl_z_test(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
 fn impl_chisq_test(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
   num(
     {
-      check_argc(args, 2, 2)
       let actual = grid_arg(args, 0, ctx)
       let expected = grid_arg(args, 1, ctx)
       let r = actual.length()

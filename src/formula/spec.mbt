@@ -53,6 +53,17 @@ fn Volatility::is_excel_volatile(self : Volatility) -> Bool {
 }
 
 ///|
+/// xlsx の式に書くときの接頭辞。付けない関数は空。
+fn Prefix::to_xlsx(self : Prefix) -> String {
+  match self {
+    Plain => ""
+    Xlfn => "_xlfn."
+    Xlws => "_xlfn._xlws."
+    Xludf => "__xludf."
+  }
+}
+
+///|
 /// 値を読まず、参照の位置だけを使う引数。依存に覚えない（refs.mbt の each_dependency）。
 priv enum PositionArgs {
   NoArgs
@@ -72,6 +83,23 @@ priv enum Params {
   Documented(Array[String])
   /// 文書と照らしていない。画面は名前の候補だけを出す
   Unchecked
+}
+
+///|
+/// Excel が 1 つの関数に受ける引数の数の上限。根拠は Excel の仕様と制限の表「関数の引数 255」
+/// （https://support.microsoft.com/en-us/office/excel-specifications-and-limits-1672b34d-7043-467e-8e27-269d656771c3）。
+/// FIXME: 上限が 255 であることは、この頁を読み直して確かめていない（引数が 255 を超える式は構文解析が先に断る）
+let max_args : Int32 = 255
+
+///|
+/// 文書の名前から決まる引数の数の下限と上限。省けない名前（`[` で始まらず `...` でない）の数から、`...` があれば
+/// max_args、無ければ名前の数まで。Unchecked なら None で、数を見ない（本体が見る）。
+/// Excel は数の合わない式を打った時点で断るので、Excel が保存したファイルには出ない。ほかの道具が書いた式と CLI で
+/// 書いた式のために、本体の前に #VALUE! で断る（check_argc と同じエラー）。
+fn Params::arity(self : Params) -> (Int32, Int32)? {
+  guard self is Documented(ps) else { return None }
+  let min = ps.iter().filter(p => !p.has_prefix("[") && p != "...").count()
+  Some((min, if ps.contains("...") { max_args } else { ps.length() }))
 }
 
 ///|
@@ -173,7 +201,8 @@ fn unimplemented_specs() -> Array[FnSpec] {
 ///|
 /// 全部の関数の仕様の控え。初めて引いたときに作る（registry）。
 /// WHY 関数にして遅らせる: 仕様の本体が関数の呼び出し（call）を通して registry を引くので、トップレベルの let に
-/// すると定義が輪になる
+/// すると定義が輪になる。*_specs() は本体のクロージャを作るだけにし、作る途中で registry を引かない
+/// （引くと、控えがまだ無いので作り直しを繰り返し、エラーにならずにスタックがあふれる）
 let registry_cache : Ref[Map[String, FnSpec]?] = Ref(None)
 
 ///|
