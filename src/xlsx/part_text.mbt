@@ -316,11 +316,16 @@ fn remove_children(
 }
 
 ///|
-/// 根の直下の子 c の今の文字。part_edits が書き直していれば、その文字を all から抜いて返す。
-fn take_child_text(src : Src, all : Array[TextEdit], span : Span) -> String {
+/// 根の直下の子 c の今の文字。part_edits が書き直していれば、その編集を all から抜いてその文字を返し、
+/// 消していれば（空の文字に書き直していれば）None。
+fn take_child_text(src : Src, all : Array[TextEdit], span : Span) -> String? {
   match all.search_by(e => e.start == span.start && e.end == span.end) {
-    Some(j) => all.remove(j).text
-    None => src.slice(span.start, span.end)
+    Some(j) =>
+      match all.remove(j).text {
+        "" => None
+        text => Some(text)
+      }
+    None => Some(src.slice(span.start, span.end))
   }
 }
 

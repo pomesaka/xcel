@@ -374,6 +374,20 @@ python3 -I .claude/skills/verify/cells/save_flow.py     # 8 つの操作を当�
 
 `start.sh` が控えた PID だけを止める。`orig.xlsx`、`saved.xlsx`、`cells_flow.out.json`、`serve.log` は `$XCEL_VERIFY_DIR` に残る。取引先のブックの複製なので、報告を書き終えたら `$XCEL_VERIFY_DIR` の `*.xlsx` を消す。
 
+## 行の編集の保存で、開いたときの結合とオートフィルターを確かめる
+
+結合とオートフィルターを持つシートで、範囲の移動、結合の解除、フィルターの付け外しと、行の編集やセルの挿入を混ぜた保存を変えたときに使う。保存は、記録した行の編集を開いたときの部品に当て直して書くので、今のモデルにだけ当てて通っても、保存で断ることがある。合成のブックをサーバーで開き、CLI から当てて保存し、読み直しと部品の文字で確かめる。
+
+- ある版の木を、ワークスペースの作業コピーを動かさずに写すには `jj file list -r <rev> --ignore-working-copy` と `jj file show -r <rev> --ignore-working-copy -- 'root-file:"<path>"'` を使う。写した木で release でビルドすれば、直す前の版（main）と直した版を並べて動かせる
+- ブックは `python3 -I .claude/skills/verify/make_replay_book.py <フォルダ>` で作る（`merge.xlsx`、`filter.xlsx`、`both.xlsx`、`sorted.xlsx`）。sheetData の後ろに autoFilter、mergeCells の順に置き、結合の左上でないセルには値を書かない（値があると結合を断る）
+- サーバーを `XCEL_PORT=<port> xcel-serve <ブックの複製>` で起動し、CLI に同じ `XCEL_PORT` を付けて打つ。道ごとに次を打ち、最後に `xcel save <ブック>` が断らず、`xcel read` の `merged` と `xcel table` の `filter` が今のモデルと同じかを見る
+  - 範囲の移動で動かした結合: `xcel move <ブック> --sheet S B3:C4 E10`、続けて `xcel insert-cells <ブック> --sheet S B4 --shift down`
+  - 解いた結合: `xcel unmerge <ブック> --sheet S B3:C4`、続けて同じ insert-cells
+  - 外したオートフィルター: `xcel filter <ブック> --sheet S --clear`、続けて同じ insert-cells
+  - 外した、sortState のあるオートフィルター（`sorted.xlsx`）: `xcel filter <ブック> --sheet S --clear`、続けて範囲を割らずに動かす `xcel insert-rows <ブック> --sheet S 1`（sortState は行の編集で動かせないが、今のモデルに無いので断らない）
+- 掛からない編集で元の文字が残るか: `both.xlsx` に、結合にもフィルターにも掛からない `xcel set` か `insert-cells --sheet S K5 --shift down` だけを当てて保存し、`unzip -p <ブック> xl/worksheets/sheet1.xml | rg -o '<mergeCells.*?</mergeCells>|<autoFilter[^>]*/>|<autoFilter.*?</autoFilter>'` で取り出した文字を、元のブックから同じに取り出したものと `cmp` する
+- サーバーは起動したときに控えた PID だけを止める
+
 ## 外部の参照
 
 `[1]Sheet1!A1` のような外部のブックの参照（`xl/externalLinks/` の控えの値で読む）を変えたときに使う。

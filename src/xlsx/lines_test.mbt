@@ -767,15 +767,46 @@ fn merged_parts(after : String) -> Array[(String, String)] {
 }
 
 ///|
-test "開いたときの結合とオートフィルターを、動かすか外すか変えた後の帯の編集は、保存も通り、今のモデルを書く" {
+test "開いたときの結合とオートフィルターを、動かすか外すか変えた後の行の編集は、保存も通り、今のモデルを書く" {
   let merge = "<mergeCells count=\"1\"><mergeCell ref=\"B3:C4\"/></mergeCells>"
   let filter = "<autoFilter ref=\"A3:D9\"/>"
-  // (名前, 部品の後ろの子, 開いた後にすること, 保存して読み直した結合, オートフィルターの範囲)
+  let sorted = "<autoFilter ref=\"A3:D9\"><sortState ref=\"A4:D9\"><sortCondition ref=\"A4:A9\"/></sortState></autoFilter>"
+  // B 列だけの 4 行目にセルを挿入して下へずらす。開いたときの B3:C4 と A3:D9 を割る
+  let cut : @core.LineEdit = Insert(
+    axis=Rows,
+    at=3,
+    count=1,
+    across=Band(first=1, last=1),
+  )
+  // 1 行目の前に行を挿入する。開いたときの範囲を割らずに動かす
+  let above : @core.LineEdit = Insert(axis=Rows, at=0, count=1, across=Whole)
+  let move_merge = (calc : @calc.Calc, _) => {
+    calc
+    .move_range({
+      from_sheet: "S",
+      from: rng("B3:C4"),
+      to_sheet: "S",
+      to: rng("E10").start,
+    })
+    .unwrap()
+    |> ignore
+  }
+  let unfilter = (calc : @calc.Calc, _) => {
+    calc.set_auto_filter("S", None).unwrap() |> ignore
+  }
+  let refilter = (calc : @calc.Calc, _) => {
+    calc
+    .set_auto_filter("S", Some({ range: rng("A1:D2"), columns: [], }))
+    .unwrap()
+    |> ignore
+  }
+  // (名前, 部品の後ろの子, 開いた後にすること, 行の編集, 保存して読み直した結合, オートフィルターの範囲)
   let cases : Array[
     (
       String,
       String,
       (@calc.Calc, @core.Sheet) -> Unit,
+      @core.LineEdit,
       Array[@core.Range],
       @core.Range?,
     ),
@@ -783,17 +814,8 @@ test "開いたときの結合とオートフィルターを、動かすか外�
     (
       "範囲の移動で動かした結合",
       merge,
-      (calc, _) => {
-        calc
-        .move_range({
-          from_sheet: "S",
-          from: rng("B3:C4"),
-          to_sheet: "S",
-          to: rng("E10").start,
-        })
-        .unwrap()
-        |> ignore
-      },
+      move_merge,
+      cut,
       [rng("E10:F11")],
       None,
     ),
@@ -801,27 +823,55 @@ test "開いたときの結合とオートフィルターを、動かすか外�
       "解いた結合",
       merge,
       (_, sheet) => sheet.remove_merge(rng("B3:C4")),
+      cut,
       [],
       None,
     ),
-    (
-      "外したオートフィルター",
-      filter,
-      (calc, _) => calc.set_auto_filter("S", None).unwrap() |> ignore,
-      [],
-      None,
-    ),
+    ("外したオートフィルター", filter, unfilter, cut, [], None),
     (
       "範囲を変えたオートフィルター",
       filter,
+      refilter,
+      cut,
+      [],
+      Some(rng("A1:D2")),
+    ),
+    // 範囲は今のモデルと同じで、条件だけを変えた。part_edits の範囲のずらしと、auto_filter_rewrite の条件の書き直しが重なる
+    (
+      "条件だけを変えたオートフィルター",
+      "<autoFilter ref=\"A3:D9\"><filterColumn colId=\"0\" hiddenButton=\"1\"><filters><filter val=\"1\"/></filters></filterColumn></autoFilter>",
       (calc, _) => {
         calc
-        .set_auto_filter("S", Some({ range: rng("A1:D2"), columns: [], }))
+        .set_auto_filter(
+          "S",
+          Some({
+            range: rng("A3:D9"),
+            columns: [{ col: 0, criterion: Values(values=["2"], blank=false), }],
+          }),
+        )
         .unwrap()
         |> ignore
       },
+      above,
       [],
-      Some(rng("A1:D2")),
+      Some(rng("A4:D10")),
+    ),
+    // sortState は行の編集で動かせないが、今のモデルに無いフィルターのものなので断らない
+    (
+      "外した、sortState のあるオートフィルター",
+      sorted,
+      unfilter,
+      above,
+      [],
+      None,
+    ),
+    (
+      "範囲を変えた、sortState のあるオートフィルター",
+      sorted,
+      refilter,
+      above,
+      [],
+      Some(rng("A2:D3")),
     ),
   ]
   let failed : Array[String] = []
@@ -829,26 +879,68 @@ test "開いたときの結合とオートフィルターを、動かすか外�
     let book = @xlsx.Book::open(@testbook.build(merged_parts(c.1)))
     let calc = @calc.Calc::new(book.workbook, today=0)
     (c.2)(calc, book.workbook.sheets()[0])
-    // B 列だけの 4 行目にセルを挿入して下へずらす。開いたときの B3:C4 か A3:D9 を割るが、今のモデルには無い
-    let edit : @core.LineEdit = Insert(
-      axis=Rows,
-      at=3,
-      count=1,
-      across=Band(first=1, last=1),
-    )
-    book.check_line_edit("S", edit)
-    calc.edit_lines("S", edit).unwrap() |> ignore
+    book.check_line_edit("S", c.3)
+    calc.edit_lines("S", c.3).unwrap() |> ignore
     let saved = book.save() catch {
       e => {
         failed.push("\{c.0}: \{e}")
         continue
       }
     }
+    // 読み直す側は崩れた文字も読めることがあるので、部品が XML として読めるかを先に見る
+    let xml = unzip(saved).get("xl/worksheets/sheet1.xml").unwrap()
+    (@xml.parse(xml) |> ignore) catch {
+      e => {
+        failed.push(
+          "\{c.0}: 保存した部品が XML として読めない: \{e}",
+        )
+        continue
+      }
+    }
     let back = @xlsx.Book::open(saved).workbook.sheets()[0]
-    assert_eq(back.merges(), c.3, msg=c.0)
-    assert_eq(back.auto_filter().map(af => af.range), c.4, msg=c.0)
+    let a1 = (p : (Array[@core.Range], @core.Range?)) => {
+      let ms = p.0.map(r => r.to_a1()).join(" ")
+      let f = p.1.map(r => r.to_a1()).unwrap_or("なし")
+      "結合 [\{ms}] フィルター \{f}"
+    }
+    let got = a1((back.merges(), back.auto_filter().map(af => af.range)))
+    let want = a1((c.4, c.5))
+    if got != want {
+      failed.push(
+        "\{c.0}: 読み直した結合とフィルターが \{got}、期待は \{want}",
+      )
+    }
   }
   assert_eq(failed, [])
+}
+
+///|
+test "範囲を割って外したフィルターを同じ範囲で付け直すと、今のモデルから書き、元の filterColumn の属性と sortState は残らない" {
+  let book = @xlsx.Book::open(
+    @testbook.build(
+      merged_parts(
+        "<autoFilter ref=\"A3:D9\"><filterColumn colId=\"0\" hiddenButton=\"1\"/>" +
+        "<sortState ref=\"A4:D9\"><sortCondition ref=\"A4:A9\"/></sortState></autoFilter>",
+      ),
+    ),
+  )
+  let calc = @calc.Calc::new(book.workbook, today=0)
+  calc.set_auto_filter("S", None).unwrap() |> ignore
+  calc
+  .edit_lines(
+    "S",
+    Insert(axis=Rows, at=3, count=1, across=Band(first=1, last=1)),
+  )
+  .unwrap()
+  |> ignore
+  calc
+  .set_auto_filter("S", Some({ range: rng("A3:D9"), columns: [], }))
+  .unwrap()
+  |> ignore
+  let xml = unzip(book.save()).get("xl/worksheets/sheet1.xml").unwrap()
+  assert_true(xml.contains("<autoFilter ref=\"A3:D9\"/>"), msg=xml)
+  assert_false(xml.contains("hiddenButton"), msg=xml)
+  assert_false(xml.contains("sortState"), msg=xml)
 }
 
 ///|
@@ -862,4 +954,25 @@ test "結合とオートフィルターに掛からない行の編集では、<m
   let xml = unzip(book.save()).get("xl/worksheets/sheet1.xml").unwrap()
   assert_true(xml.contains(merge), msg=xml)
   assert_true(xml.contains(filter), msg=xml)
+}
+
+///|
+test "範囲を変えたフィルターは、範囲を動かさない行の編集の保存でも、元の filterColumn の属性を残す" {
+  let book = @xlsx.Book::open(
+    @testbook.build(
+      merged_parts(
+        "<autoFilter ref=\"A3:D9\"><filterColumn colId=\"0\" hiddenButton=\"1\"><filters><filter val=\"1\"/></filters></filterColumn></autoFilter>",
+      ),
+    ),
+  )
+  let calc = @calc.Calc::new(book.workbook, today=0)
+  let af = book.workbook.sheets()[0].auto_filter().unwrap()
+  calc.set_auto_filter("S", Some({ ..af, range: rng("A3:D12"), })).unwrap()
+  |> ignore
+  // フィルターの下の行の挿入。範囲を動かさない
+  calc.edit_lines("S", Insert(axis=Rows, at=30, count=1, across=Whole)).unwrap()
+  |> ignore
+  let xml = unzip(book.save()).get("xl/worksheets/sheet1.xml").unwrap()
+  assert_true(xml.contains("<autoFilter ref=\"A3:D12\">"), msg=xml)
+  assert_true(xml.contains("hiddenButton=\"1\""), msg=xml)
 }

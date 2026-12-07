@@ -137,7 +137,8 @@ fn[P : PartSource] read_sheet(
             tag.name[0:tag.name.length() - local_part.length()],
           )
         }
-      // worksheet の直下の子
+      // worksheet の直下の子。sheetData と dimension は、流して読むタグの名前（バイト列）のまま比べ、
+      // WorksheetChild::parse に渡す文字列を作らない（費用は測っていない）
       StartTag(tag) if parent_depth(tag, depth) == 1 =>
         if tag_local(tag.name) == b"sheetData" {
           if layout is Some(l) {
