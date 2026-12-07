@@ -46,7 +46,6 @@ fn numerals_specs() -> Array[FnSpec] {
       "SQRTPI",
       Documented(["number"]),
       Native((args, ctx) => {
-        check_argc(args, 1, 1)
         let x = num_arg(args, 0, ctx)
         if x < 0.0 {
           raise Fail(Num)
@@ -91,7 +90,6 @@ fn roman_value(c : Char) -> Int32 {
 /// FIXME: 499 のほかの数で Excel と同じになるかは確かめていない。form が 0 から 4 のほかなら #VALUE!、
 /// number の小数は切り捨てることも、実機で確かめていない
 fn fn_roman(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
-  check_argc(args, 1, 2)
   let x = num_arg(args, 0, ctx).floor()
   let mode = if absent(args, 1) {
     0
@@ -143,7 +141,6 @@ fn fn_roman(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
 /// 根拠: ARABIC の文書「正しくない値（数、日付、ローマ数字でない文字）は #VALUE!。255 文字まで」
 /// （https://support.microsoft.com/en-us/office/arabic-function-9a8da418-c17b-4ef9-a657-9370a30a674f）
 fn fn_arabic(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
-  check_argc(args, 1, 1)
   let s = match value_arg(args, 0, ctx) {
     Text(s) => s.trim(chars=" ").to_owned().to_upper()
     Empty => ""
@@ -182,7 +179,6 @@ fn fn_arabic(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
 /// 根拠: BASE の文書「number は 0 以上 2^53 未満、radix は 2 から 36、min_length は 0 から 255 の整数。外れれば #NUM!、
 /// 数でなければ #VALUE!。整数でなければ切り捨てる」（https://support.microsoft.com/en-us/office/base-function-2ef61411-aee9-4f29-a811-1c42456c6342）
 fn fn_base(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
-  check_argc(args, 2, 3)
   let x = num_arg(args, 0, ctx).floor()
   let radix = num_arg(args, 1, ctx).floor()
   let min_len = opt_num(args, 2, 0.0, ctx).floor()
@@ -226,7 +222,6 @@ fn to_radix(x : Int64, radix : Int32) -> String {
 /// FIXME: 文書がどちらのエラーかを分けていないので、radix と長さの外れと radix に無い文字を #NUM! にした。
 /// "" を 0 にすること、前後の空白を許さないことも、実機で確かめていない
 fn fn_decimal(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
-  check_argc(args, 2, 2)
   let s = text_arg(args, 0, ctx)
   let radix = num_arg(args, 1, ctx).floor()
   if radix < 2.0 || radix > 36.0 || s.length() > 255 {
@@ -280,7 +275,6 @@ fn fn_multinomial(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
 /// （https://support.microsoft.com/en-us/office/seriessum-function-a3ab25b5-1093-4f5b-b084-96c49087f637）。
 /// FIXME: coefficients の中の数でない値（空のセルも）を #VALUE! にした。実機で確かめていない
 fn fn_seriessum(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
-  check_argc(args, 4, 4)
   let x = num_arg(args, 0, ctx)
   let n = num_arg(args, 1, ctx)
   let m = num_arg(args, 2, ctx)

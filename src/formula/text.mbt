@@ -37,7 +37,6 @@ fn fn_find(is_search : Bool, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
 /// FIXME: instance_num が 1 未満のときの #VALUE! と、old_text が "" のとき text をそのまま返すことは、
 /// 文書に無く、実機で確かめていない。
 fn fn_substitute(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
-  check_argc(args, 3, 4)
   let s = text_arg(args, 0, ctx)
   let old = text_arg(args, 1, ctx)
   let new = text_arg(args, 2, ctx)
@@ -75,7 +74,6 @@ fn fn_substitute(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
 /// 根拠: TEXT の文書（https://support.microsoft.com/en-us/office/text-function-20d5ac4d-7b94-49fd-bb38-93d29371225c）。
 /// FIXME: 東アジアの形式など NumFmt が Unsupported で断る形式も #VALUE! にしている。
 fn fn_text(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
-  check_argc(args, 2, 2)
   let v = match value_arg(args, 0, ctx) {
     Empty => @core.Value::Number(0.0)
     Text(s) =>
@@ -125,7 +123,6 @@ fn fn_text(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
 /// FIXME: 英字は、大文字と小文字の区別のある文字（to_upper と to_lower で変わる文字）とした。大文字にすると 2 文字になる
 /// 字（ß は SS）もそのまま置き換わる。実機で確かめていない。
 fn fn_proper(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
-  check_argc(args, 1, 1)
   let buf = StringBuilder()
   let mut after_letter = false
   for c in text_arg(args, 0, ctx) {
@@ -153,7 +150,6 @@ fn fn_proper(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
 /// （https://support.microsoft.com/en-us/office/rept-function-04c4d778-e712-43b4-9c15-d656582bb061）。
 /// FIXME: 負の number_times の #VALUE! は、文書に無く、実機で確かめていない。
 fn fn_rept(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
-  check_argc(args, 2, 2)
   let s = text_arg(args, 0, ctx)
   let n = num_arg(args, 1, ctx).floor()
   if n < 0.0 || s.length().to_double() * n > 32767.0 {
@@ -170,6 +166,5 @@ fn fn_rept(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
 /// EXACT(text1, text2)。大文字小文字を区別して、文字列として等しいか。
 /// 根拠: EXACT の文書（https://support.microsoft.com/en-us/office/exact-function-d3087698-fc15-4a15-9631-12575cf29926）。
 fn fn_exact(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
-  check_argc(args, 2, 2)
   Scalar(Bool(text_arg(args, 0, ctx) == text_arg(args, 1, ctx)))
 }

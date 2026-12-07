@@ -3,7 +3,6 @@
 /// 根拠: CHOOSE の文書「index_num が 1 未満か、値の数より大きければ #VALUE!。小数は切り捨てる」
 /// （https://support.microsoft.com/en-us/office/choose-function-fc5c184f-cb62-4ec7-a46e-38653b98f5bc）。
 fn fn_choose(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
-  check_argc(args, 2, 255)
   let k = num_arg(args, 0, ctx).floor()
   if k < 1.0 || k >= args.length().to_double() {
     raise Fail(Value)
@@ -19,7 +18,6 @@ fn fn_choose(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
 /// FIXME: result_vector が lookup_vector より短く、見つけた位置が result_vector の外のときの #N/A は、
 /// 文書に無く、実機で確かめていない。
 fn fn_lookup(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
-  check_argc(args, 2, 3)
   let lookup = value_arg(args, 0, ctx)
   let g = table_arg(args, 1, ctx)
   let (keys, results) = if absent(args, 2) {
@@ -57,7 +55,6 @@ fn fn_lookup(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
 /// 読む先が式から分からないので、揮発性の関数として毎回計算する（FnSpec の volatility が Always）。
 /// FIXME: a1 が FALSE（R1C1 形式）と、外部のブックへの参照は #REF! にしている。
 fn fn_indirect(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
-  check_argc(args, 1, 2)
   let text = text_arg(args, 0, ctx)
   if !absent(args, 1) && !bool_arg(args, 1, ctx) {
     raise Fail(Ref)

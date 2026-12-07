@@ -87,7 +87,6 @@ fn take_span(len : Int32, n : Int32) -> (Int32, Int32) {
 /// DROP の文書（https://support.microsoft.com/en-us/excel/functions/drop-function）。DROP の文書にも同じ文があるが、
 /// Excel が保存した値では、DROP の rows が 0 か空のセルなら元の配列で、全部を除けば #CALC!（リッチな値の errorType 13）だった
 fn fn_take_drop(take : Bool, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
-  check_argc(args, 2, 3)
   let g = array_arg(args, 0, ctx)
   let rows = opt_count(args, 1, ctx)
   let cols = opt_count(args, 2, ctx)
@@ -153,7 +152,6 @@ fn fn_choose_lines(
 /// TOROW の文書（https://support.microsoft.com/en-us/excel/functions/torow-function）。
 /// FIXME: ignore が 0 から 3 の外のときの #VALUE! は、実機で確かめていない。
 fn fn_to_line(to_col : Bool, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
-  check_argc(args, 1, 3)
   let g = array_arg(args, 0, ctx)
   let ignore = int_trunc(opt_num(args, 1, 0.0, ctx))
   if ignore < 0 || ignore > 3 {
@@ -186,7 +184,6 @@ fn fn_to_line(to_col : Bool, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
 /// FIXME: wrap_count が要素の数より大きいときは、文書の「行は wrap_count 個で、足りなければ埋める」に従い
 /// 1 行を wrap_count 個まで埋める。同じ文書の「1 行のまま返す」とどちらか、実機で確かめていない。
 fn fn_wrap(rows : Bool, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
-  check_argc(args, 2, 3)
   let g = array_arg(args, 0, ctx)
   let items = if g.length() == 1 {
     g[0]
@@ -219,7 +216,6 @@ fn fn_wrap(rows : Bool, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
 /// （省けば #N/A）で埋める。rows か columns を省くと元の大きさ。元より小さければ #VALUE!、シートより大きければ #NUM!。
 /// 根拠: EXPAND の文書（https://support.microsoft.com/en-us/excel/functions/expand-function）。
 fn fn_expand(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
-  check_argc(args, 2, 4)
   let g = array_arg(args, 0, ctx)
   let h = opt_count(args, 1, ctx).unwrap_or(g.length())
   let w = opt_count(args, 2, ctx).unwrap_or(g[0].length())

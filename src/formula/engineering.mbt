@@ -113,7 +113,6 @@ fn engineering_specs() -> Array[FnSpec] {
       "DELTA",
       Documented(["number1", "[number2]"]),
       Native((args, ctx) => {
-        check_argc(args, 1, 2)
         let a = num_arg(args, 0, ctx)
         let b = opt_num(args, 1, 0.0, ctx)
         num(if a == b { 1.0 } else { 0.0 })
@@ -126,7 +125,6 @@ fn engineering_specs() -> Array[FnSpec] {
       "GESTEP",
       Documented(["number", "[step]"]),
       Native((args, ctx) => {
-        check_argc(args, 1, 2)
         let a = num_arg(args, 0, ctx)
         let b = opt_num(args, 1, 0.0, ctx)
         num(if a >= b { 1.0 } else { 0.0 })
@@ -140,7 +138,6 @@ fn engineering_specs() -> Array[FnSpec] {
       "ERF",
       Documented(["lower_limit", "[upper_limit]"]),
       Native((args, ctx) => {
-        check_argc(args, 1, 2)
         let lo = num_arg(args, 0, ctx)
         num(
           if absent(args, 1) {
@@ -157,10 +154,7 @@ fn engineering_specs() -> Array[FnSpec] {
     spec(
       "ERF.PRECISE",
       Documented(["x"]),
-      Native((args, ctx) => {
-        check_argc(args, 1, 1)
-        num(erf(num_arg(args, 0, ctx)))
-      }),
+      Native((args, ctx) => num(erf(num_arg(args, 0, ctx)))),
       prefix=Xlfn,
       toolpak=true,
     ),
@@ -184,14 +178,12 @@ fn engineering_specs() -> Array[FnSpec] {
 ///|
 /// BIN2DEC、OCT2DEC、HEX2DEC。
 fn impl_bin2dec(name : String, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
-  check_argc(args, 1, 1)
   num(radix_arg(args, 0, ctx, radix_of(name[0:3])).to_double())
 }
 
 ///|
 /// BIN2OCT、BIN2HEX、OCT2BIN、OCT2HEX、HEX2BIN、HEX2OCT、DEC2BIN、DEC2OCT、DEC2HEX。
 fn impl_bin2oct(name : String, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
-  check_argc(args, 1, 2)
   let from = name[0:3]
   let x = if from == "DEC" {
     let d = num_arg(args, 0, ctx)
@@ -213,7 +205,6 @@ fn impl_bin2oct(name : String, args : Array[Expr], ctx : Ctx) -> Val raise Fail 
 /// （https://support.microsoft.com/en-us/excel/functions/bitand-function 、2026-12-06 に読んだ）。
 /// FIXME: 整数でない引数の #NUM! は BITAND の文書にだけあり、BITOR と BITXOR は「制約の外は #NUM!」とだけ書く。同じにした
 fn impl_bitand(name : String, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
-  check_argc(args, 2, 2)
   let a = bit_operand(num_arg(args, 0, ctx))
   let b = bit_operand(num_arg(args, 1, ctx))
   let r = match name {
@@ -235,7 +226,6 @@ fn impl_bitlshift(
   args : Array[Expr],
   ctx : Ctx,
 ) -> Val raise Fail {
-  check_argc(args, 2, 2)
   let x = bit_operand(num_arg(args, 0, ctx))
   // shift_amount の小数は 0 の側へ切り捨てる。根拠は Excel が保存した値（BITLSHIFT(25,2.3) が 100、
   // BITLSHIFT(0,"3.3") が 0）。文書の「整数」とは食い違うので、保存値に合わせた
@@ -258,7 +248,6 @@ fn impl_bitlshift(
 ///|
 /// ERFC、ERFC.PRECISE。
 fn impl_erfc(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
-  check_argc(args, 1, 1)
   num(erfc(num_arg(args, 0, ctx)))
 }
 

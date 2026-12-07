@@ -1,6 +1,9 @@
 ///|
 /// 文書と照らした引数の名前から導いた数（Params::arity）の外の数を渡して、#VALUE! で断らない関数の名前と数。
 /// 引数は 1/0 にして、引数を読む前に断る（#VALUE!）か、読んでから失敗する（#DIV/0!）かを見分ける。
+/// 範囲の端の数（下限と上限）では 1 を渡して呼び、本体が配列の外を読んで落ちないことを見る（値は見ない。
+/// 引数のエラーを #VALUE! にする関数と見分けられないため）。数え方は Params::arity と同じで、数え方そのものは
+/// spec_wbtest.mbt の表が見る。
 fn arity_probe() -> Array[String] {
   let env = env_of([])
   let out = []
@@ -22,6 +25,12 @@ fn arity_probe() -> Array[String] {
     }
     if max < 255 && !refused(max + 1) {
       out.push("\{name} \{max + 1} 個を断らない")
+    }
+    for k in [min, @cmp.minimum(max, min + 3)] {
+      let args = Array::make(k, "1").join(",")
+      ignore(@formula.evaluate(@formula.parse("\{name}(\{args})"), env)) catch {
+        _ => ()
+      }
     }
   }
   out

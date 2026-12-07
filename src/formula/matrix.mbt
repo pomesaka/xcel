@@ -16,10 +16,7 @@ fn matrix_specs() -> Array[FnSpec] {
     spec(
       "RAND",
       Documented([]),
-      Native((args, _) => {
-        check_argc(args, 0, 0)
-        num(rand_source.double())
-      }),
+      Native((_, _) => num(rand_source.double())),
       volatility=Always,
       varies_by_cell=true,
     ),
@@ -27,7 +24,6 @@ fn matrix_specs() -> Array[FnSpec] {
       "RANDBETWEEN",
       Documented(["bottom", "top"]),
       Native((args, ctx) => {
-        check_argc(args, 2, 2)
         let (lo, hi) = int_bounds(num_arg(args, 0, ctx), num_arg(args, 1, ctx))
         num(rand_between(lo, hi))
       }),
@@ -47,7 +43,6 @@ fn matrix_specs() -> Array[FnSpec] {
       "MMULT",
       Documented(["array1", "array2"]),
       Native((args, ctx) => {
-        check_argc(args, 2, 2)
         let a = matrix_arg(args, 0, ctx)
         let b = matrix_arg(args, 1, ctx)
         if a[0].length() != b.length() {
@@ -68,16 +63,12 @@ fn matrix_specs() -> Array[FnSpec] {
     spec(
       "MDETERM",
       Documented(["array"]),
-      Native((args, ctx) => {
-        check_argc(args, 1, 1)
-        num(determinant(square_arg(args, 0, ctx)))
-      }),
+      Native((args, ctx) => num(determinant(square_arg(args, 0, ctx)))),
     ),
     spec(
       "MINVERSE",
       Documented(["array"]),
       Native((args, ctx) => {
-        check_argc(args, 1, 1)
         let inv = inverse(square_arg(args, 0, ctx))
         array_result(inv.map(row => row.map(x => @core.Value::Number(x))))
       }),
@@ -87,7 +78,6 @@ fn matrix_specs() -> Array[FnSpec] {
       Documented(["dimension"]),
       Native((args, ctx) => {
         // FIXME: dimension が 0 以下の #VALUE! は、文書が読めず、実機で確かめていない
-        check_argc(args, 1, 1)
         let d = int_arg(args, 0, ctx)
         if d <= 0 || d > @core.MAX_COLS {
           raise Fail(Value)
@@ -128,7 +118,6 @@ fn rand_between(lo : Double, hi : Double) -> Double {
 /// FIXME: 次のエラーの条件は、文書が読めず、実機で確かめていない。rows か columns が負なら #VALUE!、0 なら #CALC!
 /// （SEQUENCE と同じにした）、min が max より大きければ #VALUE!、integer が真で min か max が整数でなければ #VALUE!。
 fn fn_randarray(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
-  check_argc(args, 0, 5)
   let h = opt_num(args, 0, 1.0, ctx).floor()
   let w = opt_num(args, 1, 1.0, ctx).floor()
   let lo = opt_num(args, 2, 0.0, ctx)

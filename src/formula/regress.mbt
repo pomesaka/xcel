@@ -42,7 +42,6 @@ fn regress_specs() -> Array[FnSpec] {
 ///|
 /// LINEST、LOGEST。
 fn impl_linest(name : String, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
-  check_argc(args, 1, 4)
   let log = name == "LOGEST"
   let data = regress_data(args, ctx, log)
   let cnst = opt_flag(args, 2, ctx)
@@ -53,7 +52,6 @@ fn impl_linest(name : String, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
 ///|
 /// TREND、GROWTH。
 fn impl_trend(name : String, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
-  check_argc(args, 1, 4)
   let log = name == "GROWTH"
   let data = regress_data(args, ctx, log)
   let cnst = opt_flag(args, 3, ctx)

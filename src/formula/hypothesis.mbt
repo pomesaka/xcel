@@ -13,7 +13,6 @@ fn hypothesis_specs() -> Array[FnSpec] {
         let a = (i : Int32) => num_arg(args, i, ctx)
         num(
           {
-            check_argc(args, 1, 1)
             let x = a(0)
             if x <= -1.0 || x >= 1.0 {
               raise Fail(Num)
@@ -31,7 +30,6 @@ fn hypothesis_specs() -> Array[FnSpec] {
         let a = (i : Int32) => num_arg(args, i, ctx)
         num(
           {
-            check_argc(args, 1, 1)
             let y = a(0)
             let e2 = @math.exp(2.0 * y)
             if e2.is_inf() {
@@ -49,12 +47,7 @@ fn hypothesis_specs() -> Array[FnSpec] {
       Documented(["z"]),
       Native((args, ctx) => {
         let a = (i : Int32) => num_arg(args, i, ctx)
-        num(
-          {
-            check_argc(args, 1, 1)
-            norm_cdf(a(0)) - 0.5
-          },
-        )
+        num(norm_cdf(a(0)) - 0.5)
       }),
       prefix=Xlfn,
     ),
@@ -64,12 +57,7 @@ fn hypothesis_specs() -> Array[FnSpec] {
       Documented(["x"]),
       Native((args, ctx) => {
         let a = (i : Int32) => num_arg(args, i, ctx)
-        num(
-          {
-            check_argc(args, 1, 1)
-            norm_pdf(a(0))
-          },
-        )
+        num(norm_pdf(a(0)))
       }),
       prefix=Xlfn,
     ),
@@ -180,7 +168,6 @@ fn impl_confidence_norm(
   let a = (i : Int32) => num_arg(args, i, ctx)
   num(
     {
-      check_argc(args, 3, 3)
       let alpha = a(0)
       let sd = a(1)
       let size = trunc_num(a(2))
@@ -209,7 +196,6 @@ fn impl_confidence_norm(
 fn impl_f_test(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
   num(
     {
-      check_argc(args, 2, 2)
       let xs = numbers_skipping_null(args, 0, ctx)
       let ys = numbers_skipping_null(args, 1, ctx)
       let vx = variance(xs, sample=true)
@@ -239,7 +225,6 @@ fn impl_t_test(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
   let a = (i : Int32) => num_arg(args, i, ctx)
   num(
     {
-      check_argc(args, 4, 4)
       let tails = int_trunc(a(2))
       let kind = int_trunc(a(3))
       if !(tails is (1 | 2)) || !(kind is (1 | 2 | 3)) {
@@ -311,7 +296,6 @@ fn impl_z_test(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
   let a = (i : Int32) => num_arg(args, i, ctx)
   num(
     {
-      check_argc(args, 2, 3)
       let x = a(1)
       let given = if absent(args, 2) {
         None
@@ -349,7 +333,6 @@ fn impl_z_test(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
 fn impl_chisq_test(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
   num(
     {
-      check_argc(args, 2, 2)
       let actual = grid_arg(args, 0, ctx)
       let expected = grid_arg(args, 1, ctx)
       let r = actual.length()

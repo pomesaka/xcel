@@ -28,7 +28,6 @@ fn complex_specs() -> Array[FnSpec] {
       "COMPLEX",
       Documented(["real_num", "i_num", "[suffix]"]),
       Native((args, ctx) => {
-        check_argc(args, 2, 3)
         let re = num_arg(args, 0, ctx)
         let im = num_arg(args, 1, ctx)
         let suffix = if absent(args, 2) {
@@ -178,7 +177,6 @@ fn complex_specs() -> Array[FnSpec] {
       "IMPOWER",
       Documented(["inumber", "number"]),
       Native((args, ctx) => {
-        check_argc(args, 2, 2)
         let a = cx_arg(args, 0, ctx)
         let n = num_arg(args, 1, ctx)
         cx_val(cx_pow(a.z, n), a.suffix.unwrap_or('i'))
@@ -215,7 +213,6 @@ fn complex_specs() -> Array[FnSpec] {
 ///|
 /// IMREAL、IMAGINARY、IMABS、IMARGUMENT。
 fn impl_imreal(name : String, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
-  check_argc(args, 1, 1)
   let z = cx_arg(args, 0, ctx).z
   num(
     match name {
@@ -239,7 +236,6 @@ fn impl_imconjugate(
   args : Array[Expr],
   ctx : Ctx,
 ) -> Val raise Fail {
-  check_argc(args, 1, 1)
   let a = cx_arg(args, 0, ctx)
   cx_val(cx_unary(name, a.z), a.suffix.unwrap_or('i'))
 }
@@ -247,7 +243,6 @@ fn impl_imconjugate(
 ///|
 /// IMDIV、IMSUB。
 fn impl_imdiv(name : String, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
-  check_argc(args, 2, 2)
   let a = cx_arg(args, 0, ctx)
   let b = cx_arg(args, 1, ctx)
   // i と j が混ざれば #NUM!（IMSUM と IMPRODUCT は #VALUE!）。根拠は Excel が保存した値
@@ -266,7 +261,6 @@ fn impl_imdiv(name : String, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
 ///|
 /// IMSUM、IMPRODUCT。
 fn impl_imsum(name : String, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
-  check_argc(args, 1, 255)
   let suffixes = []
   let mut acc : Cx = if name == "IMSUM" {
     { re: 0.0, im: 0.0, }

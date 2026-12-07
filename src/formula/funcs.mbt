@@ -209,7 +209,6 @@ fn core_specs() -> Array[FnSpec] {
       "IFERROR",
       Documented(["value", "value_if_error"]),
       Native((args, ctx) => {
-        check_argc(args, 2, 2)
         let v = eval(args[0], ctx)
         lift_many(v, args[0], ctx)
         match operand(v, ctx) {
@@ -222,7 +221,6 @@ fn core_specs() -> Array[FnSpec] {
       "IFNA",
       Documented(["value", "value_if_na"]),
       Native((args, ctx) => {
-        check_argc(args, 2, 2)
         let v = eval(args[0], ctx)
         lift_many(v, args[0], ctx)
         match operand(v, ctx) {
@@ -268,10 +266,7 @@ fn core_specs() -> Array[FnSpec] {
     spec(
       "NOT",
       Documented(["logical"]),
-      Native((args, ctx) => {
-        check_argc(args, 1, 1)
-        Scalar(Bool(!bool_arg(args, 0, ctx)))
-      }),
+      Native((args, ctx) => Scalar(Bool(!bool_arg(args, 0, ctx)))),
     ),
     spec("TRUE", Documented([]), Native((_, _) => Scalar(Bool(true)))),
     spec("FALSE", Documented([]), Native((_, _) => Scalar(Bool(false)))),
@@ -391,7 +386,6 @@ fn core_specs() -> Array[FnSpec] {
       "COUNTBLANK",
       Documented(["range"]),
       Native((args, ctx) => {
-        check_argc(args, 1, 1)
         let (s, r) = ref_arg(args, 0, ctx)
         let total = (r.end.row - r.start.row + 1).to_double() *
           (r.end.col - r.start.col + 1).to_double()
@@ -525,24 +519,17 @@ fn core_specs() -> Array[FnSpec] {
     spec(
       "ABS",
       Documented(["number"]),
-      Native((args, ctx) => {
-        check_argc(args, 1, 1)
-        num(num_arg(args, 0, ctx).abs())
-      }),
+      Native((args, ctx) => num(num_arg(args, 0, ctx).abs())),
     ),
     spec(
       "INT",
       Documented(["number"]),
-      Native((args, ctx) => {
-        check_argc(args, 1, 1)
-        num(num_arg(args, 0, ctx).floor())
-      }),
+      Native((args, ctx) => num(num_arg(args, 0, ctx).floor())),
     ),
     spec(
       "MOD",
       Documented(["number", "divisor"]),
       Native((args, ctx) => {
-        check_argc(args, 2, 2)
         let n = num_arg(args, 0, ctx)
         let d = num_arg(args, 1, ctx)
         if d == 0.0 {
@@ -558,7 +545,6 @@ fn core_specs() -> Array[FnSpec] {
       Native((args, ctx) => {
         // 根拠: SQRT の文書「負の数なら #NUM!」
         // （https://support.microsoft.com/en-us/office/sqrt-function-654975c2-05c4-4831-9a24-2c65e4040fdf）
-        check_argc(args, 1, 1)
         let x = num_arg(args, 0, ctx)
         if x < 0.0 {
           raise Fail(Num)
@@ -571,7 +557,6 @@ fn core_specs() -> Array[FnSpec] {
       Documented(["number", "power"]),
       Native((args, ctx) => {
         // ^ の演算子と同じ（0 の 0 乗は #NUM!、0 の負の乗は #DIV/0!）
-        check_argc(args, 2, 2)
         num(power(num_arg(args, 0, ctx), num_arg(args, 1, ctx)))
       }),
     ),
@@ -624,10 +609,7 @@ fn core_specs() -> Array[FnSpec] {
     spec(
       "LEN",
       Documented(["text"]),
-      Native((args, ctx) => {
-        check_argc(args, 1, 1)
-        num(text_arg(args, 0, ctx).length().to_double())
-      }),
+      Native((args, ctx) => num(text_arg(args, 0, ctx).length().to_double())),
     ),
     spec(
       "LEFT",
@@ -647,24 +629,17 @@ fn core_specs() -> Array[FnSpec] {
     spec(
       "UPPER",
       Documented(["text"]),
-      Native((args, ctx) => {
-        check_argc(args, 1, 1)
-        Scalar(Text(text_arg(args, 0, ctx).to_upper()))
-      }),
+      Native((args, ctx) => Scalar(Text(text_arg(args, 0, ctx).to_upper()))),
     ),
     spec(
       "LOWER",
       Documented(["text"]),
-      Native((args, ctx) => {
-        check_argc(args, 1, 1)
-        Scalar(Text(text_arg(args, 0, ctx).to_lower()))
-      }),
+      Native((args, ctx) => Scalar(Text(text_arg(args, 0, ctx).to_lower()))),
     ),
     spec(
       "TRIM",
       Documented(["text"]),
       Native((args, ctx) => {
-        check_argc(args, 1, 1)
         let words = text_arg(args, 0, ctx)
           .split(" ")
           .filter(w => w.length() > 0)
@@ -725,7 +700,6 @@ fn core_specs() -> Array[FnSpec] {
       "VALUE",
       Documented(["text"]),
       Native((args, ctx) => {
-        check_argc(args, 1, 1)
         match value_arg(args, 0, ctx) {
           Text(s) =>
             match text_to_number(s, ctx.env) {
@@ -743,21 +717,15 @@ fn core_specs() -> Array[FnSpec] {
     spec(
       "TODAY",
       Documented([]),
-      Native((args, ctx) => {
-        check_argc(args, 0, 0)
-        date_result(ctx.env.today.to_double(), ctx)
-      }),
+      Native((_, ctx) => date_result(ctx.env.today.to_double(), ctx)),
       volatility=Always,
     ),
     spec(
       "NOW",
       Documented([]),
-      Native((args, ctx) => {
-        // 根拠: NOW の文書「今の日付と時刻のシリアル値を返す。小数部が時刻」
-        // （https://support.microsoft.com/en-us/office/now-function-3337fd29-145a-4347-b2e6-20c904739c46）
-        check_argc(args, 0, 0)
-        date_result(ctx.env.now, ctx)
-      }),
+      // 根拠: NOW の文書「今の日付と時刻のシリアル値を返す。小数部が時刻」
+      // （https://support.microsoft.com/en-us/office/now-function-3337fd29-145a-4347-b2e6-20c904739c46）
+      Native((_, ctx) => date_result(ctx.env.now, ctx)),
       volatility=Always,
     ),
     spec(
@@ -777,7 +745,6 @@ fn core_specs() -> Array[FnSpec] {
       "EOMONTH",
       Documented(["start_date", "months"]),
       Native((args, ctx) => {
-        check_argc(args, 2, 2)
         let s = date_serial_arg(args, 0, ctx)
         let m = int_trunc(num_arg(args, 1, ctx))
         match @core.end_of_month(s, m) {
@@ -793,7 +760,6 @@ fn core_specs() -> Array[FnSpec] {
       Native((args, ctx) => {
         // 根拠: EDATE の文書「months が整数でなければ切り捨てる」
         // （https://support.microsoft.com/en-us/office/edate-function-3c920eb2-6e66-44e7-a1f5-753ae47ee4f5）
-        check_argc(args, 2, 2)
         let s = date_serial_arg(args, 0, ctx)
         let m = int_trunc(num_arg(args, 1, ctx))
         match @core.add_months(s, m) {
@@ -825,17 +791,13 @@ fn core_specs() -> Array[FnSpec] {
     spec(
       "NETWORKDAYS",
       Documented(["start_date", "end_date", "[holidays]"]),
-      Native((args, ctx) => {
-        check_argc(args, 2, 3)
-        networkdays(args, ctx, weekend_mask(None), 2)
-      }),
+      Native((args, ctx) => networkdays(args, ctx, weekend_mask(None), 2)),
       toolpak=true,
     ),
     spec(
       "NETWORKDAYS.INTL",
       Documented(["start_date", "end_date", "[weekend]", "[holidays]"]),
       Native((args, ctx) => {
-        check_argc(args, 2, 4)
         networkdays(args, ctx, weekend_arg(args, 2, ctx, on_error=Value), 3)
       }),
       prefix=Xlfn,
@@ -843,17 +805,13 @@ fn core_specs() -> Array[FnSpec] {
     spec(
       "WORKDAY",
       Documented(["start_date", "days", "[holidays]"]),
-      Native((args, ctx) => {
-        check_argc(args, 2, 3)
-        workday(args, ctx, weekend_mask(None), 2)
-      }),
+      Native((args, ctx) => workday(args, ctx, weekend_mask(None), 2)),
       toolpak=true,
     ),
     spec(
       "WORKDAY.INTL",
       Documented(["start_date", "days", "[weekend]", "[holidays]"]),
       Native((args, ctx) => {
-        check_argc(args, 2, 4)
         workday(args, ctx, weekend_arg(args, 2, ctx, on_error=Num), 3)
       }),
       prefix=Xlfn,
@@ -862,7 +820,6 @@ fn core_specs() -> Array[FnSpec] {
       "DATEVALUE",
       Documented(["date_text"]),
       Native((args, ctx) => {
-        check_argc(args, 1, 1)
         match value_arg(args, 0, ctx) {
           Text(s) =>
             match parse_datetime_text(s.trim(chars=" ").to_owned(), ctx.env) {
@@ -962,6 +919,9 @@ fn core_specs() -> Array[FnSpec] {
     ),
     spec(
       "MAP",
+      // 文書の Syntax（https://support.microsoft.com/en-us/excel/functions/map-function、2026-12-07 に読んだ）は
+      // MAP(array1, lambda_or_array<#>) で、<#> は配列を続けて渡せることを表す（同じ頁が「渡した配列ごとに引数を持つ
+      // LAMBDA」と書く）。この表の書き方に合わせて "..." を足した
       Documented(["array1", "lambda_or_array<#>", "..."]),
       Native((args, ctx) => fn_map(args, ctx)),
       prefix=Xlfn,
@@ -1082,6 +1042,9 @@ fn core_specs() -> Array[FnSpec] {
     ),
     spec(
       "INDEX",
+      // 文書（https://support.microsoft.com/en-us/office/index-function-a5dcf0dd-996d-40a4-a822-b56b061328bd、
+      // 2026-12-07 に読んだ）には配列の形 INDEX(array, row_num, [column_num]) と参照の形
+      // INDEX(reference, row_num, [column_num], [area_num]) がある。名前は配列の形にし、参照の形の area_num を足した
       Documented(["array", "row_num", "[column_num]", "[area_num]"]),
       Native((args, ctx) => fn_index(args, ctx)),
       returns_ref=true,
@@ -1209,14 +1172,12 @@ fn impl_iseven(name : String, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
 ///|
 /// ROUND、ROUNDUP、ROUNDDOWN。
 fn impl_round(name : String, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
-  check_argc(args, 2, 2)
   num(round_digits(name, num_arg(args, 0, ctx), int_arg(args, 1, ctx)))
 }
 
 ///|
 /// LEFT、RIGHT。
 fn impl_left(name : String, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
-  check_argc(args, 1, 2)
   let s = text_arg(args, 0, ctx)
   let n = to_int(opt_num(args, 1, 1.0, ctx))
   if n < 0 {
@@ -1237,7 +1198,6 @@ fn impl_left(name : String, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
 ///|
 /// MID。
 fn impl_mid(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
-  check_argc(args, 3, 3)
   let s = text_arg(args, 0, ctx)
   let start = int_arg(args, 1, ctx)
   let n = int_arg(args, 2, ctx)
@@ -1280,7 +1240,6 @@ fn impl_find(name : String, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
 ///|
 /// YEAR、MONTH、DAY。
 fn impl_year(name : String, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
-  check_argc(args, 1, 1)
   let d = date_of(date_serial_arg(args, 0, ctx))
   num(
     (match name {
@@ -1306,7 +1265,6 @@ fn impl_row(name : String, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
 ///|
 /// ROWS、COLUMNS。
 fn impl_rows(name : String, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
-  check_argc(args, 1, 1)
   let (h, w) = match eval(args[0], ctx) {
     Ref(_, r) => (r.end.row - r.start.row + 1, r.end.col - r.start.col + 1)
     Arr(rows) => (rows.length(), rows[0].length())
@@ -1381,12 +1339,9 @@ fn impl_vlookup(name : String, args : Array[Expr], ctx : Ctx) -> Val raise Fail 
 ///|
 /// IF。配列の評価で条件が範囲か配列なら、持ち上げ（call_lifted）で要素ごとに枝を選ぶ。
 fn fn_if(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
-  check_argc(args, 1, 3)
   let c = bool_arg(args, 0, ctx)
   if c {
-    if args.length() < 2 {
-      Scalar(Bool(true))
-    } else if args[1] is Missing {
+    if args[1] is Missing {
       // 省略した枝は 0 になる（IF(TRUE,,2) は 0）
       Scalar(Number(0.0))
     } else {
@@ -1451,7 +1406,7 @@ fn fn_logical(op : Logical, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
 /// （https://support.microsoft.com/en-us/office/ifs-function-36329a26-37b2-467c-972b-4a39bd951d45）。
 /// FIXME: 条件の数値を IF と同じく 0 以外を TRUE にしている。文書の「TRUE と FALSE 以外」に数値が入るかは実機で確かめていない。
 fn fn_ifs(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
-  if args.length() < 2 || args.length() % 2 != 0 {
+  if args.length() % 2 != 0 {
     raise Fail(Value)
   }
   for i = 0; i < args.length(); i = i + 2 {
@@ -1520,16 +1475,12 @@ fn is_fn(
   ctx : Ctx,
   f : (@core.Value) -> Bool,
 ) -> Val raise Fail {
-  check_argc(args, 1, 1)
   Scalar(Bool(f(arg_value(args[0], ctx))))
 }
 
 ///|
 /// 引数は配列として評価する。数値でない要素は 0 として掛ける。
 fn fn_sumproduct(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
-  if args.length() == 0 {
-    raise Fail(Value)
-  }
   let actx = { ..ctx, array: true, }
   let grids = args.map(a => grid(eval(a, actx), actx))
   let h = grids[0].length()
@@ -1655,7 +1606,6 @@ fn date_of(serial : Int32) -> @core.Date raise Fail {
 /// 年の 0〜1899 は 1900 を足す。根拠: DATE の文書
 /// （https://support.microsoft.com/en-us/office/date-function-e36c0c8c-4104-49da-ab83-82328b832349）。
 fn fn_date(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
-  check_argc(args, 3, 3)
   let y = int_trunc(num_arg(args, 0, ctx))
   let m = int_trunc(num_arg(args, 1, ctx))
   let d = int_trunc(num_arg(args, 2, ctx))
@@ -1678,7 +1628,6 @@ fn fn_date(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
 ///   終わりの前の月の日数を足す形にした
 /// - "YD" で始まりが 2 月 29 日、終わりの年が平年なら、DATE と同じく 3 月 1 日として数えている
 fn fn_datedif(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
-  check_argc(args, 3, 3)
   let s = date_serial_arg(args, 0, ctx)
   let e = date_serial_arg(args, 1, ctx)
   let unit = text_arg(args, 2, ctx).to_upper()
@@ -1728,7 +1677,6 @@ fn fn_datedif(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
 /// 根拠: WEEKDAY の文書の return_type の表（1、2、3、11〜17）。表に無い値は #NUM!
 /// （https://support.microsoft.com/en-us/office/weekday-function-60e44483-2ed1-439f-8bd0-e404c190949a）。
 fn fn_weekday(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
-  check_argc(args, 1, 2)
   let s = date_serial_arg(args, 0, ctx)
   let t = to_int(opt_num(args, 1, 1.0, ctx))
   let w = match @core.weekday(s) {
@@ -1914,7 +1862,6 @@ fn count_workdays(lo : Int32, hi : Int32, weekend : Array[Bool]) -> Int32 {
 
 ///|
 fn fn_row_col(is_row : Bool, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
-  check_argc(args, 0, 1)
   if absent(args, 0) {
     let c = ctx.cell
     return num(((if is_row { c.row } else { c.col }) + 1).to_double())
@@ -1944,7 +1891,6 @@ fn fn_row_col(is_row : Bool, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
 /// 根拠: OFFSET の文書（https://support.microsoft.com/en-us/office/offset-function-c8de19ae-dd79-4b9b-a14e-b4d906d11b66）。
 /// FIXME: height と width の 0 と負の値は、文書に「正の数」とあるだけなので #REF! にしている。実機で確かめていない。
 fn fn_offset(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
-  check_argc(args, 3, 5)
   let (s, r) = ref_arg(args, 0, ctx)
   let dr = int_trunc(num_arg(args, 1, ctx))
   let dc = int_trunc(num_arg(args, 2, ctx))
@@ -2006,7 +1952,6 @@ fn fn_anchorarray(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
 /// 指さなければ #REF!」。
 /// FIXME: 範囲の和でない参照と配列で area_num が 1 のほかなら #REF! にした（文書に無い）
 fn fn_index(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
-  check_argc(args, 2, 4)
   // array は配列として評価する（`INDEX(ROW(A1:A3),2)` は 2）。根拠: 文書の構文「array: A range of cells or an array
   // constant」と、Excel が保存した値（pycel の tests/fixtures の ArrayForm のシート、2026-12-06 に確かめた）
   let first = eval(args[0], array_ctx(ctx))
@@ -2187,7 +2132,6 @@ fn approx_descending(
 
 ///|
 fn fn_match(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
-  check_argc(args, 2, 3)
   let lookup = value_arg(args, 0, ctx)
   let table = table_arg(args, 1, ctx)
   guard table.orientation() is Some(vertical) else { raise Fail(NA) }
@@ -2210,7 +2154,6 @@ fn fn_lookup_table(
   args : Array[Expr],
   ctx : Ctx,
 ) -> Val raise Fail {
-  check_argc(args, 3, 4)
   let lookup = value_arg(args, 0, ctx)
   let table = table_arg(args, 1, ctx)
   let k = int_trunc(num_arg(args, 2, ctx))
@@ -2237,7 +2180,6 @@ fn fn_lookup_table(
 /// FIXME: filename、width、color、parentheses、prefix、protect は、Env にその情報が無いので #VALUE! にしている。
 /// address は別のシートでもシート名を付けない（Excel はブックとシートの名前を付ける）。
 fn fn_cell(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
-  check_argc(args, 1, 2)
   let info = text_arg(args, 0, ctx).to_lower()
   let (sheet, at) = if absent(args, 1) {
     (ctx.env.sheet, ctx.cell)

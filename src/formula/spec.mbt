@@ -88,7 +88,7 @@ priv enum Params {
 ///|
 /// Excel が 1 つの関数に受ける引数の数の上限。根拠は Excel の仕様と制限の表「関数の引数 255」
 /// （https://support.microsoft.com/en-us/office/excel-specifications-and-limits-1672b34d-7043-467e-8e27-269d656771c3）。
-/// FIXME: この頁は、この変更では読み直していない
+/// FIXME: 上限が 255 であることは、この頁を読み直して確かめていない（引数が 255 を超える式は構文解析が先に断る）
 let max_args : Int32 = 255
 
 ///|

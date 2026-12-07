@@ -48,7 +48,6 @@ fn fn_large_small(
 /// 根拠: RANK.EQ の文書（https://support.microsoft.com/en-us/office/rank-eq-function-284858ce-8ef6-450e-b662-26245be04a40）。
 /// FIXME: number が ref に無いときの #N/A と、ref の中のエラー値を飛ばすことは、文書に無く、実機で確かめていない。
 fn fn_rank(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
-  check_argc(args, 2, 3)
   let x = num_arg(args, 0, ctx)
   // 根拠: RANK.EQ の文書「ref の中の数でない値は無視する」
   let (s, r) = ref_arg(args, 1, ctx)
@@ -98,7 +97,6 @@ fn fn_ceiling_floor(
   args : Array[Expr],
   ctx : Ctx,
 ) -> Val raise Fail {
-  check_argc(args, 1, 3)
   let x = num_arg(args, 0, ctx)
   let sig = opt_num(args, 1, 1.0, ctx).abs()
   let mode = opt_num(args, 2, 0.0, ctx)
@@ -117,7 +115,6 @@ fn fn_ceiling_floor(
 /// （https://support.microsoft.com/en-us/office/mround-function-c299c3b0-15a5-426d-aa4b-d2d5b3baf427）。
 /// FIXME: multiple が 0 のとき 0 を返すことは、文書に無く、実機で確かめていない。
 fn fn_mround(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
-  check_argc(args, 2, 2)
   let x = num_arg(args, 0, ctx)
   let m = num_arg(args, 1, ctx)
   if m == 0.0 {
@@ -143,7 +140,6 @@ fn fn_is_even_odd(
   args : Array[Expr],
   ctx : Ctx,
 ) -> Val raise Fail {
-  check_argc(args, 1, 1)
   let t = num_arg(args, 0, ctx)
   let t = if t < 0.0 { (-t).floor() } else { t.floor() }
   let even = t % 2.0 == 0.0

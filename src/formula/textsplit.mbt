@@ -102,7 +102,6 @@ fn split_by(
 /// FIXME: 列と行の区切りがどちらも無いか空の文字列だけのときの #VALUE! と、ignore_empty で何も残らないときの
 /// #CALC! は、文書に無く、実機で確かめていない。
 fn fn_textsplit(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
-  check_argc(args, 2, 6)
   let text = text_arg(args, 0, ctx)
   let cols = if absent(args, 1) { [] } else { delimiters_arg(args, 1, ctx) }
   let rows = if absent(args, 2) { [] } else { delimiters_arg(args, 2, ctx) }
@@ -145,7 +144,6 @@ fn fn_text_around(
   args : Array[Expr],
   ctx : Ctx,
 ) -> Val raise Fail {
-  check_argc(args, 2, 6)
   let text = text_arg(args, 0, ctx)
   let delims = delimiters_arg(args, 1, ctx)
   let n = int_trunc(opt_num(args, 2, 1.0, ctx))

@@ -182,10 +182,7 @@ fn bytes_specs() -> Array[FnSpec] {
     spec(
       "ASC",
       Documented(["text"]),
-      Native((args, ctx) => {
-        check_argc(args, 1, 1)
-        Scalar(Text(asc_text(text_arg(args, 0, ctx))))
-      }),
+      Native((args, ctx) => Scalar(Text(asc_text(text_arg(args, 0, ctx))))),
     ),
     spec("DBCS", Documented(["text"]), Native(impl_dbcs)),
     spec("JIS", Documented(["text"]), Native(impl_dbcs)),
@@ -249,7 +246,6 @@ fn bytes_specs() -> Array[FnSpec] {
 /// JIS は DBCS と同じ変換。根拠: 2 つの文書の説明と例が同じ（DBCS は上の asc-function の隣、JIS は
 /// https://support.microsoft.com/en-us/excel/functions/jis-function 、2026-12-06 に読んだ）
 fn impl_dbcs(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
-  check_argc(args, 1, 1)
   Scalar(Text(dbcs_text(text_arg(args, 0, ctx))))
 }
 

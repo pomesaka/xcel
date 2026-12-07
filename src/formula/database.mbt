@@ -83,7 +83,6 @@ fn database_specs() -> Array[FnSpec] {
 ///|
 /// データベースの関数の本体。
 fn database(code : Int32, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
-  check_argc(args, 3, 3)
   let db = grid_arg(args, 0, ctx)
   let crit = grid_arg(args, 2, ctx)
   let matched = db_matches(db, crit, ctx)

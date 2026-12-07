@@ -23,7 +23,6 @@ fn probability_specs() -> Array[FnSpec] {
         let flag = (i : Int32) => bool_arg(args, i, ctx)
         num(
           {
-            check_argc(args, 3, 3)
             let x = a(0)
             let df = t_df(a(1))
             if flag(2) {
@@ -43,7 +42,6 @@ fn probability_specs() -> Array[FnSpec] {
         let a = (i : Int32) => num_arg(args, i, ctx)
         num(
           {
-            check_argc(args, 2, 2)
             let x = a(0)
             let df = t_df(a(1))
             if x < 0.0 {
@@ -62,7 +60,6 @@ fn probability_specs() -> Array[FnSpec] {
         let a = (i : Int32) => num_arg(args, i, ctx)
         num(
           {
-            check_argc(args, 2, 2)
             let x = a(0)
             t_cdf(-x, t_df(a(1)))
           },
@@ -77,7 +74,6 @@ fn probability_specs() -> Array[FnSpec] {
         let a = (i : Int32) => num_arg(args, i, ctx)
         num(
           {
-            check_argc(args, 3, 3)
             let x = a(0)
             let df = t_df(a(1))
             let tails = trunc_num(a(2))
@@ -96,7 +92,6 @@ fn probability_specs() -> Array[FnSpec] {
         let a = (i : Int32) => num_arg(args, i, ctx)
         num(
           {
-            check_argc(args, 2, 2)
             let p = a(0)
             let df = t_df(a(1))
             if p <= 0.0 || p > 1.0 {
@@ -128,7 +123,6 @@ fn probability_specs() -> Array[FnSpec] {
         let flag = (i : Int32) => bool_arg(args, i, ctx)
         num(
           {
-            check_argc(args, 3, 3)
             let x = nonneg(a(0))
             let k = chisq_df(a(1))
             if flag(2) {
@@ -159,7 +153,6 @@ fn probability_specs() -> Array[FnSpec] {
         let a = (i : Int32) => num_arg(args, i, ctx)
         num(
           {
-            check_argc(args, 2, 2)
             let p = prob(a(0))
             let k = chisq_df(a(1))
             gamma_inv(p, k / 2.0, 2.0)
@@ -197,7 +190,6 @@ fn probability_specs() -> Array[FnSpec] {
         let a = (i : Int32) => num_arg(args, i, ctx)
         num(
           {
-            check_argc(args, 3, 4)
             let n = trunc_num(a(0))
             let p = prob(a(1))
             let s = trunc_num(a(2))
@@ -256,12 +248,7 @@ fn probability_specs() -> Array[FnSpec] {
       Documented(["number"]),
       Native((args, ctx) => {
         let a = (i : Int32) => num_arg(args, i, ctx)
-        num(
-          {
-            check_argc(args, 1, 1)
-            gamma_fn(a(0))
-          },
-        )
+        num(gamma_fn(a(0)))
       }),
       prefix=Xlfn,
     ),
@@ -325,7 +312,6 @@ fn probability_specs() -> Array[FnSpec] {
         let flag = (i : Int32) => bool_arg(args, i, ctx)
         num(
           {
-            check_argc(args, 4, 4)
             let x = nonneg(a(0))
             let d1 = f_df(a(1), false)
             let d2 = f_df(a(2), false)
@@ -371,7 +357,6 @@ fn probability_specs() -> Array[FnSpec] {
         let a = (i : Int32) => num_arg(args, i, ctx)
         num(
           {
-            check_argc(args, 3, 3)
             let p = prob(a(0))
             let d1 = f_df(a(1), false)
             let d2 = f_df(a(2), false)
@@ -461,7 +446,6 @@ fn impl_t_inv_2t(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
   let a = (i : Int32) => num_arg(args, i, ctx)
   num(
     {
-      check_argc(args, 2, 2)
       let p = a(0)
       let df = t_df(a(1))
       if p <= 0.0 || p > 1.0 {
@@ -478,7 +462,6 @@ fn impl_chisq_dist_rt(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
   let a = (i : Int32) => num_arg(args, i, ctx)
   num(
     {
-      check_argc(args, 2, 2)
       let x = nonneg(a(0))
       gamma_q(chisq_df(a(1)) / 2.0, x / 2.0)
     },
@@ -491,7 +474,6 @@ fn impl_chisq_inv_rt(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
   let a = (i : Int32) => num_arg(args, i, ctx)
   num(
     {
-      check_argc(args, 2, 2)
       let p = prob(a(0))
       let k = chisq_df(a(1))
       if p == 1.0 {
@@ -519,7 +501,6 @@ fn impl_binom_dist(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
   let flag = (i : Int32) => bool_arg(args, i, ctx)
   num(
     {
-      check_argc(args, 4, 4)
       let s = trunc_num(a(0))
       let n = trunc_num(a(1))
       let p = prob(a(2))
@@ -545,7 +526,6 @@ fn impl_binom_inv(
   let a = (i : Int32) => num_arg(args, i, ctx)
   num(
     {
-      check_argc(args, 3, 3)
       let n = trunc_num(a(0))
       let p = a(1)
       let alpha = a(2)
@@ -572,7 +552,6 @@ fn impl_poisson_dist(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
   let flag = (i : Int32) => bool_arg(args, i, ctx)
   num(
     {
-      check_argc(args, 3, 3)
       let x = nonneg(trunc_num(a(0)))
       let m = nonneg(a(1))
       if flag(2) {
@@ -602,7 +581,6 @@ fn impl_expon_dist(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
   let flag = (i : Int32) => bool_arg(args, i, ctx)
   num(
     {
-      check_argc(args, 3, 3)
       let x = nonneg(a(0))
       let l = positive_param(a(1))
       if flag(2) {
@@ -620,7 +598,6 @@ fn impl_gammaln(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
   let a = (i : Int32) => num_arg(args, i, ctx)
   num(
     {
-      check_argc(args, 1, 1)
       let x = a(0)
       if x <= 0.0 {
         raise Fail(Num)
@@ -637,7 +614,6 @@ fn impl_gamma_dist(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
   let flag = (i : Int32) => bool_arg(args, i, ctx)
   num(
     {
-      check_argc(args, 4, 4)
       let x = nonneg(a(0))
       let al = positive_param(a(1))
       let be = positive_param(a(2))
@@ -656,7 +632,6 @@ fn impl_gamma_inv(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
   let a = (i : Int32) => num_arg(args, i, ctx)
   num(
     {
-      check_argc(args, 3, 3)
       let p = prob(a(0))
       let al = positive_param(a(1))
       let be = positive_param(a(2))
@@ -679,9 +654,9 @@ fn impl_beta_dist(
     {
       let legacy = name == "BETADIST"
       if legacy {
-        check_argc(args, 3, 5)
+
       } else {
-        check_argc(args, 4, 6)
+
       }
       let x = a(0)
       let al = positive_param(a(1))
@@ -714,7 +689,6 @@ fn impl_beta_inv(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
   let a = (i : Int32) => num_arg(args, i, ctx)
   num(
     {
-      check_argc(args, 3, 5)
       let p = a(0)
       let al = positive_param(a(1))
       let be = positive_param(a(2))
@@ -739,7 +713,6 @@ fn impl_f_dist_rt(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
   let a = (i : Int32) => num_arg(args, i, ctx)
   num(
     {
-      check_argc(args, 3, 3)
       let x = nonneg(a(0))
       f_rt(x, f_df(a(1), true), f_df(a(2), true))
     },
@@ -752,7 +725,6 @@ fn impl_f_inv_rt(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
   let a = (i : Int32) => num_arg(args, i, ctx)
   num(
     {
-      check_argc(args, 3, 3)
       let p = prob(a(0))
       let d1 = f_df(a(1), true)
       let d2 = f_df(a(2), true)
@@ -781,7 +753,6 @@ fn impl_lognorm_dist(
   num(
     {
       let legacy = name == "LOGNORMDIST"
-      check_argc(args, if legacy { 3 } else { 4 }, if legacy { 3 } else { 4 })
       let x = a(0)
       let m = a(1)
       let sd = a(2)
@@ -804,7 +775,6 @@ fn impl_lognorm_inv(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
   let a = (i : Int32) => num_arg(args, i, ctx)
   num(
     {
-      check_argc(args, 3, 3)
       let p = a(0)
       let m = a(1)
       let sd = a(2)
@@ -824,7 +794,6 @@ fn impl_weibull_dist(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
   let flag = (i : Int32) => bool_arg(args, i, ctx)
   num(
     {
-      check_argc(args, 4, 4)
       let x = nonneg(a(0))
       let al = positive_param(a(1))
       let be = positive_param(a(2))
@@ -851,7 +820,6 @@ fn impl_hypgeom_dist(
   num(
     {
       let legacy = name == "HYPGEOMDIST"
-      check_argc(args, if legacy { 4 } else { 5 }, if legacy { 4 } else { 5 })
       let s = trunc_num(a(0))
       let n = trunc_num(a(1))
       let m = trunc_num(a(2))
@@ -901,7 +869,6 @@ fn impl_negbinom_dist(
   num(
     {
       let legacy = name == "NEGBINOMDIST"
-      check_argc(args, if legacy { 3 } else { 4 }, if legacy { 3 } else { 4 })
       let f = trunc_num(a(0))
       let s = trunc_num(a(1))
       let p = prob(a(2))

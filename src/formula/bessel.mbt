@@ -11,7 +11,6 @@
 /// BESSELI(1.5,1) と BESSELY(2.5,1) の例は正しい値を 9 桁に丸めた値と合う。
 /// FIXME: K と Y の x <= 0 を #NUM! にした（値が実数でないか無限大）。文書に無く、確かめていない。
 fn bessel(name : String, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
-  check_argc(args, 2, 2)
   let x = num_arg(args, 0, ctx)
   let n = num_arg(args, 1, ctx)
   if n < 0.0 || n >= 2147483647.0 {

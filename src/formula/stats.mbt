@@ -242,7 +242,6 @@ fn stats_specs() -> Array[FnSpec] {
       "TRIMMEAN",
       Documented(["array", "percent"]),
       Native((args, ctx) => {
-        check_argc(args, 2, 2)
         let xs = sorted_numbers(args, ctx)
         let p = num_arg(args, 1, ctx)
         if p < 0.0 || p >= 1.0 || xs.length() == 0 {
@@ -257,7 +256,6 @@ fn stats_specs() -> Array[FnSpec] {
       "STANDARDIZE",
       Documented(["x", "mean", "standard_dev"]),
       Native((args, ctx) => {
-        check_argc(args, 3, 3)
         let x = num_arg(args, 0, ctx)
         let m = num_arg(args, 1, ctx)
         let sd = num_arg(args, 2, ctx)
@@ -486,7 +484,6 @@ fn impl_correl(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
 ///|
 /// FORECAST.LINEAR、FORECAST。
 fn impl_forecast_linear(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
-  check_argc(args, 3, 3)
   let x = num_arg(args, 0, ctx)
   let (ys, xs) = pairs(args[1:].to_owned(), ctx)
   let b = slope(xs, ys)
@@ -592,7 +589,6 @@ fn k_then_sorted(
   args : Array[Expr],
   ctx : Ctx,
 ) -> (Double, Array[Double]) raise Fail {
-  check_argc(args, 2, 2)
   let k = num_arg(args, 1, ctx)
   (k, sorted_numbers(args, ctx))
 }
@@ -667,7 +663,6 @@ fn fn_percentrank(
   args : Array[Expr],
   ctx : Ctx,
 ) -> Val raise Fail {
-  check_argc(args, 2, 3)
   let xs = sorted_numbers(args, ctx)
   let x = num_arg(args, 1, ctx)
   let digits = if absent(args, 2) { 3 } else { int_arg(args, 2, ctx) }
@@ -712,7 +707,6 @@ fn fn_percentrank(
 /// RANK.AVG(number, ref, [order])。同じ数が並ぶときは、その順位の平均。
 /// 根拠: RANK.AVG の文書（https://support.microsoft.com/en-us/office/rank-avg-function-bd406a6f-eb38-4d73-aa8e-6d1c3c72e83a）。
 fn fn_rank_avg(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
-  check_argc(args, 2, 3)
   let x = num_arg(args, 0, ctx)
   let (s, r) = ref_arg(args, 1, ctx)
   let r = clip(ctx, s, r)
@@ -744,7 +738,6 @@ fn pairs(
   args : Array[Expr],
   ctx : Ctx,
 ) -> (Array[Double], Array[Double]) raise Fail {
-  check_argc(args, 2, 2)
   let a = grid_arg(args, 0, ctx).iter().flat_map(r => r.iter()).collect()
   let b = grid_arg(args, 1, ctx).iter().flat_map(r => r.iter()).collect()
   if a.length() != b.length() {
@@ -803,7 +796,6 @@ fn slope(xs : Array[Double], ys : Array[Double]) -> Double raise Fail {
 /// Excel が保存した値（空のセルの bins で、0 以下の数と 0 より大きい数の 2 行）で確かめた。
 /// FIXME: bins が文字だけのときも同じかは確かめていない
 fn fn_frequency(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
-  check_argc(args, 2, 2)
   let data = numbers_of(args[0:1].to_owned(), ctx)
   let bins = match numbers_of(args[1:2].to_owned(), ctx) {
     [] => [0.0]
