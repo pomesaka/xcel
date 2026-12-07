@@ -152,22 +152,32 @@ fn parse_set_request(j : Json) -> Result[@view.SetBody, String] {
 }
 
 ///|
-/// 人から見たセルの中身。こぼれる式がこぼした値のセルは空とする（人が書いた中身でなく、元に戻すで値を書き戻すと
-/// 範囲を塞ぐため）。書き込みの before と、人の変更の一覧の今の中身は、どちらもこれで決める。
+/// 人から見たセル。こぼれる式がこぼした値のセルは無い（None）とする（人が書いた中身でなく、元に戻すで値を書き戻すと
+/// 範囲を塞ぐため）。人から見た中身（human_entry）と、その記録の形（human_recorded）は、どちらもこれで決める。
+fn human_cell(
+  state : State,
+  sheet : @core.Sheet,
+  at : @core.CellRef,
+) -> @core.Cell? {
+  if state.calc.is_spilled(sheet.name(), at) {
+    None
+  } else {
+    sheet.get(at)
+  }
+}
+
+///|
+/// 人から見たセルの中身（human_cell）。書き込みの before と、人の変更の一覧の今の中身は、どちらもこれで決める。
 fn human_entry(
   state : State,
   sheet : @core.Sheet,
   at : @core.CellRef,
 ) -> @view.Entry {
-  if state.calc.is_spilled(sheet.name(), at) {
-    Value(Empty)
-  } else {
-    @view.entry_of_cell(sheet.get(at))
-  }
+  @view.entry_of_cell(human_cell(state, sheet, at))
 }
 
 ///|
-/// セル key の、人から見た今の中身（human_entry）。シートが無ければ None。
+/// セル key の、人から見た今の中身（human_entry）。シートが無くなったセルは None（一覧に出さない）。
 fn human_entry_of(state : State, key : @calc.CellKey) -> @view.Entry? {
   state.book.sheet(key.sheet).map(s => human_entry(state, s, key.at))
 }
@@ -189,17 +199,13 @@ fn ChangeLog::track(
 }
 
 ///|
-/// 人の見方の中身（human_entry）を、記録の形（式の種類つき）にする。こぼれた先のセルは空。
+/// 人から見たセル（human_cell）の中身を、記録の形（式の種類つき）にする。こぼれた先のセルは空。
 fn human_recorded(
   state : State,
   sheet : @core.Sheet,
   at : @core.CellRef,
 ) -> @view.RecordedEntry {
-  if state.calc.is_spilled(sheet.name(), at) {
-    Value(Empty)
-  } else {
-    @view.RecordedEntry::of_cell(sheet.get(at))
-  }
+  @view.RecordedEntry::of_cell(human_cell(state, sheet, at))
 }
 
 ///|
@@ -223,12 +229,7 @@ fn pending_changes(
     if c != 0 {
       return c
     }
-    let r = a.1.at.row.compare(b.1.at.row)
-    if r != 0 {
-      r
-    } else {
-      a.1.at.col.compare(b.1.at.col)
-    }
+    Compare::compare(a.1.at, b.1.at)
   })
   out.map(x => (x.1, x.2, x.3))
 }
@@ -284,7 +285,7 @@ priv enum Skip {
   /// 配列数式の範囲のセル。owner は配列数式を持つ左上のセル
   InArray(now~ : @view.Entry, owner~ : @core.CellRef)
   /// 書式の番号か表示の形式が使えない、か、モデルが断った。message はその理由
-  Refused(now~ : @view.Entry, message~ : String)
+  Rejected(now~ : @view.Entry, message~ : String)
 }
 
 ///|
@@ -295,7 +296,7 @@ fn Skip::fields(self : Skip, at : @core.CellRef) -> Map[String, Json] {
     Changed(now~) | StyleChanged(now~, ..) => ("changed", now)
     Merged(now~, ..) => ("merged", now)
     InArray(now~, ..) => ("array", now)
-    Refused(now~, ..) => ("invalid", now)
+    Rejected(now~, ..) => ("invalid", now)
   }
   let o : Map[String, Json] = {
     "at": Json::string(at.to_a1()),
@@ -308,7 +309,7 @@ fn Skip::fields(self : Skip, at : @core.CellRef) -> Map[String, Json] {
       o["style_now"] = Json::number(style_now.to_double())
     Merged(merge~, ..) => o["merge"] = Json::string(merge.to_a1())
     InArray(owner~, ..) => o["owner"] = Json::string(owner.to_a1())
-    Refused(message~, ..) => o["message"] = Json::string(message)
+    Rejected(message~, ..) => o["message"] = Json::string(message)
   }
   o
 }
@@ -468,7 +469,7 @@ fn apply_set(
       // 組み込みにも numFmts にも無い番号は、書くと Excel が修復を求めうるので断る
       Some(Typed(spec)) if styles.check_num_fmt(spec)
         is Err(Unsupported(m) | Invalid(m)) => {
-        skipped.push((w.at, Refused(now=before, message="num_fmt: \{m}")))
+        skipped.push((w.at, Rejected(now=before, message="num_fmt: \{m}")))
         continue
       }
       // 書式を足せないブック（styles.xml が無い）では、形式を当てずに値だけを書く
@@ -493,7 +494,10 @@ fn apply_set(
           skipped.push(
             (
               w.at,
-              Refused(now=before, message="style \{n} が書式の表に無い"),
+              Rejected(
+                now=before,
+                message="style \{n} が書式の表に無い",
+              ),
             ),
           )
           continue
@@ -505,7 +509,7 @@ fn apply_set(
           skipped.push(
             (
               w.at,
-              Refused(
+              Rejected(
                 now=before,
                 message="style_set \{n} が書式の表に無い",
               ),
@@ -618,7 +622,7 @@ fn apply_set(
         skipped.push((w.at, InArray(now=before, owner=owner.at)))
       // 番地とシートは確かめてあるので、ここに来るのはモデルが断ったときだけ（message はその理由）
       Err(e) =>
-        skipped.push((w.at, Refused(now=before, message=set_refusal(e))))
+        skipped.push((w.at, Rejected(now=before, message=set_refusal(e))))
     }
   }
   if !written.is_empty() {
@@ -648,12 +652,6 @@ fn apply_set(
 }
 
 ///|
-/// 記録したセル key の今の中身。シートが無くなったセルは None（一覧に出さない）。
-fn now_of(state : State, key : @calc.CellKey) -> @view.Entry? {
-  state.book.sheet(key.sheet).map(s => human_entry(state, s, key.at))
-}
-
-///|
 /// 記録 log の、今の一覧に出すセル（pending_changes。シートの並び、行、列の順）。
 fn pending_of(
   state : State,
@@ -664,7 +662,7 @@ fn pending_of(
     sheets.search_by(s => s.name() == key.sheet)
   }
   pending_changes(log.cells, order, key => {
-    now_of(state, key).unwrap_or(Value(Empty))
+    human_entry_of(state, key).unwrap_or(Value(Empty))
   })
 }
 
@@ -675,7 +673,7 @@ fn pending_of(
 fn agent_writes(state : State, edits : Edits) -> Int32 {
   let versions : @hashset.HashSet[Int32] = HashSet([])
   for key, t in edits.agent.cells {
-    if now_of(state, key) is Some(now) && now != t.before.entry() {
+    if human_entry_of(state, key) is Some(now) && now != t.before.entry() {
       versions.insert(t.version)
     }
   }
@@ -1037,6 +1035,9 @@ fn apply_restore(
       base: None,
       undoes: None,
     }
+    // WHY 型のまま渡さず JSON を通す: parse_set_body が、restore の項目をまたぐ検査（同じセルの重なり、件数の上限）と
+    // 式の綴りを持つ。MoveBody と SortBody の restore の読み方（@view.parse_restore）は項目を 1 つずつしか見ない
+    // FIXME: 口と本文をそろえる直しで、restore を SetBody と同じ検査で読む形にし、この往復を無くす
     let result = match parse_set_request(body.to_json()) {
       Err(m) => Err(m)
       Ok(req) => apply_set(state, edits, req, writer~).map_err(r => r.message)
@@ -1058,12 +1059,9 @@ fn restored_lists(
     match result {
       Ok(res) => {
         for w in res.written {
-          // @view.Written::to_json は object を返す
-          if w.to_json() is Object(o) {
-            let x = o.copy()
-            x["sheet"] = Json::string(name)
-            written.push(Json::object(x))
-          }
+          let x = w.fields()
+          x["sheet"] = Json::string(name)
+          written.push(Json::object(x))
         }
         for k in res.skipped {
           let x = k.1.fields(k.0)
@@ -1299,7 +1297,7 @@ fn set_refusal(e : @calc.CalcError) -> String {
     Model(InvalidTable(name, why)) => "表 \{name}: \{why}"
     Model(m) if @view.line_edit_refusal(m) is Some(why) => why
     // set_cell はほかの誤りを出さない。出たら、形のまま 1 行に詰めて返す
-    _ =>
+    NoSheet(_) | PartOfArray(_) | Model(_) | KeptFilter(_) =>
       @debug.to_string(e)
       .split("\n")
       .map(l => l.trim().to_owned())

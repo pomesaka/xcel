@@ -347,6 +347,12 @@ pub(all) struct Written {
 
 ///|
 pub fn Written::to_json(self : Written) -> Json {
+  Json::object(self.fields())
+}
+
+///|
+/// written の 1 件の欄。呼ぶ側が欄を足せるよう Map で返す。
+pub fn Written::fields(self : Written) -> Map[String, Json] {
   let o : Map[String, Json] = {
     "at": Json::string(self.at.to_a1()),
     "before": self.before.to_json(),
@@ -361,7 +367,7 @@ pub fn Written::to_json(self : Written) -> Json {
   if self.before_kind is Some(k) {
     o["before_kind"] = k.to_json()
   }
-  Json::object(o)
+  o
 }
 
 ///|

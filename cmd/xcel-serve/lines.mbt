@@ -386,14 +386,7 @@ fn removed_cells(
     before[p.0.at] = p.1.before.entry()
   }
   let out = before.iter().filter(p => p.1 != Value(Empty)).collect()
-  out.sort_by((a, b) => {
-    let r = a.0.row.compare(b.0.row)
-    if r != 0 {
-      r
-    } else {
-      a.0.col.compare(b.0.col)
-    }
-  })
+  out.sort_by((a, b) => Compare::compare(a.0, b.0))
   Some(out)
 }
 

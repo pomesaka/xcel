@@ -812,6 +812,7 @@ pub(all) struct Written {
   style_after : Int32?
   before_kind : FormulaKindWrite?
 }
+pub fn Written::fields(Self) -> Map[String, @json.Json]
 pub fn Written::to_json(Self) -> @json.Json
 
 // Type aliases
