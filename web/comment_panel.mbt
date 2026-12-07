@@ -12,8 +12,6 @@ priv enum PanelView {
   List
   /// 1 件のやりとり（コメントの id）
   Thread(String)
-  /// 新しいコメントを書く。範囲は送るまで格子の選択に付いていく
-  New
 }
 
 ///|
@@ -42,6 +40,27 @@ priv enum Sending {
 }
 
 ///|
+/// 送れなかった理由を出す所。一番上の書く欄から送ったものはその欄（new）、ほかは出しているビューの送る操作の近く
+/// （やりとりなら返事の欄の上、一覧なら一覧の上。view）。理由は、失敗した操作のそばにだけ出す。
+fn Sending::error_at(self : Sending) -> String {
+  match self {
+    NewComment => "new"
+    Reply | Resend | Resolve => "view"
+  }
+}
+
+///|
+/// DOM に渡す送り方の名前。
+fn Sending::key(self : Sending) -> String {
+  match self {
+    NewComment => "new"
+    Reply => "reply"
+    Resend => "resend"
+    Resolve => "resolve"
+  }
+}
+
+///|
 priv struct CommentPanel {
   book : CommentBook
   mut view : PanelView
@@ -53,8 +72,8 @@ priv struct CommentPanel {
   mut undo : ResolvedNote?
   mut load : CommentsLoad
   mut sending : Sending?
-  /// 最後に送れなかった理由（送る欄の上に出す）。送り直すか、別の画面へ移ると消す
-  mut send_error : String?
+  /// 最後に送れなかった送り方と理由（その送る欄の上に出す）。送り直すか、別の画面へ移ると消す
+  mut send_error : (Sending, String)?
   /// シートの名前から、使っている範囲の写し（GET /api/region の used。セルが無ければ None）。やりとりの Claude の文で、
   /// シート名の無い番地を押せる片にするかを決める（@view.text_parts）。版を上げる event で全部捨て、描くときに取り直す
   used : Map[String, @core.Range?]
@@ -100,7 +119,7 @@ priv struct Around {
   today : String
   /// SSE がつながっているか
   connected : Bool
-  /// 開いたファイルの名前（--demo は空）。コメントの置き場（<名前>.xcel.json）を書く面に出す
+  /// 開いたファイルの名前（--demo は空）。コメントの置き場（<名前>.xcel.json）を一番上の書く欄に出す
   file : String
 }
 
@@ -158,7 +177,6 @@ fn CommentPanel::model(
       match self.view {
         List => "list"
         Thread(_) => "thread"
-        New => "new"
       },
     ),
     "reply": Json::number(reply.to_double()),
@@ -167,14 +185,19 @@ fn CommentPanel::model(
     "connected": Json::boolean(around.connected),
     "sending": match self.sending {
       None => Json::string("")
-      Some(NewComment) => Json::string("new")
-      Some(Reply) => Json::string("reply")
-      Some(Resend) => Json::string("resend")
-      Some(Resolve) => Json::string("resolve")
+      Some(s) => Json::string(s.key())
     },
+    // 送れなかった理由と、それを出す所（{"at": "new" | "view", "text"}）
     "send_error": match self.send_error {
-      Some(e) => Json::string(e)
+      Some((s, e)) =>
+        { "at": Json::string(s.error_at()), "text": Json::string(e) }
       None => Json::null()
+    },
+    // パネルの一番上の書く欄。一覧でもやりとりでも、選んでいる範囲を宛先にする
+    "new": {
+      "sheet": Json::string(around.sheet),
+      "range": Json::string(around.range.to_a1()),
+      "store": Json::string(comment_store(around.file)),
     },
   }
   match self.view {
@@ -194,12 +217,6 @@ fn CommentPanel::model(
           o["list"] = self.list_model(around, here)
         }
       }
-    New =>
-      o["new"] = {
-        "sheet": Json::string(around.sheet),
-        "range": Json::string(around.range.to_a1()),
-        "store": Json::string(comment_store(around.file)),
-      }
   }
   Json::object(o)
 }
@@ -213,7 +230,6 @@ fn CommentPanel::list_model(
   let o : Map[String, Json] = {
     "show_resolved": Json::boolean(self.show_resolved),
     "this_sheet": Json::boolean(self.this_sheet),
-    "new_range": Json::string(around.range.to_a1()),
   }
   match self.load {
     Loading => {
@@ -287,12 +303,7 @@ fn CommentPanel::list_model(
   }
   flush(cur)
   o["groups"] = Json::array(groups)
-  if empty_list(
-      self.book.items.length(),
-      groups.length(),
-      self.show_resolved,
-      around.range,
-    )
+  if empty_list(self.book.items.length(), groups.length(), self.show_resolved)
     is Some(e) {
     o["empty"] = e
   }
@@ -300,20 +311,14 @@ fn CommentPanel::list_model(
 }
 
 ///|
-/// 一覧に出すコメントが無いときの文（{"title"?, "text", "write"?}。write は書く入口のボタンの文）。
-/// ブックにコメントが 1 件も無ければ、何が書けるかと、選んだ範囲 range に書く入口を出す。
-/// コメントはあるが絞り込みで 0 件なら、何が無いかだけを出す。出すものがあれば None。
-fn empty_list(
-  total : Int32,
-  shown : Int32,
-  show_resolved : Bool,
-  range : @core.Range,
-) -> Json? {
+/// 一覧に出すコメントが無いときの文（{"title"?, "text"}）。書く入口はパネルの一番上の書く欄だけに置く。
+/// ブックにコメントが 1 件も無ければ、何が書けるかを出す。コメントはあるが絞り込みで 0 件なら、何が無いかだけを出す。
+/// 出すものがあれば None。
+fn empty_list(total : Int32, shown : Int32, show_resolved : Bool) -> Json? {
   if total == 0 {
     Some({
       "title": "コメントはまだ無い",
       "text": "セルや範囲に書いたコメントは、送ると Claude Code に届き、返事がここに付く",
-      "write": Json::string("\{range.to_a1()} にコメントを書く"),
     })
   } else if shown == 0 {
     Some({
@@ -381,8 +386,8 @@ priv enum CommentAction {
   Back
   Filter(resolved~ : Bool)
   ThisSheet
+  /// 一番上の書く欄に focus を移す（右クリックの「コメント」と ⌘⌥M）
   New
-  CancelNew
   SendNew(String)
   SendReply(String)
   Resend(String)
@@ -408,7 +413,6 @@ fn CommentAction::parse(kind : String, arg : String) -> CommentAction? {
     "filter" => Some(Filter(resolved=arg == "resolved"))
     "this_sheet" => Some(ThisSheet)
     "new" => Some(New)
-    "cancel_new" => Some(CancelNew)
     "send_new" => Some(SendNew(arg))
     "send_reply" => Some(SendReply(arg))
     "resend" => Some(Resend(arg))

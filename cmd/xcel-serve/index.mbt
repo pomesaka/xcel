@@ -280,7 +280,14 @@ const INDEX_TAIL : String =
   #|    border-bottom: 1px solid var(--border); min-height: var(--control-hit-size); }
   #|  .panel-head.back-head { padding-left: var(--space-1); }
   #|  #view-list .panel-head { align-items: flex-start; }
-  #|  #view-new .composer { border-top: 0; padding-top: var(--space-4); }
+  #|  /* 一番上の書く欄。いま出しているビューの見出しの下に置き（dom_comments.mbt が移す）、下の一覧ややりとりと線で分ける */
+  #|  #new-form { border-top: 0; border-bottom: 1px solid var(--border); flex: none; }
+  #|  #new-form textarea { min-height: 3.25rem; }
+  #|  /* 置き場の断りは、欄に文を書き始めたら（送る前に）出し、空の間は一覧とやりとりの場所を空ける。
+  #|   * focus で出し入れすると、欄から一覧の行を押したときに blur で行が動き、押した所がずれる */
+  #|  #new-form:not(.has-text) .store { display: none; }
+  #|  #new-form label .range { font-variant-numeric: tabular-nums; }
+  #|  #new-form label .sheetname { margin-left: var(--space-1); color: var(--reading-secondary); font-weight: var(--weight-body); }
   #|  .store { margin: 0; color: var(--reading-secondary); font: var(--weight-body) var(--text-caption)/var(--text-caption-line-height) var(--font-control); overflow-wrap: anywhere; }
   #|  .store:empty { display: none; }
   #|  #note-card { position: fixed; z-index: 1; /* 読むだけの札なので、検索の面、コメントのパネル、打っている欄より下 */ box-sizing: border-box; width: min(18rem, calc(100vw - 2 * var(--space-2))); max-height: 40vh; overflow: auto;
@@ -340,7 +347,6 @@ const INDEX_TAIL : String =
   #|  .state.unsent { color: var(--warning); }
   #|  .state.waiting { color: var(--reading-secondary); }
   #|  .state.resolved { color: var(--success); }
-  #|  .list-new { padding: var(--space-3) var(--space-4) 0; }
   #|  .empty { padding: var(--space-6) var(--space-4); display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-3); }
   #|  .empty h3 { margin: 0; font: 600 var(--text-body)/var(--text-body-line-height) var(--font-body); }
   #|  .empty p { margin: 0; color: var(--muted-foreground); font: var(--text-body)/var(--text-body-line-height) var(--font-body); }
@@ -397,9 +403,10 @@ const INDEX_TAIL : String =
   #|  #reply-unsent .msgbox { margin: 0; }
   #|  /* 狭い幅の下から出るシートでは、下に留めた書く欄がやりとりを覆わないよう、送るを書く欄の横に置いて低くする */
   #|  @media (max-width: 639px) {
-  #|    #reply-form { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; column-gap: var(--space-2); }
-  #|    #reply-form > #reply-error, #reply-form > label { grid-column: 1 / -1; }
-  #|    #reply-form textarea { height: 3.5rem; min-height: var(--control-hit-size); max-height: 25dvh; }
+  #|    #reply-form, #new-form { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; column-gap: var(--space-2); }
+  #|    #reply-form > #reply-error, #reply-form > label, #new-form > #new-error, #new-form > label { grid-column: 1 / -1; }
+  #|    #new-form > .store { grid-column: 1 / -1; order: 1; }
+  #|    #reply-form textarea, #new-form textarea { height: 3.5rem; min-height: var(--control-hit-size); max-height: 25dvh; }
   #|  }
   #|  /* 書式の帯。数式バー（#bar）の右端に置き、帯の高さを増やさない。数式バーの入力欄（明るい面）より弱く見せるため、
   #|   * 面を持たない ghost のボタンを header-muted-foreground で描き、効いている書式だけ header-accent の面にする。
@@ -600,22 +607,13 @@ const INDEX_TAIL : String =
   #|      </form>
   #|    </div>
   #|  </section>
-  #|  <section id="view-new" class="view" hidden aria-labelledby="new-title">
-  #|    <div class="panel-head">
-  #|      <h2 class="thread-title grow" id="new-title" tabindex="-1"></h2>
-  #|      <button class="btn ghost icon close" type="button" aria-label="コメントを閉じる"></button>
-  #|    </div>
-  #|    <form class="composer" id="new-form">
-  #|      <div id="new-error"></div>
-  #|      <label for="new-text">Claude に頼むこと</label>
-  #|      <textarea id="new-text" rows="4" aria-keyshortcuts="Meta+Enter Control+Enter" aria-describedby="new-store"></textarea>
-  #|      <p class="store" id="new-store"></p>
-  #|      <div class="actions">
-  #|        <button class="btn secondary" type="button" id="new-cancel">やめる</button>
-  #|        <button class="btn primary" type="submit" id="new-send">送る</button>
-  #|      </div>
-  #|    </form>
-  #|  </section>
+  #|  <form class="composer" id="new-form" aria-label="新しいコメント">
+  #|    <div id="new-error"></div>
+  #|    <label for="new-text" id="new-label"></label>
+  #|    <textarea id="new-text" rows="2" aria-keyshortcuts="Meta+Enter Control+Enter" aria-describedby="new-store"></textarea>
+  #|    <p class="store" id="new-store"></p>
+  #|    <div class="actions"><button class="btn primary" type="submit" id="new-send">送る</button></div>
+  #|  </form>
   #|</aside>
   #|<div class="sr-only" aria-live="polite" id="live-polite"></div>
   #|<div class="sr-only" aria-live="assertive" id="live-assertive"></div>

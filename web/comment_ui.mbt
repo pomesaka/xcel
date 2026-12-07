@@ -153,7 +153,7 @@ fn send_comment(
       }
       None => {
         let reason = load_reason(status, text)
-        p.send_error = Some(reason)
+        p.send_error = Some((sending, reason))
         announce("送れなかった。" + reason, true)
         render_comments(app, "")
       }
@@ -288,16 +288,8 @@ fn comment_action(app : App, kind : String, arg : String) -> Unit {
         return
       }
       set_side(app, Comments)
-      p.view = New
-      p.send_error = None
       render_comments(app, "new-text")
       schedule(app)
-    }
-    CancelNew => {
-      p.view = List
-      p.send_error = None
-      render_comments(app, "", clear="new-text")
-      focus_editor()
     }
     SendNew(text) => {
       guard comment_around(app) is Some(around) else { return }
