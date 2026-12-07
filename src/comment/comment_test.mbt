@@ -13,7 +13,7 @@ fn sample() -> @comment.Comments raise {
     text="これは何？",
     at="t1",
   )
-  let _ = cs.say("c1", by=Claude, text="担当の列です", at="t2")
+  let _ = cs.say("c1", Claude(at="t2", text="担当の列です", changed=[]))
   let _ = cs.add(
     sheet="一覧",
     range=range("A1"),
@@ -151,8 +151,11 @@ test "空白だけの本文と、無いコメントへの書き込みは断る" 
       "add の空白",
       () => ignore(cs.add(sheet="S", range=range("A1"), text="  \n", at="t")),
     ),
-    ("say の空", () => ignore(cs.say("c1", by=Human, text="", at="t"))),
-    ("無い id", () => ignore(cs.say("c9", by=Claude, text="x", at="t"))),
+    ("say の空", () => ignore(cs.say("c1", Human(at="t", text="")))),
+    (
+      "無い id",
+      () => ignore(cs.say("c9", Claude(at="t", text="x", changed=[]))),
+    ),
     ("無い id の解決", () => ignore(cs.set_resolved("c9", true))),
   ]
   for a in attempts {
@@ -170,15 +173,18 @@ test "空白だけの本文と、無いコメントへの書き込みは断る" 
 ///|
 test "say: Claude の返事は unsent を外し、人の文は解決済みを戻す" {
   let cs = sample()
-  assert_eq(cs.say("c2", by=Claude, text="見ました", at="t").unsent, false)
-  assert_eq(cs.say("c3", by=Human, text="まだ", at="t").resolved, false)
+  assert_eq(
+    cs.say("c2", Claude(at="t", text="見ました", changed=[])).unsent,
+    false,
+  )
+  assert_eq(cs.say("c3", Human(at="t", text="まだ")).resolved, false)
 }
 
 ///|
 test "payload: text は最後の人の文、thread はそれより前" {
   let cs = sample()
-  let _ = cs.say("c1", by=Human, text="ありがとう、次は？", at="t3")
-  let _ = cs.say("c1", by=Claude, text="次はこれ", at="t4")
+  let _ = cs.say("c1", Human(at="t3", text="ありがとう、次は？"))
+  let _ = cs.say("c1", Claude(at="t4", text="次はこれ", changed=[]))
   let p = cs
     .get("c1")
     .unwrap()
@@ -611,7 +617,7 @@ test "undo_delete: 削除の後に動かしたコメントの範囲は戻さず�
     "タスク",
     Delete(axis=Rows, at=3, count=1, across=Whole),
   )
-  let _ = cs.say("c1", by=Human, text="追記", at="t5")
+  let _ = cs.say("c1", Human(at="t5", text="追記"))
   let _ = cs.move_range({
     from_sheet: "一覧",
     from: range("A1"),
@@ -726,7 +732,333 @@ test "unsent_asks: 届いていない頼みは、解決しておらず最後が�
   // 解決した頼みは送り直さない
   let _ = cs.set_resolved(b.id, true)
   // Claude の返事が付けば unsent は外れる
-  let _ = cs.say(c.id, by=Claude, text="x", at="t")
+  let _ = cs.say(c.id, Claude(at="t", text="x", changed=[]))
   ignore(d)
   assert_eq(cs.unsent_asks().map(x => x.id), [a.id])
+}
+
+///|
+/// S の A1 に人の文、Claude の返事が S!D6:D8、T!B2、T!C5:D5 を変えたコメント c1。
+fn with_changed() -> @comment.Comments raise {
+  let cs = @comment.Comments::new()
+  let _ = cs.add(sheet="S", range=range("A1"), text="直して", at="t1")
+  let _ = cs.say(
+    "c1",
+    Claude(at="t2", text="直した", changed=[
+      @comment.ChangedRange::new("S", range("D6:D8")),
+      @comment.ChangedRange::new("T", range("B2")),
+      @comment.ChangedRange::new("T", range("C5:D5")),
+    ]),
+  )
+  cs
+}
+
+///|
+/// c1 の最後の返事の変えた範囲（シート!範囲）。
+fn changed_of(cs : @comment.Comments) -> Array[String] {
+  match cs.get("c1").unwrap().thread.last() {
+    Some(Claude(changed~, ..)) =>
+      changed.map(x => x.sheet + "!" + x.range.to_a1())
+    _ => []
+  }
+}
+
+///|
+test "返事の変えた範囲: ファイルの形に書いて読み直すと同じで、空なら changed を書かない" {
+  let cs = with_changed()
+  let _ = cs.say("c1", Human(at="t3", text="ありがとう"))
+  let _ = cs.say(
+    "c1",
+    Claude(at="t4", text="どういたしまして", changed=[]),
+  )
+  let back = @comment.Comments::parse(cs.to_json().stringify())
+  assert_eq(back.to_json(), cs.to_json())
+  assert_eq(changed_of(with_changed()), ["S!D6:D8", "T!B2", "T!C5:D5"])
+  let thread = cs.get("c1").unwrap().to_json().stringify()
+  // changed を持つのは 2 件目の返事だけ
+  assert_eq(
+    thread.contains("\"changed\":[{\"sheet\":\"S\",\"range\":\"D6:D8\"}"),
+    true,
+  )
+  assert_eq(thread.contains("\"text\":\"どういたしまして\"}"), true)
+  // changed の無い前の版のファイルは、変えた範囲の無い返事として読む
+  let old = @comment.Comments::parse(
+    (
+      {
+        "version": 1,
+        "comments": [
+          {
+            "id": "c1",
+            "sheet": "S",
+            "range": "A1",
+            "thread": [
+              { "by": "human", "at": "t", "text": "x" },
+              { "by": "claude", "at": "t", "text": "y" },
+            ],
+          },
+        ],
+      } : Json).stringify(),
+  )
+  assert_eq(
+    old.get("c1").unwrap().thread[1],
+    Claude(at="t", text="y", changed=[]),
+  )
+}
+
+///|
+test "返事の変えた範囲: 形の違うファイルは断る" {
+  let file = (msg : Json) => {
+    (
+      {
+        "version": 1,
+        "comments": [
+          {
+            "id": "c1",
+            "sheet": "S",
+            "range": "A1",
+            "thread": [{ "by": "human", "at": "t", "text": "x" }, msg],
+          },
+        ],
+      } : Json).stringify()
+  }
+  let cases : Array[(String, Json, String)] = [
+    (
+      "人の文に changed",
+      {
+        "by": "human",
+        "at": "t",
+        "text": "y",
+        "changed": [{ "sheet": "S", "range": "A1" }],
+      },
+      "コメント c1 の人の文に changed がある（変えた範囲を持つのは Claude の返事だけ）",
+    ),
+    (
+      "範囲が読めない",
+      {
+        "by": "claude",
+        "at": "t",
+        "text": "y",
+        "changed": [{ "sheet": "S", "range": "A1:" }],
+      },
+      "コメント c1 の返事の changed の範囲が読めない: A1:",
+    ),
+    (
+      "シートが空",
+      {
+        "by": "claude",
+        "at": "t",
+        "text": "y",
+        "changed": [{ "sheet": "", "range": "A1" }],
+      },
+      "コメント c1 の返事の changed の形が違う（{\"sheet\", \"range\"} でない）",
+    ),
+    (
+      "配列でない",
+      { "by": "claude", "at": "t", "text": "y", "changed": "A1" },
+      "コメント c1 の返事の changed が配列でない",
+    ),
+  ]
+  for c in cases {
+    let got = try {
+      @comment.Comments::parse(file(c.1)) |> ignore
+      "読めた"
+    } catch {
+      @comment.CommentError(m) => m
+    }
+    assert_eq((c.0, got), (c.0, c.2))
+  }
+}
+
+///|
+test "返事の変えた範囲: ブックの編集で、コメントの範囲と同じ決まりでずらし、消えた範囲だけを落とす" {
+  let mv = (from : String, to : String) => {
+    let m : @core.RangeMove = {
+      from_sheet: "T",
+      from: range(from),
+      to_sheet: "T",
+      to: range(to).start,
+    }
+    m
+  }
+  // (名前, 編集。返すのは消えたか動いたコメントの id, c1 の範囲, 変えた範囲)
+  let cases : Array[
+    (String, (@comment.Comments) -> Array[String], String, Array[String]),
+  ] = [
+    (
+      "T の行の挿入は T の範囲だけをずらす（コメントは S）",
+      cs => cs.edit_lines("t", Insert(axis=Rows, at=0, count=2, across=Whole)),
+      "A1",
+      ["S!D6:D8", "T!B4", "T!C7:D7"],
+    ),
+    (
+      "列の削除で縮む",
+      cs => cs.edit_lines("T", Delete(axis=Cols, at=3, count=1, across=Whole)),
+      "A1",
+      ["S!D6:D8", "T!B2", "T!C5"],
+    ),
+    (
+      "行の削除で全部消えた範囲だけを落とし、コメントとやりとりは残す",
+      cs => cs.edit_lines("T", Delete(axis=Rows, at=1, count=1, across=Whole)),
+      "A1",
+      ["S!D6:D8", "T!C4:D4"],
+    ),
+    (
+      "S の行の挿入はコメントの範囲も変えた範囲もずらす（返すのは消えた id だけ）",
+      cs => cs.edit_lines("S", Insert(axis=Rows, at=0, count=1, across=Whole)),
+      "A2",
+      ["S!D7:D9", "T!B2", "T!C5:D5"],
+    ),
+    (
+      "移動は全部が元の範囲の中の範囲だけを動かし、変えた範囲だけが動いたコメントの id も返す",
+      cs => cs.move_range(mv("A1:C5", "F1")),
+      "A1",
+      ["S!D6:D8", "T!G2", "T!C5:D5"],
+    ),
+    (
+      "並べ替えは 1 行の中で列が範囲の中の範囲を行と一緒に動かす",
+      cs => {
+        cs.sort_rows({ sheet: "T", range: range("A2:D5"), rows: [4, 2, 3, 1], })
+      },
+      "A1",
+      ["S!D6:D8", "T!B5", "T!C2:D2"],
+    ),
+    (
+      "シートの名前の変更で付け替える",
+      cs => cs.edit_sheet(Rename(from="t", to="Two")),
+      "A1",
+      ["S!D6:D8", "Two!B2", "Two!C5:D5"],
+    ),
+    (
+      "シートの削除でそのシートの範囲だけを落とす",
+      cs => cs.edit_sheet(Delete(name="T")),
+      "A1",
+      ["S!D6:D8"],
+    ),
+  ]
+  for c in cases {
+    let cs = with_changed()
+    let ids = (c.1)(cs)
+    assert_eq(
+      (c.0, ids, cs.get("c1").map(x => x.range.to_a1()), changed_of(cs)),
+      (
+        c.0,
+        // 行と列とシートの編集は消えたコメントの id を、移動と並べ替えは動いたコメントの id を返す
+        if c.0.has_prefix("移動") || c.0.has_prefix("並べ替え") {
+          ["c1"]
+        } else {
+          []
+        },
+        Some(c.2),
+        c.3,
+      ),
+    )
+  }
+}
+
+///|
+test "返事の変えた範囲: 削除を元に戻すと、落ちたか縮んだ範囲も戻る" {
+  let cs = with_changed()
+  let del : @core.LineEdit = Delete(axis=Rows, at=1, count=4, across=Whole)
+  let ins : @core.LineEdit = Insert(axis=Rows, at=1, count=4, across=Whole)
+  let (_, d) = cs.delete_lines("T", del)
+  assert_eq(changed_of(cs), ["S!D6:D8"])
+  let _ = cs.undo_delete(d, ins)
+  assert_eq(changed_of(cs), ["S!D6:D8", "T!B2", "T!C5:D5"])
+  // 削除の後にほかの編集で変わった並びは戻さない（足した行の分だけずれる）
+  let cs = with_changed()
+  let (_, d) = cs.delete_lines(
+    "T",
+    Delete(axis=Cols, at=3, count=1, across=Whole),
+  )
+  let _ = cs.edit_lines("T", Insert(axis=Rows, at=0, count=1, across=Whole))
+  let _ = cs.undo_delete(d, Insert(axis=Cols, at=3, count=1, across=Whole))
+  assert_eq(changed_of(cs), ["S!D6:D8", "T!B3", "T!C6"])
+}
+
+///|
+test "返事の変えた範囲: 1 行の削除と元に戻すは、どの行でも元と同じに戻す" {
+  for at in 0..<10 {
+    let cs = with_changed()
+    let before = cs.to_json()
+    let (_, d) = cs.delete_lines(
+      "T",
+      Delete(axis=Rows, at~, count=1, across=Whole),
+    )
+    let _ = cs.undo_delete(d, Insert(axis=Rows, at~, count=1, across=Whole))
+    assert_eq((at, cs.to_json()), (at, before))
+  }
+}
+
+///|
+test "返事の変えた範囲: ファイルにはディスクの xlsx の番地で書き、保存で今の番地に揃える" {
+  let ins : @core.LineEdit = Insert(axis=Rows, at=0, count=1, across=Whole)
+  let file = (cs : @comment.Comments, unsaved : Array[@comment.BookEdit]) => {
+    changed_of(
+      @comment.Comments::parse(cs.to_file_json(unsaved[:]).stringify()),
+    )
+  }
+  // 保存の後に書いた返事は、保存していない編集を逆にたどる
+  let cs = with_changed()
+  let _ = cs.edit_lines("T", ins)
+  let unsaved : Array[@comment.BookEdit] = [Lines("T", ins)]
+  assert_eq(changed_of(cs), ["S!D6:D8", "T!B3", "T!C6:D6"])
+  assert_eq(file(cs, unsaved), ["S!D6:D8", "T!B2", "T!C5:D5"])
+  // 保存したら今の番地。その後の保存していない名前の変更は、ディスクの名前で書く
+  cs.saved([][:])
+  assert_eq(file(cs, []), ["S!D6:D8", "T!B3", "T!C6:D6"])
+  let _ = cs.edit_sheet(Rename(from="T", to="Two"))
+  assert_eq(changed_of(cs), ["S!D6:D8", "Two!B3", "Two!C6:D6"])
+  assert_eq(file(cs, [Sheet(Rename(from="T", to="Two"))]), [
+    "S!D6:D8", "T!B3", "T!C6:D6",
+  ])
+  // ファイルから読んだ返事の範囲はディスクの番地を持つので、保存していない行の挿入の後もディスクの番地で書く
+  let back = @comment.Comments::parse(with_changed().to_json().stringify())
+  let _ = back.edit_lines("S", ins)
+  assert_eq(changed_of(back), ["S!D7:D9", "T!B2", "T!C5:D5"])
+  assert_eq(file(back, [Lines("S", ins)]), ["S!D6:D8", "T!B2", "T!C5:D5"])
+}
+
+///|
+test "返事の変えた範囲: 削除と元に戻すの間に保存しても、縮んだか落ちた範囲を戻す" {
+  let cs = with_changed()
+  let (_, d) = cs.delete_lines(
+    "T",
+    Delete(axis=Rows, at=1, count=4, across=Whole),
+  )
+  cs.saved([][:])
+  let _ = cs.undo_delete(d, Insert(axis=Rows, at=1, count=4, across=Whole))
+  assert_eq(changed_of(cs), ["S!D6:D8", "T!B2", "T!C5:D5"])
+}
+
+///|
+test "返事の変えた範囲: 消えて保存を待つコメントの、保存の後に足した範囲は、ファイルに書かない" {
+  // c1 は保存の前からあるコメント（ディスクの番地を持つ）で、返事は保存の後に書いた（Added）
+  let cs = @comment.Comments::parse(
+    (
+      {
+        "version": 1,
+        "comments": [
+          {
+            "id": "c1",
+            "sheet": "S",
+            "range": "A1",
+            "thread": [{ "by": "human", "at": "t", "text": "x" }],
+          },
+        ],
+      } : Json).stringify(),
+  )
+  let _ = cs.say(
+    "c1",
+    Claude(at="t2", text="直した", changed=[
+      @comment.ChangedRange::new("T", range("B2")),
+    ]),
+  )
+  let del : @core.LineEdit = Delete(axis=Rows, at=0, count=1, across=Whole)
+  let ins : @core.LineEdit = Insert(axis=Rows, at=0, count=3, across=Whole)
+  let _ = cs.edit_lines("S", del)
+  let _ = cs.edit_lines("T", ins)
+  let unsaved : Array[@comment.BookEdit] = [Lines("S", del), Lines("T", ins)]
+  let file = cs.to_file_json(unsaved[:]).stringify()
+  assert_eq(file.contains("\"id\":\"c1\""), true)
+  assert_eq(file.contains("changed"), false)
 }

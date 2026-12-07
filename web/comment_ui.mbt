@@ -19,7 +19,7 @@ fn comment_around(app : App) -> Around? {
 }
 
 ///|
-/// パネルと帯のコメントの入口を描き直す。focus は描いた後に focus を移す先（render_comment_panel の説明）、
+/// パネル、帯のコメントの入口、セルの横の書く枠を描き直す。focus は描いた後に focus を移す先（render_comment_panel の説明）、
 /// clear は描いた後に空にする書く欄（"new-text" か "reply-text"、無ければ空）。
 fn render_comments(app : App, focus : String, clear~ : String = "") -> Unit {
   guard comment_around(app) is Some(around) else {
@@ -250,20 +250,8 @@ fn comment_action(app : App, kind : String, arg : String) -> Unit {
     }
     Esc => focus_editor()
     Open(id) => open_comment(app, id)
-    Go(target) =>
-      if @view.link_target("#" + target) is InBook(sheet~, range~) {
-        // エージェントの変更の一覧から移るのと同じく、狭い幅では下から出るシートが移った先を覆うので閉じ、
-        // 格子をキーで続けて動かせるよう focus を editor へ移す
-        if narrow_screen() {
-          set_side(app, Closed)
-        }
-        focus_editor()
-        let failed = go_to_link(app, sheet, range)
-        if failed != "" {
-          app.move_error = failed
-          show_errors(app)
-        }
-      }
+    Go(target) => go_in_book(app, target, flash=false)
+    GoChanged(target) => go_in_book(app, target, flash=true)
     Back => {
       let from = match p.view {
         Thread(id) => "row:" + id
@@ -282,27 +270,41 @@ fn comment_action(app : App, kind : String, arg : String) -> Unit {
       p.this_sheet = !p.this_sheet
       render_comments(app, "this-sheet")
     }
-    New => {
+    New(draft) => {
       // 編集中は受けない（打っている途中の文を確定するか捨てるかを、コメントの操作で決めない）
-      if app.editing || app.sheet is None {
+      if app.editing || p.sending is Some(NewComment) {
         return
       }
-      set_side(app, Comments)
+      guard comment_around(app) is Some(around) else { return }
+      // 開いている枠の書きかけは、閉じて範囲ごとに残してから開き直す
+      p.close_compose(draft) |> ignore
+      p.open_compose({ sheet: around.sheet, range: around.range, })
       render_comments(app, "new-text")
       schedule(app)
     }
+    CloseCompose(draft~, to_grid~) => {
+      guard p.close_compose(draft) else { return }
+      render_comments(app, "")
+      if to_grid {
+        focus_editor()
+      }
+      schedule(app)
+    }
     SendNew(text) => {
-      guard comment_around(app) is Some(around) else { return }
+      guard p.compose is Some(at) else { return }
       send_comment(
         app,
         "/api/comments",
-        new_comment_body(around.sheet, around.range, text),
+        new_comment_body(at.sheet, at.range, text),
         NewComment,
         fn(c) {
-          p.view = Thread(c.id)
+          // 送れたら枠を閉じて格子へ戻る。パネルは開かず、やりとりへも移らない（続けてほかのセルに書けるように）。
+          // 送れたことはセルの角の印で見えるので、画面には足さず読み上げだけにする
+          p.compose_sent(at)
           let (note, loud) = sent_note(c)
           announce(note, loud)
-          render_comments(app, "title", clear="new-text")
+          render_comments(app, "", clear="new-text")
+          focus_editor()
         },
       )
     }
@@ -406,6 +408,74 @@ fn comment_action(app : App, kind : String, arg : String) -> Unit {
       render_comments(app, "")
       load_comments(app)
     }
+  }
+}
+
+///|
+/// セルの横の書く枠と、範囲の角のボタンを置き直す（draw の終わりに呼ぶ。格子の動き、パネルの開け閉め、窓の大きさで
+/// 変わるため）。枠を開いていればその宛先の範囲、閉じていれば選んでいる範囲の横に置く。角のボタンは、枠を閉じていて、
+/// セルを打っていないときだけ出す。
+fn render_compose_anchor(
+  app : App,
+  sv : SheetView,
+  vw : Double,
+  vh : Double,
+) -> Unit {
+  let p = app.comments
+  let (r, open) = match p.compose {
+    Some(at) => (at.range, true)
+    None => {
+      let m = app.range(sv)
+      (
+        { start: { row: m.r0, col: m.c0, }, end: { row: m.r1, col: m.c1, }, },
+        false,
+      )
+    }
+  }
+  let pos = scroll_pos()
+  let x0 = col_x(sv, r.start.col, pos[0])
+  let x1 = col_x(sv, r.end.col + 1, pos[0])
+  let y0 = row_y(sv, r.start.row, pos[1])
+  let y1 = row_y(sv, r.end.row + 1, pos[1])
+  let (cx, cy) = clip_origin(sv, r.start.row, r.start.col)
+  let (l, t) = (if x0 > cx { x0 } else { cx }, if y0 > cy { y0 } else { cy })
+  let (rr, bb) = (if x1 < vw { x1 } else { vw }, if y1 < vh { y1 } else { vh })
+  // 枠の宛先がほかのシートなら（タブを押すと閉じるので、ふつうは無い）、見えていないものとして置く
+  let seen = rr > l &&
+    bb > t &&
+    p.compose.map(at => at.sheet == sv.name).unwrap_or(true)
+  place_compose(
+    (
+      {
+        "x": Json::number(l),
+        "y": Json::number(t),
+        "w": Json::number(rr - l),
+        "h": Json::number(bb - t),
+        "seen": Json::boolean(seen),
+        "corner": Json::boolean(!open && !app.editing),
+        // 上の端は列の見出しの下で止める
+        "top": Json::number(gutter_h),
+      } : Json).stringify(),
+  )
+}
+
+///|
+/// ブックの中の行き先 target（link_target の `#` を除いた形）へ移る。返事の文の番地と変えた範囲の片が押されたとき。
+/// flash なら移った先を光らせる（変えた範囲。どこが変わったかを目で追えるように）。
+fn go_in_book(app : App, target : String, flash~ : Bool) -> Unit {
+  guard @view.link_target("#" + target) is InBook(sheet~, range~) else {
+    return
+  }
+  // エージェントの変更の一覧から移るのと同じく、狭い幅では下から出るシートが移った先を覆うので閉じ、
+  // 格子をキーで続けて動かせるよう focus を editor へ移す
+  if narrow_screen() {
+    set_side(app, Closed)
+  }
+  focus_editor()
+  let failed = go_to_link(app, sheet, range, flash~)
+  if failed != "" {
+    app.move_error = failed
+    show_errors(app)
   }
 }
 

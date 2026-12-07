@@ -58,7 +58,8 @@ priv enum RemoteOp {
   Changes(clear~ : Bool)
   Save
   Comments
-  Reply(id~ : String, text~ : String)
+  /// changed は Claude が返事の前に変えた範囲（`D6:D8` か `シート!D6:D8`）。読むのはサーバー
+  Reply(id~ : String, text~ : String, changed~ : Array[String])
   Resolve(id~ : String, reopen~ : Bool)
 }
 
@@ -549,9 +550,9 @@ fn parse_remote(
       Some({ path, op: Comments, })
     }
     "reply" => {
-      let (pos, _) = parse_flags(rest, [])
+      let (pos, flags) = parse_flags(rest, ["changed"])
       guard pos is [path, id, text] else { raise bad() }
-      Some(reply_command(path, id, text))
+      Some(reply_command(path, id, text, flags.get("changed")))
     }
     "resolve" => {
       let (pos, flags) = parse_flags(rest, [], switches=["reopen"])
@@ -594,14 +595,51 @@ fn parse_line_range(
 }
 
 ///|
-/// コメントへの返事（CLI の xcel reply）。本文が空なら断る。
+/// コメントへの返事（CLI の xcel reply）。本文が空なら断る。changed は --changed の値（範囲をカンマで区切る）。
+/// 範囲とシートを読むのはサーバー（cmd/xcel-serve の read_changed）で、ここでは区切るだけにする。
 fn reply_command(
   path : String,
   id : String,
   text : String,
+  changed : String?,
 ) -> RemoteCommand raise UsageError {
   guard text.trim() != "" else { raise UsageError("返事の本文が空") }
-  { path, op: Reply(id~, text~), }
+  let changed = match changed {
+    None => []
+    Some(v) => split_ranges(v)
+  }
+  { path, op: Reply(id~, text~, changed~), }
+}
+
+///|
+/// `D6:D8,'a,b'!A1` のようにカンマで区切った範囲の並び。`'…'` で囲んだシートの名前の中のカンマでは切らない
+/// （シートの名前にカンマを使えるため）。空の範囲は断る。
+fn split_ranges(v : String) -> Array[String] raise UsageError {
+  let out = []
+  let buf = StringBuilder()
+  let mut quoted = false
+  let flush = () => {
+    let t = buf.to_string().trim().to_owned()
+    guard t != "" else {
+      raise UsageError(
+        "bad --changed \{v}: ranges such as D6:D8 or Sheet2!A1, separated by commas",
+      )
+    }
+    out.push(t)
+    buf.reset()
+  }
+  for ch in v {
+    if ch == '\'' {
+      quoted = !quoted
+    }
+    if ch == ',' && !quoted {
+      flush()
+    } else {
+      buf.write_char(ch)
+    }
+  }
+  flush()
+  out
 }
 
 ///|
@@ -881,14 +919,16 @@ fn remote_request(
     Changes(clear=true) => Ok((POST, "/api/changes/clear", None))
     Save => Ok((POST, "/api/save", None))
     Comments => Ok((GET, "/api/comments", None))
-    Reply(id~, text~) =>
-      Ok(
-        (
-          POST,
-          "/api/comment/reply",
-          Some({ "id": Json::string(id), "text": Json::string(text) }),
-        ),
-      )
+    Reply(id~, text~, changed~) => {
+      let body : Map[String, Json] = {
+        "id": Json::string(id),
+        "text": Json::string(text),
+      }
+      if changed.length() > 0 {
+        body["changed"] = Json::array(changed.map(r => Json::string(r)))
+      }
+      Ok((POST, "/api/comment/reply", Some(Json::object(body))))
+    }
     Resolve(id~, reopen~) =>
       Ok(
         (

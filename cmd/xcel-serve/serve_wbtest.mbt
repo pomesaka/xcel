@@ -127,12 +127,21 @@ test "routes_to: 聞いているチャネルのうち、root の下にブック�
 test "apply_comment_op: 口ごとの書き込みと、Claude へ届けるか" {
   // 行は上から順に同じ Comments に当てる。2 行目より後は、1 行目で作った c1 を前提にする
   let cs = @comment.Comments::new()
-  let has_sheet = (n : String) => n == "S"
+  // ブックのシートは S と Two Sheet。大文字小文字を区別せず、ブックの綴りを返す
+  let sheet_name = (n : String) => {
+    ["S", "Two Sheet"].iter().find_first(s => s.to_lower() == n.to_lower())
+  }
   let run = (path : String, body : Map[String, Json]) => {
-    let (c, d) = apply_comment_op(cs, has_sheet, path, body, "t") catch {
+    let (c, d) = apply_comment_op(cs, sheet_name, path, body, "t") catch {
       @comment.CommentError(m) => return "error: " + m
     }
-    "\{c.id} send=\{d.name()} n=\{c.thread.length()} resolved=\{c.resolved}"
+    let changed = match c.thread.last() {
+      Some(Claude(changed~, ..)) if changed.length() > 0 =>
+        " changed=" +
+        changed.map(x => x.sheet + "!" + x.range.to_a1()).join(",")
+      _ => ""
+    }
+    "\{c.id} send=\{d.name()} n=\{c.thread.length()} resolved=\{c.resolved}\{changed}"
   }
   let cases : Array[(String, Map[String, Json], String)] = [
     (
@@ -206,6 +215,41 @@ test "apply_comment_op: 口ごとの書き込みと、Claude へ届けるか" {
       "/api/comment/resolve",
       { "id": "c1", "by": "human" },
       "c1 send=none n=5 resolved=true",
+    ),
+    // 返事の変えた範囲。シートを省けばコメントのシート、引用したシート名も読み、シートはブックの綴りにする
+    (
+      "/api/comment/reply",
+      {
+        "id": "c1",
+        "text": "直した",
+        "changed": ["D6:D8", "'two sheet'!$A$1", "s!B2"],
+      },
+      "c1 send=none n=6 resolved=true changed=S!D6:D8,Two Sheet!A1,S!B2",
+    ),
+    (
+      "/api/comment/reply",
+      { "id": "c1", "text": "直した", "changed": [] },
+      "c1 send=none n=7 resolved=true",
+    ),
+    (
+      "/api/comment/reply",
+      { "id": "c1", "text": "直した", "changed": ["D0"] },
+      "error: 変えた範囲が読めない: D0（D6:D8 か シート!D6:D8 の形で書く）",
+    ),
+    (
+      "/api/comment/reply",
+      { "id": "c1", "text": "直した", "changed": ["Nope!A1"] },
+      "error: 変えた範囲のシートが無い: Nope!A1（xcel sheets でシートの名前を確かめる）",
+    ),
+    (
+      "/api/comment/reply",
+      { "id": "c1", "text": "直した", "changed": "D6" },
+      "error: changed が範囲の文字の配列でない",
+    ),
+    (
+      "/api/comment/reply",
+      { "id": "c9", "text": "直した", "changed": ["D6"] },
+      "error: コメントが無い: c9",
     ),
   ]
   for c in cases {

@@ -431,7 +431,7 @@ async fn comment_route(
   }
   let (c, delivery) = apply_comment_op(
     hub.comments,
-    name => state.book.sheet(name) is Some(_),
+    name => state.book.sheet(name).map(s => s.name()),
     path,
     body,
     hub.now(),
@@ -481,11 +481,55 @@ async fn comment_route(
 }
 
 ///|
+/// 返事の本文の changed（["D6:D8", "Two!A1", …]。xcel reply の --changed）を、変えた範囲に読む。シートを省いた範囲は
+/// コメントのシート。番地の読み方はブックの中のリンクの行き先と同じ（@view.link_target）。読めない範囲と、ブックに無い
+/// シートは断る（Claude が書き間違えた範囲を、押しても移れない片として残さない）。changed が無ければ空。
+fn read_changed(
+  comments : @comment.Comments,
+  sheet_name : (String) -> String?,
+  id : String,
+  body : Map[String, Json],
+) -> Array[@comment.ChangedRange] raise @comment.CommentError {
+  let list = match body.get("changed") {
+    None | Some(Null) => return []
+    Some(Array(list)) => list
+    _ =>
+      raise @comment.CommentError(
+        "changed が範囲の文字の配列でない",
+      )
+  }
+  guard comments.get(id) is Some(c) else {
+    raise @comment.CommentError("コメントが無い: " + id)
+  }
+  list.map(j => {
+    guard j is String(text) else {
+      raise @comment.CommentError(
+        "changed が範囲の文字の配列でない",
+      )
+    }
+    guard @view.link_target("#" + text.trim().to_owned())
+      is InBook(sheet~, range~) else {
+      raise @comment.CommentError(
+        "変えた範囲が読めない: \{text}（D6:D8 か シート!D6:D8 の形で書く）",
+      )
+    }
+    let want = sheet.unwrap_or(c.sheet)
+    guard sheet_name(want) is Some(name) else {
+      raise @comment.CommentError(
+        "変えた範囲のシートが無い: \{text}（xcel sheets でシートの名前を確かめる）",
+      )
+    }
+    @comment.ChangedRange::new(name, range)
+  })
+}
+
+///|
 /// コメントの書き込みの口（path）を、本文（body）のとおりにコメントへ当てる。at はやりとりの時刻。
+/// sheet_name は、ブックにあるシートならブックの綴りの名前を、無ければ None を返す（大文字小文字を区別しない）。
 /// 返すのは変わったコメントと、Claude へ何を届けるか。届けるのは呼ぶ側。
 fn apply_comment_op(
   comments : @comment.Comments,
-  has_sheet : (String) -> Bool,
+  sheet_name : (String) -> String?,
   path : String,
   body : Map[String, Json],
   at : String,
@@ -495,7 +539,7 @@ fn apply_comment_op(
   match path {
     "/api/comments" => {
       let sheet = body_string(body, "sheet")
-      guard has_sheet(sheet) else {
+      guard sheet_name(sheet) is Some(sheet) else {
         raise @comment.CommentError("シートが無い: " + sheet)
       }
       guard @core.Range::parse(body_string(body, "range")) is Some(range) else {
@@ -513,9 +557,12 @@ fn apply_comment_op(
           None => raise @comment.CommentError("コメントが無い: " + id)
         }
       } else {
-        (comments.say(id, by=Human, text~, at~), Ask)
+        (comments.say(id, Human(at~, text~)), Ask)
       }
-    "/api/comment/reply" => (comments.say(id, by=Claude, text~, at~), Silent)
+    "/api/comment/reply" => {
+      let changed = read_changed(comments, sheet_name, id, body)
+      (comments.say(id, Claude(at~, text~, changed~)), Silent)
+    }
     "/api/comment/resolve" => {
       let resolve = !(body.get("reopen") is Some(True))
       // 解決にする前に、Claude が頼みを受けて返事を書いているところか（waiting）を見る

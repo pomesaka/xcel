@@ -227,8 +227,9 @@ def run(work):
         check(caps.get("experimental", {}).get("claude/channel") == {}, "experimental の claude/channel が {} でない: %s" % caps)
         check("tools" not in caps, "道具を宣言している: %s" % caps)
         check("claude/channel/permission" not in caps.get("experimental", {}), "許可の中継を宣言している")
-        check(isinstance(r.get("instructions"), str) and "xcel reply" in r["instructions"] and "xcel resolve" in r["instructions"],
-              "instructions に xcel reply と xcel resolve の案内が無い")
+        check(isinstance(r.get("instructions"), str) and "xcel reply" in r["instructions"] and "xcel resolve" in r["instructions"]
+              and "--changed" in r["instructions"],
+              "instructions に xcel reply、xcel resolve、--changed の案内が無い")
 
         # 2. initialized の前は届け先に数えない。無いことの確かめなので、待つ条件が作れず、決めた時間だけ待つ
         time.sleep(0.5)
@@ -263,10 +264,13 @@ def run(work):
         check(sent.get("sessions") == 1, "送った返事の sessions が 1 でない: %s" % sent.get("sessions"))
 
         # 4. xcel reply。book と comment は届いた meta をそのまま渡す（instructions のとおり）
-        code, out = cli(["reply", meta["book"], meta["comment"], "合計は 6 です"])
+        # 変えた範囲は、シートを省けばコメントのシートで付く（instructions の --changed）
+        code, out = cli(["reply", meta["book"], meta["comment"], "合計は 6 です", "--changed", "B2"])
         check(code == 0, "xcel reply が失敗: %s" % out)
         c = next_comment_event(events, lambda c: c["id"] == comment_id and c["thread"][-1]["by"] == "claude", "返事")
         check(c["thread"][-1]["text"] == "合計は 6 です", "返事の本文が違う: %s" % c["thread"][-1])
+        check(c["thread"][-1].get("changed") == [{"sheet": c["sheet"], "range": "B2"}],
+              "返事の変えた範囲が違う: %s" % c["thread"][-1])
 
         # 5. xcel resolve
         code, out = cli(["resolve", meta["book"], comment_id])
