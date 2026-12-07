@@ -77,7 +77,7 @@ fn parse_set_cells(
   // 空の文字と {} は同じ誤り（引数でも標準入力でも）
   guard text.trim() != "" else { raise UsageError("--cells が空") }
   let j = @json.parse(text) catch {
-    _ => raise UsageError("--cells が JSON でない: " + text)
+    e => raise UsageError("--cells が JSON でない（\{json_error_at(e)}）")
   }
   guard j is Object(o) else {
     raise UsageError(
@@ -309,7 +309,10 @@ fn parse_command_op(
         ([_], true) => None
         ([_, text], false) => {
           let j = @json.parse(text) catch {
-            _ => raise UsageError("フィルターが JSON でない: " + text)
+            e =>
+              raise UsageError(
+                "フィルターが JSON でない（\{json_error_at(e)}）",
+              )
           }
           guard !(j is Null) else {
             raise UsageError("外すときは --clear を使う")
@@ -448,7 +451,10 @@ fn parse_command_op(
         }
         (false, [path, text]) => {
           let rule = @json.parse(text) catch {
-            _ => raise UsageError("規則が JSON でない: " + text)
+            e =>
+              raise UsageError(
+                "規則が JSON でない（\{json_error_at(e)}）",
+              )
           }
           guard rule is Object(_) else {
             raise UsageError("規則は JSON のオブジェクトで書く")
@@ -972,6 +978,37 @@ fn stderr_reply(status : Int32) -> Bool {
 priv struct ServerConn {
   base : String
   headers : Map[@http.CaseInsensitiveString, String]
+}
+
+///|
+/// JSON の読めなかった位置と種類。入力の字は入れない（打った値はブックの値で、誤りの文とログに残さない）。
+/// WHY 文から読む: ParseError は構成子で分けると「抽象になる」警告になり、位置を返す関数も無い（1.0.0-rc1）。
+/// 文の形は「<種類> … at line <行>, column <0 からの列>」（json/types.mbt の Show）
+fn json_error_at(e : @json.ParseError) -> String {
+  let text = e.to_string()
+  // 位置を持たない種類
+  if text.has_prefix("Unexpected end") {
+    return "途中で終わっている"
+  }
+  // 位置を持つ種類（文の頭）と、その名前
+  let kinds = [
+    ("Invalid character", "読めない字"),
+    ("Invalid number", "読めない数"),
+    ("Invalid escape", "読めない逃がし"),
+    ("Duplicate key", "同じ鍵が 2 つ"),
+  ]
+  guard kinds.search_by(k => text.has_prefix(k.0)) is Some(i) else {
+    return "読めない"
+  }
+  let kind = kinds[i].1
+  let int = (v : String) => Some(@string.parse_int(v)) catch { _ => None }
+  guard text.rev_find(" at line ") is Some(at) &&
+    text[at + 9:].to_owned().split(", column ").to_array() is [l, c] &&
+    int(l.to_owned()) is Some(line) &&
+    int(c.to_owned()) is Some(column) else {
+    return kind
+  }
+  "\{line} 行 \{column + 1} 字めに\{kind}"
 }
 
 ///|

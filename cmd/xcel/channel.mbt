@@ -130,16 +130,61 @@ priv enum Rpc {
   Answer(Json)
   /// notifications/initialized。これを受けてからサーバーにつなぎ、知らせを送り始める
   Initialized
-  /// 返事の要らない知らせ、読めない行
+  /// 要求として読めない行。JSON-RPC 2.0 の決まりどおり、id を null にした誤り（answer）を返し、ログ（log）を残す。
+  /// UTF-8 でも JSON でもない行は Parse error（-32700）、JSON だがオブジェクトでない行は Invalid Request（-32600）
+  Unreadable(answer~ : Json, log~ : String)
+  /// 返事の要らない知らせ、空の行
   Ignore
+}
+
+///|
+/// 要求として読めない行への返事（JSON-RPC 2.0 の 5.1。要求の id を読めないので null）。
+/// FIXME: MCP のスキーマ（JSONRPCError の id）が null を受けるかは確かめていない
+fn unreadable_answer(code : Int32, message : String, log : String) -> Rpc {
+  Unreadable(
+    answer={
+      "jsonrpc": "2.0",
+      "id": Json::null(),
+      "error": {
+        "code": Json::number(code.to_double()),
+        "message": Json::string(message),
+      },
+    },
+    log~,
+  )
+}
+
+///|
+/// 標準入力の 1 行（バイト列）を読む。UTF-8 で読めなければ Unreadable（Parse error）、読めれば rpc_route。
+fn rpc_line(bytes : Bytes) -> Rpc {
+  guard utf8_text(bytes) is Some(line) else {
+    return unreadable_answer(
+      -32700,
+      "Parse error",
+      unreadable("標準入力の 1 行", bytes),
+    )
+  }
+  rpc_route(line)
 }
 
 ///|
 /// 受けた JSON-RPC の 1 行を読む。initialize には、チャネルの宣言（experimental の claude/channel）と使い方の文を返す。
 /// 道具は宣言しないので、tools/list と tools/call もほかの知らないメソッドと同じく method not found で返す。
 fn rpc_route(line : String) -> Rpc {
-  let msg = @json.parse(line) catch { _ => return Ignore }
-  guard msg is Object(o) else { return Ignore }
+  guard line.trim() != "" else { return Ignore }
+  let msg = @json.parse(line) catch {
+    _ =>
+      return unreadable_answer(
+        -32700,
+        "Parse error",
+        "標準入力の 1 行を JSON として読めない（\{line.length()} 文字）",
+      )
+  }
+  guard msg is Object(o) else {
+    return unreadable_answer(
+      -32600, "Invalid Request", "標準入力の 1 行が JSON-RPC の要求のオブジェクトでない",
+    )
+  }
   let rpc_method = match o.get("method") {
     Some(String(m)) => m
     _ => ""
@@ -259,14 +304,14 @@ async fn run_channel(root_flag : String?) -> Unit {
   let mut connected = false
   @async.with_task_group(async fn(g) {
     while @stdio.stdin.read_until(b"\n") is Some(bytes) {
-      // 読めない 1 行は、JSON として読めない行（rpc_route の Ignore）と同じく捨て、ログに残す。
+      // 要求として読めない 1 行（UTF-8 でも JSON でもない、オブジェクトでない）には誤りを返し、ログに残して読み続ける。
       // WHY 置き換えて読まない: 届くのは Claude Code の制御の要求で、壊れたバイトが来るのはクライアントが壊れたとき。
-      // 置き換えた文字のまま答えるより、捨てたことを残すほうが原因を追える。止めると後のコメントが全部届かない
-      guard utf8_text(bytes) is Some(line) else {
-        channel_log(unreadable("標準入力の 1 行", bytes))
-        continue
-      }
-      match rpc_route(line) {
+      // 置き換えた文字のまま答えるより、誤りを返して残すほうが原因を追える。止めると後のコメントが全部届かない
+      match rpc_line(bytes) {
+        Unreadable(answer~, log~) => {
+          channel_log(log)
+          rpc_write(lock, answer)
+        }
         Answer(answer) => rpc_write(lock, answer)
         // initialize が済む前に知らせを書かないよう、済んでからサーバーの届け先に加わる
         Initialized if !connected => {
@@ -338,9 +383,9 @@ fn utf8_text(bytes : Bytes) -> String? {
 }
 
 ///|
-/// 読めなくて捨てた 1 件のログの文。中身は出さず、大きさだけを書く（本文は取引先の値かもしれない）。
+/// UTF-8 で読めなかった 1 件のログの文。中身は出さず、大きさだけを書く（本文は取引先の値かもしれない）。
 fn unreadable(what : String, bytes : Bytes) -> String {
-  "\{what}を UTF-8 で読めないので捨てた（\{bytes.length()} バイト）"
+  "\{what}を UTF-8 で読めない（\{bytes.length()} バイト）"
 }
 
 ///|

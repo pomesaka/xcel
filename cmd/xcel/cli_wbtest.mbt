@@ -1069,6 +1069,18 @@ test "parse_cli: コメントとチャネルのコマンドの引数" {
       "b.xlsx POST /api/sheets/delete {\"sheet\":\"--x\"}",
     ),
     (["add-sheet", "b.xlsx", "--x"], "unknown flag --x"),
+    (["delete-sheet", "b.xlsx", "--x"], "unknown flag --x"),
+    // 引数の空の --cells も、標準入力の空と同じ誤り
+    (["set", "b.xlsx", "--cells="], "--cells が空"),
+    // JSON の誤りの文に、打った字を入れない
+    (
+      ["set", "b.xlsx", "--cells", "{\"A1\": 秘密}"],
+      "--cells が JSON でない（1 行 8 字めに読めない字）",
+    ),
+    (
+      ["set", "b.xlsx", "--cells", "{\"A1\":"],
+      "--cells が JSON でない（途中で終わっている）",
+    ),
     (["rename-sheet", "b.xlsx", "--sheet", "x"], "unknown flag --sheet"),
     (["channel", "--root"], "--root needs a value"),
   ]
@@ -1079,10 +1091,16 @@ test "parse_cli: コメントとチャネルのコマンドの引数" {
 }
 
 ///|
-/// rpc_route の結果を比べやすい文字にする。
+/// 標準入力の 1 行の読み方（rpc_line）の結果を比べやすい文字にする。Unreadable は、返す JSON とログ。
 fn show_rpc(line : String) -> String {
-  match rpc_route(line) {
+  show_rpc_bytes(@utf8.encode(line))
+}
+
+///|
+fn show_rpc_bytes(bytes : Bytes) -> String {
+  match rpc_line(bytes) {
     Answer(j) => j.stringify()
+    Unreadable(answer~, log~) => answer.stringify() + " " + log
     Initialized => "initialized"
     Ignore => "ignore"
   }
@@ -1127,11 +1145,23 @@ test "rpc_route: initialize、ping、知らせに答え、道具は持たない"
       "ほかの知らせには返さない", "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/cancelled\",\"params\":{}}",
       "ignore",
     ),
-    ("JSON でない行", "not json", "ignore"),
+    (
+      "JSON でない行は parse error（id は null）", "not json", "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32700,\"message\":\"Parse error\"}} 標準入力の 1 行を JSON として読めない（8 文字）",
+    ),
+    (
+      "JSON だがオブジェクトでない行は Invalid Request", "[1]", "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32600,\"message\":\"Invalid Request\"}} 標準入力の 1 行が JSON-RPC の要求のオブジェクトでない",
+    ),
+    ("空の行は要求でない", " ", "ignore"),
   ]
   for c in cases {
     assert_eq((c.0, show_rpc(c.1)), (c.0, c.2))
   }
+  // UTF-8 で読めない行も parse error
+  assert_eq(
+    // 届く 1 行は区切りの改行を含まない（read_until）
+    show_rpc_bytes(b"{\"method\":\"\xff\"}"),
+    "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32700,\"message\":\"Parse error\"}} 標準入力の 1 行を UTF-8 で読めない（14 バイト）",
+  )
 }
 
 ///|
@@ -1512,7 +1542,7 @@ test "utf8_text: チャネルの 1 行は UTF-8 で読み、読めない行は N
     assert_eq(utf8_text(c.0), c.1, msg=@debug.to_string(c.0))
   }
   assert_eq(
-    unreadable("標準入力の 1 行", b"\xff\xfe\n"),
-    "標準入力の 1 行を UTF-8 で読めないので捨てた（3 バイト）",
+    unreadable("標準入力の 1 行", b"\xff\xfe"),
+    "標準入力の 1 行を UTF-8 で読めない（2 バイト）",
   )
 }
