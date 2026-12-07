@@ -1228,3 +1228,20 @@ test "sortState を、行と列の編集とフィルターの変更の後に保�
   }
   assert_eq(failed, [])
 }
+
+///|
+test "絞り込みの条件だけを変えた保存でも、開いたときからフィルターの外を指していた並べ替えの条件を除く" {
+  let book = @xlsx.Book::open(
+    @testbook.build(
+      merged_parts(
+        "<autoFilter ref=\"A3:D9\"><filterColumn colId=\"0\"><filters><filter val=\"1\"/></filters></filterColumn>" +
+        "<sortState ref=\"A4:F12\"><sortCondition ref=\"B4:B12\"/></sortState></autoFilter>",
+      ),
+    ),
+  )
+  let calc = @calc.Calc::new(book.workbook, today=0)
+  let af = book.workbook.sheets()[0].auto_filter().unwrap()
+  calc.set_auto_filter("S", Some({ ..af, columns: [], })).unwrap() |> ignore
+  let xml = unzip(book.save()).get("xl/worksheets/sheet1.xml").unwrap()
+  assert_true(xml.contains("<autoFilter ref=\"A3:D9\"></autoFilter>"), msg=xml)
+}
