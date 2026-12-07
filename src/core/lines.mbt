@@ -687,27 +687,6 @@ pub fn rewrite_defined_names(
 }
 
 ///|
-/// 行の編集を断る理由。中の関数は raise で抜け、公開の関数が Result に直す。
-priv suberror EditRefused {
-  EditRefused(ModelError)
-}
-
-///|
-fn rewrite_with(
-  rewrite : FormulaRewrite,
-  formula : String,
-  home : String,
-  drow : Int32,
-  dcol : Int32,
-  place : String,
-) -> String raise EditRefused {
-  match rewrite(formula, home, drow, dcol) {
-    Some(f) => f
-    None => raise EditRefused(UnreadableFormula(place, formula))
-  }
-}
-
-///|
 /// 場所で選ぶ式の書き換え（plan_line_edit の placed）。セルの式はシートの名前とセルの位置で、表の計算列と集計の式は表で選ぶ。
 priv struct PlacedRewrite {
   cell : (String, CellRef) -> FormulaRewrite
@@ -825,36 +804,28 @@ fn Sheet::plan_line_edit(
             return
           }
         (Some(t), Some(f)) => {
-          let new_kind = match f.kind {
-            Normal => Normal
-            Array(range) =>
-              if moves {
-                Array(edit.range(range).unwrap_or(range))
-              } else {
-                Array(range)
-              }
-            // こぼれる式は、範囲の中の編集も断らない。ずらした範囲は calc が持ち主を計算し直して決め直す
-            Spill(range) =>
-              if moves && edit.cuts(range) {
-                failure = Some(SplitsSpill(place(), range))
-                return
-              } else if moves {
-                Spill(edit.range(range).unwrap_or({ start: t, end: t, }))
-              } else {
-                Spill(range)
-              }
+          // こぼれる式は、範囲の中の編集も断らない。ずらした範囲は calc が持ち主を計算し直して決め直す
+          if moves && f.kind is Spill(range) && edit.cuts(range) {
+            failure = Some(SplitsSpill(place(), range))
+            return
           }
-          match cell_rewrite(at)(f.text, self.name, 0, 0) {
-            Some(text) => {
-              let nf = { text, kind: new_kind, }
-              if nf != f {
-                formulas.push((t, nf, f.text))
-              }
-            }
-            None => {
-              failure = Some(UnreadableFormula(place(), f.text))
+          let kind = if moves { Along(edit~, to=t) } else { Stays }
+          let nf = rewrite_formula(
+            cell_rewrite(at),
+            f,
+            kind,
+            self.name,
+            0,
+            0,
+            place,
+          ) catch {
+            EditRefused(e) => {
+              failure = Some(e)
               return
             }
+          }
+          if nf != f {
+            formulas.push((t, nf, f.text))
           }
           if t != at {
             moved.push(t)
@@ -940,60 +911,15 @@ fn Sheet::plan_line_edit(
         }
     }
   }
-  // 条件付き書式と入力規則の式は、範囲の左上に書いたものとして読む
-  let rule = (
-    text : String,
-    origin : CellRef,
-    ranges : Array[Range],
-    what : String,
-  ) => {
-    guard moves else {
-      return rewrite_with(
-        rewrite,
-        text,
-        self.name,
-        0,
-        0,
-        "\{self.name} の\{what}",
-      )
-    }
-    // 新しい左上のセルが、編集の前にいた場所。そこから見た式に直してからずらす
-    let new_origin = top_left(ranges)
-    let before = edit.cell_before(new_origin).unwrap_or(new_origin)
-    rewrite_with(
-      rewrite,
-      text,
-      self.name,
-      before.row - origin.row,
-      before.col - origin.col,
-      "\{self.name} の\{what}",
-    )
-  }
-  let cfs : Array[ConditionalFormat] = []
-  for cf in self.conditional_formats {
-    let ranges = if moves { edit.ranges(cf.ranges) } else { cf.ranges }
-    if ranges.is_empty() {
-      continue
-    }
-    let rules = []
-    for r in cf.rules {
-      let kind = r.kind.map_formulas(t => {
-        rule(t, cf.origin(), ranges, "条件付き書式")
-      })
-      rules.push({ ..r, kind, })
-    }
-    cfs.push({ ranges, rules, })
-  }
-  let dvs : Array[DataValidation] = []
-  for dv in self.validations {
-    let ranges = if moves { edit.ranges(dv.ranges) } else { dv.ranges }
-    if ranges.is_empty() {
-      continue
-    }
-    let f = (t : String) => rule(t, dv.origin(), ranges, "入力規則")
-    let kind = dv.kind.map_formulas(f)
-    dvs.push({ ..dv, ranges, kind, })
-  }
+  // 動くシートでは、規則の範囲を移し、新しい左上が編集の前にいた場所から見た式に直してからずらす
+  let (cfs, dvs) = rewrite_rules(
+    self.conditional_formats,
+    self.validations,
+    rewrite,
+    self.name,
+    rs => if moves { edit.ranges(rs) } else { rs },
+    c => if moves { edit.cell_before(c).unwrap_or(c) } else { c },
+  )
   if moves {
     for m in self.merges {
       if edit.cuts(m) {
@@ -1229,21 +1155,6 @@ pub fn column_spans(
   }
   out.sort_by_key(c => c.min)
   out
-}
-
-///|
-/// 範囲の並びの左上（行が最も上、その中で列が最も左）。条件付き書式と入力規則の式の基準のセル（origin）。
-/// 根拠: 能力の確かめのブックの入力規則は sqref の範囲が 2 つで、2 つ目の範囲（並びの左上）を基準に式を書いていた
-/// （2026-12-06）。FIXME: Microsoft の文書で確かめていない。左上が行と列で別の範囲にあるとき（B5 と A7）の決め方も同じ
-fn top_left(ranges : Array[Range]) -> CellRef {
-  let mut best = ranges[0].start
-  for r in ranges {
-    if r.start.row < best.row ||
-      (r.start.row == best.row && r.start.col < best.col) {
-      best = r.start
-    }
-  }
-  best
 }
 
 ///|

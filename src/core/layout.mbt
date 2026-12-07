@@ -1,7 +1,7 @@
 ///|
 /// 1 枚のシートの、セルの外の並び。番地を変える編集が丸ごと作り直し、元に戻すが単位（LayoutPart）ごとに書き戻す。
-/// 欄を並べるのはこのファイルだけにする。欄を足したら、LayoutPart に構成子を足し、layout_parts に入れる
-/// （入れ忘れは layout_wbtest.mbt の「layout_parts の全部の単位を take すると」が止める）。
+/// 欄ごとに分けて扱う（読む、当てる、比べる、写す）のはこのファイルだけにする。欄を足したら、LayoutPart に構成子を足し、
+/// layout_parts に入れ、set_layout で当てる（入れ忘れと当て忘れは layout_wbtest.mbt が止める）。
 #derive(Eq, Debug)
 pub(all) struct SheetLayout {
   merges : Array[Range]
@@ -14,7 +14,7 @@ pub(all) struct SheetLayout {
 }
 
 ///|
-/// 今の並びの写し。シートの配列は写すので、返した値を変えてもシートは変わらない。
+/// 今の並びの写し。並びの配列は写すが、要素（表、規則）の中の配列はシートと共有するので、要素は置き換えて変える。
 fn Sheet::layout(self : Sheet) -> SheetLayout {
   {
     merges: self.merges.copy(),
@@ -29,6 +29,7 @@ fn Sheet::layout(self : Sheet) -> SheetLayout {
 
 ///|
 /// 並びを l にする。確かめずに置くので、渡すのは編集の計画か控えが作った並びだけにする。
+/// l の配列の中身を写す。l とシートは配列を共有しないので、控えや計画の並びをそのまま渡してよい。
 fn Sheet::set_layout(self : Sheet, l : SheetLayout) -> Unit {
   replace(self.merges, l.merges)
   self.freeze = l.freeze

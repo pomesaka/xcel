@@ -210,18 +210,13 @@ pub fn Workbook::apply_row_order(
       let cell = match cell.formula {
         None => cell
         Some(f) => {
-          let text = match rewrite(f.text, s.name, drow, 0) {
-            Some(t) => t
-            None =>
-              return Err(UnreadableFormula("\{s.name}!\{at.to_a1()}", f.text))
+          // 1 つのセルの配列数式とこぼれる式だけが来る（上で断った）
+          let nf = rewrite_formula(rewrite, f, At(to=dest), s.name, drow, 0, () => {
+            "\{s.name}!\{at.to_a1()}"
+          }) catch {
+            EditRefused(e) => return Err(e)
           }
-          let kind = match f.kind {
-            Normal => Normal
-            // 1 つのセルの配列数式とこぼれる式だけが来る（上で断った）
-            Array(_) => Array({ start: dest, end: dest, })
-            Spill(_) => Spill({ start: dest, end: dest, })
-          }
-          if text != f.text {
+          if nf.text != f.text {
             rewritten.push({
               sheet: s.name,
               at: dest,
@@ -230,7 +225,7 @@ pub fn Workbook::apply_row_order(
               before: f.text,
             })
           }
-          cell.with_formula(Some({ text, kind, }))
+          cell.with_formula(Some(nf))
         }
       }
       placed.push((dest, cell))
