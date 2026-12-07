@@ -74,6 +74,8 @@ const SET_CELLS_MAX : Int32 = 65536
 fn parse_set_cells(
   text : String,
 ) -> Array[(@core.CellRef, String)] raise UsageError {
+  // 空の文字と {} は同じ誤り（引数でも標準入力でも）
+  guard text.trim() != "" else { raise UsageError("--cells が空") }
   let j = @json.parse(text) catch {
     _ => raise UsageError("--cells が JSON でない: " + text)
   }
@@ -326,14 +328,16 @@ fn parse_command_op(
       }
     }
     "add-sheet" => {
-      guard rest is [path, sheet_name] else { raise bad() }
+      let (pos, _) = parse_flags(rest, [])
+      guard pos is [path, sheet_name] else { raise bad() }
       {
         path,
         op: SheetEdit(op=AddSheet, body=Add(name=sheet_name, base=None)),
       }
     }
     "rename-sheet" => {
-      guard rest is [path, sheet, sheet_name] else { raise bad() }
+      let (pos, _) = parse_flags(rest, [])
+      guard pos is [path, sheet, sheet_name] else { raise bad() }
       {
         path,
         op: SheetEdit(
@@ -343,7 +347,8 @@ fn parse_command_op(
       }
     }
     "delete-sheet" => {
-      guard rest is [path, sheet] else { raise bad() }
+      let (pos, _) = parse_flags(rest, [])
+      guard pos is [path, sheet] else { raise bad() }
       { path, op: SheetEdit(op=DeleteSheet, body=Delete(sheet~, base=None)), }
     }
     "move" => {
@@ -922,7 +927,8 @@ fn stdin_set(
   sheet : String?,
   stdin : Bytes,
 ) -> RemoteCommand raise UsageError {
-  let text = @utf8.decode(stdin) catch {
+  // 先頭の BOM は落とす（Windows のエディタやツールが付ける。付けたまま JSON に渡すと、見分けにくい誤りになる）
+  let text = @utf8.decode(stdin, ignore_bom=true) catch {
     _ => raise UsageError("--cells -: 標準入力を UTF-8 で読めない")
   }
   { path, op: OnSheet(sheet~, write=Set(Cells(parse_set_cells(text)))), }

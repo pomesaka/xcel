@@ -566,9 +566,25 @@ test "stdin_set: 標準入力は UTF-8 で読み、読めなければ断る（�
     (@utf8.encode("{\"A1\":\"値\"}"), true),
     (b"{\"A1\":\"\xff\"}", false),
     (b"{\"A1\":\"\xe5\x80\"}", false),
+    // 先頭の BOM は落とす
+    (b"\xef\xbb\xbf{\"A1\":\"1\"}", true),
   ]
   for c in cases {
     let r = Ok(stdin_set("b.xlsx", None, c.0)) catch { e => Err(e) }
     assert_eq(r is Ok(_), c.1, msg=@debug.to_string(c.0))
+  }
+  // 誤りの文で、UTF-8 でないことと空であることを言い分ける
+  let msgs : Array[(Bytes, String)] = [
+    (b"\xff", "--cells -: 標準入力を UTF-8 で読めない"),
+    (b"", "--cells が空"),
+    (b" \n", "--cells が空"),
+  ]
+  for c in msgs {
+    let m = try stdin_set("b.xlsx", None, c.0) |> ignore catch {
+      UsageError(m) => m
+    } noraise {
+      _ => "通った"
+    }
+    assert_eq(m, c.1)
   }
 }

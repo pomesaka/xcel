@@ -259,7 +259,14 @@ async fn run_channel(root_flag : String?) -> Unit {
   let mut connected = false
   @async.with_task_group(async fn(g) {
     while @stdio.stdin.read_until(b"\n") is Some(bytes) {
-      match rpc_route(@utf8.decode_lossy(bytes)) {
+      // 読めない 1 行は、JSON として読めない行（rpc_route の Ignore）と同じく捨て、ログに残す。
+      // WHY 置き換えて読まない: 届くのは Claude Code の制御の要求で、壊れたバイトが来るのはクライアントが壊れたとき。
+      // 置き換えた文字のまま答えるより、捨てたことを残すほうが原因を追える。止めると後のコメントが全部届かない
+      guard utf8_text(bytes) is Some(line) else {
+        channel_log(unreadable("標準入力の 1 行", bytes))
+        continue
+      }
+      match rpc_route(line) {
         Answer(answer) => rpc_write(lock, answer)
         // initialize が済む前に知らせを書かないよう、済んでからサーバーの届け先に加わる
         Initialized if !connected => {
@@ -301,9 +308,13 @@ async fn relay_feedback(
         channel_log("サーバーが断った: \{head.code}")
       } else {
         while stream.read_until(b"\n\n") is Some(bytes) {
-          guard sse_block(@utf8.decode_lossy(bytes)) is Some((event, data)) else {
+          // 読めない 1 件はその件だけを捨てる（つなぎ直すと、その間の知らせを落とす）。サーバーは文字から JSON を
+          // 組んで送るので、ここに来るのは、同じポートでよそのプロセスが答えたときか、サーバーが壊れたとき
+          guard utf8_text(bytes) is Some(block) else {
+            channel_log(unreadable("サーバーの知らせの 1 件", bytes))
             continue
           }
+          guard sse_block(block) is Some((event, data)) else { continue }
           if event == "feedback" && channel_notification(data) is Some(n) {
             rpc_write(lock, n)
           }
@@ -314,6 +325,22 @@ async fn relay_feedback(
     }
     @async.sleep(2000)
   }
+}
+
+///|
+/// バイト列を UTF-8 の文字にする。読めなければ（UTF-8 でない、途中で切れた字）None。
+/// WHY 壊れたバイトを U+FFFD に置き換えない（decode_lossy にしない）: SSE の知らせはコメントの本文を運ぶので、
+/// エラー無しに別の文字のまま Claude に届く。標準入力の理由は run_channel に書いた
+fn utf8_text(bytes : Bytes) -> String? {
+  Some(@utf8.decode(bytes)) catch {
+    _ => None
+  }
+}
+
+///|
+/// 読めなくて捨てた 1 件のログの文。中身は出さず、大きさだけを書く（本文は取引先の値かもしれない）。
+fn unreadable(what : String, bytes : Bytes) -> String {
+  "\{what}を UTF-8 で読めないので捨てた（\{bytes.length()} バイト）"
 }
 
 ///|

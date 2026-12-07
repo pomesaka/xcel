@@ -7,7 +7,8 @@ xcel-serve で作り物のブックを開き、xcel channel を子プロセス�
 同じ順（initialize、notifications/initialized、tools/list）の JSON-RPC を打つ。そのうえで次を 1 本で確かめる。
 チャネルは xwb と同じく届けるだけで、道具を持たない。返事と解決は、Claude が CLI の xcel reply と xcel resolve で書く。
 
-1. initialize の返事に、チャネルの宣言（experimental の claude/channel）と instructions があり、tools は無い。
+1. initialize の前に UTF-8 でない 1 行を送っても、その行だけを捨ててチャネルは動き続ける。
+   initialize の返事に、チャネルの宣言（experimental の claude/channel）と instructions があり、tools は無い。
    tools/list は method not found で返す。
    求めた版が 2026-07-28 でも、その版を返さない（返すと Claude Code はチャネルとして登録しない）
 2. notifications/initialized の前はサーバーの届け先に数えず、後に数える
@@ -111,11 +112,21 @@ class Channel:
         )
         self.lines = queue.Queue()
         self.held = []
+        self.log = []
         threading.Thread(target=self._pump, daemon=True).start()
+        threading.Thread(target=self._pump_log, daemon=True).start()
 
     def _pump(self):
         for raw in self.proc.stdout:
             self.lines.put(raw.decode())
+
+    def _pump_log(self):
+        for raw in self.proc.stderr:
+            self.log.append(raw.decode(errors="replace"))
+
+    def send_raw(self, data):
+        self.proc.stdin.write(data)
+        self.proc.stdin.flush()
 
     def send(self, msg):
         self.proc.stdin.write((json.dumps(msg) + "\n").encode())
@@ -213,13 +224,16 @@ def run(work):
         ch = Channel(dict(env, XCEL_CHANNEL_FORCE="1"), root)
         procs.append(ch.proc)
 
-        # 1. initialize
+        # 1. 読めない 1 行は捨てて、続く initialize に答える
+        ch.send_raw(b"{\"jsonrpc\": \"2.0\", \"method\": \"\xff\"}\n")
         asked = os.environ.get("XCEL_E2E_PROTOCOL", "2026-07-28")
         init = ch.request(0, "initialize", {
             "protocolVersion": asked,
             "capabilities": {"roots": {}},
             "clientInfo": {"name": "claude-code", "version": "e2e"},
         })
+        wait_until(lambda: any("UTF-8 で読めないので捨てた" in line for line in ch.log),
+                   "読めない 1 行を捨てたログが出ない")
         r = init.get("result", {})
         check(r.get("protocolVersion") in SDK_VERSIONS,
               "initialize が返した版 %r（求めた版 %r）" % (r.get("protocolVersion"), asked))
