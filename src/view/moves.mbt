@@ -4,13 +4,13 @@
 /// "restore"?: [{"sheet": シート, "at": "B3", Entry の JSON の欄, "expect"?, "style"?, "style_expect"?}],
 /// "expect"?: [{"at": "D1", Entry の JSON の欄}], "moved"?: 元に戻す移動の後の版, "client"?, "base"?}
 /// restore は、動かした後に同じ版で書くセル（元に戻すときに、上書きしたセルと #REF! にした式を戻す）。
-/// FIXME: サーバーは本文の client を読まない（書き手は x-xcel-client のヘッダーで決める）。口と本文をそろえる直しで消す
 /// expect は、移動が上書きするセル（先の範囲のうち元の範囲と重なる所を除いた、先のシートのセル）の今の中身の期待。
 /// 挙げないセルは空のはず。外れたら動かさずに断る。元に戻す本文とやり直しの本文が付ける（移動で空いたセルに後から
 /// 書いた値を、逆向きの移動が消さないように）。POST /api/set の expect の写しを範囲に広げたもの。
 /// moved は、元に戻す本文が付ける、戻す移動の後の版。サーバーは、その版で控えた移動の控えで、restore の形で書けない
 /// もの（結合、条件付き書式と入力規則、定義された名前、配列数式）も戻す。
 /// 1 つのセルの形は POST /api/set の cells と同じ（@view.parse_set_body）。
+/// FIXME: サーバーは本文の client を読まない（書き手は x-xcel-client のヘッダーで決める）。cmd/xcel-serve/main.mbt の FIXME で消す
 #derive(Eq, Debug)
 pub(all) struct MoveBody {
   mv : @core.RangeMove

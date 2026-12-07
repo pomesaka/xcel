@@ -20,7 +20,7 @@ fn logs_of(s : State, e : Edits, client : String) -> (String, String) {
 }
 
 ///|
-/// client を名乗る書き込みの本文。
+/// 本文に client を入れた書き込みの本文（テストは body_writer でこれを書き手にする）。
 fn set_body(client : String, a1 : String, v : String) -> String {
   "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"\{a1}\",\"value\":\{v}}],\"client\":\"\{client}\"}"
 }
@@ -1200,23 +1200,48 @@ test "Writer::of_header: x-xcel-client を名乗れば人、無いか空なら�
 }
 
 ///|
-test "set: 書き手はヘッダーで決め、本文の client は読まない" {
-  // (本文の client, 書き手, 人の記録に入るか, エージェントの記録に入るか)
-  let cases : Array[(String, Writer, Bool, Bool)] = [
-    ("web", Agent, false, true),
-    ("", Human(client="w"), true, false),
+test "set、move、sort: 書き手はヘッダーで決め、本文の client は読まない" {
+  // (口, 本文の client, 書き手, 人の記録に入るか)。エージェントの記録には、人の記録に入らないときに入る
+  let cases : Array[(String, String, Writer, Bool)] = [
+    ("set", "web", Agent, false),
+    ("set", "", Human(client="w"), true),
+    ("move", "web", Agent, false),
+    ("move", "", Human(client="w"), true),
+    ("sort", "web", Agent, false),
+    ("sort", "", Human(client="w"), true),
   ]
   for c in cases {
-    let s = write_state()
+    let (path, client, writer, human) = c
     let e = Edits::new()
-    let (status, _, _) = handle_set(s, e, set_body(c.0, "B2", "9"), writer=c.1)
-    assert_eq(status, 200)
-    let key : @calc.CellKey = { sheet: "Zeta", at: { row: 1, col: 1, }, }
+    let cs = @comment.Comments::new()
+    let (status, _, _) = match path {
+      "set" =>
+        handle_set(write_state(), e, set_body(client, "B2", "9"), writer~)
+      "move" =>
+        handle_move(
+          write_state(),
+          e,
+          cs,
+          "{\"sheet\":\"Zeta\",\"from\":\"A1\",\"to\":\"E9\",\"client\":\"\{client}\"}",
+          writer~,
+        )
+      _ =>
+        handle_sort(
+          sort_state(),
+          e,
+          cs,
+          "{\"sheet\":\"Data\",\"range\":\"A2:C4\",\"keys\":[{\"col\":\"B\",\"order\":\"asc\"}],\"client\":\"\{client}\"}",
+          writer~,
+        )
+    }
+    assert_eq((path, client, status), (path, client, 200))
     assert_eq(
-      (c.0, e.human.cells.contains(key), e.agent.cells.contains(key)),
-      (c.0, c.2, c.3),
+      (path, client, !e.human.cells.is_empty(), !e.agent.cells.is_empty()),
+      (path, client, human, !human),
     )
-    // 元に戻すの控えは人の書き込みだけが作る
-    assert_eq((c.0, e.kept_records.is_empty()), (c.0, !c.2))
+    // 元に戻すの控えは、値の書き込みでは人の書き込みだけが作る
+    if path == "set" {
+      assert_eq((client, e.kept_records.is_empty()), (client, !human))
+    }
   }
 }

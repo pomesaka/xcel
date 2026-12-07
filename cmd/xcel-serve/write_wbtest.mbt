@@ -225,7 +225,7 @@ fn change_list(s : State, e : Edits, clear~ : Bool = false) -> String {
 }
 
 ///|
-test "changes: client のある書き込みだけを、セルごとに最初の before で記録する" {
+test "changes: 人（x-xcel-client を名乗る）の書き込みだけを、セルごとに最初の before で記録する" {
   let s = write_state()
   let e = Edits::new()
   let human = (a1 : String, v : String) => {
@@ -1024,6 +1024,8 @@ test "set: 表の見出しに、列の名前にそろえると今と同じにな
 ///|
 /// テストの本文が名乗る書き手。画面はヘッダー（x-xcel-client）と本文に同じ client を入れるので、テストは本文の client を
 /// ヘッダーの代わりに読んで書き手にする（サーバーは本文の client を読まない）。
+/// WHY 残す: 本文に client を書いたテストが 60 か所あり、本文から client を消す直しで本文と一緒に書き直すほうが、1 回で済む
+/// FIXME: 本文の client を消すとき（main.mbt の FIXME）に、各テストが writer を直に渡す形にして、これと *_by_body を消す
 fn body_writer(body : String) -> Writer {
   let j = @json.parse(body) catch { _ => return Agent }
   Writer::of_header(

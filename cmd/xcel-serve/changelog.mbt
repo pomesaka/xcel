@@ -47,6 +47,7 @@ fn ChangeLog::clear(self : ChangeLog) -> Unit {
 ///|
 /// 書き手。x-xcel-client を名乗った画面は人、名乗らない CLI はエージェント。client は画面の名乗りで、版を上げる event の
 /// data に付け、画面が自分の書き込みかを見分ける。
+/// Human の client は空でない（空の名乗りは、画面が CLI の書き込みとして光らせる）。作るのは Writer::of_header だけ。
 // derive はテストの assert_eq だけが使う
 #warnings("-unused_value")
 #derive(Eq, Debug)

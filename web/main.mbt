@@ -80,7 +80,7 @@ priv struct App {
   /// 帯に出す失敗。つながりの失敗と、読み込みの失敗を別に持ち、片方が直っても他方を消さない。
   mut conn_error : String
   mut load_error : String
-  /// 書き込みで名乗る id。サーバーは client のある書き込みを人の変更として記録する。
+  /// 書き込みで名乗る id。この id を x-xcel-client のヘッダーで送った書き込みを、サーバーは人の変更として記録する。
   client : String
   /// 知っている中で最新のブックの版。書き込みに base として付ける。
   mut version : Int32

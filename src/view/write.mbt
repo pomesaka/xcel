@@ -140,7 +140,7 @@ pub(all) enum StyleWrite {
 
 ///|
 /// 本文。base は書き手が読んだときのブックの版。
-/// FIXME: サーバーは本文の client を読まない（書き手は x-xcel-client のヘッダーで決める）。口と本文をそろえる直しで消す
+/// FIXME: サーバーは本文の client を読まない（書き手は x-xcel-client のヘッダーで決める）。cmd/xcel-serve/main.mbt の FIXME で消す
 #derive(Eq, Debug)
 pub(all) struct SetBody {
   sheet : String

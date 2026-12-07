@@ -66,7 +66,9 @@ until curl -s -o /dev/null "$base/api/book"; do
 done
 ready_ms=$(now_ms)
 token="$(cat "$HOME/.cache/xcel/token")"
-# 人の書き込みとして測る（書き手は x-xcel-client のヘッダーで決まる。人の書き込みだけが元に戻すの控えを作る）
+# 人の書き込みとして測る（書き手は x-xcel-client のヘッダーで決まる。人の書き込みだけが元に戻すの控えを作る）。
+# 2026-12 にヘッダーで名乗る形に変えた。前は行と列の編集がヘッダー無しのエージェントの書き込みで、set と move だけが
+# 本文の client で人だった。insert_row_ms、delete_row_ms、peak_rows_kb、col_deletes は、それより前の結果と比べられない
 hdr=(-H "x-xcel-token: $token" -H "host: 127.0.0.1:$port" -H "content-type: application/json" -H "x-xcel-client: bench")
 open_ms="$(rg -o 'open_ms=(\d+)' -r '$1' "$log" || echo null)"
 recalc_ms="$(rg -o 'recalc_ms=(\d+)' -r '$1' "$log" || echo null)"
