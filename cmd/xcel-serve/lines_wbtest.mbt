@@ -12,7 +12,7 @@ fn send_rows(
   } else {
     (at, count) => Delete(axis=Rows, at~, count~, across=Whole)
   }
-  handle_rows(s, e, cs, make, body)
+  handle_rows(s, e, cs, make, body, writer=Agent)
 }
 
 ///|
@@ -78,7 +78,12 @@ test "列の編集は、/api/cols の口でセルと式を列でずらし、人�
     @core.LineEdit::Insert(axis=Cols, at~, count~, across=Whole)
   }
   let (status, reply, changed) = handle_rows(
-    s, e, cs, make, "{\"sheet\":\"zeta\",\"at\":0,\"count\":2}",
+    s,
+    e,
+    cs,
+    make,
+    "{\"sheet\":\"zeta\",\"at\":0,\"count\":2}",
+    writer=Agent,
   )
   assert_eq(status, 200)
   assert_true(changed)
@@ -100,7 +105,12 @@ test "列の編集は、/api/cols の口でセルと式を列でずらし、人�
     @core.LineEdit::Delete(axis=Cols, at~, count~, across=Whole)
   }
   let (status, reply, _) = handle_rows(
-    s, e, cs, del, "{\"sheet\":\"Zeta\",\"at\":2}",
+    s,
+    e,
+    cs,
+    del,
+    "{\"sheet\":\"Zeta\",\"at\":2}",
+    writer=Agent,
   )
   assert_eq(status, 200)
   assert_eq(get(reply, "comments_removed"), ["c2"])

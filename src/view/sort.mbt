@@ -5,6 +5,7 @@
 ///   "case_sensitive"?: false, "client"?, "base"?}。header が真なら range の 1 行目を並べない
 /// - 並びを当てる（元に戻すとやり直し）: {"sheet", "range", "rows": [並べ替えの前の行（1 から）...], "restore"?, "client"?, "base"?}。
 ///   rows[i] は range の i 番目の行に来る行。restore は並べた後に同じ版で書くセル（POST /api/move と同じ形）
+/// FIXME: サーバーは本文の client を読まない（書き手は x-xcel-client のヘッダーで決める）。cmd/xcel-serve/main.mbt の FIXME で消す
 #derive(Eq, Debug)
 pub(all) struct SortBody {
   sheet : String

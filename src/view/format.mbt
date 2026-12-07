@@ -4,7 +4,8 @@
 pub let cell_write_limit : Int32 = 65536
 
 ///|
-/// POST /api/format の本文。書式を当てるか、元に戻すかのどちらか。client と base は /api/set と同じ。
+/// POST /api/format の本文。書式を当てるか、元に戻すかのどちらか。base は /api/set と同じ。
+/// FIXME: サーバーは本文の client を読まない（書き手は x-xcel-client のヘッダーで決める）。cmd/xcel-serve/main.mbt の FIXME で消す
 #derive(Eq, Debug)
 pub(all) enum FormatBody {
   /// `{"sheet", "range", "num_fmt"?（書式の文字か番号）, "bold"?, "fill"?, "align"?, "wrap"?, "border"?, "line"?}`。
