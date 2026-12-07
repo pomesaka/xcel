@@ -441,7 +441,7 @@ test "unsaved_edits: 保存の後の行の編集とシートの編集を当て�
   rows("T")
   assert_eq(handle_sheet(s, e, hub, AddSheet, "{\"name\":\"N\"}").0, 200)
   let ins : @core.LineEdit = Insert(axis=Rows, at=0, count=1, across=Whole)
-  let want : Array[@comment.BookEdit] = [
+  let want : Array[@core.BookEdit] = [
     Lines("S", ins),
     Sheet(Rename(from="S", to="T")),
     Lines("T", ins),

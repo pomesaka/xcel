@@ -117,9 +117,9 @@ fn State::new(file : String, opened : Opened, now : Double) -> State {
 
 ///|
 /// まだディスクの xlsx に入っていない行の編集とシートの編集。当てた順。
-fn State::unsaved_edits(self : State) -> ArrayView[@comment.BookEdit] {
+fn State::unsaved_edits(self : State) -> ArrayView[@core.BookEdit] {
   let lines = self.book.line_edits()
-  let out : Array[@comment.BookEdit] = []
+  let out : Array[@core.BookEdit] = []
   let mut next = self.saved_line_edits
   // シートの編集は、当てた時点の行の編集の数（at）を持つ。その数までの行の編集の後に並べる
   for i, e in self.book.sheet_edits() {

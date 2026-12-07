@@ -16,12 +16,6 @@ pub(all) suberror CommentError {
 
 // Types and methods
 #derive(Eq, @debug.Debug)
-pub(all) enum BookEdit {
-  Lines(String, @core.LineEdit)
-  Sheet(@core.SheetEdit)
-}
-
-#derive(Eq, @debug.Debug)
 pub struct ChangedRange {
   sheet : String
   range : @core.Range
@@ -47,11 +41,19 @@ pub fn Comment::to_json(Self) -> @json.Json
 pub fn Comment::waiting(Self) -> Bool
 
 #derive(Eq, @debug.Debug)
+pub struct CommentShift {
+  removed : Array[String]
+  moved : Array[String]
+}
+
+#derive(Eq, @debug.Debug)
 pub struct Comments {
   items : Array[Comment]
   // private fields
 }
 pub fn Comments::add(Self, sheet~ : String, range~ : @core.Range, text~ : String, at~ : String) -> Comment raise CommentError
+pub fn Comments::apply(Self, @core.BookEdit) -> CommentShift
+pub fn Comments::apply_with_undo(Self, @core.BookEdit) -> (CommentShift, DeletedComments?)
 pub fn Comments::delete_lines(Self, String, @core.LineEdit) -> (Array[String], DeletedComments)
 pub fn Comments::edit_lines(Self, String, @core.LineEdit) -> Array[String]
 pub fn Comments::edit_sheet(Self, @core.SheetEdit) -> Array[String]
@@ -60,12 +62,12 @@ pub fn Comments::move_range(Self, @core.RangeMove) -> Array[String]
 pub fn Comments::new() -> Self
 pub fn Comments::open_on_sheet(Self, String) -> Bool
 pub fn Comments::parse(StringView) -> Self raise CommentError
-pub fn Comments::saved(Self, ArrayView[BookEdit]) -> Unit
+pub fn Comments::saved(Self, ArrayView[@core.BookEdit]) -> Unit
 pub fn Comments::say(Self, String, Message) -> Comment raise CommentError
 pub fn Comments::set_resolved(Self, String, Bool) -> Comment raise CommentError
 pub fn Comments::set_unsent(Self, String, Bool) -> Comment raise CommentError
 pub fn Comments::sort_rows(Self, @core.RowOrder) -> Array[String]
-pub fn Comments::to_file_json(Self, ArrayView[BookEdit]) -> @json.Json
+pub fn Comments::to_file_json(Self, ArrayView[@core.BookEdit]) -> @json.Json
 pub fn Comments::to_json(Self) -> @json.Json
 pub fn Comments::undo_delete(Self, DeletedComments, @core.LineEdit) -> Array[String]
 pub fn Comments::unsent_asks(Self) -> Array[Comment]
