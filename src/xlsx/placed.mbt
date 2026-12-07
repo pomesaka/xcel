@@ -1037,7 +1037,7 @@ fn save_vml(
           )
           inner.push({ start: a, end: b, text: anchor, })
         }
-        sort_edits(inner)
+        sort_edits(name, inner)
         edits.push({ start, end, text: apply_edits(body, inner), })
       }
       Some(_) => ()

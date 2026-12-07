@@ -275,6 +275,6 @@ fn save_dynamic_meta(
     ["valueMetadata", "extLst"],
   )
   // 同じ位置に足すもの（無い子を 2 つ作る）は、足した順に並べる
-  sort_edits(edits)
+  sort_edits(part, edits)
   put_text(archive, part, bom, apply_edits(src, edits))
 }

@@ -250,6 +250,9 @@ fn validations_rewrite(
   let spans = top.children
     .filter(c => c.worksheet() == Some(DataValidations))
     .map(c => c.span)
+  // FIXME: <dataValidations> が 2 つある部品（CT_Worksheet では 1 つまでで、開くときは断らない）でも、全部の要素を
+  // 元にする（cf_rewrite と同じ）。今は最初の要素だけを元にするので、規則を変えた保存は「do not match the model」で断る。
+  // 行と列の編集だけなら、ここを通らずに保存できる
   let text = match spans {
     [s, ..] => take_child_text(src, all, s)
     [] => None
