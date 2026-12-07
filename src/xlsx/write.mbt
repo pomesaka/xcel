@@ -27,6 +27,10 @@ pub fn Book::save(
   let history = sheet_history(self)
   let edits = history.lines
   let names = check_unwritable(self, history)
+  let added = match styles_appended(self.parts, self.workbook.styles) {
+    Ok(a) => a
+    Err(why) => raise fail("", why)
+  }
   let archive = Overlay::new(self.zip)
   if !edits.is_empty() {
     check_outside_refs(archive, edits)
@@ -67,7 +71,7 @@ pub fn Book::save(
       changed = true
     }
   }
-  save_styles(archive, self.parts, self.workbook.styles)
+  save_styles(archive, self.parts, self.workbook.styles, added)
   // セルを書き換えると共有文字列を指すセルの数（count）が変わるので、保存した後のシートの部品で数え直す
   if changed || strings.added.length() > 0 {
     save_shared_strings(archive, self.parts, strings, parts.filter_map(p => p))
@@ -83,7 +87,8 @@ pub fn Book::save(
 }
 
 ///|
-/// ブックの、シートの部品の外で書けない変更を断る。書くべき定義された名前（開いたときの名前に行の編集を当て直したもの）を返す。
+/// ブックの、シートの部品の外で書けない変更（シートの名前と表示、定義された名前）を断る。スタイルの表は styles_appended が見る。
+/// 書くべき定義された名前（開いたときの名前に行の編集を当て直したもの）を返す。
 fn check_unwritable(
   book : Book,
   history : SheetHistory,
@@ -119,42 +124,7 @@ fn check_unwritable(
   guard same_names else {
     raise fail(part, "changing defined names is not supported")
   }
-  let names = replayed.mapi((k, p) => (p.0, model_names[k]))
-  let styles = wb.styles
-  let n = book.parts.cell_formats.length()
-  guard styles.cell_formats.length() >= n &&
-    styles.cell_formats[:n] == book.parts.cell_formats[:] else {
-    raise fail("", "changing existing cell formats is not supported")
-  }
-  let fonts = book.parts.fonts
-  guard styles.fonts.length() >= fonts.length() &&
-    styles.fonts[:fonts.length()] == fonts[:] else {
-    raise fail("", "changing existing fonts is not supported")
-  }
-  let fills = book.parts.fills
-  guard styles.fills.length() >= fills.length() &&
-    styles.fills[:fills.length()] == fills[:] else {
-    raise fail("", "changing existing fills is not supported")
-  }
-  let borders = book.parts.borders
-  guard styles.borders.length() >= borders.length() &&
-    styles.borders[:borders.length()] == borders[:] else {
-    raise fail("", "changing existing borders is not supported")
-  }
-  let dxfs = book.parts.dxfs
-  guard styles.dxfs.length() >= dxfs.length() &&
-    styles.dxfs[:dxfs.length()] == dxfs[:] else {
-    raise fail(
-      "", "changing existing conditional formats (dxf) is not supported",
-    )
-  }
-  let fmts = styles.custom_num_fmts()
-  for f in book.parts.num_fmts {
-    guard fmts.contains(f) else {
-      raise fail("", "changing existing number formats is not supported")
-    }
-  }
-  names
+  replayed.mapi((k, p) => (p.0, model_names[k]))
 }
 
 ///|
@@ -228,6 +198,16 @@ fn save_sheet(
   // セルの差分の元。行の編集があれば、行だけを動かした写し（orig は下で編集を当て直すので、同じものを使わない）
   let base = if edits.is_empty() { orig } else { moved_copy(orig, moves) }
   let all : Array[TextEdit] = []
+  // 表、メモ、図の部品は、シートの部品より先に書く（断るなら何も書かない保存の途中でも、Overlay は捨てられる）。
+  // 行と列の編集が無くても、見出しのセルを書き換えた表は列の名前（tableColumn@name）を書き直す。
+  // 名前が部品と同じなら save_table は部品に触れない。部品が読めなくても、動かさず列の名前も変わらなければ書くものが無い
+  if !edits.is_empty() || !cur.tables().is_empty() {
+    match book.part_facts(archive, part).placed {
+      Ok(placed) =>
+        save_placed(archive, part, origin_name, placed, moves, cur.tables())
+      Err(e) => if !moves.is_empty() || book.tables_renamed(cur) { raise e }
+    }
+  }
   if !edits.is_empty() {
     let before : SheetBefore = {
       merges: orig.merges(),
@@ -235,42 +215,16 @@ fn save_sheet(
       auto_filter: orig.auto_filter(),
     }
     // orig を、当て直した後のシートにする（セルの外の比べと書き直しに使う）。セルの比べは base で済んでいる
-    // 表、メモ、図の部品は、シートの部品より先に書く（断るなら何も書かない保存の途中でも、Overlay は捨てられる）
-    match book.part_facts(archive, part).placed {
-      Ok(placed) =>
-        save_placed(archive, part, origin_name, placed, moves, cur.tables())
-      Err(e) => if !moves.is_empty() || book.tables_renamed(cur) { raise e }
-    }
     drop_cell_formulas(orig)
     replay(part, orig, edits)
-    all.append(
-      part_edits(
-        archive,
-        part,
-        layout.src,
-        orig,
-        before,
-        edits,
-        moves,
-        layout.prefix,
-      ),
-    )
-  }
-  // 行と列の編集が無くても、見出しのセルを書き換えた表は列の名前（tableColumn@name）を書き直す。
-  // 名前が部品と同じなら save_table は部品に触れない
-  if edits.is_empty() && !cur.tables().is_empty() {
-    match book.part_facts(archive, part).placed {
-      Ok(placed) =>
-        save_placed(archive, part, origin_name, placed, [], cur.tables())
-      // 部品が読めなくても、列の名前が変わっていなければ書くものが無い
-      Err(e) => if book.tables_renamed(cur) { raise e }
-    }
+    all.append(part_edits(archive, part, layout, orig, before, edits, moves))
   }
   check_sheet_unchanged(part, orig, cur)
   if orig.columns() != cur.columns() {
     cols_rewrite(part, layout, all, cur.columns())
   }
-  // 無い子を足す位置が同じになると、積んだ順に書く（sort_edits）。CT_Worksheet の順（autoFilter の後に mergeCells）に積む
+  // 無い子を足す位置が同じになると、積んだ順に書く（sort_edits）。この 4 つの呼び出しは CT_Worksheet の順
+  // （autoFilter、mergeCells、conditionalFormatting、dataValidations）に並べる
   if orig.auto_filter() != cur.auto_filter() {
     auto_filter_rewrite(part, layout, all, cur.auto_filter())
   }
@@ -1103,7 +1057,7 @@ fn merges_rewrite(
   merges : Array[@core.Range],
 ) -> Unit raise XlsxError {
   let src = layout.src
-  let top = top_level(part, src)
+  let top = layout.top(part)
   let p = layout.prefix
   match top.children.search_by(c => c.name == "mergeCells") {
     Some(i) => {

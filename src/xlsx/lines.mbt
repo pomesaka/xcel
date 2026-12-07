@@ -428,14 +428,15 @@ fn merge_cells_text(
 fn part_edits(
   _archive : Overlay,
   part : String,
-  src : Src,
+  layout : SheetLayout,
   sheet : @core.Sheet,
   before : SheetBefore,
   edits : Replay,
   moves : Array[@core.LineEdit],
-  prefix : String,
 ) -> Array[TextEdit] raise XlsxError {
-  let top = top_level(part, src)
+  let src = layout.src
+  let prefix = layout.prefix
+  let top = layout.top(part)
   let out : Array[TextEdit] = []
   let slice = (s : Span) => src.slice(s.start, s.end)
   // 列全体を動かす編集。帯の列の編集は、列の情報と列の改ページを動かさない

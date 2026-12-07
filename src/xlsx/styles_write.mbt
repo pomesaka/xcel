@@ -2,30 +2,81 @@
 /// styles.xml の書き戻し。モデルが足した書式（xf、font、fill、border、numFmt、dxf）を、元の部品の末尾に足す。
 
 ///|
+/// 開いたときの styles.xml の後ろに、モデルが足した項目の数。
+priv struct StylesAppend {
+  xfs : Int32
+  fonts : Int32
+  fills : Int32
+  borders : Int32
+  dxfs : Int32
+  /// 足した独自の表示の形式（番号、書式の文字）
+  num_fmts : Array[(Int32, String)]
+}
+
+///|
+fn StylesAppend::is_empty(self : StylesAppend) -> Bool {
+  self.xfs == 0 &&
+  self.fonts == 0 &&
+  self.fills == 0 &&
+  self.borders == 0 &&
+  self.dxfs == 0 &&
+  self.num_fmts.is_empty()
+}
+
+///|
+/// モデルのスタイルの表が、開いたときの部品の後ろに項目を足しただけか。足しただけなら足した数を、
+/// 元の項目が変わっていれば断る理由を返す。表示の形式は番号の順を持たないので、元の全部が今も含まれるかで見る
+fn styles_appended(
+  parts : BookParts,
+  styles : @core.StyleTable,
+) -> Result[StylesAppend, String] {
+  guard prefix_kept(parts.cell_formats, styles.cell_formats) else {
+    return Err("changing existing cell formats is not supported")
+  }
+  guard prefix_kept(parts.fonts, styles.fonts) else {
+    return Err("changing existing fonts is not supported")
+  }
+  guard prefix_kept(parts.fills, styles.fills) else {
+    return Err("changing existing fills is not supported")
+  }
+  guard prefix_kept(parts.borders, styles.borders) else {
+    return Err("changing existing borders is not supported")
+  }
+  guard prefix_kept(parts.dxfs, styles.dxfs) else {
+    return Err("changing existing conditional formats (dxf) is not supported")
+  }
+  let fmts = styles.custom_num_fmts()
+  guard parts.num_fmts.iter().all(f => fmts.contains(f)) else {
+    return Err("changing existing number formats is not supported")
+  }
+  Ok({
+    xfs: styles.cell_formats.length() - parts.cell_formats.length(),
+    fonts: styles.fonts.length() - parts.fonts.length(),
+    fills: styles.fills.length() - parts.fills.length(),
+    borders: styles.borders.length() - parts.borders.length(),
+    dxfs: styles.dxfs.length() - parts.dxfs.length(),
+    num_fmts: fmts.filter(p => !parts.num_fmts.contains(p)),
+  })
+}
+
+///|
+/// old が now の先頭と同じか（now は old の後ろに足しただけか）。
+fn[T : Eq] prefix_kept(old : Array[T], now : Array[T]) -> Bool {
+  now.length() >= old.length() && now[:old.length()] == old[:]
+}
+
+///|
 /// モデルに足した書式（cellXfs の xf、フォント、塗り、罫線、組み込みでない表示の形式、条件付き書式の dxf）を styles.xml の後ろに足す。
-/// 足すものが無ければ何もしない（部品は元のバイト列のまま）。元の項目は書き換えない（check_unwritable が確かめる）。
+/// 足すものが無ければ何もしない（部品は元のバイト列のまま）。元の項目は書き換えない（styles_appended が確かめる）。
 /// 足す先の要素（`<fills>` など）が無ければ、CT_Stylesheet の順の位置に作り、モデルの項目を先頭から全部書く。
 /// 要素が無いとき、読んだモデルは StyleTable::new の既定の項目を持つので、それも書かないと番号がずれる。
 fn save_styles(
   archive : Overlay,
   parts : BookParts,
   styles : @core.StyleTable,
+  added : StylesAppend,
 ) -> Unit raise XlsxError {
-  let n_old = parts.cell_formats.length()
-  let new_xfs = styles.cell_formats.length() - n_old
-  let new_fonts = styles.fonts.length() - parts.fonts.length()
-  let new_fills = styles.fills.length() - parts.fills.length()
-  let new_borders = styles.borders.length() - parts.borders.length()
-  let new_fmts = styles
-    .custom_num_fmts()
-    .filter(p => !parts.num_fmts.contains(p))
-  let new_dxfs = styles.dxfs.length() - parts.dxfs.length()
-  if new_xfs <= 0 &&
-    new_fonts <= 0 &&
-    new_fills <= 0 &&
-    new_borders <= 0 &&
-    new_fmts.is_empty() &&
-    new_dxfs <= 0 {
+  if added.is_empty() {
     return
   }
   guard parts.styles is Some(part) else {
@@ -57,10 +108,10 @@ fn save_styles(
       }
     }
   }
-  if !new_fmts.is_empty() {
-    // numFmts が無ければ parts.num_fmts は空なので、new_fmts がモデルの全部
+  if !added.num_fmts.is_empty() {
+    // numFmts が無ければ parts.num_fmts は空なので、added.num_fmts がモデルの全部
     let items = StringBuilder()
-    for f in new_fmts {
+    for f in added.num_fmts {
       let code = @xml.escape_attr(f.1, Double) catch {
         e => raise fail(part, "cannot write numFmt: \{e}")
       }
@@ -71,10 +122,10 @@ fn save_styles(
     add(
       "numFmts",
       items.to_string(),
-      parts.num_fmts.length() + new_fmts.length(),
+      parts.num_fmts.length() + added.num_fmts.length(),
     )
   }
-  if new_fonts > 0 {
+  if added.fonts > 0 {
     let old_fonts = child_texts(part, src, top, "fonts")
     let items = StringBuilder()
     let n = first("fonts", parts.fonts.length())
@@ -103,14 +154,14 @@ fn save_styles(
     }
     add("fonts", items.to_string(), styles.fonts.length())
   }
-  if new_fills > 0 {
+  if added.fills > 0 {
     let items = StringBuilder()
     for f in styles.fills[first("fills", parts.fills.length()):] {
       items.write_string(fill_xml(part, p, f))
     }
     add("fills", items.to_string(), styles.fills.length())
   }
-  if new_borders > 0 {
+  if added.borders > 0 {
     let old_borders = child_texts(part, src, top, "borders")
     let items = StringBuilder()
     let n = first("borders", parts.borders.length())
@@ -124,11 +175,11 @@ fn save_styles(
     }
     add("borders", items.to_string(), styles.borders.length())
   }
-  if new_xfs > 0 {
+  if added.xfs > 0 {
     let items = StringBuilder()
     // 元の cellXfs の xf の文字。with_num_fmt と with_format で足した書式が写す
     let old_xfs = child_texts(part, src, top, "cellXfs")
-    let n = first("cellXfs", n_old)
+    let n = first("cellXfs", parts.cell_formats.length())
     for i, f in styles.cell_formats[n:] {
       if styles.derived_from(n + i) is Some(base) &&
         old_xfs.get(base) is Some(text) &&
@@ -141,7 +192,7 @@ fn save_styles(
     }
     add("cellXfs", items.to_string(), styles.cell_formats.length())
   }
-  if new_dxfs > 0 {
+  if added.dxfs > 0 {
     let items = StringBuilder()
     for d in styles.dxfs[first("dxfs", parts.dxfs.length()):] {
       items.write_string(dxf_xml(part, p, d))

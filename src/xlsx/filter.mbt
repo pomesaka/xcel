@@ -132,7 +132,7 @@ fn auto_filter_rewrite(
   filter : @core.AutoFilter?,
 ) -> Unit raise XlsxError {
   let src = layout.src
-  let top = top_level(part, src)
+  let top = layout.top(part)
   let p = layout.prefix
   match top.children.search_by(c => c.name == "autoFilter") {
     Some(i) => {
