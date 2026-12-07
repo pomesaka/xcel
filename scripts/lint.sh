@@ -183,17 +183,19 @@ sample_calc_direct() {
 # - row どうしの compare（a.row.compare(b.row)、Compare::compare(a.row, b.row)）。行の後に col を比べるかは見ないので、
 #   行だけで並べる正当な並べ替えも拾う。それは CellRef の Compare に寄せず、除く型に足す
 # - (x.row, x.col) のタプルの compare と sort_by_key
-# - < の連なり（a.row == b.row && a.col < b.col）
+# - < の連なり（a.row < b.row || (a.row == b.row && a.col < b.col)）。比べる相手がタプル（from.0、from.1）でも拾う。
+#   || の後ろか行頭の ( に続く形だけを拾い、範囲に含むかの判定（a.row == r.start.row && a.col < r.end.col）は拾わない
 # - 先頭に別のキーを置いた (k, x.row, x.col) を返す => の右辺。並べ替えのキーでない match の腕（Some(r) => (name, r.row, r.col)）
 #   も拾うので、そのときは除く型に足す
-# 拾わない形: && の左右を逆にした a.col < b.col && a.row == b.row と、複数の行に分けて書いたタプルのキー（行ごとの検査の限り）。
+# 拾わない形: && の左右を逆にした a.col < b.col && a.row == b.row、|| の後ろでも行頭の ( の後ろでもない連なり
+# （if a.row == b.row && a.col < b.col { … } と別の行で行を比べる形）、複数の行に分けて書いたタプルのキー（行ごとの検査の限り）。
 # 除くもの: src/calc/pass.mbt の Calc::rank（(シートの順位, k.at.row, k.at.col)）。calc の担当（sana-2c83）が
 # (シートの順位, k.at) に寄せるまで除く（FIXME は lint.sh の頭）
 rule_cell_order() {
   rule 'セルの位置の順は CellRef の Compare で決める（a.compare(b)、core の外では Compare::compare(a, b)、配列は sort()）。行と列を手で比べない。行だけで並べるなら lint.sh の除く型に足す' \
     '^src/calc/pass\.mbt:[0-9]+:\s*k => \(sheet_order\.search\(k\.sheet\)\.unwrap_or\(0\), k\.at\.row, k\.at\.col\)$' \
     -e '\.row\.compare\(' -e '\bcompare\(\s*[\w.]+\.row,' -e 'compare\(\(\s*[\w.]+\.row, *[\w.]+\.col\b' -e '\(\s*[\w.]+\.row, *[\w.]+\.col\)\.compare\(' \
-    -e 'sort_by_key\(.*[\w.]+\.row, *[\w.]+\.col\b' -e '\.row == [\w.]+\.row && [\w.]+\.col [<>]' \
+    -e 'sort_by_key\(.*[\w.]+\.row, *[\w.]+\.col\b' -e '(\|\||^\s*\()\s*\(?[\w.]+\.row == [\w.]+ && [\w.]+\.col [<>]' \
     -e '=> \(.+, [\w.]+\.row, *[\w.]+\.col\)' \
     src cmd web
 }
@@ -205,6 +207,11 @@ sample_cell_order() {
   sample cell_order bad src/view/x.mbt '    (a.row, a.col).compare((b.row, b.col))'
   sample cell_order bad src/view/x.mbt '        all.sort_by_key(fn(r) { (r.row, r.col) })'
   sample cell_order bad src/core/x.mbt '      (r.start.row == best.row && r.start.col < best.col) {'
+  sample cell_order bad web/x.mbt '    h.row > from.0 || (h.row == from.0 && h.col > from.1)'
+  sample cell_order bad web/x.mbt '    h.row < from.row || (h.row == from.row && h.col < from.col)'
+  sample cell_order good web/x.mbt '  a.row == r.start.row && a.col < r.end.col'
+  sample cell_order good web/x.mbt '  if a.row == b.row && a.col < b.col {'
+  sample cell_order good web/x.mbt '    guard a.row == r.start.row && a.col < r.end.col else {'
   sample cell_order bad src/calc/x.mbt '  k => (order.search(k.sheet).unwrap_or(0), k.at.row, k.at.col)'
   sample cell_order excepted src/calc/pass.mbt '  k => (sheet_order.search(k.sheet).unwrap_or(0), k.at.row, k.at.col)'
   sample cell_order good web/x.mbt '  if r.start.row > r.end.row || r.start.col > r.end.col || r.start == r.end {'

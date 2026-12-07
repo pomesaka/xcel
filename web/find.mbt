@@ -36,21 +36,23 @@ fn found_of_reply(j : Json) -> (Array[FoundCell], Bool)? {
 }
 
 ///|
+/// 合うセルの位置。
+fn FoundCell::at(self : FoundCell) -> @core.CellRef {
+  { row: self.row, col: self.col, }
+}
+
+///|
 /// from のセルから forward（前は false）の向きへ、行の順（行の中は列の順）で次に合うセルの番号。
 /// from のセル自身は飛ばし、端を越えたら反対の端から回る。合うセルが無ければ None。
 /// hits は行の順に並んでいる（サーバーがその順で返す）。
 fn find_step(
   hits : Array[FoundCell],
-  from : (Int32, Int32),
+  from : @core.CellRef,
   forward : Bool,
 ) -> Int32? {
   guard !hits.is_empty() else { return None }
-  let after = (h : FoundCell) => {
-    h.row > from.0 || (h.row == from.0 && h.col > from.1)
-  }
-  let before = (h : FoundCell) => {
-    h.row < from.0 || (h.row == from.0 && h.col < from.1)
-  }
+  let after = (h : FoundCell) => h.at() > from
+  let before = (h : FoundCell) => h.at() < from
   if forward {
     match hits.search_by(after) {
       Some(i) => Some(i)
@@ -71,8 +73,8 @@ fn find_step(
 ///|
 /// 1 つの置換で書き換えるセル。選んでいるセル cursor が合うセルならその番号、そうでなければ None
 /// （書かずに次に合うセルを選ぶだけにする。Excel と同じく、見ていないセルを書き換えない）。
-fn replace_target(hits : Array[FoundCell], cursor : (Int32, Int32)) -> Int32? {
-  hits.search_by(h => h.row == cursor.0 && h.col == cursor.1)
+fn replace_target(hits : Array[FoundCell], cursor : @core.CellRef) -> Int32? {
+  hits.search_by(h => h.at() == cursor)
 }
 
 ///|
