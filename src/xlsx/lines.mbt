@@ -223,11 +223,18 @@ fn move_layout(
 }
 
 ///|
-/// 共有の式の組の書き方。forced は組を展開して書くセル、fixed はセルに写す `<f>` の文字。
-/// どちらも書き戻す位置で引く。
+/// 共有の式の組の、1 つのセルの書き方。
+priv enum SharedCell {
+  /// 組を展開して、セルの式を書く
+  Expand
+  /// この `<f>` の文字をセルに写す
+  Fixed(String)
+}
+
+///|
+/// 共有の式の組の書き方。書き戻す位置で引く。載っていないセルは、組に触れずにふだんどおり書く。
 priv struct SharedPlan {
-  forced : Map[@core.CellRef, Bool]
-  fixed : Map[@core.CellRef, String]
+  cells : Map[@core.CellRef, SharedCell]
 }
 
 ///|
@@ -245,7 +252,7 @@ fn shared_plan(
   cur : @core.Sheet,
   moves : Array[@core.LineEdit],
 ) -> SharedPlan raise XlsxError {
-  let plan : SharedPlan = { forced: Map([]), fixed: Map([]), }
+  let plan : SharedPlan = { cells: Map([]), }
   // 組ごとの、残ったセル（書き戻す位置）
   let members : Map[Int32, Array[(@core.CellRef, @core.CellRef)]] = Map([])
   for at, si in shared.members {
@@ -294,7 +301,7 @@ fn shared_plan(
     let list = members.get(si).unwrap_or([])
     let expand = () => {
       for m in list {
-        plan.forced[m.1] = true
+        plan.cells[m.1] = Expand
       }
     }
     guard map_cell(moves, g.anchor) is Some(anchor) else {
@@ -352,11 +359,11 @@ fn shared_plan(
       let (open, close) = open_close(tag)
       open + xml_text(part, text) + close
     }
-    plan.fixed[anchor] = f
+    plan.cells[anchor] = Fixed(f)
     if before != after {
       for m in list {
         if m.1 != anchor && span_of(m.1) is Some({ formula: Some(ms), .. }) {
-          plan.fixed[m.1] = layout.slice(ms.start, ms.end)
+          plan.cells[m.1] = Fixed(layout.slice(ms.start, ms.end))
         }
       }
     }

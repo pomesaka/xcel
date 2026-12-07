@@ -375,8 +375,7 @@ fn same_cell(x : @core.Cell, b : @core.Cell) -> Bool {
 }
 
 ///|
-/// 元と今で違うセル（行、列の順）。共有の式の組を展開するセル（plan.forced）と、
-/// 組の `<f>` を書き直すセル（plan.fixed）も、書き直すセルに入れる。
+/// 元と今で違うセル（行、列の順）。共有の式の組の書き方の載ったセル（展開するか、`<f>` を書き直す）も、書き直すセルに入れる。
 fn changed_cells(
   orig : @core.Sheet,
   cur : @core.Sheet,
@@ -386,10 +385,7 @@ fn changed_cells(
   for at in orig.changed_cells(cur, same_cell) {
     set.set(at, true)
   }
-  for at, _ in plan.forced {
-    set.set(at, true)
-  }
-  for at, _ in plan.fixed {
+  for at, _ in plan.cells {
     set.set(at, true)
   }
   let cells = set.keys().collect()
@@ -714,19 +710,20 @@ fn CellWriter::plan_formula(
     Some({ formula: Some(f), .. }) => Some(self.layout.slice(f.start, f.end))
     _ => None
   }
-  if self.plan.fixed.get(at) is Some(f) {
-    return KeepRaw(f)
+  let expand = match self.plan.cells.get(at) {
+    Some(Fixed(f)) => return KeepRaw(f)
+    Some(Expand) => true
+    None => false
   }
   let orig = self.orig.get(at)
   let same_formula = match orig {
     Some(o) => same_formula(o.formula, cell.formula)
     None => false
   }
-  let forced = self.plan.forced
   match (raw, cell.formula) {
     // 元のモデルも式を持たないなら、読めなかった式で、展開できない。元が式を持っていれば、人が値で上書きしたセルで、
     // 下の (_, None) で値だけを書く
-    (Some(_), None) if forced.contains(at) && same_formula =>
+    (Some(_), None) if expand && same_formula =>
       raise fail(self.part, "cannot expand the shared formula at \{at.to_a1()}")
     (Some(raw), None) if same_formula =>
       if orig.map(o => o.value) == Some(cell.value) {
@@ -737,7 +734,7 @@ fn CellWriter::plan_formula(
           "the formula at \{at.to_a1()} (data table or shared formula) is not read, so a value cannot be written over it",
         )
       }
-    (Some(raw), Some(_)) if same_formula && !forced.contains(at) => KeepRaw(raw)
+    (Some(raw), Some(_)) if same_formula && !expand => KeepRaw(raw)
     (_, Some(f)) => Write(f)
     (_, None) => NoFormula
   }
