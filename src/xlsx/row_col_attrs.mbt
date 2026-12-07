@@ -13,9 +13,14 @@ fn changed_attrs(
   before : AttrGroups,
   after : AttrGroups,
 ) -> Array[(String, String?)] {
+  guard before.length() == after.length() else {
+    abort(
+      "changed_attrs: 組の数が違う（\{before.length()} と \{after.length()}）",
+    )
+  }
   let out = []
   for i, group in after {
-    if before.get(i) != Some(group) {
+    if before[i] != group {
       out.append(group)
     }
   }
@@ -122,7 +127,7 @@ fn number_text_plain(x : Double) -> String {
 /// 元の `<col>` の無い列は、今の情報から新しく描く。
 fn cols_rewrite(
   part : String,
-  layout : SheetLayout,
+  layout : SheetSource,
   all : Array[TextEdit],
   cols : Array[@core.ColumnInfo],
 ) -> Unit raise XlsxError {

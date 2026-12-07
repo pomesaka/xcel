@@ -218,7 +218,7 @@ fn Book::check_replayed(
         self.workbook.date_system(),
         self.parts.dynamic.cells,
         self.parts.value_errors,
-        layout=SheetLayout::new(),
+        layout=SheetSource::new(),
       )
       |> ignore
       // 消すより写す方が速い（セルを 1 つずつ消すと、実際のブックで約 0.8 秒かかった）

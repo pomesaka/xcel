@@ -10,24 +10,69 @@ fn styled_book() -> Book raise {
 }
 
 ///|
-test "styles_appended: 後ろに足しただけなら足した数" {
-  let book = styled_book()
-  let styles = book.workbook.styles
-  assert_true(styles_appended(book.parts, styles).unwrap().is_empty())
-  styles.fonts.push({ ..styles.fonts[0], bold: true, })
-  styles.cell_formats.push({ ..styles.cell_formats[0], font_id: 1, })
-  let added = styles_appended(book.parts, styles).unwrap()
-  assert_eq(
+test "styles_appended: 後ろに足しただけなら、欄ごとに足した数" {
+  let cases : Array[(String, (Book) -> Unit, Array[Int32], Bool)] = [
+    ("無し", _ => (), [0, 0, 0, 0, 0, 0], true),
     (
-      added.xfs,
-      added.fonts,
-      added.fills,
-      added.borders,
-      added.dxfs,
-      added.num_fmts.length(),
+      "cellXfs",
+      b => {
+        let s = b.workbook.styles
+        s.cell_formats.push(s.cell_formats[0])
+      },
+      [1, 0, 0, 0, 0, 0],
+      false,
     ),
-    (1, 1, 0, 0, 0, 0),
-  )
+    (
+      "fonts",
+      b => {
+        let s = b.workbook.styles
+        s.fonts.push({ ..s.fonts[0], bold: true, })
+      },
+      [0, 1, 0, 0, 0, 0],
+      false,
+    ),
+    (
+      "fills",
+      b => b.workbook.styles.fills.push(Other("gray125")),
+      [0, 0, 1, 0, 0, 0],
+      false,
+    ),
+    (
+      "borders",
+      b => {
+        let s = b.workbook.styles
+        s.borders.push({ ..s.borders[0], left: None, })
+      },
+      [0, 0, 0, 1, 0, 0],
+      false,
+    ),
+    (
+      "dxfs",
+      b => {
+        let s = b.workbook.styles
+        s.dxfs.push({ ..s.dxfs[0], italic: Some(true), })
+      },
+      [0, 0, 0, 0, 1, 0],
+      false,
+    ),
+    (
+      "numFmts",
+      b => b.workbook.styles.set_num_fmt(165, "0.0000") |> ignore,
+      [0, 0, 0, 0, 0, 1],
+      false,
+    ),
+  ]
+  for c in cases {
+    let book = styled_book()
+    (c.1)(book)
+    let a = styles_appended(book.parts, book.workbook.styles).unwrap()
+    assert_eq(
+      [a.xfs, a.fonts, a.fills, a.borders, a.dxfs, a.num_fmts.length()],
+      c.2,
+      msg=c.0,
+    )
+    assert_eq(a.is_empty(), c.3, msg=c.0)
+  }
 }
 
 ///|
