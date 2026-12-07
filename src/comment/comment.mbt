@@ -47,7 +47,7 @@ pub fn ChangedRange::new(sheet : String, range : @core.Range) -> ChangedRange {
 ///|
 /// 1 つのコメント。range はシートの上のセルか範囲。thread は書いた順で、足すだけで消さない。
 /// unsent は、人が送ったのに届け先（チャネル）が無かった印。送り直すか、Claude が返事を書くと外れる。
-/// resolved と unsent は別々に立つ。両方が立つのは、届かなかったまま人が解決にしたコメントで、解決が勝つ（waiting でない）。
+/// resolved と unsent は別々に立つ。どの組み合わせが誰の番かは Comment::turn が決める。
 /// 外からは読むだけにし、変えるのは Comments の add、say、set_resolved、set_unsent を通す（決まりをそこに置くため）。
 /// sheet と range は今のブックの名前と A1 の番地で持ち、行と列の挿入と削除では Comments::edit_lines でずらし、
 /// シートの名前の変更では Comments::edit_sheet で付け替える。
@@ -91,9 +91,38 @@ pub(all) enum BookEdit {
 }
 
 ///|
-/// Claude の返事を待っているか。最後のやりとりが人の文で、届けられていて、解決していない。
+/// コメントのやりとりが、いま誰の番か。resolved、unsent、最後の文から導く（Comment::turn だけが決める）。
+#derive(Eq, Debug)
+pub(all) enum Turn {
+  /// 人が解決にした。届いていなかった頼みも、解決が勝つ
+  Resolved
+  /// 人の文が Claude に届いていて、返事を待っている
+  Waiting
+  /// 人の文に届け先（チャネル）が無かった。チャネルがつながると送り直す
+  Undelivered
+  /// 最後が Claude の返事
+  Answered
+}
+
+///|
+/// いま誰の番か。解決していれば Resolved。でなければ、最後が人の文なら、届いていないとき Undelivered、届いたとき
+/// Waiting。最後が Claude の返事なら Answered。
+pub fn Comment::turn(self : Comment) -> Turn {
+  if self.resolved {
+    return Resolved
+  }
+  match self.thread.last() {
+    Some(Human(..)) => if self.unsent { Undelivered } else { Waiting }
+    Some(Claude(..)) => Answered
+    // add も from_json も人の文から作るので、空のやりとりは無い
+    None => Answered
+  }
+}
+
+///|
+/// Claude の返事を待っているか（Comment::turn が Waiting）。
 pub fn Comment::waiting(self : Comment) -> Bool {
-  !self.resolved && !self.unsent && self.thread.last() is Some(Human(..))
+  self.turn() is Waiting
 }
 
 ///|
@@ -870,12 +899,10 @@ pub fn Comment::payload(
 }
 
 ///|
-/// 届いていないまま残っている頼み。unsent が立ち、解決しておらず、最後が人の文のコメント。
+/// 届いていないまま残っている頼み（Comment::turn が Undelivered）。
 /// チャネルがつながったときに、サーバーがこれを送り直す（解決したものは頼みを取り下げたので送らない）。
 pub fn Comments::unsent_asks(self : Comments) -> Array[Comment] {
-  self.items.filter(c => {
-    c.unsent && !c.resolved && c.thread.last() is Some(Human(..))
-  })
+  self.items.filter(c => c.turn() is Undelivered)
 }
 
 ///|
