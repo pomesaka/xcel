@@ -17,66 +17,42 @@
 /// database.mbt の関数の仕様。code は aggregate_values の番号で、0 は DGET。
 fn database_specs() -> Array[FnSpec] {
   [
-    spec(
-      "DAVERAGE",
-      Documented(["database", "field", "criteria"]),
-      Native((args, ctx) => database(1, args, ctx)),
-    ),
-    spec(
-      "DCOUNT",
-      Documented(["database", "field", "criteria"]),
-      Native((args, ctx) => database(2, args, ctx)),
-    ),
-    spec(
-      "DCOUNTA",
-      Documented(["database", "field", "criteria"]),
-      Native((args, ctx) => database(3, args, ctx)),
-    ),
-    spec(
-      "DMAX",
-      Documented(["database", "field", "criteria"]),
-      Native((args, ctx) => database(4, args, ctx)),
-    ),
-    spec(
-      "DMIN",
-      Documented(["database", "field", "criteria"]),
-      Native((args, ctx) => database(5, args, ctx)),
-    ),
-    spec(
-      "DPRODUCT",
-      Documented(["database", "field", "criteria"]),
-      Native((args, ctx) => database(6, args, ctx)),
-    ),
-    spec(
-      "DSTDEV",
-      Documented(["database", "field", "criteria"]),
-      Native((args, ctx) => database(7, args, ctx)),
-    ),
-    spec(
-      "DSTDEVP",
-      Documented(["database", "field", "criteria"]),
-      Native((args, ctx) => database(8, args, ctx)),
-    ),
-    spec(
-      "DSUM",
-      Documented(["database", "field", "criteria"]),
-      Native((args, ctx) => database(9, args, ctx)),
-    ),
-    spec(
-      "DVAR",
-      Documented(["database", "field", "criteria"]),
-      Native((args, ctx) => database(10, args, ctx)),
-    ),
-    spec(
-      "DVARP",
-      Documented(["database", "field", "criteria"]),
-      Native((args, ctx) => database(11, args, ctx)),
-    ),
-    spec(
-      "DGET",
-      Documented(["database", "field", "criteria"]),
-      Native((args, ctx) => database(0, args, ctx)),
-    ),
+    spec("DAVERAGE", Documented(["database", "field", "criteria"]), (args, ctx) => {
+      database(1, args, ctx)
+    }),
+    spec("DCOUNT", Documented(["database", "field", "criteria"]), (args, ctx) => {
+      database(2, args, ctx)
+    }),
+    spec("DCOUNTA", Documented(["database", "field", "criteria"]), (args, ctx) => {
+      database(3, args, ctx)
+    }),
+    spec("DMAX", Documented(["database", "field", "criteria"]), (args, ctx) => {
+      database(4, args, ctx)
+    }),
+    spec("DMIN", Documented(["database", "field", "criteria"]), (args, ctx) => {
+      database(5, args, ctx)
+    }),
+    spec("DPRODUCT", Documented(["database", "field", "criteria"]), (args, ctx) => {
+      database(6, args, ctx)
+    }),
+    spec("DSTDEV", Documented(["database", "field", "criteria"]), (args, ctx) => {
+      database(7, args, ctx)
+    }),
+    spec("DSTDEVP", Documented(["database", "field", "criteria"]), (args, ctx) => {
+      database(8, args, ctx)
+    }),
+    spec("DSUM", Documented(["database", "field", "criteria"]), (args, ctx) => {
+      database(9, args, ctx)
+    }),
+    spec("DVAR", Documented(["database", "field", "criteria"]), (args, ctx) => {
+      database(10, args, ctx)
+    }),
+    spec("DVARP", Documented(["database", "field", "criteria"]), (args, ctx) => {
+      database(11, args, ctx)
+    }),
+    spec("DGET", Documented(["database", "field", "criteria"]), (args, ctx) => {
+      database(0, args, ctx)
+    }),
   ]
 }
 

@@ -6,11 +6,11 @@ pub(all) suberror ParseError {
 }
 
 ///|
-/// 関数の名前の、xlsx に書くときの接頭辞（FnSpec の prefix）。付けない関数は空。
+/// 関数の名前の、xlsx に書くときの接頭辞（FnSpec の prefix と unimplemented_prefixes）。付けない関数は空。
 fn function_prefix(name : String) -> String {
   match registry().get(name) {
     Some(s) => s.prefix.to_xlsx()
-    None => ""
+    None => unimplemented_prefixes.get(name).map(p => p.to_xlsx()).unwrap_or("")
   }
 }
 
@@ -951,7 +951,7 @@ fn function_name(w : String) -> String {
   // 実装した関数は大文字で持つ。実装していない関数（知らない接頭辞付きの関数、名前の管理に置いた LAMBDA の名前も）は、
   // 書かれた綴りのまま持って書き戻す（Excel も知らない関数の名前は打った綴りのまま見せる）。
   // 引く側（組み込みの関数、定義された名前、束縛した名前）は大文字小文字を区別しない
-  if implemented_spec(up) is Some(_) {
+  if registry().get(up) is Some(_) {
     up
   } else {
     w

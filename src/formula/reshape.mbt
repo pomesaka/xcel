@@ -47,10 +47,7 @@ fn stack_rows(
 /// VSTACK(array1, [array2], ...) と HSTACK。VSTACK は縦に、HSTACK は横に並べ、足りない所は #N/A。
 /// 根拠: VSTACK の文書（https://support.microsoft.com/en-us/excel/functions/vstack-function）、
 /// HSTACK の文書（https://support.microsoft.com/en-us/excel/functions/hstack-function）。
-fn fn_stack(vertical : Bool, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
-  if args.length() < 1 {
-    raise Fail(Value)
-  }
+fn fn_stack(vertical~ : Bool, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
   // 3D 参照は、シートの並びの順に、シートごとの範囲を 1 つの部分として積む
   // （FIXME: 3D 参照の文書は VSTACK と HSTACK が受けるとだけ書き、積む順は書いていない）
   let actx = array_ctx(ctx)
@@ -86,7 +83,7 @@ fn take_span(len : Int32, n : Int32) -> (Int32, Int32) {
 /// （https://support.microsoft.com/en-us/excel/functions/take-function）、
 /// DROP の文書（https://support.microsoft.com/en-us/excel/functions/drop-function）。DROP の文書にも同じ文があるが、
 /// Excel が保存した値では、DROP の rows が 0 か空のセルなら元の配列で、全部を除けば #CALC!（リッチな値の errorType 13）だった
-fn fn_take_drop(take : Bool, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
+fn fn_take_drop(take~ : Bool, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
   let g = array_arg(args, 0, ctx)
   let rows = opt_count(args, 1, ctx)
   let cols = opt_count(args, 2, ctx)
@@ -121,13 +118,10 @@ fn fn_take_drop(take : Bool, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
 /// 根拠: CHOOSEROWS の文書（https://support.microsoft.com/en-us/excel/functions/chooserows-function）、
 /// CHOOSECOLS の文書（https://support.microsoft.com/en-us/excel/functions/choosecols-function）。
 fn fn_choose_lines(
-  by_row : Bool,
+  by_row~ : Bool,
   args : Array[Expr],
   ctx : Ctx,
 ) -> Val raise Fail {
-  if args.length() < 2 {
-    raise Fail(Value)
-  }
   let g = array_arg(args, 0, ctx)
   let lines = if by_row { g } else { transpose(g) }
   let out = []
@@ -151,7 +145,7 @@ fn fn_choose_lines(
 /// 根拠: TOCOL の文書（https://support.microsoft.com/en-us/excel/functions/tocol-function）、
 /// TOROW の文書（https://support.microsoft.com/en-us/excel/functions/torow-function）。
 /// FIXME: ignore が 0 から 3 の外のときの #VALUE! は、実機で確かめていない。
-fn fn_to_line(to_col : Bool, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
+fn fn_to_line(to_col~ : Bool, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
   let g = array_arg(args, 0, ctx)
   let ignore = int_trunc(opt_num(args, 1, 0.0, ctx))
   if ignore < 0 || ignore > 3 {
@@ -183,7 +177,7 @@ fn fn_to_line(to_col : Bool, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
 /// WRAPCOLS の文書（https://support.microsoft.com/en-us/excel/functions/wrapcols-function）。
 /// FIXME: wrap_count が要素の数より大きいときは、文書の「行は wrap_count 個で、足りなければ埋める」に従い
 /// 1 行を wrap_count 個まで埋める。同じ文書の「1 行のまま返す」とどちらか、実機で確かめていない。
-fn fn_wrap(rows : Bool, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
+fn fn_wrap(rows~ : Bool, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
   let g = array_arg(args, 0, ctx)
   let items = if g.length() == 1 {
     g[0]

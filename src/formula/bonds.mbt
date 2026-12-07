@@ -272,37 +272,37 @@ fn bonds_specs() -> Array[FnSpec] {
     spec(
       "COUPDAYBS",
       Documented(["settlement", "maturity", "frequency", "[basis]"]),
-      by_name("COUPDAYBS", impl_coupdaybs),
+      (args, ctx) => fn_coupon(DaysBefore, args, ctx),
       toolpak=true,
     ),
     spec(
       "COUPDAYS",
       Documented(["settlement", "maturity", "frequency", "[basis]"]),
-      by_name("COUPDAYS", impl_coupdaybs),
+      (args, ctx) => fn_coupon(Days, args, ctx),
       toolpak=true,
     ),
     spec(
       "COUPDAYSNC",
       Documented(["settlement", "maturity", "frequency", "[basis]"]),
-      by_name("COUPDAYSNC", impl_coupdaybs),
+      (args, ctx) => fn_coupon(DaysToNext, args, ctx),
       toolpak=true,
     ),
     spec(
       "COUPNCD",
       Documented(["settlement", "maturity", "frequency", "[basis]"]),
-      by_name("COUPNCD", impl_coupdaybs),
+      (args, ctx) => fn_coupon(NextDate, args, ctx),
       toolpak=true,
     ),
     spec(
       "COUPNUM",
       Documented(["settlement", "maturity", "frequency", "[basis]"]),
-      by_name("COUPNUM", impl_coupdaybs),
+      (args, ctx) => fn_coupon(Count, args, ctx),
       toolpak=true,
     ),
     spec(
       "COUPPCD",
       Documented(["settlement", "maturity", "frequency", "[basis]"]),
-      by_name("COUPPCD", impl_coupdaybs),
+      (args, ctx) => fn_coupon(PreviousDate, args, ctx),
       toolpak=true,
     ),
     // 根拠: PRICE の文書「rate < 0 か yld < 0 か redemption <= 0 なら #NUM!」
@@ -311,13 +311,13 @@ fn bonds_specs() -> Array[FnSpec] {
       Documented([
         "settlement", "maturity", "rate", "yld", "redemption", "frequency", "[basis]",
       ]),
-      Native((args, ctx) => {
+      (args, ctx) => {
         let bond = bond_args(args, 0, 1, 5, 6, ctx)
         let rate = nonnegative(num_arg(args, 2, ctx))
         let yld = nonnegative(num_arg(args, 3, ctx))
         let redemption = positive(num_arg(args, 4, ctx))
         num(bond.price(rate, yld, redemption))
-      }),
+      },
       toolpak=true,
     ),
     // 根拠: YIELD の文書（https://support.microsoft.com/en-us/office/yield-function-f5f5ca43-c4bd-434f-8bd2-ed3c9727a4fe）
@@ -327,7 +327,7 @@ fn bonds_specs() -> Array[FnSpec] {
       Documented([
         "settlement", "maturity", "rate", "pr", "redemption", "frequency", "[basis]",
       ]),
-      Native((args, ctx) => {
+      (args, ctx) => {
         let bond = bond_args(args, 0, 1, 5, 6, ctx)
         let rate = nonnegative(num_arg(args, 2, ctx))
         let pr = positive(num_arg(args, 3, ctx))
@@ -344,7 +344,7 @@ fn bonds_specs() -> Array[FnSpec] {
         } else {
           num(bond.yield_for(rate, pr, redemption))
         }
-      }),
+      },
       toolpak=true,
     ),
     spec(
@@ -352,7 +352,7 @@ fn bonds_specs() -> Array[FnSpec] {
       Documented([
         "settlement", "maturity", "coupon", "yld", "frequency", "[basis]",
       ]),
-      by_name("DURATION", impl_duration),
+      (args, ctx) => fn_duration_mduration(is_duration=true, args, ctx),
       toolpak=true,
     ),
     spec(
@@ -360,7 +360,7 @@ fn bonds_specs() -> Array[FnSpec] {
       Documented([
         "settlement", "maturity", "coupon", "yld", "frequency", "[basis]",
       ]),
-      by_name("MDURATION", impl_duration),
+      (args, ctx) => fn_duration_mduration(is_duration=false, args, ctx),
       toolpak=true,
     ),
     // 割引債。DSM/B は受渡日から満期日までの年の割合。
@@ -370,25 +370,25 @@ fn bonds_specs() -> Array[FnSpec] {
     spec(
       "PRICEDISC",
       Documented(["settlement", "maturity", "discount", "redemption", "[basis]"]),
-      Native((args, ctx) => {
+      (args, ctx) => {
         let (s, m) = dated_pair(args, ctx)
         let discount = positive(num_arg(args, 2, ctx))
         let redemption = positive(num_arg(args, 3, ctx))
         let basis = basis_arg(args, 4, ctx)
         num(redemption - discount * redemption * frac_years(s, m, basis))
-      }),
+      },
       toolpak=true,
     ),
     spec(
       "YIELDDISC",
       Documented(["settlement", "maturity", "pr", "redemption", "[basis]"]),
-      by_name("YIELDDISC", impl_yielddisc),
+      (args, ctx) => fn_yielddisc_disc(is_disc=false, args, ctx),
       toolpak=true,
     ),
     spec(
       "DISC",
       Documented(["settlement", "maturity", "pr", "redemption", "[basis]"]),
-      by_name("DISC", impl_yielddisc),
+      (args, ctx) => fn_yielddisc_disc(is_disc=true, args, ctx),
       toolpak=true,
     ),
     spec(
@@ -396,25 +396,25 @@ fn bonds_specs() -> Array[FnSpec] {
       Documented([
         "settlement", "maturity", "investment", "redemption", "[basis]",
       ]),
-      by_name("INTRATE", impl_intrate),
+      (args, ctx) => fn_intrate_received(is_intrate=true, args, ctx),
       toolpak=true,
     ),
     spec(
       "RECEIVED",
       Documented(["settlement", "maturity", "investment", "discount", "[basis]"]),
-      by_name("RECEIVED", impl_intrate),
+      (args, ctx) => fn_intrate_received(is_intrate=false, args, ctx),
       toolpak=true,
     ),
     spec(
       "PRICEMAT",
       Documented(["settlement", "maturity", "issue", "rate", "yld", "[basis]"]),
-      by_name("PRICEMAT", impl_pricemat),
+      (args, ctx) => fn_maturity_paid(Price, args, ctx),
       toolpak=true,
     ),
     spec(
       "YIELDMAT",
       Documented(["settlement", "maturity", "issue", "rate", "pr", "[basis]"]),
-      by_name("YIELDMAT", impl_pricemat),
+      (args, ctx) => fn_maturity_paid(Yield, args, ctx),
       toolpak=true,
     ),
     // 経過利息。根拠: ACCRINTM の文書「ACCRINTM = par × rate × A/D。rate <= 0 か par <= 0 なら #NUM!。issue >= settlement なら #NUM!」
@@ -422,31 +422,31 @@ fn bonds_specs() -> Array[FnSpec] {
     spec(
       "ACCRINTM",
       Documented(["issue", "settlement", "rate", "par", "[basis]"]),
-      Native((args, ctx) => {
+      (args, ctx) => {
         let (issue, s) = dated_pair(args, ctx)
         let rate = positive(num_arg(args, 2, ctx))
         let par = positive(num_arg(args, 3, ctx))
         let basis = basis_arg(args, 4, ctx)
         num(par * rate * frac_years(issue, s, basis))
-      }),
+      },
       toolpak=true,
     ),
     spec(
       "TBILLPRICE",
       Documented(["settlement", "maturity", "discount"]),
-      by_name("TBILLPRICE", impl_tbillprice),
+      (args, ctx) => fn_tbill(Price, args, ctx),
       toolpak=true,
     ),
     spec(
       "TBILLYIELD",
       Documented(["settlement", "maturity", "pr"]),
-      by_name("TBILLYIELD", impl_tbillprice),
+      (args, ctx) => fn_tbill(Yield, args, ctx),
       toolpak=true,
     ),
     spec(
       "TBILLEQ",
       Documented(["settlement", "maturity", "discount"]),
-      by_name("TBILLEQ", impl_tbillprice),
+      (args, ctx) => fn_tbill(BondEquivalentYield, args, ctx),
       toolpak=true,
     ),
     // 根拠: ACCRINT の文書（https://support.microsoft.com/en-us/excel/functions/accrint-function）「rate <= 0 か par <= 0 なら
@@ -459,7 +459,7 @@ fn bonds_specs() -> Array[FnSpec] {
         "issue", "first_interest", "settlement", "rate", "par", "frequency", "[basis]",
         "[calc_method]",
       ]),
-      Native((args, ctx) => {
+      (args, ctx) => {
         let issue = date_serial_arg(args, 0, ctx)
         let first = date_serial_arg(args, 1, ctx)
         let settlement = date_serial_arg(args, 2, ctx)
@@ -493,10 +493,21 @@ fn bonds_specs() -> Array[FnSpec] {
           frequency.to_double() *
           grid.accrued_periods(start, settlement),
         )
-      }),
+      },
       toolpak=true,
     ),
   ]
+}
+
+///|
+/// 利払いの関数（COUPDAYBS、COUPDAYS、COUPDAYSNC、COUPNCD、COUPNUM、COUPPCD）が返すもの。
+priv enum Coupon {
+  DaysBefore
+  Days
+  DaysToNext
+  NextDate
+  Count
+  PreviousDate
 }
 
 ///|
@@ -504,21 +515,17 @@ fn bonds_specs() -> Array[FnSpec] {
 /// 根拠: COUPDAYBS などの文書「日付は整数に切り捨てる。正しくない日付は #VALUE!。frequency が 1、2、4 でないか、
 /// basis が 0 から 4 の外か、settlement が maturity 以後なら #NUM!」
 /// （https://support.microsoft.com/en-us/office/coupdaybs-function-eb9a8dfb-2fb2-4c61-8e5d-690b320cf872）
-fn impl_coupdaybs(
-  name : String,
-  args : Array[Expr],
-  ctx : Ctx,
-) -> Val raise Fail {
+fn fn_coupon(field : Coupon, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
   let bond = bond_args(args, 0, 1, 2, 3, ctx)
   let (pcd, ncd, n) = bond.coupons()
   num(
-    match name {
-      "COUPDAYBS" => basis_days(pcd, bond.settlement, bond.basis)
-      "COUPDAYS" => bond.period_days(pcd, ncd)
-      "COUPDAYSNC" => bond.days_to_next(pcd, ncd)
-      "COUPNCD" => ctx.env.date_system.from_1900(ncd.to_double())
-      "COUPNUM" => n.to_double()
-      _ => ctx.env.date_system.from_1900(pcd.to_double())
+    match field {
+      DaysBefore => basis_days(pcd, bond.settlement, bond.basis)
+      Days => bond.period_days(pcd, ncd)
+      DaysToNext => bond.days_to_next(pcd, ncd)
+      NextDate => ctx.env.date_system.from_1900(ncd.to_double())
+      Count => n.to_double()
+      PreviousDate => ctx.env.date_system.from_1900(pcd.to_double())
     },
   )
 }
@@ -527,8 +534,8 @@ fn impl_coupdaybs(
 /// DURATION、MDURATION。
 /// 根拠: DURATION と MDURATION の文書「coupon < 0 か yld < 0 なら #NUM!」。MDURATION = DURATION / (1 + yld/frequency)
 /// （https://support.microsoft.com/en-us/office/mduration-function-b3786a69-4f20-469a-94ad-33e5b90a763c）
-fn impl_duration(
-  name : String,
+fn fn_duration_mduration(
+  is_duration~ : Bool,
   args : Array[Expr],
   ctx : Ctx,
 ) -> Val raise Fail {
@@ -537,7 +544,7 @@ fn impl_duration(
   let yld = nonnegative(num_arg(args, 3, ctx))
   let d = bond.duration(rate, yld)
   num(
-    if name == "DURATION" {
+    if is_duration {
       d
     } else {
       d / (1.0 + yld / bond.frequency.to_double())
@@ -547,8 +554,8 @@ fn impl_duration(
 
 ///|
 /// YIELDDISC、DISC。
-fn impl_yielddisc(
-  name : String,
+fn fn_yielddisc_disc(
+  is_disc~ : Bool,
   args : Array[Expr],
   ctx : Ctx,
 ) -> Val raise Fail {
@@ -558,7 +565,7 @@ fn impl_yielddisc(
   let basis = basis_arg(args, 4, ctx)
   let years = frac_years(s, m, basis)
   num(
-    if name == "DISC" {
+    if is_disc {
       (redemption - pr) / redemption / years
     } else {
       (redemption - pr) / pr / years
@@ -568,13 +575,17 @@ fn impl_yielddisc(
 
 ///|
 /// INTRATE、RECEIVED。
-fn impl_intrate(name : String, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
+fn fn_intrate_received(
+  is_intrate~ : Bool,
+  args : Array[Expr],
+  ctx : Ctx,
+) -> Val raise Fail {
   let (s, m) = dated_pair(args, ctx)
   let investment = positive(num_arg(args, 2, ctx))
   let fourth = positive(num_arg(args, 3, ctx))
   let basis = basis_arg(args, 4, ctx)
   let years = frac_years(s, m, basis)
-  if name == "INTRATE" {
+  if is_intrate {
     num((fourth - investment) / investment / years)
   } else {
     let rest = 1.0 - fourth * years
@@ -586,11 +597,18 @@ fn impl_intrate(name : String, args : Array[Expr], ctx : Ctx) -> Val raise Fail 
 }
 
 ///|
+/// 満期に利息を払う証券の関数（PRICEMAT、YIELDMAT）が求めるもの。
+priv enum MaturityPaid {
+  Price
+  Yield
+}
+
+///|
 /// PRICEMAT、YIELDMAT。
 /// 満期に利息を払う債券。issue から満期日までを DIM、issue から受渡日までを A、受渡日から満期日までを DSM とする。
 /// 根拠: PRICEMAT と YIELDMAT の文書の式と「rate < 0 か yld < 0 なら #NUM!。settlement >= maturity なら #NUM!」
-fn impl_pricemat(
-  name : String,
+fn fn_maturity_paid(
+  solve : MaturityPaid,
   args : Array[Expr],
   ctx : Ctx,
 ) -> Val raise Fail {
@@ -601,13 +619,13 @@ fn impl_pricemat(
   let basis = basis_arg(args, 5, ctx)
   // 根拠: [MS-OI29500] の YIELDMAT の節「Office returns #NUM! if issue ≥ settlement」
   // FIXME: PRICEMAT の issue と settlement の前後の条件は文書に無く、確かめていない
-  if name == "YIELDMAT" && issue >= s {
+  if solve is Yield && issue >= s {
     raise Fail(Num)
   }
   let dim = frac_years(issue, m, basis)
   let a = frac_years(issue, s, basis)
   let dsm = frac_years(s, m, basis)
-  if name == "PRICEMAT" {
+  if solve is Price {
     let yld = nonnegative(fifth)
     num((100.0 + dim * rate * 100.0) / (1.0 + dsm * yld) - a * rate * 100.0)
   } else {
@@ -618,16 +636,20 @@ fn impl_pricemat(
 }
 
 ///|
+/// 米国財務省短期証券の関数（TBILLPRICE、TBILLYIELD、TBILLEQ）が返すもの。
+priv enum TBill {
+  Price
+  Yield
+  BondEquivalentYield
+}
+
+///|
 /// TBILLPRICE、TBILLYIELD、TBILLEQ。
 /// 米国財務省短期証券。日数は実日数、年は 360 日。満期が受渡日から 1 年を超えれば #NUM!。
 /// 根拠: TBILLEQ の文書の式（https://support.microsoft.com/en-us/excel/functions/tbilleq-function）、TBILLPRICE と
 /// TBILLYIELD の DAX の文書の式、[MS-OI29500] の TBILLPRICE の節「Office returns #NUM! if the settlement argument is
 /// greater than or equal to the maturity argument」
-fn impl_tbillprice(
-  name : String,
-  args : Array[Expr],
-  ctx : Ctx,
-) -> Val raise Fail {
+fn fn_tbill(field : TBill, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
   let (s, m) = dated_pair(args, ctx)
   let third = positive(num_arg(args, 2, ctx))
   guard @core.add_months(s, 12) is Some(limit) else { raise Fail(Num) }
@@ -635,16 +657,16 @@ fn impl_tbillprice(
     raise Fail(Num)
   }
   let dsm = (m - s).to_double()
-  match name {
-    "TBILLPRICE" => {
+  match field {
+    Price => {
       let price = 100.0 * (1.0 - third * dsm / 360.0)
       if price <= 0.0 {
         raise Fail(Num)
       }
       num(price)
     }
-    "TBILLYIELD" => num((100.0 - third) / third * 360.0 / dsm)
-    _ => num(tbill_eq(third, dsm))
+    Yield => num((100.0 - third) / third * 360.0 / dsm)
+    BondEquivalentYield => num(tbill_eq(third, dsm))
   }
 }
 

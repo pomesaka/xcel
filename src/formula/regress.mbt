@@ -19,30 +19,33 @@ fn regress_specs() -> Array[FnSpec] {
     spec(
       "LINEST",
       Documented(["known_y's", "[known_x's]", "[const]", "[stats]"]),
-      by_name("LINEST", impl_linest),
+      (args, ctx) => fn_linest_logest(log=false, args, ctx),
     ),
     spec(
       "LOGEST",
       Documented(["known_y's", "[known_x's]", "[const]", "[stats]"]),
-      by_name("LOGEST", impl_linest),
+      (args, ctx) => fn_linest_logest(log=true, args, ctx),
     ),
     spec(
       "TREND",
       Documented(["known_y's", "[known_x's]", "[new_x's]", "[const]"]),
-      by_name("TREND", impl_trend),
+      (args, ctx) => fn_trend_growth(log=false, args, ctx),
     ),
     spec(
       "GROWTH",
       Documented(["known_y's", "[known_x's]", "[new_x's]", "[const]"]),
-      by_name("GROWTH", impl_trend),
+      (args, ctx) => fn_trend_growth(log=true, args, ctx),
     ),
   ]
 }
 
 ///|
 /// LINEST、LOGEST。
-fn impl_linest(name : String, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
-  let log = name == "LOGEST"
+fn fn_linest_logest(
+  log~ : Bool,
+  args : Array[Expr],
+  ctx : Ctx,
+) -> Val raise Fail {
   let data = regress_data(args, ctx, log)
   let cnst = opt_flag(args, 2, ctx)
   let stats = if absent(args, 3) { false } else { regress_flag(args, 3, ctx) }
@@ -51,8 +54,11 @@ fn impl_linest(name : String, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
 
 ///|
 /// TREND、GROWTH。
-fn impl_trend(name : String, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
-  let log = name == "GROWTH"
+fn fn_trend_growth(
+  log~ : Bool,
+  args : Array[Expr],
+  ctx : Ctx,
+) -> Val raise Fail {
   let data = regress_data(args, ctx, log)
   let cnst = opt_flag(args, 3, ctx)
   let f = fit(data.ys, data.xs, cnst)

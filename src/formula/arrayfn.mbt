@@ -225,9 +225,6 @@ fn fn_sort(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
 /// 根拠: SORTBY の文書「by_array は 1 行か 1 列で、array と大きさが合わなければ #VALUE!」
 /// （https://support.microsoft.com/en-us/office/sortby-function-cd2d7a62-1b93-435c-b561-d6a35134f28f）。
 fn fn_sortby(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
-  if args.length() < 2 {
-    raise Fail(Value)
-  }
   let g = array_arg(args, 0, ctx)
   let keys : Array[(Array[@core.Value], Bool)] = []
   let mut by_col : Bool? = None

@@ -8,103 +8,103 @@ fn engineering_specs() -> Array[FnSpec] {
     spec(
       "BIN2DEC",
       Documented(["number"]),
-      by_name("BIN2DEC", impl_bin2dec),
+      (args, ctx) => fn_to_decimal(from=2, args, ctx),
       toolpak=true,
     ),
     spec(
       "OCT2DEC",
       Documented(["number"]),
-      by_name("OCT2DEC", impl_bin2dec),
+      (args, ctx) => fn_to_decimal(from=8, args, ctx),
       toolpak=true,
     ),
     spec(
       "HEX2DEC",
       Documented(["number"]),
-      by_name("HEX2DEC", impl_bin2dec),
+      (args, ctx) => fn_to_decimal(from=16, args, ctx),
       toolpak=true,
     ),
     spec(
       "BIN2OCT",
       Documented(["number", "[places]"]),
-      by_name("BIN2OCT", impl_bin2oct),
+      (args, ctx) => fn_convert_radix(from=2, to=8, args, ctx),
       toolpak=true,
     ),
     spec(
       "BIN2HEX",
       Documented(["number", "[places]"]),
-      by_name("BIN2HEX", impl_bin2oct),
+      (args, ctx) => fn_convert_radix(from=2, to=16, args, ctx),
       toolpak=true,
     ),
     spec(
       "OCT2BIN",
       Documented(["number", "[places]"]),
-      by_name("OCT2BIN", impl_bin2oct),
+      (args, ctx) => fn_convert_radix(from=8, to=2, args, ctx),
       toolpak=true,
     ),
     spec(
       "OCT2HEX",
       Documented(["number", "[places]"]),
-      by_name("OCT2HEX", impl_bin2oct),
+      (args, ctx) => fn_convert_radix(from=8, to=16, args, ctx),
       toolpak=true,
     ),
     spec(
       "HEX2BIN",
       Documented(["number", "[places]"]),
-      by_name("HEX2BIN", impl_bin2oct),
+      (args, ctx) => fn_convert_radix(from=16, to=2, args, ctx),
       toolpak=true,
     ),
     spec(
       "HEX2OCT",
       Documented(["number", "[places]"]),
-      by_name("HEX2OCT", impl_bin2oct),
+      (args, ctx) => fn_convert_radix(from=16, to=8, args, ctx),
       toolpak=true,
     ),
     spec(
       "DEC2BIN",
       Documented(["number", "[places]"]),
-      by_name("DEC2BIN", impl_bin2oct),
+      (args, ctx) => fn_convert_radix(from=10, to=2, args, ctx),
       toolpak=true,
     ),
     spec(
       "DEC2OCT",
       Documented(["number", "[places]"]),
-      by_name("DEC2OCT", impl_bin2oct),
+      (args, ctx) => fn_convert_radix(from=10, to=8, args, ctx),
       toolpak=true,
     ),
     spec(
       "DEC2HEX",
       Documented(["number", "[places]"]),
-      by_name("DEC2HEX", impl_bin2oct),
+      (args, ctx) => fn_convert_radix(from=10, to=16, args, ctx),
       toolpak=true,
     ),
     spec(
       "BITAND",
       Documented(["number1", "number2"]),
-      by_name("BITAND", impl_bitand),
+      (args, ctx) => fn_bit_op(And, args, ctx),
       prefix=Xlfn,
     ),
     spec(
       "BITOR",
       Documented(["number1", "number2"]),
-      by_name("BITOR", impl_bitand),
+      (args, ctx) => fn_bit_op(Or, args, ctx),
       prefix=Xlfn,
     ),
     spec(
       "BITXOR",
       Documented(["number1", "number2"]),
-      by_name("BITXOR", impl_bitand),
+      (args, ctx) => fn_bit_op(Xor, args, ctx),
       prefix=Xlfn,
     ),
     spec(
       "BITLSHIFT",
       Documented(["number", "shift_amount"]),
-      by_name("BITLSHIFT", impl_bitlshift),
+      (args, ctx) => fn_bit_shift(is_bitlshift=true, args, ctx),
       prefix=Xlfn,
     ),
     spec(
       "BITRSHIFT",
       Documented(["number", "shift_amount"]),
-      by_name("BITRSHIFT", impl_bitlshift),
+      (args, ctx) => fn_bit_shift(is_bitlshift=false, args, ctx),
       prefix=Xlfn,
     ),
     // 根拠: DELTA の文書「number2 を省くと 0。等しければ 1、違えば 0。数でなければ #VALUE!」
@@ -112,11 +112,11 @@ fn engineering_specs() -> Array[FnSpec] {
     spec(
       "DELTA",
       Documented(["number1", "[number2]"]),
-      Native((args, ctx) => {
+      (args, ctx) => {
         let a = num_arg(args, 0, ctx)
         let b = opt_num(args, 1, 0.0, ctx)
         num(if a == b { 1.0 } else { 0.0 })
-      }),
+      },
       toolpak=true,
     ),
     // 根拠: GESTEP の文書「step を省くと 0。number が step 以上なら 1、ほかは 0。数でなければ #VALUE!」
@@ -124,11 +124,11 @@ fn engineering_specs() -> Array[FnSpec] {
     spec(
       "GESTEP",
       Documented(["number", "[step]"]),
-      Native((args, ctx) => {
+      (args, ctx) => {
         let a = num_arg(args, 0, ctx)
         let b = opt_num(args, 1, 0.0, ctx)
         num(if a >= b { 1.0 } else { 0.0 })
-      }),
+      },
       toolpak=true,
     ),
     // 根拠: ERF の文書「upper_limit を省くと 0 から lower_limit まで。数でなければ #VALUE!」
@@ -137,7 +137,7 @@ fn engineering_specs() -> Array[FnSpec] {
     spec(
       "ERF",
       Documented(["lower_limit", "[upper_limit]"]),
-      Native((args, ctx) => {
+      (args, ctx) => {
         let lo = num_arg(args, 0, ctx)
         num(
           if absent(args, 1) {
@@ -146,7 +146,7 @@ fn engineering_specs() -> Array[FnSpec] {
             erf(num_arg(args, 1, ctx)) - erf(lo)
           },
         )
-      }),
+      },
       toolpak=true,
     ),
     // 根拠: ERF.PRECISE、ERFC、ERFC.PRECISE の文書（0 から x までの誤差関数と、x から無限までの相補誤差関数）
@@ -154,22 +154,16 @@ fn engineering_specs() -> Array[FnSpec] {
     spec(
       "ERF.PRECISE",
       Documented(["x"]),
-      Native((args, ctx) => num(erf(num_arg(args, 0, ctx)))),
+      (args, ctx) => num(erf(num_arg(args, 0, ctx))),
       prefix=Xlfn,
       toolpak=true,
     ),
-    spec("ERFC", Documented(["x"]), Native(impl_erfc), toolpak=true),
-    spec(
-      "ERFC.PRECISE",
-      Documented(["x"]),
-      Native(impl_erfc),
-      prefix=Xlfn,
-      toolpak=true,
-    ),
+    spec("ERFC", Documented(["x"]), fn_erfc, toolpak=true),
+    spec("ERFC.PRECISE", Documented(["x"]), fn_erfc, prefix=Xlfn, toolpak=true),
     spec(
       "CONVERT",
       Documented(["number", "from_unit", "to_unit"]),
-      Native((args, ctx) => fn_convert(args, ctx)),
+      (args, ctx) => fn_convert(args, ctx),
       toolpak=true,
     ),
   ]
@@ -177,15 +171,23 @@ fn engineering_specs() -> Array[FnSpec] {
 
 ///|
 /// BIN2DEC、OCT2DEC、HEX2DEC。
-fn impl_bin2dec(name : String, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
-  num(radix_arg(args, 0, ctx, radix_of(name[0:3])).to_double())
+fn fn_to_decimal(
+  from~ : Int32,
+  args : Array[Expr],
+  ctx : Ctx,
+) -> Val raise Fail {
+  num(radix_arg(args, 0, ctx, from).to_double())
 }
 
 ///|
 /// BIN2OCT、BIN2HEX、OCT2BIN、OCT2HEX、HEX2BIN、HEX2OCT、DEC2BIN、DEC2OCT、DEC2HEX。
-fn impl_bin2oct(name : String, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
-  let from = name[0:3]
-  let x = if from == "DEC" {
+fn fn_convert_radix(
+  from~ : Int32,
+  to~ : Int32,
+  args : Array[Expr],
+  ctx : Ctx,
+) -> Val raise Fail {
+  let x = if from == 10 {
     let d = num_arg(args, 0, ctx)
     // 小数は切り捨てる（FIXME: 文書に無く、実機で確かめていない）
     if d < 0.0 {
@@ -194,9 +196,17 @@ fn impl_bin2oct(name : String, args : Array[Expr], ctx : Ctx) -> Val raise Fail 
       d.floor()
     }
   } else {
-    radix_arg(args, 0, ctx, radix_of(from)).to_double()
+    radix_arg(args, 0, ctx, from).to_double()
   }
-  Scalar(Text(radix_text(x, radix_of(name[4:7]), args, ctx)))
+  Scalar(Text(radix_text(x, to, args, ctx)))
+}
+
+///|
+/// ビットの演算（BITAND、BITOR、BITXOR）。
+priv enum BitOp {
+  And
+  Or
+  Xor
 }
 
 ///|
@@ -204,13 +214,13 @@ fn impl_bin2oct(name : String, args : Array[Expr], ctx : Ctx) -> Val raise Fail 
 /// 根拠: BITAND、BITOR、BITXOR の文書「引数は 0 以上。負か整数でないか (2^48)-1 より大きければ #NUM!、数でなければ #VALUE!」
 /// （https://support.microsoft.com/en-us/excel/functions/bitand-function 、2026-12-06 に読んだ）。
 /// FIXME: 整数でない引数の #NUM! は BITAND の文書にだけあり、BITOR と BITXOR は「制約の外は #NUM!」とだけ書く。同じにした
-fn impl_bitand(name : String, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
+fn fn_bit_op(op : BitOp, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
   let a = bit_operand(num_arg(args, 0, ctx))
   let b = bit_operand(num_arg(args, 1, ctx))
-  let r = match name {
-    "BITAND" => a & b
-    "BITOR" => a | b
-    _ => a ^ b
+  let r = match op {
+    And => a & b
+    Or => a | b
+    Xor => a ^ b
   }
   num(r.to_double())
 }
@@ -221,8 +231,8 @@ fn impl_bitand(name : String, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
 /// 超えれば #NUM!。負の shift_amount は逆の向きにずらす」
 /// （https://support.microsoft.com/en-us/office/bitlshift-function-c55bb27e-cacd-4c7c-b258-d80861a03c9c 、2026-12-06 に読んだ）。
 /// FIXME: 結果の上限は文書に無い。左へずらした結果は (2^48)-1 を超えても返す（BITLSHIFT(1,53) は 2^53）
-fn impl_bitlshift(
-  name : String,
+fn fn_bit_shift(
+  is_bitlshift~ : Bool,
   args : Array[Expr],
   ctx : Ctx,
 ) -> Val raise Fail {
@@ -235,7 +245,7 @@ fn impl_bitlshift(
     raise Fail(Num)
   }
   let s = s.to_int()
-  let left = if name == "BITLSHIFT" { s } else { -s }
+  let left = if is_bitlshift { s } else { -s }
   num(
     if left >= 0 {
       x.to_double() * @math.pow(2.0, left.to_double())
@@ -247,18 +257,8 @@ fn impl_bitlshift(
 
 ///|
 /// ERFC、ERFC.PRECISE。
-fn impl_erfc(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
+fn fn_erfc(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
   num(erfc(num_arg(args, 0, ctx)))
-}
-
-///|
-fn radix_of(prefix : StringView) -> Int32 {
-  match prefix {
-    "BIN" => 2
-    "OCT" => 8
-    "HEX" => 16
-    _ => 10
-  }
 }
 
 ///|

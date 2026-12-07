@@ -6,124 +6,107 @@
 fn hypothesis_specs() -> Array[FnSpec] {
   [
     // 根拠: FISHER の文書「x <= -1 か x >= 1 なら #NUM!。FISHER = 1/2 · ln((1+x)/(1-x))」
-    spec(
-      "FISHER",
-      Documented(["x"]),
-      Native((args, ctx) => {
-        let a = (i : Int32) => num_arg(args, i, ctx)
-        num(
-          {
-            let x = a(0)
-            if x <= -1.0 || x >= 1.0 {
-              raise Fail(Num)
-            }
-            0.5 * @math.ln((1.0 + x) / (1.0 - x))
-          },
-        )
-      }),
-    ),
+    spec("FISHER", Documented(["x"]), (args, ctx) => {
+      let a = (i : Int32) => num_arg(args, i, ctx)
+      num(
+        {
+          let x = a(0)
+          if x <= -1.0 || x >= 1.0 {
+            raise Fail(Num)
+          }
+          0.5 * @math.ln((1.0 + x) / (1.0 - x))
+        },
+      )
+    }),
     // 根拠: FISHERINV の文書「y = FISHER(x) なら FISHERINV(y) = x。FISHERINV = (e^(2y) - 1)/(e^(2y) + 1)」
-    spec(
-      "FISHERINV",
-      Documented(["y"]),
-      Native((args, ctx) => {
-        let a = (i : Int32) => num_arg(args, i, ctx)
-        num(
-          {
-            let y = a(0)
-            let e2 = @math.exp(2.0 * y)
-            if e2.is_inf() {
-              1.0
-            } else {
-              (e2 - 1.0) / (e2 + 1.0)
-            }
-          },
-        )
-      }),
-    ),
+    spec("FISHERINV", Documented(["y"]), (args, ctx) => {
+      let a = (i : Int32) => num_arg(args, i, ctx)
+      num(
+        {
+          let y = a(0)
+          let e2 = @math.exp(2.0 * y)
+          if e2.is_inf() {
+            1.0
+          } else {
+            (e2 - 1.0) / (e2 + 1.0)
+          }
+        },
+      )
+    }),
     // 根拠: GAUSS の文書「標準正規分布の平均から z 標準偏差までの確率。NORM.S.DIST(z,TRUE) - 0.5」
     spec(
       "GAUSS",
       Documented(["z"]),
-      Native((args, ctx) => {
+      (args, ctx) => {
         let a = (i : Int32) => num_arg(args, i, ctx)
         num(norm_cdf(a(0)) - 0.5)
-      }),
+      },
       prefix=Xlfn,
     ),
     // 根拠: PHI の文書「標準正規分布の密度の値」
     spec(
       "PHI",
       Documented(["x"]),
-      Native((args, ctx) => {
+      (args, ctx) => {
         let a = (i : Int32) => num_arg(args, i, ctx)
         num(norm_pdf(a(0)))
-      }),
+      },
       prefix=Xlfn,
     ),
     spec(
       "CONFIDENCE.NORM",
       Documented(["alpha", "standard_dev", "size"]),
-      by_name("CONFIDENCE.NORM", impl_confidence_norm),
+      (args, ctx) => fn_confidence(is_confidence_t=false, args, ctx),
       prefix=Xlfn,
     ),
-    spec(
-      "CONFIDENCE",
-      Documented(["alpha", "standard_dev", "size"]),
-      by_name("CONFIDENCE", impl_confidence_norm),
-    ),
+    spec("CONFIDENCE", Documented(["alpha", "standard_dev", "size"]), (
+      args,
+      ctx,
+    ) => fn_confidence(is_confidence_t=false, args, ctx)),
     spec(
       "CONFIDENCE.T",
       Documented(["alpha", "standard_dev", "size"]),
-      by_name("CONFIDENCE.T", impl_confidence_norm),
+      (args, ctx) => fn_confidence(is_confidence_t=true, args, ctx),
       prefix=Xlfn,
     ),
-    spec(
-      "F.TEST",
-      Documented(["array1", "array2"]),
-      Native(impl_f_test),
-      prefix=Xlfn,
-    ),
-    spec("FTEST", Documented(["array1", "array2"]), Native(impl_f_test)),
+    spec("F.TEST", Documented(["array1", "array2"]), fn_f_test, prefix=Xlfn),
+    spec("FTEST", Documented(["array1", "array2"]), fn_f_test),
     spec(
       "T.TEST",
       Documented(["array1", "array2", "tails", "type"]),
-      Native(impl_t_test),
+      fn_t_test,
       prefix=Xlfn,
     ),
-    spec(
-      "TTEST",
-      Documented(["array1", "array2", "tails", "type"]),
-      Native(impl_t_test),
-    ),
+    spec("TTEST", Documented(["array1", "array2", "tails", "type"]), fn_t_test),
     spec(
       "Z.TEST",
       Documented(["array", "x", "[sigma]"]),
-      Native(impl_z_test),
+      fn_z_test,
       prefix=Xlfn,
     ),
-    spec("ZTEST", Documented(["array", "x", "[sigma]"]), Native(impl_z_test)),
+    spec("ZTEST", Documented(["array", "x", "[sigma]"]), fn_z_test),
     spec(
       "CHISQ.TEST",
       Documented(["actual_range", "expected_range"]),
-      Native(impl_chisq_test),
+      fn_chisq_test,
       prefix=Xlfn,
     ),
     spec(
       "CHITEST",
       Documented(["actual_range", "expected_range"]),
-      Native(impl_chisq_test),
+      fn_chisq_test,
     ),
     // 根拠: PROB の文書「upper_limit を省けば lower_limit に等しい確率。数が違えば #N/A」と、[MS-OI29500] の PROB の節
     // 「確率の和が 1 でなければ #NUM!。確率の値が 0 以下や 1 より大きくてもよい」（文書は 0 以下と 1 超を #NUM! と書くが、
     // Office の振る舞いを書いた [MS-OI29500] に合わせた）
     // FIXME: 和が 1 かの比べ方（丸めの許し）は文書に無い。1e-12 まで許した
     // FIXME: 文書（https://support.microsoft.com/en-us/excel/functions/prob-function、2026-12-07 に読んだ）は
-    // lower_limit を Optional とするが、本体は 3 個から受ける。2 個の式を Excel がどう計算するかは確かめていない
+    // lower_limit を Optional とするが、本体は 3 個から受ける。2 個の式を Excel がどう計算するかは確かめていない。
+    // 名前は文書のまま残して画面に引数のヒントを出し、本体の check_argc で 2 個を断る（invoke のほかで数を見る唯一の所）
     spec(
       "PROB",
       Documented(["x_range", "prob_range", "[lower_limit]", "[upper_limit]"]),
-      Native((args, ctx) => {
+      (args, ctx) => {
         let a = (i : Int32) => num_arg(args, i, ctx)
         num(
           {
@@ -151,7 +134,7 @@ fn hypothesis_specs() -> Array[FnSpec] {
             hit
           },
         )
-      }),
+      },
     ),
   ]
 }
@@ -160,8 +143,8 @@ fn hypothesis_specs() -> Array[FnSpec] {
 /// CONFIDENCE.NORM、CONFIDENCE、CONFIDENCE.T。
 /// 根拠: CONFIDENCE.NORM と CONFIDENCE.T の文書「alpha <= 0 か >= 1、standard_dev <= 0、size < 1 なら #NUM!。
 /// size は切り捨てる」。区間の半分の幅は、臨界値 × standard_dev / √size
-fn impl_confidence_norm(
-  name : String,
+fn fn_confidence(
+  is_confidence_t~ : Bool,
   args : Array[Expr],
   ctx : Ctx,
 ) -> Val raise Fail {
@@ -174,7 +157,7 @@ fn impl_confidence_norm(
       if alpha <= 0.0 || alpha >= 1.0 || sd <= 0.0 || size < 1.0 {
         raise Fail(Num)
       }
-      let crit = if name == "CONFIDENCE.T" {
+      let crit = if is_confidence_t {
         // 根拠: CONFIDENCE.T の文書「size が 1 なら #DIV/0!」
         if size == 1.0 {
           raise Fail(Div0)
@@ -193,7 +176,7 @@ fn impl_confidence_norm(
 /// 根拠: F.TEST の文書「文字、論理値、空のセルは無視する。どちらかの数が 2 つより少ないか、分散が 0 なら #DIV/0!。
 /// 分散に差が無いことの両側の確率を返す」（https://support.microsoft.com/en-US/excel/functions/f-test-function）。
 /// 両側の確率は、分散の比 F = s1²/s2² の F 分布での片側の確率の小さい方を 2 倍した値（文書に式は無い）
-fn impl_f_test(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
+fn fn_f_test(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
   num(
     {
       let xs = numbers_skipping_null(args, 0, ctx)
@@ -221,7 +204,7 @@ fn impl_f_test(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
 /// 対の検定は、組を前から見て、array1 の要素がエラーならそれを、でなければ array2 の要素のエラーを返す。ただし組の
 /// エラーが #NULL! ならエラーとみなさず、数でない組として除く（pair_error）。
 /// FIXME: type 3 の自由度を丸めるか、要素が足りないときのエラー、type 2 と 3 の要素のエラーの先後は確かめていない
-fn impl_t_test(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
+fn fn_t_test(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
   let a = (i : Int32) => num_arg(args, i, ctx)
   num(
     {
@@ -292,7 +275,7 @@ fn impl_t_test(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
 /// x、sigma、array の順に読み、先に出たエラーを返す。根拠: Excel が保存した値（formulas のコーパス）。
 /// array が #VALUE! を含み x が #N/A なら #N/A、array が #DIV/0! を含み sigma が #NAME? なら #NAME? だった。
 /// FIXME: sigma <= 0 の #NUM! と array のエラーの先後は確かめていない。いまは #NUM! が先
-fn impl_z_test(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
+fn fn_z_test(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
   let a = (i : Int32) => num_arg(args, i, ctx)
   num(
     {
@@ -330,7 +313,7 @@ fn impl_z_test(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
 /// 数の組が 1 つも無ければ #DIV/0!。根拠: Excel が保存した値（formulas のコーパス）。actual が #VALUE! を、expected が
 /// #N/A を含めば #VALUE!、actual が #NULL!、#NUM! を含めば #NUM!、数の組の無い並びは #DIV/0! だった。
 /// FIXME: E が 0 の組の #DIV/0! は、文書に無く、確かめていない
-fn impl_chisq_test(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
+fn fn_chisq_test(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
   num(
     {
       let actual = grid_arg(args, 0, ctx)
