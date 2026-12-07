@@ -1167,3 +1167,64 @@ test "範囲の外を指す並べ替えの状態は除き、範囲が元に戻�
   }
   assert_eq(failed, [])
 }
+
+///|
+test "sortState を、行と列の編集とフィルターの変更の後に保存したときの残し方" {
+  let sorted = "<autoFilter ref=\"A3:D9\"><sortState ref=\"A4:D9\"><sortCondition ref=\"B4:B9\"/></sortState></autoFilter>"
+  // (名前, 開いたときの <autoFilter>, フィルターの範囲を変えるか, 行と列の編集, 保存した部品の <autoFilter> の文字)
+  let cases : Array[(String, String, String?, Array[@core.LineEdit], String)] = [
+    (
+      "条件の無い sortState は、上に行を足してもずらして残す",
+      "<autoFilter ref=\"A3:D9\"><sortState ref=\"A4:D9\"/></autoFilter>",
+      None,
+      [Insert(axis=Rows, at=0, count=1, across=Whole)],
+      "<autoFilter ref=\"A4:D10\"><sortState ref=\"A5:D10\"/></autoFilter>",
+    ),
+    (
+      "フィルターから離れたセルの挿入では、元の文字のまま",
+      sorted,
+      None,
+      [Insert(axis=Rows, at=20, count=1, across=Band(first=6, last=6))],
+      sorted,
+    ),
+    (
+      "開いたときにフィルターより広い sortState は、ずらして残す（元のファイルにあったもの）",
+      "<autoFilter ref=\"A3:D9\"><sortState ref=\"A4:F12\"><sortCondition ref=\"B4:B12\"/></sortState></autoFilter>",
+      None,
+      [Insert(axis=Rows, at=0, count=1, across=Whole)],
+      "<autoFilter ref=\"A4:D10\"><sortState ref=\"A5:F13\"><sortCondition ref=\"B5:B13\"/></sortState></autoFilter>",
+    ),
+    (
+      "範囲を A3:C9 に狭めると、外を指す条件だけを除く",
+      "<autoFilter ref=\"A3:D9\"><sortState ref=\"A4:C9\"><sortCondition ref=\"B4:B9\"/><sortCondition ref=\"D4:D9\"/></sortState></autoFilter>",
+      Some("A3:C9"),
+      [],
+      "<autoFilter ref=\"A3:C9\"><sortState ref=\"A4:C9\"><sortCondition ref=\"B4:B9\"/></sortState></autoFilter>",
+    ),
+  ]
+  let failed : Array[String] = []
+  for c in cases {
+    let book = @xlsx.Book::open(@testbook.build(merged_parts(c.1)))
+    let calc = @calc.Calc::new(book.workbook, today=0)
+    if c.2 is Some(r) {
+      let af = book.workbook.sheets()[0].auto_filter().unwrap()
+      calc.set_auto_filter("S", Some({ ..af, range: rng(r), })).unwrap()
+      |> ignore
+    }
+    for e in c.3 {
+      book.check_line_edit("S", e)
+      calc.edit_lines("S", e).unwrap() |> ignore
+    }
+    let saved = book.save() catch {
+      e => {
+        failed.push("\{c.0}: \{e}")
+        continue
+      }
+    }
+    let xml = unzip(saved).get("xl/worksheets/sheet1.xml").unwrap()
+    if !xml.contains(c.4) {
+      failed.push("\{c.0}: \{xml}")
+    }
+  }
+  assert_eq(failed, [])
+}

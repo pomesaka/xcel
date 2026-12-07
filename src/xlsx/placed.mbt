@@ -693,8 +693,11 @@ priv enum SortStateShift {
 
 ///|
 /// `<sortState>` の要素 e の ref と、各 `<sortCondition>` の ref を shift で移す。e をその場で書き換える。
-/// 範囲が消えた sortCondition は除く（Excel が条件の列を消したときに同じく除くかは確かめていない）。
+/// 範囲が消えた sortCondition は除く（Excel が条件の列を消したときに同じく除くかは確かめていない）。条件を持っていて
+/// 全部除いたときと、sortState の ref が消えたときは Gone（元から条件の無い sortState は残す）。
 /// 並べ替えの状態は表示の記録なので、外しても値は変わらない。
+/// 見るのは sortState と sortCondition の ref だけで、`<extLst>` の中の ref はずらさない（Excel がそこに範囲を書くかは
+/// 確かめていない）。ref の無い sortState と sortCondition は、XSD で ref が必須なので断る
 fn shift_sort_state(
   part : String,
   e : @xml.Element,
@@ -714,7 +717,8 @@ fn shift_sort_state(
     None => raise fail(part, "sortState without ref")
   }
   let kept : Array[@xml.Node] = []
-  let mut conditions = 0
+  let mut read = 0
+  let mut kept_conditions = 0
   for node in e.children {
     guard node is Element(sc) && named(sc, "sortCondition") else {
       kept.push(node)
@@ -723,6 +727,7 @@ fn shift_sort_state(
     guard sc.attr("ref").bind(x => @core.Range::parse(x)) is Some(r) else {
       raise fail(part, "sortCondition without ref")
     }
+    read += 1
     match shift(r) {
       None => changed = true
       Some(moved) => {
@@ -730,12 +735,12 @@ fn shift_sort_state(
           set_attr(part, sc, "ref", moved.to_a1())
           changed = true
         }
-        conditions += 1
+        kept_conditions += 1
         kept.push(node)
       }
     }
   }
-  if conditions == 0 {
+  if read > 0 && kept_conditions == 0 {
     return Gone
   }
   e.children.clear()

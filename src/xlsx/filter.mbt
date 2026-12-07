@@ -171,8 +171,10 @@ fn auto_filter_text(
         }
       // 列の間の空白は捨てる（並べ直すので）
       Text(_) => ()
-      // 範囲の外を指す並べ替えの状態は除く（範囲を狭めたか、外して別の所に付け直したフィルター）。条件は 1 つずつ見て、
-      // 外を指すものだけを除く（行と列の編集でずらすときと同じ shift_sort_state の決まり）
+      // 範囲の外を指す並べ替えの条件は除く（範囲を狭めたか、外して別の所に付け直したフィルター）。条件は 1 つずつ見て、
+      // 外を指すものだけを除く（shift_sort_state の決まり）。ここを通るのは xcel でフィルターを変えた保存だけで、行と列の
+      // 編集だけの保存（auto_filter_edit）は、開いたときから外を指していたものもずらして残す。元のファイルにあったものは
+      // 残し、xcel が変えたものはモデルに合わせる
       Element(ss) if local_name(ss.name) == "sortState" => {
         let inside = (r : @core.Range) => {
           if af.range.contains(r.start) && af.range.contains(r.end) {

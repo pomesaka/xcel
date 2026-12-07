@@ -523,7 +523,14 @@ fn part_edits(
               match old {
                 Some(o) if refilter =>
                   if auto_filter_edit(part, text, o.range, af.range, moves, r => {
-                      filter_inner_after(o.range, af.range, r, moves)
+                      @core.inner_range_after(
+                        o.range,
+                        af.range,
+                        r,
+                        moves[:],
+                        header_rows=1,
+                        totals_rows=0,
+                      )
                     })
                     is Some(edited) {
                     out.push({
@@ -864,37 +871,6 @@ fn cols_edit(
   } else {
     Some("")
   }
-}
-
-///|
-/// シートのオートフィルターの中の範囲（sortState と sortCondition の ref）が移る先。old と new は編集の前と後のフィルターの範囲。
-/// 行の端がフィルターの境（見出しの行、最初のデータの行、最後の行）にあれば、新しい境に合わせる。ほかは range_after。
-/// WHY: 最初のデータの行への挿入で、range_after は範囲を伸ばさずに下へずらすので、足した行が並べ替えの外に出る。
-/// 決まりは @core.Table::inner_after（見出し 1 行、集計の行なし）と同じ
-/// FIXME: @core のオートフィルターの決まり（filter_col_after の隣）に寄せ、Table::inner_after と 1 つにする
-fn filter_inner_after(
-  old : @core.Range,
-  new : @core.Range,
-  inner : @core.Range,
-  moves : Array[@core.LineEdit],
-) -> @core.Range? {
-  guard map_range(moves, inner) is Some(base) else { return None }
-  let first = if inner.start.row == old.start.row {
-    new.start.row
-  } else if inner.start.row == old.start.row + 1 {
-    new.start.row + 1
-  } else {
-    base.start.row
-  }
-  let last = if inner.end.row == old.end.row {
-    new.end.row
-  } else {
-    base.end.row
-  }
-  Some({
-    start: { ..base.start, row: first, },
-    end: { ..base.end, row: last, },
-  })
 }
 
 ///|
