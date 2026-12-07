@@ -1025,16 +1025,22 @@ fn apply_restore(
   restore : Array[(String, @view.CellWrite)],
   writer~ : Writer,
 ) -> Array[(String, Result[SetResult, String])] {
+  // シートは、探すのと同じく大文字と小文字を区別せずにまとめ、最初の綴りで書く
   let sheets : Array[String] = []
   for p in restore {
-    if !sheets.contains(p.0) {
+    let key = @core.sheet_name_key(p.0)
+    if !sheets.iter().any(s => @core.sheet_name_key(s) == key) {
       sheets.push(p.0)
     }
   }
   sheets.map(name => {
-    let cells = restore.filter(p => p.0 == name).map(p => p.1)
+    let key = @core.sheet_name_key(name)
+    let cells = restore
+      .filter(p => @core.sheet_name_key(p.0) == key)
+      .map(p => p.1)
     let body = @view.SetBody::{ sheet: name, cells, base: None, undoes: None, }
-    // 項目をまたぐ検査（同じセルの重なり、件数の上限）は、本文を読むとき（@view.parse_restore）に済んでいる
+    // 項目をまたぐ検査（同じセルの重なり）は、本文を読むとき（@view.parse_restore）に済んでいる。件数の上限は見ない（理由は
+    // parse_restore の WHY）
     let result = match normalize_formulas(body) {
       Err(m) => Err(m)
       Ok(req) => apply_set(state, edits, req, writer~).map_err(r => r.message)
