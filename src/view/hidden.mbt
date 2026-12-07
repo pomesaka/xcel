@@ -15,27 +15,6 @@ pub(all) struct HiddenBody {
 }
 
 ///|
-/// 隠れを受ける口の path。CLI が送る先と、サーバーが受ける口を hidden_route と対にして 1 か所で決める。
-pub fn hidden_path(axis : @core.Axis) -> String {
-  match axis {
-    Rows => "/api/rows/hidden"
-    Cols => "/api/cols/hidden"
-  }
-}
-
-///|
-/// path が隠れの口なら、その軸。
-pub fn hidden_route(path : String) -> @core.Axis? {
-  if path == hidden_path(Rows) {
-    Some(Rows)
-  } else if path == hidden_path(Cols) {
-    Some(Cols)
-  } else {
-    None
-  }
-}
-
-///|
 pub fn parse_hidden_body(
   j : Json,
   axis : @core.Axis,

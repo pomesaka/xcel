@@ -973,15 +973,16 @@ test "parse_cli: コメントとチャネルのコマンドの引数" {
       Channel(Run(root~)) => "Run(root=\{@debug.to_string(root)})"
       Remote(CellsFromStdin(..)) => "stdin"
       Remote(Ready(cmd)) => {
-        let (meth, path, body) = remote_request(cmd.op, {
+        let (route, body) = remote_request(cmd.op, {
           sheets: ["S"],
           date_system: Date1900,
           today: None,
         }).unwrap()
-        let m = match meth {
-          GET => "GET"
-          POST => "POST"
+        let m = match route.verb() {
+          Get => "GET"
+          Post => "POST"
         }
+        let path = route.path()
         "\{cmd.path} \{m} \{path} \{body.map(b => b.stringify()).unwrap_or("-")}"
       }
       Local(_) => "local"

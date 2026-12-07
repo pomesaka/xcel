@@ -169,7 +169,7 @@ fn on_menu_item(app : App, act : String) -> Unit {
           }
           post_line(
             app,
-            @view.cells_edit_path(insert),
+            @view.Route::ShiftCells(@view.LineOp::of_shift(shift)).path(),
             body.to_json(),
             what="セル",
           )
@@ -211,7 +211,7 @@ fn on_menu_item(app : App, act : String) -> Unit {
         expect: None,
         base: Some(app.version),
       }
-      post_line(app, @view.hidden_path(axis), body.to_json())
+      post_line(app, @view.Route::Hidden(axis).path(), body.to_json())
     }
     (Lines(axis~, at~, count~), "size") => {
       let axis_view = match axis {
@@ -280,7 +280,7 @@ fn send_line_edit(
   } else {
     Delete(axis~, at~, count~, across=Whole)
   }
-  post_line(app, @view.line_edit_path(edit), {
+  post_line(app, @view.line_route(edit).path(), {
     "sheet": Json::string(sv.name),
     "at": Json::number(at.to_double()),
     "count": Json::number(count.to_double()),

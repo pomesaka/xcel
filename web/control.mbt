@@ -553,7 +553,7 @@ fn send_fit(
     // send_step が値の返事の版を note_version で覚えてから on_step（ここ）を呼ぶので、書いた後の版
     Some(app.version),
   )
-  let path = @view.size_path(Rows)
+  let path = @view.Route::Size(Rows).path()
   let json = body.to_json()
   // 本文の行の番号が指す並びの版。送った後に行が動けば、この歩の高さは pop_sendable が外す
   let layout = app.layout

@@ -92,14 +92,14 @@ fn handle_cells(
   state : State,
   edits : Edits,
   hub : @comment.Comments,
-  insert : Bool,
+  op : @view.LineOp,
   body : String,
   writer~ : Writer,
 ) -> (Int32, Json, Bool) {
   let j = @json.parse(body) catch {
     _ => return (400, error_json("本文が JSON でない"), false)
   }
-  let req = match @view.parse_cells_body(j, insert) {
+  let req = match @view.parse_cells_body(j, op) {
     Ok(r) => r
     Err(m) => return (400, error_json(m), false)
   }

@@ -1190,7 +1190,7 @@ fn Edits::same_layout(self : Edits, b : Int32) -> Bool {
 /// 足したもの。版を上げる event はどれもここで組む（画面がほかの書き手の変更を光らせるのに client を読むので、種類ごとに
 /// 組むと足し漏れた種類だけ光らない）。
 fn change_event(
-  name : String,
+  kind : @view.ChangeKind,
   reply : Json,
   writer : Writer,
   agent_writes~ : Int32,
@@ -1201,7 +1201,9 @@ fn change_event(
   }
   data["client"] = Json::string(writer.client())
   data["agent_writes"] = Json::number(agent_writes.to_double())
-  "event: \{name}\ndata: " + Json::object(data).stringify() + "\n\n"
+  "event: \{kind.event_name()}\ndata: " +
+  Json::object(data).stringify() +
+  "\n\n"
 }
 
 ///|
@@ -1210,12 +1212,12 @@ fn change_event(
 async fn State::broadcast_change(
   self : State,
   edits : Edits,
-  name : String,
+  kind : @view.ChangeKind,
   reply : Json,
   writer : Writer,
 ) -> Unit {
   self.broadcast(
-    change_event(name, reply, writer, agent_writes=agent_writes(self, edits)),
+    change_event(kind, reply, writer, agent_writes=agent_writes(self, edits)),
   )
 }
 

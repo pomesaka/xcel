@@ -372,7 +372,8 @@ async fn relay_feedback(
     try {
       let conn = local_conn()
       let url = conn.base +
-        "/api/channel?root=" +
+        @view.Route::Channel.path() +
+        "?root=" +
         encode_query(root) +
         "&pid=" +
         me.to_string() +
@@ -453,7 +454,7 @@ async fn run_channel_command(c : ChannelCommand) -> Unit {
     Channels => {
       let conn = local_conn()
       let (head, body) = @http.get(
-        conn.base + "/api/channels",
+        conn.base + @view.Route::Channels.path(),
         headers=conn.headers,
       ) catch {
         _ =>

@@ -163,7 +163,7 @@ test "結合の中の左上のほかのセルには書かず、空にするの�
 test "event: merge は返事に op と書いた画面の client を足して流す" {
   let reply : Json = { "version": 1, "sheet": "S", "removed": ["A1:B2"] }
   let ev = change_event(
-    "merge",
+    Merge,
     merge_data(reply, Unmerge),
     Human(client="c1"),
     agent_writes=0,
