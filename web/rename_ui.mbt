@@ -84,7 +84,7 @@ fn follow_renamed(app : App, j : Json) -> Unit {
     return
   }
   let text = input_text_now()
-  match rename_draft(text, renamed, sv.name, app.cursor()) {
+  match rename_draft(text, renamed, sv.name, app.sel.cursor) {
     Same => ()
     Rewritten(now) => {
       let caret = input_caret() + now.length() - text.length()

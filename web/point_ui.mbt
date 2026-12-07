@@ -106,7 +106,8 @@ fn point_key(app : App, sv : SheetView, key : String, shift : Bool) -> Bool {
       app.point,
       text,
       caret,
-      app.sel.cursor,
+      // FIXME: 差し込みの起点と角（PointEdit）が CellRef になったら、この変換を消す
+      (app.sel.cursor.row, app.sel.cursor.col),
       shift,
       p => (step_index(sv.rows, p.0, dr), step_index(sv.cols, p.1, dc)),
     )

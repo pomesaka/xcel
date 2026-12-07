@@ -70,7 +70,7 @@ fn show_find(app : App) -> Unit {
       find_count_text(
         f.hits.length(),
         f.truncated,
-        replace_target(f.hits, app.cursor()),
+        replace_target(f.hits, app.sel.cursor),
       )
     _ => ""
   }
@@ -191,7 +191,7 @@ fn find_go(app : App, forward : Bool) -> Unit {
       sv.rows.size(h.row) > 0.0 &&
       sv.cols.size(h.col) > 0.0
     })
-    match find_step(shown, app.cursor(), forward) {
+    match find_step(shown, app.sel.cursor, forward) {
       Some(i) => {
         let h = shown[i]
         select_cell(app, h.row, h.col)
@@ -218,7 +218,7 @@ fn find_go(app : App, forward : Bool) -> Unit {
 fn replace_one(app : App) -> Unit {
   with_hits(app, fn(sv) {
     guard find_query(app) is Some(q) &&
-      replace_target(app.find.hits, app.cursor()) is Some(i) else {
+      replace_target(app.find.hits, app.sel.cursor) is Some(i) else {
       find_go(app, true)
       return
     }

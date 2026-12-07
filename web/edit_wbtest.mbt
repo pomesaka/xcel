@@ -87,8 +87,8 @@ test "move_cell: 端で止まり、非表示を飛ばし、結合から出る" {
   ]
   for c in cases {
     assert_eq(
-      move_cell(rows, cols, merges, c.0, c.1, c.2, c.3),
-      c.4,
+      move_cell(rows, cols, merges, rc(c.0, c.1), c.2, c.3),
+      rc(c.4.0, c.4.1),
       msg="(\{c.0},\{c.1}) + (\{c.2},\{c.3})",
     )
   }
@@ -588,8 +588,8 @@ test "next_in_range: Enter は列の中を下へ、Tab は行の中を右へ回�
   ]
   for c in cases {
     assert_eq(
-      next_in_range(rows, cols, merges, c.1, c.2.0, c.2.1, c.3.0, c.3.1),
-      c.4,
+      next_in_range(rows, cols, merges, c.1, rc(c.2.0, c.2.1), c.3.0, c.3.1),
+      c.4.map(p => rc(p.0, p.1)),
       msg=c.0,
     )
   }
@@ -1626,7 +1626,11 @@ test "sheet_start: 固定の外で最初の見える行と列" {
     ),
   ]
   for c in cases {
-    assert_eq(sheet_start(axis(c.1), axis(c.2), c.3, c.4), c.5, msg=c.0)
+    assert_eq(
+      sheet_start(axis(c.1), axis(c.2), c.3, c.4),
+      rc(c.5.0, c.5.1),
+      msg=c.0,
+    )
   }
 }
 
@@ -1642,35 +1646,35 @@ test "edge_landing: 格子の外は最後の見える行と列で切り、広げ
       "格子の中ならそのセル",
       (1, 1),
       false,
-      { cursor: (1, 1), anchor: (1, 1), corner: (1, 1), tab_col: None, },
+      { cursor: rc(1, 1), anchor: rc(1, 1), corner: rc(1, 1), tab_col: None, },
       (1, 1),
     ),
     (
       "結合の中なら左上",
       (3, 2),
       false,
-      { cursor: (2, 1), anchor: (2, 1), corner: (2, 1), tab_col: None, },
+      { cursor: rc(2, 1), anchor: rc(2, 1), corner: rc(2, 1), tab_col: None, },
       (2, 1),
     ),
     (
       "格子の外は最後の見える行と列",
       (1048575, 16383),
       false,
-      { cursor: (4, 2), anchor: (4, 2), corner: (4, 2), tab_col: None, },
+      { cursor: rc(4, 2), anchor: rc(4, 2), corner: rc(4, 2), tab_col: None, },
       (4, 2),
     ),
     (
       "広げるなら打つ先を残して角だけ動く",
       (1048575, 0),
       true,
-      { cursor: (0, 0), anchor: (0, 0), corner: (4, 0), tab_col: None, },
+      { cursor: rc(0, 0), anchor: rc(0, 0), corner: rc(4, 0), tab_col: None, },
       (4, 0),
     ),
   ]
   for c in cases {
     assert_eq(
-      edge_landing(sel, rows, cols, merges, c.1, c.2),
-      (c.3, c.4),
+      edge_landing(sel, rows, cols, merges, rc(c.1.0, c.1.1), c.2),
+      (c.3, rc(c.4.0, c.4.1)),
       msg=c.0,
     )
   }

@@ -210,7 +210,7 @@ fn around_at(r : Int32, c : Int32) -> Around {
   {
     names: ["S", "T"],
     sheet: "S",
-    at: (r, c),
+    at: rc(r, c),
     range: { start: { row: r, col: c, }, end: { row: r, col: c, }, },
     today: "2026-12-06",
     connected: true,

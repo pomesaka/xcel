@@ -192,7 +192,7 @@ fn clash_on_change(app : App, data : Json) -> Unit {
   let next = EditClash::of_event(
     app.clash,
     sv.name,
-    app.cursor(),
+    app.sel.cursor,
     data,
     app.client,
     input_text_now(),
