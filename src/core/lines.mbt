@@ -727,15 +727,8 @@ priv struct SheetPlan {
   moved : Array[CellRef]
   /// 中身が動いたか消えたかもしれない範囲。moves のときだけ
   shifted : Range?
-  /// 動かした後の列の情報。列を動かすシート（moves で列の編集）のときだけ
-  columns : Array[ColumnInfo]?
-  merges : Array[Range]
-  freeze : Freeze?
-  auto_filter : AutoFilter?
-  /// 動かした後の表。足した列の見出しのセルは commit_line_edit が書く
-  tables : Array[Table]
-  conditional_formats : Array[ConditionalFormat]
-  validations : Array[DataValidation]
+  /// 編集の後の並び。表の足した列の見出しのセルは commit_line_edit が書く
+  layout : SheetLayout
 }
 
 ///|
@@ -900,9 +893,9 @@ fn Sheet::plan_line_edit(
   }
   // 挿入した行か列に、手前（at が 0 なら、動いた後の次）の書式を写す。値と式は写さない
   let columns = if moves && !by_rows && !band {
-    Some(edit_columns(self.columns, edit))
+    edit_columns(self.columns, edit)
   } else {
-    None
+    self.columns.copy()
   }
   if moves && !band && edit is Insert(at~, count~, ..) {
     let from = if at > 0 { Some(at - 1) } else { edit.index(0) }
@@ -1118,13 +1111,15 @@ fn Sheet::plan_line_edit(
     } else {
       None
     },
-    columns,
-    merges,
-    freeze,
-    auto_filter,
-    tables,
-    conditional_formats: cfs,
-    validations: dvs,
+    layout: {
+      merges,
+      freeze,
+      auto_filter,
+      tables,
+      conditional_formats: cfs,
+      validations: dvs,
+      columns,
+    },
   }
 }
 
@@ -1279,19 +1274,8 @@ fn Sheet::commit_line_edit(
   if plan.shifted is Some(r) {
     report.shifted.push((self.name, r))
   }
-  if plan.columns is Some(cs) {
-    self.columns.clear()
-    self.columns.append(cs)
-  }
-  self.merges.clear()
-  self.merges.append(plan.merges)
-  self.freeze = plan.freeze
-  self.auto_filter = plan.auto_filter
-  self.set_tables_after_edit(plan.tables)
-  self.conditional_formats.clear()
-  self.conditional_formats.append(plan.conditional_formats)
-  self.validations.clear()
-  self.validations.append(plan.validations)
+  self.write_added_headers(self.tables, plan.layout.tables)
+  self.set_layout(plan.layout)
 }
 
 ///|

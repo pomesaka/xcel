@@ -276,7 +276,8 @@ fn Workbook::move_cells(
 }
 
 ///|
-/// 1 枚のシートの、移動の後の条件付き書式と入力規則と結合。plan_move が作り、apply_move が当てる。
+/// 1 枚のシートの、移動の後の結合、条件付き書式、入力規則。移動が変えるのはこの 3 つだけ。
+/// apply_move が作り、SheetLayout に入れて当てる。
 priv struct MovePlanSheet {
   merges : Array[Range]
   conditional_formats : Array[ConditionalFormat]
@@ -430,9 +431,8 @@ pub fn Workbook::apply_move(
     match plans[k] {
       Some(p) => p
       None => {
-        let s = self.sheets[k]
         let p = {
-          merges: s.merges.copy(),
+          merges: self.sheets[k].merges.copy(),
           conditional_formats: [],
           validations: [],
         }
@@ -598,16 +598,19 @@ pub fn Workbook::apply_move(
       !((k == fi && in_block(m)) ||
       (k == ti && overwritten.iter().any(o => o.overlaps(m))))
     })
-    s.merges.clear()
-    s.merges.append(merges)
-    s.conditional_formats.clear()
-    s.conditional_formats.append(p.conditional_formats)
-    s.validations.clear()
-    s.validations.append(p.validations)
+    if k == ti {
+      merges.append(moved_merges)
+      p.conditional_formats.append(moved_cfs)
+      p.validations.append(moved_dvs)
+    }
+    // 移動が変えない欄（固定、オートフィルター、表、列の情報）は、当てる時点のものを残す
+    s.set_layout({
+      ..s.layout(),
+      merges,
+      conditional_formats: p.conditional_formats,
+      validations: p.validations,
+    })
   }
-  dst.merges.append(moved_merges)
-  dst.conditional_formats.append(moved_cfs)
-  dst.validations.append(moved_dvs)
   for st in stays {
     let (k, at, f) = st
     let s = self.sheets[k]
