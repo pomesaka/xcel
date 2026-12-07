@@ -219,7 +219,7 @@ fn around_at(r : Int32, c : Int32) -> Around {
 }
 
 ///|
-test "model: アドレスの右は 0 件なら null、1 件なら id と状態、2 件以上なら件数" {
+test "model: アドレスの右は 0 件なら選んだ範囲に書く入口、1 件なら id と状態、2 件以上なら件数。書きかけがあれば draft" {
   let p = CommentPanel::new()
   p.load = Loaded
   for
@@ -230,12 +230,18 @@ test "model: アドレスの右は 0 件なら null、1 件なら id と状態�
     ] {
     p.book.put(c)
   }
+  // F6 にだけ書きかけを残す
+  p.open_compose({ sheet: "S", range: @core.Range::parse("F6").unwrap(), })
+  p.close_compose("F6 の書きかけ") |> ignore
   // (選んだセル, cell の JSON)
   let cases : Array[((Int32, Int32), String)] = [
-    ((0, 0), "{\"id\":\"c1\",\"status\":\"reply\",\"range\":\"A1:B2\"}"),
-    ((1, 1), "{\"count\":2}"),
-    ((2, 2), "null"),
-    ((5, 5), "null"),
+    (
+      (0, 0),
+      "{\"id\":\"c1\",\"status\":\"reply\",\"range\":\"A1:B2\",\"draft\":false}",
+    ),
+    ((1, 1), "{\"count\":2,\"draft\":false}"),
+    ((2, 2), "{\"write\":true,\"range\":\"C3\",\"draft\":false}"),
+    ((5, 5), "{\"write\":true,\"range\":\"F6\",\"draft\":true}"),
   ]
   for c in cases {
     let m = p.model(around_at(c.0.0, c.0.1), open=true)
@@ -552,4 +558,25 @@ test "thread_model: Claude の文にだけ、番地を押せる片（parts）を
     None,
     Some([{ "text": "G41", "go": "'T'!G41" }, { "text": " を直した" }]),
   ])
+}
+
+///|
+test "thread_at: 開いているやりとりと同じシートと範囲なら id。ほかの範囲、ほかのシート、一覧なら None" {
+  let p = CommentPanel::new()
+  p.load = Loaded
+  p.book.put(comment_on("c1", "S", "A1:B2", ["human"], false, false))
+  assert_eq(p.thread_at("S", @core.Range::parse("A1:B2").unwrap()), None)
+  p.view = Thread("c1")
+  let cases : Array[(String, String, String?)] = [
+    ("S", "A1:B2", Some("c1")),
+    ("S", "A1", None),
+    ("T", "A1:B2", None),
+  ]
+  for c in cases {
+    assert_eq(
+      p.thread_at(c.0, @core.Range::parse(c.1).unwrap()),
+      c.2,
+      msg=c.0 + "!" + c.1,
+    )
+  }
 }

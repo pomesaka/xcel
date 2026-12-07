@@ -271,22 +271,22 @@ fn comment_action(app : App, kind : String, arg : String) -> Unit {
       render_comments(app, "this-sheet")
     }
     New(draft) => {
-      // 編集中は受けない（打っている途中の文を確定するか捨てるかを、コメントの操作で決めない）
-      if app.editing || p.sending is Some(NewComment) {
+      guard comment_around(app) is Some(around) else { return }
+      // 開いているやりとりと同じ範囲なら、2 件目を書く枠でなく、そのやりとりの「続けて書く」へ移る
+      if app.side is Comments &&
+        p.thread_at(around.sheet, around.range) is Some(_) &&
+        p.compose is None {
+        render_comments(app, "reply-text")
         return
       }
-      guard comment_around(app) is Some(around) else { return }
-      // 開いている枠の書きかけは、閉じて範囲ごとに残してから開き直す
-      p.close_compose(draft) |> ignore
-      p.open_compose({ sheet: around.sheet, range: around.range, })
-      render_comments(app, "new-text")
-      schedule(app)
+      open_compose_here(app, draft)
     }
     CloseCompose(draft~, to_grid~) => {
       guard p.close_compose(draft) else { return }
       render_comments(app, "")
       if to_grid {
-        focus_editor()
+        // 開く前に focus のあった所へ戻す（無くなっていれば格子）
+        compose_focus_back()
       }
       schedule(app)
     }
@@ -391,7 +391,8 @@ fn comment_action(app : App, kind : String, arg : String) -> Unit {
     Cell => {
       guard comment_around(app) is Some(a) else { return }
       match p.book.at(a.sheet, a.at.0, a.at.1) {
-        [] => ()
+        // コメントの無いセルでは、数式バーのボタンは選んでいる範囲に書く入口
+        [] => open_compose_here(app, "")
         [c] => open_comment(app, c.id)
         _ => {
           set_side(app, Comments)
@@ -412,9 +413,23 @@ fn comment_action(app : App, kind : String, arg : String) -> Unit {
 }
 
 ///|
-/// セルの横の書く枠と、範囲の角のボタンを置き直す（draw の終わりに呼ぶ。格子の動き、パネルの開け閉め、窓の大きさで
-/// 変わるため）。枠を開いていればその宛先の範囲、閉じていれば選んでいる範囲の横に置く。角のボタンは、枠を閉じていて、
-/// セルを打っていないときだけ出す。
+/// 選んでいる範囲の横に書く枠を開く。draft は開いている枠の書きかけで、閉じて範囲ごとに残してから開き直す。
+fn open_compose_here(app : App, draft : String) -> Unit {
+  let p = app.comments
+  // 編集中は受けない（打っている途中の文を確定するか捨てるかを、コメントの操作で決めない）
+  if app.editing || p.sending is Some(NewComment) {
+    return
+  }
+  guard comment_around(app) is Some(around) else { return }
+  p.close_compose(draft) |> ignore
+  p.open_compose({ sheet: around.sheet, range: around.range, })
+  render_comments(app, "new-text")
+  schedule(app)
+}
+
+///|
+/// セルの横の書く枠を置き直す（draw の終わりに呼ぶ。格子の動き、パネルの開け閉め、窓の大きさで変わるため）。
+/// 選んでいる範囲が枠の宛先と変わったら（Tab で枠を出て矢印で動いた、タブを替えた）、書きかけを残して閉じる。
 fn render_compose_anchor(
   app : App,
   sv : SheetView,
@@ -422,16 +437,18 @@ fn render_compose_anchor(
   vh : Double,
 ) -> Unit {
   let p = app.comments
-  let (r, open) = match p.compose {
-    Some(at) => (at.range, true)
-    None => {
-      let m = app.range(sv)
-      (
-        { start: { row: m.r0, col: m.c0, }, end: { row: m.r1, col: m.c1, }, },
-        false,
-      )
-    }
+  guard p.compose is Some(at) else {
+    place_compose("{\"open\":false}")
+    return
   }
+  if comment_around(app) is Some(a) &&
+    (a.sheet != at.sheet || a.range != at.range) &&
+    p.close_compose(compose_text()) {
+    render_comments(app, "")
+    place_compose("{\"open\":false}")
+    return
+  }
+  let r = at.range
   let pos = scroll_pos()
   let x0 = col_x(sv, r.start.col, pos[0])
   let x1 = col_x(sv, r.end.col + 1, pos[0])
@@ -440,19 +457,16 @@ fn render_compose_anchor(
   let (cx, cy) = clip_origin(sv, r.start.row, r.start.col)
   let (l, t) = (if x0 > cx { x0 } else { cx }, if y0 > cy { y0 } else { cy })
   let (rr, bb) = (if x1 < vw { x1 } else { vw }, if y1 < vh { y1 } else { vh })
-  // 枠の宛先がほかのシートなら（タブを押すと閉じるので、ふつうは無い）、見えていないものとして置く
-  let seen = rr > l &&
-    bb > t &&
-    p.compose.map(at => at.sheet == sv.name).unwrap_or(true)
+  let seen = rr > l && bb > t && at.sheet == sv.name
   place_compose(
     (
       {
+        "open": Json::boolean(true),
         "x": Json::number(l),
         "y": Json::number(t),
         "w": Json::number(rr - l),
         "h": Json::number(bb - t),
         "seen": Json::boolean(seen),
-        "corner": Json::boolean(!open && !app.editing),
         // 上の端は列の見出しの下で止める
         "top": Json::number(gutter_h),
       } : Json).stringify(),

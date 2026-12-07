@@ -62,7 +62,7 @@ fn Sending::key(self : Sending) -> String {
 
 ///|
 /// セルの横に出す書く枠の宛先。開いたときに選んでいた範囲で、開いている間は変えない
-/// （枠の外を押すと閉じるので、開いたまま選ぶ範囲が変わることは無い）。
+/// （選ぶ範囲が変わると枠を閉じる。comment_ui.mbt の render_compose_anchor）。
 /// FIXME: 枠を開いている間にほかの書き手（CLI、ほかの画面）が行か列かシートを変えても、宛先をずらさない
 #warnings("-unused_value")
 #derive(Eq, Debug)
@@ -93,7 +93,8 @@ priv struct CommentPanel {
   mut send_error : (Sending, String)?
   /// 開いているセルの横の書く枠の宛先。閉じていれば None
   mut compose : ComposeAt?
-  /// 送らずに閉じた枠の書きかけ（ComposeAt::key から文）。同じ範囲で開き直すと戻す。送れたら消す
+  /// 送らずに閉じた枠の書きかけ（ComposeAt::key から文）。同じ範囲で開き直すと戻す。送れたら消す。
+  /// 画面の中だけに持ち、読み込み直すと消える（ほかの書き手が行を動かすと、残した範囲が別のセルを指すため）
   drafts : Map[String, String]
   /// シートの名前から、使っている範囲の写し（GET /api/region の used。セルが無ければ None）。やりとりの Claude の文で、
   /// シート名の無い番地を押せる片にするかを決める（@view.text_parts）。版を上げる event で全部捨て、描くときに取り直す
@@ -125,6 +126,20 @@ fn CommentPanel::new() -> CommentPanel {
 fn CommentPanel::thread(self : CommentPanel) -> @comment.Comment? {
   guard self.view is Thread(id) else { return None }
   self.book.items.search_by(c => c.id == id).map(i => self.book.items[i])
+}
+
+///|
+/// 開いているやりとりが、シート sheet の範囲 range に付いたコメントなら、その id。⌘⌥M で、同じ範囲に 2 件目を
+/// 書く枠を開く代わりに、そのやりとりの「続けて書く」へ移るのに使う。
+fn CommentPanel::thread_at(
+  self : CommentPanel,
+  sheet : String,
+  range : @core.Range,
+) -> String? {
+  guard self.thread() is Some(c) && c.sheet == sheet && c.range == range else {
+    return None
+  }
+  Some(c.id)
 }
 
 ///|
@@ -215,17 +230,26 @@ fn CommentPanel::model(
 ) -> Json {
   let (reply, unsent) = self.book.counts()
   let here = self.book.at(around.sheet, around.at.0, around.at.1)
+  let selected : ComposeAt = { sheet: around.sheet, range: around.range, }
+  let draft = Json::boolean(self.drafts.contains(selected.key()))
   let cell : Json = match here {
-    [] => Json::null()
+    // コメントの無いセルでは、選んでいる範囲に書く入口にする
+    [] =>
+      {
+        "write": Json::boolean(true),
+        "range": Json::string(around.range.to_a1()),
+        "draft": draft,
+      }
     [c] => {
       let st = comment_status(c)
       {
         "id": Json::string(c.id),
         "status": status_json(st),
         "range": Json::string(c.range.to_a1()),
+        "draft": draft,
       }
     }
-    list => { "count": Json::number(list.length().to_double()) }
+    list => { "count": Json::number(list.length().to_double()), "draft": draft }
   }
   let o : Map[String, Json] = {
     "open": Json::boolean(open),
@@ -374,7 +398,7 @@ fn CommentPanel::list_model(
 
 ///|
 /// 一覧に出すコメントが無いときの文（{"text"}）。書く入口はセルの横の書く枠で、ここには置かない。
-/// 何が無いかだけを出す（書き方の説明は足さない。右クリックの「コメント」と範囲の角のボタンが入口を見せる）。
+/// 何が無いかだけを出す（書き方の説明は足さない。右クリックの「コメント」と数式バーの「書く」が入口を見せる）。
 /// 出すものがあれば None。
 fn empty_list(total : Int32, shown : Int32, show_resolved : Bool) -> Json? {
   if total == 0 {
@@ -460,7 +484,7 @@ priv enum CommentAction {
   Back
   Filter(resolved~ : Bool)
   ThisSheet
-  /// 選んでいる範囲の横に書く枠を開く（右クリックの「コメント」、⌘⌥M、範囲の角のボタン）。arg は、枠を開いていれば
+  /// 選んでいる範囲の横に書く枠を開く（右クリックの「コメント」、⌘⌥M、数式バーの「書く」）。arg は、枠を開いていれば
   /// その書きかけ（先に閉じて残す）
   New(String)
   /// 書く枠を閉じる。draft は欄の書きかけ。to_grid なら focus を格子へ戻す（Esc と閉じるボタン。枠の外を押したときは

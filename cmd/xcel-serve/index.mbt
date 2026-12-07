@@ -132,11 +132,14 @@ const INDEX_TAIL : String =
   #|  /* 狭い幅と文字の拡大では、数式バーをコメントの入口の下へ折り返す（入力欄の幅が 0 まで縮んで見えなくならないように） */
   #|  #bar { flex: 1 0 100%; min-width: 0; display: flex; flex-wrap: wrap; row-gap: var(--space-1); align-items: center; gap: var(--space-2); padding: 0 0 var(--space-2); }
   #|  #addr { min-width: 4.5rem; font-variant-numeric: tabular-nums; color: var(--header-muted-foreground); font-weight: var(--weight-control); }
-  #|  /* 選んだセルにコメントがあるときだけ出る。高さは数式バーに合わせ、帯の 2 行目を高くしない */
+  #|  /* 選んだセルのコメントを開く。コメントの無いセルでは、選んだ範囲に書く枠を開く（格子のセルを覆わないよう、書く入口を
+  #|   * 範囲の角でなくここに置く）。高さは数式バーに合わせ、帯の 2 行目を高くしない */
   #|  #cell-comment { all: unset; box-sizing: border-box; display: inline-flex; align-items: center; gap: var(--space-1); height: var(--fmt-h);
   #|    padding: 0 var(--space-2); border-radius: var(--radius-field); cursor: pointer; white-space: nowrap;
   #|    background: var(--header-accent); color: var(--header-accent-foreground); font-weight: var(--weight-control); }
   #|  #cell-comment[hidden] { display: none; }
+  #|  /* 選んだ範囲に閉じた書きかけがある印 */
+  #|  #cell-comment .dot { width: 0.5rem; height: 0.5rem; border-radius: 50%; background: var(--header-accent-foreground); }
   #|  #cell-comment:hover { background: color-mix(in srgb, var(--header-foreground) 22%, var(--header)); }
   #|  #cell-comment:focus-visible { outline: var(--focus-outline-width) solid var(--ring); outline-offset: 1px; }
   #|  #input-wrap { flex: 1 1 8rem; min-width: 0; min-height: var(--fmt-h); position: relative; display: flex; }
@@ -300,9 +303,6 @@ const INDEX_TAIL : String =
   #|  #compose label .range { font-variant-numeric: tabular-nums; }
   #|  #compose label .sheetname { margin-left: var(--space-1); color: var(--reading-secondary); font-weight: var(--weight-body); }
   #|  /* 選んだ範囲の角の、書く枠を開くボタン。格子の上に置くので、コメントのパネルより下 */
-  #|  #compose-corner { position: fixed; z-index: 2; width: var(--space-6); height: var(--space-6); padding: 0; border-color: var(--border); box-shadow: var(--shadow-sm); }
-  #|  #compose-corner .ico { font-size: var(--icon-size-action); }
-  #|  #compose-corner[hidden] { display: none; }
   #|  .store { margin: 0; color: var(--reading-secondary); font: var(--weight-body) var(--text-caption)/var(--text-caption-line-height) var(--font-control); overflow-wrap: anywhere; }
   #|  .store:empty { display: none; }
   #|  #note-card { position: fixed; z-index: 1; /* 読むだけの札なので、検索の面、コメントのパネル、打っている欄より下 */ box-sizing: border-box; width: min(18rem, calc(100vw - 2 * var(--space-2))); max-height: 40vh; overflow: auto;
@@ -582,7 +582,6 @@ const INDEX_TAIL : String =
   #|</div></div></div></header><div id="notice" role="group" aria-label="ほかの書き手の変更" hidden><span id="notice-text"></span><button id="notice-go" class="band-btn" type="button"></button><button id="notice-close" class="band-btn" type="button" aria-label="知らせを閉じる"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button></div><div id="status" hidden><p id="status-text" role="alert"></p><button id="status-close" type="button" aria-label="断りを閉じる"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button></div>
   #|<div id="scroller" data-theme="luma-light" role="tabpanel" tabindex="-1"><div id="spacer"></div></div><canvas id="grid"></canvas>
   #|<div id="note-card" role="note" aria-label="Excel のメモ" hidden></div>
-  #|<button id="compose-corner" class="btn secondary" type="button" aria-label="選んだ範囲にコメントを書く" aria-keyshortcuts="Meta+Alt+M Control+Alt+M" title="コメントを書く（⌘⌥M）" hidden></button>
   #|<form class="composer" id="compose" role="dialog" aria-labelledby="new-label" hidden>
   #|  <div class="compose-head"><label for="new-text" id="new-label"></label><button class="btn ghost icon" id="compose-close" type="button" aria-label="閉じる（書きかけは残る）"></button></div>
   #|  <div id="new-error"></div>
