@@ -187,10 +187,7 @@ fn filter_book() -> @core.Workbook {
 
 ///|
 fn gt(x : String) -> @core.FilterColumn {
-  {
-    col: 0,
-    criterion: Custom(all=false, conds=[{ op: GreaterThan, value: x, }]),
-  }
+  { col: 0, criterion: Custom(all=false, conds=[{ op: Gt, value: x, }]), }
 }
 
 ///|

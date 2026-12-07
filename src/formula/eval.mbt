@@ -91,7 +91,7 @@ pub(all) enum Val {
   /// FIXME: INDEX のほかの関数でも、シートの違う和が #VALUE! になるかは確かめていない
   Refs(String, Array[@core.Range])
   /// 3D 参照の値。シートはブックの並びの順で 1 枚以上、どのシートでも同じ範囲を指す。
-  /// 受けるのは 3D 参照を受ける関数（cube_functions）と SHEETS だけで、ほかは #VALUE!
+  /// 受けるのは 3D 参照を受ける関数（FnSpec の accepts_3d）と SHEETS だけで、ほかは #VALUE!
   Ref3d(Array[String], @core.Range)
   /// 配列の定数か、配列の演算の結果。行の並びで、どの行も同じ長さ
   Arr(Array[Array[@core.Value]])
@@ -178,12 +178,14 @@ priv struct Ctx {
   /// 囲む LET と LAMBDA が束縛した名前（小文字）と値。後ろのほうが内側で、同じ名前なら後ろを使う。
   /// 定義された名前の中へ入るときは空にする（名前の式からは、使う側の LET の名前は見えない）
   locals : Array[(String, Binding)]
-  /// 呼んでいる関数が 3D 参照を引数に受けるか（cube_functions）。call が関数ごとに決め、引数を読む each_item が見る。
-  /// 引数の中で別の関数を呼べば、その関数の値に変わる（`SUM(ABS(Sheet1:Sheet2!A1))` の ABS は受けない）
-  cube_args : Bool
-  /// 呼んでいる関数が旧アドインの関数（toolpak_functions）か。真なら、数の引数に来た真偽値を数にせず #VALUE! にし
-  /// （to_number。演算子の operator_number は見ない）、持ち上げない（scalar）。call が関数ごとに決める
-  toolpak : Bool
+  /// 呼んでいる組み込みの関数の仕様。call が関数ごとに決め、引数を読む所（each_item、to_number、scalar）が
+  /// accepts_3d と toolpak を見る。引数の中で別の関数を呼べば、その関数の仕様に変わる（`SUM(ABS(Sheet1:Sheet2!A1))` の
+  /// ABS は 3D 参照を受けない）。None は、関数の外の式（セルの式の外側、名前の式）を評価するときか、組み込みでない
+  /// 名前（束縛した名前で呼ぶ関数、定義された名前の関数）を呼んでいるとき。どちらの属性も持たないものとして読む。
+  /// その場で呼ぶ LAMBDA（`LAMBDA(x,x)(A1)`）は call を通らないので、囲む関数の仕様を引き継ぐ。
+  /// call は束縛した名前を引く前に決めるので、LET が組み込みと同じ名前を束縛して呼ぶと、組み込みの仕様が入る。
+  /// FIXME: そう書いた式を Excel が受け付けるかと、どう読むかは確かめていない
+  callee : FnSpec?
   /// 評価の再帰の深さ。1 つの式の評価（名前と関数の値の中も）で共有する
   budget : Budget
   /// ずらして評価する式の、行だけ、列だけで決まる部分木の控え（eval_value の memo）
@@ -217,8 +219,7 @@ fn Ctx::top(
     drow: shift.0,
     dcol: shift.1,
     locals: [],
-    cube_args: false,
-    toolpak: false,
+    callee: None,
     budget: { depth: 0, },
     memo,
     grids: None,
@@ -545,11 +546,11 @@ fn cell_value(ctx : Ctx, sheet : String, c : @core.CellRef) -> @core.Value {
 /// 配列は左上の値にする。
 /// arg は、v が関数の引数 arg を評価した値のときに渡す。配列の評価で v が 2 つ以上の値（複数のセルの範囲、
 /// 2 つ以上の要素の配列）なら、暗黙の交差にせず持ち上げの合図（Lift）を投げる。合図を出すのはここだけ。
-/// 旧アドインの関数（ctx.toolpak）は持ち上げない。
+/// 旧アドインの関数（Ctx::toolpak）は持ち上げない。
 /// 根拠: 動的配列の文書の「Lifting」（関数が 1 つの値を受ける引数に範囲か配列を渡すと、値ごとに関数を計算する）
 /// （https://support.microsoft.com/en-us/office/dynamic-array-formulas-and-spilled-array-behavior-205c6b06-03ba-4151-89a1-87a7eb36e531）。
 fn scalar(v : Val, ctx : Ctx, arg? : Expr) -> @core.Value raise Fail {
-  if ctx.array && !ctx.toolpak && arg is Some(e) && v.has_many_values() {
+  if ctx.array && !ctx.toolpak() && arg is Some(e) && v.has_many_values() {
     raise Lift(e, v)
   }
   match v {
@@ -905,4 +906,16 @@ fn external_value(
     (_, Some(rows)) => Arr(rows)
     (_, None) => Scalar(Error(Ref))
   }
+}
+
+///|
+/// 呼んでいる関数が旧アドインの関数か（FnSpec の toolpak）。
+fn Ctx::toolpak(self : Ctx) -> Bool {
+  self.callee is Some({ toolpak: true, .. })
+}
+
+///|
+/// 呼んでいる関数が 3D 参照を引数に受けるか（FnSpec の accepts_3d）。
+fn Ctx::accepts_3d(self : Ctx) -> Bool {
+  self.callee is Some({ accepts_3d: true, .. })
 }

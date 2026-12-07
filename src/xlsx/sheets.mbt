@@ -134,7 +134,7 @@ fn check_renamed_refs(
     let (_, src) = part_text(archive, part)
     for c in top_level(part, src).children {
       // ハイパーリンクの行き先は part_edits が書き換える
-      guard c.name == "extLst" else { continue }
+      guard c.worksheet() == Some(ExtLst) else { continue }
       let text = src.slice(c.span.start, c.span.end)
       for n in names {
         if mentions_sheet(text, n) {
@@ -262,7 +262,9 @@ fn save_sheet_list(
     }
   }
   out.write_string(close)
-  let edits = [(span.start, span.end, out.to_string())]
+  let edits : Array[TextEdit] = [
+    { start: span.start, end: span.end, text: out.to_string(), },
+  ]
   // bookViews の activeTab と firstSheet を新しい位置に直す
   if top.children.search_by(c => c.name == "bookViews") is Some(bi) {
     let b = top.children[bi].span
@@ -284,11 +286,11 @@ fn save_sheet_list(
       }
     }
     if changed {
-      edits.push((b.start, b.end, views.to_string()))
+      edits.push({ start: b.start, end: b.end, text: views.to_string(), })
     }
   }
   // bookViews は sheets の前にあるので、位置の順に並べてから当てる
-  edits.sort_by_key(e => e.0)
+  sort_edits(edits)
   // 名前を変えて戻したなど、中身が元と同じなら書かない（圧縮し直すとバイト列が変わるため）
   let text = apply_edits(src, edits)
   if text != src.slice(0, src.length()) {
@@ -308,7 +310,7 @@ fn removable_parts(
   let out = []
   for r in read_rels(archive, part) {
     let drawing = top.children.search_by(c => {
-      c.name == "drawing" && rel_id(c.attrs) == Some(r.id)
+      c.worksheet() == Some(Drawing) && rel_id(c.attrs) == Some(r.id)
     })
     guard drawing is Some(d) && empty_drawing(archive, part, top.children[d]) else {
       raise fail(
@@ -354,7 +356,12 @@ fn add_child(
   let top = top_level(part, src)
   // 根の終わりのタグ `</…>` の始まり
   guard top.root.close is Some(at) else { raise fail(part, "no closing tag") }
-  put_text(archive, part, bom, apply_edits(src, [(at, at, child)]))
+  put_text(
+    archive,
+    part,
+    bom,
+    apply_edits(src, [{ start: at, end: at, text: child, }]),
+  )
 }
 
 ///|
@@ -454,7 +461,7 @@ pub fn Book::rule_extensions(
   top.children
   .iter()
   .any(c => {
-    if c.name != "extLst" {
+    if c.worksheet() != Some(ExtLst) {
       return false
     }
     let text = src.slice(c.span.start, c.span.end)

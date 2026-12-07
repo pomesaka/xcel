@@ -3,7 +3,6 @@
 /// 根拠: CHOOSE の文書「index_num が 1 未満か、値の数より大きければ #VALUE!。小数は切り捨てる」
 /// （https://support.microsoft.com/en-us/office/choose-function-fc5c184f-cb62-4ec7-a46e-38653b98f5bc）。
 fn fn_choose(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
-  check_argc(args, 2, 255)
   let k = num_arg(args, 0, ctx).floor()
   if k < 1.0 || k >= args.length().to_double() {
     raise Fail(Value)
@@ -19,7 +18,6 @@ fn fn_choose(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
 /// FIXME: result_vector が lookup_vector より短く、見つけた位置が result_vector の外のときの #N/A は、
 /// 文書に無く、実機で確かめていない。
 fn fn_lookup(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
-  check_argc(args, 2, 3)
   let lookup = value_arg(args, 0, ctx)
   let g = table_arg(args, 1, ctx)
   let (keys, results) = if absent(args, 2) {
@@ -54,10 +52,9 @@ fn fn_lookup(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
 /// INDIRECT(ref_text, [a1])。文字列を A1 形式の参照（シート名、範囲、定義された名前を含む）として読み、その参照を返す。
 /// 根拠: INDIRECT の文書「ref_text が正しい参照でなければ #REF!」
 /// （https://support.microsoft.com/en-us/office/indirect-function-474b3a3a-65ca-4553-b0aa-d8f9a6f2ae64）。
-/// 読む先が式から分からないので、揮発性の関数として毎回計算する（refs.mbt の volatile_functions）。
+/// 読む先が式から分からないので、揮発性の関数として毎回計算する（FnSpec の volatility が Always）。
 /// FIXME: a1 が FALSE（R1C1 形式）と、外部のブックへの参照は #REF! にしている。
 fn fn_indirect(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
-  check_argc(args, 1, 2)
   let text = text_arg(args, 0, ctx)
   if !absent(args, 1) && !bool_arg(args, 1, ctx) {
     raise Fail(Ref)

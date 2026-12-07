@@ -33,7 +33,7 @@ test "find_reply: 無いシートは 404、引数の誤りは 400" {
 test "find_reply: 保存していない書き込みと、再計算の後の値で探す" {
   let s = write_state()
   let e = Edits::new()
-  let (status, _, _) = handle_set(
+  let (status, _, _) = set_by_body(
     s, e, "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"A1\",\"value\":5},{\"at\":\"E1\",\"formula\":\"SEQUENCE(3)\"}]}",
   )
   assert_eq(status, 200)

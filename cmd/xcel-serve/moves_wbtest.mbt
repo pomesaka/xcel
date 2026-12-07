@@ -5,7 +5,7 @@ fn send_move(
   cs : @comment.Comments,
   body : Json,
 ) -> (Int32, Json, Bool) {
-  handle_move(s, e, cs, body.stringify())
+  move_by_body(s, e, cs, body.stringify())
 }
 
 ///|
@@ -194,7 +194,7 @@ test "move は断るとき何も変えず、版も上げない" {
     assert_eq(entry_at(s, "Zeta", "B1"), Formula("A1+1"))
   }
   let s = write_state()
-  let (status, _, _) = handle_move(
+  let (status, _, _) = move_by_body(
     s,
     Edits::new(),
     @comment.Comments::new(),

@@ -73,7 +73,7 @@ fn send_lines(
   } else {
     (at, count) => Delete(axis~, at~, count~, across=Whole)
   }
-  handle_rows(s, e, cs, make, body.stringify())
+  handle_rows(s, e, cs, make, body.stringify(), writer=Agent)
 }
 
 ///|

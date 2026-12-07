@@ -111,12 +111,12 @@ async fn main {
         return
       }
     }
-    // 書いた画面の名乗り（画面が x-xcel-client で送る。CLI は送らないので空）。版を上げる event の data に付け、画面が
-    // 自分の書き込みか、ほかの書き手（CLI か、ほかの画面）の書き込みかを見分ける。
-    // WHY 本文の client と別に持つ: 本文の client は人の変更の記録（changes）に入れる口（set、move、sort）だけが持つ。
-    // 光らせる判定は、記録しない書き込み（書式、大きさなど）も含む全部の口に要るので、口ごとの本文でなくヘッダーで受ける。
-    // 画面は同じ App.client を両方に入れる
-    let client = req.headers.get("x-xcel-client").unwrap_or("")
+    // 書き手。画面は x-xcel-client で名乗り、CLI は名乗らない。書いたセルをどちらの変更の記録に入れるかと、版を上げる
+    // event の data の client（画面が自分の書き込みか、ほかの書き手の書き込みかを見分ける）を、これだけで決める。
+    // WHY ヘッダーで受ける: 光らせる判定は、記録しない書き込み（書式、大きさなど）も含む全部の口に要る。本文の client は読まない
+    // FIXME: 本文の client（@view の SetBody、MoveBody、SortBody、FormatBody）は読まないので、口と本文をそろえる直しで
+    // src/view と web から消す
+    let writer = Writer::of_header(req.headers.get("x-xcel-client"))
     if comment_route(state, comments, req, path, query, conn) {
       return
     }
@@ -171,14 +171,7 @@ async fn main {
             )
         }
       (Post, "/api/read") => {
-        let body = @utf8.decode(conn.read_all()) catch {
-          _ => {
-            send_json(
-              conn, 400, "{\"error\": \"本文を UTF-8 で読めない\"}",
-            )
-            return
-          }
-        }
+        guard read_text(conn) is Some(body) else { return }
         let (status, j) = read_reply(state, edits, body)
         send_json(conn, status, j.stringify())
       }
@@ -304,30 +297,16 @@ async fn main {
         }
       (Get, "/api/events") => state.subscribe(conn)
       (Post, "/api/set") => {
-        let body = @utf8.decode(conn.read_all()) catch {
-          _ => {
-            send_json(
-              conn, 400, "{\"error\": \"本文を UTF-8 で読めない\"}",
-            )
-            return
-          }
-        }
-        let (status, reply, changed) = handle_set(state, edits, body)
+        guard read_text(conn) is Some(body) else { return }
+        let (status, reply, changed) = handle_set(state, edits, body, writer~)
         // 先に流してから返事を書く。返事を受けた書き手が続けて読んでも、画面と同じ版を見る
         if changed {
-          state.broadcast_change(edits, "change", reply, client)
+          state.broadcast_change(edits, "change", reply, writer)
         }
         send_json(conn, status, reply.stringify())
       }
       (Post, "/api/sheets/add" | "/api/sheets/rename" | "/api/sheets/delete") => {
-        let body = @utf8.decode(conn.read_all()) catch {
-          _ => {
-            send_json(
-              conn, 400, "{\"error\": \"本文を UTF-8 で読めない\"}",
-            )
-            return
-          }
-        }
+        guard read_text(conn) is Some(body) else { return }
         // 口はこの match で 3 つに絞っている
         guard @view.sheet_route(path) is Some(op) else {
           send_json(conn, 404, "{\"error\": \"無い\"}")
@@ -342,7 +321,7 @@ async fn main {
         )
         // /api/set と同じく、先に流してから返事を書く。画面は /api/book（シートの並び）を取り直す
         if changed {
-          state.broadcast_change(edits, "sheets", reply, client)
+          state.broadcast_change(edits, "sheets", reply, writer)
         }
         send_json(conn, status, reply.stringify())
         // 消したシートのコメントのうち、保存の後に足したものをファイルから除く。ほかはディスクの名前で書くので変わらない
@@ -356,14 +335,7 @@ async fn main {
         }
       }
       (Post, "/api/merge" | "/api/unmerge") => {
-        let body = @utf8.decode(conn.read_all()) catch {
-          _ => {
-            send_json(
-              conn, 400, "{\"error\": \"本文を UTF-8 で読めない\"}",
-            )
-            return
-          }
-        }
+        guard read_text(conn) is Some(body) else { return }
         // 口はこの match で 2 つに絞っている
         guard @view.merge_route(path) is Some(op) else {
           send_json(conn, 404, "{\"error\": \"無い\"}")
@@ -372,19 +344,12 @@ async fn main {
         let (status, reply, changed) = handle_merge(state, edits, op, body)
         // /api/set と同じく、先に流してから返事を書く
         if changed {
-          state.broadcast_change(edits, "merge", merge_data(reply, op), client)
+          state.broadcast_change(edits, "merge", merge_data(reply, op), writer)
         }
         send_json(conn, status, reply.stringify())
       }
       (Post, "/api/validations" | "/api/cf") => {
-        let body = @utf8.decode(conn.read_all()) catch {
-          _ => {
-            send_json(
-              conn, 400, "{\"error\": \"本文を UTF-8 で読めない\"}",
-            )
-            return
-          }
-        }
+        guard read_text(conn) is Some(body) else { return }
         // 口はこの match で 2 つに絞っている
         guard @view.rule_route(path) is Some(op) else {
           send_json(conn, 404, "{\"error\": \"無い\"}")
@@ -393,19 +358,12 @@ async fn main {
         let (status, reply, changed) = handle_rules(state, edits, op, body)
         // /api/set と同じく、先に流してから返事を書く
         if changed {
-          state.broadcast_change(edits, "rules", reply, client)
+          state.broadcast_change(edits, "rules", reply, writer)
         }
         send_json(conn, status, reply.stringify())
       }
       (Post, "/api/rows/height" | "/api/cols/width") => {
-        let body = @utf8.decode(conn.read_all()) catch {
-          _ => {
-            send_json(
-              conn, 400, "{\"error\": \"本文を UTF-8 で読めない\"}",
-            )
-            return
-          }
-        }
+        guard read_text(conn) is Some(body) else { return }
         // 口はこの match で 2 つに絞っている
         guard @view.size_route(path) is Some(axis) else {
           send_json(conn, 404, "{\"error\": \"無い\"}")
@@ -414,19 +372,12 @@ async fn main {
         let (status, reply, changed) = handle_size(state, edits, axis, body)
         // /api/set と同じく、先に流してから返事を書く
         if changed {
-          state.broadcast_change(edits, "size", reply, client)
+          state.broadcast_change(edits, "size", reply, writer)
         }
         send_json(conn, status, reply.stringify())
       }
       (Post, "/api/rows/hidden" | "/api/cols/hidden") => {
-        let body = @utf8.decode(conn.read_all()) catch {
-          _ => {
-            send_json(
-              conn, 400, "{\"error\": \"本文を UTF-8 で読めない\"}",
-            )
-            return
-          }
-        }
+        guard read_text(conn) is Some(body) else { return }
         // 口はこの match で 2 つに絞っている
         guard @view.hidden_route(path) is Some(axis) else {
           send_json(conn, 404, "{\"error\": \"無い\"}")
@@ -435,39 +386,25 @@ async fn main {
         let (status, reply, changed) = handle_hidden(state, edits, axis, body)
         // /api/set と同じく、先に流してから返事を書く
         if changed {
-          state.broadcast_change(edits, "hidden", reply, client)
+          state.broadcast_change(edits, "hidden", reply, writer)
         }
         send_json(conn, status, reply.stringify())
       }
       (Post, "/api/autofilter") => {
-        let body = @utf8.decode(conn.read_all()) catch {
-          _ => {
-            send_json(
-              conn, 400, "{\"error\": \"本文を UTF-8 で読めない\"}",
-            )
-            return
-          }
-        }
+        guard read_text(conn) is Some(body) else { return }
         let (status, reply, changed) = handle_autofilter(state, edits, body)
         // /api/set と同じく、先に流してから返事を書く
         if changed {
-          state.broadcast_change(edits, "autofilter", reply, client)
+          state.broadcast_change(edits, "autofilter", reply, writer)
         }
         send_json(conn, status, reply.stringify())
       }
       (Post, "/api/format") => {
-        let body = @utf8.decode(conn.read_all()) catch {
-          _ => {
-            send_json(
-              conn, 400, "{\"error\": \"本文を UTF-8 で読めない\"}",
-            )
-            return
-          }
-        }
+        guard read_text(conn) is Some(body) else { return }
         let (status, reply, changed) = handle_format(state, edits, body)
         // /api/set と同じく、先に流してから返事を書く
         if changed {
-          state.broadcast_change(edits, "format", reply, client)
+          state.broadcast_change(edits, "format", reply, writer)
         }
         send_json(conn, status, reply.stringify())
       }
@@ -480,14 +417,7 @@ async fn main {
         | "/api/cells/insert"
         | "/api/cells/delete",
       ) => {
-        let body = @utf8.decode(conn.read_all()) catch {
-          _ => {
-            send_json(
-              conn, 400, "{\"error\": \"本文を UTF-8 で読めない\"}",
-            )
-            return
-          }
-        }
+        guard read_text(conn) is Some(body) else { return }
         // 口はこの match で 6 つに絞っている
         let (status, reply, changed) = if path.has_prefix("/api/cells/") {
           handle_cells(
@@ -496,18 +426,18 @@ async fn main {
             comments.comments,
             path == @view.cells_edit_path(true),
             body,
-            client~,
+            writer~,
           )
         } else {
           guard @view.line_edit_route(path) is Some(make) else {
             send_json(conn, 404, "{\"error\": \"無い\"}")
             return
           }
-          handle_rows(state, edits, comments.comments, make, body, client~)
+          handle_rows(state, edits, comments.comments, make, body, writer~)
         }
         // /api/set と同じく、先に流してから返事を書く
         if changed {
-          state.broadcast_change(edits, "rows", reply, client)
+          state.broadcast_change(edits, "rows", reply, writer)
         }
         send_json(conn, status, reply.stringify())
         // 範囲が全部消えたコメントをファイルから除く。ずらしたコメントは、ディスクの xlsx の番地で書くので変わらない
@@ -521,23 +451,17 @@ async fn main {
         }
       }
       (Post, "/api/move") => {
-        let body = @utf8.decode(conn.read_all()) catch {
-          _ => {
-            send_json(
-              conn, 400, "{\"error\": \"本文を UTF-8 で読めない\"}",
-            )
-            return
-          }
-        }
+        guard read_text(conn) is Some(body) else { return }
         let (status, reply, changed) = handle_move(
           state,
           edits,
           comments.comments,
           body,
+          writer~,
         )
         // /api/set と同じく、先に流してから返事を書く
         if changed {
-          state.broadcast_change(edits, "move", reply, client)
+          state.broadcast_change(edits, "move", reply, writer)
         }
         send_json(conn, status, reply.stringify())
         // 動いたコメントの今の番地を書く。ファイルの番地（ディスクの xlsx の番地）は変わらない
@@ -551,23 +475,17 @@ async fn main {
         }
       }
       (Post, "/api/sort") => {
-        let body = @utf8.decode(conn.read_all()) catch {
-          _ => {
-            send_json(
-              conn, 400, "{\"error\": \"本文を UTF-8 で読めない\"}",
-            )
-            return
-          }
-        }
+        guard read_text(conn) is Some(body) else { return }
         let (status, reply, changed) = handle_sort(
           state,
           edits,
           comments.comments,
           body,
+          writer~,
         )
         // /api/set と同じく、先に流してから返事を書く
         if changed {
-          state.broadcast_change(edits, "sort", reply, client)
+          state.broadcast_change(edits, "sort", reply, writer)
         }
         send_json(conn, status, reply.stringify())
         // 動いたコメントの今の番地を書く。ファイルの番地（ディスクの xlsx の番地）は変わらない
@@ -782,4 +700,41 @@ async fn send_json(
   body : String,
 ) -> Unit {
   send_text(conn, status, "application/json; charset=utf-8", body)
+}
+
+///|
+/// 要求の本文を UTF-8 の文字で読む（body_of_bytes）。読めなければ Err に 400 で返す文。本文を読む口は
+/// どれもこれを通す（read_text と、コメントの口の read_body）。
+async fn body_text(conn : @http.ServerConnection) -> Result[String, String] {
+  let bytes = conn.read_all() catch {
+    e => {
+      // ReaderError は Show を持たないので、Error に広げて文にする
+      let e : Error = e
+      return Err("本文が読めない: \{e}")
+    }
+  }
+  body_of_bytes(bytes)
+}
+
+///|
+/// 本文のバイト列を UTF-8 の文字にする。UTF-8 でなければ（途中で切れた字も）Err（400 で返す文）。
+/// WHY 壊れたバイトを U+FFFD に置き換えない（decode_lossy にしない）: 人が書いたコメントの文や打った値が、
+/// エラー無しに別の文字のまま記録と保存に残る。CLI の標準入力の set（cmd/xcel の stdin_set）も同じ理由で断る
+fn body_of_bytes(bytes : Bytes) -> Result[String, String] {
+  let text = @utf8.decode(bytes) catch {
+    _ => return Err("本文を UTF-8 で読めない")
+  }
+  Ok(text)
+}
+
+///|
+/// 本文を body_text で読む。読めなければ 400 を返して None。
+async fn read_text(conn : @http.ServerConnection) -> String? {
+  match body_text(conn) {
+    Ok(text) => Some(text)
+    Err(m) => {
+      send_json(conn, 400, error_json(m).stringify())
+      None
+    }
+  }
 }

@@ -58,7 +58,7 @@ test "filter_choices: 同じ文字は大文字小文字を問わず 1 つにし�
     ),
     (
       "比べる条件は全部に印",
-      Some(Custom(all=true, conds=[{ op: GreaterThan, value: "1", }])),
+      Some(Custom(all=true, conds=[{ op: Gt, value: "1", }])),
       ["10", "9", "Apple", "b"],
       Some(true),
     ),
@@ -95,8 +95,8 @@ test "criterion_of_choices: 全部なら外し、空なら断る" {
 
 ///|
 test "criterion_of_conds: 空の値を除き、1 つも無ければ断る" {
-  let c1 : @core.FilterCond = { op: GreaterThanOrEqual, value: "10", }
-  let empty : @core.FilterCond = { op: LessThan, value: "", }
+  let c1 : @core.FilterCond = { op: Ge, value: "10", }
+  let empty : @core.FilterCond = { op: Lt, value: "", }
   assert_eq(
     criterion_of_conds([c1, empty], true),
     Ok(Some(Custom(all=true, conds=[c1]))),
@@ -158,7 +158,7 @@ test "criterion_of_form: 値の印と比べる条件を読む" {
         "all": false,
         "conds": [["greaterThan", " 10 "], ["lessThan", ""]],
       },
-      Ok(Some(Custom(all=false, conds=[{ op: GreaterThan, value: "10", }]))),
+      Ok(Some(Custom(all=false, conds=[{ op: Gt, value: "10", }]))),
     ),
     (
       "一覧の数が合わない",
@@ -175,7 +175,7 @@ test "criterion_of_form: 値の印と比べる条件を読む" {
 test "filter_menu_json: 比べる条件の列はその値で埋め、値の列は空の欄にする" {
   let j = filter_menu_json(
     "B",
-    Some(Custom(all=false, conds=[{ op: LessThan, value: "5", }])),
+    Some(Custom(all=false, conds=[{ op: Lt, value: "5", }])),
     [{ text: "x", checked: true, }],
     None,
   )

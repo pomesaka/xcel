@@ -185,7 +185,7 @@ test "parse_remote: set、changes、save の引数" {
     ),
   ]
   for c in ok {
-    let cmd = parse_remote(c.0).unwrap()
+    let cmd = remote_args(c.0)
     let (meth, path, body) = remote_request(cmd.op, {
       sheets: ["First", "Second"],
       date_system: Date1900,
@@ -201,8 +201,6 @@ test "parse_remote: set、changes、save の引数" {
     }
     assert_eq("\{cmd.path} \{m} \{path} \{b}", c.1, msg=c.0.join(" "))
   }
-  // ほかのコマンドは parse_command に任せる
-  assert_true(parse_remote(["read", "b.xlsx"]) is None)
 }
 
 ///|
@@ -298,14 +296,14 @@ test "parse_remote: 引数の誤りを断る" {
     ["format", "b", "A1"],
   ]
   for args in bad {
-    let r = Ok(parse_remote(args)) catch { e => Err(e) }
+    let r = Ok(remote_args(args)) catch { e => Err(e) }
     assert_true(r is Err(UsageError(_)), msg=args.join(" "))
   }
 }
 
 ///|
 test "remote_request: シートの無いブックへ --sheet を省いた set は断る" {
-  let cmd = parse_remote(["set", "b.xlsx", "A1", "1"]).unwrap()
+  let cmd = remote_args(["set", "b.xlsx", "A1", "1"])
   assert_true(
     remote_request(cmd.op, { sheets: [], date_system: Date1900, today: None, })
     is Err(_),
@@ -314,7 +312,7 @@ test "remote_request: シートの無いブックへ --sheet を省いた set �
 
 ///|
 test "remote_request: 1904 年基準のブックへは、日付を 1904 年基準で送り、日付の形式を添える" {
-  let cmd = parse_remote(["set", "b.xlsx", "A1", "2026/1/2"]).unwrap()
+  let cmd = remote_args(["set", "b.xlsx", "A1", "2026/1/2"])
   let (_, _, body) = remote_request(cmd.op, {
     sheets: ["S"],
     date_system: Date1904,
@@ -424,7 +422,7 @@ test "read_exit: 断った返事は標準エラーに出して 1、循環を見�
 
 ///|
 test "remote_request: サーバーの today があれば、年を省いた日付をその年にし、d-mmm の形式を添える。無ければ文字" {
-  let cmd = parse_remote(["set", "b.xlsx", "A1", "1/5"]).unwrap()
+  let cmd = remote_args(["set", "b.xlsx", "A1", "1/5"])
   let body = (today : Int32?) => {
     remote_request(cmd.op, { sheets: ["S"], date_system: Date1900, today, }).unwrap().2
     .unwrap()
@@ -457,7 +455,7 @@ test "parse_remote: set --cells は複数のセルを 1 本の POST /api/set に
     ),
   ]
   for c in cases {
-    let cmd = parse_remote(c.0, stdin?=c.1).unwrap()
+    let cmd = remote_args(c.0, stdin?=c.1)
     let (_, path, body) = remote_request(cmd.op, {
       sheets: ["First"],
       date_system: Date1900,
@@ -470,13 +468,13 @@ test "parse_remote: set --cells は複数のセルを 1 本の POST /api/set に
   let max = Map::from_array(
     Array::makei(SET_CELLS_MAX, i => ("A\{i + 1}", Json::string("1"))),
   )
-  let cmd = parse_remote([
+  let cmd = remote_args([
     "set",
     "b.xlsx",
     "--cells",
     Json::object(max).stringify(),
-  ]).unwrap()
-  guard cmd.op is Set(target=Cells(cells), ..) else { abort("cells") }
+  ])
+  guard cmd.op is OnSheet(write=Set(Cells(cells)), ..) else { abort("cells") }
   assert_eq(cells.length(), SET_CELLS_MAX)
 }
 
@@ -503,21 +501,19 @@ test "parse_remote: set --cells の誤りは送らずに断る" {
       None,
     ),
     (["set", "b", "--cells", "{\"A1\":\"1\"}", "--header-rows", "1"], None),
-    // 標準入力を読んでいない
-    (["set", "b", "--cells", "-"], None),
     (["set", "b", "--cells", "-"], Some("[1]")),
   ]
   for c in cases {
-    let r = Ok(parse_remote(c.0, stdin?=c.1)) catch { e => Err(e) }
+    let r = Ok(remote_args(c.0, stdin?=c.1)) catch { e => Err(e) }
     assert_true(r is Err(UsageError(_)), msg=c.0.join(" "))
   }
 }
 
 ///|
 test "remote_request: 1904 年基準のブックへは、--cells の日付のセルだけを 1904 年基準で送る" {
-  let cmd = parse_remote([
+  let cmd = remote_args([
     "set", "b.xlsx", "--cells", "{\"A1\":\"2026/1/2\",\"B1\":\"5\"}",
-  ]).unwrap()
+  ])
   let (_, _, body) = remote_request(cmd.op, {
     sheets: ["S"],
     date_system: Date1904,
@@ -530,16 +526,84 @@ test "remote_request: 1904 年基準のブックへは、--cells の日付のセ
 }
 
 ///|
-test "reads_stdin: set の --cells - のときだけ標準入力を読む" {
-  // (引数, 読むか)
+test "parse_remote: set の --cells - のときだけ、標準入力を待つ形（CellsFromStdin）にする" {
+  // (引数, 標準入力を読むか)
   let cases : Array[(Array[String], Bool)] = [
     (["set", "b", "--cells", "-"], true),
     (["set", "b", "--cells=-"], true),
-    (["set", "b", "--cells", "{}"], false),
+    (["set", "b", "--cells", "{\"A1\":\"1\"}"], false),
     (["set", "b", "A1", "-"], false),
-    (["format", "b", "--cells", "-"], false),
   ]
   for c in cases {
-    assert_eq(reads_stdin(c.0), c.1, msg=c.0.join(" "))
+    let r = parse_remote(c.0[0], c.0[1:].to_owned())
+    assert_eq(r is CellsFromStdin(..), c.1, msg=c.0.join(" "))
+  }
+}
+
+///|
+/// サーバーを通すコマンドとして解釈する（parse_cli が Remote に渡すもの）。stdin を渡せば、main と同じく
+/// `--cells -` の書く先をその JSON にする。
+fn remote_args(
+  args : Array[String],
+  stdin? : String,
+) -> RemoteCommand raise UsageError {
+  match (parse_cli(args), stdin) {
+    (Remote(Ready(cmd)), None) => cmd
+    (Remote(CellsFromStdin(path~, sheet~)), Some(text)) =>
+      stdin_set(path, sheet, @utf8.encode(text))
+    _ =>
+      abort(
+        "サーバーを通すコマンドと標準入力が合わない: " +
+        args.join(" "),
+      )
+  }
+}
+
+///|
+test "stdin_set: 標準入力は UTF-8 で読み、読めなければ断る（壊れたバイトを U+FFFD にして送らない）" {
+  // (標準入力, 読めるか)
+  let cases : Array[(Bytes, Bool)] = [
+    (@utf8.encode("{\"A1\":\"値\"}"), true),
+    (b"{\"A1\":\"\xff\"}", false),
+    (b"{\"A1\":\"\xe5\x80\"}", false),
+    // 先頭の BOM は落とす
+    (b"\xef\xbb\xbf{\"A1\":\"1\"}", true),
+  ]
+  for c in cases {
+    let r = Ok(stdin_set("b.xlsx", None, c.0)) catch { e => Err(e) }
+    assert_eq(r is Ok(_), c.1, msg=@debug.to_string(c.0))
+  }
+  // 誤りの文で、UTF-8 でないことと空であることを言い分ける
+  let msgs : Array[(Bytes, String)] = [
+    (b"\xff", "--cells -: 標準入力を UTF-8 で読めない"),
+    (b"", "--cells が空"),
+    (b" \n", "--cells が空"),
+  ]
+  for c in msgs {
+    let m = try stdin_set("b.xlsx", None, c.0) |> ignore catch {
+      UsageError(m) => m
+    } noraise {
+      _ => "通った"
+    }
+    assert_eq(m, c.1)
+  }
+}
+
+///|
+test "json_error_at: 標準ライブラリの JSON の誤りの文から、位置と種類だけを出す（打った字を入れない）" {
+  // (入力, 文)。MoonBit を上げて誤りの文の形が変わると、ここが落ちる
+  let cases : Array[(String, String)] = [
+    ("{\"a\": 秘}", "1 行 7 字めに読めない字"),
+    ("{\n \"a\": x}", "2 行 7 字めに読めない字"),
+    ("{\"a\":", "途中で終わっている"),
+  ]
+  for c in cases {
+    let got = try {
+      @json.parse(c.0) |> ignore
+      "通った"
+    } catch {
+      e => json_error_at(e)
+    }
+    assert_eq((c.0, got), (c.0, c.1))
   }
 }

@@ -406,7 +406,7 @@ pub fn diff_positional(
           refs.set(p.0, true)
         }
         let all = refs.keys().collect()
-        all.sort_by_key(fn(r) { (r.row, r.col) })
+        all.sort()
         for at in all {
           let before = cell_view(a, sa, at)
           let after = cell_view(b, sb, at)

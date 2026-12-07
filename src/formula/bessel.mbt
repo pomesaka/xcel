@@ -1,4 +1,13 @@
 ///|
+/// Bessel 関数の種類（BESSELI、BESSELJ、BESSELK、BESSELY）。
+priv enum Bessel {
+  I
+  J
+  K
+  Y
+}
+
+///|
 /// 整数次の Bessel 関数（BESSELI、BESSELJ、BESSELK、BESSELY）。
 /// 根拠: 4 つの文書「n が整数でなければ切り捨てる。x か n が数でなければ #VALUE!、n < 0 なら #NUM!」
 /// （https://support.microsoft.com/en-us/office/besseli-function-8d33855c-9a8d-444b-98e0-852267b1c0df 、
@@ -10,31 +19,54 @@
 /// 0.2773878005…）と 7 桁目と 9 桁目で違う。Excel の近似の誤差と考えられるが、その近似は文書に無いので、正しい値を返す。
 /// BESSELI(1.5,1) と BESSELY(2.5,1) の例は正しい値を 9 桁に丸めた値と合う。
 /// FIXME: K と Y の x <= 0 を #NUM! にした（値が実数でないか無限大）。文書に無く、確かめていない。
-fn dispatch_bessel(
-  name : String,
-  args : Array[Expr],
-  ctx : Ctx,
-) -> Val? raise Fail {
-  if !(name is ("BESSELI" | "BESSELJ" | "BESSELK" | "BESSELY")) {
-    return None
-  }
-  check_argc(args, 2, 2)
+fn bessel(kind : Bessel, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
   let x = num_arg(args, 0, ctx)
   let n = num_arg(args, 1, ctx)
   if n < 0.0 || n >= 2147483647.0 {
     raise Fail(Num)
   }
   let n = n.to_int()
-  let v = match name {
-    "BESSELI" => bessel_i(n, x)
-    "BESSELJ" => bessel_j(n, x)
-    "BESSELK" => bessel_k(n, x)
-    _ => bessel_y(n, x)
+  let v = match kind {
+    I => bessel_i(n, x)
+    J => bessel_j(n, x)
+    K => bessel_k(n, x)
+    Y => bessel_y(n, x)
   }
   if v.is_nan() || v.is_inf() {
     raise Fail(Num)
   }
-  Some(num(v))
+  num(v)
+}
+
+///|
+/// bessel.mbt の関数の仕様。
+fn bessel_specs() -> Array[FnSpec] {
+  [
+    spec(
+      "BESSELI",
+      Documented(["X", "N"]),
+      (args, ctx) => bessel(I, args, ctx),
+      toolpak=true,
+    ),
+    spec(
+      "BESSELJ",
+      Documented(["X", "N"]),
+      (args, ctx) => bessel(J, args, ctx),
+      toolpak=true,
+    ),
+    spec(
+      "BESSELK",
+      Documented(["X", "N"]),
+      (args, ctx) => bessel(K, args, ctx),
+      toolpak=true,
+    ),
+    spec(
+      "BESSELY",
+      Documented(["x", "n"]),
+      (args, ctx) => bessel(Y, args, ctx),
+      toolpak=true,
+    ),
+  ]
 }
 
 ///|

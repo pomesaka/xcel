@@ -51,7 +51,8 @@ fn apply_format(
   }
   // (番地, 前の番号, 後の番号)
   let changes : Array[(@core.CellRef, Int32, Int32)] = []
-  let skipped : Array[Json] = []
+  // 元に戻す書式を当てなかったセルと、その今の書式の番号（書いた後にほかが書式を替えた）
+  let skipped : Array[(@core.CellRef, Int32)] = []
   let range = match req {
     Apply(range~, ..) => Some(range)
     Restore(..) => None
@@ -110,11 +111,7 @@ fn apply_format(
       for it in items {
         let now = style_of(it.at)
         if now != it.expect {
-          skipped.push({
-            "at": Json::string(it.at.to_a1()),
-            "why": "changed",
-            "now": Json::number(now.to_double()),
-          })
+          skipped.push((it.at, now))
         } else if now != it.style {
           changes.push((it.at, now, it.style))
         }
@@ -171,7 +168,14 @@ fn apply_format(
     "version": Json::number(edits.version.to_double()),
     "sheet": Json::string(sheet.name()),
     "formatted": Json::array(formatted),
-    "skipped": Json::array(skipped),
+    // 理由は changed だけで、now は今の書式の番号（set の skipped の now と違い、セルの中身でない）
+    "skipped": Json::array(
+      skipped.map(k => {
+        "at": Json::string(k.0.to_a1()),
+        "why": "changed",
+        "now": Json::number(k.1.to_double()),
+      }),
+    ),
     "cells": Json::array(cells),
   }
   if range is Some(r) {

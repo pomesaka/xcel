@@ -328,7 +328,6 @@ fn kelvin_to_temperature(u : MeasureUnit, k : Double) -> Double {
 /// CONVERT(number, from_unit, to_unit)。
 /// 根拠: CONVERT の文書「型が正しくなければ #VALUE!。単位が無いか、分類が違えば #N/A」。
 fn fn_convert(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
-  check_argc(args, 3, 3)
   let x = num_arg(args, 0, ctx)
   let from = text_arg(args, 1, ctx)
   let to = text_arg(args, 2, ctx)

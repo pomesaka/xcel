@@ -137,8 +137,8 @@ fn each_item(
       // 和は書いた順に範囲を読む。範囲が重なれば、重なったセルを 2 度数える（Excel の SUM((A1:A2,A2)) と同じつもり。
       // FIXME: 重なりを 2 度数えるかを文書で確かめていない）
       Refs(s, rs) => rs.each(r => read(s, r))
-      // 3D 参照は、受ける関数（cube_functions）のときだけ、シートの並びの順に読む
-      Ref3d(sheets, r) if ctx.cube_args => sheets.each(s => read(s, r))
+      // 3D 参照は、受ける関数（FnSpec の accepts_3d）のときだけ、シートの並びの順に読む
+      Ref3d(sheets, r) if ctx.accepts_3d() => sheets.each(s => read(s, r))
       Ref3d(_, _) as v => raise Fail(v.unvalued_error())
       Arr(rows) =>
         for row in rows {

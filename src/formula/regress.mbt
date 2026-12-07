@@ -13,52 +13,70 @@
 /// 全平方和が 0 のときの統計量は #NUM!。共線の列のどれを除くか（ここでは後ろの列を除く）。
 
 ///|
-/// regress.mbt の関数を呼ぶ。名前が無ければ None。
-fn dispatch_regress(
-  name : String,
+/// regress.mbt の関数の仕様。
+fn regress_specs() -> Array[FnSpec] {
+  [
+    spec(
+      "LINEST",
+      Documented(["known_y's", "[known_x's]", "[const]", "[stats]"]),
+      (args, ctx) => fn_linest_logest(log=false, args, ctx),
+    ),
+    spec(
+      "LOGEST",
+      Documented(["known_y's", "[known_x's]", "[const]", "[stats]"]),
+      (args, ctx) => fn_linest_logest(log=true, args, ctx),
+    ),
+    spec(
+      "TREND",
+      Documented(["known_y's", "[known_x's]", "[new_x's]", "[const]"]),
+      (args, ctx) => fn_trend_growth(log=false, args, ctx),
+    ),
+    spec(
+      "GROWTH",
+      Documented(["known_y's", "[known_x's]", "[new_x's]", "[const]"]),
+      (args, ctx) => fn_trend_growth(log=true, args, ctx),
+    ),
+  ]
+}
+
+///|
+/// LINEST、LOGEST。
+fn fn_linest_logest(
+  log~ : Bool,
   args : Array[Expr],
   ctx : Ctx,
-) -> Val? raise Fail {
-  let v = match name {
-    "LINEST" | "LOGEST" => {
-      check_argc(args, 1, 4)
-      let log = name == "LOGEST"
-      let data = regress_data(args, ctx, log)
-      let cnst = opt_flag(args, 2, ctx)
-      let stats = if absent(args, 3) {
-        false
-      } else {
-        regress_flag(args, 3, ctx)
-      }
-      linest_result(fit(data.ys, data.xs, cnst), log, stats)
-    }
-    "TREND" | "GROWTH" => {
-      check_argc(args, 1, 4)
-      let log = name == "GROWTH"
-      let data = regress_data(args, ctx, log)
-      let cnst = opt_flag(args, 3, ctx)
-      let f = fit(data.ys, data.xs, cnst)
-      let (obs, shape) = if absent(args, 2) {
-        (data.xs, data.out_shape)
-      } else {
-        new_observations(numeric_grid(grid_arg(args, 2, ctx)), data)
-      }
-      let ys = obs.map(row => {
-        let mut y = f.b
-        for j, x in row {
-          y += f.coef[j] * x
-        }
-        @core.Value::Number(if log { @math.exp(y) } else { y })
-      })
-      array_result(
-        Array::makei(shape.0, i => {
-          Array::makei(shape.1, j => ys[i * shape.1 + j])
-        }),
-      )
-    }
-    _ => return None
+) -> Val raise Fail {
+  let data = regress_data(args, ctx, log)
+  let cnst = opt_flag(args, 2, ctx)
+  let stats = if absent(args, 3) { false } else { regress_flag(args, 3, ctx) }
+  linest_result(fit(data.ys, data.xs, cnst), log, stats)
+}
+
+///|
+/// TREND、GROWTH。
+fn fn_trend_growth(
+  log~ : Bool,
+  args : Array[Expr],
+  ctx : Ctx,
+) -> Val raise Fail {
+  let data = regress_data(args, ctx, log)
+  let cnst = opt_flag(args, 3, ctx)
+  let f = fit(data.ys, data.xs, cnst)
+  let (obs, shape) = if absent(args, 2) {
+    (data.xs, data.out_shape)
+  } else {
+    new_observations(numeric_grid(grid_arg(args, 2, ctx)), data)
   }
-  Some(v)
+  let ys = obs.map(row => {
+    let mut y = f.b
+    for j, x in row {
+      y += f.coef[j] * x
+    }
+    @core.Value::Number(if log { @math.exp(y) } else { y })
+  })
+  array_result(
+    Array::makei(shape.0, i => Array::makei(shape.1, j => ys[i * shape.1 + j])),
+  )
 }
 
 ///|

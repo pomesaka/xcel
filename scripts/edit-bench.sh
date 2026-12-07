@@ -66,7 +66,10 @@ until curl -s -o /dev/null "$base/api/book"; do
 done
 ready_ms=$(now_ms)
 token="$(cat "$HOME/.cache/xcel/token")"
-hdr=(-H "x-xcel-token: $token" -H "host: 127.0.0.1:$port" -H "content-type: application/json")
+# 人の書き込みとして測る（書き手は x-xcel-client のヘッダーで決まる。人の書き込みだけが元に戻すの控えを作る）。
+# 2026-12 にヘッダーで名乗る形に変えた。前は行と列の編集がヘッダー無しのエージェントの書き込みで、set と move だけが
+# 本文の client で人だった。insert_row_ms、delete_row_ms、peak_rows_kb、col_deletes は、それより前の結果と比べられない
+hdr=(-H "x-xcel-token: $token" -H "host: 127.0.0.1:$port" -H "content-type: application/json" -H "x-xcel-client: bench")
 open_ms="$(rg -o 'open_ms=(\d+)' -r '$1' "$log" || echo null)"
 recalc_ms="$(rg -o 'recalc_ms=(\d+)' -r '$1' "$log" || echo null)"
 sheet="$(curl -s "${hdr[@]}" "$base/api/book" | jq -r --argjson i "$sheet_index" '.sheets[$i].name')"
@@ -96,9 +99,9 @@ sleep 0.3
 rss_open=$(rss_kb)
 peak_open=$(peak_kb "$start_ms" "$(now_ms)")
 
-set_body() { jq -nc --arg s "$sheet" --arg a "$at" --argjson v "$1" '{sheet: $s, cells: [{at: $a, value: $v}], client: "bench"}'; }
+set_body() { jq -nc --arg s "$sheet" --arg a "$at" --argjson v "$1" '{sheet: $s, cells: [{at: $a, value: $v}]}'; }
 # 画面の元に戻すと同じ本文（@view.revert_body）: 前の中身を、今の中身を expect にして書く
-undo_body() { jq -c --arg s "$sheet" '{sheet: $s, client: "bench", cells: [.written[] | {at} + .before + {expect: .after}]}' "$work/reply.json"; }
+undo_body() { jq -c --arg s "$sheet" '{sheet: $s, cells: [.written[] | {at} + .before + {expect: .after}]}' "$work/reply.json"; }
 rows_body() { jq -nc --arg s "$sheet" --argjson r "$insert_row" '{sheet: $s, at: $r, count: 1}'; }
 
 # セルの書き込みと元に戻す
@@ -120,8 +123,8 @@ peak_rows=$(peak_kb "$t0" "$(now_ms)")
 # 範囲の移動と、元に戻す（返事の undo を送る）
 move_t=(); unmove_t=(); t0=$(now_ms)
 for ((i = 0; i < repeat; i++)); do
-  post /api/move "$(jq -nc --arg s "$sheet" --arg f "$move_from" --arg t "$move_to" '{sheet: $s, from: $f, to: $t, client: "bench"}')"; move_t+=("$last_ms")
-  post /api/move "$(jq -c '.undo + {client: "bench"}' "$work/reply.json")"; unmove_t+=("$last_ms")
+  post /api/move "$(jq -nc --arg s "$sheet" --arg f "$move_from" --arg t "$move_to" '{sheet: $s, from: $f, to: $t}')"; move_t+=("$last_ms")
+  post /api/move "$(jq -c '.undo' "$work/reply.json")"; unmove_t+=("$last_ms")
 done
 peak_move=$(peak_kb "$t0" "$(now_ms)")
 

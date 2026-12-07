@@ -1166,3 +1166,32 @@ test "undo_move は、移動で動いたコメントと返事の変えた範囲�
   }
   assert_eq(changed.map(x => x.range.to_a1()), ["E2"])
 }
+
+///|
+test "Comment::turn: 解決、届いたか、最後の文から番を決める。waiting と unsent_asks も同じ決まり" {
+  // (解決, 届いていない, 最後に Claude が返したか, 番)
+  let cases : Array[(Bool, Bool, Bool, @comment.Turn)] = [
+    (false, false, false, Waiting),
+    (false, true, false, Undelivered),
+    (false, false, true, Answered),
+    // set_unsent と from_json は最後の文を確かめないので作れる。最後が Claude なら返事が済んだ番
+    (false, true, true, Answered),
+    (true, false, false, Resolved),
+    (true, true, false, Resolved),
+    (true, false, true, Resolved),
+  ]
+  for c in cases {
+    let cs = @comment.Comments::new()
+    let id = cs.add(sheet="S", range=range("A1"), text="見て", at="t0").id
+    if c.2 {
+      let _ = cs.say(id, Claude(at="t1", text="見ました", changed=[]))
+    }
+    let _ = cs.set_unsent(id, c.1)
+    let _ = cs.set_resolved(id, c.0)
+    let comment = cs.get(id).unwrap()
+    let msg = "\{c.0} \{c.1} \{c.2}"
+    assert_eq(comment.turn(), c.3, msg~)
+    assert_eq(comment.waiting(), c.3 == Waiting, msg~)
+    assert_eq(cs.unsent_asks().length() == 1, c.3 == Undelivered, msg~)
+  }
+}

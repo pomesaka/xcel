@@ -87,7 +87,7 @@ priv struct Flash {
 }
 
 ///|
-/// event の client（書き手の名乗り）の書き手。自分なら None。名乗りが空なら CLI（サーバーの writer_of と同じ決め）。
+/// event の client（書き手の名乗り）の書き手。自分なら None。名乗りが空なら CLI（サーバーの Writer::of_header と同じ決め）。
 fn author_of(client : String, own : String) -> Author? {
   if client == own {
     None

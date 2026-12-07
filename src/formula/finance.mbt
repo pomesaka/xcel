@@ -3,16 +3,14 @@
 /// 支払いの時期 type は、0 か省略なら期末、0 以外なら期首。
 
 ///|
-/// finance.mbt の関数を呼ぶ。名前が無ければ None。
-fn dispatch_finance(
-  name : String,
-  args : Array[Expr],
-  ctx : Ctx,
-) -> Val? raise Fail {
-  let v = match name {
+/// finance.mbt の関数の仕様。
+fn finance_specs() -> Array[FnSpec] {
+  [
     // 根拠: PMT の文書（https://support.microsoft.com/en-us/office/pmt-function-0214da64-9a63-4996-bc20-214433fa6441）
-    "PMT" => {
-      check_argc(args, 3, 5)
+    spec("PMT", Documented(["rate", "nper", "pv", "[fv]", "[type]"]), (
+      args,
+      ctx,
+    ) => {
       num(
         pmt(
           num_arg(args, 0, ctx),
@@ -22,10 +20,12 @@ fn dispatch_finance(
           pay_type(args, 4, ctx),
         ),
       )
-    }
+    }),
     // 根拠: FV の文書（https://support.microsoft.com/en-us/office/fv-function-2eef9f44-a084-4c61-bdd8-4fe4bb1b71b3）
-    "FV" => {
-      check_argc(args, 3, 5)
+    spec("FV", Documented(["rate", "nper", "pmt", "[pv]", "[type]"]), (
+      args,
+      ctx,
+    ) => {
       num(
         fv(
           num_arg(args, 0, ctx),
@@ -35,10 +35,12 @@ fn dispatch_finance(
           pay_type(args, 4, ctx),
         ),
       )
-    }
+    }),
     // 根拠: PV の文書（https://support.microsoft.com/en-us/office/pv-function-23879d31-0e02-4321-be01-da16e8168cbd）
-    "PV" => {
-      check_argc(args, 3, 5)
+    spec("PV", Documented(["rate", "nper", "pmt", "[fv]", "[type]"]), (
+      args,
+      ctx,
+    ) => {
       let r = num_arg(args, 0, ctx)
       let n = num_arg(args, 1, ctx)
       let p = num_arg(args, 2, ctx)
@@ -50,10 +52,12 @@ fn dispatch_finance(
         let g = @math.pow(1.0 + r, n)
         num(-(f + p * (1.0 + r * t) * (g - 1.0) / r) / g)
       }
-    }
+    }),
     // 根拠: NPER の文書（https://support.microsoft.com/en-us/office/nper-function-240535b5-6653-4d2d-bfcf-b6a38151d815）
-    "NPER" => {
-      check_argc(args, 3, 5)
+    spec("NPER", Documented(["rate", "pmt", "pv", "[fv]", "[type]"]), (
+      args,
+      ctx,
+    ) => {
       let r = num_arg(args, 0, ctx)
       let p = num_arg(args, 1, ctx)
       let v = num_arg(args, 2, ctx)
@@ -72,83 +76,72 @@ fn dispatch_finance(
         }
         num(@math.ln(x) / @math.ln(1.0 + r))
       }
-    }
-    "RATE" => fn_rate(args, ctx)
-    // 根拠: IPMT の文書「per は 1 から nper の間でなければ #NUM!」
-    // （https://support.microsoft.com/en-us/office/ipmt-function-5cce0ad6-8402-4a41-8d29-61a0b054cb6f）
-    "IPMT" | "PPMT" => {
-      check_argc(args, 4, 6)
-      let r = num_arg(args, 0, ctx)
-      let per = num_arg(args, 1, ctx)
-      let n = num_arg(args, 2, ctx)
-      let v = num_arg(args, 3, ctx)
-      let f = opt_num(args, 4, 0.0, ctx)
-      let t = pay_type(args, 5, ctx)
-      if per < 1.0 || per > n {
-        raise Fail(Num)
-      }
-      let i = ipmt(r, per, n, v, f, t)
-      num(if name == "IPMT" { i } else { pmt(r, n, v, f, t) - i })
-    }
-    // 根拠: CUMIPMT の文書「rate、nper、pv が 0 以下、start_period か end_period が 1 より小さい、
-    // start_period が end_period より大きい、type が 0 と 1 のほかなら #NUM!」
-    // （https://support.microsoft.com/en-us/office/cumipmt-function-61067bb0-9016-427d-b95b-1a752af0e606）
-    "CUMIPMT" | "CUMPRINC" => {
-      check_argc(args, 6, 6)
-      let r = num_arg(args, 0, ctx)
-      let n = num_arg(args, 1, ctx)
-      let v = num_arg(args, 2, ctx)
-      let first = num_arg(args, 3, ctx).floor()
-      let last = num_arg(args, 4, ctx).floor()
-      let t = num_arg(args, 5, ctx)
-      if r <= 0.0 ||
-        n <= 0.0 ||
-        v <= 0.0 ||
-        first < 1.0 ||
-        last < 1.0 ||
-        first > last ||
-        last > n ||
-        (t != 0.0 && t != 1.0) {
-        raise Fail(Num)
-      }
-      let p = pmt(r, n, v, 0.0, t)
-      let mut s = 0.0
-      for k = first; k <= last; k = k + 1.0 {
-        let i = ipmt(r, k, n, v, 0.0, t)
-        s += if name == "CUMIPMT" { i } else { p - i }
-      }
-      num(s)
-    }
+    }),
+    spec(
+      "RATE",
+      Documented(["nper", "pmt", "pv", "[fv]", "[type]", "[guess]"]),
+      (args, ctx) => fn_rate(args, ctx),
+    ),
+    spec("IPMT", Documented(["rate", "per", "nper", "pv", "[fv]", "[type]"]), (
+      args,
+      ctx,
+    ) => fn_ipmt_ppmt(is_ipmt=true, args, ctx)),
+    spec("PPMT", Documented(["rate", "per", "nper", "pv", "[fv]", "[type]"]), (
+      args,
+      ctx,
+    ) => fn_ipmt_ppmt(is_ipmt=false, args, ctx)),
+    spec(
+      "CUMIPMT",
+      Documented(["rate", "nper", "pv", "start_period", "end_period", "type"]),
+      (args, ctx) => fn_cumipmt_cumprinc(is_cumipmt=true, args, ctx),
+      toolpak=true,
+    ),
+    spec(
+      "CUMPRINC",
+      Documented(["rate", "nper", "pv", "start_period", "end_period", "type"]),
+      (args, ctx) => fn_cumipmt_cumprinc(is_cumipmt=false, args, ctx),
+      toolpak=true,
+    ),
     // 根拠: NPV の文書。値の i 番目（1 から）を (1+rate)^i で割って足す
     // （https://support.microsoft.com/en-us/office/npv-function-8672cb67-2576-4d07-b67b-ac28acf2a568）。
     // FIXME: 直接の引数の空と論理値の扱いは、集計の関数（SUM）と同じにしている。文書の「空のセル、論理値も数える」と
     // 違いうるが、実機で確かめていない
-    "NPV" => {
-      if args.length() < 2 {
-        raise Fail(Value)
-      }
+    spec("NPV", Documented(["rate", "value1", "[value2]", "..."]), (args, ctx) => {
       let r = num_arg(args, 0, ctx)
       if r == -1.0 {
         raise Fail(Div0)
       }
       let xs = numbers_of(args[1:].to_owned(), ctx)
       num(npv(r, xs))
-    }
-    "IRR" => fn_irr(args, ctx)
-    "XNPV" => {
-      check_argc(args, 3, 3)
-      let r = num_arg(args, 0, ctx)
-      let (vs, ds) = dated_values(args[1:].to_owned(), ctx)
-      if r <= -1.0 {
-        raise Fail(Num)
-      }
-      num(xnpv(r, vs, ds))
-    }
-    "XIRR" => fn_xirr(args, ctx)
+    }),
+    spec("IRR", Documented(["values", "[guess]"]), (args, ctx) => {
+      fn_irr(args, ctx)
+    }),
+    spec(
+      "XNPV",
+      Documented(["rate", "values", "dates"]),
+      (args, ctx) => {
+        let r = num_arg(args, 0, ctx)
+        let (vs, ds) = dated_values(args[1:].to_owned(), ctx)
+        if r <= -1.0 {
+          raise Fail(Num)
+        }
+        num(xnpv(r, vs, ds))
+      },
+      toolpak=true,
+    ),
+    spec(
+      "XIRR",
+      Documented(["values", "dates", "[guess]"]),
+      (args, ctx) => fn_xirr(args, ctx),
+      toolpak=true,
+    ),
     // 根拠: MIRR の文書「正の値と負の値が 1 つずつ無ければ #DIV/0!」
     // （https://support.microsoft.com/en-us/office/mirr-function-b020f038-7492-4fb4-93c1-35c345b53524）
-    "MIRR" => {
-      check_argc(args, 3, 3)
+    spec("MIRR", Documented(["values", "finance_rate", "reinvest_rate"]), (
+      args,
+      ctx,
+    ) => {
       let xs = numbers_of(args[0:1].to_owned(), ctx)
       let fr = num_arg(args, 1, ctx)
       let rr = num_arg(args, 2, ctx)
@@ -167,19 +160,17 @@ fn dispatch_finance(
         ) -
         1.0,
       )
-    }
+    }),
     // 根拠: SLN の文書（https://support.microsoft.com/en-us/office/sln-function-cdb666e5-c1c6-40a7-806a-e695edc2f1c8）
-    "SLN" => {
-      check_argc(args, 3, 3)
+    spec("SLN", Documented(["cost", "salvage", "life"]), (args, ctx) => {
       let life = num_arg(args, 2, ctx)
       if life == 0.0 {
         raise Fail(Div0)
       }
       num((num_arg(args, 0, ctx) - num_arg(args, 1, ctx)) / life)
-    }
+    }),
     // 根拠: SYD の文書（https://support.microsoft.com/en-us/office/syd-function-069f8106-b60b-4ca2-98e0-2a0f206bdb27）
-    "SYD" => {
-      check_argc(args, 4, 4)
+    spec("SYD", Documented(["cost", "salvage", "life", "per"]), (args, ctx) => {
       let cost = num_arg(args, 0, ctx)
       let salvage = num_arg(args, 1, ctx)
       let life = num_arg(args, 2, ctx)
@@ -188,53 +179,74 @@ fn dispatch_finance(
         raise Fail(Num)
       }
       num((cost - salvage) * (life - per + 1.0) * 2.0 / (life * (life + 1.0)))
-    }
-    "DDB" => fn_ddb(args, ctx)
-    "DB" => fn_db(args, ctx)
+    }),
+    spec("DDB", Documented(["cost", "salvage", "life", "period", "[factor]"]), (
+      args,
+      ctx,
+    ) => fn_ddb(args, ctx)),
+    spec("DB", Documented(["cost", "salvage", "life", "period", "[month]"]), (
+      args,
+      ctx,
+    ) => fn_db(args, ctx)),
     // 根拠: EFFECT の文書「npery は切り捨て、nominal_rate が 0 以下か npery が 1 より小さければ #NUM!」
     // （https://support.microsoft.com/en-us/office/effect-function-910d4e4c-79e2-4009-95e6-507e04f11bc4）
-    "EFFECT" => {
-      check_argc(args, 2, 2)
-      let r = num_arg(args, 0, ctx)
-      let p = num_arg(args, 1, ctx).floor()
-      if r <= 0.0 || p < 1.0 {
-        raise Fail(Num)
-      }
-      num(@math.pow(1.0 + r / p, p) - 1.0)
-    }
-    "NOMINAL" => {
-      check_argc(args, 2, 2)
-      let r = num_arg(args, 0, ctx)
-      let p = num_arg(args, 1, ctx).floor()
-      if r <= 0.0 || p < 1.0 {
-        raise Fail(Num)
-      }
-      num(p * (@math.pow(1.0 + r, 1.0 / p) - 1.0))
-    }
+    spec(
+      "EFFECT",
+      Documented(["nominal_rate", "npery"]),
+      (args, ctx) => {
+        let r = num_arg(args, 0, ctx)
+        let p = num_arg(args, 1, ctx).floor()
+        if r <= 0.0 || p < 1.0 {
+          raise Fail(Num)
+        }
+        num(@math.pow(1.0 + r / p, p) - 1.0)
+      },
+      toolpak=true,
+    ),
+    spec(
+      "NOMINAL",
+      Documented(["effect_rate", "npery"]),
+      (args, ctx) => {
+        let r = num_arg(args, 0, ctx)
+        let p = num_arg(args, 1, ctx).floor()
+        if r <= 0.0 || p < 1.0 {
+          raise Fail(Num)
+        }
+        num(p * (@math.pow(1.0 + r, 1.0 / p) - 1.0))
+      },
+      toolpak=true,
+    ),
     // 根拠: PDURATION の文書「引数が 0 以下なら #NUM!」
     // （https://support.microsoft.com/en-us/office/pduration-function-44f33460-5be5-4c90-b857-22308892adaf）
-    "PDURATION" => {
-      check_argc(args, 3, 3)
-      let r = num_arg(args, 0, ctx)
-      let p = num_arg(args, 1, ctx)
-      let f = num_arg(args, 2, ctx)
-      if r <= 0.0 || p <= 0.0 || f <= 0.0 {
-        raise Fail(Num)
-      }
-      num((@math.ln(f) - @math.ln(p)) / @math.ln(1.0 + r))
-    }
-    "RRI" => {
-      check_argc(args, 3, 3)
-      let n = num_arg(args, 0, ctx)
-      let p = num_arg(args, 1, ctx)
-      let f = num_arg(args, 2, ctx)
-      if n <= 0.0 || p == 0.0 {
-        raise Fail(Num)
-      }
-      num(@math.pow(f / p, 1.0 / n) - 1.0)
-    }
-    "ISPMT" => {
-      check_argc(args, 4, 4)
+    spec(
+      "PDURATION",
+      Documented(["rate", "pv", "fv"]),
+      (args, ctx) => {
+        let r = num_arg(args, 0, ctx)
+        let p = num_arg(args, 1, ctx)
+        let f = num_arg(args, 2, ctx)
+        if r <= 0.0 || p <= 0.0 || f <= 0.0 {
+          raise Fail(Num)
+        }
+        num((@math.ln(f) - @math.ln(p)) / @math.ln(1.0 + r))
+      },
+      prefix=Xlfn,
+    ),
+    spec(
+      "RRI",
+      Documented(["nper", "pv", "fv"]),
+      (args, ctx) => {
+        let n = num_arg(args, 0, ctx)
+        let p = num_arg(args, 1, ctx)
+        let f = num_arg(args, 2, ctx)
+        if n <= 0.0 || p == 0.0 {
+          raise Fail(Num)
+        }
+        num(@math.pow(f / p, 1.0 / n) - 1.0)
+      },
+      prefix=Xlfn,
+    ),
+    spec("ISPMT", Documented(["rate", "per", "nper", "pv"]), (args, ctx) => {
       let r = num_arg(args, 0, ctx)
       let per = num_arg(args, 1, ctx)
       let n = num_arg(args, 2, ctx)
@@ -243,29 +255,108 @@ fn dispatch_finance(
         raise Fail(Div0)
       }
       num(v * r * (per / n - 1.0))
-    }
-    "FVSCHEDULE" => {
-      check_argc(args, 2, 2)
-      let mut p = num_arg(args, 0, ctx)
-      for r in numbers_of(args[1:2].to_owned(), ctx) {
-        p *= 1.0 + r
-      }
-      num(p)
-    }
-    "VDB" => fn_vdb(args, ctx)
-    "DOLLARDE" | "DOLLARFR" => {
-      check_argc(args, 2, 2)
-      num(
-        dollar_fraction(
-          name == "DOLLARDE",
-          num_arg(args, 0, ctx),
-          num_arg(args, 1, ctx),
-        ),
-      )
-    }
-    _ => return None
+    }),
+    spec(
+      "FVSCHEDULE",
+      Documented(["principal", "schedule"]),
+      (args, ctx) => {
+        let mut p = num_arg(args, 0, ctx)
+        for r in numbers_of(args[1:2].to_owned(), ctx) {
+          p *= 1.0 + r
+        }
+        num(p)
+      },
+      toolpak=true,
+    ),
+    spec(
+      "VDB",
+      Documented([
+        "cost", "salvage", "life", "start_period", "end_period", "[factor]", "[no_switch]",
+      ]),
+      (args, ctx) => fn_vdb(args, ctx),
+    ),
+    spec(
+      "DOLLARDE",
+      Documented(["fractional_dollar", "fraction"]),
+      (args, ctx) => fn_dollarde_dollarfr(is_dollarde=true, args, ctx),
+      toolpak=true,
+    ),
+    spec(
+      "DOLLARFR",
+      Documented(["decimal_dollar", "fraction"]),
+      (args, ctx) => fn_dollarde_dollarfr(is_dollarde=false, args, ctx),
+      toolpak=true,
+    ),
+  ]
+}
+
+///|
+/// IPMT、PPMT。
+/// 根拠: IPMT の文書「per は 1 から nper の間でなければ #NUM!」
+/// （https://support.microsoft.com/en-us/office/ipmt-function-5cce0ad6-8402-4a41-8d29-61a0b054cb6f）
+fn fn_ipmt_ppmt(
+  is_ipmt~ : Bool,
+  args : Array[Expr],
+  ctx : Ctx,
+) -> Val raise Fail {
+  let r = num_arg(args, 0, ctx)
+  let per = num_arg(args, 1, ctx)
+  let n = num_arg(args, 2, ctx)
+  let v = num_arg(args, 3, ctx)
+  let f = opt_num(args, 4, 0.0, ctx)
+  let t = pay_type(args, 5, ctx)
+  if per < 1.0 || per > n {
+    raise Fail(Num)
   }
-  Some(v)
+  let i = ipmt(r, per, n, v, f, t)
+  num(if is_ipmt { i } else { pmt(r, n, v, f, t) - i })
+}
+
+///|
+/// CUMIPMT、CUMPRINC。
+/// 根拠: CUMIPMT の文書「rate、nper、pv が 0 以下、start_period か end_period が 1 より小さい、
+/// start_period が end_period より大きい、type が 0 と 1 のほかなら #NUM!」
+/// （https://support.microsoft.com/en-us/office/cumipmt-function-61067bb0-9016-427d-b95b-1a752af0e606）
+fn fn_cumipmt_cumprinc(
+  is_cumipmt~ : Bool,
+  args : Array[Expr],
+  ctx : Ctx,
+) -> Val raise Fail {
+  let r = num_arg(args, 0, ctx)
+  let n = num_arg(args, 1, ctx)
+  let v = num_arg(args, 2, ctx)
+  let first = num_arg(args, 3, ctx).floor()
+  let last = num_arg(args, 4, ctx).floor()
+  let t = num_arg(args, 5, ctx)
+  if r <= 0.0 ||
+    n <= 0.0 ||
+    v <= 0.0 ||
+    first < 1.0 ||
+    last < 1.0 ||
+    first > last ||
+    last > n ||
+    (t != 0.0 && t != 1.0) {
+    raise Fail(Num)
+  }
+  let p = pmt(r, n, v, 0.0, t)
+  let mut s = 0.0
+  for k = first; k <= last; k = k + 1.0 {
+    let i = ipmt(r, k, n, v, 0.0, t)
+    s += if is_cumipmt { i } else { p - i }
+  }
+  num(s)
+}
+
+///|
+/// DOLLARDE、DOLLARFR。
+fn fn_dollarde_dollarfr(
+  is_dollarde~ : Bool,
+  args : Array[Expr],
+  ctx : Ctx,
+) -> Val raise Fail {
+  num(
+    dollar_fraction(is_dollarde, num_arg(args, 0, ctx), num_arg(args, 1, ctx)),
+  )
 }
 
 ///|
@@ -332,7 +423,6 @@ fn ipmt(
 /// 根拠: RATE の文書「guess を省くと 10%。20 回で 0.0000001 に収まらなければ #NUM!」
 /// （https://support.microsoft.com/en-us/office/rate-function-9f665657-4a7e-4bb7-a030-83fc59e748ce）。
 fn fn_rate(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
-  check_argc(args, 3, 6)
   let n = num_arg(args, 0, ctx)
   let p = num_arg(args, 1, ctx)
   let v = num_arg(args, 2, ctx)
@@ -388,7 +478,6 @@ fn npv(r : Double, xs : Array[Double]) -> Double {
 /// （formulas のコーパス）。values が #N/A、#DIV/0! などを含む IRR はどれも #VALUE!、guess が数に読めない文字なら、
 /// 正の値の無い values でも #VALUE! だった。
 fn fn_irr(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
-  check_argc(args, 1, 2)
   let mut r = opt_num(args, 1, 0.1, ctx)
   let xs = numbers_of(args[0:1].to_owned(), ctx) catch {
     Fail(_) => raise Fail(Value)
@@ -456,7 +545,6 @@ fn xnpv(r : Double, vs : Array[Double], ds : Array[Double]) -> Double {
 /// （https://support.microsoft.com/en-us/office/xirr-function-de1242ec-6477-445b-b11b-a303ad9adc9d）。
 /// Excelと違う所: 文書の例の 0.373362535 に対し、xcel は根を詰めて 0.3733625335 を返す（9 桁目が違う）。
 fn fn_xirr(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
-  check_argc(args, 2, 3)
   let (vs, ds) = dated_values(args, ctx)
   if !vs.iter().any(x => x > 0.0) || !vs.iter().any(x => x < 0.0) {
     raise Fail(Num)
@@ -490,7 +578,6 @@ fn fn_xirr(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
 /// 根拠: DDB の文書「factor を省くと 2。引数はどれも正の数」
 /// （https://support.microsoft.com/en-us/office/ddb-function-519a7a37-8772-4c96-85c0-ed2c209717a5）。
 fn fn_ddb(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
-  check_argc(args, 4, 5)
   let cost = num_arg(args, 0, ctx)
   let salvage = num_arg(args, 1, ctx)
   let life = num_arg(args, 2, ctx)
@@ -523,7 +610,6 @@ fn fn_ddb(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
 /// 1 期目は month か月分、life+1 期目は残りの 12-month か月分。
 /// 根拠: DB の文書（https://support.microsoft.com/en-us/office/db-function-354e7d28-5f93-4ff1-8a52-eb4ee549d9d7）。
 fn fn_db(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
-  check_argc(args, 4, 5)
   let cost = num_arg(args, 0, ctx)
   let salvage = num_arg(args, 1, ctx)
   let life = num_arg(args, 2, ctx)
@@ -542,7 +628,7 @@ fn fn_db(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
     return num(0.0)
   }
   let rate = round_digits(
-    "ROUND",
+    Nearest,
     1.0 - @math.pow(salvage / cost, 1.0 / life),
     3,
   )
@@ -602,7 +688,6 @@ fn dollar_fraction(
 /// FIXME: 期の途中の分け方を文書の例（0 から 0.875）でだけ確かめた。エラーの条件（start が負、end が start より小さいか
 /// life より大きい、cost が負、salvage が cost より大きい、factor が 0 以下なら #NUM!）は、実機で確かめていない
 fn fn_vdb(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
-  check_argc(args, 5, 7)
   let cost = num_arg(args, 0, ctx)
   let salvage = num_arg(args, 1, ctx)
   let life = num_arg(args, 2, ctx)
