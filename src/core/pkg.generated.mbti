@@ -29,6 +29,8 @@ pub fn cell_after(ArrayView[LineEdit], CellRef) -> CellRef?
 
 pub fn cf_bars(Sheet, StyleTable, Range, CfEvaluator, ColorContext, (Int32) -> String?) -> CfReport
 
+pub let cmp_ops : Array[CmpOp]
+
 pub fn col_to_letters(Int32) -> String
 
 pub fn column_spans(Array[(Int32, Int32)], LineEdit) -> Array[ColumnSpan]
@@ -274,6 +276,19 @@ pub(all) struct CfRule {
 }
 
 #derive(Eq, @debug.Debug)
+pub(all) enum CmpOp {
+  Eq
+  Ne
+  Gt
+  Ge
+  Lt
+  Le
+}
+pub fn CmpOp::holds(Self, Int32) -> Bool
+pub fn CmpOp::name(Self) -> String
+pub fn CmpOp::parse(StringView) -> Self?
+
+#derive(Eq, @debug.Debug)
 pub(all) enum Color {
   Auto
   Rgb(UInt32)
@@ -324,12 +339,7 @@ pub(all) struct ColumnSpan {
 pub(all) enum Comparison {
   Between(String, String)
   NotBetween(String, String)
-  Equal(String)
-  NotEqual(String)
-  GreaterThan(String)
-  GreaterThanOrEqual(String)
-  LessThan(String)
-  LessThanOrEqual(String)
+  Op(CmpOp, String)
 }
 pub fn Comparison::formulas(Self) -> Array[String]
 pub fn[E : Error] Comparison::map_formulas(Self, (String) -> String raise E) -> Self raise E
@@ -481,7 +491,7 @@ pub(all) struct FilterColumn {
 
 #derive(Eq, @debug.Debug)
 pub(all) struct FilterCond {
-  op : FilterOp
+  op : CmpOp
   value : String
 }
 
@@ -492,18 +502,6 @@ pub(all) enum FilterCriterion {
   Kept(String)
 }
 pub fn FilterCriterion::matches(Self, Value, String) -> Bool
-
-#derive(Eq, @debug.Debug)
-pub(all) enum FilterOp {
-  Equal
-  NotEqual
-  GreaterThan
-  GreaterThanOrEqual
-  LessThan
-  LessThanOrEqual
-}
-pub fn FilterOp::name(Self) -> String
-pub fn FilterOp::parse(String) -> Self?
 
 #derive(Eq, @debug.Debug)
 pub(all) struct Font {

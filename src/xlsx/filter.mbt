@@ -49,8 +49,8 @@ fn filter_criterion(fc : @xml.Element) -> @core.FilterCriterion {
       for f in c.elements() {
         guard local_name(f.name) == "customFilter" else { return kept }
         let op = match f.attr("operator") {
-          None => Some(@core.FilterOp::Equal)
-          Some(name) => @core.FilterOp::parse(name)
+          None => Some(@core.CmpOp::Eq)
+          Some(name) => @core.CmpOp::parse(name)
         }
         guard op is Some(op) else { return kept }
         conds.push({ op, value: f.attr("val").unwrap_or(""), })
@@ -102,11 +102,7 @@ fn criterion_text(
       let attrs = if all { " and=\"1\"" } else { "" }
       let items = conds
         .map(c => {
-          let op = if c.op is Equal {
-            ""
-          } else {
-            " operator=\"\{c.op.name()}\""
-          }
+          let op = if c.op is Eq { "" } else { " operator=\"\{c.op.name()}\"" }
           "<\{p}customFilter\{op} val=\"\{esc(c.value)}\"/>"
         })
         .join("")

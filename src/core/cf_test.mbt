@@ -228,7 +228,7 @@ test "評価できなかった規則を当たらなかった規則と分ける" 
       rule(Expression("X"), 1, Some(0)),
       rule(Unsupported("dataBar"), 2, None),
       rule(Expression("TRUE"), 3, Some(9)),
-      rule(CellIs(Equal("X")), 4, Some(0)),
+      rule(CellIs(Op(Eq, "X")), 4, Some(0)),
     ],
   })
   let out = @core.CfPlan::new(s).evaluate(s, dxfs, cref("A1"), fake([]))
@@ -264,20 +264,20 @@ test "式は規則の範囲の並びの左上を基準にして評価する" {
 ///|
 test "cellIs でセルの値を比べる" {
   let cases : Array[(@core.Value, @core.Comparison, Bool)] = [
-    (Number(5.0), Equal("5"), true),
-    (Number(5.0), NotEqual("5"), false),
-    (Number(5.0), GreaterThan("4"), true),
-    (Number(5.0), GreaterThanOrEqual("5"), true),
-    (Number(5.0), LessThan("5"), false),
-    (Number(5.0), LessThanOrEqual("5"), true),
+    (Number(5.0), Op(Eq, "5"), true),
+    (Number(5.0), Op(Ne, "5"), false),
+    (Number(5.0), Op(Gt, "4"), true),
+    (Number(5.0), Op(Ge, "5"), true),
+    (Number(5.0), Op(Lt, "5"), false),
+    (Number(5.0), Op(Le, "5"), true),
     (Number(5.0), Between("1", "10"), true),
     (Number(5.0), Between("10", "1"), true),
     (Number(5.0), NotBetween("1", "10"), false),
     (Number(11.0), NotBetween("1", "10"), true),
-    (Empty, LessThan("1"), true), // 空は 0
-    (Text("ABC"), Equal("\"abc\""), true), // 文字は大文字小文字を区別しない
-    (Text("abc"), Equal("5"), false), // 種類が違えば当たらない
-    (Number(5.0), Equal("NA"), false), // エラー値とは比べない
+    (Empty, Op(Lt, "1"), true), // 空は 0
+    (Text("ABC"), Op(Eq, "\"abc\""), true), // 文字は大文字小文字を区別しない
+    (Text("abc"), Op(Eq, "5"), false), // 種類が違えば当たらない
+    (Number(5.0), Op(Eq, "NA"), false), // エラー値とは比べない
   ]
   for case in cases {
     let (v, cmp, want) = case
