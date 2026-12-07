@@ -129,9 +129,9 @@ fn kept_filter(
   part : String,
   orig : @core.Sheet,
   edits : Replay,
-  cur : @core.AutoFilter?,
+  cur_filter : @core.AutoFilter?,
 ) -> @core.AutoFilter? raise XlsxError {
-  guard orig.auto_filter() is Some(opened) && cur is Some(now) else {
+  guard orig.auto_filter() is Some(opened) && cur_filter is Some(now) else {
     return None
   }
   // 名前は当て直すシートと同じにする（違うと、ほかのシートの編集として扱い、何も動かさない）。
@@ -517,6 +517,8 @@ fn part_edits(
             (None, _) =>
               out.push({ start: c.span.start, end: c.span.end, text: "", })
             (Some(af), old) => {
+              // FIXME: 触っていないフィルターの上に行を足すだけでも断る。sortState と sortCondition の ref を、
+              // フィルターと同じ編集でずらして書く
               if text.contains("sortState") {
                 raise fail(
                   part, "the sort state of the auto filter cannot be moved by a row or column edit",

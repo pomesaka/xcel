@@ -976,3 +976,46 @@ test "範囲を変えたフィルターは、範囲を動かさない行の編�
   assert_true(xml.contains("<autoFilter ref=\"A3:D12\">"), msg=xml)
   assert_true(xml.contains("hiddenButton=\"1\""), msg=xml)
 }
+
+///|
+test "手を付けていないフィルターの上に行を足す保存は、元の filterColumn の属性を残し、ref だけをずらす" {
+  let book = @xlsx.Book::open(
+    @testbook.build(
+      merged_parts(
+        "<autoFilter ref=\"A3:D9\"><filterColumn colId=\"0\" hiddenButton=\"1\"><filters><filter val=\"1\"/></filters></filterColumn></autoFilter>",
+      ),
+    ),
+  )
+  let calc = @calc.Calc::new(book.workbook, today=0)
+  calc.edit_lines("S", Insert(axis=Rows, at=0, count=1, across=Whole)).unwrap()
+  |> ignore
+  let xml = unzip(book.save()).get("xl/worksheets/sheet1.xml").unwrap()
+  assert_true(
+    xml.contains(
+      "<autoFilter ref=\"A4:D10\"><filterColumn colId=\"0\" hiddenButton=\"1\"><filters><filter val=\"1\"/></filters></filterColumn></autoFilter>",
+    ),
+    msg=xml,
+  )
+}
+
+///|
+test "触っていない sortState 付きのフィルターの上に行を足す保存は、並べ替えの状態を理由に断る" {
+  let book = @xlsx.Book::open(
+    @testbook.build(
+      merged_parts(
+        "<autoFilter ref=\"A3:D9\"><sortState ref=\"A4:D9\"><sortCondition ref=\"B4:B9\"/></sortState></autoFilter>",
+      ),
+    ),
+  )
+  let calc = @calc.Calc::new(book.workbook, today=0)
+  calc.edit_lines("S", Insert(axis=Rows, at=0, count=1, across=Whole)).unwrap()
+  |> ignore
+  let r = try book.save() |> ignore catch {
+    e => "\{e}"
+  } noraise {
+    _ => "saved"
+  }
+  assert_eq(
+    r, "xlsx: xl/worksheets/sheet1.xml: the sort state of the auto filter cannot be moved by a row or column edit",
+  )
+}
