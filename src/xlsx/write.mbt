@@ -213,9 +213,10 @@ fn save_sheet(
       freeze: orig.freeze(),
       auto_filter: orig.auto_filter(),
     }
-    // orig を、当て直した後のシートにする（セルの外の比べと書き直しに使う）。セルの比べは base で済んでいる
+    // orig を、当て直した後のシートにする（セルの外の比べと書き直しに使う。結合とオートフィルターは replay_outside を見る）。
+    // セルの比べは base で済んでいる
     drop_cell_formulas(orig)
-    replay_outside(part, orig, edits)
+    replay_outside(part, orig, edits, cur.auto_filter())
     all.append(part_edits(archive, part, layout, orig, before, edits, moves))
   }
   check_sheet_unchanged(part, orig, cur)

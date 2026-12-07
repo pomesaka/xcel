@@ -134,27 +134,28 @@ fn cols_rewrite(
   let src = layout.src
   let top = layout.top(part)
   let p = layout.prefix
-  // 元にする <cols> の文字と、置き換える位置
+  // 元にする <cols> の文字（無いか、行と列の編集が消していれば None）と、置き換える位置
   let (start, end, base) = match top.worksheet_child(Cols) {
     Some(i) => {
       let span = top.children[i].span
       (span.start, span.end, take_child_text(src, all, span))
     }
     None => {
+      // sheetData は CT_Worksheet で必須。無い部品は決まりに合わないので、cols を足す位置を決めずに断る
       guard top.worksheet_child(SheetData) is Some(_) else {
         raise fail(part, "no sheetData")
       }
       let at = worksheet_insert_at(part, top, Cols)
-      (at, at, "")
+      (at, at, None)
     }
   }
-  let sources = if base == "" {
-    []
-  } else {
-    element_of(part, base)
-    .elements()
-    .filter(c => local_name(c.name) == "col")
-    .collect()
+  let sources = match base {
+    None => []
+    Some(text) =>
+      element_of(part, text)
+      .elements()
+      .filter(c => local_name(c.name) == "col")
+      .collect()
   }
   let infos = sources.map(c => read_col(part, c))
   let out = StringBuilder()

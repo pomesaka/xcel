@@ -76,15 +76,7 @@ fn replay(
   edits : Replay,
 ) -> Unit raise XlsxError {
   for e in edits.lines {
-    model(
-      part,
-      sheet.apply_line_edit(
-        e.0,
-        e.1,
-        @formula.line_edit_rewrite(e.0, e.1),
-        shift=@formula.formula_shift(),
-      ),
-    )
+    model(part, replay_line(sheet, e))
   }
   // シートの削除では書き換えない。消したシートを指す規則の式は、モデルでは #REF! になって元と違うので、
   // 規則の書き直し（rules_write.mbt）がモデルの式を書く。セルと名前の式は、保存がモデルから書く
@@ -99,19 +91,24 @@ fn replay(
 /// 開いたときのシート orig に、記録した編集を当て直す。結合とオートフィルターは、セルと分けて扱う。
 /// - 結合は当て直さず、開いたときのまま残す。書くのはいつも今のモデルの結合で（merges_rewrite）、開いたときと同じなら
 ///   元の文字を残す。比べに要るのは開いたときの結合だけ
-/// - オートフィルターは、絞り込みの列の番号をずらして元の文字を残すため（part_edits）に当て直す。編集が開いたときの範囲を
-///   割るなら、外したシートにする（part_edits が元の要素を消し、auto_filter_rewrite が今のモデルから書く）
-/// 範囲を割って外したフィルターは、同じ範囲で付け直してあっても今のモデルから新しく書き、元の filterColumn の属性と
-/// sortState は残らない（前は保存ごと断っていた）。
-/// WHY 割っても断らない: 人が解くか範囲の移動で動かした結合と、外すか変えたオートフィルターは、今のモデルに無いので
-/// 編集の確かめを通る。開いたときの位置で断ると、画面に無いものを理由に保存が断る
+/// - オートフィルターは、編集が範囲を動かさないか、動いた先が今のモデル（cur_filter）の範囲と同じときだけ残す（kept_filter）。part_edits が
+///   絞り込みの列の番号をずらして元の文字を残す。ほかは外したシートにし、part_edits が元の要素を消し、
+///   auto_filter_rewrite が今のモデルから新しく書く。範囲を割って外したフィルターを同じ範囲で付け直した場合も、元の
+///   filterColumn の属性と sortState は残らない（前は保存ごと断っていた）
+/// FIXME: フィルターを外したことを編集の記録から導き、外した後に付け直したものを、残ったものと見分ける。今は、編集が
+/// 範囲を動かさないか、当て直した位置と同じ範囲で付け直すと、残ったものとして元の filterColumn の属性と sortState を
+/// 持ち越す。範囲を動かし、sortState があるときは保存が断る
+/// WHY 開いたときの位置で断らない: 人が解くか範囲の移動で動かした結合と、外すか変えたオートフィルターは、今のモデルに
+/// 無いので編集の確かめを通る。開いたときの位置で断ると（範囲を割る、動かせない sortState を持つ）、画面に無いものを
+/// 理由に保存が断る
 fn replay_outside(
   part : String,
   orig : @core.Sheet,
   edits : Replay,
+  cur_filter : @core.AutoFilter?,
 ) -> Unit raise XlsxError {
   let merges = orig.merges()
-  let filter = orig.auto_filter()
+  let filter = kept_filter(part, orig, edits, cur_filter)
   for m in merges {
     orig.remove_merge(m)
   }
@@ -120,18 +117,51 @@ fn replay_outside(
   for m in merges {
     model(part, orig.add_merge(m))
   }
-  // 名前は当て直すシートと同じにする（違うと、ほかのシートの編集として式だけを書き換え、何も動かさない）
+  model(part, orig.set_auto_filter(filter))
+}
+
+///|
+/// 開いたときのフィルターに記録した行の編集を当てた位置。今のモデルにフィルターがあり、編集が範囲を割らず、
+/// 範囲を動かさないか、動いた先が今のモデルの範囲と同じときだけ返す。ほかは None。
+/// 動かさないなら、範囲を変えたフィルターでも元の文字を残す（auto_filter_rewrite が ref と条件を直す）。行の編集の無い
+/// 保存と同じ扱いにするため
+fn kept_filter(
+  part : String,
+  orig : @core.Sheet,
+  edits : Replay,
+  cur : @core.AutoFilter?,
+) -> @core.AutoFilter? raise XlsxError {
+  guard orig.auto_filter() is Some(opened) && cur is Some(now) else {
+    return None
+  }
+  // 名前は当て直すシートと同じにする（違うと、ほかのシートの編集として扱い、何も動かさない）。
+  // セルも式も無いので、シートの名前の変更（edits.renames）で変わるものは無い
   let s = @core.Sheet::new(orig.name())
-  model(part, s.set_auto_filter(filter))
-  // s はフィルターしか持たないので、断るのはフィルターの範囲を割るときだけ
-  let replayed = try replay(part, s, edits) catch {
-    _ => false
-  } noraise {
-    _ => true
+  model(part, s.set_auto_filter(Some(opened)))
+  for e in edits.lines {
+    match replay_line(s, e) {
+      Ok(_) => ()
+      Err(SplitsFilter(_, _)) => return None
+      Err(err) => model(part, Err(err))
+    }
   }
-  if replayed {
-    model(part, orig.set_auto_filter(s.auto_filter()))
-  }
+  s
+  .auto_filter()
+  .filter(af => af.range == opened.range || af.range == now.range)
+}
+
+///|
+/// 記録した行の編集 1 つ（シートの名前, 編集）を sheet に当て直す。
+fn replay_line(
+  sheet : @core.Sheet,
+  e : (String, @core.LineEdit),
+) -> Result[Unit, @core.ModelError] {
+  sheet.apply_line_edit(
+    e.0,
+    e.1,
+    @formula.line_edit_rewrite(e.0, e.1),
+    shift=@formula.formula_shift(),
+  )
 }
 
 ///|
@@ -508,10 +538,12 @@ fn part_edits(
                     src.slice(c.span.start, c.span.tag_end),
                     [("ref", Some(af.range.to_a1()))],
                   )
+                  // 要素の全体を書く。auto_filter_rewrite は要素の全体の編集だけを拾い（take_child_text）、
+                  // 開始タグだけの編集だと、重ねて要素を書いて壊す
                   out.push({
                     start: c.span.start,
-                    end: c.span.tag_end,
-                    text: tag,
+                    end: c.span.end,
+                    text: tag + src.slice(c.span.tag_end, c.span.end),
                   })
                 }
               }

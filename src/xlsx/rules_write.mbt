@@ -73,11 +73,10 @@ fn cf_rewrite(
   let spans = top.children
     .filter(c => c.worksheet() == Some(ConditionalFormatting))
     .map(c => c.span)
-  // 行と列の編集が消した組（part_edits が空の文字に書き直したもの）は、当て直した元（orig）に無い
+  // 行と列の編集が消した組は、当て直した元（orig）に無い
   let texts = []
   for s in spans {
-    let text = take_child_text(src, all, s)
-    if text != "" {
+    if take_child_text(src, all, s) is Some(text) {
       texts.push(text)
     }
   }
@@ -253,13 +252,16 @@ fn validations_rewrite(
     .map(c => c.span)
   let text = match spans {
     [s, ..] => take_child_text(src, all, s)
-    [] => ""
+    [] => None
   }
-  // 行と列の編集が要素を消したら（part_edits が空の文字に書き直したら）、元に無いものとして書く
-  let (tag, old) = if text == "" {
-    ("<\{p}dataValidations>", [])
-  } else {
-    (start_tag_text(part, text), element_children(part, text, "dataValidation"))
+  // 行と列の編集が要素を消したら、元に無いものとして書く
+  let (tag, old) = match text {
+    None => ("<\{p}dataValidations>", [])
+    Some(text) =>
+      (
+        start_tag_text(part, text),
+        element_children(part, text, "dataValidation"),
+      )
   }
   guard old.length() == orig.length() else {
     raise fail(part, "the dataValidation elements do not match the model")
