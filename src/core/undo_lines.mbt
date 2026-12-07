@@ -1,94 +1,4 @@
 ///|
-/// 1 枚のシートの、セルの外の並び。行か列の削除を元に戻すときに、削除の前の形を書き戻す単位。
-#derive(Eq, Debug)
-pub(all) struct SheetStructure {
-  merges : Array[Range]
-  freeze : Freeze?
-  auto_filter : AutoFilter?
-  tables : Array[Table]
-  conditional_formats : Array[ConditionalFormat]
-  validations : Array[DataValidation]
-  columns : Array[ColumnInfo]
-}
-
-///|
-fn Sheet::layout(self : Sheet) -> SheetStructure {
-  {
-    merges: self.merges.copy(),
-    freeze: self.freeze,
-    auto_filter: self.auto_filter,
-    tables: self.tables.copy(),
-    conditional_formats: self.conditional_formats.copy(),
-    validations: self.validations.copy(),
-    columns: self.columns.copy(),
-  }
-}
-
-///|
-/// 削除の控えの書き戻す単位。書き戻さなかった単位を返すのに使う。
-#derive(Eq, Debug)
-pub(all) enum LayoutPart {
-  Merges
-  Freeze
-  AutoFilter
-  Tables
-  ConditionalFormats
-  Validations
-  Columns
-}
-
-///|
-pub fn LayoutPart::name(self : LayoutPart) -> String {
-  match self {
-    Merges => "merges"
-    Freeze => "freeze"
-    AutoFilter => "auto_filter"
-    Tables => "tables"
-    ConditionalFormats => "conditional_formats"
-    Validations => "validations"
-    Columns => "columns"
-  }
-}
-
-///|
-/// before の part を、今が after と同じなら書き戻す。書き戻したら true。
-fn Sheet::put_back_part(
-  self : Sheet,
-  part : LayoutPart,
-  now : SheetStructure,
-  before : SheetStructure,
-  after : SheetStructure,
-) -> Bool {
-  match part {
-    Merges if now.merges == after.merges => {
-      self.merges.clear()
-      self.merges.append(before.merges)
-    }
-    Freeze if now.freeze == after.freeze => self.freeze = before.freeze
-    AutoFilter if now.auto_filter == after.auto_filter =>
-      self.auto_filter = before.auto_filter
-    Tables if now.tables == after.tables => {
-      self.tables.clear()
-      self.tables.append(before.tables)
-    }
-    ConditionalFormats if now.conditional_formats == after.conditional_formats => {
-      self.conditional_formats.clear()
-      self.conditional_formats.append(before.conditional_formats)
-    }
-    Validations if now.validations == after.validations => {
-      self.validations.clear()
-      self.validations.append(before.validations)
-    }
-    Columns if now.columns == after.columns => {
-      self.columns.clear()
-      self.columns.append(before.columns)
-    }
-    _ => return false
-  }
-  true
-}
-
-///|
 /// 削除で綴りの変わった式。at と after は削除の後の位置と綴り、before は削除の前の綴り。
 #derive(Eq, Debug)
 pub(all) struct RewrittenFormula {
@@ -111,7 +21,7 @@ struct DeletedLines {
   /// 列の削除とセルの削除（帯の編集）: 行ごとの、消えたセル（行の情報は持たない。帯の編集は行の情報を動かさない）
   lines : Array[(Int32, RowData)]
   /// 削除で並びの変わったシートの（名前、前、後）
-  layouts : Array[(String, SheetStructure, SheetStructure)]
+  layouts : Array[(String, SheetLayout, SheetLayout)]
   /// 定義された名前の（前、後）。削除で変わったときだけ
   names : (Array[DefinedName], Array[DefinedName])?
   formulas : Array[RewrittenFormula]

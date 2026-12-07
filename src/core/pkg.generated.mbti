@@ -932,7 +932,7 @@ pub(all) enum SheetKind {
 }
 
 #derive(Eq, @debug.Debug)
-pub(all) struct SheetStructure {
+pub(all) struct SheetLayout {
   merges : Array[Range]
   freeze : Freeze?
   auto_filter : AutoFilter?

@@ -11,7 +11,7 @@ struct MovedRange {
   /// 当てた移動（シート名はブックの綴り）
   mv : RangeMove
   /// 全部のシートの（名前、前、後）の並び。移動で変わらなかった単位も、逆向きの移動が変えるので持つ
-  layouts : Array[(String, SheetStructure, SheetStructure)]
+  layouts : Array[(String, SheetLayout, SheetLayout)]
   /// 定義された名前の（前、後）。同じ理由で、移動で変わらなくても持つ
   names : (Array[DefinedName], Array[DefinedName])
   /// 移動で綴りの変わった式の、移動の前のシートと番地（逆向きの移動の後の番地）
@@ -224,36 +224,6 @@ pub fn Workbook::undo_move(
 }
 
 ///|
-/// 控えの書き戻す単位の全部。
-let layout_parts : Array[LayoutPart] = [
-  Merges,
-  Freeze,
-  AutoFilter,
-  Tables,
-  ConditionalFormats,
-  Validations,
-  Columns,
-]
-
-///|
-/// 2 つの並びで、この単位が同じか。
-fn LayoutPart::same(
-  self : LayoutPart,
-  a : SheetStructure,
-  b : SheetStructure,
-) -> Bool {
-  match self {
-    Merges => a.merges == b.merges
-    Freeze => a.freeze == b.freeze
-    AutoFilter => a.auto_filter == b.auto_filter
-    Tables => a.tables == b.tables
-    ConditionalFormats => a.conditional_formats == b.conditional_formats
-    Validations => a.validations == b.validations
-    Columns => a.columns == b.columns
-  }
-}
-
-///|
 /// 綴りの変わった式を足す。同じセルが既にあれば足さない（先にあるほうが、操作の前の綴りを持つ）。
 fn MoveReport::add_rewritten(self : MoveReport, f : MovedFormula) -> Unit {
   if !self.rewritten.iter().any(r => r.sheet == f.sheet && r.at == f.at) {
@@ -266,9 +236,9 @@ fn MoveReport::add_rewritten(self : MoveReport, f : MovedFormula) -> Unit {
 /// 書き戻すかは、元に戻す編集を当てる前の今の並びと、控えた後の並びを比べて決めるので、当てる前に呼ぶ。
 fn Workbook::layouts_now(
   self : Workbook,
-  stored : Array[(String, SheetStructure, SheetStructure)],
+  stored : Array[(String, SheetLayout, SheetLayout)],
   skipped : Array[NotRestored],
-) -> Array[(Sheet, SheetStructure, SheetStructure, SheetStructure)] {
+) -> Array[(Sheet, SheetLayout, SheetLayout, SheetLayout)] {
   let out = []
   for l in stored {
     let (name, before, after) = l
@@ -290,16 +260,19 @@ fn Workbook::layouts_now(
 /// layouts_now の並びを、今も控えた後の形のままの単位だけ、前の形に書き戻す。控えた編集が変えた単位で、
 /// 書き戻さなかったものを skipped に足す（編集が変えなかった単位は、書き戻さなくても失われたものが無い）。
 fn put_back_layouts(
-  layouts : Array[(Sheet, SheetStructure, SheetStructure, SheetStructure)],
+  layouts : Array[(Sheet, SheetLayout, SheetLayout, SheetLayout)],
   skipped : Array[NotRestored],
 ) -> Unit {
   for l in layouts {
     let (sheet, now, before, after) = l
+    let mut put = sheet.layout()
     for part in layout_parts {
-      if !sheet.put_back_part(part, now, before, after) &&
-        !part.same(before, after) {
+      if part.same(now, after) {
+        put = part.take(before, put)
+      } else if !part.same(before, after) {
         skipped.push(Layout(sheet.name, part))
       }
     }
+    sheet.set_layout(put)
   }
 }

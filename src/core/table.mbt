@@ -426,12 +426,17 @@ fn Table::after_edit_shape(self : Table, e : LineEdit) -> Result[Table, String] 
 }
 
 ///|
-/// 行と列の編集で動かした表に入れ替え、足した列（前の表に無い名前の列）の見出しのセルに名前を書く。
+/// 行と列の編集で動かした表 after（編集の前の表 before と同じ並び）の、足した列（前の表に無い名前の列）の
+/// 見出しのセルに名前を書く。
 /// 見出しのセルの文字と列の名前は同じでなければならない（[MS-OI29500] 18.5.1.3）。
-fn Sheet::set_tables_after_edit(self : Sheet, tables : Array[Table]) -> Unit {
-  for i, t in tables {
+fn Sheet::write_added_headers(
+  self : Sheet,
+  before : Array[Table],
+  after : Array[Table],
+) -> Unit {
+  for i, t in after {
     guard t.header_rows > 0 else { continue }
-    let before = self.tables[i]
+    let before = before[i]
     for k, c in t.columns {
       if before.column_index(c.name) is Some(_) {
         continue
@@ -445,8 +450,6 @@ fn Sheet::set_tables_after_edit(self : Sheet, tables : Array[Table]) -> Unit {
       self.set(at, cell) |> ignore
     }
   }
-  self.tables.clear()
-  self.tables.append(tables)
 }
 
 ///|
