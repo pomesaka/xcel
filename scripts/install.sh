@@ -28,4 +28,10 @@ XCEL_WEB_JS="\${XCEL_WEB_JS:-$share/web.js}" exec "$share/xcel-serve" "\$@"
 WRAP
 chmod +x "$bin/xcel-serve.new"
 mv -f "$bin/xcel-serve.new" "$bin/xcel-serve"
+# コメントを受けるセッションは `claude --mcp-config <この JSON> --dangerously-load-development-channels server:xcel` で起動する。
+# 届け先は起動したフォルダ（--root の既定）。プロジェクトごとに .mcp.json を置かずに済む
+cat >"$share/channel.mcp.json.new" <<JSON
+{ "mcpServers": { "xcel": { "command": "$bin/xcel", "args": ["channel"] } } }
+JSON
+mv -f "$share/channel.mcp.json.new" "$share/channel.mcp.json"
 echo "install: $bin/xcel と $bin/xcel-serve を置いた"
