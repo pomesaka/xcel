@@ -498,3 +498,55 @@ test "表のデータの行への挿入で計算列の足した行に書いた�
     )
   }
 }
+
+///|
+test "表の sortState と、表の autoFilter の中の sortState を、行と列の編集でずらし、範囲が消えた条件は除く" {
+  // (名前, 表の直下か autoFilter の中か, 編集, 保存した table の部品にある文字)
+  let cases : Array[(String, Bool, @core.LineEdit, String)] = [
+    (
+      "最初のデータの行に挿入すると、並べ替えの範囲は表のデータの行に合わせて伸びる",
+      true,
+      Insert(axis=Rows, at=2, count=1, across=Whole),
+      "<sortState ref=\"A3:C6\"><sortCondition ref=\"B3:B6\"/><sortCondition ref=\"C3:C6\"/></sortState>",
+    ),
+    (
+      "条件の列 B を消すと、その条件だけを除く",
+      true,
+      Delete(axis=Cols, at=1, count=1, across=Whole),
+      "<sortState ref=\"A3:B5\"><sortCondition ref=\"B3:B5\"/></sortState>",
+    ),
+    (
+      "条件の列 B と C を消すと、sortState ごと除く",
+      true,
+      Delete(axis=Cols, at=1, count=2, across=Whole),
+      "<autoFilter ref=\"A2:A5\"/><tableColumns",
+    ),
+    (
+      "autoFilter の中の sortState も、表の境に合わせて伸びる",
+      false,
+      Insert(axis=Rows, at=2, count=1, across=Whole),
+      "<autoFilter ref=\"A2:C6\"><sortState ref=\"A3:C6\"><sortCondition ref=\"B3:B6\"/><sortCondition ref=\"C3:C6\"/></sortState></autoFilter>",
+    ),
+  ]
+  let sort = "<sortState ref=\"A3:C5\"><sortCondition ref=\"B3:B5\"/><sortCondition ref=\"C3:C5\"/></sortState>"
+  let columns = "<tableColumns count=\"3\"><tableColumn id=\"1\" name=\"a\"/><tableColumn id=\"2\" name=\"b\"/><tableColumn id=\"3\" name=\"c\"/></tableColumns>"
+  let failed : Array[String] = []
+  for c in cases {
+    let body = if c.1 {
+      "<autoFilter ref=\"A2:C5\"/>" + sort
+    } else {
+      "<autoFilter ref=\"A2:C5\">" + sort + "</autoFilter>"
+    }
+    let table = "<table \{table_ns} id=\"1\" displayName=\"T1\" ref=\"A2:C5\">" +
+      body +
+      columns +
+      "</table>"
+    let (_, xml) = table_saved(table, calc => {
+      calc.edit_lines("S", c.2).unwrap() |> ignore
+    })
+    if !xml.contains(c.3) {
+      failed.push("\{c.0}: \{xml}")
+    }
+  }
+  assert_eq(failed, [])
+}

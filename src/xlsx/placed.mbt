@@ -683,28 +683,64 @@ fn save_placed(
 }
 
 ///|
-/// 要素とその子孫の ref の属性を、shift で移した範囲にする。変わったら true。
-fn shift_refs(
-  name : String,
+/// `<sortState>` をずらした結果。
+priv enum SortStateShift {
+  /// 残す。changed なら要素を書き換えた
+  Kept(changed~ : Bool)
+  /// ref が消えたか、sortCondition が 1 つも残らない。要素ごと外す
+  Gone
+}
+
+///|
+/// `<sortState>` の要素 e の ref と、各 `<sortCondition>` の ref を shift で移す。e をその場で書き換える。
+/// 範囲が消えた sortCondition は除く（Excel が条件の列を消したときに同じく除くかは確かめていない）。
+/// 並べ替えの状態は表示の記録なので、外しても値は変わらない。
+fn shift_sort_state(
+  part : String,
   e : @xml.Element,
   shift : (@core.Range) -> @core.Range?,
-) -> Bool raise XlsxError {
+) -> SortStateShift raise XlsxError {
   let mut changed = false
-  if e.attr("ref") is Some(r) && @core.Range::parse(r) is Some(range) {
-    guard shift(range) is Some(moved) else {
-      raise fail(name, "the range \{r} would be deleted")
+  match e.attr("ref").bind(x => @core.Range::parse(x)) {
+    Some(r) =>
+      match shift(r) {
+        None => return Gone
+        Some(moved) =>
+          if moved != r {
+            set_attr(part, e, "ref", moved.to_a1())
+            changed = true
+          }
+      }
+    None => raise fail(part, "sortState without ref")
+  }
+  let kept : Array[@xml.Node] = []
+  let mut conditions = 0
+  for node in e.children {
+    guard node is Element(sc) && named(sc, "sortCondition") else {
+      kept.push(node)
+      continue
     }
-    if moved != range {
-      set_attr(name, e, "ref", moved.to_a1())
-      changed = true
+    guard sc.attr("ref").bind(x => @core.Range::parse(x)) is Some(r) else {
+      raise fail(part, "sortCondition without ref")
+    }
+    match shift(r) {
+      None => changed = true
+      Some(moved) => {
+        if moved != r {
+          set_attr(part, sc, "ref", moved.to_a1())
+          changed = true
+        }
+        conditions += 1
+        kept.push(node)
+      }
     }
   }
-  for c in e.elements() {
-    if shift_refs(name, c, shift) {
-      changed = true
-    }
+  if conditions == 0 {
+    return Gone
   }
-  changed
+  e.children.clear()
+  e.children.append(kept)
+  Kept(changed~)
 }
 
 ///|
@@ -772,36 +808,23 @@ fn save_table(
         guard shift(r) is Some(new) else {
           raise fail(name, "the range \{r.to_a1()} would be deleted")
         }
-        if filter_columns_edit(name, slice, r, new, moves) is Some(text) {
+        if auto_filter_edit(name, slice, r, new, moves, shift) is Some(text) {
           edits.push({ start: c.span.start, end: c.span.end, text, })
         }
       }
       "sortState" => {
         let e = element_of(name, slice)
-        let mut changed = false
-        let kept : Array[@xml.Node] = []
-        for node in e.children {
-          guard node is Element(sc) && named(sc, "sortCondition") else {
-            kept.push(node)
-            continue
-          }
-          match sc.attr("ref").bind(x => @core.Range::parse(x)) {
-            // 消えた列の並べ替えの条件は除く
-            Some(r) if shift(r) is None => changed = true
-            _ => kept.push(node)
-          }
-        }
-        e.children.clear()
-        e.children.append(kept)
-        if shift_refs(name, e, shift) {
-          changed = true
-        }
-        if changed {
-          edits.push({
-            start: c.span.start,
-            end: c.span.end,
-            text: e.to_string(),
-          })
+        match shift_sort_state(name, e, shift) {
+          Kept(changed=true) =>
+            edits.push({
+              start: c.span.start,
+              end: c.span.end,
+              text: e.to_string(),
+            })
+          Kept(changed=false) => ()
+          // 範囲が消えたか、並べ替えの列を全部消した。オートフィルターの中のものと同じく除く
+          Gone =>
+            edits.push({ start: c.span.start, end: c.span.end, text: "", })
         }
       }
       "tableColumns" => {

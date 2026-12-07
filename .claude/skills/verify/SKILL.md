@@ -384,7 +384,10 @@ python3 -I .claude/skills/verify/cells/save_flow.py     # 8 つの操作を当�
   - 範囲の移動で動かした結合: `xcel move <ブック> --sheet S B3:C4 E10`、続けて `xcel insert-cells <ブック> --sheet S B4 --shift down`
   - 解いた結合: `xcel unmerge <ブック> --sheet S B3:C4`、続けて同じ insert-cells
   - 外したオートフィルター: `xcel filter <ブック> --sheet S --clear`、続けて同じ insert-cells
-  - 外した、sortState のあるオートフィルター（`sorted.xlsx`）: `xcel filter <ブック> --sheet S --clear`、続けて範囲を割らずに動かす `xcel insert-rows <ブック> --sheet S 1`（sortState は行の編集で動かせないが、今のモデルに無いので断らない）
+  - 外した、sortState のあるオートフィルター（`sorted.xlsx`）: `xcel filter <ブック> --sheet S --clear`、続けて範囲を割らずに動かす `xcel insert-rows <ブック> --sheet S 1`
+  - 触っていない、sortState のあるオートフィルター（`sorted.xlsx`）: `xcel insert-rows <ブック> --sheet S 1` だけ。保存が通り、`<sortState ref="A3:D10">` と `<sortCondition ref="A3:A10"/>` に 1 行ずれる
+  - 条件だけを変えたオートフィルター（`filter.xlsx`）: `xcel filter <ブック> --sheet S '{"range":"A1:D9","columns":[{"col":"C","custom":{"all":false,"conds":[{"op":"greaterThanOrEqual","value":"50"}]}}]}'`、続けて `xcel insert-rows <ブック> --sheet S 1`
+- 保存した部品が XML として読めるかを `unzip -p <ブック> xl/worksheets/sheet1.xml | python3 -I -c 'import sys,xml.dom.minidom as m; m.parseString(sys.stdin.buffer.read()); print("ok")'` で見る。`xcel save` が exit 0 でも、壊れた部品を書いていたことがある（読み直す `xcel read` も開けない）
 - 掛からない編集で元の文字が残るか: `both.xlsx` に、結合にもフィルターにも掛からない `xcel set` か `insert-cells --sheet S K5 --shift down` だけを当てて保存し、`unzip -p <ブック> xl/worksheets/sheet1.xml | rg -o '<mergeCells.*?</mergeCells>|<autoFilter[^>]*/>|<autoFilter.*?</autoFilter>'` で取り出した文字を、元のブックから同じに取り出したものと `cmp` する
 - サーバーは起動したときに控えた PID だけを止める
 
