@@ -12,7 +12,8 @@ if [ "$before" != "$(cat cmd/xcel-serve/theme.mbt)" ]; then
   echo "cmd/xcel-serve/theme.mbt が theme/ の CSS と合わない。scripts/gen-theme.sh で作り直した。差分をコミットする" >&2
   exit 1
 fi
-# 1 か所に寄せたものを、また散らばらせない（規則は scripts/lint.sh）
+# 1 か所に寄せたものを、また散らばらせない（規則は scripts/lint.sh）。先に、各規則が見本の綴りで落ちることを確かめる
+scripts/lint.sh --self-test
 scripts/lint.sh
 moon info
 # 警告は直してから入れる。予約語の名前や古い API の警告が溜まると、新しい警告が埋もれて読まれなくなる
