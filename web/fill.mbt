@@ -389,13 +389,6 @@ fn fill_writes(
     }
   }
   // 上から、左から順にする（書き込みの返事と元に戻すが読みやすいように）
-  out.sort_by((a, b) => {
-    let r = a.at.row.compare(b.at.row)
-    if r != 0 {
-      r
-    } else {
-      a.at.col.compare(b.at.col)
-    }
-  })
+  out.sort_by((a, b) => Compare::compare(a.at, b.at))
   Ok(out)
 }
