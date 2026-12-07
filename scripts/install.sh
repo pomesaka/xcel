@@ -18,6 +18,8 @@ put() {
 put _build/native/release/build/cmd/xcel/xcel.exe "$share/xcel"
 put _build/native/release/build/cmd/xcel-serve/xcel-serve.exe "$share/xcel-serve"
 put _build/js/release/build/web/web.js "$share/web.js"
+# xcel のスキルは、置いたコマンドと同じ版の使い方をここで読む
+put docs/agent-guide.md "$share/agent-guide.md"
 ln -sf "$share/xcel" "$bin/xcel"
 # xcel-serve は画面の js を XCEL_WEB_JS か作業フォルダの _build から読むので、置いた web.js を渡して起動する
 cat >"$bin/xcel-serve.new" <<WRAP
