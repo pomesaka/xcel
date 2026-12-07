@@ -588,3 +588,23 @@ test "stdin_set: 標準入力は UTF-8 で読み、読めなければ断る（�
     assert_eq(m, c.1)
   }
 }
+
+///|
+test "json_error_at: 標準ライブラリの JSON の誤りの文から、位置と種類だけを出す（打った字を入れない）" {
+  // (入力, 重複の鍵を断るか, 文)。MoonBit を上げて誤りの文の形が変わると、ここが落ちる
+  let cases : Array[(String, Bool, String)] = [
+    ("{\"a\": 秘}", false, "1 行 7 字めに読めない字"),
+    ("{\n \"a\": x}", false, "2 行 7 字めに読めない字"),
+    ("{\"a\":", false, "途中で終わっている"),
+    ("{\"a\":1,\"a\":2}", true, "1 行 8 字めに同じ鍵が 2 つ"),
+  ]
+  for c in cases {
+    let got = try {
+      @json.parse(c.0, reject_duplicate_keys=c.1) |> ignore
+      "通った"
+    } catch {
+      e => json_error_at(e)
+    }
+    assert_eq((c.0, got), (c.0, c.2))
+  }
+}

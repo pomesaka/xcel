@@ -1069,6 +1069,26 @@ test "parse_cli: コメントとチャネルのコマンドの引数" {
       "b.xlsx POST /api/sheets/delete {\"sheet\":\"--x\"}",
     ),
     (["add-sheet", "b.xlsx", "--x"], "unknown flag --x"),
+    (["delete-sheet", "b.xlsx", "--x"], "unknown flag --x"),
+    // 引数の空の --cells も、標準入力の空と同じ誤り
+    (["set", "b.xlsx", "--cells="], "--cells が空"),
+    // JSON の誤りの文に、打った字を入れない
+    (
+      ["set", "b.xlsx", "--cells", "{\"A1\": 秘密}"],
+      "--cells が JSON でない（1 行 8 字めに読めない字）",
+    ),
+    (
+      ["set", "b.xlsx", "--cells", "{\"A1\":"],
+      "--cells が JSON でない（途中で終わっている）",
+    ),
+    (
+      ["filter", "b.xlsx", "{\"a\": 秘}"],
+      "フィルターが JSON でない（1 行 7 字めに読めない字）",
+    ),
+    (
+      ["set-validation", "b.xlsx", "{\"a\": 秘}"],
+      "規則が JSON でない（1 行 7 字めに読めない字）",
+    ),
     (["rename-sheet", "b.xlsx", "--sheet", "x"], "unknown flag --sheet"),
     (["channel", "--root"], "--root needs a value"),
   ]
@@ -1079,10 +1099,16 @@ test "parse_cli: コメントとチャネルのコマンドの引数" {
 }
 
 ///|
-/// rpc_route の結果を比べやすい文字にする。
+/// 標準入力の 1 行の読み方（rpc_line）の結果を比べやすい文字にする。Unreadable は、返す JSON とログ。
 fn show_rpc(line : String) -> String {
-  match rpc_route(line) {
+  show_rpc_bytes(@utf8.encode(line))
+}
+
+///|
+fn show_rpc_bytes(bytes : Bytes) -> String {
+  match rpc_line(bytes) {
     Answer(j) => j.stringify()
+    Unreadable(answer~, log~) => answer.stringify() + " " + log
     Initialized => "initialized"
     Ignore => "ignore"
   }
@@ -1127,11 +1153,60 @@ test "rpc_route: initialize、ping、知らせに答え、道具は持たない"
       "ほかの知らせには返さない", "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/cancelled\",\"params\":{}}",
       "ignore",
     ),
-    ("JSON でない行", "not json", "ignore"),
+    (
+      "JSON でない行は parse error（id を省く）", "not json", "{\"jsonrpc\":\"2.0\",\"error\":{\"code\":-32700,\"message\":\"Parse error\"}} 標準入力の 1 行を JSON として読めない（8 バイト）",
+    ),
+    (
+      "JSON だがオブジェクトでない行は Invalid Request", "[1]", "{\"jsonrpc\":\"2.0\",\"error\":{\"code\":-32600,\"message\":\"Invalid Request\"}} 標準入力の 1 行が JSON-RPC の要求のオブジェクトでない",
+    ),
+    (
+      "数だけの行も Invalid Request", "1", "{\"jsonrpc\":\"2.0\",\"error\":{\"code\":-32600,\"message\":\"Invalid Request\"}} 標準入力の 1 行が JSON-RPC の要求のオブジェクトでない",
+    ),
+    (
+      "null の行も Invalid Request", "null", "{\"jsonrpc\":\"2.0\",\"error\":{\"code\":-32600,\"message\":\"Invalid Request\"}} 標準入力の 1 行が JSON-RPC の要求のオブジェクトでない",
+    ),
+    (
+      "jsonrpc の無い要求は、その id で Invalid Request", "{\"id\":5,\"method\":\"ping\"}",
+      "{\"jsonrpc\":\"2.0\",\"id\":5,\"error\":{\"code\":-32600,\"message\":\"Invalid Request\"}} 標準入力の 1 行が jsonrpc 2.0 か method を持たない",
+    ),
+    (
+      "method の無い要求も、その id で Invalid Request", "{\"jsonrpc\":\"2.0\",\"id\":\"x\"}",
+      "{\"jsonrpc\":\"2.0\",\"id\":\"x\",\"error\":{\"code\":-32600,\"message\":\"Invalid Request\"}} 標準入力の 1 行が jsonrpc 2.0 か method を持たない",
+    ),
+    (
+      "id も method も無ければ id を省く", "{\"jsonrpc\":\"2.0\"}", "{\"jsonrpc\":\"2.0\",\"error\":{\"code\":-32600,\"message\":\"Invalid Request\"}} 標準入力の 1 行が jsonrpc 2.0 か method を持たない",
+    ),
+    (
+      "jsonrpc の無い知らせも Invalid Request（initialized と読まない）",
+      "{\"method\":\"notifications/initialized\"}", "{\"jsonrpc\":\"2.0\",\"error\":{\"code\":-32600,\"message\":\"Invalid Request\"}} 標準入力の 1 行が jsonrpc 2.0 か method を持たない",
+    ),
+    (
+      "jsonrpc が 2.0 でない要求", "{\"jsonrpc\":\"1.0\",\"id\":1,\"method\":\"ping\"}",
+      "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32600,\"message\":\"Invalid Request\"}} 標準入力の 1 行が jsonrpc 2.0 か method を持たない",
+    ),
+    (
+      "method が文字でない要求", "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":1}",
+      "{\"jsonrpc\":\"2.0\",\"id\":2,\"error\":{\"code\":-32600,\"message\":\"Invalid Request\"}} 標準入力の 1 行が jsonrpc 2.0 か method を持たない",
+    ),
+    (
+      "id が null で method の無い行は id を省く", "{\"jsonrpc\":\"2.0\",\"id\":null}",
+      "{\"jsonrpc\":\"2.0\",\"error\":{\"code\":-32600,\"message\":\"Invalid Request\"}} 標準入力の 1 行が jsonrpc 2.0 か method を持たない",
+    ),
+    (
+      "id が文字でも数でもない要求は id を省く", "{\"jsonrpc\":\"2.0\",\"id\":true,\"method\":\"ping\"}",
+      "{\"jsonrpc\":\"2.0\",\"error\":{\"code\":-32600,\"message\":\"Invalid Request\"}} 標準入力の 1 行の id が文字でも数でもない",
+    ),
+    ("空の行は要求でない", " ", "ignore"),
   ]
   for c in cases {
     assert_eq((c.0, show_rpc(c.1)), (c.0, c.2))
   }
+  // UTF-8 で読めない行も parse error
+  assert_eq(
+    // 届く 1 行は区切りの改行を含まない（read_until）
+    show_rpc_bytes(b"{\"method\":\"\xff\"}"),
+    "{\"jsonrpc\":\"2.0\",\"error\":{\"code\":-32700,\"message\":\"Parse error\"}} 標準入力の 1 行を UTF-8 で読めない（14 バイト）",
+  )
 }
 
 ///|
@@ -1512,7 +1587,7 @@ test "utf8_text: チャネルの 1 行は UTF-8 で読み、読めない行は N
     assert_eq(utf8_text(c.0), c.1, msg=@debug.to_string(c.0))
   }
   assert_eq(
-    unreadable("標準入力の 1 行", b"\xff\xfe\n"),
-    "標準入力の 1 行を UTF-8 で読めないので捨てた（3 バイト）",
+    unreadable("標準入力の 1 行", b"\xff\xfe"),
+    "標準入力の 1 行を UTF-8 で読めない（2 バイト）",
   )
 }
