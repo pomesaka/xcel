@@ -126,9 +126,6 @@ fn fn_let(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
 /// FIXME: Excel は決まりに合わない LAMBDA を式として受け付けない。xcel は読めた式を評価して #VALUE! にしている。
 fn fn_lambda(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
   let n = args.length()
-  if n < 1 || n > 254 {
-    raise Fail(Value)
-  }
   let params : Array[Param] = []
   for i = 0; i < n - 1; i = i + 1 {
     // LET と違い "r" と "c" は断らない（MAKEARRAY の文書の例が LAMBDA(r,c,r*c) を使う）
@@ -212,8 +209,7 @@ fn bind_and_call(
 /// 根拠: ISOMITTED の文書「LAMBDA の値が省かれているかを調べ、TRUE か FALSE を返す」
 /// （https://support.microsoft.com/en-us/office/isomitted-function-831d6fbc-0f07-40c4-9c5b-9c73fd1d60c1）。
 /// FIXME: 名前でない引数を FALSE にしたのは文書に無い
-fn fn_isomitted(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
-  check_argc(args, 1, 1)
+fn fn_isomitted(args : Array[Expr], ctx : Ctx) -> Val {
   Scalar(Bool(args[0] is Name(n) && binding_of(ctx, n) is Some(Omitted)))
 }
 

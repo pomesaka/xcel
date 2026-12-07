@@ -232,7 +232,7 @@ fn new_column_names(taken : Array[TableColumn], count : Int32) -> Array[String] 
 /// - 列の削除: 消す列を表から外す。表の列が全部消えるなら断る
 /// - 帯の編集（セルの挿入と削除）は、表のセルを動かすなら断る。Excel も「テーブル内のセルを移動しようとしている」で断る
 ///
-/// 計算列と集計の式の綴りは、行の編集の計画（Sheet::plan_line_edit）が Table::calculated_base を基準に書き換える。
+/// 計算列と集計の式の綴りは、行の編集の計画（Sheet::plan_lines）が Table::calculated_base を基準に書き換える。
 /// FIXME: 見出しか集計の行の削除、データの行と列の全部の削除、表を丸ごと含む帯の編集は、Excel は受ける（未検証）。今は断る
 ///
 /// 表のオートフィルターは、範囲を Table::inner_after で、条件の列を filter_col_after で動かす（xlsx の保存が部品の
@@ -268,18 +268,15 @@ priv enum CalculatedBase {
 }
 
 ///|
-/// t は編集の前、x は編集の後（Table::after_edit）の表。moves は表のシートの行を動かす編集か。
+/// t は編集の前、x は編集の後（Table::after_edit）の表。edit は表のシートの行を動かす編集。
 /// FIXME: 最初のデータの行への挿入（Inserted）は、データの行より上を相対で指す参照（前の行との差など）が、
 /// 元の最初のデータの行から見た位置のまま足した行へ写る。Excel が計算列の式をどう直すかは文書で確かめられなかった
 fn Table::calculated_base(
   t : Table,
   x : Table,
   edit : LineEdit,
-  moves : Bool,
 ) -> CalculatedBase {
-  guard moves && edit.axis() is Rows && edit.across() is Whole else {
-    return Before(0)
-  }
+  guard edit.axis() is Rows && edit.across() is Whole else { return Before(0) }
   let old_first = t.range.start.row + t.header_rows
   let new_first = x.range.start.row + x.header_rows
   match edit.cell_before({ row: new_first, col: x.range.start.col, }) {
@@ -296,7 +293,7 @@ pub fn Table::moves_calculated_base(
   after : Table,
   edit : LineEdit,
 ) -> Bool {
-  !(self.calculated_base(after, edit, true) is Before(0))
+  !(self.calculated_base(after, edit) is Before(0))
 }
 
 ///|
@@ -426,14 +423,19 @@ fn Table::after_edit_shape(self : Table, e : LineEdit) -> Result[Table, String] 
 }
 
 ///|
-/// 行と列の編集で動かした表に入れ替え、足した列（前の表に無い名前の列）の見出しのセルに名前を書く。
+/// 行と列の編集で動かした表 after（編集の前の表 before と同じ並び）の、足した列（前の表に無い名前の列）の
+/// 見出しのセルに名前を書く。
 /// 見出しのセルの文字と列の名前は同じでなければならない（[MS-OI29500] 18.5.1.3）。
-fn Sheet::set_tables_after_edit(self : Sheet, tables : Array[Table]) -> Unit {
-  for i, t in tables {
+fn Sheet::write_added_headers(
+  self : Sheet,
+  before : Array[Table],
+  after : Array[Table],
+) -> Unit {
+  for i, t in after {
     guard t.header_rows > 0 else { continue }
-    let before = self.tables[i]
+    let old = before[i]
     for k, c in t.columns {
-      if before.column_index(c.name) is Some(_) {
+      if old.column_index(c.name) is Some(_) {
         continue
       }
       let at = { row: t.range.start.row, col: t.range.start.col + k, }
@@ -445,8 +447,6 @@ fn Sheet::set_tables_after_edit(self : Sheet, tables : Array[Table]) -> Unit {
       self.set(at, cell) |> ignore
     }
   }
-  self.tables.clear()
-  self.tables.append(tables)
 }
 
 ///|
@@ -587,9 +587,8 @@ pub fn Workbook::rename_table_column(
   }
   let lower = t.name.to_lower()
   let placed = column_placed(st, rewrite)
-  let report = { rewritten: [], }
-  match self.rewrite_all(rewrite.unplaced, None, report, placed~) {
-    Ok(_) => ()
+  let rewritten = match self.rewrite_all(rewrite.unplaced, None, placed~) {
+    Ok(r) => r
     Err(UnreadableFormula(at, f)) =>
       return Err(
         InvalidTable(
@@ -601,7 +600,7 @@ pub fn Workbook::rename_table_column(
   }
   // rewrite_all は表の列の名前を変えないので、ここで変え、見出しのセルにも書く
   guard sheet.tables.search_by(u => u.name.to_lower() == lower) is Some(ti) else {
-    return Ok(report.rewritten)
+    return Ok(rewritten)
   }
   let now = sheet.tables[ti]
   let columns = now.columns.copy()
@@ -615,7 +614,7 @@ pub fn Workbook::rename_table_column(
     }
     sheet.set(at, cell) |> ignore
   }
-  Ok(report.rewritten)
+  Ok(rewritten)
 }
 
 ///|
@@ -685,6 +684,8 @@ pub fn Workbook::check_column_deletes(
 /// 表の中への挿入だけが表のデータの行を足す（Table::after_edit）ので、足した行が編集の後の表のデータの行にあれば書く。
 /// FIXME: 計算列に、計算列の式と違う式か値の例外のセルがあっても書く。Excel が例外のある列の足した行に
 /// 計算列の式を入れるかは文書で確かめていない
+/// FIXME: 計算列を書く段を EditPlan に入れ、commit を断らない形にする（公開の薄い関数を消すときに一緒に）。
+/// 今の Err には、計画を通った挿入からは届かない（計画が同じ綴りを同じ読み方で先に読んで断る）
 pub fn Workbook::fill_calculated_rows(
   self : Workbook,
   sheet : String,

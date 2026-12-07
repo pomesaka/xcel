@@ -1,6 +1,6 @@
 ///|
 /// 乱数（RAND、RANDBETWEEN、RANDARRAY）と行列の関数（MMULT、MDETERM、MINVERSE、MUNIT）。
-/// 乱数の関数は揮発性で、refs.mbt の volatile_functions にある。
+/// 乱数の関数は揮発性で、仕様の volatility が Always。
 /// 根拠: RAND の文書「0 以上 1 未満の一様な乱数」（https://support.microsoft.com/en-us/office/rand-function-4cbfa695-8869-4788-8d90-021ea9f5be73、
 /// 2026-12-06 に読んだ）。行列の関数は VBA の WorksheetFunction の文書（https://learn.microsoft.com/en-us/office/vba/api/excel.worksheetfunction.mmult
 /// など、2026-12-06 に読んだ）の Remarks による。RANDARRAY の文書は読めなかった（support.microsoft.com が 403 を返した）。
@@ -10,25 +10,36 @@
 let rand_source : @random.Rand = @random.Rand()
 
 ///|
-/// matrix.mbt の関数を呼ぶ。名前が無ければ None。
-fn dispatch_matrix(
-  name : String,
-  args : Array[Expr],
-  ctx : Ctx,
-) -> Val? raise Fail {
-  let v = match name {
-    "RAND" => {
-      check_argc(args, 0, 0)
-      num(rand_source.double())
-    }
-    "RANDBETWEEN" => {
-      check_argc(args, 2, 2)
-      let (lo, hi) = int_bounds(num_arg(args, 0, ctx), num_arg(args, 1, ctx))
-      num(rand_between(lo, hi))
-    }
-    "RANDARRAY" => fn_randarray(args, ctx)
-    "MMULT" => {
-      check_argc(args, 2, 2)
+/// matrix.mbt の関数の仕様。
+fn matrix_specs() -> Array[FnSpec] {
+  [
+    spec(
+      "RAND",
+      Documented([]),
+      (_, _) => num(rand_source.double()),
+      volatility=Always,
+      varies_by_cell=true,
+    ),
+    spec(
+      "RANDBETWEEN",
+      Documented(["bottom", "top"]),
+      (args, ctx) => {
+        let (lo, hi) = int_bounds(num_arg(args, 0, ctx), num_arg(args, 1, ctx))
+        num(rand_between(lo, hi))
+      },
+      volatility=Always,
+      toolpak=true,
+      varies_by_cell=true,
+    ),
+    spec(
+      "RANDARRAY",
+      Documented(["[rows]", "[columns]", "[min]", "[max]", "[whole_number]"]),
+      (args, ctx) => fn_randarray(args, ctx),
+      prefix=Xlfn,
+      volatility=Always,
+      varies_by_cell=true,
+    ),
+    spec("MMULT", Documented(["array1", "array2"]), (args, ctx) => {
       let a = matrix_arg(args, 0, ctx)
       let b = matrix_arg(args, 1, ctx)
       if a[0].length() != b.length() {
@@ -44,34 +55,34 @@ fn dispatch_matrix(
         })
       })
       array_result(out)
-    }
-    "MDETERM" => {
-      check_argc(args, 1, 1)
+    }),
+    spec("MDETERM", Documented(["array"]), (args, ctx) => {
       num(determinant(square_arg(args, 0, ctx)))
-    }
-    "MINVERSE" => {
-      check_argc(args, 1, 1)
+    }),
+    spec("MINVERSE", Documented(["array"]), (args, ctx) => {
       let inv = inverse(square_arg(args, 0, ctx))
       array_result(inv.map(row => row.map(x => @core.Value::Number(x))))
-    }
-    "MUNIT" => {
-      // FIXME: dimension が 0 以下の #VALUE! は、文書が読めず、実機で確かめていない
-      check_argc(args, 1, 1)
-      let d = int_arg(args, 0, ctx)
-      if d <= 0 || d > @core.MAX_COLS {
-        raise Fail(Value)
-      }
-      array_result(
-        Array::makei(d, i => {
-          Array::makei(d, j => {
-            @core.Value::Number(if i == j { 1.0 } else { 0.0 })
-          })
-        }),
-      )
-    }
-    _ => return None
-  }
-  Some(v)
+    }),
+    spec(
+      "MUNIT",
+      Documented(["dimension"]),
+      (args, ctx) => {
+        // FIXME: dimension が 0 以下の #VALUE! は、文書が読めず、実機で確かめていない
+        let d = int_arg(args, 0, ctx)
+        if d <= 0 || d > @core.MAX_COLS {
+          raise Fail(Value)
+        }
+        array_result(
+          Array::makei(d, i => {
+            Array::makei(d, j => {
+              @core.Value::Number(if i == j { 1.0 } else { 0.0 })
+            })
+          }),
+        )
+      },
+      prefix=Xlfn,
+    ),
+  ]
 }
 
 ///|
@@ -97,7 +108,6 @@ fn rand_between(lo : Double, hi : Double) -> Double {
 /// FIXME: 次のエラーの条件は、文書が読めず、実機で確かめていない。rows か columns が負なら #VALUE!、0 なら #CALC!
 /// （SEQUENCE と同じにした）、min が max より大きければ #VALUE!、integer が真で min か max が整数でなければ #VALUE!。
 fn fn_randarray(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
-  check_argc(args, 0, 5)
   let h = opt_num(args, 0, 1.0, ctx).floor()
   let w = opt_num(args, 1, 1.0, ctx).floor()
   let lo = opt_num(args, 2, 0.0, ctx)

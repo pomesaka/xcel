@@ -3,120 +3,216 @@
 /// 根拠は各関数の Microsoft の文書（関数ごとのコメントに URL を書く）。
 
 ///|
-/// stats.mbt の関数を呼ぶ。名前が無ければ None。
-fn dispatch_stats(
-  name : String,
-  args : Array[Expr],
-  ctx : Ctx,
-) -> Val? raise Fail {
-  let v = match name {
-    "VAR.S" | "VAR" => num(variance(numbers_of(args, ctx), sample=true))
-    "VAR.P" | "VARP" => num(variance(numbers_of(args, ctx), sample=false))
-    "STDEV.S" | "STDEV" =>
-      num(variance(numbers_of(args, ctx), sample=true).sqrt())
-    "STDEV.P" | "STDEVP" =>
-      num(variance(numbers_of(args, ctx), sample=false).sqrt())
-    "VARA" => num(variance(numbers_a(args, ctx), sample=true))
-    "VARPA" => num(variance(numbers_a(args, ctx), sample=false))
-    "STDEVA" => num(variance(numbers_a(args, ctx), sample=true).sqrt())
-    "STDEVPA" => num(variance(numbers_a(args, ctx), sample=false).sqrt())
-    "AVERAGEA" => {
-      let xs = numbers_a(args, ctx)
-      if xs.length() == 0 {
-        raise Fail(Div0)
-      }
-      num(mean(xs))
-    }
-    "MAXA" | "MINA" => {
-      let xs = numbers_a(args, ctx)
-      let mut acc : Double? = None
-      for x in xs {
-        acc = match acc {
-          None => Some(x)
-          Some(a) =>
-            Some(
-              if name == "MINA" {
-                @cmp.minimum(a, x)
-              } else {
-                @cmp.maximum(a, x)
-              },
-            )
+/// stats.mbt の関数の仕様。
+fn stats_specs() -> Array[FnSpec] {
+  [
+    spec(
+      "VAR.S",
+      Documented(["number1", "[number2]", "..."]),
+      fn_var_s,
+      prefix=Xlfn,
+    ),
+    spec(
+      "VAR",
+      Documented(["number1", "[number2]", "..."]),
+      fn_var_s,
+      accepts_3d=true,
+    ),
+    spec(
+      "VAR.P",
+      Documented(["number1", "[number2]", "..."]),
+      fn_var_p,
+      prefix=Xlfn,
+    ),
+    spec(
+      "VARP",
+      Documented(["number1", "[number2]", "..."]),
+      fn_var_p,
+      accepts_3d=true,
+    ),
+    spec(
+      "STDEV.S",
+      Documented(["number1", "[number2]", "..."]),
+      fn_stdev_s,
+      prefix=Xlfn,
+    ),
+    spec(
+      "STDEV",
+      Documented(["number1", "[number2]", "..."]),
+      fn_stdev_s,
+      accepts_3d=true,
+    ),
+    spec(
+      "STDEV.P",
+      Documented(["number1", "[number2]", "..."]),
+      fn_stdev_p,
+      prefix=Xlfn,
+    ),
+    spec(
+      "STDEVP",
+      Documented(["number1", "[number2]", "..."]),
+      fn_stdev_p,
+      accepts_3d=true,
+    ),
+    spec(
+      "VARA",
+      Documented(["value1", "[value2]", "..."]),
+      (args, ctx) => num(variance(numbers_a(args, ctx), sample=true)),
+      accepts_3d=true,
+    ),
+    spec(
+      "VARPA",
+      Documented(["value1", "[value2]", "..."]),
+      (args, ctx) => num(variance(numbers_a(args, ctx), sample=false)),
+      accepts_3d=true,
+    ),
+    spec(
+      "STDEVA",
+      Documented(["value1", "[value2]", "..."]),
+      (args, ctx) => num(variance(numbers_a(args, ctx), sample=true).sqrt()),
+      accepts_3d=true,
+    ),
+    spec(
+      "STDEVPA",
+      Documented(["value1", "[value2]", "..."]),
+      (args, ctx) => num(variance(numbers_a(args, ctx), sample=false).sqrt()),
+      accepts_3d=true,
+    ),
+    spec(
+      "AVERAGEA",
+      Documented(["value1", "[value2]", "..."]),
+      (args, ctx) => {
+        let xs = numbers_a(args, ctx)
+        if xs.length() == 0 {
+          raise Fail(Div0)
         }
-      }
-      num(acc.unwrap_or(0.0))
-    }
-    "MODE.SNGL" | "MODE" => {
-      let modes = modes_of(mode_numbers(args, ctx))
-      guard modes.get(0) is Some(m) else { raise Fail(NA) }
-      num(m)
-    }
-    "MODE.MULT" => {
-      let modes = modes_of(mode_numbers(args, ctx))
-      if modes.length() == 0 {
-        raise Fail(NA)
-      }
-      Arr(modes.map(m => [Number(m)]))
-    }
-    "RANK" => fn_rank(args, ctx)
-    "RANK.AVG" => fn_rank_avg(args, ctx)
-    // k を先に読み、配列のエラー、k の範囲の順に断る（k_then_sorted の根拠）
-    "PERCENTILE.INC" | "PERCENTILE" => {
-      let (k, xs) = k_then_sorted(args, ctx)
-      num(percentile_inc(xs, k))
-    }
-    "PERCENTILE.EXC" => {
-      let (k, xs) = k_then_sorted(args, ctx)
-      num(percentile_exc(xs, k))
-    }
-    "QUARTILE.INC" | "QUARTILE" => {
-      let (q, xs) = k_then_sorted(args, ctx)
-      let q = q.floor()
-      if q < 0.0 || q > 4.0 {
-        raise Fail(Num)
-      }
-      num(percentile_inc(xs, q / 4.0))
-    }
-    "QUARTILE.EXC" => {
-      let (q, xs) = k_then_sorted(args, ctx)
-      let q = q.floor()
-      if q <= 0.0 || q >= 4.0 {
-        raise Fail(Num)
-      }
-      num(percentile_exc(xs, q / 4.0))
-    }
-    "PERCENTRANK.INC" | "PERCENTRANK" => fn_percentrank(false, args, ctx)
-    "PERCENTRANK.EXC" => fn_percentrank(true, args, ctx)
-    "GEOMEAN" => {
+        num(mean(xs))
+      },
+      accepts_3d=true,
+    ),
+    spec(
+      "MAXA",
+      Documented(["value1", "[value2]", "..."]),
+      (args, ctx) => fn_maxa_mina(is_mina=false, args, ctx),
+      accepts_3d=true,
+    ),
+    spec(
+      "MINA",
+      Documented(["value1", "[value2]", "..."]),
+      (args, ctx) => fn_maxa_mina(is_mina=true, args, ctx),
+      accepts_3d=true,
+    ),
+    spec(
+      "MODE.SNGL",
+      Documented(["number1", "[number2]", "..."]),
+      fn_mode_sngl,
+      prefix=Xlfn,
+    ),
+    spec("MODE", Documented(["number1", "[number2]", "..."]), fn_mode_sngl),
+    spec(
+      "MODE.MULT",
+      Documented(["number1", "[number2]", "..."]),
+      (args, ctx) => {
+        let modes = modes_of(mode_numbers(args, ctx))
+        if modes.length() == 0 {
+          raise Fail(NA)
+        }
+        Arr(modes.map(m => [Number(m)]))
+      },
+      prefix=Xlfn,
+    ),
+    spec("RANK", Documented(["number", "ref", "[order]"]), (args, ctx) => {
+      fn_rank(args, ctx)
+    }),
+    spec(
+      "RANK.AVG",
+      Documented(["number", "ref", "[order]"]),
+      (args, ctx) => fn_rank_avg(args, ctx),
+      prefix=Xlfn,
+    ),
+    spec(
+      "PERCENTILE.INC",
+      Documented(["array", "k"]),
+      fn_percentile_inc,
+      prefix=Xlfn,
+    ),
+    spec("PERCENTILE", Documented(["array", "k"]), fn_percentile_inc),
+    spec(
+      "PERCENTILE.EXC",
+      Documented(["array", "k"]),
+      (args, ctx) => {
+        let (k, xs) = k_then_sorted(args, ctx)
+        num(percentile_exc(xs, k))
+      },
+      prefix=Xlfn,
+    ),
+    spec(
+      "QUARTILE.INC",
+      Documented(["array", "quart"]),
+      fn_quartile_inc,
+      prefix=Xlfn,
+    ),
+    spec("QUARTILE", Documented(["array", "quart"]), fn_quartile_inc),
+    spec(
+      "QUARTILE.EXC",
+      Documented(["array", "quart"]),
+      (args, ctx) => {
+        let (q, xs) = k_then_sorted(args, ctx)
+        let q = q.floor()
+        if q <= 0.0 || q >= 4.0 {
+          raise Fail(Num)
+        }
+        num(percentile_exc(xs, q / 4.0))
+      },
+      prefix=Xlfn,
+    ),
+    spec(
+      "PERCENTRANK.INC",
+      Documented(["array", "x", "[significance]"]),
+      fn_percentrank_inc,
+      prefix=Xlfn,
+    ),
+    spec(
+      "PERCENTRANK",
+      Documented(["array", "x", "[significance]"]),
+      fn_percentrank_inc,
+    ),
+    spec(
+      "PERCENTRANK.EXC",
+      Documented(["array", "x", "[significance]"]),
+      (args, ctx) => fn_percentrank(true, args, ctx),
+      prefix=Xlfn,
+    ),
+    spec("GEOMEAN", Documented(["number1", "[number2]", "..."]), (args, ctx) => {
       let xs = numbers_of(args, ctx)
       if xs.length() == 0 || xs.iter().any(x => x <= 0.0) {
         raise Fail(Num)
       }
       num(@math.exp(mean(xs.map(x => @math.ln(x)))))
-    }
-    "HARMEAN" => {
+    }),
+    spec("HARMEAN", Documented(["number1", "[number2]", "..."]), (args, ctx) => {
       let xs = numbers_of(args, ctx)
       if xs.length() == 0 || xs.iter().any(x => x <= 0.0) {
         raise Fail(Num)
       }
       num(xs.length().to_double() / sum_of(xs.map(x => 1.0 / x)))
-    }
-    "DEVSQ" => {
+    }),
+    spec("DEVSQ", Documented(["number1", "[number2]", "..."]), (args, ctx) => {
       let xs = numbers_of(args, ctx)
       if xs.length() == 0 {
         raise Fail(Num)
       }
       num(sum_sq_dev(xs))
-    }
-    "AVEDEV" => {
+    }),
+    spec("AVEDEV", Documented(["number1", "[number2]", "..."]), (args, ctx) => {
       let xs = numbers_of(args, ctx)
       if xs.length() == 0 {
         raise Fail(Num)
       }
       let m = mean(xs)
       num(mean(xs.map(x => (x - m).abs())))
-    }
-    "TRIMMEAN" => {
-      check_argc(args, 2, 2)
+    }),
+    spec("TRIMMEAN", Documented(["array", "percent"]), (args, ctx) => {
       let xs = sorted_numbers(args, ctx)
       let p = num_arg(args, 1, ctx)
       if p < 0.0 || p >= 1.0 || xs.length() == 0 {
@@ -125,9 +221,8 @@ fn dispatch_stats(
       // 根拠: TRIMMEAN の文書「外す数は 2 の倍数に切り捨て、上と下から同じ数を外す」
       let k = (xs.length().to_double() * p / 2.0).floor().to_int()
       num(mean(xs[k:xs.length() - k].to_owned()))
-    }
-    "STANDARDIZE" => {
-      check_argc(args, 3, 3)
+    }),
+    spec("STANDARDIZE", Documented(["x", "mean", "standard_dev"]), (args, ctx) => {
       let x = num_arg(args, 0, ctx)
       let m = num_arg(args, 1, ctx)
       let sd = num_arg(args, 2, ctx)
@@ -135,8 +230,8 @@ fn dispatch_stats(
         raise Fail(Num)
       }
       num((x - m) / sd)
-    }
-    "KURT" => {
+    }),
+    spec("KURT", Documented(["number1", "[number2]", "..."]), (args, ctx) => {
       let xs = numbers_of(args, ctx)
       let n = xs.length().to_double()
       if xs.length() < 4 {
@@ -152,47 +247,43 @@ fn dispatch_stats(
         n * (n + 1.0) / ((n - 1.0) * (n - 2.0) * (n - 3.0)) * s4 -
         3.0 * (n - 1.0) * (n - 1.0) / ((n - 2.0) * (n - 3.0)),
       )
-    }
-    "SKEW" | "SKEW.P" => {
-      let xs = numbers_of(args, ctx)
-      let n = xs.length().to_double()
-      let sample = name == "SKEW"
-      if xs.length() < (if sample { 3 } else { 1 }) {
-        raise Fail(Div0)
-      }
-      let s = variance(xs, sample~).sqrt()
-      if s == 0.0 {
-        raise Fail(Div0)
-      }
-      let m = mean(xs)
-      let s3 = sum_of(xs.map(x => @math.pow((x - m) / s, 3.0)))
-      num(if sample { n / ((n - 1.0) * (n - 2.0)) * s3 } else { s3 / n })
-    }
-    "CORREL" | "PEARSON" => {
-      let (xs, ys) = pairs(args, ctx)
-      num(correl(xs, ys))
-    }
-    "RSQ" => {
+    }),
+    spec("SKEW", Documented(["number1", "[number2]", "..."]), (args, ctx) => {
+      fn_skewness(sample=true, args, ctx)
+    }),
+    spec(
+      "SKEW.P",
+      Documented(["number 1", "[number 2]", "..."]),
+      (args, ctx) => fn_skewness(sample=false, args, ctx),
+      prefix=Xlfn,
+    ),
+    spec("CORREL", Documented(["array1", "array2"]), fn_correl),
+    spec("PEARSON", Documented(["array1", "array2"]), fn_correl),
+    spec("RSQ", Documented(["known_y's", "known_x's"]), (args, ctx) => {
       let (ys, xs) = pairs(args, ctx)
       let r = correl(xs, ys)
       num(r * r)
-    }
-    "SLOPE" => {
+    }),
+    spec("SLOPE", Documented(["known_y's", "known_x's"]), (args, ctx) => {
       let (ys, xs) = pairs(args, ctx)
       num(slope(xs, ys))
-    }
-    "INTERCEPT" => {
+    }),
+    spec("INTERCEPT", Documented(["known_y's", "known_x's"]), (args, ctx) => {
       let (ys, xs) = pairs(args, ctx)
       num(mean(ys) - slope(xs, ys) * mean(xs))
-    }
-    "FORECAST.LINEAR" | "FORECAST" => {
-      check_argc(args, 3, 3)
-      let x = num_arg(args, 0, ctx)
-      let (ys, xs) = pairs(args[1:].to_owned(), ctx)
-      let b = slope(xs, ys)
-      num(mean(ys) - b * mean(xs) + b * x)
-    }
-    "STEYX" => {
+    }),
+    spec(
+      "FORECAST.LINEAR",
+      Documented(["x", "known_y's", "known_x's"]),
+      fn_forecast_linear,
+      prefix=Xlfn,
+    ),
+    spec(
+      "FORECAST",
+      Documented(["x", "known_y's", "known_x's"]),
+      fn_forecast_linear,
+    ),
+    spec("STEYX", Documented(["known_y's", "known_x's"]), (args, ctx) => {
       let (ys, xs) = pairs(args, ctx)
       let n = xs.length()
       if n < 3 {
@@ -205,20 +296,150 @@ fn dispatch_stats(
         raise Fail(Div0)
       }
       num(((syy - sxy * sxy / sxx) / (n - 2).to_double()).sqrt())
+    }),
+    spec(
+      "COVARIANCE.P",
+      Documented(["array1", "array2"]),
+      (args, ctx) => fn_covariance(sample=false, args, ctx),
+      prefix=Xlfn,
+    ),
+    spec("COVAR", Documented(["array1", "array2"]), (args, ctx) => {
+      fn_covariance(sample=false, args, ctx)
+    }),
+    spec(
+      "COVARIANCE.S",
+      Documented(["array1", "array2"]),
+      (args, ctx) => fn_covariance(sample=true, args, ctx),
+      prefix=Xlfn,
+    ),
+    spec("FREQUENCY", Documented(["data_array", "bins_array"]), (args, ctx) => {
+      fn_frequency(args, ctx)
+    }),
+  ]
+}
+
+///|
+/// VAR.S、VAR。
+fn fn_var_s(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
+  num(variance(numbers_of(args, ctx), sample=true))
+}
+
+///|
+/// VAR.P、VARP。
+fn fn_var_p(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
+  num(variance(numbers_of(args, ctx), sample=false))
+}
+
+///|
+/// STDEV.S、STDEV。
+fn fn_stdev_s(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
+  num(variance(numbers_of(args, ctx), sample=true).sqrt())
+}
+
+///|
+/// STDEV.P、STDEVP。
+fn fn_stdev_p(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
+  num(variance(numbers_of(args, ctx), sample=false).sqrt())
+}
+
+///|
+/// MAXA、MINA。
+fn fn_maxa_mina(
+  is_mina~ : Bool,
+  args : Array[Expr],
+  ctx : Ctx,
+) -> Val raise Fail {
+  let xs = numbers_a(args, ctx)
+  let mut acc : Double? = None
+  for x in xs {
+    acc = match acc {
+      None => Some(x)
+      Some(a) =>
+        Some(if is_mina { @cmp.minimum(a, x) } else { @cmp.maximum(a, x) })
     }
-    "COVARIANCE.P" | "COVAR" | "COVARIANCE.S" => {
-      let (xs, ys) = pairs(args, ctx)
-      let n = xs.length()
-      let sample = name == "COVARIANCE.S"
-      if n == 0 || (sample && n < 2) {
-        raise Fail(Div0)
-      }
-      num(sum_cross_dev(xs, ys) / (if sample { n - 1 } else { n }).to_double())
-    }
-    "FREQUENCY" => fn_frequency(args, ctx)
-    _ => return None
   }
-  Some(v)
+  num(acc.unwrap_or(0.0))
+}
+
+///|
+/// MODE.SNGL、MODE。
+fn fn_mode_sngl(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
+  let modes = modes_of(mode_numbers(args, ctx))
+  guard modes.get(0) is Some(m) else { raise Fail(NA) }
+  num(m)
+}
+
+///|
+/// PERCENTILE.INC、PERCENTILE。
+/// k を先に読み、配列のエラー、k の範囲の順に断る（k_then_sorted の根拠）
+fn fn_percentile_inc(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
+  let (k, xs) = k_then_sorted(args, ctx)
+  num(percentile_inc(xs, k))
+}
+
+///|
+/// QUARTILE.INC、QUARTILE。
+fn fn_quartile_inc(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
+  let (q, xs) = k_then_sorted(args, ctx)
+  let q = q.floor()
+  if q < 0.0 || q > 4.0 {
+    raise Fail(Num)
+  }
+  num(percentile_inc(xs, q / 4.0))
+}
+
+///|
+/// PERCENTRANK.INC、PERCENTRANK。
+fn fn_percentrank_inc(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
+  fn_percentrank(false, args, ctx)
+}
+
+///|
+/// SKEW、SKEW.P。
+fn fn_skewness(sample~ : Bool, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
+  let xs = numbers_of(args, ctx)
+  let n = xs.length().to_double()
+  if xs.length() < (if sample { 3 } else { 1 }) {
+    raise Fail(Div0)
+  }
+  let s = variance(xs, sample~).sqrt()
+  if s == 0.0 {
+    raise Fail(Div0)
+  }
+  let m = mean(xs)
+  let s3 = sum_of(xs.map(x => @math.pow((x - m) / s, 3.0)))
+  num(if sample { n / ((n - 1.0) * (n - 2.0)) * s3 } else { s3 / n })
+}
+
+///|
+/// CORREL、PEARSON。
+fn fn_correl(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
+  let (xs, ys) = pairs(args, ctx)
+  num(correl(xs, ys))
+}
+
+///|
+/// FORECAST.LINEAR、FORECAST。
+fn fn_forecast_linear(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
+  let x = num_arg(args, 0, ctx)
+  let (ys, xs) = pairs(args[1:].to_owned(), ctx)
+  let b = slope(xs, ys)
+  num(mean(ys) - b * mean(xs) + b * x)
+}
+
+///|
+/// COVARIANCE.P、COVAR、COVARIANCE.S。
+fn fn_covariance(
+  sample~ : Bool,
+  args : Array[Expr],
+  ctx : Ctx,
+) -> Val raise Fail {
+  let (xs, ys) = pairs(args, ctx)
+  let n = xs.length()
+  if n == 0 || (sample && n < 2) {
+    raise Fail(Div0)
+  }
+  num(sum_cross_dev(xs, ys) / (if sample { n - 1 } else { n }).to_double())
 }
 
 ///|
@@ -304,7 +525,6 @@ fn k_then_sorted(
   args : Array[Expr],
   ctx : Ctx,
 ) -> (Double, Array[Double]) raise Fail {
-  check_argc(args, 2, 2)
   let k = num_arg(args, 1, ctx)
   (k, sorted_numbers(args, ctx))
 }
@@ -379,7 +599,6 @@ fn fn_percentrank(
   args : Array[Expr],
   ctx : Ctx,
 ) -> Val raise Fail {
-  check_argc(args, 2, 3)
   let xs = sorted_numbers(args, ctx)
   let x = num_arg(args, 1, ctx)
   let digits = if absent(args, 2) { 3 } else { int_arg(args, 2, ctx) }
@@ -424,7 +643,6 @@ fn fn_percentrank(
 /// RANK.AVG(number, ref, [order])。同じ数が並ぶときは、その順位の平均。
 /// 根拠: RANK.AVG の文書（https://support.microsoft.com/en-us/office/rank-avg-function-bd406a6f-eb38-4d73-aa8e-6d1c3c72e83a）。
 fn fn_rank_avg(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
-  check_argc(args, 2, 3)
   let x = num_arg(args, 0, ctx)
   let (s, r) = ref_arg(args, 1, ctx)
   let r = clip(ctx, s, r)
@@ -456,7 +674,6 @@ fn pairs(
   args : Array[Expr],
   ctx : Ctx,
 ) -> (Array[Double], Array[Double]) raise Fail {
-  check_argc(args, 2, 2)
   let a = grid_arg(args, 0, ctx).iter().flat_map(r => r.iter()).collect()
   let b = grid_arg(args, 1, ctx).iter().flat_map(r => r.iter()).collect()
   if a.length() != b.length() {
@@ -515,7 +732,6 @@ fn slope(xs : Array[Double], ys : Array[Double]) -> Double raise Fail {
 /// Excel が保存した値（空のセルの bins で、0 以下の数と 0 より大きい数の 2 行）で確かめた。
 /// FIXME: bins が文字だけのときも同じかは確かめていない
 fn fn_frequency(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
-  check_argc(args, 2, 2)
   let data = numbers_of(args[0:1].to_owned(), ctx)
   let bins = match numbers_of(args[1:2].to_owned(), ctx) {
     [] => [0.0]

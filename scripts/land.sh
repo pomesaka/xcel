@@ -6,6 +6,12 @@
 # 担当がファイルを書いている最中だと、同じ変更が2つに分かれる（divergent）。マージなら担当のコミットを書き換えない。
 set -eu
 cd "$(dirname "$0")/.."
+# 既定のワークスペース（.git のある場所）では動かさない。jj を打つと git の HEAD が動き、ほかのワークスペースの作業コピーの親が
+# 付け替わる。PM 用のワークスペースへの cd を打ち間違えて、ここで取り込みを始めたことがある（2026-12-07）
+if [ -e .git ]; then
+  echo "land: 既定のワークスペースでは動かさない。PM 用のワークスペース（pm-land）の scripts/land.sh を打つ" >&2
+  exit 1
+fi
 rev="$1"
 if [ -z "$(jj log --no-graph -r "main..$rev" -T 'change_id.short()')" ]; then
   echo "land: $rev はもう main に入っている" >&2

@@ -7,6 +7,7 @@ pub const MAX_ROWS : Int32 = 1048576
 
 ///|
 /// セルの位置。row と col は 0 から数える（A1 は row=0, col=0）。
+/// Compare の順は行、列（欄の並びの順で derive が決める）。xlsx のセルの並べと top_left がこの順に頼るので、欄の順を変えない。
 #valtype
 #derive(Eq, Hash, Compare, Debug)
 pub(all) struct CellRef {

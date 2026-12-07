@@ -18,24 +18,15 @@ pub(all) struct SheetEditReport {
 }
 
 ///|
-/// 1 枚のシートの式（セル、条件付き書式、入力規則）を rewrite で書き換える。行は動かさない。
+/// 1 枚のシートの式（セル、条件付き書式、入力規則、表）を rewrite で書き換える。行は動かさない。
 /// 綴りの変わったセルを返す。読めない式があれば、シートを変えずに断る。
-/// 行の編集の計画（plan_line_edit）を、動かすシートの無い編集として使う。シートの名前は 1 文字以上なので、
-/// edited の "" はどのシートにも当たらず、edit は使われない。
 pub fn Sheet::rewrite_formulas(
   self : Sheet,
   rewrite : FormulaRewrite,
 ) -> Result[Array[CellRef], ModelError] {
-  let plan = self.plan_line_edit(
-    "",
-    Insert(axis=Rows, at=0, count=1, across=Whole),
-    rewrite,
-  ) catch {
-    EditRefused(e) => return Err(e)
-  }
-  let report = { rewritten: [], moved: [], shifted: [], }
-  self.commit_line_edit(plan, report)
-  Ok(report.rewritten.map(p => p.1))
+  let plan = self.plan_refs(rewrite) catch { EditRefused(e) => return Err(e) }
+  self.commit_change(plan)
+  Ok(plan.formulas().map(p => p.0))
 }
 
 ///|
@@ -55,7 +46,7 @@ pub fn names_after_sheet_delete(
 }
 
 ///|
-/// シートの編集を当てる。確かめてから一度に変えるので、断るときはブックを変えない。
+/// シートの編集を当てる（Workbook::apply の Sheet）。確かめてから一度に変えるので、断るときはブックを変えない。
 /// rewrite は名前の変更か削除で式の綴りを書き換える関数（@formula.sheet_edit_rewrite）。Add では使わない。
 /// 断るのは、名前が決まりに合わないか重なる、シートが無い、消すと見えるシートが無くなる、読めない式がある、のとき。
 pub fn Workbook::apply_sheet_edit(
@@ -63,38 +54,69 @@ pub fn Workbook::apply_sheet_edit(
   edit : SheetEdit,
   rewrite : FormulaRewrite,
 ) -> Result[SheetEditReport, ModelError] {
-  let report = { rewritten: [], }
+  self
+  .apply(Sheet(edit), { stay: rewrite, moving: rewrite, shift: None, })
+  .map(r => { rewritten: r.formulas.map(f => (f.sheet, f.at)), })
+}
+
+///|
+/// シートの編集の計画。同じ綴りへの名前の変更は何もしない（記録もしない）。
+fn Workbook::plan_sheet_edit(
+  self : Workbook,
+  edit : SheetEdit,
+  rw : Rewrites,
+) -> Result[Planned, ModelError] {
+  let untouched = self.sheets.map(_ => Untouched)
+  let plan = (
+    sheets : Array[SheetChange],
+    names : Array[DefinedName]?,
+    list : SheetListChange,
+    formulas : Array[FormulaChange],
+  ) => {
+    Apply({
+      edit: Sheet(edit),
+      sheets,
+      names,
+      list,
+      formulas,
+      moved: [],
+      changed: [],
+    })
+  }
   match edit {
-    Add(name~) if is_reserved_sheet_name(name) =>
-      return Err(InvalidSheetName(name))
-    Add(name~) =>
-      match self.add_sheet(Sheet::new(name)) {
-        Ok(_) => ()
-        Err(e) => return Err(e)
+    Add(name~) => {
+      if is_reserved_sheet_name(name) {
+        return Err(InvalidSheetName(name))
       }
+      self
+      .check_sheet_name(name, None)
+      .map(_ => plan(untouched, None, Add(name), []))
+    }
     Rename(from~, to~) => {
       guard self.find_index(from) is Some(i) else { return Err(NoSheet(from)) }
-      guard is_valid_sheet_name(to) && !is_reserved_sheet_name(to) else {
+      if is_reserved_sheet_name(to) {
         return Err(InvalidSheetName(to))
       }
-      // 同じ綴りへの変更は何もしない（記録もしない）
+      if self.check_sheet_name(to, Some(i)) is Err(e) {
+        return Err(e)
+      }
       if self.sheets[i].name == to {
-        return Ok(report)
+        return Ok(Noop)
       }
-      match self.find_index(to) {
-        Some(k) if k != i => return Err(DuplicateSheetName(to))
-        _ => ()
-      }
-      match self.rewrite_all(rewrite, None, report) {
-        Ok(_) => ()
-        Err(e) => return Err(e)
-      }
-      self.sheets[i].name = to
-      // 書き換えたセルの名前は、変える前の名前で記録したので直す
-      let old = from.to_lower()
-      for k, p in report.rewritten {
-        if p.0.to_lower() == old {
-          report.rewritten[k] = (to, p.1)
+      match self.plan_rewrite_all(rw.stay, None) {
+        Err(e) => Err(e)
+        Ok((names, sheets)) => {
+          // 名前を変えたシートの式は、変えた後の名前で報告する
+          let formulas = self
+            .changes_of(sheets, (_, at) => at)
+            .map(f => {
+              if f.sheet == self.sheets[i].name {
+                { ..f, sheet: to, }
+              } else {
+                f
+              }
+            })
+          Ok(plan(sheets, Some(names), Rename(i, to), formulas))
         }
       }
     }
@@ -105,52 +127,79 @@ pub fn Workbook::apply_sheet_edit(
         .any(s => s.name != self.sheets[i].name && s.visibility() is Visible) else {
         return Err(LastVisibleSheet(name))
       }
-      match self.rewrite_all(rewrite, Some(i), report) {
-        Ok(_) => ()
-        Err(e) => return Err(e)
+      match self.plan_rewrite_all(rw.stay, Some(i)) {
+        Err(e) => Err(e)
+        Ok((names, sheets)) =>
+          Ok(
+            plan(
+              sheets,
+              Some(names_after_sheet_delete(names, i)),
+              Remove(i),
+              self.changes_of(sheets, (_, at) => at),
+            ),
+          )
       }
-      self.sheets.remove(i) |> ignore
-      let names = names_after_sheet_delete(self.defined_names, i)
-      self.defined_names.clear()
-      self.defined_names.append(names)
     }
   }
-  self.sheet_edits.push((self.line_edits.length(), edit))
-  Ok(report)
+}
+
+///|
+/// シートの計画（シートの並びの順）の、書き換える式。シートの名前は今の名前、編集の前の番地は
+/// before_at（シートの位置と編集の後の番地から）で決める。
+fn Workbook::changes_of(
+  self : Workbook,
+  sheets : Array[SheetChange],
+  before_at : (Int32, CellRef) -> CellRef,
+) -> Array[FormulaChange] {
+  let out = []
+  for k, c in sheets {
+    let home = self.sheets[k].name
+    for p in c.formulas() {
+      let (at, f, before) = p
+      out.push({
+        sheet: home,
+        at,
+        before_sheet: home,
+        before_at: before_at(k, at),
+        before,
+        after: f.text,
+      })
+    }
+  }
+  out
 }
 
 ///|
 /// skip のほかの全部のシートの式と、定義された名前の式を rewrite で書き換える。どれかが読めなければ何も変えない。
-/// placed があれば、セルの式と表の式はそれで書く（plan_line_edit）。
+/// placed があれば、セルの式と表の式はそれで書く（plan_refs）。綴りの変わった式のセルを返す。
 fn Workbook::rewrite_all(
   self : Workbook,
   rewrite : FormulaRewrite,
   skip : Int32?,
-  report : SheetEditReport,
   placed? : PlacedRewrite,
-) -> Result[Unit, ModelError] {
-  let (names, plans) = match self.plan_rewrite_all(rewrite, skip, placed?) {
+) -> Result[Array[(String, CellRef)], ModelError] {
+  let (names, sheets) = match self.plan_rewrite_all(rewrite, skip, placed?) {
     Ok(p) => p
     Err(e) => return Err(e)
   }
-  let lines = { rewritten: [], moved: [], shifted: [], }
-  for p in plans {
-    p.0.commit_line_edit(p.1, lines)
+  let out = self.changes_of(sheets, (_, at) => at).map(f => (f.sheet, f.at))
+  for k, s in self.sheets {
+    s.commit_change(sheets[k])
   }
-  report.rewritten.append(lines.rewritten)
   self.defined_names.clear()
   self.defined_names.append(names)
-  Ok(())
+  Ok(out)
 }
 
 ///|
-/// rewrite_all の、ブックを変えずに書き換えた結果を作る所。名前の定義と、シートごとの計画。
+/// rewrite_all の、ブックを変えずに書き換えた結果を作る所。名前の定義と、シートごとの計画（シートの並びの順。
+/// skip のシートは Untouched）。
 fn Workbook::plan_rewrite_all(
   self : Workbook,
   rewrite : FormulaRewrite,
   skip : Int32?,
   placed? : PlacedRewrite,
-) -> Result[(Array[DefinedName], Array[(Sheet, SheetPlan)]), ModelError] {
+) -> Result[(Array[DefinedName], Array[SheetChange]), ModelError] {
   let names = match
     rewrite_defined_names(
       self.defined_names,
@@ -160,33 +209,18 @@ fn Workbook::plan_rewrite_all(
     Ok(n) => n
     Err(e) => return Err(e)
   }
-  let plans = []
+  let sheets = []
   for k, s in self.sheets {
     if skip == Some(k) {
+      sheets.push(Untouched)
       continue
     }
-    match
-      (Ok(
-        s.plan_line_edit(
-          "",
-          Insert(axis=Rows, at=0, count=1, across=Whole),
-          rewrite,
-          placed?,
-        ),
-      ) catch {
-        EditRefused(e) => Err(e)
-      }) {
-      Ok(p) => plans.push((s, p))
-      Err(e) => return Err(e)
+    let c = s.plan_refs(rewrite, placed?) catch {
+      EditRefused(e) => return Err(e)
     }
+    sheets.push(c)
   }
-  Ok((names, plans))
-}
-
-///|
-/// これまでに当てたシートの編集と、その時点で当ててあった行の編集の数（line_edits の先頭から）。当てた順。
-pub fn Workbook::sheet_edits(self : Workbook) -> Array[(Int32, SheetEdit)] {
-  self.sheet_edits.copy()
+  Ok((names, sheets))
 }
 
 ///|

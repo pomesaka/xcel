@@ -593,10 +593,9 @@ pub(all) struct LineEditReport {
 }
 
 ///|
-/// ブックの行の編集。sheet のシートの行を動かし、ブック中の式の参照をずらす。
-/// 確かめてから一度に変えるので、断るときはブックを変えない。断るのは、シートが無い、編集が範囲の外、
-/// 配列数式の範囲を切る、値か式のあるセルが挿入でシートの端の外へ出る、読めない式がある、のとき。
-/// 編集は記録し（line_edits）、xlsx の書き戻しが、開いたときの部品に同じ編集を当て直すのに使う。
+/// ブックの行の編集（Workbook::apply の Lines）。sheet のシートの行を動かし、ブック中の式の参照をずらす。
+/// 断るのは、シートが無い、編集が範囲の外、配列数式の範囲を切る、値か式のあるセルが挿入でシートの端の外へ出る、
+/// 読めない式がある、のとき。
 pub fn Workbook::apply_line_edit(
   self : Workbook,
   sheet : String,
@@ -604,57 +603,77 @@ pub fn Workbook::apply_line_edit(
   rewrite : FormulaRewrite,
   shift? : FormulaShift,
 ) -> Result[LineEditReport, ModelError] {
-  self.line_edit_with_plans(sheet, edit, rewrite, shift?).map(p => p.0)
+  self
+  .apply(Lines(sheet, edit), { stay: rewrite, moving: rewrite, shift, })
+  .map(r => r.lines_report())
 }
 
 ///|
-/// apply_line_edit の本体。当てた計画も返す（削除の控えが、式の前の綴りを読むのに使う）。
-fn Workbook::line_edit_with_plans(
+/// 今の行の編集の報告の形。
+fn EditReport::lines_report(self : EditReport) -> LineEditReport {
+  {
+    rewritten: self.formulas.map(f => (f.sheet, f.at)),
+    moved: self.moved,
+    shifted: self.changed,
+  }
+}
+
+///|
+/// 行の編集の計画。全部のシートの式と定義された名前を rewrite でずらし、編集したシートのセルを動かす。
+fn Workbook::plan_line_edit(
   self : Workbook,
   sheet : String,
   edit : LineEdit,
-  rewrite : FormulaRewrite,
-  shift? : FormulaShift,
-) -> Result[(LineEditReport, Array[SheetPlan]), ModelError] {
+  rw : Rewrites,
+) -> Result[EditPlan, ModelError] {
   guard self.find_index(sheet) is Some(i) else { return Err(NoSheet(sheet)) }
   if edit.check() is Err(e) {
     return Err(e)
   }
-  let target = self.sheets[i]
-  let name = target.name()
-  let plans : Array[SheetPlan] = []
+  let name = self.sheets[i].name
+  let sheets : Array[SheetChange] = []
   for s in self.sheets {
-    match
-      (Ok(s.plan_line_edit(name, edit, rewrite, shift?)) catch {
-        EditRefused(e) => Err(e)
-      }) {
-      Ok(p) => plans.push(p)
-      Err(e) => return Err(e)
+    let c = s.plan_line_edit(name, edit, rw.stay, shift?=rw.shift) catch {
+      EditRefused(e) => return Err(e)
     }
+    sheets.push(c)
   }
   let names = match
     rewrite_defined_names(
       self.defined_names,
-      self.sheets.map(s => s.name()),
-      rewrite,
+      self.sheets.map(s => s.name),
+      rw.stay,
     ) {
     Ok(n) => n
     Err(e) => return Err(e)
   }
-  let report = { rewritten: [], moved: [], shifted: [], }
-  for k, s in self.sheets {
-    s.commit_line_edit(plans[k], report)
+  // FIXME: 挿入で足した行か列に写した表の計算列の式は、編集の前の場所が無い。それを今の番地で代用している。
+  // 前の場所が無いことを FormulaChange で表すかは、calc が EditReport を読む段（段 5）で決める
+  let formulas = self.changes_of(sheets, (k, at) => {
+    if k == i {
+      edit.cell_before(at).unwrap_or(at)
+    } else {
+      at
+    }
+  })
+  let moved : Array[(String, CellRef)] = []
+  for k, c in sheets {
+    let home = self.sheets[k].name
+    if c is CellsMoved(moved=m, ..) {
+      for at in m {
+        moved.push((home, at))
+      }
+    }
   }
-  self.defined_names.clear()
-  self.defined_names.append(names)
-  self.line_edits.push((name, edit))
-  Ok((report, plans))
-}
-
-///|
-/// これまでに当てた行の編集（シートの名前と編集）を当てた順に。
-pub fn Workbook::line_edits(self : Workbook) -> Array[(String, LineEdit)] {
-  self.line_edits.copy()
+  Ok({
+    edit: Lines(name, edit),
+    sheets,
+    names: Some(names),
+    list: Keep,
+    formulas,
+    moved,
+    changed: [(name, edit.below())],
+  })
 }
 
 ///|
@@ -687,86 +706,114 @@ pub fn rewrite_defined_names(
 }
 
 ///|
-/// 行の編集を断る理由。中の関数は raise で抜け、公開の関数が Result に直す。
-priv suberror EditRefused {
-  EditRefused(ModelError)
-}
-
-///|
-fn rewrite_with(
-  rewrite : FormulaRewrite,
-  formula : String,
-  home : String,
-  drow : Int32,
-  dcol : Int32,
-  place : String,
-) -> String raise EditRefused {
-  match rewrite(formula, home, drow, dcol) {
-    Some(f) => f
-    None => raise EditRefused(UnreadableFormula(place, formula))
-  }
-}
-
-///|
-/// 場所で選ぶ式の書き換え（plan_line_edit の placed）。セルの式はシートの名前とセルの位置で、表の計算列と集計の式は表で選ぶ。
+/// 場所で選ぶ式の書き換え（plan_refs の placed）。セルの式はシートの名前とセルの位置で、表の計算列と集計の式は表で選ぶ。
 priv struct PlacedRewrite {
   cell : (String, CellRef) -> FormulaRewrite
   table : (Table) -> FormulaRewrite
 }
 
 ///|
-/// 1 枚のシートに当てる変更。plan_line_edit が確かめながら作り、commit_line_edit が当てる。
-priv struct SheetPlan {
-  /// 行を動かすシートか（編集したシート）
-  moves : Bool
-  /// 動かした後の行（行の番号から、行の情報とセル）。moves でなければ空で、元の行のまま
-  rows : Array[(Int32, RowData)]
-  /// 式の綴りを書き換えるセル（編集の後の位置）と新しい式と、前の綴り
-  formulas : Array[(CellRef, Formula, String)]
-  /// 位置が変わった式のセル（編集の後の位置）
-  moved : Array[CellRef]
-  /// 中身が動いたか消えたかもしれない範囲。moves のときだけ
-  shifted : Range?
-  /// 動かした後の列の情報。列を動かすシート（moves で列の編集）のときだけ
-  columns : Array[ColumnInfo]?
-  merges : Array[Range]
-  freeze : Freeze?
-  auto_filter : AutoFilter?
-  /// 動かした後の表。足した列の見出しのセルは commit_line_edit が書く
-  tables : Array[Table]
-  conditional_formats : Array[ConditionalFormat]
-  validations : Array[DataValidation]
+/// 行の編集が、編集したシートのセルをどう動かすか。
+priv enum Mover {
+  /// 行を丸ごと動かす（行の挿入と削除）。行の情報も一緒に動く
+  WholeRows
+  /// 列を丸ごと動かす。行の番号と行の情報は変わらず、行の中のセルを並べ直し、列の情報を動かす
+  WholeCols
+  /// 帯の中のセルだけを動かす（セルの挿入と削除）。行の情報、列の情報、固定は動かさない
+  InBand
 }
 
 ///|
-/// このシートに行の編集を当てた結果を作る（シートは変えない）。edited は行を動かすシートの名前。
+fn LineEdit::mover(self : LineEdit) -> Mover {
+  match (self.across(), self.axis()) {
+    (Band(..), _) => InBand
+    (Whole, Rows) => WholeRows
+    (Whole, Cols) => WholeCols
+  }
+}
+
+///|
+/// このシートに行の編集を当てた結果を作る（シートは変えない）。edited は行を動かすシートの名前で、このシートなら
+/// plan_lines、ほかのシートなら式だけを書き換える plan_refs。
 /// 編集の当て直し（xlsx の書き戻し）からも呼ぶので、ブックに属さないシートにも使える。
-/// placed があれば、セルの式と表の式は、場所で選んだ書き換えで書く（列の名前の変更。Workbook::rename_table_column）。
-/// 条件付き書式と入力規則の式は、いつも rewrite で書く。
 fn Sheet::plan_line_edit(
   self : Sheet,
   edited : String,
   edit : LineEdit,
   rewrite : FormulaRewrite,
-  placed? : PlacedRewrite,
   shift? : FormulaShift,
-) -> SheetPlan raise EditRefused {
-  let cell_rewrite = (at : CellRef) => {
-    match placed {
-      Some(p) => (p.cell)(self.name, at)
+) -> SheetChange raise EditRefused {
+  if same_name(self.name, edited) {
+    self.plan_lines(edit, rewrite, shift?)
+  } else {
+    self.plan_refs(rewrite)
+  }
+}
+
+///|
+/// セルを動かさずに、式（セル、条件付き書式、入力規則、表の計算列と集計）を rewrite で書き換えた結果を作る
+/// （シートは変えない）。式のシートを home、ずれ 0 で書き換える。
+/// placed があれば、セルの式と表の式は、場所で選んだ書き換えで書く（列の名前の変更。Workbook::rename_table_column）。
+/// 条件付き書式と入力規則の式は、いつも rewrite で書く。
+fn Sheet::plan_refs(
+  self : Sheet,
+  rewrite : FormulaRewrite,
+  placed? : PlacedRewrite,
+) -> SheetChange raise EditRefused {
+  let formulas : Array[(CellRef, Formula, String)] = []
+  for p in self.content_cells() {
+    let (at, cell) = p
+    guard cell.formula is Some(f) else { continue }
+    let rw = match placed {
+      Some(pl) => (pl.cell)(self.name, at)
       None => rewrite
     }
-  }
-  let table_rewrite = (t : Table) => {
-    match placed {
-      Some(p) => (p.table)(t)
-      None => rewrite
+    let nf = rewrite_formula(rw, f, Unmoved, self.name, 0, 0, () => {
+      "\{self.name}!\{at.to_a1()}"
+    })
+    if nf != f {
+      formulas.push((at, nf, f.text))
     }
   }
-  let moves = self.name.to_lower() == edited.to_lower()
-  let by_rows = edit.axis() is Rows
-  // 帯の編集（セルの挿入と削除）は、行の情報と列の情報を動かさず、セルだけを行き先の行へ置き直す
-  let band = edit.across() is Band(..)
+  let (cfs, dvs) = rewrite_rules(
+    self.conditional_formats,
+    self.validations,
+    rewrite,
+    self.name,
+    rs => rs,
+    c => c,
+  )
+  let tables = self.tables.map(t => {
+    let rw = match placed {
+      Some(pl) => (pl.table)(t)
+      None => rewrite
+    }
+    self.rewrite_table(t, t, Before(0), rw, None)
+  })
+  if formulas.is_empty() &&
+    cfs == self.conditional_formats &&
+    dvs == self.validations &&
+    tables == self.tables {
+    return Untouched
+  }
+  RefsOnly(formulas~, layout={
+    ..self.layout(),
+    tables,
+    conditional_formats: cfs,
+    validations: dvs,
+  })
+}
+
+///|
+/// 編集したシートに行の編集を当てた結果を作る（シートは変えない）。セル、行の情報、列の情報、並び（結合、規則の範囲、
+/// 固定、オートフィルター、表）を動かし、式の参照を rewrite でずらす。
+fn Sheet::plan_lines(
+  self : Sheet,
+  edit : LineEdit,
+  rewrite : FormulaRewrite,
+  shift? : FormulaShift,
+) -> SheetChange raise EditRefused {
+  let mover = edit.mover()
   // 帯の編集で、置き直したセル。行の番号から
   let placed : Map[Int32, RowCells] = Map([])
   let place_cell = (t : CellRef, cell : Cell) => {
@@ -788,15 +835,11 @@ fn Sheet::plan_line_edit(
     if failure is Some(_) {
       return
     }
-    let row_to = if moves && by_rows && !band {
-      edit.index(row)
-    } else {
-      Some(row)
-    }
+    let row_to = if mover is WholeRows { edit.index(row) } else { Some(row) }
     let cells = RowCells::new()
     // 式の無いセルで見ることは、消えるか端の外へ出るときに断ることと、列の編集で並べ直すことだけ。
-    // 動かさないシートと、行の行き先がある行（行の編集は行を丸ごと動かす）では、式の無いセルを見なくてよい
-    let skip_values = !moves || (by_rows && !band && row_to is Some(_))
+    // 行の行き先がある行（行の編集は行を丸ごと動かす）では、式の無いセルを見なくてよい
+    let skip_values = mover is WholeRows && row_to is Some(_)
     // 書式の帯のセルには式が無いので、見なくてよいなら中身のセルだけをなめる
     let row_cells = if skip_values {
       data.cells.content()
@@ -812,13 +855,11 @@ fn Sheet::plan_line_edit(
       // 断るときだけ使う。セルの数だけ文字を作らない
       let place = () => "\{self.name}!\{at.to_a1()}"
       // 配列数式の範囲の一部だけを動かすか消す編集は、式のセルが消える行にあっても断る
-      if moves &&
-        cell.formula is Some({ kind: Array(range), .. }) &&
-        edit.splits(range) {
+      if cell.formula is Some({ kind: Array(range), .. }) && edit.splits(range) {
         failure = Some(SplitsArray(place(), range))
         return
       }
-      let to = if moves { edit.cell(at) } else { Some(at) }
+      let to = edit.cell(at)
       match (to, cell.formula) {
         (None, _) =>
           // 消えるセル。挿入で端の外へ出るのは、値か式があれば断る
@@ -832,36 +873,27 @@ fn Sheet::plan_line_edit(
             return
           }
         (Some(t), Some(f)) => {
-          let new_kind = match f.kind {
-            Normal => Normal
-            Array(range) =>
-              if moves {
-                Array(edit.range(range).unwrap_or(range))
-              } else {
-                Array(range)
-              }
-            // こぼれる式は、範囲の中の編集も断らない。ずらした範囲は calc が持ち主を計算し直して決め直す
-            Spill(range) =>
-              if moves && edit.cuts(range) {
-                failure = Some(SplitsSpill(place(), range))
-                return
-              } else if moves {
-                Spill(edit.range(range).unwrap_or({ start: t, end: t, }))
-              } else {
-                Spill(range)
-              }
+          // こぼれる式は、範囲の中の編集も断らない。ずらした範囲は calc が持ち主を計算し直して決め直す
+          if f.kind is Spill(range) && edit.cuts(range) {
+            failure = Some(SplitsSpill(place(), range))
+            return
           }
-          match cell_rewrite(at)(f.text, self.name, 0, 0) {
-            Some(text) => {
-              let nf = { text, kind: new_kind, }
-              if nf != f {
-                formulas.push((t, nf, f.text))
-              }
-            }
-            None => {
-              failure = Some(UnreadableFormula(place(), f.text))
+          let nf = rewrite_formula(
+            rewrite,
+            f,
+            Along(edit~, to=t),
+            self.name,
+            0,
+            0,
+            place,
+          ) catch {
+            EditRefused(e) => {
+              failure = Some(e)
               return
             }
+          }
+          if nf != f {
+            formulas.push((t, nf, f.text))
           }
           if t != at {
             moved.push(t)
@@ -870,22 +902,22 @@ fn Sheet::plan_line_edit(
         (Some(_), None) => ()
       }
       // 行の編集では行のセルを丸ごと動かすので、列の編集と帯の編集のときだけ並べ直す
-      match to {
-        Some(t) if moves && band => place_cell(t, cell)
-        Some(t) if moves && !by_rows => cells.set(t.col, cell)
+      match (to, mover) {
+        (Some(t), InBand) => place_cell(t, cell)
+        (Some(t), WholeCols) => cells.set(t.col, cell)
         _ => ()
       }
     }
-    if moves && row_to is Some(r) {
+    if row_to is Some(r) {
       rows.push(
-        (r, if by_rows && !band { data } else { { info: data.info, cells, } }),
+        (r, if mover is WholeRows { data } else { { info: data.info, cells, } }),
       )
     }
   })
   if failure is Some(e) {
     raise EditRefused(e)
   }
-  if band {
+  if mover is InBand {
     band_copy_styles(edit, placed, self.blanks)
     // 行の情報は元の行に残し、置き直したセルを行ごとに入れる
     for i in 0..<rows.length() {
@@ -899,135 +931,87 @@ fn Sheet::plan_line_edit(
     rows.sort_by_key(p => p.0)
   }
   // 挿入した行か列に、手前（at が 0 なら、動いた後の次）の書式を写す。値と式は写さない
-  let columns = if moves && !by_rows && !band {
-    Some(edit_columns(self.columns, edit))
+  let columns = if mover is WholeCols {
+    edit_columns(self.columns, edit)
   } else {
-    None
+    self.columns.copy()
   }
-  if moves && !band && edit is Insert(at~, count~, ..) {
-    let from = if at > 0 { Some(at - 1) } else { edit.index(0) }
-    match (from, by_rows) {
-      (None, _) => ()
-      (Some(src_row), true) => {
-        let source = rows.search_by(p => p.0 == src_row).map(i => rows[i].1)
-        if source is Some(src) {
-          let styled = src.cells
-            .iter(self.blanks)
-            .filter(p => p.1.style != 0)
-            .collect()
-          if src.info is Some(_) || !styled.is_empty() {
-            for k in 0..<count {
-              let row = at + k
-              guard row < MAX_ROWS else { break }
-              let cells = RowCells::new()
-              for p in styled {
-                cells.set(p.0, self.blanks.get(p.1.style))
-              }
-              // 隠すとグループの畳みの印は写さない（見出しの行の印で、入れた行には付かない）
-              let info = src.info.map(i => {
-                ..i,
-                hidden: false,
-                collapsed: false,
-              })
-              rows.push((row, { info, cells, }))
+  let from = match edit {
+    Insert(at~, ..) => if at > 0 { Some(at - 1) } else { edit.index(0) }
+    Delete(..) => None
+  }
+  match (edit, mover, from) {
+    (Insert(at~, count~, ..), WholeRows, Some(src_row)) => {
+      let source = rows.search_by(p => p.0 == src_row).map(i => rows[i].1)
+      if source is Some(src) {
+        let styled = src.cells
+          .iter(self.blanks)
+          .filter(p => p.1.style != 0)
+          .collect()
+        if src.info is Some(_) || !styled.is_empty() {
+          for k in 0..<count {
+            let row = at + k
+            guard row < MAX_ROWS else { break }
+            let cells = RowCells::new()
+            for p in styled {
+              cells.set(p.0, self.blanks.get(p.1.style))
             }
+            // 隠すとグループの畳みの印は写さない（見出しの行の印で、入れた行には付かない）
+            let info = src.info.map(i => {
+              ..i,
+              hidden: false,
+              collapsed: false,
+            })
+            rows.push((row, { info, cells, }))
           }
         }
-        rows.sort_by_key(p => p.0)
       }
-      (Some(src_col), false) =>
-        for p in rows {
-          if p.1.cells.get(src_col, self.blanks) is Some(c) && c.style != 0 {
-            for k in 0..<count {
-              let col = at + k
-              guard col < MAX_COLS else { break }
-              p.1.cells.set(col, self.blanks.get(c.style))
-            }
+      rows.sort_by_key(p => p.0)
+    }
+    (Insert(at~, count~, ..), WholeCols, Some(src_col)) =>
+      for p in rows {
+        if p.1.cells.get(src_col, self.blanks) is Some(c) && c.style != 0 {
+          for k in 0..<count {
+            let col = at + k
+            guard col < MAX_COLS else { break }
+            p.1.cells.set(col, self.blanks.get(c.style))
           }
         }
-    }
-  }
-  // 条件付き書式と入力規則の式は、範囲の左上に書いたものとして読む
-  let rule = (
-    text : String,
-    origin : CellRef,
-    ranges : Array[Range],
-    what : String,
-  ) => {
-    guard moves else {
-      return rewrite_with(
-        rewrite,
-        text,
-        self.name,
-        0,
-        0,
-        "\{self.name} の\{what}",
-      )
-    }
-    // 新しい左上のセルが、編集の前にいた場所。そこから見た式に直してからずらす
-    let new_origin = top_left(ranges)
-    let before = edit.cell_before(new_origin).unwrap_or(new_origin)
-    rewrite_with(
-      rewrite,
-      text,
-      self.name,
-      before.row - origin.row,
-      before.col - origin.col,
-      "\{self.name} の\{what}",
-    )
-  }
-  let cfs : Array[ConditionalFormat] = []
-  for cf in self.conditional_formats {
-    let ranges = if moves { edit.ranges(cf.ranges) } else { cf.ranges }
-    if ranges.is_empty() {
-      continue
-    }
-    let rules = []
-    for r in cf.rules {
-      let kind = r.kind.map_formulas(t => {
-        rule(t, cf.origin(), ranges, "条件付き書式")
-      })
-      rules.push({ ..r, kind, })
-    }
-    cfs.push({ ranges, rules, })
-  }
-  let dvs : Array[DataValidation] = []
-  for dv in self.validations {
-    let ranges = if moves { edit.ranges(dv.ranges) } else { dv.ranges }
-    if ranges.is_empty() {
-      continue
-    }
-    let f = (t : String) => rule(t, dv.origin(), ranges, "入力規則")
-    let kind = dv.kind.map_formulas(f)
-    dvs.push({ ..dv, ranges, kind, })
-  }
-  if moves {
-    for m in self.merges {
-      if edit.cuts(m) {
-        raise EditRefused(SplitsMerge(self.name, m))
       }
-    }
-    // オートフィルターは、帯の編集が範囲のどこかを動かすなら断る（すっぽり入っても断る）。行の隠れ（絞り込みの結果）は
-    // 帯の編集で動かないので、範囲だけが動くと隠れた行とセルが食い違う。Excel も、フィルター範囲のセルをずらすセルの挿入と
-    // 削除を断る（文言は「フィルター範囲…のセルを移動しようとしている」。FIXME: 実機で確かめていない）
-    if self.auto_filter is Some(af) &&
-      edit.across() is Band(..) &&
-      edit.below().overlaps(af.range) {
-      raise EditRefused(SplitsFilter(self.name, af.range))
+    // 帯の挿入は band_copy_styles が写した。削除と、手前の行か列の無い挿入（先頭への挿入でシートが空）は写さない
+    (_, InBand, _) | (Delete(..), _, _) | (_, _, None) => ()
+  }
+  // 規則の範囲を移し、新しい左上が編集の前にいた場所から見た式に直してからずらす
+  let (cfs, dvs) = rewrite_rules(
+    self.conditional_formats,
+    self.validations,
+    rewrite,
+    self.name,
+    rs => edit.ranges(rs),
+    c => edit.cell_before(c).unwrap_or(c),
+  )
+  for m in self.merges {
+    if edit.cuts(m) {
+      raise EditRefused(SplitsMerge(self.name, m))
     }
   }
-  let merges = if moves {
-    self.merges.filter_map(m => {
-      match edit.range(m) {
-        Some(r) if r.start != r.end => Some(r)
-        _ => None
-      }
-    })
-  } else {
-    self.merges.copy()
+  // オートフィルターは、帯の編集が範囲のどこかを動かすなら断る（すっぽり入っても断る）。行の隠れ（絞り込みの結果）は
+  // 帯の編集で動かないので、範囲だけが動くと隠れた行とセルが食い違う。Excel も、フィルター範囲のセルをずらすセルの挿入と
+  // 削除を断る（文言は「フィルター範囲…のセルを移動しようとしている」。FIXME: 実機で確かめていない）
+  if self.auto_filter is Some(af) &&
+    mover is InBand &&
+    edit.below().overlaps(af.range) {
+    raise EditRefused(SplitsFilter(self.name, af.range))
   }
-  let freeze = match (self.freeze, moves && !band) {
-    (Some(fz), true) => {
+  let merges = self.merges.filter_map(m => {
+    match edit.range(m) {
+      Some(r) if r.start != r.end => Some(r)
+      _ => None
+    }
+  })
+  let freeze = match (self.freeze, mover) {
+    (Some(_), InBand) | (None, _) => self.freeze
+    (Some(fz), _) => {
       // 固定した行か列の数は、固定した所の中に入れるか消すと増えるか減る
       let frozen = (n : Int32) => {
         if n > 0 {
@@ -1039,7 +1023,7 @@ fn Sheet::plan_line_edit(
           0
         }
       }
-      let fz = if by_rows {
+      let fz = if mover is WholeRows {
         { ..fz, rows: frozen(fz.rows), }
       } else {
         { ..fz, cols: frozen(fz.cols), }
@@ -1050,82 +1034,70 @@ fn Sheet::plan_line_edit(
         Some(fz)
       }
     }
-    (f, _) => f
   }
-  let auto_filter = match (self.auto_filter, moves) {
-    (Some(af), true) => af.after_edit(edit)
-    (af, _) => af
-  }
-  // 表は編集したシートのものだけを動かす。計算列と集計の式は、ほかのシートの編集でもセルの式と同じく書き換える
-  // （ほかのシートを指す参照と、シートの名前の変更）。式のシートを home、ずれ 0 で書き換える
+  let auto_filter = self.auto_filter.bind(af => af.after_edit(edit))
   let tables = self.tables.map(t => {
-    let x = if moves {
-      match t.after_edit(edit) {
-        Ok(x) => x
-        Err(why) => raise EditRefused(InvalidTable(t.name, why))
-      }
-    } else {
-      t
+    let x = match t.after_edit(edit) {
+      Ok(x) => x
+      Err(why) => raise EditRefused(InvalidTable(t.name, why))
     }
-    let write = (text : String, drow : Int32, what : String) => {
-      rewrite_with(
-        table_rewrite(t),
-        text,
-        self.name,
-        drow,
-        0,
-        "表 \{t.name} の\{what}",
-      )
-    }
-    let calculated = (text : String) => {
-      match t.calculated_base(x, edit, moves) {
-        // 新しい最初のデータの行が、編集の前にあった行。そこから見た式に直してからずらす（条件付き書式の式と同じ）
-        Before(drow) => write(text, drow, "計算列の式")
-        // 新しい最初のデータの行が足した行。元の最初のデータの行の式として動かし、足した行へ写す
-        Inserted(back) => {
-          guard shift is Some(sh) else {
-            raise EditRefused(
-              InvalidTable(
-                t.name,
-                "inserting at the first data row of the table \{t.name} with a calculated column is not supported",
-              ),
-            )
-          }
-          match sh(write(text, 0, "計算列の式"), back, 0) {
-            Some(f) => f
-            None =>
-              raise EditRefused(
-                UnreadableFormula("表 \{t.name} の計算列の式", text),
-              )
-          }
-        }
-      }
-    }
-    let columns = x.columns.map(c => {
-      ..c,
-      calculated: c.calculated.map(calculated),
-      totals_formula: c.totals_formula.map(f => write(f, 0, "集計の式")),
-    })
-    { ..x, columns, }
+    self.rewrite_table(t, x, t.calculated_base(x, edit), rewrite, shift)
   })
-  {
-    moves,
-    rows,
-    formulas,
-    moved,
-    shifted: if moves {
-      Some(edit.below())
-    } else {
-      None
-    },
-    columns,
+  CellsMoved(cells=Rows(rows), formulas~, moved~, layout={
     merges,
     freeze,
     auto_filter,
     tables,
     conditional_formats: cfs,
     validations: dvs,
+    columns,
+  })
+}
+
+///|
+/// 表 t（編集の前）を x（編集の後の範囲と列）にし、計算列と集計の式を rewrite で書き換えた表。
+/// 計算列の式は base の行から見た式に直してからずらす。base が足した行なら、shift で足した行へ写す（無ければ断る）。
+fn Sheet::rewrite_table(
+  self : Sheet,
+  t : Table,
+  x : Table,
+  base : CalculatedBase,
+  rewrite : FormulaRewrite,
+  shift : FormulaShift?,
+) -> Table raise EditRefused {
+  let write = (text : String, drow : Int32, what : String) => {
+    rewrite_with(rewrite, text, self.name, drow, 0, "表 \{t.name} の\{what}")
   }
+  let calculated = (text : String) => {
+    match base {
+      // 新しい最初のデータの行が、編集の前にあった行。そこから見た式に直してからずらす（条件付き書式の式と同じ）
+      Before(drow) => write(text, drow, "計算列の式")
+      // 新しい最初のデータの行が足した行。元の最初のデータの行の式として動かし、足した行へ写す
+      Inserted(back) => {
+        guard shift is Some(sh) else {
+          raise EditRefused(
+            InvalidTable(
+              t.name,
+              "inserting at the first data row of the table \{t.name} with a calculated column is not supported",
+            ),
+          )
+        }
+        match sh(write(text, 0, "計算列の式"), back, 0) {
+          Some(f) => f
+          None =>
+            raise EditRefused(
+              UnreadableFormula("表 \{t.name} の計算列の式", text),
+            )
+        }
+      }
+    }
+  }
+  let columns = x.columns.map(c => {
+    ..c,
+    calculated: c.calculated.map(calculated),
+    totals_formula: c.totals_formula.map(f => write(f, 0, "集計の式")),
+  })
+  { ..x, columns, }
 }
 
 ///|
@@ -1237,64 +1209,6 @@ pub fn column_spans(
 }
 
 ///|
-/// 範囲の並びの左上（行が最も上、その中で列が最も左）。条件付き書式と入力規則の式の基準のセル（origin）。
-/// 根拠: 能力の確かめのブックの入力規則は sqref の範囲が 2 つで、2 つ目の範囲（並びの左上）を基準に式を書いていた
-/// （2026-12-06）。FIXME: Microsoft の文書で確かめていない。左上が行と列で別の範囲にあるとき（B5 と A7）の決め方も同じ
-fn top_left(ranges : Array[Range]) -> CellRef {
-  let mut best = ranges[0].start
-  for r in ranges {
-    if r.start.row < best.row ||
-      (r.start.row == best.row && r.start.col < best.col) {
-      best = r.start
-    }
-  }
-  best
-}
-
-///|
-/// FIXME: 動く行のセルを 1 つずつ写すので、実際のブック（437k セルの大半が書式だけのセル、1 行の挿入）で
-/// セルと行の移動に約 58ms かかる（2026-12-06 に測った。PM と確認して今はやらない）。行の番号をキーにせず、
-/// 行を動かすときにセルを写さない持ち方にすれば、40〜50ms 減る見込み
-fn Sheet::commit_line_edit(
-  self : Sheet,
-  plan : SheetPlan,
-  report : LineEditReport,
-) -> Unit {
-  if plan.moves {
-    self.rows.clear()
-    for p in plan.rows {
-      self.rows.set(p.0, p.1)
-    }
-  }
-  for p in plan.formulas {
-    let (at, f, _) = p
-    if self.get(at) is Some(c) {
-      self.set(at, c.with_formula(Some(f))) |> ignore
-    }
-    report.rewritten.push((self.name, at))
-  }
-  for at in plan.moved {
-    report.moved.push((self.name, at))
-  }
-  if plan.shifted is Some(r) {
-    report.shifted.push((self.name, r))
-  }
-  if plan.columns is Some(cs) {
-    self.columns.clear()
-    self.columns.append(cs)
-  }
-  self.merges.clear()
-  self.merges.append(plan.merges)
-  self.freeze = plan.freeze
-  self.auto_filter = plan.auto_filter
-  self.set_tables_after_edit(plan.tables)
-  self.conditional_formats.clear()
-  self.conditional_formats.append(plan.conditional_formats)
-  self.validations.clear()
-  self.validations.append(plan.validations)
-}
-
-///|
 /// ブックに属さないシート（xlsx の書き戻しが読み直した、開いたときのシート）に、行の編集を当てる。
 /// edited は行を動かすシートの名前。このシートでなければ、式の参照だけをずらす。
 pub fn Sheet::apply_line_edit(
@@ -1307,6 +1221,6 @@ pub fn Sheet::apply_line_edit(
   let plan = self.plan_line_edit(edited, edit, rewrite, shift?) catch {
     EditRefused(e) => return Err(e)
   }
-  self.commit_line_edit(plan, { rewritten: [], moved: [], shifted: [], })
+  self.commit_change(plan)
   Ok(())
 }

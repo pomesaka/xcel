@@ -299,7 +299,7 @@ test "to_file_json: 保存していない行の編集を逆に当てた番地で
     text="足した行",
     at="t5",
   )
-  let unsaved : Array[@comment.BookEdit] = [
+  let unsaved : Array[@core.BookEdit] = [
     Lines("タスク", Insert(axis=Rows, at=0, count=1, across=Whole)),
     Lines("一覧", Delete(axis=Rows, at=1, count=1, across=Whole)),
   ]
@@ -344,7 +344,7 @@ test "to_file_json: 保存していない列の編集も逆に当て、足した
     text="足した列",
     at="t5",
   )
-  let unsaved : Array[@comment.BookEdit] = [
+  let unsaved : Array[@core.BookEdit] = [
     Lines("タスク", Insert(axis=Cols, at=1, count=1, across=Whole)),
   ]
   let back = @comment.Comments::parse(cs.to_file_json(unsaved[:]).stringify())
@@ -375,7 +375,7 @@ test "ファイルから読んだコメントは、保存していない削除�
     back.items.map(c => (c.id, c.range.to_a1()))
   }
   // ファイルには、ディスクの xlsx の番地で書く（起動し直すと元の広さで戻る）
-  let unsaved : Array[@comment.BookEdit] = [Lines("S", del)]
+  let unsaved : Array[@core.BookEdit] = [Lines("S", del)]
   assert_eq(ranges(cs.to_file_json(unsaved[:])), [("c1", "B2:C3"), ("c2", "A2")])
   // 消えたコメントの id は使い回さない
   let added = cs.add(
@@ -402,7 +402,7 @@ fn on_disk(sheet : String) -> @comment.Comments raise {
 /// ファイルに書く（id, シート, 範囲）。
 fn file_places(
   cs : @comment.Comments,
-  unsaved : Array[@comment.BookEdit],
+  unsaved : Array[@core.BookEdit],
 ) -> Array[(String, String, String)] raise {
   @comment.Comments::parse(cs.to_file_json(unsaved[:]).stringify()).items.map(c => {
     (c.id, c.sheet, c.range.to_a1())
@@ -459,7 +459,7 @@ test "open_on_sheet: 未解決で画面に見えるコメントがあるとき�
 ///|
 test "to_file_json: 保存していないシートの編集を逆にたどり、ディスクのシートの名前で書く" {
   let ins : @core.LineEdit = Insert(axis=Rows, at=0, count=1, across=Whole)
-  let cases : Array[(Array[@comment.BookEdit], String, (String, String))] = [
+  let cases : Array[(Array[@core.BookEdit], String, (String, String))] = [
     // (保存していない編集, 編集の後に足すコメントのシート, (足したコメントのシート, 範囲))
     ([Sheet(Rename(from="S", to="T"))], "t", ("S", "A2")),
     (
@@ -477,10 +477,7 @@ test "to_file_json: 保存していないシートの編集を逆にたどり、
     let (unsaved, sheet, want) = c
     let cs = on_disk("S")
     for e in unsaved {
-      match e {
-        Lines(s, l) => ignore(cs.edit_lines(s, l))
-        Sheet(s) => ignore(cs.edit_sheet(s))
-      }
+      cs.apply(e) |> ignore
     }
     let _ = cs.add(sheet~, range=range("A2"), text="y", at="t")
     // ディスクのコメント c1 はいつも S!A1。足したコメント c2 は今の A2 から逆にたどる
@@ -494,7 +491,7 @@ test "to_file_json: 保存していないシートの編集を逆にたどり、
 
 ///|
 test "to_file_json: 名前を入れ替えたシートのコメントは、ディスクで入れ替える前の名前で書く" {
-  let swap : Array[@comment.BookEdit] = [
+  let swap : Array[@core.BookEdit] = [
     Sheet(Rename(from="A", to="Tmp")),
     Sheet(Rename(from="B", to="A")),
     Sheet(Rename(from="Tmp", to="B")),
@@ -508,7 +505,7 @@ test "to_file_json: 名前を入れ替えたシートのコメントは、ディ
   let _ = cs.add(sheet="A", range=range("C3"), text="x", at="t")
   assert_eq(file_places(cs, swap), [("c1", "B", "C3")])
   // 消して同じ名前で足したシートのコメントは、足した名前で書く（ディスクの同じ名前のシートとは別）
-  let readd : Array[@comment.BookEdit] = [
+  let readd : Array[@core.BookEdit] = [
     Sheet(Delete(name="A")),
     Sheet(Add(name="A")),
   ]
@@ -523,7 +520,7 @@ test "シートの削除: ディスクのコメントは保存まで元の名前
   let _ = cs.add(sheet="S", range=range("B2"), text="y", at="t")
   let _ = cs.set_resolved("c1", true)
   let _ = cs.set_resolved("c2", true)
-  let unsaved : Array[@comment.BookEdit] = [
+  let unsaved : Array[@core.BookEdit] = [
     Sheet(Rename(from="S", to="T")),
     Sheet(Delete(name="T")),
   ]
@@ -537,7 +534,7 @@ test "シートの削除: ディスクのコメントは保存まで元の名前
 
 ///|
 test "saved: ファイルの名前を今の名前に揃え、残った編集は保存していない編集として逆にたどる" {
-  let cases : Array[(Array[@comment.BookEdit], (String, String))] = [
+  let cases : Array[(Array[@core.BookEdit], (String, String))] = [
     ([], ("T", "A1")),
     ([Sheet(Rename(from="T", to="U"))], ("T", "A1")),
     (
@@ -553,10 +550,7 @@ test "saved: ファイルの名前を今の名前に揃え、残った編集は�
     let cs = on_disk("S")
     let _ = cs.edit_sheet(Rename(from="S", to="T"))
     for e in rest {
-      match e {
-        Lines(s, l) => ignore(cs.edit_lines(s, l))
-        Sheet(s) => ignore(cs.edit_sheet(s))
-      }
+      cs.apply(e) |> ignore
     }
     cs.saved(rest[:])
     assert_eq(file_places(cs, rest), [("c1", want.0, want.1)], msg="case \{i}")
@@ -668,7 +662,7 @@ test "undo_delete: 戻したディスクのコメントは、保存の前も後�
   let (_, d) = cs.delete_lines("S", del)
   let _ = cs.undo_delete(d, ins)
   assert_eq(
-    file_places(cs, [del, ins].map(e => @comment.BookEdit::Lines("S", e))),
+    file_places(cs, [del, ins].map(e => @core.BookEdit::Lines("S", e))),
     [("c1", "S", "A1")],
   )
   // 削除の後に保存してから戻す: ディスクの xlsx にその行は無く、保存していない挿入の行にだけある
@@ -678,7 +672,7 @@ test "undo_delete: 戻したディスクのコメントは、保存の前も後�
   let _ = cs.undo_delete(d, ins)
   assert_eq(cs.get("c1").map(c => c.range.to_a1()), Some("A1"))
   let file = @comment.Comments::parse(
-    cs.to_file_json([@comment.BookEdit::Lines("S", ins)][:]).stringify(),
+    cs.to_file_json([@core.BookEdit::Lines("S", ins)][:]).stringify(),
   )
   assert_eq(file.items.map(c => (c.id, c.range.to_a1(), c.snapped)), [
     ("c1", "A1", true),
@@ -992,7 +986,7 @@ test "返事の変えた範囲: 1 行の削除と元に戻すは、どの行で�
 ///|
 test "返事の変えた範囲: ファイルにはディスクの xlsx の番地で書き、保存で今の番地に揃える" {
   let ins : @core.LineEdit = Insert(axis=Rows, at=0, count=1, across=Whole)
-  let file = (cs : @comment.Comments, unsaved : Array[@comment.BookEdit]) => {
+  let file = (cs : @comment.Comments, unsaved : Array[@core.BookEdit]) => {
     changed_of(
       @comment.Comments::parse(cs.to_file_json(unsaved[:]).stringify()),
     )
@@ -1000,7 +994,7 @@ test "返事の変えた範囲: ファイルにはディスクの xlsx の番地
   // 保存の後に書いた返事は、保存していない編集を逆にたどる
   let cs = with_changed()
   let _ = cs.edit_lines("T", ins)
-  let unsaved : Array[@comment.BookEdit] = [Lines("T", ins)]
+  let unsaved : Array[@core.BookEdit] = [Lines("T", ins)]
   assert_eq(changed_of(cs), ["S!D6:D8", "T!B3", "T!C6:D6"])
   assert_eq(file(cs, unsaved), ["S!D6:D8", "T!B2", "T!C5:D5"])
   // 保存したら今の番地。その後の保存していない名前の変更は、ディスクの名前で書く
@@ -1057,10 +1051,60 @@ test "返事の変えた範囲: 消えて保存を待つコメントの、保存
   let ins : @core.LineEdit = Insert(axis=Rows, at=0, count=3, across=Whole)
   let _ = cs.edit_lines("S", del)
   let _ = cs.edit_lines("T", ins)
-  let unsaved : Array[@comment.BookEdit] = [Lines("S", del), Lines("T", ins)]
+  let unsaved : Array[@core.BookEdit] = [Lines("S", del), Lines("T", ins)]
   let file = cs.to_file_json(unsaved[:]).stringify()
   assert_eq(file.contains("\"id\":\"c1\""), true)
   assert_eq(file.contains("changed"), false)
+}
+
+///|
+/// Comments::apply_with_undo は、行か列の削除にだけ元に戻す控えを付け、ずらし方は Comments::apply と同じ。
+test "apply_with_undo は、行か列の削除にだけ控えを付け、apply と同じにずらす" {
+  let del : @core.LineEdit = Delete(axis=Rows, at=3, count=1, across=Whole)
+  let ins : @core.LineEdit = Insert(axis=Rows, at=3, count=1, across=Whole)
+  // (編集, 控えが付くか)
+  let cases : Array[(@core.BookEdit, Bool)] = [
+    (Lines("タスク", del), true),
+    (
+      Lines(
+        "タスク",
+        Delete(axis=Rows, at=3, count=1, across=Band(first=1, last=2)),
+      ),
+      true,
+    ),
+    (Lines("タスク", ins), false),
+    (Sheet(Delete(name="一覧")), false),
+    (
+      Sort({ sheet: "タスク", range: range("B3:C5"), rows: [2, 0, 1], }),
+      false,
+    ),
+    (Sheet(Rename(from="タスク", to="T")), false),
+    (
+      Move({
+        from_sheet: "タスク",
+        from: range("B2:C4"),
+        to_sheet: "タスク",
+        to: { row: 9, col: 5, },
+      }),
+      false,
+    ),
+  ]
+  for i, c in cases {
+    let (edit, undoable) = c
+    let a = sample()
+    let b = sample()
+    let (shift, d) = a.apply_with_undo(edit)
+    assert_eq(shift, b.apply(edit), msg="case \{i}")
+    assert_eq(listed(a), listed(b), msg="case \{i}")
+    assert_eq(d is Some(_), undoable, msg="case \{i}")
+  }
+  // 控えで元に戻せる
+  let cs = sample()
+  let before = listed(cs)
+  let (shift, d) = cs.apply_with_undo(Lines("タスク", del))
+  assert_eq(shift.removed, ["c3"])
+  cs.undo_delete(d.unwrap(), ins) |> ignore
+  assert_eq(listed(cs), before)
 }
 
 ///|

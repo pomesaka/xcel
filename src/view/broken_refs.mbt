@@ -32,7 +32,7 @@ pub fn broken_refs(book : @core.Workbook) -> Array[BrokenRef] {
       .content_cells()
       .filter(p => p.1.formula is Some(f) && f.text.contains("["))
       .collect()
-    cells.sort_by((a, b) => compare((a.0.row, a.0.col), (b.0.row, b.0.col)))
+    cells.sort_by((a, b) => compare(a.0, b.0))
     for p in cells {
       let (at, cell) = p
       guard cell.formula is Some(f) else { continue }

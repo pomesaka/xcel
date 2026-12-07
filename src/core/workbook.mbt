@@ -45,13 +45,10 @@ pub struct Workbook {
   /// add_defined_name で足す。
   priv defined_names : Array[DefinedName]
   priv mut date_system : DateSystem
-  /// apply_line_edit で当てた行の編集（シートの名前と編集）。当てた順
-  priv line_edits : Array[(String, LineEdit)]
-  /// apply_sheet_edit で当てたシートの編集と、その時点の line_edits の数。当てた順
-  priv sheet_edits : Array[(Int32, SheetEdit)]
-  /// apply_move で当てた範囲の移動の数。移動は記録せず、保存は比べで書く（moves.mbt）。行の編集の当て直しが、
-  /// 移動の前の位置で断らないかを、xlsx の入口の確かめが見るのに使う
-  priv mut range_moves : Int32
+  /// Workbook::apply で当てた番地を変える編集。当てた順。保存は行の編集とシートの編集を開いたときの部品に当て直し、
+  /// 範囲の移動と並べ替えは数だけを見る（当て直さず、比べで書く。行の編集の当て直しが移動の前の位置で断らないかを、
+  /// xlsx の入口の確かめが見るのに使う）
+  priv history : Array[BookEdit]
   /// 外部のブック。式の `[n]` の n 番目が n - 1 番目。外部のブックでない外部の参照は None（external.mbt）
   priv externals : Array[ExternalBook?]
 }
@@ -63,9 +60,7 @@ pub fn Workbook::new() -> Workbook {
     styles: StyleTable::new(),
     defined_names: [],
     date_system: Date1900,
-    line_edits: [],
-    sheet_edits: [],
-    range_moves: 0,
+    history: [],
     externals: [],
   }
 }
@@ -86,10 +81,18 @@ pub fn is_valid_sheet_name(name : String) -> Bool {
 }
 
 ///|
+/// シートの名前を比べる鍵。大文字と小文字を区別しない。find_index と、restore の重なりの検査（@view.parse_restore）がこれを通す。
+/// FIXME: ほかにシートの名前を直に to_lower で比べる所（xcel-serve、formula、comment、web）をこれに寄せる
+/// FIXME: String::to_lower は ASCII しか変えない（MoonBit 1.0.0-rc1）。Excel と違い、Ä と ä は別のシートになる
+pub fn sheet_name_key(name : String) -> String {
+  name.to_lower()
+}
+
+///|
 fn Workbook::find_index(self : Workbook, name : String) -> Int32? {
-  let lower = name.to_lower()
+  let key = sheet_name_key(name)
   for i, s in self.sheets {
-    if s.name().to_lower() == lower {
+    if sheet_name_key(s.name()) == key {
       return Some(i)
     }
   }
@@ -102,14 +105,25 @@ pub fn Workbook::add_sheet(
   self : Workbook,
   sheet : Sheet,
 ) -> Result[Int32, ModelError] {
-  guard is_valid_sheet_name(sheet.name()) else {
-    return Err(InvalidSheetName(sheet.name()))
-  }
-  guard self.find_index(sheet.name()) is None else {
-    return Err(DuplicateSheetName(sheet.name()))
+  if self.check_sheet_name(sheet.name(), None) is Err(e) {
+    return Err(e)
   }
   self.sheets.push(sheet)
   Ok(self.sheets.length() - 1)
+}
+
+///|
+/// シートの名前が Excel の決まりに合い、except の位置のほかのシートと重ならない（大文字と小文字は区別しない）か。
+fn Workbook::check_sheet_name(
+  self : Workbook,
+  name : String,
+  except : Int32?,
+) -> Result[Unit, ModelError] {
+  guard is_valid_sheet_name(name) else { return Err(InvalidSheetName(name)) }
+  match self.find_index(name) {
+    Some(k) if Some(k) != except => Err(DuplicateSheetName(name))
+    _ => Ok(())
+  }
 }
 
 ///|
@@ -122,10 +136,8 @@ pub fn Workbook::rename_sheet(
   guard index >= 0 && index < self.sheets.length() else {
     return Err(OutOfBounds("sheet=\{index}"))
   }
-  guard is_valid_sheet_name(name) else { return Err(InvalidSheetName(name)) }
-  match self.find_index(name) {
-    Some(i) if i != index => return Err(DuplicateSheetName(name))
-    _ => ()
+  if self.check_sheet_name(name, Some(index)) is Err(e) {
+    return Err(e)
   }
   self.sheets[index].name = name
   Ok(())

@@ -49,8 +49,8 @@ fn filter_criterion(fc : @xml.Element) -> @core.FilterCriterion {
       for f in c.elements() {
         guard local_name(f.name) == "customFilter" else { return kept }
         let op = match f.attr("operator") {
-          None => Some(@core.FilterOp::Equal)
-          Some(name) => @core.FilterOp::parse(name)
+          None => Some(@core.CmpOp::Eq)
+          Some(name) => @core.CmpOp::parse(name)
         }
         guard op is Some(op) else { return kept }
         conds.push({ op, value: f.attr("val").unwrap_or(""), })
@@ -102,11 +102,7 @@ fn criterion_text(
       let attrs = if all { " and=\"1\"" } else { "" }
       let items = conds
         .map(c => {
-          let op = if c.op is Equal {
-            ""
-          } else {
-            " operator=\"\{c.op.name()}\""
-          }
+          let op = if c.op is Eq { "" } else { " operator=\"\{c.op.name()}\"" }
           "<\{p}customFilter\{op} val=\"\{esc(c.value)}\"/>"
         })
         .join("")
@@ -116,50 +112,37 @@ fn criterion_text(
 }
 
 ///|
-/// CT_Worksheet で autoFilter より後に来る子。autoFilter が無いシートでは、この最初の子の前に足す。
-let after_auto_filter : Array[String] = [
-  "sortState", "dataConsolidate", "customSheetViews", "mergeCells", "phoneticPr",
-  "conditionalFormatting", "dataValidations", "hyperlinks", "printOptions", "pageMargins",
-  "pageSetup", "headerFooter", "rowBreaks", "colBreaks", "customProperties", "cellWatches",
-  "ignoredErrors", "smartTags", "drawing", "legacyDrawing", "legacyDrawingHF", "drawingHF",
-  "picture", "oleObjects", "controls", "webPublishItems", "tableParts", "extLst",
-]
-
-///|
 /// `<autoFilter>` を今のフィルターで書き直す編集を all に入れる。行と列の編集で part_edits が書き直していれば、
-/// その文字を元にする。元の `<filterColumn>` のうち、今の条件と同じものは元の文字のまま写し（属性の hiddenButton なども残す）、
+/// その文字を元にし、消していれば（開いたときの範囲が今のモデルと合わない。replay_outside）新しく書く。元の `<filterColumn>` のうち、今の条件と同じものは元の文字のまま写し（属性の hiddenButton なども残す）、
 /// 違うものは属性を残して子だけを書き直す。`<sortState>` と `<extLst>` は元のまま残す。フィルターが無くなれば要素を消す。
 fn auto_filter_rewrite(
   part : String,
-  layout : SheetLayout,
-  all : Array[(Int32, Int32, String)],
+  layout : SheetSource,
+  all : Array[TextEdit],
   filter : @core.AutoFilter?,
 ) -> Unit raise XlsxError {
   let src = layout.src
-  let top = top_level(part, src)
+  let top = layout.top(part)
   let p = layout.prefix
-  match top.children.search_by(c => c.name == "autoFilter") {
+  match top.worksheet_child(AutoFilter) {
     Some(i) => {
       let span = top.children[i].span
-      let text = take_child_text(src, all, span)
+      // part_edits が消していれば（今のモデルと範囲が合わない。replay_outside）、元の文字は無いものとして書く
+      let orig = take_child_text(src, all, span)
       let new = match filter {
         None => ""
-        Some(af) => auto_filter_text(part, Some(text), af, p)
+        Some(af) => auto_filter_text(part, orig, af, p)
       }
-      all.push((span.start, span.end, new))
+      all.push({ start: span.start, end: span.end, text: new, })
     }
     None => {
       guard filter is Some(af) else { return }
-      let at = match
-        top.children.search_by(c => after_auto_filter.contains(c.name)) {
-        Some(k) => top.children[k].span.start
-        None =>
-          match top.children.last() {
-            Some(c) => c.span.end
-            None => raise fail(part, "no sheetData")
-          }
-      }
-      all.push((at, at, auto_filter_text(part, None, af, p)))
+      let at = worksheet_insert_at(part, top, AutoFilter)
+      all.push({
+        start: at,
+        end: at,
+        text: auto_filter_text(part, None, af, p),
+      })
     }
   }
 }

@@ -152,9 +152,9 @@ pub fn parse_filter(
               "列 \{name} の custom.conds の要素は {\"op\", \"value\": 文字} で書く",
             )
           }
-          guard @core.FilterOp::parse(op_name) is Some(op) else {
+          guard @core.CmpOp::parse(op_name) is Some(op) else {
             return Err(
-              "列 \{name} の op \{op_name} を知らない（equal、notEqual、greaterThan、greaterThanOrEqual、lessThan、lessThanOrEqual）",
+              "列 \{name} の op \{op_name} を知らない（\{@core.cmp_ops.map(o => o.name()).join("、")}）",
             )
           }
           conds.push({ op, value, })

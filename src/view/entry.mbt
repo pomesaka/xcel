@@ -436,7 +436,8 @@ pub fn Entry::to_json(self : Entry) -> Json {
 }
 
 ///|
-/// Entry::to_json の形を読む。式の先頭の "=" は付いていてもよい。
+/// Entry::to_json の形を読む。式の先頭の "=" は 1 つまで付いていてもよい。"==A1" のように 2 つ付いた式は、Excel が打った式を
+/// 誤りにするのと同じく断る（1 つずつ外すと、本文を何度読んだかで書く式が変わる）。
 pub fn entry_of_json(j : Json) -> Result[Entry, String] {
   match j {
     Object(o) =>
@@ -449,6 +450,9 @@ pub fn entry_of_json(j : Json) -> Result[Entry, String] {
           }
           if body.trim() == "" {
             Err("formula が空")
+          } else if body.trim_start().has_prefix("=") {
+            // @formula.parse は空白の後の = をもう 1 つ外すので、"= =A1" も同じく断る
+            Err("式の先頭の = は 1 つまで: " + f)
           } else {
             Ok(Formula(body))
           }

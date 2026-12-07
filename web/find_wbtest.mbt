@@ -5,9 +5,8 @@ fn found(a1 : String, input~ : String = "x") -> FoundCell {
 }
 
 ///|
-fn at_of(a1 : String) -> (Int32, Int32) {
-  let at = @core.CellRef::parse(a1).unwrap()
-  (at.row, at.col)
+fn cell_ref(a1 : String) -> @core.CellRef {
+  @core.CellRef::parse(a1).unwrap()
 }
 
 ///|
@@ -23,14 +22,21 @@ test "find_step: 選んだセルの次（前）から行の順に選び、端で
     ("B2", false, 2),
     ("D2", false, 0),
     ("A3", false, 1),
+    // 行が先。列を先に比べると、A3 の次は B2、D3 の前は A5 になる
+    ("A3", true, 2),
+    ("D3", false, 1),
     ("A1", false, 2),
   ]
   for c in cases {
-    assert_eq(find_step(hits, at_of(c.0), c.1), Some(c.2), msg="\{c.0} \{c.1}")
+    assert_eq(
+      find_step(hits, cell_ref(c.0), c.1),
+      Some(c.2),
+      msg="\{c.0} \{c.1}",
+    )
   }
-  assert_eq(find_step([found("B2")], at_of("B2"), true), Some(0))
-  assert_eq(find_step([found("B2")], at_of("B2"), false), Some(0))
-  assert_eq(find_step([], at_of("A1"), true), None)
+  assert_eq(find_step([found("B2")], cell_ref("B2"), true), Some(0))
+  assert_eq(find_step([found("B2")], cell_ref("B2"), false), Some(0))
+  assert_eq(find_step([], cell_ref("A1"), true), None)
 }
 
 ///|
@@ -163,7 +169,7 @@ test "replace_all_writes: 一覧が切れているか上限を超えれば送ら
 ///|
 test "replace_target: 選んだセルが合うセルのときだけ、その番号" {
   let hits = [found("B2"), found("D2")]
-  assert_eq(replace_target(hits, at_of("D2")), Some(1))
-  assert_eq(replace_target(hits, at_of("C2")), None)
-  assert_eq(replace_target([], at_of("B2")), None)
+  assert_eq(replace_target(hits, cell_ref("D2")), Some(1))
+  assert_eq(replace_target(hits, cell_ref("C2")), None)
+  assert_eq(replace_target([], cell_ref("B2")), None)
 }
