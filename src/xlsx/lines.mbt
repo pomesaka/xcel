@@ -107,6 +107,45 @@ fn replay(
 }
 
 ///|
+/// 開いたときのシート orig に、記録した編集を当て直す。結合とオートフィルターは、セルと分けて扱う。
+/// - 結合は当て直さず、開いたときのまま残す。書くのはいつも今のモデルの結合で（merges_rewrite）、開いたときと同じなら
+///   元の文字を残す。比べに要るのは開いたときの結合だけ
+/// - オートフィルターは、絞り込みの列の番号をずらして元の文字を残すため（part_edits）に当て直す。編集が開いたときの範囲を
+///   割るなら、外したシートにする（part_edits が元の要素を消し、auto_filter_rewrite が今のモデルから書く）
+/// 範囲を割って外したフィルターは、同じ範囲で付け直してあっても今のモデルから新しく書き、元の filterColumn の属性と
+/// sortState は残らない（前は保存ごと断っていた）。
+/// WHY 割っても断らない: 人が解くか範囲の移動で動かした結合と、外すか変えたオートフィルターは、今のモデルに無いので
+/// 編集の確かめを通る。開いたときの位置で断ると、画面に無いものを理由に保存が断る
+fn replay_outside(
+  part : String,
+  orig : @core.Sheet,
+  edits : Replay,
+) -> Unit raise XlsxError {
+  let merges = orig.merges()
+  let filter = orig.auto_filter()
+  for m in merges {
+    orig.remove_merge(m)
+  }
+  model(part, orig.set_auto_filter(None))
+  replay(part, orig, edits)
+  for m in merges {
+    model(part, orig.add_merge(m))
+  }
+  // 名前は当て直すシートと同じにする（違うと、ほかのシートの編集として式だけを書き換え、何も動かさない）
+  let s = @core.Sheet::new(orig.name())
+  model(part, s.set_auto_filter(filter))
+  // s はフィルターしか持たないので、断るのはフィルターの範囲を割るときだけ
+  let replayed = try replay(part, s, edits) catch {
+    _ => false
+  } noraise {
+    _ => true
+  }
+  if replayed {
+    model(part, orig.set_auto_filter(s.auto_filter()))
+  }
+}
+
+///|
 /// 当て直しの前に、セルのふつうの式を外し、値のある印にする。配列数式とこぼれる式はそのまま残す。
 /// WHY: 当て直した元のシートは、断る理由（配列数式を割る、値を端の外へ押し出す）と、シート全体の情報（行の情報、結合、
 /// 規則など）を比べるのにだけ使い、セルの式は使わない（セルの比べは当て直す前の写しで行う）。式を残すと、編集の数だけ
@@ -396,7 +435,6 @@ fn dimension_reset(
 ///|
 /// 編集の前に取っておく、シートのセルの外のモデル。当て直した後と比べ、変わった要素だけを書き直す。
 priv struct SheetBefore {
-  merges : Array[@core.Range]
   freeze : @core.Freeze?
   auto_filter : @core.AutoFilter?
 }
@@ -435,7 +473,6 @@ fn part_edits(
   moves : Array[@core.LineEdit],
 ) -> Array[TextEdit] raise XlsxError {
   let src = layout.src
-  let prefix = layout.prefix
   let top = layout.top(part)
   let out : Array[TextEdit] = []
   let slice = (s : Span) => src.slice(s.start, s.end)
@@ -451,16 +488,6 @@ fn part_edits(
   )
   for c in top.children {
     match c.name {
-      "mergeCells" =>
-        if sheet.merges() != before.merges {
-          let text = merge_cells_text(
-            part,
-            src.slice(c.span.start, c.span.tag_end),
-            sheet.merges(),
-            prefix,
-          )
-          out.push({ start: c.span.start, end: c.span.end, text, })
-        }
       "autoFilter" => {
         let text = slice(c.span)
         // 絞り込みの列の番号は、範囲が変わらなくても列が動けばずれる（足して消す、範囲が端で止まる）

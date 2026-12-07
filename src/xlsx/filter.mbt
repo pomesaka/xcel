@@ -123,7 +123,7 @@ let after_auto_filter : Array[String] = [
 
 ///|
 /// `<autoFilter>` を今のフィルターで書き直す編集を all に入れる。行と列の編集で part_edits が書き直していれば、
-/// その文字を元にする。元の `<filterColumn>` のうち、今の条件と同じものは元の文字のまま写し（属性の hiddenButton なども残す）、
+/// その文字を元にし、消していれば（行の編集が開いたときの範囲を割った。replay_outside）新しく書く。元の `<filterColumn>` のうち、今の条件と同じものは元の文字のまま写し（属性の hiddenButton なども残す）、
 /// 違うものは属性を残して子だけを書き直す。`<sortState>` と `<extLst>` は元のまま残す。フィルターが無くなれば要素を消す。
 fn auto_filter_rewrite(
   part : String,
@@ -138,9 +138,11 @@ fn auto_filter_rewrite(
     Some(i) => {
       let span = top.children[i].span
       let text = take_child_text(src, all, span)
+      // 空の文字は part_edits が消した印（take_child_text は消した編集の文字を返す）。元の文字は無いものとして書く
+      let orig = if text == "" { None } else { Some(text) }
       let new = match filter {
         None => ""
-        Some(af) => auto_filter_text(part, Some(text), af, p)
+        Some(af) => auto_filter_text(part, orig, af, p)
       }
       all.push({ start: span.start, end: span.end, text: new, })
     }

@@ -318,18 +318,10 @@ fn remove_children(
 ///|
 /// 根の直下の子 c の今の文字。part_edits が書き直していれば、その文字を all から抜いて返す。
 fn take_child_text(src : Src, all : Array[TextEdit], span : Span) -> String {
-  match drop_child_edit(all, span) {
-    Some(text) => text
+  match all.search_by(e => e.start == span.start && e.end == span.end) {
+    Some(j) => all.remove(j).text
     None => src.slice(span.start, span.end)
   }
-}
-
-///|
-/// 根の直下の子の範囲 span を書き直す編集が all にあれば、抜いてその文字を返す。
-fn drop_child_edit(all : Array[TextEdit], span : Span) -> String? {
-  all
-  .search_by(e => e.start == span.start && e.end == span.end)
-  .map(j => all.remove(j).text)
 }
 
 ///|
