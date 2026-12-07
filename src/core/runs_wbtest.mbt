@@ -128,18 +128,8 @@ priv struct Naive {
 ///|
 fn Naive::sorted(self : Naive) -> Array[(CellRef, Cell)] {
   let out = self.cells.iter().collect()
-  out.sort_by((a, b) => a.0.compare(b.0))
+  out.sort_by((a, b) => Compare::compare(a.0, b.0))
   out
-}
-
-///|
-/// 番地の比べ方は行、列の順。
-fn CellRef::compare(self : CellRef, other : CellRef) -> Int32 {
-  if self.row != other.row {
-    self.row.compare(other.row)
-  } else {
-    self.col.compare(other.col)
-  }
 }
 
 ///|
@@ -428,7 +418,7 @@ fn naive_changed(
     }
   }
   let out = set.keys().collect()
-  out.sort_by((a, b) => a.compare(b))
+  out.sort_by((a, b) => Compare::compare(a, b))
   out
 }
 
