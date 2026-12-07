@@ -28,7 +28,12 @@ fn invoke(name : String, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
     Some(v) => apply_val(v, args, ctx)
     None =>
       match implemented_spec(name) {
-        Some({ body: Native(f), .. }) => f(args, ctx)
+        Some({ body: Native(f), params, .. }) => {
+          if params.arity() is Some((min, max)) {
+            check_argc(args, min, max)
+          }
+          f(args, ctx)
+        }
         _ => call_defined(name, args, ctx)
       }
   }
@@ -578,7 +583,7 @@ fn core_specs() -> Array[FnSpec] {
     ),
     spec(
       "FLOOR.MATH",
-      Documented(["number", "significance", "mode"]),
+      Documented(["number", "[significance]", "[mode]"]),
       by_name("FLOOR.MATH", impl_ceiling_math),
       prefix=Xlfn,
     ),
@@ -941,19 +946,23 @@ fn core_specs() -> Array[FnSpec] {
     ),
     spec(
       "BYROW",
-      Documented(["array", "lambda(row)"]),
+      // 文書の Syntax は lambda(row) を省けると書かないが、同じ頁が「LAMBDA を渡さなければ #CALC」と書くので、省けるとする
+      // （https://support.microsoft.com/en-us/excel/functions/byrow-function、2026-12-07 に読んだ）
+      Documented(["array", "[lambda(row)]"]),
       by_name("BYROW", impl_byrow),
       prefix=Xlfn,
     ),
     spec(
       "BYCOL",
-      Documented(["array", "lambda(column)"]),
+      // 文書の Syntax は lambda(column) を省けると書かないが、同じ頁が「LAMBDA を渡さなければ #CALC」と書くので、省けるとする
+      // （https://support.microsoft.com/en-us/excel/functions/bycol-function、2026-12-07 に読んだ）
+      Documented(["array", "[lambda(column)]"]),
       by_name("BYCOL", impl_byrow),
       prefix=Xlfn,
     ),
     spec(
       "MAP",
-      Documented(["array1", "lambda_or_array<#>"]),
+      Documented(["array1", "lambda_or_array<#>", "..."]),
       Native((args, ctx) => fn_map(args, ctx)),
       prefix=Xlfn,
     ),
@@ -1073,7 +1082,7 @@ fn core_specs() -> Array[FnSpec] {
     ),
     spec(
       "INDEX",
-      Documented(["array", "row_num", "[column_num]"]),
+      Documented(["array", "row_num", "[column_num]", "[area_num]"]),
       Native((args, ctx) => fn_index(args, ctx)),
       returns_ref=true,
       position_args=First,

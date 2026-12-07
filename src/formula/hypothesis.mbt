@@ -130,6 +130,8 @@ fn hypothesis_specs() -> Array[FnSpec] {
     // 「確率の和が 1 でなければ #NUM!。確率の値が 0 以下や 1 より大きくてもよい」（文書は 0 以下と 1 超を #NUM! と書くが、
     // Office の振る舞いを書いた [MS-OI29500] に合わせた）
     // FIXME: 和が 1 かの比べ方（丸めの許し）は文書に無い。1e-12 まで許した
+    // FIXME: 文書（https://support.microsoft.com/en-us/excel/functions/prob-function、2026-12-07 に読んだ）は
+    // lower_limit を Optional とするが、本体は 3 個から受ける。2 個の式を Excel がどう計算するかは確かめていない
     spec(
       "PROB",
       Documented(["x_range", "prob_range", "[lower_limit]", "[upper_limit]"]),

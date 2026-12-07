@@ -86,6 +86,23 @@ priv enum Params {
 }
 
 ///|
+/// Excel が 1 つの関数に受ける引数の数の上限。根拠は Excel の仕様と制限の表「関数の引数 255」
+/// （https://support.microsoft.com/en-us/office/excel-specifications-and-limits-1672b34d-7043-467e-8e27-269d656771c3）。
+/// FIXME: この頁は、この変更では読み直していない
+let max_args : Int32 = 255
+
+///|
+/// 文書の名前から決まる引数の数の下限と上限。省けない名前（`[` で始まらず `...` でない）の数から、`...` があれば
+/// max_args、無ければ名前の数まで。Unchecked なら None で、数を見ない（本体が見る）。
+/// Excel は数の合わない式を打った時点で断るので、Excel が保存したファイルには出ない。ほかの道具が書いた式と CLI で
+/// 書いた式のために、本体の前に #VALUE! で断る（check_argc と同じエラー）。
+fn Params::arity(self : Params) -> (Int32, Int32)? {
+  guard self is Documented(ps) else { return None }
+  let min = ps.iter().filter(p => !p.has_prefix("[") && p != "...").count()
+  Some((min, if ps.contains("...") { max_args } else { ps.length() }))
+}
+
+///|
 /// 関数の本体。
 priv enum Body {
   Native((Array[Expr], Ctx) -> Val raise Fail)
