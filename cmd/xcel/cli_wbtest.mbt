@@ -1,6 +1,15 @@
 ///|
+/// 手元のファイルを読むコマンドとして解釈する（parse_cli が Local に渡すもの）。
+fn local_args(args : Array[String]) -> Command raise UsageError {
+  match parse_cli(args) {
+    Local(c) => c
+    _ => abort("手元のコマンドでない: " + args.join(" "))
+  }
+}
+
+///|
 fn run_sample(args : Array[String]) -> Json raise {
-  let out = execute(parse_command(args), _ => @testbook.sample())
+  let out = execute(local_args(args), _ => @testbook.sample())
   @json.parse(out.stdout)
 }
 
@@ -210,9 +219,7 @@ test "1904 年基準のブックの date は、1900 年基準と同じ日付" {
       ),
     ),
   )
-  let out = execute(parse_command(["read", "b.xlsx"]), _ => {
-    @testbook.build(parts)
-  })
+  let out = execute(local_args(["read", "b.xlsx"]), _ => @testbook.build(parts))
   assert_eq(
     cell_of(@json.parse(out.stdout), "A1").bind(c => field(c, "date")),
     Some(Json::string("2027-02-22")),
@@ -282,7 +289,7 @@ test "引数の誤りと読めないブックは UsageError か XlsxError" {
     ["read", "b", "--as", "xwb"],
   ]
   for args in bad_args {
-    let _ = parse_command(args) catch {
+    let _ = local_args(args) catch {
       UsageError(_) as e => {
         assert_true(error_json(e).has_prefix("{\"error\":"))
         continue
@@ -307,7 +314,7 @@ test "引数の誤りと読めないブックは UsageError か XlsxError" {
   ]
   for c in exec_errors {
     let err : Error? = try {
-      execute(parse_command(c.0), _ => c.1) |> ignore
+      execute(local_args(c.0), _ => c.1) |> ignore
       None
     } catch {
       e => Some(e)
@@ -320,8 +327,7 @@ test "引数の誤りと読めないブックは UsageError か XlsxError" {
 ///|
 test "resave: Book を通して書くバイト列が元と同じ" {
   let sample = @testbook.sample()
-  let out = execute(parse_command(["resave", "in.xlsx", "out.xlsx"]), _ =>
-    sample)
+  let out = execute(local_args(["resave", "in.xlsx", "out.xlsx"]), _ => sample)
   assert_eq(out.file, Some(("out.xlsx", sample)))
   assert_eq(field(@json.parse(out.stdout), "same"), Some(Json::boolean(true)))
 }
@@ -339,7 +345,7 @@ test "read: 共有の式をずらせなかったセルは、formula の代わり
     ),
   )
   let out = @json.parse(
-    execute(parse_command(["read", "b.xlsx"]), _ => @testbook.build(parts)).stdout,
+    execute(local_args(["read", "b.xlsx"]), _ => @testbook.build(parts)).stdout,
   )
   guard cell_of(out, "A2") is Some(a2) else { fail("no A2") }
   assert_eq(field(a2, "formula"), None)
@@ -358,7 +364,7 @@ test "知らないフラグは値の有無に依らず unknown flag" {
       ["table", "b", "--x", "1"],
       ["table", "b", "--x=1"],
     ] {
-    let msg = try parse_command(args) catch {
+    let msg = try local_args(args) catch {
       e => error_json(e)
     } noraise {
       _ => "accepted"
@@ -367,7 +373,7 @@ test "知らないフラグは値の有無に依らず unknown flag" {
   }
   // 受け付ける指定
   assert_eq(
-    parse_command(["table", "b", "--header-rows=1:3"]),
+    local_args(["table", "b", "--header-rows=1:3"]),
     Query(
       path="b",
       query=Table(
@@ -381,7 +387,7 @@ test "知らないフラグは値の有無に依らず unknown flag" {
     ),
   )
   assert_eq(
-    parse_command(["table", "b", "--header-rows", "2:2"]),
+    local_args(["table", "b", "--header-rows", "2:2"]),
     Query(
       path="b",
       query=Table(
@@ -395,7 +401,7 @@ test "知らないフラグは値の有無に依らず unknown flag" {
     ),
   )
   assert_eq(
-    parse_command(["cf", "b", "--today", "2027-02-22"]),
+    local_args(["cf", "b", "--today", "2027-02-22"]),
     Query(
       path="b",
       query=Cf(sheet=None, range=None, header_row=None, rule=None),
@@ -444,7 +450,7 @@ test "マクロとダイアログのシートは、種類を返し空のシー�
   )
   let book = @testbook.build(parts)
   let sheets = @json.parse(
-    execute(parse_command(["sheets", "b"]), _ => book).stdout,
+    execute(local_args(["sheets", "b"]), _ => book).stdout,
   )
   guard sheets is Array(list) else { fail("not an array") }
   assert_eq(list.map(s => (field(s, "kind"), field(s, "used_range"))), [
@@ -453,7 +459,7 @@ test "マクロとダイアログのシートは、種類を返し空のシー�
     (Some("dialog"), Some(Json::null())),
   ])
   let read = @json.parse(
-    execute(parse_command(["read", "b", "--sheet", "M"]), _ => book).stdout,
+    execute(local_args(["read", "b", "--sheet", "M"]), _ => book).stdout,
   )
   assert_eq(field(read, "cells"), Some([]))
 }
@@ -541,7 +547,7 @@ test "table: 2 段の見出しと階層の欄" {
     "<row r=\"3\"><c r=\"A3\" t=\"inlineStr\"><is><t>T1</t></is></c><c r=\"C3\" t=\"inlineStr\"><is><t>画面</t></is></c><c r=\"E3\"><v>1</v></c></row>",
   )
   let t = @json.parse(
-    execute(parse_command(["table", "b", "--header-rows", "1:2"]), _ => book).stdout,
+    execute(local_args(["table", "b", "--header-rows", "1:2"]), _ => book).stdout,
   )
   assert_eq(
     field(t, "columns"),
@@ -575,7 +581,7 @@ test "diff: キーで比べる、位置で比べる" {
   let read : (String) -> Bytes raise = p => if p == "a" { a } else { b }
   let keyed = @json.parse(
     execute(
-      parse_command(["diff", "a", "b", "--key", "ID", "--header-rows", "1:2"]),
+      local_args(["diff", "a", "b", "--key", "ID", "--header-rows", "1:2"]),
       read,
     ).stdout,
   )
@@ -603,7 +609,7 @@ test "diff: キーで比べる、位置で比べる" {
       },
     ]),
   )
-  let pos = @json.parse(execute(parse_command(["diff", "a", "b"]), read).stdout)
+  let pos = @json.parse(execute(local_args(["diff", "a", "b"]), read).stdout)
   guard field(pos, "cells") is Some(Array(cells)) else { fail("no cells") }
   assert_eq(cells.map(c => field(c, "ref")), [
     Some("C3"),
@@ -614,7 +620,7 @@ test "diff: キーで比べる、位置で比べる" {
   let same : (String) -> Bytes raise = _ => @testbook.sample()
   let k = @json.parse(
     execute(
-      parse_command([
+      local_args([
         "diff", "a", "b", "--sheet", "タスク", "--key", "タスク",
       ]),
       same,
@@ -624,15 +630,16 @@ test "diff: キーで比べる、位置で比べる" {
     name in ["added", "removed", "changed", "added_columns", "removed_columns"] {
     assert_eq(field(k, name), Some([]), msg=name)
   }
-  assert_eq(
-    @json.parse(execute(parse_command(["diff", "a", "b"]), same).stdout),
-    { "added_sheets": [], "removed_sheets": [], "cells": [] },
-  )
+  assert_eq(@json.parse(execute(local_args(["diff", "a", "b"]), same).stdout), {
+    "added_sheets": [],
+    "removed_sheets": [],
+    "cells": [],
+  })
 }
 
 ///|
 test "dump: ブックの全セル" {
-  let out = execute(parse_command(["dump", "b"]), _ => @testbook.sample()).stdout
+  let out = execute(local_args(["dump", "b"]), _ => @testbook.sample()).stdout
   let lines = out.split("\n").map(l => l.to_owned()).to_array()
   assert_eq(lines[0], "タスク!A1\tタスク")
   assert_true(lines.contains("タスク!C2\t2/24\t=B2+2"))
@@ -659,24 +666,24 @@ test "式の接頭辞: 見せるときだけ外す" {
   let b = formula_book(
     "<row r=\"1\"><c r=\"A1\"><f>_xlfn.DAYS(3,1)</f><v>2</v></c></row>",
   )
-  let read = @json.parse(execute(parse_command(["read", "a"]), _ => a).stdout)
+  let read = @json.parse(execute(local_args(["read", "a"]), _ => a).stdout)
   assert_eq(
     cell_of(read, "A1").bind(c => field(c, "formula")),
     Some(Json::string("DAYS(2,1)")),
   )
   assert_eq(
-    execute(parse_command(["dump", "a"]), _ => a).stdout,
+    execute(local_args(["dump", "a"]), _ => a).stdout,
     "S!A1\t1\t=DAYS(2,1)\n",
   )
   let d = @json.parse(
-    execute(parse_command(["diff", "a", "b"]), p => if p == "a" { a } else { b }).stdout,
+    execute(local_args(["diff", "a", "b"]), p => if p == "a" { a } else { b }).stdout,
   )
   guard field(d, "cells") is Some(Array([c])) else { fail("no cell") }
   assert_eq(
     field(c, "before").bind(x => field(x, "formula")),
     Some(Json::string("DAYS(2,1)")),
   )
-  let r = execute(parse_command(["resave", "a", "o"]), _ => a)
+  let r = execute(local_args(["resave", "a", "o"]), _ => a)
   assert_eq(r.file, Some(("o", a)))
 }
 
@@ -686,7 +693,7 @@ test "read: 式の結果が空の文字列のセルは --with-empty-formulas で
     "<row r=\"1\"><c r=\"A1\" t=\"str\"><f>\"\"</f><v></v></c><c r=\"B1\" t=\"str\"><f>\"x\"</f><v>x</v></c></row>",
   )
   let refs = (args : Array[String]) => {
-    let j = @json.parse(execute(parse_command(args), _ => book).stdout)
+    let j = @json.parse(execute(local_args(args), _ => book).stdout)
     guard field(j, "cells") is Some(Array(cells)) else { return [] }
     cells.map(c => field(c, "ref"))
   }
@@ -701,7 +708,7 @@ test "read: 式の結果が空の文字列のセルは --with-empty-formulas で
 test "cf: ガントの棒" {
   let cf = (args : Array[String]) => {
     @json.parse(
-      execute(parse_command(args), _ => @testbook.sample(), now=0.0).stdout,
+      execute(local_args(args), _ => @testbook.sample(), now=0.0).stdout,
     )
   }
   let bars = (j : Json) => {
@@ -786,7 +793,7 @@ test "cf: テーマの色の塗りを theme1.xml の色で出す" {
   let book = @testbook.build(parts)
   let out = @json.parse(
     execute(
-      parse_command(["cf", "b", "--range", "H2:J2", "--today", "2027-02-22"]),
+      local_args(["cf", "b", "--range", "H2:J2", "--today", "2027-02-22"]),
       _ => book,
     ).stdout,
   )
@@ -797,7 +804,7 @@ test "cf: テーマの色の塗りを theme1.xml の色で出す" {
 ///|
 test "validations: 範囲、種類、選択肢" {
   let out = @json.parse(
-    execute(parse_command(["validations", "b", "--today", "2027-02-22"]), _ => {
+    execute(local_args(["validations", "b", "--today", "2027-02-22"]), _ => {
       @testbook.sample()
     }).stdout,
   )
@@ -836,27 +843,38 @@ test "validations: 範囲、種類、選択肢" {
 
 ///|
 test "--help: コマンドの一覧と、コマンドごとの使い方" {
-  let cases : Array[(Array[String], Command)] = [
-    (["--help"], Help(None)),
-    (["-h"], Help(None)),
-    (["help"], Help(None)),
-    (["help", "cf"], Help(Some("cf"))),
-    (["cf", "--help"], Help(Some("cf"))),
-    (["cf", "b", "--rule", "3", "--help"], Help(Some("cf"))),
-    (["--help", "cf"], Help(Some("cf"))),
+  // どのコマンドの種類でも、ほかの引数に依らず使い方（parse_cli はコマンドを解釈する前に help_of を見る）
+  let cases : Array[(Array[String], HelpTopic?)] = [
+    (["--help"], Some(All)),
+    (["-h"], Some(All)),
+    (["help"], Some(All)),
+    (["help", "cf"], Some(Of("cf"))),
+    (["cf", "--help"], Some(Of("cf"))),
+    (["cf", "b", "--rule", "3", "--help"], Some(Of("cf"))),
+    (["--help", "cf"], Some(Of("cf"))),
+    (["set", "b.xlsx", "A1", "1", "--help"], Some(Of("set"))),
+    (["add-sheet", "b.xlsx", "--help"], Some(Of("add-sheet"))),
+    (["sort", "--help"], Some(Of("sort"))),
+    (["help", "reply"], Some(Of("reply"))),
+    (["channels", "--help"], Some(Of("channels"))),
+    (["set", "b.xlsx", "A1", "1"], None),
+    (["foo", "--help"], None),
   ]
   for c in cases {
-    assert_eq(parse_command(c.0), c.1, msg=c.0.join(" "))
+    assert_eq(help_of(c.0), c.1, msg=c.0.join(" "))
+    if c.1 is Some(topic) {
+      assert_true(parse_cli(c.0) is Help(t) && t == topic, msg=c.0.join(" "))
+    }
   }
-  let all = execute(Help(None), _ => b"").stdout
+  let all = help_text(All)
   for c in commands {
-    assert_true(all.contains(c.1), msg=c.0)
+    assert_true(all.contains(c.usage), msg=c.name)
   }
-  let one = execute(Help(Some("cf")), _ => b"").stdout
+  let one = help_text(Of("cf"))
   assert_true(one.has_prefix("xcel cf <book>"))
   assert_true(!one.contains("xcel read"))
   // 引数の誤りの文は、そのコマンドの使い方
-  let msg = try parse_command(["cf"]) catch {
+  let msg = try local_args(["cf"]) catch {
     e => error_json(e)
   } noraise {
     _ => "accepted"
@@ -864,7 +882,7 @@ test "--help: コマンドの一覧と、コマンドごとの使い方" {
   assert_true(msg.contains("xcel cf <book>"))
   // 知らないコマンドは、--help を付けても誤り
   for args in [["foo", "--help"], ["help", "foo"]] {
-    let r = try parse_command(args) catch {
+    let r = try local_args(args) catch {
       UsageError(_) => "error"
     } noraise {
       _ => "accepted"
@@ -877,7 +895,7 @@ test "--help: コマンドの一覧と、コマンドごとの使い方" {
 test "cf: 棒に規則の priority を付け、--rule で絞る" {
   let cf = (args : Array[String]) => {
     @json.parse(
-      execute(parse_command(args), _ => @testbook.sample(), now=0.0).stdout,
+      execute(local_args(args), _ => @testbook.sample(), now=0.0).stdout,
     )
   }
   let base = [
@@ -918,7 +936,7 @@ test "cf: テーマが読めなくても開き、warnings に出す" {
   let book = @testbook.build(parts)
   let out = @json.parse(
     execute(
-      parse_command(["cf", "b", "--range", "H2:J2", "--today", "2027-02-22"]),
+      local_args(["cf", "b", "--range", "H2:J2", "--today", "2027-02-22"]),
       _ => book,
     ).stdout,
   )
@@ -945,16 +963,13 @@ test "table: --key の見出しを key に返し、キーが続くうちは表�
 }
 
 ///|
-test "parse_remote と parse_channel_command: コメントとチャネルのコマンドの引数" {
+test "parse_cli: コメントとチャネルのコマンドの引数" {
   let show = (args : Array[String]) => {
-    let ch = parse_channel_command(args)
-    match ch {
-      Some(Channels) => return "Channels"
-      Some(Run(root~)) => return "Run(root=\{@debug.to_string(root)})"
-      None => ()
-    }
-    match parse_remote(args) {
-      Some(cmd) => {
+    match parse_cli(args) {
+      Help(topic) => "help \{@debug.to_string(topic)}"
+      Channel(Channels) => "Channels"
+      Channel(Run(root~)) => "Run(root=\{@debug.to_string(root)})"
+      Remote(cmd) => {
         let (meth, path, body) = remote_request(cmd.op, {
           sheets: ["S"],
           date_system: Date1900,
@@ -966,7 +981,7 @@ test "parse_remote と parse_channel_command: コメントとチャネルのコ�
         }
         "\{cmd.path} \{m} \{path} \{body.map(b => b.stringify()).unwrap_or("-")}"
       }
-      None => "local"
+      Local(_) => "local"
     }
   }
   let cases : Array[(Array[String], String)] = [
@@ -986,7 +1001,7 @@ test "parse_remote と parse_channel_command: コメントとチャネルのコ�
     (["channels"], "Channels"),
     (["channel"], "Run(root=None)"),
     (["channel", "--root", "/w"], "Run(root=Some(\"/w\"))"),
-    (["channel", "--help"], "local"),
+    (["channel", "--help"], "help Of(\"channel\")"),
     (["comments"], "usage: xcel comments <book>"),
     (["comments", "a", "b"], "usage: xcel comments <book>"),
     (
@@ -1205,7 +1220,7 @@ test "check は保存された値のある循環をファイルから見つけ�
         Some(@testbook.sheet_xml(c.0)),
       ),
     )
-    let out = execute(parse_command(["check", "b.xlsx"]), _ => bytes)
+    let out = execute(local_args(["check", "b.xlsx"]), _ => bytes)
     assert_eq(out.stdout, c.1, msg=c.0)
     assert_eq(out.failed, c.2, msg=c.0)
   }
@@ -1240,7 +1255,7 @@ test "check は読めなかった表を warnings に出し、終了コードは 
     ),
   )
   let bytes = @testbook.build(parts)
-  let out = execute(parse_command(["check", "b.xlsx"]), _ => bytes)
+  let out = execute(local_args(["check", "b.xlsx"]), _ => bytes)
   assert_false(out.failed)
   guard @json.parse(out.stdout) is Object(o) &&
     o.get("warnings") is Some(Array([String(w)])) else {
@@ -1252,7 +1267,7 @@ test "check は読めなかった表を warnings に出し、終了コードは 
 ///|
 test "cf --rules: 規則そのものを priority の順に、書く形と同じ形で出す" {
   let out = @json.parse(
-    execute(parse_command(["cf", "b", "--rules"]), _ => @testbook.sample()).stdout,
+    execute(local_args(["cf", "b", "--rules"]), _ => @testbook.sample()).stdout,
   )
   let rules = match out {
     Object(
@@ -1314,7 +1329,7 @@ fn filtered_book() -> Bytes {
 
 ///|
 fn run_filtered(args : Array[String]) -> Json raise {
-  @json.parse(execute(parse_command(args), _ => filtered_book()).stdout)
+  @json.parse(execute(local_args(args), _ => filtered_book()).stdout)
 }
 
 ///|
@@ -1416,7 +1431,7 @@ test "read: 番号 14 の日付の text は、渡した地域の短い日付" {
   for c in cases {
     let out = @json.parse(
       execute(
-        parse_command(["read", "b.xlsx"]),
+        local_args(["read", "b.xlsx"]),
         _ => @testbook.build(parts),
         locale=@core.Locale::from_lang(c.0),
       ).stdout,
@@ -1426,4 +1441,17 @@ test "read: 番号 14 の日付の text は、渡した地域の短い日付" {
       (c.0, Some(Json::string(c.1))),
     )
   }
+}
+
+///|
+test "parse_cli: 表のどのコマンドも、表の種類の解釈が名前を読む（知らないコマンドの誤りにならない）" {
+  for c in commands {
+    let r = Ok(parse_cli([c.name])) catch { e => Err(e) }
+    match r {
+      Err(UsageError(m)) => assert_true(m != usage_line(), msg=c.name)
+      _ => ()
+    }
+  }
+  let unknown = Ok(parse_cli(["foo"])) catch { e => Err(e) }
+  assert_true(unknown is Err(UsageError(m)) && m == usage_line())
 }

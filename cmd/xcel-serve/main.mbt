@@ -710,10 +710,17 @@ async fn send_json(
 async fn body_text(conn : @http.ServerConnection) -> Result[String, String] {
   let bytes = conn.read_all() catch {
     e => {
+      // ReaderError は Show を持たないので、Error に広げて文にする
       let e : Error = e
       return Err("本文が読めない: \{e}")
     }
   }
+  body_of_bytes(bytes)
+}
+
+///|
+/// 本文のバイト列を UTF-8 の文字にする。UTF-8 でなければ Err（400 で返す文）。
+fn body_of_bytes(bytes : Bytes) -> Result[String, String] {
   let text = @utf8.decode(bytes) catch {
     _ => return Err("本文を UTF-8 で読めない")
   }

@@ -341,11 +341,7 @@ async fn comment_route(
   conn : @http.ServerConnection,
 ) -> Bool {
   let error = async fn(status : Int32, msg : String) {
-    send_json(
-      conn,
-      status,
-      "{\"error\": " + Json::string(msg).stringify() + "}",
-    )
+    send_json(conn, status, error_json(msg).stringify())
   }
   match (req.meth, path) {
     (Get, "/api/channel") => {

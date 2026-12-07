@@ -1,11 +1,21 @@
 ///|
-/// xcel の CLI の入口。ファイルの読み書きと手元の日付の取得だけをし、引数の解釈は parse_command、
+/// xcel の CLI の入口。ファイルの読み書きと手元の日付の取得だけをし、引数の解釈は parse_cli、
 /// 出力の組み立ては execute に任せる（どちらもファイルに触れないので、テストで直に呼べる）。
 async fn main {
   let args = @env.args()[1:].to_owned()
-  // channel と channels は、ブックに依らずサーバーのチャネルを扱う
-  match (Ok(parse_channel_command(args)) catch { e => Err(e) }) {
-    Ok(Some(c)) => {
+  let cli = parse_cli(args) catch {
+    e => {
+      eprintln(error_json(e))
+      @env.exit(1)
+    }
+  }
+  let command = match cli {
+    Help(name) => {
+      println(help_text(name))
+      return
+    }
+    // channel と channels は、ブックに依らずサーバーのチャネルを扱う
+    Channel(c) => {
       run_channel_command(c) catch {
         e => {
           eprintln(error_json(e))
@@ -14,31 +24,8 @@ async fn main {
       }
       return
     }
-    Ok(None) => ()
-    Err(e) => {
-      eprintln(error_json(e))
-      @env.exit(1)
-    }
-  }
-  // set、changes、save は動いているサーバーを通す。返事は 2xx でなくても標準出力に出し、終了コードで成否を返す
-  // set --cells - は、本文の JSON を標準入力から読む
-  let stdin = if reads_stdin(args) {
-    Some(
-      @utf8.decode_lossy(
-        @stdio.stdin.read_all() catch {
-          e => {
-            eprintln(error_json(e))
-            @env.exit(1)
-          }
-        },
-      ),
-    )
-  } else {
-    None
-  }
-  let remote = Ok(parse_remote(args, stdin?)) catch { e => Err(e) }
-  match remote {
-    Ok(Some(cmd)) => {
+    // サーバーを通すコマンド。返事は 2xx でなくても標準出力に出し、終了コードで成否を返す
+    Remote(cmd) => {
       let (out, code, to_stderr) = run_remote(cmd) catch {
         e => {
           eprintln(error_json(e))
@@ -55,17 +42,7 @@ async fn main {
       }
       return
     }
-    Err(e) => {
-      eprintln(error_json(e))
-      @env.exit(1)
-    }
-    Ok(None) => ()
-  }
-  let command = parse_command(args) catch {
-    e => {
-      eprintln(error_json(e))
-      @env.exit(1)
-    }
+    Local(command) => command
   }
   // 読むコマンドは、そのブックを開いた xcel-serve があればその今の値で答える（保存していない書き込みも入る）。無ければファイルを読む
   if command is Query(path~, query~, today~) {
