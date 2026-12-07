@@ -19,10 +19,10 @@ fn math_specs() -> Array[FnSpec] {
       num(@math.exp(num_arg(args, 0, ctx)))
     }),
     spec("LN", Documented(["number"]), (args, ctx) => {
-      fn_ln(is_ln=true, args, ctx)
+      fn_ln_log10(is_ln=true, args, ctx)
     }),
     spec("LOG10", Documented(["number"]), (args, ctx) => {
-      fn_ln(is_ln=false, args, ctx)
+      fn_ln_log10(is_ln=false, args, ctx)
     }),
     spec("LOG", Documented(["number", "[base]"]), (args, ctx) => {
       let x = positive(num_arg(args, 0, ctx))
@@ -57,10 +57,10 @@ fn math_specs() -> Array[FnSpec] {
       unary(args, ctx, @math.asinh)
     }),
     spec("ASIN", Documented(["number"]), (args, ctx) => {
-      fn_asin(is_asin=true, args, ctx)
+      fn_asin_acos(is_asin=true, args, ctx)
     }),
     spec("ACOS", Documented(["number"]), (args, ctx) => {
-      fn_asin(is_asin=false, args, ctx)
+      fn_asin_acos(is_asin=false, args, ctx)
     }),
     spec("ACOSH", Documented(["number"]), (args, ctx) => {
       let x = num_arg(args, 0, ctx)
@@ -89,37 +89,37 @@ fn math_specs() -> Array[FnSpec] {
     spec(
       "COT",
       Documented(["number"]),
-      (args, ctx) => fn_cot(Tan, args, ctx),
+      (args, ctx) => fn_reciprocal_trig(Tan, args, ctx),
       prefix=Xlfn,
     ),
     spec(
       "CSC",
       Documented(["number"]),
-      (args, ctx) => fn_cot(Sin, args, ctx),
+      (args, ctx) => fn_reciprocal_trig(Sin, args, ctx),
       prefix=Xlfn,
     ),
     spec(
       "SEC",
       Documented(["number"]),
-      (args, ctx) => fn_cot(Cos, args, ctx),
+      (args, ctx) => fn_reciprocal_trig(Cos, args, ctx),
       prefix=Xlfn,
     ),
     spec(
       "COTH",
       Documented(["number"]),
-      (args, ctx) => fn_cot(Tanh, args, ctx),
+      (args, ctx) => fn_reciprocal_trig(Tanh, args, ctx),
       prefix=Xlfn,
     ),
     spec(
       "CSCH",
       Documented(["number"]),
-      (args, ctx) => fn_cot(Sinh, args, ctx),
+      (args, ctx) => fn_reciprocal_trig(Sinh, args, ctx),
       prefix=Xlfn,
     ),
     spec(
       "SECH",
       Documented(["number"]),
-      (args, ctx) => fn_cot(Cosh, args, ctx),
+      (args, ctx) => fn_reciprocal_trig(Cosh, args, ctx),
       prefix=Xlfn,
     ),
     spec(
@@ -147,25 +147,25 @@ fn math_specs() -> Array[FnSpec] {
       num(num_arg(args, 0, ctx) * @math.PI / 180.0)
     }),
     spec("EVEN", Documented(["number"]), (args, ctx) => {
-      fn_even(is_even=true, args, ctx)
+      fn_even_odd(is_even=true, args, ctx)
     }),
     spec("ODD", Documented(["number"]), (args, ctx) => {
-      fn_even(is_even=false, args, ctx)
+      fn_even_odd(is_even=false, args, ctx)
     }),
     spec("FACT", Documented(["number"]), (args, ctx) => {
-      fn_fact(is_fact=true, args, ctx)
+      fn_factorial(is_fact=true, args, ctx)
     }),
     spec(
       "FACTDOUBLE",
       Documented(["number"]),
-      (args, ctx) => fn_fact(is_fact=false, args, ctx),
+      (args, ctx) => fn_factorial(is_fact=false, args, ctx),
       toolpak=true,
     ),
     spec("COMBIN", Documented(["number", "number_chosen"]), (args, ctx) => {
-      fn_combin(Combination, args, ctx)
+      fn_combin_permut(Combination, args, ctx)
     }),
     spec("PERMUT", Documented(["number", "number_chosen"]), (args, ctx) => {
-      fn_combin(Permutation, args, ctx)
+      fn_combin_permut(Permutation, args, ctx)
     }),
     spec(
       "COMBINA",
@@ -196,13 +196,13 @@ fn math_specs() -> Array[FnSpec] {
     spec(
       "GCD",
       Documented(["number1", "[number2]", "..."]),
-      (args, ctx) => fn_gcd(is_gcd=true, args, ctx),
+      (args, ctx) => fn_gcd_lcm(is_gcd=true, args, ctx),
       toolpak=true,
     ),
     spec(
       "LCM",
       Documented(["number1", "[number2]", "..."]),
-      (args, ctx) => fn_gcd(is_gcd=false, args, ctx),
+      (args, ctx) => fn_gcd_lcm(is_gcd=false, args, ctx),
       toolpak=true,
     ),
     // 根拠: QUOTIENT の文書「割り算の整数部（余りは捨てる）」
@@ -227,33 +227,33 @@ fn math_specs() -> Array[FnSpec] {
       num(s)
     }),
     spec("SUMX2MY2", Documented(["array_x", "array_y"]), (args, ctx) => {
-      fn_sumx2my2(SquareDiff, args, ctx)
+      fn_pair_sum(SquareDiff, args, ctx)
     }),
     spec("SUMX2PY2", Documented(["array_x", "array_y"]), (args, ctx) => {
-      fn_sumx2my2(SquareSum, args, ctx)
+      fn_pair_sum(SquareSum, args, ctx)
     }),
     spec("SUMXMY2", Documented(["array_x", "array_y"]), (args, ctx) => {
-      fn_sumx2my2(DiffSquare, args, ctx)
+      fn_pair_sum(DiffSquare, args, ctx)
     }),
     spec("CEILING", Documented(["number", "significance"]), (args, ctx) => {
-      fn_ceiling(Up, args, ctx)
+      fn_ceiling_floor(Up, args, ctx)
     }),
     spec("FLOOR", Documented(["number", "significance"]), (args, ctx) => {
-      fn_ceiling(Down, args, ctx)
+      fn_ceiling_floor(Down, args, ctx)
     }),
     spec(
       "CEILING.PRECISE",
       Documented(["number", "[significance]"]),
-      (args, ctx) => fn_ceiling_precise(is_floor_precise=false, args, ctx),
+      (args, ctx) => fn_ceiling_floor_precise(is_floor_precise=false, args, ctx),
       prefix=Xlfn,
     ),
     spec("ISO.CEILING", Documented(["number", "[significance]"]), (args, ctx) => {
-      fn_ceiling_precise(is_floor_precise=false, args, ctx)
+      fn_ceiling_floor_precise(is_floor_precise=false, args, ctx)
     }),
     spec(
       "FLOOR.PRECISE",
       Documented(["number", "[significance]"]),
-      (args, ctx) => fn_ceiling_precise(is_floor_precise=true, args, ctx),
+      (args, ctx) => fn_ceiling_floor_precise(is_floor_precise=true, args, ctx),
       prefix=Xlfn,
     ),
   ]
@@ -263,14 +263,18 @@ fn math_specs() -> Array[FnSpec] {
 /// LN、LOG10。
 /// 根拠: LN の文書（正の実数の自然対数）、LOG の文書（base を省くと 10）
 /// （https://support.microsoft.com/en-us/office/log-function-4e82f196-1ca9-4747-8fb0-6c4a3abb3280）
-fn fn_ln(is_ln~ : Bool, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
+fn fn_ln_log10(is_ln~ : Bool, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
   let x = positive(num_arg(args, 0, ctx))
   num(if is_ln { @math.ln(x) } else { @math.log10(x) })
 }
 
 ///|
 /// ASIN、ACOS。
-fn fn_asin(is_asin~ : Bool, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
+fn fn_asin_acos(
+  is_asin~ : Bool,
+  args : Array[Expr],
+  ctx : Ctx,
+) -> Val raise Fail {
   let x = num_arg(args, 0, ctx)
   if x < -1.0 || x > 1.0 {
     raise Fail(Num)
@@ -290,7 +294,12 @@ priv enum Reciprocal {
 }
 
 ///|
-fn fn_cot(fn_of : Reciprocal, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
+/// COT、CSC、SEC、COTH、CSCH、SECH。
+fn fn_reciprocal_trig(
+  fn_of : Reciprocal,
+  args : Array[Expr],
+  ctx : Ctx,
+) -> Val raise Fail {
   let x = num_arg(args, 0, ctx)
   let d = match fn_of {
     Tan => @math.tan(x)
@@ -310,7 +319,11 @@ fn fn_cot(fn_of : Reciprocal, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
 /// EVEN、ODD。
 /// 根拠: EVEN の文書「0 から遠い方の偶数に切り上げる」
 /// （https://support.microsoft.com/en-us/office/even-function-197b5f06-c795-4c1e-8696-3c3b8a646cf9）
-fn fn_even(is_even~ : Bool, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
+fn fn_even_odd(
+  is_even~ : Bool,
+  args : Array[Expr],
+  ctx : Ctx,
+) -> Val raise Fail {
   let x = num_arg(args, 0, ctx)
   let a = @core.round15(x.abs()).ceil()
   let r = if is_even {
@@ -331,7 +344,11 @@ fn fn_even(is_even~ : Bool, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
 /// FACT、FACTDOUBLE。
 /// 根拠: FACT の文書「整数でなければ切り捨て、負なら #NUM!」
 /// （https://support.microsoft.com/en-us/office/fact-function-ca8588c2-15f2-41c0-8e8c-c11bd471a4f3）
-fn fn_fact(is_fact~ : Bool, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
+fn fn_factorial(
+  is_fact~ : Bool,
+  args : Array[Expr],
+  ctx : Ctx,
+) -> Val raise Fail {
   let x = num_arg(args, 0, ctx).floor()
   if x < 0.0 {
     raise Fail(Num)
@@ -357,7 +374,14 @@ priv enum Selection {
 }
 
 ///|
-fn fn_combin(kind : Selection, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
+/// COMBIN、PERMUT。
+/// 根拠: COMBIN の文書「引数は切り捨て。number が 0 より小さいか、number_chosen が 0 より小さいか
+/// number より大きければ #NUM!」（https://support.microsoft.com/en-us/office/combin-function-12a3f276-0a21-423a-8de6-06990aaf638a）
+fn fn_combin_permut(
+  kind : Selection,
+  args : Array[Expr],
+  ctx : Ctx,
+) -> Val raise Fail {
   let n = num_arg(args, 0, ctx).floor()
   let k = num_arg(args, 1, ctx).floor()
   // 根拠: PERMUT の文書「number が 0 以下か number_chosen が負、number が number_chosen より小さければ #NUM!」
@@ -371,7 +395,7 @@ fn fn_combin(kind : Selection, args : Array[Expr], ctx : Ctx) -> Val raise Fail 
 /// GCD、LCM。
 /// 根拠: GCD の文書「値は切り捨て、負の値があれば #NUM!」
 /// （https://support.microsoft.com/en-us/office/gcd-function-d5107a51-69e3-461f-8e4c-ddfc21b5073a）
-fn fn_gcd(is_gcd~ : Bool, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
+fn fn_gcd_lcm(is_gcd~ : Bool, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
   // 1 つのセルの参照が数でなければ（空、文字、論理値）#VALUE!。根拠は Excel が保存した値（空のセル、"ciao" のセル、
   // TRUE のセルを渡した GCD と LCM が #VALUE!）。FIXME: 範囲の中の数でない値は、これまでどおり飛ばす（未検証）
   for a in args {
@@ -409,7 +433,10 @@ priv enum PairSum {
 }
 
 ///|
-fn fn_sumx2my2(term : PairSum, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
+/// SUMX2MY2、SUMX2PY2、SUMXMY2。
+/// 数の組が 1 つも無ければ #DIV/0!。根拠: Excel が保存した値（POI と formulas のコーパス。空のセル、文字、論理値の
+/// 組だけの並びは 3 つの関数とも #DIV/0! だった）
+fn fn_pair_sum(term : PairSum, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
   let (xs, ys) = pairs(args, ctx)
   if xs.length() == 0 {
     raise Fail(Div0)
@@ -434,7 +461,16 @@ priv enum Toward {
 }
 
 ///|
-fn fn_ceiling(toward : Toward, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
+/// CEILING、FLOOR。
+/// 根拠: CEILING の文書「number が正で significance が負なら #NUM!。負の number を負の significance で丸めると
+/// 0 から遠い方へ、正の significance で丸めると 0 の方へ」
+/// （https://support.microsoft.com/en-us/office/ceiling-function-0a5cd7c8-0720-4f0a-bd2c-c943e510899f）
+/// 根拠: FLOOR の文書（https://support.microsoft.com/en-us/office/floor-function-14bb497c-24f2-4e04-b327-b0b4de5a8886）
+fn fn_ceiling_floor(
+  toward : Toward,
+  args : Array[Expr],
+  ctx : Ctx,
+) -> Val raise Fail {
   let x = num_arg(args, 0, ctx)
   let sig = num_arg(args, 1, ctx)
   if x > 0.0 && sig < 0.0 {
@@ -454,7 +490,7 @@ fn fn_ceiling(toward : Toward, args : Array[Expr], ctx : Ctx) -> Val raise Fail 
 /// CEILING.PRECISE、ISO.CEILING、FLOOR.PRECISE。
 /// 根拠: CEILING.PRECISE の文書「significance の符号に関わらず大きい方へ丸める。0 なら 0」
 /// （https://support.microsoft.com/en-us/office/ceiling-precise-function-f366a774-527a-4c92-ba49-af0a196e66cb）
-fn fn_ceiling_precise(
+fn fn_ceiling_floor_precise(
   is_floor_precise~ : Bool,
   args : Array[Expr],
   ctx : Ctx,

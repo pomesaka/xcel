@@ -92,7 +92,7 @@ fn fn_product(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
 /// 向きを逆にする（CEILING.MATH は 0 から遠い方、FLOOR.MATH は 0 の方）。significance が 0 なら 0。
 /// 根拠: CEILING.MATH の文書（https://support.microsoft.com/en-us/office/ceiling-math-function-80f95d2f-b499-4eee-9f16-f795a8e306c8）、
 /// FLOOR.MATH の文書（https://support.microsoft.com/en-us/office/floor-math-function-c302b599-fbdb-4177-ba19-2c2b1249a2f5）。
-fn fn_ceiling_floor(
+fn fn_ceiling_floor_math(
   is_ceiling~ : Bool,
   args : Array[Expr],
   ctx : Ctx,

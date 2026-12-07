@@ -56,17 +56,17 @@ fn hypothesis_specs() -> Array[FnSpec] {
     spec(
       "CONFIDENCE.NORM",
       Documented(["alpha", "standard_dev", "size"]),
-      (args, ctx) => fn_confidence_norm(is_confidence_t=false, args, ctx),
+      (args, ctx) => fn_confidence(is_confidence_t=false, args, ctx),
       prefix=Xlfn,
     ),
     spec("CONFIDENCE", Documented(["alpha", "standard_dev", "size"]), (
       args,
       ctx,
-    ) => fn_confidence_norm(is_confidence_t=false, args, ctx)),
+    ) => fn_confidence(is_confidence_t=false, args, ctx)),
     spec(
       "CONFIDENCE.T",
       Documented(["alpha", "standard_dev", "size"]),
-      (args, ctx) => fn_confidence_norm(is_confidence_t=true, args, ctx),
+      (args, ctx) => fn_confidence(is_confidence_t=true, args, ctx),
       prefix=Xlfn,
     ),
     spec("F.TEST", Documented(["array1", "array2"]), fn_f_test, prefix=Xlfn),
@@ -143,7 +143,7 @@ fn hypothesis_specs() -> Array[FnSpec] {
 /// CONFIDENCE.NORM、CONFIDENCE、CONFIDENCE.T。
 /// 根拠: CONFIDENCE.NORM と CONFIDENCE.T の文書「alpha <= 0 か >= 1、standard_dev <= 0、size < 1 なら #NUM!。
 /// size は切り捨てる」。区間の半分の幅は、臨界値 × standard_dev / √size
-fn fn_confidence_norm(
+fn fn_confidence(
   is_confidence_t~ : Bool,
   args : Array[Expr],
   ctx : Ctx,

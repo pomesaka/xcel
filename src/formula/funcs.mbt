@@ -318,13 +318,13 @@ fn core_specs() -> Array[FnSpec] {
     spec(
       "MIN",
       Documented(["number1", "[number2]", "..."]),
-      (args, ctx) => fn_min(is_min=true, args, ctx),
+      (args, ctx) => fn_min_max(is_min=true, args, ctx),
       accepts_3d=true,
     ),
     spec(
       "MAX",
       Documented(["number1", "[number2]", "..."]),
-      (args, ctx) => fn_min(is_min=false, args, ctx),
+      (args, ctx) => fn_min_max(is_min=false, args, ctx),
       accepts_3d=true,
     ),
     spec(
@@ -377,29 +377,29 @@ fn core_specs() -> Array[FnSpec] {
       num(total - filled)
     }),
     spec("COUNTIF", Documented(["range", "criteria"]), (args, ctx) => {
-      fn_countifs(is_single=true, args, ctx)
+      fn_countif_countifs(is_single=true, args, ctx)
     }),
     spec(
       "COUNTIFS",
       Documented([
         "criteria_range1", "criteria1", "[criteria_range2]", "[criteria2]", "...",
       ]),
-      (args, ctx) => fn_countifs(is_single=false, args, ctx),
+      (args, ctx) => fn_countif_countifs(is_single=false, args, ctx),
     ),
     spec("SUMIF", Documented(["range", "criteria", "[sum_range]"]), (args, ctx) => {
-      fn_sumif(is_average=false, args, ctx)
+      fn_sumif_averageif(is_average=false, args, ctx)
     }),
     spec("AVERAGEIF", Documented(["range", "criteria", "[average_range]"]), (
       args,
       ctx,
-    ) => fn_sumif(is_average=true, args, ctx)),
+    ) => fn_sumif_averageif(is_average=true, args, ctx)),
     spec(
       "SUMIFS",
       Documented([
         "sum_range", "criteria_range1", "criteria1", "[criteria_range2]", "[criteria2]",
         "...",
       ]),
-      (args, ctx) => fn_sumifs(is_average=false, args, ctx),
+      (args, ctx) => fn_sumifs_averageifs(is_average=false, args, ctx),
     ),
     spec(
       "AVERAGEIFS",
@@ -407,7 +407,7 @@ fn core_specs() -> Array[FnSpec] {
         "average_range", "criteria_range1", "criteria1", "[criteria_range2]", "[criteria2]",
         "...",
       ]),
-      (args, ctx) => fn_sumifs(is_average=true, args, ctx),
+      (args, ctx) => fn_sumifs_averageifs(is_average=true, args, ctx),
     ),
     spec(
       "MAXIFS",
@@ -415,7 +415,7 @@ fn core_specs() -> Array[FnSpec] {
         "max_range", "criteria_range1", "criteria1", "[criteria_range2]", "[criteria2]",
         "...",
       ]),
-      (args, ctx) => fn_maxifs(is_max=true, args, ctx),
+      (args, ctx) => fn_maxifs_minifs(is_max=true, args, ctx),
       prefix=Xlfn,
     ),
     spec(
@@ -424,7 +424,7 @@ fn core_specs() -> Array[FnSpec] {
         "min_range", "criteria_range1", "criteria1", "[criteria_range2]", "[criteria2]",
         "...",
       ]),
-      (args, ctx) => fn_maxifs(is_max=false, args, ctx),
+      (args, ctx) => fn_maxifs_minifs(is_max=false, args, ctx),
       prefix=Xlfn,
     ),
     spec("MEDIAN", Documented(["number1", "[number2]", "..."]), (args, ctx) => {
@@ -516,13 +516,13 @@ fn core_specs() -> Array[FnSpec] {
     spec(
       "CEILING.MATH",
       Documented(["number", "[significance]", "[mode]"]),
-      (args, ctx) => fn_ceiling_floor(is_ceiling=true, args, ctx),
+      (args, ctx) => fn_ceiling_floor_math(is_ceiling=true, args, ctx),
       prefix=Xlfn,
     ),
     spec(
       "FLOOR.MATH",
       Documented(["number", "[significance]", "[mode]"]),
-      (args, ctx) => fn_ceiling_floor(is_ceiling=false, args, ctx),
+      (args, ctx) => fn_ceiling_floor_math(is_ceiling=false, args, ctx),
       prefix=Xlfn,
     ),
     spec(
@@ -557,10 +557,10 @@ fn core_specs() -> Array[FnSpec] {
       num(text_arg(args, 0, ctx).length().to_double())
     }),
     spec("LEFT", Documented(["text", "[num_chars]"]), (args, ctx) => {
-      fn_left(is_left=true, args, ctx)
+      fn_left_right(is_left=true, args, ctx)
     }),
     spec("RIGHT", Documented(["text", "[num_chars]"]), (args, ctx) => {
-      fn_left(is_left=false, args, ctx)
+      fn_left_right(is_left=false, args, ctx)
     }),
     spec("MID", Documented(["text", "start_num", "num_chars"]), fn_mid),
     spec("UPPER", Documented(["text"]), (args, ctx) => {
@@ -578,12 +578,12 @@ fn core_specs() -> Array[FnSpec] {
       Scalar(Text(words.join(" ")))
     }),
     spec("CONCATENATE", Documented(["text1", "[text2]", "..."]), (args, ctx) => {
-      fn_concatenate(is_concat=false, args, ctx)
+      fn_concat_concatenate(is_concat=false, args, ctx)
     }),
     spec(
       "CONCAT",
       Documented(["text1", "[text2]", "..."]),
-      (args, ctx) => fn_concatenate(is_concat=true, args, ctx),
+      (args, ctx) => fn_concat_concatenate(is_concat=true, args, ctx),
       prefix=Xlfn,
     ),
     spec(
@@ -593,12 +593,12 @@ fn core_specs() -> Array[FnSpec] {
       prefix=Xlfn,
     ),
     spec("FIND", Undocumented(2, 3), (args, ctx) => {
-      fn_find(is_search=false, args, ctx)
+      fn_find_search(is_search=false, args, ctx)
     }),
     spec("SEARCH", Documented(["find_text", "within_text", "[start_num]"]), (
       args,
       ctx,
-    ) => fn_find(is_search=true, args, ctx)),
+    ) => fn_find_search(is_search=true, args, ctx)),
     spec(
       "SUBSTITUTE",
       Documented(["text", "old_text", "new_text", "[instance_num]"]),
@@ -646,13 +646,13 @@ fn core_specs() -> Array[FnSpec] {
       fn_date(args, ctx)
     }),
     spec("YEAR", Documented(["serial_number"]), (args, ctx) => {
-      fn_year(Year, args, ctx)
+      fn_date_part(Year, args, ctx)
     }),
     spec("MONTH", Documented(["serial_number"]), (args, ctx) => {
-      fn_year(Month, args, ctx)
+      fn_date_part(Month, args, ctx)
     }),
     spec("DAY", Documented(["serial_number"]), (args, ctx) => {
-      fn_year(Day, args, ctx)
+      fn_date_part(Day, args, ctx)
     }),
     spec("WEEKDAY", Documented(["serial_number", "[return_type]"]), (args, ctx) => {
       fn_weekday(args, ctx)
@@ -762,13 +762,13 @@ fn core_specs() -> Array[FnSpec] {
     spec(
       "ROWS",
       Documented(["array"]),
-      (args, ctx) => fn_rows(is_rows=true, args, ctx),
+      (args, ctx) => fn_rows_columns(is_rows=true, args, ctx),
       position_args=All,
     ),
     spec(
       "COLUMNS",
       Documented(["array"]),
-      (args, ctx) => fn_rows(is_rows=false, args, ctx),
+      (args, ctx) => fn_rows_columns(is_rows=false, args, ctx),
       position_args=All,
     ),
     spec(
@@ -1025,7 +1025,7 @@ fn core_specs() -> Array[FnSpec] {
 
 ///|
 /// MIN、MAX。
-fn fn_min(is_min~ : Bool, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
+fn fn_min_max(is_min~ : Bool, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
   let mut acc : Double? = None
   each_number(args, ctx, x => {
     acc = match acc {
@@ -1045,7 +1045,11 @@ fn fn_round(mode : Rounding, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
 
 ///|
 /// LEFT、RIGHT。
-fn fn_left(is_left~ : Bool, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
+fn fn_left_right(
+  is_left~ : Bool,
+  args : Array[Expr],
+  ctx : Ctx,
+) -> Val raise Fail {
   let s = text_arg(args, 0, ctx)
   let n = to_int(opt_num(args, 1, 1.0, ctx))
   if n < 0 {
@@ -1077,7 +1081,7 @@ fn fn_mid(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
 
 ///|
 /// CONCATENATE、CONCAT。
-fn fn_concatenate(
+fn fn_concat_concatenate(
   is_concat~ : Bool,
   args : Array[Expr],
   ctx : Ctx,
@@ -1102,7 +1106,12 @@ priv enum DatePart {
 }
 
 ///|
-fn fn_year(part : DatePart, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
+/// YEAR、MONTH、DAY。
+fn fn_date_part(
+  part : DatePart,
+  args : Array[Expr],
+  ctx : Ctx,
+) -> Val raise Fail {
   let d = date_of(date_serial_arg(args, 0, ctx))
   num(
     (match part {
@@ -1115,7 +1124,11 @@ fn fn_year(part : DatePart, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
 
 ///|
 /// ROWS、COLUMNS。
-fn fn_rows(is_rows~ : Bool, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
+fn fn_rows_columns(
+  is_rows~ : Bool,
+  args : Array[Expr],
+  ctx : Ctx,
+) -> Val raise Fail {
   let (h, w) = match eval(args[0], ctx) {
     Ref(_, r) => (r.end.row - r.start.row + 1, r.end.col - r.start.col + 1)
     Arr(rows) => (rows.length(), rows[0].length())
@@ -1304,6 +1317,10 @@ priv enum Rounding {
 }
 
 ///|
+/// ROUND は 0 から遠い方へ、ROUNDUP は 0 から遠い方へ切り上げ、ROUNDDOWN は 0 の方へ切り捨てる。
+/// 丸める前に 15 桁に揃え、2 進の誤差で 1.005 が 1.00 に落ちないようにする。
+/// 根拠: ROUND の文書の例 ROUND(2.15,1)=2.2、ROUND(-1.475,2)=-1.48、ROUND(-50.55,-2)=-100
+/// （https://support.microsoft.com/en-us/office/round-function-c018c5d8-40fb-4053-90b1-b3e7f61a213c）。
 fn round_digits(mode : Rounding, x : Double, digits : Int32) -> Double {
   if digits > 15 {
     return x

@@ -27,6 +27,9 @@ priv enum TimePart {
 }
 
 ///|
+/// HOUR、MINUTE、SECOND。シリアル値の小数部（時刻）を秒で丸めて分ける。文字列の時刻は読んでから分ける。
+/// 根拠: HOUR の文書（https://support.microsoft.com/en-us/office/hour-function-a3afa879-86cb-4339-b1b5-2dd2d7310ac7）。
+/// FIXME: 負の値の #NUM! は、文書に無く、実機で確かめていない。
 fn fn_time_part(
   part : TimePart,
   args : Array[Expr],

@@ -140,7 +140,7 @@ fn sum_matching(
 
 ///|
 /// COUNTIF と COUNTIFS。COUNTIF の範囲が参照でなく配列（式の結果）なら、その要素を照らす。
-fn fn_countifs(
+fn fn_countif_countifs(
   is_single~ : Bool,
   args : Array[Expr],
   ctx : Ctx,
@@ -175,7 +175,7 @@ fn fn_countifs(
 /// SUMIF(range, criteria, [sum_range]) と AVERAGEIF。値を読む範囲は左上だけを使い、大きさは range に合わせる。
 /// 根拠: SUMIF の文書「sum_range は range と同じ大きさと形でなくてよく、sum_range の左上のセルから
 /// range と同じ大きさの範囲を足す」（https://support.microsoft.com/en-us/office/sumif-function-169b8c99-c05c-4483-a712-1697a653039b）。
-fn fn_sumif(
+fn fn_sumif_averageif(
   is_average~ : Bool,
   args : Array[Expr],
   ctx : Ctx,
@@ -203,7 +203,7 @@ fn fn_sumif(
 /// FIXME: 論理値の扱いは実機で確かめていない。SUMIFS が TRUE を足すことは文書の 1 文だけが根拠で、
 /// SUMIF と AVERAGEIFS は論理値を飛ばしている（AVERAGEIFS の文書の「range の TRUE は 1」が
 /// average_range を指すかは読み取れない）。
-fn fn_sumifs(
+fn fn_sumifs_averageifs(
   is_average~ : Bool,
   args : Array[Expr],
   ctx : Ctx,
@@ -243,7 +243,11 @@ fn average_or_sum(is_average : Bool, sum : Double, n : Int32) -> Val raise Fail 
 /// 数でない値（文字列、論理値、空）は飛ばし、当たるセルに数が無ければ 0。範囲はどれも max_range と同じ大きさ。
 /// 根拠: MAXIFS の文書（https://support.microsoft.com/en-us/office/maxifs-function-dfd611e6-da2c-488a-919b-9b6376b28883）。
 /// FIXME: 当たるセルが無いときの 0 と、大きさが違うときの #VALUE! は、実機で確かめていない。
-fn fn_maxifs(is_max~ : Bool, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
+fn fn_maxifs_minifs(
+  is_max~ : Bool,
+  args : Array[Expr],
+  ctx : Ctx,
+) -> Val raise Fail {
   let (target, h, w, conds) = target_and_conds(args, ctx)
   let (s, at) = target
   let mut acc : Double? = None

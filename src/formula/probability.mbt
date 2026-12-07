@@ -196,13 +196,13 @@ fn probability_specs() -> Array[FnSpec] {
     spec(
       "BINOM.INV",
       Documented(["trials", "probability_s", "alpha"]),
-      (args, ctx) => fn_binom_inv(is_binom_inv=true, args, ctx),
+      (args, ctx) => fn_binom_inv_critbinom(open_interval=true, args, ctx),
       prefix=Xlfn,
     ),
     spec("CRITBINOM", Documented(["trials", "probability_s", "alpha"]), (
       args,
       ctx,
-    ) => fn_binom_inv(is_binom_inv=false, args, ctx)),
+    ) => fn_binom_inv_critbinom(open_interval=false, args, ctx)),
     spec(
       "POISSON.DIST",
       Documented(["x", "mean", "cumulative"]),
@@ -250,13 +250,13 @@ fn probability_specs() -> Array[FnSpec] {
     spec(
       "BETA.DIST",
       Documented(["x", "alpha", "beta", "cumulative", "[A]", "[B]"]),
-      (args, ctx) => fn_beta_dist(is_betadist=false, args, ctx),
+      (args, ctx) => fn_beta_dist(legacy=false, args, ctx),
       prefix=Xlfn,
     ),
     spec("BETADIST", Documented(["x", "alpha", "beta", "[A]", "[B]"]), (
       args,
       ctx,
-    ) => fn_beta_dist(is_betadist=true, args, ctx)),
+    ) => fn_beta_dist(legacy=true, args, ctx)),
     spec(
       "BETA.INV",
       Documented(["probability", "alpha", "beta", "[A]", "[B]"]),
@@ -348,11 +348,11 @@ fn probability_specs() -> Array[FnSpec] {
     spec(
       "LOGNORM.DIST",
       Documented(["x", "mean", "standard_dev", "cumulative"]),
-      (args, ctx) => fn_lognorm_dist(is_lognormdist=false, args, ctx),
+      (args, ctx) => fn_lognorm_dist(legacy=false, args, ctx),
       prefix=Xlfn,
     ),
     spec("LOGNORMDIST", Documented(["x", "mean", "standard_dev"]), (args, ctx) => {
-      fn_lognorm_dist(is_lognormdist=true, args, ctx)
+      fn_lognorm_dist(legacy=true, args, ctx)
     }),
     spec(
       "LOGNORM.INV",
@@ -381,24 +381,24 @@ fn probability_specs() -> Array[FnSpec] {
       Documented([
         "sample_s", "number_sample", "population_s", "number_pop", "cumulative",
       ]),
-      (args, ctx) => fn_hypgeom_dist(is_hypgeomdist=false, args, ctx),
+      (args, ctx) => fn_hypgeom_dist(legacy=false, args, ctx),
       prefix=Xlfn,
     ),
     spec(
       "HYPGEOMDIST",
       Documented(["sample_s", "number_sample", "population_s", "number_pop"]),
-      (args, ctx) => fn_hypgeom_dist(is_hypgeomdist=true, args, ctx),
+      (args, ctx) => fn_hypgeom_dist(legacy=true, args, ctx),
     ),
     spec(
       "NEGBINOM.DIST",
       Documented(["number_f", "number_s", "probability_s", "cumulative"]),
-      (args, ctx) => fn_negbinom_dist(is_negbinomdist=false, args, ctx),
+      (args, ctx) => fn_negbinom_dist(legacy=false, args, ctx),
       prefix=Xlfn,
     ),
     spec(
       "NEGBINOMDIST",
       Documented(["number_f", "number_s", "probability_s"]),
-      (args, ctx) => fn_negbinom_dist(is_negbinomdist=true, args, ctx),
+      (args, ctx) => fn_negbinom_dist(legacy=true, args, ctx),
     ),
   ]
 }
@@ -481,8 +481,8 @@ fn fn_binom_dist(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
 
 ///|
 /// BINOM.INV、CRITBINOM。
-fn fn_binom_inv(
-  is_binom_inv~ : Bool,
+fn fn_binom_inv_critbinom(
+  open_interval~ : Bool,
   args : Array[Expr],
   ctx : Ctx,
 ) -> Val raise Fail {
@@ -493,13 +493,15 @@ fn fn_binom_inv(
       let p = a(1)
       let alpha = a(2)
       // BINOM.INV は 0 と 1 を断り、CRITBINOM は 0 と 1 を受ける
-      let open = is_binom_inv
       if n < 0.0 ||
         p < 0.0 ||
         p > 1.0 ||
         alpha < 0.0 ||
         alpha > 1.0 ||
-        (open && (p == 0.0 || p == 1.0 || alpha == 0.0 || alpha == 1.0)) {
+        (
+          open_interval &&
+          (p == 0.0 || p == 1.0 || alpha == 0.0 || alpha == 1.0)
+        ) {
         raise Fail(Num)
       }
       binom_inv(n, p, alpha)
@@ -607,7 +609,7 @@ fn fn_gamma_inv(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
 /// BETA.DIST、BETADIST。
 /// ベータ分布
 fn fn_beta_dist(
-  is_betadist~ : Bool,
+  legacy~ : Bool,
   args : Array[Expr],
   ctx : Ctx,
 ) -> Val raise Fail {
@@ -615,7 +617,6 @@ fn fn_beta_dist(
   let flag = (i : Int32) => bool_arg(args, i, ctx)
   num(
     {
-      let legacy = is_betadist
       let x = a(0)
       let al = positive_param(a(1))
       let be = positive_param(a(2))
@@ -702,7 +703,7 @@ fn fn_f_inv_rt(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
 /// LOGNORM.DIST、LOGNORMDIST。
 /// 対数正規分布
 fn fn_lognorm_dist(
-  is_lognormdist~ : Bool,
+  legacy~ : Bool,
   args : Array[Expr],
   ctx : Ctx,
 ) -> Val raise Fail {
@@ -710,7 +711,6 @@ fn fn_lognorm_dist(
   let flag = (i : Int32) => bool_arg(args, i, ctx)
   num(
     {
-      let legacy = is_lognormdist
       let x = a(0)
       let m = a(1)
       let sd = a(2)
@@ -769,7 +769,7 @@ fn fn_weibull_dist(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
 /// HYPGEOM.DIST、HYPGEOMDIST。
 /// 超幾何分布
 fn fn_hypgeom_dist(
-  is_hypgeomdist~ : Bool,
+  legacy~ : Bool,
   args : Array[Expr],
   ctx : Ctx,
 ) -> Val raise Fail {
@@ -777,7 +777,6 @@ fn fn_hypgeom_dist(
   let flag = (i : Int32) => bool_arg(args, i, ctx)
   num(
     {
-      let legacy = is_hypgeomdist
       let s = trunc_num(a(0))
       let n = trunc_num(a(1))
       let m = trunc_num(a(2))
@@ -818,7 +817,7 @@ fn fn_hypgeom_dist(
 /// NEGBINOM.DIST、NEGBINOMDIST。
 /// 負の二項分布
 fn fn_negbinom_dist(
-  is_negbinomdist~ : Bool,
+  legacy~ : Bool,
   args : Array[Expr],
   ctx : Ctx,
 ) -> Val raise Fail {
@@ -826,7 +825,6 @@ fn fn_negbinom_dist(
   let flag = (i : Int32) => bool_arg(args, i, ctx)
   num(
     {
-      let legacy = is_negbinomdist
       let f = trunc_num(a(0))
       let s = trunc_num(a(1))
       let p = prob(a(2))

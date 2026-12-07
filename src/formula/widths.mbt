@@ -189,10 +189,10 @@ fn bytes_specs() -> Array[FnSpec] {
       num(byte_length(text_arg(args, 0, ctx)).to_double())
     }),
     spec("LEFTB", Undocumented(1, 2), (args, ctx) => {
-      fn_leftb(is_leftb=true, args, ctx)
+      fn_leftb_rightb(is_leftb=true, args, ctx)
     }),
     spec("RIGHTB", Undocumented(1, 2), (args, ctx) => {
-      fn_leftb(is_leftb=false, args, ctx)
+      fn_leftb_rightb(is_leftb=false, args, ctx)
     }),
     // 根拠: MID と MIDB の文書「start_num が 1 より小さいか num_bytes が負なら #VALUE!、長さより大きければ ""」
     // （https://support.microsoft.com/office/mid-midb-functions-d5f9e25c-d7d6-472e-b568-4ecb12433028）
@@ -206,10 +206,10 @@ fn bytes_specs() -> Array[FnSpec] {
       Scalar(Text(take_bytes(s, start - 1, n)))
     }),
     spec("FINDB", Undocumented(2, 3), (args, ctx) => {
-      fn_findb(is_search=false, args, ctx)
+      fn_findb_searchb(is_search=false, args, ctx)
     }),
     spec("SEARCHB", Undocumented(2, 3), (args, ctx) => {
-      fn_findb(is_search=true, args, ctx)
+      fn_findb_searchb(is_search=true, args, ctx)
     }),
     // 根拠: REPLACE と REPLACEB の文書
     // （https://support.microsoft.com/en-us/office/replace-replaceb-functions-8d799074-2425-4a8a-84bc-82472868878a）。
@@ -242,7 +242,11 @@ fn fn_dbcs(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
 /// LEFTB、RIGHTB。
 /// 根拠: LEFT と LEFTB の文書「num_bytes を省くと 1。負なら #VALUE!」
 /// （https://support.microsoft.com/en-us/office/left-leftb-functions-9203d2d2-7960-479b-84c6-1ea52b99640c）
-fn fn_leftb(is_leftb~ : Bool, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
+fn fn_leftb_rightb(
+  is_leftb~ : Bool,
+  args : Array[Expr],
+  ctx : Ctx,
+) -> Val raise Fail {
   let s = text_arg(args, 0, ctx)
   let n = to_int(opt_num(args, 1, 1.0, ctx))
   if n < 0 {
@@ -266,7 +270,11 @@ fn fn_leftb(is_leftb~ : Bool, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
 /// 根拠: FIND と FINDB の文書（https://support.microsoft.com/en-us/office/find-findb-functions-c7912941-af2a-4bdf-a553-d0d89b0a0628）、
 /// SEARCH と SEARCHB の文書（https://support.microsoft.com/en-us/office/search-searchb-functions-9ab04538-0e55-4719-a72e-b6f54513b495）。
 /// FIXME: start_num が 2 バイトの文字の 2 バイト目を指すときは、その文字から探す。実機で確かめていない
-fn fn_findb(is_search~ : Bool, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
+fn fn_findb_searchb(
+  is_search~ : Bool,
+  args : Array[Expr],
+  ctx : Ctx,
+) -> Val raise Fail {
   let pattern = text_arg(args, 0, ctx)
   let within = text_arg(args, 1, ctx)
   let start = to_int(opt_num(args, 2, 1.0, ctx))

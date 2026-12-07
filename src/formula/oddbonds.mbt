@@ -96,7 +96,7 @@ fn oddbonds_specs() -> Array[FnSpec] {
         "settlement", "maturity", "issue", "first_coupon", "rate", "yld", "redemption",
         "frequency", "[basis]",
       ]),
-      (args, ctx) => fn_oddfprice(is_oddfprice=true, args, ctx),
+      (args, ctx) => fn_odd_first(is_oddfprice=true, args, ctx),
       toolpak=true,
     ),
     spec(
@@ -105,7 +105,7 @@ fn oddbonds_specs() -> Array[FnSpec] {
         "settlement", "maturity", "issue", "first_coupon", "rate", "pr", "redemption",
         "frequency", "[basis]",
       ]),
-      (args, ctx) => fn_oddfprice(is_oddfprice=false, args, ctx),
+      (args, ctx) => fn_odd_first(is_oddfprice=false, args, ctx),
       toolpak=true,
     ),
     spec(
@@ -114,7 +114,7 @@ fn oddbonds_specs() -> Array[FnSpec] {
         "settlement", "maturity", "last_interest", "rate", "yld", "redemption", "frequency",
         "[basis]",
       ]),
-      (args, ctx) => fn_oddlprice(is_oddlprice=true, args, ctx),
+      (args, ctx) => fn_odd_last(is_oddlprice=true, args, ctx),
       toolpak=true,
     ),
     spec(
@@ -123,7 +123,7 @@ fn oddbonds_specs() -> Array[FnSpec] {
         "settlement", "maturity", "last_interest", "rate", "pr", "redemption", "frequency",
         "[basis]",
       ]),
-      (args, ctx) => fn_oddlprice(is_oddlprice=false, args, ctx),
+      (args, ctx) => fn_odd_last(is_oddlprice=false, args, ctx),
       toolpak=true,
     ),
   ]
@@ -131,7 +131,7 @@ fn oddbonds_specs() -> Array[FnSpec] {
 
 ///|
 /// ODDFPRICE、ODDFYIELD。
-fn fn_oddfprice(
+fn fn_odd_first(
   is_oddfprice~ : Bool,
   args : Array[Expr],
   ctx : Ctx,
@@ -166,7 +166,7 @@ fn fn_oddfprice(
 
 ///|
 /// ODDLPRICE、ODDLYIELD。
-fn fn_oddlprice(
+fn fn_odd_last(
   is_oddlprice~ : Bool,
   args : Array[Expr],
   ctx : Ctx,

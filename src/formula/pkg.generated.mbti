@@ -23,8 +23,6 @@ pub fn formula_shift(read? : (String) -> Expr?) -> (String, Int32, Int32) -> Str
 
 pub fn function_args(String) -> Array[String]?
 
-pub fn function_arity(String) -> (Int32, Int32)?
-
 pub fn hyperlink_target(Expr, Env) -> String?
 
 pub fn implemented_function_names() -> Array[String]

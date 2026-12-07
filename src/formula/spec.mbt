@@ -240,12 +240,6 @@ pub fn implemented_function_names() -> Array[String] {
 }
 
 ///|
-/// 関数が受ける引数の数の下限と上限。名前は大文字で引く。実装していない名前は None。
-pub fn function_arity(name : String) -> (Int32, Int32)? {
-  registry().get(name).map(s => s.params.arity())
-}
-
-///|
 /// 関数の引数名の並びを返す。名前は大文字で引く。文書と照らした名前が無ければ None。
 /// 返す配列は写しで、書き換えても仕様は変わらない。
 pub fn function_args(name : String) -> Array[String]? {

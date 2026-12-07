@@ -249,12 +249,12 @@ fn stats_specs() -> Array[FnSpec] {
       )
     }),
     spec("SKEW", Documented(["number1", "[number2]", "..."]), (args, ctx) => {
-      fn_skew(sample=true, args, ctx)
+      fn_skewness(sample=true, args, ctx)
     }),
     spec(
       "SKEW.P",
       Documented(["number 1", "[number 2]", "..."]),
-      (args, ctx) => fn_skew(sample=false, args, ctx),
+      (args, ctx) => fn_skewness(sample=false, args, ctx),
       prefix=Xlfn,
     ),
     spec("CORREL", Documented(["array1", "array2"]), fn_correl),
@@ -300,16 +300,16 @@ fn stats_specs() -> Array[FnSpec] {
     spec(
       "COVARIANCE.P",
       Documented(["array1", "array2"]),
-      (args, ctx) => fn_covariance_p(sample=false, args, ctx),
+      (args, ctx) => fn_covariance(sample=false, args, ctx),
       prefix=Xlfn,
     ),
     spec("COVAR", Documented(["array1", "array2"]), (args, ctx) => {
-      fn_covariance_p(sample=false, args, ctx)
+      fn_covariance(sample=false, args, ctx)
     }),
     spec(
       "COVARIANCE.S",
       Documented(["array1", "array2"]),
-      (args, ctx) => fn_covariance_p(sample=true, args, ctx),
+      (args, ctx) => fn_covariance(sample=true, args, ctx),
       prefix=Xlfn,
     ),
     spec("FREQUENCY", Documented(["data_array", "bins_array"]), (args, ctx) => {
@@ -396,7 +396,7 @@ fn fn_percentrank_inc(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
 
 ///|
 /// SKEW、SKEW.P。
-fn fn_skew(sample~ : Bool, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
+fn fn_skewness(sample~ : Bool, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
   let xs = numbers_of(args, ctx)
   let n = xs.length().to_double()
   if xs.length() < (if sample { 3 } else { 1 }) {
@@ -429,7 +429,7 @@ fn fn_forecast_linear(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
 
 ///|
 /// COVARIANCE.P、COVAR、COVARIANCE.S。
-fn fn_covariance_p(
+fn fn_covariance(
   sample~ : Bool,
   args : Array[Expr],
   ctx : Ctx,
