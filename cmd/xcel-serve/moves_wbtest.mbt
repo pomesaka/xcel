@@ -712,3 +712,28 @@ test "移動の undo を断るかは移動の控え（moves）で決まり、間
     assert_eq(send_move(s, e, cs, undo_of(reply)).0, 200, msg=c.0)
   }
 }
+
+///|
+/// 移動で動かなかったコメント（先の範囲にもとからあったもの）は、元に戻しても動かない。動いたコメントだけが元へ戻る。
+test "move の undo は、移動で動かしたコメントだけを元の位置へ戻し、先にもとからあったコメントは動かさない" {
+  let s = write_state()
+  let e = Edits::new()
+  let cs = @comment.Comments::new()
+  let at = (a1 : String) => @core.Range::parse(a1).unwrap()
+  // c1 は動かす範囲に、c2 は先の範囲にもとからある
+  let _ = cs.add(sheet="Zeta", range=at("A1"), text="動く", at="t1")
+  let _ = cs.add(sheet="Zeta", range=at("E1"), text="動かない", at="t2")
+  let (status, moved, _) = send_move(s, e, cs, {
+    "sheet": "Zeta",
+    "from": "A1:A2",
+    "to": "E1",
+  })
+  assert_eq(status, 200)
+  assert_eq(get(moved, "comments_moved"), ["c1"])
+  let place = (id : String) => cs.get(id).map(c => c.range.to_a1())
+  assert_eq((place("c1"), place("c2")), (Some("E1"), Some("E1")))
+  let (status, back, _) = send_move(s, e, cs, undo_of(moved))
+  assert_eq(status, 200)
+  assert_eq(get(back, "comments_moved"), ["c1"])
+  assert_eq((place("c1"), place("c2")), (Some("A1"), Some("E1")))
+}

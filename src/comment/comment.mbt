@@ -287,14 +287,116 @@ pub fn Comments::apply(self : Comments, edit : @core.BookEdit) -> CommentShift {
 }
 
 ///|
-/// Comments::apply に、行か列の削除なら元に戻すための控え（Comments::undo_delete に渡す）も添えて返す。
+/// 元に戻すための控え。core の Restorable と同じく、行か列の削除と範囲の移動にだけある。
+pub enum CommentUndo {
+  /// Comments::undo_delete で戻す
+  Deleted(DeletedComments)
+  /// Comments::undo_move で戻す
+  Moved(MovedComments)
+}
+
+///|
+/// Comments::apply に、行か列の削除と範囲の移動なら元に戻すための控えも添えて返す。
 pub fn Comments::apply_with_undo(
   self : Comments,
   edit : @core.BookEdit,
-) -> (CommentShift, DeletedComments?) {
-  guard edit is Lines(sheet, Delete(..) as e) else { (self.apply(edit), None) }
-  let (shift, d) = self.delete_with_undo(sheet, e)
-  (shift, Some(d))
+) -> (CommentShift, CommentUndo?) {
+  match edit {
+    Lines(sheet, Delete(..) as e) => {
+      let (shift, d) = self.delete_with_undo(sheet, e)
+      (shift, Some(Deleted(d)))
+    }
+    Move(mv) => {
+      let (shift, m) = self.move_with_undo(mv)
+      (shift, Some(Moved(m)))
+    }
+    Lines(_, Insert(..)) | Sheet(_) | Sort(_) => (self.apply(edit), None)
+  }
+}
+
+///|
+/// 範囲の移動で動いたコメントの控え。Comments::apply_with_undo が作り、Comments::undo_move が元の位置へ戻す。
+/// 元に戻すのに逆向きの移動を当てると、移動では動かなかった（先の範囲にもとからあった）コメントまで動くので、
+/// 動いたものだけを覚える。changed は、変えた範囲の動いた返事の（コメントの id、やりとりの位置、移動の前の並び、
+/// 移動の後の並び）。
+pub struct MovedComments {
+  priv items : Array[MovedComment]
+  priv changed : Array[
+    (String, Int32, Array[ChangedRange], Array[ChangedRange]),
+  ]
+}
+
+///|
+/// 範囲の移動で動いた 1 つのコメントの、移動の前と後の置き場。
+priv struct MovedComment {
+  id : String
+  before_sheet : String
+  before : @core.Range
+  after_sheet : String
+  after : @core.Range
+}
+
+///|
+/// 範囲の移動を当て、元に戻すための控えも返す。
+fn Comments::move_with_undo(
+  self : Comments,
+  mv : @core.RangeMove,
+) -> (CommentShift, MovedComments) {
+  let shift = move_shift(mv)
+  let items = []
+  let changed = []
+  for c in self.items {
+    if shift(c.sheet, c.range) is To(after_sheet, after) {
+      items.push({
+        id: c.id,
+        before_sheet: c.sheet,
+        before: c.range,
+        after_sheet,
+        after,
+      })
+    }
+    for k, m in c.thread {
+      if m is Claude(changed=before, ..) &&
+        shift_changed(before, shift) is Some(after) {
+        changed.push((c.id, k, before, after))
+      }
+    }
+  }
+  (self.apply(Move(mv)), { items, changed, })
+}
+
+///|
+/// 範囲の移動を元に戻す。移動で動いたコメントのうち、今も移動の後の範囲にあるものを移動の前の範囲へ戻し、
+/// 返事の変えた範囲も、今も移動の後の並びなら移動の前の並びへ戻す。移動で動かなかったコメントと、移動の後に
+/// ほかで動かしたコメントは動かさない。範囲か返事の変えた範囲を戻したコメントの id を、コメントの並びの順で返す。
+pub fn Comments::undo_move(self : Comments, m : MovedComments) -> Array[String] {
+  let touched : Array[String] = []
+  for p in m.changed {
+    if self.get(p.0) is Some(now) &&
+      now.thread.get(p.1) is Some(Claude(at~, text~, changed~)) &&
+      places(changed) == places(p.3) {
+      now.thread[p.1] = Claude(at~, text~, changed=p.2)
+      if !touched.contains(p.0) {
+        touched.push(p.0)
+      }
+    }
+  }
+  for p in m.items {
+    let id = p.id
+    if self.items.search_by(c => c.id == id) is Some(k) &&
+      self.items[k].sheet == p.after_sheet &&
+      self.items[k].range == p.after {
+      self.items[k] = {
+        ..self.items[k],
+        sheet: p.before_sheet,
+        range: p.before,
+      }
+      if !touched.contains(id) {
+        touched.push(id)
+      }
+    }
+  }
+  self.items.filter(c => touched.contains(c.id)).map(c => c.id)
 }
 
 ///|
@@ -433,16 +535,6 @@ fn Message::added(self : Message) -> Message {
     Claude(at~, text~, changed~) =>
       Claude(at~, text~, changed=changed.map(x => { ..x, place: Added, }))
   }
-}
-
-///|
-/// 範囲の移動に合わせて動かし（Comments::apply）、動かしたコメントの id を返す。
-/// FIXME: サーバーが Comments::apply を通すようになったら消す
-pub fn Comments::move_range(
-  self : Comments,
-  mv : @core.RangeMove,
-) -> Array[String] {
-  self.apply(Move(mv)).moved
 }
 
 ///|

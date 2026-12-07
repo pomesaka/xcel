@@ -612,12 +612,14 @@ test "undo_delete: 削除の後に動かしたコメントの範囲は戻さず�
     Delete(axis=Rows, at=3, count=1, across=Whole),
   )
   let _ = cs.say("c1", Human(at="t5", text="追記"))
-  let _ = cs.move_range({
-    from_sheet: "一覧",
-    from: range("A1"),
-    to_sheet: "一覧",
-    to: range("E1").start,
-  })
+  let _ = cs.apply(
+    Move({
+      from_sheet: "一覧",
+      from: range("A1"),
+      to_sheet: "一覧",
+      to: range("E1").start,
+    }),
+  )
   let (_, d2) = cs.delete_lines(
     "一覧",
     Delete(axis=Cols, at=4, count=1, across=Whole),
@@ -641,12 +643,14 @@ test "undo_delete: 削除の後に動かしたコメントの範囲は戻さず�
     "タスク",
     Delete(axis=Rows, at=3, count=1, across=Whole),
   )
-  let _ = cs.move_range({
-    from_sheet: "タスク",
-    from: range("B3:C4"),
-    to_sheet: "タスク",
-    to: range("B7").start,
-  })
+  let _ = cs.apply(
+    Move({
+      from_sheet: "タスク",
+      from: range("B3:C4"),
+      to_sheet: "タスク",
+      to: range("B7").start,
+    }),
+  )
   assert_eq(cs.undo_delete(d, Insert(axis=Rows, at=3, count=1, across=Whole)), [
     "c3",
   ])
@@ -904,7 +908,7 @@ test "返事の変えた範囲: ブックの編集で、コメントの範囲と
     ),
     (
       "移動は全部が元の範囲の中の範囲だけを動かし、変えた範囲だけが動いたコメントの id も返す",
-      cs => cs.move_range(mv("A1:C5", "F1")),
+      cs => cs.apply(Move(mv("A1:C5", "F1"))).moved,
       "A1",
       ["S!D6:D8", "T!G2", "T!C5:D5"],
     ),
@@ -1058,8 +1062,8 @@ test "返事の変えた範囲: 消えて保存を待つコメントの、保存
 }
 
 ///|
-/// Comments::apply_with_undo は、行か列の削除にだけ元に戻す控えを付け、ずらし方は Comments::apply と同じ。
-test "apply_with_undo は、行か列の削除にだけ控えを付け、apply と同じにずらす" {
+/// Comments::apply_with_undo は、行か列の削除と範囲の移動にだけ元に戻す控えを付け、ずらし方は Comments::apply と同じ。
+test "apply_with_undo は、行か列の削除と範囲の移動にだけ控えを付け、apply と同じにずらす" {
   let del : @core.LineEdit = Delete(axis=Rows, at=3, count=1, across=Whole)
   let ins : @core.LineEdit = Insert(axis=Rows, at=3, count=1, across=Whole)
   // (編集, 控えが付くか)
@@ -1086,7 +1090,7 @@ test "apply_with_undo は、行か列の削除にだけ控えを付け、apply �
         to_sheet: "タスク",
         to: { row: 9, col: 5, },
       }),
-      false,
+      true,
     ),
   ]
   for i, c in cases {
@@ -1103,6 +1107,62 @@ test "apply_with_undo は、行か列の削除にだけ控えを付け、apply �
   let before = listed(cs)
   let (shift, d) = cs.apply_with_undo(Lines("タスク", del))
   assert_eq(shift.removed, ["c3"])
-  cs.undo_delete(d.unwrap(), ins) |> ignore
+  guard d is Some(Deleted(d)) else { fail("削除の控えが無い") }
+  cs.undo_delete(d, ins) |> ignore
   assert_eq(listed(cs), before)
+}
+
+///|
+test "undo_move は、移動で動いたコメントと返事の変えた範囲だけを戻し、動かなかったものと後で動かしたものは戻さない" {
+  let cs = @comment.Comments::new()
+  // c1 は元の範囲に、c2 は先の範囲にもとからある。c3 は元の範囲にあり、移動の後にほかで動かす
+  let _ = cs.add(sheet="S", range=range("A1"), text="x", at="t")
+  let _ = cs.say(
+    "c1",
+    Claude(at="t", text="直した", changed=[
+      @comment.ChangedRange::new("S", range("A2")),
+    ]),
+  )
+  let _ = cs.add(sheet="S", range=range("E1"), text="y", at="t")
+  let _ = cs.say(
+    "c2",
+    Claude(at="t", text="見た", changed=[
+      @comment.ChangedRange::new("S", range("E2")),
+    ]),
+  )
+  let _ = cs.add(sheet="S", range=range("B2"), text="z", at="t")
+  let mv : @core.RangeMove = {
+    from_sheet: "S",
+    from: range("A1:B2"),
+    to_sheet: "S",
+    to: { row: 0, col: 4, },
+  }
+  let (shift, undo) = cs.apply_with_undo(Move(mv))
+  assert_eq(shift.moved, ["c1", "c3"])
+  guard undo is Some(Moved(m)) else { fail("移動の控えが無い") }
+  // c3 をほかの移動で動かす
+  cs.apply(
+    Move({
+      from_sheet: "S",
+      from: range("F2"),
+      to_sheet: "S",
+      to: { row: 9, col: 9, },
+    }),
+  )
+  |> ignore
+  assert_eq(cs.undo_move(m), ["c1"])
+  let place = (id : String) => cs.get(id).map(c => c.range.to_a1())
+  assert_eq(
+    (place("c1"), place("c2"), place("c3")),
+    (Some("A1"), Some("E1"), Some("J10")),
+  )
+  guard cs.get("c1").unwrap().thread[1] is Claude(changed~, ..) else {
+    fail("返事が無い")
+  }
+  assert_eq(changed.map(x => x.range.to_a1()), ["A2"])
+  // 先の範囲にもとからあった返事の変えた範囲も動かない
+  guard cs.get("c2").unwrap().thread[1] is Claude(changed~, ..) else {
+    fail("返事が無い")
+  }
+  assert_eq(changed.map(x => x.range.to_a1()), ["E2"])
 }
