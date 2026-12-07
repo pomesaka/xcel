@@ -416,8 +416,8 @@ fn read_placed(
   let mut notes : NotesPlace? = None
   let mut drawing : DrawingPlace? = None
   for c in top.children {
-    match c.name {
-      "tableParts" => {
+    match c.worksheet() {
+      Some(TableParts) => {
         let e = element_of(part, src.slice(c.span.start, c.span.end))
         for t in children(e, "tablePart") {
           let attrs : Map[String, String] = Map([])
@@ -431,7 +431,7 @@ fn read_placed(
           })
         }
       }
-      "legacyDrawing" => {
+      Some(LegacyDrawing) => {
         let vml = rel_target(part, rels, c.attrs)
         let comments = rels.search_by(r => rel_kind(r) == "comments")
         let threaded = rels.search_by(r => rel_kind(r) == "threadedComment")
@@ -444,7 +444,7 @@ fn read_placed(
           ),
         )
       }
-      "drawing" => {
+      Some(Drawing) => {
         let target = rel_target(part, rels, c.attrs)
         drawing = Some({ part: target, anchors: read_anchors(archive, target), })
       }

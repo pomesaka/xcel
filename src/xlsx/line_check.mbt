@@ -4,7 +4,7 @@
 ///|
 /// 行の編集を書き戻せないシートの部品を断る。moving は行を動かすシートか、edited は行を動かすシートの名前。
 /// 保存（part_edits）と、編集の前の確かめ（Book::check_line_edit）が同じ決まりで断るよう、ここに寄せる。
-/// - 行を動かすシートの、セルの位置を持つのにずらさない子（movable_children の外）
+/// - 行を動かすシートの、セルの位置を持つのにずらさない子（WorksheetChild::movable が偽）
 /// - データテーブル（`<f t="dataTable">` の r1、r2 をずらさない）と、色のスケールなどの式の閾値（`<cfvo type="formula">`）
 /// - 拡張（x14 の条件付き書式と入力規則、スパークライン）の範囲と式。ほかのシートの拡張も、編集したシートを指せば断る
 /// ユーザー設定のビュー（`<customSheetViews>`）は、改ページと並べ替えの状態を持たないものだけを通す。
@@ -19,11 +19,15 @@ fn check_sheet_movable(
   // 写さずに探す。sheetData は部品のほとんど（実際のブックで約 19MB の String）で、写すと保存の山がその分高くなる
   let slice = (s : Span) => src.slice(s.start, s.end)
   for c in top.children {
+    let kind = c.worksheet()
     // 列の改ページは列の位置を持ち、ずらさない。ユーザー設定のビューのオートフィルターの絞り込みは、列の番号（colId）を持つ
     if cols &&
       (
-        c.name == "colBreaks" ||
-        (c.name == "customSheetViews" && slice(c.span).contains("filterColumn"))
+        kind == Some(ColBreaks) ||
+        (
+          kind == Some(CustomSheetViews) &&
+          slice(c.span).contains("filterColumn")
+        )
       ) {
       raise fail(
         part,
@@ -34,25 +38,25 @@ fn check_sheet_movable(
     // （selection、pane の topLeftCell）はずらさないが、ずれても表示の位置が変わるだけで、ブックの中身は食い違わない。
     // 改ページと並べ替えの状態を持てば断る
     if moving &&
-      c.name == "customSheetViews" &&
+      kind == Some(CustomSheetViews) &&
       !(slice(c.span).contains("Breaks") || slice(c.span).contains("sortState")) {
       continue
     }
-    if moving && !movable_children.contains(c.name) {
+    if moving && !(kind is Some(k) && k.movable()) {
       raise fail(
         part,
         "<\{c.name}> holds cell positions that a row or column edit cannot move",
       )
     }
-    match c.name {
-      "sheetData" if moving && slice(c.span).contains("dataTable") =>
+    match kind {
+      Some(SheetData) if moving && slice(c.span).contains("dataTable") =>
         raise fail(part, "a data table cannot be moved by a row or column edit")
-      "conditionalFormatting" if moving &&
+      Some(ConditionalFormatting) if moving &&
         slice(c.span).contains("type=\"formula\"") =>
         raise fail(
           part, "a formula threshold of a color scale, data bar or icon set cannot be moved by a row or column edit",
         )
-      "extLst" => {
+      Some(ExtLst) => {
         let text = slice(c.span)
         let refers = moving || edited.iter().any(n => mentions_sheet(text, n))
         if refers && (text.contains("sqref") || text.contains("xm:f")) {

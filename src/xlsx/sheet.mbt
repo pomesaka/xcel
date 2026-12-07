@@ -687,29 +687,29 @@ fn apply_subtree(
   table_ids? : Array[String],
 ) -> Unit raise XlsxError {
   let e = (@xml.parse_bytes(bytes) catch { err => raise fail(part, "\{err}") }).root()
-  match local_name(e.name) {
-    "sheetFormatPr" => {
+  match WorksheetChild::parse(local_name(e.name)) {
+    Some(SheetFormatPr) => {
       if attr_double(part, e, "defaultRowHeight") is Some(h) {
         sheet.set_default_row_height(h)
       }
       sheet.set_default_col_width(attr_double(part, e, "defaultColWidth"))
     }
-    "sheetViews" =>
+    Some(SheetViews) =>
       if child(e, "sheetView").bind(v => child(v, "pane")) is Some(pane) &&
         pane.attr("state") is Some("frozen" | "frozenSplit") {
         let rows = attr_double(part, pane, "ySplit").unwrap_or(0.0).to_int()
         let cols = attr_double(part, pane, "xSplit").unwrap_or(0.0).to_int()
         model(part, sheet.set_freeze(Some({ rows, cols, })))
       }
-    "cols" =>
+    Some(Cols) =>
       for c in children(e, "col") {
         model(part, sheet.add_columns(read_col(part, c)))
       }
-    "mergeCells" =>
+    Some(MergeCells) =>
       for m in children(e, "mergeCell") {
         model(part, sheet.add_merge(range_attr(part, m, "ref")))
       }
-    "autoFilter" =>
+    Some(AutoFilter) =>
       model(
         part,
         sheet.set_auto_filter(
@@ -719,7 +719,7 @@ fn apply_subtree(
           }),
         ),
       )
-    "conditionalFormatting" =>
+    Some(ConditionalFormatting) =>
       model(
         part,
         sheet.add_conditional_format({
@@ -733,11 +733,11 @@ fn apply_subtree(
           },
         }),
       )
-    "dataValidations" =>
+    Some(DataValidations) =>
       for dv in children(e, "dataValidation") {
         model(part, sheet.add_validation(validation(part, dv)))
       }
-    "tableParts" =>
+    Some(TableParts) =>
       if table_ids is Some(ids) {
         for t in children(e, "tablePart") {
           let attrs : Map[String, String] = Map([])

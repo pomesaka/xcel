@@ -1032,16 +1032,6 @@ fn set_full_calc_on_load(
 }
 
 ///|
-/// CT_Worksheet で mergeCells より後に来る子。mergeCells が無いシートでは、この最初の子の前に足す。
-let after_merge_cells : Array[String] = [
-  "phoneticPr", "conditionalFormatting", "dataValidations", "hyperlinks", "printOptions",
-  "pageMargins", "pageSetup", "headerFooter", "rowBreaks", "colBreaks", "customProperties",
-  "cellWatches", "ignoredErrors", "smartTags", "drawing", "legacyDrawing", "legacyDrawingHF",
-  "drawingHF", "picture", "oleObjects", "controls", "webPublishItems", "tableParts",
-  "extLst",
-]
-
-///|
 /// `<mergeCells>` を今の結合の一覧で書き直す編集を all に入れる。行と列の編集があっても、part_edits は結合を書かない
 /// （replay_outside）。元の開始タグの属性は残し、count だけを直す。結合が無くなれば要素を消す。
 fn merges_rewrite(
@@ -1053,7 +1043,7 @@ fn merges_rewrite(
   let src = layout.src
   let top = layout.top(part)
   let p = layout.prefix
-  match top.children.search_by(c => c.name == "mergeCells") {
+  match top.worksheet_child(MergeCells) {
     Some(i) => {
       let span = top.children[i].span
       let tag = src.slice(span.start, span.tag_end)
@@ -1067,15 +1057,7 @@ fn merges_rewrite(
       if merges.is_empty() {
         return
       }
-      let at = match
-        top.children.search_by(c => after_merge_cells.contains(c.name)) {
-        Some(k) => top.children[k].span.start
-        None =>
-          match top.children.last() {
-            Some(c) => c.span.end
-            None => raise fail(part, "no sheetData")
-          }
-      }
+      let at = worksheet_insert_at(part, top, MergeCells)
       all.push({
         start: at,
         end: at,

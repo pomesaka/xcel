@@ -347,13 +347,14 @@ fn start_tag_text(part : String, text : String) -> String raise XlsxError {
 }
 
 ///|
-/// 元の要素を消し、first の位置に text を置く編集を all に入れる。元が無ければ、after の子の前（無ければ最後の子の後）に足す。
+/// worksheet の部品の元の要素を消し、first の位置に text を置く編集を all に入れる。元が無ければ、kind を足す位置
+/// （worksheet_insert_at）に足す。
 fn replace_elements(
   part : String,
-  src : Src,
+  top : TopLevel,
   all : Array[TextEdit],
   spans : Array[Span],
-  after : Array[String],
+  kind : WorksheetChild,
   text : String,
 ) -> Unit raise XlsxError {
   match spans {
@@ -367,15 +368,7 @@ fn replace_elements(
       if text == "" {
         return
       }
-      let top = top_level(part, src)
-      let at = match top.children.search_by(c => after.contains(c.name)) {
-        Some(k) => top.children[k].span.start
-        None =>
-          match top.children.last() {
-            Some(c) => c.span.end
-            None => raise fail(part, "no sheetData")
-          }
-      }
+      let at = worksheet_insert_at(part, top, kind)
       all.push({ start: at, end: at, text, })
     }
   }

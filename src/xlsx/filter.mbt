@@ -112,16 +112,6 @@ fn criterion_text(
 }
 
 ///|
-/// CT_Worksheet で autoFilter より後に来る子。autoFilter が無いシートでは、この最初の子の前に足す。
-let after_auto_filter : Array[String] = [
-  "sortState", "dataConsolidate", "customSheetViews", "mergeCells", "phoneticPr",
-  "conditionalFormatting", "dataValidations", "hyperlinks", "printOptions", "pageMargins",
-  "pageSetup", "headerFooter", "rowBreaks", "colBreaks", "customProperties", "cellWatches",
-  "ignoredErrors", "smartTags", "drawing", "legacyDrawing", "legacyDrawingHF", "drawingHF",
-  "picture", "oleObjects", "controls", "webPublishItems", "tableParts", "extLst",
-]
-
-///|
 /// `<autoFilter>` を今のフィルターで書き直す編集を all に入れる。行と列の編集で part_edits が書き直していれば、
 /// その文字を元にし、消していれば（行の編集が開いたときの範囲を割った。replay_outside）新しく書く。元の `<filterColumn>` のうち、今の条件と同じものは元の文字のまま写し（属性の hiddenButton なども残す）、
 /// 違うものは属性を残して子だけを書き直す。`<sortState>` と `<extLst>` は元のまま残す。フィルターが無くなれば要素を消す。
@@ -134,7 +124,7 @@ fn auto_filter_rewrite(
   let src = layout.src
   let top = layout.top(part)
   let p = layout.prefix
-  match top.children.search_by(c => c.name == "autoFilter") {
+  match top.worksheet_child(AutoFilter) {
     Some(i) => {
       let span = top.children[i].span
       let text = take_child_text(src, all, span)
@@ -148,15 +138,7 @@ fn auto_filter_rewrite(
     }
     None => {
       guard filter is Some(af) else { return }
-      let at = match
-        top.children.search_by(c => after_auto_filter.contains(c.name)) {
-        Some(k) => top.children[k].span.start
-        None =>
-          match top.children.last() {
-            Some(c) => c.span.end
-            None => raise fail(part, "no sheetData")
-          }
-      }
+      let at = worksheet_insert_at(part, top, AutoFilter)
       all.push({
         start: at,
         end: at,

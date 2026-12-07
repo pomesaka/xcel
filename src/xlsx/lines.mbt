@@ -11,17 +11,6 @@
 /// - ずらせない部品（改ページ、拡張の規則など）は、書けば位置が食い違うので断る
 
 ///|
-/// 行を動かすシートで、残してよい worksheet の直下の子。ほかの子（rowBreaks、ignoredErrors、sortState、
-/// protectedRanges、controls など）はセルの位置を持ち、ずらせないので断る。表、メモ、図（tableParts、legacyDrawing、
-/// drawing）は placed.mbt がずらす。
-let movable_children : Array[String] = [
-  "sheetPr", "dimension", "sheetViews", "sheetFormatPr", "cols", "sheetData", "sheetCalcPr",
-  "sheetProtection", "autoFilter", "mergeCells", "phoneticPr", "conditionalFormatting",
-  "dataValidations", "hyperlinks", "printOptions", "pageMargins", "pageSetup", "headerFooter",
-  "colBreaks", "picture", "extLst", "tableParts", "legacyDrawing", "drawing",
-]
-
-///|
 /// そのシートの行を動かす編集（当てた順）。
 fn moves_of(
   edits : Array[(String, @core.LineEdit)],
@@ -487,8 +476,8 @@ fn part_edits(
     edits.lines.map(e => e.0),
   )
   for c in top.children {
-    match c.name {
-      "autoFilter" => {
+    match c.worksheet() {
+      Some(AutoFilter) => {
         let text = slice(c.span)
         // 絞り込みの列の番号は、範囲が変わらなくても列が動けばずれる（足して消す、範囲が端で止まる）
         let refilter = moves.iter().any(e => e.axis() is Cols) &&
@@ -530,7 +519,7 @@ fn part_edits(
           }
         }
       }
-      "sheetViews" =>
+      Some(SheetViews) =>
         if sheet.freeze() != before.freeze {
           out.push({
             start: c.span.start,
@@ -543,19 +532,19 @@ fn part_edits(
             ),
           })
         }
-      "conditionalFormatting" =>
+      Some(ConditionalFormatting) =>
         match conditional_edit(part, src, c.span, sheet.name(), edits) {
           Some(t) =>
             out.push({ start: c.span.start, end: c.span.end, text: t, })
           None => ()
         }
-      "dataValidations" =>
+      Some(DataValidations) =>
         match validations_edit(part, slice(c.span), sheet.name(), edits) {
           Some(t) =>
             out.push({ start: c.span.start, end: c.span.end, text: t, })
           None => ()
         }
-      "customSheetViews" =>
+      Some(CustomSheetViews) =>
         if !moves.is_empty() {
           match custom_views_edit(part, slice(c.span), moves) {
             Some(t) =>
@@ -563,7 +552,7 @@ fn part_edits(
             None => ()
           }
         }
-      "cols" =>
+      Some(Cols) =>
         if cols_move {
           match cols_edit(part, slice(c.span), moves) {
             Some(t) =>
@@ -571,7 +560,7 @@ fn part_edits(
             None => ()
           }
         }
-      "hyperlinks" => {
+      Some(Hyperlinks) => {
         let moved = if moves.is_empty() {
           None
         } else {
