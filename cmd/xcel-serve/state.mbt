@@ -152,8 +152,9 @@ fn header_map(
 }
 
 ///|
-/// GET /api/book の中身。非表示のシートも返し、画面がタブに出すかを決める。
-fn State::book_json(self : State) -> Json {
+/// GET /api/book の中身のうち、ブックから決まる欄。非表示のシートも返し、画面がタブに出すかを決める。
+/// 版と保存の欄は book_reply が足す。
+fn State::book_fields(self : State) -> Map[String, Json] {
   let sheets : Array[Json] = []
   for s in self.book.sheets() {
     sheets.push({
@@ -171,7 +172,7 @@ fn State::book_json(self : State) -> Json {
     active_after_edits(name, self.book.sheet_edits().map(e => e.1)) is Some(now) {
     o["active"] = Json::string(now)
   }
-  Json::object(o)
+  o
 }
 
 ///|
@@ -183,7 +184,7 @@ fn active_after_edits(name : String, edits : Array[@core.SheetEdit]) -> String? 
     match e {
       Rename(from~, to~) if from.to_lower() == cur.to_lower() => cur = to
       Delete(name=gone) if gone.to_lower() == cur.to_lower() => return None
-      _ => ()
+      Rename(..) | Delete(..) | Add(..) => ()
     }
   }
   Some(cur)

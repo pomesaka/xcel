@@ -250,7 +250,9 @@ fn apply_move(
   for k, v in carried {
     theirs.cells[k] = v
   }
-  let (written, skipped) = apply_restore(state, edits, req.restore, writer~)
+  let (written, skipped) = restored_lists(
+    apply_restore(state, edits, req.restore, writer~),
+  )
   // 元に戻す移動が上書きするセルの、この本文を当て終えた後の中身。元に戻すときの期待にする
   let expect = []
   for p in src.cells_within(undo.mv.dest()) {
