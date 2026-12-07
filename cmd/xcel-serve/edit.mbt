@@ -7,7 +7,7 @@
 ///   その編集が今の並びを作った編集の逆なら、逆にした編集の前の same_rows も足す（Edits::shifted）。base を受けるかを決める
 ///   （stale_base）
 /// - shifts: 番地のずれる編集の控え。古いものから並び、KEPT_FOR_UNDO 件まで持つ。forgotten は捨てた控えの最後の版（無ければ 0）
-/// - pending: 人（client を名乗る画面）が書いたセルごとに、記録を消してから初めて書く直前の中身。xwb の pending と同じ考え方。
+/// - pending: 人（x-xcel-client を名乗る画面）が書いたセルごとに、記録を消してから初めて書く直前の中身。xwb の pending と同じ考え方。
 ///   再計算で変わった下流のセルは記録しない（人が変えたのは書いたセルだけ）
 priv struct Edits {
   mut version : Int32
@@ -247,6 +247,7 @@ fn handle_set(
   state : State,
   edits : Edits,
   body : String,
+  writer~ : Writer,
 ) -> (Int32, Json, Bool) {
   let j = @json.parse(body) catch {
     _ => return (400, error_json("本文が JSON でない"), false)
@@ -260,7 +261,7 @@ fn handle_set(
     Ok(r) => r
     Err(m) => return (400, error_json(m), false)
   }
-  match apply_set(state, edits, req) {
+  match apply_set(state, edits, req, writer~) {
     Ok((data, wrote)) => (200, data, wrote)
     Err(r) => (r.status, error_json(r.message), false)
   }
@@ -273,11 +274,12 @@ fn error_json(message : String) -> Json {
 
 ///|
 /// 書き込みを適用して再計算し、返事と、1 つでも書いたかを返す。
-/// 1 つも書かなければ版は増えない。
+/// 1 つも書かなければ版は増えない。書き手は writer で、本文の client は読まない。
 fn apply_set(
   state : State,
   edits : Edits,
   req : @view.SetBody,
+  writer~ : Writer,
 ) -> Result[(Json, Bool), Refused] {
   if check_base(edits, req.base) is Some(r) {
     return Err(r)
@@ -286,11 +288,11 @@ fn apply_set(
     return Err({ status: 404, message: "シートが無い: " + req.sheet, })
   }
   let name = sheet.name()
-  let (mine, theirs) = edits.logs(req.client)
+  let (mine, theirs) = edits.logs(writer)
   // 記録を変える前に、書くセルの記録を控える（人が元に戻すときに書き戻す）。元に戻すのは画面（人）だけなので、
   // エージェントの書き込みでは控えない（xcel set --cells の大きな書き込みのたびに、使わない控えを作らない）
-  let records = match writer_of(req.client) {
-    Human =>
+  let records = match writer {
+    Human(..) =>
       Some(
         edits.snapshot(
           [],
@@ -336,7 +338,7 @@ fn apply_set(
       // 書かなくても、エージェントが同じ中身を書いたセルは人の変更の記録から外す（下の書くときと同じ決まり）。
       // WHY 人の同じ中身の書き込みではエージェントの記録を外さない: 人のそれは F2 の後の Enter のような、
       // 直すつもりの無い操作で、エージェントの変更を見たことにはならない
-      if writer_of(req.client) is Agent {
+      if writer is Agent {
         theirs.cells.remove({ sheet: name, at: w.at, })
       }
       continue
@@ -482,7 +484,7 @@ fn apply_set(
         // 相手の記録から外す。値が同じでも外す（相手の書いた中身が残っているかでなく、最後に書いたのが誰かで決める）。
         // 書式だけを変えた貼り付け（style_set）は、書式の口と同じく自分の記録に入れない
         edits.wrote(
-          req.client,
+          writer,
           { sheet: name, at: w.at, },
           recorded,
           op=SetCells(styled=style != old_style),
@@ -967,7 +969,7 @@ fn apply_restore(
   state : State,
   edits : Edits,
   restore : Array[(String, @view.CellWrite)],
-  client : String,
+  writer~ : Writer,
 ) -> (Array[Json], Array[Json]) {
   let written : Array[Json] = []
   let skipped : Array[Json] = []
@@ -981,7 +983,13 @@ fn apply_restore(
     let cells = restore.filter(p => p.0 == name).map(p => p.1)
     let set_req = match
       parse_set_request(
-        @view.SetBody::{ sheet: name, cells, client, base: None, undoes: None, }.to_json(),
+        @view.SetBody::{
+          sheet: name,
+          cells,
+          client: "",
+          base: None,
+          undoes: None,
+        }.to_json(),
       ) {
       Ok(r) => r
       Err(m) => {
@@ -993,7 +1001,7 @@ fn apply_restore(
         continue
       }
     }
-    match apply_set(state, edits, set_req) {
+    match apply_set(state, edits, set_req, writer~) {
       Ok((data, _)) => {
         let pick = (key : String, out : Array[Json]) => {
           if data is Object(o) && o.get(key) is Some(Array(list)) {
@@ -1131,21 +1139,21 @@ fn Edits::same_layout(self : Edits, b : Int32) -> Bool {
 }
 
 ///|
-/// 版を上げた変更を開いている画面へ流す SSE の 1 つ（`event: <name>`）。data は返事に、書いた画面の client（CLI は ""）と、
+/// 版を上げた変更を開いている画面へ流す SSE の 1 つ（`event: <name>`）。data は返事に、書き手の client（Writer::client。CLI は ""）と、
 /// 書いた後のエージェントの変更の書き込みの数（agent_writes。帯のボタンの件数で、一覧を読み直さずに済ませる）を
 /// 足したもの。版を上げる event はどれもここで組む（画面がほかの書き手の変更を光らせるのに client を読むので、種類ごとに
 /// 組むと足し漏れた種類だけ光らない）。
 fn change_event(
   name : String,
   reply : Json,
-  client : String,
+  writer : Writer,
   agent_writes~ : Int32,
 ) -> String {
   let data = match reply {
     Object(o) => o.copy()
     _ => Map([])
   }
-  data["client"] = Json::string(client)
+  data["client"] = Json::string(writer.client())
   data["agent_writes"] = Json::number(agent_writes.to_double())
   "event: \{name}\ndata: " + Json::object(data).stringify() + "\n\n"
 }
@@ -1158,10 +1166,10 @@ async fn State::broadcast_change(
   edits : Edits,
   name : String,
   reply : Json,
-  client : String,
+  writer : Writer,
 ) -> Unit {
   self.broadcast(
-    change_event(name, reply, client, agent_writes=agent_writes(self, edits)),
+    change_event(name, reply, writer, agent_writes=agent_writes(self, edits)),
   )
 }
 

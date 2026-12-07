@@ -15,6 +15,7 @@ fn handle_sort(
   edits : Edits,
   comments : @comment.Comments,
   body : String,
+  writer~ : Writer,
 ) -> (Int32, Json, Bool) {
   let j = @json.parse(body) catch {
     _ => return (400, error_json("本文が JSON でない"), false)
@@ -23,7 +24,7 @@ fn handle_sort(
     Ok(r) => r
     Err(m) => return (400, error_json(m), false)
   }
-  match apply_sort(state, edits, comments, req) {
+  match apply_sort(state, edits, comments, req, writer~) {
     Ok((data, sorted)) => (200, data, sorted)
     Err(r) => (r.status, error_json(r.message), false)
   }
@@ -36,6 +37,7 @@ fn apply_sort(
   edits : Edits,
   comments : @comment.Comments,
   req : @view.SortBody,
+  writer~ : Writer,
 ) -> Result[(Json, Bool), Refused] {
   if check_base(edits, req.base) is Some(r) {
     return Err(r)
@@ -155,11 +157,11 @@ fn apply_sort(
       req.restore.map(p => @calc.CellKey::{ sheet: p.0, at: p.1.at, }),
   )
   // 元に戻すときの restore は、並べ替えと同じ版で書く（apply_set が上げた版は下で戻す）
-  let (written, skipped) = apply_restore(state, edits, req.restore, req.client)
+  let (written, skipped) = apply_restore(state, edits, req.restore, writer~)
   for p in before {
     if human_entry(state, sheet, p.0) != p.1.entry() {
       edits.wrote(
-        req.client,
+        writer,
         { sheet: name, at: p.0, },
         p.1,
         op=Sort,

@@ -223,7 +223,10 @@ test "人の変更の記録と人が消した行（removed）は、名前を変�
       @core.LineEdit::Delete(axis=Rows, at~, count~, across=Whole)
     }
     let body = "{\"sheet\":\"\{sheet}\",\"at\":9}"
-    assert_eq(handle_rows(s, e, hub, make, body, client="w").0, 200)
+    assert_eq(
+      handle_rows(s, e, hub, make, body, writer=Human(client="w")).0,
+      200,
+    )
   }
   let removed = () => {
     guard get(changes_json(s, e, e.human, false), "removed") is Array(list) else {

@@ -4,7 +4,7 @@
 ///|
 /// 書き手 client の（自分の記録, 相手の記録）を、changes の [[シート, 番地, before, after], ...] の文で読む。
 fn logs_of(s : State, e : Edits, client : String) -> (String, String) {
-  let (mine, theirs) = e.logs(client)
+  let (mine, theirs) = e.logs(Writer::of_header(Some(client)))
   let text = (log : ChangeLog) => {
     match get(changes_json(s, e, log, false), "changes") {
       Array(list) =>
@@ -102,7 +102,7 @@ test "記録: 書き手の行の削除は書き手の removed に入り、参照
       client=me,
     )
     assert_eq(status, 200)
-    let (mine, theirs) = e.logs(me)
+    let (mine, theirs) = e.logs(Writer::of_header(Some(me)))
     assert_eq(
       logs_of(s, e, me),
       ("\"Zeta\" \"B2\" {\"formula\":\"A3\"} {\"formula\":\"#REF!\"}", ""),
@@ -227,7 +227,7 @@ test "記録: 人とエージェントの set と move と並べ替えをどう�
           "keys": [{ "col": "A", "order": Json::string(order) }],
           "client": Json::string(client),
         }
-        handle_sort(s, e, cs, body.stringify()) |> ignore
+        sort_by_body(s, e, cs, body.stringify()) |> ignore
       } else if kind == 1 {
         let to = cells[next(cells.length())]
         steps.push("\{client}:move \{at}→\{to}")
@@ -243,7 +243,7 @@ test "記録: 人とエージェントの set と move と並べ替えをどう�
         steps.push("\{client}:set \{at}=\{v}")
         let was = entry_at(s, "Zeta", at)
         let (_, reply, _) = send(s, e, set_body(client, at, v))
-        let (_, theirs) = e.logs(client)
+        let (_, theirs) = e.logs(Writer::of_header(Some(client)))
         // 断った書き込み（配列数式の持ち主など）は書いていないので外さない。人の同じ中身の書き直し（F2 の後の
         // Enter）も、エージェントの記録を外さない決まり
         let refused = match get(reply, "skipped") {
@@ -371,7 +371,7 @@ test "記録: version はセルを最後に書いた書き込みの版で、運�
           "keys": [{ "col": "D", "order": "asc" }],
           "client": "",
         }
-        handle_sort(s, e, cs, body.stringify()) |> ignore
+        sort_by_body(s, e, cs, body.stringify()) |> ignore
       },
       (
         [],
@@ -638,7 +638,7 @@ test "記録: before_kind は書く前の式の種類で、一覧から元に戻
     let s = State::new("b.xlsx", File(path="/w/b.xlsx", book~), 46024.0)
     let original = sheet_of(saved_bytes(s))
     let e = Edits::new()
-    let (status, _, _) = handle_set(
+    let (status, _, _) = set_by_body(
       s, e, "{\"sheet\":\"S\",\"cells\":[{\"at\":\"A1\",\"value\":5},{\"at\":\"C1\",\"value\":7}]}",
     )
     assert_eq(status, 200)
@@ -651,7 +651,7 @@ test "記録: before_kind は書く前の式の種類で、一覧から元に戻
       (Json::string("A1"), Json::string("normal")),
       (Json::string("C1"), Json::string("spill")),
     ])
-    let (status, reply, _) = handle_set(
+    let (status, reply, _) = set_by_body(
       s,
       e,
       revert_agent_body(s, e, with_kind=c.1),
@@ -678,7 +678,7 @@ test "記録: 配列数式を動かすと、元のセルの before_kind は arra
   let book = @xlsx.Book::open(bytes) catch { e => abort("\{e}") }
   let s = State::new("b.xlsx", File(path="/w/b.xlsx", book~), 46024.0)
   let e = Edits::new()
-  let (status, _, _) = handle_move(
+  let (status, _, _) = move_by_body(
     s,
     e,
     @comment.Comments::new(),
@@ -710,12 +710,12 @@ test "記録: 人が 30,000 セルを 1 回で書いて元に戻すと、記録�
     "cells": Json::array(cells),
     "client": "web",
   }
-  let (status, reply, _) = handle_set(s, e, body.stringify())
+  let (status, reply, _) = set_by_body(s, e, body.stringify())
   assert_eq(status, 200)
   let (_, written) = @view.written_of_reply(reply)
   assert_eq(written.length(), n)
   let undo = @view.revert_body("Zeta", written, "web", version=Some(e.version))
-  let (status, _, _) = handle_set(s, e, undo.to_json().stringify())
+  let (status, _, _) = set_by_body(s, e, undo.to_json().stringify())
   assert_eq(status, 200)
   assert_eq(e.human.cells.length(), 0)
 }
@@ -881,7 +881,7 @@ test "記録: エージェントの移動の先と並べ替えのセルの befor
     "<row r=\"3\"><c r=\"C3\"><v>2</v></c></row>"
   let s = dynamic_state(rows)
   let e = Edits::new()
-  let (status, _, _) = handle_move(
+  let (status, _, _) = move_by_body(
     s,
     e,
     @comment.Comments::new(),
@@ -902,7 +902,7 @@ test "記録: エージェントの移動の先と並べ替えのセルの befor
     "<row r=\"1\"><c r=\"A1\"><f>5+5</f><v>10</v></c></row><row r=\"2\"><c r=\"A2\"><v>1</v></c></row>",
   )
   let e = Edits::new()
-  let (status, _, _) = handle_sort(
+  let (status, _, _) = sort_by_body(
     s,
     e,
     @comment.Comments::new(),
@@ -954,7 +954,7 @@ test "記録: op と styled は、記録を消してからそのセルを変え�
   }
   let move_to = (from : String, to : String) => {
     (s : State, e : Edits) => {
-      let (status, _, _) = handle_move(
+      let (status, _, _) = move_by_body(
         s,
         e,
         @comment.Comments::new(),
@@ -1183,4 +1183,40 @@ test "元に戻す移動: 控えが押し出された後は、範囲の中のエ
   let agent = e.agent.cells.keys().map(k => k.at.to_a1()).collect()
   agent.sort_by((a, b) => a.lexical_compare(b))
   assert_eq(agent, ["E2"])
+}
+
+///|
+test "Writer::of_header: x-xcel-client を名乗れば人、無いか空ならエージェント" {
+  let cases : Array[(String?, Writer, String)] = [
+    (None, Agent, ""),
+    (Some(""), Agent, ""),
+    (Some("w"), Human(client="w"), "w"),
+  ]
+  for c in cases {
+    let w = Writer::of_header(c.0)
+    assert_eq((c.0, w), (c.0, c.1))
+    assert_eq((c.0, w.client()), (c.0, c.2))
+  }
+}
+
+///|
+test "set: 書き手はヘッダーで決め、本文の client は読まない" {
+  // (本文の client, 書き手, 人の記録に入るか, エージェントの記録に入るか)
+  let cases : Array[(String, Writer, Bool, Bool)] = [
+    ("web", Agent, false, true),
+    ("", Human(client="w"), true, false),
+  ]
+  for c in cases {
+    let s = write_state()
+    let e = Edits::new()
+    let (status, _, _) = handle_set(s, e, set_body(c.0, "B2", "9"), writer=c.1)
+    assert_eq(status, 200)
+    let key : @calc.CellKey = { sheet: "Zeta", at: { row: 1, col: 1, }, }
+    assert_eq(
+      (c.0, e.human.cells.contains(key), e.agent.cells.contains(key)),
+      (c.0, c.2, c.3),
+    )
+    // 元に戻すの控えは人の書き込みだけが作る
+    assert_eq((c.0, e.kept_records.is_empty()), (c.0, !c.2))
+  }
 }

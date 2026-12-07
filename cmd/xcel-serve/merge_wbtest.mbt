@@ -165,7 +165,7 @@ test "event: merge は返事に op と書いた画面の client を足して流�
   let ev = change_event(
     "merge",
     merge_data(reply, Unmerge),
-    "c1",
+    Human(client="c1"),
     agent_writes=0,
   )
   assert_true(ev.has_prefix("event: merge\ndata: "), msg=ev)

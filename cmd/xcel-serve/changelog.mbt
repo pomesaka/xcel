@@ -45,45 +45,58 @@ fn ChangeLog::clear(self : ChangeLog) -> Unit {
 }
 
 ///|
-/// 書き手。x-xcel-client の名乗りが空なら CLI（エージェント）、空でなければ画面（人）。
+/// 書き手。x-xcel-client を名乗った画面は人、名乗らない CLI はエージェント。client は画面の名乗りで、版を上げる event の
+/// data に付け、画面が自分の書き込みかを見分ける。
+// derive はテストの assert_eq だけが使う
+#warnings("-unused_value")
+#derive(Eq, Debug)
 priv enum Writer {
-  Human
+  Human(client~ : String)
   Agent
 }
 
 ///|
-fn writer_of(client : String) -> Writer {
-  if client == "" {
-    Agent
-  } else {
-    Human
+/// 要求の x-xcel-client のヘッダーから書き手を決める。無いか空ならエージェント。要求ごとに main で 1 回だけ呼ぶ。
+fn Writer::of_header(client : String?) -> Writer {
+  match client {
+    None | Some("") => Agent
+    Some(c) => Human(client=c)
   }
 }
 
 ///|
-/// 書き手 client の（自分の記録, 相手の記録）。書いたセルは自分の記録に入れ、相手の記録から外す。
-fn Edits::logs(self : Edits, client : String) -> (ChangeLog, ChangeLog) {
-  match writer_of(client) {
-    Human => (self.human, self.agent)
+/// event の data の client。エージェントは ""（画面は空の名乗りを、ほかの書き手として光らせる）。
+fn Writer::client(self : Writer) -> String {
+  match self {
+    Human(client~) => client
+    Agent => ""
+  }
+}
+
+///|
+/// 書き手 writer の（自分の記録, 相手の記録）。書いたセルは自分の記録に入れ、相手の記録から外す。
+fn Edits::logs(self : Edits, writer : Writer) -> (ChangeLog, ChangeLog) {
+  match writer {
+    Human(..) => (self.human, self.agent)
     Agent => (self.agent, self.human)
   }
 }
 
 ///|
-/// 書き手 client がセル key を書いた。相手の記録から外し（値が同じでも外す。最後に書いたのが誰かで決める）、
+/// 書き手 writer がセル key を書いた。相手の記録から外し（値が同じでも外す。最後に書いたのが誰かで決める）、
 /// 中身が変わったなら（changed）自分の記録に書く直前の中身 before と、操作の種類 op と、書き込みが上げる版 version を残す。
 /// 中身が変わらなくても、自分の記録にあるセルなら操作を合わせる。
 /// 1 つのセルは、最後に書いた書き手の記録だけにある。
 fn Edits::wrote(
   self : Edits,
-  client : String,
+  writer : Writer,
   key : @calc.CellKey,
   before : @view.RecordedEntry,
   op~ : @view.WriteOp,
   changed~ : Bool,
   version~ : Int32,
 ) -> Unit {
-  let (mine, theirs) = self.logs(client)
+  let (mine, theirs) = self.logs(writer)
   theirs.cells.remove(key)
   if changed {
     mine.track(key, before, op~, version~)

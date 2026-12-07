@@ -25,7 +25,7 @@ fn write_s(s : State, e : Edits, a1 : String, value : Json) -> Unit raise {
     "sheet": "S",
     "cells": [{ "at": Json::string(a1), "value": value }],
   }
-  let (status, _, _) = handle_set(s, e, body.stringify())
+  let (status, _, _) = set_by_body(s, e, body.stringify())
   assert_eq(status, 200)
 }
 
@@ -115,7 +115,7 @@ test "save: 書いたセルと下流だけが変わり、保存しても版と�
     "cells": [{ "at": "A1", "value": 5 }],
     "client": "c1",
   }
-  handle_set(s, e, body.stringify()) |> ignore
+  set_by_body(s, e, body.stringify()) |> ignore
   let changes = changes_json(s, e, e.human, false).stringify()
   let first = saved_bytes(s)
   let second = saved_bytes(s)
@@ -175,7 +175,7 @@ test "set: styles.xml の無いブックでは日付の形式を当てず、保�
     "sheet": "S",
     "cells": [{ "at": "A1", "value": 46441, "num_fmt": 14 }],
   }
-  let (status, reply, _) = handle_set(s, e, body.stringify())
+  let (status, reply, _) = set_by_body(s, e, body.stringify())
   assert_eq(status, 200)
   assert_false(get(reply, "written").stringify().contains("style_before"))
   assert_eq(s.book.styles.cell_formats.length(), 1)
@@ -192,7 +192,7 @@ test "set: 書式の文字の num_fmt は numFmts に 1 つだけ足して当て
       "sheet": "タスク",
       "cells": [{ "at": Json::string(a1), "value": 1234, "num_fmt": dollar }],
     }
-    handle_set(s, e, body.stringify())
+    set_by_body(s, e, body.stringify())
   }
   let styles = s.book.styles
   let before = styles.cell_formats.length()
@@ -251,7 +251,7 @@ test "set: 打った式はファイルの綴りで持って保存し、見せる
       "sheet": "S",
       "cells": [{ "at": Json::string(c.0), "formula": Json::string(c.1) }],
     }
-    let (status, reply, _) = handle_set(s, e, body.stringify())
+    let (status, reply, _) = set_by_body(s, e, body.stringify())
     assert_eq(status, 200, msg=c.1)
     let after = get(reply, "written").stringify()
     assert_true(
@@ -317,10 +317,10 @@ test "save: 移動して元に戻してから保存すると、開いたとき�
 test "save: 普通の式を値で上書きして元に戻してから保存すると、開いたときと同じバイト列を書く" {
   let (s, original) = file_state(shared_rows())
   let e = Edits::new()
-  let (_, reply, _) = handle_set(
+  let (_, reply, _) = set_by_body(
     s, e, "{\"sheet\":\"S\",\"cells\":[{\"at\":\"B2\",\"value\":5}],\"client\":\"c1\"}",
   )
-  let (status, _, _) = handle_set(s, e, revert_body(reply, "c1"))
+  let (status, _, _) = set_by_body(s, e, revert_body(reply, "c1"))
   assert_eq(status, 200)
   assert_true(saved_bytes(s) == original)
 }
@@ -331,10 +331,10 @@ test "save: _xlfn. を付けずに書かれた共有の式の基準を、値で�
     "<row r=\"2\"><c r=\"A2\"><v>2</v></c><c r=\"B2\" t=\"str\"><f t=\"shared\" si=\"0\"/><v>2</v></c></row>"
   let (s, original) = file_state(rows)
   let e = Edits::new()
-  let (_, reply, _) = handle_set(
+  let (_, reply, _) = set_by_body(
     s, e, "{\"sheet\":\"S\",\"cells\":[{\"at\":\"B1\",\"value\":5}],\"client\":\"c1\"}",
   )
-  let (status, _, _) = handle_set(s, e, revert_body(reply, "c1"))
+  let (status, _, _) = set_by_body(s, e, revert_body(reply, "c1"))
   assert_eq(status, 200)
   assert_true(saved_bytes(s) == original)
   // 基準の値が変わっても、元の <f> を写して組を保つ（組のほかのセルが基準を失わない）
@@ -372,7 +372,7 @@ async test "save: saved_version は保存が通ったときだけ今の版にな
     "cells": [{ "at": "A1", "value": 5 }],
     "client": "c1",
   }
-  handle_set(s, e, body.stringify()) |> ignore
+  set_by_body(s, e, body.stringify()) |> ignore
   // 書いた後は版だけが上がる（エージェントの xcel set も同じ口を通る）
   assert_eq(
     versions(),
@@ -461,7 +461,7 @@ async test "save: 書けないときは断り、中身と mode と saved_version
       "cells": [{ "at": "A1", "value": 5 }],
       "client": "c1",
     }
-    handle_set(s, e, body.stringify()) |> ignore
+    set_by_body(s, e, body.stringify()) |> ignore
     let before = @fs.read_binary(path)
     @fs.chmod(path, file)
     @fs.chmod(dir, folder)

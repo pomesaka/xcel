@@ -370,7 +370,7 @@ xcel table plan.xlsx --sheet WBS --header-rows 3 --range A3:F40 --as xwb \
 - 元に戻すと、上書きしたセル（値、式、書式）と`#REF!`にした式に加え、上書きで消えた結合、条件付き書式と入力規則の部分、配列数式と、綴りの変わった定義された名前と配列数式を、移動の前に戻す。移動の`undo`は`moved`に移動の後の版を持ち、サーバーが控えて持つ消えたもので戻す。移動の後にほかで変えたシートの単位（結合など）、名前、配列数式は戻さず、返事の`restored.skipped`に`{"sheet", "part"} | {"part": "names"} | {"sheet", "at"}`で入れる。サーバーを起動し直した後と、その後に 100 回より多く人とエージェントが移動した後の移動の`undo`は 409 で断る（数えるのは移動だけで、セルの書き込みは何回あっても断らない）。1 つの`undo`は 1 回だけ使える。その後に行の挿入、削除、ほかの移動、並べ替え、シートの編集があれば 409 で断る。セルの書き込みだけなら通る。`undo`は`base`に移動の後の版を持ち、その後の編集を元に戻した後なら通る（行と列の挿入と削除の`base`の決まり）。`undo`は`undoes`にも移動の後の版を持ち、元に戻すと、人とエージェントの変更の記録（`changes`）も移動の前に戻す
 - 番地のずれる編集なので、行の編集と同じく、移動の前の版を`base`に付けた書き込みは 409 で断る。読み直してから書く
 - 全部が元の範囲の中にあるコメントは、一緒に動く
-- HTTP は`POST /api/move`（`{"sheet", "from", "to", "to_sheet"?, "restore"?, "expect"?, "moved"?, "client"?, "base"?}`）。`expect`は上書きするセルの今の中身（`[{"at", "value" か "formula"}]`、挙げないセルは空）で、外れたら 409。`restore`は動かした後に同じ版で書くセル（`POST /api/set`の`cells`の形に`sheet`を足したもの）。SSE は`event: move`（返事と同じ）
+- HTTP は`POST /api/move`（`{"sheet", "from", "to", "to_sheet"?, "restore"?, "expect"?, "moved"?, "base"?}`）。`expect`は上書きするセルの今の中身（`[{"at", "value" か "formula"}]`、挙げないセルは空）で、外れたら 409。`restore`は動かした後に同じ版で書くセル（`POST /api/set`の`cells`の形に`sheet`を足したもの）。SSE は`event: move`（返事と同じ）
 
 ## 並べ替え
 
@@ -389,7 +389,7 @@ xcel table plan.xlsx --sheet WBS --header-rows 3 --range A3:F40 --as xwb \
 - 返事は`{"version", "sheet", "range"（並べた行。見出しを除く）, "moved"（位置の変わった行の数）, "changed", "restored", "comments_moved", "circular", "undo"}`。`undo`は同じ口へ送ると元に戻る本文で、逆の並び（`rows`）と、`#REF!`にした式を書き戻す`restore`と、並べた後の版の`base`と`undoes`を持つ。元に戻すと、人とエージェントの変更の記録（`changes`）も並べ替えの前に戻す。その後に行の挿入、削除、移動、並べ替えがあれば 409 で断り、それを元に戻した後なら通る。セルの書き込みだけなら通り、書いたセルは行と一緒に戻る。その返事の`undo`を送るとやり直しになる
 - 番地のずれる編集なので、並べる前の版を`base`に付けた書き込みは 409 で断る。読み直してから書く
 - 保存は並べた後のセルを書く。並べ替えの条件（`sortState`）は書かない。オートフィルターに元からある`sortState`は元の文字のまま残るので、並べた後の並びと合わないことがある
-- HTTP は`POST /api/sort`。鍵で並べるなら`{"sheet", "range", "keys": [{"col": "B", "order": "asc"|"desc"}], "header"?, "case_sensitive"?, "client"?, "base"?}`、並びを当てるなら`{"sheet", "range", "rows": [並べる前の行（1 から）...], "restore"?, "client"?, "base"?}`（`rows[i]`は範囲の i 番目の行に来る行）。SSE は`event: sort`（返事と同じ）
+- HTTP は`POST /api/sort`。鍵で並べるなら`{"sheet", "range", "keys": [{"col": "B", "order": "asc"|"desc"}], "header"?, "case_sensitive"?, "base"?}`、並びを当てるなら`{"sheet", "range", "rows": [並べる前の行（1 から）...], "restore"?, "base"?}`（`rows[i]`は範囲の i 番目の行に来る行）。SSE は`event: sort`（返事と同じ）
 - 画面は 1 つのセルから並べるとき、`GET /api/region?name=S&at=B3`で、そのセルを含み空の行と列で囲まれた範囲（斜めに接するセルもつなぐ）と、1 行目を見出しと推すかを読んでから並べる。返事は`{"range": "A1:D20", "header": true}`。見出しと推すのは、1 行目が式でない文字で埋まり、どれかの列で 2 行目が文字でない値か、1 行目と書式が違うとき。CLI の`sort`は範囲を省けない
 
 ## 人が画面で変えたこと

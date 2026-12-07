@@ -9,7 +9,7 @@ test "change_event: 返事に書いた画面の client を足し、CLI は空に
     let ev = change_event(
       "format",
       { "version": 3, "sheet": "S" },
-      c.0,
+      Writer::of_header(Some(c.0)),
       agent_writes=2,
     )
     assert_true(ev.has_prefix("event: format\ndata: "), msg=ev)

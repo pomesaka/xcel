@@ -30,7 +30,7 @@ fn write_state() -> State {
 ///|
 /// 本文を送り、（状態の番号, 返事, change を流すか）。
 fn send(s : State, e : Edits, body : String) -> (Int32, Json, Bool) {
-  handle_set(s, e, body)
+  set_by_body(s, e, body)
 }
 
 ///|
@@ -826,7 +826,7 @@ fn bold_rule_state() -> (State, Edits) {
   })
   .unwrap()
   // 文字の無いセルは塊に入らないので、A2 に値を置く
-  handle_set(
+  set_by_body(
     s, e, "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"A2\",\"value\":2}]}",
   )
   |> ignore
@@ -850,7 +850,7 @@ test "GET /api/cells: 条件付き書式は、書き込みの後の塊を新し�
     bold
   }
   assert_false(bold_a2())
-  let (status, _, _) = handle_set(
+  let (status, _, _) = set_by_body(
     s, e, "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"A1\",\"value\":9}]}",
   )
   assert_eq(status, 200)
@@ -882,7 +882,7 @@ test "GET /api/cells と POST /api/read の cf: 重複の規則は、書き込�
     ],
   })
   .unwrap()
-  handle_set(
+  set_by_body(
     s, e, "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"A2\",\"value\":1},{\"at\":\"A3\",\"value\":2}]}",
   )
   |> ignore
@@ -925,7 +925,7 @@ test "GET /api/cells と POST /api/read の cf: 重複の規則は、書き込�
   }
   assert_eq(bold_rows(), [])
   assert_eq(painted(), 0)
-  let (status, _, _) = handle_set(
+  let (status, _, _) = set_by_body(
     s, e, "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"A3\",\"value\":1}]}",
   )
   assert_eq(status, 200)
@@ -1019,4 +1019,49 @@ test "set: 表の見出しに、列の名前にそろえると今と同じにな
     assert_eq(get(reply, "written") != Json::array([]), c.1, msg=c.0)
     assert_eq(e.version == v + 1, c.1, msg=c.0)
   }
+}
+
+///|
+/// テストの本文が名乗る書き手。画面はヘッダー（x-xcel-client）と本文に同じ client を入れるので、テストは本文の client を
+/// ヘッダーの代わりに読んで書き手にする（サーバーは本文の client を読まない）。
+fn body_writer(body : String) -> Writer {
+  let j = @json.parse(body) catch { _ => return Agent }
+  Writer::of_header(
+    match j {
+      Object(o) =>
+        match o.get("client") {
+          Some(String(c)) => Some(c)
+          _ => None
+        }
+      _ => None
+    },
+  )
+}
+
+///|
+/// 本文の client を書き手にして POST /api/set に送る。
+fn set_by_body(s : State, e : Edits, body : String) -> (Int32, Json, Bool) {
+  handle_set(s, e, body, writer=body_writer(body))
+}
+
+///|
+/// 本文の client を書き手にして POST /api/move に送る。
+fn move_by_body(
+  s : State,
+  e : Edits,
+  cs : @comment.Comments,
+  body : String,
+) -> (Int32, Json, Bool) {
+  handle_move(s, e, cs, body, writer=body_writer(body))
+}
+
+///|
+/// 本文の client を書き手にして POST /api/sort に送る。
+fn sort_by_body(
+  s : State,
+  e : Edits,
+  cs : @comment.Comments,
+  body : String,
+) -> (Int32, Json, Bool) {
+  handle_sort(s, e, cs, body, writer=body_writer(body))
 }
