@@ -9,10 +9,8 @@ pub(all) suberror ParseError {
 /// 関数の名前の、xlsx に書くときの接頭辞（FnSpec の prefix）。付けない関数は空。
 fn function_prefix(name : String) -> String {
   match registry().get(name) {
-    Some({ prefix: Xlfn, .. }) => "_xlfn."
-    Some({ prefix: Xlws, .. }) => "_xlfn._xlws."
-    Some({ prefix: Xludf, .. }) => "__xludf."
-    _ => ""
+    Some(s) => s.prefix.to_xlsx()
+    None => ""
   }
 }
 

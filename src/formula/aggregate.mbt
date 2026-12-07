@@ -160,6 +160,7 @@ fn ref_values(
 /// 根拠: SUBTOTAL の文書「ref の中に別の小計（入れ子の小計）があれば、二重に数えないように無視する」。
 /// FIXME: 式のどこかで呼べば除いている。式の一部で呼ぶだけのセル（=SUBTOTAL(9,A1:A3)*2 など）も除くかは、
 /// 実機で確かめていない。
+/// FIXME: 関数の名前を文字列で書いている。段 2 で関数の名前を enum にするときに、仕様から引く形にする
 fn is_nested_aggregate(e : Expr?) -> Bool {
   guard e is Some(e) else { return false }
   let mut found = false

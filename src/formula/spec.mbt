@@ -53,6 +53,17 @@ fn Volatility::is_excel_volatile(self : Volatility) -> Bool {
 }
 
 ///|
+/// xlsx の式に書くときの接頭辞。付けない関数は空。
+fn Prefix::to_xlsx(self : Prefix) -> String {
+  match self {
+    Plain => ""
+    Xlfn => "_xlfn."
+    Xlws => "_xlfn._xlws."
+    Xludf => "__xludf."
+  }
+}
+
+///|
 /// 値を読まず、参照の位置だけを使う引数。依存に覚えない（refs.mbt の each_dependency）。
 priv enum PositionArgs {
   NoArgs
@@ -173,7 +184,8 @@ fn unimplemented_specs() -> Array[FnSpec] {
 ///|
 /// 全部の関数の仕様の控え。初めて引いたときに作る（registry）。
 /// WHY 関数にして遅らせる: 仕様の本体が関数の呼び出し（call）を通して registry を引くので、トップレベルの let に
-/// すると定義が輪になる
+/// すると定義が輪になる。*_specs() は本体のクロージャを作るだけにし、作る途中で registry を引かない
+/// （引くと、控えがまだ無いので作り直しを繰り返し、エラーにならずにスタックがあふれる）
 let registry_cache : Ref[Map[String, FnSpec]?] = Ref(None)
 
 ///|
