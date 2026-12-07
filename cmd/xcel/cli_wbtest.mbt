@@ -848,6 +848,19 @@ test "--help: コマンドの一覧と、コマンドごとの使い方" {
   for c in cases {
     assert_eq(parse_command(c.0), c.1, msg=c.0.join(" "))
   }
+  // サーバーを通すコマンドとチャネルも、ほかの引数に依らず使い方（main はコマンドを解釈する前に help_of を見る）
+  let any_kind : Array[(Array[String], Command?)] = [
+    (["set", "b.xlsx", "A1", "1", "--help"], Some(Help(Some("set")))),
+    (["add-sheet", "b.xlsx", "--help"], Some(Help(Some("add-sheet")))),
+    (["sort", "--help"], Some(Help(Some("sort")))),
+    (["help", "reply"], Some(Help(Some("reply")))),
+    (["channels", "--help"], Some(Help(Some("channels")))),
+    (["set", "b.xlsx", "A1", "1"], None),
+    (["foo", "--help"], None),
+  ]
+  for c in any_kind {
+    assert_eq(help_of(c.0), c.1, msg=c.0.join(" "))
+  }
   let all = execute(Help(None), _ => b"").stdout
   for c in commands {
     assert_true(all.contains(c.1), msg=c.0)
@@ -947,6 +960,10 @@ test "table: --key の見出しを key に返し、キーが続くうちは表�
 ///|
 test "parse_remote と parse_channel_command: コメントとチャネルのコマンドの引数" {
   let show = (args : Array[String]) => {
+    // main と同じ順: 使い方、チャネル、サーバーを通すコマンド
+    if help_of(args) is Some(Help(name)) {
+      return "help \{@debug.to_string(name)}"
+    }
     let ch = parse_channel_command(args)
     match ch {
       Some(Channels) => return "Channels"
@@ -986,7 +1003,7 @@ test "parse_remote と parse_channel_command: コメントとチャネルのコ�
     (["channels"], "Channels"),
     (["channel"], "Run(root=None)"),
     (["channel", "--root", "/w"], "Run(root=Some(\"/w\"))"),
-    (["channel", "--help"], "local"),
+    (["channel", "--help"], "help Some(\"channel\")"),
     (["comments"], "usage: xcel comments <book>"),
     (["comments", "a", "b"], "usage: xcel comments <book>"),
     (

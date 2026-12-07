@@ -268,16 +268,25 @@ fn Flags::has(self : Flags, name : String) -> Bool {
 }
 
 ///|
-/// 引数（コマンドの名前から）を解釈する。余った引数、知らないフラグ、値の無いフラグ、
-/// 同じフラグの重複、矛盾する指定は断る。`--help` は、ほかの引数に依らず使い方を返す。
-fn parse_command(args : Array[String]) -> Command raise UsageError {
+/// 使い方を求める引数なら Help。`xcel --help`（-h、help）は一覧、`xcel help <コマンド>` と `xcel <コマンド> … --help` は
+/// そのコマンドの使い方。どのコマンドでも、ほかの引数に依らず使い方を返す。main はコマンドを解釈する前にこれを見る。
+fn help_of(args : Array[String]) -> Command? {
   let known = (name : String) => commands.search_by(c => c.0 == name) is Some(_)
   match args {
-    ["--help" | "-h" | "help"] => return Help(None)
-    ["help" | "--help" | "-h", name] if known(name) => return Help(Some(name))
+    ["--help" | "-h" | "help"] => Some(Help(None))
+    ["help" | "--help" | "-h", name] if known(name) => Some(Help(Some(name)))
     [name, .. rest] if known(name) && rest.contains("--help") =>
-      return Help(Some(name))
-    _ => ()
+      Some(Help(Some(name)))
+    _ => None
+  }
+}
+
+///|
+/// 引数（コマンドの名前から）を解釈する。余った引数、知らないフラグ、値の無いフラグ、
+/// 同じフラグの重複、矛盾する指定は断る。`--help` は、ほかの引数に依らず使い方を返す（help_of）。
+fn parse_command(args : Array[String]) -> Command raise UsageError {
+  if help_of(args) is Some(help) {
+    return help
   }
   guard args is [name, .. rest] else { raise UsageError(usage) }
   let bad = () => UsageError(usage_of(name))

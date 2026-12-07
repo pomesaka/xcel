@@ -326,14 +326,11 @@ priv enum ChannelCommand {
 }
 
 ///|
-/// args が channel か channels なら読む。ほかのコマンドなら None。--help は parse_command に任せる。
+/// args が channel か channels なら読む。ほかのコマンドなら None。--help は main が先に見る（help_of）。
 fn parse_channel_command(
   args : Array[String],
 ) -> ChannelCommand? raise UsageError {
-  guard args is [name, .. rest] &&
-    (name == "channel" || name == "channels") &&
-    !rest.contains("--help") &&
-    !rest.contains("-h") else {
+  guard args is [name, .. rest] && (name == "channel" || name == "channels") else {
     return None
   }
   let bad = UsageError(usage_of(name))

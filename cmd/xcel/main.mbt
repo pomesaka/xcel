@@ -3,6 +3,11 @@
 /// 出力の組み立ては execute に任せる（どちらもファイルに触れないので、テストで直に呼べる）。
 async fn main {
   let args = @env.args()[1:].to_owned()
+  // 使い方は、どのコマンドの解釈よりも先に見る（サーバーを通すコマンドの --help を、知らないフラグとして断らない）
+  if help_of(args) is Some(help) {
+    println(execute(help, _ => b"").stdout)
+    return
+  }
   // channel と channels は、ブックに依らずサーバーのチャネルを扱う
   match (Ok(parse_channel_command(args)) catch { e => Err(e) }) {
     Ok(Some(c)) => {
