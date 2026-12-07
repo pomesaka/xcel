@@ -19,17 +19,26 @@ fn fn_time(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
 }
 
 ///|
-/// HOUR、MINUTE、SECOND。シリアル値の小数部（時刻）を秒で丸めて分ける。文字列の時刻は読んでから分ける。
-/// 根拠: HOUR の文書（https://support.microsoft.com/en-us/office/hour-function-a3afa879-86cb-4339-b1b5-2dd2d7310ac7）。
-/// FIXME: 負の値の #NUM! は、文書に無く、実機で確かめていない。
-fn fn_time_part(name : String, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
+/// 時刻の部分の関数（HOUR、MINUTE、SECOND）が返すもの。
+priv enum TimePart {
+  Hour
+  Minute
+  Second
+}
+
+///|
+fn fn_time_part(
+  part : TimePart,
+  args : Array[Expr],
+  ctx : Ctx,
+) -> Val raise Fail {
   let x = num_arg(args, 0, ctx)
   guard @core.serial_to_datetime(x) is Some(t) else { raise Fail(Num) }
   num(
-    (match name {
-      "HOUR" => t.hour
-      "MINUTE" => t.minute
-      _ => t.second
+    (match part {
+      Hour => t.hour
+      Minute => t.minute
+      Second => t.second
     }).to_double(),
   )
 }

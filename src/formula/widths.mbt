@@ -189,8 +189,10 @@ fn bytes_specs() -> Array[FnSpec] {
       check_argc(args, 1, 1)
       num(byte_length(text_arg(args, 0, ctx)).to_double())
     }),
-    spec("LEFTB", Unchecked, by_name("LEFTB", impl_leftb)),
-    spec("RIGHTB", Unchecked, by_name("RIGHTB", impl_leftb)),
+    spec("LEFTB", Unchecked, (args, ctx) => impl_leftb(is_leftb=true, args, ctx)),
+    spec("RIGHTB", Unchecked, (args, ctx) => {
+      impl_leftb(is_leftb=false, args, ctx)
+    }),
     // 根拠: MID と MIDB の文書「start_num が 1 より小さいか num_bytes が負なら #VALUE!、長さより大きければ ""」
     // （https://support.microsoft.com/office/mid-midb-functions-d5f9e25c-d7d6-472e-b568-4ecb12433028）
     spec("MIDB", Unchecked, (args, ctx) => {
@@ -203,8 +205,10 @@ fn bytes_specs() -> Array[FnSpec] {
       }
       Scalar(Text(take_bytes(s, start - 1, n)))
     }),
-    spec("FINDB", Unchecked, by_name("FINDB", impl_findb)),
-    spec("SEARCHB", Unchecked, by_name("SEARCHB", impl_findb)),
+    spec("FINDB", Unchecked, (args, ctx) => fn_findb(is_search=false, args, ctx)),
+    spec("SEARCHB", Unchecked, (args, ctx) => {
+      fn_findb(is_search=true, args, ctx)
+    }),
     // 根拠: REPLACE と REPLACEB の文書
     // （https://support.microsoft.com/en-us/office/replace-replaceb-functions-8d799074-2425-4a8a-84bc-82472868878a）。
     // 前を start_num - 1 バイト、後ろを start_num + num_bytes バイト目から残す（切った 2 バイトの文字は take_bytes のとおり空白）
@@ -237,7 +241,11 @@ fn impl_dbcs(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
 /// LEFTB、RIGHTB。
 /// 根拠: LEFT と LEFTB の文書「num_bytes を省くと 1。負なら #VALUE!」
 /// （https://support.microsoft.com/en-us/office/left-leftb-functions-9203d2d2-7960-479b-84c6-1ea52b99640c）
-fn impl_leftb(name : String, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
+fn impl_leftb(
+  is_leftb~ : Bool,
+  args : Array[Expr],
+  ctx : Ctx,
+) -> Val raise Fail {
   check_argc(args, 1, 2)
   let s = text_arg(args, 0, ctx)
   let n = to_int(opt_num(args, 1, 1.0, ctx))
@@ -248,7 +256,7 @@ fn impl_leftb(name : String, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
   let n = @cmp.minimum(n, total)
   Scalar(
     Text(
-      if name == "LEFTB" {
+      if is_leftb {
         take_bytes(s, 0, n)
       } else {
         take_bytes(s, total - n, n)
@@ -258,17 +266,11 @@ fn impl_leftb(name : String, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
 }
 
 ///|
-/// FINDB、SEARCHB。
-fn impl_findb(name : String, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
-  fn_findb(name == "SEARCHB", args, ctx)
-}
-
-///|
 /// FINDB と SEARCHB。FIND と SEARCH と同じに探し、位置と start_num をバイトで数える。
 /// 根拠: FIND と FINDB の文書（https://support.microsoft.com/en-us/office/find-findb-functions-c7912941-af2a-4bdf-a553-d0d89b0a0628）、
 /// SEARCH と SEARCHB の文書（https://support.microsoft.com/en-us/office/search-searchb-functions-9ab04538-0e55-4719-a72e-b6f54513b495）。
 /// FIXME: start_num が 2 バイトの文字の 2 バイト目を指すときは、その文字から探す。実機で確かめていない
-fn fn_findb(is_search : Bool, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
+fn fn_findb(is_search~ : Bool, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
   check_argc(args, 2, 3)
   let pattern = text_arg(args, 0, ctx)
   let within = text_arg(args, 1, ctx)

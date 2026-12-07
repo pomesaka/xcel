@@ -1,27 +1,25 @@
 ///|
-/// 整数次の Bessel 関数（BESSELI、BESSELJ、BESSELK、BESSELY）。
-/// 根拠: 4 つの文書「n が整数でなければ切り捨てる。x か n が数でなければ #VALUE!、n < 0 なら #NUM!」
-/// （https://support.microsoft.com/en-us/office/besseli-function-8d33855c-9a8d-444b-98e0-852267b1c0df 、
-/// https://support.microsoft.com/en-us/office/besselj-function-839cb181-48de-408b-9d80-bd02982d94f7 、
-/// https://support.microsoft.com/en-us/office/besselk-function-606d11bc-06d3-4d53-9ecb-2803e2b90b70 、
-/// https://support.microsoft.com/en-us/office/bessely-function-f3a356b3-da89-42c3-8974-2da54d6353a2 、2026-12-06 に読んだ）。
-/// 計算の式は DLMF の 10 章から書いた（節の番号は各関数に書く）。
-/// FIXME: 文書の例のうち BESSELJ(1.9,2) は 0.329925829、BESSELK(1.5,1) は 0.277387804 で、正しい値（0.3299257277…、
-/// 0.2773878005…）と 7 桁目と 9 桁目で違う。Excel の近似の誤差と考えられるが、その近似は文書に無いので、正しい値を返す。
-/// BESSELI(1.5,1) と BESSELY(2.5,1) の例は正しい値を 9 桁に丸めた値と合う。
-/// FIXME: K と Y の x <= 0 を #NUM! にした（値が実数でないか無限大）。文書に無く、確かめていない。
-fn bessel(name : String, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
+/// Bessel 関数の種類（BESSELI、BESSELJ、BESSELK、BESSELY）。
+priv enum Bessel {
+  I
+  J
+  K
+  Y
+}
+
+///|
+fn bessel(kind : Bessel, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
   let x = num_arg(args, 0, ctx)
   let n = num_arg(args, 1, ctx)
   if n < 0.0 || n >= 2147483647.0 {
     raise Fail(Num)
   }
   let n = n.to_int()
-  let v = match name {
-    "BESSELI" => bessel_i(n, x)
-    "BESSELJ" => bessel_j(n, x)
-    "BESSELK" => bessel_k(n, x)
-    _ => bessel_y(n, x)
+  let v = match kind {
+    I => bessel_i(n, x)
+    J => bessel_j(n, x)
+    K => bessel_k(n, x)
+    Y => bessel_y(n, x)
   }
   if v.is_nan() || v.is_inf() {
     raise Fail(Num)
@@ -36,25 +34,25 @@ fn bessel_specs() -> Array[FnSpec] {
     spec(
       "BESSELI",
       Documented(["X", "N"]),
-      by_name("BESSELI", bessel),
+      (args, ctx) => bessel(I, args, ctx),
       toolpak=true,
     ),
     spec(
       "BESSELJ",
       Documented(["X", "N"]),
-      by_name("BESSELJ", bessel),
+      (args, ctx) => bessel(J, args, ctx),
       toolpak=true,
     ),
     spec(
       "BESSELK",
       Documented(["X", "N"]),
-      by_name("BESSELK", bessel),
+      (args, ctx) => bessel(K, args, ctx),
       toolpak=true,
     ),
     spec(
       "BESSELY",
       Documented(["x", "n"]),
-      by_name("BESSELY", bessel),
+      (args, ctx) => bessel(Y, args, ctx),
       toolpak=true,
     ),
   ]

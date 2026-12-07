@@ -31,7 +31,7 @@ fn fn_median(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
 /// k の小数は、丸める前の k が 1 以上で個数以下かを確かめてから、LARGE は切り上げ、SMALL は切り捨てる。
 /// 根拠は Excel が保存した値（数が 5 つのとき、k が 0.9 なら両方 #NUM!、k が 2.2 なら LARGE は 3 番目、SMALL は 2 番目）。
 fn fn_large_small(
-  is_large : Bool,
+  is_large~ : Bool,
   args : Array[Expr],
   ctx : Ctx,
 ) -> Val raise Fail {
@@ -93,7 +93,7 @@ fn fn_product(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
 /// 根拠: CEILING.MATH の文書（https://support.microsoft.com/en-us/office/ceiling-math-function-80f95d2f-b499-4eee-9f16-f795a8e306c8）、
 /// FLOOR.MATH の文書（https://support.microsoft.com/en-us/office/floor-math-function-c302b599-fbdb-4177-ba19-2c2b1249a2f5）。
 fn fn_ceiling_floor(
-  is_ceiling : Bool,
+  is_ceiling~ : Bool,
   args : Array[Expr],
   ctx : Ctx,
 ) -> Val raise Fail {
@@ -136,7 +136,7 @@ fn fn_mround(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
 /// 根拠: ISEVEN の文書（https://support.microsoft.com/en-us/office/iseven-function-aa15929a-d77b-4fbb-92f4-2f479af55356）。
 /// 論理値は #VALUE!（FnSpec の toolpak）。
 fn fn_is_even_odd(
-  is_even : Bool,
+  is_even~ : Bool,
   args : Array[Expr],
   ctx : Ctx,
 ) -> Val raise Fail {

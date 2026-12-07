@@ -39,7 +39,7 @@ fn element_value(v : Val, ctx : Ctx) -> @core.Value raise Fail {
 ///|
 /// BYROW(array, lambda(row)) と BYCOL。行（列）ごとに関数の値を呼び、1 列（1 行）の結果にする。
 /// 文書「LAMBDA が 1 つの値でないものを返せば #CALC」。
-fn fn_by_line(by_row : Bool, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
+fn fn_by_line(by_row~ : Bool, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
   let g = array_arg(args, 0, ctx)
   let c = lambda_arg(args, 1, ctx)
   let lines = if by_row { g } else { transpose(g) }

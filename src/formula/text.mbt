@@ -6,7 +6,7 @@
 /// （https://support.microsoft.com/en-us/office/find-findb-functions-c7912941-af2a-4bdf-a553-d0d89b0a0628）、
 /// SEARCH の文書（https://support.microsoft.com/en-us/office/search-searchb-functions-9ab04538-0e55-4719-a72e-b6f54513b495）。
 /// FIXME: find_text が "" で within_text も "" のとき（start_num 1 が長さ 0 より大きい）は、文書のとおり #VALUE! にしている。実機で確かめていない。
-fn fn_find(is_search : Bool, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
+fn fn_find(is_search~ : Bool, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
   check_argc(args, 2, 3)
   let pattern = text_arg(args, 0, ctx)
   let within = text_arg(args, 1, ctx)

@@ -93,13 +93,13 @@ fn stats_specs() -> Array[FnSpec] {
     spec(
       "MAXA",
       Documented(["value1", "[value2]", "..."]),
-      by_name("MAXA", impl_maxa),
+      (args, ctx) => impl_maxa(is_mina=false, args, ctx),
       accepts_3d=true,
     ),
     spec(
       "MINA",
       Documented(["value1", "[value2]", "..."]),
-      by_name("MINA", impl_maxa),
+      (args, ctx) => impl_maxa(is_mina=true, args, ctx),
       accepts_3d=true,
     ),
     spec(
@@ -248,15 +248,13 @@ fn stats_specs() -> Array[FnSpec] {
         3.0 * (n - 1.0) * (n - 1.0) / ((n - 2.0) * (n - 3.0)),
       )
     }),
-    spec(
-      "SKEW",
-      Documented(["number1", "[number2]", "..."]),
-      by_name("SKEW", impl_skew),
-    ),
+    spec("SKEW", Documented(["number1", "[number2]", "..."]), (args, ctx) => {
+      impl_skew(is_skew=true, args, ctx)
+    }),
     spec(
       "SKEW.P",
       Documented(["number 1", "[number 2]", "..."]),
-      by_name("SKEW.P", impl_skew),
+      (args, ctx) => impl_skew(is_skew=false, args, ctx),
       prefix=Xlfn,
     ),
     spec("CORREL", Documented(["array1", "array2"]), impl_correl),
@@ -302,18 +300,16 @@ fn stats_specs() -> Array[FnSpec] {
     spec(
       "COVARIANCE.P",
       Documented(["array1", "array2"]),
-      by_name("COVARIANCE.P", impl_covariance_p),
+      (args, ctx) => impl_covariance_p(is_covariance_s=false, args, ctx),
       prefix=Xlfn,
     ),
-    spec(
-      "COVAR",
-      Documented(["array1", "array2"]),
-      by_name("COVAR", impl_covariance_p),
-    ),
+    spec("COVAR", Documented(["array1", "array2"]), (args, ctx) => {
+      impl_covariance_p(is_covariance_s=false, args, ctx)
+    }),
     spec(
       "COVARIANCE.S",
       Documented(["array1", "array2"]),
-      by_name("COVARIANCE.S", impl_covariance_p),
+      (args, ctx) => impl_covariance_p(is_covariance_s=true, args, ctx),
       prefix=Xlfn,
     ),
     spec("FREQUENCY", Documented(["data_array", "bins_array"]), (args, ctx) => {
@@ -348,20 +344,14 @@ fn impl_stdev_p(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
 
 ///|
 /// MAXA、MINA。
-fn impl_maxa(name : String, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
+fn impl_maxa(is_mina~ : Bool, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
   let xs = numbers_a(args, ctx)
   let mut acc : Double? = None
   for x in xs {
     acc = match acc {
       None => Some(x)
       Some(a) =>
-        Some(
-          if name == "MINA" {
-            @cmp.minimum(a, x)
-          } else {
-            @cmp.maximum(a, x)
-          },
-        )
+        Some(if is_mina { @cmp.minimum(a, x) } else { @cmp.maximum(a, x) })
     }
   }
   num(acc.unwrap_or(0.0))
@@ -402,10 +392,10 @@ fn impl_percentrank_inc(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
 
 ///|
 /// SKEW、SKEW.P。
-fn impl_skew(name : String, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
+fn impl_skew(is_skew~ : Bool, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
   let xs = numbers_of(args, ctx)
   let n = xs.length().to_double()
-  let sample = name == "SKEW"
+  let sample = is_skew
   if xs.length() < (if sample { 3 } else { 1 }) {
     raise Fail(Div0)
   }
@@ -437,13 +427,13 @@ fn impl_forecast_linear(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
 ///|
 /// COVARIANCE.P、COVAR、COVARIANCE.S。
 fn impl_covariance_p(
-  name : String,
+  is_covariance_s~ : Bool,
   args : Array[Expr],
   ctx : Ctx,
 ) -> Val raise Fail {
   let (xs, ys) = pairs(args, ctx)
   let n = xs.length()
-  let sample = name == "COVARIANCE.S"
+  let sample = is_covariance_s
   if n == 0 || (sample && n < 2) {
     raise Fail(Div0)
   }

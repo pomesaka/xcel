@@ -168,15 +168,6 @@ fn spec(
 }
 
 ///|
-/// 名前で振る本体を、1 つの名前に決めた本体にする。
-fn by_name(
-  name : String,
-  f : (String, Array[Expr], Ctx) -> Val raise Fail,
-) -> (Array[Expr], Ctx) -> Val raise Fail {
-  (args, ctx) => f(name, args, ctx)
-}
-
-///|
 /// 実装していないが、xlsx の式で接頭辞を外して読み、付けて書くために、接頭辞だけを持つ名前。呼べば #NAME?。
 /// 根拠は Prefix と同じ [MS-XLSX] の表
 let unimplemented_prefixes : Map[String, Prefix] = Map::from_array(

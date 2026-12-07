@@ -582,7 +582,7 @@ fn unicode_to_ansi(u : Int32) -> Int32 {
 ///|
 /// x を小数 d 桁（負なら小数点の左）に丸めた文字。commas なら整数部に 3 桁ごとの `,` を入れる。
 fn fixed_text(x : Double, d : Int32, commas : Bool) -> String {
-  let r = round_digits("ROUND", x, d)
+  let r = round_digits(Nearest, x, d)
   let places = @cmp.maximum(d, 0)
   let a = r.abs()
   let int_part = a.floor()

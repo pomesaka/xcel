@@ -82,26 +82,24 @@ fn finance_specs() -> Array[FnSpec] {
       Documented(["nper", "pmt", "pv", "[fv]", "[type]", "[guess]"]),
       (args, ctx) => fn_rate(args, ctx),
     ),
-    spec(
-      "IPMT",
-      Documented(["rate", "per", "nper", "pv", "[fv]", "[type]"]),
-      by_name("IPMT", impl_ipmt),
-    ),
-    spec(
-      "PPMT",
-      Documented(["rate", "per", "nper", "pv", "[fv]", "[type]"]),
-      by_name("PPMT", impl_ipmt),
-    ),
+    spec("IPMT", Documented(["rate", "per", "nper", "pv", "[fv]", "[type]"]), (
+      args,
+      ctx,
+    ) => impl_ipmt(is_ipmt=true, args, ctx)),
+    spec("PPMT", Documented(["rate", "per", "nper", "pv", "[fv]", "[type]"]), (
+      args,
+      ctx,
+    ) => impl_ipmt(is_ipmt=false, args, ctx)),
     spec(
       "CUMIPMT",
       Documented(["rate", "nper", "pv", "start_period", "end_period", "type"]),
-      by_name("CUMIPMT", impl_cumipmt),
+      (args, ctx) => impl_cumipmt(is_cumipmt=true, args, ctx),
       toolpak=true,
     ),
     spec(
       "CUMPRINC",
       Documented(["rate", "nper", "pv", "start_period", "end_period", "type"]),
-      by_name("CUMPRINC", impl_cumipmt),
+      (args, ctx) => impl_cumipmt(is_cumipmt=false, args, ctx),
       toolpak=true,
     ),
     // 根拠: NPV の文書。値の i 番目（1 から）を (1+rate)^i で割って足す
@@ -283,13 +281,13 @@ fn finance_specs() -> Array[FnSpec] {
     spec(
       "DOLLARDE",
       Documented(["fractional_dollar", "fraction"]),
-      by_name("DOLLARDE", impl_dollarde),
+      (args, ctx) => impl_dollarde(is_dollarde=true, args, ctx),
       toolpak=true,
     ),
     spec(
       "DOLLARFR",
       Documented(["decimal_dollar", "fraction"]),
-      by_name("DOLLARFR", impl_dollarde),
+      (args, ctx) => impl_dollarde(is_dollarde=false, args, ctx),
       toolpak=true,
     ),
   ]
@@ -299,7 +297,7 @@ fn finance_specs() -> Array[FnSpec] {
 /// IPMT、PPMT。
 /// 根拠: IPMT の文書「per は 1 から nper の間でなければ #NUM!」
 /// （https://support.microsoft.com/en-us/office/ipmt-function-5cce0ad6-8402-4a41-8d29-61a0b054cb6f）
-fn impl_ipmt(name : String, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
+fn impl_ipmt(is_ipmt~ : Bool, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
   let r = num_arg(args, 0, ctx)
   let per = num_arg(args, 1, ctx)
   let n = num_arg(args, 2, ctx)
@@ -310,7 +308,7 @@ fn impl_ipmt(name : String, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
     raise Fail(Num)
   }
   let i = ipmt(r, per, n, v, f, t)
-  num(if name == "IPMT" { i } else { pmt(r, n, v, f, t) - i })
+  num(if is_ipmt { i } else { pmt(r, n, v, f, t) - i })
 }
 
 ///|
@@ -318,7 +316,11 @@ fn impl_ipmt(name : String, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
 /// 根拠: CUMIPMT の文書「rate、nper、pv が 0 以下、start_period か end_period が 1 より小さい、
 /// start_period が end_period より大きい、type が 0 と 1 のほかなら #NUM!」
 /// （https://support.microsoft.com/en-us/office/cumipmt-function-61067bb0-9016-427d-b95b-1a752af0e606）
-fn impl_cumipmt(name : String, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
+fn impl_cumipmt(
+  is_cumipmt~ : Bool,
+  args : Array[Expr],
+  ctx : Ctx,
+) -> Val raise Fail {
   let r = num_arg(args, 0, ctx)
   let n = num_arg(args, 1, ctx)
   let v = num_arg(args, 2, ctx)
@@ -339,7 +341,7 @@ fn impl_cumipmt(name : String, args : Array[Expr], ctx : Ctx) -> Val raise Fail 
   let mut s = 0.0
   for k = first; k <= last; k = k + 1.0 {
     let i = ipmt(r, k, n, v, 0.0, t)
-    s += if name == "CUMIPMT" { i } else { p - i }
+    s += if is_cumipmt { i } else { p - i }
   }
   num(s)
 }
@@ -347,16 +349,12 @@ fn impl_cumipmt(name : String, args : Array[Expr], ctx : Ctx) -> Val raise Fail 
 ///|
 /// DOLLARDE、DOLLARFR。
 fn impl_dollarde(
-  name : String,
+  is_dollarde~ : Bool,
   args : Array[Expr],
   ctx : Ctx,
 ) -> Val raise Fail {
   num(
-    dollar_fraction(
-      name == "DOLLARDE",
-      num_arg(args, 0, ctx),
-      num_arg(args, 1, ctx),
-    ),
+    dollar_fraction(is_dollarde, num_arg(args, 0, ctx), num_arg(args, 1, ctx)),
   )
 }
 
@@ -629,7 +627,7 @@ fn fn_db(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
     return num(0.0)
   }
   let rate = round_digits(
-    "ROUND",
+    Nearest,
     1.0 - @math.pow(salvage / cost, 1.0 / life),
     3,
   )

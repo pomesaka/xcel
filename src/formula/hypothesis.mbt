@@ -56,18 +56,17 @@ fn hypothesis_specs() -> Array[FnSpec] {
     spec(
       "CONFIDENCE.NORM",
       Documented(["alpha", "standard_dev", "size"]),
-      by_name("CONFIDENCE.NORM", impl_confidence_norm),
+      (args, ctx) => impl_confidence_norm(is_confidence_t=false, args, ctx),
       prefix=Xlfn,
     ),
-    spec(
-      "CONFIDENCE",
-      Documented(["alpha", "standard_dev", "size"]),
-      by_name("CONFIDENCE", impl_confidence_norm),
-    ),
+    spec("CONFIDENCE", Documented(["alpha", "standard_dev", "size"]), (
+      args,
+      ctx,
+    ) => impl_confidence_norm(is_confidence_t=false, args, ctx)),
     spec(
       "CONFIDENCE.T",
       Documented(["alpha", "standard_dev", "size"]),
-      by_name("CONFIDENCE.T", impl_confidence_norm),
+      (args, ctx) => impl_confidence_norm(is_confidence_t=true, args, ctx),
       prefix=Xlfn,
     ),
     spec("F.TEST", Documented(["array1", "array2"]), impl_f_test, prefix=Xlfn),
@@ -148,7 +147,7 @@ fn hypothesis_specs() -> Array[FnSpec] {
 /// 根拠: CONFIDENCE.NORM と CONFIDENCE.T の文書「alpha <= 0 か >= 1、standard_dev <= 0、size < 1 なら #NUM!。
 /// size は切り捨てる」。区間の半分の幅は、臨界値 × standard_dev / √size
 fn impl_confidence_norm(
-  name : String,
+  is_confidence_t~ : Bool,
   args : Array[Expr],
   ctx : Ctx,
 ) -> Val raise Fail {
@@ -161,7 +160,7 @@ fn impl_confidence_norm(
       if alpha <= 0.0 || alpha >= 1.0 || sd <= 0.0 || size < 1.0 {
         raise Fail(Num)
       }
-      let crit = if name == "CONFIDENCE.T" {
+      let crit = if is_confidence_t {
         // 根拠: CONFIDENCE.T の文書「size が 1 なら #DIV/0!」
         if size == 1.0 {
           raise Fail(Div0)
