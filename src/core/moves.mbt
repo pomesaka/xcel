@@ -305,6 +305,43 @@ pub fn Workbook::apply_move(
   rewrite : MoveRewrite,
   reach~ : MoveReach = Everywhere,
 ) -> Result[MoveReport, ModelError] {
+  self.apply(Move(mv), rewrite.rewrites(), reach~).map(r => r.move_report())
+}
+
+///|
+fn MoveRewrite::rewrites(self : MoveRewrite) -> Rewrites {
+  { stay: self.stay, moving: self.moving, shift: None, }
+}
+
+///|
+/// 綴りの変わった式の、今の範囲の移動の報告の形。
+fn FormulaChange::moved_formula(self : FormulaChange) -> MovedFormula {
+  {
+    sheet: self.sheet,
+    at: self.at,
+    before_sheet: self.before_sheet,
+    before_at: self.before_at,
+    before: self.before,
+  }
+}
+
+///|
+/// 今の範囲の移動の報告の形。
+fn EditReport::move_report(self : EditReport) -> MoveReport {
+  {
+    rewritten: self.formulas.map(f => f.moved_formula()),
+    changed: self.changed,
+  }
+}
+
+///|
+/// 範囲の移動の計画（apply_move の決まり）。
+fn Workbook::plan_move(
+  self : Workbook,
+  mv : RangeMove,
+  rewrite : Rewrites,
+  reach : MoveReach,
+) -> Result[EditPlan, ModelError] {
   guard self.find_index(mv.from_sheet) is Some(fi) else {
     return Err(NoSheet(mv.from_sheet))
   }
@@ -372,9 +409,11 @@ pub fn Workbook::apply_move(
   }
   // 動くセル（先の番地と、式を書き換えたセル）
   let placed : Array[(CellRef, Cell)] = []
-  let rewritten : Array[MovedFormula] = []
-  // 動かないセルの式の書き換え（シートの位置, 番地, 新しい式）
-  let stays : Array[(Int32, CellRef, Formula)] = []
+  let rewritten : Array[FormulaChange] = []
+  // 動いた式のセル（先の番地）
+  let moved : Array[(String, CellRef)] = []
+  // 動かないセルの式の書き換え（シートの位置ごとに、番地, 新しい式, 前の綴り）
+  let stays : Array[Array[(CellRef, Formula, String)]] = self.sheets.map(_ => [])
   for c in cells {
     let (k, at, cell) = c
     let s = self.sheets[k]
@@ -389,7 +428,7 @@ pub fn Workbook::apply_move(
           let nf = rewrite_formula(
             rewrite.moving,
             f,
-            Shift(to~, drow=dr, dcol=dc),
+            Shift(to~, by_rows=dr, by_cols=dc),
             s.name,
             0,
             0,
@@ -404,8 +443,10 @@ pub fn Workbook::apply_move(
               before_sheet: s.name,
               before_at: at,
               before: f.text,
+              after: nf.text,
             })
           }
+          moved.push((dst.name, to))
           cell.with_formula(Some(nf))
         }
       }
@@ -417,17 +458,18 @@ pub fn Workbook::apply_move(
       continue
     }
     guard cell.formula is Some(f) else { continue }
-    let nf = rewrite_formula(rewrite.stay, f, Stays, s.name, 0, 0, place) catch {
+    let nf = rewrite_formula(rewrite.stay, f, Unmoved, s.name, 0, 0, place) catch {
       EditRefused(e) => return Err(e)
     }
     if nf.text != f.text {
-      stays.push((k, at, nf))
+      stays[k].push((at, nf, f.text))
       rewritten.push({
         sheet: s.name,
         at,
         before_sheet: s.name,
         before_at: at,
         before: f.text,
+        after: nf.text,
       })
     }
   }
@@ -509,9 +551,8 @@ pub fn Workbook::apply_move(
     Ok(n) => n
     Err(e) => return Err(e)
   }
-  // ここから変える
   let moved_merges = src.merges.filter(in_block).map(shift_range)
-  for k, s in self.sheets {
+  let sheets = self.sheets.mapi((k, s) => {
     let p = plans[k]
     let merges = p.merges.filter(m => {
       !((k == fi && in_block(m)) ||
@@ -522,41 +563,38 @@ pub fn Workbook::apply_move(
       p.conditional_formats.append(moved_cfs)
       p.validations.append(moved_dvs)
     }
-    // 移動が変えない欄（固定、オートフィルター、表、列の情報）は、当てる時点のものを残す
-    s.set_layout({
+    // 移動が変えない欄（固定、オートフィルター、表、列の情報）は今のまま
+    let layout = {
       ..s.layout(),
       merges,
       conditional_formats: p.conditional_formats,
       validations: p.validations,
-    })
-  }
-  for st in stays {
-    let (k, at, f) = st
-    let s = self.sheets[k]
-    if s.get(at) is Some(c) {
-      s.set(at, c.with_formula(Some(f))).unwrap()
     }
-  }
-  let block_cells = src.cells_in(mv.from)
-  for at in block_cells {
-    src.remove(at)
-  }
-  let dest_cells = dst.cells_in(dest)
-  for at in dest_cells {
-    dst.remove(at)
-  }
-  for p in placed {
-    dst.set(p.0, p.1).unwrap()
-  }
-  self.defined_names.clear()
-  self.defined_names.append(names)
-  self.range_moves += 1
-  Ok({ rewritten, changed: [(src.name, mv.from), (dst.name, dest)], })
-}
-
-///|
-/// これまでに apply_move で当てた範囲の移動と、apply_row_order で当てた行の並べ替えの数。
-/// どちらも保存で当て直さず、開いたときの部品と比べて書く。
-pub fn Workbook::range_moves(self : Workbook) -> Int32 {
-  self.range_moves
+    let removed = []
+    if k == fi {
+      removed.push(mv.from)
+    }
+    if k == ti {
+      removed.push(dest)
+    }
+    if removed.is_empty() {
+      RefsOnly(formulas=stays[k], layout~)
+    } else {
+      CellsMoved(
+        cells=Patch(removed~, placed=if k == ti { placed } else { [] }),
+        layout~,
+        formulas=stays[k],
+        moved=[],
+      )
+    }
+  })
+  Ok({
+    edit: Move(mv),
+    sheets,
+    names: Some(names),
+    list: Keep,
+    formulas: rewritten,
+    moved,
+    changed: [(src.name, mv.from), (dst.name, dest)],
+  })
 }

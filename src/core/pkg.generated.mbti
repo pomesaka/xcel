@@ -114,6 +114,16 @@ pub(all) enum Axis {
 }
 
 #derive(Eq, @debug.Debug)
+pub(all) enum BookEdit {
+  Lines(String, LineEdit)
+  Sheet(SheetEdit)
+  Move(RangeMove)
+  Sort(RowOrder)
+}
+pub fn BookEdit::inverse(Self) -> Self?
+pub fn BookEdit::locate(Self, String, CellRef) -> Located
+
+#derive(Eq, @debug.Debug)
 pub(all) struct Border {
   left : BorderSide?
   right : BorderSide?
@@ -426,6 +436,15 @@ pub(all) struct Display {
 }
 
 #derive(Eq, @debug.Debug)
+pub(all) struct EditReport {
+  edit : BookEdit
+  formulas : Array[FormulaChange]
+  moved : Array[(String, CellRef)]
+  changed : Array[(String, Range)]
+  names : NamesChange
+}
+
+#derive(Eq, @debug.Debug)
 pub(all) enum ErrorStyle {
   Stop
   Warning
@@ -532,6 +551,16 @@ pub fn Formula::normal(String) -> Self
 pub fn Formula::spill(String, CellRef) -> Self
 
 #derive(Eq, @debug.Debug)
+pub(all) struct FormulaChange {
+  sheet : String
+  at : CellRef
+  before_sheet : String
+  before_at : CellRef
+  before : String
+  after : String
+}
+
+#derive(Eq, @debug.Debug)
 pub(all) enum FormulaKind {
   Normal
   Array(Range)
@@ -634,6 +663,13 @@ pub fn Locale::from_lang(String) -> Self
 pub fn Locale::ja_jp() -> Self
 
 #derive(Eq, @debug.Debug)
+pub(all) enum Located {
+  Stays
+  To(String, CellRef)
+  Gone
+}
+
+#derive(Eq, @debug.Debug)
 pub(all) enum ModelError {
   OutOfBounds(String)
   OverlappingMerge(Range, Range)
@@ -682,6 +718,12 @@ pub(all) struct MovedFormula {
 type MovedRange
 pub fn MovedRange::keep_formula(Self, String, CellRef, String) -> Unit
 pub fn MovedRange::restoring_move(Self) -> RangeMove
+
+#derive(Eq, @debug.Debug)
+pub(all) enum NamesChange {
+  Same
+  Changed(before~ : Array[DefinedName], after~ : Array[DefinedName])
+}
 
 #derive(Eq, @debug.Debug)
 pub(all) enum NotRestored {
@@ -791,6 +833,17 @@ pub fn RangeMove::overwritten(Self, String, CellRef) -> Bool
 pub fn RangeMove::overwritten_range(Self, String, Range) -> Bool
 pub fn RangeMove::reverse(Self) -> Self
 pub fn RangeMove::same_sheet(Self) -> Bool
+
+pub enum Restorable {
+  Deleted(DeletedLines)
+  Moved(MovedRange)
+}
+
+pub(all) struct Rewrites {
+  stay : (String, String, Int32, Int32) -> String?
+  moving : (String, String, Int32, Int32) -> String?
+  shift : ((String, Int32, Int32) -> String?)?
+}
 
 #derive(Eq, @debug.Debug)
 pub(all) struct RewrittenFormula {
@@ -1098,10 +1151,12 @@ pub fn Workbook::add_defined_name(Self, DefinedName) -> Result[Unit, ModelError]
 pub fn Workbook::add_external(Self, ExternalBook?) -> Unit
 pub fn Workbook::add_sheet(Self, Sheet) -> Result[Int32, ModelError]
 pub fn Workbook::add_table(Self, String, Table) -> Result[Unit, ModelError]
+pub fn Workbook::apply(Self, BookEdit, Rewrites, reach? : MoveReach) -> Result[EditReport, ModelError]
 pub fn Workbook::apply_line_edit(Self, String, LineEdit, (String, String, Int32, Int32) -> String?, shift? : (String, Int32, Int32) -> String?) -> Result[LineEditReport, ModelError]
 pub fn Workbook::apply_move(Self, RangeMove, MoveRewrite, reach? : MoveReach) -> Result[MoveReport, ModelError]
 pub fn Workbook::apply_row_order(Self, RowOrder, (String, String, Int32, Int32) -> String?) -> Result[RowOrderReport, ModelError]
 pub fn Workbook::apply_sheet_edit(Self, SheetEdit, (String, String, Int32, Int32) -> String?) -> Result[SheetEditReport, ModelError]
+pub fn Workbook::apply_with_undo(Self, BookEdit, Rewrites, reach? : MoveReach) -> Result[(EditReport, Restorable?), ModelError]
 pub fn Workbook::check_column_deletes(Self, String, LineEdit, (String, String) -> ColumnRewrite) -> Result[Unit, ModelError]
 pub fn Workbook::date_system(Self) -> DateSystem
 pub fn Workbook::defined_names(Self) -> Array[DefinedName]
@@ -1112,6 +1167,7 @@ pub fn Workbook::external(Self, Int32) -> ExternalBook?
 pub fn Workbook::fill_calculated_rows(Self, String, LineEdit, (String, Int32, Int32) -> String?) -> Result[Array[CellRef], ModelError]
 pub fn Workbook::filter_hidden_rows(Self, Sheet, AutoFilter) -> Array[(Int32, Bool)]
 pub fn Workbook::find_table(Self, String) -> SheetTable?
+pub fn Workbook::history(Self) -> Array[BookEdit]
 pub fn Workbook::line_edits(Self) -> Array[(String, LineEdit)]
 pub fn Workbook::move_with_undo(Self, RangeMove, MoveRewrite, reach? : MoveReach) -> Result[(MoveReport, MovedRange), ModelError]
 pub fn Workbook::new() -> Self
@@ -1128,6 +1184,7 @@ pub fn Workbook::sheets(Self) -> Array[Sheet]
 pub fn Workbook::table_at(Self, String, CellRef) -> SheetTable?
 pub fn Workbook::table_for(Self, String?, String, CellRef) -> SheetTable?
 pub fn Workbook::to_1900_serial(Self, Double) -> Double
+pub fn Workbook::undo(Self, Restorable, Rewrites, reach? : MoveReach) -> Result[(EditReport, Array[NotRestored]), ModelError]
 pub fn Workbook::undo_delete(Self, DeletedLines, (String, String, Int32, Int32) -> String?, shift? : (String, Int32, Int32) -> String?) -> Result[(LineEditReport, Array[NotRestored]), ModelError]
 pub fn Workbook::undo_move(Self, MovedRange, MoveRewrite, reach? : MoveReach) -> Result[(MoveReport, Array[NotRestored]), ModelError]
 

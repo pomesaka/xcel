@@ -29,13 +29,13 @@ fn rewrite_with(
 /// セルの式の配列数式とこぼれる式の範囲を、編集でどう動かすか。
 priv enum KindPlace {
   /// 動かさない（式のあるセルが動かない）
-  Stays
+  Unmoved
   /// 行の編集。範囲は edit.range で動かす。配列数式の範囲が消えれば元のまま、こぼれる式の範囲が消えれば、
   /// 式のセルの動いた先 to の 1 つにする
   Along(edit~ : LineEdit, to~ : CellRef)
-  /// 範囲の移動。配列数式の範囲は (drow, dcol) だけずらし、こぼれる式の範囲は式のセルの動いた先 to の 1 つにする
+  /// 範囲の移動。配列数式の範囲は (by_rows, by_cols) だけずらし、こぼれる式の範囲は式のセルの動いた先 to の 1 つにする
   /// （こぼした範囲は計算が決め直す）
-  Shift(to~ : CellRef, drow~ : Int32, dcol~ : Int32)
+  Shift(to~ : CellRef, by_rows~ : Int32, by_cols~ : Int32)
   /// 並べ替え。配列数式もこぼれる式も、範囲を式のセルの動いた先 to の 1 つにする（1 つのセルのものしか来ない）
   At(to~ : CellRef)
 }
@@ -44,10 +44,11 @@ priv enum KindPlace {
 fn KindPlace::kind(self : KindPlace, kind : FormulaKind) -> FormulaKind {
   let one = (t : CellRef) => { start: t, end: t, }
   match (self, kind) {
-    (_, Normal) | (Stays, _) => kind
+    (_, Normal) | (Unmoved, _) => kind
     (Along(edit~, ..), Array(r)) => Array(edit.range(r).unwrap_or(r))
     (Along(edit~, to~), Spill(r)) => Spill(edit.range(r).unwrap_or(one(to)))
-    (Shift(drow~, dcol~, ..), Array(r)) => Array(r.offset(drow, dcol))
+    (Shift(by_rows~, by_cols~, ..), Array(r)) =>
+      Array(r.offset(by_rows, by_cols))
     (Shift(to~, ..), Spill(_)) | (At(to~), Spill(_)) => Spill(one(to))
     (At(to~), Array(_)) => Array(one(to))
   }

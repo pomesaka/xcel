@@ -587,9 +587,8 @@ pub fn Workbook::rename_table_column(
   }
   let lower = t.name.to_lower()
   let placed = column_placed(st, rewrite)
-  let report = { rewritten: [], }
-  match self.rewrite_all(rewrite.unplaced, None, report, placed~) {
-    Ok(_) => ()
+  let rewritten = match self.rewrite_all(rewrite.unplaced, None, placed~) {
+    Ok(r) => r
     Err(UnreadableFormula(at, f)) =>
       return Err(
         InvalidTable(
@@ -601,7 +600,7 @@ pub fn Workbook::rename_table_column(
   }
   // rewrite_all は表の列の名前を変えないので、ここで変え、見出しのセルにも書く
   guard sheet.tables.search_by(u => u.name.to_lower() == lower) is Some(ti) else {
-    return Ok(report.rewritten)
+    return Ok(rewritten)
   }
   let now = sheet.tables[ti]
   let columns = now.columns.copy()
@@ -615,7 +614,7 @@ pub fn Workbook::rename_table_column(
     }
     sheet.set(at, cell) |> ignore
   }
-  Ok(report.rewritten)
+  Ok(rewritten)
 }
 
 ///|

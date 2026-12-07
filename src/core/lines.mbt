@@ -593,10 +593,9 @@ pub(all) struct LineEditReport {
 }
 
 ///|
-/// ブックの行の編集。sheet のシートの行を動かし、ブック中の式の参照をずらす。
-/// 確かめてから一度に変えるので、断るときはブックを変えない。断るのは、シートが無い、編集が範囲の外、
-/// 配列数式の範囲を切る、値か式のあるセルが挿入でシートの端の外へ出る、読めない式がある、のとき。
-/// 編集は記録し（line_edits）、xlsx の書き戻しが、開いたときの部品に同じ編集を当て直すのに使う。
+/// ブックの行の編集（Workbook::apply の Lines）。sheet のシートの行を動かし、ブック中の式の参照をずらす。
+/// 断るのは、シートが無い、編集が範囲の外、配列数式の範囲を切る、値か式のあるセルが挿入でシートの端の外へ出る、
+/// 読めない式がある、のとき。
 pub fn Workbook::apply_line_edit(
   self : Workbook,
   sheet : String,
@@ -604,58 +603,77 @@ pub fn Workbook::apply_line_edit(
   rewrite : FormulaRewrite,
   shift? : FormulaShift,
 ) -> Result[LineEditReport, ModelError] {
-  self.line_edit_with_plans(sheet, edit, rewrite, shift?).map(p => p.0)
+  self
+  .apply(Lines(sheet, edit), { stay: rewrite, moving: rewrite, shift, })
+  .map(r => r.lines_report())
 }
 
 ///|
-/// apply_line_edit の本体。当てた計画も返す（削除の控えが、式の前の綴りを読むのに使う）。
-fn Workbook::line_edit_with_plans(
+/// 今の行の編集の報告の形。
+fn EditReport::lines_report(self : EditReport) -> LineEditReport {
+  {
+    rewritten: self.formulas.map(f => (f.sheet, f.at)),
+    moved: self.moved,
+    shifted: self.changed,
+  }
+}
+
+///|
+/// 行の編集の計画。全部のシートの式と定義された名前を rewrite でずらし、編集したシートのセルを動かす。
+fn Workbook::plan_line_edit(
   self : Workbook,
   sheet : String,
   edit : LineEdit,
-  rewrite : FormulaRewrite,
-  shift? : FormulaShift,
-) -> Result[(LineEditReport, Array[SheetChange]), ModelError] {
+  rw : Rewrites,
+) -> Result[EditPlan, ModelError] {
   guard self.find_index(sheet) is Some(i) else { return Err(NoSheet(sheet)) }
   if edit.check() is Err(e) {
     return Err(e)
   }
-  let target = self.sheets[i]
-  let name = target.name()
-  let plans : Array[SheetChange] = []
+  let name = self.sheets[i].name
+  let sheets : Array[SheetChange] = []
   for s in self.sheets {
-    match
-      (Ok(s.plan_line_edit(name, edit, rewrite, shift?)) catch {
-        EditRefused(e) => Err(e)
-      }) {
-      Ok(p) => plans.push(p)
-      Err(e) => return Err(e)
+    let c = s.plan_line_edit(name, edit, rw.stay, shift?=rw.shift) catch {
+      EditRefused(e) => return Err(e)
     }
+    sheets.push(c)
   }
   let names = match
     rewrite_defined_names(
       self.defined_names,
-      self.sheets.map(s => s.name()),
-      rewrite,
+      self.sheets.map(s => s.name),
+      rw.stay,
     ) {
     Ok(n) => n
     Err(e) => return Err(e)
   }
-  let report = { rewritten: [], moved: [], shifted: [], }
-  for k, s in self.sheets {
-    s.commit_change(plans[k], report)
+  // FIXME: 挿入で足した行か列に写した表の計算列の式は、編集の前の場所が無い。それを今の番地で代用している。
+  // 前の場所が無いことを FormulaChange で表すかは、calc が EditReport を読む段（段 5）で決める
+  let formulas = self.changes_of(sheets, (k, at) => {
+    if k == i {
+      edit.cell_before(at).unwrap_or(at)
+    } else {
+      at
+    }
+  })
+  let moved : Array[(String, CellRef)] = []
+  for k, c in sheets {
+    let home = self.sheets[k].name
+    if c is CellsMoved(moved=m, ..) {
+      for at in m {
+        moved.push((home, at))
+      }
+    }
   }
-  report.shifted.push((name, edit.below()))
-  self.defined_names.clear()
-  self.defined_names.append(names)
-  self.line_edits.push((name, edit))
-  Ok((report, plans))
-}
-
-///|
-/// これまでに当てた行の編集（シートの名前と編集）を当てた順に。
-pub fn Workbook::line_edits(self : Workbook) -> Array[(String, LineEdit)] {
-  self.line_edits.copy()
+  Ok({
+    edit: Lines(name, edit),
+    sheets,
+    names: Some(names),
+    list: Keep,
+    formulas,
+    moved,
+    changed: [(name, edit.below())],
+  })
 }
 
 ///|
@@ -715,35 +733,6 @@ fn LineEdit::mover(self : LineEdit) -> Mover {
 }
 
 ///|
-/// 番地を変える編集の、1 枚のシートへの変更。計画（plan_refs、plan_lines）がシートを変えずに作り、commit_change が当てる。
-/// formulas は綴りか範囲の変わった式のセルの（編集の後の位置、新しい式、前の綴り）。
-priv enum SheetChange {
-  /// 何も変わらない
-  Untouched
-  /// 式だけが変わる。セルの位置と、並びの範囲（結合、規則の範囲など）は変えない。layout は表と規則の式だけが変わった並びで、
-  /// Moved と同じく丸ごと持ち、当てるのも元に戻す控えと比べるのも SheetLayout の単位にそろえる
-  RefsOnly(formulas~ : Array[(CellRef, Formula, String)], layout~ : SheetLayout)
-  /// セルが動く（編集したシート）。rows は動かした後の全部の行（行の番号から、行の情報とセル）、
-  /// moved は位置が変わった式のセル（編集の後の位置）
-  Moved(
-    rows~ : Array[(Int32, RowData)],
-    layout~ : SheetLayout,
-    formulas~ : Array[(CellRef, Formula, String)],
-    moved~ : Array[CellRef],
-  )
-}
-
-///|
-fn SheetChange::formulas(
-  self : SheetChange,
-) -> Array[(CellRef, Formula, String)] {
-  match self {
-    Untouched => []
-    RefsOnly(formulas~, ..) | Moved(formulas~, ..) => formulas
-  }
-}
-
-///|
 /// このシートに行の編集を当てた結果を作る（シートは変えない）。edited は行を動かすシートの名前で、このシートなら
 /// plan_lines、ほかのシートなら式だけを書き換える plan_refs。
 /// 編集の当て直し（xlsx の書き戻し）からも呼ぶので、ブックに属さないシートにも使える。
@@ -779,7 +768,7 @@ fn Sheet::plan_refs(
       Some(pl) => (pl.cell)(self.name, at)
       None => rewrite
     }
-    let nf = rewrite_formula(rw, f, Stays, self.name, 0, 0, () => {
+    let nf = rewrite_formula(rw, f, Unmoved, self.name, 0, 0, () => {
       "\{self.name}!\{at.to_a1()}"
     })
     if nf != f {
@@ -947,49 +936,50 @@ fn Sheet::plan_lines(
   } else {
     self.columns.copy()
   }
-  if !(mover is InBand) && edit is Insert(at~, count~, ..) {
-    let from = if at > 0 { Some(at - 1) } else { edit.index(0) }
-    match (from, mover) {
-      (None, _) => ()
-      (Some(src_row), WholeRows) => {
-        let source = rows.search_by(p => p.0 == src_row).map(i => rows[i].1)
-        if source is Some(src) {
-          let styled = src.cells
-            .iter(self.blanks)
-            .filter(p => p.1.style != 0)
-            .collect()
-          if src.info is Some(_) || !styled.is_empty() {
-            for k in 0..<count {
-              let row = at + k
-              guard row < MAX_ROWS else { break }
-              let cells = RowCells::new()
-              for p in styled {
-                cells.set(p.0, self.blanks.get(p.1.style))
-              }
-              // 隠すとグループの畳みの印は写さない（見出しの行の印で、入れた行には付かない）
-              let info = src.info.map(i => {
-                ..i,
-                hidden: false,
-                collapsed: false,
-              })
-              rows.push((row, { info, cells, }))
+  let from = match edit {
+    Insert(at~, ..) => if at > 0 { Some(at - 1) } else { edit.index(0) }
+    Delete(..) => None
+  }
+  match (edit, mover, from) {
+    (Insert(at~, count~, ..), WholeRows, Some(src_row)) => {
+      let source = rows.search_by(p => p.0 == src_row).map(i => rows[i].1)
+      if source is Some(src) {
+        let styled = src.cells
+          .iter(self.blanks)
+          .filter(p => p.1.style != 0)
+          .collect()
+        if src.info is Some(_) || !styled.is_empty() {
+          for k in 0..<count {
+            let row = at + k
+            guard row < MAX_ROWS else { break }
+            let cells = RowCells::new()
+            for p in styled {
+              cells.set(p.0, self.blanks.get(p.1.style))
             }
+            // 隠すとグループの畳みの印は写さない（見出しの行の印で、入れた行には付かない）
+            let info = src.info.map(i => {
+              ..i,
+              hidden: false,
+              collapsed: false,
+            })
+            rows.push((row, { info, cells, }))
           }
         }
-        rows.sort_by_key(p => p.0)
       }
-      (_, InBand) => ()
-      (Some(src_col), WholeCols) =>
-        for p in rows {
-          if p.1.cells.get(src_col, self.blanks) is Some(c) && c.style != 0 {
-            for k in 0..<count {
-              let col = at + k
-              guard col < MAX_COLS else { break }
-              p.1.cells.set(col, self.blanks.get(c.style))
-            }
+      rows.sort_by_key(p => p.0)
+    }
+    (Insert(at~, count~, ..), WholeCols, Some(src_col)) =>
+      for p in rows {
+        if p.1.cells.get(src_col, self.blanks) is Some(c) && c.style != 0 {
+          for k in 0..<count {
+            let col = at + k
+            guard col < MAX_COLS else { break }
+            p.1.cells.set(col, self.blanks.get(c.style))
           }
         }
-    }
+      }
+    // 帯の挿入は band_copy_styles が写した。削除と、手前の行か列の無い挿入（先頭への挿入でシートが空）は写さない
+    (_, InBand, _) | (Delete(..), _, _) | (_, _, None) => ()
   }
   // 規則の範囲を移し、新しい左上が編集の前にいた場所から見た式に直してからずらす
   let (cfs, dvs) = rewrite_rules(
@@ -1053,7 +1043,7 @@ fn Sheet::plan_lines(
     }
     self.rewrite_table(t, x, t.calculated_base(x, edit), rewrite, shift)
   })
-  Moved(rows~, formulas~, moved~, layout={
+  CellsMoved(cells=Rows(rows), formulas~, moved~, layout={
     merges,
     freeze,
     auto_filter,
@@ -1219,52 +1209,6 @@ pub fn column_spans(
 }
 
 ///|
-/// FIXME: 動く行のセルを 1 つずつ写すので、実際のブック（437k セルの大半が書式だけのセル、1 行の挿入）で
-/// セルと行の移動に約 58ms かかる（2026-12-06 に測った。PM と確認して今はやらない）。行の番号をキーにせず、
-/// 行を動かすときにセルを写さない持ち方にすれば、40〜50ms 減る見込み
-fn Sheet::commit_change(
-  self : Sheet,
-  change : SheetChange,
-  report : LineEditReport,
-) -> Unit {
-  match change {
-    Untouched => ()
-    RefsOnly(formulas~, layout~) => {
-      self.put_formulas(formulas, report)
-      self.set_layout(layout)
-    }
-    Moved(rows~, layout~, formulas~, moved~) => {
-      self.rows.clear()
-      for p in rows {
-        self.rows.set(p.0, p.1)
-      }
-      self.put_formulas(formulas, report)
-      for at in moved {
-        report.moved.push((self.name, at))
-      }
-      self.write_added_headers(self.tables, layout.tables)
-      self.set_layout(layout)
-    }
-  }
-}
-
-///|
-/// 計画の式をセルに書き、綴りの変わった式として report に足す。
-fn Sheet::put_formulas(
-  self : Sheet,
-  formulas : Array[(CellRef, Formula, String)],
-  report : LineEditReport,
-) -> Unit {
-  for p in formulas {
-    let (at, f, _) = p
-    if self.get(at) is Some(c) {
-      self.set(at, c.with_formula(Some(f))) |> ignore
-    }
-    report.rewritten.push((self.name, at))
-  }
-}
-
-///|
 /// ブックに属さないシート（xlsx の書き戻しが読み直した、開いたときのシート）に、行の編集を当てる。
 /// edited は行を動かすシートの名前。このシートでなければ、式の参照だけをずらす。
 pub fn Sheet::apply_line_edit(
@@ -1277,6 +1221,6 @@ pub fn Sheet::apply_line_edit(
   let plan = self.plan_line_edit(edited, edit, rewrite, shift?) catch {
     EditRefused(e) => return Err(e)
   }
-  self.commit_change(plan, { rewritten: [], moved: [], shifted: [], })
+  self.commit_change(plan)
   Ok(())
 }
