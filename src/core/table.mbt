@@ -684,6 +684,8 @@ pub fn Workbook::check_column_deletes(
 /// 表の中への挿入だけが表のデータの行を足す（Table::after_edit）ので、足した行が編集の後の表のデータの行にあれば書く。
 /// FIXME: 計算列に、計算列の式と違う式か値の例外のセルがあっても書く。Excel が例外のある列の足した行に
 /// 計算列の式を入れるかは文書で確かめていない
+/// FIXME: 計算列を書く段を EditPlan に入れ、commit を断らない形にする（公開の薄い関数を消すときに一緒に）。
+/// 今の Err には、計画を通った挿入からは届かない（計画が同じ綴りを同じ読み方で先に読んで断る）
 pub fn Workbook::fill_calculated_rows(
   self : Workbook,
   sheet : String,

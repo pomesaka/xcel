@@ -157,8 +157,8 @@ pub fn Calc::apply(
   }
   // 表に足したデータの行の計算列に式を書く。依存を作り直す前なので依存に入り、計算し直す。
   // 行の編集の書き換え（rewrites_for）は必ず shift を持つ。
-  // FIXME: 計算列を書くのを断ると、行の編集は当てて記録したまま依存を作り直さずに返る。計算列の確かめを、
-  // ブックに当てる前（check_column_deletes と同じ所）に移す
+  // 計算列を書く段は断らない（計画が同じ綴りを同じ読み方で先に読んで断る。tables_test で固めた）。
+  // FIXME: 計算列を書く段を EditPlan に入れ、commit を断らない形にする（公開の薄い関数を消すときに一緒に）
   let extra = []
   if edit is Lines(name, e) && rw.shift is Some(shift) {
     match self.book.fill_calculated_rows(name, e, shift) {
