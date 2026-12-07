@@ -1,60 +1,11 @@
 ///|
-/// 動いている xcel-serve を通すコマンド（set、format、row-height、col-width、hide-rows、show-rows、hide-cols、show-cols、filter、merge、unmerge、set-validation、
-/// delete-validation、set-cf、delete-cf、add-sheet、rename-sheet、delete-sheet、insert-rows、delete-rows、insert-cols、delete-cols、insert-cells、delete-cells、move、sort、changes、save、comments、reply、resolve）。
+/// 動いている xcel-serve を通すコマンド（コマンドの表で Kind が Remote のもの）。
 /// 書き込みはサーバーの 1 点を通すので、CLI はファイルを直に書かない。サーバーが無ければ断る。
 priv enum RemoteOp {
-  /// 書く先と、打ったままの文字。ブックの日付の基準が分かってから @view.parse_input で読む
-  Set(sheet~ : String?, target~ : SetTarget)
-  /// 行か列の挿入と削除。送る先の口は @view.line_edit_path が編集から決める
-  Lines(sheet~ : String?, edit~ : @core.LineEdit)
-  /// セルの挿入か削除。shift が down か right なら挿入（@view.CellsBody）
-  Cells(sheet~ : String?, range~ : @core.Range, shift~ : @core.CellShift)
-  /// 行の高さか列の幅。size が None なら既定に戻す
-  Size(
-    sheet~ : String?,
-    axis~ : @core.Axis,
-    at~ : Int32,
-    count~ : Int32,
-    size~ : Double?,
-  )
-  /// 行か列を隠すか見せる
-  Hidden(
-    sheet~ : String?,
-    axis~ : @core.Axis,
-    at~ : Int32,
-    count~ : Int32,
-    hidden~ : Bool,
-  )
-  /// オートフィルターを置くか外す（filter が None）
-  Filter(sheet~ : String?, filter~ : @core.AutoFilter?)
+  /// シートの上の操作。sheet を省けばブックの最初のシート（ServedBook::sheet_name）
+  OnSheet(sheet~ : String?, write~ : SheetWrite)
   /// シートの足し、名前の変更、削除。本文はそのまま送る
-  Sheet(op~ : @view.SheetOp, body~ : @view.SheetBody)
-  /// 結合か解除
-  Merge(sheet~ : String?, op~ : @view.MergeOp, range~ : @core.Range)
-  /// 入力規則か条件付き書式の規則を足す、置き換える、消す
-  Rule(sheet~ : String?, op~ : @view.RuleOp, action~ : @view.RuleAction)
-  /// 範囲を動かす（切り取りと貼り付け）。to_sheet が None なら sheet と同じシート
-  Move(
-    sheet~ : String?,
-    from~ : @core.Range,
-    to_sheet~ : String?,
-    to~ : @core.CellRef,
-  )
-  /// 範囲の行を鍵で並べ替える
-  Sort(
-    sheet~ : String?,
-    range~ : @core.Range,
-    keys~ : Array[@core.SortKey],
-    header~ : Bool,
-    case_sensitive~ : Bool,
-  )
-  /// 範囲の書式を変える
-  Format(
-    sheet~ : String?,
-    range~ : @core.Range,
-    patch~ : @core.FormatPatch,
-    border~ : @core.RangeBorder?,
-  )
+  SheetEdit(op~ : @view.SheetOp, body~ : @view.SheetBody)
   Changes(clear~ : Bool)
   Save
   Comments
@@ -64,10 +15,48 @@ priv enum RemoteOp {
 }
 
 ///|
+/// 1 つのシートの上の操作。シートの名前は OnSheet が持つ。
+priv enum SheetWrite {
+  /// 書く先と、打ったままの文字。ブックの日付の基準が分かってから @view.parse_input で読む
+  Set(SetTarget)
+  /// 行か列の挿入と削除。送る先の口は @view.line_edit_path が編集から決める
+  Lines(@core.LineEdit)
+  /// セルの挿入か削除。shift が down か right なら挿入（@view.CellsBody）
+  Cells(range~ : @core.Range, shift~ : @core.CellShift)
+  /// 行の高さか列の幅。size が None なら既定に戻す
+  Size(axis~ : @core.Axis, at~ : Int32, count~ : Int32, size~ : Double?)
+  /// 行か列を隠すか見せる
+  Hidden(axis~ : @core.Axis, at~ : Int32, count~ : Int32, hidden~ : Bool)
+  /// オートフィルターを置くか外す（None）
+  Filter(@core.AutoFilter?)
+  /// 結合か解除
+  Merge(op~ : @view.MergeOp, range~ : @core.Range)
+  /// 入力規則か条件付き書式の規則を足す、置き換える、消す
+  Rule(op~ : @view.RuleOp, action~ : @view.RuleAction)
+  /// 範囲を動かす（切り取りと貼り付け）。to_sheet が None なら同じシート
+  Move(from~ : @core.Range, to_sheet~ : String?, to~ : @core.CellRef)
+  /// 範囲の行を鍵で並べ替える
+  Sort(
+    range~ : @core.Range,
+    keys~ : Array[@core.SortKey],
+    header~ : Bool,
+    case_sensitive~ : Bool,
+  )
+  /// 範囲の書式を変える
+  Format(
+    range~ : @core.Range,
+    patch~ : @core.FormatPatch,
+    border~ : @core.RangeBorder?,
+  )
+}
+
+///|
 /// set の書く先と打った文字（input）。番地と打った文字の並び（1 回の POST /api/set で書き、版は 1 つ上がる）か、
 /// キーの欄の値と欄の見出し（サーバーが書くときに番地に直す）。
 priv enum SetTarget {
   Cells(Array[(@core.CellRef, String)])
+  /// `--cells -`。run_remote が標準入力を読み、RemoteCommand::with_stdin で Cells にしてから送る
+  CellsFromStdin
   Key(
     key~ : String,
     value~ : String,
@@ -120,27 +109,8 @@ fn parse_set_cells(
     }
     out.push((at, input))
   }
-  out.sort_by((a, b) => {
-    let r = a.0.row.compare(b.0.row)
-    if r != 0 {
-      r
-    } else {
-      a.0.col.compare(b.0.col)
-    }
-  })
+  out.sort_by((a, b) => Compare::compare(a.0, b.0))
   out
-}
-
-///|
-/// args が標準入力から --cells を読む set（`--cells -`）か。main は、そのときだけ標準入力を読んで parse_remote に渡す。
-fn reads_stdin(args : Array[String]) -> Bool {
-  guard args is ["set", .. rest] else { return false }
-  for i, a in rest {
-    if a == "--cells=-" || (a == "--cells" && rest.get(i + 1) == Some("-")) {
-      return true
-    }
-  }
-  false
 }
 
 ///|
@@ -150,13 +120,11 @@ priv struct RemoteCommand {
 }
 
 ///|
-/// args がサーバーを通すコマンドなら読む。ほかのコマンドなら None（parse_command に任せる）。
-/// stdin は、`set --cells -` のときに main が読んだ標準入力（reads_stdin）。
+/// サーバーを通すコマンド（Kind が Remote）の引数を解釈する。
 fn parse_remote(
-  args : Array[String],
-  stdin? : String,
-) -> RemoteCommand? raise UsageError {
-  guard args is [name, .. rest] else { return None }
+  name : String,
+  rest : Array[String],
+) -> RemoteCommand raise UsageError {
   let bad = () => UsageError(usage_of(name))
   match name {
     "set" => {
@@ -174,18 +142,12 @@ fn parse_remote(
             usage_of(name),
           )
         }
-        let text = if cells == "-" {
-          guard stdin is Some(t) else {
-            raise UsageError("--cells - は標準入力の JSON を読む")
-          }
-          t
+        let target = if cells == "-" {
+          CellsFromStdin
         } else {
-          cells
+          Cells(parse_set_cells(cells))
         }
-        return Some({
-          path,
-          op: Set(sheet~, target=Cells(parse_set_cells(text))),
-        })
+        return { path, op: OnSheet(sheet~, write=Set(target)), }
       }
       match (flags.get("key"), flags.get("column"), pos) {
         (Some(k), Some(column), [path, input]) => {
@@ -199,14 +161,14 @@ fn parse_remote(
             header=parse_header_rows(flags.get("header-rows")),
             input~,
           )
-          Some({ path, op: Set(sheet~, target~), })
+          { path, op: OnSheet(sheet~, write=Set(target)), }
         }
         (None, None, [path, a1, input]) if flags.get("header-rows") is None => {
           // 番地は Excel と同じく小文字でも受ける
           guard @core.CellRef::parse(a1.to_upper()) is Some(at) else {
             raise UsageError("not a cell address: " + a1)
           }
-          Some({ path, op: Set(sheet~, target=Cells([(at, input)])), })
+          { path, op: OnSheet(sheet~, write=Set(Cells([(at, input)]))), }
         }
         _ => raise bad()
       }
@@ -242,7 +204,7 @@ fn parse_remote(
       } else {
         Delete(axis~, at~, count~, across=Whole)
       }
-      Some({ path, op: Lines(sheet=flags.get("sheet"), edit~), })
+      { path, op: OnSheet(sheet=flags.get("sheet"), write=Lines(edit)), }
     }
     "insert-cells" | "delete-cells" => {
       let (pos, flags) = parse_flags(rest, ["sheet", "shift"])
@@ -265,7 +227,10 @@ fn parse_remote(
         Ok(x) => x
         Err(m) => raise UsageError(m)
       }
-      Some({ path, op: Cells(sheet=flags.get("sheet"), range~, shift~), })
+      {
+        path,
+        op: OnSheet(sheet=flags.get("sheet"), write=Cells(range~, shift~)),
+      }
     }
     "row-height" | "col-width" => {
       let (pos, flags) = parse_flags(rest, ["sheet"])
@@ -284,16 +249,13 @@ fn parse_remote(
           _ => raise UsageError("bad size \{size}: a number or default")
         }
       }
-      Some({
+      {
         path,
-        op: Size(
+        op: OnSheet(
           sheet=flags.get("sheet"),
-          axis~,
-          at=first,
-          count=last - first + 1,
-          size~,
+          write=Size(axis~, at=first, count=last - first + 1, size~),
         ),
-      })
+      }
     }
     "hide-rows" | "show-rows" | "hide-cols" | "show-cols" => {
       let (pos, flags) = parse_flags(rest, ["sheet"])
@@ -305,16 +267,13 @@ fn parse_remote(
         _ => (Cols, false)
       }
       let (first, last) = parse_line_range(axis, lines)
-      Some({
+      {
         path,
-        op: Hidden(
+        op: OnSheet(
           sheet=flags.get("sheet"),
-          axis~,
-          at=first,
-          count=last - first + 1,
-          hidden~,
+          write=Hidden(axis~, at=first, count=last - first + 1, hidden~),
         ),
-      })
+      }
     }
     "filter" => {
       let (pos, flags) = parse_flags(rest, ["sheet"], switches=["clear"])
@@ -335,28 +294,31 @@ fn parse_remote(
         }
         _ => raise bad()
       }
-      Some({ path: pos[0], op: Filter(sheet=flags.get("sheet"), filter~), })
+      {
+        path: pos[0],
+        op: OnSheet(sheet=flags.get("sheet"), write=Filter(filter)),
+      }
     }
     "add-sheet" => {
       guard rest is [path, sheet_name] else { raise bad() }
-      Some({
+      {
         path,
-        op: Sheet(op=AddSheet, body=Add(name=sheet_name, base=None)),
-      })
+        op: SheetEdit(op=AddSheet, body=Add(name=sheet_name, base=None)),
+      }
     }
     "rename-sheet" => {
       guard rest is [path, sheet, sheet_name] else { raise bad() }
-      Some({
+      {
         path,
-        op: Sheet(
+        op: SheetEdit(
           op=RenameSheet,
           body=Rename(sheet~, name=sheet_name, base=None),
         ),
-      })
+      }
     }
     "delete-sheet" => {
       guard rest is [path, sheet] else { raise bad() }
-      Some({ path, op: Sheet(op=DeleteSheet, body=Delete(sheet~, base=None)), })
+      { path, op: SheetEdit(op=DeleteSheet, body=Delete(sheet~, base=None)), }
     }
     "move" => {
       let (pos, flags) = parse_flags(rest, ["sheet", "to-sheet"])
@@ -368,15 +330,13 @@ fn parse_remote(
       guard @core.CellRef::parse(t.to_upper()) is Some(to) else {
         raise UsageError("not a cell address: " + t)
       }
-      Some({
+      {
         path,
-        op: Move(
+        op: OnSheet(
           sheet=flags.get("sheet"),
-          from~,
-          to_sheet=flags.get("to-sheet"),
-          to~,
+          write=Move(from~, to_sheet=flags.get("to-sheet"), to~),
         ),
-      })
+      }
     }
     "sort" => {
       let (pos, flags) = parse_flags(rest, ["sheet", "key"], switches=[
@@ -401,16 +361,18 @@ fn parse_remote(
         }
         keys.push(@core.SortKey::{ col: parse_col(col), descending, })
       }
-      Some({
+      {
         path,
-        op: Sort(
+        op: OnSheet(
           sheet=flags.get("sheet"),
-          range~,
-          keys~,
-          header=flags.has("header"),
-          case_sensitive=flags.has("case-sensitive"),
+          write=Sort(
+            range~,
+            keys~,
+            header=flags.has("header"),
+            case_sensitive=flags.has("case-sensitive"),
+          ),
         ),
-      })
+      }
     }
     "merge" | "unmerge" => {
       let (pos, flags) = parse_flags(rest, ["sheet"])
@@ -420,7 +382,7 @@ fn parse_remote(
         raise UsageError("not a range: " + r)
       }
       let op : @view.MergeOp = if name == "merge" { Merge } else { Unmerge }
-      Some({ path, op: Merge(sheet=flags.get("sheet"), op~, range~), })
+      { path, op: OnSheet(sheet=flags.get("sheet"), write=Merge(op~, range~)), }
     }
     "set-validation" | "delete-validation" | "set-cf" | "delete-cf" => {
       let op : @view.RuleOp = if name.has_suffix("validation") {
@@ -445,10 +407,13 @@ fn parse_remote(
           guard at is Some(i) else {
             raise UsageError("--\{key} で消す規則を指す")
           }
-          Some({
+          {
             path,
-            op: Rule(sheet=flags.get("sheet"), op~, action=Delete(i)),
-          })
+            op: OnSheet(
+              sheet=flags.get("sheet"),
+              write=Rule(op~, action=Delete(i)),
+            ),
+          }
         }
         (false, [path, text]) => {
           let rule = @json.parse(text) catch {
@@ -461,7 +426,10 @@ fn parse_remote(
             Some(i) => Replace(i, rule)
             None => Add(rule)
           }
-          Some({ path, op: Rule(sheet=flags.get("sheet"), op~, action~), })
+          {
+            path,
+            op: OnSheet(sheet=flags.get("sheet"), write=Rule(op~, action~)),
+          }
         }
         _ => raise bad()
       }
@@ -529,37 +497,41 @@ fn parse_remote(
           "--num-fmt、--bold、--no-bold、--fill、--align、--wrap、--no-wrap、--border のどれかを渡す",
         )
       }
-      Some({
+      {
         path,
-        op: Format(sheet=flags.get("sheet"), range~, patch~, border~),
-      })
+        op: OnSheet(
+          sheet=flags.get("sheet"),
+          write=Format(range~, patch~, border~),
+        ),
+      }
     }
     "changes" => {
       let (pos, flags) = parse_flags(rest, [], switches=["clear"])
       guard pos is [path] else { raise bad() }
-      Some({ path, op: Changes(clear=flags.has("clear")), })
+      { path, op: Changes(clear=flags.has("clear")), }
     }
     "save" => {
       let (pos, _) = parse_flags(rest, [])
       guard pos is [path] else { raise bad() }
-      Some({ path, op: Save, })
+      { path, op: Save, }
     }
     "comments" => {
       let (pos, _) = parse_flags(rest, [])
       guard pos is [path] else { raise bad() }
-      Some({ path, op: Comments, })
+      { path, op: Comments, }
     }
     "reply" => {
       let (pos, flags) = parse_flags(rest, ["changed"])
       guard pos is [path, id, text] else { raise bad() }
-      Some(reply_command(path, id, text, flags.get("changed")))
+      reply_command(path, id, text, flags.get("changed"))
     }
     "resolve" => {
       let (pos, flags) = parse_flags(rest, [], switches=["reopen"])
       guard pos is [path, id] else { raise bad() }
-      Some({ path, op: Resolve(id~, reopen=flags.has("reopen")), })
+      { path, op: Resolve(id~, reopen=flags.has("reopen")), }
     }
-    _ => None
+    // 表の Remote の名前は、どれも上で読む
+    _ => raise UsageError(usage_line())
   }
 }
 
@@ -703,218 +675,16 @@ priv enum Method {
 }
 
 ///|
-/// 送る要求（方法, API のパス, 本文）。--sheet を省いた set は、最初のシートに書く。
+/// 送る要求（方法, API のパス, 本文）。シートの上の操作は、シートの名前を 1 回だけ引いてから sheet_request で組む。
 fn remote_request(
   op : RemoteOp,
   book : ServedBook,
 ) -> Result[(Method, String, Json?), String] {
-  let sheet_name = fn(sheet : String?) -> Result[String, String] {
-    match sheet {
-      Some(s) => Ok(s)
-      None =>
-        match book.sheets {
-          [first, ..] => Ok(first)
-          [] => Err("ブックにシートが無い")
-        }
-    }
-  }
   match op {
-    Lines(sheet~, edit~) => {
-      let (at, count) = match edit {
-        Insert(at~, count~, ..) | Delete(at~, count~, ..) => (at, count)
-      }
-      let name = match sheet_name(sheet) {
-        Ok(n) => n
-        Err(m) => return Err(m)
-      }
-      Ok(
-        (
-          POST,
-          @view.line_edit_path(edit),
-          Some({
-            "sheet": Json::string(name),
-            "at": Json::number(at.to_double()),
-            "count": Json::number(count.to_double()),
-          }),
-        ),
-      )
-    }
-    Cells(sheet~, range~, shift~) => {
-      let name = match sheet_name(sheet) {
-        Ok(n) => n
-        Err(m) => return Err(m)
-      }
-      let body : @view.CellsBody = { sheet: name, range, shift, base: None, }
-      Ok(
-        (
-          POST,
-          @view.cells_edit_path(shift is (Down | Right)),
-          Some(body.to_json()),
-        ),
-      )
-    }
-    Set(sheet~, target=Key(key~, value~, column~, header~, input~)) => {
-      let name = match sheet_name(sheet) {
-        Ok(n) => n
-        Err(m) => return Err(m)
-      }
-      let typed = @view.parse_input(
-        input,
-        date_system=book.date_system,
-        today=book.today,
-      )
-      let body = @view.keyed_set_json(
-        sheet=name,
-        key~,
-        value~,
-        column~,
-        entry=typed.entry,
-        num_fmt=typed.num_fmt,
-        header~,
-      )
-      Ok((POST, "/api/set", Some(body)))
-    }
-    Set(sheet~, target=Cells(cells)) => {
-      let name = match sheet_name(sheet) {
-        Ok(n) => n
-        Err(m) => return Err(m)
-      }
-      let body : @view.SetBody = {
-        sheet: name,
-        cells: cells.map(c => {
-          let typed = @view.parse_input(
-            c.1,
-            date_system=book.date_system,
-            today=book.today,
-          )
-          {
-            at: c.0,
-            entry: typed.entry,
-            expect: None,
-            style: typed.num_fmt.map(n => @view.StyleWrite::Typed(n)),
-            kind: None,
-          }
-        }),
-        client: "",
-        base: None,
-        undoes: None,
-      }
-      Ok((POST, "/api/set", Some(body.to_json())))
-    }
-    Size(sheet~, axis~, at~, count~, size~) => {
-      let name = match sheet_name(sheet) {
-        Ok(n) => n
-        Err(m) => return Err(m)
-      }
-      let body = @view.SizeBody::single(
-        name,
-        axis,
-        // CLI の高さは人（かエージェント）が決めた高さ
-        { at, count, size, expect: None, fit: false, },
-        None,
-      )
-      Ok((POST, @view.size_path(axis), Some(body.to_json())))
-    }
-    Hidden(sheet~, axis~, at~, count~, hidden~) => {
-      let name = match sheet_name(sheet) {
-        Ok(n) => n
-        Err(m) => return Err(m)
-      }
-      let body : @view.HiddenBody = {
-        sheet: name,
-        axis,
-        at,
-        count,
-        hidden,
-        expect: None,
-        base: None,
-      }
-      Ok((POST, @view.hidden_path(axis), Some(body.to_json())))
-    }
-    Filter(sheet~, filter~) => {
-      let name = match sheet_name(sheet) {
-        Ok(n) => n
-        Err(m) => return Err(m)
-      }
-      let body : @view.AutoFilterBody = {
-        sheet: name,
-        filter,
-        rows: None,
-        // CLI は条件を全部書いて置くので、今のフィルターと比べない
-        expect: None,
-        base: None,
-      }
-      Ok((POST, @view.autofilter_path, Some(body.to_json())))
-    }
-    Sheet(op~, body~) => Ok((POST, @view.sheet_path(op), Some(body.to_json())))
-    Merge(sheet~, op~, range~) => {
-      let name = match sheet_name(sheet) {
-        Ok(n) => n
-        Err(m) => return Err(m)
-      }
-      let body : @view.MergeBody = { sheet: name, range, base: None, }
-      Ok((POST, @view.merge_path(op), Some(body.to_json())))
-    }
-    Rule(sheet~, op~, action~) => {
-      let name = match sheet_name(sheet) {
-        Ok(n) => n
-        Err(m) => return Err(m)
-      }
-      let body : @view.RuleBody = {
-        sheet: name,
-        action,
-        expect: None,
-        base: None,
-      }
-      Ok((POST, @view.rule_path(op), Some(body.to_json(op))))
-    }
-    Move(sheet~, from~, to_sheet~, to~) => {
-      let name = match sheet_name(sheet) {
-        Ok(n) => n
-        Err(m) => return Err(m)
-      }
-      let body : @view.MoveBody = {
-        mv: { from_sheet: name, from, to_sheet: to_sheet.unwrap_or(name), to, },
-        restore: [],
-        expect: None,
-        moved: None,
-        client: "",
-        base: None,
-        undoes: None,
-      }
-      Ok((POST, "/api/move", Some(body.to_json())))
-    }
-    Sort(sheet~, range~, keys~, header~, case_sensitive~) => {
-      let name = match sheet_name(sheet) {
-        Ok(n) => n
-        Err(m) => return Err(m)
-      }
-      let body : @view.SortBody = {
-        sheet: name,
-        range,
-        how: Keys(keys~, header~, case_sensitive~),
-        restore: [],
-        client: "",
-        base: None,
-        undoes: None,
-      }
-      Ok((POST, "/api/sort", Some(body.to_json())))
-    }
-    Format(sheet~, range~, patch~, border~) => {
-      let name = match sheet_name(sheet) {
-        Ok(n) => n
-        Err(m) => return Err(m)
-      }
-      let body : @view.FormatBody = Apply(
-        sheet=name,
-        range~,
-        patch~,
-        border~,
-        client="",
-        base=None,
-      )
-      Ok((POST, "/api/format", Some(body.to_json())))
-    }
+    OnSheet(sheet~, write~) =>
+      book.sheet_name(sheet).bind(name => sheet_request(name, write, book))
+    SheetEdit(op~, body~) =>
+      Ok((POST, @view.sheet_path(op), Some(body.to_json())))
     Changes(clear=false) => Ok((GET, "/api/changes", None))
     Changes(clear=true) => Ok((POST, "/api/changes/clear", None))
     Save => Ok((POST, "/api/save", None))
@@ -941,6 +711,196 @@ fn remote_request(
 }
 
 ///|
+/// --sheet を省けばブックの最初のシート。シートの無いブックなら Err。
+fn ServedBook::sheet_name(
+  self : ServedBook,
+  sheet : String?,
+) -> Result[String, String] {
+  match sheet {
+    Some(s) => Ok(s)
+    None =>
+      match self.sheets {
+        [first, ..] => Ok(first)
+        [] => Err("ブックにシートが無い")
+      }
+  }
+}
+
+///|
+/// シート name の上の操作 write の要求（方法, API のパス, 本文）。set は、ブックの日付の基準と今日で打った文字を読む。
+fn sheet_request(
+  name : String,
+  write : SheetWrite,
+  book : ServedBook,
+) -> Result[(Method, String, Json?), String] {
+  match write {
+    Lines(edit) => {
+      let (at, count) = match edit {
+        Insert(at~, count~, ..) | Delete(at~, count~, ..) => (at, count)
+      }
+      Ok(
+        (
+          POST,
+          @view.line_edit_path(edit),
+          Some({
+            "sheet": Json::string(name),
+            "at": Json::number(at.to_double()),
+            "count": Json::number(count.to_double()),
+          }),
+        ),
+      )
+    }
+    Cells(range~, shift~) => {
+      let body : @view.CellsBody = { sheet: name, range, shift, base: None, }
+      Ok(
+        (
+          POST,
+          @view.cells_edit_path(shift is (Down | Right)),
+          Some(body.to_json()),
+        ),
+      )
+    }
+    Set(Key(key~, value~, column~, header~, input~)) => {
+      let typed = @view.parse_input(
+        input,
+        date_system=book.date_system,
+        today=book.today,
+      )
+      let body = @view.keyed_set_json(
+        sheet=name,
+        key~,
+        value~,
+        column~,
+        entry=typed.entry,
+        num_fmt=typed.num_fmt,
+        header~,
+      )
+      Ok((POST, "/api/set", Some(body)))
+    }
+    Set(Cells(cells)) => {
+      let body : @view.SetBody = {
+        sheet: name,
+        cells: cells.map(c => {
+          let typed = @view.parse_input(
+            c.1,
+            date_system=book.date_system,
+            today=book.today,
+          )
+          {
+            at: c.0,
+            entry: typed.entry,
+            expect: None,
+            style: typed.num_fmt.map(n => @view.StyleWrite::Typed(n)),
+            kind: None,
+          }
+        }),
+        client: "",
+        base: None,
+        undoes: None,
+      }
+      Ok((POST, "/api/set", Some(body.to_json())))
+    }
+    Size(axis~, at~, count~, size~) => {
+      let body = @view.SizeBody::single(
+        name,
+        axis,
+        // CLI の高さは人（かエージェント）が決めた高さ
+        { at, count, size, expect: None, fit: false, },
+        None,
+      )
+      Ok((POST, @view.size_path(axis), Some(body.to_json())))
+    }
+    Hidden(axis~, at~, count~, hidden~) => {
+      let body : @view.HiddenBody = {
+        sheet: name,
+        axis,
+        at,
+        count,
+        hidden,
+        expect: None,
+        base: None,
+      }
+      Ok((POST, @view.hidden_path(axis), Some(body.to_json())))
+    }
+    Filter(filter) => {
+      let body : @view.AutoFilterBody = {
+        sheet: name,
+        filter,
+        rows: None,
+        // CLI は条件を全部書いて置くので、今のフィルターと比べない
+        expect: None,
+        base: None,
+      }
+      Ok((POST, @view.autofilter_path, Some(body.to_json())))
+    }
+    Merge(op~, range~) => {
+      let body : @view.MergeBody = { sheet: name, range, base: None, }
+      Ok((POST, @view.merge_path(op), Some(body.to_json())))
+    }
+    Rule(op~, action~) => {
+      let body : @view.RuleBody = {
+        sheet: name,
+        action,
+        expect: None,
+        base: None,
+      }
+      Ok((POST, @view.rule_path(op), Some(body.to_json(op))))
+    }
+    Move(from~, to_sheet~, to~) => {
+      let body : @view.MoveBody = {
+        mv: { from_sheet: name, from, to_sheet: to_sheet.unwrap_or(name), to, },
+        restore: [],
+        expect: None,
+        moved: None,
+        client: "",
+        base: None,
+        undoes: None,
+      }
+      Ok((POST, "/api/move", Some(body.to_json())))
+    }
+    Sort(range~, keys~, header~, case_sensitive~) => {
+      let body : @view.SortBody = {
+        sheet: name,
+        range,
+        how: Keys(keys~, header~, case_sensitive~),
+        restore: [],
+        client: "",
+        base: None,
+        undoes: None,
+      }
+      Ok((POST, "/api/sort", Some(body.to_json())))
+    }
+    Format(range~, patch~, border~) => {
+      let body : @view.FormatBody = Apply(
+        sheet=name,
+        range~,
+        patch~,
+        border~,
+        client="",
+        base=None,
+      )
+      Ok((POST, "/api/format", Some(body.to_json())))
+    }
+    // main が標準入力を読んで Cells にしてから送る（RemoteCommand::with_stdin）
+    Set(CellsFromStdin) =>
+      abort("--cells - は標準入力を読んでから送る")
+  }
+}
+
+///|
+/// `set --cells -` の書く先を、標準入力の JSON（text）を読んだ番地と文字の並びにする。ほかのコマンドはそのまま。
+fn RemoteCommand::with_stdin(
+  self : RemoteCommand,
+  text : String,
+) -> RemoteCommand raise UsageError {
+  match self.op {
+    OnSheet(sheet~, write=Set(CellsFromStdin)) =>
+      { ..self, op: OnSheet(sheet~, write=Set(Cells(parse_set_cells(text)))), }
+    _ => self
+  }
+}
+
+///|
 /// 返事から終了コードを決める。2xx でないか、set で書けなかったセル（skipped）があれば 1。
 fn exit_code(status : Int32, reply : Json) -> Int32 {
   if status < 200 || status >= 300 {
@@ -963,10 +923,26 @@ fn stderr_reply(status : Int32) -> Bool {
 }
 
 ///|
-/// 渡したブックを開いている xcel-serve。base は `http://127.0.0.1:<ポート>`。
-priv struct Server {
+/// 手元の xcel-serve につなぐ先。base は `http://127.0.0.1:<ポート>`、headers はトークン。
+/// ブックを通すコマンドとチャネルが同じに作る。
+priv struct ServerConn {
   base : String
   headers : Map[@http.CaseInsensitiveString, String]
+}
+
+///|
+/// 手元のポートとトークンからつなぐ先を作る。サーバーが一度も動いていない（トークンが無い）なら None。
+async fn ServerConn::load() -> ServerConn? {
+  @local.read_token().map(token => {
+    base: "http://127.0.0.1:\{@local.port()}",
+    headers: Map([(@http.CaseInsensitiveString("x-xcel-token"), token)]),
+  })
+}
+
+///|
+/// 渡したブックを開いている xcel-serve。
+priv struct Server {
+  conn : ServerConn
   served : ServedBook
 }
 
@@ -976,16 +952,13 @@ priv struct Server {
 async fn find_server(path : String) -> Result[Server, String] {
   let want = @local.resolve(path)
   let start = "xcel-serve \{want} を起動してから打つ"
-  guard @local.read_token() is Some(token) else {
+  guard ServerConn::load() is Some(conn) else {
     return Err(
       "xcel-serve が動いたことが無い（トークンが無い）。" +
       start,
     )
   }
-  let base = "http://127.0.0.1:\{@local.port()}"
-  let headers : Map[@http.CaseInsensitiveString, String] = Map([])
-  headers[@http.CaseInsensitiveString("x-xcel-token")] = token
-  let (_, book_body) = @http.get(base + "/api/book", headers~) catch {
+  let (_, book_body) = @http.get(conn.base + "/api/book", headers=conn.headers) catch {
     _ =>
       return Err(
         "xcel-serve につながらない（ポート \{@local.port()}）。" +
@@ -996,7 +969,7 @@ async fn find_server(path : String) -> Result[Server, String] {
     _ => return Err("xcel-serve の返事を読めない。" + start)
   }
   match check_server(book, want) {
-    Ok(served) => Ok({ base, headers, served, })
+    Ok(served) => Ok({ conn, served, })
     Err(m) => Err(m)
   }
 }
@@ -1005,6 +978,12 @@ async fn find_server(path : String) -> Result[Server, String] {
 /// サーバーを通して実行し、（出す JSON, 終了コード, 標準エラーに出すか）を返す。
 /// サーバーにつながらないか、別のブックを開いていれば UsageError。
 async fn run_remote(cmd : RemoteCommand) -> (String, Int32, Bool) {
+  // `set --cells -` は、サーバーを探す前に標準入力の JSON を読んで書く先にする（誤りはつなぐ前に断る）
+  let cmd = if cmd.op is OnSheet(write=Set(CellsFromStdin), ..) {
+    cmd.with_stdin(@utf8.decode_lossy(@stdio.stdin.read_all()))
+  } else {
+    cmd
+  }
   let server = match find_server(cmd.path) {
     Ok(s) => s
     Err(m) => raise UsageError(m)
@@ -1028,11 +1007,16 @@ async fn send(
   let start = "xcel-serve を起動し直してから打つ"
   let (head, reply) = try {
     match (meth, body) {
-      (GET, _) => @http.get(server.base + path, headers=server.headers)
+      (GET, _) =>
+        @http.get(server.conn.base + path, headers=server.conn.headers)
       (POST, Some(j)) =>
-        @http.post_json(server.base + path, j, headers=server.headers)
+        @http.post_json(server.conn.base + path, j, headers=server.conn.headers)
       (POST, None) =>
-        @http.post_text(server.base + path, "", headers=server.headers)
+        @http.post_text(
+          server.conn.base + path,
+          "",
+          headers=server.conn.headers,
+        )
     }
   } catch {
     _ =>

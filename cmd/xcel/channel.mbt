@@ -287,20 +287,20 @@ async fn relay_feedback(
 ) -> Unit {
   while true {
     try {
-      let token = local_token()
-      let url = server_base() +
+      let conn = local_conn()
+      let url = conn.base +
         "/api/channel?root=" +
         encode_query(root) +
         "&pid=" +
         me.to_string() +
         "&listening=" +
         (if listening { "1" } else { "0" })
-      let (head, conn) = @http.get_stream(url, headers=token_headers(token))
-      defer conn.close()
+      let (head, stream) = @http.get_stream(url, headers=conn.headers)
+      defer stream.close()
       if head.code != 200 {
         channel_log("サーバーが断った: \{head.code}")
       } else {
-        while conn.read_until(b"\n\n") is Some(bytes) {
+        while stream.read_until(b"\n\n") is Some(bytes) {
           guard sse_block(@utf8.decode_lossy(bytes)) is Some((event, data)) else {
             continue
           }
@@ -326,22 +326,20 @@ priv enum ChannelCommand {
 }
 
 ///|
-/// args が channel か channels なら読む。ほかのコマンドなら None。--help は main が先に見る（help_of）。
-fn parse_channel_command(
-  args : Array[String],
-) -> ChannelCommand? raise UsageError {
-  guard args is [name, .. rest] && (name == "channel" || name == "channels") else {
-    return None
-  }
+/// ブックに依らないチャネルのコマンド（Kind が Channel の channel と channels）の引数を解釈する。
+fn parse_channel(
+  name : String,
+  rest : Array[String],
+) -> ChannelCommand raise UsageError {
   let bad = UsageError(usage_of(name))
   if name == "channels" {
     let (pos, _) = parse_flags(rest, [])
     guard pos is [] else { raise bad }
-    Some(Channels)
+    Channels
   } else {
     let (pos, flags) = parse_flags(rest, ["root"])
     guard pos is [] else { raise bad }
-    Some(Run(root=flags.get("root")))
+    Run(root=flags.get("root"))
   }
 }
 
@@ -350,10 +348,10 @@ async fn run_channel_command(c : ChannelCommand) -> Unit {
   match c {
     Run(root~) => run_channel(root)
     Channels => {
-      let token = local_token()
+      let conn = local_conn()
       let (head, body) = @http.get(
-        server_base() + "/api/channels",
-        headers=token_headers(token),
+        conn.base + "/api/channels",
+        headers=conn.headers,
       ) catch {
         _ =>
           raise UsageError(
@@ -369,24 +367,14 @@ async fn run_channel_command(c : ChannelCommand) -> Unit {
 }
 
 ///|
-fn server_base() -> String {
-  "http://127.0.0.1:\{@local.port()}"
-}
-
-///|
-async fn local_token() -> String {
-  match @local.read_token() {
-    Some(t) => t
-    None =>
-      raise UsageError(
-        "xcel-serve が動いたことが無い（トークンが無い）。xcel-serve <book> で起動する",
-      )
+/// 手元の xcel-serve につなぐ先（ServerConn::load）。トークンが無ければ断る。
+async fn local_conn() -> ServerConn {
+  guard ServerConn::load() is Some(conn) else {
+    raise UsageError(
+      "xcel-serve が動いたことが無い（トークンが無い）。xcel-serve <book> で起動する",
+    )
   }
-}
-
-///|
-fn token_headers(token : String) -> Map[@http.CaseInsensitiveString, String] {
-  Map([(@http.CaseInsensitiveString("x-xcel-token"), token)])
+  conn
 }
 
 ///|
