@@ -154,16 +154,14 @@ extern "js" fn setup_comment_panel(
   #|  window.__xcelNewHasText = hasText;
   #|  $("new-text").addEventListener("input", hasText);
   #|  // セルの横の書く枠。閉じても書きかけは MoonBit が範囲ごとに残す（arg に欄の文を渡す）
-  #|  $("compose-corner").innerHTML = '<svg viewBox="0 0 24 24" class="ico" aria-hidden="true"><path d="M20 11.5a7.5 7.5 0 0 1-10.9 6.7L4 19.5l1.3-4.6A7.5 7.5 0 1 1 20 11.5z"/><path d="M12 8.5v6M9 11.5h6"/></svg>';
   #|  // 開くときは、開いている枠の書きかけを渡す（MoonBit が先に閉じて残してから、選んでいる範囲で開く）
   #|  const draft = () => $("compose").hidden ? "" : $("new-text").value;
-  #|  $("compose-corner").onclick = () => on_action("new", draft());
   #|  $("compose-close").innerHTML = '<svg viewBox="0 0 24 24" class="ico" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>';
   #|  $("compose-close").onclick = () => on_action("compose_esc", $("new-text").value);
   #|  // 枠の外を押したら閉じる（押した所はそのまま押せる。focus もそこへ移る）。ほかのメニューと同じく mousedown の捕捉で受ける
   #|  document.addEventListener("mousedown", (e) => {
   #|    const f = $("compose");
-  #|    if (f.hidden || f.contains(e.target) || $("compose-corner").contains(e.target)) return;
+  #|    if (f.hidden || f.contains(e.target)) return;
   #|    on_action("compose_blur", $("new-text").value);
   #|  }, true);
   #|  submit("reply-form", "reply-text", "send_reply");
@@ -212,6 +210,7 @@ extern "js" fn render_comment_panel(
   #|    comment: '<path d="M20 11.5a7.5 7.5 0 0 1-10.9 6.7L4 19.5l1.3-4.6A7.5 7.5 0 1 1 20 11.5z"/>',
   #|    x: '<path d="M6 6l12 12M18 6L6 18"/>', back: '<path d="M14.5 6l-6 6 6 6"/>',
   #|    warning: '<path d="M12 3.5l9 16H3z"/><path d="M12 10v4.5M12 17.5v.01"/>', check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
+  #|    comment_add: '<path d="M20 11.5a7.5 7.5 0 0 1-10.9 6.7L4 19.5l1.3-4.6A7.5 7.5 0 1 1 20 11.5z"/><path d="M12 8.5v6M9 11.5h6"/>',
   #|    clock: '<circle cx="12" cy="12" r="8"/><path d="M12 7.5V12l3 2"/>', reply: '<circle cx="12" cy="12" r="5" fill="currentColor" stroke="none"/>',
   #|    error: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5v5M12 16v.01"/>', info: '<circle cx="12" cy="12" r="8.5"/><path d="M12 11v5M12 8v.01"/>',
   #|  };
@@ -239,7 +238,19 @@ extern "js" fn render_comment_panel(
   #|  t.title = parts.join("、");
   #|  t.setAttribute("aria-expanded", String(m.open));
   #|  const cb = $("cell-comment");
+  #|  // 書きかけのある範囲は、点（.dot）で知らせる（閉じた書きかけが格子のどこにも見えないため）
+  #|  cb.classList.toggle("has-draft", !!(m.cell && m.cell.draft));
+  #|  cb.removeAttribute("aria-keyshortcuts"); cb.removeAttribute("aria-expanded");
   #|  if (!m.cell) cb.hidden = true;
+  #|  else if (m.cell.write) {
+  #|    cb.hidden = false;
+  #|    const l = m.cell.draft ? "書きかけ" : "書く";
+  #|    cb.replaceChildren(icon("comment_add"), h("span", { class: "label" }, l), ...(m.cell.draft ? [h("span", { class: "dot", "aria-hidden": "true" })] : []));
+  #|    cb.setAttribute("aria-label", m.cell.draft ? `${m.cell.range} の書きかけのコメントを開く` : `${m.cell.range} にコメントを書く`);
+  #|    cb.setAttribute("aria-keyshortcuts", "Meta+Alt+M Control+Alt+M");
+  #|    cb.setAttribute("aria-expanded", String(!!m.compose));
+  #|    cb.title = "コメントを書く（⌘⌥M）";
+  #|  }
   #|  else if (m.cell.count) { cb.hidden = false; cb.replaceChildren(icon("comment"), m.cell.count + "件"); cb.setAttribute("aria-label", `このセルのコメント ${m.cell.count}件を一覧で見る`); }
   #|  else { cb.hidden = false; const l = VIEW[m.cell.status][1]; cb.replaceChildren(icon("comment"), l); cb.setAttribute("aria-label", `${m.cell.range} のコメントを開く、${l}`); }
   #|
@@ -331,6 +342,8 @@ extern "js" fn render_comment_panel(
   #|  if (!m.compose) { cf.hidden = true; delete cf.dataset.key; }
   #|  else {
   #|    if (cf.hidden || cf.dataset.key !== m.compose.key) { $("new-text").value = m.compose.draft; cf.dataset.key = m.compose.key; }
+  #|    // 開く前に focus のあった所。Esc と閉じるボタンで戻す（compose_focus_back）
+  #|    if (cf.hidden) window.__xcelComposeBack = cf.contains(document.activeElement) ? null : document.activeElement;
   #|    cf.hidden = false;
   #|    $("new-label").replaceChildren(...titleKids(m.compose.sheet, m.compose.range), " に書く");
   #|    // Excel で開いた人にはコメントが見えないことを、書く前に知らせる
@@ -356,30 +369,49 @@ extern "js" fn render_comment_panel(
   #|}
 
 ///|
-/// セルの横の書く枠と、範囲の角のボタンを置く。s は格子の左上からの範囲の見えている部分の x、y、w、h、
-/// 範囲が格子に見えているか（seen）、角のボタンを出すか（corner）、上の端の下限 top の JSON。描くたびに呼ぶ。
+/// セルの横の書く枠を置く。s は、open（枠を開いているか）と、格子の左上からの宛先の範囲の見えている部分の x、y、w、h、
+/// 範囲が格子に見えているか（seen）、上の端の下限 top の JSON。描くたびに呼ぶ。
 /// 枠は範囲の右に置き、入らなければ左、どちらにも入らなければ（狭い幅）範囲の下、下にも入らなければ上に置く。
 /// 範囲が見えていなければ、枠は格子の右上に寄せる（開いたまま格子を動かしても、打っている文を隠さない）。
+/// 狭い幅で下から出るパネルが開いていれば、枠をパネルの上端より上に置き、入らなければ枠を開いている間だけパネルを
+/// 下へずらす（枠のほうが上に重なり、パネルの見出しを隠すため）。
 extern "js" fn place_compose(s : String) -> Unit =
   #|(s) => {
-  #|  const v = JSON.parse(s), sc = document.getElementById("scroller").getBoundingClientRect(), gap = 4;
-  #|  const set = (el, l, t) => { const L = Math.round(l) + "px", T = Math.round(t) + "px"; if (el.style.left !== L) el.style.left = L; if (el.style.top !== T) el.style.top = T; };
-  #|  const corner = document.getElementById("compose-corner");
-  #|  corner.hidden = !(v.seen && v.corner);
-  #|  if (!corner.hidden) {
-  #|    const r = corner.getBoundingClientRect();
-  #|    let l = sc.left + v.x + v.w + gap;
-  #|    if (l + r.width > sc.right - gap) l = sc.left + v.x + v.w - r.width - gap;
-  #|    set(corner, l, Math.max(sc.top + v.top, sc.top + v.y));
-  #|  }
-  #|  const f = document.getElementById("compose");
-  #|  if (f.hidden) return;
+  #|  const v = JSON.parse(s), f = document.getElementById("compose"), side = document.getElementById("comments");
+  #|  if (side.style.transform) side.style.transform = "";
+  #|  if (!v.open || f.hidden) return;
+  #|  const sc = document.getElementById("scroller").getBoundingClientRect(), gap = 4;
   #|  const r = f.getBoundingClientRect(), W = window.innerWidth, H = window.innerHeight;
-  #|  const ax = sc.left + v.x, ay = Math.max(sc.top + v.top, sc.top + v.y), ab = sc.top + v.y + v.h;
+  #|  // 下から出るシート（狭い幅）のときだけ、その上端を下の端にする。横に出るパネルは格子の外で、枠と重ならない
+  #|  const sr = side.hidden ? null : side.getBoundingClientRect();
+  #|  const sheet = sr && sr.left <= 0 && sr.top > sc.top;
+  #|  const ax = sc.left + v.x, ay = Math.max(sc.top + v.top, sc.top + v.y), ab = sc.top + v.y + v.h, top = sc.top + v.top + gap;
   #|  let l, t;
-  #|  if (!v.seen) { l = sc.right - r.width - gap; t = sc.top + v.top + gap; }
+  #|  if (!v.seen) { l = sc.right - r.width - gap; t = top; }
   #|  else if (ax + v.w + gap + r.width <= Math.min(sc.right, W) - gap) { l = ax + v.w + gap; t = ay; }
   #|  else if (ax - gap - r.width >= gap) { l = ax - gap - r.width; t = ay; }
-  #|  else { l = Math.min(Math.max(gap, ax), W - r.width - gap); t = ab + gap + r.height <= H - gap ? ab + gap : ay - gap - r.height; }
-  #|  set(f, Math.max(gap, l), Math.min(Math.max(gap, t), H - r.height - gap));
+  #|  else {
+  #|    l = Math.min(Math.max(gap, ax), W - r.width - gap);
+  #|    const floor = sheet ? sr.top : H;
+  #|    t = ab + gap + r.height <= floor - gap ? ab + gap : ay - gap - r.height >= top ? ay - gap - r.height : ab + gap;
+  #|  }
+  #|  t = Math.min(Math.max(top, t), H - r.height - gap);
+  #|  const L = Math.round(Math.max(gap, l)) + "px", T = Math.round(t) + "px";
+  #|  if (f.style.left !== L) f.style.left = L;
+  #|  if (f.style.top !== T) f.style.top = T;
+  #|  if (sheet && t + r.height + gap > sr.top) side.style.transform = `translateY(${Math.round(t + r.height + gap - sr.top)}px)`;
+  #|}
+
+///|
+/// 書く枠の欄の今の文（選ぶ範囲が変わって閉じるとき、書きかけとして残す）。
+extern "js" fn compose_text() -> String =
+  #|() => document.getElementById("new-text").value
+
+///|
+/// 書く枠を開く前に focus のあった所へ戻す。その要素が無くなったか隠れていれば、格子（editor）へ。
+extern "js" fn compose_focus_back() -> Unit =
+  #|() => {
+  #|  const b = window.__xcelComposeBack; window.__xcelComposeBack = null;
+  #|  if (b && b.isConnected && !b.closest("[hidden]") && b !== document.body && b.offsetParent !== null) { b.focus({ preventScroll: true }); return; }
+  #|  document.getElementById("editor").focus({ preventScroll: true });
   #|}
