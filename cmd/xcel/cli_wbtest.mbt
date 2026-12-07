@@ -1027,13 +1027,49 @@ test "parse_cli: コメントとチャネルのコマンドの引数" {
     (["resolve", "b.xlsx", "c1", "--reopen=1"], "--reopen takes no value"),
     (["resolve", "b.xlsx", "c1", "--x"], "unknown flag --x"),
     (["channels", "x"], "usage: xcel channels"),
-    // -h はコマンドの前でだけ使い方。後ろでは引数の 1 つとして断る
+    // -h はコマンドの前でだけ使い方。後ろでは位置の引数の 1 つ（channels は位置の引数を取らないので断る）
     (["channels", "-h"], "usage: xcel channels"),
     // -- の後ろは、-- で始まっても本文
     (
       ["reply", "b.xlsx", "c1", "--", "--help の話"],
       "b.xlsx POST /api/comment/reply {\"id\":\"c1\",\"text\":\"--help の話\"}",
     ),
+    // -- は本のパスの前にも置ける
+    (
+      ["reply", "--", "b.xlsx", "c1", "本文"],
+      "b.xlsx POST /api/comment/reply {\"id\":\"c1\",\"text\":\"本文\"}",
+    ),
+    // 本文がちょうど -- （2 つ目の -- は位置の引数）
+    (
+      ["reply", "b.xlsx", "c1", "--", "--"],
+      "b.xlsx POST /api/comment/reply {\"id\":\"c1\",\"text\":\"--\"}",
+    ),
+    // -- の後ろのフラグは位置の引数なので、余った引数で断る
+    (
+      ["reply", "b.xlsx", "c1", "--", "本文", "--changed", "A1"],
+      "usage: xcel reply <book> <コメントの id> <本文> [--changed <範囲>[,<範囲>…]]",
+    ),
+    // 値の要るフラグの直後の -- は区切りで、値の欠け
+    (["set", "b.xlsx", "--sheet", "--", "A1", "1"], "--sheet needs a value"),
+    (
+      ["set", "b.xlsx", "A1", "--", "--x"],
+      "b.xlsx POST /api/set {\"sheet\":\"S\",\"cells\":[{\"at\":\"A1\",\"value\":\"--x\"}]}",
+    ),
+    // シートのコマンドも -- の決まりと知らないフラグの決まりに従う
+    (
+      ["add-sheet", "b.xlsx", "--", "--x"],
+      "b.xlsx POST /api/sheets/add {\"name\":\"--x\"}",
+    ),
+    (
+      ["rename-sheet", "b.xlsx", "S", "--", "--x"],
+      "b.xlsx POST /api/sheets/rename {\"sheet\":\"S\",\"name\":\"--x\"}",
+    ),
+    (
+      ["delete-sheet", "b.xlsx", "--", "--x"],
+      "b.xlsx POST /api/sheets/delete {\"sheet\":\"--x\"}",
+    ),
+    (["add-sheet", "b.xlsx", "--x"], "unknown flag --x"),
+    (["rename-sheet", "b.xlsx", "--sheet", "x"], "unknown flag --sheet"),
     (["channel", "--root"], "--root needs a value"),
   ]
   for c in cases {
@@ -1461,4 +1497,22 @@ test "parse_cli: 表のどのコマンドも、表の種類の解釈が名前を
   }
   let unknown = Ok(parse_cli(["foo"])) catch { e => Err(e) }
   assert_true(unknown is Err(UsageError(m)) && m == usage_line())
+}
+
+///|
+test "utf8_text: チャネルの 1 行は UTF-8 で読み、読めない行は None（その行だけを捨てる）" {
+  // (バイト列, 読めた文字)
+  let cases : Array[(Bytes, String?)] = [
+    (@utf8.encode("{\"method\":\"値\"}\n"), Some("{\"method\":\"値\"}\n")),
+    (b"", Some("")),
+    (b"\xff\xfe\n", None),
+    (b"event: feedback\ndata: \xe5\x80\n\n", None),
+  ]
+  for c in cases {
+    assert_eq(utf8_text(c.0), c.1, msg=@debug.to_string(c.0))
+  }
+  assert_eq(
+    unreadable("標準入力の 1 行", b"\xff\xfe\n"),
+    "標準入力の 1 行を UTF-8 で読めないので捨てた（3 バイト）",
+  )
 }
