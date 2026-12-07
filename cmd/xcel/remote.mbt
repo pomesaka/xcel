@@ -594,7 +594,7 @@ fn parse_line_range(
 }
 
 ///|
-/// コメントへの返事。CLI の xcel reply とチャネルの reply の道具が、同じ決まりで作る。
+/// コメントへの返事（CLI の xcel reply）。本文が空なら断る。
 fn reply_command(
   path : String,
   id : String,
