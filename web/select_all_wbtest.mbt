@@ -25,4 +25,8 @@ test "selection_of: 打つ先が範囲の中なら残し、外なら左上にす
   assert_eq(selection_of(m, rc(5, 0)).cursor, rc(1, 1))
   assert_eq(selection_of(m, rc(2, 2)).anchor, rc(1, 1))
   assert_eq(selection_of(m, rc(2, 2)).corner, rc(3, 3))
+  // 縦長の範囲 B2:C6 では、行と列を取り違えると中と外が入れ替わる
+  let tall : Merge = { r0: 1, c0: 1, r1: 5, c1: 2, }
+  assert_eq(selection_of(tall, rc(4, 1)).cursor, rc(4, 1))
+  assert_eq(selection_of(tall, rc(1, 4)).cursor, rc(1, 1))
 }
