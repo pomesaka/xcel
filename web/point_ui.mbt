@@ -2,10 +2,10 @@
 /// 式を打っている途中に、矢印キーか格子を押して参照を差し込む（Excel の「参照」の入力）。Shift を押しながらか
 /// ドラッグで範囲にし、F4 で caret の参照の `$` を回す。差し込める位置かと `$` の回し方は src/view/formula_edit.mbt。
 /// FIXME: 別のシートのタブを押して、ほかのシートのセルを指すことは、まだできない
+// PointEdit と PointPlace の derive はテストの assert_eq だけが使う（本体のビルドでは使わないと出るので #warnings で止める）
 
 ///|
 /// 差し込んでいる参照。start と end は式の文字の中の位置（UTF-16）で、anchor は範囲の起点、corner は動かす角。
-// derive はテストの assert_eq だけが使う（本体のビルドでは使わないと出る）
 #warnings("-unused_value")
 #derive(Eq, Debug)
 priv struct PointEdit {
@@ -18,7 +18,6 @@ priv struct PointEdit {
 ///|
 /// 次に差し込むもの。式の start から end を、anchor から corner の範囲の参照で置き換える。
 /// PointEdit と違い、end は置き換える前の式の位置。
-// derive はテストの assert_eq だけが使う（本体のビルドでは使わないと出る）
 #warnings("-unused_value")
 #derive(Eq, Debug)
 priv struct PointPlace {
@@ -101,16 +100,25 @@ fn point_key(app : App, sv : SheetView, key : String, shift : Bool) -> Bool {
       caret,
       app.sel.cursor,
       shift,
-      p => {
-        row: step_index(sv.rows, p.row, dr),
-        col: step_index(sv.cols, p.col, dc),
-      },
+      p => step_cell(sv.rows, sv.cols, p, dr, dc),
     )
     is Some(place) else {
     return false
   }
   place_point(app, sv, place)
   true
+}
+
+///|
+/// 矢印で差し込む参照のセル p を、(dr, dc) の向きへ 1 つ動かした先。非表示の行と列は飛ばし、端の外へは出ない（step_index）。
+fn step_cell(
+  rows : Axis,
+  cols : Axis,
+  p : @core.CellRef,
+  dr : Int32,
+  dc : Int32,
+) -> @core.CellRef {
+  { row: step_index(rows, p.row, dr), col: step_index(cols, p.col, dc), }
 }
 
 ///|

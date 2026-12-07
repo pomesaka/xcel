@@ -113,9 +113,9 @@ test "border_segments: 辺の位置、外隣のセル、結合の中と非表示
       rows,
       cols,
       c.2,
-      fn(r, col) {
+      p => {
         for x in cells {
-          if x.0 == r && x.1 == col {
+          if x.0 == p.row && x.1 == p.col {
             return Some(x.2)
           }
         }

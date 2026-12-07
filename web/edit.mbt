@@ -243,10 +243,7 @@ fn move_cell(
   // 動けなかった向きは元のセルのまま（結合の端に寄せない）
   let nr = if dr != 0 && nr == from_r { r } else { nr }
   let nc = if dc != 0 && nc == from_c { c } else { nc }
-  match merge_at(merges, nr, nc) {
-    Some(m) => { row: m.r0, col: m.c0, }
-    None => { row: nr, col: nc, }
-  }
+  merge_origin(merges, { row: nr, col: nc, })
 }
 
 ///|

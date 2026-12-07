@@ -168,3 +168,21 @@ test "splice_point: 置き換えた式と、差し込んだ参照の位置" {
   assert_eq(text, "=A1+B3:C5*3")
   assert_eq(p, { start: 4, end: 9, anchor: rc(4, 2), corner: rc(2, 1), })
 }
+
+///|
+test "step_cell: 行は行の軸で、列は列の軸で動かし、非表示を飛ばして端で止まる" {
+  // 行 3 本（2 本目は非表示）、列 5 本（4 本目は非表示）。行と列の数と非表示を違えて、軸の取り違えを落とす
+  let rows = Axis::new([20.0, 0.0, 20.0])
+  let cols = Axis::new([64.0, 64.0, 64.0, 0.0, 64.0])
+  // (名前, セル, 向き, 期待)
+  let cases : Array[(String, @core.CellRef, (Int32, Int32), @core.CellRef)] = [
+    ("下へは非表示の行を飛ばす", rc(0, 2), (1, 0), rc(2, 2)),
+    ("右へは非表示の列を飛ばす", rc(0, 2), (0, 1), rc(0, 4)),
+    ("下の端で止まる", rc(2, 4), (1, 0), rc(2, 4)),
+    ("右の端で止まる", rc(2, 4), (0, 1), rc(2, 4)),
+    ("左へ", rc(2, 4), (0, -1), rc(2, 2)),
+  ]
+  for c in cases {
+    assert_eq(step_cell(rows, cols, c.1, c.2.0, c.2.1), c.3, msg=c.0)
+  }
+}
