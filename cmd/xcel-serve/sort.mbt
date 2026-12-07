@@ -157,7 +157,9 @@ fn apply_sort(
       req.restore.map(p => @calc.CellKey::{ sheet: p.0, at: p.1.at, }),
   )
   // 元に戻すときの restore は、並べ替えと同じ版で書く（apply_set が上げた版は下で戻す）
-  let (written, skipped) = apply_restore(state, edits, req.restore, writer~)
+  let (written, skipped) = restored_lists(
+    apply_restore(state, edits, req.restore, writer~),
+  )
   for p in before {
     if human_entry(state, sheet, p.0) != p.1.entry() {
       edits.wrote(
