@@ -246,7 +246,7 @@ curl -s -o /dev/null -w '%{http_code}\n' -H "x-xcel-token: $(cat ~/.cache/xcel/t
 
 コメントは`--demo`では保存も届けもしないので、xlsx のファイルを開いて確かめる（中身の無い小さなブックで足りる）。
 
-チャネル（`xcel channel`）は、`python3 -I scripts/channel-e2e.py`で確かめる（release でビルドしてから）。Claude Code と同じ順の JSON-RPC（`initialize`、`notifications/initialized`、`tools/list`）を打ち、画面の「送る」から知らせが届き、`reply`と`resolve`の道具で`/api/events`に`event: comment`が流れ、標準入力を閉じると終わるまでを 1 本で通す。`ok:`で始まる 1 行が出れば通った。チャネルがサーバーの届け先に加わるのは`notifications/initialized`を受けた後なので、手で打つときも`initialize`の後にその行を送る。手で起こすときは、`XCEL_CHANNEL_FORCE=1 XCEL_PORT=<port> xcel channel --root <ブックのフォルダ>` を子プロセスで起こし（python3 の `subprocess.Popen` で標準入出力をパイプにする）、標準入力に `initialize` と `notifications/initialized` の 2 行の JSON-RPC を書く。
+チャネル（`xcel channel`）は、`python3 -I scripts/channel-e2e.py`で確かめる（release でビルドしてから）。Claude Code と同じ順の JSON-RPC（`initialize`、`notifications/initialized`、`tools/list`）を打ち、道具を宣言しない（`tools/list`は method not found）ことと、画面の「送る」から知らせが届き、CLI の`xcel reply`と`xcel resolve`で`/api/events`に`event: comment`が流れ、標準入力を閉じると終わるまでを 1 本で通す。`ok:`で始まる 1 行が出れば通った。チャネルがサーバーの届け先に加わるのは`notifications/initialized`を受けた後なので、手で打つときも`initialize`の後にその行を送る。手で起こすときは、`XCEL_CHANNEL_FORCE=1 XCEL_PORT=<port> xcel channel --root <ブックのフォルダ>` を子プロセスで起こし（python3 の `subprocess.Popen` で標準入出力をパイプにする）、標準入力に `initialize` と `notifications/initialized` の 2 行の JSON-RPC を書く。
 
 スクリプトが通さないことは、手で確かめる。
 

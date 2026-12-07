@@ -5,13 +5,16 @@
 
 xcel-serve で作り物のブックを開き、xcel channel を子プロセスで起動して、Claude Code が MCP の stdio で送るのと
 同じ順（initialize、notifications/initialized、tools/list）の JSON-RPC を打つ。そのうえで次を 1 本で確かめる。
+チャネルは xwb と同じく届けるだけで、道具を持たない。返事と解決は、Claude が CLI の xcel reply と xcel resolve で書く。
 
-1. initialize の返事に、チャネルの宣言（experimental の claude/channel）、tools、instructions がある。
+1. initialize の返事に、チャネルの宣言（experimental の claude/channel）と instructions があり、tools は無い。
+   tools/list は method not found で返す。
    求めた版が 2026-07-28 でも、その版を返さない（返すと Claude Code はチャネルとして登録しない）
 2. notifications/initialized の前はサーバーの届け先に数えず、後に数える
 3. 画面の「送る」（POST /api/comments）で、notifications/claude/channel が届く。meta の鍵は英数字と _ だけ
-4. reply の道具で、返事がコメントに付き、画面の SSE（/api/events）に event: comment が流れる
-5. resolve の道具で解決になり、SSE に流れる
+4. 届いた meta の book と comment で xcel reply を打つと、返事がコメントに付き、画面の SSE（/api/events）に
+   event: comment が流れる
+5. xcel resolve で解決になり、SSE に流れる
 5b. 返事を待っているコメントを画面が解決にすると（by: human）、kind が resolved の知らせが届く
 0. チャネルがつながる前に送ったコメント（unsent）は、つながったときに自動で送り直され、1 回だけ届く
 6. 標準入力を閉じるとチャネルが終わり、届け先から外れる
@@ -191,6 +194,11 @@ def run(work):
         srv = Server(port, m.group(1))
         sheet = srv.call("GET", "/api/book")["sheets"][0]["name"]
 
+        def cli(args):
+            # Claude が Bash で打つのと同じく、サーバーのポートとトークン（HOME の下）を使って xcel を打つ
+            p = subprocess.run([CLI] + args, cwd=root, env=env, capture_output=True, text=True, timeout=TIMEOUT)
+            return p.returncode, p.stdout + p.stderr
+
         events = queue.Queue()
         threading.Thread(
             target=read_sse, args=("%s/api/events?k=%s" % (srv.base, srv.token), events), daemon=True,
@@ -217,17 +225,17 @@ def run(work):
               "initialize が返した版 %r（求めた版 %r）" % (r.get("protocolVersion"), asked))
         caps = r.get("capabilities", {})
         check(caps.get("experimental", {}).get("claude/channel") == {}, "experimental の claude/channel が {} でない: %s" % caps)
-        check(caps.get("tools") == {}, "tools が {} でない: %s" % caps)
+        check("tools" not in caps, "道具を宣言している: %s" % caps)
         check("claude/channel/permission" not in caps.get("experimental", {}), "許可の中継を宣言している")
-        check(isinstance(r.get("instructions"), str) and "reply" in r["instructions"], "instructions に reply の道具の説明が無い")
+        check(isinstance(r.get("instructions"), str) and "xcel reply" in r["instructions"] and "xcel resolve" in r["instructions"],
+              "instructions に xcel reply と xcel resolve の案内が無い")
 
         # 2. initialized の前は届け先に数えない。無いことの確かめなので、待つ条件が作れず、決めた時間だけ待つ
         time.sleep(0.5)
         check(ch.proc.pid not in srv.channel_pids(), "initialized の前にサーバーの届け先に加わった")
         ch.send({"jsonrpc": "2.0", "method": "notifications/initialized"})
         tools = ch.request(1, "tools/list", {})
-        names = [t["name"] for t in tools.get("result", {}).get("tools", [])]
-        check(names == ["reply", "resolve"], "tools/list の道具: %s" % names)
+        check(tools.get("error", {}).get("code") == -32601 and "result" not in tools, "tools/list が断られない: %s" % tools)
         wait_until(lambda: ch.proc.pid in srv.channel_pids(), "initialized の後もサーバーの届け先に加わらない")
         # initialized を 2 回受けても、届け先は 1 つ（知らせが 2 回届かない）
         ch.send({"jsonrpc": "2.0", "method": "notifications/initialized"})
@@ -254,16 +262,15 @@ def run(work):
         check(content.get("text") == "合計を見て", "content の text が違う: %s" % content.get("text"))
         check(sent.get("sessions") == 1, "送った返事の sessions が 1 でない: %s" % sent.get("sessions"))
 
-        # 4. reply の道具。book と comment は届いた meta をそのまま渡す（instructions のとおり）
-        rep = ch.request(2, "tools/call", {"name": "reply", "arguments": {
-            "book": meta["book"], "comment": meta["comment"], "text": "合計は 6 です"}})
-        check(rep.get("result", {}).get("isError") is False, "reply が失敗: %s" % rep)
+        # 4. xcel reply。book と comment は届いた meta をそのまま渡す（instructions のとおり）
+        code, out = cli(["reply", meta["book"], meta["comment"], "合計は 6 です"])
+        check(code == 0, "xcel reply が失敗: %s" % out)
         c = next_comment_event(events, lambda c: c["id"] == comment_id and c["thread"][-1]["by"] == "claude", "返事")
         check(c["thread"][-1]["text"] == "合計は 6 です", "返事の本文が違う: %s" % c["thread"][-1])
 
-        # 5. resolve の道具
-        res = ch.request(3, "tools/call", {"name": "resolve", "arguments": {"book": meta["book"], "comment": comment_id}})
-        check(res.get("result", {}).get("isError") is False, "resolve が失敗: %s" % res)
+        # 5. xcel resolve
+        code, out = cli(["resolve", meta["book"], comment_id])
+        check(code == 0, "xcel resolve が失敗: %s" % out)
         next_comment_event(events, lambda c: c["id"] == comment_id and c["resolved"], "解決")
 
         # 5b. 返事を待っているコメントを、画面が解決にする（by: human）。Claude に解決の知らせが届く
@@ -278,10 +285,9 @@ def run(work):
         check(content.get("kind") == "resolved" and content.get("range") == "C3",
               "解決の知らせの content が違う: %s" % content)
 
-        # 別のブックを指す reply は、道具の失敗（isError）で返す
-        wrong = ch.request(4, "tools/call", {"name": "reply", "arguments": {
-            "book": os.path.join(root, "other.xlsx"), "comment": comment_id, "text": "x"}})
-        check(wrong.get("result", {}).get("isError") is True, "別のブックへの reply が失敗にならない: %s" % wrong)
+        # 別のブックを指す xcel reply は、0 でない終了コードで断る
+        code, out = cli(["reply", os.path.join(root, "other.xlsx"), comment_id, "x"])
+        check(code != 0, "別のブックへの xcel reply が断られない: %s" % out)
 
         # 6. セッションが終わる
         ch.proc.stdin.close()
@@ -307,7 +313,7 @@ def main():
         return 1
     finally:
         shutil.rmtree(work, ignore_errors=True)
-    print("ok: initialize、initialized の後の届け先、送る→知らせ、reply と resolve の道具→SSE の comment、返事待ちの解決→知らせ、つないだときの送り直し、終わり")
+    print("ok: initialize、initialized の後の届け先、送る→知らせ、道具の無い宣言、xcel reply と xcel resolve→SSE の comment、返事待ちの解決→知らせ、つないだときの送り直し、終わり")
     return 0
 
 

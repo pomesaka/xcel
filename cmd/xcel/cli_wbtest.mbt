@@ -1006,34 +1006,19 @@ test "parse_remote と parse_channel_command: コメントとチャネルのコ�
 }
 
 ///|
-/// rpc_route の結果を比べやすい文字にする。道具の呼び出しは、CLI と同じくサーバーに送る要求にする。
+/// rpc_route の結果を比べやすい文字にする。
 fn show_rpc(line : String) -> String {
   match rpc_route(line) {
     Answer(j) => j.stringify()
-    CallTool(id~, call~) => {
-      let (_, path, body) = remote_request(call.op, {
-        sheets: ["S"],
-        date_system: Date1900,
-        today: None,
-      }).unwrap()
-      "call \{id.stringify()} \{call.path} \{path} \{body.map(b => b.stringify()).unwrap_or("-")}"
-    }
-    ToolError(id~, message~) => tool_result(id, message, true).stringify()
     Initialized => "initialized"
     Ignore => "ignore"
   }
 }
 
 ///|
-test "rpc_route: initialize、ping、道具の一覧と呼び出し、知らせ" {
+test "rpc_route: initialize、ping、知らせに答え、道具は持たない" {
   let req = (id : String, rpc_method : String, params : String) => {
     "{\"jsonrpc\":\"2.0\",\"id\":\{id},\"method\":\"\{rpc_method}\",\"params\":\{params}}"
-  }
-  let call = (args : String) => {
-    req("3", "tools/call", "{\"name\":\"reply\",\"arguments\":\{args}}")
-  }
-  let tool_error = (id : String, message : String) => {
-    "{\"jsonrpc\":\"2.0\",\"id\":\{id},\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"\{message}\"}],\"isError\":true}}"
   }
   let error = (id : String, code : Int32, message : String) => {
     "{\"jsonrpc\":\"2.0\",\"id\":\{id},\"error\":{\"code\":\{code},\"message\":\"\{message}\"}}"
@@ -1045,52 +1030,16 @@ test "rpc_route: initialize、ping、道具の一覧と呼び出し、知らせ"
       "{\"jsonrpc\":\"2.0\",\"id\":\"a\",\"result\":{}}",
     ),
     (
-      "reply は CLI の xcel reply と同じ要求",
-      call(
-        "{\"book\":\"/w/b.xlsx\",\"comment\":\"c1\",\"text\":\"見ました\"}",
-      ),
-      "call 3 /w/b.xlsx /api/comment/reply {\"id\":\"c1\",\"text\":\"見ました\"}",
+      "道具を持たないので、tools/list は method not found",
+      req("2", "tools/list", "{}"),
+      error("2", -32601, "method not found: tools/list"),
     ),
     (
-      "resolve は reopen を渡す",
+      "tools/call も method not found（返事は CLI の xcel reply で書く）",
       req(
-        "4", "tools/call", "{\"name\":\"resolve\",\"arguments\":{\"book\":\"/w/b.xlsx\",\"comment\":\"c1\",\"reopen\":true}}",
+        "3", "tools/call", "{\"name\":\"reply\",\"arguments\":{\"book\":\"/w/b.xlsx\",\"comment\":\"c1\",\"text\":\"x\"}}",
       ),
-      "call 4 /w/b.xlsx /api/comment/resolve {\"id\":\"c1\",\"reopen\":true}",
-    ),
-    (
-      "resolve の reopen を省けば解決にする",
-      req(
-        "5", "tools/call", "{\"name\":\"resolve\",\"arguments\":{\"book\":\"/w/b.xlsx\",\"comment\":\"c1\"}}",
-      ),
-      "call 5 /w/b.xlsx /api/comment/resolve {\"id\":\"c1\",\"reopen\":false}",
-    ),
-    (
-      "reply の本文が空なら、CLI と同じ文で道具の失敗にする",
-      call("{\"book\":\"/w/b.xlsx\",\"comment\":\"c1\",\"text\":\" \"}"),
-      tool_error("3", "返事の本文が空"),
-    ),
-    (
-      "book が無ければ道具の失敗にする",
-      call("{\"comment\":\"c1\",\"text\":\"x\"}"),
-      tool_error("3", "reply: book と comment に文字を渡す"),
-    ),
-    (
-      "arguments が無ければ道具の失敗にする",
-      req("3", "tools/call", "{\"name\":\"reply\"}"),
-      tool_error("3", "reply: book と comment に文字を渡す"),
-    ),
-    (
-      "reopen が真偽値でなければ道具の失敗にする",
-      req(
-        "8", "tools/call", "{\"name\":\"resolve\",\"arguments\":{\"book\":\"/w/b.xlsx\",\"comment\":\"c1\",\"reopen\":\"true\"}}",
-      ),
-      tool_error("8", "resolve: reopen は true か false"),
-    ),
-    (
-      "知らない道具は、引数より先に名前で断る",
-      req("6", "tools/call", "{\"name\":\"set\",\"arguments\":{}}"),
-      error("6", -32602, "unknown tool: set"),
+      error("3", -32601, "method not found: tools/call"),
     ),
     (
       "知らない要求は method not found",
@@ -1113,7 +1062,7 @@ test "rpc_route: initialize、ping、道具の一覧と呼び出し、知らせ"
 }
 
 ///|
-test "rpc_route: initialize はチャネルと道具を宣言し、答えられる版だけを返す" {
+test "rpc_route: initialize はチャネルだけを宣言し（道具は宣言しない）、答えられる版だけを返す" {
   // (求める版, 返す版)。2026-07-28 で返すと、Claude Code はチャネルとして登録しない
   let cases : Array[(String?, String)] = [
     (Some("2025-03-26"), "2025-03-26"),
@@ -1139,25 +1088,15 @@ test "rpc_route: initialize はチャネルと道具を宣言し、答えられ�
     assert_eq((c.0, r.get("protocolVersion")), (c.0, Some(Json::string(c.1))))
     assert_eq(
       r.get("capabilities"),
-      Some({
-        "experimental": { "claude/channel": Json::empty_object() },
-        "tools": Json::empty_object(),
-      }),
+      Some({ "experimental": { "claude/channel": Json::empty_object() } }),
     )
     assert_eq(r.get("serverInfo"), Some({ "name": "xcel", "version": "0.1.0" }))
-    assert_true(r.get("instructions") is Some(String(_)))
+    // 返事の案内は CLI の xcel reply と xcel resolve
+    guard r.get("instructions") is Some(String(text)) else {
+      fail("instructions が無い")
+    }
+    assert_true(text.contains("xcel reply") && text.contains("xcel resolve"))
   }
-  guard rpc_route("{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/list\"}")
-    is Answer(Object({ "result": Object({ "tools": Array(tools), .. }), .. })) else {
-    fail("tools/list の返事の形が違う")
-  }
-  assert_eq(
-    tools.map(t => {
-      guard t is Object({ "name": String(n), .. }) else { "" }
-      n
-    }),
-    ["reply", "resolve"],
-  )
 }
 
 ///|
