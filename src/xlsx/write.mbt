@@ -270,11 +270,12 @@ fn save_sheet(
   if orig.columns() != cur.columns() {
     cols_rewrite(part, layout, all, cur.columns())
   }
-  if orig.merges() != cur.merges() {
-    merges_rewrite(part, layout, all, cur.merges())
-  }
+  // 無い子を足す位置が同じになると、積んだ順に書く（sort_edits）。CT_Worksheet の順（autoFilter の後に mergeCells）に積む
   if orig.auto_filter() != cur.auto_filter() {
     auto_filter_rewrite(part, layout, all, cur.auto_filter())
+  }
+  if orig.merges() != cur.merges() {
+    merges_rewrite(part, layout, all, cur.merges())
   }
   if orig.conditional_formats() != cur.conditional_formats() {
     cf_rewrite(

@@ -211,3 +211,20 @@ test "条件の列を消して保存すると、条件が消えて後ろの colI
     msg=xml,
   )
 }
+
+///|
+test "オートフィルターと結合を 1 回の保存で両方足すと、CT_Worksheet の順（autoFilter、mergeCells）に書く" {
+  let book = open_sheet("<row r=\"1\"><c r=\"A1\"><v>1</v></c></row>")
+  let sheet = first_sheet(book)
+  sheet.add_merge(@core.Range::parse("F1:G2").unwrap()).unwrap()
+  sheet
+  .set_auto_filter(
+    Some({ range: @core.Range::parse("A1:D20").unwrap(), columns: [], }),
+  )
+  .unwrap()
+  let xml = unzip(book.save()).get("xl/worksheets/sheet1.xml").unwrap()
+  guard xml.find("<autoFilter") is Some(f) && xml.find("<mergeCells") is Some(m) else {
+    fail("autoFilter か mergeCells が無い")
+  }
+  assert_true(f < m)
+}
