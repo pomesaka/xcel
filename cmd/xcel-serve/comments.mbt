@@ -302,15 +302,23 @@ async fn CommentHub::resend_unsent(self : CommentHub, state : State) -> Unit {
 }
 
 ///|
-/// 本文の JSON を読む。空の本文は空の object。
-async fn read_body(conn : @http.ServerConnection) -> Map[String, Json] {
-  let bytes = conn.read_all()
-  if bytes.length() == 0 {
-    return Map([])
+/// 本文の JSON を読む（文字は body_text で読む）。空の本文は空の object。読めなければ Err（400 で返す文）。
+async fn read_body(
+  conn : @http.ServerConnection,
+) -> Result[Map[String, Json], String] {
+  let text = match body_text(conn) {
+    Ok(t) => t
+    Err(m) => return Err(m)
   }
-  match @json.parse(@utf8.decode_lossy(bytes)) {
-    Object(o) => o
-    _ => fail("本文は JSON の object で書く")
+  if text == "" {
+    return Ok(Map([]))
+  }
+  let j = @json.parse(text) catch {
+    e => return Err("本文が読めない: \{e}")
+  }
+  match j {
+    Object(o) => Ok(o)
+    _ => Err("本文は JSON の object で書く")
   }
 }
 
@@ -423,9 +431,10 @@ async fn comment_route(
     | (Post, "/api/comment/resolve") => ()
     _ => return false
   }
-  let body = read_body(conn) catch {
-    e => {
-      error(400, "本文が読めない: \{e}")
+  let body = match read_body(conn) {
+    Ok(b) => b
+    Err(m) => {
+      error(400, m)
       return true
     }
   }
