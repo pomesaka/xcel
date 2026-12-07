@@ -176,82 +176,111 @@ fn byte_to_index(s : String, bytes : Int32) -> Int32 {
 }
 
 ///|
-/// バイトで数える関数を呼ぶ。名前が無ければ None。
-fn dispatch_bytes(
-  name : String,
-  args : Array[Expr],
-  ctx : Ctx,
-) -> Val? raise Fail {
-  let v = match name {
-    "ASC" => {
-      check_argc(args, 1, 1)
-      Scalar(Text(asc_text(text_arg(args, 0, ctx))))
-    }
-    // JIS は DBCS と同じ変換。根拠: 2 つの文書の説明と例が同じ（DBCS は上の asc-function の隣、JIS は
-    // https://support.microsoft.com/en-us/excel/functions/jis-function 、2026-12-06 に読んだ）
-    "DBCS" | "JIS" => {
-      check_argc(args, 1, 1)
-      Scalar(Text(dbcs_text(text_arg(args, 0, ctx))))
-    }
+/// widths.mbt の関数の仕様。
+fn bytes_specs() -> Array[FnSpec] {
+  [
+    spec(
+      "ASC",
+      Documented(["text"]),
+      Native((args, ctx) => {
+        check_argc(args, 1, 1)
+        Scalar(Text(asc_text(text_arg(args, 0, ctx))))
+      }),
+    ),
+    spec("DBCS", Documented(["text"]), Native(impl_dbcs)),
+    spec("JIS", Documented(["text"]), Native(impl_dbcs)),
     // 根拠: LEN と LENB の文書（https://support.microsoft.com/en-us/office/len-lenb-functions-29236f94-cedc-429d-affd-b5e33d2c67cb）
-    "LENB" => {
-      check_argc(args, 1, 1)
-      num(byte_length(text_arg(args, 0, ctx)).to_double())
-    }
-    // 根拠: LEFT と LEFTB の文書「num_bytes を省くと 1。負なら #VALUE!」
-    // （https://support.microsoft.com/en-us/office/left-leftb-functions-9203d2d2-7960-479b-84c6-1ea52b99640c）
-    "LEFTB" | "RIGHTB" => {
-      check_argc(args, 1, 2)
-      let s = text_arg(args, 0, ctx)
-      let n = to_int(opt_num(args, 1, 1.0, ctx))
-      if n < 0 {
-        raise Fail(Value)
-      }
-      let total = byte_length(s)
-      let n = @cmp.minimum(n, total)
-      Scalar(
-        Text(
-          if name == "LEFTB" {
-            take_bytes(s, 0, n)
-          } else {
-            take_bytes(s, total - n, n)
-          },
-        ),
-      )
-    }
+    spec(
+      "LENB",
+      Unchecked,
+      Native((args, ctx) => {
+        check_argc(args, 1, 1)
+        num(byte_length(text_arg(args, 0, ctx)).to_double())
+      }),
+    ),
+    spec("LEFTB", Unchecked, by_name("LEFTB", impl_leftb)),
+    spec("RIGHTB", Unchecked, by_name("RIGHTB", impl_leftb)),
     // 根拠: MID と MIDB の文書「start_num が 1 より小さいか num_bytes が負なら #VALUE!、長さより大きければ ""」
     // （https://support.microsoft.com/office/mid-midb-functions-d5f9e25c-d7d6-472e-b568-4ecb12433028）
-    "MIDB" => {
-      check_argc(args, 3, 3)
-      let s = text_arg(args, 0, ctx)
-      let start = int_arg(args, 1, ctx)
-      let n = int_arg(args, 2, ctx)
-      if start < 1 || n < 0 {
-        raise Fail(Value)
-      }
-      Scalar(Text(take_bytes(s, start - 1, n)))
-    }
-    "FINDB" | "SEARCHB" => fn_findb(name == "SEARCHB", args, ctx)
+    spec(
+      "MIDB",
+      Unchecked,
+      Native((args, ctx) => {
+        check_argc(args, 3, 3)
+        let s = text_arg(args, 0, ctx)
+        let start = int_arg(args, 1, ctx)
+        let n = int_arg(args, 2, ctx)
+        if start < 1 || n < 0 {
+          raise Fail(Value)
+        }
+        Scalar(Text(take_bytes(s, start - 1, n)))
+      }),
+    ),
+    spec("FINDB", Unchecked, by_name("FINDB", impl_findb)),
+    spec("SEARCHB", Unchecked, by_name("SEARCHB", impl_findb)),
     // 根拠: REPLACE と REPLACEB の文書
     // （https://support.microsoft.com/en-us/office/replace-replaceb-functions-8d799074-2425-4a8a-84bc-82472868878a）。
     // 前を start_num - 1 バイト、後ろを start_num + num_bytes バイト目から残す（切った 2 バイトの文字は take_bytes のとおり空白）
-    "REPLACEB" => {
-      check_argc(args, 4, 4)
-      let s = text_arg(args, 0, ctx)
-      let start = int_arg(args, 1, ctx)
-      let count = int_arg(args, 2, ctx)
-      let by = text_arg(args, 3, ctx)
-      if start < 1 || count < 0 {
-        raise Fail(Value)
-      }
-      let total = byte_length(s)
-      let from = @cmp.minimum(start - 1, total)
-      let to = @cmp.minimum(from + count, total)
-      Scalar(Text(take_bytes(s, 0, from) + by + take_bytes(s, to, total - to)))
-    }
-    _ => return None
+    spec(
+      "REPLACEB",
+      Unchecked,
+      Native((args, ctx) => {
+        check_argc(args, 4, 4)
+        let s = text_arg(args, 0, ctx)
+        let start = int_arg(args, 1, ctx)
+        let count = int_arg(args, 2, ctx)
+        let by = text_arg(args, 3, ctx)
+        if start < 1 || count < 0 {
+          raise Fail(Value)
+        }
+        let total = byte_length(s)
+        let from = @cmp.minimum(start - 1, total)
+        let to = @cmp.minimum(from + count, total)
+        Scalar(
+          Text(take_bytes(s, 0, from) + by + take_bytes(s, to, total - to)),
+        )
+      }),
+    ),
+  ]
+}
+
+///|
+/// DBCS、JIS。
+/// JIS は DBCS と同じ変換。根拠: 2 つの文書の説明と例が同じ（DBCS は上の asc-function の隣、JIS は
+/// https://support.microsoft.com/en-us/excel/functions/jis-function 、2026-12-06 に読んだ）
+fn impl_dbcs(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
+  check_argc(args, 1, 1)
+  Scalar(Text(dbcs_text(text_arg(args, 0, ctx))))
+}
+
+///|
+/// LEFTB、RIGHTB。
+/// 根拠: LEFT と LEFTB の文書「num_bytes を省くと 1。負なら #VALUE!」
+/// （https://support.microsoft.com/en-us/office/left-leftb-functions-9203d2d2-7960-479b-84c6-1ea52b99640c）
+fn impl_leftb(name : String, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
+  check_argc(args, 1, 2)
+  let s = text_arg(args, 0, ctx)
+  let n = to_int(opt_num(args, 1, 1.0, ctx))
+  if n < 0 {
+    raise Fail(Value)
   }
-  Some(v)
+  let total = byte_length(s)
+  let n = @cmp.minimum(n, total)
+  Scalar(
+    Text(
+      if name == "LEFTB" {
+        take_bytes(s, 0, n)
+      } else {
+        take_bytes(s, total - n, n)
+      },
+    ),
+  )
+}
+
+///|
+/// FINDB、SEARCHB。
+fn impl_findb(name : String, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
+  fn_findb(name == "SEARCHB", args, ctx)
 }
 
 ///|

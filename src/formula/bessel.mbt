@@ -10,14 +10,7 @@
 /// 0.2773878005…）と 7 桁目と 9 桁目で違う。Excel の近似の誤差と考えられるが、その近似は文書に無いので、正しい値を返す。
 /// BESSELI(1.5,1) と BESSELY(2.5,1) の例は正しい値を 9 桁に丸めた値と合う。
 /// FIXME: K と Y の x <= 0 を #NUM! にした（値が実数でないか無限大）。文書に無く、確かめていない。
-fn dispatch_bessel(
-  name : String,
-  args : Array[Expr],
-  ctx : Ctx,
-) -> Val? raise Fail {
-  if !(name is ("BESSELI" | "BESSELJ" | "BESSELK" | "BESSELY")) {
-    return None
-  }
+fn bessel(name : String, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
   check_argc(args, 2, 2)
   let x = num_arg(args, 0, ctx)
   let n = num_arg(args, 1, ctx)
@@ -34,7 +27,38 @@ fn dispatch_bessel(
   if v.is_nan() || v.is_inf() {
     raise Fail(Num)
   }
-  Some(num(v))
+  num(v)
+}
+
+///|
+/// bessel.mbt の関数の仕様。
+fn bessel_specs() -> Array[FnSpec] {
+  [
+    spec(
+      "BESSELI",
+      Documented(["X", "N"]),
+      by_name("BESSELI", bessel),
+      toolpak=true,
+    ),
+    spec(
+      "BESSELJ",
+      Documented(["X", "N"]),
+      by_name("BESSELJ", bessel),
+      toolpak=true,
+    ),
+    spec(
+      "BESSELK",
+      Documented(["X", "N"]),
+      by_name("BESSELK", bessel),
+      toolpak=true,
+    ),
+    spec(
+      "BESSELY",
+      Documented(["x", "n"]),
+      by_name("BESSELY", bessel),
+      toolpak=true,
+    ),
+  ]
 }
 
 ///|

@@ -1,108 +1,4 @@
 ///|
-/// 実装した関数。dispatch はこの一覧に無い名前を #NAME? にし、一覧にあって枝の無い名前で止まる
-/// （テストが一覧の全部を呼んで確かめる）。
-let implemented_functions : Array[String] = [
-  "IF", "IFERROR", "IFNA", "AND", "OR", "NOT", "TRUE", "FALSE", "ISNUMBER", "ISTEXT",
-  "ISBLANK", "ISERROR", "ISNA", "ISLOGICAL", "NA", "CELL", "SUM", "AVERAGE", "MIN",
-  "MAX", "COUNT", "COUNTA", "COUNTBLANK", "COUNTIF", "SUMIF", "SUMPRODUCT", "ABS",
-  "INT", "MOD", "ROUND", "ROUNDUP", "ROUNDDOWN", "LEN", "LEFT", "RIGHT", "MID", "UPPER",
-  "LOWER", "TRIM", "CONCATENATE", "CONCAT", "TEXTJOIN", "VALUE", "TODAY", "DATE",
-  "YEAR", "MONTH", "DAY", "WEEKDAY", "EOMONTH", "NETWORKDAYS", "NETWORKDAYS.INTL",
-  "WORKDAY", "WORKDAY.INTL", "DATEVALUE", "ROW", "COLUMN", "ROWS", "COLUMNS", "OFFSET",
-  "INDEX", "MATCH", "VLOOKUP", "SUMIFS", "COUNTIFS", "AVERAGEIF", "AVERAGEIFS", "XOR",
-  "IFS", "SWITCH", "HLOOKUP", "XLOOKUP", "XMATCH", "FIND", "SEARCH", "SUBSTITUTE",
-  "TEXT", "EDATE", "DATEDIF", "NOW", "MAXIFS", "MINIFS", "CHOOSE", "LOOKUP", "INDIRECT",
-  "MEDIAN", "LARGE", "SMALL", "RANK.EQ", "PRODUCT", "SQRT", "POWER", "CEILING.MATH",
-  "FLOOR.MATH", "MROUND", "PROPER", "REPT", "EXACT", "TIME", "HOUR", "MINUTE", "SECOND",
-  "DAYS", "ISEVEN", "ISODD", "SEQUENCE", "UNIQUE", "FILTER", "SORT", "SORTBY", "ANCHORARRAY",
-  "LET", "VSTACK", "HSTACK", "TAKE", "DROP", "CHOOSECOLS", "CHOOSEROWS", "TOCOL",
-  "TOROW", "WRAPROWS", "WRAPCOLS", "EXPAND", "TEXTSPLIT", "TEXTBEFORE", "TEXTAFTER",
-  "LAMBDA", "ISOMITTED", "BYROW", "BYCOL", "MAP", "REDUCE", "SCAN", "MAKEARRAY",
-  // 統計（stats.mbt）
-   "VAR.S", "VAR", "VAR.P", "VARP", "STDEV.S", "STDEV", "STDEV.P", "STDEVP", "VARA",
-  "VARPA", "STDEVA", "STDEVPA", "AVERAGEA", "MAXA", "MINA", "MODE.SNGL", "MODE",
-  "MODE.MULT", "RANK", "RANK.AVG", "PERCENTILE.INC", "PERCENTILE", "PERCENTILE.EXC",
-  "QUARTILE.INC", "QUARTILE", "QUARTILE.EXC", "PERCENTRANK.INC", "PERCENTRANK", "PERCENTRANK.EXC",
-  "GEOMEAN", "HARMEAN", "DEVSQ", "AVEDEV", "TRIMMEAN", "STANDARDIZE", "KURT", "SKEW",
-  "SKEW.P", "CORREL", "PEARSON", "RSQ", "SLOPE", "INTERCEPT", "FORECAST.LINEAR",
-  "FORECAST", "STEYX", "COVARIANCE.P", "COVAR", "COVARIANCE.S", "FREQUENCY",
-  // 分布（distrib.mbt）
-   "NORM.DIST", "NORMDIST", "NORM.S.DIST", "NORMSDIST", "NORM.INV", "NORMINV", "NORM.S.INV",
-  "NORMSINV",
-  // 財務（finance.mbt）
-   "PMT", "FV", "PV", "NPER", "RATE", "IPMT", "PPMT", "CUMIPMT", "CUMPRINC", "NPV",
-  "IRR", "XNPV", "XIRR", "MIRR", "SLN", "SYD", "DDB", "DB", "EFFECT", "NOMINAL",
-  "PDURATION", "RRI", "ISPMT", "FVSCHEDULE", "VDB", "DOLLARDE", "DOLLARFR",
-  // 数学と三角（mathfn.mbt）
-   "TRUNC", "SIGN", "PI", "EXP", "LN", "LOG10", "LOG", "SIN", "COS", "TAN", "ATAN",
-  "SINH", "COSH", "TANH", "ASINH", "ASIN", "ACOS", "ACOSH", "ATANH", "ATAN2", "COT",
-  "CSC", "SEC", "COTH", "CSCH", "SECH", "ACOT", "ACOTH", "DEGREES", "RADIANS", "EVEN",
-  "ODD", "FACT", "FACTDOUBLE", "COMBIN", "PERMUT", "COMBINA", "PERMUTATIONA", "GCD",
-  "LCM", "QUOTIENT", "SUMSQ", "SUMX2MY2", "SUMX2PY2", "SUMXMY2", "CEILING", "FLOOR",
-  "CEILING.PRECISE", "ISO.CEILING", "FLOOR.PRECISE",
-  // 日付、文字、情報、検索の残り（infotext.mbt）
-   "WEEKNUM", "ISOWEEKNUM", "YEARFRAC", "DAYS360", "TIMEVALUE", "CHAR", "CODE", "CLEAN",
-  "REPLACE", "T", "N", "UNICHAR", "UNICODE", "FIXED", "NUMBERVALUE", "ISERR", "ISNONTEXT",
-  "ISREF", "TYPE", "ERROR.TYPE", "TRANSPOSE", "ADDRESS", "ISFORMULA", "FORMULATEXT",
-  "SHEET", "SHEETS", "PHONETIC",
-  // 番号で選ぶ集計（aggregate.mbt）、乱数と行列（matrix.mbt）
-   "SUBTOTAL", "AGGREGATE", "RAND", "RANDBETWEEN", "RANDARRAY", "MMULT", "MDETERM",
-  "MINVERSE", "MUNIT",
-  // データベース（database.mbt）
-   "DAVERAGE", "DCOUNT", "DCOUNTA", "DGET", "DMAX", "DMIN", "DPRODUCT", "DSTDEV",
-  "DSTDEVP", "DSUM", "DVAR", "DVARP",
-  // 正規分布のほかの分布（probability.mbt）
-   "T.DIST", "T.DIST.2T", "T.DIST.RT", "T.INV", "T.INV.2T", "TDIST", "TINV", "CHISQ.DIST",
-  "CHISQ.DIST.RT", "CHISQ.INV", "CHISQ.INV.RT", "CHIDIST", "CHIINV", "BINOM.DIST",
-  "BINOM.DIST.RANGE", "BINOM.INV", "BINOMDIST", "CRITBINOM", "POISSON.DIST", "POISSON",
-  "EXPON.DIST", "EXPONDIST", "GAMMA", "GAMMA.DIST", "GAMMA.INV", "GAMMALN", "GAMMALN.PRECISE",
-  "GAMMADIST", "GAMMAINV", "BETA.DIST", "BETA.INV", "BETADIST", "BETAINV", "F.DIST",
-  "F.DIST.RT", "F.INV", "F.INV.RT", "FDIST", "FINV", "LOGNORM.DIST", "LOGNORM.INV",
-  "LOGNORMDIST", "LOGINV", "WEIBULL.DIST", "WEIBULL", "HYPGEOM.DIST", "HYPGEOMDIST",
-  "NEGBINOM.DIST", "NEGBINOMDIST",
-  // 回帰（regress.mbt）
-   "LINEST", "LOGEST", "TREND", "GROWTH",
-  // 文字の残り（textmore.mbt）
-   "REGEXTEST", "REGEXEXTRACT", "REGEXREPLACE", "DOLLAR", "VALUETOTEXT", "ARRAYTOTEXT",
-  "ASC", "DBCS", "JIS", "ENCODEURL", "LENB", "LEFTB", "RIGHTB", "MIDB", "FINDB",
-  "SEARCHB", "REPLACEB",
-  // 数の書き方と数学の残り（numerals.mbt）
-   "ROMAN", "ARABIC", "BASE", "DECIMAL", "MULTINOMIAL", "SERIESSUM", "SQRTPI",
-  // エンジニアリング（engineering.mbt、convert.mbt）
-   "BIN2DEC", "BIN2HEX", "BIN2OCT", "DEC2BIN", "DEC2HEX", "DEC2OCT", "HEX2BIN", "HEX2DEC",
-  "HEX2OCT", "OCT2BIN", "OCT2DEC", "OCT2HEX", "DELTA", "GESTEP", "ERF", "ERF.PRECISE",
-  "ERFC", "ERFC.PRECISE", "CONVERT", "BITAND", "BITOR", "BITXOR", "BITLSHIFT", "BITRSHIFT",
-  // Bessel 関数（bessel.mbt）
-   "BESSELI", "BESSELJ", "BESSELK", "BESSELY",
-  // 複素数（complex.mbt）
-   "COMPLEX", "IMABS", "IMAGINARY", "IMREAL", "IMARGUMENT", "IMCONJUGATE", "IMCOS",
-  "IMCOSH", "IMCOT", "IMCSC", "IMCSCH", "IMDIV", "IMEXP", "IMLN", "IMLOG10", "IMLOG2",
-  "IMPOWER", "IMPRODUCT", "IMSEC", "IMSECH", "IMSIN", "IMSINH", "IMSQRT", "IMSUB",
-  "IMSUM", "IMTAN",
-  // 債券（bonds.mbt）
-   "COUPDAYBS", "COUPDAYS", "COUPDAYSNC", "COUPNCD", "COUPNUM", "COUPPCD", "PRICE",
-  "YIELD", "DURATION", "MDURATION", "PRICEDISC", "YIELDDISC", "DISC", "INTRATE",
-  "RECEIVED", "PRICEMAT", "YIELDMAT", "ACCRINTM", "TBILLPRICE", "TBILLYIELD", "TBILLEQ",
-  "ACCRINT",
-  // 半端な期間の債券（oddbonds.mbt）
-   "ODDFPRICE", "ODDFYIELD", "ODDLPRICE", "ODDLYIELD",
-  // フランスの会計の減価償却（amort.mbt）
-   "AMORLINC", "AMORDEGRC",
-  // 推定と検定（hypothesis.mbt）
-   "FISHER", "FISHERINV", "GAUSS", "PHI", "CONFIDENCE.NORM", "CONFIDENCE", "CONFIDENCE.T",
-  "F.TEST", "FTEST", "T.TEST", "TTEST", "Z.TEST", "ZTEST", "CHISQ.TEST", "CHITEST",
-  "PROB",
-  // 参照と環境の情報（refinfo.mbt）
-   "HYPERLINK", "AREAS", "TRIMRANGE", "PERCENTOF", "INFO", "DUMMYFUNCTION",
-]
-
-///|
-/// 実装した関数の名前の一覧。
-pub fn implemented_function_names() -> Array[String] {
-  implemented_functions.copy()
-}
-
-///|
 /// 式の中の、まだ実装していない関数の名前（出た順、重複なし）。
 /// 評価するとこれらは #NAME? になり、Excel が知らない関数に返す #NAME? と見分けがつかない。
 /// 呼ぶ側は、これが空でない式を評価せず、xlsx に保存された値を残す。
@@ -111,7 +7,7 @@ pub fn implemented_function_names() -> Array[String] {
 pub fn Expr::unimplemented_functions(self : Expr) -> Array[String] {
   let out : Array[String] = []
   self.each_free_name([], _ => (), calls=name => {
-    if !implemented_functions.contains(name) && !out.contains(name) {
+    if implemented_spec(name) is None && !out.contains(name) {
       out.push(name)
     }
   })
@@ -119,57 +15,10 @@ pub fn Expr::unimplemented_functions(self : Expr) -> Array[String] {
 }
 
 ///|
-/// 3D 参照を引数に受ける関数。ほかの関数に渡した 3D 参照は #VALUE!。SHEETS も 3D 参照を受ける（数を返す）が、
-/// 値を読まないので infotext.mbt で別に見る。
-/// 根拠: 3D 参照の文書の関数の表
-/// （https://support.microsoft.com/en-us/office/create-a-3-d-reference-to-the-same-cell-range-on-multiple-worksheets-40ca91ff-9dcb-4ad1-99d2-787d0bc888b6 、
-/// 2026-12-06 に読んだ）。VAR.S や STDEV.S のような新しい名前の関数は表に無いので受けない。
-/// FIXME: 表に無い関数（VAR.S、SUMIF など）に渡したときの #VALUE! は、実機で確かめていない
-let cube_functions : Array[String] = [
-  "SUM", "AVERAGE", "AVERAGEA", "COUNT", "COUNTA", "HSTACK", "MAX", "MAXA", "MIN",
-  "MINA", "PRODUCT", "STDEV", "STDEVA", "STDEVP", "STDEVPA", "VAR", "VARA", "VARP",
-  "VARPA", "VSTACK",
-]
-
-///|
-/// 旧アドインの関数。Excel 2003 までアドインの Analysis ToolPak にあった関数と、その後に足された ERF.PRECISE、
-/// ERFC.PRECISE、IMCOSH などの複素数の関数。ほかの関数と違う振る舞いが 2 つある。
-/// - 真偽値を数にしない。数の引数（直接の値、セル、配列の要素）に来た真偽値を 1 と 0 にせず #VALUE! にする（to_number）
-/// - 持ち上げない。配列の評価でも、1 つの値として読む引数の範囲は暗黙の交差、配列は左上にする（scalar）
-/// 根拠: Excel が保存した値。公開のテストのブック（formulas の test/test_files/test.xlsx）で、ここに挙げた関数のうち
-/// 真偽値のセルを渡した 40 余りの式がどれも #VALUE! で、ISOWEEKNUM、ROUND、NORM.DIST などほかの関数は 1 と 0 として計算していた
-/// （2026-12-06 に確かめた）。同じブックの配列数式で、範囲を渡した 60 余りの式（ERF、EDATE、COMPLEX、IMCOSH、MROUND、
-/// CUMIPMT など）が暗黙の交差の値（式のセルが範囲と交わらないので #VALUE!）で、LEN、ROUND、VALUE などほかの関数は
-/// 要素ごとに計算していた（2026-12-06 に確かめた）。文書には書かれていない。
-/// FIXME: 表のうち、テストのブックに真偽値を渡した式が無い関数（ACCRINT、COUPPCD、ODDFYIELD、PRICEMAT、QUOTIENT、
-/// SERIESSUM、WORKDAY、YIELDMAT、IMCOSH などの 2013 年に足された複素数の関数）は、真偽値の扱いを実機で確かめていない
-let toolpak_functions : @hashset.HashSet[String] = @hashset.HashSet([
-  "ACCRINT", "ACCRINTM", "AMORDEGRC", "AMORLINC", "BESSELI", "BESSELJ", "BESSELK",
-  "BESSELY", "BIN2DEC", "BIN2HEX", "BIN2OCT", "COMPLEX", "CONVERT", "COUPDAYBS",
-  "COUPDAYS", "COUPDAYSNC", "COUPNCD", "COUPNUM", "COUPPCD", "CUMIPMT", "CUMPRINC",
-  "DEC2BIN", "DEC2HEX", "DEC2OCT", "DELTA", "DISC", "DOLLARDE", "DOLLARFR", "DURATION",
-  "EDATE", "EFFECT", "EOMONTH", "ERF", "ERF.PRECISE", "ERFC", "ERFC.PRECISE", "FACTDOUBLE",
-  "FVSCHEDULE", "GCD", "GESTEP", "HEX2BIN", "HEX2DEC", "HEX2OCT", "IMABS", "IMAGINARY",
-  "IMARGUMENT", "IMCONJUGATE", "IMCOS", "IMCOSH", "IMCOT", "IMCSC", "IMCSCH", "IMDIV",
-  "IMEXP", "IMLN", "IMLOG10", "IMLOG2", "IMPOWER", "IMPRODUCT", "IMREAL", "IMSEC",
-  "IMSECH", "IMSIN", "IMSINH", "IMSQRT", "IMSUB", "IMSUM", "IMTAN", "INTRATE", "ISEVEN",
-  "ISODD", "LCM", "MDURATION", "MROUND", "MULTINOMIAL", "NETWORKDAYS", "NOMINAL",
-  "OCT2BIN", "OCT2DEC", "OCT2HEX", "ODDFPRICE", "ODDFYIELD", "ODDLPRICE", "ODDLYIELD",
-  "PRICE", "PRICEDISC", "PRICEMAT", "QUOTIENT", "RANDBETWEEN", "RECEIVED", "SERIESSUM",
-  "SQRTPI", "TBILLEQ", "TBILLPRICE", "TBILLYIELD", "WEEKNUM", "WORKDAY", "XIRR",
-  "XNPV", "YEARFRAC", "YIELD", "YIELDDISC", "YIELDMAT",
-])
-
-///|
 /// 関数を呼ぶ。名前は大文字で来る（束縛した名前で呼ぶ `_xlpm.f(3)` は書かれた綴り）。
 /// 囲む LET と LAMBDA が束縛した名前、組み込みの関数、定義された名前の順に引く。どれでもなければ #NAME?。
 fn call(name : String, args : Array[Expr], ctx : Ctx) -> Val {
-  let ctx = {
-    ..ctx,
-    cube_args: cube_functions.contains(name),
-    toolpak: toolpak_functions.contains(name),
-  }
-  call_once(name, args, ctx)
+  call_once(name, args, { ..ctx, callee: implemented_spec(name), })
 }
 
 ///|
@@ -178,10 +27,9 @@ fn invoke(name : String, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
   match bound_value(ctx, name) {
     Some(v) => apply_val(v, args, ctx)
     None =>
-      if implemented_functions.contains(name) {
-        dispatch(name, args, ctx)
-      } else {
-        call_defined(name, args, ctx)
+      match implemented_spec(name) {
+        Some({ body: Native(f), .. }) => f(args, ctx)
+        _ => call_defined(name, args, ctx)
       }
   }
 }
@@ -343,418 +191,1182 @@ fn num(x : Double) -> Val raise Fail {
 }
 
 ///|
-fn dispatch(name : String, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
-  if !implemented_functions.contains(name) {
-    raise Fail(Name)
-  }
-  match name {
+/// funcs.mbt の関数の仕様。
+fn core_specs() -> Array[FnSpec] {
+  [
     // 論理
-    "IF" => fn_if(args, ctx)
-    "IFERROR" => {
-      check_argc(args, 2, 2)
-      let v = eval(args[0], ctx)
-      lift_many(v, args[0], ctx)
-      match operand(v, ctx) {
-        Scalar(Error(_)) => eval(args[1], ctx)
-        _ => v
-      }
-    }
-    "IFNA" => {
-      check_argc(args, 2, 2)
-      let v = eval(args[0], ctx)
-      lift_many(v, args[0], ctx)
-      match operand(v, ctx) {
-        Scalar(Error(NA)) => eval(args[1], ctx)
-        _ => v
-      }
-    }
-    "AND" => fn_logical(And, args, ctx)
-    "OR" => fn_logical(Or, args, ctx)
-    "XOR" => fn_logical(Xor, args, ctx)
-    "IFS" => fn_ifs(args, ctx)
-    "SWITCH" => fn_switch(args, ctx)
-    "NOT" => {
-      check_argc(args, 1, 1)
-      Scalar(Bool(!bool_arg(args, 0, ctx)))
-    }
-    "TRUE" => Scalar(Bool(true))
-    "FALSE" => Scalar(Bool(false))
+    spec(
+      "IF",
+      Documented(["logical_test", "value_if_true", "[value_if_false]"]),
+      Native((args, ctx) => fn_if(args, ctx)),
+    ),
+    spec(
+      "IFERROR",
+      Documented(["value", "value_if_error"]),
+      Native((args, ctx) => {
+        check_argc(args, 2, 2)
+        let v = eval(args[0], ctx)
+        lift_many(v, args[0], ctx)
+        match operand(v, ctx) {
+          Scalar(Error(_)) => eval(args[1], ctx)
+          _ => v
+        }
+      }),
+    ),
+    spec(
+      "IFNA",
+      Documented(["value", "value_if_na"]),
+      Native((args, ctx) => {
+        check_argc(args, 2, 2)
+        let v = eval(args[0], ctx)
+        lift_many(v, args[0], ctx)
+        match operand(v, ctx) {
+          Scalar(Error(NA)) => eval(args[1], ctx)
+          _ => v
+        }
+      }),
+      prefix=Xlfn,
+    ),
+    spec(
+      "AND",
+      Documented(["logical1", "[logical2]", "..."]),
+      Native((args, ctx) => fn_logical(And, args, ctx)),
+    ),
+    spec(
+      "OR",
+      Documented(["logical1", "[logical2]", "..."]),
+      Native((args, ctx) => fn_logical(Or, args, ctx)),
+    ),
+    spec(
+      "XOR",
+      Documented(["logical1", "[logical2]", "..."]),
+      Native((args, ctx) => fn_logical(Xor, args, ctx)),
+      prefix=Xlfn,
+    ),
+    spec(
+      "IFS",
+      Documented([
+        "logical_test1", "value_if_true1", "[logical_test2]", "[value_if_true2]",
+        "...",
+      ]),
+      Native((args, ctx) => fn_ifs(args, ctx)),
+      prefix=Xlfn,
+    ),
+    spec(
+      "SWITCH",
+      Documented([
+        "expression", "value1", "result1", "[default or value2]", "[result2]", "...",
+      ]),
+      Native((args, ctx) => fn_switch(args, ctx)),
+      prefix=Xlfn,
+    ),
+    spec(
+      "NOT",
+      Documented(["logical"]),
+      Native((args, ctx) => {
+        check_argc(args, 1, 1)
+        Scalar(Bool(!bool_arg(args, 0, ctx)))
+      }),
+    ),
+    spec("TRUE", Documented([]), Native((_, _) => Scalar(Bool(true)))),
+    spec("FALSE", Documented([]), Native((_, _) => Scalar(Bool(false)))),
     // 情報
-    "ISNUMBER" => is_fn(args, ctx, v => v is Number(_))
-    "ISTEXT" => is_fn(args, ctx, v => v is Text(_))
-    "ISBLANK" => is_fn(args, ctx, v => v is Empty)
-    "ISERROR" => is_fn(args, ctx, v => v is Error(_))
-    "ISNA" => is_fn(args, ctx, v => v is Error(NA))
-    "ISLOGICAL" => is_fn(args, ctx, v => v is Bool(_))
-    "NA" => Scalar(Error(NA))
-    "CELL" => fn_cell(args, ctx)
+    spec(
+      "ISNUMBER",
+      Documented(["value"]),
+      Native((args, ctx) => is_fn(args, ctx, v => v is Number(_))),
+    ),
+    spec(
+      "ISTEXT",
+      Documented(["value"]),
+      Native((args, ctx) => is_fn(args, ctx, v => v is Text(_))),
+    ),
+    spec(
+      "ISBLANK",
+      Documented(["value"]),
+      Native((args, ctx) => is_fn(args, ctx, v => v is Empty)),
+    ),
+    spec(
+      "ISERROR",
+      Documented(["value"]),
+      Native((args, ctx) => is_fn(args, ctx, v => v is Error(_))),
+    ),
+    spec(
+      "ISNA",
+      Documented(["value"]),
+      Native((args, ctx) => is_fn(args, ctx, v => v is Error(NA))),
+    ),
+    spec(
+      "ISLOGICAL",
+      Documented(["value"]),
+      Native((args, ctx) => is_fn(args, ctx, v => v is Bool(_))),
+    ),
+    spec("NA", Documented([]), Native((_, _) => Scalar(Error(NA)))),
+    spec(
+      "CELL",
+      Documented(["info_type", "[reference]"]),
+      Native((args, ctx) => fn_cell(args, ctx)),
+      volatility=Always,
+      position_args=CellInfo,
+      varies_by_cell=true,
+    ),
     // 集計
-    "SUM" => {
-      let mut s = 0.0
-      each_number(args, ctx, n => s += n)
-      num(s)
-    }
-    "AVERAGE" => {
-      let mut s = 0.0
-      let mut n = 0
-      each_number(args, ctx, x => {
-        s += x
-        n += 1
-      })
-      if n == 0 {
-        raise Fail(Div0)
-      }
-      num(s / n.to_double())
-    }
-    "MIN" | "MAX" => {
-      let is_min = name == "MIN"
-      let mut acc : Double? = None
-      each_number(args, ctx, x => {
-        acc = match acc {
-          None => Some(x)
-          Some(a) =>
-            Some(if is_min { @cmp.minimum(a, x) } else { @cmp.maximum(a, x) })
+    spec(
+      "SUM",
+      Documented(["number1", "[number2]", "..."]),
+      Native((args, ctx) => {
+        let mut s = 0.0
+        each_number(args, ctx, n => s += n)
+        num(s)
+      }),
+      accepts_3d=true,
+    ),
+    spec(
+      "AVERAGE",
+      Documented(["number1", "[number2]", "..."]),
+      Native((args, ctx) => {
+        let mut s = 0.0
+        let mut n = 0
+        each_number(args, ctx, x => {
+          s += x
+          n += 1
+        })
+        if n == 0 {
+          raise Fail(Div0)
         }
-      })
-      num(acc.unwrap_or(0.0))
-    }
-    "COUNT" => {
-      let mut n = 0
-      // 根拠: COUNT の文書「直接の引数の論理値と数値を表す文字列は数え、配列と参照の中では数値だけを数える」
-      // （https://support.microsoft.com/en-us/office/count-function-a59cd7fc-b623-4d93-87a4-d23bf411294c）
-      each_item(args, 0, ctx, (v, from_ref) => {
-        match v {
-          Number(_) => n += 1
-          Bool(_) if !from_ref => n += 1
-          Text(s) if !from_ref && text_to_number(s, ctx.env) is Some(_) =>
-            n += 1
-          _ => ()
-        }
-      })
-      num(n.to_double())
-    }
-    "COUNTA" => {
-      let mut n = 0
-      // 根拠: COUNTA の文書「エラー値と空の文字列を含め、空でないセルを数える」
-      // （https://support.microsoft.com/en-us/office/counta-function-7dc98875-d5c1-46f1-9a82-53f3219e2509）
-      each_item(args, 0, ctx, (v, _) => if !(v is Empty) { n += 1 })
-      num(n.to_double())
-    }
-    "COUNTBLANK" => {
-      check_argc(args, 1, 1)
-      let (s, r) = ref_arg(args, 0, ctx)
-      let total = (r.end.row - r.start.row + 1).to_double() *
-        (r.end.col - r.start.col + 1).to_double()
-      // シートの大きさの外は空なので、中で空でないものを数えて引く
-      let c = clip(ctx, s, r)
-      let mut filled = 0.0
-      for i = c.start.row; i <= c.end.row; i = i + 1 {
-        for j = c.start.col; j <= c.end.col; j = j + 1 {
-          match cell_value(ctx, s, { row: i, col: j, }) {
-            Empty | Text("") => ()
-            _ => filled += 1.0
+        num(s / n.to_double())
+      }),
+      accepts_3d=true,
+    ),
+    spec(
+      "MIN",
+      Documented(["number1", "[number2]", "..."]),
+      by_name("MIN", impl_min),
+      accepts_3d=true,
+    ),
+    spec(
+      "MAX",
+      Documented(["number1", "[number2]", "..."]),
+      by_name("MAX", impl_min),
+      accepts_3d=true,
+    ),
+    spec(
+      "COUNT",
+      Documented(["value1", "[value2]", "..."]),
+      Native((args, ctx) => {
+        let mut n = 0
+        // 根拠: COUNT の文書「直接の引数の論理値と数値を表す文字列は数え、配列と参照の中では数値だけを数える」
+        // （https://support.microsoft.com/en-us/office/count-function-a59cd7fc-b623-4d93-87a4-d23bf411294c）
+        each_item(args, 0, ctx, (v, from_ref) => {
+          match v {
+            Number(_) => n += 1
+            Bool(_) if !from_ref => n += 1
+            Text(s) if !from_ref && text_to_number(s, ctx.env) is Some(_) =>
+              n += 1
+            _ => ()
+          }
+        })
+        num(n.to_double())
+      }),
+      accepts_3d=true,
+    ),
+    spec(
+      "COUNTA",
+      Documented(["value1", "[value2]", "..."]),
+      Native((args, ctx) => {
+        let mut n = 0
+        // 根拠: COUNTA の文書「エラー値と空の文字列を含め、空でないセルを数える」
+        // （https://support.microsoft.com/en-us/office/counta-function-7dc98875-d5c1-46f1-9a82-53f3219e2509）
+        each_item(args, 0, ctx, (v, _) => if !(v is Empty) { n += 1 })
+        num(n.to_double())
+      }),
+      accepts_3d=true,
+    ),
+    spec(
+      "COUNTBLANK",
+      Documented(["range"]),
+      Native((args, ctx) => {
+        check_argc(args, 1, 1)
+        let (s, r) = ref_arg(args, 0, ctx)
+        let total = (r.end.row - r.start.row + 1).to_double() *
+          (r.end.col - r.start.col + 1).to_double()
+        // シートの大きさの外は空なので、中で空でないものを数えて引く
+        let c = clip(ctx, s, r)
+        let mut filled = 0.0
+        for i = c.start.row; i <= c.end.row; i = i + 1 {
+          for j = c.start.col; j <= c.end.col; j = j + 1 {
+            match cell_value(ctx, s, { row: i, col: j, }) {
+              Empty | Text("") => ()
+              _ => filled += 1.0
+            }
           }
         }
-      }
-      num(total - filled)
-    }
-    "COUNTIF" | "COUNTIFS" => fn_countifs(name == "COUNTIF", args, ctx)
-    "SUMIF" | "AVERAGEIF" => fn_sumif(name == "AVERAGEIF", args, ctx)
-    "SUMIFS" | "AVERAGEIFS" => fn_sumifs(name == "AVERAGEIFS", args, ctx)
-    "MAXIFS" | "MINIFS" => fn_maxifs(name == "MAXIFS", args, ctx)
-    "MEDIAN" => fn_median(args, ctx)
-    "SEQUENCE" => fn_sequence(args, ctx)
-    "UNIQUE" => fn_unique(args, ctx)
-    "FILTER" => fn_filter(args, ctx)
-    "SORT" => fn_sort(args, ctx)
-    "SORTBY" => fn_sortby(args, ctx)
-    "LARGE" | "SMALL" => fn_large_small(name == "LARGE", args, ctx)
-    "RANK.EQ" => fn_rank(args, ctx)
-    "PRODUCT" => fn_product(args, ctx)
-    "SUMPRODUCT" => fn_sumproduct(args, ctx)
+        num(total - filled)
+      }),
+    ),
+    spec(
+      "COUNTIF",
+      Documented(["range", "criteria"]),
+      by_name("COUNTIF", impl_countif),
+    ),
+    spec(
+      "COUNTIFS",
+      Documented([
+        "criteria_range1", "criteria1", "[criteria_range2]", "[criteria2]", "...",
+      ]),
+      by_name("COUNTIFS", impl_countif),
+    ),
+    spec(
+      "SUMIF",
+      Documented(["range", "criteria", "[sum_range]"]),
+      by_name("SUMIF", impl_sumif),
+    ),
+    spec(
+      "AVERAGEIF",
+      Documented(["range", "criteria", "[average_range]"]),
+      by_name("AVERAGEIF", impl_sumif),
+    ),
+    spec(
+      "SUMIFS",
+      Documented([
+        "sum_range", "criteria_range1", "criteria1", "[criteria_range2]", "[criteria2]",
+        "...",
+      ]),
+      by_name("SUMIFS", impl_sumifs),
+    ),
+    spec(
+      "AVERAGEIFS",
+      Documented([
+        "average_range", "criteria_range1", "criteria1", "[criteria_range2]", "[criteria2]",
+        "...",
+      ]),
+      by_name("AVERAGEIFS", impl_sumifs),
+    ),
+    spec(
+      "MAXIFS",
+      Documented([
+        "max_range", "criteria_range1", "criteria1", "[criteria_range2]", "[criteria2]",
+        "...",
+      ]),
+      by_name("MAXIFS", impl_maxifs),
+      prefix=Xlfn,
+    ),
+    spec(
+      "MINIFS",
+      Documented([
+        "min_range", "criteria_range1", "criteria1", "[criteria_range2]", "[criteria2]",
+        "...",
+      ]),
+      by_name("MINIFS", impl_maxifs),
+      prefix=Xlfn,
+    ),
+    spec(
+      "MEDIAN",
+      Documented(["number1", "[number2]", "..."]),
+      Native((args, ctx) => fn_median(args, ctx)),
+    ),
+    spec(
+      "SEQUENCE",
+      Documented(["rows", "[columns]", "[start]", "[step]"]),
+      Native((args, ctx) => fn_sequence(args, ctx)),
+      prefix=Xlfn,
+    ),
+    spec(
+      "UNIQUE",
+      Documented(["array", "[by_col]", "[exactly_once]"]),
+      Native((args, ctx) => fn_unique(args, ctx)),
+      prefix=Xlfn,
+    ),
+    spec(
+      "FILTER",
+      Documented(["array", "include", "[if_empty]"]),
+      Native((args, ctx) => fn_filter(args, ctx)),
+      prefix=Xlws,
+    ),
+    spec(
+      "SORT",
+      Documented(["array", "[sort_index]", "[sort_order]", "[by_col]"]),
+      Native((args, ctx) => fn_sort(args, ctx)),
+      prefix=Xlws,
+    ),
+    spec(
+      "SORTBY",
+      Documented([
+        "array", "by_array1", "[sort_order1]", "[by_array2]", "[sort_order2]", "...",
+      ]),
+      Native((args, ctx) => fn_sortby(args, ctx)),
+      prefix=Xlfn,
+    ),
+    spec("LARGE", Documented(["array", "k"]), by_name("LARGE", impl_large)),
+    spec("SMALL", Documented(["array", "k"]), by_name("SMALL", impl_large)),
+    spec(
+      "RANK.EQ",
+      Documented(["number", "ref", "[order]"]),
+      Native((args, ctx) => fn_rank(args, ctx)),
+      prefix=Xlfn,
+    ),
+    spec(
+      "PRODUCT",
+      Documented(["number1", "[number2]", "..."]),
+      Native((args, ctx) => fn_product(args, ctx)),
+      accepts_3d=true,
+    ),
+    spec(
+      "SUMPRODUCT",
+      Documented(["array1", "[array2]", "[array3]", "..."]),
+      Native((args, ctx) => fn_sumproduct(args, ctx)),
+    ),
     // 数
-    "ABS" => {
-      check_argc(args, 1, 1)
-      num(num_arg(args, 0, ctx).abs())
-    }
-    "INT" => {
-      check_argc(args, 1, 1)
-      num(num_arg(args, 0, ctx).floor())
-    }
-    "MOD" => {
-      check_argc(args, 2, 2)
-      let n = num_arg(args, 0, ctx)
-      let d = num_arg(args, 1, ctx)
-      if d == 0.0 {
-        raise Fail(Div0)
-      }
-      // 結果の符号は除数に合わせる
-      num(n - d * (n / d).floor())
-    }
-    "SQRT" => {
-      // 根拠: SQRT の文書「負の数なら #NUM!」
-      // （https://support.microsoft.com/en-us/office/sqrt-function-654975c2-05c4-4831-9a24-2c65e4040fdf）
-      check_argc(args, 1, 1)
-      let x = num_arg(args, 0, ctx)
-      if x < 0.0 {
-        raise Fail(Num)
-      }
-      num(x.sqrt())
-    }
-    "POWER" => {
-      // ^ の演算子と同じ（0 の 0 乗は #NUM!、0 の負の乗は #DIV/0!）
-      check_argc(args, 2, 2)
-      num(power(num_arg(args, 0, ctx), num_arg(args, 1, ctx)))
-    }
-    "CEILING.MATH" | "FLOOR.MATH" =>
-      fn_ceiling_floor(name == "CEILING.MATH", args, ctx)
-    "MROUND" => fn_mround(args, ctx)
-    "ISEVEN" | "ISODD" => fn_is_even_odd(name == "ISEVEN", args, ctx)
-    "ROUND" | "ROUNDUP" | "ROUNDDOWN" => {
-      check_argc(args, 2, 2)
-      num(round_digits(name, num_arg(args, 0, ctx), int_arg(args, 1, ctx)))
-    }
-    // 文字列
-    "LEN" => {
-      check_argc(args, 1, 1)
-      num(text_arg(args, 0, ctx).length().to_double())
-    }
-    "LEFT" | "RIGHT" => {
-      check_argc(args, 1, 2)
-      let s = text_arg(args, 0, ctx)
-      let n = to_int(opt_num(args, 1, 1.0, ctx))
-      if n < 0 {
-        raise Fail(Value)
-      }
-      let n = @cmp.minimum(n, s.length())
-      Scalar(
-        Text(
-          if name == "LEFT" {
-            s[:n].to_owned()
-          } else {
-            s[s.length() - n:].to_owned()
-          },
-        ),
-      )
-    }
-    "MID" => {
-      check_argc(args, 3, 3)
-      let s = text_arg(args, 0, ctx)
-      let start = int_arg(args, 1, ctx)
-      let n = int_arg(args, 2, ctx)
-      // 根拠: MID の文書「start_num が 1 より小さいか num_chars が負なら #VALUE!、長さより大きければ ""」
-      // （https://support.microsoft.com/office/mid-midb-functions-d5f9e25c-d7d6-472e-b568-4ecb12433028）
-      if start < 1 || n < 0 {
-        raise Fail(Value)
-      }
-      if start > s.length() {
-        return Scalar(Text(""))
-      }
-      let end = @cmp.minimum(s.length(), start - 1 + n)
-      Scalar(Text(s[start - 1:end].to_owned()))
-    }
-    "UPPER" => {
-      check_argc(args, 1, 1)
-      Scalar(Text(text_arg(args, 0, ctx).to_upper()))
-    }
-    "LOWER" => {
-      check_argc(args, 1, 1)
-      Scalar(Text(text_arg(args, 0, ctx).to_lower()))
-    }
-    "TRIM" => {
-      check_argc(args, 1, 1)
-      let words = text_arg(args, 0, ctx)
-        .split(" ")
-        .filter(w => w.length() > 0)
-        .map(w => w.to_owned())
-        .collect()
-      Scalar(Text(words.join(" ")))
-    }
-    "CONCATENATE" | "CONCAT" => {
-      let buf = StringBuilder()
-      if name == "CONCAT" {
-        each_item(args, 0, ctx, (v, _) => buf.write_string(to_text(v)))
-      } else {
-        for i in 0..<args.length() {
-          buf.write_string(text_arg(args, i, ctx))
+    spec(
+      "ABS",
+      Documented(["number"]),
+      Native((args, ctx) => {
+        check_argc(args, 1, 1)
+        num(num_arg(args, 0, ctx).abs())
+      }),
+    ),
+    spec(
+      "INT",
+      Documented(["number"]),
+      Native((args, ctx) => {
+        check_argc(args, 1, 1)
+        num(num_arg(args, 0, ctx).floor())
+      }),
+    ),
+    spec(
+      "MOD",
+      Documented(["number", "divisor"]),
+      Native((args, ctx) => {
+        check_argc(args, 2, 2)
+        let n = num_arg(args, 0, ctx)
+        let d = num_arg(args, 1, ctx)
+        if d == 0.0 {
+          raise Fail(Div0)
         }
-      }
-      Scalar(Text(buf.to_string()))
-    }
-    "TEXTJOIN" => fn_textjoin(args, ctx)
-    "FIND" | "SEARCH" => fn_find(name == "SEARCH", args, ctx)
-    "SUBSTITUTE" => fn_substitute(args, ctx)
-    "TEXT" => fn_text(args, ctx)
-    "PROPER" => fn_proper(args, ctx)
-    "REPT" => fn_rept(args, ctx)
-    "EXACT" => fn_exact(args, ctx)
-    "VALUE" => {
-      check_argc(args, 1, 1)
-      match value_arg(args, 0, ctx) {
-        Text(s) =>
-          match text_to_number(s, ctx.env) {
-            Some(n) => num(n)
-            None => raise Fail(Value)
-          }
-        // 論理値は #VALUE!。根拠は Excel が保存した値（TRUE と FALSE のセルを渡した VALUE が #VALUE!）。
-        // FIXME: 直に TRUE と書いたときも同じにした。直の引数の保存値は確かめていない
-        Bool(_) => raise Fail(Value)
-        v => num(to_number(v, ctx))
-      }
-    }
+        // 結果の符号は除数に合わせる
+        num(n - d * (n / d).floor())
+      }),
+    ),
+    spec(
+      "SQRT",
+      Documented(["number"]),
+      Native((args, ctx) => {
+        // 根拠: SQRT の文書「負の数なら #NUM!」
+        // （https://support.microsoft.com/en-us/office/sqrt-function-654975c2-05c4-4831-9a24-2c65e4040fdf）
+        check_argc(args, 1, 1)
+        let x = num_arg(args, 0, ctx)
+        if x < 0.0 {
+          raise Fail(Num)
+        }
+        num(x.sqrt())
+      }),
+    ),
+    spec(
+      "POWER",
+      Documented(["number", "power"]),
+      Native((args, ctx) => {
+        // ^ の演算子と同じ（0 の 0 乗は #NUM!、0 の負の乗は #DIV/0!）
+        check_argc(args, 2, 2)
+        num(power(num_arg(args, 0, ctx), num_arg(args, 1, ctx)))
+      }),
+    ),
+    spec(
+      "CEILING.MATH",
+      Documented(["number", "[significance]", "[mode]"]),
+      by_name("CEILING.MATH", impl_ceiling_math),
+      prefix=Xlfn,
+    ),
+    spec(
+      "FLOOR.MATH",
+      Documented(["number", "significance", "mode"]),
+      by_name("FLOOR.MATH", impl_ceiling_math),
+      prefix=Xlfn,
+    ),
+    spec(
+      "MROUND",
+      Documented(["number", "multiple"]),
+      Native((args, ctx) => fn_mround(args, ctx)),
+      toolpak=true,
+    ),
+    spec(
+      "ISEVEN",
+      Documented(["value"]),
+      by_name("ISEVEN", impl_iseven),
+      toolpak=true,
+    ),
+    spec(
+      "ISODD",
+      Documented(["value"]),
+      by_name("ISODD", impl_iseven),
+      toolpak=true,
+    ),
+    spec(
+      "ROUND",
+      Documented(["number", "num_digits"]),
+      by_name("ROUND", impl_round),
+    ),
+    spec(
+      "ROUNDUP",
+      Documented(["number", "num_digits"]),
+      by_name("ROUNDUP", impl_round),
+    ),
+    spec(
+      "ROUNDDOWN",
+      Documented(["number", "num_digits"]),
+      by_name("ROUNDDOWN", impl_round),
+    ),
+    // 文字列
+    spec(
+      "LEN",
+      Documented(["text"]),
+      Native((args, ctx) => {
+        check_argc(args, 1, 1)
+        num(text_arg(args, 0, ctx).length().to_double())
+      }),
+    ),
+    spec(
+      "LEFT",
+      Documented(["text", "[num_chars]"]),
+      by_name("LEFT", impl_left),
+    ),
+    spec(
+      "RIGHT",
+      Documented(["text", "[num_chars]"]),
+      by_name("RIGHT", impl_left),
+    ),
+    spec(
+      "MID",
+      Documented(["text", "start_num", "num_chars"]),
+      Native(impl_mid),
+    ),
+    spec(
+      "UPPER",
+      Documented(["text"]),
+      Native((args, ctx) => {
+        check_argc(args, 1, 1)
+        Scalar(Text(text_arg(args, 0, ctx).to_upper()))
+      }),
+    ),
+    spec(
+      "LOWER",
+      Documented(["text"]),
+      Native((args, ctx) => {
+        check_argc(args, 1, 1)
+        Scalar(Text(text_arg(args, 0, ctx).to_lower()))
+      }),
+    ),
+    spec(
+      "TRIM",
+      Documented(["text"]),
+      Native((args, ctx) => {
+        check_argc(args, 1, 1)
+        let words = text_arg(args, 0, ctx)
+          .split(" ")
+          .filter(w => w.length() > 0)
+          .map(w => w.to_owned())
+          .collect()
+        Scalar(Text(words.join(" ")))
+      }),
+    ),
+    spec(
+      "CONCATENATE",
+      Documented(["text1", "[text2]", "..."]),
+      by_name("CONCATENATE", impl_concatenate),
+    ),
+    spec(
+      "CONCAT",
+      Documented(["text1", "[text2]", "..."]),
+      by_name("CONCAT", impl_concatenate),
+      prefix=Xlfn,
+    ),
+    spec(
+      "TEXTJOIN",
+      Documented(["delimiter", "ignore_empty", "text1", "[text2]", "..."]),
+      Native((args, ctx) => fn_textjoin(args, ctx)),
+      prefix=Xlfn,
+    ),
+    spec("FIND", Unchecked, by_name("FIND", impl_find)),
+    spec(
+      "SEARCH",
+      Documented(["find_text", "within_text", "[start_num]"]),
+      by_name("SEARCH", impl_find),
+    ),
+    spec(
+      "SUBSTITUTE",
+      Documented(["text", "old_text", "new_text", "[instance_num]"]),
+      Native((args, ctx) => fn_substitute(args, ctx)),
+    ),
+    spec(
+      "TEXT",
+      Documented(["value", "format_text"]),
+      Native((args, ctx) => fn_text(args, ctx)),
+    ),
+    spec(
+      "PROPER",
+      Documented(["text"]),
+      Native((args, ctx) => fn_proper(args, ctx)),
+    ),
+    spec(
+      "REPT",
+      Documented(["text", "number_times"]),
+      Native((args, ctx) => fn_rept(args, ctx)),
+    ),
+    spec(
+      "EXACT",
+      Documented(["text1", "text2"]),
+      Native((args, ctx) => fn_exact(args, ctx)),
+    ),
+    spec(
+      "VALUE",
+      Documented(["text"]),
+      Native((args, ctx) => {
+        check_argc(args, 1, 1)
+        match value_arg(args, 0, ctx) {
+          Text(s) =>
+            match text_to_number(s, ctx.env) {
+              Some(n) => num(n)
+              None => raise Fail(Value)
+            }
+          // 論理値は #VALUE!。根拠は Excel が保存した値（TRUE と FALSE のセルを渡した VALUE が #VALUE!）。
+          // FIXME: 直に TRUE と書いたときも同じにした。直の引数の保存値は確かめていない
+          Bool(_) => raise Fail(Value)
+          v => num(to_number(v, ctx))
+        }
+      }),
+    ),
     // 日付
-    "TODAY" => {
-      check_argc(args, 0, 0)
-      date_result(ctx.env.today.to_double(), ctx)
-    }
-    "NOW" => {
-      // 根拠: NOW の文書「今の日付と時刻のシリアル値を返す。小数部が時刻」
-      // （https://support.microsoft.com/en-us/office/now-function-3337fd29-145a-4347-b2e6-20c904739c46）
-      check_argc(args, 0, 0)
-      date_result(ctx.env.now, ctx)
-    }
-    "DATE" => fn_date(args, ctx)
-    "YEAR" | "MONTH" | "DAY" => {
-      check_argc(args, 1, 1)
-      let d = date_of(date_serial_arg(args, 0, ctx))
-      num(
-        (match name {
-          "YEAR" => d.year
-          "MONTH" => d.month
-          _ => d.day
-        }).to_double(),
-      )
-    }
-    "WEEKDAY" => fn_weekday(args, ctx)
-    "EOMONTH" => {
-      check_argc(args, 2, 2)
-      let s = date_serial_arg(args, 0, ctx)
-      let m = int_trunc(num_arg(args, 1, ctx))
-      match @core.end_of_month(s, m) {
-        Some(r) => date_result(r.to_double(), ctx)
-        None => raise Fail(Num)
-      }
-    }
-    "EDATE" => {
-      // 根拠: EDATE の文書「months が整数でなければ切り捨てる」
-      // （https://support.microsoft.com/en-us/office/edate-function-3c920eb2-6e66-44e7-a1f5-753ae47ee4f5）
-      check_argc(args, 2, 2)
-      let s = date_serial_arg(args, 0, ctx)
-      let m = int_trunc(num_arg(args, 1, ctx))
-      match @core.add_months(s, m) {
-        Some(r) => date_result(r.to_double(), ctx)
-        None => raise Fail(Num)
-      }
-    }
-    "DATEDIF" => fn_datedif(args, ctx)
-    "DAYS" => fn_days(args, ctx)
-    "TIME" => fn_time(args, ctx)
-    "HOUR" | "MINUTE" | "SECOND" => fn_time_part(name, args, ctx)
-    "NETWORKDAYS" => {
-      check_argc(args, 2, 3)
-      networkdays(args, ctx, weekend_mask(None), 2)
-    }
-    "NETWORKDAYS.INTL" => {
-      check_argc(args, 2, 4)
-      networkdays(args, ctx, weekend_arg(args, 2, ctx, on_error=Value), 3)
-    }
-    "WORKDAY" => {
-      check_argc(args, 2, 3)
-      workday(args, ctx, weekend_mask(None), 2)
-    }
-    "WORKDAY.INTL" => {
-      check_argc(args, 2, 4)
-      workday(args, ctx, weekend_arg(args, 2, ctx, on_error=Num), 3)
-    }
-    "DATEVALUE" => {
-      check_argc(args, 1, 1)
-      match value_arg(args, 0, ctx) {
-        Text(s) =>
-          match parse_datetime_text(s.trim(chars=" ").to_owned(), ctx.env) {
-            Some(x) if x >= 1.0 => num(x.floor())
-            _ => raise Fail(Value)
-          }
-        _ => raise Fail(Value)
-      }
-    }
+    spec(
+      "TODAY",
+      Documented([]),
+      Native((args, ctx) => {
+        check_argc(args, 0, 0)
+        date_result(ctx.env.today.to_double(), ctx)
+      }),
+      volatility=Always,
+    ),
+    spec(
+      "NOW",
+      Documented([]),
+      Native((args, ctx) => {
+        // 根拠: NOW の文書「今の日付と時刻のシリアル値を返す。小数部が時刻」
+        // （https://support.microsoft.com/en-us/office/now-function-3337fd29-145a-4347-b2e6-20c904739c46）
+        check_argc(args, 0, 0)
+        date_result(ctx.env.now, ctx)
+      }),
+      volatility=Always,
+    ),
+    spec(
+      "DATE",
+      Documented(["year", "month", "day"]),
+      Native((args, ctx) => fn_date(args, ctx)),
+    ),
+    spec("YEAR", Documented(["serial_number"]), by_name("YEAR", impl_year)),
+    spec("MONTH", Documented(["serial_number"]), by_name("MONTH", impl_year)),
+    spec("DAY", Documented(["serial_number"]), by_name("DAY", impl_year)),
+    spec(
+      "WEEKDAY",
+      Documented(["serial_number", "[return_type]"]),
+      Native((args, ctx) => fn_weekday(args, ctx)),
+    ),
+    spec(
+      "EOMONTH",
+      Documented(["start_date", "months"]),
+      Native((args, ctx) => {
+        check_argc(args, 2, 2)
+        let s = date_serial_arg(args, 0, ctx)
+        let m = int_trunc(num_arg(args, 1, ctx))
+        match @core.end_of_month(s, m) {
+          Some(r) => date_result(r.to_double(), ctx)
+          None => raise Fail(Num)
+        }
+      }),
+      toolpak=true,
+    ),
+    spec(
+      "EDATE",
+      Documented(["start_date", "months"]),
+      Native((args, ctx) => {
+        // 根拠: EDATE の文書「months が整数でなければ切り捨てる」
+        // （https://support.microsoft.com/en-us/office/edate-function-3c920eb2-6e66-44e7-a1f5-753ae47ee4f5）
+        check_argc(args, 2, 2)
+        let s = date_serial_arg(args, 0, ctx)
+        let m = int_trunc(num_arg(args, 1, ctx))
+        match @core.add_months(s, m) {
+          Some(r) => date_result(r.to_double(), ctx)
+          None => raise Fail(Num)
+        }
+      }),
+      toolpak=true,
+    ),
+    spec(
+      "DATEDIF",
+      Documented(["start_date", "end_date", "unit"]),
+      Native((args, ctx) => fn_datedif(args, ctx)),
+    ),
+    spec(
+      "DAYS",
+      Documented(["end_date", "start_date"]),
+      Native((args, ctx) => fn_days(args, ctx)),
+      prefix=Xlfn,
+    ),
+    spec(
+      "TIME",
+      Documented(["hour", "minute", "second"]),
+      Native((args, ctx) => fn_time(args, ctx)),
+    ),
+    spec("HOUR", Documented(["serial_number"]), by_name("HOUR", impl_hour)),
+    spec("MINUTE", Documented(["serial_number"]), by_name("MINUTE", impl_hour)),
+    spec("SECOND", Documented(["serial_number"]), by_name("SECOND", impl_hour)),
+    spec(
+      "NETWORKDAYS",
+      Documented(["start_date", "end_date", "[holidays]"]),
+      Native((args, ctx) => {
+        check_argc(args, 2, 3)
+        networkdays(args, ctx, weekend_mask(None), 2)
+      }),
+      toolpak=true,
+    ),
+    spec(
+      "NETWORKDAYS.INTL",
+      Documented(["start_date", "end_date", "[weekend]", "[holidays]"]),
+      Native((args, ctx) => {
+        check_argc(args, 2, 4)
+        networkdays(args, ctx, weekend_arg(args, 2, ctx, on_error=Value), 3)
+      }),
+      prefix=Xlfn,
+    ),
+    spec(
+      "WORKDAY",
+      Documented(["start_date", "days", "[holidays]"]),
+      Native((args, ctx) => {
+        check_argc(args, 2, 3)
+        workday(args, ctx, weekend_mask(None), 2)
+      }),
+      toolpak=true,
+    ),
+    spec(
+      "WORKDAY.INTL",
+      Documented(["start_date", "days", "[weekend]", "[holidays]"]),
+      Native((args, ctx) => {
+        check_argc(args, 2, 4)
+        workday(args, ctx, weekend_arg(args, 2, ctx, on_error=Num), 3)
+      }),
+      prefix=Xlfn,
+    ),
+    spec(
+      "DATEVALUE",
+      Documented(["date_text"]),
+      Native((args, ctx) => {
+        check_argc(args, 1, 1)
+        match value_arg(args, 0, ctx) {
+          Text(s) =>
+            match parse_datetime_text(s.trim(chars=" ").to_owned(), ctx.env) {
+              Some(x) if x >= 1.0 => num(x.floor())
+              _ => raise Fail(Value)
+            }
+          _ => raise Fail(Value)
+        }
+      }),
+    ),
     // 参照と検索
-    "ROW" | "COLUMN" => fn_row_col(name == "ROW", args, ctx)
-    "ROWS" | "COLUMNS" => {
-      check_argc(args, 1, 1)
-      let (h, w) = match eval(args[0], ctx) {
-        Ref(_, r) => (r.end.row - r.start.row + 1, r.end.col - r.start.col + 1)
-        Arr(rows) => (rows.length(), rows[0].length())
-        Scalar(Error(e)) => raise Fail(e)
-        Scalar(_) => (1, 1)
-        // FIXME: ROWS((A1:A3,B1:B2)) の値を文書で確かめていない
-        Lambda(_) | Refs(_, _) | Ref3d(_, _) as v =>
-          raise Fail(v.unvalued_error())
-      }
-      num((if name == "ROWS" { h } else { w }).to_double())
-    }
-    "OFFSET" => fn_offset(args, ctx)
-    "ANCHORARRAY" => fn_anchorarray(args, ctx)
+    spec(
+      "ROW",
+      Documented(["[reference]"]),
+      by_name("ROW", impl_row),
+      position_args=All,
+      varies_by_cell=true,
+    ),
+    spec(
+      "COLUMN",
+      Documented(["[reference]"]),
+      by_name("COLUMN", impl_row),
+      position_args=All,
+      varies_by_cell=true,
+    ),
+    spec(
+      "ROWS",
+      Documented(["array"]),
+      by_name("ROWS", impl_rows),
+      position_args=All,
+    ),
+    spec(
+      "COLUMNS",
+      Documented(["array"]),
+      by_name("COLUMNS", impl_rows),
+      position_args=All,
+    ),
+    spec(
+      "OFFSET",
+      Documented(["reference", "rows", "cols", "[height]", "[width]"]),
+      Native((args, ctx) => fn_offset(args, ctx)),
+      volatility=ExcelOnly,
+      returns_ref=true,
+      position_args=First,
+    ),
+    spec(
+      "ANCHORARRAY",
+      Unchecked,
+      Native((args, ctx) => fn_anchorarray(args, ctx)),
+      prefix=Xlfn,
+      returns_ref=true,
+    ),
     // Google スプレッドシートの書き出しは、Excel に無い関数の式を IFERROR(__xludf.DUMMYFUNCTION("元の式"), 値) で包む。
     // Excel はこの関数を知らないので #NAME? になり、IFERROR が書き出した値を返す。引数は読まない
-    "DUMMYFUNCTION" => raise Fail(Name)
-    "LET" => fn_let(args, ctx)
-    "LAMBDA" => fn_lambda(args, ctx)
-    "ISOMITTED" => fn_isomitted(args, ctx)
-    "BYROW" | "BYCOL" => fn_by_line(name == "BYROW", args, ctx)
-    "MAP" => fn_map(args, ctx)
-    "REDUCE" => fn_reduce(args, ctx)
-    "SCAN" => fn_scan(args, ctx)
-    "MAKEARRAY" => fn_makearray(args, ctx)
+    spec(
+      "DUMMYFUNCTION",
+      Unchecked,
+      Native((_, _) => raise Fail(Name)),
+      prefix=Xludf,
+    ),
+    spec(
+      "LET",
+      Documented([
+        "name1", "name_value1", "calculation_or_name2", "[name_value2]", "[calculation_or_name3]",
+        "...",
+      ]),
+      Native((args, ctx) => fn_let(args, ctx)),
+      prefix=Xlfn,
+    ),
+    spec(
+      "LAMBDA",
+      Unchecked,
+      Native((args, ctx) => fn_lambda(args, ctx)),
+      prefix=Xlfn,
+    ),
+    spec(
+      "ISOMITTED",
+      Documented(["argument"]),
+      Native((args, ctx) => fn_isomitted(args, ctx)),
+      prefix=Xlfn,
+    ),
+    spec(
+      "BYROW",
+      Documented(["array", "lambda(row)"]),
+      by_name("BYROW", impl_byrow),
+      prefix=Xlfn,
+    ),
+    spec(
+      "BYCOL",
+      Documented(["array", "lambda(column)"]),
+      by_name("BYCOL", impl_byrow),
+      prefix=Xlfn,
+    ),
+    spec(
+      "MAP",
+      Documented(["array1", "lambda_or_array<#>"]),
+      Native((args, ctx) => fn_map(args, ctx)),
+      prefix=Xlfn,
+    ),
+    spec(
+      "REDUCE",
+      Documented(["[initial_value]", "array", "lambda"]),
+      Native((args, ctx) => fn_reduce(args, ctx)),
+      prefix=Xlfn,
+    ),
+    spec(
+      "SCAN",
+      Documented([
+        "[initial_value]", "array", "lambda(accumulator, value, body)",
+      ]),
+      Native((args, ctx) => fn_scan(args, ctx)),
+      prefix=Xlfn,
+    ),
+    spec(
+      "MAKEARRAY",
+      Documented(["rows", "cols", "lambda(row, col)"]),
+      Native((args, ctx) => fn_makearray(args, ctx)),
+      prefix=Xlfn,
+    ),
     // 配列の形を変える
-    "VSTACK" | "HSTACK" => fn_stack(name == "VSTACK", args, ctx)
-    "TAKE" | "DROP" => fn_take_drop(name == "TAKE", args, ctx)
-    "CHOOSEROWS" | "CHOOSECOLS" =>
-      fn_choose_lines(name == "CHOOSEROWS", args, ctx)
-    "TOCOL" | "TOROW" => fn_to_line(name == "TOCOL", args, ctx)
-    "WRAPROWS" | "WRAPCOLS" => fn_wrap(name == "WRAPROWS", args, ctx)
-    "EXPAND" => fn_expand(args, ctx)
-    "TEXTSPLIT" => fn_textsplit(args, ctx)
-    "TEXTBEFORE" | "TEXTAFTER" =>
-      fn_text_around(name == "TEXTBEFORE", args, ctx)
-    "INDEX" => fn_index(args, ctx)
-    "MATCH" => fn_match(args, ctx)
-    "VLOOKUP" | "HLOOKUP" => fn_lookup_table(name == "VLOOKUP", args, ctx)
-    "XLOOKUP" => fn_xlookup(args, ctx)
-    "XMATCH" => fn_xmatch(args, ctx)
-    "CHOOSE" => fn_choose(args, ctx)
-    "LOOKUP" => fn_lookup(args, ctx)
-    "INDIRECT" => fn_indirect(args, ctx)
-    _ =>
-      match dispatch_more(name, args, ctx) {
-        Some(v) => v
-        None =>
-          abort(
-            "implemented_functions にあって dispatch に枝の無い関数: \{name}",
-          )
-      }
-  }
+    spec(
+      "VSTACK",
+      Documented(["array1", "[array2]", "..."]),
+      by_name("VSTACK", impl_vstack),
+      prefix=Xlfn,
+      accepts_3d=true,
+    ),
+    spec(
+      "HSTACK",
+      Documented(["array1", "[array2]", "..."]),
+      by_name("HSTACK", impl_vstack),
+      prefix=Xlfn,
+      accepts_3d=true,
+    ),
+    spec(
+      "TAKE",
+      Documented(["array", "rows", "[columns]"]),
+      by_name("TAKE", impl_take),
+      prefix=Xlfn,
+    ),
+    spec(
+      "DROP",
+      Documented(["array", "rows", "[columns]"]),
+      by_name("DROP", impl_take),
+      prefix=Xlfn,
+    ),
+    spec(
+      "CHOOSEROWS",
+      Documented(["array", "row_num1", "[row_num2]", "..."]),
+      by_name("CHOOSEROWS", impl_chooserows),
+      prefix=Xlfn,
+    ),
+    spec(
+      "CHOOSECOLS",
+      Documented(["array", "col_num1", "[col_num2]", "..."]),
+      by_name("CHOOSECOLS", impl_chooserows),
+      prefix=Xlfn,
+    ),
+    spec(
+      "TOCOL",
+      Documented(["array", "[ignore]", "[scan_by_column]"]),
+      by_name("TOCOL", impl_tocol),
+      prefix=Xlfn,
+    ),
+    spec(
+      "TOROW",
+      Documented(["array", "[ignore]", "[scan_by_column]"]),
+      by_name("TOROW", impl_tocol),
+      prefix=Xlfn,
+    ),
+    spec(
+      "WRAPROWS",
+      Documented(["vector", "wrap_count", "[pad_with]"]),
+      by_name("WRAPROWS", impl_wraprows),
+      prefix=Xlfn,
+    ),
+    spec(
+      "WRAPCOLS",
+      Documented(["vector", "wrap_count", "[pad_with]"]),
+      by_name("WRAPCOLS", impl_wraprows),
+      prefix=Xlfn,
+    ),
+    spec(
+      "EXPAND",
+      Documented(["array", "rows", "[columns]", "[pad_with]"]),
+      Native((args, ctx) => fn_expand(args, ctx)),
+      prefix=Xlfn,
+    ),
+    spec(
+      "TEXTSPLIT",
+      Documented([
+        "text", "col_delimiter", "[row_delimiter]", "[ignore_empty]", "[match_mode]",
+        "[pad_with]",
+      ]),
+      Native((args, ctx) => fn_textsplit(args, ctx)),
+      prefix=Xlfn,
+    ),
+    spec(
+      "TEXTBEFORE",
+      Documented([
+        "text", "delimiter", "[instance_num]", "[match_mode]", "[match_end]", "[if_not_found]",
+      ]),
+      by_name("TEXTBEFORE", impl_textbefore),
+      prefix=Xlfn,
+    ),
+    spec(
+      "TEXTAFTER",
+      Documented([
+        "text", "delimiter", "[instance_num]", "[match_mode]", "[match_end]", "[if_not_found]",
+      ]),
+      by_name("TEXTAFTER", impl_textbefore),
+      prefix=Xlfn,
+    ),
+    spec(
+      "INDEX",
+      Documented(["array", "row_num", "[column_num]"]),
+      Native((args, ctx) => fn_index(args, ctx)),
+      returns_ref=true,
+      position_args=First,
+    ),
+    spec(
+      "MATCH",
+      Documented(["lookup_value", "lookup_array", "[match_type]"]),
+      Native((args, ctx) => fn_match(args, ctx)),
+    ),
+    spec(
+      "VLOOKUP",
+      Documented([
+        "lookup_value", "table_array", "col_index_num", "[range_lookup]",
+      ]),
+      by_name("VLOOKUP", impl_vlookup),
+    ),
+    spec(
+      "HLOOKUP",
+      Documented([
+        "lookup_value", "table_array", "row_index_num", "[range_lookup]",
+      ]),
+      by_name("HLOOKUP", impl_vlookup),
+    ),
+    spec(
+      "XLOOKUP",
+      Documented([
+        "lookup_value", "lookup_array", "return_array", "[if_not_found]", "[match_mode]",
+        "[search_mode]",
+      ]),
+      Native((args, ctx) => fn_xlookup(args, ctx)),
+      prefix=Xlfn,
+      returns_ref=true,
+    ),
+    spec(
+      "XMATCH",
+      Documented([
+        "lookup_value", "lookup_array", "[match_mode]", "[search_mode]",
+      ]),
+      Native((args, ctx) => fn_xmatch(args, ctx)),
+      prefix=Xlfn,
+    ),
+    spec(
+      "CHOOSE",
+      Documented(["index_num", "value1", "[value2]", "..."]),
+      Native((args, ctx) => fn_choose(args, ctx)),
+      returns_ref=true,
+    ),
+    spec(
+      "LOOKUP",
+      Documented(["lookup_value", "lookup_vector", "[result_vector]"]),
+      Native((args, ctx) => fn_lookup(args, ctx)),
+    ),
+    spec(
+      "INDIRECT",
+      Documented(["ref_text", "[a1]"]),
+      Native((args, ctx) => fn_indirect(args, ctx)),
+      volatility=Always,
+      returns_ref=true,
+    ),
+  ]
 }
 
 ///|
-/// 分けたファイルの関数を順に引く。
-fn dispatch_more(
+/// MIN、MAX。
+fn impl_min(name : String, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
+  let is_min = name == "MIN"
+  let mut acc : Double? = None
+  each_number(args, ctx, x => {
+    acc = match acc {
+      None => Some(x)
+      Some(a) =>
+        Some(if is_min { @cmp.minimum(a, x) } else { @cmp.maximum(a, x) })
+    }
+  })
+  num(acc.unwrap_or(0.0))
+}
+
+///|
+/// COUNTIF、COUNTIFS。
+fn impl_countif(name : String, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
+  fn_countifs(name == "COUNTIF", args, ctx)
+}
+
+///|
+/// SUMIF、AVERAGEIF。
+fn impl_sumif(name : String, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
+  fn_sumif(name == "AVERAGEIF", args, ctx)
+}
+
+///|
+/// SUMIFS、AVERAGEIFS。
+fn impl_sumifs(name : String, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
+  fn_sumifs(name == "AVERAGEIFS", args, ctx)
+}
+
+///|
+/// MAXIFS、MINIFS。
+fn impl_maxifs(name : String, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
+  fn_maxifs(name == "MAXIFS", args, ctx)
+}
+
+///|
+/// LARGE、SMALL。
+fn impl_large(name : String, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
+  fn_large_small(name == "LARGE", args, ctx)
+}
+
+///|
+/// CEILING.MATH、FLOOR.MATH。
+fn impl_ceiling_math(
   name : String,
   args : Array[Expr],
   ctx : Ctx,
-) -> Val? raise Fail {
-  for
-    f in [
-      dispatch_stats, dispatch_distrib, dispatch_finance, dispatch_math, dispatch_info,
-      dispatch_aggregate, dispatch_matrix, dispatch_database, dispatch_probability,
-      dispatch_regress, dispatch_text, dispatch_bytes, dispatch_numerals, dispatch_engineering,
-      dispatch_complex, dispatch_bonds, dispatch_hypothesis, dispatch_refinfo, dispatch_bessel,
-      dispatch_oddbonds, dispatch_amort,
-    ] {
-    if f(name, args, ctx) is Some(v) {
-      return Some(v)
+) -> Val raise Fail {
+  fn_ceiling_floor(name == "CEILING.MATH", args, ctx)
+}
+
+///|
+/// ISEVEN、ISODD。
+fn impl_iseven(name : String, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
+  fn_is_even_odd(name == "ISEVEN", args, ctx)
+}
+
+///|
+/// ROUND、ROUNDUP、ROUNDDOWN。
+fn impl_round(name : String, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
+  check_argc(args, 2, 2)
+  num(round_digits(name, num_arg(args, 0, ctx), int_arg(args, 1, ctx)))
+}
+
+///|
+/// LEFT、RIGHT。
+fn impl_left(name : String, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
+  check_argc(args, 1, 2)
+  let s = text_arg(args, 0, ctx)
+  let n = to_int(opt_num(args, 1, 1.0, ctx))
+  if n < 0 {
+    raise Fail(Value)
+  }
+  let n = @cmp.minimum(n, s.length())
+  Scalar(
+    Text(
+      if name == "LEFT" {
+        s[:n].to_owned()
+      } else {
+        s[s.length() - n:].to_owned()
+      },
+    ),
+  )
+}
+
+///|
+/// MID。
+fn impl_mid(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
+  check_argc(args, 3, 3)
+  let s = text_arg(args, 0, ctx)
+  let start = int_arg(args, 1, ctx)
+  let n = int_arg(args, 2, ctx)
+  // 根拠: MID の文書「start_num が 1 より小さいか num_chars が負なら #VALUE!、長さより大きければ ""」
+  // （https://support.microsoft.com/office/mid-midb-functions-d5f9e25c-d7d6-472e-b568-4ecb12433028）
+  if start < 1 || n < 0 {
+    raise Fail(Value)
+  }
+  if start > s.length() {
+    return Scalar(Text(""))
+  }
+  let end = @cmp.minimum(s.length(), start - 1 + n)
+  Scalar(Text(s[start - 1:end].to_owned()))
+}
+
+///|
+/// CONCATENATE、CONCAT。
+fn impl_concatenate(
+  name : String,
+  args : Array[Expr],
+  ctx : Ctx,
+) -> Val raise Fail {
+  let buf = StringBuilder()
+  if name == "CONCAT" {
+    each_item(args, 0, ctx, (v, _) => buf.write_string(to_text(v)))
+  } else {
+    for i in 0..<args.length() {
+      buf.write_string(text_arg(args, i, ctx))
     }
   }
-  None
+  Scalar(Text(buf.to_string()))
+}
+
+///|
+/// FIND、SEARCH。
+fn impl_find(name : String, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
+  fn_find(name == "SEARCH", args, ctx)
+}
+
+///|
+/// YEAR、MONTH、DAY。
+fn impl_year(name : String, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
+  check_argc(args, 1, 1)
+  let d = date_of(date_serial_arg(args, 0, ctx))
+  num(
+    (match name {
+      "YEAR" => d.year
+      "MONTH" => d.month
+      _ => d.day
+    }).to_double(),
+  )
+}
+
+///|
+/// HOUR、MINUTE、SECOND。
+fn impl_hour(name : String, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
+  fn_time_part(name, args, ctx)
+}
+
+///|
+/// ROW、COLUMN。
+fn impl_row(name : String, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
+  fn_row_col(name == "ROW", args, ctx)
+}
+
+///|
+/// ROWS、COLUMNS。
+fn impl_rows(name : String, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
+  check_argc(args, 1, 1)
+  let (h, w) = match eval(args[0], ctx) {
+    Ref(_, r) => (r.end.row - r.start.row + 1, r.end.col - r.start.col + 1)
+    Arr(rows) => (rows.length(), rows[0].length())
+    Scalar(Error(e)) => raise Fail(e)
+    Scalar(_) => (1, 1)
+    // FIXME: ROWS((A1:A3,B1:B2)) の値を文書で確かめていない
+    Lambda(_) | Refs(_, _) | Ref3d(_, _) as v => raise Fail(v.unvalued_error())
+  }
+  num((if name == "ROWS" { h } else { w }).to_double())
+}
+
+///|
+/// BYROW、BYCOL。
+fn impl_byrow(name : String, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
+  fn_by_line(name == "BYROW", args, ctx)
+}
+
+///|
+/// VSTACK、HSTACK。
+fn impl_vstack(name : String, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
+  fn_stack(name == "VSTACK", args, ctx)
+}
+
+///|
+/// TAKE、DROP。
+fn impl_take(name : String, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
+  fn_take_drop(name == "TAKE", args, ctx)
+}
+
+///|
+/// CHOOSEROWS、CHOOSECOLS。
+fn impl_chooserows(
+  name : String,
+  args : Array[Expr],
+  ctx : Ctx,
+) -> Val raise Fail {
+  fn_choose_lines(name == "CHOOSEROWS", args, ctx)
+}
+
+///|
+/// TOCOL、TOROW。
+fn impl_tocol(name : String, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
+  fn_to_line(name == "TOCOL", args, ctx)
+}
+
+///|
+/// WRAPROWS、WRAPCOLS。
+fn impl_wraprows(
+  name : String,
+  args : Array[Expr],
+  ctx : Ctx,
+) -> Val raise Fail {
+  fn_wrap(name == "WRAPROWS", args, ctx)
+}
+
+///|
+/// TEXTBEFORE、TEXTAFTER。
+fn impl_textbefore(
+  name : String,
+  args : Array[Expr],
+  ctx : Ctx,
+) -> Val raise Fail {
+  fn_text_around(name == "TEXTBEFORE", args, ctx)
+}
+
+///|
+/// VLOOKUP、HLOOKUP。
+fn impl_vlookup(name : String, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
+  fn_lookup_table(name == "VLOOKUP", args, ctx)
 }
 
 ///|

@@ -2,83 +2,100 @@
 /// 参照と環境の情報の関数（HYPERLINK、AREAS、TRIMRANGE、INFO）と PERCENTOF。
 
 ///|
-/// refinfo.mbt の関数を呼ぶ。名前が無ければ None。
-fn dispatch_refinfo(
-  name : String,
-  args : Array[Expr],
-  ctx : Ctx,
-) -> Val? raise Fail {
-  let v = match name {
+/// refinfo.mbt の関数の仕様。
+fn refinfo_specs() -> Array[FnSpec] {
+  [
     // 根拠: HYPERLINK の文書「friendly_name を省けば link_location をセルに出す。friendly_name がエラーなら、そのエラーを出す」
     // （https://support.microsoft.com/en-us/office/hyperlink-function-333c7ce6-c5ae-4164-9c47-7de9b76f577f）。
     // FIXME: セルを押してリンクを開くのは画面の仕事で、まだ無い。値は表示の文字だけを返す
-    "HYPERLINK" => {
-      check_argc(args, 1, 2)
-      let link = value_arg(args, 0, ctx)
-      Scalar(if absent(args, 1) { link } else { value_arg(args, 1, ctx) })
-    }
+    spec(
+      "HYPERLINK",
+      Documented(["link_location", "[friendly_name]"]),
+      Native((args, ctx) => {
+        check_argc(args, 1, 2)
+        let link = value_arg(args, 0, ctx)
+        Scalar(if absent(args, 1) { link } else { value_arg(args, 1, ctx) })
+      }),
+    ),
     // 根拠: AREAS の文書「参照の中の範囲の数」と例「=AREAS((B2:D4,E5,F6:I9)) は 3」
     // （https://support.microsoft.com/en-us/office/areas-function-8392ba32-7a41-43b3-96b0-3695d2ec6152）。
     // FIXME: 参照でない値は #VALUE! にした（文書に無い）
-    "AREAS" => {
-      check_argc(args, 1, 1)
-      match eval(args[0], ctx) {
-        Ref(_, _) => num(1.0)
-        Refs(_, rs) => num(rs.length().to_double())
-        Scalar(Error(e)) => raise Fail(e)
-        _ => raise Fail(Value)
-      }
-    }
+    spec(
+      "AREAS",
+      Documented(["reference"]),
+      Native((args, ctx) => {
+        check_argc(args, 1, 1)
+        match eval(args[0], ctx) {
+          Ref(_, _) => num(1.0)
+          Refs(_, rs) => num(rs.length().to_double())
+          Scalar(Error(e)) => raise Fail(e)
+          _ => raise Fail(Value)
+        }
+      }),
+      position_args=All,
+    ),
     // 根拠: TRIMRANGE の文書「範囲か配列の外側の空の行と列を除く。trim_rows と trim_cols は 0 が除かない、1 が先頭、
     // 2 が末尾、3（省略）が両方」（https://support.microsoft.com/en-us/office/trimrange-function-d7812248-3bc5-4c6b-901c-1afa9564f999）。
     // 参照を渡せば、除いた後の参照を返す。
     // FIXME: 文書はエラーの条件を書いていない。trim の値が 0 から 3 の外なら #VALUE!、全部が空なら #CALC! にした
-    "TRIMRANGE" => {
-      check_argc(args, 1, 3)
-      let mode = (i : Int32) => {
-        let m = if absent(args, i) {
-          3
-        } else {
-          int_trunc(num_arg(args, i, ctx))
+    spec(
+      "TRIMRANGE",
+      Documented(["range", "[trim_rows]", "[trim_cols]"]),
+      Native((args, ctx) => {
+        check_argc(args, 1, 3)
+        let mode = (i : Int32) => {
+          let m = if absent(args, i) {
+            3
+          } else {
+            int_trunc(num_arg(args, i, ctx))
+          }
+          if m < 0 || m > 3 {
+            raise Fail(Value)
+          }
+          m
         }
-        if m < 0 || m > 3 {
-          raise Fail(Value)
-        }
-        m
-      }
-      let v = eval(args[0], ctx)
-      trim_range(v, mode(1), mode(2), ctx)
-    }
+        let v = eval(args[0], ctx)
+        trim_range(v, mode(1), mode(2), ctx)
+      }),
+      prefix=Xlfn,
+    ),
     // 根拠: PERCENTOF の文書「SUM(data_subset)/SUM(data_all) と同じ」
     // （https://support.microsoft.com/en-us/office/percentof-function-7c66da0a-ac30-45d0-bfc7-834a8bd7c962）
-    "PERCENTOF" => {
-      check_argc(args, 2, 2)
-      let part = sum_of(numbers_of([args[0]], ctx))
-      let all = sum_of(numbers_of([args[1]], ctx))
-      if all == 0.0 {
-        raise Fail(Div0)
-      }
-      num(part / all)
-    }
+    spec(
+      "PERCENTOF",
+      Documented(["data_subset", "data_all"]),
+      Native((args, ctx) => {
+        check_argc(args, 2, 2)
+        let part = sum_of(numbers_of([args[0]], ctx))
+        let all = sum_of(numbers_of([args[1]], ctx))
+        if all == 0.0 {
+          raise Fail(Div0)
+        }
+        num(part / all)
+      }),
+    ),
     // 根拠: INFO の文書の type_text の表と「memavail、memused、totmem は #N/A」
     // （https://support.microsoft.com/en-us/office/info-function-725f259a-0e4b-49b3-8b52-58815c69acae）。
     // xcel はブックを 1 つだけ開き、OS と版を式に見せないので、次の値は Excel と違う。numfile は開いているブックのシートの数、
     // recalc は常に "Automatic"、osversion、release、system は "xcel"、origin は "$A:$A$1"、directory は #N/A。
     // FIXME: 表に無い type_text は #VALUE! にした（文書に無い）
-    "INFO" => {
-      check_argc(args, 1, 1)
-      match text_arg(args, 0, ctx).to_lower() {
-        "numfile" => num((ctx.env.sheet_names)().length().to_double())
-        "recalc" => Scalar(Text("Automatic"))
-        "osversion" | "release" | "system" => Scalar(Text("xcel"))
-        "origin" => Scalar(Text("$A:$A$1"))
-        "directory" | "memavail" | "memused" | "totmem" => raise Fail(NA)
-        _ => raise Fail(Value)
-      }
-    }
-    _ => return None
-  }
-  Some(v)
+    spec(
+      "INFO",
+      Documented(["type_text"]),
+      Native((args, ctx) => {
+        check_argc(args, 1, 1)
+        match text_arg(args, 0, ctx).to_lower() {
+          "numfile" => num((ctx.env.sheet_names)().length().to_double())
+          "recalc" => Scalar(Text("Automatic"))
+          "osversion" | "release" | "system" => Scalar(Text("xcel"))
+          "origin" => Scalar(Text("$A:$A$1"))
+          "directory" | "memavail" | "memused" | "totmem" => raise Fail(NA)
+          _ => raise Fail(Value)
+        }
+      }),
+      volatility=Always,
+    ),
+  ]
 }
 
 ///|

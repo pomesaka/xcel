@@ -2,32 +2,60 @@
 /// 数の書き方を変える関数（ローマ数字、n 進の文字）と、数学の残り（多項係数、冪級数、π を掛けた平方根）。
 
 ///|
-/// numerals.mbt の関数を呼ぶ。名前が無ければ None。
-fn dispatch_numerals(
-  name : String,
-  args : Array[Expr],
-  ctx : Ctx,
-) -> Val? raise Fail {
-  let v = match name {
-    "ROMAN" => fn_roman(args, ctx)
-    "ARABIC" => fn_arabic(args, ctx)
-    "BASE" => fn_base(args, ctx)
-    "DECIMAL" => fn_decimal(args, ctx)
-    "MULTINOMIAL" => fn_multinomial(args, ctx)
-    "SERIESSUM" => fn_seriessum(args, ctx)
+/// numerals.mbt の関数の仕様。
+fn numerals_specs() -> Array[FnSpec] {
+  [
+    spec(
+      "ROMAN",
+      Documented(["number", "[form]"]),
+      Native((args, ctx) => fn_roman(args, ctx)),
+    ),
+    spec(
+      "ARABIC",
+      Documented(["text"]),
+      Native((args, ctx) => fn_arabic(args, ctx)),
+      prefix=Xlfn,
+    ),
+    spec(
+      "BASE",
+      Documented(["Number", "Radix", "[Min_length]"]),
+      Native((args, ctx) => fn_base(args, ctx)),
+      prefix=Xlfn,
+    ),
+    spec(
+      "DECIMAL",
+      Documented(["text", "radix"]),
+      Native((args, ctx) => fn_decimal(args, ctx)),
+      prefix=Xlfn,
+    ),
+    spec(
+      "MULTINOMIAL",
+      Documented(["number1", "[number2]", "..."]),
+      Native((args, ctx) => fn_multinomial(args, ctx)),
+      toolpak=true,
+    ),
+    spec(
+      "SERIESSUM",
+      Documented(["x", "n", "m", "coefficients"]),
+      Native((args, ctx) => fn_seriessum(args, ctx)),
+      toolpak=true,
+    ),
     // 根拠: SQRTPI の文書「number * pi の平方根。number が負なら #NUM!」
     // （https://support.microsoft.com/en-us/office/sqrtpi-function-1fb4e63f-9b51-46d6-ad68-b3e7a8b519b4）
-    "SQRTPI" => {
-      check_argc(args, 1, 1)
-      let x = num_arg(args, 0, ctx)
-      if x < 0.0 {
-        raise Fail(Num)
-      }
-      num((x * @math.PI).sqrt())
-    }
-    _ => return None
-  }
-  Some(v)
+    spec(
+      "SQRTPI",
+      Documented(["number"]),
+      Native((args, ctx) => {
+        check_argc(args, 1, 1)
+        let x = num_arg(args, 0, ctx)
+        if x < 0.0 {
+          raise Fail(Num)
+        }
+        num((x * @math.PI).sqrt())
+      }),
+      toolpak=true,
+    ),
+  ]
 }
 
 ///|

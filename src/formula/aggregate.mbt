@@ -10,15 +10,12 @@
 /// 行の非表示が変わったときは、src/calc が Expr::reads_row_visibility の式を計算し直す。
 
 ///|
-/// 行の見え方（Env の row_visibility）を読む関数。
-let row_visibility_functions : Array[String] = ["SUBTOTAL", "AGGREGATE"]
-
-///|
 /// 式が行の見え方を読む関数（SUBTOTAL、AGGREGATE）を含むか。行を隠すか見せたときに、計算し直す式を選ぶのに使う。
 pub fn Expr::reads_row_visibility(self : Expr) -> Bool {
   let mut v = false
   self.each_node(e => {
-    if e is Call(name, _) && row_visibility_functions.contains(name) {
+    if e is Call(name, _) &&
+      registry().get(name) is Some({ reads_row_visibility: true, .. }) {
       v = true
     }
   })
@@ -26,18 +23,23 @@ pub fn Expr::reads_row_visibility(self : Expr) -> Bool {
 }
 
 ///|
-/// aggregate.mbt の関数を呼ぶ。名前が無ければ None。
-fn dispatch_aggregate(
-  name : String,
-  args : Array[Expr],
-  ctx : Ctx,
-) -> Val? raise Fail {
-  let v = match name {
-    "SUBTOTAL" => fn_subtotal(args, ctx)
-    "AGGREGATE" => fn_aggregate(args, ctx)
-    _ => return None
-  }
-  Some(v)
+/// aggregate.mbt の関数の仕様。
+fn aggregate_specs() -> Array[FnSpec] {
+  [
+    spec(
+      "SUBTOTAL",
+      Documented(["function_num", "ref1", "[ref2]", "..."]),
+      Native((args, ctx) => fn_subtotal(args, ctx)),
+      reads_row_visibility=true,
+    ),
+    spec(
+      "AGGREGATE",
+      Documented(["function_num", "options", "ref1", "[ref2]", "..."]),
+      Native((args, ctx) => fn_aggregate(args, ctx)),
+      prefix=Xlfn,
+      reads_row_visibility=true,
+    ),
+  ]
 }
 
 ///|

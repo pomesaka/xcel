@@ -6,75 +6,13 @@ pub(all) suberror ParseError {
 }
 
 ///|
-/// xlsx が `_xlfn.` を付けて保存する関数（新しい版の Excel で足された関数）。構文木では接頭辞を外して持ち、
-/// 文字列に戻すときに付け直す。根拠: [MS-XLSX] 2.2.2 Formulas の future-function-list と、2.2.3 Functions の表
-/// （https://learn.microsoft.com/en-us/openspecs/office_standards/ms-xlsx/3d025add-118d-4413-9856-ab65712ec1b0 、
-/// https://learn.microsoft.com/en-us/openspecs/office_standards/ms-xlsx/5d1b6d44-6fc1-4ecd-8fef-0b27406cc2bf 、
-/// 2026-12-06 に読んだ）。文法と表の両方の名前を入れた。
-/// ANCHORARRAY（`A1#`）と SINGLE（`@`）は文書の一覧に無いが、`_xlfn.` を付けて書くとほかの道具（Telerik）の文書にある
-/// （検索の要約で見ただけ。FIXME: Excel の保存したファイルで確かめる）。
-/// TRIMRANGE も文書の一覧に無いが、2024 年に足された関数で、対応しない版の Excel で開いた式が `_xlfn._TRO_TRIMRANGE`
-/// に見えるとほかの記事にある（検索の要約で見ただけ）。FIXME: Excel の保存したファイルで、`_xlfn.TRIMRANGE` と書くかを確かめる。
-/// NETWORKDAYS.INTL と WORKDAY.INTL は文法では接頭辞の外に並ぶが、前から付けて書いているので残す。
-/// FIXME: この 2 つを Excel が `_xlfn.` を付けて書くかを、Excel の保存したファイルで確かめる。
-/// FIXME: 実装した関数のうち ARRAYTOTEXT、VALUETOTEXT、REGEXTEST、REGEXEXTRACT、REGEXREPLACE、PERCENTOF、ENCODEURL は、
-/// 上の [MS-XLSX] の表（2024-04-16 の版）に無いので付けずに書いている。Excel の保存したファイルで確かめる。
-let xlfn_functions : Array[String] = [
-  "AGGREGATE", "ACOT", "ACOTH", "ARABIC", "BASE", "BETA.DIST", "BETA.INV", "BINOM.DIST",
-  "BINOM.DIST.RANGE", "BINOM.INV", "BITAND", "BITLSHIFT", "BITOR", "BITRSHIFT", "BITXOR",
-  "BYCOL", "BYROW", "CEILING.MATH", "CEILING.PRECISE", "CHISQ.DIST", "CHISQ.DIST.RT",
-  "CHISQ.INV", "CHISQ.INV.RT", "CHISQ.TEST", "CHOOSECOLS", "CHOOSEROWS", "COMBINA",
-  "CONFIDENCE.NORM", "CONFIDENCE.T", "COPILOT", "COT", "COTH", "COVARIANCE.P", "COVARIANCE.S",
-  "CSC", "CSCH", "DAYS", "DECIMAL", "DROP", "ERF.PRECISE", "ERFC.PRECISE", "EXPAND",
-  "EXPON.DIST", "F.DIST", "F.DIST.RT", "F.INV", "F.INV.RT", "F.TEST", "FIELDVALUE",
-  "FILTERXML", "FLOOR.MATH", "FLOOR.PRECISE", "FORMULATEXT", "GAMMA", "GAMMA.DIST",
-  "GAMMA.INV", "GAMMALN.PRECISE", "GAUSS", "HSTACK", "HYPGEOM.DIST", "IFNA", "IMCOSH",
-  "IMCOT", "IMCSC", "IMCSCH", "IMSEC", "IMSECH", "IMSINH", "IMTAN", "ISFORMULA",
-  "ISOMITTED", "ISOWEEKNUM", "LAMBDA", "LET", "LOGNORM.DIST", "LOGNORM.INV", "LONGTEXT",
-  "MAKEARRAY", "MAP", "MODE.MULT", "MODE.SNGL", "MUNIT", "NEGBINOM.DIST", "NORM.DIST",
-  "NORM.INV", "NORM.S.DIST", "NORM.S.INV", "NUMBERVALUE", "PDURATION", "PERCENTILE.EXC",
-  "PERCENTILE.INC", "PERCENTRANK.EXC", "PERCENTRANK.INC", "PERMUTATIONA", "PHI",
-  "POISSON.DIST", "PQSOURCE", "PYTHON_STR", "PYTHON_TYPE", "PYTHON_TYPENAME", "QUARTILE.EXC",
-  "QUARTILE.INC", "QUERYSTRING", "RANDARRAY", "RANK.AVG", "RANK.EQ", "REDUCE", "RRI",
-  "SCAN", "SEC", "SECH", "SEQUENCE", "SHEET", "SHEETS", "SKEW.P", "SORTBY", "STDEV.P",
-  "STDEV.S", "T.DIST", "T.DIST.2T", "T.DIST.RT", "T.INV", "T.INV.2T", "T.TEST", "TAKE",
-  "TEXTAFTER", "TEXTBEFORE", "TEXTSPLIT", "TOCOL", "TOROW", "UNICHAR", "UNICODE",
-  "UNIQUE", "VAR.P", "VAR.S", "VSTACK", "WEBSERVICE", "WEIBULL.DIST", "WRAPCOLS",
-  "WRAPROWS", "XLOOKUP", "XOR", "Z.TEST", "FORECAST.ETS", "FORECAST.ETS.CONFINT",
-  "FORECAST.ETS.SEASONALITY", "FORECAST.ETS.STAT", "FORECAST.LINEAR", "CONCAT", "IFS",
-  "MAXIFS", "MINIFS", "SWITCH", "TEXTJOIN", "XMATCH", "NETWORKDAYS.INTL", "WORKDAY.INTL",
-  "ANCHORARRAY", "SINGLE", "TRIMRANGE",
-]
-
-///|
-/// xlsx が `_xlfn._xlws.` を付けて保存する関数（シートの式だけで使える関数）。根拠は xlfn_functions と同じ
-/// [MS-XLSX] の worksheet-only-function-list。
-let xlws_functions : Array[String] = ["FILTER", "PY", "SORT"]
-
-///|
-/// xlfn_functions と xlws_functions を引く集合。
-/// WHY: 配列を頭から探すと、式を綴りに直す時間の約 4 割を占めた（実際のブックの Book::open の共有の式の展開、2026-12-06）
-let xlfn_function_set : @hashset.HashSet[String] = @hashset.HashSet::from_array(
-  xlfn_functions,
-)
-
-///|
-let xlws_function_set : @hashset.HashSet[String] = @hashset.HashSet::from_array(
-  xlws_functions,
-)
-
-///|
-/// 関数の名前の、xlsx に書くときの接頭辞。付けない関数は空。
-/// `__xludf.` は Google スプレッドシートの書き出しが、Excel に無い関数の式を包む DUMMYFUNCTION に付ける。
+/// 関数の名前の、xlsx に書くときの接頭辞（FnSpec の prefix）。付けない関数は空。
 fn function_prefix(name : String) -> String {
-  if name == "DUMMYFUNCTION" {
-    "__xludf."
-  } else if xlws_function_set.contains(name) {
-    "_xlfn._xlws."
-  } else if xlfn_function_set.contains(name) {
-    "_xlfn."
-  } else {
-    ""
+  match registry().get(name) {
+    Some({ prefix: Xlfn, .. }) => "_xlfn."
+    Some({ prefix: Xlws, .. }) => "_xlfn._xlws."
+    Some({ prefix: Xludf, .. }) => "__xludf."
+    _ => ""
   }
 }
 
@@ -1015,7 +953,7 @@ fn function_name(w : String) -> String {
   // 実装した関数は大文字で持つ。実装していない関数（知らない接頭辞付きの関数、名前の管理に置いた LAMBDA の名前も）は、
   // 書かれた綴りのまま持って書き戻す（Excel も知らない関数の名前は打った綴りのまま見せる）。
   // 引く側（組み込みの関数、定義された名前、束縛した名前）は大文字小文字を区別しない
-  if implemented_functions.contains(up) {
+  if implemented_spec(up) is Some(_) {
     up
   } else {
     w

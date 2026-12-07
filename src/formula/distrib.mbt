@@ -2,56 +2,97 @@
 /// 分布の関数（正規分布）。
 
 ///|
-/// distrib.mbt の関数を呼ぶ。名前が無ければ None。
-fn dispatch_distrib(
-  name : String,
-  args : Array[Expr],
-  ctx : Ctx,
-) -> Val? raise Fail {
-  let v = match name {
-    // 根拠: NORM.DIST の文書「standard_dev が 0 以下なら #NUM!」
-    // （https://support.microsoft.com/en-us/office/norm-dist-function-edb1cc14-a21c-4e53-839d-8082074c9f8d）
-    "NORM.DIST" | "NORMDIST" => {
-      check_argc(args, 4, 4)
-      let x = num_arg(args, 0, ctx)
-      let m = num_arg(args, 1, ctx)
-      let sd = num_arg(args, 2, ctx)
-      if sd <= 0.0 {
-        raise Fail(Num)
-      }
-      let z = (x - m) / sd
-      num(if bool_arg(args, 3, ctx) { norm_cdf(z) } else { norm_pdf(z) / sd })
-    }
-    "NORM.S.DIST" => {
-      check_argc(args, 2, 2)
-      let z = num_arg(args, 0, ctx)
-      num(if bool_arg(args, 1, ctx) { norm_cdf(z) } else { norm_pdf(z) })
-    }
+/// distrib.mbt の関数の仕様。
+fn distrib_specs() -> Array[FnSpec] {
+  [
+    spec(
+      "NORM.DIST",
+      Documented(["x", "mean", "standard_dev", "cumulative"]),
+      Native(impl_norm_dist),
+      prefix=Xlfn,
+    ),
+    spec(
+      "NORMDIST",
+      Documented(["x", "mean", "standard_dev", "cumulative"]),
+      Native(impl_norm_dist),
+    ),
+    spec(
+      "NORM.S.DIST",
+      Documented(["z", "cumulative"]),
+      Native((args, ctx) => {
+        check_argc(args, 2, 2)
+        let z = num_arg(args, 0, ctx)
+        num(if bool_arg(args, 1, ctx) { norm_cdf(z) } else { norm_pdf(z) })
+      }),
+      prefix=Xlfn,
+    ),
     // 根拠: NORMSDIST の文書。累積分布だけを返す
     // （https://support.microsoft.com/en-us/office/normsdist-function-463369ea-0345-445d-802a-4ff0d6ce7cac）
-    "NORMSDIST" => {
-      check_argc(args, 1, 1)
-      num(norm_cdf(num_arg(args, 0, ctx)))
-    }
-    // 根拠: NORM.INV の文書「probability が 0 以下か 1 以上、standard_dev が 0 以下なら #NUM!」
-    // （https://support.microsoft.com/en-us/office/norm-inv-function-54b30935-fee7-493c-bedb-2278a9db7e13）
-    "NORM.INV" | "NORMINV" => {
-      check_argc(args, 3, 3)
-      let p = num_arg(args, 0, ctx)
-      let m = num_arg(args, 1, ctx)
-      let sd = num_arg(args, 2, ctx)
-      if sd <= 0.0 {
-        raise Fail(Num)
-      }
-      num(m + sd * norm_inv(p))
-    }
-    "NORM.S.INV" | "NORMSINV" => {
-      check_argc(args, 1, 1)
-      num(norm_inv(num_arg(args, 0, ctx)))
-    }
-    _ => return None
+    spec(
+      "NORMSDIST",
+      Documented(["z"]),
+      Native((args, ctx) => {
+        check_argc(args, 1, 1)
+        num(norm_cdf(num_arg(args, 0, ctx)))
+      }),
+    ),
+    spec(
+      "NORM.INV",
+      Documented(["probability", "mean", "standard_dev"]),
+      Native(impl_norm_inv),
+      prefix=Xlfn,
+    ),
+    spec(
+      "NORMINV",
+      Documented(["probability", "mean", "standard_dev"]),
+      Native(impl_norm_inv),
+    ),
+    spec(
+      "NORM.S.INV",
+      Documented(["probability"]),
+      Native(impl_norm_s_inv),
+      prefix=Xlfn,
+    ),
+    spec("NORMSINV", Documented(["probability"]), Native(impl_norm_s_inv)),
+  ]
+}
+
+///|
+/// NORM.DIST、NORMDIST。
+/// 根拠: NORM.DIST の文書「standard_dev が 0 以下なら #NUM!」
+/// （https://support.microsoft.com/en-us/office/norm-dist-function-edb1cc14-a21c-4e53-839d-8082074c9f8d）
+fn impl_norm_dist(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
+  check_argc(args, 4, 4)
+  let x = num_arg(args, 0, ctx)
+  let m = num_arg(args, 1, ctx)
+  let sd = num_arg(args, 2, ctx)
+  if sd <= 0.0 {
+    raise Fail(Num)
   }
-  Some(v)
+  let z = (x - m) / sd
+  num(if bool_arg(args, 3, ctx) { norm_cdf(z) } else { norm_pdf(z) / sd })
+}
+
+///|
+/// NORM.INV、NORMINV。
+/// 根拠: NORM.INV の文書「probability が 0 以下か 1 以上、standard_dev が 0 以下なら #NUM!」
+/// （https://support.microsoft.com/en-us/office/norm-inv-function-54b30935-fee7-493c-bedb-2278a9db7e13）
+fn impl_norm_inv(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
+  check_argc(args, 3, 3)
+  let p = num_arg(args, 0, ctx)
+  let m = num_arg(args, 1, ctx)
+  let sd = num_arg(args, 2, ctx)
+  if sd <= 0.0 {
+    raise Fail(Num)
+  }
+  num(m + sd * norm_inv(p))
+}
+
+///|
+/// NORM.S.INV、NORMSINV。
+fn impl_norm_s_inv(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
+  check_argc(args, 1, 1)
+  num(norm_inv(num_arg(args, 0, ctx)))
 }
 
 ///|

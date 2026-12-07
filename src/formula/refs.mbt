@@ -28,16 +28,6 @@ fn ref_sheet(sheet : String?) -> RefSheet {
 }
 
 ///|
-/// 値が、参照の先のセルのほかに、計算する時点の状態で変わる関数。これを含む式は毎回計算する。
-/// INDIRECT は、文字から作る参照の先が式から読めないので入れる（Excel も揮発性として扱う）。
-/// CELL は reference を省くと式のあるセルの情報を返すが、Excel に合わせて入れる。
-/// OFFSET は Excel では揮発性だが、ここでは入れない。参照の先は引数の値だけで決まるので、
-/// 評価で決まった範囲を依存として覚えれば足りる（has_dynamic_refs と Env の dynamic_ref）。
-let volatile_functions : Array[String] = [
-  "INDIRECT", "TODAY", "NOW", "RAND", "RANDBETWEEN", "RANDARRAY", "CELL", "INFO",
-]
-
-///|
 /// 式の部分の式を、前から順に全部たどる。書かれたとおりに決まる交差（static_intersection）の中には入らない。
 /// 中は参照だけなので、関数や名前を探す使い道では何も落ちない。参照を集める使い道では、両側の範囲でなく重なりを
 /// 依存にする（`=SUM(A1:C3 B:B)` を B5 に書いても、B5 を読まないので循環にしない）。
@@ -137,12 +127,12 @@ fn Expr::each_node_reading(
 }
 
 ///|
-/// 関数 name の i 番目（0 から）の引数が、参照の位置だけを使い、値を読まないか。
+/// 関数 name の i 番目（0 から）の引数が、参照の位置だけを使い、値を読まないか（FnSpec の position_args）。
 fn position_only(name : String, args : Array[Expr], i : Int32) -> Bool {
-  match name {
-    "OFFSET" | "INDEX" | "ISREF" => i == 0
-    "ROW" | "COLUMN" | "ROWS" | "COLUMNS" | "AREAS" | "SHEETS" => true
-    "CELL" =>
+  match registry().get(name) {
+    Some({ position_args: First, .. }) => i == 0
+    Some({ position_args: All, .. }) => true
+    Some({ position_args: CellInfo, .. }) =>
       i == 1 && !(args.get(0) is Some(Text(t)) && t.to_lower() == "contents")
     _ => false
   }
@@ -316,28 +306,42 @@ pub fn Expr::sheet_names(self : Expr) -> Array[(String, String)] {
 }
 
 ///|
-/// Excel が揮発性とする関数。Excel と同じく、ブックを開いたときに、保存された値を捨てて計算し直す
-/// （Calc::recalc_missing）。volatile_functions に、xcel が評価で決まる参照として依存に覚える OFFSET を足したもの。
-/// 根拠: Excel の再計算の文書の「The following Excel functions are volatile」の一覧（NOW、TODAY、RANDBETWEEN、OFFSET、
-/// INDIRECT、引数によって INFO、CELL、SUMIF）（https://learn.microsoft.com/en-us/office/client-developer/excel/excel-recalculation 、
-/// 2026-12-06 に読んだ）。RAND と RANDARRAY は一覧に無いが、volatile_functions にあるので開いたときも計算し直す。
-/// FIXME: SUMIF が引数によって揮発性になる条件は文書に無く、入れていない。INFO と CELL は引数に依らず入れている
-let excel_volatile_functions : Array[String] = [..volatile_functions, "OFFSET"]
+/// Excel が揮発性とする関数の名前の控え。初めて引いたときに registry から作る。
+/// WHY 控える: text_may_be_excel_volatile は開くときに式のセルごとに呼ばれる。毎回 registry の全部をたどる形は、レビューで
+/// release の 10 万回を測ると、前の 9 件の配列の約 10 倍（24 ms と 233 ms）遅かった（2026-12-07）
+let excel_volatile_cache : Ref[Array[String]?] = Ref(None)
+
+///|
+/// Excel が揮発性とする関数の名前（Volatility::is_excel_volatile）。
+fn excel_volatile_names() -> Array[String] {
+  if excel_volatile_cache.val is Some(ns) {
+    return ns
+  }
+  let ns = registry()
+    .values()
+    .filter(s => s.volatility.is_excel_volatile())
+    .map(s => s.name)
+    .collect()
+  excel_volatile_cache.val = Some(ns)
+  ns
+}
 
 ///|
 /// 式の文字が、Excel が揮発性とする関数の名前を含みうるか。式を読まずに綴りで粗く見る（大文字小文字を問わない）。
 /// 名前やシート名に同じ綴りがあっても true になる。false なら、その式は Excel が揮発性とする関数を使わない。
 pub fn text_may_be_excel_volatile(text : String) -> Bool {
   let t = text.to_upper()
-  excel_volatile_functions.iter().any(f => t.contains(f))
+  excel_volatile_names().iter().any(f => t.contains(f))
 }
 
 ///|
-/// 式が、Excel が揮発性とする関数（excel_volatile_functions）を含むか。
+/// 式が、Excel が揮発性とする関数（Volatility::is_excel_volatile）を含むか。
 pub fn Expr::is_excel_volatile(self : Expr) -> Bool {
   let mut v = false
   self.each_node(e => {
-    if e is Call(name, _) && excel_volatile_functions.contains(name) {
+    if e is Call(name, _) &&
+      registry().get(name) is Some(s) &&
+      s.volatility.is_excel_volatile() {
       v = true
     }
   })
@@ -345,11 +349,12 @@ pub fn Expr::is_excel_volatile(self : Expr) -> Bool {
 }
 
 ///|
-/// 式が揮発性の関数を含むか。
+/// 式が揮発性の関数（FnSpec の volatility が Always）を含むか。
 pub fn Expr::is_volatile(self : Expr) -> Bool {
   let mut v = false
   self.each_node(e => {
-    if e is Call(name, _) && volatile_functions.contains(name) {
+    if e is Call(name, _) &&
+      registry().get(name) is Some({ volatility: Always, .. }) {
       v = true
     }
   })
@@ -374,15 +379,10 @@ fn is_dynamic_ref(e : Expr) -> Bool {
 }
 
 ///|
-/// 参照を返しうる関数。単一の値として使うと、範囲は暗黙の交差になり、交わらなければ #VALUE! になる。
-let reference_functions : Array[String] = [
-  "OFFSET", "INDEX", "INDIRECT", "XLOOKUP", "CHOOSE", "ANCHORARRAY",
-]
-
-///|
 /// 式のいちばん外側が、参照を返しうる関数の呼び出しか。
 pub fn Expr::may_return_reference(self : Expr) -> Bool {
-  self is Call(name, _) && reference_functions.contains(name)
+  self is Call(name, _) &&
+  registry().get(name) is Some({ returns_ref: true, .. })
 }
 
 ///|

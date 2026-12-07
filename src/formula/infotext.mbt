@@ -3,297 +3,415 @@
 /// 情報（型とエラーの種類）、検索と参照（行と列の入れ替え、セルの番地の文字）の関数。
 
 ///|
-/// infotext.mbt の関数を呼ぶ。名前が無ければ None。
-fn dispatch_info(
-  name : String,
-  args : Array[Expr],
-  ctx : Ctx,
-) -> Val? raise Fail {
-  let v = match name {
+/// infotext.mbt の関数の仕様。
+fn info_specs() -> Array[FnSpec] {
+  [
     // 根拠: ISFORMULA の文書「reference は、セルの参照か、式か、セルを指す名前。参照でなければ #VALUE!」
     // （https://support.microsoft.com/en-us/office/isformula-function-e4d1355f-7121-4ef2-801e-3839bfd6b1e5）。
     // 範囲は左上のセルを見る。FIXME: 範囲の左上を見ること、こぼした値のセルを偽にすることは、実機で確かめていない
-    "ISFORMULA" => {
-      check_argc(args, 1, 1)
-      let (s, r) = ref_arg(args, 0, ctx)
-      Scalar(Bool((ctx.env.cell_formula)(s, r.start) is Some(_)))
-    }
+    spec(
+      "ISFORMULA",
+      Documented(["reference"]),
+      Native((args, ctx) => {
+        check_argc(args, 1, 1)
+        let (s, r) = ref_arg(args, 0, ctx)
+        Scalar(Bool((ctx.env.cell_formula)(s, r.start) is Some(_)))
+      }),
+      prefix=Xlfn,
+    ),
     // 根拠: FORMULATEXT の文書「式の入っていないセルを指せば #N/A」
     // （https://support.microsoft.com/en-us/office/formulatext-function-0a786771-54fd-4ae2-96ee-09cda35439c8）。
     // 範囲は左上のセルを見る。画面の綴り（display_formula）で、先頭に = を付ける。
     // FIXME: 配列数式の { } は付けていない。空白と大文字小文字は、書いたとおりでなく、読んだ式を書き直した綴りになる
-    "FORMULATEXT" => {
-      check_argc(args, 1, 1)
-      let (s, r) = ref_arg(args, 0, ctx)
-      match (ctx.env.cell_formula)(s, r.start) {
-        Some(e) => Scalar(Text("=" + display_formula(e.to_formula())))
-        None => raise Fail(NA)
-      }
-    }
+    spec(
+      "FORMULATEXT",
+      Documented(["reference"]),
+      Native((args, ctx) => {
+        check_argc(args, 1, 1)
+        let (s, r) = ref_arg(args, 0, ctx)
+        match (ctx.env.cell_formula)(s, r.start) {
+          Some(e) => Scalar(Text("=" + display_formula(e.to_formula())))
+          None => raise Fail(NA)
+        }
+      }),
+      prefix=Xlfn,
+    ),
     // 根拠: PHONETIC の文書「reference が範囲なら、左上のセルのふりがな。離れたセルの範囲なら #N/A」
     // （https://support.microsoft.com/en-us/office/phonetic-function-9a329dac-0c0f-42f8-9a55-639086988554）。
     // 読みの無いセルは文字そのもの、文字でない値は空の文字列にする。
     // FIXME: 読みの無いセルと数のセルの結果、範囲の左上だけを見ること（範囲の文字をつなぐという記事もある）は、実機で確かめていない
-    "PHONETIC" => {
-      check_argc(args, 1, 1)
-      match eval(args[0], ctx) {
-        Ref(s, r) =>
-          match (ctx.env.cell_phonetic)(s, r.start) {
-            Some(p) => Scalar(Text(p))
-            None =>
-              match (ctx.env.get_cell)(s, r.start) {
-                Text(t) => Scalar(Text(t))
-                Error(e) => raise Fail(e)
-                _ => Scalar(Text(""))
-              }
-          }
-        Refs(_, _) | Ref3d(_, _) => raise Fail(NA)
-        v => Scalar(Text(to_text(need(scalar(v, ctx)))))
-      }
-    }
-    // 根拠: SHEET の文書「value を省くと式のあるシートの番号。正しい参照でなければ #REF!、正しいシート名でなければ #N/A」
-    // （https://support.microsoft.com/en-us/office/sheet-function-44718b6f-8b87-47a1-a9d6-b701c06cff24）。
-    // FIXME: グラフのシートなどのワークシートでないシートも数えるが、ブックのモデルはワークシートだけを持つ。
-    // 文字でも参照でもない値（数など）は、その文字の名前のシートとして探す（実機で確かめていない）
-    "SHEET" => {
-      check_argc(args, 0, 1)
-      let name = if absent(args, 0) {
-        ctx.env.sheet
-      } else {
+    // 引数の名前は https://support.microsoft.com/en-us/office/phonetic-function-9a329dac-0c0f-42f8-9a55-639086988554 の Syntax
+    spec(
+      "PHONETIC",
+      Documented(["reference"]),
+      Native((args, ctx) => {
+        check_argc(args, 1, 1)
         match eval(args[0], ctx) {
-          Ref(s, _) => s
-          Scalar(Error(e)) => raise Fail(e)
-          v => to_text(need(scalar(v, ctx)))
+          Ref(s, r) =>
+            match (ctx.env.cell_phonetic)(s, r.start) {
+              Some(p) => Scalar(Text(p))
+              None =>
+                match (ctx.env.get_cell)(s, r.start) {
+                  Text(t) => Scalar(Text(t))
+                  Error(e) => raise Fail(e)
+                  _ => Scalar(Text(""))
+                }
+            }
+          Refs(_, _) | Ref3d(_, _) => raise Fail(NA)
+          v => Scalar(Text(to_text(need(scalar(v, ctx)))))
         }
-      }
-      let names = (ctx.env.sheet_names)()
-      match names.search_by(n => n.to_lower() == name.to_lower()) {
-        Some(i) => num((i + 1).to_double())
-        None => raise Fail(NA)
-      }
-    }
+      }),
+    ),
+    spec("SHEET", Documented(["[value]"]), Native(impl_sheet), prefix=Xlfn),
     // 根拠: SHEETS の文書「reference を省くとブックのシートの数。正しい値でなければ #REF!」
     // （https://support.microsoft.com/en-us/office/sheets-function-770515eb-e1e8-45ce-8066-b557e5e4b80b）。
     // 3D 参照は並びのシートの数（文書の例「Sheet2 と Sheet3 を含む 3D 参照の名前 My3DRef で 2」）。
-    "SHEETS" => {
-      check_argc(args, 0, 1)
-      if absent(args, 0) {
-        num((ctx.env.sheet_names)().length().to_double())
-      } else {
-        match eval(args[0], ctx) {
-          Ref(_, _) => num(1.0)
-          Ref3d(sheets, _) => num(sheets.length().to_double())
-          Scalar(Error(e)) => raise Fail(e)
-          _ => raise Fail(Ref)
+    spec(
+      "SHEETS",
+      Documented(["[reference]"]),
+      Native((args, ctx) => {
+        check_argc(args, 0, 1)
+        if absent(args, 0) {
+          num((ctx.env.sheet_names)().length().to_double())
+        } else {
+          match eval(args[0], ctx) {
+            Ref(_, _) => num(1.0)
+            Ref3d(sheets, _) => num(sheets.length().to_double())
+            Scalar(Error(e)) => raise Fail(e)
+            _ => raise Fail(Ref)
+          }
         }
-      }
-    }
-    "WEEKNUM" => fn_weeknum(args, ctx)
-    "ISOWEEKNUM" => {
-      check_argc(args, 1, 1)
-      num(iso_week(date_serial_arg(args, 0, ctx)).to_double())
-    }
-    "YEARFRAC" => fn_yearfrac(args, ctx)
+      }),
+      prefix=Xlfn,
+      position_args=All,
+    ),
+    spec(
+      "WEEKNUM",
+      Documented(["serial_number", "[return_type]"]),
+      Native((args, ctx) => fn_weeknum(args, ctx)),
+      toolpak=true,
+    ),
+    spec(
+      "ISOWEEKNUM",
+      Documented(["date"]),
+      Native((args, ctx) => {
+        check_argc(args, 1, 1)
+        num(iso_week(date_serial_arg(args, 0, ctx)).to_double())
+      }),
+      prefix=Xlfn,
+    ),
+    spec(
+      "YEARFRAC",
+      Documented(["start_date", "end_date", "[basis]"]),
+      Native((args, ctx) => fn_yearfrac(args, ctx)),
+      toolpak=true,
+    ),
     // 根拠: DAYS360 の文書（https://support.microsoft.com/en-us/office/days360-function-b9a509fd-49ef-407e-94df-0cbda5718c2a）
-    "DAYS360" => {
-      check_argc(args, 2, 3)
-      let s = date_of(date_serial_arg(args, 0, ctx))
-      let e = date_of(date_serial_arg(args, 1, ctx))
-      let euro = !absent(args, 2) && bool_arg(args, 2, ctx)
-      num(days360(s, e, euro).to_double())
-    }
+    spec(
+      "DAYS360",
+      Documented(["start_date", "end_date", "[method]"]),
+      Native((args, ctx) => {
+        check_argc(args, 2, 3)
+        let s = date_of(date_serial_arg(args, 0, ctx))
+        let e = date_of(date_serial_arg(args, 1, ctx))
+        let euro = !absent(args, 2) && bool_arg(args, 2, ctx)
+        num(days360(s, e, euro).to_double())
+      }),
+    ),
     // 根拠: TIMEVALUE の文書「日付の部分は無視する。0 から 0.99988426 の値」
     // （https://support.microsoft.com/en-us/office/timevalue-function-0b615c12-33d8-4431-bf3d-f3eb6d186645）
-    "TIMEVALUE" => {
-      check_argc(args, 1, 1)
-      match value_arg(args, 0, ctx) {
-        Text(s) =>
-          match parse_datetime_text(s.trim(chars=" ").to_owned(), ctx.env) {
-            Some(x) => num(x - x.floor())
-            None => raise Fail(Value)
-          }
-        _ => raise Fail(Value)
-      }
-    }
+    spec(
+      "TIMEVALUE",
+      Documented(["time_text"]),
+      Native((args, ctx) => {
+        check_argc(args, 1, 1)
+        match value_arg(args, 0, ctx) {
+          Text(s) =>
+            match parse_datetime_text(s.trim(chars=" ").to_owned(), ctx.env) {
+              Some(x) => num(x - x.floor())
+              None => raise Fail(Value)
+            }
+          _ => raise Fail(Value)
+        }
+      }),
+    ),
     // 根拠: CHAR の文書「1 から 255 の番号。文字はコンピューターの文字セット（Windows は ANSI）」
     // （https://support.microsoft.com/en-us/office/char-function-bbd249c8-b36e-4a91-8017-1c133f9b837a）
-    "CHAR" => {
-      check_argc(args, 1, 1)
-      let k = num_arg(args, 0, ctx).floor()
-      if k < 1.0 || k > 255.0 {
-        raise Fail(Value)
-      }
-      Scalar(Text(ansi_to_unicode(k.to_int()).unsafe_to_char().to_string()))
-    }
+    spec(
+      "CHAR",
+      Documented(["number"]),
+      Native((args, ctx) => {
+        check_argc(args, 1, 1)
+        let k = num_arg(args, 0, ctx).floor()
+        if k < 1.0 || k > 255.0 {
+          raise Fail(Value)
+        }
+        Scalar(Text(ansi_to_unicode(k.to_int()).unsafe_to_char().to_string()))
+      }),
+    ),
     // 根拠: CODE の文書「最初の文字の、コンピューターの文字セットでの番号」
     // （https://support.microsoft.com/en-us/office/code-function-c32b692b-2ed0-4a04-bdd9-75640144b928）
     // FIXME: Windows-1252 に無い文字（日本語など）は Unicode の番号を返している。日本語の Windows の Excel は
     // Shift_JIS の番号を返すとされるが、確かめていない
-    "CODE" => {
-      check_argc(args, 1, 1)
-      let s = text_arg(args, 0, ctx)
-      guard s.iter().next() is Some(c) else { raise Fail(Value) }
-      num(unicode_to_ansi(c.to_int()).to_double())
-    }
+    spec(
+      "CODE",
+      Documented(["text"]),
+      Native((args, ctx) => {
+        check_argc(args, 1, 1)
+        let s = text_arg(args, 0, ctx)
+        guard s.iter().next() is Some(c) else { raise Fail(Value) }
+        num(unicode_to_ansi(c.to_int()).to_double())
+      }),
+    ),
     // 根拠: CLEAN の文書「7 ビットの ASCII の 0 から 31 を外す。127 などは外さない」
     // （https://support.microsoft.com/en-us/office/clean-function-26f3d7c5-475f-4a9c-90e5-4b8ba987ba41）
-    "CLEAN" => {
-      check_argc(args, 1, 1)
-      let buf = StringBuilder()
-      for c in text_arg(args, 0, ctx) {
-        if c.to_int() >= 32 {
-          buf.write_char(c)
+    spec(
+      "CLEAN",
+      Documented(["text"]),
+      Native((args, ctx) => {
+        check_argc(args, 1, 1)
+        let buf = StringBuilder()
+        for c in text_arg(args, 0, ctx) {
+          if c.to_int() >= 32 {
+            buf.write_char(c)
+          }
         }
-      }
-      Scalar(Text(buf.to_string()))
-    }
+        Scalar(Text(buf.to_string()))
+      }),
+    ),
     // 根拠: REPLACE の文書（https://support.microsoft.com/en-us/office/replace-replaceb-functions-8d799074-2425-4a8a-84bc-82472868878a）。
     // start_num が 1 より小さいか num_chars が負なら #VALUE!（MID と同じにした。FIXME: 文書に無く、実機で確かめていない）
-    "REPLACE" => {
-      check_argc(args, 4, 4)
-      let s = text_arg(args, 0, ctx).to_array()
-      let start = int_arg(args, 1, ctx)
-      let count = int_arg(args, 2, ctx)
-      let by = text_arg(args, 3, ctx)
-      if start < 1 || count < 0 {
-        raise Fail(Value)
-      }
-      let from = @cmp.minimum(start - 1, s.length())
-      let to = @cmp.minimum(from + count, s.length())
-      Scalar(
-        Text(String::from_array(s[:from]) + by + String::from_array(s[to:])),
-      )
-    }
+    spec(
+      "REPLACE",
+      Documented(["old_text", "start_num", "num_chars", "new_text"]),
+      Native((args, ctx) => {
+        check_argc(args, 4, 4)
+        let s = text_arg(args, 0, ctx).to_array()
+        let start = int_arg(args, 1, ctx)
+        let count = int_arg(args, 2, ctx)
+        let by = text_arg(args, 3, ctx)
+        if start < 1 || count < 0 {
+          raise Fail(Value)
+        }
+        let from = @cmp.minimum(start - 1, s.length())
+        let to = @cmp.minimum(from + count, s.length())
+        Scalar(
+          Text(String::from_array(s[:from]) + by + String::from_array(s[to:])),
+        )
+      }),
+    ),
     // 根拠: T の文書「文字ならその文字、ほかは空の文字列」
     // （https://support.microsoft.com/en-us/office/t-function-fb83aeec-45e7-4924-af95-53e073541228）。
     // 普通の式のセルでは、範囲は暗黙の交差でなく左上のセルを見る（Excel が保存した値で確かめた）
-    "T" => {
-      check_argc(args, 1, 1)
-      let v = match eval(args[0], ctx) {
-        Ref(s, r) if !ctx.array => need(cell_value(ctx, s, r.start))
-        v => need(scalar(v, ctx, arg=args[0]))
-      }
-      match v {
-        Text(s) => Scalar(Text(s))
-        _ => Scalar(Text(""))
-      }
-    }
+    spec(
+      "T",
+      Documented(["value"]),
+      Native((args, ctx) => {
+        check_argc(args, 1, 1)
+        let v = match eval(args[0], ctx) {
+          Ref(s, r) if !ctx.array => need(cell_value(ctx, s, r.start))
+          v => need(scalar(v, ctx, arg=args[0]))
+        }
+        match v {
+          Text(s) => Scalar(Text(s))
+          _ => Scalar(Text(""))
+        }
+      }),
+    ),
     // 根拠: N の文書の表「数はその数、日付はシリアル値、TRUE は 1、FALSE は 0、エラー値はそのエラー値、ほかは 0」
     // （https://support.microsoft.com/en-us/office/n-function-a624cad1-3635-4208-b54a-29733d1278c9）
-    "N" => {
-      check_argc(args, 1, 1)
-      match value_arg(args, 0, ctx) {
-        Number(x) => num(x)
-        Bool(x) => num(if x { 1.0 } else { 0.0 })
-        _ => num(0.0)
-      }
-    }
+    spec(
+      "N",
+      Documented(["value"]),
+      Native((args, ctx) => {
+        check_argc(args, 1, 1)
+        match value_arg(args, 0, ctx) {
+          Number(x) => num(x)
+          Bool(x) => num(if x { 1.0 } else { 0.0 })
+          _ => num(0.0)
+        }
+      }),
+    ),
     // 根拠: UNICHAR の文書「0 か範囲の外の数は #VALUE!、サロゲートの半分は #N/A」
     // （https://support.microsoft.com/en-us/office/unichar-function-ffeb64f5-f131-44c6-b332-5cd72f0659b8）
-    "UNICHAR" => {
-      check_argc(args, 1, 1)
-      let k = num_arg(args, 0, ctx).floor()
-      if k < 1.0 || k > 1114111.0 {
-        raise Fail(Value)
-      }
-      let k = k.to_int()
-      if k >= 0xD800 && k <= 0xDFFF {
-        raise Fail(NA)
-      }
-      Scalar(Text(k.unsafe_to_char().to_string()))
-    }
+    spec(
+      "UNICHAR",
+      Documented(["number"]),
+      Native((args, ctx) => {
+        check_argc(args, 1, 1)
+        let k = num_arg(args, 0, ctx).floor()
+        if k < 1.0 || k > 1114111.0 {
+          raise Fail(Value)
+        }
+        let k = k.to_int()
+        if k >= 0xD800 && k <= 0xDFFF {
+          raise Fail(NA)
+        }
+        Scalar(Text(k.unsafe_to_char().to_string()))
+      }),
+      prefix=Xlfn,
+    ),
     // 根拠: UNICODE の文書（https://support.microsoft.com/en-us/office/unicode-function-adb74aaa-a2a5-4dde-aff6-966e4e81f16f）
-    "UNICODE" => {
-      check_argc(args, 1, 1)
-      guard text_arg(args, 0, ctx).iter().next() is Some(c) else {
-        raise Fail(Value)
-      }
-      num(c.to_int().to_double())
-    }
+    spec(
+      "UNICODE",
+      Documented(["text"]),
+      Native((args, ctx) => {
+        check_argc(args, 1, 1)
+        guard text_arg(args, 0, ctx).iter().next() is Some(c) else {
+          raise Fail(Value)
+        }
+        num(c.to_int().to_double())
+      }),
+      prefix=Xlfn,
+    ),
     // 根拠: FIXED の文書「decimals を省くと 2。負なら小数点の左で丸める。no_commas が FALSE か省略なら桁区切りを付ける」
     // （https://support.microsoft.com/en-us/office/fixed-function-ffd5723c-324c-45e9-8b96-e41be2a8274a）
-    "FIXED" => {
-      check_argc(args, 1, 3)
-      let x = num_arg(args, 0, ctx)
-      let d = if absent(args, 1) { 2 } else { int_trunc(num_arg(args, 1, ctx)) }
-      if d > 127 {
-        raise Fail(Value)
-      }
-      let commas = absent(args, 2) || !bool_arg(args, 2, ctx)
-      Scalar(Text(fixed_text(x, d, commas)))
-    }
-    "NUMBERVALUE" => fn_numbervalue(args, ctx)
+    spec(
+      "FIXED",
+      Documented(["number", "[decimals]", "[no_commas]"]),
+      Native((args, ctx) => {
+        check_argc(args, 1, 3)
+        let x = num_arg(args, 0, ctx)
+        let d = if absent(args, 1) {
+          2
+        } else {
+          int_trunc(num_arg(args, 1, ctx))
+        }
+        if d > 127 {
+          raise Fail(Value)
+        }
+        let commas = absent(args, 2) || !bool_arg(args, 2, ctx)
+        Scalar(Text(fixed_text(x, d, commas)))
+      }),
+    ),
+    spec(
+      "NUMBERVALUE",
+      Documented(["Text", "[Decimal_separator]", "[Group_separator]"]),
+      Native((args, ctx) => fn_numbervalue(args, ctx)),
+      prefix=Xlfn,
+    ),
     // 根拠: IS 関数の文書「ISERR は #N/A のほかのエラー値、ISNONTEXT は文字でないもの（空のセルも）、ISREF は参照」
     // （https://support.microsoft.com/en-us/office/is-functions-0f2d7971-6019-40a0-a171-f2d869135665）
-    "ISERR" => is_fn(args, ctx, v => v is Error(e) && e != NA)
-    "ISNONTEXT" => is_fn(args, ctx, v => !(v is Text(_)))
-    "ISREF" => {
-      check_argc(args, 1, 1)
-      let r = eval(args[0], ctx)
-      // FIXME: 範囲の和と 3D 参照を TRUE にしたのは文書に無い（参照の集まりなので参照とみなした）
-      Scalar(Bool(r is (Ref(_, _) | Refs(_, _) | Ref3d(_, _))))
-    }
+    spec(
+      "ISERR",
+      Documented(["value"]),
+      Native((args, ctx) => is_fn(args, ctx, v => v is Error(e) && e != NA)),
+    ),
+    spec(
+      "ISNONTEXT",
+      Documented(["value"]),
+      Native((args, ctx) => is_fn(args, ctx, v => !(v is Text(_)))),
+    ),
+    spec(
+      "ISREF",
+      Documented(["value"]),
+      Native((args, ctx) => {
+        check_argc(args, 1, 1)
+        let r = eval(args[0], ctx)
+        // FIXME: 範囲の和と 3D 参照を TRUE にしたのは文書に無い（参照の集まりなので参照とみなした）
+        Scalar(Bool(r is (Ref(_, _) | Refs(_, _) | Ref3d(_, _))))
+      }),
+      position_args=First,
+    ),
     // 根拠: TYPE の文書の表「数 1、文字 2、論理値 4、エラー値 16、配列 64、複合データ 128」
     // （https://support.microsoft.com/en-us/office/type-function-45b4e688-4bc3-48b3-a105-ffa892995899）
-    "TYPE" => {
-      check_argc(args, 1, 1)
-      let v = eval(args[0], ctx)
-      let t = match v {
-        Arr(_) => 64
-        Lambda(_) => 128
-        // FIXME: 複数のセルの参照を 64 にしている。文書に無く、実機で確かめていない
-        Ref(_, r) if r.start != r.end => 64
-        _ => {
-          let x : @core.Value = scalar(v, ctx) catch {
-            Fail(e) => Error(e)
-            Lift(_, _) => Error(Value)
-          }
-          match x {
-            Number(_) | Empty => 1
-            Text(_) => 2
-            Bool(_) => 4
-            Error(_) => 16
+    spec(
+      "TYPE",
+      Documented(["value"]),
+      Native((args, ctx) => {
+        check_argc(args, 1, 1)
+        let v = eval(args[0], ctx)
+        let t = match v {
+          Arr(_) => 64
+          Lambda(_) => 128
+          // FIXME: 複数のセルの参照を 64 にしている。文書に無く、実機で確かめていない
+          Ref(_, r) if r.start != r.end => 64
+          _ => {
+            let x : @core.Value = scalar(v, ctx) catch {
+              Fail(e) => Error(e)
+              Lift(_, _) => Error(Value)
+            }
+            match x {
+              Number(_) | Empty => 1
+              Text(_) => 2
+              Bool(_) => 4
+              Error(_) => 16
+            }
           }
         }
-      }
-      num(t.to_double())
-    }
+        num(t.to_double())
+      }),
+    ),
     // 根拠: ERROR.TYPE の文書の表「#NULL! 1、#DIV/0! 2、#VALUE! 3、#REF! 4、#NAME? 5、#NUM! 6、#N/A 7、ほかは #N/A」
     // （https://support.microsoft.com/en-us/office/error-type-function-10958677-7c8d-44f7-ae77-b9a9ee6eefaa）
     // FIXME: #SPILL! の 9 と #CALC! の 14 は文書の表に無く、実機で確かめていない
-    "ERROR.TYPE" => {
-      check_argc(args, 1, 1)
-      match arg_value(args[0], ctx) {
-        Error(e) =>
-          num(
-            (match e {
-              Null => 1
-              Div0 => 2
-              Value => 3
-              Ref => 4
-              Name => 5
-              Num => 6
-              NA => 7
-              Spill => 9
-              Calc => 14
-            }).to_double(),
-          )
-        _ => raise Fail(NA)
-      }
-    }
+    spec(
+      "ERROR.TYPE",
+      Documented(["error_val"]),
+      Native((args, ctx) => {
+        check_argc(args, 1, 1)
+        match arg_value(args[0], ctx) {
+          Error(e) =>
+            num(
+              (match e {
+                Null => 1
+                Div0 => 2
+                Value => 3
+                Ref => 4
+                Name => 5
+                Num => 6
+                NA => 7
+                Spill => 9
+                Calc => 14
+              }).to_double(),
+            )
+          _ => raise Fail(NA)
+        }
+      }),
+    ),
     // 根拠: TRANSPOSE の文書「縦の範囲を横に、横を縦にする。元の 1 行目が新しい 1 列目」
     // （https://support.microsoft.com/en-us/office/transpose-function-ed039415-ed8a-4a81-93e9-4b6dfac76027）
-    "TRANSPOSE" => {
-      check_argc(args, 1, 1)
-      let g = grid_arg(args, 0, ctx)
-      let h = g.length()
-      let w = g[0].length()
-      Arr(Array::makei(w, j => Array::makei(h, i => g[i][j])))
+    spec(
+      "TRANSPOSE",
+      Documented(["array"]),
+      Native((args, ctx) => {
+        check_argc(args, 1, 1)
+        let g = grid_arg(args, 0, ctx)
+        let h = g.length()
+        let w = g[0].length()
+        Arr(Array::makei(w, j => Array::makei(h, i => g[i][j])))
+      }),
+    ),
+    spec(
+      "ADDRESS",
+      Documented(["row_num", "column_num", "[abs_num]", "[a1]", "[sheet_text]"]),
+      Native((args, ctx) => fn_address(args, ctx)),
+    ),
+  ]
+}
+
+///|
+/// SHEET。
+/// 根拠: SHEET の文書「value を省くと式のあるシートの番号。正しい参照でなければ #REF!、正しいシート名でなければ #N/A」
+/// （https://support.microsoft.com/en-us/office/sheet-function-44718b6f-8b87-47a1-a9d6-b701c06cff24）。
+/// FIXME: グラフのシートなどのワークシートでないシートも数えるが、ブックのモデルはワークシートだけを持つ。
+/// 文字でも参照でもない値（数など）は、その文字の名前のシートとして探す（実機で確かめていない）
+fn impl_sheet(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
+  check_argc(args, 0, 1)
+  let name = if absent(args, 0) {
+    ctx.env.sheet
+  } else {
+    match eval(args[0], ctx) {
+      Ref(s, _) => s
+      Scalar(Error(e)) => raise Fail(e)
+      v => to_text(need(scalar(v, ctx)))
     }
-    "ADDRESS" => fn_address(args, ctx)
-    _ => return None
   }
-  Some(v)
+  let names = (ctx.env.sheet_names)()
+  match names.search_by(n => n.to_lower() == name.to_lower()) {
+    Some(i) => num((i + 1).to_double())
+    None => raise Fail(NA)
+  }
 }
 
 ///|

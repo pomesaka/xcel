@@ -14,27 +14,75 @@
 /// 空でない条件のセルがあれば #VALUE! にする。セルの式を見られないため。
 
 ///|
-/// database.mbt の関数を呼ぶ。名前が無ければ None。
-fn dispatch_database(
-  name : String,
-  args : Array[Expr],
-  ctx : Ctx,
-) -> Val? raise Fail {
-  let code = match name {
-    "DAVERAGE" => 1
-    "DCOUNT" => 2
-    "DCOUNTA" => 3
-    "DMAX" => 4
-    "DMIN" => 5
-    "DPRODUCT" => 6
-    "DSTDEV" => 7
-    "DSTDEVP" => 8
-    "DSUM" => 9
-    "DVAR" => 10
-    "DVARP" => 11
-    "DGET" => 0
-    _ => return None
-  }
+/// database.mbt の関数の仕様。code は aggregate_values の番号で、0 は DGET。
+fn database_specs() -> Array[FnSpec] {
+  [
+    spec(
+      "DAVERAGE",
+      Documented(["database", "field", "criteria"]),
+      Native((args, ctx) => database(1, args, ctx)),
+    ),
+    spec(
+      "DCOUNT",
+      Documented(["database", "field", "criteria"]),
+      Native((args, ctx) => database(2, args, ctx)),
+    ),
+    spec(
+      "DCOUNTA",
+      Documented(["database", "field", "criteria"]),
+      Native((args, ctx) => database(3, args, ctx)),
+    ),
+    spec(
+      "DMAX",
+      Documented(["database", "field", "criteria"]),
+      Native((args, ctx) => database(4, args, ctx)),
+    ),
+    spec(
+      "DMIN",
+      Documented(["database", "field", "criteria"]),
+      Native((args, ctx) => database(5, args, ctx)),
+    ),
+    spec(
+      "DPRODUCT",
+      Documented(["database", "field", "criteria"]),
+      Native((args, ctx) => database(6, args, ctx)),
+    ),
+    spec(
+      "DSTDEV",
+      Documented(["database", "field", "criteria"]),
+      Native((args, ctx) => database(7, args, ctx)),
+    ),
+    spec(
+      "DSTDEVP",
+      Documented(["database", "field", "criteria"]),
+      Native((args, ctx) => database(8, args, ctx)),
+    ),
+    spec(
+      "DSUM",
+      Documented(["database", "field", "criteria"]),
+      Native((args, ctx) => database(9, args, ctx)),
+    ),
+    spec(
+      "DVAR",
+      Documented(["database", "field", "criteria"]),
+      Native((args, ctx) => database(10, args, ctx)),
+    ),
+    spec(
+      "DVARP",
+      Documented(["database", "field", "criteria"]),
+      Native((args, ctx) => database(11, args, ctx)),
+    ),
+    spec(
+      "DGET",
+      Documented(["database", "field", "criteria"]),
+      Native((args, ctx) => database(0, args, ctx)),
+    ),
+  ]
+}
+
+///|
+/// データベースの関数の本体。
+fn database(code : Int32, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
   check_argc(args, 3, 3)
   let db = grid_arg(args, 0, ctx)
   let crit = grid_arg(args, 2, ctx)
@@ -42,22 +90,20 @@ fn dispatch_database(
   // DCOUNT と DCOUNTA は field を省ける。省けば当たった行を数える
   if absent(args, 1) {
     if code == 2 || code == 3 {
-      return Some(num(matched.length().to_double()))
+      return num(matched.length().to_double())
     }
     raise Fail(Value)
   }
   let col = db_field(db, value_arg(args, 1, ctx))
   let vals = matched.map(i => db[i][col])
   if code == 0 {
-    return Some(
-      match vals {
-        [] => raise Fail(Value)
-        [v] => Scalar(v)
-        _ => raise Fail(Num)
-      },
-    )
+    return match vals {
+      [] => raise Fail(Value)
+      [v] => Scalar(v)
+      _ => raise Fail(Num)
+    }
   }
-  Some(num(aggregate_values(code, vals, false, None)))
+  num(aggregate_values(code, vals, false, None))
 }
 
 ///|
