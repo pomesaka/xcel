@@ -8,103 +8,103 @@ fn engineering_specs() -> Array[FnSpec] {
     spec(
       "BIN2DEC",
       Documented(["number"]),
-      (args, ctx) => impl_bin2dec(from=2, args, ctx),
+      (args, ctx) => fn_bin2dec(from=2, args, ctx),
       toolpak=true,
     ),
     spec(
       "OCT2DEC",
       Documented(["number"]),
-      (args, ctx) => impl_bin2dec(from=8, args, ctx),
+      (args, ctx) => fn_bin2dec(from=8, args, ctx),
       toolpak=true,
     ),
     spec(
       "HEX2DEC",
       Documented(["number"]),
-      (args, ctx) => impl_bin2dec(from=16, args, ctx),
+      (args, ctx) => fn_bin2dec(from=16, args, ctx),
       toolpak=true,
     ),
     spec(
       "BIN2OCT",
       Documented(["number", "[places]"]),
-      (args, ctx) => impl_bin2oct(from=2, to=8, args, ctx),
+      (args, ctx) => fn_bin2oct(from=2, to=8, args, ctx),
       toolpak=true,
     ),
     spec(
       "BIN2HEX",
       Documented(["number", "[places]"]),
-      (args, ctx) => impl_bin2oct(from=2, to=16, args, ctx),
+      (args, ctx) => fn_bin2oct(from=2, to=16, args, ctx),
       toolpak=true,
     ),
     spec(
       "OCT2BIN",
       Documented(["number", "[places]"]),
-      (args, ctx) => impl_bin2oct(from=8, to=2, args, ctx),
+      (args, ctx) => fn_bin2oct(from=8, to=2, args, ctx),
       toolpak=true,
     ),
     spec(
       "OCT2HEX",
       Documented(["number", "[places]"]),
-      (args, ctx) => impl_bin2oct(from=8, to=16, args, ctx),
+      (args, ctx) => fn_bin2oct(from=8, to=16, args, ctx),
       toolpak=true,
     ),
     spec(
       "HEX2BIN",
       Documented(["number", "[places]"]),
-      (args, ctx) => impl_bin2oct(from=16, to=2, args, ctx),
+      (args, ctx) => fn_bin2oct(from=16, to=2, args, ctx),
       toolpak=true,
     ),
     spec(
       "HEX2OCT",
       Documented(["number", "[places]"]),
-      (args, ctx) => impl_bin2oct(from=16, to=8, args, ctx),
+      (args, ctx) => fn_bin2oct(from=16, to=8, args, ctx),
       toolpak=true,
     ),
     spec(
       "DEC2BIN",
       Documented(["number", "[places]"]),
-      (args, ctx) => impl_bin2oct(from=10, to=2, args, ctx),
+      (args, ctx) => fn_bin2oct(from=10, to=2, args, ctx),
       toolpak=true,
     ),
     spec(
       "DEC2OCT",
       Documented(["number", "[places]"]),
-      (args, ctx) => impl_bin2oct(from=10, to=8, args, ctx),
+      (args, ctx) => fn_bin2oct(from=10, to=8, args, ctx),
       toolpak=true,
     ),
     spec(
       "DEC2HEX",
       Documented(["number", "[places]"]),
-      (args, ctx) => impl_bin2oct(from=10, to=16, args, ctx),
+      (args, ctx) => fn_bin2oct(from=10, to=16, args, ctx),
       toolpak=true,
     ),
     spec(
       "BITAND",
       Documented(["number1", "number2"]),
-      (args, ctx) => impl_bitand(And, args, ctx),
+      (args, ctx) => fn_bitand(And, args, ctx),
       prefix=Xlfn,
     ),
     spec(
       "BITOR",
       Documented(["number1", "number2"]),
-      (args, ctx) => impl_bitand(Or, args, ctx),
+      (args, ctx) => fn_bitand(Or, args, ctx),
       prefix=Xlfn,
     ),
     spec(
       "BITXOR",
       Documented(["number1", "number2"]),
-      (args, ctx) => impl_bitand(Xor, args, ctx),
+      (args, ctx) => fn_bitand(Xor, args, ctx),
       prefix=Xlfn,
     ),
     spec(
       "BITLSHIFT",
       Documented(["number", "shift_amount"]),
-      (args, ctx) => impl_bitlshift(is_bitlshift=true, args, ctx),
+      (args, ctx) => fn_bitlshift(is_bitlshift=true, args, ctx),
       prefix=Xlfn,
     ),
     spec(
       "BITRSHIFT",
       Documented(["number", "shift_amount"]),
-      (args, ctx) => impl_bitlshift(is_bitlshift=false, args, ctx),
+      (args, ctx) => fn_bitlshift(is_bitlshift=false, args, ctx),
       prefix=Xlfn,
     ),
     // 根拠: DELTA の文書「number2 を省くと 0。等しければ 1、違えば 0。数でなければ #VALUE!」
@@ -158,14 +158,8 @@ fn engineering_specs() -> Array[FnSpec] {
       prefix=Xlfn,
       toolpak=true,
     ),
-    spec("ERFC", Documented(["x"]), impl_erfc, toolpak=true),
-    spec(
-      "ERFC.PRECISE",
-      Documented(["x"]),
-      impl_erfc,
-      prefix=Xlfn,
-      toolpak=true,
-    ),
+    spec("ERFC", Documented(["x"]), fn_erfc, toolpak=true),
+    spec("ERFC.PRECISE", Documented(["x"]), fn_erfc, prefix=Xlfn, toolpak=true),
     spec(
       "CONVERT",
       Documented(["number", "from_unit", "to_unit"]),
@@ -177,13 +171,13 @@ fn engineering_specs() -> Array[FnSpec] {
 
 ///|
 /// BIN2DEC、OCT2DEC、HEX2DEC。
-fn impl_bin2dec(from~ : Int32, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
+fn fn_bin2dec(from~ : Int32, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
   num(radix_arg(args, 0, ctx, from).to_double())
 }
 
 ///|
 /// BIN2OCT、BIN2HEX、OCT2BIN、OCT2HEX、HEX2BIN、HEX2OCT、DEC2BIN、DEC2OCT、DEC2HEX。
-fn impl_bin2oct(
+fn fn_bin2oct(
   from~ : Int32,
   to~ : Int32,
   args : Array[Expr],
@@ -212,7 +206,7 @@ priv enum BitOp {
 }
 
 ///|
-fn impl_bitand(op : BitOp, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
+fn fn_bitand(op : BitOp, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
   let a = bit_operand(num_arg(args, 0, ctx))
   let b = bit_operand(num_arg(args, 1, ctx))
   let r = match op {
@@ -229,7 +223,7 @@ fn impl_bitand(op : BitOp, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
 /// 超えれば #NUM!。負の shift_amount は逆の向きにずらす」
 /// （https://support.microsoft.com/en-us/office/bitlshift-function-c55bb27e-cacd-4c7c-b258-d80861a03c9c 、2026-12-06 に読んだ）。
 /// FIXME: 結果の上限は文書に無い。左へずらした結果は (2^48)-1 を超えても返す（BITLSHIFT(1,53) は 2^53）
-fn impl_bitlshift(
+fn fn_bitlshift(
   is_bitlshift~ : Bool,
   args : Array[Expr],
   ctx : Ctx,
@@ -255,7 +249,7 @@ fn impl_bitlshift(
 
 ///|
 /// ERFC、ERFC.PRECISE。
-fn impl_erfc(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
+fn fn_erfc(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
   num(erfc(num_arg(args, 0, ctx)))
 }
 

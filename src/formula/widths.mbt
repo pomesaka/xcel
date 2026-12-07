@@ -182,21 +182,21 @@ fn bytes_specs() -> Array[FnSpec] {
     spec("ASC", Documented(["text"]), (args, ctx) => {
       Scalar(Text(asc_text(text_arg(args, 0, ctx))))
     }),
-    spec("DBCS", Documented(["text"]), impl_dbcs),
-    spec("JIS", Documented(["text"]), impl_dbcs),
+    spec("DBCS", Documented(["text"]), fn_dbcs),
+    spec("JIS", Documented(["text"]), fn_dbcs),
     // 根拠: LEN と LENB の文書（https://support.microsoft.com/en-us/office/len-lenb-functions-29236f94-cedc-429d-affd-b5e33d2c67cb）
-    spec("LENB", Unchecked, (args, ctx) => {
-      check_argc(args, 1, 1)
+    spec("LENB", Undocumented(1, 1), (args, ctx) => {
       num(byte_length(text_arg(args, 0, ctx)).to_double())
     }),
-    spec("LEFTB", Unchecked, (args, ctx) => impl_leftb(is_leftb=true, args, ctx)),
-    spec("RIGHTB", Unchecked, (args, ctx) => {
-      impl_leftb(is_leftb=false, args, ctx)
+    spec("LEFTB", Undocumented(1, 2), (args, ctx) => {
+      fn_leftb(is_leftb=true, args, ctx)
+    }),
+    spec("RIGHTB", Undocumented(1, 2), (args, ctx) => {
+      fn_leftb(is_leftb=false, args, ctx)
     }),
     // 根拠: MID と MIDB の文書「start_num が 1 より小さいか num_bytes が負なら #VALUE!、長さより大きければ ""」
     // （https://support.microsoft.com/office/mid-midb-functions-d5f9e25c-d7d6-472e-b568-4ecb12433028）
-    spec("MIDB", Unchecked, (args, ctx) => {
-      check_argc(args, 3, 3)
+    spec("MIDB", Undocumented(3, 3), (args, ctx) => {
       let s = text_arg(args, 0, ctx)
       let start = int_arg(args, 1, ctx)
       let n = int_arg(args, 2, ctx)
@@ -205,15 +205,16 @@ fn bytes_specs() -> Array[FnSpec] {
       }
       Scalar(Text(take_bytes(s, start - 1, n)))
     }),
-    spec("FINDB", Unchecked, (args, ctx) => fn_findb(is_search=false, args, ctx)),
-    spec("SEARCHB", Unchecked, (args, ctx) => {
+    spec("FINDB", Undocumented(2, 3), (args, ctx) => {
+      fn_findb(is_search=false, args, ctx)
+    }),
+    spec("SEARCHB", Undocumented(2, 3), (args, ctx) => {
       fn_findb(is_search=true, args, ctx)
     }),
     // 根拠: REPLACE と REPLACEB の文書
     // （https://support.microsoft.com/en-us/office/replace-replaceb-functions-8d799074-2425-4a8a-84bc-82472868878a）。
     // 前を start_num - 1 バイト、後ろを start_num + num_bytes バイト目から残す（切った 2 バイトの文字は take_bytes のとおり空白）
-    spec("REPLACEB", Unchecked, (args, ctx) => {
-      check_argc(args, 4, 4)
+    spec("REPLACEB", Undocumented(4, 4), (args, ctx) => {
       let s = text_arg(args, 0, ctx)
       let start = int_arg(args, 1, ctx)
       let count = int_arg(args, 2, ctx)
@@ -233,7 +234,7 @@ fn bytes_specs() -> Array[FnSpec] {
 /// DBCS、JIS。
 /// JIS は DBCS と同じ変換。根拠: 2 つの文書の説明と例が同じ（DBCS は上の asc-function の隣、JIS は
 /// https://support.microsoft.com/en-us/excel/functions/jis-function 、2026-12-06 に読んだ）
-fn impl_dbcs(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
+fn fn_dbcs(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
   Scalar(Text(dbcs_text(text_arg(args, 0, ctx))))
 }
 
@@ -241,12 +242,7 @@ fn impl_dbcs(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
 /// LEFTB、RIGHTB。
 /// 根拠: LEFT と LEFTB の文書「num_bytes を省くと 1。負なら #VALUE!」
 /// （https://support.microsoft.com/en-us/office/left-leftb-functions-9203d2d2-7960-479b-84c6-1ea52b99640c）
-fn impl_leftb(
-  is_leftb~ : Bool,
-  args : Array[Expr],
-  ctx : Ctx,
-) -> Val raise Fail {
-  check_argc(args, 1, 2)
+fn fn_leftb(is_leftb~ : Bool, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
   let s = text_arg(args, 0, ctx)
   let n = to_int(opt_num(args, 1, 1.0, ctx))
   if n < 0 {
@@ -271,7 +267,6 @@ fn impl_leftb(
 /// SEARCH と SEARCHB の文書（https://support.microsoft.com/en-us/office/search-searchb-functions-9ab04538-0e55-4719-a72e-b6f54513b495）。
 /// FIXME: start_num が 2 バイトの文字の 2 バイト目を指すときは、その文字から探す。実機で確かめていない
 fn fn_findb(is_search~ : Bool, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
-  check_argc(args, 2, 3)
   let pattern = text_arg(args, 0, ctx)
   let within = text_arg(args, 1, ctx)
   let start = to_int(opt_num(args, 2, 1.0, ctx))

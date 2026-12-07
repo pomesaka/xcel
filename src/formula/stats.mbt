@@ -9,49 +9,49 @@ fn stats_specs() -> Array[FnSpec] {
     spec(
       "VAR.S",
       Documented(["number1", "[number2]", "..."]),
-      impl_var_s,
+      fn_var_s,
       prefix=Xlfn,
     ),
     spec(
       "VAR",
       Documented(["number1", "[number2]", "..."]),
-      impl_var_s,
+      fn_var_s,
       accepts_3d=true,
     ),
     spec(
       "VAR.P",
       Documented(["number1", "[number2]", "..."]),
-      impl_var_p,
+      fn_var_p,
       prefix=Xlfn,
     ),
     spec(
       "VARP",
       Documented(["number1", "[number2]", "..."]),
-      impl_var_p,
+      fn_var_p,
       accepts_3d=true,
     ),
     spec(
       "STDEV.S",
       Documented(["number1", "[number2]", "..."]),
-      impl_stdev_s,
+      fn_stdev_s,
       prefix=Xlfn,
     ),
     spec(
       "STDEV",
       Documented(["number1", "[number2]", "..."]),
-      impl_stdev_s,
+      fn_stdev_s,
       accepts_3d=true,
     ),
     spec(
       "STDEV.P",
       Documented(["number1", "[number2]", "..."]),
-      impl_stdev_p,
+      fn_stdev_p,
       prefix=Xlfn,
     ),
     spec(
       "STDEVP",
       Documented(["number1", "[number2]", "..."]),
-      impl_stdev_p,
+      fn_stdev_p,
       accepts_3d=true,
     ),
     spec(
@@ -93,22 +93,22 @@ fn stats_specs() -> Array[FnSpec] {
     spec(
       "MAXA",
       Documented(["value1", "[value2]", "..."]),
-      (args, ctx) => impl_maxa(is_mina=false, args, ctx),
+      (args, ctx) => fn_maxa_mina(is_mina=false, args, ctx),
       accepts_3d=true,
     ),
     spec(
       "MINA",
       Documented(["value1", "[value2]", "..."]),
-      (args, ctx) => impl_maxa(is_mina=true, args, ctx),
+      (args, ctx) => fn_maxa_mina(is_mina=true, args, ctx),
       accepts_3d=true,
     ),
     spec(
       "MODE.SNGL",
       Documented(["number1", "[number2]", "..."]),
-      impl_mode_sngl,
+      fn_mode_sngl,
       prefix=Xlfn,
     ),
-    spec("MODE", Documented(["number1", "[number2]", "..."]), impl_mode_sngl),
+    spec("MODE", Documented(["number1", "[number2]", "..."]), fn_mode_sngl),
     spec(
       "MODE.MULT",
       Documented(["number1", "[number2]", "..."]),
@@ -133,10 +133,10 @@ fn stats_specs() -> Array[FnSpec] {
     spec(
       "PERCENTILE.INC",
       Documented(["array", "k"]),
-      impl_percentile_inc,
+      fn_percentile_inc,
       prefix=Xlfn,
     ),
-    spec("PERCENTILE", Documented(["array", "k"]), impl_percentile_inc),
+    spec("PERCENTILE", Documented(["array", "k"]), fn_percentile_inc),
     spec(
       "PERCENTILE.EXC",
       Documented(["array", "k"]),
@@ -149,10 +149,10 @@ fn stats_specs() -> Array[FnSpec] {
     spec(
       "QUARTILE.INC",
       Documented(["array", "quart"]),
-      impl_quartile_inc,
+      fn_quartile_inc,
       prefix=Xlfn,
     ),
-    spec("QUARTILE", Documented(["array", "quart"]), impl_quartile_inc),
+    spec("QUARTILE", Documented(["array", "quart"]), fn_quartile_inc),
     spec(
       "QUARTILE.EXC",
       Documented(["array", "quart"]),
@@ -169,13 +169,13 @@ fn stats_specs() -> Array[FnSpec] {
     spec(
       "PERCENTRANK.INC",
       Documented(["array", "x", "[significance]"]),
-      impl_percentrank_inc,
+      fn_percentrank_inc,
       prefix=Xlfn,
     ),
     spec(
       "PERCENTRANK",
       Documented(["array", "x", "[significance]"]),
-      impl_percentrank_inc,
+      fn_percentrank_inc,
     ),
     spec(
       "PERCENTRANK.EXC",
@@ -249,16 +249,16 @@ fn stats_specs() -> Array[FnSpec] {
       )
     }),
     spec("SKEW", Documented(["number1", "[number2]", "..."]), (args, ctx) => {
-      impl_skew(is_skew=true, args, ctx)
+      fn_skew(sample=true, args, ctx)
     }),
     spec(
       "SKEW.P",
       Documented(["number 1", "[number 2]", "..."]),
-      (args, ctx) => impl_skew(is_skew=false, args, ctx),
+      (args, ctx) => fn_skew(sample=false, args, ctx),
       prefix=Xlfn,
     ),
-    spec("CORREL", Documented(["array1", "array2"]), impl_correl),
-    spec("PEARSON", Documented(["array1", "array2"]), impl_correl),
+    spec("CORREL", Documented(["array1", "array2"]), fn_correl),
+    spec("PEARSON", Documented(["array1", "array2"]), fn_correl),
     spec("RSQ", Documented(["known_y's", "known_x's"]), (args, ctx) => {
       let (ys, xs) = pairs(args, ctx)
       let r = correl(xs, ys)
@@ -275,13 +275,13 @@ fn stats_specs() -> Array[FnSpec] {
     spec(
       "FORECAST.LINEAR",
       Documented(["x", "known_y's", "known_x's"]),
-      impl_forecast_linear,
+      fn_forecast_linear,
       prefix=Xlfn,
     ),
     spec(
       "FORECAST",
       Documented(["x", "known_y's", "known_x's"]),
-      impl_forecast_linear,
+      fn_forecast_linear,
     ),
     spec("STEYX", Documented(["known_y's", "known_x's"]), (args, ctx) => {
       let (ys, xs) = pairs(args, ctx)
@@ -300,16 +300,16 @@ fn stats_specs() -> Array[FnSpec] {
     spec(
       "COVARIANCE.P",
       Documented(["array1", "array2"]),
-      (args, ctx) => impl_covariance_p(is_covariance_s=false, args, ctx),
+      (args, ctx) => fn_covariance_p(sample=false, args, ctx),
       prefix=Xlfn,
     ),
     spec("COVAR", Documented(["array1", "array2"]), (args, ctx) => {
-      impl_covariance_p(is_covariance_s=false, args, ctx)
+      fn_covariance_p(sample=false, args, ctx)
     }),
     spec(
       "COVARIANCE.S",
       Documented(["array1", "array2"]),
-      (args, ctx) => impl_covariance_p(is_covariance_s=true, args, ctx),
+      (args, ctx) => fn_covariance_p(sample=true, args, ctx),
       prefix=Xlfn,
     ),
     spec("FREQUENCY", Documented(["data_array", "bins_array"]), (args, ctx) => {
@@ -320,31 +320,35 @@ fn stats_specs() -> Array[FnSpec] {
 
 ///|
 /// VAR.S、VAR。
-fn impl_var_s(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
+fn fn_var_s(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
   num(variance(numbers_of(args, ctx), sample=true))
 }
 
 ///|
 /// VAR.P、VARP。
-fn impl_var_p(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
+fn fn_var_p(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
   num(variance(numbers_of(args, ctx), sample=false))
 }
 
 ///|
 /// STDEV.S、STDEV。
-fn impl_stdev_s(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
+fn fn_stdev_s(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
   num(variance(numbers_of(args, ctx), sample=true).sqrt())
 }
 
 ///|
 /// STDEV.P、STDEVP。
-fn impl_stdev_p(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
+fn fn_stdev_p(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
   num(variance(numbers_of(args, ctx), sample=false).sqrt())
 }
 
 ///|
 /// MAXA、MINA。
-fn impl_maxa(is_mina~ : Bool, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
+fn fn_maxa_mina(
+  is_mina~ : Bool,
+  args : Array[Expr],
+  ctx : Ctx,
+) -> Val raise Fail {
   let xs = numbers_a(args, ctx)
   let mut acc : Double? = None
   for x in xs {
@@ -359,7 +363,7 @@ fn impl_maxa(is_mina~ : Bool, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
 
 ///|
 /// MODE.SNGL、MODE。
-fn impl_mode_sngl(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
+fn fn_mode_sngl(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
   let modes = modes_of(mode_numbers(args, ctx))
   guard modes.get(0) is Some(m) else { raise Fail(NA) }
   num(m)
@@ -368,14 +372,14 @@ fn impl_mode_sngl(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
 ///|
 /// PERCENTILE.INC、PERCENTILE。
 /// k を先に読み、配列のエラー、k の範囲の順に断る（k_then_sorted の根拠）
-fn impl_percentile_inc(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
+fn fn_percentile_inc(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
   let (k, xs) = k_then_sorted(args, ctx)
   num(percentile_inc(xs, k))
 }
 
 ///|
 /// QUARTILE.INC、QUARTILE。
-fn impl_quartile_inc(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
+fn fn_quartile_inc(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
   let (q, xs) = k_then_sorted(args, ctx)
   let q = q.floor()
   if q < 0.0 || q > 4.0 {
@@ -386,16 +390,15 @@ fn impl_quartile_inc(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
 
 ///|
 /// PERCENTRANK.INC、PERCENTRANK。
-fn impl_percentrank_inc(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
+fn fn_percentrank_inc(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
   fn_percentrank(false, args, ctx)
 }
 
 ///|
 /// SKEW、SKEW.P。
-fn impl_skew(is_skew~ : Bool, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
+fn fn_skew(sample~ : Bool, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
   let xs = numbers_of(args, ctx)
   let n = xs.length().to_double()
-  let sample = is_skew
   if xs.length() < (if sample { 3 } else { 1 }) {
     raise Fail(Div0)
   }
@@ -410,14 +413,14 @@ fn impl_skew(is_skew~ : Bool, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
 
 ///|
 /// CORREL、PEARSON。
-fn impl_correl(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
+fn fn_correl(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
   let (xs, ys) = pairs(args, ctx)
   num(correl(xs, ys))
 }
 
 ///|
 /// FORECAST.LINEAR、FORECAST。
-fn impl_forecast_linear(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
+fn fn_forecast_linear(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
   let x = num_arg(args, 0, ctx)
   let (ys, xs) = pairs(args[1:].to_owned(), ctx)
   let b = slope(xs, ys)
@@ -426,14 +429,13 @@ fn impl_forecast_linear(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
 
 ///|
 /// COVARIANCE.P、COVAR、COVARIANCE.S。
-fn impl_covariance_p(
-  is_covariance_s~ : Bool,
+fn fn_covariance_p(
+  sample~ : Bool,
   args : Array[Expr],
   ctx : Ctx,
 ) -> Val raise Fail {
   let (xs, ys) = pairs(args, ctx)
   let n = xs.length()
-  let sample = is_covariance_s
   if n == 0 || (sample && n < 2) {
     raise Fail(Div0)
   }

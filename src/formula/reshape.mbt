@@ -48,9 +48,6 @@ fn stack_rows(
 /// 根拠: VSTACK の文書（https://support.microsoft.com/en-us/excel/functions/vstack-function）、
 /// HSTACK の文書（https://support.microsoft.com/en-us/excel/functions/hstack-function）。
 fn fn_stack(vertical~ : Bool, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
-  if args.length() < 1 {
-    raise Fail(Value)
-  }
   // 3D 参照は、シートの並びの順に、シートごとの範囲を 1 つの部分として積む
   // （FIXME: 3D 参照の文書は VSTACK と HSTACK が受けるとだけ書き、積む順は書いていない）
   let actx = array_ctx(ctx)
@@ -125,9 +122,6 @@ fn fn_choose_lines(
   args : Array[Expr],
   ctx : Ctx,
 ) -> Val raise Fail {
-  if args.length() < 2 {
-    raise Fail(Value)
-  }
   let g = array_arg(args, 0, ctx)
   let lines = if by_row { g } else { transpose(g) }
   let out = []

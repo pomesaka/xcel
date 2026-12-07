@@ -272,37 +272,37 @@ fn bonds_specs() -> Array[FnSpec] {
     spec(
       "COUPDAYBS",
       Documented(["settlement", "maturity", "frequency", "[basis]"]),
-      (args, ctx) => impl_coupdaybs(DaysBefore, args, ctx),
+      (args, ctx) => fn_coupdaybs(DaysBefore, args, ctx),
       toolpak=true,
     ),
     spec(
       "COUPDAYS",
       Documented(["settlement", "maturity", "frequency", "[basis]"]),
-      (args, ctx) => impl_coupdaybs(Days, args, ctx),
+      (args, ctx) => fn_coupdaybs(Days, args, ctx),
       toolpak=true,
     ),
     spec(
       "COUPDAYSNC",
       Documented(["settlement", "maturity", "frequency", "[basis]"]),
-      (args, ctx) => impl_coupdaybs(DaysToNext, args, ctx),
+      (args, ctx) => fn_coupdaybs(DaysToNext, args, ctx),
       toolpak=true,
     ),
     spec(
       "COUPNCD",
       Documented(["settlement", "maturity", "frequency", "[basis]"]),
-      (args, ctx) => impl_coupdaybs(NextDate, args, ctx),
+      (args, ctx) => fn_coupdaybs(NextDate, args, ctx),
       toolpak=true,
     ),
     spec(
       "COUPNUM",
       Documented(["settlement", "maturity", "frequency", "[basis]"]),
-      (args, ctx) => impl_coupdaybs(Count, args, ctx),
+      (args, ctx) => fn_coupdaybs(Count, args, ctx),
       toolpak=true,
     ),
     spec(
       "COUPPCD",
       Documented(["settlement", "maturity", "frequency", "[basis]"]),
-      (args, ctx) => impl_coupdaybs(PreviousDate, args, ctx),
+      (args, ctx) => fn_coupdaybs(PreviousDate, args, ctx),
       toolpak=true,
     ),
     // 根拠: PRICE の文書「rate < 0 か yld < 0 か redemption <= 0 なら #NUM!」
@@ -352,7 +352,7 @@ fn bonds_specs() -> Array[FnSpec] {
       Documented([
         "settlement", "maturity", "coupon", "yld", "frequency", "[basis]",
       ]),
-      (args, ctx) => impl_duration(is_duration=true, args, ctx),
+      (args, ctx) => fn_duration(is_duration=true, args, ctx),
       toolpak=true,
     ),
     spec(
@@ -360,7 +360,7 @@ fn bonds_specs() -> Array[FnSpec] {
       Documented([
         "settlement", "maturity", "coupon", "yld", "frequency", "[basis]",
       ]),
-      (args, ctx) => impl_duration(is_duration=false, args, ctx),
+      (args, ctx) => fn_duration(is_duration=false, args, ctx),
       toolpak=true,
     ),
     // 割引債。DSM/B は受渡日から満期日までの年の割合。
@@ -382,13 +382,13 @@ fn bonds_specs() -> Array[FnSpec] {
     spec(
       "YIELDDISC",
       Documented(["settlement", "maturity", "pr", "redemption", "[basis]"]),
-      (args, ctx) => impl_yielddisc(is_disc=false, args, ctx),
+      (args, ctx) => fn_yielddisc(is_disc=false, args, ctx),
       toolpak=true,
     ),
     spec(
       "DISC",
       Documented(["settlement", "maturity", "pr", "redemption", "[basis]"]),
-      (args, ctx) => impl_yielddisc(is_disc=true, args, ctx),
+      (args, ctx) => fn_yielddisc(is_disc=true, args, ctx),
       toolpak=true,
     ),
     spec(
@@ -396,25 +396,25 @@ fn bonds_specs() -> Array[FnSpec] {
       Documented([
         "settlement", "maturity", "investment", "redemption", "[basis]",
       ]),
-      (args, ctx) => impl_intrate(is_intrate=true, args, ctx),
+      (args, ctx) => fn_intrate(is_intrate=true, args, ctx),
       toolpak=true,
     ),
     spec(
       "RECEIVED",
       Documented(["settlement", "maturity", "investment", "discount", "[basis]"]),
-      (args, ctx) => impl_intrate(is_intrate=false, args, ctx),
+      (args, ctx) => fn_intrate(is_intrate=false, args, ctx),
       toolpak=true,
     ),
     spec(
       "PRICEMAT",
       Documented(["settlement", "maturity", "issue", "rate", "yld", "[basis]"]),
-      (args, ctx) => impl_pricemat(Price, args, ctx),
+      (args, ctx) => fn_pricemat(Price, args, ctx),
       toolpak=true,
     ),
     spec(
       "YIELDMAT",
       Documented(["settlement", "maturity", "issue", "rate", "pr", "[basis]"]),
-      (args, ctx) => impl_pricemat(Yield, args, ctx),
+      (args, ctx) => fn_pricemat(Yield, args, ctx),
       toolpak=true,
     ),
     // 経過利息。根拠: ACCRINTM の文書「ACCRINTM = par × rate × A/D。rate <= 0 か par <= 0 なら #NUM!。issue >= settlement なら #NUM!」
@@ -434,19 +434,19 @@ fn bonds_specs() -> Array[FnSpec] {
     spec(
       "TBILLPRICE",
       Documented(["settlement", "maturity", "discount"]),
-      (args, ctx) => impl_tbillprice(Price, args, ctx),
+      (args, ctx) => fn_tbillprice(Price, args, ctx),
       toolpak=true,
     ),
     spec(
       "TBILLYIELD",
       Documented(["settlement", "maturity", "pr"]),
-      (args, ctx) => impl_tbillprice(Yield, args, ctx),
+      (args, ctx) => fn_tbillprice(Yield, args, ctx),
       toolpak=true,
     ),
     spec(
       "TBILLEQ",
       Documented(["settlement", "maturity", "discount"]),
-      (args, ctx) => impl_tbillprice(BondEquivalentYield, args, ctx),
+      (args, ctx) => fn_tbillprice(BondEquivalentYield, args, ctx),
       toolpak=true,
     ),
     // 根拠: ACCRINT の文書（https://support.microsoft.com/en-us/excel/functions/accrint-function）「rate <= 0 か par <= 0 なら
@@ -511,7 +511,7 @@ priv enum Coupon {
 }
 
 ///|
-fn impl_coupdaybs(
+fn fn_coupdaybs(
   field : Coupon,
   args : Array[Expr],
   ctx : Ctx,
@@ -534,7 +534,7 @@ fn impl_coupdaybs(
 /// DURATION、MDURATION。
 /// 根拠: DURATION と MDURATION の文書「coupon < 0 か yld < 0 なら #NUM!」。MDURATION = DURATION / (1 + yld/frequency)
 /// （https://support.microsoft.com/en-us/office/mduration-function-b3786a69-4f20-469a-94ad-33e5b90a763c）
-fn impl_duration(
+fn fn_duration(
   is_duration~ : Bool,
   args : Array[Expr],
   ctx : Ctx,
@@ -554,7 +554,7 @@ fn impl_duration(
 
 ///|
 /// YIELDDISC、DISC。
-fn impl_yielddisc(
+fn fn_yielddisc(
   is_disc~ : Bool,
   args : Array[Expr],
   ctx : Ctx,
@@ -575,7 +575,7 @@ fn impl_yielddisc(
 
 ///|
 /// INTRATE、RECEIVED。
-fn impl_intrate(
+fn fn_intrate(
   is_intrate~ : Bool,
   args : Array[Expr],
   ctx : Ctx,
@@ -604,7 +604,7 @@ priv enum MaturityPaid {
 }
 
 ///|
-fn impl_pricemat(
+fn fn_pricemat(
   solve : MaturityPaid,
   args : Array[Expr],
   ctx : Ctx,
@@ -641,7 +641,7 @@ priv enum TBill {
 }
 
 ///|
-fn impl_tbillprice(
+fn fn_tbillprice(
   field : TBill,
   args : Array[Expr],
   ctx : Ctx,

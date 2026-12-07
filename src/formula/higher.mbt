@@ -63,9 +63,6 @@ fn fn_by_line(by_row~ : Bool, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
 /// FIXME: 配列の大きさが違うときは、配列の演算と同じく大きいほうに揃え、足りない所を #N/A にしている。
 /// 文書に無く、実機で確かめていない。
 fn fn_map(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
-  if args.length() < 2 {
-    raise Fail(Value)
-  }
   let n = args.length() - 1
   let grids = Array::makei(n, i => array_arg(args, i, ctx))
   let c = lambda_arg(args, n, ctx)

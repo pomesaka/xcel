@@ -48,25 +48,25 @@ fn complex_specs() -> Array[FnSpec] {
     spec(
       "IMREAL",
       Documented(["inumber"]),
-      (args, ctx) => impl_imreal(Real, args, ctx),
+      (args, ctx) => fn_imreal(Real, args, ctx),
       toolpak=true,
     ),
     spec(
       "IMAGINARY",
       Documented(["inumber"]),
-      (args, ctx) => impl_imreal(Imaginary, args, ctx),
+      (args, ctx) => fn_imreal(Imaginary, args, ctx),
       toolpak=true,
     ),
     spec(
       "IMABS",
       Documented(["inumber"]),
-      (args, ctx) => impl_imreal(Abs, args, ctx),
+      (args, ctx) => fn_imreal(Abs, args, ctx),
       toolpak=true,
     ),
     spec(
       "IMARGUMENT",
       Documented(["inumber"]),
-      (args, ctx) => impl_imreal(Argument, args, ctx),
+      (args, ctx) => fn_imreal(Argument, args, ctx),
       toolpak=true,
     ),
     spec(
@@ -186,25 +186,25 @@ fn complex_specs() -> Array[FnSpec] {
     spec(
       "IMDIV",
       Documented(["inumber1", "inumber2"]),
-      (args, ctx) => impl_imdiv(is_imsub=false, args, ctx),
+      (args, ctx) => fn_imdiv(is_imsub=false, args, ctx),
       toolpak=true,
     ),
     spec(
       "IMSUB",
       Documented(["inumber1", "inumber2"]),
-      (args, ctx) => impl_imdiv(is_imsub=true, args, ctx),
+      (args, ctx) => fn_imdiv(is_imsub=true, args, ctx),
       toolpak=true,
     ),
     spec(
       "IMSUM",
       Documented(["inumber1", "[inumber2]", "..."]),
-      (args, ctx) => impl_imsum(is_imsum=true, args, ctx),
+      (args, ctx) => fn_imsum(is_imsum=true, args, ctx),
       toolpak=true,
     ),
     spec(
       "IMPRODUCT",
       Documented(["inumber1", "[inumber2]", "..."]),
-      (args, ctx) => impl_imsum(is_imsum=false, args, ctx),
+      (args, ctx) => fn_imsum(is_imsum=false, args, ctx),
       toolpak=true,
     ),
   ]
@@ -220,7 +220,7 @@ priv enum ComplexPart {
 }
 
 ///|
-fn impl_imreal(
+fn fn_imreal(
   part : ComplexPart,
   args : Array[Expr],
   ctx : Ctx,
@@ -250,11 +250,7 @@ fn complex_unary(op : CxFn, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
 
 ///|
 /// IMDIV、IMSUB。
-fn impl_imdiv(
-  is_imsub~ : Bool,
-  args : Array[Expr],
-  ctx : Ctx,
-) -> Val raise Fail {
+fn fn_imdiv(is_imsub~ : Bool, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
   let a = cx_arg(args, 0, ctx)
   let b = cx_arg(args, 1, ctx)
   // i と j が混ざれば #NUM!（IMSUM と IMPRODUCT は #VALUE!）。根拠は Excel が保存した値
@@ -272,11 +268,7 @@ fn impl_imdiv(
 
 ///|
 /// IMSUM、IMPRODUCT。
-fn impl_imsum(
-  is_imsum~ : Bool,
-  args : Array[Expr],
-  ctx : Ctx,
-) -> Val raise Fail {
+fn fn_imsum(is_imsum~ : Bool, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
   let suffixes = []
   let mut acc : Cx = if is_imsum {
     { re: 0.0, im: 0.0, }

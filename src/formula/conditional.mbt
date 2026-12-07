@@ -220,9 +220,6 @@ fn target_and_conds(
   args : Array[Expr],
   ctx : Ctx,
 ) -> ((String, @core.CellRef), Int32, Int32, Array[CondRange]) raise Fail {
-  if args.length() < 3 {
-    raise Fail(Value)
-  }
   let (s, r) = ref_arg(args, 0, ctx)
   let (h, w) = range_shape(r)
   ((s, r.start), h, w, cond_ranges(args, 1, h, w, ctx))

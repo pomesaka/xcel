@@ -29,9 +29,8 @@ fn invoke(name : String, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
     None =>
       match registry().get(name) {
         Some({ body: f, params, .. }) => {
-          if params.arity() is Some((min, max)) {
-            check_argc(args, min, max)
-          }
+          let (min, max) = params.arity()
+          check_argc(args, min, max)
           f(args, ctx)
         }
         None => call_defined(name, args, ctx)
@@ -319,13 +318,13 @@ fn core_specs() -> Array[FnSpec] {
     spec(
       "MIN",
       Documented(["number1", "[number2]", "..."]),
-      (args, ctx) => impl_min(is_min=true, args, ctx),
+      (args, ctx) => fn_min(is_min=true, args, ctx),
       accepts_3d=true,
     ),
     spec(
       "MAX",
       Documented(["number1", "[number2]", "..."]),
-      (args, ctx) => impl_min(is_min=false, args, ctx),
+      (args, ctx) => fn_min(is_min=false, args, ctx),
       accepts_3d=true,
     ),
     spec(
@@ -545,25 +544,25 @@ fn core_specs() -> Array[FnSpec] {
       toolpak=true,
     ),
     spec("ROUND", Documented(["number", "num_digits"]), (args, ctx) => {
-      impl_round(Nearest, args, ctx)
+      fn_round(Nearest, args, ctx)
     }),
     spec("ROUNDUP", Documented(["number", "num_digits"]), (args, ctx) => {
-      impl_round(AwayFromZero, args, ctx)
+      fn_round(AwayFromZero, args, ctx)
     }),
     spec("ROUNDDOWN", Documented(["number", "num_digits"]), (args, ctx) => {
-      impl_round(TowardZero, args, ctx)
+      fn_round(TowardZero, args, ctx)
     }),
     // 文字列
     spec("LEN", Documented(["text"]), (args, ctx) => {
       num(text_arg(args, 0, ctx).length().to_double())
     }),
     spec("LEFT", Documented(["text", "[num_chars]"]), (args, ctx) => {
-      impl_left(is_left=true, args, ctx)
+      fn_left(is_left=true, args, ctx)
     }),
     spec("RIGHT", Documented(["text", "[num_chars]"]), (args, ctx) => {
-      impl_left(is_left=false, args, ctx)
+      fn_left(is_left=false, args, ctx)
     }),
-    spec("MID", Documented(["text", "start_num", "num_chars"]), impl_mid),
+    spec("MID", Documented(["text", "start_num", "num_chars"]), fn_mid),
     spec("UPPER", Documented(["text"]), (args, ctx) => {
       Scalar(Text(text_arg(args, 0, ctx).to_upper()))
     }),
@@ -579,12 +578,12 @@ fn core_specs() -> Array[FnSpec] {
       Scalar(Text(words.join(" ")))
     }),
     spec("CONCATENATE", Documented(["text1", "[text2]", "..."]), (args, ctx) => {
-      impl_concatenate(is_concat=false, args, ctx)
+      fn_concatenate(is_concat=false, args, ctx)
     }),
     spec(
       "CONCAT",
       Documented(["text1", "[text2]", "..."]),
-      (args, ctx) => impl_concatenate(is_concat=true, args, ctx),
+      (args, ctx) => fn_concatenate(is_concat=true, args, ctx),
       prefix=Xlfn,
     ),
     spec(
@@ -593,7 +592,9 @@ fn core_specs() -> Array[FnSpec] {
       (args, ctx) => fn_textjoin(args, ctx),
       prefix=Xlfn,
     ),
-    spec("FIND", Unchecked, (args, ctx) => fn_find(is_search=false, args, ctx)),
+    spec("FIND", Undocumented(2, 3), (args, ctx) => {
+      fn_find(is_search=false, args, ctx)
+    }),
     spec("SEARCH", Documented(["find_text", "within_text", "[start_num]"]), (
       args,
       ctx,
@@ -645,13 +646,13 @@ fn core_specs() -> Array[FnSpec] {
       fn_date(args, ctx)
     }),
     spec("YEAR", Documented(["serial_number"]), (args, ctx) => {
-      impl_year(Year, args, ctx)
+      fn_year(Year, args, ctx)
     }),
     spec("MONTH", Documented(["serial_number"]), (args, ctx) => {
-      impl_year(Month, args, ctx)
+      fn_year(Month, args, ctx)
     }),
     spec("DAY", Documented(["serial_number"]), (args, ctx) => {
-      impl_year(Day, args, ctx)
+      fn_year(Day, args, ctx)
     }),
     spec("WEEKDAY", Documented(["serial_number", "[return_type]"]), (args, ctx) => {
       fn_weekday(args, ctx)
@@ -761,13 +762,13 @@ fn core_specs() -> Array[FnSpec] {
     spec(
       "ROWS",
       Documented(["array"]),
-      (args, ctx) => impl_rows(is_rows=true, args, ctx),
+      (args, ctx) => fn_rows(is_rows=true, args, ctx),
       position_args=All,
     ),
     spec(
       "COLUMNS",
       Documented(["array"]),
-      (args, ctx) => impl_rows(is_rows=false, args, ctx),
+      (args, ctx) => fn_rows(is_rows=false, args, ctx),
       position_args=All,
     ),
     spec(
@@ -780,14 +781,19 @@ fn core_specs() -> Array[FnSpec] {
     ),
     spec(
       "ANCHORARRAY",
-      Unchecked,
+      Undocumented(1, 1),
       (args, ctx) => fn_anchorarray(args, ctx),
       prefix=Xlfn,
       returns_ref=true,
     ),
     // Google スプレッドシートの書き出しは、Excel に無い関数の式を IFERROR(__xludf.DUMMYFUNCTION("元の式"), 値) で包む。
     // Excel はこの関数を知らないので #NAME? になり、IFERROR が書き出した値を返す。引数は読まない
-    spec("DUMMYFUNCTION", Unchecked, (_, _) => raise Fail(Name), prefix=Xludf),
+    spec(
+      "DUMMYFUNCTION",
+      Undocumented(0, max_arguments),
+      (_, _) => raise Fail(Name),
+      prefix=Xludf,
+    ),
     spec(
       "LET",
       Documented([
@@ -797,7 +803,13 @@ fn core_specs() -> Array[FnSpec] {
       (args, ctx) => fn_let(args, ctx),
       prefix=Xlfn,
     ),
-    spec("LAMBDA", Unchecked, (args, ctx) => fn_lambda(args, ctx), prefix=Xlfn),
+    // 名前は 253 個まで、最後の引数が計算
+    spec(
+      "LAMBDA",
+      Undocumented(1, 254),
+      (args, ctx) => fn_lambda(args, ctx),
+      prefix=Xlfn,
+    ),
     spec(
       "ISOMITTED",
       Documented(["argument"]),
@@ -806,7 +818,7 @@ fn core_specs() -> Array[FnSpec] {
     ),
     spec(
       "BYROW",
-      // 文書の Syntax は lambda(row) を省けると書かないが、同じ頁が「LAMBDA を渡さなければ #CALC」と書くので、省けるとする
+      // 文書の Syntax は lambda(row) を省けると書かないが、同じ頁が「LAMBDA を渡さなければ #CALC」と書くので、省けるとする（#CALC! は higher.mbt の lambda_arg が返す）
       // （https://support.microsoft.com/en-us/excel/functions/byrow-function、2026-12-07 に読んだ）
       Documented(["array", "[lambda(row)]"]),
       (args, ctx) => fn_by_line(by_row=true, args, ctx),
@@ -814,7 +826,7 @@ fn core_specs() -> Array[FnSpec] {
     ),
     spec(
       "BYCOL",
-      // 文書の Syntax は lambda(column) を省けると書かないが、同じ頁が「LAMBDA を渡さなければ #CALC」と書くので、省けるとする
+      // 文書の Syntax は lambda(column) を省けると書かないが、同じ頁が「LAMBDA を渡さなければ #CALC」と書くので、省けるとする（#CALC! は higher.mbt の lambda_arg が返す）
       // （https://support.microsoft.com/en-us/excel/functions/bycol-function、2026-12-07 に読んだ）
       Documented(["array", "[lambda(column)]"]),
       (args, ctx) => fn_by_line(by_row=false, args, ctx),
@@ -1013,8 +1025,7 @@ fn core_specs() -> Array[FnSpec] {
 
 ///|
 /// MIN、MAX。
-fn impl_min(is_min~ : Bool, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
-  let is_min = is_min
+fn fn_min(is_min~ : Bool, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
   let mut acc : Double? = None
   each_number(args, ctx, x => {
     acc = match acc {
@@ -1028,13 +1039,13 @@ fn impl_min(is_min~ : Bool, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
 
 ///|
 /// ROUND、ROUNDUP、ROUNDDOWN。
-fn impl_round(mode : Rounding, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
+fn fn_round(mode : Rounding, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
   num(round_digits(mode, num_arg(args, 0, ctx), int_arg(args, 1, ctx)))
 }
 
 ///|
 /// LEFT、RIGHT。
-fn impl_left(is_left~ : Bool, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
+fn fn_left(is_left~ : Bool, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
   let s = text_arg(args, 0, ctx)
   let n = to_int(opt_num(args, 1, 1.0, ctx))
   if n < 0 {
@@ -1048,7 +1059,7 @@ fn impl_left(is_left~ : Bool, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
 
 ///|
 /// MID。
-fn impl_mid(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
+fn fn_mid(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
   let s = text_arg(args, 0, ctx)
   let start = int_arg(args, 1, ctx)
   let n = int_arg(args, 2, ctx)
@@ -1066,7 +1077,7 @@ fn impl_mid(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
 
 ///|
 /// CONCATENATE、CONCAT。
-fn impl_concatenate(
+fn fn_concatenate(
   is_concat~ : Bool,
   args : Array[Expr],
   ctx : Ctx,
@@ -1091,7 +1102,7 @@ priv enum DatePart {
 }
 
 ///|
-fn impl_year(part : DatePart, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
+fn fn_year(part : DatePart, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
   let d = date_of(date_serial_arg(args, 0, ctx))
   num(
     (match part {
@@ -1104,7 +1115,7 @@ fn impl_year(part : DatePart, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
 
 ///|
 /// ROWS、COLUMNS。
-fn impl_rows(is_rows~ : Bool, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
+fn fn_rows(is_rows~ : Bool, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
   let (h, w) = match eval(args[0], ctx) {
     Ref(_, r) => (r.end.row - r.start.row + 1, r.end.col - r.start.col + 1)
     Arr(rows) => (rows.length(), rows[0].length())
@@ -1203,9 +1214,6 @@ fn fn_ifs(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
 /// 根拠: SWITCH の文書「一致が無く default も無ければ #N/A。default は対になる result の無い最後の引数」
 /// （https://support.microsoft.com/en-us/office/switch-function-47ab33c0-28ce-4530-8a45-d532ec4aa25e）。
 fn fn_switch(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
-  if args.length() < 3 {
-    raise Fail(Value)
-  }
   let x = empty_as_zero(value_arg(args, 0, ctx))
   let pairs_end = if args.length() % 2 == 0 {
     args.length() - 1
@@ -1323,9 +1331,6 @@ fn round_digits(mode : Rounding, x : Double, digits : Int32) -> Double {
 /// 根拠: TEXTJOIN の文書「ignore_empty が TRUE なら空のセルを無視する。結果が 32767 文字を超えると #VALUE!」
 /// （https://support.microsoft.com/en-us/office/textjoin-function-357b449a-ec91-49d0-80c3-0e8fc845691c）。
 fn fn_textjoin(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
-  if args.length() < 3 {
-    raise Fail(Value)
-  }
   // 区切りは範囲でもよく、順に繰り返して使う
   let delims : Array[String] = []
   each_item([args[0]], 0, ctx, (v, _) => delims.push(to_text(v)))
@@ -1715,7 +1720,6 @@ fn fn_offset(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
 /// FIXME: 持ち主がこぼれる式でないときと、#SPILL! で塞がれているときの #REF! は、実機で確かめていない。
 /// 範囲（`A1:B2`）を渡したときの #VALUE! も同じ。
 fn fn_anchorarray(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
-  check_argc(args, 1, 1)
   let (s, r) = ref_arg(args, 0, ctx)
   if r.start != r.end {
     raise Fail(Value)

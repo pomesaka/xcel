@@ -55,7 +55,7 @@ fn info_specs() -> Array[FnSpec] {
         v => Scalar(Text(to_text(need(scalar(v, ctx)))))
       }
     }),
-    spec("SHEET", Documented(["[value]"]), impl_sheet, prefix=Xlfn),
+    spec("SHEET", Documented(["[value]"]), fn_sheet, prefix=Xlfn),
     // 根拠: SHEETS の文書「reference を省くとブックのシートの数。正しい値でなければ #REF!」
     // （https://support.microsoft.com/en-us/office/sheets-function-770515eb-e1e8-45ce-8066-b557e5e4b80b）。
     // 3D 参照は並びのシートの数（文書の例「Sheet2 と Sheet3 を含む 3D 参照の名前 My3DRef で 2」）。
@@ -324,7 +324,7 @@ fn info_specs() -> Array[FnSpec] {
 /// （https://support.microsoft.com/en-us/office/sheet-function-44718b6f-8b87-47a1-a9d6-b701c06cff24）。
 /// FIXME: グラフのシートなどのワークシートでないシートも数えるが、ブックのモデルはワークシートだけを持つ。
 /// 文字でも参照でもない値（数など）は、その文字の名前のシートとして探す（実機で確かめていない）
-fn impl_sheet(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
+fn fn_sheet(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
   let name = if absent(args, 0) {
     ctx.env.sheet
   } else {

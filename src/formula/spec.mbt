@@ -76,30 +76,30 @@ priv enum PositionArgs {
 }
 
 ///|
-/// 引数の名前。画面が式を打つときの候補と引数のヒントに使う。
+/// 引数の名前と数。名前は画面が式を打つときの候補と引数のヒントに、数は invoke が本体の前に確かめるのに使う。
 priv enum Params {
   /// Microsoft の文書の Syntax と照らした名前（2026-12 に照らした）。support.microsoft.com の各関数のページの表記どおりにする。
-  /// 省ける引数は `[` `]` で囲み、繰り返す引数は最後に `"..."` を置く
+  /// 省ける引数は `[` `]` で囲み、繰り返す引数は最後に `"..."` を置く。名前の綴りが引数の数を決める（Params::arity）ので、
+  /// `[` と `...` の書き損じは、表示でなく評価の誤り（数の合う式が #VALUE!）になる
   Documented(Array[String])
-  /// 文書と照らしていない。画面は名前の候補だけを出す
-  Unchecked
+  /// 照らせる文書の Syntax が無い（B の付く関数は文書が書かない、FIND の頁は取り下げられた、LAMBDA と内部の関数）。
+  /// 引数の数の下限と上限だけを持ち、画面は名前の候補だけを出す
+  Undocumented(Int32, Int32)
 }
 
 ///|
-/// Excel が 1 つの関数に受ける引数の数の上限。根拠は Excel の仕様と制限の表「関数の引数 255」
-/// （https://support.microsoft.com/en-us/office/excel-specifications-and-limits-1672b34d-7043-467e-8e27-269d656771c3）。
-/// FIXME: 上限が 255 であることは、この頁を読み直して確かめていない（引数が 255 を超える式は構文解析が先に断る）
-let max_args : Int32 = 255
-
-///|
-/// 文書の名前から決まる引数の数の下限と上限。省けない名前（`[` で始まらず `...` でない）の数から、`...` があれば
-/// max_args、無ければ名前の数まで。Unchecked なら None で、数を見ない（本体が見る）。
+/// 引数の数の下限と上限。Documented は、省けない名前（`[` で始まらず `...` でない）の数から、`...` があれば
+/// max_arguments、無ければ名前の数まで。
 /// Excel は数の合わない式を打った時点で断るので、Excel が保存したファイルには出ない。ほかの道具が書いた式と CLI で
-/// 書いた式のために、本体の前に #VALUE! で断る（check_argc と同じエラー）。
-fn Params::arity(self : Params) -> (Int32, Int32)? {
-  guard self is Documented(ps) else { return None }
-  let min = ps.iter().filter(p => !p.has_prefix("[") && p != "...").count()
-  Some((min, if ps.contains("...") { max_args } else { ps.length() }))
+/// 書いた式のために、invoke が本体の前に #VALUE! で断る。
+fn Params::arity(self : Params) -> (Int32, Int32) {
+  match self {
+    Documented(ps) => {
+      let min = ps.iter().filter(p => !p.has_prefix("[") && p != "...").count()
+      (min, if ps.contains("...") { max_arguments } else { ps.length() })
+    }
+    Undocumented(min, max) => (min, max)
+  }
 }
 
 ///|
@@ -134,6 +134,8 @@ priv struct FnSpec {
   varies_by_cell : Bool
   /// 行の見え方（Env の row_visibility）を読む（SUBTOTAL、AGGREGATE）。行を隠すか見せたときに計算し直す式を選ぶのに使う
   reads_row_visibility : Bool
+  /// 関数の本体。呼ぶのは invoke だけで、引数の数が params の arity の範囲にあるときだけ呼ぶ。本体はそれを前提に
+  /// 引数の配列を読む（数を確かめずに args[0] を読む）ので、ほかの所から呼ばない
   body : (Array[Expr], Ctx) -> Val raise Fail
 }
 
@@ -235,6 +237,12 @@ fn registry() -> Map[String, FnSpec] {
 /// 実装した関数の名前（大文字）。画面が式を打つときの候補に使う。
 pub fn implemented_function_names() -> Array[String] {
   registry().keys().collect()
+}
+
+///|
+/// 関数が受ける引数の数の下限と上限。名前は大文字で引く。実装していない名前は None。
+pub fn function_arity(name : String) -> (Int32, Int32)? {
+  registry().get(name).map(s => s.params.arity())
 }
 
 ///|

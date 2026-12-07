@@ -85,21 +85,21 @@ fn finance_specs() -> Array[FnSpec] {
     spec("IPMT", Documented(["rate", "per", "nper", "pv", "[fv]", "[type]"]), (
       args,
       ctx,
-    ) => impl_ipmt(is_ipmt=true, args, ctx)),
+    ) => fn_ipmt(is_ipmt=true, args, ctx)),
     spec("PPMT", Documented(["rate", "per", "nper", "pv", "[fv]", "[type]"]), (
       args,
       ctx,
-    ) => impl_ipmt(is_ipmt=false, args, ctx)),
+    ) => fn_ipmt(is_ipmt=false, args, ctx)),
     spec(
       "CUMIPMT",
       Documented(["rate", "nper", "pv", "start_period", "end_period", "type"]),
-      (args, ctx) => impl_cumipmt(is_cumipmt=true, args, ctx),
+      (args, ctx) => fn_cumipmt(is_cumipmt=true, args, ctx),
       toolpak=true,
     ),
     spec(
       "CUMPRINC",
       Documented(["rate", "nper", "pv", "start_period", "end_period", "type"]),
-      (args, ctx) => impl_cumipmt(is_cumipmt=false, args, ctx),
+      (args, ctx) => fn_cumipmt(is_cumipmt=false, args, ctx),
       toolpak=true,
     ),
     // 根拠: NPV の文書。値の i 番目（1 から）を (1+rate)^i で割って足す
@@ -107,9 +107,6 @@ fn finance_specs() -> Array[FnSpec] {
     // FIXME: 直接の引数の空と論理値の扱いは、集計の関数（SUM）と同じにしている。文書の「空のセル、論理値も数える」と
     // 違いうるが、実機で確かめていない
     spec("NPV", Documented(["rate", "value1", "[value2]", "..."]), (args, ctx) => {
-      if args.length() < 2 {
-        raise Fail(Value)
-      }
       let r = num_arg(args, 0, ctx)
       if r == -1.0 {
         raise Fail(Div0)
@@ -281,13 +278,13 @@ fn finance_specs() -> Array[FnSpec] {
     spec(
       "DOLLARDE",
       Documented(["fractional_dollar", "fraction"]),
-      (args, ctx) => impl_dollarde(is_dollarde=true, args, ctx),
+      (args, ctx) => fn_dollarde(is_dollarde=true, args, ctx),
       toolpak=true,
     ),
     spec(
       "DOLLARFR",
       Documented(["decimal_dollar", "fraction"]),
-      (args, ctx) => impl_dollarde(is_dollarde=false, args, ctx),
+      (args, ctx) => fn_dollarde(is_dollarde=false, args, ctx),
       toolpak=true,
     ),
   ]
@@ -297,7 +294,7 @@ fn finance_specs() -> Array[FnSpec] {
 /// IPMT、PPMT。
 /// 根拠: IPMT の文書「per は 1 から nper の間でなければ #NUM!」
 /// （https://support.microsoft.com/en-us/office/ipmt-function-5cce0ad6-8402-4a41-8d29-61a0b054cb6f）
-fn impl_ipmt(is_ipmt~ : Bool, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
+fn fn_ipmt(is_ipmt~ : Bool, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
   let r = num_arg(args, 0, ctx)
   let per = num_arg(args, 1, ctx)
   let n = num_arg(args, 2, ctx)
@@ -316,7 +313,7 @@ fn impl_ipmt(is_ipmt~ : Bool, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
 /// 根拠: CUMIPMT の文書「rate、nper、pv が 0 以下、start_period か end_period が 1 より小さい、
 /// start_period が end_period より大きい、type が 0 と 1 のほかなら #NUM!」
 /// （https://support.microsoft.com/en-us/office/cumipmt-function-61067bb0-9016-427d-b95b-1a752af0e606）
-fn impl_cumipmt(
+fn fn_cumipmt(
   is_cumipmt~ : Bool,
   args : Array[Expr],
   ctx : Ctx,
@@ -348,7 +345,7 @@ fn impl_cumipmt(
 
 ///|
 /// DOLLARDE、DOLLARFR。
-fn impl_dollarde(
+fn fn_dollarde(
   is_dollarde~ : Bool,
   args : Array[Expr],
   ctx : Ctx,

@@ -126,9 +126,6 @@ fn fn_let(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
 /// FIXME: Excel は決まりに合わない LAMBDA を式として受け付けない。xcel は読めた式を評価して #VALUE! にしている。
 fn fn_lambda(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
   let n = args.length()
-  if n < 1 || n > 254 {
-    raise Fail(Value)
-  }
   let params : Array[Param] = []
   for i = 0; i < n - 1; i = i + 1 {
     // LET と違い "r" と "c" は断らない（MAKEARRAY の文書の例が LAMBDA(r,c,r*c) を使う）

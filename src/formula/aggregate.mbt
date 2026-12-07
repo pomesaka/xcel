@@ -47,9 +47,6 @@ fn aggregate_specs() -> Array[FnSpec] {
 /// PRODUCT、STDEV、STDEVP、SUM、VAR、VARP の順）。ほかの番号は #VALUE!。
 /// FIXME: 番号の範囲の外を #VALUE! にすることは、文書に無く、実機で確かめていない。
 fn fn_subtotal(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
-  if args.length() < 2 {
-    raise Fail(Value)
-  }
   let f = int_arg(args, 0, ctx)
   let code = if f >= 1 && f <= 11 {
     f
@@ -77,9 +74,6 @@ fn fn_subtotal(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
 /// FIXME: 番号と options の範囲の外を #VALUE! にすること、1〜13 に配列を渡したときの扱い（文書は使えないとだけ書く。
 /// ここでは参照と同じに集計する）は、実機で確かめていない。
 fn fn_aggregate(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
-  if args.length() < 3 {
-    raise Fail(Value)
-  }
   let f = int_arg(args, 0, ctx)
   let opt = if absent(args, 1) { 0 } else { int_arg(args, 1, ctx) }
   if f < 1 || f > 19 || opt < 0 || opt > 7 {
@@ -160,7 +154,7 @@ fn ref_values(
 /// 根拠: SUBTOTAL の文書「ref の中に別の小計（入れ子の小計）があれば、二重に数えないように無視する」。
 /// FIXME: 式のどこかで呼べば除いている。式の一部で呼ぶだけのセル（=SUBTOTAL(9,A1:A3)*2 など）も除くかは、
 /// 実機で確かめていない。
-/// FIXME: 関数の名前を文字列で書いている。関数の名前を enum にするときに、仕様から引く形にする
+/// FIXME: 関数の名前の集合を、仕様（FnSpec）の外に文字列で書いている。式の木（Expr の Call）が関数の名前を文字列で持つ間は残る
 fn is_nested_aggregate(e : Expr?) -> Bool {
   guard e is Some(e) else { return false }
   let mut found = false

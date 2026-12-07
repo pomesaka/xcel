@@ -17,14 +17,14 @@ test "関数の引数名" {
 }
 
 ///|
-test "Params::arity は、省けない名前の数から、... があれば 255、無ければ名前の数まで" {
-  let cases : Array[(Params, (Int32, Int32)?)] = [
-    (Documented([]), Some((0, 0))),
-    (Documented(["a", "..."]), Some((1, 255))),
-    (Documented(["a", "[b]", "..."]), Some((1, 255))),
-    (Documented(["[a]", "b", "c"]), Some((2, 3))),
-    (Documented(["a", "b", "[c]"]), Some((2, 3))),
-    (Unchecked, None),
+test "Params::arity は、省けない名前の数から、... があれば 255、無ければ名前の数まで。Undocumented は持つ数" {
+  let cases : Array[(Params, (Int32, Int32))] = [
+    (Documented([]), (0, 0)),
+    (Documented(["a", "..."]), (1, 255)),
+    (Documented(["a", "[b]", "..."]), (1, 255)),
+    (Documented(["[a]", "b", "c"]), (2, 3)),
+    (Documented(["a", "b", "[c]"]), (2, 3)),
+    (Undocumented(2, 3), (2, 3)),
   ]
   for c in cases {
     assert_eq(c.0.arity(), c.1)
