@@ -66,14 +66,12 @@ fn find_query(app : App) -> @view.FindQuery? {
 fn show_find(app : App) -> Unit {
   let f = app.find
   let count = match (app.sheet, find_query(app)) {
-    (Some(sv), Some(_)) if f.key.has_prefix(sv.name + "\u{0}") => {
-      let (r, c) = app.sel.cursor
+    (Some(sv), Some(_)) if f.key.has_prefix(sv.name + "\u{0}") =>
       find_count_text(
         f.hits.length(),
         f.truncated,
-        replace_target(f.hits, (r, c)),
+        replace_target(f.hits, app.cursor()),
       )
-    }
     _ => ""
   }
   render_find(
@@ -193,7 +191,7 @@ fn find_go(app : App, forward : Bool) -> Unit {
       sv.rows.size(h.row) > 0.0 &&
       sv.cols.size(h.col) > 0.0
     })
-    match find_step(shown, app.sel.cursor, forward) {
+    match find_step(shown, app.cursor(), forward) {
       Some(i) => {
         let h = shown[i]
         select_cell(app, h.row, h.col)
@@ -219,9 +217,8 @@ fn find_go(app : App, forward : Bool) -> Unit {
 /// 1 つ置換する。選んでいるセルが合うセルなら書き換えて次へ進み、そうでなければ次に合うセルを選ぶだけにする（Excel と同じ）。
 fn replace_one(app : App) -> Unit {
   with_hits(app, fn(sv) {
-    let (r, c) = app.sel.cursor
     guard find_query(app) is Some(q) &&
-      replace_target(app.find.hits, (r, c)) is Some(i) else {
+      replace_target(app.find.hits, app.cursor()) is Some(i) else {
       find_go(app, true)
       return
     }
