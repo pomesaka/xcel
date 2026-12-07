@@ -647,7 +647,8 @@ fn Workbook::plan_line_edit(
     Ok(n) => n
     Err(e) => return Err(e)
   }
-  // 挿入で足した行か列に写した表の計算列の式は、編集の前の場所が無いので、今の番地を前の場所とする
+  // FIXME: 挿入で足した行か列に写した表の計算列の式は、編集の前の場所が無い。それを今の番地で代用している。
+  // 前の場所が無いことを FormulaChange で表すかは、calc が EditReport を読む段（段 5）で決める
   let formulas = self.changes_of(sheets, (k, at) => {
     if k == i {
       edit.cell_before(at).unwrap_or(at)

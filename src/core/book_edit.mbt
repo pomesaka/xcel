@@ -110,6 +110,7 @@ priv enum SheetChange {
   RefsOnly(formulas~ : Array[(CellRef, Formula, String)], layout~ : SheetLayout)
   /// セルが動く。moved は位置が変わった式のセル（編集の後の位置）で、行の編集だけが使う。行の編集の計画は、ブックに
   /// 属さないシートへの当て直し（xlsx）からも呼ぶので、シートの計画が自分で集める。移動と並べ替えは EditPlan に直に集める
+  /// FIXME: 今の薄い関数を消す段（設計の決定 8）で、moved と式の前の綴りを外し、EditPlan に集める形にそろえる
   CellsMoved(
     cells~ : CellsChange,
     layout~ : SheetLayout,
@@ -223,6 +224,9 @@ fn Workbook::plan(
   reach : MoveReach,
 ) -> Result[Planned, ModelError] {
   match edit {
+    // 行の編集は、セルが無くても記録する（保存で、モデルの外の部品（図、VML、ハイパーリンク）に当て直す）。
+    // 範囲の移動も、今の決まりどおり当てたら必ず数える（xlsx の入口の確かめが数を見る）。それで plan_line_edit と
+    // plan_move は Planned でなく EditPlan を返し、Noop を返す道を持たない
     Lines(sheet, e) => self.plan_line_edit(sheet, e, rw).map(p => Apply(p))
     Sheet(e) => self.plan_sheet_edit(e, rw)
     Move(mv) => self.plan_move(mv, rw, reach).map(p => Apply(p))
