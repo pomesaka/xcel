@@ -683,6 +683,23 @@ fn save_placed(
 }
 
 ///|
+/// 部品の `<sortState>`（span の text）を shift でずらす編集。変わらなければ None、残らなければ要素を消す編集。
+fn sort_state_edit(
+  part : String,
+  text : String,
+  span : Span,
+  shift : (@core.Range) -> @core.Range?,
+) -> TextEdit? raise XlsxError {
+  let e = element_of(part, text)
+  match shift_sort_state(part, e, shift) {
+    Kept(changed=true) =>
+      Some({ start: span.start, end: span.end, text: e.to_string(), })
+    Kept(changed=false) => None
+    Gone => Some({ start: span.start, end: span.end, text: "", })
+  }
+}
+
+///|
 /// `<sortState>` をずらした結果。
 priv enum SortStateShift {
   /// 残す。changed なら要素を書き換えた
@@ -817,21 +834,11 @@ fn save_table(
           edits.push({ start: c.span.start, end: c.span.end, text, })
         }
       }
-      "sortState" => {
-        let e = element_of(name, slice)
-        match shift_sort_state(name, e, shift) {
-          Kept(changed=true) =>
-            edits.push({
-              start: c.span.start,
-              end: c.span.end,
-              text: e.to_string(),
-            })
-          Kept(changed=false) => ()
-          // 範囲が消えたか、並べ替えの列を全部消した。オートフィルターの中のものと同じく除く
-          Gone =>
-            edits.push({ start: c.span.start, end: c.span.end, text: "", })
+      // 範囲が消えたか、並べ替えの列を全部消したら、オートフィルターの中のものと同じく除く
+      "sortState" =>
+        if sort_state_edit(name, slice, c.span, shift) is Some(e) {
+          edits.push(e)
         }
-      }
       "tableColumns" => {
         let e = element_of(name, slice)
         let mut formulas_changed = false

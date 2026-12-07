@@ -100,7 +100,7 @@ fn WorksheetChild::parse(name : StringView) -> WorksheetChild? {
 }
 
 ///|
-/// 行を動かすシートで残してよい子か。ほかの子（rowBreaks、ignoredErrors、sortState、protectedRanges、controls など）は
+/// 行を動かすシートで残してよい子か。ほかの子（rowBreaks、ignoredErrors、protectedRanges、controls など）は
 /// セルの位置を持ち、ずらせないので断る。表、メモ、図（tableParts、legacyDrawing、drawing）は placed.mbt がずらす。
 fn WorksheetChild::movable(self : WorksheetChild) -> Bool {
   match self {
@@ -113,6 +113,7 @@ fn WorksheetChild::movable(self : WorksheetChild) -> Bool {
     | SheetCalcPr
     | SheetProtection
     | AutoFilter
+    | SortState
     | MergeCells
     | PhoneticPr
     | ConditionalFormatting
@@ -130,7 +131,6 @@ fn WorksheetChild::movable(self : WorksheetChild) -> Bool {
     | Drawing => true
     ProtectedRanges
     | Scenarios
-    | SortState
     | DataConsolidate
     | CustomSheetViews
     | RowBreaks
