@@ -18,8 +18,8 @@ struct MovedRange {
   rewritten : Array[(String, CellRef)]
   /// 上書きで消えた配列数式。先のシートの範囲と、範囲のセル（持ち主の式と、ほかのセルの値）
   arrays : Array[(Range, Array[(CellRef, Cell)])]
-  /// 移動で綴りの変わった配列数式と、移動の後の綴り
-  formulas : Array[(MovedFormula, String)]
+  /// 移動で綴りの変わった配列数式
+  formulas : Array[FormulaChange]
   /// 移動の直後にあった式のうち、逆向きの移動が綴りを変えうるもの（先か元の範囲を読む式）の、番地と綴り。
   /// 逆向きの移動だけが綴りを変えた式を打ち消すのは、今もこの綴りの式だけにする（移動の後に書かれた式は、
   /// 動いたセルを指したまま逆向きの移動についていく）。依存の逆引きを持つ calc が keep_formula で入れる
@@ -63,6 +63,19 @@ pub fn Workbook::move_with_undo(
   rewrite : MoveRewrite,
   reach~ : MoveReach = Everywhere,
 ) -> Result[(MoveReport, MovedRange), ModelError] {
+  self
+  .move_with_undo_report(mv, rewrite.rewrites(), reach)
+  .map(p => (p.0.move_report(), p.1))
+}
+
+///|
+/// move_with_undo の本体（Workbook::apply_with_undo）。
+fn Workbook::move_with_undo_report(
+  self : Workbook,
+  mv : RangeMove,
+  rw : Rewrites,
+  reach : MoveReach,
+) -> Result[(EditReport, MovedRange), ModelError] {
   guard self.find_index(mv.from_sheet) is Some(fi) else {
     return Err(NoSheet(mv.from_sheet))
   }
@@ -76,7 +89,6 @@ pub fn Workbook::move_with_undo(
   }
   let dst = self.sheets[ti]
   let before = self.sheets.map(s => s.layout())
-  let names_before = self.defined_names.copy()
   // 上書きされる配列数式。一部だけを上書きする移動は apply_move が断るので、範囲の全部のセルを控える
   let arrays = []
   if mv.check() is Ok(_) {
@@ -88,17 +100,18 @@ pub fn Workbook::move_with_undo(
       }
     }
   }
-  let report = match self.apply_move(mv, rewrite, reach~) {
+  let report = match self.apply(Move(mv), rw, reach~) {
     Ok(r) => r
     Err(e) => return Err(e)
   }
   let layouts = self.sheets.mapi((k, s) => (s.name, before[k], s.layout()))
-  let formulas = []
-  for f in report.rewritten {
-    if self.sheet(f.sheet).bind(s => s.get(f.at))
-      is Some({ formula: Some({ kind: Array(_), text, }), .. }) {
-      formulas.push((f, text))
-    }
+  let formulas = report.formulas.filter(f => {
+    self.sheet(f.sheet).bind(s => s.get(f.at))
+    is Some({ formula: Some({ kind: Array(_), .. }), .. })
+  })
+  let names = match report.names {
+    Changed(before~, after~) => (before, after)
+    Same => (self.defined_names.copy(), self.defined_names.copy())
   }
   Ok(
     (
@@ -106,8 +119,8 @@ pub fn Workbook::move_with_undo(
       {
         mv,
         layouts,
-        names: (names_before, self.defined_names.copy()),
-        rewritten: report.rewritten.map(f => (f.before_sheet, f.before_at)),
+        names,
+        rewritten: report.formulas.map(f => (f.before_sheet, f.before_at)),
         arrays,
         formulas,
         kept: Map([]),
@@ -117,18 +130,31 @@ pub fn Workbook::move_with_undo(
 }
 
 ///|
-/// 範囲の移動を元に戻す。逆向きの移動（restoring_move）を当て、今も移動の直後の形のままの結合、条件付き書式、
-/// 入力規則、定義された名前、配列数式を移動の前の形に戻す。逆向きの移動だけが綴りを変えた式は、逆向きの移動の前の
-/// 綴りに戻す。移動が変えて、移動の後にほかで変わった部分は戻さずに返す。
-/// rewrite は逆向きの移動の式の書き換え。
-/// 返す report の rewritten は、逆向きの移動と書き戻しで綴りの変わった式（計算し直す式を決めるのに使う）。
-/// 断るのは、逆向きの移動を apply_move が断るとき（ブックは変えない）。reach は逆向きの移動の apply_move に渡す。
+/// 範囲の移動を元に戻す（Workbook::undo の今の報告の形）。rewrite は逆向きの移動の式の書き換え。
 pub fn Workbook::undo_move(
   self : Workbook,
   m : MovedRange,
   rewrite : MoveRewrite,
   reach~ : MoveReach = Everywhere,
 ) -> Result[(MoveReport, Array[NotRestored]), ModelError] {
+  self
+  .undo(Moved(m), rewrite.rewrites(), reach~)
+  .map(p => (p.0.move_report(), p.1))
+}
+
+///|
+/// 範囲の移動を元に戻す。逆向きの移動（restoring_move）を当て、今も移動の直後の形のままの結合、条件付き書式、
+/// 入力規則、定義された名前、配列数式を移動の前の形に戻す。逆向きの移動だけが綴りを変えた式は、逆向きの移動の前の
+/// 綴りに戻す。移動が変えて、移動の後にほかで変わった部分は戻さずに返す。
+/// rewrite は逆向きの移動の式の書き換え。
+/// 返す report の rewritten は、逆向きの移動と書き戻しで綴りの変わった式（計算し直す式を決めるのに使う）。
+/// 断るのは、逆向きの移動を apply_move が断るとき（ブックは変えない）。reach は逆向きの移動の apply_move に渡す。
+fn Workbook::undo_moved(
+  self : Workbook,
+  m : MovedRange,
+  rw : Rewrites,
+  reach : MoveReach,
+) -> Result[(EditReport, Array[NotRestored]), ModelError] {
   let skipped : Array[NotRestored] = []
   let layouts = self.layouts_now(m.layouts, skipped)
   let (names_before, names_after) = m.names
@@ -136,17 +162,16 @@ pub fn Workbook::undo_move(
   if names_before != names_after && !names_kept {
     skipped.push(Names)
   }
-  let formulas = m.formulas.filter(p => {
-    let (f, after) = p
+  let formulas = m.formulas.filter(f => {
     let same = self.sheet(f.sheet).bind(s => s.get(f.at))
       is Some({ formula: Some({ kind: Array(_), text, }), .. }) &&
-      text == after
+      text == f.after
     if !same {
       skipped.push(Formula(f.before_sheet, f.before_at))
     }
     same
   })
-  let report = match self.apply_move(m.restoring_move(), rewrite, reach~) {
+  let report = match self.apply(Move(m.restoring_move()), rw, reach~) {
     Ok(r) => r
     Err(e) => return Err(e)
   }
@@ -159,7 +184,7 @@ pub fn Workbook::undo_move(
   let by_move : Set[(String, CellRef)] = Set::from_array(m.rewritten)
   let undone = []
   let changed = []
-  for r in report.rewritten {
+  for r in report.formulas {
     // m.rewritten は移動の前の番地（逆向きの移動の後の番地）、m.kept は移動の直後の番地（逆向きの移動の前の番地）で持つ。
     // 動いた式では 2 つが違う（自分の番地を指す式を、移動が変えなかったと取り違えて、移動の後の綴りに戻していた）
     if !by_move.contains((r.sheet, r.at)) &&
@@ -175,10 +200,9 @@ pub fn Workbook::undo_move(
       s.set(r.at, cell.with_formula(Some({ ..now, text: r.before, }))) |> ignore
     }
   }
-  report.rewritten.clear()
-  report.rewritten.append(changed)
-  for p in formulas {
-    let (f, _) = p
+  report.formulas.clear()
+  report.formulas.append(changed)
+  for f in formulas {
     guard self.sheet(f.before_sheet) is Some(s) &&
       s.get(f.before_at) is Some({ formula: Some(now), .. } as cell) else {
       skipped.push(Formula(f.before_sheet, f.before_at))
@@ -186,11 +210,12 @@ pub fn Workbook::undo_move(
     }
     s.set(f.before_at, cell.with_formula(Some({ ..now, text: f.before, })))
     |> ignore
-    report.add_rewritten({
+    report.add_formula({
       ..f,
       sheet: s.name,
       at: f.before_at,
       before: now.text,
+      after: f.before,
     })
   }
   // 上書きで消えた配列数式は、逆向きの移動で空いた所に置き直す（配列数式は先の範囲の中で、逆向きの移動は先の範囲を
@@ -207,12 +232,13 @@ pub fn Workbook::undo_move(
         }
         let (at, cell) = cells[k]
         let text = cell.formula.unwrap().text
-        report.add_rewritten({
+        report.add_formula({
           sheet: s.name,
           at,
           before_sheet: s.name,
           before_at: at,
           before: text,
+          after: text,
         })
       }
     None =>
@@ -221,14 +247,6 @@ pub fn Workbook::undo_move(
       }
   }
   Ok((report, skipped))
-}
-
-///|
-/// 綴りの変わった式を足す。同じセルが既にあれば足さない（先にあるほうが、操作の前の綴りを持つ）。
-fn MoveReport::add_rewritten(self : MoveReport, f : MovedFormula) -> Unit {
-  if !self.rewritten.iter().any(r => r.sheet == f.sheet && r.at == f.at) {
-    self.rewritten.push(f)
-  }
 }
 
 ///|

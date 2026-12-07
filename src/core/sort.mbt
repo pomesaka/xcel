@@ -166,6 +166,21 @@ pub fn Workbook::apply_row_order(
   order : RowOrder,
   rewrite : FormulaRewrite,
 ) -> Result[RowOrderReport, ModelError] {
+  self
+  .apply(Sort(order), { stay: rewrite, moving: rewrite, shift: None, })
+  .map(r => {
+    rewritten: r.formulas.map(f => f.moved_formula()),
+    changed: order.range,
+  })
+}
+
+///|
+/// 行の並べ替えの計画（apply_row_order の決まり）。行が動かなければ何もしない（記録もしない）。
+fn Workbook::plan_sort(
+  self : Workbook,
+  order : RowOrder,
+  rw : Rewrites,
+) -> Result[Planned, ModelError] {
   guard self.find_index(order.sheet) is Some(k) else {
     return Err(NoSheet(order.sheet))
   }
@@ -191,7 +206,8 @@ pub fn Workbook::apply_row_order(
   }
   let start = range.start.row
   let placed : Array[(CellRef, Cell)] = []
-  let rewritten : Array[MovedFormula] = []
+  let rewritten : Array[FormulaChange] = []
+  let moved : Array[(String, CellRef)] = []
   let changed_rows : Array[Int32] = []
   for i, from in order.rows {
     let to = start + i
@@ -211,7 +227,7 @@ pub fn Workbook::apply_row_order(
         None => cell
         Some(f) => {
           // 1 つのセルの配列数式とこぼれる式だけが来る（上で断った）
-          let nf = rewrite_formula(rewrite, f, At(to=dest), s.name, drow, 0, () => {
+          let nf = rewrite_formula(rw.moving, f, At(to=dest), s.name, drow, 0, () => {
             "\{s.name}!\{at.to_a1()}"
           }) catch {
             EditRefused(e) => return Err(e)
@@ -223,30 +239,44 @@ pub fn Workbook::apply_row_order(
               before_sheet: s.name,
               before_at: at,
               before: f.text,
+              after: nf.text,
             })
           }
+          moved.push((s.name, dest))
           cell.with_formula(Some(nf))
         }
       }
       placed.push((dest, cell))
     }
   }
-  // ここから変える
-  for row in changed_rows {
-    let r : Range = {
-      start: { row, col: range.start.col, },
-      end: { row, col: range.end.col, },
+  if changed_rows.is_empty() {
+    return Ok(Noop)
+  }
+  let removed = changed_rows.map(row => {
+    start: { row, col: range.start.col, },
+    end: { row, col: range.end.col, },
+  })
+  let sheets = self.sheets.mapi((i, sh) => {
+    if i == k {
+      CellsMoved(
+        cells=Patch(removed~, placed~),
+        layout=sh.layout(),
+        formulas=[],
+        moved=[],
+      )
+    } else {
+      Untouched
     }
-    for at in s.cells_in(r) {
-      s.remove(at)
-    }
-  }
-  for p in placed {
-    s.set(p.0, p.1).unwrap()
-  }
-  if !changed_rows.is_empty() {
-    // 保存で当て直さない、セルの位置を変える編集の数（範囲の移動と一緒に数える）
-    self.range_moves += 1
-  }
-  Ok({ rewritten, changed: range, })
+  })
+  Ok(
+    Apply({
+      edit: Sort(order),
+      sheets,
+      names: None,
+      list: Keep,
+      formulas: rewritten,
+      moved,
+      changed: [(s.name, range)],
+    }),
+  )
 }
