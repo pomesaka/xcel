@@ -205,7 +205,7 @@ fn moved_copy(orig : @core.Sheet, moves : Array[@core.LineEdit]) -> @core.Sheet 
 
 ///|
 /// 部品の中の行を、書き戻す位置へ動かす。消える行の位置を返す。
-fn move_layout(
+fn move_rows(
   layout : SheetSource,
   moves : Array[@core.LineEdit],
 ) -> Array[Span] {
