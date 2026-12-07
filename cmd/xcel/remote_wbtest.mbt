@@ -5,6 +5,11 @@ test "parse_remote: set、changes、save の引数" {
       ["set", "b.xlsx", "--sheet", "S", "A1", "=A1+1"],
       "b.xlsx POST /api/set {\"sheet\":\"S\",\"cells\":[{\"at\":\"A1\",\"formula\":\"A1+1\"}]}",
     ),
+    // = が 2 つの式は、サーバーが断れるように = を残して送る（Excel も ==A1 を式の誤りにする）
+    (
+      ["set", "b.xlsx", "A1", "==A1"],
+      "b.xlsx POST /api/set {\"sheet\":\"First\",\"cells\":[{\"at\":\"A1\",\"formula\":\"==A1\"}]}",
+    ),
     (
       ["set", "b.xlsx", "A1", "'12"],
       "b.xlsx POST /api/set {\"sheet\":\"First\",\"cells\":[{\"at\":\"A1\",\"value\":\"12\"}]}",

@@ -860,21 +860,62 @@ test "move: POST /api/set の件数の上限を超えるセルを上書きした
 }
 
 ///|
-test "move: restore のシートの綴りが大文字と小文字だけ違っても、同じシートへの 1 回の書き込みとして全部書く" {
+test "move: restore の同じセルを、大文字と小文字だけ違うシートの綴りで 2 回書く本文は、何も書かずに 400" {
   let s = write_state()
   let e = Edits::new()
   let cs = @comment.Comments::new()
-  let (status, reply, _) = send_move(s, e, cs, {
+  let (status, reply, changed) = send_move(s, e, cs, {
     "sheet": "Zeta",
     "from": "E1",
     "to": "F1",
     "restore": [
       { "sheet": "Zeta", "at": "G1", "value": 5 },
-      { "sheet": "zeta", "at": "G2", "value": 6 },
+      { "sheet": "zeta", "at": "G1", "value": 6 },
     ],
   })
-  assert_eq(status, 200, msg=get(reply, "error").stringify())
-  assert_eq(entry_at(s, "Zeta", "G1"), Value(Number(5.0)))
-  assert_eq(entry_at(s, "Zeta", "G2"), Value(Number(6.0)))
+  assert_eq(status, 400, msg=reply.stringify())
+  assert_false(changed)
+  assert_eq(e.version, 0)
+  assert_eq(entry_at(s, "Zeta", "G1"), Value(Empty))
+}
+
+///|
+test "move: restore のシートを違う綴りで書いても、ブックの綴りで記録し、元に戻すと移動の前の記録に戻る" {
+  let s = write_state()
+  let e = Edits::new()
+  let cs = @comment.Comments::new()
+  let web : Writer = Human(client="web")
+  let (status, reply, _) = send_move(
+    s,
+    e,
+    cs,
+    {
+      "sheet": "Zeta",
+      "from": "E1",
+      "to": "F1",
+      "restore": [
+        { "sheet": "zeta", "at": "G1", "value": 5 },
+        { "sheet": "ZETA", "at": "G2", "value": 6 },
+      ],
+    },
+    writer=web,
+  )
+  assert_eq(status, 200, msg=reply.stringify())
   assert_eq(e.version, 1)
+  assert_eq(entry_at(s, "Zeta", "G2"), Value(Number(6.0)))
+  let g1 : @calc.CellKey = {
+    sheet: "Zeta",
+    at: @core.CellRef::parse("G1").unwrap(),
+  }
+  assert_true(e.human.cells.contains(g1))
+  let (back, back_reply, _) = send_move(
+    s,
+    e,
+    cs,
+    get(reply, "undo"),
+    writer=web,
+  )
+  assert_eq(back, 200, msg=back_reply.stringify())
+  // 移動の前の記録（G1 は無い）を、ブックの綴りの鍵で書き戻す
+  assert_false(e.human.cells.contains(g1))
 }

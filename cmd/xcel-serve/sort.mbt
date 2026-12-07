@@ -45,13 +45,9 @@ fn apply_sort(
   guard state.book.sheet(req.sheet) is Some(sheet) else {
     return Err({ status: 404, message: "シートが無い: " + req.sheet, })
   }
-  for p in req.restore {
-    if state.book.sheet(p.0) is None {
-      return Err({
-        status: 404,
-        message: "restore のシートが無い: " + p.0,
-      })
-    }
+  let restore = match restore_on_book(state, req.restore) {
+    Ok(r) => r
+    Err(r) => return Err(r)
   }
   let name = sheet.name()
   let order : @core.RowOrder = match req.how {
@@ -154,11 +150,11 @@ fn apply_sort(
   let records = edits.snapshot(
     [(name, range)],
     keys=sorted.rewritten.map(r => @calc.CellKey::{ sheet: r.sheet, at: r.at, }) +
-      req.restore.map(p => @calc.CellKey::{ sheet: p.0, at: p.1.at, }),
+      restore.map(p => @calc.CellKey::{ sheet: p.0, at: p.1.at, }),
   )
   // 元に戻すときの restore は、並べ替えと同じ版で書く（apply_set が上げた版は下で戻す）
   let (written, skipped) = restored_lists(
-    apply_restore(state, edits, req.restore, writer~),
+    apply_restore(state, edits, restore, writer~),
   )
   for p in before {
     if human_entry(state, sheet, p.0) != p.1.entry() {

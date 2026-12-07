@@ -1016,6 +1016,26 @@ fn saved_json(path : String, version : Int32, full_calc_on_load : Bool) -> Json 
 }
 
 ///|
+/// 本文の restore の各項目のシートを、ブックのシートの名前（大文字と小文字もブックの綴り）に揃える。無いシートがあれば 404。
+/// 揃えた名前で、apply_restore がシートごとにまとめ、記録の控えの鍵も作る（apply_set が記録を書く鍵と同じ綴りにする）。
+fn restore_on_book(
+  state : State,
+  restore : Array[(String, @view.CellWrite)],
+) -> Result[Array[(String, @view.CellWrite)], Refused] {
+  let out = []
+  for p in restore {
+    guard state.book.sheet(p.0) is Some(sheet) else {
+      return Err({
+        status: 404,
+        message: "restore のシートが無い: " + p.0,
+      })
+    }
+    out.push((sheet.name(), p.1))
+  }
+  Ok(out)
+}
+
+///|
 /// 本文の restore（POST /api/set の cells の形にシートを足したもの）を、シートごとに apply_set で書く。
 /// 返すのはシートごとの結果で、Err はそのシートを丸ごと書けなかった理由（式が読めない、apply_set が断った）。
 /// 範囲の移動と並べ替えの元に戻すが使う。apply_set は版を上げるので、呼ぶ側が後で 1 つの版に戻す。
@@ -1025,19 +1045,15 @@ fn apply_restore(
   restore : Array[(String, @view.CellWrite)],
   writer~ : Writer,
 ) -> Array[(String, Result[SetResult, String])] {
-  // シートは、探すのと同じく大文字と小文字を区別せずにまとめ、最初の綴りで書く
+  // シートの名前は restore_on_book がブックの綴りに揃えてある
   let sheets : Array[String] = []
   for p in restore {
-    let key = @core.sheet_name_key(p.0)
-    if !sheets.iter().any(s => @core.sheet_name_key(s) == key) {
+    if !sheets.contains(p.0) {
       sheets.push(p.0)
     }
   }
   sheets.map(name => {
-    let key = @core.sheet_name_key(name)
-    let cells = restore
-      .filter(p => @core.sheet_name_key(p.0) == key)
-      .map(p => p.1)
+    let cells = restore.filter(p => p.0 == name).map(p => p.1)
     let body = @view.SetBody::{ sheet: name, cells, base: None, undoes: None, }
     // 項目をまたぐ検査（同じセルの重なり）は、本文を読むとき（@view.parse_restore）に済んでいる。件数の上限は見ない（理由は
     // parse_restore の WHY）

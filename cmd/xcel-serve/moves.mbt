@@ -101,13 +101,9 @@ fn apply_move(
     }
     return Ok((reply, false))
   }
-  for p in req.restore {
-    if state.book.sheet(p.0) is None {
-      return Err({
-        status: 404,
-        message: "restore のシートが無い: " + p.0,
-      })
-    }
+  let restore = match restore_on_book(state, req.restore) {
+    Ok(r) => r
+    Err(r) => return Err(r)
   }
   if state.opened is File(book~, ..) {
     book.check_move(mv) catch {
@@ -244,14 +240,14 @@ fn apply_move(
   let records = edits.snapshot(
     [(mv.from_sheet, mv.from), (mv.to_sheet, dest)],
     keys=moved.rewritten.map(r => @calc.CellKey::{ sheet: r.sheet, at: r.at, }) +
-      req.restore.map(p => @calc.CellKey::{ sheet: p.0, at: p.1.at, }),
+      restore.map(p => @calc.CellKey::{ sheet: p.0, at: p.1.at, }),
   )
   theirs.cells.clear()
   for k, v in carried {
     theirs.cells[k] = v
   }
   let (written, skipped) = restored_lists(
-    apply_restore(state, edits, req.restore, writer~),
+    apply_restore(state, edits, restore, writer~),
   )
   // 元に戻す移動が上書きするセルの、この本文を当て終えた後の中身。元に戻すときの期待にする
   let expect = []
