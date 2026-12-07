@@ -6,6 +6,8 @@
 #   scripts/lint.sh --self-test  各規則の見本（sample）で、落ちる綴りで落ち、通る綴りで通ることを確かめる
 #
 # 規則を足すときは、rule_<名前> の関数と、sample_<名前> の見本を書く。規則の一覧は rule_ で始まる関数の定義から導く。
+# 定義は行頭に `rule_<名前>() {` と `sample_<名前>() {` の形で書く。<名前> は小文字、数字、_ の 1 字以上（DEF_NAME）。ほかの書き方の定義は
+# 一覧に入らないので、自己検査が落とす。
 # 見本の種類は 3 つ。bad は落ちる綴り、good は型に当たらない綴り、excepted は型に当たり除く型で外れる綴り。
 # 落ちる見本の無い規則と、規則の無い見本は、自己検査が落とす（落ちることを確かめていない規則は、何も止めないかもしれない）。
 # FIXME: Edits::bump が入ったら、cmd/xcel-serve で `version += 1` を Edits::bump の外に書くのを止める規則を足す
@@ -20,8 +22,27 @@ set -eu
 self="$(cd "$(dirname "$0")" && pwd)/$(basename "$0")"
 cd "$(dirname "$0")/.."
 
-RULES=$(sed -n 's/^rule_\([a-z_]*\)() {$/\1/p' "$self")
-SAMPLES=$(sed -n 's/^sample_\([a-z_]*\)() {$/\1/p' "$self")
+# 定義の形はここにだけ書く。一覧を導くのも、自己検査が形の崩れた定義を探すのも、この型を使う
+DEF_NAME='[a-z0-9_]+'
+
+# defs <rule|sample>: 決めた形の定義の名前を 1 行ずつ出す。rg が失敗したら落とす
+defs() {
+  set +e
+  out=$(rg --no-config -N -o -r '$1' -e "^$1_(${DEF_NAME})\(\) \{\$" "$self")
+  status=$?
+  set -e
+  if [ "$status" -ge 2 ]; then
+    echo "lint.sh: rg が失敗した（$1_ の定義を読む）" >&2
+    exit 2
+  fi
+  printf '%s\n' "$out"
+}
+RULES=$(defs rule)
+SAMPLES=$(defs sample)
+if [ -z "$RULES" ]; then
+  echo "lint.sh: 規則が 1 つも見つからない（rule_<名前>() { の定義）" >&2
+  exit 2
+fi
 failed=0
 
 # rule <説明と寄せる先> <除く行の rg の型（無ければ ''）> <rg の引数…>
@@ -153,6 +174,8 @@ sample_calc_direct() {
   sample calc_direct excepted cmd/xcel-serve/x.mbt '  state.calc.undo_delete(d.lines)'
   sample calc_direct excepted cmd/xcel-serve/x.mbt '  @calc.Calc::undo_move(calc, m)'
   sample calc_direct excepted cmd/xcel-serve/x.mbt '  comments.delete_lines(name, req.edit)'
+  sample calc_direct excepted cmd/xcel-serve/x.mbt '  Some(comments.undo_delete(d.comments, req.edit))'
+  sample calc_direct excepted cmd/calc-bench/main.mbt '    sheet.set({ row: r, col: c, }, cell).unwrap()'
   sample calc_direct excepted cmd/xcel-serve/demo.mbt '  s.set({ row: r, col: c, }, @core.Cell::new(v, style~))'
   sample calc_direct good cmd/xcel-serve/x.mbt '  seen.set(at, true)'
   sample calc_direct good cmd/xcel-serve/x.mbt '  let hidden = book.filter_hidden_rows(name)'
@@ -185,6 +208,9 @@ rule_event() {
 sample_event() {
   sample event bad cmd/xcel-serve/x.mbt '  "event: moved\n"'
   sample event excepted cmd/xcel-serve/x.mbt '  "event: saved\n"'
+  sample event excepted cmd/xcel-serve/x.mbt '  "event: hello\n"'
+  sample event excepted cmd/xcel-serve/x.mbt '  "event: comment\n"'
+  sample event excepted cmd/xcel-serve/x.mbt '  "event: feedback\n"'
 }
 
 # RowWriter はファイルを読む間だけ使う（作った後に行を消すと、シートから外れた行に書く）
@@ -250,6 +276,24 @@ sample() {
 
 if [ "${1:-}" = "--self-test" ]; then
   self_failed=0
+  # 決めた形でない rule_ と sample_ の定義（空白、大文字、字下げ、空の名前、function の形）は、一覧から黙って外れるので落とす
+  set +e
+  all_defs=$(rg --no-config -n -e '^\s*(function\s+)?(rule|sample)_\w*\s*(\(\s*\))?\s*\{?\s*$' "$self")
+  status=$?
+  if [ "$status" -lt 2 ]; then
+    odd=$(printf '%s\n' "$all_defs" | rg --no-config -v -e "^[0-9]+:(rule|sample)_${DEF_NAME}\\(\\) \\{\$")
+    status=$?
+  fi
+  set -e
+  if [ "$status" -ge 2 ]; then
+    echo "lint.sh --self-test: rg が失敗した（定義の形を確かめる）" >&2
+    exit 2
+  fi
+  if [ -n "$odd" ]; then
+    echo "lint.sh --self-test: 決めた形（行頭の rule_<名前>() {）でない定義がある:" >&2
+    echo "$odd" >&2
+    self_failed=1
+  fi
   for r in $SAMPLES; do
     case " $(echo $RULES) " in
       *" $r "*) ;;
