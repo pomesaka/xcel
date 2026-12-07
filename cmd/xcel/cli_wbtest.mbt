@@ -1189,12 +1189,25 @@ test "rpc_route: initialize、ping、知らせに答え、道具は持たない"
       "{\"jsonrpc\":\"2.0\",\"id\":2,\"error\":{\"code\":-32600,\"message\":\"Invalid Request\"}} 標準入力の 1 行が jsonrpc 2.0 か method を持たない",
     ),
     (
-      "id が null で method の無い行は id を省く", "{\"jsonrpc\":\"2.0\",\"id\":null}",
-      "{\"jsonrpc\":\"2.0\",\"error\":{\"code\":-32600,\"message\":\"Invalid Request\"}} 標準入力の 1 行が jsonrpc 2.0 か method を持たない",
+      "id が null の要求は、id を省いた Invalid Request", "{\"jsonrpc\":\"2.0\",\"id\":null,\"method\":\"ping\"}",
+      "{\"jsonrpc\":\"2.0\",\"error\":{\"code\":-32600,\"message\":\"Invalid Request\"}} 標準入力の 1 行の id が null",
     ),
     (
       "id が文字でも数でもない要求は id を省く", "{\"jsonrpc\":\"2.0\",\"id\":true,\"method\":\"ping\"}",
       "{\"jsonrpc\":\"2.0\",\"error\":{\"code\":-32600,\"message\":\"Invalid Request\"}} 標準入力の 1 行の id が文字でも数でもない",
+    ),
+    // 受け付け続ける形
+    (
+      "params の無い要求", "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"ping\"}",
+      "{\"jsonrpc\":\"2.0\",\"id\":3,\"result\":{}}",
+    ),
+    (
+      "余分な欄のある要求", "{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"ping\",\"params\":{},\"x\":1}",
+      "{\"jsonrpc\":\"2.0\",\"id\":4,\"result\":{}}",
+    ),
+    (
+      "整数でない数の id もそのまま返す", "{\"jsonrpc\":\"2.0\",\"id\":1.5,\"method\":\"ping\"}",
+      "{\"jsonrpc\":\"2.0\",\"id\":1.5,\"result\":{}}",
     ),
     ("空の行は要求でない", " ", "ignore"),
   ]

@@ -992,8 +992,6 @@ fn json_error_at(e : @json.ParseError) -> String {
     ("Invalid character", "読めない字"),
     ("Invalid number", "読めない数"),
     ("Invalid escape", "読めない逃がし"),
-    // reject_duplicate_keys=true で読んだときの種類
-    ("Duplicate key", "同じ鍵が 2 つ"),
   ]
   guard kinds.search_by(k => text.has_prefix(k.0)) is Some(i) else {
     return "読めない"
