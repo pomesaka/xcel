@@ -75,7 +75,10 @@ test "BookEdit::locate は、編集の前のセルが編集の後にどこにあ
   // (編集, シート, 番地, 行き先)
   let cases : Array[(@core.BookEdit, String, String, @core.Located)] = [
     (Lines("A", ins(1, 2)), "A", "C5", To("A", at("C7"))),
-    (Lines("A", ins(1, 2)), "a", "C1", Stays),
+    (Lines("A", ins(1, 2)), "A", "C1", Stays),
+    // 綴りだけが違う名前で引くと、編集の綴りを返す
+    (Lines("A", ins(1, 2)), "a", "C1", To("A", at("C1"))),
+    (Sheet(Rename(from="A", to="a")), "A", "B2", To("a", at("B2"))),
     (Lines("A", ins(1, 2)), "B", "C5", Stays),
     (Lines("A", del(1, 2)), "A", "C2", Gone),
     (Lines("A", del(1, 2)), "A", "C4", To("A", at("C2"))),
@@ -379,5 +382,39 @@ test "元に戻した報告の names は、元に戻す前と、名前を書き�
       assert_eq(after, wb.defined_names())
     }
     Same => fail("名前は変わった")
+  }
+}
+
+///|
+test "元に戻すを計画で断る（式が読めない）と、ブックも history も変えない" {
+  let refuse : @core.Rewrites = {
+    stay: (_, _, _, _) => None,
+    moving: (_, _, _, _) => None,
+    shift: None,
+  }
+  // (編集, 元に戻す前に見るセル)
+  let cases : Array[(@core.BookEdit, String)] = [
+    (Lines("A", del(0, 1)), "A2"),
+    (
+      Move({ from_sheet: "A", from: rng("B1"), to_sheet: "B", to: at("C3"), }),
+      "A3",
+    ),
+  ]
+  for i, c in cases {
+    let wb = book_ab()
+    let a = wb.sheet("A").unwrap()
+    a.set(at("B1"), @core.Cell::new(Number(1.0))).unwrap()
+    a
+    .set(at("A3"), @core.Cell::new(Empty, formula=@core.Formula::normal("X")))
+    .unwrap()
+    let (_, r) = wb.apply_with_undo(c.0, keep_all).unwrap()
+    let history = wb.history()
+    let cell = a.get(at(c.1))
+    assert_true(
+      wb.undo(r.unwrap(), refuse) is Err(UnreadableFormula(_, _)),
+      msg="\{i}",
+    )
+    assert_eq(wb.history(), history, msg="\{i}")
+    assert_eq(a.get(at(c.1)), cell, msg="\{i}")
   }
 }

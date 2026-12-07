@@ -554,3 +554,17 @@ test "Sheet::set_row_height: 高さだけを替え、既定だけになった行
   ])
   assert_true(s.set_row_height(2, 1, None) is Err(_))
 }
+
+///|
+test "CellRef の比べ方は、行、列の順" {
+  // (前, 後)
+  let cases = [("B1", "A2"), ("A1", "B1"), ("Z9", "A10"), ("XFD1", "A2")]
+  for c in cases {
+    assert_true(at(c.0) < at(c.1), msg="\{c.0} < \{c.1}")
+  }
+  assert_eq(Compare::compare(at("C3"), at("C3")), 0)
+  // 欄を入れ替えると落ちる（view の diff、web の fill、xlsx の並べ、top_left が derive の欄の順に頼る）
+  let earlier : @core.CellRef = { row: 0, col: 5, }
+  let later : @core.CellRef = { row: 1, col: 0, }
+  assert_true(earlier < later)
+}

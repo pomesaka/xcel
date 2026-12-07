@@ -443,6 +443,7 @@ pub(all) struct EditReport {
   changed : Array[(String, Range)]
   names : NamesChange
 }
+pub fn EditReport::move_report(Self) -> MoveReport
 
 #derive(Eq, @debug.Debug)
 pub(all) enum ErrorStyle {
@@ -705,6 +706,7 @@ pub(all) struct MoveRewrite {
   stay : (String, String, Int32, Int32) -> String?
   moving : (String, String, Int32, Int32) -> String?
 }
+pub fn MoveRewrite::rewrites(Self) -> Rewrites
 
 #derive(Eq, @debug.Debug)
 pub(all) struct MovedFormula {
@@ -834,7 +836,7 @@ pub fn RangeMove::overwritten_range(Self, String, Range) -> Bool
 pub fn RangeMove::reverse(Self) -> Self
 pub fn RangeMove::same_sheet(Self) -> Bool
 
-pub enum Restorable {
+pub(all) enum Restorable {
   Deleted(DeletedLines)
   Moved(MovedRange)
 }

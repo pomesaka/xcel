@@ -259,13 +259,9 @@ fn Workbook::move_cells(
       out.sort_by((a, b) => {
         let c = a.0.compare(b.0)
         if c != 0 {
-          return c
-        }
-        let c = a.1.row.compare(b.1.row)
-        if c != 0 {
           c
         } else {
-          a.1.col.compare(b.1.col)
+          Compare::compare(a.1, b.1)
         }
       })
       let mut n = 0
@@ -309,7 +305,7 @@ pub fn Workbook::apply_move(
 }
 
 ///|
-fn MoveRewrite::rewrites(self : MoveRewrite) -> Rewrites {
+pub fn MoveRewrite::rewrites(self : MoveRewrite) -> Rewrites {
   { stay: self.stay, moving: self.moving, shift: None, }
 }
 
@@ -327,7 +323,9 @@ fn FormulaChange::moved_formula(self : FormulaChange) -> MovedFormula {
 
 ///|
 /// 今の範囲の移動の報告の形。
-fn EditReport::move_report(self : EditReport) -> MoveReport {
+/// FIXME: MoveReport を返す薄い関数（apply_move、move_with_undo、undo_move、Calc::move_range、Calc::undo_move）を
+/// 消すときに一緒に消す
+pub fn EditReport::move_report(self : EditReport) -> MoveReport {
   {
     rewritten: self.formulas.map(f => f.moved_formula()),
     changed: self.changed,

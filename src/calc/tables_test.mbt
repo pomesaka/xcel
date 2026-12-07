@@ -437,3 +437,39 @@ test "最初のデータの行を含む削除は通し、計算列の式は残�
     (Some("B3*2+$F$10"), n(2.0), n(4.0)),
   )
 }
+
+///|
+/// 計算列の式が読めなければ、挿入は計画の段（式の書き換え）で断り、ブックも記録も変えない。計算列を書く段
+/// （fill_calculated_rows）は同じ読み方で同じ綴りを読むので、計画を通った挿入をそこで断ることは無い。
+test "計算列の式が読めない表への挿入は、計画で断り、セルも記録も変えない" {
+  let book = book_of([
+    ("B3", V(n(1.0))),
+    ("B4", V(n(2.0))),
+    ("C3", F("B3*2", n(0.0))),
+  ])
+  book
+  .add_table("Sheet1", {
+    name: "Calc",
+    range: @core.Range::parse("B2:C4").unwrap(),
+    header_rows: 1,
+    totals_rows: 0,
+    columns: [
+      { name: "a", calculated: None, totals_formula: None, },
+      { name: "b", calculated: Some("B3*("), totals_formula: None, },
+    ],
+    auto_filter: None,
+  })
+  .unwrap()
+  let calc = @calc.Calc::new(book, today=0)
+  calc.recalc_all() |> ignore
+  let r = calc.edit_lines(
+    "Sheet1",
+    Insert(axis=Rows, at=3, count=1, across=Whole),
+  )
+  assert_true(r is Err(_))
+  assert_eq(book.history(), [])
+  assert_eq(
+    (value(book, "B4"), formula_text(book, "C3"), formula_text(book, "C5")),
+    (n(2.0), Some("B3*2"), None),
+  )
+}

@@ -137,8 +137,7 @@ fn rewrite_rules(
 fn top_left(ranges : Array[Range]) -> CellRef {
   let mut best = ranges[0].start
   for r in ranges {
-    if r.start.row < best.row ||
-      (r.start.row == best.row && r.start.col < best.col) {
+    if r.start < best {
       best = r.start
     }
   }

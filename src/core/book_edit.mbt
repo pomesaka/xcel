@@ -101,7 +101,7 @@ pub(all) struct Rewrites {
 
 ///|
 /// 元に戻せる編集の控え。行か列かセルの削除と、範囲の移動。
-pub enum Restorable {
+pub(all) enum Restorable {
   Deleted(DeletedLines)
   Moved(MovedRange)
 }
@@ -126,7 +126,7 @@ priv enum SheetChange {
   RefsOnly(formulas~ : Array[(CellRef, Formula, String)], layout~ : SheetLayout)
   /// セルが動く。moved は位置が変わった式のセル（編集の後の位置）で、行の編集だけが使う。行の編集の計画は、ブックに
   /// 属さないシートへの当て直し（xlsx）からも呼ぶので、シートの計画が自分で集める。移動と並べ替えは EditPlan に直に集める
-  /// FIXME: 今の薄い関数を消す段（設計の決定 8）で、moved と式の前の綴りを外し、EditPlan に集める形にそろえる
+  /// FIXME: 今の公開の薄い関数（apply_line_edit など）を消すときに、moved と式の前の綴りを外し、EditPlan に集める形にそろえる
   CellsMoved(
     cells~ : CellsChange,
     layout~ : SheetLayout,
@@ -251,7 +251,8 @@ fn Workbook::plan(
 }
 
 ///|
-/// 定義された名前の、before から今（after）への変化。after は写して持つ。
+/// 定義された名前の、before から after への変化。報告の名前の変化はここだけで作る。after は写して持つ
+/// （ブックの名前の配列を渡しても、後の編集で報告が変わらない）。
 fn names_change(
   before : Array[DefinedName],
   after : Array[DefinedName],
@@ -274,7 +275,7 @@ fn Workbook::commit(self : Workbook, plan : EditPlan) -> EditReport {
       let before = self.defined_names.copy()
       self.defined_names.clear()
       self.defined_names.append(after)
-      Changed(before~, after~)
+      names_change(before, after)
     }
     _ => Same
   }
@@ -411,8 +412,9 @@ pub fn BookEdit::locate(
   sheet : String,
   at : CellRef,
 ) -> Located {
+  // 綴りだけが違う名前（大文字と小文字だけを変えた名前の変更）も To にする。呼ぶ側がシートの綴りを取り直せるように
   let to = (s : String, c : CellRef) => {
-    if c == at && same_name(s, sheet) {
+    if c == at && s == sheet {
       Stays
     } else {
       To(s, c)
