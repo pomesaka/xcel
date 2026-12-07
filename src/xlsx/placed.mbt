@@ -683,22 +683,6 @@ fn save_placed(
 }
 
 ///|
-/// 部品の文字に編集を当てて書く。編集が無ければ触らない。
-fn put_edits(
-  archive : Overlay,
-  name : String,
-  bom : Bool,
-  src : Src,
-  edits : Array[(Int32, Int32, String)],
-) -> Unit {
-  if edits.is_empty() {
-    return
-  }
-  edits.sort_by((x, y) => x.0.compare(y.0))
-  put_text(archive, name, bom, apply_edits(src, edits))
-}
-
-///|
 /// 要素とその子孫の ref の属性を、shift で移した範囲にする。変わったら true。
 fn shift_refs(
   name : String,
