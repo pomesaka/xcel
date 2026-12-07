@@ -15,6 +15,7 @@ pub fn needs_recalc_on_open(@core.Workbook) -> Bool
 pub struct Calc {
   // private fields
 }
+pub fn Calc::apply(Self, @core.BookEdit) -> Result[(Report, EditDone), CalcError]
 pub fn Calc::cf_evaluator(Self, String) -> @core.CfEvaluator
 pub fn Calc::circular(Self) -> Array[CellKey]
 pub fn Calc::computed(Self, String, @core.CellRef) -> Bool
@@ -33,6 +34,7 @@ pub fn Calc::set_cell(Self, String, @core.CellRef, @core.Cell) -> Result[Report,
 pub fn Calc::set_hidden(Self, String, @core.Axis, Int32, Int32, Bool) -> Result[Report, CalcError]
 pub fn Calc::sheet_readers(Self, String) -> Array[CellKey]
 pub fn Calc::sort_rows(Self, @core.RowOrder) -> Result[(Report, @core.RowOrderReport), CalcError]
+pub fn Calc::undo(Self, @core.Restorable) -> Result[(Report, EditDone), CalcError]
 pub fn Calc::undo_delete(Self, @core.DeletedLines) -> Result[(Report, Array[@core.NotRestored]), CalcError]
 pub fn Calc::undo_move(Self, @core.MovedRange) -> Result[(Report, @core.MoveReport, Array[@core.NotRestored]), CalcError]
 pub fn Calc::validation_evaluator(Self, String, input? : TypedInput) -> @core.ValidationEvaluator
@@ -49,6 +51,12 @@ pub(all) enum CalcError {
 pub(all) struct CellKey {
   sheet : String
   at : @core.CellRef
+}
+
+pub struct EditDone {
+  report : @core.EditReport
+  restorable : @core.Restorable?
+  skipped : Array[@core.NotRestored]
 }
 
 #derive(Eq, @debug.Debug)

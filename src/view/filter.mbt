@@ -219,9 +219,6 @@ pub(all) struct AutoFilterBody {
 }
 
 ///|
-pub let autofilter_path : String = "/api/autofilter"
-
-///|
 /// 本文を読む。current はシートの名前から今のフィルター（kept の列を写すのに使う）。
 pub fn parse_autofilter_body(
   j : Json,

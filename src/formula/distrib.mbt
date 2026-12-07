@@ -8,48 +8,41 @@ fn distrib_specs() -> Array[FnSpec] {
     spec(
       "NORM.DIST",
       Documented(["x", "mean", "standard_dev", "cumulative"]),
-      Native(impl_norm_dist),
+      fn_norm_dist,
       prefix=Xlfn,
     ),
     spec(
       "NORMDIST",
       Documented(["x", "mean", "standard_dev", "cumulative"]),
-      Native(impl_norm_dist),
+      fn_norm_dist,
     ),
     spec(
       "NORM.S.DIST",
       Documented(["z", "cumulative"]),
-      Native((args, ctx) => {
+      (args, ctx) => {
         let z = num_arg(args, 0, ctx)
         num(if bool_arg(args, 1, ctx) { norm_cdf(z) } else { norm_pdf(z) })
-      }),
+      },
       prefix=Xlfn,
     ),
     // 根拠: NORMSDIST の文書。累積分布だけを返す
     // （https://support.microsoft.com/en-us/office/normsdist-function-463369ea-0345-445d-802a-4ff0d6ce7cac）
-    spec(
-      "NORMSDIST",
-      Documented(["z"]),
-      Native((args, ctx) => num(norm_cdf(num_arg(args, 0, ctx)))),
-    ),
+    spec("NORMSDIST", Documented(["z"]), (args, ctx) => {
+      num(norm_cdf(num_arg(args, 0, ctx)))
+    }),
     spec(
       "NORM.INV",
       Documented(["probability", "mean", "standard_dev"]),
-      Native(impl_norm_inv),
+      fn_norm_inv,
       prefix=Xlfn,
     ),
     spec(
       "NORMINV",
       Documented(["probability", "mean", "standard_dev"]),
-      Native(impl_norm_inv),
+      fn_norm_inv,
     ),
-    spec(
-      "NORM.S.INV",
-      Documented(["probability"]),
-      Native(impl_norm_s_inv),
-      prefix=Xlfn,
-    ),
-    spec("NORMSINV", Documented(["probability"]), Native(impl_norm_s_inv)),
+    spec("NORM.S.INV", Documented(["probability"]), fn_norm_s_inv, prefix=Xlfn),
+    spec("NORMSINV", Documented(["probability"]), fn_norm_s_inv),
   ]
 }
 
@@ -57,7 +50,7 @@ fn distrib_specs() -> Array[FnSpec] {
 /// NORM.DIST、NORMDIST。
 /// 根拠: NORM.DIST の文書「standard_dev が 0 以下なら #NUM!」
 /// （https://support.microsoft.com/en-us/office/norm-dist-function-edb1cc14-a21c-4e53-839d-8082074c9f8d）
-fn impl_norm_dist(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
+fn fn_norm_dist(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
   let x = num_arg(args, 0, ctx)
   let m = num_arg(args, 1, ctx)
   let sd = num_arg(args, 2, ctx)
@@ -72,7 +65,7 @@ fn impl_norm_dist(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
 /// NORM.INV、NORMINV。
 /// 根拠: NORM.INV の文書「probability が 0 以下か 1 以上、standard_dev が 0 以下なら #NUM!」
 /// （https://support.microsoft.com/en-us/office/norm-inv-function-54b30935-fee7-493c-bedb-2278a9db7e13）
-fn impl_norm_inv(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
+fn fn_norm_inv(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
   let p = num_arg(args, 0, ctx)
   let m = num_arg(args, 1, ctx)
   let sd = num_arg(args, 2, ctx)
@@ -84,7 +77,7 @@ fn impl_norm_inv(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
 
 ///|
 /// NORM.S.INV、NORMSINV。
-fn impl_norm_s_inv(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
+fn fn_norm_s_inv(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
   num(norm_inv(num_arg(args, 0, ctx)))
 }
 

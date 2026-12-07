@@ -211,7 +211,7 @@ test "filter_toggle: あれば外し、無ければ 2 セル以上はその範�
   ]
   for c in cases {
     assert_eq(
-      filter_toggle(c.0, rng(c.1), single=c.2, whole=c.3, (2, 1)),
+      filter_toggle(c.0, rng(c.1), single=c.2, whole=c.3, rc(2, 1)),
       c.4,
       msg=c.1,
     )

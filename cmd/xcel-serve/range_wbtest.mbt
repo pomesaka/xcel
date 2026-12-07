@@ -60,7 +60,7 @@ test "edge_reply: 読めない番地と向きは 400" {
 test "edge_reply: 保存していない書き込みを見て、値の端を返す" {
   let s = write_state()
   let e = Edits::new()
-  let (status, _, _) = set_by_body(
+  let (status, _, _) = send(
     s, e, "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"A10\",\"value\":5}]}",
   )
   assert_eq(status, 200)
@@ -86,7 +86,7 @@ test "edge_reply: 保存していない書き込みを見て、値の端を返�
 test "fill_down_reply: 下へ埋める範囲か null。読めない範囲は 400" {
   let s = write_state()
   let e = Edits::new()
-  let (status, _, _) = set_by_body(
+  let (status, _, _) = send(
     s, e, "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"A2\",\"value\":5},{\"at\":\"A3\",\"value\":6}]}",
   )
   assert_eq(status, 200)

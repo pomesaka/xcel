@@ -11,7 +11,10 @@ test "set: 打った式はこぼれ、こぼれたセルへの書き込みは断
   assert_true(cells.contains("\"E3\""), msg=cells)
   // (セル, 表示) こぼれた範囲のセルに書くと、持ち主が #SPILL!。空にしたセルも返事に入る
   let (status, reply, _) = send(
-    s, e, "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"E2\",\"value\":7}],\"client\":\"c1\"}",
+    s,
+    e,
+    "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"E2\",\"value\":7}]}",
+    writer=c1,
   )
   assert_eq(status, 200)
   assert_eq(get(reply, "skipped").stringify(), "[]")
@@ -24,7 +27,7 @@ test "set: 打った式はこぼれ、こぼれたセルへの書き込みは断
   let written = get(reply, "written").stringify()
   assert_true(written.contains("\"before\":{\"value\":null}"), msg=written)
   // 元に戻すと、空を書き戻すので、持ち主がこぼし直す
-  send(s, e, revert_body(reply, "c1")) |> ignore
+  send(s, e, revert_body(reply), writer=c1) |> ignore
   for c in [("E1", "1"), ("E2", "2"), ("E3", "3")] {
     assert_eq(shown(s, "Zeta", c.0), c.1, msg=c.0)
   }

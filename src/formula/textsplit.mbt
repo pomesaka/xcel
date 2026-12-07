@@ -140,7 +140,7 @@ fn match_mode_arg(args : Array[Expr], i : Int32, ctx : Ctx) -> Bool raise Fail {
 /// 全体を返す」（https://support.microsoft.com/en-us/office/textbefore-function-d099c28a-dba8-448e-ac6c-f086d0fa1b29）、
 /// TEXTAFTER の文書（https://support.microsoft.com/office/textafter-function-c8db2546-5b51-416a-9690-c7e6722e90b4）。
 fn fn_text_around(
-  before : Bool,
+  before~ : Bool,
   args : Array[Expr],
   ctx : Ctx,
 ) -> Val raise Fail {

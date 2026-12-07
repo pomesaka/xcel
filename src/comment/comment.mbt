@@ -84,12 +84,13 @@ priv enum FilePlace {
 }
 
 ///|
-/// 保存していないブックの編集の 1 つ。コメントのディスクの名前と番地を、今の名前と範囲から逆にたどるのに、
-/// 行と列の編集とシートの編集を当てた順に並べて渡す。Lines のシートの名前は、当てた時点の名前。
+/// ブックの編集 1 つで、コメントがどうなったか。
 #derive(Eq, Debug)
-pub(all) enum BookEdit {
-  Lines(String, @core.LineEdit)
-  Sheet(@core.SheetEdit)
+pub struct CommentShift {
+  /// 範囲が全部消えて外したコメントの id（行と列とシートの編集の返事の comments_removed）
+  removed : Array[String]
+  /// コメントの範囲か返事の変えた範囲の動いたコメントの id（移動と並べ替えの返事の comments_moved）
+  moved : Array[String]
 }
 
 ///|
@@ -298,18 +299,49 @@ fn Comments::shift(
 }
 
 ///|
-/// シートの行か列の編集に合わせて、コメントの範囲と返事の変えた範囲をずらす（Comments::shift）。消したコメントの id を返す。
-/// sheet は大文字小文字を区別しない。
+/// 編集の決まり（lines_shift、sheet_shift、move_shift、sort_shift）を編集から選ぶ。
+fn shift_for(edit : @core.BookEdit) -> (String, @core.Range) -> Shifted {
+  match edit {
+    Lines(sheet, e) => lines_shift(sheet, e)
+    Sheet(e) => sheet_shift(e)
+    Move(mv) => move_shift(mv)
+    Sort(order) => sort_shift(order)
+  }
+}
+
+///|
+/// ブックの編集に合わせて、コメントの範囲と返事の変えた範囲をずらす（Comments::shift）。シートの名前は大文字小文字を
+/// 区別しない。シートの削除で消すのは、呼ぶ側が open_on_sheet で断った後の、解決済みのコメントだけ。
+/// ファイルに書く置き場（place）は変えない。
+pub fn Comments::apply(self : Comments, edit : @core.BookEdit) -> CommentShift {
+  let (removed, moved) = self.shift(shift_for(edit))
+  { removed, moved, }
+}
+
+///|
+/// Comments::apply に、行か列の削除なら元に戻すための控え（Comments::undo_delete に渡す）も添えて返す。
+pub fn Comments::apply_with_undo(
+  self : Comments,
+  edit : @core.BookEdit,
+) -> (CommentShift, DeletedComments?) {
+  guard edit is Lines(sheet, Delete(..) as e) else { (self.apply(edit), None) }
+  let (shift, d) = self.delete_with_undo(sheet, e)
+  (shift, Some(d))
+}
+
+///|
+/// シートの行か列の編集に合わせてずらし（Comments::apply）、消したコメントの id を返す。
+/// FIXME: サーバーが Comments::apply を通すようになったら消す
 pub fn Comments::edit_lines(
   self : Comments,
   sheet : String,
   edit : @core.LineEdit,
 ) -> Array[String] {
-  self.shift(lines_shift(sheet, edit)).0
+  self.apply(Lines(sheet, edit)).removed
 }
 
 ///|
-/// 行か列の削除で消えたか範囲の変わったコメントの控え。Comments::delete_lines が作り、Comments::undo_delete が書き戻す。
+/// 行か列の削除で消えたか範囲の変わったコメントの控え。Comments::apply_with_undo が作り、Comments::undo_delete が書き戻す。
 /// items は（削除の前のコメント、削除の後の範囲。消えたら None、並びの位置）。
 /// changed は、変えた範囲の消えたか動いた返事の（コメントの id、やりとりの位置、削除の前の並び、削除の後の並び）。
 pub struct DeletedComments {
@@ -322,12 +354,24 @@ pub struct DeletedComments {
 }
 
 ///|
-/// 行か列を消し（Comments::edit_lines）、元に戻すための控えも返す。消したコメントの id も返す。
+/// 行か列を消し（Comments::apply_with_undo）、元に戻すための控えも返す。消したコメントの id も返す。
+/// FIXME: サーバーが Comments::apply_with_undo を通すようになったら消す
 pub fn Comments::delete_lines(
   self : Comments,
   sheet : String,
   edit : @core.LineEdit,
 ) -> (Array[String], DeletedComments) {
+  let (shift, d) = self.delete_with_undo(sheet, edit)
+  (shift.removed, d)
+}
+
+///|
+/// 行か列の削除を当て、元に戻すための控えも返す。
+fn Comments::delete_with_undo(
+  self : Comments,
+  sheet : String,
+  edit : @core.LineEdit,
+) -> (CommentShift, DeletedComments) {
   let shift = lines_shift(sheet, edit)
   let items = []
   let changed = []
@@ -345,7 +389,7 @@ pub fn Comments::delete_lines(
       }
     }
   }
-  (self.edit_lines(sheet, edit), { sheet, edit, items, changed, })
+  (self.apply(Lines(sheet, edit)), { sheet, edit, items, changed, })
 }
 
 ///|
@@ -367,7 +411,7 @@ pub fn Comments::undo_delete(
     now.thread.get(p.1) is Some(Claude(changed~, ..)) &&
     places(changed) == places(p.3)
   })
-  self.edit_lines(d.sheet, edit) |> ignore
+  self.apply(Lines(d.sheet, edit)) |> ignore
   for p in shrunk_changed {
     if self.get(p.0) is Some(now) && now.thread[p.1] is Claude(at~, text~, ..) {
       now.thread[p.1] = Claude(at~, text~, changed=p.2)
@@ -424,25 +468,23 @@ fn Message::added(self : Message) -> Message {
 }
 
 ///|
-/// 範囲の移動（Excel の切り取りと貼り付け）に合わせて、コメントの範囲と返事の変えた範囲を動かす（move_shift）。
-/// 動かしたコメントの id を返す。
-/// FIXME: 保存の後に足したコメント（Added）を動かすと、保存の前にファイルへ書く番地が、ディスクの xlsx の中身の番地とずれる
-/// （移動は保存していない編集の並び BookEdit に入らないため）
+/// 範囲の移動に合わせて動かし（Comments::apply）、動かしたコメントの id を返す。
+/// FIXME: サーバーが Comments::apply を通すようになったら消す
 pub fn Comments::move_range(
   self : Comments,
   mv : @core.RangeMove,
 ) -> Array[String] {
-  self.shift(move_shift(mv)).1
+  self.apply(Move(mv)).moved
 }
 
 ///|
-/// 行の並べ替えに合わせて、コメントの範囲と返事の変えた範囲を行と一緒に動かす（sort_shift）。動かしたコメントの id を返す。
-/// ファイルに書く置き場（place）は変えない（範囲の移動と同じ。同じ FIXME がある）。
+/// 行の並べ替えに合わせて動かし（Comments::apply）、動かしたコメントの id を返す。
+/// FIXME: サーバーが Comments::apply を通すようになったら消す
 pub fn Comments::sort_rows(
   self : Comments,
   order : @core.RowOrder,
 ) -> Array[String] {
-  self.shift(sort_shift(order)).1
+  self.apply(Sort(order)).moved
 }
 
 ///|
@@ -454,7 +496,11 @@ pub fn Comments::new() -> Comments {
 /// xlsx を保存した。ディスクの名前と番地を今の名前と範囲に揃え、保存していない削除で消えたコメントをファイルからも除く。
 /// unsaved は、保存したバイト列に入らなかったブックの編集（当てた順）。ふつうは空。保存を書いている間に
 /// 届いた編集だけが入り、その分は今の名前と範囲から逆にたどってディスクの名前と番地にする。
-pub fn Comments::saved(self : Comments, unsaved : ArrayView[BookEdit]) -> Unit {
+/// 逆にたどるのは行と列の編集とシートの編集だけで、範囲の移動と並べ替えは飛ばす（place_on_disk の FIXME）。
+pub fn Comments::saved(
+  self : Comments,
+  unsaved : ArrayView[@core.BookEdit],
+) -> Unit {
   for c in self.items {
     let (sheet, range, _) = place_on_disk(c.sheet, c.range, unsaved)
     c.place = OnDisk(sheet, range)
@@ -481,7 +527,7 @@ pub fn Comments::saved(self : Comments, unsaved : ArrayView[BookEdit]) -> Unit {
 fn place_on_disk(
   now_sheet : String,
   now_range : @core.Range,
-  unsaved : ArrayView[BookEdit],
+  unsaved : ArrayView[@core.BookEdit],
 ) -> (String, @core.Range, Bool) {
   let mut sheet = now_sheet
   let mut range = now_range
@@ -502,6 +548,9 @@ fn place_on_disk(
           return (now_sheet, now_range, false)
         }
       Sheet(Delete(..)) => ()
+      // FIXME: 保存の後に足したコメント（Added）を範囲の移動か並べ替えで動かすと、保存の前にファイルへ書く番地が、
+      // ディスクの xlsx の中身の番地とずれる。サーバーは今、移動と並べ替えを unsaved に入れない
+      Move(_) | Sort(_) => ()
     }
   }
   (sheet, range, snapped)
@@ -666,10 +715,11 @@ pub fn Comment::to_json(self : Comment) -> Json {
 /// ディスクの名前と番地を持つコメントはそれで書く。保存していない削除で消えたコメント（gone）も書く。
 /// 最後の保存の後に足したコメントだけは、保存していないブックの編集（unsaved、当てた順）を今の名前と範囲から
 /// 逆にたどって書く（place_on_disk）。保存していない挿入の行か列にだけあるものは、直前に寄せて snapped を立てる。
+/// 逆にたどるのは行と列の編集とシートの編集だけで、範囲の移動と並べ替えは飛ばす（place_on_disk の FIXME）。
 /// シートの名前は大文字小文字を区別しない。
 pub fn Comments::to_file_json(
   self : Comments,
-  unsaved : ArrayView[BookEdit],
+  unsaved : ArrayView[@core.BookEdit],
 ) -> Json {
   // 返事の変えた範囲も、コメントの範囲と同じ決まりでディスクの名前と番地にする（寄せた印は持たない）
   let on_disk = (m : Message) => {
@@ -935,14 +985,11 @@ pub fn Comments::open_on_sheet(self : Comments, sheet : String) -> Bool {
 }
 
 ///|
-/// シートの編集に合わせて、コメントと返事の変えた範囲のシートを付け替える（sheet_shift）。名前を変えたシートのものは
-/// 新しい名前にし、消したシートのコメントは消して、その id を返す。消したシートの変えた範囲は落とす。
-/// コメントを消すのは、呼ぶ側が open_on_sheet で断った後の、解決済みのコメントだけ。
-/// 消したコメントのうちディスクの番地を持つものは、保存するまでファイルに残す（gone）。
-/// ファイルに書く名前（place）は変えない。シートの名前は大文字小文字を区別しない。
+/// シートの編集に合わせて付け替え（Comments::apply）、消したコメントの id を返す。
+/// FIXME: サーバーが Comments::apply を通すようになったら消す
 pub fn Comments::edit_sheet(
   self : Comments,
   edit : @core.SheetEdit,
 ) -> Array[String] {
-  self.shift(sheet_shift(edit)).0
+  self.apply(Sheet(edit)).removed
 }

@@ -96,7 +96,7 @@ fn oddbonds_specs() -> Array[FnSpec] {
         "settlement", "maturity", "issue", "first_coupon", "rate", "yld", "redemption",
         "frequency", "[basis]",
       ]),
-      by_name("ODDFPRICE", impl_oddfprice),
+      (args, ctx) => fn_odd_first(is_oddfprice=true, args, ctx),
       toolpak=true,
     ),
     spec(
@@ -105,7 +105,7 @@ fn oddbonds_specs() -> Array[FnSpec] {
         "settlement", "maturity", "issue", "first_coupon", "rate", "pr", "redemption",
         "frequency", "[basis]",
       ]),
-      by_name("ODDFYIELD", impl_oddfprice),
+      (args, ctx) => fn_odd_first(is_oddfprice=false, args, ctx),
       toolpak=true,
     ),
     spec(
@@ -114,7 +114,7 @@ fn oddbonds_specs() -> Array[FnSpec] {
         "settlement", "maturity", "last_interest", "rate", "yld", "redemption", "frequency",
         "[basis]",
       ]),
-      by_name("ODDLPRICE", impl_oddlprice),
+      (args, ctx) => fn_odd_last(is_oddlprice=true, args, ctx),
       toolpak=true,
     ),
     spec(
@@ -123,7 +123,7 @@ fn oddbonds_specs() -> Array[FnSpec] {
         "settlement", "maturity", "last_interest", "rate", "pr", "redemption", "frequency",
         "[basis]",
       ]),
-      by_name("ODDLYIELD", impl_oddlprice),
+      (args, ctx) => fn_odd_last(is_oddlprice=false, args, ctx),
       toolpak=true,
     ),
   ]
@@ -131,8 +131,8 @@ fn oddbonds_specs() -> Array[FnSpec] {
 
 ///|
 /// ODDFPRICE、ODDFYIELD。
-fn impl_oddfprice(
-  name : String,
+fn fn_odd_first(
+  is_oddfprice~ : Bool,
   args : Array[Expr],
   ctx : Ctx,
 ) -> Val raise Fail {
@@ -156,7 +156,7 @@ fn impl_oddfprice(
       basis,
     )
   }
-  if name == "ODDFPRICE" {
+  if is_oddfprice {
     num(price(nonnegative(fifth)))
   } else {
     // 文書は Newton 法で 100 回まで反復すると書く。価格は利回りについて減るので、同じ根を二分法で求める
@@ -166,8 +166,8 @@ fn impl_oddfprice(
 
 ///|
 /// ODDLPRICE、ODDLYIELD。
-fn impl_oddlprice(
-  name : String,
+fn fn_odd_last(
+  is_oddlprice~ : Bool,
   args : Array[Expr],
   ctx : Ctx,
 ) -> Val raise Fail {
@@ -187,7 +187,7 @@ fn impl_oddlprice(
   let (dc, a, dsc) = odd_last_fractions(
     settlement, maturity, last_interest, frequency, basis,
   )
-  if name == "ODDLPRICE" {
+  if is_oddlprice {
     // ODDLYIELD の式を価格について解いた形: (redemption + DC·c) / (1 + DSC·yld/f) - A·c
     let yld = nonnegative(fourth)
     num((redemption + dc * c) / (1.0 + dsc * yld / f) - a * c)

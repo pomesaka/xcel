@@ -38,8 +38,9 @@ fn send_sort(
   e : Edits,
   cs : @comment.Comments,
   body : Json,
+  writer~ : Writer = Agent,
 ) -> (Int32, Json, Bool) {
-  sort_by_body(s, e, cs, body.stringify())
+  post_sort(s, e, cs, body.stringify(), writer~)
 }
 
 ///|
@@ -147,7 +148,13 @@ test "sort の undo は逆の並びと #REF! にした式を戻し、undo の返
     Value(Number(2.0)),
     Value(Empty),
   ])
-  let (status, undone, _) = send_sort(s, e, cs, undo_of(sorted))
+  let (status, undone, _) = send_sort(
+    s,
+    e,
+    cs,
+    undo_of(sorted),
+    writer=Human(client="web"),
+  )
   assert_eq(status, 200)
   assert_eq(after(), [
     Value(Number(2.0)),
@@ -159,7 +166,13 @@ test "sort の undo は逆の並びと #REF! にした式を戻し、undo の返
   // 並べ替えと restore は 1 つの版
   assert_eq(get(undone, "version"), Json::number(2.0))
   assert_eq((e.version, e.rows_version), (2, 2))
-  let (status, _, _) = send_sort(s, e, cs, undo_of(undone))
+  let (status, _, _) = send_sort(
+    s,
+    e,
+    cs,
+    undo_of(undone),
+    writer=Human(client="web"),
+  )
   assert_eq(status, 200)
   assert_eq(after(), sorted_state)
 }
@@ -182,7 +195,13 @@ test "sort の undo は、後に行の編集か並べ替えがあれば 409 で�
   )
   let before = data_rows(s)
   let version = e.version
-  let (status, _, changed) = send_sort(s, e, cs, undo_of(sorted))
+  let (status, _, changed) = send_sort(
+    s,
+    e,
+    cs,
+    undo_of(sorted),
+    writer=Human(client="web"),
+  )
   assert_eq(status, 409)
   assert_false(changed)
   assert_eq((data_rows(s), e.version), (before, version))
@@ -198,7 +217,10 @@ test "sort の undo は、後に行の編集か並べ替えがあれば 409 で�
     }).0,
     200,
   )
-  assert_eq(send_sort(s, e, cs, undo_of(sorted)).0, 409)
+  assert_eq(
+    send_sort(s, e, cs, undo_of(sorted), writer=Human(client="web")).0,
+    409,
+  )
   // セルの書き込みだけなら通り、書いたセルは行と一緒に戻る
   let s = sort_state()
   let e = Edits::new()
@@ -210,7 +232,10 @@ test "sort の undo は、後に行の編集か並べ替えがあれば 409 で�
     ).0,
     200,
   )
-  assert_eq(send_sort(s, e, cs, undo_of(sorted)).0, 200)
+  assert_eq(
+    send_sort(s, e, cs, undo_of(sorted), writer=Human(client="web")).0,
+    200,
+  )
   assert_eq(entry_at(s, "Data", "A3"), Value(Text("z")))
   assert_eq(entry_at(s, "Data", "B3"), Value(Number(1.0)))
 }
@@ -359,7 +384,7 @@ test "sort は断るとき何も変えず、版も上げない" {
     assert_eq(e.version, 0)
     assert_eq(data_rows(s), before)
   }
-  let (status, _, _) = sort_by_body(
+  let (status, _, _) = post_sort(
     sort_state(),
     Edits::new(),
     @comment.Comments::new(),
@@ -380,12 +405,13 @@ test "人の sort は、中身の変わったセルだけを人の変更の記�
   )
   |> ignore
   // 2 行目（c）は動かない。3 行目（a）と 4 行目（b）を b、a の順に
-  let (status, _, _) = send_sort(s, e, @comment.Comments::new(), {
-    "sheet": "Data",
-    "range": "A2:C4",
-    "rows": [2, 4, 3],
-    "client": "web",
-  })
+  let (status, _, _) = send_sort(
+    s,
+    e,
+    @comment.Comments::new(),
+    { "sheet": "Data", "range": "A2:C4", "rows": [2, 4, 3] },
+    writer=Human(client="web"),
+  )
   assert_eq(status, 200)
   let changes = get(changes_json(s, e, e.human, false), "changes")
   guard changes is Array(list) else { fail("changes が配列でない") }

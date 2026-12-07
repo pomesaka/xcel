@@ -29,8 +29,23 @@ fn write_state() -> State {
 
 ///|
 /// 本文を送り、（状態の番号, 返事, change を流すか）。
-fn send(s : State, e : Edits, body : String) -> (Int32, Json, Bool) {
-  set_by_body(s, e, body)
+fn send(
+  s : State,
+  e : Edits,
+  body : String,
+  writer~ : Writer = Agent,
+) -> (Int32, Json, Bool) {
+  handle_set(s, e, body, writer~)
+}
+
+///|
+/// テストの画面の書き手（x-xcel-client で c1 を名乗る）。
+let c1 : Writer = Human(client="c1")
+
+///|
+/// x-xcel-client の名乗り c の書き手（空ならエージェント）。
+fn as_writer(c : String) -> Writer {
+  Writer::of_header(Some(c))
 }
 
 ///|
@@ -130,6 +145,15 @@ test "set: 断るときは 1 つも書かず、版も上げない" {
     ("{\"sheet\":\"Zeta\",\"cells\":[\{ok}],\"base\":-1}", 400),
     // 同じセルを 2 回書く本文
     ("{\"sheet\":\"Zeta\",\"cells\":[\{ok},{\"at\":\"a1\",\"value\":3}]}", 400),
+    // 式の先頭の = が 2 つ（Excel も打った式を誤りにする）
+    (
+      "{\"sheet\":\"Zeta\",\"cells\":[\{ok},{\"at\":\"B2\",\"formula\":\"==A1\"}]}",
+      400,
+    ),
+    (
+      "{\"sheet\":\"Zeta\",\"cells\":[\{ok},{\"at\":\"B2\",\"formula\":\"= =A1\"}]}",
+      400,
+    ),
   ]
   for c in cases {
     let s = write_state()
@@ -232,24 +256,27 @@ test "changes: 人（x-xcel-client を名乗る）の書き込みだけを、セ
     send(
       s,
       e,
-      "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"\{a1}\",\"value\":\{v}}],\"client\":\"c1\"}",
+      "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"\{a1}\",\"value\":\{v}}]}",
+      writer=c1,
     )
   }
-  let agent = (a1 : String, v : String, client : String) => {
+  let agent = (a1 : String, v : String, writer : Writer) => {
     send(
       s,
       e,
-      "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"\{a1}\",\"value\":\{v}}]\{client}}",
+      "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"\{a1}\",\"value\":\{v}}]}",
+      writer~,
     )
   }
   human("A1", "2") |> ignore
   human("A1", "3") |> ignore
-  agent("D1", "5", "") |> ignore
-  agent("D2", "5", ",\"client\":\"\"") |> ignore
+  agent("D1", "5", Agent) |> ignore
+  // 空の名乗りもエージェント
+  agent("D2", "5", Writer::of_header(Some(""))) |> ignore
   // 下流の B1 は再計算で変わったが、人が書いたのは A1 だけ
   assert_eq(change_list(s, e), "\"Zeta\" \"A1\" {\"value\":1} {\"value\":3}")
   // 人の後にエージェントが同じセルを書くと、人の変更の記録から外す
-  agent("A1", "4", "") |> ignore
+  agent("A1", "4", Agent) |> ignore
   assert_eq(change_list(s, e), "")
 }
 
@@ -261,7 +288,8 @@ test "changes: 元に戻したセルは出さず、シートの並び、行、�
     send(
       s,
       e,
-      "{\"sheet\":\"\{sheet}\",\"cells\":[{\"at\":\"\{a1}\",\"value\":\{v}}],\"client\":\"c1\"}",
+      "{\"sheet\":\"\{sheet}\",\"cells\":[{\"at\":\"\{a1}\",\"value\":\{v}}]}",
+      writer=c1,
     )
   }
   human("Zeta", "A1", "2") |> ignore
@@ -284,7 +312,8 @@ test "changes の clear: 返してから記録を消す。その後の before �
     send(
       s,
       e,
-      "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"A1\",\"value\":\{v}}],\"client\":\"c1\"}",
+      "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"A1\",\"value\":\{v}}]}",
+      writer=c1,
     )
   }
   human("2") |> ignore
@@ -300,13 +329,13 @@ test "changes の clear: 返してから記録を消す。その後の before �
 
 ///|
 /// 返事の written を戻す本文（画面の元に戻すと同じ @view.revert_body を通す）。
-fn revert_body(reply : Json, client : String) -> String {
+fn revert_body(reply : Json) -> String {
   let (sheet, written) = @view.written_of_reply(reply)
   let version = match reply {
     Object(o) if o.get("version") is Some(Number(v, ..)) => Some(v.to_int())
     _ => None
   }
-  @view.revert_body(sheet, written, client, version~).to_json().stringify()
+  @view.revert_body(sheet, written, version~).to_json().stringify()
 }
 
 ///|
@@ -315,10 +344,13 @@ test "元に戻す: before を書き戻すと元の中身に戻り、ほかで�
   let s = write_state()
   let e = Edits::new()
   let (_, reply, _) = send(
-    s, e, "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"B1\",\"value\":50}],\"client\":\"c1\"}",
+    s,
+    e,
+    "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"B1\",\"value\":50}]}",
+    writer=c1,
   )
   assert_eq(shown(s, "Zeta", "B1"), "50")
-  let (status, back, _) = send(s, e, revert_body(reply, "c1"))
+  let (status, back, _) = send(s, e, revert_body(reply), writer=c1)
   assert_eq(status, 200)
   assert_eq(get(back, "skipped").stringify(), "[]")
   assert_eq(entry_at(s, "Zeta", "B1"), Formula("A1+1"))
@@ -326,9 +358,12 @@ test "元に戻す: before を書き戻すと元の中身に戻り、ほかで�
   assert_eq(change_list(s, e), "")
   // 空だったセルに書いて戻すと、input は ""
   let (_, reply, _) = send(
-    s, e, "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"E5\",\"value\":\"x\"}],\"client\":\"c1\"}",
+    s,
+    e,
+    "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"E5\",\"value\":\"x\"}]}",
+    writer=c1,
   )
-  send(s, e, revert_body(reply, "c1")) |> ignore
+  send(s, e, revert_body(reply), writer=c1) |> ignore
   let sheet = s.book.sheet("Zeta").unwrap()
   assert_eq(
     get(
@@ -339,11 +374,14 @@ test "元に戻す: before を書き戻すと元の中身に戻り、ほかで�
   )
   // 戻す前にエージェントが書き換えていれば、戻さずに skipped で返す
   let (_, reply, _) = send(
-    s, e, "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"A1\",\"value\":2}],\"client\":\"c1\"}",
+    s,
+    e,
+    "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"A1\",\"value\":2}]}",
+    writer=c1,
   )
   send(s, e, "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"A1\",\"value\":8}]}")
   |> ignore
-  let (_, back, changed) = send(s, e, revert_body(reply, "c1"))
+  let (_, back, changed) = send(s, e, revert_body(reply), writer=c1)
   assert_false(changed)
   assert_eq(
     get(back, "skipped").stringify(),
@@ -361,7 +399,7 @@ test "book と cell の返事に version、book にエージェントの書き�
   let b = book_reply(s, e)
   assert_eq(get(b, "version"), Json::number(1.0))
   assert_eq(get(b, "path"), Json::null())
-  // client の無い書き込みはエージェントの書き込み
+  // x-xcel-client を名乗らない書き込みはエージェントの書き込み
   assert_eq(get(b, "agent_writes"), Json::number(1.0))
   let sheet = s.book.sheet("Zeta").unwrap()
   let c = cell_input_json(s, e, sheet, @core.CellRef::parse("B1").unwrap())
@@ -395,12 +433,18 @@ test "pending_changes: 並び順の無いセル（シートが無い）は出さ
 test "set: 中身の変わらない書き込みは書かず、版も上げない" {
   let s = write_state()
   let e = Edits::new()
-  for
-    body in [
-      "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"A1\",\"value\":1}],\"client\":\"c1\"}",
-      "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"D4\",\"value\":null}]}", "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"B1\",\"formula\":\"=A1+1\"}]}",
-    ] {
-    let (status, reply, changed) = send(s, e, body)
+  // (本文, 書き手)
+  let cases : Array[(String, Writer)] = [
+    ("{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"A1\",\"value\":1}]}", c1),
+    ("{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"D4\",\"value\":null}]}", Agent),
+    (
+      "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"B1\",\"formula\":\"=A1+1\"}]}",
+      Agent,
+    ),
+  ]
+  for c in cases {
+    let (body, writer) = c
+    let (status, reply, changed) = send(s, e, body, writer~)
     assert_eq(status, 200, msg=body)
     assert_false(changed, msg=body)
     assert_eq(get(reply, "written").stringify(), "[]", msg=body)
@@ -425,9 +469,9 @@ test "set: 標準のセルにだけ打った形の形式を当て、元に戻す
   let s = write_state()
   let e = Edits::new()
   let date = (a1 : String, extra : String) => {
-    "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"\{a1}\",\"value\":46441\{extra}}],\"client\":\"c1\"}"
+    "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"\{a1}\",\"value\":46441\{extra}}]}"
   }
-  let (_, reply, _) = send(s, e, date("D1", ",\"num_fmt\":14"))
+  let (_, reply, _) = send(s, e, date("D1", ",\"num_fmt\":14"), writer=c1)
   let derived = style_at(s, "D1").unwrap()
   assert_true(derived != 0)
   assert_eq(s.book.styles.cell_formats[derived].num_fmt_id, 14)
@@ -437,14 +481,14 @@ test "set: 標準のセルにだけ打った形の形式を当て、元に戻す
   )
   assert_eq(shown(s, "Zeta", "D1"), "2/23/2027")
   // 同じ形式をもう一度当てても、書式は増えない
-  send(s, e, date("E1", ",\"num_fmt\":14")) |> ignore
+  send(s, e, date("E1", ",\"num_fmt\":14"), writer=c1) |> ignore
   assert_eq(style_at(s, "E1"), Some(derived))
   // 形式が標準でないセルには当てない（日付の形式のまま）
-  let (_, again, _) = send(s, e, date("E1", "+1,\"num_fmt\":22"))
+  let (_, again, _) = send(s, e, date("E1", "+1,\"num_fmt\":22"), writer=c1)
   assert_eq(style_at(s, "E1"), Some(derived))
   assert_true(!get(again, "written").stringify().contains("style_before"))
   // 元に戻すと、中身と書式が書く前に戻る
-  let (_, back, _) = send(s, e, revert_body(reply, "c1"))
+  let (_, back, _) = send(s, e, revert_body(reply), writer=c1)
   assert_eq(get(back, "skipped").stringify(), "[]")
   assert_eq(entry_at(s, "Zeta", "D1"), Value(Empty))
   assert_eq(style_at(s, "D1"), Some(0))
@@ -455,9 +499,9 @@ test "set: 改行のある文字は折り返しを当て、元に戻すと書式
   let s = write_state()
   let e = Edits::new()
   let text = (a1 : String, t : String) => {
-    "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"\{a1}\",\"value\":\"\{t}\"}],\"client\":\"c1\"}"
+    "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"\{a1}\",\"value\":\"\{t}\"}]}"
   }
-  let (_, reply, _) = send(s, e, text("D1", "a\\nb"))
+  let (_, reply, _) = send(s, e, text("D1", "a\\nb"), writer=c1)
   let wrapped = style_at(s, "D1").unwrap()
   assert_true(s.book.styles.cell_formats[wrapped].wrap)
   assert_eq(
@@ -465,15 +509,15 @@ test "set: 改行のある文字は折り返しを当て、元に戻すと書式
     "[{\"at\":\"D1\",\"before\":{\"value\":null},\"after\":{\"value\":\"a\\nb\"},\"style_before\":0,\"style_after\":\{wrapped}}]",
   )
   // もう 1 つのセルにも同じ書式を使い回し、折り返すセルには当て直さない
-  send(s, e, text("E1", "c\\nd")) |> ignore
+  send(s, e, text("E1", "c\\nd"), writer=c1) |> ignore
   assert_eq(style_at(s, "E1"), Some(wrapped))
-  let (_, again, _) = send(s, e, text("E1", "x\\ny"))
+  let (_, again, _) = send(s, e, text("E1", "x\\ny"), writer=c1)
   assert_true(!get(again, "written").stringify().contains("style_before"))
   // 改行の無い文字には当てない
-  send(s, e, text("F1", "plain")) |> ignore
+  send(s, e, text("F1", "plain"), writer=c1) |> ignore
   assert_eq(style_at(s, "F1"), Some(0))
   // 元に戻すと、中身と書式が書く前に戻る
-  let (_, back, _) = send(s, e, revert_body(reply, "c1"))
+  let (_, back, _) = send(s, e, revert_body(reply), writer=c1)
   assert_eq(get(back, "skipped").stringify(), "[]")
   assert_eq(entry_at(s, "Zeta", "D1"), Value(Empty))
   assert_eq(style_at(s, "D1"), Some(0))
@@ -484,7 +528,10 @@ test "set: 書いた後に書式が替わったセルは、元に戻すで値も
   let s = write_state()
   let e = Edits::new()
   let (_, reply, _) = send(
-    s, e, "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"D1\",\"value\":46441,\"num_fmt\":14}],\"client\":\"c1\"}",
+    s,
+    e,
+    "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"D1\",\"value\":46441,\"num_fmt\":14}]}",
+    writer=c1,
   )
   // 間にエージェントが同じセルを太字にした
   assert_eq(
@@ -492,7 +539,7 @@ test "set: 書いた後に書式が替わったセルは、元に戻すで値も
     200,
   )
   let bold = style_at(s, "D1").unwrap()
-  let (status, back, changed) = send(s, e, revert_body(reply, "c1"))
+  let (status, back, changed) = send(s, e, revert_body(reply), writer=c1)
   assert_eq((status, changed), (200, false))
   assert_eq(
     get(back, "skipped").stringify(),
@@ -586,41 +633,51 @@ test "set: style_set は今の書式に関わらず当て、値が同じでも�
   let s = write_state()
   let e = Edits::new()
   let n = s.book.styles.with_num_fmt(0, 14)
-  // (名前, 本文, 状態, 版, A1 の書式)
-  let cases : Array[(String, String, Int32, Int32, Int32)] = [
+  // (名前, 本文, 書き手, 状態, 版, A1 の書式)
+  let cases : Array[(String, String, Writer, Int32, Int32, Int32)] = [
     (
       "値が同じで書式だけ違う",
-      "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"A1\",\"value\":1,\"style_set\":\{n}}],\"client\":\"c\"}",
+      "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"A1\",\"value\":1,\"style_set\":\{n}}]}",
+      Human(client="c"),
       200,
       1,
       n,
     ),
     (
       "値も書式も同じなら書かない",
-      "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"A1\",\"value\":1,\"style_set\":\{n}}],\"client\":\"c\"}",
+      "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"A1\",\"value\":1,\"style_set\":\{n}}]}",
+      Human(client="c"),
       200,
       1,
       n,
     ),
     (
-      "表に無い番号は書かずに invalid", "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"A1\",\"value\":5,\"style_set\":999}]}",
-      200, 1, n,
+      "表に無い番号は書かずに invalid",
+      "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"A1\",\"value\":5,\"style_set\":999}]}",
+      Agent,
+      200,
+      1,
+      n,
     ),
     (
-      "num_fmt と一緒には書けない", "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"A1\",\"value\":5,\"style_set\":0,\"num_fmt\":14}]}",
-      400, 1, n,
+      "num_fmt と一緒には書けない",
+      "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"A1\",\"value\":5,\"style_set\":0,\"num_fmt\":14}]}",
+      Agent,
+      400,
+      1,
+      n,
     ),
   ]
   for c in cases {
-    let (status, _, _) = send(s, e, c.1)
-    assert_eq(status, c.2, msg=c.0)
-    assert_eq(e.version, c.3, msg=c.0)
+    let (status, _, _) = send(s, e, c.1, writer=c.2)
+    assert_eq(status, c.3, msg=c.0)
+    assert_eq(e.version, c.4, msg=c.0)
     let style = s.book
       .sheet("Zeta")
       .unwrap()
       .get(@core.CellRef::parse("A1").unwrap())
       .unwrap().style
-    assert_eq(style, c.4, msg=c.0)
+    assert_eq(style, c.5, msg=c.0)
   }
   // 書式だけを変えた書き込みは、人の変更の記録に入れない
   assert_eq(e.human.cells.length(), 0)
@@ -826,9 +883,7 @@ fn bold_rule_state() -> (State, Edits) {
   })
   .unwrap()
   // 文字の無いセルは塊に入らないので、A2 に値を置く
-  set_by_body(
-    s, e, "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"A2\",\"value\":2}]}",
-  )
+  send(s, e, "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"A2\",\"value\":2}]}")
   |> ignore
   (s, e)
 }
@@ -850,7 +905,7 @@ test "GET /api/cells: 条件付き書式は、書き込みの後の塊を新し�
     bold
   }
   assert_false(bold_a2())
-  let (status, _, _) = set_by_body(
+  let (status, _, _) = send(
     s, e, "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"A1\",\"value\":9}]}",
   )
   assert_eq(status, 200)
@@ -882,7 +937,7 @@ test "GET /api/cells と POST /api/read の cf: 重複の規則は、書き込�
     ],
   })
   .unwrap()
-  set_by_body(
+  send(
     s, e, "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"A2\",\"value\":1},{\"at\":\"A3\",\"value\":2}]}",
   )
   |> ignore
@@ -925,7 +980,7 @@ test "GET /api/cells と POST /api/read の cf: 重複の規則は、書き込�
   }
   assert_eq(bold_rows(), [])
   assert_eq(painted(), 0)
-  let (status, _, _) = set_by_body(
+  let (status, _, _) = send(
     s, e, "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"A3\",\"value\":1}]}",
   )
   assert_eq(status, 200)
@@ -952,9 +1007,12 @@ test "元に戻す: 書き戻す式は、書く前の種類（普通の式か、
       assert_eq(status, 200, msg=c.0)
     }
     let (_, reply, _) = send(
-      s, e, "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"B1\",\"value\":50}],\"client\":\"c1\"}",
+      s,
+      e,
+      "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"B1\",\"value\":50}]}",
+      writer=c1,
     )
-    let (status, _, _) = send(s, e, revert_body(reply, "c1"))
+    let (status, _, _) = send(s, e, revert_body(reply), writer=c1)
     assert_eq(status, 200, msg=c.0)
     let kind = s.book
       .sheet("Zeta")
@@ -1022,48 +1080,25 @@ test "set: 表の見出しに、列の名前にそろえると今と同じにな
 }
 
 ///|
-/// テストの本文が名乗る書き手。画面はヘッダー（x-xcel-client）と本文に同じ client を入れるので、テストは本文の client を
-/// ヘッダーの代わりに読んで書き手にする（サーバーは本文の client を読まない）。
-/// WHY 残す: 本文に client を書いたテストが 60 か所あり、本文から client を消す直しで本文と一緒に書き直すほうが、1 回で済む
-/// FIXME: 本文の client を消すとき（main.mbt の FIXME）に、各テストが writer を直に渡す形にして、これと *_by_body を消す
-fn body_writer(body : String) -> Writer {
-  let j = @json.parse(body) catch { _ => return Agent }
-  Writer::of_header(
-    match j {
-      Object(o) =>
-        match o.get("client") {
-          Some(String(c)) => Some(c)
-          _ => None
-        }
-      _ => None
-    },
-  )
-}
-
-///|
-/// 本文の client を書き手にして POST /api/set に送る。
-fn set_by_body(s : State, e : Edits, body : String) -> (Int32, Json, Bool) {
-  handle_set(s, e, body, writer=body_writer(body))
-}
-
-///|
-/// 本文の client を書き手にして POST /api/move に送る。
-fn move_by_body(
+/// POST /api/move に送る。
+fn post_move(
   s : State,
   e : Edits,
   cs : @comment.Comments,
   body : String,
+  writer~ : Writer = Agent,
 ) -> (Int32, Json, Bool) {
-  handle_move(s, e, cs, body, writer=body_writer(body))
+  handle_move(s, e, cs, body, writer~)
 }
 
 ///|
-/// 本文の client を書き手にして POST /api/sort に送る。
-fn sort_by_body(
+/// POST /api/sort に送る。
+fn post_sort(
   s : State,
   e : Edits,
   cs : @comment.Comments,
   body : String,
+  writer~ : Writer = Agent,
 ) -> (Int32, Json, Bool) {
-  handle_sort(s, e, cs, body, writer=body_writer(body))
+  handle_sort(s, e, cs, body, writer~)
 }

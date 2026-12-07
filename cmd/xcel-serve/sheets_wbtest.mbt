@@ -208,13 +208,19 @@ test "人の変更の記録と人が消した行（removed）は、名前を変�
   let hub = @comment.Comments::new()
   assert_eq(
     send(
-      s, e, "{\"sheet\":\"Zeta\",\"client\":\"w\",\"cells\":[{\"at\":\"A1\",\"value\":5}]}",
+      s,
+      e,
+      "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"A1\",\"value\":5}]}",
+      writer=Human(client="w"),
     ).0,
     200,
   )
   assert_eq(
     send(
-      s, e, "{\"sheet\":\"Alpha\",\"client\":\"w\",\"cells\":[{\"at\":\"C3\",\"value\":5}]}",
+      s,
+      e,
+      "{\"sheet\":\"Alpha\",\"cells\":[{\"at\":\"C3\",\"value\":5}]}",
+      writer=Human(client="w"),
     ).0,
     200,
   )
@@ -444,7 +450,7 @@ test "unsaved_edits: 保存の後の行の編集とシートの編集を当て�
   rows("T")
   assert_eq(handle_sheet(s, e, hub, AddSheet, "{\"name\":\"N\"}").0, 200)
   let ins : @core.LineEdit = Insert(axis=Rows, at=0, count=1, across=Whole)
-  let want : Array[@comment.BookEdit] = [
+  let want : Array[@core.BookEdit] = [
     Lines("S", ins),
     Sheet(Rename(from="S", to="T")),
     Lines("T", ins),

@@ -4,17 +4,17 @@ fn send_move(
   e : Edits,
   cs : @comment.Comments,
   body : Json,
+  writer~ : Writer = Agent,
 ) -> (Int32, Json, Bool) {
-  move_by_body(s, e, cs, body.stringify())
+  post_move(s, e, cs, body.stringify(), writer~)
 }
 
 ///|
-/// 返事の undo に client を付けた本文（画面が元に戻すときに送る形）。
+/// 返事の undo（画面が元に戻すときに送る本文）。
 fn undo_of(reply : Json) -> Json {
-  guard get(reply, "undo") is Object(o) else { abort("undo が無い") }
-  let b = o.copy()
-  b["client"] = Json::string("web")
-  Json::object(b)
+  let undo = get(reply, "undo")
+  guard undo is Object(_) else { abort("undo が無い") }
+  undo
 }
 
 ///|
@@ -98,7 +98,13 @@ test "move の undo は、上書きしたセルと #REF! にした式を戻し�
     Formula("D1+1"),
     Formula("#REF!+1"),
   ])
-  let (status, undone, _) = send_move(s, e, cs, undo_of(moved))
+  let (status, undone, _) = send_move(
+    s,
+    e,
+    cs,
+    undo_of(moved),
+    writer=Human(client="web"),
+  )
   assert_eq(status, 200)
   assert_eq(after(), [
     Value(Number(1.0)),
@@ -109,7 +115,13 @@ test "move の undo は、上書きしたセルと #REF! にした式を戻し�
   assert_eq(shown(s, "Alpha", "B1"), "8")
   // 移動と restore は 1 つの版
   assert_eq(get(undone, "version"), Json::number(4.0))
-  let (status, _, _) = send_move(s, e, cs, undo_of(undone))
+  let (status, _, _) = send_move(
+    s,
+    e,
+    cs,
+    undo_of(undone),
+    writer=Human(client="web"),
+  )
   assert_eq(status, 200)
   assert_eq(after(), moved_state)
 }
@@ -129,7 +141,13 @@ test "別のシートへの move は、動いた式に元のシートの名前�
   assert_eq(entry_at(s, "Alpha", "C3"), Formula("Zeta!A1+1"))
   assert_eq(shown(s, "Alpha", "C3"), "2")
   assert_eq(entry_at(s, "Zeta", "B1"), Value(Empty))
-  let (status, _, _) = send_move(s, e, cs, undo_of(moved))
+  let (status, _, _) = send_move(
+    s,
+    e,
+    cs,
+    undo_of(moved),
+    writer=Human(client="web"),
+  )
   assert_eq(status, 200)
   assert_eq(entry_at(s, "Zeta", "B1"), Formula("A1+1"))
   assert_eq(entry_at(s, "Alpha", "C3"), Value(Empty))
@@ -160,7 +178,13 @@ test "move の undo は、間にほかで変わったセルを戻さず skipped 
     send(s, e, "{\"sheet\":\"Alpha\",\"cells\":[{\"at\":\"B1\",\"value\":5}]}").0,
     200,
   )
-  let (status, undone, _) = send_move(s, e, cs, undo_of(moved))
+  let (status, undone, _) = send_move(
+    s,
+    e,
+    cs,
+    undo_of(moved),
+    writer=Human(client="web"),
+  )
   assert_eq(status, 200)
   assert_eq(entry_at(s, "Alpha", "B1"), Value(Number(5.0)))
   assert_eq(entry_at(s, "Zeta", "D1"), Value(Number(7.0)))
@@ -194,7 +218,7 @@ test "move は断るとき何も変えず、版も上げない" {
     assert_eq(entry_at(s, "Zeta", "B1"), Formula("A1+1"))
   }
   let s = write_state()
-  let (status, _, _) = move_by_body(
+  let (status, _, _) = post_move(
     s,
     Edits::new(),
     @comment.Comments::new(),
@@ -208,12 +232,13 @@ test "人の move は、元と先のセルと、動いたセルを指してい�
   let s = write_state()
   let e = Edits::new()
   let cs = @comment.Comments::new()
-  let (status, reply, _) = send_move(s, e, cs, {
-    "sheet": "Zeta",
-    "from": "A1",
-    "to": "E2",
-    "client": "web",
-  })
+  let (status, reply, _) = send_move(
+    s,
+    e,
+    cs,
+    { "sheet": "Zeta", "from": "A1", "to": "E2" },
+    writer=Human(client="web"),
+  )
   assert_eq(status, 200)
   let changes = get(changes_json(s, e, e.human, false), "changes")
   guard changes is Array(list) else { fail("changes が配列でない") }
@@ -230,7 +255,10 @@ test "人の move は、元と先のセルと、動いたセルを指してい�
     ],
   )
   // 元に戻すと、どれも動かす前の中身に戻り、一覧から消える
-  assert_eq(send_move(s, e, cs, undo_of(reply)).0, 200)
+  assert_eq(
+    send_move(s, e, cs, undo_of(reply), writer=Human(client="web")).0,
+    200,
+  )
   assert_eq(get(changes_json(s, e, e.human, false), "changes"), [])
 }
 
@@ -279,7 +307,13 @@ test "move の undo は、移動で空いたセルに後から書いた中身が
     200,
   )
   let version = e.version
-  let (status, _, changed) = send_move(s, e, cs, undo_of(moved))
+  let (status, _, changed) = send_move(
+    s,
+    e,
+    cs,
+    undo_of(moved),
+    writer=Human(client="web"),
+  )
   assert_eq(status, 409)
   assert_false(changed)
   assert_eq(e.version, version)
@@ -301,7 +335,13 @@ test "move の undo は、上書きした書式だけのセルの書式を戻し
     "from": "A1:A2",
     "to": "H1",
   })
-  let (status, _, _) = send_move(s, e, cs, undo_of(moved))
+  let (status, _, _) = send_move(
+    s,
+    e,
+    cs,
+    undo_of(moved),
+    writer=Human(client="web"),
+  )
   assert_eq(status, 200)
   assert_true(style != 0)
   assert_eq(z.get(h1).map(c => c.style), Some(style))
@@ -317,7 +357,13 @@ test "move の undo は、上書きした書式だけのセルの書式を戻し
   })
   guard get(moved, "undo") is Object(u) else { fail("undo が無い") }
   assert_false(u.contains("restore"))
-  let (status, _, _) = send_move(s, e, cs, undo_of(moved))
+  let (status, _, _) = send_move(
+    s,
+    e,
+    cs,
+    undo_of(moved),
+    writer=Human(client="web"),
+  )
   assert_eq(status, 200)
   assert_eq(
     z.get(@core.CellRef::parse("C1").unwrap()).bind(c => c.formula),
@@ -397,17 +443,35 @@ test "移動の undo は控えで結合、配列数式、名前も戻し、や�
   assert_eq(get(get(moved, "undo"), "moved"), 1)
   assert_eq(z.merges(), [])
   assert_eq(s.book.defined_names().map(d => d.formula), ["#REF!"])
-  let (status, back, _) = send_move(s, e, cs, undo_of(moved))
+  let (status, back, _) = send_move(
+    s,
+    e,
+    cs,
+    undo_of(moved),
+    writer=Human(client="web"),
+  )
   assert_eq(status, 200)
   assert_eq(get(get(back, "restored"), "skipped"), [])
   assert_eq(view(), before)
   // やり直しは普通の移動。その undo は新しい控えを指す
   assert_eq(get(get(back, "undo"), "moved"), Json::null())
-  let (status, redone, _) = send_move(s, e, cs, undo_of(back))
+  let (status, redone, _) = send_move(
+    s,
+    e,
+    cs,
+    undo_of(back),
+    writer=Human(client="web"),
+  )
   assert_eq(status, 200)
   assert_eq(z.merges(), [])
   assert_eq(get(get(redone, "undo"), "moved"), 3)
-  let (status, _, _) = send_move(s, e, cs, undo_of(redone))
+  let (status, _, _) = send_move(
+    s,
+    e,
+    cs,
+    undo_of(redone),
+    writer=Human(client="web"),
+  )
   assert_eq(status, 200)
   assert_eq(view(), before)
 }
@@ -472,7 +536,13 @@ test "移動の後にほかで変えた部分は戻さず、restored.skipped に
     let cs = @comment.Comments::new()
     let (_, moved, _) = send_move(s, e, cs, c.1)
     (c.2)(s)
-    let (status, back, _) = send_move(s, e, cs, undo_of(moved))
+    let (status, back, _) = send_move(
+      s,
+      e,
+      cs,
+      undo_of(moved),
+      writer=Human(client="web"),
+    )
     assert_eq(status, 200, msg=c.0)
     guard get(get(back, "restored"), "skipped") is Array(list) else {
       fail(c.0)
@@ -507,14 +577,14 @@ test "移動の控えが無い版と、使い終えた控えの undo は 409、�
   ]
   for c in cases {
     let version = e.version
-    let (status, _, _) = send_move(s, e, cs, c.1)
+    let (status, _, _) = send_move(s, e, cs, c.1, writer=Human(client="web"))
     assert_eq(status, c.2, msg=c.0)
     assert_eq(e.version, version, msg=c.0)
     assert_eq(e.moves.length(), 1, msg=c.0)
   }
-  assert_eq(send_move(s, e, cs, undo).0, 200)
+  assert_eq(send_move(s, e, cs, undo, writer=Human(client="web")).0, 200)
   assert_eq(e.moves.length(), 0)
-  assert_eq(send_move(s, e, cs, undo).0, 409)
+  assert_eq(send_move(s, e, cs, undo, writer=Human(client="web")).0, 409)
 }
 
 ///|
@@ -576,7 +646,13 @@ test "移動の後に行の編集、ほかの移動、並べ替え、シート�
     })
     assert_eq((c.1)(s, e, cs), 200, msg=c.0)
     let version = e.version
-    let (status, _, _) = send_move(s, e, cs, undo_of(moved))
+    let (status, _, _) = send_move(
+      s,
+      e,
+      cs,
+      undo_of(moved),
+      writer=Human(client="web"),
+    )
     assert_eq(status, 409, msg=c.0)
     assert_eq(e.version, version, msg=c.0)
     assert_eq(entry_at(s, "Zeta", "A1"), Value(Empty), msg=c.0)
@@ -594,7 +670,10 @@ test "移動の後に行の編集、ほかの移動、並べ替え、シート�
     send(s, e, "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"H9\",\"value\":1}]}").0,
     200,
   )
-  assert_eq(send_move(s, e, cs, undo_of(moved)).0, 200)
+  assert_eq(
+    send_move(s, e, cs, undo_of(moved), writer=Human(client="web")).0,
+    200,
+  )
 }
 
 ///|
@@ -622,15 +701,36 @@ test "続けた移動を新しい順に元に戻せ、やり直しの後もま�
     "from": "E1:G5",
     "to": "A1",
   })
-  let (status, back_y, _) = send_move(s, e, cs, undo_of(y))
+  let (status, back_y, _) = send_move(
+    s,
+    e,
+    cs,
+    undo_of(y),
+    writer=Human(client="web"),
+  )
   assert_eq(status, 200)
   assert_eq(view(), after_x)
   // y のやり直しと、その元に戻す
-  let (status, redo_y, _) = send_move(s, e, cs, undo_of(back_y))
+  let (status, redo_y, _) = send_move(
+    s,
+    e,
+    cs,
+    undo_of(back_y),
+    writer=Human(client="web"),
+  )
   assert_eq(status, 200)
-  assert_eq(send_move(s, e, cs, undo_of(redo_y)).0, 200)
+  assert_eq(
+    send_move(s, e, cs, undo_of(redo_y), writer=Human(client="web")).0,
+    200,
+  )
   assert_eq(view(), after_x)
-  let (status, back_x, _) = send_move(s, e, cs, undo_of(x))
+  let (status, back_x, _) = send_move(
+    s,
+    e,
+    cs,
+    undo_of(x),
+    writer=Human(client="web"),
+  )
   assert_eq(status, 200)
   assert_eq(get(get(back_x, "restored"), "skipped"), [])
   assert_eq(view(), before)
@@ -656,7 +756,10 @@ test "エージェントの move と set は、人の変更の記録を動かす
     let e = Edits::new()
     let cs = @comment.Comments::new()
     let _ = send(
-      s, e, "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"E5\",\"value\":\"h\"}],\"client\":\"web\"}",
+      s,
+      e,
+      "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"E5\",\"value\":\"h\"}]}",
+      writer=Human(client="web"),
     )
     if c.0 == "move" && get(c.1, "to") == Json::string("E5") {
       // 上書きされる側の E9 にエージェントが先に何か置いておく
@@ -696,19 +799,82 @@ test "移動の undo を断るかは移動の控え（moves）で決まり、間
     let s = write_state()
     let e = Edits::new()
     let cs = @comment.Comments::new()
-    let (status, reply, _) = send_move(s, e, cs, {
-      "sheet": "Zeta",
-      "from": "D1",
-      "to": "F1",
-      "client": "web",
-    })
+    let (status, reply, _) = send_move(
+      s,
+      e,
+      cs,
+      { "sheet": "Zeta", "from": "D1", "to": "F1" },
+      writer=Human(client="web"),
+    )
     assert_eq(status, 200, msg=c.0)
     let moved = e.version
     for i in 0..<c.1 {
-      send(s, e, set_body("web", "H1", (i + 100).to_string())) |> ignore
+      set_as(s, e, "web", "H1", (i + 100).to_string()) |> ignore
     }
     assert_eq(e.kept_records.iter().any(k => k.version == moved), c.2, msg=c.0)
     assert_true(e.moves.iter().any(m => m.version == moved), msg=c.0)
-    assert_eq(send_move(s, e, cs, undo_of(reply)).0, 200, msg=c.0)
+    assert_eq(
+      send_move(s, e, cs, undo_of(reply), writer=Human(client="web")).0,
+      200,
+      msg=c.0,
+    )
   }
+}
+
+///|
+test "move: POST /api/set の件数の上限を超えるセルを上書きした移動も、返事の undo を送り返せば元に戻る" {
+  let s = write_state()
+  let e = Edits::new()
+  let cs = @comment.Comments::new()
+  // D1:D(n) に数を書く。set は 1 回に cell_write_limit セルまでなので 2 回に分ける
+  let n = @view.cell_write_limit + 4
+  let half = n / 2
+  for part in [(0, half), (half, n)] {
+    let cells : Array[Json] = Array::makei(part.1 - part.0, i => {
+      let row = part.0 + i + 1
+      { "at": Json::string("D\{row}"), "value": Json::number(row.to_double()) }
+    })
+    let (status, _, _) = send(
+      s,
+      e,
+      ({ "sheet": "Zeta", "cells": Json::array(cells) } : Json).stringify(),
+    )
+    assert_eq(status, 200)
+  }
+  // 空の E 列を D 列へ動かし、n セルを上書きする
+  let (status, reply, _) = send_move(s, e, cs, {
+    "sheet": "Zeta",
+    "from": "E1:E\{n}",
+    "to": "D1",
+  })
+  assert_eq(status, 200, msg=get(reply, "error").stringify())
+  assert_eq(entry_at(s, "Zeta", "D\{n}"), Value(Empty))
+  guard get(get(reply, "undo"), "restore") is Array(restore) else {
+    abort("undo に restore が無い")
+  }
+  assert_true(restore.length() > @view.cell_write_limit)
+  let (back, back_reply, _) = send_move(s, e, cs, get(reply, "undo"))
+  assert_eq(back, 200, msg=get(back_reply, "error").stringify())
+  assert_eq(entry_at(s, "Zeta", "D1"), Value(Number(1.0)))
+  assert_eq(entry_at(s, "Zeta", "D\{n}"), Value(Number(n.to_double())))
+}
+
+///|
+test "move: restore のシートの綴りが大文字と小文字だけ違っても、同じシートへの 1 回の書き込みとして全部書く" {
+  let s = write_state()
+  let e = Edits::new()
+  let cs = @comment.Comments::new()
+  let (status, reply, _) = send_move(s, e, cs, {
+    "sheet": "Zeta",
+    "from": "E1",
+    "to": "F1",
+    "restore": [
+      { "sheet": "Zeta", "at": "G1", "value": 5 },
+      { "sheet": "zeta", "at": "G2", "value": 6 },
+    ],
+  })
+  assert_eq(status, 200, msg=get(reply, "error").stringify())
+  assert_eq(entry_at(s, "Zeta", "G1"), Value(Number(5.0)))
+  assert_eq(entry_at(s, "Zeta", "G2"), Value(Number(6.0)))
+  assert_eq(e.version, 1)
 }

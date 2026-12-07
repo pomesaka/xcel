@@ -127,10 +127,15 @@ fn Edits::new() -> Edits {
 /// POST /api/set の本文を読む（形は @view.parse_set_body）。式が読めるかもここで確かめ、読めなければ断る。
 /// 式はファイルの綴りに直す。
 fn parse_set_request(j : Json) -> Result[@view.SetBody, String] {
-  let body = match @view.parse_set_body(j) {
-    Ok(b) => b
-    Err(m) => return Err(m)
+  match @view.parse_set_body(j) {
+    Ok(b) => normalize_formulas(b)
+    Err(m) => Err(m)
   }
+}
+
+///|
+/// 本文の式の綴りを、ブックのモデルの綴りに直す。読めない式は、その番地を添えて断る。
+fn normalize_formulas(body : @view.SetBody) -> Result[@view.SetBody, String] {
   // 打った式は、ブックのモデルにファイルの綴り（`_xlfn.` の接頭辞、`A1#` は `_xlfn.ANCHORARRAY(A1)`）で持つ。
   // 綴りを直すのはこの 1 点だけで、保存は持っている綴りのまま書く。見せるときは @formula.display_formula で外す
   let cells = []
@@ -386,7 +391,7 @@ fn error_json(message : String) -> Json {
 
 ///|
 /// 書き込みを適用して再計算し、結果を返す。
-/// 1 つも書かなければ版は増えない。書き手は writer で、本文の client は読まない。
+/// 1 つも書かなければ版は増えない。書き手は writer（x-xcel-client のヘッダー）で決める。
 fn apply_set(
   state : State,
   edits : Edits,
@@ -1012,7 +1017,7 @@ fn saved_json(path : String, version : Int32, full_calc_on_load : Bool) -> Json 
 
 ///|
 /// 本文の restore（POST /api/set の cells の形にシートを足したもの）を、シートごとに apply_set で書く。
-/// 返すのはシートごとの結果で、Err はそのシートを丸ごと書けなかった理由（本文が読めない、apply_set が断った）。
+/// 返すのはシートごとの結果で、Err はそのシートを丸ごと書けなかった理由（式が読めない、apply_set が断った）。
 /// 範囲の移動と並べ替えの元に戻すが使う。apply_set は版を上げるので、呼ぶ側が後で 1 つの版に戻す。
 fn apply_restore(
   state : State,
@@ -1020,25 +1025,23 @@ fn apply_restore(
   restore : Array[(String, @view.CellWrite)],
   writer~ : Writer,
 ) -> Array[(String, Result[SetResult, String])] {
+  // シートは、探すのと同じく大文字と小文字を区別せずにまとめ、最初の綴りで書く
   let sheets : Array[String] = []
   for p in restore {
-    if !sheets.contains(p.0) {
+    let key = @core.sheet_name_key(p.0)
+    if !sheets.iter().any(s => @core.sheet_name_key(s) == key) {
       sheets.push(p.0)
     }
   }
   sheets.map(name => {
-    let cells = restore.filter(p => p.0 == name).map(p => p.1)
-    let body = @view.SetBody::{
-      sheet: name,
-      cells,
-      client: "",
-      base: None,
-      undoes: None,
-    }
-    // WHY 型のまま渡さず JSON を通す: parse_set_body が、restore の項目をまたぐ検査（同じセルの重なり、件数の上限）と
-    // 式の綴りを持つ。MoveBody と SortBody の restore の読み方（@view.parse_restore）は項目を 1 つずつしか見ない
-    // FIXME: 口と本文をそろえる直しで、restore を SetBody と同じ検査で読む形にし、この往復を無くす
-    let result = match parse_set_request(body.to_json()) {
+    let key = @core.sheet_name_key(name)
+    let cells = restore
+      .filter(p => @core.sheet_name_key(p.0) == key)
+      .map(p => p.1)
+    let body = @view.SetBody::{ sheet: name, cells, base: None, undoes: None, }
+    // 項目をまたぐ検査（同じセルの重なり）は、本文を読むとき（@view.parse_restore）に済んでいる。件数の上限は見ない（理由は
+    // parse_restore の WHY）
+    let result = match normalize_formulas(body) {
       Err(m) => Err(m)
       Ok(req) => apply_set(state, edits, req, writer~).map_err(r => r.message)
     }
@@ -1193,7 +1196,7 @@ fn Edits::same_layout(self : Edits, b : Int32) -> Bool {
 /// 足したもの。版を上げる event はどれもここで組む（画面がほかの書き手の変更を光らせるのに client を読むので、種類ごとに
 /// 組むと足し漏れた種類だけ光らない）。
 fn change_event(
-  name : String,
+  kind : @view.ChangeKind,
   reply : Json,
   writer : Writer,
   agent_writes~ : Int32,
@@ -1204,7 +1207,9 @@ fn change_event(
   }
   data["client"] = Json::string(writer.client())
   data["agent_writes"] = Json::number(agent_writes.to_double())
-  "event: \{name}\ndata: " + Json::object(data).stringify() + "\n\n"
+  "event: \{kind.event_name()}\ndata: " +
+  Json::object(data).stringify() +
+  "\n\n"
 }
 
 ///|
@@ -1213,12 +1218,12 @@ fn change_event(
 async fn State::broadcast_change(
   self : State,
   edits : Edits,
-  name : String,
+  kind : @view.ChangeKind,
   reply : Json,
   writer : Writer,
 ) -> Unit {
   self.broadcast(
-    change_event(name, reply, writer, agent_writes=agent_writes(self, edits)),
+    change_event(kind, reply, writer, agent_writes=agent_writes(self, edits)),
   )
 }
 

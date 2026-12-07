@@ -14,7 +14,7 @@
 /// - GET /api/agent-changes、POST /api/agent-changes/clear  エージェントの変更の記録（画面の一覧。clear は「一覧を空にする」で、
 ///   開いている画面へ event: agent-seen を流す）
 /// - POST /api/save   開いたファイルに上書きする（edit.mbt の save_reply）
-/// - コメントとチャネルの口は comments.mbt（comment_route）
+/// - コメントとチャネルの口は comments.mbt（open_channel、send_channels、send_comments、write_comment）
 /// - 行と列の挿入と削除の口は lines.mbt（handle_rows）、セルの挿入と削除の口も同じ所（handle_cells）
 /// - 範囲の移動の口は moves.mbt（handle_move）
 /// - 並べ替えの口は sort.mbt（handle_sort）
@@ -113,11 +113,27 @@ async fn main {
     }
     // 書き手。画面は x-xcel-client で名乗り、CLI は名乗らない。書いたセルをどちらの変更の記録に入れるかと、版を上げる
     // event の data の client（画面が自分の書き込みか、ほかの書き手の書き込みかを見分ける）を、これだけで決める。
-    // WHY ヘッダーで受ける: 光らせる判定は、記録しない書き込み（書式、大きさなど）も含む全部の口に要る。本文の client は読まない
-    // FIXME: 本文の client（@view の SetBody、MoveBody、SortBody、FormatBody）は読まないので、口と本文をそろえる直しで
-    // src/view と web から消す
+    // WHY ヘッダーで受ける: 光らせる判定は、記録しない書き込み（書式、大きさなど）も含む全部の口に要る。本文には書き手を持たない
     let writer = Writer::of_header(req.headers.get("x-xcel-client"))
-    if comment_route(state, comments, req, path, query, conn) {
+    match (req.meth, path) {
+      (Get, "/") => {
+        send_text(conn, 200, "text/html; charset=utf-8", index_html)
+        return
+      }
+      (Get, "/app.js") => {
+        send_app_js(conn, app_js, js_path, req.headers.get("if-none-match"))
+        return
+      }
+      _ => ()
+    }
+    let verb : @view.Method? = match req.meth {
+      Get => Some(Get)
+      Post => Some(Post)
+      _ => None
+    }
+    // メソッドだけが違う口も、知らない path と同じ 404
+    guard verb.bind(v => @view.Route::parse(v, path)) is Some(route) else {
+      send_json(conn, 404, "{\"error\": \"無い\"}")
       return
     }
     let sheet_of = fn() {
@@ -126,13 +142,9 @@ async fn main {
         None => state.book.sheet_at(0)
       }
     }
-    match (req.meth, path) {
-      (Get, "/") => send_text(conn, 200, "text/html; charset=utf-8", index_html)
-      (Get, "/app.js") =>
-        send_app_js(conn, app_js, js_path, req.headers.get("if-none-match"))
-      (Get, "/api/book") =>
-        send_json(conn, 200, book_reply(state, edits).stringify())
-      (Get, "/api/cell") =>
+    match route {
+      Book => send_json(conn, 200, book_reply(state, edits).stringify())
+      Cell =>
         match
           (
             sheet_of(),
@@ -151,7 +163,7 @@ async fn main {
               cell_input_json(state, edits, s, at).stringify(),
             )
         }
-      (Get, "/api/validate") =>
+      Validate =>
         match
           (
             sheet_of(),
@@ -170,22 +182,22 @@ async fn main {
               validate_reply(state, s, at, query.get("input").unwrap_or("")).stringify(),
             )
         }
-      (Post, "/api/read") => {
+      Read => {
         guard read_text(conn) is Some(body) else { return }
         let (status, j) = read_reply(state, edits, body)
         send_json(conn, status, j.stringify())
       }
-      (Get, "/api/find") => {
+      Find => {
         let (status, j) = find_reply(state, sheet_of(), query)
         send_json(conn, status, j.stringify())
       }
-      (Get, "/api/changes") =>
+      Changes =>
         send_json(
           conn,
           200,
           changes_json(state, edits, edits.human, false).stringify(),
         )
-      (Post, "/api/changes/clear") => {
+      ChangesClear => {
         conn.skip_request_body()
         send_json(
           conn,
@@ -193,20 +205,20 @@ async fn main {
           changes_json(state, edits, edits.human, true).stringify(),
         )
       }
-      (Get, "/api/agent-changes") =>
+      AgentChanges =>
         send_json(
           conn,
           200,
           changes_json(state, edits, edits.agent, false).stringify(),
         )
-      (Post, "/api/agent-changes/clear") => {
+      AgentChangesClear => {
         conn.skip_request_body()
         let reply = changes_json(state, edits, edits.agent, true)
         // ほかに開いている画面の帯の件数も 0 にする（版は上げない）
         state.broadcast("event: agent-seen\ndata: {\"agent_writes\":0}\n\n")
         send_json(conn, 200, reply.stringify())
       }
-      (Post, "/api/save") => {
+      Save => {
         conn.skip_request_body()
         let before = edits.saved_version
         let (status, j) = save_reply(state, edits, comments)
@@ -221,12 +233,12 @@ async fn main {
         }
         send_json(conn, status, j.stringify())
       }
-      (Get, "/api/sheet") =>
+      Sheet =>
         match sheet_of() {
           Some(s) => send_json(conn, 200, @view.sheet_layout(s).stringify())
           None => send_json(conn, 404, "{\"error\": \"シートが無い\"}")
         }
-      (Get, "/api/cells") => {
+      Cells => {
         let num = fn(key : String) -> Int32? {
           match query.get(key) {
             Some(v) => Some(@string.parse_int(v)) catch { _ => None }
@@ -250,7 +262,7 @@ async fn main {
             )
         }
       }
-      (Get, "/api/range") =>
+      Range =>
         match sheet_of() {
           None => send_json(conn, 404, "{\"error\": \"シートが無い\"}")
           Some(s) => {
@@ -264,7 +276,7 @@ async fn main {
             send_json(conn, status, j.stringify())
           }
         }
-      (Get, "/api/region") =>
+      Region =>
         match sheet_of() {
           None => send_json(conn, 404, "{\"error\": \"シートが無い\"}")
           Some(s) => {
@@ -272,7 +284,7 @@ async fn main {
             send_json(conn, status, j.stringify())
           }
         }
-      (Get, "/api/fill-down") =>
+      FillDown =>
         match sheet_of() {
           None => send_json(conn, 404, "{\"error\": \"シートが無い\"}")
           Some(s) => {
@@ -283,7 +295,7 @@ async fn main {
             send_json(conn, status, j.stringify())
           }
         }
-      (Get, "/api/edge") =>
+      Edge =>
         match sheet_of() {
           None => send_json(conn, 404, "{\"error\": \"シートが無い\"}")
           Some(s) => {
@@ -295,23 +307,18 @@ async fn main {
             send_json(conn, status, j.stringify())
           }
         }
-      (Get, "/api/events") => state.subscribe(conn)
-      (Post, "/api/set") => {
+      Events => state.subscribe(conn)
+      Set => {
         guard read_text(conn) is Some(body) else { return }
         let (status, reply, changed) = handle_set(state, edits, body, writer~)
         // 先に流してから返事を書く。返事を受けた書き手が続けて読んでも、画面と同じ版を見る
         if changed {
-          state.broadcast_change(edits, "change", reply, writer)
+          state.broadcast_change(edits, CellValues, reply, writer)
         }
         send_json(conn, status, reply.stringify())
       }
-      (Post, "/api/sheets/add" | "/api/sheets/rename" | "/api/sheets/delete") => {
+      Sheets(op) => {
         guard read_text(conn) is Some(body) else { return }
-        // 口はこの match で 3 つに絞っている
-        guard @view.sheet_route(path) is Some(op) else {
-          send_json(conn, 404, "{\"error\": \"無い\"}")
-          return
-        }
         let (status, reply, changed) = handle_sheet(
           state,
           edits,
@@ -321,7 +328,7 @@ async fn main {
         )
         // /api/set と同じく、先に流してから返事を書く。画面は /api/book（シートの並び）を取り直す
         if changed {
-          state.broadcast_change(edits, "sheets", reply, writer)
+          state.broadcast_change(edits, Sheets, reply, writer)
         }
         send_json(conn, status, reply.stringify())
         // 消したシートのコメントのうち、保存の後に足したものをファイルから除く。ほかはディスクの名前で書くので変わらない
@@ -334,123 +341,85 @@ async fn main {
           }
         }
       }
-      (Post, "/api/merge" | "/api/unmerge") => {
+      Merge(op) => {
         guard read_text(conn) is Some(body) else { return }
-        // 口はこの match で 2 つに絞っている
-        guard @view.merge_route(path) is Some(op) else {
-          send_json(conn, 404, "{\"error\": \"無い\"}")
-          return
-        }
         let (status, reply, changed) = handle_merge(state, edits, op, body)
         // /api/set と同じく、先に流してから返事を書く
         if changed {
-          state.broadcast_change(edits, "merge", merge_data(reply, op), writer)
+          state.broadcast_change(edits, Merge, merge_data(reply, op), writer)
         }
         send_json(conn, status, reply.stringify())
       }
-      (Post, "/api/validations" | "/api/cf") => {
+      Rules(op) => {
         guard read_text(conn) is Some(body) else { return }
-        // 口はこの match で 2 つに絞っている
-        guard @view.rule_route(path) is Some(op) else {
-          send_json(conn, 404, "{\"error\": \"無い\"}")
-          return
-        }
         let (status, reply, changed) = handle_rules(state, edits, op, body)
         // /api/set と同じく、先に流してから返事を書く
         if changed {
-          state.broadcast_change(edits, "rules", reply, writer)
+          state.broadcast_change(edits, Rules, reply, writer)
         }
         send_json(conn, status, reply.stringify())
       }
-      (Post, "/api/rows/height" | "/api/cols/width") => {
+      Size(axis) => {
         guard read_text(conn) is Some(body) else { return }
-        // 口はこの match で 2 つに絞っている
-        guard @view.size_route(path) is Some(axis) else {
-          send_json(conn, 404, "{\"error\": \"無い\"}")
-          return
-        }
         let (status, reply, changed) = handle_size(state, edits, axis, body)
         // /api/set と同じく、先に流してから返事を書く
         if changed {
-          state.broadcast_change(edits, "size", reply, writer)
+          state.broadcast_change(edits, Size, reply, writer)
         }
         send_json(conn, status, reply.stringify())
       }
-      (Post, "/api/rows/hidden" | "/api/cols/hidden") => {
+      Hidden(axis) => {
         guard read_text(conn) is Some(body) else { return }
-        // 口はこの match で 2 つに絞っている
-        guard @view.hidden_route(path) is Some(axis) else {
-          send_json(conn, 404, "{\"error\": \"無い\"}")
-          return
-        }
         let (status, reply, changed) = handle_hidden(state, edits, axis, body)
         // /api/set と同じく、先に流してから返事を書く
         if changed {
-          state.broadcast_change(edits, "hidden", reply, writer)
+          state.broadcast_change(edits, Hidden, reply, writer)
         }
         send_json(conn, status, reply.stringify())
       }
-      (Post, "/api/autofilter") => {
+      AutoFilter => {
         guard read_text(conn) is Some(body) else { return }
         let (status, reply, changed) = handle_autofilter(state, edits, body)
         // /api/set と同じく、先に流してから返事を書く
         if changed {
-          state.broadcast_change(edits, "autofilter", reply, writer)
+          state.broadcast_change(edits, AutoFilter, reply, writer)
         }
         send_json(conn, status, reply.stringify())
       }
-      (Post, "/api/format") => {
+      Format => {
         guard read_text(conn) is Some(body) else { return }
         let (status, reply, changed) = handle_format(state, edits, body)
         // /api/set と同じく、先に流してから返事を書く
         if changed {
-          state.broadcast_change(edits, "format", reply, writer)
+          state.broadcast_change(edits, Format, reply, writer)
         }
         send_json(conn, status, reply.stringify())
       }
-      (
-        Post,
-        "/api/rows/insert"
-        | "/api/rows/delete"
-        | "/api/cols/insert"
-        | "/api/cols/delete"
-        | "/api/cells/insert"
-        | "/api/cells/delete",
-      ) => {
+      Lines(axis, op) => {
         guard read_text(conn) is Some(body) else { return }
-        // 口はこの match で 6 つに絞っている
-        let (status, reply, changed) = if path.has_prefix("/api/cells/") {
-          handle_cells(
-            state,
-            edits,
-            comments.comments,
-            path == @view.cells_edit_path(true),
-            body,
-            writer~,
-          )
-        } else {
-          guard @view.line_edit_route(path) is Some(make) else {
-            send_json(conn, 404, "{\"error\": \"無い\"}")
-            return
-          }
-          handle_rows(state, edits, comments.comments, make, body, writer~)
-        }
-        // /api/set と同じく、先に流してから返事を書く
-        if changed {
-          state.broadcast_change(edits, "rows", reply, writer)
-        }
-        send_json(conn, status, reply.stringify())
-        // 範囲が全部消えたコメントをファイルから除く。ずらしたコメントは、ディスクの xlsx の番地で書くので変わらない
-        if changed {
-          comments.save(state.unsaved_edits()) catch {
-            e =>
-              eprintln(
-                "xcel-serve: 行の編集の後にコメントのファイルを書けない: \{e}",
-              )
-          }
-        }
+        let result = handle_rows(
+          state,
+          edits,
+          comments.comments,
+          op.line_edit(axis),
+          body,
+          writer~,
+        )
+        send_lines_reply(state, edits, comments, conn, result, writer)
       }
-      (Post, "/api/move") => {
+      ShiftCells(op) => {
+        guard read_text(conn) is Some(body) else { return }
+        let result = handle_cells(
+          state,
+          edits,
+          comments.comments,
+          op,
+          body,
+          writer~,
+        )
+        send_lines_reply(state, edits, comments, conn, result, writer)
+      }
+      Move => {
         guard read_text(conn) is Some(body) else { return }
         let (status, reply, changed) = handle_move(
           state,
@@ -461,7 +430,7 @@ async fn main {
         )
         // /api/set と同じく、先に流してから返事を書く
         if changed {
-          state.broadcast_change(edits, "move", reply, writer)
+          state.broadcast_change(edits, Move, reply, writer)
         }
         send_json(conn, status, reply.stringify())
         // 動いたコメントの今の番地を書く。ファイルの番地（ディスクの xlsx の番地）は変わらない
@@ -474,7 +443,7 @@ async fn main {
           }
         }
       }
-      (Post, "/api/sort") => {
+      Sort => {
         guard read_text(conn) is Some(body) else { return }
         let (status, reply, changed) = handle_sort(
           state,
@@ -485,7 +454,7 @@ async fn main {
         )
         // /api/set と同じく、先に流してから返事を書く
         if changed {
-          state.broadcast_change(edits, "sort", reply, writer)
+          state.broadcast_change(edits, Sort, reply, writer)
         }
         send_json(conn, status, reply.stringify())
         // 動いたコメントの今の番地を書く。ファイルの番地（ディスクの xlsx の番地）は変わらない
@@ -498,7 +467,10 @@ async fn main {
           }
         }
       }
-      _ => send_json(conn, 404, "{\"error\": \"無い\"}")
+      Channel => open_channel(state, comments, query, conn)
+      Channels => send_channels(comments, conn)
+      Comments => send_comments(comments, conn)
+      Comment(op) => write_comment(state, comments, op, conn)
     }
   })
 }
@@ -735,6 +707,32 @@ async fn read_text(conn : @http.ServerConnection) -> String? {
     Err(m) => {
       send_json(conn, 400, error_json(m).stringify())
       None
+    }
+  }
+}
+
+///|
+/// 行と列とセルの挿入と削除の返事を書く。/api/set と同じく、先に流してから返事を書く。
+async fn send_lines_reply(
+  state : State,
+  edits : Edits,
+  comments : CommentHub,
+  conn : @http.ServerConnection,
+  result : (Int32, Json, Bool),
+  writer : Writer,
+) -> Unit {
+  let (status, reply, changed) = result
+  if changed {
+    state.broadcast_change(edits, Lines, reply, writer)
+  }
+  send_json(conn, status, reply.stringify())
+  // 範囲が全部消えたコメントをファイルから除く。ずらしたコメントは、ディスクの xlsx の番地で書くので変わらない
+  if changed {
+    comments.save(state.unsaved_edits()) catch {
+      e =>
+        eprintln(
+          "xcel-serve: 行の編集の後にコメントのファイルを書けない: \{e}",
+        )
     }
   }
 }

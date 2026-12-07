@@ -332,12 +332,11 @@ test "move_of_cut: 選んだ範囲の左上へ、元の大きさで動かす本�
     ),
   ]
   for c in cases {
-    let (body, dest) = move_of_cut(clip, c.1, c.2, "c1", 7)
+    let (body, dest) = move_of_cut(clip, c.1, c.2, 7)
     assert_eq(body.mv.from_sheet, "Data", msg=c.0)
     assert_eq(body.mv.from.to_a1(), "A2:B3", msg=c.0)
     assert_eq(body.mv.to_sheet, c.1, msg=c.0)
     assert_eq(body.mv.to, { row: c.2.r0, col: c.2.c0, }, msg=c.0)
-    assert_eq(body.client, "c1", msg=c.0)
     assert_eq(body.base, Some(7), msg=c.0)
     assert_eq(dest, c.3, msg=c.0)
   }

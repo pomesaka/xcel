@@ -581,25 +581,6 @@ pub(all) enum RuleOp {
 }
 
 ///|
-pub fn rule_path(op : RuleOp) -> String {
-  match op {
-    Validation => "/api/validations"
-    Cf => "/api/cf"
-  }
-}
-
-///|
-pub fn rule_route(path : String) -> RuleOp? {
-  if path == rule_path(Validation) {
-    Some(Validation)
-  } else if path == rule_path(Cf) {
-    Some(Cf)
-  } else {
-    None
-  }
-}
-
-///|
 /// 規則を指す欄の名前。入力規則は index、条件付き書式は priority。
 pub fn rule_key(op : RuleOp) -> String {
   match op {

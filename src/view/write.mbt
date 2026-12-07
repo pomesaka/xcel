@@ -1,6 +1,6 @@
 ///|
 /// POST /api/set の本文の形。画面、CLI、サーバー（とそのテスト）が、ここの関数で作って読む。
-/// 本文の JSON: {"sheet": 名前, "cells": [{"at": "B3", Entry の JSON の欄, "kind"?: "normal" | "spill", "expect"?: Entry, "num_fmt"?: 番号か書式の文字, "style"?: 番号, "style_expect"?: 番号, "style_set"?: 番号}], "client"?: 文字, "base"?: 版, "undoes"?: 元に戻す書き込みの版}
+/// 本文の JSON: {"sheet": 名前, "cells": [{"at": "B3", Entry の JSON の欄, "kind"?: "normal" | "spill", "expect"?: Entry, "num_fmt"?: 番号か書式の文字, "style"?: 番号, "style_expect"?: 番号, "style_set"?: 番号}], "base"?: 版, "undoes"?: 元に戻す書き込みの版}
 
 ///|
 /// 1 つのセルへの書き込み。expect があれば、今の中身が expect のときだけ書く（元に戻すが、ほかで変わったセルを上書きしないため）。
@@ -140,12 +140,10 @@ pub(all) enum StyleWrite {
 
 ///|
 /// 本文。base は書き手が読んだときのブックの版。
-/// FIXME: サーバーは本文の client を読まない（書き手は x-xcel-client のヘッダーで決める）。cmd/xcel-serve/main.mbt の FIXME で消す
 #derive(Eq, Debug)
 pub(all) struct SetBody {
   sheet : String
   cells : Array[CellWrite]
-  client : String
   base : Int32?
   /// 元に戻す本文なら、元に戻す書き込みの版（その書き込みの返事の version）。サーバーは、その書き込みで控えた
   /// 変更の記録を、元に戻したセルについて書き戻す（範囲の移動と並べ替えの undoes と同じ）
@@ -182,9 +180,6 @@ pub fn SetBody::to_json(self : SetBody) -> Json {
   let o : Map[String, Json] = Map([])
   o["sheet"] = Json::string(self.sheet)
   o["cells"] = Json::array(cells)
-  if self.client != "" {
-    o["client"] = Json::string(self.client)
-  }
   if self.base is Some(b) {
     o["base"] = Json::number(b.to_double())
   }
@@ -195,20 +190,15 @@ pub fn SetBody::to_json(self : SetBody) -> Json {
 }
 
 ///|
-/// 本文を読む。番地と中身の形までを確かめる（式が読めるかとシートの有無は、サーバーが書くときに見る）。
-pub fn parse_set_body(j : Json) -> Result[SetBody, String] {
-  guard j is Object(o) else {
-    return Err("本文は JSON のオブジェクトで書く")
-  }
-  guard o.get("sheet") is Some(String(sheet)) else {
-    return Err("sheet にシートの名前を書く")
-  }
-  guard o.get("cells") is Some(Array(list)) && !list.is_empty() else {
-    return Err("cells に書くセルを 1 つ以上並べる")
-  }
-  guard list.length() <= cell_write_limit else {
+/// 1 つのシートに書くセルの並び（本文の cells）を読む。同じセルを 2 回書かないことと、件数の上限（limit。None なら見ない）も見る。
+/// POST /api/set の本文と、範囲の移動と並べ替えの restore（シートごと）が、どちらもこれを通す。
+fn parse_cell_writes(
+  list : Array[Json],
+  limit : Int32?,
+) -> Result[Array[CellWrite], String] {
+  if limit is Some(n) && list.length() > n {
     return Err(
-      "cells は 1 回に \{cell_write_limit} セルまで（\{list.length()} セルある）",
+      "cells は 1 回に \{n} セルまで（\{list.length()} セルある）",
     )
   }
   let cells : Array[CellWrite] = []
@@ -224,6 +214,8 @@ pub fn parse_set_body(j : Json) -> Result[SetBody, String] {
       @core.CellRef::parse(a1.to_upper()) is Some(at) else {
       return Err("at にセルの番地（B3 など）を書く")
     }
+    // 誤りの文は、本文の綴り（h6）でなく読んだ番地（H6）で返す
+    let a1 = at.to_a1()
     // 同じセルを 2 回書く本文は、どちらを残すかが決まらない。元に戻す本文（written の before）も途中の中身に戻す
     guard !seen.contains(at) else {
       return Err(a1 + ": 同じセルを cells に 2 回書かない")
@@ -289,7 +281,8 @@ pub fn parse_set_body(j : Json) -> Result[SetBody, String] {
     }
     let style = match (num_fmt, index("style"), index("style_expect")) {
       (Err(m), _, _) | (_, Err(m), _) | (_, _, Err(m)) => return Err(m)
-      (Ok(None), Ok(None), Ok(None)) if set is Some(n) => Some(Set(n))
+      (Ok(None), Ok(None), Ok(None)) if set is Some(n) =>
+        Some(StyleWrite::Set(n))
       _ if set is Some(_) =>
         return Err(
           a1 + ": style_set は num_fmt、style と一緒に書かない",
@@ -309,10 +302,24 @@ pub fn parse_set_body(j : Json) -> Result[SetBody, String] {
     }
     cells.push({ at, entry, expect, style, kind, })
   }
-  let client = match o.get("client") {
-    Some(String(c)) => c
-    None => ""
-    Some(_) => return Err("client は文字で書く")
+  Ok(cells)
+}
+
+///|
+/// 本文を読む。番地と中身の形までを確かめる（式が読めるかとシートの有無は、サーバーが書くときに見る）。
+pub fn parse_set_body(j : Json) -> Result[SetBody, String] {
+  guard j is Object(o) else {
+    return Err("本文は JSON のオブジェクトで書く")
+  }
+  guard o.get("sheet") is Some(String(sheet)) else {
+    return Err("sheet にシートの名前を書く")
+  }
+  guard o.get("cells") is Some(Array(list)) && !list.is_empty() else {
+    return Err("cells に書くセルを 1 つ以上並べる")
+  }
+  let cells = match parse_cell_writes(list, Some(cell_write_limit)) {
+    Ok(c) => c
+    Err(m) => return Err(m)
   }
   let base = match o.get("base") {
     None => None
@@ -328,7 +335,7 @@ pub fn parse_set_body(j : Json) -> Result[SetBody, String] {
         "undoes に元に戻す書き込みの版（0 以上の整数）を書く",
       )
   }
-  Ok({ sheet, cells, client, base, undoes, })
+  Ok({ sheet, cells, base, undoes, })
 }
 
 ///|
@@ -415,7 +422,6 @@ pub fn written_of_reply(reply : Json) -> (String, Array[Written]) {
 pub fn revert_body(
   sheet : String,
   written : Array[Written],
-  client : String,
   version~ : Int32?,
 ) -> SetBody {
   {
@@ -430,7 +436,6 @@ pub fn revert_body(
       },
       kind: w.before_kind,
     }),
-    client,
     base: None,
     undoes: version,
   }

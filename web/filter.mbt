@@ -304,14 +304,14 @@ fn filter_toggle(
   range : @core.Range,
   single~ : Bool,
   whole~ : Bool,
-  cursor : (Int32, Int32),
+  cursor : @core.CellRef,
 ) -> FilterToggle {
   if filter is Some(_) {
     Remove
   } else if single {
-    AskRegion(cursor.0, cursor.1, within=None)
+    AskRegion(cursor.row, cursor.col, within=None)
   } else if whole {
-    AskRegion(cursor.0, cursor.1, within=Some(range))
+    AskRegion(cursor.row, cursor.col, within=Some(range))
   } else {
     Add(range)
   }

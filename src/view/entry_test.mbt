@@ -138,7 +138,7 @@ test "Entry の JSON: 形と、読めない JSON を断る" {
   for
     bad in [
       "{}", "{\"formula\":1}", "{\"error\":\"#BAD\"}", "{\"formula\":\"a\",\"value\":1}",
-      "[]", "{\"formula\":\"=\"}", "{\"value\":[1]}",
+      "[]", "{\"formula\":\"=\"}", "{\"value\":[1]}", "{\"formula\":\"==A1\"}",
     ] {
     assert_true(read(bad) is Err(_), msg=bad)
   }
@@ -364,7 +364,6 @@ test "SetBody: num_fmt、style、kind を往復し、両方書くか整数でな
         kind: Some(Spill),
       },
     ],
-    client: "",
     base: None,
     undoes: None,
   }
@@ -423,7 +422,7 @@ test "revert_body: 書式を変えたセルは書く前の書式に、式は書�
   }
   let (sheet, written) = @view.written_of_reply(reply)
   assert_eq(written[0].style_before, Some(0))
-  let body = @view.revert_body(sheet, written, "c", version=Some(7))
+  let body = @view.revert_body(sheet, written, version=Some(7))
   assert_eq(body.undoes, Some(7))
   assert_eq(body.cells[0], {
     at,

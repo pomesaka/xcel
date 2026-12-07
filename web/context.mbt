@@ -209,7 +209,7 @@ fn second_step(m : Merge, act : String, insert : Bool) -> SecondStep? {
     "rows" => Rows
     "cols" => Cols
     _ => {
-      let shift = @view.parse_shift(act, insert).to_option()
+      let shift = @view.parse_shift(act, if insert { Insert } else { Delete }).to_option()
       return shift.map(s => {
         ShiftCells(
           { start: { row: m.r0, col: m.c0, }, end: { row: m.r1, col: m.c1, }, },

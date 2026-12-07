@@ -68,7 +68,7 @@ async fn CommentHub::open(
 /// Comments::saved で名前と番地を揃えてからもう一度書く。
 async fn CommentHub::save(
   self : CommentHub,
-  unsaved : ArrayView[@comment.BookEdit],
+  unsaved : ArrayView[@core.BookEdit],
 ) -> Unit {
   guard self.book_path is Some(book) else { return }
   let path = comments_path(book)
@@ -331,119 +331,125 @@ fn body_string(body : Map[String, Json], key : String) -> String {
 }
 
 ///|
-/// コメントの口を受け持つ。受け持った（返事を書いた）ら true。
-async fn comment_route(
+/// GET /api/channel。チャネル（xcel channel）をつなぎ、閉じるまでコメントの知らせを流す。
+async fn open_channel(
   state : State,
   hub : CommentHub,
-  req : @http.RequestHeader,
-  path : String,
   query : Map[String, String],
   conn : @http.ServerConnection,
-) -> Bool {
+) -> Unit {
+  let channel = {
+    root: query.get("root").unwrap_or(""),
+    pid: @string.parse_int64(query.get("pid").unwrap_or("0")) catch {
+      _ => 0
+    },
+    listening: query.get("listening") == Some("1"),
+    conn,
+  }
+  if channel.root == "" || !channel.root.has_prefix("/") {
+    send_json(
+      conn,
+      400,
+      error_json("root にフォルダの絶対パスを渡す").stringify(),
+    )
+    return
+  }
+  // WHY 素の TCP で返す: チャネルのプロセスが終わったことに、次の知らせを送る前に気づくため。
+  // 閉じた接続への最初の書き込みはエラーにならないので、書けたかでは届いたかを決められない。
+  // 素の TCP にすると、相手が閉じたことを read の None で知れる。応答は connection: close で終わりを示す
+  conn.skip_request_body()
+  conn.enter_passthrough_mode()
+  conn.write(
+    @utf8.encode(
+      "HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\ncache-control: no-cache\r\nconnection: close\r\n\r\nevent: hello\ndata: {}\n\n",
+    ),
+  )
+  hub.channels.push(channel)
+  defer hub.channels.retain(c => !physical_equal(c, channel))
+  // 届け先が無い間に送られた頼みを、このチャネルが受けるなら送り直す
+  if routes_to(channel.root, channel.listening, hub.book_path) {
+    hub.resend_unsent(state) catch {
+      e =>
+        eprintln(
+          "xcel-serve: 届いていないコメントを送り直せない: \{e}",
+        )
+    }
+  }
+  @async.with_task_group(async fn(g) {
+    // 20 秒ごとにコメントの行を送り、黙って切れた接続（相手の機械が止まった）にも気づく
+    g.spawn_bg(no_wait=true, async fn() {
+      while true {
+        @async.sleep(20000)
+        conn.write(@utf8.encode(": beat\n\n"))
+      }
+    })
+    // チャネルは何も送ってこないので、読めるのは閉じたときだけ
+    while (conn.read() catch { _ => None }) is Some(_) {
+      continue
+    }
+  }) catch {
+    _ => ()
+  }
+  // 閉じずに返すと、サーバーが素の TCP のまま次の要求を読みにいき、プロセスごと落ちる
+  conn.close()
+}
+
+///|
+/// GET /api/channels。つながっているチャネルの一覧。
+async fn send_channels(hub : CommentHub, conn : @http.ServerConnection) -> Unit {
+  conn.skip_request_body()
+  let list = hub.channels.map(c => {
+    Json::object({
+      "root": Json::string(c.root),
+      "pid": Json::number(c.pid.to_double()),
+      "listening": Json::boolean(c.listening),
+    })
+  })
+  send_json(conn, 200, Json::array(list).stringify())
+}
+
+///|
+/// GET /api/comments。ブックのコメントの全部。
+async fn send_comments(hub : CommentHub, conn : @http.ServerConnection) -> Unit {
+  conn.skip_request_body()
+  let out : Json = {
+    "book": match hub.book_path {
+      Some(p) => Json::string(p)
+      None => Json::null()
+    },
+    "comments": Json::array(hub.comments.items.map(c => c.to_json())),
+  }
+  send_json(conn, 200, out.stringify())
+}
+
+///|
+/// コメントの書き込みの口（op）の返事を書く。
+async fn write_comment(
+  state : State,
+  hub : CommentHub,
+  op : @view.CommentOp,
+  conn : @http.ServerConnection,
+) -> Unit {
   let error = async fn(status : Int32, msg : String) {
     send_json(conn, status, error_json(msg).stringify())
-  }
-  match (req.meth, path) {
-    (Get, "/api/channel") => {
-      let channel = {
-        root: query.get("root").unwrap_or(""),
-        pid: @string.parse_int64(query.get("pid").unwrap_or("0")) catch {
-          _ => 0
-        },
-        listening: query.get("listening") == Some("1"),
-        conn,
-      }
-      if channel.root == "" || !channel.root.has_prefix("/") {
-        error(400, "root にフォルダの絶対パスを渡す")
-        return true
-      }
-      // WHY 素の TCP で返す: チャネルのプロセスが終わったことに、次の知らせを送る前に気づくため。
-      // 閉じた接続への最初の書き込みはエラーにならないので、書けたかでは届いたかを決められない。
-      // 素の TCP にすると、相手が閉じたことを read の None で知れる。応答は connection: close で終わりを示す
-      conn.skip_request_body()
-      conn.enter_passthrough_mode()
-      conn.write(
-        @utf8.encode(
-          "HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\ncache-control: no-cache\r\nconnection: close\r\n\r\nevent: hello\ndata: {}\n\n",
-        ),
-      )
-      hub.channels.push(channel)
-      defer hub.channels.retain(c => !physical_equal(c, channel))
-      // 届け先が無い間に送られた頼みを、このチャネルが受けるなら送り直す
-      if routes_to(channel.root, channel.listening, hub.book_path) {
-        hub.resend_unsent(state) catch {
-          e =>
-            eprintln(
-              "xcel-serve: 届いていないコメントを送り直せない: \{e}",
-            )
-        }
-      }
-      @async.with_task_group(async fn(g) {
-        // 20 秒ごとにコメントの行を送り、黙って切れた接続（相手の機械が止まった）にも気づく
-        g.spawn_bg(no_wait=true, async fn() {
-          while true {
-            @async.sleep(20000)
-            conn.write(@utf8.encode(": beat\n\n"))
-          }
-        })
-        // チャネルは何も送ってこないので、読めるのは閉じたときだけ
-        while (conn.read() catch { _ => None }) is Some(_) {
-          continue
-        }
-      }) catch {
-        _ => ()
-      }
-      // 閉じずに返すと、サーバーが素の TCP のまま次の要求を読みにいき、プロセスごと落ちる
-      conn.close()
-      return true
-    }
-    (Get, "/api/channels") => {
-      conn.skip_request_body()
-      let list = hub.channels.map(c => {
-        Json::object({
-          "root": Json::string(c.root),
-          "pid": Json::number(c.pid.to_double()),
-          "listening": Json::boolean(c.listening),
-        })
-      })
-      send_json(conn, 200, Json::array(list).stringify())
-      return true
-    }
-    (Get, "/api/comments") => {
-      conn.skip_request_body()
-      let out : Json = {
-        "book": match hub.book_path {
-          Some(p) => Json::string(p)
-          None => Json::null()
-        },
-        "comments": Json::array(hub.comments.items.map(c => c.to_json())),
-      }
-      send_json(conn, 200, out.stringify())
-      return true
-    }
-    (Post, "/api/comments")
-    | (Post, "/api/comment/send")
-    | (Post, "/api/comment/reply")
-    | (Post, "/api/comment/resolve") => ()
-    _ => return false
   }
   let body = match read_body(conn) {
     Ok(b) => b
     Err(m) => {
       error(400, m)
-      return true
+      return
     }
   }
   let (c, delivery) = apply_comment_op(
     hub.comments,
     name => state.book.sheet(name).map(s => s.name()),
-    path,
+    op,
     body,
     hub.now(),
   ) catch {
     @comment.CommentError(msg) => {
       error(400, msg)
-      return true
+      return
     }
   }
   // 変えた後は、届けるのに失敗しても、保存と通知はする（変えたコメントをメモリにだけ残さない）
@@ -470,7 +476,7 @@ async fn comment_route(
         500,
         "コメントをファイルに保存できない（\{e}）。画面に出ているコメントはファイルに無い",
       )
-      return true
+      return
     }
   }
   let j = c.to_json()
@@ -482,7 +488,6 @@ async fn comment_route(
     out["sessions"] = Json::number(n.to_double())
   }
   send_json(conn, 200, Json::object(out).stringify())
-  true
 }
 
 ///|
@@ -529,20 +534,20 @@ fn read_changed(
 }
 
 ///|
-/// コメントの書き込みの口（path）を、本文（body）のとおりにコメントへ当てる。at はやりとりの時刻。
+/// コメントの書き込みの口（op）を、本文（body）のとおりにコメントへ当てる。at はやりとりの時刻。
 /// sheet_name は、ブックにあるシートならブックの綴りの名前を、無ければ None を返す（大文字小文字を区別しない）。
 /// 返すのは変わったコメントと、Claude へ何を届けるか。届けるのは呼ぶ側。
 fn apply_comment_op(
   comments : @comment.Comments,
   sheet_name : (String) -> String?,
-  path : String,
+  op : @view.CommentOp,
   body : Map[String, Json],
   at : String,
 ) -> (@comment.Comment, Delivery) raise @comment.CommentError {
   let id = body_string(body, "id")
   let text = body_string(body, "text")
-  match path {
-    "/api/comments" => {
+  match op {
+    Add => {
       let sheet = body_string(body, "sheet")
       guard sheet_name(sheet) is Some(sheet) else {
         raise @comment.CommentError("シートが無い: " + sheet)
@@ -554,7 +559,7 @@ fn apply_comment_op(
       }
       (comments.add(sheet~, range~, text~, at~), Ask)
     }
-    "/api/comment/send" =>
+    Send =>
       // 本文が空なら、今の中身を送り直す（届け先が無かったときの「送り直す」）
       if text.trim() == "" {
         match comments.get(id) {
@@ -564,11 +569,11 @@ fn apply_comment_op(
       } else {
         (comments.say(id, Human(at~, text~)), Ask)
       }
-    "/api/comment/reply" => {
+    Reply => {
       let changed = read_changed(comments, sheet_name, id, body)
       (comments.say(id, Claude(at~, text~, changed~)), Silent)
     }
-    "/api/comment/resolve" => {
+    Resolve => {
       let resolve = !(body.get("reopen") is Some(True))
       // 解決にする前に、Claude が頼みを受けて返事を書いているところか（waiting）を見る
       let was_waiting = comments.get(id).map(c => c.waiting()).unwrap_or(false)
@@ -583,6 +588,5 @@ fn apply_comment_op(
         },
       )
     }
-    _ => raise @comment.CommentError("知らない口: " + path)
   }
 }

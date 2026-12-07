@@ -150,40 +150,40 @@ test "帯の編集の JSON は across を持ち、読み直すと同じ。across
 
 ///|
 test "セルの口の本文は range と shift を読み、口に合わない向きと形の誤りを断る" {
-  // (挿入の口か, 本文, 読めた編集)
-  let cases : Array[(Bool, Json, @core.LineEdit?)] = [
+  // (挿入か削除か, 本文, 読めた編集)
+  let cases : Array[(@view.LineOp, Json, @core.LineEdit?)] = [
     (
-      true,
+      Insert,
       { "sheet": "S", "range": "A3:B4", "shift": "down" },
       Some(Insert(axis=Rows, at=2, count=2, across=Band(first=0, last=1))),
     ),
     (
-      true,
+      Insert,
       { "sheet": "S", "range": "A3:B4", "shift": "right" },
       Some(Insert(axis=Cols, at=0, count=2, across=Band(first=2, last=3))),
     ),
     (
-      false,
+      Delete,
       { "sheet": "S", "range": "A3:B4", "shift": "up" },
       Some(Delete(axis=Rows, at=2, count=2, across=Band(first=0, last=1))),
     ),
     (
-      false,
+      Delete,
       { "sheet": "S", "range": "A3:B4", "shift": "left" },
       Some(Delete(axis=Cols, at=0, count=2, across=Band(first=2, last=3))),
     ),
     (
-      true,
+      Insert,
       { "sheet": "S", "range": "a3:b4", "shift": "down" },
       Some(Insert(axis=Rows, at=2, count=2, across=Band(first=0, last=1))),
     ),
-    (true, { "sheet": "S", "range": "A3:B4", "shift": "up" }, None),
-    (false, { "sheet": "S", "range": "A3:B4", "shift": "right" }, None),
-    (true, { "sheet": "S", "range": "A3:B4", "shift": "x" }, None),
-    (true, { "sheet": "S", "range": "A3:", "shift": "down" }, None),
-    (true, { "sheet": "S", "range": "A3" }, None),
-    (true, { "range": "A3", "shift": "down" }, None),
-    (true, { "sheet": "S", "range": "A3", "shift": "down", "base": -1 }, None),
+    (Insert, { "sheet": "S", "range": "A3:B4", "shift": "up" }, None),
+    (Delete, { "sheet": "S", "range": "A3:B4", "shift": "right" }, None),
+    (Insert, { "sheet": "S", "range": "A3:B4", "shift": "x" }, None),
+    (Insert, { "sheet": "S", "range": "A3:", "shift": "down" }, None),
+    (Insert, { "sheet": "S", "range": "A3" }, None),
+    (Insert, { "range": "A3", "shift": "down" }, None),
+    (Insert, { "sheet": "S", "range": "A3", "shift": "down", "base": -1 }, None),
   ]
   for c in cases {
     let got = @view.parse_cells_body(c.1, c.0).map(b => b.edit()).to_option()
@@ -196,7 +196,7 @@ test "セルの口の本文は range と shift を読み、口に合わない向
     base: Some(4),
   }
   assert_eq(
-    @view.parse_cells_body(body.to_json(), true).map(b => b.base),
+    @view.parse_cells_body(body.to_json(), Insert).map(b => b.base),
     Ok(Some(4)),
   )
 }

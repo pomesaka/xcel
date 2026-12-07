@@ -5,43 +5,34 @@
 /// textmore.mbt の関数の仕様。
 fn text_specs() -> Array[FnSpec] {
   [
-    spec(
-      "REGEXTEST",
-      Documented(["text", "pattern", "[case_sensitivity]"]),
-      Native((args, ctx) => fn_regextest(args, ctx)),
-    ),
+    spec("REGEXTEST", Documented(["text", "pattern", "[case_sensitivity]"]), (
+      args,
+      ctx,
+    ) => fn_regextest(args, ctx)),
     spec(
       "REGEXEXTRACT",
       Documented(["text", "pattern", "[return_mode]", "[case_sensitivity]"]),
-      Native((args, ctx) => fn_regexextract(args, ctx)),
+      (args, ctx) => fn_regexextract(args, ctx),
     ),
     spec(
       "REGEXREPLACE",
       Documented([
         "text", "pattern", "replacement", "[occurrence]", "[case_sensitivity]",
       ]),
-      Native((args, ctx) => fn_regexreplace(args, ctx)),
+      (args, ctx) => fn_regexreplace(args, ctx),
     ),
-    spec(
-      "DOLLAR",
-      Documented(["number", "[decimals]"]),
-      Native((args, ctx) => fn_dollar(args, ctx)),
-    ),
-    spec(
-      "VALUETOTEXT",
-      Documented(["value", "[format]"]),
-      Native((args, ctx) => fn_valuetotext(args, ctx)),
-    ),
-    spec(
-      "ARRAYTOTEXT",
-      Documented(["array", "[format]"]),
-      Native((args, ctx) => fn_arraytotext(args, ctx)),
-    ),
-    spec(
-      "ENCODEURL",
-      Documented(["text"]),
-      Native((args, ctx) => Scalar(Text(encode_url(text_arg(args, 0, ctx))))),
-    ),
+    spec("DOLLAR", Documented(["number", "[decimals]"]), (args, ctx) => {
+      fn_dollar(args, ctx)
+    }),
+    spec("VALUETOTEXT", Documented(["value", "[format]"]), (args, ctx) => {
+      fn_valuetotext(args, ctx)
+    }),
+    spec("ARRAYTOTEXT", Documented(["array", "[format]"]), (args, ctx) => {
+      fn_arraytotext(args, ctx)
+    }),
+    spec("ENCODEURL", Documented(["text"]), (args, ctx) => {
+      Scalar(Text(encode_url(text_arg(args, 0, ctx))))
+    }),
   ]
 }
 

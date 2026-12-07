@@ -20,9 +20,21 @@ fn logs_of(s : State, e : Edits, client : String) -> (String, String) {
 }
 
 ///|
-/// 本文に client を入れた書き込みの本文（テストは body_writer でこれを書き手にする）。
-fn set_body(client : String, a1 : String, v : String) -> String {
-  "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"\{a1}\",\"value\":\{v}}],\"client\":\"\{client}\"}"
+/// シート Zeta の a1 に v を書く本文。
+fn set_body(a1 : String, v : String) -> String {
+  "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"\{a1}\",\"value\":\{v}}]}"
+}
+
+///|
+/// シート Zeta の a1 に v を書く。client は x-xcel-client の名乗り（空ならエージェント）。
+fn set_as(
+  s : State,
+  e : Edits,
+  client : String,
+  a1 : String,
+  v : String,
+) -> (Int32, Json, Bool) {
+  send(s, e, set_body(a1, v), writer=as_writer(client))
 }
 
 ///|
@@ -35,8 +47,8 @@ test "記録: 書き手の記録にセルごとに最初の before で入り、�
     let (me, other) = d
     let s = write_state()
     let e = Edits::new()
-    send(s, e, set_body(me, "A1", "2")) |> ignore
-    send(s, e, set_body(me, "A1", "3")) |> ignore
+    set_as(s, e, me, "A1", "2") |> ignore
+    set_as(s, e, me, "A1", "3") |> ignore
     // 下流の B1 は再計算で変わったが、書いたのは A1 だけ
     assert_eq(
       logs_of(s, e, me),
@@ -44,7 +56,7 @@ test "記録: 書き手の記録にセルごとに最初の before で入り、�
       msg="client=\{me}",
     )
     // 相手が書くと書き手の記録から外れ、相手の記録に入る
-    send(s, e, set_body(other, "A1", "4")) |> ignore
+    set_as(s, e, other, "A1", "4") |> ignore
     assert_eq(
       logs_of(s, e, other),
       ("\"Zeta\" \"A1\" {\"value\":3} {\"value\":4}", ""),
@@ -60,8 +72,8 @@ test "記録: 人が同じ中身を書いてもエージェントの記録は外
   for c in cases {
     let s = write_state()
     let e = Edits::new()
-    send(s, e, set_body(c.0, "A1", "2")) |> ignore
-    send(s, e, set_body(c.1, "A1", "2")) |> ignore
+    set_as(s, e, c.0, "A1", "2") |> ignore
+    set_as(s, e, c.1, "A1", "2") |> ignore
     assert_eq(logs_of(s, e, c.0).0 != "", c.2, msg="first=\{c.0}")
   }
 }
@@ -73,13 +85,14 @@ test "記録: 相手のセルを動かすと、相手の記録は先の番地へ
     let s = write_state()
     let e = Edits::new()
     let cs = @comment.Comments::new()
-    send(s, e, set_body(other, "E5", "\"h\"")) |> ignore
-    let (status, _, _) = send_move(s, e, cs, {
-      "sheet": "Zeta",
-      "from": "E5",
-      "to": "E9",
-      "client": Json::string(me),
-    })
+    set_as(s, e, other, "E5", "\"h\"") |> ignore
+    let (status, _, _) = send_move(
+      s,
+      e,
+      cs,
+      { "sheet": "Zeta", "from": "E5", "to": "E9" },
+      writer=as_writer(me),
+    )
     assert_eq(status, 200)
     let (mine, theirs) = logs_of(s, e, me)
     assert_eq(theirs, "\"Zeta\" \"E9\" {\"value\":null} {\"value\":\"h\"}")
@@ -97,7 +110,7 @@ test "記録: 書き手の行の削除は書き手の removed に入り、参照
     let (status, _, _) = send_human_lines(
       s,
       e,
-      "/api/rows/delete",
+      Lines(Rows, Delete),
       { "sheet": "Zeta", "at": 2 },
       client=me,
     )
@@ -122,13 +135,14 @@ test "記録: 相手の削除で自分の式が #REF! になると、自分の�
     send(
       s,
       e,
-      "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"B2\",\"formula\":\"A3\"}],\"client\":\"\{me}\"}",
+      "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"B2\",\"formula\":\"A3\"}]}",
+      writer=as_writer(me),
     )
     |> ignore
     send_human_lines(
       s,
       e,
-      "/api/rows/delete",
+      Lines(Rows, Delete),
       { "sheet": "Zeta", "at": 2 },
       client=other,
     )
@@ -147,8 +161,8 @@ test "記録: 相手の削除で自分の式が #REF! になると、自分の�
 test "記録: エージェントの clear は人の記録を消さない。JSON は changes と同じ形" {
   let s = write_state()
   let e = Edits::new()
-  send(s, e, set_body("web", "A1", "2")) |> ignore
-  send(s, e, set_body("", "D1", "5")) |> ignore
+  set_as(s, e, "web", "A1", "2") |> ignore
+  set_as(s, e, "", "D1", "5") |> ignore
   assert_eq(changes_json(s, e, e.agent, true), {
     "version": 2,
     "saved_version": 0,
@@ -178,8 +192,8 @@ test "記録: エージェントの clear は人の記録を消さない。JSON 
 test "記録: シートの名前を変えると、両方の記録が新しい名前に付き替わる" {
   let s = write_state()
   let e = Edits::new()
-  send(s, e, set_body("web", "A1", "2")) |> ignore
-  send(s, e, set_body("", "D1", "5")) |> ignore
+  set_as(s, e, "web", "A1", "2") |> ignore
+  set_as(s, e, "", "D1", "5") |> ignore
   let cs = @comment.Comments::new()
   let (status, _, _) = handle_sheet(
     s,
@@ -225,24 +239,25 @@ test "記録: 人とエージェントの set と move と並べ替えをどう�
           "sheet": "Zeta",
           "range": "A1:C3",
           "keys": [{ "col": "A", "order": Json::string(order) }],
-          "client": Json::string(client),
         }
-        sort_by_body(s, e, cs, body.stringify()) |> ignore
+        post_sort(s, e, cs, body.stringify(), writer=as_writer(client))
+        |> ignore
       } else if kind == 1 {
         let to = cells[next(cells.length())]
         steps.push("\{client}:move \{at}→\{to}")
-        send_move(s, e, cs, {
-          "sheet": "Zeta",
-          "from": Json::string(at),
-          "to": Json::string(to),
-          "client": Json::string(client),
-        })
+        send_move(
+          s,
+          e,
+          cs,
+          { "sheet": "Zeta", "from": Json::string(at), "to": Json::string(to) },
+          writer=as_writer(client),
+        )
         |> ignore
       } else {
         let v = values[next(values.length())]
         steps.push("\{client}:set \{at}=\{v}")
         let was = entry_at(s, "Zeta", at)
-        let (_, reply, _) = send(s, e, set_body(client, at, v))
+        let (_, reply, _) = set_as(s, e, client, at, v)
         let (_, theirs) = e.logs(Writer::of_header(Some(client)))
         // 断った書き込み（配列数式の持ち主など）は書いていないので外さない。人の同じ中身の書き直し（F2 の後の
         // Enter）も、エージェントの記録を外さない決まり
@@ -327,15 +342,15 @@ test "記録: version はセルを最後に書いた書き込みの版で、運�
     (
       "同じセルを 2 回書くと before は最初、版は 2 回目",
       (s, e, _) => {
-        send(s, e, set_body("", "A1", "2")) |> ignore
-        send(s, e, set_body("", "A1", "3")) |> ignore
+        set_as(s, e, "", "A1", "2") |> ignore
+        set_as(s, e, "", "A1", "3") |> ignore
       },
       ([], ["\"Zeta\"!\"A1\" {\"value\":1} v2"]),
     ),
     (
       "move の元と先と、書き換えた式は move の版",
       (s, e, cs) => {
-        send(s, e, set_body("", "D1", "5")) |> ignore
+        set_as(s, e, "", "D1", "5") |> ignore
         send_move(s, e, cs, { "sheet": "Zeta", "from": "A1", "to": "E5" })
         |> ignore
       },
@@ -351,7 +366,7 @@ test "記録: version はセルを最後に書いた書き込みの版で、運�
     (
       "エージェントの move で運ばれた人の記録は、人の書いた版のまま",
       (s, e, cs) => {
-        send(s, e, set_body("web", "E5", "7")) |> ignore
+        set_as(s, e, "web", "E5", "7") |> ignore
         send_move(s, e, cs, { "sheet": "Zeta", "from": "E5", "to": "E9" })
         |> ignore
       },
@@ -363,15 +378,14 @@ test "記録: version はセルを最後に書いた書き込みの版で、運�
     (
       "並べ替えで中身の変わったセルは並べ替えの版",
       (s, e, cs) => {
-        send(s, e, set_body("", "D1", "3")) |> ignore
-        send(s, e, set_body("", "D2", "1")) |> ignore
+        set_as(s, e, "", "D1", "3") |> ignore
+        set_as(s, e, "", "D2", "1") |> ignore
         let body : Json = {
           "sheet": "Zeta",
           "range": "D1:D2",
           "keys": [{ "col": "D", "order": "asc" }],
-          "client": "",
         }
-        sort_by_body(s, e, cs, body.stringify()) |> ignore
+        post_sort(s, e, cs, body.stringify()) |> ignore
       },
       (
         [],
@@ -383,7 +397,7 @@ test "記録: version はセルを最後に書いた書き込みの版で、運�
     (
       "行の挿入でずれた記録は、書いた版のまま",
       (s, e, cs) => {
-        send(s, e, set_body("", "A3", "5")) |> ignore
+        set_as(s, e, "", "A3", "5") |> ignore
         send_lines(s, e, cs, Rows, Insert, { "sheet": "Zeta", "at": 0 })
         |> ignore
       },
@@ -392,7 +406,7 @@ test "記録: version はセルを最後に書いた書き込みの版で、運�
     (
       "行の削除を元に戻すと、消えた帯の記録が元の版で戻る",
       (s, e, cs) => {
-        send(s, e, set_body("", "D3", "5")) |> ignore
+        set_as(s, e, "", "D3", "5") |> ignore
         let (_, deleted, _) = send_lines(s, e, cs, Rows, Delete, {
           "sheet": "Zeta",
           "at": 2,
@@ -429,46 +443,46 @@ test "agent_writes: 一覧に出るエージェントの書き込みの数を、
     (
       "別のセルへ 2 回は 2",
       (s, e, _) => {
-        send(s, e, set_body("", "A1", "2")) |> ignore
-        send(s, e, set_body("", "D1", "5")) |> ignore
+        set_as(s, e, "", "A1", "2") |> ignore
+        set_as(s, e, "", "D1", "5") |> ignore
       },
       2,
     ),
     (
       "同じセルへ 2 回は 1",
       (s, e, _) => {
-        send(s, e, set_body("", "A1", "2")) |> ignore
-        send(s, e, set_body("", "A1", "3")) |> ignore
+        set_as(s, e, "", "A1", "2") |> ignore
+        set_as(s, e, "", "A1", "3") |> ignore
       },
       1,
     ),
     (
       "書いて元の中身に戻したセルは数えない",
       (s, e, _) => {
-        send(s, e, set_body("", "A1", "2")) |> ignore
-        send(s, e, set_body("", "A1", "1")) |> ignore
+        set_as(s, e, "", "A1", "2") |> ignore
+        set_as(s, e, "", "A1", "1") |> ignore
       },
       0,
     ),
     (
       "人が上書きしたセルは数えない",
       (s, e, _) => {
-        send(s, e, set_body("", "D1", "5")) |> ignore
-        send(s, e, set_body("web", "D1", "6")) |> ignore
+        set_as(s, e, "", "D1", "5") |> ignore
+        set_as(s, e, "web", "D1", "6") |> ignore
       },
       0,
     ),
     (
       "人の書き込みだけなら 0",
-      (s, e, _) => send(s, e, set_body("web", "D1", "6")) |> ignore,
+      (s, e, _) => set_as(s, e, "web", "D1", "6") |> ignore,
       0,
     ),
     (
       "見た後は 0 で、続けて書くと 1",
       (s, e, _) => {
-        send(s, e, set_body("", "D1", "5")) |> ignore
+        set_as(s, e, "", "D1", "5") |> ignore
         changes_json(s, e, e.agent, true) |> ignore
-        send(s, e, set_body("", "D2", "5")) |> ignore
+        set_as(s, e, "", "D2", "5") |> ignore
       },
       1,
     ),
@@ -477,7 +491,10 @@ test "agent_writes: 一覧に出るエージェントの書き込みの数を、
       (s, e, cs) => {
         // 人が書いた D5 の式が、エージェントの削除で #REF! になる
         send(
-          s, e, "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"D5\",\"formula\":\"A3\"}],\"client\":\"web\"}",
+          s,
+          e,
+          "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"D5\",\"formula\":\"A3\"}]}",
+          writer=Human(client="web"),
         )
         |> ignore
         send_lines(s, e, cs, Rows, Delete, { "sheet": "Zeta", "at": 2 })
@@ -510,7 +527,7 @@ test "記録: 表の見出しを書いて綴りの変わった式は、見出し
   )
   |> ignore
   let e = Edits::new()
-  send(s, e, set_body("", "H9", "1")) |> ignore
+  set_as(s, e, "", "H9", "1") |> ignore
   send(s, e, "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"B1\",\"value\":\"c\"}]}")
   |> ignore
   assert_eq(versions_of(s, e, e.agent), [
@@ -547,21 +564,26 @@ test "記録: 人の書き込みを元に戻すと、書き込みの前の記録
     let s = write_state()
     let e = Edits::new()
     if agent_first {
-      send(s, e, set_body("", "A1", "2")) |> ignore
+      set_as(s, e, "", "A1", "2") |> ignore
     }
     let before = logs_of(s, e, "web")
-    let (_, reply, _) = send(s, e, set_body("web", "A1", "3"))
+    let (_, reply, _) = set_as(s, e, "web", "A1", "3")
     if agent_after {
-      send(s, e, set_body("", "A1", "5")) |> ignore
+      set_as(s, e, "", "A1", "5") |> ignore
     }
     let after = logs_of(s, e, "web")
-    let (status, undone, _) = send(s, e, revert_body(reply, "web"))
+    let (status, undone, _) = send(
+      s,
+      e,
+      revert_body(reply),
+      writer=Human(client="web"),
+    )
     assert_eq(status, 200, msg=name)
     assert_eq(logs_of(s, e, "web"), want, msg=name)
     if !agent_after {
       assert_eq(logs_of(s, e, "web"), before, msg=name)
       // 元に戻した返事から戻す本文は、やり直し
-      send(s, e, revert_body(undone, "web")) |> ignore
+      send(s, e, revert_body(undone), writer=Human(client="web")) |> ignore
       assert_eq(logs_of(s, e, "web"), after, msg=name)
     }
   }
@@ -595,13 +617,7 @@ fn revert_agent_body(s : State, e : Edits, with_kind~ : Bool) -> String {
       { at, entry: before, expect: Some(after), style: None, kind: None, }
     }
   })
-  let body : @view.SetBody = {
-    sheet: "S",
-    cells,
-    client: "web",
-    base: None,
-    undoes: None,
-  }
+  let body : @view.SetBody = { sheet: "S", cells, base: None, undoes: None, }
   body.to_json().stringify()
 }
 
@@ -638,7 +654,7 @@ test "記録: before_kind は書く前の式の種類で、一覧から元に戻
     let s = State::new("b.xlsx", File(path="/w/b.xlsx", book~), 46024.0)
     let original = sheet_of(saved_bytes(s))
     let e = Edits::new()
-    let (status, _, _) = set_by_body(
+    let (status, _, _) = send(
       s, e, "{\"sheet\":\"S\",\"cells\":[{\"at\":\"A1\",\"value\":5},{\"at\":\"C1\",\"value\":7}]}",
     )
     assert_eq(status, 200)
@@ -651,10 +667,11 @@ test "記録: before_kind は書く前の式の種類で、一覧から元に戻
       (Json::string("A1"), Json::string("normal")),
       (Json::string("C1"), Json::string("spill")),
     ])
-    let (status, reply, _) = set_by_body(
+    let (status, reply, _) = send(
       s,
       e,
       revert_agent_body(s, e, with_kind=c.1),
+      writer=Human(client="web"),
     )
     assert_eq(status, 200, msg=c.0)
     assert_eq(get(reply, "skipped"), Json::array([]), msg=c.0)
@@ -678,7 +695,7 @@ test "記録: 配列数式を動かすと、元のセルの before_kind は arra
   let book = @xlsx.Book::open(bytes) catch { e => abort("\{e}") }
   let s = State::new("b.xlsx", File(path="/w/b.xlsx", book~), 46024.0)
   let e = Edits::new()
-  let (status, _, _) = move_by_body(
+  let (status, _, _) = post_move(
     s,
     e,
     @comment.Comments::new(),
@@ -705,17 +722,23 @@ test "記録: 人が 30,000 セルを 1 回で書いて元に戻すと、記録�
     let c : Json = { "at": Json::string("A\{i + 1}"), "value": 7 }
     c
   })
-  let body : Json = {
-    "sheet": "Zeta",
-    "cells": Json::array(cells),
-    "client": "web",
-  }
-  let (status, reply, _) = set_by_body(s, e, body.stringify())
+  let body : Json = { "sheet": "Zeta", "cells": Json::array(cells) }
+  let (status, reply, _) = send(
+    s,
+    e,
+    body.stringify(),
+    writer=Human(client="web"),
+  )
   assert_eq(status, 200)
   let (_, written) = @view.written_of_reply(reply)
   assert_eq(written.length(), n)
-  let undo = @view.revert_body("Zeta", written, "web", version=Some(e.version))
-  let (status, _, _) = set_by_body(s, e, undo.to_json().stringify())
+  let undo = @view.revert_body("Zeta", written, version=Some(e.version))
+  let (status, _, _) = send(
+    s,
+    e,
+    undo.to_json().stringify(),
+    writer=Human(client="web"),
+  )
   assert_eq(status, 200)
   assert_eq(e.human.cells.length(), 0)
 }
@@ -731,10 +754,18 @@ test "記録: 1 回の書き込みの一部が後でほかに書かれたら、�
   let s = write_state()
   let e = Edits::new()
   let (_, reply, _) = send(
-    s, e, "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"C5\",\"value\":3},{\"at\":\"D5\",\"value\":4}],\"client\":\"web\"}",
+    s,
+    e,
+    "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"C5\",\"value\":3},{\"at\":\"D5\",\"value\":4}]}",
+    writer=Human(client="web"),
   )
-  send(s, e, set_body("", "D5", "9")) |> ignore
-  let (status, undone, _) = send(s, e, revert_body(reply, "web"))
+  set_as(s, e, "", "D5", "9") |> ignore
+  let (status, undone, _) = send(
+    s,
+    e,
+    revert_body(reply),
+    writer=Human(client="web"),
+  )
   assert_eq(status, 200)
   assert_eq(entry_at(s, "Zeta", "C5"), Value(Empty))
   assert_eq(entry_at(s, "Zeta", "D5"), Value(Number(9.0)))
@@ -772,17 +803,17 @@ test "記録: set を元に戻しても記録を書き戻さない場合と、�
   for c in cases {
     let s = write_state()
     let mut e = Edits::new()
-    send(s, e, set_body("", "C5", "2")) |> ignore
-    let (_, r0, _) = send(s, e, set_body("web", "C5", "3"))
+    set_as(s, e, "", "C5", "2") |> ignore
+    let (_, r0, _) = set_as(s, e, "web", "C5", "3")
     let mut at = "C5"
     match c.1 {
       1 =>
         for i in 0..<(k + 1) {
-          send(s, e, set_body("", "F\{i + 1}", "1")) |> ignore
+          set_as(s, e, "", "F\{i + 1}", "1") |> ignore
         }
       2 =>
         for i in 0..<k {
-          send(s, e, set_body("web", "F\{i + 1}", "1")) |> ignore
+          set_as(s, e, "web", "F\{i + 1}", "1") |> ignore
         }
       3 => {
         let (status, _, _) = send_lines(
@@ -800,8 +831,8 @@ test "記録: set を元に戻しても記録を書き戻さない場合と、�
       _ => ()
     }
     // 画面は、行の編集の後の歩の番地をずらして送る
-    let body = revert_body(r0, "web").replace(old="\"C5\"", new="\"\{at}\"")
-    let (status, _, _) = send(s, e, body)
+    let body = revert_body(r0).replace(old="\"C5\"", new="\"\{at}\"")
+    let (status, _, _) = send(s, e, body, writer=Human(client="web"))
     assert_eq(status, 200, msg=c.0)
     assert_eq(entry_at(s, "Zeta", at), Value(Number(2.0)), msg=c.0)
     assert_eq(e.agent.cells.contains(zeta_key(at)), c.2, msg=c.0)
@@ -817,9 +848,12 @@ test "記録: 書いた後に行を足して戻さないと、隣のセルの控
   let s = write_state()
   let e = Edits::new()
   // エージェントが C5 だけを書き、人が C5 と C6 を 1 回で書く
-  send(s, e, set_body("", "C5", "2")) |> ignore
+  set_as(s, e, "", "C5", "2") |> ignore
   let (_, r0, _) = send(
-    s, e, "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"C5\",\"value\":3},{\"at\":\"C6\",\"value\":4}],\"client\":\"web\"}",
+    s,
+    e,
+    "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"C5\",\"value\":3},{\"at\":\"C6\",\"value\":4}]}",
+    writer=Human(client="web"),
   )
   let (status, _, _) = send_lines(
     s,
@@ -831,10 +865,10 @@ test "記録: 書いた後に行を足して戻さないと、隣のセルの控
   )
   assert_eq(status, 200)
   // 画面は番地を 1 行ずらして送る（C5 → C6、C6 → C7）
-  let body = revert_body(r0, "web")
+  let body = revert_body(r0)
     .replace(old="\"C6\"", new="\"C7\"")
     .replace(old="\"C5\"", new="\"C6\"")
-  let (status, _, _) = send(s, e, body)
+  let (status, _, _) = send(s, e, body, writer=Human(client="web"))
   assert_eq(status, 200)
   assert_eq(entry_at(s, "Zeta", "C6"), Value(Number(2.0)))
   // 控えは書き戻さない。控えの C5（行を足す前の C5。エージェントの記録がある）を今の C5 に当てると、書いていない
@@ -881,7 +915,7 @@ test "記録: エージェントの移動の先と並べ替えのセルの befor
     "<row r=\"3\"><c r=\"C3\"><v>2</v></c></row>"
   let s = dynamic_state(rows)
   let e = Edits::new()
-  let (status, _, _) = move_by_body(
+  let (status, _, _) = post_move(
     s,
     e,
     @comment.Comments::new(),
@@ -902,7 +936,7 @@ test "記録: エージェントの移動の先と並べ替えのセルの befor
     "<row r=\"1\"><c r=\"A1\"><f>5+5</f><v>10</v></c></row><row r=\"2\"><c r=\"A2\"><v>1</v></c></row>",
   )
   let e = Edits::new()
-  let (status, _, _) = sort_by_body(
+  let (status, _, _) = post_sort(
     s,
     e,
     @comment.Comments::new(),
@@ -931,10 +965,10 @@ fn agent_op(s : State, e : Edits, at : String) -> (Json, Json)? {
 ///|
 test "記録: op と styled は、記録を消してからそのセルを変えた操作を合わせたもの" {
   let cell = (a1 : String, v : String) => {
-    "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"\{a1}\",\"value\":\{v}}],\"client\":\"\"}"
+    "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"\{a1}\",\"value\":\{v}}]}"
   }
   let dated = (a1 : String, v : String) => {
-    "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"\{a1}\",\"value\":\{v},\"num_fmt\":14}],\"client\":\"\"}"
+    "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"\{a1}\",\"value\":\{v},\"num_fmt\":14}]}"
   }
   let set = (b : String) => (s : State, e : Edits) => send(s, e, b) |> ignore
   // セル at に、セル from の書式の番号を値と一緒に貼る（値は今のまま）
@@ -947,14 +981,14 @@ test "記録: op と styled は、記録を消してからそのセルを変え�
       send(
         s,
         e,
-        "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"\{at}\",\"value\":\{x},\"style_set\":\{n}}],\"client\":\"\"}",
+        "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"\{at}\",\"value\":\{x},\"style_set\":\{n}}]}",
       )
       |> ignore
     }
   }
   let move_to = (from : String, to : String) => {
     (s : State, e : Edits) => {
-      let (status, _, _) = move_by_body(
+      let (status, _, _) = post_move(
         s,
         e,
         @comment.Comments::new(),
@@ -1080,10 +1114,10 @@ test "元に戻す書き込み: 控えがあれば操作の前の記録に戻し
     let s = write_state()
     let e = Edits::new()
     for v in ["2", "1", "5"] {
-      send(s, e, set_body("web", "A1", v)) |> ignore
+      set_as(s, e, "web", "A1", v) |> ignore
     }
-    let body = "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"A1\",\"value\":\{value}}],\"client\":\"web\",\"undoes\":\{undoes}}"
-    let (status, _, _) = send(s, e, body)
+    let body = "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"A1\",\"value\":\{value}}],\"undoes\":\{undoes}}"
+    let (status, _, _) = send(s, e, body, writer=Human(client="web"))
     assert_eq(status, 200, msg=what)
     assert_eq(
       e.human.cells.contains({
@@ -1101,14 +1135,13 @@ test "記録: before_text と after_text は、中身をセルの今の表示の
   let s = write_state()
   let e = Edits::new()
   // 数を書いた D1 に、後から日付の形式を付けて数を書き直す。before の 5 も日付の形式で見せる
-  send(s, e, set_body("", "D1", "5")) |> ignore
-  send(s, e, set_body("web", "A1", "2")) |> ignore
+  set_as(s, e, "", "D1", "5") |> ignore
+  set_as(s, e, "web", "A1", "2") |> ignore
   let body : Json = {
     "sheet": "Zeta",
     "cells": [{ "at": "D1", "value": 46361, "num_fmt": 14 }],
-    "client": "web",
   }
-  send(s, e, body.stringify()) |> ignore
+  send(s, e, body.stringify(), writer=Human(client="web")) |> ignore
   let got = match get(changes_json(s, e, e.human, false), "changes") {
     Array(list) =>
       list.map(c => {
@@ -1134,20 +1167,27 @@ test "元に戻す移動: 控えが押し出された後は、移動の元と先
   let e = Edits::new()
   let cs = @comment.Comments::new()
   // エージェントが F1 を、人が D1 を書き、人が D1 を F1 へ動かす
-  send(s, e, set_body("", "F1", "9")) |> ignore
-  send(s, e, set_body("web", "D1", "5")) |> ignore
-  let (status, reply, _) = send_move(s, e, cs, {
-    "sheet": "Zeta",
-    "from": "D1",
-    "to": "F1",
-    "client": "web",
-  })
+  set_as(s, e, "", "F1", "9") |> ignore
+  set_as(s, e, "web", "D1", "5") |> ignore
+  let (status, reply, _) = send_move(
+    s,
+    e,
+    cs,
+    { "sheet": "Zeta", "from": "D1", "to": "F1" },
+    writer=Human(client="web"),
+  )
   assert_eq(status, 200)
   // 人の書き込みを KEPT_FOR_UNDO 回より多く続け、移動の記録の控えを押し出す
   for i in 0..<=KEPT_FOR_UNDO {
-    send(s, e, set_body("web", "H1", (i + 100).to_string())) |> ignore
+    set_as(s, e, "web", "H1", (i + 100).to_string()) |> ignore
   }
-  let (status, _, _) = send_move(s, e, cs, undo_of(reply))
+  let (status, _, _) = send_move(
+    s,
+    e,
+    cs,
+    undo_of(reply),
+    writer=Human(client="web"),
+  )
   assert_eq(status, 200)
   assert_eq(entry_at(s, "Zeta", "D1"), Value(Number(5.0)))
   assert_eq(entry_at(s, "Zeta", "F1"), Value(Number(9.0)))
@@ -1166,20 +1206,24 @@ test "元に戻す移動: 控えが押し出された後は、範囲の中のエ
   let s = write_state()
   let e = Edits::new()
   let cs = @comment.Comments::new()
-  send(s, e, set_body("", "E1", "7")) |> ignore
-  send(s, e, set_body("", "E1", "null")) |> ignore
-  send(s, e, set_body("", "E2", "8")) |> ignore
-  let (status, reply, _) = send_move(s, e, cs, {
-    "sheet": "Zeta",
-    "from": "D1:E2",
-    "to": "D5",
-    "client": "web",
-  })
+  set_as(s, e, "", "E1", "7") |> ignore
+  set_as(s, e, "", "E1", "null") |> ignore
+  set_as(s, e, "", "E2", "8") |> ignore
+  let (status, reply, _) = send_move(
+    s,
+    e,
+    cs,
+    { "sheet": "Zeta", "from": "D1:E2", "to": "D5" },
+    writer=Human(client="web"),
+  )
   assert_eq(status, 200)
   for i in 0..<=KEPT_FOR_UNDO {
-    send(s, e, set_body("web", "H1", (i + 100).to_string())) |> ignore
+    set_as(s, e, "web", "H1", (i + 100).to_string()) |> ignore
   }
-  assert_eq(send_move(s, e, cs, undo_of(reply)).0, 200)
+  assert_eq(
+    send_move(s, e, cs, undo_of(reply), writer=Human(client="web")).0,
+    200,
+  )
   let agent = e.agent.cells.keys().map(k => k.at.to_a1()).collect()
   agent.sort_by((a, b) => a.lexical_compare(b))
   assert_eq(agent, ["E2"])
@@ -1200,7 +1244,7 @@ test "Writer::of_header: x-xcel-client を名乗れば人、無いか空なら�
 }
 
 ///|
-test "set、move、sort: 書き手はヘッダーで決め、本文の client は読まない" {
+test "set、move、sort: 書き手はヘッダーで決め、本文に client の鍵があっても読まない" {
   // (口, 本文の client, 書き手, 人の記録に入るか)。エージェントの記録には、人の記録に入らないときに入る
   let cases : Array[(String, String, Writer, Bool)] = [
     ("set", "web", Agent, false),
@@ -1216,7 +1260,12 @@ test "set、move、sort: 書き手はヘッダーで決め、本文の client �
     let cs = @comment.Comments::new()
     let (status, _, _) = match path {
       "set" =>
-        handle_set(write_state(), e, set_body(client, "B2", "9"), writer~)
+        handle_set(
+          write_state(),
+          e,
+          "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"B2\",\"value\":9}],\"client\":\"\{client}\"}",
+          writer~,
+        )
       "move" =>
         handle_move(
           write_state(),

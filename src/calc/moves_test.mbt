@@ -471,3 +471,86 @@ test "動いた式が自分の番地を指していても、移動を元に戻�
   assert_eq(text("A2"), "OFFSET(A2,-1,0)+1")
   assert_eq(text("A3"), "A2+ROW(A3)")
 }
+
+///|
+test "元と先が重なる移動で、動くこぼれる式と、上書きで消えるこぼれる式のこぼした値を片付ける" {
+  // (こぼれる式, 値, 移動, 移動の後に見るセルと値)
+  let cases : Array[
+    (
+      (String, String),
+      Array[(String, @core.Value)],
+      @core.RangeMove,
+      Array[(String, @core.Value)],
+    ),
+  ] = [
+    // 持ち主ごと A1:B2 を B2 へ。こぼした値は一緒に動き、元に残らない
+    (
+      ("A1", "_xlfn.SEQUENCE(2,2)"),
+      [],
+      sheet1_move("A1:B2", "B2"),
+      [
+        ("A1", Empty),
+        ("B1", Empty),
+        ("A2", Empty),
+        ("B2", n(1.0)),
+        ("C2", n(2.0)),
+        ("B3", n(3.0)),
+        ("C3", n(4.0)),
+      ],
+    ),
+    // B2:C3 を A1 へ。先の A1 にある持ち主は消え、先の範囲の外のこぼした値（A3）を空にする
+    (
+      ("A1", "_xlfn.SEQUENCE(3)"),
+      [("B3", n(7.0)), ("C3", n(8.0))],
+      sheet1_move("B2:C3", "A1"),
+      [
+        ("A1", Empty),
+        ("A2", n(7.0)),
+        ("A3", Empty),
+        ("B2", n(8.0)),
+        ("B3", Empty),
+        ("C3", Empty),
+      ],
+    ),
+  ]
+  for i, c in cases {
+    let book = book_of(c.1.map(p => (p.0, V(p.1))))
+    let calc = @calc.Calc::new(book, today=0)
+    let at = key(c.0.0).at
+    calc
+    .set_cell(
+      "Sheet1",
+      at,
+      @core.Cell::new(Empty, formula=@core.Formula::spill(c.0.1, at)),
+    )
+    .unwrap()
+    |> ignore
+    match calc.move_range(c.2) {
+      Ok(_) => ()
+      Err(Model(SplitsArray(_, r))) => fail("\{i} SplitsArray \{r.to_a1()}")
+      Err(_) => fail("\{i} 断った")
+    }
+    for w in c.3 {
+      assert_eq(value(book, w.0), w.1, msg="\{i} \{w.0}")
+    }
+  }
+  // 上書きで消える持ち主のこぼした範囲は、元の範囲に一部だけ掛かると移動を断る。それで片付けが元の範囲を
+  // 外しても外さなくても同じになる（元の範囲のセルは移動で空く）
+  let book = book_of([("B3", V(n(7.0)))])
+  let calc = @calc.Calc::new(book, today=0)
+  let at = key("A2").at
+  calc
+  .set_cell(
+    "Sheet1",
+    at,
+    @core.Cell::new(
+      Empty,
+      formula=@core.Formula::spill("_xlfn.SEQUENCE(1,3)", at),
+    ),
+  )
+  .unwrap()
+  |> ignore
+  assert_true(
+    calc.move_range(sheet1_move("B2:C3", "A1")) is Err(Model(SplitsArray(_, _))),
+  )
+}

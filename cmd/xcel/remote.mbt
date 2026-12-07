@@ -19,7 +19,7 @@ priv enum RemoteOp {
 priv enum SheetWrite {
   /// 書く先と、打ったままの文字。ブックの日付の基準が分かってから @view.parse_input で読む
   Set(SetTarget)
-  /// 行か列の挿入と削除。送る先の口は @view.line_edit_path が編集から決める
+  /// 行か列の挿入と削除。送る先の口は @view.line_route が編集から決める
   Lines(@core.LineEdit)
   /// セルの挿入か削除。shift が down か right なら挿入（@view.CellsBody）
   Cells(range~ : @core.Range, shift~ : @core.CellShift)
@@ -74,9 +74,9 @@ const SET_CELLS_MAX : Int32 = 65536
 fn parse_set_cells(
   text : String,
 ) -> Array[(@core.CellRef, String)] raise UsageError {
-  let j = @json.parse(text) catch {
-    _ => raise UsageError("--cells が JSON でない: " + text)
-  }
+  // 空の文字と {} は同じ誤り（引数でも標準入力でも）
+  guard text.trim() != "" else { raise UsageError("--cells が空") }
+  let j = parse_json_arg("--cells が", text)
   guard j is Object(o) else {
     raise UsageError(
       "--cells は番地と打つ文字のオブジェクトで書く（{\"A1\": \"=B1\", \"B2\": \"12\"}）",
@@ -239,17 +239,20 @@ fn parse_command_op(
       guard @core.Range::parse(r.to_upper()) is Some(range) else {
         raise UsageError("not a range: " + r)
       }
-      let insert = name == "insert-cells"
+      let op : @view.LineOp = if name == "insert-cells" {
+        Insert
+      } else {
+        Delete
+      }
       guard flags.get("shift") is Some(s) else {
         raise UsageError(
-          if insert {
-            "--shift down か --shift right を付ける"
-          } else {
-            "--shift up か --shift left を付ける"
+          match op {
+            Insert => "--shift down か --shift right を付ける"
+            Delete => "--shift up か --shift left を付ける"
           },
         )
       }
-      let shift = match @view.parse_shift(s, insert) {
+      let shift = match @view.parse_shift(s, op) {
         Ok(x) => x
         Err(m) => raise UsageError(m)
       }
@@ -306,9 +309,7 @@ fn parse_command_op(
       let filter = match (pos, flags.has("clear")) {
         ([_], true) => None
         ([_, text], false) => {
-          let j = @json.parse(text) catch {
-            _ => raise UsageError("フィルターが JSON でない: " + text)
-          }
+          let j = parse_json_arg("フィルターが", text)
           guard !(j is Null) else {
             raise UsageError("外すときは --clear を使う")
           }
@@ -326,14 +327,16 @@ fn parse_command_op(
       }
     }
     "add-sheet" => {
-      guard rest is [path, sheet_name] else { raise bad() }
+      let (pos, _) = parse_flags(rest, [])
+      guard pos is [path, sheet_name] else { raise bad() }
       {
         path,
         op: SheetEdit(op=AddSheet, body=Add(name=sheet_name, base=None)),
       }
     }
     "rename-sheet" => {
-      guard rest is [path, sheet, sheet_name] else { raise bad() }
+      let (pos, _) = parse_flags(rest, [])
+      guard pos is [path, sheet, sheet_name] else { raise bad() }
       {
         path,
         op: SheetEdit(
@@ -343,7 +346,8 @@ fn parse_command_op(
       }
     }
     "delete-sheet" => {
-      guard rest is [path, sheet] else { raise bad() }
+      let (pos, _) = parse_flags(rest, [])
+      guard pos is [path, sheet] else { raise bad() }
       { path, op: SheetEdit(op=DeleteSheet, body=Delete(sheet~, base=None)), }
     }
     "move" => {
@@ -442,9 +446,7 @@ fn parse_command_op(
           }
         }
         (false, [path, text]) => {
-          let rule = @json.parse(text) catch {
-            _ => raise UsageError("規則が JSON でない: " + text)
-          }
+          let rule = parse_json_arg("規則が", text)
           guard rule is Object(_) else {
             raise UsageError("規則は JSON のオブジェクトで書く")
           }
@@ -699,26 +701,19 @@ fn check_server(book : Json, want : String) -> Result[ServedBook, String] {
 }
 
 ///|
-priv enum Method {
-  GET
-  POST
-}
-
-///|
-/// 送る要求（方法, API のパス, 本文）。シートの上の操作は、シートの名前を 1 回だけ引いてから sheet_request で組む。
+/// 送る要求（口, 本文）。シートの上の操作は、シートの名前を 1 回だけ引いてから sheet_request で組む。
 fn remote_request(
   op : RemoteOp,
   book : ServedBook,
-) -> Result[(Method, String, Json?), String] {
+) -> Result[(@view.Route, Json?), String] {
   match op {
     OnSheet(sheet~, write~) =>
       book.sheet_name(sheet).bind(name => sheet_request(name, write, book))
-    SheetEdit(op~, body~) =>
-      Ok((POST, @view.sheet_path(op), Some(body.to_json())))
-    Changes(clear=false) => Ok((GET, "/api/changes", None))
-    Changes(clear=true) => Ok((POST, "/api/changes/clear", None))
-    Save => Ok((POST, "/api/save", None))
-    Comments => Ok((GET, "/api/comments", None))
+    SheetEdit(op~, body~) => Ok((Sheets(op), Some(body.to_json())))
+    Changes(clear=false) => Ok((Changes, None))
+    Changes(clear=true) => Ok((ChangesClear, None))
+    Save => Ok((Save, None))
+    Comments => Ok((Comments, None))
     Reply(id~, text~, changed~) => {
       let body : Map[String, Json] = {
         "id": Json::string(id),
@@ -727,13 +722,12 @@ fn remote_request(
       if changed.length() > 0 {
         body["changed"] = Json::array(changed.map(r => Json::string(r)))
       }
-      Ok((POST, "/api/comment/reply", Some(Json::object(body))))
+      Ok((Comment(Reply), Some(Json::object(body))))
     }
     Resolve(id~, reopen~) =>
       Ok(
         (
-          POST,
-          "/api/comment/resolve",
+          Comment(Resolve),
           Some({ "id": Json::string(id), "reopen": Json::boolean(reopen) }),
         ),
       )
@@ -762,7 +756,7 @@ fn sheet_request(
   name : String,
   write : SheetWrite,
   book : ServedBook,
-) -> Result[(Method, String, Json?), String] {
+) -> Result[(@view.Route, Json?), String] {
   match write {
     Lines(edit) => {
       let (at, count) = match edit {
@@ -770,8 +764,7 @@ fn sheet_request(
       }
       Ok(
         (
-          POST,
-          @view.line_edit_path(edit),
+          @view.line_route(edit),
           Some({
             "sheet": Json::string(name),
             "at": Json::number(at.to_double()),
@@ -782,13 +775,7 @@ fn sheet_request(
     }
     Cells(range~, shift~) => {
       let body : @view.CellsBody = { sheet: name, range, shift, base: None, }
-      Ok(
-        (
-          POST,
-          @view.cells_edit_path(shift is (Down | Right)),
-          Some(body.to_json()),
-        ),
-      )
+      Ok((ShiftCells(@view.LineOp::of_shift(shift)), Some(body.to_json())))
     }
     Set(Key(key~, value~, column~, header~, input~)) => {
       let typed = @view.parse_input(
@@ -805,7 +792,7 @@ fn sheet_request(
         num_fmt=typed.num_fmt,
         header~,
       )
-      Ok((POST, "/api/set", Some(body)))
+      Ok((Set, Some(body)))
     }
     Set(Cells(cells)) => {
       let body : @view.SetBody = {
@@ -824,11 +811,10 @@ fn sheet_request(
             kind: None,
           }
         }),
-        client: "",
         base: None,
         undoes: None,
       }
-      Ok((POST, "/api/set", Some(body.to_json())))
+      Ok((Set, Some(body.to_json())))
     }
     Size(axis~, at~, count~, size~) => {
       let body = @view.SizeBody::single(
@@ -838,7 +824,7 @@ fn sheet_request(
         { at, count, size, expect: None, fit: false, },
         None,
       )
-      Ok((POST, @view.size_path(axis), Some(body.to_json())))
+      Ok((Size(axis), Some(body.to_json())))
     }
     Hidden(axis~, at~, count~, hidden~) => {
       let body : @view.HiddenBody = {
@@ -850,7 +836,7 @@ fn sheet_request(
         expect: None,
         base: None,
       }
-      Ok((POST, @view.hidden_path(axis), Some(body.to_json())))
+      Ok((Hidden(axis), Some(body.to_json())))
     }
     Filter(filter) => {
       let body : @view.AutoFilterBody = {
@@ -861,11 +847,11 @@ fn sheet_request(
         expect: None,
         base: None,
       }
-      Ok((POST, @view.autofilter_path, Some(body.to_json())))
+      Ok((AutoFilter, Some(body.to_json())))
     }
     Merge(op~, range~) => {
       let body : @view.MergeBody = { sheet: name, range, base: None, }
-      Ok((POST, @view.merge_path(op), Some(body.to_json())))
+      Ok((Merge(op), Some(body.to_json())))
     }
     Rule(op~, action~) => {
       let body : @view.RuleBody = {
@@ -874,7 +860,7 @@ fn sheet_request(
         expect: None,
         base: None,
       }
-      Ok((POST, @view.rule_path(op), Some(body.to_json(op))))
+      Ok((Rules(op), Some(body.to_json(op))))
     }
     Move(from~, to_sheet~, to~) => {
       let body : @view.MoveBody = {
@@ -882,11 +868,10 @@ fn sheet_request(
         restore: [],
         expect: None,
         moved: None,
-        client: "",
         base: None,
         undoes: None,
       }
-      Ok((POST, "/api/move", Some(body.to_json())))
+      Ok((Move, Some(body.to_json())))
     }
     Sort(range~, keys~, header~, case_sensitive~) => {
       let body : @view.SortBody = {
@@ -894,11 +879,10 @@ fn sheet_request(
         range,
         how: Keys(keys~, header~, case_sensitive~),
         restore: [],
-        client: "",
         base: None,
         undoes: None,
       }
-      Ok((POST, "/api/sort", Some(body.to_json())))
+      Ok((Sort, Some(body.to_json())))
     }
     Format(range~, patch~, border~) => {
       let body : @view.FormatBody = Apply(
@@ -906,10 +890,9 @@ fn sheet_request(
         range~,
         patch~,
         border~,
-        client="",
         base=None,
       )
-      Ok((POST, "/api/format", Some(body.to_json())))
+      Ok((Format, Some(body.to_json())))
     }
   }
 }
@@ -922,7 +905,8 @@ fn stdin_set(
   sheet : String?,
   stdin : Bytes,
 ) -> RemoteCommand raise UsageError {
-  let text = @utf8.decode(stdin) catch {
+  // 先頭の BOM は落とす（Windows のエディタやツールが付ける。付けたまま JSON に渡すと、見分けにくい誤りになる）
+  let text = @utf8.decode(stdin, ignore_bom=true) catch {
     _ => raise UsageError("--cells -: 標準入力を UTF-8 で読めない")
   }
   { path, op: OnSheet(sheet~, write=Set(Cells(parse_set_cells(text)))), }
@@ -969,6 +953,45 @@ priv struct ServerConn {
 }
 
 ///|
+/// 引数の JSON を読む。読めなければ「<subject> JSON でない（位置と種類）」の誤り（json_error_at）。
+/// subject は「--cells が」のように、助詞まで含めた主語。
+fn parse_json_arg(subject : String, text : String) -> Json raise UsageError {
+  @json.parse(text) catch {
+    e => raise UsageError("\{subject} JSON でない（\{json_error_at(e)}）")
+  }
+}
+
+///|
+/// JSON の読めなかった位置と種類。入力の字は入れない（打った値はブックの値で、誤りの文とログに残さない）。
+/// WHY 文から読む: ParseError は構成子で分けると「抽象になる」警告になり、位置を返す関数も無い（1.0.0-rc1）。
+/// 文の形は「<種類> … at line <行>, column <0 からの列>」（json/types.mbt の Show）
+fn json_error_at(e : @json.ParseError) -> String {
+  let text = e.to_string()
+  // 位置を持たない種類
+  if text.has_prefix("Unexpected end") {
+    return "途中で終わっている"
+  }
+  // 位置を持つ種類（文の頭）と、その名前
+  let kinds = [
+    ("Invalid character", "読めない字"),
+    ("Invalid number", "読めない数"),
+    ("Invalid escape", "読めない逃がし"),
+  ]
+  guard kinds.search_by(k => text.has_prefix(k.0)) is Some(i) else {
+    return "読めない"
+  }
+  let kind = kinds[i].1
+  let int = (v : String) => Some(@string.parse_int(v)) catch { _ => None }
+  guard text.rev_find(" at line ") is Some(at) &&
+    text[at + 9:].to_owned().split(", column ").to_array() is [l, c] &&
+    int(l.to_owned()) is Some(line) &&
+    int(c.to_owned()) is Some(column) else {
+    return kind
+  }
+  "\{line} 行 \{column + 1} 字めに\{kind}"
+}
+
+///|
 /// トークンが無い（サーバーが一度も動いていない）ときの断りの文。start は起動の仕方。
 fn no_token(start : String) -> String {
   "xcel-serve が動いたことが無い（トークンが無い）。" + start
@@ -998,7 +1021,10 @@ async fn find_server(path : String) -> Result[Server, String] {
   let want = @local.resolve(path)
   let start = "xcel-serve \{want} を起動してから打つ"
   guard ServerConn::load() is Some(conn) else { return Err(no_token(start)) }
-  let (_, book_body) = @http.get(conn.base + "/api/book", headers=conn.headers) catch {
+  let (_, book_body) = @http.get(
+    conn.base + @view.Route::Book.path(),
+    headers=conn.headers,
+  ) catch {
     _ =>
       return Err(
         "xcel-serve につながらない（ポート \{@local.port()}）。" +
@@ -1022,11 +1048,11 @@ async fn run_remote(cmd : RemoteCommand) -> (String, Int32, Bool) {
     Ok(s) => s
     Err(m) => raise UsageError(m)
   }
-  let (meth, path, body) = match remote_request(cmd.op, server.served) {
+  let (route, body) = match remote_request(cmd.op, server.served) {
     Ok(r) => r
     Err(m) => raise UsageError(m)
   }
-  let (code, j) = send(server, meth, path, body)
+  let (code, j) = send(server, route, body)
   (j.stringify(), exit_code(code, j), stderr_reply(code))
 }
 
@@ -1034,18 +1060,18 @@ async fn run_remote(cmd : RemoteCommand) -> (String, Int32, Bool) {
 /// サーバーに要求を送り、（状態, 返事の JSON）を返す。途中で切れたか、返事が JSON でなければ UsageError。
 async fn send(
   server : Server,
-  meth : Method,
-  path : String,
+  route : @view.Route,
   body : Json?,
 ) -> (Int32, Json) {
   let start = "xcel-serve を起動し直してから打つ"
+  let path = route.path()
   let (head, reply) = try {
-    match (meth, body) {
-      (GET, _) =>
+    match (route.verb(), body) {
+      (Get, _) =>
         @http.get(server.conn.base + path, headers=server.conn.headers)
-      (POST, Some(j)) =>
+      (Post, Some(j)) =>
         @http.post_json(server.conn.base + path, j, headers=server.conn.headers)
-      (POST, None) =>
+      (Post, None) =>
         @http.post_text(
           server.conn.base + path,
           "",
@@ -1079,7 +1105,7 @@ async fn run_read(
   if today_mismatch(server.served.today, today) is Some(m) {
     raise UsageError(m)
   }
-  let (code, j) = send(server, POST, "/api/read", Some(query.to_json()))
+  let (code, j) = send(server, Read, Some(query.to_json()))
   let (exit, to_stderr) = read_exit(query, code, j)
   Some((j.stringify(), exit, to_stderr))
 }

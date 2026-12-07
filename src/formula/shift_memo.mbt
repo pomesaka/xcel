@@ -122,12 +122,10 @@ fn ShiftMemo::collect(self : ShiftMemo, e : Expr) -> ShiftAxis {
       }
       // 評価するセルの位置か、評価のたびに違う値を読む関数（FnSpec の varies_by_cell）。引数があっても「両方」にする
       // （ROW(A1) は控えられるが、まれなので分けない）
-      let own = if registry().get(name)
-        is Some({ varies_by_cell: true, .. } | { returns_ref: true, .. }) ||
-        implemented_spec(name) is None {
-        Both
-      } else {
-        kinds.fold(init=Fixed, join)
+      let own = match registry().get(name) {
+        None | Some({ varies_by_cell: true, .. } | { returns_ref: true, .. }) =>
+          Both
+        Some(_) => kinds.fold(init=Fixed, join)
       }
       if own == Both {
         for i, x in args {

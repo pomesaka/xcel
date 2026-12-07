@@ -5,39 +5,37 @@
 /// numerals.mbt の関数の仕様。
 fn numerals_specs() -> Array[FnSpec] {
   [
-    spec(
-      "ROMAN",
-      Documented(["number", "[form]"]),
-      Native((args, ctx) => fn_roman(args, ctx)),
-    ),
+    spec("ROMAN", Documented(["number", "[form]"]), (args, ctx) => {
+      fn_roman(args, ctx)
+    }),
     spec(
       "ARABIC",
       Documented(["text"]),
-      Native((args, ctx) => fn_arabic(args, ctx)),
+      (args, ctx) => fn_arabic(args, ctx),
       prefix=Xlfn,
     ),
     spec(
       "BASE",
       Documented(["Number", "Radix", "[Min_length]"]),
-      Native((args, ctx) => fn_base(args, ctx)),
+      (args, ctx) => fn_base(args, ctx),
       prefix=Xlfn,
     ),
     spec(
       "DECIMAL",
       Documented(["text", "radix"]),
-      Native((args, ctx) => fn_decimal(args, ctx)),
+      (args, ctx) => fn_decimal(args, ctx),
       prefix=Xlfn,
     ),
     spec(
       "MULTINOMIAL",
       Documented(["number1", "[number2]", "..."]),
-      Native((args, ctx) => fn_multinomial(args, ctx)),
+      (args, ctx) => fn_multinomial(args, ctx),
       toolpak=true,
     ),
     spec(
       "SERIESSUM",
       Documented(["x", "n", "m", "coefficients"]),
-      Native((args, ctx) => fn_seriessum(args, ctx)),
+      (args, ctx) => fn_seriessum(args, ctx),
       toolpak=true,
     ),
     // 根拠: SQRTPI の文書「number * pi の平方根。number が負なら #NUM!」
@@ -45,13 +43,13 @@ fn numerals_specs() -> Array[FnSpec] {
     spec(
       "SQRTPI",
       Documented(["number"]),
-      Native((args, ctx) => {
+      (args, ctx) => {
         let x = num_arg(args, 0, ctx)
         if x < 0.0 {
           raise Fail(Num)
         }
         num((x * @math.PI).sqrt())
-      }),
+      },
       toolpak=true,
     ),
   ]

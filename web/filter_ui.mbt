@@ -234,7 +234,6 @@ fn send_sort(
     range,
     how: Keys(keys=[{ col, descending, }], header~, case_sensitive=false),
     restore: [],
-    client: app.client,
     base: Some(app.version),
     undoes: None,
   }

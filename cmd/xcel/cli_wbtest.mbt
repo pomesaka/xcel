@@ -973,15 +973,16 @@ test "parse_cli: コメントとチャネルのコマンドの引数" {
       Channel(Run(root~)) => "Run(root=\{@debug.to_string(root)})"
       Remote(CellsFromStdin(..)) => "stdin"
       Remote(Ready(cmd)) => {
-        let (meth, path, body) = remote_request(cmd.op, {
+        let (route, body) = remote_request(cmd.op, {
           sheets: ["S"],
           date_system: Date1900,
           today: None,
         }).unwrap()
-        let m = match meth {
-          GET => "GET"
-          POST => "POST"
+        let m = match route.verb() {
+          Get => "GET"
+          Post => "POST"
         }
+        let path = route.path()
         "\{cmd.path} \{m} \{path} \{body.map(b => b.stringify()).unwrap_or("-")}"
       }
       Local(_) => "local"
@@ -1027,13 +1028,69 @@ test "parse_cli: コメントとチャネルのコマンドの引数" {
     (["resolve", "b.xlsx", "c1", "--reopen=1"], "--reopen takes no value"),
     (["resolve", "b.xlsx", "c1", "--x"], "unknown flag --x"),
     (["channels", "x"], "usage: xcel channels"),
-    // -h はコマンドの前でだけ使い方。後ろでは引数の 1 つとして断る
+    // -h はコマンドの前でだけ使い方。後ろでは位置の引数の 1 つ（channels は位置の引数を取らないので断る）
     (["channels", "-h"], "usage: xcel channels"),
     // -- の後ろは、-- で始まっても本文
     (
       ["reply", "b.xlsx", "c1", "--", "--help の話"],
       "b.xlsx POST /api/comment/reply {\"id\":\"c1\",\"text\":\"--help の話\"}",
     ),
+    // -- は本のパスの前にも置ける
+    (
+      ["reply", "--", "b.xlsx", "c1", "本文"],
+      "b.xlsx POST /api/comment/reply {\"id\":\"c1\",\"text\":\"本文\"}",
+    ),
+    // 本文がちょうど -- （2 つ目の -- は位置の引数）
+    (
+      ["reply", "b.xlsx", "c1", "--", "--"],
+      "b.xlsx POST /api/comment/reply {\"id\":\"c1\",\"text\":\"--\"}",
+    ),
+    // -- の後ろのフラグは位置の引数なので、余った引数で断る
+    (
+      ["reply", "b.xlsx", "c1", "--", "本文", "--changed", "A1"],
+      "usage: xcel reply <book> <コメントの id> <本文> [--changed <範囲>[,<範囲>…]]",
+    ),
+    // 値の要るフラグの直後の -- は区切りで、値の欠け
+    (["set", "b.xlsx", "--sheet", "--", "A1", "1"], "--sheet needs a value"),
+    (
+      ["set", "b.xlsx", "A1", "--", "--x"],
+      "b.xlsx POST /api/set {\"sheet\":\"S\",\"cells\":[{\"at\":\"A1\",\"value\":\"--x\"}]}",
+    ),
+    // シートのコマンドも -- の決まりと知らないフラグの決まりに従う
+    (
+      ["add-sheet", "b.xlsx", "--", "--x"],
+      "b.xlsx POST /api/sheets/add {\"name\":\"--x\"}",
+    ),
+    (
+      ["rename-sheet", "b.xlsx", "S", "--", "--x"],
+      "b.xlsx POST /api/sheets/rename {\"sheet\":\"S\",\"name\":\"--x\"}",
+    ),
+    (
+      ["delete-sheet", "b.xlsx", "--", "--x"],
+      "b.xlsx POST /api/sheets/delete {\"sheet\":\"--x\"}",
+    ),
+    (["add-sheet", "b.xlsx", "--x"], "unknown flag --x"),
+    (["delete-sheet", "b.xlsx", "--x"], "unknown flag --x"),
+    // 引数の空の --cells も、標準入力の空と同じ誤り
+    (["set", "b.xlsx", "--cells="], "--cells が空"),
+    // JSON の誤りの文に、打った字を入れない
+    (
+      ["set", "b.xlsx", "--cells", "{\"A1\": 秘密}"],
+      "--cells が JSON でない（1 行 8 字めに読めない字）",
+    ),
+    (
+      ["set", "b.xlsx", "--cells", "{\"A1\":"],
+      "--cells が JSON でない（途中で終わっている）",
+    ),
+    (
+      ["filter", "b.xlsx", "{\"a\": 秘}"],
+      "フィルターが JSON でない（1 行 7 字めに読めない字）",
+    ),
+    (
+      ["set-validation", "b.xlsx", "{\"a\": 秘}"],
+      "規則が JSON でない（1 行 7 字めに読めない字）",
+    ),
+    (["rename-sheet", "b.xlsx", "--sheet", "x"], "unknown flag --sheet"),
     (["channel", "--root"], "--root needs a value"),
   ]
   for c in cases {
@@ -1043,10 +1100,16 @@ test "parse_cli: コメントとチャネルのコマンドの引数" {
 }
 
 ///|
-/// rpc_route の結果を比べやすい文字にする。
+/// 標準入力の 1 行の読み方（rpc_line）の結果を比べやすい文字にする。Unreadable は、返す JSON とログ。
 fn show_rpc(line : String) -> String {
-  match rpc_route(line) {
+  show_rpc_bytes(@utf8.encode(line))
+}
+
+///|
+fn show_rpc_bytes(bytes : Bytes) -> String {
+  match rpc_line(bytes) {
     Answer(j) => j.stringify()
+    Unreadable(answer~, log~) => answer.stringify() + " " + log
     Initialized => "initialized"
     Ignore => "ignore"
   }
@@ -1091,11 +1154,73 @@ test "rpc_route: initialize、ping、知らせに答え、道具は持たない"
       "ほかの知らせには返さない", "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/cancelled\",\"params\":{}}",
       "ignore",
     ),
-    ("JSON でない行", "not json", "ignore"),
+    (
+      "JSON でない行は parse error（id を省く）", "not json", "{\"jsonrpc\":\"2.0\",\"error\":{\"code\":-32700,\"message\":\"Parse error\"}} 標準入力の 1 行を JSON として読めない（8 バイト）",
+    ),
+    (
+      "JSON だがオブジェクトでない行は Invalid Request", "[1]", "{\"jsonrpc\":\"2.0\",\"error\":{\"code\":-32600,\"message\":\"Invalid Request\"}} 標準入力の 1 行が JSON-RPC の要求のオブジェクトでない",
+    ),
+    (
+      "数だけの行も Invalid Request", "1", "{\"jsonrpc\":\"2.0\",\"error\":{\"code\":-32600,\"message\":\"Invalid Request\"}} 標準入力の 1 行が JSON-RPC の要求のオブジェクトでない",
+    ),
+    (
+      "null の行も Invalid Request", "null", "{\"jsonrpc\":\"2.0\",\"error\":{\"code\":-32600,\"message\":\"Invalid Request\"}} 標準入力の 1 行が JSON-RPC の要求のオブジェクトでない",
+    ),
+    (
+      "jsonrpc の無い要求は、その id で Invalid Request", "{\"id\":5,\"method\":\"ping\"}",
+      "{\"jsonrpc\":\"2.0\",\"id\":5,\"error\":{\"code\":-32600,\"message\":\"Invalid Request\"}} 標準入力の 1 行が jsonrpc 2.0 か method を持たない",
+    ),
+    (
+      "method の無い要求も、その id で Invalid Request", "{\"jsonrpc\":\"2.0\",\"id\":\"x\"}",
+      "{\"jsonrpc\":\"2.0\",\"id\":\"x\",\"error\":{\"code\":-32600,\"message\":\"Invalid Request\"}} 標準入力の 1 行が jsonrpc 2.0 か method を持たない",
+    ),
+    (
+      "id も method も無ければ id を省く", "{\"jsonrpc\":\"2.0\"}", "{\"jsonrpc\":\"2.0\",\"error\":{\"code\":-32600,\"message\":\"Invalid Request\"}} 標準入力の 1 行が jsonrpc 2.0 か method を持たない",
+    ),
+    (
+      "jsonrpc の無い知らせも Invalid Request（initialized と読まない）",
+      "{\"method\":\"notifications/initialized\"}", "{\"jsonrpc\":\"2.0\",\"error\":{\"code\":-32600,\"message\":\"Invalid Request\"}} 標準入力の 1 行が jsonrpc 2.0 か method を持たない",
+    ),
+    (
+      "jsonrpc が 2.0 でない要求", "{\"jsonrpc\":\"1.0\",\"id\":1,\"method\":\"ping\"}",
+      "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32600,\"message\":\"Invalid Request\"}} 標準入力の 1 行が jsonrpc 2.0 か method を持たない",
+    ),
+    (
+      "method が文字でない要求", "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":1}",
+      "{\"jsonrpc\":\"2.0\",\"id\":2,\"error\":{\"code\":-32600,\"message\":\"Invalid Request\"}} 標準入力の 1 行が jsonrpc 2.0 か method を持たない",
+    ),
+    (
+      "id が null の要求は、id を省いた Invalid Request", "{\"jsonrpc\":\"2.0\",\"id\":null,\"method\":\"ping\"}",
+      "{\"jsonrpc\":\"2.0\",\"error\":{\"code\":-32600,\"message\":\"Invalid Request\"}} 標準入力の 1 行の id が null",
+    ),
+    (
+      "id が文字でも数でもない要求は id を省く", "{\"jsonrpc\":\"2.0\",\"id\":true,\"method\":\"ping\"}",
+      "{\"jsonrpc\":\"2.0\",\"error\":{\"code\":-32600,\"message\":\"Invalid Request\"}} 標準入力の 1 行の id が文字でも数でもない",
+    ),
+    // 受け付け続ける形
+    (
+      "params の無い要求", "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"ping\"}",
+      "{\"jsonrpc\":\"2.0\",\"id\":3,\"result\":{}}",
+    ),
+    (
+      "余分な欄のある要求", "{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"ping\",\"params\":{},\"x\":1}",
+      "{\"jsonrpc\":\"2.0\",\"id\":4,\"result\":{}}",
+    ),
+    (
+      "整数でない数の id もそのまま返す", "{\"jsonrpc\":\"2.0\",\"id\":1.5,\"method\":\"ping\"}",
+      "{\"jsonrpc\":\"2.0\",\"id\":1.5,\"result\":{}}",
+    ),
+    ("空の行は要求でない", " ", "ignore"),
   ]
   for c in cases {
     assert_eq((c.0, show_rpc(c.1)), (c.0, c.2))
   }
+  // UTF-8 で読めない行も parse error
+  assert_eq(
+    // 届く 1 行は区切りの改行を含まない（read_until）
+    show_rpc_bytes(b"{\"method\":\"\xff\"}"),
+    "{\"jsonrpc\":\"2.0\",\"error\":{\"code\":-32700,\"message\":\"Parse error\"}} 標準入力の 1 行を UTF-8 で読めない（14 バイト）",
+  )
 }
 
 ///|
@@ -1461,4 +1586,22 @@ test "parse_cli: 表のどのコマンドも、表の種類の解釈が名前を
   }
   let unknown = Ok(parse_cli(["foo"])) catch { e => Err(e) }
   assert_true(unknown is Err(UsageError(m)) && m == usage_line())
+}
+
+///|
+test "utf8_text: チャネルの 1 行は UTF-8 で読み、読めない行は None（その行だけを捨てる）" {
+  // (バイト列, 読めた文字)
+  let cases : Array[(Bytes, String?)] = [
+    (@utf8.encode("{\"method\":\"値\"}\n"), Some("{\"method\":\"値\"}\n")),
+    (b"", Some("")),
+    (b"\xff\xfe\n", None),
+    (b"event: feedback\ndata: \xe5\x80\n\n", None),
+  ]
+  for c in cases {
+    assert_eq(utf8_text(c.0), c.1, msg=@debug.to_string(c.0))
+  }
+  assert_eq(
+    unreadable("標準入力の 1 行", b"\xff\xfe"),
+    "標準入力の 1 行を UTF-8 で読めない（2 バイト）",
+  )
 }

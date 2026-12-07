@@ -186,15 +186,16 @@ test "parse_remote: set、changes、save の引数" {
   ]
   for c in ok {
     let cmd = remote_args(c.0)
-    let (meth, path, body) = remote_request(cmd.op, {
+    let (route, body) = remote_request(cmd.op, {
       sheets: ["First", "Second"],
       date_system: Date1900,
       today: None,
     }).unwrap()
-    let m = match meth {
-      GET => "GET"
-      POST => "POST"
+    let m = match route.verb() {
+      Get => "GET"
+      Post => "POST"
     }
+    let path = route.path()
     let b = match body {
       Some(j) => j.stringify()
       None => "-"
@@ -313,7 +314,7 @@ test "remote_request: シートの無いブックへ --sheet を省いた set �
 ///|
 test "remote_request: 1904 年基準のブックへは、日付を 1904 年基準で送り、日付の形式を添える" {
   let cmd = remote_args(["set", "b.xlsx", "A1", "2026/1/2"])
-  let (_, _, body) = remote_request(cmd.op, {
+  let (_, body) = remote_request(cmd.op, {
     sheets: ["S"],
     date_system: Date1904,
     today: None,
@@ -424,7 +425,7 @@ test "read_exit: 断った返事は標準エラーに出して 1、循環を見�
 test "remote_request: サーバーの today があれば、年を省いた日付をその年にし、d-mmm の形式を添える。無ければ文字" {
   let cmd = remote_args(["set", "b.xlsx", "A1", "1/5"])
   let body = (today : Int32?) => {
-    remote_request(cmd.op, { sheets: ["S"], date_system: Date1900, today, }).unwrap().2
+    remote_request(cmd.op, { sheets: ["S"], date_system: Date1900, today, }).unwrap().1
     .unwrap()
     .stringify()
   }
@@ -456,12 +457,12 @@ test "parse_remote: set --cells は複数のセルを 1 本の POST /api/set に
   ]
   for c in cases {
     let cmd = remote_args(c.0, stdin?=c.1)
-    let (_, path, body) = remote_request(cmd.op, {
+    let (route, body) = remote_request(cmd.op, {
       sheets: ["First"],
       date_system: Date1900,
       today: None,
     }).unwrap()
-    assert_eq(path, "/api/set", msg=c.0.join(" "))
+    assert_eq(route, Set, msg=c.0.join(" "))
     assert_eq(body.unwrap().stringify(), c.2, msg=c.0.join(" "))
   }
   // 上限ちょうどは通る
@@ -514,7 +515,7 @@ test "remote_request: 1904 年基準のブックへは、--cells の日付のセ
   let cmd = remote_args([
     "set", "b.xlsx", "--cells", "{\"A1\":\"2026/1/2\",\"B1\":\"5\"}",
   ])
-  let (_, _, body) = remote_request(cmd.op, {
+  let (_, body) = remote_request(cmd.op, {
     sheets: ["S"],
     date_system: Date1904,
     today: None,
@@ -566,9 +567,44 @@ test "stdin_set: 標準入力は UTF-8 で読み、読めなければ断る（�
     (@utf8.encode("{\"A1\":\"値\"}"), true),
     (b"{\"A1\":\"\xff\"}", false),
     (b"{\"A1\":\"\xe5\x80\"}", false),
+    // 先頭の BOM は落とす
+    (b"\xef\xbb\xbf{\"A1\":\"1\"}", true),
   ]
   for c in cases {
     let r = Ok(stdin_set("b.xlsx", None, c.0)) catch { e => Err(e) }
     assert_eq(r is Ok(_), c.1, msg=@debug.to_string(c.0))
+  }
+  // 誤りの文で、UTF-8 でないことと空であることを言い分ける
+  let msgs : Array[(Bytes, String)] = [
+    (b"\xff", "--cells -: 標準入力を UTF-8 で読めない"),
+    (b"", "--cells が空"),
+    (b" \n", "--cells が空"),
+  ]
+  for c in msgs {
+    let m = try stdin_set("b.xlsx", None, c.0) |> ignore catch {
+      UsageError(m) => m
+    } noraise {
+      _ => "通った"
+    }
+    assert_eq(m, c.1)
+  }
+}
+
+///|
+test "json_error_at: 標準ライブラリの JSON の誤りの文から、位置と種類だけを出す（打った字を入れない）" {
+  // (入力, 文)。MoonBit を上げて誤りの文の形が変わると、ここが落ちる
+  let cases : Array[(String, String)] = [
+    ("{\"a\": 秘}", "1 行 7 字めに読めない字"),
+    ("{\n \"a\": x}", "2 行 7 字めに読めない字"),
+    ("{\"a\":", "途中で終わっている"),
+  ]
+  for c in cases {
+    let got = try {
+      @json.parse(c.0) |> ignore
+      "通った"
+    } catch {
+      e => json_error_at(e)
+    }
+    assert_eq((c.0, got), (c.0, c.1))
   }
 }

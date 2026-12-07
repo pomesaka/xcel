@@ -150,13 +150,7 @@ fn paste_from_book(app : App, sv : SheetView, c : Clip, text : String) -> Unit {
 /// 値、式、書式が動き、ほかのセルから元を指す式も先へ書き換わる。結合などで動かせなければサーバーが断り、何も変わらない。
 /// 通ったら、動かした先を選ぶ。元に戻すは返事の undo を送る 1 歩。
 fn move_cut(app : App, sv : SheetView, c : Clip) -> Unit {
-  let (body, dest) = move_of_cut(
-    c,
-    sv.name,
-    app.range(sv),
-    app.client,
-    app.version,
-  )
+  let (body, dest) = move_of_cut(c, sv.name, app.range(sv), app.version)
   // 切り取りは 1 回だけ貼れる。断られても点線は消す（もう一度切り取ってから貼る）
   app.clip = None
   schedule(app)
@@ -168,12 +162,12 @@ fn move_cut(app : App, sv : SheetView, c : Clip) -> Unit {
       app.history.wrote(step)
       guard app.sheet is Some(now) && now.name == sv.name else { return }
       let next : Selection = {
-        cursor: (dest.r0, dest.c0),
-        anchor: (dest.r0, dest.c0),
-        corner: (dest.r1, dest.c1),
+        cursor: dest.top_left(),
+        anchor: dest.top_left(),
+        corner: dest.bottom_right(),
         tab_col: None,
       }
-      apply_selection(app, now, next, (dest.r0, dest.c0), load=true)
+      apply_selection(app, now, next, dest.top_left(), load=true)
     },
     fn() { () },
   )
@@ -210,7 +204,6 @@ fn paste_source(
   let body : @view.SetBody = {
     sheet: sv.name,
     cells: writes,
-    client: app.client,
     base: Some(app.version),
     undoes: None,
   }
@@ -222,12 +215,12 @@ fn paste_source(
     note?,
   )
   let next : Selection = {
-    cursor: (area.r0, area.c0),
-    anchor: (area.r0, area.c0),
-    corner: (area.r1, area.c1),
+    cursor: area.top_left(),
+    anchor: area.top_left(),
+    corner: area.bottom_right(),
     tab_col: None,
   }
-  apply_selection(app, sv, next, (area.r0, area.c0), load=true)
+  apply_selection(app, sv, next, area.top_left(), load=true)
   schedule(app)
 }
 

@@ -21,8 +21,12 @@ test "select_all_range: 値の続く範囲を先に、もう選んでいるか�
 ///|
 test "selection_of: 打つ先が範囲の中なら残し、外なら左上にする" {
   let m : Merge = { r0: 1, c0: 1, r1: 3, c1: 3, }
-  assert_eq(selection_of(m, (2, 2)).cursor, (2, 2))
-  assert_eq(selection_of(m, (5, 0)).cursor, (1, 1))
-  assert_eq(selection_of(m, (2, 2)).anchor, (1, 1))
-  assert_eq(selection_of(m, (2, 2)).corner, (3, 3))
+  assert_eq(selection_of(m, rc(2, 2)).cursor, rc(2, 2))
+  assert_eq(selection_of(m, rc(5, 0)).cursor, rc(1, 1))
+  assert_eq(selection_of(m, rc(2, 2)).anchor, rc(1, 1))
+  assert_eq(selection_of(m, rc(2, 2)).corner, rc(3, 3))
+  // 縦長の範囲 B2:C6 では、行と列を取り違えると中と外が入れ替わる
+  let tall : Merge = { r0: 1, c0: 1, r1: 5, c1: 2, }
+  assert_eq(selection_of(tall, rc(4, 1)).cursor, rc(4, 1))
+  assert_eq(selection_of(tall, rc(1, 4)).cursor, rc(1, 1))
 }

@@ -88,22 +88,22 @@ test "entry_body: 衝突があれば expect を付け、無ければ今までの
     (
       "衝突なし",
       None,
-      "{\"sheet\":\"S\",\"cells\":[{\"at\":\"B3\",\"value\":7}],\"client\":\"me\",\"base\":4}",
+      "{\"sheet\":\"S\",\"cells\":[{\"at\":\"B3\",\"value\":7}],\"base\":4}",
     ),
     (
       "打ち始めが空",
       Some(Value(Empty)),
-      "{\"sheet\":\"S\",\"cells\":[{\"at\":\"B3\",\"value\":7,\"expect\":{\"value\":null}}],\"client\":\"me\",\"base\":4}",
+      "{\"sheet\":\"S\",\"cells\":[{\"at\":\"B3\",\"value\":7,\"expect\":{\"value\":null}}],\"base\":4}",
     ),
     (
       "打ち始めが式",
       Some(Formula("A1+1")),
-      "{\"sheet\":\"S\",\"cells\":[{\"at\":\"B3\",\"value\":7,\"expect\":{\"formula\":\"A1+1\"}}],\"client\":\"me\",\"base\":4}",
+      "{\"sheet\":\"S\",\"cells\":[{\"at\":\"B3\",\"value\":7,\"expect\":{\"formula\":\"A1+1\"}}],\"base\":4}",
     ),
   ]
   for c in cases {
     assert_eq(
-      entry_body("S", at, input, "me", 4, c.1).to_json().stringify(),
+      entry_body("S", at, input, 4, c.1).to_json().stringify(),
       c.2,
       msg=c.0,
     )

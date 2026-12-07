@@ -42,16 +42,17 @@ test "行の編集は、セルと式をずらし、版を上げ、返事に編�
 }
 
 ///|
-test "line_edit_route は口の path から行か列、挿入か削除を決める" {
-  let cases : Array[(String, @core.LineEdit?)] = [
-    ("/api/rows/insert", Some(Insert(axis=Rows, at=3, count=2, across=Whole))),
-    ("/api/rows/delete", Some(Delete(axis=Rows, at=3, count=2, across=Whole))),
-    ("/api/cols/insert", Some(Insert(axis=Cols, at=3, count=2, across=Whole))),
-    ("/api/cols/delete", Some(Delete(axis=Cols, at=3, count=2, across=Whole))),
-    ("/api/cols/move", None),
+test "LineOp::line_edit は軸と挿入か削除から、行か列の全体の編集を作る" {
+  let cases : Array[(@core.Axis, @view.LineOp, @core.LineEdit)] = [
+    (Rows, Insert, Insert(axis=Rows, at=3, count=2, across=Whole)),
+    (Rows, Delete, Delete(axis=Rows, at=3, count=2, across=Whole)),
+    (Cols, Insert, Insert(axis=Cols, at=3, count=2, across=Whole)),
+    (Cols, Delete, Delete(axis=Cols, at=3, count=2, across=Whole)),
   ]
   for c in cases {
-    assert_eq(@view.line_edit_route(c.0).map(make => make(3, 2)), c.1, msg=c.0)
+    let made = c.1.line_edit(c.0)(3, 2)
+    assert_eq(made, c.2)
+    assert_eq(@view.line_route(made), Lines(c.0, c.1))
   }
 }
 
@@ -72,8 +73,8 @@ test "列の編集は、/api/cols の口でセルと式を列でずらし、人�
     text="u",
     at="t2",
   )
-  let body = "{\"sheet\":\"Zeta\",\"client\":\"web\",\"cells\":[{\"at\":\"C9\",\"value\":4}]}"
-  assert_eq(send(s, e, body).0, 200)
+  let body = "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"C9\",\"value\":4}]}"
+  assert_eq(send(s, e, body, writer=Human(client="web")).0, 200)
   let make = (at, count) => {
     @core.LineEdit::Insert(axis=Cols, at~, count~, across=Whole)
   }
@@ -193,11 +194,11 @@ test "人の変更の記録とコメントの番地をずらし、消えた行�
     text="u",
     at="t2",
   )
-  let body = "{\"sheet\":\"Zeta\",\"client\":\"web\",\"cells\":[{\"at\":\"A4\",\"value\":4},{\"at\":\"A6\",\"value\":6}]}"
-  assert_eq(send(s, e, body).0, 200)
+  let body = "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"A4\",\"value\":4},{\"at\":\"A6\",\"value\":6}]}"
+  assert_eq(send(s, e, body, writer=Human(client="web")).0, 200)
   // ほかのシートの記録は動かない
-  let other = "{\"sheet\":\"Alpha\",\"client\":\"web\",\"cells\":[{\"at\":\"B9\",\"value\":9}]}"
-  assert_eq(send(s, e, other).0, 200)
+  let other = "{\"sheet\":\"Alpha\",\"cells\":[{\"at\":\"B9\",\"value\":9}]}"
+  assert_eq(send(s, e, other, writer=Human(client="web")).0, 200)
   // 4 行目を消す
   let (status, reply, _) = send_rows(
     s, e, cs, "delete", "{\"sheet\":\"Zeta\",\"at\":3}",

@@ -474,3 +474,45 @@ test "移動で読めない規則の式が 2 つあれば、残る規則の式�
   }
   assert_eq(got, "Src の入力規則 BAD2")
 }
+
+///|
+test "範囲の移動で、こぼれる式の範囲は先のセル 1 つになり、配列数式の範囲は一緒にずれる" {
+  let wb = @core.Workbook::new()
+  wb.add_sheet(@core.Sheet::new("A")).unwrap() |> ignore
+  let a = wb.sheet("A").unwrap()
+  a
+  .set(
+    at("A1"),
+    @core.Cell::new(Number(1.0), formula={
+      text: "SEQUENCE(2)",
+      kind: Spill(rng("A1:A2")),
+    }),
+  )
+  .unwrap()
+  a.set(at("A2"), @core.Cell::new(Number(2.0))).unwrap()
+  a
+  .set(
+    at("B1"),
+    @core.Cell::new(Number(1.0), formula={
+      text: "{1;2}",
+      kind: Array(rng("B1:B2")),
+    }),
+  )
+  .unwrap()
+  a.set(at("B2"), @core.Cell::new(Number(2.0))).unwrap()
+  wb
+  .apply(
+    Move({ from_sheet: "A", from: rng("A1:B2"), to_sheet: "A", to: at("D5"), }),
+    { stay: keep_formulas, moving: keep_formulas, shift: None, },
+  )
+  .unwrap()
+  |> ignore
+  assert_eq(
+    a.get(at("D5")).unwrap().formula.map(f => f.kind),
+    Some(Spill(rng("D5"))),
+  )
+  assert_eq(
+    a.get(at("E5")).unwrap().formula.map(f => f.kind),
+    Some(Array(rng("E5:E6"))),
+  )
+}
