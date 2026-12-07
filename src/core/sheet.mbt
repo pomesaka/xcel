@@ -1204,7 +1204,8 @@ fn Sheet::update_rows(
 }
 
 ///|
-let plain_row_info : RowInfo = {
+/// 既定のほか何も持たない行の情報。
+pub let plain_row_info : RowInfo = {
   height: None,
   hidden: false,
   style: None,

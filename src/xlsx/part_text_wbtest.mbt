@@ -18,3 +18,21 @@ test "sort_edits: 始まり、終わりの順に並べ、同じ位置の編集�
     (5, 7, "s"),
   ])
 }
+
+///|
+test "sort_edits: 17 件以上でも、同じ位置の編集は積んだ順を保つ" {
+  let edits : Array[TextEdit] = []
+  for i in 0..<40 {
+    edits.push({ start: (39 - i) % 3, end: (39 - i) % 3, text: i.to_string(), })
+  }
+  sort_edits(edits)
+  let want : Array[TextEdit] = []
+  for p in 0..<3 {
+    for i in 0..<40 {
+      if (39 - i) % 3 == p {
+        want.push({ start: p, end: p, text: i.to_string(), })
+      }
+    }
+  }
+  assert_eq(edits.map(e => (e.start, e.text)), want.map(e => (e.start, e.text)))
+}

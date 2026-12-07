@@ -51,13 +51,11 @@ priv struct TextEdit {
 
 ///|
 /// 編集を文書の順（始まり、終わりの順）に並べる。始まりも終わりも同じ編集（同じ位置への挿入 2 つなど）は、積んだ順を保つ。
-/// 並べ方はここだけで決める。sort_by_key は安定でないので、積んだ順を 3 つめの鍵にする
+/// 並べ方はここだけで決める。sort_by と sort_by_key は安定でない（17 件以上はクイックソート）ので、安定な並べ替えを使う
 fn sort_edits(edits : Array[TextEdit]) -> Unit {
-  let keyed = edits.mapi((i, e) => (e.start, e.end, i))
-  keyed.sort()
-  let sorted = keyed.map(k => edits[k.2])
-  edits.clear()
-  edits.append(sorted)
+  edits
+  .mut_view()
+  .stable_sort_by((a, b) => (a.start, a.end).compare((b.start, b.end)))
 }
 
 ///|
@@ -320,10 +318,18 @@ fn remove_children(
 ///|
 /// 根の直下の子 c の今の文字。part_edits が書き直していれば、その文字を all から抜いて返す。
 fn take_child_text(src : Src, all : Array[TextEdit], span : Span) -> String {
-  match all.search_by(e => e.start == span.start && e.end == span.end) {
-    Some(j) => all.remove(j).text
+  match drop_child_edit(all, span) {
+    Some(text) => text
     None => src.slice(span.start, span.end)
   }
+}
+
+///|
+/// 根の直下の子の範囲 span を書き直す編集が all にあれば、抜いてその文字を返す。
+fn drop_child_edit(all : Array[TextEdit], span : Span) -> String? {
+  all
+  .search_by(e => e.start == span.start && e.end == span.end)
+  .map(j => all.remove(j).text)
 }
 
 ///|

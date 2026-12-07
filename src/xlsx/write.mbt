@@ -270,11 +270,12 @@ fn save_sheet(
   if orig.columns() != cur.columns() {
     cols_rewrite(part, layout, all, cur.columns())
   }
-  if orig.merges() != cur.merges() {
-    merges_rewrite(part, layout, all, cur.merges())
-  }
+  // 無い子を足す位置が同じになると、積んだ順に書く（sort_edits）。CT_Worksheet の順（autoFilter の後に mergeCells）に積む
   if orig.auto_filter() != cur.auto_filter() {
     auto_filter_rewrite(part, layout, all, cur.auto_filter())
+  }
+  if orig.merges() != cur.merges() {
+    merges_rewrite(part, layout, all, cur.merges())
   }
   if orig.conditional_formats() != cur.conditional_formats() {
     cf_rewrite(
@@ -332,7 +333,7 @@ fn save_sheet(
   if all.is_empty() {
     return false
   }
-  // 始まりが同じ編集は、行を足す (始まり, 始まり) を、その行の書き直し (始まり, 終わり) より先に
+  // 行を足す挿入を、同じ位置で始まるその行の書き直しより先に置くのは、sort_edits の終わりの順に頼る
   sort_edits(all)
   // 書き換えが元と同じ文字なら、部品に触れない
   let src = layout.src
@@ -598,46 +599,13 @@ fn CellWriter::row(
   if rs.row != rs.from {
     line_edits.push(("r", Some((rs.row + 1).to_string())))
   }
-  let h = self.cur.row_height_kind(rs.row)
-  if h != self.orig.row_height_kind(rs.row) {
-    line_edits.push(("ht", h.map(h => number_text_plain(h.points()))))
-    line_edits.push(
-      (
-        "customHeight",
-        match h {
-          Some(Custom(_)) => Some("1")
-          _ => None
-        },
-      ),
-    )
-  }
-  let hidden = self.cur.row_hidden(rs.row)
-  if hidden != self.orig.row_hidden(rs.row) {
-    line_edits.push(("hidden", if hidden { Some("1") } else { None }))
-  }
-  // 書式とグループ。行の削除を元に戻すと、足し直した行が上の行から写した書式とグループを、消した行のものに戻す
-  let info = (i : @core.RowInfo?) => {
-    match i {
-      Some(i) => (i.style, i.outline_level, i.collapsed)
-      None => (None, 0, false)
-    }
-  }
-  let (style, level, collapsed) = info(self.cur.row_info(rs.row))
-  let (orig_style, orig_level, orig_collapsed) = info(
-    self.orig.row_info(rs.row),
+  // 高さ、隠れ、書式、グループ。行の削除を元に戻すと、足し直した行が上の行から写した書式とグループを、消した行のものに戻す
+  line_edits.append(
+    changed_attrs(
+      row_info_attrs(self.orig.row_info(rs.row)),
+      row_info_attrs(self.cur.row_info(rs.row)),
+    ),
   )
-  if style != orig_style {
-    line_edits.push(("s", style.map(n => n.to_string())))
-    line_edits.push(("customFormat", style.map(_ => "1")))
-  }
-  if level != orig_level {
-    line_edits.push(
-      ("outlineLevel", if level > 0 { Some(level.to_string()) } else { None }),
-    )
-  }
-  if collapsed != orig_collapsed {
-    line_edits.push(("collapsed", if collapsed { Some("1") } else { None }))
-  }
   let tag = if line_edits.is_empty() {
     tag
   } else {
@@ -1140,10 +1108,8 @@ fn merges_rewrite(
   match top.children.search_by(c => c.name == "mergeCells") {
     Some(i) => {
       let span = top.children[i].span
-      if all.search_by(e => e.start == span.start && e.end == span.end)
-        is Some(j) {
-        all.remove(j) |> ignore
-      }
+      // part_edits の書き直しは捨て、今の結合から書く
+      drop_child_edit(all, span) |> ignore
       let tag = src.slice(span.start, span.tag_end)
       all.push({
         start: span.start,

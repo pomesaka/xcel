@@ -235,6 +235,7 @@ case_placed() {
   x delete-cols --sheet P D          # 表の列 d を消す
 }
 case_filter_add() {
+  x merge --sheet S1 F1:G2         # autoFilter も mergeCells も無いシートに、1 回の保存で両方を足す
   x filter --sheet S1 '{"range":"A1:D20","columns":[{"col":"B","values":[],"blank":true}]}'
 }
 

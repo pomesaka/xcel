@@ -56,11 +56,11 @@ pub fn[E : Error] Comparison::map_formulas(
   self : Comparison,
   f : (String) -> String raise E,
 ) -> Comparison raise E {
-  let fs = []
-  for x in self.formulas() {
-    fs.push(f(x))
+  match self {
+    Between(a, b) => Between(f(a), f(b))
+    NotBetween(a, b) => NotBetween(f(a), f(b))
+    Op(op, a) => Op(op, f(a))
   }
-  Comparison::of_operator(self.operator(), fs).unwrap()
 }
 
 ///|

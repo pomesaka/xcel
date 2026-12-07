@@ -24,7 +24,8 @@ priv struct SectionCondition {
 ///|
 fn SectionCondition::matches(self : SectionCondition, x : Double) -> Bool {
   // x は NaN でない（NumFmt::format_number が先に #NUM! にする）。value は書式の文字の `nan` から NaN になりうる。
-  // Double::compare は NaN との比べで 0 を返すので、< と == で比べていたときと同じに、<> だけを当てる
+  // Double::compare は NaN との比べで 0 を返すので、< と == で比べていたときと同じに、<> だけを当てる。
+  // -0.0 と 0.0 の compare は 0 で、== と同じ（native と js で確かめた。MoonBit 1.0.0-rc1、2026-12）
   if self.value.is_nan() {
     return self.op is Ne
   }
