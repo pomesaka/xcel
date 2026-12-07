@@ -53,4 +53,6 @@ fi
 # 検査で .mbti が変わったら、マージのコミットに含める
 jj bookmark set main -r @
 jj new main
+# ほかのプロジェクトのセッションが打つ xcel を、入れた main に揃える
+./scripts/install.sh
 jj log -r "main" --no-graph -T 'change_id.short() ++ " " ++ description.first_line() ++ "\n"'

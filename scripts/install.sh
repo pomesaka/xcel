@@ -1,0 +1,29 @@
+#!/bin/sh
+# main からビルドした xcel と xcel-serve を、どのフォルダからも打てるように ~/.local/bin に置く。
+# ほかのプロジェクトのセッションは、xcel のスキルからこれを使う。land.sh が main を進めるたびに呼ぶ。
+#   scripts/install.sh
+set -eu
+cd "$(dirname "$0")/.."
+share="$HOME/.local/share/xcel"
+bin="$HOME/.local/bin"
+moon build --target native --release >/dev/null
+moon build --target js --release >/dev/null
+mkdir -p "$share" "$bin"
+# WHY 別の名前に写してから rename: 動いている xcel-serve の実行ファイルを上書きすると、macOS ではそのプロセスが落ちることがある。
+# rename なら、動いているプロセスは古い中身のまま走り続ける。
+put() {
+  cp "$1" "$2.new"
+  mv -f "$2.new" "$2"
+}
+put _build/native/release/build/cmd/xcel/xcel.exe "$share/xcel"
+put _build/native/release/build/cmd/xcel-serve/xcel-serve.exe "$share/xcel-serve"
+put _build/js/release/build/web/web.js "$share/web.js"
+ln -sf "$share/xcel" "$bin/xcel"
+# xcel-serve は画面の js を XCEL_WEB_JS か作業フォルダの _build から読むので、置いた web.js を渡して起動する
+cat >"$bin/xcel-serve.new" <<WRAP
+#!/bin/sh
+XCEL_WEB_JS="\${XCEL_WEB_JS:-$share/web.js}" exec "$share/xcel-serve" "\$@"
+WRAP
+chmod +x "$bin/xcel-serve.new"
+mv -f "$bin/xcel-serve.new" "$bin/xcel-serve"
+echo "install: $bin/xcel と $bin/xcel-serve を置いた"

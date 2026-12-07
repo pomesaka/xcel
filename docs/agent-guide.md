@@ -488,13 +488,13 @@ xcel table plan.xlsx --sheet WBS --header-rows 3 --range A3:F40 --as xwb \
 
 手順:
 
-1. `moon build --target native --release`で`xcel`と`xcel-serve`を作る
+1. `scripts/install.sh`で、`xcel`と`xcel-serve`を`~/.local/bin`に置く
 2. 確かめる用のフォルダにブックを置き、そのフォルダの`.mcp.json`に`xcel channel`を入れる。旗の`server:xcel`は、この鍵の名前`xcel`を指す
 
    ```json
    {
      "mcpServers": {
-       "xcel": { "command": "<xcel のリポジトリ>/_build/native/release/build/cmd/xcel/xcel.exe", "args": ["channel"] }
+       "xcel": { "command": "/Users/<名前>/.local/bin/xcel", "args": ["channel"] }
      }
    }
    ```
