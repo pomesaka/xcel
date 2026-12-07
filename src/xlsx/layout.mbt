@@ -45,6 +45,8 @@ priv struct SheetLayout {
   rows : Array[RowSpan]
   /// 書き戻す列を決める列の編集（当てた順）。セルの列が動かなければ空
   col_moves : Array[@core.LineEdit]
+  /// 元の部品の根の直下の子。SheetLayout::top が初めて要るときに 1 回だけ読む
+  mut top : TopLevel?
 }
 
 ///|
@@ -57,6 +59,24 @@ fn SheetLayout::new() -> SheetLayout {
     dimension: None,
     rows: [],
     col_moves: [],
+    top: None,
+  }
+}
+
+///|
+/// 元の部品の根の直下の子の位置。セルの外の書き直し（列、結合、オートフィルター、規則）がそれぞれ読み直さないよう、
+/// 初めて要るときに 1 回だけ読む。src を差し替える所（read_sheet）は、覚えた top も捨てる
+fn SheetLayout::top(
+  self : SheetLayout,
+  part : String,
+) -> TopLevel raise XlsxError {
+  match self.top {
+    Some(t) => t
+    None => {
+      let t = top_level(part, self.src)
+      self.top = Some(t)
+      t
+    }
   }
 }
 

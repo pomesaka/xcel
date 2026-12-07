@@ -198,6 +198,16 @@ fn save_sheet(
   // セルの差分の元。行の編集があれば、行だけを動かした写し（orig は下で編集を当て直すので、同じものを使わない）
   let base = if edits.is_empty() { orig } else { moved_copy(orig, moves) }
   let all : Array[TextEdit] = []
+  // 表、メモ、図の部品は、シートの部品より先に書く（断るなら何も書かない保存の途中でも、Overlay は捨てられる）。
+  // 行と列の編集が無くても、見出しのセルを書き換えた表は列の名前（tableColumn@name）を書き直す。
+  // 名前が部品と同じなら save_table は部品に触れない。部品が読めなくても、動かさず列の名前も変わらなければ書くものが無い
+  if !edits.is_empty() || !cur.tables().is_empty() {
+    match book.part_facts(archive, part).placed {
+      Ok(placed) =>
+        save_placed(archive, part, origin_name, placed, moves, cur.tables())
+      Err(e) => if !moves.is_empty() || book.tables_renamed(cur) { raise e }
+    }
+  }
   if !edits.is_empty() {
     let before : SheetBefore = {
       merges: orig.merges(),
@@ -205,36 +215,9 @@ fn save_sheet(
       auto_filter: orig.auto_filter(),
     }
     // orig を、当て直した後のシートにする（セルの外の比べと書き直しに使う）。セルの比べは base で済んでいる
-    // 表、メモ、図の部品は、シートの部品より先に書く（断るなら何も書かない保存の途中でも、Overlay は捨てられる）
-    match book.part_facts(archive, part).placed {
-      Ok(placed) =>
-        save_placed(archive, part, origin_name, placed, moves, cur.tables())
-      Err(e) => if !moves.is_empty() || book.tables_renamed(cur) { raise e }
-    }
     drop_cell_formulas(orig)
     replay(part, orig, edits)
-    all.append(
-      part_edits(
-        archive,
-        part,
-        layout.src,
-        orig,
-        before,
-        edits,
-        moves,
-        layout.prefix,
-      ),
-    )
-  }
-  // 行と列の編集が無くても、見出しのセルを書き換えた表は列の名前（tableColumn@name）を書き直す。
-  // 名前が部品と同じなら save_table は部品に触れない
-  if edits.is_empty() && !cur.tables().is_empty() {
-    match book.part_facts(archive, part).placed {
-      Ok(placed) =>
-        save_placed(archive, part, origin_name, placed, [], cur.tables())
-      // 部品が読めなくても、列の名前が変わっていなければ書くものが無い
-      Err(e) => if book.tables_renamed(cur) { raise e }
-    }
+    all.append(part_edits(archive, part, layout, orig, before, edits, moves))
   }
   check_sheet_unchanged(part, orig, cur)
   if orig.columns() != cur.columns() {
@@ -1074,7 +1057,7 @@ fn merges_rewrite(
   merges : Array[@core.Range],
 ) -> Unit raise XlsxError {
   let src = layout.src
-  let top = top_level(part, src)
+  let top = layout.top(part)
   let p = layout.prefix
   match top.children.search_by(c => c.name == "mergeCells") {
     Some(i) => {

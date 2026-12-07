@@ -81,6 +81,7 @@ fn[P : PartSource] read_sheet(
       }
       let (bom, body) = @xml.strip_bom(bytes)
       l.src = { bytes: body, }
+      l.top = None
       l.bom = bom
       (@xml.Reader(body), None)
     }

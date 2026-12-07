@@ -78,7 +78,7 @@ fn cf_rewrite(
 ) -> Unit raise XlsxError {
   let src = layout.src
   let p = layout.prefix
-  let top = top_level(part, src)
+  let top = layout.top(part)
   let spans = top.children
     .filter(c => c.name == "conditionalFormatting")
     .map(c => c.span)
@@ -256,7 +256,7 @@ fn validations_rewrite(
 ) -> Unit raise XlsxError {
   let src = layout.src
   let p = layout.prefix
-  let top = top_level(part, src)
+  let top = layout.top(part)
   let spans = top.children
     .filter(c => c.name == "dataValidations")
     .map(c => c.span)

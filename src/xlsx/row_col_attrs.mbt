@@ -127,7 +127,7 @@ fn cols_rewrite(
   cols : Array[@core.ColumnInfo],
 ) -> Unit raise XlsxError {
   let src = layout.src
-  let top = top_level(part, src)
+  let top = layout.top(part)
   let p = layout.prefix
   // 元にする <cols> の文字と、置き換える位置
   let (start, end, base) = match top.children.search_by(c => c.name == "cols") {
