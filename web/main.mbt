@@ -1061,6 +1061,7 @@ fn draw(app : App, sv : SheetView) -> Unit {
   draw_comment_corners(app, sv, vw, vh)
   draw_note_corners(app, sv, vw, vh)
   render_note(app, sv, vw, vh)
+  render_compose_anchor(app, sv, vw, vh)
   render_band(app)
   report("draw", now() - t0)
 }

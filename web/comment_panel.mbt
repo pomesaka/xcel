@@ -40,8 +40,8 @@ priv enum Sending {
 }
 
 ///|
-/// 送れなかった理由を出す所。一番上の書く欄から送ったものはその欄（new）、ほかは出しているビューの送る操作の近く
-/// （やりとりなら返事の欄の上、一覧なら一覧の上。view）。理由は、失敗した操作のそばにだけ出す。
+/// 送れなかった理由を出す所。セルの横の書く枠から送ったものはその枠（new）、ほかはパネルの出しているビューの送る操作の
+/// 近く（やりとりなら返事の欄の上、一覧なら一覧の上。view）。理由は、失敗した操作のそばにだけ出す。
 fn Sending::error_at(self : Sending) -> String {
   match self {
     NewComment => "new"
@@ -61,6 +61,23 @@ fn Sending::key(self : Sending) -> String {
 }
 
 ///|
+/// セルの横に出す書く枠の宛先。開いたときに選んでいた範囲で、開いている間は変えない
+/// （枠の外を押すと閉じるので、開いたまま選ぶ範囲が変わることは無い）。
+/// FIXME: 枠を開いている間にほかの書き手（CLI、ほかの画面）が行か列かシートを変えても、宛先をずらさない
+#warnings("-unused_value")
+#derive(Eq, Debug)
+priv struct ComposeAt {
+  sheet : String
+  range : @core.Range
+}
+
+///|
+/// 書きかけを覚えておく鍵（シートと範囲）。
+fn ComposeAt::key(self : ComposeAt) -> String {
+  self.sheet + "!" + self.range.to_a1()
+}
+
+///|
 priv struct CommentPanel {
   book : CommentBook
   mut view : PanelView
@@ -74,6 +91,10 @@ priv struct CommentPanel {
   mut sending : Sending?
   /// 最後に送れなかった送り方と理由（その送る欄の上に出す）。送り直すか、別の画面へ移ると消す
   mut send_error : (Sending, String)?
+  /// 開いているセルの横の書く枠の宛先。閉じていれば None
+  mut compose : ComposeAt?
+  /// 送らずに閉じた枠の書きかけ（ComposeAt::key から文）。同じ範囲で開き直すと戻す。送れたら消す
+  drafts : Map[String, String]
   /// シートの名前から、使っている範囲の写し（GET /api/region の used。セルが無ければ None）。やりとりの Claude の文で、
   /// シート名の無い番地を押せる片にするかを決める（@view.text_parts）。版を上げる event で全部捨て、描くときに取り直す
   used : Map[String, @core.Range?]
@@ -92,16 +113,51 @@ fn CommentPanel::new() -> CommentPanel {
     load: Loading,
     sending: None,
     send_error: None,
+    compose: None,
+    drafts: Map([]),
     used: Map([]),
     asking_used: Map([]),
   }
 }
 
 ///|
-/// やりとりの画面で見ているコメント。一覧か新しいコメントなら None。パネルが開いているかは見ない（App.side）。
+/// やりとりの画面で見ているコメント。一覧なら None。パネルが開いているかは見ない（App.side）。
 fn CommentPanel::thread(self : CommentPanel) -> @comment.Comment? {
   guard self.view is Thread(id) else { return None }
   self.book.items.search_by(c => c.id == id).map(i => self.book.items[i])
+}
+
+///|
+/// 範囲 at の横に書く枠を開く。同じ範囲の書きかけがあれば、描くときに欄へ戻す（model の compose.draft）。
+fn CommentPanel::open_compose(self : CommentPanel, at : ComposeAt) -> Unit {
+  self.compose = Some(at)
+  self.send_error = None
+}
+
+///|
+/// 書く枠を閉じる。draft は欄の書きかけで、捨てずに範囲ごとに残す（ui-design の「入力した内容を保つ」）。空なら消す。
+/// 送っている間は閉じない（送れなかった理由を出す所が無くなる）。閉じたら true。
+fn CommentPanel::close_compose(self : CommentPanel, draft : String) -> Bool {
+  guard self.compose is Some(at) && !(self.sending is Some(NewComment)) else {
+    return false
+  }
+  if draft.trim() == "" {
+    self.drafts.remove(at.key())
+  } else {
+    self.drafts[at.key()] = draft
+  }
+  self.compose = None
+  if self.send_error is Some((NewComment, _)) {
+    self.send_error = None
+  }
+  true
+}
+
+///|
+/// 書く枠から送れた。その範囲の書きかけを消して、枠を閉じる。
+fn CommentPanel::compose_sent(self : CommentPanel, at : ComposeAt) -> Unit {
+  self.drafts.remove(at.key())
+  self.compose = None
 }
 
 ///|
@@ -119,7 +175,7 @@ priv struct Around {
   today : String
   /// SSE がつながっているか
   connected : Bool
-  /// 開いたファイルの名前（--demo は空）。コメントの置き場（<名前>.xcel.json）を一番上の書く欄に出す
+  /// 開いたファイルの名前（--demo は空）。コメントの置き場（<名前>.xcel.json）を書く枠に出す
   file : String
 }
 
@@ -193,11 +249,17 @@ fn CommentPanel::model(
         { "at": Json::string(s.error_at()), "text": Json::string(e) }
       None => Json::null()
     },
-    // パネルの一番上の書く欄。一覧でもやりとりでも、選んでいる範囲を宛先にする
-    "new": {
-      "sheet": Json::string(around.sheet),
-      "range": Json::string(around.range.to_a1()),
-      "store": Json::string(comment_store(around.file)),
+    // セルの横の書く枠。開いていなければ null。draft は開いたときに欄へ戻す書きかけ
+    "compose": match self.compose {
+      None => Json::null()
+      Some(at) =>
+        {
+          "key": Json::string(at.key()),
+          "sheet": Json::string(at.sheet),
+          "range": Json::string(at.range.to_a1()),
+          "store": Json::string(comment_store(around.file)),
+          "draft": Json::string(self.drafts.get(at.key()).unwrap_or("")),
+        }
     },
   }
   match self.view {
@@ -290,7 +352,7 @@ fn CommentPanel::list_model(
       "id": Json::string(c.id),
       "range": Json::string(c.range.to_a1()),
       "status": status_json(comment_status(c)),
-      "excerpt": Json::string(c.thread[0].text),
+      "excerpt": Json::string(c.thread[0].text()),
       "current": Json::boolean(here.iter().any(h => h.id == c.id)),
     }
     match cur {
@@ -311,15 +373,12 @@ fn CommentPanel::list_model(
 }
 
 ///|
-/// 一覧に出すコメントが無いときの文（{"title"?, "text"}）。書く入口はパネルの一番上の書く欄だけに置く。
-/// ブックにコメントが 1 件も無ければ、何が書けるかを出す。コメントはあるが絞り込みで 0 件なら、何が無いかだけを出す。
+/// 一覧に出すコメントが無いときの文（{"text"}）。書く入口はセルの横の書く枠で、ここには置かない。
+/// 何が無いかだけを出す（書き方の説明は足さない。右クリックの「コメント」と範囲の角のボタンが入口を見せる）。
 /// 出すものがあれば None。
 fn empty_list(total : Int32, shown : Int32, show_resolved : Bool) -> Json? {
   if total == 0 {
-    Some({
-      "title": "コメントはまだ無い",
-      "text": "セルや範囲に書いたコメントは、送ると Claude Code に届き、返事がここに付く",
-    })
+    Some({ "text": "コメントはまだ無い" })
   } else if shown == 0 {
     Some({
       "text": Json::string(
@@ -347,18 +406,21 @@ fn thread_model(
   let st = comment_status(c)
   let last = c.thread.length() - 1
   let messages = c.thread.mapi((i, m) => {
-    let human = m.by is Human
+    let human = m is Human(..)
     let o : Map[String, Json] = {
       "by": Json::string(if human { "human" } else { "claude" }),
-      "at": Json::string(m.at),
-      "time": Json::string(message_time(m.at, today)),
-      "text": Json::string(m.text),
+      "at": Json::string(m.at()),
+      "time": Json::string(message_time(m.at(), today)),
+      "text": Json::string(m.text()),
       "unsent": Json::boolean(i == last && human && st is Unsent),
     }
-    if !human {
+    if m is Claude(text~, changed~, ..) {
       o["parts"] = Json::array(
-        @view.text_parts(m.text, c.sheet, names, used).map(p => p.to_json()),
+        @view.text_parts(text, c.sheet, names, used).map(p => p.to_json()),
       )
+      if changed.length() > 0 {
+        o["changed"] = Json::array(changed.map(x => changed_part(x, c.sheet)))
+      }
     }
     Json::object(o)
   })
@@ -369,6 +431,18 @@ fn thread_model(
     "status": status_json(st),
     "resolved": Json::boolean(c.resolved),
     "messages": Json::array(messages),
+  }
+}
+
+///|
+/// 返事の変えた範囲の 1 つを、押すと移る片（{"text", "go"}）にする。文字はコメントのシートなら範囲だけ、ほかのシートなら
+/// 「シート!範囲」（人が読む文字なので、シートの名前を引用符で囲まない）。go は link_target の `#` を除いた形で、
+/// いつもシートを付け、式と同じく要るときは引用する（返事の文の番地の片と同じ形）。
+fn changed_part(x : @comment.ChangedRange, sheet : String) -> Json {
+  let a1 = x.range.to_a1()
+  {
+    "text": Json::string(if x.sheet == sheet { a1 } else { x.sheet + "!" + a1 }),
+    "go": Json::string(@formula.quoted_sheet_name(x.sheet) + "!" + a1),
   }
 }
 
@@ -386,8 +460,12 @@ priv enum CommentAction {
   Back
   Filter(resolved~ : Bool)
   ThisSheet
-  /// 一番上の書く欄に focus を移す（右クリックの「コメント」と ⌘⌥M）
-  New
+  /// 選んでいる範囲の横に書く枠を開く（右クリックの「コメント」、⌘⌥M、範囲の角のボタン）。arg は、枠を開いていれば
+  /// その書きかけ（先に閉じて残す）
+  New(String)
+  /// 書く枠を閉じる。draft は欄の書きかけ。to_grid なら focus を格子へ戻す（Esc と閉じるボタン。枠の外を押したときは
+  /// 押した所に focus がある）
+  CloseCompose(draft~ : String, to_grid~ : Bool)
   SendNew(String)
   SendReply(String)
   Resend(String)
@@ -399,6 +477,8 @@ priv enum CommentAction {
   Reload
   /// Claude の文の中の番地を押した。arg は行き先（link_target の `#` を除いた形）
   Go(String)
+  /// Claude の返事の変えた範囲を押した。arg は Go と同じ形。移った先を光らせる
+  GoChanged(String)
 }
 
 ///|
@@ -412,7 +492,9 @@ fn CommentAction::parse(kind : String, arg : String) -> CommentAction? {
     "back" => Some(Back)
     "filter" => Some(Filter(resolved=arg == "resolved"))
     "this_sheet" => Some(ThisSheet)
-    "new" => Some(New)
+    "new" => Some(New(arg))
+    "compose_esc" => Some(CloseCompose(draft=arg, to_grid=true))
+    "compose_blur" => Some(CloseCompose(draft=arg, to_grid=false))
     "send_new" => Some(SendNew(arg))
     "send_reply" => Some(SendReply(arg))
     "resend" => Some(Resend(arg))
@@ -422,6 +504,7 @@ fn CommentAction::parse(kind : String, arg : String) -> CommentAction? {
     "cell" => Some(Cell)
     "reload" => Some(Reload)
     "go" => Some(Go(arg))
+    "go_changed" => Some(GoChanged(arg))
     _ => None
   }
 }

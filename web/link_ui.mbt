@@ -60,16 +60,32 @@ fn follow_link(app : App, j : Json) -> Unit {
 
 ///|
 /// ブックの中の行き先を選ぶ。別のシートなら、そのシートを開いてから選ぶ。開けなければ理由を返す。
-fn go_to_link(app : App, sheet : String?, range : @core.Range) -> String {
+fn go_to_link(
+  app : App,
+  sheet : String?,
+  range : @core.Range,
+  flash~ : Bool = false,
+) -> String {
   guard app.sheet is Some(sv) else { return "" }
   let want = (range.start.row, range.start.col, range.end.row, range.end.col)
   match link_move(app.names, sv.name, sheet) {
     Here => {
-      select_in_grid(app, sv, want)
+      select_in_grid(app, sv, want, then=fn(app, sv) {
+        if flash {
+          reflash(app, sv.name, range)
+        }
+      })
       ""
     }
     Open(k) => {
-      app.select_after_open = Some({ sel: want, flash: None, })
+      app.select_after_open = Some({
+        sel: want,
+        flash: if flash {
+          Some(range)
+        } else {
+          None
+        },
+      })
       open_sheet(app, k)
       ""
     }

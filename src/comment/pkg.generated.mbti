@@ -16,16 +16,18 @@ pub(all) suberror CommentError {
 
 // Types and methods
 #derive(Eq, @debug.Debug)
-pub(all) enum Author {
-  Human
-  Claude
-}
-
-#derive(Eq, @debug.Debug)
 pub(all) enum BookEdit {
   Lines(String, @core.LineEdit)
   Sheet(@core.SheetEdit)
 }
+
+#derive(Eq, @debug.Debug)
+pub struct ChangedRange {
+  sheet : String
+  range : @core.Range
+  // private fields
+}
+pub fn ChangedRange::new(String, @core.Range) -> Self
 
 #derive(Eq, @debug.Debug)
 pub struct Comment {
@@ -59,7 +61,7 @@ pub fn Comments::new() -> Self
 pub fn Comments::open_on_sheet(Self, String) -> Bool
 pub fn Comments::parse(StringView) -> Self raise CommentError
 pub fn Comments::saved(Self, ArrayView[BookEdit]) -> Unit
-pub fn Comments::say(Self, String, by~ : Author, text~ : String, at~ : String) -> Comment raise CommentError
+pub fn Comments::say(Self, String, Message) -> Comment raise CommentError
 pub fn Comments::set_resolved(Self, String, Bool) -> Comment raise CommentError
 pub fn Comments::set_unsent(Self, String, Bool) -> Comment raise CommentError
 pub fn Comments::sort_rows(Self, @core.RowOrder) -> Array[String]
@@ -75,11 +77,12 @@ pub struct DeletedComments {
 }
 
 #derive(Eq, @debug.Debug)
-pub struct Message {
-  by : Author
-  at : String
-  text : String
+pub(all) enum Message {
+  Human(at~ : String, text~ : String)
+  Claude(at~ : String, text~ : String, changed~ : Array[ChangedRange])
 }
+pub fn Message::at(Self) -> String
+pub fn Message::text(Self) -> String
 
 // Type aliases
 

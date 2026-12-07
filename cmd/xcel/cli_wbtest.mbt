@@ -990,8 +990,20 @@ test "parse_remote と parse_channel_command: コメントとチャネルのコ�
     (["comments"], "usage: xcel comments <book>"),
     (["comments", "a", "b"], "usage: xcel comments <book>"),
     (
+      ["reply", "b.xlsx", "c1", "直した", "--changed", "D6:D8, 'a,b'!A1"],
+      "b.xlsx POST /api/comment/reply {\"id\":\"c1\",\"text\":\"直した\",\"changed\":[\"D6:D8\",\"'a,b'!A1\"]}",
+    ),
+    (
+      ["reply", "b.xlsx", "c1", "直した", "--changed", "D6,,E1"],
+      "bad --changed D6,,E1: ranges such as D6:D8 or Sheet2!A1, separated by commas",
+    ),
+    (
+      ["reply", "b.xlsx", "c1", "直した", "--changed"],
+      "--changed needs a value",
+    ),
+    (
       ["reply", "b.xlsx", "c1"],
-      "usage: xcel reply <book> <コメントの id> <本文>",
+      "usage: xcel reply <book> <コメントの id> <本文> [--changed <範囲>[,<範囲>…]]",
     ),
     (["reply", "b.xlsx", "c1", "  "], "返事の本文が空"),
     (["resolve", "b.xlsx", "c1", "--reopen=1"], "--reopen takes no value"),

@@ -118,14 +118,16 @@ extern "js" fn stroke_dashed(
   #|}
 
 ///|
-/// パネルの静かな部品（ボタン、書く欄、キー）に操作をつなぐ。最初に 1 回だけ呼ぶ。
+/// パネルとセルの横の書く枠の静かな部品（ボタン、書く欄、キー）に操作をつなぐ。最初に 1 回だけ呼ぶ。
 /// on_action(kind, arg) の kind と arg:
-/// - toggle、close、esc、back、this_sheet、new、cell、reload、undo_close: arg は空
+/// - toggle、close、esc、back、this_sheet、cell、reload、undo_close: arg は空
+/// - new: 選んでいる範囲の横に書く枠を開く。arg は、枠を開いていればその書きかけ（右クリックのメニューからは空）
+/// - compose_esc（Esc と閉じるボタン。格子へ戻る）、compose_blur（枠の外の mousedown）: 枠を閉じる。arg は欄の書きかけ
 /// - open、resend、resolve、reopen: arg はコメントの id
-/// - go: arg は Claude の文の中の番地の行き先（`'シート'!範囲`）
+/// - go、go_changed: arg は Claude の文の中の番地か、返事の変えた範囲の行き先（`'シート'!範囲`）
 /// - filter: arg は open か resolved
 /// - send_new、send_reply: arg は書いた文（前後の空白を落とし、空なら送らない）
-/// Cmd+Option+M（Ctrl+Alt+M）は、どこに focus があっても new（一番上の書く欄へ focus を移す）にする（Option で e.key が変わるので e.code で見る）。
+/// Cmd+Option+M（Ctrl+Alt+M）は、どこに focus があっても new にする（Option で e.key が変わるので e.code で見る）。
 extern "js" fn setup_comment_panel(
   on_action : (String, String) -> Unit,
 ) -> Unit =
@@ -146,18 +148,34 @@ extern "js" fn setup_comment_panel(
   #|    if (!text) { $(ta).focus(); return; }
   #|    on_action(kind, text);
   #|  });
-  #|  submit("new-form", "new-text", "send_new");
-  #|  // 置き場の断りは、欄に文がある間だけ出す（CSS の #new-form.has-text）
-  #|  const hasText = () => $("new-form").classList.toggle("has-text", $("new-text").value.trim() !== "");
+  #|  submit("compose", "new-text", "send_new");
+  #|  // 置き場の断りは、欄に文がある間だけ出す（CSS の #compose.has-text）
+  #|  const hasText = () => $("compose").classList.toggle("has-text", $("new-text").value.trim() !== "");
   #|  window.__xcelNewHasText = hasText;
   #|  $("new-text").addEventListener("input", hasText);
+  #|  // セルの横の書く枠。閉じても書きかけは MoonBit が範囲ごとに残す（arg に欄の文を渡す）
+  #|  $("compose-corner").innerHTML = '<svg viewBox="0 0 24 24" class="ico" aria-hidden="true"><path d="M20 11.5a7.5 7.5 0 0 1-10.9 6.7L4 19.5l1.3-4.6A7.5 7.5 0 1 1 20 11.5z"/><path d="M12 8.5v6M9 11.5h6"/></svg>';
+  #|  // 開くときは、開いている枠の書きかけを渡す（MoonBit が先に閉じて残してから、選んでいる範囲で開く）
+  #|  const draft = () => $("compose").hidden ? "" : $("new-text").value;
+  #|  $("compose-corner").onclick = () => on_action("new", draft());
+  #|  $("compose-close").innerHTML = '<svg viewBox="0 0 24 24" class="ico" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>';
+  #|  $("compose-close").onclick = () => on_action("compose_esc", $("new-text").value);
+  #|  // 枠の外を押したら閉じる（押した所はそのまま押せる。focus もそこへ移る）。ほかのメニューと同じく mousedown の捕捉で受ける
+  #|  document.addEventListener("mousedown", (e) => {
+  #|    const f = $("compose");
+  #|    if (f.hidden || f.contains(e.target) || $("compose-corner").contains(e.target)) return;
+  #|    on_action("compose_blur", $("new-text").value);
+  #|  }, true);
   #|  submit("reply-form", "reply-text", "send_reply");
   #|  for (const id of ["new-text", "reply-text"]) $(id).addEventListener("keydown", (e) => {
   #|    if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && !e.isComposing) { e.preventDefault(); e.target.form.requestSubmit(); }
   #|  });
   #|  window.addEventListener("keydown", (e) => {
   #|    if (e.code === "KeyM" && e.altKey && (e.metaKey || e.ctrlKey) && !e.shiftKey) {
-  #|      e.preventDefault(); e.stopPropagation(); on_action("new", ""); return;
+  #|      e.preventDefault(); e.stopPropagation(); on_action("new", draft()); return;
+  #|    }
+  #|    if (e.key === "Escape" && !e.isComposing && $("compose").contains(document.activeElement)) {
+  #|      e.preventDefault(); e.stopPropagation(); on_action("compose_esc", $("new-text").value); return;
   #|    }
   #|    if (e.key === "Escape" && $("comments").contains(document.activeElement)) {
   #|      e.preventDefault(); on_action("esc", "");
@@ -166,7 +184,7 @@ extern "js" fn setup_comment_panel(
   #|}
 
 ///|
-/// パネルと、帯のコメントの入口を model（comment_panel.mbt の CommentPanel::model の JSON）のとおりに描く。
+/// パネル、帯のコメントの入口、セルの横の書く枠を model（comment_panel.mbt の CommentPanel::model の JSON）のとおりに描く。
 /// 書く欄の文字は描き直しで消さない（clear に名指しした欄だけを空にする）。
 /// focus は描いた後に focus を移す先。title（やりとりか新しいコメントの見出し）、close、toggle、seg、this-sheet、
 /// new-text、reply-text、resend、undo、resolve、current（選んだセルに当たる最初の行）、row:<id>。空なら移さない。
@@ -234,11 +252,15 @@ extern "js" fn render_comment_panel(
   #|  // 送れなかった理由は、MoonBit が決めた所（send_error.at）にだけ出す
   #|  const sendErr = (at) => m.send_error != null && m.sending === "" && m.send_error.at === at ? msgbox("error", "送れなかった", m.send_error.text) : "";
   #|  const busy = (btn, on, label) => { btn.replaceChildren(...(on ? [h("span", { class: "spinner" }), label] : [label])); if (on) btn.setAttribute("aria-busy", "true"); else btn.removeAttribute("aria-busy"); };
+  #|  // 送るのは同時に 1 つだけ（comment_ui.mbt の send_comment）。ほかを送っている間の送る操作は、押せない見た目にする
+  #|  const lock = (btn, kind) => { if (m.sending !== "" && m.sending !== kind) btn.setAttribute("aria-disabled", "true"); else btn.removeAttribute("aria-disabled"); };
   #|
   #|  if (m.view === "list") {
   #|    const L = m.list;
-  #|    const filters = document.querySelector("#view-list .filters");
-  #|    filters.style.visibility = L.state === "ok" && L.total ? "" : "hidden";
+  #|    // 絞り込みはコメントがあるときだけ出す。無いときは見出しを出し、帯が閉じるボタンだけにならないようにする
+  #|    const hasRows = L.state === "ok" && L.total > 0;
+  #|    document.querySelector("#view-list .filters").hidden = !hasRows;
+  #|    $("list-title").hidden = hasRows;
   #|    const opt = (key, label, n) => h("button", { type: "button", role: "radio", "aria-checked": String(L.show_resolved === (key === "resolved")),
   #|      tabindex: L.show_resolved === (key === "resolved") ? "0" : "-1", onclick: () => act("filter", key),
   #|      onkeydown: (e) => { if (e.key === "ArrowLeft" || e.key === "ArrowRight") { e.preventDefault(); act("filter", L.show_resolved ? "open" : "resolved"); } } },
@@ -247,8 +269,10 @@ extern "js" fn render_comment_panel(
   #|    $("this-sheet").replaceChildren(icon("check"), "このシートだけ");
   #|    $("this-sheet").setAttribute("aria-pressed", String(L.this_sheet));
   #|    // 一覧で送れなかったこと（元に戻すの失敗）は、一覧の上に出す
+  #|    const reopen = L.undo ? h("button", { class: "btn secondary", type: "button", onclick: () => act("reopen", L.undo.id) }, "元に戻す") : null;
+  #|    if (reopen) lock(reopen, "resolve");
   #|    $("undo").replaceChildren(sendErr("view"), L.undo ? msgbox("info", `${L.undo.range} を解決にした`, null, [
-  #|      h("button", { class: "btn secondary", type: "button", onclick: () => act("reopen", L.undo.id) }, "元に戻す"),
+  #|      reopen,
   #|      h("button", { class: "btn ghost icon", type: "button", "aria-label": "閉じる", onclick: () => act("undo_close", "") }, icon("x"))]) : "");
   #|    const list = $("list");
   #|    list.removeAttribute("aria-busy");
@@ -256,7 +280,7 @@ extern "js" fn render_comment_panel(
   #|    else if (L.state === "error") list.replaceChildren(msgbox("error", "コメントを読み込めなかった", L.error,
   #|      [h("button", { class: "btn primary", type: "button", onclick: () => act("reload", "") }, "読み込み直す")], true));
   #|    // 一覧に出すコメントが無いときの文は MoonBit が決める（comment_panel.mbt の empty_list）
-  #|    else if (L.empty) list.replaceChildren(h("div", { class: "empty" }, ...(L.empty.title ? [h("h3", {}, L.empty.title)] : []), h("p", {}, L.empty.text)));
+  #|    else if (L.empty) list.replaceChildren(h("div", { class: "empty" }, h("p", {}, L.empty.text)));
   #|    else list.replaceChildren(
   #|      ...L.groups.flatMap((g) => [
   #|      g.sheet != null ? h("h3", { class: "group-name" }, g.sheet) : null,
@@ -270,13 +294,18 @@ extern "js" fn render_comment_panel(
   #|    $("back").replaceChildren(icon("back"));
   #|    const res = $("resolve");
   #|    busy(res, m.sending === "resolve", T.resolved ? "未解決に戻す" : "解決にする");
+  #|    lock(res, "resolve");
   #|    res.onclick = () => act(T.resolved ? "reopen" : "resolve", T.id);
-  #|    const items = T.messages.map((x) => h("li", { class: "msg " + x.by },
+  #|    const items = T.messages.map((x, i) => h("li", { class: "msg " + x.by },
   #|      h("div", { class: "meta" }, x.by === "claude" ? h("span", { class: "who" }, "Claude") : h("span", { class: "sr-only" }, "あなた"),
   #|        h("time", { datetime: x.at }, x.time), x.unsent ? stateEl("unsent") : null),
   #|      // Claude の文の中の番地は、押すとそのセルへ移るボタンにする（片は MoonBit が決める。src/view/text_refs.mbt）
   #|      h("p", { class: "text" }, ...(x.parts ? x.parts.map((p) => p.go == null ? p.text
-  #|        : h("button", { type: "button", class: "ref", onclick: () => act("go", p.go) }, p.text)) : [x.text]))));
+  #|        : h("button", { type: "button", class: "ref", onclick: () => act("go", p.go) }, p.text)) : [x.text])),
+  #|      // Claude が返事の前に変えた範囲。押すとそこを選び、格子を動かして光らせる
+  #|      x.changed ? h("div", { class: "changed" }, h("span", { class: "changed-label", id: "changed-" + i }, "変えたセル"),
+  #|        h("ul", { "aria-labelledby": "changed-" + i }, x.changed.map((c) => h("li", {},
+  #|          h("button", { type: "button", class: "btn secondary changed-ref", onclick: () => act("go_changed", c.go) }, c.text))))) : null));
   #|    if (T.status === "waiting") items.push(h("li", { class: "msg claude", "aria-busy": "true" },
   #|      h("div", { class: "meta" }, h("span", { class: "who" }, "Claude"), h("span", { class: "spinner" }), "返事待ち")));
   #|    $("thread-body").replaceChildren(h("ol", { class: "thread", "aria-label": "やりとり" }, items),
@@ -284,6 +313,7 @@ extern "js" fn render_comment_panel(
   #|    // 届いていない知らせは、送る操作の近く（書く欄の上）に置く
   #|    const resend = h("button", { class: "btn primary", type: "button", id: "resend", onclick: () => act("resend", T.id) });
   #|    busy(resend, m.sending === "resend", "送り直す");
+  #|    lock(resend, "resend");
   #|    $("reply-unsent").replaceChildren(T.status !== "unsent" ? "" : msgbox("warning", "Claude Code に届いていない",
   #|      ["送ったときに、このブックのフォルダで xcel のチャネルを付けた Claude Code が動いていなかった。動いていなければ次のコマンドで起動し、送り直す。",
   #|       h("code", { class: "cmd" }, "claude --dangerously-load-development-channels server:xcel")], [resend], true));
@@ -291,24 +321,25 @@ extern "js" fn render_comment_panel(
   #|    // 届いていない間は「送り直す」を主操作にし、書く欄の「送る」は控えめにする
   #|    $("reply-send").className = "btn " + (T.status === "unsent" ? "secondary" : "primary");
   #|    busy($("reply-send"), m.sending === "reply", "送る");
+  #|    lock($("reply-send"), "reply");
   #|    $("reply-text").readOnly = m.sending === "reply";
   #|    $("reply-error").replaceChildren(sendErr("view"));
   #|  }
-  #|  // 一番上の書く欄。一覧でもやりとりでも、いま出しているビューの見出しのすぐ下に置き、選んでいる範囲を宛先にする。
-  #|  // 移すのはビューが変わったときだけ（打っている途中の欄を DOM から外すと focus が落ちる）
-  #|  const nf = $("new-form");
-  #|  // どのビューも見出し（.panel-head）を 1 つ持つ（index.mbt の #view-list と #view-thread）
-  #|  const head = $("view-" + m.view).querySelector(".panel-head");
-  #|  if (nf.previousElementSibling !== head) head.after(nf);
-  #|  // やりとりを開いているときは、下の返事の欄と見分けられるよう「新しく書く」と書く
-  #|  $("new-label").replaceChildren(...titleKids(m.new.sheet, m.new.range), m.view === "thread" ? " に新しく書く" : " に書く");
-  #|  // Excel で開いた人にはコメントが見えないことを、書く前に知らせる
-  #|  $("new-store").textContent = m.new.store ? "コメントは xlsx に入らないので、取引先に渡すファイルには残らない" : "";
-  #|  // やりとりでは返事の欄の「送る」が主操作なので、こちらは控えめにする
-  #|  $("new-send").className = "btn " + (m.view === "thread" ? "secondary" : "primary");
-  #|  busy($("new-send"), m.sending === "new", "送る");
-  #|  $("new-text").readOnly = m.sending === "new";
-  #|  $("new-error").replaceChildren(sendErr("new"));
+  #|  // セルの横の書く枠。置く所は place_compose が描くたびに決める。開いたとき（か宛先が変わったとき）だけ、
+  #|  // 書きかけ（draft）を欄に戻す。描き直しのたびに入れると、打っている文を消す
+  #|  const cf = $("compose");
+  #|  if (!m.compose) { cf.hidden = true; delete cf.dataset.key; }
+  #|  else {
+  #|    if (cf.hidden || cf.dataset.key !== m.compose.key) { $("new-text").value = m.compose.draft; cf.dataset.key = m.compose.key; }
+  #|    cf.hidden = false;
+  #|    $("new-label").replaceChildren(...titleKids(m.compose.sheet, m.compose.range), " に書く");
+  #|    // Excel で開いた人にはコメントが見えないことを、書く前に知らせる
+  #|    $("new-store").textContent = m.compose.store ? "コメントは xlsx に入らないので、取引先に渡すファイルには残らない" : "";
+  #|    busy($("new-send"), m.sending === "new", "送る");
+  #|    lock($("new-send"), "new");
+  #|    $("new-text").readOnly = m.sending === "new";
+  #|    $("new-error").replaceChildren(sendErr("new"));
+  #|  }
   #|  if (clear) $(clear).value = "";
   #|  window.__xcelNewHasText();
   #|  const target = focus === "title" ? $("thread-title")
@@ -322,4 +353,33 @@ extern "js" fn render_comment_panel(
   #|  if (target && !target.closest("[hidden]")) { target.focus({ preventScroll: false }); }
   #|  const cur = document.querySelector('#list .row[aria-current="true"]');
   #|  if (cur && m.view === "list") cur.scrollIntoView({ block: "nearest" });
+  #|}
+
+///|
+/// セルの横の書く枠と、範囲の角のボタンを置く。s は格子の左上からの範囲の見えている部分の x、y、w、h、
+/// 範囲が格子に見えているか（seen）、角のボタンを出すか（corner）、上の端の下限 top の JSON。描くたびに呼ぶ。
+/// 枠は範囲の右に置き、入らなければ左、どちらにも入らなければ（狭い幅）範囲の下、下にも入らなければ上に置く。
+/// 範囲が見えていなければ、枠は格子の右上に寄せる（開いたまま格子を動かしても、打っている文を隠さない）。
+extern "js" fn place_compose(s : String) -> Unit =
+  #|(s) => {
+  #|  const v = JSON.parse(s), sc = document.getElementById("scroller").getBoundingClientRect(), gap = 4;
+  #|  const set = (el, l, t) => { const L = Math.round(l) + "px", T = Math.round(t) + "px"; if (el.style.left !== L) el.style.left = L; if (el.style.top !== T) el.style.top = T; };
+  #|  const corner = document.getElementById("compose-corner");
+  #|  corner.hidden = !(v.seen && v.corner);
+  #|  if (!corner.hidden) {
+  #|    const r = corner.getBoundingClientRect();
+  #|    let l = sc.left + v.x + v.w + gap;
+  #|    if (l + r.width > sc.right - gap) l = sc.left + v.x + v.w - r.width - gap;
+  #|    set(corner, l, Math.max(sc.top + v.top, sc.top + v.y));
+  #|  }
+  #|  const f = document.getElementById("compose");
+  #|  if (f.hidden) return;
+  #|  const r = f.getBoundingClientRect(), W = window.innerWidth, H = window.innerHeight;
+  #|  const ax = sc.left + v.x, ay = Math.max(sc.top + v.top, sc.top + v.y), ab = sc.top + v.y + v.h;
+  #|  let l, t;
+  #|  if (!v.seen) { l = sc.right - r.width - gap; t = sc.top + v.top + gap; }
+  #|  else if (ax + v.w + gap + r.width <= Math.min(sc.right, W) - gap) { l = ax + v.w + gap; t = ay; }
+  #|  else if (ax - gap - r.width >= gap) { l = ax - gap - r.width; t = ay; }
+  #|  else { l = Math.min(Math.max(gap, ax), W - r.width - gap); t = ab + gap + r.height <= H - gap ? ab + gap : ay - gap - r.height; }
+  #|  set(f, Math.max(gap, l), Math.min(Math.max(gap, t), H - r.height - gap));
   #|}

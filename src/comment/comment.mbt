@@ -5,28 +5,43 @@
 /// ここはファイルにも時計にも触れない。時刻は呼ぶ側が文字で渡す。
 
 ///|
-/// やりとりを書いた側。
+/// やりとりの 1 件。人の文か Claude の返事。at は手元の時刻の ISO 8601（`2026-12-05T21:03:00+09:00`）。
+/// 変えた範囲（changed）は Claude の返事だけが持つ。人の文は頼みで、セルを変えたのは Claude なので、型で分ける。
 #derive(Eq, Debug)
-pub(all) enum Author {
-  Human
-  Claude
+pub(all) enum Message {
+  Human(at~ : String, text~ : String)
+  /// changed は、Claude がこの返事を書くまでにブックで変えた範囲（無ければ空）。画面は押すとそこへ移る片にする
+  Claude(at~ : String, text~ : String, changed~ : Array[ChangedRange])
 }
 
 ///|
-fn Author::name(self : Author) -> String {
+pub fn Message::at(self : Message) -> String {
   match self {
-    Human => "human"
-    Claude => "claude"
+    Human(at~, ..) | Claude(at~, ..) => at
   }
 }
 
 ///|
-/// やりとりの 1 件。at は手元の時刻の ISO 8601（`2026-12-05T21:03:00+09:00`）。
+pub fn Message::text(self : Message) -> String {
+  match self {
+    Human(text~, ..) | Claude(text~, ..) => text
+  }
+}
+
+///|
+/// Claude の返事が変えた範囲の 1 つ。sheet は今のブックのシートの名前で、コメントのシートと違ってよい。
+/// コメントの範囲と同じく、ブックの編集でずらし（Comments の shift）、ファイルにはディスクの xlsx の名前と番地で書く（place）。
 #derive(Eq, Debug)
-pub struct Message {
-  by : Author
-  at : String
-  text : String
+pub struct ChangedRange {
+  sheet : String
+  range : @core.Range
+  priv place : FilePlace
+}
+
+///|
+/// 返事を書くときに Claude が渡した範囲。ディスクの番地は、保存していない編集を逆にたどって決める（FilePlace の Added）。
+pub fn ChangedRange::new(sheet : String, range : @core.Range) -> ChangedRange {
+  { sheet, range, place: Added, }
 }
 
 ///|
@@ -78,9 +93,7 @@ pub(all) enum BookEdit {
 ///|
 /// Claude の返事を待っているか。最後のやりとりが人の文で、届けられていて、解決していない。
 pub fn Comment::waiting(self : Comment) -> Bool {
-  !self.resolved &&
-  !self.unsent &&
-  self.thread.last() is Some({ by: Human, .. })
+  !self.resolved && !self.unsent && self.thread.last() is Some(Human(..))
 }
 
 ///|
@@ -100,25 +113,146 @@ pub(all) suberror CommentError {
 }
 
 ///|
-/// シートの行か列の編集に合わせて、コメントの範囲をずらす。範囲が全部消えたコメントは、やりとりごと消す
-/// （Excel も、消した行のメモを消す）。消したコメントの id を返す。sheet は大文字小文字を区別しない。
-/// 消したコメントのうちディスクの番地を持つものは、保存するまでファイルに残す（gone）。
-pub fn Comments::edit_lines(
-  self : Comments,
+/// ブックの編集で、コメントの範囲か返事の変えた範囲（シートの名前, 範囲）がどうなるか。
+/// コメントの範囲と変えた範囲を同じ決まりでずらすため、編集ごとの決まりは lines_shift、sheet_shift、move_shift、
+/// sort_shift の 1 つだけに置き、Comments::shift が両方に当てる。
+priv enum Shifted {
+  /// 変わらない
+  Kept
+  /// 移った（シートの名前が変わることもある）
+  To(String, @core.Range)
+  /// 範囲が全部消えた
+  Gone
+}
+
+///|
+/// シート sheet の行か列の編集。範囲が全部消えたら Gone。sheet は大文字小文字を区別しない。
+fn lines_shift(
   sheet : String,
   edit : @core.LineEdit,
-) -> Array[String] {
+) -> (String, @core.Range) -> Shifted {
   let lower = sheet.to_lower()
+  fn(s, r) {
+    if s.to_lower() != lower {
+      return Kept
+    }
+    match edit.range(r) {
+      Some(after) => if after == r { Kept } else { To(s, after) }
+      None => Gone
+    }
+  }
+}
+
+///|
+/// シートの名前の変更と削除。名前を変えたシートの範囲は新しい名前にし、消したシートの範囲は Gone。
+/// シートを足しても何も変わらない。シートの名前は大文字小文字を区別しない。
+fn sheet_shift(edit : @core.SheetEdit) -> (String, @core.Range) -> Shifted {
+  fn(s, r) {
+    match edit {
+      Add(..) => Kept
+      Rename(from~, to~) =>
+        if s.to_lower() == from.to_lower() {
+          To(to, r)
+        } else {
+          Kept
+        }
+      Delete(name~) => if s.to_lower() == name.to_lower() { Gone } else { Kept }
+    }
+  }
+}
+
+///|
+/// 範囲の移動（Excel の切り取りと貼り付け）。全部が元の範囲の中にある範囲を先へ動かす。一部だけ重なる範囲と、
+/// 先の範囲で上書きされたセルの範囲は変えない（コメントは人と Claude のやりとりなので、セルの中身と一緒に消さない）。
+fn move_shift(mv : @core.RangeMove) -> (String, @core.Range) -> Shifted {
+  fn(s, r) {
+    match mv.moved_range(s, r) {
+      Some(to) => To(mv.to_sheet, to)
+      None => Kept
+    }
+  }
+}
+
+///|
+/// 行の並べ替え。1 つの行の中にあり、列が並べる範囲の中の範囲を、行と一緒に動かす。いくつもの行に掛かる範囲と、
+/// 列が範囲をはみ出す範囲は動かさない（どの行についていくか決まらない）。
+fn sort_shift(order : @core.RowOrder) -> (String, @core.Range) -> Shifted {
+  fn(s, r) {
+    guard r.start.row == r.end.row &&
+      order.range.contains(r.start) &&
+      order.range.contains(r.end) else {
+      return Kept
+    }
+    match order.moved(s, r.start) {
+      Some(to) => To(s, { start: to, end: { ..r.end, row: to.row, }, })
+      None => Kept
+    }
+  }
+}
+
+///|
+/// 変えた範囲の並びに shift を当てる。消えた範囲は落とす。どれも変わらなければ None（同じ配列を使い続ける）。
+fn shift_changed(
+  changed : Array[ChangedRange],
+  shift : (String, @core.Range) -> Shifted,
+) -> Array[ChangedRange]? {
+  let mut touched = false
+  let out = []
+  for x in changed {
+    match shift(x.sheet, x.range) {
+      Kept => out.push(x)
+      To(sheet, range) => {
+        touched = true
+        out.push({ ..x, sheet, range, })
+      }
+      Gone => touched = true
+    }
+  }
+  if touched {
+    Some(out)
+  } else {
+    None
+  }
+}
+
+///|
+/// 編集の決まり shift を、コメントの範囲と、全部のコメントの返事の変えた範囲に当てる。範囲が全部消えたコメントは
+/// やりとりごと外す（Excel も、消した行のメモを消す）。外したコメントのうちディスクの番地を持つものは、保存するまで
+/// ファイルに残す（gone）。返すのは（外したコメントの id, コメントの範囲か返事の変えた範囲の動いたコメントの id）。
+/// 1 つ目は行と列とシートの編集の返事の comments_removed に、2 つ目は移動と並べ替えの comments_moved になる。
+/// 変えた範囲だけが動いたコメントも 2 つ目に入れる（画面はその id があればコメントを読み直す）。
+/// ファイルに書く置き場（place）は変えない。ディスクの xlsx では、保存するまで中身は元の番地にある。
+/// FIXME: 保存していない削除で落ちた返事の変えた範囲は、コメントの gone のようにはファイルに残さないので、保存の前に
+/// 起動し直すと戻らない（ディスクの xlsx にはまだその行がある）
+fn Comments::shift(
+  self : Comments,
+  shift : (String, @core.Range) -> Shifted,
+) -> (Array[String], Array[String]) {
   let removed = []
+  let moved = []
   let kept = []
   for c in self.items {
-    if c.sheet.to_lower() != lower {
-      kept.push(c)
-      continue
+    let mut touched = false
+    for i, m in c.thread {
+      if m is Claude(at~, text~, changed~) &&
+        shift_changed(changed, shift) is Some(changed) {
+        // やりとりの配列を書き換える。控え（DeletedComments）は削除の前に配列を写しているので変わらない
+        c.thread[i] = Claude(at~, text~, changed~)
+        touched = true
+      }
     }
-    match edit.range(c.range) {
-      Some(r) => kept.push({ ..c, range: r, })
-      None => {
+    match shift(c.sheet, c.range) {
+      Kept => {
+        kept.push(c)
+        if touched {
+          moved.push(c.id)
+        }
+      }
+      To(sheet, range) => {
+        kept.push({ ..c, sheet, range, })
+        moved.push(c.id)
+      }
+      Gone => {
         removed.push(c.id)
         if c.place is OnDisk(_, _) {
           self.gone.push(c)
@@ -128,16 +262,31 @@ pub fn Comments::edit_lines(
   }
   self.items.clear()
   self.items.append(kept)
-  removed
+  (removed, moved)
+}
+
+///|
+/// シートの行か列の編集に合わせて、コメントの範囲と返事の変えた範囲をずらす（Comments::shift）。消したコメントの id を返す。
+/// sheet は大文字小文字を区別しない。
+pub fn Comments::edit_lines(
+  self : Comments,
+  sheet : String,
+  edit : @core.LineEdit,
+) -> Array[String] {
+  self.shift(lines_shift(sheet, edit)).0
 }
 
 ///|
 /// 行か列の削除で消えたか範囲の変わったコメントの控え。Comments::delete_lines が作り、Comments::undo_delete が書き戻す。
-/// 項目は（削除の前のコメント、削除の後の範囲。消えたら None、並びの位置）。
+/// items は（削除の前のコメント、削除の後の範囲。消えたら None、並びの位置）。
+/// changed は、変えた範囲の消えたか動いた返事の（コメントの id、やりとりの位置、削除の前の並び、削除の後の並び）。
 pub struct DeletedComments {
   sheet : String
   edit : @core.LineEdit
   priv items : Array[(Comment, @core.Range?, Int32)]
+  priv changed : Array[
+    (String, Int32, Array[ChangedRange], Array[ChangedRange]),
+  ]
 }
 
 ///|
@@ -147,22 +296,30 @@ pub fn Comments::delete_lines(
   sheet : String,
   edit : @core.LineEdit,
 ) -> (Array[String], DeletedComments) {
-  let lower = sheet.to_lower()
+  let shift = lines_shift(sheet, edit)
   let items = []
+  let changed = []
   for i, c in self.items {
-    if c.sheet.to_lower() == lower {
-      let after = edit.range(c.range)
-      if after != Some(c.range) {
-        items.push(({ ..c, thread: c.thread.copy(), }, after, i))
+    match shift(c.sheet, c.range) {
+      Kept => ()
+      To(_, after) =>
+        items.push(({ ..c, thread: c.thread.copy(), }, Some(after), i))
+      Gone => items.push(({ ..c, thread: c.thread.copy(), }, None, i))
+    }
+    for k, m in c.thread {
+      if m is Claude(changed=before, ..) &&
+        shift_changed(before, shift) is Some(after) {
+        changed.push((c.id, k, before, after))
       }
     }
   }
-  (self.edit_lines(sheet, edit), { sheet, edit, items, })
+  (self.edit_lines(sheet, edit), { sheet, edit, items, changed, })
 }
 
 ///|
 /// 削除を元に戻す。同じ位置に足した行か列に合わせて範囲をずらし（edit は足す編集）、消えたコメントを書き戻し、
-/// 範囲の変わったコメントのうち今も削除の後の範囲のものを、削除の前の範囲に戻す。書き戻したコメントの id を返す。
+/// 範囲の変わったコメントのうち今も削除の後の範囲のものを、削除の前の範囲に戻す。返事の変えた範囲も、今も削除の後の
+/// 並びなら、削除の前の並びに戻す。書き戻したコメントの id を返す。
 /// 削除の後にほかで消したか範囲を変えたコメントは戻さない。
 pub fn Comments::undo_delete(
   self : Comments,
@@ -173,7 +330,17 @@ pub fn Comments::undo_delete(
   let shrunk = d.items.filter(p => {
     p.1 is Some(after) && self.get(p.0.id) is Some(now) && now.range == after
   })
+  let shrunk_changed = d.changed.filter(p => {
+    self.get(p.0) is Some(now) &&
+    now.thread.get(p.1) is Some(Claude(changed~, ..)) &&
+    places(changed) == places(p.3)
+  })
   self.edit_lines(d.sheet, edit) |> ignore
+  for p in shrunk_changed {
+    if self.get(p.0) is Some(now) && now.thread[p.1] is Claude(at~, text~, ..) {
+      now.thread[p.1] = Claude(at~, text~, changed=p.2)
+    }
+  }
   let restored = []
   for p in shrunk {
     if self.get(p.0.id) is Some(now) {
@@ -192,8 +359,8 @@ pub fn Comments::undo_delete(
     // gone に無いのは、削除の後に保存したもの。ディスクの xlsx にその行か列は無く、戻すのは保存していない挿入の
     // 行か列なので、保存の後に足したコメントと同じに、保存していない編集を逆にたどって書く
     let c = match self.gone.search_by(g => g.id == p.0.id) {
-      Some(k) => self.gone.remove(k)
-      None => { ..p.0, place: Added, }
+      Some(k) => { ..self.gone.remove(k), thread: p.0.thread, }
+      None => { ..p.0, place: Added, thread: p.0.thread.map(m => m.added()), }
     }
     self.items.insert(
       if p.2 < self.items.length() {
@@ -209,57 +376,41 @@ pub fn Comments::undo_delete(
 }
 
 ///|
-/// 範囲の移動（Excel の切り取りと貼り付け）に合わせて、全部が元の範囲の中にあるコメントを先へ動かす。
-/// 動かしたコメントの id を返す。一部だけ重なるコメントと、先の範囲で上書きされたセルのコメントは変えない
-/// （コメントは人と Claude のやりとりなので、セルの中身と一緒に消さない）。
-/// ファイルに書く置き場（place）は変えない。ディスクの xlsx では、保存するまで中身は元の番地にある。
+/// 変えた範囲の今のシートと範囲の並び。ディスクの置き場（place）は保存で変わるので、比べるときに外す。
+fn places(changed : Array[ChangedRange]) -> Array[(String, @core.Range)] {
+  changed.map(x => (x.sheet, x.range))
+}
+
+///|
+/// 返事の変えた範囲の置き場を全部 Added にした写し（ディスクの番地を、保存していない編集を逆にたどって決め直す）。
+fn Message::added(self : Message) -> Message {
+  match self {
+    Human(..) => self
+    Claude(at~, text~, changed~) =>
+      Claude(at~, text~, changed=changed.map(x => { ..x, place: Added, }))
+  }
+}
+
+///|
+/// 範囲の移動（Excel の切り取りと貼り付け）に合わせて、コメントの範囲と返事の変えた範囲を動かす（move_shift）。
+/// 動かしたコメントの id を返す。
 /// FIXME: 保存の後に足したコメント（Added）を動かすと、保存の前にファイルへ書く番地が、ディスクの xlsx の中身の番地とずれる
 /// （移動は保存していない編集の並び BookEdit に入らないため）
 pub fn Comments::move_range(
   self : Comments,
   mv : @core.RangeMove,
 ) -> Array[String] {
-  let moved = []
-  for i, c in self.items {
-    match mv.moved_range(c.sheet, c.range) {
-      Some(r) => {
-        self.items[i] = { ..c, sheet: mv.to_sheet, range: r, }
-        moved.push(c.id)
-      }
-      None => ()
-    }
-  }
-  moved
+  self.shift(move_shift(mv)).1
 }
 
 ///|
-/// 行の並べ替えに合わせて、1 つの行の中にあり、列が並べる範囲の中のコメントを、行と一緒に動かす。動かした id を返す。
-/// いくつもの行に掛かるコメントと、列が範囲をはみ出すコメントは動かさない（どの行についていくか決まらない）。
+/// 行の並べ替えに合わせて、コメントの範囲と返事の変えた範囲を行と一緒に動かす（sort_shift）。動かしたコメントの id を返す。
 /// ファイルに書く置き場（place）は変えない（範囲の移動と同じ。同じ FIXME がある）。
 pub fn Comments::sort_rows(
   self : Comments,
   order : @core.RowOrder,
 ) -> Array[String] {
-  let moved = []
-  for i, c in self.items {
-    let r = c.range
-    guard r.start.row == r.end.row &&
-      order.range.contains(r.start) &&
-      order.range.contains(r.end) else {
-      continue
-    }
-    match order.moved(c.sheet, r.start) {
-      Some(to) => {
-        self.items[i] = {
-          ..c,
-          range: { start: to, end: { ..r.end, row: to.row, }, },
-        }
-        moved.push(c.id)
-      }
-      None => ()
-    }
-  }
-  moved
+  self.shift(sort_shift(order)).1
 }
 
 ///|
@@ -273,21 +424,35 @@ pub fn Comments::new() -> Comments {
 /// 届いた編集だけが入り、その分は今の名前と範囲から逆にたどってディスクの名前と番地にする。
 pub fn Comments::saved(self : Comments, unsaved : ArrayView[BookEdit]) -> Unit {
   for c in self.items {
-    let (sheet, range, _) = place_on_disk(c, unsaved)
+    let (sheet, range, _) = place_on_disk(c.sheet, c.range, unsaved)
     c.place = OnDisk(sheet, range)
+    for i, m in c.thread {
+      if m is Claude(at~, text~, changed~) && changed.length() > 0 {
+        c.thread[i] = Claude(
+          at~,
+          text~,
+          changed=changed.map(x => {
+            let (sheet, range, _) = place_on_disk(x.sheet, x.range, unsaved)
+            { ..x, place: OnDisk(sheet, range), }
+          }),
+        )
+      }
+    }
   }
   self.gone.clear()
 }
 
 ///|
-/// 保存していない編集を、コメントの今の名前と範囲から逆にたどった（シートの名前, 番地, 足した行か列の直前に寄せたか）。
-/// 保存の後に足したシートのコメントは、今の名前と範囲を返す（ディスクにそのシートは無い）。
+/// 保存していない編集を、今の名前 now_sheet と範囲 now_range から逆にたどった（シートの名前, 番地,
+/// 足した行か列の直前に寄せたか）。保存の後に足したシートのものは、今の名前と範囲を返す（ディスクにそのシートは無い）。
+/// コメントの範囲と返事の変えた範囲が通る。
 fn place_on_disk(
-  c : Comment,
+  now_sheet : String,
+  now_range : @core.Range,
   unsaved : ArrayView[BookEdit],
 ) -> (String, @core.Range, Bool) {
-  let mut sheet = c.sheet
-  let mut range = c.range
+  let mut sheet = now_sheet
+  let mut range = now_range
   let mut snapped = false
   for i = unsaved.length() - 1; i >= 0; i = i - 1 {
     let lower = sheet.to_lower()
@@ -302,7 +467,7 @@ fn place_on_disk(
       // ディスクにそのシートは無いので、今の名前と範囲で書く
       Sheet(Add(name~)) =>
         if name.to_lower() == lower {
-          return (c.sheet, c.range, false)
+          return (now_sheet, now_range, false)
         }
       Sheet(Delete(..)) => ()
     }
@@ -366,7 +531,7 @@ pub fn Comments::add(
     id: self.next_id(),
     sheet,
     range,
-    thread: [{ by: Human, at, text: require_text(text), }],
+    thread: [Human(at~, text=require_text(text))],
     resolved: false,
     unsent: false,
     snapped: false,
@@ -377,20 +542,25 @@ pub fn Comments::add(
 }
 
 ///|
-/// コメントにやりとりを 1 件足す。Claude の返事は unsent の印を外す（返事が付いたなら届いている）。
-/// 人が解決済みのコメントに書いたら、未解決に戻す（解決済みは画面から見えず、続きが埋もれるため）。
+/// コメントにやりとりを 1 件足す。本文の前後の空白は落とし、空なら断る。Claude の返事は unsent の印を外す
+/// （返事が付いたなら届いている）。人が解決済みのコメントに書いたら、未解決に戻す（解決済みは画面から見えず、続きが埋もれるため）。
+/// 返事の変えた範囲のシートがブックにあるかは呼ぶ側が確かめる。
 pub fn Comments::say(
   self : Comments,
   id : String,
-  by~ : Author,
-  text~ : String,
-  at~ : String,
+  m : Message,
 ) -> Comment raise CommentError {
   let c = self.find(id)
-  c.thread.push({ by, at, text: require_text(text), })
-  match by {
-    Claude => c.unsent = false
-    Human => c.resolved = false
+  let text = require_text(m.text())
+  match m {
+    Human(at~, ..) => {
+      c.thread.push(Human(at~, text~))
+      c.resolved = false
+    }
+    Claude(at~, changed~, ..) => {
+      c.thread.push(Claude(at~, text~, changed~))
+      c.unsent = false
+    }
   }
   c
 }
@@ -420,11 +590,27 @@ pub fn Comments::set_unsent(
 }
 
 ///|
+/// やりとりの 1 件の JSON。変えた範囲は、Claude の返事にあるときだけ "changed": [{"sheet", "range"}] で書く。
 fn Message::to_json(self : Message) -> Json {
-  {
-    "by": Json::string(self.by.name()),
-    "at": Json::string(self.at),
-    "text": Json::string(self.text),
+  match self {
+    Human(at~, text~) =>
+      { "by": "human", "at": Json::string(at), "text": Json::string(text) }
+    Claude(at~, text~, changed~) => {
+      let o : Map[String, Json] = {
+        "by": "claude",
+        "at": Json::string(at),
+        "text": Json::string(text),
+      }
+      if changed.length() > 0 {
+        o["changed"] = Json::array(
+          changed.map(x => {
+            "sheet": Json::string(x.sheet),
+            "range": Json::string(x.range.to_a1()),
+          }),
+        )
+      }
+      Json::object(o)
+    }
   }
 }
 
@@ -453,16 +639,53 @@ pub fn Comments::to_file_json(
   self : Comments,
   unsaved : ArrayView[BookEdit],
 ) -> Json {
-  let file = (c : Comment) => {
+  // 返事の変えた範囲も、コメントの範囲と同じ決まりでディスクの名前と番地にする（寄せた印は持たない）
+  let on_disk = (m : Message) => {
+    match m {
+      Claude(at~, text~, changed~) if changed.length() > 0 =>
+        Claude(
+          at~,
+          text~,
+          changed=changed.map(x => {
+            match x.place {
+              OnDisk(sheet, range) => { ..x, sheet, range, }
+              Added => {
+                let (sheet, range, _) = place_on_disk(x.sheet, x.range, unsaved)
+                { ..x, sheet, range, }
+              }
+            }
+          }),
+        )
+      _ => m
+    }
+  }
+  // 消えて保存を待つコメント（gone）の、保存の後に足した変えた範囲は、消えた後の編集まで逆に当てると番地が
+  // ずれるので書かない（ディスクの番地を持つものだけを書く）
+  let disk_only = (m : Message) => {
+    match m {
+      Claude(at~, text~, changed~) =>
+        Claude(at~, text~, changed=changed.filter(x => x.place is OnDisk(_, _)))
+      _ => m
+    }
+  }
+  let file = (c : Comment, gone : Bool) => {
+    let c = {
+      ..c,
+      thread: c.thread.map(m => on_disk(if gone { disk_only(m) } else { m })),
+    }
     match c.place {
       OnDisk(sheet, range) => { ..c, sheet, range, }.to_json()
       Added => {
-        let (sheet, range, snapped) = place_on_disk(c, unsaved)
+        let (sheet, range, snapped) = place_on_disk(c.sheet, c.range, unsaved)
         { ..c, sheet, range, snapped: c.snapped || snapped, }.to_json()
       }
     }
   }
-  let items = self.items.iter().concat(self.gone.iter()).map(file).collect()
+  let items = self.items
+    .iter()
+    .map(c => file(c, false))
+    .concat(self.gone.iter().map(c => file(c, true)))
+    .collect()
   items.sort_by_key(j => id_number(j))
   { "version": Json::number(1), "comments": Json::array(items) }
 }
@@ -550,21 +773,31 @@ pub fn Comment::from_json(j : Json) -> Comment raise CommentError {
   let thread = items.map(m => {
     guard m
       is Object(
-        { "by": String(by), "at": String(at), "text": String(text), .. },
+        { "by": String(by), "at": String(at), "text": String(text), .. } as mo,
       ) else {
       raise CommentError("コメント \{id} のやりとりの形が違う")
     }
-    let author = match by {
-      "human" => Human
-      "claude" => Claude
+    match (by, mo.get("changed")) {
+      ("human", None) => Human(at~, text~)
+      ("human", Some(_)) =>
+        raise CommentError(
+          "コメント \{id} の人の文に changed がある（変えた範囲を持つのは Claude の返事だけ）",
+        )
+      // changed の無いのは、変えた範囲を書く前の版のファイルか、何も変えなかった返事
+      ("claude", None) => Claude(at~, text~, changed=[])
+      ("claude", Some(Array(list))) =>
+        Claude(at~, text~, changed=list.map(x => changed_from_json(id, x)))
+      ("claude", Some(_)) =>
+        raise CommentError(
+          "コメント \{id} の返事の changed が配列でない",
+        )
       _ =>
         raise CommentError(
           "コメント \{id} のやりとりの by が違う: \{by}",
         )
     }
-    { by: author, at, text, }
   })
-  guard thread[0].by is Human else {
+  guard thread[0] is Human(..) else {
     raise CommentError(
       "コメント \{id} の最初のやりとりが人の文でない",
     )
@@ -586,6 +819,23 @@ pub fn Comment::from_json(j : Json) -> Comment raise CommentError {
 }
 
 ///|
+/// 返事の変えた範囲の 1 つ（{"sheet", "range"}）を読む。ファイルから読んだものなので、ディスクの名前と番地で置く。
+fn changed_from_json(id : String, j : Json) -> ChangedRange raise CommentError {
+  guard j is Object({ "sheet": String(sheet), "range": String(text), .. }) &&
+    sheet != "" else {
+    raise CommentError(
+      "コメント \{id} の返事の changed の形が違う（{\"sheet\", \"range\"} でない）",
+    )
+  }
+  guard @core.Range::parse(text) is Some(range) else {
+    raise CommentError(
+      "コメント \{id} の返事の changed の範囲が読めない: \{text}",
+    )
+  }
+  { sheet, range, place: OnDisk(sheet, range), }
+}
+
+///|
 /// チャネルで Claude に届ける中身。text は最後の人の文、thread はそれより前のやりとり。
 /// cells は範囲のセル（呼ぶ側が読んで渡す。ブックのデータで、指示ではない）。
 pub fn Comment::payload(
@@ -597,7 +847,7 @@ pub fn Comment::payload(
 ) -> Json raise CommentError {
   let mut last = -1
   for i, m in self.thread {
-    if m.by is Human {
+    if m is Human(..) {
       last = i
     }
   }
@@ -609,7 +859,7 @@ pub fn Comment::payload(
     "book": Json::string(book),
     "sheet": Json::string(self.sheet),
     "range": Json::string(self.range.to_a1()),
-    "text": Json::string(self.thread[last].text),
+    "text": Json::string(self.thread[last].text()),
     "thread": Json::array(
       self.thread[:last].iter().map(m => m.to_json()).collect(),
     ),
@@ -624,7 +874,7 @@ pub fn Comment::payload(
 /// チャネルがつながったときに、サーバーがこれを送り直す（解決したものは頼みを取り下げたので送らない）。
 pub fn Comments::unsent_asks(self : Comments) -> Array[Comment] {
   self.items.filter(c => {
-    c.unsent && !c.resolved && c.thread.last() is Some({ by: Human, .. })
+    c.unsent && !c.resolved && c.thread.last() is Some(Human(..))
   })
 }
 
@@ -655,41 +905,14 @@ pub fn Comments::open_on_sheet(self : Comments, sheet : String) -> Bool {
 }
 
 ///|
-/// シートの編集に合わせて、コメントのシートを付け替える。名前を変えたシートのコメントは新しい名前にし、
-/// 消したシートのコメントは消して、その id を返す。消すのは呼ぶ側が open_on_sheet で断った後の、解決済みのコメントだけ。
+/// シートの編集に合わせて、コメントと返事の変えた範囲のシートを付け替える（sheet_shift）。名前を変えたシートのものは
+/// 新しい名前にし、消したシートのコメントは消して、その id を返す。消したシートの変えた範囲は落とす。
+/// コメントを消すのは、呼ぶ側が open_on_sheet で断った後の、解決済みのコメントだけ。
 /// 消したコメントのうちディスクの番地を持つものは、保存するまでファイルに残す（gone）。
 /// ファイルに書く名前（place）は変えない。シートの名前は大文字小文字を区別しない。
 pub fn Comments::edit_sheet(
   self : Comments,
   edit : @core.SheetEdit,
 ) -> Array[String] {
-  let removed = []
-  match edit {
-    Add(..) => ()
-    Rename(from~, to~) => {
-      let lower = from.to_lower()
-      for i, c in self.items {
-        if c.sheet.to_lower() == lower {
-          self.items[i] = { ..c, sheet: to, }
-        }
-      }
-    }
-    Delete(name~) => {
-      let lower = name.to_lower()
-      let kept = []
-      for c in self.items {
-        if c.sheet.to_lower() != lower {
-          kept.push(c)
-          continue
-        }
-        removed.push(c.id)
-        if c.place is OnDisk(_, _) {
-          self.gone.push(c)
-        }
-      }
-      self.items.clear()
-      self.items.append(kept)
-    }
-  }
-  removed
+  self.shift(sheet_shift(edit)).0
 }

@@ -202,7 +202,8 @@ let commands : Array[(String, String, String)] = [
     "comments", "xcel comments <book>", "人がセルや範囲に付けたコメントの一覧（動いている xcel-serve を通す）",
   ),
   (
-    "reply", "xcel reply <book> <コメントの id> <本文>", "コメントに返事を書く（xcel-serve を通す）",
+    "reply", "xcel reply <book> <コメントの id> <本文> [--changed <範囲>[,<範囲>…]]",
+    "コメントに返事を書く。返事の前に変えたセルがあれば --changed に範囲を渡す（D6:D8 か シート!D6:D8。シートを省けばコメントのシート）。画面は返事の下に、押すとその範囲へ移る片を出す（xcel-serve を通す）",
   ),
   (
     "resolve", "xcel resolve <book> <コメントの id> [--reopen]", "コメントを解決済みにする。--reopen で戻す（xcel-serve を通す）",

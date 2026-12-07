@@ -331,43 +331,63 @@ test "newly_replied: 返事ありに変わったときだけ。新しく来た�
 }
 
 ///|
-test "model: 一番上の書く欄は、一覧でもやりとりでも、選んでいる範囲と置き場（<ブック>.xcel.json）を持つ" {
+test "書く枠: 開いた範囲を宛先にし、閉じた書きかけは同じ範囲で開き直すと戻る" {
   let p = CommentPanel::new()
   p.load = Loaded
-  // やりとりは選んでいる範囲（C3）と別の範囲のコメント。欄の宛先はやりとりの範囲でなく選んでいる範囲
-  p.book.put(comment_on("c1", "S", "A1", ["human"], false, false))
-  let cases : Array[(String, PanelView, String, Json)] = [
-    (
-      "一覧",
-      List,
-      "b.xlsx",
-      { "sheet": "S", "range": "C3", "store": "b.xlsx.xcel.json" },
-    ),
-    (
-      "やりとり",
-      Thread("c1"),
-      "b.xlsx",
-      { "sheet": "S", "range": "C3", "store": "b.xlsx.xcel.json" },
-    ),
-    (
-      "ファイルを開いていなければ置き場は空",
-      List,
-      "",
-      { "sheet": "S", "range": "C3", "store": "" },
-    ),
-  ]
-  for c in cases {
-    p.view = c.1
-    guard p.model({ ..around_at(2, 2), file: c.2, }, open=true)
-      is Object({ "new": got, .. }) else {
-      fail("new が無い: \{c.0}")
+  let compose = (file : String) => {
+    guard p.model({ ..around_at(2, 2), file, }, open=false)
+      is Object({ "compose": got, .. }) else {
+      fail("compose が無い")
     }
-    assert_eq(got, c.3, msg=c.0)
+    got
+  }
+  let a1 : ComposeAt = { sheet: "S", range: @core.Range::parse("A1").unwrap(), }
+  let d4 : ComposeAt = { sheet: "S", range: @core.Range::parse("D4").unwrap(), }
+  assert_eq(compose("b.xlsx"), Json::null(), msg="閉じている")
+  // 宛先は開いたときの範囲で、いま選んでいる C3（around_at）ではない
+  p.open_compose(a1)
+  assert_eq(
+    compose("b.xlsx"),
+    {
+      "key": "S!A1",
+      "sheet": "S",
+      "range": "A1",
+      "store": "b.xlsx.xcel.json",
+      "draft": "",
+    },
+    msg="開いた",
+  )
+  assert_eq(p.close_compose("A1 を見て"), true)
+  p.open_compose(d4)
+  assert_eq(draft_of(compose("")), "", msg="ほかの範囲には戻さない")
+  assert_eq(p.close_compose(" "), true)
+  p.open_compose(a1)
+  assert_eq(draft_of(compose("")), "A1 を見て", msg="同じ範囲で戻す")
+  // 送っている間は閉じない。送れなかった理由は閉じると消える
+  p.sending = Some(NewComment)
+  assert_eq(p.close_compose("x"), false)
+  p.sending = None
+  p.send_error = Some((NewComment, "つながっていない"))
+  assert_eq(p.close_compose("A1 を見て"), true)
+  assert_eq(p.send_error, None)
+  // 送れたら書きかけを消す
+  p.open_compose(a1)
+  p.compose_sent(a1)
+  assert_eq(p.compose, None)
+  p.open_compose(a1)
+  assert_eq(draft_of(compose("")), "", msg="送れた後は空")
+}
+
+///|
+fn draft_of(j : Json) -> String {
+  match j {
+    Object({ "draft": String(d), .. }) => d
+    _ => "（compose が無い）"
   }
 }
 
 ///|
-test "model: 送れなかった理由は、一番上の欄から送ったものはその欄に、ほかは出しているビューに出す" {
+test "model: 送れなかった理由は、書く枠から送ったものはその枠に、ほかは出しているビューに出す" {
   let cases : Array[(Sending, Json)] = [
     (NewComment, { "at": "new", "text": "x" }),
     (Reply, { "at": "view", "text": "x" }),
@@ -384,6 +404,49 @@ test "model: 送れなかった理由は、一番上の欄から送ったもの�
     }
     assert_eq(got, c.1, msg=c.0.key())
   }
+}
+
+///|
+test "thread_model: Claude の返事の変えた範囲を、押すと移る片にする" {
+  let c = @comment.Comments::new()
+  let _ = c.add(
+    sheet="S",
+    range=@core.Range::parse("A1").unwrap(),
+    text="直して",
+    at="t1",
+  )
+  let _ = c.say(
+    "c1",
+    Claude(at="t2", text="直した", changed=[
+      @comment.ChangedRange::new("S", @core.Range::parse("D6:D8").unwrap()),
+      @comment.ChangedRange::new("Two Sheet", @core.Range::parse("A1").unwrap()),
+    ]),
+  )
+  let _ = c.say("c1", Claude(at="t3", text="ほか", changed=[]))
+  guard thread_model(
+      c.get("c1").unwrap(),
+      "2026-12-06",
+      ["S", "Two Sheet"],
+      None,
+    )
+    is Object({ "messages": Array(ms), .. }) else {
+    fail("messages が無い")
+  }
+  let changed = ms.map(m => {
+    match m {
+      Object({ "changed": got, .. }) => got
+      _ => Json::null()
+    }
+  })
+  assert_eq(changed, [
+    Json::null(),
+    [
+      // S は列の名前に読めるので、式と同じく引用する（@formula.quoted_sheet_name）
+      { "text": "D6:D8", "go": "'S'!D6:D8" },
+      { "text": "Two Sheet!A1", "go": "'Two Sheet'!A1" },
+    ],
+    Json::null(),
+  ])
 }
 
 ///|
@@ -407,7 +470,7 @@ test "keeps_undo: 解決の帯は、その帯の「元に戻す」だけが残�
 }
 
 ///|
-test "empty_list: コメントが 1 件も無ければ何が書けるかを、絞り込みで 0 件なら何が無いかを出し、書く入口は出さない" {
+test "empty_list: 何が無いかだけを出し、書き方の説明と書く入口は出さない" {
   // (名前, ブックの件数, 出す件数, 解決済みを見ているか, 文)
   let cases : Array[(String, Int32, Int32, Bool, Json?)] = [
     (
@@ -415,10 +478,7 @@ test "empty_list: コメントが 1 件も無ければ何が書けるかを、�
       0,
       0,
       false,
-      Some({
-        "title": "コメントはまだ無い",
-        "text": "セルや範囲に書いたコメントは、送ると Claude Code に届き、返事がここに付く",
-      }),
+      Some({ "text": "コメントはまだ無い" }),
     ),
     (
       "未解決が無い",

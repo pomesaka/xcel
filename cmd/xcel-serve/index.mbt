@@ -17,6 +17,11 @@ const INDEX_HEAD : String =
 /// テーマの後ろの CSS と、本体。帯とコメントのパネルは ui-design の token（theme.mbt）で組む。
 /// コメントのパネルの組み立ては、ui-design の案（格子の右に並ぶパネル）のモックを写した。DOM は web/dom_comments.mbt が描く。
 const INDEX_TAIL : String =
+  #|  /* xcel が luma のテーマから変える token。theme/ は ui-design の写しで写し直すと上書きされるので、ここで上書きする。
+  #|   * secondary: luma の値は card と 1.10:1（暗）、1.20:1（明）で、パネルの secondary のボタンが面に沈む。
+  #|   * card と 1.53:1、文字と 6.44:1（暗）、card と 1.43:1、文字と 9.30:1（明）にした。FIXME: ui-design の luma に返す */
+  #|  [data-theme="luma-light"] { --secondary: #c2d8c5; }
+  #|  [data-theme="luma-dark"] { --secondary: #38594c; }
   #|  html, body { margin: 0; height: 100%; }
   #|  body { background: var(--background); color: var(--foreground);
   #|    font: var(--text-action)/var(--text-action-line-height) var(--font-control); }
@@ -280,14 +285,24 @@ const INDEX_TAIL : String =
   #|    border-bottom: 1px solid var(--border); min-height: var(--control-hit-size); }
   #|  .panel-head.back-head { padding-left: var(--space-1); }
   #|  #view-list .panel-head { align-items: flex-start; }
-  #|  /* 一番上の書く欄。いま出しているビューの見出しの下に置き（dom_comments.mbt が移す）、下の一覧ややりとりと線で分ける */
-  #|  #new-form { border-top: 0; border-bottom: 1px solid var(--border); flex: none; }
-  #|  #new-form textarea { min-height: 3.25rem; }
-  #|  /* 置き場の断りは、欄に文を書き始めたら（送る前に）出し、空の間は一覧とやりとりの場所を空ける。
-  #|   * focus で出し入れすると、欄から一覧の行を押したときに blur で行が動き、押した所がずれる */
-  #|  #new-form:not(.has-text) .store { display: none; }
-  #|  #new-form label .range { font-variant-numeric: tabular-nums; }
-  #|  #new-form label .sheetname { margin-left: var(--space-1); color: var(--reading-secondary); font-weight: var(--weight-body); }
+  #|  #list-title { flex: 1; margin: 0; padding: var(--space-1) 0; font: var(--weight-heading) var(--text-section)/var(--text-section-line-height) var(--font-heading); }
+  #|  #list-title[hidden], #view-list .filters[hidden] { display: none; }
+  #|  /* セルの横に浮く書く枠（dom_comments.mbt の place_compose が置く）。背景の格子は押せるままの panel で、modal にしない。
+  #|   * 下から出るパネル（4）より上に置く */
+  #|  #compose { position: fixed; z-index: 5; box-sizing: border-box; width: min(20rem, calc(100vw - 2 * var(--space-2))); border: 1px solid var(--border); border-radius: var(--radius-card);
+  #|    padding: var(--space-2) var(--space-3) var(--space-3); background: var(--popover); color: var(--popover-foreground); box-shadow: var(--shadow-md); }
+  #|  #compose .compose-head { display: flex; align-items: center; gap: var(--space-2); }
+  #|  #compose .compose-head label { flex: 1; min-width: 0; }
+  #|  #compose textarea { min-height: 4.5rem; background: var(--background); color: var(--foreground); }
+  #|  /* 置き場の断りは、欄に文を書き始めたら（送る前に）出す */
+  #|  #compose:not(.has-text) .store { display: none; }
+  #|  #new-error:empty { display: none; }
+  #|  #compose label .range { font-variant-numeric: tabular-nums; }
+  #|  #compose label .sheetname { margin-left: var(--space-1); color: var(--reading-secondary); font-weight: var(--weight-body); }
+  #|  /* 選んだ範囲の角の、書く枠を開くボタン。格子の上に置くので、コメントのパネルより下 */
+  #|  #compose-corner { position: fixed; z-index: 2; width: var(--space-6); height: var(--space-6); padding: 0; border-color: var(--border); box-shadow: var(--shadow-sm); }
+  #|  #compose-corner .ico { font-size: var(--icon-size-action); }
+  #|  #compose-corner[hidden] { display: none; }
   #|  .store { margin: 0; color: var(--reading-secondary); font: var(--weight-body) var(--text-caption)/var(--text-caption-line-height) var(--font-control); overflow-wrap: anywhere; }
   #|  .store:empty { display: none; }
   #|  #note-card { position: fixed; z-index: 1; /* 読むだけの札なので、検索の面、コメントのパネル、打っている欄より下 */ box-sizing: border-box; width: min(18rem, calc(100vw - 2 * var(--space-2))); max-height: 40vh; overflow: auto;
@@ -386,6 +401,12 @@ const INDEX_TAIL : String =
   #|  /* 文の行の高さを変えずに、押せる大きさを control-hit-size まで広げる（下線の番地は文字の大きさしかない） */
   #|  .text .ref { position: relative; }
   #|  .text .ref::after { content: ""; position: absolute; left: 50%; top: 50%; width: max(100%, var(--control-hit-size)); height: var(--control-hit-size); transform: translate(-50%, -50%); }
+  #|  /* Claude が返事の前に変えた範囲。押すとそこへ移る */
+  #|  .changed { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); }
+  #|  .changed-label { color: var(--reading-secondary); font: var(--weight-body) var(--text-caption)/var(--text-caption-line-height) var(--font-control); }
+  #|  .changed ul { display: contents; list-style: none; }
+  #|  .changed-ref { font-variant-numeric: tabular-nums; }
+  #|  .btn[aria-disabled="true"] { opacity: var(--disabled-opacity); cursor: default; }
   #|  .resolved-line { display: flex; align-items: center; gap: var(--space-2); padding: 0 var(--space-4) var(--space-4); }
   #|  .composer { display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-3) var(--space-4); border-top: 1px solid var(--border); }
   #|  .composer .msgbox { margin: 0; }
@@ -403,10 +424,9 @@ const INDEX_TAIL : String =
   #|  #reply-unsent .msgbox { margin: 0; }
   #|  /* 狭い幅の下から出るシートでは、下に留めた書く欄がやりとりを覆わないよう、送るを書く欄の横に置いて低くする */
   #|  @media (max-width: 639px) {
-  #|    #reply-form, #new-form { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; column-gap: var(--space-2); }
-  #|    #reply-form > #reply-error, #reply-form > label, #new-form > #new-error, #new-form > label { grid-column: 1 / -1; }
-  #|    #new-form > .store { grid-column: 1 / -1; order: 1; }
-  #|    #reply-form textarea, #new-form textarea { height: 3.5rem; min-height: var(--control-hit-size); max-height: 25dvh; }
+  #|    #reply-form { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; column-gap: var(--space-2); }
+  #|    #reply-form > #reply-error, #reply-form > label { grid-column: 1 / -1; }
+  #|    #reply-form textarea { height: 3.5rem; min-height: var(--control-hit-size); max-height: 25dvh; }
   #|  }
   #|  /* 書式の帯。数式バー（#bar）の右端に置き、帯の高さを増やさない。数式バーの入力欄（明るい面）より弱く見せるため、
   #|   * 面を持たない ghost のボタンを header-muted-foreground で描き、効いている書式だけ header-accent の面にする。
@@ -562,6 +582,14 @@ const INDEX_TAIL : String =
   #|</div></div></div></header><div id="notice" role="group" aria-label="ほかの書き手の変更" hidden><span id="notice-text"></span><button id="notice-go" class="band-btn" type="button"></button><button id="notice-close" class="band-btn" type="button" aria-label="知らせを閉じる"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button></div><div id="status" hidden><p id="status-text" role="alert"></p><button id="status-close" type="button" aria-label="断りを閉じる"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button></div>
   #|<div id="scroller" data-theme="luma-light" role="tabpanel" tabindex="-1"><div id="spacer"></div></div><canvas id="grid"></canvas>
   #|<div id="note-card" role="note" aria-label="Excel のメモ" hidden></div>
+  #|<button id="compose-corner" class="btn secondary" type="button" aria-label="選んだ範囲にコメントを書く" aria-keyshortcuts="Meta+Alt+M Control+Alt+M" title="コメントを書く（⌘⌥M）" hidden></button>
+  #|<form class="composer" id="compose" role="dialog" aria-labelledby="new-label" hidden>
+  #|  <div class="compose-head"><label for="new-text" id="new-label"></label><button class="btn ghost icon" id="compose-close" type="button" aria-label="閉じる（書きかけは残る）"></button></div>
+  #|  <div id="new-error"></div>
+  #|  <textarea id="new-text" rows="3" aria-keyshortcuts="Meta+Enter Control+Enter" aria-describedby="new-store"></textarea>
+  #|  <p class="store" id="new-store"></p>
+  #|  <div class="actions"><button class="btn primary" type="submit" id="new-send">送る</button></div>
+  #|</form>
   #|<div id="editor-clip"><textarea id="editor" rows="1" wrap="off" autocomplete="off" spellcheck="false"></textarea></div>
   #|<div id="find" role="search" aria-label="検索と置換" hidden><div class="find-row"><button id="find-mode" class="btn ghost icon find-icon" type="button" aria-controls="find-replace-row" aria-expanded="false" aria-label="置換を出す" aria-keyshortcuts="Control+H Meta+H" title="置換（Ctrl+H）"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg></button><input id="find-q" class="find-field" type="search" aria-label="探す文字" placeholder="検索" autocomplete="off" spellcheck="false" aria-keyshortcuts="Meta+F Control+F"><span id="find-count" class="find-count" aria-live="polite"></span><button id="find-prev" class="btn ghost icon find-icon" type="button" aria-label="前を探す" title="前（Shift+Enter）"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m18 15-6-6-6 6"/></svg></button><button id="find-next" class="btn ghost icon find-icon" type="button" aria-label="次を探す" title="次（Enter）"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button><button id="find-close" class="btn ghost icon find-icon" type="button" aria-label="閉じる" title="閉じる（Esc）"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button></div><div class="find-opts"><div class="seg" id="find-in" role="radiogroup" aria-label="探す対象"><button type="button" role="radio" data-in="values" aria-checked="true">値</button><button type="button" role="radio" data-in="formulas" aria-checked="false">式</button></div><button id="find-case" class="toggle" type="button" aria-pressed="false"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>大文字と小文字を区別</button><button id="find-whole" class="toggle" type="button" aria-pressed="false"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>セル全体</button></div><div class="find-row" id="find-replace-row" hidden><input id="find-with" class="find-field" aria-label="置き換える文字" placeholder="置換後の文字" autocomplete="off" spellcheck="false"><button id="find-replace" class="btn secondary" type="button" title="選んだセルを置換して次へ（Enter）">置換</button><button id="find-replace-all" class="btn secondary" type="button">すべて置換</button></div></div>
   #|<button id="dd-btn" type="button" tabindex="-1" aria-label="選択肢を開く" aria-haspopup="listbox" aria-controls="dd-list" aria-expanded="false" aria-keyshortcuts="Alt+ArrowDown" title="選択肢（Alt+↓）" hidden><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M1 3h8L5 8z" fill="currentColor"/></svg></button>
@@ -580,6 +608,7 @@ const INDEX_TAIL : String =
   #|  <div id="panel-banner"></div>
   #|  <section id="view-list" class="view" aria-label="コメントの一覧">
   #|    <div class="panel-head">
+  #|      <h2 id="list-title" hidden>コメント</h2>
   #|      <div class="filters">
   #|        <div class="seg" role="radiogroup" aria-label="状態で絞り込む" id="seg"></div>
   #|        <button class="toggle" id="this-sheet" type="button" aria-pressed="false"></button>
@@ -607,13 +636,6 @@ const INDEX_TAIL : String =
   #|      </form>
   #|    </div>
   #|  </section>
-  #|  <form class="composer" id="new-form" aria-label="新しいコメント">
-  #|    <div id="new-error"></div>
-  #|    <label for="new-text" id="new-label"></label>
-  #|    <textarea id="new-text" rows="2" aria-keyshortcuts="Meta+Enter Control+Enter" aria-describedby="new-store"></textarea>
-  #|    <p class="store" id="new-store"></p>
-  #|    <div class="actions"><button class="btn primary" type="submit" id="new-send">送る</button></div>
-  #|  </form>
   #|</aside>
   #|<div class="sr-only" aria-live="polite" id="live-polite"></div>
   #|<div class="sr-only" aria-live="assertive" id="live-assertive"></div>
