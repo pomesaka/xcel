@@ -260,9 +260,9 @@ curl -s -o /dev/null -w '%{http_code}\n' -H "x-xcel-token: $(cat ~/.cache/xcel/t
 `make_comment_book.py` の `cb.xlsx` を、チャネル無しで開く。コメントは c1 One B2:C3 返事あり、c2 One B3 返事待ち（B3 は c1 と重なる）、c3 One E8 届いていない、c4 Two A1 解決済み、c5 Two C4 返事あり。送った本文は、開く前に `run-code 'async page => { await page.addInitScript(() => { const f = window.fetch; window.__posts = []; window.fetch = (u, o) => { if (o && o.method === "POST") window.__posts.push([String(u), o.body]); return f(u, o); }; }); }'` を張って `reload` し、`window.__posts` で読む。
 
 - 帯の `#comments-toggle` に返事あり 2、届いていない 1。C2、B3（白抜き）、E8 の左上の角に横に長い 4 分の 1 の楕円の印があり、Two の A1 には無い。印は左揃えの文字の頭に掛からない（canvas の画素を色で分け、印と文字の画素が接しないかを dpr 1 と 2 で数える）
-- B2:C3 を選んで `press Meta+Alt+KeyM` で `#view-new` が開く。D4 を選び直すと `#new-title` が D4 になる。`#new-text` に打って `Meta+Enter` で、`/api/comments` の本文の range が D4、やりとりに「届いていない」と「送り直す」、帯の届いていないが 2。「送り直す」の本文は `{"id","text":""}`
+- パネルを開くと、一覧でもやりとりでも、いま出しているビューの見出しのすぐ下に書く欄 `#new-form` がある。B2:C3 を選んで `press Meta+Alt+KeyM` で `#new-text` に focus が移る。D4 を選び直すと `#new-label` が「D4 One に書く」になる（やりとりを開いているときは「に新しく書く」で、「送る」は控えめの secondary）。`#new-text` に打って `Meta+Enter` で、`/api/comments` の本文の range が D4、やりとりに「届いていない」と「送り直す」、帯の届いていないが 2。「送り直す」の本文は `{"id","text":""}`
 - `XCEL_PORT=<port> xcel reply cb.xlsx <id> <文>` で、開いているやりとりに返事が出て、帯が変わる。一覧（`#list [data-id]`）の並びは変わらない
-- コメントのある一覧でも、頭の `.list-new` に「〈選んだ範囲〉にコメントを書く」が出て、押すと `#view-new` が開く。帯の `#comments-toggle` の `title` は `aria-label` と同じ文。右クリックの「コメントを書く」には ⌘⌥M が添えてある
+- 一覧の空の案内（コメントが 1 件も無い、絞り込みで 0 件）には書くボタンが無い。帯の `#comments-toggle` の `title` は `aria-label` と同じ文。右クリックの「コメントを書く」には ⌘⌥M が添えてある
 - 1 件のセル（E8）でアドレスの右の `#cell-comment` に状態が出て、押すとやりとり。2 件のセル（B3）は「2件」で、押すと「このシートだけ」の一覧
 - やりとりの「解決にする」で一覧に戻り、`#undo` に「〈範囲〉を解決にした 元に戻す」、印が消える。「元に戻す」で `{"id","reopen":true}` が送られ、印が戻る。一覧から Two のコメントを押すと、タブが Two に替わる
 - 編集中の `Meta+Alt+KeyM` と `Meta+Alt+Shift+KeyM` は何もしない。`Control+Alt+KeyM` は開く

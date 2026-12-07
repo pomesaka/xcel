@@ -120,12 +120,12 @@ extern "js" fn stroke_dashed(
 ///|
 /// パネルの静かな部品（ボタン、書く欄、キー）に操作をつなぐ。最初に 1 回だけ呼ぶ。
 /// on_action(kind, arg) の kind と arg:
-/// - toggle、close、esc、back、this_sheet、new、cancel_new、cell、reload、undo_close: arg は空
+/// - toggle、close、esc、back、this_sheet、new、cell、reload、undo_close: arg は空
 /// - open、resend、resolve、reopen: arg はコメントの id
 /// - go: arg は Claude の文の中の番地の行き先（`'シート'!範囲`）
 /// - filter: arg は open か resolved
 /// - send_new、send_reply: arg は書いた文（前後の空白を落とし、空なら送らない）
-/// Cmd+Option+M（Ctrl+Alt+M）は、どこに focus があっても new にする（Option で e.key が変わるので e.code で見る）。
+/// Cmd+Option+M（Ctrl+Alt+M）は、どこに focus があっても new（一番上の書く欄へ focus を移す）にする（Option で e.key が変わるので e.code で見る）。
 extern "js" fn setup_comment_panel(
   on_action : (String, String) -> Unit,
 ) -> Unit =
@@ -140,7 +140,6 @@ extern "js" fn setup_comment_panel(
   #|  $("back").onclick = () => on_action("back", "");
   #|  $("this-sheet").onclick = () => on_action("this_sheet", "");
   #|  $("cell-comment").onclick = () => on_action("cell", "");
-  #|  $("new-cancel").onclick = () => on_action("cancel_new", "");
   #|  const submit = (form, ta, kind) => $(form).addEventListener("submit", (e) => {
   #|    e.preventDefault();
   #|    const text = $(ta).value.trim();
@@ -148,6 +147,10 @@ extern "js" fn setup_comment_panel(
   #|    on_action(kind, text);
   #|  });
   #|  submit("new-form", "new-text", "send_new");
+  #|  // 置き場の断りは、欄に文がある間だけ出す（CSS の #new-form.has-text）
+  #|  const hasText = () => $("new-form").classList.toggle("has-text", $("new-text").value.trim() !== "");
+  #|  window.__xcelNewHasText = hasText;
+  #|  $("new-text").addEventListener("input", hasText);
   #|  submit("reply-form", "reply-text", "send_reply");
   #|  for (const id of ["new-text", "reply-text"]) $(id).addEventListener("keydown", (e) => {
   #|    if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && !e.isComposing) { e.preventDefault(); e.target.form.requestSubmit(); }
@@ -227,8 +230,9 @@ extern "js" fn render_comment_panel(
   #|  $("comments").hidden = !m.open;
   #|  $("panel-banner").replaceChildren(m.connected ? "" : msgbox("error", "返事を受け取れていない",
   #|    ["xcel-serve との接続が切れている。ターミナルで ", h("code", {}, "xcel-serve <ブック>"), " を起動し直すと、自動でつなぎ直し、届いていた返事も出す。"]));
-  #|  for (const v of ["list", "thread", "new"]) $("view-" + v).hidden = v !== m.view;
-  #|  const sendErr = (kind) => m.send_error != null && m.sending === "" ? msgbox("error", "送れなかった", m.send_error) : "";
+  #|  for (const v of ["list", "thread"]) $("view-" + v).hidden = v !== m.view;
+  #|  // 送れなかった理由は、MoonBit が決めた所（send_error.at）にだけ出す
+  #|  const sendErr = (at) => m.send_error != null && m.sending === "" && m.send_error.at === at ? msgbox("error", "送れなかった", m.send_error.text) : "";
   #|  const busy = (btn, on, label) => { btn.replaceChildren(...(on ? [h("span", { class: "spinner" }), label] : [label])); if (on) btn.setAttribute("aria-busy", "true"); else btn.removeAttribute("aria-busy"); };
   #|
   #|  if (m.view === "list") {
@@ -243,7 +247,7 @@ extern "js" fn render_comment_panel(
   #|    $("this-sheet").replaceChildren(icon("check"), "このシートだけ");
   #|    $("this-sheet").setAttribute("aria-pressed", String(L.this_sheet));
   #|    // 一覧で送れなかったこと（元に戻すの失敗）は、一覧の上に出す
-  #|    $("undo").replaceChildren(sendErr(), L.undo ? msgbox("info", `${L.undo.range} を解決にした`, null, [
+  #|    $("undo").replaceChildren(sendErr("view"), L.undo ? msgbox("info", `${L.undo.range} を解決にした`, null, [
   #|      h("button", { class: "btn secondary", type: "button", onclick: () => act("reopen", L.undo.id) }, "元に戻す"),
   #|      h("button", { class: "btn ghost icon", type: "button", "aria-label": "閉じる", onclick: () => act("undo_close", "") }, icon("x"))]) : "");
   #|    const list = $("list");
@@ -252,12 +256,8 @@ extern "js" fn render_comment_panel(
   #|    else if (L.state === "error") list.replaceChildren(msgbox("error", "コメントを読み込めなかった", L.error,
   #|      [h("button", { class: "btn primary", type: "button", onclick: () => act("reload", "") }, "読み込み直す")], true));
   #|    // 一覧に出すコメントが無いときの文は MoonBit が決める（comment_panel.mbt の empty_list）
-  #|    else if (L.empty) list.replaceChildren(h("div", { class: "empty" }, ...(L.empty.title ? [h("h3", {}, L.empty.title)] : []), h("p", {}, L.empty.text),
-  #|      ...(L.empty.write ? [h("button", { class: "btn secondary", type: "button", onclick: () => act("new", "") }, icon("comment"), L.empty.write)] : [])));
+  #|    else if (L.empty) list.replaceChildren(h("div", { class: "empty" }, ...(L.empty.title ? [h("h3", {}, L.empty.title)] : []), h("p", {}, L.empty.text)));
   #|    else list.replaceChildren(
-  #|      // コメントがあるときも、選んだ範囲に書く入口を一覧の頭に置く（右クリックと ⌘⌥M を知らなくても書ける）
-  #|      h("div", { class: "list-new" }, h("button", { class: "btn secondary", type: "button", onclick: () => act("new", "") },
-  #|        icon("comment"), `${L.new_range} にコメントを書く`)),
   #|      ...L.groups.flatMap((g) => [
   #|      g.sheet != null ? h("h3", { class: "group-name" }, g.sheet) : null,
   #|      h("ul", { class: "rows", "aria-label": g.sheet }, g.rows.map((r) => h("li", {},
@@ -292,18 +292,26 @@ extern "js" fn render_comment_panel(
   #|    $("reply-send").className = "btn " + (T.status === "unsent" ? "secondary" : "primary");
   #|    busy($("reply-send"), m.sending === "reply", "送る");
   #|    $("reply-text").readOnly = m.sending === "reply";
-  #|    $("reply-error").replaceChildren(sendErr());
+  #|    $("reply-error").replaceChildren(sendErr("view"));
   #|  }
-  #|  if (m.view === "new") {
-  #|    // Excel で開いた人にはコメントが見えないことを、書く前に知らせる
-  #|    $("new-store").textContent = m.new.store ? "コメントは xlsx に入らないので、取引先に渡すファイルには残らない" : "";
-  #|    $("new-title").replaceChildren(...titleKids(m.new.sheet, m.new.range));
-  #|    busy($("new-send"), m.sending === "new", "送る");
-  #|    $("new-text").readOnly = m.sending === "new";
-  #|    $("new-error").replaceChildren(sendErr());
-  #|  }
+  #|  // 一番上の書く欄。一覧でもやりとりでも、いま出しているビューの見出しのすぐ下に置き、選んでいる範囲を宛先にする。
+  #|  // 移すのはビューが変わったときだけ（打っている途中の欄を DOM から外すと focus が落ちる）
+  #|  const nf = $("new-form");
+  #|  // どのビューも見出し（.panel-head）を 1 つ持つ（index.mbt の #view-list と #view-thread）
+  #|  const head = $("view-" + m.view).querySelector(".panel-head");
+  #|  if (nf.previousElementSibling !== head) head.after(nf);
+  #|  // やりとりを開いているときは、下の返事の欄と見分けられるよう「新しく書く」と書く
+  #|  $("new-label").replaceChildren(...titleKids(m.new.sheet, m.new.range), m.view === "thread" ? " に新しく書く" : " に書く");
+  #|  // Excel で開いた人にはコメントが見えないことを、書く前に知らせる
+  #|  $("new-store").textContent = m.new.store ? "コメントは xlsx に入らないので、取引先に渡すファイルには残らない" : "";
+  #|  // やりとりでは返事の欄の「送る」が主操作なので、こちらは控えめにする
+  #|  $("new-send").className = "btn " + (m.view === "thread" ? "secondary" : "primary");
+  #|  busy($("new-send"), m.sending === "new", "送る");
+  #|  $("new-text").readOnly = m.sending === "new";
+  #|  $("new-error").replaceChildren(sendErr("new"));
   #|  if (clear) $(clear).value = "";
-  #|  const target = focus === "title" ? $(m.view === "new" ? "new-text" : "thread-title")
+  #|  window.__xcelNewHasText();
+  #|  const target = focus === "title" ? $("thread-title")
   #|    : focus === "close" ? document.querySelector("#comments .view:not([hidden]) .close")
   #|    : focus === "seg" ? document.querySelector('#seg [aria-checked="true"]')
   #|    : focus === "undo" ? (document.querySelector("#undo button") || document.querySelector('#seg [aria-checked="true"]'))
