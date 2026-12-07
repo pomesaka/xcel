@@ -99,7 +99,7 @@ fn send_sheet(
     Delete(..) => (@view.DeleteSheet, "シートを消せなかった")
   }
   post_json(
-    @view.sheet_path(op),
+    @view.Route::Sheets(op).path(),
     app.token,
     app.client,
     body.to_json().stringify(),

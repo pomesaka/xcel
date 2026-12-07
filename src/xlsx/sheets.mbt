@@ -290,7 +290,7 @@ fn save_sheet_list(
     }
   }
   // bookViews は sheets の前にあるので、位置の順に並べてから当てる
-  sort_edits(edits)
+  sort_edits(part, edits)
   // 名前を変えて戻したなど、中身が元と同じなら書かない（圧縮し直すとバイト列が変わるため）
   let text = apply_edits(src, edits)
   if text != src.slice(0, src.length()) {

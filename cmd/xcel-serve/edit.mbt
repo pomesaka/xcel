@@ -1023,16 +1023,22 @@ fn apply_restore(
   restore : Array[(String, @view.CellWrite)],
   writer~ : Writer,
 ) -> Array[(String, Result[SetResult, String])] {
+  // シートは、探すのと同じく大文字と小文字を区別せずにまとめ、最初の綴りで書く
   let sheets : Array[String] = []
   for p in restore {
-    if !sheets.contains(p.0) {
+    let key = @core.sheet_name_key(p.0)
+    if !sheets.iter().any(s => @core.sheet_name_key(s) == key) {
       sheets.push(p.0)
     }
   }
   sheets.map(name => {
-    let cells = restore.filter(p => p.0 == name).map(p => p.1)
+    let key = @core.sheet_name_key(name)
+    let cells = restore
+      .filter(p => @core.sheet_name_key(p.0) == key)
+      .map(p => p.1)
     let body = @view.SetBody::{ sheet: name, cells, base: None, undoes: None, }
-    // 項目をまたぐ検査（同じセルの重なり、件数の上限）は、本文を読むとき（@view.parse_restore）に済んでいる
+    // 項目をまたぐ検査（同じセルの重なり）は、本文を読むとき（@view.parse_restore）に済んでいる。件数の上限は見ない（理由は
+    // parse_restore の WHY）
     let result = match normalize_formulas(body) {
       Err(m) => Err(m)
       Ok(req) => apply_set(state, edits, req, writer~).map_err(r => r.message)
@@ -1188,7 +1194,7 @@ fn Edits::same_layout(self : Edits, b : Int32) -> Bool {
 /// 足したもの。版を上げる event はどれもここで組む（画面がほかの書き手の変更を光らせるのに client を読むので、種類ごとに
 /// 組むと足し漏れた種類だけ光らない）。
 fn change_event(
-  name : String,
+  kind : @view.ChangeKind,
   reply : Json,
   writer : Writer,
   agent_writes~ : Int32,
@@ -1199,7 +1205,9 @@ fn change_event(
   }
   data["client"] = Json::string(writer.client())
   data["agent_writes"] = Json::number(agent_writes.to_double())
-  "event: \{name}\ndata: " + Json::object(data).stringify() + "\n\n"
+  "event: \{kind.event_name()}\ndata: " +
+  Json::object(data).stringify() +
+  "\n\n"
 }
 
 ///|
@@ -1208,12 +1216,12 @@ fn change_event(
 async fn State::broadcast_change(
   self : State,
   edits : Edits,
-  name : String,
+  kind : @view.ChangeKind,
   reply : Json,
   writer : Writer,
 ) -> Unit {
   self.broadcast(
-    change_event(name, reply, writer, agent_writes=agent_writes(self, edits)),
+    change_event(kind, reply, writer, agent_writes=agent_writes(self, edits)),
   )
 }
 

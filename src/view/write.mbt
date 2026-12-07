@@ -214,6 +214,8 @@ fn parse_cell_writes(
       @core.CellRef::parse(a1.to_upper()) is Some(at) else {
       return Err("at にセルの番地（B3 など）を書く")
     }
+    // 誤りの文は、本文の綴り（h6）でなく読んだ番地（H6）で返す
+    let a1 = at.to_a1()
     // 同じセルを 2 回書く本文は、どちらを残すかが決まらない。元に戻す本文（written の before）も途中の中身に戻す
     guard !seen.contains(at) else {
       return Err(a1 + ": 同じセルを cells に 2 回書かない")
@@ -279,7 +281,8 @@ fn parse_cell_writes(
     }
     let style = match (num_fmt, index("style"), index("style_expect")) {
       (Err(m), _, _) | (_, Err(m), _) | (_, _, Err(m)) => return Err(m)
-      (Ok(None), Ok(None), Ok(None)) if set is Some(n) => Some(Set(n))
+      (Ok(None), Ok(None), Ok(None)) if set is Some(n) =>
+        Some(StyleWrite::Set(n))
       _ if set is Some(_) =>
         return Err(
           a1 + ": style_set は num_fmt、style と一緒に書かない",

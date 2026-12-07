@@ -128,7 +128,7 @@ pub(all) struct RowsBody {
 }
 
 ///|
-/// 本文の JSON。送る先は line_edit_path(self.edit)。
+/// 本文の JSON。送る先は line_route(self.edit)。
 pub fn RowsBody::to_json(self : RowsBody) -> Json {
   let (at, count) = match self.edit {
     Insert(at~, count~, ..) | Delete(at~, count~, ..) => (at, count)
@@ -206,28 +206,24 @@ pub fn parse_rows_body(
 }
 
 ///|
-/// 行か列の編集を受ける口の path（`/api/rows/insert` など）。CLI が送る先と、サーバーが受ける口を
-/// line_edit_route と対にして 1 か所で決める。
-pub fn line_edit_path(edit : @core.LineEdit) -> String {
-  let axis = axis_name(edit.axis())
-  let kind = match edit {
-    Insert(..) => "insert"
-    Delete(..) => "delete"
+/// 0 から数えた位置と数から、この操作の軸 axis の行か列の編集（範囲は行か列の全体）を作る関数。
+pub fn LineOp::line_edit(
+  self : LineOp,
+  axis : @core.Axis,
+) -> (Int32, Int32) -> @core.LineEdit {
+  match self {
+    Insert => (at, count) => Insert(axis~, at~, count~, across=Whole)
+    Delete => (at, count) => Delete(axis~, at~, count~, across=Whole)
   }
-  "/api/\{axis}/\{kind}"
 }
 
 ///|
-/// 口の path から、編集の作り方（0 から数えた位置と数から LineEdit）。行か列の編集の口でなければ None。
-/// line_edit_path の逆。
-pub fn line_edit_route(path : String) -> ((Int32, Int32) -> @core.LineEdit)? {
-  let make : Array[(Int32, Int32) -> @core.LineEdit] = [
-    (at, count) => Insert(axis=Rows, at~, count~, across=Whole),
-    (at, count) => Delete(axis=Rows, at~, count~, across=Whole),
-    (at, count) => Insert(axis=Cols, at~, count~, across=Whole),
-    (at, count) => Delete(axis=Cols, at~, count~, across=Whole),
-  ]
-  make.iter().find_first(m => line_edit_path(m(0, 1)) == path)
+/// 行か列の編集の口。
+pub fn line_route(edit : @core.LineEdit) -> Route {
+  match edit {
+    Insert(axis~, ..) => Lines(axis, Insert)
+    Delete(axis~, ..) => Lines(axis, Delete)
+  }
 }
 
 ///|
@@ -303,23 +299,32 @@ pub fn shift_name(shift : @core.CellShift) -> String {
 }
 
 ///|
-/// shift_name の逆。挿入（insert）なら down か right、削除なら up か left だけを読む。
+/// shift_name の逆。挿入なら down か right、削除なら up か left だけを読む。
 pub fn parse_shift(
   text : String,
-  insert : Bool,
+  op : LineOp,
 ) -> Result[@core.CellShift, String] {
-  match (text, insert) {
-    ("down", true) => Ok(Down)
-    ("right", true) => Ok(Right)
-    ("up", false) => Ok(Up)
-    ("left", false) => Ok(Left)
-    _ if insert => Err("挿入の shift は down か right")
-    _ => Err("削除の shift は up か left")
+  match (text, op) {
+    ("down", Insert) => Ok(Down)
+    ("right", Insert) => Ok(Right)
+    ("up", Delete) => Ok(Up)
+    ("left", Delete) => Ok(Left)
+    (_, Insert) => Err("挿入の shift は down か right")
+    (_, Delete) => Err("削除の shift は up か left")
   }
 }
 
 ///|
-/// 本文の JSON。送る先は cells_edit_path(insert)。
+/// セルをずらす向きが、挿入（下か右へ押す）か削除（上か左へ詰める）か。
+pub fn LineOp::of_shift(shift : @core.CellShift) -> LineOp {
+  match shift {
+    Down | Right => Insert
+    Up | Left => Delete
+  }
+}
+
+///|
+/// 本文の JSON。送る先は ShiftCells の口。
 pub fn CellsBody::to_json(self : CellsBody) -> Json {
   let o : Map[String, Json] = {
     "sheet": Json::string(self.sheet),
@@ -333,18 +338,8 @@ pub fn CellsBody::to_json(self : CellsBody) -> Json {
 }
 
 ///|
-/// セルの挿入か削除の口の path。
-pub fn cells_edit_path(insert : Bool) -> String {
-  if insert {
-    "/api/cells/insert"
-  } else {
-    "/api/cells/delete"
-  }
-}
-
-///|
-/// セルの挿入か削除の本文を読む。insert は挿入の口か。範囲がシートの外か、挿入が値を端の外へ押し出すかは、ここでなく当てるときに断る。
-pub fn parse_cells_body(j : Json, insert : Bool) -> Result[CellsBody, String] {
+/// セルの挿入か削除（op）の本文を読む。範囲がシートの外か、挿入が値を端の外へ押し出すかは、ここでなく当てるときに断る。
+pub fn parse_cells_body(j : Json, op : LineOp) -> Result[CellsBody, String] {
   guard j is Object(o) else {
     return Err("本文は JSON のオブジェクトで書く")
   }
@@ -358,14 +353,13 @@ pub fn parse_cells_body(j : Json, insert : Bool) -> Result[CellsBody, String] {
   }
   guard o.get("shift") is Some(String(s)) else {
     return Err(
-      if insert {
-        "shift に down か right を書く"
-      } else {
-        "shift に up か left を書く"
+      match op {
+        Insert => "shift に down か right を書く"
+        Delete => "shift に up か left を書く"
       },
     )
   }
-  let shift = match parse_shift(s, insert) {
+  let shift = match parse_shift(s, op) {
     Ok(x) => x
     Err(m) => return Err(m)
   }

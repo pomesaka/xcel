@@ -186,15 +186,16 @@ test "parse_remote: set、changes、save の引数" {
   ]
   for c in ok {
     let cmd = remote_args(c.0)
-    let (meth, path, body) = remote_request(cmd.op, {
+    let (route, body) = remote_request(cmd.op, {
       sheets: ["First", "Second"],
       date_system: Date1900,
       today: None,
     }).unwrap()
-    let m = match meth {
-      GET => "GET"
-      POST => "POST"
+    let m = match route.verb() {
+      Get => "GET"
+      Post => "POST"
     }
+    let path = route.path()
     let b = match body {
       Some(j) => j.stringify()
       None => "-"
@@ -313,7 +314,7 @@ test "remote_request: シートの無いブックへ --sheet を省いた set �
 ///|
 test "remote_request: 1904 年基準のブックへは、日付を 1904 年基準で送り、日付の形式を添える" {
   let cmd = remote_args(["set", "b.xlsx", "A1", "2026/1/2"])
-  let (_, _, body) = remote_request(cmd.op, {
+  let (_, body) = remote_request(cmd.op, {
     sheets: ["S"],
     date_system: Date1904,
     today: None,
@@ -424,7 +425,7 @@ test "read_exit: 断った返事は標準エラーに出して 1、循環を見�
 test "remote_request: サーバーの today があれば、年を省いた日付をその年にし、d-mmm の形式を添える。無ければ文字" {
   let cmd = remote_args(["set", "b.xlsx", "A1", "1/5"])
   let body = (today : Int32?) => {
-    remote_request(cmd.op, { sheets: ["S"], date_system: Date1900, today, }).unwrap().2
+    remote_request(cmd.op, { sheets: ["S"], date_system: Date1900, today, }).unwrap().1
     .unwrap()
     .stringify()
   }
@@ -456,12 +457,12 @@ test "parse_remote: set --cells は複数のセルを 1 本の POST /api/set に
   ]
   for c in cases {
     let cmd = remote_args(c.0, stdin?=c.1)
-    let (_, path, body) = remote_request(cmd.op, {
+    let (route, body) = remote_request(cmd.op, {
       sheets: ["First"],
       date_system: Date1900,
       today: None,
     }).unwrap()
-    assert_eq(path, "/api/set", msg=c.0.join(" "))
+    assert_eq(route, Set, msg=c.0.join(" "))
     assert_eq(body.unwrap().stringify(), c.2, msg=c.0.join(" "))
   }
   // 上限ちょうどは通る
@@ -514,7 +515,7 @@ test "remote_request: 1904 年基準のブックへは、--cells の日付のセ
   let cmd = remote_args([
     "set", "b.xlsx", "--cells", "{\"A1\":\"2026/1/2\",\"B1\":\"5\"}",
   ])
-  let (_, _, body) = remote_request(cmd.op, {
+  let (_, body) = remote_request(cmd.op, {
     sheets: ["S"],
     date_system: Date1904,
     today: None,

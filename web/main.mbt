@@ -1706,7 +1706,7 @@ fn on_rows(app : App, j : Json) -> Unit {
         Delete(count~, ..) => -count
       }
       // 編集中のセルの行か列が消えたら、書く先が無いので編集をやめる。残れば、ずれた先のセルに書く
-      if app.editing && shift_cell(edit, app.cursor()) is None {
+      if app.editing && shift_cell(edit, app.sel.cursor) is None {
         end_edit(app)
       }
       let n = match axis_of(edit) {

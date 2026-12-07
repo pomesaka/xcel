@@ -110,7 +110,7 @@ test "記録: 書き手の行の削除は書き手の removed に入り、参照
     let (status, _, _) = send_human_lines(
       s,
       e,
-      "/api/rows/delete",
+      Lines(Rows, Delete),
       { "sheet": "Zeta", "at": 2 },
       client=me,
     )
@@ -142,7 +142,7 @@ test "記録: 相手の削除で自分の式が #REF! になると、自分の�
     send_human_lines(
       s,
       e,
-      "/api/rows/delete",
+      Lines(Rows, Delete),
       { "sheet": "Zeta", "at": 2 },
       client=other,
     )

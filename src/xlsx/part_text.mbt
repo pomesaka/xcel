@@ -50,12 +50,23 @@ priv struct TextEdit {
 }
 
 ///|
-/// 編集を文書の順（始まり、終わりの順）に並べる。始まりも終わりも同じ編集（同じ位置への挿入 2 つなど）は、積んだ順を保つ。
-/// 並べ方はここだけで決める。sort_by と sort_by_key は安定でない（17 件以上はクイックソート）ので、安定な並べ替えを使う
-fn sort_edits(edits : Array[TextEdit]) -> Unit {
+/// 編集を文書の順（始まり、終わりの順）に並べ、重なる編集を断る。始まりも終わりも同じ編集（同じ位置への挿入 2 つなど）は、積んだ順を保つ。
+/// 並べ方はここだけで決める。sort_by と sort_by_key は安定でない（17 件以上はクイックソート）ので、安定な並べ替えを使う。
+/// 重なる編集（前の編集の終わりより前で始まる編集）は断る。apply_edits は重なりを見ずに書くので、同じ要素を 2 つの道が
+/// 書き直すと、壊れた XML を保存する。幅の無い挿入は、前の編集の終わりと同じ位置なら重ならない
+fn sort_edits(part : String, edits : Array[TextEdit]) -> Unit raise XlsxError {
   edits
   .mut_view()
   .stable_sort_by((a, b) => (a.start, a.end).compare((b.start, b.end)))
+  for i in 1..<edits.length() {
+    let (a, b) = (edits[i - 1], edits[i])
+    if b.start < a.end {
+      raise fail(
+        part,
+        "overlapping edits [\{a.start}, \{a.end}) and [\{b.start}, \{b.end})",
+      )
+    }
+  }
 }
 
 ///|
@@ -412,10 +423,10 @@ fn put_edits(
   bom : Bool,
   src : Src,
   edits : Array[TextEdit],
-) -> Unit {
+) -> Unit raise XlsxError {
   if edits.is_empty() {
     return
   }
-  sort_edits(edits)
+  sort_edits(name, edits)
   put_text(archive, name, bom, apply_edits(src, edits))
 }

@@ -51,6 +51,8 @@ pub fn fold_bands(Array[CfBar], Map[Int32, Int32]) -> (Array[CfBar], Array[CfBan
 
 pub fn general_number(Double) -> String
 
+pub fn inner_range_after(Range, Range, Range, ArrayView[LineEdit], header_rows~ : Int32, totals_rows~ : Int32) -> Range?
+
 pub fn is_leap_year(Int32) -> Bool
 
 pub fn is_reserved_sheet_name(String) -> Bool
@@ -80,6 +82,8 @@ pub fn round15(Double) -> Double
 pub fn serial_to_date(Int32) -> Date?
 
 pub fn serial_to_datetime(Double, subsecond_digits? : Int32) -> DateTime?
+
+pub fn sheet_name_key(String) -> String
 
 pub fn step_decimals(String, Bool, shown~ : String) -> String?
 

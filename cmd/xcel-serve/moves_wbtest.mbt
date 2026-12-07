@@ -932,3 +932,61 @@ test "行の削除の後に保存して元に戻すと、返事の変えた範�
   pretend_saved(s, cs)
   assert_eq(file_place_of_c1(s, cs), ("A1", "A5"))
 }
+
+///|
+test "move: POST /api/set の件数の上限を超えるセルを上書きした移動も、返事の undo を送り返せば元に戻る" {
+  let s = write_state()
+  let e = Edits::new()
+  let cs = @comment.Comments::new()
+  // D1:D(n) に数を書く。set は 1 回に cell_write_limit セルまでなので 2 回に分ける
+  let n = @view.cell_write_limit + 4
+  let half = n / 2
+  for part in [(0, half), (half, n)] {
+    let cells : Array[Json] = Array::makei(part.1 - part.0, i => {
+      let row = part.0 + i + 1
+      { "at": Json::string("D\{row}"), "value": Json::number(row.to_double()) }
+    })
+    let (status, _, _) = send(
+      s,
+      e,
+      ({ "sheet": "Zeta", "cells": Json::array(cells) } : Json).stringify(),
+    )
+    assert_eq(status, 200)
+  }
+  // 空の E 列を D 列へ動かし、n セルを上書きする
+  let (status, reply, _) = send_move(s, e, cs, {
+    "sheet": "Zeta",
+    "from": "E1:E\{n}",
+    "to": "D1",
+  })
+  assert_eq(status, 200, msg=get(reply, "error").stringify())
+  assert_eq(entry_at(s, "Zeta", "D\{n}"), Value(Empty))
+  guard get(get(reply, "undo"), "restore") is Array(restore) else {
+    abort("undo に restore が無い")
+  }
+  assert_true(restore.length() > @view.cell_write_limit)
+  let (back, back_reply, _) = send_move(s, e, cs, get(reply, "undo"))
+  assert_eq(back, 200, msg=get(back_reply, "error").stringify())
+  assert_eq(entry_at(s, "Zeta", "D1"), Value(Number(1.0)))
+  assert_eq(entry_at(s, "Zeta", "D\{n}"), Value(Number(n.to_double())))
+}
+
+///|
+test "move: restore のシートの綴りが大文字と小文字だけ違っても、同じシートへの 1 回の書き込みとして全部書く" {
+  let s = write_state()
+  let e = Edits::new()
+  let cs = @comment.Comments::new()
+  let (status, reply, _) = send_move(s, e, cs, {
+    "sheet": "Zeta",
+    "from": "E1",
+    "to": "F1",
+    "restore": [
+      { "sheet": "Zeta", "at": "G1", "value": 5 },
+      { "sheet": "zeta", "at": "G2", "value": 6 },
+    ],
+  })
+  assert_eq(status, 200, msg=get(reply, "error").stringify())
+  assert_eq(entry_at(s, "Zeta", "G1"), Value(Number(5.0)))
+  assert_eq(entry_at(s, "Zeta", "G2"), Value(Number(6.0)))
+  assert_eq(e.version, 1)
+}

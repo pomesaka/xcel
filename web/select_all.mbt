@@ -29,19 +29,19 @@ fn select_all_range(
 
 ///|
 /// 打つ先 cursor を残して、範囲 m を選ぶ形。cursor が m の外なら m の左上を打つ先にする。
-fn selection_of(m : Merge, cursor : (Int32, Int32)) -> Selection {
-  let inside = cursor.0 >= m.r0 &&
-    cursor.0 <= m.r1 &&
-    cursor.1 >= m.c0 &&
-    cursor.1 <= m.c1
+fn selection_of(m : Merge, cursor : @core.CellRef) -> Selection {
+  let inside = cursor.row >= m.r0 &&
+    cursor.row <= m.r1 &&
+    cursor.col >= m.c0 &&
+    cursor.col <= m.c1
   {
     cursor: if inside {
       cursor
     } else {
-      (m.r0, m.c0)
+      m.top_left()
     },
-    anchor: (m.r0, m.c0),
-    corner: (m.r1, m.c1),
+    anchor: m.top_left(),
+    corner: m.bottom_right(),
     tab_col: None,
   }
 }
@@ -75,7 +75,7 @@ fn select_all(app : App) -> Unit {
   let url = "/api/region?name=" +
     encode_component(sv.name) +
     "&at=" +
-    address(sel.cursor.0, sel.cursor.1)
+    address(sel.cursor.row, sel.cursor.col)
   fetch_text(url, app.token, fn(status, body) {
     app.select_all_asking = false
     guard app.open_seq == seq &&
