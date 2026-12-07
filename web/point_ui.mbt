@@ -31,15 +31,7 @@ priv struct PointPlace {
 ///|
 /// 差し込む参照の綴り。1 つのセルなら `B3`、範囲なら左上と右下の `B3:C5`。
 fn point_address(anchor : @core.CellRef, corner : @core.CellRef) -> String {
-  let r0 = @cmp.minimum(anchor.row, corner.row)
-  let c0 = @cmp.minimum(anchor.col, corner.col)
-  let r1 = @cmp.maximum(anchor.row, corner.row)
-  let c1 = @cmp.maximum(anchor.col, corner.col)
-  if r0 == r1 && c0 == c1 {
-    address(r0, c0)
-  } else {
-    address(r0, c0) + ":" + address(r1, c1)
-  }
+  @core.Range::spanning(anchor, corner).to_a1()
 }
 
 ///|

@@ -1,8 +1,7 @@
 ///|
-test "point_address: 1 つのセルは番地、範囲は左上と右下" {
+test "point_address: 1 つのセルは番地、範囲は左上と右下（角の向きは @core.Range::spanning のテストが見る）" {
   assert_eq(point_address(rc(2, 1), rc(2, 1)), "B3")
   assert_eq(point_address(rc(4, 2), rc(2, 1)), "B3:C5")
-  assert_eq(point_address(rc(2, 2), rc(4, 1)), "B3:C5")
 }
 
 ///|

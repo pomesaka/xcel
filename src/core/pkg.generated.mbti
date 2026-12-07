@@ -812,6 +812,7 @@ pub fn Range::intersect(Self, Self) -> Self?
 pub fn Range::offset(Self, Int32, Int32) -> Self
 pub fn Range::overlaps(Self, Self) -> Bool
 pub fn Range::parse(StringView) -> Self?
+pub fn Range::spanning(CellRef, CellRef) -> Self
 pub fn Range::subtract(Self, Self) -> Array[Self]
 pub fn Range::to_a1(Self) -> String
 

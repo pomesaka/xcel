@@ -59,6 +59,19 @@ test "Range を読んで左上と右下に揃える" {
 }
 
 ///|
+test "Range::spanning: 2 つの角のどの向きでも、左上と右下の範囲にする" {
+  // B5 と D2（行と列で大小が逆の角）を、4 つの並びで渡す
+  let b5 : @core.CellRef = { row: 4, col: 1, }
+  let d2 : @core.CellRef = { row: 1, col: 3, }
+  let b2 : @core.CellRef = { row: 1, col: 1, }
+  let d5 : @core.CellRef = { row: 4, col: 3, }
+  for c in [(b5, d2), (d2, b5), (b2, d5), (d5, b2)] {
+    assert_eq(@core.Range::spanning(c.0, c.1), { start: b2, end: d5, })
+  }
+  assert_eq(@core.Range::spanning(b5, b5), { start: b5, end: b5, })
+}
+
+///|
 test "エラー値の綴りの往復" {
   for e in [@core.ErrorValue::Null, Div0, Value, Ref, Name, Num, NA] {
     assert_eq(@core.ErrorValue::from_excel(e.to_excel()), Some(e))
