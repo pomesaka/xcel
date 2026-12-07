@@ -11,8 +11,6 @@
 # 見本の種類は 3 つ。bad は落ちる綴り、good は型に当たらない綴り、excepted は型に当たり除く型で外れる綴り。
 # 落ちる見本の無い規則と、規則の無い見本は、自己検査が落とす（落ちることを確かめていない規則は、何も止めないかもしれない）。
 # FIXME: Edits::bump が入ったら、cmd/xcel-serve で `version += 1` を Edits::bump の外に書くのを止める規則を足す
-# FIXME: src/calc の Calc::rank（pass.mbt。(シートの順位, k.at.row, k.at.col) のタプル）が CellRef の Compare に寄ったら、
-#   rule_cell_order の除く型から外す
 set -eu
 self="$(cd "$(dirname "$0")" && pwd)/$(basename "$0")"
 cd "$(dirname "$0")/.."
@@ -188,11 +186,9 @@ sample_calc_direct() {
 # - 先頭に別のキーを置いた (k, x.row, x.col) を返す => の右辺。並べ替えのキーでない match の腕（Some(r) => (name, r.row, r.col)）
 #   も拾うので、そのときは除く型に足す
 # 拾わない形: && の左右を逆にした a.col < b.col && a.row == b.row と、複数の行に分けて書いたタプルのキー（行ごとの検査の限り）。
-# 除くもの: src/calc/pass.mbt の Calc::rank（(シートの順位, k.at.row, k.at.col)）。calc の担当（sana-2c83）が
-# (シートの順位, k.at) に寄せるまで除く（FIXME は lint.sh の頭）
 rule_cell_order() {
   rule 'セルの位置の順は CellRef の Compare で決める（a.compare(b)、core の外では Compare::compare(a, b)、配列は sort()）。行と列を手で比べない。行だけで並べるなら lint.sh の除く型に足す' \
-    '^src/calc/pass\.mbt:[0-9]+:\s*k => \(sheet_order\.search\(k\.sheet\)\.unwrap_or\(0\), k\.at\.row, k\.at\.col\)$' \
+    '' \
     -e '\.row\.compare\(' -e '\bcompare\(\s*[\w.]+\.row,' -e 'compare\(\(\s*[\w.]+\.row, *[\w.]+\.col\b' -e '\(\s*[\w.]+\.row, *[\w.]+\.col\)\.compare\(' \
     -e 'sort_by_key\(.*[\w.]+\.row, *[\w.]+\.col\b' -e '\.row == [\w.]+\.row && [\w.]+\.col [<>]' \
     -e '=> \(.+, [\w.]+\.row, *[\w.]+\.col\)' \
@@ -207,7 +203,6 @@ sample_cell_order() {
   sample cell_order bad src/view/x.mbt '        all.sort_by_key(fn(r) { (r.row, r.col) })'
   sample cell_order bad src/core/x.mbt '      (r.start.row == best.row && r.start.col < best.col) {'
   sample cell_order bad src/calc/x.mbt '  k => (order.search(k.sheet).unwrap_or(0), k.at.row, k.at.col)'
-  sample cell_order excepted src/calc/pass.mbt '  k => (sheet_order.search(k.sheet).unwrap_or(0), k.at.row, k.at.col)'
   sample cell_order good web/x.mbt '  if r.start.row > r.end.row || r.start.col > r.end.col || r.start == r.end {'
   sample cell_order good src/view/x.mbt '        seen.set((at.row, at.col), true)'
   sample cell_order good src/calc/x.mbt '        None => (rr.start.row, rr.start.col)'
