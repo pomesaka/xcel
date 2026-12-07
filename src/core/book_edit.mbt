@@ -63,11 +63,27 @@ pub(all) struct EditReport {
 }
 
 ///|
-/// 綴りの変わった式を足す。同じセルが既にあれば、前の場所と綴りは先のもの（操作の前）を残し、後の綴りだけを替える。
-fn EditReport::add_formula(self : EditReport, f : FormulaChange) -> Unit {
-  match self.formulas.search_by(r => r.sheet == f.sheet && r.at == f.at) {
-    Some(i) => self.formulas[i] = { ..self.formulas[i], after: f.after, }
-    None => self.formulas.push(f)
+/// 綴りの変わった式を、並びの順に足す。同じセルが既にあれば、前の場所と綴りは先のもの（操作の前）を残し、後の綴りだけを
+/// 替える。セルから位置への索引を 1 回作って引くので、件数に比例する。
+/// WHY: 1 件ずつ並びを探すと、多くの行を消して元に戻すときに、挿入の報告と書き戻す式の件数の積になる
+fn EditReport::add_formulas(
+  self : EditReport,
+  fs : Array[FormulaChange],
+) -> Unit {
+  let index : Map[(String, CellRef), Int32] = Map([])
+  for i, f in self.formulas {
+    if !index.contains((f.sheet, f.at)) {
+      index[(f.sheet, f.at)] = i
+    }
+  }
+  for f in fs {
+    match index.get((f.sheet, f.at)) {
+      Some(i) => self.formulas[i] = { ..self.formulas[i], after: f.after, }
+      None => {
+        index[(f.sheet, f.at)] = self.formulas.length()
+        self.formulas.push(f)
+      }
+    }
   }
 }
 
@@ -235,6 +251,19 @@ fn Workbook::plan(
 }
 
 ///|
+/// 定義された名前の、before から今（after）への変化。after は写して持つ。
+fn names_change(
+  before : Array[DefinedName],
+  after : Array[DefinedName],
+) -> NamesChange {
+  if before == after {
+    Same
+  } else {
+    Changed(before~, after=after.copy())
+  }
+}
+
+///|
 /// 計画を当て、記録する。断らない。
 fn Workbook::commit(self : Workbook, plan : EditPlan) -> EditReport {
   for k, s in self.sheets {
@@ -245,7 +274,7 @@ fn Workbook::commit(self : Workbook, plan : EditPlan) -> EditReport {
       let before = self.defined_names.copy()
       self.defined_names.clear()
       self.defined_names.append(after)
-      Changed(before~, after=after.copy())
+      Changed(before~, after~)
     }
     _ => Same
   }

@@ -175,6 +175,7 @@ pub fn Workbook::undo_delete(
 /// 削除を元に戻す。同じ位置に同じ数を足し、消えた行か列のセル（行の削除では行の情報も）を書き戻し、
 /// 今も削除の後の形のままの並び、定義された名前、式を削除の前の形に戻す。戻さなかった部分を返す。
 /// 返す report の formulas には、書き戻した式と、書き戻した行か列の式も入れる（計算し直す式を決めるのに使う）。
+/// names は、元に戻す前と、名前を書き戻した後の定義された名前。
 /// 断るのは、シートが無いか、足す編集を断るとき（ブックは変えない）。
 fn Workbook::undo_deleted(
   self : Workbook,
@@ -208,6 +209,7 @@ fn Workbook::undo_deleted(
     same
   })
   let insert = d.restoring_edit()
+  let names_start = self.defined_names.copy()
   let report = match self.apply(Lines(target.name, insert), rw) {
     Ok(r) => r
     Err(e) => return Err(e)
@@ -278,6 +280,7 @@ fn Workbook::undo_deleted(
     self.defined_names.append(before)
   }
   let target_lower = target.name.to_lower()
+  let added : Array[FormulaChange] = []
   for f in formulas {
     let at = if f.sheet.to_lower() == target_lower {
       insert.cell(f.at).unwrap_or(f.at)
@@ -289,11 +292,12 @@ fn Workbook::undo_deleted(
       continue
     }
     s.set(at, cell.with_formula(Some({ ..now, text: f.before, }))) |> ignore
-    report.add_formula({
+    added.push({
       sheet: s.name,
       at,
       before_sheet: s.name,
-      before_at: at,
+      // 挿入の前（削除の後）の番地
+      before_at: f.at,
       before: now.text,
       after: f.before,
     })
@@ -303,7 +307,7 @@ fn Workbook::undo_deleted(
     for c in p.1.cells.content() {
       if c.1.formula is Some(f) {
         let at = { row: p.0, col: c.0, }
-        report.add_formula({
+        added.push({
           sheet: target.name,
           at,
           before_sheet: target.name,
@@ -314,5 +318,11 @@ fn Workbook::undo_deleted(
       }
     }
   }
-  Ok((report, skipped))
+  report.add_formulas(added)
+  Ok(
+    (
+      { ..report, names: names_change(names_start, self.defined_names), },
+      skipped,
+    ),
+  )
 }

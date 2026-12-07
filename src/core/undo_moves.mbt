@@ -147,8 +147,9 @@ pub fn Workbook::undo_move(
 /// 入力規則、定義された名前、配列数式を移動の前の形に戻す。逆向きの移動だけが綴りを変えた式は、逆向きの移動の前の
 /// 綴りに戻す。移動が変えて、移動の後にほかで変わった部分は戻さずに返す。
 /// rewrite は逆向きの移動の式の書き換え。
-/// 返す report の rewritten は、逆向きの移動と書き戻しで綴りの変わった式（計算し直す式を決めるのに使う）。
-/// 断るのは、逆向きの移動を apply_move が断るとき（ブックは変えない）。reach は逆向きの移動の apply_move に渡す。
+/// 返す report の formulas は、逆向きの移動と書き戻しで綴りの変わった式（計算し直す式を決めるのに使う）。names は、
+/// 元に戻す前と、名前を書き戻した後の定義された名前。
+/// 断るのは、逆向きの移動の計画が断るとき（ブックは変えない）。reach は逆向きの移動の計画に渡す。
 fn Workbook::undo_moved(
   self : Workbook,
   m : MovedRange,
@@ -171,6 +172,7 @@ fn Workbook::undo_moved(
     }
     same
   })
+  let names_start = self.defined_names.copy()
   let report = match self.apply(Move(m.restoring_move()), rw, reach~) {
     Ok(r) => r
     Err(e) => return Err(e)
@@ -202,6 +204,7 @@ fn Workbook::undo_moved(
   }
   report.formulas.clear()
   report.formulas.append(changed)
+  let added : Array[FormulaChange] = []
   for f in formulas {
     guard self.sheet(f.before_sheet) is Some(s) &&
       s.get(f.before_at) is Some({ formula: Some(now), .. } as cell) else {
@@ -210,7 +213,7 @@ fn Workbook::undo_moved(
     }
     s.set(f.before_at, cell.with_formula(Some({ ..now, text: f.before, })))
     |> ignore
-    report.add_formula({
+    added.push({
       ..f,
       sheet: s.name,
       at: f.before_at,
@@ -232,7 +235,7 @@ fn Workbook::undo_moved(
         }
         let (at, cell) = cells[k]
         let text = cell.formula.unwrap().text
-        report.add_formula({
+        added.push({
           sheet: s.name,
           at,
           before_sheet: s.name,
@@ -246,7 +249,13 @@ fn Workbook::undo_moved(
         skipped.push(Formula(m.mv.to_sheet, a.0.start))
       }
   }
-  Ok((report, skipped))
+  report.add_formulas(added)
+  Ok(
+    (
+      { ..report, names: names_change(names_start, self.defined_names), },
+      skipped,
+    ),
+  )
 }
 
 ///|

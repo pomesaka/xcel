@@ -296,3 +296,88 @@ test "削除を元に戻した報告は、同じセルを 1 件にし、後の�
   assert_eq(here.length(), 1)
   assert_eq(here[0].after, now)
 }
+
+///|
+test "断った編集と、断った元に戻すは history に残らない" {
+  let wb = book_ab()
+  let a = wb.sheet("A").unwrap()
+  a.set(at("A1"), @core.Cell::new(Number(1.0))).unwrap()
+  a.add_merge(rng("C1:D1")).unwrap()
+  let cases : Array[@core.BookEdit] = [
+    // 結合を割る移動
+    Move({ from_sheet: "A", from: rng("C1"), to_sheet: "A", to: at("E1"), }),
+    Move({ from_sheet: "Nope", from: rng("A1"), to_sheet: "A", to: at("E1"), }),
+    Sheet(Add(name="b")),
+    Sheet(Add(name="a/b")),
+    Sort({ sheet: "A", range: rng("C1:D2"), rows: [1, 0], }),
+    Lines("Nope", ins(0, 1)),
+  ]
+  for i, e in cases {
+    assert_true(wb.apply(e, keep_all) is Err(_), msg="\{i}")
+  }
+  assert_eq(wb.history(), [])
+  // 元に戻す挿入を断る（消したシートが無い）
+  let (_, r) = wb.apply_with_undo(Lines("B", del(0, 1)), keep_all).unwrap()
+  wb.apply(Sheet(Rename(from="B", to="C")), keep_all).unwrap() |> ignore
+  let n = wb.history().length()
+  assert_true(wb.undo(r.unwrap(), keep_all) is Err(_))
+  assert_eq(wb.history().length(), n)
+}
+
+///|
+test "元に戻すは、逆の編集（削除には挿入、移動には逆向きの移動）を history に足す" {
+  let wb = book_ab()
+  let a = wb.sheet("A").unwrap()
+  a.set(at("A1"), @core.Cell::new(Number(1.0))).unwrap()
+  let mv : @core.RangeMove = {
+    from_sheet: "a",
+    from: rng("A1"),
+    to_sheet: "b",
+    to: at("C3"),
+  }
+  let (_, d) = wb.apply_with_undo(Lines("A", del(4, 1)), keep_all).unwrap()
+  wb.undo(d.unwrap(), keep_all).unwrap() |> ignore
+  let (_, m) = wb.apply_with_undo(Move(mv), keep_all).unwrap()
+  wb.undo(m.unwrap(), keep_all).unwrap() |> ignore
+  // 移動のシートの名前はブックの綴りにそろえて残す
+  let back : @core.RangeMove = {
+    from_sheet: "B",
+    from: rng("C3"),
+    to_sheet: "A",
+    to: at("A1"),
+  }
+  assert_eq(wb.history(), [
+    Lines("A", del(4, 1)),
+    Lines("A", ins(4, 1)),
+    Move({ ..mv, from_sheet: "A", to_sheet: "B", }),
+    Move(back),
+  ])
+}
+
+///|
+test "元に戻した報告の names は、元に戻す前と、名前を書き戻した後の名前" {
+  let wb = book_ab()
+  wb
+  .add_defined_name({
+    name: "X",
+    local_sheet: None,
+    formula: "A!$A$5",
+    hidden: false,
+  })
+  .unwrap()
+  // 削除は名前を #REF! に書き換え、元に戻すと書き戻す
+  let rw : @core.Rewrites = {
+    ..keep_all,
+    stay: (t, _, _, _) => Some(if t == "A!$A$5" { "#REF!" } else { t }),
+  }
+  let (_, d) = wb.apply_with_undo(Lines("A", del(4, 1)), rw).unwrap()
+  let (report, _) = wb.undo(d.unwrap(), keep_all).unwrap()
+  match report.names {
+    Changed(before~, after~) => {
+      assert_eq(before.map(n => n.formula), ["#REF!"])
+      assert_eq(after.map(n => n.formula), ["A!$A$5"])
+      assert_eq(after, wb.defined_names())
+    }
+    Same => fail("名前は変わった")
+  }
+}

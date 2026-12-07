@@ -160,7 +160,7 @@ pub(all) struct RowOrderReport {
 /// 確かめてから一度に変えるので、断るときはブックを変えない。断るのは、シートが無い、置換でないか範囲が上限の外、
 /// 結合が範囲に掛かる、2 つ以上のセルの配列数式かこぼれた範囲が範囲に掛かる、読めない式がある、のとき。
 /// FIXME: Excel は同じ大きさの結合だけの範囲なら並べ替えを受ける。今は結合が掛かれば断る
-/// 並べ替えは記録しない。保存は、範囲の移動と同じく、開いたときの部品と今のモデルを比べて書く。
+/// 保存は並べ替えを当て直さず、範囲の移動と同じく、開いたときの部品と今のモデルを比べて書く（history には数として残る）。
 pub fn Workbook::apply_row_order(
   self : Workbook,
   order : RowOrder,
@@ -203,6 +203,9 @@ fn Workbook::plan_sort(
         return Err(SplitsArray("\{s.name}!\{at.to_a1()}", r))
       _ => ()
     }
+  }
+  if order.is_identity() {
+    return Ok(Noop)
   }
   let start = range.start.row
   let placed : Array[(CellRef, Cell)] = []
@@ -248,9 +251,6 @@ fn Workbook::plan_sort(
       }
       placed.push((dest, cell))
     }
-  }
-  if changed_rows.is_empty() {
-    return Ok(Noop)
   }
   let removed = changed_rows.map(row => {
     start: { row, col: range.start.col, },
