@@ -128,12 +128,7 @@ fn cols_rewrite(
   let (start, end, base) = match top.children.search_by(c => c.name == "cols") {
     Some(i) => {
       let span = top.children[i].span
-      let text = match
-        all.search_by(e => e.start == span.start && e.end == span.end) {
-        Some(j) => all.remove(j).text
-        None => src.slice(span.start, span.end)
-      }
-      (span.start, span.end, text)
+      (span.start, span.end, take_child_text(src, all, span))
     }
     None => {
       // CT_Worksheet で cols は sheetData の直前

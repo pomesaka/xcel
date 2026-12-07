@@ -333,7 +333,7 @@ fn save_sheet(
   if all.is_empty() {
     return false
   }
-  // 始まりが同じ編集は、行を足す (始まり, 始まり) を、その行の書き直し (始まり, 終わり) より先に
+  // 行を足す挿入を、同じ位置で始まるその行の書き直しより先に置くのは、sort_edits の終わりの順に頼る
   sort_edits(all)
   // 書き換えが元と同じ文字なら、部品に触れない
   let src = layout.src
@@ -1108,10 +1108,8 @@ fn merges_rewrite(
   match top.children.search_by(c => c.name == "mergeCells") {
     Some(i) => {
       let span = top.children[i].span
-      if all.search_by(e => e.start == span.start && e.end == span.end)
-        is Some(j) {
-        all.remove(j) |> ignore
-      }
+      // part_edits の書き直しは捨て、今の結合から書く
+      drop_child_edit(all, span) |> ignore
       let tag = src.slice(span.start, span.tag_end)
       all.push({
         start: span.start,

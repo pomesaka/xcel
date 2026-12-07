@@ -154,7 +154,7 @@ pub fn parse_filter(
           }
           guard @core.CmpOp::parse(op_name) is Some(op) else {
             return Err(
-              "列 \{name} の op \{op_name} を知らない（equal、notEqual、greaterThan、greaterThanOrEqual、lessThan、lessThanOrEqual）",
+              "列 \{name} の op \{op_name} を知らない（\{@core.cmp_ops.map(o => o.name()).join("、")}）",
             )
           }
           conds.push({ op, value, })
