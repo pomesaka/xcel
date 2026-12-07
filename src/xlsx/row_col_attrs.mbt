@@ -135,17 +135,16 @@ fn cols_rewrite(
   let top = layout.top(part)
   let p = layout.prefix
   // 元にする <cols> の文字と、置き換える位置
-  let (start, end, base) = match top.children.search_by(c => c.name == "cols") {
+  let (start, end, base) = match top.worksheet_child(Cols) {
     Some(i) => {
       let span = top.children[i].span
       (span.start, span.end, take_child_text(src, all, span))
     }
     None => {
-      // CT_Worksheet で cols は sheetData の直前
-      guard top.children.search_by(c => c.name == "sheetData") is Some(i) else {
+      guard top.worksheet_child(SheetData) is Some(_) else {
         raise fail(part, "no sheetData")
       }
-      let at = top.children[i].span.start
+      let at = worksheet_insert_at(part, top, Cols)
       (at, at, "")
     }
   }

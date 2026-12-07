@@ -134,7 +134,7 @@ fn check_renamed_refs(
     let (_, src) = part_text(archive, part)
     for c in top_level(part, src).children {
       // ハイパーリンクの行き先は part_edits が書き換える
-      guard c.name == "extLst" else { continue }
+      guard c.worksheet() == Some(ExtLst) else { continue }
       let text = src.slice(c.span.start, c.span.end)
       for n in names {
         if mentions_sheet(text, n) {
@@ -310,7 +310,7 @@ fn removable_parts(
   let out = []
   for r in read_rels(archive, part) {
     let drawing = top.children.search_by(c => {
-      c.name == "drawing" && rel_id(c.attrs) == Some(r.id)
+      c.worksheet() == Some(Drawing) && rel_id(c.attrs) == Some(r.id)
     })
     guard drawing is Some(d) && empty_drawing(archive, part, top.children[d]) else {
       raise fail(
@@ -461,7 +461,7 @@ pub fn Book::rule_extensions(
   top.children
   .iter()
   .any(c => {
-    if c.name != "extLst" {
+    if c.worksheet() != Some(ExtLst) {
       return false
     }
     let text = src.slice(c.span.start, c.span.end)

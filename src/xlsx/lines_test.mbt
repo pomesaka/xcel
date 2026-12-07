@@ -753,3 +753,113 @@ test "範囲の移動の後の行と列の編集の確かめは、続けて確�
     msg="refused=\{refused} accepted=\{accepted.length()}",
   )
 }
+
+///|
+/// シート S: B3 に値。after は sheetData の後ろに置く子（結合やオートフィルター）。
+fn merged_parts(after : String) -> Array[(String, String)] {
+  @testbook.with_part(
+    @testbook.minimal_parts(),
+    "xl/worksheets/sheet1.xml",
+    Some(
+      @testbook.sheet_xml("<row r=\"3\"><c r=\"B3\"><v>1</v></c></row>", after~),
+    ),
+  )
+}
+
+///|
+test "開いたときの結合とオートフィルターを、動かすか外すか変えた後の帯の編集は、保存も通り、今のモデルを書く" {
+  let merge = "<mergeCells count=\"1\"><mergeCell ref=\"B3:C4\"/></mergeCells>"
+  let filter = "<autoFilter ref=\"A3:D9\"/>"
+  // (名前, 部品の後ろの子, 開いた後にすること, 保存して読み直した結合, オートフィルターの範囲)
+  let cases : Array[
+    (
+      String,
+      String,
+      (@calc.Calc, @core.Sheet) -> Unit,
+      Array[@core.Range],
+      @core.Range?,
+    ),
+  ] = [
+    (
+      "範囲の移動で動かした結合",
+      merge,
+      (calc, _) => {
+        calc
+        .move_range({
+          from_sheet: "S",
+          from: rng("B3:C4"),
+          to_sheet: "S",
+          to: rng("E10").start,
+        })
+        .unwrap()
+        |> ignore
+      },
+      [rng("E10:F11")],
+      None,
+    ),
+    (
+      "解いた結合",
+      merge,
+      (_, sheet) => sheet.remove_merge(rng("B3:C4")),
+      [],
+      None,
+    ),
+    (
+      "外したオートフィルター",
+      filter,
+      (calc, _) => calc.set_auto_filter("S", None).unwrap() |> ignore,
+      [],
+      None,
+    ),
+    (
+      "範囲を変えたオートフィルター",
+      filter,
+      (calc, _) => {
+        calc
+        .set_auto_filter("S", Some({ range: rng("A1:D2"), columns: [], }))
+        .unwrap()
+        |> ignore
+      },
+      [],
+      Some(rng("A1:D2")),
+    ),
+  ]
+  let failed : Array[String] = []
+  for c in cases {
+    let book = @xlsx.Book::open(@testbook.build(merged_parts(c.1)))
+    let calc = @calc.Calc::new(book.workbook, today=0)
+    (c.2)(calc, book.workbook.sheets()[0])
+    // B 列だけの 4 行目にセルを挿入して下へずらす。開いたときの B3:C4 か A3:D9 を割るが、今のモデルには無い
+    let edit : @core.LineEdit = Insert(
+      axis=Rows,
+      at=3,
+      count=1,
+      across=Band(first=1, last=1),
+    )
+    book.check_line_edit("S", edit)
+    calc.edit_lines("S", edit).unwrap() |> ignore
+    let saved = book.save() catch {
+      e => {
+        failed.push("\{c.0}: \{e}")
+        continue
+      }
+    }
+    let back = @xlsx.Book::open(saved).workbook.sheets()[0]
+    assert_eq(back.merges(), c.3, msg=c.0)
+    assert_eq(back.auto_filter().map(af => af.range), c.4, msg=c.0)
+  }
+  assert_eq(failed, [])
+}
+
+///|
+test "結合とオートフィルターに掛からない行の編集では、<mergeCells> と <autoFilter> を元の文字のまま残す" {
+  let merge = "<mergeCells count=\"1\"><mergeCell ref=\"B3:C4\"/></mergeCells>"
+  let filter = "<autoFilter ref=\"A3:D9\"/>"
+  let book = @xlsx.Book::open(@testbook.build(merged_parts(filter + merge)))
+  let calc = @calc.Calc::new(book.workbook, today=0)
+  calc.edit_lines("S", Insert(axis=Rows, at=20, count=1, across=Whole)).unwrap()
+  |> ignore
+  let xml = unzip(book.save()).get("xl/worksheets/sheet1.xml").unwrap()
+  assert_true(xml.contains(merge), msg=xml)
+  assert_true(xml.contains(filter), msg=xml)
+}

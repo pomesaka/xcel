@@ -49,9 +49,9 @@ fn Book::part_facts(
   let hyperlinks = []
   let ext_lists = []
   for c in top.children {
-    match c.name {
-      "hyperlinks" => hyperlinks.append(attr_refs(slice(c.span)))
-      "extLst" => ext_lists.push(slice(c.span))
+    match c.worksheet() {
+      Some(Hyperlinks) => hyperlinks.append(attr_refs(slice(c.span)))
+      Some(ExtLst) => ext_lists.push(slice(c.span))
       _ => ()
     }
   }

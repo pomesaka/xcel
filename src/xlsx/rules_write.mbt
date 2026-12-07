@@ -5,15 +5,6 @@
 /// 元の文字は、行と列の編集で part_edits が書き直していればその文字を使う（all のその編集を置き換える）。
 
 ///|
-/// `<dataValidations>` より後ろに来る子（CT_Worksheet の順）。`<conditionalFormatting>` の後ろはこれに dataValidations を足す。
-let after_data_validations : Array[String] = [
-  "hyperlinks", "printOptions", "pageMargins", "pageSetup", "headerFooter", "rowBreaks",
-  "colBreaks", "customProperties", "cellWatches", "ignoredErrors", "smartTags", "drawing",
-  "legacyDrawing", "legacyDrawingHF", "drawingHF", "picture", "oleObjects", "controls",
-  "webPublishItems", "tableParts", "extLst",
-]
-
-///|
 /// 新しく書く `<cfRule>`。
 fn cf_rule_xml(
   part : String,
@@ -80,7 +71,7 @@ fn cf_rewrite(
   let p = layout.prefix
   let top = layout.top(part)
   let spans = top.children
-    .filter(c => c.name == "conditionalFormatting")
+    .filter(c => c.worksheet() == Some(ConditionalFormatting))
     .map(c => c.span)
   // 行と列の編集が消した組（part_edits が空の文字に書き直したもの）は、当て直した元（orig）に無い
   let texts = []
@@ -162,10 +153,10 @@ fn cf_rewrite(
   }
   replace_elements(
     part,
-    src,
+    top,
     all,
     spans,
-    ["dataValidations", ..after_data_validations],
+    ConditionalFormatting,
     out.to_string(),
   )
 }
@@ -258,7 +249,7 @@ fn validations_rewrite(
   let p = layout.prefix
   let top = layout.top(part)
   let spans = top.children
-    .filter(c => c.name == "dataValidations")
+    .filter(c => c.worksheet() == Some(DataValidations))
     .map(c => c.span)
   let text = match spans {
     [s, ..] => take_child_text(src, all, s)
@@ -300,5 +291,5 @@ fn validations_rewrite(
     out.write_string(close)
     out.to_string()
   }
-  replace_elements(part, src, all, spans, after_data_validations, text)
+  replace_elements(part, top, all, spans, DataValidations, text)
 }

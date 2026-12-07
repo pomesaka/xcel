@@ -11,17 +11,6 @@
 /// - ずらせない部品（改ページ、拡張の規則など）は、書けば位置が食い違うので断る
 
 ///|
-/// 行を動かすシートで、残してよい worksheet の直下の子。ほかの子（rowBreaks、ignoredErrors、sortState、
-/// protectedRanges、controls など）はセルの位置を持ち、ずらせないので断る。表、メモ、図（tableParts、legacyDrawing、
-/// drawing）は placed.mbt がずらす。
-let movable_children : Array[String] = [
-  "sheetPr", "dimension", "sheetViews", "sheetFormatPr", "cols", "sheetData", "sheetCalcPr",
-  "sheetProtection", "autoFilter", "mergeCells", "phoneticPr", "conditionalFormatting",
-  "dataValidations", "hyperlinks", "printOptions", "pageMargins", "pageSetup", "headerFooter",
-  "colBreaks", "picture", "extLst", "tableParts", "legacyDrawing", "drawing",
-]
-
-///|
 /// そのシートの行を動かす編集（当てた順）。
 fn moves_of(
   edits : Array[(String, @core.LineEdit)],
@@ -103,6 +92,45 @@ fn replay(
     guard r.1 is Some(to) else { continue }
     model(part, sheet.rewrite_formulas(@formula.sheet_rename_rewrite(r.0, to)))
     |> ignore
+  }
+}
+
+///|
+/// 開いたときのシート orig に、記録した編集を当て直す。結合とオートフィルターは、セルと分けて扱う。
+/// - 結合は当て直さず、開いたときのまま残す。書くのはいつも今のモデルの結合で（merges_rewrite）、開いたときと同じなら
+///   元の文字を残す。比べに要るのは開いたときの結合だけ
+/// - オートフィルターは、絞り込みの列の番号をずらして元の文字を残すため（part_edits）に当て直す。編集が開いたときの範囲を
+///   割るなら、外したシートにする（part_edits が元の要素を消し、auto_filter_rewrite が今のモデルから書く）
+/// 範囲を割って外したフィルターは、同じ範囲で付け直してあっても今のモデルから新しく書き、元の filterColumn の属性と
+/// sortState は残らない（前は保存ごと断っていた）。
+/// WHY 割っても断らない: 人が解くか範囲の移動で動かした結合と、外すか変えたオートフィルターは、今のモデルに無いので
+/// 編集の確かめを通る。開いたときの位置で断ると、画面に無いものを理由に保存が断る
+fn replay_outside(
+  part : String,
+  orig : @core.Sheet,
+  edits : Replay,
+) -> Unit raise XlsxError {
+  let merges = orig.merges()
+  let filter = orig.auto_filter()
+  for m in merges {
+    orig.remove_merge(m)
+  }
+  model(part, orig.set_auto_filter(None))
+  replay(part, orig, edits)
+  for m in merges {
+    model(part, orig.add_merge(m))
+  }
+  // 名前は当て直すシートと同じにする（違うと、ほかのシートの編集として式だけを書き換え、何も動かさない）
+  let s = @core.Sheet::new(orig.name())
+  model(part, s.set_auto_filter(filter))
+  // s はフィルターしか持たないので、断るのはフィルターの範囲を割るときだけ
+  let replayed = try replay(part, s, edits) catch {
+    _ => false
+  } noraise {
+    _ => true
+  }
+  if replayed {
+    model(part, orig.set_auto_filter(s.auto_filter()))
   }
 }
 
@@ -396,7 +424,6 @@ fn dimension_reset(
 ///|
 /// 編集の前に取っておく、シートのセルの外のモデル。当て直した後と比べ、変わった要素だけを書き直す。
 priv struct SheetBefore {
-  merges : Array[@core.Range]
   freeze : @core.Freeze?
   auto_filter : @core.AutoFilter?
 }
@@ -435,7 +462,6 @@ fn part_edits(
   moves : Array[@core.LineEdit],
 ) -> Array[TextEdit] raise XlsxError {
   let src = layout.src
-  let prefix = layout.prefix
   let top = layout.top(part)
   let out : Array[TextEdit] = []
   let slice = (s : Span) => src.slice(s.start, s.end)
@@ -450,18 +476,8 @@ fn part_edits(
     edits.lines.map(e => e.0),
   )
   for c in top.children {
-    match c.name {
-      "mergeCells" =>
-        if sheet.merges() != before.merges {
-          let text = merge_cells_text(
-            part,
-            src.slice(c.span.start, c.span.tag_end),
-            sheet.merges(),
-            prefix,
-          )
-          out.push({ start: c.span.start, end: c.span.end, text, })
-        }
-      "autoFilter" => {
+    match c.worksheet() {
+      Some(AutoFilter) => {
         let text = slice(c.span)
         // 絞り込みの列の番号は、範囲が変わらなくても列が動けばずれる（足して消す、範囲が端で止まる）
         let refilter = moves.iter().any(e => e.axis() is Cols) &&
@@ -503,7 +519,7 @@ fn part_edits(
           }
         }
       }
-      "sheetViews" =>
+      Some(SheetViews) =>
         if sheet.freeze() != before.freeze {
           out.push({
             start: c.span.start,
@@ -516,19 +532,19 @@ fn part_edits(
             ),
           })
         }
-      "conditionalFormatting" =>
+      Some(ConditionalFormatting) =>
         match conditional_edit(part, src, c.span, sheet.name(), edits) {
           Some(t) =>
             out.push({ start: c.span.start, end: c.span.end, text: t, })
           None => ()
         }
-      "dataValidations" =>
+      Some(DataValidations) =>
         match validations_edit(part, slice(c.span), sheet.name(), edits) {
           Some(t) =>
             out.push({ start: c.span.start, end: c.span.end, text: t, })
           None => ()
         }
-      "customSheetViews" =>
+      Some(CustomSheetViews) =>
         if !moves.is_empty() {
           match custom_views_edit(part, slice(c.span), moves) {
             Some(t) =>
@@ -536,7 +552,7 @@ fn part_edits(
             None => ()
           }
         }
-      "cols" =>
+      Some(Cols) =>
         if cols_move {
           match cols_edit(part, slice(c.span), moves) {
             Some(t) =>
@@ -544,7 +560,7 @@ fn part_edits(
             None => ()
           }
         }
-      "hyperlinks" => {
+      Some(Hyperlinks) => {
         let moved = if moves.is_empty() {
           None
         } else {
