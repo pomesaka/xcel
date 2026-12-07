@@ -34,7 +34,7 @@ priv struct RowSpan {
 ///|
 /// シートの部品の、sheetData と行の位置。read_sheet が読みながら埋める。`<c>` の位置は row_cells で行ごとに取る。
 /// 書き戻しは、変えたセルの `<c>` だけを差し替え、ほかの文字は元のまま写す。
-priv struct SheetLayout {
+priv struct SheetSource {
   mut src : Src
   mut bom : Bool
   /// 根の要素の名前の接頭辞（`x:worksheet` なら `x:`）。足す要素にも同じ接頭辞を付ける
@@ -45,12 +45,12 @@ priv struct SheetLayout {
   rows : Array[RowSpan]
   /// 書き戻す列を決める列の編集（当てた順）。セルの列が動かなければ空
   col_moves : Array[@core.LineEdit]
-  /// 元の部品の根の直下の子。SheetLayout::top が初めて要るときに 1 回だけ読む
+  /// 元の部品の根の直下の子。SheetSource::top が初めて要るときに 1 回だけ読む
   mut top : TopLevel?
 }
 
 ///|
-fn SheetLayout::new() -> SheetLayout {
+fn SheetSource::new() -> SheetSource {
   {
     src: { bytes: b"", },
     bom: false,
@@ -65,9 +65,9 @@ fn SheetLayout::new() -> SheetLayout {
 
 ///|
 /// 元の部品の根の直下の子の位置。セルの外の書き直し（列、結合、オートフィルター、規則）がそれぞれ読み直さないよう、
-/// 初めて要るときに 1 回だけ読む。src を差し替える所（read_sheet）は、覚えた top も捨てる
-fn SheetLayout::top(
-  self : SheetLayout,
+/// 初めて要るときに 1 回だけ読む。src は set_src でだけ替え、そこで覚えた top も捨てる
+fn SheetSource::top(
+  self : SheetSource,
   part : String,
 ) -> TopLevel raise XlsxError {
   match self.top {
@@ -81,11 +81,23 @@ fn SheetLayout::top(
 }
 
 ///|
+/// 部品の文字を替える。src、bom、top はここでだけ替える（top は src から導いた値なので、一緒に捨てる）
+fn SheetSource::set_src(
+  self : SheetSource,
+  bom : Bool,
+  body : BytesView,
+) -> Unit {
+  self.src = { bytes: body, }
+  self.bom = bom
+  self.top = None
+}
+
+///|
 /// 行の中の `<c>` と、その直下の `<f>` の位置。行の文字だけを読み直して取る。
 /// WHY 読むときに全部のセルの位置を持たない: 書き換えるのは変わったセルを持つ行だけで、
 /// 実際のブック（`<c>` が 42 万）では、全部のセルの位置が保存の最大常駐の半分ほどを占めていた。
-fn SheetLayout::row_cells(
-  self : SheetLayout,
+fn SheetSource::row_cells(
+  self : SheetSource,
   part : String,
   rs : RowSpan,
 ) -> Array[CellSpan] raise XlsxError {
@@ -150,6 +162,6 @@ fn close_span(span : Span?, r : @xml.Reader) -> Unit {
 }
 
 ///|
-fn SheetLayout::slice(self : SheetLayout, start : Int32, end : Int32) -> String {
+fn SheetSource::slice(self : SheetSource, start : Int32, end : Int32) -> String {
   self.src.slice(start, end)
 }

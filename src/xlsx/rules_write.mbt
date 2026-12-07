@@ -71,7 +71,7 @@ fn with_priority(
 /// `<conditionalFormatting>` を今の規則 cur で書き直す編集を all に入れる。orig は行の編集を当て直した元のシート。
 fn cf_rewrite(
   part : String,
-  layout : SheetLayout,
+  layout : SheetSource,
   all : Array[TextEdit],
   orig : Array[@core.ConditionalFormat],
   cur : Array[@core.ConditionalFormat],
@@ -249,7 +249,7 @@ fn validation_xml(
 /// 規則が無くなれば要素を消す。元の開始タグの属性は残し、count だけを直す。
 fn validations_rewrite(
   part : String,
-  layout : SheetLayout,
+  layout : SheetSource,
   all : Array[TextEdit],
   orig : Array[@core.DataValidation],
   cur : Array[@core.DataValidation],

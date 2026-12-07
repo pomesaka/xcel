@@ -127,7 +127,7 @@ let after_auto_filter : Array[String] = [
 /// 違うものは属性を残して子だけを書き直す。`<sortState>` と `<extLst>` は元のまま残す。フィルターが無くなれば要素を消す。
 fn auto_filter_rewrite(
   part : String,
-  layout : SheetLayout,
+  layout : SheetSource,
   all : Array[TextEdit],
   filter : @core.AutoFilter?,
 ) -> Unit raise XlsxError {

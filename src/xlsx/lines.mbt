@@ -206,7 +206,7 @@ fn moved_copy(orig : @core.Sheet, moves : Array[@core.LineEdit]) -> @core.Sheet 
 ///|
 /// 部品の中の行を、書き戻す位置へ動かす。消える行の位置を返す。
 fn move_layout(
-  layout : SheetLayout,
+  layout : SheetSource,
   moves : Array[@core.LineEdit],
 ) -> Array[Span] {
   let kept : Array[RowSpan] = []
@@ -246,7 +246,7 @@ priv struct SharedPlan {
 /// 読む先が組の中で違うだけ動いた（組の途中の行を読む式の前に入れた）ときは、ずらした式と合わないので展開する。
 fn shared_plan(
   part : String,
-  layout : SheetLayout,
+  layout : SheetSource,
   shared : SharedFormulas,
   base : @core.Sheet,
   cur : @core.Sheet,
@@ -376,7 +376,7 @@ fn shared_plan(
 /// （消すと範囲が縮むので、広げるだけの dimension_edit では足りない）。
 fn dimension_reset(
   part : String,
-  layout : SheetLayout,
+  layout : SheetSource,
   cur : @core.Sheet,
 ) -> TextEdit? raise XlsxError {
   guard layout.dimension is Some(d) else { return None }
@@ -428,7 +428,7 @@ fn merge_cells_text(
 fn part_edits(
   _archive : Overlay,
   part : String,
-  layout : SheetLayout,
+  layout : SheetSource,
   sheet : @core.Sheet,
   before : SheetBefore,
   edits : Replay,

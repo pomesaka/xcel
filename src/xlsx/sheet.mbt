@@ -67,7 +67,7 @@ fn[P : PartSource] read_sheet(
   date_system : @core.DateSystem,
   dynamic_cm : Array[Int32],
   value_errors : Map[Int32, @core.ErrorValue],
-  layout? : SheetLayout,
+  layout? : SheetSource,
   table_ids? : Array[String],
 ) -> SharedFormulas raise XlsxError {
   // 開くときは部品を展開しながら塊ごとに読む。保存（layout を渡す）は、書き戻しが元の部品の文字を切り出すので
@@ -80,9 +80,7 @@ fn[P : PartSource] read_sheet(
         raise fail(part, "part not found")
       }
       let (bom, body) = @xml.strip_bom(bytes)
-      l.src = { bytes: body, }
-      l.top = None
-      l.bom = bom
+      l.set_src(bom, body)
       (@xml.Reader(body), None)
     }
     None =>
@@ -375,7 +373,7 @@ fn parent_depth(tag : @xml.RawTag, depth : Int32) -> Int32 {
 
 ///|
 /// `<c>` の番地。r が無ければ、同じ行の直前のセルの次の列（prev_col は行の始めで -1）。
-/// 読むとき（read_sheet）と書き戻すとき（SheetLayout::row_cells）で同じ数え方にするため、ここだけで決める。
+/// 読むとき（read_sheet）と書き戻すとき（SheetSource::row_cells）で同じ数え方にするため、ここだけで決める。
 fn cell_ref(
   part : String,
   tag : @xml.RawTag,

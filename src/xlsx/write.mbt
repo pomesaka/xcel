@@ -179,7 +179,7 @@ fn save_sheet(
   dynamic : DynamicPlan,
   edits : Replay,
 ) -> Bool raise XlsxError {
-  let layout = SheetLayout::new()
+  let layout = SheetSource::new()
   // 元の部品の式は開いたときのシートの名前で書かれているので、当て直しは開いたときの名前で行う
   let orig = @core.Sheet::new(origin_name)
   let shared = read_sheet(
@@ -344,13 +344,8 @@ fn changed_cells(
     set.set(at, true)
   }
   let cells = set.keys().collect()
-  cells.sort_by((a, b) => {
-    if a.row != b.row {
-      a.row.compare(b.row)
-    } else {
-      a.col.compare(b.col)
-    }
-  })
+  // CellRef の Compare は行、列の順
+  cells.sort()
   cells
 }
 
@@ -361,7 +356,7 @@ fn changed_cells(
 /// 新しい行（info_rows）を足し、`<dimension>` を今の範囲に書き直す。
 fn sheet_data_edits(
   part : String,
-  layout : SheetLayout,
+  layout : SheetSource,
   orig : @core.Sheet,
   cur : @core.Sheet,
   cells : Array[@core.CellRef],
@@ -460,7 +455,7 @@ fn sheet_data_edits(
 /// `<dimension ref>` の範囲の外にセルがあれば、範囲を広げる編集。範囲の中なら None（元の文字のまま）。
 fn dimension_edit(
   part : String,
-  layout : SheetLayout,
+  layout : SheetSource,
   cur : @core.Sheet,
 ) -> TextEdit? raise XlsxError {
   guard layout.dimension is Some(d) && cur.used_range() is Some(used) else {
@@ -497,7 +492,7 @@ fn dimension_edit(
 /// 行と `<c>` を書くのに要るもの。
 priv struct CellWriter {
   part : String
-  layout : SheetLayout
+  layout : SheetSource
   orig : @core.Sheet
   cur : @core.Sheet
   plan : SharedPlan
@@ -1052,7 +1047,7 @@ let after_merge_cells : Array[String] = [
 /// その編集を置き換える。元の開始タグの属性は残し、count だけを直す。結合が無くなれば要素を消す。
 fn merges_rewrite(
   part : String,
-  layout : SheetLayout,
+  layout : SheetSource,
   all : Array[TextEdit],
   merges : Array[@core.Range],
 ) -> Unit raise XlsxError {
