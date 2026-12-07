@@ -526,7 +526,7 @@ test "remote_request: 1904 年基準のブックへは、--cells の日付のセ
 }
 
 ///|
-test "parse_remote: set の --cells - のときだけ、標準入力を読む書く先（CellsFromStdin）にする" {
+test "parse_remote: set の --cells - のときだけ、標準入力を待つ形（CellsFromStdin）にする" {
   // (引数, 標準入力を読むか)
   let cases : Array[(Array[String], Bool)] = [
     (["set", "b", "--cells", "-"], true),
@@ -535,12 +535,8 @@ test "parse_remote: set の --cells - のときだけ、標準入力を読む書
     (["set", "b", "A1", "-"], false),
   ]
   for c in cases {
-    let cmd = remote_args(c.0)
-    assert_eq(
-      cmd.op is OnSheet(write=Set(CellsFromStdin), ..),
-      c.1,
-      msg=c.0.join(" "),
-    )
+    let r = parse_remote(c.0[0], c.0[1:].to_owned())
+    assert_eq(r is CellsFromStdin(..), c.1, msg=c.0.join(" "))
   }
 }
 
@@ -551,11 +547,28 @@ fn remote_args(
   args : Array[String],
   stdin? : String,
 ) -> RemoteCommand raise UsageError {
-  guard parse_cli(args) is Remote(cmd) else {
-    abort("サーバーを通すコマンドでない: " + args.join(" "))
+  match (parse_cli(args), stdin) {
+    (Remote(Ready(cmd)), None) => cmd
+    (Remote(CellsFromStdin(path~, sheet~)), Some(text)) =>
+      stdin_set(path, sheet, @utf8.encode(text))
+    _ =>
+      abort(
+        "サーバーを通すコマンドと標準入力が合わない: " +
+        args.join(" "),
+      )
   }
-  match stdin {
-    Some(text) => cmd.with_stdin(text)
-    None => cmd
+}
+
+///|
+test "stdin_set: 標準入力は UTF-8 で読み、読めなければ断る（壊れたバイトを U+FFFD にして送らない）" {
+  // (標準入力, 読めるか)
+  let cases : Array[(Bytes, Bool)] = [
+    (@utf8.encode("{\"A1\":\"値\"}"), true),
+    (b"{\"A1\":\"\xff\"}", false),
+    (b"{\"A1\":\"\xe5\x80\"}", false),
+  ]
+  for c in cases {
+    let r = Ok(stdin_set("b.xlsx", None, c.0)) catch { e => Err(e) }
+    assert_eq(r is Ok(_), c.1, msg=@debug.to_string(c.0))
   }
 }

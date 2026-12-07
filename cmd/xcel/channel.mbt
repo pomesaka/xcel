@@ -326,7 +326,7 @@ priv enum ChannelCommand {
 }
 
 ///|
-/// ブックに依らないチャネルのコマンド（Kind が Channel の channel と channels）の引数を解釈する。
+/// ブックに依らないチャネルのコマンド（Kind が ChannelOnly の channel と channels）の引数を解釈する。
 fn parse_channel(
   name : String,
   rest : Array[String],
@@ -370,9 +370,7 @@ async fn run_channel_command(c : ChannelCommand) -> Unit {
 /// 手元の xcel-serve につなぐ先（ServerConn::load）。トークンが無ければ断る。
 async fn local_conn() -> ServerConn {
   guard ServerConn::load() is Some(conn) else {
-    raise UsageError(
-      "xcel-serve が動いたことが無い（トークンが無い）。xcel-serve <book> で起動する",
-    )
+    raise UsageError(no_token("xcel-serve <book> で起動する"))
   }
   conn
 }

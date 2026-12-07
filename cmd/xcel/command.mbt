@@ -67,11 +67,11 @@ fn error_json(e : Error) -> String {
 /// コマンドをどこで動かすか。
 priv enum Kind {
   /// 手元のファイルを読む（読むコマンドは、そのブックを開いた xcel-serve があればそちらに聞く）。parse_local
-  Local
+  OnFiles
   /// 動いている xcel-serve を通す。parse_remote
-  Remote
+  ThroughServer
   /// ブックに依らないチャネル。parse_channel
-  Channel
+  ChannelOnly
 }
 
 ///|
@@ -92,269 +92,275 @@ let commands : Array[CommandSpec] = [
     name: "sheets",
     usage: "xcel sheets <book>",
     summary: "シートの一覧（名前、使っている範囲、種類、見え方、固定）",
-    kind: Local,
+    kind: OnFiles,
   },
   {
     name: "read",
     usage: "xcel read <book> [--sheet S] [--range A1:Z99] [--with-empty-formulas]",
     summary: "セルの値、表示の文字、式、結合、隠れた行と列、オートフィルター",
-    kind: Local,
+    kind: OnFiles,
   },
   {
     name: "find",
     usage: "xcel find <book> <文字> [--sheet S] [--formulas] [--case] [--whole]",
     summary: "文字を含むセル（既定は表示の文字、--formulas は式と入れた値）。--case は大文字小文字を区別し、--whole はセル全体の一致",
-    kind: Local,
+    kind: OnFiles,
   },
   {
     name: "table",
     usage: "xcel table <book> [--sheet S] [--header-rows N|N:M] [--range A1:Z99] [--key 見出し] [--as xwb]",
     summary: "見出し付きの表として読む",
-    kind: Local,
+    kind: OnFiles,
   },
   {
     name: "cf",
     usage: "xcel cf <book> [--sheet S] [--range A1:Z99] [--header-row N] [--rule P] [--today yyyy-mm-dd] | xcel cf <book> --rules [--sheet S]",
     summary: "条件付き書式の塗り（ガントの棒と、全行に同じく出る帯）。--rules は規則そのもの",
-    kind: Local,
+    kind: OnFiles,
   },
   {
     name: "validations",
     usage: "xcel validations <book> [--sheet S] [--today yyyy-mm-dd]",
     summary: "入力規則と選択肢",
-    kind: Local,
+    kind: OnFiles,
   },
   {
     name: "diff",
     usage: "xcel diff <a> <b> [--key 見出し [--sheet S] [--header-rows N|N:M]]",
     summary: "2 つの版の差分。--key でキーの欄の値で行を対応させる",
-    kind: Local,
+    kind: OnFiles,
   },
   {
     name: "dump",
     usage: "xcel dump <book>",
     summary: "ブック全体を 1 セル 1 行のテキストにする",
-    kind: Local,
+    kind: OnFiles,
   },
   {
     name: "check",
     usage: "xcel check <book>",
     summary: "直さないと壊れたままのもの（循環参照、指す先の無い構造化参照）",
-    kind: Local,
+    kind: OnFiles,
   },
   {
     name: "resave",
     usage: "xcel resave <in> <out>",
     summary: "読んで何も変えずに書く（往復の確かめ）",
-    kind: Local,
+    kind: OnFiles,
   },
   {
     name: "set",
     usage: "xcel set <book> [--sheet S] <A1> <値|=式> | xcel set <book> [--sheet S] --cells '{\"A1\": \"値\", \"B2\": \"=式\"}' | xcel set <book> [--sheet S] --cells - （JSON を標準入力から） | xcel set <book> [--sheet S] --key 見出し=値 --column 見出し [--header-rows N|N:M] <値|=式>",
     summary: "動いている xcel-serve を通して 1 つのセルに書く（'12 は文字の 12）。--cells は番地と値の JSON で複数のセルを 1 回で書く。--key は、キーの欄がその値の行の、--column の欄に書く",
-    kind: Remote,
+    kind: ThroughServer,
   },
   {
     name: "format",
     usage: "xcel format <book> [--sheet S] <A1:B2> [--num-fmt 書式] [--bold|--no-bold] [--fill #RRGGBB|none] [--align general|left|center|right]",
     summary: "動いている xcel-serve を通して、範囲のセルの書式（表示の形式、太字、塗り、横の揃え）を変える。渡した項目だけ変える",
-    kind: Remote,
+    kind: ThroughServer,
   },
   {
     name: "row-height",
     usage: "xcel row-height <book> [--sheet S] <行>[:<行>] <高さ|default>",
     summary: "動いている xcel-serve を通して、行の高さ（ポイント、409 まで）を変える。default でシートの既定の高さに戻す",
-    kind: Remote,
+    kind: ThroughServer,
   },
   {
     name: "col-width",
     usage: "xcel col-width <book> [--sheet S] <列>[:<列>] <幅|default>",
     summary: "動いている xcel-serve を通して、列の幅（文字の幅、255 まで）を変える。default でシートの既定の幅に戻す",
-    kind: Remote,
+    kind: ThroughServer,
   },
   {
     name: "hide-rows",
     usage: "xcel hide-rows <book> [--sheet S] <行>[:<行>]",
     summary: "動いている xcel-serve を通して、行を隠す。SUBTOTAL と AGGREGATE を計算し直す",
-    kind: Remote,
+    kind: ThroughServer,
   },
   {
     name: "show-rows",
     usage: "xcel show-rows <book> [--sheet S] <行>[:<行>]",
     summary: "動いている xcel-serve を通して、隠れた行を見せる。SUBTOTAL と AGGREGATE を計算し直す",
-    kind: Remote,
+    kind: ThroughServer,
   },
   {
     name: "hide-cols",
     usage: "xcel hide-cols <book> [--sheet S] <列>[:<列>]",
     summary: "動いている xcel-serve を通して、列を隠す。式の値は変わらない",
-    kind: Remote,
+    kind: ThroughServer,
   },
   {
     name: "show-cols",
     usage: "xcel show-cols <book> [--sheet S] <列>[:<列>]",
     summary: "動いている xcel-serve を通して、隠れた列を見せる。式の値は変わらない",
-    kind: Remote,
+    kind: ThroughServer,
   },
   {
     name: "filter",
     usage: "xcel filter <book> [--sheet S] '<JSON>' | --clear",
     summary: "動いている xcel-serve を通して、オートフィルターを置いて条件を当て、行の隠れを作り直す。--clear で外して行を見せる",
-    kind: Remote,
+    kind: ThroughServer,
   },
   {
     name: "add-sheet",
     usage: "xcel add-sheet <book> <名前>",
     summary: "動いている xcel-serve を通して、空のシートを末尾に足す",
-    kind: Remote,
+    kind: ThroughServer,
   },
   {
     name: "rename-sheet",
     usage: "xcel rename-sheet <book> <シート> <新しい名前>",
     summary: "動いている xcel-serve を通して、シートの名前を変える。ブック中の式と名前の定義のシートの名前も書き換える",
-    kind: Remote,
+    kind: ThroughServer,
   },
   {
     name: "delete-sheet",
     usage: "xcel delete-sheet <book> <シート>",
     summary: "動いている xcel-serve を通して、シートを消す。ほかの式でこのシートを指す参照は #REF! になる",
-    kind: Remote,
+    kind: ThroughServer,
   },
   {
     name: "merge",
     usage: "xcel merge <book> [--sheet S] <範囲>",
     summary: "動いている xcel-serve を通して、範囲を結合する。左上のほかのセルに値か式があれば断る",
-    kind: Remote,
+    kind: ThroughServer,
   },
   {
     name: "unmerge",
     usage: "xcel unmerge <book> [--sheet S] <範囲>",
     summary: "動いている xcel-serve を通して、範囲に掛かる結合を全部外す",
-    kind: Remote,
+    kind: ThroughServer,
   },
   {
     name: "set-validation",
     usage: "xcel set-validation <book> [--sheet S] [--index N] '<規則の JSON>'",
     summary: "動いている xcel-serve を通して、入力規則を足す（--index で置き換える）。JSON は xcel validations の規則 1 つと同じ形",
-    kind: Remote,
+    kind: ThroughServer,
   },
   {
     name: "delete-validation",
     usage: "xcel delete-validation <book> [--sheet S] --index N",
     summary: "動いている xcel-serve を通して、入力規則を消す",
-    kind: Remote,
+    kind: ThroughServer,
   },
   {
     name: "set-cf",
     usage: "xcel set-cf <book> [--sheet S] [--priority P] '<規則の JSON>'",
     summary: "動いている xcel-serve を通して、条件付き書式の規則を足す（--priority で置き換える）。JSON は xcel cf --rules の規則 1 つと同じ形",
-    kind: Remote,
+    kind: ThroughServer,
   },
   {
     name: "delete-cf",
     usage: "xcel delete-cf <book> [--sheet S] --priority P",
     summary: "動いている xcel-serve を通して、条件付き書式の規則を消す",
-    kind: Remote,
+    kind: ThroughServer,
   },
   {
     name: "insert-rows",
     usage: "xcel insert-rows <book> [--sheet S] <行> [<行の数>]",
     summary: "動いている xcel-serve を通して、<行> の前に行を足す。式の参照、結合、条件付き書式などもずらす",
-    kind: Remote,
+    kind: ThroughServer,
   },
   {
     name: "delete-rows",
     usage: "xcel delete-rows <book> [--sheet S] <行> [<行の数>]",
     summary: "動いている xcel-serve を通して、<行> から行を消す。消えたセルを指す参照は #REF! になる",
-    kind: Remote,
+    kind: ThroughServer,
   },
   {
     name: "insert-cols",
     usage: "xcel insert-cols <book> [--sheet S] <列> [<列の数>]",
     summary: "動いている xcel-serve を通して、<列>（C のような列の文字）の前に列を足す。式の参照、結合、条件付き書式などもずらす",
-    kind: Remote,
+    kind: ThroughServer,
   },
   {
     name: "delete-cols",
     usage: "xcel delete-cols <book> [--sheet S] <列> [<列の数>]",
     summary: "動いている xcel-serve を通して、<列> から列を消す。消えたセルを指す参照は #REF! になる",
-    kind: Remote,
+    kind: ThroughServer,
   },
   {
     name: "insert-cells",
     usage: "xcel insert-cells <book> [--sheet S] <範囲> --shift down|right",
     summary: "動いている xcel-serve を通して、<範囲> にセルを足し、元のセルを下か右へずらす（Excel のセルの挿入）。ずれるのは範囲の列（右なら行）の帯の中だけ",
-    kind: Remote,
+    kind: ThroughServer,
   },
   {
     name: "delete-cells",
     usage: "xcel delete-cells <book> [--sheet S] <範囲> --shift up|left",
     summary: "動いている xcel-serve を通して、<範囲> のセルを消し、下か右のセルを詰める（Excel のセルの削除）。消えたセルを指す参照は #REF! になる",
-    kind: Remote,
+    kind: ThroughServer,
   },
   {
     name: "move",
     usage: "xcel move <book> [--sheet S] [--to-sheet T] <範囲> <先の左上>",
     summary: "動いている xcel-serve を通して、範囲を動かす（Excel の切り取りと貼り付け）。動いたセルを指す式は動いた先を指し、上書きしたセルを指す参照は #REF! になる",
-    kind: Remote,
+    kind: ThroughServer,
   },
   {
     name: "sort",
     usage: "xcel sort <book> [--sheet S] <範囲> --key <列>[:desc][,<列>[:desc]...] [--header] [--case-sensitive]",
     summary: "動いている xcel-serve を通して、範囲の行を列の鍵で並べ替える（Excel のデータの並べ替え）。--header で 1 行目を並べない。隠れた行は動かさない。動いた式の相対の参照は行と一緒にずれ、範囲の外の式は変えない",
-    kind: Remote,
+    kind: ThroughServer,
   },
   {
     name: "changes",
     usage: "xcel changes <book> [--clear]",
     summary: "人が画面で変えたセルと、人が消した行、列、セルの一覧。--clear で返してから記録を消す",
-    kind: Remote,
+    kind: ThroughServer,
   },
   {
     name: "save",
     usage: "xcel save <book>",
     summary: "動いている xcel-serve の変更をファイルに書く",
-    kind: Remote,
+    kind: ThroughServer,
   },
   {
     name: "comments",
     usage: "xcel comments <book>",
     summary: "人がセルや範囲に付けたコメントの一覧（動いている xcel-serve を通す）",
-    kind: Remote,
+    kind: ThroughServer,
   },
   {
     name: "reply",
     usage: "xcel reply <book> <コメントの id> <本文> [--changed <範囲>[,<範囲>…]]",
     summary: "コメントに返事を書く。返事の前に変えたセルがあれば --changed に範囲を渡す（D6:D8 か シート!D6:D8。シートを省けばコメントのシート）。画面は返事の下に、押すとその範囲へ移る片を出す（xcel-serve を通す）",
-    kind: Remote,
+    kind: ThroughServer,
   },
   {
     name: "resolve",
     usage: "xcel resolve <book> <コメントの id> [--reopen]",
     summary: "コメントを解決済みにする。--reopen で戻す（xcel-serve を通す）",
-    kind: Remote,
+    kind: ThroughServer,
   },
   {
     name: "channels",
     usage: "xcel channels",
     summary: "xcel-serve につながっている Claude Code のチャネル",
-    kind: Channel,
+    kind: ChannelOnly,
   },
   {
     name: "channel",
     usage: "xcel channel [--root フォルダ]",
     summary: "Claude Code のチャネルとして動く（.mcp.json から起動される）",
-    kind: Channel,
+    kind: ChannelOnly,
   },
 ]
 
 ///|
 /// コマンドの使い方の 1 行。
 fn usage_of(name : String) -> String {
-  match commands.search_by(c => c.name == name) {
-    Some(i) => "usage: " + commands[i].usage
+  match spec_of(name) {
+    Some(c) => "usage: " + c.usage
     None => usage_line()
   }
+}
+
+///|
+/// 名前でコマンドの表を引く。
+fn spec_of(name : String) -> CommandSpec? {
+  commands.search_by(c => c.name == name).map(i => commands[i])
 }
 
 ///|
@@ -367,12 +373,12 @@ fn usage_line() -> String {
 /// --help の文。
 fn help_text(topic : HelpTopic) -> String {
   let lines = []
-  match topic.command().bind(n => commands.search_by(c => c.name == n)) {
-    Some(i) => {
-      lines.push(commands[i].usage)
-      lines.push("  " + commands[i].summary)
+  match topic {
+    Of(name) if spec_of(name) is Some(c) => {
+      lines.push(c.usage)
+      lines.push("  " + c.summary)
     }
-    None => {
+    _ => {
       lines.push(
         "xcel: Excel 互換の表計算の CLI。出力は JSON（dump はテキスト）。詳しくは docs/agent-guide.md",
       )
@@ -415,20 +421,12 @@ priv enum HelpTopic {
 }
 
 ///|
-fn HelpTopic::command(self : HelpTopic) -> String? {
-  match self {
-    All => None
-    Of(name) => Some(name)
-  }
-}
-
-///|
 /// 引数を解釈した、CLI の 1 回の実行。
 priv enum Cli {
   /// `--help`
   Help(HelpTopic)
   Local(Command)
-  Remote(RemoteCommand)
+  Remote(RemoteParse)
   Channel(ChannelCommand)
 }
 
@@ -438,15 +436,23 @@ fn parse_cli(args : Array[String]) -> Cli raise UsageError {
   if help_of(args) is Some(topic) {
     return Help(topic)
   }
-  guard args is [name, .. rest] &&
-    commands.search_by(c => c.name == name) is Some(i) else {
+  guard args is [name, .. rest] && spec_of(name) is Some(spec) else {
     raise UsageError(usage_line())
   }
   let rest = rest.to_owned()
-  match commands[i].kind {
-    Local => Local(parse_local(name, rest))
-    Remote => Remote(parse_remote(name, rest))
-    Channel => Channel(parse_channel(name, rest))
+  match spec.kind {
+    OnFiles => Local(parse_local(name, rest))
+    ThroughServer => Remote(parse_remote(name, rest))
+    ChannelOnly => Channel(parse_channel(name, rest))
+  }
+}
+
+///|
+/// `--` より前の引数。`--` の後ろは位置引数で、フラグとも --help とも読まない（parse_flags と help_of が使う）。
+fn before_separator(args : ArrayView[String]) -> ArrayView[String] {
+  match args.search("--") {
+    Some(i) => args[:i]
+    None => args
   }
 }
 
@@ -460,13 +466,14 @@ fn help_of(args : Array[String]) -> HelpTopic? {
   match args {
     ["--help" | "-h" | "help"] => Some(All)
     ["help" | "--help" | "-h", name] if known(name) => Some(Of(name))
-    [name, .. rest] if known(name) && rest.contains("--help") => Some(Of(name))
+    [name, .. rest] if known(name) && before_separator(rest).contains("--help") =>
+      Some(Of(name))
     _ => None
   }
 }
 
 ///|
-/// 手元のファイルを読むコマンド（Kind が Local）の引数を解釈する。余った引数、知らないフラグ、値の無いフラグ、
+/// 手元のファイルを読むコマンド（Kind が OnFiles）の引数を解釈する。余った引数、知らないフラグ、値の無いフラグ、
 /// 同じフラグの重複、矛盾する指定は断る。
 fn parse_local(name : String, rest : Array[String]) -> Command raise UsageError {
   let bad = () => UsageError(usage_of(name))
@@ -609,8 +616,9 @@ fn parse_local(name : String, rest : Array[String]) -> Command raise UsageError 
       guard pos is [input, output] else { raise bad() }
       Resave(input~, output~)
     }
-    // 表の Local の名前は、どれも上で読む（テストの「表のどのコマンドも、種類の解釈が読む」）
-    _ => raise UsageError(usage_line())
+    // 届かない。表の OnFiles の名前は、どれも上で読む（テストの「表のどのコマンドも…」が止める）
+    _ =>
+      abort("表の OnFiles の名前を parse_local が読まない: " + name)
   }
 }
 
@@ -626,6 +634,10 @@ fn parse_flags(
   let pos = []
   let values : Map[String, String] = Map([])
   let on = []
+  // `--` の後ろは、`--` で始まっても位置引数（reply の本文など）。前だけをフラグとして読む
+  let flags_part = before_separator(args)
+  let after = args[flags_part.length():]
+  let args = flags_part
   let mut i = 0
   while i < args.length() {
     let a = args[i]
@@ -663,6 +675,10 @@ fn parse_flags(
       raise UsageError("--\{name} given twice")
     }
     values[name] = value
+  }
+  // after は `--` から始まる
+  for a in after[1:] {
+    pos.push(a)
   }
   (pos, { values, switches: on, })
 }
