@@ -382,7 +382,6 @@ fn format_selection(app : App, action : FormatAction) -> Unit {
       Border(b) => Some(b)
       _ => None
     },
-    client=app.client,
     base=Some(app.version),
   )
   send_step(

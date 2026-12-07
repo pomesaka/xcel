@@ -164,7 +164,6 @@ fn entry_body(
   sheet : String,
   at : @core.CellRef,
   input : @view.Input,
-  client : String,
   base : Int32,
   expect : @view.Entry?,
 ) -> @view.SetBody {
@@ -179,7 +178,6 @@ fn entry_body(
         kind: None,
       },
     ],
-    client,
     base: Some(base),
     undoes: None,
   }

@@ -823,7 +823,6 @@ fn sheet_request(
             kind: None,
           }
         }),
-        client: "",
         base: None,
         undoes: None,
       }
@@ -881,7 +880,6 @@ fn sheet_request(
         restore: [],
         expect: None,
         moved: None,
-        client: "",
         base: None,
         undoes: None,
       }
@@ -893,7 +891,6 @@ fn sheet_request(
         range,
         how: Keys(keys~, header~, case_sensitive~),
         restore: [],
-        client: "",
         base: None,
         undoes: None,
       }
@@ -905,7 +902,6 @@ fn sheet_request(
         range~,
         patch~,
         border~,
-        client="",
         base=None,
       )
       Ok((POST, "/api/format", Some(body.to_json())))

@@ -263,8 +263,8 @@ test "人の削除は removed に 1 件、消した時点の番地と詰める�
 test "removed の消えたセルは、人が記録の後に書いたセルなら記録の before で、人が空に書き足しただけのセルは入れない" {
   let s = lines_state([])
   let e = Edits::new()
-  let body = "{\"sheet\":\"Zeta\",\"client\":\"web\",\"cells\":[{\"at\":\"A1\",\"value\":null},{\"at\":\"B1\",\"value\":7}]}"
-  assert_eq(send(s, e, body).0, 200)
+  let body = "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"A1\",\"value\":null},{\"at\":\"B1\",\"value\":7}]}"
+  assert_eq(send(s, e, body, writer=Human(client="web")).0, 200)
   assert_eq(
     send_human_lines(s, e, "/api/rows/delete", { "sheet": "Zeta", "at": 0 }).0,
     200,
@@ -414,8 +414,12 @@ test "removed の消えたセルは、人が動かして格納から外れたセ
   let e = Edits::new()
   let cs = @comment.Comments::new()
   assert_eq(
-    move_by_body(
-      s, e, cs, "{\"sheet\":\"Zeta\",\"from\":\"A1\",\"to\":\"E2\",\"client\":\"web\"}",
+    post_move(
+      s,
+      e,
+      cs,
+      "{\"sheet\":\"Zeta\",\"from\":\"A1\",\"to\":\"E2\"}",
+      writer=Human(client="web"),
     ).0,
     200,
   )
@@ -516,8 +520,8 @@ test "人が表の見出しを書いて列の名前が変わると、名指す�
     |> ignore
     let e = Edits::new()
     let write = (v : String) => {
-      let body = "{\"sheet\":\"Zeta\",\"client\":\"\{c.0}\",\"cells\":[{\"at\":\"B1\",\"value\":\"\{v}\"}]}"
-      assert_eq(send(s, e, body).0, 200, msg=body)
+      let body = "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"B1\",\"value\":\"\{v}\"}]}"
+      assert_eq(send(s, e, body, writer=as_writer(c.0)).0, 200, msg=body)
     }
     write("c")
     assert_eq(change_rows(e, s), c.1, msg=c.0)
@@ -595,10 +599,17 @@ test "人の削除か移動を元に戻した後に、エージェントが同�
       assert_eq(undo_lines(s, e, r, "rows"), 200)
     } else {
       let cs = @comment.Comments::new()
-      let (_, r, _) = move_by_body(
-        s, e, cs, "{\"sheet\":\"Zeta\",\"from\":\"A3\",\"to\":\"E3\",\"client\":\"web\"}",
+      let (_, r, _) = post_move(
+        s,
+        e,
+        cs,
+        "{\"sheet\":\"Zeta\",\"from\":\"A3\",\"to\":\"E3\"}",
+        writer=Human(client="web"),
       )
-      assert_eq(move_by_body(s, e, cs, undo_of(r).stringify()).0, 200)
+      assert_eq(
+        post_move(s, e, cs, undo_of(r).stringify(), writer=Human(client="web")).0,
+        200,
+      )
     }
     assert_eq(
       send_human_lines(

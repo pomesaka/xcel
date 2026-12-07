@@ -468,7 +468,6 @@ fn move_of_cut(
   c : Clip,
   sheet : String,
   sel : Merge,
-  client : String,
   version : Int32,
 ) -> (@view.MoveBody, Merge) {
   let dest : Merge = {
@@ -490,7 +489,6 @@ fn move_of_cut(
     restore: [],
     expect: None,
     moved: None,
-    client,
     base: Some(version),
     undoes: None,
   }

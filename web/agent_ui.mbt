@@ -128,10 +128,7 @@ fn AgentWrite::expandable(self : AgentWrite) -> Bool {
 /// 削除を含む書き込み、シートをまたぐ書き込み、前が配列数式のセルを含む書き込みは、1 本の set で戻せないので None
 /// （半端に戻すボタンを出さない）。値だけを書いた set（WriteOp::revertible）でないセルを含む書き込み（範囲の移動、並べ替え、
 /// 表示の形式の付いた set、行の編集、列の名前の変更）も、set で書き戻すと元に戻らないので None。
-fn AgentWrite::revert_body(
-  self : AgentWrite,
-  client : String,
-) -> @view.SetBody? {
+fn AgentWrite::revert_body(self : AgentWrite) -> @view.SetBody? {
   guard self.removed is None &&
     !self.cells.is_empty() &&
     self.cells.iter().all(c => c.sheet == self.sheet) &&
@@ -145,7 +142,7 @@ fn AgentWrite::revert_body(
       Err(_) => return None
     }
   }
-  Some({ sheet: self.sheet, cells, client, base: None, undoes: None, })
+  Some({ sheet: self.sheet, cells, base: None, undoes: None, })
 }
 
 ///|
@@ -353,7 +350,7 @@ fn AgentPanel::model(self : AgentPanel, open~ : Bool) -> Json {
           "place": Json::string(w.place()),
           "what": Json::string(w.what()),
           "expandable": Json::boolean(w.expandable()),
-          "revertible": Json::boolean(w.revert_body("") is Some(_)),
+          "revertible": Json::boolean(w.revert_body() is Some(_)),
           "expanded": Json::boolean(expanded),
           "cells": Json::array(
             shown.map(c => {
@@ -522,7 +519,7 @@ fn agent_action(app : App, kind : String, i : Int32, j : Int32) -> Unit {
       })
     "revert" =>
       if p.load is Ready(rows) &&
-        rows.get(i).bind(w => w.revert_body(app.client)) is Some(body) {
+        rows.get(i).bind(w => w.revert_body()) is Some(body) {
         // 人の書き込みなので、⌘Z で Claude の中身へ戻せる歩を積む。一覧は event で読み直す
         send_set(app, body.to_json(), fn(step) { app.history.wrote(step) }, fn() {
           ()

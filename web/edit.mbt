@@ -687,22 +687,21 @@ fn format_step_of_reply(reply : Json) -> Step? {
 ///|
 /// step を前に戻す要求の本文。書き込みは @view.revert_body、書式は restore。ほかで変わったセルはサーバーが戻さずに skipped で返す。
 /// 元に戻した返事の step を渡すと、やり直しになる。
-fn revert_request(step : Step, client : String) -> Json {
+fn revert_request(step : Step) -> Json {
   match step {
     Write(w) =>
-      @view.revert_body(w.sheet, w.written, client, version=Some(w.version)).to_json()
+      @view.revert_body(w.sheet, w.written, version=Some(w.version)).to_json()
     Format(sheet~, restyled~) =>
       @view.FormatBody::Restore(
         sheet~,
         items=restyled.map(r => { at: r.at, style: r.before, expect: r.after, }),
-        client~,
         base=None,
       ).to_json()
     // base は移動の後の版のまま送る（並びが違えばサーバーが断る）
-    Move(body) => { ..body, client, }.to_json()
+    Move(body) => body.to_json()
     Filter(body~, ..) => body
     // base は並べた後の版のまま送る（その後の番地のずれる編集をサーバーが断る）
-    Sort(body) => { ..body, client, }.to_json()
+    Sort(body) => body.to_json()
     Lines(_) => Json::null()
   }
 }

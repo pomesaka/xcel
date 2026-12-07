@@ -150,13 +150,7 @@ fn paste_from_book(app : App, sv : SheetView, c : Clip, text : String) -> Unit {
 /// 値、式、書式が動き、ほかのセルから元を指す式も先へ書き換わる。結合などで動かせなければサーバーが断り、何も変わらない。
 /// 通ったら、動かした先を選ぶ。元に戻すは返事の undo を送る 1 歩。
 fn move_cut(app : App, sv : SheetView, c : Clip) -> Unit {
-  let (body, dest) = move_of_cut(
-    c,
-    sv.name,
-    app.range(sv),
-    app.client,
-    app.version,
-  )
+  let (body, dest) = move_of_cut(c, sv.name, app.range(sv), app.version)
   // 切り取りは 1 回だけ貼れる。断られても点線は消す（もう一度切り取ってから貼る）
   app.clip = None
   schedule(app)
@@ -210,7 +204,6 @@ fn paste_source(
   let body : @view.SetBody = {
     sheet: sv.name,
     cells: writes,
-    client: app.client,
     base: Some(app.version),
     undoes: None,
   }

@@ -242,7 +242,6 @@ fn sort_undo(
     range: order.range,
     how: Rows(back.rows),
     restore,
-    client: "",
     base: None,
     undoes: None,
   }
