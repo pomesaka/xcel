@@ -12,6 +12,7 @@ moon test --target native            # テスト（js は --target js）
 moon test -p pomesaka/xcel/src/core  # 1パッケージだけ
 moon run cmd/xcel -- <引数>           # CLI を動かす
 ./scripts/check.sh                   # マージの前に通す。整形、.mbti の更新、native と js の警告（1 つでも落ちる）とテスト
+scripts/install.sh                   # main の xcel と xcel-serve を ~/.local/bin に置く。land.sh が毎回呼ぶ。ほかのプロジェクトは dotclaude の xcel スキルで使う
 scripts/serve-bench.sh <book.xlsx>   # サーバーを実際のブックで測る（開く時間、常駐、塊を返す時間）。release でビルドしてから
 scripts/edit-bench.sh <book.xlsx> …   # 編集（set、undo、行、移動、保存）の時間と RSS を測る
 scripts/save-validate.sh [--book <book.xlsx>]  # 編集して保存したファイルを ECMA-376 の XSD と部品の整合で確かめる。land.sh が src/xlsx、src/core、cmd/xcel-serve の変更で回す
