@@ -39,8 +39,7 @@ fn element_value(v : Val, ctx : Ctx) -> @core.Value raise Fail {
 ///|
 /// BYROW(array, lambda(row)) と BYCOL。行（列）ごとに関数の値を呼び、1 列（1 行）の結果にする。
 /// 文書「LAMBDA が 1 つの値でないものを返せば #CALC」。
-fn fn_by_line(by_row : Bool, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
-  check_argc(args, 1, 2)
+fn fn_by_line(by_row~ : Bool, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
   let g = array_arg(args, 0, ctx)
   let c = lambda_arg(args, 1, ctx)
   let lines = if by_row { g } else { transpose(g) }
@@ -64,9 +63,6 @@ fn fn_by_line(by_row : Bool, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
 /// FIXME: 配列の大きさが違うときは、配列の演算と同じく大きいほうに揃え、足りない所を #N/A にしている。
 /// 文書に無く、実機で確かめていない。
 fn fn_map(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
-  if args.length() < 2 {
-    raise Fail(Value)
-  }
   let n = args.length() - 1
   let grids = Array::makei(n, i => array_arg(args, i, ctx))
   let c = lambda_arg(args, n, ctx)
@@ -147,7 +143,6 @@ fn fn_scan(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
 /// （https://support.microsoft.com/en-us/excel/functions/makearray-function）。
 /// FIXME: 小数の rows と cols は切り捨てている。シートより大きいときの #NUM! は、文書に無く、実機で確かめていない。
 fn fn_makearray(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
-  check_argc(args, 3, 3)
   let size = (i : Int32) => {
     match value_arg(args, i, ctx) {
       Number(x) if x >= 1.0 => x.floor()

@@ -10,6 +10,7 @@ test "range_reply: base の後に番地のずれる編集があれば 409、新�
     cs,
     (at, count) => Insert(axis=Rows, at~, count~, across=Whole),
     "{\"sheet\":\"zeta\",\"at\":0,\"count\":1}",
+    writer=Agent,
   )
   // (名前, base, 状態)
   let cases : Array[(String, String, Int32)] = [
@@ -59,7 +60,7 @@ test "edge_reply: 読めない番地と向きは 400" {
 test "edge_reply: 保存していない書き込みを見て、値の端を返す" {
   let s = write_state()
   let e = Edits::new()
-  let (status, _, _) = handle_set(
+  let (status, _, _) = set_by_body(
     s, e, "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"A10\",\"value\":5}]}",
   )
   assert_eq(status, 200)
@@ -85,7 +86,7 @@ test "edge_reply: 保存していない書き込みを見て、値の端を返�
 test "fill_down_reply: 下へ埋める範囲か null。読めない範囲は 400" {
   let s = write_state()
   let e = Edits::new()
-  let (status, _, _) = handle_set(
+  let (status, _, _) = set_by_body(
     s, e, "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"A2\",\"value\":5},{\"at\":\"A3\",\"value\":6}]}",
   )
   assert_eq(status, 200)

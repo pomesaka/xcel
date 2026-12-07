@@ -18,10 +18,7 @@ test "<filterColumn> を読む。解釈しない条件は子の XML のまま Ke
     (
       "比べる条件（and、operator を省けば equal）",
       "<customFilters and=\"1\"><customFilter operator=\"greaterThan\" val=\"1\"/><customFilter val=\"x*\"/></customFilters>",
-      Custom(all=true, conds=[
-        { op: GreaterThan, value: "1", },
-        { op: Equal, value: "x*", },
-      ]),
+      Custom(all=true, conds=[{ op: Gt, value: "1", }, { op: Eq, value: "x*", }]),
     ),
     (
       "日付のまとまり",
@@ -80,8 +77,8 @@ test "フィルターを保存する。今と同じ条件の列と sortState は
   let custom : @core.FilterColumn = {
     col: 2,
     criterion: Custom(all=false, conds=[
-      { op: LessThan, value: "3", },
-      { op: Equal, value: "a", },
+      { op: Lt, value: "3", },
+      { op: Eq, value: "a", },
     ]),
   }
   let kept_xml = "<filterColumn colId=\"1\" hiddenButton=\"1\"><top10 val=\"5\"/></filterColumn>"

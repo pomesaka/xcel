@@ -4,7 +4,12 @@ test "セルの挿入の返事は行と列の口と同じ形で across を持ち
   let e = Edits::new()
   let cs = @comment.Comments::new()
   let (status, reply, changed) = handle_cells(
-    s, e, cs, true, "{\"sheet\":\"Zeta\",\"range\":\"A1\",\"shift\":\"down\"}",
+    s,
+    e,
+    cs,
+    true,
+    "{\"sheet\":\"Zeta\",\"range\":\"A1\",\"shift\":\"down\"}",
+    writer=Agent,
   )
   assert_eq(status, 200)
   assert_true(changed)
@@ -43,6 +48,7 @@ test "セルの挿入の返事は行と列の口と同じ形で across を持ち
     cs,
     del,
     get(reply, "undo").stringify(),
+    writer=Agent,
   )
   assert_eq(status, 200)
   assert_eq(entry_at(s, "Zeta", "A1"), Value(Number(1.0)))
@@ -55,7 +61,12 @@ test "セルの削除の undo を /api/rows/insert に送ると、消えたセ�
   let e = Edits::new()
   let cs = @comment.Comments::new()
   let (status, reply, _) = handle_cells(
-    s, e, cs, false, "{\"sheet\":\"Zeta\",\"range\":\"A1\",\"shift\":\"up\"}",
+    s,
+    e,
+    cs,
+    false,
+    "{\"sheet\":\"Zeta\",\"range\":\"A1\",\"shift\":\"up\"}",
+    writer=Agent,
   )
   assert_eq(status, 200)
   assert_eq(entry_at(s, "Zeta", "B1"), Formula("#REF!+1"))
@@ -68,6 +79,7 @@ test "セルの削除の undo を /api/rows/insert に送ると、消えたセ�
     cs,
     ins,
     get(reply, "undo").stringify(),
+    writer=Agent,
   )
   assert_eq(status, 200, msg=back.stringify())
   assert_eq(entry_at(s, "Zeta", "A1"), Value(Number(1.0)))
@@ -92,7 +104,14 @@ test "断るセルの挿入と削除は、ブックも版も記録も変えな�
     let s = write_state()
     let e = Edits::new()
     let cs = @comment.Comments::new()
-    let (status, reply, changed) = handle_cells(s, e, cs, c.0, c.1)
+    let (status, reply, changed) = handle_cells(
+      s,
+      e,
+      cs,
+      c.0,
+      c.1,
+      writer=Agent,
+    )
     assert_eq(status, c.2, msg=c.1)
     assert_false(changed)
     assert_true(get(reply, "error") is String(_), msg=c.1)
@@ -107,13 +126,21 @@ test "セルの挿入の後は、前の版の base の書き込みを 409 で断
   let e = Edits::new()
   let cs = @comment.Comments::new()
   let (_, reply, _) = handle_cells(
-    s, e, cs, true, "{\"sheet\":\"Zeta\",\"range\":\"A1:A2\",\"shift\":\"down\"}",
+    s,
+    e,
+    cs,
+    true,
+    "{\"sheet\":\"Zeta\",\"range\":\"A1:A2\",\"shift\":\"down\"}",
+    writer=Agent,
   )
   let body = "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"A9\",\"value\":2}],\"base\":0}"
   assert_eq(send(s, e, body).0, 409)
   let del = (at, count) => {
     @core.LineEdit::Delete(axis=Rows, at~, count~, across=Whole)
   }
-  assert_eq(handle_rows(s, e, cs, del, get(reply, "undo").stringify()).0, 200)
+  assert_eq(
+    handle_rows(s, e, cs, del, get(reply, "undo").stringify(), writer=Agent).0,
+    200,
+  )
   assert_eq(send(s, e, body).0, 200)
 }

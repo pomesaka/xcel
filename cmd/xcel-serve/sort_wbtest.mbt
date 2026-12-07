@@ -39,7 +39,7 @@ fn send_sort(
   cs : @comment.Comments,
   body : Json,
 ) -> (Int32, Json, Bool) {
-  handle_sort(s, e, cs, body.stringify())
+  sort_by_body(s, e, cs, body.stringify())
 }
 
 ///|
@@ -359,7 +359,7 @@ test "sort は断るとき何も変えず、版も上げない" {
     assert_eq(e.version, 0)
     assert_eq(data_rows(s), before)
   }
-  let (status, _, _) = handle_sort(
+  let (status, _, _) = sort_by_body(
     sort_state(),
     Edits::new(),
     @comment.Comments::new(),

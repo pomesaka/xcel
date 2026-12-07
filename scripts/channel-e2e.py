@@ -7,7 +7,9 @@ xcel-serve で作り物のブックを開き、xcel channel を子プロセス�
 同じ順（initialize、notifications/initialized、tools/list）の JSON-RPC を打つ。そのうえで次を 1 本で確かめる。
 チャネルは xwb と同じく届けるだけで、道具を持たない。返事と解決は、Claude が CLI の xcel reply と xcel resolve で書く。
 
-1. initialize の返事に、チャネルの宣言（experimental の claude/channel）と instructions があり、tools は無い。
+1. initialize の前に読めない 1 行（UTF-8 でない、JSON でない）を送ると、id を省いた parse error（-32700）が
+   返り、ログが残り、チャネルは動き続ける。
+   initialize の返事に、チャネルの宣言（experimental の claude/channel）と instructions があり、tools は無い。
    tools/list は method not found で返す。
    求めた版が 2026-07-28 でも、その版を返さない（返すと Claude Code はチャネルとして登録しない）
 2. notifications/initialized の前はサーバーの届け先に数えず、後に数える
@@ -18,6 +20,8 @@ xcel-serve で作り物のブックを開き、xcel channel を子プロセス�
 5b. 返事を待っているコメントを画面が解決にすると（by: human）、kind が resolved の知らせが届く
 0. チャネルがつながる前に送ったコメント（unsent）は、つながったときに自動で送り直され、1 回だけ届く
 6. 標準入力を閉じるとチャネルが終わり、届け先から外れる
+7. サーバーの SSE の 1 件が UTF-8 で読めなくても、その件だけを捨てて、続く件を届ける（偽の SSE のサーバーで流す。
+   本物のサーバーは文字から JSON を組んで送るので、読めない件を作れない）
 
 Claude Code の実際の手順のうち、公式の文書（https://code.claude.com/docs/en/channels-reference.md と mcp.md、
 2026-12-06 に確認）に書かれていないもの（initialize で送る protocolVersion と capabilities、要求の順）は、
@@ -111,11 +115,21 @@ class Channel:
         )
         self.lines = queue.Queue()
         self.held = []
+        self.log = []
         threading.Thread(target=self._pump, daemon=True).start()
+        threading.Thread(target=self._pump_log, daemon=True).start()
 
     def _pump(self):
         for raw in self.proc.stdout:
             self.lines.put(raw.decode())
+
+    def _pump_log(self):
+        for raw in self.proc.stderr:
+            self.log.append(raw.decode(errors="replace"))
+
+    def send_raw(self, data):
+        self.proc.stdin.write(data)
+        self.proc.stdin.flush()
 
     def send(self, msg):
         self.proc.stdin.write((json.dumps(msg) + "\n").encode())
@@ -148,6 +162,36 @@ class Channel:
             self.held.append(msg)
         check(msg.get("id") == id_, "%s の返事の id が違う: %s" % (method, msg))
         return msg
+
+
+class FakeChannelServer:
+    """GET /api/channel に、決めたバイト列の SSE の件を順に流して、つないだままにする偽のサーバー。"""
+
+    def __init__(self, blocks):
+        self.sock = socket.socket()
+        self.sock.bind(("127.0.0.1", 0))
+        self.sock.listen()
+        self.port = self.sock.getsockname()[1]
+        self.blocks = blocks
+        self.conns = []
+        threading.Thread(target=self._serve, daemon=True).start()
+
+    def _serve(self):
+        while True:
+            try:
+                conn, _ = self.sock.accept()
+            except OSError:
+                return
+            self.conns.append(conn)
+            conn.recv(65536)
+            conn.sendall(b"HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\n\r\n")
+            for b in self.blocks:
+                conn.sendall(b)
+
+    def close(self):
+        self.sock.close()
+        for c in self.conns:
+            c.close()
 
 
 def wait_until(cond, what):
@@ -213,13 +257,23 @@ def run(work):
         ch = Channel(dict(env, XCEL_CHANNEL_FORCE="1"), root)
         procs.append(ch.proc)
 
-        # 1. initialize
+        # 1. 読めない 1 行（UTF-8 でない、JSON でない）には、id を省いた parse error（-32700）を返し、ログを残して
+        #    読み続ける。その後の initialize にも答える
+        for raw, what in ((b"{\"jsonrpc\": \"2.0\", \"id\": 9, \"method\": \"\xff\"}\n", "UTF-8 でない行"),
+                          (b"{\"jsonrpc\": \"2.0\", \"id\": 9,\n", "JSON でない行")):
+            ch.send_raw(raw)
+            err = ch.next("%s への返事" % what)
+            check("id" not in err and err.get("error", {}).get("code") == -32700,
+                  "%s に parse error が返らない: %s" % (what, err))
         asked = os.environ.get("XCEL_E2E_PROTOCOL", "2026-07-28")
         init = ch.request(0, "initialize", {
             "protocolVersion": asked,
             "capabilities": {"roots": {}},
             "clientInfo": {"name": "claude-code", "version": "e2e"},
         })
+        wait_until(lambda: any("UTF-8 で読めない" in line for line in ch.log)
+                   and any("JSON として読めない" in line for line in ch.log),
+                   "読めない 1 行のログが出ない")
         r = init.get("result", {})
         check(r.get("protocolVersion") in SDK_VERSIONS,
               "initialize が返した版 %r（求めた版 %r）" % (r.get("protocolVersion"), asked))
@@ -297,6 +351,24 @@ def run(work):
         ch.proc.stdin.close()
         check(ch.proc.wait(timeout=TIMEOUT) == 0, "標準入力を閉じてもチャネルが終わらないか、0 で終わらない")
         wait_until(lambda: ch.proc.pid not in srv.channel_pids(), "チャネルが終わっても届け先から外れない")
+
+        # 7. 読めない SSE の 1 件の後の件も届く
+        fake = FakeChannelServer([
+            b"event: feedback\ndata: {\"line\": \"\xff\"}\n\n",
+            b"event: feedback\ndata: {\"line\": {\"kind\": \"comment\", \"text\": \"\xe5\x80\xa4\"}, \"book\": \"/b.xlsx\"}\n\n",
+        ])
+        ch2 = Channel(dict(env, XCEL_CHANNEL_FORCE="1", XCEL_PORT=str(fake.port)), root)
+        procs.append(ch2.proc)
+        ch2.request(0, "initialize", {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "e2e", "version": "0"}})
+        ch2.send({"jsonrpc": "2.0", "method": "notifications/initialized"})
+        n = ch2.next("読めない件の後の知らせ")
+        check(json.loads(n["params"]["content"]) == {"kind": "comment", "text": "値"},
+              "読めない件の後の知らせが違う: %s" % n)
+        wait_until(lambda: any("サーバーの知らせの 1 件を UTF-8 で読めない" in line for line in ch2.log),
+                   "SSE の読めない 1 件を捨てたログが出ない")
+        ch2.proc.stdin.close()
+        check(ch2.proc.wait(timeout=TIMEOUT) == 0, "標準入力を閉じても偽のサーバーにつないだチャネルが 0 で終わらない")
+        fake.close()
     finally:
         for p in procs:
             if p.poll() is None:
@@ -317,7 +389,7 @@ def main():
         return 1
     finally:
         shutil.rmtree(work, ignore_errors=True)
-    print("ok: initialize、initialized の後の届け先、送る→知らせ、道具の無い宣言、xcel reply と xcel resolve→SSE の comment、返事待ちの解決→知らせ、つないだときの送り直し、終わり")
+    print("ok: initialize、initialized の後の届け先、送る→知らせ、道具の無い宣言、xcel reply と xcel resolve→SSE の comment、返事待ちの解決→知らせ、つないだときの送り直し、終わり、読めない SSE の件の後も届く")
     return 0
 
 

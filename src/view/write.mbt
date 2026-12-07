@@ -139,7 +139,8 @@ pub(all) enum StyleWrite {
 }
 
 ///|
-/// 本文。client が空でなければ人（画面）の書き込み。base は書き手が読んだときのブックの版。
+/// 本文。base は書き手が読んだときのブックの版。
+/// FIXME: サーバーは本文の client を読まない（書き手は x-xcel-client のヘッダーで決める）。cmd/xcel-serve/main.mbt の FIXME で消す
 #derive(Eq, Debug)
 pub(all) struct SetBody {
   sheet : String
@@ -346,6 +347,12 @@ pub(all) struct Written {
 
 ///|
 pub fn Written::to_json(self : Written) -> Json {
+  Json::object(self.fields())
+}
+
+///|
+/// written の 1 件の欄。呼ぶ側が欄を足せるよう Map で返す。
+pub fn Written::fields(self : Written) -> Map[String, Json] {
   let o : Map[String, Json] = {
     "at": Json::string(self.at.to_a1()),
     "before": self.before.to_json(),
@@ -360,7 +367,7 @@ pub fn Written::to_json(self : Written) -> Json {
   if self.before_kind is Some(k) {
     o["before_kind"] = k.to_json()
   }
-  Json::object(o)
+  o
 }
 
 ///|

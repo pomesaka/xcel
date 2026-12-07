@@ -67,7 +67,7 @@ fn[P : PartSource] read_sheet(
   date_system : @core.DateSystem,
   dynamic_cm : Array[Int32],
   value_errors : Map[Int32, @core.ErrorValue],
-  layout? : SheetLayout,
+  layout? : SheetSource,
   table_ids? : Array[String],
 ) -> SharedFormulas raise XlsxError {
   // 開くときは部品を展開しながら塊ごとに読む。保存（layout を渡す）は、書き戻しが元の部品の文字を切り出すので
@@ -80,8 +80,7 @@ fn[P : PartSource] read_sheet(
         raise fail(part, "part not found")
       }
       let (bom, body) = @xml.strip_bom(bytes)
-      l.src = { bytes: body, }
-      l.bom = bom
+      l.set_src(bom, body)
       (@xml.Reader(body), None)
     }
     None =>
@@ -138,7 +137,8 @@ fn[P : PartSource] read_sheet(
             tag.name[0:tag.name.length() - local_part.length()],
           )
         }
-      // worksheet の直下の子
+      // worksheet の直下の子。sheetData と dimension は、流して読むタグの名前（バイト列）のまま比べ、
+      // WorksheetChild::parse に渡す文字列を作らない（費用は測っていない）
       StartTag(tag) if parent_depth(tag, depth) == 1 =>
         if tag_local(tag.name) == b"sheetData" {
           if layout is Some(l) {
@@ -374,7 +374,7 @@ fn parent_depth(tag : @xml.RawTag, depth : Int32) -> Int32 {
 
 ///|
 /// `<c>` の番地。r が無ければ、同じ行の直前のセルの次の列（prev_col は行の始めで -1）。
-/// 読むとき（read_sheet）と書き戻すとき（SheetLayout::row_cells）で同じ数え方にするため、ここだけで決める。
+/// 読むとき（read_sheet）と書き戻すとき（SheetSource::row_cells）で同じ数え方にするため、ここだけで決める。
 fn cell_ref(
   part : String,
   tag : @xml.RawTag,
@@ -688,29 +688,29 @@ fn apply_subtree(
   table_ids? : Array[String],
 ) -> Unit raise XlsxError {
   let e = (@xml.parse_bytes(bytes) catch { err => raise fail(part, "\{err}") }).root()
-  match local_name(e.name) {
-    "sheetFormatPr" => {
+  match WorksheetChild::parse(local_name(e.name)) {
+    Some(SheetFormatPr) => {
       if attr_double(part, e, "defaultRowHeight") is Some(h) {
         sheet.set_default_row_height(h)
       }
       sheet.set_default_col_width(attr_double(part, e, "defaultColWidth"))
     }
-    "sheetViews" =>
+    Some(SheetViews) =>
       if child(e, "sheetView").bind(v => child(v, "pane")) is Some(pane) &&
         pane.attr("state") is Some("frozen" | "frozenSplit") {
         let rows = attr_double(part, pane, "ySplit").unwrap_or(0.0).to_int()
         let cols = attr_double(part, pane, "xSplit").unwrap_or(0.0).to_int()
         model(part, sheet.set_freeze(Some({ rows, cols, })))
       }
-    "cols" =>
+    Some(Cols) =>
       for c in children(e, "col") {
         model(part, sheet.add_columns(read_col(part, c)))
       }
-    "mergeCells" =>
+    Some(MergeCells) =>
       for m in children(e, "mergeCell") {
         model(part, sheet.add_merge(range_attr(part, m, "ref")))
       }
-    "autoFilter" =>
+    Some(AutoFilter) =>
       model(
         part,
         sheet.set_auto_filter(
@@ -720,7 +720,7 @@ fn apply_subtree(
           }),
         ),
       )
-    "conditionalFormatting" =>
+    Some(ConditionalFormatting) =>
       model(
         part,
         sheet.add_conditional_format({
@@ -734,11 +734,11 @@ fn apply_subtree(
           },
         }),
       )
-    "dataValidations" =>
+    Some(DataValidations) =>
       for dv in children(e, "dataValidation") {
         model(part, sheet.add_validation(validation(part, dv)))
       }
-    "tableParts" =>
+    Some(TableParts) =>
       if table_ids is Some(ids) {
         for t in children(e, "tablePart") {
           let attrs : Map[String, String] = Map([])

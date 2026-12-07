@@ -10,6 +10,7 @@ fn send_human_lines(
   client~ : String = "web",
 ) -> (Int32, Json, Bool) {
   let cs = @comment.Comments::new()
+  let writer = Writer::of_header(Some(client))
   if path.has_prefix("/api/cells/") {
     return handle_cells(
       s,
@@ -17,11 +18,11 @@ fn send_human_lines(
       cs,
       path == "/api/cells/insert",
       body.stringify(),
-      client~,
+      writer~,
     )
   }
   guard @view.line_edit_route(path) is Some(make) else { abort(path) }
-  handle_rows(s, e, cs, make, body.stringify(), client~)
+  handle_rows(s, e, cs, make, body.stringify(), writer~)
 }
 
 ///|
@@ -413,7 +414,7 @@ test "removed の消えたセルは、人が動かして格納から外れたセ
   let e = Edits::new()
   let cs = @comment.Comments::new()
   assert_eq(
-    handle_move(
+    move_by_body(
       s, e, cs, "{\"sheet\":\"Zeta\",\"from\":\"A1\",\"to\":\"E2\",\"client\":\"web\"}",
     ).0,
     200,
@@ -594,10 +595,10 @@ test "人の削除か移動を元に戻した後に、エージェントが同�
       assert_eq(undo_lines(s, e, r, "rows"), 200)
     } else {
       let cs = @comment.Comments::new()
-      let (_, r, _) = handle_move(
+      let (_, r, _) = move_by_body(
         s, e, cs, "{\"sheet\":\"Zeta\",\"from\":\"A3\",\"to\":\"E3\",\"client\":\"web\"}",
       )
-      assert_eq(handle_move(s, e, cs, undo_of(r).stringify()).0, 200)
+      assert_eq(move_by_body(s, e, cs, undo_of(r).stringify()).0, 200)
     }
     assert_eq(
       send_human_lines(

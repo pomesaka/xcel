@@ -69,7 +69,7 @@ fn handle_rows(
   hub : @comment.Comments,
   make : (Int32, Int32) -> @core.LineEdit,
   body : String,
-  client~ : String = "",
+  writer~ : Writer,
 ) -> (Int32, Json, Bool) {
   let j = @json.parse(body) catch {
     _ => return (400, error_json("本文が JSON でない"), false)
@@ -78,7 +78,7 @@ fn handle_rows(
     Ok(r) => r
     Err(m) => return (400, error_json(m), false)
   }
-  match apply_rows(state, edits, hub, req, client~) {
+  match apply_rows(state, edits, hub, req, writer~) {
     Ok(data) => (200, data, true)
     Err(r) => (r.status, error_json(r.message), false)
   }
@@ -94,7 +94,7 @@ fn handle_cells(
   hub : @comment.Comments,
   insert : Bool,
   body : String,
-  client~ : String = "",
+  writer~ : Writer,
 ) -> (Int32, Json, Bool) {
   let j = @json.parse(body) catch {
     _ => return (400, error_json("本文が JSON でない"), false)
@@ -109,7 +109,7 @@ fn handle_cells(
     base: req.base,
     deleted: None,
   }
-  match apply_rows(state, edits, hub, rows, client~) {
+  match apply_rows(state, edits, hub, rows, writer~) {
     Ok(data) => (200, data, true)
     Err(r) => (r.status, error_json(r.message), false)
   }
@@ -149,13 +149,13 @@ fn delete_undo_blocker(
 ///|
 /// 行か列の編集を当てる。保存で書き戻せない編集は、モデルに当てる前に断る（当てると戻せないため）。
 /// deleted のある挿入は、その削除を元に戻す。
-/// client は書いた画面の名乗り（x-xcel-client。CLI は ""）。編集は書き手の記録に入れる（record_lines）。
+/// 編集は書き手 writer の記録に入れる（record_lines）。
 fn apply_rows(
   state : State,
   edits : Edits,
   comments : @comment.Comments,
   req : @view.RowsBody,
-  client~ : String = "",
+  writer~ : Writer,
 ) -> Result[Json, Refused] {
   if check_base(edits, req.base) is Some(r) {
     return Err(r)
@@ -201,7 +201,7 @@ fn apply_rows(
     }
   }
   let blocker = delete_undo_blocker(state, name, req.edit)
-  let (mine, theirs) = edits.logs(client)
+  let (mine, theirs) = edits.logs(writer)
   // 挿入した行をそのまま消す削除（挿入の元に戻す）は、並びを挿入の前に戻す。消える帯に書き手が書いていない中身
   // （挿入の後に相手が書いたもの）が無ければ、書き手が消したものは無いので removed に入れない
   let reverting = edits.reverts(
@@ -386,14 +386,7 @@ fn removed_cells(
     before[p.0.at] = p.1.before.entry()
   }
   let out = before.iter().filter(p => p.1 != Value(Empty)).collect()
-  out.sort_by((a, b) => {
-    let r = a.0.row.compare(b.0.row)
-    if r != 0 {
-      r
-    } else {
-      a.0.col.compare(b.0.col)
-    }
-  })
+  out.sort_by((a, b) => Compare::compare(a.0, b.0))
   Some(out)
 }
 

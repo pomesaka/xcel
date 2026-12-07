@@ -11,92 +11,432 @@
 /// 切り捨ては文書に無く、実機で確かめていない。
 
 ///|
-/// probability.mbt の関数を呼ぶ。名前が無ければ None。
-fn dispatch_probability(
-  name : String,
-  args : Array[Expr],
-  ctx : Ctx,
-) -> Val? raise Fail {
-  let a = (i : Int32) => num_arg(args, i, ctx)
-  let flag = (i : Int32) => bool_arg(args, i, ctx)
-  let v = match name {
+/// probability.mbt の関数の仕様。
+fn probability_specs() -> Array[FnSpec] {
+  [
     // t 分布
-    "T.DIST" => {
-      check_argc(args, 3, 3)
-      let x = a(0)
-      let df = t_df(a(1))
-      if flag(2) {
-        t_cdf(x, df)
-      } else {
-        t_pdf(x, df)
-      }
-    }
-    "T.DIST.2T" => {
-      check_argc(args, 2, 2)
-      let x = a(0)
-      let df = t_df(a(1))
-      if x < 0.0 {
-        raise Fail(Num)
-      }
-      2.0 * t_cdf(-x, df)
-    }
-    "T.DIST.RT" => {
-      check_argc(args, 2, 2)
-      let x = a(0)
-      t_cdf(-x, t_df(a(1)))
-    }
-    "TDIST" => {
-      check_argc(args, 3, 3)
-      let x = a(0)
-      let df = t_df(a(1))
-      let tails = trunc_num(a(2))
-      if x < 0.0 || (tails != 1.0 && tails != 2.0) {
-        raise Fail(Num)
-      }
-      tails * t_cdf(-x, df)
-    }
-    "T.INV" => {
-      check_argc(args, 2, 2)
-      let p = a(0)
-      let df = t_df(a(1))
-      if p <= 0.0 || p > 1.0 {
-        raise Fail(Num)
-      }
-      t_inv(p, df)
-    }
-    "T.INV.2T" | "TINV" => {
-      check_argc(args, 2, 2)
+    spec(
+      "T.DIST",
+      Documented(["x", "deg_freedom", "cumulative"]),
+      (args, ctx) => {
+        let a = (i : Int32) => num_arg(args, i, ctx)
+        let flag = (i : Int32) => bool_arg(args, i, ctx)
+        num(
+          {
+            let x = a(0)
+            let df = t_df(a(1))
+            if flag(2) {
+              t_cdf(x, df)
+            } else {
+              t_pdf(x, df)
+            }
+          },
+        )
+      },
+      prefix=Xlfn,
+    ),
+    spec(
+      "T.DIST.2T",
+      Documented(["x", "deg_freedom"]),
+      (args, ctx) => {
+        let a = (i : Int32) => num_arg(args, i, ctx)
+        num(
+          {
+            let x = a(0)
+            let df = t_df(a(1))
+            if x < 0.0 {
+              raise Fail(Num)
+            }
+            2.0 * t_cdf(-x, df)
+          },
+        )
+      },
+      prefix=Xlfn,
+    ),
+    spec(
+      "T.DIST.RT",
+      Documented(["x", "deg_freedom"]),
+      (args, ctx) => {
+        let a = (i : Int32) => num_arg(args, i, ctx)
+        num(
+          {
+            let x = a(0)
+            t_cdf(-x, t_df(a(1)))
+          },
+        )
+      },
+      prefix=Xlfn,
+    ),
+    spec("TDIST", Documented(["x", "deg_freedom", "tails"]), (args, ctx) => {
+      let a = (i : Int32) => num_arg(args, i, ctx)
+      num(
+        {
+          let x = a(0)
+          let df = t_df(a(1))
+          let tails = trunc_num(a(2))
+          if x < 0.0 || (tails != 1.0 && tails != 2.0) {
+            raise Fail(Num)
+          }
+          tails * t_cdf(-x, df)
+        },
+      )
+    }),
+    spec(
+      "T.INV",
+      Documented(["probability", "deg_freedom"]),
+      (args, ctx) => {
+        let a = (i : Int32) => num_arg(args, i, ctx)
+        num(
+          {
+            let p = a(0)
+            let df = t_df(a(1))
+            if p <= 0.0 || p > 1.0 {
+              raise Fail(Num)
+            }
+            t_inv(p, df)
+          },
+        )
+      },
+      prefix=Xlfn,
+    ),
+    spec(
+      "T.INV.2T",
+      Documented(["probability", "deg_freedom"]),
+      fn_t_inv_2t,
+      prefix=Xlfn,
+    ),
+    spec("TINV", Documented(["probability", "deg_freedom"]), fn_t_inv_2t),
+    // カイ二乗分布
+    spec(
+      "CHISQ.DIST",
+      Documented(["x", "deg_freedom", "cumulative"]),
+      (args, ctx) => {
+        let a = (i : Int32) => num_arg(args, i, ctx)
+        let flag = (i : Int32) => bool_arg(args, i, ctx)
+        num(
+          {
+            let x = nonneg(a(0))
+            let k = chisq_df(a(1))
+            if flag(2) {
+              gamma_p(k / 2.0, x / 2.0)
+            } else {
+              gamma_pdf(x, k / 2.0, 2.0)
+            }
+          },
+        )
+      },
+      prefix=Xlfn,
+    ),
+    spec(
+      "CHISQ.DIST.RT",
+      Documented(["x", "deg_freedom"]),
+      fn_chisq_dist_rt,
+      prefix=Xlfn,
+    ),
+    spec("CHIDIST", Documented(["x", "deg_freedom"]), fn_chisq_dist_rt),
+    spec(
+      "CHISQ.INV",
+      Documented(["probability", "deg_freedom"]),
+      (args, ctx) => {
+        let a = (i : Int32) => num_arg(args, i, ctx)
+        num(
+          {
+            let p = prob(a(0))
+            let k = chisq_df(a(1))
+            gamma_inv(p, k / 2.0, 2.0)
+          },
+        )
+      },
+      prefix=Xlfn,
+    ),
+    spec(
+      "CHISQ.INV.RT",
+      Documented(["probability", "deg_freedom"]),
+      fn_chisq_inv_rt,
+      prefix=Xlfn,
+    ),
+    spec("CHIINV", Documented(["probability", "deg_freedom"]), fn_chisq_inv_rt),
+    spec(
+      "BINOM.DIST",
+      Documented(["number_s", "trials", "probability_s", "cumulative"]),
+      fn_binom_dist,
+      prefix=Xlfn,
+    ),
+    spec(
+      "BINOMDIST",
+      Documented(["number_s", "trials", "probability_s", "cumulative"]),
+      fn_binom_dist,
+    ),
+    spec(
+      "BINOM.DIST.RANGE",
+      Documented(["trials", "probability_s", "number_s", "[number_s2]"]),
+      (args, ctx) => {
+        let a = (i : Int32) => num_arg(args, i, ctx)
+        num(
+          {
+            let n = trunc_num(a(0))
+            let p = prob(a(1))
+            let s = trunc_num(a(2))
+            let s2 = if absent(args, 3) { s } else { trunc_num(a(3)) }
+            if n < 0.0 || s < 0.0 || s > n || s2 < s || s2 > n {
+              raise Fail(Num)
+            }
+            let mut sum = 0.0
+            let mut k = s
+            while k <= s2 {
+              sum += binom_pmf(k, n, p)
+              k += 1.0
+            }
+            sum
+          },
+        )
+      },
+      prefix=Xlfn,
+    ),
+    spec(
+      "BINOM.INV",
+      Documented(["trials", "probability_s", "alpha"]),
+      (args, ctx) => fn_binom_inv_critbinom(open_interval=true, args, ctx),
+      prefix=Xlfn,
+    ),
+    spec("CRITBINOM", Documented(["trials", "probability_s", "alpha"]), (
+      args,
+      ctx,
+    ) => fn_binom_inv_critbinom(open_interval=false, args, ctx)),
+    spec(
+      "POISSON.DIST",
+      Documented(["x", "mean", "cumulative"]),
+      fn_poisson_dist,
+      prefix=Xlfn,
+    ),
+    spec("POISSON", Documented(["x", "mean", "cumulative"]), fn_poisson_dist),
+    spec(
+      "EXPON.DIST",
+      Documented(["x", "lambda", "cumulative"]),
+      fn_expon_dist,
+      prefix=Xlfn,
+    ),
+    spec("EXPONDIST", Documented(["x", "lambda", "cumulative"]), fn_expon_dist),
+    // ガンマ分布とガンマ関数
+    spec(
+      "GAMMA",
+      Documented(["number"]),
+      (args, ctx) => {
+        let a = (i : Int32) => num_arg(args, i, ctx)
+        num(gamma_fn(a(0)))
+      },
+      prefix=Xlfn,
+    ),
+    spec("GAMMALN", Documented(["x"]), fn_gammaln),
+    spec("GAMMALN.PRECISE", Documented(["x"]), fn_gammaln, prefix=Xlfn),
+    spec(
+      "GAMMA.DIST",
+      Documented(["x", "alpha", "beta", "cumulative"]),
+      fn_gamma_dist,
+      prefix=Xlfn,
+    ),
+    spec(
+      "GAMMADIST",
+      Documented(["x", "alpha", "beta", "cumulative"]),
+      fn_gamma_dist,
+    ),
+    spec(
+      "GAMMA.INV",
+      Documented(["probability", "alpha", "beta"]),
+      fn_gamma_inv,
+      prefix=Xlfn,
+    ),
+    spec("GAMMAINV", Documented(["probability", "alpha", "beta"]), fn_gamma_inv),
+    spec(
+      "BETA.DIST",
+      Documented(["x", "alpha", "beta", "cumulative", "[A]", "[B]"]),
+      (args, ctx) => fn_beta_dist(legacy=false, args, ctx),
+      prefix=Xlfn,
+    ),
+    spec("BETADIST", Documented(["x", "alpha", "beta", "[A]", "[B]"]), (
+      args,
+      ctx,
+    ) => fn_beta_dist(legacy=true, args, ctx)),
+    spec(
+      "BETA.INV",
+      Documented(["probability", "alpha", "beta", "[A]", "[B]"]),
+      fn_beta_inv,
+      prefix=Xlfn,
+    ),
+    spec(
+      "BETAINV",
+      Documented(["probability", "alpha", "beta", "[A]", "[B]"]),
+      fn_beta_inv,
+    ),
+    // F 分布
+    spec(
+      "F.DIST",
+      Documented(["x", "deg_freedom1", "deg_freedom2", "cumulative"]),
+      (args, ctx) => {
+        let a = (i : Int32) => num_arg(args, i, ctx)
+        let flag = (i : Int32) => bool_arg(args, i, ctx)
+        num(
+          {
+            let x = nonneg(a(0))
+            let d1 = f_df(a(1), false)
+            let d2 = f_df(a(2), false)
+            if flag(3) {
+              f_cdf(x, d1, d2)
+            } else if x == 0.0 {
+              if d1 < 2.0 {
+                raise Fail(Num)
+              } else if d1 == 2.0 {
+                1.0
+              } else {
+                0.0
+              }
+            } else {
+              @math.exp(
+                0.5 * d1 * @math.ln(d1 * x) +
+                0.5 * d2 * @math.ln(d2) -
+                0.5 * (d1 + d2) * @math.ln(d1 * x + d2) -
+                log_beta(d1 / 2.0, d2 / 2.0),
+              ) /
+              x
+            }
+          },
+        )
+      },
+      prefix=Xlfn,
+    ),
+    spec(
+      "F.DIST.RT",
+      Documented(["x", "deg_freedom1", "deg_freedom2"]),
+      fn_f_dist_rt,
+      prefix=Xlfn,
+    ),
+    spec(
+      "FDIST",
+      Documented(["x", "deg_freedom1", "deg_freedom2"]),
+      fn_f_dist_rt,
+    ),
+    spec(
+      "F.INV",
+      Documented(["probability", "deg_freedom1", "deg_freedom2"]),
+      (args, ctx) => {
+        let a = (i : Int32) => num_arg(args, i, ctx)
+        num(
+          {
+            let p = prob(a(0))
+            let d1 = f_df(a(1), false)
+            let d2 = f_df(a(2), false)
+            if p == 1.0 {
+              raise Fail(Num)
+            }
+            solve_increasing(x => f_cdf(x, d1, d2), p, lo=0.0, hi=1.0)
+          },
+        )
+      },
+      prefix=Xlfn,
+    ),
+    spec(
+      "F.INV.RT",
+      Documented(["probability", "deg_freedom1", "deg_freedom2"]),
+      fn_f_inv_rt,
+      prefix=Xlfn,
+    ),
+    spec(
+      "FINV",
+      Documented(["probability", "deg_freedom1", "deg_freedom2"]),
+      fn_f_inv_rt,
+    ),
+    spec(
+      "LOGNORM.DIST",
+      Documented(["x", "mean", "standard_dev", "cumulative"]),
+      (args, ctx) => fn_lognorm_dist(legacy=false, args, ctx),
+      prefix=Xlfn,
+    ),
+    spec("LOGNORMDIST", Documented(["x", "mean", "standard_dev"]), (args, ctx) => {
+      fn_lognorm_dist(legacy=true, args, ctx)
+    }),
+    spec(
+      "LOGNORM.INV",
+      Documented(["probability", "mean", "standard_dev"]),
+      fn_lognorm_inv,
+      prefix=Xlfn,
+    ),
+    spec(
+      "LOGINV",
+      Documented(["probability", "mean", "standard_dev"]),
+      fn_lognorm_inv,
+    ),
+    spec(
+      "WEIBULL.DIST",
+      Documented(["x", "alpha", "beta", "cumulative"]),
+      fn_weibull_dist,
+      prefix=Xlfn,
+    ),
+    spec(
+      "WEIBULL",
+      Documented(["x", "alpha", "beta", "cumulative"]),
+      fn_weibull_dist,
+    ),
+    spec(
+      "HYPGEOM.DIST",
+      Documented([
+        "sample_s", "number_sample", "population_s", "number_pop", "cumulative",
+      ]),
+      (args, ctx) => fn_hypgeom_dist(legacy=false, args, ctx),
+      prefix=Xlfn,
+    ),
+    spec(
+      "HYPGEOMDIST",
+      Documented(["sample_s", "number_sample", "population_s", "number_pop"]),
+      (args, ctx) => fn_hypgeom_dist(legacy=true, args, ctx),
+    ),
+    spec(
+      "NEGBINOM.DIST",
+      Documented(["number_f", "number_s", "probability_s", "cumulative"]),
+      (args, ctx) => fn_negbinom_dist(legacy=false, args, ctx),
+      prefix=Xlfn,
+    ),
+    spec(
+      "NEGBINOMDIST",
+      Documented(["number_f", "number_s", "probability_s"]),
+      (args, ctx) => fn_negbinom_dist(legacy=true, args, ctx),
+    ),
+  ]
+}
+
+///|
+/// T.INV.2T、TINV。
+fn fn_t_inv_2t(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
+  let a = (i : Int32) => num_arg(args, i, ctx)
+  num(
+    {
       let p = a(0)
       let df = t_df(a(1))
       if p <= 0.0 || p > 1.0 {
         raise Fail(Num)
       }
       -t_inv(p / 2.0, df)
-    }
-    // カイ二乗分布
-    "CHISQ.DIST" => {
-      check_argc(args, 3, 3)
-      let x = nonneg(a(0))
-      let k = chisq_df(a(1))
-      if flag(2) {
-        gamma_p(k / 2.0, x / 2.0)
-      } else {
-        gamma_pdf(x, k / 2.0, 2.0)
-      }
-    }
-    "CHISQ.DIST.RT" | "CHIDIST" => {
-      check_argc(args, 2, 2)
+    },
+  )
+}
+
+///|
+/// CHISQ.DIST.RT、CHIDIST。
+fn fn_chisq_dist_rt(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
+  let a = (i : Int32) => num_arg(args, i, ctx)
+  num(
+    {
       let x = nonneg(a(0))
       gamma_q(chisq_df(a(1)) / 2.0, x / 2.0)
-    }
-    "CHISQ.INV" => {
-      check_argc(args, 2, 2)
-      let p = prob(a(0))
-      let k = chisq_df(a(1))
-      gamma_inv(p, k / 2.0, 2.0)
-    }
-    "CHISQ.INV.RT" | "CHIINV" => {
-      check_argc(args, 2, 2)
+    },
+  )
+}
+
+///|
+/// CHISQ.INV.RT、CHIINV。
+fn fn_chisq_inv_rt(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
+  let a = (i : Int32) => num_arg(args, i, ctx)
+  num(
+    {
       let p = prob(a(0))
       let k = chisq_df(a(1))
       if p == 1.0 {
@@ -112,10 +452,18 @@ fn dispatch_probability(
           hi=k + 1.0,
         )
       }
-    }
-    // 二項分布
-    "BINOM.DIST" | "BINOMDIST" => {
-      check_argc(args, 4, 4)
+    },
+  )
+}
+
+///|
+/// BINOM.DIST、BINOMDIST。
+/// 二項分布
+fn fn_binom_dist(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
+  let a = (i : Int32) => num_arg(args, i, ctx)
+  let flag = (i : Int32) => bool_arg(args, i, ctx)
+  num(
+    {
       let s = trunc_num(a(0))
       let n = trunc_num(a(1))
       let p = prob(a(2))
@@ -127,44 +475,48 @@ fn dispatch_probability(
       } else {
         binom_pmf(s, n, p)
       }
-    }
-    "BINOM.DIST.RANGE" => {
-      check_argc(args, 3, 4)
-      let n = trunc_num(a(0))
-      let p = prob(a(1))
-      let s = trunc_num(a(2))
-      let s2 = if absent(args, 3) { s } else { trunc_num(a(3)) }
-      if n < 0.0 || s < 0.0 || s > n || s2 < s || s2 > n {
-        raise Fail(Num)
-      }
-      let mut sum = 0.0
-      let mut k = s
-      while k <= s2 {
-        sum += binom_pmf(k, n, p)
-        k += 1.0
-      }
-      sum
-    }
-    "BINOM.INV" | "CRITBINOM" => {
-      check_argc(args, 3, 3)
+    },
+  )
+}
+
+///|
+/// BINOM.INV、CRITBINOM。
+fn fn_binom_inv_critbinom(
+  open_interval~ : Bool,
+  args : Array[Expr],
+  ctx : Ctx,
+) -> Val raise Fail {
+  let a = (i : Int32) => num_arg(args, i, ctx)
+  num(
+    {
       let n = trunc_num(a(0))
       let p = a(1)
       let alpha = a(2)
       // BINOM.INV は 0 と 1 を断り、CRITBINOM は 0 と 1 を受ける
-      let open = name == "BINOM.INV"
       if n < 0.0 ||
         p < 0.0 ||
         p > 1.0 ||
         alpha < 0.0 ||
         alpha > 1.0 ||
-        (open && (p == 0.0 || p == 1.0 || alpha == 0.0 || alpha == 1.0)) {
+        (
+          open_interval &&
+          (p == 0.0 || p == 1.0 || alpha == 0.0 || alpha == 1.0)
+        ) {
         raise Fail(Num)
       }
       binom_inv(n, p, alpha)
-    }
-    // ポアソン分布
-    "POISSON.DIST" | "POISSON" => {
-      check_argc(args, 3, 3)
+    },
+  )
+}
+
+///|
+/// POISSON.DIST、POISSON。
+/// ポアソン分布
+fn fn_poisson_dist(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
+  let a = (i : Int32) => num_arg(args, i, ctx)
+  let flag = (i : Int32) => bool_arg(args, i, ctx)
+  num(
+    {
       let x = nonneg(trunc_num(a(0)))
       let m = nonneg(a(1))
       if flag(2) {
@@ -182,10 +534,18 @@ fn dispatch_probability(
       } else {
         @math.exp(-m + x * @math.ln(m) - log_gamma(x + 1.0))
       }
-    }
-    // 指数分布
-    "EXPON.DIST" | "EXPONDIST" => {
-      check_argc(args, 3, 3)
+    },
+  )
+}
+
+///|
+/// EXPON.DIST、EXPONDIST。
+/// 指数分布
+fn fn_expon_dist(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
+  let a = (i : Int32) => num_arg(args, i, ctx)
+  let flag = (i : Int32) => bool_arg(args, i, ctx)
+  num(
+    {
       let x = nonneg(a(0))
       let l = positive_param(a(1))
       if flag(2) {
@@ -193,22 +553,32 @@ fn dispatch_probability(
       } else {
         l * @math.exp(-l * x)
       }
-    }
-    // ガンマ分布とガンマ関数
-    "GAMMA" => {
-      check_argc(args, 1, 1)
-      gamma_fn(a(0))
-    }
-    "GAMMALN" | "GAMMALN.PRECISE" => {
-      check_argc(args, 1, 1)
+    },
+  )
+}
+
+///|
+/// GAMMALN、GAMMALN.PRECISE。
+fn fn_gammaln(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
+  let a = (i : Int32) => num_arg(args, i, ctx)
+  num(
+    {
       let x = a(0)
       if x <= 0.0 {
         raise Fail(Num)
       }
       log_gamma(x)
-    }
-    "GAMMA.DIST" | "GAMMADIST" => {
-      check_argc(args, 4, 4)
+    },
+  )
+}
+
+///|
+/// GAMMA.DIST、GAMMADIST。
+fn fn_gamma_dist(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
+  let a = (i : Int32) => num_arg(args, i, ctx)
+  let flag = (i : Int32) => bool_arg(args, i, ctx)
+  num(
+    {
       let x = nonneg(a(0))
       let al = positive_param(a(1))
       let be = positive_param(a(2))
@@ -217,22 +587,36 @@ fn dispatch_probability(
       } else {
         gamma_pdf(x, al, be)
       }
-    }
-    "GAMMA.INV" | "GAMMAINV" => {
-      check_argc(args, 3, 3)
+    },
+  )
+}
+
+///|
+/// GAMMA.INV、GAMMAINV。
+fn fn_gamma_inv(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
+  let a = (i : Int32) => num_arg(args, i, ctx)
+  num(
+    {
       let p = prob(a(0))
       let al = positive_param(a(1))
       let be = positive_param(a(2))
       gamma_inv(p, al, be)
-    }
-    // ベータ分布
-    "BETA.DIST" | "BETADIST" => {
-      let legacy = name == "BETADIST"
-      if legacy {
-        check_argc(args, 3, 5)
-      } else {
-        check_argc(args, 4, 6)
-      }
+    },
+  )
+}
+
+///|
+/// BETA.DIST、BETADIST。
+/// ベータ分布
+fn fn_beta_dist(
+  legacy~ : Bool,
+  args : Array[Expr],
+  ctx : Ctx,
+) -> Val raise Fail {
+  let a = (i : Int32) => num_arg(args, i, ctx)
+  let flag = (i : Int32) => bool_arg(args, i, ctx)
+  num(
+    {
       let x = a(0)
       let al = positive_param(a(1))
       let be = positive_param(a(2))
@@ -254,9 +638,16 @@ fn dispatch_probability(
         ) /
         (hi - lo)
       }
-    }
-    "BETA.INV" | "BETAINV" => {
-      check_argc(args, 3, 5)
+    },
+  )
+}
+
+///|
+/// BETA.INV、BETAINV。
+fn fn_beta_inv(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
+  let a = (i : Int32) => num_arg(args, i, ctx)
+  num(
+    {
       let p = a(0)
       let al = positive_param(a(1))
       let be = positive_param(a(2))
@@ -271,50 +662,28 @@ fn dispatch_probability(
         solve_increasing(z => beta_i(z, al, be), p, lo=0.0, hi=1.0)
       }
       lo + z * (hi - lo)
-    }
-    // F 分布
-    "F.DIST" => {
-      check_argc(args, 4, 4)
-      let x = nonneg(a(0))
-      let d1 = f_df(a(1), false)
-      let d2 = f_df(a(2), false)
-      if flag(3) {
-        f_cdf(x, d1, d2)
-      } else if x == 0.0 {
-        if d1 < 2.0 {
-          raise Fail(Num)
-        } else if d1 == 2.0 {
-          1.0
-        } else {
-          0.0
-        }
-      } else {
-        @math.exp(
-          0.5 * d1 * @math.ln(d1 * x) +
-          0.5 * d2 * @math.ln(d2) -
-          0.5 * (d1 + d2) * @math.ln(d1 * x + d2) -
-          log_beta(d1 / 2.0, d2 / 2.0),
-        ) /
-        x
-      }
-    }
-    "F.DIST.RT" | "FDIST" => {
-      check_argc(args, 3, 3)
+    },
+  )
+}
+
+///|
+/// F.DIST.RT、FDIST。
+fn fn_f_dist_rt(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
+  let a = (i : Int32) => num_arg(args, i, ctx)
+  num(
+    {
       let x = nonneg(a(0))
       f_rt(x, f_df(a(1), true), f_df(a(2), true))
-    }
-    "F.INV" => {
-      check_argc(args, 3, 3)
-      let p = prob(a(0))
-      let d1 = f_df(a(1), false)
-      let d2 = f_df(a(2), false)
-      if p == 1.0 {
-        raise Fail(Num)
-      }
-      solve_increasing(x => f_cdf(x, d1, d2), p, lo=0.0, hi=1.0)
-    }
-    "F.INV.RT" | "FINV" => {
-      check_argc(args, 3, 3)
+    },
+  )
+}
+
+///|
+/// F.INV.RT、FINV。
+fn fn_f_inv_rt(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
+  let a = (i : Int32) => num_arg(args, i, ctx)
+  num(
+    {
       let p = prob(a(0))
       let d1 = f_df(a(1), true)
       let d2 = f_df(a(2), true)
@@ -326,11 +695,22 @@ fn dispatch_probability(
       } else {
         solve_increasing(x => -f_rt(x, d1, d2), -p, lo=0.0, hi=1.0)
       }
-    }
-    // 対数正規分布
-    "LOGNORM.DIST" | "LOGNORMDIST" => {
-      let legacy = name == "LOGNORMDIST"
-      check_argc(args, if legacy { 3 } else { 4 }, if legacy { 3 } else { 4 })
+    },
+  )
+}
+
+///|
+/// LOGNORM.DIST、LOGNORMDIST。
+/// 対数正規分布
+fn fn_lognorm_dist(
+  legacy~ : Bool,
+  args : Array[Expr],
+  ctx : Ctx,
+) -> Val raise Fail {
+  let a = (i : Int32) => num_arg(args, i, ctx)
+  let flag = (i : Int32) => bool_arg(args, i, ctx)
+  num(
+    {
       let x = a(0)
       let m = a(1)
       let sd = a(2)
@@ -343,9 +723,16 @@ fn dispatch_probability(
       } else {
         norm_pdf(z) / (x * sd)
       }
-    }
-    "LOGNORM.INV" | "LOGINV" => {
-      check_argc(args, 3, 3)
+    },
+  )
+}
+
+///|
+/// LOGNORM.INV、LOGINV。
+fn fn_lognorm_inv(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
+  let a = (i : Int32) => num_arg(args, i, ctx)
+  num(
+    {
       let p = a(0)
       let m = a(1)
       let sd = a(2)
@@ -353,10 +740,18 @@ fn dispatch_probability(
         raise Fail(Num)
       }
       @math.exp(m + sd * norm_inv(p))
-    }
-    // ワイブル分布
-    "WEIBULL.DIST" | "WEIBULL" => {
-      check_argc(args, 4, 4)
+    },
+  )
+}
+
+///|
+/// WEIBULL.DIST、WEIBULL。
+/// ワイブル分布
+fn fn_weibull_dist(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
+  let a = (i : Int32) => num_arg(args, i, ctx)
+  let flag = (i : Int32) => bool_arg(args, i, ctx)
+  num(
+    {
       let x = nonneg(a(0))
       let al = positive_param(a(1))
       let be = positive_param(a(2))
@@ -366,11 +761,22 @@ fn dispatch_probability(
       } else {
         al / be * @math.pow(x / be, al - 1.0) * @math.exp(-r)
       }
-    }
-    // 超幾何分布
-    "HYPGEOM.DIST" | "HYPGEOMDIST" => {
-      let legacy = name == "HYPGEOMDIST"
-      check_argc(args, if legacy { 4 } else { 5 }, if legacy { 4 } else { 5 })
+    },
+  )
+}
+
+///|
+/// HYPGEOM.DIST、HYPGEOMDIST。
+/// 超幾何分布
+fn fn_hypgeom_dist(
+  legacy~ : Bool,
+  args : Array[Expr],
+  ctx : Ctx,
+) -> Val raise Fail {
+  let a = (i : Int32) => num_arg(args, i, ctx)
+  let flag = (i : Int32) => bool_arg(args, i, ctx)
+  num(
+    {
       let s = trunc_num(a(0))
       let n = trunc_num(a(1))
       let m = trunc_num(a(2))
@@ -389,7 +795,7 @@ fn dispatch_probability(
         raise Fail(Num)
       }
       if s < low {
-        return Some(Scalar(Number(0.0)))
+        return Scalar(Number(0.0))
       }
       if !legacy && flag(4) {
         let mut sum = 0.0
@@ -403,11 +809,22 @@ fn dispatch_probability(
         // 対数ガンマの誤差で 1 を少し超えることがある（HYPGEOMDIST(0,0,0,0) は 1.0000000000000009）
         @cmp.minimum(hypgeom_pmf(s, n, m, total), 1.0)
       }
-    }
-    // 負の二項分布
-    "NEGBINOM.DIST" | "NEGBINOMDIST" => {
-      let legacy = name == "NEGBINOMDIST"
-      check_argc(args, if legacy { 3 } else { 4 }, if legacy { 3 } else { 4 })
+    },
+  )
+}
+
+///|
+/// NEGBINOM.DIST、NEGBINOMDIST。
+/// 負の二項分布
+fn fn_negbinom_dist(
+  legacy~ : Bool,
+  args : Array[Expr],
+  ctx : Ctx,
+) -> Val raise Fail {
+  let a = (i : Int32) => num_arg(args, i, ctx)
+  let flag = (i : Int32) => bool_arg(args, i, ctx)
+  num(
+    {
       let f = trunc_num(a(0))
       let s = trunc_num(a(1))
       let p = prob(a(2))
@@ -421,10 +838,8 @@ fn dispatch_probability(
         @math.pow(p, s) *
         @math.pow(1.0 - p, f)
       }
-    }
-    _ => return None
-  }
-  Some(num(v))
+    },
+  )
 }
 
 ///|

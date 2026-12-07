@@ -22,7 +22,6 @@ priv struct Asset {
 
 ///|
 fn asset_args(args : Array[Expr], ctx : Ctx) -> Asset raise Fail {
-  check_argc(args, 6, 7)
   let cost = num_arg(args, 0, ctx)
   let purchased = date_serial_arg(args, 1, ctx)
   let first_end = date_serial_arg(args, 2, ctx)
@@ -123,15 +122,24 @@ fn round_half_away(x : Double) -> Double {
 }
 
 ///|
-/// amort.mbt の関数を呼ぶ。名前が無ければ None。
-fn dispatch_amort(
-  name : String,
-  args : Array[Expr],
-  ctx : Ctx,
-) -> Val? raise Fail {
-  match name {
-    "AMORLINC" => Some(num(amorlinc(asset_args(args, ctx))))
-    "AMORDEGRC" => Some(num(amordegrc(asset_args(args, ctx))))
-    _ => None
-  }
+/// amort.mbt の関数の仕様。
+fn amort_specs() -> Array[FnSpec] {
+  [
+    spec(
+      "AMORLINC",
+      Documented([
+        "cost", "date_purchased", "first_period", "salvage", "period", "rate", "[basis]",
+      ]),
+      (args, ctx) => num(amorlinc(asset_args(args, ctx))),
+      toolpak=true,
+    ),
+    spec(
+      "AMORDEGRC",
+      Documented([
+        "cost", "date_purchased", "first_period", "salvage", "period", "rate", "[basis]",
+      ]),
+      (args, ctx) => num(amordegrc(asset_args(args, ctx))),
+      toolpak=true,
+    ),
+  ]
 }

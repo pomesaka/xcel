@@ -35,46 +35,8 @@ pub(all) enum FilterCriterion {
 /// 比べる条件の 1 つ。value は xlsx の customFilter の val（文字）。
 #derive(Eq, Debug)
 pub(all) struct FilterCond {
-  op : FilterOp
+  op : CmpOp
   value : String
-}
-
-///|
-/// ECMA-376 の ST_FilterOperator。
-#derive(Eq, Debug)
-pub(all) enum FilterOp {
-  Equal
-  NotEqual
-  GreaterThan
-  GreaterThanOrEqual
-  LessThan
-  LessThanOrEqual
-}
-
-///|
-/// xlsx と JSON での名前（ST_FilterOperator の綴り）。
-pub fn FilterOp::name(self : FilterOp) -> String {
-  match self {
-    Equal => "equal"
-    NotEqual => "notEqual"
-    GreaterThan => "greaterThan"
-    GreaterThanOrEqual => "greaterThanOrEqual"
-    LessThan => "lessThan"
-    LessThanOrEqual => "lessThanOrEqual"
-  }
-}
-
-///|
-pub fn FilterOp::parse(name : String) -> FilterOp? {
-  match name {
-    "equal" => Some(Equal)
-    "notEqual" => Some(NotEqual)
-    "greaterThan" => Some(GreaterThan)
-    "greaterThanOrEqual" => Some(GreaterThanOrEqual)
-    "lessThan" => Some(LessThan)
-    "lessThanOrEqual" => Some(LessThanOrEqual)
-    _ => None
-  }
 }
 
 ///|
@@ -135,28 +97,15 @@ fn FilterCond::matches(self : FilterCond, value : Value, text : String) -> Bool 
   let number = @string.parse_double(self.value) catch { _ => 0.0 / 0.0 }
   let numeric = !number.is_nan()
   match (self.op, value) {
-    (_, Number(x)) if numeric => compare_op(self.op, x.compare(number))
+    (_, Number(x)) if numeric => self.op.holds(x.compare(number))
     // 文字のセルと数の値は型が違う
-    (Equal | NotEqual, Text(_)) if numeric && !is_blank(value) =>
-      self.op is NotEqual
-    (Equal, _) => wildcard_match(self.value, text)
-    (NotEqual, _) => !wildcard_match(self.value, text)
+    (Eq | Ne, Text(_)) if numeric && !is_blank(value) => self.op is Ne
+    (Eq, _) => wildcard_match(self.value, text)
+    (Ne, _) => !wildcard_match(self.value, text)
     (op, Text(_)) if !numeric && !is_blank(value) =>
-      compare_op(op, text.to_lower().lexical_compare(self.value.to_lower()))
+      op.holds(text.to_lower().lexical_compare(self.value.to_lower()))
     // 大小: 数のセルと数でない値、文字のセルと数の値、空のセル、真偽値とエラー値
     _ => false
-  }
-}
-
-///|
-fn compare_op(op : FilterOp, c : Int32) -> Bool {
-  match op {
-    Equal => c == 0
-    NotEqual => c != 0
-    GreaterThan => c > 0
-    GreaterThanOrEqual => c >= 0
-    LessThan => c < 0
-    LessThanOrEqual => c <= 0
   }
 }
 

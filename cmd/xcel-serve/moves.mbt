@@ -15,6 +15,7 @@ fn handle_move(
   edits : Edits,
   comments : @comment.Comments,
   body : String,
+  writer~ : Writer,
 ) -> (Int32, Json, Bool) {
   let j = @json.parse(body) catch {
     _ => return (400, error_json("本文が JSON でない"), false)
@@ -23,7 +24,7 @@ fn handle_move(
     Ok(r) => r
     Err(m) => return (400, error_json(m), false)
   }
-  match apply_move(state, edits, comments, req) {
+  match apply_move(state, edits, comments, req, writer~) {
     Ok((data, moved)) => (200, data, moved)
     Err(r) => (r.status, error_json(r.message), false)
   }
@@ -36,6 +37,7 @@ fn apply_move(
   edits : Edits,
   comments : @comment.Comments,
   req : @view.MoveBody,
+  writer~ : Writer,
 ) -> Result[(Json, Bool), Refused] {
   if check_base(edits, req.base) is Some(r) {
     return Err(r)
@@ -168,7 +170,7 @@ fn apply_move(
       })
     }
   }
-  let (mine, theirs) = edits.logs(req.client)
+  let (mine, theirs) = edits.logs(writer)
   // （シート, 番地, 移動の前の中身）
   let touched : Array[(@core.Sheet, @core.CellRef, @view.RecordedEntry)] = []
   // 移動は、中身の変わるセル（元の範囲のセルと、先で置かれるか上書きされるセル）を書き手の記録に入れる
@@ -248,7 +250,9 @@ fn apply_move(
   for k, v in carried {
     theirs.cells[k] = v
   }
-  let (written, skipped) = apply_restore(state, edits, req.restore, req.client)
+  let (written, skipped) = restored_lists(
+    apply_restore(state, edits, req.restore, writer~),
+  )
   // 元に戻す移動が上書きするセルの、この本文を当て終えた後の中身。元に戻すときの期待にする
   let expect = []
   for p in src.cells_within(undo.mv.dest()) {
@@ -272,7 +276,7 @@ fn apply_move(
     if r.sheet == r.before_sheet && r.at == r.before_at {
       // 綴りを変えたのは書き手なので、相手の記録から外す
       edits.wrote(
-        req.client,
+        writer,
         { sheet: r.sheet, at: r.at, },
         // 綴りだけが変わり、式の種類は今のセルと同じ
         @view.RecordedEntry::respelled(

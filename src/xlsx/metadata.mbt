@@ -214,7 +214,7 @@ fn save_dynamic_meta(
   let (bom, src) = part_text(archive, part)
   let top = top_level(part, src)
   let p = prefix_of(top.root_name)
-  let edits : Array[(Int32, Int32, String)] = []
+  let edits : Array[TextEdit] = []
   // 子（which で選ぶ）の後ろに items を足し count を直す。子が無ければ、before のどれかの前（無ければ根の終わり）に作る
   let append = (
     which : (TopChild) -> Bool,
@@ -232,7 +232,11 @@ fn save_dynamic_meta(
           Some(i) => top.children[i].span.start
           None => top.root.close.unwrap_or(top.root.tag_end)
         }
-        edits.push((at, at, open_tag + items + "</\{p}\{name}>"))
+        edits.push({
+          start: at,
+          end: at,
+          text: open_tag + items + "</\{p}\{name}>",
+        })
       }
     }
   }
@@ -271,7 +275,6 @@ fn save_dynamic_meta(
     ["valueMetadata", "extLst"],
   )
   // 同じ位置に足すもの（無い子を 2 つ作る）は、足した順に並べる
-  let ordered = edits.mapi((i, e) => (e.0, i, e))
-  ordered.sort_by_key(e => (e.0, e.1))
-  put_text(archive, part, bom, apply_edits(src, ordered.map(e => e.2)))
+  sort_edits(edits)
+  put_text(archive, part, bom, apply_edits(src, edits))
 }

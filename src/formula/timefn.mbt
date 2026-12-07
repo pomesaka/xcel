@@ -4,7 +4,6 @@
 /// 引数は 0〜32767」（https://support.microsoft.com/en-us/office/time-function-9a5aff99-8f7d-4611-845e-747d0b8d5457）。
 /// FIXME: 合わせた秒が負になるときと、引数が 32767 を超えるときの #NUM! は、実機で確かめていない。
 fn fn_time(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
-  check_argc(args, 3, 3)
   let h = int_trunc(num_arg(args, 0, ctx))
   let m = int_trunc(num_arg(args, 1, ctx))
   let s = int_trunc(num_arg(args, 2, ctx))
@@ -20,18 +19,29 @@ fn fn_time(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
 }
 
 ///|
+/// 時刻の部分の関数（HOUR、MINUTE、SECOND）が返すもの。
+priv enum TimePart {
+  Hour
+  Minute
+  Second
+}
+
+///|
 /// HOUR、MINUTE、SECOND。シリアル値の小数部（時刻）を秒で丸めて分ける。文字列の時刻は読んでから分ける。
 /// 根拠: HOUR の文書（https://support.microsoft.com/en-us/office/hour-function-a3afa879-86cb-4339-b1b5-2dd2d7310ac7）。
 /// FIXME: 負の値の #NUM! は、文書に無く、実機で確かめていない。
-fn fn_time_part(name : String, args : Array[Expr], ctx : Ctx) -> Val raise Fail {
-  check_argc(args, 1, 1)
+fn fn_time_part(
+  part : TimePart,
+  args : Array[Expr],
+  ctx : Ctx,
+) -> Val raise Fail {
   let x = num_arg(args, 0, ctx)
   guard @core.serial_to_datetime(x) is Some(t) else { raise Fail(Num) }
   num(
-    (match name {
-      "HOUR" => t.hour
-      "MINUTE" => t.minute
-      _ => t.second
+    (match part {
+      Hour => t.hour
+      Minute => t.minute
+      Second => t.second
     }).to_double(),
   )
 }
@@ -42,7 +52,6 @@ fn fn_time_part(name : String, args : Array[Expr], ctx : Ctx) -> Val raise Fail 
 /// （https://support.microsoft.com/en-us/office/days-function-57740535-d549-4395-8728-0f07bff0b9df）。
 /// FIXME: 小数部を捨てることは、文書に無く、実機で確かめていない。
 fn fn_days(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
-  check_argc(args, 2, 2)
   let e = date_serial_arg(args, 0, ctx)
   let s = date_serial_arg(args, 1, ctx)
   num((e - s).to_double())

@@ -197,12 +197,7 @@ fn eval_comparison(
     }
   }
   match cmp {
-    Equal(f) => test1(f, fn(c) { c == 0 })
-    NotEqual(f) => test1(f, fn(c) { c != 0 })
-    GreaterThan(f) => test1(f, fn(c) { c > 0 })
-    GreaterThanOrEqual(f) => test1(f, fn(c) { c >= 0 })
-    LessThan(f) => test1(f, fn(c) { c < 0 })
-    LessThanOrEqual(f) => test1(f, fn(c) { c <= 0 })
+    Op(op, f) => test1(f, c => op.holds(c))
     Between(lo, hi) | NotBetween(lo, hi) => {
       // 下限と上限が逆に書かれていても、間として扱う（Excel の振る舞いは未検証）。
       let a = match one(lo) {

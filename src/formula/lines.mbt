@@ -156,6 +156,8 @@ pub fn Expr::depends_on_position(self : Expr) -> Bool {
     return true
   }
   let mut found = false
+  // FIXME: ROW と COLUMN を名前の文字列で見分けている。仕様（FnSpec）に「引数が無いと式のセルの位置を読む」を持たせて引く。
+  // scripts/lint.sh の関数の名前の規則が、この 2 つだけを除いている
   self.each_node(e => {
     if e is Call(name, []) &&
       (name.to_upper() == "ROW" || name.to_upper() == "COLUMN") {

@@ -5,92 +5,6 @@
 /// 元の文字は、行と列の編集で part_edits が書き直していればその文字を使う（all のその編集を置き換える）。
 
 ///|
-/// `<dataValidations>` より後ろに来る子（CT_Worksheet の順）。`<conditionalFormatting>` の後ろはこれに dataValidations を足す。
-let after_data_validations : Array[String] = [
-  "hyperlinks", "printOptions", "pageMargins", "pageSetup", "headerFooter", "rowBreaks",
-  "colBreaks", "customProperties", "cellWatches", "ignoredErrors", "smartTags", "drawing",
-  "legacyDrawing", "legacyDrawingHF", "drawingHF", "picture", "oleObjects", "controls",
-  "webPublishItems", "tableParts", "extLst",
-]
-
-///|
-/// 根の直下の子 c の今の文字。part_edits が書き直していれば、その文字を all から抜いて返す。
-fn take_child_text(
-  src : Src,
-  all : Array[(Int32, Int32, String)],
-  span : Span,
-) -> String {
-  match all.search_by(e => e.0 == span.start && e.1 == span.end) {
-    Some(j) => all.remove(j).2
-    None => src.slice(span.start, span.end)
-  }
-}
-
-///|
-/// 子の要素 name の文字を順に。
-fn element_children(
-  part : String,
-  text : String,
-  name : String,
-) -> Array[String] raise XlsxError {
-  let src = Src::of_string(text)
-  let top = top_level(part, src)
-  top.children
-  .filter(c => c.name == name)
-  .map(c => src.slice(c.span.start, c.span.end))
-}
-
-///|
-/// 開始タグの文字（`<x a="1">` か `<x a="1"/>`）。
-fn start_tag_text(part : String, text : String) -> String raise XlsxError {
-  let src = Src::of_string(text)
-  let top = top_level(part, src)
-  src.slice(top.root.start, top.root.tag_end)
-}
-
-///|
-/// 元の要素を消し、first の位置に text を置く編集を all に入れる。元が無ければ、after の子の前（無ければ最後の子の後）に足す。
-fn replace_elements(
-  part : String,
-  src : Src,
-  all : Array[(Int32, Int32, String)],
-  spans : Array[Span],
-  after : Array[String],
-  text : String,
-) -> Unit raise XlsxError {
-  match spans {
-    [first, .. rest] => {
-      all.push((first.start, first.end, text))
-      for s in rest {
-        all.push((s.start, s.end, ""))
-      }
-    }
-    [] => {
-      if text == "" {
-        return
-      }
-      let top = top_level(part, src)
-      let at = match top.children.search_by(c => after.contains(c.name)) {
-        Some(k) => top.children[k].span.start
-        None =>
-          match top.children.last() {
-            Some(c) => c.span.end
-            None => raise fail(part, "no sheetData")
-          }
-      }
-      all.push((at, at, text))
-    }
-  }
-}
-
-///|
-fn attr_text(part : String, s : String) -> String raise XlsxError {
-  @xml.escape_attr(s, Double) catch {
-    e => raise fail(part, "cannot write an attribute: \{e}")
-  }
-}
-
-///|
 /// 新しく書く `<cfRule>`。
 fn cf_rule_xml(
   part : String,
@@ -148,22 +62,21 @@ fn with_priority(
 /// `<conditionalFormatting>` を今の規則 cur で書き直す編集を all に入れる。orig は行の編集を当て直した元のシート。
 fn cf_rewrite(
   part : String,
-  layout : SheetLayout,
-  all : Array[(Int32, Int32, String)],
+  layout : SheetSource,
+  all : Array[TextEdit],
   orig : Array[@core.ConditionalFormat],
   cur : Array[@core.ConditionalFormat],
 ) -> Unit raise XlsxError {
   let src = layout.src
   let p = layout.prefix
-  let top = top_level(part, src)
+  let top = layout.top(part)
   let spans = top.children
-    .filter(c => c.name == "conditionalFormatting")
+    .filter(c => c.worksheet() == Some(ConditionalFormatting))
     .map(c => c.span)
-  // 行と列の編集が消した組（part_edits が空の文字に書き直したもの）は、当て直した元（orig）に無い
+  // 行と列の編集が消した組は、当て直した元（orig）に無い
   let texts = []
   for s in spans {
-    let text = take_child_text(src, all, s)
-    if text != "" {
+    if take_child_text(src, all, s) is Some(text) {
       texts.push(text)
     }
   }
@@ -239,10 +152,10 @@ fn cf_rewrite(
   }
   replace_elements(
     part,
-    src,
+    top,
     all,
     spans,
-    ["dataValidations", ..after_data_validations],
+    ConditionalFormatting,
     out.to_string(),
   )
 }
@@ -326,26 +239,29 @@ fn validation_xml(
 /// 規則が無くなれば要素を消す。元の開始タグの属性は残し、count だけを直す。
 fn validations_rewrite(
   part : String,
-  layout : SheetLayout,
-  all : Array[(Int32, Int32, String)],
+  layout : SheetSource,
+  all : Array[TextEdit],
   orig : Array[@core.DataValidation],
   cur : Array[@core.DataValidation],
 ) -> Unit raise XlsxError {
   let src = layout.src
   let p = layout.prefix
-  let top = top_level(part, src)
+  let top = layout.top(part)
   let spans = top.children
-    .filter(c => c.name == "dataValidations")
+    .filter(c => c.worksheet() == Some(DataValidations))
     .map(c => c.span)
   let text = match spans {
     [s, ..] => take_child_text(src, all, s)
-    [] => ""
+    [] => None
   }
-  // 行と列の編集が要素を消したら（part_edits が空の文字に書き直したら）、元に無いものとして書く
-  let (tag, old) = if text == "" {
-    ("<\{p}dataValidations>", [])
-  } else {
-    (start_tag_text(part, text), element_children(part, text, "dataValidation"))
+  // 行と列の編集が要素を消したら、元に無いものとして書く
+  let (tag, old) = match text {
+    None => ("<\{p}dataValidations>", [])
+    Some(text) =>
+      (
+        start_tag_text(part, text),
+        element_children(part, text, "dataValidation"),
+      )
   }
   guard old.length() == orig.length() else {
     raise fail(part, "the dataValidation elements do not match the model")
@@ -377,5 +293,5 @@ fn validations_rewrite(
     out.write_string(close)
     out.to_string()
   }
-  replace_elements(part, src, all, spans, after_data_validations, text)
+  replace_elements(part, top, all, spans, DataValidations, text)
 }

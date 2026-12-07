@@ -10,15 +10,12 @@
 /// 行の非表示が変わったときは、src/calc が Expr::reads_row_visibility の式を計算し直す。
 
 ///|
-/// 行の見え方（Env の row_visibility）を読む関数。
-let row_visibility_functions : Array[String] = ["SUBTOTAL", "AGGREGATE"]
-
-///|
 /// 式が行の見え方を読む関数（SUBTOTAL、AGGREGATE）を含むか。行を隠すか見せたときに、計算し直す式を選ぶのに使う。
 pub fn Expr::reads_row_visibility(self : Expr) -> Bool {
   let mut v = false
   self.each_node(e => {
-    if e is Call(name, _) && row_visibility_functions.contains(name) {
+    if e is Call(name, _) &&
+      registry().get(name) is Some({ reads_row_visibility: true, .. }) {
       v = true
     }
   })
@@ -26,18 +23,23 @@ pub fn Expr::reads_row_visibility(self : Expr) -> Bool {
 }
 
 ///|
-/// aggregate.mbt の関数を呼ぶ。名前が無ければ None。
-fn dispatch_aggregate(
-  name : String,
-  args : Array[Expr],
-  ctx : Ctx,
-) -> Val? raise Fail {
-  let v = match name {
-    "SUBTOTAL" => fn_subtotal(args, ctx)
-    "AGGREGATE" => fn_aggregate(args, ctx)
-    _ => return None
-  }
-  Some(v)
+/// aggregate.mbt の関数の仕様。
+fn aggregate_specs() -> Array[FnSpec] {
+  [
+    spec(
+      "SUBTOTAL",
+      Documented(["function_num", "ref1", "[ref2]", "..."]),
+      (args, ctx) => fn_subtotal(args, ctx),
+      reads_row_visibility=true,
+    ),
+    spec(
+      "AGGREGATE",
+      Documented(["function_num", "options", "ref1", "[ref2]", "..."]),
+      (args, ctx) => fn_aggregate(args, ctx),
+      prefix=Xlfn,
+      reads_row_visibility=true,
+    ),
+  ]
 }
 
 ///|
@@ -45,9 +47,6 @@ fn dispatch_aggregate(
 /// PRODUCT、STDEV、STDEVP、SUM、VAR、VARP の順）。ほかの番号は #VALUE!。
 /// FIXME: 番号の範囲の外を #VALUE! にすることは、文書に無く、実機で確かめていない。
 fn fn_subtotal(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
-  if args.length() < 2 {
-    raise Fail(Value)
-  }
   let f = int_arg(args, 0, ctx)
   let code = if f >= 1 && f <= 11 {
     f
@@ -75,9 +74,6 @@ fn fn_subtotal(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
 /// FIXME: 番号と options の範囲の外を #VALUE! にすること、1〜13 に配列を渡したときの扱い（文書は使えないとだけ書く。
 /// ここでは参照と同じに集計する）は、実機で確かめていない。
 fn fn_aggregate(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
-  if args.length() < 3 {
-    raise Fail(Value)
-  }
   let f = int_arg(args, 0, ctx)
   let opt = if absent(args, 1) { 0 } else { int_arg(args, 1, ctx) }
   if f < 1 || f > 19 || opt < 0 || opt > 7 {
@@ -158,6 +154,7 @@ fn ref_values(
 /// 根拠: SUBTOTAL の文書「ref の中に別の小計（入れ子の小計）があれば、二重に数えないように無視する」。
 /// FIXME: 式のどこかで呼べば除いている。式の一部で呼ぶだけのセル（=SUBTOTAL(9,A1:A3)*2 など）も除くかは、
 /// 実機で確かめていない。
+/// FIXME: 関数の名前の集合を、仕様（FnSpec）の外に文字列で書いている。式の木（Expr の Call）が関数の名前を文字列で持つ間は残る
 fn is_nested_aggregate(e : Expr?) -> Bool {
   guard e is Some(e) else { return false }
   let mut found = false

@@ -28,7 +28,7 @@ fn read_cells(
 test "POST /api/read: 保存していない書き込みと、計算した下流の印を source: server で返す" {
   let s = write_state()
   let e = Edits::new()
-  let (status, _, _) = handle_set(
+  let (status, _, _) = set_by_body(
     s, e, "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"A1\",\"value\":5}]}",
   )
   assert_eq(status, 200)
@@ -47,7 +47,7 @@ test "POST /api/read: シートの名前を変えても、計算した印が残�
   let s = write_state()
   let e = Edits::new()
   let hub = @comment.Comments::new()
-  handle_set(
+  set_by_body(
     s, e, "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"A1\",\"value\":5}]}",
   )
   |> ignore
@@ -67,7 +67,7 @@ test "POST /api/read: シートの名前を変えても、計算した印が残�
 test "POST /api/read: check は書き込みで作った循環を返す" {
   let s = write_state()
   let e = Edits::new()
-  handle_set(
+  set_by_body(
     s, e, "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"A1\",\"formula\":\"B1\"}]}",
   )
   |> ignore
@@ -116,7 +116,7 @@ test "POST /api/read: cf は同じ版の同じ問いに前の答えを返し、�
   let first = cf(None)
   // 同じ版の同じ問いは、評価し直さずに同じ答えの物を返す
   assert_true(physical_equal(cf(None), first))
-  handle_set(
+  set_by_body(
     s, e, "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"A1\",\"value\":9}]}",
   )
   |> ignore

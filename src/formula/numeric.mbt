@@ -31,7 +31,7 @@ fn fn_median(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
 /// k の小数は、丸める前の k が 1 以上で個数以下かを確かめてから、LARGE は切り上げ、SMALL は切り捨てる。
 /// 根拠は Excel が保存した値（数が 5 つのとき、k が 0.9 なら両方 #NUM!、k が 2.2 なら LARGE は 3 番目、SMALL は 2 番目）。
 fn fn_large_small(
-  is_large : Bool,
+  is_large~ : Bool,
   args : Array[Expr],
   ctx : Ctx,
 ) -> Val raise Fail {
@@ -48,7 +48,6 @@ fn fn_large_small(
 /// 根拠: RANK.EQ の文書（https://support.microsoft.com/en-us/office/rank-eq-function-284858ce-8ef6-450e-b662-26245be04a40）。
 /// FIXME: number が ref に無いときの #N/A と、ref の中のエラー値を飛ばすことは、文書に無く、実機で確かめていない。
 fn fn_rank(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
-  check_argc(args, 2, 3)
   let x = num_arg(args, 0, ctx)
   // 根拠: RANK.EQ の文書「ref の中の数でない値は無視する」
   let (s, r) = ref_arg(args, 1, ctx)
@@ -93,12 +92,11 @@ fn fn_product(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
 /// 向きを逆にする（CEILING.MATH は 0 から遠い方、FLOOR.MATH は 0 の方）。significance が 0 なら 0。
 /// 根拠: CEILING.MATH の文書（https://support.microsoft.com/en-us/office/ceiling-math-function-80f95d2f-b499-4eee-9f16-f795a8e306c8）、
 /// FLOOR.MATH の文書（https://support.microsoft.com/en-us/office/floor-math-function-c302b599-fbdb-4177-ba19-2c2b1249a2f5）。
-fn fn_ceiling_floor(
-  is_ceiling : Bool,
+fn fn_ceiling_floor_math(
+  is_ceiling~ : Bool,
   args : Array[Expr],
   ctx : Ctx,
 ) -> Val raise Fail {
-  check_argc(args, 1, 3)
   let x = num_arg(args, 0, ctx)
   let sig = opt_num(args, 1, 1.0, ctx).abs()
   let mode = opt_num(args, 2, 0.0, ctx)
@@ -117,7 +115,6 @@ fn fn_ceiling_floor(
 /// （https://support.microsoft.com/en-us/office/mround-function-c299c3b0-15a5-426d-aa4b-d2d5b3baf427）。
 /// FIXME: multiple が 0 のとき 0 を返すことは、文書に無く、実機で確かめていない。
 fn fn_mround(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
-  check_argc(args, 2, 2)
   let x = num_arg(args, 0, ctx)
   let m = num_arg(args, 1, ctx)
   if m == 0.0 {
@@ -137,13 +134,12 @@ fn fn_mround(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
 ///|
 /// ISEVEN と ISODD。小数部は切り捨てる。数でない引数（数に読めない文字列）は #VALUE!。
 /// 根拠: ISEVEN の文書（https://support.microsoft.com/en-us/office/iseven-function-aa15929a-d77b-4fbb-92f4-2f479af55356）。
-/// 論理値は #VALUE!（toolpak_functions）。
+/// 論理値は #VALUE!（FnSpec の toolpak）。
 fn fn_is_even_odd(
-  is_even : Bool,
+  is_even~ : Bool,
   args : Array[Expr],
   ctx : Ctx,
 ) -> Val raise Fail {
-  check_argc(args, 1, 1)
   let t = num_arg(args, 0, ctx)
   let t = if t < 0.0 { (-t).floor() } else { t.floor() }
   let even = t % 2.0 == 0.0
