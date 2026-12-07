@@ -203,9 +203,14 @@ fn rpc_route(line : String) -> Rpc {
       -32600, "Invalid Request", "標準入力の 1 行が JSON-RPC の要求のオブジェクトでない",
     )
   }
-  // id は MCP の RequestId（文字か数）だけを受ける。null と無いのは知らせ
+  // id は MCP の RequestId（文字か数）だけを受ける。id の欄が無いのは知らせ。id が null の要求は、MCP のスキーマが
+  // 許さないので Invalid Request（id は省く）
   let id = match o.get("id") {
-    Some(Null) | None => None
+    None => None
+    Some(Null) =>
+      return unreadable_answer(
+        -32600, "Invalid Request", "標準入力の 1 行の id が null",
+      )
     Some(String(_) | Number(_, ..) as id) => Some(id)
     Some(_) =>
       return unreadable_answer(
