@@ -227,6 +227,7 @@ test "model: アドレスの右は 0 件なら選んだ範囲に書く入口、1
       comment_on("c1", "S", "A1:B2", ["human", "claude"], false, false),
       comment_on("c2", "S", "B2", ["human"], false, true),
       comment_on("c3", "S", "C3", ["human"], true, false),
+      comment_on("c4", "S", "D2", ["human", "claude"], false, false),
     ] {
     p.book.put(c)
   }
@@ -242,6 +243,11 @@ test "model: アドレスの右は 0 件なら選んだ範囲に書く入口、1
     ((1, 1), "{\"count\":2,\"draft\":false}"),
     ((2, 2), "{\"write\":true,\"range\":\"C3\",\"draft\":false}"),
     ((5, 5), "{\"write\":true,\"range\":\"F6\",\"draft\":true}"),
+    // 行と列の違う D2。選んだセルの行と列を取り違えると B4 を見て、書く入口になる
+    (
+      (1, 3),
+      "{\"id\":\"c4\",\"status\":\"reply\",\"range\":\"D2\",\"draft\":false}",
+    ),
   ]
   for c in cases {
     let m = p.model(around_at(c.0.0, c.0.1), open=true)

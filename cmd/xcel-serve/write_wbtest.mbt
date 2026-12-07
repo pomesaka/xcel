@@ -145,6 +145,15 @@ test "set: 断るときは 1 つも書かず、版も上げない" {
     ("{\"sheet\":\"Zeta\",\"cells\":[\{ok}],\"base\":-1}", 400),
     // 同じセルを 2 回書く本文
     ("{\"sheet\":\"Zeta\",\"cells\":[\{ok},{\"at\":\"a1\",\"value\":3}]}", 400),
+    // 式の先頭の = が 2 つ（Excel も打った式を誤りにする）
+    (
+      "{\"sheet\":\"Zeta\",\"cells\":[\{ok},{\"at\":\"B2\",\"formula\":\"==A1\"}]}",
+      400,
+    ),
+    (
+      "{\"sheet\":\"Zeta\",\"cells\":[\{ok},{\"at\":\"B2\",\"formula\":\"= =A1\"}]}",
+      400,
+    ),
   ]
   for c in cases {
     let s = write_state()

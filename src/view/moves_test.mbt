@@ -43,6 +43,24 @@ test "parse_move_body の restore: シートごとに POST /api/set の cells �
         "restore（シート S）: A1: 同じセルを cells に 2 回書かない",
       ),
     ),
+    // シートの名前は、サーバーが探すのと同じく大文字と小文字を区別せずにまとめる。誤りの文は最初の綴りと読んだ番地で返す
+    (
+      "[{\"sheet\":\"S\",\"at\":\"h6\",\"value\":1},{\"sheet\":\"s\",\"at\":\"H6\",\"value\":2}]",
+      Err(
+        "restore（シート S）: H6: 同じセルを cells に 2 回書かない",
+      ),
+    ),
+    (
+      "[{\"sheet\":\"S\",\"at\":\"A1\",\"value\":1},{\"sheet\":\"s\",\"at\":\"B1\",\"value\":2}]",
+      Ok("S!A1 s!B1"),
+    ),
+    // 式の先頭の = は 1 つまで（POST /api/set と同じ）
+    (
+      "[{\"sheet\":\"S\",\"at\":\"A1\",\"formula\":\"==B1\"}]",
+      Err(
+        "restore（シート S）: A1: 式の先頭の = は 1 つまで: ==B1",
+      ),
+    ),
     (
       "[{\"at\":\"A1\",\"value\":1}]",
       Err(

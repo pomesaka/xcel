@@ -173,7 +173,8 @@ fn restore_to_json(restore : Array[(String, CellWrite)]) -> Json {
 ///|
 /// 本文の restore を読む（restore_to_json の逆）。無ければ空。項目の並びは本文のまま。
 /// シートごとの項目を POST /api/set の cells と同じ検査（parse_cell_writes。同じセルの重なり）に通す。
-/// サーバーは restore をシートごとの書き込みとして当てるので、検査もシートごとにする。
+/// サーバーは restore をシートごとの書き込みとして当てるので、検査もシートごとにする。シートは、サーバーが探すのと同じく
+/// 大文字と小文字を区別せずにまとめる（@core.sheet_name_key）。"S" と "s" の同じセルも重なりとして断る。
 /// WHY 件数の上限を見ない: restore はサーバーが返事の undo に組んだもので、上書きしたセルと #REF! にした式の数だけある。
 /// 上限で断ると、サーバー自身が返した undo が送り返すと必ず断られる
 fn parse_restore(
@@ -184,8 +185,8 @@ fn parse_restore(
     Some(Array(items)) => items
     Some(_) => return Err("restore は配列で書く")
   }
-  // 項目ごとのシートと、シートごとの cells（sheet を外した項目）
-  let order : Array[String] = []
+  // 項目ごとのシートの鍵と、鍵ごとの cells（sheet を外した項目）
+  let order : Array[(String, String)] = []
   let by_sheet : Map[String, Array[Json]] = Map([])
   for item in items {
     guard item is Object(c) && c.get("sheet") is Some(String(s)) else {
@@ -199,26 +200,31 @@ fn parse_restore(
         cell[k] = v
       }
     }
-    order.push(s)
-    match by_sheet.get(s) {
+    let key = @core.sheet_name_key(s)
+    order.push((s, key))
+    match by_sheet.get(key) {
       Some(list) => list.push(Json::object(cell))
-      None => by_sheet[s] = [Json::object(cell)]
+      None => by_sheet[key] = [Json::object(cell)]
     }
   }
   let parsed : Map[String, Array[CellWrite]] = Map([])
-  for s, list in by_sheet {
+  for key, list in by_sheet {
     match parse_cell_writes(list, None) {
-      Ok(cells) => parsed[s] = cells
-      Err(m) => return Err("restore（シート \{s}）: " + m)
+      Ok(cells) => parsed[key] = cells
+      Err(m) => {
+        let s = order.iter().find_first(p => p.1 == key).unwrap().0
+        return Err("restore（シート \{s}）: " + m)
+      }
     }
   }
   // 本文の並びに戻す（シートごとの並びは parse_cell_writes が保つ）
   let next : Map[String, Int32] = Map([])
   let restore = []
-  for s in order {
-    let i = next.get(s).unwrap_or(0)
-    next[s] = i + 1
-    restore.push((s, parsed[s][i]))
+  for p in order {
+    let (s, key) = p
+    let i = next.get(key).unwrap_or(0)
+    next[key] = i + 1
+    restore.push((s, parsed[key][i]))
   }
   Ok(restore)
 }

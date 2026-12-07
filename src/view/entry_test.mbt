@@ -138,7 +138,7 @@ test "Entry の JSON: 形と、読めない JSON を断る" {
   for
     bad in [
       "{}", "{\"formula\":1}", "{\"error\":\"#BAD\"}", "{\"formula\":\"a\",\"value\":1}",
-      "[]", "{\"formula\":\"=\"}", "{\"value\":[1]}",
+      "[]", "{\"formula\":\"=\"}", "{\"value\":[1]}", "{\"formula\":\"==A1\"}",
     ] {
     assert_true(read(bad) is Err(_), msg=bad)
   }
