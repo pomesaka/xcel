@@ -293,7 +293,7 @@ fn apply_move(
   edits.keep_records(version, records, undoes=req.undoes, now=k => {
     human_entry_of(state, k)
   })
-  // 元に戻すときは、移動で動いたコメントだけを控えで戻す（逆向きの移動は、先の範囲にもとからあったコメントも動かす）
+  // 元に戻すときは、控えで戻す（先の範囲に移動の前からあったコメントは動かさない。Comments::undo_move）
   let (comments_moved, moved_comments) = match undoing {
     Some((_, m)) => (comments.undo_move(m.comments), None)
     None => {
@@ -343,7 +343,7 @@ fn apply_move(
 priv struct Moved {
   version : Int32
   range : @core.MovedRange
-  /// 移動で動いたコメント。元に戻すときは、これだけを元の位置へ戻す
+  /// コメントの控え。元に戻すときに、先の範囲に移動の前からあったコメントを動かさずに残す
   comments : @comment.MovedComments
 }
 

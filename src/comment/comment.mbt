@@ -137,6 +137,8 @@ pub struct Comments {
   /// 保存していない行か列の削除で範囲が全部消えたコメント。ディスクの xlsx にはまだその行か列があるので、
   /// 保存するまではファイルに残す（起動し直すとディスクの番地で戻る）。画面と API には出さない
   priv gone : Array[Comment]
+  /// 保存した回数（Comments::saved）。削除の控えが、削除の後に保存したかを見分けるのに使う
+  priv mut saves : Int32
 }
 
 ///|
@@ -347,25 +349,29 @@ pub fn Comments::apply_with_undo(
 }
 
 ///|
-/// 範囲の移動で動いたコメントの控え。Comments::apply_with_undo が作り、Comments::undo_move が元の位置へ戻す。
-/// 元に戻すのに逆向きの移動を当てると、移動では動かなかった（先の範囲にもとからあった）コメントまで動くので、
-/// 動いたものだけを覚える。changed は、変えた範囲の動いた返事の（コメントの id、やりとりの位置、移動の前の並び、
-/// 移動の後の並び）。
+/// 範囲の移動を元に戻すための控え。Comments::apply_with_undo が作り、Comments::undo_move が使う。
+/// 元に戻すときは、逆向きの移動（mv.reverse()）をコメントの範囲と返事の変えた範囲に当てる。移動の後に動いた先の
+/// セルへ足したコメントも、セルと一緒に戻る。逆向きの移動が動かす範囲（先の範囲）に移動の前からあって、移動では
+/// 動かなかったもの（stayed と stayed_changed）だけは当てずに残す。
+/// 逆向きの移動はファイルの置き場（place）を変えないので、移動と元に戻すの間に保存しても、ディスクの番地と合う。
 pub struct MovedComments {
-  priv items : Array[MovedComment]
-  priv changed : Array[
-    (String, Int32, Array[ChangedRange], Array[ChangedRange]),
-  ]
+  priv mv : @core.RangeMove
+  /// 移動の前から先の範囲にあって、移動で動かなかったコメントの id
+  priv stayed : Array[String]
+  /// 同じく動かなかった返事の変えた範囲
+  priv stayed_changed : Array[ChangedAt]
 }
 
 ///|
-/// 範囲の移動で動いた 1 つのコメントの、移動の前と後の置き場。
-priv struct MovedComment {
+/// 返事の変えた範囲の 1 つの位置。
+#derive(Eq)
+priv struct ChangedAt {
+  /// コメントの id
   id : String
-  before_sheet : String
-  before : @core.Range
-  after_sheet : String
-  after : @core.Range
+  /// やりとりの位置
+  message : Int32
+  /// 変えた範囲の並びの位置
+  index : Int32
 }
 
 ///|
@@ -374,61 +380,66 @@ fn Comments::move_with_undo(
   self : Comments,
   mv : @core.RangeMove,
 ) -> (CommentShift, MovedComments) {
-  let shift = move_shift(mv)
-  let items = []
-  let changed = []
+  let forward = move_shift(mv)
+  let backward = move_shift(mv.reverse())
+  // 移動の前に、先の範囲にあって（逆向きの移動なら動く）、この移動では動かないもの
+  let stays = (sheet : String, range : @core.Range) => {
+    forward(sheet, range) is Kept && backward(sheet, range) is To(_, _)
+  }
+  let stayed = []
+  let stayed_changed = []
   for c in self.items {
-    if shift(c.sheet, c.range) is To(after_sheet, after) {
-      items.push({
-        id: c.id,
-        before_sheet: c.sheet,
-        before: c.range,
-        after_sheet,
-        after,
-      })
+    if stays(c.sheet, c.range) {
+      stayed.push(c.id)
     }
     for k, m in c.thread {
-      if m is Claude(changed=before, ..) &&
-        shift_changed(before, shift) is Some(after) {
-        changed.push((c.id, k, before, after))
+      guard m is Claude(changed~, ..) else { continue }
+      for j, x in changed {
+        if stays(x.sheet, x.range) {
+          stayed_changed.push({ id: c.id, message: k, index: j, })
+        }
       }
     }
   }
-  (self.apply(Move(mv)), { items, changed, })
+  (self.apply(Move(mv)), { mv, stayed, stayed_changed, })
 }
 
 ///|
-/// 範囲の移動を元に戻す。移動で動いたコメントのうち、今も移動の後の範囲にあるものを移動の前の範囲へ戻し、
-/// 返事の変えた範囲も、今も移動の後の並びなら移動の前の並びへ戻す。移動で動かなかったコメントと、移動の後に
-/// ほかで動かしたコメントは動かさない。範囲か返事の変えた範囲を戻したコメントの id を、コメントの並びの順で返す。
+/// 範囲の移動を元に戻す。逆向きの移動を、控えの stayed と stayed_changed を除いたコメントの範囲と返事の変えた範囲に
+/// 当てる（MovedComments）。ファイルの置き場は変えない。範囲か返事の変えた範囲を動かしたコメントの id を、コメントの
+/// 並びの順で返す。
 pub fn Comments::undo_move(self : Comments, m : MovedComments) -> Array[String] {
-  let touched : Array[String] = []
-  for p in m.changed {
-    if self.get(p.0) is Some(now) &&
-      now.thread.get(p.1) is Some(Claude(at~, text~, changed~)) &&
-      places(changed) == places(p.3) {
-      now.thread[p.1] = Claude(at~, text~, changed=p.2)
-      if !touched.contains(p.0) {
-        touched.push(p.0)
+  let shift = move_shift(m.mv.reverse())
+  let moved = []
+  for i, c in self.items {
+    let mut touched = false
+    for k, msg in c.thread {
+      guard msg is Claude(at~, text~, changed~) else { continue }
+      let out = changed.copy()
+      let mut hit = false
+      for j, x in changed {
+        if m.stayed_changed.contains({ id: c.id, message: k, index: j, }) {
+          continue
+        }
+        if shift(x.sheet, x.range) is To(sheet, range) {
+          out[j] = { ..x, sheet, range, }
+          hit = true
+        }
+      }
+      if hit {
+        c.thread[k] = Claude(at~, text~, changed=out)
+        touched = true
       }
     }
-  }
-  for p in m.items {
-    let id = p.id
-    if self.items.search_by(c => c.id == id) is Some(k) &&
-      self.items[k].sheet == p.after_sheet &&
-      self.items[k].range == p.after {
-      self.items[k] = {
-        ..self.items[k],
-        sheet: p.before_sheet,
-        range: p.before,
-      }
-      if !touched.contains(id) {
-        touched.push(id)
-      }
+    if !m.stayed.contains(c.id) && shift(c.sheet, c.range) is To(sheet, range) {
+      self.items[i] = { ..c, sheet, range, }
+      touched = true
+    }
+    if touched {
+      moved.push(c.id)
     }
   }
-  self.items.filter(c => touched.contains(c.id)).map(c => c.id)
+  moved
 }
 
 ///|
@@ -453,6 +464,16 @@ pub struct DeletedComments {
   priv changed : Array[
     (String, Int32, Array[ChangedRange], Array[ChangedRange]),
   ]
+  /// 削除したときの Comments の saves
+  priv saves : Int32
+}
+
+///|
+/// 削除の後に保存したか。消えたコメントと返事の変えた範囲を戻すときの置き場を、これだけで決める。
+/// FIXME: 保存を書いている間に届いた削除は、ディスクの xlsx に入っていないのに、保存したとみなす（Comments::saved が
+/// unsaved に削除を受けても saves を進める）。起きるのは保存と削除が重なったときだけ
+fn DeletedComments::saved_since(self : DeletedComments, cs : Comments) -> Bool {
+  cs.saves != self.saves
 }
 
 ///|
@@ -491,7 +512,10 @@ fn Comments::delete_with_undo(
       }
     }
   }
-  (self.apply(Lines(sheet, edit)), { sheet, edit, items, changed, })
+  (
+    self.apply(Lines(sheet, edit)),
+    { sheet, edit, items, changed, saves: self.saves, },
+  )
 }
 
 ///|
@@ -514,10 +538,29 @@ pub fn Comments::undo_delete(
     places(changed) == places(p.3)
   })
   self.apply(Lines(d.sheet, edit)) |> ignore
+  // 消えたものの置き場は、削除の後に保存したかで決める。保存していなければ、ディスクの xlsx にまだその行か列が
+  // あるので、元の置き場のまま戻す。保存していれば、ディスクに無く、戻すのは保存していない挿入の行か列なので、
+  // 保存の後に足したものと同じに Added にして、保存していない編集を逆にたどって書く
+  let saved_since = d.saved_since(self)
+  // 削除の前の並びに戻す。削除で残った範囲はファイルの置き場（place）を今のまま残す（削除の後に保存していれば、
+  // ディスクの番地は削除の後の番地）
+  let shift = lines_shift(d.sheet, d.edit)
   for p in shrunk_changed {
-    if self.get(p.0) is Some(now) && now.thread[p.1] is Claude(at~, text~, ..) {
-      now.thread[p.1] = Claude(at~, text~, changed=p.2)
+    guard self.get(p.0) is Some(now) &&
+      now.thread[p.1] is Claude(at~, text~, changed=current) else {
+      continue
     }
+    let restored = []
+    let mut next = 0
+    for x in p.2 {
+      if shift(x.sheet, x.range) is Gone {
+        restored.push(if saved_since { { ..x, place: Added, } } else { x })
+      } else {
+        restored.push({ ..x, place: current[next].place, })
+        next += 1
+      }
+    }
+    now.thread[p.1] = Claude(at~, text~, changed=restored)
   }
   let restored = []
   for p in shrunk {
@@ -533,12 +576,14 @@ pub fn Comments::undo_delete(
     if p.1 is Some(_) || self.get(p.0.id) is Some(_) {
       continue
     }
-    // 保存の前に消えたコメントは gone にある。ディスクの xlsx にまだその行か列があるので、置き場を持ったまま戻す。
-    // gone に無いのは、削除の後に保存したもの。ディスクの xlsx にその行か列は無く、戻すのは保存していない挿入の
-    // 行か列なので、保存の後に足したコメントと同じに、保存していない編集を逆にたどって書く
-    let c = match self.gone.search_by(g => g.id == p.0.id) {
-      Some(k) => { ..self.gone.remove(k), thread: p.0.thread, }
-      None => { ..p.0, place: Added, thread: p.0.thread.map(m => m.added()), }
+    // 保存していなければ、ディスクの置き場を持つものは gone にあるので、そこから外して戻す
+    let c = if saved_since {
+      { ..p.0, place: Added, thread: p.0.thread.map(m => m.added()), }
+    } else {
+      match self.gone.search_by(g => g.id == p.0.id) {
+        Some(k) => { ..self.gone.remove(k), thread: p.0.thread, }
+        None => p.0
+      }
     }
     self.items.insert(
       if p.2 < self.items.length() {
@@ -581,7 +626,7 @@ pub fn Comments::sort_rows(
 
 ///|
 pub fn Comments::new() -> Comments {
-  { items: [], gone: [], }
+  { items: [], gone: [], saves: 0, }
 }
 
 ///|
@@ -593,6 +638,7 @@ pub fn Comments::saved(
   self : Comments,
   unsaved : ArrayView[@core.BookEdit],
 ) -> Unit {
+  self.saves += 1
   for c in self.items {
     let (sheet, range, _) = place_on_disk(c.sheet, c.range, unsaved)
     c.place = OnDisk(sheet, range)
