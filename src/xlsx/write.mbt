@@ -227,7 +227,7 @@ fn save_sheet(
   let col_moves = cols_moving(orig, moves)
   // セルの差分の元。行の編集があれば、行だけを動かした写し（orig は下で編集を当て直すので、同じものを使わない）
   let base = if edits.is_empty() { orig } else { moved_copy(orig, moves) }
-  let all : Array[(Int32, Int32, String)] = []
+  let all : Array[TextEdit] = []
   if !edits.is_empty() {
     let before : SheetBefore = {
       merges: orig.merges(),
@@ -332,18 +332,11 @@ fn save_sheet(
   if all.is_empty() {
     return false
   }
-  // 始まりが同じ編集（行を足す (始まり, 始まり) と、その行の書き直し (始まり, 終わり)）の順を決めるため、
-  // 終わりも比べる。sort_by_key は安定でない
-  all.sort_by((x, y) => {
-    if x.0 != y.0 {
-      x.0.compare(y.0)
-    } else {
-      x.1.compare(y.1)
-    }
-  })
+  // 始まりが同じ編集は、行を足す (始まり, 始まり) を、その行の書き直し (始まり, 終わり) より先に
+  sort_edits(all)
   // 書き換えが元と同じ文字なら、部品に触れない
   let src = layout.src
-  if all.iter().all(e => src.slice(e.0, e.1) == e.2) {
+  if all.iter().all(e => src.slice(e.start, e.end) == e.text) {
     return false
   }
   archive.replace(part, edited_utf8(src, all, layout.bom))
@@ -427,7 +420,7 @@ fn sheet_data_edits(
   removed~ : Array[Span],
   info_rows~ : Array[Int32],
   moved~ : Bool,
-) -> Array[(Int32, Int32, String)] raise XlsxError {
+) -> Array[TextEdit] raise XlsxError {
   guard layout.data is Some(data) else { raise fail(part, "no sheetData") }
   // 行ごとの、変わったセルの列（小さい順）。行の情報だけが変わった行は、列が空
   let by_row : Map[Int32, Array[Int32]] = Map([])
@@ -448,7 +441,7 @@ fn sheet_data_edits(
     .collect()
   rows.sort_by_key(p => p.0)
   let w : CellWriter = { part, layout, orig, cur, plan, strings, dynamic, }
-  let edits : Array[(Int32, Int32, String)] = []
+  let edits : Array[TextEdit] = []
   let dim = if moved {
     dimension_reset(part, layout, cur)
   } else {
@@ -458,7 +451,7 @@ fn sheet_data_edits(
     edits.push(e)
   }
   for s in removed {
-    edits.push((s.start, s.end, ""))
+    edits.push({ start: s.start, end: s.end, text: "", })
   }
   let mut k = 0
   for rs in layout.rows {
@@ -468,13 +461,25 @@ fn sheet_data_edits(
       k += 1
     }
     if before.to_string() != "" {
-      edits.push((rs.span.start, rs.span.start, before.to_string()))
+      edits.push({
+        start: rs.span.start,
+        end: rs.span.start,
+        text: before.to_string(),
+      })
     }
     if k < rows.length() && rows[k].0 == rs.row {
-      edits.push((rs.span.start, rs.span.end, w.row(rs, rows[k].1)))
+      edits.push({
+        start: rs.span.start,
+        end: rs.span.end,
+        text: w.row(rs, rows[k].1),
+      })
       k += 1
     } else if rs.row != rs.from || !layout.col_moves.is_empty() {
-      edits.push((rs.span.start, rs.span.end, w.row(rs, [])))
+      edits.push({
+        start: rs.span.start,
+        end: rs.span.end,
+        text: w.row(rs, []),
+      })
     }
   }
   let tail = StringBuilder()
@@ -484,11 +489,16 @@ fn sheet_data_edits(
   }
   if tail.to_string() != "" {
     match data.close {
-      Some(close) => edits.push((close, close, tail.to_string()))
+      Some(close) =>
+        edits.push({ start: close, end: close, text: tail.to_string(), })
       None => {
         // `<sheetData/>` を開いて閉じる形にする
         let (open, close) = open_close(layout.slice(data.start, data.tag_end))
-        edits.push((data.start, data.end, open + tail.to_string() + close))
+        edits.push({
+          start: data.start,
+          end: data.end,
+          text: open + tail.to_string() + close,
+        })
       }
     }
   }
@@ -501,7 +511,7 @@ fn dimension_edit(
   part : String,
   layout : SheetLayout,
   cur : @core.Sheet,
-) -> (Int32, Int32, String)? raise XlsxError {
+) -> TextEdit? raise XlsxError {
   guard layout.dimension is Some(d) && cur.used_range() is Some(used) else {
     return None
   }
@@ -525,9 +535,11 @@ fn dimension_edit(
       col: max(old.end.col, used.end.col),
     },
   }
-  Some(
-    (d.start, d.tag_end, start_tag(part, tag, [("ref", Some(grown.to_a1()))])),
-  )
+  Some({
+    start: d.start,
+    end: d.tag_end,
+    text: start_tag(part, tag, [("ref", Some(grown.to_a1()))]),
+  })
 }
 
 ///|
@@ -1075,16 +1087,16 @@ fn set_full_calc_on_load(
 ) -> Unit raise XlsxError {
   let (bom, src) = part_text(archive, part)
   let top = top_level(part, src)
-  let edit = match top.children.search_by(c => c.name == "calcPr") {
+  let edit : TextEdit = match top.children.search_by(c => c.name == "calcPr") {
     Some(i) => {
       let c = top.children[i]
-      (
-        c.span.start,
-        c.span.tag_end,
-        start_tag(part, src.slice(c.span.start, c.span.tag_end), [
+      {
+        start: c.span.start,
+        end: c.span.tag_end,
+        text: start_tag(part, src.slice(c.span.start, c.span.tag_end), [
           ("fullCalcOnLoad", Some("1")),
         ]),
-      )
+      }
     }
     None => {
       // CT_Workbook で calcPr より後に来る子
@@ -1096,7 +1108,11 @@ fn set_full_calc_on_load(
         Some(i) => top.children[i].span.start
         None => top.root.close.unwrap_or(top.root.tag_end)
       }
-      (at, at, "<\{prefix_of(top.root_name)}calcPr fullCalcOnLoad=\"1\"/>")
+      {
+        start: at,
+        end: at,
+        text: "<\{prefix_of(top.root_name)}calcPr fullCalcOnLoad=\"1\"/>",
+      }
     }
   }
   put_text(archive, part, bom, apply_edits(src, [edit]))
@@ -1118,7 +1134,7 @@ let after_merge_cells : Array[String] = [
 fn merges_rewrite(
   part : String,
   layout : SheetLayout,
-  all : Array[(Int32, Int32, String)],
+  all : Array[TextEdit],
   merges : Array[@core.Range],
 ) -> Unit raise XlsxError {
   let src = layout.src
@@ -1127,11 +1143,16 @@ fn merges_rewrite(
   match top.children.search_by(c => c.name == "mergeCells") {
     Some(i) => {
       let span = top.children[i].span
-      if all.search_by(e => e.0 == span.start && e.1 == span.end) is Some(j) {
+      if all.search_by(e => e.start == span.start && e.end == span.end)
+        is Some(j) {
         all.remove(j) |> ignore
       }
       let tag = src.slice(span.start, span.tag_end)
-      all.push((span.start, span.end, merge_cells_text(part, tag, merges, p)))
+      all.push({
+        start: span.start,
+        end: span.end,
+        text: merge_cells_text(part, tag, merges, p),
+      })
     }
     None => {
       if merges.is_empty() {
@@ -1146,7 +1167,11 @@ fn merges_rewrite(
             None => raise fail(part, "no sheetData")
           }
       }
-      all.push((at, at, merge_cells_text(part, "<\{p}mergeCells>", merges, p)))
+      all.push({
+        start: at,
+        end: at,
+        text: merge_cells_text(part, "<\{p}mergeCells>", merges, p),
+      })
     }
   }
 }

@@ -17,7 +17,12 @@ fn save_defined_names(
   }
   let span = top.children[i].span
   if after.is_empty() {
-    put_text(archive, part, bom, apply_edits(src, [(span.start, span.end, "")]))
+    put_text(
+      archive,
+      part,
+      bom,
+      apply_edits(src, [{ start: span.start, end: span.end, text: "", }]),
+    )
     return
   }
   let e = element_of(part, src.slice(span.start, span.end))
@@ -43,7 +48,9 @@ fn save_defined_names(
     archive,
     part,
     bom,
-    apply_edits(src, [(span.start, span.end, e.to_string())]),
+    apply_edits(src, [
+      { start: span.start, end: span.end, text: e.to_string(), },
+    ]),
   )
 }
 

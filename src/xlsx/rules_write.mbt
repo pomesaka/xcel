@@ -72,7 +72,7 @@ fn with_priority(
 fn cf_rewrite(
   part : String,
   layout : SheetLayout,
-  all : Array[(Int32, Int32, String)],
+  all : Array[TextEdit],
   orig : Array[@core.ConditionalFormat],
   cur : Array[@core.ConditionalFormat],
 ) -> Unit raise XlsxError {
@@ -250,7 +250,7 @@ fn validation_xml(
 fn validations_rewrite(
   part : String,
   layout : SheetLayout,
-  all : Array[(Int32, Int32, String)],
+  all : Array[TextEdit],
   orig : Array[@core.DataValidation],
   cur : Array[@core.DataValidation],
 ) -> Unit raise XlsxError {

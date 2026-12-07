@@ -42,15 +42,33 @@ fn as_empty(tag : String) -> String {
 }
 
 ///|
-/// 元の文字に、(始まり, 終わり, 置く文字) の編集を当てる。編集は文書の順に並び、重ならない。
-fn apply_edits(src : Src, edits : Array[(Int32, Int32, String)]) -> String {
+/// 部品の文字の範囲 [start, end) を text に置き換える編集。start == end なら挿入。位置は Src の中の位置。
+priv struct TextEdit {
+  start : Int32
+  end : Int32
+  text : String
+}
+
+///|
+/// 編集を文書の順（始まり、終わりの順）に並べる。始まりも終わりも同じ編集（同じ位置への挿入 2 つなど）は、積んだ順を保つ。
+/// 並べ方はここだけで決める。sort_by_key は安定でないので、積んだ順を 3 つめの鍵にする
+fn sort_edits(edits : Array[TextEdit]) -> Unit {
+  let keyed = edits.mapi((i, e) => (e.start, e.end, i))
+  keyed.sort()
+  let sorted = keyed.map(k => edits[k.2])
+  edits.clear()
+  edits.append(sorted)
+}
+
+///|
+/// 元の文字に編集を当てる。編集は文書の順に並び、重ならない。
+fn apply_edits(src : Src, edits : Array[TextEdit]) -> String {
   let buf = StringBuilder(capacity=src.length())
   let mut pos = 0
   for e in edits {
-    let (start, end, text) = e
-    buf.write_string(src.slice(pos, start))
-    buf.write_string(text)
-    pos = end
+    buf.write_string(src.slice(pos, e.start))
+    buf.write_string(e.text)
+    pos = e.end
   }
   buf.write_string(src.slice(pos, src.length()))
   buf.to_string()
@@ -60,17 +78,13 @@ fn apply_edits(src : Src, edits : Array[(Int32, Int32, String)]) -> String {
 /// apply_edits を当てた文字を、UTF-8 のバイト列で作る（bom なら頭に BOM を付ける）。
 /// WHY: シートの部品は大きい（実際のブックで 9.6MB）。当てた文字を String（UTF-16 で 2 倍）に組んでから UTF-8 に
 /// 直すと、組む途中と写しと直した後が同時に残り、保存の RSS の山を押し上げる。元のバイト列は写さずに範囲で読む
-fn edited_utf8(
-  src : Src,
-  edits : Array[(Int32, Int32, String)],
-  bom : Bool,
-) -> Bytes {
+fn edited_utf8(src : Src, edits : Array[TextEdit], bom : Bool) -> Bytes {
   // WHY 大きさを先に数えて配列を 1 つだけ取る: Buffer に書いて to_bytes すると、伸ばす途中の配列と写しが
   // 部品の大きさだけ並ぶ。実際のブック（9.6MB の部品）で保存の footprint の山が約 9MB 高かった（2026-12-06）
-  let texts = edits.map(e => @utf8.encode(e.2))
+  let texts = edits.map(e => @utf8.encode(e.text))
   let mut size = src.length() + (if bom { 3 } else { 0 })
   for i, e in edits {
-    size += texts[i].length() - (e.1 - e.0)
+    size += texts[i].length() - (e.end - e.start)
   }
   let out = FixedArray::make(size, b'\x00')
   let mut at = 0
@@ -80,12 +94,11 @@ fn edited_utf8(
   }
   let mut pos = 0
   for i, e in edits {
-    let (start, end, _) = e
-    out.blit_from_bytesview(at, src.bytes[pos:start])
-    at += start - pos
+    out.blit_from_bytesview(at, src.bytes[pos:e.start])
+    at += e.start - pos
     out.blit_from_bytesview(at, texts[i])
     at += texts[i].length()
-    pos = end
+    pos = e.end
   }
   out.blit_from_bytesview(at, src.bytes[pos:])
   out.unsafe_reinterpret_as_bytes()
@@ -190,15 +203,19 @@ fn append_to_child(
   c : TopChild,
   items : String,
   count : Int32,
-) -> Array[(Int32, Int32, String)] raise XlsxError {
+) -> Array[TextEdit] raise XlsxError {
   let tag = start_tag(part, src.slice(c.span.start, c.span.tag_end), [
     ("count", Some(count.to_string())),
   ])
   match c.span.close {
-    Some(close) => [(c.span.start, c.span.tag_end, tag), (close, close, items)]
+    Some(close) =>
+      [
+        { start: c.span.start, end: c.span.tag_end, text: tag, },
+        { start: close, end: close, text: items, },
+      ]
     None => {
       let (open, end_tag) = open_close(tag)
-      [(c.span.start, c.span.end, open + items + end_tag)]
+      [{ start: c.span.start, end: c.span.end, text: open + items + end_tag, }]
     }
   }
 }
@@ -292,7 +309,9 @@ fn remove_children(
 ) -> Unit raise XlsxError {
   let (bom, src) = part_text(archive, part)
   let top = top_level(part, src)
-  let edits = top.children.filter(pick).map(c => (c.span.start, c.span.end, ""))
+  let edits = top.children
+    .filter(pick)
+    .map(c => { start: c.span.start, end: c.span.end, text: "", })
   if !edits.is_empty() {
     put_text(archive, part, bom, apply_edits(src, edits))
   }
@@ -300,13 +319,9 @@ fn remove_children(
 
 ///|
 /// 根の直下の子 c の今の文字。part_edits が書き直していれば、その文字を all から抜いて返す。
-fn take_child_text(
-  src : Src,
-  all : Array[(Int32, Int32, String)],
-  span : Span,
-) -> String {
-  match all.search_by(e => e.0 == span.start && e.1 == span.end) {
-    Some(j) => all.remove(j).2
+fn take_child_text(src : Src, all : Array[TextEdit], span : Span) -> String {
+  match all.search_by(e => e.start == span.start && e.end == span.end) {
+    Some(j) => all.remove(j).text
     None => src.slice(span.start, span.end)
   }
 }
@@ -338,16 +353,16 @@ fn start_tag_text(part : String, text : String) -> String raise XlsxError {
 fn replace_elements(
   part : String,
   src : Src,
-  all : Array[(Int32, Int32, String)],
+  all : Array[TextEdit],
   spans : Array[Span],
   after : Array[String],
   text : String,
 ) -> Unit raise XlsxError {
   match spans {
     [first, .. rest] => {
-      all.push((first.start, first.end, text))
+      all.push({ start: first.start, end: first.end, text, })
       for s in rest {
-        all.push((s.start, s.end, ""))
+        all.push({ start: s.start, end: s.end, text: "", })
       }
     }
     [] => {
@@ -363,7 +378,7 @@ fn replace_elements(
             None => raise fail(part, "no sheetData")
           }
       }
-      all.push((at, at, text))
+      all.push({ start: at, end: at, text, })
     }
   }
 }
@@ -400,11 +415,11 @@ fn put_edits(
   name : String,
   bom : Bool,
   src : Src,
-  edits : Array[(Int32, Int32, String)],
+  edits : Array[TextEdit],
 ) -> Unit {
   if edits.is_empty() {
     return
   }
-  edits.sort_by((x, y) => x.0.compare(y.0))
+  sort_edits(edits)
   put_text(archive, name, bom, apply_edits(src, edits))
 }

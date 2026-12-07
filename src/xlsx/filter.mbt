@@ -128,7 +128,7 @@ let after_auto_filter : Array[String] = [
 fn auto_filter_rewrite(
   part : String,
   layout : SheetLayout,
-  all : Array[(Int32, Int32, String)],
+  all : Array[TextEdit],
   filter : @core.AutoFilter?,
 ) -> Unit raise XlsxError {
   let src = layout.src
@@ -142,7 +142,7 @@ fn auto_filter_rewrite(
         None => ""
         Some(af) => auto_filter_text(part, Some(text), af, p)
       }
-      all.push((span.start, span.end, new))
+      all.push({ start: span.start, end: span.end, text: new, })
     }
     None => {
       guard filter is Some(af) else { return }
@@ -155,7 +155,11 @@ fn auto_filter_rewrite(
             None => raise fail(part, "no sheetData")
           }
       }
-      all.push((at, at, auto_filter_text(part, None, af, p)))
+      all.push({
+        start: at,
+        end: at,
+        text: auto_filter_text(part, None, af, p),
+      })
     }
   }
 }

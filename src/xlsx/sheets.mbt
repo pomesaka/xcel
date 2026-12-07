@@ -262,7 +262,9 @@ fn save_sheet_list(
     }
   }
   out.write_string(close)
-  let edits = [(span.start, span.end, out.to_string())]
+  let edits : Array[TextEdit] = [
+    { start: span.start, end: span.end, text: out.to_string(), },
+  ]
   // bookViews の activeTab と firstSheet を新しい位置に直す
   if top.children.search_by(c => c.name == "bookViews") is Some(bi) {
     let b = top.children[bi].span
@@ -284,11 +286,11 @@ fn save_sheet_list(
       }
     }
     if changed {
-      edits.push((b.start, b.end, views.to_string()))
+      edits.push({ start: b.start, end: b.end, text: views.to_string(), })
     }
   }
   // bookViews は sheets の前にあるので、位置の順に並べてから当てる
-  edits.sort_by_key(e => e.0)
+  sort_edits(edits)
   // 名前を変えて戻したなど、中身が元と同じなら書かない（圧縮し直すとバイト列が変わるため）
   let text = apply_edits(src, edits)
   if text != src.slice(0, src.length()) {
@@ -354,7 +356,12 @@ fn add_child(
   let top = top_level(part, src)
   // 根の終わりのタグ `</…>` の始まり
   guard top.root.close is Some(at) else { raise fail(part, "no closing tag") }
-  put_text(archive, part, bom, apply_edits(src, [(at, at, child)]))
+  put_text(
+    archive,
+    part,
+    bom,
+    apply_edits(src, [{ start: at, end: at, text: child, }]),
+  )
 }
 
 ///|

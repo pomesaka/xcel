@@ -46,7 +46,7 @@ fn number_text_plain(x : Double) -> String {
 fn cols_rewrite(
   part : String,
   layout : SheetLayout,
-  all : Array[(Int32, Int32, String)],
+  all : Array[TextEdit],
   cols : Array[@core.ColumnInfo],
 ) -> Unit raise XlsxError {
   let src = layout.src
@@ -57,8 +57,8 @@ fn cols_rewrite(
     Some(i) => {
       let span = top.children[i].span
       let text = match
-        all.search_by(e => e.0 == span.start && e.1 == span.end) {
-        Some(j) => all.remove(j).2
+        all.search_by(e => e.start == span.start && e.end == span.end) {
+        Some(j) => all.remove(j).text
         None => src.slice(span.start, span.end)
       }
       (span.start, span.end, text)
@@ -161,5 +161,5 @@ fn cols_rewrite(
   } else {
     "<\{p}cols>" + out.to_string() + "</\{p}cols>"
   }
-  all.push((start, end, text))
+  all.push({ start, end, text, })
 }

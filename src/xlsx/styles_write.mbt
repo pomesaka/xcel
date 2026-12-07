@@ -34,7 +34,7 @@ fn save_styles(
   let (bom, src) = part_text(archive, part)
   let top = top_level(part, src)
   let p = prefix_of(top.root_name)
-  let edits : Array[(Int32, Int32, String)] = []
+  let edits : Array[TextEdit] = []
   // 足す先の要素 name の、書き始める項目の番号。要素が無ければ 0（モデルの項目を全部書く）、あれば元の数 n
   let first = (name : String, n : Int32) => {
     match top.children.search_by(c => c.name == name) {
@@ -49,9 +49,11 @@ fn save_styles(
         edits.append(append_to_child(part, src, top.children[i], items, count))
       None => {
         let at = stylesheet_insert_at(part, top, name)
-        edits.push(
-          (at, at, "<\{p}\{name} count=\"\{count}\">\{items}</\{p}\{name}>"),
-        )
+        edits.push({
+          start: at,
+          end: at,
+          text: "<\{p}\{name} count=\"\{count}\">\{items}</\{p}\{name}>",
+        })
       }
     }
   }
@@ -146,7 +148,7 @@ fn save_styles(
     }
     add("dxfs", items.to_string(), styles.dxfs.length())
   }
-  edits.sort_by_key(e => e.0)
+  sort_edits(edits)
   put_text(archive, part, bom, apply_edits(src, edits))
 }
 
@@ -244,7 +246,9 @@ fn set_child(
   match top.children.search_by(c => c.name == name) {
     Some(i) => {
       let c = top.children[i]
-      apply_edits(src, [(c.span.start, c.span.end, child.unwrap_or(""))])
+      apply_edits(src, [
+        { start: c.span.start, end: c.span.end, text: child.unwrap_or(""), },
+      ])
     }
     None =>
       match child {
@@ -252,7 +256,9 @@ fn set_child(
         Some(text) =>
           match top.root.close {
             Some(_) =>
-              apply_edits(src, [(top.root.tag_end, top.root.tag_end, text)])
+              apply_edits(src, [
+                { start: top.root.tag_end, end: top.root.tag_end, text, },
+              ])
             None => {
               let (open, end_tag) = open_close(src.slice(0, top.root.tag_end))
               open + text + end_tag

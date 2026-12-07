@@ -371,7 +371,7 @@ fn dimension_reset(
   part : String,
   layout : SheetLayout,
   cur : @core.Sheet,
-) -> (Int32, Int32, String)? raise XlsxError {
+) -> TextEdit? raise XlsxError {
   guard layout.dimension is Some(d) else { return None }
   let tag = layout.slice(d.start, d.tag_end)
   let used = match cur.used_range() {
@@ -382,7 +382,7 @@ fn dimension_reset(
   if edited == tag {
     None
   } else {
-    Some((d.start, d.tag_end, edited))
+    Some({ start: d.start, end: d.tag_end, text: edited, })
   }
 }
 
@@ -427,9 +427,9 @@ fn part_edits(
   edits : Replay,
   moves : Array[@core.LineEdit],
   prefix : String,
-) -> Array[(Int32, Int32, String)] raise XlsxError {
+) -> Array[TextEdit] raise XlsxError {
   let top = top_level(part, src)
-  let out : Array[(Int32, Int32, String)] = []
+  let out : Array[TextEdit] = []
   let slice = (s : Span) => src.slice(s.start, s.end)
   // 列全体を動かす編集。帯の列の編集は、列の情報と列の改ページを動かさない
   let cols_move = moves.iter().any(e => e.axis() is Cols && e.across() is Whole)
@@ -451,7 +451,7 @@ fn part_edits(
             sheet.merges(),
             prefix,
           )
-          out.push((c.span.start, c.span.end, text))
+          out.push({ start: c.span.start, end: c.span.end, text, })
         }
       "autoFilter" => {
         let text = slice(c.span)
@@ -460,7 +460,8 @@ fn part_edits(
           text.contains("filterColumn")
         if sheet.auto_filter() != before.auto_filter || refilter {
           match (sheet.auto_filter(), before.auto_filter) {
-            (None, _) => out.push((c.span.start, c.span.end, ""))
+            (None, _) =>
+              out.push({ start: c.span.start, end: c.span.end, text: "", })
             (Some(af), old) => {
               if text.contains("sortState") {
                 raise fail(
@@ -471,7 +472,11 @@ fn part_edits(
                 Some(o) if refilter =>
                   if filter_columns_edit(part, text, o.range, af.range, moves)
                     is Some(edited) {
-                    out.push((c.span.start, c.span.end, edited))
+                    out.push({
+                      start: c.span.start,
+                      end: c.span.end,
+                      text: edited,
+                    })
                   }
                 _ => {
                   let tag = start_tag(
@@ -479,7 +484,11 @@ fn part_edits(
                     src.slice(c.span.start, c.span.tag_end),
                     [("ref", Some(af.range.to_a1()))],
                   )
-                  out.push((c.span.start, c.span.tag_end, tag))
+                  out.push({
+                    start: c.span.start,
+                    end: c.span.tag_end,
+                    text: tag,
+                  })
                 }
               }
             }
@@ -488,35 +497,42 @@ fn part_edits(
       }
       "sheetViews" =>
         if sheet.freeze() != before.freeze {
-          out.push(
-            (
-              c.span.start,
-              c.span.end,
-              freeze_views(part, slice(c.span), before.freeze, sheet.freeze()),
+          out.push({
+            start: c.span.start,
+            end: c.span.end,
+            text: freeze_views(
+              part,
+              slice(c.span),
+              before.freeze,
+              sheet.freeze(),
             ),
-          )
+          })
         }
       "conditionalFormatting" =>
         match conditional_edit(part, src, c.span, sheet.name(), edits) {
-          Some(t) => out.push((c.span.start, c.span.end, t))
+          Some(t) =>
+            out.push({ start: c.span.start, end: c.span.end, text: t, })
           None => ()
         }
       "dataValidations" =>
         match validations_edit(part, slice(c.span), sheet.name(), edits) {
-          Some(t) => out.push((c.span.start, c.span.end, t))
+          Some(t) =>
+            out.push({ start: c.span.start, end: c.span.end, text: t, })
           None => ()
         }
       "customSheetViews" =>
         if !moves.is_empty() {
           match custom_views_edit(part, slice(c.span), moves) {
-            Some(t) => out.push((c.span.start, c.span.end, t))
+            Some(t) =>
+              out.push({ start: c.span.start, end: c.span.end, text: t, })
             None => ()
           }
         }
       "cols" =>
         if cols_move {
           match cols_edit(part, slice(c.span), moves) {
-            Some(t) => out.push((c.span.start, c.span.end, t))
+            Some(t) =>
+              out.push({ start: c.span.start, end: c.span.end, text: t, })
             None => ()
           }
         }
@@ -528,10 +544,11 @@ fn part_edits(
         }
         let text = moved.unwrap_or(slice(c.span))
         match hyperlink_renames(part, text, edits.renames) {
-          Some(t) => out.push((c.span.start, c.span.end, t))
+          Some(t) =>
+            out.push({ start: c.span.start, end: c.span.end, text: t, })
           None =>
             if moved is Some(t) {
-              out.push((c.span.start, c.span.end, t))
+              out.push({ start: c.span.start, end: c.span.end, text: t, })
             }
         }
       }
