@@ -578,22 +578,31 @@ fn flash_event(app : App, kind : @view.ChangeKind, j : Json) -> Unit {
     _ => None
   }
   agent_writes_event(app, writes)
-  guard str(field(j, "client")) is Some(client) &&
-    author_of(client, app.client) is Some(author) &&
-    changed_of_event(kind, j) is Some(c) else {
-    return
-  }
+  guard notice_of_event(kind, j, app.client) is Some(n) else { return }
   app.flashes.push({
-    sheet: c.sheet,
-    ranges: flash_ranges(c.ranges),
+    sheet: n.changed.sheet,
+    ranges: flash_ranges(n.changed.ranges),
     from: now(),
-    pending: Some({
-      author,
-      changed: c,
-      listed: author is Cli && listed_kinds.contains(kind),
-    }),
+    pending: Some(n),
   })
   schedule(app)
+}
+
+///|
+/// 版を上げる event の data j から、光らせて帯に積む知らせ。me はこの画面の名乗り（App.client）。自分の書き込み、
+/// 名乗りの無い data（サーバーが client を付けない event）、変えた所を読めない data なら None。
+/// エージェントの変更の一覧に載る（listed）のは、CLI の書き込みで listed_kinds の種類のときだけ。
+fn notice_of_event(kind : @view.ChangeKind, j : Json, me : String) -> Notice? {
+  guard str(field(j, "client")) is Some(client) &&
+    author_of(client, me) is Some(author) &&
+    changed_of_event(kind, j) is Some(changed) else {
+    return None
+  }
+  Some({
+    author,
+    changed,
+    listed: author is Cli && listed_kinds.contains(kind),
+  })
 }
 
 ///|

@@ -124,7 +124,9 @@ fn with_hits(app : App, then : (SheetView) -> Unit) -> Unit {
     return
   }
   let query = [("name", sv.name)] + q.to_params()
-  let key = app.version.to_string() + "\u{0}" + @view.Route::Find.url(query)
+  // 鍵は版と送る URL。URL は 1 度だけ組んで、そのまま送る
+  let url = api_url(@view.Route::Find, Get, query)
+  let key = app.version.to_string() + "\u{0}" + url
   if f.key == key && !f.busy {
     then(sv)
     return
@@ -138,7 +140,7 @@ fn with_hits(app : App, then : (SheetView) -> Unit) -> Unit {
   let seq = f.seq
   f.busy = true
   show_find(app)
-  fetch_text(@view.Route::Find, query, app.token, fn(status, body) {
+  fetch_url(url, app.token, fn(status, body) {
     guard seq == f.seq else { return }
     f.busy = false
     let waiters = f.waiters.copy()

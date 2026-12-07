@@ -198,7 +198,7 @@ pub fn resolve_keyed_cells(@core.Workbook, @json.Json) -> Result[@json.Json, Str
 
 pub fn revert_body(String, Array[Written], version~ : Int32?) -> SetBody
 
-pub let routes : Array[Route]
+pub let routes : ReadOnlyArray[Route]
 
 pub fn row_number_json(Int32) -> @json.Json
 
@@ -228,7 +228,7 @@ pub fn size_limit(@core.Axis) -> Double
 
 pub fn size_list_key(@core.Axis) -> String
 
-pub let sse_events : Array[SseEvent]
+pub let sse_events : ReadOnlyArray[SseEvent]
 
 pub fn table(@core.Workbook, @core.Sheet, header? : HeaderRows, range? : @core.Range, key? : String) -> Result[Table, ViewError]
 

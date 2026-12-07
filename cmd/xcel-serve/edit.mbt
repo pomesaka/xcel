@@ -1016,12 +1016,22 @@ fn saved_json(path : String, version : Int32, full_calc_on_load : Bool) -> Json 
 }
 
 ///|
-/// 本文の restore の各項目のシートを、ブックのシートの名前（大文字と小文字もブックの綴り）に揃える。無いシートがあれば 404。
-/// 揃えた名前で、apply_restore がシートごとにまとめ、記録の控えの鍵も作る（apply_set が記録を書く鍵と同じ綴りにする）。
+/// シートの名前をブックのシートの名前（大文字と小文字もブックの綴り）に揃えた restore。作るのは restore_on_book に限る（priv なので、型ではパッケージの中で作るのを止めていない）。
+/// apply_restore はこの名前でシートごとにまとめ、keys は記録の控えの鍵を作る（apply_set が記録を書く鍵と同じ綴り）。
+priv struct BookRestore(Array[(String, @view.CellWrite)])
+
+///|
+/// 記録の控えの鍵（シートはブックの綴り）。
+fn BookRestore::keys(self : BookRestore) -> Array[@calc.CellKey] {
+  self.0.map(p => @calc.CellKey::{ sheet: p.0, at: p.1.at, })
+}
+
+///|
+/// 本文の restore の各項目のシートを、ブックのシートの名前に揃える。無いシートがあれば 404。
 fn restore_on_book(
   state : State,
   restore : Array[(String, @view.CellWrite)],
-) -> Result[Array[(String, @view.CellWrite)], Refused] {
+) -> Result[BookRestore, Refused] {
   let out = []
   for p in restore {
     guard state.book.sheet(p.0) is Some(sheet) else {
@@ -1032,7 +1042,7 @@ fn restore_on_book(
     }
     out.push((sheet.name(), p.1))
   }
-  Ok(out)
+  Ok(BookRestore(out))
 }
 
 ///|
@@ -1042,10 +1052,10 @@ fn restore_on_book(
 fn apply_restore(
   state : State,
   edits : Edits,
-  restore : Array[(String, @view.CellWrite)],
+  restore : BookRestore,
   writer~ : Writer,
 ) -> Array[(String, Result[SetResult, String])] {
-  // シートの名前は restore_on_book がブックの綴りに揃えてある
+  let BookRestore(restore) = restore
   let sheets : Array[String] = []
   for p in restore {
     if !sheets.contains(p.0) {

@@ -126,6 +126,58 @@ test "changed_of_event: 版を上げる event の種類ごとに、変えた所�
 }
 
 ///|
+/// 種類ごとの、変えた所を読める data の見本（client は付けない）。
+fn notice_sample(kind : @view.ChangeKind) -> Json {
+  match kind {
+    CellValues => { "sheet": "S", "written": [{ "at": "B2" }] }
+    Format | Sort | Merge =>
+      { "sheet": "S", "range": "A1:B2", "removed": ["A1:B2"] }
+    Size | Hidden =>
+      { "sheet": "S", "axis": "rows", "before": [{ "at": 4, "count": 1 }] }
+    AutoFilter => { "sheet": "S", "filter": { "range": "A1:D9" } }
+    Lines =>
+      {
+        "sheet": "S",
+        "edit": { "axis": "rows", "kind": "delete", "at": 2, "count": 1 },
+      }
+    Move => { "sheet": "S", "to": "E5:F6" }
+    Rules => { "sheet": "S" }
+    Sheets => { "sheet": "S", "op": "add" }
+  }
+}
+
+///|
+test "notice_of_event: ほかの書き手の変更を知らせ、一覧に載るのは CLI のセル、行と列、移動、並べ替えだけ" {
+  let listed : Array[@view.ChangeKind] = [CellValues, Lines, Move, Sort]
+  for event in @view.sse_events {
+    guard event is Changed(kind) else { continue }
+    guard notice_sample(kind) is Object(data) else {
+      abort("見本がオブジェクトでない")
+    }
+    let with_client = (client : String) => {
+      let j = data.copy()
+      j["client"] = Json::string(client)
+      notice_of_event(kind, Json::object(j), "me").map(n => (n.author, n.listed))
+    }
+    let name = event.name()
+    // (書き手の名乗り, 期待（書き手, 一覧に載るか）)
+    let cases : Array[(String, (Author, Bool)?)] = [
+      ("", Some((Cli, listed.contains(kind)))),
+      ("other", Some((OtherScreen, false))),
+      ("me", None),
+    ]
+    for c in cases {
+      assert_eq(with_client(c.0), c.1, msg=name + " " + c.0)
+    }
+    // 名乗りの無い data は知らせない
+    assert_true(
+      notice_of_event(kind, Json::object(data), "me") is None,
+      msg=name,
+    )
+  }
+}
+
+///|
 test "notice_text: 今のシートなら S! を省き、範囲が 2 つ以上なら件数を書く" {
   let r = (s : String) => @core.Range::parse(s).unwrap()
   let rows = (a : Int32, n : Int32) => {

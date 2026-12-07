@@ -117,14 +117,28 @@ extern "js" fn now() -> Double = "() => performance.now()"
 extern "js" fn set_timeout(ms : Double, f : () -> Unit) -> Unit = "(ms, f) => { setTimeout(() => f(), ms); }"
 
 ///|
-/// 口（route）にクエリ（query。Route::url で逃がす）を付けて GET する。
+/// 口（route）にクエリ（query。Route::url で逃がす）を付けて GET する。GET でない口は abort（api_url）。
 fn fetch_text(
   route : @view.Route,
   query : Array[(String, String)],
   token : String,
   done : (Int32, String) -> Unit,
 ) -> Unit {
-  fetch_url(route.url(query), token, done)
+  fetch_url(api_url(route, Get, query), token, done)
+}
+
+///|
+/// route へ verb で送る URL。メソッドは口が決める（Route::verb）ので、違うメソッドで送ろうとしたら abort する
+/// （サーバーは 404 を返すだけで、どの呼び出しが違うかを言わない）。
+fn api_url(
+  route : @view.Route,
+  verb : @view.Method,
+  query : Array[(String, String)],
+) -> String {
+  if route.verb() != verb {
+    abort("口 \{route.path()} はこのメソッドで送れない")
+  }
+  route.url(query)
 }
 
 ///|
@@ -461,7 +475,7 @@ extern "js" fn set_scroll(x : Double, y : Double) -> Unit =
   #|(x, y) => { const s = document.getElementById("scroller"); s.scrollLeft = x; s.scrollTop = y; }
 
 ///|
-/// 口（route）へ本文を POST する。client は書いた画面の名乗り（App.client）。サーバーが版を上げる event に付け、
+/// 口（route）へ本文を POST する。POST でない口は abort（api_url）。client は書いた画面の名乗り（App.client）。サーバーが版を上げる event に付け、
 /// ほかの画面が光らせるかを決める。
 fn post_json(
   route : @view.Route,
@@ -470,7 +484,7 @@ fn post_json(
   body : String,
   done : (Int32, String) -> Unit,
 ) -> Unit {
-  post_url(route.path(), token, client, body, done)
+  post_url(api_url(route, Post, []), token, client, body, done)
 }
 
 ///|

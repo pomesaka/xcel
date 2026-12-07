@@ -240,7 +240,7 @@ fn apply_move(
   let records = edits.snapshot(
     [(mv.from_sheet, mv.from), (mv.to_sheet, dest)],
     keys=moved.rewritten.map(r => @calc.CellKey::{ sheet: r.sheet, at: r.at, }) +
-      restore.map(p => @calc.CellKey::{ sheet: p.0, at: p.1.at, }),
+      restore.keys(),
   )
   theirs.cells.clear()
   for k, v in carried {

@@ -1,5 +1,6 @@
 ///|
-/// 画面は sheet の名前を encodeURIComponent で送る。& < > ' " 空白と日本語の名前を、そのまま戻す。
+/// 画面と CLI は @view.Route::url で送る（下の「Route::url が逃がした値を戻す」）。ここは、ほかの道具（ブラウザで手で
+/// 打った URL）の encodeURIComponent の %xx、素の ' と、空白の + も戻すことを確かめる。
 test "split_query: シートの名前の %xx と + を戻し、& で区切らない" {
   // (クエリ, 期待する name)
   let cases : Array[(String, String)] = [
@@ -266,7 +267,19 @@ test "range_cells: 値か式のあるセルだけを、上限まで" {
 }
 
 ///|
-test "decode: Route::url が逃がした文字を戻す" {
-  // @view.Route::url が値 "/a b+あ" を逃がした形（route_test の Route::url のテストと組）
-  assert_eq(decode("/a%20b%2B%E3%81%82"), "/a b+あ")
+test "split_query: @view.Route::url が逃がした値を、同じ値に戻す" {
+  let values = [
+    "", "a/b", "a?b", "a#b", "a&b", "a+b", "50%", "%2F", "a b", "a=b", "it's (1)!*~",
+    "..//x", "q\"t<>", "日本語", "😀x", "/a b+あ",
+  ]
+  for v in values {
+    let (path, q) = split_query(
+      @view.Route::Find.url([("name", v), ("q", v), ("at", "B2")]),
+    )
+    assert_eq(
+      (path, q.get("name"), q.get("q"), q.get("at")),
+      ("/api/find", Some(v), Some(v), Some("B2")),
+      msg=v,
+    )
+  }
 }

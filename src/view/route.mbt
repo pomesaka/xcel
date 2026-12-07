@@ -80,7 +80,7 @@ pub(all) enum Route {
 
 ///|
 /// どの口も 1 つずつ。Route::parse はここから引く。
-pub let routes : Array[Route] = [
+pub let routes : ReadOnlyArray[Route] = [
   Book,
   Cell,
   Sheet,
@@ -228,11 +228,12 @@ pub fn Route::url(self : Route, query : Array[(String, String)]) -> String {
 
 ///|
 /// クエリの値を %xx に逃がす（英数字と -_.~ と / はそのまま）。サーバーの decode（cmd/xcel-serve/main.mbt）が戻す。
+/// 対になっていないサロゲート（画面の入力欄から入りうる）は、ブラウザの URLSearchParams と同じく U+FFFD にする。
+/// @utf8.encode は native でそれを abort する（"invalid surrogate pair"。MoonBit 1.0.0-rc1、2026-12 に native で確認）ので使わない。
 fn encode_query(s : String) -> String {
   let out = StringBuilder()
   let digits = "0123456789ABCDEF"
-  for b in @utf8.encode(s) {
-    let c = b.to_int()
+  for c in utf8_bytes(s) {
     if (c >= 48 && c <= 57) ||
       (c >= 65 && c <= 90) ||
       (c >= 97 && c <= 122) ||
@@ -249,6 +250,32 @@ fn encode_query(s : String) -> String {
     }
   }
   out.to_string()
+}
+
+///|
+/// s の UTF-8 のバイト。対になっていないサロゲートは U+FFFD のバイトにする。
+fn utf8_bytes(s : String) -> Array[Int32] {
+  let out = []
+  for ch in s {
+    let c = ch.to_int()
+    let c = if c >= 0xD800 && c <= 0xDFFF { 0xFFFD } else { c }
+    if c < 0x80 {
+      out.push(c)
+    } else if c < 0x800 {
+      out.push(0xC0 | (c >> 6))
+      out.push(0x80 | (c & 0x3F))
+    } else if c < 0x10000 {
+      out.push(0xE0 | (c >> 12))
+      out.push(0x80 | ((c >> 6) & 0x3F))
+      out.push(0x80 | (c & 0x3F))
+    } else {
+      out.push(0xF0 | (c >> 18))
+      out.push(0x80 | ((c >> 12) & 0x3F))
+      out.push(0x80 | ((c >> 6) & 0x3F))
+      out.push(0x80 | (c & 0x3F))
+    }
+  }
+  out
 }
 
 ///|
@@ -327,7 +354,7 @@ pub(all) enum SseEvent {
 
 ///|
 /// 画面が聞く event の全部。SseEvent::parse はここから引く。
-pub let sse_events : Array[SseEvent] = [
+pub let sse_events : ReadOnlyArray[SseEvent] = [
   Changed(CellValues),
   Changed(Lines),
   Changed(Format),

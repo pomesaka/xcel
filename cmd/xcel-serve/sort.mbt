@@ -150,7 +150,7 @@ fn apply_sort(
   let records = edits.snapshot(
     [(name, range)],
     keys=sorted.rewritten.map(r => @calc.CellKey::{ sheet: r.sheet, at: r.at, }) +
-      restore.map(p => @calc.CellKey::{ sheet: p.0, at: p.1.at, }),
+      restore.keys(),
   )
   // 元に戻すときの restore は、並べ替えと同じ版で書く（apply_set が上げた版は下で戻す）
   let (written, skipped) = restored_lists(

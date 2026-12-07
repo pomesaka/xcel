@@ -445,3 +445,35 @@ test "保存で書き戻せない並べ替えは、ファイルのブックで�
   assert_false(changed)
   assert_eq(entry_at(s, name, "A1"), Value(Number(2.0)))
 }
+
+///|
+test "sort: undo の restore のシートを違う綴りで書いても、ブックの綴りで記録し、それを元に戻すと記録も戻る" {
+  let s = sort_state()
+  let e = Edits::new()
+  let cs = @comment.Comments::new()
+  let web : Writer = Human(client="web")
+  let body : Json = {
+    "sheet": "Data",
+    "range": "A2:C4",
+    "keys": [{ "col": "B" }],
+  }
+  let (_, sorted, _) = send_sort(s, e, cs, body, writer=web)
+  // 元に戻す本文に、綴りの違うシートの restore を足す
+  guard undo_of(sorted) is Object(undo) else { abort("undo が無い") }
+  undo["restore"] = [
+    { "sheet": "data", "at": "G1", "value": 5 },
+    { "sheet": "DATA", "at": "G2", "value": 6 },
+  ]
+  let (status, undone, _) = send_sort(s, e, cs, Json::object(undo), writer=web)
+  assert_eq(status, 200, msg=undone.stringify())
+  assert_eq(entry_at(s, "Data", "G2"), Value(Number(6.0)))
+  let g1 : @calc.CellKey = {
+    sheet: "Data",
+    at: @core.CellRef::parse("G1").unwrap(),
+  }
+  assert_true(e.human.cells.contains(g1))
+  let (back, back_reply, _) = send_sort(s, e, cs, undo_of(undone), writer=web)
+  assert_eq(back, 200, msg=back_reply.stringify())
+  // 元に戻す前の記録（G1 は無い）を、ブックの綴りの鍵で書き戻す
+  assert_false(e.human.cells.contains(g1))
+}

@@ -106,7 +106,7 @@ test "Route::parse: 知らない path と、メソッドだけが違う口は No
 
 ///|
 test "Route::url は値を逃がしてクエリを並びのまま付け、クエリが無ければ path だけ" {
-  // サーバーの decode（serve_wbtest の「decode: Route::url が逃がした文字を戻す」）が、値を "/a b+あ" に戻す
+  // サーバーが戻すことは serve_wbtest の「split_query: @view.Route::url が逃がした値を、同じ値に戻す」が確かめる
   let cases : Array[(@view.Route, Array[(String, String)], String)] = [
     (Book, [], "/api/book"),
     (
@@ -166,4 +166,24 @@ test "SseEvent::frame は 1 件の SSE の文を組む" {
     @view.SseEvent::Saved.frame({ "version": 3 }),
     "event: saved\ndata: {\"version\":3}\n\n",
   )
+}
+
+///|
+test "Route::url は、対になっていないサロゲートを U+FFFD にして逃がし、どの target でも abort しない" {
+  let lone = String::from_array([Int32::unsafe_to_char(0xD800)])
+  // (値, 逃がした形)
+  let cases : Array[(String, String)] = [
+    ("a" + lone + "b", "a%EF%BF%BDb"),
+    (String::from_array([Int32::unsafe_to_char(0xDC00)]), "%EF%BF%BD"),
+    ("😀", "%F0%9F%98%80"),
+    ("é", "%C3%A9"),
+    ("~-._/", "~-._/"),
+  ]
+  for c in cases {
+    assert_eq(
+      @view.Route::Find.url([("q", c.0)]),
+      "/api/find?q=" + c.1,
+      msg=c.1,
+    )
+  }
 }
