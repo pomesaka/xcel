@@ -249,7 +249,7 @@ fn save_sheet(
       cur.validations(),
     )
   }
-  let removed = if moves.is_empty() { [] } else { move_layout(layout, moves) }
+  let removed = if moves.is_empty() { [] } else { move_rows(layout, moves) }
   layout.col_moves.append(col_moves)
   let plan = shared_plan(part, layout, shared, base, cur, moves)
   let cells = changed_cells(base, cur, plan)

@@ -56,8 +56,19 @@ test "styles_appended: 後ろに足しただけなら、欄ごとに足した数
       false,
     ),
     (
+      // 2 つの欄に同時に足すと、欄ごとに数える
+      "fonts と cellXfs",
+      b => {
+        let s = b.workbook.styles
+        s.fonts.push({ ..s.fonts[0], bold: true, })
+        s.cell_formats.push({ ..s.cell_formats[0], font_id: 1, })
+      },
+      [1, 1, 0, 0, 0, 0],
+      false,
+    ),
+    (
       "numFmts",
-      b => b.workbook.styles.set_num_fmt(165, "0.0000") |> ignore,
+      b => b.workbook.styles.set_num_fmt(165, "0.0000"),
       [0, 0, 0, 0, 0, 1],
       false,
     ),

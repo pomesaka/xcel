@@ -81,7 +81,7 @@ fn SheetSource::top(
 }
 
 ///|
-/// 部品の文字を替える。src、bom、top はここでだけ替える（top は src から導いた値なので、一緒に捨てる）
+/// 部品の文字を替える。src と bom はここでだけ替え、覚えた top はここで捨てる（top は src から導いた値。埋めるのは top()）
 fn SheetSource::set_src(
   self : SheetSource,
   bom : Bool,
