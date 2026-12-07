@@ -68,7 +68,8 @@ test "sheet_readers は、シートを間か端に含む 3D 参照の式（名�
 ///|
 /// 今のサーバー（cmd/xcel-serve/sheets.mbt）がシートの編集を当てる手順。Calc::apply の Sheet と同じ値になることを
 /// 確かめるのに使う。比べるのは式、値、計算した値の印だけで、循環の印と Report.changed は比べない（Calc::apply は
-/// 循環の印を名前の変更に合わせて残し、シートの削除を 1 回の計算でするので、サーバーと違う）。
+/// 循環の印を名前の変更に合わせて残し、シートの削除を 1 回の計算でするので、サーバーと違う）。計算した値の印にも
+/// 1 つ違いがある（テストの中に書いた）。この 3 つは、サーバーを Calc::apply に移すときに振る舞いの変更として分ける。
 /// FIXME: cmd/xcel-serve/sheets.mbt が Calc::apply を通すようになったら消す
 fn serve_sheet_edit(
   book : @core.Workbook,
@@ -150,18 +151,27 @@ test "Calc::apply のシートの編集は、今のサーバーの手順と同�
     ("Alpha!B1", F("top+1", Empty)),
     ("Alpha!B2", F("twice", Empty)),
     ("Alpha!B3", F("SUM(B!A1:A3)", Empty)),
+    ("Alpha!A2", F("A1+Zeta!A1", Empty)),
+    ("Alpha!C1", F("SUM(OFFSET(B!A1,0,0,2,1))", Empty)),
+    ("Alpha!C2", F("INDIRECT(\"Zeta!A1\")+1", Empty)),
+    ("Alpha!C3", F("NOW()*0+C!A1", Empty)),
+    ("C!B1", F("SEQUENCE(2)+Zeta!A1", Empty)),
   ]
   let names = [("top", None, "Zeta!$A$1"), ("twice", None, "top*2")]
   let sheets = ["Zeta", "Alpha", "B", "C"]
-  let cases : Array[Array[@core.SheetEdit]] = [
-    [Rename(from="zeta", to="Zed")],
-    [Rename(from="Zeta", to="zeta")],
-    [Delete(name="Zeta")],
-    [Delete(name="B")],
-    [Add(name="New")],
-    [Rename(from="B", to="Bee"), Delete(name="Bee"), Add(name="B")],
+  // (シートの編集, Calc::apply だけが計算した値の印を付けるセル)
+  let cases : Array[(Array[@core.SheetEdit], Array[String])] = [
+    ([Rename(from="zeta", to="Zed")], []),
+    ([Rename(from="Zeta", to="zeta")], []),
+    // 3 つめの違い: シートの削除で #REF! になった式のうち、同じシートのセルも読む式（Alpha!A2 の A1+Zeta!A1）には、
+    // Calc::apply だけが計算した値の印を付ける。値は同じ（下で比べる）
+    ([Delete(name="Zeta")], ["Alpha!A2"]),
+    ([Delete(name="B")], []),
+    ([Add(name="New")], []),
+    ([Rename(from="B", to="Bee"), Delete(name="Bee"), Add(name="B")], []),
   ]
-  for i, edits in cases {
+  for i, c in cases {
+    let (edits, marked_only_new) = c
     let book = book_of(cells, names~, sheets~)
     let twin = book_of(cells, names~, sheets~)
     let calc = @calc.Calc::new(book, today=0)
@@ -174,6 +184,15 @@ test "Calc::apply のシートの編集は、今のサーバーの手順と同�
     }
     assert_eq(book_cells(book), book_cells(twin), msg="\{i}")
     assert_eq(book.defined_names(), twin.defined_names(), msg="\{i}")
-    assert_eq(calc.computed_cells(), old.computed_cells(), msg="\{i}")
+    let only_new = calc
+      .computed_cells()
+      .filter(k => !old.computed_cells().contains(k))
+      .map(k => "\{k.sheet}!\{k.at.to_a1()}")
+    let only_old = old
+      .computed_cells()
+      .filter(k => !calc.computed_cells().contains(k))
+      .map(k => "\{k.sheet}!\{k.at.to_a1()}")
+    assert_eq(only_new, marked_only_new, msg="\{i}")
+    assert_eq(only_old, [], msg="\{i}")
   }
 }

@@ -605,3 +605,32 @@ test "ハイパーリンクに掛かる削除は、undo を null にし、undo_b
   assert_eq(get(blocked, "undo"), Json::null())
   assert_true(get(blocked, "undo_blocked") is String(why) && why != "")
 }
+
+///|
+/// 行の削除の後に保存してから元に戻すと、返事の変えた範囲は、次に保存するまで削除の後の番地（ディスクの番地）で書く。
+/// 削除の前にも保存して、返事の変えた範囲にディスクの番地を持たせる。
+test "行の削除の後に保存して元に戻すと、返事の変えた範囲は、次の保存までディスクの番地で書く" {
+  let s = write_state()
+  let e = Edits::new()
+  let cs = @comment.Comments::new()
+  let at = (a1 : String) => @core.Range::parse(a1).unwrap()
+  let _ = cs.add(sheet="Zeta", range=at("A1"), text="見て", at="t1")
+  let _ = cs.say(
+    "c1",
+    Claude(at="t2", text="直した", changed=[
+      @comment.ChangedRange::new("Zeta", at("A5")),
+    ]),
+  )
+  pretend_saved(s, cs)
+  let (status, deleted, _) = send_rows(
+    s, e, cs, "delete", "{\"sheet\":\"Zeta\",\"at\":2,\"count\":1}",
+  )
+  assert_eq(status, 200)
+  pretend_saved(s, cs)
+  assert_eq(file_place_of_c1(s, cs), ("A1", "A4"))
+  let (status, _, _) = send_undo(s, e, cs, deleted)
+  assert_eq(status, 200)
+  assert_eq(file_place_of_c1(s, cs), ("A1", "A4"))
+  pretend_saved(s, cs)
+  assert_eq(file_place_of_c1(s, cs), ("A1", "A5"))
+}

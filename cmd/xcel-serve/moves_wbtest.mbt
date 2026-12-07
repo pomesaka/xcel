@@ -847,34 +847,6 @@ test "move の undo は、移動で動いたコメントを元の位置へ戻し
 }
 
 ///|
-/// ブックを保存したとみなす（save_reply がファイルに書けた後と同じ State::saved_through を通す）。
-fn pretend_saved(s : State, cs : @comment.Comments) -> Unit {
-  s.saved_through(
-    s.book.line_edits().length(),
-    s.book.sheet_edits().length(),
-    cs,
-  )
-}
-
-///|
-/// ファイルに書くコメント c1 の（範囲, 1 つ目の返事の変えた範囲）。ファイルはディスクの xlsx の番地で書く。
-fn file_place_of_c1(s : State, cs : @comment.Comments) -> (Json, Json) {
-  guard cs.to_file_json(s.unsaved_edits())
-    is Object({ "comments": Array(items), .. }) else {
-    abort("コメントのファイルの形が違う")
-  }
-  guard items.search_by(c => get(c, "id") == "c1") is Some(k) else {
-    abort("c1 が無い")
-  }
-  let c = items[k]
-  guard get(c, "thread") is Array(thread) else { abort("thread が無い") }
-  guard get(thread[1], "changed") is Array(changed) else {
-    abort("changed が無い")
-  }
-  (get(c, "range"), get(changed[0], "range"))
-}
-
-///|
 /// 移動の前と後に保存してから元に戻すと、ディスクの xlsx の中身は移動の後の番地にある。ファイルに書く番地（返事の変えた
 /// 範囲も）は、次に保存するまで移動の後の番地のまま。
 test "move の後に保存して元に戻すと、コメントと返事の変えた範囲は、次の保存までディスクの番地で書く" {
@@ -903,34 +875,6 @@ test "move の後に保存して元に戻すと、コメントと返事の変え
   assert_eq(file_place_of_c1(s, cs), ("E1", "E2"))
   pretend_saved(s, cs)
   assert_eq(file_place_of_c1(s, cs), ("A1", "A2"))
-}
-
-///|
-/// 行の削除の後に保存してから元に戻しても同じ。削除の前にも保存して、返事の変えた範囲にディスクの番地を持たせる。
-test "行の削除の後に保存して元に戻すと、返事の変えた範囲は、次の保存までディスクの番地で書く" {
-  let s = write_state()
-  let e = Edits::new()
-  let cs = @comment.Comments::new()
-  let at = (a1 : String) => @core.Range::parse(a1).unwrap()
-  let _ = cs.add(sheet="Zeta", range=at("A1"), text="見て", at="t1")
-  let _ = cs.say(
-    "c1",
-    Claude(at="t2", text="直した", changed=[
-      @comment.ChangedRange::new("Zeta", at("A5")),
-    ]),
-  )
-  pretend_saved(s, cs)
-  let (status, deleted, _) = send_rows(
-    s, e, cs, "delete", "{\"sheet\":\"Zeta\",\"at\":2,\"count\":1}",
-  )
-  assert_eq(status, 200)
-  pretend_saved(s, cs)
-  assert_eq(file_place_of_c1(s, cs), ("A1", "A4"))
-  let (status, _, _) = send_undo(s, e, cs, deleted)
-  assert_eq(status, 200)
-  assert_eq(file_place_of_c1(s, cs), ("A1", "A4"))
-  pretend_saved(s, cs)
-  assert_eq(file_place_of_c1(s, cs), ("A1", "A5"))
 }
 
 ///|
