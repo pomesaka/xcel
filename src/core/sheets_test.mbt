@@ -223,3 +223,93 @@ test "Workbook::apply_sheet_edit: 名前の変更で、ほかのシートの表�
     (Some("New!A1*2"), Some("New!B1")),
   )
 }
+
+///|
+test "シートの名前の変更は、式のセルの無いシートの、規則か表だけにある式も書き換える" {
+  let r = @core.Range::parse("A1:A2").unwrap()
+  // (何か, シート C に足す, シート C の式を読む, 変更の後の式)。C には式のセルが無い
+  let cases : Array[
+    (
+      String,
+      (@core.Workbook) -> Unit,
+      (@core.Sheet) -> Array[String],
+      Array[String],
+    ),
+  ] = [
+    (
+      "条件付き書式だけ",
+      wb => {
+        wb
+        .sheet("C")
+        .unwrap()
+        .add_conditional_format({
+          ranges: [r],
+          rules: [
+            {
+              kind: Expression("Old!A1>0"),
+              priority: 1,
+              stop_if_true: false,
+              dxf: None,
+            },
+          ],
+        })
+        .unwrap()
+      },
+      s => s.conditional_formats().map(cf => cf.rules[0].kind.formulas()[0]),
+      ["New!A1>0"],
+    ),
+    (
+      "入力規則だけ",
+      wb => {
+        wb
+        .sheet("C")
+        .unwrap()
+        .add_validation({
+          ranges: [r],
+          kind: Custom("Old!B1>0"),
+          allow_blank: true,
+          show_dropdown: false,
+          error_style: Stop,
+          show_prompt: false,
+          show_error: false,
+          prompt: None,
+          error: None,
+        })
+        .unwrap()
+      },
+      s => s.validations().map(dv => dv.kind.formulas()[0]),
+      ["New!B1>0"],
+    ),
+    (
+      "表の計算列だけ",
+      wb => {
+        wb
+        .add_table("C", {
+          name: "T",
+          range: @core.Range::parse("C1:C3").unwrap(),
+          header_rows: 1,
+          totals_rows: 0,
+          columns: [
+            { name: "a", calculated: Some("Old!A1*2"), totals_formula: None, },
+          ],
+          auto_filter: None,
+        })
+        .unwrap()
+      },
+      s => s.tables().filter_map(t => t.columns[0].calculated),
+      ["New!A1*2"],
+    ),
+  ]
+  for c in cases {
+    let wb = sheets_book()
+    (c.1)(wb)
+    wb
+    .apply_sheet_edit(
+      Rename(from="Old", to="New"),
+      fake_rewrite("Old", Some("New")),
+    )
+    .unwrap()
+    |> ignore
+    assert_eq((c.2)(wb.sheet("C").unwrap()), c.3, msg=c.0)
+  }
+}

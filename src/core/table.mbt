@@ -232,7 +232,7 @@ fn new_column_names(taken : Array[TableColumn], count : Int32) -> Array[String] 
 /// - 列の削除: 消す列を表から外す。表の列が全部消えるなら断る
 /// - 帯の編集（セルの挿入と削除）は、表のセルを動かすなら断る。Excel も「テーブル内のセルを移動しようとしている」で断る
 ///
-/// 計算列と集計の式の綴りは、行の編集の計画（Sheet::plan_line_edit）が Table::calculated_base を基準に書き換える。
+/// 計算列と集計の式の綴りは、行の編集の計画（Sheet::plan_lines）が Table::calculated_base を基準に書き換える。
 /// FIXME: 見出しか集計の行の削除、データの行と列の全部の削除、表を丸ごと含む帯の編集は、Excel は受ける（未検証）。今は断る
 ///
 /// 表のオートフィルターは、範囲を Table::inner_after で、条件の列を filter_col_after で動かす（xlsx の保存が部品の
@@ -268,18 +268,15 @@ priv enum CalculatedBase {
 }
 
 ///|
-/// t は編集の前、x は編集の後（Table::after_edit）の表。moves は表のシートの行を動かす編集か。
+/// t は編集の前、x は編集の後（Table::after_edit）の表。edit は表のシートの行を動かす編集。
 /// FIXME: 最初のデータの行への挿入（Inserted）は、データの行より上を相対で指す参照（前の行との差など）が、
 /// 元の最初のデータの行から見た位置のまま足した行へ写る。Excel が計算列の式をどう直すかは文書で確かめられなかった
 fn Table::calculated_base(
   t : Table,
   x : Table,
   edit : LineEdit,
-  moves : Bool,
 ) -> CalculatedBase {
-  guard moves && edit.axis() is Rows && edit.across() is Whole else {
-    return Before(0)
-  }
+  guard edit.axis() is Rows && edit.across() is Whole else { return Before(0) }
   let old_first = t.range.start.row + t.header_rows
   let new_first = x.range.start.row + x.header_rows
   match edit.cell_before({ row: new_first, col: x.range.start.col, }) {
@@ -296,7 +293,7 @@ pub fn Table::moves_calculated_base(
   after : Table,
   edit : LineEdit,
 ) -> Bool {
-  !(self.calculated_base(after, edit, true) is Before(0))
+  !(self.calculated_base(after, edit) is Before(0))
 }
 
 ///|
