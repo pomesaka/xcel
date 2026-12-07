@@ -858,6 +858,8 @@ test "--help: コマンドの一覧と、コマンドごとの使い方" {
     (["help", "reply"], Some(Of("reply"))),
     (["channels", "--help"], Some(Of("channels"))),
     (["set", "b.xlsx", "A1", "1"], None),
+    // -- の後ろの --help は本文
+    (["reply", "b.xlsx", "c1", "--", "--help"], None),
     (["foo", "--help"], None),
   ]
   for c in cases {
@@ -969,7 +971,8 @@ test "parse_cli: コメントとチャネルのコマンドの引数" {
       Help(topic) => "help \{@debug.to_string(topic)}"
       Channel(Channels) => "Channels"
       Channel(Run(root~)) => "Run(root=\{@debug.to_string(root)})"
-      Remote(cmd) => {
+      Remote(CellsFromStdin(..)) => "stdin"
+      Remote(Ready(cmd)) => {
         let (meth, path, body) = remote_request(cmd.op, {
           sheets: ["S"],
           date_system: Date1900,
@@ -1024,6 +1027,13 @@ test "parse_cli: コメントとチャネルのコマンドの引数" {
     (["resolve", "b.xlsx", "c1", "--reopen=1"], "--reopen takes no value"),
     (["resolve", "b.xlsx", "c1", "--x"], "unknown flag --x"),
     (["channels", "x"], "usage: xcel channels"),
+    // -h はコマンドの前でだけ使い方。後ろでは引数の 1 つとして断る
+    (["channels", "-h"], "usage: xcel channels"),
+    // -- の後ろは、-- で始まっても本文
+    (
+      ["reply", "b.xlsx", "c1", "--", "--help の話"],
+      "b.xlsx POST /api/comment/reply {\"id\":\"c1\",\"text\":\"--help の話\"}",
+    ),
     (["channel", "--root"], "--root needs a value"),
   ]
   for c in cases {
@@ -1444,13 +1454,10 @@ test "read: 番号 14 の日付の text は、渡した地域の短い日付" {
 }
 
 ///|
-test "parse_cli: 表のどのコマンドも、表の種類の解釈が名前を読む（知らないコマンドの誤りにならない）" {
+test "parse_cli: 表のどのコマンドも、表の種類の解釈が名前を読む（読まなければ abort で落ちる）" {
   for c in commands {
-    let r = Ok(parse_cli([c.name])) catch { e => Err(e) }
-    match r {
-      Err(UsageError(m)) => assert_true(m != usage_line(), msg=c.name)
-      _ => ()
-    }
+    // 引数の誤りは構わない。表の種類の解釈が名前を読まないと、届かない腕の abort で落ちる
+    let _ = Ok(parse_cli([c.name])) catch { e => Err(e) }
   }
   let unknown = Ok(parse_cli(["foo"])) catch { e => Err(e) }
   assert_true(unknown is Err(UsageError(m)) && m == usage_line())

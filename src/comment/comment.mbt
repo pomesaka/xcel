@@ -48,6 +48,8 @@ pub fn ChangedRange::new(sheet : String, range : @core.Range) -> ChangedRange {
 /// 1 つのコメント。range はシートの上のセルか範囲。thread は書いた順で、足すだけで消さない。
 /// unsent は、人が送ったのに届け先（チャネル）が無かった印。送り直すか、Claude が返事を書くと外れる。
 /// resolved と unsent は別々に立つ。どの組み合わせが誰の番かは Comment::turn が決める。
+/// FIXME: 画面（web/comments.mbt の comment_status）はまだ別に導いており、未解決で unsent が立ち最後が Claude の
+/// 組で答えが違う（画面は届いていない、turn は Answered）。web の波で turn に寄せ、その組を作れなくする
 /// 外からは読むだけにし、変えるのは Comments の add、say、set_resolved、set_unsent を通す（決まりをそこに置くため）。
 /// sheet と range は今のブックの名前と A1 の番地で持ち、行と列の挿入と削除では Comments::edit_lines でずらし、
 /// シートの名前の変更では Comments::edit_sheet で付け替える。
@@ -91,7 +93,8 @@ pub(all) enum BookEdit {
 }
 
 ///|
-/// コメントのやりとりが、いま誰の番か。resolved、unsent、最後の文から導く（Comment::turn だけが決める）。
+/// コメントのやりとりが、いま誰の番か。resolved、unsent、最後の文から Comment::turn が導く。
+/// FIXME: web/comments.mbt の comment_status が別に導いている（Comment の説明の FIXME）
 #derive(Eq, Debug)
 pub(all) enum Turn {
   /// 人が解決にした。届いていなかった頼みも、解決が勝つ

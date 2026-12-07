@@ -1,5 +1,5 @@
 ///|
-/// 動いている xcel-serve を通すコマンド（コマンドの表で Kind が Remote のもの）。
+/// 動いている xcel-serve を通すコマンド（コマンドの表で Kind が ThroughServer のもの）。
 /// 書き込みはサーバーの 1 点を通すので、CLI はファイルを直に書かない。サーバーが無ければ断る。
 priv enum RemoteOp {
   /// シートの上の操作。sheet を省けばブックの最初のシート（ServedBook::sheet_name）
@@ -55,8 +55,6 @@ priv enum SheetWrite {
 /// キーの欄の値と欄の見出し（サーバーが書くときに番地に直す）。
 priv enum SetTarget {
   Cells(Array[(@core.CellRef, String)])
-  /// `--cells -`。run_remote が標準入力を読み、RemoteCommand::with_stdin で Cells にしてから送る
-  CellsFromStdin
   Key(
     key~ : String,
     value~ : String,
@@ -120,59 +118,87 @@ priv struct RemoteCommand {
 }
 
 ///|
-/// サーバーを通すコマンド（Kind が Remote）の引数を解釈する。
+/// サーバーを通すコマンドの、引数を読んだ結果。
+priv enum RemoteParse {
+  /// そのまま送れる
+  Ready(RemoteCommand)
+  /// `set --cells -`。標準入力の JSON を読んでから送る（stdin_set）。送る段の型には現れない
+  CellsFromStdin(path~ : String, sheet~ : String?)
+}
+
+///|
+/// サーバーを通すコマンド（Kind が ThroughServer）の引数を解釈する。
 fn parse_remote(
+  name : String,
+  rest : Array[String],
+) -> RemoteParse raise UsageError {
+  if name == "set" {
+    parse_set(rest)
+  } else {
+    Ready(parse_command_op(name, rest))
+  }
+}
+
+///|
+/// set の引数を解釈する。`--cells -` なら標準入力を待つ形（CellsFromStdin）。
+fn parse_set(rest : Array[String]) -> RemoteParse raise UsageError {
+  let name = "set"
+  let bad = () => UsageError(usage_of(name))
+  let (pos, flags) = parse_flags(rest, [
+    "sheet", "key", "column", "header-rows", "cells",
+  ])
+  let sheet = flags.get("sheet")
+  if flags.get("cells") is Some(cells) {
+    guard pos is [path] &&
+      flags.get("key") is None &&
+      flags.get("column") is None &&
+      flags.get("header-rows") is None else {
+      raise UsageError(
+        "--cells は番地と値の引数、--key、--column、--header-rows と一緒に使えない。" +
+        usage_of(name),
+      )
+    }
+    if cells == "-" {
+      return CellsFromStdin(path~, sheet~)
+    }
+    return Ready({
+      path,
+      op: OnSheet(sheet~, write=Set(Cells(parse_set_cells(cells)))),
+    })
+  }
+  match (flags.get("key"), flags.get("column"), pos) {
+    (Some(k), Some(column), [path, input]) => {
+      guard k.split_once("=") is Some((key, value)) && key != "" else {
+        raise UsageError("bad --key \{k}: 見出し=値")
+      }
+      let target = Key(
+        key=key.to_owned(),
+        value=value.to_owned(),
+        column~,
+        header=parse_header_rows(flags.get("header-rows")),
+        input~,
+      )
+      Ready({ path, op: OnSheet(sheet~, write=Set(target)), })
+    }
+    (None, None, [path, a1, input]) if flags.get("header-rows") is None => {
+      // 番地は Excel と同じく小文字でも受ける
+      guard @core.CellRef::parse(a1.to_upper()) is Some(at) else {
+        raise UsageError("not a cell address: " + a1)
+      }
+      Ready({ path, op: OnSheet(sheet~, write=Set(Cells([(at, input)]))), })
+    }
+    _ => raise bad()
+  }
+}
+
+///|
+/// set のほかの、サーバーを通すコマンドの引数を解釈する。
+fn parse_command_op(
   name : String,
   rest : Array[String],
 ) -> RemoteCommand raise UsageError {
   let bad = () => UsageError(usage_of(name))
   match name {
-    "set" => {
-      let (pos, flags) = parse_flags(rest, [
-        "sheet", "key", "column", "header-rows", "cells",
-      ])
-      let sheet = flags.get("sheet")
-      if flags.get("cells") is Some(cells) {
-        guard pos is [path] &&
-          flags.get("key") is None &&
-          flags.get("column") is None &&
-          flags.get("header-rows") is None else {
-          raise UsageError(
-            "--cells は番地と値の引数、--key、--column、--header-rows と一緒に使えない。" +
-            usage_of(name),
-          )
-        }
-        let target = if cells == "-" {
-          CellsFromStdin
-        } else {
-          Cells(parse_set_cells(cells))
-        }
-        return { path, op: OnSheet(sheet~, write=Set(target)), }
-      }
-      match (flags.get("key"), flags.get("column"), pos) {
-        (Some(k), Some(column), [path, input]) => {
-          guard k.split_once("=") is Some((key, value)) && key != "" else {
-            raise UsageError("bad --key \{k}: 見出し=値")
-          }
-          let target = Key(
-            key=key.to_owned(),
-            value=value.to_owned(),
-            column~,
-            header=parse_header_rows(flags.get("header-rows")),
-            input~,
-          )
-          { path, op: OnSheet(sheet~, write=Set(target)), }
-        }
-        (None, None, [path, a1, input]) if flags.get("header-rows") is None => {
-          // 番地は Excel と同じく小文字でも受ける
-          guard @core.CellRef::parse(a1.to_upper()) is Some(at) else {
-            raise UsageError("not a cell address: " + a1)
-          }
-          { path, op: OnSheet(sheet~, write=Set(Cells([(at, input)]))), }
-        }
-        _ => raise bad()
-      }
-    }
     "insert-rows" | "delete-rows" | "insert-cols" | "delete-cols" => {
       let (pos, flags) = parse_flags(rest, ["sheet"])
       let (path, at, count) = match pos {
@@ -530,8 +556,12 @@ fn parse_remote(
       guard pos is [path, id] else { raise bad() }
       { path, op: Resolve(id~, reopen=flags.has("reopen")), }
     }
-    // 表の Remote の名前は、どれも上で読む
-    _ => raise UsageError(usage_line())
+    // 届かない。表の ThroughServer の名前は、どれも上で読む（テストの「表のどのコマンドも…」が止める）
+    _ =>
+      abort(
+        "表の ThroughServer の名前を parse_remote が読まない: " +
+        name,
+      )
   }
 }
 
@@ -881,22 +911,30 @@ fn sheet_request(
       )
       Ok((POST, "/api/format", Some(body.to_json())))
     }
-    // main が標準入力を読んで Cells にしてから送る（RemoteCommand::with_stdin）
-    Set(CellsFromStdin) =>
-      abort("--cells - は標準入力を読んでから送る")
   }
 }
 
 ///|
-/// `set --cells -` の書く先を、標準入力の JSON（text）を読んだ番地と文字の並びにする。ほかのコマンドはそのまま。
-fn RemoteCommand::with_stdin(
-  self : RemoteCommand,
-  text : String,
+/// `set --cells -` を、標準入力のバイト列（stdin）を読んだ番地と文字の並びで送る形にする。
+/// UTF-8 でなければ断る（サーバーの body_of_bytes と同じく、壊れたバイトを U+FFFD にして書かない）。
+fn stdin_set(
+  path : String,
+  sheet : String?,
+  stdin : Bytes,
 ) -> RemoteCommand raise UsageError {
-  match self.op {
-    OnSheet(sheet~, write=Set(CellsFromStdin)) =>
-      { ..self, op: OnSheet(sheet~, write=Set(Cells(parse_set_cells(text)))), }
-    _ => self
+  let text = @utf8.decode(stdin) catch {
+    _ => raise UsageError("--cells -: 標準入力を UTF-8 で読めない")
+  }
+  { path, op: OnSheet(sheet~, write=Set(Cells(parse_set_cells(text)))), }
+}
+
+///|
+/// 引数を読んだ結果を送る。`set --cells -` は、サーバーを探す前に標準入力を読む（誤りはつなぐ前に断る）。
+async fn run_remote_parse(p : RemoteParse) -> (String, Int32, Bool) {
+  match p {
+    Ready(cmd) => run_remote(cmd)
+    CellsFromStdin(path~, sheet~) =>
+      run_remote(stdin_set(path, sheet, @stdio.stdin.read_all()))
   }
 }
 
@@ -931,9 +969,16 @@ priv struct ServerConn {
 }
 
 ///|
-/// 手元のポートとトークンからつなぐ先を作る。サーバーが一度も動いていない（トークンが無い）なら None。
+/// トークンが無い（サーバーが一度も動いていない）ときの断りの文。start は起動の仕方。
+fn no_token(start : String) -> String {
+  "xcel-serve が動いたことが無い（トークンが無い）。" + start
+}
+
+///|
+/// 手元のポートとトークンからつなぐ先を作る。サーバーが一度も動いていない（トークンが無い）なら None（no_token）。
 async fn ServerConn::load() -> ServerConn? {
-  @local.read_token().map(token => {
+  guard @local.read_token() is Some(token) else { return None }
+  Some({
     base: "http://127.0.0.1:\{@local.port()}",
     headers: Map([(@http.CaseInsensitiveString("x-xcel-token"), token)]),
   })
@@ -952,12 +997,7 @@ priv struct Server {
 async fn find_server(path : String) -> Result[Server, String] {
   let want = @local.resolve(path)
   let start = "xcel-serve \{want} を起動してから打つ"
-  guard ServerConn::load() is Some(conn) else {
-    return Err(
-      "xcel-serve が動いたことが無い（トークンが無い）。" +
-      start,
-    )
-  }
+  guard ServerConn::load() is Some(conn) else { return Err(no_token(start)) }
   let (_, book_body) = @http.get(conn.base + "/api/book", headers=conn.headers) catch {
     _ =>
       return Err(
@@ -978,12 +1018,6 @@ async fn find_server(path : String) -> Result[Server, String] {
 /// サーバーを通して実行し、（出す JSON, 終了コード, 標準エラーに出すか）を返す。
 /// サーバーにつながらないか、別のブックを開いていれば UsageError。
 async fn run_remote(cmd : RemoteCommand) -> (String, Int32, Bool) {
-  // `set --cells -` は、サーバーを探す前に標準入力の JSON を読んで書く先にする（誤りはつなぐ前に断る）
-  let cmd = if cmd.op is OnSheet(write=Set(CellsFromStdin), ..) {
-    cmd.with_stdin(@utf8.decode_lossy(@stdio.stdin.read_all()))
-  } else {
-    cmd
-  }
   let server = match find_server(cmd.path) {
     Ok(s) => s
     Err(m) => raise UsageError(m)

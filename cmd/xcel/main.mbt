@@ -10,8 +10,8 @@ async fn main {
     }
   }
   let command = match cli {
-    Help(name) => {
-      println(help_text(name))
+    Help(topic) => {
+      println(help_text(topic))
       return
     }
     // channel と channels は、ブックに依らずサーバーのチャネルを扱う
@@ -26,7 +26,7 @@ async fn main {
     }
     // サーバーを通すコマンド。返事は 2xx でなくても標準出力に出し、終了コードで成否を返す
     Remote(cmd) => {
-      let (out, code, to_stderr) = run_remote(cmd) catch {
+      let (out, code, to_stderr) = run_remote_parse(cmd) catch {
         e => {
           eprintln(error_json(e))
           @env.exit(1)

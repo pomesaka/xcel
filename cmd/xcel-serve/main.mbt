@@ -703,10 +703,8 @@ async fn send_json(
 }
 
 ///|
-/// 要求の本文を UTF-8 の文字で読む。読めなければ（途中で切れた、UTF-8 でない）Err に 400 で返す文。本文を読む口は
+/// 要求の本文を UTF-8 の文字で読む（body_of_bytes）。読めなければ Err に 400 で返す文。本文を読む口は
 /// どれもこれを通す（read_text と、コメントの口の read_body）。
-/// WHY 壊れたバイトを U+FFFD に置き換えない（decode_lossy にしない）: 人が書いたコメントの文や打った値が、
-/// エラー無しに別の文字のまま記録と保存に残る
 async fn body_text(conn : @http.ServerConnection) -> Result[String, String] {
   let bytes = conn.read_all() catch {
     e => {
@@ -719,7 +717,9 @@ async fn body_text(conn : @http.ServerConnection) -> Result[String, String] {
 }
 
 ///|
-/// 本文のバイト列を UTF-8 の文字にする。UTF-8 でなければ Err（400 で返す文）。
+/// 本文のバイト列を UTF-8 の文字にする。UTF-8 でなければ（途中で切れた字も）Err（400 で返す文）。
+/// WHY 壊れたバイトを U+FFFD に置き換えない（decode_lossy にしない）: 人が書いたコメントの文や打った値が、
+/// エラー無しに別の文字のまま記録と保存に残る。CLI の標準入力の set（cmd/xcel の stdin_set）も同じ理由で断る
 fn body_of_bytes(bytes : Bytes) -> Result[String, String] {
   let text = @utf8.decode(bytes) catch {
     _ => return Err("本文を UTF-8 で読めない")
