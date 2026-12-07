@@ -147,11 +147,7 @@ fn CommentBook::listed(
     if k != 0 {
       return k
     }
-    let k = a.range.start.row.compare(b.range.start.row)
-    if k != 0 {
-      return k
-    }
-    a.range.start.col.compare(b.range.start.col)
+    Compare::compare(a.range.start, b.range.start)
   })
   out
 }
