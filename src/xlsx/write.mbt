@@ -240,7 +240,8 @@ fn save_sheet(
   if orig.columns() != cur.columns() {
     cols_rewrite(part, layout, all, cur.columns())
   }
-  // 無い子を足す位置が同じになると、積んだ順に書く（sort_edits）。CT_Worksheet の順（autoFilter の後に mergeCells）に積む
+  // 無い子を足す位置が同じになると、積んだ順に書く（sort_edits）。この 4 つの呼び出しは CT_Worksheet の順
+  // （autoFilter、mergeCells、conditionalFormatting、dataValidations）に並べる
   if orig.auto_filter() != cur.auto_filter() {
     auto_filter_rewrite(part, layout, all, cur.auto_filter())
   }

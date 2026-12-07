@@ -1456,3 +1456,36 @@ test "足す先の要素（numFmts、fonts、fills、cellXfs、dxfs）の無い 
     assert_eq(again.cell_formats[style], st.cell_formats[style])
   }
 }
+
+///|
+test "オートフィルター、結合、条件付き書式、入力規則を 1 回の保存で全部足すと、CT_Worksheet の順に書く" {
+  let book = open_sheet("<row r=\"1\"><c r=\"A1\"><v>1</v></c></row>")
+  let sheet = first_sheet(book)
+  let r = (a1 : String) => @core.Range::parse(a1).unwrap()
+  sheet.add_merge(r("F1:G2")).unwrap()
+  sheet
+  .add_conditional_format({
+    ranges: [r("B1:B3")],
+    rules: [
+      { kind: Expression("B1>1"), priority: 1, stop_if_true: false, dxf: None, },
+    ],
+  })
+  .unwrap()
+  sheet
+  .add_validation({
+    ..dv_of(
+      "<dataValidation type=\"whole\" operator=\"greaterThan\" sqref=\"C1\"><formula1>0</formula1></dataValidation>",
+    ),
+    ranges: [r("C1:C3")],
+  })
+  .unwrap()
+  sheet.set_auto_filter(Some({ range: r("A1:D20"), columns: [], })).unwrap()
+  let xml = unzip(book.save()).get("xl/worksheets/sheet1.xml").unwrap()
+  let at = [
+    "<autoFilter", "<mergeCells", "<conditionalFormatting", "<dataValidations",
+  ].map(tag => xml.find(tag))
+  guard at is [Some(f), Some(m), Some(c), Some(v)] else {
+    fail("足した子が無い")
+  }
+  assert_true(f < m && m < c && c < v, msg="\{f} \{m} \{c} \{v}")
+}

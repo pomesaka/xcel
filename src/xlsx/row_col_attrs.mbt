@@ -2,11 +2,16 @@
 /// 行（<row>）と列（<col>）の属性の書き方。
 
 ///|
+/// 属性の組の並び。組は (属性の名前, 値) の並びで、None の値は「書かない（あれば外す）」。
+/// 組の数と並びは、作る関数（row_info_attrs、col_attrs）ごとに情報によらず同じ。changed_attrs が添字で突き合わせるので、
+/// 組を条件で抜かず、無い値は None で持つ
+type AttrGroups = Array[Array[(String, String?)]]
+
+///|
 /// 属性の組の並び before から after への違い。違う組だけを、組の属性を全部そろえて返す（組は row_info_attrs、col_attrs）。
-/// None の属性は、書かない（あれば外す）
 fn changed_attrs(
-  before : Array[Array[(String, String?)]],
-  after : Array[Array[(String, String?)]],
+  before : AttrGroups,
+  after : AttrGroups,
 ) -> Array[(String, String?)] {
   let out = []
   for i, group in after {
@@ -19,7 +24,7 @@ fn changed_attrs(
 
 ///|
 /// 属性の組を、開きタグに書く文字（先頭に空白）にする。
-fn attrs_text(groups : Array[Array[(String, String?)]]) -> String {
+fn attrs_text(groups : AttrGroups) -> String {
   let buf = StringBuilder()
   for group in groups {
     for a in group {
@@ -34,7 +39,7 @@ fn attrs_text(groups : Array[Array[(String, String?)]]) -> String {
 ///|
 /// 行の情報の属性（r と spans のほか）を、モデルの欄ごとの組で並べたもの。情報の無い行は、どの属性も持たない。
 /// ht と customHeight、s と customFormat は組。印だけを比べると、高さや書式を変えたときに印を書き落とす
-fn row_info_attrs(info : @core.RowInfo?) -> Array[Array[(String, String?)]] {
+fn row_info_attrs(info : @core.RowInfo?) -> AttrGroups {
   let i = info.unwrap_or(@core.plain_row_info)
   [
     [
@@ -70,7 +75,7 @@ fn row_info_attrs(info : @core.RowInfo?) -> Array[Array[(String, String?)]] {
 ///|
 /// 列の情報の属性を、モデルの欄ごとの組で並べたもの。幅の無い列は width を省く（CT_Col で省ける属性）。
 /// width と customWidth は組。モデルは customWidth を持たないので、1 つずつ比べると幅を変えたときに印を書き落とす
-fn col_attrs(c : @core.ColumnInfo) -> Array[Array[(String, String?)]] {
+fn col_attrs(c : @core.ColumnInfo) -> AttrGroups {
   [
     [("min", Some((c.min + 1).to_string()))],
     [("max", Some((c.max + 1).to_string()))],

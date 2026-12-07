@@ -234,9 +234,12 @@ case_placed() {
   x set --sheet P B2 'Qty & q'       # 表の見出し。tableColumn の name を書き直す
   x delete-cols --sheet P D          # 表の列 d を消す
 }
-case_filter_add() {
-  x merge --sheet S1 F1:G2         # autoFilter も mergeCells も無いシートに、1 回の保存で両方を足す
+# autoFilter も mergeCells も規則も無いシートに、1 回の保存で全部を足す（同じ位置に足すので、積む順が CT_Worksheet の順に合うか）
+case_add_children() {
+  x merge --sheet S1 F1:G2
   x filter --sheet S1 '{"range":"A1:D20","columns":[{"col":"B","values":[],"blank":true}]}'
+  x set-cf --sheet S1 '{"ranges":["B1:B3"],"type":"expression","formula":"B1>1","format":{"bold":true}}'
+  x set-validation --sheet S1 '{"ranges":["C1:C3"],"type":"whole","operator":"greaterThan","formulas":["0"]}'
 }
 
 # bare_styles <元> <先> : styles.xml を cellXfs（既定の 1 つ）と cellStyles だけにし、セルの s を外した複製を作る
@@ -294,7 +297,7 @@ all_cases() {
   run filter "$b/merge.xlsx"
   run filter_clear "$b/merge.xlsx"
   run placed "$b/placed.xlsx"
-  run filter_add "$b/size.xlsx"
+  run add_children "$b/size.xlsx"
 }
 
 # 実際のブックで並べる範囲と鍵を選び、「シート<TAB>範囲<TAB>鍵」を出す。選べなければ何も出さない
