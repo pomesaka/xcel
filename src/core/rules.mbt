@@ -8,12 +8,8 @@
 pub(all) enum Comparison {
   Between(String, String)
   NotBetween(String, String)
-  Equal(String)
-  NotEqual(String)
-  GreaterThan(String)
-  GreaterThanOrEqual(String)
-  LessThan(String)
-  LessThanOrEqual(String)
+  /// 1 つの式と比べる。
+  Op(CmpOp, String)
 }
 
 ///|
@@ -22,12 +18,7 @@ pub fn Comparison::operator(self : Comparison) -> String {
   match self {
     Between(_, _) => "between"
     NotBetween(_, _) => "notBetween"
-    Equal(_) => "equal"
-    NotEqual(_) => "notEqual"
-    GreaterThan(_) => "greaterThan"
-    GreaterThanOrEqual(_) => "greaterThanOrEqual"
-    LessThan(_) => "lessThan"
-    LessThanOrEqual(_) => "lessThanOrEqual"
+    Op(op, _) => op.name()
   }
 }
 
@@ -36,12 +27,7 @@ pub fn Comparison::operator(self : Comparison) -> String {
 pub fn Comparison::formulas(self : Comparison) -> Array[String] {
   match self {
     Between(a, b) | NotBetween(a, b) => [a, b]
-    Equal(a)
-    | NotEqual(a)
-    | GreaterThan(a)
-    | GreaterThanOrEqual(a)
-    | LessThan(a)
-    | LessThanOrEqual(a) => [a]
+    Op(_, a) => [a]
   }
 }
 
@@ -54,22 +40,15 @@ pub fn Comparison::of_operator(
   match (op, formulas) {
     ("between", [a, b]) => Some(Between(a, b))
     ("notBetween", [a, b]) => Some(NotBetween(a, b))
-    ("equal", [a]) => Some(Equal(a))
-    ("notEqual", [a]) => Some(NotEqual(a))
-    ("greaterThan", [a]) => Some(GreaterThan(a))
-    ("greaterThanOrEqual", [a]) => Some(GreaterThanOrEqual(a))
-    ("lessThan", [a]) => Some(LessThan(a))
-    ("lessThanOrEqual", [a]) => Some(LessThanOrEqual(a))
+    (name, [a]) => CmpOp::parse(name).map(o => Op(o, a))
     _ => None
   }
 }
 
 ///|
 /// operator の名前の全部（of_operator が受ける名前）。
-pub let comparison_operators : Array[String] = [
-  "between", "notBetween", "equal", "notEqual", "greaterThan", "greaterThanOrEqual",
-  "lessThan", "lessThanOrEqual",
-]
+pub let comparison_operators : Array[String] = ["between", "notBetween"] +
+  cmp_ops.map(o => o.name())
 
 ///|
 /// 式だけを f で替える。

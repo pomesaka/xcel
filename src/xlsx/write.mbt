@@ -227,7 +227,7 @@ fn save_sheet(
   let col_moves = cols_moving(orig, moves)
   // セルの差分の元。行の編集があれば、行だけを動かした写し（orig は下で編集を当て直すので、同じものを使わない）
   let base = if edits.is_empty() { orig } else { moved_copy(orig, moves) }
-  let all : Array[(Int32, Int32, String)] = []
+  let all : Array[TextEdit] = []
   if !edits.is_empty() {
     let before : SheetBefore = {
       merges: orig.merges(),
@@ -332,18 +332,11 @@ fn save_sheet(
   if all.is_empty() {
     return false
   }
-  // 始まりが同じ編集（行を足す (始まり, 始まり) と、その行の書き直し (始まり, 終わり)）の順を決めるため、
-  // 終わりも比べる。sort_by_key は安定でない
-  all.sort_by((x, y) => {
-    if x.0 != y.0 {
-      x.0.compare(y.0)
-    } else {
-      x.1.compare(y.1)
-    }
-  })
+  // 始まりが同じ編集は、行を足す (始まり, 始まり) を、その行の書き直し (始まり, 終わり) より先に
+  sort_edits(all)
   // 書き換えが元と同じ文字なら、部品に触れない
   let src = layout.src
-  if all.iter().all(e => src.slice(e.0, e.1) == e.2) {
+  if all.iter().all(e => src.slice(e.start, e.end) == e.text) {
     return false
   }
   archive.replace(part, edited_utf8(src, all, layout.bom))
@@ -382,8 +375,7 @@ fn same_cell(x : @core.Cell, b : @core.Cell) -> Bool {
 }
 
 ///|
-/// 元と今で違うセル（行、列の順）。共有の式の組を展開するセル（plan.forced）と、
-/// 組の `<f>` を書き直すセル（plan.fixed）も、書き直すセルに入れる。
+/// 元と今で違うセル（行、列の順）。共有の式の組の書き方の載ったセル（展開するか、`<f>` を書き直す）も、書き直すセルに入れる。
 fn changed_cells(
   orig : @core.Sheet,
   cur : @core.Sheet,
@@ -393,10 +385,7 @@ fn changed_cells(
   for at in orig.changed_cells(cur, same_cell) {
     set.set(at, true)
   }
-  for at, _ in plan.forced {
-    set.set(at, true)
-  }
-  for at, _ in plan.fixed {
+  for at, _ in plan.cells {
     set.set(at, true)
   }
   let cells = set.keys().collect()
@@ -427,7 +416,7 @@ fn sheet_data_edits(
   removed~ : Array[Span],
   info_rows~ : Array[Int32],
   moved~ : Bool,
-) -> Array[(Int32, Int32, String)] raise XlsxError {
+) -> Array[TextEdit] raise XlsxError {
   guard layout.data is Some(data) else { raise fail(part, "no sheetData") }
   // 行ごとの、変わったセルの列（小さい順）。行の情報だけが変わった行は、列が空
   let by_row : Map[Int32, Array[Int32]] = Map([])
@@ -448,7 +437,7 @@ fn sheet_data_edits(
     .collect()
   rows.sort_by_key(p => p.0)
   let w : CellWriter = { part, layout, orig, cur, plan, strings, dynamic, }
-  let edits : Array[(Int32, Int32, String)] = []
+  let edits : Array[TextEdit] = []
   let dim = if moved {
     dimension_reset(part, layout, cur)
   } else {
@@ -458,7 +447,7 @@ fn sheet_data_edits(
     edits.push(e)
   }
   for s in removed {
-    edits.push((s.start, s.end, ""))
+    edits.push({ start: s.start, end: s.end, text: "", })
   }
   let mut k = 0
   for rs in layout.rows {
@@ -468,13 +457,25 @@ fn sheet_data_edits(
       k += 1
     }
     if before.to_string() != "" {
-      edits.push((rs.span.start, rs.span.start, before.to_string()))
+      edits.push({
+        start: rs.span.start,
+        end: rs.span.start,
+        text: before.to_string(),
+      })
     }
     if k < rows.length() && rows[k].0 == rs.row {
-      edits.push((rs.span.start, rs.span.end, w.row(rs, rows[k].1)))
+      edits.push({
+        start: rs.span.start,
+        end: rs.span.end,
+        text: w.row(rs, rows[k].1),
+      })
       k += 1
     } else if rs.row != rs.from || !layout.col_moves.is_empty() {
-      edits.push((rs.span.start, rs.span.end, w.row(rs, [])))
+      edits.push({
+        start: rs.span.start,
+        end: rs.span.end,
+        text: w.row(rs, []),
+      })
     }
   }
   let tail = StringBuilder()
@@ -484,11 +485,16 @@ fn sheet_data_edits(
   }
   if tail.to_string() != "" {
     match data.close {
-      Some(close) => edits.push((close, close, tail.to_string()))
+      Some(close) =>
+        edits.push({ start: close, end: close, text: tail.to_string(), })
       None => {
         // `<sheetData/>` を開いて閉じる形にする
         let (open, close) = open_close(layout.slice(data.start, data.tag_end))
-        edits.push((data.start, data.end, open + tail.to_string() + close))
+        edits.push({
+          start: data.start,
+          end: data.end,
+          text: open + tail.to_string() + close,
+        })
       }
     }
   }
@@ -501,7 +507,7 @@ fn dimension_edit(
   part : String,
   layout : SheetLayout,
   cur : @core.Sheet,
-) -> (Int32, Int32, String)? raise XlsxError {
+) -> TextEdit? raise XlsxError {
   guard layout.dimension is Some(d) && cur.used_range() is Some(used) else {
     return None
   }
@@ -525,99 +531,11 @@ fn dimension_edit(
       col: max(old.end.col, used.end.col),
     },
   }
-  Some(
-    (d.start, d.tag_end, start_tag(part, tag, [("ref", Some(grown.to_a1()))])),
-  )
-}
-
-///|
-/// 開始タグの属性を書き換える（@xml.edit_start_tag）。
-fn start_tag(
-  part : String,
-  tag : String,
-  edits : Array[(String, String?)],
-) -> String raise XlsxError {
-  @xml.edit_start_tag(tag, edits) catch {
-    e => raise fail(part, "cannot edit a start tag: \{e}")
-  }
-}
-
-///|
-/// 空の要素のタグ（`<x a="1"/>`）を、開始タグと終了タグ（`<x a="1">` と `</x>`）にする。
-/// 開始タグ（`<x>`）を渡すと、そのまま返す。
-fn open_close(tag : String) -> (String, String) {
-  let chars = tag.to_array()
-  let mut end = 1
-  while end < chars.length() && !" \t\r\n/>".contains_char(chars[end]) {
-    end += 1
-  }
-  let name = String::from_array(chars[1:end])
-  let open = if tag.has_suffix("/>") {
-    String::from_array(chars[:chars.length() - 2]).trim_end().to_owned() + ">"
-  } else {
-    tag
-  }
-  (open, "</" + name + ">")
-}
-
-///|
-/// 開始タグ（`<x a="1">`）を、空の要素のタグ（`<x a="1"/>`）にする。空の要素のタグはそのまま返す。
-fn as_empty(tag : String) -> String {
-  if tag.has_suffix("/>") {
-    tag
-  } else {
-    tag.unsafe_substring(start=0, end=tag.length() - 1) + "/>"
-  }
-}
-
-///|
-/// 元の文字に、(始まり, 終わり, 置く文字) の編集を当てる。編集は文書の順に並び、重ならない。
-fn apply_edits(src : Src, edits : Array[(Int32, Int32, String)]) -> String {
-  let buf = StringBuilder(capacity=src.length())
-  let mut pos = 0
-  for e in edits {
-    let (start, end, text) = e
-    buf.write_string(src.slice(pos, start))
-    buf.write_string(text)
-    pos = end
-  }
-  buf.write_string(src.slice(pos, src.length()))
-  buf.to_string()
-}
-
-///|
-/// apply_edits を当てた文字を、UTF-8 のバイト列で作る（bom なら頭に BOM を付ける）。
-/// WHY: シートの部品は大きい（実際のブックで 9.6MB）。当てた文字を String（UTF-16 で 2 倍）に組んでから UTF-8 に
-/// 直すと、組む途中と写しと直した後が同時に残り、保存の RSS の山を押し上げる。元のバイト列は写さずに範囲で読む
-fn edited_utf8(
-  src : Src,
-  edits : Array[(Int32, Int32, String)],
-  bom : Bool,
-) -> Bytes {
-  // WHY 大きさを先に数えて配列を 1 つだけ取る: Buffer に書いて to_bytes すると、伸ばす途中の配列と写しが
-  // 部品の大きさだけ並ぶ。実際のブック（9.6MB の部品）で保存の footprint の山が約 9MB 高かった（2026-12-06）
-  let texts = edits.map(e => @utf8.encode(e.2))
-  let mut size = src.length() + (if bom { 3 } else { 0 })
-  for i, e in edits {
-    size += texts[i].length() - (e.1 - e.0)
-  }
-  let out = FixedArray::make(size, b'\x00')
-  let mut at = 0
-  if bom {
-    out.blit_from_bytesview(0, b"\xEF\xBB\xBF")
-    at = 3
-  }
-  let mut pos = 0
-  for i, e in edits {
-    let (start, end, _) = e
-    out.blit_from_bytesview(at, src.bytes[pos:start])
-    at += start - pos
-    out.blit_from_bytesview(at, texts[i])
-    at += texts[i].length()
-    pos = end
-  }
-  out.blit_from_bytesview(at, src.bytes[pos:])
-  out.unsafe_reinterpret_as_bytes()
+  Some({
+    start: d.start,
+    end: d.tag_end,
+    text: start_tag(part, tag, [("ref", Some(grown.to_a1()))]),
+  })
 }
 
 ///|
@@ -792,19 +710,20 @@ fn CellWriter::plan_formula(
     Some({ formula: Some(f), .. }) => Some(self.layout.slice(f.start, f.end))
     _ => None
   }
-  if self.plan.fixed.get(at) is Some(f) {
-    return KeepRaw(f)
+  let expand = match self.plan.cells.get(at) {
+    Some(Fixed(f)) => return KeepRaw(f)
+    Some(Expand) => true
+    None => false
   }
   let orig = self.orig.get(at)
   let same_formula = match orig {
     Some(o) => same_formula(o.formula, cell.formula)
     None => false
   }
-  let forced = self.plan.forced
   match (raw, cell.formula) {
     // 元のモデルも式を持たないなら、読めなかった式で、展開できない。元が式を持っていれば、人が値で上書きしたセルで、
     // 下の (_, None) で値だけを書く
-    (Some(_), None) if forced.contains(at) && same_formula =>
+    (Some(_), None) if expand && same_formula =>
       raise fail(self.part, "cannot expand the shared formula at \{at.to_a1()}")
     (Some(raw), None) if same_formula =>
       if orig.map(o => o.value) == Some(cell.value) {
@@ -815,7 +734,7 @@ fn CellWriter::plan_formula(
           "the formula at \{at.to_a1()} (data table or shared formula) is not read, so a value cannot be written over it",
         )
       }
-    (Some(raw), Some(_)) if same_formula && !forced.contains(at) => KeepRaw(raw)
+    (Some(raw), Some(_)) if same_formula && !expand => KeepRaw(raw)
     (_, Some(f)) => Write(f)
     (_, None) => NoFormula
   }
@@ -1002,57 +921,6 @@ fn number_text(
 }
 
 ///|
-fn xml_text(part : String, s : String) -> String raise XlsxError {
-  @xml.escape_text(s) catch {
-    e => raise fail(part, "cannot write text: \{e}")
-  }
-}
-
-///|
-/// 文字を ST_Xstring に逃がす（decode_xstring の逆）。XML 1.0 で書けない文字は `_xHHHH_` にし、
-/// 文字そのものとしての `_xHHHH_` は、頭の `_` を `_x005F_` にして、読んだときに文字に戻らないようにする。
-fn encode_xstring(s : String) -> String {
-  let chars = s.to_array()
-  let n = chars.length()
-  let is_hex = (c : Char) => {
-    (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F')
-  }
-  let needs = chars.iter().any(c => c == '_' || c.to_int() < 0x20)
-  guard needs else { return s }
-  let buf = StringBuilder(capacity=n + 8)
-  for i, c in chars {
-    let code = c.to_int()
-    if code < 0x20 && code != 0x9 && code != 0xA && code != 0xD {
-      buf.write_string("_x")
-      buf.write_string(hex4(code))
-      buf.write_string("_")
-    } else if c == '_' &&
-      i + 6 < n &&
-      chars[i + 1] == 'x' &&
-      is_hex(chars[i + 2]) &&
-      is_hex(chars[i + 3]) &&
-      is_hex(chars[i + 4]) &&
-      is_hex(chars[i + 5]) &&
-      chars[i + 6] == '_' {
-      buf.write_string("_x005F_")
-    } else {
-      buf.write_char(c)
-    }
-  }
-  buf.to_string()
-}
-
-///|
-fn hex4(n : Int32) -> String {
-  let digits = "0123456789ABCDEF".to_array()
-  let buf = StringBuilder()
-  for shift in [12, 8, 4, 0] {
-    buf.write_char(digits[(n >> shift) & 0xF])
-  }
-  buf.to_string()
-}
-
-///|
 /// 共有の文字の表。元の文字と、保存で足した文字。
 priv struct StringTable {
   has_part : Bool
@@ -1104,133 +972,6 @@ fn StringTable::index(
       lookup.set(key, i)
       i
     }
-  }
-}
-
-///|
-/// 部品の文字（BOM の有無と、BOM を外した文字）。UTF-8 として読めないか、XML で書けない文字があれば断る。
-fn part_text(archive : Overlay, part : String) -> (Bool, Src) raise XlsxError {
-  guard part_bytes(archive, part) is Some(bytes) else {
-    raise fail(part, "part not found")
-  }
-  let (bom, body) = @xml.strip_bom(bytes)
-  @xml.check_chars(body) catch {
-    e => raise fail(part, "\{e}")
-  }
-  (bom, { bytes: body, })
-}
-
-///|
-fn put_text(
-  archive : Overlay,
-  part : String,
-  bom : Bool,
-  text : String,
-) -> Unit {
-  let body = @utf8.encode(text)
-  archive.replace(part, if bom { b"\xEF\xBB\xBF" + body } else { body })
-}
-
-///|
-/// 部品の根の要素の直下の子。(局所名, 位置, 属性)。
-priv struct TopChild {
-  name : String
-  span : Span
-  attrs : Map[String, String]
-}
-
-///|
-/// 部品の根の開始タグの位置、根の直下の子、根の終了タグの始まり。
-priv struct TopLevel {
-  root : Span
-  root_name : String
-  children : Array[TopChild]
-}
-
-///|
-/// 根の直下の子 c の後ろに items を足し、count の属性を count にする編集。空の要素（`<x/>`）は開いて閉じ直す。
-fn append_to_child(
-  part : String,
-  src : Src,
-  c : TopChild,
-  items : String,
-  count : Int32,
-) -> Array[(Int32, Int32, String)] raise XlsxError {
-  let tag = start_tag(part, src.slice(c.span.start, c.span.tag_end), [
-    ("count", Some(count.to_string())),
-  ])
-  match c.span.close {
-    Some(close) => [(c.span.start, c.span.tag_end, tag), (close, close, items)]
-    None => {
-      let (open, end_tag) = open_close(tag)
-      [(c.span.start, c.span.end, open + items + end_tag)]
-    }
-  }
-}
-
-///|
-fn top_level(part : String, src : Src) -> TopLevel raise XlsxError {
-  let r = src.reader()
-  let mut root : Span? = None
-  let mut root_name = ""
-  let children : Array[TopChild] = []
-  let open : Array[TopChild] = []
-  while true {
-    let ev = r.next() catch { e => raise fail(part, "\{e}") }
-    guard ev is Some(ev) else { break }
-    match ev {
-      StartTag(tag) => {
-        let depth = parent_depth(tag, r.depth())
-        if depth == 0 {
-          root = Some({
-            start: r.event_start(),
-            tag_end: r.event_end(),
-            close: None,
-            end: r.event_end(),
-          })
-          root_name = @xml.utf8_string(tag.name)
-        } else if depth == 1 {
-          let attrs : Map[String, String] = Map([])
-          for a in tag.attrs() {
-            attrs.set(@xml.utf8_string(a.name), a.value())
-          }
-          let c : TopChild = {
-            name: @xml.utf8_string(tag_local(tag.name)),
-            span: {
-              start: r.event_start(),
-              tag_end: r.event_end(),
-              close: None,
-              end: r.event_end(),
-            },
-            attrs,
-          }
-          children.push(c)
-          if !tag.self_closing {
-            open.push(c)
-          }
-        }
-      }
-      EndTag(..) =>
-        if r.depth() == 1 && open.pop() is Some(c) {
-          c.span.close = Some(r.event_start())
-          c.span.end = r.event_end()
-        } else if r.depth() == 0 && root is Some(s) {
-          s.close = Some(r.event_start())
-          s.end = r.event_end()
-        }
-      _ => ()
-    }
-  }
-  guard root is Some(root) else { raise fail(part, "no root element") }
-  { root, root_name, children, }
-}
-
-///|
-/// 根の要素の名前の接頭辞（`x:workbook` なら `x:`）。
-fn prefix_of(name : String) -> String {
-  match name.split_once(":") {
-    Some((p, _)) => p.to_owned() + ":"
-    None => ""
   }
 }
 
@@ -1297,20 +1038,6 @@ fn save_shared_strings(
 }
 
 ///|
-/// 開始タグ（tag）の属性 name の値。
-fn root_attr(
-  part : String,
-  tag : String,
-  name : StringView,
-) -> String? raise XlsxError {
-  let r = @xml.Reader(@utf8.encode(tag))
-  match (r.next() catch { e => raise fail(part, "\{e}") }) {
-    Some(StartTag(t)) => raw_attr(t, @utf8.encode(name))
-    _ => None
-  }
-}
-
-///|
 /// シートの部品の、共有文字列を指すセル（sheetData の行の t="s" の `<c>`）の数。
 fn shared_refs(part : String, src : Src) -> Int32 raise XlsxError {
   let r = src.reader()
@@ -1326,434 +1053,6 @@ fn shared_refs(part : String, src : Src) -> Int32 raise XlsxError {
     }
   }
   n
-}
-
-///|
-/// モデルに足した書式（cellXfs の xf、フォント、塗り、罫線、組み込みでない表示の形式、条件付き書式の dxf）を styles.xml の後ろに足す。
-/// 足すものが無ければ何もしない（部品は元のバイト列のまま）。元の項目は書き換えない（check_unwritable が確かめる）。
-/// 足す先の要素（`<fills>` など）が無ければ、CT_Stylesheet の順の位置に作り、モデルの項目を先頭から全部書く。
-/// 要素が無いとき、読んだモデルは StyleTable::new の既定の項目を持つので、それも書かないと番号がずれる。
-fn save_styles(
-  archive : Overlay,
-  parts : BookParts,
-  styles : @core.StyleTable,
-) -> Unit raise XlsxError {
-  let n_old = parts.cell_formats.length()
-  let new_xfs = styles.cell_formats.length() - n_old
-  let new_fonts = styles.fonts.length() - parts.fonts.length()
-  let new_fills = styles.fills.length() - parts.fills.length()
-  let new_borders = styles.borders.length() - parts.borders.length()
-  let new_fmts = styles
-    .custom_num_fmts()
-    .filter(p => !parts.num_fmts.contains(p))
-  let new_dxfs = styles.dxfs.length() - parts.dxfs.length()
-  if new_xfs <= 0 &&
-    new_fonts <= 0 &&
-    new_fills <= 0 &&
-    new_borders <= 0 &&
-    new_fmts.is_empty() &&
-    new_dxfs <= 0 {
-    return
-  }
-  guard parts.styles is Some(part) else {
-    raise fail("", "the workbook has no styles part to add formats to")
-  }
-  let (bom, src) = part_text(archive, part)
-  let top = top_level(part, src)
-  let p = prefix_of(top.root_name)
-  let edits : Array[(Int32, Int32, String)] = []
-  // 足す先の要素 name の、書き始める項目の番号。要素が無ければ 0（モデルの項目を全部書く）、あれば元の数 n
-  let first = (name : String, n : Int32) => {
-    match top.children.search_by(c => c.name == name) {
-      Some(_) => n
-      None => 0
-    }
-  }
-  // 要素 name の後ろに items を足し、数を count にする。要素が無ければ、CT_Stylesheet の順の位置に作る
-  let add = (name : String, items : String, count : Int32) => {
-    match top.children.search_by(c => c.name == name) {
-      Some(i) =>
-        edits.append(append_to_child(part, src, top.children[i], items, count))
-      None => {
-        let at = stylesheet_insert_at(part, top, name)
-        edits.push(
-          (at, at, "<\{p}\{name} count=\"\{count}\">\{items}</\{p}\{name}>"),
-        )
-      }
-    }
-  }
-  if !new_fmts.is_empty() {
-    // numFmts が無ければ parts.num_fmts は空なので、new_fmts がモデルの全部
-    let items = StringBuilder()
-    for f in new_fmts {
-      let code = @xml.escape_attr(f.1, Double) catch {
-        e => raise fail(part, "cannot write numFmt: \{e}")
-      }
-      items.write_string(
-        "<\{p}numFmt numFmtId=\"\{f.0}\" formatCode=\"\{code}\"/>",
-      )
-    }
-    add(
-      "numFmts",
-      items.to_string(),
-      parts.num_fmts.length() + new_fmts.length(),
-    )
-  }
-  if new_fonts > 0 {
-    let old_fonts = child_texts(part, src, top, "fonts")
-    let items = StringBuilder()
-    let n = first("fonts", parts.fonts.length())
-    for i, f in styles.fonts[n:] {
-      match styles.font_derived_from(n + i).bind(base => old_fonts.get(base)) {
-        // フォントの大きさと名前をモデルが持たないので、元の <font> を写して太字だけを替える
-        Some(text) =>
-          items.write_string(
-            set_child(
-              part,
-              text,
-              "b",
-              if f.bold {
-                Some("<\{p}b/>")
-              } else {
-                None
-              },
-            ),
-          )
-        None if n == 0 => items.write_string(font_xml(p, f))
-        None =>
-          raise fail(
-            part, "adding a font that is not based on an existing font is not supported",
-          )
-      }
-    }
-    add("fonts", items.to_string(), styles.fonts.length())
-  }
-  if new_fills > 0 {
-    let items = StringBuilder()
-    for f in styles.fills[first("fills", parts.fills.length()):] {
-      items.write_string(fill_xml(part, p, f))
-    }
-    add("fills", items.to_string(), styles.fills.length())
-  }
-  if new_borders > 0 {
-    let old_borders = child_texts(part, src, top, "borders")
-    let items = StringBuilder()
-    let n = first("borders", parts.borders.length())
-    for i, b in styles.borders[n:] {
-      // 斜線などをモデルが持たないので、元の <border> があれば写して 4 辺だけを替える
-      match
-        styles.border_derived_from(n + i).bind(base => old_borders.get(base)) {
-        Some(text) => items.write_string(border_from(part, p, text, b))
-        None => items.write_string(border_xml(p, b))
-      }
-    }
-    add("borders", items.to_string(), styles.borders.length())
-  }
-  if new_xfs > 0 {
-    let items = StringBuilder()
-    // 元の cellXfs の xf の文字。with_num_fmt と with_format で足した書式が写す
-    let old_xfs = child_texts(part, src, top, "cellXfs")
-    let n = first("cellXfs", n_old)
-    for i, f in styles.cell_formats[n:] {
-      if styles.derived_from(n + i) is Some(base) &&
-        old_xfs.get(base) is Some(text) &&
-        parts.cell_formats.get(base) is Some(orig) {
-        // 元の xf を写すので、モデルが持たない配置（縦の揃え、折り返し）と保護も元と同じになる
-        items.write_string(derived_xf(part, p, text, orig, f))
-        continue
-      }
-      items.write_string(xf_xml(p, f))
-    }
-    add("cellXfs", items.to_string(), styles.cell_formats.length())
-  }
-  if new_dxfs > 0 {
-    let items = StringBuilder()
-    for d in styles.dxfs[first("dxfs", parts.dxfs.length()):] {
-      items.write_string(dxf_xml(part, p, d))
-    }
-    add("dxfs", items.to_string(), styles.dxfs.length())
-  }
-  edits.sort_by_key(e => e.0)
-  put_text(archive, part, bom, apply_edits(src, edits))
-}
-
-///|
-/// styleSheet の子の順（ECMA-376 Part 1 の CT_Stylesheet）。
-let stylesheet_order : Array[String] = [
-  "numFmts", "fonts", "fills", "borders", "cellStyleXfs", "cellXfs", "cellStyles",
-  "dxfs", "tableStyles", "colors", "extLst",
-]
-
-///|
-/// 根の直下に無い子 name を作る位置。CT_Stylesheet の順で name より後ろに来る最初の子の前、無ければ根の終了タグの前。
-fn stylesheet_insert_at(
-  part : String,
-  top : TopLevel,
-  name : String,
-) -> Int32 raise XlsxError {
-  guard stylesheet_order.search(name) is Some(rank) else {
-    raise fail(part, "\{name} is not a styleSheet child")
-  }
-  match
-    top.children.search_by(c => {
-      stylesheet_order.search(c.name) is Some(r) && r > rank
-    }) {
-    Some(i) => top.children[i].span.start
-    None =>
-      match top.root.close {
-        Some(at) => at
-        None => raise fail(part, "cannot add \{name} to an empty styleSheet")
-      }
-  }
-}
-
-///|
-/// 元の `<font>` の無いフォントを書く `<font>`。モデルが持つ太字、斜体、色だけを書き、大きさと名前は書かない（CT_Font の子はどれも省ける）。
-fn font_xml(p : String, f : @core.Font) -> String {
-  let out = StringBuilder()
-  if f.bold {
-    out.write_string("<\{p}b/>")
-  }
-  if f.italic {
-    out.write_string("<\{p}i/>")
-  }
-  if f.color is Some(c) {
-    out.write_string("<\{p}color \{color_attrs(c)}/>")
-  }
-  match out.to_string() {
-    "" => "<\{p}font/>"
-    inner => "<\{p}font>\{inner}</\{p}font>"
-  }
-}
-
-///|
-/// 元の xf を写さずに書く `<xf>`。
-/// FIXME: core の CellFormat は横の揃えと折り返しのほかの配置（縦の揃え）と保護を持たないので書かない
-fn xf_xml(p : String, f : @core.CellFormat) -> String {
-  "<\{p}xf numFmtId=\"\{f.num_fmt_id}\" fontId=\"\{f.font_id}\" fillId=\"\{f.fill_id}\" borderId=\"\{f.border_id}\" xfId=\"0\"" +
-  (if f.num_fmt_id != 0 { " applyNumberFormat=\"1\"" } else { "" }) +
-  (if f.font_id != 0 { " applyFont=\"1\"" } else { "" }) +
-  (if f.fill_id != 0 { " applyFill=\"1\"" } else { "" }) +
-  (if f.border_id != 0 { " applyBorder=\"1\"" } else { "" }) +
-  (match alignment_attrs(f) {
-    "" => "/>"
-    a => " applyAlignment=\"1\"><\{p}alignment\{a}/></\{p}xf>"
-  })
-}
-
-///|
-/// 根の直下の子 name（fonts、cellXfs など）の、子の要素の文字を順に。name が無ければ空。
-fn child_texts(
-  part : String,
-  src : Src,
-  top : TopLevel,
-  name : String,
-) -> Array[String] raise XlsxError {
-  guard top.children.search_by(c => c.name == name) is Some(i) else {
-    return []
-  }
-  let span = top.children[i].span
-  let sub = src.sub(span.start, span.end)
-  top_level(part, sub).children.map(c => sub.slice(c.span.start, c.span.end))
-}
-
-///|
-/// 要素の文字 elem の、直下の子 name を child に替える。child が None なら消す。
-/// name が無く child があれば、最初の子として足す（CT_Xf の alignment と、Excel が書く <font> の <b> の位置）。
-fn set_child(
-  part : String,
-  elem : String,
-  name : String,
-  child : String?,
-) -> String raise XlsxError {
-  let src = Src::of_string(elem)
-  let top = top_level(part, src)
-  match top.children.search_by(c => c.name == name) {
-    Some(i) => {
-      let c = top.children[i]
-      apply_edits(src, [(c.span.start, c.span.end, child.unwrap_or(""))])
-    }
-    None =>
-      match child {
-        None => elem
-        Some(text) =>
-          match top.root.close {
-            Some(_) =>
-              apply_edits(src, [(top.root.tag_end, top.root.tag_end, text)])
-            None => {
-              let (open, end_tag) = open_close(src.slice(0, top.root.tag_end))
-              open + text + end_tag
-            }
-          }
-      }
-  }
-}
-
-///|
-/// 元の xf の文字 text を写し、元の書式 orig から変わった項目（表示の形式、フォント、塗り、横の揃え、折り返し）だけを替える。
-fn derived_xf(
-  part : String,
-  p : String,
-  text : String,
-  orig : @core.CellFormat,
-  f : @core.CellFormat,
-) -> String raise XlsxError {
-  let attrs : Array[(String, String?)] = []
-  if f.num_fmt_id != orig.num_fmt_id {
-    attrs.push(("numFmtId", Some(f.num_fmt_id.to_string())))
-    attrs.push(("applyNumberFormat", Some("1")))
-  }
-  if f.font_id != orig.font_id {
-    attrs.push(("fontId", Some(f.font_id.to_string())))
-    attrs.push(("applyFont", Some("1")))
-  }
-  if f.fill_id != orig.fill_id {
-    attrs.push(("fillId", Some(f.fill_id.to_string())))
-    attrs.push(("applyFill", Some("1")))
-  }
-  if f.border_id != orig.border_id {
-    attrs.push(("borderId", Some(f.border_id.to_string())))
-    attrs.push(("applyBorder", Some("1")))
-  }
-  let align_changed = f.horizontal != orig.horizontal || f.wrap != orig.wrap
-  if align_changed {
-    attrs.push(("applyAlignment", Some("1")))
-  }
-  let src = Src::of_string(text)
-  let top = top_level(part, src)
-  let tag_end = top.root.tag_end
-  let out = start_tag(part, src.slice(0, tag_end), attrs) +
-    src.slice(tag_end, src.length())
-  if align_changed {
-    // 変わった属性だけを替え、縦の揃えなどほかの属性は残す
-    let edits : Array[(String, String?)] = []
-    if f.horizontal != orig.horizontal {
-      edits.push(("horizontal", horizontal_attr(f.horizontal)))
-    }
-    if f.wrap != orig.wrap {
-      edits.push(("wrapText", if f.wrap { Some("1") } else { None }))
-    }
-    let align = match top.children.search_by(c => c.name == "alignment") {
-      Some(i) => {
-        let c = top.children[i]
-        as_empty(
-          start_tag(part, src.slice(c.span.start, c.span.tag_end), edits),
-        )
-      }
-      None => "<\{p}alignment\{alignment_attrs(f)}/>"
-    }
-    return set_child(part, out, "alignment", Some(align))
-  }
-  out
-}
-
-///|
-/// 足した塗りの `<fill>`。Excel が単色の塗りに書く形（前景色と、indexed 64 の背景色）。
-fn fill_xml(
-  part : String,
-  p : String,
-  f : @core.Fill,
-) -> String raise XlsxError {
-  match f {
-    NoFill => "<\{p}fill><\{p}patternFill patternType=\"none\"/></\{p}fill>"
-    Solid(c) =>
-      "<\{p}fill><\{p}patternFill patternType=\"solid\"><\{p}fgColor \{color_attrs(c)}/><\{p}bgColor indexed=\"64\"/></\{p}patternFill></\{p}fill>"
-    Other("gradient") =>
-      raise fail(part, "adding a gradient fill is not supported")
-    // gray125 などの模様。<fills> の無い styles.xml で、StyleTable::new の既定の塗りを書くときに通る
-    Other(pattern) =>
-      "<\{p}fill><\{p}patternFill patternType=\"\{pattern}\"/></\{p}fill>"
-  }
-}
-
-///|
-/// 元の `<border>` の文字 text を写し、4 辺（left、right、top、bottom。start と end の綴りも）だけを b に替える。
-/// 開始タグの属性（diagonalUp、diagonalDown、outline）と、ほかの子（diagonal、vertical、horizontal）は残す。
-/// 4 辺を先に書き、残す子はその後ろに元の順で書く（CT_Border の順で、4 辺は diagonal より前）。
-fn border_from(
-  part : String,
-  p : String,
-  text : String,
-  b : @core.Border,
-) -> String raise XlsxError {
-  let src = Src::of_string(text)
-  let top = top_level(part, src)
-  let (open, end_tag) = open_close(src.slice(0, top.root.tag_end))
-  let kept = StringBuilder()
-  for c in top.children {
-    guard !(local_name(c.name)
-      is ("left" | "right" | "top" | "bottom" | "start" | "end")) else {
-      continue
-    }
-    kept.write_string(src.slice(c.span.start, c.span.end))
-  }
-  open + border_sides(p, b) + kept.to_string() + end_tag
-}
-
-///|
-/// 罫線の 4 辺の子（left、right、top、bottom の順）。線の無い辺は空の要素、色の無い辺は `<color>` を書かない（自動の色）。
-fn border_sides(p : String, b : @core.Border) -> String {
-  let side = (name : String, s : @core.BorderSide?) => {
-    match s {
-      None => "<\{p}\{name}/>"
-      Some({ style, color: None, }) =>
-        "<\{p}\{name} style=\"\{style.to_attr()}\"/>"
-      Some({ style, color: Some(c), }) =>
-        "<\{p}\{name} style=\"\{style.to_attr()}\"><\{p}color \{color_attrs(c)}/></\{p}\{name}>"
-    }
-  }
-  side("left", b.left) +
-  side("right", b.right) +
-  side("top", b.top) +
-  side("bottom", b.bottom)
-}
-
-///|
-/// 足す `<border>`。辺は CT_Border の順（left、right、top、bottom、diagonal）に書き、線の無い辺は空の要素にする
-/// （Excel が書く形）。色の無い辺は `<color>` を書かない（自動の色）。
-fn border_xml(p : String, b : @core.Border) -> String {
-  "<\{p}border>" + border_sides(p, b) + "<\{p}diagonal/></\{p}border>"
-}
-
-///|
-/// 色の要素の属性（`rgb="FFRRGGBB"` など）。
-fn color_attrs(c : @core.Color) -> String {
-  match c {
-    Auto => "auto=\"1\""
-    Rgb(v) => "rgb=\"\{@core.argb_hex(v)}\""
-    Indexed(n) => "indexed=\"\{n}\""
-    Theme(t, tint) =>
-      if tint == 0.0 {
-        "theme=\"\{t}\""
-      } else {
-        "theme=\"\{t}\" tint=\"\{tint}\""
-      }
-  }
-}
-
-///|
-/// 足す `<alignment>` の属性（先頭に空白を付ける）。横の揃えが標準で折り返さなければ空。
-fn alignment_attrs(f : @core.CellFormat) -> String {
-  (match horizontal_attr(f.horizontal) {
-    Some(h) => " horizontal=\"\{h}\""
-    None => ""
-  }) +
-  (if f.wrap { " wrapText=\"1\"" } else { "" })
-}
-
-///|
-/// 横の揃えの属性の値。General は書かないので None。
-fn horizontal_attr(h : @core.HAlign) -> String? {
-  match h {
-    General => None
-    Left => Some("left")
-    Center => Some("center")
-    Right => Some("right")
-    Fill => Some("fill")
-    Justify => Some("justify")
-    CenterContinuous => Some("centerContinuous")
-    Distributed => Some("distributed")
-  }
 }
 
 ///|
@@ -1778,21 +1077,6 @@ fn remove_calc_chain(
 }
 
 ///|
-/// 部品の根の直下の子のうち、pick に当たるものを消す。
-fn remove_children(
-  archive : Overlay,
-  part : String,
-  pick : (TopChild) -> Bool,
-) -> Unit raise XlsxError {
-  let (bom, src) = part_text(archive, part)
-  let top = top_level(part, src)
-  let edits = top.children.filter(pick).map(c => (c.span.start, c.span.end, ""))
-  if !edits.is_empty() {
-    put_text(archive, part, bom, apply_edits(src, edits))
-  }
-}
-
-///|
 /// workbook.xml の calcPr に fullCalcOnLoad="1" を立てる。calcPr が無ければ、スキーマの順の位置に足す。
 fn set_full_calc_on_load(
   archive : Overlay,
@@ -1800,16 +1084,16 @@ fn set_full_calc_on_load(
 ) -> Unit raise XlsxError {
   let (bom, src) = part_text(archive, part)
   let top = top_level(part, src)
-  let edit = match top.children.search_by(c => c.name == "calcPr") {
+  let edit : TextEdit = match top.children.search_by(c => c.name == "calcPr") {
     Some(i) => {
       let c = top.children[i]
-      (
-        c.span.start,
-        c.span.tag_end,
-        start_tag(part, src.slice(c.span.start, c.span.tag_end), [
+      {
+        start: c.span.start,
+        end: c.span.tag_end,
+        text: start_tag(part, src.slice(c.span.start, c.span.tag_end), [
           ("fullCalcOnLoad", Some("1")),
         ]),
-      )
+      }
     }
     None => {
       // CT_Workbook で calcPr より後に来る子
@@ -1821,7 +1105,11 @@ fn set_full_calc_on_load(
         Some(i) => top.children[i].span.start
         None => top.root.close.unwrap_or(top.root.tag_end)
       }
-      (at, at, "<\{prefix_of(top.root_name)}calcPr fullCalcOnLoad=\"1\"/>")
+      {
+        start: at,
+        end: at,
+        text: "<\{prefix_of(top.root_name)}calcPr fullCalcOnLoad=\"1\"/>",
+      }
     }
   }
   put_text(archive, part, bom, apply_edits(src, [edit]))
@@ -1843,7 +1131,7 @@ let after_merge_cells : Array[String] = [
 fn merges_rewrite(
   part : String,
   layout : SheetLayout,
-  all : Array[(Int32, Int32, String)],
+  all : Array[TextEdit],
   merges : Array[@core.Range],
 ) -> Unit raise XlsxError {
   let src = layout.src
@@ -1852,11 +1140,16 @@ fn merges_rewrite(
   match top.children.search_by(c => c.name == "mergeCells") {
     Some(i) => {
       let span = top.children[i].span
-      if all.search_by(e => e.0 == span.start && e.1 == span.end) is Some(j) {
+      if all.search_by(e => e.start == span.start && e.end == span.end)
+        is Some(j) {
         all.remove(j) |> ignore
       }
       let tag = src.slice(span.start, span.tag_end)
-      all.push((span.start, span.end, merge_cells_text(part, tag, merges, p)))
+      all.push({
+        start: span.start,
+        end: span.end,
+        text: merge_cells_text(part, tag, merges, p),
+      })
     }
     None => {
       if merges.is_empty() {
@@ -1871,187 +1164,13 @@ fn merges_rewrite(
             None => raise fail(part, "no sheetData")
           }
       }
-      all.push((at, at, merge_cells_text(part, "<\{p}mergeCells>", merges, p)))
+      all.push({
+        start: at,
+        end: at,
+        text: merge_cells_text(part, "<\{p}mergeCells>", merges, p),
+      })
     }
   }
-}
-
-///|
-/// `<cols>` を、今の列の情報 cols に書き直す編集を all に入れる。行と列の編集で part_edits が `<cols>` を書き直していれば、
-/// その文字を元にする（all のその編集を置き換える）。
-/// 各 `<col>` は、元の `<col>` のうちその範囲の始まりを含むものを写し、範囲と幅と隠れだけを替える。元の `<col>` と幅と隠れのほか
-/// （書式、グループ）が違う範囲と、元の `<col>` の無い列で幅と隠れのほかを持つ範囲は書けないので断る。
-fn cols_rewrite(
-  part : String,
-  layout : SheetLayout,
-  all : Array[(Int32, Int32, String)],
-  cols : Array[@core.ColumnInfo],
-) -> Unit raise XlsxError {
-  let src = layout.src
-  let top = top_level(part, src)
-  let p = layout.prefix
-  // 元にする <cols> の文字と、置き換える位置
-  let (start, end, base) = match top.children.search_by(c => c.name == "cols") {
-    Some(i) => {
-      let span = top.children[i].span
-      let text = match
-        all.search_by(e => e.0 == span.start && e.1 == span.end) {
-        Some(j) => all.remove(j).2
-        None => src.slice(span.start, span.end)
-      }
-      (span.start, span.end, text)
-    }
-    None => {
-      // CT_Worksheet で cols は sheetData の直前
-      guard top.children.search_by(c => c.name == "sheetData") is Some(i) else {
-        raise fail(part, "no sheetData")
-      }
-      let at = top.children[i].span.start
-      (at, at, "")
-    }
-  }
-  let sources = if base == "" {
-    []
-  } else {
-    element_of(part, base)
-    .elements()
-    .filter(c => local_name(c.name) == "col")
-    .collect()
-  }
-  let infos = sources.map(c => read_col(part, c))
-  let out = StringBuilder()
-  for c in cols {
-    match infos.search_by(i => i.min <= c.min && c.min <= i.max) {
-      Some(k) => {
-        let src_info = infos[k]
-        let e = element_of(part, sources[k].to_string())
-        // 書式とグループ。列の削除を元に戻すと、足し直した列が左の列から写した書式とグループを、消した列のものに戻す
-        if c.style != src_info.style {
-          match c.style {
-            Some(n) => set_attr(part, e, "style", n.to_string())
-            None => e.remove_attr("style") |> ignore
-          }
-        }
-        if c.outline_level != src_info.outline_level {
-          if c.outline_level > 0 {
-            set_attr(part, e, "outlineLevel", c.outline_level.to_string())
-          } else {
-            e.remove_attr("outlineLevel") |> ignore
-          }
-        }
-        if c.collapsed != src_info.collapsed {
-          if c.collapsed {
-            set_attr(part, e, "collapsed", "1")
-          } else {
-            e.remove_attr("collapsed") |> ignore
-          }
-        }
-        set_attr(part, e, "min", (c.min + 1).to_string())
-        set_attr(part, e, "max", (c.max + 1).to_string())
-        if c.width != src_info.width {
-          match c.width {
-            Some(w) => {
-              set_attr(part, e, "width", number_text_plain(w))
-              set_attr(part, e, "customWidth", "1")
-            }
-            // 書式のある列を既定の幅に戻すと、width の無い <col> になる。ECMA-376 の CT_Col で width は省ける属性。
-            // FIXME: Excel がこの <col> をシートの既定の幅で描くかは、実機で確かめていない
-            None => {
-              e.remove_attr("width") |> ignore
-              e.remove_attr("customWidth") |> ignore
-            }
-          }
-        }
-        if c.hidden != src_info.hidden {
-          if c.hidden {
-            set_attr(part, e, "hidden", "1")
-          } else {
-            e.remove_attr("hidden") |> ignore
-          }
-        }
-        out.write_string(e.to_string())
-      }
-      None => {
-        // 幅の無い隠れた列は width を省く（省ける属性）
-        let width = match c.width {
-          Some(w) => " width=\"\{number_text_plain(w)}\" customWidth=\"1\""
-          None => ""
-        }
-        let style = match c.style {
-          Some(n) => " style=\"\{n}\""
-          None => ""
-        }
-        let hidden = if c.hidden { " hidden=\"1\"" } else { "" }
-        let level = if c.outline_level > 0 {
-          " outlineLevel=\"\{c.outline_level}\""
-        } else {
-          ""
-        }
-        let collapsed = if c.collapsed { " collapsed=\"1\"" } else { "" }
-        out.write_string(
-          "<\{p}col min=\"\{c.min + 1}\" max=\"\{c.max + 1}\"\{width}\{style}\{hidden}\{level}\{collapsed}/>",
-        )
-      }
-    }
-  }
-  let text = if cols.is_empty() {
-    ""
-  } else {
-    "<\{p}cols>" + out.to_string() + "</\{p}cols>"
-  }
-  all.push((start, end, text))
-}
-
-///|
-/// 足した条件付き書式の書式 `<dxf>`。子の順は font、numFmt、fill（CT_Dxf）。塗りは dxf の書き方に合わせて色を bgColor に書く。
-/// 表示の形式は番号を割り当てる要るので、足す dxf には書かない（呼ぶ側が断る）。
-fn dxf_xml(
-  part : String,
-  p : String,
-  d : @core.DiffFormat,
-) -> String raise XlsxError {
-  let out = StringBuilder()
-  out.write_string("<\{p}dxf>")
-  if d.bold is Some(_) || d.italic is Some(_) || d.font_color is Some(_) {
-    out.write_string("<\{p}font>")
-    match d.bold {
-      Some(true) => out.write_string("<\{p}b/>")
-      Some(false) => out.write_string("<\{p}b val=\"0\"/>")
-      None => ()
-    }
-    match d.italic {
-      Some(true) => out.write_string("<\{p}i/>")
-      Some(false) => out.write_string("<\{p}i val=\"0\"/>")
-      None => ()
-    }
-    if d.font_color is Some(c) {
-      out.write_string("<\{p}color \{color_attrs(c)}/>")
-    }
-    out.write_string("</\{p}font>")
-  }
-  if d.num_fmt is Some(_) {
-    raise fail(
-      part, "adding a conditional format with a number format is not supported",
-    )
-  }
-  match d.fill {
-    Some(Solid(c)) =>
-      out.write_string(
-        "<\{p}fill><\{p}patternFill><\{p}bgColor \{color_attrs(c)}/></\{p}patternFill></\{p}fill>",
-      )
-    Some(NoFill) =>
-      out.write_string(
-        "<\{p}fill><\{p}patternFill patternType=\"none\"/></\{p}fill>",
-      )
-    Some(Other(kind)) =>
-      raise fail(
-        part,
-        "adding a \{kind} fill to a conditional format is not supported",
-      )
-    None => ()
-  }
-  out.write_string("</\{p}dxf>")
-  out.to_string()
 }
 
 ///|

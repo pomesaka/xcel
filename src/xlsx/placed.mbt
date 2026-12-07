@@ -683,22 +683,6 @@ fn save_placed(
 }
 
 ///|
-/// 部品の文字に編集を当てて書く。編集が無ければ触らない。
-fn put_edits(
-  archive : Overlay,
-  name : String,
-  bom : Bool,
-  src : Src,
-  edits : Array[(Int32, Int32, String)],
-) -> Unit {
-  if edits.is_empty() {
-    return
-  }
-  edits.sort_by((x, y) => x.0.compare(y.0))
-  put_text(archive, name, bom, apply_edits(src, edits))
-}
-
-///|
 /// 要素とその子孫の ref の属性を、shift で移した範囲にする。変わったら true。
 fn shift_refs(
   name : String,
@@ -766,16 +750,14 @@ fn save_table(
   let moved = (i : Int32) => @core.filter_col_after(old, range, moves[:], i)
   let (bom, src) = part_text(archive, name)
   let top = top_level(name, src)
-  let edits : Array[(Int32, Int32, String)] = []
+  let edits : Array[TextEdit] = []
   if range != old {
     let tag = src.slice(top.root.start, top.root.tag_end)
-    edits.push(
-      (
-        top.root.start,
-        top.root.tag_end,
-        start_tag(name, tag, [("ref", Some(range.to_a1()))]),
-      ),
-    )
+    edits.push({
+      start: top.root.start,
+      end: top.root.tag_end,
+      text: start_tag(name, tag, [("ref", Some(range.to_a1()))]),
+    })
   }
   let shift = (r : @core.Range) => t.table.inner_after(range, r, moves[:])
   for c in top.children {
@@ -791,7 +773,7 @@ fn save_table(
           raise fail(name, "the range \{r.to_a1()} would be deleted")
         }
         if filter_columns_edit(name, slice, r, new, moves) is Some(text) {
-          edits.push((c.span.start, c.span.end, text))
+          edits.push({ start: c.span.start, end: c.span.end, text, })
         }
       }
       "sortState" => {
@@ -815,7 +797,11 @@ fn save_table(
           changed = true
         }
         if changed {
-          edits.push((c.span.start, c.span.end, e.to_string()))
+          edits.push({
+            start: c.span.start,
+            end: c.span.end,
+            text: e.to_string(),
+          })
         }
       }
       "tableColumns" => {
@@ -849,7 +835,11 @@ fn save_table(
           // モデルに無い表（読めずに warnings に出た表）は列の数を変えない（TablePlace::after が断る）。
           // 部品の列の並びと名前はそのままにし、式だけを書き直す
           if formulas_changed {
-            edits.push((c.span.start, c.span.end, e.to_string()))
+            edits.push({
+              start: c.span.start,
+              end: c.span.end,
+              text: e.to_string(),
+            })
           }
           continue
         }
@@ -891,7 +881,11 @@ fn save_table(
           e.children.clear()
           e.children.append(out)
           set_attr(name, e, "count", width.to_string())
-          edits.push((c.span.start, c.span.end, e.to_string()))
+          edits.push({
+            start: c.span.start,
+            end: c.span.end,
+            text: e.to_string(),
+          })
         }
       }
       _ => ()
@@ -947,7 +941,7 @@ fn save_notes(
   if n.comments is Some(name) {
     let (bom, src) = part_text(archive, name)
     let top = top_level(name, src)
-    let edits = []
+    let edits : Array[TextEdit] = []
     for c in top.children {
       guard c.name == "commentList" else { continue }
       let e = element_of(name, src.slice(c.span.start, c.span.end))
@@ -973,7 +967,11 @@ fn save_notes(
         !(node is Element(x) && gone.iter().any(g => physical_equal(g, x)))
       })
       if changed {
-        edits.push((c.span.start, c.span.end, e.to_string()))
+        edits.push({
+          start: c.span.start,
+          end: c.span.end,
+          text: e.to_string(),
+        })
       }
     }
     put_edits(archive, name, bom, src, edits)
@@ -982,7 +980,7 @@ fn save_notes(
   if n.threaded is Some(name) {
     let (bom, src) = part_text(archive, name)
     let top = top_level(name, src)
-    let edits = []
+    let edits : Array[TextEdit] = []
     for c in top.children {
       guard c.name == "threadedComment" &&
         c.attrs.get("ref") is Some(r) &&
@@ -990,16 +988,14 @@ fn save_notes(
         continue
       }
       match @core.cell_after(moves[:], at.start) {
-        None => edits.push((c.span.start, c.span.end, ""))
+        None => edits.push({ start: c.span.start, end: c.span.end, text: "", })
         Some(to) if to != at.start => {
           let tag = src.slice(c.span.start, c.span.tag_end)
-          edits.push(
-            (
-              c.span.start,
-              c.span.tag_end,
-              start_tag(name, tag, [("ref", Some(to.to_a1()))]),
-            ),
-          )
+          edits.push({
+            start: c.span.start,
+            end: c.span.tag_end,
+            text: start_tag(name, tag, [("ref", Some(to.to_a1()))]),
+          })
         }
         Some(_) => ()
       }
@@ -1016,18 +1012,18 @@ fn save_vml(
   moves : Array[@core.LineEdit],
 ) -> Unit raise XlsxError {
   let (bom, src) = part_text(archive, name)
-  let edits = []
+  let edits : Array[TextEdit] = []
   for s in vml_shapes(name, src) {
     guard s.note is Some((row, col)) else { continue }
     let (start, end) = s.span
     match @core.cell_after(moves[:], { row, col, }) {
-      None => edits.push((start, end, ""))
+      None => edits.push({ start, end, text: "", })
       Some(to) if to.row != row || to.col != col => {
         let body = src.sub(start, end)
-        let inner : Array[(Int32, Int32, String)] = []
+        let inner : Array[TextEdit] = []
         let put = (tag : String, text : String) => {
           if vml_text_span(body, tag) is Some((a, b)) {
-            inner.push((a, b, text))
+            inner.push({ start: a, end: b, text, })
           }
         }
         put("x:Row", to.row.to_string())
@@ -1039,10 +1035,10 @@ fn save_vml(
             to.row - row,
             to.col - col,
           )
-          inner.push((a, b, anchor))
+          inner.push({ start: a, end: b, text: anchor, })
         }
-        inner.sort_by((x, y) => x.0.compare(y.0))
-        edits.push((start, end, apply_edits(body, inner)))
+        sort_edits(inner)
+        edits.push({ start, end, text: apply_edits(body, inner), })
       }
       Some(_) => ()
     }
@@ -1097,7 +1093,7 @@ fn save_drawing(
   let name = d.part
   let (bom, src) = part_text(archive, name)
   let top = top_level(name, src)
-  let edits = []
+  let edits : Array[TextEdit] = []
   let mut k = 0
   for c in top.children {
     guard c.name == "twoCellAnchor" ||
@@ -1133,7 +1129,7 @@ fn save_drawing(
       OneCell(from~, to=None) => write("from", from)
       Absolute => ()
     }
-    edits.push((c.span.start, c.span.end, e.to_string()))
+    edits.push({ start: c.span.start, end: c.span.end, text: e.to_string(), })
   }
   put_edits(archive, name, bom, src, edits)
 }

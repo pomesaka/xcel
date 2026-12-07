@@ -85,15 +85,15 @@ test "値が入力規則に合うか" {
     (Whole(Between("1", "10")), Number(5.0), Ok(true)),
     (Whole(Between("1", "10")), Number(5.5), Ok(false)),
     (Whole(Between("1", "10")), Text("5"), Ok(false)),
-    (Decimal(GreaterThan("0")), Number(0.5), Ok(true)),
-    (Decimal(GreaterThan("0")), Number(0.0), Ok(false)),
-    (Decimal(GreaterThan("X")), Number(1.0), Err("未実装の関数")),
-    (Decimal(Equal("NA")), Number(1.0), Ok(false)),
-    (Date(GreaterThanOrEqual("45292")), Number(45292.0), Ok(true)),
-    (Time(LessThan("0.5")), Number(0.75), Ok(false)),
-    (TextLength(LessThanOrEqual("3")), Text("abc"), Ok(true)),
-    (TextLength(LessThanOrEqual("3")), Text("abcd"), Ok(false)),
-    (TextLength(Equal("4")), Number(1234.0), Ok(true)), // 数は表示の文字の長さ
+    (Decimal(Op(Gt, "0")), Number(0.5), Ok(true)),
+    (Decimal(Op(Gt, "0")), Number(0.0), Ok(false)),
+    (Decimal(Op(Gt, "X")), Number(1.0), Err("未実装の関数")),
+    (Decimal(Op(Eq, "NA")), Number(1.0), Ok(false)),
+    (Date(Op(Ge, "45292")), Number(45292.0), Ok(true)),
+    (Time(Op(Lt, "0.5")), Number(0.75), Ok(false)),
+    (TextLength(Op(Le, "3")), Text("abc"), Ok(true)),
+    (TextLength(Op(Le, "3")), Text("abcd"), Ok(false)),
+    (TextLength(Op(Eq, "4")), Number(1234.0), Ok(true)), // 数は表示の文字の長さ
     (Custom("IS1"), Text("x"), Ok(false)), // B2 は基準 B2 から 0 列
     (Custom("X"), Text("x"), Err("未実装の関数")),
   ]
@@ -110,7 +110,7 @@ test "空の値は allow_blank のとおり" {
   let cases = [(true, true), (false, false)]
   for case in cases {
     let (allow, want) = case
-    let v = dv(Whole(Equal("1")), allow_blank=allow)
+    let v = dv(Whole(Op(Eq, "1")), allow_blank=allow)
     assert_eq(v.accepts(Empty, cref("B2"), vev), Ok(want))
   }
 }

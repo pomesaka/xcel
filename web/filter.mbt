@@ -253,7 +253,7 @@ fn criterion_of_form(
       let conds : Array[@core.FilterCond] = []
       for it in items {
         guard it is Array([String(op_name), String(value)]) &&
-          @core.FilterOp::parse(op_name) is Some(op) else {
+          @core.CmpOp::parse(op_name) is Some(op) else {
           return Err("比べる条件が読めない")
         }
         conds.push({ op, value: value.trim().to_owned(), })

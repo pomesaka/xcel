@@ -43,13 +43,9 @@ test "条件付き書式: 範囲、種類、比べ方、優先、止める、差
       "<formula>1</formula><formula>5</formula>",
       NotBetween("1", "5"),
     ),
-    ("equal", "<formula>\"a\"</formula>", Equal("\"a\"")),
-    ("greaterThan", "<formula>0</formula>", GreaterThan("0")),
-    (
-      "lessThanOrEqual",
-      "<formula>TODAY()</formula>",
-      LessThanOrEqual("TODAY()"),
-    ),
+    ("equal", "<formula>\"a\"</formula>", Op(Eq, "\"a\"")),
+    ("greaterThan", "<formula>0</formula>", Op(Gt, "0")),
+    ("lessThanOrEqual", "<formula>TODAY()</formula>", Op(Le, "TODAY()")),
   ]
   for c in cell_is {
     let got = cf_of(
@@ -96,19 +92,19 @@ test "入力規則: 種類と比べ方" {
     ),
     (
       "<dataValidation type=\"decimal\" operator=\"greaterThan\" sqref=\"A1\"><formula1>0.5</formula1></dataValidation>",
-      Decimal(GreaterThan("0.5")),
+      Decimal(Op(Gt, "0.5")),
     ),
     (
       "<dataValidation type=\"date\" operator=\"lessThan\" sqref=\"A1\"><formula1>TODAY()</formula1></dataValidation>",
-      Date(LessThan("TODAY()")),
+      Date(Op(Lt, "TODAY()")),
     ),
     (
       "<dataValidation type=\"time\" operator=\"equal\" sqref=\"A1\"><formula1>0.5</formula1></dataValidation>",
-      Time(Equal("0.5")),
+      Time(Op(Eq, "0.5")),
     ),
     (
       "<dataValidation type=\"textLength\" operator=\"lessThanOrEqual\" sqref=\"A1\"><formula1>10</formula1></dataValidation>",
-      TextLength(LessThanOrEqual("10")),
+      TextLength(Op(Le, "10")),
     ),
   ]
   for c in cases {

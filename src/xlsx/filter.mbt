@@ -49,8 +49,8 @@ fn filter_criterion(fc : @xml.Element) -> @core.FilterCriterion {
       for f in c.elements() {
         guard local_name(f.name) == "customFilter" else { return kept }
         let op = match f.attr("operator") {
-          None => Some(@core.FilterOp::Equal)
-          Some(name) => @core.FilterOp::parse(name)
+          None => Some(@core.CmpOp::Eq)
+          Some(name) => @core.CmpOp::parse(name)
         }
         guard op is Some(op) else { return kept }
         conds.push({ op, value: f.attr("val").unwrap_or(""), })
@@ -102,11 +102,7 @@ fn criterion_text(
       let attrs = if all { " and=\"1\"" } else { "" }
       let items = conds
         .map(c => {
-          let op = if c.op is Equal {
-            ""
-          } else {
-            " operator=\"\{c.op.name()}\""
-          }
+          let op = if c.op is Eq { "" } else { " operator=\"\{c.op.name()}\"" }
           "<\{p}customFilter\{op} val=\"\{esc(c.value)}\"/>"
         })
         .join("")
@@ -132,7 +128,7 @@ let after_auto_filter : Array[String] = [
 fn auto_filter_rewrite(
   part : String,
   layout : SheetLayout,
-  all : Array[(Int32, Int32, String)],
+  all : Array[TextEdit],
   filter : @core.AutoFilter?,
 ) -> Unit raise XlsxError {
   let src = layout.src
@@ -146,7 +142,7 @@ fn auto_filter_rewrite(
         None => ""
         Some(af) => auto_filter_text(part, Some(text), af, p)
       }
-      all.push((span.start, span.end, new))
+      all.push({ start: span.start, end: span.end, text: new, })
     }
     None => {
       guard filter is Some(af) else { return }
@@ -159,7 +155,11 @@ fn auto_filter_rewrite(
             None => raise fail(part, "no sheetData")
           }
       }
-      all.push((at, at, auto_filter_text(part, None, af, p)))
+      all.push({
+        start: at,
+        end: at,
+        text: auto_filter_text(part, None, af, p),
+      })
     }
   }
 }

@@ -15,32 +15,20 @@ pub(all) enum NumFmtError {
 }
 
 ///|
-priv enum CompareOp {
-  Lt
-  Le
-  Gt
-  Ge
-  Eq
-  Ne
-}
-
-///|
 /// 節の条件。`[>=100]` なら { op: Ge, value: 100.0 }。
 priv struct SectionCondition {
-  op : CompareOp
+  op : CmpOp
   value : Double
 }
 
 ///|
 fn SectionCondition::matches(self : SectionCondition, x : Double) -> Bool {
-  match self.op {
-    Lt => x < self.value
-    Le => x <= self.value
-    Gt => x > self.value
-    Ge => x >= self.value
-    Eq => x == self.value
-    Ne => x != self.value
+  // x は NaN でない（NumFmt::format_number が先に #NUM! にする）。value は書式の文字の `nan` から NaN になりうる。
+  // Double::compare は NaN との比べで 0 を返すので、< と == で比べていたときと同じに、<> だけを当てる
+  if self.value.is_nan() {
+    return self.op is Ne
   }
+  self.op.holds(x.compare(self.value))
 }
 
 ///|
