@@ -298,19 +298,40 @@ pub fn Table::moves_calculated_base(
 
 ///|
 /// 表の中の範囲（オートフィルター、xlsx の sortState と sortCondition の ref）が移る先。new は表の範囲の編集の後。
-/// 行の端が表の境（表の最初の行、最初のデータの行、最後のデータの行、最後の行）にあれば、表の新しい境に合わせる。
-/// WHY: 表は集計の行の位置への挿入で伸び、最初のデータの行への挿入で見出しの下に行が入るが、range_after は
-/// 範囲の端への挿入で伸ばさない。中の範囲を range_after だけで動かすと、足した行が絞り込みと並べ替えの外に出る
+/// 決まりは inner_range_after。
 pub fn Table::inner_after(
   self : Table,
   new : Range,
   inner : Range,
   edits : ArrayView[LineEdit],
 ) -> Range? {
+  inner_range_after(
+    self.range,
+    new,
+    inner,
+    edits,
+    header_rows=self.header_rows,
+    totals_rows=self.totals_rows,
+  )
+}
+
+///|
+/// 見出しと集計の行を持つ範囲（表、シートのオートフィルター）の中の範囲が移る先。old と new は外の範囲の編集の前と後。
+/// 行の端が外の範囲の境（最初の行、最初のデータの行、最後のデータの行、最後の行）にあれば、新しい境に合わせる。
+/// ほかは range_after。シートのオートフィルターは見出し 1 行、集計の行なしで呼ぶ（xlsx の sortState）。
+/// WHY: 表は集計の行の位置への挿入で伸び、最初のデータの行への挿入で見出しの下に行が入るが、range_after は
+/// 範囲の端への挿入で伸ばさない。中の範囲を range_after だけで動かすと、足した行が絞り込みと並べ替えの外に出る
+pub fn inner_range_after(
+  old : Range,
+  new : Range,
+  inner : Range,
+  edits : ArrayView[LineEdit],
+  header_rows~ : Int32,
+  totals_rows~ : Int32,
+) -> Range? {
   guard range_after(edits, inner) is Some(base) else { return None }
-  let old = self.range
-  let data_first = (r : Range) => r.start.row + self.header_rows
-  let data_last = (r : Range) => r.end.row - self.totals_rows
+  let data_first = (r : Range) => r.start.row + header_rows
+  let data_last = (r : Range) => r.end.row - totals_rows
   let first = if inner.start.row == old.start.row {
     new.start.row
   } else if inner.start.row == data_first(old) {

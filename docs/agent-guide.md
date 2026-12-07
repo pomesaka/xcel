@@ -324,7 +324,7 @@ xcel table plan.xlsx --sheet WBS --header-rows 3 --range A3:F40 --as xwb \
 - 行の隠れが変わると、`SUBTOTAL`と`AGGREGATE`を計算し直す（「行と列を隠す」と同じ）。フィルターの範囲の中で隠れた行は、`SUBTOTAL`のどの番号でも数えない
 - 返事は `{"version", "sheet", "filter": フィルター | null, "rows": [{"at", "count", "hidden"}], "before": {"filter", "rows"}, "changed": 値の変わったセルの数, "circular"}`。`rows`は隠れを変えた行（0 から数える）の今の隠れ、`before.rows`は同じ行の前の隠れ。何も変わらなければ版は上がらない
 - フィルターの変更は`xcel changes`に入らない
-- 保存は`<autoFilter>`を書き直す。条件の変わらない`<filterColumn>`、解釈しない条件の列、`<sortState>`は元の文字のまま残す。定義された名前`_xlnm._FilterDatabase`は書き換えない
+- 保存は`<autoFilter>`を書き直す。条件の変わらない`<filterColumn>`と解釈しない条件の列は元の文字のまま残す。`<sortState>`（並べ替えの状態）も残すが、新しい範囲の外を指す並べ替えの条件は除く（条件が残らなければ`<sortState>`ごと）。行と列の挿入と削除では、`<sortState>`をフィルターと一緒にずらし、消えた列の条件を除く（開いたときからフィルターの外を指していた条件も、ずらして残す）。定義された名前`_xlnm._FilterDatabase`は書き換えない
 - HTTP は`POST /api/autofilter`。本文は`{"sheet", "filter": フィルター | null, "rows"?: [{"at", "count", "hidden"}], "expect"?: フィルター | null, "base"?}`。`rows`を書くと条件を当てずに、その隠れを置く。`expect`には、送る側が読んだ今のフィルターを書く（`kept`の列は`xml`を省いてよい）。今のフィルターと違えば 409 で断る。1つの列だけを直して送るとき、読んだ後にほかで変わった列の条件を上書きしないためだ。省けば比べない（CLI の`xcel filter`は条件を全部書いて置くので送らない）。元に戻すは、返事の`before`に`sheet`を足して送る（`kept`の列は、このときだけ書ける。`xml`の無い`kept`の列は、今のフィルターの同じ列の条件を使う）。変わったときは、返事と同じ data を`event: autofilter`で流す。値の変わったセルは流さないので、画面はシートの形と見えている塊を取り直す
 
 ## 行と列の挿入と削除
@@ -389,7 +389,7 @@ xcel table plan.xlsx --sheet WBS --header-rows 3 --range A3:F40 --as xwb \
 - 位置の変わる行が無ければ何も変えず、版を上げない（`undo`は`null`）
 - 返事は`{"version", "sheet", "range"（並べた行。見出しを除く）, "moved"（位置の変わった行の数）, "changed", "restored", "comments_moved", "circular", "undo"}`。`undo`は同じ口へ送ると元に戻る本文で、逆の並び（`rows`）と、`#REF!`にした式を書き戻す`restore`と、並べた後の版の`base`と`undoes`を持つ。元に戻すと、人とエージェントの変更の記録（`changes`）も並べ替えの前に戻す。その後に行の挿入、削除、移動、並べ替えがあれば 409 で断り、それを元に戻した後なら通る。セルの書き込みだけなら通り、書いたセルは行と一緒に戻る。その返事の`undo`を送るとやり直しになる
 - 番地のずれる編集なので、並べる前の版を`base`に付けた書き込みは 409 で断る。読み直してから書く
-- 保存は並べた後のセルを書く。並べ替えの条件（`sortState`）は書かない。オートフィルターに元からある`sortState`は元の文字のまま残るので、並べた後の並びと合わないことがある
+- 保存は並べた後のセルを書く。並べ替えの条件（`sortState`）は書かない。オートフィルターに元からある`sortState`は並べ替えでは書き換えないので、並べた後の並びと合わないことがある
 - HTTP は`POST /api/sort`。鍵で並べるなら`{"sheet", "range", "keys": [{"col": "B", "order": "asc"|"desc"}], "header"?, "case_sensitive"?, "base"?}`、並びを当てるなら`{"sheet", "range", "rows": [並べる前の行（1 から）...], "restore"?, "base"?}`（`rows[i]`は範囲の i 番目の行に来る行）。`restore`の形と検査は`POST /api/move`と同じ。SSE は`event: sort`（返事と同じ）
 - 画面は 1 つのセルから並べるとき、`GET /api/region?name=S&at=B3`で、そのセルを含み空の行と列で囲まれた範囲（斜めに接するセルもつなぐ）と、1 行目を見出しと推すかを読んでから並べる。返事は`{"range": "A1:D20", "header": true}`。見出しと推すのは、1 行目が式でない文字で埋まり、どれかの列で 2 行目が文字でない値か、1 行目と書式が違うとき。CLI の`sort`は範囲を省けない
 
