@@ -17,35 +17,35 @@ fn select_lines(
   let next : Selection = match axis {
     Rows =>
       {
-        cursor: (a, 0),
-        anchor: (a, 0),
-        corner: (b, sv.cols.count() - 1),
+        cursor: { row: a, col: 0, },
+        anchor: { row: a, col: 0, },
+        corner: { row: b, col: sv.cols.count() - 1, },
         tab_col: None,
       }
     Cols =>
       {
-        cursor: (0, a),
-        anchor: (0, a),
-        corner: (sv.rows.count() - 1, b),
+        cursor: { row: 0, col: a, },
+        anchor: { row: 0, col: a, },
+        corner: { row: sv.rows.count() - 1, col: b, },
         tab_col: None,
       }
   }
   // 見せるのは押した行（列）で、反対の向きはスクロールを動かさない（今の左上の番号）
-  let shown = match axis {
+  let shown : @core.CellRef = match axis {
     Rows =>
-      (
-        b,
-        hit_index(sv.cols, sv.freeze_cols, gutter_w, pos[0], gutter_w).unwrap_or(
+      {
+        row: b,
+        col: hit_index(sv.cols, sv.freeze_cols, gutter_w, pos[0], gutter_w).unwrap_or(
           0,
         ),
-      )
+      }
     Cols =>
-      (
-        hit_index(sv.rows, sv.freeze_rows, gutter_h, pos[1], gutter_h).unwrap_or(
+      {
+        row: hit_index(sv.rows, sv.freeze_rows, gutter_h, pos[1], gutter_h).unwrap_or(
           0,
         ),
-        b,
-      )
+        col: b,
+      }
   }
   apply_selection(app, sv, next, shown, load=true)
 }
@@ -254,11 +254,11 @@ fn on_menu_item(app : App, act : String) -> Unit {
     (Cells(m), "sort-asc" | "sort-desc") => {
       let filter = sv.filter.map(f => f.range())
       let desc = act == "sort-desc"
-      let col = app.sel.cursor.1
+      let col = app.sel.cursor.col
       match sort_target(m, filter) {
         Fixed(range, header~) =>
           send_sort(app, sv.name, range, col, desc, header)
-        Region => sort_region(app, sv, (m.r0, m.c0), col, desc)
+        Region => sort_region(app, sv, m.top_left(), col, desc)
       }
     }
     _ => ()
@@ -294,14 +294,14 @@ fn send_line_edit(
 fn sort_region(
   app : App,
   sv : SheetView,
-  at : (Int32, Int32),
+  at : @core.CellRef,
   col : Int32,
   descending : Bool,
 ) -> Unit {
   let url = "/api/region?name=" +
     encode_component(sv.name) +
     "&at=" +
-    address(at.0, at.1)
+    address(at.row, at.col)
   let seq = app.open_seq
   fetch_text(url, app.token, fn(status, body) {
     // 聞いている間に別のシートかブックを開いていたら、並べない
@@ -363,7 +363,7 @@ fn post_line(
 /// 行か列を丸ごと選んで広げるときの起点の番号（選んだ範囲の起点の角）。
 fn line_anchor(app : App, axis : @core.Axis) -> Int32 {
   match axis {
-    Rows => app.sel.anchor.0
-    Cols => app.sel.anchor.1
+    Rows => app.sel.anchor.row
+    Cols => app.sel.anchor.col
   }
 }

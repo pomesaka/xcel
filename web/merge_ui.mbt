@@ -15,7 +15,19 @@ fn merge_buttons(merges : Array[Merge], m : Merge) -> (Bool, Bool) {
 
 ///|
 fn core_range(m : Merge) -> @core.Range {
-  { start: { row: m.r0, col: m.c0, }, end: { row: m.r1, col: m.c1, }, }
+  { start: m.top_left(), end: m.bottom_right(), }
+}
+
+///|
+/// 範囲の左上のセル。
+fn Merge::top_left(self : Merge) -> @core.CellRef {
+  { row: self.r0, col: self.c0, }
+}
+
+///|
+/// 範囲の右下のセル。
+fn Merge::bottom_right(self : Merge) -> @core.CellRef {
+  { row: self.r1, col: self.c1, }
 }
 
 ///|
