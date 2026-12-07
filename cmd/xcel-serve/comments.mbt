@@ -68,7 +68,7 @@ async fn CommentHub::open(
 /// Comments::saved で名前と番地を揃えてからもう一度書く。
 async fn CommentHub::save(
   self : CommentHub,
-  unsaved : ArrayView[@comment.BookEdit],
+  unsaved : ArrayView[@core.BookEdit],
 ) -> Unit {
   guard self.book_path is Some(book) else { return }
   let path = comments_path(book)
