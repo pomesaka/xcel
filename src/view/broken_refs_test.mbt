@@ -129,3 +129,15 @@ test "broken_refs は名前の定義も見て、セル、名前の順に出し�
     { "name": "Bad", "formula": "Gone[#All]", "reason": "表 Gone が無い" },
   ])
 }
+
+///|
+test "broken_refs のセルは列より先に行の順に並ぶ" {
+  let wb = broken_book([("A10", "Nope[a]"), ("B9", "Sales[zz]")])
+  let got = @view.broken_refs(wb).map(b => {
+    match b.place {
+      Cell(_, at) => at.to_a1()
+      Name(n) => n
+    }
+  })
+  assert_eq(got, ["B9", "A10"])
+}
