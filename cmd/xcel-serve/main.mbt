@@ -113,9 +113,7 @@ async fn main {
     }
     // 書き手。画面は x-xcel-client で名乗り、CLI は名乗らない。書いたセルをどちらの変更の記録に入れるかと、版を上げる
     // event の data の client（画面が自分の書き込みか、ほかの書き手の書き込みかを見分ける）を、これだけで決める。
-    // WHY ヘッダーで受ける: 光らせる判定は、記録しない書き込み（書式、大きさなど）も含む全部の口に要る。本文の client は読まない
-    // FIXME: 本文の client（@view の SetBody、MoveBody、SortBody、FormatBody）は読まないので、口と本文をそろえる直しで
-    // src/view と web から消す
+    // WHY ヘッダーで受ける: 光らせる判定は、記録しない書き込み（書式、大きさなど）も含む全部の口に要る。本文には書き手を持たない
     let writer = Writer::of_header(req.headers.get("x-xcel-client"))
     if comment_route(state, comments, req, path, query, conn) {
       return

@@ -418,7 +418,6 @@ fn move_undo(
     } else {
       None
     },
-    client: "",
     base: Some(version),
     undoes: Some(version),
   }

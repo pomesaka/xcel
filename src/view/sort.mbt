@@ -2,17 +2,15 @@
 /// POST /api/sort の本文。画面、CLI、サーバーが、ここの関数で作って読む。
 /// 本文の JSON は 2 つの形のどちらか。
 /// - 鍵で並べる: {"sheet", "range": "A1:D20", "keys": [{"col": "B", "order": "asc"|"desc"}], "header"?: false,
-///   "case_sensitive"?: false, "client"?, "base"?}。header が真なら range の 1 行目を並べない
-/// - 並びを当てる（元に戻すとやり直し）: {"sheet", "range", "rows": [並べ替えの前の行（1 から）...], "restore"?, "client"?, "base"?}。
+///   "case_sensitive"?: false, "base"?}。header が真なら range の 1 行目を並べない
+/// - 並びを当てる（元に戻すとやり直し）: {"sheet", "range", "rows": [並べ替えの前の行（1 から）...], "restore"?, "base"?}。
 ///   rows[i] は range の i 番目の行に来る行。restore は並べた後に同じ版で書くセル（POST /api/move と同じ形）
-/// FIXME: サーバーは本文の client を読まない（書き手は x-xcel-client のヘッダーで決める）。cmd/xcel-serve/main.mbt の FIXME で消す
 #derive(Eq, Debug)
 pub(all) struct SortBody {
   sheet : String
   range : @core.Range
   how : SortHow
   restore : Array[(String, CellWrite)]
-  client : String
   base : Int32?
   /// 元に戻す本文なら、元に戻す並べ替えの版（その並べ替えの返事の version）。サーバーは、その並べ替えで控えた
   /// 変更の記録を書き戻す。元に戻す本文は返事の undo にサーバーが付ける
@@ -54,9 +52,6 @@ pub fn SortBody::to_json(self : SortBody) -> Json {
   }
   if !self.restore.is_empty() {
     o["restore"] = restore_to_json(self.restore)
-  }
-  if self.client != "" {
-    o["client"] = Json::string(self.client)
   }
   if self.base is Some(b) {
     o["base"] = Json::number(b.to_double())
@@ -163,10 +158,6 @@ pub fn parse_sort_body(j : Json) -> Result[SortBody, String] {
       "restore は rows（並びを当てる）と一緒にだけ書く",
     )
   }
-  let client = match o.get("client") {
-    Some(String(c)) => c
-    _ => ""
-  }
   let base = match o.get("base") {
     None | Some(Null) => None
     Some(_) =>
@@ -187,5 +178,5 @@ pub fn parse_sort_body(j : Json) -> Result[SortBody, String] {
           )
       }
   }
-  Ok({ sheet, range, how, restore, client, base, undoes, })
+  Ok({ sheet, range, how, restore, base, undoes, })
 }

@@ -275,21 +275,21 @@ test "revert_body: 1 つのシートのセルだけの書き込みを、before �
       "2 セル",
       w(None, [cell("S", "A2"), cell("S", "B2")]),
       Some(
-        "{\"sheet\":\"S\",\"cells\":[{\"at\":\"A2\",\"value\":null,\"expect\":{\"formula\":\"A1+1\"}},{\"at\":\"B2\",\"value\":null,\"expect\":{\"formula\":\"A1+1\"}}],\"client\":\"me\"}",
+        "{\"sheet\":\"S\",\"cells\":[{\"at\":\"A2\",\"value\":null,\"expect\":{\"formula\":\"A1+1\"}},{\"at\":\"B2\",\"value\":null,\"expect\":{\"formula\":\"A1+1\"}}]}",
       ),
     ),
     (
       "前が普通の式は normal で書き戻す",
       w(None, [with_before("S", "A2", Formula("B1", Normal))]),
       Some(
-        "{\"sheet\":\"S\",\"cells\":[{\"at\":\"A2\",\"formula\":\"B1\",\"kind\":\"normal\",\"expect\":{\"formula\":\"A1+1\"}}],\"client\":\"me\"}",
+        "{\"sheet\":\"S\",\"cells\":[{\"at\":\"A2\",\"formula\":\"B1\",\"kind\":\"normal\",\"expect\":{\"formula\":\"A1+1\"}}]}",
       ),
     ),
     (
       "前がこぼれる式は spill で書き戻す",
       w(None, [with_before("S", "A2", Formula("B1:B3", Spill))]),
       Some(
-        "{\"sheet\":\"S\",\"cells\":[{\"at\":\"A2\",\"formula\":\"B1:B3\",\"kind\":\"spill\",\"expect\":{\"formula\":\"A1+1\"}}],\"client\":\"me\"}",
+        "{\"sheet\":\"S\",\"cells\":[{\"at\":\"A2\",\"formula\":\"B1:B3\",\"kind\":\"spill\",\"expect\":{\"formula\":\"A1+1\"}}]}",
       ),
     ),
     (
@@ -341,11 +341,7 @@ test "revert_body: 1 つのシートのセルだけの書き込みを、before �
     ),
   ]
   for c in cases {
-    assert_eq(
-      c.1.revert_body("me").map(b => b.to_json().stringify()),
-      c.2,
-      msg=c.0,
-    )
+    assert_eq(c.1.revert_body().map(b => b.to_json().stringify()), c.2, msg=c.0)
   }
 }
 

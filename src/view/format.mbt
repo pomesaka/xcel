@@ -5,7 +5,6 @@ pub let cell_write_limit : Int32 = 65536
 
 ///|
 /// POST /api/format の本文。書式を当てるか、元に戻すかのどちらか。base は /api/set と同じ。
-/// FIXME: サーバーは本文の client を読まない（書き手は x-xcel-client のヘッダーで決める）。cmd/xcel-serve/main.mbt の FIXME で消す
 #derive(Eq, Debug)
 pub(all) enum FormatBody {
   /// `{"sheet", "range", "num_fmt"?（書式の文字か番号）, "bold"?, "fill"?, "align"?, "wrap"?, "border"?, "line"?}`。
@@ -16,16 +15,10 @@ pub(all) enum FormatBody {
     range~ : @core.Range,
     patch~ : @core.FormatPatch,
     border~ : @core.RangeBorder?,
-    client~ : String,
     base~ : Int32?,
   )
   /// `{"sheet", "restore": [{"at", "style", "expect"}]}`。今の書式の番号が expect のセルだけを style に戻す
-  Restore(
-    sheet~ : String,
-    items~ : Array[StyleRestore],
-    client~ : String,
-    base~ : Int32?,
-  )
+  Restore(sheet~ : String, items~ : Array[StyleRestore], base~ : Int32?)
 }
 
 ///|
@@ -71,10 +64,6 @@ pub fn parse_format_body(j : Json) -> Result[FormatBody, String] {
   guard o.get("sheet") is Some(String(sheet)) else {
     return Err("sheet にシートの名前を書く")
   }
-  let client = match o.get("client") {
-    Some(String(c)) => c
-    _ => ""
-  }
   let base = match o.get("base") {
     None | Some(Null) => None
     Some(_) =>
@@ -118,7 +107,7 @@ pub fn parse_format_body(j : Json) -> Result[FormatBody, String] {
         seen.set((at.row, at.col), true)
         items.push({ at, style, expect, })
       }
-      Ok(Restore(sheet~, items~, client~, base~))
+      Ok(Restore(sheet~, items~, base~))
     }
     (Some(_), None) => Err("restore は配列で書く")
     (None, Some(String(r))) => {
@@ -214,7 +203,6 @@ pub fn parse_format_body(j : Json) -> Result[FormatBody, String] {
           range~,
           patch={ num_fmt, bold, fill, horizontal, wrap, },
           border~,
-          client~,
           base~,
         ),
       )
@@ -305,14 +293,10 @@ pub fn parse_range_border(
 /// 本文の JSON。parse_format_body と対にする（CLI と画面が送る形）。
 pub fn FormatBody::to_json(self : FormatBody) -> Json {
   let o : Map[String, Json] = Map([])
-  let (sheet, client, base) = match self {
-    Apply(sheet~, client~, base~, ..) | Restore(sheet~, client~, base~, ..) =>
-      (sheet, client, base)
+  let (sheet, base) = match self {
+    Apply(sheet~, base~, ..) | Restore(sheet~, base~, ..) => (sheet, base)
   }
   o["sheet"] = Json::string(sheet)
-  if client != "" {
-    o["client"] = Json::string(client)
-  }
   if base is Some(b) {
     o["base"] = Json::number(b.to_double())
   }

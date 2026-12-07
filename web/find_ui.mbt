@@ -241,7 +241,6 @@ fn replace_one(app : App) -> Unit {
     let body : @view.SetBody = {
       sheet: sv.name,
       cells,
-      client: app.client,
       base: Some(app.version),
       undoes: None,
     }
@@ -284,7 +283,6 @@ fn replace_all(app : App) -> Unit {
         let body : @view.SetBody = {
           sheet: sv.name,
           cells,
-          client: app.client,
           base: Some(app.version),
           undoes: None,
         }

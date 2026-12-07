@@ -447,7 +447,6 @@ fn clear_range(app : App, sv : SheetView) -> Unit {
   let body : @view.SetBody = {
     sheet: sv.name,
     cells,
-    client: app.client,
     base: Some(app.version),
     undoes: None,
   }
@@ -478,7 +477,6 @@ fn write_entry(
     sheet,
     at,
     input,
-    app.client,
     app.version,
     clash.map(c => c.clash.commit_expect()),
   )
@@ -739,7 +737,7 @@ fn revert(app : App, undo : Bool) -> Unit {
     )
     return
   }
-  send_step(app, step.api(), revert_request(step, app.client), push, fn() {
+  send_step(app, step.api(), revert_request(step), push, fn() {
     list.push(step)
   })
 }
@@ -772,7 +770,7 @@ fn revert_fitted(
         send_step(
           app,
           SetApi,
-          revert_request(plain, app.client),
+          revert_request(plain),
           back => push(attach(back, next)),
           fn() {
             keep(plain)
@@ -788,7 +786,7 @@ fn revert_fitted(
     send_step(
       app,
       SetApi,
-      revert_request(plain, app.client),
+      revert_request(plain),
       back => {
         send_lines(
           app,

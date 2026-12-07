@@ -208,7 +208,7 @@ pub fn ref_insert_point(String, Int32) -> Bool
 
 pub fn resolve_keyed_cells(@core.Workbook, @json.Json) -> Result[@json.Json, String]
 
-pub fn revert_body(String, Array[Written], String, version~ : Int32?) -> SetBody
+pub fn revert_body(String, Array[Written], version~ : Int32?) -> SetBody
 
 pub fn row_number_json(Int32) -> @json.Json
 
@@ -461,8 +461,8 @@ pub fn FlatValue::key_text(Self) -> String
 
 #derive(Eq, @debug.Debug)
 pub(all) enum FormatBody {
-  Apply(sheet~ : String, range~ : @core.Range, patch~ : @core.FormatPatch, border~ : @core.RangeBorder?, client~ : String, base~ : Int32?)
-  Restore(sheet~ : String, items~ : Array[StyleRestore], client~ : String, base~ : Int32?)
+  Apply(sheet~ : String, range~ : @core.Range, patch~ : @core.FormatPatch, border~ : @core.RangeBorder?, base~ : Int32?)
+  Restore(sheet~ : String, items~ : Array[StyleRestore], base~ : Int32?)
 }
 pub fn FormatBody::to_json(Self) -> @json.Json
 
@@ -585,7 +585,6 @@ pub(all) struct MoveBody {
   restore : Array[(String, CellWrite)]
   expect : Array[(@core.CellRef, Entry)]?
   moved : Int32?
-  client : String
   base : Int32?
   undoes : Int32?
 }
@@ -678,7 +677,6 @@ pub(all) enum RuleOp {
 pub(all) struct SetBody {
   sheet : String
   cells : Array[CellWrite]
-  client : String
   base : Int32?
   undoes : Int32?
 }
@@ -724,7 +722,6 @@ pub(all) struct SortBody {
   range : @core.Range
   how : SortHow
   restore : Array[(String, CellWrite)]
-  client : String
   base : Int32?
   undoes : Int32?
 }

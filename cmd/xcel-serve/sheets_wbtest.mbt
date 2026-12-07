@@ -208,13 +208,19 @@ test "人の変更の記録と人が消した行（removed）は、名前を変�
   let hub = @comment.Comments::new()
   assert_eq(
     send(
-      s, e, "{\"sheet\":\"Zeta\",\"client\":\"w\",\"cells\":[{\"at\":\"A1\",\"value\":5}]}",
+      s,
+      e,
+      "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"A1\",\"value\":5}]}",
+      writer=Human(client="w"),
     ).0,
     200,
   )
   assert_eq(
     send(
-      s, e, "{\"sheet\":\"Alpha\",\"client\":\"w\",\"cells\":[{\"at\":\"C3\",\"value\":5}]}",
+      s,
+      e,
+      "{\"sheet\":\"Alpha\",\"cells\":[{\"at\":\"C3\",\"value\":5}]}",
+      writer=Human(client="w"),
     ).0,
     200,
   )
