@@ -65,6 +65,8 @@ pub fn parse_argb_hex(StringView) -> UInt32?
 
 pub fn parse_list_literal(String) -> Array[String]?
 
+pub let plain_row_info : RowInfo
+
 pub fn range_after(ArrayView[LineEdit], Range) -> Range?
 
 pub fn range_before(ArrayView[LineEdit], Range) -> (Range, Bool)

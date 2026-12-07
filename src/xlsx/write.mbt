@@ -598,46 +598,13 @@ fn CellWriter::row(
   if rs.row != rs.from {
     line_edits.push(("r", Some((rs.row + 1).to_string())))
   }
-  let h = self.cur.row_height_kind(rs.row)
-  if h != self.orig.row_height_kind(rs.row) {
-    line_edits.push(("ht", h.map(h => number_text_plain(h.points()))))
-    line_edits.push(
-      (
-        "customHeight",
-        match h {
-          Some(Custom(_)) => Some("1")
-          _ => None
-        },
-      ),
-    )
-  }
-  let hidden = self.cur.row_hidden(rs.row)
-  if hidden != self.orig.row_hidden(rs.row) {
-    line_edits.push(("hidden", if hidden { Some("1") } else { None }))
-  }
-  // 書式とグループ。行の削除を元に戻すと、足し直した行が上の行から写した書式とグループを、消した行のものに戻す
-  let info = (i : @core.RowInfo?) => {
-    match i {
-      Some(i) => (i.style, i.outline_level, i.collapsed)
-      None => (None, 0, false)
-    }
-  }
-  let (style, level, collapsed) = info(self.cur.row_info(rs.row))
-  let (orig_style, orig_level, orig_collapsed) = info(
-    self.orig.row_info(rs.row),
+  // 高さ、隠れ、書式、グループ。行の削除を元に戻すと、足し直した行が上の行から写した書式とグループを、消した行のものに戻す
+  line_edits.append(
+    changed_attrs(
+      row_info_attrs(self.orig.row_info(rs.row)),
+      row_info_attrs(self.cur.row_info(rs.row)),
+    ),
   )
-  if style != orig_style {
-    line_edits.push(("s", style.map(n => n.to_string())))
-    line_edits.push(("customFormat", style.map(_ => "1")))
-  }
-  if level != orig_level {
-    line_edits.push(
-      ("outlineLevel", if level > 0 { Some(level.to_string()) } else { None }),
-    )
-  }
-  if collapsed != orig_collapsed {
-    line_edits.push(("collapsed", if collapsed { Some("1") } else { None }))
-  }
   let tag = if line_edits.is_empty() {
     tag
   } else {

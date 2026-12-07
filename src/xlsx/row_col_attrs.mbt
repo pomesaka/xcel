@@ -2,30 +2,102 @@
 /// 行（<row>）と列（<col>）の属性の書き方。
 
 ///|
-/// 新しく足す行の開始タグの属性。行の情報（高さ、隠す、書式、グループ）を写す。
-fn row_attrs(row : Int32, info : @core.RowInfo?) -> String {
+/// 属性の組の並び before から after への違い。違う組だけを、組の属性を全部そろえて返す（組は row_info_attrs、col_attrs）。
+/// None の属性は、書かない（あれば外す）
+fn changed_attrs(
+  before : Array[Array[(String, String?)]],
+  after : Array[Array[(String, String?)]],
+) -> Array[(String, String?)] {
+  let out = []
+  for i, group in after {
+    if before.get(i) != Some(group) {
+      out.append(group)
+    }
+  }
+  out
+}
+
+///|
+/// 属性の組を、開きタグに書く文字（先頭に空白）にする。
+fn attrs_text(groups : Array[Array[(String, String?)]]) -> String {
   let buf = StringBuilder()
-  buf.write_string(" r=\"\{row + 1}\"")
-  guard info is Some(i) else { return buf.to_string() }
-  if i.style is Some(s) {
-    buf.write_string(" s=\"\{s}\" customFormat=\"1\"")
-  }
-  match i.height {
-    Some(Custom(h)) =>
-      buf.write_string(" ht=\"\{number_text_plain(h)}\" customHeight=\"1\"")
-    Some(Fitted(h)) => buf.write_string(" ht=\"\{number_text_plain(h)}\"")
-    None => ()
-  }
-  if i.hidden {
-    buf.write_string(" hidden=\"1\"")
-  }
-  if i.outline_level > 0 {
-    buf.write_string(" outlineLevel=\"\{i.outline_level}\"")
-  }
-  if i.collapsed {
-    buf.write_string(" collapsed=\"1\"")
+  for group in groups {
+    for a in group {
+      if a.1 is Some(v) {
+        buf.write_string(" \{a.0}=\"\{v}\"")
+      }
+    }
   }
   buf.to_string()
+}
+
+///|
+/// 行の情報の属性（r と spans のほか）を、モデルの欄ごとの組で並べたもの。情報の無い行は、どの属性も持たない。
+/// ht と customHeight、s と customFormat は組。印だけを比べると、高さや書式を変えたときに印を書き落とす
+fn row_info_attrs(info : @core.RowInfo?) -> Array[Array[(String, String?)]] {
+  let i = info.unwrap_or(@core.plain_row_info)
+  [
+    [
+      ("s", i.style.map(n => n.to_string())),
+      ("customFormat", i.style.map(_ => "1")),
+    ],
+    [
+      ("ht", i.height.map(h => number_text_plain(h.points()))),
+      (
+        "customHeight",
+        if i.height is Some(Custom(_)) {
+          Some("1")
+        } else {
+          None
+        },
+      ),
+    ],
+    [("hidden", if i.hidden { Some("1") } else { None })],
+    [
+      (
+        "outlineLevel",
+        if i.outline_level > 0 {
+          Some(i.outline_level.to_string())
+        } else {
+          None
+        },
+      ),
+    ],
+    [("collapsed", if i.collapsed { Some("1") } else { None })],
+  ]
+}
+
+///|
+/// 列の情報の属性を、モデルの欄ごとの組で並べたもの。幅の無い列は width を省く（CT_Col で省ける属性）。
+/// width と customWidth は組。モデルは customWidth を持たないので、1 つずつ比べると幅を変えたときに印を書き落とす
+fn col_attrs(c : @core.ColumnInfo) -> Array[Array[(String, String?)]] {
+  [
+    [("min", Some((c.min + 1).to_string()))],
+    [("max", Some((c.max + 1).to_string()))],
+    [
+      ("width", c.width.map(number_text_plain)),
+      ("customWidth", c.width.map(_ => "1")),
+    ],
+    [("style", c.style.map(n => n.to_string()))],
+    [("hidden", if c.hidden { Some("1") } else { None })],
+    [
+      (
+        "outlineLevel",
+        if c.outline_level > 0 {
+          Some(c.outline_level.to_string())
+        } else {
+          None
+        },
+      ),
+    ],
+    [("collapsed", if c.collapsed { Some("1") } else { None })],
+  ]
+}
+
+///|
+/// 新しい `<row>` の属性の文字（先頭に空白）。
+fn row_attrs(row : Int32, info : @core.RowInfo?) -> String {
+  " r=\"\{row + 1}\"" + attrs_text(row_info_attrs(info))
 }
 
 ///|
@@ -41,8 +113,8 @@ fn number_text_plain(x : Double) -> String {
 ///|
 /// `<cols>` を、今の列の情報 cols に書き直す編集を all に入れる。行と列の編集で part_edits が `<cols>` を書き直していれば、
 /// その文字を元にする（all のその編集を置き換える）。
-/// 各 `<col>` は、元の `<col>` のうちその範囲の始まりを含むものを写し、範囲と幅と隠れだけを替える。元の `<col>` と幅と隠れのほか
-/// （書式、グループ）が違う範囲と、元の `<col>` の無い列で幅と隠れのほかを持つ範囲は書けないので断る。
+/// 各 `<col>` は、元の `<col>` のうちその範囲の始まりを含むものを写し、今の情報と違う属性の組だけを替える。
+/// 元の `<col>` の無い列は、今の情報から新しく描く。
 fn cols_rewrite(
   part : String,
   layout : SheetLayout,
@@ -85,75 +157,19 @@ fn cols_rewrite(
   for c in cols {
     match infos.search_by(i => i.min <= c.min && c.min <= i.max) {
       Some(k) => {
-        let src_info = infos[k]
         let e = element_of(part, sources[k].to_string())
-        // 書式とグループ。列の削除を元に戻すと、足し直した列が左の列から写した書式とグループを、消した列のものに戻す
-        if c.style != src_info.style {
-          match c.style {
-            Some(n) => set_attr(part, e, "style", n.to_string())
-            None => e.remove_attr("style") |> ignore
-          }
-        }
-        if c.outline_level != src_info.outline_level {
-          if c.outline_level > 0 {
-            set_attr(part, e, "outlineLevel", c.outline_level.to_string())
-          } else {
-            e.remove_attr("outlineLevel") |> ignore
-          }
-        }
-        if c.collapsed != src_info.collapsed {
-          if c.collapsed {
-            set_attr(part, e, "collapsed", "1")
-          } else {
-            e.remove_attr("collapsed") |> ignore
-          }
-        }
-        set_attr(part, e, "min", (c.min + 1).to_string())
-        set_attr(part, e, "max", (c.max + 1).to_string())
-        if c.width != src_info.width {
-          match c.width {
-            Some(w) => {
-              set_attr(part, e, "width", number_text_plain(w))
-              set_attr(part, e, "customWidth", "1")
-            }
-            // 書式のある列を既定の幅に戻すと、width の無い <col> になる。ECMA-376 の CT_Col で width は省ける属性。
-            // FIXME: Excel がこの <col> をシートの既定の幅で描くかは、実機で確かめていない
-            None => {
-              e.remove_attr("width") |> ignore
-              e.remove_attr("customWidth") |> ignore
-            }
-          }
-        }
-        if c.hidden != src_info.hidden {
-          if c.hidden {
-            set_attr(part, e, "hidden", "1")
-          } else {
-            e.remove_attr("hidden") |> ignore
+        // 列の削除を元に戻すと、足し直した列が左の列から写した書式とグループを、消した列のものに戻す。
+        // 書式のある列を既定の幅に戻すと、width の無い <col> になる
+        // FIXME: Excel が width の無い <col> をシートの既定の幅で描くかは、実機で確かめていない
+        for a in changed_attrs(col_attrs(infos[k]), col_attrs(c)) {
+          match a.1 {
+            Some(v) => set_attr(part, e, a.0, v)
+            None => e.remove_attr(a.0) |> ignore
           }
         }
         out.write_string(e.to_string())
       }
-      None => {
-        // 幅の無い隠れた列は width を省く（省ける属性）
-        let width = match c.width {
-          Some(w) => " width=\"\{number_text_plain(w)}\" customWidth=\"1\""
-          None => ""
-        }
-        let style = match c.style {
-          Some(n) => " style=\"\{n}\""
-          None => ""
-        }
-        let hidden = if c.hidden { " hidden=\"1\"" } else { "" }
-        let level = if c.outline_level > 0 {
-          " outlineLevel=\"\{c.outline_level}\""
-        } else {
-          ""
-        }
-        let collapsed = if c.collapsed { " collapsed=\"1\"" } else { "" }
-        out.write_string(
-          "<\{p}col min=\"\{c.min + 1}\" max=\"\{c.max + 1}\"\{width}\{style}\{hidden}\{level}\{collapsed}/>",
-        )
-      }
+      None => out.write_string("<\{p}col\{attrs_text(col_attrs(c))}/>")
     }
   }
   let text = if cols.is_empty() {
