@@ -307,16 +307,7 @@ fn eval_node(e : Expr, ctx : Ctx) -> Val {
           match span.resolve((ctx.env.sheet_names)()) {
             Some(sheets) => {
               let (s, t) = area_bounds(area)
-              Ref3d(sheets, {
-                start: {
-                  row: @cmp.minimum(s.row, t.row),
-                  col: @cmp.minimum(s.col, t.col),
-                },
-                end: {
-                  row: @cmp.maximum(s.row, t.row),
-                  col: @cmp.maximum(s.col, t.col),
-                },
-              })
+              Ref3d(sheets, @core.Range::spanning(s, t))
             }
             None => Scalar(Error(Ref))
           }
@@ -503,10 +494,7 @@ fn make_ref(
       name
     }
   }
-  Ref(sheet, {
-    start: { row: @cmp.minimum(s.row, t.row), col: @cmp.minimum(s.col, t.col), },
-    end: { row: @cmp.maximum(s.row, t.row), col: @cmp.maximum(s.col, t.col), },
-  })
+  Ref(sheet, @core.Range::spanning(s, t))
 }
 
 ///|

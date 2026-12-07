@@ -59,16 +59,7 @@ pub fn Expr::move_range(
       }
       Area(sheet, Cells(a, b)) => {
         let target = resolve(sheet)
-        let r = @core.Range::{
-          start: {
-            row: @cmp.minimum(a.row, b.row),
-            col: @cmp.minimum(a.col, b.col),
-          },
-          end: {
-            row: @cmp.maximum(a.row, b.row),
-            col: @cmp.maximum(a.col, b.col),
-          },
-        }
+        let r = @core.Range::spanning(a.to_cell_ref(), b.to_cell_ref())
         let ma = mv.moved(target, a.to_cell_ref())
         let mb = mv.moved(target, b.to_cell_ref())
         match (ma, mb) {
