@@ -130,7 +130,7 @@ pub fn Workbook::delete_lines(
   }
   let formulas = []
   for k, plan in plans {
-    for p in plan.formulas {
+    for p in plan.formulas() {
       if p.1.text != p.2 {
         formulas.push({
           sheet: self.sheets[k].name,

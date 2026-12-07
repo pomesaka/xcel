@@ -18,23 +18,15 @@ pub(all) struct SheetEditReport {
 }
 
 ///|
-/// 1 枚のシートの式（セル、条件付き書式、入力規則）を rewrite で書き換える。行は動かさない。
+/// 1 枚のシートの式（セル、条件付き書式、入力規則、表）を rewrite で書き換える。行は動かさない。
 /// 綴りの変わったセルを返す。読めない式があれば、シートを変えずに断る。
-/// 行の編集の計画（plan_line_edit）を、動かすシートの無い編集として使う。シートの名前は 1 文字以上なので、
-/// edited の "" はどのシートにも当たらず、edit は使われない。
 pub fn Sheet::rewrite_formulas(
   self : Sheet,
   rewrite : FormulaRewrite,
 ) -> Result[Array[CellRef], ModelError] {
-  let plan = self.plan_line_edit(
-    "",
-    Insert(axis=Rows, at=0, count=1, across=Whole),
-    rewrite,
-  ) catch {
-    EditRefused(e) => return Err(e)
-  }
+  let plan = self.plan_refs(rewrite) catch { EditRefused(e) => return Err(e) }
   let report = { rewritten: [], moved: [], shifted: [], }
-  self.commit_line_edit(plan, report)
+  self.commit_change(plan, report)
   Ok(report.rewritten.map(p => p.1))
 }
 
@@ -121,7 +113,7 @@ pub fn Workbook::apply_sheet_edit(
 
 ///|
 /// skip のほかの全部のシートの式と、定義された名前の式を rewrite で書き換える。どれかが読めなければ何も変えない。
-/// placed があれば、セルの式と表の式はそれで書く（plan_line_edit）。
+/// placed があれば、セルの式と表の式はそれで書く（plan_refs）。
 fn Workbook::rewrite_all(
   self : Workbook,
   rewrite : FormulaRewrite,
@@ -135,7 +127,7 @@ fn Workbook::rewrite_all(
   }
   let lines = { rewritten: [], moved: [], shifted: [], }
   for p in plans {
-    p.0.commit_line_edit(p.1, lines)
+    p.0.commit_change(p.1, lines)
   }
   report.rewritten.append(lines.rewritten)
   self.defined_names.clear()
@@ -150,7 +142,7 @@ fn Workbook::plan_rewrite_all(
   rewrite : FormulaRewrite,
   skip : Int32?,
   placed? : PlacedRewrite,
-) -> Result[(Array[DefinedName], Array[(Sheet, SheetPlan)]), ModelError] {
+) -> Result[(Array[DefinedName], Array[(Sheet, SheetChange)]), ModelError] {
   let names = match
     rewrite_defined_names(
       self.defined_names,
@@ -166,16 +158,7 @@ fn Workbook::plan_rewrite_all(
       continue
     }
     match
-      (Ok(
-        s.plan_line_edit(
-          "",
-          Insert(axis=Rows, at=0, count=1, across=Whole),
-          rewrite,
-          placed?,
-        ),
-      ) catch {
-        EditRefused(e) => Err(e)
-      }) {
+      (Ok(s.plan_refs(rewrite, placed?)) catch { EditRefused(e) => Err(e) }) {
       Ok(p) => plans.push((s, p))
       Err(e) => return Err(e)
     }
