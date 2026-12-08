@@ -370,50 +370,91 @@ fn History::redone(self : History, step : Step) -> Unit {
 }
 
 ///|
-/// 返事の skipped を、飛ばした理由（why）ごとにまとめた帯の文。飛ばしたセルが無ければ None。
-fn skipped_text(reply : Json) -> String? {
-  guard field(reply, "skipped") is Some(Array(list)) else { return None }
-  // 理由ごとの番地。出す順は表の順
-  let reasons : Array[(String, String)] = [
-    ("changed", "ほかで変わったので、変えなかったセル: "),
-    ("merged", "結合したセルの中なので、書かなかったセル: "),
-    ("array", "配列数式の範囲なので、書かなかったセル: "),
-  ]
-  let parts : Array[String] = []
-  for r in reasons {
-    let ats = list.filter_map(s => {
-      match (field(s, "why"), field(s, "at")) {
-        // ほかで変わったセルは、今の中身も言う（何に変わったので戻さなかったかが分かる）
-        (Some(String("changed")), Some(String(a))) if r.0 == "changed" =>
-          Some(
-            a +
-            field(s, "now")
-            .map(n => "（今は " + entry_text(n) + "）")
-            .unwrap_or(""),
-          )
-        (Some(String(w)), Some(String(a))) if w == r.0 => Some(a)
-        _ => None
+/// 口 api の返事の skipped（書かなかったセル）を、理由ごとにまとめた帯の文。書かなかったセルが無ければ None。
+/// 読めなければ、読めなかったことを言う（書けたように見せない）。1 件でも読めなければ全体を読めなかったとする。
+/// 画面と xcel-serve は同じ版でビルドする前提で、サーバーが理由を足したら画面の型も同じ変更で足す。
+fn skipped_text(api : Api, reply : Json) -> String? {
+  match api {
+    SetApi =>
+      match @view.cell_skips_of_reply(reply) {
+        Ok(list) => cell_skips_text(list)
+        Err(m) => Some(unread_skips_text(m))
       }
-    })
-    if !ats.is_empty() {
-      parts.push(r.1 + cells_listed(ats))
-    }
+    FormatApi =>
+      match @view.style_skips_of_reply(reply) {
+        Ok([]) => None
+        Ok(list) =>
+          Some(
+            "ほかで書式が変わったので、変えなかったセル: " +
+            cells_listed(list.map(k => k.at.to_a1())),
+          )
+        Err(m) => Some(unread_skips_text(m))
+      }
+    // 移動、並べ替え、フィルターの返事は、書かなかったセルを返事の上に持たない
+    // FIXME: 移動と並べ替えを元に戻した返事の restored.skipped（書き戻さなかったセル、シート、部品）を帯に出す。
+    // 項目の形が CellSkip に sheet を足したものと、シートと部品の項目が混ざるので、書き込みの返事の型を作る段で読む
+    MoveApi | MoveBackApi | FilterApi | SortApi => None
   }
-  // 理由を知らない項目（invalid など）は、サーバーの message を添えて出す
-  let others = list.filter_map(s => {
-    match (field(s, "why"), field(s, "at")) {
-      (Some(String(w)), Some(String(a))) if !reasons.iter().any(r => r.0 == w) =>
-        Some(
-          a + str(field(s, "message")).map(m => "（" + m + "）").unwrap_or(""),
-        )
-      (None, Some(String(a))) => Some(a)
+}
+
+///|
+fn unread_skips_text(m : String) -> String {
+  "返事の書かなかったセルを読めなかった（\{m}）。xcel-serve と画面を同じ版でビルドし直す"
+}
+
+///|
+/// 値の書き込みで書かなかったセルを、理由ごとにまとめた帯の文。出す順は、ほかで変わった、結合、配列数式、書けなかった。
+fn cell_skips_text(list : Array[@view.CellSkip]) -> String? {
+  let changed = list.filter_map(k => {
+    match k.why {
+      // ほかで変わったセルは、今の中身も言う（何に変わったので戻さなかったかが分かる）
+      Changed | StyleChanged(..) =>
+        Some(k.at.to_a1() + "（今は " + entry_shown(k.now) + "）")
       _ => None
     }
   })
-  if !others.is_empty() {
-    parts.push("書けなかったセル: " + others.join("、"))
+  let merged = list.filter_map(k => {
+    if k.why is Merged(..) {
+      Some(k.at.to_a1())
+    } else {
+      None
+    }
+  })
+  let array = list.filter_map(k => {
+    if k.why is InArray(..) {
+      Some(k.at.to_a1())
+    } else {
+      None
+    }
+  })
+  // モデルが断ったセルは、サーバーの message を添えて出す
+  let rejected = list.filter_map(k => {
+    match k.why {
+      Rejected(message~) => Some(k.at.to_a1() + "（" + message + "）")
+      _ => None
+    }
+  })
+  let part = (head : String, ats : Array[String], listed : Bool) => {
+    if ats.is_empty() {
+      None
+    } else if listed {
+      Some(head + cells_listed(ats))
+    } else {
+      Some(head + ats.join("、"))
+    }
   }
-  join_notes(parts.map(p => Some(p)))
+  join_notes([
+    part(
+      "ほかで変わったので、変えなかったセル: ", changed, true,
+    ),
+    part(
+      "結合したセルの中なので、書かなかったセル: ", merged, true,
+    ),
+    part(
+      "配列数式の範囲なので、書かなかったセル: ", array, true,
+    ),
+    part("書けなかったセル: ", rejected, false),
+  ])
 }
 
 ///|

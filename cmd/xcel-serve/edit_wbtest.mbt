@@ -58,7 +58,7 @@ test "Skip::fields: 書かなかった理由ごとの skipped の 1 件（欄の
     ),
   ]
   for c in cases {
-    assert_eq(Json::object(c.0.fields(at("B2"))).stringify(), c.1)
+    assert_eq(c.0.to_view(at("B2")).to_json().stringify(), c.1)
   }
 }
 

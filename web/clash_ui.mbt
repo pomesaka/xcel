@@ -49,27 +49,23 @@ fn put_typed(app : App, text : String, caret : Int32) -> Unit {
 ///|
 /// 確定の返事 reply で、セル at が「ほかで変わった」で断られていれば、その今の中身。書けたか、ほかの理由なら None。
 fn clash_refused(reply : Json, at : @core.CellRef) -> @view.Entry? {
-  guard field(reply, "skipped") is Some(Array(list)) else { return None }
-  for s in list {
-    if str(field(s, "why")) == Some("changed") &&
-      str(field(s, "at")).bind(a => @core.CellRef::parse(a)) == Some(at) &&
-      field(s, "now").map(@view.entry_of_json) is Some(Ok(now)) {
-      return Some(now)
-    }
-  }
-  None
+  // 読めない返事は衝突と見なさない（送った値は帯の skipped_text が読めなかったと言う）
+  guard @view.cell_skips_of_reply(reply) is Ok(list) else { return None }
+  list
+  .search_by(k => k.at == at && k.why is (Changed | StyleChanged(..)))
+  .map(i => list[i].now)
 }
 
 ///|
 /// 札の文。人が選べる操作で書く。今の中身は長ければ切る（札は数式バーの右の端の 1 行に収める）。
 fn clash_text(c : EditClash) -> String {
-  clash_sentence(c.author, clash_value_text(entry_text(c.now.to_json())))
+  clash_sentence(c.author, clash_value_text(entry_shown(c.now)))
 }
 
 ///|
 /// 札の全文（title）。今の中身を切らない。札の 1 行に収まらず切れた文の残りを、ポインタを載せて読む。
 fn clash_full_text(c : EditClash) -> String {
-  clash_sentence(c.author, entry_text(c.now.to_json()))
+  clash_sentence(c.author, entry_shown(c.now))
 }
 
 ///|

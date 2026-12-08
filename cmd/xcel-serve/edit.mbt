@@ -286,29 +286,16 @@ priv enum Skip {
 }
 
 ///|
-/// skipped の 1 件の欄。`{"at", "why": "changed" | "merged" | "array" | "invalid", "now", "style_now"?, "merge"?, "owner"?, "message"?}`。
-/// 書式が違った StyleChanged も、値が違った NotExpected と同じ "changed" で、style_now の有る無しで分かれる。
-fn Skip::fields(self : Skip, at : @core.CellRef) -> Map[String, Json] {
-  let (why, now) = match self {
-    NotExpected(now~) | StyleChanged(now~, ..) => ("changed", now)
-    Merged(now~, ..) => ("merged", now)
-    InArray(now~, ..) => ("array", now)
-    Rejected(now~, ..) => ("invalid", now)
-  }
-  let o : Map[String, Json] = {
-    "at": Json::string(at.to_a1()),
-    "why": Json::string(why),
-    "now": now.to_json(),
-  }
+/// skipped の 1 件。JSON の形は @view.CellSkip が持つ。
+fn Skip::to_view(self : Skip, at : @core.CellRef) -> @view.CellSkip {
   match self {
-    NotExpected(..) => ()
-    StyleChanged(style_now~, ..) =>
-      o["style_now"] = Json::number(style_now.to_double())
-    Merged(merge~, ..) => o["merge"] = Json::string(merge.to_a1())
-    InArray(owner~, ..) => o["owner"] = Json::string(owner.to_a1())
-    Rejected(message~, ..) => o["message"] = Json::string(message)
+    NotExpected(now~) => { at, now, why: Changed, }
+    StyleChanged(now~, style_now~) =>
+      { at, now, why: StyleChanged(style_now~), }
+    Merged(now~, merge~) => { at, now, why: Merged(merge~), }
+    InArray(now~, owner~) => { at, now, why: InArray(owner~), }
+    Rejected(now~, message~) => { at, now, why: Rejected(message~), }
   }
-  o
 }
 
 ///|
@@ -357,7 +344,7 @@ fn SetResult::to_json(
     "version": Json::number(version.to_double()),
     "sheet": Json::string(self.sheet),
     "written": Json::array(self.written.map(w => w.to_json())),
-    "skipped": Json::array(self.skipped.map(p => Json::object(p.1.fields(p.0)))),
+    "skipped": Json::array(self.skipped.map(p => p.1.to_view(p.0).to_json())),
     "cells": Json::array(
       self.cells.map(c => {
         "at": Json::string(c.0.to_a1()),
@@ -1087,7 +1074,7 @@ fn restored_lists(
           written.push(Json::object(x))
         }
         for k in res.skipped {
-          let x = k.1.fields(k.0)
+          let x = k.1.to_view(k.0).fields()
           x["sheet"] = Json::string(name)
           skipped.push(Json::object(x))
         }
