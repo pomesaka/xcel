@@ -212,7 +212,7 @@ priv struct App {
   mut same_rows : Array[Int32]
   /// 選んでいるセル（打つ先）と範囲。変えるのは selection.mbt の関数の結果を入れるときだけ。
   mut sel : Selection
-  /// 打つ先のセルの編集（edit_state.mbt）。打っている間の参照の差し込み、候補、衝突もここにある
+  /// 打つ先のセルの編集と、待っている入力規則の確かめの数（web/edit のパッケージ）。打っている間の参照の差し込み、候補、衝突もここにある
   mut edit : Edit
   /// 格子で掴んでいる操作（gesture.mbt）
   mut gesture : Gesture
@@ -1425,7 +1425,7 @@ fn main {
     layout: 0,
     same_rows: [0],
     sel: Selection::at([], { row: 0, col: 0, }),
-    edit: Idle,
+    edit: Edit::new(),
     gesture: Free,
     cell: CellLoad::new(),
     writing: 0,

@@ -105,6 +105,8 @@ extern "js" fn show_dropdown_list(
 ///|
 /// 規則に合わない値の dialog を開く。labels のボタンを左から並べ、先頭に focus を置く。
 /// 押したボタンの位置で on_answer を呼ぶ。Esc は -1。閉じたら editor へ focus を戻す。
+/// FIXME: 確かめが 2 つ同時に走り（web/edit の Edit.checks が 2）、両方が断られると、1 つの #rule-dialog を使い回すので、
+/// ボタンは後の断りのものに置き換わり、close の聞き手は 2 つとも同じ答えで呼ばれる。断りの dialog を順に出す形にする
 extern "js" fn show_refusal(
   title : String,
   text : String,

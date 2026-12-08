@@ -18,9 +18,21 @@ fn typing(
   held~ : Bool = false,
   suggest~ : SuggestView = Off,
   clash~ : EditClash? = None,
-  checking~ : Bool = false,
+  checks~ : Int32 = 0,
 ) -> Edit {
-  Typing({ place, waiting, point, held, suggest, clash, checking, })
+  { mode: Typing({ place, waiting, point, held, suggest, clash, }), checks, }
+}
+
+///|
+/// 打っていず、確かめも待っていない。
+fn idle() -> Edit {
+  Edit::new()
+}
+
+///|
+/// 打っていず、確かめを n 個待っている。
+fn checking(n~ : Int32 = 1) -> Edit {
+  { mode: Idle, checks: n, }
 }
 
 ///|
@@ -33,25 +45,25 @@ test "Edit::start: F2 とダブルクリックで編集を始める（状態遷�
   }
   // (行, 前, keep, 中身が届いたか, 後)
   let cases : Array[(String, Edit, Bool, Bool, Edit?)] = [
-    ("F2（届いた）", Idle, true, true, Some(typing(Cell(arrows=Caret)))),
+    ("F2（届いた）", idle(), true, true, Some(typing(Cell(arrows=Caret)))),
     (
       "F2（届く前）は中身を待つ",
-      Idle,
+      idle(),
       true,
       false,
       Some(typing(Cell(arrows=Caret), waiting=true)),
     ),
     (
       "空から始める（届く前でも待たない）",
-      Idle,
+      idle(),
       false,
       false,
       Some(typing(Cell(arrows=Caret))),
     ),
-    ("確かめている間は始めない", Checking, true, true, None),
+    ("確かめている間は始めない", checking(), true, true, None),
     (
       "確かめを待ちながら打っている間のダブルクリックも、始め直さない",
-      typing(Cell(arrows=Point), checking=true),
+      typing(Cell(arrows=Point), checks=1),
       true,
       true,
       None,
@@ -101,7 +113,7 @@ test "Edit::typed: 打った文字（状態遷移の表の行）" {
   let cases : Array[(String, Edit, Bool, Bool, String, Edit)] = [
     (
       "セルに打って始める。矢印は参照を差す",
-      Idle,
+      idle(),
       false,
       false,
       "a",
@@ -109,7 +121,7 @@ test "Edit::typed: 打った文字（状態遷移の表の行）" {
     ),
     (
       "数式バーに打って始める（届いた）",
-      Idle,
+      idle(),
       true,
       true,
       "a",
@@ -117,19 +129,19 @@ test "Edit::typed: 打った文字（状態遷移の表の行）" {
     ),
     (
       "数式バーに打って始める（届く前）は中身を待つ",
-      Idle,
+      idle(),
       true,
       false,
       "a",
       typing(Bar, waiting=true),
     ),
     (
-      "確かめている間は Checking のまま",
-      Checking,
+      "確かめている間は checking() のまま",
+      checking(),
       false,
       true,
       "a",
-      Checking,
+      checking(),
     ),
     (
       "打つと差していた参照が終わり、Esc で閉じた候補をまた出す",
@@ -191,8 +203,8 @@ test "Edit::arrived: 打つ先の中身が届いた（状態遷移の表の行�
       typing(Cell(arrows=Point)),
       None,
     ),
-    ("編集していない", Idle, Idle, None),
-    ("確かめている", Checking, Checking, None),
+    ("編集していない", idle(), idle(), None),
+    ("確かめている", checking(), checking(), None),
   ]
   for c in cases {
     assert_eq(c.1.arrived(), (c.2, c.3), msg=c.0)
@@ -224,7 +236,7 @@ test "Edit::commit: 確定（状態遷移の表の行）" {
       false,
       "S",
       b3,
-      Idle,
+      idle(),
       Send(None),
     ),
     (
@@ -233,7 +245,7 @@ test "Edit::commit: 確定（状態遷移の表の行）" {
       true,
       "S",
       b3,
-      Checking,
+      checking(),
       Check(None),
     ),
     (
@@ -242,7 +254,7 @@ test "Edit::commit: 確定（状態遷移の表の行）" {
       false,
       "S",
       b3,
-      Idle,
+      idle(),
       Send(Some({ clash: test_clash(), typed: "abc", })),
     ),
     (
@@ -251,7 +263,7 @@ test "Edit::commit: 確定（状態遷移の表の行）" {
       true,
       "S",
       b3,
-      Checking,
+      checking(),
       Check(Some({ clash: test_clash(), typed: "abc", })),
     ),
     (
@@ -260,25 +272,25 @@ test "Edit::commit: 確定（状態遷移の表の行）" {
       false,
       "S",
       c4,
-      Idle,
+      idle(),
       Send(None),
     ),
     (
       "確かめを待ちながら打った編集は、書いても確かめに戻る",
-      typing(Cell(arrows=Point), checking=true),
+      typing(Cell(arrows=Point), checks=1),
       false,
       "S",
       b3,
-      Checking,
+      checking(),
       Send(None),
     ),
     (
       "確かめを待ちながら打った編集で規則を確かめる",
-      typing(Cell(arrows=Point), checking=true),
+      typing(Cell(arrows=Point), checks=1),
       true,
       "S",
       b3,
-      Checking,
+      checking(n=2),
       Check(None),
     ),
     (
@@ -287,7 +299,7 @@ test "Edit::commit: 確定（状態遷移の表の行）" {
       false,
       "T",
       b3,
-      Idle,
+      idle(),
       Send(None),
     ),
   ]
@@ -306,21 +318,21 @@ test "Edit::answered、reopen、ended、sheet_opened: 確かめの返事、編�
   let cases : Array[(String, Edit, (Edit) -> Edit?, Edit?)] = [
     (
       "確かめの返事（合う、確かめられない、捨てる）",
-      Checking,
+      checking(),
       e => Some(e.answered()),
-      Some(Idle),
+      Some(idle()),
     ),
     (
       "確かめを待ちながら打っている編集は、返事で印を下ろす",
-      typing(Bar, checking=true),
+      typing(Bar, checks=1),
       e => Some(e.answered()),
       Some(typing(Bar)),
     ),
     (
       "確かめを待ちながら打っている間にシートを開くと、確かめに戻る",
-      typing(Bar, checking=true),
+      typing(Bar, checks=1),
       e => Some(e.sheet_opened()),
-      Some(Checking),
+      Some(checking()),
     ),
     (
       "確かめていない編集は、確かめの返事で変わらない",
@@ -330,21 +342,21 @@ test "Edit::answered、reopen、ended、sheet_opened: 確かめの返事、編�
     ),
     (
       "打った文字のまま編集に戻る（Retry）。矢印は caret",
-      Idle,
+      idle(),
       e => e.reopen(same_sheet=true),
       Some(typing(Cell(arrows=Caret))),
     ),
     (
       "衝突の確定が断られ、打っている間の衝突も戻す",
-      Idle,
+      idle(),
       e => e.reopen(clash=Some(test_clash()), same_sheet=true),
       Some(typing(Cell(arrows=Caret), clash=Some(test_clash()))),
     ),
     (
       "確かめている間に、別の確定の衝突の断りが届いても戻る",
-      Checking,
+      checking(),
       e => e.reopen(clash=Some(test_clash()), same_sheet=true),
-      Some(typing(Cell(arrows=Caret), clash=Some(test_clash()), checking=true)),
+      Some(typing(Cell(arrows=Caret), clash=Some(test_clash()), checks=1)),
     ),
     (
       "ほかのセルで打ち始めていたら、その編集を奪わない",
@@ -354,13 +366,13 @@ test "Edit::answered、reopen、ended、sheet_opened: 確かめの返事、編�
     ),
     (
       "別のシートへ移っていたら戻らない",
-      Idle,
+      idle(),
       e => e.reopen(clash=Some(test_clash()), same_sheet=false),
       None,
     ),
     (
       "確かめている間でも、別のシートへ移っていたら戻らない",
-      Checking,
+      checking(),
       e => e.reopen(same_sheet=false),
       None,
     ),
@@ -368,31 +380,31 @@ test "Edit::answered、reopen、ended、sheet_opened: 確かめの返事、編�
       "Esc で編集をやめる",
       typing(Bar, clash=Some(test_clash())),
       e => Some(e.ended()),
-      Some(Idle),
+      Some(idle()),
     ),
     (
       "確かめを待ちながら打っている編集を Esc でやめると、確かめに戻る",
-      typing(Cell(arrows=Caret), checking=true),
+      typing(Cell(arrows=Caret), checks=1),
       e => Some(e.ended()),
-      Some(Checking),
+      Some(checking()),
     ),
     (
       "確かめている間に編集をやめても、確かめは残す",
-      Checking,
+      checking(),
       e => Some(e.ended()),
-      Some(Checking),
+      Some(checking()),
     ),
     (
       "シートを開くと、打っていた編集を捨てる",
       typing(Bar, clash=Some(test_clash())),
       e => Some(e.sheet_opened()),
-      Some(Idle),
+      Some(idle()),
     ),
     (
       "確かめている間にシートを開いても、確かめは残す",
-      Checking,
+      checking(),
       e => Some(e.sheet_opened()),
-      Some(Checking),
+      Some(checking()),
     ),
   ]
   for c in cases {
@@ -431,8 +443,8 @@ test "Typing: 打っている間の出来事（状態遷移の表の行）" {
 ///|
 test "Edit: 衝突の断りで編集に戻っても、待っている確かめの返事までは新しく編集を始めない" {
   let b3 = @core.CellRef::parse("B3").unwrap()
-  // B の確かめを待つ間（Checking）に、A の衝突の断りで A の編集に戻り、規則なしで確定し直した
-  let (after, step) = Checking
+  // B の確かめを待つ間（checking()）に、A の衝突の断りで A の編集に戻り、規則なしで確定し直した
+  let (after, step) = checking()
     .reopen(clash=Some(test_clash()), same_sheet=true)
     .unwrap()
     .commit(needs_check=false, sheet="S", at=b3, text="abc")
@@ -451,5 +463,27 @@ test "Edit: 衝突の断りで編集に戻っても、待っている確かめ�
   assert_eq(
     after.answered().start(keep=true, ready=true),
     Some(typing(Cell(arrows=Caret))),
+  )
+}
+
+///|
+test "Edit: 確かめが 2 つ同時に走ったら、両方の返事まで編集を始めない" {
+  let b3 = @core.CellRef::parse("B3").unwrap()
+  // B の確かめを待つ間に、A の衝突の断りで A に戻り、規則のあるセルとして確定し直した（A の確かめも走る）
+  let (two, step) = checking()
+    .reopen(clash=Some(test_clash()), same_sheet=true)
+    .unwrap()
+    .commit(needs_check=true, sheet="S", at=b3, text="abc")
+  assert_eq(step, Check(Some({ clash: test_clash(), typed: "abc", })))
+  let one = two.answered()
+  assert_eq(
+    one.start(keep=true, ready=true),
+    None,
+    msg="1 つめの返事の後も、もう 1 つを待つ",
+  )
+  assert_eq(
+    one.answered().start(keep=true, ready=true),
+    Some(typing(Cell(arrows=Caret))),
+    msg="両方の返事の後は始める",
   )
 }

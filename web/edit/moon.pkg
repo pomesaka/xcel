@@ -1,0 +1,4 @@
+import {
+  "pomesaka/xcel/src/core",
+  "pomesaka/xcel/src/view",
+}

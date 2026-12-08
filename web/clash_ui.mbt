@@ -5,43 +5,10 @@
 /// 次の確定は届いた今の中身を expect にする（人が今の中身を見たうえで上書きする）。
 
 ///|
-/// 打っているセルを、ほかの書き手が書いたこと。
-// Debug はテストの assert_eq だけが使う
-#warnings("-unused_value")
-#derive(Eq, Debug)
-priv struct EditClash {
-  sheet : String
-  at : @core.CellRef
-  /// 最後に書いた書き手
-  author : Author
-  /// 届いた今の中身（最後に届いた written の after か、断りの now）
-  now : @view.Entry
-  /// 人が札を見たか。確定で expect に付ける中身はここから決まる（commit_expect）
-  seen : ClashSeen
-}
-
-///|
-/// 人が札を見たか。札が出た後に人が打っている文を変えていれば、札を見て打ち続けたとみなし、次の確定は上書きにする。
-/// 文を変えずに確定が来たら（change が確定の直前に届いた）、人は札を見ていないので、1 回だけ断る。
-/// 文が変わったかは、入力欄の input のイベントと、人の操作で文を書き換える put_typed（参照の差し込み、F4、関数の候補）で見る。
-/// WHY キーでなく文で決める: IME の変換中のキー、Dead、caret だけを動かす矢印は、文を変えずに打てる。IME の確定だけ、
-/// caret を動かしただけで Enter を押すと、札を見ないまま上書きする
-// Debug はテストの assert_eq だけが使う
-#warnings("-unused_value")
-#derive(Eq, Debug)
-priv enum ClashSeen {
-  /// 札が出てから、打っている文が札の出たときの文（2 つ目）のまま。確定はこの中身（札が出る前に人が見ていた中身）を
-  /// expect に付けて送り、今の中身と違うのでサーバーが断る
-  Unseen(@view.Entry, String)
-  /// 札が出てから打っている文を変えたか、1 回断られた。確定は今の中身（now）を expect に付けて上書きする
-  Seen
-}
-
-///|
 /// 打っている (sheet, at) に、change の event の data が届いた後の衝突。data がほかの書き手の書き込みで、written に
 /// 打っているセルがあれば、衝突にし、札が新しく出たので Unseen にする（人が見ていた中身は、前の衝突の確定の expect か、
 /// 初めてなら written の before）。それ以外は prev のまま。own は自分の client、typed は届いたときに打っている文。
-fn EditClash::of_event(
+fn clash_of_event(
   prev : EditClash?,
   sheet : String,
   at : @core.CellRef,
@@ -72,30 +39,11 @@ fn EditClash::of_event(
 }
 
 ///|
-/// 入力欄の input のイベントの後の衝突。打っている文 typed が札の出たときの文と違えば、見たことにする。
-/// IME の確定は文が同じでも input を出すので、イベントでなく文を比べる。
-fn EditClash::on_input(self : EditClash, typed : String) -> EditClash {
-  match self.seen {
-    Unseen(_, shown) if shown != typed => { ..self, seen: Seen, }
-    _ => self
-  }
-}
-
-///|
 /// 人の操作（参照の差し込み、F4 の `$`、関数の候補の確定）で、打っている文を text にし caret を置く。input のイベントは
 /// 出ないので、衝突の札を見たかもここで決める（ほかの書き手の変更に合わせた書き換えは、これを通さない）。
 fn put_typed(app : App, text : String, caret : Int32) -> Unit {
   set_input_text_caret(text, caret)
   app.update_typing(t => t.text_changed(text))
-}
-
-///|
-/// 確定で expect に付ける中身。
-fn EditClash::commit_expect(self : EditClash) -> @view.Entry {
-  match self.seen {
-    Unseen(e, _) => e
-    Seen => self.now
-  }
 }
 
 ///|
@@ -113,28 +61,22 @@ fn clash_refused(reply : Json, at : @core.CellRef) -> @view.Entry? {
 }
 
 ///|
-/// 断られた後の衝突。断りで人は札を見たので、次の確定は今の中身を expect にして上書きする。
-fn EditClash::refused(self : EditClash, now : @view.Entry) -> EditClash {
-  { ..self, now, seen: Seen, }
-}
-
-///|
 /// 札の文。人が選べる操作で書く。今の中身は長ければ切る（札は数式バーの右の端の 1 行に収める）。
-fn EditClash::text(self : EditClash) -> String {
-  clash_sentence(self.author, clash_value_text(entry_text(self.now.to_json())))
+fn clash_text(c : EditClash) -> String {
+  clash_sentence(c.author, clash_value_text(entry_text(c.now.to_json())))
 }
 
 ///|
 /// 札の全文（title）。今の中身を切らない。札の 1 行に収まらず切れた文の残りを、ポインタを載せて読む。
-fn EditClash::full_text(self : EditClash) -> String {
-  clash_sentence(self.author, entry_text(self.now.to_json()))
+fn clash_full_text(c : EditClash) -> String {
+  clash_sentence(c.author, entry_text(c.now.to_json()))
 }
 
 ///|
 /// 札を出す（None なら隠す）。札の文は切った中身で、title に全文を入れる。
 fn show_clash(clash : EditClash?) -> Unit {
   match clash {
-    Some(c) => set_clash(c.text(), c.full_text())
+    Some(c) => set_clash(clash_text(c), clash_full_text(c))
     None => set_clash("", "")
   }
 }
@@ -189,7 +131,7 @@ fn entry_body(
 // 打っているセルの中身が替わっても札は出ず、確定はその中身を上書きする
 fn clash_on_change(app : App, data : Json) -> Unit {
   guard app.typing() is Some(t) && app.sheet is Some(sv) else { return }
-  let next = EditClash::of_event(
+  let next = clash_of_event(
     t.clash,
     sv.name,
     app.sel.cursor,
@@ -229,14 +171,4 @@ fn clash_refused_back(
   }
   show_clash(Some(next))
   true
-}
-
-///|
-/// 衝突のあるセルの確定。typed は打った文（断られたら、この文のまま編集に戻る）。
-// derive はテストの assert_eq だけが使う（本体のビルドでは使わないと出る）
-#warnings("-unused_value")
-#derive(Eq, Debug)
-priv struct ClashCommit {
-  clash : EditClash
-  typed : String
 }
