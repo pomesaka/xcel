@@ -112,14 +112,14 @@ fn on_context(
       Cells(app.range(sv))
     }
   }
-  app.menu_at = (cx, cy)
-  show_menu(app, target)
+  show_menu(app, { target, at: (cx, cy), })
 }
 
 ///|
-/// target のメニューを、右クリックした所に開く。
-fn show_menu(app : App, target : MenuTarget) -> Unit {
-  app.menu_target = Some(target)
+/// メニュー m を、右クリックした所に開く。
+fn show_menu(app : App, m : OpenMenu) -> Unit {
+  let { target, at, } = m
+  app.menu = Some(m)
   schedule(app)
   let label = match target {
     Lines(..) => "行と列"
@@ -128,8 +128,8 @@ fn show_menu(app : App, target : MenuTarget) -> Unit {
     DeleteLines(_) => "削除"
   }
   open_line_menu(
-    app.menu_at.0,
-    app.menu_at.1,
+    at.0,
+    at.1,
     label,
     Json::array(
       menu_items(target, can_format=app.book.can_format).map(i => {
@@ -148,15 +148,17 @@ fn show_menu(app : App, target : MenuTarget) -> Unit {
 ///|
 /// メニューの項目を押した。
 fn on_menu_item(app : App, act : String) -> Unit {
-  guard app.sheet is Some(sv) && app.menu_target is Some(target) else { return }
-  app.menu_target = None
+  guard app.sheet is Some(sv) && app.menu is Some({ target, at, }) else {
+    return
+  }
+  app.menu = None
   match (target, act) {
     (Lines(axis~, at~, count~), "insert") =>
       send_line_edit(app, sv, Insert, axis, at, count)
     (Lines(axis~, at~, count~), "delete") =>
       send_line_edit(app, sv, Delete, axis, at, count)
-    (Cells(m), "insert") => show_menu(app, InsertLines(m))
-    (Cells(m), "delete") => show_menu(app, DeleteLines(m))
+    (Cells(m), "insert") => show_menu(app, { target: InsertLines(m), at, })
+    (Cells(m), "delete") => show_menu(app, { target: DeleteLines(m), at, })
     (InsertLines(m), _) => send_second_step(app, sv, m, act, Insert)
     (DeleteLines(m), _) => send_second_step(app, sv, m, act, Delete)
     (Cells(_), "cut" | "copy") => copy_selection(app, act == "cut") |> ignore
@@ -360,4 +362,13 @@ fn line_anchor(app : App, axis : @core.Axis) -> Int32 {
     Rows => app.sel.anchor.row
     Cols => app.sel.anchor.col
   }
+}
+
+///|
+/// 開いている右クリックのメニュー。閉じたら App の menu は None で、座標を持たない。
+priv struct OpenMenu {
+  /// メニューを開いた先
+  target : MenuTarget
+  /// メニューを開いた画面の座標。2 段目（挿入と削除の向き）を同じ所に開く
+  at : (Double, Double)
 }

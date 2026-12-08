@@ -514,7 +514,7 @@ fn render_notice(app : App) -> Unit {
     Some(sv) => sv.name
     None => ""
   }
-  match notice_view(app.notices, current) {
+  match notice_view(app.flash.notices, current) {
     None => set_notice(false, "", "")
     Some((text, go)) =>
       set_notice(
@@ -531,8 +531,10 @@ fn render_notice(app : App) -> Unit {
 ///|
 /// 帯の知らせのボタン（移る、一覧を開く）を押した。知らせを畳み、格子に focus を戻す。
 fn notice_go(app : App) -> Unit {
-  guard notice_view(app.notices, "") is Some((_, Some((_, go)))) else { return }
-  app.notices = []
+  guard notice_view(app.flash.notices, "") is Some((_, Some((_, go)))) else {
+    return
+  }
+  app.flash.notices = []
   render_notice(app)
   match go {
     NoticeGo::Move(sheet, at) => {
@@ -553,14 +555,14 @@ fn notices_after_clear(notices : Array[Notice]) -> Array[Notice] {
 ///|
 /// エージェントの変更の一覧を空にした。帯の Claude の知らせも消す。
 fn agent_changes_cleared(app : App) -> Unit {
-  app.notices = notices_after_clear(app.notices)
+  app.flash.notices = notices_after_clear(app.flash.notices)
   render_notice(app)
 }
 
 ///|
 /// 帯の知らせを閉じた。格子に focus を戻す。
 fn notice_close(app : App) -> Unit {
-  app.notices = []
+  app.flash.notices = []
   render_notice(app)
   focus_editor()
 }
@@ -579,7 +581,7 @@ fn flash_event(app : App, kind : @view.ChangeKind, j : Json) -> Unit {
   }
   agent_writes_event(app, writes)
   guard notice_of_event(kind, j, app.client) is Some(n) else { return }
-  app.flashes.push({
+  app.flash.flashes.push({
     sheet: n.changed.sheet,
     ranges: flash_ranges(n.changed.ranges),
     from: now(),
@@ -608,7 +610,7 @@ fn notice_of_event(kind : @view.ChangeKind, j : Json, me : String) -> Notice? {
 ///|
 /// 光らせ直す。知らせから移った先に呼ぶ（移った後でも、どこが変わったかを目で追えるように）。
 fn reflash(app : App, sheet : String, r : @core.Range) -> Unit {
-  app.flashes.push({ sheet, ranges: [r], from: now(), pending: None, })
+  app.flash.flashes.push({ sheet, ranges: [r], from: now(), pending: None, })
   schedule(app)
 }
 
@@ -647,19 +649,19 @@ fn go_to_flash(app : App, sheet : String, at : @core.Range?) -> Unit {
 /// ここで決め、見えていなければ帯に知らせる。光り終えたものは捨て、残っていれば次の描画を頼む。
 fn draw_flashes(app : App, sv : SheetView, vw : Double, vh : Double) -> Unit {
   let t = now()
-  app.flashes = app.flashes.filter(f => t - f.from < flash_ms)
-  if app.flashes.is_empty() {
+  app.flash.flashes = app.flash.flashes.filter(f => t - f.from < flash_ms)
+  if app.flash.flashes.is_empty() {
     return
   }
   let pos = scroll_pos()
   let (sx, sy) = (pos[0], pos[1])
   let color = grid_theme_color("--info")
   let covers = flash_covers()
-  for f in app.flashes {
+  for f in app.flash.flashes {
     if f.pending is Some(n) {
       f.pending = None
       if !flash_seen(sv, f.sheet, f.ranges, sx, sy, vw, vh, covers) {
-        app.notices.push(n)
+        app.flash.notices.push(n)
         render_notice(app)
         announce(notice_text(n.author, n.changed, sv.name), false)
       }
@@ -702,4 +704,13 @@ fn flash_alpha(elapsed : Double) -> Double {
       1.0 - (elapsed - flash_hold_ms) / (flash_ms - flash_hold_ms),
     )
   }
+}
+
+///|
+/// ほかの書き手の変更の見せ方。
+priv struct Flashes {
+  /// 光らせている範囲
+  mut flashes : Array[Flash]
+  /// 帯の下に積んだ知らせ。人が移るか閉じるまで残す
+  mut notices : Array[Notice]
 }
