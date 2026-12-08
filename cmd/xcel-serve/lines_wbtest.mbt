@@ -691,3 +691,20 @@ test "行の削除を保存してから元に戻すと、消えた返事の変�
   pretend_saved(s, cs)
   assert_eq(file_place_of_c1(s, cs), ("A1", "A4"))
 }
+
+///|
+test "行の編集で、計算できない式を計算し直したら、State.stale を立てる" {
+  // C1 は xcel が計算できない関数を読む。開いた直後は計算しないので stale は立たない
+  let (s, _) = file_state(calc_rows("NOSUCHFN(A1)"))
+  assert_false(s.stale)
+  // 行を入れると C1 の式の参照がずれて書き換わり、計算し直す
+  let (status, reply, _) = send_rows(
+    s,
+    Edits::new(),
+    @comment.Comments::new(),
+    "insert",
+    "{\"sheet\":\"S\",\"at\":0,\"count\":1}",
+  )
+  assert_eq(status, 200, msg=reply.stringify())
+  assert_true(s.stale)
+}

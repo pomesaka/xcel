@@ -706,3 +706,65 @@ test "人とエージェントの書き込みの後に、人の値の書き込�
     assert_true(redone.contains(k))
   }
 }
+
+///|
+test "元に戻すを calc が断ったら、移動は移動の、削除は行の編集の理由で返す" {
+  let web : Writer = Human(client="web")
+  // 移動: 動かした先の一部を結合すると、元に戻す逆向きの移動が結合の一部だけを動かすので断る
+  let s = write_state()
+  let e = Edits::new()
+  let cs = @comment.Comments::new()
+  let (status, moved, _) = send_move(
+    s,
+    e,
+    cs,
+    { "sheet": "Alpha", "from": "H6", "to": "H8" },
+    writer=web,
+  )
+  assert_eq(status, 200, msg=moved.stringify())
+  let (status, reply, _) = handle_merge(
+    s,
+    e,
+    Merge,
+    "{\"sheet\":\"Alpha\",\"range\":\"H8:I8\"}",
+  )
+  assert_eq(status, 200, msg=reply.stringify())
+  let (status, refused, _) = send_move(s, e, cs, undo_of(moved), writer=web)
+  assert_eq(status, 409, msg=refused.stringify())
+  guard get(refused, "error") is String(message) else {
+    fail("error が無い")
+  }
+  assert_true(message.has_prefix("結合 "), msg=message)
+  // 削除: 消した後にシートの最後の行へ値を書くと、元に戻す挿入で値が端の外に出るので断る
+  let s = write_state()
+  let e = Edits::new()
+  let (status, deleted, _) = handle_rows(
+    s,
+    e,
+    cs,
+    (at, count) => Delete(axis=Rows, at~, count~, across=Whole),
+    "{\"sheet\":\"Alpha\",\"at\":0,\"count\":1}",
+    writer=web,
+  )
+  assert_eq(status, 200, msg=deleted.stringify())
+  let (status, reply, _) = send(
+    s, e, "{\"sheet\":\"Alpha\",\"cells\":[{\"at\":\"A1048576\",\"value\":1}]}",
+  )
+  assert_eq(status, 200, msg=reply.stringify())
+  let (status, refused, _) = handle_rows(
+    s,
+    e,
+    cs,
+    (at, count) => Insert(axis=Rows, at~, count~, across=Whole),
+    get(deleted, "undo").stringify(),
+    writer=web,
+  )
+  assert_eq(status, 409, msg=refused.stringify())
+  guard get(refused, "error") is String(message) else {
+    fail("error が無い")
+  }
+  assert_true(
+    message.has_prefix("値のあるセルがシートの端の外に出る"),
+    msg=message,
+  )
+}
