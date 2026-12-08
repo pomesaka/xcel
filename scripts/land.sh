@@ -12,6 +12,13 @@ if [ -e .git ]; then
   echo "land: 既定のワークスペースでは動かさない。PM 用のワークスペース（pm-land）の scripts/land.sh を打つ" >&2
   exit 1
 fi
+# 作業コピー（@）に変更があれば止める。jj new は、作業コピーの変更を main から外れたコミットに置き去りにし、
+# 取り込みの後で気づけない（書きかけの文書も、壊れた作業コピーも）
+if [ -n "$(jj diff -r @ --name-only)" ]; then
+  echo "land: 作業コピー（@）に変更がある。jj new が main の外に置き去りにするので止める（jj diff -r @ で見る）" >&2
+  jj diff -r @ --stat >&2
+  exit 1
+fi
 rev="$1"
 if [ -z "$(jj log --no-graph -r "main..$rev" -T 'change_id.short()')" ]; then
   echo "land: $rev はもう main に入っている" >&2
@@ -19,6 +26,20 @@ if [ -z "$(jj log --no-graph -r "main..$rev" -T 'change_id.short()')" ]; then
 fi
 desc="$(jj log --no-graph -r "$rev" -T 'description.first_line()')"
 jj new main "$rev" -m "merge: $desc"
+# 取り込む変更が、main で中身のあったファイルを 0 バイトにしていれば止める。エージェントの書き出しの誤りで
+# 全ファイルが 0 バイトになった作業コピーがあった（2026-12-08）。それがコミットされて届くと、空の check.sh は
+# 何も確かめずに通る
+emptied=""
+for f in $(jj diff --from main --to @ --name-only); do
+  if [ -e "$f" ] && [ ! -s "$f" ] && [ -n "$(jj file show -r main -- "root:\"$f\"" 2>/dev/null | head -c 1)" ]; then
+    emptied="$emptied $f"
+  fi
+done
+if [ -n "$emptied" ]; then
+  jj abandon @
+  echo "land: $rev は、中身のあったファイルを 0 バイトにする。壊れた作業コピーから来たとみて止める:$emptied" >&2
+  exit 1
+fi
 # 生成物の .mbti だけの衝突は、moon info で作り直して解く。
 if [ "$(jj log --no-graph -r @ -T 'conflict')" = "true" ] && ! jj resolve --list | grep -v 'pkg.generated.mbti' | grep -q .; then
   moon info
