@@ -660,3 +660,23 @@ test "Workbook::rename_table_column: 断るときはブックを変えない" {
     assert_eq(wb.defined_names()[0].formula, c.4, msg=c.0)
   }
 }
+
+///|
+test "panic Calc が書き込み口を取ったブックには、表を足せない" {
+  let wb = table_book()
+  wb.claim_writer() |> ignore
+  wb.add_table("T", table_of("More", "A1:A2", ["a"])) |> ignore
+}
+
+///|
+test "panic Calc が書き込み口を取ったブックには、名前を足せない" {
+  let wb = table_book()
+  wb.claim_writer() |> ignore
+  wb.add_defined_name({
+    name: "More",
+    local_sheet: None,
+    formula: "1",
+    hidden: false,
+  })
+  |> ignore
+}

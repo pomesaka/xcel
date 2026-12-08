@@ -375,7 +375,8 @@ test "move の undo は、上書きした書式だけのセルの書式を戻し
 ///|
 /// Zeta の A1:A5 に 1..5、A7 に =SUM(A1:A5)、A4:B4 の結合、C1:C2 の配列数式 =A1:A2。
 /// Alpha!A1 に =Zeta!A5*10、名前 nm は Zeta!$A$5。
-fn move_undo_state() -> State {
+/// setup は、Calc を作る前にブックを組み足す。
+fn move_undo_state(setup~ : (@core.Workbook) -> Unit = _ => ()) -> State {
   let wb = @core.Workbook::new()
   let z = @core.SheetDraft::new("Zeta")
   let at = (a : String) => @core.CellRef::parse(a).unwrap()
@@ -411,6 +412,7 @@ fn move_undo_state() -> State {
     hidden: false,
   })
   |> ignore
+  setup(wb)
   let s = State::new("t.xlsx", Built(wb), 46024.0)
   s.calc.recalc_all() |> ignore
   s
@@ -478,8 +480,10 @@ test "移動の undo は控えで結合、配列数式、名前も戻し、や�
 
 ///|
 test "移動の後にほかで変えた部分は戻さず、restored.skipped に入れる" {
-  // (名前, 移動, 移動の後にする変更, skipped に足す項目)
-  let cases : Array[(String, Json, (State) -> Unit, Json)] = [
+  // (名前, 移動, 移動の後にする変更, skipped に足す項目, Calc の前の組み立て)
+  let cases : Array[
+    (String, Json, (State) -> Unit, Json, (@core.Workbook) -> Unit),
+  ] = [
     (
       "結合",
       { "sheet": "Zeta", "from": "E1:G5", "to": "A1" },
@@ -491,21 +495,25 @@ test "移動の後にほかで変えた部分は戻さず、restored.skipped に
         .unwrap()
       },
       { "sheet": "Zeta", "part": "merges" },
+      _ => (),
     ),
     (
       "名前",
       { "sheet": "Zeta", "from": "E1:G5", "to": "A1" },
-      s => {
-        s.book
+      // 名前だけが指すシート Other を消すと、その名前が #REF! になる
+      s => s.calc.apply(Sheet(Delete(name="Other"))).unwrap() |> ignore,
+      { "part": "names" },
+      wb => {
+        wb.add_sheet(@core.SheetDraft::new("Other")).unwrap() |> ignore
+        wb
         .add_defined_name({
           name: "extra",
           local_sheet: None,
-          formula: "1",
+          formula: "Other!$A$1",
           hidden: false,
         })
         .unwrap()
       },
-      { "part": "names" },
     ),
     (
       "配列数式",
@@ -530,10 +538,11 @@ test "移動の後にほかで変えた部分は戻さず、restored.skipped に
         |> ignore
       },
       { "sheet": "Zeta", "at": "C1" },
+      _ => (),
     ),
   ]
   for c in cases {
-    let s = move_undo_state()
+    let s = move_undo_state(setup=c.4)
     let e = Edits::new()
     let cs = @comment.Comments::new()
     let (_, moved, _) = send_move(s, e, cs, c.1)

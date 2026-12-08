@@ -369,21 +369,24 @@ test "undo_move は、#REF! にした名前と伸びた参照を、名前、規�
 ///|
 test "undo_move は、移動の後に変えた名前を戻さず Names で返す" {
   let book = undo_move_calc_book()
-  let calc = @calc.Calc::new(book, today=0)
-  calc.recalc_all() |> ignore
-  let (_, _, moved) = calc.move_range(sheet1_move("A1", "C1")).unwrap()
+  // Calc の前に、ほかのシートを指す名前を置く。移動の後にそのシートを消して、名前の綴りを変える
+  book.add_sheet(@core.SheetDraft::new("Other")).unwrap() |> ignore
   book
   .add_defined_name({
     name: "extra",
     local_sheet: None,
-    formula: "1",
+    formula: "Other!$A$1",
     hidden: false,
   })
   .unwrap()
+  let calc = @calc.Calc::new(book, today=0)
+  calc.recalc_all() |> ignore
+  let (_, _, moved) = calc.move_range(sheet1_move("A1", "C1")).unwrap()
+  calc.apply(Sheet(Delete(name="Other"))).unwrap() |> ignore
   let (_, _, skipped) = calc.undo_move(moved).unwrap()
   assert_eq(skipped, [Names])
   assert_eq(book.defined_names().map(d => d.formula), [
-    "Sheet1!$A$1:$C$2", "#REF!", "1",
+    "Sheet1!$A$1:$C$2", "#REF!", "#REF!",
   ])
 }
 
