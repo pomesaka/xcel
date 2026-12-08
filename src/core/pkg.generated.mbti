@@ -232,6 +232,7 @@ pub fn CellWriter::rename_table_column(Self, String, String, String, ColumnRewri
 pub fn CellWriter::set(Self, Sheet, CellRef, Cell) -> Result[Unit, ModelError]
 pub fn CellWriter::set_auto_filter(Self, Sheet, AutoFilter?) -> Result[Unit, ModelError]
 pub fn CellWriter::set_column_hidden(Self, Sheet, Int32, Int32, Bool) -> Result[Unit, ModelError]
+pub fn CellWriter::set_hidden_spans(Self, Sheet, Axis, Array[(Int32, Int32)], Bool) -> Result[Unit, ModelError]
 pub fn CellWriter::set_row_hidden(Self, Sheet, Int32, Int32, Bool) -> Result[Unit, ModelError]
 pub fn CellWriter::set_row_info(Self, Sheet, Int32, RowInfo?) -> Result[Unit, ModelError]
 pub fn CellWriter::undo(Self, Restorable, Rewrites, reach? : MoveReach) -> Result[(EditReport, Array[NotRestored]), ModelError]
@@ -317,6 +318,10 @@ pub(all) struct CfRule {
   priority : Int32
   stop_if_true : Bool
   dxf : Int32?
+}
+
+pub struct CheckedPatch {
+  // private fields
 }
 
 #derive(Eq, @debug.Debug)
@@ -474,6 +479,7 @@ pub(all) struct EditReport {
   moved : Array[(String, CellRef)]
   changed : Array[(String, Range)]
   names : NamesChange
+  line_index : Int32?
 }
 pub fn EditReport::move_report(Self) -> MoveReport
 
@@ -700,6 +706,18 @@ pub(all) enum Located {
   Stays
   To(String, CellRef)
   Gone
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct MergeBlock {
+  kind : MergeBlockKind
+  cells : Array[CellRef]
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum MergeBlockKind {
+  ArrayFormula
+  Filled
 }
 
 #derive(Eq, @debug.Debug)
@@ -958,6 +976,7 @@ pub fn Sheet::freeze(Self) -> Freeze?
 pub fn Sheet::get(Self, CellRef) -> Cell?
 pub fn Sheet::kind(Self) -> SheetKind
 pub fn Sheet::merge_at(Self, CellRef) -> Range?
+pub fn Sheet::merge_blocker(Self, Range) -> MergeBlock?
 pub fn Sheet::merges(Self) -> Array[Range]
 pub fn Sheet::name(Self) -> String
 pub fn Sheet::new(String) -> Self
@@ -979,7 +998,9 @@ pub fn Sheet::set_default_row_height(Self, Double) -> Unit
 pub fn Sheet::set_freeze(Self, Freeze?) -> Result[Unit, ModelError]
 pub fn Sheet::set_kind(Self, SheetKind) -> Unit
 pub fn Sheet::set_row_height(Self, Int32, Int32, RowHeight?) -> Result[Unit, ModelError]
+pub fn Sheet::set_sizes(Self, Array[SizeChange]) -> Result[Unit, ModelError]
 pub fn Sheet::set_style(Self, CellRef, Int32) -> Result[Unit, ModelError]
+pub fn Sheet::set_styles(Self, Array[(CellRef, Int32)]) -> Result[Unit, ModelError]
 pub fn Sheet::set_visibility(Self, SheetVisibility) -> Unit
 pub fn Sheet::shrink_to_fit(Self) -> Unit
 pub fn Sheet::style_runs(Self, Range) -> Array[StyleRun]
@@ -1058,6 +1079,11 @@ pub(all) enum SidePatch {
   Erase
 }
 
+pub(all) enum SizeChange {
+  RowHeight(first~ : Int32, last~ : Int32, height~ : RowHeight?)
+  ColumnWidth(min~ : Int32, max~ : Int32, width~ : Double?)
+}
+
 #derive(Eq, @debug.Debug)
 pub(all) struct SortKey {
   col : Int32
@@ -1103,10 +1129,12 @@ pub fn StyleTable::num_fmt_code(Self, Int32) -> String?
 pub fn StyleTable::num_fmt_id_of(Self, NumFmtSpec) -> Result[Int32, NumFmtError]
 pub fn StyleTable::num_fmt_of(Self, Int32) -> Result[NumFmt, NumFmtError]
 pub fn StyleTable::num_fmt_spec_code(Self, NumFmtSpec) -> String?
+pub fn StyleTable::resolve_patch(Self, FormatPatch) -> Result[CheckedPatch, NumFmtError]
 pub fn StyleTable::set_colors(Self, ColorContext) -> Unit
 pub fn StyleTable::set_kin(Self, xfs~ : Array[Int32], fonts~ : Array[Int32], borders? : Array[Int32]) -> Unit
 pub fn StyleTable::set_locale(Self, Locale) -> Unit
 pub fn StyleTable::set_num_fmt(Self, Int32, String) -> Unit
+pub fn StyleTable::with_checked(Self, Int32, CheckedPatch, border? : BorderPatch) -> Int32
 pub fn StyleTable::with_dxf(Self, DiffFormat, reuse_from~ : Int32) -> Int32
 pub fn StyleTable::with_format(Self, Int32, FormatPatch, border? : BorderPatch) -> Result[Int32, NumFmtError]
 pub fn StyleTable::with_num_fmt(Self, Int32, Int32) -> Int32

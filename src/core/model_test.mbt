@@ -191,6 +191,44 @@ test "結合" {
 }
 
 ///|
+test "Sheet::merge_blocker: 範囲に掛かる配列数式とこぼれる式、左上でないセルの中身が、編集としての結合を塞ぐ" {
+  let s = @core.SheetDraft::new("S")
+  s.set(at("A1"), @core.Cell::new(Number(1.0))) |> ignore
+  s.set(at("A3"), @core.Cell::new(Number(3.0))) |> ignore
+  s.set(at("B5"), @core.Cell::new(Empty, formula=@core.Formula::normal("A1")))
+  |> ignore
+  s.set(
+    at("D1"),
+    @core.Cell::new(Number(1.0), formula={
+      text: "SEQUENCE(2)",
+      kind: Spill(rng("D1:D2")),
+    }),
+  )
+  |> ignore
+  s.set(at("D2"), @core.Cell::new(Number(2.0))) |> ignore
+  // (範囲, 塞ぐ種類と番地)。None は塞がない
+  let cases : Array[(String, (@core.MergeBlockKind, Array[String])?)] = [
+    // 左上だけに値がある
+    ("A1:B2", None),
+    // 空の範囲
+    ("F1:G2", None),
+    // 左上でないセルの式（値が空でも塞ぐ）
+    ("A4:B5", Some((Filled, ["B5"]))),
+    // 左上でないセルの中身が 2 つ。行、列の順
+    ("A1:B5", Some((Filled, ["A3", "B5"]))),
+    // こぼれる式の範囲に掛かる。番地は持ち主。値のあるこぼれたセル D2 より、こちらを先に返す
+    ("C2:D3", Some((ArrayFormula, ["D1"]))),
+  ]
+  for c in cases {
+    let got = s
+      .sheet()
+      .merge_blocker(rng(c.0))
+      .map(b => (b.kind, b.cells.map(x => x.to_a1())))
+    assert_eq(got, c.1, msg=c.0)
+  }
+}
+
+///|
 test "固定とオートフィルター" {
   let s = @core.SheetDraft::new("S")
   assert_eq(s.sheet().set_freeze(Some({ rows: 3, cols: 2, })), Ok(()))
@@ -531,6 +569,43 @@ test "Sheet::set_column_width: 掛かる列の情報を分けて幅だけを替�
     .set_column_width(0, @core.MAX_COLS, Some(1.0))
     is Err(_),
   )
+}
+
+///|
+test "Sheet::set_sizes と set_styles: 1 つでもシートの外なら何も替えずに断り、通れば全部を当てる" {
+  let s = @core.SheetDraft::new("S")
+  let sizes : Array[@core.SizeChange] = [
+    RowHeight(first=0, last=1, height=Some(Custom(30.0))),
+    ColumnWidth(min=2, max=2, width=Some(9.0)),
+  ]
+  let outside : Array[@core.SizeChange] = [
+    ..sizes,
+    RowHeight(first=0, last=@core.MAX_ROWS, height=None),
+  ]
+  assert_true(s.sheet().set_sizes(outside) is Err(OutOfBounds(_)))
+  assert_eq(
+    (s.sheet().row_height_kind(0), s.sheet().column_width(2)),
+    (None, None),
+  )
+  assert_eq(s.sheet().set_sizes(sizes), Ok(()))
+  assert_eq(
+    (
+      s.sheet().row_height_kind(1),
+      s.sheet().column_width(2),
+      s.sheet().column_width(3),
+    ),
+    (Some(Custom(30.0)), Some(9.0), None),
+  )
+  let far = @core.CellRef::{ row: @core.MAX_ROWS, col: 0, }
+  assert_true(
+    s.sheet().set_styles([(at("A1"), 2), (far, 2)]) is Err(OutOfBounds(_)),
+  )
+  assert_eq(s.sheet().get(at("A1")), None)
+  assert_eq(s.sheet().set_styles([(at("A1"), 2), (at("B2"), 3)]), Ok(()))
+  assert_eq([at("A1"), at("B2")].map(a => s.sheet().get(a).map(c => c.style)), [
+    Some(2),
+    Some(3),
+  ])
 }
 
 ///|

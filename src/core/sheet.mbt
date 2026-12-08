@@ -39,6 +39,24 @@ pub(all) enum ModelError {
 }
 
 ///|
+/// 編集としての結合を塞ぐもの。
+#derive(Eq, Debug)
+pub(all) struct MergeBlock {
+  kind : MergeBlockKind
+  /// 塞ぐセル。ArrayFormula なら式の持ち主のセル、Filled なら値か式のあるセル。行、列の順
+  cells : Array[CellRef]
+}
+
+///|
+#derive(Eq, Debug)
+pub(all) enum MergeBlockKind {
+  /// 配列数式かこぼれる式の範囲が結合の範囲に掛かる
+  ArrayFormula
+  /// 結合の範囲の左上でないセルに、値か式がある。Excel は消して結合するが、黙って値を消さないよう断る
+  Filled
+}
+
+///|
 /// 式の種類。
 #derive(Eq, Debug)
 pub(all) enum FormulaKind {
@@ -704,9 +722,14 @@ fn Sheet::set(
   guard in_bounds(at) else {
     return Err(OutOfBounds("row=\{at.row} col=\{at.col}"))
   }
-  let row = self.row_data_or_new(at.row)
-  row.cells.set(at.col, cell)
+  self.put(at, cell)
   Ok(())
+}
+
+///|
+/// シートの中の at にセルを置く。
+fn Sheet::put(self : Sheet, at : CellRef, cell : Cell) -> Unit {
+  self.row_data_or_new(at.row).cells.set(at.col, cell)
 }
 
 ///|
@@ -717,15 +740,44 @@ pub fn Sheet::set_style(
   at : CellRef,
   style : Int32,
 ) -> Result[Unit, ModelError] {
+  guard in_bounds(at) else {
+    return Err(OutOfBounds("row=\{at.row} col=\{at.col}"))
+  }
+  self.restyle(at, style)
+  Ok(())
+}
+
+///|
+/// シートの中の at の書式の番号を替える。値も式も無く書式が 0 になったセルは消す。
+fn Sheet::restyle(self : Sheet, at : CellRef, style : Int32) -> Unit {
   let cell = match self.get(at) {
     Some(c) => c.with_style(style)
     None => Cell::new(Empty, style~)
   }
   if cell is { value: Empty, formula: None, style: 0, note: None, .. } {
     self.remove(at)
-    return Ok(())
+  } else {
+    self.put(at, cell)
   }
-  self.set(at, cell)
+}
+
+///|
+/// 書式の番号を、(番地, 番号) の順に替える（Sheet::set_style と同じ決まり）。先に全部の番地を確かめ、1 つでも
+/// シートの外なら何も替えずに断る。
+/// FIXME: サーバーの書式の口（cmd/xcel-serve/format.mbt）の、セルごとの set_style と abort をこれに移す
+pub fn Sheet::set_styles(
+  self : Sheet,
+  changes : Array[(CellRef, Int32)],
+) -> Result[Unit, ModelError] {
+  for c in changes {
+    guard in_bounds(c.0) else {
+      return Err(OutOfBounds("row=\{c.0.row} col=\{c.0.col}"))
+    }
+  }
+  for c in changes {
+    self.restyle(c.0, c.1)
+  }
+  Ok(())
 }
 
 ///|
@@ -1219,9 +1271,42 @@ fn Sheet::update_rows(
   last : Int32,
   f : (RowInfo) -> RowInfo,
 ) -> Result[Unit, ModelError] {
-  guard first >= 0 && first <= last && last < MAX_ROWS else {
-    return Err(OutOfBounds("row=\{first}..\{last}"))
+  match LineSpan::check(Rows, first, last) {
+    Ok(span) => Ok(self.update_rows_in(span, f))
+    Err(e) => Err(e)
   }
+}
+
+///|
+/// 確かめた行か列の範囲（0 から数え、両端を含む）。LineSpan::check だけが作る。
+priv struct LineSpan {
+  first : Int32
+  last : Int32
+}
+
+///|
+fn LineSpan::check(
+  axis : Axis,
+  first : Int32,
+  last : Int32,
+) -> Result[LineSpan, ModelError] {
+  let (limit, name) = match axis {
+    Rows => (MAX_ROWS, "row")
+    Cols => (MAX_COLS, "col")
+  }
+  guard first >= 0 && first <= last && last < limit else {
+    return Err(OutOfBounds("\{name}=\{first}..\{last}"))
+  }
+  Ok({ first, last, })
+}
+
+///|
+fn Sheet::update_rows_in(
+  self : Sheet,
+  span : LineSpan,
+  f : (RowInfo) -> RowInfo,
+) -> Unit {
+  let { first, last, } = span
   for row = first; row <= last; row = row + 1 {
     let before = self.row_info(row)
     let info = f(before.unwrap_or(plain_row_info))
@@ -1231,7 +1316,6 @@ fn Sheet::update_rows(
     self.set_row_info(row, if info.is_plain() { None } else { Some(info) })
     |> ignore
   }
-  Ok(())
 }
 
 ///|
@@ -1257,6 +1341,42 @@ pub fn Sheet::set_column_width(
 }
 
 ///|
+/// 行の高さか列の幅を替える 1 つの指定。範囲は 0 から数え、両端を含む。
+pub(all) enum SizeChange {
+  RowHeight(first~ : Int32, last~ : Int32, height~ : RowHeight?)
+  ColumnWidth(min~ : Int32, max~ : Int32, width~ : Double?)
+}
+
+///|
+/// changes を順に当てる。先に全部の範囲を確かめ、1 つでもシートの外なら何も替えずに断る。
+/// FIXME: サーバーの大きさの口（cmd/xcel-serve/size.mbt）の、範囲ごとの書き込みと abort をこれに移す
+pub fn Sheet::set_sizes(
+  self : Sheet,
+  changes : Array[SizeChange],
+) -> Result[Unit, ModelError] {
+  let spans = []
+  for c in changes {
+    let span = match c {
+      RowHeight(first~, last~, ..) => LineSpan::check(Rows, first, last)
+      ColumnWidth(min~, max~, ..) => LineSpan::check(Cols, min, max)
+    }
+    match span {
+      Ok(s) => spans.push(s)
+      Err(e) => return Err(e)
+    }
+  }
+  for i, c in changes {
+    match c {
+      RowHeight(height~, ..) =>
+        self.update_rows_in(spans[i], r => { ..r, height, })
+      ColumnWidth(width~, ..) =>
+        self.update_columns_in(spans[i], col => { ..col, width, })
+    }
+  }
+  Ok(())
+}
+
+///|
 /// 列 min から max（0 から数え、両端を含む）を隠すか見せる。ほかの列の情報（幅、書式、グループ）は残す。
 fn Sheet::set_column_hidden(
   self : Sheet,
@@ -1265,6 +1385,31 @@ fn Sheet::set_column_hidden(
   hidden : Bool,
 ) -> Result[Unit, ModelError] {
   self.update_columns(min, max, c => { ..c, hidden, })
+}
+
+///|
+/// 行か列の spans（0 から数え、両端を含む）を隠すか見せる。先に全部の範囲を確かめ、1 つでもシートの外なら
+/// 何も替えずに断る。
+fn Sheet::set_hidden_spans(
+  self : Sheet,
+  axis : Axis,
+  spans : Array[(Int32, Int32)],
+  hidden : Bool,
+) -> Result[Unit, ModelError] {
+  let checked = []
+  for sp in spans {
+    match LineSpan::check(axis, sp.0, sp.1) {
+      Ok(c) => checked.push(c)
+      Err(e) => return Err(e)
+    }
+  }
+  for c in checked {
+    match axis {
+      Rows => self.update_rows_in(c, i => { ..i, hidden, })
+      Cols => self.update_columns_in(c, col => { ..col, hidden, })
+    }
+  }
+  Ok(())
 }
 
 ///|
@@ -1282,9 +1427,19 @@ fn Sheet::update_columns(
   max : Int32,
   f : (ColumnInfo) -> ColumnInfo,
 ) -> Result[Unit, ModelError] {
-  guard min >= 0 && min <= max && max < MAX_COLS else {
-    return Err(OutOfBounds("col=\{min}..\{max}"))
+  match LineSpan::check(Cols, min, max) {
+    Ok(span) => Ok(self.update_columns_in(span, f))
+    Err(e) => Err(e)
   }
+}
+
+///|
+fn Sheet::update_columns_in(
+  self : Sheet,
+  span : LineSpan,
+  f : (ColumnInfo) -> ColumnInfo,
+) -> Unit {
+  let { first: min, last: max, } = span
   let out : Array[ColumnInfo] = []
   let keep = (c : ColumnInfo) => if !c.is_plain() { out.push(c) }
   // 範囲の中で、まだ情報の無い列の始まり
@@ -1325,7 +1480,6 @@ fn Sheet::update_columns(
   out.sort_by_key(c => c.min)
   self.columns.clear()
   self.columns.append(out)
-  Ok(())
 }
 
 ///|
@@ -1348,6 +1502,33 @@ pub fn Sheet::add_merge(self : Sheet, r : Range) -> Result[Unit, ModelError] {
 ///|
 pub fn Sheet::remove_merge(self : Sheet, r : Range) -> Unit {
   self.merges.retain(fn(m) { m != r })
+}
+
+///|
+/// 編集として range を結合できないなら、塞ぐもの。配列数式かこぼれる式の範囲に掛かるなら ArrayFormula を、そうでなく
+/// 左上でないセルに値か式があれば Filled を返す。開くときの結合（ファイルの結合）には使わない（Excel のファイルは、
+/// 左上でないセルに値を持つ結合を持てる）。
+pub fn Sheet::merge_blocker(self : Sheet, range : Range) -> MergeBlock? {
+  let arrays = []
+  let filled = []
+  for p in self.content_cells() {
+    let (at, c) = p
+    if c.formula is Some({ kind: Array(r) | Spill(r), .. }) && r.overlaps(range) {
+      arrays.push(at)
+    }
+    if range.contains(at) &&
+      at != range.start &&
+      (c.formula is Some(_) || c.value != Empty) {
+      filled.push(at)
+    }
+  }
+  if !arrays.is_empty() {
+    Some({ kind: ArrayFormula, cells: arrays, })
+  } else if !filled.is_empty() {
+    Some({ kind: Filled, cells: filled, })
+  } else {
+    None
+  }
 }
 
 ///|

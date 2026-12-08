@@ -47,6 +47,8 @@ pub(all) enum CalcError {
   Model(@core.ModelError)
   /// 解釈しない条件（@core.FilterCriterion::Kept）を持つフィルターに、条件を当て直そうとした。中身はシートの名前
   KeptFilter(String)
+  /// 編集としての結合を、範囲の中の中身か、配列数式かこぼれる式が塞ぐ（@core.Sheet::merge_blocker）
+  MergeBlocked(@core.MergeBlock)
 }
 
 ///|
@@ -197,10 +199,7 @@ pub fn Calc::new(book : @core.Workbook, today~ : Int32, now? : Double) -> Calc {
 }
 
 ///|
-/// 行か列 first から last（0 から数え、両端を含む）を隠すか見せる。行の隠れを変える唯一の入口
-/// （書き込み口の set_row_hidden を直に呼ぶと、行の見え方を読む式が古い値のまま残る）。
-/// 行のときは、行の見え方を読む式（SUBTOTAL、AGGREGATE）のうち、変えた行を読む式とその下流を計算し直す。
-/// 列の隠れは式の値を変えない（SUBTOTAL と AGGREGATE は隠れた列を除かない）ので、計算しない。
+/// 行か列 first から last（0 から数え、両端を含む）を隠すか見せる。set_hidden_spans の範囲が 1 つのもの。
 pub fn Calc::set_hidden(
   self : Calc,
   sheet : String,
@@ -209,18 +208,32 @@ pub fn Calc::set_hidden(
   last : Int32,
   hidden : Bool,
 ) -> Result[Report, CalcError] {
+  self.set_hidden_spans(sheet, axis, [(first, last)], hidden)
+}
+
+///|
+/// 行か列の spans（0 から数え、両端を含む）を隠すか見せる。行の隠れを変える唯一の入口
+/// （書き込み口の set_row_hidden を直に呼ぶと、行の見え方を読む式が古い値のまま残る）。
+/// 先に全部の範囲を確かめ、1 つでもシートの外なら Model(OutOfBounds) で断り、何も変えない。
+/// 行のときは、行の見え方を読む式（SUBTOTAL、AGGREGATE）のうち、変えた行を読む式とその下流を、まとめて 1 回計算し直す
+/// （範囲が重なって同じ式が seeds に 2 度入っても、recalc_from が 1 度だけ計算する）。
+/// 列の隠れは式の値を変えない（SUBTOTAL と AGGREGATE は隠れた列を除かない）ので、計算しない。
+/// FIXME: サーバーの隠れの口（cmd/xcel-serve/hidden.mbt）の、範囲ごとの set_hidden と abort をこれに移す
+pub fn Calc::set_hidden_spans(
+  self : Calc,
+  sheet : String,
+  axis : @core.Axis,
+  spans : Array[(Int32, Int32)],
+  hidden : Bool,
+) -> Result[Report, CalcError] {
   guard self.canonical(sheet) is Some(name) && self.sheets.get(name) is Some(s) else {
     return Err(NoSheet(sheet))
   }
-  let r = match axis {
-    Rows => self.writer.set_row_hidden(s, first, last, hidden)
-    Cols => self.writer.set_column_hidden(s, first, last, hidden)
-  }
-  if r is Err(e) {
+  if self.writer.set_hidden_spans(s, axis, spans, hidden) is Err(e) {
     return Err(Model(e))
   }
   let seeds = match axis {
-    Rows => self.row_readers(name, first, last)
+    Rows => spans.map(sp => self.row_readers(name, sp.0, sp.1)).flatten()
     Cols => []
   }
   Ok(self.recalc_from(seeds, [], with_volatile=false))
@@ -323,8 +336,9 @@ pub fn Calc::set_auto_filter(
 ///|
 /// シート sheet に結合 range を足す。ブックに入ったシートの結合を足す唯一の入口。
 /// こぼれる式は結合へこぼせない（Calc::fenced）ので、結果の大きさの範囲（want）が range に掛かるこぼれる式を計算し直す。
-/// 既に range へこぼしていた式は #SPILL! になり、こぼした値は計算が消す。
-/// 既にある結合と重なれば断り、何も変えない。
+/// 今こぼしている範囲に掛かる結合は MergeBlocked で断るので、計算し直すのは、ほかの理由で #SPILL! の式だけになる。
+/// 編集としての結合を範囲の中身か配列数式かこぼれる式が塞げば MergeBlocked で、既にある結合と重なれば
+/// Model(OverlappingMerge) で断り、何も変えない（両方なら MergeBlocked）。開くときの結合は Sheet の下書きで足し、断らない。
 pub fn Calc::merge(
   self : Calc,
   sheet : String,
@@ -332,6 +346,9 @@ pub fn Calc::merge(
 ) -> Result[Report, CalcError] {
   guard self.canonical(sheet) is Some(name) && self.sheets.get(name) is Some(s) else {
     return Err(NoSheet(sheet))
+  }
+  if s.merge_blocker(range) is Some(b) {
+    return Err(MergeBlocked(b))
   }
   if self.writer.add_merge(s, range) is Err(e) {
     return Err(Model(e))

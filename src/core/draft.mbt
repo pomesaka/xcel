@@ -288,6 +288,18 @@ pub fn CellWriter::set_column_hidden(
 }
 
 ///|
+/// Sheet::set_hidden_spans。全部の範囲を確かめてから書く。
+pub fn CellWriter::set_hidden_spans(
+  self : CellWriter,
+  sheet : Sheet,
+  axis : Axis,
+  spans : Array[(Int32, Int32)],
+  hidden : Bool,
+) -> Result[Unit, ModelError] {
+  self.owned(sheet).set_hidden_spans(axis, spans, hidden)
+}
+
+///|
 pub fn CellWriter::set_auto_filter(
   self : CellWriter,
   sheet : Sheet,

@@ -173,6 +173,34 @@ test "set_hidden: 行と列の隠れをシートに置き、知らないシー�
 }
 
 ///|
+test "Calc::set_hidden_spans: 1 つでもシートの外なら何も隠さず、通れば全部の範囲を隠して読む式を 1 回で計算し直す" {
+  let book = book_of([
+    ("A1", V(n(1.0))),
+    ("A2", V(n(2.0))),
+    ("A3", V(n(4.0))),
+    ("A4", V(n(8.0))),
+    ("B1", F("SUBTOTAL(109,A1:A4)", Empty)),
+  ])
+  let calc = @calc.Calc::new(book, today=46000)
+  calc.recalc_all() |> ignore
+  let sheet = book.sheet("Sheet1").unwrap()
+  assert_true(
+    calc.set_hidden_spans("Sheet1", Rows, [(0, 0), (2, @core.MAX_ROWS)], true)
+    is Err(Model(OutOfBounds(_))),
+  )
+  assert_eq(sheet.row_hidden(0), false)
+  assert_eq(value(book, "B1"), n(15.0))
+  // 重なる範囲を渡しても、読む式は 1 つで、変わった値は 1 つ
+  let report = calc
+    .set_hidden_spans("Sheet1", Rows, [(0, 0), (2, 3), (3, 3)], true)
+    .unwrap()
+  assert_eq([0, 1, 2, 3].map(r => sheet.row_hidden(r)), [
+    true, false, true, true,
+  ])
+  assert_eq((value(book, "B1"), report.changed.length()), (n(2.0), 1))
+}
+
+///|
 /// 見出し A1、値 A2:A5 = 1, 2, 4, 8。B1 は SUBTOTAL(9)、B2 は SUBTOTAL(109)、C1 は B2 の下流。
 fn filter_book() -> @core.Workbook {
   book_of([
