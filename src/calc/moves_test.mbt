@@ -554,3 +554,54 @@ test "元と先が重なる移動で、動くこぼれる式と、上書きで�
     calc.move_range(sheet1_move("B2:C3", "A1")) is Err(Model(SplitsArray(_, _))),
   )
 }
+
+///|
+/// こぼれる式の持ち主の外から、こぼした範囲へセルを動かす。set_cell でこぼした範囲へ書いたときと同じく、値を置けば
+/// 持ち主は #SPILL! になり、置いた値は残る。空のセルを動かしたなら、こぼし直す。元に戻すと、移動の前に戻る。
+/// 並べ替えは、2 つ以上のセルのこぼす範囲に掛かる範囲を断る（core の apply_row_order の SplitsArray）ので、ここに当たらない
+test "move_range で、こぼした範囲へ動かした値は残り、持ち主は #SPILL! になる。元に戻すとこぼし直す" {
+  // (動かす元のシート, 元のセル, 動かした後の D1:D3, 元に戻せるか)
+  let cases : Array[(String, String, Array[@core.Value], Bool)] = [
+    ("Sheet1", "H5", [Error(Spill), n(9.0), Empty], true),
+    ("Sheet2", "H5", [Error(Spill), n(9.0), Empty], true),
+    // 空のセル。範囲を譲った後に、塞ぐものが無いのでこぼし直す。
+    // FIXME: 元に戻すと、こぼし直した D2 を H6 へ戻す移動が、こぼす範囲の一部だけを動かす形になり SplitsArray で断る。
+    //   Excel は元に戻せる。移動の控えが、先の範囲がこぼした値になったことを知らないため
+    ("Sheet1", "H6", [n(1.0), n(2.0), n(3.0)], false),
+  ]
+  for c in cases {
+    let (from_sheet, from, want, undoable) = c
+    let book = book_of([("H5", V(n(9.0))), ("Sheet2!H5", V(n(9.0)))])
+    let calc = @calc.Calc::new(book, today=0)
+    let at = key("D1").at
+    calc
+    .set_cell(
+      "Sheet1",
+      at,
+      @core.Cell::new(
+        Empty,
+        formula=@core.Formula::spill("_xlfn.SEQUENCE(3)", at),
+      ),
+    )
+    .unwrap()
+    |> ignore
+    let source = from_sheet + "!" + from
+    let before = value(book, source)
+    let d = () => ["D1", "D2", "D3"].map(r => value(book, r))
+    let (_, _, moved) = calc
+      .move_range({ ..sheet1_move(from, "D2"), from_sheet, })
+      .unwrap()
+    assert_eq((d(), value(book, source)), (want, Empty), msg=source)
+    let u = calc.undo_move(moved)
+    if !undoable {
+      assert_true(u is Err(Model(SplitsArray(_, _))), msg=source)
+      continue
+    }
+    assert_true(u is Ok(_), msg=source)
+    assert_eq(
+      (d(), value(book, source)),
+      ([n(1.0), n(2.0), n(3.0)], before),
+      msg=source,
+    )
+  }
+}

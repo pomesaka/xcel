@@ -317,7 +317,7 @@ fn load_format(app : App) -> Unit {
   let seq = app.select_seq
   fetch_text(
     @view.Route::Cell,
-    [("name", sv.name), ("at", address(app.sel.cursor.0, app.sel.cursor.1))],
+    [("name", sv.name), ("at", address(app.sel.cursor.row, app.sel.cursor.col))],
     app.token,
     fn(status, body) {
       if seq != app.select_seq || status != 200 {
@@ -400,7 +400,7 @@ fn format_selection(app : App, action : FormatAction) -> Unit {
 /// 当てた後は打つ先の形式を次の形式と見なす（返事と取り直しを待たずに続けて押しても、同じ形式を 2 度送らない）。
 fn decimals_selection(app : App, up : Bool) -> Unit {
   guard app.sheet is Some(sv) else { return }
-  let shown = match sv.cell(app.sel.cursor.0, app.sel.cursor.1) {
+  let shown = match sv.cell(app.sel.cursor.row, app.sel.cursor.col) {
     Some(d) => d.text
     None => ""
   }

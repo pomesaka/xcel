@@ -2,31 +2,35 @@
 /// 式を打っている途中に、矢印キーか格子を押して参照を差し込む（Excel の「参照」の入力）。Shift を押しながらか
 /// ドラッグで範囲にし、F4 で caret の参照の `$` を回す。差し込める位置かと `$` の回し方は src/view/formula_edit.mbt。
 /// FIXME: 別のシートのタブを押して、ほかのシートのセルを指すことは、まだできない
+// PointEdit と PointPlace の derive はテストの assert_eq だけが使う（本体のビルドでは使わないと出るので #warnings で止める）
 
 ///|
 /// 差し込んでいる参照。start と end は式の文字の中の位置（UTF-16）で、anchor は範囲の起点、corner は動かす角。
-// derive はテストの assert_eq だけが使う（本体のビルドでは使わないと出る）
 #warnings("-unused_value")
 #derive(Eq, Debug)
 priv struct PointEdit {
   start : Int32
   end : Int32
-  anchor : (Int32, Int32)
-  corner : (Int32, Int32)
+  anchor : @core.CellRef
+  corner : @core.CellRef
+}
+
+///|
+/// 次に差し込むもの。式の start から end を、anchor から corner の範囲の参照で置き換える。
+/// PointEdit と違い、end は置き換える前の式の位置。
+#warnings("-unused_value")
+#derive(Eq, Debug)
+priv struct PointPlace {
+  start : Int32
+  end : Int32
+  anchor : @core.CellRef
+  corner : @core.CellRef
 }
 
 ///|
 /// 差し込む参照の綴り。1 つのセルなら `B3`、範囲なら左上と右下の `B3:C5`。
-fn point_address(anchor : (Int32, Int32), corner : (Int32, Int32)) -> String {
-  let r0 = @cmp.minimum(anchor.0, corner.0)
-  let c0 = @cmp.minimum(anchor.1, corner.1)
-  let r1 = @cmp.maximum(anchor.0, corner.0)
-  let c1 = @cmp.maximum(anchor.1, corner.1)
-  if r0 == r1 && c0 == c1 {
-    address(r0, c0)
-  } else {
-    address(r0, c0) + ":" + address(r1, c1)
-  }
+fn point_address(anchor : @core.CellRef, corner : @core.CellRef) -> String {
+  @core.Range::spanning(anchor, corner).to_a1()
 }
 
 ///|
@@ -45,14 +49,9 @@ fn point_at(
 }
 
 ///|
-/// 式 text の start から end を、anchor から corner の範囲の参照に置き換えた式と、差し込んだ参照。caret は参照の後ろ（end）。
-fn splice_point(
-  text : String,
-  start : Int32,
-  end : Int32,
-  anchor : (Int32, Int32),
-  corner : (Int32, Int32),
-) -> (String, PointEdit) {
+/// 式 text を place のとおりに置き換えた式と、差し込んだ参照。caret は参照の後ろ（end）。
+fn splice_point(text : String, place : PointPlace) -> (String, PointEdit) {
+  let { start, end, anchor, corner, } = place
   let addr = point_address(anchor, corner)
   (
     text.exact_view(end=start).to_owned() +
@@ -63,19 +62,12 @@ fn splice_point(
 }
 
 ///|
-/// 参照を anchor から corner の範囲にして、式の start から end を置き換える。
-fn place_point(
-  app : App,
-  sv : SheetView,
-  start : Int32,
-  end : Int32,
-  anchor : (Int32, Int32),
-  corner : (Int32, Int32),
-) -> Unit {
-  let (next, point) = splice_point(input_text_now(), start, end, anchor, corner)
+/// place のとおりに式を置き換え、動かす角を見せる。
+fn place_point(app : App, sv : SheetView, place : PointPlace) -> Unit {
+  let (next, point) = splice_point(input_text_now(), place)
   put_typed(app, next, point.end)
   app.point = Some(point)
-  show_cell(app, sv, corner.0, corner.1)
+  show_cell(app, sv, place.corner.row, place.corner.col)
   schedule(app)
 }
 
@@ -108,17 +100,29 @@ fn point_key(app : App, sv : SheetView, key : String, shift : Bool) -> Bool {
       caret,
       app.sel.cursor,
       shift,
-      p => (step_index(sv.rows, p.0, dr), step_index(sv.cols, p.1, dc)),
+      p => step_cell(sv.rows, sv.cols, p, dr, dc),
     )
-    is Some((start, end, anchor, corner)) else {
+    is Some(place) else {
     return false
   }
-  place_point(app, sv, start, end, anchor, corner)
+  place_point(app, sv, place)
   true
 }
 
 ///|
-/// 編集中の矢印で差し込む (置き換える始まり, 終わり, 起点, 角)。矢印で差し込むのは、セルに打って始めた編集
+/// 矢印で差し込む参照のセル p を、(dr, dc) の向きへ 1 つ動かした先。非表示の行と列は飛ばし、端の外へは出ない（step_index）。
+fn step_cell(
+  rows : Axis,
+  cols : Axis,
+  p : @core.CellRef,
+  dr : Int32,
+  dc : Int32,
+) -> @core.CellRef {
+  { row: step_index(rows, p.row, dr), col: step_index(cols, p.col, dc), }
+}
+
+///|
+/// 編集中の矢印で差し込むもの。矢印で差し込むのは、セルに打って始めた編集
 /// （point_keys。F2 とダブルクリックと数式バーでは、矢印は caret を動かす）で、差し込める位置（point_at）のときだけ。
 /// ほかは None（矢印はブラウザの既定の動きに任せる）。
 fn arrow_point(
@@ -126,32 +130,33 @@ fn arrow_point(
   point : PointEdit?,
   text : String,
   caret : Int32,
-  cursor : (Int32, Int32),
+  cursor : @core.CellRef,
   shift : Bool,
-  step : ((Int32, Int32)) -> (Int32, Int32),
-) -> (Int32, Int32, (Int32, Int32), (Int32, Int32))? {
+  step : (@core.CellRef) -> @core.CellRef,
+) -> PointPlace? {
   guard point_keys && point_at(point, text, caret) is Some((start, end, cur)) else {
     return None
   }
-  let (anchor, corner) = next_point(cur, cursor, shift, step)
-  Some((start, end, anchor, corner))
+  Some(next_point(start, end, cur, cursor, shift, step))
 }
 
 ///|
-/// 矢印で動かした後の (起点, 角)。差し込みを始めるときは打っているセル cursor から動かし、続けるときは前の角から
+/// 矢印で動かした後に、式の start から end を置き換えて差し込むもの。差し込みを始めるときは打っているセル cursor から動かし、続けるときは前の角から
 /// 動かす。Shift なら続けている参照の起点を残して範囲にし、そうでなければ 1 つのセルにする。step は 1 つ動かす。
 fn next_point(
+  start : Int32,
+  end : Int32,
   cur : PointEdit?,
-  cursor : (Int32, Int32),
+  cursor : @core.CellRef,
   shift : Bool,
-  step : ((Int32, Int32)) -> (Int32, Int32),
-) -> ((Int32, Int32), (Int32, Int32)) {
+  step : (@core.CellRef) -> @core.CellRef,
+) -> PointPlace {
   let corner = step(cur.map(p => p.corner).unwrap_or(cursor))
   let anchor = match cur {
     Some(p) if shift => p.anchor
     _ => corner
   }
-  (anchor, corner)
+  { start, end, anchor, corner, }
 }
 
 ///|
@@ -165,15 +170,15 @@ fn point_press(
   widen~ : Bool,
 ) -> Bool {
   guard press_point(app.point, input_text_now(), input_caret(), r, c, widen~)
-    is Some((start, end, anchor)) else {
+    is Some(place) else {
     return false
   }
-  place_point(app, sv, start, end, anchor, (r, c))
+  place_point(app, sv, place)
   true
 }
 
 ///|
-/// 編集中にセル (r, c) を押したときに差し込む (置き換える始まり, 終わり, 起点)。角は (r, c)。
+/// 編集中にセル (r, c) を押したときに差し込むもの。角は (r, c)。
 /// widen（Shift かドラッグ）は、差し込んでいる参照の起点を残して広げ、差し込んでいる参照が無ければ None。
 /// 差し込めない位置（point_at）も None。
 fn press_point(
@@ -183,13 +188,14 @@ fn press_point(
   r : Int32,
   c : Int32,
   widen~ : Bool,
-) -> (Int32, Int32, (Int32, Int32))? {
+) -> PointPlace? {
   guard point_at(point, text, caret) is Some((start, end, cur)) else {
     return None
   }
+  let corner : @core.CellRef = { row: r, col: c, }
   match cur {
-    Some(p) if widen => Some((start, end, p.anchor))
+    Some(p) if widen => Some({ start, end, anchor: p.anchor, corner, })
     None if widen => None
-    _ => Some((start, end, (r, c)))
+    _ => Some({ start, end, anchor: corner, corner, })
   }
 }

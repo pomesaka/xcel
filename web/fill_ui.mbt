@@ -172,12 +172,12 @@ fn finish_fill(app : App, f : Filling) -> Unit {
         guard app.sheet is Some(sv) && sv.name == f.sheet else { return }
         let all = f.src.union(target)
         let next : Selection = {
-          cursor: (f.src.r0, f.src.c0),
-          anchor: (all.r0, all.c0),
-          corner: (all.r1, all.c1),
+          cursor: f.src.top_left(),
+          anchor: all.top_left(),
+          corner: all.bottom_right(),
           tab_col: None,
         }
-        apply_selection(app, sv, next, (all.r1, all.c1), load=true)
+        apply_selection(app, sv, next, all.bottom_right(), load=true)
       },
       fn() { () },
     )

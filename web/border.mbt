@@ -54,7 +54,7 @@ fn border_segments(
   rows : Axis,
   cols : Axis,
   merges : Array[Merge],
-  sides_at : (Int32, Int32) -> Sides?,
+  sides_at : (@core.CellRef) -> Sides?,
   r0 : Int32,
   r1 : Int32,
   c0 : Int32,
@@ -94,7 +94,7 @@ fn border_segments(
       if cols.size(c) <= 0.0 {
         continue
       }
-      guard sides_at(r, c) is Some(s) else { continue }
+      guard sides_at({ row: r, col: c, }) is Some(s) else { continue }
       let (in_top, in_right, in_bottom, in_left) = match
         (if merges.is_empty() { None } else { merge_at(merges, r, c) }) {
         Some(m) => (r > m.r0, c < m.c1, r < m.r1, c > m.c0)

@@ -47,6 +47,11 @@ pub struct CommentShift {
   moved : Array[String]
 }
 
+pub enum CommentUndo {
+  Deleted(DeletedComments)
+  Moved(MovedComments)
+}
+
 #derive(Eq, @debug.Debug)
 pub struct Comments {
   items : Array[Comment]
@@ -54,12 +59,11 @@ pub struct Comments {
 }
 pub fn Comments::add(Self, sheet~ : String, range~ : @core.Range, text~ : String, at~ : String) -> Comment raise CommentError
 pub fn Comments::apply(Self, @core.BookEdit) -> CommentShift
-pub fn Comments::apply_with_undo(Self, @core.BookEdit) -> (CommentShift, DeletedComments?)
+pub fn Comments::apply_with_undo(Self, @core.BookEdit) -> (CommentShift, CommentUndo?)
 pub fn Comments::delete_lines(Self, String, @core.LineEdit) -> (Array[String], DeletedComments)
 pub fn Comments::edit_lines(Self, String, @core.LineEdit) -> Array[String]
 pub fn Comments::edit_sheet(Self, @core.SheetEdit) -> Array[String]
 pub fn Comments::get(Self, String) -> Comment?
-pub fn Comments::move_range(Self, @core.RangeMove) -> Array[String]
 pub fn Comments::new() -> Self
 pub fn Comments::open_on_sheet(Self, String) -> Bool
 pub fn Comments::parse(StringView) -> Self raise CommentError
@@ -71,6 +75,7 @@ pub fn Comments::sort_rows(Self, @core.RowOrder) -> Array[String]
 pub fn Comments::to_file_json(Self, ArrayView[@core.BookEdit]) -> @json.Json
 pub fn Comments::to_json(Self) -> @json.Json
 pub fn Comments::undo_delete(Self, DeletedComments, @core.LineEdit) -> Array[String]
+pub fn Comments::undo_move(Self, MovedComments) -> Array[String]
 pub fn Comments::unsent_asks(Self) -> Array[Comment]
 
 pub struct DeletedComments {
@@ -86,6 +91,10 @@ pub(all) enum Message {
 }
 pub fn Message::at(Self) -> String
 pub fn Message::text(Self) -> String
+
+pub struct MovedComments {
+  // private fields
+}
 
 #derive(Eq, @debug.Debug)
 pub(all) enum Turn {

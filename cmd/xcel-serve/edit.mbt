@@ -883,10 +883,8 @@ async fn save_reply(
   let saving_version = edits.version
   match write_atomic(path, bytes) {
     Ok(_) => {
-      state.saved_line_edits = saving
-      state.saved_sheet_edits = saving_sheets
+      state.saved_through(saving, saving_sheets, hub.comments)
       edits.saved_version = saving_version
-      hub.comments.saved(state.unsaved_edits())
       hub.save(state.unsaved_edits()) catch {
         e =>
           return (

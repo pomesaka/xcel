@@ -97,7 +97,7 @@ fn replay(
 ///   filterColumn の属性と sortState は残らない（前は保存ごと断っていた）
 /// FIXME: フィルターを外したことを編集の記録から導き、外した後に付け直したものを、残ったものと見分ける。今は、編集が
 /// 範囲を動かさないか、当て直した位置と同じ範囲で付け直すと、残ったものとして元の filterColumn の属性と sortState を
-/// 持ち越す。範囲を動かし、sortState があるときは保存が断る
+/// 持ち越す（sortState は、新しい範囲の外を指せば auto_filter_text が除く）
 /// WHY 開いたときの位置で断らない: 人が解くか範囲の移動で動かした結合と、外すか変えたオートフィルターは、今のモデルに
 /// 無いので編集の確かめを通る。開いたときの位置で断ると（範囲を割る、動かせない sortState を持つ）、画面に無いものを
 /// 理由に保存が断る
@@ -123,7 +123,7 @@ fn replay_outside(
 ///|
 /// 開いたときのフィルターに記録した行の編集を当てた位置。今のモデルにフィルターがあり、編集が範囲を割らず、
 /// 範囲を動かさないか、動いた先が今のモデルの範囲と同じときだけ返す。ほかは None。
-/// 動かさないなら、範囲を変えたフィルターでも元の文字を残す（auto_filter_rewrite が ref と条件を直す）。行の編集の無い
+/// 動かさないなら、範囲を変えたフィルターでも元の文字を残す（auto_filter_rewrite が ref と条件を直し、範囲の外を指す sortState を除く）。行の編集の無い
 /// 保存と同じ扱いにするため
 fn kept_filter(
   part : String,
@@ -509,24 +509,29 @@ fn part_edits(
     match c.worksheet() {
       Some(AutoFilter) => {
         let text = slice(c.span)
-        // 絞り込みの列の番号は、範囲が変わらなくても列が動けばずれる（足して消す、範囲が端で止まる）
-        let refilter = moves.iter().any(e => e.axis() is Cols) &&
-          text.contains("filterColumn")
+        // 絞り込みの列の番号と並べ替えの状態の ref は、範囲が変わらなくても行か列が動けばずれる（足して消す、範囲が端で止まる）
+        let refilter = (
+            moves.iter().any(e => e.axis() is Cols) &&
+            text.contains("filterColumn")
+          ) ||
+          (!moves.is_empty() && text.contains("sortState"))
         if sheet.auto_filter() != before.auto_filter || refilter {
           match (sheet.auto_filter(), before.auto_filter) {
             (None, _) =>
               out.push({ start: c.span.start, end: c.span.end, text: "", })
-            (Some(af), old) => {
-              // FIXME: 触っていないフィルターの上に行を足すだけでも断る。sortState と sortCondition の ref を、
-              // フィルターと同じ編集でずらして書く
-              if text.contains("sortState") {
-                raise fail(
-                  part, "the sort state of the auto filter cannot be moved by a row or column edit",
-                )
-              }
+            (Some(af), old) =>
               match old {
                 Some(o) if refilter =>
-                  if filter_columns_edit(part, text, o.range, af.range, moves)
+                  if auto_filter_edit(part, text, o.range, af.range, moves, r => {
+                      @core.inner_range_after(
+                        o.range,
+                        af.range,
+                        r,
+                        moves[:],
+                        header_rows=1,
+                        totals_rows=0,
+                      )
+                    })
                     is Some(edited) {
                     out.push({
                       start: c.span.start,
@@ -549,7 +554,6 @@ fn part_edits(
                   })
                 }
               }
-            }
           }
         }
       }
@@ -870,37 +874,50 @@ fn cols_edit(
 }
 
 ///|
-/// オートフィルターの絞り込み（`<filterColumn colId>`）の列の番号を、列の編集に合わせて直した文字。
-/// colId は範囲の左の列から数えるので、元の範囲で列に戻し、編集を当て、新しい範囲の左から数え直す。
-/// 列が消えた絞り込みは除く。範囲も絞り込みの列も変わらなければ None（元の文字を保つ）。
-fn filter_columns_edit(
+/// オートフィルターの要素に行と列の編集を当てた文字。範囲（ref）を new にし、絞り込み（`<filterColumn colId>`）の列の番号と、
+/// 並べ替えの状態（`<sortState>`）の ref をずらす。変わらなければ None（元の文字を保つ）。
+/// colId は範囲の左の列から数えるので、元の範囲で列に戻し、編集を当て、新しい範囲の左から数え直す。列が消えた絞り込みは除く。
+/// 並べ替えの状態は shift_sort_state で sort_shift に従ってずらし、残らなければ除く。
+fn auto_filter_edit(
   part : String,
   text : String,
   old : @core.Range,
   new : @core.Range,
   moves : Array[@core.LineEdit],
+  sort_shift : (@core.Range) -> @core.Range?,
 ) -> String? raise XlsxError {
   let e = element_of(part, text)
   let mut changed = old != new
   set_attr(part, e, "ref", new.to_a1())
   let kept : Array[@xml.Node] = []
   for node in e.children {
-    guard node is Element(fc) && local_name(fc.name) == "filterColumn" else {
-      kept.push(node)
-      continue
-    }
-    guard attr_int(part, fc, "colId") is Some(id) else {
-      raise fail(part, "filterColumn without colId")
-    }
-    match @core.filter_col_after(old, new, moves[:], id) {
-      Some(new_id) => {
-        if new_id != id {
-          changed = true
-          set_attr(part, fc, "colId", new_id.to_string())
+    match node {
+      Element(fc) if local_name(fc.name) == "filterColumn" => {
+        guard attr_int(part, fc, "colId") is Some(id) else {
+          raise fail(part, "filterColumn without colId")
         }
-        kept.push(node)
+        match @core.filter_col_after(old, new, moves[:], id) {
+          Some(new_id) => {
+            if new_id != id {
+              changed = true
+              set_attr(part, fc, "colId", new_id.to_string())
+            }
+            kept.push(node)
+          }
+          None => changed = true
+        }
       }
-      None => changed = true
+      Element(ss) if local_name(ss.name) == "sortState" =>
+        match shift_sort_state(part, ss, sort_shift) {
+          Kept(changed=c) => {
+            if c {
+              changed = true
+            }
+            kept.push(node)
+          }
+          Gone => changed = true
+        }
+      _ => kept.push(node)
     }
   }
   if !changed {

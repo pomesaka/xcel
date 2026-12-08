@@ -251,7 +251,7 @@ fn open_dropdown(app : App) -> Unit {
   guard app.sheet is Some(sv) && app.dropdown_choices() is Some(cs) else {
     return
   }
-  let at = app.cursor()
+  let at = app.sel.cursor
   let sheet = sv.name
   let current = app.input
   let texts = FixedArray::from_array(cs.map(c => c.text))
@@ -259,7 +259,7 @@ fn open_dropdown(app : App) -> Unit {
   show_dropdown_list(texts, selected, fn(i) {
     guard cs.get(i) is Some(c) else { return }
     // 選んでいる間に別のセルへ移っていたら書かない
-    guard app.cursor() == at && app.sheet is Some(now) && now.name == sheet else {
+    guard app.sel.cursor == at && app.sheet is Some(now) && now.name == sheet else {
       return
     }
     app.input = c.text

@@ -15,7 +15,19 @@ fn merge_buttons(merges : Array[Merge], m : Merge) -> (Bool, Bool) {
 
 ///|
 fn core_range(m : Merge) -> @core.Range {
-  { start: { row: m.r0, col: m.c0, }, end: { row: m.r1, col: m.c1, }, }
+  { start: m.top_left(), end: m.bottom_right(), }
+}
+
+///|
+/// 範囲の左上のセル。
+fn Merge::top_left(self : Merge) -> @core.CellRef {
+  { row: self.r0, col: self.c0, }
+}
+
+///|
+/// 範囲の右下のセル。
+fn Merge::bottom_right(self : Merge) -> @core.CellRef {
+  { row: self.r1, col: self.c1, }
 }
 
 ///|
@@ -114,4 +126,13 @@ fn merge_selection(app : App, op : @view.MergeOp) -> Unit {
       )
     },
   )
+}
+
+///|
+/// セル at を代表するセル。結合の中は、どこでも左上のセル（メモも印も、選んだときの打つ先も左上）。
+fn merge_origin(ms : Array[Merge], at : @core.CellRef) -> @core.CellRef {
+  match merge_at(ms, at.row, at.col) {
+    Some(m) => m.top_left()
+    None => at
+  }
 }

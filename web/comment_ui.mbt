@@ -378,7 +378,7 @@ fn comment_action(app : App, kind : String, arg : String) -> Unit {
     }
     Cell => {
       guard comment_around(app) is Some(a) else { return }
-      match p.book.at(a.sheet, a.at.0, a.at.1) {
+      match p.book.at(a.sheet, a.at.row, a.at.col) {
         // コメントの無いセルでは、数式バーのボタンは選んでいる範囲に書く入口
         [] => open_compose_here(app, "")
         [c] => open_comment(app, c.id)

@@ -182,8 +182,8 @@ priv struct Around {
   names : Array[String]
   /// 開いているシート
   sheet : String
-  /// 選んだセル（行, 列）
-  at : (Int32, Int32)
+  /// 選んだセル
+  at : @core.CellRef
   /// 選んだ範囲
   range : @core.Range
   /// 今日の日付（YYYY-MM-DD）。今日のやりとりは時刻だけを出す
@@ -229,7 +229,7 @@ fn CommentPanel::model(
   open~ : Bool,
 ) -> Json {
   let (reply, unsent) = self.book.counts()
-  let here = self.book.at(around.sheet, around.at.0, around.at.1)
+  let here = self.book.at(around.sheet, around.at.row, around.at.col)
   let selected : ComposeAt = { sheet: around.sheet, range: around.range, }
   let draft = Json::boolean(self.drafts.contains(selected.key()))
   let cell : Json = match here {

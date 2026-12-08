@@ -80,7 +80,7 @@ fn paste_text(app : App, sv : SheetView, text : String, note? : String) -> Unit 
       app,
       sv,
       {
-        origin: (0, 0),
+        origin: { row: 0, col: 0, },
         rows: rows.map(r => r.map(t => Typed(t))),
         styles: false,
         shift: false,
@@ -131,7 +131,7 @@ fn paste_from_book(app : App, sv : SheetView, c : Clip, text : String) -> Unit {
     // 読んでいる間に別のシートを開いていたら、貼らない
     guard app.sheet is Some(now) && now.name == sv.name else { return }
     paste_source(app, now, {
-      origin: (c.range.r0, c.range.c0),
+      origin: c.range.top_left(),
       rows: cells,
       styles: true,
       shift: true,
@@ -156,12 +156,12 @@ fn move_cut(app : App, sv : SheetView, c : Clip) -> Unit {
       app.history.wrote(step)
       guard app.sheet is Some(now) && now.name == sv.name else { return }
       let next : Selection = {
-        cursor: (dest.r0, dest.c0),
-        anchor: (dest.r0, dest.c0),
-        corner: (dest.r1, dest.c1),
+        cursor: dest.top_left(),
+        anchor: dest.top_left(),
+        corner: dest.bottom_right(),
         tab_col: None,
       }
-      apply_selection(app, now, next, (dest.r0, dest.c0), load=true)
+      apply_selection(app, now, next, dest.top_left(), load=true)
     },
     fn() { () },
   )
@@ -209,12 +209,12 @@ fn paste_source(
     note?,
   )
   let next : Selection = {
-    cursor: (area.r0, area.c0),
-    anchor: (area.r0, area.c0),
-    corner: (area.r1, area.c1),
+    cursor: area.top_left(),
+    anchor: area.top_left(),
+    corner: area.bottom_right(),
     tab_col: None,
   }
-  apply_selection(app, sv, next, (area.r0, area.c0), load=true)
+  apply_selection(app, sv, next, area.top_left(), load=true)
   schedule(app)
 }
 

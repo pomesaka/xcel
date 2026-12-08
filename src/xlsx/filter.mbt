@@ -114,7 +114,7 @@ fn criterion_text(
 ///|
 /// `<autoFilter>` を今のフィルターで書き直す編集を all に入れる。行と列の編集で part_edits が書き直していれば、
 /// その文字を元にし、消していれば（開いたときの範囲が今のモデルと合わない。replay_outside）新しく書く。元の `<filterColumn>` のうち、今の条件と同じものは元の文字のまま写し（属性の hiddenButton なども残す）、
-/// 違うものは属性を残して子だけを書き直す。`<sortState>` と `<extLst>` は元のまま残す。フィルターが無くなれば要素を消す。
+/// 違うものは属性を残して子だけを書き直す。`<sortState>` と `<extLst>` は元のまま残す（範囲の外を指す `<sortState>` は除く）。フィルターが無くなれば要素を消す。
 fn auto_filter_rewrite(
   part : String,
   layout : SheetSource,
@@ -171,6 +171,22 @@ fn auto_filter_text(
         }
       // 列の間の空白は捨てる（並べ直すので）
       Text(_) => ()
+      // 範囲の外を指す並べ替えの条件は除く（範囲を狭めたか、外して別の所に付け直したフィルター）。条件は 1 つずつ見て、
+      // 外を指すものだけを除く（shift_sort_state の決まり）。ここを通るのは xcel でフィルターを変えた保存（範囲も絞り込みの
+      // 条件も）だけで、開いたときから外を指していたものも除く。行と列の編集だけの保存（auto_filter_edit）は、それもずらして
+      // 残す。xcel がフィルターを変えたら、並べ替えの状態もフィルターに合わせる
+      Element(ss) if local_name(ss.name) == "sortState" => {
+        let inside = (r : @core.Range) => {
+          if af.range.contains(r.start) && af.range.contains(r.end) {
+            Some(r)
+          } else {
+            None
+          }
+        }
+        if shift_sort_state(part, ss, inside) is Kept(_) {
+          rest.push(node)
+        }
+      }
       n => rest.push(n)
     }
   }

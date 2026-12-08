@@ -51,6 +51,8 @@ pub fn fold_bands(Array[CfBar], Map[Int32, Int32]) -> (Array[CfBar], Array[CfBan
 
 pub fn general_number(Double) -> String
 
+pub fn inner_range_after(Range, Range, Range, ArrayView[LineEdit], header_rows~ : Int32, totals_rows~ : Int32) -> Range?
+
 pub fn is_leap_year(Int32) -> Bool
 
 pub fn is_reserved_sheet_name(String) -> Bool
@@ -812,6 +814,7 @@ pub fn Range::intersect(Self, Self) -> Self?
 pub fn Range::offset(Self, Int32, Int32) -> Self
 pub fn Range::overlaps(Self, Self) -> Bool
 pub fn Range::parse(StringView) -> Self?
+pub fn Range::spanning(CellRef, CellRef) -> Self
 pub fn Range::subtract(Self, Self) -> Array[Self]
 pub fn Range::to_a1(Self) -> String
 

@@ -111,8 +111,13 @@ fn key_action(
 }
 
 ///|
-/// 番号 i から d（-1 か 1）の向きへ 1 つ進んだ番号。大きさ 0 の行と列（非表示）は飛ばし、端の外へは出ない。
+/// 番号 i から d（-1、0、1）の向きへ 1 つ進んだ番号。大きさ 0 の行と列（非表示）は飛ばし、端の外へは出ない。
+/// d が 0 なら i のまま（i が非表示でも、飛ばす先を探さない）。
 fn step_index(axis : Axis, i : Int32, d : Int32) -> Int32 {
+  // 下の while は d が 0 だと進まず、i が非表示なら止まらない
+  if d == 0 {
+    return i
+  }
   let n = axis.count()
   let mut j = i + d
   while j >= 0 && j < n && axis.size(j) == 0.0 {
@@ -169,9 +174,9 @@ fn edge_landing(
   rows : Axis,
   cols : Axis,
   merges : Array[Merge],
-  to : (Int32, Int32),
+  to : @core.CellRef,
   wide : Bool,
-) -> (Selection, (Int32, Int32)) {
+) -> (Selection, @core.CellRef) {
   let cut = fn(axis : Axis, i : Int32) {
     let n = axis.count()
     if i < n {
@@ -183,11 +188,11 @@ fn edge_landing(
     }
     j
   }
-  let p = (cut(rows, to.0), cut(cols, to.1))
+  let p : @core.CellRef = { row: cut(rows, to.row), col: cut(cols, to.col), }
   if wide {
-    (sel.widen_to(p.0, p.1), p)
+    (sel.widen_to(p.row, p.col), p)
   } else {
-    let next = Selection::at(merges, p.0, p.1)
+    let next = Selection::at(merges, p.row, p.col)
     (next, next.cursor)
   }
 }
@@ -214,22 +219,25 @@ fn sheet_start(
   cols : Axis,
   freeze_rows : Int32,
   freeze_cols : Int32,
-) -> (Int32, Int32) {
-  (first_visible(rows, freeze_rows), first_visible(cols, freeze_cols))
+) -> @core.CellRef {
+  {
+    row: first_visible(rows, freeze_rows),
+    col: first_visible(cols, freeze_cols),
+  }
 }
 
 ///|
-/// 選んだセル (r, c) を (dr, dc) だけ動かした先。結合したセルからは、結合の端から出る。
+/// 選んだセル from を (dr, dc) だけ動かした先。結合したセルからは、結合の端から出る。
 /// 行き先が結合の中なら、結合の左上にする。
 fn move_cell(
   rows : Axis,
   cols : Axis,
   merges : Array[Merge],
-  r : Int32,
-  c : Int32,
+  from : @core.CellRef,
   dr : Int32,
   dc : Int32,
-) -> (Int32, Int32) {
+) -> @core.CellRef {
+  let { row: r, col: c, } = from
   let (from_r, from_c) = match merge_at(merges, r, c) {
     Some(m) =>
       (if dr > 0 { m.r1 } else { m.r0 }, if dc > 0 { m.c1 } else { m.c0 })
@@ -240,14 +248,11 @@ fn move_cell(
   // 動けなかった向きは元のセルのまま（結合の端に寄せない）
   let nr = if dr != 0 && nr == from_r { r } else { nr }
   let nc = if dc != 0 && nc == from_c { c } else { nc }
-  match merge_at(merges, nr, nc) {
-    Some(m) => (m.r0, m.c0)
-    None => (nr, nc)
-  }
+  merge_origin(merges, { row: nr, col: nc, })
 }
 
 ///|
-/// 範囲 m の中で、打つ先 (r, c) を Enter（dr が ±1）か Tab（dc が ±1）で送った先。Excel と同じ順に送る。
+/// 範囲 m の中で、打つ先 from を Enter（dr が ±1）か Tab（dc が ±1）で送った先。Excel と同じ順に送る。
 /// Enter は列の中を下へ、範囲の下の端を越えたら次の列の上へ、最後の列を越えたら最初の列へ戻る。Tab は行の中を右へ同じく回る。
 /// 非表示の行と列のセル、結合の左上でないセルは飛ばす。範囲が 1 つのセルか 1 つの結合なら None（範囲の外へふつうに動く）。
 fn next_in_range(
@@ -255,11 +260,11 @@ fn next_in_range(
   cols : Axis,
   merges : Array[Merge],
   m : Merge,
-  r : Int32,
-  c : Int32,
+  from : @core.CellRef,
   dr : Int32,
   dc : Int32,
-) -> (Int32, Int32)? {
+) -> @core.CellRef? {
+  let { row: r, col: c, } = from
   if (m.r0 == m.r1 && m.c0 == m.c1) || merges.iter().any(x => x == m) {
     return None
   }
@@ -298,10 +303,10 @@ fn next_in_range(
     }
     match merge_at(merges, nr, nc) {
       Some(x) if x.r0 != nr || x.c0 != nc => continue
-      _ => return Some((nr, nc))
+      _ => return Some({ row: nr, col: nc, })
     }
   }
-  Some((r, c))
+  Some(from)
 }
 
 ///|

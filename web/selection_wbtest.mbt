@@ -1,11 +1,17 @@
 ///|
+/// テストで組むセルの位置（行, 列。0 から数える）。
+fn rc(r : Int32, c : Int32) -> @core.CellRef {
+  { row: r, col: c, }
+}
+
+///|
 /// 打つ先が範囲の中にあるか（Selection の決まり）。
 fn inside(s : Selection, merges : Array[Merge]) -> Bool {
   let m = s.range(merges)
-  s.cursor.0 >= m.r0 &&
-  s.cursor.0 <= m.r1 &&
-  s.cursor.1 >= m.c0 &&
-  s.cursor.1 <= m.c1
+  s.cursor.row >= m.r0 &&
+  s.cursor.row <= m.r1 &&
+  s.cursor.col >= m.c0 &&
+  s.cursor.col <= m.c1
 }
 
 ///|
@@ -23,27 +29,27 @@ test "Selection: 出来事ごとの次の選択と、打つ先が範囲の中に
     (
       "結合の中を押すと結合の左上",
       Selection::at(merges, 5, 2),
-      { cursor: (4, 1), anchor: (4, 1), corner: (4, 1), tab_col: None, },
+      { cursor: rc(4, 1), anchor: rc(4, 1), corner: rc(4, 1), tab_col: None, },
     ),
     (
       "範囲を広げても打つ先は残る",
       ab,
-      { cursor: (0, 0), anchor: (0, 0), corner: (1, 1), tab_col: None, },
+      { cursor: rc(0, 0), anchor: rc(0, 0), corner: rc(1, 1), tab_col: None, },
     ),
     (
       "Enter は範囲を残して打つ先を送る",
       ab_sent,
-      { cursor: (1, 0), anchor: (0, 0), corner: (1, 1), tab_col: None, },
+      { cursor: rc(1, 0), anchor: rc(0, 0), corner: rc(1, 1), tab_col: None, },
     ),
     (
       "送った後に広げると、打つ先を起点にする",
       ab_sent.widen_by(rows, cols, merges, 0, 1),
-      { cursor: (1, 0), anchor: (1, 0), corner: (1, 2), tab_col: None, },
+      { cursor: rc(1, 0), anchor: rc(1, 0), corner: rc(1, 2), tab_col: None, },
     ),
     (
       "1 つのセルの Enter は 1 つ動き、非表示の行を飛ばす",
       Selection::at(merges, 2, 0).advance(rows, cols, merges, 1, 0),
-      { cursor: (4, 0), anchor: (4, 0), corner: (4, 0), tab_col: None, },
+      { cursor: rc(4, 0), anchor: rc(4, 0), corner: rc(4, 0), tab_col: None, },
     ),
     (
       "打たずに 0 だけ送っても変わらない",
@@ -53,32 +59,32 @@ test "Selection: 出来事ごとの次の選択と、打つ先が範囲の中に
     (
       "矢印は 1 つのセルに縮める",
       ab_sent.move_by(rows, cols, merges, 0, 1),
-      { cursor: (1, 1), anchor: (1, 1), corner: (1, 1), tab_col: None, },
+      { cursor: rc(1, 1), anchor: rc(1, 1), corner: rc(1, 1), tab_col: None, },
     ),
     (
       "Shift と矢印は動く角から広げる",
       ab.widen_by(rows, cols, merges, 1, 0),
-      { cursor: (0, 0), anchor: (0, 0), corner: (2, 1), tab_col: None, },
+      { cursor: rc(0, 0), anchor: rc(0, 0), corner: rc(2, 1), tab_col: None, },
     ),
     (
       "上に行を足すと 3 つともずれる",
       ab_sent.shift_lines(Insert(axis=Rows, at=0, count=2, across=Whole), 8),
-      { cursor: (3, 0), anchor: (2, 0), corner: (3, 1), tab_col: None, },
+      { cursor: rc(3, 0), anchor: rc(2, 0), corner: rc(3, 1), tab_col: None, },
     ),
     (
       "列を消すと、消えた列の点は消した所の後へ寄る",
       ab.shift_lines(Delete(axis=Cols, at=1, count=1, across=Whole), 3),
-      { cursor: (0, 0), anchor: (0, 0), corner: (1, 1), tab_col: None, },
+      { cursor: rc(0, 0), anchor: rc(0, 0), corner: rc(1, 1), tab_col: None, },
     ),
     (
       "打つ先の行を消すと、範囲の残りに寄る",
       ab_sent.shift_lines(Delete(axis=Rows, at=1, count=1, across=Whole), 5),
-      { cursor: (1, 0), anchor: (0, 0), corner: (1, 1), tab_col: None, },
+      { cursor: rc(1, 0), anchor: rc(0, 0), corner: rc(1, 1), tab_col: None, },
     ),
     (
       "結合に向けて広げると、範囲は結合の全体まで広がり、動く角は押した所",
       Selection::at(merges, 2, 0).widen_by(rows, cols, merges, 1, 1),
-      { cursor: (2, 0), anchor: (2, 0), corner: (4, 1), tab_col: None, },
+      { cursor: rc(2, 0), anchor: rc(2, 0), corner: rc(4, 1), tab_col: None, },
     ),
     (
       "結合を含む範囲の Enter は、結合の左上に止まる",
@@ -86,19 +92,19 @@ test "Selection: 出来事ごとの次の選択と、打つ先が範囲の中に
       .widen_to(5, 2)
       .advance(rows, cols, merges, 1, 0)
       .advance(rows, cols, merges, 1, 0),
-      { cursor: (4, 1), anchor: (4, 0), corner: (5, 2), tab_col: None, },
+      { cursor: rc(4, 1), anchor: rc(4, 0), corner: rc(5, 2), tab_col: None, },
     ),
     (
       "結合のセルから Shift と矢印で広げると、結合の端から出る",
       Selection::at(merges, 4, 1).widen_by(rows, cols, merges, 0, 1),
-      { cursor: (4, 1), anchor: (4, 1), corner: (4, 3), tab_col: None, },
+      { cursor: rc(4, 1), anchor: rc(4, 1), corner: rc(4, 3), tab_col: None, },
     ),
     (
       "つなぎ直しで狭くなったシートの中へ収める",
-      { cursor: (9, 1), anchor: (8, 0), corner: (9, 5), tab_col: None, }.clamp(
+      { cursor: rc(9, 1), anchor: rc(8, 0), corner: rc(9, 5), tab_col: None, }.clamp(
         4, 3,
       ),
-      { cursor: (3, 1), anchor: (3, 0), corner: (3, 2), tab_col: None, },
+      { cursor: rc(3, 1), anchor: rc(3, 0), corner: rc(3, 2), tab_col: None, },
     ),
   ]
   for c in cases {
@@ -117,7 +123,7 @@ test "Selection: Tab で打ち始めた列と、次の Enter" {
   let back = fn(s : Selection) { s.advance(rows, cols, merges, 0, -1) }
   let enter = fn(s : Selection) { s.advance(rows, cols, merges, 1, 0) }
   let one = fn(r : Int32, c : Int32, tab_col : Int32?) -> Selection {
-    { cursor: (r, c), anchor: (r, c), corner: (r, c), tab_col, }
+    { cursor: rc(r, c), anchor: rc(r, c), corner: rc(r, c), tab_col, }
   }
   // B2 から Tab を 1 回（打つ先 C2、覚えた列 A）
   let tabbed = tab(Selection::at(merges, 1, 0))
@@ -175,22 +181,22 @@ test "Selection: Tab で打ち始めた列と、次の Enter" {
     (
       "Shift と矢印は忘れる",
       tabbed.widen_by(rows, cols, merges, 0, 1),
-      { cursor: (1, 1), anchor: (1, 1), corner: (1, 2), tab_col: None, },
+      { cursor: rc(1, 1), anchor: rc(1, 1), corner: rc(1, 2), tab_col: None, },
     ),
     (
       "Shift を押しながら押すと忘れる",
       tabbed.widen_to(2, 2),
-      { cursor: (1, 1), anchor: (1, 1), corner: (2, 2), tab_col: None, },
+      { cursor: rc(1, 1), anchor: rc(1, 1), corner: rc(2, 2), tab_col: None, },
     ),
     (
       "範囲の中の Tab は覚えない",
       tab(Selection::at(merges, 0, 0).widen_to(1, 1)),
-      { cursor: (0, 1), anchor: (0, 0), corner: (1, 1), tab_col: None, },
+      { cursor: rc(0, 1), anchor: rc(0, 0), corner: rc(1, 1), tab_col: None, },
     ),
     (
       "範囲の中の Tab の後の Enter は範囲の中で送る",
       enter(tab(Selection::at(merges, 0, 0).widen_to(1, 1))),
-      { cursor: (1, 1), anchor: (0, 0), corner: (1, 1), tab_col: None, },
+      { cursor: rc(1, 1), anchor: rc(0, 0), corner: rc(1, 1), tab_col: None, },
     ),
     (
       "左に列を足すと、覚えた列もずれる",
@@ -252,9 +258,9 @@ test "Selection: Tab と Shift+Tab をどう押しても、Enter は下の行の
 ///|
 test "セルの挿入と削除の後、選んだ点は帯の中ならセルの動いた先へ、帯の外と消えたセルならそのまま" {
   let sel = (p : (Int32, Int32)) => Selection::{
-    cursor: p,
-    anchor: p,
-    corner: p,
+    cursor: rc(p.0, p.1),
+    anchor: rc(p.0, p.1),
+    corner: rc(p.0, p.1),
     tab_col: None,
   }
   // 列 B:C の 3 行目から下を 1 行下へ（B3:C3 に挿入）
@@ -270,6 +276,10 @@ test "セルの挿入と削除の後、選んだ点は帯の中ならセルの�
     (up, (2, 1), (2, 1)),
   ]
   for c in cases {
-    assert_eq(sel(c.1).shift_cells(c.0).cursor, c.2, msg="\{c.1.0},\{c.1.1}")
+    assert_eq(
+      sel(c.1).shift_cells(c.0).cursor,
+      rc(c.2.0, c.2.1),
+      msg="\{c.1.0},\{c.1.1}",
+    )
   }
 }

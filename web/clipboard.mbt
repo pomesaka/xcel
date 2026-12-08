@@ -262,7 +262,7 @@ priv enum Source {
 ///|
 /// 貼る中身。origin は元の範囲の左上（式をずらす基準。タブ区切りなら使わない）。
 priv struct PasteSource {
-  origin : (Int32, Int32)
+  origin : @core.CellRef
   rows : Array[Array[Source]]
   /// 書式を写すか（同じブックのときだけ。書式の番号はブックごとに違う）
   styles : Bool
@@ -290,8 +290,8 @@ fn paste_writes(
       match src.rows[i].get(j) {
         Some(Cell(entry, style)) => {
           let from : @core.CellRef = {
-            row: src.origin.0 + i,
-            col: src.origin.1 + j,
+            row: src.origin.row + i,
+            col: src.origin.col + j,
           }
           let entry : @view.Entry = match entry {
             // FIXME: 読めない式をずらさずに写している。フィル（fill.mbt の entry_at）と同じく、断って理由を出す

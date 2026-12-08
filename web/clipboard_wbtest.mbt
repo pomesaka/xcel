@@ -91,7 +91,7 @@ test "paste_area: 選んだ範囲が中身の整数倍なら敷き詰め、違�
 ///|
 test "paste_writes: 式は貼った位置へずらし、書式は同じブックのときだけ写す" {
   let src : PasteSource = {
-    origin: (0, 0),
+    origin: rc(0, 0),
     rows: [
       [Cell(Formula("A2+$B$1"), 7), Cell(Value(Number(1.0)), 0)],
       [Cell(Formula("SUM(A1:A1)"), 3), Cell(Value(Text("x")), 2)],
@@ -113,7 +113,7 @@ test "paste_writes: 式は貼った位置へずらし、書式は同じブック
   ])
   // 別のブック（styles が偽）は書式を当てない。上へずらしてシートの外へ出た参照は #REF!
   let w = paste_writes(
-    { ..src, origin: (5, 0), styles: false, },
+    { ..src, origin: rc(5, 0), styles: false, },
     { r0: 0, c0: 0, r1: 0, c1: 0, },
     Date1900,
     today=None,
@@ -132,7 +132,7 @@ test "paste_writes: 式は貼った位置へずらし、書式は同じブック
 ///|
 test "paste_writes: タブ区切りは打ったときと同じに読み、欠けたセルは空にする" {
   let src : PasteSource = {
-    origin: (0, 0),
+    origin: rc(0, 0),
     rows: [[Typed("12"), Typed("=A1*2")], [Typed("abc")]],
     styles: false,
     shift: false,

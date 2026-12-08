@@ -83,7 +83,7 @@ fn find_count(f : FindState, sheet : String, cursor : @core.CellRef) -> String {
 fn show_find(app : App) -> Unit {
   let f = app.find
   let count = match (app.sheet, find_query(app)) {
-    (Some(sv), Some(_)) => find_count(f, sv.name, app.cursor())
+    (Some(sv), Some(_)) => find_count(f, sv.name, app.sel.cursor)
     _ => ""
   }
   render_find(
@@ -198,7 +198,7 @@ fn find_go(app : App, forward : Bool) -> Unit {
       sv.rows.size(h.row) > 0.0 &&
       sv.cols.size(h.col) > 0.0
     })
-    match find_step(shown, app.cursor(), forward) {
+    match find_step(shown, app.sel.cursor, forward) {
       Some(i) => {
         let h = shown[i]
         select_cell(app, h.row, h.col)
@@ -225,7 +225,7 @@ fn find_go(app : App, forward : Bool) -> Unit {
 fn replace_one(app : App) -> Unit {
   with_hits(app, fn(sv) {
     guard find_query(app) is Some(q) &&
-      replace_target(app.find.hits, app.cursor()) is Some(i) else {
+      replace_target(app.find.hits, app.sel.cursor) is Some(i) else {
       find_go(app, true)
       return
     }

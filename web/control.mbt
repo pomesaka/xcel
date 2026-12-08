@@ -51,16 +51,10 @@ fn App::range(self : App, sv : SheetView) -> Merge {
 }
 
 ///|
-/// 打つ先のセル。
-fn App::cursor(self : App) -> @core.CellRef {
-  { row: self.sel.cursor.0, col: self.sel.cursor.1, }
-}
-
-///|
 /// 選んだ範囲を薄く塗り（選んだセルは塗らない）、範囲と選んだセルの枠を描き、editor を選んだセルの上に置く。draw の最後に呼ぶ。
 /// FIXME: 固定した行か列をまたぐ範囲は、スクロールすると固定の側とずれた 1 つの長方形で描く
 fn draw_selection(app : App, sv : SheetView, vw : Double, vh : Double) -> Unit {
-  let (x, y, w, h) = cell_rect(sv, app.sel.cursor.0, app.sel.cursor.1)
+  let (x, y, w, h) = cell_rect(sv, app.sel.cursor.row, app.sel.cursor.col)
   let m = app.range(sv)
   let pos = scroll_pos()
   let (cx, cy) = clip_origin(sv, m.r0, m.c0)
@@ -106,10 +100,10 @@ fn draw_selection(app : App, sv : SheetView, vw : Double, vh : Double) -> Unit {
     w,
     h,
     app.editing,
-    "セル " + address(app.sel.cursor.0, app.sel.cursor.1),
+    "セル " + address(app.sel.cursor.row, app.sel.cursor.col),
   )
   // ▼ は格子の見える所（見出しと固定した行と列の外、画面の内）に収まるときだけ出す。DOM なので canvas の切り抜きが効かない
-  let (ox, oy) = clip_origin(sv, app.sel.cursor.0, app.sel.cursor.1)
+  let (ox, oy) = clip_origin(sv, app.sel.cursor.row, app.sel.cursor.col)
   let fits = x + w >= ox && y >= oy && x + w + dropdown_w <= vw && y + h <= vh
   place_dropdown(x + w, y, h, fits && app.dropdown_choices() is Some(_), () => {
     open_dropdown(app)
@@ -137,7 +131,7 @@ fn apply_selection(
   app : App,
   sv : SheetView,
   next : Selection,
-  shown : (Int32, Int32),
+  shown : @core.CellRef,
   load~ : Bool,
 ) -> Unit {
   app.sel = next
@@ -145,7 +139,7 @@ fn apply_selection(
     app.move_error = ""
     show_errors(app)
   }
-  show_cell(app, sv, shown.0, shown.1)
+  show_cell(app, sv, shown.row, shown.col)
   set_address(sheet_address(sv, app.range(sv)))
   render_merge(app)
   if load {
@@ -182,7 +176,13 @@ fn select_range(
 /// 打つ先を残して、範囲の動く角を (r, c) にする（Shift を押しながら押す、ドラッグ）。
 fn extend_selection(app : App, r : Int32, c : Int32) -> Unit {
   guard app.sheet is Some(sv) else { return }
-  apply_selection(app, sv, app.sel.widen_to(r, c), (r, c), load=false)
+  apply_selection(
+    app,
+    sv,
+    app.sel.widen_to(r, c),
+    { row: r, col: c, },
+    load=false,
+  )
 }
 
 ///|
@@ -218,7 +218,7 @@ fn keep_cursor(app : App, delta : Double) -> Unit {
   let ny = scroll_to_keep(
     sv.rows,
     sv.freeze_rows,
-    app.sel.cursor.0,
+    app.sel.cursor.row,
     size[1] - gutter_h,
     delta,
     pos[1],
@@ -272,7 +272,7 @@ fn load_input(app : App) -> Unit {
   let seq = app.select_seq
   let query = [
     ("name", sv.name),
-    ("at", address(app.sel.cursor.0, app.sel.cursor.1)),
+    ("at", address(app.sel.cursor.row, app.sel.cursor.col)),
   ]
   fetch_text(@view.Route::Cell, query, app.token, fn(status, body) {
     if seq != app.select_seq {
@@ -286,10 +286,7 @@ fn load_input(app : App) -> Unit {
     }
     app.input_ready = true
     if status == 200 {
-      app.note_sel = field(j, "note").map(n => {
-        at: (app.sel.cursor.0, app.sel.cursor.1),
-        note: n,
-      })
+      app.note_sel = field(j, "note").map(n => { at: app.sel.cursor, note: n, })
       set_google_source(google_label(field(j, "google")))
       app.format_now = FormatState::of_reply(j)
       render_format(app)
@@ -350,7 +347,7 @@ fn start_edit(app : App, keep : Bool) -> Unit {
 /// 打つ先が画面の外にあると、打った文字が見えないため。
 fn show_cursor(app : App) -> Unit {
   guard app.sheet is Some(sv) else { return }
-  show_cell(app, sv, app.sel.cursor.0, app.sel.cursor.1)
+  show_cell(app, sv, app.sel.cursor.row, app.sel.cursor.col)
 }
 
 ///|
@@ -381,7 +378,7 @@ fn commit(app : App, dr : Int32, dc : Int32) -> Unit {
     return
   }
   let text = input_text_now()
-  let at = app.cursor()
+  let at = app.sel.cursor
   // 規則が掛かっているか、まだ分からない（/api/cell が届く前に打った）なら、書く前にサーバーで確かめる
   let check = !app.input_ready || app.rule is Some(_) || app.rule_stale
   // 打っている間にほかの書き手がこのセルを書いていれば、打ち始めた中身を expect に付けて送る
@@ -917,7 +914,7 @@ fn move_by_key(app : App, sv : SheetView, action : KeyAction) -> Unit {
     Edge(dir, wide) => jump_to_edge(app, dir, wide)
     RowStart(wide) => {
       let from = if wide { app.sel.corner } else { app.sel.cursor }
-      go_to(app, (from.0, first_visible(sv.cols, 0)), wide)
+      go_to(app, { row: from.row, col: first_visible(sv.cols, 0), }, wide)
     }
     SheetStart(wide) =>
       go_to(
@@ -932,11 +929,11 @@ fn move_by_key(app : App, sv : SheetView, action : KeyAction) -> Unit {
 
 ///|
 /// キーで p へ動く。wide なら打つ先を残して範囲の動く角を p にし、そうでなければ p を選ぶ。
-fn go_to(app : App, p : (Int32, Int32), wide : Bool) -> Unit {
+fn go_to(app : App, p : @core.CellRef, wide : Bool) -> Unit {
   if wide {
-    extend_selection(app, p.0, p.1)
+    extend_selection(app, p.row, p.col)
   } else {
-    select_cell(app, p.0, p.1)
+    select_cell(app, p.row, p.col)
   }
 }
 
@@ -947,18 +944,18 @@ fn page(app : App, sv : SheetView, dr : Int32, dc : Int32, wide : Bool) -> Unit 
   let from = if wide { app.sel.corner } else { app.sel.cursor }
   let size = fit_canvas(app.ctx)
   let pos = scroll_pos()
-  let to = if dr != 0 {
+  let to : @core.CellRef = if dr != 0 {
     let view = size[1] - gutter_h - sv.rows.start(sv.freeze_rows)
-    let r = page_index(sv.rows, sv.freeze_rows, from.0, view, dr)
-    let y = pos[1] + sv.rows.start(r) - sv.rows.start(from.0)
+    let r = page_index(sv.rows, sv.freeze_rows, from.row, view, dr)
+    let y = pos[1] + sv.rows.start(r) - sv.rows.start(from.row)
     set_scroll(pos[0], @cmp.maximum(0.0, y))
-    (r, from.1)
+    { row: r, col: from.col, }
   } else {
     let view = size[0] - gutter_w - sv.cols.start(sv.freeze_cols)
-    let c = page_index(sv.cols, sv.freeze_cols, from.1, view, dc)
-    let x = pos[0] + sv.cols.start(c) - sv.cols.start(from.1)
+    let c = page_index(sv.cols, sv.freeze_cols, from.col, view, dc)
+    let x = pos[0] + sv.cols.start(c) - sv.cols.start(from.col)
     set_scroll(@cmp.maximum(0.0, x), pos[1])
-    (from.0, c)
+    { row: from.row, col: c, }
   }
   go_to(app, to, wide)
 }
@@ -977,7 +974,7 @@ fn jump_to_edge(app : App, dir : @view.EdgeDir, wide : Bool) -> Unit {
   let from = if wide { app.sel.corner } else { app.sel.cursor }
   let query = [
     ("name", sv.name),
-    ("at", address(from.0, from.1)),
+    ("at", address(from.row, from.col)),
     ("dir", dir.name()),
   ]
   let sel = app.sel
@@ -1008,7 +1005,7 @@ fn jump_to_edge(app : App, dir : @view.EdgeDir, wide : Bool) -> Unit {
       now.rows,
       now.cols,
       now.merges,
-      (to.row, to.col),
+      to,
       wide,
     )
     apply_selection(app, now, next, shown, load=!wide)
@@ -1253,7 +1250,7 @@ fn on_pointer(app : App, x : Double, y : Double, kind : PointerKind) -> Unit {
             }
             return
           }
-          if (r, c) != app.sel.corner {
+          if @core.CellRef::{ row: r, col: c, } != app.sel.corner {
             extend_selection(app, r, c)
           }
           return

@@ -84,7 +84,8 @@ priv enum SpillFate {
   /// 範囲の移動で動くこぼれる式（持ち主と、こぼした範囲。移動の前の番地）。元に残るこぼした値と、一緒に動いた
   /// こぼした値を空にする。持ち主は動いた先で計算し直してこぼし直す
   Carried(CellKey, @core.Range)
-  /// 範囲の移動の先の範囲に、こぼした範囲を塞がれる持ち主（動かない）。計算し直す
+  /// 範囲の移動の先の範囲に、こぼした範囲を塞がれる持ち主（動かない）。こぼした値を空にして範囲を持ち主だけにし
+  /// （Calc::give_way）、計算し直す
   Blocked(CellKey)
   /// セルが空いたか埋まった範囲。こぼしたい範囲が掛かる持ち主は塞がれ方が変わりうるので、依存を作り直した後に
   /// 引いて計算し直す（Calc::spills_over）
@@ -410,7 +411,12 @@ fn Calc::finish(
     match fate {
       Orphaned(sheet, r) | Carried({ sheet, .. }, r) =>
         each_cell(r, at => if !kept(sheet, at) { clear(sheet, at) })
-      Blocked(_) | Uncovered(_, _) => ()
+      // 先の範囲に置いたセルが塞ぐ
+      Blocked(k) =>
+        if self.span_of(k) is Some(a) && self.sheets.get(a.sheet) is Some(s) {
+          self.give_way(s, a, at => kept(a.sheet, at), cleared)
+        }
+      Uncovered(_, _) => ()
     }
   }
   // 動いたこぼれる式のこぼした値は、先の範囲へ一緒に動いた。持ち主を計算し直すときに塞ぐセルと見ないよう空にする。
