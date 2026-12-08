@@ -341,7 +341,10 @@ fn post_line(
   body : Json,
   what~ : String = "行か列",
 ) -> Unit {
+  // 返事で元に戻すの歩を積むので、その前に押した元に戻すは返事の後に流す
+  write_started(app)
   app.post(route, body.stringify(), fn(status, text) {
+    defer write_done(app)
     let reply = @json.parse(text) catch { _ => Json::null() }
     if status != 200 {
       app.notify(n => {
@@ -353,7 +356,8 @@ fn post_line(
       return
     }
     note_version(app, reply)
-    if line_step_of_reply(route, body, reply, layout=app.layout) is Some(step) {
+    if line_step_of_reply(route, body, reply, layout=app.shape.layout)
+      is Some(step) {
       app.history.wrote(Lines(step))
     }
     // 表、メモ、図、ハイパーリンクに掛かる削除は、足し直しても保存で戻らないので、サーバーが undo を null にする

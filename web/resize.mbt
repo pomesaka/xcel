@@ -501,10 +501,13 @@ fn send_size(
     spans,
     base: Some(app.version),
   }
+  // 返事で元に戻すの歩を積むので、その前に押した元に戻すは返事の後に流す
+  write_started(app)
   app.post(@view.Route::Size(axis), body.to_json().stringify(), fn(
     status,
     text,
   ) {
+    defer write_done(app)
     let reply = @json.parse(text) catch { _ => Json::null() }
     if status != 200 {
       let what = if axis is Cols { "列の幅" } else { "行の高さ" }
@@ -526,7 +529,7 @@ fn send_size(
         @view.Route::Size(axis),
         body.to_json(),
         reply,
-        layout=app.layout,
+        layout=app.shape.layout,
       )
       is Some(step) {
       app.history.wrote(Lines(step))

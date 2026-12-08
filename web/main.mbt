@@ -207,10 +207,8 @@ priv struct App {
   client : String
   /// 知っている中で最新のブックの版。書き込みに base として付ける。
   mut version : Int32
-  /// 知っている中で最後の、番地のずれる編集の版（event の version）。隠すと大きさの歩の並びの版にする（LineStep の layout）
-  mut layout : Int32
-  /// その event の same_rows（番地が今と同じ並びだった版）。元に戻すの歩を送れるかを決める（History::pop_sendable）
-  mut same_rows : Array[Int32]
+  /// 今の行と列の並びの版（writes.mbt）。layout は隠すと大きさの歩の並びの版にもする（LineStep の layout）
+  mut shape : Shape
   /// 選んでいるセル（打つ先）と範囲。変えるのは selection.mbt の関数の結果を入れるときだけ。
   mut sel : Selection
   /// 打つ先のセルの編集と、待っている入力規則の確かめの数（web/edit のパッケージ）。打っている間の参照の差し込み、候補、衝突もここにある
@@ -219,10 +217,8 @@ priv struct App {
   mut gesture : Gesture
   /// 打つ先のセルの中身（/api/cell の返事。cell_load.mbt）。届く前の F2 は、届いてから中身を前へ足す（Typing.waiting）
   cell : CellLoad
-  /// 返事を待っている書き込みの数。
-  mut writing : Int32
-  /// 書き込みの返事を待つ間に押した、元に戻す（true）とやり直す（false）。
-  queued_reverts : Array[Bool]
+  /// 書き込みの列。返事を待つ数と、その間に押した元に戻すとやり直す（writes.mbt）
+  mut writes : Writes
   /// ⌘矢印の端をサーバーに聞いている間は Some。中身は、その間に押した選択を動かすキーの動き（Move、Advance、Extend、
   /// Edge、RowStart、SheetStart、Page）で、返事の後に押した順に当てる（jump_to_edge）。聞いていないのに控えがある組は作れない
   mut edge_wait : Array[KeyAction]?
@@ -1439,14 +1435,12 @@ fn main {
     notices_shown: "",
     client: new_client_id(),
     version: 0,
-    layout: 0,
-    same_rows: [0],
+    shape: { layout: 0, same_rows: [0], },
     sel: Selection::at([], { row: 0, col: 0, }),
     edit: Edit::new(),
     gesture: Free,
     cell: CellLoad::new(),
-    writing: 0,
-    queued_reverts: [],
+    writes: Idle,
     edge_wait: None,
     history: { undo: [], redo: [], },
     band_shown: None,
@@ -1671,10 +1665,10 @@ fn on_rows(app : App, j : Json) -> Unit {
         Delete(count~, ..) => -count
       }
       // 編集中のセルの行か列が消えたら、書く先が無いので編集をやめる。残れば、ずれた先のセルに書く
-      if app.is_editing() && shift_cell(edit, app.sel.cursor) is None {
+      if app.is_editing() && edit.cell(app.sel.cursor) is None {
         end_edit(app)
       }
-      let n = match axis_of(edit) {
+      let n = match edit.axis() {
         Rows => sv.rows.count()
         Cols => sv.cols.count()
       }

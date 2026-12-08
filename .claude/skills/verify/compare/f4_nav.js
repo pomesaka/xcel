@@ -1,4 +1,4 @@
-// covers: web/selection.mbt, web/main.mbt, web/gesture.mbt
+// covers: web/selection.mbt, web/main.mbt, web/gesture.mbt, web/keys.mbt
 // 項目 4: ⌘矢印で端へ、返事を待つ間に押したキー（nav.xlsx）
 const { run, sleep } = require("./lib.js");
 run(async (x) => {

@@ -344,7 +344,7 @@ fn format_action(app : App, kind : String, arg : String) -> Unit {
       })
       return
     }
-    revert(app, kind == "undo")
+    revert(app, if kind == "undo" { Undo } else { Redo })
   } else if kind == "filter" {
     toggle_filter(app)
   } else if kind == "merge" {
