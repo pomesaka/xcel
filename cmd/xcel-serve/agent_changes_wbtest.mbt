@@ -725,7 +725,7 @@ test "記録: 人が 30,000 セルを 1 回で書いて元に戻すと、記録�
     writer=Human(client="web"),
   )
   assert_eq(status, 200)
-  let (_, written) = @view.written_of_reply(reply)
+  let written = @view.SetReply::of_json(reply).unwrap().written
   assert_eq(written.length(), n)
   let undo = @view.revert_body("Zeta", written, version=Some(e.version.now))
   let (status, _, _) = send(

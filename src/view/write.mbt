@@ -378,40 +378,51 @@ pub fn Written::fields(self : Written) -> Map[String, Json] {
 }
 
 ///|
-/// 返事の sheet と written を読む。形の合わない要素は飛ばす。
-pub fn written_of_reply(reply : Json) -> (String, Array[Written]) {
-  guard reply is Object(o) &&
-    o.get("sheet") is Some(String(sheet)) &&
-    o.get("written") is Some(Array(list)) else {
-    return ("", [])
+/// Written::to_json の形から。読めない欄があれば Err（before_kind も、戻すときの式の種類なので読み飛ばさない）。
+pub fn Written::of_json(w : Json) -> Result[Written, String] {
+  guard w is Object(wo) &&
+    wo.get("at") is Some(String(a1)) &&
+    @core.CellRef::parse(a1) is Some(at) else {
+    return Err("written の at が番地でない")
   }
-  let out = []
-  for w in list {
-    guard w is Object(wo) &&
-      wo.get("at") is Some(String(a1)) &&
-      @core.CellRef::parse(a1) is Some(at) &&
-      wo.get("before") is Some(b) &&
-      wo.get("after") is Some(a) &&
-      entry_of_json(b) is Ok(before) &&
-      entry_of_json(a) is Ok(after) else {
-      continue
+  let entry = (key : String) => {
+    match wo.get(key) {
+      Some(j) => entry_of_json(j).map_err(m => "written の \{key}: " + m)
+      None => Err("written に \{key} が無い")
     }
-    let style_of = (key : String) => {
-      match wo.get(key) {
-        Some(Number(n, ..)) => Some(n.to_int())
-        _ => None
+  }
+  let style_of = (key : String) => {
+    match wo.get(key) {
+      None | Some(Null) => Ok(None)
+      Some(Number(n, ..)) => Ok(Some(n.to_int()))
+      Some(_) => Err("written の \{key} が書式の番号でない")
+    }
+  }
+  let before = match entry("before") {
+    Ok(e) => e
+    Err(m) => return Err(m)
+  }
+  let after = match entry("after") {
+    Ok(e) => e
+    Err(m) => return Err(m)
+  }
+  let style_before = match style_of("style_before") {
+    Ok(s) => s
+    Err(m) => return Err(m)
+  }
+  let style_after = match style_of("style_after") {
+    Ok(s) => s
+    Err(m) => return Err(m)
+  }
+  let before_kind = match wo.get("before_kind") {
+    None | Some(Null) => None
+    Some(k) =>
+      match kind_write_of_json(k) {
+        Some(k) => Some(k)
+        None => return Err("written の before_kind を読めない")
       }
-    }
-    out.push({
-      at,
-      before,
-      after,
-      style_before: style_of("style_before"),
-      style_after: style_of("style_after"),
-      before_kind: wo.get("before_kind").bind(kind_write_of_json),
-    })
   }
-  (sheet, out)
+  Ok({ at, before, after, style_before, style_after, before_kind, })
 }
 
 ///|

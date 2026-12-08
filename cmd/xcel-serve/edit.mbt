@@ -267,28 +267,6 @@ priv enum SetVersion {
 }
 
 ///|
-/// 表の見出しを書いて変わった列の名前。返事と event: change の renamed の 1 件。
-priv struct Renamed {
-  sheet : String
-  table : String
-  /// 表の範囲
-  range : @core.Range
-  from : String
-  to : String
-}
-
-///|
-fn Renamed::to_json(self : Renamed) -> Json {
-  {
-    "sheet": Json::string(self.sheet),
-    "table": Json::string(self.table),
-    "range": Json::string(self.range.to_a1()),
-    "from": Json::string(self.from),
-    "to": Json::string(self.to),
-  }
-}
-
-///|
 /// 1 つのシートへの set の結果。
 priv struct SetResult {
   sheet : String
@@ -296,7 +274,7 @@ priv struct SetResult {
   skipped : Array[@view.CellSkip]
   /// 書いて値の変わったセル（書いたセルと再計算で変わった下流）と、その表示の文字。行、列の順
   cells : Array[(@core.CellRef, String)]
-  renamed : Array[Renamed]
+  renamed : Array[@view.TableRename]
   /// この書き込みで上げた版。1 つも書かなかったか、版を先に上げた編集の中で書いた（apply_set の within）なら None
   bumped : @version.Bumped?
 }
@@ -308,23 +286,16 @@ fn SetResult::to_json(
   version~ : Int32,
   circular~ : Json,
 ) -> Json {
-  let o : Map[String, Json] = {
-    "version": Json::number(version.to_double()),
-    "sheet": Json::string(self.sheet),
-    "written": Json::array(self.written.map(w => w.to_json())),
-    "skipped": Json::array(self.skipped.map(k => k.to_json())),
-    "cells": Json::array(
-      self.cells.map(c => {
-        "at": Json::string(c.0.to_a1()),
-        "text": Json::string(c.1),
-      }),
-    ),
-    "circular": circular,
+  let reply : @view.SetReply = {
+    version,
+    sheet: self.sheet,
+    written: self.written,
+    skipped: self.skipped,
+    cells: self.cells,
+    circular,
+    renamed: self.renamed,
   }
-  if !self.renamed.is_empty() {
-    o["renamed"] = Json::array(self.renamed.map(r => r.to_json()))
-  }
-  Json::object(o)
+  reply.to_json()
 }
 
 ///|
@@ -370,7 +341,7 @@ fn apply_set(
   let written : Array[@view.Written] = []
   let skipped : Array[@view.CellSkip] = []
   // 表の見出しを書いて変わった列の名前。返事と event: change の renamed
-  let renamed : Array[Renamed] = []
+  let renamed : Array[@view.TableRename] = []
   let touched : @hashset.HashSet[@core.CellRef] = @hashset.HashSet([])
   let styles = state.book.styles
   for w in req.cells {

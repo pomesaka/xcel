@@ -50,7 +50,9 @@ fn put_typed(app : App, text : String, caret : Int32) -> Unit {
 /// 確定の返事 reply で、セル at が「ほかで変わった」で断られていれば、その今の中身。書けたか、ほかの理由なら None。
 fn clash_refused(reply : Json, at : @core.CellRef) -> @view.Entry? {
   // 読めない返事は衝突と見なさない（送った値は帯の skipped_text が読めなかったと言う）
-  guard @view.cell_skips_of_reply(reply) is Ok(list) else { return None }
+  guard @view.SetReply::of_json(reply) is Ok({ skipped: list, .. }) else {
+    return None
+  }
   list
   .search_by(k => k.at == at && k.why is (Changed | StyleChanged(..)))
   .map(i => list[i].now)
