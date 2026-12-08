@@ -73,7 +73,7 @@ fn send_lines(
   } else {
     (at, count) => Delete(axis~, at~, count~, across=Whole)
   }
-  handle_rows(s, e, cs, make, body.stringify(), writer=Agent)
+  handle_rows(s, e, cs, make, body.stringify(), writer=Agent).parts()
 }
 
 ///|
@@ -192,13 +192,13 @@ test "元に戻した後に逆でない番地のずれる編集をすると、�
     send_lines(s, e, cs, Rows, Insert, { "sheet": "Zeta", "at": 5 }).0,
     200,
   )
-  let version = e.version
+  let version = e.version.now
   let view = book_view(s)
   assert_eq(
     send_move(s, e, cs, undo_of(moved), writer=Human(client="web")).0,
     409,
   )
-  assert_eq((e.version, book_view(s)), (version, view))
+  assert_eq((e.version.now, book_view(s)), (version, view))
 }
 
 ///|
@@ -458,7 +458,7 @@ test "番地のずれる編集のちょうど逆の後だけ、前の並びの b
         }
         Rename(from, to) => {
           let body = "{\"sheet\":\"\{from}\",\"name\":\"\{to}\"}"
-          (handle_sheet(s, e, cs, RenameSheet, body).0, None)
+          (handle_sheet(s, e, cs, RenameSheet, body).parts().0, None)
         }
         Undo => {
           // 元に戻した返事の undo は、やり直し。移動のやり直しの本文は、移動の本文と同じ口へ送る
@@ -727,7 +727,7 @@ test "元に戻すを calc が断ったら、移動は移動の、削除は行�
     e,
     Merge,
     "{\"sheet\":\"Alpha\",\"range\":\"H8:I8\"}",
-  )
+  ).parts()
   assert_eq(status, 200, msg=reply.stringify())
   let (status, refused, _) = send_move(s, e, cs, undo_of(moved), writer=web)
   assert_eq(status, 409, msg=refused.stringify())
@@ -745,7 +745,7 @@ test "元に戻すを calc が断ったら、移動は移動の、削除は行�
     (at, count) => Delete(axis=Rows, at~, count~, across=Whole),
     "{\"sheet\":\"Alpha\",\"at\":0,\"count\":1}",
     writer=web,
-  )
+  ).parts()
   assert_eq(status, 200, msg=deleted.stringify())
   let (status, reply, _) = send(
     s, e, "{\"sheet\":\"Alpha\",\"cells\":[{\"at\":\"A1048576\",\"value\":1}]}",
@@ -758,7 +758,7 @@ test "元に戻すを calc が断ったら、移動は移動の、削除は行�
     (at, count) => Insert(axis=Rows, at~, count~, across=Whole),
     get(deleted, "undo").stringify(),
     writer=web,
-  )
+  ).parts()
   assert_eq(status, 409, msg=refused.stringify())
   guard get(refused, "error") is String(message) else {
     fail("error が無い")

@@ -3,7 +3,7 @@
 let merge_blocking_limit : Int32 = 20
 
 ///|
-/// POST /api/merge と /api/unmerge。本文の形は @view.parse_merge_body。返すのは（状態の番号, 返事, event: merge で流すか）。
+/// POST /api/merge と /api/unmerge。本文の形は @view.parse_merge_body。変えたら Outcome::Changed を返し、event: merge で流す。
 /// 結合の返事は `{"version", "sheet", "merged": "B2:D4"}`、解除の返事は `{"version", "sheet", "removed": ["B2:D4", ...]}`。
 /// 結合は、既にある結合と重なる、左上のほかのセルに値か式がある、配列数式かこぼれる式の範囲に掛かる、のどれかなら 409 で断る。
 /// Excel は左上のほかの値を消して結合するが、ここでは値を黙って消さないよう断り、消すかは書き手に任せる。
@@ -15,19 +15,19 @@ fn handle_merge(
   edits : Edits,
   op : @view.MergeOp,
   body : String,
-) -> (Int32, Json, Bool) {
+) -> Outcome {
   let j = @json.parse(body) catch {
-    _ => return (400, error_json("本文が JSON でない"), false)
+    _ => return Unchanged(400, error_json("本文が JSON でない"))
   }
   let req = match @view.parse_merge_body(j, op) {
     Ok(r) => r
-    Err(m) => return (400, error_json(m), false)
+    Err(m) => return Unchanged(400, error_json(m))
   }
   if check_base(edits, req.base) is Some(r) {
-    return (r.status, error_json(r.message), false)
+    return Unchanged(r.status, error_json(r.message))
   }
   guard state.book.sheet(req.sheet) is Some(sheet) else {
-    return (404, error_json("シートが無い: " + req.sheet), false)
+    return Unchanged(404, error_json("シートが無い: " + req.sheet))
   }
   let range = req.range
   let reply : Map[String, Json] = { "sheet": Json::string(sheet.name()) }
@@ -35,12 +35,11 @@ fn handle_merge(
     Merge => {
       if sheet.merges().search_by(m => m.overlaps(range)) is Some(i) {
         let m = sheet.merges()[i].to_a1()
-        return (
+        return Unchanged(
           409,
           error_json(
             "既にある結合 \{m} と重なる。先に解除する",
           ),
-          false,
         )
       }
       let blocking = merge_blocking(sheet, range)
@@ -49,7 +48,7 @@ fn handle_merge(
           "error": Json::string(blocking.why),
           "blocking": Json::array(blocking.cells.map(c => Json::string(c))),
         }
-        return (409, Json::object(o), false)
+        return Unchanged(409, Json::object(o))
       }
       // 重なりは上で確かめたので、断られたらサーバーの誤り
       guard sheet.add_merge(range) is Ok(_) else {
@@ -67,11 +66,9 @@ fn handle_merge(
       !removed.is_empty()
     }
   }
-  if changed {
-    edits.bump() |> ignore
-  }
-  reply["version"] = Json::number(edits.version.to_double())
-  (200, Json::object(reply), changed)
+  let bumped = edits.version.bump_if(changed)
+  reply["version"] = Json::number(edits.version.now.to_double())
+  Outcome::of(Json::object(reply), bumped)
 }
 
 ///|

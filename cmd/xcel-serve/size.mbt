@@ -1,5 +1,5 @@
 ///|
-/// POST /api/rows/height と /api/cols/width。本文の形は @view.parse_size_body。返すのは（状態の番号, 返事, event: size で流すか）。
+/// POST /api/rows/height と /api/cols/width。本文の形は @view.parse_size_body。変えたら Outcome::Changed を返し、event: size で流す。
 /// 返事は `{"version", "sheet", "axis": "rows"|"cols", "at", "count", "size", "before": [{"at", "count", "height" か "width", "expect",
 /// "fit"?}], "skipped": [{"at", "count", "height" か "width", "why"}]}`。at、count、size は範囲が 1 つの本文だけに付ける（並びの形で 1 つでも付ける）。
 /// before は替える前の大きさを、同じ大きさ（と種類）が続く行か列ごとにまとめ、本文の範囲の順につないだもの（null は既定）。
@@ -16,19 +16,19 @@ fn handle_size(
   edits : Edits,
   axis : @core.Axis,
   body : String,
-) -> (Int32, Json, Bool) {
+) -> Outcome {
   let j = @json.parse(body) catch {
-    _ => return (400, error_json("本文が JSON でない"), false)
+    _ => return Unchanged(400, error_json("本文が JSON でない"))
   }
   let req = match @view.parse_size_body(j, axis) {
     Ok(r) => r
-    Err(m) => return (400, error_json(m), false)
+    Err(m) => return Unchanged(400, error_json(m))
   }
   if check_base(edits, req.base) is Some(r) {
-    return (r.status, error_json(r.message), false)
+    return Unchanged(r.status, error_json(r.message))
   }
   guard state.book.sheet(req.sheet) is Some(sheet) else {
-    return (404, error_json("シートが無い: " + req.sheet), false)
+    return Unchanged(404, error_json("シートが無い: " + req.sheet))
   }
   // 書かれた大きさと、それが中身に合わせた高さか。列はいつも false
   let written = (i : Int32) => {
@@ -106,8 +106,8 @@ fn handle_size(
         }
       }
     }
-    edits.bump() |> ignore
   }
+  let bumped = edits.version.bump_if(changed)
   let size_json = @view.size_json
   let before_items = []
   for p in plans {
@@ -125,7 +125,7 @@ fn handle_size(
     }
   }
   let reply : Map[String, Json] = {
-    "version": Json::number(edits.version.to_double()),
+    "version": Json::number(edits.version.now.to_double()),
     "sheet": Json::string(sheet.name()),
     "axis": Json::string(@view.axis_name(axis)),
     "before": Json::array(before_items),
@@ -146,7 +146,7 @@ fn handle_size(
     reply["count"] = Json::number(sp.count.to_double())
     reply["size"] = size_json(sp.size)
   }
-  (200, Json::object(reply), changed)
+  Outcome::of(Json::object(reply), bumped)
 }
 
 ///|

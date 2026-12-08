@@ -2,10 +2,10 @@
 /// 書き手が付けた読んだ版（base）を確かめ、断るなら理由。今の版より新しい base は 400、
 /// 読んだ後に番地のずれる編集があり、番地が読んだときと違う並びの base は 409（stale_base）。base が無ければ確かめない。
 fn check_base(edits : Edits, base : Int32?) -> Refused? {
-  if base is Some(b) && b > edits.version {
+  if base is Some(b) && b > edits.version.now {
     return Some({
       status: 400,
-      message: "base（\{b}）が今の版（\{edits.version}）より新しい。読み直してから書く",
+      message: "base（\{b}）が今の版（\{edits.version.now}）より新しい。読み直してから書く",
     })
   }
   stale_base(edits, base)
@@ -55,7 +55,7 @@ fn ChangeLog::shift(
 ///|
 /// POST /api/rows/insert、/api/rows/delete、/api/cols/insert、/api/cols/delete。
 /// make は口で決まる編集の作り方（行か列と数から LineEdit）。
-/// 返すのは（状態の番号, 返事, 流すか）。返事は event: rows の data と同じで、
+/// 変えたら Outcome::Changed を返して流す。返事は event: rows の data と同じで、
 /// `{"version", "sheet", "edit": line_edit_json, "changed": 値の変わったセルの数, "comments_removed": [id],
 /// "circular": State::circular_json, "undo": 元に戻す本文か null, "undo_blocked"?, "restored"?}`。
 /// undo_blocked は、戻せない削除（undo が null）の理由（delete_undo_blocker の文）。
@@ -70,17 +70,17 @@ fn handle_rows(
   make : (Int32, Int32) -> @core.LineEdit,
   body : String,
   writer~ : Writer,
-) -> (Int32, Json, Bool) {
+) -> Outcome {
   let j = @json.parse(body) catch {
-    _ => return (400, error_json("本文が JSON でない"), false)
+    _ => return Unchanged(400, error_json("本文が JSON でない"))
   }
   let req = match @view.parse_rows_body(j, make) {
     Ok(r) => r
-    Err(m) => return (400, error_json(m), false)
+    Err(m) => return Unchanged(400, error_json(m))
   }
   match apply_rows(state, edits, hub, req, writer~) {
-    Ok(data) => (200, data, true)
-    Err(r) => (r.status, error_json(r.message), false)
+    Ok(o) => o
+    Err(r) => Unchanged(r.status, error_json(r.message))
   }
 }
 
@@ -95,13 +95,13 @@ fn handle_cells(
   op : @view.LineOp,
   body : String,
   writer~ : Writer,
-) -> (Int32, Json, Bool) {
+) -> Outcome {
   let j = @json.parse(body) catch {
-    _ => return (400, error_json("本文が JSON でない"), false)
+    _ => return Unchanged(400, error_json("本文が JSON でない"))
   }
   let req = match @view.parse_cells_body(j, op) {
     Ok(r) => r
-    Err(m) => return (400, error_json(m), false)
+    Err(m) => return Unchanged(400, error_json(m))
   }
   let rows : @view.RowsBody = {
     sheet: req.sheet,
@@ -110,8 +110,8 @@ fn handle_cells(
     deleted: None,
   }
   match apply_rows(state, edits, hub, rows, writer~) {
-    Ok(data) => (200, data, true)
-    Err(r) => (r.status, error_json(r.message), false)
+    Ok(o) => o
+    Err(r) => Unchanged(r.status, error_json(r.message))
   }
 }
 
@@ -153,7 +153,7 @@ fn apply_rows(
   comments : @comment.Comments,
   req : @view.RowsBody,
   writer~ : Writer,
-) -> Result[Json, Refused] {
+) -> Result[Outcome, Refused] {
   if check_base(edits, req.base) is Some(r) {
     return Err(r)
   }
@@ -253,7 +253,8 @@ fn apply_rows(
   for log in edits.both_logs() {
     log.shift(name, req.edit)
   }
-  let version = edits.bump()
+  let bumped = edits.version.bump()
+  let version = bumped.version
   // 挿入を元に戻す削除で番地が戻っただけの式は、cut_by_delete が入れない
   if undoing is None {
     record_lines(state, mine, sheet, req.edit, deleted, version~)
@@ -332,7 +333,7 @@ fn apply_rows(
       "skipped": Json::array(skipped.map(not_restored_json)),
     }
   }
-  Ok(Json::object(reply))
+  Ok(Changed(bumped, Json::object(reply)))
 }
 
 ///|

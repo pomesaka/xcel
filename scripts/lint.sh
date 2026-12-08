@@ -118,27 +118,6 @@ sample_writer() {
   sample writer excepted cmd/xcel-serve/changelog.mbt 'fn Writer::of_header(client : String?) -> Writer {'
 }
 
-# サーバーの版は Edits::bump だけが上げる。版を手で足すか書き戻すと、上げ忘れと二重に上げる所が型検査を通り、画面と
-# CLI の base の比べが食い違う。版を先に上げた編集の中の書き込みは、apply_set に version を渡す
-# 受け手の名前（edits、self、別名の e など）は問わず、`.version =` と `.version +=` を拾う。version という欄を持つほかの型は、
-# ファイルと欄の名前で除く（今は state.mbt の memo）。拾えないのは、{ ..edits, version: … } で作り直す書き方と、行をまたいだ代入
-rule_bump() {
-  rule 'サーバーの版（Edits.version）は Edits::bump で上げる。手で足すか書き戻さない。版を先に上げた編集の中で書き込むなら、apply_set に version を渡して版を上げさせない' \
-    '^cmd/xcel-serve/edit\.mbt:[0-9]+:\s*self\.version = self\.next_version\(\)$|^cmd/xcel-serve/state\.mbt:[0-9]+:\s*self\.memo\.version = ' \
-    -e '\.version (\+|-)?= ' cmd/xcel-serve
-}
-sample_bump() {
-  sample bump bad cmd/xcel-serve/x.mbt '    edits.version += 1'
-  sample bump bad cmd/xcel-serve/x.mbt '  edits.version = version'
-  sample bump bad cmd/xcel-serve/edit.mbt '  self.version += 1'
-  sample bump bad cmd/xcel-serve/x.mbt '  e.version += 1'
-  sample bump bad cmd/xcel-serve/x.mbt '  app.edits.version = v'
-  sample bump excepted cmd/xcel-serve/edit.mbt '  self.version = self.next_version()'
-  sample bump good cmd/xcel-serve/x.mbt '  let version = edits.bump()'
-  sample bump excepted cmd/xcel-serve/state.mbt '    self.memo.version = version'
-  sample bump bad cmd/xcel-serve/x.mbt '    self.memo.version = version'
-}
-
 # 引数の数は仕様の Params が持ち、invoke（src/formula/funcs.mbt）が本体の前に 1 か所で確かめる。本体で数を見ると、
 # 仕様の数と本体の数の 2 か所になり、食い違っても型検査は通る。PROB の本体だけは、文書より狭く受ける FIXME で残している
 rule_argc() {
