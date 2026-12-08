@@ -151,7 +151,7 @@ pub fn Book::check_line_edit(
 /// 開いたときの部品に、記録した行と列の編集（lines）を当て直したシート。lines は当てた編集で、ブックの記録の頭と同じ。
 /// 断る理由になるセル（値か式のあるセル）だけを持つ。
 priv struct ReplayedSheet {
-  sheet : @core.Sheet
+  sheet : @core.SheetDraft
   lines : Array[(String, @core.LineEdit)]
 }
 
@@ -179,7 +179,7 @@ fn Book::check_replayed(
     Some(r) if r.lines.length() <= history.length() &&
       r.lines.iter().zip(history.iter()).all(p => p.0 == p.1) => r
     _ => {
-      let orig = @core.Sheet::new(name)
+      let orig = @core.SheetDraft::new(name)
       read_sheet(
         archive,
         part,
@@ -192,8 +192,8 @@ fn Book::check_replayed(
       )
       |> ignore
       // 消すより写す方が速い（セルを 1 つずつ消すと、実際のブックで約 0.8 秒かかった）
-      let sheet = @core.Sheet::new(name)
-      for p in orig.content_cells() {
+      let sheet = @core.SheetDraft::new(name)
+      for p in orig.sheet().content_cells() {
         if p.1.formula is Some(_) || p.1.value != Empty {
           sheet.set(p.0, p.1) |> ignore
         }

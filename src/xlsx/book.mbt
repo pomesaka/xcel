@@ -121,7 +121,8 @@ fn Book::open_package(archive : Package) -> Book raise XlsxError {
     guard s.attr("name") is Some(name) else {
       raise fail(workbook_part, "sheet without a name")
     }
-    let sheet = @core.Sheet::new(name)
+    let draft = @core.SheetDraft::new(name)
+    let sheet = draft.sheet()
     sheet.set_visibility(
       match s.attr("state") {
         Some("hidden") => Hidden
@@ -152,7 +153,7 @@ fn Book::open_package(archive : Package) -> Book raise XlsxError {
         read_sheet(
           archive,
           p,
-          sheet,
+          draft,
           strings,
           wb.date_system(),
           dynamic.cells,
@@ -162,7 +163,7 @@ fn Book::open_package(archive : Package) -> Book raise XlsxError {
       None => { groups: {}, members: {}, }
     }
     table_ids.push(ids)
-    model(workbook_part, wb.add_sheet(sheet)) |> ignore
+    model(workbook_part, wb.add_draft(draft)) |> ignore
     shared.push(formulas)
   }
   if child(root, "definedNames") is Some(names) {

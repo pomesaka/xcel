@@ -490,16 +490,17 @@ fn model_rewrites(
 }
 
 ///|
-/// 開くときに、シートの部品の根の直下の子 e（種類が self。sheetData でないもの）をモデルの sheet に読む。モデルに
+/// 開くときに、シートの部品の根の直下の子 e（種類が self。sheetData でないもの）を下書き draft に読む。モデルに
 /// 入れない子は何もしない。table_ids を渡すと、tableParts の関係の id を足す（表の部品はシートの関係の先にあり、ここでは
 /// 読めない）。
 fn WorksheetChild::read_into(
   self : WorksheetChild,
   part : String,
-  sheet : @core.Sheet,
+  draft : @core.SheetDraft,
   e : @xml.Element,
   table_ids : Array[String]?,
 ) -> Unit raise XlsxError {
+  let sheet = draft.sheet()
   match self {
     SheetFormatPr => {
       if attr_double(part, e, "defaultRowHeight") is Some(h) {
@@ -525,7 +526,7 @@ fn WorksheetChild::read_into(
     AutoFilter =>
       model(
         part,
-        sheet.set_auto_filter(
+        draft.set_auto_filter(
           Some({
             range: range_attr(part, e, "ref"),
             columns: filter_columns(part, e),

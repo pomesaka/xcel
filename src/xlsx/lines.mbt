@@ -72,7 +72,7 @@ fn map_range(
 /// 部品から読んだシートに、ブックの行の編集を当て直す。
 fn replay(
   part : String,
-  sheet : @core.Sheet,
+  sheet : @core.SheetDraft,
   edits : Replay,
 ) -> Unit raise XlsxError {
   for e in edits.lines {
@@ -103,19 +103,19 @@ fn replay(
 /// 理由に保存が断る
 fn replay_outside(
   part : String,
-  orig : @core.Sheet,
+  orig : @core.SheetDraft,
   edits : Replay,
   cur_filter : @core.AutoFilter?,
 ) -> Unit raise XlsxError {
-  let merges = orig.merges()
-  let filter = kept_filter(part, orig, edits, cur_filter)
+  let merges = orig.sheet().merges()
+  let filter = kept_filter(part, orig.sheet(), edits, cur_filter)
   for m in merges {
-    orig.remove_merge(m)
+    orig.sheet().remove_merge(m)
   }
   model(part, orig.set_auto_filter(None))
   replay(part, orig, edits)
   for m in merges {
-    model(part, orig.add_merge(m))
+    model(part, orig.sheet().add_merge(m))
   }
   model(part, orig.set_auto_filter(filter))
 }
@@ -136,7 +136,7 @@ fn kept_filter(
   }
   // 名前は当て直すシートと同じにする（違うと、ほかのシートの編集として扱い、何も動かさない）。
   // セルも式も無いので、シートの名前の変更（edits.renames）で変わるものは無い
-  let s = @core.Sheet::new(orig.name())
+  let s = @core.SheetDraft::new(orig.name())
   model(part, s.set_auto_filter(Some(opened)))
   for e in edits.lines {
     match replay_line(s, e) {
@@ -146,6 +146,7 @@ fn kept_filter(
     }
   }
   s
+  .sheet()
   .auto_filter()
   .filter(af => af.range == opened.range || af.range == now.range)
 }
@@ -153,7 +154,7 @@ fn kept_filter(
 ///|
 /// 記録した行の編集 1 つ（シートの名前, 編集）を sheet に当て直す。
 fn replay_line(
-  sheet : @core.Sheet,
+  sheet : @core.SheetDraft,
   e : (String, @core.LineEdit),
 ) -> Result[Unit, @core.ModelError] {
   sheet.apply_line_edit(
@@ -170,8 +171,9 @@ fn replay_line(
 /// 規則など）を比べるのにだけ使い、セルの式は使わない（セルの比べは当て直す前の写しで行う）。式を残すと、編集の数だけ
 /// 全部の式を読んで書き換え、実際のブック（式 6040、行の編集 20 回）で保存が 1.8 秒かかった。
 /// 値が空の式のセルも、端の外へ押し出せば断るよう、空でない値にする
-fn drop_cell_formulas(sheet : @core.Sheet) -> Unit {
+fn drop_cell_formulas(sheet : @core.SheetDraft) -> Unit {
   let plain = sheet
+    .sheet()
     .content_cells()
     .filter(p => p.1.formula is Some({ kind: Normal, .. }))
     .to_array()
@@ -246,8 +248,11 @@ fn Replay::is_empty(self : Replay) -> Bool {
 ///|
 /// 元のシートの、セルと行の情報だけを動かした写し。式の綴りは変えない。セルの差分の元にする。
 /// 列の情報は写さない（列の編集の書き戻しは <cols> を part_edits が書く）。
-fn moved_copy(orig : @core.Sheet, moves : Array[@core.LineEdit]) -> @core.Sheet {
-  let out = @core.Sheet::new(orig.name())
+fn moved_copy(
+  orig : @core.Sheet,
+  moves : Array[@core.LineEdit],
+) -> @core.SheetDraft {
+  let out = @core.SheetDraft::new(orig.name())
   for p in orig.cells() {
     if map_cell(moves, p.0) is Some(at) {
       out.set(at, p.1) |> ignore
@@ -255,7 +260,7 @@ fn moved_copy(orig : @core.Sheet, moves : Array[@core.LineEdit]) -> @core.Sheet 
   }
   for p in orig.rows_with_info() {
     if map_row(moves, p.0) is Some(r) {
-      out.set_row_info(r, Some(p.1)) |> ignore
+      out.sheet().set_row_info(r, Some(p.1)) |> ignore
     }
   }
   out
@@ -589,11 +594,11 @@ fn conditional_edit(
   sheet_name : String,
   edits : Replay,
 ) -> String? raise XlsxError {
-  let tmp = @core.Sheet::new(sheet_name)
+  let tmp = @core.SheetDraft::new(sheet_name)
   apply_subtree(part, tmp, src.bytes[span.start:span.end])
-  let orig = tmp.conditional_formats()
+  let orig = tmp.sheet().conditional_formats()
   replay(part, tmp, edits)
-  let now = tmp.conditional_formats()
+  let now = tmp.sheet().conditional_formats()
   if now == orig {
     return None
   }
@@ -624,11 +629,11 @@ fn validations_edit(
       kept.push(node)
       continue
     }
-    let tmp = @core.Sheet::new(sheet_name)
-    model(part, tmp.add_validation(validation(part, dv)))
-    let orig = tmp.validations()
+    let tmp = @core.SheetDraft::new(sheet_name)
+    model(part, tmp.sheet().add_validation(validation(part, dv)))
+    let orig = tmp.sheet().validations()
     replay(part, tmp, edits)
-    match tmp.validations() {
+    match tmp.sheet().validations() {
       [v] => {
         if [v] != orig {
           changed = true
