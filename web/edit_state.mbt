@@ -2,8 +2,11 @@
 /// 打つ先のセル（sel.cursor）の編集。Idle 以外は、そのセルに結び付く。
 /// 編集にしか意味の無い欄（差し込んでいる参照、関数の名前の候補、衝突、中身を待つ印）は Typing の中にだけ置く。
 /// 出来事は、今の状態と入力から次の状態を返す関数（Edit の start、typed、arrived、commit、answered、reopen、
-/// sheet_opened と、打っている間の Typing の pointed、pressed、suggested、text_changed、clashed）にし、
-/// 状態はそれが返した値で置き換える（Typing の欄は不変）。
+/// ended、sheet_opened と、打っている間の Typing の pointed、pressed、suggested、text_changed、clashed）にし、
+/// 状態はそれが返した値で置き換える（Typing の欄は不変）。app.edit に構成子を直に書かない（scripts/lint.sh の edit が止める。
+/// Typing から出る道で、待っている確かめ（Typing.checking）を Checking へ戻し忘れる）。
+/// FIXME: 確かめが 2 つ同時に走る（checking のまま規則のあるセルを確定した）と、先の返事で Checking が下りる。
+/// 待っている確かめの数を持たないため（前の Bool の組の作りでも同じだった）。Checking と Typing.checking に数を持たせて直す
 /// editor と数式バーの DOM は、呼ぶ側（control.mbt と各 _ui）が返された結果に従って書く。
 // derive はテストの assert_eq だけが使う（本体のビルドでは使わないと出る）
 #warnings("-unused_value")
@@ -33,6 +36,9 @@ priv struct Typing {
   suggest : SuggestView
   /// 打っているセルを、ほかの書き手が書いたこと（clash_ui.mbt）
   clash : EditClash?
+  /// 別の確定の入力規則を、まだサーバーで確かめている（Checking から衝突の断りで編集に戻った）。この編集を確定しても
+  /// Checking に戻り、返事（answered）までは新しく編集を始めない
+  checking : Bool
 }
 
 ///|
@@ -90,17 +96,18 @@ fn Typing::new(
   place : EditPlace,
   waiting~ : Bool = false,
   clash~ : EditClash? = None,
+  checking~ : Bool = false,
 ) -> Typing {
-  { place, waiting, point: None, held: false, suggest: Off, clash, }
+  { place, waiting, point: None, held: false, suggest: Off, clash, checking, }
 }
 
 ///|
 /// 編集を始める（F2、ダブルクリック）。keep なら今の中身から、そうでなければ空から。ready は中身が届いているか。
-/// 確かめている間は始めない（None）。打っている間のダブルクリックは、矢印を caret に戻して中身から打ち直す。
+/// 確かめている間は始めない（None。確かめを待ちながら打っている間も同じ）。打っている間のダブルクリックは、矢印を caret に戻して中身から打ち直す。
 fn Edit::start(self : Edit, keep~ : Bool, ready~ : Bool) -> Edit? {
   let wait = keep && !ready
   match self {
-    Checking => None
+    Checking | Typing({ checking: true, .. }) => None
     Idle => Some(Typing(Typing::new(Cell(arrows=Caret), waiting=wait)))
     Typing(t) =>
       Some(
@@ -156,7 +163,7 @@ fn Edit::arrived(self : Edit) -> (Edit, EditPlace?) {
 
 ///|
 /// シート sheet のセル at に、打った文字 text を確定する。needs_check は書く前に規則を確かめるか（CellLoad::needs_check）。
-/// 次の状態は、待つならそのまま、確かめるなら Checking、書くなら Idle。
+/// 次の状態は、待つならそのまま、確かめるか別の確定の確かめを待っているなら Checking、書くなら Idle。
 fn Edit::commit(
   self : Edit,
   needs_check~ : Bool,
@@ -170,43 +177,62 @@ fn Edit::commit(
       Some({ clash: c, typed: text, })
     _ => None
   }
+  // 別の確定の確かめをまだ待っていれば、書いても Checking に戻る（返事までは新しく編集を始めない）
+  let waiting_check = self is Typing({ checking: true, .. })
   if needs_check {
     (Checking, Check(clash))
+  } else if waiting_check {
+    (Checking, Send(clash))
   } else {
     (Idle, Send(clash))
   }
 }
 
 ///|
-/// 確かめの返事か、断りの dialog の答えが出た。確かめ終えて Idle にする（確かめていなかった状態はそのまま）。
+/// 確かめの返事か、断りの dialog の答えが出た。確かめ終えて Idle にする。確かめを待ちながら打っていれば、その印を下ろす。
 fn Edit::answered(self : Edit) -> Edit {
-  if self is Checking {
-    Idle
-  } else {
-    self
+  match self {
+    Checking => Idle
+    Typing({ checking: true, .. } as t) => Typing({ ..t, checking: false, })
+    _ => self
   }
 }
 
 ///|
 /// 確定したセルの編集に、打った文字のまま戻る（断りの Retry、衝突の確定の断り）。打っている間の衝突 clash も戻す。
 /// 戻った編集の矢印は caret を動かす。ほかのセルで打ち始めていたら、その編集を奪わない（None）。
-/// 確かめている間でも戻る（別の確定の衝突の断りが届いた。確かめの返事は answered で戻った編集を変えない）。
-fn Edit::reopen(self : Edit, clash~ : EditClash? = None) -> Edit? {
+/// 確かめている間でも戻る（別の確定の衝突の断りが届いた）。待っている確かめは Typing.checking で持ち越す。
+/// same_sheet は、確定したセルのシートを今も開いているか。別のシートへ移っていたら戻らない（None）。
+fn Edit::reopen(
+  self : Edit,
+  clash~ : EditClash? = None,
+  same_sheet~ : Bool,
+) -> Edit? {
+  guard same_sheet else { return None }
   match self {
     Typing(_) => None
-    Idle | Checking => Some(Typing(Typing::new(Cell(arrows=Caret), clash~)))
+    Idle => Some(Typing(Typing::new(Cell(arrows=Caret), clash~)))
+    // 待っている確かめは、戻った編集が持ち越す（返事までは、この編集を終えても新しく始めない）
+    Checking =>
+      Some(Typing(Typing::new(Cell(arrows=Caret), clash~, checking=true)))
+  }
+}
+
+///|
+/// 編集をやめた（Esc、確定、打つ先の行か列が消えた）。確かめを待ちながら打っていれば、確かめに戻る。
+fn Edit::ended(self : Edit) -> Edit {
+  match self {
+    Typing({ checking: true, .. }) => Checking
+    Typing(_) => Idle
+    _ => self
   }
 }
 
 ///|
 /// シートを開き直した。打っていた編集は捨てる（残すと、届いた中身と打った文字を、開いたシートのセルの編集として
-/// 受けてしまう）。確かめている間は残す（返事が来るまで編集を始めない決まりは、シートを移っても同じ）。
+/// 受けてしまう）。確かめを待ちながら打っていた編集は、捨てて Checking に戻る（ended と同じ）。確かめている間は残す（返事が来るまで編集を始めない決まりは、シートを移っても同じ）。
 fn Edit::sheet_opened(self : Edit) -> Edit {
-  if self is Typing(_) {
-    Idle
-  } else {
-    self
-  }
+  self.ended()
 }
 
 ///|

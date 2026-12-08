@@ -66,6 +66,17 @@ test "CellLoad: 出来事ごとに、待つか届いたか、確定の前に確�
       "x",
     ),
     (
+      "届いた後の follow は、届いた中身を変えない",
+      fn(c) {
+        c.arrive(c.start(), cell_info()) |> ignore
+        c.follow_on_arrival()
+        None
+      },
+      None,
+      false,
+      "x",
+    ),
+    (
       "届いた後の follow は、次の返事に持ち越さない",
       fn(c) {
         c.arrive(c.start(), cell_info()) |> ignore
@@ -128,5 +139,38 @@ test "CellLoad: 出来事ごとに、待つか届いたか、確定の前に確�
     assert_eq(got, want, msg=name)
     assert_eq(c.needs_check(), check, msg=name)
     assert_eq(c.input(), input, msg=name)
+  }
+}
+
+///|
+test "CellLoad::current: 番号の返事を受けてよい、届いた中身（書式の取り直しの返事を捨てる判定）" {
+  // (名前, 出来事の並び。返すのは問う番号, 中身が返るか)
+  let cases : Array[(String, (CellLoad) -> Int32, Bool)] = [
+    (
+      "届いた後の今の番号",
+      fn(c) {
+        let s = c.start()
+        c.arrive(s, cell_info()) |> ignore
+        s
+      },
+      true,
+    ),
+    ("届く前は捨てる", fn(c) { c.start() }, false),
+    (
+      "選び直した後の古い番号は捨てる",
+      fn(c) {
+        let old = c.start()
+        c.arrive(old, cell_info()) |> ignore
+        let now = c.start()
+        c.arrive(now, cell_info()) |> ignore
+        old
+      },
+      false,
+    ),
+  ]
+  for c in cases {
+    let load = CellLoad::new()
+    let seq = (c.1)(load)
+    assert_eq(load.current(seq) is Some(_), c.2, msg=c.0)
   }
 }

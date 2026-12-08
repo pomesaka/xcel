@@ -323,9 +323,7 @@ fn load_format(app : App) -> Unit {
       // 選び直したか、打つ先の中身がまだ届いていなければ捨てる。
       // FIXME: 待っている間に書式が変わると、届く /api/cell の返事が変わる前の書式を持ち、それが残る
       // （規則の CellLoad.rule_stale に当たる印が書式に無い。前の作りでも、後から届く返事が上書きしていた）
-      guard seq == app.cell.seq && status == 200 && app.cell.info() is Some(i) else {
-        return
-      }
+      guard status == 200 && app.cell.current(seq) is Some(i) else { return }
       let j = @json.parse(body) catch { _ => Json::null() }
       i.format = FormatState::of_reply(j)
       render_format(app)

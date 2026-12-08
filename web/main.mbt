@@ -233,16 +233,12 @@ priv struct App {
   /// 帯に出す、選ぶ操作の断り。⌘-クリックで開けなかったリンクの理由と、格子の端へ寄せて選んだこと（link_ui.mbt）、
   /// ⌘矢印の端を聞けなかったこと。人の操作で選び直すと消す（apply_selection）
   mut move_error : String
-  /// ほかの書き手が変えて、光らせている範囲（flash_ui.mbt）
-  mut flashes : Array[Flash]
-  /// 帯に積んだ、ほかの書き手の変更の知らせ（flash_ui.mbt）。人が移るか閉じるまで残す
-  mut notices : Array[Notice]
+  /// ほかの書き手の変更を光らせる範囲と、帯の下の知らせ（flash_ui.mbt）
+  flash : Flashes
   /// エージェントの変更の一覧のパネル（agent_ui.mbt）
   agent : AgentPanel
-  /// ポインタを載せているメモのあるセル。中身は届くまで None（note_ui.mbt）
-  mut note_hover : (@core.CellRef, Json?)?
-  /// 前に描いた札（中身と位置の文字）。同じなら DOM に書かない
-  mut note_drawn : String
+  /// セルの右に出すメモの札（note_ui.mbt）
+  note : NoteCard
   /// ⌘A が値の続く範囲を聞いている間か（select_all.mbt）
   mut select_all_asking : Bool
   /// コメントのパネル。
@@ -259,10 +255,8 @@ priv struct App {
   mut clip_seq : Int32
   /// 開いている ▼ のメニュー
   mut filter_menu : FilterMenu?
-  /// 右クリックのメニューを開いた先
-  mut menu_target : MenuTarget?
-  /// 右クリックのメニューを開いた画面の座標。2 段目（挿入と削除の向き）を同じ所に開く
-  mut menu_at : (Double, Double)
+  /// 開いている右クリックのメニュー（context_ui.mbt）
+  mut menu : OpenMenu?
   /// 検索と置換の面（find_ui.mbt）
   find : FindState
 }
@@ -1441,11 +1435,9 @@ fn main {
     band_shown: None,
     edit_error: "",
     move_error: "",
-    flashes: [],
-    notices: [],
+    flash: { flashes: [], notices: [], },
     agent: AgentPanel::new(),
-    note_hover: None,
-    note_drawn: "",
+    note: { hover: None, drawn: "", },
     select_all_asking: false,
     comments: CommentPanel::new(),
     side: Closed,
@@ -1453,8 +1445,7 @@ fn main {
     reach: Map([]),
     clip: None,
     filter_menu: None,
-    menu_target: None,
-    menu_at: (0.0, 0.0),
+    menu: None,
     clip_seq: 0,
     find: FindState::new(),
   }

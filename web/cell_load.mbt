@@ -82,6 +82,14 @@ fn CellLoad::info(self : CellLoad) -> CellInfo? {
 }
 
 ///|
+/// 番号 seq の返事を、今の打つ先の分として受けてよいなら、届いた中身。選び直した後か、まだ届いていなければ None。
+/// /api/cell を取り直す返事（書式）が、選び直した後のセルの中身を書き換えないために使う。
+fn CellLoad::current(self : CellLoad, seq : Int32) -> CellInfo? {
+  guard seq == self.seq else { return None }
+  self.info()
+}
+
+///|
 /// 数式バーに出す中身。待っている間は空（前のセルの中身を出したまま打たせない）。
 fn CellLoad::input(self : CellLoad) -> String {
   self.info().map(i => i.input).unwrap_or("")
