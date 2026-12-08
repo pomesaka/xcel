@@ -67,6 +67,8 @@ pub fn parse_argb_hex(StringView) -> UInt32?
 
 pub fn parse_list_literal(String) -> Array[String]?
 
+pub fn percent_encode(String, (Char) -> Bool) -> String
+
 pub let plain_row_info : RowInfo
 
 pub fn range_after(ArrayView[LineEdit], Range) -> Range?

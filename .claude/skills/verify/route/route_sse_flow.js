@@ -1,5 +1,6 @@
 // covers: web/**/*.mbt, src/view/route.mbt, cmd/xcel-serve/*.mbt, cmd/xcel/*.mbt
-// 使い方: node route_sse_flow.js <版の名前> <ポート> <ブックのフォルダ> <xcel.exe> <出力のフォルダ>
+// 使い方: node route_sse_flow.js <版の名前> <ポート> <ブックのフォルダ> <xcel.exe> <出力のフォルダ> [<サーバーの PID>]
+// サーバーの PID（起こしたときに控えた $!）を渡せば、流れが失敗しても終わりに止める。
 // make_special_book.py の special.xlsx を開いた xcel-serve に対し、A（記号の名前のシート）、B（CLI からの変更と SSE）、
 // C（コピーの点線）、D（画面が送った要求）を流し、<出力>/result.json と画像を書く。トークンは書き出さない。
 const fs = require("fs");
@@ -9,7 +10,7 @@ const { execFileSync } = require("child_process");
 // playwright は XCEL_VERIFY_PLAYWRIGHT（playwright のフォルダ）で渡す。無ければ playwright-cli に同梱のものを使う
 const { chromium } = require(process.env.XCEL_VERIFY_PLAYWRIGHT || path.join(execFileSync("npm", ["root", "-g"], { encoding: "utf8" }).trim(), "@playwright/cli/node_modules/playwright"));
 
-const [label, port, bookDir, xcelExe, outDir] = process.argv.slice(2);
+const [label, port, bookDir, xcelExe, outDir, serverPid] = process.argv.slice(2);
 fs.mkdirSync(outDir, { recursive: true });
 const token = fs.readFileSync(path.join(process.env.HOME, ".cache/xcel/token"), "utf8").trim();
 const base = `http://127.0.0.1:${port}`;
@@ -40,8 +41,8 @@ async function sheetNames() {
 function cli(args) {
   try {
     const out = execFileSync(xcelExe, args, { cwd: bookDir, env: { ...process.env, XCEL_PORT: port }, encoding: "utf8" });
-    return { code: 0, out: out.slice(0, 300) };
-  } catch (e) { return { code: e.status, out: String(e.stdout || "").slice(0, 200), err: String(e.stderr || "").slice(0, 300) }; }
+    return { code: 0, out: mask(out).slice(0, 300) };
+  } catch (e) { return { code: e.status, out: mask(String(e.stdout || "")).slice(0, 200), err: mask(String(e.stderr || "")).slice(0, 300) }; }
 }
 
 // SSE を Node で聞き、event の名前と data の主な欄を記録する
@@ -62,9 +63,27 @@ function listenSse() {
   return req;
 }
 
+// chrome-headless-shell の置き場。XCEL_VERIFY_CHROME が無ければ、ms-playwright の置き場の一番新しい版
+function chromePath() {
+  if (process.env.XCEL_VERIFY_CHROME) return process.env.XCEL_VERIFY_CHROME;
+  const root = path.join(process.env.HOME, "Library/Caches/ms-playwright");
+  if (!fs.existsSync(root)) throw new Error("ms-playwright の置き場が無い。XCEL_VERIFY_CHROME で chrome-headless-shell を渡す");
+  const shells = fs.readdirSync(root).filter((d) => d.startsWith("chromium_headless_shell-"))
+    .sort((a, b) => Number(b.split("-")[1]) - Number(a.split("-")[1]));
+  for (const d of shells) {
+    for (const sub of fs.readdirSync(path.join(root, d))) {
+      const exe = path.join(root, d, sub, "chrome-headless-shell");
+      if (fs.existsSync(exe)) return exe;
+    }
+  }
+  throw new Error("chrome-headless-shell が無い。XCEL_VERIFY_CHROME で渡す");
+}
+
+let sse = null;
+let browser = null;
 (async () => {
-  const sse = listenSse();
-  const browser = await chromium.launch({ executablePath: process.env.XCEL_VERIFY_CHROME || "/Users/pomesaka/Library/Caches/ms-playwright/chromium_headless_shell-1248/chrome-headless-shell-mac-arm64/chrome-headless-shell" });
+  sse = listenSse();
+  browser = await chromium.launch({ executablePath: chromePath() });
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
   await ctx.grantPermissions(["clipboard-read", "clipboard-write"], { origin: base });
   const page = await ctx.newPage();
@@ -246,8 +265,13 @@ function listenSse() {
 
   res.sseCount = res.sse.length;
   await sleep(500);
-  sse.destroy();
-  await browser.close();
   fs.writeFileSync(path.join(outDir, "result.json"), JSON.stringify(res, null, 1));
   console.log("done", label);
-})().catch((e) => { fs.writeFileSync(path.join(outDir, "result.json"), JSON.stringify({ ...res, fatal: mask(String(e.stack || e)) }, null, 1)); console.log("fatal", mask(String(e))); process.exit(1); });
+})()
+  .catch((e) => { fs.writeFileSync(path.join(outDir, "result.json"), JSON.stringify({ ...res, fatal: mask(String(e.stack || e)) }, null, 1)); console.log("fatal", mask(String(e))); process.exitCode = 1; })
+  .finally(async () => {
+    // 成功でも失敗でも、SSE、ブラウザ、渡されたサーバーを止める（サーバーは控えた PID だけを止める）
+    if (sse) sse.destroy();
+    if (browser) await browser.close().catch(() => {});
+    if (serverPid) { try { process.kill(Number(serverPid)); } catch (e) { console.log("サーバーを止められなかった:", String(e)); } }
+  });

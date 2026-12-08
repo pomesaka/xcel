@@ -228,54 +228,13 @@ pub fn Route::url(self : Route, query : Array[(String, String)]) -> String {
 
 ///|
 /// クエリの値を %xx に逃がす（英数字と -_.~ と / はそのまま）。サーバーの decode（cmd/xcel-serve/main.mbt）が戻す。
-/// 対になっていないサロゲート（画面の入力欄から入りうる）は、ブラウザの URLSearchParams と同じく U+FFFD にする。
-/// @utf8.encode は native でそれを abort する（"invalid surrogate pair"。MoonBit 1.0.0-rc1、2026-12 に native で確認）ので使わない。
+/// 対になっていないサロゲート（画面の入力欄から入りうる）は U+FFFD にする（@core.percent_encode）。
 fn encode_query(s : String) -> String {
-  let out = StringBuilder()
-  let digits = "0123456789ABCDEF"
-  for c in utf8_bytes(s) {
-    if (c >= 48 && c <= 57) ||
-      (c >= 65 && c <= 90) ||
-      (c >= 97 && c <= 122) ||
-      c == 45 ||
-      c == 95 ||
-      c == 46 ||
-      c == 126 ||
-      c == 47 {
-      out.write_char(Int32::unsafe_to_char(c))
-    } else {
-      out.write_char('%')
-      out.write_char(digits.get_char(c / 16).unwrap())
-      out.write_char(digits.get_char(c % 16).unwrap())
-    }
-  }
-  out.to_string()
-}
-
-///|
-/// s の UTF-8 のバイト。対になっていないサロゲートは U+FFFD のバイトにする。
-fn utf8_bytes(s : String) -> Array[Int32] {
-  let out = []
-  for ch in s {
-    let c = ch.to_int()
-    let c = if c >= 0xD800 && c <= 0xDFFF { 0xFFFD } else { c }
-    if c < 0x80 {
-      out.push(c)
-    } else if c < 0x800 {
-      out.push(0xC0 | (c >> 6))
-      out.push(0x80 | (c & 0x3F))
-    } else if c < 0x10000 {
-      out.push(0xE0 | (c >> 12))
-      out.push(0x80 | ((c >> 6) & 0x3F))
-      out.push(0x80 | (c & 0x3F))
-    } else {
-      out.push(0xF0 | (c >> 18))
-      out.push(0x80 | ((c >> 12) & 0x3F))
-      out.push(0x80 | ((c >> 6) & 0x3F))
-      out.push(0x80 | (c & 0x3F))
-    }
-  }
-  out
+  @core.percent_encode(s, c => {
+    c.is_ascii_alphabetic() ||
+    c.is_ascii_digit() ||
+    c is ('-' | '_' | '.' | '~' | '/')
+  })
 }
 
 ///|

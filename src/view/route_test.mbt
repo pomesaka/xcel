@@ -169,21 +169,11 @@ test "SseEvent::frame は 1 件の SSE の文を組む" {
 }
 
 ///|
-test "Route::url は、対になっていないサロゲートを U+FFFD にして逃がし、どの target でも abort しない" {
+test "Route::url は、対になっていないサロゲートを含む値でも abort しない" {
+  // 逃がし方は @core.percent_encode のテストが照らす
   let lone = String::from_array([Int32::unsafe_to_char(0xD800)])
-  // (値, 逃がした形)
-  let cases : Array[(String, String)] = [
-    ("a" + lone + "b", "a%EF%BF%BDb"),
-    (String::from_array([Int32::unsafe_to_char(0xDC00)]), "%EF%BF%BD"),
-    ("😀", "%F0%9F%98%80"),
-    ("é", "%C3%A9"),
-    ("~-._/", "~-._/"),
-  ]
-  for c in cases {
-    assert_eq(
-      @view.Route::Find.url([("q", c.0)]),
-      "/api/find?q=" + c.1,
-      msg=c.1,
-    )
-  }
+  assert_eq(
+    @view.Route::Find.url([("q", "a" + lone)]),
+    "/api/find?q=a%EF%BF%BD",
+  )
 }
