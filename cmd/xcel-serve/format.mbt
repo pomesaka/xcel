@@ -142,7 +142,7 @@ fn apply_format(
     }
   }
   if !changes.is_empty() {
-    edits.version += 1
+    edits.bump() |> ignore
   }
   let formatted = changes.map(c => {
     let j : Json = {

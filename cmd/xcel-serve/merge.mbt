@@ -68,7 +68,7 @@ fn handle_merge(
     }
   }
   if changed {
-    edits.version += 1
+    edits.bump() |> ignore
   }
   reply["version"] = Json::number(edits.version.to_double())
   (200, Json::object(reply), changed)

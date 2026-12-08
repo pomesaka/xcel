@@ -145,16 +145,16 @@ fn apply_sort(
     state.stale = true
   }
   let undo = sort_undo(state, order, sorted)
-  let version = edits.version + 1
+  let version = edits.bump()
   // 記録を変える前に、並べる範囲と書き換えた式のセルの記録を控える（元に戻すときに書き戻す）
   let records = edits.snapshot(
     [(name, range)],
     keys=sorted.rewritten.map(r => @calc.CellKey::{ sheet: r.sheet, at: r.at, }) +
       restore.keys(),
   )
-  // 元に戻すときの restore は、並べ替えと同じ版で書く（apply_set が上げた版は下で戻す）
+  // 元に戻すときの restore は、並べ替えと同じ版で書く（apply_set に版を渡し、版を上げさせない）
   let (written, skipped) = restored_lists(
-    apply_restore(state, edits, restore, writer~),
+    apply_restore(state, edits, restore, writer~, version~),
   )
   for p in before {
     if human_entry(state, sheet, p.0) != p.1.entry() {
@@ -173,8 +173,7 @@ fn apply_sort(
     human_entry_of(state, k)
   })
   let comments_moved = comments.sort_rows(order)
-  edits.version = version
-  edits.shifted(version, Sort(order))
+  edits.shifted(version, Shifting::of(Sort(order), restoring=false))
   let reply : Json = {
     "version": Json::number(version.to_double()),
     "sheet": Json::string(name),

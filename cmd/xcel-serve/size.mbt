@@ -106,7 +106,7 @@ fn handle_size(
         }
       }
     }
-    edits.version += 1
+    edits.bump() |> ignore
   }
   let size_json = @view.size_json
   let before_items = []

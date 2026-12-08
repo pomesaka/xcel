@@ -52,7 +52,7 @@ fn handle_rules(
     Err(r) => (r.status, error_json(r.message), false)
     Ok((reply, changed)) => {
       if changed {
-        edits.version += 1
+        edits.bump() |> ignore
       }
       reply["version"] = Json::number(edits.version.to_double())
       reply["sheet"] = Json::string(sheet.name())

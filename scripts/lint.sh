@@ -10,7 +10,6 @@
 # 一覧に入らないので、自己検査が落とす。
 # 見本の種類は 3 つ。bad は落ちる綴り、good は型に当たらない綴り、excepted は型に当たり除く型で外れる綴り。
 # 落ちる見本の無い規則と、規則の無い見本は、自己検査が落とす（落ちることを確かめていない規則は、何も止めないかもしれない）。
-# FIXME: Edits::bump が入ったら、cmd/xcel-serve で `version += 1` を Edits::bump の外に書くのを止める規則を足す
 set -eu
 self="$(cd "$(dirname "$0")" && pwd)/$(basename "$0")"
 cd "$(dirname "$0")/.."
@@ -117,6 +116,22 @@ sample_writer() {
   sample writer bad cmd/xcel-serve/x.mbt '  Human(client~ : String)'
   sample writer excepted cmd/xcel-serve/changelog.mbt '  Human(client~ : String)'
   sample writer excepted cmd/xcel-serve/changelog.mbt 'fn Writer::of_header(client : String?) -> Writer {'
+}
+
+# サーバーの版は Edits::bump だけが上げる。版を手で足すか書き戻すと、上げ忘れと二重に上げる所が型検査を通り、画面と
+# CLI の base の比べが食い違う。版を先に上げた編集の中の書き込みは、apply_set に version を渡す
+rule_bump() {
+  rule 'サーバーの版（Edits.version）は Edits::bump で上げる。手で足すか書き戻さない。版を先に上げた編集の中で書き込むなら、apply_set に version を渡して版を上げさせない' \
+    '^cmd/xcel-serve/edit\.mbt:[0-9]+:\s*self\.version = self\.next_version\(\)$' \
+    -e '\b(edits|self)\.version (\+|-)?= ' cmd/xcel-serve
+}
+sample_bump() {
+  sample bump bad cmd/xcel-serve/x.mbt '    edits.version += 1'
+  sample bump bad cmd/xcel-serve/x.mbt '  edits.version = version'
+  sample bump bad cmd/xcel-serve/edit.mbt '  self.version += 1'
+  sample bump excepted cmd/xcel-serve/edit.mbt '  self.version = self.next_version()'
+  sample bump good cmd/xcel-serve/x.mbt '  let version = edits.bump()'
+  sample bump good cmd/xcel-serve/x.mbt '    self.memo.version = version'
 }
 
 # 引数の数は仕様の Params が持ち、invoke（src/formula/funcs.mbt）が本体の前に 1 か所で確かめる。本体で数を見ると、
