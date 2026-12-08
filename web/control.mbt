@@ -561,11 +561,12 @@ fn send_step(
     defer render_band(app)
     let reply = @json.parse(text) catch { _ => Json::null() }
     if status != 200 {
-      app.notify(n => {
-        n.refused(
-          api.fail_text(status, str(field(reply, "error")).unwrap_or(text)),
-        )
-      })
+      let fail = api.fail_text(
+        status,
+        str(field(reply, "error")).unwrap_or(text),
+      )
+      // 書いた側が足す知らせ（捨てた歩など）は、断られても結果として残す
+      app.notify(n => n.outcome(join_notes([note, Some(fail)])))
       on_fail()
       return
     }
@@ -573,10 +574,7 @@ fn send_step(
     if step_of_reply(api, reply) is Some(step) {
       on_step(step)
     }
-    let said = [skipped_text(reply), note.unwrap_or("")]
-      .filter(t => t != "")
-      .join("。")
-    app.notify(n => n.outcome(if said == "" { None } else { Some(said) }))
+    app.notify(n => n.outcome(join_notes([note, Some(skipped_text(reply))])))
     load_input(app)
     if on_reply is Some(f) {
       f(reply)
@@ -678,7 +676,15 @@ fn revert_now(app : App, r : Revert) -> Unit {
     }
   }
   if step is Write({ fit: Some(l), .. }) {
-    revert_fitted(app, step, l, undo, push, s => list.push(s))
+    revert_fitted(
+      app,
+      step,
+      l,
+      undo,
+      push,
+      s => list.push(s),
+      note?=dropped_note,
+    )
     return
   }
   if step is Lines(l) {
@@ -690,18 +696,21 @@ fn revert_now(app : App, r : Revert) -> Unit {
         l.redo
       },
       fn(v, last) {
-        app.notify(n => n.outcome(dropped_note))
-        match next_line_step(l, undo, v, last) {
-          Some(next) => push(Lines(next))
-          // やり直した削除が、今度は戻せない（その間に表などが掛かった）
-          None => app.notify(n => n.outcome(delete_blocked(last)))
+        let next = next_line_step(l, undo, v, last)
+        if next is Some(next) {
+          push(Lines(next))
         }
-        let note = restore_skipped_text(last)
-        if note != "" {
-          app.notify(n => n.refused(note))
-        }
+        // やり直した削除が今度は戻せない（その間に表などが掛かった）ことと、書き戻さなかったセルを、捨てた歩の知らせに足す
+        let blocked = if next is None { delete_blocked(last) } else { None }
+        // 戻せない削除（削除の返事）と書き戻さなかったセル（削除を戻した返事）は、1 つの返事で両方は立たない
+        app.notify(n => {
+          n.outcome(
+            join_notes([dropped_note, blocked, Some(restore_skipped_text(last))]),
+          )
+        })
       },
       fn() { list.push(step) },
+      note?=dropped_note,
     )
     return
   }
@@ -719,6 +728,7 @@ fn revert_now(app : App, r : Revert) -> Unit {
 /// 値と高さの 1 歩 step（l はその高さの歩）を戻すかやり直す。元に戻すは高さを戻してから値を、やり直すは値を書いてから
 /// 高さを送る。戻した歩を push（反対の列）に、戻せなかった歩を keep（元の列）に渡す。初めの送りが断られたら step を keep に戻す。
 /// 元に戻すで値だけが断られたら、値の歩を keep に、戻した高さの歩を push に分ける。やり直すで高さだけが断られたら、値の歩だけを push に渡す。
+/// note は帯に足す知らせ（捨てた歩）。どちらの順でも、最後の返事の後に出す（返事が通ると app.post が前の断りを消すため）。
 fn revert_fitted(
   app : App,
   step : Step,
@@ -726,6 +736,7 @@ fn revert_fitted(
   undo : Bool,
   push : (Step) -> Unit,
   keep : (Step) -> Unit,
+  note? : String,
 ) -> Unit {
   let plain = step.without_fit()
   let attach = (back : Step, fit : LineStep?) => {
@@ -751,11 +762,17 @@ fn revert_fitted(
               push(Lines(n))
             }
           },
+          note?,
         )
       },
       fn() { keep(step) },
+      note?,
     )
   } else {
+    // 値の返事の後に send_step が帯に出した知らせ（note と書かなかったセル）。高さの返事が通ると app.post が消すので、
+    // 高さの返事の後に出し直し、高さが断られたら断りの文の前に足す。on_reply は on_step（高さを送る）の後、同じ返事の中で
+    // 走るので、高さの返事より先に入る
+    let said : Ref[String?] = { val: None, }
     send_step(
       app,
       SetApi,
@@ -764,11 +781,19 @@ fn revert_fitted(
         send_lines(
           app,
           l.redo,
-          fn(v, last) { push(attach(back, next_line_step(l, false, v, last))) },
-          fn() { push(back) },
+          fn(v, last) {
+            push(attach(back, next_line_step(l, false, v, last)))
+            app.notify(n => n.outcome(said.val))
+          },
+          fn() {
+            push(back)
+            app.notify(n => n.outcome(join_notes([said.val, n.refusal])))
+          },
         )
       },
       fn() { keep(step) },
+      note?,
+      on_reply=_ => said.val = app.notices.refusal,
     )
   }
 }
@@ -1305,6 +1330,7 @@ fn send_lines(
   items : Array[(@view.Route, Json)],
   on_done : (Int32, Json) -> Unit,
   on_fail : () -> Unit,
+  note? : String,
 ) -> Unit {
   write_started(app)
   fn go(i : Int32, v : Int32, last : Json) -> Unit {
@@ -1317,12 +1343,10 @@ fn send_lines(
     app.post(route, body.stringify(), fn(status, text) {
       let reply = @json.parse(text) catch { _ => Json::null() }
       if status != 200 {
-        app.notify(n => {
-          n.refused(
-            "元に戻せなかった（\{status}）: " +
-            str(field(reply, "error")).unwrap_or(text),
-          )
-        })
+        let fail = "元に戻せなかった（\{status}）: " +
+          str(field(reply, "error")).unwrap_or(text)
+        // 書いた側が足す知らせ（捨てた歩など）は、断られても結果として残す
+        app.notify(n => n.outcome(join_notes([note, Some(fail)])))
         on_fail()
         render_band(app)
         write_done(app)
