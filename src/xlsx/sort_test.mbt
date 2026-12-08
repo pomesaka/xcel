@@ -165,3 +165,43 @@ test "乱数の並べ替えを保存して読み直すと、今のモデルと�
   }
   assert_true(applied >= 80, msg="applied=\{applied}")
 }
+
+///|
+test "並べ替えは、ハイパーリンクを前の行の編集でずれた位置で比べる" {
+  // ハイパーリンクは開いたときに A2（rows_parts）。上に 10 行足すと A12
+  // (名前, 並べ替え, 断る文に含む文字（None なら通す）)
+  let cases : Array[(String, @core.RowOrder, String?)] = [
+    (
+      "ずれた位置のハイパーリンクに掛かる並べ替え",
+      row_order("S", "A12:A13", [2, 1]),
+      Some("a hyperlink at A12 would not move with the sorted cells"),
+    ),
+    (
+      "開いたときの位置だけに掛かる並べ替え",
+      row_order("S", "A2:A3", [2, 1]),
+      None,
+    ),
+  ]
+  let failed : Array[String] = []
+  for c in cases {
+    let book = @xlsx.Book::open(@testbook.build(rows_parts()))
+    let calc = @calc.Calc::new(book.workbook, today=0)
+    let e : @core.LineEdit = Insert(axis=Rows, at=0, count=10, across=Whole)
+    book.check_line_edit("S", e)
+    calc.edit_lines("S", e).unwrap() |> ignore
+    let got = try book.check_sort(c.1) catch {
+      err => Some("\{err}")
+    } noraise {
+      _ => None
+    }
+    let ok = match (c.2, got) {
+      (None, None) => true
+      (Some(want), Some(g)) => g.contains(want)
+      _ => false
+    }
+    if !ok {
+      failed.push("\{c.0}: \{got.unwrap_or("通った")}")
+    }
+  }
+  assert_eq(failed, [])
+}

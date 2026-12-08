@@ -34,6 +34,25 @@ fn Facts::new() -> Facts {
 }
 
 ///|
+/// ハイパーリンクの ref を、開いたときからの行の編集 lines を当てた今の番地にした一覧（消えたものは除く）。
+/// ref は開いたときの番地なので、今の番地の範囲と比べるときはこれを通す。
+fn PartFacts::hyperlinks_now(
+  self : PartFacts,
+  lines : Array[@core.LineEdit],
+) -> Array[@core.Range] {
+  self.hyperlinks.filter_map(r => map_range(lines, r))
+}
+
+///|
+/// シートの直下の sortState と sortCondition の ref を、開いたときからの行の編集 lines を当てた今の番地にした一覧。
+fn PartFacts::sort_state_now(
+  self : PartFacts,
+  lines : Array[@core.LineEdit],
+) -> Array[@core.Range] {
+  self.sort_state_refs.filter_map(r => map_range(lines, r))
+}
+
+///|
 /// シートの部品の PartFacts。初めて聞かれたときに部品を読み、覚える。
 fn Book::part_facts(
   self : Book,

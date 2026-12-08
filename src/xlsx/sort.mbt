@@ -26,15 +26,14 @@ pub fn Book::check_sort(
   if facts.rows is Some(e) {
     raise e
   }
+  let name = self.parts.sheet_names[k].0
+  let lines = moves_of(history.lines, name)
   // 表、メモ、図は書き直さないので、範囲に掛かれば断る
-  if facts.placed is Ok(placed) {
-    let name = self.parts.sheet_names[k].0
-    let lines = moves_of(history.lines, name)
-    if placed.overlap(name, lines[:], order.range) is Some(m) {
-      raise fail(part, m.message())
-    }
+  if facts.placed is Ok(placed) &&
+    placed.overlap(name, lines[:], order.range) is Some(m) {
+    raise fail(part, m.message())
   }
-  for r in facts.hyperlinks {
+  for r in facts.hyperlinks_now(lines) {
     if r.overlaps(order.range) {
       raise fail(
         part,
