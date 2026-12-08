@@ -152,8 +152,8 @@ fn edit_sheet() -> @core.SheetDraft {
     }),
   )
   .unwrap()
-  s.sheet().add_merge(rng("A3:B5")).unwrap()
-  s.sheet().add_merge(rng("D3:D4")).unwrap()
+  s.add_merge(rng("A3:B5")).unwrap()
+  s.add_merge(rng("D3:D4")).unwrap()
   s
   .sheet()
   .add_conditional_format({

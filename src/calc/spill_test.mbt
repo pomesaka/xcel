@@ -439,9 +439,8 @@ test "結果の大きさの範囲に結合のセルがあれば #SPILL! にし�
   for c in cases {
     let book = book_of([])
     book
-    .sheet("Sheet1")
-    .unwrap()
-    .add_merge(@core.Range::parse(c.0).unwrap())
+    .setup_writer()
+    .add_merge(book.sheet("Sheet1").unwrap(), @core.Range::parse(c.0).unwrap())
     .unwrap()
     let calc = @calc.Calc::new(book, today=0)
     set_spill(calc, "C1", c.1) |> ignore
@@ -452,7 +451,10 @@ test "結果の大きさの範囲に結合のセルがあれば #SPILL! にし�
   // 結合の範囲を変えたら、持ち主を計算し直すと結果に合わせてこぼす
   let book = book_of([("A1", V(n(3.0)))])
   let sheet = book.sheet("Sheet1").unwrap()
-  sheet.add_merge(@core.Range::parse("C3:D3").unwrap()).unwrap()
+  book
+  .setup_writer()
+  .add_merge(sheet, @core.Range::parse("C3:D3").unwrap())
+  .unwrap()
   let calc = @calc.Calc::new(book, today=0)
   set_spill(calc, "C1", "SEQUENCE(A1)") |> ignore
   assert_eq(value(book, "C1"), Error(Spill))
@@ -656,16 +658,10 @@ test "Calc::merge: こぼした範囲か左上でないセルの中身に掛か�
 ///|
 test "Calc::unmerge: 外した結合に塞がれていたこぼれる式がこぼし直し、掛からない解除では何も変えない" {
   let book = book_of([])
-  book
-  .sheet("Sheet1")
-  .unwrap()
-  .add_merge(@core.Range::parse("C2:D2").unwrap())
-  .unwrap()
-  book
-  .sheet("Sheet1")
-  .unwrap()
-  .add_merge(@core.Range::parse("C3:D3").unwrap())
-  .unwrap()
+  let w = book.setup_writer()
+  let sheet = book.sheet("Sheet1").unwrap()
+  w.add_merge(sheet, @core.Range::parse("C2:D2").unwrap()).unwrap()
+  w.add_merge(sheet, @core.Range::parse("C3:D3").unwrap()).unwrap()
   let calc = @calc.Calc::new(book, today=0)
   set_spill(calc, "C1", "SEQUENCE(3)") |> ignore
   assert_eq(value(book, "C1"), Error(Spill))

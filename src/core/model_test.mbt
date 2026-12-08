@@ -167,8 +167,8 @@ test "列の情報と幅" {
 ///|
 test "結合" {
   let s = @core.SheetDraft::new("S")
-  assert_eq(s.sheet().add_merge(rng("A1:B2")), Ok(()))
-  assert_eq(s.sheet().add_merge(rng("D1:F1")), Ok(()))
+  assert_eq(s.add_merge(rng("A1:B2")), Ok(()))
+  assert_eq(s.add_merge(rng("D1:F1")), Ok(()))
   let cases : Array[(String, String?)] = [
     ("A1", Some("A1:B2")),
     ("B2", Some("A1:B2")),
@@ -180,13 +180,13 @@ test "結合" {
     assert_eq(s.sheet().merge_at(at(a1)).map(fn(r) { r.to_a1() }), want)
   }
   assert_eq(
-    s.sheet().add_merge(rng("B2:C3")),
+    s.add_merge(rng("B2:C3")),
     Err(OverlappingMerge(rng("B2:C3"), rng("A1:B2"))),
   )
   // 1 セルの結合は受ける（ほかの道具が書くことがある）。
-  assert_eq(s.sheet().add_merge(rng("H8")), Ok(()))
-  s.sheet().remove_merge(rng("H8"))
-  s.sheet().remove_merge(rng("A1:B2"))
+  assert_eq(s.add_merge(rng("H8")), Ok(()))
+  s.remove_merge(rng("H8"))
+  s.remove_merge(rng("A1:B2"))
   assert_eq(s.sheet().merges(), [rng("D1:F1")])
 }
 

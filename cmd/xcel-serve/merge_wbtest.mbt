@@ -78,7 +78,8 @@ test "POST /api/merge: 誤った要求と、塞がれた範囲は断り、何も
     w.set(z, @core.CellRef::parse("E5").unwrap(), @core.Cell::new(Number(2.0)))
     |> ignore
     let s = State::new("t.xlsx", Built(wb), 46024.0)
-    z.add_merge(@core.Range::parse("F1:G1").unwrap()).unwrap()
+    s.calc.merge("Zeta", @core.Range::parse("F1:G1").unwrap()).unwrap()
+    |> ignore
     let e = Edits::new()
     let (status, reply, changed) = parts_of(handle_merge(s, e, c.0, c.1), e)
     assert_eq((status, changed, e.version.now), (c.2, false, 0), msg=c.1)
@@ -149,11 +150,12 @@ test "結合の中の左上のほかのセルには書かず、空にするの�
     }
     assert_eq((written, why), (c.1, c.2), msg=c.0)
   }
-  // ファイルが結合の中に値を持っていれば、空にできる
-  let s = write_state()
+  // ファイルが結合の中に値を持っていれば、空にできる。B1 の式に塞がれるので、編集でなく State の前に結合する
+  let wb = write_book()
+  let z = wb.sheet("Zeta").unwrap()
+  wb.setup_writer().add_merge(z, @core.Range::parse("A1:B1").unwrap()).unwrap()
+  let s = State::new("t.xlsx", Built(wb), 46024.0)
   let e = Edits::new()
-  let z = s.book.sheet("Zeta").unwrap()
-  z.add_merge(@core.Range::parse("A1:B1").unwrap()).unwrap()
   let (_, reply, _) = send(
     s, e, "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"B1\",\"value\":null}]}",
   )

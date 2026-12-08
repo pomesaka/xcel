@@ -1485,7 +1485,7 @@ fn Sheet::update_columns_in(
 ///|
 /// 結合を足す。すでにある結合と重なれば断る。1 セルだけの結合（ほかの道具が書くことがある）は、
 /// 表示に影響しないので受ける。
-pub fn Sheet::add_merge(self : Sheet, r : Range) -> Result[Unit, ModelError] {
+fn Sheet::add_merge(self : Sheet, r : Range) -> Result[Unit, ModelError] {
   match check_range(r) {
     Err(e) => return Err(e)
     Ok(_) => ()
@@ -1500,7 +1500,7 @@ pub fn Sheet::add_merge(self : Sheet, r : Range) -> Result[Unit, ModelError] {
 }
 
 ///|
-pub fn Sheet::remove_merge(self : Sheet, r : Range) -> Unit {
+fn Sheet::remove_merge(self : Sheet, r : Range) -> Unit {
   self.merges.retain(fn(m) { m != r })
 }
 

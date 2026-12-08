@@ -204,8 +204,8 @@ test "apply_move は結合を動かし、先の結合を消し、一部だけ重
   ]
   for c in cases {
     let s = @core.SheetDraft::new("Src")
-    s.sheet().add_merge(rng("A1:B2")).unwrap()
-    s.sheet().add_merge(rng("E5:F6")).unwrap()
+    s.add_merge(rng("A1:B2")).unwrap()
+    s.add_merge(rng("E5:F6")).unwrap()
     let book = @core.Workbook::new()
     book.add_sheet(s).unwrap() |> ignore
     let r = book.setup_writer().apply_move(c.0, keep_moves)
@@ -227,7 +227,7 @@ test "apply_move は結合を動かし、先の結合を消し、一部だけ重
   }
   // 先の結合を全部上書きすると消える
   let s = @core.SheetDraft::new("Src")
-  s.sheet().add_merge(rng("E5:F6")).unwrap()
+  s.add_merge(rng("E5:F6")).unwrap()
   let book = @core.Workbook::new()
   book.add_sheet(s).unwrap() |> ignore
   book

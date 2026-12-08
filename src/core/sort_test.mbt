@@ -154,7 +154,7 @@ test "apply_row_order を断るときは、何も変えない" {
   for i in 0..<6 {
     s.set({ row: i, col: 0, }, @core.Cell::new(Number(i.to_double()))).unwrap()
   }
-  s.sheet().add_merge(rng("B2:B3")).unwrap()
+  s.add_merge(rng("B2:B3")).unwrap()
   s
   .set(
     at("D1"),

@@ -822,7 +822,9 @@ test "開いたときの結合とオートフィルターを、動かすか外�
     (
       "解いた結合",
       merge,
-      (_, sheet) => sheet.remove_merge(rng("B3:C4")),
+      (calc, sheet) => {
+        calc.unmerge(sheet.name(), rng("B3:C4")).unwrap() |> ignore
+      },
       cut,
       [],
       None,

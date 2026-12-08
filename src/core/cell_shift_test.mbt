@@ -84,10 +84,10 @@ test "帯の中のセルだけが軸に沿って動き、帯の外のセル、�
 ///|
 test "結合と規則の範囲は、全部が帯の中なら動き、一部だけ掛かる sqref は分かれ、帯の外は変わらない" {
   let s = @core.SheetDraft::new("S")
-  s.sheet().add_merge(rng("B4:C5")).unwrap()
-  s.sheet().add_merge(rng("E3:E4")).unwrap()
+  s.add_merge(rng("B4:C5")).unwrap()
+  s.add_merge(rng("E3:E4")).unwrap()
   // 一部だけ帯に掛かるが、動く所より上だけの結合は通る
-  s.sheet().add_merge(rng("A1:B2")).unwrap()
+  s.add_merge(rng("A1:B2")).unwrap()
   s
   .sheet()
   .add_conditional_format({
@@ -131,7 +131,7 @@ test "結合と規則の範囲は、全部が帯の中なら動き、一部だ�
 test "結合、配列数式、こぼれる式、オートフィルターが帯を一部だけ含み動く所に掛かると、断ってブックを変えない" {
   // 帯は列 B:C、3 行目から
   let cases : Array[(String, (@core.SheetDraft) -> Unit, String)] = [
-    ("merge", s => s.sheet().add_merge(rng("A3:B4")).unwrap(), "SplitsMerge"),
+    ("merge", s => s.add_merge(rng("A3:B4")).unwrap(), "SplitsMerge"),
     (
       "array",
       s => {
@@ -178,7 +178,7 @@ test "結合、配列数式、こぼれる式、オートフィルターが帯�
       "SplitsFilter",
     ),
     // 帯にすっぽり入る結合とこぼれる式は通る
-    ("merge inside", s => s.sheet().add_merge(rng("B4:C5")).unwrap(), "ok"),
+    ("merge inside", s => s.add_merge(rng("B4:C5")).unwrap(), "ok"),
     (
       "spill inside",
       s => {

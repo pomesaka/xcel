@@ -153,7 +153,7 @@ test "結合した見出し" {
     ),
   ])
   let s = wb.sheet("S").unwrap()
-  s.add_merge(@core.Range::parse("A1:B1").unwrap()).unwrap()
+  wb.setup_writer().add_merge(s, @core.Range::parse("A1:B1").unwrap()).unwrap()
   let t = @view.table(wb, s).unwrap()
   // 横に結合した見出しは 1 つの欄になる。
   assert_eq(t.columns.map(fn(c) { (c.header, c.from_col, c.to_col) }), [
@@ -364,7 +364,7 @@ test "dump" {
 fn merged(wb : @core.Workbook, sheet : String, ranges : Array[String]) -> Unit {
   let s = wb.sheet(sheet).unwrap()
   for r in ranges {
-    s.add_merge(@core.Range::parse(r).unwrap()).unwrap()
+    wb.setup_writer().add_merge(s, @core.Range::parse(r).unwrap()).unwrap()
   }
 }
 
@@ -966,7 +966,7 @@ test "text_table: 複数の列にまたがる欄は level の数だけ全角の�
     ),
   ])
   let s = wb.sheet("S").unwrap()
-  s.add_merge(@core.Range::parse("B1:E1").unwrap()).unwrap()
+  wb.setup_writer().add_merge(s, @core.Range::parse("B1:E1").unwrap()).unwrap()
   let t = @view.text_table(wb, s, key="ID").unwrap()
   assert_eq(t, {
     head: ["ID", "名前"],

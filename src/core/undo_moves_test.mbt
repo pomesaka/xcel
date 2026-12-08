@@ -22,7 +22,7 @@ fn undo_move_book() -> @core.Workbook {
   )
   .unwrap()
   book.setup_writer().set(src, at("E2"), @core.Cell::new(Number(8.0))).unwrap()
-  src.add_merge(rng("A3:B4")).unwrap()
+  book.setup_writer().add_merge(src, rng("A3:B4")).unwrap()
   src
   .add_conditional_format({
     ranges: [rng("A1:C3")],
@@ -45,7 +45,7 @@ fn undo_move_book() -> @core.Workbook {
   )
   .unwrap()
   book.setup_writer().set(dst, at("B3"), @core.Cell::new(Number(2.0))).unwrap()
-  dst.add_merge(rng("D1:E1")).unwrap()
+  book.setup_writer().add_merge(dst, rng("D1:E1")).unwrap()
   dst.add_validation(list_rule("A1:A4")).unwrap()
   book
   .add_defined_name({
@@ -149,7 +149,12 @@ test "移動の後に変えた単位は戻さず Layout で返し、ほかの単
   ] = [
     (
       "結合",
-      b => b.sheet("Dst").unwrap().add_merge(rng("F1:F2")).unwrap(),
+      b => {
+        b
+        .setup_writer()
+        .add_merge(b.sheet("Dst").unwrap(), rng("F1:F2"))
+        .unwrap()
+      },
       [Layout("Dst", Merges)],
     ),
     (
@@ -182,8 +187,8 @@ test "移動の後に変えた単位は戻さず Layout で返し、ほかの単
       "関わらないシート",
       b => {
         let o = @core.SheetDraft::new("Other")
-        b.add_sheet(o).unwrap() |> ignore
-        o.sheet().add_merge(rng("A1:B1")).unwrap()
+        let other = b.add_sheet(o).unwrap()
+        b.setup_writer().add_merge(other, rng("A1:B1")).unwrap()
       },
       [],
     ),
@@ -311,7 +316,10 @@ test "逆向きの移動を断るときと、move_with_undo が断るときは�
     .move_with_undo(mv("Src!A1:B2", "Src", "G5"), keep_moves)
     .unwrap()
   // 逆向きの移動の先 A1:B2 に一部だけ掛かる結合
-  book.sheet("Src").unwrap().add_merge(rng("B1:C1")).unwrap()
+  book
+  .setup_writer()
+  .add_merge(book.sheet("Src").unwrap(), rng("B1:C1"))
+  .unwrap()
   let after = book_view(book)
   assert_true(
     book.setup_writer().undo_move(moved, keep_moves) is Err(SplitsMerge(_, _)),
