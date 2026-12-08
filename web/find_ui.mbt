@@ -243,8 +243,8 @@ fn replace_one(app : App) -> Unit {
       q,
       find_with_text(),
       sv.merges,
-      date_system(app),
-      today=app.today,
+      app.book.date_system(),
+      today=app.book.today,
     )
     guard writes is Ok(cells) && !cells.is_empty() else {
       find_go(app, true)
@@ -280,8 +280,8 @@ fn replace_all(app : App) -> Unit {
         q,
         find_with_text(),
         sv.merges,
-        date_system(app),
-        today=app.today,
+        app.book.date_system(),
+        today=app.book.today,
       ) {
       Err(why) => {
         app.edit_error = why
@@ -311,15 +311,6 @@ fn replace_all(app : App) -> Unit {
       }
     }
   })
-}
-
-///|
-fn date_system(app : App) -> @core.DateSystem {
-  if app.date1904 {
-    Date1904
-  } else {
-    Date1900
-  }
 }
 
 ///|

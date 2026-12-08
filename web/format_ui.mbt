@@ -252,7 +252,7 @@ fn render_format(app : App) -> Unit {
   guard app.format_now is Some(s) else { return }
   render_format_bar(
     false,
-    format_refusal(app.can_format).unwrap_or(""),
+    format_refusal(app.book.can_format).unwrap_or(""),
     s.bold,
     s.fill.unwrap_or(""),
     match s.align {
@@ -360,7 +360,7 @@ fn format_action(app : App, kind : String, arg : String) -> Unit {
 fn format_selection(app : App, action : FormatAction) -> Unit {
   guard app.sheet is Some(sv) else { return }
   // 帯は押せなくしてあるが、⌘B はキーから来る
-  if format_refusal(app.can_format) is Some(why) {
+  if format_refusal(app.book.can_format) is Some(why) {
     app.edit_error = why
     show_errors(app)
     return

@@ -39,10 +39,10 @@ fn sheet_after_edit(
 /// 名前の変更と削除は、届いた event: sheets だけでタブを取り直す（履歴とシートの付け替えを on_sheets の 1 か所で行うため）。
 /// 足すときだけ返事でもタブを取り直すのは、足したシートを開くため。つながりが切れている間の変更は、つなぎ直したときに取り直す。
 fn add_sheet(app : App) -> Unit {
-  let name = next_sheet_name(app.all_sheets)
+  let name = next_sheet_name(app.tabs.all_sheets)
   send_sheet(app, @view.SheetBody::Add(name~, base=Some(app.version)), fn() {
     // event: sheets で取り直したタブにこの名前が入ったら開く（返事と event のどちらが先に着いても開く）
-    app.open_after_tabs = Some(name)
+    app.tabs.open_after_tabs = Some(name)
     reload_tabs(app)
   })
 }
@@ -52,7 +52,7 @@ fn add_sheet(app : App) -> Unit {
 /// Enter で送って断られたら、打った文字のまま欄を開き直す。欄の外へ focus を移して送ったものが断られたら、開き直さない
 /// （移った先から focus を奪い返すと、無効な名前のままでは Esc を押すまで抜けられない）。理由は帯に出る。
 fn start_rename(app : App, i : Int32, text : String) -> Unit {
-  guard app.names.get(i) is Some(from) else { return }
+  guard app.tabs.names.get(i) is Some(from) else { return }
   start_tab_rename(i, text, fn(to, by_enter) {
     if to == from {
       show_tabs(app)
@@ -65,7 +65,7 @@ fn start_rename(app : App, i : Int32, text : String) -> Unit {
       on_fail=() => {
         show_tabs(app)
         // 待つ間にタブが作り直されていることがあるので、番号でなく名前で引き直す
-        if by_enter && app.names.search(from) is Some(j) {
+        if by_enter && app.tabs.names.search(from) is Some(j) {
           start_rename(app, j, to)
         }
       },
@@ -76,7 +76,7 @@ fn start_rename(app : App, i : Int32, text : String) -> Unit {
 ///|
 /// タブ i のシートを消すかを確かめ、消すと答えたら送る。
 fn ask_delete(app : App, i : Int32) -> Unit {
-  guard app.names.get(i) is Some(sheet) else { return }
+  guard app.tabs.names.get(i) is Some(sheet) else { return }
   confirm_sheet_delete(i, sheet, fn() {
     send_sheet(app, @view.SheetBody::Delete(sheet~, base=Some(app.version)), fn() {
       ()
@@ -123,11 +123,11 @@ fn send_sheet(
 }
 
 ///|
-/// タブを今のシートの並びで作り直し、開いている（開こうとしている）シート app.tab のタブを選ぶ。並びに無ければどれも選ばない。
+/// タブを今のシートの並びで作り直し、開いている（開こうとしている）シート app.tabs.tab のタブを選ぶ。並びに無ければどれも選ばない。
 fn show_tabs(app : App) -> Unit {
-  let active = app.names.search(app.tab).unwrap_or(-1)
+  let active = app.tabs.names.search(app.tabs.tab).unwrap_or(-1)
   render_tabs(
-    FixedArray::from_array(app.names),
+    FixedArray::from_array(app.tabs.names),
     active,
     fn(j) {
       app.select_after_open = None
@@ -135,7 +135,7 @@ fn show_tabs(app : App) -> Unit {
     },
     fn(kind, j) {
       match kind {
-        "rename" => start_rename(app, j, app.names.get(j).unwrap_or(""))
+        "rename" => start_rename(app, j, app.tabs.names.get(j).unwrap_or(""))
         "delete" => ask_delete(app, j)
         _ => ()
       }
@@ -146,15 +146,15 @@ fn show_tabs(app : App) -> Unit {
 ///|
 /// /api/book のシートの一覧を読み、タブの並び（見えるシート）と全部のシートの名前を入れ直す。
 fn take_sheet_list(app : App, j : Json) -> Unit {
-  app.names.clear()
-  app.all_sheets.clear()
+  app.tabs.names.clear()
+  app.tabs.all_sheets.clear()
   match field(j, "sheets") {
     Some(Array(list)) =>
       for s in list {
         let name = str(field(s, "name")).unwrap_or("")
-        app.all_sheets.push(name)
+        app.tabs.all_sheets.push(name)
         if !(field(s, "hidden") is Some(True)) {
-          app.names.push(name)
+          app.tabs.names.push(name)
         }
       }
     _ => ()
@@ -169,9 +169,9 @@ fn reload_tabs(app : App, after~ : (App) -> Unit = _ => ()) -> Unit {
     let j = @json.parse(body) catch { _ => return }
     take_sheet_list(app, j)
     after(app)
-    match app.open_after_tabs {
-      Some(name) if app.names.search(name) is Some(i) => {
-        app.open_after_tabs = None
+    match app.tabs.open_after_tabs {
+      Some(name) if app.tabs.names.search(name) is Some(i) => {
+        app.tabs.open_after_tabs = None
         open_sheet(app, i)
       }
       _ => show_tabs(app)
@@ -191,7 +191,7 @@ fn on_sheets(app : App, j : Json) -> Unit {
       shift_event(app, j)
       let texts = [
         dropped_sheet_steps_text(
-          app.history.apply_sheet_edit(e, sheets=app.names),
+          app.history.apply_sheet_edit(e, sheets=app.tabs.names),
         ),
       ].filter_map(t => t)
       if !texts.is_empty() {
@@ -208,11 +208,11 @@ fn on_sheets(app : App, j : Json) -> Unit {
     }
   }
   load_comments(app)
-  // 今のシートは、開く途中でも新しいシートを指す app.tab で決める
-  let c = app.tab
-  let at = app.names.search(c).unwrap_or(0)
+  // 今のシートは、開く途中でも新しいシートを指す app.tabs.tab で決める
+  let c = app.tabs.tab
+  let at = app.tabs.names.search(c).unwrap_or(0)
   if edit is Some(Rename(from~, to~)) && from == c {
-    app.tab = to
+    app.tabs.tab = to
   }
   reload_tabs(app, after=app => {
     guard c != "" && edit is Some(e) else { return }
@@ -224,8 +224,8 @@ fn on_sheets(app : App, j : Json) -> Unit {
         reload_layout(app, to)
       }
       // 今のシートが消えたら、同じ位置のシートを開く（足したシートを開くのを待っていれば、そちらを先にする）
-      _ if !app.names.contains(c) && app.open_after_tabs is None =>
-        app.open_after_tabs = sheet_after_edit(e, c, at, app.names)
+      _ if !app.tabs.names.contains(c) && app.tabs.open_after_tabs is None =>
+        app.tabs.open_after_tabs = sheet_after_edit(e, c, at, app.tabs.names)
       _ => ()
     }
   })

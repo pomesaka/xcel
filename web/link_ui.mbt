@@ -67,7 +67,7 @@ fn go_to_link(
   flash~ : Bool = false,
 ) -> String {
   guard app.sheet is Some(sv) else { return "" }
-  match link_move(app.names, sv.name, sheet) {
+  match link_move(app.tabs.names, sv.name, sheet) {
     Here => {
       select_in_grid(app, sv, range, then=fn(app, sv) {
         if flash {

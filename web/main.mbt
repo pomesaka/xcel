@@ -56,6 +56,82 @@ priv struct SheetView {
 }
 
 ///|
+/// 開いているブック。/api/book で知ること（take）と、保存の状態。
+priv struct Book {
+  /// 開いたファイルの名前（帯とタブの題に出す）
+  mut file : String
+  /// 書式を変えられるブックか（/api/book の can_format。styles.xml を持たないブックは偽）。
+  mut can_format : Bool
+  /// 開いているファイルの絶対パス（/api/book の path。--demo は空）。貼るときに、コピーした元が同じブックかを比べる
+  mut path : String
+  /// ブックが 1904 年基準か。打った日付をこの基準で読む。
+  mut date1904 : Bool
+  /// サーバーの今日（/api/book の today。1900 年基準のシリアル値）。打った `1/5` のような年を省いた日付をこの年にする。
+  /// 届く前は None で、年を省いた日付は文字になる
+  mut today : Int32?
+  /// 最後に保存した版（サーバーの saved_version）。App の version がこれより大きければ保存していない変更がある
+  mut saved_version : Int32
+  /// 保存の返事を待っている
+  mut saving : Bool
+}
+
+///|
+fn Book::new() -> Book {
+  {
+    file: "",
+    can_format: false,
+    path: "",
+    date1904: false,
+    today: None,
+    saved_version: 0,
+    saving: false,
+  }
+}
+
+///|
+/// /api/book の返事 j から、ブックのファイル、書式を変えられるか、日付の基準と今日を読む。開いたときと、つなぎ直した
+/// とき（起動し直したサーバーは別のブックを開いていることがある）に呼ぶ。保存した版は呼ぶ側が決める。
+fn Book::take(self : Book, j : Json) -> Unit {
+  self.file = str(field(j, "file")).unwrap_or("")
+  self.date1904 = field(j, "date1904") is Some(True)
+  self.today = match field(j, "today") {
+    Some(Number(n, ..)) => Some(n.to_int())
+    _ => None
+  }
+  // 欄が無ければ押せるとし、断るかはサーバーの 409 に任せる（理由を取り違えて出さない）
+  self.can_format = !(field(j, "can_format") is Some(False))
+  self.path = str(field(j, "path")).unwrap_or("")
+}
+
+///|
+/// 打った日付を読む基準。
+fn Book::date_system(self : Book) -> @core.DateSystem {
+  if self.date1904 {
+    Date1904
+  } else {
+    Date1900
+  }
+}
+
+///|
+/// シートのタブ。
+priv struct Tabs {
+  /// タブに出すシートの名前（非表示のシートは入れない）。
+  names : Array[String]
+  /// 非表示も含めた全部のシートの名前。足すシートの既定の名前を、これと重ならないように決める。
+  all_sheets : Array[String]
+  /// タブを取り直した後に開くシート（足したシート、今のシートが消えたときの隣）。
+  mut open_after_tabs : String?
+  /// タブで選んでいるシート。開く途中は、まだ app.sheet でなくこちらだけが新しいシートを指す。
+  mut tab : String
+}
+
+///|
+fn Tabs::new() -> Tabs {
+  { names: [], all_sheets: [], open_after_tabs: None, tab: "", }
+}
+
+///|
 /// 開いているシートの取り込みの状態。開くたび、形を取り直すたびに回の番号を上げて遅れて届いた古い返事を捨て、
 /// 取りに行っている塊を数え、開いてから見える範囲の塊がそろうまでを測る。
 priv struct SheetOpen {
@@ -80,14 +156,10 @@ fn SheetOpen::new() -> SheetOpen {
 priv struct App {
   token : String
   ctx : Ctx
-  /// タブに出すシートの名前（非表示のシートは入れない）。
-  names : Array[String]
-  /// 非表示も含めた全部のシートの名前。足すシートの既定の名前を、これと重ならないように決める。
-  all_sheets : Array[String]
-  /// タブを取り直した後に開くシート（足したシート、今のシートが消えたときの隣）。
-  mut open_after_tabs : String?
-  /// タブで選んでいるシート。開く途中は、まだ app.sheet でなくこちらだけが新しいシートを指す。
-  mut tab : String
+  /// 開いているブック
+  book : Book
+  /// シートのタブ
+  tabs : Tabs
   mut sheet : SheetView?
   open : SheetOpen
   /// 次の描画を予約したか（requestAnimationFrame を 1 回にまとめる。開くこととは関わらない）
@@ -125,11 +197,6 @@ priv struct App {
   queued_moves : Array[KeyAction]
   /// ⌘矢印の端をサーバーに聞いているか。
   mut edge_waiting : Bool
-  /// ブックが 1904 年基準か。打った日付をこの基準で読む。
-  mut date1904 : Bool
-  /// サーバーの今日（/api/book の today。1900 年基準のシリアル値）。打った `1/5` のような年を省いた日付をこの年にする。
-  /// 届く前は None で、年を省いた日付は文字になる
-  mut today : Int32?
   history : History
   /// 帯の「元に戻す」「やり直す」「フィルター」に最後に写した状態（render_band）。同じなら DOM に書かない
   mut band_shown : BandButtons?
@@ -180,10 +247,6 @@ priv struct App {
   mut format_now : FormatState?
   /// 見出しの境を掴んでいる間（resize.mbt）。
   mut resizing : Resizing?
-  /// 書式を変えられるブックか（/api/book の can_format。styles.xml を持たないブックは偽）。
-  mut can_format : Bool
-  /// 開いているファイルの絶対パス（/api/book の path。--demo は空）。貼るときに、コピーした元が同じブックかを比べる
-  mut path : String
   /// コピーか切り取りをした範囲。点線で囲み、切り取りを 1 回だけ貼るのに使う
   mut clip : Clip?
   mut clip_seq : Int32
@@ -193,12 +256,6 @@ priv struct App {
   mut menu_target : MenuTarget?
   /// 右クリックのメニューを開いた画面の座標。2 段目（挿入と削除の向き）を同じ所に開く
   mut menu_at : (Double, Double)
-  /// 最後に保存した版（サーバーの saved_version）。version がこれより大きければ保存していない変更がある
-  mut saved_version : Int32
-  /// 開いたファイルの名前（帯とタブの題に出す）
-  mut file : String
-  /// 保存の返事を待っている
-  mut saving : Bool
   /// 行か列の見出しを押して、丸ごと選ぶ範囲を広げている向き（離すまで）
   mut header_drag : @core.Axis?
   /// 打つ先のセルの入力規則（/api/cell の validation）。選び直してから届くまでと、規則の無いセルは None
@@ -1287,9 +1344,9 @@ fn refit_selection(app : App, sv : SheetView) -> Unit {
 ///|
 /// タブの i 番目のシートを開く。
 fn open_sheet(app : App, i : Int32) -> Unit {
-  guard app.names.get(i) is Some(name) else { return }
+  guard app.tabs.names.get(i) is Some(name) else { return }
   // タブで開くときは、前に頼んだ「開いた後に選ぶ範囲」を使わない（開き直す前に別のシートのコメントを開いていた場合）
-  app.tab = name
+  app.tabs.tab = name
   show_tabs(app)
   set_hash_param("s", name)
   let t0 = now()
@@ -1369,10 +1426,8 @@ fn main {
   let app : App = {
     token: hash_param("k"),
     ctx: canvas_ctx(),
-    names: [],
-    all_sheets: [],
-    open_after_tabs: None,
-    tab: "",
+    book: Book::new(),
+    tabs: Tabs::new(),
     sheet: None,
     open: SheetOpen::new(),
     frame_pending: false,
@@ -1393,8 +1448,6 @@ fn main {
     queued_reverts: [],
     queued_moves: [],
     edge_waiting: false,
-    date1904: false,
-    today: None,
     history: { undo: [], redo: [], },
     band_shown: None,
     edit_error: "",
@@ -1419,15 +1472,10 @@ fn main {
     reach: Map([]),
     format_now: None,
     resizing: None,
-    can_format: false,
-    path: "",
     clip: None,
     filter_menu: None,
     menu_target: None,
     menu_at: (0.0, 0.0),
-    saved_version: 0,
-    file: "",
-    saving: false,
     header_drag: None,
     clip_seq: 0,
     rule: None,
@@ -1452,17 +1500,9 @@ fn main {
         return
       }
     }
-    app.file = str(field(j, "file")).unwrap_or("")
-    set_file_name(app.file)
+    app.book.take(j)
+    set_file_name(app.book.file)
     note_version(app, j)
-    app.date1904 = field(j, "date1904") is Some(True)
-    app.today = match field(j, "today") {
-      Some(Number(n, ..)) => Some(n.to_int())
-      _ => None
-    }
-    // 欄が無ければ押せるとし、断るかはサーバーの 409 に任せる（理由を取り違えて出さない）
-    app.can_format = !(field(j, "can_format") is Some(False))
-    app.path = str(field(j, "path")).unwrap_or("")
     note_saved(app, j)
     setup_save_button(fn() { save_book(app) })
     setup_notice(fn() { notice_go(app) }, fn() { notice_close(app) })
@@ -1477,7 +1517,7 @@ fn main {
       },
     )
     take_sheet_list(app, j)
-    if app.names.is_empty() {
+    if app.tabs.names.is_empty() {
       load_failed(
         app, "表示できるシートが無い。Excel でシートを再表示してから開き直す",
       )
@@ -1580,10 +1620,10 @@ fn main {
     })
     load_comments(app)
     // URL の指定、ブックで選ばれていたシート（activeTab）、先頭の順に開く
-    let start = match app.names.search(hash_param("s")) {
+    let start = match app.tabs.names.search(hash_param("s")) {
       Some(i) => i
       None =>
-        str(field(j, "active")).bind(a => app.names.search(a)).unwrap_or(0)
+        str(field(j, "active")).bind(a => app.tabs.names.search(a)).unwrap_or(0)
     }
     open_sheet(app, start)
   })
@@ -1685,15 +1725,10 @@ fn reload_version(app : App) -> Unit {
     let j = @json.parse(body) catch { _ => return }
     app.version = num(field(j, "version")).to_int()
     // 保存した版も同じ理由で上書きする。切れている間に届かなかった event: saved もここで取り戻す
-    app.saved_version = num(field(j, "saved_version")).to_int()
-    app.date1904 = field(j, "date1904") is Some(True)
-    app.today = match field(j, "today") {
-      Some(Number(n, ..)) => Some(n.to_int())
-      _ => None
-    }
-    // 起動し直したサーバーは別のブックを開いていることがある
-    app.can_format = !(field(j, "can_format") is Some(False))
-    app.path = str(field(j, "path")).unwrap_or("")
+    app.book.saved_version = num(field(j, "saved_version")).to_int()
+    // 起動し直したサーバーは別のブックを開いていることがある（ファイルの名前も取り直す）
+    app.book.take(j)
+    set_file_name(app.book.file)
     render_format(app)
     render_save(app)
     // 版を上書きしたので、検索の面の数を取り直す（find_count は古い版の hits の数を出さず、空のまま残るため）。

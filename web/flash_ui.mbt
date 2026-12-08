@@ -617,7 +617,7 @@ fn reflash(app : App, sheet : String, r : @core.Range) -> Unit {
 /// 移れなければ理由と直し方を帯に出す。
 fn go_to_flash(app : App, sheet : String, at : @core.Range?) -> Unit {
   guard app.sheet is Some(sv) else { return }
-  match link_move(app.names, sv.name, Some(sheet)) {
+  match link_move(app.tabs.names, sv.name, Some(sheet)) {
     Missing => {
       app.move_error = "シート \{sheet} は消されたか、隠れているので移れない。帯のシートのタブから、今あるシートを開く"
       show_errors(app)

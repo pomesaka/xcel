@@ -132,7 +132,7 @@ fn show_menu(app : App, target : MenuTarget) -> Unit {
     app.menu_at.1,
     label,
     Json::array(
-      menu_items(target, can_format=app.can_format).map(i => {
+      menu_items(target, can_format=app.book.can_format).map(i => {
         Json::array([
           Json::string(i.act),
           Json::string(i.label),
@@ -216,7 +216,7 @@ fn on_menu_item(app : App, act : String) -> Unit {
         let n = match
           @view.parse_input(
             text.trim().to_owned(),
-            date_system=date_system(app),
+            date_system=app.book.date_system(),
           ).entry {
           Value(Number(v)) => v
           _ => -1.0
