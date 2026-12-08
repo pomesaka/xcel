@@ -146,10 +146,11 @@ fn show_menu(app : App, m : OpenMenu) -> Unit {
 /// メニューの項目を押した。
 fn on_menu_item(app : App, act : String) -> Unit {
   // DOM は項目を押した時点で閉じている
-  guard app.sheet is Some(sv) && app.popup is LineMenu({ target, at, }) else {
+  guard app.sheet is Some(sv) &&
+    app.popup.line_picked() is Some(({ target, at, }, next)) else {
     return
   }
-  app.popup = Closed
+  app.popup = next
   match (target, act) {
     (Lines(axis~, at~, count~), "insert") =>
       send_line_edit(app, sv, Insert, axis, at, count)

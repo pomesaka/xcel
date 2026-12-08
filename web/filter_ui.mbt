@@ -104,10 +104,12 @@ fn press_filter_button(app : App, sv : SheetView, i : Int32) -> Unit {
         .iter()
         .find_first(c => c.col == i)
         .map(c => c.criterion)
-      open_popup(app, FilterLoading(i))
+      app.filter_presses += 1
+      let press = app.filter_presses
+      open_popup(app, FilterLoading(press))
       let open = fn(texts : Array[String]) {
         let (choices, blank) = filter_choices(texts, current)
-        guard app.popup.filter_arrived(i, {
+        guard app.popup.filter_arrived(press, {
             sheet: sv.name,
             filter: f,
             col: i,
@@ -147,14 +149,18 @@ fn press_filter_button(app : App, sv : SheetView, i : Int32) -> Unit {
             // 取っている間にほかのシートを開いていたら開かない
             if app.still_open(mark) is Some(_) {
               open(texts.map(row => row.get(0).unwrap_or("")))
+            } else {
+              app.popup = app.popup.filter_failed(press)
             }
-          _ =>
+          _ => {
+            app.popup = app.popup.filter_failed(press)
             app.notify(n => {
               n.refused(
                 "列の値を読めなかった（\{status}）: " +
                 str(field(j, "error")).unwrap_or(body),
               )
             })
+          }
         }
       })
     }
