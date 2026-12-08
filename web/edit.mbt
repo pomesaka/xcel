@@ -111,8 +111,13 @@ fn key_action(
 }
 
 ///|
-/// 番号 i から d（-1 か 1）の向きへ 1 つ進んだ番号。大きさ 0 の行と列（非表示）は飛ばし、端の外へは出ない。
+/// 番号 i から d（-1、0、1）の向きへ 1 つ進んだ番号。大きさ 0 の行と列（非表示）は飛ばし、端の外へは出ない。
+/// d が 0 なら i のまま（i が非表示でも、飛ばす先を探さない）。
 fn step_index(axis : Axis, i : Int32, d : Int32) -> Int32 {
+  // 下の while は d が 0 だと進まず、i が非表示なら止まらない
+  if d == 0 {
+    return i
+  }
   let n = axis.count()
   let mut j = i + d
   while j >= 0 && j < n && axis.size(j) == 0.0 {
@@ -243,10 +248,7 @@ fn move_cell(
   // 動けなかった向きは元のセルのまま（結合の端に寄せない）
   let nr = if dr != 0 && nr == from_r { r } else { nr }
   let nc = if dc != 0 && nc == from_c { c } else { nc }
-  match merge_at(merges, nr, nc) {
-    Some(m) => { row: m.r0, col: m.c0, }
-    None => { row: nr, col: nc, }
-  }
+  merge_origin(merges, { row: nr, col: nc, })
 }
 
 ///|

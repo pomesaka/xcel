@@ -132,6 +132,15 @@ pub(all) struct Range {
 }
 
 ///|
+/// 2 つの角 a と b を含む最小の範囲。どちらが左上でもよい。
+pub fn Range::spanning(a : CellRef, b : CellRef) -> Range {
+  {
+    start: { row: @cmp.minimum(a.row, b.row), col: @cmp.minimum(a.col, b.col), },
+    end: { row: @cmp.maximum(a.row, b.row), col: @cmp.maximum(a.col, b.col), },
+  }
+}
+
+///|
 /// `A1:C3` か `B2`（1 セルの範囲）を読む。逆向きに書かれた範囲は左上と右下に直す。
 pub fn Range::parse(s : StringView) -> Range? {
   let parts = s.split(":").to_array()
@@ -143,17 +152,7 @@ pub fn Range::parse(s : StringView) -> Range? {
       }
     [a, b] =>
       match (CellRef::parse(a), CellRef::parse(b)) {
-        (Some(x), Some(y)) =>
-          Some({
-            start: {
-              row: @cmp.minimum(x.row, y.row),
-              col: @cmp.minimum(x.col, y.col),
-            },
-            end: {
-              row: @cmp.maximum(x.row, y.row),
-              col: @cmp.maximum(x.col, y.col),
-            },
-          })
+        (Some(x), Some(y)) => Some(Range::spanning(x, y))
         _ => None
       }
     _ => None

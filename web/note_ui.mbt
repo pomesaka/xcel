@@ -6,14 +6,14 @@
 ///|
 /// メモとそのセル。
 priv struct NoteAt {
-  at : (Int32, Int32)
+  at : @core.CellRef
   /// @view.note_json の形
   note : Json
 }
 
 ///|
 /// 札に出すメモ。ポインタを載せたセルのメモが届いていればそれ、無ければ打つ先のセルのメモ。
-fn note_to_show(sel : NoteAt?, hover : ((Int32, Int32), Json?)?) -> NoteAt? {
+fn note_to_show(sel : NoteAt?, hover : (@core.CellRef, Json?)?) -> NoteAt? {
   match hover {
     Some((at, Some(note))) => Some({ at, note, })
     _ => sel
@@ -70,15 +70,6 @@ fn forget_notes(app : App) -> Unit {
 }
 
 ///|
-/// セル (r, c) のメモを持つセル。結合の中は、どこでも左上のセル（メモも印も左上にだけ付く）。
-fn merge_origin(ms : Array[Merge], r : Int32, c : Int32) -> (Int32, Int32) {
-  match merge_at(ms, r, c) {
-    Some(m) => (m.r0, m.c0)
-    None => (r, c)
-  }
-}
-
-///|
 /// ポインタを (x, y) に載せた。メモのあるセルなら中身を取って札に出し、外れたら打つ先のセルの札に戻す。
 fn hover_note(app : App, sv : SheetView, x : Double, y : Double) -> Unit {
   let pos = scroll_pos()
@@ -88,9 +79,9 @@ fn hover_note(app : App, sv : SheetView, x : Double, y : Double) -> Unit {
       hit_index(sv.cols, sv.freeze_cols, gutter_w, pos[0], x),
     ) {
     (Some(r), Some(c)) if x >= gutter_w && y >= gutter_h => {
-      let (r, c) = merge_origin(sv.merges, r, c)
-      match sv.cell(r, c) {
-        Some(d) if (d.flags & @view.FLAG_NOTE) != 0 => Some((r, c))
+      let p = merge_origin(sv.merges, { row: r, col: c, })
+      match sv.cell(p.row, p.col) {
+        Some(d) if (d.flags & @view.FLAG_NOTE) != 0 => Some(p)
         _ => None
       }
     }
@@ -108,7 +99,7 @@ fn hover_note(app : App, sv : SheetView, x : Double, y : Double) -> Unit {
       let url = "/api/cell?name=" +
         encode_component(sv.name) +
         "&at=" +
-        address(a.0, a.1)
+        address(a.row, a.col)
       fetch_text(url, app.token, fn(status, body) {
         // 取っている間に別のセルへ移っていたら出さない
         guard app.note_hover is Some((now, None)) &&
@@ -133,15 +124,15 @@ fn render_note(app : App, sv : SheetView, vw : Double, vh : Double) -> Unit {
   let (key, at) = match note_to_show(app.note_sel, app.note_hover) {
     None => ("", "")
     Some(n) =>
-      match cell_in_view(sv, n.at.0, n.at.1, vw, vh) {
+      match cell_in_view(sv, n.at.row, n.at.col, vw, vh) {
         None => ("", "")
         Some((x, y, w, h)) =>
           (
             (
               {
                 "at": Json::array([
-                  Json::number(n.at.0.to_double()),
-                  Json::number(n.at.1.to_double()),
+                  Json::number(n.at.row.to_double()),
+                  Json::number(n.at.col.to_double()),
                 ]),
                 "note": n.note,
               } : Json).stringify(),
