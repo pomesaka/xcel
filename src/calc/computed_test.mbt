@@ -58,7 +58,7 @@ test "書き込みの下流で値が変わったセルに付き、定数を書�
 }
 
 ///|
-test "計算した印は、行の編集、範囲の移動、並べ替えでセルについていく" {
+test "計算した印は、行の編集、範囲の移動、並べ替え、シートの名前の変更でセルについていく" {
   let book = book_of([
     ("A1", V(n(3.0))),
     ("B1", F("A1+1", Empty)),
@@ -83,17 +83,13 @@ test "計算した印は、行の編集、範囲の移動、並べ替えでセ�
   assert_eq(calc.computed_cells(), keys(["B3"]))
   calc.move_range(sheet1_move("A2:B3", "D5")).unwrap() |> ignore
   assert_eq(calc.computed_cells(), keys(["E6"]))
+  calc.apply(Sheet(Rename(from="sheet1", to="Renamed"))).unwrap() |> ignore
+  assert_eq(calc.computed_cells(), [{ sheet: "Renamed", at: key("E6").at, }])
+  calc.apply(Sheet(Rename(from="Renamed", to="Sheet1"))).unwrap() |> ignore
   // 印のセルの列を消すと、印も消える
   calc
   .edit_lines("Sheet1", Delete(axis=Cols, at=4, count=1, across=Whole))
   .unwrap()
   |> ignore
   assert_eq(calc.computed_cells(), [])
-}
-
-///|
-test "keep_computed は前の印を引き継ぎ、無いシートの印を捨てる" {
-  let calc = @calc.Calc::new(book_of([("A1", V(n(1.0)))]), today=0)
-  calc.keep_computed(keys(["Sheet2!B2", "Gone!A1", "A1"]))
-  assert_eq(calc.computed_cells(), keys(["A1", "Sheet2!B2"]))
 }

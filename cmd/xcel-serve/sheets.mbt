@@ -3,8 +3,8 @@
 /// 返すのは（状態の番号, 返事, event: sheets で流すか）。
 /// 返事は `{"version", "op": "add"|"rename"|"delete", "sheet": 足したか名前を変えた後か消したシートの名前, "from"?: 変える前の名前,
 /// "sheets": [今のシートの名前], "changed": 値の変わったセルの数, "comments_removed": [消したシートにあった解決済みのコメントの id]}`。
-/// 値は保存された値（今の値）を使い、ブックを計算し直さない。Calc はシートの名前で式を引くので作り直すが、計算はしない。
-/// 計算し直すのは、削除で #REF! になった式とその下流だけ。名前の変更は参照の先が変わらないので計算しない。
+/// 編集は Calc::apply で当て、計算した値と循環の印は名前の変更に合わせて残す。計算し直すのは、削除で #REF! になった式と、
+/// 消したシートを読んでいた式（3D 参照と名前の定義を通すものも）と、その下流だけ。名前の変更と追加は計算しない。
 /// INDIRECT のように文字でシートを指す式を計算し直さないことは、src/calc/edits.mbt の Recalc の FIXME にある。
 /// 保存で書き戻せない編集（書き換えない部品が指す、消すシートに図などがある）と、未解決のコメントのあるシートの
 /// 削除は、モデルに当てる前に断る（当てると戻せないため）。名前を変えたシートのコメントは新しい名前に付け替える。
@@ -71,71 +71,13 @@ fn apply_sheet(
       message: "未解決のコメントのあるシート \{name} は消せない。コメントを解決にしてから消す",
     })
   }
-  if check_writable(state, Sheet(edit)) is Err(r) {
-    return Err(r)
+  let writable = match check_writable(state, Sheet(edit)) {
+    Ok(w) => w
+    Err(r) => return Err(r)
   }
-  let names_before = book.defined_names()
-  // 計算した値の印。作り直す Calc に、編集の後の名前で引き継ぐ（消したシートの印は keep_computed が捨てる）
-  let computed_before = state.calc.computed_cells()
-  // 消すシートを読む式（3D 参照の並びの間に消すシートを持つ式は、綴りが変わらないので report に入らない）。
-  // 作り直した Calc は消した後の依存しか持たないので、消す前の Calc から取る
-  let sheet_readers = match edit {
-    Delete(name~) => state.calc.sheet_readers(name)
-    Add(..) | Rename(..) => []
-  }
-  let report = match
-    book.apply_sheet_edit(
-      edit,
-      @formula.sheet_edit_rewrite(edit, sheets=book.sheets().map(s => s.name())),
-    ) {
-    Ok(r) => r
-    Err(m) => return Err(sheet_edit_refused(Model(m)))
-  }
-  state.calc = @calc.Calc::new(
-    book,
-    today=state.now.floor().to_int(),
-    now=state.now,
-  )
-  state.calc.keep_computed(
-    computed_before.map(k => {
-      match edit {
-        Rename(from~, to~) if k.sheet == from => { sheet: to, at: k.at, }
-        _ => k
-      }
-    }),
-  )
-  // 削除で #REF! になった式（名前の定義を通して読む式を含む）と、消したシートを読んでいた式と、その下流だけを計算し直す
-  let mut changed = 0
-  if edit is Delete(..) {
-    let readers = report.rewritten.copy()
-    for k in sheet_readers {
-      if !readers.contains((k.sheet, k.at)) {
-        readers.push((k.sheet, k.at))
-      }
-    }
-    for k in state.calc.name_readers(names_before) {
-      if !readers.contains((k.sheet, k.at)) {
-        readers.push((k.sheet, k.at))
-      }
-    }
-    for p in readers {
-      guard book.sheet(p.0).bind(s => s.get(p.1)) is Some(cell) else {
-        continue
-      }
-      match state.calc.set_cell(p.0, p.1, cell) {
-        Ok(r) => {
-          changed += r.changed.length()
-          if !r.stale.is_empty() {
-            state.stale = true
-          }
-        }
-        Err(e) =>
-          return Err({
-            status: 500,
-            message: "#REF! にした式を計算できなかった: \{@debug.to_string(e)}",
-          })
-      }
-    }
+  let changed = match apply_edit(state, Do(writable)) {
+    Ok((report, _)) => report.changed.length()
+    Err(r) => return Err(r)
   }
   for log in edits.both_logs() {
     rename_pending(log.cells, edit)
