@@ -565,9 +565,7 @@ fn apply_set(
         style == old_style &&
         !rekinds => ()
       Ok(report) => {
-        if !report.stale.is_empty() {
-          state.stale = true
-        }
+        state.note_stale(report)
         for k in report.changed {
           if k.sheet == name {
             touched.insert(k.at)

@@ -60,9 +60,7 @@ fn apply_edit(
   }
   match done {
     Ok((report, _) as r) => {
-      if !report.stale.is_empty() {
-        state.stale = true
-      }
+      state.note_stale(report)
       Ok(r)
     }
     Err(e) => Err(step.refused(e))

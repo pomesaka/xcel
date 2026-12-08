@@ -111,7 +111,7 @@ fn Calc::move_reach(self : Calc, mv : @core.RangeMove) -> @core.MoveReach {
 ///|
 /// sheet の range のセルが空くか埋まったとき、塞がれ方の変わりうるこぼれる式の持ち主。こぼしたい範囲が range に
 /// 掛かる式と、#SPILL! の持ち主で range が持ち主から右下に掛かる式（#SPILL! の持ち主は want を知らないことがある）。
-/// 1 つのセルが変わったときの同じ決め方は Calc::downstream にある。範囲の移動と並べ替えが使う。
+/// 1 つのセルが変わったときの同じ決め方は Calc::downstream にある。範囲の移動と並べ替え、結合と解除が使う。
 fn Calc::spills_over(
   self : Calc,
   sheet : String,

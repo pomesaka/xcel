@@ -23,6 +23,7 @@ pub fn Calc::computed_cells(Self) -> Array[CellKey]
 pub fn Calc::edit_lines(Self, String, @core.LineEdit) -> Result[(Report, @core.DeletedLines?), CalcError]
 pub fn Calc::hyperlink_target(Self, String, @core.CellRef) -> String?
 pub fn Calc::is_spilled(Self, String, @core.CellRef) -> Bool
+pub fn Calc::merge(Self, String, @core.Range) -> Result[Report, CalcError]
 pub fn Calc::move_range(Self, @core.RangeMove) -> Result[(Report, @core.MoveReport, @core.MovedRange), CalcError]
 pub fn Calc::new(@core.Workbook, today~ : Int32, now? : Double) -> Self
 pub fn Calc::recalc_all(Self) -> Report
@@ -35,6 +36,7 @@ pub fn Calc::sort_rows(Self, @core.RowOrder) -> Result[(Report, @core.RowOrderRe
 pub fn Calc::undo(Self, @core.Restorable) -> Result[(Report, EditDone), CalcError]
 pub fn Calc::undo_delete(Self, @core.DeletedLines) -> Result[(Report, Array[@core.NotRestored]), CalcError]
 pub fn Calc::undo_move(Self, @core.MovedRange) -> Result[(Report, @core.MoveReport, Array[@core.NotRestored]), CalcError]
+pub fn Calc::unmerge(Self, String, @core.Range) -> Result[(Report, Array[@core.Range]), CalcError]
 pub fn Calc::validation_evaluator(Self, String, input? : TypedInput) -> @core.ValidationEvaluator
 
 #derive(Eq, @debug.Debug)

@@ -1,10 +1,12 @@
 ///|
 /// ブックに入る前のシート。ファイルを読む途中、テストで組むシート、保存と確かめのために部品から読み直す写しが使う。
-/// セルと式、隠れ（行と列の情報も隠れを持つ）、オートフィルター、行の編集は、ブックに入る前なら下書きで、ブックに入った後は
+/// セルと式、隠れ（行と列の情報も隠れを持つ）、オートフィルター、結合、行の編集は、ブックに入る前なら下書きで、ブックに入った後は
 /// セルの書き込み口（CellWriter）で書く。Sheet と Workbook の同じ口はパッケージの外に出さない。
 /// WHY 分ける: ブックに入ったシートのセルを直に書くと、Calc の依存の逆引きが古くなり、下流のセルが再計算されない
-/// （隠れとフィルターでは SUBTOTAL と AGGREGATE が古い値のまま残る）。
-/// 読む口と、依存に関わらない書式、結合、大きさ、規則の口は、SheetDraft::sheet が返すシートのものを使う。
+/// （隠れとフィルターでは SUBTOTAL と AGGREGATE が古い値のまま残り、結合ではこぼれる式が #SPILL! のまま残るか、結合へこぼす）。
+/// 読む口と、依存に関わらない書式、大きさ、規則の口は、SheetDraft::sheet が返すシートのものを使う。
+/// FIXME: Sheet::add_merge と remove_merge は、まだ pub のまま（core、calc、view、xlsx、cmd/xcel-serve のテストが約 40 か所で
+/// 直に呼ぶ）。テストを下書きと Calc::merge に移してから pub を外す
 pub struct SheetDraft {
   priv sheet : Sheet
   /// Workbook::add_sheet でブックに入れたか。入れた後の書き込みはブックのシートを変えるので止める
@@ -17,7 +19,7 @@ pub fn SheetDraft::new(name : String) -> SheetDraft {
 }
 
 ///|
-/// 下書きの中のシート。読む口と、依存に関わらない口（書式、結合、大きさ、規則）に使う。
+/// 下書きの中のシート。読む口と、依存に関わらない口（書式、大きさ、規則）に使う。
 pub fn SheetDraft::sheet(self : SheetDraft) -> Sheet {
   self.sheet
 }
@@ -104,6 +106,21 @@ pub fn SheetDraft::set_auto_filter(
   f : AutoFilter?,
 ) -> Result[Unit, ModelError] {
   self.writable().set_auto_filter(f)
+}
+
+///|
+/// 結合を足す。ブックに入った後は Calc::merge で足す（結合はこぼれる式を塞ぐ）。
+pub fn SheetDraft::add_merge(
+  self : SheetDraft,
+  r : Range,
+) -> Result[Unit, ModelError] {
+  self.writable().add_merge(r)
+}
+
+///|
+/// 結合を外す。ブックに入った後は Calc::unmerge で外す（塞がれたこぼれる式がこぼし直す）。
+pub fn SheetDraft::remove_merge(self : SheetDraft, r : Range) -> Unit {
+  self.writable().remove_merge(r)
 }
 
 ///|
@@ -277,6 +294,26 @@ pub fn CellWriter::set_auto_filter(
   f : AutoFilter?,
 ) -> Result[Unit, ModelError] {
   self.owned(sheet).set_auto_filter(f)
+}
+
+///|
+/// 結合を足す。結合はこぼれる式を塞ぐので、ブックのシートの結合は Calc::merge を通して書く。
+pub fn CellWriter::add_merge(
+  self : CellWriter,
+  sheet : Sheet,
+  r : Range,
+) -> Result[Unit, ModelError] {
+  self.owned(sheet).add_merge(r)
+}
+
+///|
+/// 結合を外す。塞がれていたこぼれる式がこぼし直すので、ブックのシートの結合は Calc::unmerge を通して外す。
+pub fn CellWriter::remove_merge(
+  self : CellWriter,
+  sheet : Sheet,
+  r : Range,
+) -> Unit {
+  self.owned(sheet).remove_merge(r)
 }
 
 ///|

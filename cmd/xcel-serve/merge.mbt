@@ -4,12 +4,13 @@ let merge_blocking_limit : Int32 = 20
 
 ///|
 /// POST /api/merge と /api/unmerge。本文の形は @view.parse_merge_body。変えたら Outcome::Changed を返し、event: merge で流す。
-/// 結合の返事は `{"version", "sheet", "merged": "B2:D4"}`、解除の返事は `{"version", "sheet", "removed": ["B2:D4", ...]}`。
+/// 結合の返事は `{"version", "sheet", "merged": "B2:D4", "changed"}`、解除の返事は `{"version", "sheet", "removed": ["B2:D4", ...], "changed"}`。
+/// changed は計算し直して値の変わったセルの数。
 /// 結合は、既にある結合と重なる、左上のほかのセルに値か式がある、配列数式かこぼれる式の範囲に掛かる、のどれかなら 409 で断る。
 /// Excel は左上のほかの値を消して結合するが、ここでは値を黙って消さないよう断り、消すかは書き手に任せる。
-/// 結合は値と式を変えないので、再計算せず、人の変更の記録（changes）にも入れない。断るとき（4xx）は何も変えない。
-/// FIXME: calc は結合を見ないので、後からこぼれる式が結合のセルへ広がっても #SPILL! にならない（Excel はなる）。
-/// calc が結合を塞ぐものとして見るようになれば、結合の変更で再計算が要る
+/// こぼれる式は結合へこぼせないので、結合と解除は Calc::merge と Calc::unmerge を通し、こぼれる式を計算し直す。
+/// 人が書いたセルは変えないので、人の変更の記録（changes）には入れない。断るとき（4xx）は何も変えない。
+/// こぼれる式の範囲に掛かる結合は先に断るので、計算し直しで値が変わるのは、今は解除だけ。
 fn handle_merge(
   state : State,
   edits : Edits,
@@ -51,24 +52,41 @@ fn handle_merge(
         return Unchanged(409, Json::object(o))
       }
       // 重なりは上で確かめたので、断られたらサーバーの誤り
-      guard sheet.add_merge(range) is Ok(_) else {
-        abort("結合が断られた: \{range.to_a1()}")
+      let report = match state.calc.merge(sheet.name(), range) {
+        Ok(r) => r
+        Err(e) =>
+          abort(
+            "結合が断られた: \{range.to_a1()}: \{@debug.to_string(e)}",
+          )
       }
       reply["merged"] = Json::string(range.to_a1())
+      note_report(state, reply, report)
       true
     }
     Unmerge => {
-      let removed = sheet.merges().filter(m => m.overlaps(range))
-      for m in removed {
-        sheet.remove_merge(m)
+      let (report, removed) = match state.calc.unmerge(sheet.name(), range) {
+        Ok(p) => p
+        Err(e) => abort("解除が断られた: \{@debug.to_string(e)}")
       }
       reply["removed"] = Json::array(removed.map(m => Json::string(m.to_a1())))
+      note_report(state, reply, report)
       !removed.is_empty()
     }
   }
   let bumped = edits.version.bump_if(changed)
   reply["version"] = Json::number(edits.version.now.to_double())
   Outcome::of(Json::object(reply), bumped)
+}
+
+///|
+/// 結合か解除で計算し直した結果を、返事の changed とサーバーの古さの印に写す。
+fn note_report(
+  state : State,
+  reply : Map[String, Json],
+  report : @calc.Report,
+) -> Unit {
+  state.note_stale(report)
+  reply["changed"] = Json::number(report.changed.length().to_double())
 }
 
 ///|

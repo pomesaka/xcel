@@ -189,3 +189,33 @@ test "event: merge は返事に op と書いた画面の client を足して流�
     "agent_writes": 0,
   })
 }
+
+///|
+test "POST /api/unmerge: こぼれる先の結合を解くと、持ち主がこぼし直し、値の変わったセルの数を返事の changed に載せる" {
+  let s = write_state()
+  let e = Edits::new()
+  let (status, _, _) = handle_merge(
+    s,
+    e,
+    Merge,
+    "{\"sheet\":\"Zeta\",\"range\":\"H2:I2\"}",
+  ).parts(e)
+  assert_eq(status, 200)
+  send(
+    s, e, "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"H1\",\"formula\":\"SEQUENCE(3)\"}]}",
+  )
+  |> ignore
+  assert_eq(shown(s, "Zeta", "H1"), "#SPILL!")
+  let (status, reply, changed) = handle_merge(
+    s,
+    e,
+    Unmerge,
+    "{\"sheet\":\"Zeta\",\"range\":\"H2\"}",
+  ).parts(e)
+  assert_eq((status, changed), (200, true))
+  for c in [("H1", "1"), ("H2", "2"), ("H3", "3")] {
+    assert_eq(shown(s, "Zeta", c.0), c.1, msg=c.0)
+  }
+  // こぼした H2 と H3 の値が変わった（H1 は #SPILL! から 1 に）
+  assert_eq(get(reply, "changed"), 3)
+}

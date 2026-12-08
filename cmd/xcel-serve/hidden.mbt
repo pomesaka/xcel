@@ -51,9 +51,7 @@ fn handle_hidden(
           "隠れの範囲が断られた: \{t.0}..\{t.1}: \{@debug.to_string(e)}",
         )
     }
-    if !report.stale.is_empty() {
-      state.stale = true
-    }
+    state.note_stale(report)
     values_changed += report.changed.length()
     changed = true
   }

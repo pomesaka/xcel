@@ -93,6 +93,14 @@ fn Opened::can_add_formats(self : Opened) -> Bool {
 }
 
 ///|
+/// 計算し直した結果に古いまま残した式があれば、サーバーの古さの印を立てる（下ろすのは計算し直したとき）。
+fn State::note_stale(self : State, report : @calc.Report) -> Unit {
+  if !report.stale.is_empty() {
+    self.stale = true
+  }
+}
+
+///|
 /// ブックを再計算してから持つ。now は NOW() が返す今の日付と時刻（1900 年基準のシリアル値）で、
 /// TODAY() はその整数部。
 /// FIXME: now は起動したときに決める。動かし続けると NOW() は起動した時刻のまま、日をまたぐと TODAY() が前の日のまま。

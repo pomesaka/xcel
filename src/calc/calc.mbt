@@ -321,6 +321,47 @@ pub fn Calc::set_auto_filter(
 }
 
 ///|
+/// シート sheet に結合 range を足す。ブックに入ったシートの結合を足す唯一の入口。
+/// こぼれる式は結合へこぼせない（Calc::fenced）ので、結果の大きさの範囲（want）が range に掛かるこぼれる式を計算し直す。
+/// 既に range へこぼしていた式は #SPILL! になり、こぼした値は計算が消す。
+/// 既にある結合と重なれば断り、何も変えない。
+pub fn Calc::merge(
+  self : Calc,
+  sheet : String,
+  range : @core.Range,
+) -> Result[Report, CalcError] {
+  guard self.canonical(sheet) is Some(name) && self.sheets.get(name) is Some(s) else {
+    return Err(NoSheet(sheet))
+  }
+  if self.writer.add_merge(s, range) is Err(e) {
+    return Err(Model(e))
+  }
+  Ok(self.recalc_from(self.spills_over(name, range), []))
+}
+
+///|
+/// シート sheet の、range に掛かる結合を全部外し、外した結合を足した順に返す。ブックに入ったシートの結合を外す唯一の入口。
+/// 外した結合に、結果の大きさの範囲（want）が掛かるこぼれる式を計算し直す（塞がれて #SPILL! だった式がこぼし直す）。
+pub fn Calc::unmerge(
+  self : Calc,
+  sheet : String,
+  range : @core.Range,
+) -> Result[(Report, Array[@core.Range]), CalcError] {
+  guard self.canonical(sheet) is Some(name) && self.sheets.get(name) is Some(s) else {
+    return Err(NoSheet(sheet))
+  }
+  let removed = s.merges().filter(m => m.overlaps(range))
+  for m in removed {
+    self.writer.remove_merge(s, m)
+  }
+  let owners : Array[CellKey] = []
+  for m in removed {
+    owners.append(self.spills_over(name, m))
+  }
+  Ok((self.recalc_from(owners, []), removed))
+}
+
+///|
 /// 行の見え方を読む式のうち、シート name の行 first から last を読むもの。評価で決まる参照をまだ覚えていない式も入れる。
 fn Calc::row_readers(
   self : Calc,

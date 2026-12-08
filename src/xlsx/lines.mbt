@@ -110,12 +110,12 @@ fn replay_outside(
   let merges = orig.sheet().merges()
   let filter = kept_filter(part, orig.sheet(), edits, cur_filter)
   for m in merges {
-    orig.sheet().remove_merge(m)
+    orig.remove_merge(m)
   }
   model(part, orig.set_auto_filter(None))
   replay(part, orig, edits)
   for m in merges {
-    model(part, orig.sheet().add_merge(m))
+    model(part, orig.add_merge(m))
   }
   model(part, orig.set_auto_filter(filter))
 }
