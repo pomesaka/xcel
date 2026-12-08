@@ -61,7 +61,7 @@ fn Calc::give_way(
   placed : (@core.CellRef) -> Bool,
   cleared : Array[(CellKey, @core.Value)],
 ) -> Unit {
-  clear_span(s, a, placed, cleared)
+  clear_span(self.writer, s, a, placed, cleared)
   self.set_spill_range(a, { start: a.owner.at, end: a.owner.at, })
 }
 
@@ -79,13 +79,18 @@ fn Calc::set_spill_range(
     f.kind != Spill(range) else {
     return
   }
-  s.set(a.owner.at, c.with_formula(Some({ ..f, kind: Spill(range), })))
+  self.writer.set(
+    s,
+    a.owner.at,
+    c.with_formula(Some({ ..f, kind: Spill(range), })),
+  )
   |> ignore
 }
 
 ///|
 /// 配列数式かこぼれる式の範囲の、持ち主と keep のほかのセルの値を空にし、空にしたセルを cleared に足す。
 fn clear_span(
+  w : @core.CellWriter,
   s : @core.Sheet,
   a : ArraySpan,
   keep : (@core.CellRef) -> Bool,
@@ -99,7 +104,7 @@ fn clear_span(
         continue
       }
       if s.get(k.at) is Some(c) && c.value != Empty {
-        s.set(k.at, c.with_value(Empty)) |> ignore
+        w.set(s, k.at, c.with_value(Empty)) |> ignore
         cleared.push((k, c.value))
       }
     }

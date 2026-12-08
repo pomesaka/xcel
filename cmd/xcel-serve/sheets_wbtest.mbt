@@ -164,7 +164,7 @@ test "シートの編集の後に保存でき、開き直すと同じシート�
 
 ///|
 test "シートを消すと、名前の定義を通して読む式も計算し直す" {
-  let built = write_state().book
+  let built = write_book()
   let e = Edits::new()
   built
   .add_defined_name({
@@ -182,7 +182,7 @@ test "シートを消すと、名前の定義を通して読む式も計算し�
     hidden: false,
   })
   .unwrap()
-  // 名前の定義を足したブックで、計算を作り直す
+  // 名前の定義を足したブックで、計算を作る
   let s = State::new("t.xlsx", Built(built), 46024.0)
   assert_eq(
     send(

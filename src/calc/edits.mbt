@@ -156,7 +156,7 @@ pub fn Calc::apply(
   let before = self.before(edit)
   let rw = self.rewrites_for(edit)
   let (report, restorable) = match
-    self.book.apply_with_undo(edit, rw, reach=self.reach_of(edit)) {
+    self.writer.apply_with_undo(edit, rw, reach=self.reach_of(edit)) {
     Ok(p) => p
     Err(e) => return Err(Model(e))
   }
@@ -167,7 +167,7 @@ pub fn Calc::apply(
   // 下の Err には今は届かない。届けば、行の編集を当てて記録したまま、依存を作り直さずに返る
   let extra = []
   if edit is Lines(name, e) && rw.shift is Some(shift) {
-    match self.book.fill_calculated_rows(name, e, shift) {
+    match self.writer.fill_calculated_rows(name, e, shift) {
       Ok(cells) =>
         for at in cells {
           extra.push({ sheet: name, at, })
@@ -216,7 +216,7 @@ pub fn Calc::undo(
   let before = self.before(edit)
   let rw = self.rewrites_for(edit)
   let (report, skipped) = match
-    self.book.undo(r, rw, reach=self.reach_of(edit)) {
+    self.writer.undo(r, rw, reach=self.reach_of(edit)) {
     Ok(p) => p
     Err(e) => return Err(Model(e))
   }
@@ -404,7 +404,7 @@ fn Calc::finish(
     if self.sheets.get(sheet) is Some(s) &&
       s.get(at) is Some({ formula: None, value: v, .. } as cell) &&
       v != Empty {
-      s.set(at, cell.with_value(Empty)) |> ignore
+      self.writer.set(s, at, cell.with_value(Empty)) |> ignore
       cleared.push(({ sheet, at, }, v))
     }
   }

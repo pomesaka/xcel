@@ -2,6 +2,12 @@
 /// テスト用のブック。シートの並びは Zeta、Alpha（名前の順と逆）。
 /// Zeta: A1=1、B1==A1+1、C1:C2 は配列数式 =A1:A2。Alpha: A1==Zeta!A1*10。
 fn write_state() -> State {
+  State::new("t.xlsx", Built(write_book()), 46024.0)
+}
+
+///|
+/// write_state のブック。State を作る前に足したいもの（名前の定義など）があるテストが使う。
+fn write_book() -> @core.Workbook {
   let wb = @core.Workbook::new()
   let z = @core.Sheet::new("Zeta")
   let at = (a : String) => @core.CellRef::parse(a).unwrap()
@@ -24,7 +30,7 @@ fn write_state() -> State {
   |> ignore
   wb.add_sheet(z) |> ignore
   wb.add_sheet(a) |> ignore
-  State::new("t.xlsx", Built(wb), 46024.0)
+  wb
 }
 
 ///|

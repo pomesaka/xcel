@@ -698,7 +698,7 @@ fn Pass::write(self : Pass, key : CellKey, v : @core.Value) -> Unit {
       @core.Cell::new(v)
     }
   }
-  s.set(key.at, cell) |> ignore
+  self.calc.writer.set(s, key.at, cell) |> ignore
   self.changed.push(key)
   self.calc.computed.insert(key)
   if self.indexes.get(key.sheet) is Some(list) {
