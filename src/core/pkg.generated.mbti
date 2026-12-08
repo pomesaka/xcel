@@ -810,6 +810,7 @@ pub(all) struct Range {
   end : CellRef
 }
 pub fn Range::contains(Self, CellRef) -> Bool
+pub fn Range::hull(Self, Self) -> Self
 pub fn Range::intersect(Self, Self) -> Self?
 pub fn Range::offset(Self, Int32, Int32) -> Self
 pub fn Range::overlaps(Self, Self) -> Bool

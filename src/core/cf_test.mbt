@@ -324,6 +324,28 @@ test "棒は、問いの範囲と規則の範囲の重なりだけから作る" 
 }
 
 ///|
+test "棒を作る範囲は、規則の範囲の並びの順によらず全部を囲む" {
+  let s = @core.Sheet::new("S")
+  // 後に書いた範囲が前の範囲より上で左にある
+  add_cf(s, {
+    ranges: [rng("D5:E5"), rng("B2:C2")],
+    rules: [rule(Expression("TRUE"), 1, Some(0))],
+  })
+  let report = @core.cf_bars(
+    s,
+    styles_with_dxfs(),
+    rng("A1:F6"),
+    fake([]),
+    ctx,
+    _ => None,
+  )
+  assert_eq(report.bars.map(b => (b.row, b.from.to_a1(), b.to.to_a1())), [
+    (1, "B2", "C2"),
+    (4, "D5", "E5"),
+  ])
+}
+
+///|
 test "塗りを行ごとの棒にまとめる" {
   let s = @core.Sheet::new("S")
   // B〜D 列（基準 B からのずれ 0〜2）は赤、E〜F 列は緑、G 列は塗らない。行 2 は規則の外。

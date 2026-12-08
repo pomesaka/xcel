@@ -209,7 +209,7 @@ fn find_go(app : App, forward : Bool) -> Unit {
     match find_step(shown, app.sel.cursor, forward) {
       Some(i) => {
         let h = shown[i]
-        select_cell(app, h.row, h.col)
+        select_cell(app, h.at())
         match app.sheet {
           Some(sv) => {
             let (x, y, w, ht) = cell_rect(sv, h.row, h.col)

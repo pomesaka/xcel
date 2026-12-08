@@ -73,16 +73,7 @@ pub fn Expr::edit_lines(
         }
       Area(sheet, Cells(a, b)) if hits(sheet) => {
         let (first, last) = if pos(a) <= pos(b) { (a, b) } else { (b, a) }
-        let box : @core.Range = {
-          start: {
-            row: @cmp.minimum(a.row, b.row),
-            col: @cmp.minimum(a.col, b.col),
-          },
-          end: {
-            row: @cmp.maximum(a.row, b.row),
-            col: @cmp.maximum(a.col, b.col),
-          },
-        }
+        let box = @core.Range::spanning(a.to_cell_ref(), b.to_cell_ref())
         guard edit.covers(box) else { return e }
         match edit.span(pos(first), pos(last)) {
           Some((f, l)) =>

@@ -107,7 +107,7 @@ fn on_context(
       }
       let m = app.range(sv)
       if !(m.r0 <= r && r <= m.r1 && m.c0 <= c && c <= m.c1) {
-        select_cell(app, r, c)
+        select_cell(app, { row: r, col: c, })
       }
       Cells(app.range(sv))
     }
@@ -300,7 +300,7 @@ fn sort_region(
   col : Int32,
   descending : Bool,
 ) -> Unit {
-  let query = [("name", sv.name), ("at", address(at.row, at.col))]
+  let query = [("name", sv.name), ("at", at.to_a1())]
   let seq = app.open_seq
   fetch_text(@view.Route::Region, query, app.token, fn(status, body) {
     // 聞いている間に別のシートかブックを開いていたら、並べない

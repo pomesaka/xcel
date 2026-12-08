@@ -212,7 +212,7 @@ fn answer_refusal(
     Discard =>
       // 確定で動いた選択を、打ったセルへ戻す。別のシートへ移っていたら戻さない
       if app.sheet is Some(sv) && sv.name == sheet {
-        select_cell(app, at.row, at.col)
+        select_cell(app, at)
       }
   }
 }
@@ -226,7 +226,7 @@ fn resume_edit(
   text : String,
 ) -> Bool {
   guard app.sheet is Some(sv) && sv.name == sheet else { return false }
-  select_cell(app, at.row, at.col)
+  select_cell(app, at)
   app.editing = true
   app.edit_in_bar = false
   set_input_text(text)

@@ -317,7 +317,7 @@ fn load_format(app : App) -> Unit {
   let seq = app.select_seq
   fetch_text(
     @view.Route::Cell,
-    [("name", sv.name), ("at", address(app.sel.cursor.row, app.sel.cursor.col))],
+    [("name", sv.name), ("at", app.sel.cursor.to_a1())],
     app.token,
     fn(status, body) {
       if seq != app.select_seq || status != 200 {

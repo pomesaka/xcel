@@ -88,10 +88,7 @@ pub fn formula_refs(text : String) -> Array[FormulaRef] {
 }
 
 ///|
-/// 2 つの角から、左上と右下の範囲を作る（`C4:A1` も `A1:C4` と同じ）。
+/// 番号で書いた 2 つの角で @core.Range::spanning を呼ぶ。
 fn ref_range(r0 : Int32, c0 : Int32, r1 : Int32, c1 : Int32) -> @core.Range {
-  {
-    start: { row: @cmp.minimum(r0, r1), col: @cmp.minimum(c0, c1), },
-    end: { row: @cmp.maximum(r0, r1), col: @cmp.maximum(c0, c1), },
-  }
+  @core.Range::spanning({ row: r0, col: c0, }, { row: r1, col: c1, })
 }

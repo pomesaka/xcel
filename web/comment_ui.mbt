@@ -205,18 +205,12 @@ fn open_comment(app : App, id : String) -> Unit {
   set_side(app, Comments)
   p.view = Thread(id)
   p.send_error = None
-  let (r0, c0, r1, c1) = (
-    c.range.start.row,
-    c.range.start.col,
-    c.range.end.row,
-    c.range.end.col,
-  )
   match app.sheet {
-    Some(sv) if sv.name == c.sheet => select_range(app, r0, c0, r1, c1)
+    Some(sv) if sv.name == c.sheet => select_range(app, c.range)
     _ =>
       match app.names.search(c.sheet) {
         Some(k) => {
-          app.select_after_open = Some({ sel: (r0, c0, r1, c1), flash: None, })
+          app.select_after_open = Some({ sel: c.range, flash: None, })
           open_sheet(app, k)
         }
         // 非表示のシートのコメントは、範囲を選ばずにやりとりだけを出す

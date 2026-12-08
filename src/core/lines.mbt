@@ -511,16 +511,7 @@ fn coalesce(rs : Array[Range]) -> Array[Range] {
         let touch_cols = a.start.col <= b.end.col + 1 &&
           b.start.col <= a.end.col + 1
         if (cols && touch_rows) || (rows && touch_cols) {
-          out[i] = {
-            start: {
-              row: @cmp.minimum(a.start.row, b.start.row),
-              col: @cmp.minimum(a.start.col, b.start.col),
-            },
-            end: {
-              row: @cmp.maximum(a.end.row, b.end.row),
-              col: @cmp.maximum(a.end.col, b.end.col),
-            },
-          }
+          out[i] = a.hull(b)
           out.remove(j) |> ignore
           merged = true
           break

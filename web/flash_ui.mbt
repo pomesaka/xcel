@@ -624,20 +624,16 @@ fn go_to_flash(app : App, sheet : String, at : @core.Range?) -> Unit {
     }
     Here =>
       if at is Some(r) {
-        select_in_grid(
-          app,
-          sv,
-          (r.start.row, r.start.col, r.start.row, r.start.col),
-          then=fn(app, sv) {
-            center_cell(app, sv, r.start.row, r.start.col)
-            reflash(app, sheet, r)
-          },
-        )
+        let one = @core.Range::spanning(r.start, r.start)
+        select_in_grid(app, sv, one, then=fn(app, sv) {
+          center_cell(app, sv, r.start)
+          reflash(app, sheet, r)
+        })
       }
     Open(k) => {
       if at is Some(r) {
         app.select_after_open = Some({
-          sel: (r.start.row, r.start.col, r.start.row, r.start.col),
+          sel: @core.Range::spanning(r.start, r.start),
           flash: Some(r),
         })
       }
