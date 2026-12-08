@@ -738,12 +738,12 @@ fn Sheet::put(self : Sheet, at : CellRef, cell : Cell) -> Unit {
 pub fn Sheet::set_style(
   self : Sheet,
   at : CellRef,
-  style : Int32,
+  style : StyleId,
 ) -> Result[Unit, ModelError] {
   guard in_bounds(at) else {
     return Err(OutOfBounds("row=\{at.row} col=\{at.col}"))
   }
-  self.restyle(at, style)
+  self.restyle(at, style.value)
   Ok(())
 }
 
@@ -766,7 +766,7 @@ fn Sheet::restyle(self : Sheet, at : CellRef, style : Int32) -> Unit {
 /// シートの外なら何も替えずに断る。
 pub fn Sheet::set_styles(
   self : Sheet,
-  changes : Array[(CellRef, Int32)],
+  changes : Array[(CellRef, StyleId)],
 ) -> Result[Unit, ModelError] {
   for c in changes {
     guard in_bounds(c.0) else {
@@ -774,7 +774,7 @@ pub fn Sheet::set_styles(
     }
   }
   for c in changes {
-    self.restyle(c.0, c.1)
+    self.restyle(c.0, c.1.value)
   }
   Ok(())
 }

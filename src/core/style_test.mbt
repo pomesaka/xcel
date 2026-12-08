@@ -136,7 +136,7 @@ test "with_format: 書いた項目だけを替えた書式の番号" {
   ]
   for c in cases {
     let st = table()
-    let got = st.with_format(c.1, c.2).unwrap()
+    let got = st.with_format(c.1, c.2).unwrap().value
     assert_eq(got, c.3, msg=c.0)
     assert_eq(st.cell_formats[got], c.4, msg=c.0)
   }
@@ -145,30 +145,30 @@ test "with_format: 書いた項目だけを替えた書式の番号" {
 ///|
 test "with_format: 同じ元と結果は番号を使い回し、元は開いたときの書式までたどる" {
   let st = table()
-  let a = st.with_format(0, patch(bold=true)).unwrap()
-  assert_eq(st.with_format(0, patch(bold=true)).unwrap(), a)
+  let a = st.with_format(0, patch(bold=true)).unwrap().value
+  assert_eq(st.with_format(0, patch(bold=true)).unwrap().value, a)
   assert_eq(st.derived_from(a), Some(0))
   // 足した書式に塗りを足すと、元は足した書式でなく 0
-  let b = st.with_format(a, patch(fill=SolidFill(Rgb(0xFFFF0000)))).unwrap()
+  let b = st.with_format(a, patch(fill=SolidFill(Rgb(0xFFFF0000)))).unwrap().value
   assert_eq(st.derived_from(b), Some(0))
   assert_eq(
     st.cell_formats[b],
     @core.CellFormat::new(font_id=a_font(st, a), fill_id=2),
   )
   // 元へ戻す指定は、元の番号
-  assert_eq(st.with_format(a, patch(bold=false)).unwrap(), 0)
+  assert_eq(st.with_format(a, patch(bold=false)).unwrap().value, 0)
   assert_eq(st.derived_from(0), None)
   // 同じフォントを使う別の書式に太字を当てても、フォントは 1 つだけ足す
   let fonts = st.fonts.length()
-  let c = st.with_format(1, patch(bold=true)).unwrap()
+  let c = st.with_format(1, patch(bold=true)).unwrap().value
   assert_eq(st.fonts.length(), fonts)
   assert_eq(st.cell_formats[c].font_id, a_font(st, a))
   assert_eq(st.font_derived_from(a_font(st, a)), Some(0))
   // 太字を外すと、元のフォントに戻る
-  assert_eq(st.with_format(c, patch(bold=false)).unwrap(), 1)
+  assert_eq(st.with_format(c, patch(bold=false)).unwrap().value, 1)
   // 同じ無い表示の形式を別の元に当てても、同じ番号
-  let d = st.with_format(1, patch(num_fmt="0.000")).unwrap()
-  let e = st.with_format(2, patch(num_fmt="0.000")).unwrap()
+  let d = st.with_format(1, patch(num_fmt="0.000")).unwrap().value
+  let e = st.with_format(2, patch(num_fmt="0.000")).unwrap().value
   assert_eq(st.cell_formats[d].num_fmt_id, st.cell_formats[e].num_fmt_id)
 }
 
@@ -183,8 +183,8 @@ test "resolve_patch: 読めない表示の形式は断って何も足さず、�
   // 1 回だけ確かめ、セルごとに当てる。表示の形式の番号は確かめたときに決まる
   let p = st.resolve_patch(patch(num_fmt="0.000", bold=true)).unwrap()
   assert_eq(st.num_fmt_code(165), Some("0.000"))
-  let a = st.with_checked(0, p)
-  assert_eq(st.with_checked(0, p), a)
+  let a = st.with_checked(0, p).value
+  assert_eq(st.with_checked(0, p).value, a)
   assert_eq(st.cell_formats[a].num_fmt_id, 165)
   assert_eq(st.fonts[st.cell_formats[a].font_id].bold, true)
 }
@@ -194,13 +194,13 @@ test "with_num_fmt: 足した書式に当てても、太字と塗りを残し、
   let st = table()
   let a = st
     .with_format(0, patch(bold=true, fill=SolidFill(Rgb(0xFFFF0000))))
-    .unwrap()
-  let b = st.with_num_fmt(a, 14)
+    .unwrap().value
+  let b = st.with_num_fmt(a, 14).value
   assert_eq(st.cell_formats[b], { ..st.cell_formats[a], num_fmt_id: 14, })
   assert_eq(st.derived_from(b), Some(0))
   // 表に無い番号は 0 番として扱う
   assert_eq(
-    st.cell_formats[st.with_num_fmt(99, 22)],
+    st.cell_formats[st.with_num_fmt(99, 22).value],
     @core.CellFormat::new(num_fmt_id=22),
   )
 }
@@ -250,8 +250,8 @@ test "with_format: 同じ指定を 2 回当てても 1 回と同じ番号で、�
     )
     let base = rand.int(limit=st.cell_formats.length())
     let before = st.cell_formats[base]
-    let once = st.with_format(base, p).unwrap()
-    assert_eq(st.with_format(once, p).unwrap(), once, msg="step \{step}")
+    let once = st.with_format(base, p).unwrap().value
+    assert_eq(st.with_format(once, p).unwrap().value, once, msg="step \{step}")
     let f = st.cell_formats[once]
     assert_eq(
       st.num_fmt_code(f.num_fmt_id),
@@ -319,7 +319,7 @@ test "Sheet::set_style: 書式だけを替え、値と式は変えない" {
     if c.1 is Some(cell) {
       s.set(at("B2"), cell).unwrap()
     }
-    s.sheet().set_style(at("B2"), c.2).unwrap()
+    s.sheet().set_style(at("B2"), style_id(c.2)).unwrap()
     assert_eq(s.sheet().get(at("B2")), c.3, msg=c.0)
   }
 }
@@ -397,4 +397,14 @@ test "StyleTable: checked は表にある番号だけを受け、is_general と 
       msg="\{c.0}",
     )
   }
+}
+
+///|
+/// テストが書式の番号 n を StyleId で渡すための値。n までの書式を持つ表で確かめる（StyleId は表を通さないと作れない）。
+fn style_id(n : Int32) -> @core.StyleId {
+  let st = @core.StyleTable::new()
+  while st.cell_formats.length() <= n {
+    st.cell_formats.push(@core.CellFormat::new())
+  }
+  st.checked(n).unwrap()
 }

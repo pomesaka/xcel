@@ -320,7 +320,7 @@ test "move の undo は、上書きした書式だけのセルの書式を戻し
   let cs = @comment.Comments::new()
   let z = s.book.sheet("Zeta").unwrap()
   let h1 = @core.CellRef::parse("H1").unwrap()
-  let style = s.book.styles.with_num_fmt(0, 14)
+  let style = s.book.styles.with_num_fmt(0, 14).value
   s.calc.set_cell("Zeta", h1, @core.Cell::new(Empty, style~)) |> ignore
   let (_, moved, _) = send_move(s, e, cs, {
     "sheet": "Zeta",

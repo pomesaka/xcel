@@ -54,7 +54,7 @@ test "同じセルにスレッドがあれば、メモでなくスレッドを�
 test "書式を 0 に戻しても、メモだけのセルは消えない" {
   let book = open_parts(placed_parts())
   let s = first_sheet(book)
-  s.set_style(ref_("C3"), 0).unwrap()
+  s.set_style(ref_("C3"), @core.StyleTable::new().checked(0).unwrap()).unwrap()
   assert_true(s.get(ref_("C3")).unwrap().note is Some(_))
 }
 

@@ -261,10 +261,10 @@ pub fn StyleTable::num_fmt_of(
   self : StyleTable,
   style : Int32,
 ) -> Result[NumFmt, NumFmtError] {
-  guard style >= 0 && style < self.cell_formats.length() else {
+  guard self.checked(style) is Some(checked) else {
     return Err(Invalid("書式の番号 \{style} が cellXfs に無い"))
   }
-  let id = self.cell_formats[style].num_fmt_id
+  let id = self.cell_formats[checked.value].num_fmt_id
   match self.parsed.get(id) {
     Some(r) => r
     None => {
@@ -315,10 +315,15 @@ pub fn StyleTable::with_num_fmt(
   self : StyleTable,
   style : Int32,
   num_fmt_id : Int32,
-) -> Int32 {
+) -> StyleId {
   let cur = self.in_table(style)
   // 写すのは今の書式（with_format で足した太字や塗りを残す）、覚える元は開いたときの書式
-  self.add_derived(self.base_of(cur), { ..self.cell_formats[cur], num_fmt_id, })
+  {
+    value: self.add_derived(self.base_of(cur), {
+      ..self.cell_formats[cur],
+      num_fmt_id,
+    }),
+  }
 }
 
 ///|
@@ -373,7 +378,7 @@ pub fn StyleTable::with_checked(
   style : Int32,
   patch : CheckedPatch,
   border? : BorderPatch,
-) -> Int32 {
+) -> StyleId {
   let cur_style = self.in_table(style)
   let cur = self.cell_formats[cur_style]
   let num_fmt_id = patch.num_fmt_id.unwrap_or(cur.num_fmt_id)
@@ -399,9 +404,9 @@ pub fn StyleTable::with_checked(
     wrap: patch.wrap.unwrap_or(cur.wrap),
   }
   if next == cur {
-    return cur_style
+    return { value: cur_style, }
   }
-  self.add_derived(self.base_of(cur_style), next)
+  { value: self.add_derived(self.base_of(cur_style), next), }
 }
 
 ///|
@@ -447,7 +452,7 @@ pub fn StyleTable::with_format(
   style : Int32,
   patch : FormatPatch,
   border? : BorderPatch,
-) -> Result[Int32, NumFmtError] {
+) -> Result[StyleId, NumFmtError] {
   match self.resolve_patch(patch) {
     Ok(p) => Ok(self.with_checked(style, p, border?))
     Err(e) => Err(e)
@@ -455,11 +460,13 @@ pub fn StyleTable::with_format(
 }
 
 ///|
-/// 書式の表（cellXfs）にあると確かめた書式の番号。今は StyleTable::checked だけが作る（pub struct は外のパッケージで組めない）。
-/// 使うのは、外から届いた番号（set の元に戻すの style と貼り付けの style_set）を確かめる @view.plan_write だけ。
+/// 書式の表（cellXfs）にあると確かめた書式の番号。表にある番号を確かめる StyleTable::checked と、表に書式を足す関数
+/// （with_checked、with_format、with_num_fmt）だけが作る（pub struct は外のパッケージで組めない）。型で守るのは
+/// Sheet::set_style と set_styles だけで、Cell::new の style（Int32）を通す道（Sheet::set、Calc::set_cell）は守らない。
+/// その道で外から届いた番号を書く @view.plan_write は、checked を通す。
+/// 作った後も表にあるのは、cell_formats が縮まない（読み込みのときだけ作り直す）ことに頼る。
 /// WHY: 表に無い番号のセルを保存すると、Excel が修復を求めるファイルになる。番号を書く口ごとに確かめを写すと、書き忘れた口が通る
-/// FIXME: Sheet::set_style と set_styles をこれで受け、書式を足す関数（with_format、with_num_fmt）がこれを返すよう広げ、
-/// 書式の口（cmd/xcel-serve/format.mbt）の Restore の確かめもここへ寄せる
+/// Cell の style の欄と Cell::new は Int32 のまま（読む所と組み立てのテストが多い。xlsx を読むときは読んだ表の番号を写す）。
 #derive(Eq, Debug)
 pub struct StyleId {
   value : Int32
@@ -494,10 +501,9 @@ pub fn StyleTable::wraps(self : StyleTable, style : Int32) -> Bool {
 ///|
 /// 書式の番号。表に無い番号（xlsx のセルの s が cellXfs の外を指す）は 0 番として扱う。
 pub fn StyleTable::in_table(self : StyleTable, style : Int32) -> Int32 {
-  if style >= 0 && style < self.cell_formats.length() {
-    style
-  } else {
-    0
+  match self.checked(style) {
+    Some(id) => id.value
+    None => 0
   }
 }
 
