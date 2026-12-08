@@ -377,3 +377,24 @@ test "num_fmt_id_of: 番号の指定は地域に依らず、東アジアの番�
   st.set_num_fmt(31, "yyyy\"年\"m\"月\"d\"日\"")
   assert_eq(st.num_fmt_id_of(Builtin(31)), Ok(31))
 }
+
+///|
+test "StyleTable: checked は表にある番号だけを受け、is_general と wraps は表に無い番号を標準で折り返し無しと見る" {
+  let st = @core.StyleTable::new()
+  st.cell_formats.push(@core.CellFormat::new(num_fmt_id=14, wrap=true))
+  let n = st.cell_formats.length()
+  // (番号, checked で受けるか, is_general, wraps)
+  let cases : Array[(Int32, Bool, Bool, Bool)] = [
+    (0, true, st.cell_formats[0].num_fmt_id == 0, st.cell_formats[0].wrap),
+    (n - 1, true, false, true),
+    (n, false, true, false),
+    (-1, false, true, false),
+  ]
+  for c in cases {
+    assert_eq(
+      (st.checked(c.0).map(id => id.value), st.is_general(c.0), st.wraps(c.0)),
+      (if c.1 { Some(c.0) } else { None }, c.2, c.3),
+      msg="\{c.0}",
+    )
+  }
+}

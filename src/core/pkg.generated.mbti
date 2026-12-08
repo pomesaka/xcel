@@ -1098,6 +1098,11 @@ pub(all) struct SortSpec {
 pub fn SortSpec::check(Self) -> Result[Unit, String]
 
 #derive(Eq, @debug.Debug)
+pub struct StyleId {
+  value : Int32
+}
+
+#derive(Eq, @debug.Debug)
 pub(all) struct StyleRun {
   row : Int32
   first : Int32
@@ -1115,12 +1120,14 @@ pub struct StyleTable {
 }
 pub fn StyleTable::border_derived_from(Self, Int32) -> Int32?
 pub fn StyleTable::check_num_fmt(Self, NumFmtSpec) -> Result[Unit, NumFmtError]
+pub fn StyleTable::checked(Self, Int32) -> StyleId?
 pub fn StyleTable::colors(Self) -> ColorContext
 pub fn StyleTable::custom_num_fmts(Self) -> Array[(Int32, String)]
 pub fn StyleTable::derived_from(Self, Int32) -> Int32?
 pub fn StyleTable::find_dxf(Self, DiffFormat, reuse_from~ : Int32) -> Int32?
 pub fn StyleTable::font_derived_from(Self, Int32) -> Int32?
 pub fn StyleTable::in_table(Self, Int32) -> Int32
+pub fn StyleTable::is_general(Self, Int32) -> Bool
 pub fn StyleTable::locale(Self) -> Locale
 pub fn StyleTable::new() -> Self
 pub fn StyleTable::num_fmt_code(Self, Int32) -> String?
@@ -1136,6 +1143,7 @@ pub fn StyleTable::with_checked(Self, Int32, CheckedPatch, border? : BorderPatch
 pub fn StyleTable::with_dxf(Self, DiffFormat, reuse_from~ : Int32) -> Int32
 pub fn StyleTable::with_format(Self, Int32, FormatPatch, border? : BorderPatch) -> Result[Int32, NumFmtError]
 pub fn StyleTable::with_num_fmt(Self, Int32, Int32) -> Int32
+pub fn StyleTable::wraps(Self, Int32) -> Bool
 
 #derive(Eq, @debug.Debug)
 pub(all) struct Table {

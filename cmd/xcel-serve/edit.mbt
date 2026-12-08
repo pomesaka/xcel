@@ -267,34 +267,6 @@ priv enum SetVersion {
 }
 
 ///|
-/// set で書かなかったセルの理由。now はそのセルの、人から見た今の中身（human_entry）。
-priv enum Skip {
-  /// 本文の expect と今の中身が違う（読んだ後にほかが書いた）。返事の why は changed
-  NotExpected(now~ : @view.Entry)
-  /// 元に戻す書式の style_expect と今の書式が違う（書いた後にほかが書式を替えた）。style_now は今の書式の番号
-  StyleChanged(now~ : @view.Entry, style_now~ : Int32)
-  /// 結合の左上でないセルに、空でない値か式を書こうとした
-  Merged(now~ : @view.Entry, merge~ : @core.Range)
-  /// 配列数式の範囲のセル。owner は配列数式を持つ左上のセル
-  InArray(now~ : @view.Entry, owner~ : @core.CellRef)
-  /// 書式の番号か表示の形式が使えない、か、モデルが断った。message はその理由
-  Rejected(now~ : @view.Entry, message~ : String)
-}
-
-///|
-/// skipped の 1 件。JSON の形は @view.CellSkip が持つ。
-fn Skip::to_view(self : Skip, at : @core.CellRef) -> @view.CellSkip {
-  match self {
-    NotExpected(now~) => { at, now, why: Changed, }
-    StyleChanged(now~, style_now~) =>
-      { at, now, why: StyleChanged(style_now~), }
-    Merged(now~, merge~) => { at, now, why: Merged(merge~), }
-    InArray(now~, owner~) => { at, now, why: InArray(owner~), }
-    Rejected(now~, message~) => { at, now, why: Rejected(message~), }
-  }
-}
-
-///|
 /// 表の見出しを書いて変わった列の名前。返事と event: change の renamed の 1 件。
 priv struct Renamed {
   sheet : String
@@ -321,7 +293,7 @@ fn Renamed::to_json(self : Renamed) -> Json {
 priv struct SetResult {
   sheet : String
   written : Array[@view.Written]
-  skipped : Array[(@core.CellRef, Skip)]
+  skipped : Array[@view.CellSkip]
   /// 書いて値の変わったセル（書いたセルと再計算で変わった下流）と、その表示の文字。行、列の順
   cells : Array[(@core.CellRef, String)]
   renamed : Array[Renamed]
@@ -340,7 +312,7 @@ fn SetResult::to_json(
     "version": Json::number(version.to_double()),
     "sheet": Json::string(self.sheet),
     "written": Json::array(self.written.map(w => w.to_json())),
-    "skipped": Json::array(self.skipped.map(p => p.1.to_view(p.0).to_json())),
+    "skipped": Json::array(self.skipped.map(k => k.to_json())),
     "cells": Json::array(
       self.cells.map(c => {
         "at": Json::string(c.0.to_a1()),
@@ -396,141 +368,45 @@ fn apply_set(
   // 書き戻したセル。元に戻す書き込みは、このセルの記録だけを書き込みの前に戻す
   let wrote_keys : Array[@calc.CellKey] = []
   let written : Array[@view.Written] = []
-  let skipped : Array[(@core.CellRef, Skip)] = []
+  let skipped : Array[@view.CellSkip] = []
   // 表の見出しを書いて変わった列の名前。返事と event: change の renamed
   let renamed : Array[Renamed] = []
   let touched : @hashset.HashSet[@core.CellRef] = @hashset.HashSet([])
+  let styles = state.book.styles
   for w in req.cells {
-    let current = sheet.get(w.at)
     let before = human_entry(state, sheet, w.at)
     let recorded = human_recorded(state, sheet, w.at)
-    if w.expect is Some(e) && e != before {
-      skipped.push((w.at, NotExpected(now=before)))
-      continue
+    let now : @view.CellNow = {
+      cell: sheet.get(w.at),
+      before,
+      merge: sheet.merge_at(w.at),
     }
-    // 中身の変わらない書き込み（空のセルを消す、F2 の後に Enter だけ）は、書かず、版も上げない。
-    // 書式の番号を当てる書き込み（貼り付けの style_set と、範囲の移動の元に戻すが書式だけのセルを戻す style）は、
-    // 値が同じでも書式が違えば書く
-    let style_now = match current {
-      Some(c) => c.style
-      None => 0
-    }
-    let restyles = match w.style {
-      Some(Set(n)) | Some(Restore(to=n, ..)) => n != style_now
-      _ => false
-    }
-    // 元に戻すが種類だけの違う式を書き戻すときも書く（綴りが同じでも、ファイルに書く式が変わる）
-    let rekinds = w.kind is Some(k) &&
-      @view.kind_write_of_cell(current) != Some(k)
-    if w.entry == before && !restyles && !rekinds {
-      // 書かなくても、エージェントが同じ中身を書いたセルは人の変更の記録から外す（下の書くときと同じ決まり）。
-      // WHY 人の同じ中身の書き込みではエージェントの記録を外さない: 人のそれは F2 の後の Enter のような、
-      // 直すつもりの無い操作で、エージェントの変更を見たことにはならない
-      if writer is Agent {
-        theirs.cells.remove({ sheet: name, at: w.at, })
-      }
-      continue
-    }
-    // 結合の中の左上のほかのセルには、値も式も書かない（人に見えない値になる）。空にするのは受ける
-    if sheet.merge_at(w.at) is Some(m) &&
-      m.start != w.at &&
-      w.entry != Value(Empty) {
-      skipped.push((w.at, Merged(now=before, merge=m)))
-      continue
-    }
-    // 配列数式の持ち主（左上）も書かない。Entry は配列の範囲を持てず、書くと普通の式に変わる（範囲の一部は calc が断る）
-    if current is Some({ formula: Some({ kind: Array(_), .. }), .. }) {
-      skipped.push((w.at, InArray(now=before, owner=w.at)))
-      continue
-    }
-    let old_style = style_now
-    let styles = state.book.styles
-    let style = match w.style {
-      // 組み込みにも numFmts にも無い番号は、書くと Excel が修復を求めうるので断る
-      Some(Typed(spec)) if styles.check_num_fmt(spec)
-        is Err(Unsupported(m) | Invalid(m)) => {
-        skipped.push((w.at, Rejected(now=before, message="num_fmt: \{m}")))
+    let plan = match
+      @view.plan_write(
+        w,
+        now,
+        styles,
+        can_add_formats=state.opened.can_add_formats(),
+      ) {
+      Same => {
+        // 書かなくても、エージェントが同じ中身を書いたセルは人の変更の記録から外す（下の書くときと同じ決まり）。
+        // WHY 人の同じ中身の書き込みではエージェントの記録を外さない: 人のそれは F2 の後の Enter のような、
+        // 直すつもりの無い操作で、エージェントの変更を見たことにはならない
+        if writer is Agent {
+          theirs.cells.remove({ sheet: name, at: w.at, })
+        }
         continue
       }
-      // 書式を足せないブック（styles.xml が無い）では、形式を当てずに値だけを書く
-      Some(Typed(_)) if !state.opened.can_add_formats() => old_style
-      // Excel と同じく、形式が標準のセルにだけ、打った形の形式を当てる
-      Some(Typed(spec)) =>
-        match (styles.cell_formats.get(old_style), styles.num_fmt_id_of(spec)) {
-          // 書式の文字は、numFmts に無ければここで足す（上で読めることを確かめた）
-          (Some({ num_fmt_id: 0, .. }) | None, Ok(id)) =>
-            styles.with_num_fmt(old_style, id)
-          _ => old_style
-        }
-      // 後の書き込みが勝つ: 書いた後に書式が替わっていれば（POST /api/format など）、値も書式も戻さない
-      Some(Restore(expect~, ..)) if expect != old_style => {
-        skipped.push((w.at, StyleChanged(now=before, style_now=old_style)))
+      Skip(k) => {
+        skipped.push(k)
         continue
       }
-      Some(Restore(to=n, ..)) =>
-        if n >= 0 && n < styles.cell_formats.length() {
-          n
-        } else {
-          skipped.push(
-            (
-              w.at,
-              Rejected(
-                now=before,
-                message="style \{n} が書式の表に無い",
-              ),
-            ),
-          )
-          continue
-        }
-      Some(Set(n)) =>
-        if n >= 0 && n < styles.cell_formats.length() {
-          n
-        } else {
-          skipped.push(
-            (
-              w.at,
-              Rejected(
-                now=before,
-                message="style_set \{n} が書式の表に無い",
-              ),
-            ),
-          )
-          continue
-        }
-      None => old_style
+      Write(p) => p
     }
-    // 改行のある文字を打ったら、折り返しを当てる（⌥Enter で入れた改行が格子に見えるように）。打った形の書式（Typed）と同じく、
-    // 書式を戻す書き込み（Restore、Set）では当てず、書式を足せないブック（styles.xml が無い）では値だけを書く
-    // FIXME: Excel が Alt+Enter のセルに折り返しを当てることは、Microsoft の文書で確かめていない
-    let style = match (w.entry, w.style) {
-      (Value(Text(t)), None | Some(Typed(_))) if t.contains("\n") &&
-        state.opened.can_add_formats() =>
-        match styles.cell_formats.get(style) {
-          Some({ wrap: true, .. }) => style
-          _ =>
-            styles
-            .with_format(style, {
-              num_fmt: None,
-              bold: None,
-              fill: None,
-              horizontal: None,
-              wrap: Some(true),
-            })
-            .unwrap_or(style)
-        }
-      _ => style
-    }
-    let cell : @core.Cell = match w.entry {
-      // 元に戻すは、書く前の種類（kind）で書き戻す
-      Formula(f) if w.kind is Some(Normal) =>
-        @core.Cell::new(Empty, formula=@core.Formula::normal(f), style~)
-      Formula(f) =>
-        // Excel 365 と同じく、打った式は結果が配列なら範囲へこぼす
-        @core.Cell::new(Empty, formula=@core.Formula::spill(f, w.at), style~)
-      Value(v) => @core.Cell::new(v, style~)
-    }
-    // xlsx のメモは値と一緒に消さない（Excel は内容のクリアでもメモを残す）
-    let cell = cell.with_note(sheet.get(w.at).bind(c => c.note))
+    let old_style = plan.old_style
+    let rekinds = plan.rekinds
+    let style = plan.resolve_style(styles)
+    let cell = plan.cell(style)
     // 人が表の見出しを書くと、列の名前が変わり、名指す式の綴りがブック中で変わる。変わった式を記録するため、前の綴りを控える
     let header = header_column(sheet, w.at)
     let renaming = if header is Some(_) {
@@ -597,12 +473,14 @@ fn apply_set(
         })
       }
       Err(PartOfArray(owner)) =>
-        skipped.push((w.at, InArray(now=before, owner=owner.at)))
+        skipped.push({ at: w.at, now: before, why: InArray(owner=owner.at), })
       // 番地とシートは確かめてあるので、ここに来るのはモデルが断ったときだけ（message はその理由）
       Err(e) =>
-        skipped.push(
-          (w.at, Rejected(now=before, message=calc_refusal_message(e))),
-        )
+        skipped.push({
+          at: w.at,
+          now: before,
+          why: Rejected(message=calc_refusal_message(e)),
+        })
     }
   }
   if !written.is_empty() {
@@ -1070,7 +948,7 @@ fn restored_lists(
           written.push(Json::object(x))
         }
         for k in res.skipped {
-          let x = k.1.to_view(k.0).fields()
+          let x = k.fields()
           x["sheet"] = Json::string(name)
           skipped.push(Json::object(x))
         }

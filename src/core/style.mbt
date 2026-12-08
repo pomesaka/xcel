@@ -449,6 +449,43 @@ pub fn StyleTable::with_format(
 }
 
 ///|
+/// 書式の表（cellXfs）にあると確かめた書式の番号。今は StyleTable::checked だけが作る（pub struct は外のパッケージで組めない）。
+/// 使うのは、外から届いた番号（set の元に戻すの style と貼り付けの style_set）を確かめる @view.plan_write だけ。
+/// WHY: 表に無い番号のセルを保存すると、Excel が修復を求めるファイルになる。番号を書く口ごとに確かめを写すと、書き忘れた口が通る
+/// FIXME: Sheet::set_style と set_styles をこれで受け、書式を足す関数（with_format、with_num_fmt）がこれを返すよう広げ、
+/// 書式の口（cmd/xcel-serve/format.mbt）の Restore の確かめもここへ寄せる
+#derive(Eq, Debug)
+pub struct StyleId {
+  value : Int32
+}
+
+///|
+/// n が書式の表にあれば、その StyleId。無ければ None。
+pub fn StyleTable::checked(self : StyleTable, n : Int32) -> StyleId? {
+  if n >= 0 && n < self.cell_formats.length() {
+    Some({ value: n, })
+  } else {
+    None
+  }
+}
+
+///|
+/// style の表示の形式が標準（numFmtId 0）か。表に無い番号も標準とする（形式を持たない）。
+/// Excel と同じく、打った形が表す形式（日付、%、通貨など）は、表示の形式が標準のセルにだけ当てる。
+pub fn StyleTable::is_general(self : StyleTable, style : Int32) -> Bool {
+  match self.cell_formats.get(style) {
+    Some(f) => f.num_fmt_id == 0
+    None => true
+  }
+}
+
+///|
+/// style が折り返しを持つか。表に無い番号は持たない。
+pub fn StyleTable::wraps(self : StyleTable, style : Int32) -> Bool {
+  self.cell_formats.get(style) is Some({ wrap: true, .. })
+}
+
+///|
 /// 書式の番号。表に無い番号（xlsx のセルの s が cellXfs の外を指す）は 0 番として扱う。
 pub fn StyleTable::in_table(self : StyleTable, style : Int32) -> Int32 {
   if style >= 0 && style < self.cell_formats.length() {

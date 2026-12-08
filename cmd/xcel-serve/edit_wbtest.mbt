@@ -32,37 +32,6 @@ test "CellRef の derive(Compare) は行、列の順に比べる（触ったセ�
 }
 
 ///|
-test "Skip::fields: 書かなかった理由ごとの skipped の 1 件（欄の順も見る）" {
-  let at = (a : String) => @core.CellRef::parse(a).unwrap()
-  let now : @view.Entry = Value(Number(4.0))
-  let cases : Array[(Skip, String)] = [
-    (
-      NotExpected(now~),
-      "{\"at\":\"B2\",\"why\":\"changed\",\"now\":{\"value\":4}}",
-    ),
-    (
-      StyleChanged(now~, style_now=3),
-      "{\"at\":\"B2\",\"why\":\"changed\",\"now\":{\"value\":4},\"style_now\":3}",
-    ),
-    (
-      Merged(now~, merge=@core.Range::parse("A1:C3").unwrap()),
-      "{\"at\":\"B2\",\"why\":\"merged\",\"now\":{\"value\":4},\"merge\":\"A1:C3\"}",
-    ),
-    (
-      InArray(now~, owner=at("A1")),
-      "{\"at\":\"B2\",\"why\":\"array\",\"now\":{\"value\":4},\"owner\":\"A1\"}",
-    ),
-    (
-      Rejected(now~, message="style 9 が書式の表に無い"),
-      "{\"at\":\"B2\",\"why\":\"invalid\",\"now\":{\"value\":4},\"message\":\"style 9 が書式の表に無い\"}",
-    ),
-  ]
-  for c in cases {
-    assert_eq(c.0.to_view(at("B2")).to_json().stringify(), c.1)
-  }
-}
-
-///|
 test "body_of_bytes: 本文は UTF-8 で読み、読めなければ断る（壊れたバイトを U+FFFD にしない）" {
   let cases : Array[(String, Bytes, Result[String, String])] = [
     ("空", b"", Ok("")),
@@ -95,7 +64,7 @@ test "restored_lists: 書いたセルと書かなかったセルに sheet を足
         before_kind: None,
       },
     ],
-    skipped: [(at("B2"), NotExpected(now=Value(Number(4.0))))],
+    skipped: [{ at: at("B2"), now: Value(Number(4.0)), why: Changed, }],
     cells: [],
     renamed: [],
     bumped: None,

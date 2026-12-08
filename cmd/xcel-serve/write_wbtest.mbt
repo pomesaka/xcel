@@ -485,13 +485,9 @@ test "set: 標準のセルにだけ打った形の形式を当て、元に戻す
     "[{\"at\":\"D1\",\"before\":{\"value\":null},\"after\":{\"value\":46441},\"style_before\":0,\"style_after\":\{derived}}]",
   )
   assert_eq(shown(s, "Zeta", "D1"), "2/23/2027")
-  // 同じ形式をもう一度当てても、書式は増えない
+  // 同じ形式をもう一度当てても、書式は増えない（どのセルに当てるかの決まりは src/view の plan_write のテスト）
   send(s, e, date("E1", ",\"num_fmt\":14"), writer=c1) |> ignore
   assert_eq(style_at(s, "E1"), Some(derived))
-  // 形式が標準でないセルには当てない（日付の形式のまま）
-  let (_, again, _) = send(s, e, date("E1", "+1,\"num_fmt\":22"), writer=c1)
-  assert_eq(style_at(s, "E1"), Some(derived))
-  assert_true(!get(again, "written").stringify().contains("style_before"))
   // 元に戻すと、中身と書式が書く前に戻る
   let (_, back, _) = send(s, e, revert_body(reply), writer=c1)
   assert_eq(get(back, "skipped").stringify(), "[]")
@@ -513,14 +509,9 @@ test "set: 改行のある文字は折り返しを当て、元に戻すと書式
     get(reply, "written").stringify(),
     "[{\"at\":\"D1\",\"before\":{\"value\":null},\"after\":{\"value\":\"a\\nb\"},\"style_before\":0,\"style_after\":\{wrapped}}]",
   )
-  // もう 1 つのセルにも同じ書式を使い回し、折り返すセルには当て直さない
+  // もう 1 つのセルにも同じ書式を使い回す（どのセルに当てるかの決まりは src/view の plan_write のテスト）
   send(s, e, text("E1", "c\\nd"), writer=c1) |> ignore
   assert_eq(style_at(s, "E1"), Some(wrapped))
-  let (_, again, _) = send(s, e, text("E1", "x\\ny"), writer=c1)
-  assert_true(!get(again, "written").stringify().contains("style_before"))
-  // 改行の無い文字には当てない
-  send(s, e, text("F1", "plain"), writer=c1) |> ignore
-  assert_eq(style_at(s, "F1"), Some(0))
   // 元に戻すと、中身と書式が書く前に戻る
   let (_, back, _) = send(s, e, revert_body(reply), writer=c1)
   assert_eq(get(back, "skipped").stringify(), "[]")
@@ -558,14 +549,10 @@ test "set: 書いた後に書式が替わったセルは、元に戻すで値も
 }
 
 ///|
-test "set: 書式の表に無い style と、無い表示の形式の num_fmt は書かず、invalid で返す" {
-  // (書式の欄, 断るか)
+test "set: 書式の表に無い style は書かず invalid で返し、読める書式の文字は numFmts に足して当てる" {
+  // (書式の欄, 断るか)。どの書式を断るかの決まりは src/view の plan_write のテスト。ここは返事の形と、書式の表に足すことを見る
   let cases : Array[(String, Bool)] = [
     ("\"style\":99,\"style_expect\":0", true),
-    ("\"num_fmt\":9999", true),
-    ("\"num_fmt\":14", false),
-    // 書式の文字は、読めなければ断る。読めれば numFmts に足して当てる
-    ("\"num_fmt\":\"[Red\"", true),
     ("\"num_fmt\":\"\\\"$\\\"#,##0\"", false),
   ]
   for c in cases {
