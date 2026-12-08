@@ -683,19 +683,17 @@ fn save_placed(
 }
 
 ///|
-/// 部品の `<sortState>`（span の text）を shift でずらす編集。変わらなければ None、残らなければ要素を消す編集。
+/// 部品の `<sortState>`（text）を shift でずらした要素の全体。変わらなければ None、残らなければ空の文字。
 fn sort_state_edit(
   part : String,
   text : String,
-  span : Span,
   shift : (@core.Range) -> @core.Range?,
-) -> TextEdit? raise XlsxError {
+) -> String? raise XlsxError {
   let e = element_of(part, text)
   match shift_sort_state(part, e, shift) {
-    Kept(changed=true) =>
-      Some({ start: span.start, end: span.end, text: e.to_string(), })
+    Kept(changed=true) => Some(e.to_string())
     Kept(changed=false) => None
-    Gone => Some({ start: span.start, end: span.end, text: "", })
+    Gone => Some("")
   }
 }
 
@@ -836,8 +834,8 @@ fn save_table(
       }
       // 範囲が消えたか、並べ替えの列を全部消したら、オートフィルターの中のものと同じく除く
       "sortState" =>
-        if sort_state_edit(name, slice, c.span, shift) is Some(e) {
-          edits.push(e)
+        if sort_state_edit(name, slice, shift) is Some(text) {
+          edits.push({ start: c.span.start, end: c.span.end, text, })
         }
       "tableColumns" => {
         let e = element_of(name, slice)

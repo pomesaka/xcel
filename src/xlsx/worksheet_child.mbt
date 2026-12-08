@@ -102,12 +102,10 @@ fn WorksheetChild::parse(name : StringView) -> WorksheetChild? {
 ///|
 /// 子が行と列の編集でどう扱われるか。編集を受けられるかは、この表と、子ごとの条件の断り（WorksheetChild::check_lines）
 /// だけで決める。どの構成子の子も、check_lines が条件で断ることがある（データテーブル、式の閾値、拡張など）。
-/// FIXME: 次の commit で part_edits がこの表を読んで振り分ける形にし、警告を外すのをやめる
-#warnings("-unused_constructor")
 priv enum LineHandling {
   /// 書き直さない。セルの位置を持つもの（列の改ページ、拡張）もある
   Kept
-  /// lines.mbt の part_edits が部品の文字をずらして書き直す
+  /// part_edits が WorksheetChild::replay で部品の文字をずらして書き直す
   Replayed
   /// モデルから書く（セル、結合、使っている範囲）
   FromModel
@@ -287,5 +285,110 @@ fn worksheet_insert_at(
         Some(c) => c.span.end
         None => raise fail(part, "no sheetData")
       }
+  }
+}
+
+///|
+/// lines() が Replayed なのに replay に書き直しの枝が無い子の、断る文
+const NO_REWRITE : String = "has no rewrite for a row or column edit"
+
+///|
+/// 行の編集を当て直す part_edits が、子ごとの書き直しに渡す値。sheet は当て直した後のシート、cols_move は列全体を
+/// 動かす編集があるか（帯の列の編集は、列の情報を動かさない）。
+priv struct ReplayCx {
+  part : String
+  src : Src
+  sheet : @core.Sheet
+  before : SheetBefore
+  edits : Replay
+  moves : Array[@core.LineEdit]
+  cols_move : Bool
+}
+
+///|
+/// 行の編集で変わる子 c（種類が self）の、書き直した要素の全体。変わらなければ None。
+/// 書き直すのは lines() が Replayed の子だけ。
+fn WorksheetChild::replay(
+  self : WorksheetChild,
+  cx : ReplayCx,
+  c : TopChild,
+) -> String? raise XlsxError {
+  match self.lines() {
+    Replayed => ()
+    Kept | FromModel | Placed | Refused => return None
+  }
+  let { part, src, sheet, before, edits, moves, cols_move, } = cx
+  let text = () => src.slice(c.span.start, c.span.end)
+  match self {
+    AutoFilter => {
+      let text = text()
+      // 絞り込みの列の番号と並べ替えの状態の ref は、範囲が変わらなくても行か列が動けばずれる（足して消す、範囲が端で止まる）
+      let refilter = (
+          moves.iter().any(e => e.axis() is Cols) &&
+          text.contains("filterColumn")
+        ) ||
+        (!moves.is_empty() && text.contains("sortState"))
+      guard sheet.auto_filter() != before.auto_filter || refilter else {
+        return None
+      }
+      match (sheet.auto_filter(), before.auto_filter) {
+        (None, _) => Some("")
+        (Some(af), Some(o)) if refilter =>
+          auto_filter_edit(part, text, o.range, af.range, moves, r => {
+            @core.inner_range_after(
+              o.range,
+              af.range,
+              r,
+              moves[:],
+              header_rows=1,
+              totals_rows=0,
+            )
+          })
+        (Some(af), _) => {
+          let tag = start_tag(part, src.slice(c.span.start, c.span.tag_end), [
+            ("ref", Some(af.range.to_a1())),
+          ])
+          // 要素の全体を書く。auto_filter_rewrite は要素の全体の編集だけを拾い（take_child_text）、
+          // 開始タグだけの編集だと、重ねて要素を書いて壊す
+          Some(tag + src.slice(c.span.tag_end, c.span.end))
+        }
+      }
+    }
+    // シートの直下の並べ替えの状態。外の範囲が無いので境に合わせず、map_range でずらす（割る帯の編集は確かめで断る）
+    SortState =>
+      if moves.is_empty() {
+        None
+      } else {
+        sort_state_edit(part, text(), r => map_range(moves, r))
+      }
+    SheetViews =>
+      if sheet.freeze() != before.freeze {
+        Some(freeze_views(part, text(), before.freeze, sheet.freeze()))
+      } else {
+        None
+      }
+    ConditionalFormatting =>
+      conditional_edit(part, src, c.span, sheet.name(), edits)
+    DataValidations => validations_edit(part, text(), sheet.name(), edits)
+    CustomSheetViews =>
+      if moves.is_empty() {
+        None
+      } else {
+        custom_views_edit(part, text(), moves)
+      }
+    Cols => if cols_move { cols_edit(part, text(), moves) } else { None }
+    Hyperlinks => {
+      let moved = if moves.is_empty() {
+        None
+      } else {
+        hyperlinks_edit(part, text(), moves)
+      }
+      match hyperlink_renames(part, moved.unwrap_or(text()), edits.renames) {
+        Some(t) => Some(t)
+        None => moved
+      }
+    }
+    // lines() が Replayed なのに書き直しの枝が無い子。表と枝の食い違いで、黙って書かずに通すと位置がずれたまま残る
+    _ => raise fail(part, "<\{c.name}> \{NO_REWRITE}")
   }
 }
