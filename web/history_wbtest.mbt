@@ -1076,7 +1076,7 @@ test "row_fits_of_reply と with_fit: 伸ばした行ごとに戻す大きさと
   let body = @view.SizeBody::single(
     "S",
     Rows,
-    { at: 3, count: 1, size: Some(25.5), expect: None, fit: true, },
+    { at: 3, count: 1, to: { size: Some(25.5), expect: None, fit: true, }, },
     Some(8),
   )
   let reply = (before : Json) => {

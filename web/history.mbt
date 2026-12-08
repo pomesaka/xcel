@@ -59,20 +59,11 @@ priv struct WriteStep {
 #derive(Eq, Debug)
 priv struct RowFit {
   row : Int32
-  /// 元に戻すで送る大きさ（高さの返事の before。expect は伸ばした後の高さ）
-  undo : FitSize
+  /// 元に戻すで送る大きさ（高さの返事の before。expect は伸ばした後の高さ）。行の番号は row だけが持ち、送るときに
+  /// 範囲に組む（fit_body）。番号を 2 か所に持たないので、ずらすのは row だけで済む
+  undo : @view.SizeTo
   /// やり直すで送る大きさ（伸ばしたときの本文）
-  redo : FitSize
-}
-
-///|
-/// 1 行に送る大きさ（@view.SizeSpan の、行の番号と数を除いた欄）。
-#warnings("-unused_value")
-#derive(Eq, Debug)
-priv struct FitSize {
-  size : Double?
-  expect : Double??
-  fit : Bool
+  redo : @view.SizeTo
 }
 
 ///|
@@ -89,11 +80,6 @@ fn row_fits_of_reply(body : @view.SizeBody, reply : Json) -> Array[RowFit] {
   guard @view.parse_size_body(Json::object(list), Rows) is Ok(before) else {
     return []
   }
-  let size_of = (s : @view.SizeSpan) => {
-    size: s.size,
-    expect: s.expect,
-    fit: s.fit,
-  }
   let out = []
   for b in before.spans {
     for row in b.at..<(b.at + b.count) {
@@ -102,8 +88,8 @@ fn row_fits_of_reply(body : @view.SizeBody, reply : Json) -> Array[RowFit] {
         continue
       }
       let grown = body.spans[i]
-      if b.size != grown.size || b.fit != grown.fit {
-        out.push({ row, undo: size_of(b), redo: size_of(grown), })
+      if b.to.size != grown.to.size || b.to.fit != grown.to.fit {
+        out.push({ row, undo: b.to, redo: grown.to, })
       }
     }
   }
@@ -134,11 +120,11 @@ fn fit_body(
   let sorted = fits.copy()
   sorted.sort_by_key(f => f.row)
   let spans = sorted.map(fn(f) -> @view.SizeSpan {
-    let s = match r {
+    let to = match r {
       Undo => f.undo
       Redo => f.redo
     }
-    { at: f.row, count: 1, size: s.size, expect: s.expect, fit: s.fit, }
+    { at: f.row, count: 1, to, }
   })
   { sheet, axis: Rows, spans, base: Some(base), }
 }

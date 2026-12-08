@@ -527,7 +527,7 @@ fn send_fit(
   let body = @view.SizeBody::single(
     sheet,
     Rows,
-    { ..size_span(row, Some(height)), fit: true, },
+    { at: row, count: 1, to: { size: Some(height), expect: None, fit: true, }, },
     // send_step が値の返事の版を note_version で覚えてから on_step（ここ）を呼ぶので、書いた後の版
     Some(app.version),
   )

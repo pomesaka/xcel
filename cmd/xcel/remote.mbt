@@ -815,7 +815,7 @@ fn sheet_request(
         name,
         axis,
         // CLI の高さは人（かエージェント）が決めた高さ
-        { at, count, size, expect: None, fit: false, },
+        { at, count, to: { size, expect: None, fit: false, }, },
         None,
       )
       Ok((Size(axis), Some(body.to_json())))

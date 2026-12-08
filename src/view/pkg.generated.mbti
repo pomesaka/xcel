@@ -844,6 +844,11 @@ pub fn SizeBody::to_json(Self) -> @json.Json
 pub(all) struct SizeSpan {
   at : Int32
   count : Int32
+  to : SizeTo
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct SizeTo {
   size : Double?
   expect : Double??
   fit : Bool
