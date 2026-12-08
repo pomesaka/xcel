@@ -221,31 +221,38 @@ fn sort_undo(
 }
 
 ///|
-/// 並べ替えを calc が断った理由。
-fn sort_refused(e : @calc.CalcError) -> Refused {
-  match e {
-    Model(SplitsArray(at, r)) =>
-      {
+/// 並べ替えに決まる、calc の誤りの理由。ほかの誤りは並べ替えでは出ない（EditStep::refused が 500 にする）。
+fn sort_refusal(m : @core.ModelError) -> Refused? {
+  match m {
+    SplitsArray(at, r) =>
+      Some({
         status: 409,
         message: "配列数式かこぼれた範囲 \{r.to_a1()}（\{at}）が並べる範囲に掛かるので断る",
-      }
-    Model(SplitsMerge(s, r)) =>
-      {
+      })
+    SplitsMerge(s, r) =>
+      Some({
         status: 409,
         message: "結合 \{s}!\{r.to_a1()} が並べる範囲に掛かるので断る",
-      }
-    Model(UnreadableFormula(at, f)) =>
-      {
+      })
+    UnreadableFormula(at, f) =>
+      Some({
         status: 409,
         message: "式を読めないので、参照を書き換えられない: \{at} の =\{f}",
-      }
-    NoSheet(s) | Model(NoSheet(s)) =>
-      { status: 404, message: "シートが無い: " + s, }
-    // 並びは parse_sort_body が確かめた。ほかの誤りは並べ替えでは出ない。出たらサーバーの誤り
-    e =>
-      {
-        status: 500,
-        message: "並べ替えが想定しない誤りで断られた: \{@debug.to_string(e)}",
-      }
+      })
+    // シートは EditStep::refused が 404 にする。ほかは並べ替えでは出ない（出たらサーバーの誤りで 500）
+    OutOfBounds(_)
+    | OverlappingMerge(_, _)
+    | OverlappingColumns(_, _)
+    | InvalidSheetName(_)
+    | DuplicateSheetName(_)
+    | DuplicateDefinedName(_)
+    | EmptyRanges
+    | NoSheet(_)
+    | SplitsSpill(_, _)
+    | SplitsFilter(_, _)
+    | LastVisibleSheet(_)
+    | OverlappingValidation(_, _)
+    | NoRule(_)
+    | InvalidTable(_, _) => None
   }
 }
