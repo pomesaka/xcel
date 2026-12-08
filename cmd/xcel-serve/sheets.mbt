@@ -1,6 +1,6 @@
 ///|
 /// POST /api/sheets/add、/api/sheets/rename、/api/sheets/delete。本文の形は @view.parse_sheet_body。
-/// 返すのは（状態の番号, 返事, event: sheets で流すか）。
+/// 変えたら Outcome::Changed を返し、event: sheets で流す。
 /// 返事は `{"version", "op": "add"|"rename"|"delete", "sheet": 足したか名前を変えた後か消したシートの名前, "from"?: 変える前の名前,
 /// "sheets": [今のシートの名前], "changed": 値の変わったセルの数, "comments_removed": [消したシートにあった解決済みのコメントの id]}`。
 /// 編集は Calc::apply で当て、計算した値と循環の印は名前の変更に合わせて残す。計算し直すのは、削除で #REF! になった式と、

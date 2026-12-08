@@ -1,6 +1,6 @@
 ///|
 /// POST /api/validations と /api/cf。本文の形は @view.parse_rule_body、規則の形は @view.parse_validation と
-/// @view.parse_cf_rule（読む形の xcel validations、xcel cf --rules と同じ）。返すのは（状態の番号, 返事, event: rules で流すか）。
+/// @view.parse_cf_rule（読む形の xcel validations、xcel cf --rules と同じ）。変えたら Outcome::Changed を返し、event: rules で流す。
 /// 返事は `{"version", "sheet", "kind": "validation"|"cf", "op": "add"|"replace"|"delete", "before"?: 前の規則, "rule"?: 書いた規則}`。
 /// before は置き換えか消した規則の読む形で、エージェントが元に戻すときの手がかり（規則の変更は xcel changes に入らない）。
 /// 規則は値を変えないので計算し直さない。今と同じ中身への置き換えは、版を上げず流さない。断るとき（4xx）は何も変えない。

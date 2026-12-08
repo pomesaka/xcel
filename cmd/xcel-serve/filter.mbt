@@ -1,5 +1,5 @@
 ///|
-/// POST /api/autofilter。本文の形は @view.parse_autofilter_body。返すのは（状態の番号, 返事, event: autofilter で流すか）。
+/// POST /api/autofilter。本文の形は @view.parse_autofilter_body。変えたら Outcome::Changed を返し、event: autofilter で流す。
 /// 返事は `{"version", "sheet", "filter": filter | null, "rows": [{"at", "count", "hidden"}], "before": {"filter", "rows"},
 /// "changed": 値の変わったセルの数, "circular"}`。rows は隠れを変えた行の今の隠れ、before.rows はその行の前の隠れ。
 /// 元に戻すは、before を本文（sheet と一緒に）にして送る。条件を当てて行の隠れを作り直す（Calc::set_auto_filter）。

@@ -1,5 +1,5 @@
 ///|
-/// POST /api/rows/height と /api/cols/width。本文の形は @view.parse_size_body。返すのは（状態の番号, 返事, event: size で流すか）。
+/// POST /api/rows/height と /api/cols/width。本文の形は @view.parse_size_body。変えたら Outcome::Changed を返し、event: size で流す。
 /// 返事は `{"version", "sheet", "axis": "rows"|"cols", "at", "count", "size", "before": [{"at", "count", "height" か "width", "expect",
 /// "fit"?}], "skipped": [{"at", "count", "height" か "width", "why"}]}`。at、count、size は範囲が 1 つの本文だけに付ける（並びの形で 1 つでも付ける）。
 /// before は替える前の大きさを、同じ大きさ（と種類）が続く行か列ごとにまとめ、本文の範囲の順につないだもの（null は既定）。

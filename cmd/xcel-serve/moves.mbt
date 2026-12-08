@@ -1,6 +1,6 @@
 ///|
 /// POST /api/move。範囲を動かす（Excel の切り取りと貼り付け）。本文の形は @view.parse_move_body。
-/// 返すのは（状態の番号, 返事, event: move で流すか）。返事は
+/// 変えたら Outcome::Changed を返し、event: move で流す。返事は
 /// `{"version", "sheet", "from", "to_sheet", "to"（先の範囲）, "changed": 値の変わったセルの数,
 /// "restored": {"written", "skipped"}（本文の restore を書いた結果。restore が無ければ空）, "comments_moved": [id],
 /// "circular", "undo": 同じ口へ送ると元に戻る本文。逆向きの移動が上書きするセルの、当て終えた後の中身を expect に持つ}`。元と同じ所への移動は何も変えず、版を上げず、undo は null。

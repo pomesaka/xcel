@@ -1,6 +1,6 @@
 ///|
 /// POST /api/sort。範囲の行を並べ替える（Excel のデータの並べ替え）。本文の形は @view.parse_sort_body。
-/// 返すのは（状態の番号, 返事, event: sort で流すか）。返事は
+/// 変えたら Outcome::Changed を返し、event: sort で流す。返事は
 /// `{"version", "sheet", "range"（並べた行。見出しの行を除く）, "moved": 位置の変わった行の数,
 /// "changed": 値の変わったセルの数, "restored": {"written", "skipped"}, "comments_moved": [id], "circular",
 /// "undo": 同じ口へ送ると元に戻る本文}`。位置の変わる行が無ければ何も変えず、版を上げず、undo は null。

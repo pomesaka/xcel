@@ -1,12 +1,14 @@
 ///|
-test "bump は版を 1 つずつ上げ、上げた後の版を証に持つ。保存は保存を始めたときの版を持つ" {
+test "bump は版を 1 つずつ上げ、上げた後の版を証に持つ。保存は保存を始めたときの版（後で上げた版でない）を持つ" {
   let v = @version.Version::new()
   assert_eq(v.next(), 1)
   assert_eq(v.bump().version, 1)
   assert_eq(v.bump().version, 2)
   assert_eq(v.now, 2)
-  v.saved_at(1)
-  assert_eq(v.saved, 1)
+  let saving = v.saving()
+  v.bump() |> ignore
+  v.saved_at(saving)
+  assert_eq(v.saved, 2)
 }
 
 ///|

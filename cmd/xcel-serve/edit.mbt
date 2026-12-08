@@ -240,7 +240,7 @@ priv struct Refused {
 }
 
 ///|
-/// POST /api/set の本文を読んで書く。返すのは（状態の番号, 返事, change で流すか）。
+/// POST /api/set の本文を読んで書く。変えたら Outcome::Changed を返し、event: change で流す。
 /// 流すときの data は返事と同じ。断るとき（4xx）は 1 つも書かない。
 fn handle_set(
   state : State,
@@ -875,7 +875,7 @@ async fn save_reply(
   let saving = state.book.line_edits().length()
   let saving_sheets = state.book.sheet_edits().length()
   // 書くバイト列に入れた版。書くのを待つ間に別の書き込みが通っても、それはファイルに入っていないので、ここで控える
-  let saving_version = edits.version.now
+  let saving_version = edits.version.saving()
   match write_atomic(path, bytes) {
     Ok(_) => {
       state.saved_through(saving, saving_sheets, hub.comments)
@@ -889,7 +889,7 @@ async fn save_reply(
             ),
           )
       }
-      (200, saved_json(path, saving_version, state.stale))
+      (200, saved_json(path, saving_version.version, state.stale))
     }
     Err(ReadOnly) => (409, error_json(write_failure_text(path, ReadOnly)))
     Err(failure) => {

@@ -55,7 +55,7 @@ fn ChangeLog::shift(
 ///|
 /// POST /api/rows/insert、/api/rows/delete、/api/cols/insert、/api/cols/delete。
 /// make は口で決まる編集の作り方（行か列と数から LineEdit）。
-/// 返すのは（状態の番号, 返事, 流すか）。返事は event: rows の data と同じで、
+/// 変えたら Outcome::Changed を返して流す。返事は event: rows の data と同じで、
 /// `{"version", "sheet", "edit": line_edit_json, "changed": 値の変わったセルの数, "comments_removed": [id],
 /// "circular": State::circular_json, "undo": 元に戻す本文か null, "undo_blocked"?, "restored"?}`。
 /// undo_blocked は、戻せない削除（undo が null）の理由（delete_undo_blocker の文）。

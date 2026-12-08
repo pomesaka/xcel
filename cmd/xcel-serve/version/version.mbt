@@ -11,7 +11,7 @@ pub struct Version {
 }
 
 ///|
-/// 版を 1 つ上げた証。Version::bump だけが作る。書き込みの口は、ブックを変えたと返すのにこれを要る（Outcome::Changed）。
+/// 版を 1 つ上げた証。Version::bump だけが作る。書き込みの口は、ブックを変えたと返すのにこれが要る（Outcome::Changed）。
 pub struct Bumped {
   /// 上げた後の版
   version : Int32
@@ -46,7 +46,20 @@ pub fn Version::next(self : Version) -> Int32 {
 }
 
 ///|
-/// 保存が通った。saving は保存を始めたときの版（保存の間にほかの書き込みがあれば、now より古い）。
-pub fn Version::saved_at(self : Version, saving : Int32) -> Unit {
-  self.saved = saving
+/// 保存を始めたときの版の控え。Version::saving だけが作る。
+pub struct Saving {
+  /// 書くバイト列に入れた版
+  version : Int32
+}
+
+///|
+/// 保存を始める。書くバイト列を作った時点の版を控える（書くのを待つ間に別の書き込みが通っても、それはファイルに入らない）。
+pub fn Version::saving(self : Version) -> Saving {
+  { version: self.now, }
+}
+
+///|
+/// 保存が通った。saving は保存を始めたときの控え（保存の間にほかの書き込みがあれば、now より古い）。
+pub fn Version::saved_at(self : Version, saving : Saving) -> Unit {
+  self.saved = saving.version
 }

@@ -3,7 +3,7 @@
 let merge_blocking_limit : Int32 = 20
 
 ///|
-/// POST /api/merge と /api/unmerge。本文の形は @view.parse_merge_body。返すのは（状態の番号, 返事, event: merge で流すか）。
+/// POST /api/merge と /api/unmerge。本文の形は @view.parse_merge_body。変えたら Outcome::Changed を返し、event: merge で流す。
 /// 結合の返事は `{"version", "sheet", "merged": "B2:D4"}`、解除の返事は `{"version", "sheet", "removed": ["B2:D4", ...]}`。
 /// 結合は、既にある結合と重なる、左上のほかのセルに値か式がある、配列数式かこぼれる式の範囲に掛かる、のどれかなら 409 で断る。
 /// Excel は左上のほかの値を消して結合するが、ここでは値を黙って消さないよう断り、消すかは書き手に任せる。

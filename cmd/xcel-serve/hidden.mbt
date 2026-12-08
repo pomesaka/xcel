@@ -1,5 +1,5 @@
 ///|
-/// POST /api/rows/hidden と /api/cols/hidden。本文の形は @view.parse_hidden_body。返すのは（状態の番号, 返事, event: hidden で流すか）。
+/// POST /api/rows/hidden と /api/cols/hidden。本文の形は @view.parse_hidden_body。変えたら Outcome::Changed を返し、event: hidden で流す。
 /// 返事は `{"version", "sheet", "axis": "rows"|"cols", "at", "count", "hidden", "before": [{"at", "count", "hidden"}],
 /// "skipped": [{"at", "count", "hidden"}], "changed": 値の変わったセルの数, "circular"}`。before は替える前の隠れを、
 /// 同じ値が続く行か列ごとにまとめたもの。項目の expect は書いた後の隠れ。元に戻すは、これを 1 つずつ送る。

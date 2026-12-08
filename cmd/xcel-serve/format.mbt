@@ -1,5 +1,5 @@
 ///|
-/// POST /api/format。本文の形は @view.parse_format_body。返すのは（状態の番号, 返事, event: format で流すか）。
+/// POST /api/format。本文の形は @view.parse_format_body。変えたら Outcome::Changed を返し、event: format で流す。
 /// 返事は `{"version", "sheet", "range"?, "formatted": [{"at", "style_before", "style_after"}], "skipped": [{"at", "why": "changed", "now"}], "cells": [{"at", "text"}]}`。
 /// 書式は値と式を変えないので、再計算せず、人の変更の記録（changes）にも入れない。断るとき（4xx）は何も変えない。
 fn handle_format(state : State, edits : Edits, body : String) -> Outcome {
