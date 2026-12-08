@@ -1321,12 +1321,6 @@ test "listens_in_args と sse_block" {
 }
 
 ///|
-test "decode: encode_query は空白、+、日本語を逃がす" {
-  // サーバーの decode（serve_wbtest の同じ名前のテスト）が、これを "/a b+あ" に戻す
-  assert_eq(encode_query("/a b+あ"), "/a%20b%2B%E3%81%82")
-}
-
-///|
 test "check は保存された値のある循環をファイルから見つけ、無ければ空の配列を出す" {
   // (シート S の行, 出力, 終了コードを 1 にするか)
   let cases : Array[(String, String, Bool)] = [

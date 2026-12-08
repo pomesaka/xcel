@@ -8,14 +8,6 @@
 /// 格子の上に浮く札（知らせ、狭い幅の断り）と重なる行も見えていないとみなす。flash_seen）。event を受けた時点では決めず、次の描画で決める。
 
 ///|
-/// 版を上げる event の名前（サーバーの change_event が client を付けて流すもの）。画面はこれと comment、saved を聞く。
-/// 種類を足したら changed_of_event にも足す（flash_ui_wbtest が、ここの全部を読めるかを見る）。
-let change_event_names : Array[String] = [
-  "change", "rows", "format", "size", "merge", "sheets", "rules", "move", "hidden",
-  "autofilter", "sort",
-]
-
-///|
 /// 光らせる長さ（ミリ秒）。xwb の .el.flash と同じ。
 let flash_ms : Double = 1800.0
 
@@ -137,9 +129,9 @@ fn range_at(j : Json?) -> Array[@core.Range] {
 }
 
 ///|
-/// 版を上げる event（name と data の j）から、変えた所。読めなければ None。
+/// 版を上げる event（種類 kind と data の j）から、変えた所。読めなければ None。
 /// どの種類も、event の data（返事と同じ形）だけから決める。
-fn changed_of_event(name : String, j : Json) -> Changed? {
+fn changed_of_event(kind : @view.ChangeKind, j : Json) -> Changed? {
   guard str(field(j, "sheet")) is Some(sheet) else { return None }
   let items = (key : String) => {
     match field(j, key) {
@@ -158,8 +150,8 @@ fn changed_of_event(name : String, j : Json) -> Changed? {
       }
     })
   }
-  let (ranges, phrase) = match name {
-    "change" =>
+  let (ranges, phrase) = match kind {
+    CellValues =>
       (
         items("written").filter_map(w => {
           str(field(w, "at"))
@@ -168,8 +160,8 @@ fn changed_of_event(name : String, j : Json) -> Changed? {
         }),
         After("に書いた"),
       )
-    "format" => (range_at(field(j, "range")), After("の書式を変えた"))
-    "merge" => {
+    Format => (range_at(field(j, "range")), After("の書式を変えた"))
+    Merge => {
       let merged = range_at(field(j, "merged"))
       let removed = items("removed")
         .iter()
@@ -177,15 +169,15 @@ fn changed_of_event(name : String, j : Json) -> Changed? {
         .collect()
       (merged + removed, After("の結合を変えた"))
     }
-    "size" => (lines_of_before(0), After("の大きさを変えた"))
+    Size => (lines_of_before(0), After("の大きさを変えた"))
     // 隠した行か列は高さか幅が 0 で光らないので、すぐ後ろの 1 本も含めて、隠した所の境を光らせる
-    "hidden" => (lines_of_before(1), After("の表示と非表示を変えた"))
-    "autofilter" =>
+    Hidden => (lines_of_before(1), After("の表示と非表示を変えた"))
+    AutoFilter =>
       (
         range_at(field(j, "filter").bind(f => field(f, "range"))),
         After("のフィルターを変えた"),
       )
-    "rows" => {
+    Lines => {
       guard field(j, "edit") is Some(e) && @view.parse_line_edit(e) is Ok(edit) else {
         return None
       }
@@ -225,7 +217,7 @@ fn changed_of_event(name : String, j : Json) -> Changed? {
       }
     }
     // 空になった元の範囲でなく、中身の行き先を光らせる（人が追いたいのは中身）
-    "move" => {
+    Move => {
       let to_sheet = str(field(j, "to_sheet")).unwrap_or(sheet)
       return Some({
         sheet: to_sheet,
@@ -234,10 +226,10 @@ fn changed_of_event(name : String, j : Json) -> Changed? {
         reachable: true,
       })
     }
-    "sort" => (range_at(field(j, "range")), After("を並べ替えた"))
-    "rules" => ([], After("の条件付き書式か入力規則を変えた"))
+    Sort => (range_at(field(j, "range")), After("を並べ替えた"))
+    Rules => ([], After("の条件付き書式か入力規則を変えた"))
     // シートの足す、名前の変更、消すを分けて書く。シートの名前は文の中に書く
-    "sheets" => {
+    Sheets => {
       let from = str(field(j, "from")).unwrap_or(sheet)
       let (verb, reachable) = match str(field(j, "op")) {
         Some("add") => ("シート \{sheet} を足した", true)
@@ -248,7 +240,6 @@ fn changed_of_event(name : String, j : Json) -> Changed? {
       }
       return Some({ sheet, ranges: [], phrase: Named(verb), reachable, })
     }
-    _ => return None
   }
   Some({ sheet, ranges, phrase, reachable: true, })
 }
@@ -448,7 +439,7 @@ priv struct Notice {
 
 ///|
 /// エージェントの変更の記録（cmd/xcel-serve の ChangeLog）に入る event の種類。
-let listed_event_names : Array[String] = ["change", "rows", "move", "sort"]
+let listed_kinds : Array[@view.ChangeKind] = [CellValues, Lines, Move, Sort]
 
 ///|
 /// 知らせから移る先。最初の範囲で、無ければシートを開くだけ。
@@ -576,7 +567,7 @@ fn notice_close(app : App) -> Unit {
 
 ///|
 /// 版を上げる event を受けた。ほかの書き手の変更なら、光らせる範囲に積み、次の描画で光らせるか帯に知らせる。
-fn flash_event(app : App, name : String, j : Json) -> Unit {
+fn flash_event(app : App, kind : @view.ChangeKind, j : Json) -> Unit {
   // 使っている範囲は変わったかもしれない。開いているやりとりの番地は、取り直してから描き直す
   if !app.comments.used.is_empty() {
     app.comments.used.clear()
@@ -587,22 +578,31 @@ fn flash_event(app : App, name : String, j : Json) -> Unit {
     _ => None
   }
   agent_writes_event(app, writes)
-  guard str(field(j, "client")) is Some(client) &&
-    author_of(client, app.client) is Some(author) &&
-    changed_of_event(name, j) is Some(c) else {
-    return
-  }
+  guard notice_of_event(kind, j, app.client) is Some(n) else { return }
   app.flashes.push({
-    sheet: c.sheet,
-    ranges: flash_ranges(c.ranges),
+    sheet: n.changed.sheet,
+    ranges: flash_ranges(n.changed.ranges),
     from: now(),
-    pending: Some({
-      author,
-      changed: c,
-      listed: author is Cli && listed_event_names.contains(name),
-    }),
+    pending: Some(n),
   })
   schedule(app)
+}
+
+///|
+/// 版を上げる event の data j から、光らせて帯に積む知らせ。me はこの画面の名乗り（App.client）。自分の書き込み、
+/// 名乗りの無い data（サーバーが client を付けない event）、変えた所を読めない data なら None。
+/// エージェントの変更の一覧に載る（listed）のは、CLI の書き込みで listed_kinds の種類のときだけ。
+fn notice_of_event(kind : @view.ChangeKind, j : Json, me : String) -> Notice? {
+  guard str(field(j, "client")) is Some(client) &&
+    author_of(client, me) is Some(author) &&
+    changed_of_event(kind, j) is Some(changed) else {
+    return None
+  }
+  Some({
+    author,
+    changed,
+    listed: author is Cli && listed_kinds.contains(kind),
+  })
 }
 
 ///|

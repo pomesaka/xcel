@@ -7,8 +7,8 @@
 /// - ハイパーリンクの ref が並べる範囲と重なる（ハイパーリンクはセルと一緒に動かさない）
 /// 範囲の外の式とシートの外の部品（グラフなど）は、並べ替えで参照を書き換えないので確かめない。
 /// 足したシート（開いたときに無かったシート）は部品が無いので確かめない。
-/// FIXME: オートフィルターの sortState は元の文字のまま書くので、その ref に掛かる並べ替えの後は、ファイルの sortState が
-/// 並びと合わない。Excel がオートフィルターの中の並べ替えで sortState を書き直すかを、保存した XML で確かめていない
+/// FIXME: sortState（オートフィルターの中もシートの直下も）は元の文字のまま書くので、その ref に掛かる並べ替えの後は、
+/// ファイルの sortState が並びと合わない。Excel が並べ替えで sortState を書き直すかを、保存した XML で確かめていない
 pub fn Book::check_sort(
   self : Book,
   order : @core.RowOrder,
@@ -26,15 +26,14 @@ pub fn Book::check_sort(
   if facts.rows is Some(e) {
     raise e
   }
+  let name = self.parts.sheet_names[k].0
+  let lines = moves_of(history.lines, name)
   // 表、メモ、図は書き直さないので、範囲に掛かれば断る
-  if facts.placed is Ok(placed) {
-    let name = self.parts.sheet_names[k].0
-    let lines = moves_of(history.lines, name)
-    if placed.overlap(name, lines[:], order.range) is Some(m) {
-      raise fail(part, m.message())
-    }
+  if facts.placed is Ok(placed) &&
+    placed.overlap(name, lines[:], order.range) is Some(m) {
+    raise fail(part, m.message())
   }
-  for r in facts.hyperlinks {
+  for r in facts.hyperlinks_now(lines) {
     if r.overlaps(order.range) {
       raise fail(
         part,

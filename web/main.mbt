@@ -1132,7 +1132,8 @@ fn fetch_chunk(
   app.in_flight += 1
   let generation = sv.generation
   fetch_text(
-    "/api/cells?name=" + encode_component(sv.name) + "&r=\{k.0}&c=\{k.1}",
+    @view.Route::Cells,
+    [("name", sv.name), ("r", k.0.to_string()), ("c", k.1.to_string())],
     app.token,
     fn(status, body) {
       app.in_flight -= 1
@@ -1220,10 +1221,7 @@ fn reload_layout(
   let seq = app.open_seq
   app.layout_seq += 1
   let lseq = app.layout_seq
-  fetch_text("/api/sheet?name=" + encode_component(name), app.token, fn(
-    status,
-    body,
-  ) {
+  fetch_text(@view.Route::Sheet, [("name", name)], app.token, fn(status, body) {
     // 取っている間にほかのシートを開いたか、後からもう一度取り直していたら捨てる
     if seq != app.open_seq || lseq != app.layout_seq {
       return
@@ -1280,10 +1278,7 @@ fn open_sheet(app : App, i : Int32) -> Unit {
   app.open_seq += 1
   forget_notes(app)
   let seq = app.open_seq
-  fetch_text("/api/sheet?name=" + encode_component(name), app.token, fn(
-    status,
-    body,
-  ) {
+  fetch_text(@view.Route::Sheet, [("name", name)], app.token, fn(status, body) {
     // 続けてタブを押したとき、先に押したシートの返事が後から届いても描かない
     if seq != app.open_seq {
       return
@@ -1430,7 +1425,7 @@ fn main {
     filling: None,
     find: FindState::new(),
   }
-  fetch_text("/api/book", app.token, fn(status, body) {
+  fetch_text(@view.Route::Book, [], app.token, fn(status, body) {
     if status != 200 {
       load_failed(
         app,
@@ -1499,93 +1494,32 @@ fn main {
       }
     })
     listen_events(
-      "/api/events?k=" + app.token,
-      FixedArray::from_array(
-        change_event_names + ["comment", "saved", "agent-seen"],
-      ),
+      @view.Route::Events.url([("k", app.token)]),
+      FixedArray::from_array(@view.sse_events.map(e => e.name())),
       fn(name, data) {
-        if name == "comment" {
-          match read_comment_reply(data) {
-            Some(c) => take_comment(app, c)
-            None => ()
-          }
-          return
-        }
-        let j = @json.parse(data) catch { _ => Json::null() }
-        // 保存は版を変えない。印を消すだけ（この画面の保存も、エージェントの xcel save も届く）
-        if name == "saved" {
-          note_saved(app, j)
-          return
-        }
-        // ほかの画面で「一覧を空にする」を押した。版は変わらない
-        if name == "agent-seen" {
-          agent_writes_event(app, Some(0))
-          agent_changes_cleared(app)
-          return
-        }
-        note_version(app, j)
-        // ほかの書き手が表の列の名前を変えたら、打っている式の綴りも直す
-        if name == "change" {
-          follow_renamed(app, j)
-          clash_on_change(app, j)
-        }
-        flash_event(app, name, j)
-        drop_clip_on_event(app, name)
-        // 数の文を今の中身で数え直す（版が変わったので取り直す）
-        refresh_find(app)
-        if name == "rows" {
-          on_rows(app, j)
-          return
-        }
-        // 並べ替えも、行と一緒にセルとコメントが動く（move と同じく読み直す）
-        if name == "move" || name == "sort" {
-          on_move(app, j)
-          return
-        }
-        if name == "format" {
-          on_format(app, j)
-          return
-        }
-        if name == "sheets" {
-          on_sheets(app, j)
-          return
-        }
-        if name == "size" || name == "merge" {
-          on_layout_event(app, j)
-          return
-        }
-        if name == "hidden" || name == "autofilter" {
-          on_hidden(app, j)
-          return
-        }
-        // 条件付き書式か入力規則が変わった。開いているシートなら、塗りが変わりうるので塊を取り直し、
-        // 選んだセルの規則（▼ の選択肢）も取り直す。編集中なら、確定のときに確かめる印だけを立てる。
-        // 選択肢の範囲の値が変わったときは、下の change の load_input で取り直す
-        if name == "rules" {
-          if app.sheet is Some(sv) &&
-            field(j, "sheet") is Some(String(s)) &&
-            s == sv.name {
-            refetch_chunks(app)
-            if app.editing {
-              app.rule_stale = true
-            } else {
-              load_input(app)
+        guard @view.SseEvent::parse(name) is Some(event) else { return }
+        match event {
+          CommentChanged =>
+            match read_comment_reply(data) {
+              Some(c) => take_comment(app, c)
+              None => ()
             }
+          // 保存は版を変えない。印を消すだけ（この画面の保存も、エージェントの xcel save も届く）
+          Saved =>
+            note_saved(app, @json.parse(data) catch { _ => Json::null() })
+          // ほかの画面で「一覧を空にする」を押した。版は変わらない
+          AgentSeen => {
+            agent_writes_event(app, Some(0))
+            agent_changes_cleared(app)
           }
-          return
-        }
-        if !app.editing {
-          load_input(app)
-        }
-        // どのシートのセルが変わっても、今のシートの塊を全部取り直す。条件付き書式の塗りは、
-        // 別のシートのセルを読む式でも変わるので、変わったセルの一覧からは決められない。
-        match app.sheet {
-          Some(sv) if outgrows(
-              sv.rows.count(),
-              sv.cols.count(),
-              changed_cells(j, sv.name),
-            ) => reload_layout(app, sv.name)
-          _ => refetch_chunks(app)
+          Changed(kind) =>
+            on_change_event(
+              app,
+              kind,
+              @json.parse(data) catch {
+                _ => Json::null()
+              },
+            )
         }
       },
       fn(connected) {
@@ -1733,7 +1667,7 @@ fn on_rows(app : App, j : Json) -> Unit {
 /// サーバーの版を取り直す。サーバーを起動し直すと版は 0 から数え直すので、つなぎ直したら上書きする
 /// （増える向きにしか直さないと、古い大きな版を base に送り続け、書き込みを断られる）。
 fn reload_version(app : App) -> Unit {
-  fetch_text("/api/book", app.token, fn(status, body) {
+  fetch_text(@view.Route::Book, [], app.token, fn(status, body) {
     if status != 200 {
       return
     }
@@ -1798,5 +1732,58 @@ fn on_layout_event(app : App, j : Json) -> Unit {
     (Some(sv), Some(String(sheet))) if sv.name == sheet =>
       reload_layout(app, sheet)
     _ => ()
+  }
+}
+
+///|
+/// 版を上げる event（種類 kind と data の j）を受けた。
+fn on_change_event(app : App, kind : @view.ChangeKind, j : Json) -> Unit {
+  note_version(app, j)
+  // ほかの書き手が表の列の名前を変えたら、打っている式の綴りも直す
+  if kind is CellValues {
+    follow_renamed(app, j)
+    clash_on_change(app, j)
+  }
+  flash_event(app, kind, j)
+  drop_clip_on_event(app, kind)
+  // 数の文を今の中身で数え直す（版が変わったので取り直す）
+  refresh_find(app)
+  match kind {
+    Lines => on_rows(app, j)
+    // 並べ替えも、行と一緒にセルとコメントが動く（move と同じく読み直す）
+    Move | Sort => on_move(app, j)
+    Format => on_format(app, j)
+    Sheets => on_sheets(app, j)
+    Size | Merge => on_layout_event(app, j)
+    Hidden | AutoFilter => on_hidden(app, j)
+    // 条件付き書式か入力規則が変わった。開いているシートなら、塗りが変わりうるので塊を取り直し、
+    // 選んだセルの規則（▼ の選択肢）も取り直す。編集中なら、確定のときに確かめる印だけを立てる。
+    // 選択肢の範囲の値が変わったときは、下の CellValues の load_input で取り直す
+    Rules =>
+      if app.sheet is Some(sv) &&
+        field(j, "sheet") is Some(String(s)) &&
+        s == sv.name {
+        refetch_chunks(app)
+        if app.editing {
+          app.rule_stale = true
+        } else {
+          load_input(app)
+        }
+      }
+    CellValues => {
+      if !app.editing {
+        load_input(app)
+      }
+      // どのシートのセルが変わっても、今のシートの塊を全部取り直す。条件付き書式の塗りは、
+      // 別のシートのセルを読む式でも変わるので、変わったセルの一覧からは決められない。
+      match app.sheet {
+        Some(sv) if outgrows(
+            sv.rows.count(),
+            sv.cols.count(),
+            changed_cells(j, sv.name),
+          ) => reload_layout(app, sv.name)
+        _ => refetch_chunks(app)
+      }
+    }
   }
 }

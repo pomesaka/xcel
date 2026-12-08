@@ -391,7 +391,7 @@ fn load_agent_changes(app : App) -> Unit {
     return
   }
   p.fetching = true
-  fetch_text("/api/agent-changes", app.token, fn(status, body) {
+  fetch_text(@view.Route::AgentChanges, [], app.token, fn(status, body) {
     p.fetching = false
     if status != 200 {
       p.load = Failed(
@@ -499,7 +499,7 @@ fn agent_action(app : App, kind : String, i : Int32, j : Int32) -> Unit {
         render_agent_panel(p.model(open=app.side is Agent).stringify(), false)
       }
     "seen" =>
-      post_json("/api/agent-changes/clear", app.token, app.client, "{}", fn(
+      post_json(@view.Route::AgentChangesClear, app.token, app.client, "{}", fn(
         status,
         _,
       ) {

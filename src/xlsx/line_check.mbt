@@ -171,10 +171,19 @@ pub fn Book::check_line_edit(
     raise e
   }
   // 表、メモ、図は、開いたときからの編集を全部当てた位置で確かめる（見出しの行を消すかは、前の編集で動いた位置で決まる）
+  let lines = moves_of(history.lines, name)
   if facts.placed is Ok(placed) {
-    let lines = moves_of(history.lines, name)
-    lines.push(edit)
-    placed.check(part, name, lines[:])
+    placed.check(part, name, [..lines, edit][:])
+  }
+  // シートの直下の並べ替えの状態はモデルに無いので、開いたときからの編集を当てた位置で、割る帯の編集を断る。
+  // 全部が帯の中か、行か列の全体の編集なら、part_edits がずらす（オートフィルターの SplitsFilter は帯の中でも断る）。
+  // FIXME: 割る帯の編集を保存（part_edits）でも断る。今はサーバーの全部の道がこの確かめを通るので起きないが、
+  // 保存は割る編集を受けると sortState を元の位置のまま書く
+  // 並べ替えの条件の範囲も見る（開いたときから sortState の範囲の外を指す条件もある）
+  for r in facts.sort_state_now(lines) {
+    if !edit.covers(r) && edit.splits(r) {
+      raise fail(part, "the edit splits the sort state \{r.to_a1()}")
+    }
   }
   self.check_outside(archive, [name])
   check_freeze(part, s, edit)
@@ -249,7 +258,8 @@ fn Book::check_replayed(
 }
 
 ///|
-/// 行か列の削除が、元に戻す（同じ位置に足し直す）で戻せない形で、表、メモ、図、ハイパーリンクを変えるなら、その理由。
+/// 行か列の削除が、元に戻す（同じ位置に足し直す）で戻せない形で、表、メモ、図、ハイパーリンク、シートの直下の並べ替えの
+/// 状態を変えるなら、その理由。
 /// これらは core のモデルに入れず、保存で開いたときの部品に記録した編集を当て直して書くので、消した行か列に
 /// 掛かっていたもの（消えたメモとハイパーリンク、端に寄った図、縮んだ表）は、足し直しても元に戻らない。
 /// 掛かるかで粗く決める（真ん中を消して足し直せば戻る図と表も、戻せないとする）。
@@ -304,14 +314,17 @@ pub fn Book::line_delete_loses(
       },
     )
   }
-  for r in facts.hyperlinks {
-    // ハイパーリンクの ref は開いたときの番地。今の番地に動かしてから比べる
-    let mut now : @core.Range? = Some(r)
-    for e in lines {
-      now = now.bind(x => e.range(x))
-    }
-    if now is Some(x) && x.overlaps(deleted) {
+  for x in facts.hyperlinks_now(lines) {
+    if x.overlaps(deleted) {
       return Some("\{what}に \{x.to_a1()} のハイパーリンクがある")
+    }
+  }
+  // 並べ替えの状態は、消えた条件も、先頭の行を消して足し直したときの範囲も戻らない
+  for x in facts.sort_state_now(lines) {
+    if x.overlaps(deleted) {
+      return Some(
+        "\{what}に並べ替えの状態（\{x.to_a1()}）が掛かる",
+      )
     }
   }
   None

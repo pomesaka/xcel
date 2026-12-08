@@ -101,13 +101,9 @@ fn apply_move(
     }
     return Ok((reply, false))
   }
-  for p in req.restore {
-    if state.book.sheet(p.0) is None {
-      return Err({
-        status: 404,
-        message: "restore のシートが無い: " + p.0,
-      })
-    }
+  let restore = match restore_on_book(state, req.restore) {
+    Ok(r) => r
+    Err(r) => return Err(r)
   }
   if state.opened is File(book~, ..) {
     book.check_move(mv) catch {
@@ -244,14 +240,14 @@ fn apply_move(
   let records = edits.snapshot(
     [(mv.from_sheet, mv.from), (mv.to_sheet, dest)],
     keys=moved.rewritten.map(r => @calc.CellKey::{ sheet: r.sheet, at: r.at, }) +
-      req.restore.map(p => @calc.CellKey::{ sheet: p.0, at: p.1.at, }),
+      restore.keys(),
   )
   theirs.cells.clear()
   for k, v in carried {
     theirs.cells[k] = v
   }
   let (written, skipped) = restored_lists(
-    apply_restore(state, edits, req.restore, writer~),
+    apply_restore(state, edits, restore, writer~),
   )
   // 元に戻す移動が上書きするセルの、この本文を当て終えた後の中身。元に戻すときの期待にする
   let expect = []
@@ -293,13 +289,26 @@ fn apply_move(
   edits.keep_records(version, records, undoes=req.undoes, now=k => {
     human_entry_of(state, k)
   })
-  let comments_moved = comments.move_range(mv)
+  // 元に戻すときは、控えで戻す（先の範囲に移動の前からあったコメントは動かさない。Comments::undo_move）
+  let (comments_moved, moved_comments) = match undoing {
+    Some((_, m)) => (comments.undo_move(m.comments), None)
+    None => {
+      // Comments::apply_with_undo は範囲の移動に必ず控えを返す
+      guard comments.apply_with_undo(Move(mv)) is (shift, Some(Moved(c))) else {
+        abort("範囲の移動にコメントの控えが無い")
+      }
+      (shift.moved, Some(c))
+    }
+  }
   edits.version = version
   edits.shifted(version, Move(mv, restoring=undoing is Some(_)))
   match (undoing, kept) {
     (Some((k, _)), _) => edits.moves.remove(k) |> ignore
     (None, Some(range)) => {
-      edits.moves.push({ version, range, })
+      guard moved_comments is Some(comments) else {
+        abort("範囲の移動にコメントの控えが無い")
+      }
+      edits.moves.push({ version, range, comments, })
       if edits.moves.length() > KEPT_FOR_UNDO {
         edits.moves.remove(0) |> ignore
       }
@@ -330,6 +339,8 @@ fn apply_move(
 priv struct Moved {
   version : Int32
   range : @core.MovedRange
+  /// コメントの控え。元に戻すときに、先の範囲に移動の前からあったコメントを動かさずに残す
+  comments : @comment.MovedComments
 }
 
 ///|

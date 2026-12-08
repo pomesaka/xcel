@@ -507,3 +507,20 @@ test "parse_input: 桁区切り、%、$、括弧の負の数、指数を数に�
     assert_eq(got.num_fmt, c.2, msg=c.0)
   }
 }
+
+///|
+test "打った式は、本文の JSON を経ても = の数を変えずに読まれ、= が 2 つの式は断られる" {
+  // (打った文字, 読んだ中身か、断られるか)
+  let cases : Array[(String, Result[@view.Entry, Unit])] = [
+    ("=A1", Ok(Formula("A1"))),
+    ("=SUM(A1:A3)", Ok(Formula("SUM(A1:A3)"))),
+    ("==A1", Err(())),
+    ("= =A1", Err(())),
+  ]
+  for c in cases {
+    let got = @view.entry_of_json(@view.parse_entry(c.0).to_json()).map_err(_ => {
+      ()
+    })
+    assert_eq(got, c.1, msg=c.0)
+  }
+}

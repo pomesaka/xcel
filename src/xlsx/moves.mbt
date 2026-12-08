@@ -2,7 +2,7 @@
 /// 範囲の移動（@core.RangeMove）を当てる前に、保存で書き戻せない移動かを確かめる。断るなら XlsxError。
 /// 移動は記録せず、保存は開いたときの部品と今のモデルを比べて書く（セル、結合、規則、名前の定義の式）。
 /// 比べで書けない、セルの位置を持つ部品が元か先の範囲に掛かれば、保存の後に位置が食い違うので断る。
-/// - 元か先のシートの、ハイパーリンクの ref が元か先の範囲と重なる
+/// - 元か先のシートの、ハイパーリンクの ref か、シートの直下の並べ替えの状態の ref が、元か先の範囲と重なる
 /// - 元か先のシートが、行の編集で断る部品（lines.mbt の check_sheet_movable。改ページ、データテーブル、拡張、
 ///   色のスケールなどの式の閾値など）を持つ
 /// - 元か先の範囲が、表、メモのセル、図のアンカーに掛かる（placed.mbt の Placed::overlap）
@@ -55,17 +55,26 @@ pub fn Book::check_move(
     if facts.rows is Some(e) {
       raise e
     }
+    let lines = moves_of(history.lines, name)
     // 表、メモ、図は書き直さないので、元か先の範囲に掛かれば断る
     if facts.placed is Ok(placed) {
-      let lines = moves_of(history.lines, name)
       for r in ranges {
         if placed.overlap(name, lines[:], r) is Some(m) {
           raise fail(part, m.message())
         }
       }
     }
+    // シートの直下の並べ替えの状態も、行の編集ではずらすが移動では動かさないので、元か先の範囲に掛かれば断る
+    for r in facts.sort_state_now(lines) {
+      if ranges.iter().any(x => x.overlaps(r)) {
+        raise fail(
+          part,
+          "the sort state at \{r.to_a1()} would not move with the cells",
+        )
+      }
+    }
     // ハイパーリンクは行の編集ではずらすが、移動では動かさないので、元か先の範囲に掛かれば断る
-    for r in facts.hyperlinks {
+    for r in facts.hyperlinks_now(lines) {
       if ranges.iter().any(x => x.overlaps(r)) {
         raise fail(
           part,

@@ -117,7 +117,32 @@ extern "js" fn now() -> Double = "() => performance.now()"
 extern "js" fn set_timeout(ms : Double, f : () -> Unit) -> Unit = "(ms, f) => { setTimeout(() => f(), ms); }"
 
 ///|
-extern "js" fn fetch_text(
+/// 口（route）にクエリ（query。Route::url で逃がす）を付けて GET する。GET でない口は abort（api_url）。
+fn fetch_text(
+  route : @view.Route,
+  query : Array[(String, String)],
+  token : String,
+  done : (Int32, String) -> Unit,
+) -> Unit {
+  fetch_url(api_url(route, Get, query), token, done)
+}
+
+///|
+/// route へ verb で送る URL。メソッドは口が決める（Route::verb）ので、違うメソッドで送ろうとしたら abort する
+/// （サーバーは 404 を返すだけで、どの呼び出しが違うかを言わない）。
+fn api_url(
+  route : @view.Route,
+  verb : @view.Method,
+  query : Array[(String, String)],
+) -> String {
+  if route.verb() != verb {
+    abort("口 \{route.path()} はこのメソッドで送れない")
+  }
+  route.url(query)
+}
+
+///|
+extern "js" fn fetch_url(
   url : String,
   token : String,
   done : (Int32, String) -> Unit,
@@ -276,9 +301,6 @@ extern "js" fn set_hash_param(key : String, value : String) -> Unit =
   #|  const p = new URLSearchParams(location.hash.slice(1)); p.set(key, value);
   #|  history.replaceState(null, "", "#" + p.toString());
   #|}
-
-///|
-extern "js" fn encode_component(s : String) -> String = "(s) => encodeURIComponent(s)"
 
 ///|
 /// セルを直す操作の受け口をつなぐ。
@@ -453,8 +475,20 @@ extern "js" fn set_scroll(x : Double, y : Double) -> Unit =
   #|(x, y) => { const s = document.getElementById("scroller"); s.scrollLeft = x; s.scrollTop = y; }
 
 ///|
-/// client は書いた画面の名乗り（App.client）。サーバーが版を上げる event に付け、ほかの画面が光らせるかを決める。
-extern "js" fn post_json(
+/// 口（route）へ本文を POST する。POST でない口は abort（api_url）。client は書いた画面の名乗り（App.client）。サーバーが版を上げる event に付け、
+/// ほかの画面が光らせるかを決める。
+fn post_json(
+  route : @view.Route,
+  token : String,
+  client : String,
+  body : String,
+  done : (Int32, String) -> Unit,
+) -> Unit {
+  post_url(api_url(route, Post, []), token, client, body, done)
+}
+
+///|
+extern "js" fn post_url(
   url : String,
   token : String,
   client : String,

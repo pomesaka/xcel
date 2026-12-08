@@ -554,3 +554,151 @@ test "元と先が重なる移動で、動くこぼれる式と、上書きで�
     calc.move_range(sheet1_move("B2:C3", "A1")) is Err(Model(SplitsArray(_, _))),
   )
 }
+
+///|
+/// こぼれる式の持ち主の外から、こぼした範囲へセルを動かす。set_cell でこぼした範囲へ書いたときと同じく、値を置けば
+/// 持ち主は #SPILL! になり、置いた値は残る。空のセルを動かしたなら、こぼし直す。元に戻すと、移動の前に戻る。
+/// 並べ替えは、2 つ以上のセルのこぼす範囲に掛かる範囲を断る（core の apply_row_order の SplitsArray）ので、ここに当たらない
+test "move_range で、こぼした範囲へ動かした値は残り、持ち主は #SPILL! になる。元に戻すとこぼし直す" {
+  // D1 と E1 に SEQUENCE(3)（D1:D3、E1:E3 にこぼす）、G1 に SEQUENCE(2)*10（G1:G2 にこぼす）。
+  // (動かす元のシート, 元の範囲, 動かした後のセルの値, 元に戻せるか)。元に戻せるなら、見るセルが全部移動の前に戻る
+  let cases : Array[(String, String, Array[(String, @core.Value)], Bool)] = [
+    (
+      "Sheet1",
+      "H5",
+      [("D1", Error(Spill)), ("D2", n(9.0)), ("D3", Empty), ("H5", Empty)],
+      true,
+    ),
+    (
+      "Sheet2",
+      "H5",
+      [
+        ("D1", Error(Spill)),
+        ("D2", n(9.0)),
+        ("D3", Empty),
+        ("Sheet2!H5", Empty),
+      ],
+      true,
+    ),
+    // 式のセル。置いた式は消さずに計算する
+    (
+      "Sheet1",
+      "H7",
+      [("D1", Error(Spill)), ("D2", n(2.0)), ("D3", Empty), ("H7", Empty)],
+      true,
+    ),
+    // 2 つの持ち主を同時に塞ぐ
+    (
+      "Sheet1",
+      "H5:I5",
+      [
+        ("D1", Error(Spill)),
+        ("E1", Error(Spill)),
+        ("D2", n(9.0)),
+        ("E2", n(8.0)),
+        ("D3", Empty),
+        ("E3", Empty),
+      ],
+      true,
+    ),
+    // こぼれる式の持ち主ごと動かし、ほかの持ち主の範囲を塞ぐ。動いた式は先でこぼし直す
+    (
+      "Sheet1",
+      "G1:G2",
+      [("D1", Error(Spill)), ("D2", n(10.0)), ("D3", n(20.0)), ("G1", Empty)],
+      true,
+    ),
+    // 空のセル。範囲を譲った後に、塞ぐものが無いのでこぼし直す。
+    // FIXME: 元に戻すと、こぼし直した D2 を H6 へ戻す移動が、こぼす範囲の一部だけを動かす形になり SplitsArray で断る。
+    //   Excel は元に戻せる。移動の控えが、先の範囲がこぼした値になったことを知らないため。直したらこの行を true にする
+    ("Sheet1", "H6", [("D1", n(1.0)), ("D2", n(2.0)), ("D3", n(3.0))], false),
+  ]
+  let watched = [
+    "D1", "D2", "D3", "E1", "E2", "E3", "G1", "G2", "H5", "I5", "H6", "H7", "Sheet2!H5",
+  ]
+  for c in cases {
+    let (from_sheet, from, want, undoable) = c
+    let book = book_of([
+      ("H5", V(n(9.0))),
+      ("I5", V(n(8.0))),
+      ("H7", F("1+1", n(2.0))),
+      ("Sheet2!H5", V(n(9.0))),
+    ])
+    let calc = @calc.Calc::new(book, today=0)
+    for
+      p in [
+        ("D1", "_xlfn.SEQUENCE(3)"),
+        ("E1", "_xlfn.SEQUENCE(3)"),
+        ("G1", "_xlfn.SEQUENCE(2)*10"),
+      ] {
+      let at = key(p.0).at
+      calc
+      .set_cell(
+        "Sheet1",
+        at,
+        @core.Cell::new(Empty, formula=@core.Formula::spill(p.1, at)),
+      )
+      .unwrap()
+      |> ignore
+    }
+    let source = "\{from_sheet}!\{from}"
+    let snapshot = () => watched.map(r => (r, value(book, r)))
+    let before = snapshot()
+    let (_, _, moved) = calc
+      .move_range({ ..sheet1_move(from, "D2"), from_sheet, })
+      .unwrap()
+    assert_eq(want.map(p => (p.0, value(book, p.0))), want, msg=source)
+    let u = calc.undo_move(moved)
+    if !undoable {
+      assert_true(u is Err(Model(SplitsArray(_, _))), msg=source)
+      continue
+    }
+    assert_true(u is Ok(_), msg=source)
+    assert_eq(snapshot(), before, msg=source)
+  }
+}
+
+///|
+/// 移動で値は変わらず式になったセルを、範囲で読む式。範囲の一部の上書きでは綴りが変わらない（1 つのセルを指す参照は
+/// #REF! に書き換わるので計算し直される）。直に読む式も、名前と評価で決まる参照を通して読む式も計算し直す。
+test "move_range は、値の変わらないまま中身が入れ替わったセルを読む式を計算し直す" {
+  // (E1 の式, 移動の後の E1)
+  let cases : Array[(String, @core.Value)] = [
+    ("ISFORMULA(A2:A3)", Bool(true)),
+    ("FORMULATEXT(A2:A3)", Text("=1+1")),
+    ("ISFORMULA(nm)", Bool(true)),
+    ("ISFORMULA(OFFSET(A1,1,0))", Bool(true)),
+    ("ISFORMULA(INDIRECT(\"A2\"))", Bool(true)),
+    ("SUM(OFFSET(A1,0,0,3,1))", n(6.0)),
+  ]
+  for c in cases {
+    let book = book_of(
+      [
+        ("A1", V(n(1.0))),
+        ("A2", V(n(2.0))),
+        ("A3", V(n(3.0))),
+        ("C3", F("1+1", n(2.0))),
+        ("E1", F(c.0, Empty)),
+      ],
+      names=[("nm", None, "Sheet1!$A$2:$A$3")],
+    )
+    let calc = @calc.Calc::new(book, today=0)
+    calc.recalc_all() |> ignore
+    calc.move_range(sheet1_move("C3", "A2")).unwrap() |> ignore
+    assert_eq(value(book, "E1"), c.1, msg=c.0)
+  }
+}
+
+///|
+/// 名前の指す先が動くと、名前を通して読む式の依存も変わる（Calc::finish は登録し直しでなく作り直す）。
+test "move_range で名前の指す先が動くと、名前を通して読む式は動いた先の書き込みで計算し直す" {
+  let book = book_of([("B1", V(n(5.0))), ("D1", F("nm*2", n(0.0)))], names=[
+    ("nm", None, "Sheet1!$B$1"),
+  ])
+  let calc = @calc.Calc::new(book, today=0)
+  calc.recalc_all() |> ignore
+  calc.move_range(sheet1_move("B1", "E1")).unwrap() |> ignore
+  assert_eq(value(book, "D1"), n(10.0))
+  set_value(calc, "E1", n(7.0)) |> ignore
+  assert_eq(value(book, "D1"), n(14.0))
+}

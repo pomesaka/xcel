@@ -856,7 +856,6 @@ test "開いたときの結合とオートフィルターを、動かすか外�
       [],
       Some(rng("A4:D10")),
     ),
-    // sortState は行の編集で動かせないが、今のモデルに無いフィルターのものなので断らない
     (
       "外した、sortState のあるオートフィルター",
       sorted,
@@ -999,7 +998,7 @@ test "手を付けていないフィルターの上に行を足す保存は、�
 }
 
 ///|
-test "触っていない sortState 付きのフィルターの上に行を足す保存は、並べ替えの状態を理由に断る" {
+test "触っていない sortState 付きのフィルターの上に行を足す保存は通り、並べ替えの状態をフィルターと一緒にずらす" {
   let book = @xlsx.Book::open(
     @testbook.build(
       merged_parts(
@@ -1010,12 +1009,510 @@ test "触っていない sortState 付きのフィルターの上に行を足す
   let calc = @calc.Calc::new(book.workbook, today=0)
   calc.edit_lines("S", Insert(axis=Rows, at=0, count=1, across=Whole)).unwrap()
   |> ignore
-  let r = try book.save() |> ignore catch {
-    e => "\{e}"
-  } noraise {
-    _ => "saved"
-  }
-  assert_eq(
-    r, "xlsx: xl/worksheets/sheet1.xml: the sort state of the auto filter cannot be moved by a row or column edit",
+  let xml = unzip(book.save()).get("xl/worksheets/sheet1.xml").unwrap()
+  assert_true(
+    xml.contains(
+      "<autoFilter ref=\"A4:D10\"><sortState ref=\"A5:D10\"><sortCondition ref=\"B5:B10\"/></sortState></autoFilter>",
+    ),
+    msg=xml,
   )
+}
+
+///|
+test "フィルターの sortState は、行と列の編集でフィルターと一緒にずらし、範囲が消えた条件は除く" {
+  let sorted = "<autoFilter ref=\"A3:D9\"><filterColumn colId=\"2\"><filters><filter val=\"1\"/></filters></filterColumn>" +
+    "<sortState ref=\"A4:D9\"><sortCondition ref=\"B4:B9\"/><sortCondition descending=\"1\" ref=\"C4:C9\"/></sortState></autoFilter>"
+  // (名前, 行と列の編集, 保存した部品の <autoFilter> の文字)
+  let cases : Array[(String, Array[@core.LineEdit], String)] = [
+    (
+      "上に行を挿入",
+      [Insert(axis=Rows, at=0, count=1, across=Whole)],
+      "<autoFilter ref=\"A4:D10\"><filterColumn colId=\"2\"><filters><filter val=\"1\"/></filters></filterColumn>" +
+      "<sortState ref=\"A5:D10\"><sortCondition ref=\"B5:B10\"/><sortCondition descending=\"1\" ref=\"C5:C10\"/></sortState></autoFilter>",
+    ),
+    (
+      "最初のデータの行（4 行目）に行を挿入",
+      [Insert(axis=Rows, at=3, count=1, across=Whole)],
+      "<autoFilter ref=\"A3:D10\"><filterColumn colId=\"2\"><filters><filter val=\"1\"/></filters></filterColumn>" +
+      "<sortState ref=\"A4:D10\"><sortCondition ref=\"B4:B10\"/><sortCondition descending=\"1\" ref=\"C4:C10\"/></sortState></autoFilter>",
+    ),
+    (
+      "見出しの行（3 行目）に行を挿入",
+      [Insert(axis=Rows, at=2, count=1, across=Whole)],
+      "<autoFilter ref=\"A4:D10\"><filterColumn colId=\"2\"><filters><filter val=\"1\"/></filters></filterColumn>" +
+      "<sortState ref=\"A5:D10\"><sortCondition ref=\"B5:B10\"/><sortCondition descending=\"1\" ref=\"C5:C10\"/></sortState></autoFilter>",
+    ),
+    (
+      "最初のデータの行（4 行目）を削除",
+      [Delete(axis=Rows, at=3, count=1, across=Whole)],
+      "<autoFilter ref=\"A3:D8\"><filterColumn colId=\"2\"><filters><filter val=\"1\"/></filters></filterColumn>" +
+      "<sortState ref=\"A4:D8\"><sortCondition ref=\"B4:B8\"/><sortCondition descending=\"1\" ref=\"C4:C8\"/></sortState></autoFilter>",
+    ),
+    (
+      "最後の行（9 行目）を削除",
+      [Delete(axis=Rows, at=8, count=1, across=Whole)],
+      "<autoFilter ref=\"A3:D8\"><filterColumn colId=\"2\"><filters><filter val=\"1\"/></filters></filterColumn>" +
+      "<sortState ref=\"A4:D8\"><sortCondition ref=\"B4:B8\"/><sortCondition descending=\"1\" ref=\"C4:C8\"/></sortState></autoFilter>",
+    ),
+    (
+      "左に列を挿入",
+      [Insert(axis=Cols, at=0, count=1, across=Whole)],
+      "<autoFilter ref=\"B3:E9\"><filterColumn colId=\"2\"><filters><filter val=\"1\"/></filters></filterColumn>" +
+      "<sortState ref=\"B4:E9\"><sortCondition ref=\"C4:C9\"/><sortCondition descending=\"1\" ref=\"D4:D9\"/></sortState></autoFilter>",
+    ),
+    (
+      "条件の列 B を削除",
+      [Delete(axis=Cols, at=1, count=1, across=Whole)],
+      "<autoFilter ref=\"A3:C9\"><filterColumn colId=\"1\"><filters><filter val=\"1\"/></filters></filterColumn>" +
+      "<sortState ref=\"A4:C9\"><sortCondition descending=\"1\" ref=\"B4:B9\"/></sortState></autoFilter>",
+    ),
+    (
+      "条件の列 B と C を削除",
+      [Delete(axis=Cols, at=1, count=2, across=Whole)],
+      "<autoFilter ref=\"A3:B9\"></autoFilter>",
+    ),
+  ]
+  let failed : Array[String] = []
+  for c in cases {
+    let book = @xlsx.Book::open(@testbook.build(merged_parts(sorted)))
+    let calc = @calc.Calc::new(book.workbook, today=0)
+    for e in c.1 {
+      book.check_line_edit("S", e)
+      calc.edit_lines("S", e).unwrap() |> ignore
+    }
+    let saved = book.save() catch {
+      e => {
+        failed.push("\{c.0}: \{e}")
+        continue
+      }
+    }
+    let xml = unzip(saved).get("xl/worksheets/sheet1.xml").unwrap()
+    (@xml.parse(xml) |> ignore) catch {
+      e => {
+        failed.push(
+          "\{c.0}: 保存した部品が XML として読めない: \{e}",
+        )
+        continue
+      }
+    }
+    if !xml.contains(c.2) {
+      failed.push("\{c.0}: \{xml}")
+    }
+  }
+  assert_eq(failed, [])
+}
+
+///|
+test "範囲の外を指す並べ替えの状態は除き、範囲が元に戻る列の編集でも並べ替えの列をずらす" {
+  let sorted = "<autoFilter ref=\"A3:D9\"><sortState ref=\"A4:D9\"><sortCondition ref=\"B4:B9\"/></sortState></autoFilter>"
+  // (名前, フィルターを変えるか, 行と列の編集, 保存した部品の <autoFilter> の文字)
+  let cases : Array[(String, String?, Array[@core.LineEdit], String)] = [
+    (
+      "範囲を A3:A9 に狭めた（行の編集なし）",
+      Some("A3:A9"),
+      [],
+      "<autoFilter ref=\"A3:A9\"></autoFilter>",
+    ),
+    (
+      "範囲を F20:H30 に変えた（行の編集なし）",
+      Some("F20:H30"),
+      [],
+      "<autoFilter ref=\"F20:H30\"></autoFilter>",
+    ),
+    (
+      "範囲を A3:B9 に狭めた（sortState の ref が外に出るので除く）",
+      Some("A3:B9"),
+      [],
+      "<autoFilter ref=\"A3:B9\"></autoFilter>",
+    ),
+    (
+      "範囲を A3:D12 に広げた（中に残る）",
+      Some("A3:D12"),
+      [],
+      "<autoFilter ref=\"A3:D12\"><sortState ref=\"A4:D9\"><sortCondition ref=\"B4:B9\"/></sortState></autoFilter>",
+    ),
+    (
+      "列 B の前に足し、列 E を消す（範囲は元に戻る）",
+      None,
+      [
+        Insert(axis=Cols, at=1, count=1, across=Whole),
+        Delete(axis=Cols, at=4, count=1, across=Whole),
+      ],
+      "<autoFilter ref=\"A3:D9\"><sortState ref=\"A4:D9\"><sortCondition ref=\"C4:C9\"/></sortState></autoFilter>",
+    ),
+  ]
+  let failed : Array[String] = []
+  for c in cases {
+    let book = @xlsx.Book::open(@testbook.build(merged_parts(sorted)))
+    let calc = @calc.Calc::new(book.workbook, today=0)
+    if c.1 is Some(r) {
+      let af = book.workbook.sheets()[0].auto_filter().unwrap()
+      calc.set_auto_filter("S", Some({ ..af, range: rng(r), })).unwrap()
+      |> ignore
+    }
+    for e in c.2 {
+      book.check_line_edit("S", e)
+      calc.edit_lines("S", e).unwrap() |> ignore
+    }
+    let saved = book.save() catch {
+      e => {
+        failed.push("\{c.0}: \{e}")
+        continue
+      }
+    }
+    let xml = unzip(saved).get("xl/worksheets/sheet1.xml").unwrap()
+    if !xml.contains(c.3) {
+      failed.push("\{c.0}: \{xml}")
+    }
+  }
+  assert_eq(failed, [])
+}
+
+///|
+test "sortState を、行と列の編集とフィルターの変更の後に保存したときの残し方" {
+  let sorted = "<autoFilter ref=\"A3:D9\"><sortState ref=\"A4:D9\"><sortCondition ref=\"B4:B9\"/></sortState></autoFilter>"
+  // (名前, 開いたときの <autoFilter>, フィルターの範囲を変えるか, 行と列の編集, 保存した部品の <autoFilter> の文字)
+  let cases : Array[(String, String, String?, Array[@core.LineEdit], String)] = [
+    (
+      "条件の無い sortState は、上に行を足してもずらして残す",
+      "<autoFilter ref=\"A3:D9\"><sortState ref=\"A4:D9\"/></autoFilter>",
+      None,
+      [Insert(axis=Rows, at=0, count=1, across=Whole)],
+      "<autoFilter ref=\"A4:D10\"><sortState ref=\"A5:D10\"/></autoFilter>",
+    ),
+    (
+      "フィルターから離れたセルの挿入では、元の文字のまま",
+      sorted,
+      None,
+      [Insert(axis=Rows, at=20, count=1, across=Band(first=6, last=6))],
+      sorted,
+    ),
+    (
+      "開いたときにフィルターより広い sortState は、ずらして残す（元のファイルにあったもの）",
+      "<autoFilter ref=\"A3:D9\"><sortState ref=\"A4:F12\"><sortCondition ref=\"B4:B12\"/></sortState></autoFilter>",
+      None,
+      [Insert(axis=Rows, at=0, count=1, across=Whole)],
+      "<autoFilter ref=\"A4:D10\"><sortState ref=\"A5:F13\"><sortCondition ref=\"B5:B13\"/></sortState></autoFilter>",
+    ),
+    (
+      "範囲を A3:C9 に狭めると、外を指す条件だけを除く",
+      "<autoFilter ref=\"A3:D9\"><sortState ref=\"A4:C9\"><sortCondition ref=\"B4:B9\"/><sortCondition ref=\"D4:D9\"/></sortState></autoFilter>",
+      Some("A3:C9"),
+      [],
+      "<autoFilter ref=\"A3:C9\"><sortState ref=\"A4:C9\"><sortCondition ref=\"B4:B9\"/></sortState></autoFilter>",
+    ),
+  ]
+  let failed : Array[String] = []
+  for c in cases {
+    let book = @xlsx.Book::open(@testbook.build(merged_parts(c.1)))
+    let calc = @calc.Calc::new(book.workbook, today=0)
+    if c.2 is Some(r) {
+      let af = book.workbook.sheets()[0].auto_filter().unwrap()
+      calc.set_auto_filter("S", Some({ ..af, range: rng(r), })).unwrap()
+      |> ignore
+    }
+    for e in c.3 {
+      book.check_line_edit("S", e)
+      calc.edit_lines("S", e).unwrap() |> ignore
+    }
+    let saved = book.save() catch {
+      e => {
+        failed.push("\{c.0}: \{e}")
+        continue
+      }
+    }
+    let xml = unzip(saved).get("xl/worksheets/sheet1.xml").unwrap()
+    if !xml.contains(c.4) {
+      failed.push("\{c.0}: \{xml}")
+    }
+  }
+  assert_eq(failed, [])
+}
+
+///|
+test "絞り込みの条件だけを変えた保存でも、開いたときからフィルターの外を指していた並べ替えの条件を除く" {
+  let book = @xlsx.Book::open(
+    @testbook.build(
+      merged_parts(
+        "<autoFilter ref=\"A3:D9\"><filterColumn colId=\"0\"><filters><filter val=\"1\"/></filters></filterColumn>" +
+        "<sortState ref=\"A4:F12\"><sortCondition ref=\"B4:B12\"/></sortState></autoFilter>",
+      ),
+    ),
+  )
+  let calc = @calc.Calc::new(book.workbook, today=0)
+  let af = book.workbook.sheets()[0].auto_filter().unwrap()
+  calc.set_auto_filter("S", Some({ ..af, columns: [], })).unwrap() |> ignore
+  let xml = unzip(book.save()).get("xl/worksheets/sheet1.xml").unwrap()
+  assert_true(xml.contains("<autoFilter ref=\"A3:D9\"></autoFilter>"), msg=xml)
+}
+
+///|
+test "シートの直下の sortState は、行と列の編集でずらし、割る帯の編集は確かめで断る" {
+  let sorted = "<sortState ref=\"A4:D9\"><sortCondition ref=\"B4:B9\"/><sortCondition descending=\"1\" ref=\"C4:C9\"/></sortState>"
+  // (名前, 行と列の編集, 保存した部品に (文字, 含むか)（Ok）か、確かめで断る文（Err）)
+  let cases : Array[
+    (String, Array[@core.LineEdit], Result[(String, Bool), String]),
+  ] = [
+    (
+      "上に行を挿入",
+      [Insert(axis=Rows, at=0, count=1, across=Whole)],
+      Ok(
+        (
+          "<sortState ref=\"A5:D10\"><sortCondition ref=\"B5:B10\"/><sortCondition descending=\"1\" ref=\"C5:C10\"/></sortState>",
+          true,
+        ),
+      ),
+    ),
+    (
+      "範囲の最初の行（4 行目）に挿入すると、足した行は範囲の外",
+      [Insert(axis=Rows, at=3, count=1, across=Whole)],
+      Ok(
+        (
+          "<sortState ref=\"A5:D10\"><sortCondition ref=\"B5:B10\"/><sortCondition descending=\"1\" ref=\"C5:C10\"/></sortState>",
+          true,
+        ),
+      ),
+    ),
+    (
+      "条件の列 B を削除",
+      [Delete(axis=Cols, at=1, count=1, across=Whole)],
+      Ok(
+        (
+          "<sortState ref=\"A4:C9\"><sortCondition descending=\"1\" ref=\"B4:B9\"/></sortState>",
+          true,
+        ),
+      ),
+    ),
+    (
+      "条件の列 B と C を削除すると要素を除く",
+      [Delete(axis=Cols, at=1, count=2, across=Whole)],
+      Ok(("<sortState", false)),
+    ),
+    (
+      "離れた所への挿入は元の文字のまま",
+      [Insert(axis=Rows, at=30, count=1, across=Whole)],
+      Ok((sorted, true)),
+    ),
+    (
+      "範囲をすっぽり含む帯の挿入は、範囲を伸ばす",
+      [Insert(axis=Rows, at=5, count=1, across=Band(first=0, last=3))],
+      Ok(
+        (
+          "<sortState ref=\"A4:D10\"><sortCondition ref=\"B4:B10\"/><sortCondition descending=\"1\" ref=\"C4:C10\"/></sortState>",
+          true,
+        ),
+      ),
+    ),
+    (
+      "範囲を割る列の帯の挿入は断る",
+      [Insert(axis=Cols, at=2, count=1, across=Band(first=5, last=5))],
+      Err(
+        "xlsx: xl/worksheets/sheet1.xml: the edit splits the sort state A4:D9",
+      ),
+    ),
+    (
+      "範囲を割る帯の削除は断る",
+      [Delete(axis=Rows, at=5, count=1, across=Band(first=1, last=1))],
+      Err(
+        "xlsx: xl/worksheets/sheet1.xml: the edit splits the sort state A4:D9",
+      ),
+    ),
+    (
+      "範囲を割る帯の挿入は断る",
+      [Insert(axis=Rows, at=5, count=1, across=Band(first=1, last=1))],
+      Err(
+        "xlsx: xl/worksheets/sheet1.xml: the edit splits the sort state A4:D9",
+      ),
+    ),
+    (
+      "上に 10 行足した後、開いたときの位置では割らずずれた位置で割る帯の挿入は断る",
+      [
+        Insert(axis=Rows, at=0, count=10, across=Whole),
+        Insert(axis=Rows, at=14, count=1, across=Band(first=1, last=1)),
+      ],
+      Err(
+        "xlsx: xl/worksheets/sheet1.xml: the edit splits the sort state A14:D19",
+      ),
+    ),
+    (
+      "前の編集でずれた範囲を割る帯の挿入も断る",
+      [
+        Insert(axis=Rows, at=0, count=1, across=Whole),
+        Insert(axis=Rows, at=5, count=1, across=Band(first=1, last=1)),
+      ],
+      Err(
+        "xlsx: xl/worksheets/sheet1.xml: the edit splits the sort state A5:D10",
+      ),
+    ),
+  ]
+  let failed : Array[String] = []
+  for c in cases {
+    let book = @xlsx.Book::open(@testbook.build(merged_parts(sorted)))
+    let calc = @calc.Calc::new(book.workbook, today=0)
+    let refused = for e in c.1 {
+      let r = try book.check_line_edit("S", e) catch {
+        err => Some("\{err}")
+      } noraise {
+        _ => None
+      }
+      if r is Some(_) {
+        break r
+      }
+      calc.edit_lines("S", e).unwrap() |> ignore
+    } nobreak {
+      None
+    }
+    match (c.2, refused) {
+      (Err(want), Some(got)) => if got != want { failed.push("\{c.0}: \{got}") }
+      (Err(_), None) => failed.push("\{c.0}: 断らなかった")
+      (Ok(_), Some(got)) => failed.push("\{c.0}: \{got}")
+      (Ok((want, contains)), None) => {
+        let saved = book.save() catch {
+          e => {
+            failed.push("\{c.0}: \{e}")
+            continue
+          }
+        }
+        let xml = unzip(saved).get("xl/worksheets/sheet1.xml").unwrap()
+        (@xml.parse(xml) |> ignore) catch {
+          e => {
+            failed.push(
+              "\{c.0}: 保存した部品が XML として読めない: \{e}",
+            )
+            continue
+          }
+        }
+        if xml.contains(want) != contains {
+          failed.push("\{c.0}: \{xml}")
+        }
+      }
+    }
+  }
+  assert_eq(failed, [])
+}
+
+///|
+test "シートの直下の sortState に掛かる範囲の移動は、前の行の編集でずれた位置で断り、掛からない移動と並べ替えは通す" {
+  let sorted = "<sortState ref=\"A4:D9\"><sortCondition ref=\"B4:B9\"/></sortState>"
+  let above10 : @core.LineEdit = Insert(axis=Rows, at=0, count=10, across=Whole)
+  // (名前, 先に当てる行の編集, 移動（Ok）か並べ替え（Err）, 断る文（None なら通す）)
+  let cases : Array[
+    (
+      String,
+      Array[@core.LineEdit],
+      Result[@core.RangeMove, @core.RowOrder],
+      String?,
+    ),
+  ] = [
+    (
+      "範囲に掛かる移動",
+      [],
+      Ok(range_move("S", "B5", "S", "J1")),
+      Some("the sort state at A4:D9 would not move with the cells"),
+    ),
+    (
+      "範囲に移す移動",
+      [],
+      Ok(range_move("S", "J1", "S", "C6")),
+      Some("the sort state at A4:D9 would not move with the cells"),
+    ),
+    ("掛からない移動", [], Ok(range_move("S", "J1", "S", "K2")), None),
+    (
+      "上に 10 行足した後、ずれた範囲に掛かる移動",
+      [above10],
+      Ok(range_move("S", "B15", "S", "J1")),
+      Some("the sort state at A14:D19 would not move with the cells"),
+    ),
+    (
+      "上に 10 行足した後、開いたときの位置だけに掛かる移動",
+      [above10],
+      Ok(range_move("S", "B5", "S", "J1")),
+      None,
+    ),
+    // 並べ替えは sortState を書き直さない（受け入れた食い違い。check_sort の FIXME）
+    (
+      "範囲の並べ替え",
+      [],
+      Err(row_order("S", "A4:D9", [9, 8, 7, 6, 5, 4])),
+      None,
+    ),
+  ]
+  let failed : Array[String] = []
+  for c in cases {
+    let book = @xlsx.Book::open(@testbook.build(merged_parts(sorted)))
+    let calc = @calc.Calc::new(book.workbook, today=0)
+    for e in c.1 {
+      book.check_line_edit("S", e)
+      calc.edit_lines("S", e).unwrap() |> ignore
+    }
+    let got = try {
+      match c.2 {
+        Ok(m) => book.check_move(m)
+        Err(o) => book.check_sort(o)
+      }
+    } catch {
+      e => Some("\{e}")
+    } noraise {
+      _ => None
+    }
+    let ok = match (c.3, got) {
+      (None, None) => true
+      (Some(want), Some(g)) => g.contains(want)
+      _ => false
+    }
+    if !ok {
+      failed.push("\{c.0}: \{got.unwrap_or("通った")}")
+    }
+  }
+  assert_eq(failed, [])
+}
+
+///|
+test "シートの直下の sortState に掛かる削除は元に戻せないと返し、ref の読めない sortState は行の編集を断る" {
+  let sorted = "<sortState ref=\"A4:D9\"><sortCondition ref=\"B4:B9\"/></sortState>"
+  let book = @xlsx.Book::open(@testbook.build(merged_parts(sorted)))
+  assert_eq(
+    book.line_delete_loses("S", Delete(axis=Cols, at=1, count=1, across=Whole)),
+    Some("消す列に並べ替えの状態（A4:D9）が掛かる"),
+  )
+  assert_eq(
+    book.line_delete_loses("S", Delete(axis=Rows, at=20, count=1, across=Whole)),
+    None,
+  )
+  // 上に 10 行足した後は、並べ替えの範囲は A14:D19 にある
+  let calc = @calc.Calc::new(book.workbook, today=0)
+  calc.edit_lines("S", Insert(axis=Rows, at=0, count=10, across=Whole)).unwrap()
+  |> ignore
+  assert_eq(
+    book.line_delete_loses("S", Delete(axis=Rows, at=4, count=1, across=Whole)),
+    None,
+  )
+  assert_eq(
+    book.line_delete_loses("S", Delete(axis=Rows, at=14, count=1, across=Whole)),
+    Some("消す行に並べ替えの状態（A14:D19）が掛かる"),
+  )
+  // (名前, 部品の sortState)
+  let broken : Array[(String, String)] = [
+    (
+      "sortState の ref が読めない", "<sortState ref=\"x\"><sortCondition ref=\"B4:B9\"/></sortState>",
+    ),
+    (
+      "sortCondition の ref が無い", "<sortState ref=\"A4:D9\"><sortCondition/></sortState>",
+    ),
+  ]
+  let failed : Array[String] = []
+  for c in broken {
+    let book = @xlsx.Book::open(@testbook.build(merged_parts(c.1)))
+    let got = try
+      book.check_line_edit("S", Insert(axis=Rows, at=0, count=1, across=Whole))
+    catch {
+      e => "\{e}"
+    } noraise {
+      _ => "通った"
+    }
+    if !got.contains("without a readable ref") {
+      failed.push("\{c.0}: \{got}")
+    }
+  }
+  assert_eq(failed, [])
 }
