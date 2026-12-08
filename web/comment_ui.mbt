@@ -8,13 +8,13 @@ fn comment_around(app : App) -> Around? {
   guard app.sheet is Some(sv) else { return None }
   let m = app.range(sv)
   Some({
-    names: app.names,
+    names: app.tabs.names,
     sheet: sv.name,
     at: app.sel.cursor,
     range: { start: { row: m.r0, col: m.c0, }, end: { row: m.r1, col: m.c1, }, },
     today: today_iso(),
     connected: app.conn_error == "",
-    file: app.file,
+    file: app.book.file,
   })
 }
 
@@ -208,7 +208,7 @@ fn open_comment(app : App, id : String) -> Unit {
   match app.sheet {
     Some(sv) if sv.name == c.sheet => select_range(app, c.range)
     _ =>
-      match app.names.search(c.sheet) {
+      match app.tabs.names.search(c.sheet) {
         Some(k) => {
           app.select_after_open = Some({ sel: c.range, flash: None, })
           open_sheet(app, k)

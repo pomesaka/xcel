@@ -14,7 +14,7 @@ fn copy_selection(app : App, cut : Bool) -> Bool {
   show_errors(app)
   app.clip_seq += 1
   let clip : Clip = {
-    path: app.path,
+    path: app.book.path,
     sheet: sv.name,
     range: m,
     cut,
@@ -60,7 +60,7 @@ fn paste_clipboard(app : App, html : String, text : String) -> Bool {
   }
   app.edit_error = ""
   show_errors(app)
-  match paste_kind(clip, app.path, app.clip, app.client) {
+  match paste_kind(clip, app.book.path, app.clip, app.client) {
     Refuse(why) => {
       app.edit_error = why
       show_errors(app)
@@ -188,12 +188,8 @@ fn paste_source(
   let writes = paste_writes(
     src,
     area,
-    if app.date1904 {
-      Date1904
-    } else {
-      Date1900
-    },
-    today=app.today,
+    app.book.date_system(),
+    today=app.book.today,
   ).filter(w => !in_merge_body(sv.merges, w.at))
   let body : @view.SetBody = {
     sheet: sv.name,

@@ -249,12 +249,8 @@ fn load_input(app : App) -> Unit {
         format: FormatState::of_reply(j),
         rule: CellRule::of_json(
           field(j, "validation"),
-          if app.date1904 {
-            Date1904
-          } else {
-            Date1900
-          },
-          today=app.today,
+          app.book.date_system(),
+          today=app.book.today,
         ),
       }
     } else {
@@ -359,8 +355,8 @@ fn commit(app : App, dr : Int32, dc : Int32) -> Unit {
   end_edit(app)
   let input = @view.parse_input(
     text,
-    date_system=if app.date1904 { Date1904 } else { Date1900 },
-    today=app.today,
+    date_system=app.book.date_system(),
+    today=app.book.today,
   )
   if check {
     check_then_write(app, sv.name, at, text, input, clash?)
@@ -482,7 +478,7 @@ fn fit_of_entry(
   guard fit_text(
       entry,
       flags,
-      app.can_format,
+      app.book.can_format,
       merge_at(sv.merges, at.row, at.col) is Some(_),
       current,
     )
