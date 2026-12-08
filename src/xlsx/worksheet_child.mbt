@@ -617,62 +617,67 @@ fn WorksheetChild::note_facts(
   src : Src,
   acc : FactsAcc,
 ) -> Unit raise XlsxError {
-  if self.lines() is Placed(p) {
-    acc.placed.push((p, c))
-    return
-  }
   let text = () => src.slice(c.span.start, c.span.end)
-  match self {
-    Hyperlinks => acc.hyperlinks.append(attr_refs(text()))
-    ExtLst => acc.ext_lists.push(text())
-    // ref の読めない sortState は、保存の shift_sort_state が断るので、確かめでも同じに断る。rows に入れるので、範囲の
-    // 移動と並べ替えも断る（並べ替えは sortState を書き直さないが、決まりに合わない部品なので広く断る）
-    SortState => {
-      let e = element_of(part, text())
-      for el in [e, ..e.elements().filter(x => named(x, "sortCondition"))] {
-        match el.attr("ref").bind(x => @core.Range::parse(x)) {
-          Some(r) => acc.sort_state_refs.push(r)
-          None =>
-            acc.sort_refused = Some(
-              fail(part, "<sortState> has an element without a readable ref"),
-            )
+  match self.lines() {
+    Placed(p) => acc.placed.push((p, c))
+    NoShift | Replayed(_) | Refused =>
+      // Drawing、LegacyDrawing、TableParts は lines() が Placed なので、この腕に来ない。lines() を Placed でなくしたら、
+      // 関係の先の部品は read_placed が読まなくなり、ここで集めるものも無い
+      match self {
+        Hyperlinks => acc.hyperlinks.append(attr_refs(text()))
+        ExtLst => acc.ext_lists.push(text())
+        // ref の読めない sortState は、保存の shift_sort_state が断るので、確かめでも同じに断る。rows に入れるので、範囲の
+        // 移動と並べ替えも断る（並べ替えは sortState を書き直さないが、決まりに合わない部品なので広く断る）
+        SortState => {
+          let e = element_of(part, text())
+          for el in [e, ..e.elements().filter(x => named(x, "sortCondition"))] {
+            match el.attr("ref").bind(x => @core.Range::parse(x)) {
+              Some(r) => acc.sort_state_refs.push(r)
+              None =>
+                acc.sort_refused = Some(
+                  fail(
+                    part, "<sortState> has an element without a readable ref",
+                  ),
+                )
+            }
+          }
         }
+        SheetPr
+        | Dimension
+        | SheetViews
+        | SheetFormatPr
+        | Cols
+        | SheetData
+        | SheetCalcPr
+        | SheetProtection
+        | ProtectedRanges
+        | Scenarios
+        | AutoFilter
+        | DataConsolidate
+        | CustomSheetViews
+        | MergeCells
+        | PhoneticPr
+        | ConditionalFormatting
+        | DataValidations
+        | PrintOptions
+        | PageMargins
+        | PageSetup
+        | HeaderFooter
+        | RowBreaks
+        | ColBreaks
+        | CustomProperties
+        | CellWatches
+        | IgnoredErrors
+        | SmartTags
+        | LegacyDrawingHF
+        | DrawingHF
+        | Picture
+        | OleObjects
+        | Controls
+        | WebPublishItems
+        | Drawing
+        | LegacyDrawing
+        | TableParts => ()
       }
-    }
-    // lines() が Placed の子。頭で acc.placed に積んで返すので、ここには届かない
-    Drawing | LegacyDrawing | TableParts => ()
-    SheetPr
-    | Dimension
-    | SheetViews
-    | SheetFormatPr
-    | Cols
-    | SheetData
-    | SheetCalcPr
-    | SheetProtection
-    | ProtectedRanges
-    | Scenarios
-    | AutoFilter
-    | DataConsolidate
-    | CustomSheetViews
-    | MergeCells
-    | PhoneticPr
-    | ConditionalFormatting
-    | DataValidations
-    | PrintOptions
-    | PageMargins
-    | PageSetup
-    | HeaderFooter
-    | RowBreaks
-    | ColBreaks
-    | CustomProperties
-    | CellWatches
-    | IgnoredErrors
-    | SmartTags
-    | LegacyDrawingHF
-    | DrawingHF
-    | Picture
-    | OleObjects
-    | Controls
-    | WebPublishItems => ()
   }
 }
