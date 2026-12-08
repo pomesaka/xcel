@@ -597,7 +597,11 @@ test "undo_delete: 削除で消えたか縮んだコメントを、元の範囲�
     guard c.1 is Delete(axis~, at~, count~, across=Whole) else {
       fail("case \{i}")
     }
-    let restored = cs.undo_delete(d, Insert(axis~, at~, count~, across=Whole))
+    let restored = cs.undo_delete(
+      d,
+      Insert(axis~, at~, count~, across=Whole),
+      saved_since=false,
+    )
     assert_eq(restored, c.3, msg="case \{i}")
     assert_eq(listed(cs), before, msg="case \{i}")
   }
@@ -626,12 +630,21 @@ test "undo_delete: 削除の後に動かしたコメントの範囲は戻さず�
   )
   // c2 は E1 に動いてから消えた。先に c2 の削除を戻してから、c1 と c3 の削除を戻す
   assert_eq(
-    cs.undo_delete(d2, Insert(axis=Cols, at=4, count=1, across=Whole)),
+    cs.undo_delete(
+      d2,
+      Insert(axis=Cols, at=4, count=1, across=Whole),
+      saved_since=false,
+    ),
     ["c2"],
   )
-  assert_eq(cs.undo_delete(d, Insert(axis=Rows, at=3, count=1, across=Whole)), [
-    "c1", "c3",
-  ])
+  assert_eq(
+    cs.undo_delete(
+      d,
+      Insert(axis=Rows, at=3, count=1, across=Whole),
+      saved_since=false,
+    ),
+    ["c1", "c3"],
+  )
   assert_eq(listed(cs), [
     ("c1", "タスク", "B3:C5", 3),
     ("c2", "一覧", "E1", 1),
@@ -651,9 +664,14 @@ test "undo_delete: 削除の後に動かしたコメントの範囲は戻さず�
       to: range("B7").start,
     }),
   )
-  assert_eq(cs.undo_delete(d, Insert(axis=Rows, at=3, count=1, across=Whole)), [
-    "c3",
-  ])
+  assert_eq(
+    cs.undo_delete(
+      d,
+      Insert(axis=Rows, at=3, count=1, across=Whole),
+      saved_since=false,
+    ),
+    ["c3"],
+  )
   assert_eq(cs.get("c1").map(c => c.range.to_a1()), Some("B8:C9"))
 }
 
@@ -664,7 +682,7 @@ test "undo_delete: 戻したディスクのコメントは、保存の前も後�
   // 保存しないで戻す: ディスクの xlsx にはまだその行がある
   let cs = on_disk("S")
   let (_, d) = cs.delete_lines("S", del)
-  let _ = cs.undo_delete(d, ins)
+  let _ = cs.undo_delete(d, ins, saved_since=false)
   assert_eq(
     file_places(cs, [del, ins].map(e => @core.BookEdit::Lines("S", e))),
     [("c1", "S", "A1")],
@@ -673,7 +691,7 @@ test "undo_delete: 戻したディスクのコメントは、保存の前も後�
   let cs = on_disk("S")
   let (_, d) = cs.delete_lines("S", del)
   cs.saved([][:])
-  let _ = cs.undo_delete(d, ins)
+  let _ = cs.undo_delete(d, ins, saved_since=true)
   assert_eq(cs.get("c1").map(c => c.range.to_a1()), Some("A1"))
   let file = @comment.Comments::parse(
     cs.to_file_json([@core.BookEdit::Lines("S", ins)][:]).stringify(),
@@ -960,7 +978,7 @@ test "返事の変えた範囲: 削除を元に戻すと、落ちたか縮んだ
   let ins : @core.LineEdit = Insert(axis=Rows, at=1, count=4, across=Whole)
   let (_, d) = cs.delete_lines("T", del)
   assert_eq(changed_of(cs), ["S!D6:D8"])
-  let _ = cs.undo_delete(d, ins)
+  let _ = cs.undo_delete(d, ins, saved_since=false)
   assert_eq(changed_of(cs), ["S!D6:D8", "T!B2", "T!C5:D5"])
   // 削除の後にほかの編集で変わった並びは戻さない（足した行の分だけずれる）
   let cs = with_changed()
@@ -969,7 +987,11 @@ test "返事の変えた範囲: 削除を元に戻すと、落ちたか縮んだ
     Delete(axis=Cols, at=3, count=1, across=Whole),
   )
   let _ = cs.edit_lines("T", Insert(axis=Rows, at=0, count=1, across=Whole))
-  let _ = cs.undo_delete(d, Insert(axis=Cols, at=3, count=1, across=Whole))
+  let _ = cs.undo_delete(
+    d,
+    Insert(axis=Cols, at=3, count=1, across=Whole),
+    saved_since=false,
+  )
   assert_eq(changed_of(cs), ["S!D6:D8", "T!B3", "T!C6"])
 }
 
@@ -982,7 +1004,11 @@ test "返事の変えた範囲: 1 行の削除と元に戻すは、どの行で�
       "T",
       Delete(axis=Rows, at~, count=1, across=Whole),
     )
-    let _ = cs.undo_delete(d, Insert(axis=Rows, at~, count=1, across=Whole))
+    let _ = cs.undo_delete(
+      d,
+      Insert(axis=Rows, at~, count=1, across=Whole),
+      saved_since=false,
+    )
     assert_eq((at, cs.to_json()), (at, before))
   }
 }
@@ -1024,7 +1050,11 @@ test "返事の変えた範囲: 削除と元に戻すの間に保存しても、
     Delete(axis=Rows, at=1, count=4, across=Whole),
   )
   cs.saved([][:])
-  let _ = cs.undo_delete(d, Insert(axis=Rows, at=1, count=4, across=Whole))
+  let _ = cs.undo_delete(
+    d,
+    Insert(axis=Rows, at=1, count=4, across=Whole),
+    saved_since=true,
+  )
   assert_eq(changed_of(cs), ["S!D6:D8", "T!B2", "T!C5:D5"])
 }
 
@@ -1116,7 +1146,7 @@ test "apply_with_undo は、行か列の削除と範囲の移動にだけ控え�
   let (shift, d) = cs.apply_with_undo(Lines("タスク", del))
   assert_eq(shift.removed, ["c3"])
   guard d is Some(Deleted(d)) else { fail("削除の控えが無い") }
-  cs.undo_delete(d, ins) |> ignore
+  cs.undo_delete(d, ins, saved_since=false) |> ignore
   assert_eq(listed(cs), before)
 }
 
@@ -1271,7 +1301,7 @@ test "undo_delete の後にファイルへ書く返事の変えた範囲は、�
     if saved_after {
       cs.saved([][:])
     }
-    cs.undo_delete(d, ins) |> ignore
+    cs.undo_delete(d, ins, saved_since=saved_after) |> ignore
     let unsaved : Array[@core.BookEdit] = if saved_after {
       [Lines("S", ins)]
     } else {
@@ -1337,4 +1367,69 @@ test "undo_move は、別のシートへの移動でも、移動の前から先�
     "S!A1", "T!E1", "S!E1", "S!B2",
   ])
   assert_eq(moved, ["c1", "c4"])
+}
+
+///|
+/// 保存していない行の削除で消えた返事の変えた範囲は、保存するまでディスクの番地でファイルに書く（コメントの gone と
+/// 同じ）。ディスクの xlsx にはまだその行があるので、保存の前に起動し直しても戻る。保存すれば書かない。
+test "to_file_json: 保存していない削除で消えた返事の変えた範囲は、保存するまでディスクの番地で書く" {
+  let del : @core.LineEdit = Delete(axis=Rows, at=2, count=1, across=Whole)
+  let cs = @comment.Comments::new()
+  let id = cs.add(sheet="S", range=range("A1"), text="x", at="t").id
+  let _ = cs.say(
+    id,
+    Claude(at="t", text="直した", changed=[
+      @comment.ChangedRange::new("S", range("A2")),
+      @comment.ChangedRange::new("S", range("A3")),
+      @comment.ChangedRange::new("S", range("A5")),
+    ]),
+  )
+  cs.saved([][:])
+  cs.apply(Lines("S", del)) |> ignore
+  let unsaved : Array[@core.BookEdit] = [Lines("S", del)]
+  assert_eq(file_changed(cs, unsaved), ["S!A2", "S!A3", "S!A5"])
+  cs.saved([][:])
+  assert_eq(file_changed(cs, []), ["S!A2", "S!A4"])
+}
+
+///|
+/// 同じ返事の変えた範囲が、保存の前の 2 回の削除でそれぞれ消えても、ファイルには元の並びで書く。
+test "to_file_json: 2 回の削除で消えた返事の変えた範囲も、元の並びで書く" {
+  let del : @core.LineEdit = Delete(axis=Rows, at=1, count=1, across=Whole)
+  let cs = @comment.Comments::new()
+  let id = cs.add(sheet="S", range=range("A1"), text="x", at="t").id
+  let _ = cs.say(
+    id,
+    Claude(at="t", text="直した", changed=[
+      @comment.ChangedRange::new("S", range("A2")),
+      @comment.ChangedRange::new("S", range("A3")),
+      @comment.ChangedRange::new("S", range("A4")),
+    ]),
+  )
+  cs.saved([][:])
+  cs.apply(Lines("S", del)) |> ignore
+  cs.apply(Lines("S", del)) |> ignore
+  assert_eq(file_changed(cs, [Lines("S", del), Lines("S", del)]), [
+    "S!A2", "S!A3", "S!A4",
+  ])
+}
+
+///|
+/// 範囲が全部消えたコメント（保存するまでファイルに残す）の、同じ削除で消えた返事の変えた範囲も、ディスクの番地で書く。
+test "to_file_json: 削除で消えたコメントの、同じ削除で消えた返事の変えた範囲も書く" {
+  let del : @core.LineEdit = Delete(axis=Rows, at=2, count=1, across=Whole)
+  let cs = @comment.Comments::new()
+  let id = cs.add(sheet="S", range=range("A3"), text="x", at="t").id
+  let _ = cs.say(
+    id,
+    Claude(at="t", text="直した", changed=[
+      @comment.ChangedRange::new("S", range("A3")),
+    ]),
+  )
+  cs.saved([][:])
+  cs.apply(Lines("S", del)) |> ignore
+  let unsaved : Array[@core.BookEdit] = [Lines("S", del)]
+  let back = @comment.Comments::parse(cs.to_file_json(unsaved[:]).stringify())
+  assert_eq(back.get("c1").map(c => c.range.to_a1()), Some("A3"))
+  assert_eq(file_changed(cs, unsaved), ["S!A3"])
 }
