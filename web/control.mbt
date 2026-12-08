@@ -745,11 +745,11 @@ fn revert_fitted(
 ) -> Unit {
   let plain = Step::Write({ ..w, fit: [], })
   let layout = app.shape.layout
-  let attach = (back : Step) => {
-    match back {
-      Write(b) if app.shape.fits(layout) => Write({ ..b, fit: w.fit, })
-      _ => back
-    }
+  // どの列に積むかは FitReverted::lists が決める
+  let settle = (o : FitReverted) => {
+    let (pushed, kept) = o.lists(w, layout, same=app.shape.fits(layout))
+    pushed.each(push)
+    kept.each(keep)
   }
   let heights = fn(r : Revert) {
     [(@view.Route::Size(Rows), fit_body(w.sheet, w.fit, r, layout).to_json())]
@@ -764,15 +764,12 @@ fn revert_fitted(
             app,
             SetApi,
             revert_request(plain),
-            back => push(attach(back)),
-            fn() {
-              keep(plain)
-              push(Lines(fit_line_step(w.sheet, w.fit, layout)))
-            },
+            back => settle(Both(back)),
+            fn() { settle(HeightsOnly) },
             note?,
           )
         },
-        fn() { keep(Write(w)) },
+        fn() { settle(Refused) },
         note?,
       )
     Redo => {
@@ -789,16 +786,16 @@ fn revert_fitted(
             app,
             heights(Redo),
             fn(_, _) {
-              push(attach(back))
+              settle(Both(back))
               app.notify(n => n.outcome(shown.val))
             },
             fn() {
-              push(back)
+              settle(ValueOnly(back))
               app.notify(n => n.outcome(join_notes([shown.val, n.refusal])))
             },
           )
         },
-        fn() { keep(Write(w)) },
+        fn() { settle(Refused) },
         note?,
         on_reply=_ => shown.val = app.notices.refusal,
       )

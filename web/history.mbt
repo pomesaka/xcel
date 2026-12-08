@@ -144,6 +144,42 @@ fn fit_body(
 }
 
 ///|
+/// 値と高さの 1 歩を 2 段で送った結果（元に戻すは高さから、やり直すは値から送る）。初めの送りが断られたら次は送らない。
+priv enum FitReverted {
+  /// 初めの送りが断られた
+  Refused
+  /// 元に戻すで、高さは戻り、値が断られた
+  HeightsOnly
+  /// やり直すで、値は書け、高さが断られた。値の返事から作った歩を持つ
+  ValueOnly(Step)
+  /// 両方が通った。値の返事から作った歩を持つ
+  Both(Step)
+}
+
+///|
+/// 送った結果から、反対の列に積む歩（push）と、元の列に戻す歩（keep）を決める。w は送った歩、layout は取り出したときの
+/// 番地の並びの版、same は今の並びがまだ layout と同じか（送っている間に行が動けば、fit の行の番号が古いので、
+/// 戻した値の歩に高さを付けない）。
+fn FitReverted::lists(
+  self : FitReverted,
+  w : WriteStep,
+  layout : Int32,
+  same~ : Bool,
+) -> (Array[Step], Array[Step]) {
+  match self {
+    Refused => ([], [Write(w)])
+    HeightsOnly =>
+      (
+        [Lines(fit_line_step(w.sheet, w.fit, layout))],
+        [Write({ ..w, fit: [], })],
+      )
+    ValueOnly(back) => ([back], [])
+    Both(Write(b)) if same => ([Write({ ..b, fit: w.fit, })], [])
+    Both(back) => ([back], [])
+  }
+}
+
+///|
 /// 値を戻せず高さだけを戻したときに、やり直すの列に積む高さだけの歩。layout は今の番地の並びの版。
 fn fit_line_step(
   sheet : String,
