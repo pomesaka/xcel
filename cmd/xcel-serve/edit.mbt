@@ -273,8 +273,8 @@ fn handle_set(
 ///|
 /// set で書かなかったセルの理由。now はそのセルの、人から見た今の中身（human_entry）。
 priv enum Skip {
-  /// 本文の expect と今の中身が違う
-  Changed(now~ : @view.Entry)
+  /// 本文の expect と今の中身が違う（読んだ後にほかが書いた）。返事の why は changed
+  NotExpected(now~ : @view.Entry)
   /// 元に戻す書式の style_expect と今の書式が違う（書いた後にほかが書式を替えた）。style_now は今の書式の番号
   StyleChanged(now~ : @view.Entry, style_now~ : Int32)
   /// 結合の左上でないセルに、空でない値か式を書こうとした
@@ -287,10 +287,10 @@ priv enum Skip {
 
 ///|
 /// skipped の 1 件の欄。`{"at", "why": "changed" | "merged" | "array" | "invalid", "now", "style_now"?, "merge"?, "owner"?, "message"?}`。
-/// 書式が違った StyleChanged も、値が違った Changed と同じ "changed" で、style_now の有る無しで分かれる。
+/// 書式が違った StyleChanged も、値が違った NotExpected と同じ "changed" で、style_now の有る無しで分かれる。
 fn Skip::fields(self : Skip, at : @core.CellRef) -> Map[String, Json] {
   let (why, now) = match self {
-    Changed(now~) | StyleChanged(now~, ..) => ("changed", now)
+    NotExpected(now~) | StyleChanged(now~, ..) => ("changed", now)
     Merged(now~, ..) => ("merged", now)
     InArray(now~, ..) => ("array", now)
     Rejected(now~, ..) => ("invalid", now)
@@ -301,7 +301,7 @@ fn Skip::fields(self : Skip, at : @core.CellRef) -> Map[String, Json] {
     "now": now.to_json(),
   }
   match self {
-    Changed(..) => ()
+    NotExpected(..) => ()
     StyleChanged(style_now~, ..) =>
       o["style_now"] = Json::number(style_now.to_double())
     Merged(merge~, ..) => o["merge"] = Json::string(merge.to_a1())
@@ -425,7 +425,7 @@ fn apply_set(
     let before = human_entry(state, sheet, w.at)
     let recorded = human_recorded(state, sheet, w.at)
     if w.expect is Some(e) && e != before {
-      skipped.push((w.at, Changed(now=before)))
+      skipped.push((w.at, NotExpected(now=before)))
       continue
     }
     // 中身の変わらない書き込み（空のセルを消す、F2 の後に Enter だけ）は、書かず、版も上げない。

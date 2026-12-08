@@ -51,6 +51,8 @@ pub struct Workbook {
   priv history : Array[BookEdit]
   /// 外部のブック。式の `[n]` の n 番目が n - 1 番目。外部のブックでない外部の参照は None（external.mbt）
   priv externals : Array[ExternalBook?]
+  /// 書き手（CellWriter）を渡したか。Workbook::claim_writer が 1 回だけ渡す
+  priv mut writer_claimed : Bool
 }
 
 ///|
@@ -62,6 +64,7 @@ pub fn Workbook::new() -> Workbook {
     date_system: Date1900,
     history: [],
     externals: [],
+    writer_claimed: false,
   }
 }
 
