@@ -85,8 +85,8 @@ priv enum SpillFate {
   /// こぼした値を空にする。持ち主は動いた先で計算し直してこぼし直す
   Carried(CellKey, @core.Range)
   /// 範囲の移動の先の範囲に、こぼした範囲を塞がれる持ち主（動かない）。こぼした値を空にして範囲を持ち主だけにし
-  /// （Calc::give_way）、計算し直す
-  Blocked(CellKey)
+  /// （Calc::give_way）、計算し直す。範囲は先の範囲（置いたセル。持ち主と同じシート）で、give_way はそこを消さない
+  Blocked(CellKey, @core.Range)
   /// セルが空いたか埋まった範囲。こぼしたい範囲が掛かる持ち主は塞がれ方が変わりうるので、依存を作り直した後に
   /// 引いて計算し直す（Calc::spills_over）
   Uncovered(String, @core.Range)
@@ -108,9 +108,12 @@ priv enum Recalc {
   Always
   /// 計算し直す式があるときだけ（シートの削除。サーバーが読む式だけを書き直していた形と同じ）
   IfSeeds
-  /// 計算しない（シートの追加と名前の変更は値を変えない）
+  /// 計算しない（シートの追加と名前の変更は、参照の先を変えない）
   Never
 }
+// FIXME: INDIRECT のように文字でシートを指す式は、シートの追加（その名前を指していた #REF! が読めるようになる）、
+// 名前の変更、削除で値が変わりうるのに、ここでは計算し直さない（IfSeeds の削除も、参照で指す式だけを拾う）。
+// cmd/xcel-serve/sheets.mbt の今の手順も同じ
 
 ///|
 /// 編集の前に控える、計算し直す式を決める材料。編集の種類ごとの違いはここで決め、Calc::finish はこれを読む。
@@ -159,7 +162,8 @@ pub fn Calc::apply(
   // 表に足したデータの行の計算列に式を書く。依存を作り直す前なので依存に入り、計算し直す。
   // 行の編集の書き換え（rewrites_for）は必ず shift を持つ。
   // 計算列を書く段は断らない（計画が同じ綴りを同じ読み方で先に読んで断る。tables_test で固めた）。
-  // FIXME: 計算列を書く段を EditPlan に入れ、commit を断らない形にする（公開の薄い関数を消すときに一緒に）
+  // FIXME: 計算列を書く段を EditPlan に入れ、commit を断らない形にする（公開の薄い関数を消すときに一緒に）。
+  // 下の Err には今は届かない。届けば、行の編集を当てて記録したまま、依存を作り直さずに返る
   let extra = []
   if edit is Lines(name, e) && rw.shift is Some(shift) {
     match self.book.fill_calculated_rows(name, e, shift) {
@@ -344,10 +348,12 @@ fn Calc::before(self : Calc, edit : @core.BookEdit) -> Before {
           a.range.overlaps(dest) &&
           !(mv.same_sheet() && mv.from.contains(a.owner.at)) &&
           !dest.contains(a.owner.at) {
-          spills.push(Blocked(a.owner))
+          spills.push(Blocked(a.owner, dest))
         }
       }
       spills.push(Uncovered(mv.from_sheet, mv.from))
+      // FIXME: 移動の readers の種は、外しても moves_test の結果が変わらない。値の変わった範囲（report.changed）を
+      // 新しい依存でたどる recalc_from が、同じ式を拾うと考えられる。要らないと確かめたら消す
       for r in [(mv.from_sheet, mv.from), (mv.to_sheet, dest)] {
         dependents_in_range(self.index, r.0, r.1, k => readers.add(k))
         dependents_in_range(self.dynamic_index, r.0, r.1, k => readers.add(k))
@@ -412,9 +418,9 @@ fn Calc::finish(
       Orphaned(sheet, r) | Carried({ sheet, .. }, r) =>
         each_cell(r, at => if !kept(sheet, at) { clear(sheet, at) })
       // 先の範囲に置いたセルが塞ぐ
-      Blocked(k) =>
+      Blocked(k, placed) =>
         if self.span_of(k) is Some(a) && self.sheets.get(a.sheet) is Some(s) {
-          self.give_way(s, a, at => kept(a.sheet, at), cleared)
+          self.give_way(s, a, at => placed.contains(at), cleared)
         }
       Uncovered(_, _) => ()
     }
@@ -480,7 +486,7 @@ fn Calc::finish(
     }
   }
   for fate in before.spills {
-    if fate is Blocked(k) {
+    if fate is Blocked(k, _) {
       seeds.add(k)
     }
   }
