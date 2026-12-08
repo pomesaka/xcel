@@ -27,10 +27,7 @@ priv struct Selection {
 ///|
 /// (r, c) の 1 つのセルを選ぶ（押す、矢印、開いた直後）。結合の中なら結合の左上にする。
 fn Selection::at(merges : Array[Merge], r : Int32, c : Int32) -> Selection {
-  let p : @core.CellRef = match merge_at(merges, r, c) {
-    Some(m) => { row: m.r0, col: m.c0, }
-    None => { row: r, col: c, }
-  }
+  let p = merge_origin(merges, { row: r, col: c, })
   { cursor: p, anchor: p, corner: p, tab_col: None, }
 }
 

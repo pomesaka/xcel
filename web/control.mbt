@@ -286,11 +286,7 @@ fn load_input(app : App) -> Unit {
     }
     app.input_ready = true
     if status == 200 {
-      app.note_sel = field(j, "note").map(n => {
-        // FIXME: メモの位置（NoteAt の at）が CellRef になったら、この組み直しを消す
-        at: (app.sel.cursor.row, app.sel.cursor.col),
-        note: n,
-      })
+      app.note_sel = field(j, "note").map(n => { at: app.sel.cursor, note: n, })
       set_google_source(google_label(field(j, "google")))
       app.format_now = FormatState::of_reply(j)
       render_format(app)

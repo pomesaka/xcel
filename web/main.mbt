@@ -147,7 +147,7 @@ priv struct App {
   /// 打つ先のセルの xlsx のメモ（/api/cell の note）。無ければ None（note_ui.mbt）
   mut note_sel : NoteAt?
   /// ポインタを載せているメモのあるセル。中身は届くまで None（note_ui.mbt）
-  mut note_hover : ((Int32, Int32), Json?)?
+  mut note_hover : (@core.CellRef, Json?)?
   /// 前に描いた札（中身と位置の文字）。同じなら DOM に書かない
   mut note_drawn : String
   /// ⌘A が値の続く範囲を聞いている間か（select_all.mbt）
@@ -839,7 +839,7 @@ fn draw_block(
     sv.rows,
     sv.cols,
     ms,
-    fn(r, c) { sv.cell(r, c).bind(d => d.borders) },
+    p => sv.cell(p.row, p.col).bind(d => d.borders),
     r0,
     r1,
     c0,

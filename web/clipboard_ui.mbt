@@ -83,7 +83,7 @@ fn paste_text(app : App, sv : SheetView, text : String, note? : String) -> Unit 
       app,
       sv,
       {
-        origin: (0, 0),
+        origin: { row: 0, col: 0, },
         rows: rows.map(r => r.map(t => Typed(t))),
         styles: false,
         shift: false,
@@ -137,7 +137,7 @@ fn paste_from_book(app : App, sv : SheetView, c : Clip, text : String) -> Unit {
     // 読んでいる間に別のシートを開いていたら、貼らない
     guard app.sheet is Some(now) && now.name == sv.name else { return }
     paste_source(app, now, {
-      origin: (c.range.r0, c.range.c0),
+      origin: c.range.top_left(),
       rows: cells,
       styles: true,
       shift: true,
