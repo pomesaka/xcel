@@ -1245,3 +1245,211 @@ test "絞り込みの条件だけを変えた保存でも、開いたときか�
   let xml = unzip(book.save()).get("xl/worksheets/sheet1.xml").unwrap()
   assert_true(xml.contains("<autoFilter ref=\"A3:D9\"></autoFilter>"), msg=xml)
 }
+
+///|
+test "シートの直下の sortState は、行と列の編集でずらし、割る帯の編集は確かめで断る" {
+  let sorted = "<sortState ref=\"A4:D9\"><sortCondition ref=\"B4:B9\"/><sortCondition descending=\"1\" ref=\"C4:C9\"/></sortState>"
+  // (名前, 行と列の編集, 保存した部品に (文字, 含むか)（Ok）か、確かめで断る文（Err）)
+  let cases : Array[
+    (String, Array[@core.LineEdit], Result[(String, Bool), String]),
+  ] = [
+    (
+      "上に行を挿入",
+      [Insert(axis=Rows, at=0, count=1, across=Whole)],
+      Ok(
+        (
+          "<sortState ref=\"A5:D10\"><sortCondition ref=\"B5:B10\"/><sortCondition descending=\"1\" ref=\"C5:C10\"/></sortState>",
+          true,
+        ),
+      ),
+    ),
+    (
+      "範囲の最初の行（4 行目）に挿入すると、足した行は範囲の外",
+      [Insert(axis=Rows, at=3, count=1, across=Whole)],
+      Ok(
+        (
+          "<sortState ref=\"A5:D10\"><sortCondition ref=\"B5:B10\"/><sortCondition descending=\"1\" ref=\"C5:C10\"/></sortState>",
+          true,
+        ),
+      ),
+    ),
+    (
+      "条件の列 B を削除",
+      [Delete(axis=Cols, at=1, count=1, across=Whole)],
+      Ok(
+        (
+          "<sortState ref=\"A4:C9\"><sortCondition descending=\"1\" ref=\"B4:B9\"/></sortState>",
+          true,
+        ),
+      ),
+    ),
+    (
+      "条件の列 B と C を削除すると要素を除く",
+      [Delete(axis=Cols, at=1, count=2, across=Whole)],
+      Ok(("<sortState", false)),
+    ),
+    (
+      "離れた所への挿入は元の文字のまま",
+      [Insert(axis=Rows, at=30, count=1, across=Whole)],
+      Ok((sorted, true)),
+    ),
+    (
+      "範囲をすっぽり含む帯の挿入は、範囲を伸ばす",
+      [Insert(axis=Rows, at=5, count=1, across=Band(first=0, last=3))],
+      Ok(
+        (
+          "<sortState ref=\"A4:D10\"><sortCondition ref=\"B4:B10\"/><sortCondition descending=\"1\" ref=\"C4:C10\"/></sortState>",
+          true,
+        ),
+      ),
+    ),
+    (
+      "範囲を割る列の帯の挿入は断る",
+      [Insert(axis=Cols, at=2, count=1, across=Band(first=5, last=5))],
+      Err(
+        "xlsx: xl/worksheets/sheet1.xml: the edit splits the sort state A4:D9",
+      ),
+    ),
+    (
+      "範囲を割る帯の削除は断る",
+      [Delete(axis=Rows, at=5, count=1, across=Band(first=1, last=1))],
+      Err(
+        "xlsx: xl/worksheets/sheet1.xml: the edit splits the sort state A4:D9",
+      ),
+    ),
+    (
+      "範囲を割る帯の挿入は断る",
+      [Insert(axis=Rows, at=5, count=1, across=Band(first=1, last=1))],
+      Err(
+        "xlsx: xl/worksheets/sheet1.xml: the edit splits the sort state A4:D9",
+      ),
+    ),
+    (
+      "前の編集でずれた範囲を割る帯の挿入も断る",
+      [
+        Insert(axis=Rows, at=0, count=1, across=Whole),
+        Insert(axis=Rows, at=5, count=1, across=Band(first=1, last=1)),
+      ],
+      Err(
+        "xlsx: xl/worksheets/sheet1.xml: the edit splits the sort state A5:D10",
+      ),
+    ),
+  ]
+  let failed : Array[String] = []
+  for c in cases {
+    let book = @xlsx.Book::open(@testbook.build(merged_parts(sorted)))
+    let calc = @calc.Calc::new(book.workbook, today=0)
+    let refused = for e in c.1 {
+      let r = try book.check_line_edit("S", e) catch {
+        err => Some("\{err}")
+      } noraise {
+        _ => None
+      }
+      if r is Some(_) {
+        break r
+      }
+      calc.edit_lines("S", e).unwrap() |> ignore
+    } nobreak {
+      None
+    }
+    match (c.2, refused) {
+      (Err(want), Some(got)) => if got != want { failed.push("\{c.0}: \{got}") }
+      (Err(_), None) => failed.push("\{c.0}: 断らなかった")
+      (Ok(_), Some(got)) => failed.push("\{c.0}: \{got}")
+      (Ok((want, contains)), None) => {
+        let saved = book.save() catch {
+          e => {
+            failed.push("\{c.0}: \{e}")
+            continue
+          }
+        }
+        let xml = unzip(saved).get("xl/worksheets/sheet1.xml").unwrap()
+        (@xml.parse(xml) |> ignore) catch {
+          e => {
+            failed.push(
+              "\{c.0}: 保存した部品が XML として読めない: \{e}",
+            )
+            continue
+          }
+        }
+        if xml.contains(want) != contains {
+          failed.push("\{c.0}: \{xml}")
+        }
+      }
+    }
+  }
+  assert_eq(failed, [])
+}
+
+///|
+test "シートの直下の sortState に掛かる範囲の移動は断り、掛からない移動と並べ替えは通す" {
+  let sorted = "<sortState ref=\"A4:D9\"><sortCondition ref=\"B4:B9\"/></sortState>"
+  // (名前, 移動（Ok）か並べ替え（Err）, 断るか)
+  let cases : Array[(String, Result[@core.RangeMove, @core.RowOrder], Bool)] = [
+    ("範囲に掛かる移動", Ok(range_move("S", "B5", "S", "J1")), true),
+    ("範囲に移す移動", Ok(range_move("S", "J1", "S", "C6")), true),
+    ("掛からない移動", Ok(range_move("S", "J1", "S", "K2")), false),
+    // 並べ替えは sortState を書き直さない（受け入れた食い違い。check_sort の FIXME）
+    (
+      "範囲の並べ替え",
+      Err(row_order("S", "A4:D9", [6, 5, 4, 3, 2, 1])),
+      false,
+    ),
+  ]
+  let failed : Array[String] = []
+  for c in cases {
+    let book = @xlsx.Book::open(@testbook.build(merged_parts(sorted)))
+    let refused = try {
+      match c.1 {
+        Ok(m) => book.check_move(m)
+        Err(o) => book.check_sort(o)
+      }
+    } catch {
+      e => "\{e}".contains("would not move with the cells")
+    } noraise {
+      _ => false
+    }
+    if refused != c.2 {
+      failed.push(c.0)
+    }
+  }
+  assert_eq(failed, [])
+}
+
+///|
+test "シートの直下の sortState に掛かる削除は元に戻せないと返し、ref の読めない sortState は行の編集を断る" {
+  let sorted = "<sortState ref=\"A4:D9\"><sortCondition ref=\"B4:B9\"/></sortState>"
+  let book = @xlsx.Book::open(@testbook.build(merged_parts(sorted)))
+  assert_eq(
+    book.line_delete_loses("S", Delete(axis=Cols, at=1, count=1, across=Whole)),
+    Some("消す列に並べ替えの状態（A4:D9）が掛かる"),
+  )
+  assert_eq(
+    book.line_delete_loses("S", Delete(axis=Rows, at=20, count=1, across=Whole)),
+    None,
+  )
+  // (名前, 部品の sortState)
+  let broken : Array[(String, String)] = [
+    (
+      "sortState の ref が読めない", "<sortState ref=\"x\"><sortCondition ref=\"B4:B9\"/></sortState>",
+    ),
+    (
+      "sortCondition の ref が無い", "<sortState ref=\"A4:D9\"><sortCondition/></sortState>",
+    ),
+  ]
+  let failed : Array[String] = []
+  for c in broken {
+    let book = @xlsx.Book::open(@testbook.build(merged_parts(c.1)))
+    let got = try
+      book.check_line_edit("S", Insert(axis=Rows, at=0, count=1, across=Whole))
+    catch {
+      e => "\{e}"
+    } noraise {
+      _ => "通った"
+    }
+    if !got.contains("without a readable ref") {
+      failed.push("\{c.0}: \{got}")
+    }
+  }
+  assert_eq(failed, [])
+}
