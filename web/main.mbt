@@ -253,10 +253,8 @@ priv struct App {
   /// コピーか切り取りをした範囲。点線で囲み、切り取りを 1 回だけ貼るのに使う
   mut clip : Clip?
   mut clip_seq : Int32
-  /// 開いている ▼ のメニュー
-  mut filter_menu : FilterMenu?
-  /// 開いている右クリックのメニュー（context_ui.mbt）
-  mut menu : OpenMenu?
+  /// 開いているメニュー（右クリックか ▼ のどちらか 1 つ。popup.mbt）
+  mut popup : Popup
   /// 検索と置換の面（find_ui.mbt）
   find : FindState
 }
@@ -1444,8 +1442,7 @@ fn main {
     select_after_open: None,
     reach: Map([]),
     clip: None,
-    filter_menu: None,
-    menu: None,
+    popup: Closed,
     clip_seq: 0,
     find: FindState::new(),
   }
@@ -1578,11 +1575,11 @@ fn main {
     )
     setup_find(fn(kind, arg) { on_find_event(app, kind, arg) })
     setup_filter_menu(fn(kind, arg) { on_filter_event(app, kind, arg) })
-    setup_context_menu(fn(x, y, cx, cy) { on_context(app, x, y, cx, cy) }, fn(
-      act,
-    ) {
-      on_menu_item(app, act)
-    })
+    setup_context_menu(
+      fn(x, y, cx, cy) { on_context(app, x, y, cx, cy) },
+      fn(act) { on_menu_item(app, act) },
+      fn() { app.popup = app.popup.line_dismissed() },
+    )
     load_comments(app)
     // URL の指定、ブックで選ばれていたシート（activeTab）、先頭の順に開く
     let start = match app.tabs.names.search(hash_param("s")) {

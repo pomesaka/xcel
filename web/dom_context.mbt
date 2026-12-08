@@ -3,12 +3,13 @@
 
 ///|
 /// 格子の右クリックを受ける。on_context(x, y) の x、y は格子の左上からの CSS ピクセル。真を返せばメニューを開いた。
-/// on_item(act) はメニューの項目を押した。Esc とメニューの外の mousedown で閉じる。
+/// on_item(act) はメニューの項目を押した（DOM はその前に閉じる）。Esc、Tab、メニューの外の mousedown で閉じたら on_close。
 extern "js" fn setup_context_menu(
   on_context : (Double, Double, Double, Double) -> Unit,
   on_item : (String) -> Unit,
+  on_close : () -> Unit,
 ) -> Unit =
-  #|(on_context, on_item) => {
+  #|(on_context, on_item, on_close) => {
   #|  const sc = document.getElementById("scroller"), m = document.getElementById("line-menu");
   #|  sc.addEventListener("contextmenu", (e) => {
   #|    const r = sc.getBoundingClientRect();
@@ -18,15 +19,16 @@ extern "js" fn setup_context_menu(
   #|    on_context(x, y, e.clientX, e.clientY);
   #|  });
   #|  const close = () => { m.hidden = true; document.getElementById("editor").focus({ preventScroll: true }); };
+  #|  const dismiss = () => { close(); on_close(); };
   #|  m.addEventListener("click", (e) => { const b = e.target.closest("[data-act]"); if (b) { close(); on_item(b.dataset.act); } });
   #|  m.addEventListener("keydown", (e) => {
   #|    const items = [...m.querySelectorAll("[data-act]")], i = items.indexOf(document.activeElement);
-  #|    if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(); }
+  #|    if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); dismiss(); }
   #|    else if (e.key === "ArrowDown") { e.preventDefault(); items[(i + 1) % items.length].focus(); }
   #|    else if (e.key === "ArrowUp") { e.preventDefault(); items[(i - 1 + items.length) % items.length].focus(); }
-  #|    else if (e.key === "Tab") { e.preventDefault(); close(); }
+  #|    else if (e.key === "Tab") { e.preventDefault(); dismiss(); }
   #|  });
-  #|  document.addEventListener("mousedown", (e) => { if (!m.hidden && !m.contains(e.target)) m.hidden = true; }, true);
+  #|  document.addEventListener("mousedown", (e) => { if (!m.hidden && !m.contains(e.target)) { m.hidden = true; on_close(); } }, true);
   #|}
 
 ///|
@@ -91,3 +93,8 @@ extern "js" fn ask_line_size(
   #|  d.showModal();
   #|  v.focus(); v.select();
   #|}
+
+///|
+/// 右クリックのメニューを、項目を押さずに閉じる（ほかのメニューを開くとき）。
+extern "js" fn hide_line_menu() -> Unit =
+  #|() => { document.getElementById("line-menu").hidden = true; }
