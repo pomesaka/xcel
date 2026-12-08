@@ -1,6 +1,6 @@
 ///|
 /// 書き込みの口の断り。status は HTTP の状態の番号。返事は `{"error": message}` に extra の欄を足した JSON（Refused::to_json）。
-/// extra は断りに添える欄で、今は結合の口の blocking（塞いでいるセル）だけが使う。
+/// extra は断りに添える欄で、今は結合を塞ぐ断り（refused_of_calc の MergeBlocked）の blocking（塞いでいるセル）だけが使う。
 priv struct Refused {
   status : Int32
   message : String
@@ -8,7 +8,7 @@ priv struct Refused {
 }
 
 ///|
-/// 添える欄の無い断り。断りはこれで組む（extra を足す結合の口だけが字面で組む）。
+/// 添える欄の無い断り。断りはこれで組む（extra を足す refused_of_calc の MergeBlocked だけが字面で組む）。
 fn refused(status : Int32, message : String) -> Refused {
   { status, message, extra: {}, }
 }
@@ -70,10 +70,51 @@ fn refused_of_model(e : @core.ModelError) -> Refused {
       )
     EmptyRanges => refused(400, "ranges が空")
     OutOfBounds(m) => refused(400, "範囲がシートの端の外: \{m}")
-    other =>
+    NoSheet(name) => refused(404, no_sheet_message(name))
+    OverlappingMerge(_, m) =>
       refused(
-        500,
-        "規則の編集が想定しない誤りで断られた: \{@debug.to_string(other)}",
+        409,
+        "既にある結合 \{m.to_a1()} と重なる。先に解除する",
       )
+    other => unexpected_refusal(@debug.to_string(other))
+  }
+}
+
+///|
+/// 口が想定しないモデルの断り。サーバーの誤りとして 500 にする。
+fn unexpected_refusal(what : String) -> Refused {
+  refused(500, "編集が想定しない誤りで断られた: \{what}")
+}
+
+///|
+/// 断る理由に並べる、結合を塞いでいるセルの数の上限。
+let merge_blocking_limit : Int32 = 20
+
+///|
+/// Calc が断った理由を、口の断りにする。結合を塞ぐもの（MergeBlocked）は 409 で、塞いでいるセルを blocking に
+/// 先頭から merge_blocking_limit 個まで添える。
+fn refused_of_calc(e : @calc.CalcError) -> Refused {
+  match e {
+    NoSheet(name) => refused(404, no_sheet_message(name))
+    Model(m) => refused_of_model(m)
+    MergeBlocked(b) => {
+      let why = match b.kind {
+        ArrayFormula =>
+          "配列数式かこぼれる式の範囲に掛かる（blocking は式の持ち主のセル）"
+        Filled =>
+          "左上のほかのセルに値か式がある。消してから結合する"
+      }
+      let cells = b.cells[:@cmp.minimum(b.cells.length(), merge_blocking_limit)]
+      {
+        status: 409,
+        message: why,
+        extra: {
+          "blocking": Json::array(
+            cells.iter().map(c => Json::string(c.to_a1())).collect(),
+          ),
+        },
+      }
+    }
+    PartOfArray(_) | KeptFilter(_) => unexpected_refusal(@debug.to_string(e))
   }
 }

@@ -235,3 +235,15 @@ test "セルの削除を元に戻しても、削除の後に帯の外へ書い�
     assert_eq(s.get(first).map(x => x.value), Some(Number(1.0)), msg=c.0)
   }
 }
+
+///|
+test "削除の控えの line_index は、その削除が line_edits の何番目か" {
+  let wb = @core.Workbook::new()
+  wb.add_sheet(edit_sheet()) |> ignore
+  let w = wb.setup_writer()
+  w.apply(Lines("S", ins(0, 1)), keep_all).unwrap() |> ignore
+  w.apply(Sheet(Add(name="T")), keep_all).unwrap() |> ignore
+  let d = w.delete_lines("S", del(2, 1), keep_formulas).unwrap().1.unwrap()
+  assert_eq(d.line_index(), 1)
+  assert_eq(wb.line_edits()[d.line_index()], ("S", del(2, 1)))
+}

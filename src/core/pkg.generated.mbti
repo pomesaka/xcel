@@ -323,6 +323,7 @@ pub(all) struct CfRule {
 pub struct CheckedPatch {
   // private fields
 }
+pub fn CheckedPatch::none() -> Self
 
 #derive(Eq, @debug.Debug)
 pub(all) enum CmpOp {
@@ -454,6 +455,7 @@ pub(all) struct DefinedName {
 
 type DeletedLines
 pub fn DeletedLines::formulas(Self) -> Array[RewrittenFormula]
+pub fn DeletedLines::line_index(Self) -> Int32
 pub fn DeletedLines::restoring_edit(Self) -> LineEdit
 pub fn DeletedLines::sheet(Self) -> String
 
@@ -479,7 +481,6 @@ pub(all) struct EditReport {
   moved : Array[(String, CellRef)]
   changed : Array[(String, Range)]
   names : NamesChange
-  line_index : Int32?
 }
 pub fn EditReport::move_report(Self) -> MoveReport
 
