@@ -8,7 +8,7 @@
 /// base に並べた後の版を入れる。その後に行の編集か移動か並べ替えがあれば、それを元に戻すまで 409 で断る（番地がずれた後に逆の並びを当てない）。
 /// undo の返事の undo を送ると、やり直しになる。並べ替えと restore は 1 つの版で当てる。
 /// 番地のずれる編集なので、行の編集と同じく rows_version を上げ、並べ替えの前の base の書き込みを 409 で断る
-/// （並べ替えを元に戻した後なら通る。stale_base）。
+/// （並べ替えを元に戻した後なら通る。Edits::admit）。
 /// 断るとき（4xx）は何も変えない。
 fn handle_sort(
   state : State,
@@ -16,18 +16,13 @@ fn handle_sort(
   comments : @comment.Comments,
   body : String,
   writer~ : Writer,
-) -> Outcome {
-  let j = @json.parse(body) catch {
-    _ => return Unchanged(400, error_json("本文が JSON でない"))
+) -> Result[Outcome, Refused] {
+  let parse = j => @view.parse_sort_body(j)
+  let (req, fresh) = match admit_body(edits, body, parse, r => r.base) {
+    Ok(p) => p
+    Err(r) => return Err(r)
   }
-  let req = match @view.parse_sort_body(j) {
-    Ok(r) => r
-    Err(m) => return Unchanged(400, error_json(m))
-  }
-  match apply_sort(state, edits, comments, req, writer~) {
-    Ok(o) => o
-    Err(r) => Unchanged(r.status, error_json(r.message))
-  }
+  apply_sort(state, edits, comments, req, writer~, fresh)
 }
 
 ///|
@@ -37,13 +32,12 @@ fn apply_sort(
   edits : Edits,
   comments : @comment.Comments,
   req : @view.SortBody,
+  fresh : @version.Fresh,
   writer~ : Writer,
 ) -> Result[Outcome, Refused] {
-  if check_base(edits, req.base) is Some(r) {
-    return Err(r)
-  }
-  guard state.book.sheet(req.sheet) is Some(sheet) else {
-    return Err({ status: 404, message: "シートが無い: " + req.sheet, })
+  let sheet = match state.sheet_named(req.sheet) {
+    Ok(s) => s
+    Err(r) => return Err(r)
   }
   let restore = match restore_on_book(state, req.restore) {
     Ok(r) => r
@@ -85,7 +79,7 @@ fn apply_sort(
       "circular": state.circular_json(),
       "undo": Json::null(),
     }
-    Ok(Unchanged(200, reply))
+    Ok(Unchanged(reply))
   }
   // 位置の変わる行が無ければ何も変えない。set と同じく版を上げない（ほかの書き手の base を古くしない）
   if order.is_identity() && req.restore.is_empty() {
@@ -123,7 +117,7 @@ fn apply_sort(
     Err(r) => return Err(r)
   }
   let undo = sort_undo(state, order, sorted)
-  let bumped = edits.version.bump()
+  let bumped = edits.version.bump(fresh)
   let version = bumped.version
   // 記録を変える前に、並べる範囲と書き換えた式のセルの記録を控える（元に戻すときに書き戻す）
   let records = edits.snapshot(
@@ -226,20 +220,26 @@ fn sort_undo(
 fn sort_refusal(m : @core.ModelError) -> Refused? {
   match m {
     SplitsArray(at, r) =>
-      Some({
-        status: 409,
-        message: "配列数式かこぼれた範囲 \{r.to_a1()}（\{at}）が並べる範囲に掛かるので断る",
-      })
+      Some(
+        refused(
+          409,
+          "配列数式かこぼれた範囲 \{r.to_a1()}（\{at}）が並べる範囲に掛かるので断る",
+        ),
+      )
     SplitsMerge(s, r) =>
-      Some({
-        status: 409,
-        message: "結合 \{s}!\{r.to_a1()} が並べる範囲に掛かるので断る",
-      })
+      Some(
+        refused(
+          409,
+          "結合 \{s}!\{r.to_a1()} が並べる範囲に掛かるので断る",
+        ),
+      )
     UnreadableFormula(at, f) =>
-      Some({
-        status: 409,
-        message: "式を読めないので、参照を書き換えられない: \{at} の =\{f}",
-      })
+      Some(
+        refused(
+          409,
+          "式を読めないので、参照を書き換えられない: \{at} の =\{f}",
+        ),
+      )
     // シートは EditStep::refused が 404 にする。ほかは並べ替えでは出ない（出たらサーバーの誤りで 500）
     OutOfBounds(_)
     | OverlappingMerge(_, _)

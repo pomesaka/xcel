@@ -5,7 +5,7 @@
 ///   読んだときと番地の並びが同じ（same_rows）でなければ断る（docs/requirements.md の「アドレスがずれる問題」）
 /// - same_rows: 番地が今と同じ並びだった、番地のずれる編集の版（起動したときの並びは 0）。番地のずれる編集で [その版] になり、
 ///   その編集が今の並びを作った編集の逆なら、逆にした編集の前の same_rows も足す（Edits::shifted）。base を受けるかを決める
-///   （stale_base）
+///   （Edits::admit）
 /// - shifts: 番地のずれる編集の控え。古いものから並び、KEPT_FOR_UNDO 件まで持つ。forgotten は捨てた控えの最後の版（無ければ 0）
 /// - pending: 人（x-xcel-client を名乗る画面）が書いたセルごとに、記録を消してから初めて書く直前の中身。xwb の pending と同じ考え方。
 ///   再計算で変わった下流のセルは記録しない（人が変えたのは書いたセルだけ）
@@ -233,13 +233,6 @@ fn pending_changes(
 }
 
 ///|
-/// 書き込みの失敗。status は HTTP の状態の番号。
-priv struct Refused {
-  status : Int32
-  message : String
-}
-
-///|
 /// POST /api/set の本文を読んで書く。変えたら Outcome::Changed を返し、event: change で流す。
 /// 流すときの data は返事と同じ。断るとき（4xx）は 1 つも書かない。
 fn handle_set(
@@ -247,27 +240,30 @@ fn handle_set(
   edits : Edits,
   body : String,
   writer~ : Writer,
-) -> Outcome {
-  let j = @json.parse(body) catch {
-    _ => return Unchanged(400, error_json("本文が JSON でない"))
-  }
+) -> Result[Outcome, Refused] {
   // キーで指したセルは、書く直前に番地に直す（読んだ後に行がずれても、今の行に当たる）
-  let j = match @view.resolve_keyed_cells(state.book, j) {
-    Ok(j) => j
-    Err(m) => return Unchanged(400, error_json(m))
+  let parse = j => {
+    @view.resolve_keyed_cells(state.book, j).bind(parse_set_request)
   }
-  let req = match parse_set_request(j) {
-    Ok(r) => r
-    Err(m) => return Unchanged(400, error_json(m))
+  let (req, fresh) = match admit_body(edits, body, parse, r => r.base) {
+    Ok(p) => p
+    Err(r) => return Err(r)
   }
-  match apply_set(state, edits, req, writer~) {
-    Ok(res) =>
-      Outcome::of(
-        res.to_json(version=edits.version.now, circular=state.circular_json()),
-        res.bumped,
-      )
-    Err(r) => Unchanged(r.status, error_json(r.message))
-  }
+  apply_set(state, edits, req, writer~, Admitted(fresh)).map(res => {
+    Outcome::of(
+      res.to_json(version=edits.version.now, circular=state.circular_json()),
+      res.bumped,
+    )
+  })
+}
+
+///|
+/// set が版をどう扱うか。
+priv enum SetVersion {
+  /// 本文の base を確かめた（admit_body）。書けたら版を上げる
+  Admitted(@version.Fresh)
+  /// 版を先に上げた編集（並べ替えと移動の元に戻す）の一部として restore を書く。その版で記録し、版を上げない
+  Within(@version.Bumped)
 }
 
 ///|
@@ -286,29 +282,16 @@ priv enum Skip {
 }
 
 ///|
-/// skipped の 1 件の欄。`{"at", "why": "changed" | "merged" | "array" | "invalid", "now", "style_now"?, "merge"?, "owner"?, "message"?}`。
-/// 書式が違った StyleChanged も、値が違った NotExpected と同じ "changed" で、style_now の有る無しで分かれる。
-fn Skip::fields(self : Skip, at : @core.CellRef) -> Map[String, Json] {
-  let (why, now) = match self {
-    NotExpected(now~) | StyleChanged(now~, ..) => ("changed", now)
-    Merged(now~, ..) => ("merged", now)
-    InArray(now~, ..) => ("array", now)
-    Rejected(now~, ..) => ("invalid", now)
-  }
-  let o : Map[String, Json] = {
-    "at": Json::string(at.to_a1()),
-    "why": Json::string(why),
-    "now": now.to_json(),
-  }
+/// skipped の 1 件。JSON の形は @view.CellSkip が持つ。
+fn Skip::to_view(self : Skip, at : @core.CellRef) -> @view.CellSkip {
   match self {
-    NotExpected(..) => ()
-    StyleChanged(style_now~, ..) =>
-      o["style_now"] = Json::number(style_now.to_double())
-    Merged(merge~, ..) => o["merge"] = Json::string(merge.to_a1())
-    InArray(owner~, ..) => o["owner"] = Json::string(owner.to_a1())
-    Rejected(message~, ..) => o["message"] = Json::string(message)
+    NotExpected(now~) => { at, now, why: Changed, }
+    StyleChanged(now~, style_now~) =>
+      { at, now, why: StyleChanged(style_now~), }
+    Merged(now~, merge~) => { at, now, why: Merged(merge~), }
+    InArray(now~, owner~) => { at, now, why: InArray(owner~), }
+    Rejected(now~, message~) => { at, now, why: Rejected(message~), }
   }
-  o
 }
 
 ///|
@@ -357,7 +340,7 @@ fn SetResult::to_json(
     "version": Json::number(version.to_double()),
     "sheet": Json::string(self.sheet),
     "written": Json::array(self.written.map(w => w.to_json())),
-    "skipped": Json::array(self.skipped.map(p => Json::object(p.1.fields(p.0)))),
+    "skipped": Json::array(self.skipped.map(p => p.1.to_view(p.0).to_json())),
     "cells": Json::array(
       self.cells.map(c => {
         "at": Json::string(c.0.to_a1()),
@@ -380,24 +363,21 @@ fn error_json(message : String) -> Json {
 ///|
 /// 書き込みを適用して再計算し、結果を返す。
 /// 1 つも書かなければ版は増えない。書き手は writer（x-xcel-client のヘッダー）で決める。
-/// within は、版を先に上げた編集（並べ替えと移動の元に戻す）が、その版の一部として restore を書くときに渡す、上げた版。
-/// 書き込みはその版で記録し、版を上げない。省けば次の版で記録し、書けたら版を上げる。
+/// by は版の扱い（SetVersion）。Admitted なら、req.base は呼ぶ側（admit_body）が確かめてある。
 fn apply_set(
   state : State,
   edits : Edits,
   req : @view.SetBody,
   writer~ : Writer,
-  within? : @version.Bumped,
+  by : SetVersion,
 ) -> Result[SetResult, Refused] {
-  let version = match within {
-    Some(b) => b.version
-    None => edits.version.next()
+  let version = match by {
+    Within(b) => b.version
+    Admitted(_) => edits.version.next()
   }
-  if check_base(edits, req.base) is Some(r) {
-    return Err(r)
-  }
-  guard state.book.sheet(req.sheet) is Some(sheet) else {
-    return Err({ status: 404, message: "シートが無い: " + req.sheet, })
+  let sheet = match state.sheet_named(req.sheet) {
+    Ok(s) => s
+    Err(r) => return Err(r)
   }
   let name = sheet.name()
   let (mine, theirs) = edits.logs(writer)
@@ -620,7 +600,9 @@ fn apply_set(
         skipped.push((w.at, InArray(now=before, owner=owner.at)))
       // 番地とシートは確かめてあるので、ここに来るのはモデルが断ったときだけ（message はその理由）
       Err(e) =>
-        skipped.push((w.at, Rejected(now=before, message=set_refusal(e))))
+        skipped.push(
+          (w.at, Rejected(now=before, message=calc_refusal_message(e))),
+        )
     }
   }
   if !written.is_empty() {
@@ -636,7 +618,10 @@ fn apply_set(
       )
     }
   }
-  let bumped = edits.version.bump_if(!written.is_empty() && within is None)
+  let bumped = match by {
+    Admitted(fresh) => edits.version.bump_if(fresh, !written.is_empty())
+    Within(_) => None
+  }
   let touched : Array[@core.CellRef] = touched.iter().collect()
   touched.sort()
   let cells = touched.map(at => {
@@ -844,13 +829,14 @@ fn book_reply(state : State, edits : Edits) -> Json {
 fn save_bytes(state : State) -> Result[(String, Bytes), Refused] {
   match state.opened {
     Built(_) =>
-      Err({
-        status: 409,
-        message: "--demo のブックはファイルが無いので保存できない",
-      })
+      Err(
+        refused(
+          409, "--demo のブックはファイルが無いので保存できない",
+        ),
+      )
     File(path~, book~) => {
       let bytes = book.save(full_calc_on_load=state.stale) catch {
-        e => return Err({ status: 409, message: "保存できない: \{e}", })
+        e => return Err(refused(409, "保存できない: \{e}"))
       }
       Ok((path, bytes))
     }
@@ -1026,10 +1012,7 @@ fn restore_on_book(
   let out = []
   for p in restore {
     guard state.book.sheet(p.0) is Some(sheet) else {
-      return Err({
-        status: 404,
-        message: "restore のシートが無い: " + p.0,
-      })
+      return Err(refused(404, "restore のシートが無い: " + p.0))
     }
     out.push((sheet.name(), p.1))
   }
@@ -1063,7 +1046,9 @@ fn apply_restore(
     let result = match normalize_formulas(body) {
       Err(m) => Err(m)
       Ok(req) =>
-        apply_set(state, edits, req, writer~, within~).map_err(r => r.message)
+        apply_set(state, edits, req, writer~, Within(within)).map_err(r => {
+          r.message
+        })
     }
     (name, result)
   })
@@ -1087,7 +1072,7 @@ fn restored_lists(
           written.push(Json::object(x))
         }
         for k in res.skipped {
-          let x = k.1.fields(k.0)
+          let x = k.1.to_view(k.0).fields()
           x["sheet"] = Json::string(name)
           skipped.push(Json::object(x))
         }
@@ -1195,9 +1180,36 @@ fn Edits::reverts(self : Edits, edit : Shifting) -> Bool {
 
 ///|
 /// 番地のずれる編集の返事（と event）に載せる same_rows。画面は、元に戻すの歩のうち、本文の並びの版がここにあるものを残す
-/// （web の History::drop_stale_rows。stale_base と同じ決まり）。
+/// （web の History::drop_stale_rows。Edits::admit と同じ決まり）。
 fn Edits::same_rows_json(self : Edits) -> Json {
   Json::array(self.same_rows.map(v => Json::number(v.to_double())))
+}
+
+///|
+/// 書き手が付けた読んだ版（base）を確かめ、受けるなら確かめた証（版を上げるのに要る）。今の版より新しい base は 400、
+/// 読んだ後に番地のずれる編集があり、番地が読んだときと違う並びの base は 409。base が無ければ確かめることが無いので受ける。
+/// 番地のずれる編集の後でも、それを元に戻して読んだときの並びに戻っていれば通す（Edits::same_layout）。
+/// 409 にするのは、書き手が読み直せば通るため（版が新しすぎる 400 とは違う）。
+/// WHY ブック全体の版で比べる: ほかのシートの式も、行を動かしたシートを指せば綴りが変わる。
+/// WHY NOT シートごと: 式を書く書き込みは、書くシートと別のシートの番地を読んだ上で書くので、シートで分けても守れない
+/// Version::admit を呼ぶのはここだけ（scripts/lint.sh の rule_admit）。
+fn Edits::admit(self : Edits, base : Int32?) -> Result[@version.Fresh, Refused] {
+  self.version
+  .admit(base, same_layout=b => self.same_layout(b))
+  .map_err(e => {
+    match e {
+      TooNew(base~, now~) =>
+        refused(
+          400,
+          "base（\{base}）が今の版（\{now}）より新しい。読み直してから書く",
+        )
+      Shifted(base~) =>
+        refused(
+          409,
+          "base（\{base}）の後に行か列の挿入か削除、範囲の移動、シートの編集があり（版 \{self.rows_version}）、番地がずれている。読み直してから書く",
+        )
+    }
+  })
 }
 
 ///|
@@ -1335,22 +1347,5 @@ fn track_renamed(
         )
       _ => ()
     }
-  }
-}
-
-///|
-/// set でモデルが断ったセルの理由を、エージェントが読む 1 行の文にする。
-fn set_refusal(e : @calc.CalcError) -> String {
-  match e {
-    // 表の見出しの決まり（CellWriter::write_table_header）と列の名前の変更（CellWriter::rename_table_column）が断った理由
-    Model(InvalidTable(name, why)) => "表 \{name}: \{why}"
-    Model(m) if @view.line_edit_refusal(m) is Some(why) => why
-    // set_cell はほかの誤りを出さない。出たら、形のまま 1 行に詰めて返す
-    NoSheet(_) | PartOfArray(_) | Model(_) | KeptFilter(_) | MergeBlocked(_) =>
-      @debug.to_string(e)
-      .split("\n")
-      .map(l => l.trim().to_owned())
-      .collect()
-      .join("")
   }
 }

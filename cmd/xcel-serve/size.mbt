@@ -16,19 +16,15 @@ fn handle_size(
   edits : Edits,
   axis : @core.Axis,
   body : String,
-) -> Outcome {
-  let j = @json.parse(body) catch {
-    _ => return Unchanged(400, error_json("本文が JSON でない"))
+) -> Result[Outcome, Refused] {
+  let (req, fresh) = match
+    admit_body(edits, body, j => @view.parse_size_body(j, axis), r => r.base) {
+    Ok(p) => p
+    Err(r) => return Err(r)
   }
-  let req = match @view.parse_size_body(j, axis) {
-    Ok(r) => r
-    Err(m) => return Unchanged(400, error_json(m))
-  }
-  if check_base(edits, req.base) is Some(r) {
-    return Unchanged(r.status, error_json(r.message))
-  }
-  guard state.book.sheet(req.sheet) is Some(sheet) else {
-    return Unchanged(404, error_json("シートが無い: " + req.sheet))
+  let sheet = match state.sheet_named(req.sheet) {
+    Ok(s) => s
+    Err(r) => return Err(r)
   }
   // 書かれた大きさと、それが中身に合わせた高さか。列はいつも false
   let written = (i : Int32) => {
@@ -107,7 +103,7 @@ fn handle_size(
       }
     }
   }
-  let bumped = edits.version.bump_if(changed)
+  let bumped = edits.version.bump_if(fresh, changed)
   let size_json = @view.size_json
   let before_items = []
   for p in plans {
@@ -146,7 +142,7 @@ fn handle_size(
     reply["count"] = Json::number(sp.count.to_double())
     reply["size"] = size_json(sp.size)
   }
-  Outcome::of(Json::object(reply), bumped)
+  Ok(Outcome::of(Json::object(reply), bumped))
 }
 
 ///|

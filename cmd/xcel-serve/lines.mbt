@@ -1,34 +1,4 @@
 ///|
-/// 書き手が付けた読んだ版（base）を確かめ、断るなら理由。今の版より新しい base は 400、
-/// 読んだ後に番地のずれる編集があり、番地が読んだときと違う並びの base は 409（stale_base）。base が無ければ確かめない。
-fn check_base(edits : Edits, base : Int32?) -> Refused? {
-  if base is Some(b) && b > edits.version.now {
-    return Some({
-      status: 400,
-      message: "base（\{b}）が今の版（\{edits.version.now}）より新しい。読み直してから書く",
-    })
-  }
-  stale_base(edits, base)
-}
-
-///|
-/// 読んだ版（base）の後に行か列の挿入か削除などがあり、番地が読んだときと違う並びなら、断る理由。base が無ければ確かめない。
-/// 番地のずれる編集の後でも、それを元に戻して読んだときの並びに戻っていれば通す（Edits::same_layout）。
-/// 409 にするのは、書き手が読み直せば通るため（版が新しすぎる 400 とは違う）。
-/// WHY ブック全体の版で比べる: ほかのシートの式も、行を動かしたシートを指せば綴りが変わる。
-/// WHY NOT シートごと: 式を書く書き込みは、書くシートと別のシートの番地を読んだ上で書くので、シートで分けても守れない
-fn stale_base(edits : Edits, base : Int32?) -> Refused? {
-  match base {
-    Some(b) if !edits.same_layout(b) =>
-      Some({
-        status: 409,
-        message: "base（\{b}）の後に行か列の挿入か削除、範囲の移動、シートの編集があり（版 \{edits.rows_version}）、番地がずれている。読み直してから書く",
-      })
-    _ => None
-  }
-}
-
-///|
 /// 記録の番地を、シートの行か列の編集に合わせてずらす。消えたセルの記録は捨てる。
 fn ChangeLog::shift(
   self : ChangeLog,
@@ -70,18 +40,13 @@ fn handle_rows(
   make : (Int32, Int32) -> @core.LineEdit,
   body : String,
   writer~ : Writer,
-) -> Outcome {
-  let j = @json.parse(body) catch {
-    _ => return Unchanged(400, error_json("本文が JSON でない"))
+) -> Result[Outcome, Refused] {
+  let parse = j => @view.parse_rows_body(j, make)
+  let (req, fresh) = match admit_body(edits, body, parse, r => r.base) {
+    Ok(p) => p
+    Err(r) => return Err(r)
   }
-  let req = match @view.parse_rows_body(j, make) {
-    Ok(r) => r
-    Err(m) => return Unchanged(400, error_json(m))
-  }
-  match apply_rows(state, edits, hub, req, writer~) {
-    Ok(o) => o
-    Err(r) => Unchanged(r.status, error_json(r.message))
-  }
+  apply_rows(state, edits, hub, req, writer~, fresh)
 }
 
 ///|
@@ -95,13 +60,11 @@ fn handle_cells(
   op : @view.LineOp,
   body : String,
   writer~ : Writer,
-) -> Outcome {
-  let j = @json.parse(body) catch {
-    _ => return Unchanged(400, error_json("本文が JSON でない"))
-  }
-  let req = match @view.parse_cells_body(j, op) {
-    Ok(r) => r
-    Err(m) => return Unchanged(400, error_json(m))
+) -> Result[Outcome, Refused] {
+  let parse = j => @view.parse_cells_body(j, op)
+  let (req, fresh) = match admit_body(edits, body, parse, r => r.base) {
+    Ok(p) => p
+    Err(r) => return Err(r)
   }
   let rows : @view.RowsBody = {
     sheet: req.sheet,
@@ -109,10 +72,7 @@ fn handle_cells(
     base: req.base,
     deleted: None,
   }
-  match apply_rows(state, edits, hub, rows, writer~) {
-    Ok(o) => o
-    Err(r) => Unchanged(r.status, error_json(r.message))
-  }
+  apply_rows(state, edits, hub, rows, writer~, fresh)
 }
 
 ///|
@@ -152,37 +112,41 @@ fn apply_rows(
   edits : Edits,
   comments : @comment.Comments,
   req : @view.RowsBody,
+  fresh : @version.Fresh,
   writer~ : Writer,
 ) -> Result[Outcome, Refused] {
-  if check_base(edits, req.base) is Some(r) {
-    return Err(r)
-  }
-  guard state.book.sheet(req.sheet) is Some(sheet) else {
-    return Err({ status: 404, message: "シートが無い: " + req.sheet, })
+  let sheet = match state.sheet_named(req.sheet) {
+    Ok(s) => s
+    Err(r) => return Err(r)
   }
   let name = sheet.name()
   let undoing = match req.deleted {
     None => None
     Some(v) => {
       guard edits.kept_deletion(v) is Some(d) else {
-        return Err({
-          status: 409,
-          message: "版 \{v} の削除の控えが無い（サーバーを起動し直したか、古い）ので元に戻せない",
-        })
+        return Err(
+          refused(
+            409,
+            "版 \{v} の削除の控えが無い（サーバーを起動し直したか、古い）ので元に戻せない",
+          ),
+        )
       }
       // base を省いた本文でも、削除の後の並びでなければ断る（移動の moved と同じ）
       if !edits.same_layout(v) {
-        return Err({
-          status: 409,
-          message: "版 \{v} の削除の後に行か列の編集、範囲の移動、並べ替え、シートの編集があり、番地がずれたので元に戻せない",
-        })
+        return Err(
+          refused(
+            409,
+            "版 \{v} の削除の後に行か列の編集、範囲の移動、並べ替え、シートの編集があり、番地がずれたので元に戻せない",
+          ),
+        )
       }
       if d.lines.sheet().to_lower() != name.to_lower() ||
         d.lines.restoring_edit() != req.edit {
-        return Err({
-          status: 400,
-          message: "deleted の削除と、本文のシートか位置か数が合わない",
-        })
+        return Err(
+          refused(
+            400, "deleted の削除と、本文のシートか位置か数が合わない",
+          ),
+        )
       }
       Some((v, d))
     }
@@ -253,7 +217,7 @@ fn apply_rows(
   for log in edits.both_logs() {
     log.shift(name, req.edit)
   }
-  let bumped = edits.version.bump()
+  let bumped = edits.version.bump(fresh)
   let version = bumped.version
   // 挿入を元に戻す削除で番地が戻っただけの式は、cut_by_delete が入れない
   if undoing is None {
@@ -453,5 +417,5 @@ fn cut_by_delete(
 ///|
 /// 行か列の編集とその元に戻すに決まる、calc の誤りの理由（文は @view.line_edit_refusal で、CLI と同じ）。
 fn line_refusal(m : @core.ModelError) -> Refused? {
-  @view.line_edit_refusal(m).map(message => { status: 409, message, })
+  @view.line_edit_refusal(m).map(message => refused(409, message))
 }

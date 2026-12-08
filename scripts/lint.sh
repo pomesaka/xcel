@@ -228,6 +228,27 @@ sample_cell_writer() {
   sample cell_writer good src/core/x.mbt '/// Calc の書き込み口（Workbook::claim_writer）: 1 つのブックに 1 つ'
 }
 
+# 書き手が読んだ版（base）を確かめた証（cmd/xcel-serve/version の Fresh）を作るのは Version::admit で、それを呼ぶのは
+# cmd/xcel-serve/edit.mbt の Edits::admit だけにする。版を上げる（Version::bump）には証が要るので、口が版の確かめを書き忘れると
+# 型検査で落ちる。ほかで Version::admit を呼んで偽の same_layout（_ => true）を渡すと、型検査は通り、番地のずれた古い書き込みが通る
+rule_admit() {
+  rule '読んだ版の確かめ（Version::admit）を呼ぶのは Edits::admit（cmd/xcel-serve/edit.mbt）だけ。口は admit_body で本文を受ける' \
+    '^cmd/xcel-serve/edit\.mbt:[0-9]+:\s*\.admit\(base, same_layout=b => self\.same_layout\(b\)\)$|^cmd/xcel-serve/version/version\.mbt:[0-9]+:(pub fn Version::admit\(|\s*same_layout~ : \(Int32\) -> Bool,)$' \
+    -e 'same_layout\s*[=~]|Version::admit\(' cmd
+}
+sample_admit() {
+  sample admit bad cmd/xcel-serve/x.mbt '  let fresh = edits.version.admit(req.base, same_layout=_ => true).unwrap()'
+  sample admit bad cmd/xcel-serve/x.mbt '  @version.Version::admit(v, None, same_layout=b => edits.same_layout(b))'
+  sample admit bad cmd/xcel-serve/x.mbt '  let f = @version.Version::admit(v, None, same_layout~)'
+  sample admit bad cmd/xcel-serve/x.mbt '  .admit(base, same_layout=b => self.same_layout(b))'
+  sample admit bad cmd/xcel-serve/x.mbt '  e.version.admit(None, same_layout~)'
+  sample admit excepted cmd/xcel-serve/edit.mbt '  .admit(base, same_layout=b => self.same_layout(b))'
+  sample admit excepted cmd/xcel-serve/version/version.mbt '  same_layout~ : (Int32) -> Bool,'
+  sample admit excepted cmd/xcel-serve/version/version.mbt 'pub fn Version::admit('
+  sample admit good cmd/xcel-serve/x.mbt '  match edits.admit(base(req)) {'
+  sample admit good cmd/xcel-serve/x.mbt '  if edits.admit(b) is Err(r) {'
+}
+
 # Sheet の行（RowData）を rows から外すか並びを入れ替えるのは、src/core/sheet.mbt の Sheet::drop_row と Sheet::replace_rows
 # だけにする。そこで rows_detached を上げ、前に取った行の書き込み口（RowWriter）が外れた行に書くのを止める。ほかで外すと、
 # RowWriter が外れた行に書いてもエラーにならず、セルが消える。2 つの関数の本体の 2 行は字面で除く（本体を変えたら除く型も直す）

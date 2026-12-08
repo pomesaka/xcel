@@ -4,14 +4,17 @@ test "range_reply: base の後に番地のずれる編集があれば 409、新�
   let e = Edits::new()
   let cs = @comment.Comments::new()
   let zeta = s.book.sheet("Zeta").unwrap()
-  let _ = handle_rows(
-    s,
+  let _ = parts_of(
+    handle_rows(
+      s,
+      e,
+      cs,
+      (at, count) => Insert(axis=Rows, at~, count~, across=Whole),
+      "{\"sheet\":\"zeta\",\"at\":0,\"count\":1}",
+      writer=Agent,
+    ),
     e,
-    cs,
-    (at, count) => Insert(axis=Rows, at~, count~, across=Whole),
-    "{\"sheet\":\"zeta\",\"at\":0,\"count\":1}",
-    writer=Agent,
-  ).parts(e)
+  )
   // (名前, base, 状態)
   let cases : Array[(String, String, Int32)] = [
     ("base が無い", "", 200),

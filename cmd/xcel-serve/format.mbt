@@ -2,18 +2,22 @@
 /// POST /api/format。本文の形は @view.parse_format_body。変えたら Outcome::Changed を返し、event: format で流す。
 /// 返事は `{"version", "sheet", "range"?, "formatted": [{"at", "style_before", "style_after"}], "skipped": [{"at", "why": "changed", "now"}], "cells": [{"at", "text"}]}`。
 /// 書式は値と式を変えないので、再計算せず、人の変更の記録（changes）にも入れない。断るとき（4xx）は何も変えない。
-fn handle_format(state : State, edits : Edits, body : String) -> Outcome {
-  let j = @json.parse(body) catch {
-    _ => return Unchanged(400, error_json("本文が JSON でない"))
+fn handle_format(
+  state : State,
+  edits : Edits,
+  body : String,
+) -> Result[Outcome, Refused] {
+  let parse = j => @view.parse_format_body(j)
+  let (req, fresh) = match
+    admit_body(edits, body, parse, r => {
+      match r {
+        Apply(base~, ..) | Restore(base~, ..) => base
+      }
+    }) {
+    Ok(p) => p
+    Err(r) => return Err(r)
   }
-  let req = match @view.parse_format_body(j) {
-    Ok(r) => r
-    Err(m) => return Unchanged(400, error_json(m))
-  }
-  match apply_format(state, edits, req) {
-    Ok(o) => o
-    Err(r) => Unchanged(r.status, error_json(r.message))
-  }
+  apply_format(state, edits, req, fresh)
 }
 
 ///|
@@ -21,22 +25,22 @@ fn apply_format(
   state : State,
   edits : Edits,
   req : @view.FormatBody,
+  fresh : @version.Fresh,
 ) -> Result[Outcome, Refused] {
-  let (sheet_name, base) = match req {
-    Apply(sheet~, base~, ..) | Restore(sheet~, base~, ..) => (sheet, base)
+  let sheet_name = match req {
+    Apply(sheet~, ..) | Restore(sheet~, ..) => sheet
   }
-  if check_base(edits, base) is Some(r) {
-    return Err(r)
-  }
-  guard state.book.sheet(sheet_name) is Some(sheet) else {
-    return Err({ status: 404, message: "シートが無い: " + sheet_name, })
+  let sheet = match state.sheet_named(sheet_name) {
+    Ok(s) => s
+    Err(r) => return Err(r)
   }
   // styles.xml の無いブックは、足した書式を保存できない
   if !state.opened.can_add_formats() {
-    return Err({
-      status: 409,
-      message: "styles.xml の無いブックなので、書式を足せない",
-    })
+    return Err(
+      refused(
+        409, "styles.xml の無いブックなので、書式を足せない",
+      ),
+    )
   }
   let styles = state.book.styles
   let style_of = (at : @core.CellRef) => {
@@ -65,7 +69,7 @@ fn apply_format(
       // 書式の番号がブックに無ければ、セルを替える前に断る（外隣のセルに罫線を足してから断らない）
       if patch.num_fmt is Some(spec) &&
         styles.check_num_fmt(spec) is Err(Unsupported(m) | Invalid(m)) {
-        return Err({ status: 400, message: "num_fmt: \{m}", })
+        return Err(refused(400, "num_fmt: \{m}"))
       }
       let pad = if border is Some(_) { 1 } else { 0 }
       for row = r.start.row - pad; row <= r.end.row + pad; row = row + 1 {
@@ -98,10 +102,7 @@ fn apply_format(
     Restore(items~, ..) => {
       for it in items {
         guard it.style < styles.cell_formats.length() else {
-          return Err({
-            status: 400,
-            message: "style \{it.style} が書式の表に無い",
-          })
+          return Err(refused(400, "style \{it.style} が書式の表に無い"))
         }
       }
       for it in items {
@@ -137,7 +138,7 @@ fn apply_format(
       abort("set_style が \{c.0.to_a1()} を断った")
     }
   }
-  let bumped = edits.version.bump_if(!changes.is_empty())
+  let bumped = edits.version.bump_if(fresh, !changes.is_empty())
   let formatted = changes.map(c => {
     let j : Json = {
       "at": Json::string(c.0.to_a1()),
@@ -162,13 +163,8 @@ fn apply_format(
     "version": Json::number(edits.version.now.to_double()),
     "sheet": Json::string(sheet.name()),
     "formatted": Json::array(formatted),
-    // 理由は changed だけで、now は今の書式の番号（set の skipped の now と違い、セルの中身でない）
     "skipped": Json::array(
-      skipped.map(k => {
-        "at": Json::string(k.0.to_a1()),
-        "why": "changed",
-        "now": Json::number(k.1.to_double()),
-      }),
+      skipped.map(k => @view.StyleSkip::{ at: k.0, style_now: k.1, }.to_json()),
     ),
     "cells": Json::array(cells),
   }

@@ -659,9 +659,10 @@ async fn read_text(conn : @http.ServerConnection) -> String? {
 
 ///|
 /// 書き込みの口の結果。ブックを変えたと返すには、版を上げた証（Bumped）が要る。
+/// 断るときは Outcome でなく Refused を返す（口は (String) -> Result[Outcome, Refused]）。
 priv enum Outcome {
-  /// 断った（4xx か 5xx）か、何も変えなかった（200）。状態の番号と返事
-  Unchanged(Int32, Json)
+  /// 何も変えなかった。返事の状態の番号は 200
+  Unchanged(Json)
   /// ブックを変え、版を上げた。返事の状態の番号は 200
   Changed(@version.Bumped, Json)
 }
@@ -671,26 +672,50 @@ priv enum Outcome {
 fn Outcome::of(reply : Json, bumped : @version.Bumped?) -> Outcome {
   match bumped {
     Some(b) => Changed(b, reply)
-    None => Unchanged(200, reply)
+    None => Unchanged(reply)
   }
 }
 
 ///|
 /// 口の結果から、返事の状態の番号と本文、流すもの（上げた版の証と、data で変えた本文）を決める。流すのは変えたときだけで、
 /// 断りと何も変えなかった書き込みは流さない。data は流す本文だけを変え、返事の本文は変えない。
-fn Outcome::reply(
-  self : Outcome,
+fn reply_of(
+  result : Result[Outcome, Refused],
   data? : (Json) -> Json,
 ) -> (Int32, Json, (@version.Bumped, Json)?) {
-  match self {
-    Unchanged(status, reply) => (status, reply, None)
-    Changed(bumped, reply) => {
+  match result {
+    Err(r) => (r.status, r.to_json(), None)
+    Ok(Unchanged(reply)) => (200, reply, None)
+    Ok(Changed(bumped, reply)) => {
       let sent = match data {
         Some(f) => f(reply)
         None => reply
       }
       (200, reply, Some((bumped, sent)))
     }
+  }
+}
+
+///|
+/// 書き込みの口の前置き。本文の JSON を読み（読めなければ 400）、parse で本文の形を読み（読めなければ 400、文は parse が返す）、
+/// base で取り出した読んだ版を確かめる（Edits::admit）。受けた本文と、版を上げるのに要る確かめた証を返す。
+/// 口はどれもこれで本文を受ける。証が無いと版を上げられない（Version::bump）ので、版の確かめを書き忘れた口は型検査で落ちる。
+fn[T] admit_body(
+  edits : Edits,
+  body : String,
+  parse : (Json) -> Result[T, String],
+  base : (T) -> Int32?,
+) -> Result[(T, @version.Fresh), Refused] {
+  let j = @json.parse(body) catch {
+    _ => return Err(refused(400, "本文が JSON でない"))
+  }
+  let req = match parse(j) {
+    Ok(r) => r
+    Err(m) => return Err(refused(400, m))
+  }
+  match edits.admit(base(req)) {
+    Ok(fresh) => Ok((req, fresh))
+    Err(r) => Err(r)
   }
 }
 
@@ -702,12 +727,12 @@ async fn route_write(
   edits : Edits,
   conn : @http.ServerConnection,
   kind : @view.ChangeKind,
-  handle : (String) -> Outcome,
+  handle : (String) -> Result[Outcome, Refused],
   writer : Writer,
   data? : (Json) -> Json,
 ) -> Bool {
   guard read_text(conn) is Some(body) else { return false }
-  let (status, reply, flow) = handle(body).reply(data?)
+  let (status, reply, flow) = reply_of(handle(body), data?)
   if flow is Some((bumped, sent)) {
     state.broadcast_change(edits, bumped, kind, sent, writer)
   }
@@ -727,7 +752,7 @@ async fn route_edit(
   conn : @http.ServerConnection,
   kind : @view.ChangeKind,
   what : String,
-  handle : (String) -> Outcome,
+  handle : (String) -> Result[Outcome, Refused],
   writer : Writer,
 ) -> Unit {
   if route_write(state, edits, conn, kind, handle, writer) {

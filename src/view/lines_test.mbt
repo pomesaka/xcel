@@ -200,3 +200,24 @@ test "セルの口の本文は range と shift を読み、口に合わない向
     Ok(Some(4)),
   )
 }
+
+///|
+test "RowsBody::to_json: 手で組んでいた行と列の本文と同じ JSON を書く" {
+  let ins = @view.LineOp::Insert.line_edit(Rows)
+  // (行, 本文, JSON)
+  let cases : Array[(String, @view.RowsBody, Json)] = [
+    (
+      "CLI（版なし）",
+      { sheet: "S", edit: ins(2, 3), base: None, deleted: None, },
+      { "sheet": "S", "at": 2, "count": 3 },
+    ),
+    (
+      "画面（版あり）",
+      { sheet: "S", edit: ins(2, 3), base: Some(7), deleted: None, },
+      { "sheet": "S", "at": 2, "count": 3, "base": 7 },
+    ),
+  ]
+  for c in cases {
+    assert_eq(c.1.to_json(), c.2, msg=c.0)
+  }
+}

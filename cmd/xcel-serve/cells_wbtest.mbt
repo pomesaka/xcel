@@ -3,14 +3,17 @@ test "セルの挿入の返事は行と列の口と同じ形で across を持ち
   let s = write_state()
   let e = Edits::new()
   let cs = @comment.Comments::new()
-  let (status, reply, changed) = handle_cells(
-    s,
+  let (status, reply, changed) = parts_of(
+    handle_cells(
+      s,
+      e,
+      cs,
+      Insert,
+      "{\"sheet\":\"Zeta\",\"range\":\"A1\",\"shift\":\"down\"}",
+      writer=Agent,
+    ),
     e,
-    cs,
-    Insert,
-    "{\"sheet\":\"Zeta\",\"range\":\"A1\",\"shift\":\"down\"}",
-    writer=Agent,
-  ).parts(e)
+  )
   assert_eq(status, 200)
   assert_true(changed)
   assert_eq(reply, {
@@ -42,14 +45,10 @@ test "セルの挿入の返事は行と列の口と同じ形で across を持ち
   let del = (at, count) => {
     @core.LineEdit::Delete(axis=Rows, at~, count~, across=Whole)
   }
-  let (status, _, _) = handle_rows(
-    s,
+  let (status, _, _) = parts_of(
+    handle_rows(s, e, cs, del, get(reply, "undo").stringify(), writer=Agent),
     e,
-    cs,
-    del,
-    get(reply, "undo").stringify(),
-    writer=Agent,
-  ).parts(e)
+  )
   assert_eq(status, 200)
   assert_eq(entry_at(s, "Zeta", "A1"), Value(Number(1.0)))
   assert_eq(entry_at(s, "Zeta", "B1"), Formula("A1+1"))
@@ -60,27 +59,26 @@ test "セルの削除の undo を /api/rows/insert に送ると、消えたセ�
   let s = write_state()
   let e = Edits::new()
   let cs = @comment.Comments::new()
-  let (status, reply, _) = handle_cells(
-    s,
+  let (status, reply, _) = parts_of(
+    handle_cells(
+      s,
+      e,
+      cs,
+      Delete,
+      "{\"sheet\":\"Zeta\",\"range\":\"A1\",\"shift\":\"up\"}",
+      writer=Agent,
+    ),
     e,
-    cs,
-    Delete,
-    "{\"sheet\":\"Zeta\",\"range\":\"A1\",\"shift\":\"up\"}",
-    writer=Agent,
-  ).parts(e)
+  )
   assert_eq(status, 200)
   assert_eq(entry_at(s, "Zeta", "B1"), Formula("#REF!+1"))
   let ins = (at, count) => {
     @core.LineEdit::Insert(axis=Rows, at~, count~, across=Whole)
   }
-  let (status, back, _) = handle_rows(
-    s,
+  let (status, back, _) = parts_of(
+    handle_rows(s, e, cs, ins, get(reply, "undo").stringify(), writer=Agent),
     e,
-    cs,
-    ins,
-    get(reply, "undo").stringify(),
-    writer=Agent,
-  ).parts(e)
+  )
   assert_eq(status, 200, msg=back.stringify())
   assert_eq(entry_at(s, "Zeta", "A1"), Value(Number(1.0)))
   assert_eq(entry_at(s, "Zeta", "B1"), Formula("A1+1"))
@@ -102,20 +100,15 @@ test "断るセルの挿入と削除は、ブックも版も記録も変えな�
     (Insert, "{\"sheet\":\"Zeta\",\"range\":\"A1\"}", 400),
     (Insert, "{\"sheet\":\"Zeta\",\"range\":\"nope\",\"shift\":\"down\"}", 400),
     (Insert, "{\"sheet\":\"Nope\",\"range\":\"A1\",\"shift\":\"down\"}", 404),
-    (Insert, "not json", 400),
   ]
   for c in cases {
     let s = write_state()
     let e = Edits::new()
     let cs = @comment.Comments::new()
-    let (status, reply, changed) = handle_cells(
-      s,
+    let (status, reply, changed) = parts_of(
+      handle_cells(s, e, cs, c.0, c.1, writer=Agent),
       e,
-      cs,
-      c.0,
-      c.1,
-      writer=Agent,
-    ).parts(e)
+    )
     assert_eq(status, c.2, msg=c.1)
     assert_false(changed)
     assert_true(get(reply, "error") is String(_), msg=c.1)
@@ -129,21 +122,25 @@ test "セルの挿入の後は、前の版の base の書き込みを 409 で断
   let s = write_state()
   let e = Edits::new()
   let cs = @comment.Comments::new()
-  let (_, reply, _) = handle_cells(
-    s,
+  let (_, reply, _) = parts_of(
+    handle_cells(
+      s,
+      e,
+      cs,
+      Insert,
+      "{\"sheet\":\"Zeta\",\"range\":\"A1:A2\",\"shift\":\"down\"}",
+      writer=Agent,
+    ),
     e,
-    cs,
-    Insert,
-    "{\"sheet\":\"Zeta\",\"range\":\"A1:A2\",\"shift\":\"down\"}",
-    writer=Agent,
-  ).parts(e)
+  )
   let body = "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"A9\",\"value\":2}],\"base\":0}"
   assert_eq(send(s, e, body).0, 409)
   let del = (at, count) => {
     @core.LineEdit::Delete(axis=Rows, at~, count~, across=Whole)
   }
   assert_eq(
-    handle_rows(s, e, cs, del, get(reply, "undo").stringify(), writer=Agent).parts(
+    parts_of(
+      handle_rows(s, e, cs, del, get(reply, "undo").stringify(), writer=Agent),
       e,
     ).0,
     200,

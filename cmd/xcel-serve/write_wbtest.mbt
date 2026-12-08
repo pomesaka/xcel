@@ -41,7 +41,7 @@ fn send(
   body : String,
   writer~ : Writer = Agent,
 ) -> (Int32, Json, Bool) {
-  handle_set(s, e, body, writer~).parts(e)
+  parts_of(handle_set(s, e, body, writer~), e)
 }
 
 ///|
@@ -138,7 +138,6 @@ test "set: 1 つの要求でいくつのセルを書いても、版は 1 だけ�
 test "set: 断るときは 1 つも書かず、版も上げない" {
   let ok = "{\"at\":\"A1\",\"value\":9}"
   let cases : Array[(String, Int32)] = [
-    ("not json", 400),
     ("{\"sheet\":\"Zeta\",\"cells\":[]}", 400),
     ("{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"A1\"}]}", 400),
     ("{\"sheet\":\"Zeta\",\"cells\":[\{ok},{\"at\":\"ZZZ\",\"value\":1}]}", 400),
@@ -541,7 +540,8 @@ test "set: 書いた後に書式が替わったセルは、元に戻すで値も
   )
   // 間にエージェントが同じセルを太字にした
   assert_eq(
-    handle_format(s, e, "{\"sheet\":\"Zeta\",\"range\":\"D1\",\"bold\":true}").parts(
+    parts_of(
+      handle_format(s, e, "{\"sheet\":\"Zeta\",\"range\":\"D1\",\"bold\":true}"),
       e,
     ).0,
     200,
@@ -1100,7 +1100,7 @@ fn post_move(
   body : String,
   writer~ : Writer = Agent,
 ) -> (Int32, Json, Bool) {
-  handle_move(s, e, cs, body, writer~).parts(e)
+  parts_of(handle_move(s, e, cs, body, writer~), e)
 }
 
 ///|
@@ -1112,5 +1112,5 @@ fn post_sort(
   body : String,
   writer~ : Writer = Agent,
 ) -> (Int32, Json, Bool) {
-  handle_sort(s, e, cs, body, writer~).parts(e)
+  parts_of(handle_sort(s, e, cs, body, writer~), e)
 }

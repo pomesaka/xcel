@@ -8,7 +8,7 @@
 /// そのとき restored.skipped には、戻さなかった控えの部分（not_restored_json）も入る。
 /// undo の返事の undo を送ると、やり直しになる。移動と restore は 1 つの版で当てる。
 /// 番地のずれる編集なので、行の編集と同じく rows_version を上げ、移動の前の base の書き込みを 409 で断る
-/// （移動を元に戻した後なら通る。stale_base）。
+/// （移動を元に戻した後なら通る。Edits::admit）。
 /// 断るとき（4xx）は何も変えない。
 fn handle_move(
   state : State,
@@ -16,18 +16,13 @@ fn handle_move(
   comments : @comment.Comments,
   body : String,
   writer~ : Writer,
-) -> Outcome {
-  let j = @json.parse(body) catch {
-    _ => return Unchanged(400, error_json("本文が JSON でない"))
+) -> Result[Outcome, Refused] {
+  let parse = j => @view.parse_move_body(j)
+  let (req, fresh) = match admit_body(edits, body, parse, r => r.base) {
+    Ok(p) => p
+    Err(r) => return Err(r)
   }
-  let req = match @view.parse_move_body(j) {
-    Ok(r) => r
-    Err(m) => return Unchanged(400, error_json(m))
-  }
-  match apply_move(state, edits, comments, req, writer~) {
-    Ok(o) => o
-    Err(r) => Unchanged(r.status, error_json(r.message))
-  }
+  apply_move(state, edits, comments, req, writer~, fresh)
 }
 
 ///|
@@ -37,22 +32,16 @@ fn apply_move(
   edits : Edits,
   comments : @comment.Comments,
   req : @view.MoveBody,
+  fresh : @version.Fresh,
   writer~ : Writer,
 ) -> Result[Outcome, Refused] {
-  if check_base(edits, req.base) is Some(r) {
-    return Err(r)
+  let src = match state.sheet_named(req.mv.from_sheet) {
+    Ok(s) => s
+    Err(r) => return Err(r)
   }
-  guard state.book.sheet(req.mv.from_sheet) is Some(src) else {
-    return Err({
-      status: 404,
-      message: "シートが無い: " + req.mv.from_sheet,
-    })
-  }
-  guard state.book.sheet(req.mv.to_sheet) is Some(dst) else {
-    return Err({
-      status: 404,
-      message: "シートが無い: " + req.mv.to_sheet,
-    })
+  let dst = match state.sheet_named(req.mv.to_sheet) {
+    Ok(s) => s
+    Err(r) => return Err(r)
   }
   let mv = { ..req.mv, from_sheet: src.name(), to_sheet: dst.name(), }
   let dest = mv.dest()
@@ -60,23 +49,28 @@ fn apply_move(
     None => None
     Some(v) => {
       guard edits.kept_move(v) is Some(m) else {
-        return Err({
-          status: 409,
-          message: "版 \{v} の移動の控えが無い（サーバーを起動し直したか、古い）ので元に戻せない",
-        })
+        return Err(
+          refused(
+            409,
+            "版 \{v} の移動の控えが無い（サーバーを起動し直したか、古い）ので元に戻せない",
+          ),
+        )
       }
       // undo の本文は base も持つが、画面が base を外して送る本文（revert_request）もあるので、ここでも確かめる
       if !edits.same_layout(v) {
-        return Err({
-          status: 409,
-          message: "版 \{v} の移動の後に行か列の編集、ほかの範囲の移動、並べ替え、シートの編集があり、番地がずれたので元に戻せない",
-        })
+        return Err(
+          refused(
+            409,
+            "版 \{v} の移動の後に行か列の編集、ほかの範囲の移動、並べ替え、シートの編集があり、番地がずれたので元に戻せない",
+          ),
+        )
       }
       if m.range.restoring_move() != mv {
-        return Err({
-          status: 400,
-          message: "moved の移動を逆に動かす移動と、本文の移動が合わない",
-        })
+        return Err(
+          refused(
+            400, "moved の移動を逆に動かす移動と、本文の移動が合わない",
+          ),
+        )
       }
       Some((v, m))
     }
@@ -98,7 +92,7 @@ fn apply_move(
       "circular": state.circular_json(),
       "undo": Json::null(),
     }
-    return Ok(Unchanged(200, reply))
+    return Ok(Unchanged(reply))
   }
   let restore = match restore_on_book(state, req.restore) {
     Ok(r) => r
@@ -154,10 +148,12 @@ fn apply_move(
       None => wanted.iter().find_first(p => now.get(p.0) != Some(p.1))
     }
     if differs is Some((at, _)) {
-      return Err({
-        status: 409,
-        message: "移す先の \{mv.to_sheet}!\{at.to_a1()} が、この本文を作った後に変わった。読み直してから動かす",
-      })
+      return Err(
+        refused(
+          409,
+          "移す先の \{mv.to_sheet}!\{at.to_a1()} が、この本文を作った後に変わった。読み直してから動かす",
+        ),
+      )
     }
   }
   let (mine, theirs) = edits.logs(writer)
@@ -208,7 +204,7 @@ fn apply_move(
       _ => Some((r, r.before, None))
     }
   })
-  let bumped = edits.version.bump()
+  let bumped = edits.version.bump(fresh)
   let version = bumped.version
   let undo = move_undo(mv, overwritten, after, version, kept is Some(_))
   // 元に戻すときの restore は、移動と同じ版で書く（apply_set に上げた版 within を渡し、版を上げさせない）
@@ -335,7 +331,7 @@ priv struct Overwritten {
 /// 範囲の参照の片方の端だけを動かして並べ直した参照（A1:A2 の A1 を E1 へ動かした A1:E2）は、逆向きの移動で
 /// 戻らないので、セルの式は restore で戻す。restore で書けないもの（結合、条件付き書式と入力規則、定義された名前、
 /// 配列数式）は、kept なら moved（version の控え）で戻す。
-/// base は移動の後の版。その後に番地のずれる編集があれば断る。その編集を元に戻して並びが戻っていれば通る（stale_base）。
+/// base は移動の後の版。その後に番地のずれる編集があれば断る。その編集を元に戻して並びが戻っていれば通る（Edits::admit）。
 /// やり直しの本文（元に戻した返事の undo）は控えを指さないので、base だけで確かめる
 fn move_undo(
   mv : @core.RangeMove,
@@ -442,20 +438,26 @@ fn carry_pending(
 fn move_refusal(m : @core.ModelError) -> Refused? {
   match m {
     SplitsArray(at, range) =>
-      Some({
-        status: 409,
-        message: "配列数式かこぼれた範囲 \{range.to_a1()}（\{at}）の一部だけを動かすか上書きする移動は断る",
-      })
+      Some(
+        refused(
+          409,
+          "配列数式かこぼれた範囲 \{range.to_a1()}（\{at}）の一部だけを動かすか上書きする移動は断る",
+        ),
+      )
     SplitsMerge(sheet, range) =>
-      Some({
-        status: 409,
-        message: "結合 \{sheet}!\{range.to_a1()} の一部だけを動かすか上書きする移動は断る",
-      })
+      Some(
+        refused(
+          409,
+          "結合 \{sheet}!\{range.to_a1()} の一部だけを動かすか上書きする移動は断る",
+        ),
+      )
     UnreadableFormula(at, formula) =>
-      Some({
-        status: 409,
-        message: "式を読めないので、参照を書き換えられない: \{at} の =\{formula}",
-      })
+      Some(
+        refused(
+          409,
+          "式を読めないので、参照を書き換えられない: \{at} の =\{formula}",
+        ),
+      )
     // シートは EditStep::refused が 404 にする。ほかは移動では出ない（出たらサーバーの誤りで 500）
     OutOfBounds(_)
     | OverlappingMerge(_, _)

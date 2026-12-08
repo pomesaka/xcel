@@ -11,32 +11,24 @@ fn handle_rules(
   edits : Edits,
   op : @view.RuleOp,
   body : String,
-) -> Outcome {
-  let j = @json.parse(body) catch {
-    _ => return Unchanged(400, error_json("本文が JSON でない"))
+) -> Result[Outcome, Refused] {
+  let (req, fresh) = match
+    admit_body(edits, body, j => @view.parse_rule_body(j, op), r => r.base) {
+    Ok(p) => p
+    Err(r) => return Err(r)
   }
-  let req = match @view.parse_rule_body(j, op) {
-    Ok(r) => r
-    Err(m) => return Unchanged(400, error_json(m))
-  }
-  if check_base(edits, req.base) is Some(r) {
-    return Unchanged(r.status, error_json(r.message))
-  }
-  guard state.book.sheet(req.sheet) is Some(sheet) else {
-    return Unchanged(404, error_json("シートが無い: " + req.sheet))
+  let sheet = match state.sheet_named(req.sheet) {
+    Ok(s) => s
+    Err(r) => return Err(r)
   }
   if state.opened is File(book~, ..) {
     let x14 = book.rule_extensions(sheet.name()) catch {
-      e =>
-        return Unchanged(
-          500,
-          error_json("シートの拡張を読めない: \{e}"),
-        )
+      e => return Err(refused(500, "シートの拡張を読めない: \{e}"))
     }
     if x14 {
-      return Unchanged(
-        409,
-        error_json(
+      return Err(
+        refused(
+          409,
           "シート \{sheet.name()} は拡張（x14）の条件付き書式か入力規則を持つので、規則を変えられない",
         ),
       )
@@ -47,9 +39,9 @@ fn handle_rules(
     Cf => apply_cf(state, sheet, req.action, req.expect)
   }
   match result {
-    Err(r) => Unchanged(r.status, error_json(r.message))
+    Err(r) => Err(r)
     Ok((reply, changed)) => {
-      let bumped = edits.version.bump_if(changed)
+      let bumped = edits.version.bump_if(fresh, changed)
       reply["version"] = Json::number(edits.version.now.to_double())
       reply["sheet"] = Json::string(sheet.name())
       reply["kind"] = Json::string(
@@ -59,7 +51,7 @@ fn handle_rules(
         },
       )
       reply["op"] = Json::string(req.action.name())
-      Outcome::of(Json::object(reply), bumped)
+      Ok(Outcome::of(Json::object(reply), bumped))
     }
   }
 }
@@ -81,32 +73,11 @@ fn rule_formula(text : String, old : Array[String]) -> String raise RuleRefused 
   }
   let expr = @formula.parse(text) catch {
     e =>
-      raise RuleRefused({
-        status: 400,
-        message: "式が読めない: =\{text}（\{@debug.to_string(e)}）",
-      })
+      raise RuleRefused(
+        refused(400, "式が読めない: =\{text}（\{@debug.to_string(e)}）"),
+      )
   }
   expr.to_formula()
-}
-
-///|
-fn model_refused(e : @core.ModelError) -> Refused {
-  match e {
-    NoRule(r) => { status: 404, message: "規則が無い: \{r}", }
-    OverlappingValidation(a, b) =>
-      {
-        status: 409,
-        message: "範囲 \{a.to_a1()} がほかの入力規則の範囲 \{b.to_a1()} と重なる（1 つのセルに入力規則は 1 つ）",
-      }
-    EmptyRanges => { status: 400, message: "ranges が空", }
-    OutOfBounds(m) =>
-      { status: 400, message: "範囲がシートの端の外: \{m}", }
-    other =>
-      {
-        status: 500,
-        message: "規則の編集が想定しない誤りで断られた: \{@debug.to_string(other)}",
-      }
-  }
 }
 
 ///|
@@ -114,10 +85,11 @@ fn model_refused(e : @core.ModelError) -> Refused {
 fn rule_changed(expect : Json?, now : Json) -> Refused? {
   match expect {
     Some(e) if !@view.rule_expect_matches(e, now) =>
-      Some({
-        status: 409,
-        message: "規則が読んだ後に変わった（番号がずれたか、中身が直された）。規則を読み直して送る",
-      })
+      Some(
+        refused(
+          409, "規則が読んだ後に変わった（番号がずれたか、中身が直された）。規則を読み直して送る",
+        ),
+      )
     _ => None
   }
 }
@@ -137,8 +109,7 @@ fn apply_validation(
           Some(r) => Err(r)
           None => Ok(v)
         }
-      None =>
-        Err({ status: 404, message: "入力規則が無い: index \{i}", })
+      None => Err(refused(404, "入力規則が無い: index \{i}"))
     }
   }
   let reply : Map[String, Json] = Map([])
@@ -167,7 +138,7 @@ fn apply_validation(
   }
   let parsed = match @view.parse_validation(j) {
     Ok(v) => v
-    Err(m) => return Err({ status: 400, message: m, })
+    Err(m) => return Err(refused(400, m))
   }
   let old = match before {
     Some(b) => b.kind.formulas()
@@ -186,7 +157,7 @@ fn apply_validation(
   }
   match sheet.put_validation(at, v) {
     Ok(_) => ()
-    Err(e) => return Err(model_refused(e))
+    Err(e) => return Err(refused_of_model(e))
   }
   let index = at.unwrap_or(sheet.validations().length() - 1)
   reply["rule"] = @view.validation_json(v, index, ev=ev())
@@ -202,10 +173,12 @@ fn apply_cf(
 ) -> Result[(Map[String, Json], Bool), Refused] {
   // priority で規則を 1 つに決められないと、before と置き換える規則が食い違う
   if sheet.duplicate_cf_priorities() is [p, ..] {
-    return Err({
-      status: 409,
-      message: "シート \{sheet.name()} は priority \{p} を持つ条件付き書式の規則が 2 つ以上あるので、規則を priority で指して変えられない",
-    })
+    return Err(
+      refused(
+        409,
+        "シート \{sheet.name()} は priority \{p} を持つ条件付き書式の規則が 2 つ以上あるので、規則を priority で指して変えられない",
+      ),
+    )
   }
   let styles = state.book.styles
   let find = (p : Int32) => {
@@ -218,10 +191,7 @@ fn apply_cf(
         }
       }
       None =>
-        Err({
-          status: 404,
-          message: "条件付き書式の規則が無い: priority \{p}",
-        })
+        Err(refused(404, "条件付き書式の規則が無い: priority \{p}"))
     }
   }
   let reply : Map[String, Json] = Map([])
@@ -249,20 +219,24 @@ fn apply_cf(
   }
   let spec = match @view.parse_cf_rule(j, styles) {
     Ok(s) => s
-    Err(m) => return Err({ status: 400, message: m, })
+    Err(m) => return Err(refused(400, m))
   }
   if before is Some(b) && b.rule.kind is Unsupported(t) {
-    return Err({
-      status: 409,
-      message: "規則 \{b.rule.priority} は \{t} で中身を書けないので置き換えられない。消すことはできる",
-    })
+    return Err(
+      refused(
+        409,
+        "規則 \{b.rule.priority} は \{t} で中身を書けないので置き換えられない。消すことはできる",
+      ),
+    )
   }
   let priority = match (at, spec.priority) {
     (Some(p), Some(q)) if p != q =>
-      return Err({
-        status: 400,
-        message: "priority \{p} の規則の置き換えに、違う priority \{q} が書かれている。並べ替えるなら消してから足す",
-      })
+      return Err(
+        refused(
+          400,
+          "priority \{p} の規則の置き換えに、違う priority \{q} が書かれている。並べ替えるなら消してから足す",
+        ),
+      )
     (Some(p), _) => p
     (None, Some(q)) => q
     (None, None) => sheet.next_cf_priority()
@@ -289,16 +263,18 @@ fn apply_cf(
         Some(i) => Some(i)
         None => {
           if d.num_fmt is Some(_) {
-            return Err({
-              status: 400,
-              message: "format.num_fmt を持つ新しい書式は書けない。ブックにある書式を使うなら、その dxf の番号を書く",
-            })
+            return Err(
+              refused(
+                400, "format.num_fmt を持つ新しい書式は書けない。ブックにある書式を使うなら、その dxf の番号を書く",
+              ),
+            )
           }
           if state.opened is File(book~, ..) && !book.has_styles() {
-            return Err({
-              status: 409,
-              message: "ブックに styles.xml が無いので、条件付き書式の書式を足せない",
-            })
+            return Err(
+              refused(
+                409, "ブックに styles.xml が無いので、条件付き書式の書式を足せない",
+              ),
+            )
           }
           Some(styles.dxfs.length())
         }
@@ -317,7 +293,7 @@ fn apply_cf(
   }
   match sheet.put_cf_rule(at, entry) {
     Ok(_) => ()
-    Err(e) => return Err(model_refused(e))
+    Err(e) => return Err(refused_of_model(e))
   }
   if spec.format is New(d) {
     styles.with_dxf(d, reuse_from~) |> ignore
