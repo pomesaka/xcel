@@ -40,7 +40,12 @@ fn send_sort(
   body : Json,
   writer~ : Writer = Agent,
 ) -> (Int32, Json, Bool) {
-  post_sort(s, e, cs, body.stringify(), writer~)
+  let (status, reply, changed) = post_sort(s, e, cs, body.stringify(), writer~)
+  // 通った返事は、画面が読む型（@view.SortReply）で読めること
+  if status == 200 && @view.SortReply::of_json(reply) is Err(m) {
+    abort("SortReply で読めない: " + m)
+  }
+  (status, reply, changed)
 }
 
 ///|

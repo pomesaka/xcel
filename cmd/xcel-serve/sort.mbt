@@ -1,9 +1,7 @@
 ///|
 /// POST /api/sort。範囲の行を並べ替える（Excel のデータの並べ替え）。本文の形は @view.parse_sort_body。
-/// 変えたら Outcome::Changed を返し、event: sort で流す。返事は
-/// `{"version", "sheet", "range"（並べた行。見出しの行を除く）, "moved": 位置の変わった行の数,
-/// "changed": 値の変わったセルの数, "restored": {"written", "skipped"}, "comments_moved": [id], "circular",
-/// "undo": 同じ口へ送ると元に戻る本文}`。位置の変わる行が無ければ何も変えず、版を上げず、undo は null。
+/// 変えたら Outcome::Changed を返し、event: sort で流す。返事の形は @view.SortReply（range は見出しの行を除いた並べた行）。
+/// 位置の変わる行が無ければ何も変えず、版を上げない。
 /// undo は逆の並び（rows）と、逆の並びで戻らない式（シートの端の外へ出て #REF! にした参照）の restore を持ち、
 /// base に並べた後の版を入れる。その後に行の編集か移動か並べ替えがあれば、それを元に戻すまで 409 で断る（番地がずれた後に逆の並びを当てない）。
 /// undo の返事の undo を送ると、やり直しになる。並べ替えと restore は 1 つの版で当てる。
@@ -68,18 +66,19 @@ fn apply_sort(
   }
   let range = order.range
   let unchanged = () => {
-    let reply : Json = {
-      "version": Json::number(edits.version.now.to_double()),
-      "sheet": Json::string(name),
-      "range": Json::string(range.to_a1()),
-      "moved": Json::number(0.0),
-      "changed": Json::number(0.0),
-      "restored": { "written": [], "skipped": [] },
-      "comments_moved": [],
-      "circular": state.circular_json(),
-      "undo": Json::null(),
+    let reply : @view.SortReply = {
+      version: edits.version.now,
+      sheet: name,
+      range,
+      moved: 0,
+      changed: 0,
+      restored: @view.Restored::empty(),
+      comments_moved: [],
+      circular: state.circular_json(),
+      undo: None,
+      layout: None,
     }
-    Ok(Unchanged(reply))
+    Ok(Unchanged(reply.to_json()))
   }
   // 位置の変わる行が無ければ何も変えない。set と同じく版を上げない（ほかの書き手の base を古くしない）
   if order.is_identity() && req.restore.is_empty() {
@@ -126,7 +125,7 @@ fn apply_sort(
       restore.keys(),
   )
   // 元に戻すときの restore は、並べ替えと同じ版で書く（apply_set に上げた版 within を渡し、版を上げさせない）
-  let (written, skipped) = restored_lists(
+  let restored = restored_lists(
     apply_restore(state, edits, restore, writer~, within=bumped),
   )
   for p in before {
@@ -147,22 +146,19 @@ fn apply_sort(
   })
   let comments_moved = comments.sort_rows(order)
   edits.shifted(version, Shifting::of(Sort(order), restoring=false))
-  let reply : Map[String, Json] = {
-    "version": Json::number(version.to_double()),
-    "sheet": Json::string(name),
-    "range": Json::string(range.to_a1()),
-    "moved": Json::number(order.moved_rows().to_double()),
-    "changed": Json::number(report.changed.length().to_double()),
-    "restored": {
-      "written": Json::array(written),
-      "skipped": Json::array(skipped),
-    },
-    "comments_moved": Json::array(comments_moved.map(id => Json::string(id))),
-    "circular": state.circular_json(),
-    "undo": { ..undo, base: Some(version), undoes: Some(version), }.to_json(),
+  let reply : @view.SortReply = {
+    version,
+    sheet: name,
+    range,
+    moved: order.moved_rows(),
+    changed: report.changed.length(),
+    restored,
+    comments_moved,
+    circular: state.circular_json(),
+    undo: Some({ ..undo, base: Some(version), undoes: Some(version), }),
+    layout: Some(edits.layout),
   }
-  edits.layout.put_same(reply)
-  Ok(Changed(bumped, Json::object(reply)))
+  Ok(Changed(bumped, reply.to_json()))
 }
 
 ///|

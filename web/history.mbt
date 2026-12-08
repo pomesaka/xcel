@@ -344,12 +344,11 @@ fn step_of_reply(api : Api, reply : Json) -> Step? {
     return format_step_of_reply(reply)
   }
   if api is SortApi {
-    // 位置の変わる行が無ければ undo は null で、戻す歩を積まない
-    return match field(reply, "undo") {
-      Some(Object(_) as u) =>
-        @view.parse_sort_body(u).to_option().map(b => Sort(b))
-      _ => None
-    }
+    // 位置の変わる行が無ければ undo は null で、戻す歩を積まない。読めない返事は skipped_text が帯に出す
+    return @view.SortReply::of_json(reply)
+      .to_option()
+      .bind(r => r.undo)
+      .map(b => Sort(b))
   }
   if api is FilterApi {
     // 条件も隠れも変わらない送り直しは、戻す歩を積まない
@@ -362,12 +361,11 @@ fn step_of_reply(api : Api, reply : Json) -> Step? {
     return Some(Filter(sheet~, body~))
   }
   if api is (MoveApi | MoveBackApi) {
-    // 元と同じ所への移動は何も変えず、undo は null
-    return match field(reply, "undo") {
-      Some(Object(_) as u) =>
-        @view.parse_move_body(u).to_option().map(b => Move(b))
-      _ => None
-    }
+    // 元と同じ所への移動は何も変えず、undo は null。読めない返事は skipped_text が帯に出す
+    return @view.MoveReply::of_json(reply)
+      .to_option()
+      .bind(r => r.undo)
+      .map(b => Move(b))
   }
   write_step_of_reply(reply).map(w => Write(w))
 }
@@ -489,10 +487,7 @@ fn skipped_text(api : Api, reply : Json) -> String? {
     SetApi =>
       match @view.SetReply::of_json(reply) {
         Ok(r) => cell_skips_text(r.skipped)
-        Err(m) =>
-          Some(
-            "書き込みの返事を読めなかった（\{m}）ので、この書き込みは元に戻せない。xcel-serve と画面を同じ版でビルドし直す",
-          )
+        Err(m) => Some(unread_reply_text(m))
       }
     FormatApi =>
       match @view.style_skips_of_reply(reply) {
@@ -504,11 +499,72 @@ fn skipped_text(api : Api, reply : Json) -> String? {
           )
         Err(m) => Some(unread_skips_text(m))
       }
-    // 移動、並べ替え、フィルターの返事は、書かなかったセルを返事の上に持たない
-    // FIXME: 移動と並べ替えを元に戻した返事の restored.skipped（書き戻さなかったセル、シート、部品）を帯に出す。
-    // 項目の形が CellSkip に sheet を足したものと、シートと部品の項目が混ざるので、書き込みの返事の型を作る段で読む
-    MoveApi | MoveBackApi | FilterApi | SortApi => None
+    // 移動と並べ替えは、本文の restore で書き戻さなかったものを restored に持つ
+    MoveApi | MoveBackApi =>
+      match @view.MoveReply::of_json(reply) {
+        Ok(r) => restored_text(r.restored)
+        Err(m) => Some(unread_reply_text(m))
+      }
+    SortApi =>
+      match @view.SortReply::of_json(reply) {
+        Ok(r) => restored_text(r.restored)
+        Err(m) => Some(unread_reply_text(m))
+      }
+    // フィルターの返事は、書かなかったセルを持たない
+    FilterApi => None
   }
+}
+
+///|
+/// 書き込みの返事を読めなかったときの帯の文。元に戻す歩も積まない（step_of_reply が None を返す）。
+fn unread_reply_text(m : String) -> String {
+  "書き込みの返事を読めなかった（\{m}）ので、この操作は元に戻せない。xcel-serve と画面を同じ版でビルドし直す"
+}
+
+///|
+/// 移動と並べ替えの restored で、書き戻さなかったものの帯の文。無ければ None。
+/// セルは書かなかった理由ごとに、丸ごと書けなかったシートは理由を添え、部品と式は数だけを言う。
+fn restored_text(r : @view.Restored) -> String? {
+  // 移動は元と先の 2 つのシートに書き戻すので、セルはシートごとに分けてシートの名前を付ける
+  let names : Array[String] = []
+  for k in r.skipped {
+    if k is Cell(sheet~, ..) && !names.contains(sheet) {
+      names.push(sheet)
+    }
+  }
+  let cells = names.filter_map(name => {
+    cell_skips_text(
+      r.skipped.filter_map(k => {
+        if k is Cell(sheet~, skip~) && sheet == name {
+          Some(skip)
+        } else {
+          None
+        }
+      }),
+    ).map(t => name + ": " + t)
+  })
+  let sheets = r.skipped.filter_map(k => {
+    match k {
+      Sheet(sheet~, message~) => Some(sheet + "（" + message + "）")
+      _ => None
+    }
+  })
+  let parts = r.skipped.filter(k => k is (Part(..) | Formula(..))).length()
+  join_notes([
+    join_notes(cells.map(t => Some(t))),
+    if sheets.is_empty() {
+      None
+    } else {
+      Some("書き戻せなかったシート: " + sheets.join("、"))
+    },
+    if parts == 0 {
+      None
+    } else {
+      Some(
+        "その後にほかで変わった \{parts} か所（結合、規則、名前、式など）は書き戻さなかった",
+      )
+    },
+  ])
 }
 
 ///|

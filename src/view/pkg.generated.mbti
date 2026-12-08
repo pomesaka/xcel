@@ -669,6 +669,23 @@ pub(all) struct MoveBody {
 pub fn MoveBody::to_json(Self) -> @json.Json
 
 #derive(Eq, @debug.Debug)
+pub(all) struct MoveReply {
+  version : Int32
+  sheet : String
+  from : @core.Range
+  to_sheet : String
+  to : @core.Range
+  changed : Int32
+  restored : Restored
+  comments_moved : Array[String]
+  circular : @json.Json
+  undo : MoveBody?
+  layout : RowsLayout?
+}
+pub fn MoveReply::of_json(@json.Json) -> Result[Self, String]
+pub fn MoveReply::to_json(Self) -> @json.Json
+
+#derive(Eq, @debug.Debug)
 pub(all) struct PositionalDiff {
   added_sheets : Array[String]
   removed_sheets : Array[String]
@@ -719,6 +736,26 @@ pub fn RecordedEntry::of_cell(@core.Cell?) -> Self
 pub fn RecordedEntry::of_json(@json.Json?, @json.Json?) -> Result[Self, String]
 pub fn RecordedEntry::respelled(String, @core.Cell?) -> Self
 pub fn RecordedEntry::write_json(Self, Map[String, @json.Json]) -> Unit
+
+#derive(Eq, @debug.Debug)
+pub(all) enum RestoreSkip {
+  Cell(sheet~ : String, skip~ : CellSkip)
+  Sheet(sheet~ : String, message~ : String)
+  Part(sheet~ : String?, part~ : String)
+  Formula(sheet~ : String, at~ : @core.CellRef)
+}
+pub fn RestoreSkip::of_json(@json.Json) -> Result[Self, String]
+pub fn RestoreSkip::of_not_restored(@core.NotRestored) -> Self
+pub fn RestoreSkip::to_json(Self) -> @json.Json
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Restored {
+  written : Array[(String, Written)]
+  skipped : Array[RestoreSkip]
+}
+pub fn Restored::empty() -> Self
+pub fn Restored::of_json(@json.Json) -> Result[Self, String]
+pub fn Restored::to_json(Self) -> @json.Json
 
 #derive(Eq, @debug.Debug)
 pub(all) enum Route {
@@ -888,6 +925,22 @@ pub(all) enum SortHow {
   Keys(keys~ : Array[@core.SortKey], header~ : Bool, case_sensitive~ : Bool)
   Rows(Array[Int32])
 }
+
+#derive(Eq, @debug.Debug)
+pub(all) struct SortReply {
+  version : Int32
+  sheet : String
+  range : @core.Range
+  moved : Int32
+  changed : Int32
+  restored : Restored
+  comments_moved : Array[String]
+  circular : @json.Json
+  undo : SortBody?
+  layout : RowsLayout?
+}
+pub fn SortReply::of_json(@json.Json) -> Result[Self, String]
+pub fn SortReply::to_json(Self) -> @json.Json
 
 #derive(Eq, @debug.Debug)
 pub(all) enum SseEvent {
