@@ -72,9 +72,17 @@ priv struct FindKey {
 }
 
 ///|
-/// 検索の欄の横に出す数。hits が sheet で取ったものでなければ空。
-fn find_count(f : FindState, sheet : String, cursor : @core.CellRef) -> String {
-  guard f.key is Some(k) && k.sheet == sheet else { return "" }
+/// 検索の欄の横に出す数。hits が sheet で版 version に取ったものでなければ空（版が上がって取り直すまでの間に、
+/// 古い数を出さない）。
+fn find_count(
+  f : FindState,
+  sheet : String,
+  version : Int32,
+  cursor : @core.CellRef,
+) -> String {
+  guard f.key is Some(k) && k.sheet == sheet && k.version == version else {
+    return ""
+  }
   find_count_text(f.hits.length(), f.truncated, replace_target(f.hits, cursor))
 }
 
@@ -83,7 +91,7 @@ fn find_count(f : FindState, sheet : String, cursor : @core.CellRef) -> String {
 fn show_find(app : App) -> Unit {
   let f = app.find
   let count = match (app.sheet, find_query(app)) {
-    (Some(sv), Some(_)) => find_count(f, sv.name, app.sel.cursor)
+    (Some(sv), Some(_)) => find_count(f, sv.name, app.version, app.sel.cursor)
     _ => ""
   }
   render_find(

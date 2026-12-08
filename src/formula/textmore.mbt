@@ -298,42 +298,12 @@ fn fn_arraytotext(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
 /// `http%3A%2F%2Fcontoso.sharepoint.com%2FFinance%2FProfit%20and%20Loss%20Statement.xlsx` になること
 /// （https://support.microsoft.com/en-us/office/encodeurl-function-07c7fb90-7c60-4bff-8687-fac50fe33d0e 、2026-12-06 に読んだ）。
 /// FIXME: 残す文字を `-` `_` `~` まで広げたのと、英数字でない文字を UTF-8 で数えるのは、RFC 3986 の unreserved に
-/// 合わせた推測で、文書の例に無い。Windows の Excel で確かめていない
+/// 合わせた推測で、文書の例に無い。対の無いサロゲートを U+FFFD のバイトにする（@url.percent_encode）のも同じく
+/// 推測。Windows の Excel で確かめていない
 fn encode_url(s : String) -> String {
-  let out = StringBuilder()
-  let hex = "0123456789ABCDEF"
-  for c in s {
-    if (c >= 'A' && c <= 'Z') ||
-      (c >= 'a' && c <= 'z') ||
-      (c >= '0' && c <= '9') ||
-      c is ('-' | '_' | '.' | '~') {
-      out.write_char(c)
-    } else {
-      for b in utf8_bytes(c.to_int()) {
-        out.write_char('%')
-        out.write_char(hex[b >> 4].unsafe_to_char())
-        out.write_char(hex[b & 15].unsafe_to_char())
-      }
-    }
-  }
-  out.to_string()
-}
-
-///|
-/// 符号位置の UTF-8 のバイト。
-fn utf8_bytes(u : Int32) -> Array[Int32] {
-  if u < 0x80 {
-    [u]
-  } else if u < 0x800 {
-    [0xC0 | (u >> 6), 0x80 | (u & 0x3F)]
-  } else if u < 0x10000 {
-    [0xE0 | (u >> 12), 0x80 | ((u >> 6) & 0x3F), 0x80 | (u & 0x3F)]
-  } else {
-    [
-      0xF0 | (u >> 18),
-      0x80 | ((u >> 12) & 0x3F),
-      0x80 | ((u >> 6) & 0x3F),
-      0x80 | (u & 0x3F),
-    ]
-  }
+  @url.percent_encode(s, c => {
+    c.is_ascii_alphabetic() ||
+    c.is_ascii_digit() ||
+    c is ('-' | '_' | '.' | '~')
+  })
 }

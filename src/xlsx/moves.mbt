@@ -55,9 +55,9 @@ pub fn Book::check_move(
     if facts.rows is Some(e) {
       raise e
     }
+    let lines = moves_of(history.lines, name)
     // 表、メモ、図は書き直さないので、元か先の範囲に掛かれば断る
     if facts.placed is Ok(placed) {
-      let lines = moves_of(history.lines, name)
       for r in ranges {
         if placed.overlap(name, lines[:], r) is Some(m) {
           raise fail(part, m.message())
@@ -65,9 +65,7 @@ pub fn Book::check_move(
       }
     }
     // シートの直下の並べ替えの状態も、行の編集ではずらすが移動では動かさないので、元か先の範囲に掛かれば断る
-    let lines = moves_of(history.lines, name)
-    for opened in facts.sort_state {
-      guard map_range(lines, opened) is Some(r) else { continue }
+    for r in facts.sort_state_now(lines) {
       if ranges.iter().any(x => x.overlaps(r)) {
         raise fail(
           part,
@@ -76,7 +74,7 @@ pub fn Book::check_move(
       }
     }
     // ハイパーリンクは行の編集ではずらすが、移動では動かさないので、元か先の範囲に掛かれば断る
-    for r in facts.hyperlinks {
+    for r in facts.hyperlinks_now(lines) {
       if ranges.iter().any(x => x.overlaps(r)) {
         raise fail(
           part,

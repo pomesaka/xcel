@@ -115,6 +115,8 @@ test "Route::url は値を逃がしてクエリを並びのまま付け、クエ
       "/api/range?name=/a%20b%2B%E3%81%82&range=A1%3AB2",
     ),
     (Events, [("k", "abc")], "/api/events?k=abc"),
+    // 英数字と -_.~ と / は逃がさない
+    (Find, [("q", "aZ9-_.~/")], "/api/find?q=aZ9-_.~/"),
   ]
   for c in cases {
     assert_eq(c.0.url(c.1), c.2)
@@ -169,21 +171,24 @@ test "SseEvent::frame は 1 件の SSE の文を組む" {
 }
 
 ///|
-test "Route::url は、対になっていないサロゲートを U+FFFD にして逃がし、どの target でも abort しない" {
+test "Route::url は、対になっていないサロゲートを含む値でも abort しない" {
+  // UTF-8 の逃がし方は @url.percent_encode のテストが、残す文字は上の Route::url のテストが照らす
   let lone = String::from_array([Int32::unsafe_to_char(0xD800)])
-  // (値, 逃がした形)
-  let cases : Array[(String, String)] = [
-    ("a" + lone + "b", "a%EF%BF%BDb"),
-    (String::from_array([Int32::unsafe_to_char(0xDC00)]), "%EF%BF%BD"),
-    ("😀", "%F0%9F%98%80"),
-    ("é", "%C3%A9"),
-    ("~-._/", "~-._/"),
+  assert_eq(
+    @view.Route::Find.url([("q", "a" + lone)]),
+    "/api/find?q=a%EF%BF%BD",
+  )
+}
+
+///|
+test "Route::url が逃がした値を、@url.percent_decode が同じ値に戻す（サーバーの split_query が使う）" {
+  let values = [
+    "", "a/b", "a?b", "a#b", "a&b", "a+b", "50%", "%2F", "a b", "a=b", "it's (1)!*~",
+    "..//x", "q\"t<>", "日本語", "😀x", "é", "aZ9-_.~/",
   ]
-  for c in cases {
-    assert_eq(
-      @view.Route::Find.url([("q", c.0)]),
-      "/api/find?q=" + c.1,
-      msg=c.1,
-    )
+  for v in values {
+    let url = @view.Route::Find.url([("q", v)])
+    guard url.strip_prefix("/api/find?q=") is Some(sent) else { abort(url) }
+    assert_eq(@url.percent_decode(sent.to_owned()), v, msg=v)
   }
 }

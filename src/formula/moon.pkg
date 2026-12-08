@@ -1,5 +1,6 @@
 import {
   "pomesaka/xcel/src/core",
+  "pomesaka/xcel/src/url",
   "moonbitlang/core/cmp",
   "moonbitlang/core/hashset",
   "moonbitlang/core/math",
