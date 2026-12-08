@@ -437,31 +437,38 @@ fn carry_pending(
 }
 
 ///|
-/// 範囲の移動とその元に戻すを calc が断った理由。
-fn move_refused(e : @calc.CalcError) -> Refused {
-  match e {
-    Model(SplitsArray(at, range)) =>
-      {
+/// 範囲の移動とその元に戻すに決まる、calc の誤りの理由。ほかの誤りは移動では出ない（EditStep::refused が 500 にする）。
+fn move_refusal(m : @core.ModelError) -> Refused? {
+  match m {
+    SplitsArray(at, range) =>
+      Some({
         status: 409,
         message: "配列数式かこぼれた範囲 \{range.to_a1()}（\{at}）の一部だけを動かすか上書きする移動は断る",
-      }
-    Model(SplitsMerge(sheet, range)) =>
-      {
+      })
+    SplitsMerge(sheet, range) =>
+      Some({
         status: 409,
         message: "結合 \{sheet}!\{range.to_a1()} の一部だけを動かすか上書きする移動は断る",
-      }
-    Model(UnreadableFormula(at, formula)) =>
-      {
+      })
+    UnreadableFormula(at, formula) =>
+      Some({
         status: 409,
         message: "式を読めないので、参照を書き換えられない: \{at} の =\{formula}",
-      }
-    NoSheet(s) | Model(NoSheet(s)) =>
-      { status: 404, message: "シートが無い: " + s, }
-    // 範囲は parse_move_body が確かめた。ほかの誤りは移動では出ない。出たらサーバーの誤り
-    e =>
-      {
-        status: 500,
-        message: "範囲の移動が想定しない誤りで断られた: \{@debug.to_string(e)}",
-      }
+      })
+    // シートは EditStep::refused が 404 にする。ほかは移動では出ない（出たらサーバーの誤りで 500）
+    OutOfBounds(_)
+    | OverlappingMerge(_, _)
+    | OverlappingColumns(_, _)
+    | InvalidSheetName(_)
+    | DuplicateSheetName(_)
+    | DuplicateDefinedName(_)
+    | EmptyRanges
+    | NoSheet(_)
+    | SplitsSpill(_, _)
+    | SplitsFilter(_, _)
+    | LastVisibleSheet(_)
+    | OverlappingValidation(_, _)
+    | NoRule(_)
+    | InvalidTable(_, _) => None
   }
 }

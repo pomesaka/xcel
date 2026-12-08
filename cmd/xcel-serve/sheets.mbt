@@ -159,33 +159,39 @@ fn rename_removed(removed : Array[Removal], edit : @core.SheetEdit) -> Unit {
 }
 
 ///|
-/// シートの編集を断った理由。
-fn sheet_edit_refused(e : @calc.CalcError) -> Refused {
-  match e {
-    Model(InvalidSheetName(n)) =>
-      {
+/// シートの編集に決まる、calc の誤りの理由。ほかの誤りはシートの編集では出ない（EditStep::refused が 500 にする）。
+fn sheet_edit_refusal(m : @core.ModelError) -> Refused? {
+  match m {
+    InvalidSheetName(n) =>
+      Some({
         status: 400,
         message: "シートの名前が決まりに合わない（1〜31 文字、\\ / ? * [ ] : を含まない、' で始まらず終わらない、History でない）: \{n}",
-      }
-    Model(DuplicateSheetName(n)) =>
-      { status: 409, message: "同じ名前のシートがある: \{n}", }
-    Model(LastVisibleSheet(n)) =>
-      {
+      })
+    DuplicateSheetName(n) =>
+      Some({ status: 409, message: "同じ名前のシートがある: \{n}", })
+    LastVisibleSheet(n) =>
+      Some({
         status: 409,
         message: "\{n} を消すと見えるシートが無くなる",
-      }
-    Model(UnreadableFormula(at, f)) =>
-      {
+      })
+    UnreadableFormula(at, f) =>
+      Some({
         status: 409,
         message: "式を読めないので、シートの名前を書き換えられない: \{at} の =\{f}",
-      }
-    NoSheet(s) | Model(NoSheet(s)) =>
-      { status: 404, message: "シートが無い: " + s, }
-    // シートの編集はこれらの誤りを出さない。出たらサーバーの誤り
-    e =>
-      {
-        status: 500,
-        message: "シートの編集が想定しない誤りで断られた: \{@debug.to_string(e)}",
-      }
+      })
+    // シートは EditStep::refused が 404 にする。ほかはシートの編集では出ない（出たらサーバーの誤りで 500）
+    OutOfBounds(_)
+    | OverlappingMerge(_, _)
+    | OverlappingColumns(_, _)
+    | DuplicateDefinedName(_)
+    | EmptyRanges
+    | NoSheet(_)
+    | SplitsArray(_, _)
+    | SplitsMerge(_, _)
+    | SplitsSpill(_, _)
+    | SplitsFilter(_, _)
+    | OverlappingValidation(_, _)
+    | NoRule(_)
+    | InvalidTable(_, _) => None
   }
 }

@@ -210,6 +210,9 @@ fn apply_rows(
     Some((_, d)) => Undo(Deleted(d.lines))
     None => Do(writable)
   }
+  // この削除が、ブックの行の編集（Workbook::line_edits）の何番目か。core は当てた編集を 1 回に 1 件だけ記録する
+  // （Workbook::commit）ので、当てる前の数がこの削除の位置になる（Deletion.line_index）
+  let line_index = state.book.line_edits().length()
   let (report, deleted, skipped) = match apply_edit(state, step) {
     Ok((report, done)) => {
       let deleted = match done.restorable {
@@ -219,6 +222,14 @@ fn apply_rows(
       (report, deleted, done.skipped)
     }
     Err(r) => return Err(r)
+  }
+  // 当てた行の編集は、挿入、削除、削除の元に戻すのどれでも、core が記録にちょうど 1 件足す（Workbook::commit は 1 回に
+  // 1 件、行の編集の計画は何も変えない Noop を返さない）。増え方が違えば core のその約束が破れており、line_index が別の
+  // 編集を指すだけでなく、保存で行の編集を部品に当て直すのも狂うので、続けずに止める
+  guard state.book.line_edits().length() == line_index + 1 else {
+    abort(
+      "行の編集を当てて、行の編集の記録がちょうど 1 件増えなかった",
+    )
   }
   // 記録を変える前に、消える帯と、削除で綴りの変わった式のセル（削除の前の番地）の記録を控える。削除を元に戻すときに
   // 書き戻す（ChangeLog::shift が帯の記録を捨て、record_lines が式に削除の版を付けるため）
@@ -274,12 +285,7 @@ fn apply_rows(
       if blocker is None {
         edits.keep(
           version,
-          Deleted({
-            lines,
-            comments: kept,
-            line_index: state.book.line_edits().length() - 1,
-            records: dropped,
-          }),
+          Deleted({ lines, comments: kept, line_index, records: dropped, }),
         )
       }
       (removed, None)
@@ -340,24 +346,6 @@ fn not_restored_json(n : @core.NotRestored) -> Json {
     Names => { "part": "names" }
     Formula(sheet, at) =>
       { "sheet": Json::string(sheet), "at": Json::string(at.to_a1()) }
-  }
-}
-
-///|
-/// 行か列の編集を calc が断った理由。
-fn line_edit_refused(e : @calc.CalcError) -> Refused {
-  match e {
-    // シートは呼ぶ側が確かめ、編集の範囲は parse_rows_body が確かめた
-    NoSheet(s) | Model(NoSheet(s)) =>
-      { status: 404, message: "シートが無い: " + s, }
-    Model(m) if @view.line_edit_refusal(m) is Some(message) =>
-      { status: 409, message, }
-    // 行と列の編集はこれらの誤りを出さない。出たらサーバーの誤り
-    PartOfArray(_) | KeptFilter(_) | Model(_) =>
-      {
-        status: 500,
-        message: "行か列の編集が想定しない誤りで断られた: \{@debug.to_string(e)}",
-      }
   }
 }
 
@@ -459,4 +447,10 @@ fn cut_by_delete(
   let a = @formula.parse(undone) catch { _ => return true }
   let b = @formula.parse(f.before) catch { _ => return true }
   a != b
+}
+
+///|
+/// 行か列の編集とその元に戻すに決まる、calc の誤りの理由（文は @view.line_edit_refusal で、CLI と同じ）。
+fn line_refusal(m : @core.ModelError) -> Refused? {
+  @view.line_edit_refusal(m).map(message => { status: 409, message, })
 }

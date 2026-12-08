@@ -70,17 +70,28 @@ fn apply_edit(
 }
 
 ///|
-/// calc が step を断った理由。
+/// calc が step を断った理由。シートが無ければ 404。編集ごとに決まる理由（refusal）が無い誤りは、その編集では出ない
+/// はずの誤りなので、サーバーの誤りとして 500 にする（シートと範囲は、口が本文を読むときに確かめた）。
 fn EditStep::refused(self : EditStep, e : @calc.CalcError) -> Refused {
   let edit = match self {
     Do(w) => w.edit
-    Undo(Deleted(_)) => return line_edit_refused(e)
-    Undo(Moved(_)) => return move_refused(e)
+    Undo(Deleted(d)) => Lines(d.sheet(), d.restoring_edit())
+    Undo(Moved(m)) => Move(m.restoring_move())
   }
-  match edit {
-    Lines(_, _) => line_edit_refused(e)
-    Move(_) => move_refused(e)
-    Sort(_) => sort_refused(e)
-    Sheet(_) => sheet_edit_refused(e)
+  let refusal : (@core.ModelError) -> Refused? = match edit {
+    Lines(_, _) => line_refusal
+    Move(_) => move_refusal
+    Sort(_) => sort_refusal
+    Sheet(_) => sheet_edit_refusal
+  }
+  match e {
+    NoSheet(s) | Model(NoSheet(s)) =>
+      { status: 404, message: "シートが無い: " + s, }
+    Model(m) if refusal(m) is Some(r) => r
+    _ =>
+      {
+        status: 500,
+        message: "\{edit_noun(edit)}が想定しない誤りで断られた: \{@debug.to_string(e)}",
+      }
   }
 }
