@@ -276,3 +276,13 @@ pub fn Typing::text_changed(self : Typing, text : String) -> Typing {
 pub fn Typing::clashed(self : Typing, clash : EditClash?) -> Typing {
   { ..self, clash, }
 }
+
+///|
+/// 打つ先の中身を読めなかった。中身を待っていた編集（F2、数式バーに打つ）は、打った文字だけを中身として確定させないために
+/// やめ、やめたかを返す（外は editor を閉じて知らせる）。セルに打って置き換えている編集は、中身に依らないので続ける。
+pub fn Edit::unread(self : Edit) -> (Edit, Bool) {
+  match self.mode {
+    Typing({ waiting: true, .. }) => ({ ..self, mode: Idle, }, true)
+    _ => (self, false)
+  }
+}
