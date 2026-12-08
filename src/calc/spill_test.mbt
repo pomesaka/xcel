@@ -624,22 +624,33 @@ test "結果の大きさの範囲にファイルの表のセルがあれば #SPI
 }
 
 ///|
-test "Calc::merge: こぼした範囲に結合を足すと #SPILL! にし、こぼした値を消す" {
-  let book = book_of([])
+test "Calc::merge: こぼした範囲か左上でないセルの中身に掛かる結合は MergeBlocked で断り、何も変えない" {
+  let book = book_of([("F2", V(n(1.0))), ("F1", V(n(2.0)))])
   let calc = @calc.Calc::new(book, today=0)
   set_spill(calc, "C1", "SEQUENCE(3)") |> ignore
-  let r = calc.merge("Sheet1", @core.Range::parse("C3:D3").unwrap()).unwrap()
-  assert_eq(spill_range(book, "C1"), "C1")
-  let cases : Array[(String, @core.Value)] = [
-    ("C1", Error(Spill)),
-    ("C2", Empty),
-    ("C3", Empty),
+  // (範囲, 塞ぐ種類, 塞ぐセル)
+  let cases : Array[(String, @core.MergeBlockKind, Array[String])] = [
+    ("C3:D3", ArrayFormula, ["C1"]),
+    ("E1:F2", Filled, ["F1", "F2"]),
   ]
+  calc.merge("Sheet1", @core.Range::parse("A5:B5").unwrap()).unwrap() |> ignore
+  // 既にある結合と重なり、中身にも塞がれるなら MergeBlocked
+  cases.push(("B3:C5", ArrayFormula, ["C1"]))
   for c in cases {
-    assert_eq(value(book, c.0), c.1, msg=c.0)
+    match calc.merge("Sheet1", @core.Range::parse(c.0).unwrap()) {
+      Err(MergeBlocked(b)) =>
+        assert_eq((b.kind, b.cells.map(x => x.to_a1())), (c.1, c.2), msg=c.0)
+      _ => fail(c.0)
+    }
   }
-  // 変わったのは持ち主と、こぼした値を消した 2 つ
-  assert_eq(r.changed.length(), 3)
+  assert_eq(book.sheet("Sheet1").unwrap().merges().map(m => m.to_a1()), [
+    "A5:B5",
+  ])
+  assert_eq(spill_range(book, "C1"), "C1:C3")
+  // 左上だけに値があれば結合する
+  assert_true(
+    calc.merge("Sheet1", @core.Range::parse("F1:G1").unwrap()) is Ok(_),
+  )
 }
 
 ///|

@@ -173,6 +173,23 @@ test "with_format: 同じ元と結果は番号を使い回し、元は開いた�
 }
 
 ///|
+test "resolve_patch: 読めない表示の形式は断って何も足さず、通った変え方は何度当てても同じ番号" {
+  let st = table()
+  let fonts = st.fonts.length()
+  let formats = st.cell_formats.length()
+  assert_true(st.resolve_patch(patch(num_fmt="[Red", bold=true)) is Err(_))
+  assert_eq(st.num_fmt_code(165), None)
+  assert_eq((st.fonts.length(), st.cell_formats.length()), (fonts, formats))
+  // 1 回だけ確かめ、セルごとに当てる。表示の形式の番号は確かめたときに決まる
+  let p = st.resolve_patch(patch(num_fmt="0.000", bold=true)).unwrap()
+  assert_eq(st.num_fmt_code(165), Some("0.000"))
+  let a = st.with_checked(0, p)
+  assert_eq(st.with_checked(0, p), a)
+  assert_eq(st.cell_formats[a].num_fmt_id, 165)
+  assert_eq(st.fonts[st.cell_formats[a].font_id].bold, true)
+}
+
+///|
 test "with_num_fmt: 足した書式に当てても、太字と塗りを残し、元は開いたときの書式" {
   let st = table()
   let a = st

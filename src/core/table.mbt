@@ -113,13 +113,18 @@ fn Table::shape_error(self : Table) -> String? {
 ///|
 /// 表をシートに足す。断るのは、シートが無い、範囲がシートの外、形の決まり（Table::shape_error）に合わない、
 /// 名前がほかの表か定義された名前と重なる、範囲がそのシートのほかの表と重なる、とき。
-/// FIXME: Calc は表の名前を指す式の読む先を、式を載せるときに決めるので、Calc の後に足すと古いまま残る。本番は xlsx の
-/// 読み込み（Calc の前）だけが呼ぶ。add_defined_name と一緒に、Calc が書き込み口を取った後は止める
+/// Calc が書き込み口を取った後に呼ぶと止める（add_sheet と同じ）。Calc は表の名前を指す式の読む先を、式を載せるときに
+/// 決めるので、後から足すと古いまま残る。
 pub fn Workbook::add_table(
   self : Workbook,
   sheet : String,
   t : Table,
 ) -> Result[Unit, ModelError] {
+  guard !self.writer_claimed else {
+    abort(
+      "Calc が書き込み口を持つブックに、表（\{t.name}）を足そうとした。表は Calc を作る前に足す",
+    )
+  }
   guard self.sheet(sheet) is Some(s) else { return Err(NoSheet(sheet)) }
   match check_range(t.range) {
     Err(e) => return Err(e)

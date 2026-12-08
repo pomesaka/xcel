@@ -60,6 +60,9 @@ pub(all) struct EditReport {
   /// WHY セルごとに並べない: 書式だけのセルも含めると実際のブックで 84 万件になり、下流を探すのに 200ms かかった
   changed : Array[(String, Range)]
   names : NamesChange
+  /// 行の編集を記録した位置（Workbook::line_edits の何番目か）。行の編集でなければ None。
+  /// FIXME: サーバーの行の口（cmd/xcel-serve/lines.mbt）が、記録の数を数えて止める確かめの代わりにこれを読む
+  line_index : Int32?
 }
 
 ///|
@@ -280,6 +283,11 @@ fn Workbook::commit(self : Workbook, plan : EditPlan) -> EditReport {
     Rename(i, name) => self.sheets[i].name = name
     Remove(i) => self.sheets.remove(i) |> ignore
   }
+  let line_index = if plan.edit is Lines(_, _) {
+    Some(self.line_edits().length())
+  } else {
+    None
+  }
   self.history.push(plan.edit)
   {
     edit: plan.edit,
@@ -287,6 +295,7 @@ fn Workbook::commit(self : Workbook, plan : EditPlan) -> EditReport {
     moved: plan.moved,
     changed: plan.changed,
     names,
+    line_index,
   }
 }
 
@@ -301,7 +310,15 @@ fn Workbook::apply(
 ) -> Result[EditReport, ModelError] {
   match self.plan(edit, rw, reach) {
     Err(e) => Err(e)
-    Ok(Noop) => Ok({ edit, formulas: [], moved: [], changed: [], names: Same, })
+    Ok(Noop) =>
+      Ok({
+        edit,
+        formulas: [],
+        moved: [],
+        changed: [],
+        names: Same,
+        line_index: None,
+      })
     Ok(Apply(plan)) => Ok(self.commit(plan))
   }
 }
