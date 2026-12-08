@@ -15,8 +15,8 @@ moon run cmd/xcel -- <引数>           # CLI を動かす
 scripts/install.sh                   # main の xcel と xcel-serve を ~/.local/bin に置く。land.sh が毎回呼ぶ。ほかのプロジェクトは dotclaude の xcel スキルで使う
 scripts/serve-bench.sh <book.xlsx>   # サーバーを実際のブックで測る（開く時間、常駐、塊を返す時間）。release でビルドしてから
 scripts/edit-bench.sh <book.xlsx> …   # 編集（set、undo、行、移動、保存）の時間と RSS を測る
-scripts/save-validate.sh [--book <book.xlsx>]  # 編集して保存したファイルを ECMA-376 の XSD と部品の整合で確かめる。land.sh が src/xlsx、src/core、cmd/xcel-serve の変更で回す
-python3 -I scripts/channel-e2e.py     # コメントのチャネルを偽の Claude Code で端から端まで確かめる。land.sh が cmd/xcel、cmd/xcel-serve の変更で回す
+scripts/save-validate.sh [--book <book.xlsx>]  # 編集して保存したファイルを ECMA-376 の XSD と部品の整合で確かめる。land.sh が src/xlsx、src/core、src/url、cmd/xcel、cmd/xcel-serve の変更で回す
+python3 -I scripts/channel-e2e.py     # コメントのチャネルを偽の Claude Code で端から端まで確かめる。land.sh が src/url、cmd/xcel、cmd/xcel-serve の変更で回す
 ```
 
 mise を有効にしていないシェルでは、`mise exec -- moon …`の形で打つ。MoonBitの書き方は、雛形が置く`AGENTS.md`の決め（`///|`で区切るブロック、`_test.mbt`と`_wbtest.mbt`、`moon info`で`.mbti`を更新）に従う。
@@ -37,11 +37,12 @@ mise を有効にしていないシェルでは、`mise exec -- moon …`の形�
 | `cmd/xml-roundtrip` | 手元の確かめ。xlsxのXMLの部品を全部往復させ、元と比べる。native |
 | `cmd/write-check` | 手元の確かめ。実際のブックの1つのセルに数を書き、変えたセルと下流だけを計算して保存する。件数だけを出す。native |
 | `src/comment` | 人がセルや範囲に付けたコメントと、人とClaudeのやりとり。ファイルの形（`<book>.xlsx.xcel.json`）の読み書きと、Claudeへ届ける中身。置き場とチャネルはサーバー（`cmd/xcel-serve/comments.mbt`）が持つ |
-| `src/view` | 人の見方で読む形（`table`、`diff`、`dump`、セルの表示）と、規則の読む形と書く形の JSON（`rules.mbt`）。読むコマンドの答え（`read.mbt`の`answer`。CLIのファイルとサーバーの`POST /api/read`が同じ関数を通す）。Claude の返事の文から番地を拾う決まり（`text_refs.mbt`の`text_parts`。画面のコメントのパネルが使う）。CLIとサーバーが共有する。依存はcoreと、式を見せる綴りのためのformula（テストは見本のブックを開くのに xlsx と testbook も使う） |
+| `src/view` | 人の見方で読む形（`table`、`diff`、`dump`、セルの表示）と、規則の読む形と書く形の JSON（`rules.mbt`）。読むコマンドの答え（`read.mbt`の`answer`。CLIのファイルとサーバーの`POST /api/read`が同じ関数を通す）。Claude の返事の文から番地を拾う決まり（`text_refs.mbt`の`text_parts`。画面のコメントのパネルが使う）。CLIとサーバーが共有する。依存はcore、url、xmlと、式を見せる綴りのためのformula（テストは見本のブックを開くのに xlsx と testbook も使う） |
 | `src/xlsx` | xlsxの部品（ブック、シート、共有文字列、スタイル、条件付き書式、入力規則）と`core`のモデルの間の変換。解釈しない部品の保持。保存は、元の部品を読み直したシートとモデルを比べ、変わった`<c>`だけを書き換える。行の挿入と削除とシートの編集は、ブックが記録した編集を読み直した部品に当て直してから比べる（`lines.mbt`、`sheets.mbt`）。表、メモ、図の部品の位置も、同じ編集を当て直して書く（`placed.mbt`）。入力規則と条件付き書式の規則は、変わった組だけを書き直す（`rules_write.mbt`）。メモとスレッドのコメントは、本文と書いた人をセルの`note`に読むだけで書かない（`notes.mbt`。位置は`placed.mbt`が部品の中で当て直す） |
 | `src/calc` | ブックの再計算。依存のグラフ、変えたセルから下流だけの再計算、揮発性の関数、評価で決まる参照（OFFSET などが評価で作った範囲を、前の評価の結果として依存に覚え、評価のたびに差し替える）、循環参照の検出。条件付き書式と入力規則の評価器も作る。式のセルへの書き込みは`Calc::set_cell`だけを通し、番地を変える編集（`@core.BookEdit`の行の挿入と削除、シートの編集、範囲の移動、行の並べ替え）は`Calc::apply`だけを通し（元に戻す控え`Restorable`も返し、`Calc::undo`で戻す。`edit_lines`、`move_range`、`sort_rows`などはそれを呼ぶ薄い関数）、行と列の隠れは`Calc::set_hidden`だけを、オートフィルターは`Calc::set_auto_filter`だけを通す（`Sheet::set`や`Workbook::apply_line_edit`を直に呼ぶと依存の逆引きが古くなり、`Sheet::set_row_hidden`か`Sheet::set_auto_filter`を直に呼ぶとSUBTOTALとAGGREGATEが古い値のまま残る。後者は`scripts/lint.sh`が止める） |
 | `src/formula` | 数式の字句、構文、評価。関数の実装。関数ごとの属性（引数、接頭辞、揮発性など）と本体は`spec.mbt`の`FnSpec`が1件で持ち、各ファイルの`*_specs`を`registry()`がつなぐ。引数の数は`params`から導く。`params`の`Documented`は Microsoft の各関数の文書の Syntax と照らしたものだけを入れる（関数を足したら、照らしてから足す） |
 | `src/core` | ブックのモデル（セルのアドレス、値、エラー値、日付のシリアル値、表示の形式） |
+| `src/url` | URL の %xx の逃がし方と戻し方（`percent_encode`、`percent_decode`）。ブックのモデルに依らない文字列の変換で、依存を持たない。view（口のクエリ）、formula（ENCODEURL）、サーバー（クエリを読む）が使う |
 | `src/testbook` | テストだけが使う。値が作り物のテスト用のブックを組み立てる |
 | `src/xml` | XMLの読み書き。読んだものを、書き戻したときに意味が変わらない形で持つ |
 
@@ -53,7 +54,7 @@ zipとdeflateは、標準ライブラリの`moonbitlang/core/archive/zip`（実�
 
 - 担当のパッケージの外を直すときは、先にPMに知らせる。2つのセッションが同じファイルを直すと、取り込むときに衝突する
 - 同じ手順（版を上げる、口の path、式の書き換えなど）を3か所めに写すときは、写さずに共通の関数か型へ寄せ、置き場が担当の外ならPMに知らせる。衝突を避けて写し続けた結果、同じ手順が10か所を超えて散った
-- 終わったら`./scripts/check.sh`を通し、`review-code`のスキルで差分を見て直し、`jj commit`で区切り、変更IDと、何を確かめたかをPMにSendMessageで送る。`main`は動かさない。PMは`code-review`のエージェントに差分を見させ、指摘を直してから`scripts/land.sh <変更ID>`で`main`に入れる。`check.sh`は設計の散らばりを止めない
+- 終わったら`./scripts/check.sh`を通し、`review-code`のスキルで差分を見て直し、`jj commit`で区切り、変更IDと、何を確かめたかをPMにSendMessageで送る。`main`は動かさない。PMは差分を読んで`scripts/land.sh <変更ID>`で`main`に入れる。`code-review`のエージェントと`verifier`は、まとまった作業が終わったときにまとめて回す（pomesakaの指示、2026-12-08）。`land.sh`はロックを取って1つずつ走り、止まったときは`main`を動かさず作業コピーを`main`に戻す。`check.sh`は設計の散らばりを止めない
 - テスト用のxlsxは、テストのコードの中で組み立てるか、値の無い複製を`testdata/`に置く
 - PMの取り込みと`main`への文書のコミットは、gitと同じ場所にある既定のワークスペースでなく、PM用のワークスペース（`pm-land`）で行う。既定のワークスペースで`jj`を打つとgitのHEADが動き、ほかのワークスペースの`jj`がそれを取り込んで作業コピーの親を付け替え、同じ変更が2つに分かれた
 - 担当は自分で`main`の上へ載せ直さない（`jj rebase`を打たない）。PMの`scripts/land.sh`は、担当のコミットを書き換えず、`main`とのマージのコミットを作って入れる。担当は自分のコミットの上で続けてよい。`main`の新しい変更が要るときは、PMに言えば、作業コピーの親に`main`を足す（`jj new <自分の変更> main`）。分かれた（divergent）ときは、直さずにPMに知らせる
