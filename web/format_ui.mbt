@@ -47,48 +47,12 @@ fn FormatAction::parse(kind : String, arg : String) -> FormatAction? {
 }
 
 ///|
-/// 打つ先のセルの書式。GET /api/cell の format（@view.CellFormatView::to_json）を読んだもの。
-// derive はテストの assert_eq だけが使う（本体のビルドでは使わないと出る）
-#warnings("-unused_value")
-#derive(Eq, Debug)
-priv struct FormatState {
-  bold : Bool
-  /// 単色の塗りの `#RRGGBB`。塗りが無ければ None
-  fill : String?
-  /// 横の揃え。帯のボタンに無い揃え（繰り返し、両端など）は None
-  align : @core.HAlign?
-  /// 表示の形式の文字。番号がどこにも無い書式は None
-  num_fmt : String?
-}
-
-///|
-/// GET /api/cell の返事の format から。無いか読めなければ None。
-fn FormatState::of_reply(reply : Json) -> FormatState? {
-  guard field(reply, "format") is Some(f) &&
-    field(f, "bold") is Some(True | False as b) else {
-    return None
-  }
-  Some({
-    bold: b is True,
-    fill: match field(f, "fill") {
-      Some(String(h)) => Some(h)
-      _ => None
-    },
-    align: match field(f, "align") {
-      Some(String(a)) => @view.parse_align(a)
-      _ => None
-    },
-    num_fmt: match field(f, "num_fmt") {
-      Some(String(code)) => Some(code)
-      _ => None
-    },
-  })
-}
-
-///|
 /// 操作を、範囲に当てる書式の差分にする。cur は打つ先のセルの書式で、まだ届いていなければ None
 /// （太字は付け、揃えは押したものにする。もう一度押せば戻せる）。
-fn format_patch(action : FormatAction, cur : FormatState?) -> @core.FormatPatch {
+fn format_patch(
+  action : FormatAction,
+  cur : @view.FormatShown?,
+) -> @core.FormatPatch {
   let none : @core.FormatPatch = {
     num_fmt: None,
     bold: None,
@@ -134,7 +98,11 @@ priv enum DecimalsStep {
 
 ///|
 /// 打つ先のセルの書式 cur と見えている文字 shown から、小数の桁を 1 つ増やす（up）か減らす次の形式。
-fn decimals_step(cur : FormatState?, up : Bool, shown : String) -> DecimalsStep {
+fn decimals_step(
+  cur : @view.FormatShown?,
+  up : Bool,
+  shown : String,
+) -> DecimalsStep {
   guard cur is Some({ num_fmt: Some(code), .. }) else { return Unknown }
   match @core.step_decimals(code, up, shown~) {
     Some(next) => Next(next)
@@ -255,11 +223,10 @@ fn render_format(app : App) -> Unit {
     format_refusal(app.book.can_format).unwrap_or(""),
     s.bold,
     s.fill.unwrap_or(""),
-    match s.align {
-      Some(Left) => "left"
-      Some(Center) => "center"
-      Some(Right) => "right"
-      _ => ""
+    // 標準の揃えは、どの揃えのボタンも押していない
+    match s.align.bind(@view.align_name) {
+      Some("general") | None => ""
+      Some(a) => a
     },
     fill_label(s.fill),
     s.num_fmt.unwrap_or(""),
@@ -325,7 +292,7 @@ fn load_format(app : App) -> Unit {
       // （規則の CellLoad.rule_stale に当たる印が書式に無い。前の作りでも、後から届く返事が上書きしていた）
       guard status == 200 && app.cell.current(seq) is Some(i) else { return }
       let j = @json.parse(body) catch { _ => Json::null() }
-      i.format = FormatState::of_reply(j)
+      i.format = @view.CellReply::of_json(j).map(r => r.format).to_option()
       render_format(app)
     },
   )

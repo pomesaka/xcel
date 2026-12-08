@@ -34,7 +34,7 @@ fn copy_selection(app : App, cut : Bool) -> Bool {
         match (status, range_rows(j)) {
           (200, Some((_, texts))) =>
             resolve(tsv_of(texts), html_of(texts, Some(clip)))
-          _ => reject(str(field(j, "error")).unwrap_or("\{status}"))
+          _ => reject(@view.error_of_reply(j).unwrap_or("\{status}"))
         }
       })
     },
@@ -126,7 +126,7 @@ fn paste_from_book(app : App, sv : SheetView, c : Clip, text : String) -> Unit {
       app.notify(n => {
         n.refused(
           "貼れない。コピーした範囲を読めなかった（\{status}）: " +
-          str(field(j, "error")).unwrap_or(body),
+          @view.error_of_reply(j).unwrap_or(body),
         )
       })
       return

@@ -239,34 +239,42 @@ fn load_input(app : App) -> Unit {
   let query = [("name", sv.name), ("at", app.sel.cursor.to_a1())]
   fetch_text(@view.Route::Cell, query, app.token, fn(status, body) {
     let j = @json.parse(body) catch { _ => Json::null() }
-    if status != 200 {
-      // 読めなかったセルを空のセルとして扱わない（F2 → Enter が中身を知らずに空を送って式を消す）
-      guard app.cell.fail(seq) is Arrived(..) else { return }
-      let (next, stopped) = app.edit.unread()
-      if stopped {
-        end_edit(app)
-        app.edit = next
-        app.notify(n => {
-          n.refused(
-            "セルの中身を読めなかった（\{status}）ので、打った文字を書かずに編集をやめた",
-          )
-        })
+    let reply = if status == 200 {
+      @view.CellReply::of_json(j)
+    } else {
+      Err("\{status}")
+    }
+    let r = match reply {
+      Ok(r) => r
+      Err(why) => {
+        // 読めなかったセルを空のセルとして扱わない（F2 → Enter が中身を知らずに空を送って式を消す）
+        guard app.cell.fail(seq) is Arrived(..) else { return }
+        let (next, stopped) = app.edit.unread()
+        if stopped {
+          end_edit(app)
+          app.edit = next
+          app.notify(n => {
+            n.refused(
+              "セルの中身を読めなかった（\{why}）ので、打った文字を書かずに編集をやめた",
+            )
+          })
+        }
+        schedule(app)
+        return
       }
-      schedule(app)
-      return
     }
     let info : CellInfo = {
-      input: str(field(j, "input")).unwrap_or(""),
-      note: field(j, "note").map(n => { at: app.sel.cursor, note: n, }),
-      format: FormatState::of_reply(j),
+      input: r.input,
+      note: r.note.map(n => { at: app.sel.cursor, note: n, }),
+      format: Some(r.format),
       rule: CellRule::of_json(
-        field(j, "validation"),
+        r.validation,
         app.book.date_system(),
         today=app.book.today,
       ),
     }
     guard app.cell.arrive(seq, info) is Arrived(follow~) else { return }
-    set_google_source(google_label(field(j, "google")))
+    set_google_source(google_label(r.google))
     render_format(app)
     // ▼ を出し直す
     schedule(app)
@@ -284,7 +292,7 @@ fn load_input(app : App) -> Unit {
     }
     // ⌘-クリックで選んだセルのリンクを開く。ブックの中の行き先は選び直すので、このセルの中身を出し終えてから
     if follow {
-      follow_link(app, j)
+      follow_link(app, r.link)
     }
   })
 }
@@ -538,7 +546,7 @@ fn send_fit(
       app.notify(n => {
         n.refused(
           "書いた文字に合わせて行の高さを変えられなかった（\{status}）: " +
-          str(field(reply, "error")).unwrap_or(text),
+          @view.error_of_reply(reply).unwrap_or(text),
         )
       })
     }
@@ -581,7 +589,7 @@ fn send_step(
     if status != 200 {
       let fail = api.fail_text(
         status,
-        str(field(reply, "error")).unwrap_or(text),
+        @view.error_of_reply(reply).unwrap_or(text),
       )
       // 書いた側が足す知らせ（捨てた歩など）は、断られても結果として残す
       app.notify(n => n.outcome(join_notes([note, Some(fail)])))
@@ -997,7 +1005,7 @@ fn jump_to_edge(app : App, dir : @view.EdgeDir, wide : Bool) -> Unit {
       app.notify(n => {
         n.move_refused(
           "端へ動けなかった（\{status}）: " +
-          str(field(j, "error")).unwrap_or(body),
+          @view.error_of_reply(j).unwrap_or(body),
         )
       })
       return
@@ -1353,7 +1361,7 @@ fn send_lines(
       let reply = @json.parse(text) catch { _ => Json::null() }
       if status != 200 {
         let fail = "元に戻せなかった（\{status}）: " +
-          str(field(reply, "error")).unwrap_or(text)
+          @view.error_of_reply(reply).unwrap_or(text)
         // 書いた側が足す知らせ（捨てた歩など）は、断られても結果として残す
         app.notify(n => n.outcome(join_notes([note, Some(fail)])))
         on_fail()
@@ -1378,13 +1386,10 @@ fn send_lines(
 ///|
 /// /api/cell の google（@view.GoogleOriginal::to_json の形）を、数式バーの右の端に重ねて出す文字にする。無ければ空。
 /// 「Google の元の式: =…」の項目名と値の形にせず、出どころを文の中に入れる。
-fn google_label(g : Json?) -> String {
-  guard g is Some(g) else { return "" }
-  if str(field(g, "formula")) is Some(f) {
-    "Google では =" + f
-  } else if field(g, "array_part") is Some(True) {
-    "Google では配列の結果の一部"
-  } else {
-    ""
+fn google_label(g : @view.GoogleOriginal?) -> String {
+  match g {
+    Some(Formula(f)) => "Google では =" + f
+    Some(ArrayPart) => "Google では配列の結果の一部"
+    None => ""
   }
 }

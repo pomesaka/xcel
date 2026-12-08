@@ -145,7 +145,7 @@ fn finish_fill(app : App, f : Filling) -> Unit {
       app.notify(n => {
         n.refused(
           "フィルできない。元の範囲を読めなかった（\{status}）: " +
-          str(field(j, "error")).unwrap_or(body),
+          @view.error_of_reply(j).unwrap_or(body),
         )
       })
       return
@@ -249,7 +249,7 @@ fn autofill(app : App, sv : SheetView) -> Unit {
       app.notify(n => {
         n.refused(
           "フィルできない。埋める範囲を読めなかった（\{status}）: " +
-          str(field(j, "error")).unwrap_or(body),
+          @view.error_of_reply(j).unwrap_or(body),
         )
       })
       return

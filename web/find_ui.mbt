@@ -173,7 +173,7 @@ fn with_hits(app : App, then : (SheetView) -> Unit) -> Unit {
       app.notify(n => {
         n.refused(
           "探せなかった（\{status}）: " +
-          str(field(j, "error")).unwrap_or(body),
+          @view.error_of_reply(j).unwrap_or(body),
         )
       })
       show_find(app)

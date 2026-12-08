@@ -28,7 +28,7 @@ priv struct CellInfo {
   /// 入力規則（/api/cell の validation）。規則の無いセルは None
   rule : CellRule?
   /// 書式（/api/cell の format）
-  mut format : FormatState?
+  mut format : @view.FormatShown?
   /// xlsx のメモ（/api/cell の note）
   mut note : NoteAt?
 }
@@ -99,7 +99,7 @@ fn CellLoad::input(self : CellLoad) -> String {
 }
 
 ///|
-fn CellLoad::format(self : CellLoad) -> FormatState? {
+fn CellLoad::format(self : CellLoad) -> @view.FormatShown? {
   self.info().bind(i => i.format)
 }
 

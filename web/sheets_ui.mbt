@@ -107,7 +107,7 @@ fn send_sheet(
       app.notify(n => {
         n.refused(
           "\{what}（\{status}）: " +
-          str(field(reply, "error")).unwrap_or(text),
+          @view.error_of_reply(reply).unwrap_or(text),
         )
       })
       on_fail()

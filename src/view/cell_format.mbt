@@ -44,26 +44,3 @@ pub fn cell_format(
       }
   }
 }
-
-///|
-/// `{"bold", "fill": "#RRGGBB" | null, "align"}`。align は parse_align の綴りで、帯のボタンに無い揃え（繰り返し、両端など）は null。
-pub fn CellFormatView::to_json(self : CellFormatView) -> Json {
-  {
-    "bold": Json::boolean(self.bold),
-    "fill": match self.fill {
-      Some(h) => Json::string(h)
-      None => Json::null()
-    },
-    "align": match self.horizontal {
-      General => Json::string("general")
-      Left => Json::string("left")
-      Center => Json::string("center")
-      Right => Json::string("right")
-      _ => Json::null()
-    },
-    "num_fmt": match self.num_fmt {
-      Some(code) => Json::string(code)
-      None => Json::null()
-    },
-  }
-}

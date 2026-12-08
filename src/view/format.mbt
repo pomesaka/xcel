@@ -43,6 +43,18 @@ pub fn parse_align(s : String) -> @core.HAlign? {
 }
 
 ///|
+/// 横の揃えの綴り（parse_align の逆）。帯のボタンに無い揃え（繰り返し、両端など）は None。
+pub fn align_name(a : @core.HAlign) -> String? {
+  match a {
+    General => Some("general")
+    Left => Some("left")
+    Center => Some("center")
+    Right => Some("right")
+    _ => None
+  }
+}
+
+///|
 /// `"fill"` の綴りから。`#RRGGBB`（大文字小文字を問わない）か `none`。
 pub fn parse_fill(s : String) -> @core.FillPatch? {
   if s == "none" {
@@ -319,12 +331,8 @@ pub fn FormatBody::to_json(self : FormatBody) -> Json {
         // parse_fill が作らない色（テーマの色など）は送らない
         _ => ()
       }
-      match patch.horizontal {
-        Some(General) => o["align"] = Json::string("general")
-        Some(Left) => o["align"] = Json::string("left")
-        Some(Center) => o["align"] = Json::string("center")
-        Some(Right) => o["align"] = Json::string("right")
-        _ => ()
+      if patch.horizontal.bind(align_name) is Some(a) {
+        o["align"] = Json::string(a)
       }
       if patch.wrap is Some(w) {
         o["wrap"] = Json::boolean(w)

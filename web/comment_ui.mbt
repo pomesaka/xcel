@@ -94,9 +94,9 @@ fn load_reason(status : Int32, body : String) -> String {
     return "xcel-serve とつながっていない。ターミナルで xcel-serve <ブック> を起動し直してから、もう一度押す"
   }
   let j = @json.parse(body) catch { _ => Json::null() }
-  match j {
-    Object({ "error": String(msg), .. }) => msg
-    _ =>
+  match @view.error_of_reply(j) {
+    Some(msg) => msg
+    None =>
       "xcel-serve が \{status} を返した。xcel-serve と画面を同じ版でビルドし直す"
   }
 }

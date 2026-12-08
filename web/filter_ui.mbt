@@ -157,7 +157,7 @@ fn press_filter_button(app : App, sv : SheetView, i : Int32) -> Unit {
             app.notify(n => {
               n.refused(
                 "列の値を読めなかった（\{status}）: " +
-                str(field(j, "error")).unwrap_or(body),
+                @view.error_of_reply(j).unwrap_or(body),
               )
             })
           }
@@ -326,7 +326,7 @@ fn toggle_filter(app : App) -> Unit {
         } else {
           Err(
             "フィルターを付ける範囲を決められなかった（\{status}）: " +
-            str(field(j, "error")).unwrap_or(body),
+            @view.error_of_reply(j).unwrap_or(body),
           )
         }
         match range {
