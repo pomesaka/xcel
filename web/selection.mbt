@@ -44,16 +44,11 @@ fn Selection::range(self : Selection, merges : Array[Merge]) -> Merge {
 }
 
 ///|
-/// 打つ先を残して、動く角を (r, c) にする（Shift と矢印、Shift を押しながら押す、ドラッグ）。
+/// 打つ先を残して、動く角を to にする（Shift と矢印、Shift を押しながら押す、ドラッグ）。
 /// 範囲の中で打つ先を送った後なら、起点を打つ先に戻してから広げる（打つ先がいつも範囲の中にあるように）。
 /// FIXME: Excel で打つ先を送った後に Shift と矢印を押したとき、どこを起点に広げるかを Microsoft の文書で確かめられていない
-fn Selection::widen_to(self : Selection, r : Int32, c : Int32) -> Selection {
-  {
-    cursor: self.cursor,
-    anchor: self.cursor,
-    corner: { row: r, col: c, },
-    tab_col: None,
-  }
+fn Selection::widen_to(self : Selection, to : @core.CellRef) -> Selection {
+  { cursor: self.cursor, anchor: self.cursor, corner: to, tab_col: None, }
 }
 
 ///|
@@ -67,7 +62,7 @@ fn Selection::widen_by(
   dc : Int32,
 ) -> Selection {
   let to = move_cell(rows, cols, merges, self.corner, dr, dc)
-  self.widen_to(to.row, to.col)
+  self.widen_to(to)
 }
 
 ///|

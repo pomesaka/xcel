@@ -190,7 +190,7 @@ fn edge_landing(
   }
   let p : @core.CellRef = { row: cut(rows, to.row), col: cut(cols, to.col), }
   if wide {
-    (sel.widen_to(p.row, p.col), p)
+    (sel.widen_to(p), p)
   } else {
     let next = Selection::at(merges, p.row, p.col)
     (next, next.cursor)

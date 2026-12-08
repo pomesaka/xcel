@@ -22,7 +22,7 @@ test "Selection: 出来事ごとの次の選択と、打つ先が範囲の中に
   let merges : Array[Merge] = [{ r0: 4, c0: 1, r1: 5, c1: 2, }]
   let one = Selection::at(merges, 0, 0)
   // A1:B2 を A1 から選んだ範囲
-  let ab = one.widen_to(1, 1)
+  let ab = one.widen_to(rc(1, 1))
   // A1:B2 で Enter を 1 回押した（打つ先 A2）
   let ab_sent = ab.advance(rows, cols, merges, 1, 0)
   let cases : Array[(String, Selection, Selection)] = [
@@ -89,7 +89,7 @@ test "Selection: 出来事ごとの次の選択と、打つ先が範囲の中に
     (
       "結合を含む範囲の Enter は、結合の左上に止まる",
       Selection::at(merges, 4, 0)
-      .widen_to(5, 2)
+      .widen_to(rc(5, 2))
       .advance(rows, cols, merges, 1, 0)
       .advance(rows, cols, merges, 1, 0),
       { cursor: rc(4, 1), anchor: rc(4, 0), corner: rc(5, 2), tab_col: None, },
@@ -185,17 +185,17 @@ test "Selection: Tab で打ち始めた列と、次の Enter" {
     ),
     (
       "Shift を押しながら押すと忘れる",
-      tabbed.widen_to(2, 2),
+      tabbed.widen_to(rc(2, 2)),
       { cursor: rc(1, 1), anchor: rc(1, 1), corner: rc(2, 2), tab_col: None, },
     ),
     (
       "範囲の中の Tab は覚えない",
-      tab(Selection::at(merges, 0, 0).widen_to(1, 1)),
+      tab(Selection::at(merges, 0, 0).widen_to(rc(1, 1))),
       { cursor: rc(0, 1), anchor: rc(0, 0), corner: rc(1, 1), tab_col: None, },
     ),
     (
       "範囲の中の Tab の後の Enter は範囲の中で送る",
-      enter(tab(Selection::at(merges, 0, 0).widen_to(1, 1))),
+      enter(tab(Selection::at(merges, 0, 0).widen_to(rc(1, 1)))),
       { cursor: rc(1, 1), anchor: rc(0, 0), corner: rc(1, 1), tab_col: None, },
     ),
     (

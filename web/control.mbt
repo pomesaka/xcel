@@ -126,7 +126,7 @@ fn apply_selection(
     app.move_error = ""
     show_errors(app)
   }
-  show_cell(app, sv, shown.row, shown.col)
+  show_cell(app, sv, shown)
   set_address(sheet_address(sv, app.range(sv)))
   render_merge(app)
   if load {
@@ -155,39 +155,33 @@ fn select_range(
 ) -> Unit {
   select_cell(app, r0, c0)
   if r1 != r0 || c1 != c0 {
-    extend_selection(app, r1, c1)
+    extend_selection(app, { row: r1, col: c1, })
   }
 }
 
 ///|
-/// 打つ先を残して、範囲の動く角を (r, c) にする（Shift を押しながら押す、ドラッグ）。
-fn extend_selection(app : App, r : Int32, c : Int32) -> Unit {
+/// 打つ先を残して、範囲の動く角を to にする（Shift を押しながら押す、ドラッグ）。
+fn extend_selection(app : App, to : @core.CellRef) -> Unit {
   guard app.sheet is Some(sv) else { return }
-  apply_selection(
-    app,
-    sv,
-    app.sel.widen_to(r, c),
-    { row: r, col: c, },
-    load=false,
-  )
+  apply_selection(app, sv, app.sel.widen_to(to), to, load=false)
 }
 
 ///|
-/// セル (r, c) が見えるようにスクロールする。
-fn show_cell(app : App, sv : SheetView, r : Int32, c : Int32) -> Unit {
+/// セル at が見えるようにスクロールする。
+fn show_cell(app : App, sv : SheetView, at : @core.CellRef) -> Unit {
   let size = fit_canvas(app.ctx)
   let pos = scroll_pos()
   let nx = scroll_to_show(
     sv.cols,
     sv.freeze_cols,
-    c,
+    at.col,
     size[0] - gutter_w,
     pos[0],
   )
   let ny = scroll_to_show(
     sv.rows,
     sv.freeze_rows,
-    r,
+    at.row,
     size[1] - gutter_h,
     pos[1],
   )
@@ -334,7 +328,7 @@ fn start_edit(app : App, keep : Bool) -> Unit {
 /// 打つ先が画面の外にあると、打った文字が見えないため。
 fn show_cursor(app : App) -> Unit {
   guard app.sheet is Some(sv) else { return }
-  show_cell(app, sv, app.sel.cursor.row, app.sel.cursor.col)
+  show_cell(app, sv, app.sel.cursor)
 }
 
 ///|
@@ -918,7 +912,7 @@ fn move_by_key(app : App, sv : SheetView, action : KeyAction) -> Unit {
 /// キーで p へ動く。wide なら打つ先を残して範囲の動く角を p にし、そうでなければ p を選ぶ。
 fn go_to(app : App, p : @core.CellRef, wide : Bool) -> Unit {
   if wide {
-    extend_selection(app, p.row, p.col)
+    extend_selection(app, p)
   } else {
     select_cell(app, p.row, p.col)
   }
@@ -1238,8 +1232,9 @@ fn on_pointer(app : App, x : Double, y : Double, kind : PointerKind) -> Unit {
             }
             return
           }
-          if @core.CellRef::{ row: r, col: c, } != app.sel.corner {
-            extend_selection(app, r, c)
+          let to : @core.CellRef = { row: r, col: c, }
+          if to != app.sel.corner {
+            extend_selection(app, to)
           }
           return
         }

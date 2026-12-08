@@ -67,7 +67,7 @@ fn place_point(app : App, sv : SheetView, place : PointPlace) -> Unit {
   let (next, point) = splice_point(input_text_now(), place)
   put_typed(app, next, point.end)
   app.point = Some(point)
-  show_cell(app, sv, place.corner.row, place.corner.col)
+  show_cell(app, sv, place.corner)
   schedule(app)
 }
 
