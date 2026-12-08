@@ -228,9 +228,9 @@ pub fn Route::url(self : Route, query : Array[(String, String)]) -> String {
 
 ///|
 /// クエリの値を %xx に逃がす（英数字と -_.~ と / はそのまま）。サーバーの decode（cmd/xcel-serve/main.mbt）が戻す。
-/// 対になっていないサロゲート（画面の入力欄から入りうる）は U+FFFD にする（@core.percent_encode）。
+/// 対になっていないサロゲート（画面の入力欄から入りうる）は U+FFFD にする（@url.percent_encode）。
 fn encode_query(s : String) -> String {
-  @core.percent_encode(s, c => {
+  @url.percent_encode(s, c => {
     c.is_ascii_alphabetic() ||
     c.is_ascii_digit() ||
     c is ('-' | '_' | '.' | '~' | '/')

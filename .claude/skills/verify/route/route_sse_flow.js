@@ -7,14 +7,18 @@ const fs = require("fs");
 const path = require("path");
 const http = require("http");
 const { execFileSync } = require("child_process");
-// playwright は XCEL_VERIFY_PLAYWRIGHT（playwright のフォルダ）で渡す。無ければ playwright-cli に同梱のものを使う
-const { chromium } = require(process.env.XCEL_VERIFY_PLAYWRIGHT || path.join(execFileSync("npm", ["root", "-g"], { encoding: "utf8" }).trim(), "@playwright/cli/node_modules/playwright"));
 
 const [label, port, bookDir, xcelExe, outDir, serverPid] = process.argv.slice(2);
-fs.mkdirSync(outDir, { recursive: true });
-const token = fs.readFileSync(path.join(process.env.HOME, ".cache/xcel/token"), "utf8").trim();
+// 止めるのは起こしたときに控えた PID だけ。0 と負の数はプロセスグループを指すので、正の整数のほかは断る
+if (serverPid !== undefined && !/^[1-9][0-9]*$/.test(serverPid)) {
+  console.log(`サーバーの PID が正の整数でない: ${serverPid}`);
+  process.exit(2);
+}
+// トークンと playwright は流れの中で読む（読めずに落ちても finally でサーバーを止める）
+let token = null;
+let chromium = null;
 const base = `http://127.0.0.1:${port}`;
-const mask = (s) => s.split(token).join("<TOKEN>");
+const mask = (s) => (token ? s.split(token).join("<TOKEN>") : s);
 const book = "special.xlsx";
 const res = { label, steps: [], requests: [], console: [], sse: [] };
 const step = (name, data) => { res.steps.push({ name, ...data }); };
@@ -82,6 +86,10 @@ function chromePath() {
 let sse = null;
 let browser = null;
 (async () => {
+  fs.mkdirSync(outDir, { recursive: true });
+  token = fs.readFileSync(path.join(process.env.HOME, ".cache/xcel/token"), "utf8").trim();
+  // playwright は XCEL_VERIFY_PLAYWRIGHT（playwright のフォルダ）で渡す。無ければ playwright-cli に同梱のものを使う
+  ({ chromium } = require(process.env.XCEL_VERIFY_PLAYWRIGHT || path.join(execFileSync("npm", ["root", "-g"], { encoding: "utf8" }).trim(), "@playwright/cli/node_modules/playwright")));
   sse = listenSse();
   browser = await chromium.launch({ executablePath: chromePath() });
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
@@ -268,10 +276,14 @@ let browser = null;
   fs.writeFileSync(path.join(outDir, "result.json"), JSON.stringify(res, null, 1));
   console.log("done", label);
 })()
-  .catch((e) => { fs.writeFileSync(path.join(outDir, "result.json"), JSON.stringify({ ...res, fatal: mask(String(e.stack || e)) }, null, 1)); console.log("fatal", mask(String(e))); process.exitCode = 1; })
+  .catch((e) => {
+    console.log("fatal", mask(String(e)));
+    process.exitCode = 1;
+    try { fs.writeFileSync(path.join(outDir, "result.json"), JSON.stringify({ ...res, fatal: mask(String(e.stack || e)) }, null, 1)); } catch (w) { console.log("result.json を書けなかった:", String(w)); }
+  })
   .finally(async () => {
     // 成功でも失敗でも、SSE、ブラウザ、渡されたサーバーを止める（サーバーは控えた PID だけを止める）
     if (sse) sse.destroy();
     if (browser) await browser.close().catch(() => {});
-    if (serverPid) { try { process.kill(Number(serverPid)); } catch (e) { console.log("サーバーを止められなかった:", String(e)); } }
+    if (serverPid !== undefined) { try { process.kill(Number(serverPid)); } catch (e) { console.log("サーバーを止められなかった:", String(e)); } }
   });

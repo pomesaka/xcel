@@ -115,6 +115,8 @@ test "Route::url は値を逃がしてクエリを並びのまま付け、クエ
       "/api/range?name=/a%20b%2B%E3%81%82&range=A1%3AB2",
     ),
     (Events, [("k", "abc")], "/api/events?k=abc"),
+    // 英数字と -_.~ と / は逃がさない
+    (Find, [("q", "aZ9-_.~/")], "/api/find?q=aZ9-_.~/"),
   ]
   for c in cases {
     assert_eq(c.0.url(c.1), c.2)
@@ -170,7 +172,7 @@ test "SseEvent::frame は 1 件の SSE の文を組む" {
 
 ///|
 test "Route::url は、対になっていないサロゲートを含む値でも abort しない" {
-  // 逃がし方は @core.percent_encode のテストが照らす
+  // UTF-8 の逃がし方は @url.percent_encode のテストが、残す文字は上の Route::url のテストが照らす
   let lone = String::from_array([Int32::unsafe_to_char(0xD800)])
   assert_eq(
     @view.Route::Find.url([("q", "a" + lone)]),

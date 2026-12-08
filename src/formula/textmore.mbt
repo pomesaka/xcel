@@ -298,10 +298,10 @@ fn fn_arraytotext(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
 /// `http%3A%2F%2Fcontoso.sharepoint.com%2FFinance%2FProfit%20and%20Loss%20Statement.xlsx` になること
 /// （https://support.microsoft.com/en-us/office/encodeurl-function-07c7fb90-7c60-4bff-8687-fac50fe33d0e 、2026-12-06 に読んだ）。
 /// FIXME: 残す文字を `-` `_` `~` まで広げたのと、英数字でない文字を UTF-8 で数えるのは、RFC 3986 の unreserved に
-/// 合わせた推測で、文書の例に無い。対の無いサロゲートを U+FFFD のバイトにする（@core.percent_encode）のも同じく
+/// 合わせた推測で、文書の例に無い。対の無いサロゲートを U+FFFD のバイトにする（@url.percent_encode）のも同じく
 /// 推測。Windows の Excel で確かめていない
 fn encode_url(s : String) -> String {
-  @core.percent_encode(s, c => {
+  @url.percent_encode(s, c => {
     c.is_ascii_alphabetic() ||
     c.is_ascii_digit() ||
     c is ('-' | '_' | '.' | '~')

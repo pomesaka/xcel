@@ -13,8 +13,8 @@ test "percent_encode: keep の文字を残し、ほかは UTF-8 のバイトご�
     (String::from_array([Int32::unsafe_to_char(0xDC00)]), "%EF%BF%BD"),
   ]
   for c in cases {
-    assert_eq(@core.percent_encode(c.0, alnum), c.1, msg=c.1)
+    assert_eq(@url.percent_encode(c.0, alnum), c.1, msg=c.1)
   }
   // ASCII でない文字は、keep が真でも逃がす
-  assert_eq(@core.percent_encode("aé", _ => true), "a%C3%A9")
+  assert_eq(@url.percent_encode("aé", _ => true), "a%C3%A9")
 }

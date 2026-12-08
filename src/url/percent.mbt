@@ -1,4 +1,7 @@
 ///|
+/// URL の %xx の逃がし方。ブックのモデルに依らない文字列の変換で、どのパッケージからも使えるよう依存を持たない。
+
+///|
 /// s を %xx に逃がす。keep が真の文字はそのまま、ほかの文字は UTF-8 のバイトごとに `%` と大文字の 16 進の 2 桁にする。
 /// 対になっていないサロゲートは、ブラウザの URLSearchParams と同じく U+FFFD のバイトにする（@utf8.encode は native で
 /// それを abort する。"invalid surrogate pair"、MoonBit 1.0.0-rc1、2026-12 に native で確認）。
