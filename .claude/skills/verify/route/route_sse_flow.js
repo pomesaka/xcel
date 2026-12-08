@@ -7,6 +7,7 @@ const fs = require("fs");
 const path = require("path");
 const http = require("http");
 const { execFileSync } = require("child_process");
+const browserPaths = require("../browser_paths.js");
 
 const [label, port, bookDir, xcelExe, outDir, serverPid] = process.argv.slice(2);
 // 止めるのは起こしたときに控えた PID だけ。0 と負の数はプロセスグループを指すので、正の整数のほかは断る
@@ -67,31 +68,14 @@ function listenSse() {
   return req;
 }
 
-// chrome-headless-shell の置き場。XCEL_VERIFY_CHROME が無ければ、ms-playwright の置き場の一番新しい版
-function chromePath() {
-  if (process.env.XCEL_VERIFY_CHROME) return process.env.XCEL_VERIFY_CHROME;
-  const root = path.join(process.env.HOME, "Library/Caches/ms-playwright");
-  if (!fs.existsSync(root)) throw new Error("ms-playwright の置き場が無い。XCEL_VERIFY_CHROME で chrome-headless-shell を渡す");
-  const shells = fs.readdirSync(root).filter((d) => d.startsWith("chromium_headless_shell-"))
-    .sort((a, b) => Number(b.split("-")[1]) - Number(a.split("-")[1]));
-  for (const d of shells) {
-    for (const sub of fs.readdirSync(path.join(root, d))) {
-      const exe = path.join(root, d, sub, "chrome-headless-shell");
-      if (fs.existsSync(exe)) return exe;
-    }
-  }
-  throw new Error("chrome-headless-shell が無い。XCEL_VERIFY_CHROME で渡す");
-}
-
 let sse = null;
 let browser = null;
 (async () => {
   fs.mkdirSync(outDir, { recursive: true });
   token = fs.readFileSync(path.join(process.env.HOME, ".cache/xcel/token"), "utf8").trim();
-  // playwright は XCEL_VERIFY_PLAYWRIGHT（playwright のフォルダ）で渡す。無ければ playwright-cli に同梱のものを使う
-  ({ chromium } = require(process.env.XCEL_VERIFY_PLAYWRIGHT || path.join(execFileSync("npm", ["root", "-g"], { encoding: "utf8" }).trim(), "@playwright/cli/node_modules/playwright")));
+  chromium = browserPaths.chromium();
   sse = listenSse();
-  browser = await chromium.launch({ executablePath: chromePath() });
+  browser = await chromium.launch({ executablePath: browserPaths.chromePath() });
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
   await ctx.grantPermissions(["clipboard-read", "clipboard-write"], { origin: base });
   const page = await ctx.newPage();
