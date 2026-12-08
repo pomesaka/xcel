@@ -1737,14 +1737,10 @@ fn on_format(app : App, j : Json) -> Unit {
 }
 
 ///|
-/// 行の高さか列の幅（event: size）、結合（event: merge）が変わった。自分の変更も、ほかの画面や CLI の変更も届く。
-/// 開いているシートなら形を取り直す。値は変わらないが、作り直した形は塊を持たないので、見える塊も取り直す。
-
-///|
-/// 行か列を隠した（event: hidden）か、オートフィルターを変えた（event: autofilter）。開いているシートなら形を取り直し、
-/// 隠れた行と列を詰めて描く。隠れで SUBTOTAL と AGGREGATE の値が変わり、ほかのシートの式も読みうるので、
-/// どのシートでも見えている塊を取り直す（値の変わったセルは event に入らない）。
-fn on_hidden(app : App, j : Json) -> Unit {
+/// 行か列を隠した（event: hidden）か、オートフィルターを変えた（event: autofilter）か、結合した（event: merge）。
+/// 開いているシートなら形を取り直し、隠れた行と列を詰めて描く。隠れで SUBTOTAL と AGGREGATE の値が、結合でこぼれる式の
+/// 値が変わり、ほかのシートの式も読みうるので、どのシートでも見えている塊を取り直す（値の変わったセルは event に入らない）。
+fn on_layout_and_values(app : App, j : Json) -> Unit {
   match (app.sheet, field(j, "sheet")) {
     (Some(sv), Some(String(sheet))) if sv.name == sheet =>
       // 取り直した形は塊を持たないので、描くときに塊を取り直す
@@ -1754,6 +1750,8 @@ fn on_hidden(app : App, j : Json) -> Unit {
 }
 
 ///|
+/// 行の高さか列の幅（event: size）が変わった。自分の変更も、ほかの画面や CLI の変更も届く。
+/// 開いているシートなら形を取り直す。値は変わらないが、作り直した形は塊を持たないので、見える塊も取り直す。
 fn on_layout_event(app : App, j : Json) -> Unit {
   match (app.sheet, field(j, "sheet")) {
     (Some(sv), Some(String(sheet))) if sv.name == sheet =>
@@ -1781,8 +1779,8 @@ fn on_change_event(app : App, kind : @view.ChangeKind, j : Json) -> Unit {
     Move | Sort => on_move(app, j)
     Format => on_format(app, j)
     Sheets => on_sheets(app, j)
-    Size | Merge => on_layout_event(app, j)
-    Hidden | AutoFilter => on_hidden(app, j)
+    Size => on_layout_event(app, j)
+    Hidden | AutoFilter | Merge => on_layout_and_values(app, j)
     // 条件付き書式か入力規則が変わった。開いているシートなら、塗りが変わりうるので塊を取り直し、
     // 選んだセルの規則（▼ の選択肢）も取り直す。編集中なら、確定のときに確かめる印だけを立てる。
     // 選択肢の範囲の値が変わったときは、下の CellValues の load_input で取り直す

@@ -622,3 +622,68 @@ test "結果の大きさの範囲にファイルの表のセルがあれば #SPI
     assert_eq(value(book, "C3"), Text("a"), msg=label)
   }
 }
+
+///|
+test "Calc::merge: こぼした範囲に結合を足すと #SPILL! にし、こぼした値を消す" {
+  let book = book_of([])
+  let calc = @calc.Calc::new(book, today=0)
+  set_spill(calc, "C1", "SEQUENCE(3)") |> ignore
+  let r = calc.merge("Sheet1", @core.Range::parse("C3:D3").unwrap()).unwrap()
+  assert_eq(spill_range(book, "C1"), "C1")
+  let cases : Array[(String, @core.Value)] = [
+    ("C1", Error(Spill)),
+    ("C2", Empty),
+    ("C3", Empty),
+  ]
+  for c in cases {
+    assert_eq(value(book, c.0), c.1, msg=c.0)
+  }
+  // 変わったのは持ち主と、こぼした値を消した 2 つ
+  assert_eq(r.changed.length(), 3)
+}
+
+///|
+test "Calc::unmerge: 外した結合に塞がれていたこぼれる式がこぼし直し、掛からない解除では何も変えない" {
+  let book = book_of([])
+  book
+  .sheet("Sheet1")
+  .unwrap()
+  .add_merge(@core.Range::parse("C2:D2").unwrap())
+  .unwrap()
+  book
+  .sheet("Sheet1")
+  .unwrap()
+  .add_merge(@core.Range::parse("C3:D3").unwrap())
+  .unwrap()
+  let calc = @calc.Calc::new(book, today=0)
+  set_spill(calc, "C1", "SEQUENCE(3)") |> ignore
+  assert_eq(value(book, "C1"), Error(Spill))
+  let (r, removed) = calc
+    .unmerge("Sheet1", @core.Range::parse("F1").unwrap())
+    .unwrap()
+  assert_eq((removed, r.changed.length()), ([], 0))
+  // 2 つの結合を一度に外す。同じ持ち主が 2 つの結合に掛かっても、変わったセルは 1 度だけ数える
+  let (r, removed) = calc
+    .unmerge("Sheet1", @core.Range::parse("D2:D3").unwrap())
+    .unwrap()
+  assert_eq(removed.map(m => m.to_a1()), ["C2:D2", "C3:D3"])
+  assert_eq(spill_range(book, "C1"), "C1:C3")
+  assert_eq(value(book, "C3"), n(3.0))
+  assert_eq(r.changed.length(), 3)
+}
+
+///|
+test "Calc::merge と unmerge: 重なる結合と無いシートは断り、何も変えない" {
+  let book = book_of([])
+  let calc = @calc.Calc::new(book, today=0)
+  calc.merge("Sheet1", @core.Range::parse("F1:G1").unwrap()).unwrap() |> ignore
+  assert_true(
+    calc.merge("Sheet1", @core.Range::parse("G1:H1").unwrap()) is Err(Model(_)),
+  )
+  let r = @core.Range::parse("A1:B1").unwrap()
+  assert_true(calc.merge("Nope", r) is Err(NoSheet(_)))
+  assert_true(calc.unmerge("Nope", r) is Err(NoSheet(_)))
+  assert_eq(book.sheet("Sheet1").unwrap().merges().map(m => m.to_a1()), [
+    "F1:G1",
+  ])
+}

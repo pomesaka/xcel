@@ -521,7 +521,7 @@ fn WorksheetChild::read_into(
       }
     MergeCells =>
       for m in children(e, "mergeCell") {
-        model(part, sheet.add_merge(range_attr(part, m, "ref")))
+        model(part, draft.add_merge(range_attr(part, m, "ref")))
       }
     AutoFilter =>
       model(

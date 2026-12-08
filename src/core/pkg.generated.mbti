@@ -215,6 +215,7 @@ pub struct CellWriter {
   // private fields
 }
 pub fn CellWriter::add_columns(Self, Sheet, ColumnInfo) -> Result[Unit, ModelError]
+pub fn CellWriter::add_merge(Self, Sheet, Range) -> Result[Unit, ModelError]
 pub fn CellWriter::apply(Self, BookEdit, Rewrites, reach? : MoveReach) -> Result[EditReport, ModelError]
 pub fn CellWriter::apply_line_edit(Self, String, LineEdit, (String, String, Int32, Int32) -> String?, shift? : (String, Int32, Int32) -> String?) -> Result[LineEditReport, ModelError]
 pub fn CellWriter::apply_move(Self, RangeMove, MoveRewrite, reach? : MoveReach) -> Result[MoveReport, ModelError]
@@ -225,6 +226,7 @@ pub fn CellWriter::delete_lines(Self, String, LineEdit, (String, String, Int32, 
 pub fn CellWriter::fill_calculated_rows(Self, String, LineEdit, (String, Int32, Int32) -> String?) -> Result[Array[CellRef], ModelError]
 pub fn CellWriter::move_with_undo(Self, RangeMove, MoveRewrite, reach? : MoveReach) -> Result[(MoveReport, MovedRange), ModelError]
 pub fn CellWriter::remove(Self, Sheet, CellRef) -> Unit
+pub fn CellWriter::remove_merge(Self, Sheet, Range) -> Unit
 pub fn CellWriter::rename_sheet(Self, Int32, String) -> Result[Unit, ModelError]
 pub fn CellWriter::rename_table_column(Self, String, String, String, ColumnRewrite) -> Result[Array[(String, CellRef)], ModelError]
 pub fn CellWriter::set(Self, Sheet, CellRef, Cell) -> Result[Unit, ModelError]
@@ -991,9 +993,11 @@ pub struct SheetDraft {
   // private fields
 }
 pub fn SheetDraft::add_columns(Self, ColumnInfo) -> Result[Unit, ModelError]
+pub fn SheetDraft::add_merge(Self, Range) -> Result[Unit, ModelError]
 pub fn SheetDraft::apply_line_edit(Self, String, LineEdit, (String, String, Int32, Int32) -> String?, shift? : (String, Int32, Int32) -> String?) -> Result[Unit, ModelError]
 pub fn SheetDraft::new(String) -> Self
 pub fn SheetDraft::remove(Self, CellRef) -> Unit
+pub fn SheetDraft::remove_merge(Self, Range) -> Unit
 pub fn SheetDraft::rewrite_formulas(Self, (String, String, Int32, Int32) -> String?) -> Result[Array[CellRef], ModelError]
 pub fn SheetDraft::row_writer(Self, Int32) -> RowWriter
 pub fn SheetDraft::set(Self, CellRef, Cell) -> Result[Unit, ModelError]

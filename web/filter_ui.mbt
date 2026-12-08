@@ -261,7 +261,7 @@ fn send_sort(
 
 ///|
 /// 帯の「フィルター」と ⌘⇧L。フィルターが無ければ付け、あれば外す。返事の before を元に戻すの 1 歩にする。
-/// 付いた後の ▼ と行の隠れは、届いた event: autofilter で形を取り直して描く（on_hidden）。
+/// 付いた後の ▼ と行の隠れは、届いた event: autofilter で形を取り直して描く（on_layout_and_values）。
 fn toggle_filter(app : App) -> Unit {
   guard app.sheet is Some(sv) else { return }
   if app.is_editing() {
