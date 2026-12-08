@@ -25,7 +25,7 @@ pub fn Version::new() -> Version {
 ///|
 /// 版を 1 つ上げ、上げた証を返す。
 pub fn Version::bump(self : Version) -> Bumped {
-  self.now = self.next()
+  self.now = self.now + 1
   { version: self.now, }
 }
 
@@ -40,7 +40,7 @@ pub fn Version::bump_if(self : Version, changed : Bool) -> Bumped? {
 }
 
 ///|
-/// 次に上げる版。書き込みを記録してから版を上げる口が、記録する版を先に決めるのに使う。
+/// 次に上げる版。apply_set 専用で、書き込みを記録する版を先に決め、後で bump_if で上げる。
 pub fn Version::next(self : Version) -> Int32 {
   self.now + 1
 }

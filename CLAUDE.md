@@ -66,6 +66,7 @@ zipとdeflateは、標準ライブラリの`moonbitlang/core/archive/zip`（実�
 - CLIはnative、ブラウザの画面はjsでビルドする。`src/`の下は両方で通す（`./scripts/check.sh`が両方を走らせる）
 - MoonBitは1.0の直前で、ネットの記事は古い文法のことが多い。言語と標準ライブラリは、公式の文書（https://docs.moonbitlang.com）と、`~/.local/share/mise/installs/vfox-maya0513-vfox-moonbit/*/lib/core`の標準ライブラリのソースで確かめる
 - `String`と`StringView`の`compare`（`<`、`Array::sort`も同じ）は辞書順でなく、長さを先に比べる。`"Zed" < "Alpha"`になる。辞書順が要る所（数式の文字列の比較、名前で並べた出力）は`lexical_compare`を使う。テストの期待値を辞書順のつもりで手で並べると食い違う（MoonBit 1.0.0-rc1の`lib/core/builtin/string.mbt`、2026-12に確認）
+- 名前が`panic`で始まるテスト（止まることを確かめるテスト）は、`--target native`では止まらなくても通り、`--target js`だけが「panic is expected」で落とす。止まることは js で確かめる（`./scripts/check.sh`は両方を回す）（MoonBit 1.0.0-rc1、2026-12に確認）
 - `enum`の構成子は、省ける引数（`band?`のような既定の値を持つラベル付き引数）を持てない。宣言に書くと、パターンの側で「This constructor has no parameter with label band~」になる。`LineEdit`のような、テストと`web/`の多くの所で字面で組む型に欄を足すと、組む所を全部書き換えることになる。欄を足す前に、今の形を作る関数を用意して組む所をそれに寄せるか、構成子を分ける（MoonBit 1.0.0-rc1、2026-12に確認）
 - 作りは、同じ作者のホワイトボードxwb（`~/github.com/pomesaka/xwhiteboard`）にならう。CLI、サーバー、画面の分け方、人の変更の記録、コメントをClaude Codeへ送るチャネルは、xwbの`CLAUDE.md`と`docs/agent-guide.md`を読んでから設計する。xwbの作業コピーは直さない
 

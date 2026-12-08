@@ -36,7 +36,10 @@ test "Skip::fields: 書かなかった理由ごとの skipped の 1 件（欄の
   let at = (a : String) => @core.CellRef::parse(a).unwrap()
   let now : @view.Entry = Value(Number(4.0))
   let cases : Array[(Skip, String)] = [
-    (Changed(now~), "{\"at\":\"B2\",\"why\":\"changed\",\"now\":{\"value\":4}}"),
+    (
+      NotExpected(now~),
+      "{\"at\":\"B2\",\"why\":\"changed\",\"now\":{\"value\":4}}",
+    ),
     (
       StyleChanged(now~, style_now=3),
       "{\"at\":\"B2\",\"why\":\"changed\",\"now\":{\"value\":4},\"style_now\":3}",
@@ -92,7 +95,7 @@ test "restored_lists: 書いたセルと書かなかったセルに sheet を足
         before_kind: None,
       },
     ],
-    skipped: [(at("B2"), Changed(now=Value(Number(4.0))))],
+    skipped: [(at("B2"), NotExpected(now=Value(Number(4.0))))],
     cells: [],
     renamed: [],
     bumped: None,

@@ -268,9 +268,10 @@ sample_api() {
 }
 
 # RowWriter はファイルを読む間だけ使う（作った後に行を消すと、シートから外れた行に書く）
+# src/core/draft.mbt の SheetDraft::row_writer は定義と本体の 2 行を字面で除く。本体の書き方を変えたら、除く型も直す
 rule_row_writer() {
   rule 'Sheet::row_writer はファイルを読む所（src/xlsx/sheet.mbt）だけで使う。書式だけのセルは Sheet::set(at, sheet.blank(style)) で置く' \
-    '^src/xlsx/sheet\.mbt:|^src/core/sheet\.mbt:[0-9]+:pub fn Sheet::row_writer\(' \
+    '^src/xlsx/sheet\.mbt:|^src/core/sheet\.mbt:[0-9]+:pub fn Sheet::row_writer\(|^src/core/draft\.mbt:[0-9]+:(pub fn SheetDraft::row_writer\(|\s*self\.writable\(\)\.row_writer\(row\)$)' \
     -e '(\.|::)row_writer\(' src cmd web
 }
 sample_row_writer() {
@@ -278,6 +279,8 @@ sample_row_writer() {
   sample row_writer bad src/view/x.mbt '  let w = @core.Sheet::row_writer(sheet)'
   sample row_writer excepted src/core/sheet.mbt 'pub fn Sheet::row_writer(self : Sheet, row : Int32) -> RowWriter {'
   sample row_writer excepted src/xlsx/sheet.mbt '  let w = sheet.row_writer()'
+  sample row_writer excepted src/core/draft.mbt '  self.writable().row_writer(row)'
+  sample row_writer excepted src/core/draft.mbt 'pub fn SheetDraft::row_writer(self : SheetDraft, row : Int32) -> RowWriter {'
 }
 
 # run_rule <規則> <ディレクトリ> <LINT_NO_EXCEPT>: ディレクトリで規則を当て、立った failed（0 か 1）を出す。rg が失敗したら空
