@@ -370,9 +370,9 @@ fn History::redone(self : History, step : Step) -> Unit {
 }
 
 ///|
-/// 返事の skipped を、飛ばした理由（why）ごとにまとめた帯の文。飛ばしたセルが無ければ空。
-fn skipped_text(reply : Json) -> String {
-  guard field(reply, "skipped") is Some(Array(list)) else { return "" }
+/// 返事の skipped を、飛ばした理由（why）ごとにまとめた帯の文。飛ばしたセルが無ければ None。
+fn skipped_text(reply : Json) -> String? {
+  guard field(reply, "skipped") is Some(Array(list)) else { return None }
   // 理由ごとの番地。出す順は表の順
   let reasons : Array[(String, String)] = [
     ("changed", "ほかで変わったので、変えなかったセル: "),
@@ -413,7 +413,7 @@ fn skipped_text(reply : Json) -> String {
   if !others.is_empty() {
     parts.push("書けなかったセル: " + others.join("、"))
   }
-  parts.join("。")
+  join_notes(parts.map(p => Some(p)))
 }
 
 ///|
@@ -710,14 +710,16 @@ fn next_line_step(
 }
 
 ///|
-/// 削除を元に戻した返事の restored.skipped（削除の後にほかで変わったので書き戻さなかった部分）を伝える文。無ければ空。
-fn restore_skipped_text(reply : Json) -> String {
+/// 削除を元に戻した返事の restored.skipped（削除の後にほかで変わったので書き戻さなかった部分）を伝える文。無ければ None。
+fn restore_skipped_text(reply : Json) -> String? {
   guard field(reply, "restored").bind(r => field(r, "skipped"))
     is Some(Array(list)) &&
     !list.is_empty() else {
-    return ""
+    return None
   }
-  "削除を元に戻したが、削除の後にほかで変わった \{list.length()} か所（結合、規則、名前、式など）は書き戻さなかった"
+  Some(
+    "削除を元に戻したが、削除の後にほかで変わった \{list.length()} か所（結合、規則、名前、式など）は書き戻さなかった",
+  )
 }
 
 ///|
@@ -752,13 +754,9 @@ fn Shape::fits(self : Shape, base : Int32) -> Bool {
 }
 
 ///|
-/// 帯に出す知らせを、空でないものだけ「。」でつなぐ。どれも無いか空なら None。
-/// 書いた側が足す知らせ（捨てた歩、入力規則を確かめられなかったこと）を先に、返事が決める知らせを後に並べる。
-fn join_notes(notes : Array[String?]) -> String? {
-  let said = notes.filter_map(t => t.filter(s => s != "")).join("。")
-  if said == "" {
-    None
-  } else {
-    Some(said)
-  }
+/// 行と列の歩を元に戻すかやり直した返事 last の後の、帯の知らせ。dropped は送る前に捨てた歩の知らせ。捨てた歩の知らせを先に、
+/// やり直した削除が今度は戻せないこと（このとき next_line_step も None を返す）か書き戻さなかったセルを後につなぐ。
+/// 戻せない削除（削除の返事）と書き戻さなかったセル（削除を戻した返事）は、1 つの返事で両方は立たない。
+fn line_reply_note(dropped : String?, last : Json) -> String? {
+  join_notes([dropped, delete_blocked(last), restore_skipped_text(last)])
 }

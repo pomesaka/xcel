@@ -86,32 +86,46 @@ test "history_buttons: 帯の元に戻すとやり直すは、それぞれの列
 test "skipped_text: 書かなかったセルを理由ごとにまとめる" {
   let parse = (s : String) => @json.parse(s) catch { _ => Json::null() }
   // (名前, 返事, 文)
-  let cases : Array[(String, String, String)] = [
-    ("無い", "{\"skipped\":[]}", ""),
-    ("返事でない", "null", ""),
+  let cases : Array[(String, String, String?)] = [
+    ("無い", "{\"skipped\":[]}", None),
+    ("返事でない", "null", None),
     (
-      "ほかで変わった", "{\"skipped\":[{\"at\":\"A1\",\"why\":\"changed\"},{\"at\":\"B2\",\"why\":\"changed\"}]}",
-      "ほかで変わったので、変えなかったセル: A1、B2",
+      "ほかで変わった",
+      "{\"skipped\":[{\"at\":\"A1\",\"why\":\"changed\"},{\"at\":\"B2\",\"why\":\"changed\"}]}",
+      Some("ほかで変わったので、変えなかったセル: A1、B2"),
     ),
     (
-      "ほかで変わったセルは今の中身を言う", "{\"skipped\":[{\"at\":\"B3\",\"why\":\"changed\",\"now\":{\"formula\":\"A1+2\"}},{\"at\":\"C3\",\"why\":\"changed\",\"now\":{\"value\":null}}]}",
-      "ほかで変わったので、変えなかったセル: B3（今は =A1+2）、C3（今は 空）",
+      "ほかで変わったセルは今の中身を言う",
+      "{\"skipped\":[{\"at\":\"B3\",\"why\":\"changed\",\"now\":{\"formula\":\"A1+2\"}},{\"at\":\"C3\",\"why\":\"changed\",\"now\":{\"value\":null}}]}",
+      Some(
+        "ほかで変わったので、変えなかったセル: B3（今は =A1+2）、C3（今は 空）",
+      ),
     ),
     (
-      "3 セルまでは全部挙げる", "{\"skipped\":[{\"at\":\"A1\",\"why\":\"merged\"},{\"at\":\"A2\",\"why\":\"merged\"},{\"at\":\"A3\",\"why\":\"merged\"}]}",
-      "結合したセルの中なので、書かなかったセル: A1、A2、A3",
+      "3 セルまでは全部挙げる",
+      "{\"skipped\":[{\"at\":\"A1\",\"why\":\"merged\"},{\"at\":\"A2\",\"why\":\"merged\"},{\"at\":\"A3\",\"why\":\"merged\"}]}",
+      Some(
+        "結合したセルの中なので、書かなかったセル: A1、A2、A3",
+      ),
     ),
     (
-      "4 セルからは 3 セルと残りの数", "{\"skipped\":[{\"at\":\"A1\",\"why\":\"merged\"},{\"at\":\"A2\",\"why\":\"merged\"},{\"at\":\"A3\",\"why\":\"merged\"},{\"at\":\"A4\",\"why\":\"merged\"}]}",
-      "結合したセルの中なので、書かなかったセル: A1、A2、A3 ほか 1 セル",
+      "4 セルからは 3 セルと残りの数",
+      "{\"skipped\":[{\"at\":\"A1\",\"why\":\"merged\"},{\"at\":\"A2\",\"why\":\"merged\"},{\"at\":\"A3\",\"why\":\"merged\"},{\"at\":\"A4\",\"why\":\"merged\"}]}",
+      Some(
+        "結合したセルの中なので、書かなかったセル: A1、A2、A3 ほか 1 セル",
+      ),
     ),
     (
-      "理由が混ざる", "{\"skipped\":[{\"at\":\"C8\",\"why\":\"merged\"},{\"at\":\"A1\",\"why\":\"changed\"},{\"at\":\"E1\",\"why\":\"array\"}]}",
-      "ほかで変わったので、変えなかったセル: A1。結合したセルの中なので、書かなかったセル: C8。配列数式の範囲なので、書かなかったセル: E1",
+      "理由が混ざる",
+      "{\"skipped\":[{\"at\":\"C8\",\"why\":\"merged\"},{\"at\":\"A1\",\"why\":\"changed\"},{\"at\":\"E1\",\"why\":\"array\"}]}",
+      Some(
+        "ほかで変わったので、変えなかったセル: A1。結合したセルの中なので、書かなかったセル: C8。配列数式の範囲なので、書かなかったセル: E1",
+      ),
     ),
     (
-      "知らない理由は message を添える", "{\"skipped\":[{\"at\":\"A1\",\"why\":\"invalid\",\"message\":\"style 9 が書式の表に無い\"}]}",
-      "書けなかったセル: A1（style 9 が書式の表に無い）",
+      "知らない理由は message を添える",
+      "{\"skipped\":[{\"at\":\"A1\",\"why\":\"invalid\",\"message\":\"style 9 が書式の表に無い\"}]}",
+      Some("書けなかったセル: A1（style 9 が書式の表に無い）"),
     ),
   ]
   for c in cases {
@@ -857,14 +871,16 @@ test "delete_blocked と restore_skipped_text: undo が null の削除だけ戻�
   )
   assert_eq(delete_blocked({ "edit": edit("insert"), "undo": null }), None)
   assert_eq(delete_blocked({ "edit": edit("delete"), "undo": {} }), None)
-  assert_eq(restore_skipped_text({ "restored": { "skipped": [] } }), "")
+  assert_eq(restore_skipped_text({ "restored": { "skipped": [] } }), None)
   assert_eq(
     restore_skipped_text({
       "restored": {
         "skipped": [{ "part": "names" }, { "sheet": "S", "at": "A1" }],
       },
     }),
-    "削除を元に戻したが、削除の後にほかで変わった 2 か所（結合、規則、名前、式など）は書き戻さなかった",
+    Some(
+      "削除を元に戻したが、削除の後にほかで変わった 2 か所（結合、規則、名前、式など）は書き戻さなかった",
+    ),
   )
 }
 
@@ -1178,20 +1194,31 @@ fn write_of(
 }
 
 ///|
-test "join_notes: 空でない知らせだけを、並べた順に「。」でつなぐ" {
-  // (行, 知らせ, 帯の知らせ)
-  let cases : Array[(String, Array[String?], String?)] = [
-    ("何も無い", [None, None], None),
-    ("空の文は無し", [Some(""), None], None),
-    ("捨てた歩だけ", [Some("D"), None], Some("D")),
+test "line_reply_note: 捨てた歩の知らせを先に、戻せない削除か書き戻さなかったセルを後につなぐ" {
+  let edit = (kind : String) => {
+    let j : Json = { "axis": "rows", "kind": kind, "at": 2, "count": 1 }
+    j
+  }
+  let blocked : Json = { "edit": edit("delete"), "undo": null }
+  let restored : Json = { "restored": { "skipped": [{ "part": "names" }] } }
+  let skipped_note = "削除を元に戻したが、削除の後にほかで変わった 1 か所（結合、規則、名前、式など）は書き戻さなかった"
+  // (行, 捨てた歩, 返事, 帯の知らせ)
+  let cases : Array[(String, String?, Json, String?)] = [
     (
-      "捨てた歩を先に、返事の知らせを後に",
-      [Some("D"), Some("S")],
-      Some("D。S"),
+      "捨てた歩あり、やり直した削除が戻せない",
+      Some("D"),
+      blocked,
+      Some("D。この削除は元に戻せない"),
     ),
-    ("空の文を飛ばす", [Some("D"), Some(""), Some("B")], Some("D。B")),
+    (
+      "捨てた歩なし、書き戻さなかったセル",
+      None,
+      restored,
+      Some(skipped_note),
+    ),
+    ("どちらも無し", None, {}, None),
   ]
   for c in cases {
-    assert_eq(join_notes(c.1), c.2, msg=c.0)
+    assert_eq(line_reply_note(c.1, c.2), c.3, msg=c.0)
   }
 }
