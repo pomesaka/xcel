@@ -458,7 +458,7 @@ priv struct LineStep {
   undo : Array[(@view.Route, Json)]
   redo : Array[(@view.Route, Json)]
   /// 本文の番地の並びの版（番地のずれる編集の版）。挿入と削除は作った（か戻した）返事の版、隠すと大きさは作ったときに知っていた最後の
-  /// 番地のずれる編集の版（App の layout）。pop_sendable が、今の並びと同じかをこれで見る
+  /// 番地のずれる編集の版（App の shape.layout）。pop_sendable が、今の並びと同じかをこれで見る
   layout : Int32
 }
 
@@ -985,28 +985,27 @@ fn Step::rows_base(self : Step) -> Int32? {
 
 ///|
 /// 元に戻す（undo）かやり直す（redo）の列の先頭から、今の番地の並びで送れる歩を取り出す。
-/// 並びの版（rows_base）を持つ歩は、それが same（最後に届いた番地のずれる event の same_rows）にあるか、
-/// layout（その event の版）より後なら送れる。サーバーの stale_base と同じ決まり。送れない歩は捨て、その数も返す。
+/// 並びの版（rows_base）を持つ歩は、それが今の並び（shape）と同じなら送れる（Shape::fits）。送れない歩は捨て、その数も返す。
 /// 値と高さの歩（Write の fit）は、高さだけが古ければ、高さを外した値の歩を返す。
 /// WHY event で捨てない: 自分の編集の event では、下に積んだ歩の並びの版は same_rows に無い。上の歩を元に戻すと
 /// 番地が戻り（same_rows に戻り）、送れるようになる。ほかの画面の編集も、そこで元に戻されれば送れるようになる
 fn History::pop_sendable(
   self : History,
-  undo : Bool,
-  same~ : Array[Int32],
-  layout~ : Int32,
+  r : Revert,
+  shape : Shape,
 ) -> (Step?, Int32) {
-  let list = if undo { self.undo } else { self.redo }
+  let list = match r {
+    Undo => self.undo
+    Redo => self.redo
+  }
   let mut dropped = 0
   while list.pop() is Some(step) {
     // 値の歩に付けた高さの歩（fit）は、並びが古ければ高さだけを外して値の歩を送る（捨てた数には入れない）
-    if step is Write({ fit: Some(l), .. }) &&
-      l.layout < layout &&
-      !same.contains(l.layout) {
+    if step is Write({ fit: Some(l), .. }) && !shape.fits(l.layout) {
       return (Some(step.without_fit()), dropped)
     }
     match step.rows_base() {
-      Some(b) if b < layout && !same.contains(b) => dropped += 1
+      Some(b) if !shape.fits(b) => dropped += 1
       _ => return (Some(step), dropped)
     }
   }

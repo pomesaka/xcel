@@ -489,7 +489,7 @@ fn fit_of_entry(
 ///|
 /// 値を書いた歩 step の後に、行 row を高さ height（ポイント）へ中身に合わせて伸ばし（POST /api/rows/height の fit）、
 /// 値と高さを 1 歩にして積む。手で決めた高さの行はサーバーが変えず、そのときは値だけの歩を積む。
-/// 送っている間は writing を上げ、その間の元に戻すは返事の後に回す（値だけの歩を戻してしまわないため）。
+/// 送っている間の元に戻すは、返事の後に回す（値だけの歩を戻してしまわないため。write_started と write_done）。
 fn send_fit(
   app : App,
   sheet : String,
@@ -507,12 +507,12 @@ fn send_fit(
   let route = @view.Route::Size(Rows)
   let json = body.to_json()
   // 本文の行の番号が指す並びの版。送った後に行が動けば、この歩の高さは pop_sendable が外す
-  let layout = app.layout
+  let layout = app.shape.layout
   // 値の歩は先に積み、高さの返事で同じ歩を差し替える（返事を待つ間に次の書き込みの歩が積まれても、順が入れ替わらない）
   app.history.wrote(step)
-  app.writing += 1
+  write_started(app)
   post_json(route, app.token, app.client, json.stringify(), fn(status, text) {
-    app.writing -= 1
+    defer write_done(app)
     let reply = @json.parse(text) catch { _ => Json::null() }
     if status == 200 {
       note_version(app, reply)
@@ -521,9 +521,6 @@ fn send_fit(
       app.edit_error = "書いた文字に合わせて行の高さを変えられなかった（\{status}）: " +
         str(field(reply, "error")).unwrap_or(text)
       show_errors(app)
-    }
-    if app.writing == 0 && !app.queued_reverts.is_empty() {
-      revert(app, app.queued_reverts.remove(0))
     }
   })
 }
@@ -544,7 +541,7 @@ fn send_set(
 ///|
 /// 書き込みか書式の口（api）へ送り、変えた分を 1 歩にして on_step に渡す。失敗したら on_fail を呼ぶ。
 /// 失敗と、ほかで変わって変えなかったセルは帯に出す。通ったら note も帯に足し、on_reply に返事を渡す。
-/// 送っている間は writing が正で、その間の元に戻すとやり直すは受けない（返事の前に戻すと、1 つ前の 1 歩を戻すため）。
+/// 送っている間の元に戻すとやり直すは、返事の後に流す（write_started と write_done）。
 fn send_step(
   app : App,
   api : Api,
@@ -554,16 +551,13 @@ fn send_step(
   note? : String,
   on_reply? : (Json) -> Unit,
 ) -> Unit {
-  app.writing += 1
+  write_started(app)
   post_json(api.route(), app.token, app.client, body.stringify(), fn(
     status,
     text,
   ) {
-    app.writing -= 1
-    // 待たせていた元に戻すとやり直すを、この返事を列に積んだ後で 1 つずつ流す
-    defer (if app.writing == 0 && !app.queued_reverts.is_empty() {
-      revert(app, app.queued_reverts.remove(0))
-    })
+    // 待たせていた元に戻すとやり直すを、この返事を列に積んだ後で流す
+    defer write_done(app)
     // 列が変わった（積んだか、断られて戻した）。通ったときは event でも描き直すが、断られたときは描かない
     defer render_band(app)
     let reply = @json.parse(text) catch { _ => Json::null() }
@@ -592,6 +586,27 @@ fn send_step(
 }
 
 ///|
+/// 書き込みを送った。返事（通っても断られても）で write_done を 1 回だけ呼ぶ。
+/// いくつも続けて送る書き込み（send_lines）は、全体で 1 回ずつ呼ぶ。
+fn write_started(app : App) -> Unit {
+  app.writes = app.writes.sent()
+}
+
+///|
+/// 書き込みの返事が来た。待つ書き込みが無くなったら、待たせていた元に戻すとやり直すを押した順に流す。
+/// 流した 1 つが書き込みを送れば、残りはその返事を待つ（Writes::flow）。
+/// run の中の revert_now は同期では revert も write_done も呼ばない（返事は必ず後で届く）。
+/// 呼ぶと、flow がまだ持っている列の残りより前に積まれ、押した順が入れ替わる。
+fn write_done(app : App) -> Unit {
+  let (w, queued) = app.writes.replied()
+  app.writes = w.flow(queued, (w, r) => {
+    app.writes = w
+    revert_now(app, r)
+    app.writes
+  })
+}
+
+///|
 /// 返事か change の version を覚える。
 fn note_version(app : App, j : Json) -> Unit {
   let v = num(field(j, "version")).to_int()
@@ -602,44 +617,45 @@ fn note_version(app : App, j : Json) -> Unit {
 }
 
 ///|
-/// 番地のずれる編集の event（rows、move、sort、sheets）の版と same_rows（番地が今と同じ並びだった版）を覚える。
-/// same_rows の無い event（古いサーバー）は、版だけを今の並びとする。前の event より古い event は覚えない。
+/// 番地のずれる編集の event（rows、move、sort、sheets）の version と same_rows を読み、Shape::after_event に渡す。
 fn shift_event(app : App, j : Json) -> Unit {
   guard field(j, "version") is Some(Number(v, ..)) else { return }
-  let v = v.to_int()
-  if v < app.layout {
-    return
-  }
-  app.layout = v
-  app.same_rows = match field(j, "same_rows") {
+  let same = match field(j, "same_rows") {
     Some(Array(list)) =>
-      list.filter_map(x => {
-        if x is Number(n, ..) {
-          Some(n.to_int())
-        } else {
-          None
-        }
-      })
-    _ => [v]
+      Some(
+        list.filter_map(x => {
+          if x is Number(n, ..) {
+            Some(n.to_int())
+          } else {
+            None
+          }
+        }),
+      )
+    _ => None
   }
+  app.shape = app.shape.after_event(v.to_int(), same)
 }
 
 ///|
 /// 元に戻す（undo）かやり直す（redo）。列の先頭の書き込みを、書く前の中身に戻す。
 /// 手順はシートを持つので、別のシートを開いていても、書いたシートで戻す（Excel と同じくブック全体の列）。
 /// 書き込みの返事を待っている間は、押した順に控えて、返事の後に戻す（返事の前に戻すと、1 つ前の書き込みを戻すため）。
-/// 送れなかったときは列に戻す。ほかで変わって書かなかったセルは、列に戻さない（次も同じく断られるため）。
-fn revert(app : App, undo : Bool) -> Unit {
-  if app.writing > 0 {
-    app.queued_reverts.push(undo)
-    return
+fn revert(app : App, r : Revert) -> Unit {
+  let (w, now) = app.writes.ask(r)
+  app.writes = w
+  if now is Some(r) {
+    revert_now(app, r)
   }
+}
+
+///|
+/// 書き込みの返事を待っていないときの revert。送れなかったときは列に戻す。
+/// ほかで変わって書かなかったセルは、列に戻さない（次も同じく断られるため）。
+fn revert_now(app : App, r : Revert) -> Unit {
+  // FIXME: revert_fitted、next_line_step、no_undo_hint も Revert で受ける（今は Bool に戻している）
+  let undo = r == Undo
   let list = if undo { app.history.undo } else { app.history.redo }
-  let (step, dropped) = app.history.pop_sendable(
-    undo,
-    same=app.same_rows,
-    layout=app.layout,
-  )
+  let (step, dropped) = app.history.pop_sendable(r, app.shape)
   if dropped_steps_text(dropped) is Some(text) {
     app.edit_error = text
     show_errors(app)
@@ -820,11 +836,11 @@ fn on_key(
       true
     }
     Undo => {
-      revert(app, true)
+      revert(app, Undo)
       true
     }
     Redo => {
-      revert(app, false)
+      revert(app, Redo)
       true
     }
     Bold => {
@@ -1281,26 +1297,23 @@ fn send_lines(
   on_done : (Int32, Json) -> Unit,
   on_fail : () -> Unit,
 ) -> Unit {
-  app.writing += 1
+  write_started(app)
   fn go(i : Int32, v : Int32, last : Json) -> Unit {
     if i >= items.length() {
-      app.writing -= 1
       on_done(v, last)
-      if app.writing == 0 && !app.queued_reverts.is_empty() {
-        revert(app, app.queued_reverts.remove(0))
-      }
+      write_done(app)
       return
     }
     let (route, body) = items[i]
     post_json(route, app.token, app.client, body.stringify(), fn(status, text) {
       let reply = @json.parse(text) catch { _ => Json::null() }
       if status != 200 {
-        app.writing -= 1
         app.edit_error = "元に戻せなかった（\{status}）: " +
           str(field(reply, "error")).unwrap_or(text)
         show_errors(app)
         on_fail()
         render_band(app)
+        write_done(app)
         return
       }
       note_version(app, reply)

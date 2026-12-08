@@ -343,8 +343,8 @@ fn on_find_event(app : App, kind : String, arg : String) -> Unit {
     }
     "replace" => replace_one(app)
     "replace_all" => replace_all(app)
-    "undo" => revert(app, true)
-    "redo" => revert(app, false)
+    "undo" => revert(app, Undo)
+    "redo" => revert(app, Redo)
     _ => ()
   }
 }

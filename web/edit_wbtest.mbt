@@ -1518,7 +1518,10 @@ test "pop_sendable: 並びの版が same_rows にあるか、最後の event よ
       } else {
         { undo: [], redo: [below, c.1], }
       }
-      let (step, dropped) = h.pop_sendable(undo, same=[5, 2], layout=5)
+      let (step, dropped) = h.pop_sendable(if undo { Undo } else { Redo }, {
+        layout: 5,
+        same_rows: [5, 2],
+      })
       let msg = "\{c.0} \{undo}"
       // 送れる歩なら、その歩を取り出して下の書き込みが残る。送れなければ捨てて、下の書き込みを取り出す
       let rest = h.undo.length() + h.redo.length()
@@ -1837,7 +1840,7 @@ test "値と高さの 1 歩: 高さの並びが古ければ送るときに高さ
   ]
   for c in cases {
     let h : History = { undo: [both()], redo: [], }
-    let (step, dropped) = h.pop_sendable(true, same=c.1, layout=c.2)
+    let (step, dropped) = h.pop_sendable(Undo, { layout: c.2, same_rows: c.1, })
     assert_eq((has_fit(step), dropped), (c.3, 0), msg=c.0)
     assert_eq(step.map(s => step_rows([s])), Some([("S", [3])]), msg=c.0)
   }
