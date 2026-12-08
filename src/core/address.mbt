@@ -141,6 +141,28 @@ pub fn Range::spanning(a : CellRef, b : CellRef) -> Range {
 }
 
 ///|
+/// self と other を両方含む最小の範囲。Range は pub(all) で字面でも組めるので、角の向きが逆に書かれた値も
+/// 揃えてから囲む（寄せる前の refs.mbt の hull と同じ）。
+pub fn Range::hull(self : Range, other : Range) -> Range {
+  let lo = (a : Int32, b : Int32, c : Int32, d : Int32) => {
+    @cmp.minimum(@cmp.minimum(a, b), @cmp.minimum(c, d))
+  }
+  let hi = (a : Int32, b : Int32, c : Int32, d : Int32) => {
+    @cmp.maximum(@cmp.maximum(a, b), @cmp.maximum(c, d))
+  }
+  {
+    start: {
+      row: lo(self.start.row, self.end.row, other.start.row, other.end.row),
+      col: lo(self.start.col, self.end.col, other.start.col, other.end.col),
+    },
+    end: {
+      row: hi(self.start.row, self.end.row, other.start.row, other.end.row),
+      col: hi(self.start.col, self.end.col, other.start.col, other.end.col),
+    },
+  }
+}
+
+///|
 /// `A1:C3` か `B2`（1 セルの範囲）を読む。逆向きに書かれた範囲は左上と右下に直す。
 pub fn Range::parse(s : StringView) -> Range? {
   let parts = s.split(":").to_array()

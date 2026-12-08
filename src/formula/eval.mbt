@@ -341,17 +341,7 @@ fn eval_node(e : Expr, ctx : Ctx) -> Val {
       lift1(eval(x, ctx), ctx, v => Number(operator_number(v, ctx) / 100.0))
     Binary(Range, l, r) =>
       match (eval(l, ctx), eval(r, ctx)) {
-        (Ref(s1, a), Ref(s2, b)) if s1 == s2 =>
-          dynamic(ctx, e, s1, {
-            start: {
-              row: @cmp.minimum(a.start.row, b.start.row),
-              col: @cmp.minimum(a.start.col, b.start.col),
-            },
-            end: {
-              row: @cmp.maximum(a.end.row, b.end.row),
-              col: @cmp.maximum(a.end.col, b.end.col),
-            },
-          })
+        (Ref(s1, a), Ref(s2, b)) if s1 == s2 => dynamic(ctx, e, s1, a.hull(b))
         (Scalar(Error(err)), _) | (_, Scalar(Error(err))) => Scalar(Error(err))
         _ => Scalar(Error(Value))
       }
@@ -429,7 +419,7 @@ fn intersect(left : Val, right : Val) -> Val {
   let out = []
   for x in a {
     for y in b {
-      if overlap(x, y) is Some(o) {
+      if x.intersect(y) is Some(o) {
         out.push(o)
       }
     }

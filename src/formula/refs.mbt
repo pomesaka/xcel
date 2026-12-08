@@ -84,7 +84,7 @@ pub fn Expr::each_reference(self : Expr, f : (RefUse, Bool) -> Unit) -> Unit {
       Binary(Range, l, r) =>
         match (static_ref(l), static_ref(r)) {
           (Some(a), Some(b)) if a.sheet == b.sheet =>
-            f({ sheet: a.sheet, range: hull(a.range, b.range), }, value)
+            f({ sheet: a.sheet, range: a.range.hull(b.range), }, value)
           _ => ()
         }
       _ => ()
@@ -160,30 +160,24 @@ fn static_ref(e : Expr) -> RefUse? {
       })
     Area(sheet, area) => {
       let (s, t) = area_bounds(area)
-      Some({
-        sheet: ref_sheet(sheet),
-        range: hull({ start: s, end: s, }, { start: t, end: t, }),
-      })
+      Some({ sheet: ref_sheet(sheet), range: @core.Range::spanning(s, t), })
     }
     Ref3d(span, area) => {
       let (s, t) = area_bounds(area)
-      Some({
-        sheet: Span(span),
-        range: hull({ start: s, end: s, }, { start: t, end: t, }),
-      })
+      Some({ sheet: Span(span), range: @core.Range::spanning(s, t), })
     }
     Paren(x) => static_ref(x)
     Binary(Range, l, r) =>
       match (static_ref(l), static_ref(r)) {
         (Some(a), Some(b)) if a.sheet == b.sheet =>
-          Some({ sheet: a.sheet, range: hull(a.range, b.range), })
+          Some({ sheet: a.sheet, range: a.range.hull(b.range), })
         _ => None
       }
     // 重ならない交差は #NULL! で、参照を作らない
     Binary(Intersect, l, r) =>
       match (static_ref(l), static_ref(r)) {
         (Some(a), Some(b)) if a.sheet == b.sheet =>
-          overlap(a.range, b.range).map(o => { sheet: a.sheet, range: o, })
+          a.range.intersect(b.range).map(o => { sheet: a.sheet, range: o, })
         _ => None
       }
     _ => None
@@ -198,52 +192,6 @@ fn static_intersection(e : Expr) -> Bool {
   static_ref(l) is Some(a) &&
   static_ref(r) is Some(b) &&
   a.sheet == b.sheet
-}
-
-///|
-/// 2 つの範囲の重なり。重ならなければ None。
-fn overlap(a : @core.Range, b : @core.Range) -> @core.Range? {
-  let (a, b) = (hull(a, a), hull(b, b))
-  let start : @core.CellRef = {
-    row: @cmp.maximum(a.start.row, b.start.row),
-    col: @cmp.maximum(a.start.col, b.start.col),
-  }
-  let end : @core.CellRef = {
-    row: @cmp.minimum(a.end.row, b.end.row),
-    col: @cmp.minimum(a.end.col, b.end.col),
-  }
-  if start.row > end.row || start.col > end.col {
-    None
-  } else {
-    Some({ start, end, })
-  }
-}
-
-///|
-/// 2 つの範囲を囲む範囲。
-fn hull(a : @core.Range, b : @core.Range) -> @core.Range {
-  {
-    start: {
-      row: @cmp.minimum(
-        @cmp.minimum(a.start.row, a.end.row),
-        @cmp.minimum(b.start.row, b.end.row),
-      ),
-      col: @cmp.minimum(
-        @cmp.minimum(a.start.col, a.end.col),
-        @cmp.minimum(b.start.col, b.end.col),
-      ),
-    },
-    end: {
-      row: @cmp.maximum(
-        @cmp.maximum(a.start.row, a.end.row),
-        @cmp.maximum(b.start.row, b.end.row),
-      ),
-      col: @cmp.maximum(
-        @cmp.maximum(a.start.col, a.end.col),
-        @cmp.maximum(b.start.col, b.end.col),
-      ),
-    },
-  }
 }
 
 ///|

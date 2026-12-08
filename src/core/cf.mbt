@@ -97,17 +97,7 @@ fn CfPlan::bounds(self : CfPlan) -> Range? {
       out = Some(
         match out {
           None => r
-          Some(b) =>
-            {
-              start: {
-                row: @cmp.minimum(b.start.row, r.start.row),
-                col: @cmp.minimum(b.start.col, r.start.col),
-              },
-              end: {
-                row: @cmp.maximum(b.end.row, r.end.row),
-                col: @cmp.maximum(b.end.col, r.end.col),
-              },
-            }
+          Some(b) => b.hull(r)
         },
       )
     }

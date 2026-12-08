@@ -77,3 +77,24 @@ test "エラー値の綴りの往復" {
     assert_eq(@core.ErrorValue::from_excel(e.to_excel()), Some(e))
   }
 }
+
+///|
+test "Range::hull: 2 つの範囲を囲む。後の範囲が上か左にあっても同じ" {
+  let r = (s : String) => @core.Range::parse(s).unwrap()
+  // (前, 後, 期待)
+  let cases : Array[(String, String, String)] = [
+    ("B2:C3", "E5:F6", "B2:F6"),
+    ("E5:F6", "B2:C3", "B2:F6"),
+    ("D1:E2", "A4:B5", "A1:E5"),
+    ("A1:F6", "C3", "A1:F6"),
+  ]
+  // 角の向きが逆に書かれた範囲（start が右下）も、揃えてから囲む
+  let rev : @core.Range = {
+    start: { row: 4, col: 4, },
+    end: { row: 1, col: 1, },
+  }
+  assert_eq(rev.hull(r("A1")), r("A1:E5"))
+  for c in cases {
+    assert_eq(r(c.0).hull(r(c.1)), r(c.2), msg="\{c.0} \{c.1}")
+  }
+}
