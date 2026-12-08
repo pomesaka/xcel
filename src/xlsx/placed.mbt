@@ -403,21 +403,23 @@ fn rel_target(
 }
 
 ///|
-/// シートの部品から、表、メモ、図の位置を読む。読めない部品があれば断る（位置を書き戻せないため）。
+/// シートの部品の、関係の先の部品を指す子 placed（WorksheetChild::lines が Placed の子）から、表、メモ、図の位置を読む。
+/// 読めない部品があれば断る（位置を書き戻せないため）。
 fn read_placed(
   archive : Overlay,
   part : String,
   src : Src,
-  top : TopLevel,
+  placed : Array[(WorksheetChild, TopChild)],
   opened : Map[String, @core.Table],
 ) -> Placed raise XlsxError {
   let rels = read_rels(archive, part)
   let tables = []
   let mut notes : NotesPlace? = None
   let mut drawing : DrawingPlace? = None
-  for c in top.children {
-    match c.worksheet() {
-      Some(TableParts) => {
+  for p in placed {
+    let (kind, c) = p
+    match kind {
+      TableParts => {
         let e = element_of(part, src.slice(c.span.start, c.span.end))
         for t in children(e, "tablePart") {
           let attrs : Map[String, String] = Map([])
@@ -431,7 +433,7 @@ fn read_placed(
           })
         }
       }
-      Some(LegacyDrawing) => {
+      LegacyDrawing => {
         let vml = rel_target(part, rels, c.attrs)
         let comments = rels.search_by(r => rel_kind(r) == "comments")
         let threaded = rels.search_by(r => rel_kind(r) == "threadedComment")
@@ -444,11 +446,12 @@ fn read_placed(
           ),
         )
       }
-      Some(Drawing) => {
+      Drawing => {
         let target = rel_target(part, rels, c.attrs)
         drawing = Some({ part: target, anchors: read_anchors(archive, target), })
       }
-      _ => ()
+      // lines() が Placed なのに読む枝の無い子。黙って読まずに通すと、その部品の位置をずらさずに書く
+      _ => raise fail(part, "<\{c.name}> has no related part to read")
     }
   }
   // メモの部品が legacyDrawing の無いシートに付くことはない（Excel は VML で箱を描く）。あれば位置を書けないので断る
@@ -683,19 +686,17 @@ fn save_placed(
 }
 
 ///|
-/// 部品の `<sortState>`（span の text）を shift でずらす編集。変わらなければ None、残らなければ要素を消す編集。
+/// 部品の `<sortState>`（text）を shift でずらした要素の全体。変わらなければ None、残らなければ空の文字。
 fn sort_state_edit(
   part : String,
   text : String,
-  span : Span,
   shift : (@core.Range) -> @core.Range?,
-) -> TextEdit? raise XlsxError {
+) -> String? raise XlsxError {
   let e = element_of(part, text)
   match shift_sort_state(part, e, shift) {
-    Kept(changed=true) =>
-      Some({ start: span.start, end: span.end, text: e.to_string(), })
+    Kept(changed=true) => Some(e.to_string())
     Kept(changed=false) => None
-    Gone => Some({ start: span.start, end: span.end, text: "", })
+    Gone => Some("")
   }
 }
 
@@ -836,8 +837,8 @@ fn save_table(
       }
       // 範囲が消えたか、並べ替えの列を全部消したら、オートフィルターの中のものと同じく除く
       "sortState" =>
-        if sort_state_edit(name, slice, c.span, shift) is Some(e) {
-          edits.push(e)
+        if sort_state_edit(name, slice, shift) is Some(text) {
+          edits.push({ start: c.span.start, end: c.span.end, text, })
         }
       "tableColumns" => {
         let e = element_of(name, slice)
