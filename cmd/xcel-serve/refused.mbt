@@ -49,7 +49,7 @@ fn calc_refusal_message(e : @calc.CalcError) -> String {
     Model(InvalidTable(name, why)) => "表 \{name}: \{why}"
     Model(m) if @view.line_edit_refusal(m) is Some(why) => why
     // ほかの誤りは、形のまま 1 行に詰めて返す
-    NoSheet(_) | PartOfArray(_) | Model(_) | KeptFilter(_) =>
+    NoSheet(_) | PartOfArray(_) | Model(_) | KeptFilter(_) | MergeBlocked(_) =>
       @debug.to_string(e)
       .split("\n")
       .map(l => l.trim().to_owned())

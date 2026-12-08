@@ -89,10 +89,10 @@ test "History::apply_sheet_edit: 名前を変えたシートの 1 歩は新し�
   let fresh = fn() -> History {
     {
       undo: [
-        write_of("S", [w(Formula("T!A1+1"))], fit=None),
-        write_of("T", [w(Value(Number(1.0)))], fit=None),
+        write_of("S", [w(Formula("T!A1+1"))], fit=[]),
+        write_of("T", [w(Value(Number(1.0)))], fit=[]),
       ],
-      redo: [write_of("S", [w(Formula("t!B2"))], fit=None), step_at("T", [2])],
+      redo: [write_of("S", [w(Formula("t!B2"))], fit=[]), step_at("T", [2])],
     }
   }
   let befores = (list : Array[Step]) => {

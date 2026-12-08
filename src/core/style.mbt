@@ -367,24 +367,17 @@ pub fn FormatPatch::none() -> FormatPatch {
 ///   border_with で番号を決める
 /// - 書式は、読んだ書式のうち元と同じ組で同じ中身のもの、同じ元から前に足したものの順に探し、無ければ足す（with_num_fmt と同じ）
 ///
-/// 表示の形式の文字が読めなければ Err（何も足さない）。
-///
-pub fn StyleTable::with_format(
+/// 断らない。表示の形式の文字は、patch を作った StyleTable::resolve_patch が確かめて番号に決めてある。
+pub fn StyleTable::with_checked(
   self : StyleTable,
   style : Int32,
-  patch : FormatPatch,
+  patch : CheckedPatch,
   border? : BorderPatch,
-) -> Result[Int32, NumFmtError] {
+) -> Int32 {
   let cur_style = self.in_table(style)
   let cur = self.cell_formats[cur_style]
-  let num_fmt_id = match patch.num_fmt {
-    Some(spec) =>
-      match self.num_fmt_id_of(spec) {
-        Ok(id) => id
-        Err(e) => return Err(e)
-      }
-    None => cur.num_fmt_id
-  }
+  let num_fmt_id = patch.num_fmt_id.unwrap_or(cur.num_fmt_id)
+  let patch = patch.patch
   let font_id = match patch.bold {
     Some(b) => self.font_with_bold(cur.font_id, b)
     None => cur.font_id
@@ -406,9 +399,90 @@ pub fn StyleTable::with_format(
     wrap: patch.wrap.unwrap_or(cur.wrap),
   }
   if next == cur {
-    return Ok(cur_style)
+    return cur_style
   }
-  Ok(self.add_derived(self.base_of(cur_style), next))
+  self.add_derived(self.base_of(cur_style), next)
+}
+
+///|
+/// 確かめた書式の変え方。FormatPatch の写しで、表示の形式を番号まで決めてある。StyleTable::resolve_patch だけが作り、
+/// 作った表でだけ使う（番号はその表の numFmts の番号）。ほかの表の with_checked に渡すと型検査を通り、その表の同じ番号の
+/// 別の表示の形式が当たる。
+pub struct CheckedPatch {
+  priv patch : FormatPatch
+  /// 表示の形式の番号。patch が表示の形式を替えなければ None
+  priv num_fmt_id : Int32?
+}
+
+///|
+/// patch の表示の形式を確かめ、番号に決める。文字が読めないか番号が無ければ Err で、何も足さない。
+/// 通れば、文字の形式は 164 以上の空いた番号を numFmts に足すことがある（num_fmt_id_of）。呼ぶ側は、ほかの断りうる確かめ
+/// （番地の範囲など）を先に済ませる。後で断ると、使われない numFmt が表に残る。
+pub fn StyleTable::resolve_patch(
+  self : StyleTable,
+  patch : FormatPatch,
+) -> Result[CheckedPatch, NumFmtError] {
+  let num_fmt_id = match patch.num_fmt {
+    Some(spec) =>
+      match self.num_fmt_id_of(spec) {
+        Ok(id) => Some(id)
+        Err(e) => return Err(e)
+      }
+    None => None
+  }
+  Ok({ patch, num_fmt_id, })
+}
+
+///|
+/// resolve_patch と with_checked を続けて当てる。
+/// FIXME: サーバーの書式の口（cmd/xcel-serve/format.mbt）が resolve_patch を 1 回だけ呼ぶ形に移ったら消す
+pub fn StyleTable::with_format(
+  self : StyleTable,
+  style : Int32,
+  patch : FormatPatch,
+  border? : BorderPatch,
+) -> Result[Int32, NumFmtError] {
+  match self.resolve_patch(patch) {
+    Ok(p) => Ok(self.with_checked(style, p, border?))
+    Err(e) => Err(e)
+  }
+}
+
+///|
+/// 書式の表（cellXfs）にあると確かめた書式の番号。今は StyleTable::checked だけが作る（pub struct は外のパッケージで組めない）。
+/// 使うのは、外から届いた番号（set の元に戻すの style と貼り付けの style_set）を確かめる @view.plan_write だけ。
+/// WHY: 表に無い番号のセルを保存すると、Excel が修復を求めるファイルになる。番号を書く口ごとに確かめを写すと、書き忘れた口が通る
+/// FIXME: Sheet::set_style と set_styles をこれで受け、書式を足す関数（with_format、with_num_fmt）がこれを返すよう広げ、
+/// 書式の口（cmd/xcel-serve/format.mbt）の Restore の確かめもここへ寄せる
+#derive(Eq, Debug)
+pub struct StyleId {
+  value : Int32
+}
+
+///|
+/// n が書式の表にあれば、その StyleId。無ければ None。
+pub fn StyleTable::checked(self : StyleTable, n : Int32) -> StyleId? {
+  if n >= 0 && n < self.cell_formats.length() {
+    Some({ value: n, })
+  } else {
+    None
+  }
+}
+
+///|
+/// style の表示の形式が標準（numFmtId 0）か。表に無い番号も標準とする（形式を持たない）。
+/// Excel と同じく、打った形が表す形式（日付、%、通貨など）は、表示の形式が標準のセルにだけ当てる。
+pub fn StyleTable::is_general(self : StyleTable, style : Int32) -> Bool {
+  match self.cell_formats.get(style) {
+    Some(f) => f.num_fmt_id == 0
+    None => true
+  }
+}
+
+///|
+/// style が折り返しを持つか。表に無い番号は持たない。
+pub fn StyleTable::wraps(self : StyleTable, style : Int32) -> Bool {
+  self.cell_formats.get(style) is Some({ wrap: true, .. })
 }
 
 ///|

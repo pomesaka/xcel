@@ -17,10 +17,9 @@ priv struct Restyled {
 /// 元に戻すの 1 歩。書き込みか書式の変更の 1 回の分で、どちらも変えたセルごとの前と後を持つ。
 /// 戻すときは、その種類の口へ、後の中身を期待（expect）として付けて前の中身を送る。ほかで変わったセルはサーバーが戻さない。
 priv enum Step {
-  /// 値と式の書き込み（POST /api/set の返事の written）。fit は、書いた文字に合わせて行を伸ばした（POST /api/rows/height の
-  /// fit）高さの歩で、値と同じ 1 歩で戻す。元に戻すは高さを戻してから値を、やり直すは値を書いてから高さを送る。
-  /// 高さの本文は行の番号を持つので、並びが古くなれば pop_sendable が、シートの編集では apply_sheet_edit が fit だけを外し、
-  /// 値の歩は残す
+  /// 値と式の書き込み（POST /api/set の返事の written）。fit は、書いた文字に合わせて伸ばした（POST /api/rows/height の
+  /// fit）行で、値と同じ 1 歩で戻す。元に戻すは高さを戻してから値を、やり直すは値を書いてから高さを送る。
+  /// fit の行は、書いたセルと同じく行の編集でずらし（shift_lines）、送るときに今の並びの版で本文を組む（fit_body）
   Write(WriteStep)
   /// 書式の変更（POST /api/format の返事の formatted）。
   Format(sheet~ : String, restyled~ : Array[Restyled])
@@ -45,7 +44,152 @@ priv struct WriteStep {
   written : Array[@view.Written]
   /// written を返した書き込みの版。戻す本文の undoes に入れ、サーバーがその書き込みの前の変更の記録を書き戻す
   version : Int32
-  fit : LineStep?
+  /// 書いた文字に合わせて伸ばした行。伸ばしていなければ空
+  fit : Array[RowFit]
+}
+
+///|
+/// 値の書き込みに合わせて伸ばした 1 行の高さ（Step::Write の fit）。
+/// WHY 並びの版で守らない: 行の番号は書いたセルと同じく行の編集でずらすので、いつも今の並びの番号になっている。
+/// 並びの版で守ると、ほかのシートの行が動いただけで高さだけが戻らなくなる（並びの版は全シートで 1 つ）。
+/// ほかで高さが変わった行は、戻す本文の expect でサーバーが断る。
+/// FIXME: Excel で、打った値に合わせて伸びた高さが値と同じ 1 回の元に戻すで戻ることを、Microsoft の文書で確かめていない
+// derive はテストの assert_eq だけが使う（本体のビルドでは使わないと出る）
+#warnings("-unused_value")
+#derive(Eq, Debug)
+priv struct RowFit {
+  row : Int32
+  /// 元に戻すで送る大きさ（高さの返事の before。expect は伸ばした後の高さ）
+  undo : FitSize
+  /// やり直すで送る大きさ（伸ばしたときの本文）
+  redo : FitSize
+}
+
+///|
+/// 1 行に送る大きさ（@view.SizeSpan の、行の番号と数を除いた欄）。
+#warnings("-unused_value")
+#derive(Eq, Debug)
+priv struct FitSize {
+  size : Double?
+  expect : Double??
+  fit : Bool
+}
+
+///|
+/// 行を伸ばした本文 body の返事 reply から、伸ばした行を読む。伸ばさなかった行（before に無い行と、before が本文と
+/// 同じ高さと種類の行）は入れない。
+/// WHY 版で決めない: 返事の版は今の版で、待つ間にほかの書き手が書けば、この本文が何も変えなくても上がる。
+/// 返事の before は書いた範囲を全部並べるので、同じ高さの書き直しでも空でない
+fn row_fits_of_reply(body : @view.SizeBody, reply : Json) -> Array[RowFit] {
+  guard field(reply, "before") is Some(Array(items)) && !items.is_empty() else {
+    return []
+  }
+  let list : Map[String, Json] = { "sheet": Json::string(body.sheet) }
+  list[@view.size_list_key(Rows)] = Json::array(items)
+  guard @view.parse_size_body(Json::object(list), Rows) is Ok(before) else {
+    return []
+  }
+  let size_of = (s : @view.SizeSpan) => {
+    size: s.size,
+    expect: s.expect,
+    fit: s.fit,
+  }
+  let out = []
+  for b in before.spans {
+    for row in b.at..<(b.at + b.count) {
+      guard body.spans.search_by(s => s.at <= row && row < s.at + s.count)
+        is Some(i) else {
+        continue
+      }
+      let grown = body.spans[i]
+      if b.size != grown.size || b.fit != grown.fit {
+        out.push({ row, undo: size_of(b), redo: size_of(grown), })
+      }
+    }
+  }
+  out
+}
+
+///|
+/// 行の編集 edit の後の fit。どれかの行が消えたら None（書いたセルも消えているので、呼ぶ側は歩ごと捨てる）。
+fn shift_fits(fits : Array[RowFit], edit : @core.LineEdit) -> Array[RowFit]? {
+  let out = []
+  for f in fits {
+    guard @core.whole_index_after([edit][:], Rows, f.row) is Some(row) else {
+      return None
+    }
+    out.push({ ..f, row, })
+  }
+  Some(out)
+}
+
+///|
+/// fit を元に戻す（Undo）かやり直す（Redo）本文。base は今の番地の並びの版（行の番号はその並びの番号）。
+fn fit_body(
+  sheet : String,
+  fits : Array[RowFit],
+  r : Revert,
+  base : Int32,
+) -> @view.SizeBody {
+  let sorted = fits.copy()
+  sorted.sort_by_key(f => f.row)
+  let spans = sorted.map(fn(f) -> @view.SizeSpan {
+    let s = match r {
+      Undo => f.undo
+      Redo => f.redo
+    }
+    { at: f.row, count: 1, size: s.size, expect: s.expect, fit: s.fit, }
+  })
+  { sheet, axis: Rows, spans, base: Some(base), }
+}
+
+///|
+/// 値と高さの 1 歩を 2 段で送った結果（元に戻すは高さから、やり直すは値から送る）。初めの送りが断られたら次は送らない。
+priv enum FitReverted {
+  /// 初めの送りが断られた
+  Refused
+  /// 元に戻すで、高さは戻り、値が断られた
+  HeightsOnly
+  /// やり直すで、値は書け、高さが断られた。値の返事から作った歩を持つ
+  ValueOnly(Step)
+  /// 両方が通った。値の返事から作った歩を持つ
+  Both(Step)
+}
+
+///|
+/// 送った結果から、反対の列に積む歩（push）と、元の列に戻す歩（keep）を決める。w は送った歩、layout は取り出したときの
+/// 番地の並びの版、same は今の並びがまだ layout と同じか（送っている間に行が動けば、fit の行の番号が古いので、
+/// 戻した値の歩に高さを付けない）。
+fn FitReverted::lists(
+  self : FitReverted,
+  w : WriteStep,
+  layout : Int32,
+  same~ : Bool,
+) -> (Array[Step], Array[Step]) {
+  match self {
+    Refused => ([], [Write(w)])
+    HeightsOnly =>
+      (
+        [Lines(fit_line_step(w.sheet, w.fit, layout))],
+        [Write({ ..w, fit: [], })],
+      )
+    ValueOnly(back) => ([back], [])
+    Both(Write(b)) if same => ([Write({ ..b, fit: w.fit, })], [])
+    Both(back) => ([back], [])
+  }
+}
+
+///|
+/// 値を戻せず高さだけを戻したときに、やり直すの列に積む高さだけの歩。layout は今の番地の並びの版。
+fn fit_line_step(
+  sheet : String,
+  fits : Array[RowFit],
+  layout : Int32,
+) -> LineStep {
+  let body = (r : Revert) => {
+    [(@view.Route::Size(Rows), fit_body(sheet, fits, r, layout).to_json())]
+  }
+  { sheet, undo: body(Undo), redo: body(Redo), layout, }
 }
 
 ///|
@@ -55,7 +199,7 @@ fn write_step_of_reply(reply : Json) -> WriteStep? {
   guard !written.is_empty() && field(reply, "version") is Some(Number(v, ..)) else {
     return None
   }
-  Some({ sheet, written, version: v.to_int(), fit: None, })
+  Some({ sheet, written, version: v.to_int(), fit: [], })
 }
 
 ///|
@@ -243,32 +387,12 @@ fn step_of_reply(api : Api, reply : Json) -> Step? {
 }
 
 ///|
-/// 値の書き込みの歩 write に、行を伸ばした返事（route に送った本文 body の返事 reply）の高さの歩を付ける。
+/// 値の書き込みの歩 write に、行を伸ばした返事（本文 body の返事 reply）の伸ばした行を付ける。
 /// 伸ばさなかった（手で決めた高さの行で skipped、変わらない）ときと、値の書き込みでない歩は write のまま。
-/// layout は送ったときに知っていた番地の並びの版（隠すと大きさの歩と同じ。LineStep の layout）。
-fn with_fit(
-  write : Step,
-  route : @view.Route,
-  body : Json,
-  reply : Json,
-  layout~ : Int32,
-) -> Step {
-  match write {
-    Write(w) =>
-      match line_step_of_reply(route, body, reply, layout~) {
-        Some(l) => Write({ ..w, fit: Some(l), })
-        None => write
-      }
+fn with_fit(write : Step, body : @view.SizeBody, reply : Json) -> Step {
+  match (write, row_fits_of_reply(body, reply)) {
+    (Write(w), fit) if !fit.is_empty() => Write({ ..w, fit, })
     _ => write
-  }
-}
-
-///|
-/// fit を外した歩。値の書き込みでなければそのまま。
-fn Step::without_fit(self : Step) -> Step {
-  match self {
-    Write(w) => Write({ ..w, fit: None, })
-    _ => self
   }
 }
 
@@ -370,50 +494,91 @@ fn History::redone(self : History, step : Step) -> Unit {
 }
 
 ///|
-/// 返事の skipped を、飛ばした理由（why）ごとにまとめた帯の文。飛ばしたセルが無ければ None。
-fn skipped_text(reply : Json) -> String? {
-  guard field(reply, "skipped") is Some(Array(list)) else { return None }
-  // 理由ごとの番地。出す順は表の順
-  let reasons : Array[(String, String)] = [
-    ("changed", "ほかで変わったので、変えなかったセル: "),
-    ("merged", "結合したセルの中なので、書かなかったセル: "),
-    ("array", "配列数式の範囲なので、書かなかったセル: "),
-  ]
-  let parts : Array[String] = []
-  for r in reasons {
-    let ats = list.filter_map(s => {
-      match (field(s, "why"), field(s, "at")) {
-        // ほかで変わったセルは、今の中身も言う（何に変わったので戻さなかったかが分かる）
-        (Some(String("changed")), Some(String(a))) if r.0 == "changed" =>
-          Some(
-            a +
-            field(s, "now")
-            .map(n => "（今は " + entry_text(n) + "）")
-            .unwrap_or(""),
-          )
-        (Some(String(w)), Some(String(a))) if w == r.0 => Some(a)
-        _ => None
+/// 口 api の返事の skipped（書かなかったセル）を、理由ごとにまとめた帯の文。書かなかったセルが無ければ None。
+/// 読めなければ、読めなかったことを言う（書けたように見せない）。1 件でも読めなければ全体を読めなかったとする。
+/// 画面と xcel-serve は同じ版でビルドする前提で、サーバーが理由を足したら画面の型も同じ変更で足す。
+fn skipped_text(api : Api, reply : Json) -> String? {
+  match api {
+    SetApi =>
+      match @view.cell_skips_of_reply(reply) {
+        Ok(list) => cell_skips_text(list)
+        Err(m) => Some(unread_skips_text(m))
       }
-    })
-    if !ats.is_empty() {
-      parts.push(r.1 + cells_listed(ats))
-    }
+    FormatApi =>
+      match @view.style_skips_of_reply(reply) {
+        Ok([]) => None
+        Ok(list) =>
+          Some(
+            "ほかで書式が変わったので、変えなかったセル: " +
+            cells_listed(list.map(k => k.at.to_a1())),
+          )
+        Err(m) => Some(unread_skips_text(m))
+      }
+    // 移動、並べ替え、フィルターの返事は、書かなかったセルを返事の上に持たない
+    // FIXME: 移動と並べ替えを元に戻した返事の restored.skipped（書き戻さなかったセル、シート、部品）を帯に出す。
+    // 項目の形が CellSkip に sheet を足したものと、シートと部品の項目が混ざるので、書き込みの返事の型を作る段で読む
+    MoveApi | MoveBackApi | FilterApi | SortApi => None
   }
-  // 理由を知らない項目（invalid など）は、サーバーの message を添えて出す
-  let others = list.filter_map(s => {
-    match (field(s, "why"), field(s, "at")) {
-      (Some(String(w)), Some(String(a))) if !reasons.iter().any(r => r.0 == w) =>
-        Some(
-          a + str(field(s, "message")).map(m => "（" + m + "）").unwrap_or(""),
-        )
-      (None, Some(String(a))) => Some(a)
+}
+
+///|
+fn unread_skips_text(m : String) -> String {
+  "返事の書かなかったセルを読めなかった（\{m}）。xcel-serve と画面を同じ版でビルドし直す"
+}
+
+///|
+/// 値の書き込みで書かなかったセルを、理由ごとにまとめた帯の文。出す順は、ほかで変わった、結合、配列数式、書けなかった。
+fn cell_skips_text(list : Array[@view.CellSkip]) -> String? {
+  let changed = list.filter_map(k => {
+    match k.why {
+      // ほかで変わったセルは、今の中身も言う（何に変わったので戻さなかったかが分かる）
+      Changed | StyleChanged(..) =>
+        Some(k.at.to_a1() + "（今は " + entry_shown(k.now) + "）")
       _ => None
     }
   })
-  if !others.is_empty() {
-    parts.push("書けなかったセル: " + others.join("、"))
+  let merged = list.filter_map(k => {
+    if k.why is Merged(..) {
+      Some(k.at.to_a1())
+    } else {
+      None
+    }
+  })
+  let array = list.filter_map(k => {
+    if k.why is InArray(..) {
+      Some(k.at.to_a1())
+    } else {
+      None
+    }
+  })
+  // モデルが断ったセルは、サーバーの message を添えて出す
+  let rejected = list.filter_map(k => {
+    match k.why {
+      Rejected(message~) => Some(k.at.to_a1() + "（" + message + "）")
+      _ => None
+    }
+  })
+  let part = (head : String, ats : Array[String], listed : Bool) => {
+    if ats.is_empty() {
+      None
+    } else if listed {
+      Some(head + cells_listed(ats))
+    } else {
+      Some(head + ats.join("、"))
+    }
   }
-  join_notes(parts.map(p => Some(p)))
+  join_notes([
+    part(
+      "ほかで変わったので、変えなかったセル: ", changed, true,
+    ),
+    part(
+      "結合したセルの中なので、書かなかったセル: ", merged, true,
+    ),
+    part(
+      "配列数式の範囲なので、書かなかったセル: ", array, true,
+    ),
+    part("書けなかったセル: ", rejected, false),
+  ])
 }
 
 ///|
@@ -465,8 +630,13 @@ fn History::shift_lines(
     let out = []
     for step in list {
       match step {
-        // 値と高さの歩の高さ（fit）は、行の番号をずらさずに残す。行の歩と同じく、送るときに pop_sendable が並びで決める
-        Write({ sheet: home, written, .. } as ws) => {
+        // 値と高さの歩の高さ（fit）の行も、書いたセルと同じくずらす。行が消えたら歩ごと捨てる
+        Write({ sheet: home, written, fit, .. } as ws) => {
+          let fit = if home == sheet {
+            shift_fits(fit, edit)
+          } else {
+            Some(fit)
+          }
           let moved = []
           for w in written {
             guard shifted(home, w.at) is Some(at) else { break }
@@ -477,8 +647,8 @@ fn History::shift_lines(
               after: entry(home, w.after),
             })
           }
-          if moved.length() == written.length() {
-            out.push(Write({ ..ws, written: moved, }))
+          if moved.length() == written.length() && fit is Some(fit) {
+            out.push(Write({ ..ws, written: moved, fit, }))
           }
         }
         Format(sheet=home, restyled~) => {
@@ -538,7 +708,6 @@ fn Step::rows_base(self : Step) -> Int32? {
 ///|
 /// 元に戻す（undo）かやり直す（redo）の列の先頭から、今の番地の並びで送れる歩を取り出す。
 /// 並びの版（rows_base）を持つ歩は、それが今の並び（shape）と同じなら送れる（Shape::fits）。送れない歩は捨て、その数も返す。
-/// 値と高さの歩（Write の fit）は、高さだけが古ければ、高さを外した値の歩を返す。
 /// WHY event で捨てない: 自分の編集の event では、下に積んだ歩の並びの版は same_rows に無い。上の歩を元に戻すと
 /// 番地が戻り（same_rows に戻り）、送れるようになる。ほかの画面の編集も、そこで元に戻されれば送れるようになる
 fn History::pop_sendable(
@@ -552,10 +721,6 @@ fn History::pop_sendable(
   }
   let mut dropped = 0
   while list.pop() is Some(step) {
-    // 値の歩に付けた高さの歩（fit）は、並びが古ければ高さだけを外して値の歩を送る（捨てた数には入れない）
-    if step is Write({ fit: Some(l), .. }) && !shape.fits(l.layout) {
-      return (Some(step.without_fit()), dropped)
-    }
     match step.rows_base() {
       Some(b) if !shape.fits(b) => dropped += 1
       _ => return (Some(step), dropped)
@@ -620,7 +785,6 @@ fn History::apply_sheet_edit(
                 before: entry(home, w.before),
                 after: entry(home, w.after),
               }),
-              fit: None,
             })
           })
         Format(sheet=home, restyled~) =>

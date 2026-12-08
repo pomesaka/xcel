@@ -228,14 +228,18 @@ pub fn Workbook::set_date_system(self : Workbook, d : DateSystem) -> Unit {
 ///|
 /// 名前の定義を足す。local_sheet がシートの範囲の外か、同じ範囲（ブック全体か同じシート）に
 /// 同じ名前（大文字と小文字は区別しない）があれば断る。
-/// FIXME: Calc は名前の式を作るときに読む（src/calc の register.mbt、name_readers.mbt）ので、Calc の後に足すと名前を使う式が
-/// 古いまま残る。本番は xlsx の読み込み（Calc の前）だけが呼ぶ。Calc の後に名前を変える口が無く、名前を変えた後の元に戻すを
-/// 見るテスト（src/calc/moves_test.mbt の undo_move と Names）がこれで足すので、まだ止めない。名前を変える Calc の口を作り、
-/// Calc が書き込み口を取った後は止める
+/// Calc が書き込み口を取った後に呼ぶと止める（add_sheet と同じ）。Calc は名前の式を作るときに読む（src/calc の
+/// register.mbt、name_readers.mbt）ので、後から足すと名前を使う式が古いまま残る。Calc の後に名前が変わるのは、シートの
+/// 名前の変更と削除（Calc::apply）だけ
 pub fn Workbook::add_defined_name(
   self : Workbook,
   d : DefinedName,
 ) -> Result[Unit, ModelError] {
+  guard !self.writer_claimed else {
+    abort(
+      "Calc が書き込み口を持つブックに、名前（\{d.name}）を足そうとした。名前は Calc を作る前に足す",
+    )
+  }
   match d.local_sheet {
     Some(i) if i < 0 || i >= self.sheets.length() =>
       return Err(OutOfBounds("definedName \{d.name} の localSheetId \{i}"))

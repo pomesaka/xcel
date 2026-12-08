@@ -285,12 +285,13 @@ fn send_line_edit(
   at : Int32,
   count : Int32,
 ) -> Unit {
-  post_line(app, Lines(axis, op), {
-    "sheet": Json::string(sv.name),
-    "at": Json::number(at.to_double()),
-    "count": Json::number(count.to_double()),
-    "base": Json::number(app.version.to_double()),
-  })
+  let body : @view.RowsBody = {
+    sheet: sv.name,
+    edit: op.line_edit(axis)(at, count),
+    base: Some(app.version),
+    deleted: None,
+  }
+  post_line(app, @view.line_route(body.edit), body.to_json())
 }
 
 ///|

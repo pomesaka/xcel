@@ -525,8 +525,6 @@ fn send_fit(
   )
   let route = @view.Route::Size(Rows)
   let json = body.to_json()
-  // 本文の行の番号が指す並びの版。送った後に行が動けば、この歩の高さは pop_sendable が外す
-  let layout = app.shape.layout
   // 値の歩は先に積み、高さの返事で同じ歩を差し替える（返事を待つ間に次の書き込みの歩が積まれても、順が入れ替わらない）
   app.history.wrote(step)
   write_started(app)
@@ -535,7 +533,7 @@ fn send_fit(
     let reply = @json.parse(text) catch { _ => Json::null() }
     if status == 200 {
       note_version(app, reply)
-      app.history.replace(step, with_fit(step, route, json, reply, layout~))
+      app.history.replace(step, with_fit(step, body, reply))
     } else {
       app.notify(n => {
         n.refused(
@@ -594,7 +592,7 @@ fn send_step(
     if step_of_reply(api, reply) is Some(step) {
       on_step(step)
     }
-    app.notify(n => n.outcome(join_notes([note, skipped_text(reply)])))
+    app.notify(n => n.outcome(join_notes([note, skipped_text(api, reply)])))
     load_input(app)
     if on_reply is Some(f) {
       f(reply)
@@ -670,7 +668,7 @@ fn revert(app : App, r : Revert) -> Unit {
 /// 書き込みの返事を待っていないときの revert。送れなかったときは列に戻す。
 /// ほかで変わって書かなかったセルは、列に戻さない（次も同じく断られるため）。
 fn revert_now(app : App, r : Revert) -> Unit {
-  // FIXME: revert_fitted、next_line_step、no_undo_hint も Revert で受ける（今は Bool に戻している）
+  // FIXME: next_line_step と no_undo_hint も Revert で受ける（今は Bool に戻している）
   let undo = r == Undo
   let list = if undo { app.history.undo } else { app.history.redo }
   let (step, dropped) = app.history.pop_sendable(r, app.shape)
@@ -695,16 +693,8 @@ fn revert_now(app : App, r : Revert) -> Unit {
       app.history.redone(back)
     }
   }
-  if step is Write({ fit: Some(l), .. }) {
-    revert_fitted(
-      app,
-      step,
-      l,
-      undo,
-      push,
-      s => list.push(s),
-      note?=dropped_note,
-    )
+  if step is Write(w) && !w.fit.is_empty() {
+    revert_fitted(app, w, r, push, s => list.push(s), note?=dropped_note)
     return
   }
   if step is Lines(l) {
@@ -738,76 +728,78 @@ fn revert_now(app : App, r : Revert) -> Unit {
 }
 
 ///|
-/// 値と高さの 1 歩 step（l はその高さの歩）を戻すかやり直す。元に戻すは高さを戻してから値を、やり直すは値を書いてから
-/// 高さを送る。戻した歩を push（反対の列）に、戻せなかった歩を keep（元の列）に渡す。初めの送りが断られたら step を keep に戻す。
-/// 元に戻すで値だけが断られたら、値の歩を keep に、戻した高さの歩を push に分ける。やり直すで高さだけが断られたら、値の歩だけを push に渡す。
+/// 値と高さの 1 歩 w を戻す（Undo）かやり直す（Redo）。元に戻すは高さを戻してから値を、やり直すは値を書いてから
+/// 高さを送る。高さの本文は、取り出したときの番地の並びの版で組む（fit の行は、列にある間に行の編集でずらしてある）。
+/// 取り出した歩は列に無いので、送っている間に届いた行の event ではずれない。そのため送っている間だけは並びの版で守る。
+/// 並びが変われば、サーバーが高さの本文を 409 で断り、戻した値の歩には高さを付けない。
+/// 戻した歩を push（反対の列）に、戻せなかった歩を keep（元の列）に渡す。初めの送りが断られたら歩を keep に戻す。
+/// 元に戻すで値だけが断られたら、値の歩を keep に、戻した高さだけの歩を push に分ける。やり直すで高さだけが断られたら、値の歩だけを push に渡す。
 /// note は帯に足す知らせ（捨てた歩）。どちらの順でも、最後の返事の後に出す（返事が通ると app.post が前の断りを消すため）。
 fn revert_fitted(
   app : App,
-  step : Step,
-  l : LineStep,
-  undo : Bool,
+  w : WriteStep,
+  r : Revert,
   push : (Step) -> Unit,
   keep : (Step) -> Unit,
   note? : String,
 ) -> Unit {
-  let plain = step.without_fit()
-  let attach = (back : Step, fit : LineStep?) => {
-    match back {
-      Write(w) => Write({ ..w, fit, })
-      _ => back
-    }
+  let plain = Step::Write({ ..w, fit: [], })
+  let layout = app.shape.layout
+  // どの列に積むかは FitReverted::lists が決める
+  let settle = (o : FitReverted) => {
+    let (pushed, kept) = o.lists(w, layout, same=app.shape.fits(layout))
+    pushed.each(push)
+    kept.each(keep)
   }
-  if undo {
-    send_lines(
-      app,
-      l.undo,
-      fn(v, last) {
-        let next = next_line_step(l, true, v, last)
-        send_step(
-          app,
-          SetApi,
-          revert_request(plain),
-          back => push(attach(back, next)),
-          fn() {
-            keep(plain)
-            if next is Some(n) {
-              push(Lines(n))
-            }
-          },
-          note?,
-        )
-      },
-      fn() { keep(step) },
-      note?,
-    )
-  } else {
-    // 値の返事の後に send_step が帯に出した知らせ（note と書かなかったセル）。高さの返事が通ると app.post が消すので、
-    // 高さの返事の後に出し直し、高さが断られたら断りの文の前に足す。on_reply は on_step（高さを送る）の後、同じ返事の中で
-    // 走るので、高さの返事より先に入る
-    let shown : Ref[String?] = { val: None, }
-    send_step(
-      app,
-      SetApi,
-      revert_request(plain),
-      back => {
-        send_lines(
-          app,
-          l.redo,
-          fn(v, last) {
-            push(attach(back, next_line_step(l, false, v, last)))
-            app.notify(n => n.outcome(shown.val))
-          },
-          fn() {
-            push(back)
-            app.notify(n => n.outcome(join_notes([shown.val, n.refusal])))
-          },
-        )
-      },
-      fn() { keep(step) },
-      note?,
-      on_reply=_ => shown.val = app.notices.refusal,
-    )
+  let heights = fn(r : Revert) {
+    [(@view.Route::Size(Rows), fit_body(w.sheet, w.fit, r, layout).to_json())]
+  }
+  match r {
+    Undo =>
+      send_lines(
+        app,
+        heights(Undo),
+        fn(_, _) {
+          send_step(
+            app,
+            SetApi,
+            revert_request(plain),
+            back => settle(Both(back)),
+            fn() { settle(HeightsOnly) },
+            note?,
+          )
+        },
+        fn() { settle(Refused) },
+        note?,
+      )
+    Redo => {
+      // 値の返事の後に send_step が帯に出した知らせ（note と書かなかったセル）。高さの返事が通ると app.post が消すので、
+      // 高さの返事の後に出し直し、高さが断られたら断りの文の前に足す。on_reply は on_step（高さを送る）の後、同じ返事の中で
+      // 走るので、高さの返事より先に入る
+      let shown : Ref[String?] = { val: None, }
+      send_step(
+        app,
+        SetApi,
+        revert_request(plain),
+        back => {
+          send_lines(
+            app,
+            heights(Redo),
+            fn(_, _) {
+              settle(Both(back))
+              app.notify(n => n.outcome(shown.val))
+            },
+            fn() {
+              settle(ValueOnly(back))
+              app.notify(n => n.outcome(join_notes([shown.val, n.refusal])))
+            },
+          )
+        },
+        fn() { settle(Refused) },
+        note?,
+        on_reply=_ => shown.val = app.notices.refusal,
+      )
+    }
   }
 }
 

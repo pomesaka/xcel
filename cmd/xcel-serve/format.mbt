@@ -163,13 +163,8 @@ fn apply_format(
     "version": Json::number(edits.version.now.to_double()),
     "sheet": Json::string(sheet.name()),
     "formatted": Json::array(formatted),
-    // 理由は changed だけで、now は今の書式の番号（set の skipped の now と違い、セルの中身でない）
     "skipped": Json::array(
-      skipped.map(k => {
-        "at": Json::string(k.0.to_a1()),
-        "why": "changed",
-        "now": Json::number(k.1.to_double()),
-      }),
+      skipped.map(k => @view.StyleSkip::{ at: k.0, style_now: k.1, }.to_json()),
     ),
     "cells": Json::array(cells),
   }

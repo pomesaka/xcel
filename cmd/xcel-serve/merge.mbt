@@ -96,6 +96,8 @@ priv struct Blocking {
 
 ///|
 /// 配列数式かこぼれる式の範囲に掛かるか（範囲は持ち主のセルの式が持つ）を先に見て、次に左上のほかの値と式を見る。
+/// FIXME: @core.Sheet::merge_blocker の写し。口の前置き（Fresh）が入った後に、これを消して Calc::merge の MergeBlocked を
+/// 409 に変える。それまでは 2 つを同じに保つ（食い違うと、下の Calc::merge の abort でサーバーが止まる）
 fn merge_blocking(sheet : @core.Sheet, range : @core.Range) -> Blocking {
   let arrays = []
   let filled = []

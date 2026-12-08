@@ -44,6 +44,8 @@ pub fn cell_align(@core.HAlign, @core.Value) -> Align
 
 pub fn cell_format(@core.Workbook, @core.Cell?, @core.ColorContext) -> CellFormatView
 
+pub fn cell_skips_of_reply(@json.Json) -> Result[Array[CellSkip], String]
+
 pub fn cell_view(@core.Workbook, @core.Sheet, @core.CellRef) -> CellView?
 
 pub let cell_write_limit : Int32
@@ -188,6 +190,8 @@ pub fn parse_sort_body(@json.Json) -> Result[SortBody, String]
 
 pub fn parse_validation(@json.Json) -> Result[@core.DataValidation, String]
 
+pub fn plan_write(CellWrite, CellNow, @core.StyleTable, can_add_formats~ : Bool) -> CellPlan
+
 pub fn put_levels(Map[String, @json.Json], Array[(String, Int32)]) -> Unit
 
 pub fn read_failed(ReadQuery, @json.Json) -> Bool
@@ -229,6 +233,8 @@ pub fn size_limit(@core.Axis) -> Double
 pub fn size_list_key(@core.Axis) -> String
 
 pub let sse_events : ReadOnlyArray[SseEvent]
+
+pub fn style_skips_of_reply(@json.Json) -> Result[Array[StyleSkip], String]
 
 pub fn table(@core.Workbook, @core.Sheet, header? : HeaderRows, range? : @core.Range, key? : String) -> Result[Table, ViewError]
 
@@ -296,6 +302,29 @@ pub(all) struct CellFormatView {
   num_fmt : String?
 }
 pub fn CellFormatView::to_json(Self) -> @json.Json
+
+pub(all) struct CellNow {
+  cell : @core.Cell?
+  before : Entry
+  merge : @core.Range?
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum CellPlan {
+  Same
+  Skip(CellSkip)
+  Write(WritePlan)
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct CellSkip {
+  at : @core.CellRef
+  now : Entry
+  why : SkipReason
+}
+pub fn CellSkip::fields(Self) -> Map[String, @json.Json]
+pub fn CellSkip::of_json(@json.Json) -> Result[Self, String]
+pub fn CellSkip::to_json(Self) -> @json.Json
 
 #derive(Eq, @debug.Debug)
 pub(all) struct CellView {
@@ -776,6 +805,15 @@ pub(all) struct SizeSpan {
 }
 
 #derive(Eq, @debug.Debug)
+pub(all) enum SkipReason {
+  Changed
+  StyleChanged(style_now~ : Int32)
+  Merged(merge~ : @core.Range)
+  InArray(owner~ : @core.CellRef)
+  Rejected(message~ : String)
+}
+
+#derive(Eq, @debug.Debug)
 pub(all) struct SortBody {
   sheet : String
   range : @core.Range
@@ -804,11 +842,26 @@ pub fn SseEvent::name(Self) -> String
 pub fn SseEvent::parse(String) -> Self?
 
 #derive(Eq, @debug.Debug)
+pub enum StylePlan {
+  Keep
+  To(@core.StyleId)
+  Patch(@core.FormatPatch)
+}
+
+#derive(Eq, @debug.Debug)
 pub(all) struct StyleRestore {
   at : @core.CellRef
   style : Int32
   expect : Int32
 }
+
+#derive(Eq, @debug.Debug)
+pub(all) struct StyleSkip {
+  at : @core.CellRef
+  style_now : Int32
+}
+pub fn StyleSkip::of_json(@json.Json) -> Result[Self, String]
+pub fn StyleSkip::to_json(Self) -> @json.Json
 
 #derive(Eq, @debug.Debug)
 pub(all) enum StyleWrite {
@@ -869,6 +922,19 @@ pub fn WriteOp::of_json(@json.Json?, @json.Json?) -> Self?
 pub fn WriteOp::revertible(Self) -> Bool
 pub fn WriteOp::then(Self, Self) -> Self
 pub fn WriteOp::write_json(Self, Map[String, @json.Json]) -> Unit
+
+#derive(Eq, @debug.Debug)
+pub struct WritePlan {
+  at : @core.CellRef
+  entry : Entry
+  kind : FormulaKindWrite?
+  style : StylePlan
+  old_style : Int32
+  rekinds : Bool
+  note : @core.Note?
+}
+pub fn WritePlan::cell(Self, Int32) -> @core.Cell
+pub fn WritePlan::resolve_style(Self, @core.StyleTable) -> Int32
 
 #derive(Eq, @debug.Debug)
 pub(all) struct Written {
