@@ -415,10 +415,10 @@ fn Calc::run(
 }
 
 ///|
-/// 知らせのセルの並べ方。シートの順、行、列の順。
-fn Calc::rank(self : Calc) -> (CellKey) -> (Int32, Int32, Int32) {
+/// 知らせのセルの並べ方。シートの順、セルの順（CellRef の Compare。行、列の順）。
+fn Calc::rank(self : Calc) -> (CellKey) -> (Int32, @core.CellRef) {
   let sheet_order = self.book.sheets().map(s => s.name())
-  k => (sheet_order.search(k.sheet).unwrap_or(0), k.at.row, k.at.col)
+  k => (sheet_order.search(k.sheet).unwrap_or(0), k.at)
 }
 
 ///|

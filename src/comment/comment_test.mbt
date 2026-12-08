@@ -612,12 +612,14 @@ test "undo_delete: 削除の後に動かしたコメントの範囲は戻さず�
     Delete(axis=Rows, at=3, count=1, across=Whole),
   )
   let _ = cs.say("c1", Human(at="t5", text="追記"))
-  let _ = cs.move_range({
-    from_sheet: "一覧",
-    from: range("A1"),
-    to_sheet: "一覧",
-    to: range("E1").start,
-  })
+  let _ = cs.apply(
+    Move({
+      from_sheet: "一覧",
+      from: range("A1"),
+      to_sheet: "一覧",
+      to: range("E1").start,
+    }),
+  )
   let (_, d2) = cs.delete_lines(
     "一覧",
     Delete(axis=Cols, at=4, count=1, across=Whole),
@@ -641,12 +643,14 @@ test "undo_delete: 削除の後に動かしたコメントの範囲は戻さず�
     "タスク",
     Delete(axis=Rows, at=3, count=1, across=Whole),
   )
-  let _ = cs.move_range({
-    from_sheet: "タスク",
-    from: range("B3:C4"),
-    to_sheet: "タスク",
-    to: range("B7").start,
-  })
+  let _ = cs.apply(
+    Move({
+      from_sheet: "タスク",
+      from: range("B3:C4"),
+      to_sheet: "タスク",
+      to: range("B7").start,
+    }),
+  )
   assert_eq(cs.undo_delete(d, Insert(axis=Rows, at=3, count=1, across=Whole)), [
     "c3",
   ])
@@ -904,7 +908,7 @@ test "返事の変えた範囲: ブックの編集で、コメントの範囲と
     ),
     (
       "移動は全部が元の範囲の中の範囲だけを動かし、変えた範囲だけが動いたコメントの id も返す",
-      cs => cs.move_range(mv("A1:C5", "F1")),
+      cs => cs.apply(Move(mv("A1:C5", "F1"))).moved,
       "A1",
       ["S!D6:D8", "T!G2", "T!C5:D5"],
     ),
@@ -1058,8 +1062,8 @@ test "返事の変えた範囲: 消えて保存を待つコメントの、保存
 }
 
 ///|
-/// Comments::apply_with_undo は、行か列の削除にだけ元に戻す控えを付け、ずらし方は Comments::apply と同じ。
-test "apply_with_undo は、行か列の削除にだけ控えを付け、apply と同じにずらす" {
+/// Comments::apply_with_undo は、行か列の削除と範囲の移動にだけ元に戻す控えを付け、ずらし方は Comments::apply と同じ。
+test "apply_with_undo は、行か列の削除と範囲の移動にだけ控えを付け、apply と同じにずらす" {
   let del : @core.LineEdit = Delete(axis=Rows, at=3, count=1, across=Whole)
   let ins : @core.LineEdit = Insert(axis=Rows, at=3, count=1, across=Whole)
   // (編集, 控えが付くか)
@@ -1086,7 +1090,7 @@ test "apply_with_undo は、行か列の削除にだけ控えを付け、apply �
         to_sheet: "タスク",
         to: { row: 9, col: 5, },
       }),
-      false,
+      true,
     ),
   ]
   for i, c in cases {
@@ -1103,8 +1107,66 @@ test "apply_with_undo は、行か列の削除にだけ控えを付け、apply �
   let before = listed(cs)
   let (shift, d) = cs.apply_with_undo(Lines("タスク", del))
   assert_eq(shift.removed, ["c3"])
-  cs.undo_delete(d.unwrap(), ins) |> ignore
+  guard d is Some(Deleted(d)) else { fail("削除の控えが無い") }
+  cs.undo_delete(d, ins) |> ignore
   assert_eq(listed(cs), before)
+}
+
+///|
+/// 範囲の移動を元に戻すと、セルと一緒に戻るコメントと、残るコメント。A1:B2 を E1 へ動かし、元に戻す。
+test "undo_move は、移動で動いたものと移動の後に動いた先へ足したものをセルと一緒に戻し、もとから先にあったものは残す" {
+  // (コメントの範囲, 返事の変えた範囲, 足すのは移動の後か, 元に戻した後のコメントの範囲, 返事の変えた範囲,
+  //  元に戻すで動いたか)
+  let cases : Array[(String, String, Bool, String, String, Bool)] = [
+    // 移動で動いたもの: セルと一緒に戻る
+    ("A1", "A2", false, "A1", "A2", true),
+    // 移動の後に、動いた先のセルへ足したもの: セルと一緒に戻る
+    ("E1", "F2", true, "A1", "B2", true),
+    // 移動の前から先の範囲にあったもの: 動かない
+    ("E1", "E2", false, "E1", "E2", false),
+    // 移動の前から先の範囲にあったコメントへ、移動の後に動いた先の範囲を返事で足したもの: 返事だけが戻る
+    // （コメントは移動の前からあり、返事の変えた範囲は移動の後に動いたセルを指す）
+    ("G5", "F1", true, "G5", "B1", true),
+  ]
+  for i, c in cases {
+    let (at, changed_at, after_move, want, want_changed, moves) = c
+    let cs = @comment.Comments::new()
+    let mv : @core.RangeMove = {
+      from_sheet: "S",
+      from: range("A1:B2"),
+      to_sheet: "S",
+      to: { row: 0, col: 4, },
+    }
+    let add = () => {
+      let id = cs.add(sheet="S", range=range(at), text="x", at="t").id
+      let _ = cs.say(
+        id,
+        Claude(at="t", text="直した", changed=[
+          @comment.ChangedRange::new("S", range(changed_at)),
+        ]),
+      )
+    }
+    if !after_move {
+      add()
+    }
+    let (_, undo) = cs.apply_with_undo(Move(mv))
+    guard undo is Some(Moved(m)) else { fail("移動の控えが無い") }
+    if after_move {
+      add()
+    }
+    let moved = cs.undo_move(m)
+    let comment = cs.get("c1").unwrap()
+    guard comment.thread[1] is Claude(changed~, ..) else {
+      fail("返事が無い")
+    }
+    assert_eq(
+      (comment.range.to_a1(), changed.map(x => x.range.to_a1())),
+      (want, [want_changed]),
+      msg="case \{i}",
+    )
+    // 範囲か返事の変えた範囲が動いたコメントの id を返す
+    assert_eq(moved, if moves { ["c1"] } else { [] }, msg="case \{i}")
+  }
 }
 
 ///|
@@ -1133,5 +1195,67 @@ test "Comment::turn: 解決、届いたか、最後の文から番を決める�
     assert_eq(comment.turn(), c.3, msg~)
     assert_eq(comment.waiting(), c.3 == Waiting, msg~)
     assert_eq(cs.unsent_asks().length() == 1, c.3 == Undelivered, msg~)
+  }
+}
+
+///|
+/// 削除を元に戻した後に、ファイルへ書く返事の変えた範囲（シート!範囲）の並び。
+fn file_changed(
+  cs : @comment.Comments,
+  unsaved : Array[@core.BookEdit],
+) -> Array[String] {
+  guard cs.to_file_json(unsaved[:]) is { "comments": [c, ..], .. } else {
+    abort("コメントが無い")
+  }
+  guard c is { "thread": [_, { "changed": Array(changed), .. }, ..], .. } else {
+    return []
+  }
+  changed.map(x => {
+    guard x is { "sheet": String(s), "range": String(r), .. } else {
+      abort("変えた範囲の形が違う")
+    }
+    "\{s}!\{r}"
+  })
+}
+
+///|
+/// 行の削除を元に戻すと、返事の変えた範囲は削除の前の範囲に戻る。ファイルに書く番地は、ディスクの xlsx に合わせる。
+/// 削除の後に保存していなければ、ディスクは削除の前の形。保存していれば削除の後の形で、元に戻す挿入は保存していない。
+test "undo_delete の後にファイルへ書く返事の変えた範囲は、削除の後に保存したかでディスクの番地に合わせる" {
+  let del : @core.LineEdit = Delete(axis=Rows, at=2, count=1, across=Whole)
+  let ins : @core.LineEdit = Insert(axis=Rows, at=2, count=1, across=Whole)
+  // (返事の変えた範囲, 削除の後に保存したか, ファイルに書く番地)
+  let cases : Array[(String, Bool, String)] = [
+    // 削除で縮んだ（A5 が A4 に）範囲
+    ("A5", false, "S!A5"),
+    ("A5", true, "S!A4"),
+    // 削除で消えた（A3）範囲。保存していなければディスクにまだある。保存していればディスクにその行は無く、
+    // 戻す挿入の行は保存していないので、直前の行に寄せて書く（足したコメントと同じ place_on_disk）
+    ("A3", false, "S!A3"),
+    ("A3", true, "S!A2"),
+  ]
+  for i, c in cases {
+    let (changed_at, saved_after, want) = c
+    let cs = @comment.Comments::new()
+    let id = cs.add(sheet="S", range=range("A1"), text="x", at="t").id
+    let _ = cs.say(
+      id,
+      Claude(at="t", text="直した", changed=[
+        @comment.ChangedRange::new("S", range(changed_at)),
+      ]),
+    )
+    cs.saved([][:])
+    let (_, undo) = cs.apply_with_undo(Lines("S", del))
+    guard undo is Some(Deleted(d)) else { fail("削除の控えが無い") }
+    if saved_after {
+      cs.saved([][:])
+    }
+    cs.undo_delete(d, ins) |> ignore
+    let unsaved : Array[@core.BookEdit] = if saved_after {
+      [Lines("S", ins)]
+    } else {
+      [Lines("S", del), Lines("S", ins)]
+    }
+    assert_eq(file_changed(cs, unsaved), [want], msg="case \{i}")
   }
 }

@@ -502,14 +502,13 @@ pub fn Calc::set_cell(
   if self.span_of(key) is Some(a) {
     clear_span(s, a, k => next_range is Some(nr) && nr.contains(k), cleared)
   }
-  // こぼれた範囲のセルを書いた。Excel と同じく、こぼした値を先に消して範囲を持ち主だけにし、持ち主を計算し直す
-  // （書いた中身が塞ぐので #SPILL! になる）。こぼした範囲の外の、こぼしたい範囲のセルは recalc_from が見る
+  // こぼれた範囲のセルを書いた。持ち主を譲らせて（Calc::give_way）計算し直す。こぼした範囲の外の、こぼしたい
+  // 範囲のセルは recalc_from が見る
   let owners : Array[CellKey] = []
   for a in self.arrays {
     if a.is_spill() && a.sheet == name && a.owner != key && a.range.contains(at) {
       owners.push(a.owner)
-      clear_span(s, a, k => k == at, cleared)
-      self.set_spill_range(a, { start: a.owner.at, end: a.owner.at, })
+      self.give_way(s, a, k => k == at, cleared)
     }
   }
   let edges_before = self.graph_edges(key)

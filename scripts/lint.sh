@@ -11,8 +11,6 @@
 # 見本の種類は 3 つ。bad は落ちる綴り、good は型に当たらない綴り、excepted は型に当たり除く型で外れる綴り。
 # 落ちる見本の無い規則と、規則の無い見本は、自己検査が落とす（落ちることを確かめていない規則は、何も止めないかもしれない）。
 # FIXME: Edits::bump が入ったら、cmd/xcel-serve で `version += 1` を Edits::bump の外に書くのを止める規則を足す
-# FIXME: src/calc の Calc::rank（pass.mbt。(シートの順位, k.at.row, k.at.col) のタプル）が CellRef の Compare に寄ったら、
-#   rule_cell_order の除く型から外す
 set -eu
 self="$(cd "$(dirname "$0")" && pwd)/$(basename "$0")"
 cd "$(dirname "$0")/.."
@@ -146,7 +144,7 @@ sample_argc() {
 # filter_hidden_rows は問い合わせで、隠れの計算は Calc::set_auto_filter が持つので、ここには入れない
 rule_calc_direct() {
   rule 'ブックのセルと式は Calc の口（set_cell、edit_lines、undo_delete、move_range、undo_move、sort_rows）で変える。Workbook と Sheet の書き込みの口を直に呼ばない' \
-    '(^|[^A-Za-z_])(calc\.|Calc::)(undo_move|undo_delete)\($|(^|[^A-Za-z_])comments\.(undo_delete|delete_lines)\($|^cmd/xcel-serve/demo\.mbt:|^cmd/calc-bench/main\.mbt:' \
+    '(^|[^A-Za-z_])(calc\.|Calc::)(undo_move|undo_delete)\($|(^|[^A-Za-z_])comments\.(undo_delete|delete_lines|undo_move)\($|^cmd/xcel-serve/demo\.mbt:|^cmd/calc-bench/main\.mbt:' \
     -o -e '[A-Za-z_.@:]*(\.|::)(apply_line_edit|delete_lines|move_with_undo|undo_move|undo_delete|apply_row_order|fill_calculated_rows|rename_table_column|write_table_header|rewrite_formulas)\(' \
     -e 'Sheet::(set|remove)\(' -e '\.set\(\{ ?row:' -e '\.set\([a-z_.]+, (@core\.)?Cell::' -e '\.set\([a-z_.]+, [a-z_.]+\.blank\(' \
     cmd web
@@ -170,6 +168,7 @@ sample_calc_direct() {
   sample calc_direct excepted cmd/xcel-serve/x.mbt '  @calc.Calc::undo_move(calc, m)'
   sample calc_direct excepted cmd/xcel-serve/x.mbt '  comments.delete_lines(name, req.edit)'
   sample calc_direct excepted cmd/xcel-serve/x.mbt '  Some(comments.undo_delete(d.comments, req.edit))'
+  sample calc_direct excepted cmd/xcel-serve/x.mbt '  comments.undo_move(m.comments)'
   sample calc_direct excepted cmd/calc-bench/main.mbt '    sheet.set({ row: r, col: c, }, cell).unwrap()'
   sample calc_direct excepted cmd/xcel-serve/demo.mbt '  s.set({ row: r, col: c, }, @core.Cell::new(v, style~))'
   sample calc_direct good cmd/xcel-serve/x.mbt '  seen.set(at, true)'
@@ -189,11 +188,9 @@ sample_calc_direct() {
 #   も拾うので、そのときは除く型に足す
 # 拾わない形: && の左右を逆にした a.col < b.col && a.row == b.row、|| の後ろでも行頭の ( の後ろでもない連なり
 # （if a.row == b.row && a.col < b.col { … } と別の行で行を比べる形）、複数の行に分けて書いたタプルのキー（行ごとの検査の限り）。
-# 除くもの: src/calc/pass.mbt の Calc::rank（(シートの順位, k.at.row, k.at.col)）。calc の担当（sana-2c83）が
-# (シートの順位, k.at) に寄せるまで除く（FIXME は lint.sh の頭）
 rule_cell_order() {
   rule 'セルの位置の順は CellRef の Compare で決める（a.compare(b)、core の外では Compare::compare(a, b)、配列は sort()）。行と列を手で比べない。行だけで並べるなら lint.sh の除く型に足す' \
-    '^src/calc/pass\.mbt:[0-9]+:\s*k => \(sheet_order\.search\(k\.sheet\)\.unwrap_or\(0\), k\.at\.row, k\.at\.col\)$' \
+    '' \
     -e '\.row\.compare\(' -e '\bcompare\(\s*[\w.]+\.row,' -e 'compare\(\(\s*[\w.]+\.row, *[\w.]+\.col\b' -e '\(\s*[\w.]+\.row, *[\w.]+\.col\)\.compare\(' \
     -e 'sort_by_key\(.*[\w.]+\.row, *[\w.]+\.col\b' -e '(\|\||^\s*\()\s*\(?[\w.]+\.row == [\w.]+ && [\w.]+\.col [<>]' \
     -e '=> \(.+, [\w.]+\.row, *[\w.]+\.col\)' \
@@ -213,7 +210,6 @@ sample_cell_order() {
   sample cell_order good web/x.mbt '  if a.row == b.row && a.col < b.col {'
   sample cell_order good web/x.mbt '    guard a.row == r.start.row && a.col < r.end.col else {'
   sample cell_order bad src/calc/x.mbt '  k => (order.search(k.sheet).unwrap_or(0), k.at.row, k.at.col)'
-  sample cell_order excepted src/calc/pass.mbt '  k => (sheet_order.search(k.sheet).unwrap_or(0), k.at.row, k.at.col)'
   sample cell_order good web/x.mbt '  if r.start.row > r.end.row || r.start.col > r.end.col || r.start == r.end {'
   sample cell_order good src/view/x.mbt '        seen.set((at.row, at.col), true)'
   sample cell_order good src/calc/x.mbt '        None => (rr.start.row, rr.start.col)'

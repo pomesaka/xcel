@@ -116,6 +116,20 @@ fn State::new(file : String, opened : Opened, now : Double) -> State {
 }
 
 ///|
+/// ブックをディスクに書けた。書いたバイト列に入れた行の編集の数（lines）とシートの編集の数（sheets）まで
+/// ディスクに入ったとみなし、コメントのディスクの名前と番地を揃える。
+fn State::saved_through(
+  self : State,
+  lines : Int32,
+  sheets : Int32,
+  comments : @comment.Comments,
+) -> Unit {
+  self.saved_line_edits = lines
+  self.saved_sheet_edits = sheets
+  comments.saved(self.unsaved_edits())
+}
+
+///|
 /// まだディスクの xlsx に入っていない行の編集とシートの編集。当てた順。
 fn State::unsaved_edits(self : State) -> ArrayView[@core.BookEdit] {
   let lines = self.book.line_edits()
