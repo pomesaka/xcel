@@ -83,53 +83,132 @@ test "history_buttons: 帯の元に戻すとやり直すは、それぞれの列
 }
 
 ///|
-test "skipped_text: 書かなかったセルを理由ごとにまとめる" {
-  let parse = (s : String) => @json.parse(s) catch { _ => Json::null() }
-  // (名前, 返事, 文)
-  let cases : Array[(String, String, String?)] = [
-    ("無い", "{\"skipped\":[]}", None),
-    ("返事でない", "null", None),
-    (
-      "ほかで変わった",
-      "{\"skipped\":[{\"at\":\"A1\",\"why\":\"changed\"},{\"at\":\"B2\",\"why\":\"changed\"}]}",
-      Some("ほかで変わったので、変えなかったセル: A1、B2"),
-    ),
+test "cell_skips_text: 書かなかったセルを理由ごとにまとめる" {
+  let a = (s : String) => @core.CellRef::parse(s).unwrap()
+  let skip = (at : String, why : @view.SkipReason) => {
+    let k : @view.CellSkip = { at: a(at), now: Value(Empty), why, }
+    k
+  }
+  let changed = (at : String, now : @view.Entry) => {
+    let k : @view.CellSkip = { at: a(at), now, why: Changed, }
+    k
+  }
+  let merged = (at : String) => {
+    skip(at, Merged(merge=@core.Range::parse("A1:D9").unwrap()))
+  }
+  // (名前, 書かなかったセル, 文)
+  let cases : Array[(String, Array[@view.CellSkip], String?)] = [
+    ("無い", [], None),
     (
       "ほかで変わったセルは今の中身を言う",
-      "{\"skipped\":[{\"at\":\"B3\",\"why\":\"changed\",\"now\":{\"formula\":\"A1+2\"}},{\"at\":\"C3\",\"why\":\"changed\",\"now\":{\"value\":null}}]}",
+      [changed("B3", Formula("A1+2")), changed("C3", Value(Empty))],
       Some(
         "ほかで変わったので、変えなかったセル: B3（今は =A1+2）、C3（今は 空）",
       ),
     ),
     (
+      "書式が変わったセルも、ほかで変わったセル",
+      [skip("A1", StyleChanged(style_now=3))],
+      Some(
+        "ほかで変わったので、変えなかったセル: A1（今は 空）",
+      ),
+    ),
+    (
       "3 セルまでは全部挙げる",
-      "{\"skipped\":[{\"at\":\"A1\",\"why\":\"merged\"},{\"at\":\"A2\",\"why\":\"merged\"},{\"at\":\"A3\",\"why\":\"merged\"}]}",
+      [merged("A1"), merged("A2"), merged("A3")],
       Some(
         "結合したセルの中なので、書かなかったセル: A1、A2、A3",
       ),
     ),
     (
       "4 セルからは 3 セルと残りの数",
-      "{\"skipped\":[{\"at\":\"A1\",\"why\":\"merged\"},{\"at\":\"A2\",\"why\":\"merged\"},{\"at\":\"A3\",\"why\":\"merged\"},{\"at\":\"A4\",\"why\":\"merged\"}]}",
+      [merged("A1"), merged("A2"), merged("A3"), merged("A4")],
       Some(
         "結合したセルの中なので、書かなかったセル: A1、A2、A3 ほか 1 セル",
       ),
     ),
     (
       "理由が混ざる",
-      "{\"skipped\":[{\"at\":\"C8\",\"why\":\"merged\"},{\"at\":\"A1\",\"why\":\"changed\"},{\"at\":\"E1\",\"why\":\"array\"}]}",
+      [
+        merged("C8"),
+        changed("A1", Value(Empty)),
+        skip("E1", InArray(owner=a("E1"))),
+      ],
       Some(
-        "ほかで変わったので、変えなかったセル: A1。結合したセルの中なので、書かなかったセル: C8。配列数式の範囲なので、書かなかったセル: E1",
+        "ほかで変わったので、変えなかったセル: A1（今は 空）。結合したセルの中なので、書かなかったセル: C8。配列数式の範囲なので、書かなかったセル: E1",
       ),
     ),
     (
-      "知らない理由は message を添える",
-      "{\"skipped\":[{\"at\":\"A1\",\"why\":\"invalid\",\"message\":\"style 9 が書式の表に無い\"}]}",
+      "今の中身がエラー値なら、その綴りを言う",
+      [changed("A1", Value(Error(NA)))],
+      Some(
+        "ほかで変わったので、変えなかったセル: A1（今は #N/A）",
+      ),
+    ),
+    (
+      "断ったセルは message を添える",
+      [skip("A1", Rejected(message="style 9 が書式の表に無い"))],
       Some("書けなかったセル: A1（style 9 が書式の表に無い）"),
     ),
   ]
   for c in cases {
-    assert_eq(skipped_text(parse(c.1)), c.2, msg=c.0)
+    assert_eq(cell_skips_text(c.1), c.2, msg=c.0)
+  }
+}
+
+///|
+test "skipped_text: 口ごとの返事の形で読み、読めなければ読めなかったと言う" {
+  // (名前, 口, 返事, 帯の文)
+  let cases : Array[(String, Api, Json, String?)] = [
+    ("値の書き込みに無い", SetApi, { "skipped": [] }, None),
+    (
+      "値の書き込み",
+      SetApi,
+      {
+        "skipped": [
+          {
+            "at": "A1",
+            "why": "array",
+            "now": { "value": null },
+            "owner": "A1",
+          },
+        ],
+      },
+      Some("配列数式の範囲なので、書かなかったセル: A1"),
+    ),
+    (
+      "書式の書き込みは now を書式の番号として読む",
+      FormatApi,
+      { "skipped": [{ "at": "B2", "why": "changed", "now": 5 }] },
+      Some(
+        "ほかで書式が変わったので、変えなかったセル: B2",
+      ),
+    ),
+    (
+      "読めない返事",
+      SetApi,
+      Json::null(),
+      Some(
+        "返事の書かなかったセルを読めなかった（返事がオブジェクトでない）。xcel-serve と画面を同じ版でビルドし直す",
+      ),
+    ),
+    (
+      "書式の書き込みで、now が書式の番号でない",
+      FormatApi,
+      { "skipped": [{ "at": "B2", "why": "changed", "now": { "value": 1 } }] },
+      Some(
+        "返事の書かなかったセルを読めなかった（書式の skipped の項目を読めない）。xcel-serve と画面を同じ版でビルドし直す",
+      ),
+    ),
+    (
+      "並べ替えは返事の上に持たない",
+      SortApi,
+      { "skipped": [] },
+      None,
+    ),
+  ]
+  for c in cases {
+    assert_eq(skipped_text(c.1, c.2), c.3, msg=c.0)
   }
 }
 

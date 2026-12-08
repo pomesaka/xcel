@@ -759,19 +759,13 @@ fn sheet_request(
 ) -> Result[(@view.Route, Json?), String] {
   match write {
     Lines(edit) => {
-      let (at, count) = match edit {
-        Insert(at~, count~, ..) | Delete(at~, count~, ..) => (at, count)
+      let body : @view.RowsBody = {
+        sheet: name,
+        edit,
+        base: None,
+        deleted: None,
       }
-      Ok(
-        (
-          @view.line_route(edit),
-          Some({
-            "sheet": Json::string(name),
-            "at": Json::number(at.to_double()),
-            "count": Json::number(count.to_double()),
-          }),
-        ),
-      )
+      Ok((@view.line_route(edit), Some(body.to_json())))
     }
     Cells(range~, shift~) => {
       let body : @view.CellsBody = { sheet: name, range, shift, base: None, }

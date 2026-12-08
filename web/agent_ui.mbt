@@ -191,6 +191,19 @@ fn entry_text(j : Json) -> String {
 }
 
 ///|
+/// セルの中身 e の見せ方（entry_text の型で読んだ版）。空は「空」、エラー値は #N/A などの綴り。
+fn entry_shown(e : @view.Entry) -> String {
+  match e {
+    Formula(f) => "=" + f
+    Value(Empty) => "空"
+    Value(Text(s)) => s
+    Value(Bool(b)) => if b { "TRUE" } else { "FALSE" }
+    Value(Number(n)) => n.to_string()
+    Value(Error(e)) => e.to_excel()
+  }
+}
+
+///|
 /// changes の 1 件 c の、before か after（j）の見せ方。サーバーがセルの表示の形式で作った文字（key の欄）を使い、
 /// 空の文字なら「空」。
 fn shown_text(c : Json, key : String, j : Json) -> String {

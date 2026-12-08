@@ -44,6 +44,8 @@ pub fn cell_align(@core.HAlign, @core.Value) -> Align
 
 pub fn cell_format(@core.Workbook, @core.Cell?, @core.ColorContext) -> CellFormatView
 
+pub fn cell_skips_of_reply(@json.Json) -> Result[Array[CellSkip], String]
+
 pub fn cell_view(@core.Workbook, @core.Sheet, @core.CellRef) -> CellView?
 
 pub let cell_write_limit : Int32
@@ -230,6 +232,8 @@ pub fn size_list_key(@core.Axis) -> String
 
 pub let sse_events : ReadOnlyArray[SseEvent]
 
+pub fn style_skips_of_reply(@json.Json) -> Result[Array[StyleSkip], String]
+
 pub fn table(@core.Workbook, @core.Sheet, header? : HeaderRows, range? : @core.Range, key? : String) -> Result[Table, ViewError]
 
 pub fn text_parts(String, String, Array[String], @core.Range?) -> Array[TextPart]
@@ -296,6 +300,16 @@ pub(all) struct CellFormatView {
   num_fmt : String?
 }
 pub fn CellFormatView::to_json(Self) -> @json.Json
+
+#derive(Eq, @debug.Debug)
+pub(all) struct CellSkip {
+  at : @core.CellRef
+  now : Entry
+  why : SkipReason
+}
+pub fn CellSkip::fields(Self) -> Map[String, @json.Json]
+pub fn CellSkip::of_json(@json.Json) -> Result[Self, String]
+pub fn CellSkip::to_json(Self) -> @json.Json
 
 #derive(Eq, @debug.Debug)
 pub(all) struct CellView {
@@ -776,6 +790,15 @@ pub(all) struct SizeSpan {
 }
 
 #derive(Eq, @debug.Debug)
+pub(all) enum SkipReason {
+  Changed
+  StyleChanged(style_now~ : Int32)
+  Merged(merge~ : @core.Range)
+  InArray(owner~ : @core.CellRef)
+  Rejected(message~ : String)
+}
+
+#derive(Eq, @debug.Debug)
 pub(all) struct SortBody {
   sheet : String
   range : @core.Range
@@ -809,6 +832,14 @@ pub(all) struct StyleRestore {
   style : Int32
   expect : Int32
 }
+
+#derive(Eq, @debug.Debug)
+pub(all) struct StyleSkip {
+  at : @core.CellRef
+  style_now : Int32
+}
+pub fn StyleSkip::of_json(@json.Json) -> Result[Self, String]
+pub fn StyleSkip::to_json(Self) -> @json.Json
 
 #derive(Eq, @debug.Debug)
 pub(all) enum StyleWrite {

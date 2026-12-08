@@ -592,7 +592,7 @@ fn send_step(
     if step_of_reply(api, reply) is Some(step) {
       on_step(step)
     }
-    app.notify(n => n.outcome(join_notes([note, skipped_text(reply)])))
+    app.notify(n => n.outcome(join_notes([note, skipped_text(api, reply)])))
     load_input(app)
     if on_reply is Some(f) {
       f(reply)
