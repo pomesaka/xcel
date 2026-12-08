@@ -103,12 +103,11 @@ fn WorksheetChild::parse(name : StringView) -> WorksheetChild? {
 /// 子が行と列の編集でどう扱われるか。編集を受けられるかは、この表と、子ごとの条件の断り（WorksheetChild::check_lines）
 /// だけで決める。どの構成子の子も、check_lines が条件で断ることがある（データテーブル、式の閾値、拡張など）。
 priv enum LineHandling {
-  /// 書き直さない。セルの位置を持つもの（列の改ページ、拡張）もある
-  Kept
+  /// 行と列の編集の当て直し（part_edits）が部品の文字をずらさない。位置を持たない子、モデルから書く子（セル、結合、
+  /// 使っている範囲）、位置を持つが check_lines の条件の断りで守る子（列の改ページ、拡張）がある
+  NoShift
   /// part_edits が ReplayedChild::replay で部品の文字をずらして書き直す
   Replayed(ReplayedChild)
-  /// モデルから書く（セル、結合、使っている範囲）
-  FromModel
   /// 関係の先の部品を placed.mbt がずらす（表、メモ、図）
   Placed(PlacedChild)
   /// セルの位置を持つのにずらせないので、行を動かすシートでは断る
@@ -150,7 +149,7 @@ fn WorksheetChild::lines(self : WorksheetChild) -> LineHandling {
     | HeaderFooter
     | ColBreaks
     | Picture
-    | ExtLst => Kept
+    | ExtLst => NoShift
     SheetViews => Replayed(SheetViews)
     Cols => Replayed(Cols)
     AutoFilter => Replayed(AutoFilter)
@@ -159,7 +158,7 @@ fn WorksheetChild::lines(self : WorksheetChild) -> LineHandling {
     ConditionalFormatting => Replayed(ConditionalFormatting)
     DataValidations => Replayed(DataValidations)
     Hyperlinks => Replayed(Hyperlinks)
-    Dimension | SheetData | MergeCells => FromModel
+    Dimension | SheetData | MergeCells => NoShift
     TableParts => Placed(TableParts)
     LegacyDrawing => Placed(LegacyDrawing)
     Drawing => Placed(Drawing)
@@ -191,11 +190,10 @@ fn WorksheetChild::check_lines(
   cols : Bool,
   edited : Array[String],
 ) -> Unit raise XlsxError {
-  // LineHandling の構成子を全部並べる。Kept と FromModel を区別して読む所は無いが、子の扱いの説明として型に残すので、
-  // ここで読む。LineHandling に構成子を足したら、行を動かすシートで断るかをここで決める
+  // LineHandling の構成子を全部並べる。構成子を足したら、行を動かすシートで断るかをここで決める
   match self.lines() {
     Refused if moving => raise refuse_positions(part, c)
-    Refused | Kept | Replayed(_) | FromModel | Placed(_) => ()
+    Refused | NoShift | Replayed(_) | Placed(_) => ()
   }
   // 要るときだけ写す。sheetData は部品のほとんど（実際のブックで約 19MB）で、写すと保存の山がその分高くなる
   let text = () => src.slice(c.span.start, c.span.end)
