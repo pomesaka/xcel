@@ -411,7 +411,7 @@ python3 -I .claude/skills/verify/make_special_book.py <スクラッチ>/work-<�
 - 版ごとの木は `jj file list --ignore-working-copy -r <rev>` と `jj file show --ignore-working-copy -r <rev> -- 'root-file:"<path>"'` で空のフォルダへ写し、`jj log --ignore-working-copy -r <rev> --no-graph -T commit_id > <写した先>/.exported-commit` で版を控える
 - `make_special_book.py` は `special.xlsx`（シート `A&B`、`売上 2024`、`q#%+`、`it's (1)!`、`😀 絵`、`Plain`。各シートの A1:A3 に `i*100+1..3`、B2 に `apple<i>`、A150 と AH1 に 2 つ目の塊の値、最小の styles.xml）と複製を作る。Excel は `\ / ? * [ ] :` をシート名に許さないので、`/` はシート名でなく探す文字で試す
 - サーバーは版ごとに別のポートで、ブックのフォルダから起こす: `(cd <スクラッチ>/work-<版> && exec env XCEL_PORT=<port> XCEL_WEB_JS=<スクラッチ>/<版>/_build/js/release/build/web/web.js <スクラッチ>/<版>/_build/native/release/build/cmd/xcel-serve/xcel-serve.exe special.xlsx) > <スクラッチ>/serve-<版>.log 2>&1 &` と `echo $!`。ログの 1 行目はトークン入りの URL なので `cat` しない
-- playwright-cli の同梱の playwright は、入っていない版の chromium（`chromium_headless_shell-1212`）を探して起動できない。流れは `~/Library/Caches/ms-playwright/chromium_headless_shell-1248/.../chrome-headless-shell` を `executablePath` に渡す（`XCEL_VERIFY_CHROME` で変えられる）。playwright は `npm root -g` の下の `@playwright/cli/node_modules/playwright` を読み、`XCEL_VERIFY_PLAYWRIGHT` で変えられる
+- playwright-cli の同梱の playwright は、入っていない版の chromium（`chromium_headless_shell-1212`）を探して起動できない。流れは `~/Library/Caches/ms-playwright/chromium_headless_shell-<版>/.../chrome-headless-shell` の一番新しい版を `executablePath` に渡す（`XCEL_VERIFY_CHROME` で変えられる）。playwright は `npm root -g` の下の `@playwright/cli/node_modules/playwright` を読み、`XCEL_VERIFY_PLAYWRIGHT` で変えられる
 
 ### 状態の確認
 
@@ -423,7 +423,7 @@ cat <スクラッチ>/<版>/.exported-commit      # 写した版（写すとき�
 ### 操作
 
 ```sh
-node .claude/skills/verify/route/route_sse_flow.js <版の名前> <port> <スクラッチ>/work-<版> <スクラッチ>/<版>/_build/native/release/build/cmd/xcel/xcel.exe <スクラッチ>/out-<版>
+node .claude/skills/verify/route/route_sse_flow.js <版の名前> <port> <スクラッチ>/work-<版> <スクラッチ>/<版>/_build/native/release/build/cmd/xcel/xcel.exe <スクラッチ>/out-<版> <起動したときに控えた PID>
 ```
 
 - A: シートごとにタブ（`getByRole("tab", { name, exact: true })`）を押し、A1 を選んで `#input`、縦と横にスクロールして 2 つ目の塊、D1 に打つ、行の見出しの右クリックで `#line-menu [data-act=insert]` と `delete`、`q#%+` のタブの dblclick で `q#%+ r&n` に名前を変えて E1 に打つ、⌘F で `apple` と `w1&#+`、Ctrl+H で置換、`/api/set` で B5 に `x/y?z% #` を書いて `x/y?z%` と `/` を探す。書けたかは Node から `GET /api/cell?name=<encodeURIComponent したシート名>&at=…` の `input` で見る
@@ -444,6 +444,8 @@ jq -r '.console[]' <スクラッチ>/out-<版>/result.json | rg -v willReadFrequ
 - 画像は `<スクラッチ>/out-<版>/*.png`（A-1..5、A-rename、A-replace、A-find-slash、B-*、C-copied）
 
 ### 片付け
+
+流れに PID（正の整数だけ。ほかは止めずに断る）を渡していれば、流れが成功しても失敗しても終わりに止める。渡さなかったか、流れを途中で止めた（Ctrl+C、kill）ときは手で止める。
 
 ```sh
 kill <起動したときに控えた PID>

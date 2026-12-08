@@ -599,48 +599,14 @@ fn split_query(raw : String) -> (String, Map[String, String]) {
   for part in raw[i + 1:].split("&") {
     match part.find("=") {
       Some(j) =>
-        q.set(decode(part[:j].to_owned()), decode(part[j + 1:].to_owned()))
-      None => q.set(decode(part.to_owned()), "")
+        q.set(
+          @url.percent_decode(part[:j].to_owned()),
+          @url.percent_decode(part[j + 1:].to_owned()),
+        )
+      None => q.set(@url.percent_decode(part.to_owned()), "")
     }
   }
   (raw[:i].to_owned(), q)
-}
-
-///|
-fn decode(s : String) -> String {
-  let bytes : Array[Byte] = []
-  let src = @utf8.encode(s)
-  let mut i = 0
-  while i < src.length() {
-    let b = src[i]
-    if b == b'%' && i + 2 < src.length() {
-      match (hex(src[i + 1]), hex(src[i + 2])) {
-        (Some(h), Some(l)) => {
-          bytes.push((h * 16 + l).to_byte())
-          i = i + 3
-          continue
-        }
-        _ => ()
-      }
-    }
-    bytes.push(if b == b'+' { b' ' } else { b })
-    i = i + 1
-  }
-  @utf8.decode_lossy(Bytes::from_array(bytes))
-}
-
-///|
-fn hex(b : Byte) -> Int32? {
-  let c = b.to_int()
-  if c >= 48 && c <= 57 {
-    Some(c - 48)
-  } else if c >= 97 && c <= 102 {
-    Some(c - 87)
-  } else if c >= 65 && c <= 70 {
-    Some(c - 55)
-  } else {
-    None
-  }
 }
 
 ///|

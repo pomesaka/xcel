@@ -58,7 +58,7 @@ fn handle_hidden(
     changed = true
   }
   if changed {
-    edits.version += 1
+    edits.bump() |> ignore
   }
   let reply : Json = {
     "version": Json::number(edits.version.to_double()),

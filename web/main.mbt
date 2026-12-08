@@ -1679,6 +1679,10 @@ fn reload_version(app : App) -> Unit {
     app.path = str(field(j, "path")).unwrap_or("")
     render_format(app)
     render_save(app)
+    // 版を上書きしたので、検索の面の数を取り直す（find_count は古い版の hits の数を出さず、空のまま残るため）。
+    // 起動し直したサーバーは版が前と同じ数でも中身が違いうるので、鍵を捨ててから取り直す
+    app.find.key = None
+    refresh_find(app)
   })
 }
 

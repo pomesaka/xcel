@@ -975,3 +975,34 @@ test "move: restore のシートを違う綴りで書いても、ブックの綴
   // 移動の前の記録（G1 は無い）を、ブックの綴りの鍵で書き戻す
   assert_false(e.human.cells.contains(g1))
 }
+
+///|
+/// restore が 2 つのシートにまたがっても、どちらのシートの書き込みも、この編集の 1 つの版で記録する。版はちょうど 1 つ上がる。
+test "move: 2 つのシートにまたがる restore も、編集の版で記録する" {
+  let s = write_state()
+  let e = Edits::new()
+  let cs = @comment.Comments::new()
+  let web : Writer = Human(client="web")
+  let restore : Json = [
+    { "sheet": "Zeta", "at": "G1", "value": 5 },
+    { "sheet": "Alpha", "at": "G1", "value": 6 },
+  ]
+  let (status, reply, _) = send_move(
+    s,
+    e,
+    cs,
+    { "sheet": "Zeta", "from": "E1", "to": "F1", "restore": restore },
+    writer=web,
+  )
+  assert_eq(status, 200, msg=reply.stringify())
+  assert_eq(e.version, 1)
+  let versions = ["Zeta", "Alpha"].map(name => {
+    let key : @calc.CellKey = {
+      sheet: name,
+      at: @core.CellRef::parse("G1").unwrap(),
+    }
+    e.human.cells.get(key).map(t => t.version)
+  })
+  assert_eq(versions, [Some(1), Some(1)])
+  assert_true(e.kept_records.iter().all(k => k.version <= 1))
+}

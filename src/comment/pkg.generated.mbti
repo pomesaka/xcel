@@ -74,7 +74,7 @@ pub fn Comments::set_unsent(Self, String, Bool) -> Comment raise CommentError
 pub fn Comments::sort_rows(Self, @core.RowOrder) -> Array[String]
 pub fn Comments::to_file_json(Self, ArrayView[@core.BookEdit]) -> @json.Json
 pub fn Comments::to_json(Self) -> @json.Json
-pub fn Comments::undo_delete(Self, DeletedComments, @core.LineEdit) -> Array[String]
+pub fn Comments::undo_delete(Self, DeletedComments, @core.LineEdit, saved_since~ : Bool) -> Array[String]
 pub fn Comments::undo_move(Self, MovedComments) -> Array[String]
 pub fn Comments::unsent_asks(Self) -> Array[Comment]
 

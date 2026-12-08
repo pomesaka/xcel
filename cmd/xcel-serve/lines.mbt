@@ -121,6 +121,9 @@ priv struct Deletion {
   version : Int32
   lines : @core.DeletedLines
   comments : @comment.DeletedComments
+  /// この削除が、ブックの行の編集（Workbook::line_edits）の何番目か。State.saved_line_edits がこれより大きければ、
+  /// 削除はディスクの xlsx に入った
+  line_index : Int32
   /// 消えた帯の両方の変更の記録（削除の前の番地）。元に戻すと、記録に書き戻す
   records : RecordSnapshot
 }
@@ -205,7 +208,7 @@ fn apply_rows(
   // 挿入した行をそのまま消す削除（挿入の元に戻す）は、並びを挿入の前に戻す。消える帯に書き手が書いていない中身
   // （挿入の後に相手が書いたもの）が無ければ、書き手が消したものは無いので removed に入れない
   let reverting = edits.reverts(
-    Lines(name, req.edit, restoring=undoing is Some(_)),
+    Shifting::of(Lines(name, req.edit), restoring=undoing is Some(_)),
   )
   let removing = if undoing is None {
     match removed_cells(state, mine.cells, sheet, req.edit) {
@@ -248,7 +251,7 @@ fn apply_rows(
   for log in edits.both_logs() {
     log.shift(name, req.edit)
   }
-  let version = edits.version + 1
+  let version = edits.bump()
   // 挿入を元に戻す削除で番地が戻っただけの式は、cut_by_delete が入れない
   if undoing is None {
     record_lines(state, mine, sheet, req.edit, deleted, version~)
@@ -273,7 +276,8 @@ fn apply_rows(
   let (removed, restored) = match (undoing, deleted) {
     (Some((k, d)), _) => {
       edits.deletions.remove(k) |> ignore
-      ([], Some(comments.undo_delete(d.comments, req.edit)))
+      let saved_since = state.saved_line_edits > d.line_index
+      ([], Some(comments.undo_delete(d.comments, req.edit, saved_since~)))
     }
     (None, Some(lines)) => {
       let (removed, kept) = comments.delete_lines(name, req.edit)
@@ -282,6 +286,7 @@ fn apply_rows(
           version,
           lines,
           comments: kept,
+          line_index: state.book.line_edits().length() - 1,
           records: dropped,
         })
         if edits.deletions.length() > KEPT_FOR_UNDO {
@@ -292,8 +297,10 @@ fn apply_rows(
     }
     (None, None) => (comments.edit_lines(name, req.edit), None)
   }
-  edits.version = version
-  edits.shifted(version, Lines(name, req.edit, restoring=undoing is Some(_)))
+  edits.shifted(
+    version,
+    Shifting::of(Lines(name, req.edit), restoring=undoing is Some(_)),
+  )
   let undo : Json = match req.edit {
     Delete(axis~, at~, count~, across~) if blocker is None =>
       @view.RowsBody::{

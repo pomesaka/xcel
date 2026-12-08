@@ -134,11 +134,13 @@ pub fn Comment::waiting(self : Comment) -> Bool {
 #derive(Eq, Debug)
 pub struct Comments {
   items : Array[Comment]
-  /// 保存していない行か列の削除で範囲が全部消えたコメント。ディスクの xlsx にはまだその行か列があるので、
+  /// 保存していない行か列かシートの削除で範囲が全部消えたコメント。ディスクの xlsx にはまだその行か列があるので、
   /// 保存するまではファイルに残す（起動し直すとディスクの番地で戻る）。画面と API には出さない
   priv gone : Array[Comment]
-  /// 保存した回数（Comments::saved）。削除の控えが、削除の後に保存したかを見分けるのに使う
-  priv mut saves : Int32
+  /// 保存していない行か列かシートの削除で消えた、返事の変えた範囲のうち、ディスクの番地を持つもの。gone と同じく、
+  /// 保存するまではファイルの元の位置に書く。画面と API には出さない。1 回の削除で消えたものを 1 つの組にし、
+  /// 削除の順に並べる（組の中の位置は、その削除の前の並びで数える）
+  priv gone_changed : Array[Array[(ChangedAt, ChangedRange)]]
 }
 
 ///|
@@ -257,8 +259,7 @@ fn shift_changed(
 /// 1 つ目は行と列とシートの編集の返事の comments_removed に、2 つ目は移動と並べ替えの comments_moved になる。
 /// 変えた範囲だけが動いたコメントも 2 つ目に入れる（画面はその id があればコメントを読み直す）。
 /// ファイルに書く置き場（place）は変えない。ディスクの xlsx では、保存するまで中身は元の番地にある。
-/// FIXME: 保存していない削除で落ちた返事の変えた範囲は、コメントの gone のようにはファイルに残さないので、保存の前に
-/// 起動し直すと戻らない（ディスクの xlsx にはまだその行がある）
+/// 消えた返事の変えた範囲のうちディスクの番地を持つものも、同じく保存するまでファイルに残す（gone_changed）。
 fn Comments::shift(
   self : Comments,
   shift : (String, @core.Range) -> Shifted,
@@ -266,9 +267,17 @@ fn Comments::shift(
   let removed = []
   let moved = []
   let kept = []
+  let gone_changed = []
   for c in self.items {
     let mut touched = false
     for i, m in c.thread {
+      if m is Claude(changed~, ..) {
+        for j, x in changed {
+          if x.place is OnDisk(_, _) && shift(x.sheet, x.range) is Gone {
+            gone_changed.push(({ id: c.id, message: i, index: j, }, x))
+          }
+        }
+      }
       if m is Claude(at~, text~, changed~) &&
         shift_changed(changed, shift) is Some(changed) {
         // やりとりの配列を書き換える。控え（DeletedComments）は削除の前に配列を写しているので変わらない
@@ -297,6 +306,9 @@ fn Comments::shift(
   }
   self.items.clear()
   self.items.append(kept)
+  if !gone_changed.is_empty() {
+    self.gone_changed.push(gone_changed)
+  }
   (removed, moved)
 }
 
@@ -364,7 +376,7 @@ pub struct MovedComments {
 
 ///|
 /// 返事の変えた範囲の 1 つの位置。
-#derive(Eq)
+#derive(Eq, Debug)
 priv struct ChangedAt {
   /// コメントの id
   id : String
@@ -464,16 +476,6 @@ pub struct DeletedComments {
   priv changed : Array[
     (String, Int32, Array[ChangedRange], Array[ChangedRange]),
   ]
-  /// 削除したときの Comments の saves
-  priv saves : Int32
-}
-
-///|
-/// 削除の後に保存したか。消えたコメントと返事の変えた範囲を戻すときの置き場を、これだけで決める。
-/// FIXME: 保存を書いている間に届いた削除は、ディスクの xlsx に入っていないのに、保存したとみなす（Comments::saved が
-/// unsaved に削除を受けても saves を進める）。起きるのは保存と削除が重なったときだけ
-fn DeletedComments::saved_since(self : DeletedComments, cs : Comments) -> Bool {
-  cs.saves != self.saves
 }
 
 ///|
@@ -512,10 +514,7 @@ fn Comments::delete_with_undo(
       }
     }
   }
-  (
-    self.apply(Lines(sheet, edit)),
-    { sheet, edit, items, changed, saves: self.saves, },
-  )
+  (self.apply(Lines(sheet, edit)), { sheet, edit, items, changed, })
 }
 
 ///|
@@ -523,10 +522,16 @@ fn Comments::delete_with_undo(
 /// 範囲の変わったコメントのうち今も削除の後の範囲のものを、削除の前の範囲に戻す。返事の変えた範囲も、今も削除の後の
 /// 並びなら、削除の前の並びに戻す。書き戻したコメントの id を返す。
 /// 削除の後にほかで消したか範囲を変えたコメントは戻さない。
+/// saved_since は、削除がディスクの xlsx に入ったか（削除の後に保存し、その保存に削除が入ったか）。消えたコメントと
+/// 返事の変えた範囲を戻すときの置き場を、これだけで決める。保存したかはサーバーが保存した編集の数で決める。
+/// 入っていなければ、ディスクの xlsx にまだその行か列があるので、元の置き場のまま戻す。入っていれば、ディスクに
+/// 無く、戻すのは保存していない挿入の行か列なので、保存の後に足したものと同じに Added にして、保存していない編集を
+/// 逆にたどって書く。
 pub fn Comments::undo_delete(
   self : Comments,
   d : DeletedComments,
   edit : @core.LineEdit,
+  saved_since~ : Bool,
 ) -> Array[String] {
   // 範囲を戻すかは、足す前の今の範囲（削除の後の位置のまま）で決める
   let shrunk = d.items.filter(p => {
@@ -538,10 +543,6 @@ pub fn Comments::undo_delete(
     places(changed) == places(p.3)
   })
   self.apply(Lines(d.sheet, edit)) |> ignore
-  // 消えたものの置き場は、削除の後に保存したかで決める。保存していなければ、ディスクの xlsx にまだその行か列が
-  // あるので、元の置き場のまま戻す。保存していれば、ディスクに無く、戻すのは保存していない挿入の行か列なので、
-  // 保存の後に足したものと同じに Added にして、保存していない編集を逆にたどって書く
-  let saved_since = d.saved_since(self)
   // 削除の前の並びに戻す。削除で残った範囲はファイルの置き場（place）を今のまま残す（削除の後に保存していれば、
   // ディスクの番地は削除の後の番地）
   let shift = lines_shift(d.sheet, d.edit)
@@ -595,6 +596,15 @@ pub fn Comments::undo_delete(
     )
     restored.push(p.0.id)
   }
+  // 戻した返事の変えた範囲は、もう消えていない。ファイルに二重に書かないよう gone_changed から外す
+  for group in self.gone_changed {
+    group.retain(g => {
+      !(self.get(g.0.id) is Some(c) &&
+      c.thread.get(g.0.message) is Some(Claude(changed~, ..)) &&
+      changed.contains(g.1))
+    })
+  }
+  self.gone_changed.retain(group => !group.is_empty())
   restored
 }
 
@@ -626,7 +636,7 @@ pub fn Comments::sort_rows(
 
 ///|
 pub fn Comments::new() -> Comments {
-  { items: [], gone: [], saves: 0, }
+  { items: [], gone: [], gone_changed: [], }
 }
 
 ///|
@@ -634,11 +644,12 @@ pub fn Comments::new() -> Comments {
 /// unsaved は、保存したバイト列に入らなかったブックの編集（当てた順）。ふつうは空。保存を書いている間に
 /// 届いた編集だけが入り、その分は今の名前と範囲から逆にたどってディスクの名前と番地にする。
 /// 逆にたどるのは行と列の編集とシートの編集だけで、範囲の移動と並べ替えは飛ばす（place_on_disk の FIXME）。
+/// FIXME: unsaved に行か列の削除があっても、消えたコメントと返事の変えた範囲（gone、gone_changed）を全部外す。その削除は
+/// ディスクに入っていないので、外したものは起動し直すと戻らない。起きるのは保存と削除が重なったときだけ
 pub fn Comments::saved(
   self : Comments,
   unsaved : ArrayView[@core.BookEdit],
 ) -> Unit {
-  self.saves += 1
   for c in self.items {
     let (sheet, range, _) = place_on_disk(c.sheet, c.range, unsaved)
     c.place = OnDisk(sheet, range)
@@ -656,6 +667,7 @@ pub fn Comments::saved(
     }
   }
   self.gone.clear()
+  self.gone_changed.clear()
 }
 
 ///|
@@ -890,10 +902,34 @@ pub fn Comments::to_file_json(
       _ => m
     }
   }
+  // 保存していない削除で消えた返事の変えた範囲（gone_changed）を、削除の前の並びの位置へ差し込む。後の削除で
+  // 消えたものから差し込む（組の中の位置は、その削除の前の並び、つまり前の削除で消えたものを除いた並びで数える）
+  let with_gone = (id : String, i : Int32, m : Message) => {
+    guard m is Claude(at~, text~, changed~) else { return m }
+    let out = changed.copy()
+    for group in self.gone_changed.rev_iter() {
+      for g in group {
+        if g.0.id == id && g.0.message == i {
+          out.insert(
+            if g.0.index < out.length() {
+              g.0.index
+            } else {
+              out.length()
+            },
+            g.1,
+          )
+        }
+      }
+    }
+    Claude(at~, text~, changed=out)
+  }
   let file = (c : Comment, gone : Bool) => {
     let c = {
       ..c,
-      thread: c.thread.map(m => on_disk(if gone { disk_only(m) } else { m })),
+      thread: c.thread.mapi((i, m) => {
+        let m = with_gone(c.id, i, m)
+        on_disk(if gone { disk_only(m) } else { m })
+      }),
     }
     match c.place {
       OnDisk(sheet, range) => { ..c, sheet, range, }.to_json()

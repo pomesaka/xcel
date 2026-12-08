@@ -175,16 +175,18 @@ test "replace_target: 選んだセルが合うセルのときだけ、その番�
 }
 
 ///|
-test "find_count: このシートで取った hits の数を出し、ほかのシートの hits なら空" {
+test "find_count: このシートで今の版に取った hits の数を出し、ほかのシートか古い版の hits なら空" {
   let f = FindState::new()
   let url = @view.Route::Find.url([("name", "S"), ("q", "x")])
   f.hits = [{ row: 1, col: 1, input: "x", }]
   f.key = Some({ sheet: "S", version: 3, url, })
   let b2 = @core.CellRef::parse("B2").unwrap()
   // 文の言い回しは find_count_text のテストが照らす。ここは同じ文が出るかだけを見る
-  assert_eq(find_count(f, "S", b2), find_count_text(1, false, Some(0)))
-  assert_eq(find_count(f, "T", b2), "")
+  assert_eq(find_count(f, "S", 3, b2), find_count_text(1, false, Some(0)))
+  assert_eq(find_count(f, "T", 3, b2), "")
+  // 版が上がって取り直すまでの間
+  assert_eq(find_count(f, "S", 4, b2), "")
   // 取っていなければ空
   f.key = None
-  assert_eq(find_count(f, "S", b2), "")
+  assert_eq(find_count(f, "S", 3, b2), "")
 }

@@ -175,11 +175,11 @@ fn apply_sheet(
     rename_removed(log.removed, edit)
   }
   let removed = comments.edit_sheet(edit)
-  edits.version += 1
-  edits.shifted(edits.version, Sheets)
+  let version = edits.bump()
+  edits.shifted(version, Shifting::of(Sheet(edit), restoring=false))
   // op、sheet、from は画面が @view.sheet_edit_of_reply で読み戻すので、同じ所で組む
   let reply = @view.sheet_edit_fields(edit)
-  reply["version"] = Json::number(edits.version.to_double())
+  reply["version"] = Json::number(version.to_double())
   reply["sheets"] = Json::array(book.sheets().map(s => Json::string(s.name())))
   reply["changed"] = Json::number(changed.to_double())
   reply["comments_removed"] = Json::array(removed.map(id => Json::string(id)))
