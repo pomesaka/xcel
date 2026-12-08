@@ -438,7 +438,40 @@ fn model_rewrites(
             cur.validations(),
           )
         }
-      _ => ()
+      SheetPr
+      | Dimension
+      | SheetViews
+      | SheetFormatPr
+      | SheetData
+      | SheetCalcPr
+      | SheetProtection
+      | ProtectedRanges
+      | Scenarios
+      | SortState
+      | DataConsolidate
+      | CustomSheetViews
+      | PhoneticPr
+      | Hyperlinks
+      | PrintOptions
+      | PageMargins
+      | PageSetup
+      | HeaderFooter
+      | RowBreaks
+      | ColBreaks
+      | CustomProperties
+      | CellWatches
+      | IgnoredErrors
+      | SmartTags
+      | Drawing
+      | LegacyDrawing
+      | LegacyDrawingHF
+      | DrawingHF
+      | Picture
+      | OleObjects
+      | Controls
+      | WebPublishItems
+      | TableParts
+      | ExtLst => ()
     }
   }
 }
@@ -516,7 +549,37 @@ fn WorksheetChild::read_into(
           }
         }
       }
-    _ => ()
+    SheetPr
+    | Dimension
+    | SheetData
+    | SheetCalcPr
+    | SheetProtection
+    | ProtectedRanges
+    | Scenarios
+    | SortState
+    | DataConsolidate
+    | CustomSheetViews
+    | PhoneticPr
+    | Hyperlinks
+    | PrintOptions
+    | PageMargins
+    | PageSetup
+    | HeaderFooter
+    | RowBreaks
+    | ColBreaks
+    | CustomProperties
+    | CellWatches
+    | IgnoredErrors
+    | SmartTags
+    | Drawing
+    | LegacyDrawing
+    | LegacyDrawingHF
+    | DrawingHF
+    | Picture
+    | OleObjects
+    | Controls
+    | WebPublishItems
+    | ExtLst => ()
   }
 }
 
@@ -562,6 +625,41 @@ fn WorksheetChild::note_facts(
         }
       }
     }
-    _ => ()
+    SheetPr
+    | Dimension
+    | SheetViews
+    | SheetFormatPr
+    | Cols
+    | SheetData
+    | SheetCalcPr
+    | SheetProtection
+    | ProtectedRanges
+    | Scenarios
+    | AutoFilter
+    | DataConsolidate
+    | CustomSheetViews
+    | MergeCells
+    | PhoneticPr
+    | ConditionalFormatting
+    | DataValidations
+    | PrintOptions
+    | PageMargins
+    | PageSetup
+    | HeaderFooter
+    | RowBreaks
+    | ColBreaks
+    | CustomProperties
+    | CellWatches
+    | IgnoredErrors
+    | SmartTags
+    | Drawing
+    | LegacyDrawing
+    | LegacyDrawingHF
+    | DrawingHF
+    | Picture
+    | OleObjects
+    | Controls
+    | WebPublishItems
+    | TableParts => ()
   }
 }
