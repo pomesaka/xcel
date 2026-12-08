@@ -91,6 +91,8 @@ priv enum Dynamic {
 /// INDIRECT のように読む先が引数の値の外で決まる関数は、揮発性として毎回計算する。
 pub struct Calc {
   priv book : @core.Workbook
+  /// ブックの書き手。セルと式、隠れ、フィルターの書き込みと番地のずれる編集は、これを通す（Calc::new が取る）
+  priv writer : @core.CellWriter
   priv today : Int32
   priv now : Double
   priv formulas : Map[CellKey, FormulaCell]
@@ -168,6 +170,7 @@ priv enum Shape {
 pub fn Calc::new(book : @core.Workbook, today~ : Int32, now? : Double) -> Calc {
   let calc = {
     book,
+    writer: book.claim_writer(),
     today,
     now: now.unwrap_or(today.to_double()),
     formulas: Map([]),
@@ -210,8 +213,8 @@ pub fn Calc::set_hidden(
     return Err(NoSheet(sheet))
   }
   let r = match axis {
-    Rows => s.set_row_hidden(first, last, hidden)
-    Cols => s.set_column_hidden(first, last, hidden)
+    Rows => self.writer.set_row_hidden(s, first, last, hidden)
+    Cols => self.writer.set_column_hidden(s, first, last, hidden)
   }
   if r is Err(e) {
     return Err(Model(e))
@@ -283,7 +286,7 @@ pub fn Calc::set_auto_filter(
       out
     }
   }
-  if s.set_auto_filter(filter) is Err(e) {
+  if self.writer.set_auto_filter(s, filter) is Err(e) {
     return Err(Model(e))
   }
   let changed : Array[(Int32, Bool)] = []
@@ -291,7 +294,7 @@ pub fn Calc::set_auto_filter(
     let was = s.row_hidden(p.0)
     if was != p.1 {
       // 行は、filter_hidden_rows とフィルターの範囲（set_auto_filter が確かめた）か、上で確かめた rows が決めたので、シートの中
-      s.set_row_hidden(p.0, p.0, p.1) |> ignore
+      self.writer.set_row_hidden(s, p.0, p.0, p.1) |> ignore
       changed.push((p.0, was))
     }
   }
@@ -461,14 +464,14 @@ pub fn Calc::set_cell(
   }
   // 表の見出しのセルは、列の名前と同じ文字にする。文字が変わるなら列の名前を変え、名指す式の綴りも直す。
   // 断るならセルを書かない
-  let (cell, rename) = match s.write_table_header(at, cell) {
+  let (cell, rename) = match self.writer.write_table_header(s, at, cell) {
     Ok(p) => p
     Err(e) => return Err(Model(e))
   }
   let renamed = match rename {
     Some(r) =>
       match
-        self.book.rename_table_column(
+        self.writer.rename_table_column(
           r.table,
           r.from,
           r.to,
@@ -484,7 +487,7 @@ pub fn Calc::set_cell(
       }
     None => []
   }
-  if s.set(at, cell) is Err(e) {
+  if self.writer.set(s, at, cell) is Err(e) {
     return Err(Model(e))
   }
   // 綴りの変わった式（条件付き書式と入力規則と名前の式も）を読み直す。列の名前の変更はまれなので、依存を作り直す。
@@ -500,7 +503,13 @@ pub fn Calc::set_cell(
     _ => None
   }
   if self.span_of(key) is Some(a) {
-    clear_span(s, a, k => next_range is Some(nr) && nr.contains(k), cleared)
+    clear_span(
+      self.writer,
+      s,
+      a,
+      k => next_range is Some(nr) && nr.contains(k),
+      cleared,
+    )
   }
   // こぼれた範囲のセルを書いた。持ち主を譲らせて（Calc::give_way）計算し直す。こぼした範囲の外の、こぼしたい
   // 範囲のセルは recalc_from が見る
@@ -536,8 +545,9 @@ pub fn Calc::set_cell(
   if old_span is Some({ kind: Spill, .. } as a) &&
     self.span_of(key) is None &&
     s.get(at) is Some({ formula: Some({ kind: Spill(_), .. } as f), .. } as c) {
-    clear_span(s, a, _ => false, cleared)
-    s.set(
+    clear_span(self.writer, s, a, _ => false, cleared)
+    self.writer.set(
+      s,
       at,
       c.with_formula(Some({ ..f, kind: Spill({ start: at, end: at, }), })),
     )
