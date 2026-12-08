@@ -68,7 +68,7 @@ fn forget_notes(app : App) -> Unit {
   if app.cell.info() is Some(i) {
     i.note = None
   }
-  app.note_hover = None
+  app.note.hover = None
 }
 
 ///|
@@ -89,27 +89,27 @@ fn hover_note(app : App, sv : SheetView, x : Double, y : Double) -> Unit {
     }
     _ => None
   }
-  match (at, app.note_hover) {
+  match (at, app.note.hover) {
     (None, None) => ()
     (None, Some(_)) => {
-      app.note_hover = None
+      app.note.hover = None
       schedule(app)
     }
     (Some(a), Some((b, _))) if a == b => ()
     (Some(a), _) => {
-      app.note_hover = Some((a, None))
+      app.note.hover = Some((a, None))
       let query = [("name", sv.name), ("at", a.to_a1())]
       let mark = app.mark_open(sv)
       fetch_text(@view.Route::Cell, query, app.token, fn(status, body) {
         // 取っている間に別のセルへ移っていたら出さない
-        guard app.note_hover is Some((now, None)) &&
+        guard app.note.hover is Some((now, None)) &&
           now == a &&
           app.still_open(mark) is Some(_) else {
           return
         }
         let j = @json.parse(body) catch { _ => Json::null() }
         guard status == 200 && field(j, "note") is Some(n) else { return }
-        app.note_hover = Some((a, Some(n)))
+        app.note.hover = Some((a, Some(n)))
         schedule(app)
       })
     }
@@ -120,7 +120,7 @@ fn hover_note(app : App, sv : SheetView, x : Double, y : Double) -> Unit {
 /// 札を描き直す（draw の終わりに呼ぶ）。出すメモが無いか、セルが見えなければ隠す。中身は前と同じなら DOM に書かず、
 /// 置く位置は描くたびに決め直す（コメントのパネルの開け閉め、帯の折り返し、窓の大きさでも変わるため）。
 fn render_note(app : App, sv : SheetView, vw : Double, vh : Double) -> Unit {
-  let (key, at) = match note_to_show(app.cell.note(), app.note_hover) {
+  let (key, at) = match note_to_show(app.cell.note(), app.note.hover) {
     None => ("", "")
     Some(n) =>
       match cell_in_view(sv, n.at.row, n.at.col, vw, vh) {
@@ -147,11 +147,20 @@ fn render_note(app : App, sv : SheetView, vw : Double, vh : Double) -> Unit {
           )
       }
   }
-  if key != app.note_drawn {
-    app.note_drawn = key
+  if key != app.note.drawn {
+    app.note.drawn = key
     show_note_card(key)
   }
   if at != "" {
     place_note_card(at)
   }
+}
+
+///|
+/// セルの右に出すメモの札。打つ先のセルのメモと、ポインタを載せたセルのメモのどちらかを描く（render_note）。
+priv struct NoteCard {
+  /// ポインタを載せているメモのあるセル。中身は届くまで None
+  mut hover : (@core.CellRef, Json?)?
+  /// 前に描いた札（中身と位置の文字。打つ先とポインタのどちらの札も）。同じなら DOM に書かない
+  mut drawn : String
 }
