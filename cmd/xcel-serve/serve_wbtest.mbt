@@ -325,10 +325,38 @@ async test "send_and_record: 届いた先が 1 つも無ければ、届いてい
 }
 
 ///|
-/// テストが口の結果を（状態の番号, 返事, 変えたか）で受けるための形。
-fn Outcome::parts(self : Outcome) -> (Int32, Json, Bool) {
-  match self {
-    Unchanged(status, reply) => (status, reply, false)
-    Changed(_, reply) => (200, reply, true)
+/// テストが口の結果を（状態の番号, 返事, 変えたか）で受けるための形。route_write と同じく Outcome::reply で分け、変えたなら
+/// broadcast_change と同じ Edits::check_bumped で版を確かめる（1 回の書き込みで版を 2 回上げる口が、テストで落ちるように）。
+fn Outcome::parts(self : Outcome, e : Edits) -> (Int32, Json, Bool) {
+  let (status, reply, flow) = self.reply()
+  if flow is Some((bumped, _)) {
+    e.check_bumped(bumped)
   }
+  (status, reply, flow is Some(_))
+}
+
+///|
+test "Outcome::reply: 変えたときだけ流し、data は流す本文だけを変える" {
+  let v = @version.Version::new()
+  let b = v.bump()
+  let reply : Json = { "ok": true }
+  let data = (j : Json) => ({ "sent": j } : Json)
+  let cases : Array[(String, Outcome, Int32, Bool, Json?)] = [
+    ("断り", Unchanged(409, reply), 409, false, None),
+    ("何も変えない", Unchanged(200, reply), 200, false, None),
+    ("変えた", Changed(b, reply), 200, true, Some({ "sent": reply })),
+  ]
+  for c in cases {
+    let (status, back, flow) = c.1.reply(data~)
+    assert_eq(status, c.2, msg=c.0)
+    // 返事の本文は data で変えない
+    assert_eq(back, reply, msg=c.0)
+    assert_eq(flow is Some(_), c.3, msg=c.0)
+    assert_eq(flow.map(p => p.1), c.4, msg=c.0)
+    if flow is Some((bumped, _)) {
+      assert_eq(bumped.version, b.version, msg=c.0)
+    }
+  }
+  // data を省くと、流す本文は返事と同じ
+  assert_eq(Changed(b, reply).reply().2.map(p => p.1), Some(reply))
 }

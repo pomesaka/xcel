@@ -1,5 +1,5 @@
 ///|
-/// Calc に知らせずにブックへ書く（stale）テスト。Calc の書き手は calc パッケージの中からだけ見えるので、whitebox に置く。
+/// Calc に知らせずにブックへ書く（stale）テスト。Calc の書き込み口は calc パッケージの中からだけ見えるので、whitebox に置く。
 /// FIXME: 組み立ての関数は helper_test.mbt の写し（blackbox の関数は whitebox から使えない）。3 か所目が要るときに、
 /// テストの関数を置ける所（src/testbook など）へ寄せる。
 
@@ -82,7 +82,7 @@ fn set_formula(calc : Calc, s : String, f : String) -> Report {
 
 ///|
 /// 計算した後に、式のセルへ古い値（-1）を置き直す。計算されなければ -1 が残る。
-/// Calc の書き手で直に書き、依存のグラフに知らせない（計算し直したかを値で見分けるため）。
+/// Calc の書き込み口で直に書き、依存のグラフに知らせない（計算し直したかを値で見分けるため）。
 fn stale(calc : Calc, at : String) -> Unit {
   let k = key(at)
   let sheet = calc.book.sheet(k.sheet).unwrap()
@@ -234,7 +234,7 @@ test "NOW は Calc::new の now を返し、省くと today の 0 時。揮発�
 
 ///|
 /// サーバー（State）も CLI も Calc::new でブックを持つ。その後の書き込みは Calc の口だけを通す。
-test "panic Calc::new はブックの書き手を取り、その前に取った組み立ての書き手は書けなくなる" {
+test "panic Calc::new はセルの書き込み口を取り、その前に取った組み立ての書き込み口は書けなくなる" {
   let book = book_of([("A1", V(n(1.0)))])
   let sheet = book.sheet("Sheet1").unwrap()
   let setup = book.setup_writer()

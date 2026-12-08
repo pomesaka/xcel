@@ -12,7 +12,7 @@ fn send_rule(
   op : @view.RuleOp,
   body : String,
 ) -> (Int32, Json, Bool) {
-  handle_rules(s, e, op, body).parts()
+  handle_rules(s, e, op, body).parts(e)
 }
 
 ///|

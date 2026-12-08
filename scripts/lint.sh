@@ -209,23 +209,41 @@ sample_api() {
   sample api good web/x.mbt '  fetch_text(@view.Route::Cell, query, app.token, done)'
 }
 
-# ブックに入ったシートの書き手（src/core/draft.mbt の CellWriter）は 2 種類で、取る所を決めている。Calc の書き手は Calc::new
-# だけが取る。組み立ての書き手はテストだけが使う（demo と計測は SheetDraft で組んでから Calc を作る）。組み立ての書き手は型の上では
-# どこからでも取れ、Calc が書き手を取った後に書くと実行したときに止まるだけなので、本番の口から呼ぶと、その道を通るまで分からない
-rule_writers() {
-  rule 'ブックの書き手は Calc::new（src/calc/calc.mbt）だけが claim_writer で取る。setup_writer はテストだけが使う。本番のブックは Calc の口で書く' \
+# セルの書き込み口（src/core/draft.mbt の CellWriter）は 2 種類で、取る所を決めている。Calc の書き込み口は Calc::new
+# だけが取る。組み立ての書き込み口はテストだけが使う（demo と計測は SheetDraft で組んでから Calc を作る）。組み立ての書き込み口は型の上では
+# どこからでも取れ、Calc が書き込み口を取った後に書くと実行したときに止まるだけなので、本番の口から呼ぶと、その道を通るまで分からない
+rule_cell_writer() {
+  rule 'セルの書き込み口は Calc::new（src/calc/calc.mbt）だけが claim_writer で取る。setup_writer はテストだけが使う。本番のブックは Calc の口で書く' \
     '^src/calc/calc\.mbt:[0-9]+:\s*writer: book\.claim_writer\(\),$|^src/core/draft\.mbt:[0-9]+:pub fn Workbook::(claim|setup)_writer\(' \
     -e '(\.|::)(claim|setup)_writer\(' src cmd web
 }
-sample_writers() {
-  sample writers bad cmd/xcel-serve/x.mbt '  s.book.setup_writer().set(sheet, at, cell)'
-  sample writers bad cmd/xcel-serve/demo.mbt '  wb.setup_writer()'
-  sample writers bad src/view/x.mbt '  let w = @core.Workbook::claim_writer(book)'
-  sample writers bad src/calc/x.mbt '    writer: book.claim_writer(),'
-  sample writers excepted src/calc/calc.mbt '    writer: book.claim_writer(),'
-  sample writers excepted src/core/draft.mbt 'pub fn Workbook::setup_writer(self : Workbook) -> CellWriter {'
-  sample writers excepted src/core/draft.mbt 'pub fn Workbook::claim_writer(self : Workbook) -> CellWriter {'
-  sample writers good src/core/x.mbt '/// Calc の書き手（Workbook::claim_writer）: 1 つのブックに 1 つ'
+sample_cell_writer() {
+  sample cell_writer bad cmd/xcel-serve/x.mbt '  s.book.setup_writer().set(sheet, at, cell)'
+  sample cell_writer bad cmd/xcel-serve/demo.mbt '  wb.setup_writer()'
+  sample cell_writer bad src/view/x.mbt '  let w = @core.Workbook::claim_writer(book)'
+  sample cell_writer bad src/calc/x.mbt '    writer: book.claim_writer(),'
+  sample cell_writer excepted src/calc/calc.mbt '    writer: book.claim_writer(),'
+  sample cell_writer excepted src/core/draft.mbt 'pub fn Workbook::setup_writer(self : Workbook) -> CellWriter {'
+  sample cell_writer excepted src/core/draft.mbt 'pub fn Workbook::claim_writer(self : Workbook) -> CellWriter {'
+  sample cell_writer good src/core/x.mbt '/// Calc の書き込み口（Workbook::claim_writer）: 1 つのブックに 1 つ'
+}
+
+# Sheet の行（RowData）を rows から外すか並びを入れ替えるのは、src/core/sheet.mbt の Sheet::drop_row と Sheet::replace_rows
+# だけにする。そこで rows_detached を上げ、前に取った行の書き込み口（RowWriter）が外れた行に書くのを止める。ほかで外すと、
+# RowWriter が外れた行に書いてもエラーにならず、セルが消える。2 つの関数の本体の 2 行は字面で除く（本体を変えたら除く型も直す）
+rule_detach_rows() {
+  rule 'Sheet の行を外すのは Sheet::drop_row、並びを入れ替えるのは Sheet::replace_rows を使う（RowWriter が外れた行に書くのを止めるため）' \
+    '^src/core/sheet\.mbt:[0-9]+:\s*self\.rows\.(remove\(row\)|clear\(\))$' \
+    -e '\brows\.(remove|clear)\(' src/core
+}
+sample_detach_rows() {
+  sample detach_rows bad src/core/x.mbt '        self.rows.remove(at.row)'
+  sample detach_rows bad src/core/undo_lines.mbt '        target.rows.remove(row)'
+  sample detach_rows bad src/core/x.mbt '  self.rows.clear()'
+  sample detach_rows excepted src/core/sheet.mbt '    self.rows.remove(row)'
+  sample detach_rows excepted src/core/sheet.mbt '  self.rows.clear()'
+  sample detach_rows good src/core/x.mbt '  self.drop_row(row)'
+  sample detach_rows good src/core/x.mbt '  data.cells.remove(c)'
 }
 
 # run_rule <規則> <ディレクトリ> <LINT_NO_EXCEPT>: ディレクトリで規則を当て、立った failed（0 か 1）を出す。rg が失敗したら空

@@ -28,6 +28,7 @@ fn Sheet::validation_overlap(
 ///|
 /// 入力規則を足す（index が None なら末尾）か、index の規則を置き換える。置き換えたら前の規則を返す。
 /// 範囲が空か上限の外か、ほかの入力規則と重なれば断り、何も変えない。
+/// Calc は規則の式を依存に持たず、評価器（Calc::validation_evaluator）が評価のたびに読むので、置いた後に Calc に知らせなくてよい。
 pub fn Sheet::put_validation(
   self : Sheet,
   index : Int32?,
@@ -110,6 +111,7 @@ fn Sheet::cf_position(self : Sheet, priority : Int32) -> (Int32, Int32)? {
 /// 範囲が元の組と同じ置き換えは組の中で替え、範囲が違えば元の組から抜いて、自分の範囲の組を末尾に足す
 /// （抜いて空になった組は消す）。範囲が空か上限の外か、at の規則が無ければ断り、何も変えない。
 /// priority を決めるのは呼ぶ側（足すときの既定は Sheet::next_cf_priority）。
+/// Calc は規則の式を依存に持たず、評価器（Calc::cf_evaluator）が評価のたびに読むので、置いた後に Calc に知らせなくてよい。
 pub fn Sheet::put_cf_rule(
   self : Sheet,
   at : Int32?,

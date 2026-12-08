@@ -51,7 +51,7 @@ pub struct Workbook {
   priv history : Array[BookEdit]
   /// 外部のブック。式の `[n]` の n 番目が n - 1 番目。外部のブックでない外部の参照は None（external.mbt）
   priv externals : Array[ExternalBook?]
-  /// 書き手（CellWriter）を渡したか。Workbook::claim_writer が 1 回だけ渡す
+  /// セルの書き込み口（CellWriter）を渡したか。Workbook::claim_writer が 1 回だけ渡す
   priv mut writer_claimed : Bool
 }
 
@@ -228,6 +228,10 @@ pub fn Workbook::set_date_system(self : Workbook, d : DateSystem) -> Unit {
 ///|
 /// 名前の定義を足す。local_sheet がシートの範囲の外か、同じ範囲（ブック全体か同じシート）に
 /// 同じ名前（大文字と小文字は区別しない）があれば断る。
+/// FIXME: Calc は名前の式を作るときに読む（src/calc の register.mbt、name_readers.mbt）ので、Calc の後に足すと名前を使う式が
+/// 古いまま残る。本番は xlsx の読み込み（Calc の前）だけが呼ぶ。Calc の後に名前を変える口が無く、名前を変えた後の元に戻すを
+/// 見るテスト（src/calc/moves_test.mbt の undo_move と Names）がこれで足すので、まだ止めない。名前を変える Calc の口を作り、
+/// Calc が書き込み口を取った後は止める
 pub fn Workbook::add_defined_name(
   self : Workbook,
   d : DefinedName,

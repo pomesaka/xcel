@@ -161,7 +161,7 @@ fn spill_plan(
 /// - 結合の範囲: "Spilled array formulas cannot spill into merged cells."。持ち主のセル自身が結合に入る場合は文書に無く、同じに扱う
 /// - ファイルの表の範囲: "Spilled array formulas aren't supported in Excel tables."（表の中の持ち主）。
 ///   表の外の式が表の範囲へこぼれる場合は文書に無く、同じに扱う。こぼれた値が表の見出しのセルを書き換えると、
-///   見出しの文字と表の列の名前が食い違う（Calc::set_cell の Sheet::write_table_header を通らない）ため
+///   見出しの文字と表の列の名前が食い違う（Calc::set_cell の CellWriter::write_table_header を通らない）ため
 /// FIXME: 表の外の式が表の範囲へこぼれるときに、Excel が #SPILL! にするかは確かめていない
 fn Calc::fenced(self : Calc, sheet : String) -> (@core.CellRef) -> Bool {
   let s = self.sheets.get(sheet)
