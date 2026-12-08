@@ -212,13 +212,10 @@ priv struct App {
   mut same_rows : Array[Int32]
   /// 選んでいるセル（打つ先）と範囲。変えるのは selection.mbt の関数の結果を入れるときだけ。
   mut sel : Selection
-  /// セルか数式バーで編集している間。
-  mut editing : Bool
-  /// 打つ先のセルの中身（/api/cell の返事）。届く前の F2 は edit_when_ready を立て、届いてから編集を始める（cell_load.mbt）
+  /// 打つ先のセルの編集（edit_state.mbt）。打っている間の参照の差し込み、候補、衝突もここにある
+  mut edit : Edit
+  /// 打つ先のセルの中身（/api/cell の返事。cell_load.mbt）。届く前の F2 は、届いてから中身を前へ足す（Typing.waiting）
   cell : CellLoad
-  mut edit_when_ready : Bool
-  /// 編集を数式バーで始めたか（中身が届いたときにカーソルを戻す欄）。
-  mut edit_in_bar : Bool
   /// 返事を待っている書き込みの数。
   mut writing : Int32
   /// 書き込みの返事を待つ間に押した、元に戻す（true）とやり直す（false）。
@@ -240,19 +237,6 @@ priv struct App {
   flash : Flashes
   /// エージェントの変更の一覧のパネル（agent_ui.mbt）
   agent : AgentPanel
-  /// 式に差し込んでいる参照（point_ui.mbt）。打つか、編集を終えると捨てる
-  mut point : PointEdit?
-  /// 格子を押して参照を差し込み、ボタンを押したままの間。ドラッグで範囲を広げる
-  mut point_drag : Bool
-  /// 矢印キーで参照を差し込む編集か。セルに打って始めた編集だけ真（Excel の「入力」）。F2、ダブルクリック、
-  /// 数式バーで始めた編集（Excel の「編集」）では、矢印は caret を動かす
-  mut point_keys : Bool
-  /// 出している関数の名前の候補（suggest_ui.mbt）
-  mut suggest : Suggest?
-  /// 打っているセルを、ほかの書き手が書いたこと（clash_ui.mbt）。編集を終えると捨てる
-  mut clash : EditClash?
-  /// Esc で候補を閉じた。次に打つまで出さない
-  mut suggest_hidden : Bool
   /// セルの右に出すメモの札（note_ui.mbt）
   note : NoteCard
   /// ⌘A が値の続く範囲を聞いている間か（select_all.mbt）
@@ -277,19 +261,10 @@ priv struct App {
   mut menu : OpenMenu?
   /// 行か列の見出しを押して、丸ごと選ぶ範囲を広げている向き（離すまで）
   mut header_drag : @core.Axis?
-  /// 打った値をサーバーで確かめている間（返事か、断りの dialog の答えまで）。この間は編集を始めない
-  /// （答えが打ったセルへ選択を戻すので、次のセルに打っていた文字が別のセルに書かれるのを防ぐ）
-  mut checking : Bool
   /// フィルのハンドルを掴んでいる間（fill_ui.mbt）。
   mut filling : Filling?
   /// 検索と置換の面（find_ui.mbt）
   find : FindState
-}
-
-///|
-/// セルか数式バーで編集しているか。欄 editing は Edit に替える途中で、読む所はここを通す。
-fn App::is_editing(self : App) -> Bool {
-  self.editing
 }
 
 ///|
@@ -1408,8 +1383,11 @@ fn open_sheet(app : App, i : Int32) -> Unit {
     // シートを開き直したら、選ぶのは左上から（元に戻すの列はブック全体なので残す）
     // 開く前の編集は取り消す。中身を待っていた編集（edit_when_ready）も捨てる。
     // 残すと、届いた中身と打った文字を、開いたシートのセルの編集として受けてしまう
-    app.editing = false
-    app.edit_when_ready = false
+    // 衝突の札も消す（開いたシートのセルの札ではない）
+    if app.typing() is Some({ clash: Some(_), .. }) {
+      show_clash(None)
+    }
+    app.edit = app.edit.sheet_opened()
     set_input_text("")
     match app.select_after_open {
       Some(a) => {
@@ -1453,10 +1431,8 @@ fn main {
     layout: 0,
     same_rows: [0],
     sel: Selection::at([], { row: 0, col: 0, }),
-    editing: false,
+    edit: Idle,
     cell: CellLoad::new(),
-    edit_when_ready: false,
-    edit_in_bar: false,
     writing: 0,
     queued_reverts: [],
     queued_moves: [],
@@ -1469,12 +1445,6 @@ fn main {
     agent: AgentPanel::new(),
     note: { hover: None, drawn: "", },
     select_all_asking: false,
-    point: None,
-    point_drag: false,
-    point_keys: false,
-    suggest: None,
-    clash: None,
-    suggest_hidden: false,
     comments: CommentPanel::new(),
     side: Closed,
     select_after_open: None,
@@ -1485,7 +1455,6 @@ fn main {
     menu: None,
     header_drag: None,
     clip_seq: 0,
-    checking: false,
     filling: None,
     find: FindState::new(),
   }

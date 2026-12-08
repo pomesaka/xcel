@@ -144,21 +144,21 @@ fn check_then_write(
   clash? : ClashCommit,
 ) -> Unit {
   let query = [("name", sheet), ("at", at.to_a1()), ("input", text)]
-  app.checking = true
+  // 確かめている間（app.edit が Checking）は commit が立てる
   fetch_text(@view.Route::Validate, query, app.token, fn(status, body) {
     match Checked::of_reply(status, body) {
       Accepted => {
-        app.checking = false
+        app.edit = app.edit.answered()
         write_entry(app, sheet, at, input, clash?)
       }
       Refused(r) =>
         ask_refusal(r, fn(answer) {
-          app.checking = false
+          app.edit = app.edit.answered()
           answer_refusal(app, sheet, at, text, input, answer, clash?)
         })
       // 書けた後の帯に理由を残す（send_step は書けたときに帯を note で書き直す）
       Unchecked(note) => {
-        app.checking = false
+        app.edit = app.edit.answered()
         write_entry(app, sheet, at, input, note~, clash?)
       }
     }
@@ -205,8 +205,8 @@ fn answer_refusal(
     KeepInput => write_entry(app, sheet, at, input, clash?)
     // Excel と同じく、打った文字のまま編集に戻る。打っている間の衝突も戻す（次の確定も上書きせずに確かめる）
     Retry =>
-      if resume_edit(app, sheet, at, text) && clash is Some(c) {
-        app.clash = Some(c.clash)
+      if resume_edit(app, sheet, at, text, clash=clash.map(c => c.clash)) &&
+        clash is Some(c) {
         show_clash(Some(c.clash))
       }
     Discard =>
@@ -218,17 +218,22 @@ fn answer_refusal(
 }
 
 ///|
-/// 確定で動いた選択を、打ったセル (sheet, at) へ戻し、打った文字 text のまま編集に戻る。別のシートへ移っていたら戻さず偽。
+/// 確定で動いた選択を、打ったセル (sheet, at) へ戻し、打った文字 text のまま編集に戻る。打っている間の衝突 clash も戻す。
+/// 別のシートへ移っていたか、ほかのセルで打ち始めていたら戻さず偽。
 fn resume_edit(
   app : App,
   sheet : String,
   at : @core.CellRef,
   text : String,
+  clash~ : EditClash? = None,
 ) -> Bool {
-  guard app.sheet is Some(sv) && sv.name == sheet else { return false }
+  guard app.sheet is Some(sv) &&
+    sv.name == sheet &&
+    app.edit.reopen(clash~) is Some(next) else {
+    return false
+  }
   select_cell(app, at)
-  app.editing = true
-  app.edit_in_bar = false
+  app.edit = next
   set_input_text(text)
   select_editor_text()
   schedule(app)
