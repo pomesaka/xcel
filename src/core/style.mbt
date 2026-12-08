@@ -415,6 +415,12 @@ pub struct CheckedPatch {
 }
 
 ///|
+/// どの項目も替えない確かめた変え方（FormatPatch::none の写し）。どの表でも使える。
+pub fn CheckedPatch::none() -> CheckedPatch {
+  { patch: FormatPatch::none(), num_fmt_id: None, }
+}
+
+///|
 /// patch の表示の形式を確かめ、番号に決める。文字が読めないか番号が無ければ Err で、何も足さない。
 /// 通れば、文字の形式は 164 以上の空いた番号を numFmts に足すことがある（num_fmt_id_of）。呼ぶ側は、ほかの断りうる確かめ
 /// （番地の範囲など）を先に済ませる。後で断ると、使われない numFmt が表に残る。
@@ -434,8 +440,8 @@ pub fn StyleTable::resolve_patch(
 }
 
 ///|
-/// resolve_patch と with_checked を続けて当てる。
-/// FIXME: サーバーの書式の口（cmd/xcel-serve/format.mbt）が resolve_patch を 1 回だけ呼ぶ形に移ったら消す
+/// resolve_patch と with_checked を続けて当てる。いくつものセルに同じ patch を当てるなら、resolve_patch を 1 回だけ呼び、
+/// with_checked をセルごとに呼ぶ（サーバーの書式の口）。
 pub fn StyleTable::with_format(
   self : StyleTable,
   style : Int32,

@@ -188,7 +188,8 @@ fn apply_move(
       let kept = match (step, done.restorable) {
         (Undo(_), _) => None
         (Do(_), Some(Moved(range))) => Some(range)
-        // 範囲の移動は、core の CellWriter::apply_with_undo が必ず控えを返す
+        // WHY 止める: 範囲の移動は、core の CellWriter::apply_with_undo が必ず控えを返す。本文の形に依らず、人の入力からは
+        // 届かない（core の約束が破れたときだけ）
         (Do(_), _) => abort("範囲の移動に元に戻す控えが無い")
       }
       (report, done.report.move_report(), kept, done.skipped)
@@ -266,7 +267,7 @@ fn apply_move(
   let (comments_moved, moved_comments) = match undoing {
     Some((_, m)) => (comments.undo_move(m.comments), None)
     None => {
-      // Comments::apply_with_undo は範囲の移動に必ず控えを返す
+      // WHY 止める: Comments::apply_with_undo は範囲の移動に必ず控えを返す。人の入力からは届かない
       guard comments.apply_with_undo(Move(mv)) is (shift, Some(Moved(c))) else {
         abort("範囲の移動にコメントの控えが無い")
       }
@@ -277,6 +278,7 @@ fn apply_move(
   match (undoing, kept) {
     (Some((v, _)), _) => edits.forget(v, KeptMove)
     (None, Some(range)) => {
+      // WHY 止める: kept が Some なのは元に戻すでない移動だけで、そのとき上で moved_comments を必ず Some にした
       guard moved_comments is Some(comments) else {
         abort("範囲の移動にコメントの控えが無い")
       }

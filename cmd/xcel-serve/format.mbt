@@ -66,10 +66,11 @@ fn apply_format(
           sides[p.0] = p.1
         }
       }
-      // 書式の番号がブックに無ければ、セルを替える前に断る（外隣のセルに罫線を足してから断らない）
-      if patch.num_fmt is Some(spec) &&
-        styles.check_num_fmt(spec) is Err(Unsupported(m) | Invalid(m)) {
-        return Err(refused(400, "num_fmt: \{m}"))
+      // 表示の形式は、セルを替える前に 1 回だけ確かめる（外隣のセルに罫線を足してから断らない）
+      let checked = match styles.resolve_patch(patch) {
+        Ok(p) => p
+        Err(Unsupported(m) | Invalid(m)) =>
+          return Err(refused(400, "num_fmt: \{m}"))
       }
       let pad = if border is Some(_) { 1 } else { 0 }
       for row = r.start.row - pad; row <= r.end.row + pad; row = row + 1 {
@@ -77,22 +78,14 @@ fn apply_format(
           let at : @core.CellRef = { row, col, }
           // 外隣のセルは、罫線の辺だけを替える
           let patch = if r.contains(at) {
-            patch
+            checked
           } else if sides.contains(at) {
-            @core.FormatPatch::none()
+            @core.CheckedPatch::none()
           } else {
             continue
           }
           let before = style_of(at)
-          // 書式の文字は parse_format_body が、番号は上で確かめたので、断られたらサーバーの誤り
-          let after = match
-            styles.with_format(before, patch, border?=sides.get(at)) {
-            Ok(after) => after
-            Err(e) =>
-              abort(
-                "with_format が \{at.to_a1()} を断った: \{@debug.to_string(e)}",
-              )
-          }
+          let after = styles.with_checked(before, patch, border?=sides.get(at))
           if after != before {
             changes.push((at, before, after))
           }
@@ -132,11 +125,10 @@ fn apply_format(
       Some(text_of(c.0))
     }
   })
-  for c in changes {
-    // 番地は parse_format_body がシートの範囲の中と確かめたので、断られたらサーバーの誤り
-    guard sheet.set_style(c.0, c.2) is Ok(_) else {
-      abort("set_style が \{c.0.to_a1()} を断った")
-    }
+  // 番地は parse_format_body と border_patches がシートの中と確かめたので、人の入力からは届かない。届けば何も書かずに断り、
+  // 上で足した書式の表の項目（numFmt、フォント、塗り、罫線、cellXfs）が使われずに残る
+  if sheet.set_styles(changes.map(c => (c.0, c.2))) is Err(e) {
+    return Err(refused_of_model(e))
   }
   let bumped = edits.version.bump_if(fresh, !changes.is_empty())
   let formatted = changes.map(c => {

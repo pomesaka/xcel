@@ -1,8 +1,4 @@
 ///|
-/// 断る理由に並べる、塞いでいるセルの数の上限。
-let merge_blocking_limit : Int32 = 20
-
-///|
 /// POST /api/merge と /api/unmerge。本文の形は @view.parse_merge_body。変えたら Outcome::Changed を返し、event: merge で流す。
 /// 結合の返事は `{"version", "sheet", "merged": "B2:D4", "changed"}`、解除の返事は `{"version", "sheet", "removed": ["B2:D4", ...], "changed"}`。
 /// changed は計算し直して値の変わったセルの数。
@@ -30,32 +26,10 @@ fn handle_merge(
   let reply : Map[String, Json] = { "sheet": Json::string(sheet.name()) }
   let changed = match op {
     Merge => {
-      if sheet.merges().search_by(m => m.overlaps(range)) is Some(i) {
-        let m = sheet.merges()[i].to_a1()
-        return Err(
-          refused(
-            409,
-            "既にある結合 \{m} と重なる。先に解除する",
-          ),
-        )
-      }
-      let blocking = merge_blocking(sheet, range)
-      if !blocking.cells.is_empty() {
-        return Err({
-          status: 409,
-          message: blocking.why,
-          extra: {
-            "blocking": Json::array(blocking.cells.map(c => Json::string(c))),
-          },
-        })
-      }
-      // 重なりは上で確かめたので、断られたらサーバーの誤り
+      // 重なりと塞ぐものは Calc::merge が確かめる（@core.Sheet::merge_blocker）
       let report = match state.calc.merge(sheet.name(), range) {
         Ok(r) => r
-        Err(e) =>
-          abort(
-            "結合が断られた: \{range.to_a1()}: \{@debug.to_string(e)}",
-          )
+        Err(e) => return Err(refused_of_calc(e))
       }
       reply["merged"] = Json::string(range.to_a1())
       note_report(state, reply, report)
@@ -64,7 +38,7 @@ fn handle_merge(
     Unmerge => {
       let (report, removed) = match state.calc.unmerge(sheet.name(), range) {
         Ok(p) => p
-        Err(e) => abort("解除が断られた: \{@debug.to_string(e)}")
+        Err(e) => return Err(refused_of_calc(e))
       }
       reply["removed"] = Json::array(removed.map(m => Json::string(m.to_a1())))
       note_report(state, reply, report)
@@ -85,47 +59,6 @@ fn note_report(
 ) -> Unit {
   state.note_stale(report)
   reply["changed"] = Json::number(report.changed.length().to_double())
-}
-
-///|
-/// 結合を塞ぐセル（番地の A1、先頭から merge_blocking_limit 個）と、その理由。塞ぐものが無ければ cells は空。
-priv struct Blocking {
-  cells : Array[String]
-  why : String
-}
-
-///|
-/// 配列数式かこぼれる式の範囲に掛かるか（範囲は持ち主のセルの式が持つ）を先に見て、次に左上のほかの値と式を見る。
-/// FIXME: @core.Sheet::merge_blocker の写し。口の前置き（Fresh）が入った後に、これを消して Calc::merge の MergeBlocked を
-/// 409 に変える。それまでは 2 つを同じに保つ（食い違うと、下の Calc::merge の abort でサーバーが止まる）
-fn merge_blocking(sheet : @core.Sheet, range : @core.Range) -> Blocking {
-  let arrays = []
-  let filled = []
-  for p in sheet.content_cells() {
-    let (at, c) = p
-    if c.formula is Some({ kind: Array(r) | Spill(r), .. }) && r.overlaps(range) {
-      arrays.push(at.to_a1())
-    }
-    if range.contains(at) &&
-      at != range.start &&
-      (c.formula is Some(_) || c.value != Empty) {
-      filled.push(at.to_a1())
-    }
-  }
-  let first = (xs : Array[String]) => {
-    xs[:@cmp.minimum(xs.length(), merge_blocking_limit)].to_owned()
-  }
-  if !arrays.is_empty() {
-    {
-      cells: first(arrays),
-      why: "配列数式かこぼれる式の範囲に掛かる（cells は式の持ち主のセル）",
-    }
-  } else {
-    {
-      cells: first(filled),
-      why: "左上のほかのセルに値か式がある。消してから結合する",
-    }
-  }
 }
 
 ///|

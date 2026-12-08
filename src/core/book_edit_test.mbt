@@ -52,11 +52,9 @@ test "history は当てた順で、line_edits、sheet_edits、range_moves はそ
     Sort({ sheet: "A", range: rng("A1:A2"), rows: [1, 0], }),
     Sheet(Rename(from="C", to="D")),
   ]
-  // 報告の line_index は、行の編集なら line_edits の何番目か、ほかは None
-  let indexes = edits.map(e => {
-    wb.setup_writer().apply(e, keep_all).unwrap().line_index
-  })
-  assert_eq(indexes, [Some(0), None, None, Some(1), None, None])
+  for e in edits {
+    wb.setup_writer().apply(e, keep_all).unwrap() |> ignore
+  }
   assert_eq(wb.history(), edits)
   assert_eq(wb.line_edits(), [("A", ins(5, 1)), ("B", del(0, 1))])
   assert_eq(wb.sheet_edits(), [

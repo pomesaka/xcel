@@ -218,7 +218,6 @@ pub fn Calc::set_hidden(
 /// 行のときは、行の見え方を読む式（SUBTOTAL、AGGREGATE）のうち、変えた行を読む式とその下流を、まとめて 1 回計算し直す
 /// （範囲が重なって同じ式が seeds に 2 度入っても、recalc_from が 1 度だけ計算する）。
 /// 列の隠れは式の値を変えない（SUBTOTAL と AGGREGATE は隠れた列を除かない）ので、計算しない。
-/// FIXME: サーバーの隠れの口（cmd/xcel-serve/hidden.mbt）の、範囲ごとの set_hidden と abort をこれに移す
 pub fn Calc::set_hidden_spans(
   self : Calc,
   sheet : String,
@@ -338,7 +337,7 @@ pub fn Calc::set_auto_filter(
 /// こぼれる式は結合へこぼせない（Calc::fenced）ので、結果の大きさの範囲（want）が range に掛かるこぼれる式を計算し直す。
 /// 今こぼしている範囲に掛かる結合は MergeBlocked で断るので、計算し直すのは、ほかの理由で #SPILL! の式だけになる。
 /// 編集としての結合を範囲の中身か配列数式かこぼれる式が塞げば MergeBlocked で、既にある結合と重なれば
-/// Model(OverlappingMerge) で断り、何も変えない（両方なら MergeBlocked）。開くときの結合は Sheet の下書きで足し、断らない。
+/// Model(OverlappingMerge) で断り、何も変えない（両方なら OverlappingMerge）。開くときの結合は Sheet の下書きで足し、断らない。
 pub fn Calc::merge(
   self : Calc,
   sheet : String,
@@ -347,11 +346,13 @@ pub fn Calc::merge(
   guard self.canonical(sheet) is Some(name) && self.sheets.get(name) is Some(s) else {
     return Err(NoSheet(sheet))
   }
-  if s.merge_blocker(range) is Some(b) {
-    return Err(MergeBlocked(b))
-  }
+  // 重なりを先に断る（add_merge が確かめる）。塞ぐものを先に断ると、書き手が値を消した後に重なりで断られ、消した値が戻らない
   if self.writer.add_merge(s, range) is Err(e) {
     return Err(Model(e))
+  }
+  if s.merge_blocker(range) is Some(b) {
+    self.writer.remove_merge(s, range)
+    return Err(MergeBlocked(b))
   }
   Ok(self.recalc_from(self.spills_over(name, range), []))
 }
