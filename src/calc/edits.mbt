@@ -48,7 +48,7 @@ pub fn Calc::undo_delete(
 ///|
 /// 番地を変える編集（Calc::apply）か、元に戻す（Calc::undo）の結果。
 pub struct EditDone {
-  /// ブックに当てた編集の報告（@core.Workbook::apply）
+  /// ブックに当てた編集の報告（@core.CellWriter::apply）
   report : @core.EditReport
   /// 元に戻すための控え。行か列の削除と範囲の移動だけ。元に戻したときは None
   restorable : @core.Restorable?
@@ -194,7 +194,7 @@ pub fn Calc::apply(
 }
 
 ///|
-/// 行か列の削除か、範囲の移動を元に戻す（@core.Workbook::undo）。削除の後に番地のずれる編集があったら呼ばない
+/// 行か列の削除か、範囲の移動を元に戻す（@core.CellWriter::undo）。削除の後に番地のずれる編集があったら呼ばない
 /// （呼ぶ側が版で止める）。EditDone の skipped は書き戻さなかった部分。
 pub fn Calc::undo(
   self : Calc,

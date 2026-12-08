@@ -64,6 +64,23 @@ test "Popup: ▼ の値は、その押しを待っている間だけメニュー
   for c in picked {
     assert_eq(c.1.line_picked().map(x => popup_name(x.1)), c.2, msg=c.0)
   }
+  // (名前, 今, 格子を押した後)
+  let pressed : Array[(String, Popup, String)] = [
+    ("▼ の値を待っていたらやめる", FilterLoading(1), "Closed"),
+    (
+      "右クリックのメニューは DOM の閉じの知らせに任せる",
+      line, "LineMenu",
+    ),
+    (
+      "▼ のメニューは cancel に任せる",
+      FilterMenu(menu(1)),
+      "FilterMenu(1)",
+    ),
+    ("閉じている", Closed, "Closed"),
+  ]
+  for c in pressed {
+    assert_eq(popup_name(c.1.grid_pressed()), c.2, msg=c.0)
+  }
   // (名前, 今, 閉じた後)
   let dismissed : Array[(String, Popup, String)] = [
     ("右クリックのメニュー", line, "Closed"),

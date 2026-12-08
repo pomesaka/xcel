@@ -32,7 +32,7 @@ test "panic ブックに入れた下書きには書けない" {
 }
 
 ///|
-test "書き手は、ブックのシートのセルを書く" {
+test "セルの書き込み口は、ブックのシートのセルを書く" {
   let book = @core.Workbook::new()
   let sheet = book.add_sheet(@core.SheetDraft::new("S")).unwrap()
   let w = book.claim_writer()
@@ -44,14 +44,14 @@ test "書き手は、ブックのシートのセルを書く" {
 }
 
 ///|
-test "panic 1 つのブックから書き手を 2 回は取れない" {
+test "panic 1 つのブックからセルの書き込み口を 2 回は取れない" {
   let book = @core.Workbook::new()
   book.claim_writer() |> ignore
   book.claim_writer() |> ignore
 }
 
 ///|
-test "panic 書き手は、ブックに無いシートに書かない" {
+test "panic セルの書き込み口は、ブックに無いシートに書かない" {
   let book = @core.Workbook::new()
   let other = @core.SheetDraft::new("S").sheet()
   book.claim_writer().set(other, draft_at("A1"), @core.Cell::new(Number(1.0)))
@@ -67,7 +67,7 @@ test "panic ブックに入れた下書きは、もう一度入れられない" 
 }
 
 ///|
-test "組み立ての書き手は何度でも取れ、Calc の書き手を取るのを妨げない" {
+test "組み立ての書き込み口は何度でも取れ、Calc の書き込み口を取るのを妨げない" {
   let book = @core.Workbook::new()
   let sheet = book.add_sheet(@core.SheetDraft::new("S")).unwrap()
   book
@@ -88,7 +88,7 @@ test "組み立ての書き手は何度でも取れ、Calc の書き手を取る
 }
 
 ///|
-test "panic Calc の書き手を取った後に、前に取った組み立ての書き手で書くと止まる" {
+test "panic Calc の書き込み口を取った後に、前に取った組み立ての書き込み口で書くと止まる" {
   let book = @core.Workbook::new()
   let sheet = book.add_sheet(@core.SheetDraft::new("S")).unwrap()
   let setup = book.setup_writer()
@@ -97,14 +97,14 @@ test "panic Calc の書き手を取った後に、前に取った組み立ての
 }
 
 ///|
-test "panic Calc の書き手を取った後は、組み立ての書き手を取れない" {
+test "panic Calc の書き込み口を取った後は、組み立ての書き込み口を取れない" {
   let book = @core.Workbook::new()
   book.claim_writer() |> ignore
   book.setup_writer() |> ignore
 }
 
 ///|
-test "panic Calc の書き手を取った後は、下書きをブックに入れられない" {
+test "panic Calc の書き込み口を取った後は、下書きをブックに入れられない" {
   let book = @core.Workbook::new()
   book.claim_writer() |> ignore
   book.add_sheet(@core.SheetDraft::new("S")) |> ignore
@@ -120,11 +120,75 @@ test "RowWriter は、取った後に行を外さない口とセルの set を�
 }
 
 ///|
-test "panic RowWriter は、取った後に行を外しうる下書きの口を通すと書けない" {
+/// 隠れだけを持つ行の情報。
+fn row_info(hidden : Bool) -> @core.RowInfo {
+  { height: None, hidden, style: None, outline_level: 0, collapsed: false, }
+}
+
+///|
+test "RowWriter は、取った後にほかの行が外れても、自分の行に書ける" {
   let draft = @core.SheetDraft::new("S")
+  draft.set(draft_at("A1"), @core.Cell::new(Number(1.0))).unwrap()
+  draft.set(draft_at("A2"), @core.Cell::new(Number(2.0))).unwrap()
+  let w = draft.row_writer(0)
+  // 行 2 を外す
+  draft.remove(draft_at("A2"))
+  w.set_blank(1, 3).unwrap()
+  assert_eq(draft.sheet().get(draft_at("B1")).map(c => c.style), Some(3))
+}
+
+///|
+test "panic RowWriter は、取った後に remove（セルが無くなった行を外す）で自分の行が外れると書けない" {
+  let draft = @core.SheetDraft::new("S")
+  draft.set(draft_at("A1"), @core.Cell::new(Number(1.0))).unwrap()
+  let w = draft.row_writer(0)
+  draft.remove(draft_at("A1"))
+  w.set_blank(1, 3) |> ignore
+}
+
+///|
+test "panic RowWriter は、取った後に set_row_info で自分の行が外れると書けない" {
+  let draft = @core.SheetDraft::new("S")
+  draft.set_row_info(0, Some(row_info(true))).unwrap()
   let w = draft.row_writer(0)
   draft.set_row_info(0, None).unwrap()
-  w.set_blank(0, 1) |> ignore
+  w.set_blank(1, 3) |> ignore
+}
+
+///|
+test "panic RowWriter は、取った後に set_row_hidden（隠れだけの行を見せる）で自分の行が外れると書けない" {
+  let draft = @core.SheetDraft::new("S")
+  draft.set_row_hidden(0, 0, true).unwrap()
+  let w = draft.row_writer(0)
+  draft.set_row_hidden(0, 0, false).unwrap()
+  w.set_blank(1, 3) |> ignore
+}
+
+///|
+test "panic RowWriter は、取った後に apply_line_edit（行が動く）で自分の行が外れると書けない" {
+  let draft = @core.SheetDraft::new("S")
+  draft.set(draft_at("A1"), @core.Cell::new(Number(1.0))).unwrap()
+  let w = draft.row_writer(0)
+  draft.apply_line_edit("S", ins(0, 1), keep_formulas).unwrap()
+  w.set_blank(1, 3) |> ignore
+}
+
+///|
+test "panic RowWriter は、取った後に sheet() の set_row_height（高さだけの行を既定に戻す）で自分の行が外れると書けない" {
+  let draft = @core.SheetDraft::new("S")
+  draft.sheet().set_row_height(0, 0, Some(Custom(20.0))).unwrap()
+  let w = draft.row_writer(0)
+  draft.sheet().set_row_height(0, 0, None).unwrap()
+  w.set_blank(1, 3) |> ignore
+}
+
+///|
+test "panic RowWriter は、取った後に sheet() の set_style（書式だけのセルを書式 0 にする）で自分の行が外れると書けない" {
+  let draft = @core.SheetDraft::new("S")
+  draft.sheet().set_style(draft_at("A1"), 2).unwrap()
+  let w = draft.row_writer(0)
+  draft.sheet().set_style(draft_at("A1"), 0).unwrap()
+  w.set_blank(1, 3) |> ignore
 }
 
 ///|

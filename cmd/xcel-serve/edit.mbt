@@ -1241,12 +1241,22 @@ fn change_event(
 }
 
 ///|
-/// 版を上げた変更を開いている画面へ流す。版を上げる口はどれもここを通す（change_event の data に、今の
-/// エージェントの書き込みの数を足すのはここだけ。口ごとに足すと、足し漏れた口の後だけ帯の件数が古いまま残る）。
-/// bumped は、この変更で上げた版。画面は流れた版で読み直すので、流す前に版がさらに上がっていたら（1 つの書き込みで
-/// 2 回上げた）、サーバーの誤りとして止める。
+/// 口が返した版の証 bumped が、今の版かを確かめる。画面は流れた版で読み直すので、流す前に版がさらに上がっていたら
+/// （1 つの書き込みで 2 回上げた）、サーバーの誤りとして止める。broadcast_change と、口のテストの Outcome::parts が通す。
 /// WHY 記録して流し続けずに止める: 版の数え違いを抱えたまま書き込みを受けると、base の比べと人の変更の記録が版を取り違え、
 /// 後の書き込みを知らないうちに断るか通す。ほかのサーバーの誤り（set_style が断った、大きさの範囲が断られた）と同じく abort にする。
+fn Edits::check_bumped(self : Edits, bumped : @version.Bumped) -> Unit {
+  guard bumped.version == self.version.now else {
+    abort(
+      "口が返した版（\{bumped.version}）が今の版（\{self.version.now}）と違う",
+    )
+  }
+}
+
+///|
+/// 版を上げた変更を開いている画面へ流す。版を上げる口はどれもここを通す（change_event の data に、今の
+/// エージェントの書き込みの数を足すのはここだけ。口ごとに足すと、足し漏れた口の後だけ帯の件数が古いまま残る）。
+/// bumped は、この変更で上げた版（Edits::check_bumped で確かめる）。
 async fn State::broadcast_change(
   self : State,
   edits : Edits,
@@ -1255,11 +1265,7 @@ async fn State::broadcast_change(
   reply : Json,
   writer : Writer,
 ) -> Unit {
-  guard bumped.version == edits.version.now else {
-    abort(
-      "流す変更の版（\{bumped.version}）が今の版（\{edits.version.now}）と違う",
-    )
-  }
+  edits.check_bumped(bumped)
   self.broadcast(
     change_event(kind, reply, writer, agent_writes=agent_writes(self, edits)),
   )
@@ -1336,7 +1342,7 @@ fn track_renamed(
 /// set でモデルが断ったセルの理由を、エージェントが読む 1 行の文にする。
 fn set_refusal(e : @calc.CalcError) -> String {
   match e {
-    // 表の見出しの決まり（Sheet::write_table_header）と列の名前の変更（Workbook::rename_table_column）が断った理由
+    // 表の見出しの決まり（CellWriter::write_table_header）と列の名前の変更（CellWriter::rename_table_column）が断った理由
     Model(InvalidTable(name, why)) => "表 \{name}: \{why}"
     Model(m) if @view.line_edit_refusal(m) is Some(why) => why
     // set_cell はほかの誤りを出さない。出たら、形のまま 1 行に詰めて返す

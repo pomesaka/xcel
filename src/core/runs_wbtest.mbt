@@ -298,7 +298,7 @@ test "書式の帯: 乱数の編集を重ねても、セルの見え方は素朴
           // 半分は、ファイルを読むときと同じ RowWriter で置く
           let writer = if rand.int(2) == 0 {
             // ブックのシートを包んだ下書き（whitebox だけで組める）。読み込みと同じ RowWriter を取るため
-            let draft : SheetDraft = { sheet, added: false, reshaped: 0, }
+            let draft : SheetDraft = { sheet, added: false, }
             Some(draft.row_writer(row))
           } else {
             None

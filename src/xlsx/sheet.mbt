@@ -93,7 +93,7 @@ fn[P : PartSource] read_sheet(
   let shared : SharedFormulas = { groups: {}, members: {}, }
   let mut row = -1
   let mut col = -1
-  // 今の行の、書式だけのセルの書き手
+  // 今の行の、書式だけのセルの書き込み口
   let sheet = draft.sheet()
   let mut writer = draft.row_writer(-1)
   let mut cell : CellState? = None

@@ -1,7 +1,7 @@
 ///|
 /// ブックに入る前のシート。ファイルを読む途中、テストで組むシート、保存と確かめのために部品から読み直す写しが使う。
 /// セルと式、隠れ（行と列の情報も隠れを持つ）、オートフィルター、結合、行の編集は、ブックに入る前なら下書きで、ブックに入った後は
-/// 書き手（CellWriter）で書く。Sheet と Workbook の同じ口はパッケージの外に出さない。
+/// セルの書き込み口（CellWriter）で書く。Sheet と Workbook の同じ口はパッケージの外に出さない。
 /// WHY 分ける: ブックに入ったシートのセルを直に書くと、Calc の依存の逆引きが古くなり、下流のセルが再計算されない
 /// （隠れとフィルターでは SUBTOTAL と AGGREGATE が古い値のまま残り、結合ではこぼれる式が #SPILL! のまま残るか、結合へこぼす）。
 /// 読む口と、依存に関わらない書式、大きさ、規則の口は、SheetDraft::sheet が返すシートのものを使う。
@@ -11,13 +11,11 @@ pub struct SheetDraft {
   priv sheet : Sheet
   /// Workbook::add_sheet でブックに入れたか。入れた後の書き込みはブックのシートを変えるので止める
   priv mut added : Bool
-  /// 行を外しうる口（remove、set_row_info、set_row_hidden、apply_line_edit）を通った回数。前に取った RowWriter を止める
-  priv mut reshaped : Int32
 }
 
 ///|
 pub fn SheetDraft::new(name : String) -> SheetDraft {
-  { sheet: Sheet::new(name), added: false, reshaped: 0, }
+  { sheet: Sheet::new(name), added: false, }
 }
 
 ///|
@@ -38,14 +36,6 @@ fn SheetDraft::writable(self : SheetDraft) -> Sheet {
 }
 
 ///|
-/// 行を外しうる書き込みの前に呼ぶ。前に取った RowWriter を使えなくする。
-fn SheetDraft::reshaping(self : SheetDraft) -> Sheet {
-  let sheet = self.writable()
-  self.reshaped += 1
-  sheet
-}
-
-///|
 pub fn SheetDraft::set(
   self : SheetDraft,
   at : CellRef,
@@ -56,14 +46,19 @@ pub fn SheetDraft::set(
 
 ///|
 pub fn SheetDraft::remove(self : SheetDraft, at : CellRef) -> Unit {
-  self.reshaping().remove(at)
+  self.writable().remove(at)
 }
 
 ///|
-/// ファイルを読む間に、行ごとに書式だけのセルを足す口。取った後に行を外しうる口を通すと、RowWriter は書くときに止まる。
+/// ファイルを読む間に、行ごとに書式だけのセルを足す口。取った後にその行がシートから外れると、RowWriter は書くときに止まる。
 pub fn SheetDraft::row_writer(self : SheetDraft, row : Int32) -> RowWriter {
   let sheet = self.writable()
-  { draft: self, reshaped: self.reshaped, row, data: sheet.rows.get(row), }
+  {
+    draft: self,
+    detached: sheet.rows_detached,
+    row,
+    data: sheet.rows.get(row),
+  }
 }
 
 ///|
@@ -73,7 +68,7 @@ pub fn SheetDraft::set_row_info(
   row : Int32,
   info : RowInfo?,
 ) -> Result[Unit, ModelError] {
-  self.reshaping().set_row_info(row, info)
+  self.writable().set_row_info(row, info)
 }
 
 ///|
@@ -92,7 +87,7 @@ pub fn SheetDraft::set_row_hidden(
   last : Int32,
   hidden : Bool,
 ) -> Result[Unit, ModelError] {
-  self.reshaping().set_row_hidden(first, last, hidden)
+  self.writable().set_row_hidden(first, last, hidden)
 }
 
 ///|
@@ -136,7 +131,7 @@ pub fn SheetDraft::apply_line_edit(
   rewrite : FormulaRewrite,
   shift? : FormulaShift,
 ) -> Result[Unit, ModelError] {
-  self.reshaping().apply_line_edit(edited, edit, rewrite, shift?)
+  self.writable().apply_line_edit(edited, edit, rewrite, shift?)
 }
 
 ///|
@@ -149,7 +144,7 @@ pub fn SheetDraft::rewrite_formulas(
 
 ///|
 /// 下書きを末尾のシートとしてブックに入れ、入ったシートを返す。名前が使えなければ断り、下書きは入れないまま残す。
-/// 入れた下書きをもう一度渡したら止める。Calc が書き手を取った後も止める（下書きの式が依存のグラフに載らないため。
+/// 入れた下書きをもう一度渡したら止める。Calc が書き込み口を取った後も止める（下書きの式が依存のグラフに載らないため。
 /// 計算の後にシートを足すのは、Calc::apply の Sheet(Add(..))）。
 pub fn Workbook::add_sheet(
   self : Workbook,
@@ -157,7 +152,7 @@ pub fn Workbook::add_sheet(
 ) -> Result[Sheet, ModelError] {
   guard !self.writer_claimed else {
     abort(
-      "Calc が書き手を持つブックに、下書き（\{draft.sheet.name()}）を入れようとした。シートは Calc::apply で足す",
+      "Calc が書き込み口を持つブックに、下書き（\{draft.sheet.name()}）を入れようとした。シートは Calc::apply で足す",
     )
   }
   let sheet = draft.writable()
@@ -173,29 +168,31 @@ pub fn Workbook::add_sheet(
 ///|
 /// ブックに入ったシートのセルと式、隠れ、オートフィルターを書き、番地のずれる編集を当てる口。外のパッケージでは組めない。
 /// 2 種類ある。
-/// - Calc の書き手（Workbook::claim_writer）: 1 つのブックに 1 つで、Calc が持つ。Calc は書いたセルの下流を計算し直し、
+/// - Calc の書き込み口（Workbook::claim_writer）: 1 つのブックに 1 つで、Calc が持つ。Calc は書いたセルの下流を計算し直し、
 ///   依存の逆引きを保つ。動いているサーバーのブックは、これだけで書く
-/// - 組み立ての書き手（Workbook::setup_writer）: Calc を作る前にブックを組み立てるテストが使う（scripts/lint.sh がほかを止める）。
-///   Calc が書き手を取った後は、書くと止める（Calc の知らない書き込みで、依存が古くなるため）
+/// - 組み立ての書き込み口（Workbook::setup_writer）: Calc を作る前にブックを組み立てるテストが使う（scripts/lint.sh がほかを止める）。
+///   Calc が書き込み口を取った後は、書くと止める（Calc の知らない書き込みで、依存が古くなるため）
 pub struct CellWriter {
   priv book : Workbook
-  /// Calc の書き手か
+  /// Calc の書き込み口か
   priv calc : Bool
 }
 
 ///|
-/// Calc の書き手を渡す。1 つのブックで 1 回だけで、2 回目は止める（2 つの Calc が同じブックを書くと、片方の依存が古くなる）。
+/// Calc の書き込み口を渡す。1 つのブックで 1 回だけで、2 回目は止める（2 つの Calc が同じブックを書くと、片方の依存が古くなる）。
 /// Calc::new だけが呼ぶ。
 pub fn Workbook::claim_writer(self : Workbook) -> CellWriter {
   guard !self.writer_claimed else {
-    abort("ブックの書き手（CellWriter）を 2 回渡そうとした")
+    abort(
+      "ブックのセルの書き込み口（CellWriter）を 2 回渡そうとした",
+    )
   }
   self.writer_claimed = true
   { book: self, calc: true, }
 }
 
 ///|
-/// Calc を作る前にブックを組み立てる書き手を渡す。何度でも取れる。Calc が書き手を取った後に呼ぶか、取った書き手で
+/// Calc を作る前にブックを組み立てる書き込み口を渡す。何度でも取れる。Calc が書き込み口を取った後に呼ぶか、取った書き込み口で
 /// 書くと止める。サーバーの口やコマンドの書き込みには使わない（Calc::set_cell などの Calc の口を通す）。
 pub fn Workbook::setup_writer(self : Workbook) -> CellWriter {
   let w = { book: self, calc: false, }
@@ -204,23 +201,23 @@ pub fn Workbook::setup_writer(self : Workbook) -> CellWriter {
 }
 
 ///|
-/// 書けるブック。組み立ての書き手で、Calc がもう書き手を取っていたら止める。
+/// 書けるブック。組み立ての書き込み口で、Calc がもう書き込み口を取っていたら止める。
 fn CellWriter::live(self : CellWriter) -> Workbook {
   guard self.calc || !self.book.writer_claimed else {
     abort(
-      "Calc が書き手を持つブックを、組み立ての書き手（setup_writer）で書こうとした。Calc の口で書く",
+      "Calc が書き込み口を持つブックを、組み立ての書き込み口（setup_writer）で書こうとした。Calc の口で書く",
     )
   }
   self.book
 }
 
 ///|
-/// sheet がこの書き手のブックのシートなら、それを返す。ほかのブックか下書きのシートなら止める。
+/// sheet がこの書き込み口のブックのシートなら、それを返す。ほかのブックか下書きのシートなら止める。
 /// シートの数は多くても数十なので、書くたびに並びをたどる。
 fn CellWriter::owned(self : CellWriter, sheet : Sheet) -> Sheet {
   guard self.live().sheets.iter().any(s => physical_equal(s, sheet)) else {
     abort(
-      "ブックの書き手が、ブックに無いシート（\{sheet.name()}）に書こうとした",
+      "セルの書き込み口が、ブックに無いシート（\{sheet.name()}）に書こうとした",
     )
   }
   sheet
@@ -247,6 +244,7 @@ pub fn CellWriter::remove(
 
 ///|
 /// 行の情報（高さ、書式、隠れ）を置く。None を渡すと消す。
+/// 組み立て用（setup_writer で開いた xlsx のブックを組むテスト）。Calc の口からは呼ばない（隠れは Calc::set_hidden を通す）。
 pub fn CellWriter::set_row_info(
   self : CellWriter,
   sheet : Sheet,
@@ -258,6 +256,7 @@ pub fn CellWriter::set_row_info(
 
 ///|
 /// 列の情報（幅、書式、隠れ）を足す。すでにある列の情報と重なれば断る。
+/// 組み立て用（setup_writer で開いた xlsx のブックを組むテスト）。Calc の口からは呼ばない（隠れは Calc::set_hidden を通す）。
 pub fn CellWriter::add_columns(
   self : CellWriter,
   sheet : Sheet,

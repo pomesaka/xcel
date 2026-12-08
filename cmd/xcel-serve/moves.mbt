@@ -192,7 +192,7 @@ fn apply_move(
       let kept = match (step, done.restorable) {
         (Undo(_), _) => None
         (Do(_), Some(Moved(range))) => Some(range)
-        // 範囲の移動は、core の Workbook::apply_with_undo が必ず控えを返す
+        // 範囲の移動は、core の CellWriter::apply_with_undo が必ず控えを返す
         (Do(_), _) => abort("範囲の移動に元に戻す控えが無い")
       }
       (report, done.report.move_report(), kept, done.skipped)

@@ -239,27 +239,37 @@ fn load_input(app : App) -> Unit {
   let query = [("name", sv.name), ("at", app.sel.cursor.to_a1())]
   fetch_text(@view.Route::Cell, query, app.token, fn(status, body) {
     let j = @json.parse(body) catch { _ => Json::null() }
-    let info : CellInfo = if status == 200 {
-      {
-        input: str(field(j, "input")).unwrap_or(""),
-        note: field(j, "note").map(n => { at: app.sel.cursor, note: n, }),
-        format: FormatState::of_reply(j),
-        rule: CellRule::of_json(
-          field(j, "validation"),
-          app.book.date_system(),
-          today=app.book.today,
-        ),
+    if status != 200 {
+      // 読めなかったセルを空のセルとして扱わない（F2 → Enter が中身を知らずに空を送って式を消す）
+      guard app.cell.fail(seq) is Arrived(..) else { return }
+      let (next, stopped) = app.edit.unread()
+      if stopped {
+        end_edit(app)
+        app.edit = next
+        app.notify(n => {
+          n.refused(
+            "セルの中身を読めなかった（\{status}）ので、打った文字を書かずに編集をやめた",
+          )
+        })
       }
-    } else {
-      { input: "", note: None, format: None, rule: None, }
+      schedule(app)
+      return
+    }
+    let info : CellInfo = {
+      input: str(field(j, "input")).unwrap_or(""),
+      note: field(j, "note").map(n => { at: app.sel.cursor, note: n, }),
+      format: FormatState::of_reply(j),
+      rule: CellRule::of_json(
+        field(j, "validation"),
+        app.book.date_system(),
+        today=app.book.today,
+      ),
     }
     guard app.cell.arrive(seq, info) is Arrived(follow~) else { return }
-    if status == 200 {
-      set_google_source(google_label(field(j, "google")))
-      render_format(app)
-      // ▼ を出し直す
-      schedule(app)
-    }
+    set_google_source(google_label(field(j, "google")))
+    render_format(app)
+    // ▼ を出し直す
+    schedule(app)
     let (edit, prepend) = app.edit.arrived()
     app.edit = edit
     if prepend is Some(place) {
@@ -273,10 +283,19 @@ fn load_input(app : App) -> Unit {
       set_bar_text(info.input)
     }
     // ⌘-クリックで選んだセルのリンクを開く。ブックの中の行き先は選び直すので、このセルの中身を出し終えてから
-    if status == 200 && follow {
+    if follow {
       follow_link(app, j)
     }
   })
+}
+
+///|
+/// 中身を待つ編集（F2、数式バーに打つ）を始めたのに、打つ先の中身を読めていなければ読み直す。届いたら中身を前へ足し、
+/// また読めなければ編集をやめる（load_input）。読み直さないと、届かない中身を待ったまま確定できない。
+fn reload_if_unread(app : App) -> Unit {
+  if app.typing() is Some({ waiting: true, .. }) && app.cell.is_unread() {
+    load_input(app)
+  }
 }
 
 ///|
@@ -286,6 +305,7 @@ fn start_edit(app : App, keep : Bool) -> Unit {
   let ready = app.cell.info() is Some(_)
   guard app.edit.start(keep~, ready~) is Some(next) else { return }
   app.edit = next
+  reload_if_unread(app)
   if keep && !ready {
     set_input_text("")
   } else {
@@ -1024,6 +1044,7 @@ fn on_input(app : App, from_bar : Bool) -> Unit {
     ready=app.cell.info() is Some(_),
     text=input_text_now(),
   )
+  reload_if_unread(app)
   // 数式バーに打つときは格子を動かさない（Excel と同じ）
   if started && !from_bar {
     show_cursor(app)
@@ -1134,6 +1155,9 @@ fn on_pointer(app : App, x : Double, y : Double, kind : PointerKind) -> Unit {
       return
     }
     Free => ()
+  }
+  if kind is (Press | ShiftPress | Double) {
+    app.popup = app.popup.grid_pressed()
   }
   let border = header_border(sv, x, y, (pos[0], pos[1]))
   if kind is (Press | Double) && border is None {

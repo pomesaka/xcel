@@ -13,7 +13,7 @@ pub fn Calc::move_range(
   self
   .apply(Move(mv))
   .map(p => {
-    // 範囲の移動は、core の Workbook::apply_with_undo が必ず控えを返す
+    // 範囲の移動は、core の CellWriter::apply_with_undo が必ず控えを返す
     guard p.1.restorable is Some(Moved(moved)) else {
       abort("範囲の移動に元に戻す控えが無い")
     }

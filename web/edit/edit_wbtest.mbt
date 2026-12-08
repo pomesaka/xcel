@@ -558,3 +558,32 @@ test "Edit: 確かめを伴う確定の数と返事の数が等しいときだ�
     }
   }
 }
+
+///|
+test "Edit::unread: 中身を待っていた編集は、読めなければやめる（空の中身で確定させない）" {
+  // (行, 前, 後, やめたか)
+  let cases : Array[(String, Edit, Edit, Bool)] = [
+    (
+      "F2 で中身を待っている",
+      typing(Cell(arrows=Caret), waiting=true),
+      idle(),
+      true,
+    ),
+    (
+      "数式バーに打って中身を待っている",
+      typing(Bar, waiting=true),
+      idle(),
+      true,
+    ),
+    (
+      "セルに打って置き換えている（中身を待たない）",
+      typing(Cell(arrows=Point)),
+      typing(Cell(arrows=Point)),
+      false,
+    ),
+    ("打っていない", idle(), idle(), false),
+  ]
+  for c in cases {
+    assert_eq(c.1.unread(), (c.2, c.3), msg=c.0)
+  }
+}

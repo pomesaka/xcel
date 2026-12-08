@@ -41,7 +41,7 @@ fn send(
   body : String,
   writer~ : Writer = Agent,
 ) -> (Int32, Json, Bool) {
-  handle_set(s, e, body, writer~).parts()
+  handle_set(s, e, body, writer~).parts(e)
 }
 
 ///|
@@ -541,7 +541,9 @@ test "set: 書いた後に書式が替わったセルは、元に戻すで値も
   )
   // 間にエージェントが同じセルを太字にした
   assert_eq(
-    handle_format(s, e, "{\"sheet\":\"Zeta\",\"range\":\"D1\",\"bold\":true}").parts().0,
+    handle_format(s, e, "{\"sheet\":\"Zeta\",\"range\":\"D1\",\"bold\":true}").parts(
+      e,
+    ).0,
     200,
   )
   let bold = style_at(s, "D1").unwrap()
@@ -1098,7 +1100,7 @@ fn post_move(
   body : String,
   writer~ : Writer = Agent,
 ) -> (Int32, Json, Bool) {
-  handle_move(s, e, cs, body, writer~).parts()
+  handle_move(s, e, cs, body, writer~).parts(e)
 }
 
 ///|
@@ -1110,5 +1112,5 @@ fn post_sort(
   body : String,
   writer~ : Writer = Agent,
 ) -> (Int32, Json, Bool) {
-  handle_sort(s, e, cs, body, writer~).parts()
+  handle_sort(s, e, cs, body, writer~).parts(e)
 }
