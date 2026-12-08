@@ -1462,16 +1462,26 @@ test "record_delivery: 届かなかった印は、Claude への頼みで終わ�
 
 ///|
 test "from_json: 最後が Claude の返事なら、ファイルの unsent を下ろして読む" {
-  // (やりとりの書き手, ファイルの unsent, 読んだ unsent)
-  let cases : Array[(Array[String], Bool, Bool)] = [
-    (["human"], true, true),
-    (["human", "claude"], true, false),
-    (["human", "claude", "human"], true, true),
-    (["human", "claude"], false, false),
+  // (名前, やりとりの書き手, ファイルの unsent, 読んだ unsent)
+  let cases : Array[(String, Array[String], Bool, Bool)] = [
+    ("人の文で終わり、印あり", ["human"], true, true),
+    (
+      "Claude の返事で終わり、印あり",
+      ["human", "claude"],
+      true,
+      false,
+    ),
+    (
+      "人の文で終わり直し、印あり",
+      ["human", "claude", "human"],
+      true,
+      true,
+    ),
+    ("人の文で終わり、印なし", ["human"], false, false),
   ]
   for c in cases {
     let thread = Json::array(
-      c.0.mapi((i, by) => {
+      c.1.mapi((i, by) => {
         "by": Json::string(by),
         "at": Json::string("t\{i}"),
         "text": "x",
@@ -1483,9 +1493,9 @@ test "from_json: 最後が Claude の返事なら、ファイルの unsent を�
       "range": "A1",
       "thread": thread,
       "resolved": false,
-      "unsent": Json::boolean(c.1),
+      "unsent": Json::boolean(c.2),
     }
     let got = @comment.Comment::from_json(j)
-    assert_eq(got.unsent, c.2, msg=c.0.join(","))
+    assert_eq(got.unsent, c.3, msg=c.0)
   }
 }

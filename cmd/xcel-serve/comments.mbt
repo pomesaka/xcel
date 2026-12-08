@@ -250,29 +250,38 @@ async fn CommentHub::send_feedback(
 }
 
 ///|
-/// コメントを届け先のチャネルへ流し、届けた数を返す。届け先が無ければ unsent の印を立てる。
+/// コメントを届け先のチャネルへ流し、届けた数を返す。届いた先が 1 つも無ければ unsent の印を立てる（send_and_record）。
 async fn CommentHub::deliver(
   self : CommentHub,
   state : State,
   c : @comment.Comment,
 ) -> Int32 {
-  let targets = self.targets()
-  if targets.is_empty() {
-    let _ = self.comments.record_delivery(c.id, false)
-    return 0
-  }
-  let (cells, truncated) = match state.book.sheet(c.sheet) {
-    Some(s) => range_cells(state.book, s, c.range)
-    None => ([], false)
-  }
-  let line = c.payload(
-    book=self.book_path.unwrap_or(""),
-    at=self.now(),
-    cells~,
-    cells_truncated=truncated,
-  )
-  let alive = self.send_feedback(state, c, "comment", line, targets)
-  let _ = self.comments.record_delivery(c.id, !alive.is_empty())
+  self.send_and_record(c.id, self.targets(), targets => {
+    let (cells, truncated) = match state.book.sheet(c.sheet) {
+      Some(s) => range_cells(state.book, s, c.range)
+      None => ([], false)
+    }
+    let line = c.payload(
+      book=self.book_path.unwrap_or(""),
+      at=self.now(),
+      cells~,
+      cells_truncated=truncated,
+    )
+    self.send_feedback(state, c, "comment", line, targets)
+  })
+}
+
+///|
+/// コメント id を targets へ send で送り、届いた数を返す。届いたか（届いた先が 1 つでもあるか）を record_delivery に記す。
+/// 届け先が無ければ送らない。送った先が全部切れていたら、届け先が無いときと同じに届いていない印を立てる。
+async fn[T] CommentHub::send_and_record(
+  self : CommentHub,
+  id : String,
+  targets : Array[T],
+  send : async (Array[T]) -> Array[T],
+) -> Int32 {
+  let alive = if targets.is_empty() { [] } else { send(targets) }
+  let _ = self.comments.record_delivery(id, !alive.is_empty())
   alive.length()
 }
 
