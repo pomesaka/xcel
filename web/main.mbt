@@ -200,6 +200,12 @@ priv struct App {
 }
 
 ///|
+/// セルか数式バーで編集しているか。欄 editing は Edit に替える途中で、読む所はここを通す。
+fn App::is_editing(self : App) -> Bool {
+  self.editing
+}
+
+///|
 /// シートを開いた後に選ぶ範囲と、光らせ直す範囲。開けなかったか、ほかのシートを開いたら捨てる。
 priv struct AfterOpen {
   /// 選ぶ範囲
@@ -1258,7 +1264,7 @@ fn reload_layout(
 /// スクロールはしない（つなぎ直しは人の操作でないので、見ている所を動かさない）。
 fn refit_selection(app : App, sv : SheetView) -> Unit {
   app.sel = app.sel.clamp(sv.rows.count(), sv.cols.count())
-  if !app.editing {
+  if !app.is_editing() {
     load_input(app)
   }
 }
@@ -1483,7 +1489,7 @@ fn main {
       fn(x, y, w, h) { drag_tick(app, x, y, w, h) },
     )
     setup_suggest(fn(k) { accept_suggest(app, k) }, fn() {
-      if app.editing {
+      if app.is_editing() {
         schedule(app)
       }
     })
@@ -1585,7 +1591,7 @@ fn on_move(app : App, j : Json) -> Unit {
   if field(j, "comments_moved") is Some(Array(ids)) && !ids.is_empty() {
     load_comments(app)
   }
-  if !app.editing {
+  if !app.is_editing() {
     load_input(app)
   }
   match app.sheet {
@@ -1634,7 +1640,7 @@ fn on_rows(app : App, j : Json) -> Unit {
         Delete(count~, ..) => -count
       }
       // 編集中のセルの行か列が消えたら、書く先が無いので編集をやめる。残れば、ずれた先のセルに書く
-      if app.editing && shift_cell(edit, app.sel.cursor) is None {
+      if app.is_editing() && shift_cell(edit, app.sel.cursor) is None {
         end_edit(app)
       }
       let n = match axis_of(edit) {
@@ -1647,7 +1653,7 @@ fn on_rows(app : App, j : Json) -> Unit {
       } else {
         app.sel.shift_cells(edit)
       }
-      if !app.editing {
+      if !app.is_editing() {
         load_input(app)
       }
       // 編集中も、番地の欄は打っているセルのずれた先を出す。出すのは形を取り直した後（reload_layout）
@@ -1697,7 +1703,7 @@ fn on_format(app : App, j : Json) -> Unit {
   match (app.sheet, field(j, "sheet")) {
     (Some(sv), Some(String(sheet))) if sv.name == sheet => {
       refetch_chunks(app)
-      if app.editing {
+      if app.is_editing() {
         load_format(app)
       } else {
         load_input(app)
@@ -1762,14 +1768,14 @@ fn on_change_event(app : App, kind : @view.ChangeKind, j : Json) -> Unit {
         field(j, "sheet") is Some(String(s)) &&
         s == sv.name {
         refetch_chunks(app)
-        if app.editing {
+        if app.is_editing() {
           app.rule_stale = true
         } else {
           load_input(app)
         }
       }
     CellValues => {
-      if !app.editing {
+      if !app.is_editing() {
         load_input(app)
       }
       // どのシートのセルが変わっても、今のシートの塊を全部取り直す。条件付き書式の塗りは、

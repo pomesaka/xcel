@@ -188,7 +188,7 @@ fn entry_body(
 // FIXME: 拾うのは値の書き込み（event: change の written）だけ。ほかの書き手の範囲の移動、並べ替え、セルの挿入と削除で
 // 打っているセルの中身が替わっても札は出ず、確定はその中身を上書きする
 fn clash_on_change(app : App, data : Json) -> Unit {
-  guard app.editing && app.sheet is Some(sv) else { return }
+  guard app.is_editing() && app.sheet is Some(sv) else { return }
   let next = EditClash::of_event(
     app.clash,
     sv.name,
@@ -224,7 +224,7 @@ fn clash_refused_back(
   typed : String,
 ) -> Bool {
   // 確定の後にほかのセルで打ち始めていたら、その編集を奪わない（帯の断りの文だけが残る）
-  guard !app.editing && resume_edit(app, clash.sheet, clash.at, typed) else {
+  guard !app.is_editing() && resume_edit(app, clash.sheet, clash.at, typed) else {
     return false
   }
   let next = clash.refused(now)

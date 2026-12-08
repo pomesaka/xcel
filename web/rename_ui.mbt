@@ -78,7 +78,7 @@ fn rename_draft(
 /// event: change の renamed を、打っている式に当てる。直せたら打っている欄の文字を差し替え（caret は同じ文字数だけ
 /// ずらす）、直せなければ帯で知らせる（そのまま確定すると #REF! になるため）。
 fn follow_renamed(app : App, j : Json) -> Unit {
-  guard app.editing && app.sheet is Some(sv) else { return }
+  guard app.is_editing() && app.sheet is Some(sv) else { return }
   let renamed = read_renamed(j)
   if renamed.is_empty() {
     return

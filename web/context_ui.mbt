@@ -80,7 +80,7 @@ fn on_context(
   cx : Double,
   cy : Double,
 ) -> Unit {
-  guard app.sheet is Some(sv) && !app.editing else { return }
+  guard app.sheet is Some(sv) && !app.is_editing() else { return }
   // 前の断りは、このメニューの操作の結果と取り違えないよう消す
   if app.edit_error != "" {
     app.edit_error = ""

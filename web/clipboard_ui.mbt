@@ -2,7 +2,7 @@
 /// ⌘C と ⌘X。選んだ範囲をサーバーから読み、タブ区切りと HTML をクリップボードに書く。範囲は点線で囲む。
 /// 編集中は何もしない（ブラウザが入力欄の文字を写す）。扱ったら true。
 fn copy_selection(app : App, cut : Bool) -> Bool {
-  guard !app.editing && app.sheet is Some(sv) else { return false }
+  guard !app.is_editing() && app.sheet is Some(sv) else { return false }
   let m = app.range(sv)
   if m.count() > @view.cell_write_limit.to_int64() {
     app.edit_error = "コピーできない。範囲が \{group_digits(@view.cell_write_limit)} セルを超えている。範囲を分けてコピーする"
@@ -51,7 +51,7 @@ fn copy_selection(app : App, cut : Bool) -> Bool {
 ///|
 /// ⌘V。貼り方は paste_kind が決める。編集中は何もしない。扱ったら true。
 fn paste_clipboard(app : App, html : String, text : String) -> Bool {
-  guard !app.editing && app.sheet is Some(sv) else { return false }
+  guard !app.is_editing() && app.sheet is Some(sv) else { return false }
   let payload = xcel_payload_of_html(html)
   let clip = if payload == "" {
     None
@@ -231,7 +231,7 @@ fn drop_clip_on_event(app : App, kind : @view.ChangeKind) -> Unit {
 ///|
 /// Esc で、コピーか切り取りの点線を消す。消したら true。
 fn cancel_clip(app : App) -> Bool {
-  guard !app.editing && app.clip is Some(_) else { return false }
+  guard !app.is_editing() && app.clip is Some(_) else { return false }
   app.clip = None
   schedule(app)
   true

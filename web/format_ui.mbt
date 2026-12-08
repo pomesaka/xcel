@@ -335,7 +335,7 @@ fn load_format(app : App) -> Unit {
 fn format_action(app : App, kind : String, arg : String) -> Unit {
   if kind == "undo" || kind == "redo" {
     // ⌘Z は打っている途中なら打った文字を戻す（key_action の Pass）。ボタンが書いたセルを戻すと、同じ名前で別のものを戻す
-    if app.editing {
+    if app.is_editing() {
       app.edit_error = "打っている途中は元に戻さない。Enter で確定するか Esc で取り消してから押す"
       show_errors(app)
       return

@@ -254,7 +254,7 @@ fn send_sort(
 /// 付いた後の ▼ と行の隠れは、届いた event: autofilter で形を取り直して描く（on_hidden）。
 fn toggle_filter(app : App) -> Unit {
   guard app.sheet is Some(sv) else { return }
-  if app.editing {
+  if app.is_editing() {
     app.edit_error = "打っている途中はフィルターを切り替えない。Enter で確定してから押す"
     show_errors(app)
     return
