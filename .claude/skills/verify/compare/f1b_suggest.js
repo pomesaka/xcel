@@ -1,4 +1,4 @@
-// covers: web/suggest_ui.mbt, web/edit.mbt
+// covers: web/suggest_ui.mbt, web/keys.mbt
 // 項目 1 の補い: 関数の候補を、キーごとに待ってから読む
 const { run, sleep } = require("./lib.js");
 run(async (x) => {

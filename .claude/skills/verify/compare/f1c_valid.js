@@ -1,4 +1,4 @@
-// covers: web/validation_ui.mbt, web/dom_validation.mbt, web/edit.mbt, web/cell_load.mbt
+// covers: web/validation_ui.mbt, web/dom_validation.mbt, web/keys.mbt, web/cell_load.mbt
 // 項目 1: 入力規則のセル（▼、断り、再試行、いいえ、はい）
 const { run, sleep } = require("./lib.js");
 run(async (x) => {

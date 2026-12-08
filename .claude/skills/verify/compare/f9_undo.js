@@ -1,4 +1,4 @@
-// covers: web/main.mbt, web/clipboard_ui.mbt, web/context_ui.mbt, cmd/xcel-serve/lines.mbt, cmd/xcel-serve/moves.mbt, cmd/xcel-serve/sort.mbt, cmd/xcel-serve/book_edit.mbt
+// covers: web/main.mbt, web/clipboard_ui.mbt, web/context_ui.mbt, cmd/xcel-serve/lines.mbt, cmd/xcel-serve/moves.mbt, cmd/xcel-serve/sort.mbt, cmd/xcel-serve/book_edit.mbt, web/history.mbt, web/writes.mbt, web/control.mbt
 // 項目 9: 画面で並べ替え、行の挿入、行の削除、範囲の移動、別のシートへの移動を行い、⌘Z と ⌘⇧Z で行き来し、保存して開き直す（move.xlsx）
 const { run, sleep } = require("./lib.js");
 const { execFileSync } = require("child_process");

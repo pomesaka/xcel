@@ -67,34 +67,3 @@ fn Writes::flow(
   }
   w
 }
-
-///|
-/// 今の行と列の並びの版。番地のずれる event の版（layout）と、番地が今と同じ並びだった版（same_rows）。
-/// 元に戻すの歩を送れるかを決める（History::pop_sendable）。
-// derive はテストの assert_eq だけが使う（本体のビルドでは使わないと出る）
-#warnings("-unused_value")
-#derive(Eq, Debug)
-priv struct Shape {
-  layout : Int32
-  same_rows : Array[Int32]
-}
-
-///|
-/// 番地のずれる event（rows、move、sort、sheets）が届いた。前の event より古い event は覚えない。
-/// same_rows の無い event（古いサーバー）は、版だけを今の並びとする。
-fn Shape::after_event(
-  self : Shape,
-  version : Int32,
-  same_rows : Array[Int32]?,
-) -> Shape {
-  if version < self.layout {
-    return self
-  }
-  { layout: version, same_rows: same_rows.unwrap_or([version]), }
-}
-
-///|
-/// 歩の並びの版 base が、今の並びと同じか（same_rows にあるか、layout より後）。サーバーの stale_base と同じ決まり。
-fn Shape::fits(self : Shape, base : Int32) -> Bool {
-  base >= self.layout || self.same_rows.contains(base)
-}

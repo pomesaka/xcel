@@ -6,6 +6,7 @@ import {
   "pomesaka/xcel/src/core",
   "pomesaka/xcel/src/comment",
   "pomesaka/xcel/src/formula",
+  "pomesaka/xcel/web/edit",
 }
 
 import {

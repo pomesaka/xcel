@@ -506,7 +506,9 @@ fn part_edits(
   )
   let cx : ReplayCx = { part, src, sheet, before, edits, moves, cols_move, }
   for c in top.children {
-    if c.worksheet() is Some(kind) && kind.replay(cx, c) is Some(t) {
+    if c.worksheet() is Some(kind) &&
+      kind.lines() is Replayed(r) &&
+      r.replay(cx, c) is Some(t) {
       out.push({ start: c.span.start, end: c.span.end, text: t, })
     }
   }

@@ -1,5 +1,5 @@
 ///|
-/// セルを選んで直す操作を DOM に当てる。キーから何をするかは edit.mbt の key_action が決める。
+/// セルを選んで直す操作を DOM に当てる。キーから何をするかは keys.mbt の key_action が決める。
 
 ///|
 /// シート sv の範囲 m の番地。結合と、行か列を丸ごと選んだかを、sv の今の形で決める。
@@ -987,11 +987,11 @@ fn jump_to_edge(app : App, dir : @view.EdgeDir, wide : Bool) -> Unit {
 /// 数式バーは focus しただけでは編集にしない（Tab で通り抜けたときに、確定して選んだセルを動かさないため）。
 fn on_input(app : App, from_bar : Bool) -> Unit {
   // 前に打った値を確かめている間は、打った文字を捨てる（start_edit と同じ理由）
-  if app.edit is Checking {
+  if app.edit.holds_input() {
     set_input_text("")
     return
   }
-  let started = app.edit is Idle
+  let started = !app.edit.is_typing()
   app.edit = app.edit.typed(
     from_bar~,
     ready=app.cell.info() is Some(_),

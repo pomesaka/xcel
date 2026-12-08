@@ -129,7 +129,7 @@ fn Selection::shift_lines(
   count : Int32,
 ) -> Selection {
   let shift = fn(p : @core.CellRef) -> @core.CellRef {
-    match axis_of(edit) {
+    match edit.axis() {
       Rows => { row: shift_selected(edit, p.row, count), col: p.col, }
       Cols => { row: p.row, col: shift_selected(edit, p.col, count), }
     }

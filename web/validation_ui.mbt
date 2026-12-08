@@ -144,7 +144,7 @@ fn check_then_write(
   clash? : ClashCommit,
 ) -> Unit {
   let query = [("name", sheet), ("at", at.to_a1()), ("input", text)]
-  // 確かめている間（app.edit が Checking）は commit が立てる
+  // 待っている確かめの数（app.edit.checks）は commit が足し、返事か dialog の答えで answered が減らす
   fetch_text(@view.Route::Validate, query, app.token, fn(status, body) {
     match Checked::of_reply(status, body) {
       Accepted => {

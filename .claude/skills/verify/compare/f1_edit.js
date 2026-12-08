@@ -1,4 +1,4 @@
-// covers: web/edit.mbt, web/edit_state.mbt, web/point_ui.mbt, web/suggest_ui.mbt, web/refs_ui.mbt, web/clash_ui.mbt, web/sheets_ui.mbt, web/main.mbt
+// covers: web/keys.mbt, web/edit_state.mbt, web/point_ui.mbt, web/suggest_ui.mbt, web/refs_ui.mbt, web/clash_ui.mbt, web/sheets_ui.mbt, web/main.mbt
 // 項目 1: link.xlsx で、打つ、F2、ダブルクリック、数式バー、矢印の参照、F4、候補、Esc、打っている間の衝突とシートを開く
 const { run, sleep } = require("./lib.js");
 run(async (x) => {

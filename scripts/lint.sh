@@ -139,22 +139,6 @@ sample_bump() {
   sample bump bad cmd/xcel-serve/x.mbt '    self.memo.version = version'
 }
 
-# 画面の編集の状態（App.edit）は、web/edit_state.mbt の出来事の関数が返した値で置き換える。Idle や Checking を直に書くと、
-# 確かめを待ちながら打っている編集（Typing.checking）を Checking へ戻し忘れ、返事の前に別のセルで編集を始められる
-# 拾うのは `.edit = 構成子` の 1 行だけ。`app.edit = if … { Idle } else …` や match で構成子を返す書き方は拾えない
-rule_edit() {
-  rule 'App.edit は web/edit_state.mbt の出来事の関数（ended、answered など）の返した値で置き換える。構成子を直に書かない' \
-    '^web/edit_state\.mbt:' \
-    -e '\.edit = (Idle|Checking|Typing)\b' web
-}
-sample_edit() {
-  sample edit bad web/control.mbt '  app.edit = Idle'
-  sample edit bad web/x.mbt '  app.edit = Checking'
-  sample edit bad web/x.mbt '    app.edit = Typing(t)'
-  sample edit good web/control.mbt '  app.edit = app.edit.ended()'
-  sample edit excepted web/edit_state.mbt '    self.edit = Typing(f(t))'
-}
-
 # 引数の数は仕様の Params が持ち、invoke（src/formula/funcs.mbt）が本体の前に 1 か所で確かめる。本体で数を見ると、
 # 仕様の数と本体の数の 2 か所になり、食い違っても型検査は通る。PROB の本体だけは、文書より狭く受ける FIXME で残している
 rule_argc() {

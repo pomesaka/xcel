@@ -221,7 +221,7 @@ test "notice_text: 今のシートなら S! を省き、範囲が 2 つ以上な
     ),
   ]
   for x in cases {
-    for a in [Cli, OtherScreen] {
+    for a in [@edit.Cli, @edit.OtherScreen] {
       assert_eq(notice_text(a, x.0, x.1), a.label() + " " + x.2)
     }
   }

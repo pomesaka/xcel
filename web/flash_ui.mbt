@@ -48,26 +48,6 @@ priv enum Phrase {
 }
 
 ///|
-/// 変えた書き手の種類。自分のほかの、CLI（エージェント）かほかの画面。
-// Debug はテストの assert_eq だけが使う
-#warnings("-unused_value")
-#derive(Eq, Debug)
-priv enum Author {
-  Cli
-  OtherScreen
-}
-
-///|
-/// 帯の文の頭の、書き手の言い方。CLI は人も打てるが、画面を開いている間に CLI で書くのはほとんど Claude Code なので、
-/// 「Claude」と書く。「CLI」と書くと、人は CLI が何かを知らず、書いたのが Claude Code だと分からないため。
-fn Author::label(self : Author) -> String {
-  match self {
-    Cli => "Claude が"
-    OtherScreen => "ほかの画面で"
-  }
-}
-
-///|
 /// 光っている範囲。
 priv struct Flash {
   sheet : String
