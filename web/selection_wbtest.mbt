@@ -455,3 +455,110 @@ test "shift_selected: ずらし、消えたら消した所の行、シートの�
     assert_eq(shift_selected(c.0, c.1, c.2), c.3, msg="case \{i}")
   }
 }
+
+///|
+test "Selection::reshaped: 丸ごと選んだ行と列は新しい格子の端に付いていき、ほかは番地を残して格子の中に収める" {
+  let sel = fn(anchor : @core.CellRef, corner : @core.CellRef) -> Selection {
+    { cursor: anchor, anchor, corner, tab_col: None, }
+  }
+  // 格子は 50 行 × 40 列から、(名前, 選択, 新しい行の数, 新しい列の数, 次)
+  let cases : Array[(String, Selection, Int32, Int32, Selection)] = [
+    (
+      "行を丸ごと選んだまま列が減る",
+      sel(rc(3, 0), rc(5, 39)),
+      50,
+      20,
+      sel(rc(3, 0), rc(5, 19)),
+    ),
+    (
+      "行を丸ごと選んだまま列が増える",
+      sel(rc(3, 0), rc(5, 39)),
+      50,
+      60,
+      sel(rc(3, 0), rc(5, 59)),
+    ),
+    (
+      "右から左へ丸ごと選んだ行",
+      sel(rc(5, 39), rc(3, 0)),
+      50,
+      20,
+      { cursor: rc(5, 19), anchor: rc(5, 19), corner: rc(3, 0), tab_col: None, },
+    ),
+    (
+      "行を丸ごと選び、打つ先を範囲の中で右へ送った。格子が打つ先を覆えば打つ先は動かない",
+      { cursor: rc(4, 25), anchor: rc(3, 0), corner: rc(5, 39), tab_col: None, },
+      50,
+      30,
+      { cursor: rc(4, 25), anchor: rc(3, 0), corner: rc(5, 29), tab_col: None, },
+    ),
+    (
+      "列を丸ごと選んだまま行が減る",
+      sel(rc(0, 2), rc(49, 2)),
+      30,
+      40,
+      sel(rc(0, 2), rc(29, 2)),
+    ),
+    (
+      "格子の中の範囲はそのまま",
+      sel(rc(1, 1), rc(4, 6)),
+      30,
+      20,
+      sel(rc(1, 1), rc(4, 6)),
+    ),
+    (
+      "格子の外に出た範囲は端へ寄せる",
+      sel(rc(1, 1), rc(4, 30)),
+      30,
+      20,
+      sel(rc(1, 1), rc(4, 19)),
+    ),
+  ]
+  for c in cases {
+    assert_eq(c.1.reshaped([], 50, 40, c.2, c.3), c.4, msg=c.0)
+  }
+}
+
+///|
+test "Selection::needs: 格子が覆うセル。丸ごと選んだ向きには求めない" {
+  let sel = fn(anchor : @core.CellRef, corner : @core.CellRef) -> Selection {
+    { cursor: anchor, anchor, corner, tab_col: None, }
+  }
+  // 格子は 50 行 × 40 列。(名前, 選択, 覆うセル)
+  let cases : Array[(String, Selection, @core.CellRef)] = [
+    ("範囲の遠い角", sel(rc(2, 3), rc(7, 9)), rc(7, 9)),
+    ("逆向きの範囲", sel(rc(7, 9), rc(2, 3)), rc(7, 9)),
+    (
+      "行を丸ごと。列の向きは打つ先だけ",
+      sel(rc(3, 0), rc(5, 39)),
+      rc(5, 0),
+    ),
+    (
+      "行を丸ごと選び、打つ先が右の列にある",
+      { cursor: rc(4, 25), anchor: rc(3, 0), corner: rc(5, 39), tab_col: None, },
+      rc(5, 25),
+    ),
+    (
+      "列を丸ごと。行の向きは打つ先だけ",
+      sel(rc(0, 2), rc(49, 4)),
+      rc(0, 4),
+    ),
+    ("全部", sel(rc(0, 0), rc(49, 39)), rc(0, 0)),
+  ]
+  for c in cases {
+    assert_eq(c.1.needs([], 50, 40), c.2, msg=c.0)
+  }
+}
+
+///|
+test "Selection::reshaped: 結合で広げると丸ごとになる行は、番地の欄と同じく丸ごととして端に付いていく" {
+  // 1 列めに掛かる結合（A3:B3）があり、B3 から右の端まで選ぶと、結合で広げて行を丸ごと選んだことになる
+  let merges : Array[Merge] = [{ r0: 2, c0: 0, r1: 2, c1: 1, }]
+  let s : Selection = {
+    cursor: rc(2, 1),
+    anchor: rc(2, 1),
+    corner: rc(2, 39),
+    tab_col: None,
+  }
+  assert_eq(s.reshaped(merges, 50, 40, 50, 20).corner, rc(2, 19))
+  assert_eq(s.needs(merges, 50, 40), rc(2, 1))
+}
