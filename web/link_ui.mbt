@@ -1,6 +1,6 @@
 ///|
 /// ⌘-クリックしたセルのリンク（HYPERLINK の式）を開く。行き先は、選んだときに取る /api/cell の link
-/// （load_input が follow_seq の返事で follow_link を呼ぶ）で、開いてよいかは @view.link_target で決める。
+/// （load_input が、⌘-クリックで待っていた返事（CellLoad::follow_on_arrival）で follow_link を呼ぶ）で、開いてよいかは @view.link_target で決める。
 /// Excel と同じく、リンクのセルも書式のとおりに描き、下線や色は足さない。
 /// FIXME: 行き先は押した後の fetch の返事で開くので、押した操作の外の window.open として、ブラウザ
 /// （非同期の後に厳しいと言われる Safari。確かめていない）がポップアップを止めることがある。止めたら帯に出す。

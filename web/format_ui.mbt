@@ -249,7 +249,7 @@ fn render_format(app : App) -> Unit {
     render_format_bar(true, "", false, "", "", fill_label(None), "", "")
     return
   }
-  guard app.format_now is Some(s) else { return }
+  guard app.cell.format() is Some(s) else { return }
   render_format_bar(
     false,
     format_refusal(app.can_format).unwrap_or(""),
@@ -314,17 +314,20 @@ fn format_refusal(can_format : Bool) -> String? {
 /// 打つ先のセルの書式だけを取り直す（編集の間に書式が変わったとき。数式バーの中身は取り直さない）。
 fn load_format(app : App) -> Unit {
   guard app.sheet is Some(sv) else { return }
-  let seq = app.select_seq
+  let seq = app.cell.seq
   fetch_text(
     @view.Route::Cell,
     [("name", sv.name), ("at", app.sel.cursor.to_a1())],
     app.token,
     fn(status, body) {
-      if seq != app.select_seq || status != 200 {
+      // 選び直したか、打つ先の中身がまだ届いていなければ捨てる。
+      // FIXME: 待っている間に書式が変わると、届く /api/cell の返事が変わる前の書式を持ち、それが残る
+      // （規則の CellLoad.rule_stale に当たる印が書式に無い。前の作りでも、後から届く返事が上書きしていた）
+      guard seq == app.cell.seq && status == 200 && app.cell.info() is Some(i) else {
         return
       }
       let j = @json.parse(body) catch { _ => Json::null() }
-      app.format_now = FormatState::of_reply(j)
+      i.format = FormatState::of_reply(j)
       render_format(app)
     },
   )
@@ -375,7 +378,7 @@ fn format_selection(app : App, action : FormatAction) -> Unit {
   let body = @view.FormatBody::Apply(
     sheet=sv.name,
     range={ start: { row: m.r0, col: m.c0, }, end: { row: m.r1, col: m.c1, }, },
-    patch=format_patch(action, app.format_now),
+    patch=format_patch(action, app.cell.format()),
     border=match action {
       Border(b) => Some(b)
       _ => None
@@ -404,11 +407,11 @@ fn decimals_selection(app : App, up : Bool) -> Unit {
     Some(d) => d.text
     None => ""
   }
-  match decimals_step(app.format_now, up, shown) {
+  match decimals_step(app.cell.format(), up, shown) {
     Next(next) => {
       format_selection(app, NumFmt(next))
-      if app.format_now is Some(s) {
-        app.format_now = Some({ ..s, num_fmt: Some(next), })
+      if app.cell.info() is Some({ format: Some(s), .. } as i) {
+        i.format = Some({ ..s, num_fmt: Some(next), })
       }
     }
     Fixed =>

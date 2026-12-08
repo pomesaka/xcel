@@ -239,7 +239,7 @@ fn resume_edit(
 /// ▼ を出すか（選んだセルが選択肢の規則で、ドロップダウンを出す設定で、編集していない）。
 /// 編集中に選ぶと、続く確定が選んだ値を打っていた文字で上書きするので、編集中は出さない。
 fn App::dropdown_choices(self : App) -> Array[Choice]? {
-  match self.rule {
+  match self.cell.rule() {
     Some({ choices: Some(cs), }) if !self.is_editing() => Some(cs)
     _ => None
   }
@@ -253,7 +253,7 @@ fn open_dropdown(app : App) -> Unit {
   }
   let at = app.sel.cursor
   let sheet = sv.name
-  let current = app.input
+  let current = app.cell.input()
   let texts = FixedArray::from_array(cs.map(c => c.text))
   let selected = cs.search_by(c => c.text == current).unwrap_or(-1)
   show_dropdown_list(texts, selected, fn(i) {
@@ -262,7 +262,9 @@ fn open_dropdown(app : App) -> Unit {
     guard app.sel.cursor == at && app.sheet is Some(now) && now.name == sheet else {
       return
     }
-    app.input = c.text
+    if app.cell.info() is Some(i) {
+      i.input = c.text
+    }
     set_bar_text(c.text)
     write_entry(app, sheet, at, c.entry)
   })

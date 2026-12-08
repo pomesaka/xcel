@@ -229,54 +229,47 @@ fn center_cell(app : App, sv : SheetView, at : @core.CellRef) -> Unit {
 
 ///|
 /// 選んだセルの中身（数式バーの文字）を取る。編集していなければ数式バーに出す。
-/// 届くまでは input_ready が偽で、数式バーは空にしておく（前のセルの中身を出したまま打たせない）。
+/// 届くまでは app.cell が Loading で、数式バーは空にしておく（前のセルの中身を出したまま打たせない）。
 /// 届く前に今の中身からの編集（F2、ダブルクリック、数式バーに打つ）を始めていたら、届いた中身の後ろに、
 /// その間に打った文字を足す（edit_when_ready）。
 fn load_input(app : App) -> Unit {
   guard app.sheet is Some(sv) else { return }
-  app.select_seq += 1
-  app.input_ready = false
-  app.format_now = None
-  app.rule = None
-  app.rule_stale = false
+  let seq = app.cell.start()
   if !app.is_editing() {
     set_bar_text("")
   }
   set_google_source("")
-  app.note_sel = None
-  let seq = app.select_seq
   let query = [("name", sv.name), ("at", app.sel.cursor.to_a1())]
   fetch_text(@view.Route::Cell, query, app.token, fn(status, body) {
-    if seq != app.select_seq {
-      return
-    }
     let j = @json.parse(body) catch { _ => Json::null() }
-    app.input = if status == 200 {
-      str(field(j, "input")).unwrap_or("")
+    let info : CellInfo = if status == 200 {
+      {
+        input: str(field(j, "input")).unwrap_or(""),
+        note: field(j, "note").map(n => { at: app.sel.cursor, note: n, }),
+        format: FormatState::of_reply(j),
+        rule: CellRule::of_json(
+          field(j, "validation"),
+          if app.date1904 {
+            Date1904
+          } else {
+            Date1900
+          },
+          today=app.today,
+        ),
+      }
     } else {
-      ""
+      { input: "", note: None, format: None, rule: None, }
     }
-    app.input_ready = true
+    guard app.cell.arrive(seq, info) is Arrived(follow~) else { return }
     if status == 200 {
-      app.note_sel = field(j, "note").map(n => { at: app.sel.cursor, note: n, })
       set_google_source(google_label(field(j, "google")))
-      app.format_now = FormatState::of_reply(j)
       render_format(app)
-      app.rule = CellRule::of_json(
-        field(j, "validation"),
-        if app.date1904 {
-          Date1904
-        } else {
-          Date1900
-        },
-        today=app.today,
-      )
       // ▼ を出し直す
       schedule(app)
     }
     if app.edit_when_ready {
       app.edit_when_ready = false
-      set_input_text(app.input + input_text_now())
+      set_input_text(info.input + input_text_now())
       // 打っていた欄（セルか数式バー）にカーソルを残す
       if app.edit_in_bar {
         caret_to_end_in_bar()
@@ -284,10 +277,10 @@ fn load_input(app : App) -> Unit {
         caret_to_end()
       }
     } else if !app.is_editing() {
-      set_bar_text(app.input)
+      set_bar_text(info.input)
     }
     // ⌘-クリックで選んだセルのリンクを開く。ブックの中の行き先は選び直すので、このセルの中身を出し終えてから
-    if status == 200 && seq == app.follow_seq {
+    if status == 200 && follow {
       follow_link(app, j)
     }
   })
@@ -303,11 +296,11 @@ fn start_edit(app : App, keep : Bool) -> Unit {
   app.editing = true
   app.edit_in_bar = false
   app.point_keys = false
-  if keep && !app.input_ready {
+  if keep && app.cell.info() is None {
     app.edit_when_ready = true
     set_input_text("")
   } else {
-    set_input_text(if keep { app.input } else { "" })
+    set_input_text(if keep { app.cell.input() } else { "" })
   }
   caret_to_end()
   show_cursor(app)
@@ -333,7 +326,7 @@ fn end_edit(app : App) -> Unit {
   app.suggest_hidden = false
   app.edit_when_ready = false
   set_input_text("")
-  set_bar_text(if app.input_ready { app.input } else { "" })
+  set_bar_text(app.cell.input())
   // 数式バーを書いた後に取り直す（取り直しの返事が数式バーを今の中身にする）
   clear_clash(app)
   focus_editor()
@@ -352,7 +345,7 @@ fn commit(app : App, dr : Int32, dc : Int32) -> Unit {
   let text = input_text_now()
   let at = app.sel.cursor
   // 規則が掛かっているか、まだ分からない（/api/cell が届く前に打った）なら、書く前にサーバーで確かめる
-  let check = !app.input_ready || app.rule is Some(_) || app.rule_stale
+  let check = app.cell.needs_check()
   // 打っている間にほかの書き手がこのセルを書いていれば、打ち始めた中身を expect に付けて送る
   let clash = match app.clash {
     Some(c) if c.sheet == sv.name && c.at == at =>
@@ -360,7 +353,9 @@ fn commit(app : App, dr : Int32, dc : Int32) -> Unit {
     _ => None
   }
   // 打ったものを先に数式バーの中身にしておく（返事が来て取り直すまでの間）
-  app.input = text
+  if app.cell.info() is Some(i) {
+    i.input = text
+  }
   end_edit(app)
   let input = @view.parse_input(
     text,
@@ -1001,7 +996,7 @@ fn on_input(app : App, from_bar : Bool) -> Unit {
     app.point_keys = !from_bar
     // セルに打つのは中身を置き換える。数式バーに打つのは中身を直すので、届いていなければ届いた中身の後ろへ足す
     app.edit_in_bar = from_bar
-    if from_bar && !app.input_ready {
+    if from_bar && app.cell.info() is None {
       app.edit_when_ready = true
     }
     // 数式バーに打つときは格子を動かさない（Excel と同じ）
@@ -1244,7 +1239,7 @@ fn on_pointer(app : App, x : Double, y : Double, kind : PointerKind) -> Unit {
       }
       select_cell(app, { row: r, col: c, })
       if link {
-        app.follow_seq = app.select_seq
+        app.cell.follow_on_arrival()
       }
     }
     _ => ()
