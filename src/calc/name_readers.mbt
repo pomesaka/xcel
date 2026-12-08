@@ -4,7 +4,7 @@
 /// 書き換えた後の参照しか見ないので、消えたセルを読んでいた式を計算し直す種にならない。ここで拾って計算し直す。
 /// 名前は大文字小文字を区別せず、シートだけの名前も同じ名前として広めに拾う（多めに計算し直すだけで値は変わらない）。
 /// 名前で呼ぶ関数（名前の管理に置いた LAMBDA）も、名前を使うと見る。
-pub fn Calc::name_readers(
+fn Calc::name_readers(
   self : Calc,
   before : Array[@core.DefinedName],
 ) -> Array[CellKey] {
