@@ -83,8 +83,11 @@ test "Calc::apply のシートの編集は、消したシートを読む式と�
   let names = [("top", None, "Zeta!$A$1"), ("twice", None, "top*2")]
   let sheets = ["Zeta", "Alpha", "B", "C"]
   let r : @core.Value = Error(Ref)
-  // (シートの編集, 見るセル, そのセルの値)。Zeta!D1 は Alpha、B、C の A1 の和
-  let cases : Array[(Array[@core.SheetEdit], Array[(String, @core.Value)])] = [
+  // (シートの編集, 見るセル, そのセルの値, その行の編集すべての Report.changed の数の和)。Zeta!D1 は Alpha、B、C の
+  // A1 の和。changed は値の変わったセルの数で、Zeta の削除では Alpha!A1、A2、B1、B2（A2 は A1 と Zeta!A1 の両方を読む）
+  let cases : Array[
+    (Array[@core.SheetEdit], Array[(String, @core.Value)], Int32),
+  ] = [
     (
       [Rename(from="zeta", to="Zed")],
       [
@@ -93,6 +96,7 @@ test "Calc::apply のシートの編集は、消したシートを読む式と�
         ("Alpha!B2", n(2.0)),
         ("Zed!D1", n(22.0)),
       ],
+      0,
     ),
     (
       [Delete(name="Zeta")],
@@ -103,22 +107,26 @@ test "Calc::apply のシートの編集は、消したシートを読む式と�
         ("Alpha!B2", r),
         ("Alpha!B3", n(5.0)),
       ],
+      4,
     ),
-    ([Delete(name="B")], [("Alpha!B3", r), ("Zeta!D1", n(17.0))]),
+    ([Delete(name="B")], [("Alpha!B3", r), ("Zeta!D1", n(17.0))], 2),
     // 消した後に同じ名前で足したシートは、#REF! にした式に戻らず、3D 参照の並びの外（末尾）に入る
     (
       [Rename(from="B", to="Bee"), Delete(name="Bee"), Add(name="B")],
       [("Alpha!B3", r), ("Zeta!D1", n(17.0))],
+      2,
     ),
   ]
   for i, c in cases {
-    let (edits, expected) = c
+    let (edits, expected, changed) = c
     let book = book_of(cells, names~, sheets~)
     let calc = @calc.Calc::new(book, today=0)
     calc.recalc_all() |> ignore
+    let mut counted = 0
     for e in edits {
-      calc.apply(Sheet(e)).unwrap() |> ignore
+      counted += calc.apply(Sheet(e)).unwrap().0.changed.length()
     }
+    assert_eq(counted, changed, msg="\{i}")
     for x in expected {
       assert_eq(value(book, x.0), x.1, msg="\{i} \{x.0}")
     }
