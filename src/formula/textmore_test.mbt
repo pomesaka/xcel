@@ -71,6 +71,7 @@ test "通貨と値を文字にする関数: エラーと境目" {
 ///|
 /// JIS と ENCODEURL。上の 3 行は文書の例（JIS の文書の例の仮名は絵で、代わりの文字で書かれた字を写した）
 test "JIS と ENCODEURL" {
+  let lone = String::from_array([Int32::unsafe_to_char(0xD800)])
   check_table(
     [
       ("JIS(\"EXCEL\")", t("ＥＸＣＥＬ")),
@@ -86,6 +87,8 @@ test "JIS と ENCODEURL" {
       ("ENCODEURL(\"あ?x=1&y\")", t("%E3%81%82%3Fx%3D1%26y")),
       ("ENCODEURL(\"😀\")", t("%F0%9F%98%80")),
       ("ENCODEURL(12)", t("12")),
+      // 対の無いサロゲートは U+FFFD のバイト（@url.percent_encode）
+      ("ENCODEURL(\"a" + lone + "\")", t("a%EF%BF%BD")),
     ],
     env_of([]),
   )

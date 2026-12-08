@@ -2,6 +2,7 @@ import {
   "pomesaka/xcel/src/core",
   "pomesaka/xcel/src/calc",
   "pomesaka/xcel/src/view",
+  "pomesaka/xcel/src/url",
   "pomesaka/xcel/src/xlsx",
   "pomesaka/xcel/src/formula",
   "pomesaka/xcel/src/comment",
