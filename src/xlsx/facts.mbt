@@ -13,7 +13,7 @@ priv struct PartFacts {
   ext_lists : Array[String]
   /// シートの直下の `<sortState>` とその `<sortCondition>` の ref（フィルターの外の並べ替えの状態）。行と列の編集は
   /// 割る帯の編集を、範囲の移動は元か先の範囲に掛かる移動を断る
-  sort_state : Array[@core.Range]
+  sort_state_refs : Array[@core.Range]
   /// 表、メモ、図の開いたときの位置。読めなければ断る理由（rows と cols にも入る）
   placed : Result[Placed, XlsxError]
 }
@@ -34,6 +34,25 @@ fn Facts::new() -> Facts {
 }
 
 ///|
+/// ハイパーリンクの ref を、開いたときからの行の編集 lines を当てた今の番地にした一覧（消えたものは除く）。
+/// ref は開いたときの番地なので、今の番地の範囲と比べるときはこれを通す。
+fn PartFacts::hyperlinks_now(
+  self : PartFacts,
+  lines : Array[@core.LineEdit],
+) -> Array[@core.Range] {
+  self.hyperlinks.filter_map(r => map_range(lines, r))
+}
+
+///|
+/// シートの直下の sortState と sortCondition の ref を、開いたときからの行の編集 lines を当てた今の番地にした一覧。
+fn PartFacts::sort_state_now(
+  self : PartFacts,
+  lines : Array[@core.LineEdit],
+) -> Array[@core.Range] {
+  self.sort_state_refs.filter_map(r => map_range(lines, r))
+}
+
+///|
 /// シートの部品の PartFacts。初めて聞かれたときに部品を読み、覚える。
 fn Book::part_facts(
   self : Book,
@@ -51,7 +70,7 @@ fn Book::part_facts(
   let slice = (s : Span) => src.slice(s.start, s.end)
   let hyperlinks = []
   let ext_lists = []
-  let sort_state = []
+  let sort_state_refs = []
   // ref の読めない sortState は、保存の shift_sort_state が断るので、確かめでも同じに断る。rows に入れるので、範囲の
   // 移動と並べ替えも断る（並べ替えは sortState を書き直さないが、決まりに合わない部品なので広く断る）
   let mut sort_refused : XlsxError? = None
@@ -63,7 +82,7 @@ fn Book::part_facts(
         let e = element_of(part, slice(c.span))
         for el in [e, ..e.elements().filter(x => named(x, "sortCondition"))] {
           match el.attr("ref").bind(x => @core.Range::parse(x)) {
-            Some(r) => sort_state.push(r)
+            Some(r) => sort_state_refs.push(r)
             None =>
               sort_refused = Some(
                 fail(part, "<sortState> has an element without a readable ref"),
@@ -83,7 +102,7 @@ fn Book::part_facts(
     (Err(e), _) | (Ok(_), Some(e)) => (Some(e), Some(e))
     (Ok(_), None) => (refused(false), refused(true))
   }
-  let f = { rows, cols, hyperlinks, ext_lists, sort_state, placed, }
+  let f = { rows, cols, hyperlinks, ext_lists, sort_state_refs, placed, }
   self.facts.parts[part] = f
   f
 }

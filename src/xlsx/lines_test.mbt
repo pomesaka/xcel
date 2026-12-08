@@ -1325,6 +1325,16 @@ test "シートの直下の sortState は、行と列の編集でずらし、割
       ),
     ),
     (
+      "上に 10 行足した後、開いたときの位置では割らずずれた位置で割る帯の挿入は断る",
+      [
+        Insert(axis=Rows, at=0, count=10, across=Whole),
+        Insert(axis=Rows, at=14, count=1, across=Band(first=1, last=1)),
+      ],
+      Err(
+        "xlsx: xl/worksheets/sheet1.xml: the edit splits the sort state A14:D19",
+      ),
+    ),
+    (
       "前の編集でずれた範囲を割る帯の挿入も断る",
       [
         Insert(axis=Rows, at=0, count=1, across=Whole),
@@ -1382,35 +1392,76 @@ test "シートの直下の sortState は、行と列の編集でずらし、割
 }
 
 ///|
-test "シートの直下の sortState に掛かる範囲の移動は断り、掛からない移動と並べ替えは通す" {
+test "シートの直下の sortState に掛かる範囲の移動は、前の行の編集でずれた位置で断り、掛からない移動と並べ替えは通す" {
   let sorted = "<sortState ref=\"A4:D9\"><sortCondition ref=\"B4:B9\"/></sortState>"
-  // (名前, 移動（Ok）か並べ替え（Err）, 断るか)
-  let cases : Array[(String, Result[@core.RangeMove, @core.RowOrder], Bool)] = [
-    ("範囲に掛かる移動", Ok(range_move("S", "B5", "S", "J1")), true),
-    ("範囲に移す移動", Ok(range_move("S", "J1", "S", "C6")), true),
-    ("掛からない移動", Ok(range_move("S", "J1", "S", "K2")), false),
+  let above10 : @core.LineEdit = Insert(axis=Rows, at=0, count=10, across=Whole)
+  // (名前, 先に当てる行の編集, 移動（Ok）か並べ替え（Err）, 断る文（None なら通す）)
+  let cases : Array[
+    (
+      String,
+      Array[@core.LineEdit],
+      Result[@core.RangeMove, @core.RowOrder],
+      String?,
+    ),
+  ] = [
+    (
+      "範囲に掛かる移動",
+      [],
+      Ok(range_move("S", "B5", "S", "J1")),
+      Some("the sort state at A4:D9 would not move with the cells"),
+    ),
+    (
+      "範囲に移す移動",
+      [],
+      Ok(range_move("S", "J1", "S", "C6")),
+      Some("the sort state at A4:D9 would not move with the cells"),
+    ),
+    ("掛からない移動", [], Ok(range_move("S", "J1", "S", "K2")), None),
+    (
+      "上に 10 行足した後、ずれた範囲に掛かる移動",
+      [above10],
+      Ok(range_move("S", "B15", "S", "J1")),
+      Some("the sort state at A14:D19 would not move with the cells"),
+    ),
+    (
+      "上に 10 行足した後、開いたときの位置だけに掛かる移動",
+      [above10],
+      Ok(range_move("S", "B5", "S", "J1")),
+      None,
+    ),
     // 並べ替えは sortState を書き直さない（受け入れた食い違い。check_sort の FIXME）
     (
       "範囲の並べ替え",
-      Err(row_order("S", "A4:D9", [6, 5, 4, 3, 2, 1])),
-      false,
+      [],
+      Err(row_order("S", "A4:D9", [9, 8, 7, 6, 5, 4])),
+      None,
     ),
   ]
   let failed : Array[String] = []
   for c in cases {
     let book = @xlsx.Book::open(@testbook.build(merged_parts(sorted)))
-    let refused = try {
-      match c.1 {
+    let calc = @calc.Calc::new(book.workbook, today=0)
+    for e in c.1 {
+      book.check_line_edit("S", e)
+      calc.edit_lines("S", e).unwrap() |> ignore
+    }
+    let got = try {
+      match c.2 {
         Ok(m) => book.check_move(m)
         Err(o) => book.check_sort(o)
       }
     } catch {
-      e => "\{e}".contains("would not move with the cells")
+      e => Some("\{e}")
     } noraise {
+      _ => None
+    }
+    let ok = match (c.3, got) {
+      (None, None) => true
+      (Some(want), Some(g)) => g.contains(want)
       _ => false
     }
-    if refused != c.2 {
-      failed.push(c.0)
+    if !ok {
+      failed.push("\{c.0}: \{got.unwrap_or("通った")}")
     }
   }
   assert_eq(failed, [])
@@ -1427,6 +1478,18 @@ test "シートの直下の sortState に掛かる削除は元に戻せないと
   assert_eq(
     book.line_delete_loses("S", Delete(axis=Rows, at=20, count=1, across=Whole)),
     None,
+  )
+  // 上に 10 行足した後は、並べ替えの範囲は A14:D19 にある
+  let calc = @calc.Calc::new(book.workbook, today=0)
+  calc.edit_lines("S", Insert(axis=Rows, at=0, count=10, across=Whole)).unwrap()
+  |> ignore
+  assert_eq(
+    book.line_delete_loses("S", Delete(axis=Rows, at=4, count=1, across=Whole)),
+    None,
+  )
+  assert_eq(
+    book.line_delete_loses("S", Delete(axis=Rows, at=14, count=1, across=Whole)),
+    Some("消す行に並べ替えの状態（A14:D19）が掛かる"),
   )
   // (名前, 部品の sortState)
   let broken : Array[(String, String)] = [

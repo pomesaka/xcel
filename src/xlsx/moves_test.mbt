@@ -326,3 +326,43 @@ test "移動の後に保存してから元に戻して保存しても、読み�
   let reopened = @xlsx.Book::open(book.save())
   assert_eq(model_view(reopened.workbook), model_view(original.workbook))
 }
+
+///|
+test "範囲の移動は、ハイパーリンクを前の行の編集でずれた位置で比べる" {
+  // ハイパーリンクは開いたときに A2（rows_parts）。上に 10 行足すと A12
+  // (名前, 移動, 断る文に含む文字（None なら通す）)
+  let cases : Array[(String, @core.RangeMove, String?)] = [
+    (
+      "ずれた位置のハイパーリンクに掛かる移動",
+      range_move("S", "A12", "S", "J1"),
+      Some("a hyperlink at A12 would not move with the cells"),
+    ),
+    (
+      "開いたときの位置だけに掛かる移動",
+      range_move("S", "A2", "S", "J1"),
+      None,
+    ),
+  ]
+  let failed : Array[String] = []
+  for c in cases {
+    let book = @xlsx.Book::open(@testbook.build(rows_parts()))
+    let calc = @calc.Calc::new(book.workbook, today=0)
+    let e : @core.LineEdit = Insert(axis=Rows, at=0, count=10, across=Whole)
+    book.check_line_edit("S", e)
+    calc.edit_lines("S", e).unwrap() |> ignore
+    let got = try book.check_move(c.1) catch {
+      err => Some("\{err}")
+    } noraise {
+      _ => None
+    }
+    let ok = match (c.2, got) {
+      (None, None) => true
+      (Some(want), Some(g)) => g.contains(want)
+      _ => false
+    }
+    if !ok {
+      failed.push("\{c.0}: \{got.unwrap_or("通った")}")
+    }
+  }
+  assert_eq(failed, [])
+}
