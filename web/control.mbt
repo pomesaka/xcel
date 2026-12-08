@@ -574,7 +574,7 @@ fn send_step(
     if step_of_reply(api, reply) is Some(step) {
       on_step(step)
     }
-    app.notify(n => n.outcome(join_notes([note, Some(skipped_text(reply))])))
+    app.notify(n => n.outcome(join_notes([note, skipped_text(reply)])))
     load_input(app)
     if on_reply is Some(f) {
       f(reply)
@@ -700,14 +700,7 @@ fn revert_now(app : App, r : Revert) -> Unit {
         if next is Some(next) {
           push(Lines(next))
         }
-        // やり直した削除が今度は戻せない（その間に表などが掛かった）ことと、書き戻さなかったセルを、捨てた歩の知らせに足す
-        let blocked = if next is None { delete_blocked(last) } else { None }
-        // 戻せない削除（削除の返事）と書き戻さなかったセル（削除を戻した返事）は、1 つの返事で両方は立たない
-        app.notify(n => {
-          n.outcome(
-            join_notes([dropped_note, blocked, Some(restore_skipped_text(last))]),
-          )
-        })
+        app.notify(n => n.outcome(line_reply_note(dropped_note, last)))
       },
       fn() { list.push(step) },
       note?=dropped_note,
@@ -772,7 +765,7 @@ fn revert_fitted(
     // 値の返事の後に send_step が帯に出した知らせ（note と書かなかったセル）。高さの返事が通ると app.post が消すので、
     // 高さの返事の後に出し直し、高さが断られたら断りの文の前に足す。on_reply は on_step（高さを送る）の後、同じ返事の中で
     // 走るので、高さの返事より先に入る
-    let said : Ref[String?] = { val: None, }
+    let shown : Ref[String?] = { val: None, }
     send_step(
       app,
       SetApi,
@@ -783,17 +776,17 @@ fn revert_fitted(
           l.redo,
           fn(v, last) {
             push(attach(back, next_line_step(l, false, v, last)))
-            app.notify(n => n.outcome(said.val))
+            app.notify(n => n.outcome(shown.val))
           },
           fn() {
             push(back)
-            app.notify(n => n.outcome(join_notes([said.val, n.refusal])))
+            app.notify(n => n.outcome(join_notes([shown.val, n.refusal])))
           },
         )
       },
       fn() { keep(step) },
       note?,
-      on_reply=_ => said.val = app.notices.refusal,
+      on_reply=_ => shown.val = app.notices.refusal,
     )
   }
 }

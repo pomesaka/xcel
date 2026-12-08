@@ -2,3 +2,7 @@ import {
   "pomesaka/xcel/src/core",
   "pomesaka/xcel/src/view",
 }
+
+import {
+  "moonbitlang/core/random",
+} for "wbtest"

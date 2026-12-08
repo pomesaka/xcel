@@ -487,3 +487,74 @@ test "Edit: 確かめが 2 つ同時に走ったら、両方の返事まで編�
     msg="両方の返事の後は始める",
   )
 }
+
+///|
+test "Edit::holds_input: 打っていず、確かめを待っている間だけ、打った文字を捨てる" {
+  // (行, 状態, 捨てるか)
+  let cases : Array[(String, Edit, Bool)] = [
+    ("打っていず、確かめも待っていない", idle(), false),
+    ("打っていず、確かめを待っている", checking(), true),
+    (
+      "衝突の断りで戻り、確かめを待ちながら打っている",
+      typing(Bar, checks=1),
+      false,
+    ),
+  ]
+  for c in cases {
+    assert_eq(c.1.holds_input(), c.2, msg=c.0)
+  }
+}
+
+///|
+test "Edit::update_typing: 打っている間だけ出来事の関数を当てる" {
+  // (行, 前, 後)
+  let cases : Array[(String, Edit, Edit)] = [
+    ("打っている", typing(Bar), typing(Bar, held=true)),
+    ("打っていない", idle(), idle()),
+    ("確かめを待っている", checking(), checking()),
+  ]
+  for c in cases {
+    assert_eq(c.1.update_typing(t => t.pressed(true)), c.2, msg=c.0)
+  }
+}
+
+///|
+test "Edit: 確かめを伴う確定の数と返事の数が等しいときだけ、編集を始められる（乱数の並び）" {
+  let rng = @random.Rand::chacha8(seed=b"xcel-edit-checks-seed-32-bytes!!")
+  let b3 = @core.CellRef::parse("B3").unwrap()
+  for _ in 0..<200 {
+    let mut e = Edit::new()
+    // 走っている確かめの数（確かめを伴う確定で足し、返事で減らす）
+    let mut pending = 0
+    for _ in 0..<30 {
+      match rng.uint(limit=6) {
+        0 => {
+          let (next, step) = e.commit(
+            needs_check=true,
+            sheet="S",
+            at=b3,
+            text="x",
+          )
+          if step is Check(_) {
+            pending += 1
+          }
+          e = next
+        }
+        1 =>
+          if pending > 0 {
+            pending -= 1
+            e = e.answered()
+          }
+        2 => e = e.reopen(same_sheet=true).unwrap_or(e)
+        3 => e = e.ended()
+        4 => e = e.sheet_opened()
+        _ => e = e.typed(from_bar=rng.uint(limit=2) == 0, ready=true, text="a")
+      }
+      assert_eq(
+        e.start(keep=true, ready=true) is Some(_),
+        pending == 0,
+        msg="走っている確かめ \{pending}",
+      )
+    }
+  }
+}

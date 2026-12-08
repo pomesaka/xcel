@@ -94,9 +94,16 @@ fn Notices::replied(self : Notices, status : Int32) -> Notices {
 }
 
 ///|
-/// 空の文は「無し」として持つ（帯に空白だけを足さない）。
+/// 空の文は「無し」として持つ（帯に空白だけを足さない）。知らせを作る所はどれもここを通す。
 fn said(text : String?) -> String? {
   text.filter(t => t != "")
+}
+
+///|
+/// 帯に出す知らせを、空でないものだけ「。」でつなぐ。どれも無いか空なら None。
+/// 書いた側が足す知らせ（捨てた歩、入力規則を確かめられなかったこと）を先に、返事が決める知らせを後に並べる。
+fn join_notes(notes : Array[String?]) -> String? {
+  said(Some(notes.filter_map(said).join("。")))
 }
 
 ///|
