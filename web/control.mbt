@@ -538,7 +538,7 @@ fn send_fit(
       app.notify(n => {
         n.refused(
           "書いた文字に合わせて行の高さを変えられなかった（\{status}）: " +
-          str(field(reply, "error")).unwrap_or(text),
+          @view.error_of_reply(reply).unwrap_or(text),
         )
       })
     }
@@ -581,7 +581,7 @@ fn send_step(
     if status != 200 {
       let fail = api.fail_text(
         status,
-        str(field(reply, "error")).unwrap_or(text),
+        @view.error_of_reply(reply).unwrap_or(text),
       )
       // 書いた側が足す知らせ（捨てた歩など）は、断られても結果として残す
       app.notify(n => n.outcome(join_notes([note, Some(fail)])))
@@ -997,7 +997,7 @@ fn jump_to_edge(app : App, dir : @view.EdgeDir, wide : Bool) -> Unit {
       app.notify(n => {
         n.move_refused(
           "端へ動けなかった（\{status}）: " +
-          str(field(j, "error")).unwrap_or(body),
+          @view.error_of_reply(j).unwrap_or(body),
         )
       })
       return
@@ -1353,7 +1353,7 @@ fn send_lines(
       let reply = @json.parse(text) catch { _ => Json::null() }
       if status != 200 {
         let fail = "元に戻せなかった（\{status}）: " +
-          str(field(reply, "error")).unwrap_or(text)
+          @view.error_of_reply(reply).unwrap_or(text)
         // 書いた側が足す知らせ（捨てた歩など）は、断られても結果として残す
         app.notify(n => n.outcome(join_notes([note, Some(fail)])))
         on_fail()

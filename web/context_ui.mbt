@@ -316,7 +316,7 @@ fn sort_region(
       app.notify(n => {
         n.refused(
           "並べる範囲を決められなかった（\{status}）: " +
-          str(field(j, "error")).unwrap_or(body),
+          @view.error_of_reply(j).unwrap_or(body),
         )
       })
       return
@@ -352,7 +352,7 @@ fn post_line(
       app.notify(n => {
         n.refused(
           "\{what}を変えられなかった（\{status}）: " +
-          str(field(reply, "error")).unwrap_or(text),
+          @view.error_of_reply(reply).unwrap_or(text),
         )
       })
       return

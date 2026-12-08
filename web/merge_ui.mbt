@@ -105,7 +105,7 @@ fn merge_selection(app : App, op : @view.MergeOp) -> Unit {
           merge_fail_text(
             op,
             status,
-            str(field(reply, "error")).unwrap_or(text),
+            @view.error_of_reply(reply).unwrap_or(text),
             blocking,
           ),
         )

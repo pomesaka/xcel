@@ -357,7 +357,7 @@ fn SetResult::to_json(
 
 ///|
 fn error_json(message : String) -> Json {
-  { "error": Json::string(message) }
+  @view.ErrorReply::{ error: message, }.to_json()
 }
 
 ///|

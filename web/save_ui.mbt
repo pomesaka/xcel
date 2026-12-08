@@ -127,7 +127,7 @@ fn save_book(app : App) -> Unit {
 ///|
 /// 保存が断られたときの理由。サーバーの error を出す。返事が届かなかった（status が 0）か、読めない返事なら、そう書く。
 fn save_failure_text(status : Int32, j : Json) -> String {
-  match str(field(j, "error")) {
+  match @view.error_of_reply(j) {
     Some(e) => e
     None if status == 0 =>
       "xcel-serve から返事が無い。xcel-serve が動いているかを確かめ、もう一度保存する"

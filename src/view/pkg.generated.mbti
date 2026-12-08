@@ -74,6 +74,8 @@ pub fn entry_of_json(@json.Json) -> Result[Entry, String]
 
 pub fn entry_shown(@core.Workbook, @core.Sheet, @core.CellRef, Entry) -> String
 
+pub fn error_of_reply(@json.Json) -> String?
+
 pub fn escape_field(String) -> String
 
 pub fn fallback_text(@core.Value) -> String
@@ -434,6 +436,12 @@ pub(all) enum Entry {
   Value(@core.Value)
 }
 pub fn Entry::to_json(Self) -> @json.Json
+
+#derive(Eq, @debug.Debug)
+pub(all) struct ErrorReply {
+  error : String
+}
+pub fn ErrorReply::to_json(Self) -> @json.Json
 
 #derive(Eq, @debug.Debug)
 pub(all) struct FieldCell {

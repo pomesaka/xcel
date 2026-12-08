@@ -60,7 +60,7 @@ fn error_json(e : Error) -> String {
     UsageError(m) => m
     other => "\{other}"
   }
-  Json::object({ "error": Json::string(message) }).stringify()
+  @view.ErrorReply::{ error: message, }.to_json().stringify()
 }
 
 ///|

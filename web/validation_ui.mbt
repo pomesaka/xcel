@@ -186,7 +186,7 @@ fn Checked::of_reply(status : Int32, body : String) -> Checked {
     _ =>
       Unchecked(
         "入力規則を確かめられなかった: " +
-        str(field(j, "error")).unwrap_or("（\{status}）"),
+        @view.error_of_reply(j).unwrap_or("（\{status}）"),
       )
   }
 }

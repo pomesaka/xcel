@@ -514,7 +514,7 @@ fn send_size(
       app.notify(n => {
         n.refused(
           "\{what}を変えられなかった（\{status}）: " +
-          str(field(reply, "error")).unwrap_or(text),
+          @view.error_of_reply(reply).unwrap_or(text),
         )
       })
       reload_layout(app, sv.name)
