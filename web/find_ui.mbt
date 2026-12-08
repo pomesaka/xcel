@@ -156,6 +156,7 @@ fn with_hits(app : App, then : (SheetView) -> Unit) -> Unit {
     return
   }
   f.fetching = key
+  let mark = app.mark_open(sv)
   f.seq += 1
   let seq = f.seq
   f.busy = true
@@ -180,7 +181,7 @@ fn with_hits(app : App, then : (SheetView) -> Unit) -> Unit {
     f.key = key
     show_find(app)
     // 取っている間に別のシートを開いていたら、選ばない
-    guard app.sheet is Some(now) && now.name == sv.name else { return }
+    guard app.still_open(mark) is Some(now) else { return }
     for w in waiters {
       w(now)
     }

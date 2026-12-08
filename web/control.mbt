@@ -937,13 +937,11 @@ fn jump_to_edge(app : App, dir : @view.EdgeDir, wide : Bool) -> Unit {
   let from = if wide { app.sel.corner } else { app.sel.cursor }
   let query = [("name", sv.name), ("at", from.to_a1()), ("dir", dir.name())]
   let sel = app.sel
-  let seq = app.open.seq
+  let mark = app.mark_open(sv)
   app.edge_waiting = true
   fetch_text(@view.Route::Edge, query, app.token, fn(status, body) {
     app.edge_waiting = false
-    guard app.open.seq == seq &&
-      app.sheet is Some(now) &&
-      now.name == sv.name &&
+    guard app.still_open(mark) is Some(now) &&
       app.sel == sel &&
       !app.is_editing() else {
       app.queued_moves.clear()

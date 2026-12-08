@@ -104,10 +104,11 @@ fn paste_from_book(app : App, sv : SheetView, c : Clip, text : String) -> Unit {
       Some(v) => [("base", v.to_string())]
       None => []
     })
+  let mark = app.mark_open(sv)
   fetch_text(@view.Route::Range, query, app.token, fn(status, body) {
     let j = @json.parse(body) catch { _ => Json::null() }
     if c.version is Some(_) && (status == 409 || status == 400) {
-      guard app.sheet is Some(now) && now.name == sv.name else { return }
+      guard app.still_open(mark) is Some(now) else { return }
       // 知らせは書き込みの返事で帯を書き直すときに出す（先に出すと、返事が消す）
       let why = if status == 409 {
         "コピーした後に行か列がずれた"
@@ -129,7 +130,7 @@ fn paste_from_book(app : App, sv : SheetView, c : Clip, text : String) -> Unit {
       return
     }
     // 読んでいる間に別のシートを開いていたら、貼らない
-    guard app.sheet is Some(now) && now.name == sv.name else { return }
+    guard app.still_open(mark) is Some(now) else { return }
     paste_source(app, now, {
       origin: c.range.top_left(),
       rows: cells,
@@ -148,13 +149,14 @@ fn move_cut(app : App, sv : SheetView, c : Clip) -> Unit {
   // 切り取りは 1 回だけ貼れる。断られても点線は消す（もう一度切り取ってから貼る）
   app.clip = None
   schedule(app)
+  let mark = app.mark_open(sv)
   send_step(
     app,
     MoveApi,
     body.to_json(),
     fn(step) {
       app.history.wrote(step)
-      guard app.sheet is Some(now) && now.name == sv.name else { return }
+      guard app.still_open(mark) is Some(now) else { return }
       let next : Selection = {
         cursor: dest.top_left(),
         anchor: dest.top_left(),

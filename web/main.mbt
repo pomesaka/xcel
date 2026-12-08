@@ -148,6 +148,41 @@ priv struct SheetOpen {
 }
 
 ///|
+/// 返事を待つ前に取る、開いているシートの控え（SheetOpen::mark）。返事が届いたときに SheetOpen::still で、待つ間に
+/// 別のシートかブックを開いたか、今のシートの名前が変わったか（名前の変更は開き直さず、seq を上げない）を見分ける。
+priv struct OpenMark {
+  seq : Int32
+  sheet : String
+}
+
+///|
+/// sheet を開いている今の控え。
+fn SheetOpen::mark(self : SheetOpen, sheet : String) -> OpenMark {
+  { seq: self.seq, sheet, }
+}
+
+///|
+/// 控えを取ったときと同じシートを、開き直さずに開いたままか。now は今開いているシートの名前（無ければ None）。
+fn SheetOpen::still(self : SheetOpen, m : OpenMark, now : String?) -> Bool {
+  self.seq == m.seq && now == Some(m.sheet)
+}
+
+///|
+/// sv を開いている今の控え。
+fn App::mark_open(self : App, sv : SheetView) -> OpenMark {
+  self.open.mark(sv.name)
+}
+
+///|
+/// 控えを取ったときと同じシートを開いたままなら、そのシート。
+fn App::still_open(self : App, m : OpenMark) -> SheetView? {
+  match self.sheet {
+    Some(now) if self.open.still(m, Some(now.name)) => Some(now)
+    _ => None
+  }
+}
+
+///|
 fn SheetOpen::new() -> SheetOpen {
   { seq: 0, layout_seq: 0, opened_at: 0.0, in_flight: 0, measured: false, }
 }
