@@ -162,14 +162,11 @@ fn on_menu_item(app : App, act : String) -> Unit {
     (Cells(_), "cut" | "copy") => copy_selection(app, act == "cut") |> ignore
     (Cells(_), "paste") => {
       // 許可を聞いている間に、別のシートかブックを開くか、選び直していたら貼らない（⌘V は押したときの選択に貼る）
-      let seq = app.open.seq
+      let mark = app.mark_open(sv)
       let sel = app.sel
       clipboard_read(
         fn(html, text) {
-          guard app.open.seq == seq &&
-            app.sheet is Some(now) &&
-            now.name == sv.name &&
-            app.sel == sel else {
+          guard app.still_open(mark) is Some(_) && app.sel == sel else {
             return
           }
           paste_clipboard(app, html, text) |> ignore
@@ -301,12 +298,10 @@ fn sort_region(
   descending : Bool,
 ) -> Unit {
   let query = [("name", sv.name), ("at", at.to_a1())]
-  let seq = app.open.seq
+  let mark = app.mark_open(sv)
   fetch_text(@view.Route::Region, query, app.token, fn(status, body) {
     // 聞いている間に別のシートかブックを開いていたら、並べない
-    guard app.open.seq == seq && app.sheet is Some(now) && now.name == sv.name else {
-      return
-    }
+    guard app.still_open(mark) is Some(_) else { return }
     let j = @json.parse(body) catch { _ => Json::null() }
     guard status == 200 &&
       str(field(j, "range")) is Some(a1) &&

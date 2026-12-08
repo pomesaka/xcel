@@ -99,12 +99,12 @@ fn hover_note(app : App, sv : SheetView, x : Double, y : Double) -> Unit {
     (Some(a), _) => {
       app.note_hover = Some((a, None))
       let query = [("name", sv.name), ("at", a.to_a1())]
+      let mark = app.mark_open(sv)
       fetch_text(@view.Route::Cell, query, app.token, fn(status, body) {
         // 取っている間に別のセルへ移っていたら出さない
         guard app.note_hover is Some((now, None)) &&
           now == a &&
-          app.sheet is Some(cur) &&
-          cur.name == sv.name else {
+          app.still_open(mark) is Some(_) else {
           return
         }
         let j = @json.parse(body) catch { _ => Json::null() }

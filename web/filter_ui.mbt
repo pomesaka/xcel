@@ -132,12 +132,13 @@ fn press_filter_button(app : App, sv : SheetView, i : Int32) -> Unit {
           (f.range.end.row + 1).to_string(),
         ),
       ]
+      let mark = app.mark_open(sv)
       fetch_text(@view.Route::Range, query, app.token, fn(status, body) {
         let j = @json.parse(body) catch { _ => Json::null() }
         match (status, range_rows(j)) {
           (200, Some((_, texts))) =>
             // 取っている間にほかのシートを開いていたら開かない
-            if app.sheet is Some(now) && now.name == sv.name {
+            if app.still_open(mark) is Some(_) {
               open(texts.map(row => row.get(0).unwrap_or("")))
             }
           _ => {
@@ -299,18 +300,14 @@ fn toggle_filter(app : App) -> Unit {
       }
     Add(range) => add(range)
     AskRegion(r, c, within~) => {
-      let seq = app.open.seq
+      let mark = app.mark_open(sv)
       let query = [
         ("name", sv.name),
         ("at", @core.CellRef::{ row: r, col: c, }.to_a1()),
       ]
       fetch_text(@view.Route::Region, query, app.token, fn(status, body) {
         // 聞いている間に別のシートかブックを開いていたら、付けない
-        guard app.open.seq == seq &&
-          app.sheet is Some(now) &&
-          now.name == sv.name else {
-          return
-        }
+        guard app.still_open(mark) is Some(_) else { return }
         let j = @json.parse(body) catch { _ => Json::null() }
         let range = if status == 200 {
           filter_range_of_region(j, within?)
