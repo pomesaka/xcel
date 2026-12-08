@@ -390,6 +390,60 @@ python3 -I .claude/skills/verify/cells/save_flow.py     # 8 つの操作を当�
 - 掛からない編集で元の文字が残るか: `both.xlsx` に、結合にもフィルターにも掛からない `xcel set` か `insert-cells --sheet S K5 --shift down` だけを当てて保存し、`unzip -p <ブック> xl/worksheets/sheet1.xml | rg -o '<mergeCells.*?</mergeCells>|<autoFilter[^>]*/>|<autoFilter.*?</autoFilter>'` で取り出した文字を、元のブックから同じに取り出したものと `cmp` する
 - サーバーは起動したときに控えた PID だけを止める
 
+## 画面の口の URL と SSE を 2 つの版で比べる
+
+画面が送る URL（シート名と探す文字の逃がし方）、SSE の event ごとの画面の動き、コピーの点線の消え方を、直した版と `main` で同じ操作をして比べる。playwright-cli を使わず、Node の playwright で 1 本の流れとして流す。
+
+### 起動
+
+```sh
+mise exec -- which moon        # リポジトリの中で打ち、出たフォルダを PATH の先頭に足して、写した木ごとに次の 2 つ
+moon build --target js --release
+moon build --target native --release
+python3 -I .claude/skills/verify/make_special_book.py <スクラッチ>/work-<版>
+```
+
+- 版ごとの木は `jj file list --ignore-working-copy -r <rev>` と `jj file show --ignore-working-copy -r <rev> -- 'root-file:"<path>"'` で空のフォルダへ写し、`jj log --ignore-working-copy -r <rev> --no-graph -T commit_id > <写した先>/.exported-commit` で版を控える
+- `make_special_book.py` は `special.xlsx`（シート `A&B`、`売上 2024`、`q#%+`、`it's (1)!`、`😀 絵`、`Plain`。各シートの A1:A3 に `i*100+1..3`、B2 に `apple<i>`、A150 と AH1 に 2 つ目の塊の値、最小の styles.xml）と複製を作る。Excel は `\ / ? * [ ] :` をシート名に許さないので、`/` はシート名でなく探す文字で試す
+- サーバーは版ごとに別のポートで、ブックのフォルダから起こす: `(cd <スクラッチ>/work-<版> && exec env XCEL_PORT=<port> XCEL_WEB_JS=<スクラッチ>/<版>/_build/js/release/build/web/web.js <スクラッチ>/<版>/_build/native/release/build/cmd/xcel-serve/xcel-serve.exe special.xlsx) > <スクラッチ>/serve-<版>.log 2>&1 &` と `echo $!`。ログの 1 行目はトークン入りの URL なので `cat` しない
+- playwright-cli の同梱の playwright は、入っていない版の chromium（`chromium_headless_shell-1212`）を探して起動できない。流れは `~/Library/Caches/ms-playwright/chromium_headless_shell-1248/.../chrome-headless-shell` を `executablePath` に渡す（`XCEL_VERIFY_CHROME` で変えられる）。playwright は `npm root -g` の下の `@playwright/cli/node_modules/playwright` を読み、`XCEL_VERIFY_PLAYWRIGHT` で変えられる
+
+### 状態の確認
+
+```sh
+lsof -t -nP -iTCP:<port> -sTCP:LISTEN     # 起動したときの $! と同じ
+cat <スクラッチ>/<版>/.exported-commit      # 写した版（写すときに jj log -T commit_id で書いておく）
+```
+
+### 操作
+
+```sh
+node .claude/skills/verify/route/route_sse_flow.js <版の名前> <port> <スクラッチ>/work-<版> <スクラッチ>/<版>/_build/native/release/build/cmd/xcel/xcel.exe <スクラッチ>/out-<版>
+```
+
+- A: シートごとにタブ（`getByRole("tab", { name, exact: true })`）を押し、A1 を選んで `#input`、縦と横にスクロールして 2 つ目の塊、D1 に打つ、行の見出しの右クリックで `#line-menu [data-act=insert]` と `delete`、`q#%+` のタブの dblclick で `q#%+ r&n` に名前を変えて E1 に打つ、⌘F で `apple` と `w1&#+`、Ctrl+H で置換、`/api/set` で B5 に `x/y?z% #` を書いて `x/y?z%` と `/` を探す。書けたかは Node から `GET /api/cell?name=<encodeURIComponent したシート名>&at=…` の `input` で見る
+- B: `売上 2024` を開いたまま `xcel set`（見えている B1、見えていない A300）、`insert-rows`、`move`、`sort`、`POST /api/comments` と `xcel reply`、`xcel save` を打ち、`#notice-text`、`#agent-toggle` の `aria-label`、`#save .label`、`document.title`、`#comments-toggle`、その後に取り直した GET の数を記録する。同じ流れが Node で `/api/events` を聞き、event の名前と data も記録する
+- C: B6:C7 を ⌘C して F12 を押し、`#grid` の 6 行目の上の辺（`#scroller` の top + 22 + 100 から 9 画素の帯、B から C の幅）を、コピーの前と画素で比べる。点線があれば 160、無ければ 0。`xcel set`、`format`、別シートの `set`、`merge`、`col-width`、`hide-rows` では残り、`insert-rows`、`move`、`sort`、`add-sheet` で 0
+- D: 流れが `page.on("request")` で画面の要求を全部（トークンは `<TOKEN>` に伏せて）`result.json` の `requests` に書く
+
+### 証拠
+
+```sh
+jq -c '.steps[]' <スクラッチ>/out-<版>/result.json > <スクラッチ>/steps-<版>.txt     # 2 つの版を diff する
+jq -r '.requests[]' <スクラッチ>/out-<版>/result.json | sed -E 's/"client":"[^"]*"//' | sort > <スクラッチ>/req-<版>.sorted
+diff <スクラッチ>/req-main.sorted <スクラッチ>/req-<直した版>.sorted | rg '^[<>]' | sed -E 's/&(r|c|at)=[^&]*//g' | sort | uniq -c
+jq -r '.console[]' <スクラッチ>/out-<版>/result.json | rg -v willReadFrequently        # 空なら画面のエラーは無い
+```
+
+- 要求の並びは塊の返事の順で前後するので、並べ替えてから比べる。`client` は画面ごとの乱数なので消す
+- 画像は `<スクラッチ>/out-<版>/*.png`（A-1..5、A-rename、A-replace、A-find-slash、B-*、C-copied）
+
+### 片付け
+
+```sh
+kill <起動したときに控えた PID>
+```
+
 ## 外部の参照
 
 `[1]Sheet1!A1` のような外部のブックの参照（`xl/externalLinks/` の控えの値で読む）を変えたときに使う。

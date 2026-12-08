@@ -13,13 +13,13 @@ priv struct FindState {
   mut whole_cell : Bool
   mut hits : Array[FoundCell]
   mut truncated : Bool
-  /// hits を取ったときのシート、版、条件。同じなら取り直さない
-  mut key : String
+  /// hits を取ったときのシート、版、条件。同じなら取り直さない。取っていなければ None
+  mut key : FindKey?
   /// 遅れて届いた古い返事を捨てる番号
   mut seq : Int32
   mut busy : Bool
-  /// 取り直している条件（key と同じ形）。同じ条件の取り直しを 2 回送らない
-  mut fetching : String
+  /// 取り直している条件。同じ条件の取り直しを 2 回送らない
+  mut fetching : FindKey?
   /// 取り直しを待っている処理。取り直している間に条件か版が変わって取り直し直しても捨てず、
   /// 最後の返事で全部を呼ぶ（置換の後の「次へ」が、自分の書き込みの change で取り直した返事に負けないように）
   waiters : Array[(SheetView) -> Unit]
@@ -35,10 +35,10 @@ fn FindState::new() -> FindState {
     whole_cell: false,
     hits: [],
     truncated: false,
-    key: "",
+    key: None,
     seq: 0,
     busy: false,
-    fetching: "",
+    fetching: None,
     waiters: [],
   }
 }
@@ -62,16 +62,28 @@ fn find_query(app : App) -> @view.FindQuery? {
 }
 
 ///|
+/// 取った hits の鍵。sheet で、送る URL が url の検索を、版 version で取った。シートは URL にも入るが、
+/// 今のシートの hits かを見る find_count が URL を読まずに済むよう、別の欄で持つ。
+#derive(Eq)
+priv struct FindKey {
+  sheet : String
+  version : Int32
+  url : String
+}
+
+///|
+/// 検索の欄の横に出す数。hits が sheet で取ったものでなければ空。
+fn find_count(f : FindState, sheet : String, cursor : @core.CellRef) -> String {
+  guard f.key is Some(k) && k.sheet == sheet else { return "" }
+  find_count_text(f.hits.length(), f.truncated, replace_target(f.hits, cursor))
+}
+
+///|
 /// 面を描き直す。数の文は、選んでいるセルが何番目の合うセルかも出す。
 fn show_find(app : App) -> Unit {
   let f = app.find
   let count = match (app.sheet, find_query(app)) {
-    (Some(sv), Some(_)) if f.key.has_prefix(sv.name + "\u{0}") =>
-      find_count_text(
-        f.hits.length(),
-        f.truncated,
-        replace_target(f.hits, app.cursor()),
-      )
+    (Some(sv), Some(_)) => find_count(f, sv.name, app.cursor())
     _ => ""
   }
   render_find(
@@ -119,14 +131,14 @@ fn with_hits(app : App, then : (SheetView) -> Unit) -> Unit {
     drop_find_fetch(f)
     f.hits = []
     f.truncated = false
-    f.key = ""
+    f.key = None
     show_find(app)
     return
   }
   let query = [("name", sv.name)] + q.to_params()
   // 鍵は版と送る URL。URL は 1 度だけ組んで、そのまま送る
   let url = api_url(@view.Route::Find, Get, query)
-  let key = app.version.to_string() + "\u{0}" + url
+  let key = Some({ sheet: sv.name, version: app.version, url, })
   if f.key == key && !f.busy {
     then(sv)
     return
@@ -148,7 +160,7 @@ fn with_hits(app : App, then : (SheetView) -> Unit) -> Unit {
     let j = @json.parse(body) catch { _ => Json::null() }
     guard status == 200 && found_of_reply(j) is Some((hits, truncated)) else {
       f.hits = []
-      f.key = ""
+      f.key = None
       app.edit_error = "探せなかった（\{status}）: " +
         str(field(j, "error")).unwrap_or(body)
       show_errors(app)
