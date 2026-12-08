@@ -100,20 +100,6 @@ fn row_px(points : Double) -> Double {
 }
 
 ///|
-/// 列の綴り（0 → A、26 → AA）。
-fn col_letters(col : Int32) -> String {
-  let mut n = col + 1
-  let chars = []
-  while n > 0 {
-    let r = (n - 1) % 26
-    chars.push(Int32::unsafe_to_char(65 + r))
-    n = (n - 1) / 26
-  }
-  chars.rev_in_place()
-  String::from_array(chars)
-}
-
-///|
 /// 左揃えの文字が、右の空いたセルへはみ出して届く最後の列（含む）。収まるなら c。
 /// - need: 文字を描くのに要る幅（左右の余白を含む）
 /// - occupied: 文字があるか結合の一部で、はみ出しを止める列

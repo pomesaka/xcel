@@ -969,7 +969,7 @@ fn draw(app : App, sv : SheetView) -> Unit {
       if w > 0.0 {
         draw_text(
           ctx,
-          col_letters(c),
+          @core.col_to_letters(c),
           ox + sv.cols.start(c) + w / 2.0,
           gutter_h - 6.0,
           2,

@@ -41,13 +41,9 @@ test "描く範囲" {
 }
 
 ///|
-test "幅と高さと列の綴り" {
+test "幅と高さ" {
   assert_eq(col_px(8.43), 64.0)
   assert_eq(row_px(15.0), 20.0)
-  let cases = [(0, "A"), (25, "Z"), (26, "AA"), (701, "ZZ"), (702, "AAA")]
-  for c in cases {
-    assert_eq(col_letters(c.0), c.1)
-  }
 }
 
 ///|

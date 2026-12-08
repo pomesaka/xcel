@@ -136,7 +136,7 @@ fn select_clamped(
   let col = (j : Int32) => @cmp.minimum(j, sv.cols.count() - 1)
   select_range(app, row(r0), col(c0), row(r1), col(c1))
   if row(r1) != r1 || col(c1) != c1 {
-    app.move_error = "選ぶ範囲（\{address(r0, c0)}）がシートの端より先なので、シートの端を選んだ"
+    app.move_error = "選ぶ範囲（\{@core.CellRef::{ row: r0, col: c0 }.to_a1()}）がシートの端より先なので、シートの端を選んだ"
     show_errors(app)
   }
 }

@@ -99,7 +99,7 @@ fn hover_note(app : App, sv : SheetView, x : Double, y : Double) -> Unit {
       let url = "/api/cell?name=" +
         encode_component(sv.name) +
         "&at=" +
-        address(a.row, a.col)
+        a.to_a1()
       fetch_text(url, app.token, fn(status, body) {
         // 取っている間に別のセルへ移っていたら出さない
         guard app.note_hover is Some((now, None)) &&

@@ -300,7 +300,7 @@ fn toggle_filter(app : App) -> Unit {
       let url = "/api/region?name=" +
         encode_component(sv.name) +
         "&at=" +
-        address(r, c)
+        @core.CellRef::{ row: r, col: c, }.to_a1()
       fetch_text(url, app.token, fn(status, body) {
         // 聞いている間に別のシートかブックを開いていたら、付けない
         guard app.open_seq == seq &&

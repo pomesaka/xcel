@@ -319,7 +319,7 @@ fn load_format(app : App) -> Unit {
     "/api/cell?name=" +
     encode_component(sv.name) +
     "&at=" +
-    address(app.sel.cursor.row, app.sel.cursor.col),
+    app.sel.cursor.to_a1(),
     app.token,
     fn(status, body) {
       if seq != app.select_seq || status != 200 {

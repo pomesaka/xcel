@@ -2,12 +2,6 @@
 /// セルを選んで直す操作を DOM に当てる。キーから何をするかは edit.mbt の key_action が決める。
 
 ///|
-/// 番地（B3 など）。
-fn address(r : Int32, c : Int32) -> String {
-  col_letters(c) + (r + 1).to_string()
-}
-
-///|
 /// シート sv の範囲 m の番地。結合と、行か列を丸ごと選んだかを、sv の今の形で決める。
 fn sheet_address(sv : SheetView, m : Merge) -> String {
   range_address(sv.merges, m, sv.rows.count(), sv.cols.count())
@@ -94,14 +88,7 @@ fn draw_selection(app : App, sv : SheetView, vw : Double, vh : Double) -> Unit {
   }
   draw_fill_handle(app, sv)
   clip_end(app.ctx)
-  place_editor(
-    x,
-    y,
-    w,
-    h,
-    app.editing,
-    "セル " + address(app.sel.cursor.row, app.sel.cursor.col),
-  )
+  place_editor(x, y, w, h, app.editing, "セル " + app.sel.cursor.to_a1())
   // ▼ は格子の見える所（見出しと固定した行と列の外、画面の内）に収まるときだけ出す。DOM なので canvas の切り抜きが効かない
   let (ox, oy) = clip_origin(sv, app.sel.cursor.row, app.sel.cursor.col)
   let fits = x + w >= ox && y >= oy && x + w + dropdown_w <= vw && y + h <= vh
@@ -273,7 +260,7 @@ fn load_input(app : App) -> Unit {
   let url = "/api/cell?name=" +
     encode_component(sv.name) +
     "&at=" +
-    address(app.sel.cursor.row, app.sel.cursor.col)
+    app.sel.cursor.to_a1()
   fetch_text(url, app.token, fn(status, body) {
     if seq != app.select_seq {
       return
@@ -975,7 +962,7 @@ fn jump_to_edge(app : App, dir : @view.EdgeDir, wide : Bool) -> Unit {
   let url = "/api/edge?name=" +
     encode_component(sv.name) +
     "&at=" +
-    address(from.row, from.col) +
+    from.to_a1() +
     "&dir=" +
     dir.name()
   let sel = app.sel

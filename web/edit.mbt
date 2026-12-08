@@ -866,14 +866,15 @@ fn range_address(
 ) -> String {
   match (whole_lines(m, Rows, n_cols), whole_lines(m, Cols, n_rows)) {
     (Some((a, b)), None) => return "\{a + 1}:\{b + 1}"
-    (None, Some((a, b))) => return col_letters(a) + ":" + col_letters(b)
+    (None, Some((a, b))) =>
+      return @core.col_to_letters(a) + ":" + @core.col_to_letters(b)
     _ => ()
   }
-  let one = (m.r0 == m.r1 && m.c0 == m.c1) || merges.iter().any(x => x == m)
-  if one {
-    address(m.r0, m.c0)
+  // 1 つのセルの範囲は to_a1 が B3 の形にする。1 つの結合だけを左上の番地にする
+  if merges.iter().any(x => x == m) {
+    m.top_left().to_a1()
   } else {
-    address(m.r0, m.c0) + ":" + address(m.r1, m.c1)
+    core_range(m).to_a1()
   }
 }
 

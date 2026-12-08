@@ -301,7 +301,7 @@ fn sort_region(
   let url = "/api/region?name=" +
     encode_component(sv.name) +
     "&at=" +
-    address(at.row, at.col)
+    at.to_a1()
   let seq = app.open_seq
   fetch_text(url, app.token, fn(status, body) {
     // 聞いている間に別のシートかブックを開いていたら、並べない

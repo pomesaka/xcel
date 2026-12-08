@@ -75,7 +75,7 @@ fn select_all(app : App) -> Unit {
   let url = "/api/region?name=" +
     encode_component(sv.name) +
     "&at=" +
-    address(sel.cursor.row, sel.cursor.col)
+    sel.cursor.to_a1()
   fetch_text(url, app.token, fn(status, body) {
     app.select_all_asking = false
     guard app.open_seq == seq &&
