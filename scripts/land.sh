@@ -12,6 +12,25 @@ if [ -e .git ]; then
   echo "land: 既定のワークスペースでは動かさない。PM 用のワークスペース（pm-land）の scripts/land.sh を打つ" >&2
   exit 1
 fi
+# 同時に走らせない。3 つを同時に走らせ、ある land が main を、別の land が作った衝突のコミットへ動かした
+# （2026-12-08）。作業コピーの確かめより先に取る（走っている land の検査が書いた .mbti を、作業コピーの変更と
+# 取り違えて止まらないように）。ロックは、どのワークスペースからも同じ場所になるよう、リポジトリの .jj/repo に置く
+# （ほかのワークスペースの .jj/repo は、リポジトリの .jj/repo の絶対パスを書いたファイル）
+if [ -f .jj/repo ]; then
+  repo="$(cat .jj/repo)"
+else
+  repo="$(pwd)/.jj/repo"
+fi
+lock="$repo/land-lock"
+if ! mkdir "$lock" 2>/dev/null; then
+  echo "land: ほかの land.sh が走っている（$lock がある）。終わってから打つ。走っていないのに残っていれば rmdir する" >&2
+  exit 1
+fi
+cleanup() {
+  rmdir "$lock" 2>/dev/null || true
+  [ -z "${main_copy:-}" ] || rm -f "$main_copy"
+}
+trap cleanup EXIT
 # 作業コピー（@）に変更があれば止める。jj new は、作業コピーの変更を main から外れたコミットに置き去りにし、
 # 取り込みの後で気づけない（書きかけの文書も、壊れた作業コピーも）
 if [ -n "$(jj diff -r @ --name-only)" ]; then
@@ -26,11 +45,16 @@ if [ -z "$(jj log --no-graph -r "main..$rev" -T 'change_id.short()')" ]; then
 fi
 desc="$(jj log --no-graph -r "$rev" -T 'description.first_line()')"
 jj new main "$rev" -m "merge: $desc"
+# このマージと、作った時点の main を控える。main を動かす直前と、止めるときに使う
+merge="$(jj log --no-graph -r @ -T 'change_id')"
+main_at="$(jj log --no-graph -r main -T 'commit_id')"
+parents_want="$(jj log --no-graph -r "main | ($rev)" -T 'commit_id ++ "\n"' | sort)"
 # マージを作った後に止めるときは、ここを通す。マージを捨て、作業コピーを main に戻す。abandon だけだと @ が
 # main と rev を親にする空のマージに残り、作業コピーに rev のファイルが残る。rev が land.sh 自体を 0 バイトに
-# していれば、打ち直しは空のスクリプトを走らせ、何もせずに exit 0 で終わる
+# していれば、打ち直しは空のスクリプトを走らせ、何もせずに exit 0 で終わる。捨てるのは控えたマージで、@ では
+# ない（検査の間に @ が別のコミットに替わっていると、@ を捨ててもマージが見えるヘッドに残る）
 stop() {
-  jj abandon @ >&2
+  jj abandon "$merge" >&2
   jj new main >&2
   echo "land: $1" >&2
   exit 1
@@ -41,7 +65,6 @@ stop() {
 # 名前を変えて空にしたファイルは、jj が D と A の 2 行に分けるので拾わない（書き出しの誤りは名前を変えない）
 # 意図して空にするファイルの逃げ道は置かない。要らなくなったファイルは空にせずに消す（消すのは D で、ここで止まらない）
 main_copy="$(mktemp "${TMPDIR:-/tmp}/land-main.XXXXXX")"
-trap 'rm -f "$main_copy"' EXIT
 emptied="$(jj diff --from main --to @ --summary | while IFS= read -r line; do
   case "$line" in
     ("M "*) f="${line#M }" ;;
@@ -87,6 +110,22 @@ if changed src/url cmd/xcel cmd/xcel-serve; then
   if ! python3 -I scripts/channel-e2e.py >&2; then
     stop "チャネルの確かめ（scripts/channel-e2e.py）が通らなかったので main は動かしていない"
   fi
+fi
+# main を動かす直前に、動かす先（@）が、この land の作ったマージのままかを確かめる。同時の land はロックが
+# 防ぐが、ロックを通らない jj（検査の中の jj、手で打った jj）で作業コピーか main が動くと、衝突のコミットや
+# 空のコミットへ main を動かしてしまう。マージは change_id で比べる（検査の moon info が .mbti を書き換えて
+# 中身が変わるのは通す）
+if [ "$(jj log --no-graph -r @ -T 'conflict')" = "true" ]; then
+  stop "main を動かす先（@）が衝突している。検査の間に作業コピーが変わったので止める"
+fi
+if [ "$(jj log --no-graph -r @ -T 'change_id')" != "$merge" ]; then
+  stop "main を動かす先（@）がこの land のマージでない。検査の間に作業コピーが変わったので止める"
+fi
+if [ "$(jj log --no-graph -r main -T 'commit_id')" != "$main_at" ]; then
+  stop "検査の間に main が動いたので止める。打ち直す"
+fi
+if [ "$(jj log --no-graph -r 'parents(@)' -T 'commit_id ++ "\n"' | sort)" != "$parents_want" ]; then
+  stop "main を動かす先（@）の親が、main と $rev でない。検査の間に作業コピーが変わったので止める"
 fi
 # 検査で .mbti が変わったら、マージのコミットに含める
 jj bookmark set main -r @
