@@ -248,19 +248,39 @@ sample_hidden() {
   sample hidden excepted cmd/xcel-serve/x.mbt '  @calc.Calc::set_auto_filter(calc, name, f)'
 }
 
-# 版を上げる SSE の event は change_event（cmd/xcel-serve/edit.mbt）だけで組む。画面は data の client でほかの書き手の
-# 変更を光らせるので、event: を直に組むと、その種類だけ光らない。直に組んでよいのは版を上げない event だけ
+# SSE の event の名前と文は SseEvent（src/view/route.mbt）が持ち、SseEvent::frame で組む。event: を直に組むと、
+# 画面が SseEvent::parse で読めない名前を送っても型検査は通る。版を上げる event は change_event が frame を呼ぶ。
+# 直に組んでよいのは、SseEvent に無い、つないだ直後の hello と、チャネルへ届ける feedback だけ。名前を連結で組む
+# 書き方も止めるため、"event: の字面で拾う
 rule_event() {
-  rule '版を上げる event は change_event で組む（data に書いた画面の client を付ける）' \
-    '"event: (hello|saved|comment|feedback)\\n' \
-    -e '"event: [a-z]+\\n' cmd/xcel-serve
+  rule '画面の /api/events に流す event は SseEvent に足して SseEvent::frame（src/view/route.mbt）で組む。版を上げるものは change_event で組む。つないだ直後とチャネルの流れの event だけは、lint.sh の rule_event の除く型に足す' \
+    '"event: (hello|feedback)\\n' \
+    -e '"event: ' cmd/xcel-serve
 }
 sample_event() {
   sample event bad cmd/xcel-serve/x.mbt '  "event: moved\n"'
-  sample event excepted cmd/xcel-serve/x.mbt '  "event: saved\n"'
+  sample event bad cmd/xcel-serve/x.mbt '  "event: saved\n"'
+  sample event bad cmd/xcel-serve/x.mbt '  "event: comment\n"'
+  sample event bad cmd/xcel-serve/x.mbt '  "event: agent-seen\n"'
+  sample event bad cmd/xcel-serve/x.mbt '  "event: " + name + "\n"'
   sample event excepted cmd/xcel-serve/x.mbt '  "event: hello\n"'
-  sample event excepted cmd/xcel-serve/x.mbt '  "event: comment\n"'
   sample event excepted cmd/xcel-serve/x.mbt '  "event: feedback\n"'
+  sample event good cmd/xcel-serve/x.mbt '  @view.SseEvent::Saved.frame(data)'
+}
+
+# 口の path は Route（src/view/route.mbt）だけが持つ。CLI、サーバー、画面が "/api/…" を直に書くと、口の名前を変えた
+# ときに片方だけが古い path を呼び、型検査は通る
+rule_api() {
+  rule '口の path は @view.Route（src/view/route.mbt）で書く。"/api/…" を直に書かない' \
+    '^src/view/route\.mbt:' \
+    -e '"/api/' src cmd web
+}
+sample_api() {
+  sample api bad web/x.mbt '  let url = "/api/cell?name=" + name'
+  sample api bad cmd/xcel/x.mbt '  post(port, "/api/set", body)'
+  sample api bad cmd/xcel-serve/x.mbt '    ("POST", "/api/sort") => sort(req)'
+  sample api excepted src/view/route.mbt '    Cell => "/api/cell"'
+  sample api good web/x.mbt '  fetch_text(@view.Route::Cell, query, app.token, done)'
 }
 
 # RowWriter はファイルを読む間だけ使う（作った後に行を消すと、シートから外れた行に書く）

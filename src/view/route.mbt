@@ -2,7 +2,7 @@
 /// xcel-serve の口（HTTP のメソッドと path）と、版を上げる SSE の event の種類。サーバーが受ける口、CLI と画面が送る先、
 /// 画面が聞く event の名前を、ここだけで決める。口の path の文字を書くのは Route::path だけ、event の名前を書くのは
 /// ChangeKind::event_name と SseEvent::name だけにする。
-/// FIXME: scripts/lint.sh に、このファイルの外の `"/api/` を止める規則を足し、SSE の event の規則を SseEvent::frame に合わせる
+/// ほかのファイルに `"/api/` と `"event: ` を書かないことは、scripts/lint.sh の rule_api と rule_event が止める。
 
 ///|
 /// 口のメソッド。
