@@ -70,12 +70,12 @@ fn select_all(app : App) -> Unit {
     return
   }
   app.select_all_asking = true
-  let seq = app.open_seq
+  let seq = app.open.seq
   let sel = app.sel
   let query = [("name", sv.name), ("at", sel.cursor.to_a1())]
   fetch_text(@view.Route::Region, query, app.token, fn(status, body) {
     app.select_all_asking = false
-    guard app.open_seq == seq &&
+    guard app.open.seq == seq &&
       app.sheet is Some(now) &&
       now.name == sv.name &&
       app.sel == sel else {

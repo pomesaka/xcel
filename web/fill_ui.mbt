@@ -232,10 +232,10 @@ fn autofill(app : App, sv : SheetView) -> Unit {
   let src = app.range(sv)
   let query = [("name", sv.name), ("range", merge_a1(src))]
   let sel = app.sel
-  let seq = app.open_seq
+  let seq = app.open.seq
   fetch_text(@view.Route::FillDown, query, app.token, fn(status, body) {
     // 聞いている間に選び直す、別のシートを開く、打ち始める、ハンドルを掴むのどれかをしたら書かない
-    guard app.open_seq == seq &&
+    guard app.open.seq == seq &&
       app.sel == sel &&
       !app.is_editing() &&
       app.filling is None else {
