@@ -115,8 +115,8 @@ fn cancel_fill(app : App) -> Bool {
 }
 
 ///|
-/// 掴んだまま (r, c) のセルへ動かした。
-/// FIXME: 格子の端の外へ引いてもスクロールしないので、見えている所より先へは引けない（Excel はスクロールする）
+/// 掴んだまま (r, c) のセルへ動かした。格子の端の外へ引くと、選択のドラッグと同じく drag_tick（control.mbt）が
+/// 格子をスクロールし、引いた先を見えている端のセルへ動かし続ける（Excel と同じく、見えている所より先へ引ける）。
 fn drag_fill(app : App, f : Filling, r : Int32, c : Int32) -> Unit {
   f.target = fill_target(f.src, r, c)
   schedule(app)

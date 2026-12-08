@@ -312,7 +312,7 @@ fn show_cursor(app : App) -> Unit {
 fn end_edit(app : App) -> Unit {
   // 衝突の札は clear_clash が消すので、Idle にする前に控える
   let clash = app.typing().bind(t => t.clash)
-  app.edit = Idle
+  app.edit = app.edit.ended()
   set_input_text("")
   set_bar_text(app.cell.input())
   // 数式バーを書いた後に取り直す（取り直しの返事が数式バーを今の中身にする）

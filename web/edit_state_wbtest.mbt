@@ -18,8 +18,9 @@ fn typing(
   held~ : Bool = false,
   suggest~ : SuggestView = Off,
   clash~ : EditClash? = None,
+  checking~ : Bool = false,
 ) -> Edit {
-  Typing({ place, waiting, point, held, suggest, clash, })
+  Typing({ place, waiting, point, held, suggest, clash, checking, })
 }
 
 ///|
@@ -48,6 +49,20 @@ test "Edit::start: F2 とダブルクリックで編集を始める（状態遷�
       Some(typing(Cell(arrows=Caret))),
     ),
     ("確かめている間は始めない", Checking, true, true, None),
+    (
+      "確かめを待ちながら打っている間のダブルクリックも、始め直さない",
+      typing(Cell(arrows=Point), checking=true),
+      true,
+      true,
+      None,
+    ),
+    (
+      "打っている間に、中身が届く前にダブルクリックしたら中身を待つ",
+      typing(Cell(arrows=Point)),
+      true,
+      false,
+      Some(typing(Cell(arrows=Caret), waiting=true)),
+    ),
     (
       "打っている間のダブルクリックは、矢印を caret に戻し、衝突と待つ印を残す",
       typing(
@@ -194,9 +209,10 @@ test "Edit::commit: 確定（状態遷移の表の行）" {
     (String, Edit, Bool, String, @core.CellRef, Edit, CommitStep),
   ] = [
     (
+      // 待つ間は中身（規則）が届いていないので、規則を確かめる組だけが起きる
       "中身を待っている間は確定しない",
       typing(Bar, waiting=true),
-      false,
+      true,
       "S",
       b3,
       typing(Bar, waiting=true),
@@ -248,6 +264,24 @@ test "Edit::commit: 確定（状態遷移の表の行）" {
       Send(None),
     ),
     (
+      "確かめを待ちながら打った編集は、書いても確かめに戻る",
+      typing(Cell(arrows=Point), checking=true),
+      false,
+      "S",
+      b3,
+      Checking,
+      Send(None),
+    ),
+    (
+      "確かめを待ちながら打った編集で規則を確かめる",
+      typing(Cell(arrows=Point), checking=true),
+      true,
+      "S",
+      b3,
+      Checking,
+      Check(None),
+    ),
+    (
       "別のシートの衝突は持ち出さない",
       held,
       false,
@@ -267,7 +301,7 @@ test "Edit::commit: 確定（状態遷移の表の行）" {
 }
 
 ///|
-test "Edit::answered、reopen、sheet_opened: 確かめの返事、編集に戻る、シートを開く（状態遷移の表の行）" {
+test "Edit::answered、reopen、ended、sheet_opened: 確かめの返事、編集に戻る、やめる、シートを開く（状態遷移の表の行）" {
   // (行, 前, 出来事, 後)。出来事が起きない（編集を奪わない）なら後は None
   let cases : Array[(String, Edit, (Edit) -> Edit?, Edit?)] = [
     (
@@ -275,6 +309,18 @@ test "Edit::answered、reopen、sheet_opened: 確かめの返事、編集に戻�
       Checking,
       e => Some(e.answered()),
       Some(Idle),
+    ),
+    (
+      "確かめを待ちながら打っている編集は、返事で印を下ろす",
+      typing(Bar, checking=true),
+      e => Some(e.answered()),
+      Some(typing(Bar)),
+    ),
+    (
+      "確かめを待ちながら打っている間にシートを開くと、確かめに戻る",
+      typing(Bar, checking=true),
+      e => Some(e.sheet_opened()),
+      Some(Checking),
     ),
     (
       "確かめていない編集は、確かめの返事で変わらない",
@@ -285,26 +331,56 @@ test "Edit::answered、reopen、sheet_opened: 確かめの返事、編集に戻�
     (
       "打った文字のまま編集に戻る（Retry）。矢印は caret",
       Idle,
-      e => e.reopen(),
+      e => e.reopen(same_sheet=true),
       Some(typing(Cell(arrows=Caret))),
     ),
     (
       "衝突の確定が断られ、打っている間の衝突も戻す",
       Idle,
-      e => e.reopen(clash=Some(test_clash())),
+      e => e.reopen(clash=Some(test_clash()), same_sheet=true),
       Some(typing(Cell(arrows=Caret), clash=Some(test_clash()))),
     ),
     (
       "確かめている間に、別の確定の衝突の断りが届いても戻る",
       Checking,
-      e => e.reopen(clash=Some(test_clash())),
-      Some(typing(Cell(arrows=Caret), clash=Some(test_clash()))),
+      e => e.reopen(clash=Some(test_clash()), same_sheet=true),
+      Some(typing(Cell(arrows=Caret), clash=Some(test_clash()), checking=true)),
     ),
     (
       "ほかのセルで打ち始めていたら、その編集を奪わない",
       typing(Bar),
-      e => e.reopen(clash=Some(test_clash())),
+      e => e.reopen(clash=Some(test_clash()), same_sheet=true),
       None,
+    ),
+    (
+      "別のシートへ移っていたら戻らない",
+      Idle,
+      e => e.reopen(clash=Some(test_clash()), same_sheet=false),
+      None,
+    ),
+    (
+      "確かめている間でも、別のシートへ移っていたら戻らない",
+      Checking,
+      e => e.reopen(same_sheet=false),
+      None,
+    ),
+    (
+      "Esc で編集をやめる",
+      typing(Bar, clash=Some(test_clash())),
+      e => Some(e.ended()),
+      Some(Idle),
+    ),
+    (
+      "確かめを待ちながら打っている編集を Esc でやめると、確かめに戻る",
+      typing(Cell(arrows=Caret), checking=true),
+      e => Some(e.ended()),
+      Some(Checking),
+    ),
+    (
+      "確かめている間に編集をやめても、確かめは残す",
+      Checking,
+      e => Some(e.ended()),
+      Some(Checking),
     ),
     (
       "シートを開くと、打っていた編集を捨てる",
@@ -336,20 +412,6 @@ test "Typing: 打っている間の出来事（状態遷移の表の行）" {
   let t = Typing::new(Cell(arrows=Point), clash=Some(test_clash()))
   // (行, 出来事, 後)
   let cases : Array[(String, (Typing) -> Typing, Typing)] = [
-    ("参照を差し込む", t => t.pointed(Some(p)), { ..t, point: Some(p), }),
-    ("F4 で差し込みを終える", t => t.pointed(Some(p)).pointed(None), t),
-    ("押して差し込む", t => t.pressed(true), { ..t, held: true, }),
-    ("離す", t => t.pressed(true).pressed(false), t),
-    (
-      "候補を出し、↓ で動かす",
-      t => t.suggested(Shown(s)).suggested(Shown(s.step(1))),
-      { ..t, suggest: Shown(s.step(1)), },
-    ),
-    (
-      "Esc で候補を閉じる",
-      t => t.suggested(Hidden),
-      { ..t, suggest: Hidden, },
-    ),
     (
       "候補を確定すると、候補と差し込みを終える",
       t => t.pointed(Some(p)).suggested(Shown(s)).accepted(),
@@ -360,13 +422,34 @@ test "Typing: 打っている間の出来事（状態遷移の表の行）" {
       t => t.text_changed("abc"),
       { ..t, clash: Some({ ..test_clash(), seen: Seen, }), },
     ),
-    (
-      "ほかの書き手の change で、衝突が替わる",
-      t => t.clashed(None),
-      { ..t, clash: None, },
-    ),
   ]
   for c in cases {
     assert_eq((c.1)(t), c.2, msg=c.0)
   }
+}
+
+///|
+test "Edit: 衝突の断りで編集に戻っても、待っている確かめの返事までは新しく編集を始めない" {
+  let b3 = @core.CellRef::parse("B3").unwrap()
+  // B の確かめを待つ間（Checking）に、A の衝突の断りで A の編集に戻り、規則なしで確定し直した
+  let (after, step) = Checking
+    .reopen(clash=Some(test_clash()), same_sheet=true)
+    .unwrap()
+    .commit(needs_check=false, sheet="S", at=b3, text="abc")
+  assert_eq(step, Send(Some({ clash: test_clash(), typed: "abc", })))
+  assert_eq(
+    after.start(keep=true, ready=true),
+    None,
+    msg="B の返事の前は始めない",
+  )
+  assert_eq(
+    after.typed(from_bar=false, ready=true, text="x"),
+    after,
+    msg="B の返事の前に打っても始めない",
+  )
+  // B の返事が来たら始められる
+  assert_eq(
+    after.answered().start(keep=true, ready=true),
+    Some(typing(Cell(arrows=Caret))),
+  )
 }

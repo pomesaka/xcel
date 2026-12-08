@@ -227,11 +227,8 @@ fn resume_edit(
   text : String,
   clash~ : EditClash? = None,
 ) -> Bool {
-  guard app.sheet is Some(sv) &&
-    sv.name == sheet &&
-    app.edit.reopen(clash~) is Some(next) else {
-    return false
-  }
+  let same_sheet = app.sheet is Some(sv) && sv.name == sheet
+  guard app.edit.reopen(clash~, same_sheet~) is Some(next) else { return false }
   select_cell(app, at)
   app.edit = next
   set_input_text(text)
