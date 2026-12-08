@@ -1331,7 +1331,8 @@ fn show_range_address(app : App) -> Unit {
 ///|
 /// 開いているシートの形を取り直す。name が今のシートでなければ何もしない（SheetOpen::begin_reload）。
 /// 作り直した SheetView は塊を持たないので、次に描くときに見える塊を取り直す。
-/// 選んでいるセル、スクロール、編集はそのまま残す。after は形を入れた後、番地の欄を出し直す前に呼ぶ。
+/// スクロールと編集はそのまま残す。選んでいる範囲は番地を残し、格子はその範囲と打つ先まで覆う。丸ごと選んだ行と列は
+/// 新しい格子の端に付いていく（Selection::needs と reshaped）。after は形を入れた後、番地の欄を出し直す前に呼ぶ。
 /// 書いたセルで値のある範囲が広がり、格子の端が近づいたとき、行と列の編集の後、つなぎ直した後に使う。
 fn reload_layout(
   app : App,
@@ -1356,7 +1357,26 @@ fn reload_layout(
       show_range_address(app)
       return
     }
-    let sv = SheetView::from_json(j, reach=app.reach_of(name))
+    // 選んでいる範囲が格子の外を指さないよう、格子はその範囲まで覆い、丸ごと選んだ行と列は新しい端に付いていく
+    let old = app.sheet
+    let need = match old {
+      Some(o) => app.sel.needs(o.merges, o.rows.count(), o.cols.count())
+      None => { row: 0, col: 0, }
+    }
+    let reach = app.reach_of(name)
+    let sv = SheetView::from_json(j, reach={
+      row: @cmp.maximum(reach.row, need.row),
+      col: @cmp.maximum(reach.col, need.col),
+    })
+    if old is Some(o) {
+      app.sel = app.sel.reshaped(
+        o.merges,
+        o.rows.count(),
+        o.cols.count(),
+        sv.rows.count(),
+        sv.cols.count(),
+      )
+    }
     app.sheet = Some(sv)
     set_spacer(gutter_w + sv.cols.total(), gutter_h + sv.rows.total())
     if after is Some(f) {

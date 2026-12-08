@@ -44,6 +44,16 @@ fn Popup::line_picked(self : Popup) -> (OpenMenu, Popup)? {
 }
 
 ///|
+/// 格子を押した。▼ の値を待っていたらやめる（届いても開かない）。開いているメニューは DOM が外の押しで閉じ、
+/// その知らせ（on_close、cancel）で閉じるので、ここでは変えない。
+fn Popup::grid_pressed(self : Popup) -> Popup {
+  match self {
+    FilterLoading(_) => Closed
+    p => p
+  }
+}
+
+///|
 /// 右クリックのメニューの DOM が、項目を押さずに閉じた。ほかの状態は変えない。
 fn Popup::line_dismissed(self : Popup) -> Popup {
   match self {
