@@ -86,7 +86,7 @@ fn note_saved(app : App, j : Json) -> Unit {
 ///|
 /// 保存する（ボタンか ⌘S）。打っている途中と、保存していない変更が無いときは送らない。
 fn save_book(app : App) -> Unit {
-  if app.editing {
+  if app.is_editing() {
     app.edit_error = "打っている途中は保存しない。Enter で確定してから保存する"
     show_errors(app)
     return

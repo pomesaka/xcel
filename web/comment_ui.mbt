@@ -399,7 +399,7 @@ fn comment_action(app : App, kind : String, arg : String) -> Unit {
 fn open_compose_here(app : App, draft : String) -> Unit {
   let p = app.comments
   // 編集中は受けない（打っている途中の文を確定するか捨てるかを、コメントの操作で決めない）
-  if app.editing || p.sending is Some(NewComment) {
+  if app.is_editing() || p.sending is Some(NewComment) {
     return
   }
   guard comment_around(app) is Some(around) else { return }

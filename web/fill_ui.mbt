@@ -27,7 +27,7 @@ fn fill_handle_at(sv : SheetView, m : Merge) -> (Double, Double) {
 /// ハンドルを出す位置。編集中と、角が見えない所（固定した行か列の下、見出しの上）にあるときは None。
 /// 描くのも押せるのもこの位置だけにする（隠れたハンドルを押せると、固定した側のセルを選べなくなる）。
 fn visible_handle(app : App, sv : SheetView) -> (Double, Double)? {
-  if app.editing {
+  if app.is_editing() {
     return None
   }
   let m = app.range(sv)
@@ -237,7 +237,7 @@ fn autofill(app : App, sv : SheetView) -> Unit {
     // 聞いている間に選び直す、別のシートを開く、打ち始める、ハンドルを掴むのどれかをしたら書かない
     guard app.open_seq == seq &&
       app.sel == sel &&
-      !app.editing &&
+      !app.is_editing() &&
       app.filling is None else {
       return
     }

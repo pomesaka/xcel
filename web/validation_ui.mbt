@@ -240,7 +240,7 @@ fn resume_edit(
 /// 編集中に選ぶと、続く確定が選んだ値を打っていた文字で上書きするので、編集中は出さない。
 fn App::dropdown_choices(self : App) -> Array[Choice]? {
   match self.rule {
-    Some({ choices: Some(cs), }) if !self.editing => Some(cs)
+    Some({ choices: Some(cs), }) if !self.is_editing() => Some(cs)
     _ => None
   }
 }

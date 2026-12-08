@@ -144,7 +144,7 @@ fn suggest_json(s : Suggest?, hint : Array[(String, Bool)]) -> Json {
 ///|
 /// 描くたびに、候補とヒントの面を今の文字と caret に合わせる。編集していなければ閉じる。
 fn paint_suggest(app : App) -> Unit {
-  if !app.editing {
+  if !app.is_editing() {
     app.suggest = None
     show_suggest("null")
     return

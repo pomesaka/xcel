@@ -88,7 +88,7 @@ fn draw_selection(app : App, sv : SheetView, vw : Double, vh : Double) -> Unit {
   }
   draw_fill_handle(app, sv)
   clip_end(app.ctx)
-  place_editor(x, y, w, h, app.editing, "セル " + app.sel.cursor.to_a1())
+  place_editor(x, y, w, h, app.is_editing(), "セル " + app.sel.cursor.to_a1())
   // ▼ は格子の見える所（見出しと固定した行と列の外、画面の内）に収まるときだけ出す。DOM なので canvas の切り抜きが効かない
   let (ox, oy) = clip_origin(sv, app.sel.cursor.row, app.sel.cursor.col)
   let fits = x + w >= ox && y >= oy && x + w + dropdown_w <= vw && y + h <= vh
@@ -239,7 +239,7 @@ fn load_input(app : App) -> Unit {
   app.format_now = None
   app.rule = None
   app.rule_stale = false
-  if !app.editing {
+  if !app.is_editing() {
     set_bar_text("")
   }
   set_google_source("")
@@ -283,7 +283,7 @@ fn load_input(app : App) -> Unit {
       } else {
         caret_to_end()
       }
-    } else if !app.editing {
+    } else if !app.is_editing() {
       set_bar_text(app.input)
     }
     // ⌘-クリックで選んだセルのリンクを開く。ブックの中の行き先は選び直すので、このセルの中身を出し終えてから
@@ -787,17 +787,17 @@ fn on_key(
     return true
   }
   // 関数の名前の候補を出している間は、↑↓、Tab、Esc を候補に使う
-  if app.editing && !cmd && !shift && suggest_key(app, key) {
+  if app.is_editing() && !cmd && !shift && suggest_key(app, key) {
     return true
   }
   // 式を打っている途中の矢印と F4 は、参照の差し込みと $ の切り替えに使う（差し込めない位置なら caret を動かす）
-  if app.editing && !cmd && point_key(app, sv, key, shift) {
+  if app.is_editing() && !cmd && point_key(app, sv, key, shift) {
     return true
   }
-  let action = key_action(key, shift, cmd, app.editing, alt~)
+  let action = key_action(key, shift, cmd, app.is_editing(), alt~)
   // 編集していない数式バーのキーはブラウザに任せる（Tab で格子へ出る。セルは動かさない）。
   // ⌘B、⌘F、⌘S は、どこからでも効く
-  if from_bar && !app.editing && !(action is (Bold | Find(_) | Save)) {
+  if from_bar && !app.is_editing() && !(action is (Bold | Find(_) | Save)) {
     return false
   }
   match action {
@@ -954,7 +954,7 @@ fn jump_to_edge(app : App, dir : @view.EdgeDir, wide : Bool) -> Unit {
       app.sheet is Some(now) &&
       now.name == sv.name &&
       app.sel == sel &&
-      !app.editing else {
+      !app.is_editing() else {
       app.queued_moves.clear()
       return
     }
@@ -989,14 +989,14 @@ fn jump_to_edge(app : App, dir : @view.EdgeDir, wide : Bool) -> Unit {
 /// 数式バーは focus しただけでは編集にしない（Tab で通り抜けたときに、確定して選んだセルを動かさないため）。
 fn on_input(app : App, from_bar : Bool) -> Unit {
   // 前に打った値を確かめている間は、打った文字を捨てる（start_edit と同じ理由）
-  if app.checking && !app.editing {
+  if app.checking && !app.is_editing() {
     set_input_text("")
     return
   }
   // 打った文字で、差し込んでいた参照は終わる（続けて矢印を押すと、caret を動かすか新しく差し込む）
   app.point = None
   app.suggest_hidden = false
-  if !app.editing {
+  if !app.is_editing() {
     app.editing = true
     app.point_keys = !from_bar
     // セルに打つのは中身を置き換える。数式バーに打つのは中身を直すので、届いていなければ届いた中身の後ろへ足す
@@ -1126,7 +1126,7 @@ fn on_pointer(app : App, x : Double, y : Double, kind : PointerKind) -> Unit {
   }
   if kind is Double &&
     border is None &&
-    !app.editing &&
+    !app.is_editing() &&
     on_fill_handle(app, sv, x, y) {
     autofill(app, sv)
     return
@@ -1152,9 +1152,9 @@ fn on_pointer(app : App, x : Double, y : Double, kind : PointerKind) -> Unit {
       return
     }
     (Press | ShiftPress, Some((axis, i))) => {
-      if app.editing {
+      if app.is_editing() {
         commit(app, 0, 0)
-        if app.editing {
+        if app.is_editing() {
           return
         }
       }
@@ -1163,7 +1163,7 @@ fn on_pointer(app : App, x : Double, y : Double, kind : PointerKind) -> Unit {
     }
     (Double, Some((axis, i))) => {
       // 最初の押しで編集を確定しているが、確定を待っている間（中身が届く前）は大きさを変えない
-      if app.editing {
+      if app.is_editing() {
         return
       }
       fit_line(app, sv, axis, i)
@@ -1173,9 +1173,9 @@ fn on_pointer(app : App, x : Double, y : Double, kind : PointerKind) -> Unit {
   }
   // 左上の角（行と列の見出しが交わる所）を押すと、シートの全部を選ぶ（Excel と同じ）
   if kind is (Press | ShiftPress) && x < gutter_w && y < gutter_h {
-    if app.editing {
+    if app.is_editing() {
       commit(app, 0, 0)
-      if app.editing {
+      if app.is_editing() {
         return
       }
     }
@@ -1184,9 +1184,9 @@ fn on_pointer(app : App, x : Double, y : Double, kind : PointerKind) -> Unit {
   }
   // 行か列の見出しを押すと丸ごと選び、Shift を押しながらかドラッグで広げる（Excel と同じ）
   if kind is (Press | ShiftPress) && header_at(sv, x, y) is Some((axis, i)) {
-    if app.editing {
+    if app.is_editing() {
       commit(app, 0, 0)
-      if app.editing {
+      if app.is_editing() {
         return
       }
     }
@@ -1205,14 +1205,14 @@ fn on_pointer(app : App, x : Double, y : Double, kind : PointerKind) -> Unit {
       match kind {
         Double => {
           // 式に参照を差し込んだ押しの 2 回目は、打っている式を中身で上書きしない
-          if !(app.editing && app.point is Some(_)) {
+          if !(app.is_editing() && app.point is Some(_)) {
             start_edit(app, true)
           }
           return
         }
         // 編集中は、差し込んでいる参照の範囲を広げる（Shift か、押して差し込んだままのドラッグ）
         ShiftPress | Drag => {
-          if app.editing {
+          if app.is_editing() {
             if kind is ShiftPress || app.point_drag {
               point_press(app, sv, r, c, widen=true) |> ignore
             }
@@ -1229,16 +1229,16 @@ fn on_pointer(app : App, x : Double, y : Double, kind : PointerKind) -> Unit {
         Release | Hover | LinkPress => return
       }
       // 式の参照を差し込める位置で押したら、確定せずに押したセルを差し込む
-      if app.editing && point_press(app, sv, r, c, widen=false) {
+      if app.is_editing() && point_press(app, sv, r, c, widen=false) {
         app.point_drag = true
         // 数式バーで打っていれば、数式バーに focus を残す（差し込んだ参照の後ろの caret で続けるため）
         keep_focus_once()
         return
       }
-      if app.editing {
+      if app.is_editing() {
         commit(app, 0, 0)
         // 確定を待っている間（中身が届く前）は、選ぶセルも変えない
-        if app.editing {
+        if app.is_editing() {
           return
         }
       }
@@ -1261,7 +1261,7 @@ let drag_edge = 16.0
 /// スクロールし、端の行か列まで範囲を広げる。スクロールしたら true（呼ぶ側は次のフレームも呼ぶ）。
 /// 大きさを変えている間と、編集中（範囲を広げない）はスクロールしない。行の見出しのドラッグは縦だけ、列は横だけ動かす。
 fn drag_tick(app : App, x : Double, y : Double, w : Double, h : Double) -> Bool {
-  guard app.sheet is Some(sv) && app.resizing is None && !app.editing else {
+  guard app.sheet is Some(sv) && app.resizing is None && !app.is_editing() else {
     return false
   }
   let left = gutter_w + sv.cols.start(sv.freeze_cols)

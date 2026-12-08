@@ -41,7 +41,7 @@ fn color_refs(refs : Array[@view.FormulaRef]) -> Array[ColoredRef] {
 ///|
 /// 今打っている式の参照。式を打っていなければ空。
 fn editing_refs(app : App) -> Array[ColoredRef] {
-  guard app.editing else { return [] }
+  guard app.is_editing() else { return [] }
   let text = input_text_now()
   guard @view.is_formula_text(text) else { return [] }
   color_refs(@view.formula_refs(text))
