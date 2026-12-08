@@ -330,7 +330,7 @@ test "断った編集と、断った元に戻すは history に残らない" {
   let wb = book_ab()
   let a = wb.sheet("A").unwrap()
   wb.setup_writer().set(a, at("A1"), @core.Cell::new(Number(1.0))).unwrap()
-  a.add_merge(rng("C1:D1")).unwrap()
+  wb.setup_writer().add_merge(a, rng("C1:D1")).unwrap()
   let cases : Array[@core.BookEdit] = [
     // 結合を割る移動
     Move({ from_sheet: "A", from: rng("C1"), to_sheet: "A", to: at("E1"), }),

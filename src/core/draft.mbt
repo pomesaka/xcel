@@ -5,8 +5,6 @@
 /// WHY 分ける: ブックに入ったシートのセルを直に書くと、Calc の依存の逆引きが古くなり、下流のセルが再計算されない
 /// （隠れとフィルターでは SUBTOTAL と AGGREGATE が古い値のまま残り、結合ではこぼれる式が #SPILL! のまま残るか、結合へこぼす）。
 /// 読む口と、依存に関わらない書式、大きさ、規則の口は、SheetDraft::sheet が返すシートのものを使う。
-/// FIXME: Sheet::add_merge と remove_merge は、まだ pub のまま（core、calc、view、xlsx、cmd/xcel-serve のテストが約 40 か所で
-/// 直に呼ぶ）。テストを下書きと Calc::merge に移してから pub を外す
 pub struct SheetDraft {
   priv sheet : Sheet
   /// Workbook::add_sheet でブックに入れたか。入れた後の書き込みはブックのシートを変えるので止める

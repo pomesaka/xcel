@@ -22,7 +22,7 @@ fn edge_sheet(
     s.set_column_hidden(c, c, true).unwrap()
   }
   for m in merges {
-    s.sheet().add_merge(@core.Range::parse(m).unwrap()).unwrap()
+    s.add_merge(@core.Range::parse(m).unwrap()).unwrap()
   }
   s.sheet()
 }

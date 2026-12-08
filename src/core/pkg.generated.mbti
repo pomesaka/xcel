@@ -951,7 +951,6 @@ pub struct Sheet {
   // private fields
 }
 pub fn Sheet::add_conditional_format(Self, ConditionalFormat) -> Result[Unit, ModelError]
-pub fn Sheet::add_merge(Self, Range) -> Result[Unit, ModelError]
 pub fn Sheet::add_validation(Self, DataValidation) -> Result[Unit, ModelError]
 pub fn Sheet::auto_filter(Self) -> AutoFilter?
 pub fn Sheet::blank(Self, Int32) -> Cell
@@ -984,7 +983,6 @@ pub fn Sheet::next_cf_priority(Self) -> Int32
 pub fn Sheet::put_cf_rule(Self, Int32?, CfEntry) -> Result[CfEntry?, ModelError]
 pub fn Sheet::put_validation(Self, Int32?, DataValidation) -> Result[DataValidation?, ModelError]
 pub fn Sheet::remove_cf_rule(Self, Int32) -> Result[CfEntry, ModelError]
-pub fn Sheet::remove_merge(Self, Range) -> Unit
 pub fn Sheet::remove_validation(Self, Int32) -> Result[DataValidation, ModelError]
 pub fn Sheet::row_cells(Self, Int32) -> Array[(Int32, Cell)]
 pub fn Sheet::row_height(Self, Int32) -> Double

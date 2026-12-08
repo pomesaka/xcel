@@ -126,7 +126,10 @@ test "シートを足して保存すると、空の部品と項目を作り、�
   .setup_writer()
   .set(s, @core.CellRef::parse("B2").unwrap(), @core.Cell::new(Number(7.0)))
   |> ignore
-  s.add_merge(@core.Range::parse("C3:D3").unwrap()).unwrap()
+  book.workbook
+  .setup_writer()
+  .add_merge(s, @core.Range::parse("C3:D3").unwrap())
+  .unwrap()
   let out = book.save()
   let files = unzip(out)
   let wb = workbook_xml(out)

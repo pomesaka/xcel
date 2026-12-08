@@ -1,16 +1,18 @@
 ///|
 test "結合を足すか外して保存すると、<mergeCells> だけを書き直し、読み直すと今のモデルと同じ" {
   // (名前, 替え方, S の部品に含む文字, 含まない文字)。cols_parts の S は H1:I2 を結合している
-  let cases : Array[(String, (@core.Sheet) -> Unit raise, String, String)] = [
+  let cases : Array[
+    (String, (@core.CellWriter, @core.Sheet) -> Unit raise, String, String),
+  ] = [
     (
       "足す",
-      s => s.add_merge(@core.Range::parse("A5:C6").unwrap()).unwrap(),
+      (w, s) => w.add_merge(s, @core.Range::parse("A5:C6").unwrap()).unwrap(),
       "<mergeCells count=\"2\"><mergeCell ref=\"H1:I2\"/><mergeCell ref=\"A5:C6\"/></mergeCells><conditionalFormatting",
       "<mergeCells count=\"1\">",
     ),
     (
       "外すと要素ごと消す",
-      s => s.remove_merge(@core.Range::parse("H1:I2").unwrap()),
+      (w, s) => w.remove_merge(s, @core.Range::parse("H1:I2").unwrap()),
       "</autoFilter><conditionalFormatting",
       "mergeCell",
     ),
@@ -18,7 +20,7 @@ test "結合を足すか外して保存すると、<mergeCells> だけを書き�
   for c in cases {
     let book = @xlsx.Book::open(@testbook.build(cols_parts()))
     let s = book.workbook.sheet("S").unwrap()
-    (c.1)(s)
+    (c.1)(book.workbook.setup_writer(), s)
     let out = book.save()
     let xml = unzip(out).get("xl/worksheets/sheet1.xml").unwrap()
     assert_true(xml.contains(c.2), msg=c.0 + ": " + xml)
@@ -62,7 +64,10 @@ test "<mergeCells> の無いシートに結合を足すと、CT_Worksheet の順
       ),
     )
     let book = @xlsx.Book::open(@testbook.build(parts))
-    sheet_of(book).add_merge(@core.Range::parse("A1:B1").unwrap()).unwrap()
+    book.workbook
+    .setup_writer()
+    .add_merge(sheet_of(book), @core.Range::parse("A1:B1").unwrap())
+    .unwrap()
     let out = book.save()
     let xml = unzip(out).get("xl/worksheets/sheet1.xml").unwrap()
     assert_true(xml.contains(c.2), msg=c.0 + ": " + xml)
@@ -80,8 +85,9 @@ test "結合を足して外すと、元と同じバイト列に戻る" {
   let book = @xlsx.Book::open(orig)
   let s = book.workbook.sheet("S").unwrap()
   let r = @core.Range::parse("A5:B5").unwrap()
-  s.add_merge(r).unwrap()
-  s.remove_merge(r)
+  let w = book.workbook.setup_writer()
+  w.add_merge(s, r).unwrap()
+  w.remove_merge(s, r)
   assert_eq(book.save(), orig)
 }
 
@@ -89,6 +95,8 @@ test "結合を足して外すと、元と同じバイト列に戻る" {
 test "乱数の結合と、行と列の編集を混ぜて保存して読み直すと、今のモデルと同じ" {
   let rng = @random.Rand::chacha8(seed=b"xcel-xlsx-merges-roundtrip-00032")
   let mut saved = 0
+  // calc.merge が結合を足した回数。中身に塞がれて足せない回が多すぎると、結合を書く道を確かめられない
+  let mut merged = 0
   for round in 0..<60 {
     let parts = if round % 2 == 0 { cols_parts() } else { rows_parts() }
     let book = @xlsx.Book::open(@testbook.build(parts))
@@ -103,13 +111,15 @@ test "乱数の結合と、行と列の編集を混ぜて保存して読み直�
             start: { row: r, col: c, },
             end: { row: r + rng.int(limit=2), col: c + 1 + rng.int(limit=2), },
           }
-          // 重なれば足さない
-          s.add_merge(range) |> ignore
+          // 重なるか中身に塞がれれば足さない
+          if calc.merge("S", range) is Ok(_) {
+            merged += 1
+          }
         }
         1 =>
           for m in s.merges() {
             if rng.boolean() {
-              s.remove_merge(m)
+              calc.unmerge("S", m).unwrap() |> ignore
             }
           }
         _ => {
@@ -139,6 +149,7 @@ test "乱数の結合と、行と列の編集を混ぜて保存して読み直�
     }
   }
   assert_true(saved > 35, msg="saved \{saved}")
+  assert_true(merged > 30, msg="merged \{merged}")
 }
 
 ///|
@@ -162,7 +173,10 @@ test "<mergeCells> の無いシートで、行の挿入と結合を一緒に保�
   )
   .unwrap()
   |> ignore
-  sheet_of(book).add_merge(@core.Range::parse("B5:C5").unwrap()).unwrap()
+  calc
+  .merge(sheet_of(book).name(), @core.Range::parse("B5:C5").unwrap())
+  .unwrap()
+  |> ignore
   let out = book.save()
   let xml = unzip(out).get("xl/worksheets/sheet1.xml").unwrap()
   assert_true(

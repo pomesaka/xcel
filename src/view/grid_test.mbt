@@ -44,7 +44,7 @@ test "sheet_layout: 大きさ、固定、結合" {
   )
   .unwrap()
   s.sheet().set_freeze(Some({ rows: 5, cols: 1, })).unwrap()
-  s.sheet().add_merge(@core.Range::parse("A7:C8").unwrap()).unwrap()
+  s.add_merge(@core.Range::parse("A7:C8").unwrap()).unwrap()
   let _ = wb.add_sheet(s)
   let want : Json = {
     "name": "S",

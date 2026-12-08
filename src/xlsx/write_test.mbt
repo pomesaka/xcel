@@ -1462,7 +1462,7 @@ test "オートフィルター、結合、条件付き書式、入力規則を 1
   let book = open_sheet("<row r=\"1\"><c r=\"A1\"><v>1</v></c></row>")
   let sheet = first_sheet(book)
   let r = (a1 : String) => @core.Range::parse(a1).unwrap()
-  sheet.add_merge(r("F1:G2")).unwrap()
+  book.workbook.setup_writer().add_merge(sheet, r("F1:G2")).unwrap()
   sheet
   .add_conditional_format({
     ranges: [r("B1:B3")],

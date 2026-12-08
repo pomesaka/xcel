@@ -388,7 +388,7 @@ fn move_undo_state(setup~ : (@core.Workbook) -> Unit = _ => ()) -> State {
     }),
   )
   |> ignore
-  z.sheet().add_merge(@core.Range::parse("A4:B4").unwrap()) |> ignore
+  z.add_merge(@core.Range::parse("A4:B4").unwrap()).unwrap()
   let a = @core.SheetDraft::new("Alpha")
   a.set(
     at("A1"),
@@ -480,11 +480,8 @@ test "移動の後にほかで変えた部分は戻さず、restored.skipped に
       "結合",
       { "sheet": "Zeta", "from": "E1:G5", "to": "A1" },
       s => {
-        s.book
-        .sheet("Zeta")
-        .unwrap()
-        .add_merge(@core.Range::parse("H1:H2").unwrap())
-        .unwrap()
+        s.calc.merge("Zeta", @core.Range::parse("H1:H2").unwrap()).unwrap()
+        |> ignore
       },
       { "sheet": "Zeta", "part": "merges" },
       _ => (),

@@ -154,7 +154,7 @@ test "削除の後に変えた単位は戻さず、NotRestored で返し、ほ�
     .setup_writer()
     .delete_lines("S", del(2, 3), keep_formulas)
     .unwrap()
-  s.add_merge(rng("F1:F2")).unwrap()
+  wb.setup_writer().add_merge(s, rng("F1:F2")).unwrap()
   let (_, skipped) = wb
     .setup_writer()
     .undo_delete(d.unwrap(), keep_formulas)

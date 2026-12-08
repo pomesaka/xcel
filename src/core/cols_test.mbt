@@ -27,7 +27,7 @@ fn flip_sheet(src : @core.Sheet) -> @core.SheetDraft {
     s.set(flip(p.0), p.1).unwrap()
   }
   for m in src.merges() {
-    s.sheet().add_merge(flip_range(m)).unwrap()
+    s.add_merge(flip_range(m)).unwrap()
   }
   for f in src.conditional_formats() {
     s

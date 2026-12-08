@@ -443,7 +443,7 @@ fn undo_state() -> (State, @comment.Comments) raise {
     @core.Cell::new(Empty, formula=@core.Formula::normal("SUM(A1:A5)")),
   )
   |> ignore
-  z.sheet().add_merge(@core.Range::parse("A4:B4").unwrap()) |> ignore
+  z.add_merge(@core.Range::parse("A4:B4").unwrap()).unwrap()
   let a = @core.SheetDraft::new("Alpha")
   a.set(
     at("A1"),
@@ -558,8 +558,7 @@ test "削除の後に結合を変えると、結合は戻さず skipped に shee
   let (_, reply, _) = send_rows(
     s, e, cs, "delete", "{\"sheet\":\"Zeta\",\"at\":3,\"count\":2}",
   )
-  s.book.sheet("Zeta").unwrap().add_merge(@core.Range::parse("D1:E1").unwrap())
-  |> ignore
+  s.calc.merge("Zeta", @core.Range::parse("D1:E1").unwrap()).unwrap() |> ignore
   let (status, back, _) = send_undo(s, e, cs, reply)
   assert_eq(status, 200)
   assert_eq(get(get(back, "restored"), "skipped"), [
