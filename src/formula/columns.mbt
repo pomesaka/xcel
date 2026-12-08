@@ -87,7 +87,7 @@ fn Expr::rename_column(
 
 ///|
 /// 表の列の名前の変更（to が Some）か列の削除（to が None）で式を書き換える関数の組
-/// （@core.Workbook::rename_table_column と、列を消す編集の確かめに渡す）。
+/// （@core.CellWriter::rename_table_column と、列を消す編集の確かめに渡す）。
 /// 指す先の変わらない式は元の綴りのまま返す（sheet_rewrite と同じ）。読めない式と、列の削除で消える列を名指す式は None。
 /// 列の名前の変更は参照をずらさないので、drow と dcol は使わない。
 /// read は綴りを読む関数（line_edit_rewrite と同じ）。

@@ -91,7 +91,7 @@ priv enum Dynamic {
 /// INDIRECT のように読む先が引数の値の外で決まる関数は、揮発性として毎回計算する。
 pub struct Calc {
   priv book : @core.Workbook
-  /// ブックの書き手。セルと式、隠れ、フィルターの書き込みと番地のずれる編集は、これを通す（Calc::new が取る）
+  /// セルの書き込み口。セルと式、隠れ、フィルターの書き込みと番地のずれる編集は、これを通す（Calc::new が取る）
   priv writer : @core.CellWriter
   priv today : Int32
   priv now : Double
@@ -198,7 +198,7 @@ pub fn Calc::new(book : @core.Workbook, today~ : Int32, now? : Double) -> Calc {
 
 ///|
 /// 行か列 first から last（0 から数え、両端を含む）を隠すか見せる。行の隠れを変える唯一の入口
-/// （書き手の set_row_hidden を直に呼ぶと、行の見え方を読む式が古い値のまま残る）。
+/// （書き込み口の set_row_hidden を直に呼ぶと、行の見え方を読む式が古い値のまま残る）。
 /// 行のときは、行の見え方を読む式（SUBTOTAL、AGGREGATE）のうち、変えた行を読む式とその下流を計算し直す。
 /// 列の隠れは式の値を変えない（SUBTOTAL と AGGREGATE は隠れた列を除かない）ので、計算しない。
 pub fn Calc::set_hidden(

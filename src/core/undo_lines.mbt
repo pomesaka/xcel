@@ -245,8 +245,9 @@ fn Workbook::undo_deleted(
     }
     Rows => {
       for row = at; row < at + count; row = row + 1 {
-        target.rows.remove(row)
+        target.drop_row(row)
       }
+      // 上の drop_row で外した行に入れ直すので、今ある行を置き換えない
       for p in d.lines {
         target.rows.set(p.0, { info: p.1.info, cells: p.1.cells.copy(), })
       }

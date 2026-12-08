@@ -9,7 +9,7 @@ test "POST /api/cols/width と /api/rows/height: 大きさを替え、版を 1 �
     e,
     Cols,
     "{\"sheet\":\"Zeta\",\"at\":0,\"count\":3,\"width\":12.5}",
-  ).parts()
+  ).parts(e)
   assert_eq((status, changed, e.version.now), (200, true, 1))
   assert_eq(get(reply, "axis"), "cols")
   assert_eq(get(reply, "size"), 12.5)
@@ -29,7 +29,7 @@ test "POST /api/cols/width と /api/rows/height: 大きさを替え、版を 1 �
     e,
     Cols,
     "{\"sheet\":\"Zeta\",\"at\":0,\"count\":3,\"width\":12.5}",
-  ).parts()
+  ).parts(e)
   assert_eq((status, changed, e.version.now), (200, false, 1))
   // 行の高さ。null で既定に戻す
   let (status, reply, changed) = handle_size(
@@ -37,7 +37,7 @@ test "POST /api/cols/width と /api/rows/height: 大きさを替え、版を 1 �
     e,
     Rows,
     "{\"sheet\":\"Zeta\",\"at\":4,\"height\":30}",
-  ).parts()
+  ).parts(e)
   assert_eq((status, changed, e.version.now), (200, true, 2))
   assert_eq(get(reply, "before"), [
     { "at": 4, "count": 1, "height": Json::null(), "expect": 30 },
@@ -48,7 +48,7 @@ test "POST /api/cols/width と /api/rows/height: 大きさを替え、版を 1 �
     e,
     Rows,
     "{\"sheet\":\"Zeta\",\"at\":4,\"height\":null}",
-  ).parts()
+  ).parts(e)
   assert_true(changed)
   assert_eq(z.row_info(4), None)
 }
@@ -110,7 +110,7 @@ test "POST /api/rows/height と /api/cols/width: 誤った要求は断り、何�
   for c in cases {
     let s = write_state()
     let e = Edits::new()
-    let (status, _, changed) = handle_size(s, e, c.0, c.1).parts()
+    let (status, _, changed) = handle_size(s, e, c.0, c.1).parts(e)
     assert_eq((status, changed, e.version.now), (c.2, false, 0), msg=c.1)
     let z = s.book.sheet("Zeta").unwrap()
     assert_eq(z.columns(), [], msg=c.1)
@@ -120,7 +120,9 @@ test "POST /api/rows/height と /api/cols/width: 誤った要求は断り、何�
   let s = write_state()
   let e = Edits::new()
   assert_eq(
-    handle_size(s, e, Cols, "{\"sheet\":\"Zeta\",\"at\":16383,\"width\":255}").parts().0,
+    handle_size(s, e, Cols, "{\"sheet\":\"Zeta\",\"at\":16383,\"width\":255}").parts(
+      e,
+    ).0,
     200,
   )
   assert_eq(
@@ -129,7 +131,7 @@ test "POST /api/rows/height と /api/cols/width: 誤った要求は断り、何�
       e,
       Rows,
       "{\"sheet\":\"Zeta\",\"at\":1048575,\"height\":409}",
-    ).parts().0,
+    ).parts(e).0,
     200,
   )
   assert_eq(
@@ -138,7 +140,7 @@ test "POST /api/rows/height と /api/cols/width: 誤った要求は断り、何�
       e,
       Rows,
       "{\"sheet\":\"Zeta\",\"at\":0,\"count\":65536,\"height\":10}",
-    ).parts().0,
+    ).parts(e).0,
     200,
   )
 }
@@ -153,11 +155,13 @@ test "大きさを替えた後に保存でき、開き直すと同じ大きさ�
       e,
       Cols,
       "{\"sheet\":\"S\",\"at\":1,\"count\":2,\"width\":18}",
-    ).parts().0,
+    ).parts(e).0,
     200,
   )
   assert_eq(
-    handle_size(s, e, Rows, "{\"sheet\":\"S\",\"at\":0,\"height\":24.75}").parts().0,
+    handle_size(s, e, Rows, "{\"sheet\":\"S\",\"at\":0,\"height\":24.75}").parts(
+      e,
+    ).0,
     200,
   )
   let reopened = @xlsx.Book::open(saved_bytes(s)) catch { e => abort("\{e}") }
@@ -185,7 +189,7 @@ test "POST /api/cols/width: 元に戻すは、書いた後にほかで変えた�
     e,
     Cols,
     "{\"sheet\":\"Zeta\",\"at\":0,\"count\":3,\"width\":12.5}",
-  ).parts()
+  ).parts(e)
   // 書いた後に、ほかの書き手が B 列の幅を変える
   z.set_column_width(1, 1, Some(30.0)).unwrap()
   guard get(reply, "before") is Array([Object(b)]) else { fail("before") }
@@ -195,7 +199,7 @@ test "POST /api/cols/width: 元に戻すは、書いた後にほかで変えた�
     e,
     Cols,
     Json::object(b).stringify(),
-  ).parts()
+  ).parts(e)
   assert_eq((status, changed), (200, true))
   assert_eq([0, 1, 2].map(c => z.custom_column_width(c)), [
     None,
@@ -235,7 +239,7 @@ test "POST /api/rows/height の fit: 中身に合わせた高さで書き、前�
     e,
     Rows,
     "{\"sheet\":\"Zeta\",\"at\":4,\"count\":2,\"height\":30,\"fit\":true}",
-  ).parts()
+  ).parts(e)
   assert_eq((status, changed, e.version.now), (200, true, 1))
   assert_eq(kinds(z, [4, 5]), [("fitted", 30.0), ("fitted", 30.0)])
   assert_eq(get(reply, "before"), [
@@ -249,7 +253,7 @@ test "POST /api/rows/height の fit: 中身に合わせた高さで書き、前�
     e,
     Rows,
     "{\"sheet\":\"Zeta\",\"at\":4,\"count\":2,\"height\":30,\"fit\":true}",
-  ).parts()
+  ).parts(e)
   assert_eq((changed, e.version.now), (false, 1))
   // fit の無い同じ数は、手で決めた高さに替わる（種類だけが替わっても変更）
   let (_, reply, changed) = handle_size(
@@ -257,7 +261,7 @@ test "POST /api/rows/height の fit: 中身に合わせた高さで書き、前�
     e,
     Rows,
     "{\"sheet\":\"Zeta\",\"at\":4,\"height\":30}",
-  ).parts()
+  ).parts(e)
   assert_eq((changed, e.version.now), (true, 2))
   assert_eq(kinds(z, [4]), [("custom", 30.0)])
   assert_eq(get(reply, "before"), [
@@ -303,7 +307,7 @@ test "POST /api/rows/height の fit: 手で決めた高さの行は書かず、s
       e,
       Rows,
       "{\"sheet\":\"Zeta\",\"at\":\{c.1},\"count\":\{c.2},\"height\":40,\"fit\":true}",
-    ).parts()
+    ).parts(e)
     assert_eq(status, 200, msg=c.0)
     assert_eq((changed, e.version.now), c.3, msg=c.0)
     assert_eq(kinds(z, [4, 5, 6]), c.4, msg=c.0)
@@ -324,10 +328,10 @@ test "POST /api/rows/height: 元に戻すは高さの種類まで戻し、expect
     e,
     Rows,
     "{\"sheet\":\"Zeta\",\"at\":4,\"height\":40}",
-  ).parts()
+  ).parts(e)
   guard get(reply, "before") is Array([Object(b)]) else { fail("before") }
   let undo = Json::object(b.copy()..set("sheet", Json::string("Zeta")))
-  let (_, _, changed) = handle_size(s, e, Rows, undo.stringify()).parts()
+  let (_, _, changed) = handle_size(s, e, Rows, undo.stringify()).parts(e)
   assert_true(changed)
   assert_eq(kinds(z, [4]), [("fitted", 20.0)])
   // 既定の行を fit で 40 にした後、ほかで手で 40 にしても、元に戻す（expect 付き）は既定に戻す
@@ -336,11 +340,11 @@ test "POST /api/rows/height: 元に戻すは高さの種類まで戻し、expect
     e,
     Rows,
     "{\"sheet\":\"Zeta\",\"at\":6,\"height\":40,\"fit\":true}",
-  ).parts()
+  ).parts(e)
   z.set_row_height(6, 6, Some(Custom(40.0))).unwrap()
   guard get(reply, "before") is Array([Object(b)]) else { fail("before") }
   let undo = Json::object(b.copy()..set("sheet", Json::string("Zeta")))
-  let (_, reply, changed) = handle_size(s, e, Rows, undo.stringify()).parts()
+  let (_, reply, changed) = handle_size(s, e, Rows, undo.stringify()).parts(e)
   assert_true(changed)
   assert_eq(kinds(z, [6]), [("none", 0.0)])
   assert_eq(get(reply, "skipped"), [])
@@ -357,7 +361,7 @@ test "POST /api/cols/width の範囲の並び: 範囲ごとに書き、before �
     e,
     Cols,
     "{\"sheet\":\"Zeta\",\"widths\":[{\"at\":4,\"width\":8},{\"at\":0,\"count\":2,\"width\":15}]}",
-  ).parts()
+  ).parts(e)
   assert_eq((status, changed, e.version.now), (200, true, 1))
   assert_eq([0, 1, 2, 4].map(c => z.custom_column_width(c)), [
     Some(15.0),
@@ -377,7 +381,9 @@ test "POST /api/cols/width の範囲の並び: 範囲ごとに書き、before �
   // 元に戻すは before を並びで 1 回送る。後からほかで変えた列は飛ばす
   z.set_column_width(1, 1, Some(30.0)).unwrap()
   let undo : Json = { "sheet": "Zeta", "widths": get(reply, "before") }
-  let (status, back, changed) = handle_size(s, e, Cols, undo.stringify()).parts()
+  let (status, back, changed) = handle_size(s, e, Cols, undo.stringify()).parts(
+    e,
+  )
   assert_eq((status, changed, e.version.now), (200, true, 2))
   assert_eq([0, 1, 4].map(c => z.custom_column_width(c)), [
     None,
@@ -388,7 +394,7 @@ test "POST /api/cols/width の範囲の並び: 範囲ごとに書き、before �
     { "at": 1, "count": 1, "width": 30, "why": "changed" },
   ])
   // 変わらない並びを送り直しても、版は上がらない
-  let (_, _, changed) = handle_size(s, e, Cols, undo.stringify()).parts()
+  let (_, _, changed) = handle_size(s, e, Cols, undo.stringify()).parts(e)
   assert_eq((changed, e.version.now), (false, 2))
 }
 
@@ -404,14 +410,14 @@ test "POST /api/rows/height: 中身に合わせた行と手で決めた行が混
     e,
     Rows,
     "{\"sheet\":\"Zeta\",\"at\":4,\"count\":3,\"height\":40}",
-  ).parts()
+  ).parts(e)
   assert_eq(kinds(z, [4, 5, 6]), [
     ("custom", 40.0),
     ("custom", 40.0),
     ("custom", 40.0),
   ])
   let undo : Json = { "sheet": "Zeta", "heights": get(reply, "before") }
-  let (status, _, changed) = handle_size(s, e, Rows, undo.stringify()).parts()
+  let (status, _, changed) = handle_size(s, e, Rows, undo.stringify()).parts(e)
   assert_eq((status, changed, e.version.now), (200, true, 2))
   assert_eq(kinds(z, [4, 5, 6]), [
     ("fitted", 20.0),
@@ -437,7 +443,7 @@ test "POST /api/rows/height: 今の高さを expect に付けた fit（画面の
       e,
       Rows,
       "{\"sheet\":\"Zeta\",\"heights\":[{\"at\":4,\"height\":\{c.1},\"expect\":30,\"fit\":true}]}",
-    ).parts()
+    ).parts(e)
     assert_eq((status, changed, e.version.now), (200, true, 1), msg=c.0)
     assert_eq(kinds(z, [4]), [c.2], msg=c.0)
     assert_eq(get(reply, "skipped"), [], msg=c.0)

@@ -55,7 +55,7 @@ test "POST /api/read: シートの名前を変えても、計算した印が残�
     hub,
     RenameSheet,
     "{\"sheet\":\"Zeta\",\"name\":\"Zed\"}",
-  ).parts()
+  ).parts(e)
   assert_eq(status, 200, msg=reply.stringify())
   let (_, cells, _) = read_cells(s, "Zed")
   assert_eq(cells.get("B1"), Some((6, true)))

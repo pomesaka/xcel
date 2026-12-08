@@ -18,7 +18,7 @@ test "POST /api/rows/hidden と /api/cols/hidden: 隠れを替え、版を 1 上
     e,
     Rows,
     "{\"sheet\":\"Zeta\",\"at\":1,\"count\":2,\"hidden\":true}",
-  ).parts()
+  ).parts(e)
   assert_eq((status, changed, e.version.now), (200, true, 1))
   assert_eq(get(reply, "axis"), "rows")
   assert_eq(get(reply, "hidden"), true)
@@ -36,7 +36,7 @@ test "POST /api/rows/hidden と /api/cols/hidden: 隠れを替え、版を 1 上
     e,
     Rows,
     "{\"sheet\":\"Zeta\",\"at\":1,\"count\":2,\"hidden\":true}",
-  ).parts()
+  ).parts(e)
   assert_eq((status, changed, e.version.now), (200, false, 1))
   // 元に戻す: before を 1 つずつ送ると、元の隠れと値に戻る
   for b in [(1, false), (2, true)] {
@@ -45,7 +45,7 @@ test "POST /api/rows/hidden と /api/cols/hidden: 隠れを替え、版を 1 上
       e,
       Rows,
       "{\"sheet\":\"Zeta\",\"at\":\{b.0},\"count\":1,\"hidden\":\{b.1}}",
-    ).parts()
+    ).parts(e)
     assert_eq(status, 200)
   }
   assert_eq([1, 2].map(r => z.row_hidden(r)), [false, true])
@@ -56,7 +56,7 @@ test "POST /api/rows/hidden と /api/cols/hidden: 隠れを替え、版を 1 上
     e,
     Cols,
     "{\"sheet\":\"Zeta\",\"at\":0,\"hidden\":true}",
-  ).parts()
+  ).parts(e)
   assert_eq((status, changed, get(reply, "changed")), (200, true, 0))
   assert_true(z.column_hidden(0))
 }
@@ -79,7 +79,7 @@ test "POST /api/rows/hidden と /api/cols/hidden: 誤った要求は断り、何
   for c in cases {
     let s = write_state()
     let e = Edits::new()
-    let (status, _, changed) = handle_hidden(s, e, c.0, c.1).parts()
+    let (status, _, changed) = handle_hidden(s, e, c.0, c.1).parts(e)
     assert_eq((status, changed, e.version.now), (c.2, false, 0), msg=c.1)
     let z = s.book.sheet("Zeta").unwrap()
     assert_eq((z.row_hidden(0), z.column_hidden(0)), (false, false), msg=c.1)
@@ -96,12 +96,14 @@ test "POST /api/rows/hidden: 元に戻すは、書いた後にほかで見せた
     e,
     Rows,
     "{\"sheet\":\"Zeta\",\"at\":1,\"count\":3,\"hidden\":true}",
-  ).parts()
+  ).parts(e)
   // 書いた後に、ほかの書き手が 3 行目を見せる
   s.calc.set_hidden("Zeta", Rows, 2, 2, false).unwrap() |> ignore
   guard get(reply, "before") is Array([Object(b)]) else { fail("before") }
   b["sheet"] = Json::string("Zeta")
-  let (status, undo, _) = handle_hidden(s, e, Rows, Json::object(b).stringify()).parts()
+  let (status, undo, _) = handle_hidden(s, e, Rows, Json::object(b).stringify()).parts(
+    e,
+  )
   assert_eq(status, 200)
   assert_eq([1, 2, 3].map(r => z.row_hidden(r)), [false, false, false])
   assert_eq(get(undo, "skipped"), [{ "at": 2, "count": 1, "hidden": false }])

@@ -12,7 +12,7 @@ fn send_rows(
   } else {
     (at, count) => Delete(axis=Rows, at~, count~, across=Whole)
   }
-  handle_rows(s, e, cs, make, body, writer=Agent).parts()
+  handle_rows(s, e, cs, make, body, writer=Agent).parts(e)
 }
 
 ///|
@@ -85,7 +85,7 @@ test "列の編集は、/api/cols の口でセルと式を列でずらし、人�
     make,
     "{\"sheet\":\"zeta\",\"at\":0,\"count\":2}",
     writer=Agent,
-  ).parts()
+  ).parts(e)
   assert_eq(status, 200)
   assert_true(changed)
   assert_eq(get(reply, "edit"), {
@@ -112,7 +112,7 @@ test "列の編集は、/api/cols の口でセルと式を列でずらし、人�
     del,
     "{\"sheet\":\"Zeta\",\"at\":2}",
     writer=Agent,
-  ).parts()
+  ).parts(e)
   assert_eq(status, 200)
   assert_eq(get(reply, "comments_removed"), ["c2"])
   assert_eq(cs.get("c1").map(c => c.range.to_a1()), Some("C1"))
@@ -146,7 +146,7 @@ test "読んだ版の後に行の編集があった書き込みは 409 で断り
     assert_eq(send(s, e, body).0, c.1, msg=c.0)
     // 書式も同じ決まりで断る
     let format = "{\"sheet\":\"Zeta\",\"range\":\"A1\",\"bold\":true\{c.0}}"
-    assert_eq(handle_format(s, e, format).parts().0, c.1, msg="format " + c.0)
+    assert_eq(handle_format(s, e, format).parts(e).0, c.1, msg="format " + c.0)
     // 行の編集も同じ決まりで断る
     let rows = "{\"sheet\":\"Zeta\",\"at\":3\{c.0}}"
     assert_eq(send_rows(s, e, cs, "delete", rows).0, c.1, msg="rows " + c.0)

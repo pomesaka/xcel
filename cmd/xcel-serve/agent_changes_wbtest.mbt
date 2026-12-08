@@ -201,7 +201,7 @@ test "記録: シートの名前を変えると、両方の記録が新しい名
     cs,
     RenameSheet,
     "{\"sheet\":\"Zeta\",\"name\":\"Zed\"}",
-  ).parts()
+  ).parts(e)
   assert_eq(status, 200)
   assert_eq(
     logs_of(s, e, ""),
@@ -1263,7 +1263,7 @@ test "set、move、sort: 書き手はヘッダーで決め、本文に client �
           e,
           "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"B2\",\"value\":9}],\"client\":\"\{client}\"}",
           writer~,
-        ).parts()
+        ).parts(e)
       "move" =>
         handle_move(
           write_state(),
@@ -1271,7 +1271,7 @@ test "set、move、sort: 書き手はヘッダーで決め、本文に client �
           cs,
           "{\"sheet\":\"Zeta\",\"from\":\"A1\",\"to\":\"E9\",\"client\":\"\{client}\"}",
           writer~,
-        ).parts()
+        ).parts(e)
       _ =>
         handle_sort(
           sort_state(),
@@ -1279,7 +1279,7 @@ test "set、move、sort: 書き手はヘッダーで決め、本文に client �
           cs,
           "{\"sheet\":\"Data\",\"range\":\"A2:C4\",\"keys\":[{\"col\":\"B\",\"order\":\"asc\"}],\"client\":\"\{client}\"}",
           writer~,
-        ).parts()
+        ).parts(e)
     }
     assert_eq((path, client, status), (path, client, 200))
     assert_eq(

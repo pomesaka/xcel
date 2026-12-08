@@ -636,7 +636,7 @@ test "移動の後に行の編集、ほかの移動、並べ替え、シート�
     (
       "シートを足す",
       (s, e, cs) => {
-        handle_sheet(s, e, cs, AddSheet, "{\"name\":\"Beta\"}").parts().0
+        handle_sheet(s, e, cs, AddSheet, "{\"name\":\"Beta\"}").parts(e).0
       },
     ),
   ]

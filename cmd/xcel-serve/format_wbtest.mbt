@@ -5,7 +5,7 @@ test "POST /api/format: 範囲の書式を替え、版を 1 上げ、変わっ�
   // A1 は値、B1 は式、A2 と B2 は空
   let (status, reply, changed) = handle_format(
     s, e, "{\"sheet\":\"Zeta\",\"range\":\"A1:B2\",\"bold\":true}",
-  ).parts()
+  ).parts(e)
   assert_eq(status, 200)
   assert_true(changed)
   assert_eq(e.version.now, 1)
@@ -32,7 +32,7 @@ test "POST /api/format: 範囲の書式を替え、版を 1 上げ、変わっ�
   // 同じ要求をもう一度送ると、何も変わらず、版も上がらず、流さない
   let (status, reply, changed) = handle_format(
     s, e, "{\"sheet\":\"Zeta\",\"range\":\"A1:B2\",\"bold\":true}",
-  ).parts()
+  ).parts(e)
   assert_eq((status, changed, e.version.now), (200, false, 1))
   assert_eq(get(reply, "formatted"), [])
 }
@@ -50,7 +50,7 @@ test "POST /api/format: 表示の形式を替えて表示の文字が変わっ�
   |> ignore
   let (status, reply, _) = handle_format(
     s, e, "{\"sheet\":\"Zeta\",\"range\":\"A1:A2\",\"num_fmt\":\"0.00\"}",
-  ).parts()
+  ).parts(e)
   assert_eq(status, 200)
   assert_eq(get(reply, "cells"), [{ "at": "A1", "text": "1.00" }])
 }
@@ -61,7 +61,7 @@ test "POST /api/format: num_fmt は組み込みの番号も受ける（言語で
   let e = Edits::new()
   let (status, reply, _) = handle_format(
     s, e, "{\"sheet\":\"Zeta\",\"range\":\"A1\",\"num_fmt\":14}",
-  ).parts()
+  ).parts(e)
   assert_eq(status, 200, msg=reply.stringify())
   let f = s.book.styles.cell_formats[style_at(s, "A1").unwrap()]
   assert_eq(f.num_fmt_id, 14)
@@ -74,7 +74,7 @@ test "POST /api/format: 塗りを外して書式が 0 に戻った書式だけ�
   assert_eq(
     handle_format(
       s, e, "{\"sheet\":\"Zeta\",\"range\":\"D4\",\"fill\":\"#ff8800\"}",
-    ).parts().0,
+    ).parts(e).0,
     200,
   )
   let st = s.book.styles
@@ -83,7 +83,7 @@ test "POST /api/format: 塗りを外して書式が 0 に戻った書式だけ�
   assert_eq(
     handle_format(
       s, e, "{\"sheet\":\"Zeta\",\"range\":\"D4\",\"fill\":\"none\"}",
-    ).parts().0,
+    ).parts(e).0,
     200,
   )
   assert_eq(style_at(s, "D4"), None)
@@ -96,13 +96,13 @@ test "POST /api/format: 範囲は 65,536 セルまで" {
   assert_eq(
     handle_format(
       s, e, "{\"sheet\":\"Zeta\",\"range\":\"A1:A65536\",\"align\":\"center\"}",
-    ).parts().0,
+    ).parts(e).0,
     200,
   )
   assert_eq(
     handle_format(
       s, e, "{\"sheet\":\"Zeta\",\"range\":\"A1:A65537\",\"align\":\"right\"}",
-    ).parts().0,
+    ).parts(e).0,
     400,
   )
 }
@@ -159,7 +159,7 @@ test "POST /api/format: 誤った要求は断り、何も変えない" {
     let s = write_state()
     let e = Edits::new()
     let n = s.book.styles.cell_formats.length()
-    let (status, _, changed) = handle_format(s, e, c.0).parts()
+    let (status, _, changed) = handle_format(s, e, c.0).parts(e)
     assert_eq((status, changed, e.version.now), (c.1, false, 0), msg=c.0)
     assert_eq(s.book.styles.cell_formats.length(), n, msg=c.0)
     assert_eq(style_at(s, "A1"), Some(0), msg=c.0)
@@ -172,7 +172,7 @@ test "POST /api/format: styles.xml の無いブックは 409 で断る" {
   let e = Edits::new()
   let (status, _, changed) = handle_format(
     s, e, "{\"sheet\":\"S\",\"range\":\"A1\",\"bold\":true}",
-  ).parts()
+  ).parts(e)
   assert_eq((status, changed, e.version.now), (409, false, 0))
   // 画面は /api/book の can_format で帯を押せなくする。断る条件と同じ値になる
   assert_eq(get(book_reply(s, e), "can_format"), Json::boolean(false))
@@ -188,7 +188,7 @@ test "POST /api/format: restore は、今の番号が expect のセルだけを�
   let e = Edits::new()
   let (_, reply, _) = handle_format(
     s, e, "{\"sheet\":\"Zeta\",\"range\":\"A1:B1\",\"bold\":true}",
-  ).parts()
+  ).parts(e)
   let restore = match get(reply, "formatted") {
     Array(list) =>
       list.map(f => {
@@ -209,11 +209,11 @@ test "POST /api/format: restore は、今の番号が expect のセルだけを�
   assert_eq(
     handle_format(
       s, e, "{\"sheet\":\"Zeta\",\"range\":\"B1\",\"align\":\"right\"}",
-    ).parts().0,
+    ).parts(e).0,
     200,
   )
   let b1 = style_at(s, "B1").unwrap()
-  let (status, reply, changed) = handle_format(s, e, body).parts()
+  let (status, reply, changed) = handle_format(s, e, body).parts(e)
   assert_eq((status, changed, e.version.now), (200, true, 3))
   assert_eq(style_at(s, "A1"), Some(0))
   assert_eq(style_at(s, "B1"), Some(b1))
@@ -221,7 +221,7 @@ test "POST /api/format: restore は、今の番号が expect のセルだけを�
     { "at": "B1", "why": "changed", "now": Json::number(b1.to_double()) },
   ])
   // 全部 skipped なら版は上がらない
-  let (status, _, changed) = handle_format(s, e, body).parts()
+  let (status, _, changed) = handle_format(s, e, body).parts(e)
   assert_eq((status, changed, e.version.now), (200, false, 3))
 }
 
@@ -243,7 +243,7 @@ test "POST /api/format の後に保存でき、開き直すと同じ書式に読
   let e = Edits::new()
   let (status, _, _) = handle_format(
     s, e, "{\"sheet\":\"S\",\"range\":\"A1:B1\",\"num_fmt\":\"0.000\",\"bold\":true,\"fill\":\"#00FF00\",\"align\":\"center\",\"wrap\":true}",
-  ).parts()
+  ).parts(e)
   assert_eq(status, 200)
   let reopened = @xlsx.Book::open(saved_bytes(s)) catch { e => abort("\{e}") }
   let wb = reopened.workbook
@@ -330,14 +330,14 @@ test "POST /api/format の border: 範囲に罫線を引き、外隣の向き合
   // B1 の下に細い線を引いておく（B2 の上の外隣）
   let (status, _, _) = handle_format(
     s, e, "{\"sheet\":\"S\",\"range\":\"B1\",\"border\":\"bottom\"}",
-  ).parts()
+  ).parts(e)
   assert_eq(status, 200)
   let before = view(s.book)
   assert_eq(before, ["..1.", "....", "....", "....", "...."])
   // B2 に太い外枠: B2 の 4 辺が medium、外隣の向き合う辺（B1 の下）は消える
   let (status, reply, changed) = handle_format(
     s, e, "{\"sheet\":\"S\",\"range\":\"B2\",\"border\":\"outside\",\"line\":\"medium\"}",
-  ).parts()
+  ).parts(e)
   assert_eq((status, changed), (200, true))
   let drawn = view(s.book)
   assert_eq(drawn, ["....", "....", "2222", "....", "...."])
@@ -351,15 +351,17 @@ test "POST /api/format の border: 範囲に罫線を引き、外隣の向き合
   let reopened = @xlsx.Book::open(saved_bytes(s)) catch { e => abort("\{e}") }
   assert_eq(view(reopened.workbook), drawn)
   // 元に戻すと、外隣の B1 の下も戻る
-  let (status, _, _) = handle_format(s, e, format_restore(reply, "S")).parts()
+  let (status, _, _) = handle_format(s, e, format_restore(reply, "S")).parts(e)
   assert_eq(status, 200)
   assert_eq(view(s.book), before)
   // 罫線なしは、範囲の中と外隣の向き合う辺を消す
   handle_format(
     s, e, "{\"sheet\":\"S\",\"range\":\"B1:C2\",\"border\":\"all\"}",
-  ).parts()
+  ).parts(e)
   |> ignore
-  handle_format(s, e, "{\"sheet\":\"S\",\"range\":\"B2\",\"border\":\"none\"}").parts()
+  handle_format(s, e, "{\"sheet\":\"S\",\"range\":\"B2\",\"border\":\"none\"}").parts(
+    e,
+  )
   |> ignore
   assert_eq(view(s.book), ["11.1", "....", "....", "111.", "...."])
 }
@@ -413,17 +415,19 @@ test "POST /api/format の border: 斜線などモデルが持たない部分は
   // 斜線のセルに下罫線: 斜線と下の線を持つ 3 を選ぶ（4 辺が同じで斜線の無い 2 は選ばない）
   handle_format(
     s, e, "{\"sheet\":\"S\",\"range\":\"A1\",\"border\":\"bottom\"}",
-  ).parts()
+  ).parts(e)
   |> ignore
   assert_eq(border_id("A1"), 3)
   // 線の無いセルに下罫線: 斜線の無い 2 を選ぶ（4 辺が同じ 3 は選ばない）
   handle_format(
     s, e, "{\"sheet\":\"S\",\"range\":\"C1\",\"border\":\"bottom\"}",
-  ).parts()
+  ).parts(e)
   |> ignore
   assert_eq(border_id("C1"), 2)
   // 斜線のセルに左罫線: 表に無いので足し、保存は元の <border> を写して斜線を残す
-  handle_format(s, e, "{\"sheet\":\"S\",\"range\":\"A1\",\"border\":\"left\"}").parts()
+  handle_format(s, e, "{\"sheet\":\"S\",\"range\":\"A1\",\"border\":\"left\"}").parts(
+    e,
+  )
   |> ignore
   assert_eq(border_id("A1"), 4)
   let saved = saved_styles(s)
@@ -445,7 +449,7 @@ test "POST /api/format の border: <borders> の無い styles.xml でも、引�
   let e = Edits::new()
   let (status, _, _) = handle_format(
     s, e, "{\"sheet\":\"S\",\"range\":\"A1\",\"border\":\"outside\"}",
-  ).parts()
+  ).parts(e)
   assert_eq(status, 200)
   let reopened = @xlsx.Book::open(saved_bytes(s)) catch { e => abort("\{e}") }
   assert_eq(sides_at(reopened.workbook, "A1"), "1111")
@@ -463,21 +467,22 @@ test "POST /api/format の border: 範囲の上限に外隣の 1 行と 1 列も
       s,
       e,
       "{\"sheet\":\"Zeta\",\"range\":\"\{c.0}\",\"border\":\"all\"}",
-    ).parts()
+    ).parts(e)
     assert_eq(status, c.1, msg="\{c.0} \{reply.stringify()}")
     if status == 200 {
-      let (status, back, _) = handle_format(s, e, format_restore(reply, "Zeta")).parts()
+      let (status, back, _) = handle_format(s, e, format_restore(reply, "Zeta")).parts(
+        e,
+      )
       assert_eq(status, 200, msg="\{c.0} \{get(back, "error").stringify()}")
       assert_eq(style_at(s, "B2").unwrap_or(0), 0, msg=c.0)
     }
   }
   // 罫線の無い書式は、今まで通り範囲だけを数える
   let s = write_state()
+  let e = Edits::new()
   let (status, _, _) = handle_format(
-    s,
-    Edits::new(),
-    "{\"sheet\":\"Zeta\",\"range\":\"A1:IV256\",\"bold\":true}",
-  ).parts()
+    s, e, "{\"sheet\":\"Zeta\",\"range\":\"A1:IV256\",\"bold\":true}",
+  ).parts(e)
   assert_eq(status, 200)
 }
 
@@ -487,7 +492,7 @@ test "POST /api/format で当てた表示の形式が、GET /api/cell の format
   let e = Edits::new()
   let (status, reply, _) = handle_format(
     s, e, "{\"sheet\":\"Zeta\",\"range\":\"A1\",\"num_fmt\":\"0.0\"}",
-  ).parts()
+  ).parts(e)
   assert_eq(status, 200, msg=reply.stringify())
   let sheet = s.book.sheet("Zeta").unwrap()
   let j = cell_input_json(s, e, sheet, @core.CellRef::parse("A1").unwrap())

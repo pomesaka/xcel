@@ -588,7 +588,10 @@ pub struct Sheet {
   priv mut name : String
   priv mut visibility : SheetVisibility
   priv mut kind : SheetKind
+  /// 行を外すか並びを入れ替えるのは drop_row と replace_rows だけで、そこで rows_detached を上げる
   priv rows : @sorted_map.SortedMap[Int32, RowData]
+  /// rows から RowData を外した回数。前に取った RowWriter が、外れた RowData に書くのを止める
+  priv mut rows_detached : Int32
   /// min の順に並び、重ならない。add_columns で足す。
   priv columns : Array[ColumnInfo]
   /// 重ならない。add_merge で足す。
@@ -620,6 +623,7 @@ pub fn Sheet::new(name : String) -> Sheet {
     visibility: Visible,
     kind: Worksheet,
     rows: @sorted_map.SortedMap([]),
+    rows_detached: 0,
     columns: [],
     merges: [],
     freeze: None,
@@ -656,6 +660,25 @@ pub fn Sheet::get(self : Sheet, at : CellRef) -> Cell? {
     Some(row) => row.cells.get(at.col, self.blanks)
     None => None
   }
+}
+
+///|
+/// row の行を外す。行を外すのはこれと replace_rows だけにする（RowWriter が外れた行に書くのを、数えて止めるため）。
+fn Sheet::drop_row(self : Sheet, row : Int32) -> Unit {
+  if self.rows.contains(row) {
+    self.rows.remove(row)
+    self.rows_detached += 1
+  }
+}
+
+///|
+/// 行の並びを rows に入れ替える（行の編集で行が動く）。
+fn Sheet::replace_rows(self : Sheet, rows : Array[(Int32, RowData)]) -> Unit {
+  self.rows.clear()
+  for p in rows {
+    self.rows.set(p.0, p.1)
+  }
+  self.rows_detached += 1
 }
 
 ///|
@@ -712,7 +735,7 @@ fn Sheet::remove(self : Sheet, at : CellRef) -> Unit {
     Some(row) => {
       row.cells.remove(at.col)
       if row.cells.is_empty() && row.info is None {
-        self.rows.remove(at.row)
+        self.drop_row(at.row)
       }
     }
     None => ()
@@ -924,35 +947,40 @@ pub fn Sheet::blank(self : Sheet, style : Int32) -> Cell {
 }
 
 ///|
-/// 1 つの行に、書式だけのセルを続けて置く書き手。行を毎回シートから引かない。
-/// 下書き（SheetDraft::row_writer）からだけ取れる。取った後に、行を外しうる下書きの口（remove、set_row_info、
-/// set_row_hidden、apply_line_edit）を通るか、下書きをブックに入れると、書くときに止める（外れた行か、ブックのシートに書くため）。
+/// 1 つの行に、書式だけのセルを続けて置く書き込み口。行を毎回シートから引かない。
+/// 下書き（SheetDraft::row_writer）からだけ取れる。下書きをブックに入れた後に書くと止める。取った後に、シートが書き込み口の行を
+/// 外す（どの口を通っても、外すのは Sheet::drop_row と replace_rows だけ）と、書くときに止める（外れた行に書くと、セルが消えるため）。
 /// WHY: ファイルを読むときに、セルの大半（実際のブックで 98%）を書式だけのセルとして置く。セルごとに行を木から引くと、
 /// 開く時間の 3% を使った（2026-12-06、open-bench の xlsx を 80 回くり返す所に sample を当てた）。
-/// WHY NOT Sheet::set の中で最後に引いた行を控える: 行を rows から外す所（remove、set_row_info、行の編集、元に戻す）の
-/// 全部で控えを消す必要があり、1 つ漏れると外れた行に書く。下書きの書き手なら、行を外しうる口が下書きの数個に限られ、
-/// そこで数える版（SheetDraft の reshaped）を比べて止められる
+/// 行を外したかは、シートの rows_detached が変わったときだけ引き直して確かめるので、ふだんは引かない。
+/// WHY NOT Sheet::set の中で最後に引いた行を控える: 控えが要るのはファイルを読む間だけだ。Sheet の欄にすると、ブックに入った
+/// 後も控えがシートに残り、Calc の書き込みも含めた全部の set が控えを確かめる。読む所だけが持つ書き込み口に閉じる。
 pub struct RowWriter {
   priv draft : SheetDraft
-  /// 取ったときの下書きの reshaped
-  priv reshaped : Int32
+  /// 最後に行を確かめたときのシートの rows_detached
+  priv mut detached : Int32
   priv row : Int32
   priv mut data : RowData?
 }
 
 ///|
-/// 書き手の行の col に、値も式も無く書式 style だけを持つセルを置く。Sheet::set(at, Sheet::blank(style)) と同じ。
+/// 書き込み口の行の col に、値も式も無く書式 style だけを持つセルを置く。SheetDraft::set(at, sheet.blank(style)) と同じ。
 pub fn RowWriter::set_blank(
   self : RowWriter,
   col : Int32,
   style : Int32,
 ) -> Result[Unit, ModelError] {
-  guard self.draft.reshaped == self.reshaped else {
-    abort(
-      "RowWriter を取った後に、行を外しうる下書きの口を通した（\{self.draft.sheet.name()}）。RowWriter を取り直す",
-    )
-  }
   let sheet = self.draft.writable()
+  if sheet.rows_detached != self.detached {
+    if self.data is Some(d) {
+      guard sheet.rows.get(self.row) is Some(now) && physical_equal(now, d) else {
+        abort(
+          "RowWriter を取った後に、その行がシート（\{sheet.name()}）から外れた。RowWriter を取り直す",
+        )
+      }
+    }
+    self.detached = sheet.rows_detached
+  }
   guard in_bounds({ row: self.row, col, }) else {
     return Err(OutOfBounds("row=\{self.row} col=\{col}"))
   }
@@ -1039,7 +1067,7 @@ fn Sheet::set_row_info(
     Some(r) => {
       r.info = info
       if info is None && r.cells.is_empty() {
-        self.rows.remove(row)
+        self.drop_row(row)
       }
     }
     None =>

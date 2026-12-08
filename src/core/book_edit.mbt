@@ -158,12 +158,7 @@ fn Sheet::commit_change(self : Sheet, change : SheetChange) -> Unit {
     }
     CellsMoved(cells~, layout~, formulas~, ..) => {
       match cells {
-        Rows(rows) => {
-          self.rows.clear()
-          for p in rows {
-            self.rows.set(p.0, p.1)
-          }
-        }
+        Rows(rows) => self.replace_rows(rows)
         Patch(removed~, placed~) => {
           for r in removed {
             for at in self.cells_in(r) {

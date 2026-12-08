@@ -676,6 +676,25 @@ fn Outcome::of(reply : Json, bumped : @version.Bumped?) -> Outcome {
 }
 
 ///|
+/// 口の結果から、返事の状態の番号と本文、流すもの（上げた版の証と、data で変えた本文）を決める。流すのは変えたときだけで、
+/// 断りと何も変えなかった書き込みは流さない。data は流す本文だけを変え、返事の本文は変えない。
+fn Outcome::reply(
+  self : Outcome,
+  data? : (Json) -> Json,
+) -> (Int32, Json, (@version.Bumped, Json)?) {
+  match self {
+    Unchanged(status, reply) => (status, reply, None)
+    Changed(bumped, reply) => {
+      let sent = match data {
+        Some(f) => f(reply)
+        None => reply
+      }
+      (200, reply, Some((bumped, sent)))
+    }
+  }
+}
+
+///|
 /// 書き込みの口。本文を読んで handle に渡し、変わったら先に流してから返事を書く。返事を受けた書き手が続けて読んでも、
 /// 画面と同じ版を見る。流す data は返事（data で変えられる）。返すのは、変わったか。
 async fn route_write(
@@ -688,21 +707,12 @@ async fn route_write(
   data? : (Json) -> Json,
 ) -> Bool {
   guard read_text(conn) is Some(body) else { return false }
-  match handle(body) {
-    Unchanged(status, reply) => {
-      send_json(conn, status, reply.stringify())
-      false
-    }
-    Changed(bumped, reply) => {
-      let sent = match data {
-        Some(f) => f(reply)
-        None => reply
-      }
-      state.broadcast_change(edits, bumped, kind, sent, writer)
-      send_json(conn, 200, reply.stringify())
-      true
-    }
+  let (status, reply, flow) = handle(body).reply(data?)
+  if flow is Some((bumped, sent)) {
+    state.broadcast_change(edits, bumped, kind, sent, writer)
   }
+  send_json(conn, status, reply.stringify())
+  flow is Some(_)
 }
 
 ///|
