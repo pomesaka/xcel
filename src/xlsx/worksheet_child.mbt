@@ -442,3 +442,80 @@ fn model_rewrites(
     }
   }
 }
+
+///|
+/// 開くときに、シートの部品の根の直下の子 e（種類が self。sheetData でないもの）をモデルの sheet に読む。モデルに
+/// 入れない子は何もしない。table_ids を渡すと、tableParts の関係の id を足す（表の部品はシートの関係の先にあり、ここでは
+/// 読めない）。
+fn WorksheetChild::read_into(
+  self : WorksheetChild,
+  part : String,
+  sheet : @core.Sheet,
+  e : @xml.Element,
+  table_ids : Array[String]?,
+) -> Unit raise XlsxError {
+  match self {
+    SheetFormatPr => {
+      if attr_double(part, e, "defaultRowHeight") is Some(h) {
+        sheet.set_default_row_height(h)
+      }
+      sheet.set_default_col_width(attr_double(part, e, "defaultColWidth"))
+    }
+    SheetViews =>
+      if child(e, "sheetView").bind(v => child(v, "pane")) is Some(pane) &&
+        pane.attr("state") is Some("frozen" | "frozenSplit") {
+        let rows = attr_double(part, pane, "ySplit").unwrap_or(0.0).to_int()
+        let cols = attr_double(part, pane, "xSplit").unwrap_or(0.0).to_int()
+        model(part, sheet.set_freeze(Some({ rows, cols, })))
+      }
+    Cols =>
+      for c in children(e, "col") {
+        model(part, sheet.add_columns(read_col(part, c)))
+      }
+    MergeCells =>
+      for m in children(e, "mergeCell") {
+        model(part, sheet.add_merge(range_attr(part, m, "ref")))
+      }
+    AutoFilter =>
+      model(
+        part,
+        sheet.set_auto_filter(
+          Some({
+            range: range_attr(part, e, "ref"),
+            columns: filter_columns(part, e),
+          }),
+        ),
+      )
+    ConditionalFormatting =>
+      model(
+        part,
+        sheet.add_conditional_format({
+          ranges: sqref(part, e),
+          rules: {
+            let rules = []
+            for r in children(e, "cfRule") {
+              rules.push(cf_rule(part, r))
+            }
+            rules
+          },
+        }),
+      )
+    DataValidations =>
+      for dv in children(e, "dataValidation") {
+        model(part, sheet.add_validation(validation(part, dv)))
+      }
+    TableParts =>
+      if table_ids is Some(ids) {
+        for t in children(e, "tablePart") {
+          let attrs : Map[String, String] = Map([])
+          for a in t.attrs {
+            attrs[a.name] = a.value()
+          }
+          if rel_id(attrs) is Some(id) {
+            ids.push(id)
+          }
+        }
+      }
+    _ => ()
+  }
+}
