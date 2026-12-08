@@ -9,7 +9,7 @@
 fn[P : PartSource] read_cell_notes(
   archive : P,
   part : String,
-  sheet : @core.Sheet,
+  draft : @core.SheetDraft,
 ) -> Unit raise XlsxError {
   let rels = read_rels(archive, part)
   let notes : Map[@core.CellRef, @core.Note] = Map([])
@@ -30,11 +30,11 @@ fn[P : PartSource] read_cell_notes(
     }
   }
   for at, n in notes {
-    let cell = match sheet.get(at) {
+    let cell = match draft.sheet().get(at) {
       Some(c) => c.with_note(Some(n))
       None => @core.Cell::new(Empty, note=n)
     }
-    model(part, sheet.set(at, cell))
+    model(part, draft.set(at, cell))
   }
 }
 

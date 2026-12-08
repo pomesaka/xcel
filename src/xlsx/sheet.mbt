@@ -62,7 +62,7 @@ priv struct RawFormula {
 fn[P : PartSource] read_sheet(
   archive : P,
   part : String,
-  sheet : @core.Sheet,
+  draft : @core.SheetDraft,
   strings : SharedStrings,
   date_system : @core.DateSystem,
   dynamic_cm : Array[Int32],
@@ -94,7 +94,8 @@ fn[P : PartSource] read_sheet(
   let mut row = -1
   let mut col = -1
   // 今の行の、書式だけのセルの書き手
-  let mut writer = sheet.row_writer(-1)
+  let sheet = draft.sheet()
+  let mut writer = draft.row_writer(-1)
   let mut cell : CellState? = None
   // sheetData の外の子を木にするときの始まり
   let mut subtree_start = -1
@@ -119,7 +120,7 @@ fn[P : PartSource] read_sheet(
       if ev is EndTag(_) && depth == 1 {
         apply_subtree(
           part,
-          sheet,
+          draft,
           r.view(subtree_start, r.event_end()),
           table_ids?,
         )
@@ -160,7 +161,7 @@ fn[P : PartSource] read_sheet(
           }
           apply_subtree(
             part,
-            sheet,
+            draft,
             r.view(r.event_start(), r.event_end()),
             table_ids?,
           )
@@ -181,7 +182,7 @@ fn[P : PartSource] read_sheet(
               }
               col = -1
               read_row_info(part, sheet, tag, row)
-              writer = sheet.row_writer(row)
+              writer = draft.row_writer(row)
               if layout is Some(l) {
                 l.rows.push({
                   row,
@@ -229,7 +230,7 @@ fn[P : PartSource] read_sheet(
                   if at.row == row {
                     writer.set_blank(at.col, style)
                   } else {
-                    sheet.set(at, sheet.blank(style))
+                    draft.set(at, sheet.blank(style))
                   },
                 )
                 continue
@@ -251,7 +252,7 @@ fn[P : PartSource] read_sheet(
                 path: [],
               }
               if tag.self_closing {
-                finish_cell(part, sheet, c, strings, shared, date_system)
+                finish_cell(part, draft, c, strings, shared, date_system)
               } else {
                 cell = Some(c)
               }
@@ -283,7 +284,7 @@ fn[P : PartSource] read_sheet(
         match cell {
           Some(c) =>
             if tag_local(name) == b"c" && c.path.is_empty() {
-              finish_cell(part, sheet, c, strings, shared, date_system)
+              finish_cell(part, draft, c, strings, shared, date_system)
               cell = None
             } else {
               c.path.pop() |> ignore
@@ -320,8 +321,8 @@ fn[P : PartSource] read_sheet(
       _ => ()
     }
   }
-  expand_shared(part, sheet, shared)
-  read_cell_notes(archive, part, sheet)
+  expand_shared(part, draft, shared)
+  read_cell_notes(archive, part, draft)
   sheet.shrink_to_fit()
   shared
 }
@@ -333,9 +334,10 @@ fn[P : PartSource] read_sheet(
 /// 基準の無い組の子は、式を作れず区別もできないので断る。
 fn expand_shared(
   part : String,
-  sheet : @core.Sheet,
+  draft : @core.SheetDraft,
   shared : SharedFormulas,
 ) -> Unit raise XlsxError {
+  let sheet = draft.sheet()
   // 組の式は組ごとに 1 度だけ読む（子のセルの数だけ読み直さない）。読めない式は None
   let parsed : Map[Int32, @formula.Expr?] = Map([])
   for at, si in shared.members {
@@ -357,7 +359,7 @@ fn expand_shared(
     let formula = e
       .shift(at.row - g.anchor.row, at.col - g.anchor.col)
       .to_formula()
-    sheet.set(at, cell.with_formula(Some(@core.Formula::normal(formula))))
+    draft.set(at, cell.with_formula(Some(@core.Formula::normal(formula))))
     |> ignore
   }
 }
@@ -539,7 +541,7 @@ fn[T] model(
 ///|
 fn finish_cell(
   part : String,
-  sheet : @core.Sheet,
+  draft : @core.SheetDraft,
   c : CellState,
   strings : SharedStrings,
   shared : SharedFormulas,
@@ -622,7 +624,7 @@ fn finish_cell(
       Some(@core.Formula::normal(text.to_string()))
   }
   let cell : @core.Cell = match (value, formula) {
-    (Empty, None) => sheet.blank(c.style)
+    (Empty, None) => draft.sheet().blank(c.style)
     _ => {
       // 読みは、式の無い文字のセルだけが持つ（式の結果の文字に <rPh> は無い）
       let phonetic = match (value, formula, c.kind) {
@@ -634,7 +636,7 @@ fn finish_cell(
       @core.Cell::new(value, formula?, style=c.style, phonetic?)
     }
   }
-  model(part, sheet.set(c.at, cell))
+  model(part, draft.set(c.at, cell))
 }
 
 ///|
@@ -683,13 +685,13 @@ fn iso_to_serial(part : String, s : String) -> Double raise XlsxError {
 /// WorksheetChild::read_into にある。
 fn apply_subtree(
   part : String,
-  sheet : @core.Sheet,
+  draft : @core.SheetDraft,
   bytes : BytesView,
   table_ids? : Array[String],
 ) -> Unit raise XlsxError {
   let e = (@xml.parse_bytes(bytes) catch { err => raise fail(part, "\{err}") }).root()
   if WorksheetChild::parse(local_name(e.name)) is Some(kind) {
-    kind.read_into(part, sheet, e, table_ids)
+    kind.read_into(part, draft, e, table_ids)
   }
 }
 

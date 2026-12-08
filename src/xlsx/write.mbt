@@ -181,11 +181,12 @@ fn save_sheet(
 ) -> Bool raise XlsxError {
   let layout = SheetSource::new()
   // 元の部品の式は開いたときのシートの名前で書かれているので、当て直しは開いたときの名前で行う
-  let orig = @core.Sheet::new(origin_name)
+  let draft = @core.SheetDraft::new(origin_name)
+  let orig = draft.sheet()
   let shared = read_sheet(
     archive,
     part,
-    orig,
+    draft,
     book.parts.strings,
     book.workbook.date_system(),
     book.parts.dynamic.cells,
@@ -196,7 +197,11 @@ fn save_sheet(
   // 列を動かすか（どれかのセルの列が変わるか）は、編集を当て直す前のセルで決める
   let col_moves = cols_moving(orig, moves)
   // セルの差分の元。行の編集があれば、行だけを動かした写し（orig は下で編集を当て直すので、同じものを使わない）
-  let base = if edits.is_empty() { orig } else { moved_copy(orig, moves) }
+  let base = if edits.is_empty() {
+    orig
+  } else {
+    moved_copy(orig, moves).sheet()
+  }
   let all : Array[TextEdit] = []
   // 表、メモ、図の部品は、シートの部品より先に書く（断るなら何も書かない保存の途中でも、Overlay は捨てられる）。
   // 行と列の編集が無くても、見出しのセルを書き換えた表は列の名前（tableColumn@name）を書き直す。
@@ -215,8 +220,8 @@ fn save_sheet(
     }
     // orig を、当て直した後のシートにする（セルの外の比べと書き直しに使う。結合とオートフィルターは replay_outside を見る）。
     // セルの比べは base で済んでいる
-    drop_cell_formulas(orig)
-    replay_outside(part, orig, edits, cur.auto_filter())
+    drop_cell_formulas(draft)
+    replay_outside(part, draft, edits, cur.auto_filter())
     all.append(part_edits(archive, part, layout, orig, before, edits, moves))
   }
   check_sheet_unchanged(part, orig, cur)
