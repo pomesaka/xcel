@@ -19,12 +19,9 @@ priv struct Edits {
   human : ChangeLog
   /// エージェントの変更の記録（GET /api/agent-changes）
   agent : ChangeLog
-  /// 元に戻せる行か列の削除の控え。古いものから並び、KEPT_FOR_UNDO 件まで持つ
-  deletions : Array[Deletion]
-  /// 元に戻せる範囲の移動の控え。古いものから並び、KEPT_FOR_UNDO 件まで持つ
-  moves : Array[Moved]
-  /// 人の値の書き込み、範囲の移動、並べ替えで控えた変更の記録。古いものから並び、3 つを合わせて KEPT_FOR_UNDO 件まで持つ
-  kept_records : Array[KeptRecords]
+  /// 元に戻すための控え（行か列の削除、範囲の移動、人の値の書き込みと範囲の移動と並べ替えの前の記録）。古いものから
+  /// 並び、種類ごとに KEPT_FOR_UNDO 件まで持つ（Edits::keep）
+  kept : Array[Kept]
   /// 最後に保存が通ったときの version。開いた直後は 0（開いたファイルと同じ）。画面は version と違えば「保存していない」とする
   mut saved_version : Int32
 }
@@ -116,9 +113,7 @@ fn Edits::new() -> Edits {
     forgotten: 0,
     human: ChangeLog::new(),
     agent: ChangeLog::new(),
-    deletions: [],
-    moves: [],
-    kept_records: [],
+    kept: [],
     saved_version: 0,
   }
 }

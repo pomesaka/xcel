@@ -59,15 +59,14 @@ fn apply_move(
   let undoing = match req.moved {
     None => None
     Some(v) => {
-      guard edits.moves.search_by(m => m.version == v) is Some(k) else {
+      guard edits.kept_move(v) is Some(m) else {
         return Err({
           status: 409,
           message: "版 \{v} の移動の控えが無い（サーバーを起動し直したか、古い）ので元に戻せない",
         })
       }
-      let m = edits.moves[k]
       // undo の本文は base も持つが、画面が base を外して送る本文（revert_request）もあるので、ここでも確かめる
-      if !edits.same_layout(m.version) {
+      if !edits.same_layout(v) {
         return Err({
           status: 409,
           message: "版 \{v} の移動の後に行か列の編集、ほかの範囲の移動、並べ替え、シートの編集があり、番地がずれたので元に戻せない",
@@ -79,7 +78,7 @@ fn apply_move(
           message: "moved の移動を逆に動かす移動と、本文の移動が合わない",
         })
       }
-      Some((k, m))
+      Some((v, m))
     }
   }
   // 元と同じ所への移動は何も変えない。set と同じく版を上げない（ほかの書き手の base を古くしない）
@@ -302,15 +301,12 @@ fn apply_move(
   }
   edits.shifted(version, Shifting::of(Move(mv), restoring=undoing is Some(_)))
   match (undoing, kept) {
-    (Some((k, _)), _) => edits.moves.remove(k) |> ignore
+    (Some((v, _)), _) => edits.forget(v, KeptMove)
     (None, Some(range)) => {
       guard moved_comments is Some(comments) else {
         abort("範囲の移動にコメントの控えが無い")
       }
-      edits.moves.push({ version, range, comments, })
-      if edits.moves.length() > KEPT_FOR_UNDO {
-        edits.moves.remove(0) |> ignore
-      }
+      edits.keep(version, Moved({ range, comments, }))
     }
     (None, None) => ()
   }
@@ -334,9 +330,8 @@ fn apply_move(
 }
 
 ///|
-/// 元に戻せる範囲の移動の控え。version は移動の後の版で、undo の本文の moved に入れる。
+/// 元に戻せる範囲の移動の控え。控えの版（Kept.version）は移動の後の版で、undo の本文の moved に入れる。
 priv struct Moved {
-  version : Int32
   range : @core.MovedRange
   /// コメントの控え。元に戻すときに、先の範囲に移動の前からあったコメントを動かさずに残す
   comments : @comment.MovedComments
