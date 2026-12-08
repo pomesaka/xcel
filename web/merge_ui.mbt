@@ -91,7 +91,7 @@ fn merge_selection(app : App, op : @view.MergeOp) -> Unit {
   }
   let label = sheet_address(sv, m)
   post_json(
-    @view.Route::Merge(op).path(),
+    @view.Route::Merge(op),
     app.token,
     app.client,
     body.to_json().stringify(),
@@ -126,4 +126,13 @@ fn merge_selection(app : App, op : @view.MergeOp) -> Unit {
       )
     },
   )
+}
+
+///|
+/// セル at を代表するセル。結合の中は、どこでも左上のセル（メモも印も、選んだときの打つ先も左上）。
+fn merge_origin(ms : Array[Merge], at : @core.CellRef) -> @core.CellRef {
+  match merge_at(ms, at.row, at.col) {
+    Some(m) => m.top_left()
+    None => at
+  }
 }

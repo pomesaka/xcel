@@ -173,3 +173,18 @@ test "replace_target: 選んだセルが合うセルのときだけ、その番�
   assert_eq(replace_target(hits, cell_ref("C2")), None)
   assert_eq(replace_target([], cell_ref("B2")), None)
 }
+
+///|
+test "find_count: このシートで取った hits の数を出し、ほかのシートの hits なら空" {
+  let f = FindState::new()
+  let url = @view.Route::Find.url([("name", "S"), ("q", "x")])
+  f.hits = [{ row: 1, col: 1, input: "x", }]
+  f.key = Some({ sheet: "S", version: 3, url, })
+  let b2 = @core.CellRef::parse("B2").unwrap()
+  // 文の言い回しは find_count_text のテストが照らす。ここは同じ文が出るかだけを見る
+  assert_eq(find_count(f, "S", b2), find_count_text(1, false, Some(0)))
+  assert_eq(find_count(f, "T", b2), "")
+  // 取っていなければ空
+  f.key = None
+  assert_eq(find_count(f, "S", b2), "")
+}

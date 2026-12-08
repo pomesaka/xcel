@@ -151,32 +151,14 @@ fn on_menu_item(app : App, act : String) -> Unit {
   guard app.sheet is Some(sv) && app.menu_target is Some(target) else { return }
   app.menu_target = None
   match (target, act) {
-    (Lines(axis~, at~, count~), "insert" | "delete") =>
-      send_line_edit(app, sv, act == "insert", axis, at, count)
+    (Lines(axis~, at~, count~), "insert") =>
+      send_line_edit(app, sv, Insert, axis, at, count)
+    (Lines(axis~, at~, count~), "delete") =>
+      send_line_edit(app, sv, Delete, axis, at, count)
     (Cells(m), "insert") => show_menu(app, InsertLines(m))
     (Cells(m), "delete") => show_menu(app, DeleteLines(m))
-    (InsertLines(m) | DeleteLines(m), _) => {
-      let insert = target is InsertLines(_)
-      match second_step(m, act, insert) {
-        Some(WholeLines(axis~, at~, count~)) =>
-          send_line_edit(app, sv, insert, axis, at, count)
-        Some(ShiftCells(range, shift)) => {
-          let body : @view.CellsBody = {
-            sheet: sv.name,
-            range,
-            shift,
-            base: Some(app.version),
-          }
-          post_line(
-            app,
-            @view.Route::ShiftCells(@view.LineOp::of_shift(shift)).path(),
-            body.to_json(),
-            what="セル",
-          )
-        }
-        None => ()
-      }
-    }
+    (InsertLines(m), _) => send_second_step(app, sv, m, act, Insert)
+    (DeleteLines(m), _) => send_second_step(app, sv, m, act, Delete)
     (Cells(_), "cut" | "copy") => copy_selection(app, act == "cut") |> ignore
     (Cells(_), "paste") => {
       // 許可を聞いている間に、別のシートかブックを開くか、選び直していたら貼らない（⌘V は押したときの選択に貼る）
@@ -211,7 +193,7 @@ fn on_menu_item(app : App, act : String) -> Unit {
         expect: None,
         base: Some(app.version),
       }
-      post_line(app, @view.Route::Hidden(axis).path(), body.to_json())
+      post_line(app, @view.Route::Hidden(axis), body.to_json())
     }
     (Lines(axis~, at~, count~), "size") => {
       let axis_view = match axis {
@@ -266,21 +248,41 @@ fn on_menu_item(app : App, act : String) -> Unit {
 }
 
 ///|
+/// 挿入か削除（op）の 2 段目の項目 act を、選んだ範囲 m に当てて送る。
+fn send_second_step(
+  app : App,
+  sv : SheetView,
+  m : Merge,
+  act : String,
+  op : @view.LineOp,
+) -> Unit {
+  match second_step(m, act, op) {
+    Some(WholeLines(axis~, at~, count~)) =>
+      send_line_edit(app, sv, op, axis, at, count)
+    Some(ShiftCells(range, shift)) => {
+      let body : @view.CellsBody = {
+        sheet: sv.name,
+        range,
+        shift,
+        base: Some(app.version),
+      }
+      post_line(app, @view.Route::ShiftCells(op), body.to_json(), what="セル")
+    }
+    None => ()
+  }
+}
+
+///|
 /// 行か列を挿入するか消す。通った後の形は event で取り直す。
 fn send_line_edit(
   app : App,
   sv : SheetView,
-  insert : Bool,
+  op : @view.LineOp,
   axis : @core.Axis,
   at : Int32,
   count : Int32,
 ) -> Unit {
-  let edit : @core.LineEdit = if insert {
-    Insert(axis~, at~, count~, across=Whole)
-  } else {
-    Delete(axis~, at~, count~, across=Whole)
-  }
-  post_line(app, @view.line_route(edit).path(), {
+  post_line(app, Lines(axis, op), {
     "sheet": Json::string(sv.name),
     "at": Json::number(at.to_double()),
     "count": Json::number(count.to_double()),
@@ -298,12 +300,9 @@ fn sort_region(
   col : Int32,
   descending : Bool,
 ) -> Unit {
-  let url = "/api/region?name=" +
-    encode_component(sv.name) +
-    "&at=" +
-    address(at.row, at.col)
+  let query = [("name", sv.name), ("at", address(at.row, at.col))]
   let seq = app.open_seq
-  fetch_text(url, app.token, fn(status, body) {
+  fetch_text(@view.Route::Region, query, app.token, fn(status, body) {
     // 聞いている間に別のシートかブックを開いていたら、並べない
     guard app.open_seq == seq && app.sheet is Some(now) && now.name == sv.name else {
       return
@@ -332,11 +331,11 @@ fn sort_region(
 /// 行と列の口へ送る。通った後の形は event で取り直す。断られたら帯に出す。
 fn post_line(
   app : App,
-  path : String,
+  route : @view.Route,
   body : Json,
   what~ : String = "行か列",
 ) -> Unit {
-  post_json(path, app.token, app.client, body.stringify(), fn(status, text) {
+  post_json(route, app.token, app.client, body.stringify(), fn(status, text) {
     let reply = @json.parse(text) catch { _ => Json::null() }
     if status != 200 {
       app.edit_error = "\{what}を変えられなかった（\{status}）: " +
@@ -345,7 +344,7 @@ fn post_line(
       return
     }
     note_version(app, reply)
-    if line_step_of_reply(path, body, reply, layout=app.layout) is Some(step) {
+    if line_step_of_reply(route, body, reply, layout=app.layout) is Some(step) {
       app.history.wrote(Lines(step))
     }
     // 表、メモ、図、ハイパーリンクに掛かる削除は、足し直しても保存で戻らないので、サーバーが undo を null にする

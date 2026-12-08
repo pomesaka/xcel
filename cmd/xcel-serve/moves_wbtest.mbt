@@ -822,6 +822,62 @@ test "移動の undo を断るかは移動の控え（moves）で決まり、間
 }
 
 ///|
+/// 移動で動かなかったコメント（先の範囲にもとからあったもの）は、元に戻しても動かない。動いたコメントは元へ戻る。
+test "move の undo は、移動で動いたコメントを元の位置へ戻し、先にもとからあったコメントは動かさない" {
+  let s = write_state()
+  let e = Edits::new()
+  let cs = @comment.Comments::new()
+  let at = (a1 : String) => @core.Range::parse(a1).unwrap()
+  // c1 は動かす範囲に、c2 は先の範囲にもとからある
+  let _ = cs.add(sheet="Zeta", range=at("A1"), text="動く", at="t1")
+  let _ = cs.add(sheet="Zeta", range=at("E1"), text="動かない", at="t2")
+  let (status, moved, _) = send_move(s, e, cs, {
+    "sheet": "Zeta",
+    "from": "A1:A2",
+    "to": "E1",
+  })
+  assert_eq(status, 200)
+  assert_eq(get(moved, "comments_moved"), ["c1"])
+  let place = (id : String) => cs.get(id).map(c => c.range.to_a1())
+  assert_eq((place("c1"), place("c2")), (Some("E1"), Some("E1")))
+  let (status, back, _) = send_move(s, e, cs, undo_of(moved))
+  assert_eq(status, 200)
+  assert_eq(get(back, "comments_moved"), ["c1"])
+  assert_eq((place("c1"), place("c2")), (Some("A1"), Some("E1")))
+}
+
+///|
+/// 移動の前と後に保存してから元に戻すと、ディスクの xlsx の中身は移動の後の番地にある。ファイルに書く番地（返事の変えた
+/// 範囲も）は、次に保存するまで移動の後の番地のまま。
+test "move の後に保存して元に戻すと、コメントと返事の変えた範囲は、次の保存までディスクの番地で書く" {
+  let s = write_state()
+  let e = Edits::new()
+  let cs = @comment.Comments::new()
+  let at = (a1 : String) => @core.Range::parse(a1).unwrap()
+  let _ = cs.add(sheet="Zeta", range=at("A1"), text="見て", at="t1")
+  let _ = cs.say(
+    "c1",
+    Claude(at="t2", text="直した", changed=[
+      @comment.ChangedRange::new("Zeta", at("A2")),
+    ]),
+  )
+  pretend_saved(s, cs)
+  let (status, moved, _) = send_move(s, e, cs, {
+    "sheet": "Zeta",
+    "from": "A1:A2",
+    "to": "E1",
+  })
+  assert_eq(status, 200)
+  pretend_saved(s, cs)
+  assert_eq(file_place_of_c1(s, cs), ("E1", "E2"))
+  let (status, _, _) = send_move(s, e, cs, undo_of(moved))
+  assert_eq(status, 200)
+  assert_eq(file_place_of_c1(s, cs), ("E1", "E2"))
+  pretend_saved(s, cs)
+  assert_eq(file_place_of_c1(s, cs), ("A1", "A2"))
+}
+
+///|
 test "move: POST /api/set の件数の上限を超えるセルを上書きした移動も、返事の undo を送り返せば元に戻る" {
   let s = write_state()
   let e = Edits::new()
@@ -860,21 +916,62 @@ test "move: POST /api/set の件数の上限を超えるセルを上書きした
 }
 
 ///|
-test "move: restore のシートの綴りが大文字と小文字だけ違っても、同じシートへの 1 回の書き込みとして全部書く" {
+test "move: restore の同じセルを、大文字と小文字だけ違うシートの綴りで 2 回書く本文は、何も書かずに 400" {
   let s = write_state()
   let e = Edits::new()
   let cs = @comment.Comments::new()
-  let (status, reply, _) = send_move(s, e, cs, {
+  let (status, reply, changed) = send_move(s, e, cs, {
     "sheet": "Zeta",
     "from": "E1",
     "to": "F1",
     "restore": [
       { "sheet": "Zeta", "at": "G1", "value": 5 },
-      { "sheet": "zeta", "at": "G2", "value": 6 },
+      { "sheet": "zeta", "at": "G1", "value": 6 },
     ],
   })
-  assert_eq(status, 200, msg=get(reply, "error").stringify())
-  assert_eq(entry_at(s, "Zeta", "G1"), Value(Number(5.0)))
-  assert_eq(entry_at(s, "Zeta", "G2"), Value(Number(6.0)))
+  assert_eq(status, 400, msg=reply.stringify())
+  assert_false(changed)
+  assert_eq(e.version, 0)
+  assert_eq(entry_at(s, "Zeta", "G1"), Value(Empty))
+}
+
+///|
+test "move: restore のシートを違う綴りで書いても、ブックの綴りで記録し、元に戻すと移動の前の記録に戻る" {
+  let s = write_state()
+  let e = Edits::new()
+  let cs = @comment.Comments::new()
+  let web : Writer = Human(client="web")
+  let (status, reply, _) = send_move(
+    s,
+    e,
+    cs,
+    {
+      "sheet": "Zeta",
+      "from": "E1",
+      "to": "F1",
+      "restore": [
+        { "sheet": "zeta", "at": "G1", "value": 5 },
+        { "sheet": "ZETA", "at": "G2", "value": 6 },
+      ],
+    },
+    writer=web,
+  )
+  assert_eq(status, 200, msg=reply.stringify())
   assert_eq(e.version, 1)
+  assert_eq(entry_at(s, "Zeta", "G2"), Value(Number(6.0)))
+  let g1 : @calc.CellKey = {
+    sheet: "Zeta",
+    at: @core.CellRef::parse("G1").unwrap(),
+  }
+  assert_true(e.human.cells.contains(g1))
+  let (back, back_reply, _) = send_move(
+    s,
+    e,
+    cs,
+    get(reply, "undo"),
+    writer=web,
+  )
+  assert_eq(back, 200, msg=back_reply.stringify())
+  // 移動の前の記録（G1 は無い）を、ブックの綴りの鍵で書き戻す
+  assert_false(e.human.cells.contains(g1))
 }

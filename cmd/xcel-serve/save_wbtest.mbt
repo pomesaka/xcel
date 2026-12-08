@@ -491,3 +491,31 @@ async test "save: 書けないときは断り、中身と mode と saved_version
     @fs.remove(dir, recursive=true)
   }
 }
+
+///|
+/// ブックを保存したとみなす（save_reply がファイルに書けた後と同じ State::saved_through を通す）。
+fn pretend_saved(s : State, cs : @comment.Comments) -> Unit {
+  s.saved_through(
+    s.book.line_edits().length(),
+    s.book.sheet_edits().length(),
+    cs,
+  )
+}
+
+///|
+/// ファイルに書くコメント c1 の（範囲, 1 つ目の返事の変えた範囲）。ファイルはディスクの xlsx の番地で書く。
+fn file_place_of_c1(s : State, cs : @comment.Comments) -> (Json, Json) {
+  guard cs.to_file_json(s.unsaved_edits())
+    is Object({ "comments": Array(items), .. }) else {
+    abort("コメントのファイルの形が違う")
+  }
+  guard items.search_by(c => get(c, "id") == "c1") is Some(k) else {
+    abort("c1 が無い")
+  }
+  let c = items[k]
+  guard get(c, "thread") is Array(thread) else { abort("thread が無い") }
+  guard get(thread[1], "changed") is Array(changed) else {
+    abort("changed が無い")
+  }
+  (get(c, "range"), get(changed[0], "range"))
+}

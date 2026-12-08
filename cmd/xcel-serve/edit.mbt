@@ -883,10 +883,8 @@ async fn save_reply(
   let saving_version = edits.version
   match write_atomic(path, bytes) {
     Ok(_) => {
-      state.saved_line_edits = saving
-      state.saved_sheet_edits = saving_sheets
+      state.saved_through(saving, saving_sheets, hub.comments)
       edits.saved_version = saving_version
-      hub.comments.saved(state.unsaved_edits())
       hub.save(state.unsaved_edits()) catch {
         e =>
           return (
@@ -1016,28 +1014,54 @@ fn saved_json(path : String, version : Int32, full_calc_on_load : Bool) -> Json 
 }
 
 ///|
+/// シートの名前をブックのシートの名前（大文字と小文字もブックの綴り）に揃えた restore。作るのは restore_on_book に限る（priv なので、型ではパッケージの中で作るのを止めていない）。
+/// apply_restore はこの名前でシートごとにまとめ、keys は記録の控えの鍵を作る（apply_set が記録を書く鍵と同じ綴り）。
+priv struct BookRestore(Array[(String, @view.CellWrite)])
+
+///|
+/// 記録の控えの鍵（シートはブックの綴り）。
+fn BookRestore::keys(self : BookRestore) -> Array[@calc.CellKey] {
+  self.0.map(p => @calc.CellKey::{ sheet: p.0, at: p.1.at, })
+}
+
+///|
+/// 本文の restore の各項目のシートを、ブックのシートの名前に揃える。無いシートがあれば 404。
+fn restore_on_book(
+  state : State,
+  restore : Array[(String, @view.CellWrite)],
+) -> Result[BookRestore, Refused] {
+  let out = []
+  for p in restore {
+    guard state.book.sheet(p.0) is Some(sheet) else {
+      return Err({
+        status: 404,
+        message: "restore のシートが無い: " + p.0,
+      })
+    }
+    out.push((sheet.name(), p.1))
+  }
+  Ok(BookRestore(out))
+}
+
+///|
 /// 本文の restore（POST /api/set の cells の形にシートを足したもの）を、シートごとに apply_set で書く。
 /// 返すのはシートごとの結果で、Err はそのシートを丸ごと書けなかった理由（式が読めない、apply_set が断った）。
 /// 範囲の移動と並べ替えの元に戻すが使う。apply_set は版を上げるので、呼ぶ側が後で 1 つの版に戻す。
 fn apply_restore(
   state : State,
   edits : Edits,
-  restore : Array[(String, @view.CellWrite)],
+  restore : BookRestore,
   writer~ : Writer,
 ) -> Array[(String, Result[SetResult, String])] {
-  // シートは、探すのと同じく大文字と小文字を区別せずにまとめ、最初の綴りで書く
+  let BookRestore(restore) = restore
   let sheets : Array[String] = []
   for p in restore {
-    let key = @core.sheet_name_key(p.0)
-    if !sheets.iter().any(s => @core.sheet_name_key(s) == key) {
+    if !sheets.contains(p.0) {
       sheets.push(p.0)
     }
   }
   sheets.map(name => {
-    let key = @core.sheet_name_key(name)
-    let cells = restore
-      .filter(p => @core.sheet_name_key(p.0) == key)
-      .map(p => p.1)
+    let cells = restore.filter(p => p.0 == name).map(p => p.1)
     let body = @view.SetBody::{ sheet: name, cells, base: None, undoes: None, }
     // 項目をまたぐ検査（同じセルの重なり）は、本文を読むとき（@view.parse_restore）に済んでいる。件数の上限は見ない（理由は
     // parse_restore の WHY）
@@ -1207,9 +1231,7 @@ fn change_event(
   }
   data["client"] = Json::string(writer.client())
   data["agent_writes"] = Json::number(agent_writes.to_double())
-  "event: \{kind.event_name()}\ndata: " +
-  Json::object(data).stringify() +
-  "\n\n"
+  @view.SseEvent::Changed(kind).frame(Json::object(data))
 }
 
 ///|

@@ -262,7 +262,7 @@ priv enum Source {
 ///|
 /// 貼る中身。origin は元の範囲の左上（式をずらす基準。タブ区切りなら使わない）。
 priv struct PasteSource {
-  origin : (Int32, Int32)
+  origin : @core.CellRef
   rows : Array[Array[Source]]
   /// 書式を写すか（同じブックのときだけ。書式の番号はブックごとに違う）
   styles : Bool
@@ -290,8 +290,8 @@ fn paste_writes(
       match src.rows[i].get(j) {
         Some(Cell(entry, style)) => {
           let from : @core.CellRef = {
-            row: src.origin.0 + i,
-            col: src.origin.1 + j,
+            row: src.origin.row + i,
+            col: src.origin.col + j,
           }
           let entry : @view.Entry = match entry {
             // FIXME: 読めない式をずらさずに写している。フィル（fill.mbt の entry_at）と同じく、断って理由を出す
@@ -499,9 +499,9 @@ fn move_of_cut(
 /// SSE の event を受けた後の、コピーか切り取りの範囲。番地のずれる編集（行と列の挿入と削除の rows、範囲の移動の move、
 /// シートの足し、名前の変更、削除の sheets）では捨てる（Excel も点線を消す）。控えた範囲は編集の前の番地なので、
 /// そのまま貼ると、ずれた別のセルを写すか動かすため。値、書式、大きさ、結合、規則、コメントの変更では番地が変わらないので残す。
-fn clip_after_event(clip : Clip?, event : String) -> Clip? {
-  match event {
-    "rows" | "move" | "sheets" | "sort" => None
-    _ => clip
+fn clip_after_event(clip : Clip?, kind : @view.ChangeKind) -> Clip? {
+  match kind {
+    Lines | Move | Sheets | Sort => None
+    CellValues | Format | Size | Merge | Rules | Hidden | AutoFilter => clip
   }
 }

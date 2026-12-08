@@ -50,6 +50,22 @@ pub fn Calc::is_spilled(
 }
 
 ///|
+/// こぼれる式がこぼした範囲に、書き手の中身が置かれた。Excel と同じく、こぼした値を先に消して範囲を持ち主だけにする。
+/// 持ち主を計算し直すと、置いた中身が塞ぐので #SPILL! になる。こぼした範囲のまま計算し直すと、spill_plan は前の範囲の
+/// セルを塞ぐセルと見ないので、置いた中身を自分の値として上書きしてしまう。placed（置いたセル）は消さない。
+/// 消した値は cleared に足す。持ち主を計算し直すのは呼ぶ側。
+fn Calc::give_way(
+  self : Calc,
+  s : @core.Sheet,
+  a : ArraySpan,
+  placed : (@core.CellRef) -> Bool,
+  cleared : Array[(CellKey, @core.Value)],
+) -> Unit {
+  clear_span(s, a, placed, cleared)
+  self.set_spill_range(a, { start: a.owner.at, end: a.owner.at, })
+}
+
+///|
 /// こぼれる式の範囲を変える。持ち主のセルの式の種類（Spill の範囲）も同じに直す。
 fn Calc::set_spill_range(
   self : Calc,

@@ -294,9 +294,7 @@ async fn CommentHub::resend_unsent(self : CommentHub, state : State) -> Unit {
   self.save(state.unsaved_edits())
   for c in changed {
     state.broadcast(
-      "event: comment\ndata: " +
-      ({ "comment": c.to_json() } : Json).stringify() +
-      "\n\n",
+      @view.SseEvent::CommentChanged.frame({ "comment": c.to_json() }),
     )
   }
 }
@@ -480,9 +478,7 @@ async fn write_comment(
     }
   }
   let j = c.to_json()
-  state.broadcast(
-    "event: comment\ndata: " + ({ "comment": j } : Json).stringify() + "\n\n",
-  )
+  state.broadcast(@view.SseEvent::CommentChanged.frame({ "comment": j }))
   let out : Map[String, Json] = { "comment": j }
   if sessions is Some(n) {
     out["sessions"] = Json::number(n.to_double())

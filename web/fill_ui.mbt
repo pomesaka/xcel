@@ -138,11 +138,8 @@ fn finish_fill(app : App, f : Filling) -> Unit {
     show_errors(app)
     return
   }
-  let url = "/api/range?name=" +
-    encode_component(f.sheet) +
-    "&range=" +
-    merge_a1(f.src)
-  fetch_text(url, app.token, fn(status, body) {
+  let query = [("name", f.sheet), ("range", merge_a1(f.src))]
+  fetch_text(@view.Route::Range, query, app.token, fn(status, body) {
     let j = @json.parse(body) catch { _ => Json::null() }
     guard status == 200 && fill_cells(j) is Some(cells) else {
       app.edit_error = "フィルできない。元の範囲を読めなかった（\{status}）: " +
@@ -233,13 +230,10 @@ fn fill_cells(j : Json) -> Array[Array[FillCell]]? {
 /// 埋める範囲は GET /api/fill-down が @view.fill_down_target で決める（画面が読み込んでいない塊のセルも見るため）。
 fn autofill(app : App, sv : SheetView) -> Unit {
   let src = app.range(sv)
-  let url = "/api/fill-down?name=" +
-    encode_component(sv.name) +
-    "&range=" +
-    merge_a1(src)
+  let query = [("name", sv.name), ("range", merge_a1(src))]
   let sel = app.sel
   let seq = app.open_seq
-  fetch_text(url, app.token, fn(status, body) {
+  fetch_text(@view.Route::FillDown, query, app.token, fn(status, body) {
     // 聞いている間に選び直す、別のシートを開く、打ち始める、ハンドルを掴むのどれかをしたら書かない
     guard app.open_seq == seq &&
       app.sel == sel &&

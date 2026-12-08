@@ -111,8 +111,13 @@ fn key_action(
 }
 
 ///|
-/// 番号 i から d（-1 か 1）の向きへ 1 つ進んだ番号。大きさ 0 の行と列（非表示）は飛ばし、端の外へは出ない。
+/// 番号 i から d（-1、0、1）の向きへ 1 つ進んだ番号。大きさ 0 の行と列（非表示）は飛ばし、端の外へは出ない。
+/// d が 0 なら i のまま（i が非表示でも、飛ばす先を探さない）。
 fn step_index(axis : Axis, i : Int32, d : Int32) -> Int32 {
+  // 下の while は d が 0 だと進まず、i が非表示なら止まらない
+  if d == 0 {
+    return i
+  }
   let n = axis.count()
   let mut j = i + d
   while j >= 0 && j < n && axis.size(j) == 0.0 {
@@ -243,10 +248,7 @@ fn move_cell(
   // 動けなかった向きは元のセルのまま（結合の端に寄せない）
   let nr = if dr != 0 && nr == from_r { r } else { nr }
   let nc = if dc != 0 && nc == from_c { c } else { nc }
-  match merge_at(merges, nr, nc) {
-    Some(m) => { row: m.r0, col: m.c0, }
-    None => { row: nr, col: nc, }
-  }
+  merge_origin(merges, { row: nr, col: nc, })
 }
 
 ///|
@@ -453,8 +455,8 @@ fn write_step_of_reply(reply : Json) -> WriteStep? {
 /// 行と列の 1 歩。undo と redo は (口, 本文) の並び。本文の base は、作った返事の版か、戻した返事の版。
 priv struct LineStep {
   sheet : String
-  undo : Array[(String, Json)]
-  redo : Array[(String, Json)]
+  undo : Array[(@view.Route, Json)]
+  redo : Array[(@view.Route, Json)]
   /// 本文の番地の並びの版（番地のずれる編集の版）。挿入と削除は作った（か戻した）返事の版、隠すと大きさは作ったときに知っていた最後の
   /// 番地のずれる編集の版（App の layout）。pop_sendable が、今の並びと同じかをこれで見る
   layout : Int32
@@ -474,7 +476,7 @@ fn with_sheet_base(body : Json, sheet : String, base : Int32) -> Json {
 /// 行と列の挿入か削除の返事の undo（サーバーが作る逆の本文）を、送る口と組にする。挿入の undo は削除の口へ、
 /// 削除の undo は挿入の口へ送る（削除の undo は deleted を持ち、サーバーの控えで消えたものを書き戻す）。
 /// undo が null（戻せない削除）か、挿入と削除の返事でなければ None。
-fn reverse_of_reply(reply : Json) -> (String, Json)? {
+fn reverse_of_reply(reply : Json) -> (@view.Route, Json)? {
   guard field(reply, "undo") is Some(Object(_) as undo) &&
     field(reply, "edit") is Some(e) &&
     @view.parse_line_edit(e) is Ok(edit) else {
@@ -484,7 +486,7 @@ fn reverse_of_reply(reply : Json) -> (String, Json)? {
     Insert(axis~, at~, count~, across~) => Delete(axis~, at~, count~, across~)
     Delete(axis~, at~, count~, across~) => Insert(axis~, at~, count~, across~)
   }
-  Some((@view.line_route(back).path(), undo))
+  Some((@view.line_route(back), undo))
 }
 
 ///|
@@ -494,7 +496,7 @@ fn reverse_of_reply(reply : Json) -> (String, Json)? {
 /// 戻せない削除（undo が null）と、何も変わらなかった（版が本文の base から上がらない）ときは None。layout は、隠すと大きさの歩の
 /// 並びの版（LineStep）。
 fn line_step_of_reply(
-  path : String,
+  route : @view.Route,
   body : Json,
   reply : Json,
   layout~ : Int32 = 0,
@@ -509,7 +511,7 @@ fn line_step_of_reply(
   if field(body, "base") is Some(Number(b, ..)) && b.to_int() == made {
     return None
   }
-  let redo = [(path, with_sheet_base(body, sheet, made))]
+  let redo = [(route, with_sheet_base(body, sheet, made))]
   if field(reply, "edit") is Some(_) {
     return reverse_of_reply(reply).map(u => {
       sheet,
@@ -522,13 +524,13 @@ fn line_step_of_reply(
     return None
   }
   // 大きさの before は範囲の並びの本文 1 つで戻す（どれかの範囲だけが戻る歩にしない）。隠すは 1 つずつ送る
-  let undo = match @view.Route::parse(Post, path) {
-    Some(Size(axis)) => {
+  let undo = match route {
+    Size(axis) => {
       let back : Map[String, Json] = { "sheet": Json::string(sheet) }
       back[@view.size_list_key(axis)] = Json::array(items)
-      [(path, with_sheet_base(Json::object(back), sheet, made))]
+      [(route, with_sheet_base(Json::object(back), sheet, made))]
     }
-    _ => items.map(it => (path, with_sheet_base(it, sheet, made)))
+    _ => items.map(it => (route, with_sheet_base(it, sheet, made)))
   }
   Some({ sheet, undo, redo, layout, })
 }
@@ -551,13 +553,13 @@ priv enum Api {
 }
 
 ///|
-fn Api::path(self : Api) -> String {
+fn Api::route(self : Api) -> @view.Route {
   match self {
-    SetApi => @view.Route::Set.path()
-    FormatApi => @view.Route::Format.path()
-    MoveApi | MoveBackApi => @view.Route::Move.path()
-    FilterApi => @view.Route::AutoFilter.path()
-    SortApi => @view.Route::Sort.path()
+    SetApi => Set
+    FormatApi => Format
+    MoveApi | MoveBackApi => Move
+    FilterApi => AutoFilter
+    SortApi => Sort
   }
 }
 
@@ -634,19 +636,19 @@ fn step_of_reply(api : Api, reply : Json) -> Step? {
 }
 
 ///|
-/// 値の書き込みの歩 write に、行を伸ばした返事（path に送った本文 body の返事 reply）の高さの歩を付ける。
+/// 値の書き込みの歩 write に、行を伸ばした返事（route に送った本文 body の返事 reply）の高さの歩を付ける。
 /// 伸ばさなかった（手で決めた高さの行で skipped、変わらない）ときと、値の書き込みでない歩は write のまま。
 /// layout は送ったときに知っていた番地の並びの版（隠すと大きさの歩と同じ。LineStep の layout）。
 fn with_fit(
   write : Step,
-  path : String,
+  route : @view.Route,
   body : Json,
   reply : Json,
   layout~ : Int32,
 ) -> Step {
   match write {
     Write(w) =>
-      match line_step_of_reply(path, body, reply, layout~) {
+      match line_step_of_reply(route, body, reply, layout~) {
         Some(l) => Write({ ..w, fit: Some(l), })
         None => write
       }
@@ -1168,7 +1170,7 @@ fn next_line_step(
   if delete_blocked(last) is Some(_) {
     return None
   }
-  let re = (xs : Array[(String, Json)]) => {
+  let re = (xs : Array[(@view.Route, Json)]) => {
     xs.map(p => (p.0, with_sheet_base(p.1, l.sheet, v)))
   }
   let back = reverse_of_reply(last).map(u => [u])
