@@ -278,7 +278,7 @@ test "Workbook::filter_hidden_rows: 全部の列の条件を満たす行だけ�
   let wb = @core.Workbook::new()
   let s = @core.SheetDraft::new("S")
   // 0.00 の形式（組み込みの 2）
-  let two = wb.styles.with_num_fmt(0, 2)
+  let two = wb.styles.with_num_fmt(0, 2).value
   let rows : Array[(String, Double)] = [
     ("地域", 0.0),
     ("東", 1.5),

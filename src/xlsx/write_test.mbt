@@ -709,8 +709,8 @@ test "with_num_fmt で足した書式は、元の xf を写して表示の形式
   )
   let book = @xlsx.Book::open(@testbook.build(parts))
   let st = book.workbook.styles
-  assert_eq(st.with_num_fmt(1, 14), 2)
-  assert_eq(st.with_num_fmt(0, 22), 3)
+  assert_eq(st.with_num_fmt(1, 14).value, 2)
+  assert_eq(st.with_num_fmt(0, 22).value, 3)
   let styles = unzip(book.save()).get("xl/styles.xml").unwrap()
   assert_true(
     styles.contains(
@@ -1068,7 +1068,7 @@ test "with_format で足した書式は、元の xf を写して変わった項�
   ]
   for c in cases {
     let book = @xlsx.Book::open(@testbook.build(format_parts()))
-    let style = book.workbook.styles.with_format(c.0, c.1).unwrap()
+    let style = book.workbook.styles.with_format(c.0, c.1).unwrap().value
     assert_eq(style, 3)
     let styles = unzip(book.save()).get("xl/styles.xml").unwrap()
     assert_true(
@@ -1090,13 +1090,13 @@ test "with_format で足した書式は、元の xf を写して変わった項�
 test "足したフォントは元の <font> を写して <b/> だけを替え、足した塗りは solid で書く" {
   let book = @xlsx.Book::open(@testbook.build(format_parts()))
   let st = book.workbook.styles
-  assert_eq(st.with_format(0, patch(bold=true)).unwrap(), 3)
-  assert_eq(st.with_format(2, patch(bold=false)).unwrap(), 4)
+  assert_eq(st.with_format(0, patch(bold=true)).unwrap().value, 3)
+  assert_eq(st.with_format(2, patch(bold=false)).unwrap().value, 4)
   assert_eq(
-    st.with_format(0, patch(fill=SolidFill(Rgb(0xFFFF8800)))).unwrap(),
+    st.with_format(0, patch(fill=SolidFill(Rgb(0xFFFF8800)))).unwrap().value,
     5,
   )
-  assert_eq(st.with_format(0, patch(num_fmt="0.000")).unwrap(), 6)
+  assert_eq(st.with_format(0, patch(num_fmt="0.000")).unwrap().value, 6)
   let styles = unzip(book.save()).get("xl/styles.xml").unwrap()
   assert_true(
     styles.contains(
@@ -1154,7 +1154,7 @@ test "with_format で足した書式は、保存して開き直すと同じ書�
         },
       )
       let base = rand.int(limit=st.cell_formats.length())
-      added.push(st.with_format(base, p).unwrap())
+      added.push(st.with_format(base, p).unwrap().value)
     }
     let look = (st : @core.StyleTable, i : Int32) => {
       let f = st.cell_formats[i]
@@ -1181,10 +1181,10 @@ test "開き直して同じ書式を当てても、前の保存で足した xf �
     horizontal=Center,
   )
   let book = @xlsx.Book::open(@testbook.build(format_parts()))
-  let first = book.workbook.styles.with_format(1, p).unwrap()
+  let first = book.workbook.styles.with_format(1, p).unwrap().value
   let saved = book.save()
   let again = @xlsx.Book::open(saved)
-  assert_eq(again.workbook.styles.with_format(1, p).unwrap(), first)
+  assert_eq(again.workbook.styles.with_format(1, p).unwrap().value, first)
   // 太字を外すと元のフォントの組に戻り、元の xf 1 を使う
   assert_eq(
     again.workbook.styles
@@ -1192,7 +1192,7 @@ test "開き直して同じ書式を当てても、前の保存で足した xf �
       first,
       patch(num_fmt="General", bold=false, fill=ClearFill, horizontal=General),
     )
-    .unwrap(),
+    .unwrap().value,
     1,
   )
   let styles = (b : Bytes) => unzip(b).get("xl/styles.xml").unwrap()
@@ -1215,10 +1215,10 @@ test "組はモデルが持たない部分で分ける。下線や保護の違�
   )
   let st = @xlsx.Book::open(@testbook.build(parts)).workbook.styles
   // 下線の付いた太字のフォント 1 は、フォント 0 の太字にしない
-  let b = st.with_format(0, patch(bold=true)).unwrap()
+  let b = st.with_format(0, patch(bold=true)).unwrap().value
   assert_eq(st.cell_formats[b].font_id, 2)
   // 保護の違う xf 1 は、xf 0 に 0.00 を当てた書式にしない
-  let n = st.with_format(0, patch(num_fmt="0.00")).unwrap()
+  let n = st.with_format(0, patch(num_fmt="0.00")).unwrap().value
   assert_true(n != 1 && n >= 2)
 }
 
@@ -1431,7 +1431,7 @@ test "足す先の要素（numFmts、fonts、fills、cellXfs、dxfs）の無い 
     )
     let book = @xlsx.Book::open(@testbook.build(parts))
     let st = book.workbook.styles
-    let style = st.with_format(0, c.1).unwrap()
+    let style = st.with_format(0, c.1).unwrap().value
     let dxf : @core.DiffFormat = {
       num_fmt: None,
       bold: Some(true),

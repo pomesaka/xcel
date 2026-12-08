@@ -627,7 +627,7 @@ test "保存された値のある循環のブックを開くと、book の返事
 test "set: style_set は今の書式に関わらず当て、値が同じでも書式が違えば書く" {
   let s = write_state()
   let e = Edits::new()
-  let n = s.book.styles.with_num_fmt(0, 14)
+  let n = s.book.styles.with_num_fmt(0, 14).value
   // (名前, 本文, 書き手, 状態, 版, A1 の書式)
   let cases : Array[(String, String, Writer, Int32, Int32, Int32)] = [
     (

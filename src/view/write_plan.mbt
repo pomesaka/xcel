@@ -38,7 +38,7 @@ pub fn WritePlan::resolve_style(
     // 表示の形式は plan_write が読めることを確かめたので、断られたら誤り
     Patch(p) =>
       match styles.with_format(self.old_style, p) {
-        Ok(n) => n
+        Ok(id) => id.value
         Err(Unsupported(m) | Invalid(m)) =>
           abort(
             "plan_write が確かめた書式を with_format が断った: \{m}",

@@ -997,8 +997,8 @@ pub fn Sheet::set_freeze(Self, Freeze?) -> Result[Unit, ModelError]
 pub fn Sheet::set_kind(Self, SheetKind) -> Unit
 pub fn Sheet::set_row_height(Self, Int32, Int32, RowHeight?) -> Result[Unit, ModelError]
 pub fn Sheet::set_sizes(Self, Array[SizeChange]) -> Result[Unit, ModelError]
-pub fn Sheet::set_style(Self, CellRef, Int32) -> Result[Unit, ModelError]
-pub fn Sheet::set_styles(Self, Array[(CellRef, Int32)]) -> Result[Unit, ModelError]
+pub fn Sheet::set_style(Self, CellRef, StyleId) -> Result[Unit, ModelError]
+pub fn Sheet::set_styles(Self, Array[(CellRef, StyleId)]) -> Result[Unit, ModelError]
 pub fn Sheet::set_visibility(Self, SheetVisibility) -> Unit
 pub fn Sheet::shrink_to_fit(Self) -> Unit
 pub fn Sheet::style_runs(Self, Range) -> Array[StyleRun]
@@ -1139,10 +1139,10 @@ pub fn StyleTable::set_colors(Self, ColorContext) -> Unit
 pub fn StyleTable::set_kin(Self, xfs~ : Array[Int32], fonts~ : Array[Int32], borders? : Array[Int32]) -> Unit
 pub fn StyleTable::set_locale(Self, Locale) -> Unit
 pub fn StyleTable::set_num_fmt(Self, Int32, String) -> Unit
-pub fn StyleTable::with_checked(Self, Int32, CheckedPatch, border? : BorderPatch) -> Int32
+pub fn StyleTable::with_checked(Self, Int32, CheckedPatch, border? : BorderPatch) -> StyleId
 pub fn StyleTable::with_dxf(Self, DiffFormat, reuse_from~ : Int32) -> Int32
-pub fn StyleTable::with_format(Self, Int32, FormatPatch, border? : BorderPatch) -> Result[Int32, NumFmtError]
-pub fn StyleTable::with_num_fmt(Self, Int32, Int32) -> Int32
+pub fn StyleTable::with_format(Self, Int32, FormatPatch, border? : BorderPatch) -> Result[StyleId, NumFmtError]
+pub fn StyleTable::with_num_fmt(Self, Int32, Int32) -> StyleId
 pub fn StyleTable::wraps(Self, Int32) -> Bool
 
 #derive(Eq, @debug.Debug)

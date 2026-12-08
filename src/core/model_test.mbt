@@ -475,7 +475,7 @@ test "StyleTable::with_num_fmt: 表示の形式だけを替えた書式を足し
   st.cell_formats.push(
     @core.CellFormat::new(font_id=1, border_id=2, horizontal=Center),
   )
-  let a = st.with_num_fmt(1, 14)
+  let a = st.with_num_fmt(1, 14).value
   assert_eq(a, 2)
   assert_eq(
     st.cell_formats[a],
@@ -497,7 +497,7 @@ test "StyleTable::with_num_fmt: 表示の形式だけを替えた書式を足し
     (-1, 22, 5),
   ]
   for c in cases {
-    assert_eq(st.with_num_fmt(c.0, c.1), c.2, msg="\{c.0} \{c.1}")
+    assert_eq(st.with_num_fmt(c.0, c.1).value, c.2, msg="\{c.0} \{c.1}")
   }
   assert_eq(st.derived_from(0), None)
   assert_eq(st.derived_from(1), None)
@@ -598,10 +598,14 @@ test "Sheet::set_sizes と set_styles: 1 つでもシートの外なら何も替
   )
   let far = @core.CellRef::{ row: @core.MAX_ROWS, col: 0, }
   assert_true(
-    s.sheet().set_styles([(at("A1"), 2), (far, 2)]) is Err(OutOfBounds(_)),
+    s.sheet().set_styles([(at("A1"), style_id(2)), (far, style_id(2))])
+    is Err(OutOfBounds(_)),
   )
   assert_eq(s.sheet().get(at("A1")), None)
-  assert_eq(s.sheet().set_styles([(at("A1"), 2), (at("B2"), 3)]), Ok(()))
+  assert_eq(
+    s.sheet().set_styles([(at("A1"), style_id(2)), (at("B2"), style_id(3))]),
+    Ok(()),
+  )
   assert_eq([at("A1"), at("B2")].map(a => s.sheet().get(a).map(c => c.style)), [
     Some(2),
     Some(3),

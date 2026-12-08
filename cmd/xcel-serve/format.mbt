@@ -50,7 +50,7 @@ fn apply_format(
     }
   }
   // (番地, 前の番号, 後の番号)
-  let changes : Array[(@core.CellRef, Int32, Int32)] = []
+  let changes : Array[(@core.CellRef, Int32, @core.StyleId)] = []
   // 元に戻す書式を当てなかったセルと、その今の書式の番号（書いた後にほかが書式を替えた）
   let skipped : Array[(@core.CellRef, Int32)] = []
   let range = match req {
@@ -93,27 +93,25 @@ fn apply_format(
                 "with_format が \{at.to_a1()} を断った: \{@debug.to_string(e)}",
               )
           }
-          if after != before {
+          if after.value != before {
             changes.push((at, before, after))
           }
         }
       }
     }
-    Restore(items~, ..) => {
+    Restore(items~, ..) =>
+      // 番号が書式の表に無ければ断る。セルを替えるのは下の set_style なので、ここで断れば、どのセルも替わらない
       for it in items {
-        guard it.style < styles.cell_formats.length() else {
+        guard styles.checked(it.style) is Some(id) else {
           return Err(refused(400, "style \{it.style} が書式の表に無い"))
         }
-      }
-      for it in items {
         let now = style_of(it.at)
         if now != it.expect {
           skipped.push((it.at, now))
         } else if now != it.style {
-          changes.push((it.at, now, it.style))
+          changes.push((it.at, now, id))
         }
       }
-    }
   }
   let text_of = (at : @core.CellRef) => {
     match @view.cell_view(state.book, sheet, at) {
@@ -126,7 +124,7 @@ fn apply_format(
     styles.cell_formats[styles.in_table(style)].num_fmt_id
   }
   let texts_before = changes.map(c => {
-    if num_fmt(c.1) == num_fmt(c.2) {
+    if num_fmt(c.1) == num_fmt(c.2.value) {
       None
     } else {
       Some(text_of(c.0))
@@ -143,7 +141,7 @@ fn apply_format(
     let j : Json = {
       "at": Json::string(c.0.to_a1()),
       "style_before": Json::number(c.1.to_double()),
-      "style_after": Json::number(c.2.to_double()),
+      "style_after": Json::number(c.2.value.to_double()),
     }
     j
   })

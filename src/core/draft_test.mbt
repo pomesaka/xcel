@@ -185,9 +185,9 @@ test "panic RowWriter は、取った後に sheet() の set_row_height（高さ�
 ///|
 test "panic RowWriter は、取った後に sheet() の set_style（書式だけのセルを書式 0 にする）で自分の行が外れると書けない" {
   let draft = @core.SheetDraft::new("S")
-  draft.sheet().set_style(draft_at("A1"), 2).unwrap()
+  draft.sheet().set_style(draft_at("A1"), style_id(2)).unwrap()
   let w = draft.row_writer(0)
-  draft.sheet().set_style(draft_at("A1"), 0).unwrap()
+  draft.sheet().set_style(draft_at("A1"), style_id(0)).unwrap()
   w.set_blank(1, 3) |> ignore
 }
 
