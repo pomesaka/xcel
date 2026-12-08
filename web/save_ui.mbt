@@ -92,36 +92,34 @@ fn note_saved(app : App, j : Json) -> Unit {
 /// 保存する（ボタンか ⌘S）。打っている途中と、保存していない変更が無いときは送らない。
 fn save_book(app : App) -> Unit {
   if app.is_editing() {
-    app.edit_error = "打っている途中は保存しない。Enter で確定してから保存する"
-    show_errors(app)
+    app.notify(n => {
+      n.refused(
+        "打っている途中は保存しない。Enter で確定してから保存する",
+      )
+    })
     return
   }
   match app_save_view(app) {
     Unsaved => ()
     NoFile => {
-      app.edit_error = save_button(NoFile).1
-      show_errors(app)
+      app.notify(n => n.refused(save_button(NoFile).1))
       return
     }
     Saving | Saved => return
   }
   app.book.saving = true
   render_save(app)
-  post_json(@view.Route::Save, app.token, app.client, "{}", fn(status, text) {
+  app.post(@view.Route::Save, "{}", fn(status, text) {
     app.book.saving = false
     let j = @json.parse(text) catch { _ => Json::null() }
     if status == 200 {
       note_saved(app, j)
       announce("保存した", false)
-      // 前の断り（打っている途中の ⌘S など）が残ると、保存できなかったと読まれる
-      if app.edit_error != "" {
-        app.edit_error = ""
-        show_errors(app)
-      }
       return
     }
-    app.edit_error = "保存できなかった: " + save_failure_text(status, j)
-    show_errors(app)
+    app.notify(n => {
+      n.refused("保存できなかった: " + save_failure_text(status, j))
+    })
     render_save(app)
   })
 }

@@ -199,9 +199,10 @@ priv struct App {
   open : SheetOpen
   /// 次の描画を予約したか（requestAnimationFrame を 1 回にまとめる。開くこととは関わらない）
   mut frame_pending : Bool
-  /// 帯に出す失敗。つながりの失敗と、読み込みの失敗を別に持ち、片方が直っても他方を消さない。
-  mut conn_error : String
-  mut load_error : String
+  /// 帯の吹き出しに出す知らせ（notices.mbt）。変えるのは App::notify だけで、帯へは描画の予約の中で写す
+  mut notices : Notices
+  /// 帯に最後に写した知らせの文（render_notices）。同じなら DOM に書かない
+  mut notices_shown : String
   /// 書き込みで名乗る id。この id を x-xcel-client のヘッダーで送った書き込みを、サーバーは人の変更として記録する。
   client : String
   /// 知っている中で最新のブックの版。書き込みに base として付ける。
@@ -228,11 +229,6 @@ priv struct App {
   history : History
   /// 帯の「元に戻す」「やり直す」「フィルター」に最後に写した状態（render_band）。同じなら DOM に書かない
   mut band_shown : BandButtons?
-  /// 帯に出す、書き込みの失敗と、戻さなかったセル。
-  mut edit_error : String
-  /// 帯に出す、選ぶ操作の断り。⌘-クリックで開けなかったリンクの理由と、格子の端へ寄せて選んだこと（link_ui.mbt）、
-  /// ⌘矢印の端を聞けなかったこと。人の操作で選び直すと消す（apply_selection）
-  mut move_error : String
   /// ほかの書き手の変更を光らせる範囲と、帯の下の知らせ（flash_ui.mbt）
   flash : Flashes
   /// エージェントの変更の一覧のパネル（agent_ui.mbt）
@@ -271,28 +267,51 @@ priv struct AfterOpen {
 }
 
 ///|
-fn show_errors(app : App) -> Unit {
-  set_status(
-    [app.conn_error, app.load_error, app.edit_error, app.move_error]
-    .filter(m => m != "")
-    .join(" "),
-  )
+/// 知らせを出来事の関数 f の返した値で置き換え、帯へ写す描画を予約する。
+fn App::notify(self : App, f : (Notices) -> Notices) -> Unit {
+  let next = f(self.notices)
+  if next != self.notices {
+    self.notices = next
+    schedule(self)
+  }
 }
 
 ///|
-/// 吹き出しを閉じた。操作の断り（edit_error、move_error）は消す。つながりと読み込みの失敗は、直るまで状態として残す。
+/// 知らせの文を帯へ写す。前に写した文と同じなら DOM に書かない。
+fn render_notices(app : App) -> Unit {
+  let text = app.notices.text()
+  if text != app.notices_shown {
+    app.notices_shown = text
+    set_status(text)
+  }
+}
+
+///|
+/// 口（route）へ本文を POST する（書き込み、保存、コメントなどの操作）。返事が 2xx なら操作が通ったので、done の前に
+/// 前の操作の断りを消す（どの操作が通っても消す。done が返事から新しい断りを出せば、それに置き換わる）。
+fn App::post(
+  self : App,
+  route : @view.Route,
+  body : String,
+  done : (Int32, String) -> Unit,
+) -> Unit {
+  post_json(route, self.token, self.client, body, fn(status, text) {
+    self.notify(n => n.replied(status))
+    done(status, text)
+  })
+}
+
+///|
+/// 吹き出しを閉じた。操作の断りと選ぶ操作の断りは消す。つながりと読み込みの失敗は、直るまで状態として残す。
 /// 格子に focus を戻す（閉じたボタンが消えて body に落ちないように）。
 fn close_errors(app : App) -> Unit {
-  app.edit_error = ""
-  app.move_error = ""
-  show_errors(app)
+  app.notify(n => n.closed())
   focus_editor()
 }
 
 ///|
 fn load_failed(app : App, msg : String) -> Unit {
-  app.load_error = msg
-  show_errors(app)
+  app.notify(n => n.load_failed(msg))
 }
 
 ///|
@@ -1254,6 +1273,7 @@ fn schedule(app : App) -> Unit {
     app.frame_pending = true
     request_frame(fn() {
       app.frame_pending = false
+      render_notices(app)
       match app.sheet {
         Some(sv) => draw(app, sv)
         None => ()
@@ -1359,8 +1379,7 @@ fn open_sheet(app : App, i : Int32) -> Unit {
         return
       }
     }
-    app.load_error = ""
-    show_errors(app)
+    app.notify(n => n.loaded())
     let first = app.sheet is None
     // 開いた後に選ぶ範囲が値のある範囲の先でも、格子をそこまで描く
     if app.select_after_open is Some({ sel, .. }) {
@@ -1418,8 +1437,8 @@ fn main {
     sheet: None,
     open: SheetOpen::new(),
     frame_pending: false,
-    conn_error: "",
-    load_error: "",
+    notices: Notices::new(),
+    notices_shown: "",
     client: new_client_id(),
     version: 0,
     layout: 0,
@@ -1433,8 +1452,6 @@ fn main {
     edge_wait: None,
     history: { undo: [], redo: [], },
     band_shown: None,
-    edit_error: "",
-    move_error: "",
     flash: { flashes: [], notices: [], },
     agent: AgentPanel::new(),
     note: { hover: None, drawn: "", },
@@ -1541,9 +1558,9 @@ fn main {
       fn(connected) {
         if connected {
           // 切れている間の変更と、取れなかった塊を拾うため、つなぎ直したら取り直す（最初につないだときは取り直さない）
-          if app.conn_error != "" {
-            app.conn_error = ""
-            app.load_error = ""
+          let (notices, rejoin) = app.notices.rejoined()
+          app.notify(_ => notices)
+          if rejoin is Resumed {
             // サーバーを起動し直していれば、行の数や結合も変わりうるので、塊だけでなく形から取り直す
             match app.sheet {
               Some(sv) => reload_layout(app, sv.name, after=refit_selection)
@@ -1555,9 +1572,8 @@ fn main {
             reload_tabs(app)
           }
         } else {
-          app.conn_error = "サーバーとつながっていない。xcel-serve を起動し直すと、自動でつなぎ直す"
+          app.notify(n => n.lost())
         }
-        show_errors(app)
         render_comments(app, "")
       },
     )
@@ -1628,8 +1644,11 @@ fn on_rows(app : App, j : Json) -> Unit {
     // どの行が動いたか分からない。形とコメントは取り直し、ずらせない履歴は捨てる
     app.history.undo.clear()
     app.history.redo.clear()
-    app.edit_error = "ほかから行が動いたが、どの行かを読めなかった。元に戻すの履歴を消した。xcel-serve と画面を同じ版でビルドし直す"
-    show_errors(app)
+    app.notify(n => {
+      n.refused(
+        "ほかから行が動いたが、どの行かを読めなかった。元に戻すの履歴を消した。xcel-serve と画面を同じ版でビルドし直す",
+      )
+    })
     load_comments(app)
     match app.sheet {
       Some(sv) => reload_layout(app, sv.name)
@@ -1642,8 +1661,7 @@ fn on_rows(app : App, j : Json) -> Unit {
   forget_notes(app)
   let dropped = app.history.shift_lines(sheet, edit)
   if dropped_steps_text(dropped) is Some(text) {
-    app.edit_error = text
-    show_errors(app)
+    app.notify(n => n.refused(text))
   }
   // コメントの範囲はサーバーがずらし（消えたものは消し）、ファイルに書いてから流すので、読み直す
   load_comments(app)

@@ -82,10 +82,7 @@ fn on_context(
 ) -> Unit {
   guard app.sheet is Some(sv) && !app.is_editing() else { return }
   // 前の断りは、このメニューの操作の結果と取り違えないよう消す
-  if app.edit_error != "" {
-    app.edit_error = ""
-    show_errors(app)
-  }
+  app.notify(n => n.outcome(None))
   let target = match header_at(sv, x, y) {
     Some((axis, i)) => {
       let (t, reselect) = lines_target(
@@ -174,8 +171,11 @@ fn on_menu_item(app : App, act : String) -> Unit {
           paste_clipboard(app, html, text) |> ignore
         },
         fn(why) {
-          app.edit_error = "クリップボードを読めなかった（\{why}）。⌘V で貼り付けてください"
-          show_errors(app)
+          app.notify(n => {
+            n.refused(
+              "クリップボードを読めなかった（\{why}）。⌘V で貼り付けてください",
+            )
+          })
         },
       )
     }
@@ -223,10 +223,12 @@ fn on_menu_item(app : App, act : String) -> Unit {
         match n {
           v if v > 0.0 && v <= @view.size_limit(axis) =>
             send_size(app, sv, axis, [size_span(at, Some(v), count~)])
-          _ => {
-            app.edit_error = "\{title}は 0 より大きく \{@view.size_limit(axis)} までの数で打つ"
-            show_errors(app)
-          }
+          _ =>
+            app.notify(n => {
+              n.refused(
+                "\{title}は 0 より大きく \{@view.size_limit(axis)} までの数で打つ",
+              )
+            })
         }
       })
     }
@@ -308,16 +310,22 @@ fn sort_region(
     guard status == 200 &&
       str(field(j, "range")) is Some(a1) &&
       @core.Range::parse(a1) is Some(range) else {
-      app.edit_error = "並べる範囲を決められなかった（\{status}）: " +
-        str(field(j, "error")).unwrap_or(body)
-      show_errors(app)
+      app.notify(n => {
+        n.refused(
+          "並べる範囲を決められなかった（\{status}）: " +
+          str(field(j, "error")).unwrap_or(body),
+        )
+      })
       return
     }
     let header = field(j, "header") is Some(True)
     let first = if header { range.start.row + 1 } else { range.start.row }
     if first >= range.end.row {
-      app.edit_error = "並べる行が無い。並べる範囲を選んでから並べ替える"
-      show_errors(app)
+      app.notify(n => {
+        n.refused(
+          "並べる行が無い。並べる範囲を選んでから並べ替える",
+        )
+      })
       return
     }
     send_sort(app, sv.name, range, col, descending, header)
@@ -332,12 +340,15 @@ fn post_line(
   body : Json,
   what~ : String = "行か列",
 ) -> Unit {
-  post_json(route, app.token, app.client, body.stringify(), fn(status, text) {
+  app.post(route, body.stringify(), fn(status, text) {
     let reply = @json.parse(text) catch { _ => Json::null() }
     if status != 200 {
-      app.edit_error = "\{what}を変えられなかった（\{status}）: " +
-        str(field(reply, "error")).unwrap_or(text)
-      show_errors(app)
+      app.notify(n => {
+        n.refused(
+          "\{what}を変えられなかった（\{status}）: " +
+          str(field(reply, "error")).unwrap_or(text),
+        )
+      })
       return
     }
     note_version(app, reply)
@@ -345,12 +356,9 @@ fn post_line(
       app.history.wrote(Lines(step))
     }
     // 表、メモ、図、ハイパーリンクに掛かる削除は、足し直しても保存で戻らないので、サーバーが undo を null にする
+    // 通った書き込みの前の断りは app.post が消している
     if delete_blocked(reply) is Some(text) {
-      app.edit_error = text
-      show_errors(app)
-    } else if app.edit_error != "" {
-      app.edit_error = ""
-      show_errors(app)
+      app.notify(n => n.refused(text))
     }
   })
 }

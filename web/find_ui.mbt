@@ -170,9 +170,12 @@ fn with_hits(app : App, then : (SheetView) -> Unit) -> Unit {
     guard status == 200 && found_of_reply(j) is Some((hits, truncated)) else {
       f.hits = []
       f.key = None
-      app.edit_error = "探せなかった（\{status}）: " +
-        str(field(j, "error")).unwrap_or(body)
-      show_errors(app)
+      app.notify(n => {
+        n.refused(
+          "探せなかった（\{status}）: " +
+          str(field(j, "error")).unwrap_or(body),
+        )
+      })
       show_find(app)
       return
     }
@@ -221,8 +224,11 @@ fn find_go(app : App, forward : Bool) -> Unit {
       }
       None =>
         if !app.find.hits.is_empty() {
-          app.edit_error = "合う \{group_digits(app.find.hits.length())} 件は、どれも隠れた行か列にある"
-          show_errors(app)
+          app.notify(n => {
+            n.refused(
+              "合う \{group_digits(app.find.hits.length())} 件は、どれも隠れた行か列にある",
+            )
+          })
         }
     }
     show_find(app)
@@ -284,14 +290,8 @@ fn replace_all(app : App) -> Unit {
         app.book.date_system(),
         today=app.book.today,
       ) {
-      Err(why) => {
-        app.edit_error = why
-        show_errors(app)
-      }
-      Ok([]) => {
-        app.edit_error = "置換するセルが無い"
-        show_errors(app)
-      }
+      Err(why) => app.notify(n => n.refused(why))
+      Ok([]) => app.notify(n => n.refused("置換するセルが無い"))
       Ok(cells) => {
         let body : @view.SetBody = {
           sheet: sv.name,

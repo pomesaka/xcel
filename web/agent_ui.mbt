@@ -499,10 +499,7 @@ fn agent_action(app : App, kind : String, i : Int32, j : Int32) -> Unit {
         render_agent_panel(p.model(open=app.side is Agent).stringify(), false)
       }
     "seen" =>
-      post_json(@view.Route::AgentChangesClear, app.token, app.client, "{}", fn(
-        status,
-        _,
-      ) {
+      app.post(@view.Route::AgentChangesClear, "{}", fn(status, _) {
         if status == 200 {
           p.load = Ready([])
           p.writes = 0
@@ -511,8 +508,11 @@ fn agent_action(app : App, kind : String, i : Int32, j : Int32) -> Unit {
           announce("エージェントの変更の一覧を空にした", false)
         } else {
           // 一覧は読めているので消さず、断りだけを帯の下に出す
-          app.edit_error = "エージェントの変更の一覧を空にできなかった。xcel-serve が動いているかを確かめ、もう一度「一覧を空にする」を押す"
-          show_errors(app)
+          app.notify(n => {
+            n.refused(
+              "エージェントの変更の一覧を空にできなかった。xcel-serve が動いているかを確かめ、もう一度「一覧を空にする」を押す",
+            )
+          })
         }
         // 「一覧を空にする」のボタンは空の一覧では隠れるので、focus をパネルの見出しに移す（body に落とさない）
         render_agent(app, focus=true)

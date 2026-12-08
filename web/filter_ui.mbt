@@ -90,10 +90,12 @@ fn filter_button_at(sv : SheetView, x : Double, y : Double) -> Int32? {
 /// ▼ を押した。列の値を取り、メニューを開く。解釈しない条件のあるフィルターは断る文だけを出す。
 fn press_filter_button(app : App, sv : SheetView, i : Int32) -> Unit {
   match sv.filter {
-    Some(Locked(..)) => {
-      app.edit_error = "このフィルターは xcel が解釈しない条件（上位 10、日付のまとまり、色など）を持つので、画面から直せない。Excel で直す"
-      show_errors(app)
-    }
+    Some(Locked(..)) =>
+      app.notify(n => {
+        n.refused(
+          "このフィルターは xcel が解釈しない条件（上位 10、日付のまとまり、色など）を持つので、画面から直せない。Excel で直す",
+        )
+      })
     Some(Editable(f)) => {
       let col = f.range.start.col + i
       let letters = @core.col_to_letters(col)
@@ -141,11 +143,13 @@ fn press_filter_button(app : App, sv : SheetView, i : Int32) -> Unit {
             if app.still_open(mark) is Some(_) {
               open(texts.map(row => row.get(0).unwrap_or("")))
             }
-          _ => {
-            app.edit_error = "列の値を読めなかった（\{status}）: " +
-              str(field(j, "error")).unwrap_or(body)
-            show_errors(app)
-          }
+          _ =>
+            app.notify(n => {
+              n.refused(
+                "列の値を読めなかった（\{status}）: " +
+                str(field(j, "error")).unwrap_or(body),
+              )
+            })
         }
       })
     }
@@ -256,8 +260,11 @@ fn send_sort(
 fn toggle_filter(app : App) -> Unit {
   guard app.sheet is Some(sv) else { return }
   if app.is_editing() {
-    app.edit_error = "打っている途中はフィルターを切り替えない。Enter で確定してから押す"
-    show_errors(app)
+    app.notify(n => {
+      n.refused(
+        "打っている途中はフィルターを切り替えない。Enter で確定してから押す",
+      )
+    })
     return
   }
   let send = fn(body : @view.AutoFilterBody, done : String) {
@@ -319,10 +326,7 @@ fn toggle_filter(app : App) -> Unit {
         }
         match range {
           Ok(range) => add(range)
-          Err(why) => {
-            app.edit_error = why
-            show_errors(app)
-          }
+          Err(why) => app.notify(n => n.refused(why))
         }
       })
     }
