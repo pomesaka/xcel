@@ -26,19 +26,38 @@ if [ -z "$(jj log --no-graph -r "main..$rev" -T 'change_id.short()')" ]; then
 fi
 desc="$(jj log --no-graph -r "$rev" -T 'description.first_line()')"
 jj new main "$rev" -m "merge: $desc"
+# マージを作った後に止めるときは、ここを通す。マージを捨て、作業コピーを main に戻す。abandon だけだと @ が
+# main と rev を親にする空のマージに残り、作業コピーに rev のファイルが残る。rev が land.sh 自体を 0 バイトに
+# していれば、打ち直しは空のスクリプトを走らせ、何もせずに exit 0 で終わる
+stop() {
+  jj abandon @ >&2
+  jj new main >&2
+  echo "land: $1" >&2
+  exit 1
+}
 # 取り込む変更が、main で中身のあったファイルを 0 バイトにしていれば止める。エージェントの書き出しの誤りで
 # 全ファイルが 0 バイトになった作業コピーがあった（2026-12-08）。それがコミットされて届くと、空の check.sh は
-# 何も確かめずに通る
-emptied=""
-for f in $(jj diff --from main --to @ --name-only); do
-  if [ -e "$f" ] && [ ! -s "$f" ] && [ -n "$(jj file show -r main -- "root:\"$f\"" 2>/dev/null | head -c 1)" ]; then
-    emptied="$emptied $f"
+# 何も確かめずに通る。変えたファイル（M）だけを見る。足した空のファイルと消したファイルは止めない。
+# 名前を変えて空にしたファイルは、jj が D と A の 2 行に分けるので拾わない（書き出しの誤りは名前を変えない）
+# 意図して空にするファイルの逃げ道は置かない。要らなくなったファイルは空にせずに消す（消すのは D で、ここで止まらない）
+main_copy="$(mktemp "${TMPDIR:-/tmp}/land-main.XXXXXX")"
+trap 'rm -f "$main_copy"' EXIT
+emptied="$(jj diff --from main --to @ --summary | while IFS= read -r line; do
+  case "$line" in
+    ("M "*) f="${line#M }" ;;
+    (*) continue ;;
+  esac
+  [ -f "$f" ] && [ ! -s "$f" ] || continue
+  quoted="$(printf '%s' "$f" | sed 's/[\\"]/\\&/g')"
+  # 読めなければ「main で空だった」と区別できないので、止める側に数える
+  if ! jj file show -r main -- "root-file:\"$quoted\"" >"$main_copy" 2>/dev/null; then
+    printf ' %s（main の中身を読めない）' "$f"
+  elif [ -s "$main_copy" ]; then
+    printf ' %s' "$f"
   fi
-done
+done)"
 if [ -n "$emptied" ]; then
-  jj abandon @
-  echo "land: $rev は、中身のあったファイルを 0 バイトにする。壊れた作業コピーから来たとみて止める:$emptied" >&2
-  exit 1
+  stop "$rev は、中身のあったファイルを 0 バイトにする。壊れた作業コピーから来たとみて止める:$emptied"
 fi
 # 生成物の .mbti だけの衝突は、moon info で作り直して解く。
 if [ "$(jj log --no-graph -r @ -T 'conflict')" = "true" ] && ! jj resolve --list | grep -v 'pkg.generated.mbti' | grep -q .; then
@@ -46,35 +65,27 @@ if [ "$(jj log --no-graph -r @ -T 'conflict')" = "true" ] && ! jj resolve --list
 fi
 # WHY: check.sh の moon info が衝突した .mbti を作り直すので、検査だけでは衝突に気づかない。先に見る。
 if [ "$(jj log --no-graph -r @ -T 'conflict')" = "true" ]; then
-  jj abandon @
-  echo "land: $rev は main と衝突する。担当に main の上で直してもらう" >&2
-  exit 1
+  stop "$rev は main と衝突する。担当に main の上で直してもらう"
 fi
 if ! ./scripts/check.sh; then
-  jj abandon @
-  echo "land: 検査が通らなかったので main は動かしていない" >&2
-  exit 1
+  stop "検査が通らなかったので main は動かしていない"
 fi
 # 入口から動かす検査。release のビルドが要り数秒ずつかかるので、check.sh でなくここで、関わる変更のときだけ回す。
 changed() { [ -n "$(jj diff --name-only --from main --to @ -- "$@")" ]; }
-if changed src/xlsx src/core cmd/xcel-serve cmd/xcel; then
+if changed src/xlsx src/core src/url cmd/xcel-serve cmd/xcel; then
   moon build --target native --release >/dev/null
 fi
 # xlsx の書き出しかサーバーを変えたときは、編集の種類ごとに保存したファイルを ECMA-376 の XSD と部品の整合で確かめる
 if changed src/xlsx src/core cmd/xcel-serve; then
   if ! scripts/save-validate.sh >"${TMPDIR:-/tmp}/land-save-validate.log" 2>&1; then
     grep -v '"errors":\[\],' "${TMPDIR:-/tmp}/land-save-validate.log" >&2 || true
-    jj abandon @
-    echo "land: 保存したファイルの検査（scripts/save-validate.sh）が通らなかったので main は動かしていない" >&2
-    exit 1
+    stop "保存したファイルの検査（scripts/save-validate.sh）が通らなかったので main は動かしていない"
   fi
 fi
-# CLI かサーバーを変えたときは、コメントのチャネルを偽の Claude Code で端から端まで確かめる
-if changed cmd/xcel cmd/xcel-serve; then
+# CLI かサーバーか、両方が URL を逃がすのに使う src/url を変えたときは、コメントのチャネルを偽の Claude Code で端から端まで確かめる
+if changed src/url cmd/xcel cmd/xcel-serve; then
   if ! python3 -I scripts/channel-e2e.py >&2; then
-    jj abandon @
-    echo "land: チャネルの確かめ（scripts/channel-e2e.py）が通らなかったので main は動かしていない" >&2
-    exit 1
+    stop "チャネルの確かめ（scripts/channel-e2e.py）が通らなかったので main は動かしていない"
   fi
 fi
 # 検査で .mbti が変わったら、マージのコミットに含める
