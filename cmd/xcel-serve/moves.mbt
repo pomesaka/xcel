@@ -59,15 +59,14 @@ fn apply_move(
   let undoing = match req.moved {
     None => None
     Some(v) => {
-      guard edits.moves.search_by(m => m.version == v) is Some(k) else {
+      guard edits.kept_move(v) is Some(m) else {
         return Err({
           status: 409,
           message: "版 \{v} の移動の控えが無い（サーバーを起動し直したか、古い）ので元に戻せない",
         })
       }
-      let m = edits.moves[k]
       // undo の本文は base も持つが、画面が base を外して送る本文（revert_request）もあるので、ここでも確かめる
-      if !edits.same_layout(m.version) {
+      if !edits.same_layout(v) {
         return Err({
           status: 409,
           message: "版 \{v} の移動の後に行か列の編集、ほかの範囲の移動、並べ替え、シートの編集があり、番地がずれたので元に戻せない",
@@ -79,7 +78,7 @@ fn apply_move(
           message: "moved の移動を逆に動かす移動と、本文の移動が合わない",
         })
       }
-      Some((k, m))
+      Some((v, m))
     }
   }
   // 元と同じ所への移動は何も変えない。set と同じく版を上げない（ほかの書き手の base を古くしない）
@@ -105,14 +104,9 @@ fn apply_move(
     Ok(r) => r
     Err(r) => return Err(r)
   }
-  if state.opened is File(book~, ..) {
-    book.check_move(mv) catch {
-      e =>
-        return Err({
-          status: 409,
-          message: "保存で書き戻せない移動なので断る: \{e}",
-        })
-    }
+  let writable = match check_writable(state, Move(mv)) {
+    Ok(w) => w
+    Err(r) => return Err(r)
   }
   // 移動の前の中身。上書きされるセル（元に戻す）と、人の変更の記録に使う
   let overwritten : Array[Overwritten] = []
@@ -189,39 +183,21 @@ fn apply_move(
       None => Value(Empty)
     }
   })
-  let done = match undoing {
-    Some((_, m)) =>
-      state.calc.undo_move(m.range).map(r => (r.0, r.1, None, r.2))
-    None => state.calc.move_range(mv).map(r => (r.0, r.1, Some(r.2), []))
+  let step : EditStep = match undoing {
+    Some((_, m)) => Undo(Moved(m.range))
+    None => Do(writable)
   }
-  let (report, moved, kept, not_restored) = match done {
-    Ok(r) => r
-    Err(Model(SplitsArray(at, range))) =>
-      return Err({
-        status: 409,
-        message: "配列数式かこぼれた範囲 \{range.to_a1()}（\{at}）の一部だけを動かすか上書きする移動は断る",
-      })
-    Err(Model(SplitsMerge(sheet, range))) =>
-      return Err({
-        status: 409,
-        message: "結合 \{sheet}!\{range.to_a1()} の一部だけを動かすか上書きする移動は断る",
-      })
-    Err(Model(UnreadableFormula(at, formula))) =>
-      return Err({
-        status: 409,
-        message: "式を読めないので、参照を書き換えられない: \{at} の =\{formula}",
-      })
-    Err(NoSheet(s) | Model(NoSheet(s))) =>
-      return Err({ status: 404, message: "シートが無い: " + s, })
-    // 範囲は parse_move_body が確かめた。ほかの誤りは移動では出ない。出たらサーバーの誤り
-    Err(e) =>
-      return Err({
-        status: 500,
-        message: "範囲の移動が想定しない誤りで断られた: \{@debug.to_string(e)}",
-      })
-  }
-  if !report.stale.is_empty() {
-    state.stale = true
+  let (report, moved, kept, not_restored) = match apply_edit(state, step) {
+    Ok((report, done)) => {
+      let kept = match (step, done.restorable) {
+        (Undo(_), _) => None
+        (Do(_), Some(Moved(range))) => Some(range)
+        // 範囲の移動は、core の Workbook::apply_with_undo が必ず控えを返す
+        (Do(_), _) => abort("範囲の移動に元に戻す控えが無い")
+      }
+      (report, done.report.move_report(), kept, done.skipped)
+    }
+    Err(r) => return Err(r)
   }
   // 配列数式は restore で書けないので、控え（Moved）で戻す
   let after = moved.rewritten.filter_map(r => {
@@ -302,15 +278,12 @@ fn apply_move(
   }
   edits.shifted(version, Shifting::of(Move(mv), restoring=undoing is Some(_)))
   match (undoing, kept) {
-    (Some((k, _)), _) => edits.moves.remove(k) |> ignore
+    (Some((v, _)), _) => edits.forget(v, KeptMove)
     (None, Some(range)) => {
       guard moved_comments is Some(comments) else {
         abort("範囲の移動にコメントの控えが無い")
       }
-      edits.moves.push({ version, range, comments, })
-      if edits.moves.length() > KEPT_FOR_UNDO {
-        edits.moves.remove(0) |> ignore
-      }
+      edits.keep(version, Moved({ range, comments, }))
     }
     (None, None) => ()
   }
@@ -334,9 +307,8 @@ fn apply_move(
 }
 
 ///|
-/// 元に戻せる範囲の移動の控え。version は移動の後の版で、undo の本文の moved に入れる。
+/// 元に戻せる範囲の移動の控え。控えの版（Kept.version）は移動の後の版で、undo の本文の moved に入れる。
 priv struct Moved {
-  version : Int32
   range : @core.MovedRange
   /// コメントの控え。元に戻すときに、先の範囲に移動の前からあったコメントを動かさずに残す
   comments : @comment.MovedComments
@@ -462,4 +434,34 @@ fn carry_pending(
     }
   }
   out
+}
+
+///|
+/// 範囲の移動とその元に戻すを calc が断った理由。
+fn move_refused(e : @calc.CalcError) -> Refused {
+  match e {
+    Model(SplitsArray(at, range)) =>
+      {
+        status: 409,
+        message: "配列数式かこぼれた範囲 \{range.to_a1()}（\{at}）の一部だけを動かすか上書きする移動は断る",
+      }
+    Model(SplitsMerge(sheet, range)) =>
+      {
+        status: 409,
+        message: "結合 \{sheet}!\{range.to_a1()} の一部だけを動かすか上書きする移動は断る",
+      }
+    Model(UnreadableFormula(at, formula)) =>
+      {
+        status: 409,
+        message: "式を読めないので、参照を書き換えられない: \{at} の =\{formula}",
+      }
+    NoSheet(s) | Model(NoSheet(s)) =>
+      { status: 404, message: "シートが無い: " + s, }
+    // 範囲は parse_move_body が確かめた。ほかの誤りは移動では出ない。出たらサーバーの誤り
+    e =>
+      {
+        status: 500,
+        message: "範囲の移動が想定しない誤りで断られた: \{@debug.to_string(e)}",
+      }
+  }
 }

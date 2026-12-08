@@ -70,17 +70,12 @@ fn select_all(app : App) -> Unit {
     return
   }
   app.select_all_asking = true
-  let seq = app.open_seq
+  let mark = app.mark_open(sv)
   let sel = app.sel
   let query = [("name", sv.name), ("at", sel.cursor.to_a1())]
   fetch_text(@view.Route::Region, query, app.token, fn(status, body) {
     app.select_all_asking = false
-    guard app.open_seq == seq &&
-      app.sheet is Some(now) &&
-      now.name == sv.name &&
-      app.sel == sel else {
-      return
-    }
+    guard app.still_open(mark) is Some(now) && app.sel == sel else { return }
     let j = @json.parse(body) catch { _ => Json::null() }
     // 聞けなければシートの全部を選ぶ（⌘A の 2 回目と同じ形で、選べないままにしない）
     let region = if status == 200 {

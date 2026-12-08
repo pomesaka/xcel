@@ -258,13 +258,14 @@ fn open_dropdown(app : App) -> Unit {
   }
   let at = app.sel.cursor
   let sheet = sv.name
+  let mark = app.mark_open(sv)
   let current = app.cell.input()
   let texts = FixedArray::from_array(cs.map(c => c.text))
   let selected = cs.search_by(c => c.text == current).unwrap_or(-1)
   show_dropdown_list(texts, selected, fn(i) {
     guard cs.get(i) is Some(c) else { return }
     // 選んでいる間に別のセルへ移っていたら書かない
-    guard app.sel.cursor == at && app.sheet is Some(now) && now.name == sheet else {
+    guard app.sel.cursor == at && app.still_open(mark) is Some(_) else {
       return
     }
     if app.cell.info() is Some(i) {

@@ -579,17 +579,6 @@ pub fn Calc::computed_cells(self : Calc) -> Array[CellKey] {
 }
 
 ///|
-/// 前のCalcが計算したセルの印を引き継ぐ。シートの編集でCalcを作り直すときに、編集の後の名前と番地にした
-/// computed_cells を渡す。無いシートのセルは捨てる。
-pub fn Calc::keep_computed(self : Calc, keys : Array[CellKey]) -> Unit {
-  for k in keys {
-    if self.canonical(k.sheet) is Some(name) {
-      self.computed.insert({ sheet: name, at: k.at, })
-    }
-  }
-}
-
-///|
 /// こぼれる式の範囲が変わった後に、続けて計算する回数の限り。
 let spill_rounds : Int32 = 16
 

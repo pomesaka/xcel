@@ -61,7 +61,12 @@ fn save_button(v : SaveView) -> (String, String, Bool, Bool) {
 
 ///|
 fn app_save_view(app : App) -> SaveView {
-  save_view(app.path != "", app.version, app.saved_version, app.saving)
+  save_view(
+    app.book.path != "",
+    app.version,
+    app.book.saved_version,
+    app.book.saving,
+  )
 }
 
 ///|
@@ -69,7 +74,7 @@ fn app_save_view(app : App) -> SaveView {
 fn render_save(app : App) -> Unit {
   let v = app_save_view(app)
   let (label, title, disabled, unsaved) = save_button(v)
-  set_save_button(label, title, disabled, unsaved, v is Saving, app.file)
+  set_save_button(label, title, disabled, unsaved, v is Saving, app.book.file)
 }
 
 ///|
@@ -77,8 +82,8 @@ fn render_save(app : App) -> Unit {
 /// サーバーを起動し直して版が 0 から数え直したときは、つなぎ直しの reload_version が上書きする。
 fn note_saved(app : App, j : Json) -> Unit {
   let v = num(field(j, "saved_version")).to_int()
-  if v > app.saved_version {
-    app.saved_version = v
+  if v > app.book.saved_version {
+    app.book.saved_version = v
   }
   render_save(app)
 }
@@ -100,10 +105,10 @@ fn save_book(app : App) -> Unit {
     }
     Saving | Saved => return
   }
-  app.saving = true
+  app.book.saving = true
   render_save(app)
   post_json(@view.Route::Save, app.token, app.client, "{}", fn(status, text) {
-    app.saving = false
+    app.book.saving = false
     let j = @json.parse(text) catch { _ => Json::null() }
     if status == 200 {
       note_saved(app, j)

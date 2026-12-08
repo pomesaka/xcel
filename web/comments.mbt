@@ -19,16 +19,13 @@ priv enum CommentStatus {
 }
 
 ///|
-/// コメントの状態。解決が勝つ（届かないまま解決にしたものも解決済み）。
+/// コメントの状態。誰の番かは Comment::turn が決め、ここは画面の呼び名に写すだけ。
 fn comment_status(c : @comment.Comment) -> CommentStatus {
-  if c.resolved {
-    Resolved
-  } else if c.unsent {
-    Unsent
-  } else if c.waiting() {
-    Waiting
-  } else {
-    Replied
+  match c.turn() {
+    Resolved => Resolved
+    Undelivered => Unsent
+    Waiting => Waiting
+    Answered => Replied
   }
 }
 

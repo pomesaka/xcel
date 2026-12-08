@@ -6,8 +6,8 @@ priv struct State {
   file : String
   opened : Opened
   book : @core.Workbook
-  /// シートの編集の後は作り直す（Calc はシートの名前で式を引くため）
-  mut calc : @calc.Calc
+  /// ブックの再計算。番地のずれる編集とシートの編集も、Calc::apply で当てる（apply_edit）
+  calc : @calc.Calc
   colors : @core.ColorContext
   /// 版ごとの控え。State::memo で引く
   memo : Memo
@@ -20,7 +20,7 @@ priv struct State {
   /// xcel save が通るたびに今の数にする。コメントのファイルを、ディスクの xlsx の名前と番地で書くのに使う（unsaved_edits）
   mut saved_line_edits : Int32
   mut saved_sheet_edits : Int32
-  /// 起動したときの今の日付と時刻。シートの編集で Calc を作り直すときに同じ値を渡す
+  /// 起動したときの今の日付と時刻。開いたときの Calc（TODAY() と NOW()）と、画面と CLI に渡す今日（/api/book の today）、年を省いた日付の入力に使う
   now : Double
 }
 

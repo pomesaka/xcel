@@ -156,6 +156,7 @@ fn with_hits(app : App, then : (SheetView) -> Unit) -> Unit {
     return
   }
   f.fetching = key
+  let mark = app.mark_open(sv)
   f.seq += 1
   let seq = f.seq
   f.busy = true
@@ -180,7 +181,7 @@ fn with_hits(app : App, then : (SheetView) -> Unit) -> Unit {
     f.key = key
     show_find(app)
     // 取っている間に別のシートを開いていたら、選ばない
-    guard app.sheet is Some(now) && now.name == sv.name else { return }
+    guard app.still_open(mark) is Some(now) else { return }
     for w in waiters {
       w(now)
     }
@@ -243,8 +244,8 @@ fn replace_one(app : App) -> Unit {
       q,
       find_with_text(),
       sv.merges,
-      date_system(app),
-      today=app.today,
+      app.book.date_system(),
+      today=app.book.today,
     )
     guard writes is Ok(cells) && !cells.is_empty() else {
       find_go(app, true)
@@ -280,8 +281,8 @@ fn replace_all(app : App) -> Unit {
         q,
         find_with_text(),
         sv.merges,
-        date_system(app),
-        today=app.today,
+        app.book.date_system(),
+        today=app.book.today,
       ) {
       Err(why) => {
         app.edit_error = why
@@ -311,15 +312,6 @@ fn replace_all(app : App) -> Unit {
       }
     }
   })
-}
-
-///|
-fn date_system(app : App) -> @core.DateSystem {
-  if app.date1904 {
-    Date1904
-  } else {
-    Date1900
-  }
 }
 
 ///|

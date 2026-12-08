@@ -18,6 +18,7 @@
 /// - 行と列の挿入と削除の口は lines.mbt（handle_rows）、セルの挿入と削除の口も同じ所（handle_cells）
 /// - 範囲の移動の口は moves.mbt（handle_move）
 /// - 並べ替えの口は sort.mbt（handle_sort）
+/// - シートの口は sheets.mbt（handle_sheet）。番地のずれる編集とシートの編集の口は、どれも route_edit で読み、流し、返す
 /// API はトークン（ヘッダー x-xcel-token か、EventSource のためにクエリの k）を求める。
 async fn main {
   let source = match parse_args(@env.args()[1:].to_owned()) {
@@ -308,165 +309,144 @@ async fn main {
           }
         }
       Events => state.subscribe(conn)
-      Set => {
-        guard read_text(conn) is Some(body) else { return }
-        let (status, reply, changed) = handle_set(state, edits, body, writer~)
-        // 先に流してから返事を書く。返事を受けた書き手が続けて読んでも、画面と同じ版を見る
-        if changed {
-          state.broadcast_change(edits, CellValues, reply, writer)
-        }
-        send_json(conn, status, reply.stringify())
-      }
-      Sheets(op) => {
-        guard read_text(conn) is Some(body) else { return }
-        let (status, reply, changed) = handle_sheet(
+      Set =>
+        route_write(
           state,
           edits,
-          comments.comments,
-          op,
-          body,
+          conn,
+          CellValues,
+          body => handle_set(state, edits, body, writer~),
+          writer,
         )
-        // /api/set と同じく、先に流してから返事を書く。画面は /api/book（シートの並び）を取り直す
-        if changed {
-          state.broadcast_change(edits, Sheets, reply, writer)
-        }
-        send_json(conn, status, reply.stringify())
-        // 消したシートのコメントのうち、保存の後に足したものをファイルから除く。ほかはディスクの名前で書くので変わらない
-        if changed {
-          comments.save(state.unsaved_edits()) catch {
-            e =>
-              eprintln(
-                "xcel-serve: シートの編集の後にコメントのファイルを書けない: \{e}",
-              )
-          }
-        }
-      }
-      Merge(op) => {
-        guard read_text(conn) is Some(body) else { return }
-        let (status, reply, changed) = handle_merge(state, edits, op, body)
-        // /api/set と同じく、先に流してから返事を書く
-        if changed {
-          state.broadcast_change(edits, Merge, merge_data(reply, op), writer)
-        }
-        send_json(conn, status, reply.stringify())
-      }
-      Rules(op) => {
-        guard read_text(conn) is Some(body) else { return }
-        let (status, reply, changed) = handle_rules(state, edits, op, body)
-        // /api/set と同じく、先に流してから返事を書く
-        if changed {
-          state.broadcast_change(edits, Rules, reply, writer)
-        }
-        send_json(conn, status, reply.stringify())
-      }
-      Size(axis) => {
-        guard read_text(conn) is Some(body) else { return }
-        let (status, reply, changed) = handle_size(state, edits, axis, body)
-        // /api/set と同じく、先に流してから返事を書く
-        if changed {
-          state.broadcast_change(edits, Size, reply, writer)
-        }
-        send_json(conn, status, reply.stringify())
-      }
-      Hidden(axis) => {
-        guard read_text(conn) is Some(body) else { return }
-        let (status, reply, changed) = handle_hidden(state, edits, axis, body)
-        // /api/set と同じく、先に流してから返事を書く
-        if changed {
-          state.broadcast_change(edits, Hidden, reply, writer)
-        }
-        send_json(conn, status, reply.stringify())
-      }
-      AutoFilter => {
-        guard read_text(conn) is Some(body) else { return }
-        let (status, reply, changed) = handle_autofilter(state, edits, body)
-        // /api/set と同じく、先に流してから返事を書く
-        if changed {
-          state.broadcast_change(edits, AutoFilter, reply, writer)
-        }
-        send_json(conn, status, reply.stringify())
-      }
-      Format => {
-        guard read_text(conn) is Some(body) else { return }
-        let (status, reply, changed) = handle_format(state, edits, body)
-        // /api/set と同じく、先に流してから返事を書く
-        if changed {
-          state.broadcast_change(edits, Format, reply, writer)
-        }
-        send_json(conn, status, reply.stringify())
-      }
-      Lines(axis, op) => {
-        guard read_text(conn) is Some(body) else { return }
-        let result = handle_rows(
+        |> ignore
+      // 画面は、流れた event: sheets を受けて /api/book（シートの並び）を取り直す
+      Sheets(op) =>
+        route_edit(
           state,
           edits,
-          comments.comments,
-          op.line_edit(axis),
-          body,
-          writer~,
+          comments,
+          conn,
+          Sheets,
+          "シートの編集",
+          body => handle_sheet(state, edits, comments.comments, op, body),
+          writer,
         )
-        send_lines_reply(state, edits, comments, conn, result, writer)
-      }
-      ShiftCells(op) => {
-        guard read_text(conn) is Some(body) else { return }
-        let result = handle_cells(
+      Merge(op) =>
+        route_write(
           state,
           edits,
-          comments.comments,
-          op,
-          body,
-          writer~,
+          conn,
+          Merge,
+          body => handle_merge(state, edits, op, body),
+          writer,
+          data=reply => merge_data(reply, op),
         )
-        send_lines_reply(state, edits, comments, conn, result, writer)
-      }
-      Move => {
-        guard read_text(conn) is Some(body) else { return }
-        let (status, reply, changed) = handle_move(
+        |> ignore
+      Rules(op) =>
+        route_write(
           state,
           edits,
-          comments.comments,
-          body,
-          writer~,
+          conn,
+          Rules,
+          body => handle_rules(state, edits, op, body),
+          writer,
         )
-        // /api/set と同じく、先に流してから返事を書く
-        if changed {
-          state.broadcast_change(edits, Move, reply, writer)
-        }
-        send_json(conn, status, reply.stringify())
-        // 動いたコメントの今の番地を書く。ファイルの番地（ディスクの xlsx の番地）は変わらない
-        if changed {
-          comments.save(state.unsaved_edits()) catch {
-            e =>
-              eprintln(
-                "xcel-serve: 範囲の移動の後にコメントのファイルを書けない: \{e}",
-              )
-          }
-        }
-      }
-      Sort => {
-        guard read_text(conn) is Some(body) else { return }
-        let (status, reply, changed) = handle_sort(
+        |> ignore
+      Size(axis) =>
+        route_write(
           state,
           edits,
-          comments.comments,
-          body,
-          writer~,
+          conn,
+          Size,
+          body => handle_size(state, edits, axis, body),
+          writer,
         )
-        // /api/set と同じく、先に流してから返事を書く
-        if changed {
-          state.broadcast_change(edits, Sort, reply, writer)
-        }
-        send_json(conn, status, reply.stringify())
-        // 動いたコメントの今の番地を書く。ファイルの番地（ディスクの xlsx の番地）は変わらない
-        if changed {
-          comments.save(state.unsaved_edits()) catch {
-            e =>
-              eprintln(
-                "xcel-serve: 並べ替えの後にコメントのファイルを書けない: \{e}",
-              )
-          }
-        }
-      }
+        |> ignore
+      Hidden(axis) =>
+        route_write(
+          state,
+          edits,
+          conn,
+          Hidden,
+          body => handle_hidden(state, edits, axis, body),
+          writer,
+        )
+        |> ignore
+      AutoFilter =>
+        route_write(
+          state,
+          edits,
+          conn,
+          AutoFilter,
+          body => handle_autofilter(state, edits, body),
+          writer,
+        )
+        |> ignore
+      Format =>
+        route_write(
+          state,
+          edits,
+          conn,
+          Format,
+          body => handle_format(state, edits, body),
+          writer,
+        )
+        |> ignore
+      Lines(axis, op) =>
+        route_edit(
+          state,
+          edits,
+          comments,
+          conn,
+          Lines,
+          "行の編集",
+          body => {
+            handle_rows(
+              state,
+              edits,
+              comments.comments,
+              op.line_edit(axis),
+              body,
+              writer~,
+            )
+          },
+          writer,
+        )
+      ShiftCells(op) =>
+        route_edit(
+          state,
+          edits,
+          comments,
+          conn,
+          Lines,
+          "行の編集",
+          body => {
+            handle_cells(state, edits, comments.comments, op, body, writer~)
+          },
+          writer,
+        )
+      Move =>
+        route_edit(
+          state,
+          edits,
+          comments,
+          conn,
+          Move,
+          "範囲の移動",
+          body => handle_move(state, edits, comments.comments, body, writer~),
+          writer,
+        )
+      Sort =>
+        route_edit(
+          state,
+          edits,
+          comments,
+          conn,
+          Sort,
+          "並べ替え",
+          body => handle_sort(state, edits, comments.comments, body, writer~),
+          writer,
+        )
       Channel => open_channel(state, comments, query, conn)
       Channels => send_channels(comments, conn)
       Comments => send_comments(comments, conn)
@@ -678,26 +658,50 @@ async fn read_text(conn : @http.ServerConnection) -> String? {
 }
 
 ///|
-/// 行と列とセルの挿入と削除の返事を書く。/api/set と同じく、先に流してから返事を書く。
-async fn send_lines_reply(
+/// 書き込みの口。本文を読んで handle に渡し、変わったら先に流してから返事を書く。返事を受けた書き手が続けて読んでも、
+/// 画面と同じ版を見る。流す data は返事（data で変えられる）。返すのは、変わったか。
+async fn route_write(
+  state : State,
+  edits : Edits,
+  conn : @http.ServerConnection,
+  kind : @view.ChangeKind,
+  handle : (String) -> (Int32, Json, Bool),
+  writer : Writer,
+  data? : (Json) -> Json,
+) -> Bool {
+  guard read_text(conn) is Some(body) else { return false }
+  let (status, reply, changed) = handle(body)
+  if changed {
+    let sent = match data {
+      Some(f) => f(reply)
+      None => reply
+    }
+    state.broadcast_change(edits, kind, sent, writer)
+  }
+  send_json(conn, status, reply.stringify())
+  changed
+}
+
+///|
+/// 番地のずれる編集とシートの編集の口（行、セル、範囲の移動、並べ替え、シート）。route_write で当てて返し、変わったら
+/// コメントのファイルを書き直す。範囲が全部消えたコメントと、消したシートのコメントのうち保存の後に足したものを
+/// ファイルから除き、動いたコメントの今の番地を書く。ずらしたコメントは、ディスクの xlsx の番地で書くので変わらない。
+/// what は、ファイルを書けないときの知らせに入れる編集の呼び名。
+async fn route_edit(
   state : State,
   edits : Edits,
   comments : CommentHub,
   conn : @http.ServerConnection,
-  result : (Int32, Json, Bool),
+  kind : @view.ChangeKind,
+  what : String,
+  handle : (String) -> (Int32, Json, Bool),
   writer : Writer,
 ) -> Unit {
-  let (status, reply, changed) = result
-  if changed {
-    state.broadcast_change(edits, Lines, reply, writer)
-  }
-  send_json(conn, status, reply.stringify())
-  // 範囲が全部消えたコメントをファイルから除く。ずらしたコメントは、ディスクの xlsx の番地で書くので変わらない
-  if changed {
+  if route_write(state, edits, conn, kind, handle, writer) {
     comments.save(state.unsaved_edits()) catch {
       e =>
         eprintln(
-          "xcel-serve: 行の編集の後にコメントのファイルを書けない: \{e}",
+          "xcel-serve: \{what}の後にコメントのファイルを書けない: \{e}",
         )
     }
   }

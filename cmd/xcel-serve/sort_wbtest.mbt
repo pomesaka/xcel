@@ -508,5 +508,5 @@ test "sort: 2 つのシートにまたがる restore も、編集の版で記録
     e.human.cells.get(key).map(t => t.version)
   })
   assert_eq(versions, [Some(2), Some(2)])
-  assert_true(e.kept_records.iter().all(k => k.version <= 2))
+  assert_true(e.kept_versions(KeptRecords).iter().all(v => v <= 2))
 }

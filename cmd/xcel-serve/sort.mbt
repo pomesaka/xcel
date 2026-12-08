@@ -91,14 +91,9 @@ fn apply_sort(
   if order.is_identity() && req.restore.is_empty() {
     return unchanged()
   }
-  if state.opened is File(book~, ..) {
-    book.check_sort(order) catch {
-      e =>
-        return Err({
-          status: 409,
-          message: "保存で書き戻せない並べ替えなので断る: \{e}",
-        })
-    }
+  let writable = match check_writable(state, Sort(order)) {
+    Ok(w) => w
+    Err(r) => return Err(r)
   }
   // 並べ替えは、中身の変わるセルを書き手の記録に入れる。前の中身を控え、並べた後に比べる
   // （番地, 並べる前の中身）
@@ -115,34 +110,17 @@ fn apply_sort(
       }
     }
   }
-  let (report, sorted) = match state.calc.sort_rows(order) {
-    Ok(r) => r
-    Err(Model(SplitsArray(at, r))) =>
-      return Err({
-        status: 409,
-        message: "配列数式かこぼれた範囲 \{r.to_a1()}（\{at}）が並べる範囲に掛かるので断る",
-      })
-    Err(Model(SplitsMerge(s, r))) =>
-      return Err({
-        status: 409,
-        message: "結合 \{s}!\{r.to_a1()} が並べる範囲に掛かるので断る",
-      })
-    Err(Model(UnreadableFormula(at, f))) =>
-      return Err({
-        status: 409,
-        message: "式を読めないので、参照を書き換えられない: \{at} の =\{f}",
-      })
-    Err(NoSheet(s) | Model(NoSheet(s))) =>
-      return Err({ status: 404, message: "シートが無い: " + s, })
-    // 並びは parse_sort_body が確かめた。ほかの誤りは並べ替えでは出ない。出たらサーバーの誤り
-    Err(e) =>
-      return Err({
-        status: 500,
-        message: "並べ替えが想定しない誤りで断られた: \{@debug.to_string(e)}",
-      })
-  }
-  if !report.stale.is_empty() {
-    state.stale = true
+  let (report, sorted) = match apply_edit(state, Do(writable)) {
+    // 報告の式の形は移動と同じ（MovedFormula）なので、移動の報告の形から取る
+    Ok((report, done)) =>
+      (
+        report,
+        @core.RowOrderReport::{
+          rewritten: done.report.move_report().rewritten,
+          changed: order.range,
+        },
+      )
+    Err(r) => return Err(r)
   }
   let undo = sort_undo(state, order, sorted)
   let version = edits.bump()
@@ -239,5 +217,35 @@ fn sort_undo(
     restore,
     base: None,
     undoes: None,
+  }
+}
+
+///|
+/// 並べ替えを calc が断った理由。
+fn sort_refused(e : @calc.CalcError) -> Refused {
+  match e {
+    Model(SplitsArray(at, r)) =>
+      {
+        status: 409,
+        message: "配列数式かこぼれた範囲 \{r.to_a1()}（\{at}）が並べる範囲に掛かるので断る",
+      }
+    Model(SplitsMerge(s, r)) =>
+      {
+        status: 409,
+        message: "結合 \{s}!\{r.to_a1()} が並べる範囲に掛かるので断る",
+      }
+    Model(UnreadableFormula(at, f)) =>
+      {
+        status: 409,
+        message: "式を読めないので、参照を書き換えられない: \{at} の =\{f}",
+      }
+    NoSheet(s) | Model(NoSheet(s)) =>
+      { status: 404, message: "シートが無い: " + s, }
+    // 並びは parse_sort_body が確かめた。ほかの誤りは並べ替えでは出ない。出たらサーバーの誤り
+    e =>
+      {
+        status: 500,
+        message: "並べ替えが想定しない誤りで断られた: \{@debug.to_string(e)}",
+      }
   }
 }

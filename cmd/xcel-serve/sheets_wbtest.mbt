@@ -157,9 +157,9 @@ test "シートの編集の後に保存でき、開き直すと同じシート�
 
 ///|
 test "シートを消すと、名前の定義を通して読む式も計算し直す" {
-  let s = write_state()
+  let built = write_state().book
   let e = Edits::new()
-  s.book
+  built
   .add_defined_name({
     name: "top",
     local_sheet: None,
@@ -167,7 +167,7 @@ test "シートを消すと、名前の定義を通して読む式も計算し�
     hidden: false,
   })
   .unwrap()
-  s.book
+  built
   .add_defined_name({
     name: "twice",
     local_sheet: None,
@@ -175,7 +175,8 @@ test "シートを消すと、名前の定義を通して読む式も計算し�
     hidden: false,
   })
   .unwrap()
-  s.calc = @calc.Calc::new(s.book, today=0)
+  // 名前の定義を足したブックで、計算を作り直す
+  let s = State::new("t.xlsx", Built(built), 46024.0)
   assert_eq(
     send(
       s, e, "{\"sheet\":\"Alpha\",\"cells\":[{\"at\":\"B1\",\"formula\":\"top+1\"},{\"at\":\"B2\",\"formula\":\"twice\"}]}",
@@ -533,4 +534,61 @@ test "POST /api/sheets/delete: 3D 参照の間のシートを消すと、綴り�
   assert_eq(get(reply, "changed"), 1)
   assert_eq(d1(), Some(Number(17.0)))
   assert_eq(entry_at(s, "Zeta", "D1"), Formula("SUM(Alpha:C!A1)"))
+}
+
+///|
+/// 循環の 2 つのセル（Alpha!C1 と C2）と、Zeta!A1 を読む D1 と D2、両方を足す D3 を書いた状態。
+fn circular_state() -> (State, Edits) {
+  let s = write_state()
+  let e = Edits::new()
+  let (status, reply, _) = send(
+    s, e, "{\"sheet\":\"Alpha\",\"cells\":[{\"at\":\"C1\",\"formula\":\"C2\"},{\"at\":\"C2\",\"formula\":\"C1\"},{\"at\":\"D1\",\"formula\":\"Zeta!A1\"},{\"at\":\"D2\",\"formula\":\"Zeta!A1\"},{\"at\":\"D3\",\"formula\":\"D1+D2\"}]}",
+  )
+  assert_eq(status, 200, msg=reply.stringify()) catch {
+    _ => abort("循環の状態を作れない")
+  }
+  (s, e)
+}
+
+///|
+test "シートの名前の変更と削除の後も、循環の印を新しい名前で残す" {
+  let (s, e) = circular_state()
+  let hub = @comment.Comments::new()
+  let marks = (sheet : String) => {
+    "[{\"sheet\":\"\{sheet}\",\"at\":\"C1\"},{\"sheet\":\"\{sheet}\",\"at\":\"C2\"}]"
+  }
+  assert_eq(s.circular_json().stringify(), marks("Alpha"))
+  let (status, reply, _) = handle_sheet(
+    s,
+    e,
+    hub,
+    RenameSheet,
+    "{\"sheet\":\"Alpha\",\"name\":\"Beta\"}",
+  )
+  assert_eq(status, 200, msg=reply.stringify())
+  assert_eq(s.circular_json().stringify(), marks("Beta"))
+  let (status, reply, _) = handle_sheet(
+    s,
+    e,
+    hub,
+    DeleteSheet,
+    "{\"sheet\":\"Zeta\"}",
+  )
+  assert_eq(status, 200, msg=reply.stringify())
+  assert_eq(s.circular_json().stringify(), marks("Beta"))
+}
+
+///|
+test "シートの削除の changed は、消したシートを読む式とその下流を 1 回ずつ数える" {
+  let (s, e) = circular_state()
+  let (status, reply, _) = handle_sheet(
+    s,
+    e,
+    @comment.Comments::new(),
+    DeleteSheet,
+    "{\"sheet\":\"Zeta\"}",
+  )
+  assert_eq(status, 200, msg=reply.stringify())
+  // #REF! になった Alpha!A1、D1、D2 と、D1 と D2 の両方の下流の D3
+  assert_eq(get(reply, "changed"), 4)
 }

@@ -139,6 +139,7 @@ fn finish_fill(app : App, f : Filling) -> Unit {
     return
   }
   let query = [("name", f.sheet), ("range", merge_a1(f.src))]
+  let mark = app.mark_open(sv)
   fetch_text(@view.Route::Range, query, app.token, fn(status, body) {
     let j = @json.parse(body) catch { _ => Json::null() }
     guard status == 200 && fill_cells(j) is Some(cells) else {
@@ -148,7 +149,7 @@ fn finish_fill(app : App, f : Filling) -> Unit {
       return
     }
     // 読んでいる間に別のシートを開いていたら書かない
-    guard app.sheet is Some(now) && now.name == f.sheet else { return }
+    guard app.still_open(mark) is Some(_) else { return }
     let writes = match fill_writes(cells, f.src, dir, target) {
       Ok(w) => w
       Err(why) => {
@@ -232,10 +233,11 @@ fn autofill(app : App, sv : SheetView) -> Unit {
   let src = app.range(sv)
   let query = [("name", sv.name), ("range", merge_a1(src))]
   let sel = app.sel
-  let seq = app.open_seq
+  let mark = app.mark_open(sv)
   fetch_text(@view.Route::FillDown, query, app.token, fn(status, body) {
-    // 聞いている間に選び直す、別のシートを開く、打ち始める、ハンドルを掴むのどれかをしたら書かない
-    guard app.open_seq == seq &&
+    // 聞いている間に選び直す、別のシートを開く（今のシートの名前が変わったときも）、打ち始める、ハンドルを掴むのどれかを
+    // したら書かない
+    guard app.still_open(mark) is Some(_) &&
       app.sel == sel &&
       !app.is_editing() &&
       !(app.gesture is Filling(_)) else {

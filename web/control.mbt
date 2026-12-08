@@ -249,12 +249,8 @@ fn load_input(app : App) -> Unit {
         format: FormatState::of_reply(j),
         rule: CellRule::of_json(
           field(j, "validation"),
-          if app.date1904 {
-            Date1904
-          } else {
-            Date1900
-          },
-          today=app.today,
+          app.book.date_system(),
+          today=app.book.today,
         ),
       }
     } else {
@@ -350,8 +346,8 @@ fn commit(app : App, dr : Int32, dc : Int32) -> Unit {
   app.edit = next
   let input = @view.parse_input(
     text,
-    date_system=if app.date1904 { Date1904 } else { Date1900 },
-    today=app.today,
+    date_system=app.book.date_system(),
+    today=app.book.today,
   )
   match step {
     Check(clash) => check_then_write(app, sv.name, at, text, input, clash?)
@@ -473,7 +469,7 @@ fn fit_of_entry(
   guard fit_text(
       entry,
       flags,
-      app.can_format,
+      app.book.can_format,
       merge_at(sv.merges, at.row, at.col) is Some(_),
       current,
     )
@@ -932,14 +928,12 @@ fn jump_to_edge(app : App, dir : @view.EdgeDir, wide : Bool) -> Unit {
   let from = if wide { app.sel.corner } else { app.sel.cursor }
   let query = [("name", sv.name), ("at", from.to_a1()), ("dir", dir.name())]
   let sel = app.sel
-  let seq = app.open_seq
+  let mark = app.mark_open(sv)
   app.edge_wait = Some([])
   fetch_text(@view.Route::Edge, query, app.token, fn(status, body) {
     let queued = app.edge_wait.unwrap_or([])
     app.edge_wait = None
-    guard app.open_seq == seq &&
-      app.sheet is Some(now) &&
-      now.name == sv.name &&
+    guard app.still_open(mark) is Some(now) &&
       app.sel == sel &&
       !app.is_editing() else {
       return

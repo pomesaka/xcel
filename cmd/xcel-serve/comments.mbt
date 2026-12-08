@@ -258,7 +258,7 @@ async fn CommentHub::deliver(
 ) -> Int32 {
   let targets = self.targets()
   if targets.is_empty() {
-    let _ = self.comments.set_unsent(c.id, true)
+    let _ = self.comments.record_delivery(c.id, false)
     return 0
   }
   let (cells, truncated) = match state.book.sheet(c.sheet) {
@@ -272,7 +272,7 @@ async fn CommentHub::deliver(
     cells_truncated=truncated,
   )
   let alive = self.send_feedback(state, c, "comment", line, targets)
-  let _ = self.comments.set_unsent(c.id, alive.is_empty())
+  let _ = self.comments.record_delivery(c.id, !alive.is_empty())
   alive.length()
 }
 
@@ -458,7 +458,7 @@ async fn write_comment(
           eprintln(
             "xcel-serve: コメント \{c.id} を届けられない: \{e}",
           )
-          ignore(hub.comments.set_unsent(c.id, true)) catch {
+          ignore(hub.comments.record_delivery(c.id, false)) catch {
             _ => ()
           }
           0

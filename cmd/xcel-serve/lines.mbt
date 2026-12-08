@@ -116,9 +116,8 @@ fn handle_cells(
 }
 
 ///|
-/// 元に戻せる行か列の削除の控え。version は削除の後の版で、undo の本文の deleted と base に入れる。
+/// 元に戻せる行か列の削除の控え。控えの版（Kept.version）は削除の後の版で、undo の本文の deleted と base に入れる。
 priv struct Deletion {
-  version : Int32
   lines : @core.DeletedLines
   comments : @comment.DeletedComments
   /// この削除が、ブックの行の編集（Workbook::line_edits）の何番目か。State.saved_line_edits がこれより大きければ、
@@ -127,11 +126,6 @@ priv struct Deletion {
   /// 消えた帯の両方の変更の記録（削除の前の番地）。元に戻すと、記録に書き戻す
   records : RecordSnapshot
 }
-
-///|
-/// サーバーが持つ、削除と範囲の移動のそれぞれの控えの数。画面の元に戻すの深さより多くしておく。
-/// WHY 限る: 列の削除の控えは、消えた列の全部の行のセルを持つ
-const KEPT_FOR_UNDO : Int32 = 100
 
 ///|
 /// 削除を元に戻せない理由。None なら戻せる。削除を当てる前に呼ぶ（位置を今の番地で比べる）。
@@ -170,15 +164,14 @@ fn apply_rows(
   let undoing = match req.deleted {
     None => None
     Some(v) => {
-      guard edits.deletions.search_by(d => d.version == v) is Some(k) else {
+      guard edits.kept_deletion(v) is Some(d) else {
         return Err({
           status: 409,
           message: "版 \{v} の削除の控えが無い（サーバーを起動し直したか、古い）ので元に戻せない",
         })
       }
-      let d = edits.deletions[k]
       // base を省いた本文でも、削除の後の並びでなければ断る（移動の moved と同じ）
-      if !edits.same_layout(d.version) {
+      if !edits.same_layout(v) {
         return Err({
           status: 409,
           message: "版 \{v} の削除の後に行か列の編集、範囲の移動、並べ替え、シートの編集があり、番地がずれたので元に戻せない",
@@ -191,17 +184,12 @@ fn apply_rows(
           message: "deleted の削除と、本文のシートか位置か数が合わない",
         })
       }
-      Some((k, d))
+      Some((v, d))
     }
   }
-  if state.opened is File(book~, ..) {
-    book.check_line_edit(name, req.edit) catch {
-      e =>
-        return Err({
-          status: 409,
-          message: "保存で書き戻せない行か列の編集なので断る: \{e}",
-        })
-    }
+  let writable = match check_writable(state, Lines(name, req.edit)) {
+    Ok(w) => w
+    Err(r) => return Err(r)
   }
   let blocker = delete_undo_blocker(state, name, req.edit)
   let (mine, theirs) = edits.logs(writer)
@@ -218,16 +206,19 @@ fn apply_rows(
   } else {
     None
   }
-  let done = match undoing {
-    Some((_, d)) => state.calc.undo_delete(d.lines).map(r => (r.0, None, r.1))
-    None => state.calc.edit_lines(name, req.edit).map(r => (r.0, r.1, []))
+  let step : EditStep = match undoing {
+    Some((_, d)) => Undo(Deleted(d.lines))
+    None => Do(writable)
   }
-  let (report, deleted, skipped) = match done {
-    Ok(r) => r
-    Err(e) => return Err(line_edit_refused(e))
-  }
-  if !report.stale.is_empty() {
-    state.stale = true
+  let (report, deleted, skipped) = match apply_edit(state, step) {
+    Ok((report, done)) => {
+      let deleted = match done.restorable {
+        Some(Deleted(lines)) => Some(lines)
+        _ => None
+      }
+      (report, deleted, done.skipped)
+    }
+    Err(r) => return Err(r)
   }
   // 記録を変える前に、消える帯と、削除で綴りの変わった式のセル（削除の前の番地）の記録を控える。削除を元に戻すときに
   // 書き戻す（ChangeLog::shift が帯の記録を捨て、record_lines が式に削除の版を付けるため）
@@ -261,8 +252,7 @@ fn apply_rows(
     }
   }
   match (undoing, removing) {
-    (Some((_, d)), _) => {
-      let v = d.version
+    (Some((v, d)), _) => {
       // 消える前の記録（最初の中身と版）をそのまま戻す
       edits.restore(d.records)
       for log in edits.both_logs() {
@@ -274,24 +264,23 @@ fn apply_rows(
     (None, None) => ()
   }
   let (removed, restored) = match (undoing, deleted) {
-    (Some((k, d)), _) => {
-      edits.deletions.remove(k) |> ignore
+    (Some((v, d)), _) => {
+      edits.forget(v, KeptDeletion)
       let saved_since = state.saved_line_edits > d.line_index
       ([], Some(comments.undo_delete(d.comments, req.edit, saved_since~)))
     }
     (None, Some(lines)) => {
       let (removed, kept) = comments.delete_lines(name, req.edit)
       if blocker is None {
-        edits.deletions.push({
+        edits.keep(
           version,
-          lines,
-          comments: kept,
-          line_index: state.book.line_edits().length() - 1,
-          records: dropped,
-        })
-        if edits.deletions.length() > KEPT_FOR_UNDO {
-          edits.deletions.remove(0) |> ignore
-        }
+          Deleted({
+            lines,
+            comments: kept,
+            line_index: state.book.line_edits().length() - 1,
+            records: dropped,
+          }),
+        )
       }
       (removed, None)
     }

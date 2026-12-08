@@ -8,13 +8,13 @@ fn comment_around(app : App) -> Around? {
   guard app.sheet is Some(sv) else { return None }
   let m = app.range(sv)
   Some({
-    names: app.names,
+    names: app.tabs.names,
     sheet: sv.name,
     at: app.sel.cursor,
     range: { start: { row: m.r0, col: m.c0, }, end: { row: m.r1, col: m.c1, }, },
     today: today_iso(),
     connected: app.conn_error == "",
-    file: app.file,
+    file: app.book.file,
   })
 }
 
@@ -189,7 +189,7 @@ fn resolve_body(id : String, reopen : Bool) -> Json {
 ///|
 /// 送った結果を読み上げる文。
 fn sent_note(c : @comment.Comment) -> (String, Bool) {
-  if c.unsent {
+  if comment_status(c) is Unsent {
     ("Claude Code に届いていない", true)
   } else {
     ("送った", false)
@@ -208,7 +208,7 @@ fn open_comment(app : App, id : String) -> Unit {
   match app.sheet {
     Some(sv) if sv.name == c.sheet => select_range(app, c.range)
     _ =>
-      match app.names.search(c.sheet) {
+      match app.tabs.names.search(c.sheet) {
         Some(k) => {
           app.select_after_open = Some({ sel: c.range, flash: None, })
           open_sheet(app, k)
@@ -316,7 +316,14 @@ fn comment_action(app : App, kind : String, arg : String) -> Unit {
       send_comment(app, Send, send_body(id, ""), Resend, fn(c) {
         let (note, loud) = sent_note(c)
         announce(note, loud)
-        render_comments(app, if c.unsent { "resend" } else { "reply-text" })
+        render_comments(
+          app,
+          if comment_status(c) is Unsent {
+            "resend"
+          } else {
+            "reply-text"
+          },
+        )
       })
     ResolveIt(id) => {
       // 解決の後は一覧へ戻り、一覧で次にあった行へ focus を移す

@@ -67,38 +67,25 @@ fn Book::part_facts(
   let refused = (cols : Bool) => {
     refusal(() => check_sheet_movable(part, src, top, true, cols, []))
   }
-  let slice = (s : Span) => src.slice(s.start, s.end)
-  let hyperlinks = []
-  let ext_lists = []
-  let sort_state_refs = []
-  // ref の読めない sortState は、保存の shift_sort_state が断るので、確かめでも同じに断る。rows に入れるので、範囲の
-  // 移動と並べ替えも断る（並べ替えは sortState を書き直さないが、決まりに合わない部品なので広く断る）
-  let mut sort_refused : XlsxError? = None
+  let acc : FactsAcc = {
+    hyperlinks: [],
+    ext_lists: [],
+    sort_state_refs: [],
+    sort_refused: None,
+    placed: [],
+  }
   for c in top.children {
-    match c.worksheet() {
-      Some(Hyperlinks) => hyperlinks.append(attr_refs(slice(c.span)))
-      Some(ExtLst) => ext_lists.push(slice(c.span))
-      Some(SortState) => {
-        let e = element_of(part, slice(c.span))
-        for el in [e, ..e.elements().filter(x => named(x, "sortCondition"))] {
-          match el.attr("ref").bind(x => @core.Range::parse(x)) {
-            Some(r) => sort_state_refs.push(r)
-            None =>
-              sort_refused = Some(
-                fail(part, "<sortState> has an element without a readable ref"),
-              )
-          }
-        }
-      }
-      _ => ()
+    if c.worksheet() is Some(kind) {
+      kind.note_facts(part, c, src, acc)
     }
   }
   let placed : Result[Placed, XlsxError] = Ok(
-    read_placed(archive, part, src, top, self.parts.tables),
+    read_placed(archive, part, src, acc.placed, self.parts.tables),
   ) catch {
     e => Err(e)
   }
-  let (rows, cols) = match (placed, sort_refused) {
+  let { hyperlinks, ext_lists, sort_state_refs, .. } = acc
+  let (rows, cols) = match (placed, acc.sort_refused) {
     (Err(e), _) | (Ok(_), Some(e)) => (Some(e), Some(e))
     (Ok(_), None) => (refused(false), refused(true))
   }

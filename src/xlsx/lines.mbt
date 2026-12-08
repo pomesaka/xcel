@@ -494,7 +494,6 @@ fn part_edits(
   let src = layout.src
   let top = layout.top(part)
   let out : Array[TextEdit] = []
-  let slice = (s : Span) => src.slice(s.start, s.end)
   // 列全体を動かす編集。帯の列の編集は、列の情報と列の改ページを動かさない
   let cols_move = moves.iter().any(e => e.axis() is Cols && e.across() is Whole)
   check_sheet_movable(
@@ -505,123 +504,10 @@ fn part_edits(
     cols_move,
     edits.lines.map(e => e.0),
   )
+  let cx : ReplayCx = { part, src, sheet, before, edits, moves, cols_move, }
   for c in top.children {
-    match c.worksheet() {
-      Some(AutoFilter) => {
-        let text = slice(c.span)
-        // 絞り込みの列の番号と並べ替えの状態の ref は、範囲が変わらなくても行か列が動けばずれる（足して消す、範囲が端で止まる）
-        let refilter = (
-            moves.iter().any(e => e.axis() is Cols) &&
-            text.contains("filterColumn")
-          ) ||
-          (!moves.is_empty() && text.contains("sortState"))
-        if sheet.auto_filter() != before.auto_filter || refilter {
-          match (sheet.auto_filter(), before.auto_filter) {
-            (None, _) =>
-              out.push({ start: c.span.start, end: c.span.end, text: "", })
-            (Some(af), old) =>
-              match old {
-                Some(o) if refilter =>
-                  if auto_filter_edit(part, text, o.range, af.range, moves, r => {
-                      @core.inner_range_after(
-                        o.range,
-                        af.range,
-                        r,
-                        moves[:],
-                        header_rows=1,
-                        totals_rows=0,
-                      )
-                    })
-                    is Some(edited) {
-                    out.push({
-                      start: c.span.start,
-                      end: c.span.end,
-                      text: edited,
-                    })
-                  }
-                _ => {
-                  let tag = start_tag(
-                    part,
-                    src.slice(c.span.start, c.span.tag_end),
-                    [("ref", Some(af.range.to_a1()))],
-                  )
-                  // 要素の全体を書く。auto_filter_rewrite は要素の全体の編集だけを拾い（take_child_text）、
-                  // 開始タグだけの編集だと、重ねて要素を書いて壊す
-                  out.push({
-                    start: c.span.start,
-                    end: c.span.end,
-                    text: tag + src.slice(c.span.tag_end, c.span.end),
-                  })
-                }
-              }
-          }
-        }
-      }
-      // シートの直下の並べ替えの状態。外の範囲が無いので境に合わせず、map_range でずらす（割る帯の編集は確かめで断る）
-      Some(SortState) =>
-        if !moves.is_empty() &&
-          sort_state_edit(part, slice(c.span), c.span, r => map_range(moves, r))
-          is Some(e) {
-          out.push(e)
-        }
-      Some(SheetViews) =>
-        if sheet.freeze() != before.freeze {
-          out.push({
-            start: c.span.start,
-            end: c.span.end,
-            text: freeze_views(
-              part,
-              slice(c.span),
-              before.freeze,
-              sheet.freeze(),
-            ),
-          })
-        }
-      Some(ConditionalFormatting) =>
-        match conditional_edit(part, src, c.span, sheet.name(), edits) {
-          Some(t) =>
-            out.push({ start: c.span.start, end: c.span.end, text: t, })
-          None => ()
-        }
-      Some(DataValidations) =>
-        match validations_edit(part, slice(c.span), sheet.name(), edits) {
-          Some(t) =>
-            out.push({ start: c.span.start, end: c.span.end, text: t, })
-          None => ()
-        }
-      Some(CustomSheetViews) =>
-        if !moves.is_empty() {
-          match custom_views_edit(part, slice(c.span), moves) {
-            Some(t) =>
-              out.push({ start: c.span.start, end: c.span.end, text: t, })
-            None => ()
-          }
-        }
-      Some(Cols) =>
-        if cols_move {
-          match cols_edit(part, slice(c.span), moves) {
-            Some(t) =>
-              out.push({ start: c.span.start, end: c.span.end, text: t, })
-            None => ()
-          }
-        }
-      Some(Hyperlinks) => {
-        let moved = if moves.is_empty() {
-          None
-        } else {
-          hyperlinks_edit(part, slice(c.span), moves)
-        }
-        let text = moved.unwrap_or(slice(c.span))
-        match hyperlink_renames(part, text, edits.renames) {
-          Some(t) =>
-            out.push({ start: c.span.start, end: c.span.end, text: t, })
-          None =>
-            if moved is Some(t) {
-              out.push({ start: c.span.start, end: c.span.end, text: t, })
-            }
-        }
-      }
-      _ => ()
+    if c.worksheet() is Some(kind) && kind.replay(cx, c) is Some(t) {
+      out.push({ start: c.span.start, end: c.span.end, text: t, })
     }
   }
   out
