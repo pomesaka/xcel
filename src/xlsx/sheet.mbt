@@ -181,7 +181,7 @@ fn[P : PartSource] read_sheet(
                 None => row + 1
               }
               col = -1
-              read_row_info(part, sheet, tag, row)
+              read_row_info(part, draft, tag, row)
               writer = draft.row_writer(row)
               if layout is Some(l) {
                 l.rows.push({
@@ -456,7 +456,7 @@ fn parse_index(part : String, s : StringView) -> Int32 raise XlsxError {
 ///|
 fn read_row_info(
   part : String,
-  sheet : @core.Sheet,
+  sheet : @core.SheetDraft,
   tag : @xml.RawTag,
   row : Int32,
 ) -> Unit raise XlsxError {

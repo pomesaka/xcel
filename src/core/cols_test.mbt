@@ -21,28 +21,35 @@ fn flip_range(r : @core.Range) -> @core.Range {
 ///|
 /// 行と列を入れ替えたシート。セル、結合、規則の範囲、オートフィルター、固定を写す。
 /// 行の情報と列の情報は形が違うので写さない。
-fn flip_sheet(src : @core.Sheet) -> @core.Sheet {
-  let s = @core.Sheet::new(src.name())
+fn flip_sheet(src : @core.Sheet) -> @core.SheetDraft {
+  let s = @core.SheetDraft::new(src.name())
   for p in src.cells() {
     s.set(flip(p.0), p.1).unwrap()
   }
   for m in src.merges() {
-    s.add_merge(flip_range(m)).unwrap()
+    s.sheet().add_merge(flip_range(m)).unwrap()
   }
   for f in src.conditional_formats() {
     s
+    .sheet()
     .add_conditional_format({ ..f, ranges: f.ranges.map(flip_range), })
     .unwrap()
   }
   for v in src.validations() {
-    s.add_validation({ ..v, ranges: v.ranges.map(flip_range), }).unwrap()
+    s
+    .sheet()
+    .add_validation({ ..v, ranges: v.ranges.map(flip_range), })
+    .unwrap()
   }
   s
   .set_auto_filter(
     src.auto_filter().map(f => { ..f, range: flip_range(f.range), }),
   )
   .unwrap()
-  s.set_freeze(src.freeze().map(f => { rows: f.cols, cols: f.rows, })).unwrap()
+  s
+  .sheet()
+  .set_freeze(src.freeze().map(f => { rows: f.cols, cols: f.rows, }))
+  .unwrap()
   s
 }
 
@@ -103,9 +110,13 @@ test "列の編集は、行と列を入れ替えたシートへの行の編集�
     }
     let rows = edit_sheet()
     rows.apply_line_edit("S", row_edit, keep_formulas).unwrap()
-    let cols = flip_sheet(edit_sheet())
+    let cols = flip_sheet(edit_sheet().sheet())
     cols.apply_line_edit("S", col_edit, keep_formulas).unwrap()
-    assert_same_sheet(cols, flip_sheet(rows), label(col_edit))
+    assert_same_sheet(
+      cols.sheet(),
+      flip_sheet(rows.sheet()).sheet(),
+      label(col_edit),
+    )
   }
 }
 
@@ -153,7 +164,7 @@ test "column_spans は列の情報の範囲を伸び縮みさせ、挿入した�
 
 ///|
 test "列の挿入は、手前の列の情報とセルの書式を写し、隠すと畳みの印と値は写さない" {
-  let s = @core.Sheet::new("S")
+  let s = @core.SheetDraft::new("S")
   s
   .add_columns({
     min: 1,
@@ -169,7 +180,7 @@ test "列の挿入は、手前の列の情報とセルの書式を写し、隠�
   s.set(at("B3"), @core.Cell::new(Number(2.0))).unwrap()
   s.apply_line_edit("S", cins(2, 1), keep_formulas).unwrap()
   assert_eq(
-    s.column_info(2),
+    s.sheet().column_info(2),
     Some({
       min: 2,
       max: 2,
@@ -180,19 +191,19 @@ test "列の挿入は、手前の列の情報とセルの書式を写し、隠�
       collapsed: false,
     }),
   )
-  assert_eq(s.column_info(1).map(c => c.hidden), Some(true))
-  assert_eq(s.get(at("C2")), Some(@core.Cell::new(Empty, style=3)))
-  assert_eq(s.get(at("C3")), None)
+  assert_eq(s.sheet().column_info(1).map(c => c.hidden), Some(true))
+  assert_eq(s.sheet().get(at("C2")), Some(@core.Cell::new(Empty, style=3)))
+  assert_eq(s.sheet().get(at("C3")), None)
   // 列を消すと、列の情報も消える
   s.apply_line_edit("S", cdel(1, 2), keep_formulas).unwrap()
-  assert_eq(s.columns(), [])
-  assert_eq(s.cells().count(), 0)
+  assert_eq(s.sheet().columns(), [])
+  assert_eq(s.sheet().cells().count(), 0)
 }
 
 ///|
 test "列の挿入で端の外へ出るセルは、値があれば断る。列の check は MAX_COLS で決める" {
   let last : @core.CellRef = { row: 0, col: @core.MAX_COLS - 1, }
-  let s = @core.Sheet::new("S")
+  let s = @core.SheetDraft::new("S")
   s.set(last, @core.Cell::new(Number(1.0))).unwrap()
   assert_true(
     s.apply_line_edit("S", cins(0, 1), keep_formulas) is Err(OutOfBounds(_)),

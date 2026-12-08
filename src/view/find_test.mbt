@@ -115,7 +115,7 @@ fn find_book() -> (@core.Workbook, @core.Sheet) {
   wb.styles.cell_formats.push(
     @core.CellFormat::new(num_fmt_id=4, font_id=0, fill_id=0),
   )
-  let s = @core.Sheet::new("S")
+  let s = @core.SheetDraft::new("S")
   let put = (a1 : String, cell : @core.Cell) => s.set(cref(a1), cell).unwrap()
   put("A1", @core.Cell::new(Number(1234.5), style=1))
   put(
@@ -130,7 +130,7 @@ fn find_book() -> (@core.Workbook, @core.Sheet) {
   put("E2", @core.Cell::new(Number(2.0)))
   put("E3", @core.Cell::new(Number(3.0)))
   let _ = wb.add_sheet(s)
-  (wb, s)
+  (wb, s.sheet())
 }
 
 ///|
@@ -174,7 +174,7 @@ test "find_cells: Values は表示の文字、Formulas は数式バーの文字�
 ///|
 test "find_cells: 行の順、行の中は列の順に limit 個まで返し、超えて合えば true" {
   let wb = @core.Workbook::new()
-  let s = @core.Sheet::new("S")
+  let s = @core.SheetDraft::new("S")
   for a1 in ["B10", "A3", "AA1", "B2", "C1"] {
     s.set(cref(a1), @core.Cell::new(Text("x"))).unwrap()
   }
@@ -188,7 +188,13 @@ test "find_cells: 行の順、行の中は列の順に limit 個まで返し、�
     (1, ["C1"], true),
   ]
   for c in cases {
-    let (hits, more) = @view.find_cells(wb, s, find_q("x"), _ => false, c.0)
+    let (hits, more) = @view.find_cells(
+      wb,
+      s.sheet(),
+      find_q("x"),
+      _ => false,
+      c.0,
+    )
     assert_eq(hits.map(h => h.at.to_a1()), c.1, msg="limit \{c.0}")
     assert_eq(more, c.2, msg="limit \{c.0}")
   }

@@ -75,7 +75,7 @@ test "find_reply: 保存していない書き込みと、再計算の後の値�
 ///|
 test "find_reply: 合うセルは @view.cell_write_limit 件までで、超えれば truncated" {
   let wb = @core.Workbook::new()
-  let z = @core.Sheet::new("Zeta")
+  let z = @core.SheetDraft::new("Zeta")
   for i in 0..<=@view.cell_write_limit {
     z.set({ row: i, col: 0, }, @core.Cell::new(Text("x"))) |> ignore
   }

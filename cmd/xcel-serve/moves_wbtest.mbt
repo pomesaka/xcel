@@ -329,7 +329,7 @@ test "move の undo は、上書きした書式だけのセルの書式を戻し
   let z = s.book.sheet("Zeta").unwrap()
   let h1 = @core.CellRef::parse("H1").unwrap()
   let style = s.book.styles.with_num_fmt(0, 14)
-  z.set(h1, @core.Cell::new(Empty, style~)) |> ignore
+  s.calc.set_cell("Zeta", h1, @core.Cell::new(Empty, style~)) |> ignore
   let (_, moved, _) = send_move(s, e, cs, {
     "sheet": "Zeta",
     "from": "A1:A2",
@@ -377,7 +377,7 @@ test "move の undo は、上書きした書式だけのセルの書式を戻し
 /// Alpha!A1 に =Zeta!A5*10、名前 nm は Zeta!$A$5。
 fn move_undo_state() -> State {
   let wb = @core.Workbook::new()
-  let z = @core.Sheet::new("Zeta")
+  let z = @core.SheetDraft::new("Zeta")
   let at = (a : String) => @core.CellRef::parse(a).unwrap()
   for i in 1..<=5 {
     z.set(at("A\{i}"), @core.Cell::new(Number(i.to_double()))) |> ignore
@@ -395,8 +395,8 @@ fn move_undo_state() -> State {
     }),
   )
   |> ignore
-  z.add_merge(@core.Range::parse("A4:B4").unwrap()) |> ignore
-  let a = @core.Sheet::new("Alpha")
+  z.sheet().add_merge(@core.Range::parse("A4:B4").unwrap()) |> ignore
+  let a = @core.SheetDraft::new("Alpha")
   a.set(
     at("A1"),
     @core.Cell::new(Empty, formula=@core.Formula::normal("Zeta!A5*10")),
@@ -515,8 +515,9 @@ test "移動の後にほかで変えた部分は戻さず、restored.skipped に
         let z = s.book.sheet("Zeta").unwrap()
         let c1 = @core.CellRef::parse("C1").unwrap()
         let cell = z.get(c1).unwrap()
-        z
-        .set(
+        s.calc
+        .set_cell(
+          "Zeta",
           c1,
           cell.with_formula(
             Some({
@@ -526,6 +527,7 @@ test "移動の後にほかで変えた部分は戻さず、restored.skipped に
           ),
         )
         .unwrap()
+        |> ignore
       },
       { "sheet": "Zeta", "at": "C1" },
     ),

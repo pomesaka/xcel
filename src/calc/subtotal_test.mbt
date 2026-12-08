@@ -11,9 +11,9 @@ test "SUBTOTAL は、ブックの隠れた行と、範囲の中の小計の式�
     ("Sheet2!A1", F("SUBTOTAL(109,Sheet1!A1:A4)", Empty)),
   ])
   book
-  .sheet("Sheet1")
-  .unwrap()
+  .setup_writer()
   .set_row_info(
+    book.sheet("Sheet1").unwrap(),
     1,
     Some({
       height: None,
@@ -46,8 +46,10 @@ test "SUBTOTAL は、オートフィルターで隠れた行をどの番号で�
     ("B2", F("SUBTOTAL(109,A2:A5)", Empty)),
   ])
   let sheet = book.sheet("Sheet1").unwrap()
-  sheet
+  book
+  .setup_writer()
   .set_auto_filter(
+    sheet,
     Some({
       range: @core.Range::parse("A1:A4").unwrap(),
       columns: [{ col: 0, criterion: Kept("<top10 val=\"1\"/>"), }],
@@ -62,8 +64,8 @@ test "SUBTOTAL は、オートフィルターで隠れた行をどの番号で�
     collapsed: false,
   }
   // 行 3（値 2）はフィルターの範囲の中、行 5（値 8）は外
-  sheet.set_row_info(2, Some(hide)).unwrap()
-  sheet.set_row_info(4, Some(hide)).unwrap()
+  book.setup_writer().set_row_info(sheet, 2, Some(hide)).unwrap()
+  book.setup_writer().set_row_info(sheet, 4, Some(hide)).unwrap()
   let calc = @calc.Calc::new(book, today=46000)
   calc.recalc_all() |> ignore
   assert_eq(value(book, "B1"), n(13.0))
@@ -355,9 +357,9 @@ fn table_filter_book(
 ///|
 fn hide_row(book : @core.Workbook, row : Int32) -> Unit {
   book
-  .sheet("Sheet1")
-  .unwrap()
+  .setup_writer()
   .set_row_info(
+    book.sheet("Sheet1").unwrap(),
     row,
     Some({
       height: None,

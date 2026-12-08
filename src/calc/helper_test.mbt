@@ -14,7 +14,7 @@ fn book_of(
 ) -> @core.Workbook {
   let book = @core.Workbook::new()
   for s in sheets {
-    book.add_sheet(@core.Sheet::new(s)).unwrap() |> ignore
+    book.add_sheet(@core.SheetDraft::new(s)).unwrap() |> ignore
   }
   for c in cells {
     let k = key(c.0)
@@ -22,7 +22,7 @@ fn book_of(
       V(v) => @core.Cell::new(v)
       F(f, old) => @core.Cell::new(old, formula=@core.Formula::normal(f))
     }
-    book.sheet(k.sheet).unwrap().set(k.at, cell).unwrap()
+    book.setup_writer().set(book.sheet(k.sheet).unwrap(), k.at, cell).unwrap()
   }
   for n in names {
     book

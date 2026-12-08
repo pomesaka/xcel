@@ -22,7 +22,7 @@ pub fn Calc::move_range(
 }
 
 ///|
-/// 範囲の移動を元に戻す（Workbook::undo_move）。返すのは、計算し直した結果と、逆向きの移動の結果と、書き戻さなかった部分
+/// 範囲の移動を元に戻す（CellWriter::undo_move）。返すのは、計算し直した結果と、逆向きの移動の結果と、書き戻さなかった部分
 /// （移動の後にほかで変わったもの）。
 pub fn Calc::undo_move(
   self : Calc,

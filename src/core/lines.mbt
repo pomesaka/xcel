@@ -587,8 +587,8 @@ pub(all) struct LineEditReport {
 /// ブックの行の編集（Workbook::apply の Lines）。sheet のシートの行を動かし、ブック中の式の参照をずらす。
 /// 断るのは、シートが無い、編集が範囲の外、配列数式の範囲を切る、値か式のあるセルが挿入でシートの端の外へ出る、
 /// 読めない式がある、のとき。
-pub fn Workbook::apply_line_edit(
-  self : Workbook,
+pub fn CellWriter::apply_line_edit(
+  self : CellWriter,
   sheet : String,
   edit : LineEdit,
   rewrite : FormulaRewrite,
@@ -1202,7 +1202,7 @@ pub fn column_spans(
 ///|
 /// ブックに属さないシート（xlsx の書き戻しが読み直した、開いたときのシート）に、行の編集を当てる。
 /// edited は行を動かすシートの名前。このシートでなければ、式の参照だけをずらす。
-pub fn Sheet::apply_line_edit(
+fn Sheet::apply_line_edit(
   self : Sheet,
   edited : String,
   edit : LineEdit,

@@ -117,8 +117,8 @@ test "空の値は allow_blank のとおり" {
 
 ///|
 test "セルに掛かる入力規則" {
-  let s = @core.Sheet::new("S")
-  s.add_validation(dv(AnyValue)).unwrap()
+  let s = @core.SheetDraft::new("S")
+  s.sheet().add_validation(dv(AnyValue)).unwrap()
   let cases : Array[(String, Bool)] = [
     ("B2", true),
     ("C9", true),
@@ -127,7 +127,7 @@ test "セルに掛かる入力規則" {
   ]
   for case in cases {
     let (a1, want) = case
-    assert_eq((a1, s.validation_at(cref(a1)) is Some(_)), (a1, want))
+    assert_eq((a1, s.sheet().validation_at(cref(a1)) is Some(_)), (a1, want))
   }
 }
 

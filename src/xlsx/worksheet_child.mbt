@@ -517,7 +517,7 @@ fn WorksheetChild::read_into(
       }
     Cols =>
       for c in children(e, "col") {
-        model(part, sheet.add_columns(read_col(part, c)))
+        model(part, draft.add_columns(read_col(part, c)))
       }
     MergeCells =>
       for m in children(e, "mergeCell") {

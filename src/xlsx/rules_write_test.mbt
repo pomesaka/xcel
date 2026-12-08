@@ -151,6 +151,7 @@ test "行の挿入と規則の変更を同じ保存で混ぜても、両方が�
     let edit : @core.LineEdit = Insert(axis=Rows, at=1, count=1, across=Whole)
     let insert = () => {
       wb
+      .setup_writer()
       .apply_line_edit(
         "タスク",
         edit,

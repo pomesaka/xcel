@@ -9,8 +9,8 @@ pub(all) struct RewrittenFormula {
 }
 
 ///|
-/// 行か列の削除で消えたものと、削除で変わったものの前と後。Workbook::delete_lines が作り、
-/// Workbook::undo_delete が同じ位置に足し直して書き戻す。
+/// 行か列の削除で消えたものと、削除で変わったものの前と後。CellWriter::delete_lines が作り、
+/// CellWriter::undo_delete が同じ位置に足し直して書き戻す。
 /// 書き戻すのは、今も削除の後の形のままの部分だけにする（削除の後にほかで変えたものを上書きしない）。
 /// 削除の後に番地のずれる編集（行の編集、範囲の移動、並べ替え、シートの編集）があれば位置が合わないので、
 /// 呼ぶ側が版で止める。
@@ -60,8 +60,8 @@ pub(all) enum NotRestored {
 
 ///|
 /// 行か列を消し、元に戻すための控えも返す。edit が削除でなければ apply_line_edit と同じで、控えは None。
-pub fn Workbook::delete_lines(
-  self : Workbook,
+pub fn CellWriter::delete_lines(
+  self : CellWriter,
   sheet : String,
   edit : LineEdit,
   rewrite : FormulaRewrite,
@@ -160,8 +160,8 @@ fn Workbook::delete_with_undo(
 
 ///|
 /// 削除を元に戻す（Workbook::undo の今の報告の形）。
-pub fn Workbook::undo_delete(
-  self : Workbook,
+pub fn CellWriter::undo_delete(
+  self : CellWriter,
   d : DeletedLines,
   rewrite : FormulaRewrite,
   shift? : FormulaShift,

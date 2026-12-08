@@ -260,7 +260,7 @@ fn moved_copy(
   }
   for p in orig.rows_with_info() {
     if map_row(moves, p.0) is Some(r) {
-      out.sheet().set_row_info(r, Some(p.1)) |> ignore
+      out.set_row_info(r, Some(p.1)) |> ignore
     }
   }
   out

@@ -1,9 +1,9 @@
 ///|
 /// セルの挿入と削除（帯の編集）をシートに当てる。
-fn shift(s : @core.Sheet, range : String, dir : @core.CellShift) -> Unit {
+fn shift(s : @core.SheetDraft, range : String, dir : @core.CellShift) -> Unit {
   s
   .apply_line_edit(
-    s.name(),
+    s.sheet().name(),
     @core.LineEdit::cells(rng(range), dir),
     keep_formulas,
   )
@@ -27,8 +27,8 @@ fn values(s : @core.Sheet) -> Array[String] {
 
 ///|
 /// A3=1 B3=2 C3=3 D3=4 B5=5 C1=6、行 4（0 から数えて 3）は高さ 30、固定は 3 行と 2 列。
-fn shift_sheet() -> @core.Sheet {
-  let s = @core.Sheet::new("S")
+fn shift_sheet() -> @core.SheetDraft {
+  let s = @core.SheetDraft::new("S")
   for p in [("A3", 1), ("B3", 2), ("C3", 3), ("D3", 4), ("B5", 5), ("C1", 6)] {
     s.set(at(p.0), @core.Cell::new(Number(p.1.to_double()))).unwrap()
   }
@@ -44,7 +44,7 @@ fn shift_sheet() -> @core.Sheet {
     }),
   )
   .unwrap()
-  s.set_freeze(Some({ rows: 3, cols: 2, })).unwrap()
+  s.sheet().set_freeze(Some({ rows: 3, cols: 2, })).unwrap()
   s
 }
 
@@ -62,15 +62,19 @@ test "帯の中のセルだけが軸に沿って動き、帯の外のセル、�
   for c in cases {
     let s = shift_sheet()
     shift(s, c.0, c.1)
-    assert_eq(values(s), c.2, msg="\{c.0} \{@debug.to_string(c.1)}")
+    assert_eq(values(s.sheet()), c.2, msg="\{c.0} \{@debug.to_string(c.1)}")
     assert_eq(
-      s.row_info(3).bind(i => i.height),
+      s.sheet().row_info(3).bind(i => i.height),
       Some(Custom(30.0)),
       msg="\{c.0} \{@debug.to_string(c.1)} height",
     )
-    assert_eq(s.row_info(4), None, msg="\{c.0} \{@debug.to_string(c.1)} row 5")
     assert_eq(
-      s.freeze(),
+      s.sheet().row_info(4),
+      None,
+      msg="\{c.0} \{@debug.to_string(c.1)} row 5",
+    )
+    assert_eq(
+      s.sheet().freeze(),
       Some({ rows: 3, cols: 2, }),
       msg="\{c.0} \{@debug.to_string(c.1)} freeze",
     )
@@ -79,12 +83,13 @@ test "帯の中のセルだけが軸に沿って動き、帯の外のセル、�
 
 ///|
 test "結合と規則の範囲は、全部が帯の中なら動き、一部だけ掛かる sqref は分かれ、帯の外は変わらない" {
-  let s = @core.Sheet::new("S")
-  s.add_merge(rng("B4:C5")).unwrap()
-  s.add_merge(rng("E3:E4")).unwrap()
+  let s = @core.SheetDraft::new("S")
+  s.sheet().add_merge(rng("B4:C5")).unwrap()
+  s.sheet().add_merge(rng("E3:E4")).unwrap()
   // 一部だけ帯に掛かるが、動く所より上だけの結合は通る
-  s.add_merge(rng("A1:B2")).unwrap()
+  s.sheet().add_merge(rng("A1:B2")).unwrap()
   s
+  .sheet()
   .add_conditional_format({
     ranges: [rng("A1:C3")],
     rules: [
@@ -105,16 +110,17 @@ test "結合と規則の範囲は、全部が帯の中なら動き、一部だ�
       error: None,
     }
   }
-  s.add_validation(dv("C5:C8")).unwrap()
-  s.add_validation(dv("A3:B3")).unwrap()
-  s.add_validation(dv("F5:F8")).unwrap()
+  s.sheet().add_validation(dv("C5:C8")).unwrap()
+  s.sheet().add_validation(dv("A3:B3")).unwrap()
+  s.sheet().add_validation(dv("F5:F8")).unwrap()
   shift(s, "B3:C3", Down)
-  assert_eq(s.merges().map(r => r.to_a1()), ["B5:C6", "E3:E4", "A1:B2"])
+  assert_eq(s.sheet().merges().map(r => r.to_a1()), ["B5:C6", "E3:E4", "A1:B2"])
   // 帯の中の部分 B1:C3 は 3 行目をまたいで伸び、帯の外の A1:A3 は残る
-  assert_eq(s.conditional_formats().map(f => f.ranges.map(r => r.to_a1())), [
-    ["B1:C4", "A1:A3"],
-  ])
-  assert_eq(s.validations().map(v => v.ranges.map(r => r.to_a1())), [
+  assert_eq(
+    s.sheet().conditional_formats().map(f => f.ranges.map(r => r.to_a1())),
+    [["B1:C4", "A1:A3"]],
+  )
+  assert_eq(s.sheet().validations().map(v => v.ranges.map(r => r.to_a1())), [
     ["C6:C9"],
     ["B4", "A3"],
     ["F5:F8"],
@@ -124,8 +130,8 @@ test "結合と規則の範囲は、全部が帯の中なら動き、一部だ�
 ///|
 test "結合、配列数式、こぼれる式、オートフィルターが帯を一部だけ含み動く所に掛かると、断ってブックを変えない" {
   // 帯は列 B:C、3 行目から
-  let cases : Array[(String, (@core.Sheet) -> Unit, String)] = [
-    ("merge", s => s.add_merge(rng("A3:B4")).unwrap(), "SplitsMerge"),
+  let cases : Array[(String, (@core.SheetDraft) -> Unit, String)] = [
+    ("merge", s => s.sheet().add_merge(rng("A3:B4")).unwrap(), "SplitsMerge"),
     (
       "array",
       s => {
@@ -172,7 +178,7 @@ test "結合、配列数式、こぼれる式、オートフィルターが帯�
       "SplitsFilter",
     ),
     // 帯にすっぽり入る結合とこぼれる式は通る
-    ("merge inside", s => s.add_merge(rng("B4:C5")).unwrap(), "ok"),
+    ("merge inside", s => s.sheet().add_merge(rng("B4:C5")).unwrap(), "ok"),
     (
       "spill inside",
       s => {
@@ -191,16 +197,18 @@ test "結合、配列数式、こぼれる式、オートフィルターが帯�
   ]
   for c in cases {
     let book = @core.Workbook::new()
-    book.add_sheet(@core.Sheet::new("S")).unwrap() |> ignore
-    let s = book.sheet("S").unwrap()
-    s.set(at("C3"), @core.Cell::new(Number(9.0))).unwrap()
-    (c.1)(s)
+    let draft = @core.SheetDraft::new("S")
+    draft.set(at("C3"), @core.Cell::new(Number(9.0))).unwrap()
+    (c.1)(draft)
+    let s = book.add_sheet(draft).unwrap()
     let before = sheet_view(s)
-    let r = book.apply_line_edit(
-      "S",
-      @core.LineEdit::cells(rng("B3:C3"), Down),
-      keep_formulas,
-    )
+    let r = book
+      .setup_writer()
+      .apply_line_edit(
+        "S",
+        @core.LineEdit::cells(rng("B3:C3"), Down),
+        keep_formulas,
+      )
     let kind = match r {
       Ok(_) => "ok"
       Err(SplitsMerge(_)) => "SplitsMerge"
@@ -233,7 +241,7 @@ test "帯の挿入で値のあるセルがシートの端の外へ出ると断�
     ),
   ]
   for i, c in cases {
-    let s = @core.Sheet::new("S")
+    let s = @core.SheetDraft::new("S")
     s.set(c.0, c.1).unwrap()
     let r = s.apply_line_edit(
       "S",
@@ -249,29 +257,29 @@ test "帯の挿入で値のあるセルがシートの端の外へ出ると断�
 
 ///|
 test "帯の挿入で足したセルは、上か左のセルの書式を写し、値と式は写さない" {
-  let s = @core.Sheet::new("S")
+  let s = @core.SheetDraft::new("S")
   s.set(at("B2"), @core.Cell::new(Number(7.0), style=2)).unwrap()
   // 帯の外の A2 の書式は写さない
   s.set(at("A2"), @core.Cell::new(Empty, style=3)).unwrap()
   shift(s, "B3:C4", Down)
-  assert_eq(s.get(at("B3")), Some(@core.Cell::new(Empty, style=2)))
-  assert_eq(s.get(at("B4")), Some(@core.Cell::new(Empty, style=2)))
-  assert_eq(s.get(at("C3")), None)
-  assert_eq(s.get(at("A3")), None)
+  assert_eq(s.sheet().get(at("B3")), Some(@core.Cell::new(Empty, style=2)))
+  assert_eq(s.sheet().get(at("B4")), Some(@core.Cell::new(Empty, style=2)))
+  assert_eq(s.sheet().get(at("C3")), None)
+  assert_eq(s.sheet().get(at("A3")), None)
   // 1 行目に足すときは、動いた後の下のセル（元の B1）を写す
-  let s = @core.Sheet::new("S")
+  let s = @core.SheetDraft::new("S")
   s.set(at("B1"), @core.Cell::new(Number(1.0), style=4)).unwrap()
   shift(s, "B1", Down)
-  assert_eq(s.get(at("B1")), Some(@core.Cell::new(Empty, style=4)))
-  assert_eq(s.get(at("B2")).map(c => c.value), Some(Number(1.0)))
+  assert_eq(s.sheet().get(at("B1")), Some(@core.Cell::new(Empty, style=4)))
+  assert_eq(s.sheet().get(at("B2")).map(c => c.value), Some(Number(1.0)))
   // 右へずらすときは左のセル
-  let s = @core.Sheet::new("S")
+  let s = @core.SheetDraft::new("S")
   s.set(at("A3"), @core.Cell::new(Empty, style=5)).unwrap()
   s.set(at("A4"), @core.Cell::new(Empty, style=6)).unwrap()
   shift(s, "B3:C3", Right)
-  assert_eq(s.get(at("B3")), Some(@core.Cell::new(Empty, style=5)))
-  assert_eq(s.get(at("C3")), Some(@core.Cell::new(Empty, style=5)))
-  assert_eq(s.get(at("B4")), None)
+  assert_eq(s.sheet().get(at("B3")), Some(@core.Cell::new(Empty, style=5)))
+  assert_eq(s.sheet().get(at("C3")), Some(@core.Cell::new(Empty, style=5)))
+  assert_eq(s.sheet().get(at("B4")), None)
 }
 
 ///|
@@ -283,8 +291,9 @@ test "帯の挿入を同じ帯の削除で戻すと、分けた条件付き書�
     ("O5:P556", "O300", Down, Up),
   ]
   for c in cases {
-    let s = @core.Sheet::new("S")
+    let s = @core.SheetDraft::new("S")
     s
+    .sheet()
     .add_conditional_format({
       ranges: [rng(c.0)],
       rules: [
@@ -299,12 +308,12 @@ test "帯の挿入を同じ帯の削除で戻すと、分けた条件付き書�
     .unwrap()
     shift(s, c.1, c.2)
     assert_true(
-      s.conditional_formats()[0].ranges.length() > 1,
+      s.sheet().conditional_formats()[0].ranges.length() > 1,
       msg="split \{c.1}",
     )
     shift(s, c.1, c.3)
     assert_eq(
-      s.conditional_formats().map(f => f.ranges.map(r => r.to_a1())),
+      s.sheet().conditional_formats().map(f => f.ranges.map(r => r.to_a1())),
       [[c.0]],
       msg=c.1,
     )

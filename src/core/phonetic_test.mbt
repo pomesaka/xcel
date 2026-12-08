@@ -25,14 +25,22 @@ test "移動、並べ替え、行の挿入と削除と削除の取り消しで�
     (
       "範囲の移動",
       book => {
-        book.apply_move(mv("S!A2:A2", "S", "C4"), keep_moves).unwrap() |> ignore
+        book
+        .setup_writer()
+        .apply_move(mv("S!A2:A2", "S", "C4"), keep_moves)
+        .unwrap()
+        |> ignore
       },
       "C4",
     ),
     (
       "別のシートへの移動",
       book => {
-        book.apply_move(mv("S!A2:A2", "T", "B1"), keep_moves).unwrap() |> ignore
+        book
+        .setup_writer()
+        .apply_move(mv("S!A2:A2", "T", "B1"), keep_moves)
+        .unwrap()
+        |> ignore
       },
       "T!B1",
     ),
@@ -40,6 +48,7 @@ test "移動、並べ替え、行の挿入と削除と削除の取り消しで�
       "行の並べ替え",
       book => {
         book
+        .setup_writer()
         .apply_row_order(order("S", "A1:A3", [2, 3, 1]), keep_formulas)
         .unwrap()
         |> ignore
@@ -49,14 +58,22 @@ test "移動、並べ替え、行の挿入と削除と削除の取り消しで�
     (
       "行の挿入",
       book => {
-        book.apply_line_edit("S", ins(0, 2), keep_formulas).unwrap() |> ignore
+        book
+        .setup_writer()
+        .apply_line_edit("S", ins(0, 2), keep_formulas)
+        .unwrap()
+        |> ignore
       },
       "A4",
     ),
     (
       "行の削除",
       book => {
-        book.apply_line_edit("S", del(0, 1), keep_formulas).unwrap() |> ignore
+        book
+        .setup_writer()
+        .apply_line_edit("S", del(0, 1), keep_formulas)
+        .unwrap()
+        |> ignore
       },
       "A1",
     ),
@@ -64,23 +81,28 @@ test "移動、並べ替え、行の挿入と削除と削除の取り消しで�
       "読みのある行の削除を取り消す",
       book => {
         let (_, deleted) = book
+          .setup_writer()
           .delete_lines("S", del(1, 1), keep_formulas)
           .unwrap()
-        book.undo_delete(deleted.unwrap(), keep_formulas).unwrap() |> ignore
+        book
+        .setup_writer()
+        .undo_delete(deleted.unwrap(), keep_formulas)
+        .unwrap()
+        |> ignore
       },
       "A2",
     ),
   ]
   for c in cases {
     let book = @core.Workbook::new()
-    let s = @core.Sheet::new("S")
-    book.add_sheet(s).unwrap() |> ignore
-    book.add_sheet(@core.Sheet::new("T")).unwrap() |> ignore
+    let s = @core.SheetDraft::new("S")
     s.set(at("A1"), @core.Cell::new(Text("a"))).unwrap()
     s
     .set(at("A2"), @core.Cell::new(Text("漢字"), phonetic="カンジ"))
     .unwrap()
     s.set(at("A3"), @core.Cell::new(Text("c"))).unwrap()
+    book.add_sheet(s).unwrap() |> ignore
+    book.add_sheet(@core.SheetDraft::new("T")).unwrap() |> ignore
     (c.1)(book)
     let (sheet, a1) = match c.2.split("!").map(p => p.to_owned()).collect() {
       [sh, a] => (sh, a)

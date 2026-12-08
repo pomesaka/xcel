@@ -9,7 +9,7 @@ fn write_state() -> State {
 /// write_state のブック。State を作る前に足したいもの（名前の定義など）があるテストが使う。
 fn write_book() -> @core.Workbook {
   let wb = @core.Workbook::new()
-  let z = @core.Sheet::new("Zeta")
+  let z = @core.SheetDraft::new("Zeta")
   let at = (a : String) => @core.CellRef::parse(a).unwrap()
   z.set(at("A1"), @core.Cell::new(Number(1.0))) |> ignore
   z.set(at("B1"), @core.Cell::new(Empty, formula=@core.Formula::normal("A1+1")))
@@ -22,7 +22,7 @@ fn write_book() -> @core.Workbook {
     }),
   )
   |> ignore
-  let a = @core.Sheet::new("Alpha")
+  let a = @core.SheetDraft::new("Alpha")
   a.set(
     at("A1"),
     @core.Cell::new(Empty, formula=@core.Formula::normal("Zeta!A1*10")),
@@ -1031,12 +1031,16 @@ test "元に戻す: 書き戻す式は、書く前の種類（普通の式か、
 
 ///|
 test "POST /api/set: メモのあるセルに書いても、中身を消しても、xlsx のメモは残る" {
-  let s = write_state()
-  let e = Edits::new()
+  let wb = write_book()
   let at = @core.CellRef::parse("D4").unwrap()
   let memo : @core.Note = Memo({ author: "x", at: None, text: "n", })
-  s.book.sheet("Zeta").unwrap().set(at, @core.Cell::new(Empty, note=memo))
+  // メモは xlsx から読むもので、口では書けないので、State を作る前のブックに置く
+  wb
+  .setup_writer()
+  .set(wb.sheet("Zeta").unwrap(), at, @core.Cell::new(Empty, note=memo))
   |> ignore
+  let s = State::new("t.xlsx", Built(wb), 46024.0)
+  let e = Edits::new()
   for
     body in [
       "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"D4\",\"value\":5}]}", "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"D4\",\"value\":null}]}",
@@ -1053,7 +1057,7 @@ test "POST /api/set: メモのあるセルに書いても、中身を消して�
 ///|
 test "set: 表の見出しに、列の名前にそろえると今と同じになる値を書いても、書かず版も上げない" {
   let wb = @core.Workbook::new()
-  let z = @core.Sheet::new("Zeta")
+  let z = @core.SheetDraft::new("Zeta")
   z.set({ row: 0, col: 0, }, @core.Cell::new(Text("Column1"))) |> ignore
   z.set({ row: 0, col: 1, }, @core.Cell::new(Text("b"))) |> ignore
   wb.add_sheet(z) |> ignore

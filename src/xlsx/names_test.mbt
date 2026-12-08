@@ -39,18 +39,8 @@ test "括弧の無い和の名前は、行の編集、範囲の移動、シー�
     ),
     (
       "シート名の変更",
-      (book, _) => {
-        let edit : @core.SheetEdit = Rename(from="S", to="New")
-        book.workbook
-        .apply_sheet_edit(
-          edit,
-          @formula.sheet_edit_rewrite(
-            edit,
-            sheets=book.workbook.sheets().map(s => s.name()),
-          ),
-        )
-        .unwrap()
-        |> ignore
+      (_, calc) => {
+        calc.apply(Sheet(Rename(from="S", to="New"))).unwrap() |> ignore
       },
       "New!$A$1:$B$2,New!$D$1",
     ),

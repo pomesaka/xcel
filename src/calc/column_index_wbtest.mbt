@@ -48,22 +48,23 @@ fn ci_lookup(rng : Ref[UInt64]) -> @core.Cell {
 fn ci_book(seed : UInt64) -> @core.Workbook {
   let rng = gc_rng(seed)
   let book = @core.Workbook::new()
-  book.add_sheet(@core.Sheet::new("Sheet1")).unwrap() |> ignore
+  book.add_sheet(@core.SheetDraft::new("Sheet1")).unwrap() |> ignore
   let s = book.sheet("Sheet1").unwrap()
   let at = (a1 : String) => @core.CellRef::parse(a1).unwrap()
   for r in 1..<=6 {
-    s.set(at("A\{r}"), ci_cell(rng, r)).unwrap()
-    s.set(at("B\{r}"), ci_cell(rng, r)).unwrap()
-    s
-    .set(at("E\{r}"), @core.Cell::new(Number(gc_next(rng, 5).to_double())))
+    book.setup_writer().set(s, at("A\{r}"), ci_cell(rng, r)).unwrap()
+    book.setup_writer().set(s, at("B\{r}"), ci_cell(rng, r)).unwrap()
+    book
+    .setup_writer()
+    .set(s, at("E\{r}"), @core.Cell::new(Number(gc_next(rng, 5).to_double())))
     .unwrap()
   }
   for c in ["A", "B", "C", "D", "E", "F"] {
-    s.set(at("\{c}8"), ci_cell(rng, 8)).unwrap()
-    s.set(at("\{c}9"), ci_cell(rng, 9)).unwrap()
+    book.setup_writer().set(s, at("\{c}8"), ci_cell(rng, 8)).unwrap()
+    book.setup_writer().set(s, at("\{c}9"), ci_cell(rng, 9)).unwrap()
   }
   for r in 1..<=4 {
-    s.set(at("G\{r}"), ci_lookup(rng)).unwrap()
+    book.setup_writer().set(s, at("G\{r}"), ci_lookup(rng)).unwrap()
   }
   book
 }

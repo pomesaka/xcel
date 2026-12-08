@@ -1,6 +1,7 @@
 ///|
 fn sheet_edit(book : @xlsx.Book, edit : @core.SheetEdit) -> Unit {
   book.workbook
+  .setup_writer()
   .apply_sheet_edit(
     edit,
     @formula.sheet_edit_rewrite(
@@ -70,7 +71,9 @@ test "XML や式で特別な文字を含むシートの名前を、保存の前�
     let wb = @xlsx.Book::open(out).workbook
     assert_eq(wb.sheets().map(s => s.name()), [name, "T"], msg=name)
     let s = wb.sheet(name).unwrap()
-    s.set(@core.CellRef::parse("C1").unwrap(), @core.Cell::new(Number(10.0)))
+    wb
+    .setup_writer()
+    .set(s, @core.CellRef::parse("C1").unwrap(), @core.Cell::new(Number(10.0)))
     |> ignore
     let calc = @calc.Calc::new(wb, today=46000)
     calc.recalc_all() |> ignore
@@ -119,7 +122,9 @@ test "シートを足して保存すると、空の部品と項目を作り、�
   let book = @xlsx.Book::open(@testbook.build(parts))
   sheet_edit(book, Add(name="New"))
   let s = book.workbook.sheet("New").unwrap()
-  s.set(@core.CellRef::parse("B2").unwrap(), @core.Cell::new(Number(7.0)))
+  book.workbook
+  .setup_writer()
+  .set(s, @core.CellRef::parse("B2").unwrap(), @core.Cell::new(Number(7.0)))
   |> ignore
   s.add_merge(@core.Range::parse("C3:D3").unwrap()).unwrap()
   let out = book.save()
@@ -486,5 +491,15 @@ test "シートの名前を変えるか消して保存すると、式と名前�
     )
     let reopened = @xlsx.Book::open(out).workbook
     assert_eq(model_view(reopened), model_view(book.workbook))
+  }
+}
+
+///|
+test "記録の無いシートの追加（編集を通さずに足したシート）は、保存で断る" {
+  let book = @xlsx.Book::open(@testbook.build(cols_parts()))
+  book.workbook.add_sheet(@core.SheetDraft::new("Added")).unwrap() |> ignore
+  match (Ok(book.save()) catch { e => Err(e) }) {
+    Ok(_) => fail("保存できてしまった")
+    Err(e) => assert_true("\{e}".contains("sheets"), msg="\{e}")
   }
 }

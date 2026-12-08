@@ -1,10 +1,10 @@
 ///|
 /// cols_parts のシート S を開き、change を当てて保存した S の部品の文字と、保存を読み直したブック。
 fn sized(
-  change : (@core.Sheet) -> Unit raise,
+  change : (@core.CellWriter, @core.Sheet) -> Unit raise,
 ) -> (String, @core.Workbook) raise {
   let book = @xlsx.Book::open(@testbook.build(cols_parts()))
-  change(book.workbook.sheet("S").unwrap())
+  change(book.workbook.setup_writer(), book.workbook.sheet("S").unwrap())
   let out = book.save()
   (
     unzip(out).get("xl/worksheets/sheet1.xml").unwrap(),
@@ -39,7 +39,7 @@ test "列の幅を替えて保存すると、元の <col> を写して範囲と�
   ]
   for c in cases {
     let mut want = []
-    let (xml, reopened) = sized(s => {
+    let (xml, reopened) = sized((_, s) => {
       (c.1)(s)
       want = s.columns()
     })
@@ -77,7 +77,7 @@ test "行の高さを替えて保存すると、行の ht と customHeight だ�
     ),
   ]
   for c in cases {
-    let (xml, reopened) = sized(c.1)
+    let (xml, reopened) = sized((_, s) => (c.1)(s))
     assert_true(xml.contains(c.2), msg=c.0 + ": " + xml)
     let book = @xlsx.Book::open(@testbook.build(cols_parts()))
     (c.1)(book.workbook.sheet("S").unwrap())
@@ -102,41 +102,43 @@ test "行の高さを替えて保存すると、行の ht と customHeight だ�
 ///|
 test "列と行を隠して保存すると、<col> と <row> に hidden を書き、読み直すと今のモデルと同じ" {
   // (名前, 替え方, S の部品に含む文字)
-  let cases : Array[(String, (@core.Sheet) -> Unit raise, String)] = [
+  let cases : Array[
+    (String, (@core.CellWriter, @core.Sheet) -> Unit raise, String),
+  ] = [
     (
       "元の <col> を隠す。幅と書式は残す",
-      s => s.set_column_hidden(3, 4, true).unwrap(),
+      (w, s) => w.set_column_hidden(s, 3, 4, true).unwrap(),
       "<col min=\"4\" max=\"5\" width=\"9\" style=\"1\" hidden=\"1\"/>",
     ),
     (
       "情報の無い列を隠すと、幅の無い <col> を足す",
-      s => s.set_column_hidden(9, 9, true).unwrap(),
+      (w, s) => w.set_column_hidden(s, 9, 9, true).unwrap(),
       "<col min=\"10\" max=\"10\" hidden=\"1\"/></cols>",
     ),
     (
       "隠した列を見せると hidden を外す",
-      s => {
-        s.set_column_hidden(1, 1, true).unwrap()
-        s.set_column_hidden(1, 1, false).unwrap()
+      (w, s) => {
+        w.set_column_hidden(s, 1, 1, true).unwrap()
+        w.set_column_hidden(s, 1, 1, false).unwrap()
       },
       "<cols><col min=\"2\" max=\"2\" width=\"20\" customWidth=\"1\"/>",
     ),
     (
       "元に無い行を隠すと、隠れた空の行を足す",
-      s => s.set_row_hidden(2, 2, true).unwrap(),
+      (w, s) => w.set_row_hidden(s, 2, 2, true).unwrap(),
       "<row r=\"3\" hidden=\"1\"/>",
     ),
     (
       "元にある行を隠すと、<row> の開始タグに hidden を足す",
-      s => s.set_row_hidden(0, 0, true).unwrap(),
+      (w, s) => w.set_row_hidden(s, 0, 0, true).unwrap(),
       "<row r=\"1\" spans=\"1:6\" hidden=\"1\">",
     ),
   ]
   for c in cases {
     let mut want = []
     let mut want_rows = []
-    let (xml, reopened) = sized(s => {
-      (c.1)(s)
+    let (xml, reopened) = sized((w, s) => {
+      (c.1)(w, s)
       want = s.columns()
       want_rows = s.rows_with_info()
     })
@@ -162,23 +164,23 @@ test "列の書式とグループの変更も保存し、読み直すと今の�
     c
   }
   // (名前, 替え方)
-  let cases : Array[(String, (@core.Sheet) -> Unit raise)] = [
+  let cases : Array[(String, (@core.CellWriter, @core.Sheet) -> Unit raise)] = [
     (
       "元の <col> をグループにする",
-      s => {
+      (w, s) => {
         s.set_column_width(1, 1, None).unwrap()
-        s.add_columns(outlined(1, 1)) |> ignore
+        w.add_columns(s, outlined(1, 1)) |> ignore
       },
     ),
     (
       "元に無い列をグループにする",
-      s => s.add_columns(outlined(9, 9)) |> ignore,
+      (w, s) => w.add_columns(s, outlined(9, 9)) |> ignore,
     ),
   ]
   for c in cases {
     let book = @xlsx.Book::open(@testbook.build(cols_parts()))
     let s = book.workbook.sheet("S").unwrap()
-    (c.1)(s)
+    (c.1)(book.workbook.setup_writer(), s)
     let reopened = @xlsx.Book::open(book.save())
     assert_eq(
       reopened.workbook.sheet("S").unwrap().columns(),
@@ -218,8 +220,8 @@ test "乱数の幅と高さと隠れと、行と列の編集を混ぜて保存�
           })
           s.set_row_height(a, b, h).unwrap()
         }
-        2 => s.set_column_hidden(a, b, rng.boolean()).unwrap()
-        3 => s.set_row_hidden(a, b, rng.boolean()).unwrap()
+        2 => calc.set_hidden("S", Cols, a, b, rng.boolean()).unwrap() |> ignore
+        3 => calc.set_hidden("S", Rows, a, b, rng.boolean()).unwrap() |> ignore
         _ => {
           let axis : @core.Axis = if rng.boolean() { Rows } else { Cols }
           let edit : @core.LineEdit = if rng.boolean() {
@@ -271,9 +273,10 @@ test "元にある行の書式とグループの変更も保存し、読み直�
   for c in cases {
     let book = @xlsx.Book::open(@testbook.build(rows_parts()))
     let s = book.workbook.sheet("S").unwrap()
+    let w = book.workbook.setup_writer()
     // 1 行目と 6 行目（高さ 30 と書式）は、元の部品にある行
-    s.set_row_info(0, c.1).unwrap()
-    s.set_row_info(5, c.1).unwrap()
+    w.set_row_info(s, 0, c.1).unwrap()
+    w.set_row_info(s, 5, c.1).unwrap()
     let reopened = @xlsx.Book::open(book.save())
     assert_eq(
       reopened.workbook.sheet("S").unwrap().rows_with_info(),
@@ -323,28 +326,34 @@ test "customHeight の有無で、手で決めた高さと中身に合わせた�
 ///|
 test "高さの種類を替えて保存すると、変えた行の customHeight だけを書き直し、中身に合わせた高さは ht だけを書く" {
   // (名前, 替え方, シートの部品に含む文字)
-  let cases : Array[(String, (@core.Sheet) -> Unit raise, String)] = [
+  let cases : Array[
+    (String, (@core.CellWriter, @core.Sheet) -> Unit raise, String),
+  ] = [
     (
       "中身に合わせた行を手で決めた高さにする",
-      s => s.set_row_height(0, 0, Some(Custom(30.0))).unwrap(),
+      (_, s) => s.set_row_height(0, 0, Some(Custom(30.0))).unwrap(),
       "<row r=\"1\" spans=\"1:3\" ht=\"30\" customHeight=\"1\">",
     ),
     (
       "手で決めた行を中身に合わせた高さにすると customHeight を外す",
-      s => s.set_row_height(1, 1, Some(Fitted(40.0))).unwrap(),
+      (_, s) => s.set_row_height(1, 1, Some(Fitted(40.0))).unwrap(),
       "<row r=\"2\" spans=\"1:3\" ht=\"40\">",
     ),
     (
       "元に無い行を中身に合わせた高さにする",
-      s => s.set_row_height(5, 5, Some(Fitted(18.0))).unwrap(),
+      (_, s) => s.set_row_height(5, 5, Some(Fitted(18.0))).unwrap(),
       "<row r=\"6\" ht=\"18\"/>",
     ),
     (
       // セルを足した行は spans を外す（今の決まり）が、customHeight は足さない
       "中身に合わせた行にセルを足しても、customHeight を足さない",
-      s => {
-        s
-        .set(@core.CellRef::parse("B1").unwrap(), @core.Cell::new(Number(5.0)))
+      (w, s) => {
+        w
+        .set(
+          s,
+          @core.CellRef::parse("B1").unwrap(),
+          @core.Cell::new(Number(5.0)),
+        )
         .unwrap()
       },
       "<row r=\"1\" ht=\"30\">",
@@ -353,7 +362,7 @@ test "高さの種類を替えて保存すると、変えた行の customHeight 
   for c in cases {
     let book = @xlsx.Book::open(mixed_heights_bytes())
     let s = book.workbook.sheet_at(0).unwrap()
-    (c.1)(s)
+    (c.1)(book.workbook.setup_writer(), s)
     let out = book.save()
     let xml = unzip(out).get("xl/worksheets/sheet1.xml").unwrap()
     assert_true(xml.contains(c.2), msg=c.0 + ": " + xml)

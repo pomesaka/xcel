@@ -131,9 +131,12 @@ let array_cells : Array[String] = [
 fn put_array(book : @core.Workbook, slot : Int32, f : String) -> Unit {
   let r = @core.Range::parse(array_slots[slot]).unwrap()
   book
-  .sheet("Sheet1")
-  .unwrap()
-  .set(r.start, array_formula(f, array_slots[slot]))
+  .setup_writer()
+  .set(
+    book.sheet("Sheet1").unwrap(),
+    r.start,
+    array_formula(f, array_slots[slot]),
+  )
   .unwrap()
 }
 
@@ -187,11 +190,16 @@ fn put_spills(
   let sheet = book.sheet("Sheet1").unwrap()
   for s, f in spills {
     let at = @core.CellRef::parse(spill_slots[s].0).unwrap()
-    sheet.set(at, spill_cell(at, f)).unwrap()
+    book.setup_writer().set(sheet, at, spill_cell(at, f)).unwrap()
   }
   for b, v in blockers {
-    sheet
-    .set(@core.CellRef::parse(spill_blockers[b]).unwrap(), @core.Cell::new(v))
+    book
+    .setup_writer()
+    .set(
+      sheet,
+      @core.CellRef::parse(spill_blockers[b]).unwrap(),
+      @core.Cell::new(v),
+    )
     .unwrap()
   }
 }

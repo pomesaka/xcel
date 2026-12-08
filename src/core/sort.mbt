@@ -161,8 +161,8 @@ pub(all) struct RowOrderReport {
 /// 結合が範囲に掛かる、2 つ以上のセルの配列数式かこぼれた範囲が範囲に掛かる、読めない式がある、のとき。
 /// FIXME: Excel は同じ大きさの結合だけの範囲なら並べ替えを受ける。今は結合が掛かれば断る
 /// 保存は並べ替えを当て直さず、範囲の移動と同じく、開いたときの部品と今のモデルを比べて書く（history には数として残る）。
-pub fn Workbook::apply_row_order(
-  self : Workbook,
+pub fn CellWriter::apply_row_order(
+  self : CellWriter,
   order : RowOrder,
   rewrite : FormulaRewrite,
 ) -> Result[RowOrderReport, ModelError] {

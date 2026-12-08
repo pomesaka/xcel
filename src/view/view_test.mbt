@@ -16,7 +16,7 @@ fn book(
   wb.styles.set_num_fmt(164, "0.0")
   for sh in sheets {
     let (name, cells) = sh
-    let s = @core.Sheet::new(name)
+    let s = @core.SheetDraft::new(name)
     for c in cells {
       let (a1, v, style) = c
       s
@@ -129,7 +129,10 @@ test "表として読む" {
   let r = @core.Range::parse("A3:B5").unwrap()
   let t2 = @view.table(wb, s, range=r).unwrap()
   assert_eq((t2.header.first, t2.columns.length(), t2.rows.length()), (2, 2, 2))
-  assert_eq(@view.table(wb, @core.Sheet::new("empty")), Err(NoHeaderRow))
+  assert_eq(
+    @view.table(wb, @core.SheetDraft::new("empty").sheet()),
+    Err(NoHeaderRow),
+  )
   assert_eq(
     @view.table(wb, s, header={ first: 3, last: 2, }).map(_ => ()),
     Err(BadHeaderRows({ first: 3, last: 2, })),
@@ -326,14 +329,18 @@ test "dump" {
     ("C", [("A1", Number(3.0), 0)]),
   ])
   let c = wb.sheet("C").unwrap()
-  c
+  wb
+  .setup_writer()
   .set(
+    c,
     cref("A2"),
     @core.Cell::new(Number(6.0), formula=@core.Formula::normal("A1*2")),
   )
   .unwrap()
-  c
+  wb
+  .setup_writer()
   .set(
+    c,
     cref("B1"),
     @core.Cell::new(Number(1.0), formula={
       text: "TRANSPOSE(A1:A2)",
@@ -564,8 +571,10 @@ test "cell_view は式を画面の綴り（@formula.display_formula）で返す"
   // cell_view も外す。配列数式でも同じ。
   let wb = book([("S", [])])
   let s = wb.sheet("S").unwrap()
-  s
+  wb
+  .setup_writer()
   .set(
+    s,
     cref("A1"),
     @core.Cell::new(Number(1.0), formula={
       text: "_xlfn._xlws.SORT(B1:B2)",
@@ -709,8 +718,13 @@ test "値として数えないセルと、範囲の始まり" {
   merged(wb, "S", ["B1:C1"])
   let s = wb.sheet("S").unwrap()
   // B2 は計算の結果の無い式。値として数えず、右の C2 から取る
-  s
-  .set(cref("B2"), @core.Cell::new(Empty, formula=@core.Formula::normal("X()")))
+  wb
+  .setup_writer()
+  .set(
+    s,
+    cref("B2"),
+    @core.Cell::new(Empty, formula=@core.Formula::normal("X()")),
+  )
   .unwrap()
   let t = @view.table(wb, s).unwrap()
   assert_eq(t.rows[0].cells[1], ("タスク", FlatText("画面")))
@@ -737,8 +751,10 @@ test "キーが計算の結果の無い式なら、空と数えず表を続け�
   ])
   let s = wb.sheet("S").unwrap()
   for a1 in ["A2", "A3", "A4"] {
-    s
+    wb
+    .setup_writer()
     .set(
+      s,
       cref(a1),
       @core.Cell::new(Empty, formula=@core.Formula::normal("ROW()")),
     )
@@ -788,8 +804,9 @@ fn priced(rows : Array[(String, Double)]) -> @core.Workbook {
   for i in 0..<rows.length() {
     let at = cref("C" + (i + 2).to_string())
     let c = s.get(at).unwrap()
-    s
-    .set(at, c.with_formula(Some(@core.Formula::normal("B\{i + 2}*2"))))
+    wb
+    .setup_writer()
+    .set(s, at, c.with_formula(Some(@core.Formula::normal("B\{i + 2}*2"))))
     .unwrap()
   }
   wb
@@ -812,7 +829,7 @@ test "キーがエラーの値の行は対応に使わず、error_keys に入れ
   let b = priced([("T1", 1.0), ("T2", 2.0)])
   let s = b.sheet("S").unwrap()
   for a1 in ["A2", "A3"] {
-    s.set(cref(a1), @core.Cell::new(Error(Value))).unwrap()
+    b.setup_writer().set(s, cref(a1), @core.Cell::new(Error(Value))).unwrap()
   }
   let d = @view.diff_keyed(a, b, "S", "ID").unwrap()
   assert_eq(d.error_keys_after, [1, 2])
@@ -910,8 +927,8 @@ test "text_table: 断る場合は table と同じ" {
   ] = [
     (
       "空のシート",
-      @view.text_table(wb, @core.Sheet::new("e")).map(_ => ()),
-      @view.table(wb, @core.Sheet::new("e")).map(_ => ()),
+      @view.text_table(wb, @core.SheetDraft::new("e").sheet()).map(_ => ()),
+      @view.table(wb, @core.SheetDraft::new("e").sheet()).map(_ => ()),
     ),
     (
       "逆の段",

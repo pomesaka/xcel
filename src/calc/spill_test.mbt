@@ -226,8 +226,10 @@ test "開いたときは、値のあるこぼれる式を残し、値の無い�
   let book = book_of([("A1", V(n(2.0)))])
   let sheet = book.sheet("Sheet1").unwrap()
   let put = (s : String, f : String, r : String, v : @core.Value) => {
-    sheet
+    book
+    .setup_writer()
     .set(
+      sheet,
       key(s).at,
       @core.Cell::new(v, formula={
         text: f,
@@ -238,7 +240,7 @@ test "開いたときは、値のあるこぼれる式を残し、値の無い�
   }
   // 保存された値は、xcel の計算と違っても残す
   put("C1", "SEQUENCE(A1)", "C1:C2", n(5.0))
-  sheet.set(key("C2").at, @core.Cell::new(n(6.0))).unwrap()
+  book.setup_writer().set(sheet, key("C2").at, @core.Cell::new(n(6.0))).unwrap()
   // 値の無い式はこぼす
   put("E1", "SEQUENCE(A1,1,10)", "E1", Empty)
   let calc = @calc.Calc::new(book, today=0)

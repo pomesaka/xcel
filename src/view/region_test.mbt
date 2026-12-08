@@ -1,7 +1,7 @@
 ///|
 /// 番地と値の組から 1 枚のシートを組む。style は 0。
-fn region_sheet(cells : Array[(String, @core.Value)]) -> @core.Sheet {
-  let s = @core.Sheet::new("S")
+fn region_sheet(cells : Array[(String, @core.Value)]) -> @core.SheetDraft {
+  let s = @core.SheetDraft::new("S")
   for c in cells {
     s.set(cref(c.0), @core.Cell::new(c.1)).unwrap()
   }
@@ -31,7 +31,7 @@ test "current_region: 空の行と列で囲まれた範囲を、斜めのつな�
   ]
   for c in cases {
     let s = region_sheet([..table, ..c.1])
-    assert_eq(@view.current_region(s, cref(c.2)).to_a1(), c.3, msg=c.0)
+    assert_eq(@view.current_region(s.sheet(), cref(c.2)).to_a1(), c.3, msg=c.0)
   }
 }
 
@@ -45,7 +45,7 @@ test "current_region: 式の結果が空でも、値のあるセルと数える"
   )
   .unwrap()
   s.set(cref("A3"), @core.Cell::new(Number(3.0))).unwrap()
-  assert_eq(@view.current_region(s, cref("A1")).to_a1(), "A1:A3")
+  assert_eq(@view.current_region(s.sheet(), cref("A1")).to_a1(), "A1:A3")
 }
 
 ///|
@@ -100,11 +100,11 @@ test "guess_header: 1 行目が文字だけで、2 行目に文字でない値�
     ("1 行だけ", [("A1", Text("名前"), 0), ("B1", Text("数"), 0)], false),
   ]
   for c in cases {
-    let s = @core.Sheet::new("S")
+    let s = @core.SheetDraft::new("S")
     for x in c.1 {
       s.set(cref(x.0), @core.Cell::new(x.1, style=x.2)).unwrap()
     }
-    let r = @view.current_region(s, cref("A1"))
-    assert_eq(@view.guess_header(s, r), c.2, msg=c.0)
+    let r = @view.current_region(s.sheet(), cref("A1"))
+    assert_eq(@view.guess_header(s.sheet(), r), c.2, msg=c.0)
   }
 }

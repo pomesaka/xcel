@@ -22,7 +22,7 @@ fn demo_book(rows : Int32, cols : Int32) -> @core.Workbook {
   st.cell_formats.push(
     @core.CellFormat::new(num_fmt_id=164, font_id=1, fill_id=2),
   ) // 4: 日ごとの列の見出し
-  let s = @core.Sheet::new("WBS")
+  let s = @core.SheetDraft::new("WBS")
   let dense = @env.get_env_var("XCEL_DEMO_DENSE") == Some("1")
   let set = fn(r : Int32, c : Int32, v : @core.Value, style : Int32) {
     s.set({ row: r, col: c, }, @core.Cell::new(v, style~)).unwrap()
@@ -130,7 +130,7 @@ fn demo_book(rows : Int32, cols : Int32) -> @core.Workbook {
     }),
   )
   .unwrap()
-  s.set_freeze(Some({ rows: 1, cols: 2, })).unwrap()
+  s.sheet().set_freeze(Some({ rows: 1, cols: 2, })).unwrap()
   if !dense {
     st.dxfs.push({
       num_fmt: None,
@@ -140,6 +140,7 @@ fn demo_book(rows : Int32, cols : Int32) -> @core.Workbook {
       fill: Some(Solid(Theme(4, 0.4))),
     })
     s
+    .sheet()
     .add_conditional_format({
       ranges: [
         {

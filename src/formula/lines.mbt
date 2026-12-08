@@ -116,7 +116,7 @@ pub fn Expr::edit_lines(
 }
 
 ///|
-/// 行の編集に合わせて式の綴りを書き換える関数（@core.Workbook::apply_line_edit に渡す）。
+/// 行の編集に合わせて式の綴りを書き換える関数（@core.CellWriter::apply_line_edit に渡す）。
 /// 参照の変わらない式は、元の綴りのまま返す（綴りを作り直すと、空白や `_xlfn.` が変わり、書き戻しで変えたセルになるため）。
 /// 読めない式は None。drow と dcol は、先に相対の参照を動かす行と列の数（条件付き書式と入力規則の式で、範囲の始まりが変わったとき）。
 /// read は綴りを読む関数（読めなければ None）。読んだ結果を控えている呼び手（src/calc）が渡す。
@@ -178,7 +178,7 @@ fn read_or_none(text : String) -> Expr? {
 }
 
 ///|
-/// 式を (drow, dcol) ずらしたセルの式にする関数（@core.Workbook::apply_line_edit と fill_calculated_rows に渡す）。
+/// 式を (drow, dcol) ずらしたセルの式にする関数（@core.CellWriter::apply_line_edit と fill_calculated_rows に渡す）。
 /// ずらさないなら元の綴りのまま返す。読めない式は None。read は綴りを読む関数（line_edit_rewrite と同じ）。
 pub fn formula_shift(
   read~ : (String) -> Expr? = read_or_none,

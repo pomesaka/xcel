@@ -102,10 +102,10 @@ fn check_unwritable(
       None => @core.SheetVisibility::Visible
     }
   })
-  // シートの名前は Workbook::apply_sheet_edit で変えたものだけを書ける
+  // シートの名前は CellWriter::apply_sheet_edit で変えたものだけを書ける
   guard wb.sheets().map(s => s.name()) == history.names else {
     raise fail(
-      part, "adding, removing or renaming sheets without Workbook::apply_sheet_edit is not supported",
+      part, "adding, removing or renaming sheets without CellWriter::apply_sheet_edit is not supported",
     )
   }
   guard wb.sheets().map(s => s.visibility()) == visibility else {

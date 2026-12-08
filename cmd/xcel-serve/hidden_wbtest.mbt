@@ -12,7 +12,7 @@ test "POST /api/rows/hidden と /api/cols/hidden: 隠れを替え、版を 1 上
     @core.Cell::new(Empty, formula=@core.Formula::normal("SUBTOTAL(109,A1:A2)")),
   )
   |> ignore
-  z.set_row_hidden(2, 2, true).unwrap()
+  s.calc.set_hidden("Zeta", Rows, 2, 2, true).unwrap() |> ignore
   let (status, reply, changed) = handle_hidden(
     s,
     e,

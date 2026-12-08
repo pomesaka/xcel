@@ -61,7 +61,10 @@ fn filter_saved(
   filter : @core.AutoFilter?,
 ) -> (String, @core.AutoFilter?) raise {
   let book = open_sheet("<row r=\"1\"><c r=\"A1\"><v>1</v></c></row>", after~)
-  first_sheet(book).set_auto_filter(filter).unwrap()
+  book.workbook
+  .setup_writer()
+  .set_auto_filter(first_sheet(book), filter)
+  .unwrap()
   let out = book.save()
   let xml = unzip(out).get("xl/worksheets/sheet1.xml").unwrap()
   (xml, first_sheet(@xlsx.Book::open(out)).auto_filter())

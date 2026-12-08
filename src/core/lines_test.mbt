@@ -135,8 +135,8 @@ test "挿入して同じ所を消すと、端に触れない範囲は元に戻�
 /// 行の編集を試すシート。
 /// - A1 は値、B3 は書式 2 だけ、C5 は値、行 4（0 から数えて 3）は高さ 30 と書式 1
 /// - 結合 A3:B5 と D3:D4、条件付き書式 A1:A3 と C5、入力規則 C5:C8、オートフィルター A1:D10、固定 3 行
-fn edit_sheet() -> @core.Sheet {
-  let s = @core.Sheet::new("S")
+fn edit_sheet() -> @core.SheetDraft {
+  let s = @core.SheetDraft::new("S")
   s.set(at("A1"), @core.Cell::new(Number(1.0))).unwrap()
   s.set(at("B3"), @core.Cell::new(Empty, style=2)).unwrap()
   s.set(at("C5"), @core.Cell::new(Number(5.0))).unwrap()
@@ -152,9 +152,10 @@ fn edit_sheet() -> @core.Sheet {
     }),
   )
   .unwrap()
-  s.add_merge(rng("A3:B5")).unwrap()
-  s.add_merge(rng("D3:D4")).unwrap()
+  s.sheet().add_merge(rng("A3:B5")).unwrap()
+  s.sheet().add_merge(rng("D3:D4")).unwrap()
   s
+  .sheet()
   .add_conditional_format({
     ranges: [rng("A1:A3"), rng("C5")],
     rules: [
@@ -163,6 +164,7 @@ fn edit_sheet() -> @core.Sheet {
   })
   .unwrap()
   s
+  .sheet()
   .add_validation({
     ranges: [rng("C5:C8")],
     kind: List("\"a,b\""),
@@ -176,7 +178,7 @@ fn edit_sheet() -> @core.Sheet {
   })
   .unwrap()
   s.set_auto_filter(Some({ range: rng("A1:D10"), columns: [], })).unwrap()
-  s.set_freeze(Some({ rows: 3, cols: 0, })).unwrap()
+  s.sheet().set_freeze(Some({ rows: 3, cols: 0, })).unwrap()
   s
 }
 
@@ -227,11 +229,13 @@ test "シートの行の編集で、セル、行の情報、結合、規則の�
     let s = edit_sheet()
     s.apply_line_edit("s", c.0, keep_formulas).unwrap()
     let cells = s
+      .sheet()
       .cells()
       .filter(p => p.1.value != Empty)
       .map(p => p.0.to_a1())
       .collect()
     let styled = s
+      .sheet()
       .cells()
       .filter(p => p.1.value == Empty)
       .map(p => p.0.to_a1())
@@ -243,8 +247,15 @@ test "シートの行の編集で、セル、行の情報、結合、規則の�
     // 挿入した行の写した書式のセルは、want に入れていないので除く
     let all = all.filter(a => want.contains(a))
     assert_eq(all, want, msg="\{label(c.0)} cells")
-    assert_eq(s.merges().map(r => r.to_a1()), c.2, msg="\{label(c.0)} merges")
-    let cf = s.conditional_formats().map(f => f.ranges.map(r => r.to_a1()))
+    assert_eq(
+      s.sheet().merges().map(r => r.to_a1()),
+      c.2,
+      msg="\{label(c.0)} merges",
+    )
+    let cf = s
+      .sheet()
+      .conditional_formats()
+      .map(f => f.ranges.map(r => r.to_a1()))
     assert_eq(
       cf,
       if c.3.is_empty() {
@@ -254,7 +265,7 @@ test "シートの行の編集で、セル、行の情報、結合、規則の�
       },
       msg="\{label(c.0)} cf",
     )
-    let dv = s.validations().map(v => v.ranges.map(r => r.to_a1()))
+    let dv = s.sheet().validations().map(v => v.ranges.map(r => r.to_a1()))
     assert_eq(
       dv,
       if c.4.is_empty() {
@@ -265,11 +276,15 @@ test "シートの行の編集で、セル、行の情報、結合、規則の�
       msg="\{label(c.0)} dv",
     )
     assert_eq(
-      s.auto_filter().map(f => f.range.to_a1()),
+      s.sheet().auto_filter().map(f => f.range.to_a1()),
       c.5,
       msg="\{label(c.0)} af",
     )
-    assert_eq(s.freeze().map(f => f.rows), c.6, msg="\{label(c.0)} freeze")
+    assert_eq(
+      s.sheet().freeze().map(f => f.rows),
+      c.6,
+      msg="\{label(c.0)} freeze",
+    )
   }
 }
 
@@ -278,40 +293,40 @@ test "挿入した行は、上の行の情報とセルの書式の番号を写�
   let s = edit_sheet()
   // 行 4（0 から数えて 3）の前に 2 行。上の行 3（B3 の書式 2 だけ）を写す
   s.apply_line_edit("S", ins(3, 2), keep_formulas).unwrap()
-  assert_eq(s.get(at("B4")), Some(@core.Cell::new(Empty, style=2)))
-  assert_eq(s.get(at("B5")), Some(@core.Cell::new(Empty, style=2)))
-  assert_eq(s.row_info(3), None)
+  assert_eq(s.sheet().get(at("B4")), Some(@core.Cell::new(Empty, style=2)))
+  assert_eq(s.sheet().get(at("B5")), Some(@core.Cell::new(Empty, style=2)))
+  assert_eq(s.sheet().row_info(3), None)
   // 行 4 の情報（高さ 30）の行を写す: 行 5 の前に入れる
   let s = edit_sheet()
   s.apply_line_edit("S", ins(4, 1), keep_formulas).unwrap()
-  assert_eq(s.row_info(3).bind(i => i.height), Some(Custom(30.0)))
-  assert_eq(s.row_info(4).bind(i => i.height), Some(Custom(30.0)))
-  assert_eq(s.row_info(5), None)
+  assert_eq(s.sheet().row_info(3).bind(i => i.height), Some(Custom(30.0)))
+  assert_eq(s.sheet().row_info(4).bind(i => i.height), Some(Custom(30.0)))
+  assert_eq(s.sheet().row_info(5), None)
   // 値は写さない: C5 の行（4）の下に入れても C6 は空
   let s = edit_sheet()
   s.apply_line_edit("S", ins(5, 1), keep_formulas).unwrap()
-  assert_eq(s.get(at("C6")), None)
-  assert_eq(s.get(at("C5")).map(c => c.value), Some(Number(5.0)))
+  assert_eq(s.sheet().get(at("C6")), None)
+  assert_eq(s.sheet().get(at("C5")).map(c => c.value), Some(Number(5.0)))
   // at が 0 なら、動いた後の下の行（元の行 0）を写す。A1 は書式 0 の値なので、何も写さない
   let s = edit_sheet()
   s.apply_line_edit("S", ins(0, 1), keep_formulas).unwrap()
-  assert_eq(s.get(at("A1")), None)
-  assert_eq(s.row_info(0), None)
+  assert_eq(s.sheet().get(at("A1")), None)
+  assert_eq(s.sheet().row_info(0), None)
 }
 
 ///|
 test "挿入で端の外へ出るセルは、値か式があれば断り、書式だけなら消える" {
   let last : @core.CellRef = { row: @core.MAX_ROWS - 1, col: 0, }
-  let s = @core.Sheet::new("S")
+  let s = @core.SheetDraft::new("S")
   s.set(last, @core.Cell::new(Number(1.0))).unwrap()
   assert_true(
     s.apply_line_edit("S", ins(0, 1), keep_formulas) is Err(OutOfBounds(_)),
   )
-  assert_eq(s.get(last).map(c => c.value), Some(Number(1.0)))
-  let s = @core.Sheet::new("S")
+  assert_eq(s.sheet().get(last).map(c => c.value), Some(Number(1.0)))
+  let s = @core.SheetDraft::new("S")
   s.set(last, @core.Cell::new(Empty, style=3)).unwrap()
   s.apply_line_edit("S", ins(0, 1), keep_formulas).unwrap()
-  assert_eq(s.cells().count(), 0)
+  assert_eq(s.sheet().cells().count(), 0)
 }
 
 ///|
@@ -329,8 +344,9 @@ test "条件付き書式の式は、範囲の左上が変わると新しい左�
     ("B1:B2 A5:A6", del(0, 2), 4, -1),
   ]
   for c in cases {
-    let s = @core.Sheet::new("S")
+    let s = @core.SheetDraft::new("S")
     s
+    .sheet()
     .add_conditional_format({
       ranges: c.0.split(" ").map(p => rng(p.to_owned())).collect(),
       rules: [
@@ -353,12 +369,14 @@ test "条件付き書式の式は、範囲の左上が変わると新しい左�
 /// Sheet1 と Sheet2 のブック。Sheet1 の A3:A5 は配列数式、Sheet2 の A1 は Sheet1 を指す式。
 fn edit_book() -> @core.Workbook {
   let book = @core.Workbook::new()
-  book.add_sheet(@core.Sheet::new("Sheet1")).unwrap() |> ignore
-  book.add_sheet(@core.Sheet::new("Sheet2")).unwrap() |> ignore
+  book.add_sheet(@core.SheetDraft::new("Sheet1")).unwrap() |> ignore
+  book.add_sheet(@core.SheetDraft::new("Sheet2")).unwrap() |> ignore
   let s1 = book.sheet("Sheet1").unwrap()
-  s1.set(at("A1"), @core.Cell::new(Number(1.0))).unwrap()
-  s1
+  book.setup_writer().set(s1, at("A1"), @core.Cell::new(Number(1.0))).unwrap()
+  book
+  .setup_writer()
   .set(
+    s1,
     at("A3"),
     @core.Cell::new(Number(1.0), formula={
       text: "B1:B3",
@@ -366,12 +384,19 @@ fn edit_book() -> @core.Workbook {
     }),
   )
   .unwrap()
-  s1
-  .set(at("C7"), @core.Cell::new(Empty, formula=@core.Formula::normal("A1")))
+  book
+  .setup_writer()
+  .set(
+    s1,
+    at("C7"),
+    @core.Cell::new(Empty, formula=@core.Formula::normal("A1")),
+  )
   .unwrap()
   let s2 = book.sheet("Sheet2").unwrap()
-  s2
+  book
+  .setup_writer()
   .set(
+    s2,
     at("A1"),
     @core.Cell::new(Empty, formula=@core.Formula::normal("Sheet1!C7")),
   )
@@ -400,7 +425,10 @@ fn mark(text : String, _home : String, _drow : Int32, _dcol : Int32) -> String? 
 ///|
 test "ブックの行の編集は、全部のシートの式と名前を書き換え、報告と記録を残す" {
   let book = edit_book()
-  let report = book.apply_line_edit("sheet1", ins(5, 1), mark).unwrap()
+  let report = book
+    .setup_writer()
+    .apply_line_edit("sheet1", ins(5, 1), mark)
+    .unwrap()
   let s1 = book.sheet("Sheet1").unwrap()
   // C7 は C8 に動き、式は書き換わる
   assert_eq(s1.get(at("C8")).bind(c => c.formula).map(f => f.text), Some("#A1"))
@@ -434,15 +462,15 @@ test "ブックの行の編集を断るときは、何も変えず記録もし�
     let book = edit_book()
     if c.2 == "UnreadableFormula" {
       book
-      .sheet("Sheet2")
-      .unwrap()
+      .setup_writer()
       .set(
+        book.sheet("Sheet2").unwrap(),
         at("B1"),
         @core.Cell::new(Empty, formula=@core.Formula::normal("BAD")),
       )
       .unwrap()
     }
-    let r = book.apply_line_edit(c.0, c.1, mark)
+    let r = book.setup_writer().apply_line_edit(c.0, c.1, mark)
     let kind = match r {
       Err(NoSheet(_)) => "NoSheet"
       Err(SplitsArray(_)) => "SplitsArray"

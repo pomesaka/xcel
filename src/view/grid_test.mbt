@@ -10,7 +10,7 @@ test "sheet_layout: 大きさ、固定、結合" {
   st.cell_formats.push(
     @core.CellFormat::new(num_fmt_id=0, font_id=1, fill_id=0),
   ) // 2: 太字だけ
-  let s = @core.Sheet::new("S")
+  let s = @core.SheetDraft::new("S")
   let put = fn(a1 : String, v : @core.Value, style : Int32) {
     s
     .set(@core.CellRef::parse(a1).unwrap(), @core.Cell::new(v, style~))
@@ -43,8 +43,8 @@ test "sheet_layout: 大きさ、固定、結合" {
     }),
   )
   .unwrap()
-  s.set_freeze(Some({ rows: 5, cols: 1, })).unwrap()
-  s.add_merge(@core.Range::parse("A7:C8").unwrap()).unwrap()
+  s.sheet().set_freeze(Some({ rows: 5, cols: 1, })).unwrap()
+  s.sheet().add_merge(@core.Range::parse("A7:C8").unwrap()).unwrap()
   let _ = wb.add_sheet(s)
   let want : Json = {
     "name": "S",
@@ -61,29 +61,29 @@ test "sheet_layout: 大きさ、固定、結合" {
     "filter": null,
     "chunk": [64, 32],
   }
-  assert_eq(@view.sheet_layout(s), want)
+  assert_eq(@view.sheet_layout(s.sheet()), want)
 }
 
 ///|
 test "sheet_layout: オートフィルターは filter_to_json の形で入る" {
-  let s = @core.Sheet::new("F")
+  let s = @core.SheetDraft::new("F")
   let f : @core.AutoFilter = {
     range: @core.Range::parse("B2:D9").unwrap(),
     columns: [{ col: 1, criterion: Values(values=["x"], blank=true), }],
   }
   s.set_auto_filter(Some(f)).unwrap()
   assert_eq(
-    field(@view.sheet_layout(s), "filter"),
+    field(@view.sheet_layout(s.sheet()), "filter"),
     Some(@view.filter_to_json(f)),
   )
 }
 
 ///|
 test "sheet_layout: 空のシート、非表示の行と列" {
-  let empty = @core.Sheet::new("E")
-  let j = @view.sheet_layout(empty)
+  let empty = @core.SheetDraft::new("E")
+  let j = @view.sheet_layout(empty.sheet())
   assert_eq((field(j, "rows"), field(j, "cols")), (Some(0), Some(0)))
-  let s = @core.Sheet::new("S")
+  let s = @core.SheetDraft::new("S")
   s.set({ row: 0, col: 0, }, @core.Cell::new(Text("a"))).unwrap()
   s
   .set_row_info(
@@ -108,7 +108,7 @@ test "sheet_layout: 空のシート、非表示の行と列" {
     collapsed: false,
   })
   .unwrap()
-  let j = @view.sheet_layout(s)
+  let j = @view.sheet_layout(s.sheet())
   assert_eq(field(j, "hidden_rows"), Some([3]))
   assert_eq(field(j, "hidden_cols"), Some([[2, 4]]))
   assert_eq(field(j, "merges"), Some([]))
@@ -174,9 +174,9 @@ fn chunk_book() -> (@core.Workbook, @core.Sheet) {
     font_color: Some(Rgb(0x00FF00)),
     fill: Some(Solid(Rgb(0x0000FF))),
   })
-  let s = @core.Sheet::new("S")
+  let s = @core.SheetDraft::new("S")
   let _ = wb.add_sheet(s)
-  (wb, s)
+  (wb, s.sheet())
 }
 
 ///|
@@ -204,8 +204,10 @@ fn chunk_cells(j : Json) -> Array[@view.ChunkCell] {
 test "grid_chunk: 1 つのセルの文字、塗り、文字の色、flags" {
   let (wb, s) = chunk_book()
   let put = fn(a1 : String, v : @core.Value, f : String?, style : Int32) {
-    s
+    wb
+    .setup_writer()
     .set(
+      s,
       @core.CellRef::parse(a1).unwrap(),
       @core.Cell::new(v, formula?=f.map(@core.Formula::normal), style~),
     )
@@ -248,7 +250,10 @@ test "grid_chunk: 1 つのセルの文字、塗り、文字の色、flags" {
 test "grid_chunk: range の外のセルは入れない" {
   let (wb, s) = chunk_book()
   for a1 in ["B2", "C3", "D2", "B4"] {
-    s.set(@core.CellRef::parse(a1).unwrap(), @core.Cell::new(Text(a1))).unwrap()
+    wb
+    .setup_writer()
+    .set(s, @core.CellRef::parse(a1).unwrap(), @core.Cell::new(Text(a1)))
+    .unwrap()
   }
   // 範囲は B2:C3。右下の端は入り、1 つ外（列の D2、行の B4）は入らない
   let j = @view.grid_chunk(
@@ -264,11 +269,17 @@ test "grid_chunk: range の外のセルは入れない" {
 ///|
 test "grid_chunk: 条件付き書式をセルの書式より優先して重ねる" {
   let (wb, s) = chunk_book()
-  s
-  .set(@core.CellRef::parse("A1").unwrap(), @core.Cell::new(Text("a"), style=2))
+  wb
+  .setup_writer()
+  .set(
+    s,
+    @core.CellRef::parse("A1").unwrap(),
+    @core.Cell::new(Text("a"), style=2),
+  )
   .unwrap() // 赤の塗り
-  s
-  .set(@core.CellRef::parse("A2").unwrap(), @core.Cell::new(Text("b")))
+  wb
+  .setup_writer()
+  .set(s, @core.CellRef::parse("A2").unwrap(), @core.Cell::new(Text("b")))
   .unwrap()
   s
   .add_conditional_format({
@@ -340,8 +351,10 @@ test "grid_chunk: 罫線のあるセルは、値が無くても xf に borders �
   let medium = st.cell_formats.length() - 1
   // A1 と C1 は同じ罫線、B1 は別の罫線、D1 は罫線が無い
   for p in [("A1", double), ("B1", medium), ("C1", double), ("D1", 1)] {
-    s
+    wb
+    .setup_writer()
     .set(
+      s,
       @core.CellRef::parse(p.0).unwrap(),
       @core.Cell::new(Text("x"), style=p.1),
     )
@@ -407,11 +420,17 @@ test "border_json: 線の種類ごとの太さと描き方" {
 test "grid_chunk: 値も書式も無くメモだけのセルも、FLAG_NOTE を付けて出す" {
   let (wb, s) = chunk_book()
   let memo : @core.Note = Memo({ author: "x", at: None, text: "n", })
-  s
-  .set(@core.CellRef::parse("B2").unwrap(), @core.Cell::new(Empty, note=memo))
+  wb
+  .setup_writer()
+  .set(
+    s,
+    @core.CellRef::parse("B2").unwrap(),
+    @core.Cell::new(Empty, note=memo),
+  )
   .unwrap()
-  s
-  .set(@core.CellRef::parse("C2").unwrap(), @core.Cell::new(Text("v")))
+  wb
+  .setup_writer()
+  .set(s, @core.CellRef::parse("C2").unwrap(), @core.Cell::new(Text("v")))
   .unwrap()
   let j = @view.grid_chunk(
     wb,
@@ -443,8 +462,10 @@ test "grid_chunk: 文字の無い同じ xf のセルは、同じ行で続く間�
     ("A2", Empty, red, None), // 行が替わると切れる
   ]
   for p in cases {
-    s
+    wb
+    .setup_writer()
     .set(
+      s,
       @core.CellRef::parse(p.0).unwrap(),
       @core.Cell::new(p.1, style=p.2, note?=p.3),
     )
@@ -488,8 +509,9 @@ test "grid_chunk: 条件付き書式で見た目が変わったセルだけが�
   let (wb, s) = chunk_book()
   // A1:A2 は赤の塗り。規則は A1 で真、A2 で偽
   for a1 in ["A1", "A2"] {
-    s
-    .set(@core.CellRef::parse(a1).unwrap(), @core.Cell::new(Empty, style=2))
+    wb
+    .setup_writer()
+    .set(s, @core.CellRef::parse(a1).unwrap(), @core.Cell::new(Empty, style=2))
     .unwrap()
   }
   s
@@ -528,8 +550,13 @@ test "grid_chunk: 条件付き書式で見た目が変わったセルだけが�
 test "each_chunk_cell: 上書きのあるセルも xf の折り返しを残し、xfs に無い xf のセルは既定の見た目で文字を出す" {
   let (wb, s) = chunk_book()
   // 書式 5 は折り返す
-  s
-  .set(@core.CellRef::parse("A1").unwrap(), @core.Cell::new(Text("w"), style=5))
+  wb
+  .setup_writer()
+  .set(
+    s,
+    @core.CellRef::parse("A1").unwrap(),
+    @core.Cell::new(Text("w"), style=5),
+  )
   .unwrap()
   s
   .add_conditional_format({
@@ -610,7 +637,7 @@ test "grid_chunk: 書式の帯のある塊は、セルを 1 つずつ見た塊�
           @core.Cell::new(Empty, formula=@core.Formula::normal("\"\""), style~)
         _ => @core.Cell::new(Empty, style~)
       }
-      s.set(at, cell).unwrap()
+      wb.setup_writer().set(s, at, cell).unwrap()
     }
     let cf = if rand(2) == 0 {
       let r0 = rand(5)

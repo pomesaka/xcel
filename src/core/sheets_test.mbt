@@ -20,8 +20,8 @@ fn fake_rewrite(from : String, to : String?) -> @core.FormulaRewrite {
 ///|
 fn sheets_book() -> @core.Workbook {
   let wb = @core.Workbook::new()
-  let a = @core.Sheet::new("A")
-  let old = @core.Sheet::new("Old")
+  let a = @core.SheetDraft::new("A")
+  let old = @core.SheetDraft::new("Old")
   a.set(
     @core.CellRef::parse("A1").unwrap(),
     @core.Cell::new(Number(1.0), formula=@core.Formula::normal("Old!A1")),
@@ -29,7 +29,7 @@ fn sheets_book() -> @core.Workbook {
   |> ignore
   wb.add_sheet(a) |> ignore
   wb.add_sheet(old) |> ignore
-  wb.add_sheet(@core.Sheet::new("C")) |> ignore
+  wb.add_sheet(@core.SheetDraft::new("C")) |> ignore
   wb
   .add_defined_name({
     name: "top",
@@ -68,9 +68,10 @@ fn formula_at(wb : @core.Workbook, sheet : String, a1 : String) -> String? {
 }
 
 ///|
-test "Workbook::apply_sheet_edit: 足す、名前を変える、消す。式と名前の定義を書き換え、編集を記録する" {
+test "CellWriter::apply_sheet_edit: 足す、名前を変える、消す。式と名前の定義を書き換え、編集を記録する" {
   let wb = sheets_book()
   let r = wb
+    .setup_writer()
     .apply_sheet_edit(
       Rename(from="old", to="New"),
       fake_rewrite("Old", Some("New")),
@@ -85,6 +86,7 @@ test "Workbook::apply_sheet_edit: 足す、名前を変える、消す。式と�
     ("last", Some(2), "C!$A$1"),
   ])
   let r = wb
+    .setup_writer()
     .apply_sheet_edit(Delete(name="New"), fake_rewrite("New", None))
     .unwrap()
   assert_eq(r.rewritten, [("A", @core.CellRef::parse("A1").unwrap())])
@@ -95,7 +97,11 @@ test "Workbook::apply_sheet_edit: 足す、名前を変える、消す。式と�
     ("top", None, "#REF!$A$1"),
     ("last", Some(1), "C!$A$1"),
   ])
-  wb.apply_sheet_edit(Add(name="D"), fake_rewrite("", None)).unwrap() |> ignore
+  wb
+  .setup_writer()
+  .apply_sheet_edit(Add(name="D"), fake_rewrite("", None))
+  .unwrap()
+  |> ignore
   assert_eq(wb.sheets().map(s => s.name()), ["A", "C", "D"])
   assert_eq(wb.sheet_edits(), [
     (0, Rename(from="old", to="New")),
@@ -105,7 +111,7 @@ test "Workbook::apply_sheet_edit: 足す、名前を変える、消す。式と�
 }
 
 ///|
-test "Workbook::apply_sheet_edit: 断るときはブックを変えない" {
+test "CellWriter::apply_sheet_edit: 断るときはブックを変えない" {
   // (名前, 編集, 断る理由)
   let cases : Array[(String, @core.SheetEdit, @core.ModelError)] = [
     ("足す名前が重なる", Add(name="a"), DuplicateSheetName("a")),
@@ -134,7 +140,7 @@ test "Workbook::apply_sheet_edit: 断るときはブックを変えない" {
   for c in cases {
     let wb = sheets_book()
     assert_eq(
-      wb.apply_sheet_edit(c.1, fake_rewrite("Old", Some("X"))),
+      wb.setup_writer().apply_sheet_edit(c.1, fake_rewrite("Old", Some("X"))),
       Err(c.2),
       msg=c.0,
     )
@@ -144,15 +150,17 @@ test "Workbook::apply_sheet_edit: 断るときはブックを変えない" {
   // 読めない式があれば、どのシートも名前の定義も変えない
   let wb = sheets_book()
   wb
-  .sheet("C")
-  .unwrap()
+  .setup_writer()
   .set(
+    wb.sheet("C").unwrap(),
     @core.CellRef::parse("B2").unwrap(),
     @core.Cell::new(Empty, formula=@core.Formula::normal("BAD")),
   )
   |> ignore
   assert_true(
-    wb.apply_sheet_edit(Delete(name="Old"), fake_rewrite("Old", None))
+    wb
+    .setup_writer()
+    .apply_sheet_edit(Delete(name="Old"), fake_rewrite("Old", None))
     is Err(UnreadableFormula(_, _)),
   )
   assert_eq(wb.sheets().map(s => s.name()), ["A", "Old", "C"])
@@ -160,16 +168,20 @@ test "Workbook::apply_sheet_edit: 断るときはブックを変えない" {
   assert_eq(wb.defined_names().length(), 3)
   // 見えるシートが無くなる削除は断る
   let wb = @core.Workbook::new()
-  wb.add_sheet(@core.Sheet::new("Only")) |> ignore
-  let hidden = @core.Sheet::new("Hidden")
-  hidden.set_visibility(Hidden)
+  wb.add_sheet(@core.SheetDraft::new("Only")) |> ignore
+  let hidden = @core.SheetDraft::new("Hidden")
+  hidden.sheet().set_visibility(Hidden)
   wb.add_sheet(hidden) |> ignore
   assert_eq(
-    wb.apply_sheet_edit(Delete(name="Only"), fake_rewrite("Only", None)),
+    wb
+    .setup_writer()
+    .apply_sheet_edit(Delete(name="Only"), fake_rewrite("Only", None)),
     Err(LastVisibleSheet("Only")),
   )
   assert_true(
-    wb.apply_sheet_edit(Delete(name="Hidden"), fake_rewrite("Hidden", None))
+    wb
+    .setup_writer()
+    .apply_sheet_edit(Delete(name="Hidden"), fake_rewrite("Hidden", None))
     is Ok(_),
   )
 }
@@ -177,22 +189,27 @@ test "Workbook::apply_sheet_edit: 断るときはブックを変えない" {
 ///|
 test "apply_sheet_edit: History は足せず、その名前にも変えられない。同じ綴りへの変更は記録しない" {
   let wb = @core.Workbook::new()
-  wb.add_sheet(@core.Sheet::new("S")) |> ignore
+  wb.add_sheet(@core.SheetDraft::new("S")) |> ignore
   let keep : @core.FormulaRewrite = (_, _, _, _) => None
   assert_eq(
-    wb.apply_sheet_edit(Add(name="history"), keep).map(_ => ()),
+    wb.setup_writer().apply_sheet_edit(Add(name="history"), keep).map(_ => ()),
     Err(InvalidSheetName("history")),
   )
   assert_eq(
-    wb.apply_sheet_edit(Rename(from="S", to="History"), keep).map(_ => ()),
+    wb
+    .setup_writer()
+    .apply_sheet_edit(Rename(from="S", to="History"), keep)
+    .map(_ => ()),
     Err(InvalidSheetName("History")),
   )
-  assert_true(wb.apply_sheet_edit(Rename(from="s", to="S"), keep) is Ok(_))
+  assert_true(
+    wb.setup_writer().apply_sheet_edit(Rename(from="s", to="S"), keep) is Ok(_),
+  )
   assert_eq(wb.sheet_edits().length(), 0)
 }
 
 ///|
-test "Workbook::apply_sheet_edit: 名前の変更で、ほかのシートの表の計算列と集計の式も書き換える" {
+test "CellWriter::apply_sheet_edit: 名前の変更で、ほかのシートの表の計算列と集計の式も書き換える" {
   let wb = sheets_book()
   wb
   .add_table("A", {
@@ -211,6 +228,7 @@ test "Workbook::apply_sheet_edit: 名前の変更で、ほかのシートの表�
   })
   .unwrap()
   wb
+  .setup_writer()
   .apply_sheet_edit(
     Rename(from="Old", to="New"),
     fake_rewrite("Old", Some("New")),
@@ -304,6 +322,7 @@ test "シートの名前の変更は、式のセルの無いシートの、規�
     let wb = sheets_book()
     (c.1)(wb)
     wb
+    .setup_writer()
     .apply_sheet_edit(
       Rename(from="Old", to="New"),
       fake_rewrite("Old", Some("New")),

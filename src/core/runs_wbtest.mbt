@@ -273,7 +273,7 @@ test "書式の帯: 乱数の編集を重ねても、セルの見え方は素朴
   for seed in 1..<=40 {
     let rand : Rand = { seed: seed.to_uint64(), }
     let book = Workbook::new()
-    book.add_sheet(Sheet::new("S")).unwrap() |> ignore
+    book.add_sheet(SheetDraft::new("S")).unwrap() |> ignore
     let sheet = book.sheet("S").unwrap()
     let naive : Naive = { cells: Map([]), }
     for step in 0..<120 {
@@ -297,7 +297,9 @@ test "書式の帯: 乱数の編集を重ねても、セルの見え方は素朴
           let style = rand.int(3)
           // 半分は、ファイルを読むときと同じ RowWriter で置く
           let writer = if rand.int(2) == 0 {
-            Some(sheet.row_writer(row))
+            // ブックのシートを包んだ下書き（whitebox だけで組める）。読み込みと同じ RowWriter を取るため
+            let draft : SheetDraft = { sheet, added: false, reshaped: 0, }
+            Some(draft.row_writer(row))
           } else {
             None
           }
@@ -313,7 +315,8 @@ test "書式の帯: 乱数の編集を重ねても、セルの見え方は素朴
         }
         6 | 7 => {
           let edit = random_line_edit(rand)
-          book.apply_line_edit("S", edit, keep).unwrap() |> ignore
+          book.setup_writer().apply_line_edit("S", edit, keep).unwrap()
+          |> ignore
           naive_line_edit(naive, edit)
         }
         8 => {
@@ -324,7 +327,11 @@ test "書式の帯: 乱数の編集を重ねても、セルの見え方は素朴
             to_sheet: "S",
             to: { row: rand.int(rows_n - 2), col: rand.int(cols_n - 4), },
           }
-          book.apply_move(m, { stay: keep, moving: keep, }).unwrap() |> ignore
+          book
+          .setup_writer()
+          .apply_move(m, { stay: keep, moving: keep, })
+          .unwrap()
+          |> ignore
           let moved : Map[CellRef, Cell] = Map([])
           for at, c in naive.cells {
             match m.moved("S", at) {
@@ -353,7 +360,7 @@ test "書式の帯: 乱数の編集を重ねても、セルの見え方は素朴
             rows[k] = t
           }
           let order : RowOrder = { sheet: "S", range, rows, }
-          book.apply_row_order(order, keep).unwrap() |> ignore
+          book.setup_writer().apply_row_order(order, keep).unwrap() |> ignore
           let moved : Map[CellRef, Cell] = Map([])
           for at, c in naive.cells {
             moved[order.moved("S", at).unwrap_or(at)] = c
@@ -372,7 +379,7 @@ test "書式の帯: 行と列を消して元に戻すと、帯も元の形に戻
   for seed in 1..<=20 {
     let rand : Rand = { seed: seed.to_uint64(), }
     let book = Workbook::new()
-    book.add_sheet(Sheet::new("S")).unwrap() |> ignore
+    book.add_sheet(SheetDraft::new("S")).unwrap() |> ignore
     let sheet = book.sheet("S").unwrap()
     let naive : Naive = { cells: Map([]), }
     for _ in 0..<60 {
@@ -388,11 +395,14 @@ test "書式の帯: 行と列を消して元に戻すと、帯も元の形に戻
         | Delete(axis~, at~, count~, across~) =>
           LineEdit::Delete(axis~, at~, count~, across~)
       }
-      let (_, deleted) = book.delete_lines("S", edit, keep).unwrap()
+      let (_, deleted) = book
+        .setup_writer()
+        .delete_lines("S", edit, keep)
+        .unwrap()
       if check_runs(sheet) is Some(e) {
         fail("\{label} 消した後: \{e}")
       }
-      book.undo_delete(deleted.unwrap(), keep).unwrap() |> ignore
+      book.setup_writer().undo_delete(deleted.unwrap(), keep).unwrap() |> ignore
       same_as_naive(sheet, naive, label)
     }
   }
@@ -432,8 +442,8 @@ test "Sheet::changed_cells は、セルを 1 つずつ get で引いて比べた
   for seed in 1..<=40 {
     let rand : Rand = { seed: seed.to_uint64(), }
     let book = Workbook::new()
-    book.add_sheet(Sheet::new("A")).unwrap() |> ignore
-    book.add_sheet(Sheet::new("B")).unwrap() |> ignore
+    book.add_sheet(SheetDraft::new("A")).unwrap() |> ignore
+    book.add_sheet(SheetDraft::new("B")).unwrap() |> ignore
     let a = book.sheet("A").unwrap()
     let b = book.sheet("B").unwrap()
     for _ in 0..<80 {
@@ -467,7 +477,10 @@ test "Sheet::changed_cells は、セルを 1 つずつ get で引いて比べた
           }
         }
         _ =>
-          book.apply_line_edit("B", random_line_edit(rand), keep).unwrap()
+          book
+          .setup_writer()
+          .apply_line_edit("B", random_line_edit(rand), keep)
+          .unwrap()
           |> ignore
       }
     }

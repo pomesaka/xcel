@@ -198,7 +198,7 @@ pub fn Calc::new(book : @core.Workbook, today~ : Int32, now? : Double) -> Calc {
 
 ///|
 /// 行か列 first から last（0 から数え、両端を含む）を隠すか見せる。行の隠れを変える唯一の入口
-/// （Sheet::set_row_hidden を直に呼ぶと、行の見え方を読む式が古い値のまま残る）。
+/// （書き手の set_row_hidden を直に呼ぶと、行の見え方を読む式が古い値のまま残る）。
 /// 行のときは、行の見え方を読む式（SUBTOTAL、AGGREGATE）のうち、変えた行を読む式とその下流を計算し直す。
 /// 列の隠れは式の値を変えない（SUBTOTAL と AGGREGATE は隠れた列を除かない）ので、計算しない。
 pub fn Calc::set_hidden(

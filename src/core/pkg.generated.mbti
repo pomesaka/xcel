@@ -214,16 +214,27 @@ pub(all) enum CellShift {
 pub struct CellWriter {
   // private fields
 }
+pub fn CellWriter::add_columns(Self, Sheet, ColumnInfo) -> Result[Unit, ModelError]
 pub fn CellWriter::apply(Self, BookEdit, Rewrites, reach? : MoveReach) -> Result[EditReport, ModelError]
+pub fn CellWriter::apply_line_edit(Self, String, LineEdit, (String, String, Int32, Int32) -> String?, shift? : (String, Int32, Int32) -> String?) -> Result[LineEditReport, ModelError]
+pub fn CellWriter::apply_move(Self, RangeMove, MoveRewrite, reach? : MoveReach) -> Result[MoveReport, ModelError]
+pub fn CellWriter::apply_row_order(Self, RowOrder, (String, String, Int32, Int32) -> String?) -> Result[RowOrderReport, ModelError]
+pub fn CellWriter::apply_sheet_edit(Self, SheetEdit, (String, String, Int32, Int32) -> String?) -> Result[SheetEditReport, ModelError]
 pub fn CellWriter::apply_with_undo(Self, BookEdit, Rewrites, reach? : MoveReach) -> Result[(EditReport, Restorable?), ModelError]
+pub fn CellWriter::delete_lines(Self, String, LineEdit, (String, String, Int32, Int32) -> String?, shift? : (String, Int32, Int32) -> String?) -> Result[(LineEditReport, DeletedLines?), ModelError]
 pub fn CellWriter::fill_calculated_rows(Self, String, LineEdit, (String, Int32, Int32) -> String?) -> Result[Array[CellRef], ModelError]
+pub fn CellWriter::move_with_undo(Self, RangeMove, MoveRewrite, reach? : MoveReach) -> Result[(MoveReport, MovedRange), ModelError]
 pub fn CellWriter::remove(Self, Sheet, CellRef) -> Unit
+pub fn CellWriter::rename_sheet(Self, Int32, String) -> Result[Unit, ModelError]
 pub fn CellWriter::rename_table_column(Self, String, String, String, ColumnRewrite) -> Result[Array[(String, CellRef)], ModelError]
 pub fn CellWriter::set(Self, Sheet, CellRef, Cell) -> Result[Unit, ModelError]
 pub fn CellWriter::set_auto_filter(Self, Sheet, AutoFilter?) -> Result[Unit, ModelError]
 pub fn CellWriter::set_column_hidden(Self, Sheet, Int32, Int32, Bool) -> Result[Unit, ModelError]
 pub fn CellWriter::set_row_hidden(Self, Sheet, Int32, Int32, Bool) -> Result[Unit, ModelError]
+pub fn CellWriter::set_row_info(Self, Sheet, Int32, RowInfo?) -> Result[Unit, ModelError]
 pub fn CellWriter::undo(Self, Restorable, Rewrites, reach? : MoveReach) -> Result[(EditReport, Array[NotRestored]), ModelError]
+pub fn CellWriter::undo_delete(Self, DeletedLines, (String, String, Int32, Int32) -> String?, shift? : (String, Int32, Int32) -> String?) -> Result[(LineEditReport, Array[NotRestored]), ModelError]
+pub fn CellWriter::undo_move(Self, MovedRange, MoveRewrite, reach? : MoveReach) -> Result[(MoveReport, Array[NotRestored]), ModelError]
 pub fn CellWriter::write_table_header(Self, Sheet, CellRef, Cell) -> Result[(Cell, ColumnRename?), ModelError]
 
 #derive(Eq, @debug.Debug)
@@ -919,11 +930,9 @@ pub fn RowWriter::set_blank(Self, Int32, Int32) -> Result[Unit, ModelError]
 pub struct Sheet {
   // private fields
 }
-pub fn Sheet::add_columns(Self, ColumnInfo) -> Result[Unit, ModelError]
 pub fn Sheet::add_conditional_format(Self, ConditionalFormat) -> Result[Unit, ModelError]
 pub fn Sheet::add_merge(Self, Range) -> Result[Unit, ModelError]
 pub fn Sheet::add_validation(Self, DataValidation) -> Result[Unit, ModelError]
-pub fn Sheet::apply_line_edit(Self, String, LineEdit, (String, String, Int32, Int32) -> String?, shift? : (String, Int32, Int32) -> String?) -> Result[Unit, ModelError]
 pub fn Sheet::auto_filter(Self) -> AutoFilter?
 pub fn Sheet::blank(Self, Int32) -> Cell
 pub fn Sheet::cell_count(Self) -> Int32
@@ -953,29 +962,21 @@ pub fn Sheet::new(String) -> Self
 pub fn Sheet::next_cf_priority(Self) -> Int32
 pub fn Sheet::put_cf_rule(Self, Int32?, CfEntry) -> Result[CfEntry?, ModelError]
 pub fn Sheet::put_validation(Self, Int32?, DataValidation) -> Result[DataValidation?, ModelError]
-pub fn Sheet::remove(Self, CellRef) -> Unit
 pub fn Sheet::remove_cf_rule(Self, Int32) -> Result[CfEntry, ModelError]
 pub fn Sheet::remove_merge(Self, Range) -> Unit
 pub fn Sheet::remove_validation(Self, Int32) -> Result[DataValidation, ModelError]
-pub fn Sheet::rewrite_formulas(Self, (String, String, Int32, Int32) -> String?) -> Result[Array[CellRef], ModelError]
 pub fn Sheet::row_cells(Self, Int32) -> Array[(Int32, Cell)]
 pub fn Sheet::row_height(Self, Int32) -> Double
 pub fn Sheet::row_height_kind(Self, Int32) -> RowHeight?
 pub fn Sheet::row_hidden(Self, Int32) -> Bool
 pub fn Sheet::row_info(Self, Int32) -> RowInfo?
-pub fn Sheet::row_writer(Self, Int32) -> RowWriter
 pub fn Sheet::rows_with_info(Self) -> Array[(Int32, RowInfo)]
-pub fn Sheet::set(Self, CellRef, Cell) -> Result[Unit, ModelError]
-pub fn Sheet::set_auto_filter(Self, AutoFilter?) -> Result[Unit, ModelError]
-pub fn Sheet::set_column_hidden(Self, Int32, Int32, Bool) -> Result[Unit, ModelError]
 pub fn Sheet::set_column_width(Self, Int32, Int32, Double?) -> Result[Unit, ModelError]
 pub fn Sheet::set_default_col_width(Self, Double?) -> Unit
 pub fn Sheet::set_default_row_height(Self, Double) -> Unit
 pub fn Sheet::set_freeze(Self, Freeze?) -> Result[Unit, ModelError]
 pub fn Sheet::set_kind(Self, SheetKind) -> Unit
 pub fn Sheet::set_row_height(Self, Int32, Int32, RowHeight?) -> Result[Unit, ModelError]
-pub fn Sheet::set_row_hidden(Self, Int32, Int32, Bool) -> Result[Unit, ModelError]
-pub fn Sheet::set_row_info(Self, Int32, RowInfo?) -> Result[Unit, ModelError]
 pub fn Sheet::set_style(Self, CellRef, Int32) -> Result[Unit, ModelError]
 pub fn Sheet::set_visibility(Self, SheetVisibility) -> Unit
 pub fn Sheet::shrink_to_fit(Self) -> Unit
@@ -985,11 +986,11 @@ pub fn Sheet::used_range(Self) -> Range?
 pub fn Sheet::validation_at(Self, CellRef) -> DataValidation?
 pub fn Sheet::validations(Self) -> Array[DataValidation]
 pub fn Sheet::visibility(Self) -> SheetVisibility
-pub fn Sheet::write_table_header(Self, CellRef, Cell) -> Result[(Cell, ColumnRename?), ModelError]
 
 pub struct SheetDraft {
   // private fields
 }
+pub fn SheetDraft::add_columns(Self, ColumnInfo) -> Result[Unit, ModelError]
 pub fn SheetDraft::apply_line_edit(Self, String, LineEdit, (String, String, Int32, Int32) -> String?, shift? : (String, Int32, Int32) -> String?) -> Result[Unit, ModelError]
 pub fn SheetDraft::new(String) -> Self
 pub fn SheetDraft::remove(Self, CellRef) -> Unit
@@ -999,6 +1000,7 @@ pub fn SheetDraft::set(Self, CellRef, Cell) -> Result[Unit, ModelError]
 pub fn SheetDraft::set_auto_filter(Self, AutoFilter?) -> Result[Unit, ModelError]
 pub fn SheetDraft::set_column_hidden(Self, Int32, Int32, Bool) -> Result[Unit, ModelError]
 pub fn SheetDraft::set_row_hidden(Self, Int32, Int32, Bool) -> Result[Unit, ModelError]
+pub fn SheetDraft::set_row_info(Self, Int32, RowInfo?) -> Result[Unit, ModelError]
 pub fn SheetDraft::sheet(Self) -> Sheet
 
 #derive(Eq, @debug.Debug)
@@ -1185,35 +1187,24 @@ pub struct Workbook {
   // private fields
 }
 pub fn Workbook::add_defined_name(Self, DefinedName) -> Result[Unit, ModelError]
-pub fn Workbook::add_draft(Self, SheetDraft) -> Result[Sheet, ModelError]
 pub fn Workbook::add_external(Self, ExternalBook?) -> Unit
-pub fn Workbook::add_sheet(Self, Sheet) -> Result[Int32, ModelError]
+pub fn Workbook::add_sheet(Self, SheetDraft) -> Result[Sheet, ModelError]
 pub fn Workbook::add_table(Self, String, Table) -> Result[Unit, ModelError]
-pub fn Workbook::apply(Self, BookEdit, Rewrites, reach? : MoveReach) -> Result[EditReport, ModelError]
-pub fn Workbook::apply_line_edit(Self, String, LineEdit, (String, String, Int32, Int32) -> String?, shift? : (String, Int32, Int32) -> String?) -> Result[LineEditReport, ModelError]
-pub fn Workbook::apply_move(Self, RangeMove, MoveRewrite, reach? : MoveReach) -> Result[MoveReport, ModelError]
-pub fn Workbook::apply_row_order(Self, RowOrder, (String, String, Int32, Int32) -> String?) -> Result[RowOrderReport, ModelError]
-pub fn Workbook::apply_sheet_edit(Self, SheetEdit, (String, String, Int32, Int32) -> String?) -> Result[SheetEditReport, ModelError]
-pub fn Workbook::apply_with_undo(Self, BookEdit, Rewrites, reach? : MoveReach) -> Result[(EditReport, Restorable?), ModelError]
 pub fn Workbook::check_column_deletes(Self, String, LineEdit, (String, String) -> ColumnRewrite) -> Result[Unit, ModelError]
 pub fn Workbook::claim_writer(Self) -> CellWriter
 pub fn Workbook::date_system(Self) -> DateSystem
 pub fn Workbook::defined_names(Self) -> Array[DefinedName]
-pub fn Workbook::delete_lines(Self, String, LineEdit, (String, String, Int32, Int32) -> String?, shift? : (String, Int32, Int32) -> String?) -> Result[(LineEditReport, DeletedLines?), ModelError]
 pub fn Workbook::display(Self, Sheet, CellRef) -> Result[Display, NumFmtError]
 pub fn Workbook::display_value(Self, Int32, Value) -> Result[Display, NumFmtError]
 pub fn Workbook::external(Self, Int32) -> ExternalBook?
-pub fn Workbook::fill_calculated_rows(Self, String, LineEdit, (String, Int32, Int32) -> String?) -> Result[Array[CellRef], ModelError]
 pub fn Workbook::filter_hidden_rows(Self, Sheet, AutoFilter) -> Array[(Int32, Bool)]
 pub fn Workbook::find_table(Self, String) -> SheetTable?
 pub fn Workbook::history(Self) -> Array[BookEdit]
 pub fn Workbook::line_edits(Self) -> Array[(String, LineEdit)]
-pub fn Workbook::move_with_undo(Self, RangeMove, MoveRewrite, reach? : MoveReach) -> Result[(MoveReport, MovedRange), ModelError]
 pub fn Workbook::new() -> Self
 pub fn Workbook::range_moves(Self) -> Int32
-pub fn Workbook::rename_sheet(Self, Int32, String) -> Result[Unit, ModelError]
-pub fn Workbook::rename_table_column(Self, String, String, String, ColumnRewrite) -> Result[Array[(String, CellRef)], ModelError]
 pub fn Workbook::set_date_system(Self, DateSystem) -> Unit
+pub fn Workbook::setup_writer(Self) -> CellWriter
 pub fn Workbook::sheet(Self, String) -> Sheet?
 pub fn Workbook::sheet_at(Self, Int32) -> Sheet?
 pub fn Workbook::sheet_count(Self) -> Int32
@@ -1223,9 +1214,6 @@ pub fn Workbook::sheets(Self) -> Array[Sheet]
 pub fn Workbook::table_at(Self, String, CellRef) -> SheetTable?
 pub fn Workbook::table_for(Self, String?, String, CellRef) -> SheetTable?
 pub fn Workbook::to_1900_serial(Self, Double) -> Double
-pub fn Workbook::undo(Self, Restorable, Rewrites, reach? : MoveReach) -> Result[(EditReport, Array[NotRestored]), ModelError]
-pub fn Workbook::undo_delete(Self, DeletedLines, (String, String, Int32, Int32) -> String?, shift? : (String, Int32, Int32) -> String?) -> Result[(LineEditReport, Array[NotRestored]), ModelError]
-pub fn Workbook::undo_move(Self, MovedRange, MoveRewrite, reach? : MoveReach) -> Result[(MoveReport, Array[NotRestored]), ModelError]
 
 // Type aliases
 pub type FormulaRewrite = (String, String, Int32, Int32) -> String?
