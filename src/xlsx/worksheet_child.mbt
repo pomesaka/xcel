@@ -392,3 +392,53 @@ fn WorksheetChild::replay(
     _ => raise fail(part, "<\{c.name}> \{NO_REWRITE}")
   }
 }
+
+///|
+/// モデルの差分から書き直す子（列、オートフィルター、結合、条件付き書式、入力規則）の編集を all に積む。orig は当て直した
+/// 後の開いたときのシート、cur は今のシート。無い子を足す位置が同じになると積んだ順に書く（sort_edits）ので、
+/// CT_Worksheet の順（worksheet_children の順）に積む。
+fn model_rewrites(
+  part : String,
+  layout : SheetSource,
+  all : Array[TextEdit],
+  orig : @core.Sheet,
+  cur : @core.Sheet,
+) -> Unit raise XlsxError {
+  for p in worksheet_children {
+    match p.1 {
+      Cols =>
+        if orig.columns() != cur.columns() {
+          cols_rewrite(part, layout, all, cur.columns())
+        }
+      AutoFilter =>
+        if orig.auto_filter() != cur.auto_filter() {
+          auto_filter_rewrite(part, layout, all, cur.auto_filter())
+        }
+      MergeCells =>
+        if orig.merges() != cur.merges() {
+          merges_rewrite(part, layout, all, cur.merges())
+        }
+      ConditionalFormatting =>
+        if orig.conditional_formats() != cur.conditional_formats() {
+          cf_rewrite(
+            part,
+            layout,
+            all,
+            orig.conditional_formats(),
+            cur.conditional_formats(),
+          )
+        }
+      DataValidations =>
+        if orig.validations() != cur.validations() {
+          validations_rewrite(
+            part,
+            layout,
+            all,
+            orig.validations(),
+            cur.validations(),
+          )
+        }
+      _ => ()
+    }
+  }
+}

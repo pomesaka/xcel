@@ -220,35 +220,7 @@ fn save_sheet(
     all.append(part_edits(archive, part, layout, orig, before, edits, moves))
   }
   check_sheet_unchanged(part, orig, cur)
-  if orig.columns() != cur.columns() {
-    cols_rewrite(part, layout, all, cur.columns())
-  }
-  // 無い子を足す位置が同じになると、積んだ順に書く（sort_edits）。この 4 つの呼び出しは CT_Worksheet の順
-  // （autoFilter、mergeCells、conditionalFormatting、dataValidations）に並べる
-  if orig.auto_filter() != cur.auto_filter() {
-    auto_filter_rewrite(part, layout, all, cur.auto_filter())
-  }
-  if orig.merges() != cur.merges() {
-    merges_rewrite(part, layout, all, cur.merges())
-  }
-  if orig.conditional_formats() != cur.conditional_formats() {
-    cf_rewrite(
-      part,
-      layout,
-      all,
-      orig.conditional_formats(),
-      cur.conditional_formats(),
-    )
-  }
-  if orig.validations() != cur.validations() {
-    validations_rewrite(
-      part,
-      layout,
-      all,
-      orig.validations(),
-      cur.validations(),
-    )
-  }
+  model_rewrites(part, layout, all, orig, cur)
   let removed = if moves.is_empty() { [] } else { move_rows(layout, moves) }
   layout.col_moves.append(col_moves)
   let plan = shared_plan(part, layout, shared, base, cur, moves)
