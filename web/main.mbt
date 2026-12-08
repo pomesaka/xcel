@@ -122,8 +122,18 @@ priv struct Tabs {
   all_sheets : Array[String]
   /// タブを取り直した後に開くシート（足したシート、今のシートが消えたときの隣）。
   mut open_after_tabs : String?
-  /// タブで選んでいるシート。開く途中は、まだ app.sheet でなくこちらだけが新しいシートを指す。
+  /// 今のシート。表示しているシートか、開く途中ならその開こうとしているシート。開く途中と名前の変更の直後は、
+  /// app.sheet の名前がまだ古いので、形を取り直してよいかはこちらで決める（SheetOpen::begin_reload）。
+  /// 開くのに失敗したら、表示しているシートに戻す（Tabs::open_failed）。
+  /// 返事を待つ間に別のシートへ移ったかは、表示しているシートの名前で見る（App::still_open）
   mut tab : String
+}
+
+///|
+/// シートを開くのに失敗した。今のシートを、表示しているシート（shown。まだ無ければ空）に戻す。
+/// 戻さないと、開けなかったシートを今のシートとして指し続け、表示しているシートの形を取り直せなくなる。
+fn Tabs::open_failed(self : Tabs, shown : String?) -> Unit {
+  self.tab = shown.unwrap_or("")
 }
 
 ///|
@@ -165,6 +175,37 @@ fn SheetOpen::mark(self : SheetOpen, sheet : String) -> OpenMark {
 /// 控えを取ったときと同じシートを、開き直さずに開いたままか。now は今開いているシートの名前（無ければ None）。
 fn SheetOpen::still(self : SheetOpen, m : OpenMark, now : String?) -> Bool {
   self.seq == m.seq && now == Some(m.sheet)
+}
+
+///|
+/// 形を取り直す控え（SheetOpen::begin_reload）。返事が届いたときに SheetOpen::reload_landed で、待つ間に別のシートを
+/// 開いたか、今のシートの名前が変わったか、後からもう一度取り直したかを見分ける。
+priv struct ReloadMark {
+  open : OpenMark
+  layout : Int32
+}
+
+///|
+/// シート name の形を取り直し始める。今のシート（now。開く途中なら開こうとしているシート）が name でなければ None で、
+/// 取り直さない（返事の後に、送ったときのシートの形で今のシートを置き換えないため。name のシートは開くときに形を取る）。
+fn SheetOpen::begin_reload(
+  self : SheetOpen,
+  name : String,
+  now : String,
+) -> ReloadMark? {
+  guard name == now else { return None }
+  self.layout_seq += 1
+  Some({ open: self.mark(name), layout: self.layout_seq, })
+}
+
+///|
+/// 控え m の形の返事を、今のシート（now）に入れてよいか。
+fn SheetOpen::reload_landed(
+  self : SheetOpen,
+  m : ReloadMark,
+  now : String,
+) -> Bool {
+  self.still(m.open, Some(now)) && m.layout == self.layout_seq
 }
 
 ///|
@@ -1288,7 +1329,8 @@ fn show_range_address(app : App) -> Unit {
 }
 
 ///|
-/// 開いているシートの形を取り直す。作り直した SheetView は塊を持たないので、次に描くときに見える塊を取り直す。
+/// 開いているシートの形を取り直す。name が今のシートでなければ何もしない（SheetOpen::begin_reload）。
+/// 作り直した SheetView は塊を持たないので、次に描くときに見える塊を取り直す。
 /// 選んでいるセル、スクロール、編集はそのまま残す。after は形を入れた後、番地の欄を出し直す前に呼ぶ。
 /// 書いたセルで値のある範囲が広がり、格子の端が近づいたとき、行と列の編集の後、つなぎ直した後に使う。
 fn reload_layout(
@@ -1296,14 +1338,11 @@ fn reload_layout(
   name : String,
   after? : (App, SheetView) -> Unit,
 ) -> Unit {
-  let seq = app.open.seq
-  app.open.layout_seq += 1
-  let lseq = app.open.layout_seq
+  // 送ったときのシートを返事の後に今のシートと比べずに呼ぶ所（断られた送りの後など）があるので、ここで確かめる
+  guard app.open.begin_reload(name, app.tabs.tab) is Some(mark) else { return }
   fetch_text(@view.Route::Sheet, [("name", name)], app.token, fn(status, body) {
-    // 取っている間にほかのシートを開いたか、後からもう一度取り直していたら捨てる
-    if seq != app.open.seq || lseq != app.open.layout_seq {
-      return
-    }
+    // 取っている間にほかのシートを開いたか、名前が変わったか、後からもう一度取り直していたら捨てる
+    guard app.open.reload_landed(mark, app.tabs.tab) else { return }
     let parsed = if status == 200 {
       Some(@json.parse(body)) catch {
         _ => None
@@ -1342,6 +1381,19 @@ fn refit_selection(app : App, sv : SheetView) -> Unit {
 }
 
 ///|
+/// シートを開くのに失敗した。帯に msg を出し、タブと URL を表示しているシートに戻す（Tabs::open_failed）。
+fn open_failed(app : App, msg : String) -> Unit {
+  app.select_after_open = None
+  let shown = app.sheet.map(sv => sv.name)
+  app.tabs.open_failed(shown)
+  show_tabs(app)
+  if shown is Some(name) {
+    set_hash_param("s", name)
+  }
+  load_failed(app, msg)
+}
+
+///|
 /// タブの i 番目のシートを開く。
 fn open_sheet(app : App, i : Int32) -> Unit {
   guard app.tabs.names.get(i) is Some(name) else { return }
@@ -1359,8 +1411,7 @@ fn open_sheet(app : App, i : Int32) -> Unit {
       return
     }
     if status != 200 {
-      app.select_after_open = None
-      load_failed(
+      open_failed(
         app,
         "シートを読めない（\{status}）。xcel-serve が動いているかを確かめて、タブを押し直す",
       )
@@ -1368,8 +1419,7 @@ fn open_sheet(app : App, i : Int32) -> Unit {
     }
     let j = @json.parse(body) catch {
       _ => {
-        app.select_after_open = None
-        load_failed(
+        open_failed(
           app, "シートの形を読めない。xcel-serve と画面を同じ版でビルドし直す",
         )
         return
