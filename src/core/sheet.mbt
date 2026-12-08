@@ -764,7 +764,6 @@ fn Sheet::restyle(self : Sheet, at : CellRef, style : Int32) -> Unit {
 ///|
 /// 書式の番号を、(番地, 番号) の順に替える（Sheet::set_style と同じ決まり）。先に全部の番地を確かめ、1 つでも
 /// シートの外なら何も替えずに断る。
-/// FIXME: サーバーの書式の口（cmd/xcel-serve/format.mbt）の、セルごとの set_style と abort をこれに移す
 pub fn Sheet::set_styles(
   self : Sheet,
   changes : Array[(CellRef, StyleId)],
@@ -1349,7 +1348,6 @@ pub(all) enum SizeChange {
 
 ///|
 /// changes を順に当てる。先に全部の範囲を確かめ、1 つでもシートの外なら何も替えずに断る。
-/// FIXME: サーバーの大きさの口（cmd/xcel-serve/size.mbt）の、範囲ごとの書き込みと abort をこれに移す
 pub fn Sheet::set_sizes(
   self : Sheet,
   changes : Array[SizeChange],

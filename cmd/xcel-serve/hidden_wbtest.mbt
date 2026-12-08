@@ -98,6 +98,11 @@ test "POST /api/rows/hidden: 元に戻すは、書いた後にほかで見せた
   let s = write_state()
   let e = Edits::new()
   let z = s.book.sheet("Zeta").unwrap()
+  // H9 は 1 から 4 行目の見えている値を足す。元に戻すが見せる 2 つの範囲の両方を読む
+  send(
+    s, e, "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"A2\",\"value\":2},{\"at\":\"A3\",\"value\":4},{\"at\":\"A4\",\"value\":8},{\"at\":\"H9\",\"formula\":\"SUBTOTAL(109,A1:A4)\"}]}",
+  )
+  |> ignore
   let (_, reply, _) = parts_of(
     handle_hidden(
       s,
@@ -118,6 +123,8 @@ test "POST /api/rows/hidden: 元に戻すは、書いた後にほかで見せた
   assert_eq(status, 200)
   assert_eq([1, 2, 3].map(r => z.row_hidden(r)), [false, false, false])
   assert_eq(get(undo, "skipped"), [{ "at": 2, "count": 1, "hidden": false }])
+  // 2 つの範囲を 1 回で計算し直すので、H9 は 1 度だけ数える
+  assert_eq((shown(s, "Zeta", "H9"), get(undo, "changed")), ("15", 1))
   assert_eq(get(undo, "before"), [
     { "at": 1, "count": 1, "hidden": true, "expect": false },
     { "at": 3, "count": 1, "hidden": true, "expect": false },

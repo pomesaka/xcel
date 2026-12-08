@@ -3,7 +3,7 @@
 /// 返事は `{"version", "sheet", "axis": "rows"|"cols", "at", "count", "hidden", "before": [{"at", "count", "hidden"}],
 /// "skipped": [{"at", "count", "hidden"}], "changed": 値の変わったセルの数, "circular"}`。before は替える前の隠れを、
 /// 同じ値が続く行か列ごとにまとめたもの。項目の expect は書いた後の隠れ。元に戻すは、これを 1 つずつ送る。
-/// 本文の expect と今の隠れが違う行か列は書かず、skipped に今の隠れを返す（元に戻すが、後からほかで変えた隠れを上書きしない）。行を隠すか見せると、SUBTOTAL と AGGREGATE を計算し直す（Calc::set_hidden）。
+/// 本文の expect と今の隠れが違う行か列は書かず、skipped に今の隠れを返す（元に戻すが、後からほかで変えた隠れを上書きしない）。行を隠すか見せると、SUBTOTAL と AGGREGATE を計算し直す（Calc::set_hidden_spans。範囲がいくつあっても 1 回だけ計算し、changed は値の変わったセルを 1 度だけ数える）。
 /// 人の変更の記録（changes）には入れない（大きさと同じ）。断るとき（4xx）は何も変えない。
 fn handle_hidden(
   state : State,
@@ -32,24 +32,21 @@ fn handle_hidden(
     .iter()
     .flat_map(t => runs_of(t.0, t.1, hidden_of).iter())
     .collect()
-  let mut values_changed = 0
-  let mut changed = false
-  for t in targets {
-    if runs_of(t.0, t.1, hidden_of).iter().all(b => b.2 == req.hidden) {
-      continue
+  // 隠れの変わる範囲だけを、まとめて当てる。1 つでもシートの外なら、何も変えずに断る
+  let spans = targets.filter(t => {
+    !runs_of(t.0, t.1, hidden_of).iter().all(b => b.2 == req.hidden)
+  })
+  let changed = !spans.is_empty()
+  let values_changed = if changed {
+    match state.calc.set_hidden_spans(sheet.name(), axis, spans, req.hidden) {
+      Ok(report) => {
+        state.note_stale(report)
+        report.changed.length()
+      }
+      Err(e) => return Err(refused_of_calc(e))
     }
-    // 範囲は parse_hidden_body がシートの中と確かめたので、断られたらサーバーの誤り
-    let report = match
-      state.calc.set_hidden(sheet.name(), axis, t.0, t.1, req.hidden) {
-      Ok(r) => r
-      Err(e) =>
-        abort(
-          "隠れの範囲が断られた: \{t.0}..\{t.1}: \{@debug.to_string(e)}",
-        )
-    }
-    state.note_stale(report)
-    values_changed += report.changed.length()
-    changed = true
+  } else {
+    0
   }
   let bumped = edits.version.bump_if(fresh, changed)
   let reply : Json = {

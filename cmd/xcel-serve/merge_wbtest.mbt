@@ -55,6 +55,8 @@ test "POST /api/merge: 誤った要求と、塞がれた範囲は断り、何も
       Json::null(),
     ),
     (Merge, "{\"sheet\":\"Zeta\",\"range\":\"E1:F2\"}", 409, Json::null()),
+    // 既にある結合と重なり、中身にも塞がれるなら、先に重なりで断る（blocking は無い）
+    (Merge, "{\"sheet\":\"Zeta\",\"range\":\"A1:F1\"}", 409, Json::null()),
     (Merge, "{\"sheet\":\"Zeta\",\"range\":\"A1:B1\"}", 409, ["B1"]),
     (Merge, "{\"sheet\":\"Zeta\",\"range\":\"B2:C3\"}", 409, ["C1"]),
     (Merge, "{\"sheet\":\"Zeta\",\"range\":\"C1:D1\"}", 409, ["C1"]),

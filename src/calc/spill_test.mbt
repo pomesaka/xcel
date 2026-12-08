@@ -636,8 +636,11 @@ test "Calc::merge: こぼした範囲か左上でないセルの中身に掛か�
     ("E1:F2", Filled, ["F1", "F2"]),
   ]
   calc.merge("Sheet1", @core.Range::parse("A5:B5").unwrap()).unwrap() |> ignore
-  // 既にある結合と重なり、中身にも塞がれるなら MergeBlocked
-  cases.push(("B3:C5", ArrayFormula, ["C1"]))
+  // 既にある結合と重なり、中身にも塞がれるなら、先に重なりで断る
+  assert_true(
+    calc.merge("Sheet1", @core.Range::parse("B3:C5").unwrap())
+    is Err(Model(OverlappingMerge(_, _))),
+  )
   for c in cases {
     match calc.merge("Sheet1", @core.Range::parse(c.0).unwrap()) {
       Err(MergeBlocked(b)) =>

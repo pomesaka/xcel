@@ -122,8 +122,8 @@ fn apply_validation(
         Ok(v) => reply["before"] = @view.validation_json(v, i, ev=ev())
         Err(r) => return Err(r)
       }
-      guard sheet.remove_validation(i) is Ok(_) else {
-        abort("確かめた入力規則を消せない: \{i}")
+      if sheet.remove_validation(i) is Err(e) {
+        return Err(refused_of_model(e))
       }
       return Ok((reply, true))
     }
@@ -202,8 +202,9 @@ fn apply_cf(
       if find(p) is Err(r) {
         return Err(r)
       }
-      guard sheet.remove_cf_rule(p) is Ok(e) else {
-        abort("確かめた条件付き書式の規則を消せない: \{p}")
+      let e = match sheet.remove_cf_rule(p) {
+        Ok(e) => e
+        Err(e) => return Err(refused_of_model(e))
       }
       reply["before"] = @view.cf_rule_json(e, styles)
       return Ok((reply, true))

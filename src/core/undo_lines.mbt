@@ -25,6 +25,15 @@ struct DeletedLines {
   /// 定義された名前の（前、後）。削除で変わったときだけ
   names : (Array[DefinedName], Array[DefinedName])?
   formulas : Array[RewrittenFormula]
+  /// この削除を記録した位置（Workbook::line_edits の何番目か）。保存した後の削除か（サーバーの saved_line_edits と比べる）を
+  /// 決めるのに読む
+  line_index : Int32
+}
+
+///|
+/// この削除を記録した位置（Workbook::line_edits の何番目か）。
+pub fn DeletedLines::line_index(self : DeletedLines) -> Int32 {
+  self.line_index
 }
 
 ///|
@@ -137,6 +146,8 @@ fn Workbook::delete_with_undo(
       })
   }
   let before = self.sheets.map(s => s.layout())
+  // 行の編集の計画は Noop を返さない（plan_line_edit は Planned でなく EditPlan を返す）ので、当てると commit が記録に 1 件だけ足す。当てる前の数がこの削除の位置になる
+  let line_index = self.line_edits().length()
   let report = match self.apply(Lines(sheet, edit), rw) {
     Ok(r) => r
     Err(e) => return Err(e)
@@ -155,7 +166,12 @@ fn Workbook::delete_with_undo(
     Changed(before~, after~) => Some((before, after))
     Same => None
   }
-  Ok((report, { sheet: target.name, edit, lines, layouts, names, formulas, }))
+  Ok(
+    (
+      report,
+      { sheet: target.name, edit, lines, layouts, names, formulas, line_index, },
+    ),
+  )
 }
 
 ///|

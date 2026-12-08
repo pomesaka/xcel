@@ -84,6 +84,7 @@ fn handle_size(
     .iter()
     .any(p => p.before.iter().any(b => b.2 != want(p.span)))
   if changed {
+    let sizes : Array[@core.SizeChange] = []
     for p in plans {
       let sp = p.span
       let height : @core.RowHeight? = match want(sp) {
@@ -92,15 +93,17 @@ fn handle_size(
         (None, _) => None
       }
       for t in p.targets {
-        // 範囲は parse_size_body がシートの中と確かめたので、断られたらサーバーの誤り
-        let r = match axis {
-          Rows => sheet.set_row_height(t.0, t.1, height)
-          Cols => sheet.set_column_width(t.0, t.1, sp.size)
-        }
-        guard r is Ok(_) else {
-          abort("大きさの範囲が断られた: \{t.0}..\{t.1}")
-        }
+        sizes.push(
+          match axis {
+            Rows => RowHeight(first=t.0, last=t.1, height~)
+            Cols => ColumnWidth(min=t.0, max=t.1, width=sp.size)
+          },
+        )
       }
+    }
+    // 1 つでもシートの外なら、何も替えずに断る
+    if sheet.set_sizes(sizes) is Err(e) {
+      return Err(refused_of_model(e))
     }
   }
   let bumped = edits.version.bump_if(fresh, changed)
