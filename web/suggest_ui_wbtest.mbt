@@ -55,42 +55,33 @@ test "suggest_json: 選んだ候補が入るように 8 件ずつ見せ、候補
 }
 
 ///|
-test "next_suggest: Esc の後は出さず、同じ一覧なら選んだ番号を残し、違えば先頭" {
+test "SuggestView::refresh: Esc の後は出さず、同じ一覧なら選んだ番号を残し、違えば先頭" {
   let prev : Suggest = { start: 1, names: ["ROUND", "ROW"], active: 1, }
-  // (名前, 前, hidden, 今の候補, 期待)
-  let cases : Array[(String, Suggest?, Bool, (Int32, Array[String])?, Suggest?)] = [
+  // (名前, 前, 今の候補, 期待)
+  let cases : Array[(String, SuggestView, (Int32, Array[String])?, SuggestView)] = [
     (
       "同じ一覧なら選んだ番号を残す",
-      Some(prev),
-      false,
+      Shown(prev),
       Some((1, ["ROUND", "ROW"])),
-      Some({ start: 1, names: ["ROUND", "ROW"], active: 1, }),
+      Shown({ start: 1, names: ["ROUND", "ROW"], active: 1, }),
     ),
     (
       "一覧が変われば先頭",
-      Some(prev),
-      false,
+      Shown(prev),
       Some((1, ["ROUND"])),
-      Some({ start: 1, names: ["ROUND"], active: 0, }),
+      Shown({ start: 1, names: ["ROUND"], active: 0, }),
     ),
     (
       "前が無ければ先頭",
-      None,
-      false,
+      Off,
       Some((4, ["SUM"])),
-      Some({ start: 4, names: ["SUM"], active: 0, }),
+      Shown({ start: 4, names: ["SUM"], active: 0, }),
     ),
-    (
-      "Esc の後は出さない",
-      Some(prev),
-      true,
-      Some((1, ["ROUND", "ROW"])),
-      None,
-    ),
-    ("候補が無ければ出さない", Some(prev), false, None, None),
+    ("Esc の後は出さない", Hidden, Some((1, ["ROUND", "ROW"])), Hidden),
+    ("候補が無ければ出さない", Shown(prev), None, Off),
   ]
   for c in cases {
-    assert_eq(next_suggest(c.1, c.2, c.3), c.4, msg=c.0)
+    assert_eq(c.1.refresh(c.2), c.3, msg=c.0)
   }
 }
 

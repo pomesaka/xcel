@@ -86,7 +86,7 @@ fn EditClash::on_input(self : EditClash, typed : String) -> EditClash {
 /// 出ないので、衝突の札を見たかもここで決める（ほかの書き手の変更に合わせた書き換えは、これを通さない）。
 fn put_typed(app : App, text : String, caret : Int32) -> Unit {
   set_input_text_caret(text, caret)
-  app.clash = app.clash.map(c => c.on_input(text))
+  app.update_typing(t => t.text_changed(text))
 }
 
 ///|
@@ -188,28 +188,27 @@ fn entry_body(
 // FIXME: 拾うのは値の書き込み（event: change の written）だけ。ほかの書き手の範囲の移動、並べ替え、セルの挿入と削除で
 // 打っているセルの中身が替わっても札は出ず、確定はその中身を上書きする
 fn clash_on_change(app : App, data : Json) -> Unit {
-  guard app.is_editing() && app.sheet is Some(sv) else { return }
+  guard app.typing() is Some(t) && app.sheet is Some(sv) else { return }
   let next = EditClash::of_event(
-    app.clash,
+    t.clash,
     sv.name,
     app.sel.cursor,
     data,
     app.client,
     input_text_now(),
   )
-  if next != app.clash {
-    app.clash = next
+  if next != t.clash {
+    app.update_typing(t => t.clashed(next))
     show_clash(next)
   }
 }
 
 ///|
-/// 衝突の札を消す（編集を終えたとき）。打っている間は届いた change で打つ先の中身を取り直さない（main.mbt）ので、
-/// 衝突があれば、ほかの書き手が書いた今の中身を取り直す。取り直さないと、Esc の後の数式バーと F2 が古い中身のままで、
-/// 次の確定が expect 無しに上書きする。
-fn clear_clash(app : App) -> Unit {
-  if app.clash is Some(_) {
-    app.clash = None
+/// 衝突の札を消す（編集を終えたとき。clash は終えた編集が持っていた衝突）。打っている間は届いた change で打つ先の中身を
+/// 取り直さない（main.mbt）ので、衝突があれば、ほかの書き手が書いた今の中身を取り直す。取り直さないと、Esc の後の数式バーと
+/// F2 が古い中身のままで、次の確定が expect 無しに上書きする。
+fn clear_clash(app : App, clash : EditClash?) -> Unit {
+  if clash is Some(_) {
     show_clash(None)
     load_input(app)
   }
@@ -224,17 +223,19 @@ fn clash_refused_back(
   typed : String,
 ) -> Bool {
   // 確定の後にほかのセルで打ち始めていたら、その編集を奪わない（帯の断りの文だけが残る）
-  guard !app.is_editing() && resume_edit(app, clash.sheet, clash.at, typed) else {
+  let next = clash.refused(now)
+  guard resume_edit(app, clash.sheet, clash.at, typed, clash=Some(next)) else {
     return false
   }
-  let next = clash.refused(now)
-  app.clash = Some(next)
   show_clash(Some(next))
   true
 }
 
 ///|
 /// 衝突のあるセルの確定。typed は打った文（断られたら、この文のまま編集に戻る）。
+// derive はテストの assert_eq だけが使う（本体のビルドでは使わないと出る）
+#warnings("-unused_value")
+#derive(Eq, Debug)
 priv struct ClashCommit {
   clash : EditClash
   typed : String

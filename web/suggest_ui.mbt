@@ -22,31 +22,34 @@ const SUGGEST_ROWS : Int32 = 8
 ///|
 /// 今の文字と caret から候補を作り直す。前と同じ一覧なら選んでいる番号を残す。
 fn refresh_suggest(app : App, text : String, caret : Int32) -> Unit {
-  app.suggest = next_suggest(
-    app.suggest,
-    app.suggest_hidden,
-    @view.function_candidates(text, caret),
-  )
+  let found = @view.function_candidates(text, caret)
+  app.update_typing(t => t.suggested(t.suggest.refresh(found)))
 }
 
 ///|
-/// 前の候補 prev と、今の文字の候補 found（語の始まり, 名前）から、次に出す候補。hidden（Esc で閉じた後、次に打つまで）なら
-/// 出さない。前と同じ名前の一覧なら選んでいる番号を残し、違えば先頭を選ぶ。
-fn next_suggest(
-  prev : Suggest?,
-  hidden : Bool,
-  found : (Int32, Array[String])?,
-) -> Suggest? {
-  if hidden {
-    return None
+/// 出している候補。閉じているか、Esc で閉じた後なら None。
+fn SuggestView::shown(self : SuggestView) -> Suggest? {
+  match self {
+    Shown(s) => Some(s)
+    Off | Hidden => None
   }
-  found.map(c => {
-    let active = match prev {
-      Some(s) if s.names == c.1 => s.active
-      _ => 0
-    }
-    { start: c.0, names: c.1, active, }
-  })
+}
+
+///|
+/// 今の文字の候補 found（語の始まり, 名前）から、次に出す候補の面。Esc で閉じた後（Hidden）は、次に打つまで出さない。
+/// 前と同じ名前の一覧なら選んでいる番号を残し、違えば先頭を選ぶ。
+fn SuggestView::refresh(
+  self : SuggestView,
+  found : (Int32, Array[String])?,
+) -> SuggestView {
+  guard !(self is Hidden) && found is Some((start, names)) else {
+    return if self is Hidden { Hidden } else { Off }
+  }
+  let active = match self {
+    Shown(s) if s.names == names => s.active
+    _ => 0
+  }
+  Shown({ start, names, active, })
 }
 
 ///|
@@ -144,8 +147,7 @@ fn suggest_json(s : Suggest?, hint : Array[(String, Bool)]) -> Json {
 ///|
 /// 描くたびに、候補とヒントの面を今の文字と caret に合わせる。編集していなければ閉じる。
 fn paint_suggest(app : App) -> Unit {
-  if !app.is_editing() {
-    app.suggest = None
+  guard app.typing() is Some(t) else {
     show_suggest("null")
     return
   }
@@ -160,7 +162,7 @@ fn paint_suggest(app : App) -> Unit {
       }
     None => []
   }
-  show_suggest(suggest_json(app.suggest, hint).stringify())
+  show_suggest(suggest_json(t.suggest.shown(), hint).stringify())
 }
 
 ///|
@@ -168,18 +170,15 @@ fn paint_suggest(app : App) -> Unit {
 fn suggest_key(app : App, key : String) -> Bool {
   // 打った後、まだ描いていなければ一覧が古いので、今の文字で作り直してから受ける
   refresh_suggest(app, input_text_now(), input_caret())
-  guard app.suggest is Some(s) else { return false }
+  guard app.typing() is Some({ suggest: Shown(s), .. }) else { return false }
   match key {
-    "ArrowDown" => app.suggest = Some(s.step(1))
-    "ArrowUp" => app.suggest = Some(s.step(-1))
+    "ArrowDown" => app.update_typing(t => t.suggested(Shown(s.step(1))))
+    "ArrowUp" => app.update_typing(t => t.suggested(Shown(s.step(-1))))
     "Tab" => {
       accept_suggest(app, s.active)
       return true
     }
-    "Escape" => {
-      app.suggest = None
-      app.suggest_hidden = true
-    }
+    "Escape" => app.update_typing(t => t.suggested(Hidden))
     _ => return false
   }
   schedule(app)
@@ -189,10 +188,12 @@ fn suggest_key(app : App, key : String) -> Bool {
 ///|
 /// k 番目の候補で、打っている語を名前と `(` に置き換える。
 fn accept_suggest(app : App, k : Int32) -> Unit {
-  guard app.suggest is Some(s) && s.names.get(k) is Some(name) else { return }
+  guard app.typing() is Some({ suggest: Shown(s), .. }) &&
+    s.names.get(k) is Some(name) else {
+    return
+  }
   let (next, at) = replace_word(input_text_now(), s.start, input_caret(), name)
   put_typed(app, next, at)
-  app.suggest = None
-  app.point = None
+  app.update_typing(t => t.accepted())
   schedule(app)
 }
