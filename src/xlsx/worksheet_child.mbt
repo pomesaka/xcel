@@ -100,39 +100,51 @@ fn WorksheetChild::parse(name : StringView) -> WorksheetChild? {
 }
 
 ///|
-/// 行を動かすシートで残してよい子か。ほかの子（rowBreaks、ignoredErrors、protectedRanges、controls など）は
-/// セルの位置を持ち、ずらせないので断る。表、メモ、図（tableParts、legacyDrawing、drawing）は placed.mbt がずらす。
-fn WorksheetChild::movable(self : WorksheetChild) -> Bool {
+/// 子が行と列の編集でどう扱われるか。編集を受けられるかは、この表と、子ごとの条件の断り（WorksheetChild::check_lines）
+/// だけで決める。どの構成子の子も、check_lines が条件で断ることがある（データテーブル、式の閾値、拡張など）。
+/// FIXME: 次の commit で part_edits がこの表を読んで振り分ける形にし、警告を外すのをやめる
+#warnings("-unused_constructor")
+priv enum LineHandling {
+  /// 書き直さない。セルの位置を持つもの（列の改ページ、拡張）もある
+  Kept
+  /// lines.mbt の part_edits が部品の文字をずらして書き直す
+  Replayed
+  /// モデルから書く（セル、結合、使っている範囲）
+  FromModel
+  /// 関係の先の部品を placed.mbt がずらす（表、メモ、図）
+  Placed
+  /// セルの位置を持つのにずらせないので、行を動かすシートでは断る
+  Refused
+}
+
+///|
+fn WorksheetChild::lines(self : WorksheetChild) -> LineHandling {
   match self {
     SheetPr
-    | Dimension
-    | SheetViews
     | SheetFormatPr
-    | Cols
-    | SheetData
     | SheetCalcPr
     | SheetProtection
-    | AutoFilter
-    | SortState
-    | MergeCells
     | PhoneticPr
-    | ConditionalFormatting
-    | DataValidations
-    | Hyperlinks
     | PrintOptions
     | PageMargins
     | PageSetup
     | HeaderFooter
     | ColBreaks
     | Picture
-    | ExtLst
-    | TableParts
-    | LegacyDrawing
-    | Drawing => true
+    | ExtLst => Kept
+    SheetViews
+    | Cols
+    | AutoFilter
+    | SortState
+    | CustomSheetViews
+    | ConditionalFormatting
+    | DataValidations
+    | Hyperlinks => Replayed
+    Dimension | SheetData | MergeCells => FromModel
+    TableParts | LegacyDrawing | Drawing => Placed
     ProtectedRanges
     | Scenarios
     | DataConsolidate
-    | CustomSheetViews
     | RowBreaks
     | CustomProperties
     | CellWatches
@@ -142,8 +154,111 @@ fn WorksheetChild::movable(self : WorksheetChild) -> Bool {
     | DrawingHF
     | OleObjects
     | Controls
-    | WebPublishItems => false
+    | WebPublishItems => Refused
   }
+}
+
+///|
+/// 子 c（種類が self）が、行と列の編集を受けられなければ断る。moving は行を動かすシートか、cols は列全体を
+/// 動かすか、edited は行を動かすシートの名前（拡張がほかのシートを指すかを見る）。
+fn WorksheetChild::check_lines(
+  self : WorksheetChild,
+  part : String,
+  c : TopChild,
+  src : Src,
+  moving : Bool,
+  cols : Bool,
+  edited : Array[String],
+) -> Unit raise XlsxError {
+  if moving && self.lines() is Refused {
+    raise refuse_positions(part, c)
+  }
+  // 要るときだけ写す。sheetData は部品のほとんど（実際のブックで約 19MB）で、写すと保存の山がその分高くなる
+  let text = () => src.slice(c.span.start, c.span.end)
+  match self {
+    // 列の改ページは列の位置を持ち、ずらさない
+    ColBreaks if cols => raise refuse_columns(part, c)
+    // ユーザー設定のビューのオートフィルターの絞り込みは、列の番号（colId）を持つ。選んだセルと表示の左上
+    // （selection、pane の topLeftCell）はずらさないが、ずれても表示の位置が変わるだけで、ブックの中身は食い違わない。
+    // 改ページと並べ替えの状態を持てば断る
+    CustomSheetViews => {
+      let text = text()
+      if cols && text.contains("filterColumn") {
+        raise refuse_columns(part, c)
+      }
+      if moving && (text.contains("Breaks") || text.contains("sortState")) {
+        raise refuse_positions(part, c)
+      }
+    }
+    SheetData if moving && text().contains("dataTable") =>
+      raise fail(part, "a data table cannot be moved by a row or column edit")
+    ConditionalFormatting if moving && text().contains("type=\"formula\"") =>
+      raise fail(
+        part, "a formula threshold of a color scale, data bar or icon set cannot be moved by a row or column edit",
+      )
+    ExtLst => {
+      let text = text()
+      let refers = moving || edited.iter().any(n => mentions_sheet(text, n))
+      if refers && (text.contains("sqref") || text.contains("xm:f")) {
+        raise fail(
+          part, "the extension list (x14 rules or sparklines) holds cell positions that a row or column edit cannot move",
+        )
+      }
+    }
+    SheetPr
+    | Dimension
+    | SheetViews
+    | SheetFormatPr
+    | Cols
+    | SheetData
+    | SheetCalcPr
+    | SheetProtection
+    | ProtectedRanges
+    | Scenarios
+    | AutoFilter
+    | SortState
+    | DataConsolidate
+    | MergeCells
+    | PhoneticPr
+    | ConditionalFormatting
+    | DataValidations
+    | Hyperlinks
+    | PrintOptions
+    | PageMargins
+    | PageSetup
+    | HeaderFooter
+    | RowBreaks
+    | ColBreaks
+    | CustomProperties
+    | CellWatches
+    | IgnoredErrors
+    | SmartTags
+    | Drawing
+    | LegacyDrawing
+    | LegacyDrawingHF
+    | DrawingHF
+    | Picture
+    | OleObjects
+    | Controls
+    | WebPublishItems
+    | TableParts => ()
+  }
+}
+
+///|
+fn refuse_positions(part : String, c : TopChild) -> XlsxError {
+  fail(
+    part,
+    "<\{c.name}> holds cell positions that a row or column edit cannot move",
+  )
+}
+
+///|
+fn refuse_columns(part : String, c : TopChild) -> XlsxError {
+  fail(
+    part,
+    "<\{c.name}> holds column positions that a column edit cannot move",
+  )
 }
 
 ///|
