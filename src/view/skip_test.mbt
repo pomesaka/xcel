@@ -49,63 +49,26 @@ test "StyleSkip: 書式の番号を now に書き、読み戻す" {
 }
 
 ///|
-test "cell_skips_of_reply: 欄が無ければ空、読めない返事は空でなく失敗にする" {
-  // (行, 返事, 読めるか, 件数)
-  let cases : Array[(String, Json, Bool, Int32)] = [
-    ("欄が無い", { "version": 1 }, true, 0),
-    ("空", { "skipped": [] }, true, 0),
-    (
-      "1 件",
-      {
-        "skipped": [{ "at": "A1", "why": "changed", "now": { "value": null } }],
-      },
-      true,
-      1,
-    ),
-    ("返事でない", Json::null(), false, 0),
-    ("並びでない", { "skipped": {} }, false, 0),
-    (
-      "知らない理由",
-      { "skipped": [{ "at": "A1", "why": "x", "now": {} }] },
-      false,
-      0,
-    ),
-    (
-      "番地でない",
-      { "skipped": [{ "at": "?", "why": "changed", "now": {} }] },
-      false,
-      0,
-    ),
+test "CellSkip::of_json: 読めない項目は失敗にする" {
+  // (行, 項目)
+  let cases : Array[(String, Json)] = [
+    ("知らない理由", { "at": "A1", "why": "x", "now": {} }),
+    ("番地でない", { "at": "?", "why": "changed", "now": {} }),
     (
       "style_now が番号でない",
-      {
-        "skipped": [
-          {
-            "at": "A1",
-            "why": "changed",
-            "now": { "value": 1 },
-            "style_now": "x",
-          },
-        ],
-      },
-      false,
-      0,
+      { "at": "A1", "why": "changed", "now": { "value": 1 }, "style_now": "x" },
     ),
     (
       "書式の番号を中身として読まない",
-      { "skipped": [{ "at": "A1", "why": "changed", "now": 5 }] },
-      false,
-      0,
+      { "at": "A1", "why": "changed", "now": 5 },
+    ),
+    (
+      "結合の範囲が無い",
+      { "at": "A1", "why": "merged", "now": { "value": 1 } },
     ),
   ]
   for c in cases {
-    match @view.cell_skips_of_reply(c.1) {
-      Ok(list) => {
-        assert_true(c.2, msg=c.0)
-        assert_eq(list.length(), c.3, msg=c.0)
-      }
-      Err(_) => assert_false(c.2, msg=c.0)
-    }
+    assert_true(@view.CellSkip::of_json(c.1) is Err(_), msg=c.0)
   }
 }
 

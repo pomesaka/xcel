@@ -1,28 +1,9 @@
 ///|
-/// ほかの書き手（CLI かほかの画面）が表の見出しを書いて変えた列の名前（event: change の renamed の 1 件）。
-priv struct RenamedColumn {
-  sheet : String
-  table : String
-  /// 表の範囲。打っているセルがこの中なら、名前を省いた参照（[@列]）もこの表を指す
-  range : @core.Range
-  from : String
-  to : String
-}
-
-///|
-/// event の renamed を読む。無いか読めない件は飛ばす。
-fn read_renamed(j : Json) -> Array[RenamedColumn] {
+/// event の renamed（ほかの書き手が表の見出しを書いて変えた列の名前）を読む。無いか読めない件は飛ばす。
+/// FIXME: event の型を作る段で、event: change の data を SetReply で読む
+fn read_renamed(j : Json) -> Array[@view.TableRename] {
   guard field(j, "renamed") is Some(Array(list)) else { return [] }
-  list.filter_map(r => {
-    guard str(field(r, "sheet")) is Some(sheet) &&
-      str(field(r, "table")) is Some(table) &&
-      str(field(r, "range")).bind(a => @core.Range::parse(a)) is Some(range) &&
-      str(field(r, "from")) is Some(from) &&
-      str(field(r, "to")) is Some(to) else {
-      return None
-    }
-    Some({ sheet, table, range, from, to, })
-  })
+  list.filter_map(r => @view.TableRename::of_json(r).to_option())
 }
 
 ///|
@@ -45,7 +26,7 @@ priv enum DraftRename {
 /// #REF! になる。そのため、打っている文字を直す）。
 fn rename_draft(
   text : String,
-  renamed : Array[RenamedColumn],
+  renamed : Array[@view.TableRename],
   sheet : String,
   at : @core.CellRef,
 ) -> DraftRename {

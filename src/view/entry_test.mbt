@@ -402,7 +402,9 @@ test "SetBody: num_fmt、style、kind を往復し、両方書くか整数でな
 test "revert_body: 書式を変えたセルは書く前の書式に、式は書く前の種類に戻す" {
   let at = @core.CellRef::parse("A1").unwrap()
   let reply : Json = {
+    "version": 7,
     "sheet": "S",
+    "circular": null,
     "written": [
       {
         "at": "A1",
@@ -420,7 +422,8 @@ test "revert_body: 書式を変えたセルは書く前の書式に、式は書�
       },
     ],
   }
-  let (sheet, written) = @view.written_of_reply(reply)
+  let r = @view.SetReply::of_json(reply).unwrap()
+  let (sheet, written) = (r.sheet, r.written)
   assert_eq(written[0].style_before, Some(0))
   let body = @view.revert_body(sheet, written, version=Some(7))
   assert_eq(body.undoes, Some(7))

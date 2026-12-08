@@ -11,7 +11,13 @@ fn reply_of(cells : Array[(String, String, String)]) -> Json {
   }) catch {
     _ => []
   }
-  { "version": 7, "sheet": "S", "written": Json::array(written), "skipped": [] }
+  {
+    "version": 7,
+    "sheet": "S",
+    "circular": null,
+    "written": Json::array(written),
+    "skipped": [],
+  }
 }
 
 ///|
@@ -160,11 +166,19 @@ test "cell_skips_text: 書かなかったセルを理由ごとにまとめる" {
 test "skipped_text: 口ごとの返事の形で読み、読めなければ読めなかったと言う" {
   // (名前, 口, 返事, 帯の文)
   let cases : Array[(String, Api, Json, String?)] = [
-    ("値の書き込みに無い", SetApi, { "skipped": [] }, None),
+    (
+      "値の書き込みに無い",
+      SetApi,
+      { "version": 2, "sheet": "S", "circular": null, "skipped": [] },
+      None,
+    ),
     (
       "値の書き込み",
       SetApi,
       {
+        "version": 2,
+        "sheet": "S",
+        "circular": null,
         "skipped": [
           {
             "at": "A1",
@@ -189,7 +203,7 @@ test "skipped_text: 口ごとの返事の形で読み、読めなければ読め
       SetApi,
       Json::null(),
       Some(
-        "返事の書かなかったセルを読めなかった（返事がオブジェクトでない）。xcel-serve と画面を同じ版でビルドし直す",
+        "書き込みの返事を読めなかった（返事がオブジェクトでない）ので、この書き込みは元に戻せない。xcel-serve と画面を同じ版でビルドし直す",
       ),
     ),
     (

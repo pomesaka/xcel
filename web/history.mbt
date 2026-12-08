@@ -180,12 +180,12 @@ fn fit_line_step(
 
 ///|
 /// POST /api/set の返事から書き込みの 1 歩を作る。1 つも書いていなければ None。
+/// 読めない返事は、帯に skipped_text が読めなかったと出す。
 fn write_step_of_reply(reply : Json) -> WriteStep? {
-  let (sheet, written) = @view.written_of_reply(reply)
-  guard !written.is_empty() && field(reply, "version") is Some(Number(v, ..)) else {
+  guard @view.SetReply::of_json(reply) is Ok(r) && !r.written.is_empty() else {
     return None
   }
-  Some({ sheet, written, version: v.to_int(), fit: [], })
+  Some({ sheet: r.sheet, written: r.written, version: r.version, fit: [], })
 }
 
 ///|
@@ -485,10 +485,14 @@ fn History::redone(self : History, step : Step) -> Unit {
 /// 画面と xcel-serve は同じ版でビルドする前提で、サーバーが理由を足したら画面の型も同じ変更で足す。
 fn skipped_text(api : Api, reply : Json) -> String? {
   match api {
+    // 返事のどこかを読めなければ、元に戻す歩も積まない（write_step_of_reply）ので、読めなかったと言う
     SetApi =>
-      match @view.cell_skips_of_reply(reply) {
-        Ok(list) => cell_skips_text(list)
-        Err(m) => Some(unread_skips_text(m))
+      match @view.SetReply::of_json(reply) {
+        Ok(r) => cell_skips_text(r.skipped)
+        Err(m) =>
+          Some(
+            "書き込みの返事を読めなかった（\{m}）ので、この書き込みは元に戻せない。xcel-serve と画面を同じ版でビルドし直す",
+          )
       }
     FormatApi =>
       match @view.style_skips_of_reply(reply) {

@@ -120,7 +120,13 @@ test "entry_body: 衝突があれば expect を付け、無ければ今までの
 test "clash_refused: 打ったセルが「ほかで変わった」で断られたときだけ、今の中身を返す" {
   let b3 = @core.CellRef::parse("B3").unwrap()
   let reply = (skipped : Json) => {
-    let j : Json = { "version": 6, "written": [], "skipped": skipped }
+    let j : Json = {
+      "version": 6,
+      "sheet": "S",
+      "circular": null,
+      "written": [],
+      "skipped": skipped,
+    }
     j
   }
   // (名前, 返事, 今の中身)
@@ -138,7 +144,14 @@ test "clash_refused: 打ったセルが「ほかで変わった」で断られ�
     ),
     (
       "ほかの理由",
-      reply([{ "at": "B3", "why": "merged", "now": { "value": "x" } }]),
+      reply([
+        {
+          "at": "B3",
+          "why": "merged",
+          "now": { "value": "x" },
+          "merge": "B3:C3",
+        },
+      ]),
       None,
     ),
   ]

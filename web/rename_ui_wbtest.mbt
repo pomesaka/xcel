@@ -1,6 +1,6 @@
 ///|
 test "rename_draft は、打っている式を列の名前の変更に合わせて直し、読めないのに前の名前を含むときは直せないとする" {
-  let renamed : Array[RenamedColumn] = [
+  let renamed : Array[@view.TableRename] = [
     {
       sheet: "S",
       table: "Sales",

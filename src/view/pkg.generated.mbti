@@ -46,8 +46,6 @@ pub fn cell_align(@core.HAlign, @core.Value) -> Align
 
 pub fn cell_format(@core.Workbook, @core.Cell?, @core.ColorContext) -> CellFormatView
 
-pub fn cell_skips_of_reply(@json.Json) -> Result[Array[CellSkip], String]
-
 pub fn cell_view(@core.Workbook, @core.Sheet, @core.CellRef) -> CellView?
 
 pub let cell_write_limit : Int32
@@ -251,8 +249,6 @@ pub fn undo_change(@core.CellRef, RecordedEntry, Entry) -> Result[CellWrite, Uni
 pub fn validation_json(@core.DataValidation, Int32, ev? : @core.ValidationEvaluator) -> @json.Json
 
 pub fn value_json(@core.Value) -> @json.Json
-
-pub fn written_of_reply(@json.Json) -> (String, Array[Written])
 
 // Errors
 pub suberror ReadError {
@@ -816,6 +812,19 @@ pub(all) struct SetBody {
 pub fn SetBody::to_json(Self) -> @json.Json
 
 #derive(Eq, @debug.Debug)
+pub(all) struct SetReply {
+  version : Int32
+  sheet : String
+  written : Array[Written]
+  skipped : Array[CellSkip]
+  cells : Array[(@core.CellRef, String)]
+  circular : @json.Json
+  renamed : Array[TableRename]
+}
+pub fn SetReply::of_json(@json.Json) -> Result[Self, String]
+pub fn SetReply::to_json(Self) -> @json.Json
+
+#derive(Eq, @debug.Debug)
 pub(all) enum SheetBody {
   Add(name~ : String, base~ : Int32?)
   Rename(sheet~ : String, name~ : String, base~ : Int32?)
@@ -930,6 +939,17 @@ pub(all) struct Table {
 }
 
 #derive(Eq, @debug.Debug)
+pub(all) struct TableRename {
+  sheet : String
+  table : String
+  range : @core.Range
+  from : String
+  to : String
+}
+pub fn TableRename::of_json(@json.Json) -> Result[Self, String]
+pub fn TableRename::to_json(Self) -> @json.Json
+
+#derive(Eq, @debug.Debug)
 pub(all) struct TableRow {
   row_index : Int32
   cells : Array[(String, FlatValue)]
@@ -996,6 +1016,7 @@ pub(all) struct Written {
   before_kind : FormulaKindWrite?
 }
 pub fn Written::fields(Self) -> Map[String, @json.Json]
+pub fn Written::of_json(@json.Json) -> Result[Self, String]
 pub fn Written::to_json(Self) -> @json.Json
 
 // Type aliases

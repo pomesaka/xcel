@@ -1,5 +1,5 @@
 ///|
-/// 書き込みの返事の skipped（書かなかったセル）。サーバーは to_json か fields で書き、画面は *_of_reply で読む。
+/// 書き込みの返事の skipped（書かなかったセル）。サーバーは to_json か fields で書き、画面は SetReply::of_json と style_skips_of_reply で読む。
 /// 値の書き込み（POST /api/set と event: change）は CellSkip、書式（POST /api/format）は StyleSkip。同じ "skipped" でも、
 /// now の中身（セルの中身か書式の番号）が口で違うので型を分ける。
 /// 移動と並べ替えの restored.skipped は、CellSkip の欄に sheet を足した項目と、シートや部品の項目が混ざるので、
@@ -137,39 +137,11 @@ pub fn StyleSkip::of_json(j : Json) -> Result[StyleSkip, String] {
 }
 
 ///|
-/// 返事の skipped を each で読む。欄が無ければ空、返事がオブジェクトでないか、並びでないか、読めない項目があれば Err。
-fn[T] skips_of_reply(
-  reply : Json,
-  each : (Json) -> Result[T, String],
-) -> Result[Array[T], String] {
-  match reply {
-    Object(o) =>
-      match o.get("skipped") {
-        None => Ok([])
-        Some(Array(list)) => {
-          let out : Array[T] = []
-          for j in list {
-            match each(j) {
-              Ok(x) => out.push(x)
-              Err(m) => return Err(m)
-            }
-          }
-          Ok(out)
-        }
-        Some(_) => Err("skipped が並びでない")
-      }
-    _ => Err("返事がオブジェクトでない")
-  }
-}
-
-///|
-/// 値の書き込みの返事（POST /api/set、event: change）の skipped。
-pub fn cell_skips_of_reply(reply : Json) -> Result[Array[CellSkip], String] {
-  skips_of_reply(reply, CellSkip::of_json)
-}
-
-///|
-/// 書式の書き込みの返事（POST /api/format）の skipped。
+/// 書式の書き込みの返事（POST /api/format）の skipped。欄が無ければ空、読めなければ Err。
+/// 値の書き込みの skipped は SetReply::of_json が読む。
 pub fn style_skips_of_reply(reply : Json) -> Result[Array[StyleSkip], String] {
-  skips_of_reply(reply, StyleSkip::of_json)
+  guard reply is Object(o) else {
+    return Err("返事がオブジェクトでない")
+  }
+  list_of(o, "skipped", StyleSkip::of_json)
 }
