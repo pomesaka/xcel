@@ -208,7 +208,7 @@ fn apply_rows(
   // 挿入した行をそのまま消す削除（挿入の元に戻す）は、並びを挿入の前に戻す。消える帯に書き手が書いていない中身
   // （挿入の後に相手が書いたもの）が無ければ、書き手が消したものは無いので removed に入れない
   let reverting = edits.reverts(
-    Lines(name, req.edit, restoring=undoing is Some(_)),
+    Shifting::of(Lines(name, req.edit), restoring=undoing is Some(_)),
   )
   let removing = if undoing is None {
     match removed_cells(state, mine.cells, sheet, req.edit) {
@@ -251,7 +251,7 @@ fn apply_rows(
   for log in edits.both_logs() {
     log.shift(name, req.edit)
   }
-  let version = edits.version + 1
+  let version = edits.bump()
   // 挿入を元に戻す削除で番地が戻っただけの式は、cut_by_delete が入れない
   if undoing is None {
     record_lines(state, mine, sheet, req.edit, deleted, version~)
@@ -297,8 +297,10 @@ fn apply_rows(
     }
     (None, None) => (comments.edit_lines(name, req.edit), None)
   }
-  edits.version = version
-  edits.shifted(version, Lines(name, req.edit, restoring=undoing is Some(_)))
+  edits.shifted(
+    version,
+    Shifting::of(Lines(name, req.edit), restoring=undoing is Some(_)),
+  )
   let undo : Json = match req.edit {
     Delete(axis~, at~, count~, across~) if blocker is None =>
       @view.RowsBody::{

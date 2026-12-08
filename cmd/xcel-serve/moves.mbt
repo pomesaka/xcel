@@ -232,9 +232,9 @@ fn apply_move(
       _ => Some((r, r.before, None))
     }
   })
-  let version = edits.version + 1
+  let version = edits.bump()
   let undo = move_undo(mv, overwritten, after, version, kept is Some(_))
-  // 元に戻すときの restore は、移動と同じ版で書く（apply_set が上げた版は下で戻す）
+  // 元に戻すときの restore は、移動と同じ版で書く（apply_set に版を渡し、版を上げさせない）
   // restore（エージェントの set と同じく記録を外す）より先に当てる
   // 記録を変える前に、触るセルの記録を控える（元に戻すときに書き戻す）
   let records = edits.snapshot(
@@ -247,7 +247,7 @@ fn apply_move(
     theirs.cells[k] = v
   }
   let (written, skipped) = restored_lists(
-    apply_restore(state, edits, restore, writer~),
+    apply_restore(state, edits, restore, writer~, version~),
   )
   // 元に戻す移動が上書きするセルの、この本文を当て終えた後の中身。元に戻すときの期待にする
   let expect = []
@@ -300,8 +300,7 @@ fn apply_move(
       (shift.moved, Some(c))
     }
   }
-  edits.version = version
-  edits.shifted(version, Move(mv, restoring=undoing is Some(_)))
+  edits.shifted(version, Shifting::of(Move(mv), restoring=undoing is Some(_)))
   match (undoing, kept) {
     (Some((k, _)), _) => edits.moves.remove(k) |> ignore
     (None, Some(range)) => {

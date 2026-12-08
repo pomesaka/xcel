@@ -54,7 +54,7 @@ fn handle_autofilter(
   }
   let changed = old != req.filter || !rows.is_empty()
   if changed {
-    edits.version += 1
+    edits.bump() |> ignore
   }
   let filter_json = (f : @core.AutoFilter?, with_xml : Bool) => {
     match f {

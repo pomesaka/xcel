@@ -477,3 +477,36 @@ test "sort: undo の restore のシートを違う綴りで書いても、ブッ
   // 元に戻す前の記録（G1 は無い）を、ブックの綴りの鍵で書き戻す
   assert_false(e.human.cells.contains(g1))
 }
+
+///|
+/// 元に戻す本文の restore が 2 つのシートにまたがっても、どちらのシートの書き込みも、元に戻す並べ替えの 1 つの版で記録する。
+test "sort: 2 つのシートにまたがる restore も、編集の版で記録する" {
+  let s = sort_state()
+  let e = Edits::new()
+  let cs = @comment.Comments::new()
+  let web : Writer = Human(client="web")
+  let restore : Json = [
+    { "sheet": "Data", "at": "G1", "value": 5 },
+    { "sheet": "Top", "at": "G1", "value": 6 },
+  ]
+  let body : Json = {
+    "sheet": "Data",
+    "range": "A2:C4",
+    "keys": [{ "col": "B" }],
+  }
+  let (_, sorted, _) = send_sort(s, e, cs, body, writer=web)
+  guard undo_of(sorted) is Object(undo) else { abort("undo が無い") }
+  undo["restore"] = restore
+  let (status, reply, _) = send_sort(s, e, cs, Json::object(undo), writer=web)
+  assert_eq(status, 200, msg=reply.stringify())
+  assert_eq(e.version, 2)
+  let versions = ["Data", "Top"].map(name => {
+    let key : @calc.CellKey = {
+      sheet: name,
+      at: @core.CellRef::parse("G1").unwrap(),
+    }
+    e.human.cells.get(key).map(t => t.version)
+  })
+  assert_eq(versions, [Some(2), Some(2)])
+  assert_true(e.kept_records.iter().all(k => k.version <= 2))
+}

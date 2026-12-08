@@ -392,12 +392,17 @@ fn error_json(message : String) -> Json {
 ///|
 /// 書き込みを適用して再計算し、結果を返す。
 /// 1 つも書かなければ版は増えない。書き手は writer（x-xcel-client のヘッダー）で決める。
+/// version は、書き込みを記録する版。省けば次の版で記録し、書けたら版を上げる。渡すのは、版を先に上げた編集
+/// （並べ替えと移動の元に戻す）が、その版の一部として restore を書くとき。
 fn apply_set(
   state : State,
   edits : Edits,
   req : @view.SetBody,
   writer~ : Writer,
+  version? : Int32,
 ) -> Result[SetResult, Refused] {
+  let within = version
+  let version = version.unwrap_or(edits.next_version())
   if check_base(edits, req.base) is Some(r) {
     return Err(r)
   }
@@ -588,12 +593,12 @@ fn apply_set(
           recorded,
           op=SetCells(styled=style != old_style),
           changed=human_entry(state, sheet, w.at) != before,
-          version=edits.version + 1,
+          version~,
         )
         // FIXME: 綴りが変わった式のセルは、書く前に分からないので控え（records）に入らない。元に戻しても、その記録は
         // 書き込みの前に戻らず、元に戻した書き込みの版になる（agent-guide に書いた）
         if renaming is Some(texts) {
-          track_renamed(state.book, mine, texts, version=edits.version + 1)
+          track_renamed(state.book, mine, texts, version~)
         }
         match (header, header_column(sheet, w.at)) {
           (Some(h), Some(now)) if h.name != now.name =>
@@ -635,14 +640,16 @@ fn apply_set(
     // WHY エージェントの書き込みを控えない: 控えは KEPT_FOR_UNDO 件までで、エージェントが続けて書くと人の控えが押し出される
     if records is Some(records) {
       edits.keep_records(
-        edits.version + 1,
+        version,
         records,
         undoes=req.undoes,
         only=Some(wrote_keys),
         now=k => human_entry_of(state, k),
       )
     }
-    edits.version += 1
+    if within is None {
+      edits.bump() |> ignore
+    }
   }
   let touched : Array[@core.CellRef] = touched.iter().collect()
   touched.sort()
@@ -1046,12 +1053,14 @@ fn restore_on_book(
 ///|
 /// 本文の restore（POST /api/set の cells の形にシートを足したもの）を、シートごとに apply_set で書く。
 /// 返すのはシートごとの結果で、Err はそのシートを丸ごと書けなかった理由（式が読めない、apply_set が断った）。
-/// 範囲の移動と並べ替えの元に戻すが使う。apply_set は版を上げるので、呼ぶ側が後で 1 つの版に戻す。
+/// 範囲の移動と並べ替えの元に戻すが使う。version は、restore を記録する版（先に上げた、元に戻す編集の版）で、
+/// apply_set は版を上げない。
 fn apply_restore(
   state : State,
   edits : Edits,
   restore : BookRestore,
   writer~ : Writer,
+  version~ : Int32,
 ) -> Array[(String, Result[SetResult, String])] {
   let BookRestore(restore) = restore
   let sheets : Array[String] = []
@@ -1067,7 +1076,8 @@ fn apply_restore(
     // parse_restore の WHY）
     let result = match normalize_formulas(body) {
       Err(m) => Err(m)
-      Ok(req) => apply_set(state, edits, req, writer~).map_err(r => r.message)
+      Ok(req) =>
+        apply_set(state, edits, req, writer~, version~).map_err(r => r.message)
     }
     (name, result)
   })
@@ -1108,33 +1118,56 @@ fn restored_lists(
 }
 
 ///|
+/// 版を 1 つ上げ、上げた版を返す。ブックを変えたら、ここだけで版を上げる（scripts/lint.sh が止める）。
+fn Edits::bump(self : Edits) -> Int32 {
+  self.version = self.next_version()
+  self.version
+}
+
+///|
+/// 次に上げる版。書き込みを記録してから版を上げる口（apply_set）が、記録する版を先に決めるのに使う。
+fn Edits::next_version(self : Edits) -> Int32 {
+  self.version + 1
+}
+
+///|
 /// 番地のずれる編集。逆の編集（inverse）を当てると、番地が編集の前の並びに戻る。
 /// restoring は、サーバーの控え（削除の deleted、移動の moved）で消えたものを書き戻す、元に戻す編集か。
 /// 消えるものがある編集（削除と移動）の逆は、restoring のときだけ逆と見る。控えなしに同じ形の挿入や移動を打っても、
 /// 消えた行や上書きされたセルは戻らず、前の版の base で書く本文が中身の違うセルに当たるため。
-/// シートの編集は逆を持たない（名前を戻しても、#REF! にした式は戻らない）。
+/// シートの編集は逆を持たない（名前を戻しても、#REF! にした式は戻らない）。並べ替えは何も消さないので restoring を
+/// 見ない（いつも偽で持つ）。
 #derive(Eq)
-priv enum Shifting {
-  Lines(String, @core.LineEdit, restoring~ : Bool)
-  Sort(@core.RowOrder)
-  Move(@core.RangeMove, restoring~ : Bool)
-  Sheets
+priv struct Shifting {
+  edit : @core.BookEdit
+  restoring : Bool
 }
 
 ///|
-/// 当てると番地がこの編集の前の並びに戻る編集。シートの名前は、サーバーが合わせた綴り（Sheet::name）で持つ。
-fn Shifting::inverse(self : Shifting) -> Shifting? {
-  match self {
-    // 挿入の逆（挿入した行を消す）は、控えなしの削除。挿入した行の中身は、元に戻せば消えるもの
-    Lines(sheet, Insert(axis~, at~, count~, across~), ..) =>
-      Some(Lines(sheet, Delete(axis~, at~, count~, across~), restoring=false))
-    Lines(sheet, Delete(axis~, at~, count~, across~), ..) =>
-      Some(Lines(sheet, Insert(axis~, at~, count~, across~), restoring=true))
-    Sort(order) => Some(Sort(order.inverse()))
-    // 元に戻した移動の逆（やり直し）は、控えなしの移動
-    Move(mv, restoring~) => Some(Move(mv.reverse(), restoring=!restoring))
-    Sheets => None
+/// 番地のずれる編集。restoring は、行の編集と範囲の移動でだけ持ち、並べ替えとシートの編集では偽に決める（逆を == で
+/// 比べるので、意味の無い真で組むと、逆と見られなくなる）。
+fn Shifting::of(edit : @core.BookEdit, restoring~ : Bool) -> Shifting {
+  match edit {
+    Lines(_, _) | Move(_) => { edit, restoring, }
+    Sort(_) | Sheet(_) => { edit, restoring: false, }
   }
+}
+
+///|
+/// 当てると番地がこの編集の前の並びに戻る編集。番地の逆は @core.BookEdit::inverse で、restoring だけをここで決める。
+/// シートの名前は、サーバーが合わせた綴り（Sheet::name）で持つ。
+fn Shifting::inverse(self : Shifting) -> Shifting? {
+  let restoring = match self.edit {
+    // シートの編集は、core が逆を持つもの（追加、名前の変更）も、サーバーでは逆と見ない
+    Sheet(_) => return None
+    // 挿入の逆（挿入した行を消す）は、控えなしの削除。挿入した行の中身は、元に戻せば消えるもの
+    Lines(_, Insert(..)) => false
+    Lines(_, Delete(..)) => true
+    // 元に戻した移動の逆（やり直し）は、控えなしの移動
+    Move(_) => !self.restoring
+    Sort(_) => false
+  }
+  self.edit.inverse().map(edit => Shifting::of(edit, restoring~))
 }
 
 ///|
