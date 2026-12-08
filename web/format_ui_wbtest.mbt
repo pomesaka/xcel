@@ -7,13 +7,15 @@ test "format_patch: 操作を書式の差分にし、太字と揃えは打つ先
     horizontal: None,
     wrap: None,
   }
-  let plain : FormatState = {
+  let plain : @view.FormatShown = {
     bold: false,
     fill: None,
     align: Some(General),
     num_fmt: Some("General"),
   }
-  let cases : Array[(String, FormatAction, FormatState?, @core.FormatPatch)] = [
+  let cases : Array[
+    (String, FormatAction, @view.FormatShown?, @core.FormatPatch),
+  ] = [
     (
       "太字でないセルで切り替えると付ける",
       ToggleBold,
@@ -127,40 +129,8 @@ test "border_items: 罫線のメニューの項目の arg は、同じ罫線と�
 }
 
 ///|
-test "FormatState::of_reply: /api/cell の format を読む" {
-  let parse = (s : String) => @json.parse(s) catch { _ => Json::null() }
-  let cases : Array[(String, String, FormatState?)] = [
-    (
-      "太字で塗りで中央",
-      "{\"input\":\"x\",\"format\":{\"bold\":true,\"fill\":\"#FFFF00\",\"align\":\"center\",\"num_fmt\":\"0.00\"}}",
-      Some({
-        bold: true,
-        fill: Some("#FFFF00"),
-        align: Some(Center),
-        num_fmt: Some("0.00"),
-      }),
-    ),
-    (
-      "塗りなしで標準",
-      "{\"format\":{\"bold\":false,\"fill\":null,\"align\":\"general\",\"num_fmt\":null}}",
-      Some({ bold: false, fill: None, align: Some(General), num_fmt: None, }),
-    ),
-    (
-      "帯に無い揃え",
-      "{\"format\":{\"bold\":false,\"fill\":null,\"align\":null}}",
-      Some({ bold: false, fill: None, align: None, num_fmt: None, }),
-    ),
-    ("format が無い（古いサーバー）", "{\"input\":\"x\"}", None),
-    ("bold が無い", "{\"format\":{\"fill\":null}}", None),
-  ]
-  for c in cases {
-    assert_eq(FormatState::of_reply(parse(c.1)), c.2, msg=c.0)
-  }
-}
-
-///|
 test "decimals_step: 打つ先の形式から次の形式を決め、変えられないときと分からないときを分ける" {
-  let plain : FormatState = {
+  let plain : @view.FormatShown = {
     bold: false,
     fill: None,
     align: Some(General),
@@ -168,7 +138,7 @@ test "decimals_step: 打つ先の形式から次の形式を決め、変えら�
   }
   let fmt_of = (code : String) => Some({ ..plain, num_fmt: Some(code), })
   // (名前, 打つ先の書式, 増やすか, 見えている文字, 期待)
-  let cases : Array[(String, FormatState?, Bool, String, DecimalsStep)] = [
+  let cases : Array[(String, @view.FormatShown?, Bool, String, DecimalsStep)] = [
     ("小数の桁を増やす", fmt_of("0.00"), true, "1.50", Next("0.000")),
     (
       "標準のセルは見えている文字から",

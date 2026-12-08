@@ -39,9 +39,9 @@ fn link_move(
 }
 
 ///|
-/// 選んだセルの /api/cell の返事 j に link があれば開く。開けなければ、理由を帯に出す。
-fn follow_link(app : App, j : Json) -> Unit {
-  guard str(field(j, "link")) is Some(link) else { return }
+/// 選んだセルの /api/cell の返事の link があれば開く。開けなければ、理由を帯に出す。
+fn follow_link(app : App, link : String?) -> Unit {
+  guard link is Some(link) else { return }
   let failed = match @view.link_target(link) {
     Web(u) =>
       if open_link(u) {

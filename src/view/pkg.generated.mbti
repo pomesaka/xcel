@@ -24,6 +24,8 @@ pub const FLAG_NUMBER : Int32 = 16
 
 pub const FLAG_WRAP : Int32 = 32
 
+pub fn align_name(@core.HAlign) -> String?
+
 pub fn answer(ReadQuery, ReadSource) -> @json.Json raise ReadError
 
 pub fn axis_name(@core.Axis) -> String
@@ -301,7 +303,21 @@ pub(all) struct CellFormatView {
   horizontal : @core.HAlign
   num_fmt : String?
 }
-pub fn CellFormatView::to_json(Self) -> @json.Json
+pub fn CellFormatView::shown(Self) -> FormatShown
+
+#derive(Eq, @debug.Debug)
+pub(all) struct CellReply {
+  at : @core.CellRef
+  input : String
+  format : FormatShown
+  version : Int32
+  validation : @json.Json?
+  note : @json.Json?
+  link : String?
+  google : GoogleOriginal?
+}
+pub fn CellReply::of_json(@json.Json) -> Result[Self, String]
+pub fn CellReply::to_json(Self) -> @json.Json
 
 #derive(Eq, @debug.Debug)
 pub(all) struct CellSkip {
@@ -493,6 +509,16 @@ pub(all) enum FormatBody {
 pub fn FormatBody::to_json(Self) -> @json.Json
 
 #derive(Eq, @debug.Debug)
+pub(all) struct FormatShown {
+  bold : Bool
+  fill : String?
+  align : @core.HAlign?
+  num_fmt : String?
+}
+pub fn FormatShown::of_json(@json.Json) -> Result[Self, String]
+pub fn FormatShown::to_json(Self) -> @json.Json
+
+#derive(Eq, @debug.Debug)
 pub(all) enum FormulaKindRead {
   Normal
   Spill
@@ -521,6 +547,7 @@ pub(all) enum GoogleOriginal {
   Formula(String)
   ArrayPart
 }
+pub fn GoogleOriginal::of_json(@json.Json) -> Self?
 pub fn GoogleOriginal::to_json(Self) -> @json.Json
 
 #derive(Eq, @debug.Debug)

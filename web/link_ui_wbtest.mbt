@@ -16,9 +16,9 @@ test "link_move: 行き先のシートを大文字小文字を区別せずにタ
 
 ///|
 test "google_label: /api/cell の google を、数式バーの右の端に出す文字にする" {
-  let cases : Array[(Json?, String)] = [
-    (Some({ "formula": Json::string("FOO(A1)") }), "Google では =FOO(A1)"),
-    (Some({ "array_part": true }), "Google では配列の結果の一部"),
+  let cases : Array[(@view.GoogleOriginal?, String)] = [
+    (Some(Formula("FOO(A1)")), "Google では =FOO(A1)"),
+    (Some(ArrayPart), "Google では配列の結果の一部"),
     (None, ""),
   ]
   for c in cases {

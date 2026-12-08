@@ -34,3 +34,17 @@ pub fn GoogleOriginal::to_json(self : GoogleOriginal) -> Json {
     ArrayPart => { "array_part": true }
   }
 }
+
+///|
+/// GoogleOriginal::to_json の形から。読めなければ None。
+pub fn GoogleOriginal::of_json(j : Json) -> GoogleOriginal? {
+  match j {
+    Object(o) =>
+      match (o.get("formula"), o.get("array_part")) {
+        (Some(String(f)), _) => Some(Formula(f))
+        (_, Some(True)) => Some(ArrayPart)
+        _ => None
+      }
+    _ => None
+  }
+}

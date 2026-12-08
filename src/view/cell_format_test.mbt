@@ -57,7 +57,7 @@ test "cell_format: セルの xf の太字、塗り、揃え、表示の形式を
   ]
   for c in cases {
     assert_eq(
-      @view.cell_format(wb, c.1, colors).to_json().stringify(),
+      @view.cell_format(wb, c.1, colors).shown().to_json().stringify(),
       c.2,
       msg=c.0,
     )

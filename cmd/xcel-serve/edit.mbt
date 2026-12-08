@@ -731,29 +731,27 @@ fn cell_input_json(
   sheet : @core.Sheet,
   at : @core.CellRef,
 ) -> Json {
-  let o : Map[String, Json] = {
-    "at": Json::string(at.to_a1()),
-    "input": Json::string(@view.input_text(state.book, sheet.get(at))),
+  let cell = sheet.get(at)
+  let reply : @view.CellReply = {
+    at,
+    input: @view.input_text(state.book, cell),
     // 画面の書式の帯が、打つ先のセルの今の書式として出す
-    "format": @view.cell_format(state.book, sheet.get(at), state.colors).to_json(),
-    "version": Json::number(edits.version.now.to_double()),
+    format: @view.cell_format(state.book, cell, state.colors).shown(),
+    version: edits.version.now,
+    validation: validation_at_json(state, sheet, at),
+    // xlsx のメモ。画面がセルの横に札で出す（読むだけ）
+    note: match cell {
+      Some({ note: Some(n), .. }) => Some(@view.note_json(n))
+      _ => None
+    },
+    // 画面が ⌘-クリックで開く行き先。HYPERLINK の式のセルにだけ付ける
+    link: state.calc.hyperlink_target(sheet.name(), at),
+    google: match cell {
+      Some({ formula: Some(f), .. }) => @view.google_original(f.text)
+      _ => None
+    },
   }
-  if validation_at_json(state, sheet, at) is Some(v) {
-    o["validation"] = v
-  }
-  // xlsx のメモ。画面がセルの横に札で出す（読むだけ）
-  if sheet.get(at) is Some({ note: Some(n), .. }) {
-    o["note"] = @view.note_json(n)
-  }
-  // 画面が ⌘-クリックで開く行き先。HYPERLINK の式のセルにだけ付ける
-  if state.calc.hyperlink_target(sheet.name(), at) is Some(link) {
-    o["link"] = Json::string(link)
-  }
-  if sheet.get(at) is Some({ formula: Some(f), .. }) &&
-    @view.google_original(f.text) is Some(g) {
-    o["google"] = g.to_json()
-  }
-  Json::object(o)
+  reply.to_json()
 }
 
 ///|
