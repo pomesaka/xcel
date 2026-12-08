@@ -120,18 +120,39 @@ sample_writer() {
 
 # サーバーの版は Edits::bump だけが上げる。版を手で足すか書き戻すと、上げ忘れと二重に上げる所が型検査を通り、画面と
 # CLI の base の比べが食い違う。版を先に上げた編集の中の書き込みは、apply_set に version を渡す
+# 受け手の名前（edits、self、別名の e など）は問わず、`.version =` と `.version +=` を拾う。version という欄を持つほかの型は、
+# ファイルと欄の名前で除く（今は state.mbt の memo）。拾えないのは、{ ..edits, version: … } で作り直す書き方と、行をまたいだ代入
 rule_bump() {
   rule 'サーバーの版（Edits.version）は Edits::bump で上げる。手で足すか書き戻さない。版を先に上げた編集の中で書き込むなら、apply_set に version を渡して版を上げさせない' \
-    '^cmd/xcel-serve/edit\.mbt:[0-9]+:\s*self\.version = self\.next_version\(\)$' \
-    -e '\b(edits|self)\.version (\+|-)?= ' cmd/xcel-serve
+    '^cmd/xcel-serve/edit\.mbt:[0-9]+:\s*self\.version = self\.next_version\(\)$|^cmd/xcel-serve/state\.mbt:[0-9]+:\s*self\.memo\.version = ' \
+    -e '\.version (\+|-)?= ' cmd/xcel-serve
 }
 sample_bump() {
   sample bump bad cmd/xcel-serve/x.mbt '    edits.version += 1'
   sample bump bad cmd/xcel-serve/x.mbt '  edits.version = version'
   sample bump bad cmd/xcel-serve/edit.mbt '  self.version += 1'
+  sample bump bad cmd/xcel-serve/x.mbt '  e.version += 1'
+  sample bump bad cmd/xcel-serve/x.mbt '  app.edits.version = v'
   sample bump excepted cmd/xcel-serve/edit.mbt '  self.version = self.next_version()'
   sample bump good cmd/xcel-serve/x.mbt '  let version = edits.bump()'
-  sample bump good cmd/xcel-serve/x.mbt '    self.memo.version = version'
+  sample bump excepted cmd/xcel-serve/state.mbt '    self.memo.version = version'
+  sample bump bad cmd/xcel-serve/x.mbt '    self.memo.version = version'
+}
+
+# 画面の編集の状態（App.edit）は、web/edit_state.mbt の出来事の関数が返した値で置き換える。Idle や Checking を直に書くと、
+# 確かめを待ちながら打っている編集（Typing.checking）を Checking へ戻し忘れ、返事の前に別のセルで編集を始められる
+# 拾うのは `.edit = 構成子` の 1 行だけ。`app.edit = if … { Idle } else …` や match で構成子を返す書き方は拾えない
+rule_edit() {
+  rule 'App.edit は web/edit_state.mbt の出来事の関数（ended、answered など）の返した値で置き換える。構成子を直に書かない' \
+    '^web/edit_state\.mbt:' \
+    -e '\.edit = (Idle|Checking|Typing)\b' web
+}
+sample_edit() {
+  sample edit bad web/control.mbt '  app.edit = Idle'
+  sample edit bad web/x.mbt '  app.edit = Checking'
+  sample edit bad web/x.mbt '    app.edit = Typing(t)'
+  sample edit good web/control.mbt '  app.edit = app.edit.ended()'
+  sample edit excepted web/edit_state.mbt '    self.edit = Typing(f(t))'
 }
 
 # 引数の数は仕様の Params が持ち、invoke（src/formula/funcs.mbt）が本体の前に 1 か所で確かめる。本体で数を見ると、
