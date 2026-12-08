@@ -791,8 +791,8 @@ fn on_key(
     | SheetStart(_)
     | Page(_) => {
       // ⌘矢印の端を聞いている間に押した、選択を動かすキーは控え、返事の後に押した順に当てる（Excel と同じく押した順）
-      if app.edge_waiting {
-        app.queued_moves.push(action)
+      if app.edge_wait is Some(queued) {
+        queued.push(action)
       } else {
         move_by_key(app, sv, action)
       }
@@ -917,7 +917,7 @@ fn page(app : App, sv : SheetView, dr : Int32, dc : Int32, wide : Bool) -> Unit 
 ///|
 /// ⌘矢印（wide なら ⌘⇧矢印）。打つ先（wide なら動く角）から (dr, dc) の向きの値の端をサーバーに聞いて動く。
 /// 画面は読み込んだ塊のセルしか持たないので、端は GET /api/edge が決める。
-/// 聞いている間に押した選択を動かすキー（矢印、⌘矢印、Enter、Home など）は on_key が控え（queued_moves）、
+/// 聞いている間に押した選択を動かすキー（矢印、⌘矢印、Enter、Home など）は on_key が控え（edge_wait）、
 /// 返事で動いた後に押した順に当てる。控えの中の ⌘矢印は新しい位置から聞き、その返事の後に残りを当てる。
 /// 聞いている間に選択が変わる（押す）、別のシートを開く、文字を打って編集を始める、のどれかをしたら、返事と控えを捨てる
 /// （後からした操作の結果を上書きしない。打っている editor を行き先へ動かして、別のセルに書かせない）。
@@ -929,20 +929,19 @@ fn jump_to_edge(app : App, dir : @view.EdgeDir, wide : Bool) -> Unit {
   let query = [("name", sv.name), ("at", from.to_a1()), ("dir", dir.name())]
   let sel = app.sel
   let mark = app.mark_open(sv)
-  app.edge_waiting = true
+  app.edge_wait = Some([])
   fetch_text(@view.Route::Edge, query, app.token, fn(status, body) {
-    app.edge_waiting = false
+    let queued = app.edge_wait.unwrap_or([])
+    app.edge_wait = None
     guard app.still_open(mark) is Some(now) &&
       app.sel == sel &&
       !app.is_editing() else {
-      app.queued_moves.clear()
       return
     }
     let j = @json.parse(body) catch { _ => Json::null() }
     guard status == 200 &&
       str(field(j, "at")) is Some(a1) &&
       @core.CellRef::parse(a1) is Some(to) else {
-      app.queued_moves.clear()
       app.move_error = "端へ動けなかった（\{status}）: " +
         str(field(j, "error")).unwrap_or(body)
       show_errors(app)
@@ -958,8 +957,11 @@ fn jump_to_edge(app : App, dir : @view.EdgeDir, wide : Bool) -> Unit {
     )
     apply_selection(app, now, next, shown, load=!wide)
     // 控えを押した順に当てる。⌘矢印でまた聞き始めたら、残りはその返事の後に当てる
-    while !app.edge_waiting && !app.queued_moves.is_empty() {
-      move_by_key(app, now, app.queued_moves.remove(0))
+    while app.edge_wait is None && !queued.is_empty() {
+      move_by_key(app, now, queued.remove(0))
+    }
+    if app.edge_wait is Some(waiting) {
+      waiting.append(queued)
     }
   })
 }
@@ -1032,62 +1034,63 @@ fn on_pointer(app : App, x : Double, y : Double, kind : PointerKind) -> Unit {
   let link = kind is LinkPress
   let kind = if link { Press } else { kind }
   let pos = scroll_pos()
-  if app.resizing is Some(rz) {
-    match kind {
-      Drag => drag_resize(app, sv, rz, x, y)
-      Release => {
-        app.resizing = None
-        finish_resize(app, sv, rz)
+  // 掴んでいる間は、動きと離すを掴んでいる操作に渡し、選ぶ、参照を差すの扱いをしない
+  match app.gesture {
+    Sizing(rz) => {
+      match kind {
+        Drag => drag_resize(app, sv, rz, x, y)
+        Release => finish_resize(app, sv, rz)
+        _ => ()
       }
-      _ => ()
+      return
     }
-    return
-  }
-  if app.filling is Some(f) {
-    match kind {
-      Drag =>
-        match
-          (
-            hit_index(sv.rows, sv.freeze_rows, gutter_h, pos[1], y),
-            hit_index(sv.cols, sv.freeze_cols, gutter_w, pos[0], x),
-          ) {
-          (Some(r), Some(c)) => drag_fill(app, f, r, c)
-          _ => ()
-        }
-      Release => finish_fill(app, f)
-      _ => ()
-    }
-    return
-  }
-  if app.header_drag is Some(axis) {
-    match kind {
-      Drag => {
-        let i = match axis {
-          Rows =>
-            hit_index(
-              sv.rows,
-              sv.freeze_rows,
-              gutter_h,
-              pos[1],
-              @cmp.maximum(y, gutter_h),
-            )
-          Cols =>
-            hit_index(
-              sv.cols,
-              sv.freeze_cols,
-              gutter_w,
-              pos[0],
-              @cmp.maximum(x, gutter_w),
-            )
-        }
-        if i is Some(i) {
-          select_lines(app, sv, axis, line_anchor(app, axis), i)
-        }
+    Filling(f) => {
+      match kind {
+        Drag =>
+          match
+            (
+              hit_index(sv.rows, sv.freeze_rows, gutter_h, pos[1], y),
+              hit_index(sv.cols, sv.freeze_cols, gutter_w, pos[0], x),
+            ) {
+            (Some(r), Some(c)) => drag_fill(app, f, r, c)
+            _ => ()
+          }
+        Release => finish_fill(app, f)
+        _ => ()
       }
-      Release => app.header_drag = None
-      _ => ()
+      return
     }
-    return
+    Selecting(axis) => {
+      match kind {
+        Drag => {
+          let i = match axis {
+            Rows =>
+              hit_index(
+                sv.rows,
+                sv.freeze_rows,
+                gutter_h,
+                pos[1],
+                @cmp.maximum(y, gutter_h),
+              )
+            Cols =>
+              hit_index(
+                sv.cols,
+                sv.freeze_cols,
+                gutter_w,
+                pos[0],
+                @cmp.maximum(x, gutter_w),
+              )
+          }
+          if i is Some(i) {
+            select_lines(app, sv, axis, line_anchor(app, axis), i)
+          }
+        }
+        Release => app.gesture = Free
+        _ => ()
+      }
+      return
+    }
+    Free => ()
   }
   let border = header_border(sv, x, y, (pos[0], pos[1]))
   if kind is (Press | Double) && border is None {
@@ -1165,7 +1168,7 @@ fn on_pointer(app : App, x : Double, y : Double, kind : PointerKind) -> Unit {
     // Shift なら、今の範囲の起点の行（列）から広げる（1 つのセルを選んでいても、その行から）
     let from = if kind is ShiftPress { line_anchor(app, axis) } else { i }
     select_lines(app, sv, axis, from, i)
-    app.header_drag = Some(axis)
+    app.gesture = Selecting(axis)
     return
   }
   match
@@ -1233,21 +1236,18 @@ let drag_edge = 16.0
 /// スクロールし、端の行か列まで範囲を広げる。スクロールしたら true（呼ぶ側は次のフレームも呼ぶ）。
 /// 大きさを変えている間と、編集中（範囲を広げない）はスクロールしない。行の見出しのドラッグは縦だけ、列は横だけ動かす。
 fn drag_tick(app : App, x : Double, y : Double, w : Double, h : Double) -> Bool {
-  guard app.sheet is Some(sv) && app.resizing is None && !app.is_editing() else {
-    return false
+  guard app.sheet is Some(sv) && !app.is_editing() else { return false }
+  // 動かせる向き（横, 縦）。行の見出しのドラッグは縦だけ、列は横だけ
+  let (sideways, upright) = match app.gesture {
+    Sizing(_) => return false
+    Selecting(Rows) => (false, true)
+    Selecting(Cols) => (true, false)
+    Filling(_) | Free => (true, true)
   }
   let left = gutter_w + sv.cols.start(sv.freeze_cols)
   let top = gutter_h + sv.rows.start(sv.freeze_rows)
-  let dx = if app.header_drag is Some(Rows) {
-    0.0
-  } else {
-    edge_step(x, left, w - drag_edge)
-  }
-  let dy = if app.header_drag is Some(Cols) {
-    0.0
-  } else {
-    edge_step(y, top, h - drag_edge)
-  }
+  let dx = if sideways { edge_step(x, left, w - drag_edge) } else { 0.0 }
+  let dy = if upright { edge_step(y, top, h - drag_edge) } else { 0.0 }
   if dx == 0.0 && dy == 0.0 {
     return false
   }

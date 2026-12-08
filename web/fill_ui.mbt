@@ -73,7 +73,7 @@ fn draw_fill_handle(app : App, sv : SheetView) -> Unit {
 ///|
 /// 引いている先を破線で囲む。draw の最後に呼ぶ。
 fn draw_fill_mark(app : App, sv : SheetView, vw : Double, vh : Double) -> Unit {
-  guard app.filling is Some({ target: Some((_, t)), src, sheet, }) &&
+  guard app.gesture is Filling({ target: Some((_, t)), src, sheet, }) &&
     sheet == sv.name else {
     return
   }
@@ -100,15 +100,15 @@ fn draw_fill_mark(app : App, sv : SheetView, vw : Double, vh : Double) -> Unit {
 ///|
 /// ハンドルを掴む。
 fn start_fill(app : App, sv : SheetView) -> Unit {
-  app.filling = Some({ sheet: sv.name, src: app.range(sv), target: None, })
+  app.gesture = Filling({ sheet: sv.name, src: app.range(sv), target: None, })
   set_grid_cursor("crosshair")
 }
 
 ///|
 /// 引いている途中の Esc。掴むのをやめ、何も書かない。掴んでいなければ偽。
 fn cancel_fill(app : App) -> Bool {
-  guard app.filling is Some(_) else { return false }
-  app.filling = None
+  guard app.gesture is Filling(_) else { return false }
+  app.gesture = Free
   set_grid_cursor("")
   schedule(app)
   true
@@ -125,7 +125,7 @@ fn drag_fill(app : App, f : Filling, r : Int32, c : Int32) -> Unit {
 ///|
 /// ハンドルを離した。引いた先があれば、元の範囲を読み直して伸ばし、1 回の書き込みで送る。
 fn finish_fill(app : App, f : Filling) -> Unit {
-  app.filling = None
+  app.gesture = Free
   set_grid_cursor("")
   schedule(app)
   guard f.target is Some((dir, target)) &&
@@ -240,7 +240,7 @@ fn autofill(app : App, sv : SheetView) -> Unit {
     guard app.still_open(mark) is Some(_) &&
       app.sel == sel &&
       !app.is_editing() &&
-      app.filling is None else {
+      !(app.gesture is Filling(_)) else {
       return
     }
     let j = @json.parse(body) catch { _ => Json::null() }
