@@ -611,7 +611,7 @@ test "書式の 1 歩: 返事から作り、restore で戻し、戻した返事�
     "{\"version\":3,\"sheet\":\"S\",\"range\":\"A1:B1\",\"formatted\":[{\"at\":\"A1\",\"style_before\":0,\"style_after\":5},{\"at\":\"B1\",\"style_before\":2,\"style_after\":6}],\"skipped\":[],\"cells\":[]}",
   )
   let step = step_of_reply(FormatApi, reply).unwrap()
-  assert_eq(step.api().path(), "/api/format")
+  assert_eq(step.api().route(), Format)
   assert_eq(
     revert_request(step).stringify(),
     "{\"sheet\":\"S\",\"restore\":[{\"at\":\"A1\",\"style\":0,\"expect\":5},{\"at\":\"B1\",\"style\":2,\"expect\":6}]}",
@@ -1058,7 +1058,7 @@ test "フィルターの 1 歩: 返事の before に sheet を足して戻し、
     },
   }
   let step = step_of_reply(FilterApi, reply).unwrap()
-  assert_eq(step.api().path(), "/api/autofilter")
+  assert_eq(step.api().route(), AutoFilter)
   assert_eq(revert_request(step), {
     "filter": null,
     "rows": [{ "at": 2, "count": 1, "hidden": false }],
@@ -1083,7 +1083,7 @@ test "並べ替えの 1 歩: 返事の undo をそのまま送り、undo が nul
     "base": 7,
   }
   let step = step_of_reply(SortApi, { "version": 7, "sheet": "S", "undo": undo }).unwrap()
-  assert_eq(step.api().path(), "/api/sort")
+  assert_eq(step.api().route(), Sort)
   assert_eq(revert_request(step), {
     "sheet": "S",
     "range": "A2:B4",
@@ -1096,7 +1096,7 @@ test "並べ替えの 1 歩: 返事の undo をそのまま送り、undo が nul
 ///|
 test "line_step_of_reply: 挿入と削除は返事の undo を逆の口へ、隠すは before を 1 つずつ、大きさは before の並びを 1 つの本文で戻し、戻せない削除は歩にしない" {
   let ins = line_step_of_reply(
-    "/api/rows/insert",
+    @view.Route::Lines(Rows, Insert),
     { "sheet": "S", "at": 2, "count": 3 },
     {
       "version": 5,
@@ -1106,13 +1106,19 @@ test "line_step_of_reply: 挿入と削除は返事の undo を逆の口へ、隠
     },
   ).unwrap()
   assert_eq(ins.undo, [
-    ("/api/rows/delete", { "sheet": "S", "at": 2, "count": 3, "base": 5 }),
+    (
+      @view.Route::Lines(Rows, Delete),
+      { "sheet": "S", "at": 2, "count": 3, "base": 5 },
+    ),
   ])
   assert_eq(ins.redo, [
-    ("/api/rows/insert", { "sheet": "S", "at": 2, "count": 3, "base": 5 }),
+    (
+      @view.Route::Lines(Rows, Insert),
+      { "sheet": "S", "at": 2, "count": 3, "base": 5 },
+    ),
   ])
   let del = line_step_of_reply(
-    "/api/cols/delete",
+    @view.Route::Lines(Cols, Delete),
     { "sheet": "S", "at": 1, "count": 2 },
     {
       "version": 7,
@@ -1123,15 +1129,18 @@ test "line_step_of_reply: 挿入と削除は返事の undo を逆の口へ、隠
   ).unwrap()
   assert_eq(del.undo, [
     (
-      "/api/cols/insert",
+      @view.Route::Lines(Cols, Insert),
       { "sheet": "S", "at": 1, "count": 2, "base": 7, "deleted": 7 },
     ),
   ])
   assert_eq(del.redo, [
-    ("/api/cols/delete", { "sheet": "S", "at": 1, "count": 2, "base": 7 }),
+    (
+      @view.Route::Lines(Cols, Delete),
+      { "sheet": "S", "at": 1, "count": 2, "base": 7 },
+    ),
   ])
   let blocked = line_step_of_reply(
-    "/api/rows/delete",
+    @view.Route::Lines(Rows, Delete),
     { "sheet": "S", "at": 2 },
     {
       "version": 5,
@@ -1142,7 +1151,7 @@ test "line_step_of_reply: 挿入と削除は返事の undo を逆の口へ、隠
   )
   assert_true(blocked is None)
   let hid = line_step_of_reply(
-    "/api/rows/hidden",
+    @view.Route::Hidden(Rows),
     { "sheet": "S", "at": 1, "count": 3, "hidden": true },
     {
       "version": 6,
@@ -1172,7 +1181,7 @@ test "line_step_of_reply: 挿入と削除は返事の undo を逆の口へ、隠
     },
   ])
   assert_true(
-    line_step_of_reply("/api/rows/hidden", {}, {
+    line_step_of_reply(@view.Route::Hidden(Rows), {}, {
       "version": 6,
       "sheet": "S",
       "before": [],
@@ -1187,19 +1196,19 @@ test "line_step_of_reply: 挿入と削除は返事の undo を逆の口へ、隠
     { "at": 4, "count": 1, "width": 20, "expect": 8 },
     { "at": 0, "count": 1, "width": null, "expect": 15 },
   ]
-  let size = line_step_of_reply("/api/cols/width", widths, {
+  let size = line_step_of_reply(@view.Route::Size(Cols), widths, {
     "version": 8,
     "sheet": "S",
     "before": before,
     "skipped": [],
   }).unwrap()
   assert_eq(size.undo, [
-    ("/api/cols/width", { "sheet": "S", "widths": before, "base": 8 }),
+    (@view.Route::Size(Cols), { "sheet": "S", "widths": before, "base": 8 }),
   ])
   // 版が本文の base から上がらない（同じ幅の書き直し）なら歩にしない
   assert_true(
     line_step_of_reply(
-      "/api/cols/width",
+      @view.Route::Size(Cols),
       { "sheet": "S", "widths": [{ "at": 4, "width": 20 }], "base": 8 },
       { "version": 8, "sheet": "S", "before": before, "skipped": [] },
     )
@@ -1207,7 +1216,7 @@ test "line_step_of_reply: 挿入と削除は返事の undo を逆の口へ、隠
   )
   assert_eq(size.redo, [
     (
-      "/api/cols/width",
+      @view.Route::Size(Cols),
       {
         "sheet": "S",
         "widths": [
@@ -1238,12 +1247,15 @@ test "next_line_step: 挿入と削除は最後の返事の undo を逆の本文�
     sheet: "S",
     undo: [
       (
-        "/api/rows/insert",
+        @view.Route::Lines(Rows, Insert),
         { "sheet": "S", "at": 2, "count": 1, "base": 5, "deleted": 5 },
       ),
     ],
     redo: [
-      ("/api/rows/delete", { "sheet": "S", "at": 2, "count": 1, "base": 5 }),
+      (
+        @view.Route::Lines(Rows, Delete),
+        { "sheet": "S", "at": 2, "count": 1, "base": 5 },
+      ),
     ],
     layout: 5,
   }
@@ -1251,12 +1263,15 @@ test "next_line_step: 挿入と削除は最後の返事の undo を逆の本文�
     sheet: "S",
     undo: [
       (
-        "/api/rows/hidden",
+        @view.Route::Hidden(Rows),
         { "sheet": "S", "at": 1, "hidden": false, "base": 3 },
       ),
     ],
     redo: [
-      ("/api/rows/hidden", { "sheet": "S", "at": 1, "hidden": true, "base": 3 }),
+      (
+        @view.Route::Hidden(Rows),
+        { "sheet": "S", "at": 1, "hidden": true, "base": 3 },
+      ),
     ],
     layout: 3,
   }
@@ -1268,7 +1283,7 @@ test "next_line_step: 挿入と削除は最後の返事の undo を逆の本文�
       Bool,
       Int32,
       Json,
-      (Array[(String, Json)], Array[(String, Json)])?,
+      (Array[(@view.Route, Json)], Array[(@view.Route, Json)])?,
     ),
   ] = [
     (
@@ -1284,13 +1299,13 @@ test "next_line_step: 挿入と削除は最後の返事の undo を逆の本文�
         (
           [
             (
-              "/api/rows/insert",
+              @view.Route::Lines(Rows, Insert),
               { "sheet": "S", "at": 2, "count": 1, "base": 6, "deleted": 5 },
             ),
           ],
           [
             (
-              "/api/rows/delete",
+              @view.Route::Lines(Rows, Delete),
               { "sheet": "S", "at": 2, "count": 1, "base": 6 },
             ),
           ],
@@ -1310,13 +1325,13 @@ test "next_line_step: 挿入と削除は最後の返事の undo を逆の本文�
         (
           [
             (
-              "/api/rows/insert",
+              @view.Route::Lines(Rows, Insert),
               { "sheet": "S", "at": 2, "count": 1, "base": 7, "deleted": 7 },
             ),
           ],
           [
             (
-              "/api/rows/delete",
+              @view.Route::Lines(Rows, Delete),
               { "sheet": "S", "at": 2, "count": 1, "base": 7 },
             ),
           ],
@@ -1341,13 +1356,13 @@ test "next_line_step: 挿入と削除は最後の返事の undo を逆の本文�
         (
           [
             (
-              "/api/rows/hidden",
+              @view.Route::Hidden(Rows),
               { "sheet": "S", "at": 1, "hidden": false, "base": 4 },
             ),
           ],
           [
             (
-              "/api/rows/hidden",
+              @view.Route::Hidden(Rows),
               { "sheet": "S", "at": 1, "hidden": true, "base": 4 },
             ),
           ],
@@ -1364,13 +1379,13 @@ test "next_line_step: 挿入と削除は最後の返事の undo を逆の本文�
         (
           [
             (
-              "/api/rows/hidden",
+              @view.Route::Hidden(Rows),
               { "sheet": "S", "at": 1, "hidden": false, "base": 5 },
             ),
           ],
           [
             (
-              "/api/rows/hidden",
+              @view.Route::Hidden(Rows),
               { "sheet": "S", "at": 1, "hidden": true, "base": 5 },
             ),
           ],
@@ -1425,10 +1440,16 @@ test "行と列の 1 歩: 行の編集では捨てず（送るときに pop_send
     Step::Lines({
       sheet: "S",
       undo: [
-        ("/api/rows/delete", { "sheet": "S", "at": 0, "count": 1, "base": 5 }),
+        (
+          @view.Route::Lines(Rows, Delete),
+          { "sheet": "S", "at": 0, "count": 1, "base": 5 },
+        ),
       ],
       redo: [
-        ("/api/rows/insert", { "sheet": "S", "at": 0, "count": 1, "base": 5 }),
+        (
+          @view.Route::Lines(Rows, Insert),
+          { "sheet": "S", "at": 0, "count": 1, "base": 5 },
+        ),
       ],
       layout: 5,
     })
@@ -1691,7 +1712,7 @@ test "with_fit: 行を伸ばした返事の高さの歩を値の歩に付け、�
   }
   // (名前, 返事, 付く高さの歩の undo と redo)
   let cases : Array[
-    (String, Json, (Array[(String, Json)], Array[(String, Json)])?),
+    (String, Json, (Array[(@view.Route, Json)], Array[(@view.Route, Json)])?),
   ] = [
     (
       "既定の行を伸ばした",
@@ -1705,7 +1726,7 @@ test "with_fit: 行を伸ばした返事の高さの歩を値の歩に付け、�
         (
           [
             (
-              "/api/rows/height",
+              @view.Route::Size(Rows),
               {
                 "sheet": "S",
                 "heights": [
@@ -1717,7 +1738,7 @@ test "with_fit: 行を伸ばした返事の高さの歩を値の歩に付け、�
           ],
           [
             (
-              "/api/rows/height",
+              @view.Route::Size(Rows),
               { "sheet": "S", "at": 3, "height": 25.5, "fit": true, "base": 9 },
             ),
           ],
@@ -1738,7 +1759,7 @@ test "with_fit: 行を伸ばした返事の高さの歩を値の歩に付け、�
         (
           [
             (
-              "/api/rows/height",
+              @view.Route::Size(Rows),
               {
                 "sheet": "S",
                 "heights": [
@@ -1756,7 +1777,7 @@ test "with_fit: 行を伸ばした返事の高さの歩を値の歩に付け、�
           ],
           [
             (
-              "/api/rows/height",
+              @view.Route::Size(Rows),
               { "sheet": "S", "at": 3, "height": 25.5, "fit": true, "base": 9 },
             ),
           ],
@@ -1777,7 +1798,7 @@ test "with_fit: 行を伸ばした返事の高さの歩を値の歩に付け、�
   for c in cases {
     let step = with_fit(
       step_at("S", [3]),
-      "/api/rows/height",
+      @view.Route::Size(Rows),
       body,
       c.1,
       layout=0,
@@ -1788,7 +1809,7 @@ test "with_fit: 行を伸ばした返事の高さの歩を値の歩に付け、�
   // 値の書き込みでない歩には付けない
   let lines = Step::Lines({ sheet: "S", undo: [], redo: [], layout: 1, })
   assert_true(
-    with_fit(lines, "/api/rows/height", body, grown_reply(), layout=0)
+    with_fit(lines, @view.Route::Size(Rows), body, grown_reply(), layout=0)
     is Lines(_),
   )
 }

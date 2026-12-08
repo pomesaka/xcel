@@ -15,40 +15,40 @@ test "author_of: 自分の書き込みは知らせず、名乗りが空なら CL
 
 ///|
 test "changed_of_event: 版を上げる event の種類ごとに、変えた所と動きを読む" {
-  // (event の名前, data, 期待（シート, 範囲の綴り, 動き）)
-  let cases : Array[(String, Json, (String, Array[String], Phrase)?)] = [
+  // (event の種類, data, 期待（シート, 範囲の綴り, 動き）)
+  let cases : Array[(@view.ChangeKind, Json, (String, Array[String], Phrase)?)] = [
     (
-      "change",
+      CellValues,
       { "sheet": "S", "written": [{ "at": "B2" }, { "at": "C3" }] },
       Some(("S", ["B2", "C3"], After("に書いた"))),
     ),
     (
-      "format",
+      Format,
       { "sheet": "S", "range": "A1:B2" },
       Some(("S", ["A1:B2"], After("の書式を変えた"))),
     ),
     (
-      "merge",
+      Merge,
       { "sheet": "S", "removed": ["A1:B2", "D1:E1"] },
       Some(("S", ["A1:B2", "D1:E1"], After("の結合を変えた"))),
     ),
     (
-      "size",
+      Size,
       { "sheet": "S", "axis": "cols", "before": [{ "at": 2, "count": 2 }] },
       Some(("S", ["C〜D列"], After("の大きさを変えた"))),
     ),
     (
-      "hidden",
+      Hidden,
       { "sheet": "S", "axis": "rows", "before": [{ "at": 4, "count": 1 }] },
       Some(("S", ["5〜6行目"], After("の表示と非表示を変えた"))),
     ),
     (
-      "autofilter",
+      AutoFilter,
       { "sheet": "S", "filter": { "range": "A1:D9" } },
       Some(("S", ["A1:D9"], After("のフィルターを変えた"))),
     ),
     (
-      "rows",
+      Lines,
       {
         "sheet": "S",
         "edit": { "axis": "rows", "kind": "insert", "at": 2, "count": 3 },
@@ -56,7 +56,7 @@ test "changed_of_event: 版を上げる event の種類ごとに、変えた所�
       Some(("S", ["3〜5行目"], Placed("3行目に3行を挿入した"))),
     ),
     (
-      "rows",
+      Lines,
       {
         "sheet": "S",
         "edit": { "axis": "cols", "kind": "delete", "at": 1, "count": 4 },
@@ -64,7 +64,7 @@ test "changed_of_event: 版を上げる event の種類ごとに、変えた所�
       Some(("S", ["B列"], Placed("B列から4列を削除した"))),
     ),
     (
-      "rows",
+      Lines,
       {
         "sheet": "S",
         "edit": {
@@ -78,50 +78,102 @@ test "changed_of_event: 版を上げる event の種類ごとに、変えた所�
       Some(("S", ["B3:C4"], After("にセルを挿入した"))),
     ),
     (
-      "move",
+      Move,
       { "sheet": "S", "to_sheet": "T", "to": "E5:F6" },
       Some(("T", ["E5:F6"], After("へ動かした"))),
     ),
     (
-      "sort",
+      Sort,
       { "sheet": "S", "range": "A2:C9" },
       Some(("S", ["A2:C9"], After("を並べ替えた"))),
     ),
     (
-      "rules",
+      Rules,
       { "sheet": "S" },
       Some(("S", [], After("の条件付き書式か入力規則を変えた"))),
     ),
     (
-      "sheets",
+      Sheets,
       { "sheet": "S", "op": "add" },
       Some(("S", [], Named("シート S を足した"))),
     ),
     (
-      "sheets",
+      Sheets,
       { "sheet": "T", "op": "rename", "from": "S" },
       Some(("T", [], Named("シート S の名前を T に変えた"))),
     ),
     (
-      "sheets",
+      Sheets,
       { "sheet": "S", "op": "delete" },
       Some(("S", [], Named("シート S を消した"))),
     ),
-    ("saved", { "sheet": "S" }, None),
-    ("change", { "written": [] }, None),
+    (CellValues, { "written": [] }, None),
   ]
   // 画面が聞く版を上げる event は、どれも上の見本で読める
-  for name in change_event_names {
+  for event in @view.sse_events {
+    guard event is Changed(kind) else { continue }
     assert_true(
-      cases.iter().any(c => c.0 == name && c.2 is Some(_)),
-      msg="見本の無い event: " + name,
+      cases.iter().any(c => c.0 == kind && c.2 is Some(_)),
+      msg="見本の無い event: " + event.name(),
     )
   }
   for c in cases {
     let got = changed_of_event(c.0, c.1).map(x => {
       (x.sheet, x.ranges.map(range_text), x.phrase)
     })
-    assert_eq(got, c.2, msg=c.0 + " " + c.1.stringify())
+    assert_eq(got, c.2, msg=c.0.event_name() + " " + c.1.stringify())
+  }
+}
+
+///|
+/// 種類ごとの、変えた所を読める data の見本（client は付けない）。
+fn notice_sample(kind : @view.ChangeKind) -> Json {
+  match kind {
+    CellValues => { "sheet": "S", "written": [{ "at": "B2" }] }
+    Format | Sort | Merge =>
+      { "sheet": "S", "range": "A1:B2", "removed": ["A1:B2"] }
+    Size | Hidden =>
+      { "sheet": "S", "axis": "rows", "before": [{ "at": 4, "count": 1 }] }
+    AutoFilter => { "sheet": "S", "filter": { "range": "A1:D9" } }
+    Lines =>
+      {
+        "sheet": "S",
+        "edit": { "axis": "rows", "kind": "delete", "at": 2, "count": 1 },
+      }
+    Move => { "sheet": "S", "to": "E5:F6" }
+    Rules => { "sheet": "S" }
+    Sheets => { "sheet": "S", "op": "add" }
+  }
+}
+
+///|
+test "notice_of_event: ほかの書き手の変更を知らせ、一覧に載るのは CLI のセル、行と列、移動、並べ替えだけ" {
+  let listed : Array[@view.ChangeKind] = [CellValues, Lines, Move, Sort]
+  for event in @view.sse_events {
+    guard event is Changed(kind) else { continue }
+    guard notice_sample(kind) is Object(data) else {
+      abort("見本がオブジェクトでない")
+    }
+    let with_client = (client : String) => {
+      let j = data.copy()
+      j["client"] = Json::string(client)
+      notice_of_event(kind, Json::object(j), "me").map(n => (n.author, n.listed))
+    }
+    let name = event.name()
+    // (書き手の名乗り, 期待（書き手, 一覧に載るか）)
+    let cases : Array[(String, (Author, Bool)?)] = [
+      ("", Some((Cli, listed.contains(kind)))),
+      ("other", Some((OtherScreen, false))),
+      ("me", None),
+    ]
+    for c in cases {
+      assert_eq(with_client(c.0), c.1, msg=name + " " + c.0)
+    }
+    // 名乗りの無い data は知らせない
+    assert_true(
+      notice_of_event(kind, Json::object(data), "me") is None,
+      msg=name,
+    )
   }
 }
 
@@ -129,7 +181,7 @@ test "changed_of_event: 版を上げる event の種類ごとに、変えた所�
 test "notice_text: 今のシートなら S! を省き、範囲が 2 つ以上なら件数を書く" {
   let r = (s : String) => @core.Range::parse(s).unwrap()
   let rows = (a : Int32, n : Int32) => {
-    changed_of_event("rows", {
+    changed_of_event(Lines, {
       "sheet": "S",
       "edit": { "axis": "rows", "kind": "insert", "at": a, "count": n },
     }).unwrap()
@@ -163,7 +215,7 @@ test "notice_text: 今のシートなら S! を省き、範囲が 2 つ以上な
     (rows(4, 1), "S", "5行目に1行を挿入した"),
     (rows(4, 1), "T", "シート S の5行目に1行を挿入した"),
     (
-      changed_of_event("sheets", { "sheet": "S", "op": "delete" }).unwrap(),
+      changed_of_event(Sheets, { "sheet": "S", "op": "delete" }).unwrap(),
       "T",
       "シート S を消した",
     ),

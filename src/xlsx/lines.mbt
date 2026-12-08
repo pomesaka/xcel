@@ -557,6 +557,13 @@ fn part_edits(
           }
         }
       }
+      // シートの直下の並べ替えの状態。外の範囲が無いので境に合わせず、map_range でずらす（割る帯の編集は確かめで断る）
+      Some(SortState) =>
+        if !moves.is_empty() &&
+          sort_state_edit(part, slice(c.span), c.span, r => map_range(moves, r))
+          is Some(e) {
+          out.push(e)
+        }
       Some(SheetViews) =>
         if sheet.freeze() != before.freeze {
           out.push({

@@ -423,9 +423,12 @@ fn date_input(serial : Double) -> String? {
 }
 
 ///|
-/// {"formula": "A1+1"} | {"value": 数 | 文字 | 真偽 | null} | {"error": "#N/A"}
+/// {"formula": "A1+1"} | {"value": 数 | 文字 | 真偽 | null} | {"error": "#N/A"}。= で始まる式の本文は "=" + 本文で出す。
 pub fn Entry::to_json(self : Entry) -> Json {
   match self {
+    // entry_of_json の逆にする。entry_of_json は先頭の = を 1 つ外すので、= で始まる式の本文（打った ==A1 の =A1）には
+    // = を足して送り、読む側が断れるようにする。ふつうの式は = を付けない（返事と CLI の出力の形を変えない）
+    Formula(f) if f.has_prefix("=") => { "formula": Json::string("=" + f) }
     Formula(f) => { "formula": Json::string(f) }
     Value(Empty) => { "value": Json::null() }
     Value(Number(x)) => { "value": Json::number(x) }

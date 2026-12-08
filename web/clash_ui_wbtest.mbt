@@ -108,6 +108,12 @@ test "entry_body: 衝突があれば expect を付け、無ければ今までの
       msg=c.0,
     )
   }
+  // 打った ==A1 は、サーバーが断れるように = を残して送る（Excel も ==A1 を式の誤りにする）
+  let twice = @view.parse_input("==A1", date_system=Date1900, today=None)
+  assert_eq(
+    entry_body("S", at, twice, 4, None).to_json().stringify(),
+    "{\"sheet\":\"S\",\"cells\":[{\"at\":\"B3\",\"formula\":\"==A1\"}],\"base\":4}",
+  )
 }
 
 ///|

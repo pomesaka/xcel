@@ -102,7 +102,7 @@ fn save_book(app : App) -> Unit {
   }
   app.saving = true
   render_save(app)
-  post_json("/api/save", app.token, app.client, "{}", fn(status, text) {
+  post_json(@view.Route::Save, app.token, app.client, "{}", fn(status, text) {
     app.saving = false
     let j = @json.parse(text) catch { _ => Json::null() }
     if status == 200 {
