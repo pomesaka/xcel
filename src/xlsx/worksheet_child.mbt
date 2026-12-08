@@ -519,3 +519,49 @@ fn WorksheetChild::read_into(
     _ => ()
   }
 }
+
+///|
+/// 確かめ（PartFacts）のために、シートの部品の子から集める、モデルの外の位置。
+priv struct FactsAcc {
+  hyperlinks : Array[@core.Range]
+  ext_lists : Array[String]
+  sort_state_refs : Array[@core.Range]
+  mut sort_refused : XlsxError?
+  /// lines() が Placed の子。read_placed が関係の先の部品を読む
+  placed : Array[(WorksheetChild, TopChild)]
+}
+
+///|
+/// 子 c（種類が self）から、確かめに要るもの（モデルの外の位置、Placed の子、断る理由）を acc に集める。
+fn WorksheetChild::note_facts(
+  self : WorksheetChild,
+  part : String,
+  c : TopChild,
+  src : Src,
+  acc : FactsAcc,
+) -> Unit raise XlsxError {
+  if self.lines() is Placed {
+    acc.placed.push((self, c))
+    return
+  }
+  let text = () => src.slice(c.span.start, c.span.end)
+  match self {
+    Hyperlinks => acc.hyperlinks.append(attr_refs(text()))
+    ExtLst => acc.ext_lists.push(text())
+    // ref の読めない sortState は、保存の shift_sort_state が断るので、確かめでも同じに断る。rows に入れるので、範囲の
+    // 移動と並べ替えも断る（並べ替えは sortState を書き直さないが、決まりに合わない部品なので広く断る）
+    SortState => {
+      let e = element_of(part, text())
+      for el in [e, ..e.elements().filter(x => named(x, "sortCondition"))] {
+        match el.attr("ref").bind(x => @core.Range::parse(x)) {
+          Some(r) => acc.sort_state_refs.push(r)
+          None =>
+            acc.sort_refused = Some(
+              fail(part, "<sortState> has an element without a readable ref"),
+            )
+        }
+      }
+    }
+    _ => ()
+  }
+}
