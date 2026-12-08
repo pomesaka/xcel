@@ -1334,3 +1334,82 @@ test "line_reply_note: 捨てた歩の知らせを先に、戻せない削除か
     assert_eq(line_reply_note(c.1, c.2), c.3, msg=c.0)
   }
 }
+
+///|
+test "FitReverted::lists: 2 段の送りの結果ごとに、反対の列に積む歩と元の列に戻す歩を決める" {
+  let w : WriteStep = {
+    sheet: "S",
+    written: written_of(step_at("S", [3])),
+    version: 4,
+    fit: [grown_fit(3)],
+  }
+  let back = write_of("S", written_of(step_at("S", [3])), fit=[])
+  let with_fit = write_of("S", written_of(step_at("S", [3])), fit=[grown_fit(3)])
+  let heights = Step::Lines(fit_line_step("S", [grown_fit(3)], 6))
+  // (名前, 結果, 今の並びが取り出したときと同じか, 反対の列に積む, 元の列に戻す)
+  let cases : Array[(String, FitReverted, Bool, Array[Step], Array[Step])] = [
+    (
+      "初めの送りが断られたら、歩をそのまま戻す",
+      Refused,
+      true,
+      [],
+      [Write(w)],
+    ),
+    (
+      "元に戻すで値だけが断られたら、値の歩を戻し、戻した高さだけの歩を積む",
+      HeightsOnly,
+      true,
+      [heights],
+      [Write({ ..w, fit: [], })],
+    ),
+    (
+      "やり直すで高さだけが断られたら、値の歩だけを積む",
+      ValueOnly(back),
+      true,
+      [back],
+      [],
+    ),
+    (
+      "両方通ったら、値の歩に高さを付けて積む",
+      Both(back),
+      true,
+      [with_fit],
+      [],
+    ),
+    (
+      "送っている間に行が動いたら、高さを付けない",
+      Both(back),
+      false,
+      [back],
+      [],
+    ),
+  ]
+  // Step は比べられないので、種類、シート、書いたセルの行、fit の行、送る本文の組で比べる
+  let show = (list : Array[Step]) => {
+    list.map(st => {
+      match st {
+        Write(w) =>
+          (
+            "Write",
+            w.sheet,
+            w.written.map(x => x.at.row),
+            w.fit.map(f => f.row),
+            [],
+          )
+        Lines(l) =>
+          (
+            "Lines",
+            l.sheet,
+            [],
+            [],
+            (l.undo + l.redo).map(u => u.1.stringify()),
+          )
+        _ => ("other", "", [], [], [])
+      }
+    })
+  }
+  for c in cases {
+    let (pushed, kept) = c.1.lists(w, 6, same=c.2)
+    assert_eq((show(pushed), show(kept)), (show(c.3), show(c.4)), msg=c.0)
+  }
+}
