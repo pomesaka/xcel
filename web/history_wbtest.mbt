@@ -1176,3 +1176,22 @@ fn write_of(
 ) -> Step {
   Write({ sheet, written, version: 0, fit, })
 }
+
+///|
+test "join_notes: 空でない知らせだけを、並べた順に「。」でつなぐ" {
+  // (行, 知らせ, 帯の知らせ)
+  let cases : Array[(String, Array[String?], String?)] = [
+    ("何も無い", [None, None], None),
+    ("空の文は無し", [Some(""), None], None),
+    ("捨てた歩だけ", [Some("D"), None], Some("D")),
+    (
+      "捨てた歩を先に、返事の知らせを後に",
+      [Some("D"), Some("S")],
+      Some("D。S"),
+    ),
+    ("空の文を飛ばす", [Some("D"), Some(""), Some("B")], Some("D。B")),
+  ]
+  for c in cases {
+    assert_eq(join_notes(c.1), c.2, msg=c.0)
+  }
+}

@@ -750,3 +750,15 @@ fn Shape::after_event(
 fn Shape::fits(self : Shape, base : Int32) -> Bool {
   base >= self.layout || self.same_rows.contains(base)
 }
+
+///|
+/// 帯に出す知らせを、空でないものだけ「。」でつなぐ。どれも無いか空なら None。
+/// 書いた側が足す知らせ（捨てた歩、入力規則を確かめられなかったこと）を先に、返事が決める知らせを後に並べる。
+fn join_notes(notes : Array[String?]) -> String? {
+  let said = notes.filter_map(t => t.filter(s => s != "")).join("。")
+  if said == "" {
+    None
+  } else {
+    Some(said)
+  }
+}
