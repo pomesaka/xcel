@@ -263,14 +263,14 @@ fn load_input(app : App) -> Unit {
       // ▼ を出し直す
       schedule(app)
     }
-    if app.edit_when_ready {
-      app.edit_when_ready = false
+    let (edit, prepend) = app.edit.arrived()
+    app.edit = edit
+    if prepend is Some(place) {
       set_input_text(info.input + input_text_now())
       // 打っていた欄（セルか数式バー）にカーソルを残す
-      if app.edit_in_bar {
-        caret_to_end_in_bar()
-      } else {
-        caret_to_end()
+      match place {
+        Bar => caret_to_end_in_bar()
+        Cell(..) => caret_to_end()
       }
     } else if !app.is_editing() {
       set_bar_text(info.input)
@@ -286,14 +286,10 @@ fn load_input(app : App) -> Unit {
 /// 編集を始める。keep なら今の中身から（F2、ダブルクリック）、そうでなければ空から。
 /// 中身がまだ届いていなければ、空で始めて、届いたときに前へ足す（load_input）。
 fn start_edit(app : App, keep : Bool) -> Unit {
-  if app.checking {
-    return
-  }
-  app.editing = true
-  app.edit_in_bar = false
-  app.point_keys = false
-  if keep && app.cell.info() is None {
-    app.edit_when_ready = true
+  let ready = app.cell.info() is Some(_)
+  guard app.edit.start(keep~, ready~) is Some(next) else { return }
+  app.edit = next
+  if keep && !ready {
     set_input_text("")
   } else {
     set_input_text(if keep { app.cell.input() } else { "" })
@@ -314,17 +310,13 @@ fn show_cursor(app : App) -> Unit {
 ///|
 /// 編集を終える（確定でも取り消しでも）。editor は空に、数式バーは選んだセルの中身に戻す。
 fn end_edit(app : App) -> Unit {
-  app.editing = false
-  app.point = None
-  app.point_drag = false
-  app.point_keys = false
-  app.suggest = None
-  app.suggest_hidden = false
-  app.edit_when_ready = false
+  // 衝突の札は clear_clash が消すので、Idle にする前に控える
+  let clash = app.typing().bind(t => t.clash)
+  app.edit = Idle
   set_input_text("")
   set_bar_text(app.cell.input())
   // 数式バーを書いた後に取り直す（取り直しの返事が数式バーを今の中身にする）
-  clear_clash(app)
+  clear_clash(app, clash)
   focus_editor()
   schedule(app)
 }
@@ -333,35 +325,34 @@ fn end_edit(app : App) -> Unit {
 /// 打った文字で選んだセルを書き、(dr, dc) だけ動く。
 fn commit(app : App, dr : Int32, dc : Int32) -> Unit {
   guard app.sheet is Some(sv) else { return }
-  // 中身が届く前の確定は待つ（届いた中身の前に足す前に書くと、打った文字だけが書かれる）。
   // Enter、Tab、別のセルを押す、のどの道もここを通る
-  if app.edit_when_ready {
-    return
-  }
   let text = input_text_now()
   let at = app.sel.cursor
   // 規則が掛かっているか、まだ分からない（/api/cell が届く前に打った）なら、書く前にサーバーで確かめる
-  let check = app.cell.needs_check()
-  // 打っている間にほかの書き手がこのセルを書いていれば、打ち始めた中身を expect に付けて送る
-  let clash = match app.clash {
-    Some(c) if c.sheet == sv.name && c.at == at =>
-      Some({ clash: c, typed: text, })
-    _ => None
+  let (next, step) = app.edit.commit(
+    needs_check=app.cell.needs_check(),
+    sheet=sv.name,
+    at~,
+    text~,
+  )
+  if step is Wait {
+    return
   }
   // 打ったものを先に数式バーの中身にしておく（返事が来て取り直すまでの間）
   if app.cell.info() is Some(i) {
     i.input = text
   }
   end_edit(app)
+  app.edit = next
   let input = @view.parse_input(
     text,
     date_system=app.book.date_system(),
     today=app.book.today,
   )
-  if check {
-    check_then_write(app, sv.name, at, text, input, clash?)
-  } else {
-    write_entry(app, sv.name, at, input, clash?)
+  match step {
+    Check(clash) => check_then_write(app, sv.name, at, text, input, clash?)
+    Send(clash) => write_entry(app, sv.name, at, input, clash?)
+    Wait => ()
   }
   advance(app, dr, dc)
 }
@@ -980,28 +971,20 @@ fn jump_to_edge(app : App, dir : @view.EdgeDir, wide : Bool) -> Unit {
 /// 数式バーは focus しただけでは編集にしない（Tab で通り抜けたときに、確定して選んだセルを動かさないため）。
 fn on_input(app : App, from_bar : Bool) -> Unit {
   // 前に打った値を確かめている間は、打った文字を捨てる（start_edit と同じ理由）
-  if app.checking && !app.is_editing() {
+  if app.edit is Checking {
     set_input_text("")
     return
   }
-  // 打った文字で、差し込んでいた参照は終わる（続けて矢印を押すと、caret を動かすか新しく差し込む）
-  app.point = None
-  app.suggest_hidden = false
-  if !app.is_editing() {
-    app.editing = true
-    app.point_keys = !from_bar
-    // セルに打つのは中身を置き換える。数式バーに打つのは中身を直すので、届いていなければ届いた中身の後ろへ足す
-    app.edit_in_bar = from_bar
-    if from_bar && app.cell.info() is None {
-      app.edit_when_ready = true
-    }
-    // 数式バーに打つときは格子を動かさない（Excel と同じ）
-    if !from_bar {
-      show_cursor(app)
-    }
+  let started = app.edit is Idle
+  app.edit = app.edit.typed(
+    from_bar~,
+    ready=app.cell.info() is Some(_),
+    text=input_text_now(),
+  )
+  // 数式バーに打つときは格子を動かさない（Excel と同じ）
+  if started && !from_bar {
+    show_cursor(app)
   }
-  // 衝突の札が出た後に打っている文を変えたら、札を見たことにする
-  app.clash = app.clash.map(c => c.on_input(input_text_now()))
   // 式の参照の色と枠（refs_ui.mbt）を、打った文字に合わせて描き直す
   schedule(app)
 }
@@ -1139,7 +1122,7 @@ fn on_pointer(app : App, x : Double, y : Double, kind : PointerKind) -> Unit {
       return
     }
     (Release, _) => {
-      app.point_drag = false
+      app.update_typing(t => t.pressed(false))
       return
     }
     (Press | ShiftPress, Some((axis, i))) => {
@@ -1196,7 +1179,7 @@ fn on_pointer(app : App, x : Double, y : Double, kind : PointerKind) -> Unit {
       match kind {
         Double => {
           // 式に参照を差し込んだ押しの 2 回目は、打っている式を中身で上書きしない
-          if !(app.is_editing() && app.point is Some(_)) {
+          if !(app.typing() is Some({ point: Some(_), .. })) {
             start_edit(app, true)
           }
           return
@@ -1204,7 +1187,7 @@ fn on_pointer(app : App, x : Double, y : Double, kind : PointerKind) -> Unit {
         // 編集中は、差し込んでいる参照の範囲を広げる（Shift か、押して差し込んだままのドラッグ）
         ShiftPress | Drag => {
           if app.is_editing() {
-            if kind is ShiftPress || app.point_drag {
+            if kind is ShiftPress || app.typing() is Some({ held: true, .. }) {
               point_press(app, sv, r, c, widen=true) |> ignore
             }
             return
@@ -1221,7 +1204,7 @@ fn on_pointer(app : App, x : Double, y : Double, kind : PointerKind) -> Unit {
       }
       // 式の参照を差し込める位置で押したら、確定せずに押したセルを差し込む
       if app.is_editing() && point_press(app, sv, r, c, widen=false) {
-        app.point_drag = true
+        app.update_typing(t => t.pressed(true))
         // 数式バーで打っていれば、数式バーに focus を残す（差し込んだ参照の後ろの caret で続けるため）
         keep_focus_once()
         return

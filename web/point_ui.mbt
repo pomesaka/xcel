@@ -66,7 +66,7 @@ fn splice_point(text : String, place : PointPlace) -> (String, PointEdit) {
 fn place_point(app : App, sv : SheetView, place : PointPlace) -> Unit {
   let (next, point) = splice_point(input_text_now(), place)
   put_typed(app, next, point.end)
-  app.point = Some(point)
+  app.update_typing(t => t.pointed(Some(point)))
   show_cell(app, sv, place.corner)
   schedule(app)
 }
@@ -82,7 +82,7 @@ fn point_key(app : App, sv : SheetView, key : String, shift : Bool) -> Bool {
       return false
     }
     put_typed(app, next, at)
-    app.point = None
+    app.update_typing(t => t.pointed(None))
     schedule(app)
     return true
   }
@@ -93,9 +93,10 @@ fn point_key(app : App, sv : SheetView, key : String, shift : Bool) -> Bool {
     "ArrowRight" => (0, 1)
     _ => return false
   }
-  guard arrow_point(
-      app.point_keys,
-      app.point,
+  guard app.typing() is Some(t) &&
+    arrow_point(
+      t.place is Cell(arrows=Point),
+      t.point,
       text,
       caret,
       app.sel.cursor,
@@ -169,7 +170,8 @@ fn point_press(
   c : Int32,
   widen~ : Bool,
 ) -> Bool {
-  guard press_point(app.point, input_text_now(), input_caret(), r, c, widen~)
+  guard app.typing() is Some(t) &&
+    press_point(t.point, input_text_now(), input_caret(), r, c, widen~)
     is Some(place) else {
     return false
   }
