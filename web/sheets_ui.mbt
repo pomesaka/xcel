@@ -98,28 +98,24 @@ fn send_sheet(
       (@view.RenameSheet, "シートの名前を変えられなかった")
     Delete(..) => (@view.DeleteSheet, "シートを消せなかった")
   }
-  post_json(
-    @view.Route::Sheets(op),
-    app.token,
-    app.client,
-    body.to_json().stringify(),
-    fn(status, text) {
-      let reply = @json.parse(text) catch { _ => Json::null() }
-      if status != 200 {
-        app.edit_error = "\{what}（\{status}）: " +
-          str(field(reply, "error")).unwrap_or(text)
-        show_errors(app)
-        on_fail()
-        return
-      }
-      note_version(app, reply)
-      if app.edit_error != "" {
-        app.edit_error = ""
-        show_errors(app)
-      }
-      on_ok()
-    },
-  )
+  app.post(@view.Route::Sheets(op), body.to_json().stringify(), fn(
+    status,
+    text,
+  ) {
+    let reply = @json.parse(text) catch { _ => Json::null() }
+    if status != 200 {
+      app.notify(n => {
+        n.refused(
+          "\{what}（\{status}）: " +
+          str(field(reply, "error")).unwrap_or(text),
+        )
+      })
+      on_fail()
+      return
+    }
+    note_version(app, reply)
+    on_ok()
+  })
 }
 
 ///|
@@ -195,16 +191,18 @@ fn on_sheets(app : App, j : Json) -> Unit {
         ),
       ].filter_map(t => t)
       if !texts.is_empty() {
-        app.edit_error = texts.join("。")
-        show_errors(app)
+        app.notify(n => n.refused(texts.join("。")))
       }
     }
     None => {
       // どのシートが変わったか分からない。シートの名前を持つ履歴は戻せないので捨てる
       app.history.undo.clear()
       app.history.redo.clear()
-      app.edit_error = "ほかでシートが変わったが、どのシートかを読めなかった。元に戻すの履歴を消した。xcel-serve と画面を同じ版でビルドし直す"
-      show_errors(app)
+      app.notify(n => {
+        n.refused(
+          "ほかでシートが変わったが、どのシートかを読めなかった。元に戻すの履歴を消した。xcel-serve と画面を同じ版でビルドし直す",
+        )
+      })
     }
   }
   load_comments(app)

@@ -111,7 +111,7 @@ let selection_color = "#1f7a4d"
 ///|
 /// 次の選択を画面に当てる。shown のセルが見えるようスクロールし、番地の欄を範囲の番地にする。
 /// load なら数式バーに打つ先の中身を取り直す（範囲を広げるだけの操作は打つ先が変わらないので取らない）。
-/// 番地の右のコメントの印は打つ先に、パネルは範囲に合わせて描き直す。前の選ぶ操作の断り（move_error）は消す。
+/// 番地の右のコメントの印は打つ先に、パネルは範囲に合わせて描き直す。前の選ぶ操作の断り（Notices.selecting）は消す。
 /// 人の操作（押す、キー）で選択を変えるときは、selection.mbt の関数で次の Selection を作ってから、ここを通す。
 /// 行と列の編集とつなぎ直しは人の操作でないので、スクロールせずに app.sel を入れ替え、番地の欄は reload_layout が出す。
 fn apply_selection(
@@ -122,10 +122,7 @@ fn apply_selection(
   load~ : Bool,
 ) -> Unit {
   app.sel = next
-  if app.move_error != "" {
-    app.move_error = ""
-    show_errors(app)
-  }
+  app.notify(n => n.moved())
   show_cell(app, sv, shown)
   set_address(sheet_address(sv, app.range(sv)))
   render_merge(app)
@@ -379,8 +376,11 @@ fn clear_range(app : App, sv : SheetView) -> Unit {
   let m = app.range(sv)
   let area = (m.r1 - m.r0 + 1).to_int64() * (m.c1 - m.c0 + 1).to_int64()
   if area > clear_max.to_int64() {
-    app.edit_error = "消せるのは \{clear_max} セルまで。範囲を狭めて消し直す"
-    show_errors(app)
+    app.notify(n => {
+      n.refused(
+        "消せるのは \{clear_max} セルまで。範囲を狭めて消し直す",
+      )
+    })
     return
   }
   let cells : Array[@view.CellWrite] = []
@@ -447,8 +447,7 @@ fn write_entry(
       if clash is Some(c) &&
         clash_refused(reply, at) is Some(now) &&
         clash_refused_back(app, c.clash, now, c.typed) {
-        app.edit_error = note.unwrap_or("")
-        show_errors(app)
+        app.notify(n => n.outcome(note))
       }
     },
   )
@@ -511,16 +510,19 @@ fn send_fit(
   // 値の歩は先に積み、高さの返事で同じ歩を差し替える（返事を待つ間に次の書き込みの歩が積まれても、順が入れ替わらない）
   app.history.wrote(step)
   write_started(app)
-  post_json(route, app.token, app.client, json.stringify(), fn(status, text) {
+  app.post(route, json.stringify(), fn(status, text) {
     defer write_done(app)
     let reply = @json.parse(text) catch { _ => Json::null() }
     if status == 200 {
       note_version(app, reply)
       app.history.replace(step, with_fit(step, route, json, reply, layout~))
     } else {
-      app.edit_error = "書いた文字に合わせて行の高さを変えられなかった（\{status}）: " +
-        str(field(reply, "error")).unwrap_or(text)
-      show_errors(app)
+      app.notify(n => {
+        n.refused(
+          "書いた文字に合わせて行の高さを変えられなかった（\{status}）: " +
+          str(field(reply, "error")).unwrap_or(text),
+        )
+      })
     }
   })
 }
@@ -552,21 +554,18 @@ fn send_step(
   on_reply? : (Json) -> Unit,
 ) -> Unit {
   write_started(app)
-  post_json(api.route(), app.token, app.client, body.stringify(), fn(
-    status,
-    text,
-  ) {
+  app.post(api.route(), body.stringify(), fn(status, text) {
     // 待たせていた元に戻すとやり直すを、この返事を列に積んだ後で流す
     defer write_done(app)
     // 列が変わった（積んだか、断られて戻した）。通ったときは event でも描き直すが、断られたときは描かない
     defer render_band(app)
     let reply = @json.parse(text) catch { _ => Json::null() }
     if status != 200 {
-      app.edit_error = api.fail_text(
-        status,
-        str(field(reply, "error")).unwrap_or(text),
-      )
-      show_errors(app)
+      app.notify(n => {
+        n.refused(
+          api.fail_text(status, str(field(reply, "error")).unwrap_or(text)),
+        )
+      })
       on_fail()
       return
     }
@@ -574,10 +573,10 @@ fn send_step(
     if step_of_reply(api, reply) is Some(step) {
       on_step(step)
     }
-    app.edit_error = [skipped_text(reply), note.unwrap_or("")]
+    let said = [skipped_text(reply), note.unwrap_or("")]
       .filter(t => t != "")
       .join("。")
-    show_errors(app)
+    app.notify(n => n.outcome(if said == "" { None } else { Some(said) }))
     load_input(app)
     if on_reply is Some(f) {
       f(reply)
@@ -595,8 +594,9 @@ fn write_started(app : App) -> Unit {
 ///|
 /// 書き込みの返事が来た。待つ書き込みが無くなったら、待たせていた元に戻すとやり直すを押した順に流す。
 /// 流した 1 つが書き込みを送れば、残りはその返事を待つ（Writes::flow）。
-/// run の中の revert_now は同期では revert も write_done も呼ばない（返事は必ず後で届く）。
-/// 呼ぶと、flow がまだ持っている列の残りより前に積まれ、押した順が入れ替わる。
+/// run の中の revert_now は同期では revert を呼ばない（返事は必ず後で届く）。呼ぶと、flow がまだ持っている
+/// 列の残りより前に積まれ、押した順が入れ替わる。同期の write_done（send_lines に空の本文の並び）は、待たせた列の
+/// 無い Busy を閉じるだけなので順を変えない。
 fn write_done(app : App) -> Unit {
   let (w, queued) = app.writes.replied()
   app.writes = w.flow(queued, (w, r) => {
@@ -656,16 +656,17 @@ fn revert_now(app : App, r : Revert) -> Unit {
   let undo = r == Undo
   let list = if undo { app.history.undo } else { app.history.redo }
   let (step, dropped) = app.history.pop_sendable(r, app.shape)
-  if dropped_steps_text(dropped) is Some(text) {
-    app.edit_error = text
-    show_errors(app)
+  // 捨てた歩の知らせは、この元に戻すの結果に含める。送る前に出し、送った返事が通ったら（app.post が前の断りを
+  // 消した後で）出し直す
+  let dropped_note = dropped_steps_text(dropped)
+  if dropped_note is Some(text) {
+    app.notify(n => n.refused(text))
   }
   // 捨てた歩で列が変わったので、送らないときも帯を合わせる
   render_band(app)
   guard step is Some(step) else {
     if no_undo_hint(undo, dropped, app.agent.writes) is Some(text) {
-      app.edit_error = text
-      show_errors(app)
+      app.notify(n => n.refused(text))
     }
     return
   }
@@ -689,24 +690,29 @@ fn revert_now(app : App, r : Revert) -> Unit {
         l.redo
       },
       fn(v, last) {
+        app.notify(n => n.outcome(dropped_note))
         match next_line_step(l, undo, v, last) {
           Some(next) => push(Lines(next))
           // やり直した削除が、今度は戻せない（その間に表などが掛かった）
-          None => app.edit_error = delete_blocked(last).unwrap_or("")
+          None => app.notify(n => n.outcome(delete_blocked(last)))
         }
         let note = restore_skipped_text(last)
         if note != "" {
-          app.edit_error = note
+          app.notify(n => n.refused(note))
         }
-        show_errors(app)
       },
       fn() { list.push(step) },
     )
     return
   }
-  send_step(app, step.api(), revert_request(step), push, fn() {
-    list.push(step)
-  })
+  send_step(
+    app,
+    step.api(),
+    revert_request(step),
+    push,
+    fn() { list.push(step) },
+    note?=dropped_note,
+  )
 }
 
 ///|
@@ -958,9 +964,12 @@ fn jump_to_edge(app : App, dir : @view.EdgeDir, wide : Bool) -> Unit {
     guard status == 200 &&
       str(field(j, "at")) is Some(a1) &&
       @core.CellRef::parse(a1) is Some(to) else {
-      app.move_error = "端へ動けなかった（\{status}）: " +
-        str(field(j, "error")).unwrap_or(body)
-      show_errors(app)
+      app.notify(n => {
+        n.move_refused(
+          "端へ動けなかった（\{status}）: " +
+          str(field(j, "error")).unwrap_or(body),
+        )
+      })
       return
     }
     let (next, shown) = edge_landing(
@@ -1305,12 +1314,15 @@ fn send_lines(
       return
     }
     let (route, body) = items[i]
-    post_json(route, app.token, app.client, body.stringify(), fn(status, text) {
+    app.post(route, body.stringify(), fn(status, text) {
       let reply = @json.parse(text) catch { _ => Json::null() }
       if status != 200 {
-        app.edit_error = "元に戻せなかった（\{status}）: " +
-          str(field(reply, "error")).unwrap_or(text)
-        show_errors(app)
+        app.notify(n => {
+          n.refused(
+            "元に戻せなかった（\{status}）: " +
+            str(field(reply, "error")).unwrap_or(text),
+          )
+        })
         on_fail()
         render_band(app)
         write_done(app)

@@ -27,8 +27,8 @@ test "POST /api/autofilter: 条件を当てて行を隠し、before を送り直
     s,
     e,
     "{\"sheet\":\"Zeta\",\"filter\":\{filter}}",
-  )
-  assert_eq((status, changed, e.version), (200, true, 1))
+  ).parts()
+  assert_eq((status, changed, e.version.now), (200, true, 1))
   assert_eq(get(reply, "filter").stringify(), filter)
   assert_eq(get(reply, "rows"), [
     { "at": 1, "count": 1, "hidden": true },
@@ -50,8 +50,8 @@ test "POST /api/autofilter: 条件を当てて行を隠し、before を送り直
     s,
     e,
     "{\"sheet\":\"Zeta\",\"filter\":\{filter}}",
-  )
-  assert_eq((status, changed, e.version), (200, false, 1))
+  ).parts()
+  assert_eq((status, changed, e.version.now), (200, false, 1))
   // 元に戻す
   guard before is Object(b) else { fail("before") }
   b["sheet"] = Json::string("Zeta")
@@ -59,8 +59,8 @@ test "POST /api/autofilter: 条件を当てて行を隠し、before を送り直
     s,
     e,
     Json::object(b).stringify(),
-  )
-  assert_eq((status, changed, e.version), (200, true, 2))
+  ).parts()
+  assert_eq((status, changed, e.version.now), (200, true, 2))
   assert_eq(z.auto_filter(), None)
   assert_eq([1, 2, 3].map(r => z.row_hidden(r)), [false, false, false])
   assert_eq(d1(), Some(Number(7.0)))
@@ -78,13 +78,13 @@ test "POST /api/autofilter: 解釈しない条件のフィルターに条件を�
   z.set_auto_filter(Some(kept)).unwrap()
   let (status, _, changed) = handle_autofilter(
     s, e, "{\"sheet\":\"Zeta\",\"filter\":{\"range\":\"A1:A4\",\"columns\":[]}}",
-  )
-  assert_eq((status, changed, e.version), (409, false, 0))
+  ).parts()
+  assert_eq((status, changed, e.version.now), (409, false, 0))
   assert_eq(z.auto_filter(), Some(kept))
   // 外した返事の before は kept の列を条件の XML ごと運び、送り直すと元のフィルターに戻る
   let (status, reply, _) = handle_autofilter(
     s, e, "{\"sheet\":\"Zeta\",\"filter\":null}",
-  )
+  ).parts()
   assert_eq(status, 200)
   assert_eq(z.auto_filter(), None)
   guard get(reply, "before") is Object(b) else { fail("before") }
@@ -93,7 +93,7 @@ test "POST /api/autofilter: 解釈しない条件のフィルターに条件を�
     "{\"range\":\"A1:A4\",\"columns\":[{\"col\":\"A\",\"kept\":true,\"xml\":\"<top10 val=\\\"1\\\"/>\"}]}",
   )
   b["sheet"] = Json::string("Zeta")
-  let (status, _, _) = handle_autofilter(s, e, Json::object(b).stringify())
+  let (status, _, _) = handle_autofilter(s, e, Json::object(b).stringify()).parts()
   assert_eq(status, 200)
   assert_eq(z.auto_filter(), Some(kept))
 }
@@ -117,8 +117,8 @@ test "POST /api/autofilter: 誤った要求は断り、何も変えない" {
   for c in cases {
     let s = filter_state()
     let e = Edits::new()
-    let (status, _, changed) = handle_autofilter(s, e, c.0)
-    assert_eq((status, changed, e.version), (c.1, false, 0), msg=c.0)
+    let (status, _, changed) = handle_autofilter(s, e, c.0).parts()
+    assert_eq((status, changed, e.version.now), (c.1, false, 0), msg=c.0)
     assert_eq(s.book.sheet("Zeta").unwrap().auto_filter(), None, msg=c.0)
   }
 }
@@ -159,12 +159,12 @@ test "POST /api/autofilter: expect が今のフィルターと違えば 409 で�
       Some(k) => z.set_auto_filter(Some(k)).unwrap()
       None =>
         assert_eq(
-          handle_autofilter(s, e, "{\"sheet\":\"Zeta\",\"filter\":\{f1}}").0,
+          handle_autofilter(s, e, "{\"sheet\":\"Zeta\",\"filter\":\{f1}}").parts().0,
           200,
         )
     }
     let now = z.auto_filter()
-    let version = e.version
+    let version = e.version.now
     let expect = match c.2 {
       Some(x) => ",\"expect\":\{x}"
       None => ""
@@ -173,10 +173,10 @@ test "POST /api/autofilter: expect が今のフィルターと違えば 409 で�
       s,
       e,
       "{\"sheet\":\"Zeta\",\"filter\":null\{expect}}",
-    )
+    ).parts()
     assert_eq(status, c.3, msg=c.0)
     if status == 409 {
-      assert_eq((z.auto_filter(), e.version), (now, version), msg=c.0)
+      assert_eq((z.auto_filter(), e.version.now), (now, version), msg=c.0)
     } else {
       assert_eq(z.auto_filter(), None, msg=c.0)
     }

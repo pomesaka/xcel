@@ -201,7 +201,7 @@ test "記録: シートの名前を変えると、両方の記録が新しい名
     cs,
     RenameSheet,
     "{\"sheet\":\"Zeta\",\"name\":\"Zed\"}",
-  )
+  ).parts()
   assert_eq(status, 200)
   assert_eq(
     logs_of(s, e, ""),
@@ -732,7 +732,7 @@ test "記録: 人が 30,000 セルを 1 回で書いて元に戻すと、記録�
   assert_eq(status, 200)
   let (_, written) = @view.written_of_reply(reply)
   assert_eq(written.length(), n)
-  let undo = @view.revert_body("Zeta", written, version=Some(e.version))
+  let undo = @view.revert_body("Zeta", written, version=Some(e.version.now))
   let (status, _, _) = send(
     s,
     e,
@@ -1265,7 +1265,7 @@ test "set、move、sort: 書き手はヘッダーで決め、本文に client �
           e,
           "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"B2\",\"value\":9}],\"client\":\"\{client}\"}",
           writer~,
-        )
+        ).parts()
       "move" =>
         handle_move(
           write_state(),
@@ -1273,7 +1273,7 @@ test "set、move、sort: 書き手はヘッダーで決め、本文に client �
           cs,
           "{\"sheet\":\"Zeta\",\"from\":\"A1\",\"to\":\"E9\",\"client\":\"\{client}\"}",
           writer~,
-        )
+        ).parts()
       _ =>
         handle_sort(
           sort_state(),
@@ -1281,7 +1281,7 @@ test "set、move、sort: 書き手はヘッダーで決め、本文に client �
           cs,
           "{\"sheet\":\"Data\",\"range\":\"A2:C4\",\"keys\":[{\"col\":\"B\",\"order\":\"asc\"}],\"client\":\"\{client}\"}",
           writer~,
-        )
+        ).parts()
     }
     assert_eq((path, client, status), (path, client, 200))
     assert_eq(

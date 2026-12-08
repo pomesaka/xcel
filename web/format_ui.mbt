@@ -337,8 +337,11 @@ fn format_action(app : App, kind : String, arg : String) -> Unit {
   if kind == "undo" || kind == "redo" {
     // ⌘Z は打っている途中なら打った文字を戻す（key_action の Pass）。ボタンが書いたセルを戻すと、同じ名前で別のものを戻す
     if app.is_editing() {
-      app.edit_error = "打っている途中は元に戻さない。Enter で確定するか Esc で取り消してから押す"
-      show_errors(app)
+      app.notify(n => {
+        n.refused(
+          "打っている途中は元に戻さない。Enter で確定するか Esc で取り消してから押す",
+        )
+      })
       return
     }
     revert(app, if kind == "undo" { Undo } else { Redo })
@@ -362,15 +365,17 @@ fn format_selection(app : App, action : FormatAction) -> Unit {
   guard app.sheet is Some(sv) else { return }
   // 帯は押せなくしてあるが、⌘B はキーから来る
   if format_refusal(app.book.can_format) is Some(why) {
-    app.edit_error = why
-    show_errors(app)
+    app.notify(n => n.refused(why))
     return
   }
   let m = app.range(sv)
   let area = (m.r1 - m.r0 + 1).to_int64() * (m.c1 - m.c0 + 1).to_int64()
   if area > @view.cell_write_limit.to_int64() {
-    app.edit_error = "書式を変えられない。範囲が \{group_digits(@view.cell_write_limit)} セルを超えている。範囲を分けて当て直す"
-    show_errors(app)
+    app.notify(n => {
+      n.refused(
+        "書式を変えられない。範囲が \{group_digits(@view.cell_write_limit)} セルを超えている。範囲を分けて当て直す",
+      )
+    })
     return
   }
   let body = @view.FormatBody::Apply(

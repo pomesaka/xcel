@@ -35,7 +35,7 @@ fn send(
   body : String,
   writer~ : Writer = Agent,
 ) -> (Int32, Json, Bool) {
-  handle_set(s, e, body, writer~)
+  handle_set(s, e, body, writer~).parts()
 }
 
 ///|
@@ -86,7 +86,7 @@ test "set: 書いて版を 1 上げ、written と、同じシートで変わっ�
   )
   assert_eq(status, 200)
   assert_true(changed)
-  assert_eq(e.version, 1)
+  assert_eq(e.version.now, 1)
   assert_eq(
     get(reply, "written").stringify(),
     "[{\"at\":\"A1\",\"before\":{\"value\":1},\"after\":{\"value\":2}}]",
@@ -123,7 +123,7 @@ test "set: 1 つの要求でいくつのセルを書いても、版は 1 だけ�
     s, e, "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"A1\",\"value\":2},{\"at\":\"F9\",\"value\":3}]}",
   )
   assert_true(changed)
-  assert_eq(e.version, 1)
+  assert_eq(e.version.now, 1)
   guard get(reply, "written") is Array(written) else { fail("written") }
   assert_eq(written.length(), 2)
 }
@@ -162,7 +162,7 @@ test "set: 断るときは 1 つも書かず、版も上げない" {
     assert_eq(status, c.1, msg=c.0)
     assert_true(get(reply, "error") is String(_), msg=c.0)
     assert_false(changed, msg=c.0)
-    assert_eq(e.version, 0, msg=c.0)
+    assert_eq(e.version.now, 0, msg=c.0)
     assert_eq(entry_at(s, "Zeta", "A1"), Value(Number(1.0)), msg=c.0)
   }
 }
@@ -177,7 +177,7 @@ test "set: base が今の版と同じか古ければ書く" {
   assert_eq(send(s, e, body(0, 5)).0, 200)
   assert_eq(send(s, e, body(1, 6)).0, 200)
   assert_eq(send(s, e, body(0, 7)).0, 200)
-  assert_eq(e.version, 3)
+  assert_eq(e.version.now, 3)
 }
 
 ///|
@@ -210,7 +210,7 @@ test "set: expect が今と違うセルと、配列数式の範囲の一部は�
       msg=c.0 + " " + reply.stringify(),
     )
     assert_eq(changed, c.2, msg=c.0)
-    assert_eq(e.version, if c.2 { 1 } else { 0 }, msg=c.0)
+    assert_eq(e.version.now, if c.2 { 1 } else { 0 }, msg=c.0)
   }
   // 配列数式の持ち主（左上）も書かない（書くと普通の式に変わる）
   let s0 = write_state()
@@ -230,7 +230,7 @@ test "set: expect が今と違うセルと、配列数式の範囲の一部は�
     s, e, "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"A1\",\"value\":2},{\"at\":\"C2\",\"value\":2}]}",
   )
   assert_true(changed)
-  assert_eq(e.version, 1)
+  assert_eq(e.version.now, 1)
   assert_eq(get(reply, "skipped").stringify().contains("array"), true)
 }
 
@@ -322,7 +322,7 @@ test "changes の clear: 返してから記録を消す。その後の before �
     "\"Zeta\" \"A1\" {\"value\":1} {\"value\":2}",
   )
   assert_eq(change_list(s, e), "")
-  assert_eq(e.version, 1)
+  assert_eq(e.version.now, 1)
   human("3") |> ignore
   assert_eq(change_list(s, e), "\"Zeta\" \"A1\" {\"value\":2} {\"value\":3}")
 }
@@ -450,7 +450,7 @@ test "set: 中身の変わらない書き込みは書かず、版も上げない
     assert_eq(get(reply, "written").stringify(), "[]", msg=body)
     assert_eq(get(reply, "skipped").stringify(), "[]", msg=body)
   }
-  assert_eq(e.version, 0)
+  assert_eq(e.version.now, 0)
   assert_eq(change_list(s, e), "")
 }
 
@@ -535,7 +535,7 @@ test "set: 書いた後に書式が替わったセルは、元に戻すで値も
   )
   // 間にエージェントが同じセルを太字にした
   assert_eq(
-    handle_format(s, e, "{\"sheet\":\"Zeta\",\"range\":\"D1\",\"bold\":true}").0,
+    handle_format(s, e, "{\"sheet\":\"Zeta\",\"range\":\"D1\",\"bold\":true}").parts().0,
     200,
   )
   let bold = style_at(s, "D1").unwrap()
@@ -671,7 +671,7 @@ test "set: style_set は今の書式に関わらず当て、値が同じでも�
   for c in cases {
     let (status, _, _) = send(s, e, c.1, writer=c.2)
     assert_eq(status, c.3, msg=c.0)
-    assert_eq(e.version, c.4, msg=c.0)
+    assert_eq(e.version.now, c.4, msg=c.0)
     let style = s.book
       .sheet("Zeta")
       .unwrap()
@@ -738,7 +738,7 @@ test "set: 式の限りを超える式は、超えた限りを error に書い�
   assert_eq(status, 400)
   assert_true(get(reply, "error") is String(m) && m.contains(why))
   assert_false(changed)
-  assert_eq(e.version, 0)
+  assert_eq(e.version.now, 0)
   // 打った綴りで 8,192 文字。サーバーが `_xlfn.` と `_xlpm.` を足して持つ
   let text = "a".repeat(8192 - 16)
   let long = "LET(x,\\\"" + text + "\\\",LEN(x))"
@@ -893,7 +893,7 @@ test "GET /api/cells: 条件付き書式は、書き込みの後の塊を新し�
   let (s, e) = bold_rule_state()
   let z = s.book.sheet("Zeta").unwrap()
   let bold_a2 = () => {
-    guard s.chunk_json(z, 0, 0, e.version) is Some(j) else {
+    guard s.chunk_json(z, 0, 0, e.version.now) is Some(j) else {
       fail("塊が無い")
     }
     let mut bold = false
@@ -943,7 +943,7 @@ test "GET /api/cells と POST /api/read の cf: 重複の規則は、書き込�
   |> ignore
   // 塊の中で太字のセルの行（0 から）
   let bold_rows = () => {
-    guard s.chunk_json(z, 0, 0, e.version) is Some(j) else {
+    guard s.chunk_json(z, 0, 0, e.version.now) is Some(j) else {
       fail("塊が無い")
     }
     let rows = []
@@ -1072,10 +1072,10 @@ test "set: 表の見出しに、列の名前にそろえると今と同じにな
     ("[{\"at\":\"B1\",\"value\":\"c\"}]", true),
   ]
   for c in cases {
-    let v = e.version
+    let v = e.version.now
     let (_, reply, _) = send(s, e, "{\"sheet\":\"Zeta\",\"cells\":\{c.0}}")
     assert_eq(get(reply, "written") != Json::array([]), c.1, msg=c.0)
-    assert_eq(e.version == v + 1, c.1, msg=c.0)
+    assert_eq(e.version.now == v + 1, c.1, msg=c.0)
   }
 }
 
@@ -1088,7 +1088,7 @@ fn post_move(
   body : String,
   writer~ : Writer = Agent,
 ) -> (Int32, Json, Bool) {
-  handle_move(s, e, cs, body, writer~)
+  handle_move(s, e, cs, body, writer~).parts()
 }
 
 ///|
@@ -1100,5 +1100,5 @@ fn post_sort(
   body : String,
   writer~ : Writer = Agent,
 ) -> (Int32, Json, Bool) {
-  handle_sort(s, e, cs, body, writer~)
+  handle_sort(s, e, cs, body, writer~).parts()
 }

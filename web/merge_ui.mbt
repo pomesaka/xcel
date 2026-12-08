@@ -90,42 +90,38 @@ fn merge_selection(app : App, op : @view.MergeOp) -> Unit {
     base: Some(app.version),
   }
   let label = sheet_address(sv, m)
-  post_json(
-    @view.Route::Merge(op),
-    app.token,
-    app.client,
-    body.to_json().stringify(),
-    fn(status, text) {
-      let reply = @json.parse(text) catch { _ => Json::null() }
-      if status != 200 {
-        let blocking = match field(reply, "blocking") {
-          Some(Array(list)) => list.filter_map(b => str(Some(b)))
-          _ => []
-        }
-        app.edit_error = merge_fail_text(
-          op,
-          status,
-          str(field(reply, "error")).unwrap_or(text),
-          blocking,
+  app.post(@view.Route::Merge(op), body.to_json().stringify(), fn(
+    status,
+    text,
+  ) {
+    let reply = @json.parse(text) catch { _ => Json::null() }
+    if status != 200 {
+      let blocking = match field(reply, "blocking") {
+        Some(Array(list)) => list.filter_map(b => str(Some(b)))
+        _ => []
+      }
+      app.notify(n => {
+        n.refused(
+          merge_fail_text(
+            op,
+            status,
+            str(field(reply, "error")).unwrap_or(text),
+            blocking,
+          ),
         )
-        show_errors(app)
-        return
-      }
-      note_version(app, reply)
-      if app.edit_error != "" {
-        app.edit_error = ""
-        show_errors(app)
-      }
-      announce(
-        if op is Merge {
-          "\{label} を結合した"
-        } else {
-          "\{label} の結合を解除した"
-        },
-        false,
-      )
-    },
-  )
+      })
+      return
+    }
+    note_version(app, reply)
+    announce(
+      if op is Merge {
+        "\{label} を結合した"
+      } else {
+        "\{label} の結合を解除した"
+      },
+      false,
+    )
+  })
 }
 
 ///|

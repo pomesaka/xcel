@@ -27,7 +27,7 @@ priv struct Tracked {
   before : @view.RecordedEntry
   /// 記録を消してからこのセルを変えた操作を、WriteOp::then で合わせたもの。一覧から元に戻せるかを画面が決める
   op : @view.WriteOp
-  /// このセルを最後に書いた書き込みが上げた後の版（Edits.version）。1 回の書き込みで版はちょうど 1 上がるので、
+  /// このセルを最後に書いた書き込みが上げた後の版（Edits.version.now）。1 回の書き込みで版はちょうど 1 上がるので、
   /// 同じ版のセルは 1 回の書き込みで変わった。削除の Removal.version と同じ数え方
   version : Int32
 }

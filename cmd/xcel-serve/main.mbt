@@ -221,14 +221,14 @@ async fn main {
       }
       Save => {
         conn.skip_request_body()
-        let before = edits.saved_version
+        let before = edits.version.saved
         let (status, j) = save_reply(state, edits, comments)
         // xlsx を書けたら（後でコメントのファイルに失敗して 500 でも）、開いている画面の「保存していない」の印を消す。
         // CLI の xcel save も画面の保存もここを通る
-        if edits.saved_version != before {
+        if edits.version.saved != before {
           let saved : Json = {
-            "version": Json::number(edits.version.to_double()),
-            "saved_version": Json::number(edits.saved_version.to_double()),
+            "version": Json::number(edits.version.now.to_double()),
+            "saved_version": Json::number(edits.version.saved.to_double()),
           }
           state.broadcast(@view.SseEvent::Saved.frame(saved))
         }
@@ -250,7 +250,7 @@ async fn main {
           (None, _, _) =>
             send_json(conn, 404, "{\"error\": \"シートが無い\"}")
           (Some(s), Some(r), Some(c)) =>
-            match state.chunk_json(s, r, c, edits.version) {
+            match state.chunk_json(s, r, c, edits.version.now) {
               Some(j) => send_json(conn, 200, j.stringify())
               None =>
                 send_json(
@@ -658,6 +658,24 @@ async fn read_text(conn : @http.ServerConnection) -> String? {
 }
 
 ///|
+/// 書き込みの口の結果。ブックを変えたと返すには、版を上げた証（Bumped）が要る。
+priv enum Outcome {
+  /// 断った（4xx か 5xx）か、何も変えなかった（200）。状態の番号と返事
+  Unchanged(Int32, Json)
+  /// ブックを変え、版を上げた。返事の状態の番号は 200
+  Changed(@version.Bumped, Json)
+}
+
+///|
+/// 返事 reply と、この書き込みで上げた版（上げなければ None）から、口の結果を作る。
+fn Outcome::of(reply : Json, bumped : @version.Bumped?) -> Outcome {
+  match bumped {
+    Some(b) => Changed(b, reply)
+    None => Unchanged(200, reply)
+  }
+}
+
+///|
 /// 書き込みの口。本文を読んで handle に渡し、変わったら先に流してから返事を書く。返事を受けた書き手が続けて読んでも、
 /// 画面と同じ版を見る。流す data は返事（data で変えられる）。返すのは、変わったか。
 async fn route_write(
@@ -665,21 +683,26 @@ async fn route_write(
   edits : Edits,
   conn : @http.ServerConnection,
   kind : @view.ChangeKind,
-  handle : (String) -> (Int32, Json, Bool),
+  handle : (String) -> Outcome,
   writer : Writer,
   data? : (Json) -> Json,
 ) -> Bool {
   guard read_text(conn) is Some(body) else { return false }
-  let (status, reply, changed) = handle(body)
-  if changed {
-    let sent = match data {
-      Some(f) => f(reply)
-      None => reply
+  match handle(body) {
+    Unchanged(status, reply) => {
+      send_json(conn, status, reply.stringify())
+      false
     }
-    state.broadcast_change(edits, kind, sent, writer)
+    Changed(bumped, reply) => {
+      let sent = match data {
+        Some(f) => f(reply)
+        None => reply
+      }
+      state.broadcast_change(edits, bumped, kind, sent, writer)
+      send_json(conn, 200, reply.stringify())
+      true
+    }
   }
-  send_json(conn, status, reply.stringify())
-  changed
 }
 
 ///|
@@ -694,7 +717,7 @@ async fn route_edit(
   conn : @http.ServerConnection,
   kind : @view.ChangeKind,
   what : String,
-  handle : (String) -> (Int32, Json, Bool),
+  handle : (String) -> Outcome,
   writer : Writer,
 ) -> Unit {
   if route_write(state, edits, conn, kind, handle, writer) {

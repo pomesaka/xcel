@@ -1,6 +1,6 @@
 ///|
 /// POST /api/move。範囲を動かす（Excel の切り取りと貼り付け）。本文の形は @view.parse_move_body。
-/// 返すのは（状態の番号, 返事, event: move で流すか）。返事は
+/// 変えたら Outcome::Changed を返し、event: move で流す。返事は
 /// `{"version", "sheet", "from", "to_sheet", "to"（先の範囲）, "changed": 値の変わったセルの数,
 /// "restored": {"written", "skipped"}（本文の restore を書いた結果。restore が無ければ空）, "comments_moved": [id],
 /// "circular", "undo": 同じ口へ送ると元に戻る本文。逆向きの移動が上書きするセルの、当て終えた後の中身を expect に持つ}`。元と同じ所への移動は何も変えず、版を上げず、undo は null。
@@ -16,17 +16,17 @@ fn handle_move(
   comments : @comment.Comments,
   body : String,
   writer~ : Writer,
-) -> (Int32, Json, Bool) {
+) -> Outcome {
   let j = @json.parse(body) catch {
-    _ => return (400, error_json("本文が JSON でない"), false)
+    _ => return Unchanged(400, error_json("本文が JSON でない"))
   }
   let req = match @view.parse_move_body(j) {
     Ok(r) => r
-    Err(m) => return (400, error_json(m), false)
+    Err(m) => return Unchanged(400, error_json(m))
   }
   match apply_move(state, edits, comments, req, writer~) {
-    Ok((data, moved)) => (200, data, moved)
-    Err(r) => (r.status, error_json(r.message), false)
+    Ok(o) => o
+    Err(r) => Unchanged(r.status, error_json(r.message))
   }
 }
 
@@ -38,7 +38,7 @@ fn apply_move(
   comments : @comment.Comments,
   req : @view.MoveBody,
   writer~ : Writer,
-) -> Result[(Json, Bool), Refused] {
+) -> Result[Outcome, Refused] {
   if check_base(edits, req.base) is Some(r) {
     return Err(r)
   }
@@ -87,7 +87,7 @@ fn apply_move(
     req.restore.is_empty() &&
     undoing is None {
     let reply : Json = {
-      "version": Json::number(edits.version.to_double()),
+      "version": Json::number(edits.version.now.to_double()),
       "sheet": Json::string(mv.from_sheet),
       "from": Json::string(mv.from.to_a1()),
       "to_sheet": Json::string(mv.to_sheet),
@@ -98,7 +98,7 @@ fn apply_move(
       "circular": state.circular_json(),
       "undo": Json::null(),
     }
-    return Ok((reply, false))
+    return Ok(Unchanged(200, reply))
   }
   let restore = match restore_on_book(state, req.restore) {
     Ok(r) => r
@@ -208,9 +208,10 @@ fn apply_move(
       _ => Some((r, r.before, None))
     }
   })
-  let version = edits.bump()
+  let bumped = edits.version.bump()
+  let version = bumped.version
   let undo = move_undo(mv, overwritten, after, version, kept is Some(_))
-  // 元に戻すときの restore は、移動と同じ版で書く（apply_set に版を渡し、版を上げさせない）
+  // 元に戻すときの restore は、移動と同じ版で書く（apply_set に上げた版 within を渡し、版を上げさせない）
   // restore（エージェントの set と同じく記録を外す）より先に当てる
   // 記録を変える前に、触るセルの記録を控える（元に戻すときに書き戻す）
   let records = edits.snapshot(
@@ -223,7 +224,7 @@ fn apply_move(
     theirs.cells[k] = v
   }
   let (written, skipped) = restored_lists(
-    apply_restore(state, edits, restore, writer~, version~),
+    apply_restore(state, edits, restore, writer~, within=bumped),
   )
   // 元に戻す移動が上書きするセルの、この本文を当て終えた後の中身。元に戻すときの期待にする
   let expect = []
@@ -303,7 +304,7 @@ fn apply_move(
     "undo": undo.to_json(),
     "same_rows": edits.same_rows_json(),
   }
-  Ok((reply, true))
+  Ok(Changed(bumped, reply))
 }
 
 ///|

@@ -53,8 +53,7 @@ fn follow_link(app : App, j : Json) -> Unit {
     Refused(why) => why
   }
   if failed != "" {
-    app.move_error = failed
-    show_errors(app)
+    app.notify(n => n.move_refused(failed))
   }
 }
 
@@ -142,7 +141,10 @@ fn select_clamped(app : App, sv : SheetView, want : @core.Range) -> Unit {
   }
   select_range(app, { start: fit(want.start), end: fit(want.end), })
   if fit(want.end) != want.end {
-    app.move_error = "選ぶ範囲（\{want.start.to_a1()}）がシートの端より先なので、シートの端を選んだ"
-    show_errors(app)
+    app.notify(n => {
+      n.move_refused(
+        "選ぶ範囲（\{want.start.to_a1()}）がシートの端より先なので、シートの端を選んだ",
+      )
+    })
   }
 }

@@ -93,9 +93,11 @@ fn follow_renamed(app : App, j : Json) -> Unit {
         @cmp.maximum(0, @cmp.minimum(caret, now.length())),
       )
     }
-    Unreadable(names) => {
-      app.edit_error = "ほかで表の列の名前が変わった（\{names.join("、")}）。打っている式の綴りを直してから確定する"
-      show_errors(app)
-    }
+    Unreadable(names) =>
+      app.notify(n => {
+        n.refused(
+          "ほかで表の列の名前が変わった（\{names.join("、")}）。打っている式の綴りを直してから確定する",
+        )
+      })
   }
 }

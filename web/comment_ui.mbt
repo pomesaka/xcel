@@ -13,7 +13,7 @@ fn comment_around(app : App) -> Around? {
     at: app.sel.cursor,
     range: { start: { row: m.r0, col: m.c0, }, end: { row: m.r1, col: m.c1, }, },
     today: today_iso(),
-    connected: app.conn_error == "",
+    connected: app.notices.connected(),
     file: app.book.file,
   })
 }
@@ -141,10 +141,7 @@ fn send_comment(
   p.sending = Some(sending)
   p.send_error = None
   render_comments(app, "")
-  post_json(@view.Route::Comment(op), app.token, app.client, body.stringify(), fn(
-    status,
-    text,
-  ) {
+  app.post(@view.Route::Comment(op), body.stringify(), fn(status, text) {
     p.sending = None
     let c = if status == 200 { read_comment_reply(text) } else { None }
     match c {
@@ -477,8 +474,7 @@ fn go_in_book(app : App, target : String, flash~ : Bool) -> Unit {
   focus_editor()
   let failed = go_to_link(app, sheet, range, flash~)
   if failed != "" {
-    app.move_error = failed
-    show_errors(app)
+    app.notify(n => n.move_refused(failed))
   }
 }
 
