@@ -247,6 +247,8 @@ priv struct App {
   mut clip_seq : Int32
   /// 開いているメニュー（右クリックか ▼ のどちらか 1 つ。popup.mbt）
   mut popup : Popup
+  /// ▼ を押した数。押しごとの番号にし、遅れて届いた前の押しの返事を見分ける（Popup の FilterLoading）
+  mut filter_presses : Int32
   /// 検索と置換の面（find_ui.mbt）
   find : FindState
 }
@@ -1454,6 +1456,7 @@ fn main {
     reach: Map([]),
     clip: None,
     popup: Closed,
+    filter_presses: 0,
     clip_seq: 0,
     find: FindState::new(),
   }
