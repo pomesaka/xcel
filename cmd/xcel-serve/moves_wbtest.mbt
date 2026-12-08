@@ -580,15 +580,15 @@ test "移動の控えが無い版と、使い終えた控えの undo は 409、�
     let (status, _, _) = send_move(s, e, cs, c.1, writer=Human(client="web"))
     assert_eq(status, c.2, msg=c.0)
     assert_eq(e.version, version, msg=c.0)
-    assert_eq(e.moves.length(), 1, msg=c.0)
+    assert_eq(e.kept_versions(KeptMove).length(), 1, msg=c.0)
   }
   assert_eq(send_move(s, e, cs, undo, writer=Human(client="web")).0, 200)
-  assert_eq(e.moves.length(), 0)
+  assert_eq(e.kept_versions(KeptMove).length(), 0)
   assert_eq(send_move(s, e, cs, undo, writer=Human(client="web")).0, 409)
 }
 
 ///|
-test "移動の控えは KEPT_FOR_UNDO 件まで持ち、古いものから捨てる" {
+test "移動の口は控えを Edits::keep で積み、移動の控えは KEPT_FOR_UNDO 件まで持ち、古いものから捨てる" {
   let s = move_undo_state()
   let e = Edits::new()
   let cs = @comment.Comments::new()
@@ -599,9 +599,10 @@ test "移動の控えは KEPT_FOR_UNDO 件まで持ち、古いものから捨�
       200,
     )
   }
-  assert_eq(e.moves.length(), KEPT_FOR_UNDO)
-  assert_eq(e.moves[0].version, 2)
-  assert_eq(e.moves[KEPT_FOR_UNDO - 1].version, KEPT_FOR_UNDO + 1)
+  let moves = e.kept_versions(KeptMove)
+  assert_eq(moves.length(), KEPT_FOR_UNDO)
+  assert_eq(moves[0], 2)
+  assert_eq(moves[KEPT_FOR_UNDO - 1], KEPT_FOR_UNDO + 1)
 }
 
 ///|
@@ -789,7 +790,7 @@ test "エージェントの move と set は、人の変更の記録を動かす
 }
 
 ///|
-test "移動の undo を断るかは移動の控え（moves）で決まり、間の人の値の書き込みは数えない。書き込みが記録の控えを押し出しても 200 で戻る" {
+test "移動の undo を断るかは移動の控え（KeptMove）で決まり、間の人の値の書き込みは数えない。書き込みが記録の控えを押し出しても 200 で戻る" {
   // (名前, 移動と undo の間に人が値を書く回数, undo の後に記録の控えに移動の版が残っていたか)
   let cases : Array[(String, Int32, Bool)] = [
     ("間に書き込みが無い", 0, true),
@@ -811,8 +812,8 @@ test "移動の undo を断るかは移動の控え（moves）で決まり、間
     for i in 0..<c.1 {
       set_as(s, e, "web", "H1", (i + 100).to_string()) |> ignore
     }
-    assert_eq(e.kept_records.iter().any(k => k.version == moved), c.2, msg=c.0)
-    assert_true(e.moves.iter().any(m => m.version == moved), msg=c.0)
+    assert_eq(e.kept_versions(KeptRecords).contains(moved), c.2, msg=c.0)
+    assert_true(e.kept_versions(KeptMove).contains(moved), msg=c.0)
     assert_eq(
       send_move(s, e, cs, undo_of(reply), writer=Human(client="web")).0,
       200,
@@ -1004,5 +1005,5 @@ test "move: 2 つのシートにまたがる restore も、編集の版で記録
     e.human.cells.get(key).map(t => t.version)
   })
   assert_eq(versions, [Some(1), Some(1)])
-  assert_true(e.kept_records.iter().all(k => k.version <= 1))
+  assert_true(e.kept_versions(KeptRecords).iter().all(v => v <= 1))
 }

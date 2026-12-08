@@ -1290,7 +1290,10 @@ test "set、move、sort: 書き手はヘッダーで決め、本文に client �
     )
     // 元に戻すの控えは、値の書き込みでは人の書き込みだけが作る
     if path == "set" {
-      assert_eq((client, e.kept_records.is_empty()), (client, !human))
+      assert_eq(
+        (client, e.kept_versions(KeptRecords).is_empty()),
+        (client, !human),
+      )
     }
   }
 }

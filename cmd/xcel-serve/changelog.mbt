@@ -196,13 +196,6 @@ fn RecordSnapshot::covers(self : RecordSnapshot, key : @calc.CellKey) -> Bool {
 }
 
 ///|
-/// 元に戻せる値の書き込み、範囲の移動、並べ替えで控えた記録。version は操作の後の版で、元に戻す本文の undoes に入れる。
-priv struct KeptRecords {
-  version : Int32
-  records : RecordSnapshot
-}
-
-///|
 /// 版 version の操作の前の記録 records を控える。undoes が元に戻す操作の版なら、先にその操作の前の記録を
 /// 書き戻し（only があれば、その中のセルの記録だけ）、控えを捨てる。控えが無いとき（起動し直した、KEPT_FOR_UNDO 件より古い）と、操作の後に番地のずれる
 /// 編集があったとき（base を外した本文。控えの番地が合わない）は、書き戻せないので、この操作が触ったセル（records の範囲と
@@ -220,16 +213,19 @@ fn Edits::keep_records(
   now~ : (@calc.CellKey) -> @view.Entry?,
 ) -> Unit {
   let found = undoes.bind(v => {
-    self.kept_records.search_by(k => k.version == v && self.same_layout(v))
+    guard self.same_layout(v) && self.kept_records(v) is Some(kept) else {
+      return None
+    }
+    Some((v, kept))
   })
   match (undoes, found) {
-    (_, Some(k)) => {
+    (_, Some((v, kept))) => {
       let records = match only {
-        Some(keys) => self.kept_records[k].records.only(keys)
-        None => self.kept_records[k].records
+        Some(keys) => kept.only(keys)
+        None => kept
       }
       self.restore(records)
-      self.kept_records.remove(k) |> ignore
+      self.forget(v, KeptRecords)
     }
     (Some(_), None) => {
       let touched = match only {
@@ -254,9 +250,6 @@ fn Edits::keep_records(
   // 同じ版の控えは、後のもので置き換える。移動と並べ替えを元に戻す本文の restore は、同じ版の set（apply_restore）として
   // 先に控えを積むが、移動と並べ替えの控えはその前に取ってあり、restore のセルも含む。残すと、やり直し（undoes がこの版）が
   // 先に積んだ restore の控えを拾い、移動が触ったほかのセルの記録を書き戻さない
-  self.kept_records.retain(k => k.version != version)
-  self.kept_records.push({ version, records, })
-  if self.kept_records.length() > KEPT_FOR_UNDO {
-    self.kept_records.remove(0) |> ignore
-  }
+  self.forget(version, KeptRecords)
+  self.keep(version, Records(records))
 }
