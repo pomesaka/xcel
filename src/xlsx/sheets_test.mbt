@@ -181,14 +181,11 @@ test "行の編集とシートの編集を混ぜて保存しても、読み直�
   ]
   for c in cases {
     let book = @xlsx.Book::open(@testbook.build(cols_parts()))
-    // シートの編集の後は、サーバーと同じく Calc を作り直す
-    let mut calc = @calc.Calc::new(book.workbook, today=0)
+    // シートの編集も行の編集も、サーバーと同じく Calc::apply を通す
+    let calc = @calc.Calc::new(book.workbook, today=0)
     for step in c.1 {
       match step {
-        (Some(e), _) => {
-          sheet_edit(book, e)
-          calc = @calc.Calc::new(book.workbook, today=0)
-        }
+        (Some(e), _) => calc.apply(Sheet(e)).unwrap() |> ignore
         (_, Some((name, e))) => calc.edit_lines(name, e).unwrap() |> ignore
         _ => ()
       }
