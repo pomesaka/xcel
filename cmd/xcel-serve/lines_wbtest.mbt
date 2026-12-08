@@ -634,3 +634,60 @@ test "行の削除の後に保存して元に戻すと、返事の変えた範�
   pretend_saved(s, cs)
   assert_eq(file_place_of_c1(s, cs), ("A1", "A5"))
 }
+
+///|
+/// 保存を書いている間に届いた削除は、ディスクの xlsx に入っていない。保存が済んだ後に元に戻すと、消えた行にあった
+/// 返事の変えた範囲は、ディスクの番地（消えた行）のまま書く。
+test "保存を書いている間に届いた行の削除を元に戻すと、消えた返事の変えた範囲はディスクの番地で書く" {
+  let s = write_state()
+  let e = Edits::new()
+  let cs = @comment.Comments::new()
+  let at = (a1 : String) => @core.Range::parse(a1).unwrap()
+  let _ = cs.add(sheet="Zeta", range=at("A1"), text="見て", at="t1")
+  let _ = cs.say(
+    "c1",
+    Claude(at="t2", text="直した", changed=[
+      @comment.ChangedRange::new("Zeta", at("A4")),
+    ]),
+  )
+  pretend_saved(s, cs)
+  // 保存が書き始めたときの、ディスクに入る編集の数
+  let saving = (s.book.line_edits().length(), s.book.sheet_edits().length())
+  let (status, deleted, _) = send_rows(
+    s, e, cs, "delete", "{\"sheet\":\"Zeta\",\"at\":3,\"count\":1}",
+  )
+  assert_eq(status, 200)
+  // 保存が書き終わった。削除はディスクに入っていない
+  s.saved_through(saving.0, saving.1, cs)
+  let (status, _, _) = send_undo(s, e, cs, deleted)
+  assert_eq(status, 200)
+  assert_eq(file_place_of_c1(s, cs), ("A1", "A4"))
+}
+
+///|
+/// 削除の後に保存してから元に戻すと、消えた行にあった返事の変えた範囲は、ディスクにその行が無いので、戻す挿入を逆に
+/// たどって直前の行に寄せて書く。次の保存で元の番地になる。
+test "行の削除を保存してから元に戻すと、消えた返事の変えた範囲は次の保存まで直前の行に寄せて書く" {
+  let s = write_state()
+  let e = Edits::new()
+  let cs = @comment.Comments::new()
+  let at = (a1 : String) => @core.Range::parse(a1).unwrap()
+  let _ = cs.add(sheet="Zeta", range=at("A1"), text="見て", at="t1")
+  let _ = cs.say(
+    "c1",
+    Claude(at="t2", text="直した", changed=[
+      @comment.ChangedRange::new("Zeta", at("A4")),
+    ]),
+  )
+  pretend_saved(s, cs)
+  let (status, deleted, _) = send_rows(
+    s, e, cs, "delete", "{\"sheet\":\"Zeta\",\"at\":3,\"count\":1}",
+  )
+  assert_eq(status, 200)
+  pretend_saved(s, cs)
+  let (status, _, _) = send_undo(s, e, cs, deleted)
+  assert_eq(status, 200)
+  assert_eq(file_place_of_c1(s, cs), ("A1", "A3"))
+  pretend_saved(s, cs)
+  assert_eq(file_place_of_c1(s, cs), ("A1", "A4"))
+}
