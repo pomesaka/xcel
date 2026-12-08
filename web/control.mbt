@@ -1135,6 +1135,9 @@ fn on_pointer(app : App, x : Double, y : Double, kind : PointerKind) -> Unit {
     }
     Free => ()
   }
+  if kind is (Press | ShiftPress | Double) {
+    app.popup = app.popup.grid_pressed()
+  }
   let border = header_border(sv, x, y, (pos[0], pos[1]))
   if kind is (Press | Double) && border is None {
     if filter_button_at(sv, x, y) is Some(i) {

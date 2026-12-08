@@ -1,5 +1,5 @@
 ///|
-/// 選んでいるセルと範囲。DOM に触れない。出来事（押す、広げる、送る、行と列の編集、つなぎ直し）ごとに、
+/// 選んでいるセルと範囲。DOM に触れない。出来事（押す、広げる、送る、行と列の編集、形の取り直し、つなぎ直し）ごとに、
 /// 前の Selection から次の Selection を作る純粋な関数を持つ。
 /// 守る決まり: 打つ先（cursor）はいつも、起点（anchor）と動く角（corner）が作る範囲（range）の中にある。
 /// どの関数もこの決まりを保った値を返す。
@@ -172,6 +172,81 @@ fn Selection::clamp(self : Selection, rows : Int32, cols : Int32) -> Selection {
     corner: fit(self.corner),
     tab_col: self.tab_col.map(c => fit({ row: self.cursor.row, col: c, }).col),
   }
+}
+
+///|
+/// 格子が覆わなければならない一番遠いセル（形を取り直すときに SheetView::from_json の reach に足す）。
+/// 格子の行と列の数は (rows, cols)。打つ先はいつも覆う（打っている文字の書き先を動かさない）。丸ごと選んだ行（列）の
+/// 範囲の角は、列（行）の向きには求めない。格子の端に付いていく（reshaped）ので、求めると取り直すたびに格子が伸びる。
+fn Selection::needs(
+  self : Selection,
+  merges : Array[Merge],
+  rows : Int32,
+  cols : Int32,
+) -> @core.CellRef {
+  let (whole_rows, whole_cols) = self.whole(merges, rows, cols)
+  let far = fn(a : Int32, b : Int32) { @cmp.maximum(a, b) }
+  {
+    row: if whole_cols {
+      self.cursor.row
+    } else {
+      far(far(self.anchor.row, self.corner.row), self.cursor.row)
+    },
+    col: if whole_rows {
+      self.cursor.col
+    } else {
+      far(far(self.anchor.col, self.corner.col), self.cursor.col)
+    },
+  }
+}
+
+///|
+/// 範囲が行を丸ごと（列の端から端まで）と、列を丸ごと（行の端から端まで）選んでいるか。
+/// 結合で広げた範囲で決める（番地の欄の 3:5 と同じ whole_lines）。
+fn Selection::whole(
+  self : Selection,
+  merges : Array[Merge],
+  rows : Int32,
+  cols : Int32,
+) -> (Bool, Bool) {
+  let m = self.range(merges)
+  (whole_lines(m, Rows, cols) is Some(_), whole_lines(m, Cols, rows) is Some(_))
+}
+
+///|
+/// 格子の行と列の数が (rows, cols) から (new_rows, new_cols) に変わった（形を取り直した）。merges は取り直す前の結合。
+/// 丸ごと選んだ行（列）は、新しい格子の端までを選んだままにする（古い端にある点を新しい端へ動かす。打つ先も同じ）。
+/// ほかは番地を残し、格子の外に出たものだけを端へ寄せる（格子は needs のセルまで覆うので、ふつうは寄せない）。
+/// 選択が格子の外を指すと、描くときに Axis::start が外を読む。
+fn Selection::reshaped(
+  self : Selection,
+  merges : Array[Merge],
+  rows : Int32,
+  cols : Int32,
+  new_rows : Int32,
+  new_cols : Int32,
+) -> Selection {
+  let (whole_rows, whole_cols) = self.whole(merges, rows, cols)
+  let follow = fn(p : @core.CellRef) -> @core.CellRef {
+    {
+      row: if whole_cols && p.row >= rows - 1 {
+        new_rows - 1
+      } else {
+        p.row
+      },
+      col: if whole_rows && p.col >= cols - 1 {
+        new_cols - 1
+      } else {
+        p.col
+      },
+    }
+  }
+  {
+    ..self,
+    cursor: follow(self.cursor),
+    anchor: follow(self.anchor),
+    corner: follow(self.corner),
+  }.clamp(new_rows, new_cols)
 }
 
 ///|
