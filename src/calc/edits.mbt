@@ -103,6 +103,10 @@ priv enum MovedSeeds {
 
 ///|
 /// 編集の後に計算し直すか。
+/// FIXME: INDIRECT のように文字でシートを指す式は、シートの追加（その名前を指していた #REF! が読めるようになる）、
+/// 名前の変更、削除で値が変わりうるのに、ここでは計算し直さない（IfSeeds の削除も、参照で指す式だけを拾う）。
+/// cmd/xcel-serve/sheets.mbt の今の手順も同じ。シートを消しても INDIRECT("Zeta!A1") は前の値のまま、足しても
+/// INDIRECT("New!A1") は #REF! のままになる（全部を計算し直すと #REF! と 0 になる）
 priv enum Recalc {
   /// いつも（揮発性の関数と評価で決まる参照も計算し直す）
   Always
@@ -111,9 +115,6 @@ priv enum Recalc {
   /// 計算しない（シートの追加と名前の変更は、参照の先を変えない）
   Never
 }
-// FIXME: INDIRECT のように文字でシートを指す式は、シートの追加（その名前を指していた #REF! が読めるようになる）、
-// 名前の変更、削除で値が変わりうるのに、ここでは計算し直さない（IfSeeds の削除も、参照で指す式だけを拾う）。
-// cmd/xcel-serve/sheets.mbt の今の手順も同じ
 
 ///|
 /// 編集の前に控える、計算し直す式を決める材料。編集の種類ごとの違いはここで決め、Calc::finish はこれを読む。
@@ -353,7 +354,8 @@ fn Calc::before(self : Calc, edit : @core.BookEdit) -> Before {
       }
       spills.push(Uncovered(mv.from_sheet, mv.from))
       // FIXME: 移動の readers の種は、外しても moves_test の結果が変わらない。値の変わった範囲（report.changed）を
-      // 新しい依存でたどる recalc_from が、同じ式を拾うと考えられる。要らないと確かめたら消す
+      // 新しい依存でたどる recalc_from が、同じ式を拾うと考えられる。範囲を読む式を計算し直すテスト（moves_test の
+      // 「値の変わらないまま中身が入れ替わったセル」）も、種が無くても通るので、種を守っていない。要らないと確かめたら消す
       for r in [(mv.from_sheet, mv.from), (mv.to_sheet, dest)] {
         dependents_in_range(self.index, r.0, r.1, k => readers.add(k))
         dependents_in_range(self.dynamic_index, r.0, r.1, k => readers.add(k))

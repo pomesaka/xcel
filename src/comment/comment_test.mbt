@@ -1314,7 +1314,7 @@ test "undo_delete の後にファイルへ書く返事の変えた範囲は、�
 ///|
 /// 今の振る舞いを固める。範囲の移動と並べ替えは、保存していない編集に入っていても逆にたどらず、今の番地で書く
 /// （place_on_disk の FIXME。サーバーは今、移動と並べ替えを渡さない）。
-test "to_file_json: 保存していない範囲の移動と並べ替えは、逆にたどらず今の番地で書く" {
+test "to_file_json: 保存していない範囲の移動と並べ替えは、今は逆にたどらず今の番地で書く（FIXME）" {
   let mv : @core.RangeMove = {
     from_sheet: "S",
     from: range("A1:A2"),

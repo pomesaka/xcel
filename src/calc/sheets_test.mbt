@@ -153,6 +153,8 @@ test "Calc::apply のシートの編集は、今のサーバーの手順と同�
     ("Alpha!B3", F("SUM(B!A1:A3)", Empty)),
     ("Alpha!A2", F("A1+Zeta!A1", Empty)),
     ("Alpha!C1", F("SUM(OFFSET(B!A1,0,0,2,1))", Empty)),
+    // Delete(Zeta) の後も、サーバーの手順と Calc::apply の両方が前の値のまま残す（#REF! にならない）。誤った値どうしの
+    // 一致を固めている。src/calc/edits.mbt の Recalc の FIXME
     ("Alpha!C2", F("INDIRECT(\"Zeta!A1\")+1", Empty)),
     ("Alpha!C3", F("NOW()*0+C!A1", Empty)),
     ("C!B1", F("SEQUENCE(2)+Zeta!A1", Empty)),
