@@ -54,7 +54,7 @@ test "History: 新しく書くとやり直しの列を消し、やり直しで�
           before_kind: None,
         },
       ],
-      fit=None,
+      fit=[],
     )
   }
   let h : History = { undo: [], redo: [], }
@@ -145,7 +145,7 @@ fn step_at(sheet : String, rows : Array[Int32]) -> Step {
       style_after: None,
       before_kind: None,
     }),
-    fit=None,
+    fit=[],
   )
 }
 
@@ -229,11 +229,11 @@ test "History::shift_lines: 戻す中身の式の参照も書き換える。ほ�
   let h : History = {
     undo: [
       // S の A5 の =A1 を 3 に変えた
-      write_of("S", [w(4, Formula("A1"), Value(Number(3.0)))], fit=None),
+      write_of("S", [w(4, Formula("A1"), Value(Number(3.0)))], fit=[]),
       // T の A1 に =S!A2 を書いた
-      write_of("T", [w(0, Value(Empty), Formula("S!A2"))], fit=None),
+      write_of("T", [w(0, Value(Empty), Formula("S!A2"))], fit=[]),
       // T の A2 の =A1 は T の中だけを指す
-      write_of("T", [w(1, Formula("A1"), Value(Empty))], fit=None),
+      write_of("T", [w(1, Formula("A1"), Value(Empty))], fit=[]),
     ],
     redo: [],
   }
@@ -263,9 +263,9 @@ test "History::shift_lines: 列の編集は列をずらし、消えた列を書�
   }
   let h : History = {
     undo: [
-      write_of("S", [w(2)], fit=None),
-      write_of("S", [w(1)], fit=None),
-      write_of("T", [w(1)], fit=None),
+      write_of("S", [w(2)], fit=[]),
+      write_of("S", [w(1)], fit=[]),
+      write_of("T", [w(1)], fit=[]),
     ],
     redo: [],
   }
@@ -958,12 +958,12 @@ test "pop_sendable: 並びの版が same_rows にあるか、最後の event よ
     ("same_rows にある版の移動", moved(Some(2)), true),
     ("same_rows に無い版の移動", moved(Some(4)), false),
     ("版の無い移動", moved(None), true),
-    ("書き込み", write_of("S", [], fit=None), true),
+    ("書き込み", write_of("S", [], fit=[]), true),
   ]
   for c in cases {
     for undo in [true, false] {
       // 送れない歩の下に、送れる書き込みを積む。捨てた後に、その書き込みを取り出す
-      let below = write_of("T", [], fit=None)
+      let below = write_of("T", [], fit=[])
       let h : History = if undo {
         { undo: [below, c.1], redo: [], }
       } else {
@@ -983,87 +983,48 @@ test "pop_sendable: 並びの版が same_rows にあるか、最後の event よ
 }
 
 ///|
-test "with_fit: 行を伸ばした返事の高さの歩を値の歩に付け、伸ばさなかった返事では値の歩のまま" {
-  let body : Json = { "sheet": "S", "at": 3, "height": 25.5, "fit": true }
-  let fitted = (s : Step) => {
-    match s {
-      Write(w) => w.fit
-      _ => None
-    }
+/// 行 row を、既定の高さ（null）から 25.5 に伸ばした fit。
+fn grown_fit(row : Int32) -> RowFit {
+  {
+    row,
+    undo: { size: None, expect: Some(Some(25.5)), fit: false, },
+    redo: { size: Some(25.5), expect: None, fit: true, },
   }
-  // (名前, 返事, 付く高さの歩の undo と redo)
-  let cases : Array[
-    (String, Json, (Array[(@view.Route, Json)], Array[(@view.Route, Json)])?),
-  ] = [
+}
+
+///|
+test "row_fits_of_reply と with_fit: 伸ばした行ごとに戻す大きさと進める大きさを読み、伸ばさなかった行は入れない" {
+  let body = @view.SizeBody::single(
+    "S",
+    Rows,
+    { at: 3, count: 1, size: Some(25.5), expect: None, fit: true, },
+    Some(8),
+  )
+  let reply = (before : Json) => {
+    let j : Json = {
+      "version": 9,
+      "sheet": "S",
+      "before": before,
+      "skipped": [],
+    }
+    j
+  }
+  // (名前, 返事, 伸ばした行)
+  let cases : Array[(String, Json, Array[RowFit])] = [
     (
       "既定の行を伸ばした",
-      {
-        "version": 9,
-        "sheet": "S",
-        "before": [{ "at": 3, "count": 1, "height": null, "expect": 25.5 }],
-        "skipped": [],
-      },
-      Some(
-        (
-          [
-            (
-              @view.Route::Size(Rows),
-              {
-                "sheet": "S",
-                "heights": [
-                  { "at": 3, "count": 1, "height": null, "expect": 25.5 },
-                ],
-                "base": 9,
-              },
-            ),
-          ],
-          [
-            (
-              @view.Route::Size(Rows),
-              { "sheet": "S", "at": 3, "height": 25.5, "fit": true, "base": 9 },
-            ),
-          ],
-        ),
-      ),
+      reply([{ "at": 3, "count": 1, "height": null, "expect": 25.5 }]),
+      [grown_fit(3)],
     ),
     (
       "中身に合わせた行を伸ばした。戻すと中身に合わせた高さに戻す",
-      {
-        "version": 9,
-        "sheet": "S",
-        "before": [
-          { "at": 3, "count": 1, "height": 15, "expect": 25.5, "fit": true },
-        ],
-        "skipped": [],
-      },
-      Some(
-        (
-          [
-            (
-              @view.Route::Size(Rows),
-              {
-                "sheet": "S",
-                "heights": [
-                  {
-                    "at": 3,
-                    "count": 1,
-                    "height": 15,
-                    "expect": 25.5,
-                    "fit": true,
-                  },
-                ],
-                "base": 9,
-              },
-            ),
-          ],
-          [
-            (
-              @view.Route::Size(Rows),
-              { "sheet": "S", "at": 3, "height": 25.5, "fit": true, "base": 9 },
-            ),
-          ],
-        ),
-      ),
+      reply([{ "at": 3, "count": 1, "height": 15, "expect": 25.5, "fit": true }]),
+      [
+        {
+          ..grown_fit(3),
+          undo: { size: Some(15.0), expect: Some(Some(25.5)), fit: true, },
+        },
+      ],
     ),
     (
       "手で決めた高さの行なので、サーバーが飛ばした",
@@ -1073,65 +1034,216 @@ test "with_fit: 行を伸ばした返事の高さの歩を値の歩に付け、�
         "before": [],
         "skipped": [{ "at": 3, "count": 1, "height": 40, "why": "custom" }],
       },
-      None,
+      [],
+    ),
+    (
+      "もう同じ高さだった。ほかの書き手で版は上がっている",
+      reply([
+        { "at": 3, "count": 1, "height": 25.5, "expect": 25.5, "fit": true },
+      ]),
+      [],
     ),
   ]
   for c in cases {
-    let step = with_fit(
-      step_at("S", [3]),
-      @view.Route::Size(Rows),
-      body,
-      c.1,
-      layout=0,
-    )
+    assert_eq(row_fits_of_reply(body, c.1), c.2, msg=c.0)
+    let step = with_fit(step_at("S", [3]), body, c.1)
     assert_eq(written_of(step).map(w => w.at.row), [3], msg=c.0)
-    assert_eq(fitted(step).map(l => (l.undo, l.redo)), c.2, msg=c.0)
+    assert_true(step is Write({ fit, .. }) && fit == c.2, msg=c.0)
   }
   // 値の書き込みでない歩には付けない
   let lines = Step::Lines({ sheet: "S", undo: [], redo: [], layout: 1, })
-  assert_true(
-    with_fit(lines, @view.Route::Size(Rows), body, grown_reply(), layout=0)
-    is Lines(_),
-  )
+  assert_true(with_fit(lines, body, cases[0].1) is Lines(_))
 }
 
 ///|
-/// 既定の行 3 を 25.5 に伸ばした返事。
-fn grown_reply() -> Json {
-  {
-    "version": 9,
-    "sheet": "S",
-    "before": [{ "at": 3, "count": 1, "height": null, "expect": 25.5 }],
+test "shift_fits: 行全体の編集で fit の行をずらし、fit の行が消えたら None。帯と列の編集では動かさない" {
+  let fits = [grown_fit(3), grown_fit(6)]
+  let rows = (r : Array[RowFit]?) => r.map(r => r.map(f => f.row))
+  // (名前, 編集, 後の行)
+  let cases : Array[(String, @core.LineEdit, Array[Int32]?)] = [
+    (
+      "上に 2 行入れた",
+      Insert(axis=Rows, at=3, count=2, across=Whole),
+      Some([5, 8]),
+    ),
+    (
+      "すぐ下に入れた",
+      Insert(axis=Rows, at=4, count=1, across=Whole),
+      Some([3, 7]),
+    ),
+    (
+      "上の行を消した",
+      Delete(axis=Rows, at=0, count=2, across=Whole),
+      Some([1, 4]),
+    ),
+    (
+      "fit の行を消した",
+      Delete(axis=Rows, at=3, count=1, across=Whole),
+      None,
+    ),
+    (
+      "2 行のうち 1 行を消した",
+      Delete(axis=Rows, at=6, count=1, across=Whole),
+      None,
+    ),
+    (
+      "帯の行の挿入は行の高さを動かさない",
+      Insert(axis=Rows, at=0, count=1, across=Band(first=0, last=2)),
+      Some([3, 6]),
+    ),
+    (
+      "列の挿入",
+      Insert(axis=Cols, at=0, count=1, across=Whole),
+      Some([3, 6]),
+    ),
+  ]
+  for c in cases {
+    assert_eq(rows(shift_fits(fits, c.1)), c.2, msg=c.0)
+  }
+  // 挿入の後に同じ所を消すと、元の行に戻る
+  let rng = @random.Rand::chacha8(seed=b"xcel-row-fit-shift-seed-32-byte!")
+  for _ in 0..<200 {
+    let at = rng.uint(limit=10).reinterpret_as_int()
+    let count = rng.uint(limit=3).reinterpret_as_int() + 1
+    let across : @core.Across = if rng.uint(limit=2) == 0 {
+      Whole
+    } else {
+      Band(first=0, last=3)
+    }
+    let ins = shift_fits(fits, Insert(axis=Rows, at~, count~, across~))
+    let back = ins.bind(f => {
+      shift_fits(f, Delete(axis=Rows, at~, count~, across~))
+    })
+    assert_eq(back, Some(fits), msg="at=\{at} count=\{count}")
   }
 }
 
 ///|
-test "値と高さの 1 歩: 高さの並びが古ければ送るときに高さだけを外し、シートの編集では高さを外して値の歩を残す" {
-  let fit : LineStep = { sheet: "S", undo: [], redo: [], layout: 4, }
-  let both = () => write_of("S", written_of(step_at("S", [3])), fit=Some(fit))
-  let has_fit = (s : Step?) => s is Some(Write({ fit: Some(_), .. }))
-  // (名前, same_rows, layout, 高さを残すか)
-  let cases : Array[(String, Array[Int32], Int32, Bool)] = [
-    ("作った版の並び", [4], 4, true),
-    ("後の版だが same_rows にある", [6, 4], 6, true),
-    ("same_rows に無い前の版", [6], 6, false),
+test "fit_body: 今の行の番号と今の並びの版で、元に戻すかやり直すの本文を組む" {
+  // (名前, fit, 向き, 本文)
+  let cases : Array[(String, Array[RowFit], Revert, Json)] = [
+    (
+      "元に戻す",
+      [grown_fit(3)],
+      Undo,
+      {
+        "sheet": "S",
+        "at": 3,
+        "count": 1,
+        "height": null,
+        "expect": 25.5,
+        "base": 12,
+      },
+    ),
+    (
+      "やり直す",
+      [grown_fit(3)],
+      Redo,
+      {
+        "sheet": "S",
+        "at": 3,
+        "count": 1,
+        "height": 25.5,
+        "fit": true,
+        "base": 12,
+      },
+    ),
+    (
+      "複数の行は行の順に並べる",
+      [grown_fit(6), grown_fit(5)],
+      Redo,
+      {
+        "sheet": "S",
+        "heights": [
+          { "at": 5, "count": 1, "height": 25.5, "fit": true },
+          { "at": 6, "count": 1, "height": 25.5, "fit": true },
+        ],
+        "base": 12,
+      },
+    ),
+  ]
+  for c in cases {
+    assert_eq(fit_body("S", c.1, c.2, 12).to_json(), c.3, msg=c.0)
+  }
+}
+
+///|
+test "値と高さの 1 歩: 行とシートの編集で高さを書いたセルと同じく扱い、並びが古くても高さ付きで送る" {
+  let both = () => {
+    write_of("S", written_of(step_at("S", [3])), fit=[grown_fit(3)])
+  }
+  let fit_rows = (s : Step?) => {
+    match s {
+      Some(Write(w)) => Some((w.sheet, w.fit.map(f => f.row)))
+      _ => None
+    }
+  }
+  // (名前, 出来事, 捨てた数, 残った歩のシートと fit の行, 書いたセルの行)
+  let cases : Array[
+    (
+      String,
+      (History) -> Int32,
+      Int32,
+      (String, Array[Int32])?,
+      Array[(String, Array[Int32])],
+    ),
+  ] = [
+    (
+      "ほかのシートの行の挿入では変えない",
+      h => h.shift_lines("T", Insert(axis=Rows, at=0, count=1, across=Whole)),
+      0,
+      Some(("S", [3])),
+      [("S", [3])],
+    ),
+    (
+      "同じシートの上の行の挿入で、セルと高さをずらす",
+      h => h.shift_lines("S", Insert(axis=Rows, at=0, count=1, across=Whole)),
+      0,
+      Some(("S", [4])),
+      [("S", [4])],
+    ),
+    (
+      "帯の挿入はセルだけをずらす",
+      h => {
+        h.shift_lines(
+          "S",
+          Insert(axis=Rows, at=0, count=1, across=Band(first=0, last=5)),
+        )
+      },
+      0,
+      Some(("S", [3])),
+      [("S", [4])],
+    ),
+    (
+      "書いた行の削除で捨てる",
+      h => h.shift_lines("S", Delete(axis=Rows, at=3, count=1, across=Whole)),
+      1,
+      None,
+      [],
+    ),
+    (
+      "シートの名前の変更で、高さも残す",
+      h => h.apply_sheet_edit(Rename(from="S", to="R"), sheets=["S"]),
+      0,
+      Some(("R", [3])),
+      [("R", [3])],
+    ),
+    (
+      "シートの削除で捨てる",
+      h => h.apply_sheet_edit(Delete(name="S"), sheets=["S", "T"]),
+      1,
+      None,
+      [],
+    ),
   ]
   for c in cases {
     let h : History = { undo: [both()], redo: [], }
-    let (step, dropped) = h.pop_sendable(Undo, { layout: c.2, same_rows: c.1, })
-    assert_eq((has_fit(step), dropped), (c.3, 0), msg=c.0)
-    assert_eq(step.map(s => step_rows([s])), Some([("S", [3])]), msg=c.0)
+    assert_eq((c.1)(h), c.2, msg=c.0)
+    assert_eq(step_rows(h.undo), c.4, msg=c.0)
+    // 作った版（4）は same_rows に無い。値の歩は並びの版を持たないので、高さ付きで送る
+    let (step, dropped) = h.pop_sendable(Undo, { layout: 6, same_rows: [6], })
+    assert_eq((fit_rows(step), dropped), (c.3, 0), msg=c.0)
   }
-  // 行の挿入: 値の歩の番地はずらし、高さは残す（送るときに pop_sendable が決める）
-  let h : History = { undo: [both()], redo: [], }
-  h.shift_lines("S", Insert(axis=Rows, at=0, count=1, across=Whole)) |> ignore
-  assert_eq(step_rows(h.undo), [("S", [4])])
-  assert_true(has_fit(h.undo.last()))
-  // シートの名前の変更: 値の歩は新しい名前で残し、高さは外す
-  let h : History = { undo: [both()], redo: [], }
-  h.apply_sheet_edit(Rename(from="S", to="R"), sheets=["S"]) |> ignore
-  assert_eq(step_rows(h.undo), [("R", [3])])
-  assert_false(has_fit(h.undo.last()))
 }
 
 ///|
@@ -1188,7 +1300,7 @@ test "shift_lines: 版を持つ移動と並べ替えの歩は残し（送ると�
 fn write_of(
   sheet : String,
   written : Array[@view.Written],
-  fit~ : LineStep?,
+  fit~ : Array[RowFit],
 ) -> Step {
   Write({ sheet, written, version: 0, fit, })
 }
