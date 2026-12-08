@@ -16,7 +16,7 @@ fn clash_event(
 }
 
 ///|
-test "EditClash::of_event: ほかの書き手が打っているセルを書いたときだけ衝突にし、札を見ていないことにする" {
+test "clash_of_event: ほかの書き手が打っているセルを書いたときだけ衝突にし、札を見ていないことにする" {
   let b3 = @core.CellRef::parse("B3").unwrap()
   let empty : Json = { "value": Json::null() }
   let x : Json = { "value": "x" }
@@ -75,7 +75,7 @@ test "EditClash::of_event: ほかの書き手が打っているセルを書い�
     ),
   ]
   for c in cases {
-    assert_eq(EditClash::of_event(c.1, "S", b3, c.2, "me", "ab"), c.3, msg=c.0)
+    assert_eq(clash_of_event(c.1, "S", b3, c.2, "me", "ab"), c.3, msg=c.0)
   }
 }
 
@@ -229,7 +229,7 @@ test "EditClash: 札が出た後に打っている文を変えたら上書き、
     for step in c.1 {
       clash = match step {
         Wrote(before, after) =>
-          EditClash::of_event(
+          clash_of_event(
             clash,
             "S",
             b3,
@@ -249,15 +249,15 @@ test "EditClash: 札が出た後に打っている文を変えたら上書き、
 }
 
 ///|
-test "EditClash::text: 札は選べる操作で書き、長い今の中身は切る" {
+test "clash_text: 札は選べる操作で書き、長い今の中身は切る" {
   let c = (author : Author, now : @view.Entry) => {
-    EditClash::{
+    clash_text({
       sheet: "S",
       at: @core.CellRef::parse("B3").unwrap(),
       author,
       now,
       seen: Seen,
-    }.text()
+    })
   }
   // (名前, 札, 文)
   let cases : Array[(String, String, String)] = [
@@ -293,7 +293,7 @@ test "EditClash::text: 札は選べる操作で書き、長い今の中身は切
 }
 
 ///|
-test "EditClash::full_text: title の全文は長い今の中身も切らない" {
+test "clash_full_text: title の全文は長い今の中身も切らない" {
   let c = EditClash::{
     sheet: "S",
     at: @core.CellRef::parse("B3").unwrap(),
@@ -302,7 +302,7 @@ test "EditClash::full_text: title の全文は長い今の中身も切らない"
     seen: Seen,
   }
   assert_eq(
-    c.full_text(),
+    clash_full_text(c),
     "Claude がこのセルを abcdefghijklmnopq にした。Esc で abcdefghijklmnopq を残す、Enter で上書き",
   )
 }

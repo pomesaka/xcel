@@ -409,7 +409,7 @@ fn read_placed(
   archive : Overlay,
   part : String,
   src : Src,
-  placed : Array[(WorksheetChild, TopChild)],
+  placed : Array[(PlacedChild, TopChild)],
   opened : Map[String, @core.Table],
 ) -> Placed raise XlsxError {
   let rels = read_rels(archive, part)
@@ -450,8 +450,6 @@ fn read_placed(
         let target = rel_target(part, rels, c.attrs)
         drawing = Some({ part: target, anchors: read_anchors(archive, target), })
       }
-      // lines() が Placed なのに読む枝の無い子。黙って読まずに通すと、その部品の位置をずらさずに書く
-      _ => raise fail(part, "<\{c.name}> has no related part to read")
     }
   }
   // メモの部品が legacyDrawing の無いシートに付くことはない（Excel は VML で箱を描く）。あれば位置を書けないので断る

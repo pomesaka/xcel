@@ -102,15 +102,20 @@ fn press_filter_button(app : App, sv : SheetView, i : Int32) -> Unit {
         .iter()
         .find_first(c => c.col == i)
         .map(c => c.criterion)
+      open_popup(app, FilterLoading(i))
       let open = fn(texts : Array[String]) {
         let (choices, blank) = filter_choices(texts, current)
-        app.filter_menu = Some({
-          sheet: sv.name,
-          filter: f,
-          col: i,
-          choices,
-          blank,
-        })
+        guard app.popup.filter_arrived(i, {
+            sheet: sv.name,
+            filter: f,
+            col: i,
+            choices,
+            blank,
+          })
+          is Some(next) else {
+          return
+        }
+        app.popup = next
         let (x, y, w, h) = cell_rect(sv, f.range.start.row, col)
         let (bx, _, _, _) = filter_button_rect(x, y, w, h)
         open_filter_menu(
@@ -156,7 +161,7 @@ fn press_filter_button(app : App, sv : SheetView, i : Int32) -> Unit {
 ///|
 /// メニューの操作（setup_filter_menu の on_event）。
 fn on_filter_event(app : App, kind : String, arg : String) -> Unit {
-  guard app.filter_menu is Some(m) else {
+  guard app.popup is FilterMenu(m) else {
     close_filter_menu()
     return
   }
@@ -168,9 +173,7 @@ fn on_filter_event(app : App, kind : String, arg : String) -> Unit {
     "clear" => Ok(None)
     "sort" => {
       // 見出しの次の行から範囲の最後までを、この列で並べる（Excel の ▼ の並べ替えと同じ）
-      app.filter_menu = None
-      close_filter_menu()
-      focus_editor()
+      close_popup(app)
       send_sort(
         app,
         m.sheet,
@@ -182,9 +185,7 @@ fn on_filter_event(app : App, kind : String, arg : String) -> Unit {
       return
     }
     _ => {
-      app.filter_menu = None
-      close_filter_menu()
-      focus_editor()
+      close_popup(app)
       return
     }
   }
@@ -208,9 +209,7 @@ fn on_filter_event(app : App, kind : String, arg : String) -> Unit {
         expect: Some(Some(m.filter)),
         base: Some(app.version),
       }
-      app.filter_menu = None
-      close_filter_menu()
-      focus_editor()
+      close_popup(app)
       send_step(
         app,
         FilterApi,

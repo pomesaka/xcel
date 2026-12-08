@@ -1,0 +1,133 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "pomesaka/xcel/web/edit"
+
+import {
+  "moonbitlang/core/debug",
+  "pomesaka/xcel/src/core",
+  "pomesaka/xcel/src/view",
+}
+
+// Values
+
+// Errors
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) enum Arrows {
+  Point
+  Caret
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Author {
+  Cli
+  OtherScreen
+}
+pub fn Author::label(Self) -> String
+
+#derive(Eq, @debug.Debug)
+pub(all) struct ClashCommit {
+  clash : EditClash
+  typed : String
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum ClashSeen {
+  Unseen(@view.Entry, String)
+  Seen
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum CommitStep {
+  Wait
+  Send(ClashCommit?)
+  Check(ClashCommit?)
+}
+
+#derive(Eq, @debug.Debug)
+pub struct Edit {
+  mode : EditMode
+  checks : Int32
+}
+pub fn Edit::answered(Self) -> Self
+pub fn Edit::arrived(Self) -> (Self, EditPlace?)
+pub fn Edit::commit(Self, needs_check~ : Bool, sheet~ : String, at~ : @core.CellRef, text~ : String) -> (Self, CommitStep)
+pub fn Edit::ended(Self) -> Self
+pub fn Edit::holds_input(Self) -> Bool
+pub fn Edit::is_typing(Self) -> Bool
+pub fn Edit::new() -> Self
+pub fn Edit::reopen(Self, clash? : EditClash?, same_sheet~ : Bool) -> Self?
+pub fn Edit::sheet_opened(Self) -> Self
+pub fn Edit::start(Self, keep~ : Bool, ready~ : Bool) -> Self?
+pub fn Edit::typed(Self, from_bar~ : Bool, ready~ : Bool, text~ : String) -> Self
+pub fn Edit::typing(Self) -> Typing?
+pub fn Edit::update_typing(Self, (Typing) -> Typing) -> Self
+
+#derive(Eq, @debug.Debug)
+pub(all) struct EditClash {
+  sheet : String
+  at : @core.CellRef
+  author : Author
+  now : @view.Entry
+  seen : ClashSeen
+}
+pub fn EditClash::commit_expect(Self) -> @view.Entry
+pub fn EditClash::on_input(Self, String) -> Self
+pub fn EditClash::refused(Self, @view.Entry) -> Self
+
+#derive(Eq, @debug.Debug)
+pub enum EditMode {
+  Idle
+  Typing(Typing)
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum EditPlace {
+  Cell(arrows~ : Arrows)
+  Bar
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct PointEdit {
+  start : Int32
+  end : Int32
+  anchor : @core.CellRef
+  corner : @core.CellRef
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Suggest {
+  start : Int32
+  names : Array[String]
+  active : Int32
+}
+pub fn Suggest::step(Self, Int32) -> Self
+
+#derive(Eq, @debug.Debug)
+pub(all) enum SuggestView {
+  Off
+  Shown(Suggest)
+  Hidden
+}
+pub fn SuggestView::refresh(Self, (Int32, Array[String])?) -> Self
+pub fn SuggestView::shown(Self) -> Suggest?
+
+#derive(Eq, @debug.Debug)
+pub struct Typing {
+  place : EditPlace
+  waiting : Bool
+  point : PointEdit?
+  held : Bool
+  suggest : SuggestView
+  clash : EditClash?
+}
+pub fn Typing::accepted(Self) -> Self
+pub fn Typing::clashed(Self, EditClash?) -> Self
+pub fn Typing::pointed(Self, PointEdit?) -> Self
+pub fn Typing::pressed(Self, Bool) -> Self
+pub fn Typing::suggested(Self, SuggestView) -> Self
+pub fn Typing::text_changed(Self, String) -> Self
+
+// Type aliases
+
+// Traits

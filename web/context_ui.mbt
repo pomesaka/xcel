@@ -119,7 +119,7 @@ fn on_context(
 /// メニュー m を、右クリックした所に開く。
 fn show_menu(app : App, m : OpenMenu) -> Unit {
   let { target, at, } = m
-  app.menu = Some(m)
+  open_popup(app, LineMenu(m))
   schedule(app)
   let label = match target {
     Lines(..) => "行と列"
@@ -148,10 +148,11 @@ fn show_menu(app : App, m : OpenMenu) -> Unit {
 ///|
 /// メニューの項目を押した。
 fn on_menu_item(app : App, act : String) -> Unit {
-  guard app.sheet is Some(sv) && app.menu is Some({ target, at, }) else {
+  // DOM は項目を押した時点で閉じている
+  guard app.sheet is Some(sv) && app.popup is LineMenu({ target, at, }) else {
     return
   }
-  app.menu = None
+  app.popup = Closed
   match (target, act) {
     (Lines(axis~, at~, count~), "insert") =>
       send_line_edit(app, sv, Insert, axis, at, count)
@@ -365,7 +366,7 @@ fn line_anchor(app : App, axis : @core.Axis) -> Int32 {
 }
 
 ///|
-/// 開いている右クリックのメニュー。閉じたら App の menu は None で、座標を持たない。
+/// 開いている右クリックのメニュー。閉じたら App の popup は Closed で、座標を持たない。
 priv struct OpenMenu {
   /// メニューを開いた先
   target : MenuTarget
