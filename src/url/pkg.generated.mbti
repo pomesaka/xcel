@@ -2,6 +2,8 @@
 package "pomesaka/xcel/src/url"
 
 // Values
+pub fn percent_decode(String) -> String
+
 pub fn percent_encode(String, (Char) -> Bool) -> String
 
 // Errors

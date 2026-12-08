@@ -179,3 +179,16 @@ test "Route::url は、対になっていないサロゲートを含む値でも
     "/api/find?q=a%EF%BF%BD",
   )
 }
+
+///|
+test "Route::url が逃がした値を、@url.percent_decode が同じ値に戻す（サーバーの split_query が使う）" {
+  let values = [
+    "", "a/b", "a?b", "a#b", "a&b", "a+b", "50%", "%2F", "a b", "a=b", "it's (1)!*~",
+    "..//x", "q\"t<>", "日本語", "😀x", "é", "aZ9-_.~/",
+  ]
+  for v in values {
+    let url = @view.Route::Find.url([("q", v)])
+    guard url.strip_prefix("/api/find?q=") is Some(sent) else { abort(url) }
+    assert_eq(@url.percent_decode(sent.to_owned()), v, msg=v)
+  }
+}
