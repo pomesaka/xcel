@@ -1049,8 +1049,8 @@ test "pop_sendable: 並びの版が same_rows にあるか、最後の event よ
         { undo: [], redo: [below, c.1], }
       }
       let (step, dropped) = h.pop_sendable(if undo { Undo } else { Redo }, {
-        layout: 5,
-        same_rows: [5, 2],
+        version: 5,
+        same: [5, 2],
       })
       let msg = "\{c.0} \{undo}"
       // 送れる歩なら、その歩を取り出して下の書き込みが残る。送れなければ捨てて、下の書き込みを取り出す
@@ -1320,7 +1320,7 @@ test "値と高さの 1 歩: 行とシートの編集で高さを書いたセル
     assert_eq((c.1)(h), c.2, msg=c.0)
     assert_eq(step_rows(h.undo), c.4, msg=c.0)
     // 作った版（4）は same_rows に無い。値の歩は並びの版を持たないので、高さ付きで送る
-    let (step, dropped) = h.pop_sendable(Undo, { layout: 6, same_rows: [6], })
+    let (step, dropped) = h.pop_sendable(Undo, { version: 6, same: [6], })
     assert_eq((fit_rows(step), dropped), (c.3, 0), msg=c.0)
   }
 }
@@ -1490,5 +1490,20 @@ test "FitReverted::lists: 2 段の送りの結果ごとに、反対の列に積�
   for c in cases {
     let (pushed, kept) = c.1.lists(w, 6, same=c.2)
     assert_eq((show(pushed), show(kept)), (show(c.3), show(c.4)), msg=c.0)
+  }
+}
+
+///|
+test "layout_after_event: 古い event は覚えず、same_rows の無い event は版だけを今の並びにする" {
+  let now : @view.RowsLayout = { version: 5, same: [5, 2], }
+  // (名前, 版, same_rows, 次)
+  let cases : Array[(String, Int32, Array[Int32]?, @view.RowsLayout)] = [
+    ("後の event", 7, Some([7, 5]), { version: 7, same: [7, 5], }),
+    ("同じ版の event", 5, Some([5]), { version: 5, same: [5], }),
+    ("古い event は覚えない", 4, Some([4]), now),
+    ("same_rows の無い event", 8, None, { version: 8, same: [8], }),
+  ]
+  for c in cases {
+    assert_eq(layout_after_event(now, c.1, c.2), c.3, msg=c.0)
   }
 }

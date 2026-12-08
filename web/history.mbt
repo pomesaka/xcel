@@ -209,7 +209,7 @@ priv struct LineStep {
   undo : Array[(@view.Route, Json)]
   redo : Array[(@view.Route, Json)]
   /// 本文の番地の並びの版（番地のずれる編集の版）。挿入と削除は作った（か戻した）返事の版、隠すと大きさは作ったときに知っていた最後の
-  /// 番地のずれる編集の版（App の shape.layout）。pop_sendable が、今の並びと同じかをこれで見る
+  /// 番地のずれる編集の版（App の layout.version）。pop_sendable が、今の並びと同じかをこれで見る
   layout : Int32
 }
 
@@ -707,13 +707,13 @@ fn Step::rows_base(self : Step) -> Int32? {
 
 ///|
 /// 元に戻す（undo）かやり直す（redo）の列の先頭から、今の番地の並びで送れる歩を取り出す。
-/// 並びの版（rows_base）を持つ歩は、それが今の並び（shape）と同じなら送れる（Shape::fits）。送れない歩は捨て、その数も返す。
+/// 並びの版（rows_base）を持つ歩は、それが今の並び（layout）と同じなら送れる（@view.RowsLayout::fits）。送れない歩は捨て、その数も返す。
 /// WHY event で捨てない: 自分の編集の event では、下に積んだ歩の並びの版は same_rows に無い。上の歩を元に戻すと
 /// 番地が戻り（same_rows に戻り）、送れるようになる。ほかの画面の編集も、そこで元に戻されれば送れるようになる
 fn History::pop_sendable(
   self : History,
   r : Revert,
-  shape : Shape,
+  layout : @view.RowsLayout,
 ) -> (Step?, Int32) {
   let list = match r {
     Undo => self.undo
@@ -722,7 +722,7 @@ fn History::pop_sendable(
   let mut dropped = 0
   while list.pop() is Some(step) {
     match step.rows_base() {
-      Some(b) if !shape.fits(b) => dropped += 1
+      Some(b) if !layout.fits(b) => dropped += 1
       _ => return (Some(step), dropped)
     }
   }
@@ -887,34 +887,17 @@ fn restore_skipped_text(reply : Json) -> String? {
 }
 
 ///|
-/// 今の行と列の並びの版。番地のずれる event の版（layout）と、番地が今と同じ並びだった版（same_rows）。
-/// 元に戻すの歩を送れるかを決める（History::pop_sendable）。
-// derive はテストの assert_eq だけが使う（本体のビルドでは使わないと出る）
-#warnings("-unused_value")
-#derive(Eq, Debug)
-priv struct Shape {
-  layout : Int32
-  same_rows : Array[Int32]
-}
-
-///|
-/// 番地のずれる event（rows、move、sort、sheets）が届いた。前の event より古い event は覚えない。
-/// same_rows の無い event（古いサーバー）は、版だけを今の並びとする。
-fn Shape::after_event(
-  self : Shape,
+/// 番地のずれる event（rows、move、sort、sheets）が届いた後の、今の並びの版。前の event より古い event は覚えない
+/// （SSE と返事の届く順が入れ替わる画面だけの決まり）。same_rows の無い event（古いサーバー）は、版だけを今の並びとする。
+fn layout_after_event(
+  now : @view.RowsLayout,
   version : Int32,
-  same_rows : Array[Int32]?,
-) -> Shape {
-  if version < self.layout {
-    return self
+  same : Array[Int32]?,
+) -> @view.RowsLayout {
+  if version < now.version {
+    return now
   }
-  { layout: version, same_rows: same_rows.unwrap_or([version]), }
-}
-
-///|
-/// 歩の並びの版 base が、今の並びと同じか（same_rows にあるか、layout より後）。サーバーの Edits::admit と同じ決まり。
-fn Shape::fits(self : Shape, base : Int32) -> Bool {
-  base >= self.layout || self.same_rows.contains(base)
+  { version, same: same.unwrap_or([version]), }
 }
 
 ///|

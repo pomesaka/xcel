@@ -7,7 +7,7 @@
 /// undo は逆の並び（rows）と、逆の並びで戻らない式（シートの端の外へ出て #REF! にした参照）の restore を持ち、
 /// base に並べた後の版を入れる。その後に行の編集か移動か並べ替えがあれば、それを元に戻すまで 409 で断る（番地がずれた後に逆の並びを当てない）。
 /// undo の返事の undo を送ると、やり直しになる。並べ替えと restore は 1 つの版で当てる。
-/// 番地のずれる編集なので、行の編集と同じく rows_version を上げ、並べ替えの前の base の書き込みを 409 で断る
+/// 番地のずれる編集なので、行の編集と同じく番地の並びの版（Edits の layout）を上げ、並べ替えの前の base の書き込みを 409 で断る
 /// （並べ替えを元に戻した後なら通る。Edits::admit）。
 /// 断るとき（4xx）は何も変えない。
 fn handle_sort(
@@ -147,7 +147,7 @@ fn apply_sort(
   })
   let comments_moved = comments.sort_rows(order)
   edits.shifted(version, Shifting::of(Sort(order), restoring=false))
-  let reply : Json = {
+  let reply : Map[String, Json] = {
     "version": Json::number(version.to_double()),
     "sheet": Json::string(name),
     "range": Json::string(range.to_a1()),
@@ -160,9 +160,9 @@ fn apply_sort(
     "comments_moved": Json::array(comments_moved.map(id => Json::string(id))),
     "circular": state.circular_json(),
     "undo": { ..undo, base: Some(version), undoes: Some(version), }.to_json(),
-    "same_rows": edits.same_rows_json(),
   }
-  Ok(Changed(bumped, reply))
+  edits.layout.put_same(reply)
+  Ok(Changed(bumped, Json::object(reply)))
 }
 
 ///|

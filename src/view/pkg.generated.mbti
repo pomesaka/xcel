@@ -774,6 +774,16 @@ pub(all) struct RowsBody {
 pub fn RowsBody::to_json(Self) -> @json.Json
 
 #derive(Eq, @debug.Debug)
+pub(all) struct RowsLayout {
+  version : Int32
+  same : Array[Int32]
+}
+pub fn RowsLayout::fits(Self, Int32) -> Bool
+pub fn RowsLayout::put_same(Self, Map[String, @json.Json]) -> Unit
+pub fn RowsLayout::read_event(@json.Json) -> (Int32, Array[Int32]?)?
+pub fn RowsLayout::start() -> Self
+
+#derive(Eq, @debug.Debug)
 pub(all) enum RuleAction {
   Add(@json.Json)
   Replace(Int32, @json.Json)

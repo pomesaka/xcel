@@ -56,7 +56,7 @@ fn data_rows(s : State) -> Array[@view.Entry] {
 }
 
 ///|
-test "sort は鍵で並べ、見出しを除き、1 つの版で rows_version も上げ、返事に undo を付ける" {
+test "sort は鍵で並べ、見出しを除き、1 つの版で番地の並びの版も上げ、返事に undo を付ける" {
   let s = sort_state()
   let e = Edits::new()
   let cs = @comment.Comments::new()
@@ -109,7 +109,7 @@ test "sort は鍵で並べ、見出しを除き、1 つの版で rows_version �
   assert_eq(shown(s, "Data", "E1"), "2")
   assert_eq(shown(s, "Data", "C4"), "30")
   assert_eq(cs.get("c1").map(c => c.range.to_a1()), Some("A2:B2"))
-  assert_eq((e.version.now, e.rows_version), (1, 1))
+  assert_eq((e.version.now, e.layout.version), (1, 1))
   // 降順と 2 つの鍵
   let (status, _, _) = send_sort(s, e, cs, {
     "sheet": "Data",
@@ -165,7 +165,7 @@ test "sort の undo は逆の並びと #REF! にした式を戻し、undo の返
   assert_eq(shown(s, "Top", "B2"), "2")
   // 並べ替えと restore は 1 つの版
   assert_eq(get(undone, "version"), Json::number(2.0))
-  assert_eq((e.version.now, e.rows_version), (2, 2))
+  assert_eq((e.version.now, e.layout.version), (2, 2))
   let (status, _, _) = send_sort(
     s,
     e,
@@ -298,7 +298,7 @@ test "並びの変わらない sort は何も変えず、版を上げず、流�
     assert_eq(status, 200, msg=c.0.stringify())
     assert_false(changed, msg=c.0.stringify())
     assert_eq(get(reply, "undo"), Json::null())
-    assert_eq((e.version.now, e.rows_version), (0, 0))
+    assert_eq((e.version.now, e.layout.version), (0, 0))
   }
 }
 

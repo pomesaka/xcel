@@ -64,7 +64,7 @@ test "move は同じシートの範囲を 1 つの版で動かし、指す式を
   // 範囲ごと動いた配列数式の参照も動く
   assert_eq(entry_at(s, "Zeta", "C1"), Formula("E1:E2"))
   assert_eq(cs.get("c1").map(c => c.range.to_a1()), Some("E1"))
-  assert_eq((e.version.now, e.rows_version), (1, 1))
+  assert_eq((e.version.now, e.layout.version), (1, 1))
 }
 
 ///|
@@ -280,7 +280,7 @@ test "元と同じ所への move は何も変えず、版を上げず、流さ�
   assert_eq(status, 200)
   assert_false(changed)
   assert_eq(get(reply, "undo"), Json::null())
-  assert_eq((e.version.now, e.rows_version), (0, 0))
+  assert_eq((e.version.now, e.layout.version), (0, 0))
 }
 
 ///|

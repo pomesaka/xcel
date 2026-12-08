@@ -529,7 +529,7 @@ fn send_size(
         @view.Route::Size(axis),
         body.to_json(),
         reply,
-        layout=app.shape.layout,
+        layout=app.layout.version,
       )
       is Some(step) {
       app.history.wrote(Lines(step))

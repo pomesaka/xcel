@@ -358,7 +358,7 @@ fn post_line(
       return
     }
     note_version(app, reply)
-    if line_step_of_reply(route, body, reply, layout=app.shape.layout)
+    if line_step_of_reply(route, body, reply, layout=app.layout.version)
       is Some(step) {
       app.history.wrote(Lines(step))
     }

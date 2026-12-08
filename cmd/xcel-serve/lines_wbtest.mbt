@@ -38,7 +38,7 @@ test "行の編集は、セルと式をずらし、版を上げ、返事に編�
   assert_eq(entry_at(s, "Zeta", "A3"), Value(Number(1.0)))
   assert_eq(entry_at(s, "Zeta", "B3"), Formula("A3+1"))
   assert_eq(entry_at(s, "Alpha", "A1"), Formula("Zeta!A3*10"))
-  assert_eq(e.rows_version, 1)
+  assert_eq(e.layout.version, 1)
 }
 
 ///|
@@ -116,7 +116,7 @@ test "列の編集は、/api/cols の口でセルと式を列でずらし、人�
   assert_eq(get(reply, "comments_removed"), ["c2"])
   assert_eq(cs.get("c1").map(c => c.range.to_a1()), Some("C1"))
   assert_eq(entry_at(s, "Zeta", "C1"), Formula("#REF!+1"))
-  assert_eq(e.rows_version, 3)
+  assert_eq(e.layout.version, 3)
 }
 
 ///|
