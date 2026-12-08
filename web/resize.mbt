@@ -200,7 +200,7 @@ fn start_resize(
   x : Double,
   y : Double,
 ) -> Unit {
-  app.resizing = Some({
+  app.gesture = Sizing({
     axis,
     index: i,
     origin: if axis is Cols {
@@ -232,8 +232,9 @@ fn drag_resize(
 }
 
 ///|
-/// 掴んだ境を離した。大きさが変わっていれば送る。
+/// 掴んだ境を離した（掴むのをやめる）。大きさが変わっていれば送る。
 fn finish_resize(app : App, sv : SheetView, rz : Resizing) -> Unit {
+  app.gesture = Free
   let ax = axis_view(sv, rz.axis)
   guard rz.index < ax.count() else { return }
   let px = ax.size(rz.index)

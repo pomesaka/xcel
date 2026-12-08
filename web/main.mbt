@@ -214,17 +214,17 @@ priv struct App {
   mut sel : Selection
   /// 打つ先のセルの編集（edit_state.mbt）。打っている間の参照の差し込み、候補、衝突もここにある
   mut edit : Edit
+  /// 格子で掴んでいる操作（gesture.mbt）
+  mut gesture : Gesture
   /// 打つ先のセルの中身（/api/cell の返事。cell_load.mbt）。届く前の F2 は、届いてから中身を前へ足す（Typing.waiting）
   cell : CellLoad
   /// 返事を待っている書き込みの数。
   mut writing : Int32
   /// 書き込みの返事を待つ間に押した、元に戻す（true）とやり直す（false）。
   queued_reverts : Array[Bool]
-  /// ⌘矢印の端をサーバーに聞いている間に押した、選択を動かすキーの動き（Move、Advance、Extend、Edge、RowStart、SheetStart、Page）。
-  /// 返事の後に押した順に当てる（jump_to_edge）。
-  queued_moves : Array[KeyAction]
-  /// ⌘矢印の端をサーバーに聞いているか。
-  mut edge_waiting : Bool
+  /// ⌘矢印の端をサーバーに聞いている間は Some。中身は、その間に押した選択を動かすキーの動き（Move、Advance、Extend、
+  /// Edge、RowStart、SheetStart、Page）で、返事の後に押した順に当てる（jump_to_edge）。聞いていないのに控えがある組は作れない
+  mut edge_wait : Array[KeyAction]?
   history : History
   /// 帯の「元に戻す」「やり直す」「フィルター」に最後に写した状態（render_band）。同じなら DOM に書かない
   mut band_shown : BandButtons?
@@ -250,8 +250,6 @@ priv struct App {
   /// シートの名前から、移ろうとした一番遠い行と列。格子を、値のある範囲の先だけでなく、ここの先まで描く
   /// （帯の知らせ、リンク、⌘-クリックで、値の無い遠いセルへ移れるように）
   reach : Map[String, @core.CellRef]
-  /// 見出しの境を掴んでいる間（resize.mbt）。
-  mut resizing : Resizing?
   /// コピーか切り取りをした範囲。点線で囲み、切り取りを 1 回だけ貼るのに使う
   mut clip : Clip?
   mut clip_seq : Int32
@@ -259,10 +257,6 @@ priv struct App {
   mut filter_menu : FilterMenu?
   /// 開いている右クリックのメニュー（context_ui.mbt）
   mut menu : OpenMenu?
-  /// 行か列の見出しを押して、丸ごと選ぶ範囲を広げている向き（離すまで）
-  mut header_drag : @core.Axis?
-  /// フィルのハンドルを掴んでいる間（fill_ui.mbt）。
-  mut filling : Filling?
   /// 検索と置換の面（find_ui.mbt）
   find : FindState
 }
@@ -1432,11 +1426,11 @@ fn main {
     same_rows: [0],
     sel: Selection::at([], { row: 0, col: 0, }),
     edit: Idle,
+    gesture: Free,
     cell: CellLoad::new(),
     writing: 0,
     queued_reverts: [],
-    queued_moves: [],
-    edge_waiting: false,
+    edge_wait: None,
     history: { undo: [], redo: [], },
     band_shown: None,
     edit_error: "",
@@ -1449,13 +1443,10 @@ fn main {
     side: Closed,
     select_after_open: None,
     reach: Map([]),
-    resizing: None,
     clip: None,
     filter_menu: None,
     menu: None,
-    header_drag: None,
     clip_seq: 0,
-    filling: None,
     find: FindState::new(),
   }
   fetch_text(@view.Route::Book, [], app.token, fn(status, body) {
