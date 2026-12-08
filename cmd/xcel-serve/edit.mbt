@@ -1,19 +1,17 @@
 ///|
 /// 書き込みの記録。ブックの版と、人の変更の記録。
 /// - version: 書き込みか行の編集が通るたびに 1 増える。起動したときは 0。読んだ側は、書くときに読んだ版（base）を付ける。
-/// - rows_version: 最後に番地のずれる編集をした後の版。起動したときは 0。base がこれより前の書き込みは、
-///   読んだときと番地の並びが同じ（same_rows）でなければ断る（docs/requirements.md の「アドレスがずれる問題」）
-/// - same_rows: 番地が今と同じ並びだった、番地のずれる編集の版（起動したときの並びは 0）。番地のずれる編集で [その版] になり、
-///   その編集が今の並びを作った編集の逆なら、逆にした編集の前の same_rows も足す（Edits::shifted）。base を受けるかを決める
-///   （Edits::admit）
+/// - layout: 番地の並びの版（@view.RowsLayout）。version は最後に番地のずれる編集をした後の版で、base がこれより前の書き込みは、
+///   読んだときと番地の並びが同じ（same）でなければ断る（docs/requirements.md の「アドレスがずれる問題」）。same は
+///   番地のずれる編集で [その版] になり、その編集が今の並びを作った編集の逆なら、逆にした編集の前の same も足す
+///   （Edits::shifted）。base を受けるかを決める（Edits::admit）
 /// - shifts: 番地のずれる編集の控え。古いものから並び、KEPT_FOR_UNDO 件まで持つ。forgotten は捨てた控えの最後の版（無ければ 0）
 /// - pending: 人（x-xcel-client を名乗る画面）が書いたセルごとに、記録を消してから初めて書く直前の中身。xwb の pending と同じ考え方。
 ///   再計算で変わった下流のセルは記録しない（人が変えたのは書いたセルだけ）
 priv struct Edits {
   /// ブックの版と、最後に保存が通ったときの版。上げるのは Version::bump だけ
   version : @version.Version
-  mut rows_version : Int32
-  mut same_rows : Array[Int32]
+  mut layout : @view.RowsLayout
   shifts : Array[Shift]
   mut forgotten : Int32
   /// 人の変更の記録（GET /api/changes）
@@ -106,8 +104,7 @@ fn lines_range(edit : @core.LineEdit) -> @core.Range {
 fn Edits::new() -> Edits {
   {
     version: @version.Version::new(),
-    rows_version: 0,
-    same_rows: [0],
+    layout: @view.RowsLayout::start(),
     shifts: [],
     forgotten: 0,
     human: ChangeLog::new(),
@@ -1008,15 +1005,15 @@ fn Shifting::inverse(self : Shifting) -> Shifting? {
 /// 番地のずれる編集の控え。
 priv struct Shift {
   version : Int32
-  /// 編集の前の same_rows。この編集の逆を当てたら、same_rows に足し直す
+  /// 編集の前の layout の same。この編集の逆を当てたら、same に足し直す
   rows_before : Array[Int32]
   inverse : Shifting?
 }
 
 ///|
-/// 番地のずれる編集（行と列の編集、範囲の移動、並べ替え、シートの編集）を version で当てた。rows_version を上げ、
-/// same_rows を [version] にする。今の並びを作った編集（same_rows の版）の逆なら、番地がその編集の前の並びに戻ったので、
-/// その編集の前の same_rows も足す。元に戻した後に、その前の編集の元に戻す本文（base が前の版）を受けるための決まりで、
+/// 番地のずれる編集（行と列の編集、範囲の移動、並べ替え、シートの編集）を version で当てた。layout の version を上げ、
+/// same を [version] にする。今の並びを作った編集（same の版）の逆なら、番地がその編集の前の並びに戻ったので、
+/// その編集の前の same も足す。元に戻した後に、その前の編集の元に戻す本文（base が前の版）を受けるための決まりで、
 /// 編集の種類（削除、挿入、移動、並べ替え）を問わずここだけで決める。
 fn Edits::shifted(self : Edits, version : Int32, edit : Shifting) -> Unit {
   let same = [version]
@@ -1029,22 +1026,21 @@ fn Edits::shifted(self : Edits, version : Int32, edit : Shifting) -> Unit {
   }
   self.shifts.push({
     version,
-    rows_before: self.same_rows,
+    rows_before: self.layout.same,
     inverse: edit.inverse(),
   })
   if self.shifts.length() > KEPT_FOR_UNDO {
     self.forgotten = self.shifts.remove(0).version
   }
-  self.rows_version = version
   // same_layout は forgotten より前の版を引かない。残すと、挿入と元に戻すの往復のたびに伸び続ける
-  self.same_rows = same.filter(v => v >= self.forgotten)
+  self.layout = { version, same: same.filter(v => v >= self.forgotten), }
 }
 
 ///|
-/// edit が逆にする控え。今の並びを作った編集（same_rows の版）のうち、edit がその逆のもの。
+/// edit が逆にする控え。今の並びを作った編集（layout の same の版）のうち、edit がその逆のもの。
 fn Edits::reverted(self : Edits, edit : Shifting) -> Array[Shift] {
   self.shifts.filter(s => {
-    s.inverse == Some(edit) && self.same_rows.contains(s.version)
+    s.inverse == Some(edit) && self.layout.same.contains(s.version)
   })
 }
 
@@ -1052,13 +1048,6 @@ fn Edits::reverted(self : Edits, edit : Shifting) -> Array[Shift] {
 /// edit を当てると、今の並びを作った編集の前の並びに戻るか（挿入した行をそのまま消す削除など）。
 fn Edits::reverts(self : Edits, edit : Shifting) -> Bool {
   !self.reverted(edit).is_empty()
-}
-
-///|
-/// 番地のずれる編集の返事（と event）に載せる same_rows。画面は、元に戻すの歩のうち、本文の並びの版がここにあるものを残す
-/// （web の History::drop_stale_rows。Edits::admit と同じ決まり）。
-fn Edits::same_rows_json(self : Edits) -> Json {
-  Json::array(self.same_rows.map(v => Json::number(v.to_double())))
 }
 
 ///|
@@ -1082,19 +1071,17 @@ fn Edits::admit(self : Edits, base : Int32?) -> Result[@version.Fresh, Refused] 
       Shifted(base~) =>
         refused(
           409,
-          "base（\{base}）の後に行か列の挿入か削除、範囲の移動、シートの編集があり（版 \{self.rows_version}）、番地がずれている。読み直してから書く",
+          "base（\{base}）の後に行か列の挿入か削除、範囲の移動、シートの編集があり（版 \{self.layout.version}）、番地がずれている。読み直してから書く",
         )
     }
   })
 }
 
 ///|
-/// 版 b のときの番地の並びが、今と同じか。b の並びは、b 以下で最後の番地のずれる編集の版（無ければ 0）で決まる。
+/// 版 b のときの番地の並びが、今と同じか。b の並びは、b 以下で最後の番地のずれる編集の版（無ければ 0）で決まるので、
+/// その版に引き直して @view.RowsLayout::fits で比べる。引き直しは番地のずれる編集の控えを持つサーバーだけがする。
 /// 捨てた控えより前の版は、並びの版が分からないので偽（同じと言えない）。
 fn Edits::same_layout(self : Edits, b : Int32) -> Bool {
-  if b >= self.rows_version {
-    return true
-  }
   if b < self.forgotten {
     return false
   }
@@ -1105,7 +1092,7 @@ fn Edits::same_layout(self : Edits, b : Int32) -> Bool {
     }
     at = s.version
   }
-  self.same_rows.contains(at)
+  self.layout.fits(at)
 }
 
 ///|

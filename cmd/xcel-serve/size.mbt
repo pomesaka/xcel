@@ -48,14 +48,14 @@ fn handle_size(
       sp.at,
       last,
       size_of,
-      sp.expect,
+      sp.to.expect,
     )
     for r in changed_runs {
       skipped.push((r.0, r.1, r.2, "changed"))
     }
     // expect の無い fit は、手で決めた高さの行を書かず、その範囲を今の高さごとに skipped へ入れる（expect が無いので
     // expected は範囲の全部）
-    let targets = if sp.fit && sp.expect is None {
+    let targets = if sp.to.fit && sp.to.expect is None {
       let custom = (i : Int32) => size_of(i) is Some(_) && !written(i).1
       let keep = []
       for r in runs_of(sp.at, last, custom) {
@@ -79,7 +79,7 @@ fn handle_size(
     plans.push({ span: sp, targets, before, })
   }
   // fit の範囲は高さの数を持つ（null との組は parse_size_body が断る）
-  let want = (sp : @view.SizeSpan) => (sp.size, sp.fit)
+  let want = (sp : @view.SizeSpan) => (sp.to.size, sp.to.fit)
   let changed = plans
     .iter()
     .any(p => p.before.iter().any(b => b.2 != want(p.span)))
@@ -96,7 +96,7 @@ fn handle_size(
         sizes.push(
           match axis {
             Rows => RowHeight(first=t.0, last=t.1, height~)
-            Cols => ColumnWidth(min=t.0, max=t.1, width=sp.size)
+            Cols => ColumnWidth(min=t.0, max=t.1, width=sp.to.size)
           },
         )
       }
@@ -114,7 +114,7 @@ fn handle_size(
       let j : Map[String, Json] = {
         "at": Json::number(b.0.to_double()),
         "count": Json::number(b.1.to_double()),
-        "expect": size_json(p.span.size),
+        "expect": size_json(p.span.to.size),
       }
       j[@view.size_key(axis)] = size_json(b.2.0)
       if b.2.1 {
@@ -143,7 +143,7 @@ fn handle_size(
   if req.spans is [sp] {
     reply["at"] = Json::number(sp.at.to_double())
     reply["count"] = Json::number(sp.count.to_double())
-    reply["size"] = size_json(sp.size)
+    reply["size"] = size_json(sp.to.size)
   }
   Ok(Outcome::of(Json::object(reply), bumped))
 }

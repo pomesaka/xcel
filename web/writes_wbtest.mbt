@@ -145,28 +145,3 @@ test "Writes: 押した元に戻すとやり直すは、押した順にちょう
     }
   }
 }
-
-///|
-test "Shape: 古い event は覚えず、same_rows の無い event は版だけを今の並びにする" {
-  let s : Shape = { layout: 5, same_rows: [5, 2], }
-  // (名前, 版, same_rows, 次)
-  let cases : Array[(String, Int32, Array[Int32]?, Shape)] = [
-    ("後の event", 7, Some([7, 5]), { layout: 7, same_rows: [7, 5], }),
-    ("同じ版の event", 5, Some([5]), { layout: 5, same_rows: [5], }),
-    ("古い event は覚えない", 4, Some([4]), s),
-    ("same_rows の無い event", 8, None, { layout: 8, same_rows: [8], }),
-  ]
-  for c in cases {
-    assert_eq(s.after_event(c.1, c.2), c.3, msg=c.0)
-  }
-  // (名前, 歩の並びの版, 今と同じ並びか)
-  let fits : Array[(String, Int32, Bool)] = [
-    ("same_rows にある前の版", 2, true),
-    ("same_rows に無い前の版", 3, false),
-    ("今の版", 5, true),
-    ("後の版", 6, true),
-  ]
-  for c in fits {
-    assert_eq(s.fits(c.1), c.2, msg=c.0)
-  }
-}

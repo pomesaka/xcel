@@ -527,7 +527,7 @@ fn send_fit(
   let body = @view.SizeBody::single(
     sheet,
     Rows,
-    { ..size_span(row, Some(height)), fit: true, },
+    { at: row, count: 1, to: { size: Some(height), expect: None, fit: true, }, },
     // send_step が値の返事の版を note_version で覚えてから on_step（ここ）を呼ぶので、書いた後の版
     Some(app.version),
   )
@@ -641,23 +641,10 @@ fn note_version(app : App, j : Json) -> Unit {
 }
 
 ///|
-/// 番地のずれる編集の event（rows、move、sort、sheets）の version と same_rows を読み、Shape::after_event に渡す。
+/// 番地のずれる編集の event（rows、move、sort、sheets）の version と same_rows を読み、今の並びの版を替える。
 fn shift_event(app : App, j : Json) -> Unit {
-  guard field(j, "version") is Some(Number(v, ..)) else { return }
-  let same = match field(j, "same_rows") {
-    Some(Array(list)) =>
-      Some(
-        list.filter_map(x => {
-          if x is Number(n, ..) {
-            Some(n.to_int())
-          } else {
-            None
-          }
-        }),
-      )
-    _ => None
-  }
-  app.shape = app.shape.after_event(v.to_int(), same)
+  guard @view.RowsLayout::read_event(j) is Some((v, same)) else { return }
+  app.layout = layout_after_event(app.layout, v, same)
 }
 
 ///|
@@ -679,7 +666,7 @@ fn revert_now(app : App, r : Revert) -> Unit {
   // FIXME: next_line_step と no_undo_hint も Revert で受ける（今は Bool に戻している）
   let undo = r == Undo
   let list = if undo { app.history.undo } else { app.history.redo }
-  let (step, dropped) = app.history.pop_sendable(r, app.shape)
+  let (step, dropped) = app.history.pop_sendable(r, app.layout)
   // 捨てた歩の知らせは、この元に戻すの結果に含める。送る前に出し、送った返事が通ったら（app.post が前の断りを
   // 消した後で）出し直す
   let dropped_note = dropped_steps_text(dropped)
@@ -752,10 +739,10 @@ fn revert_fitted(
   note? : String,
 ) -> Unit {
   let plain = Step::Write({ ..w, fit: [], })
-  let layout = app.shape.layout
+  let layout = app.layout.version
   // どの列に積むかは FitReverted::lists が決める
   let settle = (o : FitReverted) => {
-    let (pushed, kept) = o.lists(w, layout, same=app.shape.fits(layout))
+    let (pushed, kept) = o.lists(w, layout, same=app.layout.fits(layout))
     pushed.each(push)
     kept.each(keep)
   }

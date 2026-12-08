@@ -7,7 +7,7 @@
 /// 移動の undo は moved に移動の後の版を持ち、サーバーが持つ控え（Moved）で、restore で書けないものも戻す。
 /// そのとき restored.skipped には、戻さなかった控えの部分（not_restored_json）も入る。
 /// undo の返事の undo を送ると、やり直しになる。移動と restore は 1 つの版で当てる。
-/// 番地のずれる編集なので、行の編集と同じく rows_version を上げ、移動の前の base の書き込みを 409 で断る
+/// 番地のずれる編集なので、行の編集と同じく番地の並びの版（Edits の layout）を上げ、移動の前の base の書き込みを 409 で断る
 /// （移動を元に戻した後なら通る。Edits::admit）。
 /// 断るとき（4xx）は何も変えない。
 fn handle_move(
@@ -286,7 +286,7 @@ fn apply_move(
     }
     (None, None) => ()
   }
-  let reply : Json = {
+  let reply : Map[String, Json] = {
     "version": Json::number(version.to_double()),
     "sheet": Json::string(mv.from_sheet),
     "from": Json::string(mv.from.to_a1()),
@@ -300,9 +300,9 @@ fn apply_move(
     "comments_moved": Json::array(comments_moved.map(id => Json::string(id))),
     "circular": state.circular_json(),
     "undo": undo.to_json(),
-    "same_rows": edits.same_rows_json(),
   }
-  Ok(Changed(bumped, reply))
+  edits.layout.put_same(reply)
+  Ok(Changed(bumped, Json::object(reply)))
 }
 
 ///|

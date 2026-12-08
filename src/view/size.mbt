@@ -19,11 +19,18 @@ pub(all) struct SizeBody {
 }
 
 ///|
-/// 本文の 1 つの範囲。
+/// 本文の 1 つの範囲。at から count 行か列に、to の大きさを書く。
 #derive(Eq, Debug)
 pub(all) struct SizeSpan {
   at : Int32
   count : Int32
+  to : SizeTo
+}
+
+///|
+/// 範囲に書く大きさ。範囲（行か列の番号と数）を除いた欄。
+#derive(Eq, Debug)
+pub(all) struct SizeTo {
   size : Double?
   /// None は比べない。Some(None) は「既定の大きさ」のはず
   expect : Double??
@@ -160,7 +167,7 @@ fn parse_size_span(
       )
     (Some(_), _) => return Err("fit は true か false")
   }
-  Ok({ at, count, size, expect, fit, })
+  Ok({ at, count, to: { size, expect, fit, }, })
 }
 
 ///|
@@ -192,11 +199,11 @@ fn SizeSpan::write_into(
 ) -> Unit {
   o["at"] = Json::number(self.at.to_double())
   o["count"] = Json::number(self.count.to_double())
-  o[size_key(axis)] = size_json(self.size)
-  if self.expect is Some(e) {
+  o[size_key(axis)] = size_json(self.to.size)
+  if self.to.expect is Some(e) {
     o["expect"] = size_json(e)
   }
-  if self.fit {
+  if self.to.fit {
     o["fit"] = Json::boolean(true)
   }
 }

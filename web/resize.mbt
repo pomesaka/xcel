@@ -358,14 +358,16 @@ fn fit_row_span(
   lines : Int32,
   written : Double?,
 ) -> @view.SizeSpan {
-  if lines <= 1 {
-    return { ..size_span(row, None), expect: Some(written), }
+  let to : @view.SizeTo = if lines <= 1 {
+    { size: None, expect: Some(written), fit: false, }
+  } else {
+    {
+      size: Some(row_height_of_px(wrap_rows_px(lines))),
+      expect: Some(written),
+      fit: true,
+    }
   }
-  {
-    ..size_span(row, Some(row_height_of_px(wrap_rows_px(lines)))),
-    expect: Some(written),
-    fit: true,
-  }
+  { at: row, count: 1, to, }
 }
 
 ///|
@@ -482,7 +484,7 @@ fn fit_lines(
 ///|
 /// 大きさの本文の 1 つの範囲。比べず（expect 無し）、手で決めた大きさ（fit 無し）で書く。
 fn size_span(at : Int32, size : Double?, count~ : Int32 = 1) -> @view.SizeSpan {
-  { at, count, size, expect: None, fit: false, }
+  { at, count, to: { size, expect: None, fit: false, }, }
 }
 
 ///|
@@ -529,7 +531,7 @@ fn send_size(
         @view.Route::Size(axis),
         body.to_json(),
         reply,
-        layout=app.shape.layout,
+        layout=app.layout.version,
       )
       is Some(step) {
       app.history.wrote(Lines(step))

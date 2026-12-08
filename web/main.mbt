@@ -248,8 +248,9 @@ priv struct App {
   client : String
   /// 知っている中で最新のブックの版。書き込みに base として付ける。
   mut version : Int32
-  /// 今の行と列の並びの版（writes.mbt）。layout は隠すと大きさの歩の並びの版にもする（LineStep の layout）
-  mut shape : Shape
+  /// 今の番地の並びの版（番地のずれる event で替える。control.mbt の shift_event）。version は、隠すと大きさの歩の
+  /// 並びの版にもする（LineStep の layout）
+  mut layout : @view.RowsLayout
   /// 選んでいるセル（打つ先）と範囲。変えるのは selection.mbt の関数の結果を入れるときだけ。
   mut sel : Selection
   /// 打つ先のセルの編集と、待っている入力規則の確かめの数（web/edit のパッケージ）。打っている間の参照の差し込み、候補、衝突もここにある
@@ -1507,7 +1508,7 @@ fn main {
     notices_shown: "",
     client: new_client_id(),
     version: 0,
-    shape: { layout: 0, same_rows: [0], },
+    layout: @view.RowsLayout::start(),
     sel: Selection::at([], { row: 0, col: 0, }),
     edit: Edit::new(),
     gesture: Free,

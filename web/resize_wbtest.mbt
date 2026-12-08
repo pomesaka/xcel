@@ -348,14 +348,14 @@ test "fit_row_span: 1 行までは既定の高さに戻し、2 行からは中�
   for c in cases {
     let s = fit_row_span(7, c.1, c.2)
     assert_eq((s.at, s.count), (7, 1), msg=c.0)
-    assert_eq((s.size, s.expect, s.fit), c.3, msg=c.0)
+    assert_eq((s.to.size, s.to.expect, s.to.fit), c.3, msg=c.0)
   }
 }
 
 ///|
 test "fit_spans: 文字の無い列を除き、列ごとに 1 つの範囲にする" {
   let spans = fit_spans([(1, 50.0), (2, 0.0), (4, 10.0)])
-  assert_eq(spans.map(s => (s.at, s.count, s.size, s.expect, s.fit)), [
+  assert_eq(spans.map(s => (s.at, s.count, s.to.size, s.to.expect, s.to.fit)), [
     (1, 1, fit_col_width(50.0), None, false),
     (4, 1, fit_col_width(10.0), None, false),
   ])

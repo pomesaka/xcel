@@ -3,9 +3,7 @@ test "SizeBody: 範囲が 1 つなら 1 つの範囲の形、2 つ以上なら�
   let span = (at : Int32, size : Double?, expect : Double??, fit : Bool) => @view.SizeSpan::{
     at,
     count: 1,
-    size,
-    expect,
-    fit,
+    to: { size, expect, fit, },
   }
   // (説明, 本文, 書いた JSON)
   let cases : Array[(String, @view.SizeBody, Json)] = [

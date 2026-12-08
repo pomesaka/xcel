@@ -501,7 +501,7 @@ test "挿入と元に戻すを何度くり返しても、same_rows は控えの�
     })
     assert_eq(send_lines(s, e, cs, Rows, Delete, undo_of(r)).0, 200)
   }
-  assert_true(e.same_rows.length() <= KEPT_FOR_UNDO + 1)
+  assert_true(e.layout.same.length() <= KEPT_FOR_UNDO + 1)
 }
 
 ///|
@@ -771,4 +771,25 @@ test "元に戻すを calc が断ったら、移動は移動の、削除は行�
     message.has_prefix("値のあるセルがシートの端の外に出る"),
     msg=message,
   )
+}
+
+///|
+test "Edits::same_layout: base をそれ以下で最後の番地のずれる編集の版に引き直し、今の並びと同じかを見る" {
+  let e = Edits::new()
+  e.shifted(
+    2,
+    Shifting::of(
+      Lines("S", Insert(axis=Rows, at=0, count=1, across=Whole)),
+      restoring=false,
+    ),
+  )
+  // (名前, base, 受けるか)
+  let cases : Array[(String, Int32, Bool)] = [
+    ("番地のずれる編集の前の版", 1, false),
+    ("番地のずれる編集の版", 2, true),
+    ("その後のほかの書き込みの版", 3, true),
+  ]
+  for c in cases {
+    assert_eq(e.same_layout(c.1), c.2, msg=c.0)
+  }
 }
