@@ -66,7 +66,7 @@ pub fn Book::check_move(
     }
     // シートの直下の並べ替えの状態も、行の編集ではずらすが移動では動かさないので、元か先の範囲に掛かれば断る
     let lines = moves_of(history.lines, name)
-    for opened in facts.sort_state {
+    for opened in facts.sort_state_refs {
       guard map_range(lines, opened) is Some(r) else { continue }
       if ranges.iter().any(x => x.overlaps(r)) {
         raise fail(
