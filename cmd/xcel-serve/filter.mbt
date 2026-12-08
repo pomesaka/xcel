@@ -43,9 +43,7 @@ fn handle_autofilter(state : State, edits : Edits, body : String) -> Outcome {
       )
     Err(e) => return Unchanged(400, error_json(@debug.to_string(e)))
   }
-  if !report.stale.is_empty() {
-    state.stale = true
-  }
+  state.note_stale(report)
   let changed = old != req.filter || !rows.is_empty()
   let bumped = edits.version.bump_if(changed)
   let filter_json = (f : @core.AutoFilter?, with_xml : Bool) => {
