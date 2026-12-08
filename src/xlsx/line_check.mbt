@@ -180,8 +180,8 @@ pub fn Book::check_line_edit(
   // FIXME: 割る帯の編集を保存（part_edits）でも断る。今はサーバーの全部の道がこの確かめを通るので起きないが、
   // 保存は割る編集を受けると sortState を元の位置のまま書く
   // 並べ替えの条件の範囲も見る（開いたときから sortState の範囲の外を指す条件もある）
-  for opened in facts.sort_state_refs {
-    if map_range(lines, opened) is Some(r) && !edit.covers(r) && edit.splits(r) {
+  for r in facts.sort_state_now(lines) {
+    if !edit.covers(r) && edit.splits(r) {
       raise fail(part, "the edit splits the sort state \{r.to_a1()}")
     }
   }
@@ -314,19 +314,14 @@ pub fn Book::line_delete_loses(
       },
     )
   }
-  for r in facts.hyperlinks {
-    // ハイパーリンクの ref は開いたときの番地。今の番地に動かしてから比べる
-    let mut now : @core.Range? = Some(r)
-    for e in lines {
-      now = now.bind(x => e.range(x))
-    }
-    if now is Some(x) && x.overlaps(deleted) {
+  for x in facts.hyperlinks_now(lines) {
+    if x.overlaps(deleted) {
       return Some("\{what}に \{x.to_a1()} のハイパーリンクがある")
     }
   }
   // 並べ替えの状態は、消えた条件も、先頭の行を消して足し直したときの範囲も戻らない
-  for r in facts.sort_state_refs {
-    if map_range(lines, r) is Some(x) && x.overlaps(deleted) {
+  for x in facts.sort_state_now(lines) {
+    if x.overlaps(deleted) {
       return Some(
         "\{what}に並べ替えの状態（\{x.to_a1()}）が掛かる",
       )
