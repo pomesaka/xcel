@@ -105,14 +105,35 @@ fn WorksheetChild::parse(name : StringView) -> WorksheetChild? {
 priv enum LineHandling {
   /// 書き直さない。セルの位置を持つもの（列の改ページ、拡張）もある
   Kept
-  /// part_edits が WorksheetChild::replay で部品の文字をずらして書き直す
-  Replayed
+  /// part_edits が ReplayedChild::replay で部品の文字をずらして書き直す
+  Replayed(ReplayedChild)
   /// モデルから書く（セル、結合、使っている範囲）
   FromModel
   /// 関係の先の部品を placed.mbt がずらす（表、メモ、図）
-  Placed
+  Placed(PlacedChild)
   /// セルの位置を持つのにずらせないので、行を動かすシートでは断る
   Refused
+}
+
+///|
+/// lines() が Replayed の子。WorksheetChild の一部の写しで、作るのは lines() だけ。
+priv enum ReplayedChild {
+  SheetViews
+  Cols
+  AutoFilter
+  SortState
+  CustomSheetViews
+  ConditionalFormatting
+  DataValidations
+  Hyperlinks
+}
+
+///|
+/// lines() が Placed の子。WorksheetChild の一部の写しで、作るのは lines() だけ。
+priv enum PlacedChild {
+  Drawing
+  LegacyDrawing
+  TableParts
 }
 
 ///|
@@ -130,16 +151,18 @@ fn WorksheetChild::lines(self : WorksheetChild) -> LineHandling {
     | ColBreaks
     | Picture
     | ExtLst => Kept
-    SheetViews
-    | Cols
-    | AutoFilter
-    | SortState
-    | CustomSheetViews
-    | ConditionalFormatting
-    | DataValidations
-    | Hyperlinks => Replayed
+    SheetViews => Replayed(SheetViews)
+    Cols => Replayed(Cols)
+    AutoFilter => Replayed(AutoFilter)
+    SortState => Replayed(SortState)
+    CustomSheetViews => Replayed(CustomSheetViews)
+    ConditionalFormatting => Replayed(ConditionalFormatting)
+    DataValidations => Replayed(DataValidations)
+    Hyperlinks => Replayed(Hyperlinks)
     Dimension | SheetData | MergeCells => FromModel
-    TableParts | LegacyDrawing | Drawing => Placed
+    TableParts => Placed(TableParts)
+    LegacyDrawing => Placed(LegacyDrawing)
+    Drawing => Placed(Drawing)
     ProtectedRanges
     | Scenarios
     | DataConsolidate
@@ -168,8 +191,11 @@ fn WorksheetChild::check_lines(
   cols : Bool,
   edited : Array[String],
 ) -> Unit raise XlsxError {
-  if moving && self.lines() is Refused {
-    raise refuse_positions(part, c)
+  // LineHandling の構成子を全部並べる。Kept と FromModel を区別して読む所は無いが、子の扱いの説明として型に残すので、
+  // ここで読む。LineHandling に構成子を足したら、行を動かすシートで断るかをここで決める
+  match self.lines() {
+    Refused if moving => raise refuse_positions(part, c)
+    Refused | Kept | Replayed(_) | FromModel | Placed(_) => ()
   }
   // 要るときだけ写す。sheetData は部品のほとんど（実際のブックで約 19MB）で、写すと保存の山がその分高くなる
   let text = () => src.slice(c.span.start, c.span.end)
@@ -289,10 +315,6 @@ fn worksheet_insert_at(
 }
 
 ///|
-/// lines() が Replayed なのに replay に書き直しの枝が無い子の、断る文
-const NO_REWRITE : String = "has no rewrite for a row or column edit"
-
-///|
 /// 行の編集を当て直す part_edits が、子ごとの書き直しに渡す値。sheet は当て直した後のシート、cols_move は列全体を
 /// 動かす編集があるか（帯の列の編集は、列の情報を動かさない）。
 priv struct ReplayCx {
@@ -307,16 +329,11 @@ priv struct ReplayCx {
 
 ///|
 /// 行の編集で変わる子 c（種類が self）の、書き直した要素の全体。変わらなければ None。
-/// 書き直すのは lines() が Replayed の子だけ。
-fn WorksheetChild::replay(
-  self : WorksheetChild,
+fn ReplayedChild::replay(
+  self : ReplayedChild,
   cx : ReplayCx,
   c : TopChild,
 ) -> String? raise XlsxError {
-  match self.lines() {
-    Replayed => ()
-    Kept | FromModel | Placed | Refused => return None
-  }
   let { part, src, sheet, before, edits, moves, cols_move, } = cx
   let text = () => src.slice(c.span.start, c.span.end)
   match self {
@@ -388,8 +405,6 @@ fn WorksheetChild::replay(
         None => moved
       }
     }
-    // lines() が Replayed なのに書き直しの枝が無い子。表と枝の食い違いで、黙って書かずに通すと位置がずれたまま残る
-    _ => raise fail(part, "<\{c.name}> \{NO_REWRITE}")
   }
 }
 
@@ -438,7 +453,40 @@ fn model_rewrites(
             cur.validations(),
           )
         }
-      _ => ()
+      SheetPr
+      | Dimension
+      | SheetViews
+      | SheetFormatPr
+      | SheetData
+      | SheetCalcPr
+      | SheetProtection
+      | ProtectedRanges
+      | Scenarios
+      | SortState
+      | DataConsolidate
+      | CustomSheetViews
+      | PhoneticPr
+      | Hyperlinks
+      | PrintOptions
+      | PageMargins
+      | PageSetup
+      | HeaderFooter
+      | RowBreaks
+      | ColBreaks
+      | CustomProperties
+      | CellWatches
+      | IgnoredErrors
+      | SmartTags
+      | Drawing
+      | LegacyDrawing
+      | LegacyDrawingHF
+      | DrawingHF
+      | Picture
+      | OleObjects
+      | Controls
+      | WebPublishItems
+      | TableParts
+      | ExtLst => ()
     }
   }
 }
@@ -516,7 +564,37 @@ fn WorksheetChild::read_into(
           }
         }
       }
-    _ => ()
+    SheetPr
+    | Dimension
+    | SheetData
+    | SheetCalcPr
+    | SheetProtection
+    | ProtectedRanges
+    | Scenarios
+    | SortState
+    | DataConsolidate
+    | CustomSheetViews
+    | PhoneticPr
+    | Hyperlinks
+    | PrintOptions
+    | PageMargins
+    | PageSetup
+    | HeaderFooter
+    | RowBreaks
+    | ColBreaks
+    | CustomProperties
+    | CellWatches
+    | IgnoredErrors
+    | SmartTags
+    | Drawing
+    | LegacyDrawing
+    | LegacyDrawingHF
+    | DrawingHF
+    | Picture
+    | OleObjects
+    | Controls
+    | WebPublishItems
+    | ExtLst => ()
   }
 }
 
@@ -528,7 +606,7 @@ priv struct FactsAcc {
   sort_state_refs : Array[@core.Range]
   mut sort_refused : XlsxError?
   /// lines() が Placed の子。read_placed が関係の先の部品を読む
-  placed : Array[(WorksheetChild, TopChild)]
+  placed : Array[(PlacedChild, TopChild)]
 }
 
 ///|
@@ -540,8 +618,8 @@ fn WorksheetChild::note_facts(
   src : Src,
   acc : FactsAcc,
 ) -> Unit raise XlsxError {
-  if self.lines() is Placed {
-    acc.placed.push((self, c))
+  if self.lines() is Placed(p) {
+    acc.placed.push((p, c))
     return
   }
   let text = () => src.slice(c.span.start, c.span.end)
@@ -562,6 +640,40 @@ fn WorksheetChild::note_facts(
         }
       }
     }
-    _ => ()
+    // lines() が Placed の子。頭で acc.placed に積んで返すので、ここには届かない
+    Drawing | LegacyDrawing | TableParts => ()
+    SheetPr
+    | Dimension
+    | SheetViews
+    | SheetFormatPr
+    | Cols
+    | SheetData
+    | SheetCalcPr
+    | SheetProtection
+    | ProtectedRanges
+    | Scenarios
+    | AutoFilter
+    | DataConsolidate
+    | CustomSheetViews
+    | MergeCells
+    | PhoneticPr
+    | ConditionalFormatting
+    | DataValidations
+    | PrintOptions
+    | PageMargins
+    | PageSetup
+    | HeaderFooter
+    | RowBreaks
+    | ColBreaks
+    | CustomProperties
+    | CellWatches
+    | IgnoredErrors
+    | SmartTags
+    | LegacyDrawingHF
+    | DrawingHF
+    | Picture
+    | OleObjects
+    | Controls
+    | WebPublishItems => ()
   }
 }
