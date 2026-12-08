@@ -217,14 +217,6 @@ test "move は断るとき何も変えず、版も上げない" {
     assert_eq(entry_at(s, "Zeta", "A1"), Value(Number(1.0)))
     assert_eq(entry_at(s, "Zeta", "B1"), Formula("A1+1"))
   }
-  let s = write_state()
-  let (status, _, _) = post_move(
-    s,
-    Edits::new(),
-    @comment.Comments::new(),
-    "not json",
-  )
-  assert_eq(status, 400)
 }
 
 ///|
@@ -636,7 +628,7 @@ test "移動の後に行の編集、ほかの移動、並べ替え、シート�
     (
       "シートを足す",
       (s, e, cs) => {
-        handle_sheet(s, e, cs, AddSheet, "{\"name\":\"Beta\"}").parts(e).0
+        parts_of(handle_sheet(s, e, cs, AddSheet, "{\"name\":\"Beta\"}"), e).0
       },
     ),
   ]

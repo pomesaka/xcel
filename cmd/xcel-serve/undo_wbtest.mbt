@@ -73,7 +73,7 @@ fn send_lines(
   } else {
     (at, count) => Delete(axis~, at~, count~, across=Whole)
   }
-  handle_rows(s, e, cs, make, body.stringify(), writer=Agent).parts(e)
+  parts_of(handle_rows(s, e, cs, make, body.stringify(), writer=Agent), e)
 }
 
 ///|
@@ -458,7 +458,7 @@ test "番地のずれる編集のちょうど逆の後だけ、前の並びの b
         }
         Rename(from, to) => {
           let body = "{\"sheet\":\"\{from}\",\"name\":\"\{to}\"}"
-          (handle_sheet(s, e, cs, RenameSheet, body).parts(e).0, None)
+          (parts_of(handle_sheet(s, e, cs, RenameSheet, body), e).0, None)
         }
         Undo => {
           // 元に戻した返事の undo は、やり直し。移動のやり直しの本文は、移動の本文と同じ口へ送る
@@ -722,12 +722,10 @@ test "元に戻すを calc が断ったら、移動は移動の、削除は行�
     writer=web,
   )
   assert_eq(status, 200, msg=moved.stringify())
-  let (status, reply, _) = handle_merge(
-    s,
+  let (status, reply, _) = parts_of(
+    handle_merge(s, e, Merge, "{\"sheet\":\"Alpha\",\"range\":\"H8:I8\"}"),
     e,
-    Merge,
-    "{\"sheet\":\"Alpha\",\"range\":\"H8:I8\"}",
-  ).parts(e)
+  )
   assert_eq(status, 200, msg=reply.stringify())
   let (status, refused, _) = send_move(s, e, cs, undo_of(moved), writer=web)
   assert_eq(status, 409, msg=refused.stringify())
@@ -738,27 +736,33 @@ test "元に戻すを calc が断ったら、移動は移動の、削除は行�
   // 削除: 消した後にシートの最後の行へ値を書くと、元に戻す挿入で値が端の外に出るので断る
   let s = write_state()
   let e = Edits::new()
-  let (status, deleted, _) = handle_rows(
-    s,
+  let (status, deleted, _) = parts_of(
+    handle_rows(
+      s,
+      e,
+      cs,
+      (at, count) => Delete(axis=Rows, at~, count~, across=Whole),
+      "{\"sheet\":\"Alpha\",\"at\":0,\"count\":1}",
+      writer=web,
+    ),
     e,
-    cs,
-    (at, count) => Delete(axis=Rows, at~, count~, across=Whole),
-    "{\"sheet\":\"Alpha\",\"at\":0,\"count\":1}",
-    writer=web,
-  ).parts(e)
+  )
   assert_eq(status, 200, msg=deleted.stringify())
   let (status, reply, _) = send(
     s, e, "{\"sheet\":\"Alpha\",\"cells\":[{\"at\":\"A1048576\",\"value\":1}]}",
   )
   assert_eq(status, 200, msg=reply.stringify())
-  let (status, refused, _) = handle_rows(
-    s,
+  let (status, refused, _) = parts_of(
+    handle_rows(
+      s,
+      e,
+      cs,
+      (at, count) => Insert(axis=Rows, at~, count~, across=Whole),
+      get(deleted, "undo").stringify(),
+      writer=web,
+    ),
     e,
-    cs,
-    (at, count) => Insert(axis=Rows, at~, count~, across=Whole),
-    get(deleted, "undo").stringify(),
-    writer=web,
-  ).parts(e)
+  )
   assert_eq(status, 409, msg=refused.stringify())
   guard get(refused, "error") is String(message) else {
     fail("error が無い")

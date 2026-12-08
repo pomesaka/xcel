@@ -325,10 +325,13 @@ async test "send_and_record: 届いた先が 1 つも無ければ、届いてい
 }
 
 ///|
-/// テストが口の結果を（状態の番号, 返事, 変えたか）で受けるための形。route_write と同じく Outcome::reply で分け、変えたなら
-/// broadcast_change と同じ Edits::check_bumped で版を確かめる（1 回の書き込みで版を 2 回上げる口が、テストで落ちるように）。
-fn Outcome::parts(self : Outcome, e : Edits) -> (Int32, Json, Bool) {
-  let (status, reply, flow) = self.reply()
+/// テストが口の結果 result を（状態の番号, 返事, 変えたか）で受けるための形。route_write と同じく reply_of で分け、
+/// 変えたなら broadcast_change と同じ Edits::check_bumped で版を確かめる（1 回の書き込みで版を 2 回上げる口が、テストで落ちるように）。
+fn parts_of(
+  result : Result[Outcome, Refused],
+  e : Edits,
+) -> (Int32, Json, Bool) {
+  let (status, reply, flow) = reply_of(result)
   if flow is Some((bumped, _)) {
     e.check_bumped(bumped)
   }
@@ -336,27 +339,77 @@ fn Outcome::parts(self : Outcome, e : Edits) -> (Int32, Json, Bool) {
 }
 
 ///|
-test "Outcome::reply: 変えたときだけ流し、data は流す本文だけを変える" {
-  let v = @version.Version::new()
-  let b = v.bump()
-  let reply : Json = { "ok": true }
-  let data = (j : Json) => ({ "sent": j } : Json)
-  let cases : Array[(String, Outcome, Int32, Bool, Json?)] = [
-    ("断り", Unchanged(409, reply), 409, false, None),
-    ("何も変えない", Unchanged(200, reply), 200, false, None),
-    ("変えた", Changed(b, reply), 200, true, Some({ "sent": reply })),
+test "admit_body: JSON でない本文と読めない形は 400、今の版より新しい base は 400、番地がずれた後の base は 409、ほかは受けて証を返す" {
+  let e = Edits::new()
+  // 版を 2 にし、版 1 の後に番地のずれる編集があったことにする
+  e.version.bump(e.admit(None).unwrap()) |> ignore
+  e.shifted(1, Shifting::of(Sheet(Add(name="T")), restoring=false))
+  e.version.bump(e.admit(None).unwrap()) |> ignore
+  let parse = (j : Json) => {
+    match j {
+      { "base": Number(b, ..), .. } => Ok(Some(b.to_int()))
+      { "ok": True, .. } => Ok(None)
+      _ => Err("形が読めない")
+    }
+  }
+  let cases : Array[(String, String, Result[Int32, (Int32, String)])] = [
+    ("JSON でない", "not json", Err((400, "本文が JSON でない"))),
+    ("形が読めない", "{}", Err((400, "形が読めない"))),
+    ("base 無し", "{\"ok\":true}", Ok(2)),
+    ("今の版", "{\"base\":2}", Ok(2)),
+    (
+      "新しすぎる",
+      "{\"base\":3}",
+      Err(
+        (
+          400, "base（3）が今の版（2）より新しい。読み直してから書く",
+        ),
+      ),
+    ),
+    ("ずれた後", "{\"base\":0}", Err((409, ""))),
   ]
   for c in cases {
-    let (status, back, flow) = c.1.reply(data~)
+    let got = match admit_body(e, c.1, parse, b => b) {
+      Ok((_, fresh)) => Ok(fresh.at)
+      Err(r) if r.status == 409 => Err((409, ""))
+      Err(r) => Err((r.status, r.message))
+    }
+    assert_eq(got, c.2, msg=c.0)
+  }
+}
+
+///|
+test "reply_of: 断りは状態の番号と error と extra の欄を返し、変えたときだけ流し、data は流す本文だけを変える" {
+  let v = @version.Version::new()
+  let b = v.bump(v.admit(None, same_layout=_ => true).unwrap())
+  let reply : Json = { "ok": true }
+  let data = (j : Json) => ({ "sent": j } : Json)
+  let refused : Refused = {
+    status: 409,
+    message: "塞がれている",
+    extra: { "blocking": ["A1"] },
+  }
+  let cases : Array[(String, Result[Outcome, Refused], Int32, Json, Json?)] = [
+    (
+      "断り",
+      Err(refused),
+      409,
+      { "error": "塞がれている", "blocking": ["A1"] },
+      None,
+    ),
+    ("何も変えない", Ok(Unchanged(reply)), 200, reply, None),
+    ("変えた", Ok(Changed(b, reply)), 200, reply, Some({ "sent": reply })),
+  ]
+  for c in cases {
+    let (status, back, flow) = reply_of(c.1, data~)
     assert_eq(status, c.2, msg=c.0)
     // 返事の本文は data で変えない
-    assert_eq(back, reply, msg=c.0)
-    assert_eq(flow is Some(_), c.3, msg=c.0)
+    assert_eq(back, c.3, msg=c.0)
     assert_eq(flow.map(p => p.1), c.4, msg=c.0)
     if flow is Some((bumped, _)) {
       assert_eq(bumped.version, b.version, msg=c.0)
     }
   }
   // data を省くと、流す本文は返事と同じ
-  assert_eq(Changed(b, reply).reply().2.map(p => p.1), Some(reply))
+  assert_eq(reply_of(Ok(Changed(b, reply))).2.map(p => p.1), Some(reply))
 }

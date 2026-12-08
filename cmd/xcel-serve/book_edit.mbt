@@ -28,10 +28,12 @@ fn check_writable(
     }
   } catch {
     e =>
-      return Err({
-        status: 409,
-        message: "保存で書き戻せない\{edit_noun(edit)}なので断る: \{e}",
-      })
+      return Err(
+        refused(
+          409,
+          "保存で書き戻せない\{edit_noun(edit)}なので断る: \{e}",
+        ),
+      )
   }
   Ok({ edit, })
 }
@@ -83,13 +85,12 @@ fn EditStep::refused(self : EditStep, e : @calc.CalcError) -> Refused {
     Sheet(_) => sheet_edit_refusal
   }
   match e {
-    NoSheet(s) | Model(NoSheet(s)) =>
-      { status: 404, message: "シートが無い: " + s, }
+    NoSheet(s) | Model(NoSheet(s)) => refused(404, no_sheet_message(s))
     Model(m) if refusal(m) is Some(r) => r
     _ =>
-      {
-        status: 500,
-        message: "\{edit_noun(edit)}が想定しない誤りで断られた: \{@debug.to_string(e)}",
-      }
+      refused(
+        500,
+        "\{edit_noun(edit)}が想定しない誤りで断られた: \{@debug.to_string(e)}",
+      )
   }
 }

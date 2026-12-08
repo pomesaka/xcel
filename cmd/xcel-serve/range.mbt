@@ -1,5 +1,5 @@
 ///|
-/// GET /api/range の返事。base（クエリの文字。無ければ ""）を付けると、check_base と同じく、その版の後に番地のずれる編集
+/// GET /api/range の返事。base（クエリの文字。無ければ ""）を付けると、書き込みの base と同じく（Edits::admit）、その版の後に番地のずれる編集
 /// （行と列の挿入と削除、移動、並べ替え、シートの編集）があれば 409、今の版より新しければ 400 で断る。
 /// 画面のコピーが、コピーしたときの版を付けて読み、ずれた後の別のセルを貼らないようにする（断られたら文字で貼る）。
 fn range_reply(
@@ -21,8 +21,9 @@ fn range_reply(
         )
     }
   }
-  if check_base(edits, b) is Some(r) {
-    return (r.status, error_json(r.message))
+  // 読む口なので、確かめた証（版を上げるのに要る）は使わない
+  if edits.admit(b) is Err(r) {
+    return (r.status, r.to_json())
   }
   range_input_json(state, sheet, range)
 }

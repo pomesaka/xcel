@@ -195,13 +195,10 @@ test "記録: シートの名前を変えると、両方の記録が新しい名
   set_as(s, e, "web", "A1", "2") |> ignore
   set_as(s, e, "", "D1", "5") |> ignore
   let cs = @comment.Comments::new()
-  let (status, _, _) = handle_sheet(
-    s,
+  let (status, _, _) = parts_of(
+    handle_sheet(s, e, cs, RenameSheet, "{\"sheet\":\"Zeta\",\"name\":\"Zed\"}"),
     e,
-    cs,
-    RenameSheet,
-    "{\"sheet\":\"Zeta\",\"name\":\"Zed\"}",
-  ).parts(e)
+  )
   assert_eq(status, 200)
   assert_eq(
     logs_of(s, e, ""),
@@ -1258,28 +1255,37 @@ test "set、move、sort: 書き手はヘッダーで決め、本文に client �
     let cs = @comment.Comments::new()
     let (status, _, _) = match path {
       "set" =>
-        handle_set(
-          write_state(),
+        parts_of(
+          handle_set(
+            write_state(),
+            e,
+            "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"B2\",\"value\":9}],\"client\":\"\{client}\"}",
+            writer~,
+          ),
           e,
-          "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"B2\",\"value\":9}],\"client\":\"\{client}\"}",
-          writer~,
-        ).parts(e)
+        )
       "move" =>
-        handle_move(
-          write_state(),
+        parts_of(
+          handle_move(
+            write_state(),
+            e,
+            cs,
+            "{\"sheet\":\"Zeta\",\"from\":\"A1\",\"to\":\"E9\",\"client\":\"\{client}\"}",
+            writer~,
+          ),
           e,
-          cs,
-          "{\"sheet\":\"Zeta\",\"from\":\"A1\",\"to\":\"E9\",\"client\":\"\{client}\"}",
-          writer~,
-        ).parts(e)
+        )
       _ =>
-        handle_sort(
-          sort_state(),
+        parts_of(
+          handle_sort(
+            sort_state(),
+            e,
+            cs,
+            "{\"sheet\":\"Data\",\"range\":\"A2:C4\",\"keys\":[{\"col\":\"B\",\"order\":\"asc\"}],\"client\":\"\{client}\"}",
+            writer~,
+          ),
           e,
-          cs,
-          "{\"sheet\":\"Data\",\"range\":\"A2:C4\",\"keys\":[{\"col\":\"B\",\"order\":\"asc\"}],\"client\":\"\{client}\"}",
-          writer~,
-        ).parts(e)
+        )
     }
     assert_eq((path, client, status), (path, client, 200))
     assert_eq(

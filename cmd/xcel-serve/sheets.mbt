@@ -14,18 +14,18 @@ fn handle_sheet(
   comments : @comment.Comments,
   op : @view.SheetOp,
   body : String,
-) -> Outcome {
-  let j = @json.parse(body) catch {
-    _ => return Unchanged(400, error_json("本文が JSON でない"))
+) -> Result[Outcome, Refused] {
+  let parse = j => @view.parse_sheet_body(j, op)
+  let (req, fresh) = match
+    admit_body(edits, body, parse, r => {
+      match r {
+        Add(base~, ..) | Rename(base~, ..) | Delete(base~, ..) => base
+      }
+    }) {
+    Ok(p) => p
+    Err(r) => return Err(r)
   }
-  let req = match @view.parse_sheet_body(j, op) {
-    Ok(r) => r
-    Err(m) => return Unchanged(400, error_json(m))
-  }
-  match apply_sheet(state, edits, comments, req) {
-    Ok(o) => o
-    Err(r) => Unchanged(r.status, error_json(r.message))
-  }
+  apply_sheet(state, edits, comments, req, fresh)
 }
 
 ///|
@@ -34,19 +34,14 @@ fn apply_sheet(
   edits : Edits,
   comments : @comment.Comments,
   req : @view.SheetBody,
+  fresh : @version.Fresh,
 ) -> Result[Outcome, Refused] {
-  let base = match req {
-    Add(base~, ..) | Rename(base~, ..) | Delete(base~, ..) => base
-  }
-  if check_base(edits, base) is Some(r) {
-    return Err(r)
-  }
   let book = state.book
   // 名前の変更と削除のシートは、ブックの綴りに直す
   let canonical = (name : String) => {
     match book.sheet(name) {
       Some(s) => Ok(s.name())
-      None => Err({ status: 404, message: "シートが無い: " + name, })
+      None => Err(refused(404, no_sheet_message(name)))
     }
   }
   let edit : @core.SheetEdit = match req {
@@ -63,13 +58,15 @@ fn apply_sheet(
       }
   }
   if edit is Rename(from~, to~) && from == to {
-    return Ok(Unchanged(200, unchanged_reply(edits, book, from)))
+    return Ok(Unchanged(unchanged_reply(edits, book, from)))
   }
   if edit is Delete(name~) && comments.open_on_sheet(name) {
-    return Err({
-      status: 409,
-      message: "未解決のコメントのあるシート \{name} は消せない。コメントを解決にしてから消す",
-    })
+    return Err(
+      refused(
+        409,
+        "未解決のコメントのあるシート \{name} は消せない。コメントを解決にしてから消す",
+      ),
+    )
   }
   let writable = match check_writable(state, Sheet(edit)) {
     Ok(w) => w
@@ -84,7 +81,7 @@ fn apply_sheet(
     rename_removed(log.removed, edit)
   }
   let removed = comments.edit_sheet(edit)
-  let bumped = edits.version.bump()
+  let bumped = edits.version.bump(fresh)
   let version = bumped.version
   edits.shifted(version, Shifting::of(Sheet(edit), restoring=false))
   // op、sheet、from は画面が @view.sheet_edit_of_reply で読み戻すので、同じ所で組む
@@ -164,22 +161,23 @@ fn rename_removed(removed : Array[Removal], edit : @core.SheetEdit) -> Unit {
 fn sheet_edit_refusal(m : @core.ModelError) -> Refused? {
   match m {
     InvalidSheetName(n) =>
-      Some({
-        status: 400,
-        message: "シートの名前が決まりに合わない（1〜31 文字、\\ / ? * [ ] : を含まない、' で始まらず終わらない、History でない）: \{n}",
-      })
+      Some(
+        refused(
+          400,
+          "シートの名前が決まりに合わない（1〜31 文字、\\ / ? * [ ] : を含まない、' で始まらず終わらない、History でない）: \{n}",
+        ),
+      )
     DuplicateSheetName(n) =>
-      Some({ status: 409, message: "同じ名前のシートがある: \{n}", })
+      Some(refused(409, "同じ名前のシートがある: \{n}"))
     LastVisibleSheet(n) =>
-      Some({
-        status: 409,
-        message: "\{n} を消すと見えるシートが無くなる",
-      })
+      Some(refused(409, "\{n} を消すと見えるシートが無くなる"))
     UnreadableFormula(at, f) =>
-      Some({
-        status: 409,
-        message: "式を読めないので、シートの名前を書き換えられない: \{at} の =\{f}",
-      })
+      Some(
+        refused(
+          409,
+          "式を読めないので、シートの名前を書き換えられない: \{at} の =\{f}",
+        ),
+      )
     // シートは EditStep::refused が 404 にする。ほかはシートの編集では出ない（出たらサーバーの誤りで 500）
     OutOfBounds(_)
     | OverlappingMerge(_, _)

@@ -16,19 +16,15 @@ fn handle_merge(
   edits : Edits,
   op : @view.MergeOp,
   body : String,
-) -> Outcome {
-  let j = @json.parse(body) catch {
-    _ => return Unchanged(400, error_json("本文が JSON でない"))
+) -> Result[Outcome, Refused] {
+  let (req, fresh) = match
+    admit_body(edits, body, j => @view.parse_merge_body(j, op), r => r.base) {
+    Ok(p) => p
+    Err(r) => return Err(r)
   }
-  let req = match @view.parse_merge_body(j, op) {
-    Ok(r) => r
-    Err(m) => return Unchanged(400, error_json(m))
-  }
-  if check_base(edits, req.base) is Some(r) {
-    return Unchanged(r.status, error_json(r.message))
-  }
-  guard state.book.sheet(req.sheet) is Some(sheet) else {
-    return Unchanged(404, error_json("シートが無い: " + req.sheet))
+  let sheet = match state.sheet_named(req.sheet) {
+    Ok(s) => s
+    Err(r) => return Err(r)
   }
   let range = req.range
   let reply : Map[String, Json] = { "sheet": Json::string(sheet.name()) }
@@ -36,20 +32,22 @@ fn handle_merge(
     Merge => {
       if sheet.merges().search_by(m => m.overlaps(range)) is Some(i) {
         let m = sheet.merges()[i].to_a1()
-        return Unchanged(
-          409,
-          error_json(
+        return Err(
+          refused(
+            409,
             "既にある結合 \{m} と重なる。先に解除する",
           ),
         )
       }
       let blocking = merge_blocking(sheet, range)
       if !blocking.cells.is_empty() {
-        let o : Map[String, Json] = {
-          "error": Json::string(blocking.why),
-          "blocking": Json::array(blocking.cells.map(c => Json::string(c))),
-        }
-        return Unchanged(409, Json::object(o))
+        return Err({
+          status: 409,
+          message: blocking.why,
+          extra: {
+            "blocking": Json::array(blocking.cells.map(c => Json::string(c))),
+          },
+        })
       }
       // 重なりは上で確かめたので、断られたらサーバーの誤り
       let report = match state.calc.merge(sheet.name(), range) {
@@ -73,9 +71,9 @@ fn handle_merge(
       !removed.is_empty()
     }
   }
-  let bumped = edits.version.bump_if(changed)
+  let bumped = edits.version.bump_if(fresh, changed)
   reply["version"] = Json::number(edits.version.now.to_double())
-  Outcome::of(Json::object(reply), bumped)
+  Ok(Outcome::of(Json::object(reply), bumped))
 }
 
 ///|
