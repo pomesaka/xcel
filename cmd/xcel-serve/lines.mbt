@@ -187,14 +187,9 @@ fn apply_rows(
       Some((v, d))
     }
   }
-  if state.opened is File(book~, ..) {
-    book.check_line_edit(name, req.edit) catch {
-      e =>
-        return Err({
-          status: 409,
-          message: "保存で書き戻せない行か列の編集なので断る: \{e}",
-        })
-    }
+  let writable = match check_writable(state, Lines(name, req.edit)) {
+    Ok(w) => w
+    Err(r) => return Err(r)
   }
   let blocker = delete_undo_blocker(state, name, req.edit)
   let (mine, theirs) = edits.logs(writer)
@@ -211,16 +206,19 @@ fn apply_rows(
   } else {
     None
   }
-  let done = match undoing {
-    Some((_, d)) => state.calc.undo_delete(d.lines).map(r => (r.0, None, r.1))
-    None => state.calc.edit_lines(name, req.edit).map(r => (r.0, r.1, []))
+  let step : EditStep = match undoing {
+    Some((_, d)) => Undo(Deleted(d.lines))
+    None => Do(writable)
   }
-  let (report, deleted, skipped) = match done {
-    Ok(r) => r
-    Err(e) => return Err(line_edit_refused(e))
-  }
-  if !report.stale.is_empty() {
-    state.stale = true
+  let (report, deleted, skipped) = match apply_edit(state, step) {
+    Ok((report, done)) => {
+      let deleted = match done.restorable {
+        Some(Deleted(lines)) => Some(lines)
+        _ => None
+      }
+      (report, deleted, done.skipped)
+    }
+    Err(r) => return Err(r)
   }
   // 記録を変える前に、消える帯と、削除で綴りの変わった式のセル（削除の前の番地）の記録を控える。削除を元に戻すときに
   // 書き戻す（ChangeLog::shift が帯の記録を捨て、record_lines が式に削除の版を付けるため）

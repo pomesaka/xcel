@@ -1007,3 +1007,37 @@ test "move: 2 つのシートにまたがる restore も、編集の版で記録
   assert_eq(versions, [Some(1), Some(1)])
   assert_true(e.kept_versions(KeptRecords).iter().all(v => v <= 1))
 }
+
+///|
+test "保存で書き戻せない移動は、ファイルのブックではモデルに当てる前に断る" {
+  let bytes = @testbook.build(
+    @testbook.with_part(
+      @testbook.minimal_parts(),
+      "xl/worksheets/sheet1.xml",
+      Some(
+        @testbook.sheet_xml(
+          "<row r=\"1\"><c r=\"A1\"><v>2</v></c></row>",
+          after="<hyperlinks><hyperlink ref=\"A1\" location=\"B1\"/></hyperlinks>",
+        ),
+      ),
+    ),
+  )
+  let book = @xlsx.Book::open(bytes) catch { err => abort("\{err}") }
+  let s = State::new("b.xlsx", File(path="/w/b.xlsx", book~), 46024)
+  let e = Edits::new()
+  let name = s.book.sheet_at(0).unwrap().name()
+  let (status, reply, changed) = send_move(s, e, @comment.Comments::new(), {
+    "sheet": name,
+    "from": "A1",
+    "to": "C1",
+  })
+  assert_eq(status, 409)
+  assert_false(changed)
+  guard get(reply, "error") is String(message) else { fail("error が無い") }
+  assert_true(
+    message.has_prefix("保存で書き戻せない移動なので断る"),
+    msg=message,
+  )
+  assert_eq(entry_at(s, name, "A1"), Value(Number(2.0)))
+  assert_eq(e.version, 0)
+}

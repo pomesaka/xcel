@@ -71,14 +71,8 @@ fn apply_sheet(
       message: "未解決のコメントのあるシート \{name} は消せない。コメントを解決にしてから消す",
     })
   }
-  if state.opened is File(book~, ..) {
-    book.check_sheet_edit(edit) catch {
-      e =>
-        return Err({
-          status: 409,
-          message: "保存で書き戻せないシートの編集なので断る: \{e}",
-        })
-    }
+  if check_writable(state, Sheet(edit)) is Err(r) {
+    return Err(r)
   }
   let names_before = book.defined_names()
   // 計算した値の印。作り直す Calc に、編集の後の名前で引き継ぐ（消したシートの印は keep_computed が捨てる）
@@ -95,34 +89,7 @@ fn apply_sheet(
       @formula.sheet_edit_rewrite(edit, sheets=book.sheets().map(s => s.name())),
     ) {
     Ok(r) => r
-    Err(InvalidSheetName(n)) =>
-      return Err({
-        status: 400,
-        message: "シートの名前が決まりに合わない（1〜31 文字、\\ / ? * [ ] : を含まない、' で始まらず終わらない、History でない）: \{n}",
-      })
-    Err(DuplicateSheetName(n)) =>
-      return Err({
-        status: 409,
-        message: "同じ名前のシートがある: \{n}",
-      })
-    Err(LastVisibleSheet(n)) =>
-      return Err({
-        status: 409,
-        message: "\{n} を消すと見えるシートが無くなる",
-      })
-    Err(UnreadableFormula(at, f)) =>
-      return Err({
-        status: 409,
-        message: "式を読めないので、シートの名前を書き換えられない: \{at} の =\{f}",
-      })
-    Err(NoSheet(s)) =>
-      return Err({ status: 404, message: "シートが無い: " + s, })
-    // シートの編集はこれらの誤りを出さない。出たらサーバーの誤り
-    Err(e) =>
-      return Err({
-        status: 500,
-        message: "シートの編集が想定しない誤りで断られた: \{@debug.to_string(e)}",
-      })
+    Err(m) => return Err(sheet_edit_refused(Model(m)))
   }
   state.calc = @calc.Calc::new(
     book,
@@ -247,4 +214,36 @@ fn rename_removed(removed : Array[Removal], edit : @core.SheetEdit) -> Unit {
   }
   removed.clear()
   removed.append(kept)
+}
+
+///|
+/// シートの編集を断った理由。
+fn sheet_edit_refused(e : @calc.CalcError) -> Refused {
+  match e {
+    Model(InvalidSheetName(n)) =>
+      {
+        status: 400,
+        message: "シートの名前が決まりに合わない（1〜31 文字、\\ / ? * [ ] : を含まない、' で始まらず終わらない、History でない）: \{n}",
+      }
+    Model(DuplicateSheetName(n)) =>
+      { status: 409, message: "同じ名前のシートがある: \{n}", }
+    Model(LastVisibleSheet(n)) =>
+      {
+        status: 409,
+        message: "\{n} を消すと見えるシートが無くなる",
+      }
+    Model(UnreadableFormula(at, f)) =>
+      {
+        status: 409,
+        message: "式を読めないので、シートの名前を書き換えられない: \{at} の =\{f}",
+      }
+    NoSheet(s) | Model(NoSheet(s)) =>
+      { status: 404, message: "シートが無い: " + s, }
+    // シートの編集はこれらの誤りを出さない。出たらサーバーの誤り
+    e =>
+      {
+        status: 500,
+        message: "シートの編集が想定しない誤りで断られた: \{@debug.to_string(e)}",
+      }
+  }
 }
