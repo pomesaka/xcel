@@ -189,7 +189,7 @@ fn resolve_body(id : String, reopen : Bool) -> Json {
 ///|
 /// 送った結果を読み上げる文。
 fn sent_note(c : @comment.Comment) -> (String, Bool) {
-  if c.unsent {
+  if comment_status(c) is Unsent {
     ("Claude Code に届いていない", true)
   } else {
     ("送った", false)
@@ -316,7 +316,14 @@ fn comment_action(app : App, kind : String, arg : String) -> Unit {
       send_comment(app, Send, send_body(id, ""), Resend, fn(c) {
         let (note, loud) = sent_note(c)
         announce(note, loud)
-        render_comments(app, if c.unsent { "resend" } else { "reply-text" })
+        render_comments(
+          app,
+          if comment_status(c) is Unsent {
+            "resend"
+          } else {
+            "reply-text"
+          },
+        )
       })
     ResolveIt(id) => {
       // 解決の後は一覧へ戻り、一覧で次にあった行へ focus を移す
