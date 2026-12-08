@@ -173,3 +173,154 @@ fn Selection::clamp(self : Selection, rows : Int32, cols : Int32) -> Selection {
     tab_col: self.tab_col.map(c => fit({ row: self.cursor.row, col: c, }).col),
   }
 }
+
+///|
+/// 選んだセル from を (dr, dc) だけ動かした先。結合したセルからは、結合の端から出る。
+/// 行き先が結合の中なら、結合の左上にする。
+fn move_cell(
+  rows : Axis,
+  cols : Axis,
+  merges : Array[Merge],
+  from : @core.CellRef,
+  dr : Int32,
+  dc : Int32,
+) -> @core.CellRef {
+  let { row: r, col: c, } = from
+  let (from_r, from_c) = match merge_at(merges, r, c) {
+    Some(m) =>
+      (if dr > 0 { m.r1 } else { m.r0 }, if dc > 0 { m.c1 } else { m.c0 })
+    None => (r, c)
+  }
+  let nr = if dr == 0 { r } else { step_index(rows, from_r, dr) }
+  let nc = if dc == 0 { c } else { step_index(cols, from_c, dc) }
+  // 動けなかった向きは元のセルのまま（結合の端に寄せない）
+  let nr = if dr != 0 && nr == from_r { r } else { nr }
+  let nc = if dc != 0 && nc == from_c { c } else { nc }
+  merge_origin(merges, { row: nr, col: nc, })
+}
+
+///|
+/// 範囲 m の中で、打つ先 from を Enter（dr が ±1）か Tab（dc が ±1）で送った先。Excel と同じ順に送る。
+/// Enter は列の中を下へ、範囲の下の端を越えたら次の列の上へ、最後の列を越えたら最初の列へ戻る。Tab は行の中を右へ同じく回る。
+/// 非表示の行と列のセル、結合の左上でないセルは飛ばす。範囲が 1 つのセルか 1 つの結合なら None（範囲の外へふつうに動く）。
+fn next_in_range(
+  rows : Axis,
+  cols : Axis,
+  merges : Array[Merge],
+  m : Merge,
+  from : @core.CellRef,
+  dr : Int32,
+  dc : Int32,
+) -> @core.CellRef? {
+  let { row: r, col: c, } = from
+  if (m.r0 == m.r1 && m.c0 == m.c1) || merges.iter().any(x => x == m) {
+    return None
+  }
+  let height = m.r1 - m.r0 + 1
+  let width = m.c1 - m.c0 + 1
+  let total = height.to_int64() * width.to_int64()
+  // 範囲のセルを送る順に並べたときの位置。Enter は列ごと、Tab は行ごと
+  let by_col = dr != 0
+  let d = if dr != 0 { dr } else { dc }
+  let pos = fn(r : Int32, c : Int32) -> Int64 {
+    if by_col {
+      (c - m.c0).to_int64() * height.to_int64() + (r - m.r0).to_int64()
+    } else {
+      (r - m.r0).to_int64() * width.to_int64() + (c - m.c0).to_int64()
+    }
+  }
+  let mut p = pos(r, c)
+  // 1 周しても見つからなければ（全部が非表示か結合の中）、動かない。
+  // 列全体を選んで非表示の行が続くと 1 周が長いので、飛ばす数に上限を置く
+  let tries = @cmp.minimum(total, 1000000L)
+  for _ in 0L..<tries {
+    p = (p + d.to_int64() + total) % total
+    let (nr, nc) = if by_col {
+      (
+        m.r0 + (p % height.to_int64()).to_int(),
+        m.c0 + (p / height.to_int64()).to_int(),
+      )
+    } else {
+      (
+        m.r0 + (p / width.to_int64()).to_int(),
+        m.c0 + (p % width.to_int64()).to_int(),
+      )
+    }
+    if rows.size(nr) == 0.0 || cols.size(nc) == 0.0 {
+      continue
+    }
+    match merge_at(merges, nr, nc) {
+      Some(x) if x.r0 != nr || x.c0 != nc => continue
+      _ => return Some({ row: nr, col: nc, })
+    }
+  }
+  Some(from)
+}
+
+///|
+/// 選んだ範囲（両端を含む行と列）。起点のセル (ar, ac) と選んだセル (r, c) を角にした長方形を、
+/// 一部でも重なる結合の全体が入るまで広げる（Excel と同じく、結合を途中で切る範囲は選べない）。
+fn selection_range(
+  merges : Array[Merge],
+  ar : Int32,
+  ac : Int32,
+  r : Int32,
+  c : Int32,
+) -> Merge {
+  let mut r0 = @cmp.minimum(ar, r)
+  let mut r1 = @cmp.maximum(ar, r)
+  let mut c0 = @cmp.minimum(ac, c)
+  let mut c1 = @cmp.maximum(ac, c)
+  let mut grew = true
+  while grew {
+    grew = false
+    for m in merges {
+      if m.meets({ r0, c0, r1, c1, }) {
+        if m.r0 < r0 || m.r1 > r1 || m.c0 < c0 || m.c1 > c1 {
+          r0 = @cmp.minimum(r0, m.r0)
+          r1 = @cmp.maximum(r1, m.r1)
+          c0 = @cmp.minimum(c0, m.c0)
+          c1 = @cmp.maximum(c1, m.c1)
+          grew = true
+        }
+      }
+    }
+  }
+  { r0, c0, r1, c1, }
+}
+
+///|
+/// 範囲の番地（1 つのセルか 1 つの結合なら B3、ほかは B3:D5）。行を丸ごと選んでいれば 3:5、列なら C:E（Excel と同じ）。
+/// n_rows、n_cols は格子の行と列の数（丸ごとかを whole_lines で決める）。全部を選んでいれば B3:D5 の形にする。
+fn range_address(
+  merges : Array[Merge],
+  m : Merge,
+  n_rows : Int32,
+  n_cols : Int32,
+) -> String {
+  match (whole_lines(m, Rows, n_cols), whole_lines(m, Cols, n_rows)) {
+    (Some((a, b)), None) => return "\{a + 1}:\{b + 1}"
+    (None, Some((a, b))) =>
+      return @core.col_to_letters(a) + ":" + @core.col_to_letters(b)
+    _ => ()
+  }
+  // 1 つのセルの範囲は to_a1 が B3 の形にする。1 つの結合だけを左上の番地にする
+  if merges.iter().any(x => x == m) {
+    m.top_left().to_a1()
+  } else {
+    core_range(m).to_a1()
+  }
+}
+
+///|
+/// 行か列の編集の後の、選んでいた番号（編集の軸の行か列）。消えた行か列なら、消した所のすぐ後に来たもの（Excel と同じ）にし、
+/// それがシートの外なら最後にする。count は編集の後の行か列の数。
+fn shift_selected(edit : @core.LineEdit, i : Int32, count : Int32) -> Int32 {
+  let r = match (edit.index(i), edit) {
+    (Some(r), _) => r
+    (None, Delete(at~, ..)) => at
+    // 挿入で None になるのは、ずれた先がシートの外のときだけ。最後に寄せる
+    (None, Insert(..)) => count - 1
+  }
+  @cmp.maximum(0, @cmp.minimum(r, count - 1))
+}

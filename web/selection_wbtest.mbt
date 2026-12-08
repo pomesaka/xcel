@@ -283,3 +283,175 @@ test "セルの挿入と削除の後、選んだ点は帯の中ならセルの�
     )
   }
 }
+
+///|
+test "move_cell: 端で止まり、非表示を飛ばし、結合から出る" {
+  // 行 4 本（2 本目は非表示）、列 3 本
+  let rows = Axis::new([20.0, 0.0, 20.0, 20.0])
+  let cols = Axis::new([64.0, 64.0, 64.0])
+  let merges : Array[Merge] = [{ r0: 2, c0: 1, r1: 3, c1: 2, }]
+  let cases : Array[(Int32, Int32, Int32, Int32, (Int32, Int32))] = [
+    (0, 0, -1, 0, (0, 0)),
+    (0, 0, 0, -1, (0, 0)),
+    (0, 0, 1, 0, (2, 0)),
+    (3, 0, 1, 0, (3, 0)),
+    (0, 2, 0, 1, (0, 2)),
+    (0, 1, 1, 0, (2, 1)),
+    (2, 1, 0, -1, (2, 0)),
+    (2, 0, 0, 1, (2, 1)),
+    (2, 1, 1, 0, (2, 1)),
+    (2, 1, 0, 1, (2, 1)),
+  ]
+  for c in cases {
+    assert_eq(
+      move_cell(rows, cols, merges, rc(c.0, c.1), c.2, c.3),
+      rc(c.4.0, c.4.1),
+      msg="(\{c.0},\{c.1}) + (\{c.2},\{c.3})",
+    )
+  }
+}
+
+///|
+test "next_in_range: Enter は列の中を下へ、Tab は行の中を右へ回り、非表示と結合の中を飛ばす" {
+  // 行 4 本（3 本目は非表示）、列 4 本。C1:D2 が結合
+  let rows = Axis::new([20.0, 20.0, 0.0, 20.0])
+  let cols = Axis::new([64.0, 64.0, 64.0, 64.0])
+  let merges : Array[Merge] = [{ r0: 0, c0: 2, r1: 1, c1: 3, }]
+  let ab : Merge = { r0: 0, c0: 0, r1: 3, c1: 1, } // A1:B4
+  let ad : Merge = { r0: 0, c0: 0, r1: 1, c1: 3, } // A1:D2
+  // (名前, 範囲, 打つ先, 向き, 期待)
+  let cases : Array[
+    (String, Merge, (Int32, Int32), (Int32, Int32), (Int32, Int32)?),
+  ] = [
+    ("Enter は下へ", ab, (0, 0), (1, 0), Some((1, 0))),
+    ("非表示の行を飛ばす", ab, (1, 0), (1, 0), Some((3, 0))),
+    (
+      "下の端を越えたら次の列の上へ",
+      ab,
+      (3, 0),
+      (1, 0),
+      Some((0, 1)),
+    ),
+    (
+      "最後のセルの次は最初のセル",
+      ab,
+      (3, 1),
+      (1, 0),
+      Some((0, 0)),
+    ),
+    ("Shift+Enter は逆へ回る", ab, (0, 0), (-1, 0), Some((3, 1))),
+    ("Tab は右へ、端で次の行へ", ab, (0, 1), (0, 1), Some((1, 0))),
+    (
+      "Shift+Tab は左へ、端で前の行へ",
+      ab,
+      (1, 0),
+      (0, -1),
+      Some((0, 1)),
+    ),
+    (
+      "結合の左上に止まり、中は飛ばす",
+      ad,
+      (0, 1),
+      (0, 1),
+      Some((0, 2)),
+    ),
+    (
+      "結合の中を飛ばして次の行へ",
+      ad,
+      (0, 2),
+      (0, 1),
+      Some((1, 0)),
+    ),
+    (
+      "Enter で結合の下の段を飛ばす",
+      ad,
+      (1, 1),
+      (1, 0),
+      Some((0, 2)),
+    ),
+    // 3 行目は非表示なので、3:4 行目の範囲で送れるのは 4 行目だけ。1 周して元のセルに戻る
+    (
+      "ほかが全部飛ばされるなら動かない",
+      { r0: 2, c0: 0, r1: 3, c1: 0, },
+      (3, 0),
+      (1, 0),
+      Some((3, 0)),
+    ),
+    (
+      "1 つのセルの範囲は None",
+      { r0: 0, c0: 0, r1: 0, c1: 0, },
+      (0, 0),
+      (1, 0),
+      None,
+    ),
+    ("1 つの結合の範囲は None", merges[0], (0, 2), (1, 0), None),
+  ]
+  for c in cases {
+    assert_eq(
+      next_in_range(rows, cols, merges, c.1, rc(c.2.0, c.2.1), c.3.0, c.3.1),
+      c.4.map(p => rc(p.0, p.1)),
+      msg=c.0,
+    )
+  }
+}
+
+///|
+test "selection_range: 2 つの角の長方形を、重なる結合の全体まで広げる" {
+  // B2:C3 と E2:E5 が結合
+  let merges : Array[Merge] = [
+    { r0: 1, c0: 1, r1: 2, c1: 2, },
+    { r0: 1, c0: 4, r1: 4, c1: 4, },
+  ]
+  // (選んだセル, 動く角, 期待する範囲, 番地)
+  let cases : Array[((Int32, Int32), (Int32, Int32), Merge, String)] = [
+    ((0, 0), (0, 0), { r0: 0, c0: 0, r1: 0, c1: 0, }, "A1"),
+    ((3, 3), (0, 0), { r0: 0, c0: 0, r1: 3, c1: 3, }, "A1:D4"),
+    // 結合の一部に掛かると、結合の全体まで広げる
+    ((0, 0), (1, 1), { r0: 0, c0: 0, r1: 2, c1: 2, }, "A1:C3"),
+    // 広げた先で別の結合に掛かれば、それも入れる
+    ((2, 2), (2, 4), { r0: 1, c0: 1, r1: 4, c1: 4, }, "B2:E5"),
+    // 結合 1 つだけなら番地は左上
+    ((1, 1), (2, 2), { r0: 1, c0: 1, r1: 2, c1: 2, }, "B2"),
+  ]
+  for i, c in cases {
+    let m = selection_range(merges, c.0.0, c.0.1, c.1.0, c.1.1)
+    assert_eq(m, c.2, msg="case \{i}")
+    assert_eq(range_address(merges, m, 100, 26), c.3, msg="case \{i}")
+  }
+}
+
+///|
+test "range_address: 行を丸ごと選べば 3:5、列なら C:E、全部なら範囲の形" {
+  // 格子は 100 行 × 26 列。B2:C3 が結合
+  let merges : Array[Merge] = [{ r0: 1, c0: 1, r1: 2, c1: 2, }]
+  // (名前, 範囲, 番地)
+  let cases : Array[(String, Merge, String)] = [
+    ("行 1 本", { r0: 2, c0: 0, r1: 2, c1: 25, }, "3:3"),
+    ("行いくつか", { r0: 2, c0: 0, r1: 4, c1: 25, }, "3:5"),
+    ("列 1 本", { r0: 0, c0: 2, r1: 99, c1: 2, }, "C:C"),
+    ("列いくつか", { r0: 0, c0: 2, r1: 99, c1: 4, }, "C:E"),
+    ("最後の列", { r0: 0, c0: 25, r1: 99, c1: 25, }, "Z:Z"),
+    ("全部", { r0: 0, c0: 0, r1: 99, c1: 25, }, "A1:Z100"),
+    ("右端の手前まで", { r0: 2, c0: 0, r1: 2, c1: 24, }, "A3:Y3"),
+    ("左端から始まらない", { r0: 2, c0: 1, r1: 2, c1: 25, }, "B3:Z3"),
+    ("結合 1 つ", { r0: 1, c0: 1, r1: 2, c1: 2, }, "B2"),
+  ]
+  for c in cases {
+    assert_eq(range_address(merges, c.1, 100, 26), c.2, msg=c.0)
+  }
+}
+
+///|
+test "shift_selected: ずらし、消えたら消した所の行、シートの外なら最後の行" {
+  // (編集, 選んでいた行, 編集の後の行の数, 期待)
+  let cases : Array[(@core.LineEdit, Int32, Int32, Int32)] = [
+    (Insert(axis=Rows, at=2, count=3, across=Whole), 1, 20, 1),
+    (Insert(axis=Rows, at=2, count=3, across=Whole), 2, 20, 5),
+    (Delete(axis=Rows, at=2, count=2, across=Whole), 5, 20, 3),
+    (Delete(axis=Rows, at=2, count=2, across=Whole), 3, 20, 2),
+    (Delete(axis=Rows, at=8, count=2, across=Whole), 9, 8, 7),
+  ]
+  for i, c in cases {
+    assert_eq(shift_selected(c.0, c.1, c.2), c.3, msg="case \{i}")
+  }
+}
