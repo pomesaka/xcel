@@ -384,19 +384,5 @@ fn filter_range_of_region(
 ///|
 /// a を w に絞った範囲。重ならないか、1 つのセルになれば None。
 fn clip_range(a : @core.Range, w : @core.Range) -> @core.Range? {
-  let r : @core.Range = {
-    start: {
-      row: @cmp.maximum(a.start.row, w.start.row),
-      col: @cmp.maximum(a.start.col, w.start.col),
-    },
-    end: {
-      row: @cmp.minimum(a.end.row, w.end.row),
-      col: @cmp.minimum(a.end.col, w.end.col),
-    },
-  }
-  if r.start.row > r.end.row || r.start.col > r.end.col || r.start == r.end {
-    None
-  } else {
-    Some(r)
-  }
+  a.intersect(w).filter(r => r.start != r.end)
 }

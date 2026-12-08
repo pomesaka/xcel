@@ -107,7 +107,7 @@ fn on_context(
       }
       let m = app.range(sv)
       if !(m.r0 <= r && r <= m.r1 && m.c0 <= c && c <= m.c1) {
-        select_cell(app, r, c)
+        select_cell(app, { row: r, col: c, })
       }
       Cells(app.range(sv))
     }

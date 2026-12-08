@@ -1660,7 +1660,7 @@ test "edge_landing: 格子の外は最後の見える行と列で切り、広げ
   let rows = Axis::new([20.0, 20.0, 20.0, 20.0, 20.0, 0.0])
   let cols = Axis::new([64.0, 64.0, 64.0, 0.0])
   let merges : Array[Merge] = [{ r0: 2, c0: 1, r1: 3, c1: 2, }]
-  let sel = Selection::at(merges, 0, 0)
+  let sel = Selection::at(merges, rc(0, 0))
   // (名前, 行き先, 広げるか, 期待の Selection, 見せるセル)
   let cases : Array[(String, (Int32, Int32), Bool, Selection, (Int32, Int32))] = [
     (

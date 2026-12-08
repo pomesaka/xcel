@@ -137,25 +137,19 @@ fn apply_selection(
 }
 
 ///|
-/// セルを選ぶ。見えない所ならスクロールして見せ、数式バーに中身を出す。
-fn select_cell(app : App, r : Int32, c : Int32) -> Unit {
+/// セル at を選ぶ。見えない所ならスクロールして見せ、数式バーに中身を出す。
+fn select_cell(app : App, at : @core.CellRef) -> Unit {
   guard app.sheet is Some(sv) else { return }
-  let next = Selection::at(sv.merges, r, c)
+  let next = Selection::at(sv.merges, at)
   apply_selection(app, sv, next, next.cursor, load=true)
 }
 
 ///|
-/// 範囲を選ぶ。選んだセルは左上、動く角は右下。
-fn select_range(
-  app : App,
-  r0 : Int32,
-  c0 : Int32,
-  r1 : Int32,
-  c1 : Int32,
-) -> Unit {
-  select_cell(app, r0, c0)
-  if r1 != r0 || c1 != c0 {
-    extend_selection(app, { row: r1, col: c1, })
+/// 範囲 m を選ぶ。選んだセルは左上、動く角は右下。
+fn select_range(app : App, m : @core.Range) -> Unit {
+  select_cell(app, m.start)
+  if m.end != m.start {
+    extend_selection(app, m.end)
   }
 }
 
@@ -210,21 +204,21 @@ fn keep_cursor(app : App, delta : Double) -> Unit {
 }
 
 ///|
-/// セル (r, c) を、格子の縦の中央に来るようにスクロールする。横は見えるだけ動かす（show_cell と同じ）。
-fn center_cell(app : App, sv : SheetView, r : Int32, c : Int32) -> Unit {
+/// セル at を、格子の縦の中央に来るようにスクロールする。横は見えるだけ動かす（show_cell と同じ）。
+fn center_cell(app : App, sv : SheetView, at : @core.CellRef) -> Unit {
   let size = fit_canvas(app.ctx)
   let pos = scroll_pos()
   let nx = scroll_to_show(
     sv.cols,
     sv.freeze_cols,
-    c,
+    at.col,
     size[0] - gutter_w,
     pos[0],
   )
   let ny = scroll_to_center(
     sv.rows,
     sv.freeze_rows,
-    r,
+    at.row,
     size[1] - gutter_h,
     pos[1],
   )
@@ -911,7 +905,7 @@ fn go_to(app : App, p : @core.CellRef, wide : Bool) -> Unit {
   if wide {
     extend_selection(app, p)
   } else {
-    select_cell(app, p.row, p.col)
+    select_cell(app, p)
   }
 }
 
@@ -1248,7 +1242,7 @@ fn on_pointer(app : App, x : Double, y : Double, kind : PointerKind) -> Unit {
           return
         }
       }
-      select_cell(app, r, c)
+      select_cell(app, { row: r, col: c, })
       if link {
         app.follow_seq = app.select_seq
       }

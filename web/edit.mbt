@@ -192,7 +192,7 @@ fn edge_landing(
   if wide {
     (sel.widen_to(p), p)
   } else {
-    let next = Selection::at(merges, p.row, p.col)
+    let next = Selection::at(merges, p)
     (next, next.cursor)
   }
 }

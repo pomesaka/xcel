@@ -25,9 +25,9 @@ priv struct Selection {
 }
 
 ///|
-/// (r, c) の 1 つのセルを選ぶ（押す、矢印、開いた直後）。結合の中なら結合の左上にする。
-fn Selection::at(merges : Array[Merge], r : Int32, c : Int32) -> Selection {
-  let p = merge_origin(merges, { row: r, col: c, })
+/// セル at を選ぶ（押す、矢印、開いた直後）。結合の中なら結合の左上にする。
+fn Selection::at(merges : Array[Merge], at : @core.CellRef) -> Selection {
+  let p = merge_origin(merges, at)
   { cursor: p, anchor: p, corner: p, tab_col: None, }
 }
 
@@ -76,7 +76,7 @@ fn Selection::move_by(
   dc : Int32,
 ) -> Selection {
   let to = move_cell(rows, cols, merges, self.cursor, dr, dc)
-  Selection::at(merges, to.row, to.col)
+  Selection::at(merges, to)
 }
 
 ///|
@@ -113,7 +113,7 @@ fn Selection::advance(
             1,
             0,
           )
-          Selection::at(merges, to.row, to.col)
+          Selection::at(merges, to)
         }
         _ => self.move_by(rows, cols, merges, dr, dc)
       }

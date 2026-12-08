@@ -160,7 +160,7 @@ priv struct App {
   mut select_after_open : AfterOpen?
   /// シートの名前から、移ろうとした一番遠い行と列。格子を、値のある範囲の先だけでなく、ここの先まで描く
   /// （帯の知らせ、リンク、⌘-クリックで、値の無い遠いセルへ移れるように）
-  reach : Map[String, (Int32, Int32)]
+  reach : Map[String, @core.CellRef]
   /// 打つ先のセルの書式（/api/cell の format）。選び直してから届くまでは None。
   mut format_now : FormatState?
   /// 見出しの境を掴んでいる間（resize.mbt）。
@@ -202,8 +202,8 @@ priv struct App {
 ///|
 /// シートを開いた後に選ぶ範囲と、光らせ直す範囲。開けなかったか、ほかのシートを開いたら捨てる。
 priv struct AfterOpen {
-  /// 選ぶ範囲（行0, 列0, 行1, 列1）
-  sel : (Int32, Int32, Int32, Int32)
+  /// 選ぶ範囲
+  sel : @core.Range
   /// 縦の中央に寄せて光らせ直す範囲（知らせから移ったとき）
   flash : @core.Range?
 }
@@ -312,21 +312,21 @@ fn str(j : Json?) -> String? {
 ///|
 fn SheetView::from_json(
   j : Json,
-  reach~ : (Int32, Int32) = (0, 0),
+  reach~ : @core.CellRef = { row: 0, col: 0, },
 ) -> SheetView {
   // 書き足せるように、値のある範囲の先にも行と列を足して描く（Excel の格子は端まで続く）。
   // 移ろうとした遠いセル（reach）があれば、その先にも同じだけ足す
   let n_rows = @cmp.minimum(
     1048576,
     @cmp.maximum(
-      @cmp.maximum(num(field(j, "rows")).to_int(), reach.0 + 1) + extra_rows,
+      @cmp.maximum(num(field(j, "rows")).to_int(), reach.row + 1) + extra_rows,
       min_rows,
     ),
   )
   let n_cols = @cmp.minimum(
     16384,
     @cmp.maximum(
-      @cmp.maximum(num(field(j, "cols")).to_int(), reach.1 + 1) + extra_cols,
+      @cmp.maximum(num(field(j, "cols")).to_int(), reach.col + 1) + extra_cols,
       min_cols,
     ),
   )
@@ -1239,10 +1239,7 @@ fn reload_layout(
       show_range_address(app)
       return
     }
-    let sv = SheetView::from_json(
-      j,
-      reach=app.reach.get(name).unwrap_or((0, 0)),
-    )
+    let sv = SheetView::from_json(j, reach=app.reach_of(name))
     app.sheet = Some(sv)
     set_spacer(gutter_w + sv.cols.total(), gutter_h + sv.rows.total())
     if after is Some(f) {
@@ -1304,13 +1301,10 @@ fn open_sheet(app : App, i : Int32) -> Unit {
     show_errors(app)
     let first = app.sheet is None
     // 開いた後に選ぶ範囲が値のある範囲の先でも、格子をそこまで描く
-    if app.select_after_open is Some({ sel: (_, _, r1, c1), .. }) {
-      stretch_reach(app, name, r1, c1)
+    if app.select_after_open is Some({ sel, .. }) {
+      stretch_reach(app, name, sel.end)
     }
-    let sv = SheetView::from_json(
-      j,
-      reach=app.reach.get(name).unwrap_or((0, 0)),
-    )
+    let sv = SheetView::from_json(j, reach=app.reach_of(name))
     report("layout_ms", now() - t0)
     report("layout_bytes", body.length().to_double())
     app.sheet = Some(sv)
@@ -1330,11 +1324,11 @@ fn open_sheet(app : App, i : Int32) -> Unit {
         select_in_grid(app, sv, a.sel)
         // 知らせから移った先は、縦の中央に寄せて光らせ直す（go_to_flash の続き）
         if a.flash is Some(r) {
-          center_cell(app, sv, r.start.row, r.start.col)
+          center_cell(app, sv, r.start)
           reflash(app, sv.name, r)
         }
       }
-      None => select_cell(app, 0, 0)
+      None => select_cell(app, { row: 0, col: 0, })
     }
     // 知らせの文は今のシートで「S!」を省くので、開いたシートで作り直す
     render_notice(app)
@@ -1371,7 +1365,7 @@ fn main {
     version: 0,
     layout: 0,
     same_rows: [0],
-    sel: Selection::at([], 0, 0),
+    sel: Selection::at([], { row: 0, col: 0, }),
     editing: false,
     input: "",
     select_seq: 0,

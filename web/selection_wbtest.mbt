@@ -20,7 +20,7 @@ test "Selection: 出来事ごとの次の選択と、打つ先が範囲の中に
   let rows = Axis::new([20.0, 20.0, 20.0, 0.0, 20.0, 20.0])
   let cols = Axis::new([64.0, 64.0, 64.0, 64.0])
   let merges : Array[Merge] = [{ r0: 4, c0: 1, r1: 5, c1: 2, }]
-  let one = Selection::at(merges, 0, 0)
+  let one = Selection::at(merges, rc(0, 0))
   // A1:B2 を A1 から選んだ範囲
   let ab = one.widen_to(rc(1, 1))
   // A1:B2 で Enter を 1 回押した（打つ先 A2）
@@ -28,7 +28,7 @@ test "Selection: 出来事ごとの次の選択と、打つ先が範囲の中に
   let cases : Array[(String, Selection, Selection)] = [
     (
       "結合の中を押すと結合の左上",
-      Selection::at(merges, 5, 2),
+      Selection::at(merges, rc(5, 2)),
       { cursor: rc(4, 1), anchor: rc(4, 1), corner: rc(4, 1), tab_col: None, },
     ),
     (
@@ -48,7 +48,7 @@ test "Selection: 出来事ごとの次の選択と、打つ先が範囲の中に
     ),
     (
       "1 つのセルの Enter は 1 つ動き、非表示の行を飛ばす",
-      Selection::at(merges, 2, 0).advance(rows, cols, merges, 1, 0),
+      Selection::at(merges, rc(2, 0)).advance(rows, cols, merges, 1, 0),
       { cursor: rc(4, 0), anchor: rc(4, 0), corner: rc(4, 0), tab_col: None, },
     ),
     (
@@ -83,12 +83,12 @@ test "Selection: 出来事ごとの次の選択と、打つ先が範囲の中に
     ),
     (
       "結合に向けて広げると、範囲は結合の全体まで広がり、動く角は押した所",
-      Selection::at(merges, 2, 0).widen_by(rows, cols, merges, 1, 1),
+      Selection::at(merges, rc(2, 0)).widen_by(rows, cols, merges, 1, 1),
       { cursor: rc(2, 0), anchor: rc(2, 0), corner: rc(4, 1), tab_col: None, },
     ),
     (
       "結合を含む範囲の Enter は、結合の左上に止まる",
-      Selection::at(merges, 4, 0)
+      Selection::at(merges, rc(4, 0))
       .widen_to(rc(5, 2))
       .advance(rows, cols, merges, 1, 0)
       .advance(rows, cols, merges, 1, 0),
@@ -96,7 +96,7 @@ test "Selection: 出来事ごとの次の選択と、打つ先が範囲の中に
     ),
     (
       "結合のセルから Shift と矢印で広げると、結合の端から出る",
-      Selection::at(merges, 4, 1).widen_by(rows, cols, merges, 0, 1),
+      Selection::at(merges, rc(4, 1)).widen_by(rows, cols, merges, 0, 1),
       { cursor: rc(4, 1), anchor: rc(4, 1), corner: rc(4, 3), tab_col: None, },
     ),
     (
@@ -126,44 +126,44 @@ test "Selection: Tab で打ち始めた列と、次の Enter" {
     { cursor: rc(r, c), anchor: rc(r, c), corner: rc(r, c), tab_col, }
   }
   // B2 から Tab を 1 回（打つ先 C2、覚えた列 A）
-  let tabbed = tab(Selection::at(merges, 1, 0))
+  let tabbed = tab(Selection::at(merges, rc(1, 0)))
   // 2 行だけのシートの最後の行
   let short = Axis::new([20.0, 20.0])
   let cases : Array[(String, Selection, Selection)] = [
     ("Tab で最初の列を覚える", tabbed, one(1, 1, Some(0))),
     (
       "Tab、Tab、Shift+Tab の後の Enter は、下の行の始めの列",
-      enter(back(tab(tab(Selection::at(merges, 0, 1))))),
+      enter(back(tab(tab(Selection::at(merges, rc(0, 1)))))),
       one(1, 1, None),
     ),
     (
       "Shift+Tab で始めの列より左へ出ても、Enter は始めの列",
-      enter(back(back(tab(Selection::at(merges, 0, 2))))),
+      enter(back(back(tab(Selection::at(merges, rc(0, 2)))))),
       one(1, 2, None),
     ),
     (
       "Enter の後の Tab は、新しい行の列を覚え直す",
-      tab(enter(tab(Selection::at(merges, 0, 2)))),
+      tab(enter(tab(Selection::at(merges, rc(0, 2))))),
       one(1, 3, Some(2)),
     ),
     (
       "覚えていない Shift+Tab は覚えない",
-      back(Selection::at(merges, 0, 2)),
+      back(Selection::at(merges, rc(0, 2))),
       one(0, 1, None),
     ),
     (
       "Enter は覚えた列から非表示の行を飛ばし、着いた結合の左上を選ぶ",
-      enter(tab(Selection::at(merges, 2, 1))),
+      enter(tab(Selection::at(merges, rc(2, 1)))),
       one(4, 1, None),
     ),
     (
       "結合を Tab で通り抜けても、Enter は覚えた列の下",
-      enter(tab(tab(Selection::at(merges, 4, 0)))),
+      enter(tab(tab(Selection::at(merges, rc(4, 0))))),
       one(5, 0, None),
     ),
     (
       "最後の行の Enter は、行は動かず列だけ戻る",
-      Selection::at([], 1, 0)
+      Selection::at([], rc(1, 0))
       .advance(short, cols, [], 0, 1)
       .advance(short, cols, [], 1, 0),
       one(1, 0, None),
@@ -190,12 +190,12 @@ test "Selection: Tab で打ち始めた列と、次の Enter" {
     ),
     (
       "範囲の中の Tab は覚えない",
-      tab(Selection::at(merges, 0, 0).widen_to(rc(1, 1))),
+      tab(Selection::at(merges, rc(0, 0)).widen_to(rc(1, 1))),
       { cursor: rc(0, 1), anchor: rc(0, 0), corner: rc(1, 1), tab_col: None, },
     ),
     (
       "範囲の中の Tab の後の Enter は範囲の中で送る",
-      enter(tab(Selection::at(merges, 0, 0).widen_to(rc(1, 1)))),
+      enter(tab(Selection::at(merges, rc(0, 0)).widen_to(rc(1, 1)))),
       { cursor: rc(1, 1), anchor: rc(0, 0), corner: rc(1, 1), tab_col: None, },
     ),
     (
@@ -239,7 +239,7 @@ test "Selection: Tab と Shift+Tab をどう押しても、Enter は下の行の
     for len in 1..<5 {
       for bits in 0..<(1 << len) {
         // 先頭は Tab（覚えていない Shift+Tab は覚えないので、始まりは Tab）
-        let mut s = Selection::at([], 0, c0).advance(rows, cols, [], 0, 1)
+        let mut s = Selection::at([], rc(0, c0)).advance(rows, cols, [], 0, 1)
         for i in 1..<len {
           let d = if ((bits >> i) & 1) == 1 { -1 } else { 1 }
           s = s.advance(rows, cols, [], 0, d)
@@ -247,7 +247,7 @@ test "Selection: Tab と Shift+Tab をどう押しても、Enter は下の行の
         let got = s.advance(rows, cols, [], 1, 0)
         assert_eq(
           got,
-          Selection::at([], 1, c0),
+          Selection::at([], rc(1, c0)),
           msg="始め \{c0}、並び \{bits}/\{len}",
         )
       }
