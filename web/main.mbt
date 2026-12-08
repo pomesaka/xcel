@@ -179,12 +179,8 @@ priv struct App {
   mut sel : Selection
   /// セルか数式バーで編集している間。
   mut editing : Bool
-  /// 数式バーに出している、選んだセルの中身（/api/cell の input）。
-  mut input : String
-  /// 選ぶたびに増やす。古い /api/cell の返事を捨てるのに使う。
-  mut select_seq : Int32
-  /// 選んだセルの中身が届いたか。届く前の F2 は edit_when_ready を立て、届いてから編集を始める。
-  mut input_ready : Bool
+  /// 打つ先のセルの中身（/api/cell の返事）。届く前の F2 は edit_when_ready を立て、届いてから編集を始める（cell_load.mbt）
+  cell : CellLoad
   mut edit_when_ready : Bool
   /// 編集を数式バーで始めたか（中身が届いたときにカーソルを戻す欄）。
   mut edit_in_bar : Bool
@@ -224,10 +220,6 @@ priv struct App {
   mut clash : EditClash?
   /// Esc で候補を閉じた。次に打つまで出さない
   mut suggest_hidden : Bool
-  /// ⌘-クリックで選んだときの select_seq。その /api/cell の返事でリンクを開く（follow_link）
-  mut follow_seq : Int32
-  /// 打つ先のセルの xlsx のメモ（/api/cell の note）。無ければ None（note_ui.mbt）
-  mut note_sel : NoteAt?
   /// ポインタを載せているメモのあるセル。中身は届くまで None（note_ui.mbt）
   mut note_hover : (@core.CellRef, Json?)?
   /// 前に描いた札（中身と位置の文字）。同じなら DOM に書かない
@@ -243,8 +235,6 @@ priv struct App {
   /// シートの名前から、移ろうとした一番遠い行と列。格子を、値のある範囲の先だけでなく、ここの先まで描く
   /// （帯の知らせ、リンク、⌘-クリックで、値の無い遠いセルへ移れるように）
   reach : Map[String, @core.CellRef]
-  /// 打つ先のセルの書式（/api/cell の format）。選び直してから届くまでは None。
-  mut format_now : FormatState?
   /// 見出しの境を掴んでいる間（resize.mbt）。
   mut resizing : Resizing?
   /// コピーか切り取りをした範囲。点線で囲み、切り取りを 1 回だけ貼るのに使う
@@ -258,10 +248,6 @@ priv struct App {
   mut menu_at : (Double, Double)
   /// 行か列の見出しを押して、丸ごと選ぶ範囲を広げている向き（離すまで）
   mut header_drag : @core.Axis?
-  /// 打つ先のセルの入力規則（/api/cell の validation）。選び直してから届くまでと、規則の無いセルは None
-  mut rule : CellRule?
-  /// 編集の間に規則が変わり、rule が古いかもしれない。確定のときに確かめる。load_input で下ろす
-  mut rule_stale : Bool
   /// 打った値をサーバーで確かめている間（返事か、断りの dialog の答えまで）。この間は編集を始めない
   /// （答えが打ったセルへ選択を戻すので、次のセルに打っていた文字が別のセルに書かれるのを防ぐ）
   mut checking : Bool
@@ -1439,9 +1425,7 @@ fn main {
     same_rows: [0],
     sel: Selection::at([], { row: 0, col: 0, }),
     editing: false,
-    input: "",
-    select_seq: 0,
-    input_ready: false,
+    cell: CellLoad::new(),
     edit_when_ready: false,
     edit_in_bar: false,
     writing: 0,
@@ -1455,8 +1439,6 @@ fn main {
     flashes: [],
     notices: [],
     agent: AgentPanel::new(),
-    follow_seq: -1,
-    note_sel: None,
     note_hover: None,
     note_drawn: "",
     select_all_asking: false,
@@ -1470,7 +1452,6 @@ fn main {
     side: Closed,
     select_after_open: None,
     reach: Map([]),
-    format_now: None,
     resizing: None,
     clip: None,
     filter_menu: None,
@@ -1478,8 +1459,6 @@ fn main {
     menu_at: (0.0, 0.0),
     header_drag: None,
     clip_seq: 0,
-    rule: None,
-    rule_stale: false,
     checking: false,
     filling: None,
     find: FindState::new(),
@@ -1815,7 +1794,7 @@ fn on_change_event(app : App, kind : @view.ChangeKind, j : Json) -> Unit {
         s == sv.name {
         refetch_chunks(app)
         if app.is_editing() {
-          app.rule_stale = true
+          app.cell.rules_changed()
         } else {
           load_input(app)
         }

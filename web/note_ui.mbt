@@ -65,7 +65,9 @@ fn cell_in_view(
 ///|
 /// シートを開き直すか、行と列が動いて番地がずれたら、札のメモを捨てる（打つ先のメモは load_input が取り直す）。
 fn forget_notes(app : App) -> Unit {
-  app.note_sel = None
+  if app.cell.info() is Some(i) {
+    i.note = None
+  }
   app.note_hover = None
 }
 
@@ -118,7 +120,7 @@ fn hover_note(app : App, sv : SheetView, x : Double, y : Double) -> Unit {
 /// 札を描き直す（draw の終わりに呼ぶ）。出すメモが無いか、セルが見えなければ隠す。中身は前と同じなら DOM に書かず、
 /// 置く位置は描くたびに決め直す（コメントのパネルの開け閉め、帯の折り返し、窓の大きさでも変わるため）。
 fn render_note(app : App, sv : SheetView, vw : Double, vh : Double) -> Unit {
-  let (key, at) = match note_to_show(app.note_sel, app.note_hover) {
+  let (key, at) = match note_to_show(app.cell.note(), app.note_hover) {
     None => ("", "")
     Some(n) =>
       match cell_in_view(sv, n.at.row, n.at.col, vw, vh) {
