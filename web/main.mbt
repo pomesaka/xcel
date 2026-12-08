@@ -100,11 +100,9 @@ priv struct App {
   mut writing : Int32
   /// 書き込みの返事を待つ間に押した、元に戻す（true）とやり直す（false）。
   queued_reverts : Array[Bool]
-  /// ⌘矢印の端をサーバーに聞いている間に押した、選択を動かすキーの動き（Move、Advance、Extend、Edge、RowStart、SheetStart、Page）。
-  /// 返事の後に押した順に当てる（jump_to_edge）。
-  queued_moves : Array[KeyAction]
-  /// ⌘矢印の端をサーバーに聞いているか。
-  mut edge_waiting : Bool
+  /// ⌘矢印の端をサーバーに聞いている間は Some。中身は、その間に押した選択を動かすキーの動き（Move、Advance、Extend、
+  /// Edge、RowStart、SheetStart、Page）で、返事の後に押した順に当てる（jump_to_edge）。聞いていないのに控えがある組は作れない
+  mut edge_wait : Array[KeyAction]?
   /// ブックが 1904 年基準か。打った日付をこの基準で読む。
   mut date1904 : Bool
   /// サーバーの今日（/api/book の today。1900 年基準のシリアル値）。打った `1/5` のような年を省いた日付をこの年にする。
@@ -1337,8 +1335,7 @@ fn main {
     cell: CellLoad::new(),
     writing: 0,
     queued_reverts: [],
-    queued_moves: [],
-    edge_waiting: false,
+    edge_wait: None,
     date1904: false,
     today: None,
     history: { undo: [], redo: [], },

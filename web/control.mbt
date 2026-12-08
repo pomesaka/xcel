@@ -795,8 +795,8 @@ fn on_key(
     | SheetStart(_)
     | Page(_) => {
       // ⌘矢印の端を聞いている間に押した、選択を動かすキーは控え、返事の後に押した順に当てる（Excel と同じく押した順）
-      if app.edge_waiting {
-        app.queued_moves.push(action)
+      if app.edge_wait is Some(queued) {
+        queued.push(action)
       } else {
         move_by_key(app, sv, action)
       }
@@ -921,7 +921,7 @@ fn page(app : App, sv : SheetView, dr : Int32, dc : Int32, wide : Bool) -> Unit 
 ///|
 /// ⌘矢印（wide なら ⌘⇧矢印）。打つ先（wide なら動く角）から (dr, dc) の向きの値の端をサーバーに聞いて動く。
 /// 画面は読み込んだ塊のセルしか持たないので、端は GET /api/edge が決める。
-/// 聞いている間に押した選択を動かすキー（矢印、⌘矢印、Enter、Home など）は on_key が控え（queued_moves）、
+/// 聞いている間に押した選択を動かすキー（矢印、⌘矢印、Enter、Home など）は on_key が控え（edge_wait）、
 /// 返事で動いた後に押した順に当てる。控えの中の ⌘矢印は新しい位置から聞き、その返事の後に残りを当てる。
 /// 聞いている間に選択が変わる（押す）、別のシートを開く、文字を打って編集を始める、のどれかをしたら、返事と控えを捨てる
 /// （後からした操作の結果を上書きしない。打っている editor を行き先へ動かして、別のセルに書かせない）。
@@ -933,22 +933,21 @@ fn jump_to_edge(app : App, dir : @view.EdgeDir, wide : Bool) -> Unit {
   let query = [("name", sv.name), ("at", from.to_a1()), ("dir", dir.name())]
   let sel = app.sel
   let seq = app.open_seq
-  app.edge_waiting = true
+  app.edge_wait = Some([])
   fetch_text(@view.Route::Edge, query, app.token, fn(status, body) {
-    app.edge_waiting = false
+    let queued = app.edge_wait.unwrap_or([])
+    app.edge_wait = None
     guard app.open_seq == seq &&
       app.sheet is Some(now) &&
       now.name == sv.name &&
       app.sel == sel &&
       !app.is_editing() else {
-      app.queued_moves.clear()
       return
     }
     let j = @json.parse(body) catch { _ => Json::null() }
     guard status == 200 &&
       str(field(j, "at")) is Some(a1) &&
       @core.CellRef::parse(a1) is Some(to) else {
-      app.queued_moves.clear()
       app.move_error = "端へ動けなかった（\{status}）: " +
         str(field(j, "error")).unwrap_or(body)
       show_errors(app)
@@ -964,8 +963,11 @@ fn jump_to_edge(app : App, dir : @view.EdgeDir, wide : Bool) -> Unit {
     )
     apply_selection(app, now, next, shown, load=!wide)
     // 控えを押した順に当てる。⌘矢印でまた聞き始めたら、残りはその返事の後に当てる
-    while !app.edge_waiting && !app.queued_moves.is_empty() {
-      move_by_key(app, now, app.queued_moves.remove(0))
+    while app.edge_wait is None && !queued.is_empty() {
+      move_by_key(app, now, queued.remove(0))
+    }
+    if app.edge_wait is Some(waiting) {
+      waiting.append(queued)
     }
   })
 }
