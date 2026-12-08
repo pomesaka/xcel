@@ -20,7 +20,7 @@ test "note_json: メモは 1 件で日時を持たず、スレッドは返信を
 
 ///|
 test "notes_json: 範囲の中のメモだけを、ref を付けて並べる" {
-  let s = @core.Sheet::new("S")
+  let s = @core.SheetDraft::new("S")
   let memo : @core.Note = Memo({ author: "x", at: None, text: "n", })
   s.set({ row: 0, col: 0, }, @core.Cell::new(Number(1.0), note=memo)).unwrap()
   s.set({ row: 4, col: 4, }, @core.Cell::new(Empty, note=memo)).unwrap()
@@ -34,9 +34,11 @@ test "notes_json: 範囲の中のメモだけを、ref を付けて並べる" {
       }
     })
   }
-  assert_eq(refs(@view.notes_json(s)), ["A1", "E5"])
+  assert_eq(refs(@view.notes_json(s.sheet())), ["A1", "E5"])
   assert_eq(
-    refs(@view.notes_json(s, range=@core.Range::parse("A1:B2").unwrap())),
+    refs(
+      @view.notes_json(s.sheet(), range=@core.Range::parse("A1:B2").unwrap()),
+    ),
     ["A1"],
   )
 }

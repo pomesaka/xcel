@@ -53,7 +53,7 @@ fn all_values(book : @core.Workbook) -> Array[(String, String, @core.Value)] {
 fn fresh_values(book : @core.Workbook) -> Array[(String, String, @core.Value)] {
   let copy = @core.Workbook::new()
   for s in book.sheets() {
-    let t = @core.Sheet::new(s.name())
+    let t = @core.SheetDraft::new(s.name())
     for p in s.cells() {
       let cell = if p.1.formula is Some(_) {
         p.1.with_value(Empty)
@@ -203,9 +203,12 @@ test "edit_lines が断るときは、値も式も記録も変えない" {
   for c in cases {
     let book = book_of([("A1", V(n(1.0))), ("C9", F("A1+1", n(2.0)))])
     book
-    .sheet("Sheet1")
-    .unwrap()
-    .set(key("B3").at, array_formula("A1:A3", "B3:B5"))
+    .setup_writer()
+    .set(
+      book.sheet("Sheet1").unwrap(),
+      key("B3").at,
+      array_formula("A1:A3", "B3:B5"),
+    )
     .unwrap()
     let calc = @calc.Calc::new(book, today=0)
     let kind = match calc.edit_lines(c.0, c.1) {
@@ -277,9 +280,9 @@ test "乱数の行か列の削除を元に戻すと、式も値も削除の前�
     let specs = (0).until(72).map(i => (addr(i), row_spec(rng, i))).collect()
     let book = book_of(specs, names=[("top", None, "Sheet1!$A$3:$B$4")])
     book
-    .sheet("Sheet2")
-    .unwrap()
+    .setup_writer()
     .set(
+      book.sheet("Sheet2").unwrap(),
       key("F6").at,
       @core.Cell::new(Empty, formula=@core.Formula::normal("SUM(top)")),
     )

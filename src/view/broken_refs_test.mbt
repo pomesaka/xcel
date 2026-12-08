@@ -3,7 +3,7 @@
 /// cells は (セル, 式)。
 fn broken_book(cells : Array[(String, String)]) -> @core.Workbook {
   let wb = @core.Workbook::new()
-  let s = @core.Sheet::new("Sheet1")
+  let s = @core.SheetDraft::new("Sheet1")
   for c in cells {
     s.set(
       @core.CellRef::parse(c.0).unwrap(),
@@ -12,7 +12,7 @@ fn broken_book(cells : Array[(String, String)]) -> @core.Workbook {
     |> ignore
   }
   wb.add_sheet(s) |> ignore
-  wb.add_sheet(@core.Sheet::new("Sheet2")) |> ignore
+  wb.add_sheet(@core.SheetDraft::new("Sheet2")) |> ignore
   let cols = (names : Array[String]) => {
     names.map(c => @core.TableColumn::{
       name: c,

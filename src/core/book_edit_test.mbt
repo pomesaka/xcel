@@ -9,15 +9,15 @@ let keep_all : @core.Rewrites = {
 ///|
 fn book_ab() -> @core.Workbook {
   let wb = @core.Workbook::new()
-  wb.add_sheet(@core.Sheet::new("A")).unwrap() |> ignore
-  wb.add_sheet(@core.Sheet::new("B")).unwrap() |> ignore
+  wb.add_sheet(@core.SheetDraft::new("A")).unwrap() |> ignore
+  wb.add_sheet(@core.SheetDraft::new("B")).unwrap() |> ignore
   wb
 }
 
 ///|
 test "セルの無いシートへの行の挿入も記録する（保存で図などの部品をずらすのに当て直す）" {
   let wb = book_ab()
-  let r = wb.apply(Lines("A", ins(0, 1)), keep_all).unwrap()
+  let r = wb.setup_writer().apply(Lines("A", ins(0, 1)), keep_all).unwrap()
   assert_eq(r.formulas, [])
   assert_eq(wb.history(), [Lines("A", ins(0, 1))])
   assert_eq(wb.line_edits(), [("A", ins(0, 1))])
@@ -31,7 +31,7 @@ test "何も変えない編集（同じ綴りへの名前の変更、動かな�
     Sort({ sheet: "A", range: rng("A1:A2"), rows: [0, 1], }),
   ]
   for e in cases {
-    let r = wb.apply(e, keep_all).unwrap()
+    let r = wb.setup_writer().apply(e, keep_all).unwrap()
     assert_eq(r.formulas, [])
     assert_eq(r.changed, [])
   }
@@ -42,8 +42,8 @@ test "何も変えない編集（同じ綴りへの名前の変更、動かな�
 test "history は当てた順で、line_edits、sheet_edits、range_moves はそこから導く" {
   let wb = book_ab()
   let s = wb.sheet("A").unwrap()
-  s.set(at("A1"), @core.Cell::new(Number(1.0))).unwrap()
-  s.set(at("A2"), @core.Cell::new(Number(2.0))).unwrap()
+  wb.setup_writer().set(s, at("A1"), @core.Cell::new(Number(1.0))).unwrap()
+  wb.setup_writer().set(s, at("A2"), @core.Cell::new(Number(2.0))).unwrap()
   let edits : Array[@core.BookEdit] = [
     Lines("A", ins(5, 1)),
     Sheet(Add(name="C")),
@@ -53,7 +53,7 @@ test "history は当てた順で、line_edits、sheet_edits、range_moves はそ
     Sheet(Rename(from="C", to="D")),
   ]
   for e in edits {
-    wb.apply(e, keep_all).unwrap() |> ignore
+    wb.setup_writer().apply(e, keep_all).unwrap() |> ignore
   }
   assert_eq(wb.history(), edits)
   assert_eq(wb.line_edits(), [("A", ins(5, 1)), ("B", del(0, 1))])
@@ -155,16 +155,23 @@ test "BookEdit::inverse を当てると、動いたセルが元の番地に戻�
 test "行の編集の EditReport は、式の編集の前と後の場所と綴りを持つ" {
   let wb = book_ab()
   let a = wb.sheet("A").unwrap()
-  a
-  .set(at("A3"), @core.Cell::new(Empty, formula=@core.Formula::normal("X")))
+  wb
+  .setup_writer()
+  .set(a, at("A3"), @core.Cell::new(Empty, formula=@core.Formula::normal("X")))
   .unwrap()
   wb
-  .sheet("B")
-  .unwrap()
-  .set(at("A1"), @core.Cell::new(Empty, formula=@core.Formula::normal("X")))
+  .setup_writer()
+  .set(
+    wb.sheet("B").unwrap(),
+    at("A1"),
+    @core.Cell::new(Empty, formula=@core.Formula::normal("X")),
+  )
   .unwrap()
   let rw : @core.FormulaRewrite = (t, _, _, _) => Some(t + "+1")
-  let r = wb.apply(Lines("A", ins(0, 2)), { ..keep_all, stay: rw, }).unwrap()
+  let r = wb
+    .setup_writer()
+    .apply(Lines("A", ins(0, 2)), { ..keep_all, stay: rw, })
+    .unwrap()
   assert_eq(r.formulas, [
     {
       sheet: "A",
@@ -199,15 +206,21 @@ test "行の編集の EditReport は、式の編集の前と後の場所と綴�
 test "apply_with_undo と undo で、消した行が戻る" {
   let wb = book_ab()
   let a = wb.sheet("A").unwrap()
-  a.set(at("A2"), @core.Cell::new(Number(7.0))).unwrap()
-  let (_, r) = wb.apply_with_undo(Lines("A", del(1, 1)), keep_all).unwrap()
+  wb.setup_writer().set(a, at("A2"), @core.Cell::new(Number(7.0))).unwrap()
+  let (_, r) = wb
+    .setup_writer()
+    .apply_with_undo(Lines("A", del(1, 1)), keep_all)
+    .unwrap()
   assert_true(a.get(at("A2")) is None)
-  let (report, skipped) = wb.undo(r.unwrap(), keep_all).unwrap()
+  let (report, skipped) = wb.setup_writer().undo(r.unwrap(), keep_all).unwrap()
   assert_eq(skipped, [])
   assert_eq(report.edit, Lines("A", ins(1, 1)))
   assert_eq(a.get(at("A2")).map(c => c.value), Some(Number(7.0)))
   // 削除でない編集は控えを返さない
-  let (_, none) = wb.apply_with_undo(Lines("A", ins(1, 1)), keep_all).unwrap()
+  let (_, none) = wb
+    .setup_writer()
+    .apply_with_undo(Lines("A", ins(1, 1)), keep_all)
+    .unwrap()
   assert_true(none is None)
 }
 
@@ -215,12 +228,16 @@ test "apply_with_undo と undo で、消した行が戻る" {
 test "シートの名前の変更の EditReport は、式の場所を新しい名前で、前の場所を古い名前で持つ" {
   let wb = book_ab()
   wb
-  .sheet("A")
-  .unwrap()
-  .set(at("B2"), @core.Cell::new(Empty, formula=@core.Formula::normal("X")))
+  .setup_writer()
+  .set(
+    wb.sheet("A").unwrap(),
+    at("B2"),
+    @core.Cell::new(Empty, formula=@core.Formula::normal("X")),
+  )
   .unwrap()
   let rw : @core.FormulaRewrite = (t, _, _, _) => Some(t + "+1")
   let r = wb
+    .setup_writer()
     .apply(Sheet(Rename(from="A", to="X")), { ..keep_all, stay: rw, })
     .unwrap()
   assert_eq(r.formulas, [
@@ -239,13 +256,16 @@ test "シートの名前の変更の EditReport は、式の場所を新しい�
 test "範囲の移動の EditReport は、動いた式と残った式の前と後、動いた式のセルを持つ" {
   let wb = book_ab()
   let a = wb.sheet("A").unwrap()
-  a
-  .set(at("A1"), @core.Cell::new(Empty, formula=@core.Formula::normal("M")))
+  wb
+  .setup_writer()
+  .set(a, at("A1"), @core.Cell::new(Empty, formula=@core.Formula::normal("M")))
   .unwrap()
-  a
-  .set(at("A2"), @core.Cell::new(Empty, formula=@core.Formula::normal("K")))
+  wb
+  .setup_writer()
+  .set(a, at("A2"), @core.Cell::new(Empty, formula=@core.Formula::normal("K")))
   .unwrap()
   let r = wb
+    .setup_writer()
     .apply(
       Move({ from_sheet: "A", from: rng("A1"), to_sheet: "B", to: at("C3"), }),
       {
@@ -280,17 +300,20 @@ test "範囲の移動の EditReport は、動いた式と残った式の前と�
 test "削除を元に戻した報告は、同じセルを 1 件にし、後の綴りをセルの今の綴りにする" {
   let wb = book_ab()
   let a = wb.sheet("A").unwrap()
-  a
-  .set(at("A3"), @core.Cell::new(Empty, formula=@core.Formula::normal("X")))
+  wb
+  .setup_writer()
+  .set(a, at("A3"), @core.Cell::new(Empty, formula=@core.Formula::normal("X")))
   .unwrap()
   // 消す時と戻す時（挿入）で式の綴りを変える。戻すと、消す前の綴りを書き戻す
   let (_, r) = wb
+    .setup_writer()
     .apply_with_undo(Lines("A", del(0, 1)), {
       ..keep_all,
       stay: (t, _, _, _) => Some(t + "+d"),
     })
     .unwrap()
   let (report, _) = wb
+    .setup_writer()
     .undo(r.unwrap(), { ..keep_all, stay: (t, _, _, _) => Some(t + "+i"), })
     .unwrap()
   let now = a.get(at("A3")).unwrap().formula.unwrap().text
@@ -304,7 +327,7 @@ test "削除を元に戻した報告は、同じセルを 1 件にし、後の�
 test "断った編集と、断った元に戻すは history に残らない" {
   let wb = book_ab()
   let a = wb.sheet("A").unwrap()
-  a.set(at("A1"), @core.Cell::new(Number(1.0))).unwrap()
+  wb.setup_writer().set(a, at("A1"), @core.Cell::new(Number(1.0))).unwrap()
   a.add_merge(rng("C1:D1")).unwrap()
   let cases : Array[@core.BookEdit] = [
     // 結合を割る移動
@@ -316,14 +339,18 @@ test "断った編集と、断った元に戻すは history に残らない" {
     Lines("Nope", ins(0, 1)),
   ]
   for i, e in cases {
-    assert_true(wb.apply(e, keep_all) is Err(_), msg="\{i}")
+    assert_true(wb.setup_writer().apply(e, keep_all) is Err(_), msg="\{i}")
   }
   assert_eq(wb.history(), [])
   // 元に戻す挿入を断る（消したシートが無い）
-  let (_, r) = wb.apply_with_undo(Lines("B", del(0, 1)), keep_all).unwrap()
-  wb.apply(Sheet(Rename(from="B", to="C")), keep_all).unwrap() |> ignore
+  let (_, r) = wb
+    .setup_writer()
+    .apply_with_undo(Lines("B", del(0, 1)), keep_all)
+    .unwrap()
+  wb.setup_writer().apply(Sheet(Rename(from="B", to="C")), keep_all).unwrap()
+  |> ignore
   let n = wb.history().length()
-  assert_true(wb.undo(r.unwrap(), keep_all) is Err(_))
+  assert_true(wb.setup_writer().undo(r.unwrap(), keep_all) is Err(_))
   assert_eq(wb.history().length(), n)
 }
 
@@ -331,17 +358,20 @@ test "断った編集と、断った元に戻すは history に残らない" {
 test "元に戻すは、逆の編集（削除には挿入、移動には逆向きの移動）を history に足す" {
   let wb = book_ab()
   let a = wb.sheet("A").unwrap()
-  a.set(at("A1"), @core.Cell::new(Number(1.0))).unwrap()
+  wb.setup_writer().set(a, at("A1"), @core.Cell::new(Number(1.0))).unwrap()
   let mv : @core.RangeMove = {
     from_sheet: "a",
     from: rng("A1"),
     to_sheet: "b",
     to: at("C3"),
   }
-  let (_, d) = wb.apply_with_undo(Lines("A", del(4, 1)), keep_all).unwrap()
-  wb.undo(d.unwrap(), keep_all).unwrap() |> ignore
-  let (_, m) = wb.apply_with_undo(Move(mv), keep_all).unwrap()
-  wb.undo(m.unwrap(), keep_all).unwrap() |> ignore
+  let (_, d) = wb
+    .setup_writer()
+    .apply_with_undo(Lines("A", del(4, 1)), keep_all)
+    .unwrap()
+  wb.setup_writer().undo(d.unwrap(), keep_all).unwrap() |> ignore
+  let (_, m) = wb.setup_writer().apply_with_undo(Move(mv), keep_all).unwrap()
+  wb.setup_writer().undo(m.unwrap(), keep_all).unwrap() |> ignore
   // 移動のシートの名前はブックの綴りにそろえて残す
   let back : @core.RangeMove = {
     from_sheet: "B",
@@ -373,8 +403,11 @@ test "元に戻した報告の names は、元に戻す前と、名前を書き�
     ..keep_all,
     stay: (t, _, _, _) => Some(if t == "A!$A$5" { "#REF!" } else { t }),
   }
-  let (_, d) = wb.apply_with_undo(Lines("A", del(4, 1)), rw).unwrap()
-  let (report, _) = wb.undo(d.unwrap(), keep_all).unwrap()
+  let (_, d) = wb
+    .setup_writer()
+    .apply_with_undo(Lines("A", del(4, 1)), rw)
+    .unwrap()
+  let (report, _) = wb.setup_writer().undo(d.unwrap(), keep_all).unwrap()
   match report.names {
     Changed(before~, after~) => {
       assert_eq(before.map(n => n.formula), ["#REF!"])
@@ -403,15 +436,20 @@ test "元に戻すを計画で断る（式が読めない）と、ブックも h
   for i, c in cases {
     let wb = book_ab()
     let a = wb.sheet("A").unwrap()
-    a.set(at("B1"), @core.Cell::new(Number(1.0))).unwrap()
-    a
-    .set(at("A3"), @core.Cell::new(Empty, formula=@core.Formula::normal("X")))
+    wb.setup_writer().set(a, at("B1"), @core.Cell::new(Number(1.0))).unwrap()
+    wb
+    .setup_writer()
+    .set(
+      a,
+      at("A3"),
+      @core.Cell::new(Empty, formula=@core.Formula::normal("X")),
+    )
     .unwrap()
-    let (_, r) = wb.apply_with_undo(c.0, keep_all).unwrap()
+    let (_, r) = wb.setup_writer().apply_with_undo(c.0, keep_all).unwrap()
     let history = wb.history()
     let cell = a.get(at(c.1))
     assert_true(
-      wb.undo(r.unwrap(), refuse) is Err(UnreadableFormula(_, _)),
+      wb.setup_writer().undo(r.unwrap(), refuse) is Err(UnreadableFormula(_, _)),
       msg="\{i}",
     )
     assert_eq(wb.history(), history, msg="\{i}")

@@ -242,25 +242,29 @@ test "local_iso と parse_utc_offset: 手元の時刻の ISO 8601" {
 ///|
 test "range_cells: 値か式のあるセルだけを、上限まで" {
   let book = @core.Workbook::new()
-  let sheet = @core.Sheet::new("S")
+  let sheet = @core.SheetDraft::new("S")
   for row in 0..<(PAYLOAD_CELLS_MAX + 1) {
     sheet
     .set({ row, col: 0, }, @core.Cell::new(Number(row.to_double())))
     .unwrap()
   }
   ignore(book.add_sheet(sheet))
-  let small = range_cells(book, sheet, @core.Range::parse("A1:B2").unwrap())
+  let small = range_cells(
+    book,
+    sheet.sheet(),
+    @core.Range::parse("A1:B2").unwrap(),
+  )
   assert_eq(small.0.length(), 2)
   assert_eq(small.1, false)
   let exact = range_cells(
     book,
-    sheet,
+    sheet.sheet(),
     @core.Range::parse("A1:A\{PAYLOAD_CELLS_MAX}").unwrap(),
   )
   assert_eq((exact.0.length(), exact.1), (PAYLOAD_CELLS_MAX, false))
   let over = range_cells(
     book,
-    sheet,
+    sheet.sheet(),
     @core.Range::parse("A1:A\{PAYLOAD_CELLS_MAX + 1}").unwrap(),
   )
   assert_eq((over.0.length(), over.1), (PAYLOAD_CELLS_MAX, true))

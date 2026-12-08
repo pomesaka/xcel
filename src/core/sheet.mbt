@@ -584,7 +584,7 @@ fn RowCells::iter_from(
 /// シート。セルは行ごとに列の順で持ち、値の無い場所には何も置かない。
 /// 1,200 行 × 700 列で 84 万セルほどになるので、セルの数に比例した大きさにする。
 pub struct Sheet {
-  /// 名前の重なりを Workbook が確かめるので、名前は Workbook::rename_sheet で変える。
+  /// 名前の重なりを Workbook が確かめるので、名前は CellWriter::rename_sheet で変える。
   priv mut name : String
   priv mut visibility : SheetVisibility
   priv mut kind : SheetKind
@@ -673,7 +673,7 @@ fn Sheet::row_data_or_new(self : Sheet, row : Int32) -> RowData {
 
 ///|
 /// セルを置く。同じ位置のセルは置き換える。
-pub fn Sheet::set(
+fn Sheet::set(
   self : Sheet,
   at : CellRef,
   cell : Cell,
@@ -707,7 +707,7 @@ pub fn Sheet::set_style(
 
 ///|
 /// セルを消す。行の情報が無く、セルも無くなった行は持たない。
-pub fn Sheet::remove(self : Sheet, at : CellRef) -> Unit {
+fn Sheet::remove(self : Sheet, at : CellRef) -> Unit {
   match self.rows.get(at.row) {
     Some(row) => {
       row.cells.remove(at.col)
@@ -925,22 +925,19 @@ pub fn Sheet::blank(self : Sheet, style : Int32) -> Cell {
 
 ///|
 /// 1 つの行に、書式だけのセルを続けて置く書き手。行を毎回シートから引かない。
-/// ファイルを読む間だけ使う。作った後に、その行を消す編集（Sheet::remove でセルを全部消す、行の編集）を挟まない
-/// （挟むと、シートから外れた行に書く）。
+/// 下書き（SheetDraft::row_writer）からだけ取れる。取った後に、行を外しうる下書きの口（remove、set_row_info、
+/// set_row_hidden、apply_line_edit）を通るか、下書きをブックに入れると、書くときに止める（外れた行か、ブックのシートに書くため）。
 /// WHY: ファイルを読むときに、セルの大半（実際のブックで 98%）を書式だけのセルとして置く。セルごとに行を木から引くと、
 /// 開く時間の 3% を使った（2026-12-06、open-bench の xlsx を 80 回くり返す所に sample を当てた）。
 /// WHY NOT Sheet::set の中で最後に引いた行を控える: 行を rows から外す所（remove、set_row_info、行の編集、元に戻す）の
-/// 全部で控えを消す必要があり、1 つ漏れると外れた行に書く。使う所を読み込みに限る書き手の方が、漏れを検査で止められる
-/// （scripts/check.sh が src/xlsx/sheet.mbt とテストの外での row_writer を止める）
+/// 全部で控えを消す必要があり、1 つ漏れると外れた行に書く。下書きの書き手なら、行を外しうる口が下書きの数個に限られ、
+/// そこで数える版（SheetDraft の reshaped）を比べて止められる
 pub struct RowWriter {
-  priv sheet : Sheet
+  priv draft : SheetDraft
+  /// 取ったときの下書きの reshaped
+  priv reshaped : Int32
   priv row : Int32
   priv mut data : RowData?
-}
-
-///|
-pub fn Sheet::row_writer(self : Sheet, row : Int32) -> RowWriter {
-  { sheet: self, row, data: self.rows.get(row), }
 }
 
 ///|
@@ -950,13 +947,19 @@ pub fn RowWriter::set_blank(
   col : Int32,
   style : Int32,
 ) -> Result[Unit, ModelError] {
+  guard self.draft.reshaped == self.reshaped else {
+    abort(
+      "RowWriter を取った後に、行を外しうる下書きの口を通した（\{self.draft.sheet.name()}）。RowWriter を取り直す",
+    )
+  }
+  let sheet = self.draft.writable()
   guard in_bounds({ row: self.row, col, }) else {
     return Err(OutOfBounds("row=\{self.row} col=\{col}"))
   }
   let data = match self.data {
     Some(d) => d
     None => {
-      let d = self.sheet.row_data_or_new(self.row)
+      let d = sheet.row_data_or_new(self.row)
       self.data = Some(d)
       d
     }
@@ -1024,7 +1027,7 @@ pub fn Sheet::row_info(self : Sheet, row : Int32) -> RowInfo? {
 
 ///|
 /// 行の情報を置く。None を渡すと消す。
-pub fn Sheet::set_row_info(
+fn Sheet::set_row_info(
   self : Sheet,
   row : Int32,
   info : RowInfo?,
@@ -1095,7 +1098,7 @@ pub fn Sheet::rows_with_info(self : Sheet) -> Array[(Int32, RowInfo)] {
 
 ///|
 /// 列の情報を足す。すでにある列の情報と重なれば断る。
-pub fn Sheet::add_columns(
+fn Sheet::add_columns(
   self : Sheet,
   info : ColumnInfo,
 ) -> Result[Unit, ModelError] {
@@ -1165,7 +1168,7 @@ pub fn Sheet::set_row_height(
 
 ///|
 /// 行 first から last（0 から数え、両端を含む）を隠すか見せる。ほかの行の情報（高さ、書式、グループ）は残す。
-pub fn Sheet::set_row_hidden(
+fn Sheet::set_row_hidden(
   self : Sheet,
   first : Int32,
   last : Int32,
@@ -1227,7 +1230,7 @@ pub fn Sheet::set_column_width(
 
 ///|
 /// 列 min から max（0 から数え、両端を含む）を隠すか見せる。ほかの列の情報（幅、書式、グループ）は残す。
-pub fn Sheet::set_column_hidden(
+fn Sheet::set_column_hidden(
   self : Sheet,
   min : Int32,
   max : Int32,
@@ -1390,7 +1393,7 @@ pub fn Sheet::auto_filter(self : Sheet) -> AutoFilter? {
 }
 
 ///|
-pub fn Sheet::set_auto_filter(
+fn Sheet::set_auto_filter(
   self : Sheet,
   f : AutoFilter?,
 ) -> Result[Unit, ModelError] {

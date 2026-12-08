@@ -276,8 +276,7 @@ test "FilterCriterion::matches: セルの値と表示の文字で条件を判定
 /// 全部の列の条件を満たす行を見せ、見出しの次の行から最後の行までだけを返す。表示の文字は書式で作る。
 test "Workbook::filter_hidden_rows: 全部の列の条件を満たす行だけを見せる" {
   let wb = @core.Workbook::new()
-  let s = @core.Sheet::new("S")
-  wb.add_sheet(s).unwrap() |> ignore
+  let s = @core.SheetDraft::new("S")
   // 0.00 の形式（組み込みの 2）
   let two = wb.styles.with_num_fmt(0, 2)
   let rows : Array[(String, Double)] = [
@@ -295,6 +294,7 @@ test "Workbook::filter_hidden_rows: 全部の列の条件を満たす行だけ�
       .unwrap()
     }
   }
+  wb.add_sheet(s).unwrap() |> ignore
   let af : @core.AutoFilter = {
     range: @core.Range::parse("B1:C5").unwrap(),
     columns: [
@@ -302,17 +302,20 @@ test "Workbook::filter_hidden_rows: 全部の列の条件を満たす行だけ�
       { col: 1, criterion: vals(["1.50"]), },
     ],
   }
-  assert_eq(wb.filter_hidden_rows(s, af), [
+  assert_eq(wb.filter_hidden_rows(s.sheet(), af), [
     (1, false),
     (2, true),
     (3, true),
     (4, false),
   ])
   // 条件の無いフィルターは全部の行を見せる
-  assert_eq(wb.filter_hidden_rows(s, { ..af, columns: [], }).filter(p => p.1), [])
+  assert_eq(
+    wb.filter_hidden_rows(s.sheet(), { ..af, columns: [], }).filter(p => p.1),
+    [],
+  )
   // 見出しだけの範囲は行を返さない
   assert_eq(
-    wb.filter_hidden_rows(s, {
+    wb.filter_hidden_rows(s.sheet(), {
       ..af,
       range: @core.Range::parse("B1:C1").unwrap(),
     }),

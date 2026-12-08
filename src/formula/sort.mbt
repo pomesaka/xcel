@@ -160,7 +160,7 @@ pub fn sort_order(spec : @core.SortSpec, sheet : @core.Sheet) -> @core.RowOrder 
 }
 
 ///|
-/// 並べ替えで動いたセルの式の書き換え（@core.Workbook::apply_row_order に渡す）。
+/// 並べ替えで動いたセルの式の書き換え（@core.CellWriter::apply_row_order に渡す）。
 /// 相対の参照を行の差（drow）だけずらす。`$` の付いた行と、シート名の付いた参照（同じシートでも）はずらさない。
 /// シートの端の外へ出た参照は #REF! にする。参照の変わらない式は元の綴りのまま、読めない式は None。
 /// 根拠: 公式の文書に記述が無く、Excel 互換の Apiary の文書（https://docs.grid.is/apiary/explain/sort-cells/）の

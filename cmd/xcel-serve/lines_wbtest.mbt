@@ -430,7 +430,7 @@ fn value_at(s : State, sheet : String, a1 : String) -> @core.Value {
 /// Zeta の A1:A5 に 1..5、A7 に =SUM(A1:A5)、A4:B4 の結合、A5 のコメント。Alpha!A1 に =Zeta!A5*10。
 fn undo_state() -> (State, @comment.Comments) raise {
   let wb = @core.Workbook::new()
-  let z = @core.Sheet::new("Zeta")
+  let z = @core.SheetDraft::new("Zeta")
   let at = (a : String) => @core.CellRef::parse(a).unwrap()
   for i in 1..<=5 {
     z.set(at("A\{i}"), @core.Cell::new(Number(i.to_double()), style=i))
@@ -441,8 +441,8 @@ fn undo_state() -> (State, @comment.Comments) raise {
     @core.Cell::new(Empty, formula=@core.Formula::normal("SUM(A1:A5)")),
   )
   |> ignore
-  z.add_merge(@core.Range::parse("A4:B4").unwrap()) |> ignore
-  let a = @core.Sheet::new("Alpha")
+  z.sheet().add_merge(@core.Range::parse("A4:B4").unwrap()) |> ignore
+  let a = @core.SheetDraft::new("Alpha")
   a.set(
     at("A1"),
     @core.Cell::new(Empty, formula=@core.Formula::normal("Zeta!A5*10")),

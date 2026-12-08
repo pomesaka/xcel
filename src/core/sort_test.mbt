@@ -55,16 +55,17 @@ test "RowOrder の inverse、moved、is_identity、moved_rows" {
 /// 並べ替えの試しのシート。A1:B3 に値と書式、C 列に範囲の外の値、行の高さと隠れ、規則と名前を持つ。
 fn sort_book() -> @core.Workbook {
   let book = @core.Workbook::new()
-  let s = @core.Sheet::new("S")
+  let s = @core.SheetDraft::new("S")
   for i in 0..<3 {
     let n = (i + 1).to_double()
     s.set({ row: i, col: 0, }, @core.Cell::new(Number(n), style=i + 1)).unwrap()
     s.set({ row: i, col: 1, }, @core.Cell::new(Number(n * 10.0))).unwrap()
     s.set({ row: i, col: 2, }, @core.Cell::new(Number(n * 100.0))).unwrap()
   }
-  s.set_row_height(0, 0, Some(Custom(30.0))).unwrap()
+  s.sheet().set_row_height(0, 0, Some(Custom(30.0))).unwrap()
   s.set_row_hidden(2, 2, true).unwrap()
   s
+  .sheet()
   .add_conditional_format({
     ranges: [rng("A1:A1")],
     rules: [
@@ -77,7 +78,7 @@ fn sort_book() -> @core.Workbook {
     ],
   })
   .unwrap()
-  s.add_validation({ ..dv(AnyValue), ranges: [rng("B2")], }).unwrap()
+  s.sheet().add_validation({ ..dv(AnyValue), ranges: [rng("B2")], }).unwrap()
   book.add_sheet(s).unwrap() |> ignore
   book
 }
@@ -89,6 +90,7 @@ test "apply_row_order はセルを書式ごと動かし、範囲の外、行の�
   let cfs = s.conditional_formats()
   let dvs = s.validations()
   let report = book
+    .setup_writer()
     .apply_row_order(order("S", "A1:B3", [3, 1, 2]), keep_formulas)
     .unwrap()
   assert_eq(report.changed, rng("A1:B3"))
@@ -107,7 +109,7 @@ test "apply_row_order はセルを書式ごと動かし、範囲の外、行の�
 ///|
 test "apply_row_order は動いたセルの式にだけ rewrite を行の差で呼ぶ" {
   let book = @core.Workbook::new()
-  let s = @core.Sheet::new("S")
+  let s = @core.SheetDraft::new("S")
   let f = (text : String) => {
     @core.Cell::new(Empty, formula=@core.Formula::normal(text))
   }
@@ -122,6 +124,7 @@ test "apply_row_order は動いたセルの式にだけ rewrite を行の差で�
     Some(if text == "TWO" { "TWO!" } else { text })
   }
   let report = book
+    .setup_writer()
     .apply_row_order(order("S", "A1:A3", [1, 3, 2]), rewrite)
     .unwrap()
   assert_eq(calls, ["THREE S -1 0", "TWO S 1 0"])
@@ -134,9 +137,12 @@ test "apply_row_order は動いたセルの式にだけ rewrite を行の差で�
       before: "TWO",
     },
   ])
-  assert_eq(s.get(at("A3")).bind(c => c.formula).map(f => f.text), Some("TWO!"))
   assert_eq(
-    s.get(at("D1")).bind(c => c.formula).map(f => f.text),
+    s.sheet().get(at("A3")).bind(c => c.formula).map(f => f.text),
+    Some("TWO!"),
+  )
+  assert_eq(
+    s.sheet().get(at("D1")).bind(c => c.formula).map(f => f.text),
     Some("SUM(A1:A3)"),
   )
 }
@@ -144,11 +150,11 @@ test "apply_row_order は動いたセルの式にだけ rewrite を行の差で�
 ///|
 test "apply_row_order を断るときは、何も変えない" {
   let book = @core.Workbook::new()
-  let s = @core.Sheet::new("S")
+  let s = @core.SheetDraft::new("S")
   for i in 0..<6 {
     s.set({ row: i, col: 0, }, @core.Cell::new(Number(i.to_double()))).unwrap()
   }
-  s.add_merge(rng("B2:B3")).unwrap()
+  s.sheet().add_merge(rng("B2:B3")).unwrap()
   s
   .set(
     at("D1"),
@@ -178,7 +184,7 @@ test "apply_row_order を断るときは、何も変えない" {
       Some(text)
     }
   }
-  let before = numbers(s)
+  let before = numbers(s.sheet())
   // (並べ替え, 断る理由の印)
   let cases : Array[(@core.RowOrder, String)] = [
     (order("Nope", "A1:A2", [2, 1]), "NoSheet"),
@@ -190,7 +196,7 @@ test "apply_row_order を断るときは、何も変えない" {
     (order("S", "A5:A6", [6, 5]), "UnreadableFormula"),
   ]
   for c in cases {
-    let got = match book.apply_row_order(c.0, bad) {
+    let got = match book.setup_writer().apply_row_order(c.0, bad) {
       Ok(_) => "Ok"
       Err(NoSheet(_)) => "NoSheet"
       Err(OutOfBounds(_)) => "OutOfBounds"
@@ -200,7 +206,7 @@ test "apply_row_order を断るときは、何も変えない" {
       Err(_) => "other"
     }
     assert_eq(got, c.1, msg="\{c.0.range.to_a1()}")
-    assert_eq(numbers(s), before)
+    assert_eq(numbers(s.sheet()), before)
   }
   assert_eq(book.range_moves(), 0)
 }
@@ -208,7 +214,7 @@ test "apply_row_order を断るときは、何も変えない" {
 ///|
 test "1 つのセルの配列数式とこぼれる式は、行と一緒に動く" {
   let book = @core.Workbook::new()
-  let s = @core.Sheet::new("S")
+  let s = @core.SheetDraft::new("S")
   s
   .set(
     at("A1"),
@@ -225,14 +231,17 @@ test "1 つのセルの配列数式とこぼれる式は、行と一緒に動く
   )
   .unwrap()
   book.add_sheet(s).unwrap() |> ignore
-  book.apply_row_order(order("S", "A1:A2", [2, 1]), keep_formulas).unwrap()
+  book
+  .setup_writer()
+  .apply_row_order(order("S", "A1:A2", [2, 1]), keep_formulas)
+  .unwrap()
   |> ignore
   assert_eq(
-    s.get(at("A1")).bind(c => c.formula).map(f => f.kind),
+    s.sheet().get(at("A1")).bind(c => c.formula).map(f => f.kind),
     Some(Spill(rng("A1"))),
   )
   assert_eq(
-    s.get(at("A2")).bind(c => c.formula).map(f => f.kind),
+    s.sheet().get(at("A2")).bind(c => c.formula).map(f => f.kind),
     Some(Array(rng("A2"))),
   )
 }
@@ -242,7 +251,7 @@ test "置換と逆の置換を当てると、セルが元に戻る（乱数）" 
   let rand = @random.Rand::chacha8()
   for _ in 0..<50 {
     let book = @core.Workbook::new()
-    let s = @core.Sheet::new("S")
+    let s = @core.SheetDraft::new("S")
     let height = rand.int(limit=8) + 1
     for i in 0..<height {
       for j in 0..<3 {
@@ -271,9 +280,10 @@ test "置換と逆の置換を当てると、セルが元に戻る（乱数）" 
       range: { start: { row: 0, col: 0, }, end: { row: height - 1, col: 1, }, },
       rows,
     }
-    let before = numbers(s)
-    book.apply_row_order(o, keep_formulas).unwrap() |> ignore
-    book.apply_row_order(o.inverse(), keep_formulas).unwrap() |> ignore
-    assert_eq(numbers(s), before, msg="\{rows.length()}")
+    let before = numbers(s.sheet())
+    book.setup_writer().apply_row_order(o, keep_formulas).unwrap() |> ignore
+    book.setup_writer().apply_row_order(o.inverse(), keep_formulas).unwrap()
+    |> ignore
+    assert_eq(numbers(s.sheet()), before, msg="\{rows.length()}")
   }
 }

@@ -1,5 +1,5 @@
 ///|
-/// シートの編集。Workbook::apply_sheet_edit で当て、ブックが当てた順に記録する（xlsx の書き戻しが使う）。
+/// シートの編集。CellWriter::apply_sheet_edit で当て、ブックが当てた順に記録する（xlsx の書き戻しが使う）。
 #derive(Eq, Debug)
 pub(all) enum SheetEdit {
   /// 空のシートを末尾に足す
@@ -20,7 +20,7 @@ pub(all) struct SheetEditReport {
 ///|
 /// 1 枚のシートの式（セル、条件付き書式、入力規則、表）を rewrite で書き換える。行は動かさない。
 /// 綴りの変わったセルを返す。読めない式があれば、シートを変えずに断る。
-pub fn Sheet::rewrite_formulas(
+fn Sheet::rewrite_formulas(
   self : Sheet,
   rewrite : FormulaRewrite,
 ) -> Result[Array[CellRef], ModelError] {
@@ -49,8 +49,8 @@ pub fn names_after_sheet_delete(
 /// シートの編集を当てる（Workbook::apply の Sheet）。確かめてから一度に変えるので、断るときはブックを変えない。
 /// rewrite は名前の変更か削除で式の綴りを書き換える関数（@formula.sheet_edit_rewrite）。Add では使わない。
 /// 断るのは、名前が決まりに合わないか重なる、シートが無い、消すと見えるシートが無くなる、読めない式がある、のとき。
-pub fn Workbook::apply_sheet_edit(
-  self : Workbook,
+pub fn CellWriter::apply_sheet_edit(
+  self : CellWriter,
   edit : SheetEdit,
   rewrite : FormulaRewrite,
 ) -> Result[SheetEditReport, ModelError] {

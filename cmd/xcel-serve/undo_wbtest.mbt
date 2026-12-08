@@ -3,7 +3,7 @@
 fn shift_state() -> State {
   let wb = @core.Workbook::new()
   let at = (a : String) => @core.CellRef::parse(a).unwrap()
-  let z = @core.Sheet::new("Zeta")
+  let z = @core.SheetDraft::new("Zeta")
   for row in 1..<=8 {
     for i, col in ["A", "B", "C", "D"] {
       z.set(
@@ -18,7 +18,7 @@ fn shift_state() -> State {
     )
     |> ignore
   }
-  let a = @core.Sheet::new("Alpha")
+  let a = @core.SheetDraft::new("Alpha")
   a.set(
     at("A1"),
     @core.Cell::new(Empty, formula=@core.Formula::normal("SUM(Zeta!A1:D8)")),

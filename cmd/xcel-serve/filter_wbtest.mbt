@@ -1,7 +1,15 @@
 ///|
 /// Zeta の A1 を見出し、A2:A4 を 1, 2, 4、D1 を見える行だけの合計にする。
-fn filter_state() -> State {
-  let s = write_state()
+fn filter_state(filter? : @core.AutoFilter) -> State {
+  let wb = write_book()
+  // 口で当て直せないフィルター（解釈しない条件）は、計算を作る前のブックに置く
+  if filter is Some(f) {
+    wb
+    .setup_writer()
+    .set_auto_filter(wb.sheet("Zeta").unwrap(), Some(f))
+    .unwrap()
+  }
+  let s = State::new("t.xlsx", Built(wb), 46024.0)
   let at = (a : String) => @core.CellRef::parse(a).unwrap()
   s.calc.set_cell("Zeta", at("A1"), @core.Cell::new(Text("n"))) |> ignore
   for p in [("A2", 1.0), ("A3", 2.0), ("A4", 4.0)] {
@@ -68,14 +76,13 @@ test "POST /api/autofilter: 条件を当てて行を隠し、before を送り直
 
 ///|
 test "POST /api/autofilter: 解釈しない条件のフィルターに条件を当て直すのは 409 で断り、外すのは受ける" {
-  let s = filter_state()
-  let e = Edits::new()
-  let z = s.book.sheet("Zeta").unwrap()
   let kept : @core.AutoFilter = {
     range: @core.Range::parse("A1:A4").unwrap(),
     columns: [{ col: 0, criterion: Kept("<top10 val=\"1\"/>"), }],
   }
-  z.set_auto_filter(Some(kept)).unwrap()
+  let s = filter_state(filter=kept)
+  let e = Edits::new()
+  let z = s.book.sheet("Zeta").unwrap()
   let (status, _, changed) = handle_autofilter(
     s, e, "{\"sheet\":\"Zeta\",\"filter\":{\"range\":\"A1:A4\",\"columns\":[]}}",
   ).parts()
@@ -151,12 +158,12 @@ test "POST /api/autofilter: expect が今のフィルターと違えば 409 で�
     ),
   ]
   for c in cases {
-    let s = filter_state()
+    // 今のフィルターを置く。kept は条件を当て直せないので計算を作る前のブックに置き、ほかは口で当てる
+    let s = filter_state(filter?=c.1)
     let e = Edits::new()
     let z = s.book.sheet("Zeta").unwrap()
-    // 今のフィルターを置く。kept は条件を当て直せないので直に置き、ほかは口で当てる
     match c.1 {
-      Some(k) => z.set_auto_filter(Some(k)).unwrap()
+      Some(_) => ()
       None =>
         assert_eq(
           handle_autofilter(s, e, "{\"sheet\":\"Zeta\",\"filter\":\{f1}}").parts().0,

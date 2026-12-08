@@ -518,10 +518,8 @@ test "agent_writes: 一覧に出るエージェントの書き込みの数を、
 ///|
 test "記録: 表の見出しを書いて綴りの変わった式は、見出しを書いた書き込みの版" {
   let s = table_state()
-  s.book
-  .sheet("Zeta")
-  .unwrap()
-  .set(
+  s.calc.set_cell(
+    "Zeta",
     { row: 0, col: 3, },
     @core.Cell::new(Empty, formula=@core.Formula::normal("SUM(Sales[b])")),
   )

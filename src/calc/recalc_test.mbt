@@ -178,9 +178,12 @@ test "recalc_missing は保存された値を残し、値の無い式だけを�
 test "recalc_missing は値の無い配列数式の範囲を埋める" {
   let book = book_of([("A1", V(n(1.0))), ("A2", V(n(2.0)))])
   book
-  .sheet("Sheet1")
-  .unwrap()
-  .set(key("B1").at, array_formula("A1:A2*10", "B1:B2"))
+  .setup_writer()
+  .set(
+    book.sheet("Sheet1").unwrap(),
+    key("B1").at,
+    array_formula("A1:A2*10", "B1:B2"),
+  )
   .unwrap()
   let r = @calc.Calc::new(book, today=0).recalc_missing()
   assert_eq(r.changed, keys(["B1", "B2"]))

@@ -88,7 +88,7 @@ fn sheet_of(book : @xlsx.Book) -> @core.Sheet {
 
 ///|
 fn set(book : @xlsx.Book, a1 : String, cell : @core.Cell) -> Unit {
-  sheet_of(book).set(cell_ref(a1), cell).unwrap()
+  book.workbook.setup_writer().set(sheet_of(book), cell_ref(a1), cell).unwrap()
 }
 
 ///|
@@ -243,7 +243,7 @@ test "共有の式: 値だけを変えたセルは元の <f> を写し、基準�
 ///|
 test "セルを消す。書式の残るセルは書式だけ残す" {
   let (_, after, reopened) = edited(book => {
-    sheet_of(book).remove(cell_ref("A7"))
+    book.workbook.setup_writer().remove(sheet_of(book), cell_ref("A7"))
     set(book, "C3", @core.Cell::new(Empty, style=1))
   })
   let sheet = after.get("xl/worksheets/sheet1.xml").unwrap()
@@ -483,7 +483,7 @@ test "r の無い <c> の前のセルを消しても、後ろのセルの列は�
     "<row r=\"1\"><c r=\"A1\"><v>1</v></c><c><v>2</v></c><c><v>3</v></c></row>",
   )
   let (out, reopened) = edited_sheet(sheet, book => {
-    sheet_of(book).remove(cell_ref("A1"))
+    book.workbook.setup_writer().remove(sheet_of(book), cell_ref("A1"))
   })
   assert_true(
     out.contains(
@@ -529,7 +529,7 @@ test "セルと足した書式のほかのモデルの変更は、保存で断�
   let cases : Array[(String, (@xlsx.Book) -> Unit raise)] = [
     (
       "記録の無いシートの名前",
-      book => book.workbook.rename_sheet(0, "T").unwrap(),
+      book => book.workbook.setup_writer().rename_sheet(0, "T").unwrap(),
     ),
     ("シートの表示", book => sheet_of(book).set_visibility(Hidden)),
     (
@@ -1479,7 +1479,10 @@ test "オートフィルター、結合、条件付き書式、入力規則を 1
     ranges: [r("C1:C3")],
   })
   .unwrap()
-  sheet.set_auto_filter(Some({ range: r("A1:D20"), columns: [], })).unwrap()
+  book.workbook
+  .setup_writer()
+  .set_auto_filter(sheet, Some({ range: r("A1:D20"), columns: [], }))
+  .unwrap()
   let xml = unzip(book.save()).get("xl/worksheets/sheet1.xml").unwrap()
   let at = [
     "<autoFilter", "<mergeCells", "<conditionalFormatting", "<dataValidations",

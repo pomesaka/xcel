@@ -6,8 +6,7 @@
 fn main {
   let rows = 1200
   let book = @core.Workbook::new()
-  let sheet = @core.Sheet::new("WBS")
-  book.add_sheet(sheet).unwrap() |> ignore
+  let sheet = @core.SheetDraft::new("WBS")
   let put = (r : Int32, c : Int32, cell : @core.Cell) => {
     sheet.set({ row: r, col: c, }, cell).unwrap()
   }
@@ -30,6 +29,7 @@ fn main {
     put(r, 7, f("TEXTJOIN(\",\",TRUE,A\{n},B\{n})"))
     put(r, 8, f("IF(OR(WEEKDAY(C\{n},2)>5,COUNTIF($J$1:$J$20,C\{n})>0),1,0)"))
   }
+  book.add_sheet(sheet).unwrap() |> ignore
   let t0 = @bench.monotonic_clock_start()
   let calc = @calc.Calc::new(book, today=46027)
   let t_new = @bench.monotonic_clock_end(t0) / 1000.0

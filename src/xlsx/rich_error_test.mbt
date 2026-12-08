@@ -116,7 +116,10 @@ test "ほかのセルを変えて保存しても、リッチな値のエラー�
   let book = @xlsx.Book::open(
     @testbook.build(rich_error_parts(rich_error_rows)),
   )
-  first_sheet(book).set(ref_("J1"), @core.Cell::new(Number(2.0))).unwrap()
+  book.workbook
+  .setup_writer()
+  .set(first_sheet(book), ref_("J1"), @core.Cell::new(Number(2.0)))
+  .unwrap()
   let out = book.save()
   let sheet = unzip(out).get("xl/worksheets/sheet1.xml").unwrap()
   assert_true(

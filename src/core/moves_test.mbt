@@ -17,8 +17,8 @@ fn mv(from : String, to_sheet : String, to : String) -> @core.RangeMove {
 ///|
 fn two_sheets() -> @core.Workbook {
   let book = @core.Workbook::new()
-  book.add_sheet(@core.Sheet::new("Src")).unwrap() |> ignore
-  book.add_sheet(@core.Sheet::new("Dst")).unwrap() |> ignore
+  book.add_sheet(@core.SheetDraft::new("Src")).unwrap() |> ignore
+  book.add_sheet(@core.SheetDraft::new("Dst")).unwrap() |> ignore
   book
 }
 
@@ -127,11 +127,14 @@ test "apply_move はセルを書式ごと先へ動かし、元を空にし、先
   for c in cases {
     let book = two_sheets()
     let s = book.sheet("Src").unwrap()
-    s.set(at("A1"), @core.Cell::new(Number(1.0))).unwrap()
-    s.set(at("B1"), @core.Cell::new(Number(2.0))).unwrap()
-    s.set(at("C3"), @core.Cell::new(Number(9.0))).unwrap()
-    s.set(at("A4"), @core.Cell::new(Number(3.0), style=5)).unwrap()
-    book.apply_move(c.0, keep_moves).unwrap() |> ignore
+    book.setup_writer().set(s, at("A1"), @core.Cell::new(Number(1.0))).unwrap()
+    book.setup_writer().set(s, at("B1"), @core.Cell::new(Number(2.0))).unwrap()
+    book.setup_writer().set(s, at("C3"), @core.Cell::new(Number(9.0))).unwrap()
+    book
+    .setup_writer()
+    .set(s, at("A4"), @core.Cell::new(Number(3.0), style=5))
+    .unwrap()
+    book.setup_writer().apply_move(c.0, keep_moves).unwrap() |> ignore
     let label = "\{c.0.from.to_a1()} → \{c.0.to_sheet}!\{c.0.to.to_a1()}"
     assert_eq(numbers(s), c.1, msg=label)
     assert_eq(numbers(book.sheet("Dst").unwrap()), c.2, msg=label)
@@ -152,9 +155,9 @@ test "apply_move は動く式に moving、動かない式と名前に stay を�
   let f = (t : String) => {
     @core.Cell::new(Empty, formula=@core.Formula::normal(t))
   }
-  s.set(at("A1"), f("X")).unwrap()
-  s.set(at("C1"), f("Y")).unwrap()
-  book.sheet("Dst").unwrap().set(at("A1"), f("Z")).unwrap()
+  book.setup_writer().set(s, at("A1"), f("X")).unwrap()
+  book.setup_writer().set(s, at("C1"), f("Y")).unwrap()
+  book.setup_writer().set(book.sheet("Dst").unwrap(), at("A1"), f("Z")).unwrap()
   book
   .add_defined_name({
     name: "n",
@@ -164,6 +167,7 @@ test "apply_move は動く式に moving、動かない式と名前に stay を�
   })
   .unwrap()
   let report = book
+    .setup_writer()
     .apply_move(mv("Src!A1", "Dst", "B2"), {
       stay: mark("stay"),
       moving: mark("moving"),
@@ -199,31 +203,39 @@ test "apply_move は結合を動かし、先の結合を消し、一部だけ重
     (mv("Src!H1:H2", "Src", "F6"), None),
   ]
   for c in cases {
-    let s = @core.Sheet::new("Src")
-    s.add_merge(rng("A1:B2")).unwrap()
-    s.add_merge(rng("E5:F6")).unwrap()
+    let s = @core.SheetDraft::new("Src")
+    s.sheet().add_merge(rng("A1:B2")).unwrap()
+    s.sheet().add_merge(rng("E5:F6")).unwrap()
     let book = @core.Workbook::new()
     book.add_sheet(s).unwrap() |> ignore
-    let r = book.apply_move(c.0, keep_moves)
+    let r = book.setup_writer().apply_move(c.0, keep_moves)
     let label = "\{c.0.from.to_a1()} → \{c.0.to.to_a1()}"
     match c.1 {
       Some(want) => {
         assert_true(r is Ok(_), msg=label)
-        assert_eq(s.merges().map(m => m.to_a1()), want, msg=label)
+        assert_eq(s.sheet().merges().map(m => m.to_a1()), want, msg=label)
       }
       None => {
         assert_true(r is Err(SplitsMerge(_, _)), msg=label)
-        assert_eq(s.merges().map(m => m.to_a1()), ["A1:B2", "E5:F6"], msg=label)
+        assert_eq(
+          s.sheet().merges().map(m => m.to_a1()),
+          ["A1:B2", "E5:F6"],
+          msg=label,
+        )
       }
     }
   }
   // 先の結合を全部上書きすると消える
-  let s = @core.Sheet::new("Src")
-  s.add_merge(rng("E5:F6")).unwrap()
+  let s = @core.SheetDraft::new("Src")
+  s.sheet().add_merge(rng("E5:F6")).unwrap()
   let book = @core.Workbook::new()
   book.add_sheet(s).unwrap() |> ignore
-  book.apply_move(mv("Src!A1:C3", "Src", "E4"), keep_moves).unwrap() |> ignore
-  assert_eq(s.merges(), [])
+  book
+  .setup_writer()
+  .apply_move(mv("Src!A1:C3", "Src", "E4"), keep_moves)
+  .unwrap()
+  |> ignore
+  assert_eq(s.sheet().merges(), [])
 }
 
 ///|
@@ -267,7 +279,7 @@ test "apply_move は条件付き書式と入力規則の、元と重なる部分
       error: None,
     })
     .unwrap()
-    book.apply_move(c.1, keep_moves).unwrap() |> ignore
+    book.setup_writer().apply_move(c.1, keep_moves).unwrap() |> ignore
     let cf = (name : String) => {
       book
       .sheet(name)
@@ -305,8 +317,9 @@ test "動いた条件付き書式は別の規則になり、動いた片の左�
       Some(text)
     }
   }
-  let s = @core.Sheet::new("Src")
+  let s = @core.SheetDraft::new("Src")
   s
+  .sheet()
   .add_conditional_format({
     ranges: [rng("A1:A4")],
     rules: [
@@ -318,6 +331,7 @@ test "動いた条件付き書式は別の規則になり、動いた片の左�
   book.add_sheet(s).unwrap() |> ignore
   // A3:A4 を C1 へ: 残る A1:A2 は左上が変わらず、動いた片の左上 C1 は動く前の A3（2 行下）
   book
+  .setup_writer()
   .apply_move(mv("Src!A3:A4", "Src", "C1"), {
     stay: mark("stay"),
     moving: mark("moving"),
@@ -325,7 +339,7 @@ test "動いた条件付き書式は別の規則になり、動いた片の左�
   .unwrap()
   |> ignore
   assert_eq(calls, ["stay 0 0", "moving 2 0"])
-  let cfs = s.conditional_formats()
+  let cfs = s.sheet().conditional_formats()
   assert_eq(cfs.map(c => c.ranges.map(r => r.to_a1())), [["A1:A2"], ["C1:C2"]])
   assert_eq(cfs.map(c => c.rules[0].priority), [1, 2])
 }
@@ -334,8 +348,10 @@ test "動いた条件付き書式は別の規則になり、動いた片の左�
 test "apply_move を断るときは、何も変えない" {
   let book = two_sheets()
   let s = book.sheet("Src").unwrap()
-  s
+  book
+  .setup_writer()
   .set(
+    s,
     at("A1"),
     @core.Cell::new(Number(1.0), formula={
       text: "{1,2}",
@@ -343,9 +359,11 @@ test "apply_move を断るときは、何も変えない" {
     }),
   )
   .unwrap()
-  s.set(at("B1"), @core.Cell::new(Number(2.0))).unwrap()
-  s
+  book.setup_writer().set(s, at("B1"), @core.Cell::new(Number(2.0))).unwrap()
+  book
+  .setup_writer()
   .set(
+    s,
     at("D1"),
     @core.Cell::new(Number(1.0), formula={
       text: "SEQUENCE(2)",
@@ -353,9 +371,14 @@ test "apply_move を断るときは、何も変えない" {
     }),
   )
   .unwrap()
-  s.set(at("D2"), @core.Cell::new(Number(2.0))).unwrap()
-  s
-  .set(at("F1"), @core.Cell::new(Empty, formula=@core.Formula::normal("BAD")))
+  book.setup_writer().set(s, at("D2"), @core.Cell::new(Number(2.0))).unwrap()
+  book
+  .setup_writer()
+  .set(
+    s,
+    at("F1"),
+    @core.Cell::new(Empty, formula=@core.Formula::normal("BAD")),
+  )
   .unwrap()
   let bad = (text : String, _h : String, _r : Int32, _c : Int32) => {
     if text == "BAD" {
@@ -379,7 +402,7 @@ test "apply_move を断るときは、何も変えない" {
     ),
   ]
   for c in cases {
-    let kind = match book.apply_move(c.0, c.1) {
+    let kind = match book.setup_writer().apply_move(c.0, c.1) {
       Err(NoSheet(_)) => "NoSheet"
       Err(SplitsArray(_)) => "SplitsArray"
       Err(UnreadableFormula(_)) => "UnreadableFormula"
@@ -393,7 +416,11 @@ test "apply_move を断るときは、何も変えない" {
     assert_eq(numbers(s), before)
   }
   // 配列数式を全部動かすのは通る
-  book.apply_move(mv("Src!A1:B1", "Src", "A5"), keep_moves).unwrap() |> ignore
+  book
+  .setup_writer()
+  .apply_move(mv("Src!A1:B1", "Src", "A5"), keep_moves)
+  .unwrap()
+  |> ignore
   assert_eq(
     s.get(at("A5")).unwrap().formula.map(f => f.kind),
     Some(Array(rng("A5:B5"))),
@@ -402,10 +429,11 @@ test "apply_move を断るときは、何も変えない" {
 
 ///|
 test "動いた条件付き書式の規則には、元の priority の順に新しい priority を付ける" {
-  let s = @core.Sheet::new("Src")
+  let s = @core.SheetDraft::new("Src")
   // 並びの先が priority 2、後が priority 1
   for p in [2, 1] {
     s
+    .sheet()
     .add_conditional_format({
       ranges: [rng("A1:A2")],
       rules: [
@@ -421,10 +449,14 @@ test "動いた条件付き書式の規則には、元の priority の順に新�
   }
   let book = @core.Workbook::new()
   book.add_sheet(s).unwrap() |> ignore
-  book.apply_move(mv("Src!A1:A2", "Src", "C1"), keep_moves).unwrap() |> ignore
+  book
+  .setup_writer()
+  .apply_move(mv("Src!A1:A2", "Src", "C1"), keep_moves)
+  .unwrap()
+  |> ignore
   // (dxf, priority)。priority 1 の規則が先に勝つ順のまま
   let got = []
-  for cf in s.conditional_formats() {
+  for cf in s.sheet().conditional_formats() {
     for r in cf.rules {
       got.push((r.dxf.unwrap(), r.priority))
     }
@@ -468,7 +500,9 @@ test "移動で読めない規則の式が 2 つあれば、残る規則の式�
     }
   }
   let got = match
-    book.apply_move(mv("Src!A1", "Src", "E1"), { stay: bad, moving: bad, }) {
+    book
+    .setup_writer()
+    .apply_move(mv("Src!A1", "Src", "E1"), { stay: bad, moving: bad, }) {
     Err(UnreadableFormula(place, formula)) => "\{place} \{formula}"
     _ => "other"
   }
@@ -478,10 +512,12 @@ test "移動で読めない規則の式が 2 つあれば、残る規則の式�
 ///|
 test "範囲の移動で、こぼれる式の範囲は先のセル 1 つになり、配列数式の範囲は一緒にずれる" {
   let wb = @core.Workbook::new()
-  wb.add_sheet(@core.Sheet::new("A")).unwrap() |> ignore
+  wb.add_sheet(@core.SheetDraft::new("A")).unwrap() |> ignore
   let a = wb.sheet("A").unwrap()
-  a
+  wb
+  .setup_writer()
   .set(
+    a,
     at("A1"),
     @core.Cell::new(Number(1.0), formula={
       text: "SEQUENCE(2)",
@@ -489,9 +525,11 @@ test "範囲の移動で、こぼれる式の範囲は先のセル 1 つにな�
     }),
   )
   .unwrap()
-  a.set(at("A2"), @core.Cell::new(Number(2.0))).unwrap()
-  a
+  wb.setup_writer().set(a, at("A2"), @core.Cell::new(Number(2.0))).unwrap()
+  wb
+  .setup_writer()
   .set(
+    a,
     at("B1"),
     @core.Cell::new(Number(1.0), formula={
       text: "{1;2}",
@@ -499,8 +537,9 @@ test "範囲の移動で、こぼれる式の範囲は先のセル 1 つにな�
     }),
   )
   .unwrap()
-  a.set(at("B2"), @core.Cell::new(Number(2.0))).unwrap()
+  wb.setup_writer().set(a, at("B2"), @core.Cell::new(Number(2.0))).unwrap()
   wb
+  .setup_writer()
   .apply(
     Move({ from_sheet: "A", from: rng("A1:B2"), to_sheet: "A", to: at("D5"), }),
     { stay: keep_formulas, moving: keep_formulas, shift: None, },

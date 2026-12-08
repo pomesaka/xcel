@@ -104,7 +104,8 @@ fn Workbook::find_index(self : Workbook, name : String) -> Int32? {
 
 ///|
 /// シートを末尾に足し、その位置を返す。名前が決まりに合わないか、ほかのシートと重なれば断る。
-pub fn Workbook::add_sheet(
+/// 外からは、下書きを入れる Workbook::add_sheet を通す。
+fn Workbook::push_sheet(
   self : Workbook,
   sheet : Sheet,
 ) -> Result[Int32, ModelError] {
@@ -131,18 +132,18 @@ fn Workbook::check_sheet_name(
 
 ///|
 /// シートの名前を変える。式の中のシートの名前は書き換えない（数式の担当がする）。
-pub fn Workbook::rename_sheet(
-  self : Workbook,
+pub fn CellWriter::rename_sheet(
+  self : CellWriter,
   index : Int32,
   name : String,
 ) -> Result[Unit, ModelError] {
-  guard index >= 0 && index < self.sheets.length() else {
+  guard index >= 0 && index < self.live().sheets.length() else {
     return Err(OutOfBounds("sheet=\{index}"))
   }
-  if self.check_sheet_name(name, Some(index)) is Err(e) {
+  if self.live().check_sheet_name(name, Some(index)) is Err(e) {
     return Err(e)
   }
-  self.sheets[index].name = name
+  self.live().sheets[index].name = name
   Ok(())
 }
 

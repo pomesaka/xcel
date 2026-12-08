@@ -36,7 +36,7 @@ fn undo_lines(
 /// Zeta の A 列に 1 から 10、B 列に式を置いたブック。式はエージェントが書いた形（記録に入らない）。
 fn lines_state(formulas : Array[(String, String)]) -> State {
   let wb = @core.Workbook::new()
-  let z = @core.Sheet::new("Zeta")
+  let z = @core.SheetDraft::new("Zeta")
   for row = 0; row < 10; row = row + 1 {
     z.set({ row, col: 0, }, @core.Cell::new(Number((row + 1).to_double())))
     |> ignore
@@ -48,7 +48,7 @@ fn lines_state(formulas : Array[(String, String)]) -> State {
     )
     |> ignore
   }
-  let a = @core.Sheet::new("Alpha")
+  let a = @core.SheetDraft::new("Alpha")
   a.set(
     { row: 0, col: 0, },
     @core.Cell::new(Empty, formula=@core.Formula::normal("Zeta!A1*10")),
@@ -355,7 +355,7 @@ test "削除を元に戻すと、その削除の removed の件と、その削�
 /// Zeta の A1:B3 に表 Sales（見出し a、b）を置いたブック。
 fn table_state() -> State {
   let wb = @core.Workbook::new()
-  let z = @core.Sheet::new("Zeta")
+  let z = @core.SheetDraft::new("Zeta")
   z.set({ row: 0, col: 0, }, @core.Cell::new(Text("a"))) |> ignore
   z.set({ row: 0, col: 1, }, @core.Cell::new(Text("b"))) |> ignore
   wb.add_sheet(z) |> ignore
@@ -465,7 +465,7 @@ test "挿入をそのまま消す削除でも、挿入の後にエージェン�
 ///|
 test "removed の cells は 50 件までで、残りの件数を more に書く" {
   let wb = @core.Workbook::new()
-  let z = @core.Sheet::new("Zeta")
+  let z = @core.SheetDraft::new("Zeta")
   for row = 0; row < 60; row = row + 1 {
     z.set({ row, col: 0, }, @core.Cell::new(Number(row.to_double()))) |> ignore
   }
@@ -505,10 +505,8 @@ test "人が表の見出しを書いて列の名前が変わると、名指す�
   ]
   for c in cases {
     let s = table_state()
-    s.book
-    .sheet("Zeta")
-    .unwrap()
-    .set(
+    s.calc.set_cell(
+      "Zeta",
       { row: 0, col: 3, },
       @core.Cell::new(Empty, formula=@core.Formula::normal("SUM(Sales[b])")),
     )
@@ -529,10 +527,8 @@ test "人が表の見出しを書いて列の名前が変わると、名指す�
 test "set で表の列の名前の変更を断ると、skipped の message は改行の無い 1 行の文" {
   let s = table_state()
   // 読めない式があると、名指す式を書き換えられないので、列の名前を変えられない
-  s.book
-  .sheet("Zeta")
-  .unwrap()
-  .set(
+  s.calc.set_cell(
+    "Zeta",
     { row: 0, col: 4, },
     @core.Cell::new(Empty, formula=@core.Formula::normal("SUM(Sales[b]")),
   )

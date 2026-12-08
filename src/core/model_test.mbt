@@ -10,25 +10,25 @@ fn rng(a1 : String) -> @core.Range {
 
 ///|
 test "セルを置いて、行と列の順に読む" {
-  let s = @core.Sheet::new("S")
+  let s = @core.SheetDraft::new("S")
   // わざと順を崩して置く。
   for a1 in ["C2", "A1", "B2", "A3", "B1"] {
     assert_eq(s.set(at(a1), @core.Cell::new(Text(a1))), Ok(()))
   }
-  let got = s.cells().map(fn(p) { p.0.to_a1() }).collect()
+  let got = s.sheet().cells().map(fn(p) { p.0.to_a1() }).collect()
   assert_eq(got, ["A1", "B1", "B2", "C2", "A3"])
-  assert_eq(s.get(at("B2")).map(fn(c) { c.value }), Some(Text("B2")))
-  assert_eq(s.get(at("D9")), None)
-  assert_eq(s.used_range().map(fn(r) { r.to_a1() }), Some("A1:C3"))
-  assert_eq(s.cell_count(), 5)
+  assert_eq(s.sheet().get(at("B2")).map(fn(c) { c.value }), Some(Text("B2")))
+  assert_eq(s.sheet().get(at("D9")), None)
+  assert_eq(s.sheet().used_range().map(fn(r) { r.to_a1() }), Some("A1:C3"))
+  assert_eq(s.sheet().cell_count(), 5)
   s.remove(at("A3"))
-  assert_eq(s.used_range().map(fn(r) { r.to_a1() }), Some("A1:C2"))
-  assert_eq(s.row_cells(1).map(fn(p) { p.0 }), [1, 2])
+  assert_eq(s.sheet().used_range().map(fn(r) { r.to_a1() }), Some("A1:C2"))
+  assert_eq(s.sheet().row_cells(1).map(fn(p) { p.0 }), [1, 2])
 }
 
 ///|
 test "行の中で、前、間、後ろに置き、置き換え、消しても列の順を保つ" {
-  let s = @core.Sheet::new("S")
+  let s = @core.SheetDraft::new("S")
   // (操作, 列, 値)。値が None なら消す
   let ops : Array[(Int32, Int32?)] = [
     (5, Some(5)),
@@ -47,23 +47,23 @@ test "行の中で、前、間、後ろに置き、置き換え、消しても�
       None => s.remove(at)
     }
   }
-  assert_eq(s.row_cells(4).map(fn(p) { (p.0, p.1.value) }), [
+  assert_eq(s.sheet().row_cells(4).map(fn(p) { (p.0, p.1.value) }), [
     (0, Number(0.0)),
     (1, Number(1.0)),
     (3, Number(30.0)),
     (7, Number(7.0)),
   ])
-  assert_eq(s.get({ row: 4, col: 5, }), None)
+  assert_eq(s.sheet().get({ row: 4, col: 5, }), None)
   assert_eq(
-    s.get({ row: 4, col: 3, }).map(fn(c) { c.value }),
+    s.sheet().get({ row: 4, col: 3, }).map(fn(c) { c.value }),
     Some(Number(30.0)),
   )
-  assert_eq(s.used_range().map(fn(r) { r.to_a1() }), Some("A5:H5"))
+  assert_eq(s.sheet().used_range().map(fn(r) { r.to_a1() }), Some("A5:H5"))
 }
 
 ///|
 test "範囲の外のセルを断る" {
-  let s = @core.Sheet::new("S")
+  let s = @core.SheetDraft::new("S")
   let cases : Array[@core.CellRef] = [
     { row: -1, col: 0, },
     { row: 0, col: -1, },
@@ -73,21 +73,21 @@ test "範囲の外のセルを断る" {
   for c in cases {
     assert_true(s.set(c, @core.Cell::new(Empty)) is Err(OutOfBounds(_)))
   }
-  assert_eq(s.used_range(), None)
+  assert_eq(s.sheet().used_range(), None)
 }
 
 ///|
 test "書式だけのセルを持つ" {
-  let s = @core.Sheet::new("S")
+  let s = @core.SheetDraft::new("S")
   let cell : @core.Cell = @core.Cell::new(Empty, style=3)
   assert_eq(s.set(at("B2"), cell), Ok(()))
-  assert_eq(s.get(at("B2")), Some(cell))
+  assert_eq(s.sheet().get(at("B2")), Some(cell))
 }
 
 ///|
 test "行の情報と高さ" {
-  let s = @core.Sheet::new("S")
-  s.set_default_row_height(18.0)
+  let s = @core.SheetDraft::new("S")
+  s.sheet().set_default_row_height(18.0)
   assert_eq(
     s.set_row_info(
       2,
@@ -117,19 +117,19 @@ test "行の情報と高さ" {
   let cases = [(0, 18.0), (2, 30.0), (4, 18.0)]
   for case in cases {
     let (row, want) = case
-    assert_eq(s.row_height(row), want)
+    assert_eq(s.sheet().row_height(row), want)
   }
-  assert_eq(s.rows_with_info().map(fn(p) { p.0 }), [2, 4])
+  assert_eq(s.sheet().rows_with_info().map(fn(p) { p.0 }), [2, 4])
   // 情報だけの行は、セルの範囲に数えない。
-  assert_eq(s.used_range(), None)
+  assert_eq(s.sheet().used_range(), None)
   assert_eq(s.set_row_info(2, None), Ok(()))
-  assert_eq(s.rows_with_info().map(fn(p) { p.0 }), [4])
+  assert_eq(s.sheet().rows_with_info().map(fn(p) { p.0 }), [4])
   assert_true(s.set_row_info(-1, None) is Err(OutOfBounds(_)))
 }
 
 ///|
 test "列の情報と幅" {
-  let s = @core.Sheet::new("S")
+  let s = @core.SheetDraft::new("S")
   let col = fn(min, max, w) -> @core.ColumnInfo {
     {
       min,
@@ -144,7 +144,7 @@ test "列の情報と幅" {
   assert_eq(s.add_columns(col(5, 699, Some(2.5))), Ok(()))
   assert_eq(s.add_columns(col(0, 0, Some(12.0))), Ok(()))
   assert_eq(s.add_columns(col(2, 3, None)), Ok(()))
-  assert_eq(s.columns().map(fn(c) { c.min }), [0, 2, 5])
+  assert_eq(s.sheet().columns().map(fn(c) { c.min }), [0, 2, 5])
   let cases : Array[(Int32, Double?)] = [
     (0, Some(12.0)),
     (1, None),
@@ -155,10 +155,10 @@ test "列の情報と幅" {
   ]
   for case in cases {
     let (c, want) = case
-    assert_eq(s.column_width(c), want)
+    assert_eq(s.sheet().column_width(c), want)
   }
-  s.set_default_col_width(Some(9.0))
-  assert_eq(s.column_width(1), Some(9.0))
+  s.sheet().set_default_col_width(Some(9.0))
+  assert_eq(s.sheet().column_width(1), Some(9.0))
   // 重なる列の情報と、逆向きの範囲は断る。
   assert_eq(s.add_columns(col(3, 6, None)), Err(OverlappingColumns(3, 6)))
   assert_true(s.add_columns(col(9, 8, None)) is Err(OutOfBounds(_)))
@@ -166,9 +166,9 @@ test "列の情報と幅" {
 
 ///|
 test "結合" {
-  let s = @core.Sheet::new("S")
-  assert_eq(s.add_merge(rng("A1:B2")), Ok(()))
-  assert_eq(s.add_merge(rng("D1:F1")), Ok(()))
+  let s = @core.SheetDraft::new("S")
+  assert_eq(s.sheet().add_merge(rng("A1:B2")), Ok(()))
+  assert_eq(s.sheet().add_merge(rng("D1:F1")), Ok(()))
   let cases : Array[(String, String?)] = [
     ("A1", Some("A1:B2")),
     ("B2", Some("A1:B2")),
@@ -177,34 +177,37 @@ test "結合" {
   ]
   for case in cases {
     let (a1, want) = case
-    assert_eq(s.merge_at(at(a1)).map(fn(r) { r.to_a1() }), want)
+    assert_eq(s.sheet().merge_at(at(a1)).map(fn(r) { r.to_a1() }), want)
   }
   assert_eq(
-    s.add_merge(rng("B2:C3")),
+    s.sheet().add_merge(rng("B2:C3")),
     Err(OverlappingMerge(rng("B2:C3"), rng("A1:B2"))),
   )
   // 1 セルの結合は受ける（ほかの道具が書くことがある）。
-  assert_eq(s.add_merge(rng("H8")), Ok(()))
-  s.remove_merge(rng("H8"))
-  s.remove_merge(rng("A1:B2"))
-  assert_eq(s.merges(), [rng("D1:F1")])
+  assert_eq(s.sheet().add_merge(rng("H8")), Ok(()))
+  s.sheet().remove_merge(rng("H8"))
+  s.sheet().remove_merge(rng("A1:B2"))
+  assert_eq(s.sheet().merges(), [rng("D1:F1")])
 }
 
 ///|
 test "固定とオートフィルター" {
-  let s = @core.Sheet::new("S")
-  assert_eq(s.set_freeze(Some({ rows: 3, cols: 2, })), Ok(()))
-  assert_eq(s.freeze(), Some({ rows: 3, cols: 2, }))
+  let s = @core.SheetDraft::new("S")
+  assert_eq(s.sheet().set_freeze(Some({ rows: 3, cols: 2, })), Ok(()))
+  assert_eq(s.sheet().freeze(), Some({ rows: 3, cols: 2, }))
   for bad in [(-1, 0), (0, -1), (0, 0)] {
     let (rows, cols) = bad
-    assert_true(s.set_freeze(Some({ rows, cols, })) is Err(_))
+    assert_true(s.sheet().set_freeze(Some({ rows, cols, })) is Err(_))
   }
-  assert_eq(s.freeze(), Some({ rows: 3, cols: 2, }))
+  assert_eq(s.sheet().freeze(), Some({ rows: 3, cols: 2, }))
   assert_eq(
     s.set_auto_filter(Some({ range: rng("A3:F100"), columns: [], })),
     Ok(()),
   )
-  assert_eq(s.auto_filter(), Some({ range: rng("A3:F100"), columns: [], }))
+  assert_eq(
+    s.sheet().auto_filter(),
+    Some({ range: rng("A3:F100"), columns: [], }),
+  )
   let bad : @core.Range = {
     start: { row: 0, col: 0, },
     end: { row: 0, col: -1, },
@@ -215,8 +218,11 @@ test "固定とオートフィルター" {
 ///|
 test "シートの名前" {
   let wb = @core.Workbook::new()
-  assert_eq(wb.add_sheet(@core.Sheet::new("Plan")), Ok(0))
-  assert_eq(wb.add_sheet(@core.Sheet::new("Data")), Ok(1))
+  let added = (name : String) => {
+    wb.add_sheet(@core.SheetDraft::new(name)).map(_ => wb.sheets().length() - 1)
+  }
+  assert_eq(added("Plan"), Ok(0))
+  assert_eq(added("Data"), Ok(1))
   let cases : Array[(String, Result[Int32, @core.ModelError])] = [
     ("plan", Err(DuplicateSheetName("plan"))),
     ("", Err(InvalidSheetName(""))),
@@ -228,19 +234,22 @@ test "シートの名前" {
   ]
   for case in cases {
     let (name, want) = case
-    assert_eq(wb.add_sheet(@core.Sheet::new(name)), want)
+    assert_eq(added(name), want)
   }
   assert_eq(wb.sheet("DATA").map(fn(s) { s.name() }), Some("Data"))
   assert_eq(wb.sheet_index("data"), Some(1))
-  assert_eq(wb.rename_sheet(1, "PLAN"), Err(DuplicateSheetName("PLAN")))
-  assert_eq(wb.rename_sheet(0, "PLAN"), Ok(())) // 自分の名前の大文字小文字だけ変えるのはよい
-  assert_eq(wb.rename_sheet(1, "Tasks"), Ok(()))
+  assert_eq(
+    wb.setup_writer().rename_sheet(1, "PLAN"),
+    Err(DuplicateSheetName("PLAN")),
+  )
+  assert_eq(wb.setup_writer().rename_sheet(0, "PLAN"), Ok(())) // 自分の名前の大文字小文字だけ変えるのはよい
+  assert_eq(wb.setup_writer().rename_sheet(1, "Tasks"), Ok(()))
   assert_eq(wb.sheets().map(fn(s) { s.name() }), [
     "PLAN",
     "Tasks",
     "x".repeat(31),
   ])
-  assert_true(wb.rename_sheet(9, "Z") is Err(OutOfBounds(_)))
+  assert_true(wb.setup_writer().rename_sheet(9, "Z") is Err(OutOfBounds(_)))
 }
 
 ///|
@@ -257,10 +266,10 @@ test "セルを書式で表示する" {
   st.cell_formats.push(
     @core.CellFormat::new(num_fmt_id=200, font_id=0, fill_id=0),
   ) // 3: 無い番号
-  let s = @core.Sheet::new("S")
-  let _ = wb.add_sheet(s)
+  let s = wb.add_sheet(@core.SheetDraft::new("S")).unwrap()
+  let w = wb.setup_writer()
   let put = fn(a1, v, style) {
-    let _ = s.set(at(a1), @core.Cell::new(v, style~))
+    let _ = w.set(s, at(a1), @core.Cell::new(v, style~))
   }
   put("A1", @core.Value::Number(45292.0), 1)
   put("A2", Number(1234567.0), 2)
@@ -290,16 +299,19 @@ test "セルを書式で表示する" {
 
 ///|
 test "1,200 行 × 700 列のシートを持つ" {
-  let s = @core.Sheet::new("Gantt")
+  let s = @core.SheetDraft::new("Gantt")
   for r in 0..<1200 {
     for c in 0..<700 {
       let _ = s.set({ row: r, col: c, }, @core.Cell::new(Empty, style=1))
     }
   }
-  assert_eq(s.cell_count(), 840000)
-  assert_eq(s.used_range().map(fn(r) { r.to_a1() }), Some("A1:ZX1200"))
-  assert_eq(s.get({ row: 1199, col: 699, }).map(fn(c) { c.style }), Some(1))
-  assert_eq(s.cells().count(), 840000)
+  assert_eq(s.sheet().cell_count(), 840000)
+  assert_eq(s.sheet().used_range().map(fn(r) { r.to_a1() }), Some("A1:ZX1200"))
+  assert_eq(
+    s.sheet().get({ row: 1199, col: 699, }).map(fn(c) { c.style }),
+    Some(1),
+  )
+  assert_eq(s.sheet().cells().count(), 840000)
 }
 
 ///|
@@ -313,10 +325,10 @@ test "1904 年基準でも経過時間はずらさない" {
   st.cell_formats.push(
     @core.CellFormat::new(num_fmt_id=14, font_id=0, fill_id=0),
   ) // 2: m/d/yyyy
-  let s = @core.Sheet::new("S")
-  let _ = wb.add_sheet(s)
-  let _ = s.set(at("A1"), @core.Cell::new(Number(1.5), style=1))
-  let _ = s.set(at("A2"), @core.Cell::new(Number(0.0), style=2))
+  let s = wb.add_sheet(@core.SheetDraft::new("S")).unwrap()
+  let w = wb.setup_writer()
+  let _ = w.set(s, at("A1"), @core.Cell::new(Number(1.5), style=1))
+  let _ = w.set(s, at("A2"), @core.Cell::new(Number(0.0), style=2))
   let cases = [("A1", "36:00:00"), ("A2", "1/1/1904")]
   for case in cases {
     let (a1, want) = case
@@ -349,8 +361,8 @@ test "東アジアの組み込みの番号は未対応として返す" {
 ///|
 test "名前の定義" {
   let wb = @core.Workbook::new()
-  let _ = wb.add_sheet(@core.Sheet::new("A"))
-  let _ = wb.add_sheet(@core.Sheet::new("B"))
+  let _ = wb.add_sheet(@core.SheetDraft::new("A"))
+  let _ = wb.add_sheet(@core.SheetDraft::new("B"))
   let name = fn(n : String, scope : Int32?) -> @core.DefinedName {
     { name: n, local_sheet: scope, formula: "A!$A$1", hidden: false, }
   }
@@ -371,7 +383,7 @@ test "名前の定義" {
 
 ///|
 test "条件付き書式と入力規則の範囲を確かめる" {
-  let s = @core.Sheet::new("S")
+  let s = @core.SheetDraft::new("S")
   let bad : @core.Range = {
     start: { row: 0, col: 0, },
     end: { row: @core.MAX_ROWS, col: 0, },
@@ -383,9 +395,11 @@ test "条件付き書式と入力規則の範囲を確かめる" {
   ]
   for case in cases {
     let (ranges, want) = case
-    assert_eq(s.add_conditional_format({ ranges, rules: [], }), want)
+    assert_eq(s.sheet().add_conditional_format({ ranges, rules: [], }), want)
     assert_eq(
-      s.add_validation({
+      s
+      .sheet()
+      .add_validation({
         ranges,
         kind: AnyValue,
         allow_blank: true,
@@ -399,13 +413,13 @@ test "条件付き書式と入力規則の範囲を確かめる" {
       want,
     )
   }
-  assert_eq(s.conditional_formats().length(), 1)
-  assert_eq(s.validations().length(), 1)
+  assert_eq(s.sheet().conditional_formats().length(), 1)
+  assert_eq(s.sheet().validations().length(), 1)
 }
 
 ///|
 test "式を種類と一緒に持つ" {
-  let s = @core.Sheet::new("S")
+  let s = @core.SheetDraft::new("S")
   let cases : Array[(String, @core.Formula)] = [
     ("A1", @core.Formula::normal("B1+1")),
     ("C1", { text: "TRANSPOSE(A1:A3)", kind: Array(rng("C1:E1")), }),
@@ -413,7 +427,7 @@ test "式を種類と一緒に持つ" {
   for case in cases {
     let (a1, f) = case
     let _ = s.set(at(a1), @core.Cell::new(Number(1.0), formula=f))
-    assert_eq(s.get(at(a1)).map(fn(c) { c.formula }), Some(Some(f)))
+    assert_eq(s.sheet().get(at(a1)).map(fn(c) { c.formula }), Some(Some(f)))
   }
 }
 
@@ -501,22 +515,27 @@ test "Sheet::set_column_width: 掛かる列の情報を分けて幅だけを替�
     ),
   ]
   for c in cases {
-    let s = @core.Sheet::new("S")
+    let s = @core.SheetDraft::new("S")
     s.add_columns(col(1, 3, Some(10.0), Some(1))).unwrap()
     s.add_columns(col(5, 5, Some(8.0), None)).unwrap()
-    s.set_column_width(c.1, c.2, c.3).unwrap()
-    assert_eq(s.columns(), c.4, msg=c.0)
+    s.sheet().set_column_width(c.1, c.2, c.3).unwrap()
+    assert_eq(s.sheet().columns(), c.4, msg=c.0)
   }
-  assert_true(@core.Sheet::new("S").set_column_width(3, 2, Some(1.0)) is Err(_))
   assert_true(
-    @core.Sheet::new("S").set_column_width(0, @core.MAX_COLS, Some(1.0))
+    @core.SheetDraft::new("S").sheet().set_column_width(3, 2, Some(1.0))
+    is Err(_),
+  )
+  assert_true(
+    @core.SheetDraft::new("S")
+    .sheet()
+    .set_column_width(0, @core.MAX_COLS, Some(1.0))
     is Err(_),
   )
 }
 
 ///|
 test "Sheet::set_row_height: 高さだけを替え、既定だけになった行は情報を持たない" {
-  let s = @core.Sheet::new("S")
+  let s = @core.SheetDraft::new("S")
   s
   .set_row_info(
     1,
@@ -541,18 +560,22 @@ test "Sheet::set_row_height: 高さだけを替え、既定だけになった行
     }),
   )
   .unwrap()
-  s.set_row_height(0, 3, Some(Custom(30.0))).unwrap()
-  assert_eq(s.rows_with_info().map(p => (p.0, p.1.height, p.1.hidden)), [
-    (0, Some(Custom(30.0)), false),
-    (1, Some(Custom(30.0)), true),
-    (2, Some(Custom(30.0)), false),
-    (3, Some(Custom(30.0)), false),
-  ])
-  s.set_row_height(0, 3, None).unwrap()
-  assert_eq(s.rows_with_info().map(p => (p.0, p.1.height, p.1.hidden)), [
-    (1, None, true),
-  ])
-  assert_true(s.set_row_height(2, 1, None) is Err(_))
+  s.sheet().set_row_height(0, 3, Some(Custom(30.0))).unwrap()
+  assert_eq(
+    s.sheet().rows_with_info().map(p => (p.0, p.1.height, p.1.hidden)),
+    [
+      (0, Some(Custom(30.0)), false),
+      (1, Some(Custom(30.0)), true),
+      (2, Some(Custom(30.0)), false),
+      (3, Some(Custom(30.0)), false),
+    ],
+  )
+  s.sheet().set_row_height(0, 3, None).unwrap()
+  assert_eq(
+    s.sheet().rows_with_info().map(p => (p.0, p.1.height, p.1.hidden)),
+    [(1, None, true)],
+  )
+  assert_true(s.sheet().set_row_height(2, 1, None) is Err(_))
 }
 
 ///|

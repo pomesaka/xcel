@@ -1,6 +1,6 @@
 ///|
-/// 範囲の移動で消えたものと、移動で変わったものの前と後。DeletedLines の写しで、Workbook::move_with_undo が作り、
-/// Workbook::undo_move が逆向きの移動の後に書き戻す。
+/// 範囲の移動で消えたものと、移動で変わったものの前と後。DeletedLines の写しで、CellWriter::move_with_undo が作り、
+/// CellWriter::undo_move が逆向きの移動の後に書き戻す。
 /// 書き戻すのは、今も移動の直後の形のままの部分だけにする（移動の後にほかで変えたものを上書きしない）。
 /// セルの値と普通の式のうち、移動が変えたものは、ここでは戻さない（サーバーが POST /api/move の restore で戻す）。
 /// ここが戻すのは、restore の形で書けないもの（結合、条件付き書式、入力規則、定義された名前、配列数式）と、
@@ -57,13 +57,14 @@ pub fn RangeMove::reverse(self : RangeMove) -> RangeMove {
 ///|
 /// 範囲を動かし（apply_move）、元に戻すための控えも返す。断るときは apply_move と同じで、ブックを変えない。
 /// reach は apply_move に渡す。
-pub fn Workbook::move_with_undo(
-  self : Workbook,
+pub fn CellWriter::move_with_undo(
+  self : CellWriter,
   mv : RangeMove,
   rewrite : MoveRewrite,
   reach~ : MoveReach = Everywhere,
 ) -> Result[(MoveReport, MovedRange), ModelError] {
   self
+  .live()
   .move_with_undo_report(mv, rewrite.rewrites(), reach)
   .map(p => (p.0.move_report(), p.1))
 }
@@ -131,8 +132,8 @@ fn Workbook::move_with_undo_report(
 
 ///|
 /// 範囲の移動を元に戻す（Workbook::undo の今の報告の形）。rewrite は逆向きの移動の式の書き換え。
-pub fn Workbook::undo_move(
-  self : Workbook,
+pub fn CellWriter::undo_move(
+  self : CellWriter,
   m : MovedRange,
   rewrite : MoveRewrite,
   reach~ : MoveReach = Everywhere,

@@ -129,7 +129,7 @@ pub fn SheetSpan::after_delete(
 }
 
 ///|
-/// シートの名前の変更か削除に合わせて式の綴りを書き換える関数（@core.Workbook::apply_sheet_edit に渡す）。
+/// シートの名前の変更か削除に合わせて式の綴りを書き換える関数（@core.CellWriter::apply_sheet_edit に渡す）。
 /// 指す先の変わらない式は元の綴りのまま返す（綴りを作り直すと、空白や `_xlfn.` が変わるため）。読めない式は None。
 /// sheets は編集の前のブックのシートの並び（Expr::rename_sheet）。
 /// 行の編集と同じ形の関数にするため drow と dcol を受けるが、シートの編集では相対の参照を動かさないので使わない。
@@ -167,7 +167,7 @@ pub fn refers_to_sheet(text : String, name : String) -> Bool {
 }
 
 ///|
-/// シートの編集で式を書き換える関数。Workbook::apply_sheet_edit に渡すのはこれだけにする
+/// シートの編集で式を書き換える関数。CellWriter::apply_sheet_edit に渡すのはこれだけにする
 /// （編集と書き換えの組み合わせを呼ぶ側ごとに作ると、モデルと保存の当て直しが食い違うため）。
 /// sheets は編集を当てる前のブックのシートの並び（3D 参照の端を寄せるのに使う）。
 /// シートの追加はブックの末尾に足すので、3D 参照の間に入らず、式を変えない。

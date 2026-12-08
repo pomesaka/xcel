@@ -207,11 +207,16 @@ test "規則を priority の順に当て、書式を重ねる" {
   ]
   for case in cases {
     let (cfs, want_matched, want_fill, want_bold) = case
-    let s = @core.Sheet::new("S")
+    let s = @core.SheetDraft::new("S")
     for cf in cfs {
-      add_cf(s, cf)
+      add_cf(s.sheet(), cf)
     }
-    let out = @core.CfPlan::new(s).evaluate(s, dxfs, cref("B2"), fake([]))
+    let out = @core.CfPlan::new(s.sheet()).evaluate(
+      s.sheet(),
+      dxfs,
+      cref("B2"),
+      fake([]),
+    )
     assert_eq(out.matched, want_matched)
     assert_eq(out.format.fill, want_fill.map(fn(c) { Solid(Rgb(c)) }))
     assert_eq(out.format.bold, want_bold)
@@ -221,8 +226,8 @@ test "規則を priority の順に当て、書式を重ねる" {
 
 ///|
 test "評価できなかった規則を当たらなかった規則と分ける" {
-  let s = @core.Sheet::new("S")
-  add_cf(s, {
+  let s = @core.SheetDraft::new("S")
+  add_cf(s.sheet(), {
     ranges: [rng("A1:C3")],
     rules: [
       rule(Expression("X"), 1, Some(0)),
@@ -231,7 +236,12 @@ test "評価できなかった規則を当たらなかった規則と分ける" 
       rule(CellIs(Op(Eq, "X")), 4, Some(0)),
     ],
   })
-  let out = @core.CfPlan::new(s).evaluate(s, dxfs, cref("A1"), fake([]))
+  let out = @core.CfPlan::new(s.sheet()).evaluate(
+    s.sheet(),
+    dxfs,
+    cref("A1"),
+    fake([]),
+  )
   assert_eq(out.matched, [3])
   assert_eq(out.failures, [
     { priority: 1, reason: "未実装の関数", },
@@ -244,15 +254,15 @@ test "評価できなかった規則を当たらなかった規則と分ける" 
 ///|
 /// 基準は範囲の並びの左上（行が最も上の範囲。ここでは 2 つ目の F1）。sqref に書いた順の最初の範囲ではない
 test "式は規則の範囲の並びの左上を基準にして評価する" {
-  let s = @core.Sheet::new("S")
-  add_cf(s, {
+  let s = @core.SheetDraft::new("S")
+  add_cf(s.sheet(), {
     ranges: [rng("C3:D4"), rng("F1")],
     rules: [rule(Expression("TRUE"), 1, Some(0))],
   })
   let calls = []
-  let plan = @core.CfPlan::new(s)
+  let plan = @core.CfPlan::new(s.sheet())
   for a1 in ["C3", "D4", "F1", "E1"] {
-    let _ = plan.evaluate(s, dxfs, cref(a1), fake(calls))
+    let _ = plan.evaluate(s.sheet(), dxfs, cref(a1), fake(calls))
   }
   assert_eq(calls, [
     ("TRUE", "F1", "C3"),
@@ -281,23 +291,31 @@ test "cellIs でセルの値を比べる" {
   ]
   for case in cases {
     let (v, cmp, want) = case
-    let s = @core.Sheet::new("S")
+    let s = @core.SheetDraft::new("S")
     let _ = s.set(cref("A1"), @core.Cell::new(v))
-    add_cf(s, { ranges: [rng("A1")], rules: [rule(CellIs(cmp), 1, Some(0))], })
-    let out = @core.CfPlan::new(s).evaluate(s, dxfs, cref("A1"), fake([]))
+    add_cf(s.sheet(), {
+      ranges: [rng("A1")],
+      rules: [rule(CellIs(cmp), 1, Some(0))],
+    })
+    let out = @core.CfPlan::new(s.sheet()).evaluate(
+      s.sheet(),
+      dxfs,
+      cref("A1"),
+      fake([]),
+    )
     assert_eq((v, cmp, out.matched.length() == 1), (v, cmp, want))
   }
 }
 
 ///|
 test "棒は、問いの範囲と規則の範囲の重なりだけから作る" {
-  let s = @core.Sheet::new("S")
-  add_cf(s, {
+  let s = @core.SheetDraft::new("S")
+  add_cf(s.sheet(), {
     ranges: [rng("B1:F1"), rng("B3:F3")],
     rules: [rule(Expression("dx<3"), 1, Some(0))],
   })
   // 規則の範囲の右の端まで塗る棒
-  add_cf(s, {
+  add_cf(s.sheet(), {
     ranges: [rng("H5:I5")],
     rules: [rule(Expression("TRUE"), 2, Some(0))],
   })
@@ -312,9 +330,14 @@ test "棒は、問いの範囲と規則の範囲の重なりだけから作る" 
     ("J1:K9", []),
   ]
   for c in cases {
-    let report = @core.cf_bars(s, styles_with_dxfs(), rng(c.0), fake([]), ctx, _ => {
-      None
-    })
+    let report = @core.cf_bars(
+      s.sheet(),
+      styles_with_dxfs(),
+      rng(c.0),
+      fake([]),
+      ctx,
+      _ => None,
+    )
     assert_eq(
       report.bars.map(b => (b.row, b.from.to_a1(), b.to.to_a1())),
       c.1,
@@ -325,14 +348,14 @@ test "棒は、問いの範囲と規則の範囲の重なりだけから作る" 
 
 ///|
 test "棒を作る範囲は、規則の範囲の並びの順によらず全部を囲む" {
-  let s = @core.Sheet::new("S")
+  let s = @core.SheetDraft::new("S")
   // 後に書いた範囲が前の範囲より上で左にある
-  add_cf(s, {
+  add_cf(s.sheet(), {
     ranges: [rng("D5:E5"), rng("B2:C2")],
     rules: [rule(Expression("TRUE"), 1, Some(0))],
   })
   let report = @core.cf_bars(
-    s,
+    s.sheet(),
     styles_with_dxfs(),
     rng("A1:F6"),
     fake([]),
@@ -347,16 +370,16 @@ test "棒を作る範囲は、規則の範囲の並びの順によらず全部�
 
 ///|
 test "塗りを行ごとの棒にまとめる" {
-  let s = @core.Sheet::new("S")
+  let s = @core.SheetDraft::new("S")
   // B〜D 列（基準 B からのずれ 0〜2）は赤、E〜F 列は緑、G 列は塗らない。行 2 は規則の外。
-  add_cf(s, {
+  add_cf(s.sheet(), {
     ranges: [rng("B1:F1"), rng("B3:F3")],
     rules: [
       rule(Expression("dx<3"), 1, Some(0), stop=true),
       rule(Expression("dx>=3"), 2, Some(1)),
     ],
   })
-  add_cf(s, {
+  add_cf(s.sheet(), {
     ranges: [rng("H1")],
     rules: [rule(Unsupported("iconSet"), 3, None)],
   })
@@ -368,7 +391,7 @@ test "塗りを行ごとの棒にまとめる" {
     }
   }
   let report = @core.cf_bars(
-    s,
+    s.sheet(),
     styles_with_dxfs(),
     rng("A1:H3"),
     fake([]),
@@ -457,13 +480,13 @@ test "帯にまとめるのは、規則の掛かる全部の行で同じ並び�
 
 ///|
 test "棒が範囲の右端まで続く" {
-  let s = @core.Sheet::new("S")
-  add_cf(s, {
+  let s = @core.SheetDraft::new("S")
+  add_cf(s.sheet(), {
     ranges: [rng("A1:C1")],
     rules: [rule(Expression("TRUE"), 1, Some(0))],
   })
   let report = @core.cf_bars(
-    s,
+    s.sheet(),
     styles_with_dxfs(),
     rng("B1:C1"),
     fake([]),
@@ -489,7 +512,7 @@ fn add_cf(s : @core.Sheet, cf : @core.ConditionalFormat) -> Unit {
 
 ///|
 test "duplicateValues と uniqueValues" {
-  let s = @core.Sheet::new("S")
+  let s = @core.SheetDraft::new("S")
   let cells : Array[(String, @core.Value)] = [
     ("A1", Text("a")),
     ("A2", Text("A")), // 大文字と小文字は区別しない
@@ -511,15 +534,17 @@ test "duplicateValues と uniqueValues" {
     @core.Range::parse("C1").unwrap(),
   ]
   s
+  .sheet()
   .add_conditional_format({
     ranges,
     rules: [rule(DuplicateValues, 1, Some(0))],
   })
   .unwrap()
   s
+  .sheet()
   .add_conditional_format({ ranges, rules: [rule(UniqueValues, 2, Some(1))], })
   .unwrap()
-  let plan = @core.CfPlan::new(s)
+  let plan = @core.CfPlan::new(s.sheet())
   // (セル, 当たった priority)
   let want : Array[(String, Array[Int32])] = [
     ("A1", [1]),
@@ -531,7 +556,7 @@ test "duplicateValues と uniqueValues" {
     ("C1", [1]),
   ]
   for w in want {
-    let out = plan.evaluate(s, dxfs, cref(w.0), fake([]))
+    let out = plan.evaluate(s.sheet(), dxfs, cref(w.0), fake([]))
     assert_eq((w.0, out.matched), w)
   }
 }

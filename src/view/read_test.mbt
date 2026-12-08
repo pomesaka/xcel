@@ -23,7 +23,7 @@ fn plain_source(
 ///|
 fn small_book() -> @core.Workbook {
   let wb = @core.Workbook::new()
-  let s = @core.Sheet::new("S")
+  let s = @core.SheetDraft::new("S")
   s.set(@core.CellRef::parse("A1").unwrap(), @core.Cell::new(Number(1.0)))
   |> ignore
   s.set(
@@ -203,14 +203,21 @@ test "read の notes は、範囲の中のメモだけを並べ、範囲が無�
   let wb = small_book()
   let s = wb.sheet("S").unwrap()
   let memo : @core.Note = Memo({ author: "x", at: None, text: "n", })
-  s
+  wb
+  .setup_writer()
   .set(
+    s,
     @core.CellRef::parse("A1").unwrap(),
     @core.Cell::new(Number(1.0), note=memo),
   )
   .unwrap()
-  s
-  .set(@core.CellRef::parse("F9").unwrap(), @core.Cell::new(Empty, note=memo))
+  wb
+  .setup_writer()
+  .set(
+    s,
+    @core.CellRef::parse("F9").unwrap(),
+    @core.Cell::new(Empty, note=memo),
+  )
   .unwrap()
   let refs = (range : @core.Range?) => {
     let j = @view.answer(

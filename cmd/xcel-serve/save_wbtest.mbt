@@ -132,18 +132,10 @@ test "save: 書いたセルと下流だけが変わり、保存しても版と�
 
 ///|
 test "save: 保存できないブックは 409 で断る" {
+  // ファイルから開いていないブック（--demo）は保存できない。記録の無いシートの追加で断る道は、xlsx の sheets_test が確かめる
+  // （Calc を作った後のブックには、記録の無いシートを足せない）
   let demo = write_state()
   assert_true(save_bytes(demo) is Err({ status: 409, .. }))
-  // Book::save が書けない変更（シートを足す）
-  let (s, _) = file_state(calc_rows("Z9+1"))
-  s.book.add_sheet(@core.Sheet::new("Added")) |> ignore
-  match save_bytes(s) {
-    Err(r) => {
-      assert_eq(r.status, 409)
-      assert_true(r.message.contains("sheets"), msg=r.message)
-    }
-    Ok(_) => fail("保存できてしまった")
-  }
 }
 
 ///|
@@ -389,8 +381,8 @@ async test "save: saved_version は保存が通ったときだけ今の版にな
     versions(),
     (Json::number(1.0), Json::number(1.0), Json::number(1.0)),
   )
-  // 保存できない変更（シートを足す）で断られたら、saved_version は変えない
-  s.book.add_sheet(@core.Sheet::new("Added")) |> ignore
+  // 保存できない変更（シートを隠す）で断られたら、saved_version は変えない
+  s.book.sheet("S").unwrap().set_visibility(Hidden)
   assert_eq(save_reply(s, e, hub).0, 409)
   assert_eq(e.version.saved, 1)
 }

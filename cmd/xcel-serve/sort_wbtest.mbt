@@ -4,7 +4,7 @@
 fn sort_state() -> State {
   let wb = @core.Workbook::new()
   let at = (a : String) => @core.CellRef::parse(a).unwrap()
-  let d = @core.Sheet::new("Data")
+  let d = @core.SheetDraft::new("Data")
   let rows : Array[(String, Double)] = [("c", 3.0), ("a", 1.0), ("b", 2.0)]
   d.set(at("A1"), @core.Cell::new(Text("name"))) |> ignore
   d.set(at("B1"), @core.Cell::new(Text("score"))) |> ignore
@@ -20,7 +20,7 @@ fn sort_state() -> State {
   }
   d.set(at("E1"), @core.Cell::new(Empty, formula=@core.Formula::normal("B3")))
   |> ignore
-  let t = @core.Sheet::new("Top")
+  let t = @core.SheetDraft::new("Top")
   t.set(at("A1"), @core.Cell::new(Number(2.0))) |> ignore
   t.set(at("A2"), @core.Cell::new(Number(1.0))) |> ignore
   t.set(at("B2"), @core.Cell::new(Empty, formula=@core.Formula::normal("A1+0")))

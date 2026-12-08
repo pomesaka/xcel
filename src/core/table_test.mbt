@@ -17,8 +17,8 @@ fn table_of(name : String, a1 : String, cols : Array[String]) -> @core.Table {
 ///|
 fn table_book() -> @core.Workbook {
   let wb = @core.Workbook::new()
-  wb.add_sheet(@core.Sheet::new("S")).unwrap() |> ignore
-  wb.add_sheet(@core.Sheet::new("T")).unwrap() |> ignore
+  wb.add_sheet(@core.SheetDraft::new("S")).unwrap() |> ignore
+  wb.add_sheet(@core.SheetDraft::new("T")).unwrap() |> ignore
   wb
   .add_defined_name({
     name: "Rate",
@@ -338,7 +338,7 @@ test "Table::after_edit: 帯の編集は表のセルを動かすなら断る。�
 /// シート S に表 T（B2:D5、見出し a b c）を置いたブック。
 fn sheet_with_table() -> @core.Workbook {
   let wb = @core.Workbook::new()
-  let s = @core.Sheet::new("S")
+  let s = @core.SheetDraft::new("S")
   for i, n in ["a", "b", "c"] {
     s.set({ row: 1, col: 1 + i, }, @core.Cell::new(Text(n))).unwrap()
     for r in 2..<=4 {
@@ -356,9 +356,10 @@ fn sheet_with_table() -> @core.Workbook {
 }
 
 ///|
-test "Workbook::apply_line_edit: 表の中に足した列は見出しのセルに名前を書き、断る編集はブックを変えない" {
+test "CellWriter::apply_line_edit: 表の中に足した列は見出しのセルに名前を書き、断る編集はブックを変えない" {
   let wb = sheet_with_table()
   wb
+  .setup_writer()
   .apply_line_edit(
     "S",
     Insert(axis=Cols, at=2, count=1, across=Whole),
@@ -374,11 +375,13 @@ test "Workbook::apply_line_edit: 表の中に足した列は見出しのセル�
   // 見出しの行の削除は断り、表もセルも変えない
   let wb = sheet_with_table()
   let before = sheet_view(wb.sheet("S").unwrap())
-  let refused = wb.apply_line_edit(
-    "S",
-    Delete(axis=Rows, at=1, count=1, across=Whole),
-    keep_formulas,
-  )
+  let refused = wb
+    .setup_writer()
+    .apply_line_edit(
+      "S",
+      Delete(axis=Rows, at=1, count=1, across=Whole),
+      keep_formulas,
+    )
   assert_true(refused is Err(InvalidTable("T", _)))
   assert_eq(sheet_view(wb.sheet("S").unwrap()), before)
 }
@@ -395,8 +398,11 @@ test "表の列と行の削除を元に戻すと、表の範囲、列、見出�
   for e in cases {
     let wb = sheet_with_table()
     let before = sheet_view(wb.sheet("S").unwrap())
-    let (_, d) = wb.delete_lines("S", e, keep_formulas).unwrap()
-    let (_, skipped) = wb.undo_delete(d.unwrap(), keep_formulas).unwrap()
+    let (_, d) = wb.setup_writer().delete_lines("S", e, keep_formulas).unwrap()
+    let (_, skipped) = wb
+      .setup_writer()
+      .undo_delete(d.unwrap(), keep_formulas)
+      .unwrap()
     assert_eq(skipped, [], msg=@debug.to_string(e))
     assert_eq(
       sheet_view(wb.sheet("S").unwrap()),
@@ -577,12 +583,12 @@ fn tagging_rewrite() -> @core.ColumnRewrite {
 ///|
 fn rename_book(name_formula~ : String = "x") -> @core.Workbook {
   let wb = sheet_with_table()
-  wb.add_sheet(@core.Sheet::new("U")).unwrap() |> ignore
+  wb.add_sheet(@core.SheetDraft::new("U")).unwrap() |> ignore
   let f = (sheet : String, a1 : String, text : String) => {
     wb
-    .sheet(sheet)
-    .unwrap()
+    .setup_writer()
     .set(
+      wb.sheet(sheet).unwrap(),
       @core.CellRef::parse(a1).unwrap(),
       @core.Cell::new(Empty, formula=@core.Formula::normal(text)),
     )
@@ -606,7 +612,10 @@ fn rename_book(name_formula~ : String = "x") -> @core.Workbook {
 ///|
 test "Workbook::rename_table_column: 式を場所で選んだ書き換えで書き、列の名前と見出しのセルを変える" {
   let wb = rename_book()
-  let got = wb.rename_table_column("t", "B", "Qty", tagging_rewrite()).unwrap()
+  let got = wb
+    .setup_writer()
+    .rename_table_column("t", "B", "Qty", tagging_rewrite())
+    .unwrap()
   let text = (sheet : String, a1 : String) => {
     wb.sheet(sheet).unwrap().get(@core.CellRef::parse(a1).unwrap()).unwrap().formula.unwrap().text
   }
@@ -619,7 +628,10 @@ test "Workbook::rename_table_column: 式を場所で選んだ書き換えで書�
   assert_eq(s.tables()[0].columns.map(c => c.name), ["a", "Qty", "c"])
   assert_eq(s.get({ row: 1, col: 2, }).map(c => c.value), Some(Text("Qty")))
   // 大文字と小文字だけの変更も変える
-  wb.rename_table_column("T", "qty", "QTY", tagging_rewrite()).unwrap()
+  wb
+  .setup_writer()
+  .rename_table_column("T", "qty", "QTY", tagging_rewrite())
+  .unwrap()
   |> ignore
   assert_eq(s.tables()[0].columns[1].name, "QTY")
   assert_eq(s.get({ row: 1, col: 2, }).map(c => c.value), Some(Text("QTY")))
@@ -639,7 +651,9 @@ test "Workbook::rename_table_column: 断るときはブックを変えない" {
     let wb = rename_book(name_formula=c.4)
     let before = sheet_view(wb.sheet("S").unwrap())
     let tables = wb.sheet("S").unwrap().tables()
-    let got = wb.rename_table_column(c.1, c.2, c.3, tagging_rewrite())
+    let got = wb
+      .setup_writer()
+      .rename_table_column(c.1, c.2, c.3, tagging_rewrite())
     assert_true(got is Err(InvalidTable(_, _)), msg=c.0)
     assert_eq(sheet_view(wb.sheet("S").unwrap()), before, msg=c.0)
     assert_eq(wb.sheet("S").unwrap().tables(), tables, msg=c.0)

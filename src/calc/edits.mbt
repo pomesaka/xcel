@@ -36,7 +36,7 @@ pub fn Calc::edit_lines(
 }
 
 ///|
-/// 行か列の削除を元に戻す（Workbook::undo_delete）。返すのは、計算し直した結果と、書き戻さなかった部分
+/// 行か列の削除を元に戻す（CellWriter::undo_delete）。返すのは、計算し直した結果と、書き戻さなかった部分
 /// （削除の後にほかで変わったもの）。削除の後に番地のずれる編集があったら呼ばない（呼ぶ側が版で止める）。
 pub fn Calc::undo_delete(
   self : Calc,

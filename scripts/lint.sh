@@ -133,47 +133,6 @@ sample_argc() {
   sample argc excepted src/formula/args.mbt 'fn check_argc(args : Array[Expr], min : Int32, max : Int32) -> Unit raise Fail {'
 }
 
-# ブックの中身を変える口は Calc（src/calc）を通す。Workbook と Sheet の口を cmd と web から直に呼ぶと、依存の逆引きが
-# 古くなり、下流のセルが再計算されない。Calc の同じ名前の口（calc.undo_move、Calc::undo_move）と、コメントの自前の口
-# （comments.…）は除く。demo.mbt と calc-bench は、Calc を作る前にブックを組み立てるので、ファイルごと除く。
-# 止めるのは、セルか式を変える口のうち、名前で見分けられるもの（下の一覧）。. で呼んでも、@core.Workbook::… と修飾しても止める。
-# 名前が Map と同じ Sheet::set と Sheet::remove は、行の検査では受け手の型が分からないので、修飾した呼び方と、set を字面で組む
-# 呼び方（CellRef の字面、Cell::…、….blank(…)）だけを止める。sheet.set(at, cell) と sheet.remove(at) は止まらない。
-# 書式、結合、大きさ、入力規則と条件付き書式の口（set_style、add_merge など）と、シートを足す口は止めない。
-# filter_hidden_rows は問い合わせで、隠れの計算は Calc::set_auto_filter が持つので、ここには入れない
-rule_calc_direct() {
-  rule 'ブックのセルと式は Calc の口（set_cell、edit_lines、undo_delete、move_range、undo_move、sort_rows）で変える。Workbook と Sheet の書き込みの口を直に呼ばない' \
-    '(^|[^A-Za-z_])(calc\.|Calc::)(undo_move|undo_delete)\($|(^|[^A-Za-z_])comments\.(undo_delete|delete_lines|undo_move)\($|^cmd/xcel-serve/demo\.mbt:|^cmd/calc-bench/main\.mbt:' \
-    -o -e '[A-Za-z_.@:]*(\.|::)(apply_line_edit|delete_lines|move_with_undo|undo_move|undo_delete|apply_row_order|fill_calculated_rows|rename_table_column|write_table_header|rewrite_formulas)\(' \
-    -e 'Sheet::(set|remove)\(' -e '\.set\(\{ ?row:' -e '\.set\([a-z_.]+, (@core\.)?Cell::' -e '\.set\([a-z_.]+, [a-z_.]+\.blank\(' \
-    cmd web
-}
-sample_calc_direct() {
-  sample calc_direct bad cmd/xcel-serve/x.mbt '  state.book.apply_line_edit(name, edit, rw)'
-  sample calc_direct bad cmd/xcel-serve/x.mbt '  book.move_with_undo(mv, rw)'
-  sample calc_direct bad web/x.mbt '  book.undo_move(m)'
-  sample calc_direct bad cmd/xcel-serve/x.mbt '  @core.Workbook::undo_move(book, m)'
-  sample calc_direct bad cmd/xcel-serve/x.mbt '  recalc.undo_move(m)'
-  sample calc_direct bad cmd/xcel-serve/x.mbt '  book.fill_calculated_rows(name)'
-  sample calc_direct bad cmd/xcel-serve/x.mbt '  book.rename_table_column(t, a, b)'
-  sample calc_direct bad cmd/xcel-serve/x.mbt '  sheet.write_table_header(t)'
-  sample calc_direct bad cmd/xcel-serve/x.mbt '  sheet.rewrite_formulas(f)'
-  sample calc_direct bad cmd/xcel-serve/x.mbt '  sheet.set({ row: 0, col: 0 }, cell)'
-  sample calc_direct bad cmd/xcel-serve/x.mbt '  sheet.set(at, @core.Cell::new(v))'
-  sample calc_direct bad cmd/xcel-serve/x.mbt '  sheet.set(at, sheet.blank(style))'
-  sample calc_direct bad cmd/xcel-serve/x.mbt '  @core.Sheet::set(sheet, at, cell)'
-  sample calc_direct bad cmd/xcel-serve/x.mbt '  @core.Sheet::remove(sheet, at)'
-  sample calc_direct excepted cmd/xcel-serve/x.mbt '  state.calc.undo_delete(d.lines)'
-  sample calc_direct excepted cmd/xcel-serve/x.mbt '  @calc.Calc::undo_move(calc, m)'
-  sample calc_direct excepted cmd/xcel-serve/x.mbt '  comments.delete_lines(name, req.edit)'
-  sample calc_direct excepted cmd/xcel-serve/x.mbt '  Some(comments.undo_delete(d.comments, req.edit))'
-  sample calc_direct excepted cmd/xcel-serve/x.mbt '  comments.undo_move(m.comments)'
-  sample calc_direct excepted cmd/calc-bench/main.mbt '    sheet.set({ row: r, col: c, }, cell).unwrap()'
-  sample calc_direct excepted cmd/xcel-serve/demo.mbt '  s.set({ row: r, col: c, }, @core.Cell::new(v, style~))'
-  sample calc_direct good cmd/xcel-serve/x.mbt '  seen.set(at, true)'
-  sample calc_direct good cmd/xcel-serve/x.mbt '  let hidden = book.filter_hidden_rows(name)'
-}
-
 # セルの位置の順（行が先、同じ行なら列）は、CellRef の Compare（#derive。欄の順が row、col）で決める。行と列を手で
 # 比べて並べると、同じ決まりが散らばり、片方だけ列を先にしても型検査は通る。拾うのは並べ替えの形だけで、範囲の向きを
 # 確かめる start.row > end.row や、(at.row, at.col) を Map のキーにする形は拾わない。
@@ -215,23 +174,6 @@ sample_cell_order() {
   sample cell_order good src/core/x.mbt '        let rows = a.start.row == b.start.row && a.end.row == b.end.row'
 }
 
-# 行と列の隠れは Calc::set_hidden だけを通す。Sheet の口を直に呼ぶと、SUBTOTAL と AGGREGATE が古い値のまま残る。
-# オートフィルターも Calc::set_auto_filter だけを通す（フィルターの範囲で、隠れた行の数え方が変わる）
-rule_hidden() {
-  rule '行と列の隠れとオートフィルターは Calc::set_hidden と Calc::set_auto_filter を通す（Sheet の口を直に呼んでいる）' \
-    '(^|[^A-Za-z_])(calc\.|Calc::)set_auto_filter\($' \
-    -o -e '[A-Za-z_.@:]*(\.|::)(set_row_hidden|set_column_hidden|set_auto_filter)\(' cmd web
-}
-sample_hidden() {
-  sample hidden bad cmd/xcel-serve/x.mbt '  sheet.set_row_hidden(1, 2, true)'
-  sample hidden bad web/x.mbt '  sheet.set_auto_filter(f)'
-  sample hidden bad cmd/xcel-serve/x.mbt '  @core.Sheet::set_row_hidden(sheet, 1, 2, true)'
-  sample hidden bad cmd/xcel-serve/x.mbt '  recalc.set_auto_filter(name, f)'
-  sample hidden bad cmd/xcel-serve/x.mbt '  state.calc.set_auto_filter(name, f); sheet.set_row_hidden(1, 2, true)'
-  sample hidden excepted cmd/xcel-serve/x.mbt '  state.calc.set_auto_filter(name, f)'
-  sample hidden excepted cmd/xcel-serve/x.mbt '  @calc.Calc::set_auto_filter(calc, name, f)'
-}
-
 # SSE の event の名前と文は SseEvent（src/view/route.mbt）が持ち、SseEvent::frame で組む。event: を直に組むと、
 # 画面が SseEvent::parse で読めない名前を送っても型検査は通る。版を上げる event は change_event が frame を呼ぶ。
 # 直に組んでよいのは、SseEvent に無い、つないだ直後の hello と、チャネルへ届ける feedback だけ。名前を連結で組む
@@ -267,20 +209,23 @@ sample_api() {
   sample api good web/x.mbt '  fetch_text(@view.Route::Cell, query, app.token, done)'
 }
 
-# RowWriter はファイルを読む間だけ使う（作った後に行を消すと、シートから外れた行に書く）
-# src/core/draft.mbt の SheetDraft::row_writer は定義と本体の 2 行を字面で除く。本体の書き方を変えたら、除く型も直す
-rule_row_writer() {
-  rule 'Sheet::row_writer はファイルを読む所（src/xlsx/sheet.mbt）だけで使う。書式だけのセルは Sheet::set(at, sheet.blank(style)) で置く' \
-    '^src/xlsx/sheet\.mbt:|^src/core/sheet\.mbt:[0-9]+:pub fn Sheet::row_writer\(|^src/core/draft\.mbt:[0-9]+:(pub fn SheetDraft::row_writer\(|\s*self\.writable\(\)\.row_writer\(row\)$)' \
-    -e '(\.|::)row_writer\(' src cmd web
+# ブックに入ったシートの書き手（src/core/draft.mbt の CellWriter）は 2 種類で、取る所を決めている。Calc の書き手は Calc::new
+# だけが取る。組み立ての書き手はテストだけが使う（demo と計測は SheetDraft で組んでから Calc を作る）。組み立ての書き手は型の上では
+# どこからでも取れ、Calc が書き手を取った後に書くと実行したときに止まるだけなので、本番の口から呼ぶと、その道を通るまで分からない
+rule_writers() {
+  rule 'ブックの書き手は Calc::new（src/calc/calc.mbt）だけが claim_writer で取る。setup_writer はテストだけが使う。本番のブックは Calc の口で書く' \
+    '^src/calc/calc\.mbt:[0-9]+:\s*writer: book\.claim_writer\(\),$|^src/core/draft\.mbt:[0-9]+:pub fn Workbook::(claim|setup)_writer\(' \
+    -e '(\.|::)(claim|setup)_writer\(' src cmd web
 }
-sample_row_writer() {
-  sample row_writer bad src/view/x.mbt '  let w = sheet.row_writer()'
-  sample row_writer bad src/view/x.mbt '  let w = @core.Sheet::row_writer(sheet)'
-  sample row_writer excepted src/core/sheet.mbt 'pub fn Sheet::row_writer(self : Sheet, row : Int32) -> RowWriter {'
-  sample row_writer excepted src/xlsx/sheet.mbt '  let w = sheet.row_writer()'
-  sample row_writer excepted src/core/draft.mbt '  self.writable().row_writer(row)'
-  sample row_writer excepted src/core/draft.mbt 'pub fn SheetDraft::row_writer(self : SheetDraft, row : Int32) -> RowWriter {'
+sample_writers() {
+  sample writers bad cmd/xcel-serve/x.mbt '  s.book.setup_writer().set(sheet, at, cell)'
+  sample writers bad cmd/xcel-serve/demo.mbt '  wb.setup_writer()'
+  sample writers bad src/view/x.mbt '  let w = @core.Workbook::claim_writer(book)'
+  sample writers bad src/calc/x.mbt '    writer: book.claim_writer(),'
+  sample writers excepted src/calc/calc.mbt '    writer: book.claim_writer(),'
+  sample writers excepted src/core/draft.mbt 'pub fn Workbook::setup_writer(self : Workbook) -> CellWriter {'
+  sample writers excepted src/core/draft.mbt 'pub fn Workbook::claim_writer(self : Workbook) -> CellWriter {'
+  sample writers good src/core/x.mbt '/// Calc の書き手（Workbook::claim_writer）: 1 つのブックに 1 つ'
 }
 
 # run_rule <規則> <ディレクトリ> <LINT_NO_EXCEPT>: ディレクトリで規則を当て、立った failed（0 か 1）を出す。rg が失敗したら空

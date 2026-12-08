@@ -224,7 +224,7 @@ fn new_column_names(taken : Array[TableColumn], count : Int32) -> Array[String] 
 }
 
 ///|
-/// 表を 1 つの行か列の編集で動かす。断るなら理由。モデル（Workbook::apply_line_edit）と xlsx の確かめと保存（placed.mbt）が通す。
+/// 表を 1 つの行か列の編集で動かす。断るなら理由。モデル（CellWriter::apply_line_edit）と xlsx の確かめと保存（placed.mbt）が通す。
 ///
 /// - 行の挿入: 中（見出しの次の行から最後の行まで）に入れると伸びる。見出しの行の位置と上は表ごとずれ、最後の行の次は変えない
 /// - 行の削除: データの行だけなら縮む。見出しか集計の行を含むか、データの行が全部消えるなら断る
@@ -487,7 +487,7 @@ pub(all) struct ColumnRename {
 /// 空なら Column1… の使っていない名前、ほかの列と同じ名前（大文字と小文字を問わない）なら末尾に 2、3… を足した名前にする。
 /// 式は断る（見出しの文字が計算で変わると、列の名前とずれるため）。
 /// FIXME: Excel が見出しを空か重なる名前にしたときに付ける名前と、見出しの式の扱いを確かめていない
-pub fn Sheet::write_table_header(
+fn Sheet::write_table_header(
   self : Sheet,
   at : CellRef,
   cell : Cell,
@@ -575,12 +575,12 @@ pub(all) struct ColumnRewrite {
 
 ///|
 /// 表の列の名前を変え、その列を名指す構造化参照の綴りをブック中で書き換える（シートの名前の変更
-/// Workbook::apply_sheet_edit の Rename の写し）。見出しの行があれば、見出しのセルの文字も新しい名前にする。
+/// CellWriter::apply_sheet_edit の Rename の写し）。見出しの行があれば、見出しのセルの文字も新しい名前にする。
 /// rewrite は @formula.column_rewrite(table, from, Some(to)) で作る。式は場所で選んで書き換える（ColumnRewrite）。
 /// 断るのは、表か列が無い、名前が空か表のほかの列と重なる（大文字と小文字を問わない）、書き換えられない式がある、とき。
 /// 断るときはブックを変えない。返すのは綴りの変わった式のセル。
 /// 保存は表の部品の列の名前と式をモデルから書くので、シートの編集と違い、編集を記録しない。
-pub fn Workbook::rename_table_column(
+fn Workbook::rename_table_column(
   self : Workbook,
   table : String,
   from : String,
@@ -707,7 +707,7 @@ pub fn Workbook::check_column_deletes(
 /// 計算列の式を入れるかは文書で確かめていない
 /// FIXME: 計算列を書く段を EditPlan に入れ、commit を断らない形にする（公開の薄い関数を消すときに一緒に）。
 /// 今の Err には、計画を通った挿入からは届かない（計画が同じ綴りを同じ読み方で先に読んで断る）
-pub fn Workbook::fill_calculated_rows(
+fn Workbook::fill_calculated_rows(
   self : Workbook,
   sheet : String,
   edit : LineEdit,

@@ -163,7 +163,7 @@ fn Book::open_package(archive : Package) -> Book raise XlsxError {
       None => { groups: {}, members: {}, }
     }
     table_ids.push(ids)
-    model(workbook_part, wb.add_draft(draft)) |> ignore
+    model(workbook_part, wb.add_sheet(draft)) |> ignore
     shared.push(formulas)
   }
   if child(root, "definedNames") is Some(names) {

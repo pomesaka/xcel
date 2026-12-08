@@ -298,7 +298,7 @@ fn Workbook::commit(self : Workbook, plan : EditPlan) -> EditReport {
 ///|
 /// 番地を変える編集を当てる。確かめてから一度に変えるので、断るときはブックを変えない。
 /// 当てた編集は記録し（history）、xlsx の書き戻しが、行の編集とシートの編集を開いたときの部品に当て直すのに使う。
-pub fn Workbook::apply(
+fn Workbook::apply(
   self : Workbook,
   edit : BookEdit,
   rw : Rewrites,
@@ -313,7 +313,7 @@ pub fn Workbook::apply(
 
 ///|
 /// 編集を当て、元に戻せる編集（行か列かセルの削除と、範囲の移動）なら控えも返す。断るときは apply と同じ。
-pub fn Workbook::apply_with_undo(
+fn Workbook::apply_with_undo(
   self : Workbook,
   edit : BookEdit,
   rw : Rewrites,
@@ -335,7 +335,7 @@ pub fn Workbook::apply_with_undo(
 ///|
 /// 控えの編集を元に戻す。今も編集の直後の形のままの部分だけを書き戻し、戻さなかった部分を返す。
 /// 返す report の edit は元に戻すのに当てた編集（削除なら同じ位置への挿入、移動なら逆向きの移動）。
-pub fn Workbook::undo(
+fn Workbook::undo(
   self : Workbook,
   r : Restorable,
   rw : Rewrites,

@@ -82,14 +82,17 @@ test "書き込み、式を消す、評価で決まる参照の変化、こぼ�
     let rng = gc_rng(seed.to_uint64() + 7000UL)
     let book = @core.Workbook::new()
     for s in ["Sheet1", "Sheet2"] {
-      book.add_sheet(@core.Sheet::new(s)).unwrap() |> ignore
+      book.add_sheet(@core.SheetDraft::new(s)).unwrap() |> ignore
     }
     for i in 0..<32 {
       let k = gc_key(i)
       book
-      .sheet(k.sheet)
-      .unwrap()
-      .set(k.at, gc_cell(rng.val + i.to_uint64(), i))
+      .setup_writer()
+      .set(
+        book.sheet(k.sheet).unwrap(),
+        k.at,
+        gc_cell(rng.val + i.to_uint64(), i),
+      )
       .unwrap()
     }
     let calc = Calc::new(book, today=0)
@@ -139,12 +142,14 @@ test "書き込み、式を消す、評価で決まる参照の変化、こぼ�
 ///|
 test "こぼれる範囲が値の書き込みで広がって循環ができると、循環の控えに入り、縮むと外れる" {
   let book = @core.Workbook::new()
-  book.add_sheet(@core.Sheet::new("Sheet1")).unwrap() |> ignore
+  book.add_sheet(@core.SheetDraft::new("Sheet1")).unwrap() |> ignore
   let s = book.sheet("Sheet1").unwrap()
   let at = (a1 : String) => @core.CellRef::parse(a1).unwrap()
   // A1 は D1 の数だけ下へこぼし、B1 の値から数え始める。B1 は A2 を読むので、A1 が A2 までこぼすと循環になる
-  s
+  book
+  .setup_writer()
   .set(
+    s,
     at("A1"),
     @core.Cell::new(Empty, formula={
       text: "SEQUENCE(D1,1,B1)",
@@ -152,10 +157,15 @@ test "こぼれる範囲が値の書き込みで広がって循環ができる�
     }),
   )
   .unwrap()
-  s
-  .set(at("B1"), @core.Cell::new(Empty, formula=@core.Formula::normal("A2+1")))
+  book
+  .setup_writer()
+  .set(
+    s,
+    at("B1"),
+    @core.Cell::new(Empty, formula=@core.Formula::normal("A2+1")),
+  )
   .unwrap()
-  s.set(at("D1"), @core.Cell::new(Number(1.0))).unwrap()
+  book.setup_writer().set(s, at("D1"), @core.Cell::new(Number(1.0))).unwrap()
   let calc = Calc::new(book, today=0)
   calc.recalc_all() |> ignore
   let cycles = () => gc_normal(calc.graph_cycles().comps.values().collect())

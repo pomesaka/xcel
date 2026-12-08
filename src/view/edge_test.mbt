@@ -6,7 +6,7 @@ fn edge_sheet(
   hidden_cols~ : Array[Int32] = [],
   merges~ : Array[String] = [],
 ) -> @core.Sheet {
-  let s = @core.Sheet::new("S")
+  let s = @core.SheetDraft::new("S")
   for c in cells {
     let cell = match c.1 {
       "f" => @core.Cell::new(Text(""), formula=@core.Formula::normal("\"\""))
@@ -22,9 +22,9 @@ fn edge_sheet(
     s.set_column_hidden(c, c, true).unwrap()
   }
   for m in merges {
-    s.add_merge(@core.Range::parse(m).unwrap()).unwrap()
+    s.sheet().add_merge(@core.Range::parse(m).unwrap()).unwrap()
   }
-  s
+  s.sheet()
 }
 
 ///|

@@ -217,9 +217,9 @@ test "乱数の移動を元に戻すと、名前と式が移動の前と同じ�
       ("one", None, "Sheet1!$C$3"),
     ])
     book
-    .sheet("Sheet2")
-    .unwrap()
+    .setup_writer()
     .set(
+      book.sheet("Sheet2").unwrap(),
       key("F6").at,
       @core.Cell::new(Empty, formula=@core.Formula::normal("SUM(top)+one")),
     )
@@ -290,8 +290,10 @@ fn undo_move_calc_book() -> @core.Workbook {
   )
   let s = book.sheet("Sheet1").unwrap()
   let g1 = key("G1").at
-  s
+  book
+  .setup_writer()
   .set(
+    s,
     g1,
     @core.Cell::new(n(1.0), formula={
       text: "A1:A2*1",
@@ -299,7 +301,7 @@ fn undo_move_calc_book() -> @core.Workbook {
     }),
   )
   .unwrap()
-  s.set(key("G2").at, @core.Cell::new(n(2.0))).unwrap()
+  book.setup_writer().set(s, key("G2").at, @core.Cell::new(n(2.0))).unwrap()
   let h1 = @core.Range::parse("H1").unwrap()
   s
   .add_conditional_format({
@@ -440,7 +442,8 @@ test "move_range が依存の逆引きで絞って書き換えた式は、全部
     for step in 0..<10 {
       let mv = random_move(rng)
       let got = calc.move_range(mv) is Ok(_)
-      let want = twin.apply_move(mv, @formula.move_rewrite(mv)) is Ok(_)
+      let want = twin.setup_writer().apply_move(mv, @formula.move_rewrite(mv))
+        is Ok(_)
       let what = "seed=\{seed} step=\{step} \{mv.from_sheet}!\{mv.from.to_a1()} → \{mv.to_sheet}!\{mv.to.to_a1()}"
       assert_eq(got, want, msg=what)
       assert_eq(formula_texts(book), formula_texts(twin), msg=what)

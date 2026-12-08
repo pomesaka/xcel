@@ -295,8 +295,8 @@ priv struct MovePlanSheet {
 /// 元か先の範囲が結合や配列数式の一部だけと重なる、元の範囲がこぼれた値の一部を含む、読めない式がある、のとき。
 /// 移動は記録しない。保存は、開いたときの部品と今のモデルを比べて書く（行の編集と違い、動かないセルの位置は変わらない）。
 /// reach は元と先の範囲の外で見るセル（MoveReach）。
-pub fn Workbook::apply_move(
-  self : Workbook,
+pub fn CellWriter::apply_move(
+  self : CellWriter,
   mv : RangeMove,
   rewrite : MoveRewrite,
   reach~ : MoveReach = Everywhere,

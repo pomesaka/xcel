@@ -78,7 +78,7 @@ fn sheet_history(book : Book) -> SheetHistory {
 
 ///|
 /// 開いたときの名前の定義に、行の編集とシートの編集を当て直した結果。（開いたときの位置, 名前の定義）の並びで、
-/// 消したシートだけの名前は除く。モデルの Workbook::apply_line_edit と apply_sheet_edit と同じ決まり。
+/// 消したシートだけの名前は除く。モデルの CellWriter::apply_line_edit と apply_sheet_edit と同じ決まり。
 /// シートの編集では式を書き換えない。保存は名前の式をモデルから書き、ここの結果は名前、localSheetId、hidden を比べるのにだけ使う。
 fn names_after(
   book : Book,
@@ -366,7 +366,7 @@ fn add_child(
 
 ///|
 /// シートの編集を当てる前に、保存で断ることになる編集かを確かめる。断るなら XlsxError。
-/// 編集はモデルに当てると元に戻しにくいので、編集を受ける口（サーバー）は Workbook::apply_sheet_edit の前にこれを呼ぶ。
+/// 編集はモデルに当てると元に戻しにくいので、編集を受ける口（サーバー）は CellWriter::apply_sheet_edit の前にこれを呼ぶ。
 /// 確かめるのは、名前を変えるか消すシートを書き換えない部品が指していないか（check_renamed_refs と同じ）と、
 /// 消すシートの部品の関係（removable_parts）。足したシートは開いたときの部品に無いので確かめない。
 pub fn Book::check_sheet_edit(

@@ -298,12 +298,12 @@ test "Sheet::set_style: 書式だけを替え、値と式は変えない" {
     ),
   ]
   for c in cases {
-    let s = @core.Sheet::new("S")
+    let s = @core.SheetDraft::new("S")
     if c.1 is Some(cell) {
       s.set(at("B2"), cell).unwrap()
     }
-    s.set_style(at("B2"), c.2).unwrap()
-    assert_eq(s.get(at("B2")), c.3, msg=c.0)
+    s.sheet().set_style(at("B2"), c.2).unwrap()
+    assert_eq(s.sheet().get(at("B2")), c.3, msg=c.0)
   }
 }
 

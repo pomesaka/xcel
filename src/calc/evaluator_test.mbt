@@ -88,7 +88,10 @@ test "入力規則の式を、評価するセルが打った値を持つとし�
   let date_style = book.styles.cell_formats.length() - 1
   let sheet = book.sheet("Sheet1").unwrap()
   let o7 = @core.CellRef::parse("O7").unwrap()
-  sheet.set(o7, sheet.get(o7).unwrap().with_style(date_style)).unwrap()
+  book
+  .setup_writer()
+  .set(sheet, o7, sheet.get(o7).unwrap().with_style(date_style))
+  .unwrap()
   let calc = @calc.Calc::new(book, today=46000)
   calc.recalc_all() |> ignore
   let cr = (s : String) => @core.CellRef::parse(s).unwrap()

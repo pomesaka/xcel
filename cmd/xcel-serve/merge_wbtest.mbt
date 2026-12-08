@@ -70,9 +70,12 @@ test "POST /api/merge: 誤った要求と、塞がれた範囲は断り、何も
     (Merge, "{\"sheet\":\"Zeta\",\"range\":\"D5:D6\"}", 409, ["D5"]),
   ]
   for c in cases {
-    let s = write_state()
-    let z = s.book.sheet("Zeta").unwrap()
-    z.set(
+    // D5 の式は D5:E5 にこぼれる。こぼれた値のある式は、State を作る前のブックに置く
+    let wb = write_book()
+    let w = wb.setup_writer()
+    let z = wb.sheet("Zeta").unwrap()
+    w.set(
+      z,
       @core.CellRef::parse("D5").unwrap(),
       @core.Cell::new(Number(1.0), formula={
         text: "SEQUENCE(1,2)",
@@ -80,8 +83,9 @@ test "POST /api/merge: 誤った要求と、塞がれた範囲は断り、何も
       }),
     )
     |> ignore
-    z.set(@core.CellRef::parse("E5").unwrap(), @core.Cell::new(Number(2.0)))
+    w.set(z, @core.CellRef::parse("E5").unwrap(), @core.Cell::new(Number(2.0)))
     |> ignore
+    let s = State::new("t.xlsx", Built(wb), 46024.0)
     z.add_merge(@core.Range::parse("F1:G1").unwrap()).unwrap()
     let e = Edits::new()
     let (status, reply, changed) = handle_merge(s, e, c.0, c.1).parts()

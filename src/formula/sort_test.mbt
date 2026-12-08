@@ -99,13 +99,13 @@ fn sorted_rows(
 }
 
 ///|
-fn put(s : @core.Sheet, a1 : String, v : @core.Value) -> Unit {
+fn put(s : @core.SheetDraft, a1 : String, v : @core.Value) -> Unit {
   s.set(@core.CellRef::parse(a1).unwrap(), @core.Cell::new(v)).unwrap()
 }
 
 ///|
 test "sort_order は鍵を順に比べ、同じなら元の順を保つ" {
-  let s = @core.Sheet::new("S")
+  let s = @core.SheetDraft::new("S")
   // A は 1 鍵目、B は 2 鍵目
   let data : Array[(Double, String)] = [
     (2.0, "x"),
@@ -127,19 +127,19 @@ test "sort_order は鍵を順に比べ、同じなら元の順を保つ" {
     ([(1, false)], [3, 2, 4, 5, 1]),
   ]
   for c in cases {
-    assert_eq(sorted_rows(s, "A1:B5", c.0), c.1, msg="\{c.0.length()}")
+    assert_eq(sorted_rows(s.sheet(), "A1:B5", c.0), c.1, msg="\{c.0.length()}")
   }
   // 全部同じ鍵なら元のまま
-  let t = @core.Sheet::new("T")
+  let t = @core.SheetDraft::new("T")
   for i in 1..<=3 {
     put(t, "A\{i}", Text("same"))
   }
-  assert_eq(sorted_rows(t, "A1:A3", [(0, false)]), [1, 2, 3])
+  assert_eq(sorted_rows(t.sheet(), "A1:A3", [(0, false)]), [1, 2, 3])
 }
 
 ///|
 test "sort_order は式の値で並べ、空の行を最後にする" {
-  let s = @core.Sheet::new("S")
+  let s = @core.SheetDraft::new("S")
   s
   .set(
     @core.CellRef::parse("A1").unwrap(),
@@ -149,25 +149,25 @@ test "sort_order は式の値で並べ、空の行を最後にする" {
   // A2 は空
   put(s, "A3", Number(1.0))
   put(s, "B2", Text("row2"))
-  assert_eq(sorted_rows(s, "A1:B3", [(0, false)]), [3, 1, 2])
-  assert_eq(sorted_rows(s, "A1:B3", [(0, true)]), [1, 3, 2])
+  assert_eq(sorted_rows(s.sheet(), "A1:B3", [(0, false)]), [3, 1, 2])
+  assert_eq(sorted_rows(s.sheet(), "A1:B3", [(0, true)]), [1, 3, 2])
 }
 
 ///|
 test "sort_order は隠れた行を動かさず、見える行どうしを並べる" {
-  let s = @core.Sheet::new("S")
+  let s = @core.SheetDraft::new("S")
   for i in 1..<=5 {
     put(s, "A\{i}", Number((6 - i).to_double()))
   }
   // 2 行目と 4 行目を隠す
   s.set_row_hidden(1, 1, true).unwrap()
   s.set_row_hidden(3, 3, true).unwrap()
-  assert_eq(sorted_rows(s, "A1:A5", [(0, false)]), [5, 2, 3, 4, 1])
-  let all = @core.Sheet::new("H")
+  assert_eq(sorted_rows(s.sheet(), "A1:A5", [(0, false)]), [5, 2, 3, 4, 1])
+  let all = @core.SheetDraft::new("H")
   put(all, "A1", Number(2.0))
   put(all, "A2", Number(1.0))
   all.set_row_hidden(0, 1, true).unwrap()
-  assert_eq(sorted_rows(all, "A1:A2", [(0, false)]), [1, 2])
+  assert_eq(sorted_rows(all.sheet(), "A1:A2", [(0, false)]), [1, 2])
 }
 
 ///|
@@ -175,7 +175,7 @@ test "sort_order の結果は置換で、隠れた行は残り、見える行は
   let rand = @random.Rand::chacha8()
   let pick = (n : Int32) => rand.int(limit=n)
   for _ in 0..<200 {
-    let s = @core.Sheet::new("S")
+    let s = @core.SheetDraft::new("S")
     let height = pick(9) + 1
     for i in 0..<height {
       let v : @core.Value = match pick(6) {
@@ -200,21 +200,21 @@ test "sort_order の結果は置換で、隠れた行は残り、見える行は
       keys: [{ col: 0, descending: desc, }],
       case_sensitive: false,
     }
-    let o = @formula.sort_order(spec, s)
+    let o = @formula.sort_order(spec, s.sheet())
     assert_true(o.check() is Ok(_))
     let value = (row : Int32) => {
-      match s.get({ row, col: 0, }) {
+      match s.sheet().get({ row, col: 0, }) {
         Some(c) => c.value
         None => Empty
       }
     }
     let mut prev : Int32? = None
     for i, row in o.rows {
-      if s.row_hidden(i) {
+      if s.sheet().row_hidden(i) {
         assert_eq(row, i)
         continue
       }
-      assert_false(s.row_hidden(row))
+      assert_false(s.sheet().row_hidden(row))
       if prev is Some(p) {
         let c = @formula.sort_compare(
           value(p),

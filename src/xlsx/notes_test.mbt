@@ -63,7 +63,10 @@ test "メモのあるブックは、何も変えずに保存すると元と同�
   let bytes = @testbook.build(placed_parts())
   assert_eq(@xlsx.Book::open(bytes).save(), bytes)
   let book = @xlsx.Book::open(bytes)
-  first_sheet(book).set(ref_("A3"), @core.Cell::new(Number(9.0))).unwrap()
+  book.workbook
+  .setup_writer()
+  .set(first_sheet(book), ref_("A3"), @core.Cell::new(Number(9.0)))
+  .unwrap()
   let files = unzip(book.save())
   assert_true(
     !files.get("xl/worksheets/sheet1.xml").unwrap().contains("r=\"C3\""),

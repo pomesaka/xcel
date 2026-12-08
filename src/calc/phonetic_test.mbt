@@ -6,14 +6,20 @@ test "PHONETIC はブックのセルの読みを返し、文字を書き換え�
     ("C1", F("PHONETIC(Sheet2!A1)", Empty)),
   ])
   book
-  .sheet("Sheet1")
-  .unwrap()
-  .set(key("A1").at, @core.Cell::new(Text("漢字"), phonetic="カンジ"))
+  .setup_writer()
+  .set(
+    book.sheet("Sheet1").unwrap(),
+    key("A1").at,
+    @core.Cell::new(Text("漢字"), phonetic="カンジ"),
+  )
   .unwrap()
   book
-  .sheet("Sheet2")
-  .unwrap()
-  .set(key("A1").at, @core.Cell::new(Text("東"), phonetic="ヒガシ"))
+  .setup_writer()
+  .set(
+    book.sheet("Sheet2").unwrap(),
+    key("A1").at,
+    @core.Cell::new(Text("東"), phonetic="ヒガシ"),
+  )
   .unwrap()
   let calc = @calc.Calc::new(book, today=0)
   calc.recalc_all() |> ignore
