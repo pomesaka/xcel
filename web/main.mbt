@@ -56,6 +56,27 @@ priv struct SheetView {
 }
 
 ///|
+/// 開いているシートの取り込みの状態。開くたび、形を取り直すたびに回の番号を上げて遅れて届いた古い返事を捨て、
+/// 取りに行っている塊を数え、開いてから見える範囲の塊がそろうまでを測る。
+priv struct SheetOpen {
+  /// シートを開くたびに増やす。古い /api/sheet の返事を捨てるのに使う。
+  mut seq : Int32
+  /// 形を取り直すたびに増やす。続けて取り直したとき、先に頼んだ小さい形の返事が後から届いても使わない。
+  mut layout_seq : Int32
+  /// シートを開いてから、見える範囲の塊がそろうまでを測る。
+  mut opened_at : Double
+  /// 取りに行っている塊の数（開いた直後に限らず、スクロールで取る塊も数える）
+  mut in_flight : Int32
+  /// 開いてから塊がそろうまでの時間を、もう報告したか
+  mut measured : Bool
+}
+
+///|
+fn SheetOpen::new() -> SheetOpen {
+  { seq: 0, layout_seq: 0, opened_at: 0.0, in_flight: 0, measured: false, }
+}
+
+///|
 priv struct App {
   token : String
   ctx : Ctx
@@ -68,15 +89,9 @@ priv struct App {
   /// タブで選んでいるシート。開く途中は、まだ app.sheet でなくこちらだけが新しいシートを指す。
   mut tab : String
   mut sheet : SheetView?
+  open : SheetOpen
+  /// 次の描画を予約したか（requestAnimationFrame を 1 回にまとめる。開くこととは関わらない）
   mut frame_pending : Bool
-  /// シートを開いてから、見える範囲の塊がそろうまでを測る。
-  mut opened_at : Double
-  mut in_flight : Int32
-  mut measured : Bool
-  /// シートを開くたびに増やす。古い /api/sheet の返事を捨てるのに使う。
-  mut open_seq : Int32
-  /// 形を取り直すたびに増やす。続けて取り直したとき、先に頼んだ小さい形の返事が後から届いても使わない。
-  mut layout_seq : Int32
   /// 帯に出す失敗。つながりの失敗と、読み込みの失敗を別に持ち、片方が直っても他方を消さない。
   mut conn_error : String
   mut load_error : String
@@ -1102,7 +1117,7 @@ fn request_chunks(
   }
   // 取りにいっている間は捨てない。列の幅を合わせる処理（resize.mbt）は、持っている塊と取った塊を合わせて測るので、
   // 取り終えるまでの描画で、持っていた塊を捨てると測り損なう
-  if app.in_flight == 0 {
+  if app.open.in_flight == 0 {
     sv.evict_chunks()
   }
   for k in want {
@@ -1121,14 +1136,14 @@ fn fetch_chunk(
   done : (Bool) -> Unit,
 ) -> Unit {
   sv.chunks.set(chunk_key(k.0, k.1), false)
-  app.in_flight += 1
+  app.open.in_flight += 1
   let generation = sv.generation
   fetch_text(
     @view.Route::Cells,
     [("name", sv.name), ("r", k.0.to_string()), ("c", k.1.to_string())],
     app.token,
     fn(status, body) {
-      app.in_flight -= 1
+      app.open.in_flight -= 1
       defer done(sv.chunks.get(chunk_key(k.0, k.1)) is Some(true))
       guard app.sheet is Some(cur) &&
         physical_equal(cur, sv) &&
@@ -1152,9 +1167,9 @@ fn fetch_chunk(
         }
       }
       sv.put_chunk(k.0, k.1, j)
-      if app.in_flight == 0 && !app.measured {
-        app.measured = true
-        report("cells_ready_ms", now() - app.opened_at)
+      if app.open.in_flight == 0 && !app.open.measured {
+        app.open.measured = true
+        report("cells_ready_ms", now() - app.open.opened_at)
       }
       schedule(app)
     },
@@ -1210,12 +1225,12 @@ fn reload_layout(
   name : String,
   after? : (App, SheetView) -> Unit,
 ) -> Unit {
-  let seq = app.open_seq
-  app.layout_seq += 1
-  let lseq = app.layout_seq
+  let seq = app.open.seq
+  app.open.layout_seq += 1
+  let lseq = app.open.layout_seq
   fetch_text(@view.Route::Sheet, [("name", name)], app.token, fn(status, body) {
     // 取っている間にほかのシートを開いたか、後からもう一度取り直していたら捨てる
-    if seq != app.open_seq || lseq != app.layout_seq {
+    if seq != app.open.seq || lseq != app.open.layout_seq {
       return
     }
     let parsed = if status == 200 {
@@ -1264,12 +1279,12 @@ fn open_sheet(app : App, i : Int32) -> Unit {
   show_tabs(app)
   set_hash_param("s", name)
   let t0 = now()
-  app.open_seq += 1
+  app.open.seq += 1
   forget_notes(app)
-  let seq = app.open_seq
+  let seq = app.open.seq
   fetch_text(@view.Route::Sheet, [("name", name)], app.token, fn(status, body) {
     // 続けてタブを押したとき、先に押したシートの返事が後から届いても描かない
-    if seq != app.open_seq {
+    if seq != app.open.seq {
       return
     }
     if status != 200 {
@@ -1300,8 +1315,8 @@ fn open_sheet(app : App, i : Int32) -> Unit {
     report("layout_ms", now() - t0)
     report("layout_bytes", body.length().to_double())
     app.sheet = Some(sv)
-    app.opened_at = t0
-    app.measured = false
+    app.open.opened_at = t0
+    app.open.measured = false
     set_spacer(gutter_w + sv.cols.total(), gutter_h + sv.rows.total())
     scroll_to_origin()
     // シートを開き直したら、選ぶのは左上から（元に戻すの列はブック全体なので残す）
@@ -1345,12 +1360,8 @@ fn main {
     open_after_tabs: None,
     tab: "",
     sheet: None,
+    open: SheetOpen::new(),
     frame_pending: false,
-    opened_at: 0.0,
-    in_flight: 0,
-    measured: false,
-    open_seq: 0,
-    layout_seq: 0,
     conn_error: "",
     load_error: "",
     client: new_client_id(),

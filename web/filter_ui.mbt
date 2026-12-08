@@ -299,14 +299,14 @@ fn toggle_filter(app : App) -> Unit {
       }
     Add(range) => add(range)
     AskRegion(r, c, within~) => {
-      let seq = app.open_seq
+      let seq = app.open.seq
       let query = [
         ("name", sv.name),
         ("at", @core.CellRef::{ row: r, col: c, }.to_a1()),
       ]
       fetch_text(@view.Route::Region, query, app.token, fn(status, body) {
         // 聞いている間に別のシートかブックを開いていたら、付けない
-        guard app.open_seq == seq &&
+        guard app.open.seq == seq &&
           app.sheet is Some(now) &&
           now.name == sv.name else {
           return
