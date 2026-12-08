@@ -283,3 +283,39 @@ test "split_query: @view.Route::url が逃がした値を、同じ値に戻す" 
     )
   }
 }
+
+///|
+async test "send_and_record: 届いた先が 1 つも無ければ、届いていない印を立てる" {
+  // (名前, 届け先, 送って生きていた先, 送ったか, 届けた数, 番)
+  let cases : Array[
+    (String, Array[Int32], Array[Int32], Bool, Int32, @comment.Turn),
+  ] = [
+    ("届け先が無いなら送らない", [], [], false, 0, Undelivered),
+    ("送った先が全部切れていた", [1, 2], [], true, 0, Undelivered),
+    ("1 つでも届いた", [1, 2], [2], true, 1, Waiting),
+  ]
+  for c in cases {
+    let hub : CommentHub = {
+      book_path: None,
+      comments: @comment.Comments::new(),
+      channels: [],
+      utc_offset: 0,
+    }
+    let id = hub.comments.add(
+        sheet="S",
+        range=@core.Range::parse("A1").unwrap(),
+        text="見て",
+        at="t0",
+      ).id
+    let mut called = false
+    let n = hub.send_and_record(id, c.1, _ => {
+      called = true
+      c.2
+    })
+    assert_eq(
+      (called, n, hub.comments.get(id).map(x => x.turn())),
+      (c.3, c.4, Some(c.5)),
+      msg=c.0,
+    )
+  }
+}
