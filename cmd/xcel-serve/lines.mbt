@@ -281,24 +281,12 @@ fn apply_rows(
   if restored is Some(ids) {
     reply["restored"] = {
       "comments": Json::array(ids.map(id => Json::string(id))),
-      "skipped": Json::array(skipped.map(not_restored_json)),
+      "skipped": Json::array(
+        skipped.map(n => @view.RestoreSkip::of_not_restored(n).to_json()),
+      ),
     }
   }
   Ok(Changed(bumped, Json::object(reply)))
-}
-
-///|
-/// 削除を元に戻して書き戻さなかった部分（削除の後にほかで変わったもの）の JSON。
-/// `{"sheet", "part": "merges"|"freeze"|"auto_filter"|"conditional_formats"|"validations"|"columns"}`、
-/// `{"part": "names"}`、`{"sheet", "at"}`（式のセル。削除の後の番地）。
-fn not_restored_json(n : @core.NotRestored) -> Json {
-  match n {
-    Layout(sheet, part) =>
-      { "sheet": Json::string(sheet), "part": Json::string(part.name()) }
-    Names => { "part": "names" }
-    Formula(sheet, at) =>
-      { "sheet": Json::string(sheet), "at": Json::string(at.to_a1()) }
-  }
 }
 
 ///|

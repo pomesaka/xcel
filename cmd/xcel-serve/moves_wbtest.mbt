@@ -6,7 +6,12 @@ fn send_move(
   body : Json,
   writer~ : Writer = Agent,
 ) -> (Int32, Json, Bool) {
-  post_move(s, e, cs, body.stringify(), writer~)
+  let (status, reply, changed) = post_move(s, e, cs, body.stringify(), writer~)
+  // 通った返事は、画面が読む型（@view.MoveReply）で読めること
+  if status == 200 && @view.MoveReply::of_json(reply) is Err(m) {
+    abort("MoveReply で読めない: " + m)
+  }
+  (status, reply, changed)
 }
 
 ///|

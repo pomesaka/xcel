@@ -1,11 +1,9 @@
 ///|
 /// POST /api/move。範囲を動かす（Excel の切り取りと貼り付け）。本文の形は @view.parse_move_body。
-/// 変えたら Outcome::Changed を返し、event: move で流す。返事は
-/// `{"version", "sheet", "from", "to_sheet", "to"（先の範囲）, "changed": 値の変わったセルの数,
-/// "restored": {"written", "skipped"}（本文の restore を書いた結果。restore が無ければ空）, "comments_moved": [id],
-/// "circular", "undo": 同じ口へ送ると元に戻る本文。逆向きの移動が上書きするセルの、当て終えた後の中身を expect に持つ}`。元と同じ所への移動は何も変えず、版を上げず、undo は null。
+/// 変えたら Outcome::Changed を返し、event: move で流す。返事の形は @view.MoveReply。
+/// undo は、逆向きの移動が上書きするセルの、当て終えた後の中身を expect に持つ。元と同じ所への移動は何も変えず、版を上げない。
 /// 移動の undo は moved に移動の後の版を持ち、サーバーが持つ控え（Moved）で、restore で書けないものも戻す。
-/// そのとき restored.skipped には、戻さなかった控えの部分（not_restored_json）も入る。
+/// そのとき restored.skipped には、戻さなかった控えの部分（@view.RestoreSkip の Part と Formula）も入る。
 /// undo の返事の undo を送ると、やり直しになる。移動と restore は 1 つの版で当てる。
 /// 番地のずれる編集なので、行の編集と同じく番地の並びの版（Edits の layout）を上げ、移動の前の base の書き込みを 409 で断る
 /// （移動を元に戻した後なら通る。Edits::admit）。
@@ -80,19 +78,20 @@ fn apply_move(
     mv.to == mv.from.start &&
     req.restore.is_empty() &&
     undoing is None {
-    let reply : Json = {
-      "version": Json::number(edits.version.now.to_double()),
-      "sheet": Json::string(mv.from_sheet),
-      "from": Json::string(mv.from.to_a1()),
-      "to_sheet": Json::string(mv.to_sheet),
-      "to": Json::string(dest.to_a1()),
-      "changed": Json::number(0.0),
-      "restored": { "written": [], "skipped": [] },
-      "comments_moved": [],
-      "circular": state.circular_json(),
-      "undo": Json::null(),
+    let reply : @view.MoveReply = {
+      version: edits.version.now,
+      sheet: mv.from_sheet,
+      from: mv.from,
+      to_sheet: mv.to_sheet,
+      to: dest,
+      changed: 0,
+      restored: @view.Restored::empty(),
+      comments_moved: [],
+      circular: state.circular_json(),
+      undo: None,
+      layout: None,
     }
-    return Ok(Unchanged(reply))
+    return Ok(Unchanged(reply.to_json()))
   }
   let restore = match restore_on_book(state, req.restore) {
     Ok(r) => r
@@ -220,7 +219,7 @@ fn apply_move(
   for k, v in carried {
     theirs.cells[k] = v
   }
-  let (written, skipped) = restored_lists(
+  let restored = restored_lists(
     apply_restore(state, edits, restore, writer~, within=bumped),
   )
   // 元に戻す移動が上書きするセルの、この本文を当て終えた後の中身。元に戻すときの期待にする
@@ -286,23 +285,23 @@ fn apply_move(
     }
     (None, None) => ()
   }
-  let reply : Map[String, Json] = {
-    "version": Json::number(version.to_double()),
-    "sheet": Json::string(mv.from_sheet),
-    "from": Json::string(mv.from.to_a1()),
-    "to_sheet": Json::string(mv.to_sheet),
-    "to": Json::string(dest.to_a1()),
-    "changed": Json::number(report.changed.length().to_double()),
-    "restored": {
-      "written": Json::array(written),
-      "skipped": Json::array(skipped + not_restored.map(not_restored_json)),
-    },
-    "comments_moved": Json::array(comments_moved.map(id => Json::string(id))),
-    "circular": state.circular_json(),
-    "undo": undo.to_json(),
+  for n in not_restored {
+    restored.skipped.push(@view.RestoreSkip::of_not_restored(n))
   }
-  edits.layout.put_same(reply)
-  Ok(Changed(bumped, Json::object(reply)))
+  let reply : @view.MoveReply = {
+    version,
+    sheet: mv.from_sheet,
+    from: mv.from,
+    to_sheet: mv.to_sheet,
+    to: dest,
+    changed: report.changed.length(),
+    restored,
+    comments_moved,
+    circular: state.circular_json(),
+    undo: Some(undo),
+    layout: Some(edits.layout),
+  }
+  Ok(Changed(bumped, reply.to_json()))
 }
 
 ///|

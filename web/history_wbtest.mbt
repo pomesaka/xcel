@@ -203,7 +203,7 @@ test "skipped_text: 口ごとの返事の形で読み、読めなければ読め
       SetApi,
       Json::null(),
       Some(
-        "書き込みの返事を読めなかった（返事がオブジェクトでない）ので、この書き込みは元に戻せない。xcel-serve と画面を同じ版でビルドし直す",
+        "書き込みの返事を読めなかった（返事がオブジェクトでない）ので、この操作は元に戻せない。xcel-serve と画面を同じ版でビルドし直す",
       ),
     ),
     (
@@ -215,10 +215,34 @@ test "skipped_text: 口ごとの返事の形で読み、読めなければ読め
       ),
     ),
     (
-      "並べ替えは返事の上に持たない",
+      "並べ替えの書き戻さなかったセルと部品",
       SortApi,
-      { "skipped": [] },
-      None,
+      {
+        "version": 7,
+        "sheet": "S",
+        "range": "A2:B4",
+        "moved": 2,
+        "changed": 0,
+        "restored": {
+          "written": [],
+          "skipped": [
+            {
+              "sheet": "S",
+              "at": "A3",
+              "why": "changed",
+              "now": { "value": 1 },
+            },
+            { "part": "names" },
+            { "sheet": "H", "why": "invalid", "message": "m" },
+          ],
+        },
+        "comments_moved": [],
+        "circular": null,
+        "undo": null,
+      },
+      Some(
+        "S: ほかで変わったので、変えなかったセル: A3（今は 1）。書き戻せなかったシート: H（m）。その後にほかで変わった 1 か所（結合、規則、名前、式など）は書き戻さなかった",
+      ),
     ),
   ]
   for c in cases {
@@ -471,7 +495,7 @@ test "dropped_steps_text: 捨てた歩があるときだけ帯に知らせる" {
 /// 移動の返事。undo は S の D1:D2 を A1 へ戻す本文で、D1 を上書きする前の中身を expect に持つ。
 fn move_reply(undo : String) -> Json {
   @json.parse(
-    "{\"version\":4,\"sheet\":\"S\",\"from\":\"A1:A2\",\"to_sheet\":\"S\",\"to\":\"D1:D2\",\"changed\":2,\"undo\":" +
+    "{\"version\":4,\"sheet\":\"S\",\"from\":\"A1:A2\",\"to_sheet\":\"S\",\"to\":\"D1:D2\",\"changed\":2,\"restored\":{\"written\":[],\"skipped\":[]},\"comments_moved\":[],\"circular\":null,\"undo\":" +
     undo +
     "}",
   ) catch {
@@ -624,7 +648,21 @@ test "並べ替えの 1 歩: 返事の undo をそのまま送り、undo が nul
     "rows": [3, 2, 4],
     "base": 7,
   }
-  let step = step_of_reply(SortApi, { "version": 7, "sheet": "S", "undo": undo }).unwrap()
+  let reply = (undo : Json) => {
+    let j : Json = {
+      "version": 7,
+      "sheet": "S",
+      "range": "A2:B4",
+      "moved": 2,
+      "changed": 0,
+      "restored": { "written": [], "skipped": [] },
+      "comments_moved": [],
+      "circular": null,
+      "undo": undo,
+    }
+    j
+  }
+  let step = step_of_reply(SortApi, reply(undo)).unwrap()
   assert_eq(step.api().route(), Sort)
   assert_eq(revert_request(step), {
     "sheet": "S",
@@ -632,7 +670,7 @@ test "並べ替えの 1 歩: 返事の undo をそのまま送り、undo が nul
     "rows": [3, 2, 4],
     "base": 7,
   })
-  assert_true(step_of_reply(SortApi, { "version": 7, "undo": null }) is None)
+  assert_true(step_of_reply(SortApi, reply(Json::null())) is None)
 }
 
 ///|

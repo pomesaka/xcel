@@ -899,37 +899,26 @@ fn apply_restore(
 }
 
 ///|
-/// 移動と並べ替えの返事の restored の（written, skipped）。どの項目にも sheet を足す。丸ごと書けなかったシートは
-/// skipped に `{"sheet", "why": "invalid", "message"}` で入れる（セルの無い理由はこの 1 つだけなので、Skip に入れずここで組む）。
+/// 移動と並べ替えの返事の restored。シートを丸ごと書けなかったら、skipped に RestoreSkip::Sheet で入れる。
 fn restored_lists(
   results : Array[(String, Result[SetResult, String])],
-) -> (Array[Json], Array[Json]) {
-  let written : Array[Json] = []
-  let skipped : Array[Json] = []
+) -> @view.Restored {
+  let out = @view.Restored::empty()
   for p in results {
     let (name, result) = p
     match result {
       Ok(res) => {
         for w in res.written {
-          let x = w.fields()
-          x["sheet"] = Json::string(name)
-          written.push(Json::object(x))
+          out.written.push((name, w))
         }
         for k in res.skipped {
-          let x = k.fields()
-          x["sheet"] = Json::string(name)
-          skipped.push(Json::object(x))
+          out.skipped.push(Cell(sheet=name, skip=k))
         }
       }
-      Err(m) =>
-        skipped.push({
-          "sheet": Json::string(name),
-          "why": "invalid",
-          "message": Json::string(m),
-        })
+      Err(m) => out.skipped.push(Sheet(sheet=name, message=m))
     }
   }
-  (written, skipped)
+  out
 }
 
 ///|

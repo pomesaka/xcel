@@ -69,7 +69,7 @@ test "restored_lists: 書いたセルと書かなかったセルに sheet を足
     renamed: [],
     bumped: None,
   }
-  let (written, skipped) = restored_lists([
+  let restored = restored_lists([
     ("S", Ok(ok)),
     (
       "H",
@@ -78,12 +78,16 @@ test "restored_lists: 書いたセルと書かなかったセルに sheet を足
       ),
     ),
   ])
+  guard restored.to_json()
+    is Object({ "written": written, "skipped": skipped, .. }) else {
+    fail("restored の形")
+  }
   assert_eq(
-    Json::array(written).stringify(),
+    written.stringify(),
     "[{\"at\":\"A1\",\"before\":{\"value\":null},\"after\":{\"value\":1},\"sheet\":\"S\"}]",
   )
   assert_eq(
-    Json::array(skipped).stringify(),
+    skipped.stringify(),
     "[{\"at\":\"B2\",\"why\":\"changed\",\"now\":{\"value\":4},\"sheet\":\"S\"},{\"sheet\":\"H\",\"why\":\"invalid\",\"message\":\"A9: 式を読めない（式が途中で終わっている）: =SUM(\"}]",
   )
 }
