@@ -5,17 +5,6 @@
 /// 関数の名前と引数名は formula の一覧だけから引き、画面には写さない。
 
 ///|
-/// 出している候補。start は式の中の語の始まり、active は選んでいる候補の番号。
-// derive はテストの assert_eq だけが使う（本体のビルドでは使わないと出る）
-#warnings("-unused_value")
-#derive(Eq, Debug)
-priv struct Suggest {
-  start : Int32
-  names : Array[String]
-  active : Int32
-}
-
-///|
 /// 一度に見せる候補の数。
 const SUGGEST_ROWS : Int32 = 8
 
@@ -24,39 +13,6 @@ const SUGGEST_ROWS : Int32 = 8
 fn refresh_suggest(app : App, text : String, caret : Int32) -> Unit {
   let found = @view.function_candidates(text, caret)
   app.update_typing(t => t.suggested(t.suggest.refresh(found)))
-}
-
-///|
-/// 出している候補。閉じているか、Esc で閉じた後なら None。
-fn SuggestView::shown(self : SuggestView) -> Suggest? {
-  match self {
-    Shown(s) => Some(s)
-    Off | Hidden => None
-  }
-}
-
-///|
-/// 今の文字の候補 found（語の始まり, 名前）から、次に出す候補の面。Esc で閉じた後（Hidden）は、次に打つまで出さない。
-/// 前と同じ名前の一覧なら選んでいる番号を残し、違えば先頭を選ぶ。
-fn SuggestView::refresh(
-  self : SuggestView,
-  found : (Int32, Array[String])?,
-) -> SuggestView {
-  guard !(self is Hidden) && found is Some((start, names)) else {
-    return if self is Hidden { Hidden } else { Off }
-  }
-  let active = match self {
-    Shown(s) if s.names == names => s.active
-    _ => 0
-  }
-  Shown({ start, names, active, })
-}
-
-///|
-/// ↑（d が -1）か ↓（d が 1）で選ぶ候補を動かす。端を越えたら反対の端へ回る。
-fn Suggest::step(self : Suggest, d : Int32) -> Suggest {
-  let n = self.names.length()
-  { ..self, active: (self.active + d + n) % n, }
 }
 
 ///|

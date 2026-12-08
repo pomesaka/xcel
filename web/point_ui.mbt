@@ -2,18 +2,7 @@
 /// 式を打っている途中に、矢印キーか格子を押して参照を差し込む（Excel の「参照」の入力）。Shift を押しながらか
 /// ドラッグで範囲にし、F4 で caret の参照の `$` を回す。差し込める位置かと `$` の回し方は src/view/formula_edit.mbt。
 /// FIXME: 別のシートのタブを押して、ほかのシートのセルを指すことは、まだできない
-// PointEdit と PointPlace の derive はテストの assert_eq だけが使う（本体のビルドでは使わないと出るので #warnings で止める）
-
-///|
-/// 差し込んでいる参照。start と end は式の文字の中の位置（UTF-16）で、anchor は範囲の起点、corner は動かす角。
-#warnings("-unused_value")
-#derive(Eq, Debug)
-priv struct PointEdit {
-  start : Int32
-  end : Int32
-  anchor : @core.CellRef
-  corner : @core.CellRef
-}
+// PointPlace の derive はテストの assert_eq だけが使う（本体のビルドでは使わないと出るので #warnings で止める）
 
 ///|
 /// 次に差し込むもの。式の start から end を、anchor から corner の範囲の参照で置き換える。
