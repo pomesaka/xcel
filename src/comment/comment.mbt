@@ -48,9 +48,8 @@ pub fn ChangedRange::new(sheet : String, range : @core.Range) -> ChangedRange {
 /// 1 つのコメント。range はシートの上のセルか範囲。thread は書いた順で、足すだけで消さない。
 /// unsent は、人が送ったのに届け先（チャネル）が無かった印。送り直すか、Claude が返事を書くと外れる。
 /// resolved と unsent は別々に立つ。どの組み合わせが誰の番かは Comment::turn が決める。
-/// FIXME: 画面（web/comments.mbt の comment_status）はまだ別に導いており、未解決で unsent が立ち最後が Claude の
-/// 組で答えが違う（画面は届いていない、turn は Answered）。web の波で turn に寄せ、その組を作れなくする
-/// 外からは読むだけにし、変えるのは Comments の add、say、set_resolved、set_unsent を通す（決まりをそこに置くため）。
+/// unsent が立つのは最後が人の文のときだけ（asking。Comments::record_delivery と from_json が守り、Claude の返事が外す）。
+/// 外からは読むだけにし、変えるのは Comments の add、say、set_resolved、record_delivery を通す（決まりをそこに置くため）。
 /// sheet と range は今のブックの名前と A1 の番地で持ち、行と列の挿入と削除では Comments::edit_lines でずらし、
 /// シートの名前の変更では Comments::edit_sheet で付け替える。
 /// ファイルに書く名前と番地は place が持つ（保存していない編集では変わらない）。
@@ -94,8 +93,7 @@ pub struct CommentShift {
 }
 
 ///|
-/// コメントのやりとりが、いま誰の番か。resolved、unsent、最後の文から Comment::turn が導く。
-/// FIXME: web/comments.mbt の comment_status が別に導いている（Comment の説明の FIXME）
+/// コメントのやりとりが、いま誰の番か。resolved、unsent、最後の文から Comment::turn が導く。画面の状態もこれから決める。
 #derive(Eq, Debug)
 pub(all) enum Turn {
   /// 人が解決にした。届いていなかった頼みも、解決が勝つ
@@ -811,14 +809,21 @@ pub fn Comments::set_resolved(
 }
 
 ///|
-/// 届けられたか（unsent = false）、届け先が無かったか（unsent = true）を記す。
-pub fn Comments::set_unsent(
+/// やりとりが Claude への頼みで終わっているか（最後が人の文か）。届いていない印（unsent）は、このときだけ立つ。
+fn asking(thread : Array[Message]) -> Bool {
+  thread.last() is Some(Human(..))
+}
+
+///|
+/// コメントを届けた結果を記す。届いたら印を外し、届かなかったら、Claude への頼みで終わっているときだけ印を立てる
+/// （届けている間に Claude の返事が来ていれば、届ける頼みはもう無い）。印を立てるかはここだけが決める。
+pub fn Comments::record_delivery(
   self : Comments,
   id : String,
-  unsent : Bool,
+  delivered : Bool,
 ) -> Comment raise CommentError {
   let c = self.find(id)
-  c.unsent = unsent
+  c.unsent = !delivered && asking(c.thread)
   c
 }
 
@@ -1070,7 +1075,8 @@ pub fn Comment::from_json(j : Json) -> Comment raise CommentError {
     range,
     thread,
     resolved: flag("resolved"),
-    unsent: flag("unsent"),
+    // 最後が Claude の返事なら、届ける頼みは無い（前の版が残した印は下ろす）
+    unsent: flag("unsent") && asking(thread),
     snapped: flag("snapped"),
     place: OnDisk(sheet, range),
   }

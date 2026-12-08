@@ -20,7 +20,7 @@ fn sample() -> @comment.Comments raise {
     text="確かめて",
     at="t3",
   )
-  let _ = cs.set_unsent("c2", true)
+  let _ = cs.record_delivery("c2", false)
   let _ = cs.add(sheet="タスク", range=range("D4"), text="済み", at="t4")
   let _ = cs.set_resolved("c3", true)
   cs
@@ -743,7 +743,7 @@ test "unsent_asks: 届いていない頼みは、解決しておらず最後が�
     at="t",
   )
   for id in [a.id, b.id, c.id] {
-    let _ = cs.set_unsent(id, true)
+    let _ = cs.record_delivery(id, false)
   }
   // 解決した頼みは送り直さない
   let _ = cs.set_resolved(b.id, true)
@@ -1227,8 +1227,6 @@ test "Comment::turn: 解決、届いたか、最後の文から番を決める�
     (false, false, false, Waiting),
     (false, true, false, Undelivered),
     (false, false, true, Answered),
-    // set_unsent と from_json は最後の文を確かめないので作れる。最後が Claude なら返事が済んだ番
-    (false, true, true, Answered),
     (true, false, false, Resolved),
     (true, true, false, Resolved),
     (true, false, true, Resolved),
@@ -1236,10 +1234,10 @@ test "Comment::turn: 解決、届いたか、最後の文から番を決める�
   for c in cases {
     let cs = @comment.Comments::new()
     let id = cs.add(sheet="S", range=range("A1"), text="見て", at="t0").id
+    let _ = cs.record_delivery(id, !c.1)
     if c.2 {
       let _ = cs.say(id, Claude(at="t1", text="見ました", changed=[]))
     }
-    let _ = cs.set_unsent(id, c.1)
     let _ = cs.set_resolved(id, c.0)
     let comment = cs.get(id).unwrap()
     let msg = "\{c.0} \{c.1} \{c.2}"
@@ -1432,4 +1430,62 @@ test "to_file_json: 削除で消えたコメントの、同じ削除で消えた
   let back = @comment.Comments::parse(cs.to_file_json(unsaved[:]).stringify())
   assert_eq(back.get("c1").map(c => c.range.to_a1()), Some("A3"))
   assert_eq(file_changed(cs, unsaved), ["S!A3"])
+}
+
+///|
+test "record_delivery: 届かなかった印は、Claude への頼みで終わっているときだけ立ち、届いたら外れる" {
+  let cs = @comment.Comments::new()
+  let id = cs.add(sheet="S", range=range("A1"), text="見て", at="t0").id
+  let now = () => cs.get(id).map(c => (c.unsent, c.turn()))
+  // (やりとりに足す文, 届いたか, 印, 番)
+  let steps : Array[(@comment.Message?, Bool, Bool, @comment.Turn)] = [
+    (None, false, true, Undelivered),
+    (None, true, false, Waiting),
+    // 届けている間に Claude の返事が来た。届かなかった結果を記しても印は立たない
+    (
+      Some(Claude(at="t1", text="見ました", changed=[])),
+      false,
+      false,
+      Answered,
+    ),
+    (Some(Human(at="t2", text="もう一度")), false, true, Undelivered),
+    (None, true, false, Waiting),
+  ]
+  for i, st in steps {
+    if st.0 is Some(m) {
+      let _ = cs.say(id, m)
+    }
+    let _ = cs.record_delivery(id, st.1)
+    assert_eq(now(), Some((st.2, st.3)), msg="step \{i}")
+  }
+}
+
+///|
+test "from_json: 最後が Claude の返事なら、ファイルの unsent を下ろして読む" {
+  // (やりとりの書き手, ファイルの unsent, 読んだ unsent)
+  let cases : Array[(Array[String], Bool, Bool)] = [
+    (["human"], true, true),
+    (["human", "claude"], true, false),
+    (["human", "claude", "human"], true, true),
+    (["human", "claude"], false, false),
+  ]
+  for c in cases {
+    let thread = Json::array(
+      c.0.mapi((i, by) => {
+        "by": Json::string(by),
+        "at": Json::string("t\{i}"),
+        "text": "x",
+      }),
+    )
+    let j : Json = {
+      "id": "c1",
+      "sheet": "S",
+      "range": "A1",
+      "thread": thread,
+      "resolved": false,
+      "unsent": Json::boolean(c.1),
+    }
+    let got = @comment.Comment::from_json(j)
+    assert_eq(got.unsent, c.2, msg=c.0.join(","))
+  }
 }
