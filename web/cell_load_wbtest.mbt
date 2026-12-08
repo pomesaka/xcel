@@ -174,3 +174,68 @@ test "CellLoad::current: 番号の返事を受けてよい、届いた中身（�
     assert_eq(load.current(seq) is Some(_), c.2, msg=c.0)
   }
 }
+
+///|
+test "CellLoad::fail: 読めなかった返事は空のセルと区別し、中身を持たない" {
+  // (名前, 出来事の並び, 届いた返事が受け取られたか, 読めなかったか, 中身を持つか)
+  let cases : Array[(String, (CellLoad) -> Arrival, Arrival, Bool, Bool)] = [
+    (
+      "読めなかった",
+      c => c.fail(c.start()),
+      Arrived(follow=false),
+      true,
+      false,
+    ),
+    (
+      "⌘-クリックで選んでも、読めなかったらリンクを開かない",
+      c => {
+        let s = c.start()
+        c.follow_on_arrival()
+        c.fail(s)
+      },
+      Arrived(follow=false),
+      true,
+      false,
+    ),
+    (
+      "古い失敗は捨て、待つまま",
+      c => {
+        let old = c.start()
+        c.start() |> ignore
+        c.fail(old)
+      },
+      Stale,
+      false,
+      false,
+    ),
+    (
+      "読み直して届いたら中身を持つ",
+      c => {
+        c.fail(c.start()) |> ignore
+        c.arrive(c.start(), cell_info())
+      },
+      Arrived(follow=false),
+      false,
+      true,
+    ),
+  ]
+  for case in cases {
+    let (name, run, want, unread, has) = case
+    let c = CellLoad::new()
+    assert_eq(run(c), want, msg=name)
+    assert_eq(c.is_unread(), unread, msg=name)
+    assert_eq(c.info() is Some(_), has, msg=name)
+    // 中身が分からない間は、確定の前に規則を確かめる
+    assert_eq(c.needs_check(), !has, msg=name)
+  }
+}
+
+///|
+test "CellLoad::start: 読み直すと、読めなかった状態を下ろして待つ" {
+  let c = CellLoad::new()
+  c.fail(c.start()) |> ignore
+  c.start() |> ignore
+  assert_eq(c.is_unread(), false)
+  assert_eq(c.info() is Some(_), false)
+  assert_eq(c.needs_check(), true)
+}

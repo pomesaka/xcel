@@ -61,6 +61,7 @@ pub fn Edit::sheet_opened(Self) -> Self
 pub fn Edit::start(Self, keep~ : Bool, ready~ : Bool) -> Self?
 pub fn Edit::typed(Self, from_bar~ : Bool, ready~ : Bool, text~ : String) -> Self
 pub fn Edit::typing(Self) -> Typing?
+pub fn Edit::unread(Self) -> (Self, Bool)
 pub fn Edit::update_typing(Self, (Typing) -> Typing) -> Self
 
 #derive(Eq, @debug.Debug)
