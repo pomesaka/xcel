@@ -8,8 +8,8 @@ test "POST /api/merge と /api/unmerge: 結合して版を 1 上げ、解除は�
     e,
     Merge,
     "{\"sheet\":\"Zeta\",\"range\":\"A3:B4\"}",
-  )
-  assert_eq((status, changed, e.version), (200, true, 1))
+  ).parts()
+  assert_eq((status, changed, e.version.now), (200, true, 1))
   assert_eq(get(reply, "merged"), "A3:B4")
   // 左上だけに値があるなら結合できる
   let (status, _, _) = handle_merge(
@@ -17,16 +17,16 @@ test "POST /api/merge と /api/unmerge: 結合して版を 1 上げ、解除は�
     e,
     Merge,
     "{\"sheet\":\"Zeta\",\"range\":\"A1:A2\"}",
-  )
-  assert_eq((status, e.version), (200, 2))
+  ).parts()
+  assert_eq((status, e.version.now), (200, 2))
   assert_eq(z.merges().map(m => m.to_a1()), ["A3:B4", "A1:A2"])
   let (status, reply, changed) = handle_merge(
     s,
     e,
     Unmerge,
     "{\"sheet\":\"Zeta\",\"range\":\"A2:A3\"}",
-  )
-  assert_eq((status, changed, e.version), (200, true, 3))
+  ).parts()
+  assert_eq((status, changed, e.version.now), (200, true, 3))
   assert_eq(get(reply, "removed"), ["A3:B4", "A1:A2"])
   assert_eq(z.merges(), [])
   // 何も外れなければ版は上がらず、流さない
@@ -35,8 +35,8 @@ test "POST /api/merge と /api/unmerge: 結合して版を 1 上げ、解除は�
     e,
     Unmerge,
     "{\"sheet\":\"Zeta\",\"range\":\"A1:Z9\"}",
-  )
-  assert_eq((status, changed, e.version), (200, false, 3))
+  ).parts()
+  assert_eq((status, changed, e.version.now), (200, false, 3))
   assert_eq(get(reply, "removed"), [])
 }
 
@@ -84,8 +84,8 @@ test "POST /api/merge: 誤った要求と、塞がれた範囲は断り、何も
     |> ignore
     z.add_merge(@core.Range::parse("F1:G1").unwrap()).unwrap()
     let e = Edits::new()
-    let (status, reply, changed) = handle_merge(s, e, c.0, c.1)
-    assert_eq((status, changed, e.version), (c.2, false, 0), msg=c.1)
+    let (status, reply, changed) = handle_merge(s, e, c.0, c.1).parts()
+    assert_eq((status, changed, e.version.now), (c.2, false, 0), msg=c.1)
     assert_eq(get(reply, "blocking"), c.3, msg=c.1)
     assert_eq(z.merges().map(m => m.to_a1()), ["F1:G1"], msg=c.1)
   }
@@ -96,7 +96,7 @@ test "結合した後に保存でき、開き直すと同じ結合に読める" 
   let (s, orig) = file_state("<row r=\"1\"><c r=\"A1\"><v>1</v></c></row>")
   let e = Edits::new()
   assert_eq(
-    handle_merge(s, e, Merge, "{\"sheet\":\"S\",\"range\":\"A1:C2\"}").0,
+    handle_merge(s, e, Merge, "{\"sheet\":\"S\",\"range\":\"A1:C2\"}").parts().0,
     200,
   )
   let reopened = @xlsx.Book::open(saved_bytes(s)) catch { e => abort("\{e}") }
@@ -106,7 +106,7 @@ test "結合した後に保存でき、開き直すと同じ結合に読める" 
   )
   // 解除すると、元と同じバイト列で保存する
   assert_eq(
-    handle_merge(s, e, Unmerge, "{\"sheet\":\"S\",\"range\":\"B2\"}").0,
+    handle_merge(s, e, Unmerge, "{\"sheet\":\"S\",\"range\":\"B2\"}").parts().0,
     200,
   )
   assert_eq(saved_bytes(s), orig)
@@ -125,7 +125,7 @@ test "結合の中の左上のほかのセルには書かず、空にするの�
     let s = write_state()
     let e = Edits::new()
     assert_eq(
-      handle_merge(s, e, Merge, "{\"sheet\":\"Zeta\",\"range\":\"A3:B4\"}").0,
+      handle_merge(s, e, Merge, "{\"sheet\":\"Zeta\",\"range\":\"A3:B4\"}").parts().0,
       200,
     )
     let (status, reply, _) = send(

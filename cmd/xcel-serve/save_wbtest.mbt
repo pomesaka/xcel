@@ -85,7 +85,7 @@ test "save: full_calc_on_load は、計算できない式の値が古いまま�
     }
     assert_eq(s.stale, c.3, msg=c.0)
     let (status, j) = match save_bytes(s) {
-      Ok((path, _)) => (200, saved_json(path, e.version, s.stale))
+      Ok((path, _)) => (200, saved_json(path, e.version.now, s.stale))
       Err(r) => (r.status, error_json(r.message))
     }
     assert_eq(status, 200, msg=c.0)
@@ -101,7 +101,7 @@ test "save: 何も書いていなければ、開いたときと同じバイト�
   assert_eq(path, "/w/b.xlsx")
   assert_eq(bytes, original)
   assert_eq(
-    saved_json(path, e.version, s.stale).stringify(),
+    saved_json(path, e.version.now, s.stale).stringify(),
     "{\"saved\":\"/w/b.xlsx\",\"version\":0,\"saved_version\":0,\"full_calc_on_load\":false}",
   )
 }
@@ -116,7 +116,7 @@ test "save: 書いたセルと下流だけが変わり、保存しても版と�
   let first = saved_bytes(s)
   let second = saved_bytes(s)
   assert_eq(first, second)
-  assert_eq(e.version, 1)
+  assert_eq(e.version.now, 1)
   assert_eq(changes_json(s, e, e.human, false).stringify(), changes)
   // (セル, 元の値, 保存した値)
   let cells : Array[(String, @core.Value, @core.Value)] = [
@@ -392,7 +392,7 @@ async test "save: saved_version は保存が通ったときだけ今の版にな
   // 保存できない変更（シートを足す）で断られたら、saved_version は変えない
   s.book.add_sheet(@core.Sheet::new("Added")) |> ignore
   assert_eq(save_reply(s, e, hub).0, 409)
-  assert_eq(e.saved_version, 1)
+  assert_eq(e.version.saved, 1)
 }
 
 ///|
@@ -484,10 +484,10 @@ async test "save: 書けないときは断り、中身と mode と saved_version
     assert_eq(after, before, msg~)
     assert_eq(mode, Some(file), msg~)
     assert_false(left, msg~)
-    assert_eq(e.saved_version, 0, msg~)
+    assert_eq(e.version.saved, 0, msg~)
     // 書き込みを許せば、同じ変更をそのまま保存できる
     assert_eq(save_reply(s, e, hub).0, 200, msg~)
-    assert_eq(e.saved_version, 1, msg~)
+    assert_eq(e.version.saved, 1, msg~)
     @fs.remove(dir, recursive=true)
   }
 }

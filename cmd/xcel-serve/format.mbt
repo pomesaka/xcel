@@ -2,21 +2,17 @@
 /// POST /api/format。本文の形は @view.parse_format_body。返すのは（状態の番号, 返事, event: format で流すか）。
 /// 返事は `{"version", "sheet", "range"?, "formatted": [{"at", "style_before", "style_after"}], "skipped": [{"at", "why": "changed", "now"}], "cells": [{"at", "text"}]}`。
 /// 書式は値と式を変えないので、再計算せず、人の変更の記録（changes）にも入れない。断るとき（4xx）は何も変えない。
-fn handle_format(
-  state : State,
-  edits : Edits,
-  body : String,
-) -> (Int32, Json, Bool) {
+fn handle_format(state : State, edits : Edits, body : String) -> Outcome {
   let j = @json.parse(body) catch {
-    _ => return (400, error_json("本文が JSON でない"), false)
+    _ => return Unchanged(400, error_json("本文が JSON でない"))
   }
   let req = match @view.parse_format_body(j) {
     Ok(r) => r
-    Err(m) => return (400, error_json(m), false)
+    Err(m) => return Unchanged(400, error_json(m))
   }
   match apply_format(state, edits, req) {
-    Ok((data, wrote)) => (200, data, wrote)
-    Err(r) => (r.status, error_json(r.message), false)
+    Ok(o) => o
+    Err(r) => Unchanged(r.status, error_json(r.message))
   }
 }
 
@@ -25,7 +21,7 @@ fn apply_format(
   state : State,
   edits : Edits,
   req : @view.FormatBody,
-) -> Result[(Json, Bool), Refused] {
+) -> Result[Outcome, Refused] {
   let (sheet_name, base) = match req {
     Apply(sheet~, base~, ..) | Restore(sheet~, base~, ..) => (sheet, base)
   }
@@ -141,9 +137,7 @@ fn apply_format(
       abort("set_style が \{c.0.to_a1()} を断った")
     }
   }
-  if !changes.is_empty() {
-    edits.bump() |> ignore
-  }
+  let bumped = edits.version.bump_if(!changes.is_empty())
   let formatted = changes.map(c => {
     let j : Json = {
       "at": Json::string(c.0.to_a1()),
@@ -165,7 +159,7 @@ fn apply_format(
     }
   }
   let data : Map[String, Json] = {
-    "version": Json::number(edits.version.to_double()),
+    "version": Json::number(edits.version.now.to_double()),
     "sheet": Json::string(sheet.name()),
     "formatted": Json::array(formatted),
     // 理由は changed だけで、now は今の書式の番号（set の skipped の now と違い、セルの中身でない）
@@ -181,5 +175,5 @@ fn apply_format(
   if range is Some(r) {
     data["range"] = Json::string(r.to_a1())
   }
-  Ok((Json::object(data), !changes.is_empty()))
+  Ok(Outcome::of(Json::object(data), bumped))
 }

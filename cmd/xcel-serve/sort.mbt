@@ -16,17 +16,17 @@ fn handle_sort(
   comments : @comment.Comments,
   body : String,
   writer~ : Writer,
-) -> (Int32, Json, Bool) {
+) -> Outcome {
   let j = @json.parse(body) catch {
-    _ => return (400, error_json("本文が JSON でない"), false)
+    _ => return Unchanged(400, error_json("本文が JSON でない"))
   }
   let req = match @view.parse_sort_body(j) {
     Ok(r) => r
-    Err(m) => return (400, error_json(m), false)
+    Err(m) => return Unchanged(400, error_json(m))
   }
   match apply_sort(state, edits, comments, req, writer~) {
-    Ok((data, sorted)) => (200, data, sorted)
-    Err(r) => (r.status, error_json(r.message), false)
+    Ok(o) => o
+    Err(r) => Unchanged(r.status, error_json(r.message))
   }
 }
 
@@ -38,7 +38,7 @@ fn apply_sort(
   comments : @comment.Comments,
   req : @view.SortBody,
   writer~ : Writer,
-) -> Result[(Json, Bool), Refused] {
+) -> Result[Outcome, Refused] {
   if check_base(edits, req.base) is Some(r) {
     return Err(r)
   }
@@ -75,7 +75,7 @@ fn apply_sort(
   let range = order.range
   let unchanged = () => {
     let reply : Json = {
-      "version": Json::number(edits.version.to_double()),
+      "version": Json::number(edits.version.now.to_double()),
       "sheet": Json::string(name),
       "range": Json::string(range.to_a1()),
       "moved": Json::number(0.0),
@@ -85,7 +85,7 @@ fn apply_sort(
       "circular": state.circular_json(),
       "undo": Json::null(),
     }
-    Ok((reply, false))
+    Ok(Unchanged(200, reply))
   }
   // 位置の変わる行が無ければ何も変えない。set と同じく版を上げない（ほかの書き手の base を古くしない）
   if order.is_identity() && req.restore.is_empty() {
@@ -123,16 +123,17 @@ fn apply_sort(
     Err(r) => return Err(r)
   }
   let undo = sort_undo(state, order, sorted)
-  let version = edits.bump()
+  let bumped = edits.version.bump()
+  let version = bumped.version
   // 記録を変える前に、並べる範囲と書き換えた式のセルの記録を控える（元に戻すときに書き戻す）
   let records = edits.snapshot(
     [(name, range)],
     keys=sorted.rewritten.map(r => @calc.CellKey::{ sheet: r.sheet, at: r.at, }) +
       restore.keys(),
   )
-  // 元に戻すときの restore は、並べ替えと同じ版で書く（apply_set に版を渡し、版を上げさせない）
+  // 元に戻すときの restore は、並べ替えと同じ版で書く（apply_set に上げた版 within を渡し、版を上げさせない）
   let (written, skipped) = restored_lists(
-    apply_restore(state, edits, restore, writer~, version~),
+    apply_restore(state, edits, restore, writer~, within=bumped),
   )
   for p in before {
     if human_entry(state, sheet, p.0) != p.1.entry() {
@@ -167,7 +168,7 @@ fn apply_sort(
     "undo": { ..undo, base: Some(version), undoes: Some(version), }.to_json(),
     "same_rows": edits.same_rows_json(),
   }
-  Ok((reply, true))
+  Ok(Changed(bumped, reply))
 }
 
 ///|

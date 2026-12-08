@@ -12,7 +12,7 @@ fn send_rule(
   op : @view.RuleOp,
   body : String,
 ) -> (Int32, Json, Bool) {
-  handle_rules(s, e, op, body)
+  handle_rules(s, e, op, body).parts()
 }
 
 ///|
@@ -25,7 +25,11 @@ test "POST /api/validations: 状態の列の選択肢を 1 つ足すと、前の
     Validation,
     "{\"sheet\":\"タスク\",\"index\":0,\"rule\":{\"ranges\":[\"F2:F4\"],\"type\":\"list\",\"source\":\"\\\"未着手,着手,完了,保留\\\"\"}}",
   )
-  assert_eq((status, changed, e.version), (200, true, 1), msg=reply.stringify())
+  assert_eq(
+    (status, changed, e.version.now),
+    (200, true, 1),
+    msg=reply.stringify(),
+  )
   assert_eq(get(reply, "op"), "replace")
   assert_eq(get(get(reply, "before"), "source"), "一覧!$A$1:$A$3")
   assert_eq(get(get(reply, "rule"), "choices"), [
@@ -55,7 +59,11 @@ test "POST /api/cf: ガントの規則の式、範囲、色を置き換え、足
     Cf,
     "{\"sheet\":\"タスク\",\"priority\":2,\"rule\":{\"ranges\":[\"H2:K4\"],\"type\":\"expression\",\"formula\":\"AND(H$1>=$B2,H$1<$C2)\",\"stop_if_true\":true,\"format\":{\"fill\":\"#FF0000\"}}}",
   )
-  assert_eq((status, changed, e.version), (200, true, 1), msg=reply.stringify())
+  assert_eq(
+    (status, changed, e.version.now),
+    (200, true, 1),
+    msg=reply.stringify(),
+  )
   assert_eq(get(get(reply, "before"), "formula"), "AND(H$1>=$B2,H$1<=$C2)")
   assert_eq(get(get(get(reply, "rule"), "format"), "fill"), "#FF0000")
   assert_eq(styles.dxfs.length(), dxfs + 1)
@@ -66,7 +74,7 @@ test "POST /api/cf: ガントの規則の式、範囲、色を置き換え、足
     "rule": get(reply, "rule"),
   }
   let (status, _, changed) = send_rule(s, e, Cf, again.stringify())
-  assert_eq((status, changed, e.version), (200, false, 1))
+  assert_eq((status, changed, e.version.now), (200, false, 1))
   // priority を省いて足すと最後
   let (status, reply, _) = send_rule(
     s,
@@ -139,7 +147,7 @@ test "POST /api/validations と /api/cf: 誤った要求は断り、規則、書
     )
     let (status, reply, changed) = send_rule(s, e, c.0, c.1)
     assert_eq(
-      (status, changed, e.version),
+      (status, changed, e.version.now),
       (c.2, false, 0),
       msg=c.1 + " " + reply.stringify(),
     )
@@ -197,7 +205,11 @@ test "POST /api/cf: 読んだ規則をそのまま送り返すと、表示の形
     Cf,
     "{\"sheet\":\"タスク\",\"priority\":3,\"rule\":{\"ranges\":[\"B2:B4\",\"D2:D4\"],\"type\":\"cell_is\",\"operator\":\"notBetween\",\"formulas\":[\"46440\",\"=46450\"],\"dxf\":1}}",
   )
-  assert_eq((status, changed, e.version), (200, true, 1), msg=reply.stringify())
+  assert_eq(
+    (status, changed, e.version.now),
+    (200, true, 1),
+    msg=reply.stringify(),
+  )
   let k = sheet.cf_rules().search_by(x => x.rule.priority == 3).unwrap()
   assert_eq(sheet.cf_rules()[k].rule, {
     kind: CellIs(NotBetween("46440", "46450")),
@@ -472,7 +484,7 @@ test "POST /api/validations と /api/cf: expect が指した番号の今の規�
     )
     assert_eq(status, c.5, msg=c.0 + " " + reply.stringify())
     if status == 409 {
-      assert_eq(e.version, 0, msg=c.0)
+      assert_eq(e.version.now, 0, msg=c.0)
       assert_eq(sheet.validations(), validations, msg=c.0)
       assert_eq(sheet.cf_rules(), cf, msg=c.0)
     }

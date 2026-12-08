@@ -1,0 +1,25 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "pomesaka/xcel/cmd/xcel-serve/version"
+
+// Values
+
+// Errors
+
+// Types and methods
+pub struct Bumped {
+  version : Int32
+}
+
+pub struct Version {
+  mut now : Int32
+  mut saved : Int32
+}
+pub fn Version::bump(Self) -> Bumped
+pub fn Version::bump_if(Self, Bool) -> Bumped?
+pub fn Version::new() -> Self
+pub fn Version::next(Self) -> Int32
+pub fn Version::saved_at(Self, Int32) -> Unit
+
+// Type aliases
+
+// Traits

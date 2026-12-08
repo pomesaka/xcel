@@ -319,3 +319,12 @@ async test "send_and_record: 届いた先が 1 つも無ければ、届いてい
     )
   }
 }
+
+///|
+/// テストが口の結果を（状態の番号, 返事, 変えたか）で受けるための形。
+fn Outcome::parts(self : Outcome) -> (Int32, Json, Bool) {
+  match self {
+    Unchanged(status, reply) => (status, reply, false)
+    Changed(_, reply) => (200, reply, true)
+  }
+}

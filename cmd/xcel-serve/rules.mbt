@@ -11,36 +11,34 @@ fn handle_rules(
   edits : Edits,
   op : @view.RuleOp,
   body : String,
-) -> (Int32, Json, Bool) {
+) -> Outcome {
   let j = @json.parse(body) catch {
-    _ => return (400, error_json("本文が JSON でない"), false)
+    _ => return Unchanged(400, error_json("本文が JSON でない"))
   }
   let req = match @view.parse_rule_body(j, op) {
     Ok(r) => r
-    Err(m) => return (400, error_json(m), false)
+    Err(m) => return Unchanged(400, error_json(m))
   }
   if check_base(edits, req.base) is Some(r) {
-    return (r.status, error_json(r.message), false)
+    return Unchanged(r.status, error_json(r.message))
   }
   guard state.book.sheet(req.sheet) is Some(sheet) else {
-    return (404, error_json("シートが無い: " + req.sheet), false)
+    return Unchanged(404, error_json("シートが無い: " + req.sheet))
   }
   if state.opened is File(book~, ..) {
     let x14 = book.rule_extensions(sheet.name()) catch {
       e =>
-        return (
+        return Unchanged(
           500,
           error_json("シートの拡張を読めない: \{e}"),
-          false,
         )
     }
     if x14 {
-      return (
+      return Unchanged(
         409,
         error_json(
           "シート \{sheet.name()} は拡張（x14）の条件付き書式か入力規則を持つので、規則を変えられない",
         ),
-        false,
       )
     }
   }
@@ -49,12 +47,10 @@ fn handle_rules(
     Cf => apply_cf(state, sheet, req.action, req.expect)
   }
   match result {
-    Err(r) => (r.status, error_json(r.message), false)
+    Err(r) => Unchanged(r.status, error_json(r.message))
     Ok((reply, changed)) => {
-      if changed {
-        edits.bump() |> ignore
-      }
-      reply["version"] = Json::number(edits.version.to_double())
+      let bumped = edits.version.bump_if(changed)
+      reply["version"] = Json::number(edits.version.now.to_double())
       reply["sheet"] = Json::string(sheet.name())
       reply["kind"] = Json::string(
         match op {
@@ -63,7 +59,7 @@ fn handle_rules(
         },
       )
       reply["op"] = Json::string(req.action.name())
-      (200, Json::object(reply), changed)
+      Outcome::of(Json::object(reply), bumped)
     }
   }
 }

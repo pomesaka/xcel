@@ -109,7 +109,7 @@ test "sort は鍵で並べ、見出しを除き、1 つの版で rows_version �
   assert_eq(shown(s, "Data", "E1"), "2")
   assert_eq(shown(s, "Data", "C4"), "30")
   assert_eq(cs.get("c1").map(c => c.range.to_a1()), Some("A2:B2"))
-  assert_eq((e.version, e.rows_version), (1, 1))
+  assert_eq((e.version.now, e.rows_version), (1, 1))
   // 降順と 2 つの鍵
   let (status, _, _) = send_sort(s, e, cs, {
     "sheet": "Data",
@@ -165,7 +165,7 @@ test "sort の undo は逆の並びと #REF! にした式を戻し、undo の返
   assert_eq(shown(s, "Top", "B2"), "2")
   // 並べ替えと restore は 1 つの版
   assert_eq(get(undone, "version"), Json::number(2.0))
-  assert_eq((e.version, e.rows_version), (2, 2))
+  assert_eq((e.version.now, e.rows_version), (2, 2))
   let (status, _, _) = send_sort(
     s,
     e,
@@ -194,7 +194,7 @@ test "sort の undo は、後に行の編集か並べ替えがあれば 409 で�
     200,
   )
   let before = data_rows(s)
-  let version = e.version
+  let version = e.version.now
   let (status, _, changed) = send_sort(
     s,
     e,
@@ -204,7 +204,7 @@ test "sort の undo は、後に行の編集か並べ替えがあれば 409 で�
   )
   assert_eq(status, 409)
   assert_false(changed)
-  assert_eq((data_rows(s), e.version), (before, version))
+  assert_eq((data_rows(s), e.version.now), (before, version))
   // 別の並べ替えの後
   let s = sort_state()
   let e = Edits::new()
@@ -298,7 +298,7 @@ test "並びの変わらない sort は何も変えず、版を上げず、流�
     assert_eq(status, 200, msg=c.0.stringify())
     assert_false(changed, msg=c.0.stringify())
     assert_eq(get(reply, "undo"), Json::null())
-    assert_eq((e.version, e.rows_version), (0, 0))
+    assert_eq((e.version.now, e.rows_version), (0, 0))
   }
 }
 
@@ -381,7 +381,7 @@ test "sort は断るとき何も変えず、版も上げない" {
     let (status, _, changed) = send_sort(s, e, @comment.Comments::new(), c.0)
     assert_eq(status, c.1, msg=c.0.stringify())
     assert_false(changed)
-    assert_eq(e.version, 0)
+    assert_eq(e.version.now, 0)
     assert_eq(data_rows(s), before)
   }
   let (status, _, _) = post_sort(
@@ -499,7 +499,7 @@ test "sort: 2 つのシートにまたがる restore も、編集の版で記録
   undo["restore"] = restore
   let (status, reply, _) = send_sort(s, e, cs, Json::object(undo), writer=web)
   assert_eq(status, 200, msg=reply.stringify())
-  assert_eq(e.version, 2)
+  assert_eq(e.version.now, 2)
   let versions = ["Data", "Top"].map(name => {
     let key : @calc.CellKey = {
       sheet: name,

@@ -12,9 +12,10 @@ fn send_human_lines(
   let cs = @comment.Comments::new()
   let writer = Writer::of_header(Some(client))
   match route {
-    ShiftCells(op) => handle_cells(s, e, cs, op, body.stringify(), writer~)
+    ShiftCells(op) =>
+      handle_cells(s, e, cs, op, body.stringify(), writer~).parts()
     Lines(axis, op) =>
-      handle_rows(s, e, cs, op.line_edit(axis), body.stringify(), writer~)
+      handle_rows(s, e, cs, op.line_edit(axis), body.stringify(), writer~).parts()
     _ => abort("行か列かセルの挿入か削除の口を渡す")
   }
 }

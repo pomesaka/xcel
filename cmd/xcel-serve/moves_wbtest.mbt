@@ -64,7 +64,7 @@ test "move は同じシートの範囲を 1 つの版で動かし、指す式を
   // 範囲ごと動いた配列数式の参照も動く
   assert_eq(entry_at(s, "Zeta", "C1"), Formula("E1:E2"))
   assert_eq(cs.get("c1").map(c => c.range.to_a1()), Some("E1"))
-  assert_eq((e.version, e.rows_version), (1, 1))
+  assert_eq((e.version.now, e.rows_version), (1, 1))
 }
 
 ///|
@@ -213,7 +213,7 @@ test "move は断るとき何も変えず、版も上げない" {
     let (status, _, changed) = send_move(s, e, cs, c.0)
     assert_eq(status, c.1, msg=c.0.stringify())
     assert_false(changed)
-    assert_eq(e.version, 0)
+    assert_eq(e.version.now, 0)
     assert_eq(entry_at(s, "Zeta", "A1"), Value(Number(1.0)))
     assert_eq(entry_at(s, "Zeta", "B1"), Formula("A1+1"))
   }
@@ -288,7 +288,7 @@ test "元と同じ所への move は何も変えず、版を上げず、流さ�
   assert_eq(status, 200)
   assert_false(changed)
   assert_eq(get(reply, "undo"), Json::null())
-  assert_eq((e.version, e.rows_version), (0, 0))
+  assert_eq((e.version.now, e.rows_version), (0, 0))
 }
 
 ///|
@@ -306,7 +306,7 @@ test "move の undo は、移動で空いたセルに後から書いた中身が
     send(s, e, "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"A1\",\"value\":99}]}").0,
     200,
   )
-  let version = e.version
+  let version = e.version.now
   let (status, _, changed) = send_move(
     s,
     e,
@@ -316,7 +316,7 @@ test "move の undo は、移動で空いたセルに後から書いた中身が
   )
   assert_eq(status, 409)
   assert_false(changed)
-  assert_eq(e.version, version)
+  assert_eq(e.version.now, version)
   assert_eq(entry_at(s, "Zeta", "A1"), Value(Number(99.0)))
   assert_eq(entry_at(s, "Zeta", "E1"), Value(Number(1.0)))
 }
@@ -576,10 +576,10 @@ test "移動の控えが無い版と、使い終えた控えの undo は 409、�
     ("控えの無い版", with_("moved", 7), 409),
   ]
   for c in cases {
-    let version = e.version
+    let version = e.version.now
     let (status, _, _) = send_move(s, e, cs, c.1, writer=Human(client="web"))
     assert_eq(status, c.2, msg=c.0)
-    assert_eq(e.version, version, msg=c.0)
+    assert_eq(e.version.now, version, msg=c.0)
     assert_eq(e.kept_versions(KeptMove).length(), 1, msg=c.0)
   }
   assert_eq(send_move(s, e, cs, undo, writer=Human(client="web")).0, 200)
@@ -633,7 +633,9 @@ test "移動の後に行の編集、ほかの移動、並べ替え、シート�
     ),
     (
       "シートを足す",
-      (s, e, cs) => handle_sheet(s, e, cs, AddSheet, "{\"name\":\"Beta\"}").0,
+      (s, e, cs) => {
+        handle_sheet(s, e, cs, AddSheet, "{\"name\":\"Beta\"}").parts().0
+      },
     ),
   ]
   for c in cases {
@@ -646,7 +648,7 @@ test "移動の後に行の編集、ほかの移動、並べ替え、シート�
       "to": "E1",
     })
     assert_eq((c.1)(s, e, cs), 200, msg=c.0)
-    let version = e.version
+    let version = e.version.now
     let (status, _, _) = send_move(
       s,
       e,
@@ -655,7 +657,7 @@ test "移動の後に行の編集、ほかの移動、並べ替え、シート�
       writer=Human(client="web"),
     )
     assert_eq(status, 409, msg=c.0)
-    assert_eq(e.version, version, msg=c.0)
+    assert_eq(e.version.now, version, msg=c.0)
     assert_eq(entry_at(s, "Zeta", "A1"), Value(Empty), msg=c.0)
   }
   // セルの書き込みだけなら通る
@@ -808,7 +810,7 @@ test "移動の undo を断るかは移動の控え（KeptMove）で決まり、
       writer=Human(client="web"),
     )
     assert_eq(status, 200, msg=c.0)
-    let moved = e.version
+    let moved = e.version.now
     for i in 0..<c.1 {
       set_as(s, e, "web", "H1", (i + 100).to_string()) |> ignore
     }
@@ -932,7 +934,7 @@ test "move: restore の同じセルを、大文字と小文字だけ違うシー
   })
   assert_eq(status, 400, msg=reply.stringify())
   assert_false(changed)
-  assert_eq(e.version, 0)
+  assert_eq(e.version.now, 0)
   assert_eq(entry_at(s, "Zeta", "G1"), Value(Empty))
 }
 
@@ -958,7 +960,7 @@ test "move: restore のシートを違う綴りで書いても、ブックの綴
     writer=web,
   )
   assert_eq(status, 200, msg=reply.stringify())
-  assert_eq(e.version, 1)
+  assert_eq(e.version.now, 1)
   assert_eq(entry_at(s, "Zeta", "G2"), Value(Number(6.0)))
   let g1 : @calc.CellKey = {
     sheet: "Zeta",
@@ -996,7 +998,7 @@ test "move: 2 つのシートにまたがる restore も、編集の版で記録
     writer=web,
   )
   assert_eq(status, 200, msg=reply.stringify())
-  assert_eq(e.version, 1)
+  assert_eq(e.version.now, 1)
   let versions = ["Zeta", "Alpha"].map(name => {
     let key : @calc.CellKey = {
       sheet: name,
@@ -1039,5 +1041,5 @@ test "保存で書き戻せない移動は、ファイルのブックではモ�
     msg=message,
   )
   assert_eq(entry_at(s, name, "A1"), Value(Number(2.0)))
-  assert_eq(e.version, 0)
+  assert_eq(e.version.now, 0)
 }

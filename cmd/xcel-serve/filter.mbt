@@ -5,57 +5,49 @@
 /// 元に戻すは、before を本文（sheet と一緒に）にして送る。条件を当てて行の隠れを作り直す（Calc::set_auto_filter）。
 /// 本文の expect が今のフィルターと違えば 409（読んだ後にほかで変わった条件を上書きしない）。
 /// 人の変更の記録（changes）には入れない。断るとき（4xx）は何も変えない。
-fn handle_autofilter(
-  state : State,
-  edits : Edits,
-  body : String,
-) -> (Int32, Json, Bool) {
+fn handle_autofilter(state : State, edits : Edits, body : String) -> Outcome {
   let j = @json.parse(body) catch {
-    _ => return (400, error_json("本文が JSON でない"), false)
+    _ => return Unchanged(400, error_json("本文が JSON でない"))
   }
   let current = (name : String) => {
     state.book.sheet(name).bind(s => s.auto_filter())
   }
   let req = match @view.parse_autofilter_body(j, current) {
     Ok(r) => r
-    Err(m) => return (400, error_json(m), false)
+    Err(m) => return Unchanged(400, error_json(m))
   }
   if check_base(edits, req.base) is Some(r) {
-    return (r.status, error_json(r.message), false)
+    return Unchanged(r.status, error_json(r.message))
   }
   guard state.book.sheet(req.sheet) is Some(sheet) else {
-    return (404, error_json("シートが無い: " + req.sheet), false)
+    return Unchanged(404, error_json("シートが無い: " + req.sheet))
   }
   let old = sheet.auto_filter()
   if req.expect is Some(e) && e != old {
-    return (
+    return Unchanged(
       409,
       error_json(
         "フィルターが読んだ後に変わった。今のフィルターを読み直して送る",
       ),
-      false,
     )
   }
   let (report, rows) = match
     state.calc.set_auto_filter(sheet.name(), req.filter, rows?=req.rows) {
     Ok(r) => r
     Err(KeptFilter(_)) =>
-      return (
+      return Unchanged(
         409,
         error_json(
           "このフィルターは xcel が解釈しない条件（上位 10、日付のまとまり、色など）を持つので、条件を当て直せない。外す（filter: null）ことはできる",
         ),
-        false,
       )
-    Err(e) => return (400, error_json(@debug.to_string(e)), false)
+    Err(e) => return Unchanged(400, error_json(@debug.to_string(e)))
   }
   if !report.stale.is_empty() {
     state.stale = true
   }
   let changed = old != req.filter || !rows.is_empty()
-  if changed {
-    edits.bump() |> ignore
-  }
+  let bumped = edits.version.bump_if(changed)
   let filter_json = (f : @core.AutoFilter?, with_xml : Bool) => {
     match f {
       Some(f) => @view.filter_to_json(f, with_xml~)
@@ -63,7 +55,7 @@ fn handle_autofilter(
     }
   }
   let reply : Json = {
-    "version": Json::number(edits.version.to_double()),
+    "version": Json::number(edits.version.now.to_double()),
     "sheet": Json::string(sheet.name()),
     "filter": filter_json(req.filter, false),
     "rows": @view.rows_json(row_runs(rows.map(p => (p.0, !p.1)))),
@@ -75,7 +67,7 @@ fn handle_autofilter(
     "changed": Json::number(report.changed.length().to_double()),
     "circular": state.circular_json(),
   }
-  (200, reply, changed)
+  Outcome::of(reply, bumped)
 }
 
 ///|

@@ -10,7 +10,8 @@
 /// - pending: 人（x-xcel-client を名乗る画面）が書いたセルごとに、記録を消してから初めて書く直前の中身。xwb の pending と同じ考え方。
 ///   再計算で変わった下流のセルは記録しない（人が変えたのは書いたセルだけ）
 priv struct Edits {
-  mut version : Int32
+  /// ブックの版と、最後に保存が通ったときの版。上げるのは Version::bump だけ
+  version : @version.Version
   mut rows_version : Int32
   mut same_rows : Array[Int32]
   shifts : Array[Shift]
@@ -22,8 +23,6 @@ priv struct Edits {
   /// 元に戻すための控え（行か列の削除、範囲の移動、人の値の書き込みと範囲の移動と並べ替えの前の記録）。古いものから
   /// 並び、種類ごとに KEPT_FOR_UNDO 件まで持つ（Edits::keep）
   kept : Array[Kept]
-  /// 最後に保存が通ったときの version。開いた直後は 0（開いたファイルと同じ）。画面は version と違えば「保存していない」とする
-  mut saved_version : Int32
 }
 
 ///|
@@ -106,7 +105,7 @@ fn lines_range(edit : @core.LineEdit) -> @core.Range {
 ///|
 fn Edits::new() -> Edits {
   {
-    version: 0,
+    version: @version.Version::new(),
     rows_version: 0,
     same_rows: [0],
     shifts: [],
@@ -114,7 +113,6 @@ fn Edits::new() -> Edits {
     human: ChangeLog::new(),
     agent: ChangeLog::new(),
     kept: [],
-    saved_version: 0,
   }
 }
 
@@ -249,27 +247,26 @@ fn handle_set(
   edits : Edits,
   body : String,
   writer~ : Writer,
-) -> (Int32, Json, Bool) {
+) -> Outcome {
   let j = @json.parse(body) catch {
-    _ => return (400, error_json("本文が JSON でない"), false)
+    _ => return Unchanged(400, error_json("本文が JSON でない"))
   }
   // キーで指したセルは、書く直前に番地に直す（読んだ後に行がずれても、今の行に当たる）
   let j = match @view.resolve_keyed_cells(state.book, j) {
     Ok(j) => j
-    Err(m) => return (400, error_json(m), false)
+    Err(m) => return Unchanged(400, error_json(m))
   }
   let req = match parse_set_request(j) {
     Ok(r) => r
-    Err(m) => return (400, error_json(m), false)
+    Err(m) => return Unchanged(400, error_json(m))
   }
   match apply_set(state, edits, req, writer~) {
     Ok(res) =>
-      (
-        200,
-        res.to_json(version=edits.version, circular=state.circular_json()),
-        res.wrote(),
+      Outcome::of(
+        res.to_json(version=edits.version.now, circular=state.circular_json()),
+        res.bumped,
       )
-    Err(r) => (r.status, error_json(r.message), false)
+    Err(r) => Unchanged(r.status, error_json(r.message))
   }
 }
 
@@ -345,12 +342,8 @@ priv struct SetResult {
   /// 書いて値の変わったセル（書いたセルと再計算で変わった下流）と、その表示の文字。行、列の順
   cells : Array[(@core.CellRef, String)]
   renamed : Array[Renamed]
-}
-
-///|
-/// 1 つでも書いたか（版を上げたか、event: change を流すか）。
-fn SetResult::wrote(self : SetResult) -> Bool {
-  !self.written.is_empty()
+  /// この書き込みで上げた版。1 つも書かなかったか、版を先に上げた編集の中で書いた（apply_set の within）なら None
+  bumped : @version.Bumped?
 }
 
 ///|
@@ -387,17 +380,19 @@ fn error_json(message : String) -> Json {
 ///|
 /// 書き込みを適用して再計算し、結果を返す。
 /// 1 つも書かなければ版は増えない。書き手は writer（x-xcel-client のヘッダー）で決める。
-/// version は、書き込みを記録する版。省けば次の版で記録し、書けたら版を上げる。渡すのは、版を先に上げた編集
-/// （並べ替えと移動の元に戻す）が、その版の一部として restore を書くとき。
+/// within は、版を先に上げた編集（並べ替えと移動の元に戻す）が、その版の一部として restore を書くときに渡す、上げた版。
+/// 書き込みはその版で記録し、版を上げない。省けば次の版で記録し、書けたら版を上げる。
 fn apply_set(
   state : State,
   edits : Edits,
   req : @view.SetBody,
   writer~ : Writer,
-  version? : Int32,
+  within? : @version.Bumped,
 ) -> Result[SetResult, Refused] {
-  let within = version
-  let version = version.unwrap_or(edits.next_version())
+  let version = match within {
+    Some(b) => b.version
+    None => edits.version.next()
+  }
   if check_base(edits, req.base) is Some(r) {
     return Err(r)
   }
@@ -642,10 +637,8 @@ fn apply_set(
         now=k => human_entry_of(state, k),
       )
     }
-    if within is None {
-      edits.bump() |> ignore
-    }
   }
+  let bumped = edits.version.bump_if(!written.is_empty() && within is None)
   let touched : Array[@core.CellRef] = touched.iter().collect()
   touched.sort()
   let cells = touched.map(at => {
@@ -655,7 +648,7 @@ fn apply_set(
     }
     (at, text)
   })
-  Ok({ sheet: name, written, skipped, cells, renamed, })
+  Ok({ sheet: name, written, skipped, cells, renamed, bumped, })
 }
 
 ///|
@@ -736,9 +729,9 @@ fn changes_json(
     log.clear()
   }
   {
-    "version": Json::number(edits.version.to_double()),
+    "version": Json::number(edits.version.now.to_double()),
     // 保存の要否をエージェントが判断できるよう、最後に保存した版も返す
-    "saved_version": Json::number(edits.saved_version.to_double()),
+    "saved_version": Json::number(edits.version.saved.to_double()),
     "changes": Json::array(list),
     "removed": Json::array(removed),
   }
@@ -760,7 +753,7 @@ fn cell_input_json(
     "input": Json::string(@view.input_text(state.book, sheet.get(at))),
     // 画面の書式の帯が、打つ先のセルの今の書式として出す
     "format": @view.cell_format(state.book, sheet.get(at), state.colors).to_json(),
-    "version": Json::number(edits.version.to_double()),
+    "version": Json::number(edits.version.now.to_double()),
   }
   if validation_at_json(state, sheet, at) is Some(v) {
     o["validation"] = v
@@ -833,8 +826,8 @@ fn book_reply(state : State, edits : Edits) -> Json {
     Some(path) => Json::string(path)
     None => Json::null()
   }
-  o["version"] = Json::number(edits.version.to_double())
-  o["saved_version"] = Json::number(edits.saved_version.to_double())
+  o["version"] = Json::number(edits.version.now.to_double())
+  o["saved_version"] = Json::number(edits.version.saved.to_double())
   // 画面の帯の「エージェントの変更」の件数。後は版を上げる event の data で受ける
   o["agent_writes"] = Json::number(agent_writes(state, edits).to_double())
   // 画面と CLI は、打った日付をこの基準のシリアル値にする（@view.parse_entry の date_system）
@@ -882,11 +875,11 @@ async fn save_reply(
   let saving = state.book.line_edits().length()
   let saving_sheets = state.book.sheet_edits().length()
   // 書くバイト列に入れた版。書くのを待つ間に別の書き込みが通っても、それはファイルに入っていないので、ここで控える
-  let saving_version = edits.version
+  let saving_version = edits.version.now
   match write_atomic(path, bytes) {
     Ok(_) => {
       state.saved_through(saving, saving_sheets, hub.comments)
-      edits.saved_version = saving_version
+      edits.version.saved_at(saving_version)
       hub.save(state.unsaved_edits()) catch {
         e =>
           return (
@@ -1048,14 +1041,14 @@ fn restore_on_book(
 ///|
 /// 本文の restore（POST /api/set の cells の形にシートを足したもの）を、シートごとに apply_set で書く。
 /// 返すのはシートごとの結果で、Err はそのシートを丸ごと書けなかった理由（式が読めない、apply_set が断った）。
-/// 範囲の移動と並べ替えの元に戻すが使う。version は、restore を記録する版（先に上げた、元に戻す編集の版）で、
+/// 範囲の移動と並べ替えの元に戻すが使う。within は、先に上げた元に戻す編集の版で、restore はこの版で記録し、
 /// apply_set は版を上げない。
 fn apply_restore(
   state : State,
   edits : Edits,
   restore : BookRestore,
   writer~ : Writer,
-  version~ : Int32,
+  within~ : @version.Bumped,
 ) -> Array[(String, Result[SetResult, String])] {
   let BookRestore(restore) = restore
   let sheets : Array[String] = []
@@ -1072,7 +1065,7 @@ fn apply_restore(
     let result = match normalize_formulas(body) {
       Err(m) => Err(m)
       Ok(req) =>
-        apply_set(state, edits, req, writer~, version~).map_err(r => r.message)
+        apply_set(state, edits, req, writer~, within~).map_err(r => r.message)
     }
     (name, result)
   })
@@ -1110,19 +1103,6 @@ fn restored_lists(
     }
   }
   (written, skipped)
-}
-
-///|
-/// 版を 1 つ上げ、上げた版を返す。ブックを変えたら、ここだけで版を上げる（scripts/lint.sh が止める）。
-fn Edits::bump(self : Edits) -> Int32 {
-  self.version = self.next_version()
-  self.version
-}
-
-///|
-/// 次に上げる版。書き込みを記録してから版を上げる口（apply_set）が、記録する版を先に決めるのに使う。
-fn Edits::next_version(self : Edits) -> Int32 {
-  self.version + 1
 }
 
 ///|
@@ -1265,13 +1245,23 @@ fn change_event(
 ///|
 /// 版を上げた変更を開いている画面へ流す。版を上げる口はどれもここを通す（change_event の data に、今の
 /// エージェントの書き込みの数を足すのはここだけ。口ごとに足すと、足し漏れた口の後だけ帯の件数が古いまま残る）。
+/// bumped は、この変更で上げた版。画面は流れた版で読み直すので、流す前に版がさらに上がっていたら（1 つの書き込みで
+/// 2 回上げた）、サーバーの誤りとして止める。
+/// WHY 記録して流し続けずに止める: 版の数え違いを抱えたまま書き込みを受けると、base の比べと人の変更の記録が版を取り違え、
+/// 後の書き込みを知らないうちに断るか通す。ほかのサーバーの誤り（set_style が断った、大きさの範囲が断られた）と同じく abort にする。
 async fn State::broadcast_change(
   self : State,
   edits : Edits,
+  bumped : @version.Bumped,
   kind : @view.ChangeKind,
   reply : Json,
   writer : Writer,
 ) -> Unit {
+  guard bumped.version == edits.version.now else {
+    abort(
+      "流す変更の版（\{bumped.version}）が今の版（\{edits.version.now}）と違う",
+    )
+  }
   self.broadcast(
     change_event(kind, reply, writer, agent_writes=agent_writes(self, edits)),
   )
