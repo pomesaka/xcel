@@ -121,15 +121,18 @@ fn press_filter_button(app : App, sv : SheetView, i : Int32) -> Unit {
       }
       // 見出しだけの範囲は、値の一覧が空のメニューを開く
       guard first <= f.range.end.row else { return open([]) }
-      let url = "/api/range?name=" +
-        encode_component(sv.name) +
-        "&range=" +
-        letters +
-        (first + 1).to_string() +
-        ":" +
-        letters +
-        (f.range.end.row + 1).to_string()
-      fetch_text(url, app.token, fn(status, body) {
+      let query = [
+        ("name", sv.name),
+        (
+          "range",
+          letters +
+          (first + 1).to_string() +
+          ":" +
+          letters +
+          (f.range.end.row + 1).to_string(),
+        ),
+      ]
+      fetch_text(@view.Route::Range, query, app.token, fn(status, body) {
         let j = @json.parse(body) catch { _ => Json::null() }
         match (status, range_rows(j)) {
           (200, Some((_, texts))) =>
@@ -297,11 +300,8 @@ fn toggle_filter(app : App) -> Unit {
     Add(range) => add(range)
     AskRegion(r, c, within~) => {
       let seq = app.open_seq
-      let url = "/api/region?name=" +
-        encode_component(sv.name) +
-        "&at=" +
-        address(r, c)
-      fetch_text(url, app.token, fn(status, body) {
+      let query = [("name", sv.name), ("at", address(r, c))]
+      fetch_text(@view.Route::Region, query, app.token, fn(status, body) {
         // 聞いている間に別のシートかブックを開いていたら、付けない
         guard app.open_seq == seq &&
           app.sheet is Some(now) &&

@@ -99,7 +99,7 @@ fn send_sheet(
     Delete(..) => (@view.DeleteSheet, "シートを消せなかった")
   }
   post_json(
-    @view.Route::Sheets(op).path(),
+    @view.Route::Sheets(op),
     app.token,
     app.client,
     body.to_json().stringify(),
@@ -164,7 +164,7 @@ fn take_sheet_list(app : App, j : Json) -> Unit {
 ///|
 /// シートの並びを取り直してタブを作り直す。after は並びを入れた後に呼ぶ。足したシートを開くのを待っていれば開く。
 fn reload_tabs(app : App, after~ : (App) -> Unit = _ => ()) -> Unit {
-  fetch_text("/api/book", app.token, fn(status, body) {
+  fetch_text(@view.Route::Book, [], app.token, fn(status, body) {
     guard status == 200 else { return }
     let j = @json.parse(body) catch { _ => return }
     take_sheet_list(app, j)

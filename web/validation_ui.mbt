@@ -143,14 +143,9 @@ fn check_then_write(
   input : @view.Input,
   clash? : ClashCommit,
 ) -> Unit {
-  let url = "/api/validate?name=" +
-    encode_component(sheet) +
-    "&at=" +
-    at.to_a1() +
-    "&input=" +
-    encode_component(text)
+  let query = [("name", sheet), ("at", at.to_a1()), ("input", text)]
   app.checking = true
-  fetch_text(url, app.token, fn(status, body) {
+  fetch_text(@view.Route::Validate, query, app.token, fn(status, body) {
     match Checked::of_reply(status, body) {
       Accepted => {
         app.checking = false

@@ -499,9 +499,9 @@ fn move_of_cut(
 /// SSE の event を受けた後の、コピーか切り取りの範囲。番地のずれる編集（行と列の挿入と削除の rows、範囲の移動の move、
 /// シートの足し、名前の変更、削除の sheets）では捨てる（Excel も点線を消す）。控えた範囲は編集の前の番地なので、
 /// そのまま貼ると、ずれた別のセルを写すか動かすため。値、書式、大きさ、結合、規則、コメントの変更では番地が変わらないので残す。
-fn clip_after_event(clip : Clip?, event : String) -> Clip? {
-  match event {
-    "rows" | "move" | "sheets" | "sort" => None
-    _ => clip
+fn clip_after_event(clip : Clip?, kind : @view.ChangeKind) -> Clip? {
+  match kind {
+    Lines | Move | Sheets | Sort => None
+    CellValues | Format | Size | Merge | Rules | Hidden | AutoFilter => clip
   }
 }
