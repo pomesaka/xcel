@@ -5,13 +5,15 @@ fn copy_selection(app : App, cut : Bool) -> Bool {
   guard !app.is_editing() && app.sheet is Some(sv) else { return false }
   let m = app.range(sv)
   if m.count() > @view.cell_write_limit.to_int64() {
-    app.edit_error = "コピーできない。範囲が \{group_digits(@view.cell_write_limit)} セルを超えている。範囲を分けてコピーする"
-    show_errors(app)
+    app.notify(n => {
+      n.refused(
+        "コピーできない。範囲が \{group_digits(@view.cell_write_limit)} セルを超えている。範囲を分けてコピーする",
+      )
+    })
     return true
   }
   // 前の断りは、この操作の結果と取り違えないよう消す
-  app.edit_error = ""
-  show_errors(app)
+  app.notify(n => n.outcome(None))
   app.clip_seq += 1
   let clip : Clip = {
     path: app.book.path,
@@ -41,8 +43,9 @@ fn copy_selection(app : App, cut : Bool) -> Bool {
         app.clip = None
         schedule(app)
       }
-      app.edit_error = "クリップボードに書けなかった: \{why}"
-      show_errors(app)
+      app.notify(n => {
+        n.refused("クリップボードに書けなかった: \{why}")
+      })
     },
   )
   true
@@ -58,13 +61,9 @@ fn paste_clipboard(app : App, html : String, text : String) -> Bool {
   } else {
     clip_of_json(@json.parse(payload) catch { _ => Json::null() })
   }
-  app.edit_error = ""
-  show_errors(app)
+  app.notify(n => n.outcome(None))
   match paste_kind(clip, app.book.path, app.clip, app.client) {
-    Refuse(why) => {
-      app.edit_error = why
-      show_errors(app)
-    }
+    Refuse(why) => app.notify(n => n.refused(why))
     FromBook(c) => paste_from_book(app, sv, c, text)
     FromText => paste_text(app, sv, text)
   }
@@ -124,9 +123,12 @@ fn paste_from_book(app : App, sv : SheetView, c : Clip, text : String) -> Unit {
       return
     }
     guard status == 200 && range_rows(j) is Some((cells, _)) else {
-      app.edit_error = "貼れない。コピーした範囲を読めなかった（\{status}）: " +
-        str(field(j, "error")).unwrap_or(body)
-      show_errors(app)
+      app.notify(n => {
+        n.refused(
+          "貼れない。コピーした範囲を読めなかった（\{status}）: " +
+          str(field(j, "error")).unwrap_or(body),
+        )
+      })
       return
     }
     // 読んでいる間に別のシートを開いていたら、貼らない
@@ -183,8 +185,7 @@ fn paste_source(
   let area = paste_area(rows, cols, sel)
   let source = rows.to_int64() * cols.to_int64()
   if paste_refusal(area, source, sv.merges) is Some(why) {
-    app.edit_error = why
-    show_errors(app)
+    app.notify(n => n.refused(why))
     return
   }
   let writes = paste_writes(

@@ -134,8 +134,7 @@ fn finish_fill(app : App, f : Filling) -> Unit {
     return
   }
   if fill_refusal(sv.merges, f.src, target) is Some(why) {
-    app.edit_error = why
-    show_errors(app)
+    app.notify(n => n.refused(why))
     return
   }
   let query = [("name", f.sheet), ("range", merge_a1(f.src))]
@@ -143,9 +142,12 @@ fn finish_fill(app : App, f : Filling) -> Unit {
   fetch_text(@view.Route::Range, query, app.token, fn(status, body) {
     let j = @json.parse(body) catch { _ => Json::null() }
     guard status == 200 && fill_cells(j) is Some(cells) else {
-      app.edit_error = "フィルできない。元の範囲を読めなかった（\{status}）: " +
-        str(field(j, "error")).unwrap_or(body)
-      show_errors(app)
+      app.notify(n => {
+        n.refused(
+          "フィルできない。元の範囲を読めなかった（\{status}）: " +
+          str(field(j, "error")).unwrap_or(body),
+        )
+      })
       return
     }
     // 読んでいる間に別のシートを開いていたら書かない
@@ -153,8 +155,7 @@ fn finish_fill(app : App, f : Filling) -> Unit {
     let writes = match fill_writes(cells, f.src, dir, target) {
       Ok(w) => w
       Err(why) => {
-        app.edit_error = why
-        show_errors(app)
+        app.notify(n => n.refused(why))
         return
       }
     }
@@ -245,9 +246,12 @@ fn autofill(app : App, sv : SheetView) -> Unit {
     }
     let j = @json.parse(body) catch { _ => Json::null() }
     guard status == 200 && field(j, "range") is Some(target) else {
-      app.edit_error = "フィルできない。埋める範囲を読めなかった（\{status}）: " +
-        str(field(j, "error")).unwrap_or(body)
-      show_errors(app)
+      app.notify(n => {
+        n.refused(
+          "フィルできない。埋める範囲を読めなかった（\{status}）: " +
+          str(field(j, "error")).unwrap_or(body),
+        )
+      })
       return
     }
     guard str(Some(target)) is Some(a1) else { return }

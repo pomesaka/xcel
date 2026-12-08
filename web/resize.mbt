@@ -389,8 +389,11 @@ fn fit_lines(
     return
   }
   if axis is Rows && !plan.covers(n_cross) {
-    app.edit_error = "選んだ行が多く、全部の列の文字を測れないので、高さを合わせなかった。行を分けて合わせる"
-    show_errors(app)
+    app.notify(n => {
+      n.refused(
+        "選んだ行が多く、全部の列の文字を測れないので、高さを合わせなかった。行を分けて合わせる",
+      )
+    })
     return
   }
   let missing = plan.chunks.filter(k => {
@@ -463,8 +466,11 @@ fn fit_lines(
       failed = failed || !ok
       if left == 0 {
         if failed {
-          app.edit_error = "\{what}の文字を読めなかったので、大きさを合わせなかった。もう一度合わせ直す"
-          show_errors(app)
+          app.notify(n => {
+            n.refused(
+              "\{what}の文字を読めなかったので、大きさを合わせなかった。もう一度合わせ直す",
+            )
+          })
         } else {
           measure()
         }
@@ -495,46 +501,44 @@ fn send_size(
     spans,
     base: Some(app.version),
   }
-  post_json(
-    @view.Route::Size(axis),
-    app.token,
-    app.client,
-    body.to_json().stringify(),
-    fn(status, text) {
-      let reply = @json.parse(text) catch { _ => Json::null() }
-      if status != 200 {
-        let what = if axis is Cols { "列の幅" } else { "行の高さ" }
-        app.edit_error = "\{what}を変えられなかった（\{status}）: " +
-          str(field(reply, "error")).unwrap_or(text)
-        show_errors(app)
-        reload_layout(app, sv.name)
-        return
-      }
-      note_version(app, reply)
-      let skipped = match field(reply, "skipped") {
-        Some(Array(list)) => list.length()
-        _ => 0
-      }
-      if line_step_of_reply(
-          @view.Route::Size(axis),
-          body.to_json(),
-          reply,
-          layout=app.layout,
+  app.post(@view.Route::Size(axis), body.to_json().stringify(), fn(
+    status,
+    text,
+  ) {
+    let reply = @json.parse(text) catch { _ => Json::null() }
+    if status != 200 {
+      let what = if axis is Cols { "列の幅" } else { "行の高さ" }
+      app.notify(n => {
+        n.refused(
+          "\{what}を変えられなかった（\{status}）: " +
+          str(field(reply, "error")).unwrap_or(text),
         )
-        is Some(step) {
-        app.history.wrote(Lines(step))
-      }
-      // expect を付けて送る（中身に合わせた行の高さ）と、送った後にほかで変わった行はサーバーが書かずに skipped に返す
-      let what = if axis is Cols { "列" } else { "行" }
-      let msg = if skipped > 0 {
-        "ほかで大きさが変わったので、\{skipped} か所の\{what}は変えなかった。もう一度合わせ直す"
-      } else {
-        ""
-      }
-      if app.edit_error != msg {
-        app.edit_error = msg
-        show_errors(app)
-      }
-    },
-  )
+      })
+      reload_layout(app, sv.name)
+      return
+    }
+    note_version(app, reply)
+    let skipped = match field(reply, "skipped") {
+      Some(Array(list)) => list.length()
+      _ => 0
+    }
+    if line_step_of_reply(
+        @view.Route::Size(axis),
+        body.to_json(),
+        reply,
+        layout=app.layout,
+      )
+      is Some(step) {
+      app.history.wrote(Lines(step))
+    }
+    // expect を付けて送る（中身に合わせた行の高さ）と、送った後にほかで変わった行はサーバーが書かずに skipped に返す
+    let what = if axis is Cols { "列" } else { "行" }
+    if skipped > 0 {
+      app.notify(n => {
+        n.refused(
+          "ほかで大きさが変わったので、\{skipped} か所の\{what}は変えなかった。もう一度合わせ直す",
+        )
+      })
+    }
+  })
 }

@@ -600,10 +600,12 @@ fn reflash(app : App, sheet : String, r : @core.Range) -> Unit {
 fn go_to_flash(app : App, sheet : String, at : @core.Range?) -> Unit {
   guard app.sheet is Some(sv) else { return }
   match link_move(app.tabs.names, sv.name, Some(sheet)) {
-    Missing => {
-      app.move_error = "シート \{sheet} は消されたか、隠れているので移れない。帯のシートのタブから、今あるシートを開く"
-      show_errors(app)
-    }
+    Missing =>
+      app.notify(n => {
+        n.move_refused(
+          "シート \{sheet} は消されたか、隠れているので移れない。帯のシートのタブから、今あるシートを開く",
+        )
+      })
     Here =>
       if at is Some(r) {
         let one = @core.Range::spanning(r.start, r.start)
