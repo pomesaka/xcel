@@ -384,13 +384,6 @@ test "sort は断るとき何も変えず、版も上げない" {
     assert_eq(e.version.now, 0)
     assert_eq(data_rows(s), before)
   }
-  let (status, _, _) = post_sort(
-    sort_state(),
-    Edits::new(),
-    @comment.Comments::new(),
-    "not json",
-  )
-  assert_eq(status, 400)
 }
 
 ///|

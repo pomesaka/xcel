@@ -49,13 +49,16 @@ test "POST /api/read: シートの名前を変えても、計算した印が残�
   let hub = @comment.Comments::new()
   send(s, e, "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"A1\",\"value\":5}]}")
   |> ignore
-  let (status, reply, _) = handle_sheet(
-    s,
+  let (status, reply, _) = parts_of(
+    handle_sheet(
+      s,
+      e,
+      hub,
+      RenameSheet,
+      "{\"sheet\":\"Zeta\",\"name\":\"Zed\"}",
+    ),
     e,
-    hub,
-    RenameSheet,
-    "{\"sheet\":\"Zeta\",\"name\":\"Zed\"}",
-  ).parts(e)
+  )
   assert_eq(status, 200, msg=reply.stringify())
   let (_, cells, _) = read_cells(s, "Zed")
   assert_eq(cells.get("B1"), Some((6, true)))

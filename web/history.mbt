@@ -693,7 +693,7 @@ fn History::shift_lines(
 }
 
 ///|
-/// 行と列、移動、並べ替えの歩の、本文の番地の並びの版。サーバーは本文の base の並びが今と同じかを見て（stale_base）、
+/// 行と列、移動、並べ替えの歩の、本文の番地の並びの版。サーバーは本文の base の並びが今と同じかを見て（Edits::admit）、
 /// 違えば 409 で断る。版を持たない歩は None。
 fn Step::rows_base(self : Step) -> Int32? {
   match self {
@@ -912,7 +912,7 @@ fn Shape::after_event(
 }
 
 ///|
-/// 歩の並びの版 base が、今の並びと同じか（same_rows にあるか、layout より後）。サーバーの stale_base と同じ決まり。
+/// 歩の並びの版 base が、今の並びと同じか（same_rows にあるか、layout より後）。サーバーの Edits::admit と同じ決まり。
 fn Shape::fits(self : Shape, base : Int32) -> Bool {
   base >= self.layout || self.same_rows.contains(base)
 }

@@ -13,9 +13,10 @@ fn send_human_lines(
   let writer = Writer::of_header(Some(client))
   match route {
     ShiftCells(op) =>
-      handle_cells(s, e, cs, op, body.stringify(), writer~).parts(e)
+      parts_of(handle_cells(s, e, cs, op, body.stringify(), writer~), e)
     Lines(axis, op) =>
-      handle_rows(s, e, cs, op.line_edit(axis), body.stringify(), writer~).parts(
+      parts_of(
+        handle_rows(s, e, cs, op.line_edit(axis), body.stringify(), writer~),
         e,
       )
     _ => abort("行か列かセルの挿入か削除の口を渡す")

@@ -10,19 +10,15 @@ fn handle_hidden(
   edits : Edits,
   axis : @core.Axis,
   body : String,
-) -> Outcome {
-  let j = @json.parse(body) catch {
-    _ => return Unchanged(400, error_json("本文が JSON でない"))
+) -> Result[Outcome, Refused] {
+  let (req, fresh) = match
+    admit_body(edits, body, j => @view.parse_hidden_body(j, axis), r => r.base) {
+    Ok(p) => p
+    Err(r) => return Err(r)
   }
-  let req = match @view.parse_hidden_body(j, axis) {
-    Ok(r) => r
-    Err(m) => return Unchanged(400, error_json(m))
-  }
-  if check_base(edits, req.base) is Some(r) {
-    return Unchanged(r.status, error_json(r.message))
-  }
-  guard state.book.sheet(req.sheet) is Some(sheet) else {
-    return Unchanged(404, error_json("シートが無い: " + req.sheet))
+  let sheet = match state.sheet_named(req.sheet) {
+    Ok(s) => s
+    Err(r) => return Err(r)
   }
   let last = req.at + req.count - 1
   let hidden_of = (i : Int32) => {
@@ -55,7 +51,7 @@ fn handle_hidden(
     values_changed += report.changed.length()
     changed = true
   }
-  let bumped = edits.version.bump_if(changed)
+  let bumped = edits.version.bump_if(fresh, changed)
   let reply : Json = {
     "version": Json::number(edits.version.now.to_double()),
     "sheet": Json::string(sheet.name()),
@@ -81,7 +77,7 @@ fn handle_hidden(
     "changed": Json::number(values_changed.to_double()),
     "circular": state.circular_json(),
   }
-  Outcome::of(reply, bumped)
+  Ok(Outcome::of(reply, bumped))
 }
 
 ///|

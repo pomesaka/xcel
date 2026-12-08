@@ -4,13 +4,16 @@ test "POST /api/sheets/*: 足す、名前を変える、消す。式を書き換
   let e = Edits::new()
   let hub = @comment.Comments::new()
   // Alpha!A1 は Zeta!A1*10（= 10）
-  let (status, reply, changed) = handle_sheet(
-    s,
+  let (status, reply, changed) = parts_of(
+    handle_sheet(
+      s,
+      e,
+      hub,
+      RenameSheet,
+      "{\"sheet\":\"zeta\",\"name\":\"Zed\"}",
+    ),
     e,
-    hub,
-    RenameSheet,
-    "{\"sheet\":\"zeta\",\"name\":\"Zed\"}",
-  ).parts(e)
+  )
   assert_eq(
     (status, changed, e.version.now),
     (200, true, 1),
@@ -32,22 +35,16 @@ test "POST /api/sheets/*: 足す、名前を変える、消す。式を書き換
     .map(c => c.value),
     Some(Number(30.0)),
   )
-  let (status, reply, _) = handle_sheet(
-    s,
+  let (status, reply, _) = parts_of(
+    handle_sheet(s, e, hub, AddSheet, "{\"name\":\"New\"}"),
     e,
-    hub,
-    AddSheet,
-    "{\"name\":\"New\"}",
-  ).parts(e)
+  )
   assert_eq(status, 200, msg=reply.stringify())
   assert_eq(get(reply, "sheets"), ["Zed", "Alpha", "New"])
-  let (status, reply, _) = handle_sheet(
-    s,
+  let (status, reply, _) = parts_of(
+    handle_sheet(s, e, hub, DeleteSheet, "{\"sheet\":\"Zed\"}"),
     e,
-    hub,
-    DeleteSheet,
-    "{\"sheet\":\"Zed\"}",
-  ).parts(e)
+  )
   assert_eq(status, 200, msg=reply.stringify())
   assert_eq(get(reply, "sheets"), ["Alpha", "New"])
   assert_eq(get(reply, "changed"), 1)
@@ -78,13 +75,10 @@ test "POST /api/sheets/*: 誤った要求は断り、何も変えない" {
   for c in cases {
     let s = write_state()
     let e = Edits::new()
-    let (status, _, changed) = handle_sheet(
-      s,
+    let (status, _, changed) = parts_of(
+      handle_sheet(s, e, @comment.Comments::new(), c.0, c.1),
       e,
-      @comment.Comments::new(),
-      c.0,
-      c.1,
-    ).parts(e)
+    )
     assert_eq((status, changed, e.version.now), (c.2, false, 0), msg=c.1)
     assert_eq(s.book.sheets().map(x => x.name()), ["Zeta", "Alpha"], msg=c.1)
     assert_eq(s.book.sheet_edits(), [], msg=c.1)
@@ -93,23 +87,29 @@ test "POST /api/sheets/*: 誤った要求は断り、何も変えない" {
   let s = write_state()
   let e = Edits::new()
   assert_eq(
-    handle_sheet(
-      s,
+    parts_of(
+      handle_sheet(
+        s,
+        e,
+        @comment.Comments::new(),
+        DeleteSheet,
+        "{\"sheet\":\"Zeta\"}",
+      ),
       e,
-      @comment.Comments::new(),
-      DeleteSheet,
-      "{\"sheet\":\"Zeta\"}",
-    ).parts(e).0,
+    ).0,
     200,
   )
   assert_eq(
-    handle_sheet(
-      s,
+    parts_of(
+      handle_sheet(
+        s,
+        e,
+        @comment.Comments::new(),
+        DeleteSheet,
+        "{\"sheet\":\"Alpha\"}",
+      ),
       e,
-      @comment.Comments::new(),
-      DeleteSheet,
-      "{\"sheet\":\"Alpha\"}",
-    ).parts(e).0,
+    ).0,
     409,
   )
   // 未解決のコメントのあるシートの削除は断る
@@ -124,7 +124,8 @@ test "POST /api/sheets/*: 誤った要求は断り、何も変えない" {
     _ => abort("コメントを足せない")
   }
   assert_eq(
-    handle_sheet(s, Edits::new(), hub, DeleteSheet, "{\"sheet\":\"zeta\"}").parts(
+    parts_of(
+      handle_sheet(s, Edits::new(), hub, DeleteSheet, "{\"sheet\":\"zeta\"}"),
       e,
     ).0,
     409,
@@ -139,7 +140,7 @@ test "シートの編集の後に保存でき、開き直すと同じシート�
   let e = Edits::new()
   let hub = @comment.Comments::new()
   assert_eq(
-    handle_sheet(s, e, hub, AddSheet, "{\"name\":\"T\"}").parts(e).0,
+    parts_of(handle_sheet(s, e, hub, AddSheet, "{\"name\":\"T\"}"), e).0,
     200,
   )
   assert_eq(
@@ -149,7 +150,8 @@ test "シートの編集の後に保存でき、開き直すと同じシート�
     200,
   )
   assert_eq(
-    handle_sheet(s, e, hub, RenameSheet, "{\"sheet\":\"S\",\"name\":\"Src\"}").parts(
+    parts_of(
+      handle_sheet(s, e, hub, RenameSheet, "{\"sheet\":\"S\",\"name\":\"Src\"}"),
       e,
     ).0,
     200,
@@ -202,13 +204,16 @@ test "シートを消すと、名前の定義を通して読む式も計算し�
     .map(c => c.value)
   }
   assert_eq((value("B1"), value("B2")), (Some(Number(2.0)), Some(Number(2.0))))
-  let (status, reply, _) = handle_sheet(
-    s,
+  let (status, reply, _) = parts_of(
+    handle_sheet(
+      s,
+      e,
+      @comment.Comments::new(),
+      DeleteSheet,
+      "{\"sheet\":\"Zeta\"}",
+    ),
     e,
-    @comment.Comments::new(),
-    DeleteSheet,
-    "{\"sheet\":\"Zeta\"}",
-  ).parts(e)
+  )
   assert_eq(status, 200, msg=reply.stringify())
   assert_eq((value("B1"), value("B2")), (Some(Error(Ref)), Some(Error(Ref))))
 }
@@ -242,7 +247,7 @@ test "人の変更の記録と人が消した行（removed）は、名前を変�
     }
     let body = "{\"sheet\":\"\{sheet}\",\"at\":9}"
     assert_eq(
-      handle_rows(s, e, hub, make, body, writer=Human(client="w")).parts(e).0,
+      parts_of(handle_rows(s, e, hub, make, body, writer=Human(client="w")), e).0,
       200,
     )
   }
@@ -259,19 +264,22 @@ test "人の変更の記録と人が消した行（removed）は、名前を変�
   }
   let sheets = () => sorted(e.human.cells.keys().map(k => k.sheet).collect())
   assert_eq(
-    handle_sheet(
-      s,
+    parts_of(
+      handle_sheet(
+        s,
+        e,
+        hub,
+        RenameSheet,
+        "{\"sheet\":\"Zeta\",\"name\":\"Zed\"}",
+      ),
       e,
-      hub,
-      RenameSheet,
-      "{\"sheet\":\"Zeta\",\"name\":\"Zed\"}",
-    ).parts(e).0,
+    ).0,
     200,
   )
   assert_eq(sheets(), sorted(["Alpha", "Zed"]))
   assert_eq(removed(), ["Zed", "Alpha"])
   assert_eq(
-    handle_sheet(s, e, hub, DeleteSheet, "{\"sheet\":\"Zed\"}").parts(e).0,
+    parts_of(handle_sheet(s, e, hub, DeleteSheet, "{\"sheet\":\"Zed\"}"), e).0,
     200,
   )
   assert_eq(sheets(), ["Alpha"])
@@ -292,20 +300,17 @@ test "保存で書き戻せないシートの編集は、モデルに当てる�
   let e = Edits::new()
   let hub = @comment.Comments::new()
   assert_eq(
-    handle_sheet(s, e, hub, AddSheet, "{\"name\":\"T\"}").parts(e).0,
+    parts_of(handle_sheet(s, e, hub, AddSheet, "{\"name\":\"T\"}"), e).0,
     200,
   )
-  let (status, reply, changed) = handle_sheet(
-    s,
+  let (status, reply, changed) = parts_of(
+    handle_sheet(s, e, hub, RenameSheet, "{\"sheet\":\"S\",\"name\":\"R\"}"),
     e,
-    hub,
-    RenameSheet,
-    "{\"sheet\":\"S\",\"name\":\"R\"}",
-  ).parts(e)
+  )
   assert_eq((status, changed), (409, false), msg=reply.stringify())
   assert_eq(s.book.sheets().map(x => x.name()), ["S", "T"])
   assert_eq(
-    handle_sheet(s, e, hub, DeleteSheet, "{\"sheet\":\"S\"}").parts(e).0,
+    parts_of(handle_sheet(s, e, hub, DeleteSheet, "{\"sheet\":\"S\"}"), e).0,
     409,
   )
 }
@@ -314,13 +319,16 @@ test "保存で書き戻せないシートの編集は、モデルに当てる�
 test "同じ綴りへの名前の変更は、版を上げず流さない" {
   let s = write_state()
   let e = Edits::new()
-  let (status, reply, changed) = handle_sheet(
-    s,
+  let (status, reply, changed) = parts_of(
+    handle_sheet(
+      s,
+      e,
+      @comment.Comments::new(),
+      RenameSheet,
+      "{\"sheet\":\"zeta\",\"name\":\"Zeta\"}",
+    ),
     e,
-    @comment.Comments::new(),
-    RenameSheet,
-    "{\"sheet\":\"zeta\",\"name\":\"Zeta\"}",
-  ).parts(e)
+  )
   assert_eq(
     (status, changed, e.version.now),
     (200, false, 0),
@@ -347,13 +355,16 @@ async test "コメントのあるシートの名前を変えると、API は新�
     at="t",
   )
   assert_eq(save_reply(s, e, hub).0, 200)
-  let (status, reply, _) = handle_sheet(
-    s,
+  let (status, reply, _) = parts_of(
+    handle_sheet(
+      s,
+      e,
+      hub.comments,
+      RenameSheet,
+      "{\"sheet\":\"s\",\"name\":\"T\"}",
+    ),
     e,
-    hub.comments,
-    RenameSheet,
-    "{\"sheet\":\"s\",\"name\":\"T\"}",
-  ).parts(e)
+  )
   assert_eq(status, 200, msg=reply.stringify())
   assert_eq(hub.comments.get("c1").map(c => c.sheet), Some("T"))
   hub.save(s.unsaved_edits())
@@ -370,7 +381,10 @@ async test "シートの削除は、未解決のコメントがあれば断り�
     let (path, s, hub) = comment_book()
     let e = Edits::new()
     assert_eq(
-      handle_sheet(s, e, hub.comments, AddSheet, "{\"name\":\"T\"}").parts(e).0,
+      parts_of(
+        handle_sheet(s, e, hub.comments, AddSheet, "{\"name\":\"T\"}"),
+        e,
+      ).0,
       200,
     )
     let _ = hub.comments.add(
@@ -396,13 +410,10 @@ async test "シートの削除は、未解決のコメントがあれば断り�
       _ => ()
     }
     let version = e.version.now
-    let (status, reply, changed) = handle_sheet(
-      s,
+    let (status, reply, changed) = parts_of(
+      handle_sheet(s, e, hub.comments, DeleteSheet, "{\"sheet\":\"S\"}"),
       e,
-      hub.comments,
-      DeleteSheet,
-      "{\"sheet\":\"S\"}",
-    ).parts(e)
+    )
     assert_eq(status, c.1, msg="\{c.0}: \{reply.stringify()}")
     if status == 409 {
       assert_false(changed)
@@ -419,7 +430,7 @@ async test "消したシートの解決済みのコメントは、ディスク�
   let (path, s, hub) = comment_book()
   let e = Edits::new()
   assert_eq(
-    handle_sheet(s, e, hub.comments, AddSheet, "{\"name\":\"T\"}").parts(e).0,
+    parts_of(handle_sheet(s, e, hub.comments, AddSheet, "{\"name\":\"T\"}"), e).0,
     200,
   )
   let r = @core.Range::parse("A3").unwrap()
@@ -428,13 +439,10 @@ async test "消したシートの解決済みのコメントは、ディスク�
   let _ = hub.comments.add(sheet="S", range=r, text="y", at="t")
   let _ = hub.comments.set_resolved("c1", true)
   let _ = hub.comments.set_resolved("c2", true)
-  let (status, reply, _) = handle_sheet(
-    s,
+  let (status, reply, _) = parts_of(
+    handle_sheet(s, e, hub.comments, DeleteSheet, "{\"sheet\":\"S\"}"),
     e,
-    hub.comments,
-    DeleteSheet,
-    "{\"sheet\":\"S\"}",
-  ).parts(e)
+  )
   assert_eq(status, 200, msg=reply.stringify())
   assert_eq(get(reply, "comments_removed"), ["c1", "c2"])
   hub.save(s.unsaved_edits())
@@ -465,14 +473,15 @@ test "unsaved_edits: 保存の後の行の編集とシートの編集を当て�
   s.saved_line_edits = 1
   rows("S")
   assert_eq(
-    handle_sheet(s, e, hub, RenameSheet, "{\"sheet\":\"S\",\"name\":\"T\"}").parts(
+    parts_of(
+      handle_sheet(s, e, hub, RenameSheet, "{\"sheet\":\"S\",\"name\":\"T\"}"),
       e,
     ).0,
     200,
   )
   rows("T")
   assert_eq(
-    handle_sheet(s, e, hub, AddSheet, "{\"name\":\"N\"}").parts(e).0,
+    parts_of(handle_sheet(s, e, hub, AddSheet, "{\"name\":\"N\"}"), e).0,
     200,
   )
   let ins : @core.LineEdit = Insert(axis=Rows, at=0, count=1, across=Whole)
@@ -522,13 +531,10 @@ test "POST /api/sheets/delete: 3D 参照の間のシートを消すと、綴り�
   let e = Edits::new()
   let hub = @comment.Comments::new()
   for name in ["B", "C"] {
-    let (status, reply, _) = handle_sheet(
-      s,
+    let (status, reply, _) = parts_of(
+      handle_sheet(s, e, hub, AddSheet, "{\"name\":\"\{name}\"}"),
       e,
-      hub,
-      AddSheet,
-      "{\"name\":\"\{name}\"}",
-    ).parts(e)
+    )
     assert_eq(status, 200, msg=reply.stringify())
   }
   // シートは Zeta、Alpha、B、C の順。Alpha!A1 は Zeta!A1*10（= 10）
@@ -548,13 +554,10 @@ test "POST /api/sheets/delete: 3D 参照の間のシートを消すと、綴り�
     .map(c => c.value)
   }
   assert_eq(d1(), Some(Number(22.0)))
-  let (status, reply, _) = handle_sheet(
-    s,
+  let (status, reply, _) = parts_of(
+    handle_sheet(s, e, hub, DeleteSheet, "{\"sheet\":\"B\"}"),
     e,
-    hub,
-    DeleteSheet,
-    "{\"sheet\":\"B\"}",
-  ).parts(e)
+  )
   assert_eq(status, 200, msg=reply.stringify())
   assert_eq(get(reply, "changed"), 1)
   assert_eq(d1(), Some(Number(17.0)))
@@ -583,22 +586,22 @@ test "シートの名前の変更と削除の後も、循環の印を新しい�
     "[{\"sheet\":\"\{sheet}\",\"at\":\"C1\"},{\"sheet\":\"\{sheet}\",\"at\":\"C2\"}]"
   }
   assert_eq(s.circular_json().stringify(), marks("Alpha"))
-  let (status, reply, _) = handle_sheet(
-    s,
+  let (status, reply, _) = parts_of(
+    handle_sheet(
+      s,
+      e,
+      hub,
+      RenameSheet,
+      "{\"sheet\":\"Alpha\",\"name\":\"Beta\"}",
+    ),
     e,
-    hub,
-    RenameSheet,
-    "{\"sheet\":\"Alpha\",\"name\":\"Beta\"}",
-  ).parts(e)
+  )
   assert_eq(status, 200, msg=reply.stringify())
   assert_eq(s.circular_json().stringify(), marks("Beta"))
-  let (status, reply, _) = handle_sheet(
-    s,
+  let (status, reply, _) = parts_of(
+    handle_sheet(s, e, hub, DeleteSheet, "{\"sheet\":\"Zeta\"}"),
     e,
-    hub,
-    DeleteSheet,
-    "{\"sheet\":\"Zeta\"}",
-  ).parts(e)
+  )
   assert_eq(status, 200, msg=reply.stringify())
   assert_eq(s.circular_json().stringify(), marks("Beta"))
 }
@@ -606,13 +609,16 @@ test "シートの名前の変更と削除の後も、循環の印を新しい�
 ///|
 test "シートの削除の changed は、消したシートを読む式とその下流を 1 回ずつ数える" {
   let (s, e) = circular_state()
-  let (status, reply, _) = handle_sheet(
-    s,
+  let (status, reply, _) = parts_of(
+    handle_sheet(
+      s,
+      e,
+      @comment.Comments::new(),
+      DeleteSheet,
+      "{\"sheet\":\"Zeta\"}",
+    ),
     e,
-    @comment.Comments::new(),
-    DeleteSheet,
-    "{\"sheet\":\"Zeta\"}",
-  ).parts(e)
+  )
   assert_eq(status, 200, msg=reply.stringify())
   // #REF! になった Alpha!A1、D1、D2 と、D1 と D2 の両方の下流の D3
   assert_eq(get(reply, "changed"), 4)
