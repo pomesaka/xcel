@@ -14,6 +14,8 @@ test "POST /api/cols/width と /api/rows/height: 大きさを替え、版を 1 �
     e,
   )
   assert_eq((status, changed, e.version.now), (200, true, 1))
+  // 画面が読む型（@view.SizeReply）で、同じ JSON に読み戻せる
+  assert_eq(@view.SizeReply::of_json(reply).map(r => r.to_json()), Ok(reply))
   assert_eq(get(reply, "axis"), "cols")
   assert_eq(get(reply, "size"), 12.5)
   assert_eq(get(reply, "before"), [

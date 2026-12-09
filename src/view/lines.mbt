@@ -8,6 +8,16 @@ pub fn axis_name(axis : @core.Axis) -> String {
 }
 
 ///|
+/// axis_name の逆。"rows" と "cols" のほかは None。
+pub fn axis_of_name(name : String) -> @core.Axis? {
+  match name {
+    "rows" => Some(Rows)
+    "cols" => Some(Cols)
+    _ => None
+  }
+}
+
+///|
 /// 行か列の編集の JSON の形。`{"axis": "rows"|"cols", "kind": "insert"|"delete", "at": 0 から数えた行か列, "count": 数,
 /// "across"?: {"first", "last"}}`。across はセルの挿入と削除（帯の編集）だけが持ち、ずらす帯の直交する幅
 /// （行の編集なら列、列の編集なら行。0 から数え、両端を含む）。無ければ行全体か列全体。
@@ -76,8 +86,8 @@ pub fn parse_line_edit(j : Json) -> Result[@core.LineEdit, String] {
     )
   }
   let axis : @core.Axis = match o.get("axis") {
-    None | Some(String("rows")) => Rows
-    Some(String("cols")) => Cols
+    None => Rows
+    Some(String(a)) if axis_of_name(a) is Some(axis) => axis
     _ => return Err("axis に rows か cols を書く")
   }
   let across = match parse_across(o) {
@@ -120,6 +130,7 @@ fn int_field(o : Map[String, Json], key : String) -> Int32? {
 /// `{"sheet": シートの名前, "at": 0 から数えた行か列, "count": 数, "across"?: {"first", "last"}, "base"?: 読んだ版,
 /// "deleted"?: 削除の版}`。across はセルの挿入と削除を元に戻す本文が持つ（line_edit_json と同じ形）。
 /// 行か列か、挿入か削除かは口で決まる。deleted は、削除の返事の undo が持つ、元に戻す削除の版（挿入の口だけで読む）。
+#derive(Eq, Debug)
 pub(all) struct RowsBody {
   sheet : String
   edit : @core.LineEdit

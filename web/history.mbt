@@ -210,66 +210,96 @@ fn with_sheet_base(body : Json, sheet : String, base : Int32) -> Json {
 }
 
 ///|
-/// 行と列の挿入か削除の返事の undo（サーバーが作る逆の本文）を、送る口と組にする。挿入の undo は削除の口へ、
-/// 削除の undo は挿入の口へ送る（削除の undo は deleted を持ち、サーバーの控えで消えたものを書き戻す）。
-/// undo が null（戻せない削除）か、挿入と削除の返事でなければ None。
-fn reverse_of_reply(reply : Json) -> (@view.Route, Json)? {
-  guard field(reply, "undo") is Some(Object(_) as undo) &&
-    field(reply, "edit") is Some(e) &&
-    @view.parse_line_edit(e) is Ok(edit) else {
-    return None
-  }
-  let back : @core.LineEdit = match edit {
-    Insert(axis~, at~, count~, across~) => Delete(axis~, at~, count~, across~)
-    Delete(axis~, at~, count~, across~) => Insert(axis~, at~, count~, across~)
-  }
-  Some((@view.line_route(back), undo))
+/// 行と列の口の返事。送った口で読む型が決まる。
+priv enum LineReply {
+  /// 行と列の挿入と削除、セルの挿入と削除
+  Edited(@view.LinesReply)
+  Hid(@view.HiddenReply)
+  Sized(@view.SizeReply)
 }
 
 ///|
-/// 行と列の口の返事から 1 歩を作る。path は送った口、body は送った本文。
-/// 隠すは返事の before（expect 付き）を 1 つずつ戻す本文に、大きさは before を範囲の並びにした 1 つの本文に、挿入と削除は
-/// 返事の undo（reverse_of_reply）にする。
-/// 戻せない削除（undo が null）と、何も変わらなかった（版が本文の base から上がらない）ときは None。layout は、隠すと大きさの歩の
-/// 並びの版（LineStep）。
+/// route に送った返事を読む。読めなければ Err（帯に unread_reply_text で出す）。
+fn LineReply::read(
+  route : @view.Route,
+  reply : Json,
+) -> Result[LineReply, String] {
+  match route {
+    Size(_) => @view.SizeReply::of_json(reply).map(r => Sized(r))
+    Hidden(_) => @view.HiddenReply::of_json(reply).map(r => Hid(r))
+    Lines(_, _) | ShiftCells(_) =>
+      @view.LinesReply::of_json(reply).map(r => Edited(r))
+    other => Err("行と列の口でない（\{other.path()}）")
+  }
+}
+
+///|
+fn LineReply::version(self : LineReply) -> Int32 {
+  match self {
+    Edited(r) => r.version
+    Hid(r) => r.version
+    Sized(r) => r.version
+  }
+}
+
+///|
+fn LineReply::sheet(self : LineReply) -> String {
+  match self {
+    Edited(r) => r.sheet
+    Hid(r) => r.sheet
+    Sized(r) => r.sheet
+  }
+}
+
+///|
+/// 元に戻す (口, 本文) の並び。挿入と削除は返事の undo を逆の口へ（削除の undo は deleted を持ち、サーバーの控えで消えたものを
+/// 書き戻す）、隠すは before を 1 つずつ、大きさは before を範囲の並びにした 1 つの本文にする。
+/// 戻せない削除（undo が null）と before の無い返事は空。
+fn LineReply::undo(self : LineReply) -> Array[(@view.Route, Json)] {
+  match self {
+    Edited(r) =>
+      match r.undo {
+        Some(u) => [(@view.line_route(u.edit), u.to_json())]
+        None => []
+      }
+    Hid(r) =>
+      r.undo_bodies().map(b => (@view.Route::Hidden(r.axis), b.to_json()))
+    Sized(r) =>
+      match r.undo_body() {
+        Some(b) => [(@view.Route::Size(r.axis), b.to_json())]
+        None => []
+      }
+  }
+}
+
+///|
+/// 行と列の口の返事から 1 歩を作る。route は送った口、body は送った本文。
+/// 戻せない削除と、何も変わらなかった（版が本文の base から上がらない）ときは None。layout は、隠すと大きさの歩の
+/// 並びの版（LineStep）。挿入と削除の歩の並びの版は、返事の版。
 fn line_step_of_reply(
   route : @view.Route,
   body : Json,
-  reply : Json,
+  reply : LineReply,
   layout~ : Int32 = 0,
 ) -> LineStep? {
-  guard field(reply, "sheet") is Some(String(sheet)) &&
-    field(reply, "version") is Some(Number(v, ..)) else {
-    return None
-  }
-  let made = v.to_int()
+  let made = reply.version()
+  let sheet = reply.sheet()
   // 本文の base（読んだ版）から版が上がっていなければ、何も変えていない。返事の before は書いた範囲を全部並べるので、
   // 同じ大きさの書き直しでも空でなく、歩を積むと何も戻らない ⌘Z が 1 回挟まる
   if field(body, "base") is Some(Number(b, ..)) && b.to_int() == made {
     return None
   }
-  let redo = [(route, with_sheet_base(body, sheet, made))]
-  if field(reply, "edit") is Some(_) {
-    return reverse_of_reply(reply).map(u => {
-      sheet,
-      undo: [u],
-      redo,
-      layout: made,
-    })
-  }
-  guard field(reply, "before") is Some(Array(items)) && !items.is_empty() else {
+  let undo = reply.undo()
+  if undo.is_empty() {
     return None
   }
-  // 大きさの before は範囲の並びの本文 1 つで戻す（どれかの範囲だけが戻る歩にしない）。隠すは 1 つずつ送る
-  let undo = match route {
-    Size(axis) => {
-      let back : Map[String, Json] = { "sheet": Json::string(sheet) }
-      back[@view.size_list_key(axis)] = Json::array(items)
-      [(route, with_sheet_base(Json::object(back), sheet, made))]
-    }
-    _ => items.map(it => (route, with_sheet_base(it, sheet, made)))
-  }
-  Some({ sheet, undo, redo, layout, })
+  let layout = if reply is Edited(_) { made } else { layout }
+  Some({
+    sheet,
+    undo,
+    redo: [(route, with_sheet_base(body, sheet, made))],
+    layout,
+  })
 }
 
 ///|
@@ -516,9 +546,13 @@ fn skipped_text(api : Api, reply : Json) -> String? {
 }
 
 ///|
-/// 書き込みの返事を読めなかったときの帯の文。元に戻す歩も積まない（step_of_reply が None を返す）。
-fn unread_reply_text(m : String) -> String {
-  "書き込みの返事を読めなかった（\{m}）ので、この操作は元に戻せない。xcel-serve と画面を同じ版でビルドし直す"
+/// 書き込みの返事を読めなかったときの帯の文。歩も積まない（step_of_reply が None を返す）。lost は積めなかった歩で、
+/// 書き込みの返事なら「この操作は元に戻せない」、元に戻すかやり直しの返事なら、反対の列の歩。
+fn unread_reply_text(
+  m : String,
+  lost~ : String = "この操作は元に戻せない",
+) -> String {
+  "書き込みの返事を読めなかった（\{m}）ので、\{lost}。xcel-serve と画面を同じ版でビルドし直す"
 }
 
 ///|
@@ -877,17 +911,13 @@ fn History::apply_sheet_edit(
 ///|
 /// 行と列の削除の返事が戻せない削除（undo が null）なら、帯に出す文。理由はサーバーの返事の undo_blocked。
 /// 戻せる削除と、削除でない返事は None。
-fn delete_blocked(reply : Json) -> String? {
-  guard field(reply, "undo") is Some(Null) &&
-    field(reply, "edit")
-    .bind(e => @view.parse_line_edit(e).to_option())
-    .map(e => e is Delete(..))
-    .unwrap_or(false) else {
+fn delete_blocked(reply : LineReply) -> String? {
+  guard reply is Edited({ edit: Delete(..), undo: None, undo_blocked, .. }) else {
     return None
   }
   Some(
     "この削除は元に戻せない" +
-    str(field(reply, "undo_blocked")).map(w => "（\{w}）").unwrap_or(""),
+    undo_blocked.map(w => "（\{w}）").unwrap_or(""),
   )
 }
 
@@ -900,7 +930,7 @@ fn next_line_step(
   l : LineStep,
   undo : Bool,
   v : Int32,
-  last : Json,
+  last : LineReply,
 ) -> LineStep? {
   if delete_blocked(last) is Some(_) {
     return None
@@ -908,7 +938,11 @@ fn next_line_step(
   let re = (xs : Array[(@view.Route, Json)]) => {
     xs.map(p => (p.0, with_sheet_base(p.1, l.sheet, v)))
   }
-  let back = reverse_of_reply(last).map(u => [u])
+  // 挿入と削除は、最後の返事の undo を逆向きの本文にする
+  let back = if last is Edited(_) { Some(last.undo()) } else { None }
+  if back is Some([]) {
+    return None
+  }
   let (u, r) = if undo {
     (re(l.undo), back.unwrap_or(re(l.redo)))
   } else {
@@ -921,14 +955,13 @@ fn next_line_step(
 
 ///|
 /// 削除を元に戻した返事の restored.skipped（削除の後にほかで変わったので書き戻さなかった部分）を伝える文。無ければ None。
-fn restore_skipped_text(reply : Json) -> String? {
-  guard field(reply, "restored").bind(r => field(r, "skipped"))
-    is Some(Array(list)) &&
-    !list.is_empty() else {
+fn restore_skipped_text(reply : LineReply) -> String? {
+  guard reply is Edited({ restored: Some({ skipped, .. }), .. }) &&
+    !skipped.is_empty() else {
     return None
   }
   Some(
-    "削除を元に戻したが、削除の後にほかで変わった \{list.length()} か所（結合、規則、名前、式など）は書き戻さなかった",
+    "削除を元に戻したが、削除の後にほかで変わった \{skipped.length()} か所（結合、規則、名前、式など）は書き戻さなかった",
   )
 }
 
@@ -950,6 +983,21 @@ fn layout_after_event(
 /// 行と列の歩を元に戻すかやり直した返事 last の後の、帯の知らせ。dropped は送る前に捨てた歩の知らせ。捨てた歩の知らせを先に、
 /// やり直した削除が今度は戻せないこと（このとき next_line_step も None を返す）か書き戻さなかったセルを後につなぐ。
 /// 戻せない削除（削除の返事）と書き戻さなかったセル（削除を戻した返事）は、1 つの返事で両方は立たない。
-fn line_reply_note(dropped : String?, last : Json) -> String? {
-  join_notes([dropped, delete_blocked(last), restore_skipped_text(last)])
+fn line_reply_note(
+  dropped : String?,
+  last : Result[LineReply, String],
+) -> String? {
+  match last {
+    Ok(r) => join_notes([dropped, delete_blocked(r), restore_skipped_text(r)])
+    Err(m) =>
+      join_notes([
+        dropped,
+        Some(
+          unread_reply_text(
+            m,
+            lost="続けて元に戻すかやり直すことはできない",
+          ),
+        ),
+      ])
+  }
 }

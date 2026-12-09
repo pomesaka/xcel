@@ -523,14 +523,18 @@ fn send_size(
       return
     }
     note_version(app, reply)
-    let skipped = match field(reply, "skipped") {
-      Some(Array(list)) => list.length()
-      _ => 0
+    let read = match LineReply::read(@view.Route::Size(axis), reply) {
+      Ok(r) => r
+      Err(m) => {
+        app.notify(n => n.refused(unread_reply_text(m)))
+        return
+      }
     }
+    let skipped = if read is Sized(r) { r.skipped.length() } else { 0 }
     if line_step_of_reply(
         @view.Route::Size(axis),
         body.to_json(),
-        reply,
+        read,
         layout=app.layout.version,
       )
       is Some(step) {

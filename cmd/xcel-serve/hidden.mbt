@@ -1,8 +1,6 @@
 ///|
 /// POST /api/rows/hidden と /api/cols/hidden。本文の形は @view.parse_hidden_body。変えたら Outcome::Changed を返し、event: hidden で流す。
-/// 返事は `{"version", "sheet", "axis": "rows"|"cols", "at", "count", "hidden", "before": [{"at", "count", "hidden"}],
-/// "skipped": [{"at", "count", "hidden"}], "changed": 値の変わったセルの数, "circular"}`。before は替える前の隠れを、
-/// 同じ値が続く行か列ごとにまとめたもの。項目の expect は書いた後の隠れ。元に戻すは、これを 1 つずつ送る。
+/// 返事の形は @view.HiddenReply。
 /// 本文の expect と今の隠れが違う行か列は書かず、skipped に今の隠れを返す（元に戻すが、後からほかで変えた隠れを上書きしない）。行を隠すか見せると、SUBTOTAL と AGGREGATE を計算し直す（Calc::set_hidden_spans。範囲がいくつあっても 1 回だけ計算し、changed は値の変わったセルを 1 度だけ数える）。
 /// 人の変更の記録（changes）には入れない（大きさと同じ）。断るとき（4xx）は何も変えない。
 fn handle_hidden(
@@ -49,32 +47,24 @@ fn handle_hidden(
     0
   }
   let bumped = edits.version.bump_if(fresh, changed)
-  let reply : Json = {
-    "version": Json::number(edits.version.now.to_double()),
-    "sheet": Json::string(sheet.name()),
-    "axis": Json::string(@view.axis_name(axis)),
-    "at": Json::number(req.at.to_double()),
-    "count": Json::number(req.count.to_double()),
-    "hidden": Json::boolean(req.hidden),
-    "before": Json::array(
-      before.map(r => {
-        "at": Json::number(r.0.to_double()),
-        "count": Json::number(r.1.to_double()),
-        "hidden": Json::boolean(r.2),
-        "expect": Json::boolean(req.hidden),
-      }),
-    ),
-    "skipped": Json::array(
-      skipped.map(r => {
-        "at": Json::number(r.0.to_double()),
-        "count": Json::number(r.1.to_double()),
-        "hidden": Json::boolean(r.2),
-      }),
-    ),
-    "changed": Json::number(values_changed.to_double()),
-    "circular": state.circular_json(),
+  let span = (r : (Int32, Int32, Bool)) => @view.HiddenSpan::{
+    at: r.0,
+    count: r.1,
+    hidden: r.2,
   }
-  Ok(Outcome::of(reply, bumped))
+  let reply : @view.HiddenReply = {
+    version: edits.version.now,
+    sheet: sheet.name(),
+    axis,
+    at: req.at,
+    count: req.count,
+    hidden: req.hidden,
+    before: before.map(span),
+    skipped: skipped.map(span),
+    changed: values_changed,
+    circular: state.circular_json(),
+  }
+  Ok(Outcome::of(reply.to_json(), bumped))
 }
 
 ///|

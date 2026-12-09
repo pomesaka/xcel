@@ -248,45 +248,36 @@ fn apply_rows(
     version,
     Shifting::of(Lines(name, req.edit), restoring=undoing is Some(_)),
   )
-  let undo : Json = match req.edit {
-    Delete(axis~, at~, count~, across~) if blocker is None =>
-      @view.RowsBody::{
+  let undo : @view.RowsBody? = match req.edit {
+    Delete(..) if blocker is Some(_) => None
+    edit =>
+      Some({
         sheet: name,
-        edit: Insert(axis~, at~, count~, across~),
+        edit: @view.reverse_line_edit(edit),
         base: Some(version),
-        deleted: Some(version),
-      }.to_json()
-    Delete(..) => Json::null()
-    Insert(axis~, at~, count~, across~) =>
-      @view.RowsBody::{
-        sheet: name,
-        edit: Delete(axis~, at~, count~, across~),
-        base: Some(version),
-        deleted: None,
-      }.to_json()
+        deleted: if edit is Delete(..) {
+          Some(version)
+        } else {
+          None
+        },
+      })
   }
-  let reply : Map[String, Json] = {
-    "version": Json::number(version.to_double()),
-    "sheet": Json::string(name),
-    "edit": @view.line_edit_json(req.edit),
-    "changed": Json::number(report.changed.length().to_double()),
-    "comments_removed": Json::array(removed.map(id => Json::string(id))),
-    "circular": state.circular_json(),
-    "undo": undo,
+  let reply : @view.LinesReply = {
+    version,
+    sheet: name,
+    edit: req.edit,
+    changed: report.changed.length(),
+    comments_removed: removed,
+    circular: state.circular_json(),
+    undo,
+    undo_blocked: blocker,
+    restored: restored.map(ids => {
+      comments: ids,
+      skipped: skipped.map(@view.RestoreSkip::of_not_restored),
+    }),
+    layout: edits.layout,
   }
-  edits.layout.put_same(reply)
-  if blocker is Some(why) {
-    reply["undo_blocked"] = Json::string(why)
-  }
-  if restored is Some(ids) {
-    reply["restored"] = {
-      "comments": Json::array(ids.map(id => Json::string(id))),
-      "skipped": Json::array(
-        skipped.map(n => @view.RestoreSkip::of_not_restored(n).to_json()),
-      ),
-    }
-  }
-  Ok(Changed(bumped, Json::object(reply)))
+  Ok(Changed(bumped, reply.to_json()))
 }
 
 ///|
