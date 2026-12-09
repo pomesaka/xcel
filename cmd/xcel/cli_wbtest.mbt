@@ -1663,3 +1663,18 @@ test "xcel rules はブックを読まずに規則の登録を出す" {
     assert_eq(out.failed, false)
   }
 }
+
+///|
+test "servers_to_join: まだつないでいないサーバーと、同じポートで起動し直したサーバーを選ぶ" {
+  let joined : Map[Int32, Int32] = { 4871: 100, 4873: 200 }
+  let running : Array[@local.RunningServer] = [
+    { port: 4871, pid: 100, }, // つないでいる
+    { port: 4873, pid: 201, }, // 起動し直した
+    { port: 4875, pid: 300, }, // 新しい
+  ]
+  assert_eq(servers_to_join(running, joined), [
+    { port: 4873, pid: 201, },
+    { port: 4875, pid: 300, },
+  ])
+  assert_eq(servers_to_join([], joined), [])
+}

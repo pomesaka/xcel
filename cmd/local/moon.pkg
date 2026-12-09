@@ -5,4 +5,12 @@ import {
   "pomesaka/xcel/src/core",
 }
 
+import {
+  "moonbitlang/core/async",
+} for "test"
+
 supported_targets = "+native"
+
+options(
+  "native-stub": [ "process.c" ],
+)

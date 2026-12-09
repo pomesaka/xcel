@@ -14,9 +14,15 @@ pub fn port() -> Int32 {
 }
 
 ///|
+/// サーバーとチャネルと CLI が手元に置くものの置き場。~/.cache/xcel。HOME が無ければ None。
+fn cache_dir() -> String? {
+  @env.get_env_var("HOME").map(h => h + "/.cache/xcel")
+}
+
+///|
 /// トークンのファイル。~/.cache/xcel/token。HOME が無ければ None。
 pub fn token_path() -> String? {
-  @env.get_env_var("HOME").map(h => h + "/.cache/xcel/token")
+  cache_dir().map(d => d + "/token")
 }
 
 ///|
@@ -80,4 +86,78 @@ fn time_locale_name(get : (String) -> String?) -> String {
     }
   }
   ""
+}
+
+///|
+/// このプロセスの PID。
+pub fn own_pid() -> Int32 {
+  c_getpid()
+}
+
+///|
+extern "C" fn c_getpid() -> Int32 = "xcel_getpid"
+
+///|
+/// pid のプロセスが動いているか（0 以下を断る理由は process.c）。
+pub fn pid_alive(pid : Int32) -> Bool {
+  c_pid_alive(pid) != 0
+}
+
+///|
+extern "C" fn c_pid_alive(pid : Int32) -> Int32 = "xcel_pid_alive"
+
+///|
+/// 動いている xcel-serve の 1 つ。servers_dir の下の、ポートの名前のファイルに PID を書いて残す。
+/// WHY 残す: XCEL_PORT を変えて 2 つめのサーバーを起動すると、チャネル（xcel channel）は既定のポートしか知らず、
+/// そのブックのコメントが Claude Code に届かなかった。チャネルはこの記録で、動いているサーバー全部につなぐ。
+#derive(Eq, Debug)
+pub(all) struct RunningServer {
+  port : Int32
+  pid : Int32
+}
+
+///|
+/// 動いているサーバーの記録の置き場。~/.cache/xcel/servers（トークンと同じ所）。HOME が無ければ None。
+pub fn servers_dir() -> String? {
+  cache_dir().map(d => d + "/servers")
+}
+
+///|
+/// dir に、port で待つこのプロセスの記録を書き、そのパスを返す。サーバーは終わるときにこれを消す。
+/// 同じポートの古い記録（止まったサーバーの残り）は上書きする。ポートは同時に 1 つのプロセスしか待てない。
+pub async fn register_server(dir : String, port : Int32) -> String {
+  @fs.mkdir(dir, permission=0o700, recursive=true, allow_existing=true)
+  let path = dir + "/" + port.to_string()
+  @fs.write_text(path, own_pid().to_string() + "\n", permission=0o600)
+  path
+}
+
+///|
+/// dir の記録のうち、PID が alive なものを、ポートの順に返す。dir が無いか読めなければ空。
+/// 名前がポートの数でないファイル、中身が PID の数でないファイル、止まったサーバー（SIGKILL などで消せなかった記録）は除く。
+pub async fn running_servers_in(
+  dir : String,
+  alive : (Int32) -> Bool,
+) -> Array[RunningServer] {
+  let names = @fs.readdir(dir) catch { _ => return [] }
+  let found : Array[RunningServer] = []
+  for name in names {
+    let port = @string.parse_int(name) catch { _ => continue }
+    let text = @fs.read_text(dir + "/" + name) catch { _ => continue }
+    let pid = @string.parse_int(text.trim()) catch { _ => continue }
+    if alive(pid) {
+      found.push({ port, pid, })
+    }
+  }
+  found.sort_by_key(s => s.port)
+  found
+}
+
+///|
+/// この Mac で動いている xcel-serve（servers_dir の記録のうち、PID が動いているもの）。
+pub async fn running_servers() -> Array[RunningServer] {
+  match servers_dir() {
+    Some(dir) => running_servers_in(dir, pid_alive)
+    None => []
+  }
 }
