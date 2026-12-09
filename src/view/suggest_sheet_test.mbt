@@ -197,7 +197,7 @@ test "default-sheet-name: Sheet と ASCII の数字だけの名前" {
 }
 
 ///|
-test "empty-sheet: 値も式も無いワークシート。シートが 1 つだけのブックとグラフのシートは出さない" {
+test "empty-sheet: 値も式も図も無いワークシート。シートが 1 つだけのブックとグラフのシートは出さない" {
   let filled = ("A", [sc("A1", "x")], (_ : @core.SheetDraft) => ())
   let empty = (name : String) => (name, [], (_ : @core.SheetDraft) => ())
   assert_eq(only(draft_book([filled, empty("T")]), EmptySheet), ["T 1 []"])
@@ -223,6 +223,13 @@ test "empty-sheet: 値も式も無いワークシート。シートが 1 つだ�
   assert_eq(only(draft_book([empty("T"), filled, empty("U")]), EmptySheet), [
     "T 1 []", "U 1 []",
   ])
+  assert_eq(
+    only(
+      draft_book([filled, ("D", [], d => d.set_has_drawings(true))]),
+      EmptySheet,
+    ),
+    [],
+  )
   let chart = draft_book([filled, empty("C")])
   chart.sheet("C").unwrap().set_kind(Chart)
   assert_eq(only(chart, EmptySheet), [])

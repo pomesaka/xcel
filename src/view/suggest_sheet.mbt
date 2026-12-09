@@ -189,12 +189,12 @@ fn default_sheet_name(name : String) -> Bool {
 }
 
 ///|
-/// FIXME: 図とグラフは core のモデルに無い（xlsx の placed.mbt が保持するだけ）ので、図だけのシートも空として出す。
-/// empty-sheet。値も式も無いワークシート。ブックのシートが 1 つだけなら出さない（消すとブックが開けない）。グラフ、
-/// ダイアログ、マクロのシートはセルを持たないので見ない。
+/// empty-sheet。値も式も無く、図（グラフ、画像、図形、フォームのコントロール。Sheet::has_drawings）も無いワークシート。
+/// ブックのシートが 1 つだけなら出さない（消すとブックが開けない）。グラフ、ダイアログ、マクロのシートはセルを持たないので見ない。
 fn empty_sheet(book : @core.Workbook, sheet : @core.Sheet) -> Bool {
   book.sheet_count() > 1 &&
   sheet.kind() is Worksheet &&
+  !sheet.has_drawings() &&
   sheet.content_cells().take(1).count() == 0
 }
 

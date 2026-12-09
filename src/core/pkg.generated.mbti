@@ -977,6 +977,7 @@ pub fn Sheet::duplicate_cf_priorities(Self) -> Array[Int32]
 pub fn Sheet::filtered_row(Self, Int32) -> Bool
 pub fn Sheet::freeze(Self) -> Freeze?
 pub fn Sheet::get(Self, CellRef) -> Cell?
+pub fn Sheet::has_drawings(Self) -> Bool
 pub fn Sheet::kind(Self) -> SheetKind
 pub fn Sheet::merge_at(Self, CellRef) -> Range?
 pub fn Sheet::merge_blocker(Self, Range) -> MergeBlock?
@@ -1026,6 +1027,7 @@ pub fn SheetDraft::row_writer(Self, Int32) -> RowWriter
 pub fn SheetDraft::set(Self, CellRef, Cell) -> Result[Unit, ModelError]
 pub fn SheetDraft::set_auto_filter(Self, AutoFilter?) -> Result[Unit, ModelError]
 pub fn SheetDraft::set_column_hidden(Self, Int32, Int32, Bool) -> Result[Unit, ModelError]
+pub fn SheetDraft::set_has_drawings(Self, Bool) -> Unit
 pub fn SheetDraft::set_row_hidden(Self, Int32, Int32, Bool) -> Result[Unit, ModelError]
 pub fn SheetDraft::set_row_info(Self, Int32, RowInfo?) -> Result[Unit, ModelError]
 pub fn SheetDraft::sheet(Self) -> Sheet
