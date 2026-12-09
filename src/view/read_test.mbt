@@ -62,7 +62,13 @@ test "ReadQuery の JSON は往復で同じ問いに戻る" {
     Validations(sheet=None),
     Find(sheet=None, query={ ..find, look_in: Values, match_case: false, }),
     Find(sheet=Some("S"), query=find),
-    Check,
+    Check(options=@view.CheckOptions::default()),
+    Check(options={
+      profile: Report,
+      rules: [OmitsAdjacent],
+      no_rules: [InconsistentFormula],
+      limit: 5,
+    }),
   ]
   for q in cases {
     let j = q.to_json()
@@ -74,6 +80,14 @@ test "ReadQuery の JSON は往復で同じ問いに戻る" {
       msg=j.stringify(),
     )
   }
+}
+
+///|
+test "parse_read_query: check の欄の無い問いは既定の選び方" {
+  assert_eq(
+    @view.parse_read_query({ "command": "check" }),
+    Ok(Check(options=@view.CheckOptions::default())),
+  )
 }
 
 ///|
@@ -89,6 +103,14 @@ test "parse_read_query は知らない command、型の違う欄、読めない�
     ("header_rows が逆", { "command": "table", "header_rows": [3, 1] }),
     ("find の条件が無い", { "command": "find" }),
     ("探す文字が空", { "command": "find", "find": { "q": "" } }),
+    ("知らない profile", { "command": "check", "profile": "bogus" }),
+    ("知らない規則", { "command": "check", "rules": ["bogus"] }),
+    (
+      "rules が配列でない",
+      { "command": "check", "rules": "omits-adjacent" },
+    ),
+    ("limit が整数でない", { "command": "check", "limit": 1.5 }),
+    ("limit が 0", { "command": "check", "limit": 0 }),
   ]
   for c in cases {
     assert_true(@view.parse_read_query(c.1) is Err(_), msg=c.0)
@@ -115,8 +137,8 @@ test "source は object の答えに付き、sheets と table --as xwb には付
   let cases : Array[(@view.ReadQuery, @view.ReadOrigin, Json?)] = [
     (read, Server, Some("server")),
     (read, File, Some("file")),
-    (Check, Server, Some("server")),
-    (Check, File, Some("file")),
+    (Check(options=@view.CheckOptions::default()), Server, Some("server")),
+    (Check(options=@view.CheckOptions::default()), File, Some("file")),
     (table(false), Server, Some("server")),
     (table(true), Server, None),
     (Sheets, Server, None),
@@ -147,11 +169,14 @@ test "read の computed は印のある値のセルにだけ付き、check は�
     }
   })
   assert_eq(marked, ["B1"])
-  let check = @view.answer(Check, src)
+  let check = @view.answer(Check(options=@view.CheckOptions::default()), src)
   assert_eq(check, {
     "circular": [{ "sheet": "S", "at": "B1" }],
     "broken_refs": [],
     "warnings": [],
+    "suggestions": [],
+    "summary": { "inconsistent-formula": 0, "omits-adjacent": 0 },
+    "suggestions_truncated": false,
     "source": "file",
   })
 }
@@ -182,16 +207,33 @@ test "read_failed は check が循環か指す先の無い構造化参照を見�
     with_empty_formulas=false,
   )
   let cases : Array[(@view.ReadQuery, Json, Bool)] = [
-    (Check, { "circular": [{ "sheet": "S", "at": "A1" }] }, true),
-    (Check, { "circular": [] }, false),
     (
-      Check,
+      Check(options=@view.CheckOptions::default()),
+      { "circular": [{ "sheet": "S", "at": "A1" }] },
+      true,
+    ),
+    (Check(options=@view.CheckOptions::default()), { "circular": [] }, false),
+    (
+      Check(options=@view.CheckOptions::default()),
+      {
+        "circular": [],
+        "broken_refs": [],
+        "suggestions": [{ "rule": "omits-adjacent" }],
+      },
+      false,
+    ),
+    (
+      Check(options=@view.CheckOptions::default()),
       { "circular": [], "broken_refs": [{ "sheet": "S", "at": "A1" }] },
       true,
     ),
-    (Check, { "circular": [], "broken_refs": [] }, false),
+    (
+      Check(options=@view.CheckOptions::default()),
+      { "circular": [], "broken_refs": [] },
+      false,
+    ),
     (read, { "circular": [{ "sheet": "S", "at": "A1" }] }, false),
-    (Check, { "error": "x" }, false),
+    (Check(options=@view.CheckOptions::default()), { "error": "x" }, false),
   ]
   for c in cases {
     assert_eq(@view.read_failed(c.0, c.1), c.2, msg=c.1.stringify())

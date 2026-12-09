@@ -7,6 +7,8 @@ import {
 }
 
 // Values
+pub fn aggregates_from(String) -> Int32?
+
 pub fn cell_format_code(@core.NumFmt) -> String
 
 pub fn column_rewrite(String, String, String?, read? : (String) -> Expr?) -> @core.ColumnRewrite
@@ -72,6 +74,13 @@ pub(all) suberror ParseError {
 }
 
 // Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) enum AggregatedArg {
+  Range(RefUse)
+  Value
+  Unresolved
+}
+
 #derive(Eq, @debug.Debug)
 pub(all) enum AreaRef {
   Cells(CellAddr, CellAddr)
@@ -178,6 +187,7 @@ pub(all) enum Expr {
   Missing
   Structured(StructuredRef)
 }
+pub fn Expr::aggregated_args(Self) -> Array[Array[AggregatedArg]]
 pub fn Expr::defined_names(Self) -> Array[String]
 pub fn Expr::depends_on_position(Self) -> Bool
 pub fn Expr::each_reference(Self, (RefUse, Bool) -> Unit) -> Unit

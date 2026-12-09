@@ -31,6 +31,7 @@ fn aggregate_specs() -> Array[FnSpec] {
       Documented(["function_num", "ref1", "[ref2]", "..."]),
       (args, ctx) => fn_subtotal(args, ctx),
       reads_row_visibility=true,
+      aggregates_from=Some(1),
     ),
     spec(
       "AGGREGATE",
@@ -38,6 +39,7 @@ fn aggregate_specs() -> Array[FnSpec] {
       (args, ctx) => fn_aggregate(args, ctx),
       prefix=Xlfn,
       reads_row_visibility=true,
+      aggregates_from=Some(2),
     ),
   ]
 }
@@ -278,4 +280,51 @@ fn aggregate_values(
       }
     }
   }
+}
+
+///|
+/// 集計の関数のまとめる値の引数 1 つの形。
+#derive(Eq, Debug)
+pub(all) enum AggregatedArg {
+  /// 書かれた参照（`A1:A9`、`Sheet2!B1`）
+  Range(RefUse)
+  /// 参照にならない式（数、計算、値を返す関数）
+  Value
+  /// 評価するまで指す範囲が決まらない参照（定義された名前、範囲の和 `(A1:A3,C1)`、構造化参照、OFFSET などの参照を
+  /// 返す関数）。どこを含むか分からないので、範囲の隣を入れ忘れたとは言えない
+  Unresolved
+}
+
+///|
+fn aggregated_arg(a : Expr) -> AggregatedArg {
+  if static_ref(a) is Some(u) {
+    return Range(u)
+  }
+  match a {
+    Paren(x) => aggregated_arg(x)
+    Name(_)
+    | SheetName(_, _)
+    | Union(_)
+    | Structured(_)
+    | Ref3d(_, _)
+    | External(_, _)
+    | Binary(Range | Intersect, _, _) => Unresolved
+    _ if a.may_return_reference() => Unresolved
+    _ => Value
+  }
+}
+
+///|
+/// 式の中の集計の関数（aggregates_from のある関数）の呼び出しごとに、まとめる値の引数の形を前から並べる。
+/// xcel check の omits-adjacent が、範囲の隣を入れ忘れた集計を探すのに使う。
+pub fn Expr::aggregated_args(self : Expr) -> Array[Array[AggregatedArg]] {
+  let out : Array[Array[AggregatedArg]] = []
+  self.each_node(e => {
+    guard e is Call(name, args) && aggregates_from(name) is Some(k) else {
+      return
+    }
+    let data = if k <= args.length() { args[k:].to_owned() } else { [] }
+    out.push(data.map(aggregated_arg))
+  })
+  out
 }

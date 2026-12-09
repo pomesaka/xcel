@@ -63,7 +63,7 @@
 - `rule` は規則の名前（kebab-case、xwb の `check` と同じ書き方）。名前は変えない約束にする（エージェントが規則で絞るため）
 - 並びはシートの順、行、列の順。同じセルに 2 つの規則が当たれば 2 件
 - `read_failed`（src/view/read.mbt）は今のまま `circular` と `broken_refs` だけを見る。`suggestions` は終了コードを変えない
-- 件数が多いブック向けに上限を置く（1 規則につき 1,000 件、超えたら `suggestions_truncated: true`）。上限の値は未決の点
+- 件数が多いブック向けに上限を置く（1 規則につき `--limit` 件、既定 100。超えたら `suggestions_truncated: true`。「規則の登録と表の形」で 1,000 件から下げた）
 
 型（src/view に置く。check は CLI とサーバーが `answer` で共有しているので、ここに置けば両方から同じに出る）:
 
@@ -80,7 +80,7 @@ fn Suggestion::to_json(self) -> Json
 
 ### 規則 1: 隣と形の違う式（inconsistent-formula）
 
-- 式を相対の形に直して比べる。src/view/formula_text.mbt の `relative_formula`（`diff` が挿入でずれただけの式を同じと見るのに使っている）を使い、新しく書かない
+- 上の式を下へ写した式（`@formula.shift_formula`。Excel が式を写すのと同じく `$` の無い参照をずらし、ほかのシートの参照もずらす）が下の式と同じかで比べる。`expected` は上の式をこのセルへ写した式（2026-12-09 に実装で決めた。diff の `relative_formula` はほかのシートの参照をずらさないので、`T!A1`、`T!A2`、`T!A3` と写した列を違う形と見てしまう）
 - 縦: 同じ列で、上と下のセルがどちらも式で、上と下の相対の形が同じで、このセルの相対の形だけが違うとき、このセルを出す。横（同じ行の左と右）も同じ決まりで見る
 - `expected` は、隣の相対の形をこのセルの位置で絶対の形に戻した式。戻す関数が無ければ未決の点（`expected` を出さず、隣の番地を出す案もある）
 - 出さないもの: 配列数式とこぼれる式の範囲の中のセル（同じ式が並ぶのが当たり前）、隣のどちらかが値か空のセル、表の計算列（`calculatedColumnFormula`）と違う式（これは Excel では別の規則で、今回は扱わない）
@@ -110,11 +110,11 @@ fn Suggestion::to_json(self) -> Json
 - 上の表の「直し方の案」は、`xcel fix --rule <名前>` が当てる直しの中身。返事の `fix` には引数の並びを出さず、登録の直せるか（`"fix"` など）だけを出す（「規則の登録と表の形」の「出力の形の変わる所」。2026-12-09 に変えた）。直し方が 1 つに決まらない規則は `fix: "none"` と `note`
 - `text-clipped` は、右のセルが空で文字がはみ出して見える場合を出さない。表の題（A1 に長い題を書き、右へはみ出させる）は、よくある書き方で間違いでない
 - `text-clipped` は文字の値のセルだけに当てる。Excel は列に収まらない数を途中で切らず `###` で見せる（2026-12-09 に足した）
-- `SheetLayout` と `LaidCell` と `sheet_layout` は、src/view/fit.mbt に置く（sana-94d7 と合わせた。row-height … fit のサーバー側も同じ `cells` を使い、測るセルの選び方を 1 か所にする）。セル 1 つの描く行の数は fit.mbt の `cell_lines` で数え、規則の側で数え直さない
+- `SheetLayout` と `LaidCell` と `sheet_layout` は、src/view/fit.mbt に置く。実装では `TextLayout` と `TextLayout::of(book, sheet, within?)` になった（`@core.SheetLayout` と src/view/grid.mbt の `sheet_layout` と名前がぶつかるため）（sana-94d7 と合わせた。row-height … fit のサーバー側も同じ `cells` を使い、測るセルの選び方を 1 か所にする）。セル 1 つの描く行の数は fit.mbt の `cell_lines` で数え、規則の側で数え直さない
 - `row-height-off` は、見積もりが画面の測りより広めなので、低すぎる側は 1 行のずれを出さない（`height_slack_lines` の分だけ許す）。高すぎる側も同じ幅で許す。手で決めた高さか中身に合わせた高さかは問わない（推して打った手で決めた高さを見つけるのが目的）
 - `wrap-bottom-aligned` は、縦の揃えをモデルに読む変更（maika-a16f が `--valign` で実装中）に依る。その欄の名前と型はそちらに合わせる。入るまで、この規則は作らない
 - 閾値は CLI の `xcel check --max-col-chars N --max-lines N --height-slack N` で変える。サーバーの `POST /api/read` の check も同じ欄を受け、`answer` に渡す。設定のファイルは作らない（xcel には設定のファイルが無く、1 つの閾値のために置き場を増やさない）
-- 出す数は規則ごとに上限（「出力の形」と同じ 1,000 件）。行と列で出す規則は、1 つの行か列に 1 件
+- 出す数は規則ごとに上限（「出力の形」と同じ `--limit`）。行と列で出す規則は、1 つの行か列に 1 件
 
 `lint` を別のコマンドにしない理由は、規則 1 と 2 と同じ（「採らなかった案」）。そのうえで、表の形の規則は件数が多くなりやすい（取引先のブックのような長い文の表では、`too-many-lines` が列ごとに並ぶ）ので、エージェントが `rule` で絞れることを agent-guide に書く。終了コードは変えない。
 
@@ -165,7 +165,7 @@ pub fn layout_suggestions(book : @core.Workbook, limits : LayoutLimits) -> Array
 
 1. 「表の形」（`TableShape`）。シートから導く、表の範囲、見出しの行、集計の行、表の上の題、範囲の中の空の行と列。xlsx の表（`@core.Table`）があればその写しで、無ければ値の塊から推す。守る決まりは「規則は表の範囲を自分で探さず、`table_shapes` の答えだけを受ける」
 2. 「規則の登録」（`CheckRule` と `RuleSpec`）。規則ごとの名前、単位、直せるか、どの型の表で既定に入るかを、網羅の match の 1 か所で持つ。CLI の切り替え、`xcel rules` の一覧、agent-guide の表はここから出す
-3. 「表の型」（`Profile`）。人が読む表（`report`）と機械に渡す表（`data`）。規則の既定の組を選ぶ名前で、ブックには書かない
+3. 「表の型」（`Profile`）。人が読む表（`report`）と機械に渡す表（`data`）と、型を選ばないとき（`default`。2026-12-09 に実装で足した。`--profile` を付けない check の組を、ほかの型と同じく登録の `profiles` で持つ）。規則の既定の組を選ぶ名前で、ブックには書かない
 
 規則 1〜7 の `Suggestion` はそのまま使い、構成子を規則ごとに足す。`Suggestion::rule() -> CheckRule` を網羅の match で持ち、返事の `rule` の名前は登録から引く。
 
@@ -211,7 +211,7 @@ pub(all) enum Fixability {
   Proposes       // 直し方の案を note に書くだけ
   Cannot         // 直し方を出さない
 }
-pub(all) enum Profile { Report; Data }
+pub(all) enum Profile { Default; Report; Data }   // Default は --profile を付けないとき
 pub(all) struct RuleSpec {
   name : String              // kebab-case。変えない約束
   unit : RuleUnit
@@ -277,7 +277,7 @@ xcel rules [--profile report|data]      # 登録の一覧を JSON で出す（�
 ```
 
 - 当てる規則は、`--profile` の既定の組に `--rule` を足し、`--no-rule` を引いた組。`--profile` を付けなければ、式の規則（A の 2 つ）だけ。取引先のブックを開いたエージェントが `check` を打っても、書き方の提案は出ない
-- 知らない規則の名前は断る（終了コード 2、`xcel rules` を見るよう書く）。打ち間違えた規則が気づかれずに外れないため
+- 知らない規則の名前は断る（ほかの使い方の誤りと同じ終了コード 1、`xcel rules` を見るよう書く）。打ち間違えた規則が気づかれずに外れないため
 - サーバーの `POST /api/read` の check も同じ欄（`profile`、`rules`、`no_rules`、`limit`、閾値）を受け、`answer` に渡す（`ReadQuery::Check` に `CheckOptions` を持たせる）
 - 列の幅の上限などの閾値は、今の設計どおり CLI の引数で変える（`LayoutLimits`）。要望 3 の「設定で変えられる」はこれで受ける。ブックごとに覚えさせる置き場は作らない（未決の点）
 
@@ -435,10 +435,7 @@ Excel が開いたときに `customHeight` の無い行の `ht` を使うか測�
 - `dyDescent` の付いた行を、xcel が中身に合わせた高さ（`Fitted`）として読んでよいか。MS-XLSX の文書どおりなら Excel には手で決めた高さで、xcel の読み方と食い違う。Excel が保存した行で確かめてから決める
 - `estimate_px` の半角の字と記号の幅の値。画面の canvas でテスト用の文字列を測り、測りを下回らない値にする。実装の担当が測った表を PM に出す
 - `LayoutLimits` の既定の値（30 字、2 行、1 行）。コーパスで件数を数えてから決める
-- `inconsistent-formula` の `expected`: 相対の形から、このセルの位置の絶対の形に戻す関数があるか。無ければ作るか、`expected` の代わりに隣の番地（`like: "E6"`）を出すか。実装する担当が `relative_formula` の周りを読んで PM に提案する
-- 提案の上限（1 規則 1,000 件）の値。コーパスで件数を数えてから決める
 - 幅の測り方の精度が足りないとき（画面とのずれが 1 文字分を超えるなど）に、フォントの字形の幅の表（よく使う日本語フォントの代表値）を持つか。得たい結果の測りの後に PM が決める
-- FnSpec より前に着手するときの、集計の関数の判定の置き場
 - 表の型をブックかシートに覚えさせるか。今は打つたびに `--profile` を渡す。人が読むシートと機械に渡すシートが 1 つのブックに混ざるときは、`--sheet` で分けて 2 回打つ。覚えさせるなら、置き場はコメントと同じ `<book>.xlsx.xcel.json` が候補（xlsx には書かない）
 - 帳票（結合と罫線で組んだ日本の申請書の形）を 3 つめの型（`form`）にするか。コーパスと取引先のブックで `report` の件数を数えてから決める
 - `low-contrast` の閾値（WCAG の 4.5:1 か 3:1）と、テーマの色を色の値に解く所（`ColorContext`）で足りるか

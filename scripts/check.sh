@@ -23,5 +23,11 @@ moon check --target native --deny-warn
 moon check --target js --deny-warn
 moon test --target native
 moon test --target js
+# agent-guide の check の規則の表を、規則の登録（src/view/check_rule.mbt）と比べる。先に、壊した写しで落ちることを確かめる
+rules_md=$(mktemp)
+trap 'rm -f "$rules_md"' EXIT
+moon run cmd/xcel -- rules --markdown >"$rules_md"
+python3 -I scripts/rules-doc.py --self-test "$rules_md"
+python3 -I scripts/rules-doc.py "$rules_md"
 # 保存したファイルの検査（scripts/xlsx-validate.py）が、壊したブックで落ちることを確かめる
 python3 -I scripts/xlsx-validate-selftest.py >/dev/null

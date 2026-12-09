@@ -297,6 +297,7 @@ fn core_specs() -> Array[FnSpec] {
         num(s)
       },
       accepts_3d=true,
+      aggregates_from=Some(0),
     ),
     spec(
       "AVERAGE",
@@ -314,18 +315,21 @@ fn core_specs() -> Array[FnSpec] {
         num(s / n.to_double())
       },
       accepts_3d=true,
+      aggregates_from=Some(0),
     ),
     spec(
       "MIN",
       Documented(["number1", "[number2]", "..."]),
       (args, ctx) => fn_min_max(is_min=true, args, ctx),
       accepts_3d=true,
+      aggregates_from=Some(0),
     ),
     spec(
       "MAX",
       Documented(["number1", "[number2]", "..."]),
       (args, ctx) => fn_min_max(is_min=false, args, ctx),
       accepts_3d=true,
+      aggregates_from=Some(0),
     ),
     spec(
       "COUNT",
@@ -346,6 +350,7 @@ fn core_specs() -> Array[FnSpec] {
         num(n.to_double())
       },
       accepts_3d=true,
+      aggregates_from=Some(0),
     ),
     spec(
       "COUNTA",
@@ -358,6 +363,7 @@ fn core_specs() -> Array[FnSpec] {
         num(n.to_double())
       },
       accepts_3d=true,
+      aggregates_from=Some(0),
     ),
     spec("COUNTBLANK", Documented(["range"]), (args, ctx) => {
       let (s, r) = ref_arg(args, 0, ctx)
@@ -479,6 +485,7 @@ fn core_specs() -> Array[FnSpec] {
       Documented(["number1", "[number2]", "..."]),
       (args, ctx) => fn_product(args, ctx),
       accepts_3d=true,
+      aggregates_from=Some(0),
     ),
     spec("SUMPRODUCT", Documented(["array1", "[array2]", "[array3]", "..."]), (
       args,

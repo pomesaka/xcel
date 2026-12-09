@@ -15,6 +15,8 @@ enum Command {
   DiffPositional(a~ : String, b~ : String)
   Dump(path~ : String)
   Resave(input~ : String, output~ : String)
+  /// `xcel rules`。check の規則の登録の一覧。ブックを読まない
+  Rules(profile~ : @view.Profile?, markdown~ : Bool)
 }
 
 ///|
@@ -24,6 +26,7 @@ fn Command::inputs(self : Command) -> Array[String] {
     Query(path~, ..) | Dump(path~) => [path]
     DiffKeyed(a~, b~, ..) | DiffPositional(a~, b~) => [a, b]
     Resave(input~, ..) => [input]
+    Rules(..) => []
   }
 }
 
@@ -32,7 +35,7 @@ fn Command::inputs(self : Command) -> Array[String] {
 /// 値を読むコマンドが計算の結果の無い式を計算して埋めるときに使う。
 fn Command::needs_today(self : Command) -> Bool {
   match self {
-    Resave(..) => false
+    Resave(..) | Rules(..) => false
     Query(query~, today~, ..) => today is None && query.reads_values()
     DiffKeyed(..) | DiffPositional(..) | Dump(..) => true
   }
@@ -138,8 +141,14 @@ let commands : Array[CommandSpec] = [
   },
   {
     name: "check",
-    usage: "xcel check <book>",
-    summary: "直さないと壊れたままのもの（循環参照、指す先の無い構造化参照）",
+    usage: "xcel check <book> [--profile report|data|default] [--rule a,b] [--no-rule c,d] [--limit N]",
+    summary: "直さないと壊れたままのもの（循環参照、指す先の無い構造化参照）と、規則で選んだ提案",
+    kind: OnFiles,
+  },
+  {
+    name: "rules",
+    usage: "xcel rules [--profile report|data|default] [--markdown]",
+    summary: "check の提案の規則の一覧（名前、単位、直せるか、既定に入る表の型）",
     kind: OnFiles,
   },
   {
@@ -607,9 +616,29 @@ fn parse_local(name : String, rest : Array[String]) -> Command raise UsageError 
       Dump(path~)
     }
     "check" => {
-      let (pos, _) = parse_flags(rest, [])
+      let (pos, flags) = parse_flags(rest, [
+        "profile", "rule", "no-rule", "limit",
+      ])
       guard pos is [path] else { raise bad() }
-      Query(path~, query=Check, today=None)
+      let d = @view.CheckOptions::default()
+      let options : @view.CheckOptions = {
+        profile: flags.get("profile").map(parse_profile).unwrap_or(d.profile),
+        rules: parse_rules(flags.get("rule")),
+        no_rules: parse_rules(flags.get("no-rule")),
+        limit: flags
+        .get("limit")
+        .map(s => parse_count("limit", s))
+        .unwrap_or(d.limit),
+      }
+      Query(path~, query=Check(options~), today=None)
+    }
+    "rules" => {
+      let (pos, flags) = parse_flags(rest, ["profile"], switches=["markdown"])
+      guard pos is [] else { raise bad() }
+      Rules(
+        profile=flags.get("profile").map(parse_profile),
+        markdown=flags.has("markdown"),
+      )
     }
     "resave" => {
       let (pos, _) = parse_flags(rest, [])
@@ -768,6 +797,30 @@ fn parse_index(flag : String, s : StringView) -> Int32 raise UsageError {
 }
 
 ///|
+/// `--profile` の型。名前は @view.Profile::parse の 1 か所で決める。
+fn parse_profile(s : String) -> @view.Profile raise UsageError {
+  match @view.Profile::parse(s) {
+    Some(p) => p
+    None => raise UsageError("bad --profile \{s}: report, data or default")
+  }
+}
+
+///|
+/// `--rule a,b` の規則の名前。知らない名前は、xcel rules を見るよう書いて断る。
+fn parse_rules(s : String?) -> Array[@view.CheckRule] raise UsageError {
+  guard s is Some(s) else { return [] }
+  let names = s
+    .split(",")
+    .map(n => n.trim().to_owned())
+    .filter(n => n != "")
+    .collect()
+  match @view.parse_rule_names(names) {
+    Ok(r) => r
+    Err(e) => raise UsageError(e)
+  }
+}
+
+///|
 /// 10 進の数字だけの 1 以上の数。`0x3` や `+3` を受けないよう、標準ライブラリの基数の推し量りを使わない。
 fn parse_count(flag : String, s : StringView) -> Int32 raise UsageError {
   let bad = UsageError("bad --\{flag} \{s}: a number from 1")
@@ -843,6 +896,16 @@ fn execute(
     Dump(path~) =>
       {
         stdout: @view.dump(open_filled(path).workbook),
+        file: None,
+        failed: false,
+      }
+    Rules(profile~, markdown~) =>
+      {
+        stdout: if markdown {
+          @view.rules_markdown()
+        } else {
+          @view.rules_json(profile).stringify()
+        },
         file: None,
         failed: false,
       }
