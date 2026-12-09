@@ -183,7 +183,7 @@ xcel table plan.xlsx --sheet WBS --header-rows 3 --range A3:F40 --as xwb \
 | `xcel set <book> [--sheet S] <A1> <入力>` | 1 つのセルに書き、再計算する。入力の読み方は下の表。返事は `{"version", "sheet", "written": [{"at", "before", "after", "style_before"?, "before_kind"?}], "skipped": [...], "cells": [{"at", "text"}], "circular": [{"sheet", "at"}]}`。`circular` はブック全体で今、循環参照になっている式（書いたセルと関係が無くても出す。無ければ `[]`）。`cells` は、書いたシートで書いたセルと再計算で変わったセルの表示の文字（別のシートで変わったセルは入らないので、要れば `read` で読む）。書けなかったセル（`skipped`）があれば終了コード 1 |
 | `xcel set <book> [--sheet S] --cells '<JSON>'` と `--cells -` | 複数のセルに 1 回で書く。JSON は番地と入力のオブジェクト（`{"A1": "=B1", "B2": "'12", "C3": ""}`。入力は 1 セルの `set` に打つ文字と同じで、数も `"12"` のように文字で書き、`""` で消す）。`-` なら同じ JSON を標準入力から読む（UTF-8 で渡す。先頭の BOM は落とす。読めなければ`--cells -: 標準入力を UTF-8 で読めない`で、サーバーにつなぐ前に断る）。空の文字は`{}`と同じく`--cells が空`で断る。1 回の呼び出しは 1 回の書き込みで、版は 1 つだけ上がり、画面のエージェントの変更の一覧でも 1 行になる。1 回に 65,536 セルまで。同じセルを 2 回書く JSON（`"a1"` と `"A1"` も同じセル）は断る。番地と入力の引数、`--key`、`--column`、`--header-rows` とは一緒に使えない。返事は 1 セルの `set` と同じ |
 | `xcel set <book> [--sheet S] --key 見出し=値 --column 見出し [--header-rows N\|N:M] <入力>` | キーの欄がその値の行の、`--column` の欄のセルに書く。見出しとキーの探し方は `xcel table --key` と同じ（見出しの全体か、一意な最下段の見出し。値は `table` が出す文字で比べる）。サーバーが書くときに番地を決めるので、読んだ後に人が行を足しても、書くときの行に当たる。当たる行が無いか 2 つ以上あるとき、欄が複数の列にまたがるときは断る。返事は番地で書いたときと同じで、書いた番地は `written[].at` にある |
-| `xcel format <book> [--sheet S] <範囲> [--num-fmt 書式] [--bold\|--no-bold] [--fill #RRGGBB\|none] [--align general\|left\|center\|right] [--wrap\|--no-wrap] [--border bottom\|top\|left\|right\|outside\|all\|none [--line thin\|medium]]` | 範囲（`B2:D4` か `B2`）の全部のセルの書式を変える。下の「書式を変える」を見る |
+| `xcel format <book> [--sheet S] <範囲> [--num-fmt 書式] [--bold\|--no-bold] [--fill #RRGGBB\|none] [--align general\|left\|center\|right] [--valign top\|center\|bottom] [--wrap\|--no-wrap] [--border bottom\|top\|left\|right\|outside\|all\|none [--line thin\|medium]]` | 範囲（`B2:D4` か `B2`）の全部のセルの書式を変える。下の「書式を変える」を見る |
 | `xcel add-sheet <book> <名前>` | 空のシートを末尾に足す。下の「シートの足し、名前の変更、削除」を見る |
 | `xcel rename-sheet <book> <シート> <新しい名前>` | シートの名前を変え、ブック中の式と名前の定義のシートの名前も書き換える |
 | `xcel delete-sheet <book> <シート>` | シートを消す。ほかの式でこのシートを指す参照は `#REF!` になる |
@@ -235,21 +235,21 @@ xcel table plan.xlsx --sheet WBS --header-rows 3 --range A3:F40 --as xwb \
 - こぼれる式がこぼした値のセル（持ち主でない、範囲の中のセル）の `before` と、人の変更の一覧の中身は空（`{"value": null}`）。こぼした値を書き戻すと範囲を塞ぐので、人が書いた中身と見ない
 - `style_before` と `style_after` は、書き込みでセルの書式を変えたとき（標準のセルに日付を打った、折り返さないセルに改行のある文字を書いた）だけ付く、書く前と書いた後の書式の番号。画面の元に戻すは、本文の `"style": style_before, "style_expect": style_after` で書式も戻す。今の書式が `style_expect` と違えば（書いた後に `xcel format` などで替わった）、値も書式も戻さず `skipped` の `why` を `changed` にし、今の書式を `style_now` に入れる
 - `before_kind` は、`before` が式のときの式の種類（`"normal"` はファイルの普通の式、`"spill"` は結果が配列なら範囲へこぼす式）。画面の元に戻すは、本文の `"kind": before_kind` で、書く前と同じ種類の式に書き戻す。`kind` の無い式は、人が打った式と同じくこぼれる式で置く。`kind` は `formula` の無いセルには付けられない（400）
-- 改行（`\n`）のある文字を書くと、そのセルに折り返し（xlsx の`wrapText`）を当て、改行が格子に見えるようにする（Excel で Alt+Enter を打ったときと同じ）。styles.xml の無いブックは値だけを書く。外すのは`xcel format --no-wrap`。行の高さは変えない（サーバーは文字から大きさを見積もらない）。改行の数だけ行を高くしたいときは、`xcel row-height`で決める。画面で人が打って確定した文字（改行を含むか、折り返すセルの文字）だけは、画面が行を中身に合わせて伸ばす
+- 改行（`\n`）のある文字を書くと、そのセルに折り返し（xlsx の`wrapText`）を当て、改行が格子に見えるようにする（Excel で Alt+Enter を打ったときと同じ）。styles.xml の無いブックは値だけを書く。外すのは`xcel format --no-wrap`。行の高さは変えない。改行の数だけ行を高くしたいときは、高さを推して数を打たず、`xcel row-height <book> <行> fit`で中身に合わせる。画面で人が打って確定した文字（改行を含むか、折り返すセルの文字）だけは、画面が行を中身に合わせて伸ばす
 - 本文の `"style_set": 書式の番号` は、今の書式に関わらずその書式を当てる。画面の貼り付けが、同じブックの元のセルの書式を写すのに使う。`num_fmt`、`style` とは一緒に書けない。書式だけを変えた書き込みは、人の変更の一覧に入らない
 
 ## 書式を変える
 
-`xcel format`は、渡した項目だけを変え、ほかの書式（フォントの大きさ、縦の揃え、`--border`を渡さなければ罫線）は元のまま残す。値と式は変えない。
+`xcel format`は、渡した項目だけを変え、ほかの書式（フォントの大きさ、`--border`を渡さなければ罫線）は元のまま残す。値と式は変えない。
 
-- `--num-fmt`は表示の形式の文字（`0.00`、`yyyy/mm/dd`、`#,##0`）。読めない文字は断る。`--bold`と`--no-bold`は太字を付けるか外す。`--fill`は塗りの色か`none`（塗りを外す）。`--align`は横の揃え。`--wrap`と`--no-wrap`は、列の幅で折り返して見せるか（xlsx の`wrapText`）を付けるか外す
+- `--num-fmt`は表示の形式の文字（`0.00`、`yyyy/mm/dd`、`#,##0`）。読めない文字は断る。`--bold`と`--no-bold`は太字を付けるか外す。`--fill`は塗りの色か`none`（塗りを外す）。`--align`は横の揃え。`--valign`は縦の揃え（xlsx の`vertical`。Excel と同じく既定は`bottom`）。xlsx の縦の両端揃え（`justify`）と均等割り付け（`distributed`）は読んで画面に描く（両端揃えは上、均等割り付けは中央に置く）が、書けない。`--wrap`と`--no-wrap`は、列の幅で折り返して見せるか（xlsx の`wrapText`）を付けるか外す
 - `--border`は範囲に対する罫線の操作で、Excel の罫線のボタンと同じ。`bottom`、`top`、`left`、`right`は範囲のその縁、`outside`は 4 つの縁（内側は変えない）、`all`は縁と内側の境の全部、`none`は縁と内側の線を消す。`--line`は線（`thin`が既定、`medium`は太い線。太い外枠は`--border outside --line medium`）。色は自動（黒）だけ
 - 罫線は、触れる縁の外隣のセル（範囲の上の行、下の行、左の列、右の列）の向き合う辺を消す。境の線を範囲の側の 1 本にするためで、引くときも消すときも同じ。外隣のセルも`formatted`に入り、元に戻すで戻る
 - 範囲の空のセルも、書式だけのセルにする。範囲は 65,536 セルまで（`--border`を渡したときは、外隣の 1 行と 1 列も数える）
 - 返事は `{"version", "sheet", "range", "formatted": [{"at", "style_before", "style_after"}], "skipped": [], "cells": [{"at", "text"}]}`。`formatted`は書式が変わったセル、`cells`は表示の形式が変わって表示の文字が変わった、値のあるセル。何も変わらなければ版は上がらない
 - 書式の変更は`xcel changes`（人の変更の記録）に入らない
 - styles.xml の無いブックは断る。保存は、足した書式、フォント、塗り、罫線、表示の形式を styles.xml の後ろに足し、元の項目は書き換えない。ブックに同じ中身の書式（前の保存で足したものも）があればそれを使うので、開き直して同じ書式を当てても styles.xml は増えない
-- HTTP の`POST /api/format`は、同じ本文（`{"sheet", "range", "num_fmt"?, "bold"?, "fill"?, "align"?, "wrap"?, "border"?, "line"?, "base"?}`）を受ける。`border`と`line`は`--border`と`--line`と同じ綴りで、`line`だけを書くと 400。`num_fmt`は表示の形式の文字か、組み込みか numFmts の番号（`14` は開く Excel の言語の日付）。無い番号は 400。東アジアの番号（27〜36、50〜81）は、ブックの numFmts に無ければ地域に依らず 400（形式の文字で渡す）。元に戻すは`{"sheet", "restore": [{"at", "style": style_before, "expect": style_after}]}`で、今の書式の番号が`expect`と違うセルは戻さず`skipped`（`{"at", "why": "changed", "now"}`）に入れる
+- HTTP の`POST /api/format`は、同じ本文（`{"sheet", "range", "num_fmt"?, "bold"?, "fill"?, "align"?, "valign"?, "wrap"?, "border"?, "line"?, "base"?}`）を受ける。`border`と`line`は`--border`と`--line`と同じ綴りで、`line`だけを書くと 400。`num_fmt`は表示の形式の文字か、組み込みか numFmts の番号（`14` は開く Excel の言語の日付）。無い番号は 400。東アジアの番号（27〜36、50〜81）は、ブックの numFmts に無ければ地域に依らず 400（形式の文字で渡す）。元に戻すは`{"sheet", "restore": [{"at", "style": style_before, "expect": style_after}]}`で、今の書式の番号が`expect`と違うセルは戻さず`skipped`（`{"at", "why": "changed", "now"}`）に入れる
 
 ## シートの足し、名前の変更、削除
 
@@ -325,11 +325,14 @@ xcel table plan.xlsx --sheet WBS --header-rows 3 --range A3:F40 --as xwb \
 `xcel row-height`と`xcel col-width`は、範囲の行か列の大きさだけを変え、隠す、書式、グループは残す。値と式は変えない。
 
 - 行は`3`か`3:8`（1 から数える）、列は`C`か`C:F`で渡す。1 回に 65,536 本まで。大きさは 10 進の数だけを受ける
-- 行の高さは 2 種類ある。手で決めた高さ（xlsx の`customHeight="1"`の付いた`ht`）と、中身に合わせた高さ（`customHeight`の無い`ht`。Excel が書くか、画面が改行に合わせて伸ばした）。`xcel row-height`はいつも手で決めた高さを書く
+- 行の高さは 2 種類ある。手で決めた高さ（xlsx の`customHeight="1"`の付いた`ht`）と、中身に合わせた高さ（`customHeight`の無い`ht`。Excel が書くか、画面が改行に合わせて伸ばしたか、`fit`で書いた）。`xcel row-height`に数を渡すと、手で決めた高さを書く
+- `xcel row-height <book> [--sheet S] <行>[:<行>] fit`は、行の高さを中身に合わせる（Excel の「行の高さの自動調整」）。行ごとに、その行の全部の列のセル（文字か表示の文字があるもの。隠した列と結合の中は除く）から、描く行の数の一番多いものを数える。折り返すセルは列の幅で分けた行と改行の数、折り返さないセルは 1 行。2 行からは中身に合わせた高さ（1 行ごとに 10.5 ポイントと上下の余白）、1 行までは既定の高さにする。手で決めた高さの行も変える。隠した行は変えない。字の幅は画面と同じ字形を測れないので、画面の測りより狭くならないように見積もる。画面の「高さを中身に合わせる」より 1 行高くなることがある
+- `xcel col-width <book> [--sheet S] <列>[:<列>] fit`は、列の幅を中身に合わせる（Excel の「列の幅の自動調整」）。列ごとに、その列のセル（文字か表示の文字があるもの。隠した行と結合の中は除く）の表示の文字を改行で段に分け、一番広い段に左右の余白を足した幅にする。折り返すセルも段の幅で測る。文字の無い列と隠した列は変えない。字の幅は行と同じ見積もりで、画面の「幅を中身に合わせる」より広くなることがある
 - 返事は `{"version", "sheet", "axis": "rows"|"cols", "at": 0 から数えた行か列, "count", "size", "before": [{"at", "count", "height" か "width", "expect", "fit"?}], "skipped": [{"at", "count", "height" か "width", "why"}]}`。`before`は変える前の大きさを、同じ大きさと種類が続く範囲にまとめたもの（`null`は既定）。項目の`expect`は書いた後の大きさで、`fit`は前の高さが中身に合わせた高さだったときだけ`true`。何も変わらなければ版は上がらない。範囲が 2 つ以上の本文（下の範囲の並び）では、`at`、`count`、`size`を付けず、`before`と`skipped`は全部の範囲の分を本文の順につなぐ
 - 元に戻すは、`before`を範囲の並び（`{"sheet", "heights" か "widths": before}`）にして HTTP の口へ 1 回で送る。`expect`の付いた範囲は、今の大きさが`expect`と違う行か列（書いた後にほかで変えたもの）を書かず、`skipped`に`"why": "changed"`と今の大きさを返す
 - 大きさの変更は`xcel changes`に入らない
 - 保存は、行の`ht`と`customHeight`、`<cols>`の`<col>`の範囲と`width`と`customWidth`だけを書き、ほかの属性は元のまま残す
+- `fit`の HTTP は`POST /api/rows/fit`と`POST /api/cols/fit`（`{"sheet", "at", "count"?, "base"?}`）。返事は`POST /api/rows/height`と`POST /api/cols/width`と同じ形で、`before`で元に戻せる。範囲の並びの形（下）なので`at`、`count`、`size`は付かない（行が 1 つなら付く）
 - HTTP は`POST /api/rows/height`（`{"sheet", "at", "count"?, "height": 数 | null, "expect"?: 数 | null, "fit"?: bool, "base"?}`）と`POST /api/cols/width`（`"width"`）
 - 離れた範囲に別々の大きさを 1 回で書くときは、範囲の並び`{"sheet", "heights": [{"at", "count"?, "height", "expect"?, "fit"?}], "base"?}`（列は`"widths"`と`"width"`）を送る。どれかが変われば版は 1 つだけ上がる。範囲が重なる、並びが空、並びと`at`などの 1 つの範囲の欄を両方書いた本文は 400 で、何も変えない。行か列の合計は 1 回に 65,536 本まで。画面の「幅を中身に合わせる」と「高さを中身に合わせる」（見出しの右クリックと、境のダブルクリック。丸ごと選んだ中の境なら選んだ全部）は、列か行ごとに測った大きさをこの形で送る。行は、2 行以上に折り返すセルがあれば今の高さを`expect`に付けた`"fit": true`で送り（手で決めた高さの行も中身に合わせた高さに変わる）、無ければ既定の高さ（`null`）に戻す。CLI は 1 つの範囲の形だけを送る
 - `"fit": true`は、中身に合わせた高さとして書く。`expect`が無ければ、手で決めた高さの行を書かず、`skipped`に`"why": "custom"`で返す（人が決めた高さを変えない）。`height`は数だけで、`null`か列の口に付けると 400。画面が改行に合わせて行を伸ばすときに送る

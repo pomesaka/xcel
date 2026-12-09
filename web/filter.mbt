@@ -189,18 +189,6 @@ fn with_column(
 }
 
 ///|
-/// POST /api/autofilter の返事から、元に戻す本文（返事の before に sheet を足す）を作る。読めなければ None。
-fn filter_undo_of_reply(reply : Json) -> Json? {
-  guard field(reply, "sheet") is Some(String(sheet)) &&
-    field(reply, "before") is Some(Object(before)) else {
-    return None
-  }
-  let o = before.copy()
-  o["sheet"] = Json::string(sheet)
-  Some(Json::object(o))
-}
-
-///|
 /// open_filter_menu に渡す JSON。current は列の今の条件。比べる条件の欄は、今の条件が Custom ならその値で埋める。
 fn filter_menu_json(
   title : String,

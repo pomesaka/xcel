@@ -761,3 +761,41 @@ pub fn value_json(v : @core.Value) -> Json {
     Error(e) => Json::string(e.to_excel())
   }
 }
+
+///|
+/// POST /api/validations と /api/cf の返事。サーバーは to_json で書く（画面は規則を書かず、CLI は返事をそのまま出すので、
+/// 読む関数は持たない）。
+/// `{"version", "sheet", "kind": "validation"|"cf", "op": "add"|"replace"|"delete", "before"?: 前の規則, "rule"?: 書いた規則}`。
+/// before は置き換えか消した規則の読む形で、エージェントが元に戻すときの手がかり（規則の変更は xcel changes に入らない）。
+/// 今と同じ中身への置き換えは、rule に before と同じものを入れる。
+pub(all) struct RuleReply {
+  version : Int32
+  sheet : String
+  kind : RuleOp
+  /// RuleAction::name の綴り
+  action : String
+  before : Json?
+  rule : Json?
+}
+
+///|
+pub fn RuleReply::to_json(self : RuleReply) -> Json {
+  let o : Map[String, Json] = {
+    "version": Json::number(self.version.to_double()),
+    "sheet": Json::string(self.sheet),
+    "kind": Json::string(
+      match self.kind {
+        Validation => "validation"
+        Cf => "cf"
+      },
+    ),
+    "op": Json::string(self.action),
+  }
+  if self.before is Some(b) {
+    o["before"] = b
+  }
+  if self.rule is Some(r) {
+    o["rule"] = r
+  }
+  Json::object(o)
+}

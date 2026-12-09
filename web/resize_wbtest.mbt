@@ -95,19 +95,19 @@ test "border_hit: 見出しの境の ±4px で、境の手前の番号を返す"
 test "col_width_of_px と row_height_of_px: 画面の換算に戻すと同じピクセルになり、上限で止まる" {
   for px in 12..<=1790 {
     let p = px.to_double()
-    assert_eq(col_px(col_width_of_px(p)), p, msg="列 \{px}")
+    assert_eq(@view.col_px(@view.col_width_of_px(p)), p, msg="列 \{px}")
   }
   for px in 8..<=545 {
     let p = px.to_double()
-    assert_eq(row_px(row_height_of_px(p)), p, msg="行 \{px}")
+    assert_eq(row_px(@view.row_height_of_px(p)), p, msg="行 \{px}")
   }
   // (名前, 換算, 期待)
   let cases : Array[(String, Double, Double)] = [
-    ("列の上限", col_width_of_px(1790.0), 255.0),
-    ("列の上限を超える", col_width_of_px(1791.0), 255.0),
-    ("行 20px は 15pt", row_height_of_px(20.0), 15.0),
-    ("行の上限の手前", row_height_of_px(545.0), 408.75),
-    ("行の上限を超える", row_height_of_px(546.0), 409.0),
+    ("列の上限", @view.col_width_of_px(1790.0), 255.0),
+    ("列の上限を超える", @view.col_width_of_px(1791.0), 255.0),
+    ("行 20px は 15pt", @view.row_height_of_px(20.0), 15.0),
+    ("行の上限の手前", @view.row_height_of_px(545.0), 408.75),
+    ("行の上限を超える", @view.row_height_of_px(546.0), 409.0),
   ]
   for c in cases {
     assert_eq(c.1, c.2, msg=c.0)
@@ -127,21 +127,6 @@ test "Resizing::px_at: 動かした分だけ大きさを変え、最小で止め
   ]
   for c in cases {
     assert_eq(c.1.px_at(c.2), c.3, msg=c.0)
-  }
-}
-
-///|
-test "fit_col_width: 一番長い文字に左右の余白を足した幅。文字が無ければ変えない" {
-  // (一番長い文字の幅, 期待する列のピクセル。None は送らない)
-  let cases : Array[(Double, Double?)] = [
-    (0.0, None),
-    (198.0, Some(203.0)),
-    (197.2, Some(203.0)),
-    (3.0, Some(min_line_px(Cols))),
-    (5000.0, Some(col_px(255.0))),
-  ]
-  for c in cases {
-    assert_eq(fit_col_width(c.0).map(col_px), c.1, msg="\{c.0}")
   }
 }
 
@@ -330,66 +315,6 @@ test "fit_plan: 形の外と隠した列を除いて昇順に並べ、塊の数�
     }),
     Some((8192, 256)),
   )
-}
-
-///|
-test "fit_row_span: 1 行までは既定の高さに戻し、2 行からは中身に合わせた高さを、今の高さを expect にして書く" {
-  // (説明, 描く行の数, 今の高さ, 期待（大きさ, expect, fit）)
-  let cases : Array[(String, Int32, Double?, (Double?, Double??, Bool))] = [
-    ("文字の無い行", 0, Some(30.0), (None, Some(Some(30.0)), false)),
-    ("1 行で既定の行", 1, None, (None, Some(None), false)),
-    (
-      "3 行。手で決めた 40 の行も中身に合わせる",
-      3,
-      Some(40.0),
-      (Some(36.0), Some(Some(40.0)), true),
-    ),
-  ]
-  for c in cases {
-    let s = fit_row_span(7, c.1, c.2)
-    assert_eq((s.at, s.count), (7, 1), msg=c.0)
-    assert_eq((s.to.size, s.to.expect, s.to.fit), c.3, msg=c.0)
-  }
-}
-
-///|
-test "fit_spans: 文字の無い列を除き、列ごとに 1 つの範囲にする" {
-  let spans = fit_spans([(1, 50.0), (2, 0.0), (4, 10.0)])
-  assert_eq(spans.map(s => (s.at, s.count, s.to.size, s.to.expect, s.to.fit)), [
-    (1, 1, fit_col_width(50.0), None, false),
-    (4, 1, fit_col_width(10.0), None, false),
-  ])
-  assert_eq(fit_spans([(0, 0.0)]), [])
-}
-
-///|
-test "fit_row_lines: 折り返すセルは分けた行の数、ほかは 1、行の中で一番多い数" {
-  // 1 文字 10 ピクセル
-  let m = (t : String) => t.length().to_double() * 10.0
-  // (説明, セル, 期待)
-  let cases : Array[
-    (String, Array[(String, Bool, Double, (String) -> Double)], Int32),
-  ] = [
-    ("セルが無い", [], 0),
-    (
-      "折り返さない長い文字は 1 行",
-      [("abcdefghij", false, 30.0, m)],
-      1,
-    ),
-    ("折り返すと幅で分ける", [("abcdefghij", true, 30.0, m)], 4),
-    (
-      "一番多いセルの数",
-      [
-        ("ab", true, 30.0, m),
-        ("a\nb\nc", true, 30.0, m),
-        ("xyz", false, 10.0, m),
-      ],
-      3,
-    ),
-  ]
-  for c in cases {
-    assert_eq(fit_row_lines(c.1), c.2, msg=c.0)
-  }
 }
 
 ///|

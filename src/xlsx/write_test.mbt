@@ -1007,6 +1007,7 @@ fn patch(
   italic? : Bool,
   fill? : @core.FillPatch,
   horizontal? : @core.HAlign,
+  vertical? : @core.VAlign,
   wrap? : Bool,
 ) -> @core.FormatPatch {
   {
@@ -1015,6 +1016,7 @@ fn patch(
     italic,
     fill,
     horizontal,
+    vertical,
     wrap,
   }
 }
@@ -1055,6 +1057,30 @@ test "with_format で足した書式は、元の xf を写して変わった項�
       0,
       patch(wrap=true),
       "<xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\" xfId=\"0\" applyAlignment=\"1\"><alignment wrapText=\"1\"/></xf>",
+    ),
+    // 縦の揃えを下（既定）に戻すと vertical だけを消し、wrapText は残す
+    (
+      1,
+      patch(vertical=Bottom),
+      "<xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\" xfId=\"0\" applyAlignment=\"1\"><alignment wrapText=\"1\"/><protection locked=\"0\"/></xf>",
+    ),
+    // 縦の揃えを替えると、その場で値だけを替える
+    (
+      1,
+      patch(vertical=Center),
+      "<xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\" xfId=\"0\" applyAlignment=\"1\"><alignment vertical=\"center\" wrapText=\"1\"/><protection locked=\"0\"/></xf>",
+    ),
+    // 横の揃えを残して縦の揃えを足す
+    (
+      2,
+      patch(vertical=Top),
+      "<xf numFmtId=\"0\" fontId=\"1\" fillId=\"0\" borderId=\"0\" xfId=\"0\" applyAlignment=\"1\"><alignment horizontal=\"center\" vertical=\"top\"/></xf>",
+    ),
+    // alignment の無い xf に縦の揃えを付ける
+    (
+      0,
+      patch(vertical=Center),
+      "<xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\" xfId=\"0\" applyAlignment=\"1\"><alignment vertical=\"center\"/></xf>",
     ),
     // 揃えを変えなければ alignment を書かない
     (
@@ -1128,6 +1154,13 @@ test "with_format で足した書式は、保存して開き直すと同じ書�
   let rand = @random.Rand::chacha8()
   let fmts = ["0.000", "yyyy/mm/dd", "0.00", "#,##0"]
   let aligns : Array[@core.HAlign] = [General, Left, Center, Right]
+  let valigns : Array[@core.VAlign] = [
+    Top,
+    Center,
+    Bottom,
+    Justify,
+    Distributed,
+  ]
   for round = 0; round < 20; round = round + 1 {
     let book = @xlsx.Book::open(@testbook.build(format_parts()))
     let st = book.workbook.styles
@@ -1159,6 +1192,11 @@ test "with_format で足した書式は、保存して開き直すと同じ書�
         } else {
           Some(aligns[rand.int(limit=aligns.length())])
         },
+        vertical?=if rand.int(limit=2) == 0 {
+          None
+        } else {
+          Some(valigns[rand.int(limit=valigns.length())])
+        },
       )
       let base = rand.int(limit=st.cell_formats.length())
       added.push(st.with_format(base, p).unwrap().value)
@@ -1171,6 +1209,7 @@ test "with_format で足した書式は、保存して開き直すと同じ書�
         st.fonts[f.font_id].italic,
         st.fills[f.fill_id],
         f.horizontal,
+        f.vertical,
       )
     }
     let want = added.map(i => look(st, i))

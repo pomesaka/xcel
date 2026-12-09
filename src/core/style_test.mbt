@@ -45,6 +45,7 @@ fn patch(
   italic? : Bool,
   fill? : @core.FillPatch,
   horizontal? : @core.HAlign,
+  vertical? : @core.VAlign,
   wrap? : Bool,
 ) -> @core.FormatPatch {
   {
@@ -53,6 +54,7 @@ fn patch(
     italic,
     fill,
     horizontal,
+    vertical,
     wrap,
   }
 }
@@ -73,6 +75,20 @@ test "with_format: 書いた項目だけを替えた書式の番号" {
       "同じ揃え",
       2,
       patch(horizontal=Center),
+      2,
+      @core.CellFormat::new(font_id=1, horizontal=Center),
+    ),
+    (
+      "縦の揃えだけを替え、ほかの項目は元のまま",
+      2,
+      patch(vertical=Top),
+      3,
+      @core.CellFormat::new(font_id=1, horizontal=Center, vertical=Top),
+    ),
+    (
+      "同じ縦の揃え（既定の下）",
+      2,
+      patch(vertical=Bottom),
       2,
       @core.CellFormat::new(font_id=1, horizontal=Center),
     ),
@@ -240,6 +256,13 @@ test "with_format: 同じ指定を 2 回当てても 1 回と同じ番号で、�
   let rand = @random.Rand::chacha8()
   let fmts = ["0.000", "0.00", "0.0", "yyyy/mm/dd"]
   let aligns : Array[@core.HAlign] = [General, Left, Center, Right]
+  let valigns : Array[@core.VAlign] = [
+    Top,
+    Center,
+    Bottom,
+    Justify,
+    Distributed,
+  ]
   let st = table()
   for step = 0; step < 300; step = step + 1 {
     let p = patch(
@@ -262,6 +285,11 @@ test "with_format: 同じ指定を 2 回当てても 1 回と同じ番号で、�
         None
       } else {
         Some(aligns[rand.int(limit=aligns.length())])
+      },
+      vertical?=if rand.int(limit=2) == 0 {
+        None
+      } else {
+        Some(valigns[rand.int(limit=valigns.length())])
       },
     )
     let base = rand.int(limit=st.cell_formats.length())
@@ -290,6 +318,11 @@ test "with_format: 同じ指定を 2 回当てても 1 回と同じ番号で、�
     assert_eq(
       f.horizontal,
       p.horizontal.unwrap_or(before.horizontal),
+      msg="step \{step}",
+    )
+    assert_eq(
+      f.vertical,
+      p.vertical.unwrap_or(before.vertical),
       msg="step \{step}",
     )
     // 足した書式の元は、いつも初めからあった書式（0〜2）

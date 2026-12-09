@@ -22,6 +22,8 @@ pub const FLAG_NOTE : Int32 = 64
 
 pub const FLAG_NUMBER : Int32 = 16
 
+pub const FLAG_VALIGN_SHIFT : Int32 = 7
+
 pub const FLAG_WRAP : Int32 = 32
 
 pub fn align_name(@core.HAlign) -> String?
@@ -48,6 +50,10 @@ pub fn cell_align(@core.HAlign, @core.Value) -> Align
 
 pub fn cell_format(@core.Workbook, @core.Cell?, @core.ColorContext) -> CellFormatView
 
+pub fn cell_lines(String, Bool, Double, (String) -> Double) -> Int32
+
+pub let cell_pad : Double
+
 pub fn cell_view(@core.Workbook, @core.Sheet, @core.CellRef) -> CellView?
 
 pub let cell_write_limit : Int32
@@ -56,13 +62,21 @@ pub fn cf_rule_json(@core.CfEntry, @core.StyleTable) -> @json.Json
 
 pub fn circular_json(Array[(String, @core.CellRef)]) -> @json.Json
 
+pub fn col_px(Double) -> Double
+
+pub fn col_width_of_px(Double) -> Double
+
 pub fn current_region(@core.Sheet, @core.CellRef) -> @core.Range
 
 pub fn cycle_absolute(String, Int32) -> (String, Int32)?
 
+pub let default_col_width : Double
+
 pub fn diff_keyed(@core.Workbook, @core.Workbook, String, String, header? : HeaderRows) -> Result[KeyedDiff, ViewError]
 
 pub fn diff_positional(@core.Workbook, @core.Workbook) -> PositionalDiff
+
+pub fn drawn_wrapped(wrap~ : Bool, number~ : Bool) -> Bool
 
 pub fn dump(@core.Workbook) -> String
 
@@ -80,6 +94,8 @@ pub fn error_of_reply(@json.Json) -> String?
 
 pub fn escape_field(String) -> String
 
+pub fn estimate_px(String) -> Double
+
 pub fn fallback_text(@core.Value) -> String
 
 pub fn fill_down_target(@core.Sheet, @core.Range) -> @core.Range?
@@ -89,6 +105,22 @@ pub fn filter_to_json(@core.AutoFilter, with_xml? : Bool) -> @json.Json
 pub fn find_cells(@core.Workbook, @core.Sheet, FindQuery, (@core.CellRef) -> Bool, Int32) -> (Array[FindHit], Bool)
 
 pub fn first_row_with_value(@core.Workbook, @core.Sheet, @core.Range) -> Int32?
+
+pub fn fit_col_spans(Array[(Int32, Double)]) -> Array[SizeSpan]
+
+pub fn fit_col_width(Double) -> Double?
+
+pub fn fit_cols(@core.Workbook, @core.Sheet, Int32, Int32, (String) -> Double) -> Array[SizeSpan]
+
+pub fn fit_row_lines(Array[(String, Bool, Double, (String) -> Double)]) -> Int32
+
+pub fn fit_row_span(Int32, Int32, Double?) -> SizeSpan
+
+pub fn fit_row_spans(TextLayout, Array[Int32], (Int32) -> Double?, (String) -> Double) -> Array[SizeSpan]
+
+pub fn fit_rows(@core.Workbook, @core.Sheet, Int32, Int32, (String) -> Double) -> Array[SizeSpan]
+
+pub let font_px : Double
 
 pub fn formula_refs(String) -> Array[FormulaRef]
 
@@ -136,6 +168,8 @@ pub fn locate_by_key(@core.Workbook, @core.Sheet, key~ : String, value~ : String
 
 pub fn merge_op_name(MergeOp) -> String
 
+pub let min_col_px : Double
+
 pub fn note_json(@core.Note) -> @json.Json
 
 pub fn notes_json(@core.Sheet, range? : @core.Range) -> @json.Json
@@ -159,6 +193,8 @@ pub fn parse_fill(String) -> @core.FillPatch?
 pub fn parse_filter(@json.Json, @core.AutoFilter?, allow_kept~ : Bool) -> Result[@core.AutoFilter?, String]
 
 pub fn parse_find_query((String) -> String?) -> Result[FindQuery, String]
+
+pub fn parse_fit_body(@json.Json, @core.Axis) -> Result[FitBody, String]
 
 pub fn parse_format_body(@json.Json) -> Result[FormatBody, String]
 
@@ -196,6 +232,8 @@ pub fn parse_sort_body(@json.Json) -> Result[SortBody, String]
 
 pub fn parse_validation(@json.Json) -> Result[@core.DataValidation, String]
 
+pub fn parse_valign(String) -> @core.VAlign?
+
 pub fn plan_write(CellWrite, CellNow, @core.StyleTable, can_add_formats~ : Bool) -> CellPlan
 
 pub fn put_levels(Map[String, @json.Json], Array[(String, Int32)]) -> Unit
@@ -212,9 +250,13 @@ pub fn revert_body(String, Array[Written], version~ : Int32?) -> SetBody
 
 pub let routes : ReadOnlyArray[Route]
 
+pub fn row_height_of_px(Double) -> Double
+
 pub fn row_number_json(Int32) -> @json.Json
 
 pub fn rows_json(Array[(Int32, Int32, Bool)]) -> @json.Json
+
+pub fn rows_of_json(@json.Json) -> Result[Array[(Int32, Int32, Bool)], String]
 
 pub fn rule_expect_matches(@json.Json, @json.Json) -> Bool
 
@@ -223,10 +265,6 @@ pub fn rule_key(RuleOp) -> String
 pub fn rules_json(Profile?) -> @json.Json
 
 pub fn rules_markdown() -> String
-
-pub fn sheet_edit_fields(@core.SheetEdit) -> Map[String, @json.Json]
-
-pub fn sheet_edit_of_reply(@json.Json) -> @core.SheetEdit?
 
 pub fn sheet_layout(@core.Sheet) -> @json.Json
 
@@ -246,13 +284,13 @@ pub fn size_list_key(@core.Axis) -> String
 
 pub let sse_events : ReadOnlyArray[SseEvent]
 
-pub fn style_skips_of_reply(@json.Json) -> Result[Array[StyleSkip], String]
-
 pub fn suggestions(@core.Workbook, CheckOptions) -> Suggestions
 
 pub fn table(@core.Workbook, @core.Sheet, header? : HeaderRows, range? : @core.Range, key? : String) -> Result[Table, ViewError]
 
 pub fn text_parts(String, String, Array[String], @core.Range?) -> Array[TextPart]
+
+pub fn text_px(String, (String) -> Double) -> Double
 
 pub fn text_table(@core.Workbook, @core.Sheet, header? : HeaderRows, range? : @core.Range, key? : String) -> Result[TextTable, ViewError]
 
@@ -260,7 +298,19 @@ pub fn undo_change(@core.CellRef, RecordedEntry, Entry) -> Result[CellWrite, Uni
 
 pub fn validation_json(@core.DataValidation, Int32, ev? : @core.ValidationEvaluator) -> @json.Json
 
+pub fn valign_flags(@core.VAlign) -> Int32
+
+pub fn valign_name(@core.VAlign) -> String?
+
+pub fn valign_of_flags(Int32) -> @core.VAlign
+
 pub fn value_json(@core.Value) -> @json.Json
+
+pub let wrap_line_h : Double
+
+pub fn wrap_lines(String, Double, (String) -> Double) -> Array[String]
+
+pub fn wrap_rows_px(Int32) -> Double
 
 // Errors
 pub suberror ReadError {
@@ -311,6 +361,7 @@ pub(all) struct CellFormatView {
   bold : Bool
   fill : String?
   horizontal : @core.HAlign
+  vertical : @core.VAlign
   num_fmt : String?
 }
 pub fn CellFormatView::shown(Self) -> FormatShown
@@ -529,6 +580,22 @@ pub(all) struct FieldCell {
 }
 
 #derive(Eq, @debug.Debug)
+pub(all) struct FilterReply {
+  version : Int32
+  sheet : String
+  filter : @json.Json
+  rows : Array[(Int32, Int32, Bool)]
+  before_filter : @json.Json
+  before_rows : Array[(Int32, Int32, Bool)]
+  changed : Int32
+  circular : @json.Json
+}
+pub fn FilterReply::of_json(@json.Json) -> Result[Self, String]
+pub fn FilterReply::to_json(Self) -> @json.Json
+pub fn FilterReply::unchanged(Self) -> Bool
+pub fn FilterReply::undo_body(Self) -> @json.Json
+
+#derive(Eq, @debug.Debug)
 pub(all) struct FindHit {
   at : @core.CellRef
   text : String
@@ -552,6 +619,15 @@ pub(all) struct FindQuery {
 pub fn FindQuery::matches(Self, String) -> Bool
 pub fn FindQuery::replace(Self, String, String) -> String?
 pub fn FindQuery::to_params(Self) -> Array[(String, String)]
+
+#derive(Eq, @debug.Debug)
+pub(all) struct FitBody {
+  sheet : String
+  at : Int32
+  count : Int32
+  base : Int32?
+}
+pub fn FitBody::to_json(Self) -> @json.Json
 
 #derive(Eq, @debug.Debug)
 pub(all) enum Fixability {
@@ -579,10 +655,23 @@ pub(all) enum FormatBody {
 pub fn FormatBody::to_json(Self) -> @json.Json
 
 #derive(Eq, @debug.Debug)
+pub(all) struct FormatReply {
+  version : Int32
+  sheet : String
+  range : @core.Range?
+  formatted : Array[Restyle]
+  skipped : Array[StyleSkip]
+  cells : Array[(@core.CellRef, String)]
+}
+pub fn FormatReply::of_json(@json.Json) -> Result[Self, String]
+pub fn FormatReply::to_json(Self) -> @json.Json
+
+#derive(Eq, @debug.Debug)
 pub(all) struct FormatShown {
   bold : Bool
   fill : String?
   align : @core.HAlign?
+  valign : @core.VAlign?
   num_fmt : String?
 }
 pub fn FormatShown::of_json(@json.Json) -> Result[Self, String]
@@ -706,6 +795,14 @@ pub(all) struct KeyedRow {
 }
 
 #derive(Eq, @debug.Debug)
+pub(all) struct LaidCell {
+  at : @core.CellRef
+  text : String
+  wrap : Bool
+  avail_px : Double
+}
+
+#derive(Eq, @debug.Debug)
 pub(all) enum LineOp {
   Insert
   Delete
@@ -751,10 +848,26 @@ pub(all) struct MergeBody {
 pub fn MergeBody::to_json(Self) -> @json.Json
 
 #derive(Eq, @debug.Debug)
+pub(all) enum MergeChange {
+  Merged(@core.Range)
+  Removed(Array[@core.Range])
+}
+
+#derive(Eq, @debug.Debug)
 pub(all) enum MergeOp {
   Merge
   Unmerge
 }
+
+#derive(Eq, @debug.Debug)
+pub(all) struct MergeReply {
+  version : Int32
+  sheet : String
+  change : MergeChange
+  changed : Int32
+}
+pub fn MergeReply::of_json(@json.Json) -> Result[Self, String]
+pub fn MergeReply::to_json(Self) -> @json.Json
 
 #derive(Eq, @debug.Debug)
 pub(all) enum Method {
@@ -873,6 +986,13 @@ pub fn Restored::of_json(@json.Json) -> Result[Self, String]
 pub fn Restored::to_json(Self) -> @json.Json
 
 #derive(Eq, @debug.Debug)
+pub(all) struct Restyle {
+  at : @core.CellRef
+  before : Int32
+  after : Int32
+}
+
+#derive(Eq, @debug.Debug)
 pub(all) enum Route {
   Book
   Cell
@@ -900,6 +1020,7 @@ pub(all) enum Route {
   Merge(MergeOp)
   Rules(RuleOp)
   Size(@core.Axis)
+  Fit(@core.Axis)
   Hidden(@core.Axis)
   Lines(@core.Axis, LineOp)
   ShiftCells(LineOp)
@@ -954,6 +1075,16 @@ pub(all) enum RuleOp {
   Validation
   Cf
 }
+
+pub(all) struct RuleReply {
+  version : Int32
+  sheet : String
+  kind : RuleOp
+  action : String
+  before : @json.Json?
+  rule : @json.Json?
+}
+pub fn RuleReply::to_json(Self) -> @json.Json
 
 #derive(Eq, @debug.Debug)
 pub(all) struct RuleSpec {
@@ -1014,6 +1145,18 @@ pub(all) enum SheetOp {
   RenameSheet
   DeleteSheet
 }
+
+#derive(Eq, @debug.Debug)
+pub(all) struct SheetReply {
+  version : Int32
+  edit : @core.SheetEdit
+  sheets : Array[String]
+  changed : Int32
+  comments_removed : Array[String]
+  layout : RowsLayout?
+}
+pub fn SheetReply::of_json(@json.Json) -> Result[Self, String]
+pub fn SheetReply::to_json(Self) -> @json.Json
 
 #derive(Eq, @debug.Debug)
 pub(all) struct SizeBody {
@@ -1208,6 +1351,13 @@ pub(all) struct TableRow {
   cells : Array[(String, FlatValue)]
   levels : Array[(String, Int32)]
 }
+
+#derive(Eq, @debug.Debug)
+pub(all) struct TextLayout {
+  sheet : String
+  cells : Array[LaidCell]
+}
+pub fn TextLayout::of(@core.Workbook, @core.Sheet, within? : @core.Range) -> Self
 
 #derive(Eq, @debug.Debug)
 pub(all) enum TextPart {

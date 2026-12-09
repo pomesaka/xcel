@@ -4,26 +4,46 @@ test "FormatShown::of_json: /api/cell の format を読み、読めなければ�
   let cases : Array[(String, Json, @view.FormatShown?)] = [
     (
       "太字で塗りで中央",
-      { "bold": true, "fill": "#FFFF00", "align": "center", "num_fmt": "0.00" },
+      {
+        "bold": true,
+        "fill": "#FFFF00",
+        "align": "center",
+        "valign": "top",
+        "num_fmt": "0.00",
+      },
       Some({
         bold: true,
         fill: Some("#FFFF00"),
         align: Some(Center),
+        valign: Some(Top),
         num_fmt: Some("0.00"),
       }),
     ),
     (
       "塗りなしで標準",
       { "bold": false, "fill": null, "align": "general", "num_fmt": null },
-      Some({ bold: false, fill: None, align: Some(General), num_fmt: None, }),
+      Some({
+        bold: false,
+        fill: None,
+        align: Some(General),
+        valign: None,
+        num_fmt: None,
+      }),
     ),
     (
       "帯に無い揃え",
-      { "bold": false, "fill": null, "align": null },
-      Some({ bold: false, fill: None, align: None, num_fmt: None, }),
+      { "bold": false, "fill": null, "align": null, "valign": null },
+      Some({
+        bold: false,
+        fill: None,
+        align: None,
+        valign: None,
+        num_fmt: None,
+      }),
     ),
     ("bold が無い", { "fill": null }, None),
     ("知らない揃え", { "bold": false, "align": "diagonal" }, None),
+    ("知らない縦の揃え", { "bold": false, "valign": "justify" }, None),
     ("塗りが文字でない", { "bold": false, "fill": 1 }, None),
   ]
   for c in cases {
@@ -37,6 +57,7 @@ test "CellReply: サーバーが書いた /api/cell の返事を、画面が同�
     bold: true,
     fill: None,
     align: Some(Right),
+    valign: Some(Center),
     num_fmt: Some("General"),
   }
   let base : @view.CellReply = {

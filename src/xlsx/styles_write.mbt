@@ -345,7 +345,9 @@ fn derived_xf(
     attrs.push(("borderId", Some(f.border_id.to_string())))
     attrs.push(("applyBorder", Some("1")))
   }
-  let align_changed = f.horizontal != orig.horizontal || f.wrap != orig.wrap
+  let align_changed = f.horizontal != orig.horizontal ||
+    f.vertical != orig.vertical ||
+    f.wrap != orig.wrap
   if align_changed {
     attrs.push(("applyAlignment", Some("1")))
   }
@@ -355,10 +357,13 @@ fn derived_xf(
   let out = start_tag(part, src.slice(0, tag_end), attrs) +
     src.slice(tag_end, src.length())
   if align_changed {
-    // 変わった属性だけを替え、縦の揃えなどほかの属性は残す
+    // 変わった属性だけを替え、字下げなどほかの属性は残す
     let edits : Array[(String, String?)] = []
     if f.horizontal != orig.horizontal {
       edits.push(("horizontal", horizontal_attr(f.horizontal)))
+    }
+    if f.vertical != orig.vertical {
+      edits.push(("vertical", vertical_attr(f.vertical)))
     }
     if f.wrap != orig.wrap {
       edits.push(("wrapText", if f.wrap { Some("1") } else { None }))
@@ -462,13 +467,26 @@ fn color_attrs(c : @core.Color) -> String {
 }
 
 ///|
-/// 足す `<alignment>` の属性（先頭に空白を付ける）。横の揃えが標準で折り返さなければ空。
+/// 足す `<alignment>` の属性（先頭に空白を付ける）。揃えが既定（横は標準、縦は下）で折り返さなければ空。
 fn alignment_attrs(f : @core.CellFormat) -> String {
   (match horizontal_attr(f.horizontal) {
     Some(h) => " horizontal=\"\{h}\""
     None => ""
   }) +
+  (match vertical_attr(f.vertical) {
+    Some(v) => " vertical=\"\{v}\""
+    None => ""
+  }) +
   (if f.wrap { " wrapText=\"1\"" } else { "" })
+}
+
+///|
+/// 縦の揃えの属性の値。Bottom（既定）は書かないので None。
+fn vertical_attr(v : @core.VAlign) -> String? {
+  match v {
+    Bottom => None
+    v => Some(v.to_attr())
+  }
 }
 
 ///|

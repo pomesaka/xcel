@@ -5,6 +5,7 @@ test "format_patch: 操作を書式の差分にし、太字と揃えは打つ先
     bold: false,
     fill: None,
     align: Some(General),
+    valign: Some(Bottom),
     num_fmt: Some("General"),
   }
   let cases : Array[
@@ -65,6 +66,42 @@ test "format_patch: 操作を書式の差分にし、太字と揃えは打つ先
       { ..none, horizontal: Some(Right), },
     ),
     (
+      "下のセルを上に揃える",
+      VAlign(Top),
+      Some(plain),
+      { ..none, vertical: Some(Top), },
+    ),
+    (
+      "上のセルを中央に揃える",
+      VAlign(Center),
+      Some({ ..plain, valign: Some(Top), }),
+      { ..none, vertical: Some(Center), },
+    ),
+    (
+      "中央のセルでもう一度中央を押すと下に戻す",
+      VAlign(Center),
+      Some({ ..plain, valign: Some(Center), }),
+      { ..none, vertical: Some(Bottom), },
+    ),
+    (
+      "下のセルで下を押すと下のまま",
+      VAlign(Bottom),
+      Some(plain),
+      { ..none, vertical: Some(Bottom), },
+    ),
+    (
+      "帯に無い縦の揃え（両端揃え）のセルは押した揃えにする",
+      VAlign(Top),
+      Some({ ..plain, valign: None, }),
+      { ..none, vertical: Some(Top), },
+    ),
+    (
+      "書式が届く前の縦の揃えは押した揃えにする",
+      VAlign(Center),
+      None,
+      { ..none, vertical: Some(Center), },
+    ),
+    (
       "表示の形式",
       NumFmt("0.00"),
       Some(plain),
@@ -91,6 +128,9 @@ test "FormatAction::parse: 帯のボタンの綴りを読み、読めないも�
     ("fill", "red", None),
     ("align", "center", Some(Align(Center))),
     ("align", "justify", None),
+    ("valign", "top", Some(VAlign(Top))),
+    ("valign", "bottom", Some(VAlign(Bottom))),
+    ("valign", "justify", None),
     ("num", "0.00", Some(NumFmt("0.00"))),
     ("num", "", None),
     ("italic", "", None),
@@ -128,6 +168,7 @@ test "decimals_step: 打つ先の形式から次の形式を決め、変えら�
     bold: false,
     fill: None,
     align: Some(General),
+    valign: Some(Bottom),
     num_fmt: Some("General"),
   }
   let fmt_of = (code : String) => Some({ ..plain, num_fmt: Some(code), })

@@ -507,7 +507,7 @@ fn fit_of_entry(
   fit_row_height(
     t,
     wrap,
-    sv.cols.size(at.col) - 2.0 * pad,
+    sv.cols.size(at.col) - 2.0 * @view.cell_pad,
     s => measure_text(app.ctx, s, font),
     current,
   )

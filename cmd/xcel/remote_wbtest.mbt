@@ -128,6 +128,14 @@ test "parse_remote: set、changes、save の引数" {
       "b.xlsx POST /api/rows/height {\"sheet\":\"S\",\"at\":1,\"count\":4,\"height\":null}",
     ),
     (
+      ["row-height", "b.xlsx", "--sheet", "S", "2:6", "fit"],
+      "b.xlsx POST /api/rows/fit {\"sheet\":\"S\",\"at\":1,\"count\":5}",
+    ),
+    (
+      ["col-width", "b.xlsx", "c", "fit"],
+      "b.xlsx POST /api/cols/fit {\"sheet\":\"First\",\"at\":2,\"count\":1}",
+    ),
+    (
       ["col-width", "b.xlsx", "b:d", "12"],
       "b.xlsx POST /api/cols/width {\"sheet\":\"First\",\"at\":1,\"count\":3,\"width\":12}",
     ),
@@ -167,6 +175,10 @@ test "parse_remote: set、changes、save の引数" {
         "--fill", "#ff8800", "--align", "center",
       ],
       "b.xlsx POST /api/format {\"sheet\":\"S\",\"range\":\"C3\",\"num_fmt\":\"0.00\",\"bold\":false,\"fill\":\"#FF8800\",\"align\":\"center\"}",
+    ),
+    (
+      ["format", "b.xlsx", "A1", "--valign", "center"],
+      "b.xlsx POST /api/format {\"sheet\":\"First\",\"range\":\"A1\",\"valign\":\"center\"}",
     ),
     (
       ["format", "b.xlsx", "A1", "--wrap"],
@@ -299,6 +311,8 @@ test "parse_remote: 引数の誤りを断る" {
     ["format", "b", "A1", "--fill"],
     ["format", "b", "A1", "--fill", "red"],
     ["format", "b", "A1", "--align", "middle"],
+    ["format", "b", "A1", "--valign", "justify"],
+    ["format", "b", "A1", "--valign"],
     ["format", "b", "A1"],
   ]
   for args in bad {

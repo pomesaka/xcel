@@ -23,6 +23,45 @@ fn handle_size(
     Ok(s) => s
     Err(r) => return Err(r)
   }
+  apply_size(edits, fresh, sheet, axis, req.spans)
+}
+
+///|
+/// POST /api/rows/fit と /api/cols/fit。本文の形は @view.parse_fit_body。範囲の文字を @view.estimate_px で見積もり、
+/// @view.fit_rows か @view.fit_cols の範囲を、POST /api/rows/height と /api/cols/width と同じ決まり（apply_size）で書く。
+/// 返事も同じ形で、before を範囲の並びにして送れば元に戻せる。
+fn handle_fit(
+  state : State,
+  edits : Edits,
+  axis : @core.Axis,
+  body : String,
+) -> Result[Outcome, Refused] {
+  let (req, fresh) = match
+    admit_body(edits, body, j => @view.parse_fit_body(j, axis), r => r.base) {
+    Ok(p) => p
+    Err(r) => return Err(r)
+  }
+  let sheet = match state.sheet_named(req.sheet) {
+    Ok(s) => s
+    Err(r) => return Err(r)
+  }
+  let fit = match axis {
+    Rows => @view.fit_rows
+    Cols => @view.fit_cols
+  }
+  let spans = fit(state.book, sheet, req.at, req.count, @view.estimate_px)
+  apply_size(edits, fresh, sheet, axis, spans)
+}
+
+///|
+/// 確かめた本文の範囲 spans を sheet に書き、返事を作る（handle_size の決まり）。
+fn apply_size(
+  edits : Edits,
+  fresh : @version.Fresh,
+  sheet : @core.Sheet,
+  axis : @core.Axis,
+  spans : Array[@view.SizeSpan],
+) -> Result[Outcome, Refused] {
   // 書かれた大きさと、それが中身に合わせた高さか。列はいつも false
   let written = (i : Int32) => {
     match axis {
@@ -39,7 +78,7 @@ fn handle_size(
   // 範囲は重ならない（parse_size_body が断る）ので、全部を読んでから書いても、範囲ごとに読んで書くのと同じ
   let plans : Array[SizePlan] = []
   let skipped : Array[(Int32, Int32, Double?, @view.SizeSkipWhy)] = []
-  for sp in req.spans {
+  for sp in spans {
     let last = sp.at + sp.count - 1
     let (expected, changed_runs) = expected_runs(
       sp.at,
@@ -118,7 +157,7 @@ fn handle_size(
     version: edits.version.now,
     sheet: sheet.name(),
     axis,
-    single: match req.spans {
+    single: match spans {
       [sp] => Some({ at: sp.at, count: sp.count, size: sp.to.size, })
       _ => None
     },

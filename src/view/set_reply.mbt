@@ -73,29 +73,6 @@ pub fn SetReply::to_json(self : SetReply) -> Json {
 }
 
 ///|
-/// 欄の並び key を each で読む。欄が無ければ空。
-fn[T] list_of(
-  o : Map[String, Json],
-  key : String,
-  each : (Json) -> Result[T, String],
-) -> Result[Array[T], String] {
-  match o.get(key) {
-    None => Ok([])
-    Some(Array(list)) => {
-      let out : Array[T] = []
-      for j in list {
-        match each(j) {
-          Ok(x) => out.push(x)
-          Err(m) => return Err(m)
-        }
-      }
-      Ok(out)
-    }
-    Some(_) => Err("\{key} が並びでない")
-  }
-}
-
-///|
 pub fn SetReply::of_json(j : Json) -> Result[SetReply, String] {
   guard j is Object(o) else {
     return Err("返事がオブジェクトでない")

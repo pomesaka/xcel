@@ -165,20 +165,20 @@ let commands : Array[CommandSpec] = [
   },
   {
     name: "format",
-    usage: "xcel format <book> [--sheet S] <A1:B2> [--num-fmt 書式] [--bold|--no-bold] [--fill #RRGGBB|none] [--align general|left|center|right]",
-    summary: "動いている xcel-serve を通して、範囲のセルの書式（表示の形式、太字、塗り、横の揃え）を変える。渡した項目だけ変える",
+    usage: "xcel format <book> [--sheet S] <A1:B2> [--num-fmt 書式] [--bold|--no-bold] [--fill #RRGGBB|none] [--align general|left|center|right] [--valign top|center|bottom]",
+    summary: "動いている xcel-serve を通して、範囲のセルの書式（表示の形式、太字、塗り、横と縦の揃え）を変える。渡した項目だけ変える",
     kind: ThroughServer,
   },
   {
     name: "row-height",
-    usage: "xcel row-height <book> [--sheet S] <行>[:<行>] <高さ|default>",
-    summary: "動いている xcel-serve を通して、行の高さ（ポイント、409 まで）を変える。default でシートの既定の高さに戻す",
+    usage: "xcel row-height <book> [--sheet S] <行>[:<行>] <高さ|default|fit>",
+    summary: "動いている xcel-serve を通して、行の高さ（ポイント、409 まで）を変える。default でシートの既定の高さに戻し、fit で中身に合わせる",
     kind: ThroughServer,
   },
   {
     name: "col-width",
-    usage: "xcel col-width <book> [--sheet S] <列>[:<列>] <幅|default>",
-    summary: "動いている xcel-serve を通して、列の幅（文字の幅、255 まで）を変える。default でシートの既定の幅に戻す",
+    usage: "xcel col-width <book> [--sheet S] <列>[:<列>] <幅|default|fit>",
+    summary: "動いている xcel-serve を通して、列の幅（文字の幅、255 まで）を変える。default でシートの既定の幅に戻し、fit で中身に合わせる",
     kind: ThroughServer,
   },
   {

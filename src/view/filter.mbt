@@ -235,31 +235,17 @@ pub fn parse_autofilter_body(
   }
   let rows = match o.get("rows") {
     None | Some(Null) => None
-    Some(Array(items)) => {
-      let out = []
-      let mut total = 0
-      for item in items {
-        guard item is Object(r) &&
-          int_field(r, "at") is Some(at) &&
-          int_field(r, "count") is Some(count) &&
-          count >= 1 &&
-          r.get("hidden") is Some(True | False as h) else {
-          return Err(
-            "rows の要素は {\"at\": 0 以上, \"count\": 1 以上, \"hidden\": 真偽値} で書く",
-          )
+    Some(rj) =>
+      match rows_of_json(rj) {
+        Ok(r) => {
+          let total = r.fold(init=0, (n, x) => n + x.1 - x.0 + 1)
+          guard total <= line_limit else {
+            return Err("rows は合わせて \{line_limit} 行まで")
+          }
+          Some(r)
         }
-        guard at.to_int64() + count.to_int64() <= @core.MAX_ROWS.to_int64() else {
-          return Err("rows の範囲がシートの外に出る")
-        }
-        total += count
-        guard total <= line_limit else {
-          return Err("rows は合わせて \{line_limit} 行まで")
-        }
-        out.push((at, at + count - 1, h is True))
+        Err(m) => return Err(m)
       }
-      Some(out)
-    }
-    Some(_) => return Err("rows は配列で書く")
   }
   let filter = match
     parse_filter(fj, current(sheet), allow_kept=rows is Some(_)) {
@@ -310,6 +296,30 @@ pub fn AutoFilterBody::to_json(self : AutoFilterBody) -> Json {
     o["base"] = Json::number(b.to_double())
   }
   Json::object(o)
+}
+
+///|
+/// rows_json の逆。範囲がシートの外に出れば Err。本文の行の数の上限は parse_autofilter_body が見る
+/// （サーバーが返す返事は、上限を超えた行の隠れも持つ）。
+pub fn rows_of_json(j : Json) -> Result[Array[(Int32, Int32, Bool)], String] {
+  guard j is Array(items) else { return Err("rows は配列で書く") }
+  let out = []
+  for item in items {
+    guard item is Object(r) &&
+      int_field(r, "at") is Some(at) &&
+      int_field(r, "count") is Some(count) &&
+      count >= 1 &&
+      r.get("hidden") is Some(True | False as h) else {
+      return Err(
+        "rows の要素は {\"at\": 0 以上, \"count\": 1 以上, \"hidden\": 真偽値} で書く",
+      )
+    }
+    guard at.to_int64() + count.to_int64() <= @core.MAX_ROWS.to_int64() else {
+      return Err("rows の範囲がシートの外に出る")
+    }
+    out.push((at, at + count - 1, h is True))
+  }
+  Ok(out)
 }
 
 ///|

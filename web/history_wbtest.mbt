@@ -193,7 +193,11 @@ test "skipped_text: 口ごとの返事の形で読み、読めなければ読め
     (
       "書式の書き込みは now を書式の番号として読む",
       FormatApi,
-      { "skipped": [{ "at": "B2", "why": "changed", "now": 5 }] },
+      {
+        "version": 2,
+        "sheet": "S",
+        "skipped": [{ "at": "B2", "why": "changed", "now": 5 }],
+      },
       Some(
         "ほかで書式が変わったので、変えなかったセル: B2",
       ),
@@ -209,9 +213,13 @@ test "skipped_text: 口ごとの返事の形で読み、読めなければ読め
     (
       "書式の書き込みで、now が書式の番号でない",
       FormatApi,
-      { "skipped": [{ "at": "B2", "why": "changed", "now": { "value": 1 } }] },
+      {
+        "version": 2,
+        "sheet": "S",
+        "skipped": [{ "at": "B2", "why": "changed", "now": { "value": 1 } }],
+      },
       Some(
-        "返事の書かなかったセルを読めなかった（書式の skipped の項目を読めない）。xcel-serve と画面を同じ版でビルドし直す",
+        "書き込みの返事を読めなかった（書式の skipped の項目を読めない）ので、この操作は元に戻せない。xcel-serve と画面を同じ版でビルドし直す",
       ),
     ),
     (
@@ -423,7 +431,7 @@ test "書式の 1 歩: 返事から作り、restore で戻し、戻した返事�
   let undone = step_of_reply(
     FormatApi,
     parse(
-      "{\"sheet\":\"S\",\"formatted\":[{\"at\":\"A1\",\"style_before\":5,\"style_after\":0}]}",
+      "{\"version\":4,\"sheet\":\"S\",\"formatted\":[{\"at\":\"A1\",\"style_before\":5,\"style_after\":0}]}",
     ),
   ).unwrap()
   assert_eq(
@@ -432,15 +440,11 @@ test "書式の 1 歩: 返事から作り、restore で戻し、戻した返事�
   )
   // (名前, 返事) 1 歩にならない返事
   let cases : Array[(String, String)] = [
-    ("何も変わらない", "{\"sheet\":\"S\",\"formatted\":[]}"),
     (
-      "番地が読めない", "{\"sheet\":\"S\",\"formatted\":[{\"at\":\"?\",\"style_before\":0,\"style_after\":1}]}",
+      "何も変わらない", "{\"version\":4,\"sheet\":\"S\",\"formatted\":[]}",
     ),
     (
-      "番号が無い", "{\"sheet\":\"S\",\"formatted\":[{\"at\":\"A1\",\"style_before\":0}]}",
-    ),
-    (
-      "シートが無い", "{\"formatted\":[{\"at\":\"A1\",\"style_before\":0,\"style_after\":1}]}",
+      "skipped だけが読めない返事も、半端な歩を積まない", "{\"version\":4,\"sheet\":\"S\",\"formatted\":[{\"at\":\"A1\",\"style_before\":0,\"style_after\":1}],\"skipped\":[{\"at\":\"A1\"}]}",
     ),
   ]
   for c in cases {
@@ -622,6 +626,8 @@ test "フィルターの 1 歩: 返事の before に sheet を足して戻し、
       "filter": null,
       "rows": [{ "at": 2, "count": 1, "hidden": false }],
     },
+    "changed": 0,
+    "circular": null,
   }
   let step = step_of_reply(FilterApi, reply).unwrap()
   assert_eq(step.api().route(), AutoFilter)
@@ -636,6 +642,8 @@ test "フィルターの 1 歩: 返事の before に sheet を足して戻し、
     "filter": null,
     "rows": [],
     "before": { "filter": null, "rows": [] },
+    "changed": 0,
+    "circular": null,
   }
   assert_true(step_of_reply(FilterApi, same) is None)
 }

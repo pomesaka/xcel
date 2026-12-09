@@ -190,9 +190,10 @@ pub(all) struct CellFormat {
   fill_id : Int32
   border_id : Int32
   horizontal : HAlign
+  vertical : VAlign
   wrap : Bool
 }
-pub fn CellFormat::new(num_fmt_id? : Int32, font_id? : Int32, fill_id? : Int32, border_id? : Int32, horizontal? : HAlign, wrap? : Bool) -> Self
+pub fn CellFormat::new(num_fmt_id? : Int32, font_id? : Int32, fill_id? : Int32, border_id? : Int32, horizontal? : HAlign, vertical? : VAlign, wrap? : Bool) -> Self
 
 #derive(Compare, Eq, Hash, @debug.Debug)
 pub(all) struct CellRef {
@@ -579,6 +580,7 @@ pub(all) struct FormatPatch {
   italic : Bool?
   fill : FillPatch?
   horizontal : HAlign?
+  vertical : VAlign?
   wrap : Bool?
 }
 pub fn FormatPatch::none() -> Self
@@ -1175,6 +1177,17 @@ pub(all) enum TemporalKind {
   TimeOfDay
   Duration
 }
+
+#derive(Eq, @debug.Debug)
+pub(all) enum VAlign {
+  Top
+  Center
+  Bottom
+  Justify
+  Distributed
+}
+pub fn VAlign::parse(StringView) -> Self?
+pub fn VAlign::to_attr(Self) -> String
 
 pub(all) struct ValidationEvaluator {
   eval : (String, CellRef, CellRef) -> Result[Value, String]

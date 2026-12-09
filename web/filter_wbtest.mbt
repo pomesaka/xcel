@@ -126,16 +126,6 @@ test "filter_button_rect: 見出しのセルの右下に寄せ、小さいセル
 }
 
 ///|
-test "filter_undo_of_reply: 返事の before に sheet を足す" {
-  let reply : Json = { "sheet": "S", "before": { "filter": null, "rows": [] } }
-  assert_eq(
-    filter_undo_of_reply(reply),
-    Some({ "filter": null, "rows": [], "sheet": "S" }),
-  )
-  assert_eq(filter_undo_of_reply({ "sheet": "S" }), None)
-}
-
-///|
 test "criterion_of_form: 値の印と比べる条件を読む" {
   let choices = [{ text: "a", checked: true, }, { text: "b", checked: true, }]
   let blank = Some({ text: "", checked: true, })

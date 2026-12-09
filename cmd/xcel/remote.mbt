@@ -25,6 +25,8 @@ priv enum SheetWrite {
   Cells(range~ : @core.Range, shift~ : @core.CellShift)
   /// 行の高さか列の幅。size が None なら既定に戻す
   Size(axis~ : @core.Axis, at~ : Int32, count~ : Int32, size~ : Double?)
+  /// 行の高さか列の幅を中身に合わせる（サーバーが文字の幅を見積もる）
+  Fit(axis~ : @core.Axis, at~ : Int32, count~ : Int32)
   /// 行か列を隠すか見せる
   Hidden(axis~ : @core.Axis, at~ : Int32, count~ : Int32, hidden~ : Bool)
   /// オートフィルターを置くか外す（None）
@@ -266,16 +268,25 @@ fn parse_command_op(
       guard pos is [path, lines, size] else { raise bad() }
       let axis : @core.Axis = if name == "row-height" { Rows } else { Cols }
       let (first, last) = parse_line_range(axis, lines)
+      if size == "fit" {
+        return {
+          path,
+          op: OnSheet(
+            sheet=flags.get("sheet"),
+            write=Fit(axis~, at=first, count=last - first + 1),
+          ),
+        }
+      }
       let size = if size == "default" {
         None
       } else {
         // 10 進の数だけを受ける（1e3 や 0x10 は断る）。上限はサーバーが確かめる
         guard size != "" &&
           size.iter().all(c => (c >= '0' && c <= '9') || c == '.') else {
-          raise UsageError("bad size \{size}: a number or default")
+          raise UsageError("bad size \{size}: a number, default or fit")
         }
         Some(@string.parse_double(size)) catch {
-          _ => raise UsageError("bad size \{size}: a number or default")
+          _ => raise UsageError("bad size \{size}: a number, default or fit")
         }
       }
       {
@@ -465,7 +476,7 @@ fn parse_command_op(
     "format" => {
       let (pos, flags) = parse_flags(
         rest,
-        ["sheet", "num-fmt", "fill", "align", "border", "line"],
+        ["sheet", "num-fmt", "fill", "align", "valign", "border", "line"],
         switches=["bold", "no-bold", "wrap", "no-wrap"],
       )
       guard pos is [path, r] else { raise bad() }
@@ -506,6 +517,14 @@ fn parse_command_op(
           }
         None => None
       }
+      let vertical = match flags.get("valign") {
+        Some(v) =>
+          match @view.parse_valign(v) {
+            Some(x) => Some(x)
+            None => raise UsageError("bad --valign \{v}: top, center or bottom")
+          }
+        None => None
+      }
       let patch : @core.FormatPatch = {
         ..@core.FormatPatch::none(),
         // --num-fmt は書式の文字だけ（"0" は番号でなく、整数の書式の文字）
@@ -513,6 +532,7 @@ fn parse_command_op(
         bold,
         fill,
         horizontal,
+        vertical,
         wrap,
       }
       // 名前の検査と line だけの指定は、本文と同じ @view.parse_range_border で断る
@@ -523,7 +543,7 @@ fn parse_command_op(
       }
       guard border is Some(_) || patch != @core.FormatPatch::none() else {
         raise UsageError(
-          "--num-fmt、--bold、--no-bold、--fill、--align、--wrap、--no-wrap、--border のどれかを渡す",
+          "--num-fmt、--bold、--no-bold、--fill、--align、--valign、--wrap、--no-wrap、--border のどれかを渡す",
         )
       }
       {
@@ -820,6 +840,10 @@ fn sheet_request(
         None,
       )
       Ok((Size(axis), Some(body.to_json())))
+    }
+    Fit(axis~, at~, count~) => {
+      let body : @view.FitBody = { sheet: name, at, count, base: None, }
+      Ok((Fit(axis), Some(body.to_json())))
     }
     Hidden(axis~, at~, count~, hidden~) => {
       let body : @view.HiddenBody = {

@@ -6,6 +6,7 @@ priv struct Look {
   fill : @core.Fill
   border : @core.Border
   horizontal : @core.HAlign
+  vertical : @core.VAlign
   wrap : Bool
   num_fmt_id : Int32
 }
@@ -19,6 +20,7 @@ fn look_of(st : @core.StyleTable, style : Int32) -> Look {
         fill: st.fills.get(xf.fill_id).unwrap_or(NoFill),
         border: st.borders.get(xf.border_id).unwrap_or(@core.Border::none()),
         horizontal: xf.horizontal,
+        vertical: xf.vertical,
         wrap: xf.wrap,
         num_fmt_id: xf.num_fmt_id,
       }
@@ -28,6 +30,7 @@ fn look_of(st : @core.StyleTable, style : Int32) -> Look {
         fill: NoFill,
         border: @core.Border::none(),
         horizontal: General,
+        vertical: Bottom,
         wrap: false,
         num_fmt_id: 0,
       }
