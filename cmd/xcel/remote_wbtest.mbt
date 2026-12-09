@@ -128,6 +128,10 @@ test "parse_remote: set、changes、save の引数" {
       "b.xlsx POST /api/rows/height {\"sheet\":\"S\",\"at\":1,\"count\":4,\"height\":null}",
     ),
     (
+      ["row-height", "b.xlsx", "--sheet", "S", "2:6", "fit"],
+      "b.xlsx POST /api/rows/fit {\"sheet\":\"S\",\"at\":1,\"count\":5}",
+    ),
+    (
       ["col-width", "b.xlsx", "b:d", "12"],
       "b.xlsx POST /api/cols/width {\"sheet\":\"First\",\"at\":1,\"count\":3,\"width\":12}",
     ),
@@ -277,6 +281,7 @@ test "parse_remote: 引数の誤りを断る" {
     ["row-height", "b", "3", "-1"],
     ["row-height", "b", "3", "wide"],
     ["col-width", "b", "3", "10"],
+    ["col-width", "b", "B", "fit"],
     ["col-width", "b", "D:B", "10"],
     ["col-width", "b", "B", "10", "x"],
     ["hide-rows", "b"],

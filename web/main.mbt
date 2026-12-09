@@ -372,19 +372,9 @@ let gutter_w = 46.0
 let gutter_h = 22.0
 
 ///|
-/// セルの左右の余白（CSS ピクセル）。列の幅の換算（col_px）が左右で 5 ピクセルを余白にとるのに合わせる。
-let pad = 2.5
-
-///|
-/// セルの文字の大きさ。列の幅の換算（col_px）は数字の幅を 7 ピクセル（Calibri 11）とするので、
-/// Hiragino Sans の数字がそれに近くなる大きさにした（11px で 7.4、12px で 8.1）。
-/// 大きくすると、Excel で収まる日付が ### になる。
-let font_px = 11.0
-
-///|
 /// 1 行に描く文字のベースラインの y。セルの上の端が y、高さが h、縦の揃えは塊の flags から。
 fn line_baseline(flags : Int32, y : Double, h : Double) -> Double {
-  line_y(@view.valign_of_flags(flags), 1, 0, y, h, font_px)
+  line_y(@view.valign_of_flags(flags), 1, 0, y, h, @view.font_px)
 }
 
 ///|
@@ -394,10 +384,19 @@ fn align_of(flags : Int32) -> Int32 {
 }
 
 ///|
+/// 塊のセルの flags から、行に分けて描くか（@view.drawn_wrapped）。
+fn drawn_wrapped(flags : Int32) -> Bool {
+  @view.drawn_wrapped(
+    wrap=(flags & @view.FLAG_WRAP) != 0,
+    number=(flags & @view.FLAG_NUMBER) != 0,
+  )
+}
+
+///|
 fn font_of(flags : Int32) -> String {
   (if (flags & @view.FLAG_ITALIC) != 0 { "italic " } else { "" }) +
   (if (flags & @view.FLAG_BOLD) != 0 { "bold " } else { "" }) +
-  "\{font_px}px 'Hiragino Sans', 'Yu Gothic UI', sans-serif"
+  "\{@view.font_px}px 'Hiragino Sans', 'Yu Gothic UI', sans-serif"
 }
 
 ///|
@@ -458,7 +457,7 @@ fn SheetView::from_json(
   let def_h = num(field(j, "default_row_height"))
   let def_w = match field(j, "default_col_width") {
     Some(Number(w, ..)) => w
-    _ => 8.43
+    _ => @view.default_col_width
   }
   let heights = Array::make(n_rows, row_px(def_h))
   let row_heights : Map[Int32, Double] = Map([])
@@ -483,11 +482,11 @@ fn SheetView::from_json(
       }
     _ => ()
   }
-  let widths = Array::make(n_cols, col_px(def_w))
+  let widths = Array::make(n_cols, @view.col_px(def_w))
   match field(j, "col_widths") {
     Some(Array(list)) =>
       for p in list {
-        let w = col_px(num(item(p, 2)))
+        let w = @view.col_px(num(item(p, 2)))
         for c in num(item(p, 0)).to_int()..<=num(item(p, 1)).to_int() {
           if c < n_cols {
             widths[c] = w
@@ -815,11 +814,11 @@ fn draw_block(
           texts.push({
             text: d.text,
             x: if align == 1 {
-              x + w - pad
+              x + w - @view.cell_pad
             } else if align == 2 {
               x + w / 2.0
             } else {
-              x + pad
+              x + @view.cell_pad
             },
             y: line_baseline(d.flags, y, h),
             align,
@@ -856,16 +855,16 @@ fn draw_block(
         d.width = measure_text(ctx, d.text, font)
       }
       let x = ox + sv.cols.start(c)
-      let avail = w - 2.0 * pad
+      let avail = w - 2.0 * @view.cell_pad
       let align = align_of(d.flags)
       let color = d.color.unwrap_or("#1f1f1f")
-      // 折り返すセルは、列の幅で行に分けて下揃えで描き、隣へはみ出さない。数は Excel と同じく折り返さない
-      if (d.flags & @view.FLAG_WRAP) != 0 && (d.flags & @view.FLAG_NUMBER) == 0 {
+      // 折り返すセルは、列の幅で行に分けて描き、隣へはみ出さない
+      if drawn_wrapped(d.flags) {
         if c >= c0 {
           let lines = match d.wrapped {
             Some((at, lines)) if at == avail => lines
             _ => {
-              let lines = wrap_lines(d.text, avail, t => {
+              let lines = @view.wrap_lines(d.text, avail, t => {
                 measure_text(ctx, t, font)
               })
               d.wrapped = Some((avail, lines))
@@ -874,17 +873,18 @@ fn draw_block(
           }
           for i, line in lines {
             let v = @view.valign_of_flags(d.flags)
-            guard wrap_baseline(v, lines.length(), i, y, h, font_px) is Some(ly) else {
+            guard wrap_baseline(v, lines.length(), i, y, h, @view.font_px)
+              is Some(ly) else {
               continue
             }
             texts.push({
               text: line,
               x: if align == 1 {
-                x + w - pad
+                x + w - @view.cell_pad
               } else if align == 2 {
                 x + w / 2.0
               } else {
-                x + pad
+                x + @view.cell_pad
               },
               y: ly,
               align,
@@ -902,7 +902,7 @@ fn draw_block(
           let n = (avail / measure_text(ctx, "#", font)).to_int()
           texts.push({
             text: "#".repeat(@cmp.maximum(n, 1)),
-            x: x + pad,
+            x: x + @view.cell_pad,
             y: line_baseline(d.flags, y, h),
             align: 0,
             font,
@@ -911,7 +911,13 @@ fn draw_block(
           })
         }
       } else if align == 0 && d.width > avail {
-        let end = overflow_end(c, d.width + 2.0 * pad, sv.cols, occupied, limit)
+        let end = overflow_end(
+          c,
+          d.width + 2.0 * @view.cell_pad,
+          sv.cols,
+          occupied,
+          limit,
+        )
         if end < c0 {
           continue
         }
@@ -921,12 +927,12 @@ fn draw_block(
         let span = sv.cols.start(end + 1) - sv.cols.start(c)
         texts.push({
           text: d.text,
-          x: x + pad,
+          x: x + @view.cell_pad,
           y: line_baseline(d.flags, y, h),
           align: 0,
           font,
           color,
-          clip: if d.width + 2.0 * pad > span {
+          clip: if d.width + 2.0 * @view.cell_pad > span {
             Some((x, y, span, h))
           } else {
             None
@@ -936,11 +942,11 @@ fn draw_block(
         texts.push({
           text: d.text,
           x: if align == 1 {
-            x + w - pad
+            x + w - @view.cell_pad
           } else if align == 2 {
             x + w / 2.0
           } else {
-            x + pad
+            x + @view.cell_pad
           },
           y: line_baseline(d.flags, y, h),
           align,
@@ -1127,7 +1133,7 @@ fn draw(app : App, sv : SheetView) -> Unit {
         draw_text(
           ctx,
           (r + 1).to_string(),
-          gutter_w - pad - 2.0,
+          gutter_w - @view.cell_pad - 2.0,
           oy + sv.rows.start(r) + h - 5.0,
           1,
           head_font,

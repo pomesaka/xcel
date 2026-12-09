@@ -63,24 +63,11 @@ fn border_hit(
 }
 
 ///|
-/// 画面のピクセルから、サーバーに送る列の幅（文字の幅）。col_px に戻すと同じピクセルになるよう、1/256 の単位で切り上げる。
-fn col_width_of_px(px : Double) -> Double {
-  let w = ((px - 5.0) / 7.0 * 256.0).ceil() / 256.0
-  @cmp.minimum(@view.size_limit(Cols), @cmp.maximum(1.0 / 256.0, w))
-}
-
-///|
-/// 画面のピクセルから、サーバーに送る行の高さ（ポイント、96 dpi）。row_px に戻すと同じピクセルになる。
-fn row_height_of_px(px : Double) -> Double {
-  @cmp.minimum(@view.size_limit(Rows), @cmp.maximum(0.75, px * 0.75))
-}
-
-///|
 /// サーバーに送る大きさ（列は文字の幅、行はポイント）。
 fn size_of_px(axis : @core.Axis, px : Double) -> Double {
   match axis {
-    Cols => col_width_of_px(px)
-    Rows => row_height_of_px(px)
+    Cols => @view.col_width_of_px(px)
+    Rows => @view.row_height_of_px(px)
   }
 }
 
@@ -92,8 +79,8 @@ fn fit_col_width(widest : Double) -> Double? {
     return None
   }
   Some(
-    col_width_of_px(
-      @cmp.maximum(min_line_px(Cols), (widest + 2.0 * pad).ceil()),
+    @view.col_width_of_px(
+      @cmp.maximum(min_line_px(Cols), (widest + 2.0 * @view.cell_pad).ceil()),
     ),
   )
 }
@@ -114,13 +101,6 @@ fn fit_text(
 }
 
 ///|
-/// n 行に分けて描く文字に要る行の高さ（CSS ピクセル）。1 行ごとに wrap_line_h と、上下に 3 ピクセルずつ足す（1 行なら既定の
-/// 20 ピクセル。wrap_baseline がどの縦の揃えでも n 行を全部描ける高さ）。
-fn wrap_rows_px(n : Int32) -> Double {
-  n.to_double() * wrap_line_h + 6.0
-}
-
-///|
 /// 確定した文字 text を描くのに要る行の高さ（サーバーに送るポイント）。今の行の高さ current_px（CSS ピクセル）より高くなる
 /// ときだけ Some で、低いか同じなら None（行は伸ばすだけで縮めない。縮めるには行の全部のセルが要るが、画面は見えている塊しか
 /// 持たないため）。折り返さないセル（wrap が偽）は 1 行に描くので None。
@@ -135,11 +115,11 @@ fn fit_row_height(
   if !wrap || text == "" {
     return None
   }
-  let px = wrap_rows_px(wrap_lines(text, avail, measure).length())
+  let px = @view.wrap_rows_px(@view.wrap_lines(text, avail, measure).length())
   if px <= current_px {
     None
   } else {
-    Some(row_height_of_px(px))
+    Some(@view.row_height_of_px(px))
   }
 }
 
@@ -328,52 +308,15 @@ fn FitPlan::covers(self : FitPlan, n_cross : Int32) -> Bool {
 }
 
 ///|
-/// 1 つの行のセル（文字、折り返すか、文字を置ける幅、そのセルの書体で文字の幅を測る関数）から、一番多い描く行の数。
-/// 折り返すセルは wrap_lines の数、ほかは 1。セルが無ければ 0。
-fn fit_row_lines(
-  cells : Array[(String, Bool, Double, (String) -> Double)],
-) -> Int32 {
-  let mut n = 0
-  for cell in cells {
-    let (text, wrap, avail, measure) = cell
-    let k = if wrap { wrap_lines(text, avail, measure).length() } else { 1 }
-    n = @cmp.maximum(n, k)
-  }
-  n
-}
-
-///|
 /// 列ごとの一番長い文字の幅（列, CSS ピクセル）から、送る範囲。文字の無い列（幅 0）は入れない。
 fn fit_spans(widest : Array[(Int32, Double)]) -> Array[@view.SizeSpan] {
   widest.filter_map(w => fit_col_width(w.1).map(px => size_span(w.0, Some(px))))
 }
 
 ///|
-/// 行 row の中身の高さの範囲。lines は行の中で一番多い、描く行の数（折り返すセルの wrap_lines の数、ほかの文字は 1）、
-/// written は今書かれた高さ（ポイント。既定なら None）。1 行までなら既定の高さ（null）に戻し、2 行からは中身に合わせた高さ
-/// （fit）で書く。expect に今の高さを付けるので、サーバーは手で決めた高さ（Custom）の行も書き、中身に合わせた高さに変える
-/// （Excel の中身に合わせると同じ）。今の高さが後から変わっていれば、サーバーは書かずに skipped に返す。
-fn fit_row_span(
-  row : Int32,
-  lines : Int32,
-  written : Double?,
-) -> @view.SizeSpan {
-  let to : @view.SizeTo = if lines <= 1 {
-    { size: None, expect: Some(written), fit: false, }
-  } else {
-    {
-      size: Some(row_height_of_px(wrap_rows_px(lines))),
-      expect: Some(written),
-      fit: true,
-    }
-  }
-  { at: row, count: 1, to, }
-}
-
-///|
 /// axis の向きの lines を中身に合わせる。要る塊（fit_plan）を取り、そろったら列は一番長い文字の幅に、行は一番多く折り返す
 /// セルの高さにして、範囲の並びの本文 1 つで送る（元に戻すも 1 歩）。文字の無い列は入れない。隠したものと形の外は測らない。
-/// 文字はサーバーでなく画面で測る（サーバーは文字から大きさを見積もらない）。
+/// 文字は画面の canvas で字形を測る（サーバーの fit は字形を測れず、@view.estimate_px で広めに見積もる）。
 /// 取り終えていない塊（取りにいっている途中と、取れなかったもの）も取り直し、1 つでも取れなければ送らない
 /// （欠けた文字で測った大きさを、正しい大きさとして残さない）。
 fn fit_lines(
@@ -441,14 +384,18 @@ fn fit_lines(
               cells.push(
                 (
                   d.text,
-                  (d.flags & @view.FLAG_WRAP) != 0,
-                  sv.cols.size(c) - 2.0 * pad,
+                  drawn_wrapped(d.flags),
+                  sv.cols.size(c) - 2.0 * @view.cell_pad,
                   (t : String) => measure_text(app.ctx, t, font),
                 ),
               )
             }
           }
-          fit_row_span(r, fit_row_lines(cells), sv.row_heights.get(r))
+          @view.fit_row_span(
+            r,
+            @view.fit_row_lines(cells),
+            sv.row_heights.get(r),
+          )
         })
     }
     if !spans.is_empty() {

@@ -1,0 +1,352 @@
+///|
+/// 行の高さと列の幅を中身に合わせる決まり。文字を描く行に分け、行の数から高さを出し、画面のピクセルと xlsx の大きさを換算する。
+/// 画面（web/）とサーバー（`POST /api/rows/fit`）が同じ関数を通し、違うのは文字の幅の測り方（measure）だけにする。
+/// 画面は canvas で字形を測り、サーバーは字形を測れないので estimate_px で見積もる。
+
+///|
+/// セルの文字の大きさ（CSS ピクセル）。列の幅の換算（col_px）は数字の幅を 7 ピクセル（Calibri 11）とするので、
+/// Hiragino Sans の数字がそれに近くなる大きさにした（11px で 7.4、12px で 8.1）。
+/// 大きくすると、Excel で収まる日付が ### になる。
+pub let font_px : Double = 11.0
+
+///|
+/// セルの左右の余白（CSS ピクセル）。列の幅の換算（col_px）が左右で 5 ピクセルを余白にとるのに合わせる。
+pub let cell_pad : Double = 2.5
+
+///|
+/// 折り返した行の間隔（CSS ピクセル）。文字の大きさ（font_px）に行間を足したもの。
+/// FIXME: Excel の 11 ポイントの字の 1 行より低い。シートの既定の行の高さを 1 行にするかは docs/design/book-lint-and-fit.md の未決の点
+pub let wrap_line_h : Double = 14.0
+
+///|
+/// Excel の列の幅（文字の幅を単位）をピクセルに。Calibri 11 の数字の幅 7 ピクセルと、左右の余白 5 ピクセル。
+/// 幅 8.43 は 64 ピクセルになる。
+pub fn col_px(width : Double) -> Double {
+  (width * 7.0 + 5.0).floor()
+}
+
+///|
+/// 列の幅の既定（文字の幅）。シートが既定の幅を書いていないときの Excel の幅。
+pub let default_col_width : Double = 8.43
+
+///|
+/// 画面のピクセルから、サーバーに送る列の幅（文字の幅）。col_px に戻すと同じピクセルになるよう、1/256 の単位で切り上げる。
+pub fn col_width_of_px(px : Double) -> Double {
+  let w = ((px - 5.0) / 7.0 * 256.0).ceil() / 256.0
+  @cmp.minimum(size_limit(Cols), @cmp.maximum(1.0 / 256.0, w))
+}
+
+///|
+/// 画面のピクセルから、サーバーに送る行の高さ（ポイント、96 dpi）。ピクセルに戻すと同じピクセルになる。
+pub fn row_height_of_px(px : Double) -> Double {
+  @cmp.minimum(size_limit(Rows), @cmp.maximum(0.75, px * 0.75))
+}
+
+///|
+/// n 行に分けて描く文字に要る行の高さ（CSS ピクセル）。1 行ごとに wrap_line_h と、上下に 3 ピクセルずつ足す（1 行なら既定の
+/// 20 ピクセル。画面の wrap_baseline がどの縦の揃えでも n 行を全部描ける高さ）。
+pub fn wrap_rows_px(n : Int32) -> Double {
+  n.to_double() * wrap_line_h + 6.0
+}
+
+///|
+/// text を描く行に分ける。改行で段に分け、段ごとに avail の幅に収まるだけの文字を 1 行にする。
+/// 収まらない所に空白があれば、最後の空白の後ろで分け（空白は前の行の末尾に残す）、無ければ文字の境で分ける
+/// （日本語の文は空白が無いので、文字の境で分ける）。1 文字でも avail を超えるときは、その 1 文字を 1 行にする。
+/// measure は文字列の描いた幅。
+/// FIXME: Excel の行の分け方（禁則、句読点の扱い）は Microsoft の文書で確かめていない
+pub fn wrap_lines(
+  text : String,
+  avail : Double,
+  measure : (String) -> Double,
+) -> Array[String] {
+  let out = []
+  for para in text.split("\n") {
+    let chars = para.to_array()
+    // 今の行（cur）の中で、最後の空白の後ろの位置。無ければ -1
+    let mut last_space = -1
+    let cur : Array[Char] = []
+    for ch in chars {
+      cur.push(ch)
+      if cur.length() > 1 && measure(String::from_array(cur)) > avail {
+        cur.pop() |> ignore
+        if last_space > 0 && last_space < cur.length() {
+          // 空白の後ろで分け、残りを次の行へ
+          out.push(String::from_array(cur[:last_space].to_owned()))
+          let rest = cur[last_space:].to_owned()
+          cur.clear()
+          cur.push_iter(rest.iter())
+        } else {
+          out.push(String::from_array(cur))
+          cur.clear()
+        }
+        cur.push(ch)
+        last_space = -1
+        // 次の行に送った文字の中の空白を探し直す
+        for i, c in cur {
+          if c == ' ' {
+            last_space = i + 1
+          }
+        }
+      } else if ch == ' ' {
+        last_space = cur.length()
+      }
+    }
+    out.push(String::from_array(cur))
+  }
+  out
+}
+
+///|
+/// 書式が折り返し（wrap）を持つセルを、行に分けて描くか。数は Excel と同じく折り返さない（列に収まらない数は ### で見せる）。
+/// 画面の描画と「高さを中身に合わせる」、サーバーの fit が同じこの決まりを通す。
+pub fn drawn_wrapped(wrap~ : Bool, number~ : Bool) -> Bool {
+  wrap && !number
+}
+
+///|
+/// 1 つのセルの文字を描く行の数。折り返すセル（wrap）は wrap_lines で avail の幅に分けた数、折り返さないセルは改行があっても 1。
+/// 改行を含む文字には、書くときにサーバーが折り返しを当てる（write_plan）。
+pub fn cell_lines(
+  text : String,
+  wrap : Bool,
+  avail : Double,
+  measure : (String) -> Double,
+) -> Int32 {
+  if wrap {
+    wrap_lines(text, avail, measure).length()
+  } else {
+    1
+  }
+}
+
+///|
+/// 1 つの行のセル（文字、折り返すか、文字を置ける幅、そのセルの書体で文字の幅を測る関数）から、一番多い描く行の数（cell_lines）。
+/// セルが無ければ 0。
+pub fn fit_row_lines(
+  cells : Array[(String, Bool, Double, (String) -> Double)],
+) -> Int32 {
+  let mut n = 0
+  for cell in cells {
+    let (text, wrap, avail, measure) = cell
+    n = @cmp.maximum(n, cell_lines(text, wrap, avail, measure))
+  }
+  n
+}
+
+///|
+/// 行 row の中身の高さの範囲。lines は行の中で一番多い、描く行の数（fit_row_lines）、written は今書かれた高さ（ポイント。既定なら
+/// None）。1 行までなら既定の高さ（null）に戻し、2 行からは中身に合わせた高さ（fit）で書く。expect に今の高さを付けるので、
+/// サーバーは手で決めた高さ（Custom）の行も書き、中身に合わせた高さに変える（Excel の中身に合わせると同じ）。
+/// 今の高さが後から変わっていれば、サーバーは書かずに skipped に返す。
+pub fn fit_row_span(row : Int32, lines : Int32, written : Double?) -> SizeSpan {
+  let to : SizeTo = if lines <= 1 {
+    { size: None, expect: Some(written), fit: false, }
+  } else {
+    {
+      size: Some(row_height_of_px(wrap_rows_px(lines))),
+      expect: Some(written),
+      fit: true,
+    }
+  }
+  { at: row, count: 1, to, }
+}
+
+///|
+/// 文字列を画面の書体（font_px の Hiragino Sans、太字と斜体を含む）で描いた幅の見積もり（CSS ピクセル）。字ごとの幅の和。
+/// 守る決まり: 画面の canvas の measureText の幅より狭くしない。狭いと行の数を少なく数え、行が低すぎて文字が切れる。
+/// 字の組の幅は、macOS の Chrome の canvas で、普通、太字、斜体、太字の斜体の 4 つの書体で測った一番広い値
+/// （2026-12-09。測った文字列と幅は fit_test.mbt の canvas_widths）。字を並べたときの詰め（カーニング）で、並べた幅は和より
+/// 狭くなることがある（canvas_widths の AVAV の並び）。広くなる並びは、測った文字列には無かった。
+pub fn estimate_px(text : String) -> Double {
+  let mut w = 0.0
+  for ch in text {
+    w += char_px(ch)
+  }
+  w
+}
+
+///|
+/// 1 字の幅の見積もり。ASCII は字ごとの表、半角カナは 5.5、canvas で font_px を超えなかった全角の組は font_px、
+/// ほかの字（ラテン文字の拡張、ギリシャ文字、記号、絵文字、ハングルなど）は、測った中で一番広い記号（17.7）を上回る 18。
+fn char_px(ch : Char) -> Double {
+  let c = ch.to_int()
+  if c >= 0x20 && c < 0x7f {
+    ascii_px[c - 0x20]
+  } else if c >= 0xff61 && c <= 0xff9f {
+    5.5
+  } else if full_width(c) {
+    font_px
+  } else {
+    18.0
+  }
+}
+
+///|
+/// canvas で font_px を超えなかった全角の組。CJK の記号と句読点（U+302E〜U+3030 を除く。16〜18 ピクセルある）、かな、CJK の漢字と互換漢字、
+/// 全角の英数と記号、丸数字、句読点の一部（U+2010〜U+2027）。
+fn full_width(c : Int32) -> Bool {
+  (c >= 0x2010 && c <= 0x2027) ||
+  (c >= 0x2460 && c <= 0x24ff) ||
+  (c >= 0x2e80 && c <= 0x2fff) ||
+  (c >= 0x3000 && c <= 0x302d) ||
+  (c >= 0x3031 && c <= 0x30ff) ||
+  (c >= 0x3100 && c <= 0x33ff) ||
+  (c >= 0x3400 && c <= 0x4dbf) ||
+  (c >= 0x4e00 && c <= 0x9fff) ||
+  (c >= 0xf900 && c <= 0xfaff) ||
+  (c >= 0xfe30 && c <= 0xfe4f) ||
+  (c >= 0xff01 && c <= 0xff60) ||
+  (c >= 0xffe0 && c <= 0xffe6) ||
+  (c >= 0x20000 && c <= 0x2ffff)
+}
+
+///|
+/// ASCII の U+0020〜U+007E の幅（CSS ピクセル）。4 つの書体で測った一番広い値を、千分の 1 で切り上げた。
+let ascii_px : ReadOnlyArray[Double] = [
+  3.663, 3.916, 4.741, 8.261, 8.173, 10.593, 9.812, 2.937, 4.675, 4.675, 4.411, 7.689,
+  3.157, 4.862, 3.157, 5.984, 8.151, 8.151, 8.151, 8.151, 8.151, 8.151, 8.151, 8.151,
+  8.151, 8.151, 3.157, 3.157, 6.094, 7.689, 6.094, 7.095, 10.494, 9.207, 8.514, 8.987,
+  9.13, 7.766, 7.315, 8.954, 9.35, 3.487, 7.007, 8.998, 7.293, 11.066, 9.306, 9.449,
+  8.096, 9.449, 8.767, 8.118, 8.129, 9.427, 9.009, 11.902, 9.438, 8.745, 7.986, 4.774,
+  5.984, 4.774, 6.787, 5.522, 5.5, 7.304, 8.085, 7.128, 8.085, 7.271, 5.599, 7.843,
+  7.723, 3.212, 3.641, 7.579, 3.201, 11.561, 7.723, 7.601, 8.107, 8.107, 5.731, 6.842,
+  5.005, 7.723, 7.271, 9.79, 7.26, 7.337, 6.182, 4.818, 4.906, 4.829, 7.051,
+]
+
+///|
+/// 中身に合わせるときに測る 1 つのセル。文字の値で、表示の形式を当てた後の文字を持つ。
+#derive(Eq, Debug)
+pub(all) struct LaidCell {
+  at : @core.CellRef
+  /// 表示の形式を当てた文字（cell_view の text）。空でない
+  text : String
+  /// 行に分けて描くか（drawn_wrapped。書式の wrapText を持ち、数でない）
+  wrap : Bool
+  /// 文字を置ける幅（CSS ピクセル）。列の幅のピクセルから左右の余白（cell_pad）を引いたもの
+  avail_px : Double
+}
+
+///|
+/// シートの、中身に合わせるときに測るセル。行の高さの fit と、check の表の形の規則が読む。
+#derive(Eq, Debug)
+pub(all) struct TextLayout {
+  sheet : String
+  /// 行、列の順
+  cells : Array[LaidCell]
+}
+
+///|
+/// シート sheet の測るセル。within を渡せばその範囲だけを見る（シートの全部のセルをなめない）。
+/// 測るのは、表示の文字が空でなく、隠した行と列でなく、結合の中（左上のセルも含む）でないセル。画面の fit_lines と同じ決まり。
+pub fn TextLayout::of(
+  book : @core.Workbook,
+  sheet : @core.Sheet,
+  within? : @core.Range,
+) -> TextLayout {
+  let cells : Iter[(@core.CellRef, @core.Cell)] = match within {
+    Some(r) => sheet.cells_within(r).iter()
+    None => sheet.content_cells()
+  }
+  let laid = []
+  for p in cells {
+    let (at, cell) = p
+    if sheet.row_hidden(at.row) ||
+      sheet.column_hidden(at.col) ||
+      sheet.merge_at(at) is Some(_) {
+      continue
+    }
+    guard cell_view(book, sheet, at) is Some(v) && v.text != "" else {
+      continue
+    }
+    let width = sheet.column_width(at.col).unwrap_or(default_col_width)
+    laid.push({
+      at,
+      text: v.text,
+      wrap: drawn_wrapped(
+        wrap=book.styles.wraps(cell.style),
+        number=cell.value is Number(_),
+      ),
+      avail_px: col_px(width) - 2.0 * cell_pad,
+    })
+  }
+  { sheet: sheet.name(), cells: laid, }
+}
+
+///|
+/// rows の行を中身に合わせる範囲。行ごとに layout のその行のセルから一番多い描く行の数を数え、fit_row_span にする。
+/// written は今書かれた高さ（ポイント。既定なら None）、measure は文字の幅。rows は昇順で重ならない。
+pub fn fit_row_spans(
+  layout : TextLayout,
+  rows : Array[Int32],
+  written : (Int32) -> Double?,
+  measure : (String) -> Double,
+) -> Array[SizeSpan] {
+  let by_row : Map[Int32, Array[(String, Bool, Double, (String) -> Double)]] = Map([],
+  )
+  for c in layout.cells {
+    match by_row.get(c.at.row) {
+      Some(list) => list.push((c.text, c.wrap, c.avail_px, measure))
+      None => by_row[c.at.row] = [(c.text, c.wrap, c.avail_px, measure)]
+    }
+  }
+  rows.map(r => {
+    fit_row_span(r, fit_row_lines(by_row.get(r).unwrap_or([])), written(r))
+  })
+}
+
+///|
+/// sheet の行 at から count 行を中身に合わせる範囲。隠した行は合わせない（画面の fit_plan と同じ）。今の高さを expect に付ける。
+/// 測るのはその行の全部の列のセル（TextLayout::of）。
+pub fn fit_rows(
+  book : @core.Workbook,
+  sheet : @core.Sheet,
+  at : Int32,
+  count : Int32,
+  measure : (String) -> Double,
+) -> Array[SizeSpan] {
+  let rows = Array::makei(count, k => at + k).filter(r => !sheet.row_hidden(r))
+  let within : @core.Range = {
+    start: { row: at, col: 0, },
+    end: { row: at + count - 1, col: @core.MAX_COLS - 1, },
+  }
+  fit_row_spans(
+    TextLayout::of(book, sheet, within~),
+    rows,
+    r => sheet.custom_row_height(r),
+    measure,
+  )
+}
+
+///|
+/// POST /api/rows/fit の本文。`{"sheet", "at": 0 から数えた行, "count"?: 数（既定 1）, "base"?: 読んだ版}`。
+/// サーバーが行の文字を estimate_px で見積もり、fit_rows の範囲を POST /api/rows/height と同じ決まりで書く。
+#derive(Eq, Debug)
+pub(all) struct FitRowsBody {
+  sheet : String
+  at : Int32
+  count : Int32
+  base : Int32?
+}
+
+///|
+pub fn parse_fit_rows_body(j : Json) -> Result[FitRowsBody, String] {
+  match parse_line_span(j, Rows) {
+    Ok((_, s)) =>
+      Ok({ sheet: s.sheet, at: s.at, count: s.count, base: s.base, })
+    Err(m) => Err(m)
+  }
+}
+
+///|
+pub fn FitRowsBody::to_json(self : FitRowsBody) -> Json {
+  let o : Map[String, Json] = {
+    "sheet": Json::string(self.sheet),
+    "at": Json::number(self.at.to_double()),
+    "count": Json::number(self.count.to_double()),
+  }
+  if self.base is Some(b) {
+    o["base"] = Json::number(b.to_double())
+  }
+  Json::object(o)
+}

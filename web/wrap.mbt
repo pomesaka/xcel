@@ -2,58 +2,6 @@
 /// 折り返すセル（xf の wrapText、塊の FLAG_WRAP）の文字を、描く行に分ける決まり。DOM に触れない。
 
 ///|
-/// 折り返した行の間隔（CSS ピクセル）。文字の大きさ（font_px）に行間を足したもの。
-let wrap_line_h = 14.0
-
-///|
-/// text を描く行に分ける。改行で段に分け、段ごとに avail の幅に収まるだけの文字を 1 行にする。
-/// 収まらない所に空白があれば、最後の空白の後ろで分け（空白は前の行の末尾に残す）、無ければ文字の境で分ける
-/// （日本語の文は空白が無いので、文字の境で分ける）。1 文字でも avail を超えるときは、その 1 文字を 1 行にする。
-/// measure は文字列の描いた幅。
-/// FIXME: Excel の行の分け方（禁則、句読点の扱い）は Microsoft の文書で確かめていない
-fn wrap_lines(
-  text : String,
-  avail : Double,
-  measure : (String) -> Double,
-) -> Array[String] {
-  let out = []
-  for para in text.split("\n") {
-    let chars = para.to_array()
-    // 今の行（cur）の中で、最後の空白の後ろの位置。無ければ -1
-    let mut last_space = -1
-    let cur : Array[Char] = []
-    for ch in chars {
-      cur.push(ch)
-      if cur.length() > 1 && measure(String::from_array(cur)) > avail {
-        cur.pop() |> ignore
-        if last_space > 0 && last_space < cur.length() {
-          // 空白の後ろで分け、残りを次の行へ
-          out.push(String::from_array(cur[:last_space].to_owned()))
-          let rest = cur[last_space:].to_owned()
-          cur.clear()
-          cur.push_iter(rest.iter())
-        } else {
-          out.push(String::from_array(cur))
-          cur.clear()
-        }
-        cur.push(ch)
-        last_space = -1
-        // 次の行に送った文字の中の空白を探し直す
-        for i, c in cur {
-          if c == ' ' {
-            last_space = i + 1
-          }
-        }
-      } else if ch == ' ' {
-        last_space = cur.length()
-      }
-    }
-    out.push(String::from_array(cur))
-  }
-  out
-}
-
-///|
 /// セルの上の端から、上揃えの 1 行めの字の上の端までの間（CSS ピクセル）。既定の 20 ピクセルの行で、上揃えと下揃えの
 /// ベースラインが同じ所（上の端から 15）に来る値。
 let text_top_gap = 4.0
@@ -72,8 +20,11 @@ fn line_y(
   h : Double,
   font : Double,
 ) -> Double {
-  let top = y + text_top_gap + font + i.to_double() * wrap_line_h
-  let bottom = y + h - text_bottom_gap - (n - 1 - i).to_double() * wrap_line_h
+  let top = y + text_top_gap + font + i.to_double() * @view.wrap_line_h
+  let bottom = y +
+    h -
+    text_bottom_gap -
+    (n - 1 - i).to_double() * @view.wrap_line_h
   match v {
     Top => top
     Center => (top + bottom) / 2.0

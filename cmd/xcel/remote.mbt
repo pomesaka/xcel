@@ -25,6 +25,8 @@ priv enum SheetWrite {
   Cells(range~ : @core.Range, shift~ : @core.CellShift)
   /// 行の高さか列の幅。size が None なら既定に戻す
   Size(axis~ : @core.Axis, at~ : Int32, count~ : Int32, size~ : Double?)
+  /// 行の高さを中身に合わせる（サーバーが文字の幅を見積もる）
+  FitRows(at~ : Int32, count~ : Int32)
   /// 行か列を隠すか見せる
   Hidden(axis~ : @core.Axis, at~ : Int32, count~ : Int32, hidden~ : Bool)
   /// オートフィルターを置くか外す（None）
@@ -266,16 +268,30 @@ fn parse_command_op(
       guard pos is [path, lines, size] else { raise bad() }
       let axis : @core.Axis = if name == "row-height" { Rows } else { Cols }
       let (first, last) = parse_line_range(axis, lines)
+      if size == "fit" {
+        guard axis is Rows else {
+          raise UsageError(
+            "fit は row-height だけ（列の幅を中身に合わせるのはまだ無い）",
+          )
+        }
+        return {
+          path,
+          op: OnSheet(
+            sheet=flags.get("sheet"),
+            write=FitRows(at=first, count=last - first + 1),
+          ),
+        }
+      }
       let size = if size == "default" {
         None
       } else {
         // 10 進の数だけを受ける（1e3 や 0x10 は断る）。上限はサーバーが確かめる
         guard size != "" &&
           size.iter().all(c => (c >= '0' && c <= '9') || c == '.') else {
-          raise UsageError("bad size \{size}: a number or default")
+          raise UsageError("bad size \{size}: a number, default or fit")
         }
         Some(@string.parse_double(size)) catch {
-          _ => raise UsageError("bad size \{size}: a number or default")
+          _ => raise UsageError("bad size \{size}: a number, default or fit")
         }
       }
       {
@@ -828,6 +844,10 @@ fn sheet_request(
         None,
       )
       Ok((Size(axis), Some(body.to_json())))
+    }
+    FitRows(at~, count~) => {
+      let body : @view.FitRowsBody = { sheet: name, at, count, base: None, }
+      Ok((FitRows, Some(body.to_json())))
     }
     Hidden(axis~, at~, count~, hidden~) => {
       let body : @view.HiddenBody = {
