@@ -12,6 +12,8 @@ priv enum RemoteOp {
   /// changed は Claude が返事の前に変えた範囲（`D6:D8` か `シート!D6:D8`）。読むのはサーバー
   Reply(id~ : String, text~ : String, changed~ : Array[String])
   Resolve(id~ : String, reopen~ : Bool)
+  /// xcel fix。sheet を省けばブックの全部のシート（ほかのコマンドと違い、最初のシートで埋めない）
+  Fix(@view.FixBody)
 }
 
 ///|
@@ -574,6 +576,33 @@ fn parse_command_op(
       guard pos is [path, id, text] else { raise bad() }
       reply_command(path, id, text, flags.get("changed"))
     }
+    "fix" => {
+      let (pos, flags) = parse_flags(rest, ["sheet", "rule", "range"], switches=[
+        "dry-run",
+      ])
+      guard pos is [path] else { raise bad() }
+      guard flags.get("rule") is Some(names) else {
+        raise UsageError("--rule で直す規則の名前を書く（a,b）")
+      }
+      let j : Map[String, Json] = {
+        "rules": Json::array(
+          names.split(",").map(n => Json::string(n.to_owned())).collect(),
+        ),
+        "dry_run": Json::boolean(flags.has("dry-run")),
+      }
+      if flags.get("sheet") is Some(s) {
+        j["sheet"] = Json::string(s)
+      }
+      // 番地は Excel と同じく小文字でも受ける
+      if flags.get("range") is Some(r) {
+        j["range"] = Json::string(r.to_upper())
+      }
+      // 規則と range の検査は、サーバーと同じ parse_fix_body で、つなぐ前に断る
+      match @view.parse_fix_body(Json::object(j)) {
+        Ok(body) => { path, op: Fix(body), }
+        Err(m) => raise UsageError(m)
+      }
+    }
     "resolve" => {
       let (pos, flags) = parse_flags(rest, [], switches=["reopen"])
       guard pos is [path, id] else { raise bad() }
@@ -745,6 +774,7 @@ fn remote_request(
       }
       Ok((Comment(Reply), Some(Json::object(body))))
     }
+    Fix(body) => Ok((Fix, Some(body.to_json())))
     Resolve(id~, reopen~) =>
       Ok(
         (
@@ -943,9 +973,16 @@ async fn run_remote_parse(p : RemoteParse) -> (String, Int32, Bool) {
 
 ///|
 /// 返事から終了コードを決める。2xx でないか、set で書けなかったセル（skipped）があれば 1。
-fn exit_code(status : Int32, reply : Json) -> Int32 {
+fn exit_code(route : @view.Route, status : Int32, reply : Json) -> Int32 {
   if status < 200 || status >= 300 {
     return 1
+  }
+  // fix の skipped は直さないと決めたセル（組み直せない表示の形式など）で、書き込みの失敗は failed に分けて返る
+  if route is Fix {
+    return match reply {
+      Object(o) if o.get("failed") is Some(Array(list)) && !list.is_empty() => 1
+      _ => 0
+    }
   }
   match reply {
     Object(o) =>
@@ -1072,7 +1109,7 @@ async fn run_remote(cmd : RemoteCommand) -> (String, Int32, Bool) {
     Err(m) => raise UsageError(m)
   }
   let (code, j) = send(server, route, body)
-  (j.stringify(), exit_code(code, j), stderr_reply(code))
+  (j.stringify(), exit_code(route, code, j), stderr_reply(code))
 }
 
 ///|

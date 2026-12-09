@@ -199,6 +199,17 @@ test "parse_remote: set、changes、save の引数" {
     (
       ["format", "b.xlsx", "A1", "--border", "none", "--bold"],
       "b.xlsx POST /api/format {\"sheet\":\"First\",\"range\":\"A1\",\"border\":\"none\",\"line\":\"thin\",\"bold\":true}",
+    ), // --sheet を省いた fix は全部のシートを直すので、最初のシートで埋めない
+    (
+      ["fix", "b.xlsx", "--rule", "number-as-text,padding-spaces"],
+      "b.xlsx POST /api/fix {\"rules\":[\"number-as-text\",\"padding-spaces\"],\"dry_run\":false}",
+    ),
+    (
+      [
+        "fix", "b.xlsx", "--sheet", "S", "--rule", "heavy-borders", "--range", "a1:c3",
+        "--dry-run",
+      ],
+      "b.xlsx POST /api/fix {\"rules\":[\"heavy-borders\"],\"dry_run\":true,\"sheet\":\"S\",\"range\":\"A1:C3\"}",
     ),
   ]
   for c in ok {
@@ -225,6 +236,13 @@ test "parse_remote: set、changes、save の引数" {
 test "parse_remote: 引数の誤りを断る" {
   let bad : Array[Array[String]] = [
     ["format", "b", "A1", "--border", "box"],
+    // fix は --rule が要り、直せない規則と知らない規則、--sheet の無い --range、--profile を断る
+    ["fix", "b"],
+    ["fix", "b", "--rule", "omits-adjacent"],
+    ["fix", "b", "--rule", "no-such-rule"],
+    ["fix", "b", "--rule", "heavy-borders", "--range", "A1:B2"],
+    ["fix", "b", "--rule", "heavy-borders", "--profile", "report"],
+    ["fix", "b", "--rule", "heavy-borders", "--range", "x", "--sheet", "S"],
     ["format", "b", "A1", "--border", "all", "--line", "thick"],
     ["format", "b", "A1", "--line", "thin"],
     ["set", "b"],
@@ -385,17 +403,20 @@ test "check_server: 渡したブックを開いているサーバーだけを通
 }
 
 ///|
-test "exit_code: 2xx でないか、書けなかったセルがあれば 1" {
-  let cases : Array[(Int32, String, Int32)] = [
-    (200, "{\"skipped\":[]}", 0),
-    (200, "{\"skipped\":[{\"at\":\"A1\"}]}", 1),
-    (200, "{\"changes\":[]}", 0),
-    (400, "{\"error\":\"x\"}", 1),
-    (404, "{\"error\":\"x\"}", 1),
-    (501, "{\"error\":\"x\"}", 1),
+test "exit_code: 2xx でないか、書けなかったセルがあれば 1。fix は skipped でなく failed があれば 1" {
+  let cases : Array[(@view.Route, Int32, String, Int32)] = [
+    (Set, 200, "{\"skipped\":[]}", 0),
+    (Set, 200, "{\"skipped\":[{\"at\":\"A1\"}]}", 1),
+    (Set, 200, "{\"changes\":[]}", 0),
+    (Set, 400, "{\"error\":\"x\"}", 1),
+    (Set, 404, "{\"error\":\"x\"}", 1),
+    (Set, 501, "{\"error\":\"x\"}", 1),
+    (Fix, 200, "{\"fixed\":[],\"skipped\":[{\"at\":\"A1\"}],\"failed\":[]}", 0),
+    (Fix, 200, "{\"fixed\":[],\"skipped\":[],\"failed\":[{\"at\":\"A1\"}]}", 1),
+    (Fix, 409, "{\"error\":\"x\"}", 1),
   ]
   for c in cases {
-    assert_eq(exit_code(c.0, @json.parse(c.1)), c.2, msg=c.1)
+    assert_eq(exit_code(c.0, c.1, @json.parse(c.2)), c.3, msg=c.2)
   }
 }
 

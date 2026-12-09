@@ -325,9 +325,16 @@ pub(all) enum FixEdit {
 pub fn fix_edits(book : @core.Workbook, found : Array[Suggestion], limits : LayoutLimits) -> Array[(CheckRule, FixEdit)]
 ```
 
-- 当てるのは今の口と同じ関数（書式は format.mbt の patch の当て方、値は `plan_write`、幅と高さは size.mbt）。`admit_body` で受け、全部を当ててから版を 1 つ上げる（`bump_if`）。どれかが断られたら何も当てずに断る
+- 当てるのは今の口と同じ関数（書式は format.mbt の patch の当て方、値は `plan_write`、幅と高さは size.mbt）。`admit_body` で受け、断る条件（直せない規則、無いシート、styles.xml の無いブックの書式、読めない表示の形式）は当てる前に全部確かめる。版は当てる前に 1 つ上げ（`bump`。値を `apply_set` の `Within` で書くため）、当てようとして書けなかったものは返事の `failed` に入れる（2026-12-09 に変えた）
 - 返事は `{"version", "fixed": [{"rule", "sheet", "at", "before", "after"}], "skipped": [...]}`。`before` は今の format、size、set の返事と同じ形で、エージェントの変更の一覧（`agent-changes`）に載り、画面から 1 件ずつ戻せる
 - `--dry-run` は、版を上げずに同じ `fixed` を返す
+- 段 B の実装で決めたこと（2026-12-09）
+  - `FixEdit` は 1 つのセルに 1 つの直しにした。`Format(sheet~, at~, patch~, border~)`（罫線は辺ごとの`BorderPatch`。太線を細くする直しは辺ごとに違うので範囲で持てない）と `Value(sheet~, write~ : CellWrite)`（set の本文の 1 件をそのまま持ち、打った形の形式も `Typed` で運ぶ）。`ColWidth`、`RowFit`、`Freeze` は、使う規則が入る段 C 以降で足す
+  - `fix_edits(book, rules, sheet?, range?) -> Result[FixPlan, String]`。提案（`Suggestion`）は samples しか持たないので、規則の検出の関数を直に呼んで全部のセルを直す。同じセルの規則はまとめ、`FixPlan.edits` の 1 件が当てた規則の並びを持つ
+  - 版は先に 1 つ上げ（`Version::bump`）、値は `apply_set` の `Within` で書く（並べ替えの restore と同じ道）
+  - 書式の直しはエージェントの変更の一覧に載らない（`POST /api/format` と同じ）。戻すのは返事の `style_before` を format の restore に渡す。一覧から書式も戻せるようにするかは、`xcel fix` の `before` から戻す口と一緒に決める
+  - 格子の直しは、値のあるセルの縦の線と、左右の隣のセルの向かいの辺を消す。縦の線を消すか、内側の線を全部消すかは pomesaka の答え待ちで、縦の線を消す案で仮に置いた
+  - 返事の `skipped` は fix_edits が直さないと決めたセル、`failed` は書けなかったもの。CLI は `failed` があれば終了コード 1
 - 固定（`Freeze`）を書く口は今は無い（モデルの `Sheet::set_freeze` だけ）。`header-not-frozen` は fix の中でだけ固定を書く。固定を変えるコマンドを別に足すかは、今回は決めない
 
 #### 取引先のブックで件数が多くなることへの手当て

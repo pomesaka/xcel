@@ -132,6 +132,14 @@ case_format_styled() {
   x format E3:G4 --border outside --line medium
   x set B11 2026/12/5
 }
+# xcel fix で値と書式（表示の形式、太線を細く）を 1 つの版で直す
+case_fix() {
+  x set --sheet A G30 "'1,234"
+  x set --sheet A G31 "' x "
+  x set --sheet A G32 12345
+  x format --sheet A A6:C8 --border outside --line medium
+  x fix --sheet A --rule number-as-text,padding-spaces,missing-thousands-separator,heavy-borders,italic-or-underline
+}
 case_rows_cols() {
   x insert-rows --sheet S1 1
   x delete-rows --sheet S1 3
@@ -281,6 +289,7 @@ all_cases() {
   run format "$b/full.xlsx"
   run format_styled "$b/styled.xlsx"
   run format_bare "$b/bare.xlsx"
+  run fix "$b/full.xlsx"
   run rows_cols "$b/cols.xlsx"
   run cells "$b/cols.xlsx"
   run rows_full "$b/full.xlsx"

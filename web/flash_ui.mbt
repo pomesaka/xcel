@@ -137,6 +137,17 @@ fn changed_of_event(kind : @view.ChangeKind, j : Json) -> Changed? {
         After("に書いた"),
       )
     Format => (range_at(field(j, "range")), After("の書式を変えた"))
+    // 直しはいくつかのシートにまたがる。data の sheet（返事の最初のシート）のセルだけを光らせる
+    Fix =>
+      (
+        items("fixed").filter_map(w => {
+          guard str(field(w, "sheet")) == Some(sheet) else { return None }
+          str(field(w, "at"))
+          .bind(a => @core.CellRef::parse(a))
+          .map(at => @core.Range::{ start: at, end: at, })
+        }),
+        After("を直した"),
+      )
     Merge => {
       let merged = range_at(field(j, "merged"))
       let removed = items("removed")
@@ -414,7 +425,8 @@ priv struct Notice {
 }
 
 ///|
-/// エージェントの変更の記録（cmd/xcel-serve の ChangeLog）に入る event の種類。
+/// エージェントの変更の記録（cmd/xcel-serve の ChangeLog）に入る event の種類。直し（Fix）は値の直しのあるときだけ入る
+/// （fixes_values）。
 let listed_kinds : Array[@view.ChangeKind] = [CellValues, Lines, Move, Sort]
 
 ///|
@@ -579,7 +591,8 @@ fn notice_of_event(kind : @view.ChangeKind, j : Json, me : String) -> Notice? {
   Some({
     author,
     changed,
-    listed: author is Cli && listed_kinds.contains(kind),
+    listed: author is Cli &&
+    (listed_kinds.contains(kind) || (kind is Fix && fixes_values(j))),
   })
 }
 
@@ -691,4 +704,29 @@ priv struct Flashes {
   mut flashes : Array[Flash]
   /// 帯の下に積んだ知らせ。人が移るか閉じるまで残す
   mut notices : Array[Notice]
+}
+
+///|
+/// 直しの data j の fixed に、値の直し（after を持つ。書式の直しはエージェントの変更の一覧に載らない）があるか。
+fn fixes_values(j : Json) -> Bool {
+  match field(j, "fixed") {
+    Some(Array(list)) => list.iter().any(f => field(f, "after") is Some(_))
+    _ => false
+  }
+}
+
+///|
+/// 直しの data j のうち、シート sheet の分。sheet の直しがあれば、data の sheet をそれにし、fixed をそのシートに絞り、
+/// 値の直しを set の返事と同じ written（at、before、after）にも入れる（衝突の札が読む）。無ければ j のまま。
+fn fix_on_sheet(j : Json, sheet : String) -> Json {
+  guard j is Object(o) && field(j, "fixed") is Some(Array(list)) else {
+    return j
+  }
+  let mine = list.filter(f => str(field(f, "sheet")) == Some(sheet))
+  guard !mine.is_empty() else { return j }
+  let out = o.copy()
+  out["sheet"] = Json::string(sheet)
+  out["fixed"] = Json::array(mine)
+  out["written"] = Json::array(mine.filter(f => field(f, "after") is Some(_)))
+  Json::object(out)
 }

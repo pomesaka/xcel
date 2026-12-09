@@ -107,6 +107,19 @@ test "changed_of_event: 版を上げる event の種類ごとに、変えた所�
       { "sheet": "S", "op": "delete" },
       Some(("S", [], Named("シート S を消した"))),
     ),
+    // 直しはいくつかのシートにまたがる。data の sheet のセルだけを光らせる
+    (
+      Fix,
+      {
+        "sheet": "S",
+        "fixed": [
+          { "sheet": "S", "at": "B2" },
+          { "sheet": "T", "at": "C3" },
+          { "sheet": "S", "at": "D4" },
+        ],
+      },
+      Some(("S", ["B2", "D4"], After("を直した"))),
+    ),
     (CellValues, { "written": [] }, None),
   ]
   // 画面が聞く版を上げる event は、どれも上の見本で読める
@@ -142,12 +155,13 @@ fn notice_sample(kind : @view.ChangeKind) -> Json {
       }
     Move => { "sheet": "S", "to": "E5:F6" }
     Rules => { "sheet": "S" }
+    Fix => { "sheet": "S", "fixed": [{ "sheet": "S", "at": "B2" }] }
     Sheets => { "sheet": "S", "op": "add" }
   }
 }
 
 ///|
-test "notice_of_event: ほかの書き手の変更を知らせ、一覧に載るのは CLI のセル、行と列、移動、並べ替えだけ" {
+test "notice_of_event: ほかの書き手の変更を知らせ、一覧に載るのは CLI のセル、行と列、移動、並べ替えと、値の直しだけ" {
   let listed : Array[@view.ChangeKind] = [CellValues, Lines, Move, Sort]
   for event in @view.sse_events {
     guard event is Changed(kind) else { continue }
@@ -465,4 +479,39 @@ test "notices_after_clear: 一覧を空にすると Claude の知らせは消え
   for c in cases {
     assert_eq(notices_after_clear(c.1.map(n)).map(x => x.author), c.2, msg=c.0)
   }
+}
+
+///|
+test "fix_on_sheet と、直しの知らせが一覧に載るか: 今のシートの分を取り出し、値の直しがあるときだけ一覧に載る" {
+  let data : Json = {
+    "sheet": "S",
+    "client": "",
+    "fixed": [
+      { "sheet": "S", "at": "B2", "num_fmt": "#,##0" },
+      {
+        "sheet": "T",
+        "at": "C3",
+        "before": { "value": " x" },
+        "after": { "value": "x" },
+      },
+    ],
+  }
+  let t = fix_on_sheet(data, "T")
+  assert_eq(field(t, "sheet"), Some(Json::string("T")))
+  assert_eq(
+    field(t, "written"),
+    Some([
+      {
+        "sheet": "T",
+        "at": "C3",
+        "before": { "value": " x" },
+        "after": { "value": "x" },
+      },
+    ]),
+  )
+  // 直しの無いシートでは data のまま
+  assert_eq(fix_on_sheet(data, "U"), data)
+  let listed = (j : Json) => notice_of_event(Fix, j, "me").map(n => n.listed)
+  assert_eq(listed(t), Some(true))
+  assert_eq(listed(fix_on_sheet(data, "S")), Some(false))
 }
