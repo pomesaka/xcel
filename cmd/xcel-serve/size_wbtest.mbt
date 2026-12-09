@@ -518,7 +518,7 @@ test "POST /api/rows/fit: 行ごとに文字の行の数で、2 行からは中�
   f.set_row_height(3, 3, Some(Fitted(30.0))).unwrap()
   f.set_row_height(4, 4, Some(Custom(12.0))).unwrap()
   let (status, reply, changed) = parts_of(
-    handle_fit_rows(s, e, "{\"sheet\":\"Fit\",\"at\":0,\"count\":5}"),
+    handle_fit(s, e, Rows, "{\"sheet\":\"Fit\",\"at\":0,\"count\":5}"),
     e,
   )
   assert_eq((status, changed, e.version.now), (200, true, 1))
@@ -534,13 +534,13 @@ test "POST /api/rows/fit: 行ごとに文字の行の数で、2 行からは中�
   assert_eq(get(reply, "skipped"), [])
   // 同じ行をもう一度合わせても、版は上がらない
   let (_, _, changed) = parts_of(
-    handle_fit_rows(s, e, "{\"sheet\":\"Fit\",\"at\":0,\"count\":5}"),
+    handle_fit(s, e, Rows, "{\"sheet\":\"Fit\",\"at\":0,\"count\":5}"),
     e,
   )
   assert_eq((changed, e.version.now), (false, 1))
   // 全部が隠した行の範囲は、何も変えずに 200 を返す
   let (status, reply_hidden, changed) = parts_of(
-    handle_fit_rows(s, e, "{\"sheet\":\"Fit\",\"at\":4}"),
+    handle_fit(s, e, Rows, "{\"sheet\":\"Fit\",\"at\":4}"),
     e,
   )
   assert_eq((status, changed, e.version.now), (200, false, 1))
@@ -577,8 +577,50 @@ test "POST /api/rows/fit: 誤った要求は断り、何も変えない" {
   for c in cases {
     let s = fit_state()
     let e = Edits::new()
-    let (status, _, changed) = parts_of(handle_fit_rows(s, e, c.1), e)
+    let (status, _, changed) = parts_of(handle_fit(s, e, Rows, c.1), e)
     assert_eq((status, changed, e.version.now), (c.2, false, 0), msg=c.0)
     assert_eq(s.book.sheet("Fit").unwrap().row_info(0), None, msg=c.0)
+  }
+}
+
+///|
+test "POST /api/cols/fit: 列ごとに見積もった一番広い文字の幅にし、文字の無い列は変えず、before で元に戻る" {
+  let s = fit_state()
+  let e = Edits::new()
+  let f = s.book.sheet("Fit").unwrap()
+  f.set_column_width(2, 2, Some(30.0)).unwrap()
+  let (status, reply, changed) = parts_of(
+    handle_fit(s, e, Cols, "{\"sheet\":\"Fit\",\"at\":0,\"count\":3}"),
+    e,
+  )
+  assert_eq((status, changed, e.version.now), (200, true, 1))
+  // A 列の一番広い段は「折り返さない」（全角 6 字の 66 ピクセルに余白 5 で 71 ピクセル）、B 列は「一」（11 と 5 で 16 ピクセル）。
+  // C 列は文字が無いので変えない
+  assert_eq([0, 1, 2].map(c => f.column_width(c)), [
+    Some(9.4296875),
+    Some(1.57421875),
+    Some(30.0),
+  ])
+  let undo = Json::object({
+    "sheet": Json::string("Fit"),
+    "widths": get(reply, "before"),
+  })
+  let (_, _, changed) = parts_of(handle_size(s, e, Cols, undo.stringify()), e)
+  assert_true(changed)
+  assert_eq([0, 1, 2].map(c => f.column_width(c)), [None, None, Some(30.0)])
+}
+
+///|
+test "POST /api/cols/fit: 列の範囲を列の数で確かめ、シートの外の列は断る" {
+  // (説明, 本文, 状態)。行の口なら通る 16,384 列めは、列の口では外
+  let cases : Array[(String, String, Int32)] = [
+    ("最後の列", "{\"sheet\":\"Fit\",\"at\":16383}", 200),
+    ("最後の列の次", "{\"sheet\":\"Fit\",\"at\":16384}", 400),
+  ]
+  for c in cases {
+    let s = fit_state()
+    let e = Edits::new()
+    let (status, _, _) = parts_of(handle_fit(s, e, Cols, c.1), e)
+    assert_eq(status, c.2, msg=c.0)
   }
 }

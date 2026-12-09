@@ -234,3 +234,72 @@ test "fit_row_spans: 行ごとに、その行のセルの一番多い描く行�
     (3, 1, None, Some(None), false),
   ])
 }
+
+///|
+test "fit_col_width: 一番広い文字に左右の余白を足した幅。文字が無ければ変えない" {
+  // (一番広い文字の幅, 期待する列のピクセル。None は送らない)
+  let cases : Array[(Double, Double?)] = [
+    (0.0, None),
+    (198.0, Some(203.0)),
+    (197.2, Some(203.0)),
+    (3.0, Some(@view.min_col_px)),
+    (5000.0, Some(@view.col_px(255.0))),
+  ]
+  for c in cases {
+    assert_eq(@view.fit_col_width(c.0).map(@view.col_px), c.1, msg="\{c.0}")
+  }
+}
+
+///|
+test "fit_col_spans: 文字の無い列を除き、列ごとに 1 つの範囲にする" {
+  let spans = @view.fit_col_spans([(1, 50.0), (2, 0.0), (4, 10.0)])
+  assert_eq(spans.map(s => (s.at, s.count, s.to.size, s.to.expect, s.to.fit)), [
+    (1, 1, @view.fit_col_width(50.0), None, false),
+    (4, 1, @view.fit_col_width(10.0), None, false),
+  ])
+  assert_eq(@view.fit_col_spans([(0, 0.0)]), [])
+}
+
+///|
+test "text_px: 改行で分けた段のうち、一番広い段の幅" {
+  let m = (t : String) => t.length().to_double() * 10.0
+  // (説明, 文字, 期待)
+  let cases : Array[(String, String, Double)] = [
+    ("1 段", "abc", 30.0),
+    ("広い段は 2 段め", "ab\ncdef\ng", 40.0),
+    ("空の文字", "", 0.0),
+  ]
+  for c in cases {
+    assert_eq(@view.text_px(c.1, m), c.2, msg=c.0)
+  }
+}
+
+///|
+test "fit_cols: 列ごとに、隠した行と結合の中を除いたセルの一番広い段で幅を決め、隠した列と文字の無い列は変えない" {
+  let wb = @core.Workbook::new()
+  wb.styles.cell_formats.push(@core.CellFormat::new(wrap=true)) // 1
+  let d = @core.SheetDraft::new("S")
+  let at = (a : String) => @core.CellRef::parse(a).unwrap()
+  d.set(at("A1"), @core.Cell::new(Text("abc"))).unwrap()
+  d.set(at("A2"), @core.Cell::new(Text("ab\nabcdefgh"), style=1)).unwrap()
+  // 隠した行と結合の中は測らない
+  d.set(at("A3"), @core.Cell::new(Text("abcdefghijklmnopqrstuvwxyz"))).unwrap()
+  d.set(at("A4"), @core.Cell::new(Text("abcdefghijklmnopqrstuvwxyz"))).unwrap()
+  d.set(at("B1"), @core.Cell::new(Number(12.0))).unwrap()
+  // 広いセルの後ろの狭いセルで、一番広い幅を狭めない
+  d.set(at("A5"), @core.Cell::new(Text("a"))).unwrap()
+  d.set(at("D1"), @core.Cell::new(Text("隠した列"))).unwrap()
+  d.set_row_hidden(2, 2, true).unwrap()
+  d.add_merge(@core.Range::parse("A4:B4").unwrap()).unwrap()
+  d.set_column_hidden(3, 3, true).unwrap()
+  let s = d.sheet()
+  let _ = wb.add_sheet(d)
+  // 1 文字 10 ピクセル
+  let m = (t : String) => t.length().to_double() * 10.0
+  let spans = @view.fit_cols(wb, s, 0, 4, m)
+  // A は 8 文字の 80 ピクセル、B は 2 文字の 20 ピクセル。C は文字が無く、D は隠した列
+  assert_eq(spans.map(s => (s.at, s.to.size)), [
+    (0, @view.fit_col_width(80.0)),
+    (1, @view.fit_col_width(20.0)),
+  ])
+}

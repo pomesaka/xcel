@@ -68,8 +68,8 @@ pub(all) enum Route {
   Merge(MergeOp)
   Rules(RuleOp)
   Size(@core.Axis)
-  /// 行の高さを中身に合わせる（POST /api/rows/fit）
-  FitRows
+  /// 行の高さか列の幅を中身に合わせる（POST /api/rows/fit と /api/cols/fit）
+  Fit(@core.Axis)
   Hidden(@core.Axis)
   Lines(@core.Axis, LineOp)
   ShiftCells(LineOp)
@@ -114,7 +114,8 @@ pub let routes : ReadOnlyArray[Route] = [
   Rules(Cf),
   Size(Rows),
   Size(Cols),
-  FitRows,
+  Fit(Rows),
+  Fit(Cols),
   Hidden(Rows),
   Hidden(Cols),
   Lines(Rows, Insert),
@@ -167,7 +168,8 @@ pub fn Route::path(self : Route) -> String {
     Rules(Cf) => "/api/cf"
     Size(Rows) => "/api/rows/height"
     Size(Cols) => "/api/cols/width"
-    FitRows => "/api/rows/fit"
+    Fit(Rows) => "/api/rows/fit"
+    Fit(Cols) => "/api/cols/fit"
     Hidden(Rows) => "/api/rows/hidden"
     Hidden(Cols) => "/api/cols/hidden"
     Lines(axis, op) => "/api/\{axis_name(axis)}/\{op.name()}"
@@ -214,7 +216,7 @@ pub fn Route::verb(self : Route) -> Method {
     | Merge(_)
     | Rules(_)
     | Size(_)
-    | FitRows
+    | Fit(_)
     | Hidden(_)
     | Lines(_)
     | ShiftCells(_)

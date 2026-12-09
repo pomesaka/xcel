@@ -53,7 +53,8 @@ fn spelled(r : @view.Route) -> String {
     Rules(Cf) => "Post /api/cf"
     Size(Rows) => "Post /api/rows/height"
     Size(Cols) => "Post /api/cols/width"
-    FitRows => "Post /api/rows/fit"
+    Fit(Rows) => "Post /api/rows/fit"
+    Fit(Cols) => "Post /api/cols/fit"
     Hidden(Rows) => "Post /api/rows/hidden"
     Hidden(Cols) => "Post /api/cols/hidden"
     Lines(Rows, Insert) => "Post /api/rows/insert"
@@ -74,7 +75,7 @@ fn spelled(r : @view.Route) -> String {
 
 ///|
 /// spelled の腕の数。
-let spelled_arms = 47
+let spelled_arms = 48
 
 ///|
 test "Route::path と verb は、これまでの口の綴りを変えず、routes はどの口も持つ" {

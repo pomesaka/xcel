@@ -177,8 +177,8 @@ let commands : Array[CommandSpec] = [
   },
   {
     name: "col-width",
-    usage: "xcel col-width <book> [--sheet S] <列>[:<列>] <幅|default>",
-    summary: "動いている xcel-serve を通して、列の幅（文字の幅、255 まで）を変える。default でシートの既定の幅に戻す",
+    usage: "xcel col-width <book> [--sheet S] <列>[:<列>] <幅|default|fit>",
+    summary: "動いている xcel-serve を通して、列の幅（文字の幅、255 まで）を変える。default でシートの既定の幅に戻し、fit で中身に合わせる",
     kind: ThroughServer,
   },
   {

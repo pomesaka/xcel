@@ -319,10 +319,76 @@ pub fn fit_rows(
 }
 
 ///|
-/// POST /api/rows/fit の本文。`{"sheet", "at": 0 から数えた行, "count"?: 数（既定 1）, "base"?: 読んだ版}`。
-/// サーバーが行の文字を estimate_px で見積もり、fit_rows の範囲を POST /api/rows/height と同じ決まりで書く。
+/// sheet の列 at から count 列を中身に合わせる範囲。列ごとに、測るセル（TextLayout::of）の表示の文字の一番広い行（text_px）に
+/// 左右の余白を足した幅（fit_col_width）にする。隠した列と、文字の無い列は入れない（幅を変えない）。
+/// 折り返すセルも、段（改行で分けたもの）の幅で測る（画面の「幅を中身に合わせる」と同じ）。
+pub fn fit_cols(
+  book : @core.Workbook,
+  sheet : @core.Sheet,
+  at : Int32,
+  count : Int32,
+  measure : (String) -> Double,
+) -> Array[SizeSpan] {
+  let within : @core.Range = {
+    start: { row: 0, col: at, },
+    end: { row: @core.MAX_ROWS - 1, col: at + count - 1, },
+  }
+  let widest : Map[Int32, Double] = Map([])
+  for c in TextLayout::of(book, sheet, within~).cells {
+    let w = text_px(c.text, measure)
+    if w > widest.get(c.at.col).unwrap_or(0.0) {
+      widest[c.at.col] = w
+    }
+  }
+  // 隠した列のセルは TextLayout::of が除くので、隠した列は文字の無い列と同じく入らない
+  fit_col_spans(
+    Array::makei(count, k => (at + k, widest.get(at + k).unwrap_or(0.0))),
+  )
+}
+
+///|
+/// 文字を描いた幅。改行で分けた段のうち、一番広い段の幅（measure）。
+pub fn text_px(text : String, measure : (String) -> Double) -> Double {
+  let mut w = 0.0
+  for para in text.split("\n") {
+    w = @cmp.maximum(w, measure(para.to_owned()))
+  }
+  w
+}
+
+///|
+/// 列の幅を縮められる最小の大きさ（CSS ピクセル）。画面のドラッグと「幅を中身に合わせる」が使う。
+pub let min_col_px : Double = 12.0
+
+///|
+/// 文字の幅の最大 widest（CSS ピクセル）が収まる、サーバーに送る列の幅。描くときと同じ左右の余白を足すので、
+/// 数も # にならない。文字が無ければ（widest が 0）None で、幅を変えない。
+pub fn fit_col_width(widest : Double) -> Double? {
+  if widest <= 0.0 {
+    return None
+  }
+  Some(
+    col_width_of_px(@cmp.maximum(min_col_px, (widest + 2.0 * cell_pad).ceil())),
+  )
+}
+
+///|
+/// 列ごとの一番広い文字の幅（列, CSS ピクセル）から、送る範囲。文字の無い列（幅 0）は入れない。
+pub fn fit_col_spans(widest : Array[(Int32, Double)]) -> Array[SizeSpan] {
+  widest.filter_map(w => {
+    fit_col_width(w.1).map(px => {
+      at: w.0,
+      count: 1,
+      to: { size: Some(px), expect: None, fit: false, },
+    })
+  })
+}
+
+///|
+/// POST /api/rows/fit と /api/cols/fit の本文。`{"sheet", "at": 0 から数えた行か列, "count"?: 数（既定 1）, "base"?: 読んだ版}`。
+/// サーバーが文字を estimate_px で見積もり、fit_rows か fit_cols の範囲を POST /api/rows/height と /api/cols/width と同じ決まりで書く。
 #derive(Eq, Debug)
-pub(all) struct FitRowsBody {
+pub(all) struct FitBody {
   sheet : String
   at : Int32
   count : Int32
@@ -330,8 +396,8 @@ pub(all) struct FitRowsBody {
 }
 
 ///|
-pub fn parse_fit_rows_body(j : Json) -> Result[FitRowsBody, String] {
-  match parse_line_span(j, Rows) {
+pub fn parse_fit_body(j : Json, axis : @core.Axis) -> Result[FitBody, String] {
+  match parse_line_span(j, axis) {
     Ok((_, s)) =>
       Ok({ sheet: s.sheet, at: s.at, count: s.count, base: s.base, })
     Err(m) => Err(m)
@@ -339,7 +405,7 @@ pub fn parse_fit_rows_body(j : Json) -> Result[FitRowsBody, String] {
 }
 
 ///|
-pub fn FitRowsBody::to_json(self : FitRowsBody) -> Json {
+pub fn FitBody::to_json(self : FitBody) -> Json {
   let o : Map[String, Json] = {
     "sheet": Json::string(self.sheet),
     "at": Json::number(self.at.to_double()),

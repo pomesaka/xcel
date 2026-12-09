@@ -106,6 +106,12 @@ pub fn find_cells(@core.Workbook, @core.Sheet, FindQuery, (@core.CellRef) -> Boo
 
 pub fn first_row_with_value(@core.Workbook, @core.Sheet, @core.Range) -> Int32?
 
+pub fn fit_col_spans(Array[(Int32, Double)]) -> Array[SizeSpan]
+
+pub fn fit_col_width(Double) -> Double?
+
+pub fn fit_cols(@core.Workbook, @core.Sheet, Int32, Int32, (String) -> Double) -> Array[SizeSpan]
+
 pub fn fit_row_lines(Array[(String, Bool, Double, (String) -> Double)]) -> Int32
 
 pub fn fit_row_span(Int32, Int32, Double?) -> SizeSpan
@@ -162,6 +168,8 @@ pub fn locate_by_key(@core.Workbook, @core.Sheet, key~ : String, value~ : String
 
 pub fn merge_op_name(MergeOp) -> String
 
+pub let min_col_px : Double
+
 pub fn note_json(@core.Note) -> @json.Json
 
 pub fn notes_json(@core.Sheet, range? : @core.Range) -> @json.Json
@@ -186,7 +194,7 @@ pub fn parse_filter(@json.Json, @core.AutoFilter?, allow_kept~ : Bool) -> Result
 
 pub fn parse_find_query((String) -> String?) -> Result[FindQuery, String]
 
-pub fn parse_fit_rows_body(@json.Json) -> Result[FitRowsBody, String]
+pub fn parse_fit_body(@json.Json, @core.Axis) -> Result[FitBody, String]
 
 pub fn parse_format_body(@json.Json) -> Result[FormatBody, String]
 
@@ -283,6 +291,8 @@ pub fn suggestions(@core.Workbook, CheckOptions) -> Suggestions
 pub fn table(@core.Workbook, @core.Sheet, header? : HeaderRows, range? : @core.Range, key? : String) -> Result[Table, ViewError]
 
 pub fn text_parts(String, String, Array[String], @core.Range?) -> Array[TextPart]
+
+pub fn text_px(String, (String) -> Double) -> Double
 
 pub fn text_table(@core.Workbook, @core.Sheet, header? : HeaderRows, range? : @core.Range, key? : String) -> Result[TextTable, ViewError]
 
@@ -593,13 +603,13 @@ pub fn FindQuery::replace(Self, String, String) -> String?
 pub fn FindQuery::to_params(Self) -> Array[(String, String)]
 
 #derive(Eq, @debug.Debug)
-pub(all) struct FitRowsBody {
+pub(all) struct FitBody {
   sheet : String
   at : Int32
   count : Int32
   base : Int32?
 }
-pub fn FitRowsBody::to_json(Self) -> @json.Json
+pub fn FitBody::to_json(Self) -> @json.Json
 
 #derive(Eq, @debug.Debug)
 pub(all) enum Fixability {
@@ -971,7 +981,7 @@ pub(all) enum Route {
   Merge(MergeOp)
   Rules(RuleOp)
   Size(@core.Axis)
-  FitRows
+  Fit(@core.Axis)
   Hidden(@core.Axis)
   Lines(@core.Axis, LineOp)
   ShiftCells(LineOp)
