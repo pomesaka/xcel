@@ -622,6 +622,8 @@ test "フィルターの 1 歩: 返事の before に sheet を足して戻し、
       "filter": null,
       "rows": [{ "at": 2, "count": 1, "hidden": false }],
     },
+    "changed": 0,
+    "circular": null,
   }
   let step = step_of_reply(FilterApi, reply).unwrap()
   assert_eq(step.api().route(), AutoFilter)
@@ -636,6 +638,8 @@ test "フィルターの 1 歩: 返事の before に sheet を足して戻し、
     "filter": null,
     "rows": [],
     "before": { "filter": null, "rows": [] },
+    "changed": 0,
+    "circular": null,
   }
   assert_true(step_of_reply(FilterApi, same) is None)
 }

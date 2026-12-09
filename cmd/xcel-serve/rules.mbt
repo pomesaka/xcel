@@ -1,8 +1,7 @@
 ///|
 /// POST /api/validations と /api/cf。本文の形は @view.parse_rule_body、規則の形は @view.parse_validation と
 /// @view.parse_cf_rule（読む形の xcel validations、xcel cf --rules と同じ）。変えたら Outcome::Changed を返し、event: rules で流す。
-/// 返事は `{"version", "sheet", "kind": "validation"|"cf", "op": "add"|"replace"|"delete", "before"?: 前の規則, "rule"?: 書いた規則}`。
-/// before は置き換えか消した規則の読む形で、エージェントが元に戻すときの手がかり（規則の変更は xcel changes に入らない）。
+/// 返事の形は @view.RuleReply。
 /// 規則は値を変えないので計算し直さない。今と同じ中身への置き換えは、版を上げず流さない。断るとき（4xx）は何も変えない。
 /// シートの拡張に x14 の規則があれば断る（範囲の重なりと priority を、見えない規則と比べられないため）。
 /// 本文の expect が、指した番号の今の規則と違えば 409（rule_changed）。
@@ -40,20 +39,26 @@ fn handle_rules(
   }
   match result {
     Err(r) => Err(r)
-    Ok((reply, changed)) => {
+    Ok((change, changed)) => {
       let bumped = edits.version.bump_if(fresh, changed)
-      reply["version"] = Json::number(edits.version.now.to_double())
-      reply["sheet"] = Json::string(sheet.name())
-      reply["kind"] = Json::string(
-        match op {
-          Validation => "validation"
-          Cf => "cf"
-        },
-      )
-      reply["op"] = Json::string(req.action.name())
-      Ok(Outcome::of(Json::object(reply), bumped))
+      let reply : @view.RuleReply = {
+        version: edits.version.now,
+        sheet: sheet.name(),
+        kind: op,
+        action: req.action.name(),
+        before: change.before,
+        rule: change.rule,
+      }
+      Ok(Outcome::of(reply.to_json(), bumped))
     }
   }
+}
+
+///|
+/// 規則の書き込みで、返事に載せる前の規則と書いた規則（読む形）。
+priv struct RuleChange {
+  mut before : Json?
+  mut rule : Json?
 }
 
 ///|
@@ -100,7 +105,7 @@ fn apply_validation(
   sheet : @core.Sheet,
   action : @view.RuleAction,
   expect : Json?,
-) -> Result[(Map[String, Json], Bool), Refused] {
+) -> Result[(RuleChange, Bool), Refused] {
   let ev = () => state.calc.validation_evaluator(sheet.name())
   let find = (i : Int32) => {
     match sheet.validations().get(i) {
@@ -112,20 +117,20 @@ fn apply_validation(
       None => Err(refused(404, "入力規則が無い: index \{i}"))
     }
   }
-  let reply : Map[String, Json] = Map([])
+  let change = RuleChange::{ before: None, rule: None, }
   let (at, j) = match action {
     Add(j) => (None, j)
     Replace(i, j) => (Some(i), j)
     Delete(i) => {
       // 選択肢を展開するので、消す前に読む形にする
       match find(i) {
-        Ok(v) => reply["before"] = @view.validation_json(v, i, ev=ev())
+        Ok(v) => change.before = Some(@view.validation_json(v, i, ev=ev()))
         Err(r) => return Err(r)
       }
       if sheet.remove_validation(i) is Err(e) {
         return Err(refused_of_model(e))
       }
-      return Ok((reply, true))
+      return Ok((change, true))
     }
   }
   let before = match at {
@@ -149,10 +154,10 @@ fn apply_validation(
   }
   let v = { ..parsed, kind, }
   if before is Some(b) {
-    reply["before"] = @view.validation_json(b, at.unwrap(), ev=ev())
+    change.before = Some(@view.validation_json(b, at.unwrap(), ev=ev()))
     if b == v {
-      reply["rule"] = reply["before"]
-      return Ok((reply, false))
+      change.rule = change.before
+      return Ok((change, false))
     }
   }
   match sheet.put_validation(at, v) {
@@ -160,8 +165,8 @@ fn apply_validation(
     Err(e) => return Err(refused_of_model(e))
   }
   let index = at.unwrap_or(sheet.validations().length() - 1)
-  reply["rule"] = @view.validation_json(v, index, ev=ev())
-  Ok((reply, true))
+  change.rule = Some(@view.validation_json(v, index, ev=ev()))
+  Ok((change, true))
 }
 
 ///|
@@ -170,7 +175,7 @@ fn apply_cf(
   sheet : @core.Sheet,
   action : @view.RuleAction,
   expect : Json?,
-) -> Result[(Map[String, Json], Bool), Refused] {
+) -> Result[(RuleChange, Bool), Refused] {
   // priority で規則を 1 つに決められないと、before と置き換える規則が食い違う
   if sheet.duplicate_cf_priorities() is [p, ..] {
     return Err(
@@ -194,7 +199,7 @@ fn apply_cf(
         Err(refused(404, "条件付き書式の規則が無い: priority \{p}"))
     }
   }
-  let reply : Map[String, Json] = Map([])
+  let change = RuleChange::{ before: None, rule: None, }
   let (at, j) = match action {
     Add(j) => (None, j)
     Replace(p, j) => (Some(p), j)
@@ -206,8 +211,8 @@ fn apply_cf(
         Ok(e) => e
         Err(e) => return Err(refused_of_model(e))
       }
-      reply["before"] = @view.cf_rule_json(e, styles)
-      return Ok((reply, true))
+      change.before = Some(@view.cf_rule_json(e, styles))
+      return Ok((change, true))
     }
   }
   let before = match at {
@@ -286,10 +291,10 @@ fn apply_cf(
     rule: { kind, priority, stop_if_true: spec.stop_if_true, dxf, },
   }
   if before is Some(b) {
-    reply["before"] = @view.cf_rule_json(b, styles)
+    change.before = Some(@view.cf_rule_json(b, styles))
     if b == entry {
-      reply["rule"] = reply["before"]
-      return Ok((reply, false))
+      change.rule = change.before
+      return Ok((change, false))
     }
   }
   match sheet.put_cf_rule(at, entry) {
@@ -299,8 +304,8 @@ fn apply_cf(
   if spec.format is New(d) {
     styles.with_dxf(d, reuse_from~) |> ignore
   }
-  reply["rule"] = @view.cf_rule_json(entry, styles)
-  Ok((reply, true))
+  change.rule = Some(@view.cf_rule_json(entry, styles))
+  Ok((change, true))
 }
 
 ///|

@@ -180,7 +180,7 @@ fn reload_tabs(app : App, after~ : (App) -> Unit = _ => ()) -> Unit {
 /// 元に戻すの列のシートの名前と式を直し、タブを取り直し、今のシートが消えたら隣のシートを開く。
 /// コメントの範囲のシートの名前もサーバーが直すので、読み直す。
 fn on_sheets(app : App, j : Json) -> Unit {
-  let edit = @view.sheet_edit_of_reply(j)
+  let edit = @view.SheetReply::of_json(j).to_option().map(r => r.edit)
   match edit {
     Some(e) => {
       // シートの編集も番地のずれる編集。今と違う並びで作った歩は、送るときに捨てる（History::pop_sendable）

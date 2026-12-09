@@ -381,14 +381,11 @@ fn step_of_reply(api : Api, reply : Json) -> Step? {
       .map(b => Sort(b))
   }
   if api is FilterApi {
-    // 条件も隠れも変わらない送り直しは、戻す歩を積まない
-    guard field(reply, "sheet") is Some(String(sheet)) &&
-      filter_undo_of_reply(reply) is Some(body) &&
-      !(field(body, "filter") == field(reply, "filter") &&
-      field(body, "rows") is Some(Array([]))) else {
+    // 条件も隠れも変わらない送り直しは、戻す歩を積まない。読めない返事は skipped_text が帯に出す
+    guard @view.FilterReply::of_json(reply) is Ok(r) && !r.unchanged() else {
       return None
     }
-    return Some(Filter(sheet~, body~))
+    return Some(Filter(sheet=r.sheet, body=r.undo_body()))
   }
   if api is (MoveApi | MoveBackApi) {
     // 元と同じ所への移動は何も変えず、undo は null。読めない返事は skipped_text が帯に出す
@@ -541,7 +538,11 @@ fn skipped_text(api : Api, reply : Json) -> String? {
         Err(m) => Some(unread_reply_text(m))
       }
     // フィルターの返事は、書かなかったセルを持たない
-    FilterApi => None
+    FilterApi =>
+      match @view.FilterReply::of_json(reply) {
+        Ok(_) => None
+        Err(m) => Some(unread_reply_text(m))
+      }
   }
 }
 

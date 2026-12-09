@@ -1,7 +1,6 @@
 ///|
 /// POST /api/merge と /api/unmerge。本文の形は @view.parse_merge_body。変えたら Outcome::Changed を返し、event: merge で流す。
-/// 結合の返事は `{"version", "sheet", "merged": "B2:D4", "changed"}`、解除の返事は `{"version", "sheet", "removed": ["B2:D4", ...], "changed"}`。
-/// changed は計算し直して値の変わったセルの数。
+/// 返事の形は @view.MergeReply。
 /// 結合は、既にある結合と重なる、左上のほかのセルに値か式がある、配列数式かこぼれる式の範囲に掛かる、のどれかなら 409 で断る。
 /// Excel は左上のほかの値を消して結合するが、ここでは値を黙って消さないよう断り、消すかは書き手に任せる。
 /// こぼれる式は結合へこぼせないので、結合と解除は Calc::merge と Calc::unmerge を通し、こぼれる式を計算し直す。
@@ -23,42 +22,32 @@ fn handle_merge(
     Err(r) => return Err(r)
   }
   let range = req.range
-  let reply : Map[String, Json] = { "sheet": Json::string(sheet.name()) }
-  let changed = match op {
-    Merge => {
+  let (change, report) : (@view.MergeChange, @calc.Report) = match op {
+    Merge =>
       // 重なりと塞ぐものは Calc::merge が確かめる（@core.Sheet::merge_blocker）
-      let report = match state.calc.merge(sheet.name(), range) {
-        Ok(r) => r
+      match state.calc.merge(sheet.name(), range) {
+        Ok(r) => (Merged(range), r)
         Err(e) => return Err(refused_of_calc(e))
       }
-      reply["merged"] = Json::string(range.to_a1())
-      note_report(state, reply, report)
-      true
-    }
-    Unmerge => {
-      let (report, removed) = match state.calc.unmerge(sheet.name(), range) {
-        Ok(p) => p
+    Unmerge =>
+      match state.calc.unmerge(sheet.name(), range) {
+        Ok((r, removed)) => (Removed(removed), r)
         Err(e) => return Err(refused_of_calc(e))
       }
-      reply["removed"] = Json::array(removed.map(m => Json::string(m.to_a1())))
-      note_report(state, reply, report)
-      !removed.is_empty()
-    }
+  }
+  state.note_stale(report)
+  let changed = match change {
+    Merged(_) => true
+    Removed(list) => !list.is_empty()
   }
   let bumped = edits.version.bump_if(fresh, changed)
-  reply["version"] = Json::number(edits.version.now.to_double())
-  Ok(Outcome::of(Json::object(reply), bumped))
-}
-
-///|
-/// 結合か解除で計算し直した結果を、返事の changed とサーバーの古さの印に写す。
-fn note_report(
-  state : State,
-  reply : Map[String, Json],
-  report : @calc.Report,
-) -> Unit {
-  state.note_stale(report)
-  reply["changed"] = Json::number(report.changed.length().to_double())
+  let reply : @view.MergeReply = {
+    version: edits.version.now,
+    sheet: sheet.name(),
+    change,
+    changed: report.changed.length(),
+  }
+  Ok(Outcome::of(reply.to_json(), bumped))
 }
 
 ///|

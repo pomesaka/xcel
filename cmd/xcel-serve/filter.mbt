@@ -1,8 +1,7 @@
 ///|
 /// POST /api/autofilter。本文の形は @view.parse_autofilter_body。変えたら Outcome::Changed を返し、event: autofilter で流す。
-/// 返事は `{"version", "sheet", "filter": filter | null, "rows": [{"at", "count", "hidden"}], "before": {"filter", "rows"},
-/// "changed": 値の変わったセルの数, "circular"}`。rows は隠れを変えた行の今の隠れ、before.rows はその行の前の隠れ。
-/// 元に戻すは、before を本文（sheet と一緒に）にして送る。条件を当てて行の隠れを作り直す（Calc::set_auto_filter）。
+/// 返事の形は @view.FilterReply。元に戻すは、before を本文（sheet と一緒に）にして送る。
+/// 条件を当てて行の隠れを作り直す（Calc::set_auto_filter）。
 /// 本文の expect が今のフィルターと違えば 409（読んだ後にほかで変わった条件を上書きしない）。
 /// 人の変更の記録（changes）には入れない。断るとき（4xx）は何も変えない。
 fn handle_autofilter(
@@ -50,20 +49,18 @@ fn handle_autofilter(
       None => Json::null()
     }
   }
-  let reply : Json = {
-    "version": Json::number(edits.version.now.to_double()),
-    "sheet": Json::string(sheet.name()),
-    "filter": filter_json(req.filter, false),
-    "rows": @view.rows_json(row_runs(rows.map(p => (p.0, !p.1)))),
-    "before": {
-      // 解釈しない条件の XML も運び、外した後にも送り直して戻せるようにする
-      "filter": filter_json(old, true),
-      "rows": @view.rows_json(row_runs(rows)),
-    },
-    "changed": Json::number(report.changed.length().to_double()),
-    "circular": state.circular_json(),
+  let reply : @view.FilterReply = {
+    version: edits.version.now,
+    sheet: sheet.name(),
+    filter: filter_json(req.filter, false),
+    rows: row_runs(rows.map(p => (p.0, !p.1))),
+    // 解釈しない条件の XML も運び、外した後にも送り直して戻せるようにする
+    before_filter: filter_json(old, true),
+    before_rows: row_runs(rows),
+    changed: report.changed.length(),
+    circular: state.circular_json(),
   }
-  Ok(Outcome::of(reply, bumped))
+  Ok(Outcome::of(reply.to_json(), bumped))
 }
 
 ///|

@@ -88,10 +88,23 @@ pub fn SheetBody::to_json(self : SheetBody) -> Json {
 }
 
 ///|
-/// シートの口の返事と event: sheets の data のうち、当てた編集を表す欄（`op`、`sheet`、名前の変更なら `from`）。
-/// サーバーが返事を組むときと、画面が sheet_edit_of_reply で読み戻すときの形を、ここ 1 か所で決める。
-pub fn sheet_edit_fields(edit : @core.SheetEdit) -> Map[String, Json] {
-  match edit {
+/// POST /api/sheets/* の返事と event: sheets の data。サーバーは to_json で書き、画面は of_json で読む。
+/// `{"version", "op": "add"|"rename"|"delete", "sheet": 足したか名前を変えた後か消したシートの名前, "from"?: 変える前の名前,
+/// "sheets": [今のシートの名前], "changed": 値の変わったセルの数, "comments_removed": [id], "same_rows"?}`。
+/// same_rows は版を上げたときだけ書く（同じ綴りへの名前の変更は版を上げない）。
+#derive(Eq, Debug)
+pub(all) struct SheetReply {
+  version : Int32
+  edit : @core.SheetEdit
+  sheets : Array[String]
+  changed : Int32
+  comments_removed : Array[String]
+  layout : RowsLayout?
+}
+
+///|
+pub fn SheetReply::to_json(self : SheetReply) -> Json {
+  let o : Map[String, Json] = match self.edit {
     Add(name~) =>
       {
         "op": Json::string(sheet_op_name(AddSheet)),
@@ -109,13 +122,25 @@ pub fn sheet_edit_fields(edit : @core.SheetEdit) -> Map[String, Json] {
         "sheet": Json::string(name),
       }
   }
+  o["version"] = Json::number(self.version.to_double())
+  o["sheets"] = Json::array(self.sheets.map(s => Json::string(s)))
+  o["changed"] = Json::number(self.changed.to_double())
+  o["comments_removed"] = Json::array(
+    self.comments_removed.map(id => Json::string(id)),
+  )
+  if self.layout is Some(l) {
+    l.put_same(o)
+  }
+  Json::object(o)
 }
 
 ///|
-/// sheet_edit_fields の逆。返事か event: sheets の data から、当てた編集を読む。読めなければ None。
-pub fn sheet_edit_of_reply(j : Json) -> @core.SheetEdit? {
-  guard j is Object(o) && o.get("sheet") is Some(String(sheet)) else {
-    return None
+pub fn SheetReply::of_json(j : Json) -> Result[SheetReply, String] {
+  guard j is Object(o) else {
+    return Err("返事がオブジェクトでない")
+  }
+  guard o.get("sheet") is Some(String(sheet)) else {
+    return Err("sheet が無い")
   }
   let op = match o.get("op") {
     Some(String(name)) =>
@@ -124,10 +149,28 @@ pub fn sheet_edit_of_reply(j : Json) -> @core.SheetEdit? {
       .find_first(op => sheet_op_name(op) == name)
     _ => None
   }
-  match (op, o.get("from")) {
-    (Some(AddSheet), _) => Some(Add(name=sheet))
-    (Some(RenameSheet), Some(String(from))) => Some(Rename(from~, to=sheet))
-    (Some(DeleteSheet), _) => Some(Delete(name=sheet))
-    _ => None
+  let edit : @core.SheetEdit = match (op, o.get("from")) {
+    (Some(AddSheet), _) => Add(name=sheet)
+    (Some(RenameSheet), Some(String(from))) => Rename(from~, to=sheet)
+    (Some(DeleteSheet), _) => Delete(name=sheet)
+    _ => return Err("op と from を読めない")
   }
+  let version = match reply_int(o, "version") {
+    Ok(v) => v
+    Err(m) => return Err(m)
+  }
+  let changed = match reply_int(o, "changed") {
+    Ok(v) => v
+    Err(m) => return Err(m)
+  }
+  let sheets = match list_of(o, "sheets", id_of_json("sheets")) {
+    Ok(l) => l
+    Err(m) => return Err(m)
+  }
+  let comments_removed = match
+    list_of(o, "comments_removed", id_of_json("comments_removed")) {
+    Ok(l) => l
+    Err(m) => return Err(m)
+  }
+  Ok({ version, edit, sheets, changed, comments_removed, layout: layout_of(j), })
 }

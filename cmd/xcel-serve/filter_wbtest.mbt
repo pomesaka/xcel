@@ -36,6 +36,8 @@ test "POST /api/autofilter: 条件を当てて行を隠し、before を送り直
     e,
   )
   assert_eq((status, changed, e.version.now), (200, true, 1))
+  // 画面が読む型（@view.FilterReply）で、同じ JSON に読み戻せる
+  assert_eq(@view.FilterReply::of_json(reply).map(r => r.to_json()), Ok(reply))
   assert_eq(get(reply, "filter").stringify(), filter)
   assert_eq(get(reply, "rows"), [
     { "at": 1, "count": 1, "hidden": true },

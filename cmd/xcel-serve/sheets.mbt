@@ -1,8 +1,7 @@
 ///|
 /// POST /api/sheets/add、/api/sheets/rename、/api/sheets/delete。本文の形は @view.parse_sheet_body。
 /// 変えたら Outcome::Changed を返し、event: sheets で流す。
-/// 返事は `{"version", "op": "add"|"rename"|"delete", "sheet": 足したか名前を変えた後か消したシートの名前, "from"?: 変える前の名前,
-/// "sheets": [今のシートの名前], "changed": 値の変わったセルの数, "comments_removed": [消したシートにあった解決済みのコメントの id]}`。
+/// 返事の形は @view.SheetReply（comments_removed は消したシートにあった解決済みのコメントの id）。
 /// 編集は Calc::apply で当て、計算した値と循環の印は名前の変更に合わせて残す。計算し直すのは、削除で #REF! になった式と、
 /// 消したシートを読んでいた式（3D 参照と名前の定義を通すものも）と、その下流だけ。名前の変更と追加は計算しない。
 /// INDIRECT のように文字でシートを指す式を計算し直さないことは、src/calc/edits.mbt の Recalc の FIXME にある。
@@ -84,28 +83,28 @@ fn apply_sheet(
   let bumped = edits.version.bump(fresh)
   let version = bumped.version
   edits.shifted(version, Shifting::of(Sheet(edit), restoring=false))
-  // op、sheet、from は画面が @view.sheet_edit_of_reply で読み戻すので、同じ所で組む
-  let reply = @view.sheet_edit_fields(edit)
-  reply["version"] = Json::number(version.to_double())
-  reply["sheets"] = Json::array(book.sheets().map(s => Json::string(s.name())))
-  reply["changed"] = Json::number(changed.to_double())
-  reply["comments_removed"] = Json::array(removed.map(id => Json::string(id)))
-  edits.layout.put_same(reply)
-  Ok(Changed(bumped, Json::object(reply)))
+  let reply : @view.SheetReply = {
+    version,
+    edit,
+    sheets: book.sheets().map(s => s.name()),
+    changed,
+    comments_removed: removed,
+    layout: Some(edits.layout),
+  }
+  Ok(Changed(bumped, reply.to_json()))
 }
 
 ///|
 /// 同じ綴りへの名前の変更の返事。版を上げず、流さない。
 fn unchanged_reply(edits : Edits, book : @core.Workbook, name : String) -> Json {
-  {
-    "version": Json::number(edits.version.now.to_double()),
-    "op": Json::string(@view.sheet_op_name(RenameSheet)),
-    "sheet": Json::string(name),
-    "from": Json::string(name),
-    "sheets": Json::array(book.sheets().map(s => Json::string(s.name()))),
-    "changed": Json::number(0),
-    "comments_removed": Json::array([]),
-  }
+  @view.SheetReply::{
+    version: edits.version.now,
+    edit: Rename(from=name, to=name),
+    sheets: book.sheets().map(s => s.name()),
+    changed: 0,
+    comments_removed: [],
+    layout: None,
+  }.to_json()
 }
 
 ///|

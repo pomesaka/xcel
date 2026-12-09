@@ -21,6 +21,8 @@ test "POST /api/merge と /api/unmerge: 結合して版を 1 上げ、解除は�
     e,
   )
   assert_eq((status, changed, e.version.now), (200, true, 3))
+  // 画面が読む型（@view.MergeReply）で、同じ JSON に読み戻せる
+  assert_eq(@view.MergeReply::of_json(reply).map(r => r.to_json()), Ok(reply))
   assert_eq(get(reply, "removed"), ["A3:B4", "A1:A2"])
   assert_eq(z.merges(), [])
   // 何も外れなければ版は上がらず、流さない
