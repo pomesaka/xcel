@@ -502,6 +502,7 @@ fn move_of_cut(
 fn clip_after_event(clip : Clip?, kind : @view.ChangeKind) -> Clip? {
   match kind {
     Lines | Move | Sheets | Sort => None
-    CellValues | Format | Size | Merge | Rules | Hidden | AutoFilter => clip
+    CellValues | Format | Fix | Size | Merge | Rules | Hidden | AutoFilter =>
+      clip
   }
 }

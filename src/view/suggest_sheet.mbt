@@ -479,10 +479,15 @@ let grid_ratio : Double = 0.9
 ///|
 /// heavy-borders。太い線の辺のあるセル（書式だけのセルも）と、値のあるセルの多くが 4 辺とも線の格子なら、その値の
 /// あるセル。辺は、隣のセルの向かいの辺も数える（Excel は境の線を片方のセルにだけ書くことがある）。
-fn heavy_border_cells(
-  book : @core.Workbook,
-  sheet : @core.Sheet,
-) -> Array[@core.CellRef] {
+priv struct BorderHits {
+  /// 太い辺を持つセル（値の有無を問わない）
+  heavy : Array[@core.CellRef]
+  /// 格子と見たときの、4 辺とも線のある値のセル。格子でなければ空
+  grid : Array[@core.CellRef]
+}
+
+///|
+fn border_hits(book : @core.Workbook, sheet : @core.Sheet) -> BorderHits {
   let border_at = (at : @core.CellRef) => {
     match sheet.get(at) {
       Some(c) => look_of(book.styles, c.style).border
@@ -515,13 +520,27 @@ fn heavy_border_cells(
     side(b.top, { row: at.row - 1, col: at.col, }, o => o.bottom) &&
     side(b.bottom, { row: at.row + 1, col: at.col, }, o => o.top)
   })
-  if content.length() >= grid_min_cells &&
+  let grid = if content.length() >= grid_min_cells &&
     boxed.length().to_double() >= grid_ratio * content.length().to_double() {
-    let seen = @hashset.HashSet::from_array(hits)
-    for at in boxed {
-      if !seen.contains(at) {
-        hits.push(at)
-      }
+    boxed
+  } else {
+    []
+  }
+  { heavy: hits, grid, }
+}
+
+///|
+/// heavy-borders の当たるセル（太い辺のセルと格子のセル。重なりは 1 つ）を番地の順に。
+fn heavy_border_cells(
+  book : @core.Workbook,
+  sheet : @core.Sheet,
+) -> Array[@core.CellRef] {
+  let { heavy, grid, } = border_hits(book, sheet)
+  let seen = @hashset.HashSet::from_array(heavy)
+  let hits = heavy.copy()
+  for at in grid {
+    if !seen.contains(at) {
+      hits.push(at)
     }
   }
   hits.sort()

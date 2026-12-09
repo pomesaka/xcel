@@ -120,6 +120,8 @@ pub fn fit_row_spans(TextLayout, Array[Int32], (Int32) -> Double?, (String) -> D
 
 pub fn fit_rows(@core.Workbook, @core.Sheet, Int32, Int32, (String) -> Double) -> Array[SizeSpan]
 
+pub fn fix_edits(@core.Workbook, Array[CheckRule], sheet? : String, range? : @core.Range) -> Result[FixPlan, String]
+
 pub let font_px : Double
 
 pub fn formula_refs(String) -> Array[FormulaRef]
@@ -195,6 +197,8 @@ pub fn parse_filter(@json.Json, @core.AutoFilter?, allow_kept~ : Bool) -> Result
 pub fn parse_find_query((String) -> String?) -> Result[FindQuery, String]
 
 pub fn parse_fit_body(@json.Json, @core.Axis) -> Result[FitBody, String]
+
+pub fn parse_fix_body(@json.Json) -> Result[FixBody, String]
 
 pub fn parse_format_body(@json.Json) -> Result[FormatBody, String]
 
@@ -461,6 +465,7 @@ pub(all) enum ChangeKind {
   Hidden
   AutoFilter
   Sort
+  Fix
 }
 pub fn ChangeKind::event_name(Self) -> String
 
@@ -628,6 +633,38 @@ pub(all) struct FitBody {
   base : Int32?
 }
 pub fn FitBody::to_json(Self) -> @json.Json
+
+#derive(Eq, @debug.Debug)
+pub(all) struct FixBody {
+  sheet : String?
+  rules : Array[CheckRule]
+  range : @core.Range?
+  dry_run : Bool
+  base : Int32?
+}
+pub fn FixBody::to_json(Self) -> @json.Json
+
+#derive(Eq, @debug.Debug)
+pub(all) enum FixEdit {
+  Format(sheet~ : String, at~ : @core.CellRef, patch~ : @core.FormatPatch, border~ : @core.BorderPatch?)
+  Value(sheet~ : String, write~ : CellWrite)
+}
+pub fn FixEdit::to_json(Self, Array[CheckRule]) -> @json.Json
+
+#derive(Eq, @debug.Debug)
+pub(all) struct FixPlan {
+  edits : Array[(Array[CheckRule], FixEdit)]
+  skipped : Array[FixSkip]
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct FixSkip {
+  rule : CheckRule
+  sheet : String
+  at : @core.CellRef
+  why : String
+}
+pub fn FixSkip::to_json(Self) -> @json.Json
 
 #derive(Eq, @debug.Debug)
 pub(all) enum Fixability {
@@ -1013,6 +1050,7 @@ pub(all) enum Route {
   Save
   Set
   Format
+  Fix
   Move
   Sort
   AutoFilter

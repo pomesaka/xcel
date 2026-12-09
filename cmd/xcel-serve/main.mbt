@@ -402,6 +402,16 @@ async fn main {
           writer,
         )
         |> ignore
+      Fix =>
+        route_write(
+          state,
+          edits,
+          conn,
+          Fix,
+          body => handle_fix(state, edits, body, writer~),
+          writer,
+        )
+        |> ignore
       Lines(axis, op) =>
         route_edit(
           state,

@@ -1848,8 +1848,14 @@ fn on_layout_event(app : App, j : Json) -> Unit {
 /// 版を上げる event（種類 kind と data の j）を受けた。
 fn on_change_event(app : App, kind : @view.ChangeKind, j : Json) -> Unit {
   note_version(app, j)
+  // 直しはいくつかのシートにまたがるので、今のシートの分を data の sheet と written に取り出す（光らせ方と衝突は
+  // 1 つのシートの data を読む）
+  let j = match (kind, app.sheet) {
+    (Fix, Some(sv)) => fix_on_sheet(j, sv.name)
+    _ => j
+  }
   // ほかの書き手が表の列の名前を変えたら、打っている式の綴りも直す
-  if kind is CellValues {
+  if kind is (CellValues | Fix) {
     follow_renamed(app, j)
     clash_on_change(app, j)
   }
@@ -1865,6 +1871,16 @@ fn on_change_event(app : App, kind : @view.ChangeKind, j : Json) -> Unit {
     Sheets => on_sheets(app, j)
     Size => on_layout_event(app, j)
     Hidden | AutoFilter | Merge => on_layout_and_values(app, j)
+    // xcel fix は値と書式を 1 つの版で、いくつかのシートにまたがって変える（大きさは変えない）。塊を取り直し、
+    // 打つ先のセルの中身と書式も読み直す
+    Fix => {
+      refetch_chunks(app)
+      if app.is_editing() {
+        load_format(app)
+      } else {
+        load_input(app)
+      }
+    }
     // 条件付き書式か入力規則が変わった。開いているシートなら、塗りが変わりうるので塊を取り直し、
     // 選んだセルの規則（▼ の選択肢）も取り直す。編集中なら、確定のときに確かめる印だけを立てる。
     // 選択肢の範囲の値が変わったときは、下の CellValues の load_input で取り直す

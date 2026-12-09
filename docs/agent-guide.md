@@ -101,7 +101,7 @@ xcel table plan.xlsx --sheet WBS --header-rows 3 --range A3:F40 --as xwb \
 
 - 当てる規則は、表の型（`--profile`。人が読む表は`report`、機械に渡す表は`data`、付けなければ`default`）の既定の組に`--rule`を足し、`--no-rule`を引いた組。`default`は式の 2 つの規則だけで、書き方の提案は出ない（取引先のブックで`check`を打っても、書き方を直す話にならない）。`data`は見た目の規則（表示の形式、単位、斜体、罫線、色）を除く。規則の名前と既定の型は`xcel rules`（JSON。`--profile`でその型の既定の組に絞る）で引く。知らない規則の名前と型は、終了コード 1 と標準エラーの`{"error"}`
 - 1 件の形は規則の単位（下の表の「単位」）で決まる。`cell`は`{"rule", "sheet", "at", "fix", …}`。`sheet`は`{"rule", "sheet", "count", "samples", "fix"}`で、1 シートに 1 件（`count`は当たったセルか行と列の数、`samples`は最初の 5 つの範囲）。`column`は`{"rule", "sheet", "at": "C:C", "count", "samples", "fix"}`で、1 列に 1 件（`samples`は縦に続いたセルをまとめた範囲）。並びはシートの順で、シートの中はシートの単位、列の単位（列の順）、セル（行、列の順）、どれも規則の順
-- `fix`は直し方の種類。`"propose"`は案だけ（どう直すかはブックの意味で決まるので、書き手が決める）。`"fix"`は表示の形式、斜体、罫線のような書式だけで直せる、`"fix-values"`はセルの値を書き換えて直す（式が読む値が変わる）。直すコマンド（`xcel fix`）はまだ無いので、今は`xcel format`と`set`で直す
+- `fix`は直し方の種類。`"propose"`は案だけ（どう直すかはブックの意味で決まるので、書き手が決める）。`"fix"`は表示の形式、斜体、罫線のような書式だけで直せる、`"fix-values"`はセルの値を書き換えて直す（式が読む値が変わる）。`"fix"`と`"fix-values"`の規則は、下の「check の提案を直す」の`xcel fix`で直す
 - `summary`は当てた規則ごとの件数（上限で切る前。0 件も出る）。1 つの規則で出すのは`--limit`件（既定 100）までで、切ったら`suggestions_truncated`が真。件数の多いブックは、`summary`を見てから`--rule`で絞る
 - `inconsistent-formula`: 上と下（か左と右）の式が、上の式を写した形で同じなのに、このセルだけ違う。`expected`は上（か左）の式をこのセルへ写した式、`formula`は今の式（どちらも`=`を付けない）。配列数式、こぼれる式、表の計算列のセル、列か行の端のセル、上と下がセルの参照も名前も無い式（`=1+2`）のときは出さない。どちらが正しいかはブックの意味で決まるので、直さない
 - `omits-adjacent`: 集計の関数（SUM、AVERAGE、COUNT、COUNTA、MIN、MAX、PRODUCT、SUBTOTAL、AGGREGATE）の範囲が 1 列か 1 行で、その端のすぐ外のセル（`adjacent`）が数。外が文字、空、エラー、真偽値、日付の書式の数、小計の式、この式を読む式、同じ式のほかの範囲が含むセルなら出さない。隣の式を写すと範囲が動く集計（B1 が`SUM(A1:A3)`、B2 が`SUM(A2:A4)`の動く窓）は、並びの端の式も出さない。名前、範囲の和`(A1:A3,C1)`、OFFSET のような評価するまで指す先の決まらない参照を並べた集計と、条件付きの集計（SUMIF など）、SUMPRODUCT は見ない
@@ -184,6 +184,7 @@ xcel table plan.xlsx --sheet WBS --header-rows 3 --range A3:F40 --as xwb \
 | `xcel set <book> [--sheet S] --cells '<JSON>'` と `--cells -` | 複数のセルに 1 回で書く。JSON は番地と入力のオブジェクト（`{"A1": "=B1", "B2": "'12", "C3": ""}`。入力は 1 セルの `set` に打つ文字と同じで、数も `"12"` のように文字で書き、`""` で消す）。`-` なら同じ JSON を標準入力から読む（UTF-8 で渡す。先頭の BOM は落とす。読めなければ`--cells -: 標準入力を UTF-8 で読めない`で、サーバーにつなぐ前に断る）。空の文字は`{}`と同じく`--cells が空`で断る。1 回の呼び出しは 1 回の書き込みで、版は 1 つだけ上がり、画面のエージェントの変更の一覧でも 1 行になる。1 回に 65,536 セルまで。同じセルを 2 回書く JSON（`"a1"` と `"A1"` も同じセル）は断る。番地と入力の引数、`--key`、`--column`、`--header-rows` とは一緒に使えない。返事は 1 セルの `set` と同じ |
 | `xcel set <book> [--sheet S] --key 見出し=値 --column 見出し [--header-rows N\|N:M] <入力>` | キーの欄がその値の行の、`--column` の欄のセルに書く。見出しとキーの探し方は `xcel table --key` と同じ（見出しの全体か、一意な最下段の見出し。値は `table` が出す文字で比べる）。サーバーが書くときに番地を決めるので、読んだ後に人が行を足しても、書くときの行に当たる。当たる行が無いか 2 つ以上あるとき、欄が複数の列にまたがるときは断る。返事は番地で書いたときと同じで、書いた番地は `written[].at` にある |
 | `xcel format <book> [--sheet S] <範囲> [--num-fmt 書式] [--bold\|--no-bold] [--fill #RRGGBB\|none] [--align general\|left\|center\|right] [--valign top\|center\|bottom] [--wrap\|--no-wrap] [--border bottom\|top\|left\|right\|outside\|all\|none [--line thin\|medium]]` | 範囲（`B2:D4` か `B2`）の全部のセルの書式を変える。下の「書式を変える」を見る |
+| `xcel fix <book> [--sheet S] --rule a[,b] [--range A1:H20] [--dry-run]` | check の名指した規則の当たるセルを直す。下の「check の提案を直す」を見る |
 | `xcel add-sheet <book> <名前>` | 空のシートを末尾に足す。下の「シートの足し、名前の変更、削除」を見る |
 | `xcel rename-sheet <book> <シート> <新しい名前>` | シートの名前を変え、ブック中の式と名前の定義のシートの名前も書き換える |
 | `xcel delete-sheet <book> <シート>` | シートを消す。ほかの式でこのシートを指す参照は `#REF!` になる |
@@ -250,6 +251,26 @@ xcel table plan.xlsx --sheet WBS --header-rows 3 --range A3:F40 --as xwb \
 - 書式の変更は`xcel changes`（人の変更の記録）に入らない
 - styles.xml の無いブックは断る。保存は、足した書式、フォント、塗り、罫線、表示の形式を styles.xml の後ろに足し、元の項目は書き換えない。ブックに同じ中身の書式（前の保存で足したものも）があればそれを使うので、開き直して同じ書式を当てても styles.xml は増えない
 - HTTP の`POST /api/format`は、同じ本文（`{"sheet", "range", "num_fmt"?, "bold"?, "fill"?, "align"?, "valign"?, "wrap"?, "border"?, "line"?, "base"?}`）を受ける。`border`と`line`は`--border`と`--line`と同じ綴りで、`line`だけを書くと 400。`num_fmt`は表示の形式の文字か、組み込みか numFmts の番号（`14` は開く Excel の言語の日付）。無い番号は 400。東アジアの番号（27〜36、50〜81）は、ブックの numFmts に無ければ地域に依らず 400（形式の文字で渡す）。元に戻すは`{"sheet", "restore": [{"at", "style": style_before, "expect": style_after}]}`で、今の書式の番号が`expect`と違うセルは戻さず`skipped`（`{"at", "why": "changed", "now"}`）に入れる
+
+## check の提案を直す
+
+`xcel fix`は、`--rule`で名指した規則が当てるセルを全部（`check`の`samples`の 5 件だけでなく）直し、値と書式の直しを 1 つの版で当てる。`--rule`は必須で、`--profile`や「全部」は受けない（取引先のブックの書式を名指さずに変えない）。`fix`が`"propose"`の規則と知らない規則は、終了コード 1 と標準エラーの`{"error"}`。`--sheet`を省けば全部のシートを直す（ほかのコマンドと違い、最初のシートでない）。`--range`は`--sheet`と一緒のときだけ受ける。
+
+- `fix-values`の規則（`number-as-text`、`padding-spaces`）はセルの値を書き換え、その値を読む式の結果も変わる。名指す前に`--dry-run`で直す中身を見る
+- 直し方:
+  - `number-as-text`: `set`で打ち直したのと同じ値にする（`1,234`は 1234、`30%`は 0.3、`$1,234`は 1234）。標準の形式のセルには、打った形の形式（桁区切り、百分率、通貨）も当てる。前後の空白も除く
+  - `padding-spaces`: 前後の半角と全角の空白を除いた文字にする（数に読めても文字のまま）
+  - `leading-decimal-point`: 表示の形式の小数点のすぐ前の`#`か`?`を`0`にし、前に桁の字句が無ければ`0`を足す（`#.00`と`.00`は`0.00`、`#,###.##`は`#,##0.##`）
+  - `missing-thousands-separator`: 形式を`#,##0`にする。小数は、General なら見えている桁の`0`、`0`と`#`と`.`だけの形式なら今の小数の部分（`0.00`は`#,##0.00`）。ほかの形式（通貨、文字、節の分かれた形式、`000000`のように 0 で桁を埋める形式、指数で見せている数）は直さず`skipped`に`complex-format`で入れる
+  - `italic-or-underline`: 斜体を外す
+  - `heavy-borders`: 太い線の辺を同じ色の細い線にする。格子と見たシートは、値のあるセルの左右の線と、その左右の隣のセルの向かいの辺を消し、横の線だけの表にする
+- 返事は`{"version", "sheet"?, "dry_run", "fixed", "skipped", "failed", "renamed"?}`。`fixed`は当てた直し（`--dry-run`なら当てる直し）で、並びはシートの順、番地の順。1 件は`{"rules", "sheet", "at", …}`で、値の直しは`before`と`after`（`set`の`written`と同じ`{"value": …}`の形）、書式の直しは替えた所（`num_fmt`、`italic`、`border`: 辺ごとに`"thin"`か`"erase"`）と、当てたときだけ`style_before`と`style_after`。`sheet`は直した最初のシート
+- `skipped`は直さないと決めたセル（`{"rule", "sheet", "at", "why"}`。`why`は`complex-format`か`unreadable-format`）で、終了コードは 0 のまま。`failed`は当てようとして書けなかったもの（`{"sheet", "at"?, "why"}`。`set`の`skipped`と同じ理由か、シートが断った文）で、1 件でもあれば終了コード 1。版は当てる前に上げるので、`failed`だけのときも 1 つ上がる
+- 表の見出しのセルを直して列の名前が変わると、`renamed`に`set`と同じ形で入る
+- 直すものが無いか`--dry-run`なら、版を上げない。直した後に同じ規則で`check`すると、そのセルは当たらない
+- 値の直しは、`set`と同じくエージェントの変更の一覧に載る。書式の直しは`xcel format`と同じく載らない。書式を戻すには、`fixed`の`style_before`と`style_after`を`POST /api/format`の`restore`（上の「書式を変える」）に渡す
+- styles.xml の無いブックで書式の直しを含むと 409 で、値も直さない
+- HTTP の`POST /api/fix`は`{"sheet"?, "rules": [名前], "range"?, "dry_run"?, "base"?}`を受ける
 
 ## シートの足し、名前の変更、削除
 

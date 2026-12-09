@@ -61,6 +61,8 @@ pub(all) enum Route {
   // 版を上げる口
   Set
   Format
+  /// xcel fix の直し（値と書式を 1 つの版で）
+  Fix
   Move
   Sort
   AutoFilter
@@ -102,6 +104,7 @@ pub let routes : ReadOnlyArray[Route] = [
   Save,
   Set,
   Format,
+  Fix,
   Move,
   Sort,
   AutoFilter,
@@ -156,6 +159,7 @@ pub fn Route::path(self : Route) -> String {
     Save => "/api/save"
     Set => "/api/set"
     Format => "/api/format"
+    Fix => "/api/fix"
     Move => "/api/move"
     Sort => "/api/sort"
     AutoFilter => "/api/autofilter"
@@ -209,6 +213,7 @@ pub fn Route::verb(self : Route) -> Method {
     | Save
     | Set
     | Format
+    | Fix
     | Move
     | Sort
     | AutoFilter
@@ -283,6 +288,8 @@ pub(all) enum ChangeKind {
   Hidden
   AutoFilter
   Sort
+  /// xcel fix の直し（POST /api/fix）。値と書式が 1 つの版で変わる
+  Fix
 }
 
 ///|
@@ -300,6 +307,7 @@ pub fn ChangeKind::event_name(self : ChangeKind) -> String {
     Hidden => "hidden"
     AutoFilter => "autofilter"
     Sort => "sort"
+    Fix => "fix"
   }
 }
 
@@ -332,6 +340,7 @@ pub let sse_events : ReadOnlyArray[SseEvent] = [
   Changed(Hidden),
   Changed(AutoFilter),
   Changed(Sort),
+  Changed(Fix),
   CommentChanged,
   Saved,
   AgentSeen,

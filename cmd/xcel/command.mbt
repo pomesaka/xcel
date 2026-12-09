@@ -170,6 +170,12 @@ let commands : Array[CommandSpec] = [
     kind: ThroughServer,
   },
   {
+    name: "fix",
+    usage: "xcel fix <book> [--sheet S] --rule a[,b] [--range A1:H20] [--dry-run]",
+    summary: "動いている xcel-serve を通して、check の名指した規則の当たるセルを直す（直せる規則だけ。値と書式を 1 つの版で）。--dry-run は直す中身だけを返す",
+    kind: ThroughServer,
+  },
+  {
     name: "row-height",
     usage: "xcel row-height <book> [--sheet S] <行>[:<行>] <高さ|default|fit>",
     summary: "動いている xcel-serve を通して、行の高さ（ポイント、409 まで）を変える。default でシートの既定の高さに戻し、fit で中身に合わせる",
