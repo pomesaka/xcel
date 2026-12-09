@@ -172,12 +172,8 @@ fn calculated_cells(sheet : @core.Sheet) -> Array[@core.Range] {
 fn inconsistent_formulas(sheet : @core.Sheet) -> Array[Suggestion] {
   let name = sheet.name()
   let skip = calculated_cells(sheet)
-  // 綴りを、構文木から書き直した形にそろえる（空白や小文字の違いを同じと見る）
-  let canonical = (text : String) => {
-    @formula.parse(text).to_formula() catch {
-      _ => text
-    }
-  }
+  // 綴りは、構文木から書き直した形にそろえる（空白や小文字の違いを同じと見る。diff と同じ written_spelling）
+  let canonical = written_spelling
   let out = []
   for p in sheet.content_cells() {
     let (at, _) = p
@@ -202,7 +198,9 @@ fn inconsistent_formulas(sheet : @core.Sheet) -> Array[Suggestion] {
       ) catch {
         _ => continue
       }
-      if to_b == canonical(fb) && expected != canonical(mine) {
+      // セルの参照も名前も無い式（`=1+2` と `=2-1`）は、写しても形が変わらず、並びに型が無い（コーパスの 2 冊で
+      // 当たった）。名前だけの式（`=Rate*2`）は、名前が参照の代わりなので比べる
+      if refers(fa) && to_b == canonical(fb) && expected != canonical(mine) {
         out.push(
           Suggestion::InconsistentFormula(
             sheet=name,
@@ -224,6 +222,7 @@ fn inconsistent_formulas(sheet : @core.Sheet) -> Array[Suggestion] {
 /// 範囲のほかに、評価するまで指す先の決まらない参照（名前、範囲の和、OFFSET など）がある呼び出しは見ない。そちらが
 /// 隣のセルを含んでいるかもしれない。
 /// 出さない: 外のセルが文字（見出し）、空、エラー、真偽値、日付（`2024/4/1` の見出しの行）。外のセルの式が集計の関数を呼ぶ（小計の段）。
+/// 外のセルを同じ式のほかの参照が含む（`SUM(F60:F64)-SUM(F65:F70)`）。動く窓の集計（sliding）。
 /// 外のセルの式がこの式のセルを読む（入れると循環になる）。外のセルがこの式のセル自身のときは、集計を呼ぶので小計と同じに外れる。
 fn omits_adjacent(
   book : @core.Workbook,
@@ -235,6 +234,8 @@ fn omits_adjacent(
     let (at, cell) = p
     guard cell.formula is Some({ text, kind: Normal, }) else { continue }
     let expr = @formula.parse(text) catch { _ => continue }
+    // 同じ式のほかの参照が含むセルは、入れ忘れでない（`SUM(F60:F64)-SUM(F65:F70)` の F65）
+    let read = expr.references().filter(u => on_sheet(u.sheet, name))
     let found = []
     for args in expr.aggregated_args() {
       if args.contains(Unresolved) {
@@ -248,10 +249,15 @@ fn omits_adjacent(
         }
       })
       guard ranges is [r] && on_sheet(r.sheet, name) else { continue }
+      if sliding(sheet, at, text, r.range) {
+        continue
+      }
       // 上と下の両方が数でも 1 件（下か右を先に見る）。集計の行は範囲の下に置くことが多く、同じ式に同じ規則が
       // 2 件並ぶと、summary の件数が式の数と食い違う
       for c in outside_cells(r.range) {
-        if omitted(book, sheet, c, at) && !found.contains(c) {
+        if omitted(book, sheet, c, at) &&
+          !read.iter().any(u => u.range.contains(c)) &&
+          !found.contains(c) {
           found.push(c)
           break
         }
@@ -267,6 +273,39 @@ fn omits_adjacent(
     }
   }
   out
+}
+
+///|
+/// 式がセルの参照か名前を持つか。読めない式は持たないと見る。
+fn refers(text : String) -> Bool {
+  let expr = @formula.parse(text) catch { _ => return false }
+  !expr.references().is_empty() || !expr.defined_names().is_empty()
+}
+
+///|
+/// at の式が、範囲の向きに隣のセルの式を写したもので、写すと範囲 r が動くか（動く窓の集計。B1 が `SUM(A1:A3)`、
+/// B2 が `SUM(A2:A4)`）。動く窓は、外のセルを足さないのが決まりの集計なので、並びの端の式も含めて見ない
+/// （コーパスの 2 冊で 36 件当たった）。隣の式が同じ r を持てば、写しても r は動いていない（`SUM($A$1:$A$2)*C5`）。
+fn sliding(
+  sheet : @core.Sheet,
+  at : @core.CellRef,
+  mine : String,
+  r : @core.Range,
+) -> Bool {
+  let neighbors : Array[@core.CellRef] = if r.start.col == r.end.col {
+    [{ row: at.row - 1, col: at.col, }, { row: at.row + 1, col: at.col, }]
+  } else {
+    [{ row: at.row, col: at.col - 1, }, { row: at.row, col: at.col + 1, }]
+  }
+  let me = written_spelling(mine)
+  neighbors
+  .iter()
+  .any(n => {
+    guard normal_formula(sheet, n) is Some(f) else { return false }
+    let moved = @formula.shift_formula(f, n, at) catch { _ => return false }
+    let theirs = @formula.parse(f) catch { _ => return false }
+    moved == me && !theirs.references().iter().any(u => u.range == r)
+  })
 }
 
 ///|
