@@ -13,7 +13,7 @@ let border_grip = 4.0
 /// ドラッグで縮められる最小の大きさ（ピクセル）。0 にすると隠すことになるが、隠すのは大きさの口の役目でないので止める。
 fn min_line_px(axis : @core.Axis) -> Double {
   match axis {
-    Cols => 12.0
+    Cols => @view.min_col_px
     Rows => 8.0
   }
 }
@@ -69,20 +69,6 @@ fn size_of_px(axis : @core.Axis, px : Double) -> Double {
     Cols => @view.col_width_of_px(px)
     Rows => @view.row_height_of_px(px)
   }
-}
-
-///|
-/// 文字の幅の最大 widest（CSS ピクセル）が収まる、サーバーに送る列の幅。描くときと同じ左右の余白を足すので、
-/// 数も # にならない。文字が無ければ（widest が 0）None で、幅を変えない。
-fn fit_col_width(widest : Double) -> Double? {
-  if widest <= 0.0 {
-    return None
-  }
-  Some(
-    @view.col_width_of_px(
-      @cmp.maximum(min_line_px(Cols), (widest + 2.0 * @view.cell_pad).ceil()),
-    ),
-  )
 }
 
 ///|
@@ -308,12 +294,6 @@ fn FitPlan::covers(self : FitPlan, n_cross : Int32) -> Bool {
 }
 
 ///|
-/// 列ごとの一番長い文字の幅（列, CSS ピクセル）から、送る範囲。文字の無い列（幅 0）は入れない。
-fn fit_spans(widest : Array[(Int32, Double)]) -> Array[@view.SizeSpan] {
-  widest.filter_map(w => fit_col_width(w.1).map(px => size_span(w.0, Some(px))))
-}
-
-///|
 /// axis の向きの lines を中身に合わせる。要る塊（fit_plan）を取り、そろったら列は一番長い文字の幅に、行は一番多く折り返す
 /// セルの高さにして、範囲の並びの本文 1 つで送る（元に戻すも 1 歩）。文字の無い列は入れない。隠したものと形の外は測らない。
 /// 文字は画面の canvas で字形を測る（サーバーの fit は字形を測れず、@view.estimate_px で広めに見積もる）。
@@ -360,15 +340,16 @@ fn fit_lines(
     guard app.sheet is Some(cur) && physical_equal(cur, sv) else { return }
     let spans = match axis {
       Cols =>
-        fit_spans(
+        @view.fit_col_spans(
           plan.lines.map(c => {
             let mut w = 0.0
             for r in 0..<plan.cross {
               if text_at(r, c) is Some(d) {
-                if d.width < 0.0 {
-                  d.width = measure_text(app.ctx, d.text, font_of(d.flags))
-                }
-                w = @cmp.maximum(w, d.width)
+                let font = font_of(d.flags)
+                w = @cmp.maximum(
+                  w,
+                  @view.text_px(d.text, t => measure_text(app.ctx, t, font)),
+                )
               }
             }
             (c, w)

@@ -344,11 +344,11 @@ A と B は今のモデルで作れ、当たる件数が多い。C は fit が m
 
 ### 列の幅を中身に合わせる（col-width の fit）
 
-- CLI: `xcel col-width <book> [--sheet S] <列>[:<列>] fit`。今の `default` と同じ位置の値として受ける（cmd/xcel/remote.mbt の `"row-height" | "col-width"` の枝）。`fit` は列だけ（`row-height` の `fit` は断る）
+- CLI: `xcel col-width <book> [--sheet S] <列>[:<列>] fit`。今の `default` と同じ位置の値として受ける（cmd/xcel/remote.mbt の `"row-height" | "col-width"` の枝）。`row-height` の `fit` と同じ形
 - 書き込みはサーバーの 1 点を通す（CLAUDE.md の決め）。HTTP は今の `POST /api/cols/width` の本文に `"width": "fit"` を足すのでなく、サーバーが幅を計算して今の `{"widths": [{"at", "count", "width"}]}` の形で書く。返事も今の col-width と同じ形（`before` で元に戻せる）
-- 幅の測り方（src/view の純粋な関数）: 列の各セルの表示の文字（今の `read` の `text`。書式を当てた後の文字）の幅を、下の「文字の幅の見積もり」で見積もり、一番長いものに余白を足して Excel の幅にする。ピクセルから幅への変換は画面の `col_width_of_px`（web/resize.mbt）を src/view に移して両方で使う。結合の中のセル、隠した行、折り返すセルは測らない（画面の `fit_text` と同じ決まり。web/resize.mbt）
+- 幅の測り方（src/view の純粋な関数）: 列の各セルの表示の文字（今の `read` の `text`。書式を当てた後の文字）の幅を、下の「文字の幅の見積もり」で見積もり、一番長いものに余白を足して Excel の幅にする。ピクセルから幅への変換は画面の `col_width_of_px`（web/resize.mbt）を src/view に移して両方で使う。結合の中のセルと隠した行は測らない。折り返すセルは、画面の「幅を中身に合わせる」と同じく測り、改行で分けた一番広い段の幅にする（2026-12-09 の実装で決めた。初めの案は折り返すセルを測らなかった）
 - 画面は canvas で実際の字形を測るので、CLI の幅は画面の結果とずれる。ずれは「得たい結果」で測って報告し、大きすぎれば未決の点の案に移る
-- 文字が無い列は幅を変えない（画面の `fit_col_width` が None を返すのと同じ）
+- 文字が無い列は幅を変えない（`@view.fit_col_width` が None を返す）
 
 ### 行の高さを中身に合わせる（row-height の fit）
 

@@ -131,21 +131,6 @@ test "Resizing::px_at: 動かした分だけ大きさを変え、最小で止め
 }
 
 ///|
-test "fit_col_width: 一番長い文字に左右の余白を足した幅。文字が無ければ変えない" {
-  // (一番長い文字の幅, 期待する列のピクセル。None は送らない)
-  let cases : Array[(Double, Double?)] = [
-    (0.0, None),
-    (198.0, Some(203.0)),
-    (197.2, Some(203.0)),
-    (3.0, Some(min_line_px(Cols))),
-    (5000.0, Some(@view.col_px(255.0))),
-  ]
-  for c in cases {
-    assert_eq(fit_col_width(c.0).map(@view.col_px), c.1, msg="\{c.0}")
-  }
-}
-
-///|
 test "Axis::set_size: 1 つの大きさを変え、後ろの始まりをずらす" {
   let a = Axis::new([64.0, 64.0, 64.0])
   a.set_size(1, 100.0)
@@ -330,16 +315,6 @@ test "fit_plan: 形の外と隠した列を除いて昇順に並べ、塊の数�
     }),
     Some((8192, 256)),
   )
-}
-
-///|
-test "fit_spans: 文字の無い列を除き、列ごとに 1 つの範囲にする" {
-  let spans = fit_spans([(1, 50.0), (2, 0.0), (4, 10.0)])
-  assert_eq(spans.map(s => (s.at, s.count, s.to.size, s.to.expect, s.to.fit)), [
-    (1, 1, fit_col_width(50.0), None, false),
-    (4, 1, fit_col_width(10.0), None, false),
-  ])
-  assert_eq(fit_spans([(0, 0.0)]), [])
 }
 
 ///|

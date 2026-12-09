@@ -362,13 +362,13 @@ async fn main {
           writer,
         )
         |> ignore
-      FitRows =>
+      Fit(axis) =>
         route_write(
           state,
           edits,
           conn,
           Size,
-          body => handle_fit_rows(state, edits, body),
+          body => handle_fit(state, edits, axis, body),
           writer,
         )
         |> ignore
