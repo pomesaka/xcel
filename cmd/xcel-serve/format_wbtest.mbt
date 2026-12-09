@@ -139,6 +139,7 @@ test "POST /api/format: 誤った要求は断り、何も変えない" {
     ("{\"sheet\":\"Zeta\",\"range\":\"A1\",\"bold\":true,\"restore\":[]}", 400),
     ("{\"sheet\":\"Zeta\",\"restore\":[],\"bold\":true}", 400),
     ("{\"sheet\":\"Zeta\",\"range\":\"A1\",\"align\":\"middle\"}", 400),
+    ("{\"sheet\":\"Zeta\",\"range\":\"A1\",\"valign\":\"justify\"}", 400),
     ("{\"sheet\":\"Zeta\",\"range\":\"A1\",\"fill\":\"#FF880\"}", 400),
     ("{\"sheet\":\"Zeta\",\"range\":\"A1\",\"fill\":\"FF8800\"}", 400),
     ("{\"sheet\":\"Zeta\",\"range\":\"A1\",\"fill\":\"red\"}", 400),
@@ -272,7 +273,7 @@ test "POST /api/format の後に保存でき、開き直すと同じ書式に読
   let e = Edits::new()
   let (status, _, _) = parts_of(
     handle_format(
-      s, e, "{\"sheet\":\"S\",\"range\":\"A1:B1\",\"num_fmt\":\"0.000\",\"bold\":true,\"fill\":\"#00FF00\",\"align\":\"center\",\"wrap\":true}",
+      s, e, "{\"sheet\":\"S\",\"range\":\"A1:B1\",\"num_fmt\":\"0.000\",\"bold\":true,\"fill\":\"#00FF00\",\"align\":\"center\",\"valign\":\"top\",\"wrap\":true}",
     ),
     e,
   )
@@ -287,6 +288,7 @@ test "POST /api/format の後に保存でき、開き直すと同じ書式に読
     assert_true(wb.styles.fonts[f.font_id].bold, msg=a1)
     assert_eq(wb.styles.fills[f.fill_id], Solid(Rgb(0xFF00FF00)), msg=a1)
     assert_eq(f.horizontal, Center, msg=a1)
+    assert_eq(f.vertical, Top, msg=a1)
     assert_true(f.wrap, msg=a1)
   }
   assert_eq(

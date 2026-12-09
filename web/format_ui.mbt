@@ -14,6 +14,8 @@ priv enum FormatAction {
   Fill(@core.FillPatch)
   /// 横の揃え。打つ先がもう同じ揃えなら標準に戻す（Excel と同じ）
   Align(@core.HAlign)
+  /// 縦の揃え。打つ先がもう同じ揃えなら既定の下に戻す（Excel と同じかは未確認。Microsoft の文書に、押し直したときの動きが書かれていない）
+  VAlign(@core.VAlign)
   /// 表示の形式の文字（`0.00`、`yyyy/mm/dd`）
   NumFmt(String)
   /// 範囲に罫線を引くか消す。サーバーがセルごとの辺に開く（範囲の外隣のセルも替わる）
@@ -27,6 +29,7 @@ fn FormatAction::parse(kind : String, arg : String) -> FormatAction? {
     "bold" => Some(ToggleBold)
     "fill" => @view.parse_fill(arg).map(f => Fill(f))
     "align" => @view.parse_align(arg).map(a => Align(a))
+    "valign" => @view.parse_valign(arg).map(v => VAlign(v))
     "num" if arg != "" => Some(NumFmt(arg))
     // arg は "<操作> <線>"（border_items の 2 つ目）
     "border" =>
@@ -58,6 +61,7 @@ fn format_patch(
     bold: None,
     fill: None,
     horizontal: None,
+    vertical: None,
     wrap: None,
   }
   match action {
@@ -75,6 +79,13 @@ fn format_patch(
         _ => false
       }
       { ..none, horizontal: Some(if pressed { General } else { a }), }
+    }
+    VAlign(v) => {
+      let pressed = match cur {
+        Some({ valign: Some(now), .. }) => now == v
+        _ => false
+      }
+      { ..none, vertical: Some(if pressed { Bottom } else { v }), }
     }
     NumFmt(code) => { ..none, num_fmt: Some(@core.NumFmtSpec::Code(code)), }
     // 罫線は差分でなく、本文の border で送る（format_selection）
@@ -214,7 +225,7 @@ fn fill_label(fill : String?) -> String {
 /// 打つ先の書式が届く前（None）は、前の表示を残す（選び直すたびにボタンがちらつかないように）。
 fn render_format(app : App) -> Unit {
   guard app.sheet is Some(_) else {
-    render_format_bar(true, "", false, "", "", fill_label(None), "", "")
+    render_format_bar(true, "", false, "", "", "", fill_label(None), "", "")
     return
   }
   guard app.cell.format() is Some(s) else { return }
@@ -228,6 +239,7 @@ fn render_format(app : App) -> Unit {
       Some("general") | None => ""
       Some(a) => a
     },
+    s.valign.bind(@view.valign_name).unwrap_or(""),
     fill_label(s.fill),
     s.num_fmt.unwrap_or(""),
     num_fmt_name(s.num_fmt).unwrap_or(""),

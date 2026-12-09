@@ -117,10 +117,13 @@ case_format() {
   x format --sheet A B2:C4 --border all
   x format --sheet A A6:C8 --border outside --line medium
   x format --sheet A B3 --border none
+  x format --sheet A A1:C2 --valign center     # 縦の揃え
+  x format --sheet A A2 --valign bottom         # 既定に戻す（vertical を消す）
 }
 # 書式の部品（numFmts、fonts、fills、borders）の無い styles.xml に、それぞれを足す
 case_format_bare() {
   x format --sheet S A1:B2 --bold --fill '#FFFF00' --num-fmt '0.000' --border all
+  x format --sheet S A1 --valign top
 }
 case_format_styled() {
   x format F3:G3 --num-fmt 0.00

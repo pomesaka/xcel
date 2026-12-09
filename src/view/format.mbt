@@ -7,7 +7,7 @@ pub let cell_write_limit : Int32 = 65536
 /// POST /api/format の本文。書式を当てるか、元に戻すかのどちらか。base は /api/set と同じ。
 #derive(Eq, Debug)
 pub(all) enum FormatBody {
-  /// `{"sheet", "range", "num_fmt"?（書式の文字か番号）, "bold"?, "fill"?, "align"?, "wrap"?, "border"?, "line"?}`。
+  /// `{"sheet", "range", "num_fmt"?（書式の文字か番号）, "bold"?, "fill"?, "align"?, "valign"?, "wrap"?, "border"?, "line"?}`。
   /// 範囲の全部のセルに、書いた項目だけを当てる。罫線（border）は範囲に対する操作で、サーバーが @core.border_patches で
   /// セルごとの辺の替え方に開く（範囲の外隣のセルも替わる）。patch の border は使わない（読むときに入れない）
   Apply(
@@ -55,6 +55,21 @@ pub fn align_name(a : @core.HAlign) -> String? {
 }
 
 ///|
+/// `"valign"` の綴りから。受けるのは画面のボタンにある 3 つだけ（両端揃えと均等割り付けは読むだけで書けない）。
+pub fn parse_valign(s : String) -> @core.VAlign? {
+  @core.VAlign::parse(s).filter(v => valign_name(v) is Some(_))
+}
+
+///|
+/// 縦の揃えの綴り（parse_valign の逆）。帯のボタンに無い揃え（両端揃え、均等割り付け）は None。
+pub fn valign_name(v : @core.VAlign) -> String? {
+  match v {
+    Top | Center | Bottom => Some(v.to_attr())
+    Justify | Distributed => None
+  }
+}
+
+///|
 /// `"fill"` の綴りから。`#RRGGBB`（大文字小文字を問わない）か `none`。
 pub fn parse_fill(s : String) -> @core.FillPatch? {
   if s == "none" {
@@ -86,7 +101,7 @@ pub fn parse_format_body(j : Json) -> Result[FormatBody, String] {
       }
   }
   let patch_keys = [
-    "num_fmt", "bold", "fill", "align", "wrap", "border", "line",
+    "num_fmt", "bold", "fill", "align", "valign", "wrap", "border", "line",
   ]
   let has_patch = patch_keys.iter().any(k => o.contains(k))
   match (o.get("restore"), o.get("range")) {
@@ -94,7 +109,7 @@ pub fn parse_format_body(j : Json) -> Result[FormatBody, String] {
     (Some(Array(list)), None) => {
       if has_patch {
         return Err(
-          "restore には num_fmt、bold、fill、align、wrap、border、line を書けない",
+          "restore には num_fmt、bold、fill、align、valign、wrap、border、line を書けない",
         )
       }
       guard list.length() <= cell_write_limit else {
@@ -129,7 +144,7 @@ pub fn parse_format_body(j : Json) -> Result[FormatBody, String] {
 
       guard has_patch else {
         return Err(
-          "num_fmt、bold、fill、align、wrap、border のどれかを書く",
+          "num_fmt、bold、fill、align、valign、wrap、border のどれかを書く",
         )
       }
       // 番号が組み込みか numFmts にあるかは、ブックを見るサーバーが確かめる
@@ -175,6 +190,16 @@ pub fn parse_format_body(j : Json) -> Result[FormatBody, String] {
         Some(_) =>
           return Err("align は general、left、center、right のどれか")
       }
+      let vertical = match o.get("valign") {
+        None => None
+        Some(String(s)) =>
+          match parse_valign(s) {
+            Some(v) => Some(v)
+            None =>
+              return Err("valign は top、center、bottom のどれか: \{s}")
+          }
+        Some(_) => return Err("valign は top、center、bottom のどれか")
+      }
       let wrap = match o.get("wrap") {
         None => None
         Some(True) => Some(true)
@@ -213,7 +238,7 @@ pub fn parse_format_body(j : Json) -> Result[FormatBody, String] {
         Apply(
           sheet~,
           range~,
-          patch={ num_fmt, bold, fill, horizontal, wrap, },
+          patch={ num_fmt, bold, fill, horizontal, vertical, wrap, },
           border~,
           base~,
         ),
@@ -333,6 +358,9 @@ pub fn FormatBody::to_json(self : FormatBody) -> Json {
       }
       if patch.horizontal.bind(align_name) is Some(a) {
         o["align"] = Json::string(a)
+      }
+      if patch.vertical.bind(valign_name) is Some(v) {
+        o["valign"] = Json::string(v)
       }
       if patch.wrap is Some(w) {
         o["wrap"] = Json::boolean(w)

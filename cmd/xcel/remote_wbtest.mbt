@@ -169,6 +169,10 @@ test "parse_remote: set、changes、save の引数" {
       "b.xlsx POST /api/format {\"sheet\":\"S\",\"range\":\"C3\",\"num_fmt\":\"0.00\",\"bold\":false,\"fill\":\"#FF8800\",\"align\":\"center\"}",
     ),
     (
+      ["format", "b.xlsx", "A1", "--valign", "center"],
+      "b.xlsx POST /api/format {\"sheet\":\"First\",\"range\":\"A1\",\"valign\":\"center\"}",
+    ),
+    (
       ["format", "b.xlsx", "A1", "--wrap"],
       "b.xlsx POST /api/format {\"sheet\":\"First\",\"range\":\"A1\",\"wrap\":true}",
     ),
@@ -299,6 +303,8 @@ test "parse_remote: 引数の誤りを断る" {
     ["format", "b", "A1", "--fill"],
     ["format", "b", "A1", "--fill", "red"],
     ["format", "b", "A1", "--align", "middle"],
+    ["format", "b", "A1", "--valign", "justify"],
+    ["format", "b", "A1", "--valign"],
     ["format", "b", "A1"],
   ]
   for args in bad {
