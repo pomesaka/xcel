@@ -71,8 +71,24 @@ pub fn hidden_lines(
   axis : @core.Axis,
   within? : @core.Range,
 ) -> Array[String] {
+  span_names(hidden_spans(sheet, axis, within?, by_hand=false), axis)
+}
+
+///|
+/// シートの隠れた行か列の、続く範囲（最初と最後、0 から数える）。within を渡せばその範囲で切る。by_hand が真なら、条件の
+/// あるオートフィルターで隠れた行（@core.Sheet::filtered_row）を除く（xcel check の hidden-lines の「手で隠した」）。
+fn hidden_spans(
+  sheet : @core.Sheet,
+  axis : @core.Axis,
+  within? : @core.Range,
+  by_hand~ : Bool,
+) -> Array[(Int32, Int32)] {
   let spans : Array[(Int32, Int32)] = match axis {
-    Rows => sheet.rows_with_info().filter(p => p.1.hidden).map(p => (p.0, p.0))
+    Rows =>
+      sheet
+      .rows_with_info()
+      .filter(p => p.1.hidden && !(by_hand && sheet.filtered_row(p.0)))
+      .map(p => (p.0, p.0))
     Cols => sheet.columns().filter(c => c.hidden).map(c => (c.min, c.max))
   }
   let (lo, hi) = match (within, axis) {
@@ -94,13 +110,22 @@ pub fn hidden_lines(
       _ => merged.push((first, last))
     }
   }
+  merged
+}
+
+///|
+/// 続く範囲の名前。行は 1 から数えた番号、列は文字。
+fn span_names(
+  spans : Array[(Int32, Int32)],
+  axis : @core.Axis,
+) -> Array[String] {
   let name = (i : Int32) => {
     match axis {
       Rows => (i + 1).to_string()
       Cols => @core.col_to_letters(i)
     }
   }
-  merged.map(m => {
+  spans.map(m => {
     if m.0 == m.1 {
       name(m.0)
     } else {

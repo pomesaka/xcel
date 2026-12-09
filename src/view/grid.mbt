@@ -214,27 +214,8 @@ pub fn grid_chunk(
   }
   // 書式の番号から（塗り, 文字, 横の揃え, 折り返し, 罫線）
   let look = fn(style : Int32) {
-    match st.cell_formats.get(style) {
-      Some(xf) =>
-        (
-          match st.fills.get(xf.fill_id) {
-            Some(Solid(c)) => c.to_hex(colors)
-            _ => None
-          },
-          st.fonts.get(xf.font_id).unwrap_or(@core.Font::default()),
-          xf.horizontal,
-          xf.wrap,
-          st.borders.get(xf.border_id).unwrap_or(@core.Border::none()),
-        )
-      None =>
-        (
-          None,
-          @core.Font::default(),
-          @core.HAlign::General,
-          false,
-          @core.Border::none(),
-        )
-    }
+    let l = look_of(st, style)
+    (l.fill_hex(colors), l.font, l.horizontal, l.wrap, l.border)
   }
   // 塊に出た xf の見た目を、初めて出たときに 1 回だけ xfs に入れる
   let add_xf = fn(

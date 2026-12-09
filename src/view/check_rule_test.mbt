@@ -20,27 +20,73 @@ test "CheckRule: 登録の名前で引き戻せ、名前は重ならず、知ら
 
 ///|
 test "rules_json と rules_markdown: 登録の順に、名前、単位、直すか、既定の型を出す" {
-  let both : Json = [
-    {
-      "name": "inconsistent-formula",
-      "unit": "cell",
-      "fix": "propose",
-      "profiles": ["default", "report", "data"],
-    },
-    {
-      "name": "omits-adjacent",
-      "unit": "cell",
-      "fix": "propose",
-      "profiles": ["default", "report", "data"],
-    },
+  let names = (j : Json) => {
+    guard j is Array(a) else { return [] }
+    a.map(x => {
+      guard x is Object(o) && o.get("name") is Some(String(n)) else {
+        return "?"
+      }
+      n
+    })
+  }
+  let formulas = ["inconsistent-formula", "omits-adjacent"]
+  let both = [
+    "merged-cells", "hidden-lines", "default-sheet-name", "empty-sheet", "number-as-text",
+    "padding-spaces",
   ]
-  assert_eq(@view.rules_json(None), both)
-  assert_eq(@view.rules_json(Some(Report)), both)
-  assert_eq(@view.rules_json(Some(Data)), both)
+  let report_only = [
+    "leading-decimal-point", "missing-thousands-separator", "unit-in-cell", "italic-or-underline",
+    "heavy-borders", "low-contrast",
+  ]
+  assert_eq(names(@view.rules_json(None)), [..formulas, ..both, ..report_only])
+  assert_eq(names(@view.rules_json(Some(Default))), formulas)
   assert_eq(
-    @view.rules_markdown(),
-    "| 規則 | 単位 | 直す | 既定 | report | data |\n|---|---|---|---|---|---|\n| `inconsistent-formula` | cell | propose | ○ | ○ | ○ |\n| `omits-adjacent` | cell | propose | ○ | ○ | ○ |\n",
+    names(@view.rules_json(Some(Report))),
+    [..formulas, ..both, ..report_only],
   )
+  assert_eq(names(@view.rules_json(Some(Data))), [..formulas, ..both])
+  // 1 件の形は単位と直し方ごとに 1 つずつ
+  guard @view.rules_json(None) is Array(all) else { fail("not array") }
+  assert_eq(all[0], {
+    "name": "inconsistent-formula",
+    "unit": "cell",
+    "fix": "propose",
+    "profiles": ["default", "report", "data"],
+  })
+  assert_eq(all[2], {
+    "name": "merged-cells",
+    "unit": "sheet",
+    "fix": "propose",
+    "profiles": ["report", "data"],
+  })
+  assert_eq(all[6], {
+    "name": "number-as-text",
+    "unit": "column",
+    "fix": "fix-values",
+    "profiles": ["report", "data"],
+  })
+  assert_eq(all[8], {
+    "name": "leading-decimal-point",
+    "unit": "column",
+    "fix": "fix",
+    "profiles": ["report"],
+  })
+  let md = @view.rules_markdown()
+  assert_true(
+    md.has_prefix(
+      "| 規則 | 単位 | 直す | 既定 | report | data |\n|---|---|---|---|---|---|\n| `inconsistent-formula` | cell | propose | ○ | ○ | ○ |\n",
+    ),
+    msg=md,
+  )
+  assert_true(
+    md.contains("| `merged-cells` | sheet | propose |  | ○ | ○ |\n"),
+    msg=md,
+  )
+  assert_true(
+    md.contains("| `low-contrast` | sheet | propose |  | ○ |  |\n"),
+    msg=md,
+  )
+  assert_eq(md.split("\n").count(), 14 + 3)
 }
 
 ///|
@@ -49,8 +95,35 @@ test "CheckOptions::selected: 型の既定の組に rules を足し no_rules を
   assert_eq(d, { profile: Default, rules: [], no_rules: [], limit: 100, })
   let cases : Array[(String, @view.CheckOptions, Array[@view.CheckRule])] = [
     ("既定", d, [InconsistentFormula, OmitsAdjacent]),
-    ("report", { ..d, profile: Report, }, [InconsistentFormula, OmitsAdjacent]),
-    ("data", { ..d, profile: Data, }, [InconsistentFormula, OmitsAdjacent]),
+    ("report は全部", { ..d, profile: Report, }, @view.CheckRule::all()),
+    (
+      "data は見た目の規則を除く",
+      { ..d, profile: Data, },
+      [
+        InconsistentFormula,
+        OmitsAdjacent,
+        MergedCells,
+        HiddenLines,
+        DefaultSheetName,
+        EmptySheet,
+        NumberAsText,
+        PaddingSpaces,
+      ],
+    ),
+    (
+      "data に見た目の規則を足す",
+      { ..d, profile: Data, rules: [LowContrast], no_rules: [EmptySheet], },
+      [
+        InconsistentFormula,
+        OmitsAdjacent,
+        MergedCells,
+        HiddenLines,
+        DefaultSheetName,
+        NumberAsText,
+        PaddingSpaces,
+        LowContrast,
+      ],
+    ),
     ("引く", { ..d, no_rules: [InconsistentFormula], }, [OmitsAdjacent]),
     (
       "足して引くと外れる",

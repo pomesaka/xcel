@@ -99,11 +99,24 @@ xcel table plan.xlsx --sheet WBS --header-rows 3 --range A3:F40 --as xwb \
 
 `check`の`suggestions`は、壊れてはいないが、たぶん間違いか読みにくいもの。提案は終了コードを変えない。
 
-- 当てる規則は、表の型（`--profile`。人が読む表は`report`、機械に渡す表は`data`、付けなければ`default`）の既定の組に`--rule`を足し、`--no-rule`を引いた組。今の規則は下の表の 2 つで、どの型でも両方を当てる。規則の名前と既定の型は`xcel rules`（JSON。`--profile`でその型の既定の組に絞る）で引く。知らない規則の名前と型は、終了コード 1 と標準エラーの`{"error"}`
-- 1 件は`{"rule", "sheet", "at", "fix", …}`。`fix`は直し方で、今の規則はどれも`"propose"`（案だけを出し、直すのは書き手が決める）。並びはシートの順、行、列、規則の順
+- 当てる規則は、表の型（`--profile`。人が読む表は`report`、機械に渡す表は`data`、付けなければ`default`）の既定の組に`--rule`を足し、`--no-rule`を引いた組。`default`は式の 2 つの規則だけで、書き方の提案は出ない（取引先のブックで`check`を打っても、書き方を直す話にならない）。`data`は見た目の規則（表示の形式、単位、斜体、罫線、色）を除く。規則の名前と既定の型は`xcel rules`（JSON。`--profile`でその型の既定の組に絞る）で引く。知らない規則の名前と型は、終了コード 1 と標準エラーの`{"error"}`
+- 1 件の形は規則の単位（下の表の「単位」）で決まる。`cell`は`{"rule", "sheet", "at", "fix", …}`。`sheet`は`{"rule", "sheet", "count", "samples", "fix"}`で、1 シートに 1 件（`count`は当たったセルか行と列の数、`samples`は最初の 5 つの範囲）。`column`は`{"rule", "sheet", "at": "C:C", "count", "samples", "fix"}`で、1 列に 1 件（`samples`は縦に続いたセルをまとめた範囲）。並びはシートの順で、シートの中はシートの単位、列の単位（列の順）、セル（行、列の順）、どれも規則の順
+- `fix`は直し方の種類。`"propose"`は案だけ（どう直すかはブックの意味で決まるので、書き手が決める）。`"fix"`は表示の形式、斜体、罫線のような書式だけで直せる、`"fix-values"`はセルの値を書き換えて直す（式が読む値が変わる）。直すコマンド（`xcel fix`）はまだ無いので、今は`xcel format`と`set`で直す
 - `summary`は当てた規則ごとの件数（上限で切る前。0 件も出る）。1 つの規則で出すのは`--limit`件（既定 100）までで、切ったら`suggestions_truncated`が真。件数の多いブックは、`summary`を見てから`--rule`で絞る
 - `inconsistent-formula`: 上と下（か左と右）の式が、上の式を写した形で同じなのに、このセルだけ違う。`expected`は上（か左）の式をこのセルへ写した式、`formula`は今の式（どちらも`=`を付けない）。配列数式、こぼれる式、表の計算列のセル、列か行の端のセル、上と下がセルの参照も名前も無い式（`=1+2`）のときは出さない。どちらが正しいかはブックの意味で決まるので、直さない
 - `omits-adjacent`: 集計の関数（SUM、AVERAGE、COUNT、COUNTA、MIN、MAX、PRODUCT、SUBTOTAL、AGGREGATE）の範囲が 1 列か 1 行で、その端のすぐ外のセル（`adjacent`）が数。外が文字、空、エラー、真偽値、日付の書式の数、小計の式、この式を読む式、同じ式のほかの範囲が含むセルなら出さない。隣の式を写すと範囲が動く集計（B1 が`SUM(A1:A3)`、B2 が`SUM(A2:A4)`の動く窓）は、並びの端の式も出さない。名前、範囲の和`(A1:A3,C1)`、OFFSET のような評価するまで指す先の決まらない参照を並べた集計と、条件付きの集計（SUMIF など）、SUMPRODUCT は見ない
+- `merged-cells`: 結合。`count`は結合の数、`samples`は結合の範囲。並べ替えと絞り込みが崩れる
+- `hidden-lines`: 手で隠した行と列。`samples`は`read`の`hidden_rows`と同じ名前（`3:5`、`7`、`C:D`）で、行を先、列を後。条件のあるオートフィルターで絞って隠れた行は数えない
+- `default-sheet-name`: `Sheet`と数字だけのシート名（`Sheet1`）。`count`は 1、`samples`は空
+- `empty-sheet`: 値も式も無いワークシート。シートが 1 つだけのブックでは出さない。グラフや画像だけを置いたシートも出る（図はまだモデルに無い）ので、消す前に Excel か画面で見る。`count`は 1、`samples`は空
+- `number-as-text`: 打ち直せば数になる文字（`123`、`1,234`、`30%`、`$1,234`。`set`と同じ読み方）。式のセル、表示の形式が文字（`@`）のセル、先頭が 0 の 2 桁以上の整数（`007`）、有効桁が 15 桁を超える数（数にすると桁が消える）、同じ列の上にある最も近い見出しの文字が番号、コード、ID、No、郵便、電話、TEL を含む列は出さない
+- `padding-spaces`: 文字の先頭か末尾の半角か全角の空白。式のセルと空白だけの文字は出さない
+- `leading-decimal-point`: 1 未満の小数を、整数の部分に 0 を出さずに見せるセル（`#.00`の`.50`）。形式でなく、見せた文字で決める
+- `missing-thousands-separator`: 絶対値が 1000 以上の数で、形式が General か桁区切りの無い数の形式。日付、百分率、指数は出さない。列の 1000 以上の数がどれも 1900〜2100 の整数なら、年の列とみて出さない
+- `unit-in-cell`: 同じ列に、数に同じ単位を付けた文字（`100円`、`5 kg`、`30 %`）が 2 つ以上。`unit`はその列で一番多い単位。単位は見出しに書き、セルは数にする
+- `italic-or-underline`: 値か式のあるセルの斜体。下線はまだ見ない
+- `heavy-borders`: 太い線（中、太、二重、中の破線、斜めの破線）の辺のあるセルと、値のあるセルが 20 以上でその 9 割以上が 4 辺とも線の格子なら、その値のあるセル
+- `low-contrast`: 値か式のあるセルで、文字の色と塗りの色のコントラスト比（WCAG）が 3:1 より小さい。自動の文字は黒、塗りの無いセルは白として比べる。テーマや番号の色を解けないセルと、模様の塗りのセルは見ない
 
 規則の一覧（`xcel rules --markdown`と同じ。食い違えば scripts/check.sh が落ちる）:
 
@@ -112,6 +125,18 @@ xcel table plan.xlsx --sheet WBS --header-rows 3 --range A3:F40 --as xwb \
 |---|---|---|---|---|---|
 | `inconsistent-formula` | cell | propose | ○ | ○ | ○ |
 | `omits-adjacent` | cell | propose | ○ | ○ | ○ |
+| `merged-cells` | sheet | propose |  | ○ | ○ |
+| `hidden-lines` | sheet | propose |  | ○ | ○ |
+| `default-sheet-name` | sheet | propose |  | ○ | ○ |
+| `empty-sheet` | sheet | propose |  | ○ | ○ |
+| `number-as-text` | column | fix-values |  | ○ | ○ |
+| `padding-spaces` | column | fix-values |  | ○ | ○ |
+| `leading-decimal-point` | column | fix |  | ○ |  |
+| `missing-thousands-separator` | column | fix |  | ○ |  |
+| `unit-in-cell` | column | propose |  | ○ |  |
+| `italic-or-underline` | sheet | fix |  | ○ |  |
+| `heavy-borders` | sheet | fix |  | ○ |  |
+| `low-contrast` | sheet | propose |  | ○ |  |
 
 <!-- rules:end -->
 

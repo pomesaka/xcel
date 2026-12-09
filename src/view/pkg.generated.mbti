@@ -435,6 +435,18 @@ pub fn CheckOptions::selected(Self) -> Array[CheckRule]
 pub(all) enum CheckRule {
   InconsistentFormula
   OmitsAdjacent
+  MergedCells
+  HiddenLines
+  DefaultSheetName
+  EmptySheet
+  NumberAsText
+  PaddingSpaces
+  LeadingDecimalPoint
+  MissingThousandsSeparator
+  UnitInCell
+  ItalicOrUnderline
+  HeavyBorders
+  LowContrast
 }
 pub fn CheckRule::all() -> Array[Self]
 pub fn CheckRule::parse(String) -> Self?
@@ -467,6 +479,14 @@ pub(all) struct ColumnChange {
   after : CellView?
   before_level : Int32?
   after_level : Int32?
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct ColumnHits {
+  sheet : String
+  col : Int32
+  count : Int32
+  samples : Array[@core.Range]
 }
 
 #derive(Eq, @debug.Debug)
@@ -535,6 +555,8 @@ pub fn FindQuery::to_params(Self) -> Array[(String, String)]
 
 #derive(Eq, @debug.Debug)
 pub(all) enum Fixability {
+  Fixes
+  FixesValues
   Proposes
 }
 pub fn Fixability::name(Self) -> String
@@ -943,6 +965,8 @@ pub(all) struct RuleSpec {
 
 #derive(Eq, @debug.Debug)
 pub(all) enum RuleUnit {
+  Sheet
+  Column
   Cell
 }
 pub fn RuleUnit::name(Self) -> String
@@ -976,6 +1000,13 @@ pub(all) enum SheetBody {
   Delete(sheet~ : String, base~ : Int32?)
 }
 pub fn SheetBody::to_json(Self) -> @json.Json
+
+#derive(Eq, @debug.Debug)
+pub(all) struct SheetHits {
+  sheet : String
+  count : Int32
+  samples : Array[@core.Range]
+}
 
 #derive(Eq, @debug.Debug)
 pub(all) enum SheetOp {
@@ -1128,6 +1159,18 @@ pub(all) enum StyleWrite {
 pub(all) enum Suggestion {
   InconsistentFormula(sheet~ : String, at~ : @core.CellRef, expected~ : String, formula~ : String)
   OmitsAdjacent(sheet~ : String, at~ : @core.CellRef, formula~ : String, adjacent~ : @core.Range)
+  MergedCells(SheetHits)
+  HiddenLines(sheet~ : String, count~ : Int32, lines~ : Array[String])
+  DefaultSheetName(sheet~ : String)
+  EmptySheet(sheet~ : String)
+  NumberAsText(ColumnHits)
+  PaddingSpaces(ColumnHits)
+  LeadingDecimalPoint(ColumnHits)
+  MissingThousandsSeparator(ColumnHits)
+  UnitInCell(ColumnHits, unit~ : String)
+  ItalicOrUnderline(SheetHits)
+  HeavyBorders(SheetHits)
+  LowContrast(SheetHits)
 }
 pub fn Suggestion::rule(Self) -> CheckRule
 pub fn Suggestion::to_json(Self) -> @json.Json
