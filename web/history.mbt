@@ -3,17 +3,6 @@
 /// 行、列、シートの編集に合わせて歩をずらす。DOM に触れない。
 
 ///|
-/// 書式を変えた 1 つのセル。before と after は書式の番号（POST /api/format の返事の style_before と style_after）。
-// derive はテストの assert_eq だけが使う（本体のビルドでは使わないと出る）
-#warnings("-unused_value")
-#derive(Eq, Debug)
-priv struct Restyled {
-  at : @core.CellRef
-  before : Int32
-  after : Int32
-}
-
-///|
 /// 元に戻すの 1 歩。書き込みか書式の変更の 1 回の分で、どちらも変えたセルごとの前と後を持つ。
 /// 戻すときは、その種類の口へ、後の中身を期待（expect）として付けて前の中身を送る。ほかで変わったセルはサーバーが戻さない。
 priv enum Step {
@@ -22,7 +11,7 @@ priv enum Step {
   /// fit の行は、書いたセルと同じく行の編集でずらし（shift_lines）、送るときに今の並びの版で本文を組む（fit_body）
   Write(WriteStep)
   /// 書式の変更（POST /api/format の返事の formatted）。
-  Format(sheet~ : String, restyled~ : Array[Restyled])
+  Format(sheet~ : String, restyled~ : Array[@view.Restyle])
   /// 範囲の移動（⌘X と ⌘V）。持つのは POST /api/move の返事の undo（逆向きの移動の本文）で、戻すときはそのまま送る。
   /// undo は上書きするセルの期待（expect）を持ち、移動の後に変わっていればサーバーが 409 で断る。
   Move(@view.MoveBody)
@@ -408,27 +397,13 @@ fn with_fit(write : Step, body : @view.SizeBody, reply : Json) -> Step {
 }
 
 ///|
-/// POST /api/format の返事の formatted から作る。読めない項目は飛ばさずに None（半端な 1 歩を積まない）。
+/// POST /api/format の返事の formatted から作る。1 つも替えていないか、読めない返事は None（読めない返事は skipped_text が
+/// 帯に出す）。
 fn format_step_of_reply(reply : Json) -> Step? {
-  guard field(reply, "sheet") is Some(String(sheet)) &&
-    field(reply, "formatted") is Some(Array(list)) else {
+  guard @view.FormatReply::of_json(reply) is Ok(r) && !r.formatted.is_empty() else {
     return None
   }
-  let restyled = []
-  for f in list {
-    guard field(f, "at") is Some(String(a)) &&
-      @core.CellRef::parse(a) is Some(at) &&
-      field(f, "style_before") is Some(Number(b, ..)) &&
-      field(f, "style_after") is Some(Number(af, ..)) else {
-      return None
-    }
-    restyled.push({ at, before: b.to_int(), after: af.to_int(), })
-  }
-  if restyled.is_empty() {
-    None
-  } else {
-    Some(Format(sheet~, restyled~))
-  }
+  Some(Format(sheet=r.sheet, restyled=r.formatted))
 }
 
 ///|
@@ -517,14 +492,14 @@ fn skipped_text(api : Api, reply : Json) -> String? {
         Err(m) => Some(unread_reply_text(m))
       }
     FormatApi =>
-      match @view.style_skips_of_reply(reply) {
-        Ok([]) => None
-        Ok(list) =>
+      match @view.FormatReply::of_json(reply) {
+        Ok({ skipped: [], .. }) => None
+        Ok({ skipped: list, .. }) =>
           Some(
             "ほかで書式が変わったので、変えなかったセル: " +
             cells_listed(list.map(k => k.at.to_a1())),
           )
-        Err(m) => Some(unread_skips_text(m))
+        Err(m) => Some(unread_reply_text(m))
       }
     // 移動と並べ替えは、本文の restore で書き戻さなかったものを restored に持つ
     MoveApi | MoveBackApi =>
@@ -600,11 +575,6 @@ fn restored_text(r : @view.Restored) -> String? {
       )
     },
   ])
-}
-
-///|
-fn unread_skips_text(m : String) -> String {
-  "返事の書かなかったセルを読めなかった（\{m}）。xcel-serve と画面を同じ版でビルドし直す"
 }
 
 ///|
