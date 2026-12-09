@@ -12,7 +12,8 @@ xcel-serve で作り物のブックを開き、xcel channel を子プロセス�
    initialize の返事に、チャネルの宣言（experimental の claude/channel）と instructions があり、tools は無い。
    tools/list は method not found で返す。
    求めた版が 2026-07-28 でも、その版を返さない（返すと Claude Code はチャネルとして登録しない）
-2. notifications/initialized の前はサーバーの届け先に数えず、後に数える
+2. notifications/initialized の前はサーバーの届け先に数えず、後に数える。チャネルは XCEL_PORT を持たずに起動し
+   （Claude Code はサーバーと違う環境で起動する）、サーバーが ~/.cache/xcel/servers に残した記録でつなぐ
 3. 画面の「送る」（POST /api/comments）で、notifications/claude/channel が届く。meta の鍵は英数字と _ だけ
 4. 届いた meta の book と comment で xcel reply を打つと、返事がコメントに付き、画面の SSE（/api/events）に
    event: comment が流れる
@@ -21,7 +22,9 @@ xcel-serve で作り物のブックを開き、xcel channel を子プロセス�
 0. チャネルがつながる前に送ったコメント（unsent）は、つながったときに自動で送り直され、1 回だけ届く
 6. 標準入力を閉じるとチャネルが終わり、届け先から外れる
 7. サーバーの SSE の 1 件が UTF-8 で読めなくても、その件だけを捨てて、続く件を届ける（偽の SSE のサーバーで流す。
-   本物のサーバーは文字から JSON を組んで送るので、読めない件を作れない）
+   本物のサーバーは文字から JSON を組んで送るので、読めない件を作れない）。偽のサーバーは、このスクリプトの PID で
+   記録を残し、チャネルがつないだ後に起動して、本物のサーバーと並べて動かす
+8. サーバーを SIGTERM で止めると、~/.cache/xcel/servers の記録を消して終わる
 
 Claude Code の実際の手順のうち、公式の文書（https://code.claude.com/docs/en/channels-reference.md と mcp.md、
 2026-12-06 に確認）に書かれていないもの（initialize で送る protocolVersion と capabilities、要求の順）は、
@@ -167,11 +170,15 @@ class Channel:
 class FakeChannelServer:
     """GET /api/channel に、決めたバイト列の SSE の件を順に流して、つないだままにする偽のサーバー。"""
 
-    def __init__(self, blocks):
+    def __init__(self, home, blocks):
         self.sock = socket.socket()
         self.sock.bind(("127.0.0.1", 0))
         self.sock.listen()
         self.port = self.sock.getsockname()[1]
+        # xcel-serve と同じく、動いているサーバーの記録を残す（チャネルはこれでつなぐ）
+        self.record = os.path.join(home, ".cache", "xcel", "servers", str(self.port))
+        with open(self.record, "w") as f:
+            f.write("%d\n" % os.getpid())
         self.blocks = blocks
         self.conns = []
         threading.Thread(target=self._serve, daemon=True).start()
@@ -189,6 +196,7 @@ class FakeChannelServer:
                 conn.sendall(b)
 
     def close(self):
+        os.remove(self.record)
         self.sock.close()
         for c in self.conns:
             c.close()
@@ -254,7 +262,9 @@ def run(work):
               "届け先が無いのに unsent が立たない: %s" % early)
 
         # 親は Claude Code でないので、旗の判定（親の引数）の代わりに XCEL_CHANNEL_FORCE で聞いているものとする
-        ch = Channel(dict(env, XCEL_CHANNEL_FORCE="1"), root)
+        # Claude Code はサーバーの XCEL_PORT を知らずにチャネルを起動する
+        ch_env = {k: v for k, v in env.items() if k != "XCEL_PORT"}
+        ch = Channel(dict(ch_env, XCEL_CHANNEL_FORCE="1"), root)
         procs.append(ch.proc)
 
         # 1. 読めない 1 行（UTF-8 でない、JSON でない）には、id を省いた parse error（-32700）を返し、ログを残して
@@ -353,14 +363,17 @@ def run(work):
         wait_until(lambda: ch.proc.pid not in srv.channel_pids(), "チャネルが終わっても届け先から外れない")
 
         # 7. 読めない SSE の 1 件の後の件も届く
-        fake = FakeChannelServer([
-            b"event: feedback\ndata: {\"line\": \"\xff\"}\n\n",
-            b"event: feedback\ndata: {\"line\": {\"kind\": \"comment\", \"text\": \"\xe5\x80\xa4\"}, \"book\": \"/b.xlsx\"}\n\n",
-        ])
-        ch2 = Channel(dict(env, XCEL_CHANNEL_FORCE="1", XCEL_PORT=str(fake.port)), root)
+        ch2 = Channel(dict(ch_env, XCEL_CHANNEL_FORCE="1"), root)
         procs.append(ch2.proc)
         ch2.request(0, "initialize", {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "e2e", "version": "0"}})
         ch2.send({"jsonrpc": "2.0", "method": "notifications/initialized"})
+        # 偽のサーバーは、チャネルがつないだ後に起動する（後から起動したサーバーにも、2 秒ごとの見直しでつなぐ）
+        wait_until(lambda: any("ポート %d のサーバーにつないだ" % port in line for line in ch2.log),
+                   "チャネルが本物のサーバーにつながない")
+        fake = FakeChannelServer(home, [
+            b"event: feedback\ndata: {\"line\": \"\xff\"}\n\n",
+            b"event: feedback\ndata: {\"line\": {\"kind\": \"comment\", \"text\": \"\xe5\x80\xa4\"}, \"book\": \"/b.xlsx\"}\n\n",
+        ])
         n = ch2.next("読めない件の後の知らせ")
         check(json.loads(n["params"]["content"]) == {"kind": "comment", "text": "値"},
               "読めない件の後の知らせが違う: %s" % n)
@@ -369,6 +382,13 @@ def run(work):
         ch2.proc.stdin.close()
         check(ch2.proc.wait(timeout=TIMEOUT) == 0, "標準入力を閉じても偽のサーバーにつないだチャネルが 0 で終わらない")
         fake.close()
+
+        # 8. サーバーを SIGTERM で止めると、動いているサーバーの記録を消して終わる
+        record = os.path.join(home, ".cache", "xcel", "servers", str(port))
+        check(os.path.exists(record), "動いているサーバーの記録が無い")
+        serve.terminate()
+        serve.wait(timeout=TIMEOUT)
+        check(not os.path.exists(record), "SIGTERM で止めたサーバーの記録が残る")
     finally:
         for p in procs:
             if p.poll() is None:
@@ -389,7 +409,7 @@ def main():
         return 1
     finally:
         shutil.rmtree(work, ignore_errors=True)
-    print("ok: initialize、initialized の後の届け先、送る→知らせ、道具の無い宣言、xcel reply と xcel resolve→SSE の comment、返事待ちの解決→知らせ、つないだときの送り直し、終わり、読めない SSE の件の後も届く")
+    print("ok: initialize、initialized の後の届け先、送る→知らせ、道具の無い宣言、xcel reply と xcel resolve→SSE の comment、返事待ちの解決→知らせ、つないだときの送り直し、終わり、読めない SSE の件の後も届く、後から起動したサーバーにつなぐ、SIGTERM で記録を消す")
     return 0
 
 

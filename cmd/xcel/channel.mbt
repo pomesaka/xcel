@@ -312,8 +312,7 @@ fn sse_block(block : String) -> (String, String)? {
 }
 
 ///|
-/// チャネルとして動く。標準入力が閉じたら（セッションが終わったら）終わる。
-/// サーバーが止まっていれば、2 秒ごとにつなぎ直す（サーバーはブックを開いて起動するので、こちらからは起動しない）。
+/// チャネルとして動く。標準入力が閉じたら（セッションが終わったら）終わる。サーバーへのつなぎ方は relay_all。
 async fn run_channel(root_flag : String?) -> Unit {
   let root = match root_flag {
     Some(r) => r
@@ -348,7 +347,7 @@ async fn run_channel(root_flag : String?) -> Unit {
         Initialized if !connected => {
           connected = true
           g.spawn_bg(no_wait=true, async fn() {
-            relay_feedback(root, me, listening, lock)
+            relay_all(root, me, listening, lock)
           })
         }
         Initialized | Ignore => ()
@@ -360,45 +359,86 @@ async fn run_channel(root_flag : String?) -> Unit {
 }
 
 ///|
-/// xcel-serve の /api/channel につなぎ、流れてくる feedback を Claude Code への知らせにして書き続ける。
-/// サーバーが止まっていれば、2 秒ごとにつなぎ直す（サーバーはブックを開いて起動するので、こちらからは起動しない）。
-async fn relay_feedback(
+/// 動いている xcel-serve（@local.running_servers）の全部につなぎ、2 秒ごとに見直して、後から起動したサーバーにもつなぐ。
+/// サーバーはブックを開いて起動するので、こちらからは起動しない。
+/// WHY 全部につなぐ: 届け先を決めるのはサーバー（ブックが root の下にあるか）で、2 つめのブックを別の XCEL_PORT で
+/// 開いたとき、既定のポートだけにつないでいたチャネルには、そのブックのコメントが届かなかった。
+async fn relay_all(
   root : String,
   me : Int32,
   listening : Bool,
   lock : @async.Mutex,
 ) -> Unit {
-  while true {
-    try {
-      let conn = local_conn()
-      let url = conn.base +
-        @view.Route::Channel.url([
-          ("root", root),
-          ("pid", me.to_string()),
-          ("listening", if listening { "1" } else { "0" }),
-        ])
-      let (head, stream) = @http.get_stream(url, headers=conn.headers)
-      defer stream.close()
-      if head.code != 200 {
-        channel_log("サーバーが断った: \{head.code}")
-      } else {
-        while stream.read_until(b"\n\n") is Some(bytes) {
-          // 読めない 1 件はその件だけを捨てる（つなぎ直すと、その間の知らせを落とす）。サーバーは文字から JSON を
-          // 組んで送るので、ここに来るのは、同じポートでよそのプロセスが答えたときか、サーバーが壊れたとき
-          guard utf8_text(bytes) is Some(block) else {
-            channel_log(unreadable("サーバーの知らせの 1 件", bytes))
-            continue
-          }
-          guard sse_block(block) is Some((event, data)) else { continue }
-          if event == "feedback" && channel_notification(data) is Some(n) {
-            rpc_write(lock, n)
-          }
-        }
+  // つないでいるサーバー（ポートから PID）。つなぎが切れたら外し、記録が残っていれば次の見直しでつなぎ直す
+  let joined : Map[Int32, Int32] = Map([])
+  @async.with_task_group(async fn(g) {
+    while true {
+      for s in servers_to_join(@local.running_servers(), joined) {
+        joined[s.port] = s.pid
+        g.spawn_bg(no_wait=true, async fn() {
+          defer (if joined.get(s.port) == Some(s.pid) { joined.remove(s.port) })
+          relay_feedback(s.port, root, me, listening, lock)
+        })
       }
-    } catch {
-      e => channel_log("サーバーにつながらない: \{e}")
+      @async.sleep(2000)
     }
-    @async.sleep(2000)
+  })
+}
+
+///|
+/// 動いているサーバー running のうち、つなぐもの。joined（つないでいるポートから PID）に無いポートと、
+/// 同じポートで起動し直した（PID が違う）サーバー。
+fn servers_to_join(
+  running : Array[@local.RunningServer],
+  joined : Map[Int32, Int32],
+) -> Array[@local.RunningServer] {
+  running.filter(s => joined.get(s.port) != Some(s.pid))
+}
+
+///|
+/// port の xcel-serve の /api/channel につなぎ、流れてくる feedback を Claude Code への知らせにして書く。
+/// つなぎが切れるか、つなげなければ戻る（つなぎ直すかは relay_all が決める）。
+async fn relay_feedback(
+  port : Int32,
+  root : String,
+  me : Int32,
+  listening : Bool,
+  lock : @async.Mutex,
+) -> Unit {
+  try {
+    guard ServerConn::load(port~) is Some(conn) else {
+      raise UsageError(no_token("xcel-serve <book> で起動する"))
+    }
+    let url = conn.base +
+      @view.Route::Channel.url([
+        ("root", root),
+        ("pid", me.to_string()),
+        ("listening", if listening { "1" } else { "0" }),
+      ])
+    let (head, stream) = @http.get_stream(url, headers=conn.headers)
+    defer stream.close()
+    if head.code != 200 {
+      channel_log("ポート \{port} のサーバーが断った: \{head.code}")
+      return
+    }
+    channel_log("ポート \{port} のサーバーにつないだ")
+    while stream.read_until(b"\n\n") is Some(bytes) {
+      // 読めない 1 件はその件だけを捨てる（つなぎ直すと、その間の知らせを落とす）。サーバーは文字から JSON を
+      // 組んで送るので、ここに来るのは、同じポートでよそのプロセスが答えたときか、サーバーが壊れたとき
+      guard utf8_text(bytes) is Some(block) else {
+        channel_log(unreadable("サーバーの知らせの 1 件", bytes))
+        continue
+      }
+      guard sse_block(block) is Some((event, data)) else { continue }
+      if event == "feedback" && channel_notification(data) is Some(n) {
+        rpc_write(lock, n)
+      }
+    }
+  } catch {
+    e =>
+      channel_log(
+        "ポート \{port} のサーバーにつながらない: \{e}",
+      )
   }
 }
 

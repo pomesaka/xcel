@@ -2,6 +2,7 @@
 package "pomesaka/xcel/cmd/local"
 
 import {
+  "moonbitlang/core/debug",
   "pomesaka/xcel/src/core",
 }
 
@@ -14,17 +15,34 @@ pub fn absolute_path(String, String) -> String
 
 pub fn locale() -> @core.Locale
 
+pub fn own_pid() -> Int32
+
+pub fn pid_alive(Int32) -> Bool
+
 pub fn port() -> Int32
 
 pub async fn read_token() -> String?
 
+pub async fn register_server(String, Int32) -> String
+
 pub async fn resolve(String) -> String
+
+pub async fn running_servers() -> Array[RunningServer]
+
+pub async fn running_servers_in(String, (Int32) -> Bool) -> Array[RunningServer]
+
+pub fn servers_dir() -> String?
 
 pub fn token_path() -> String?
 
 // Errors
 
 // Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) struct RunningServer {
+  port : Int32
+  pid : Int32
+}
 
 // Type aliases
 

@@ -1055,10 +1055,10 @@ fn no_token(start : String) -> String {
 
 ///|
 /// 手元のポートとトークンからつなぐ先を作る。サーバーが一度も動いていない（トークンが無い）なら None（no_token）。
-async fn ServerConn::load() -> ServerConn? {
+async fn ServerConn::load(port~ : Int32 = @local.port()) -> ServerConn? {
   guard @local.read_token() is Some(token) else { return None }
   Some({
-    base: "http://127.0.0.1:\{@local.port()}",
+    base: "http://127.0.0.1:\{port}",
     headers: Map([(@http.CaseInsensitiveString("x-xcel-token"), token)]),
   })
 }

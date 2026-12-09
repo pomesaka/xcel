@@ -58,7 +58,7 @@ moon version --all
 claude --dangerously-load-development-channels server:xcel
 ```
 
-- 届け先は、作業フォルダの下にそのブックがあるセッション。フォルダを変えるなら`"args": ["channel", "--root", "<フォルダ>"]`。`xcel-serve`を既定でないポートで動かすなら、`env`に`XCEL_PORT`を入れる
+- 届け先は、作業フォルダの下にそのブックがあるセッション。フォルダを変えるなら`"args": ["channel", "--root", "<フォルダ>"]`。チャネルは、動いている`xcel-serve`の全部につなぐ（`XCEL_PORT`を変えて開いたブックにも届く）。サーバーは起動するとポートと PID を`~/.cache/xcel/servers/`に書き、終わるときに消す
 - 旗なしで起動したセッションは、届いた知らせを捨てる。`xcel channel`は親のプロセスの引数に旗があるかを見て、無ければ届け先に数えない。引数を読めない起動のしかたで届け先にならないときは、`env`に`XCEL_CHANNEL_FORCE=1`を入れる
 - コメントは xlsx に書かず、ブックの横の`<book>.xlsx.xcel.json`に置く
 - つながっているチャネルは`xcel channels`で見られる

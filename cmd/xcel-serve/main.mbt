@@ -76,6 +76,15 @@ async fn main {
     @socket.Addr::parse("127.0.0.1:\{port}"),
     reuse_addr=true,
   )
+  // 動いているサーバーの記録。チャネルは、これで XCEL_PORT の違うサーバーにもつなぐ。SIGINT、SIGTERM、SIGHUP では
+  // 取り消しで defer が走って消える（moonbitlang/async の set_global_cancellation_signals の既定。1.0.0-rc1、
+  // scripts/channel-e2e.py が SIGTERM で確かめる）。SIGKILL で残った記録は、チャネルが PID で見分けて読まない。
+  // その PID がほかのプロセスに使い回されると、次にこのポートで起動するまで、チャネルはつながらないログを出し続ける
+  let record = match @local.servers_dir() {
+    Some(dir) => Some(@local.register_server(dir, port))
+    None => None
+  }
+  defer (if record is Some(p) { @fs.remove(p, allow_missing=true) })
   @stdio.stdout.write(@utf8.encode("http://127.0.0.1:\{port}/#k=\{token}\n"))
   // 速さを比べるための記録。ファイル名や値は出さない
   @stdio.stdout.write(@utf8.encode("open_ms=\{t1 - t0} recalc_ms=\{t2 - t1}\n"))
