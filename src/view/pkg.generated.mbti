@@ -246,13 +246,11 @@ pub fn row_number_json(Int32) -> @json.Json
 
 pub fn rows_json(Array[(Int32, Int32, Bool)]) -> @json.Json
 
+pub fn rows_of_json(@json.Json) -> Result[Array[(Int32, Int32, Bool)], String]
+
 pub fn rule_expect_matches(@json.Json, @json.Json) -> Bool
 
 pub fn rule_key(RuleOp) -> String
-
-pub fn sheet_edit_fields(@core.SheetEdit) -> Map[String, @json.Json]
-
-pub fn sheet_edit_of_reply(@json.Json) -> @core.SheetEdit?
 
 pub fn sheet_layout(@core.Sheet) -> @json.Json
 
@@ -527,6 +525,22 @@ pub(all) struct FieldCell {
 }
 
 #derive(Eq, @debug.Debug)
+pub(all) struct FilterReply {
+  version : Int32
+  sheet : String
+  filter : @json.Json
+  rows : Array[(Int32, Int32, Bool)]
+  before_filter : @json.Json
+  before_rows : Array[(Int32, Int32, Bool)]
+  changed : Int32
+  circular : @json.Json
+}
+pub fn FilterReply::of_json(@json.Json) -> Result[Self, String]
+pub fn FilterReply::to_json(Self) -> @json.Json
+pub fn FilterReply::unchanged(Self) -> Bool
+pub fn FilterReply::undo_body(Self) -> @json.Json
+
+#derive(Eq, @debug.Debug)
 pub(all) struct FindHit {
   at : @core.CellRef
   text : String
@@ -759,10 +773,26 @@ pub(all) struct MergeBody {
 pub fn MergeBody::to_json(Self) -> @json.Json
 
 #derive(Eq, @debug.Debug)
+pub(all) enum MergeChange {
+  Merged(@core.Range)
+  Removed(Array[@core.Range])
+}
+
+#derive(Eq, @debug.Debug)
 pub(all) enum MergeOp {
   Merge
   Unmerge
 }
+
+#derive(Eq, @debug.Debug)
+pub(all) struct MergeReply {
+  version : Int32
+  sheet : String
+  change : MergeChange
+  changed : Int32
+}
+pub fn MergeReply::of_json(@json.Json) -> Result[Self, String]
+pub fn MergeReply::to_json(Self) -> @json.Json
 
 #derive(Eq, @debug.Debug)
 pub(all) enum Method {
@@ -954,6 +984,16 @@ pub(all) enum RuleOp {
   Cf
 }
 
+pub(all) struct RuleReply {
+  version : Int32
+  sheet : String
+  kind : RuleOp
+  action : String
+  before : @json.Json?
+  rule : @json.Json?
+}
+pub fn RuleReply::to_json(Self) -> @json.Json
+
 #derive(Eq, @debug.Debug)
 pub(all) struct SetBody {
   sheet : String
@@ -990,6 +1030,18 @@ pub(all) enum SheetOp {
   RenameSheet
   DeleteSheet
 }
+
+#derive(Eq, @debug.Debug)
+pub(all) struct SheetReply {
+  version : Int32
+  edit : @core.SheetEdit
+  sheets : Array[String]
+  changed : Int32
+  comments_removed : Array[String]
+  layout : RowsLayout?
+}
+pub fn SheetReply::of_json(@json.Json) -> Result[Self, String]
+pub fn SheetReply::to_json(Self) -> @json.Json
 
 #derive(Eq, @debug.Debug)
 pub(all) struct SizeBody {

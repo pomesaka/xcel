@@ -1,34 +1,6 @@
 ///|
-/// POST /api/move と POST /api/sort の返事に共通の欄を読む。
-fn reply_int(o : Map[String, Json], key : String) -> Result[Int32, String] {
-  match o.get(key) {
-    Some(Number(n, ..)) => Ok(n.to_int())
-    _ => Err("\{key} が数でない")
-  }
-}
-
-///|
-fn reply_text(o : Map[String, Json], key : String) -> Result[String, String] {
-  match o.get(key) {
-    Some(String(s)) => Ok(s)
-    _ => Err("\{key} が文字でない")
-  }
-}
-
-///|
 fn reply_ids(o : Map[String, Json]) -> Result[Array[String], String] {
   list_of(o, "comments_moved", id_of_json("comments_moved"))
-}
-
-///|
-/// コメントの id の並びの 1 項目を読む関数。key はエラーの文に出す欄の名前。
-fn id_of_json(key : String) -> (Json) -> Result[String, String] {
-  j => {
-    match j {
-      String(s) => Ok(s)
-      _ => Err("\{key} の項目が文字でない")
-    }
-  }
 }
 
 ///|
