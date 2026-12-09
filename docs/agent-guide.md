@@ -102,8 +102,8 @@ xcel table plan.xlsx --sheet WBS --header-rows 3 --range A3:F40 --as xwb \
 - 当てる規則は、表の型（`--profile`。人が読む表は`report`、機械に渡す表は`data`、付けなければ`default`）の既定の組に`--rule`を足し、`--no-rule`を引いた組。今の規則は下の表の 2 つで、どの型でも両方を当てる。規則の名前と既定の型は`xcel rules`（JSON。`--profile`でその型の既定の組に絞る）で引く。知らない規則の名前と型は、終了コード 1 と標準エラーの`{"error"}`
 - 1 件は`{"rule", "sheet", "at", "fix", …}`。`fix`は直し方で、今の規則はどれも`"propose"`（案だけを出し、直すのは書き手が決める）。並びはシートの順、行、列、規則の順
 - `summary`は当てた規則ごとの件数（上限で切る前。0 件も出る）。1 つの規則で出すのは`--limit`件（既定 100）までで、切ったら`suggestions_truncated`が真。件数の多いブックは、`summary`を見てから`--rule`で絞る
-- `inconsistent-formula`: 上と下（か左と右）の式が、上の式を写した形で同じなのに、このセルだけ違う。`expected`は上（か左）の式をこのセルへ写した式、`formula`は今の式（どちらも`=`を付けない）。配列数式、こぼれる式、表の計算列のセル、列か行の端のセルは出さない。どちらが正しいかはブックの意味で決まるので、直さない
-- `omits-adjacent`: 集計の関数（SUM、AVERAGE、COUNT、COUNTA、MIN、MAX、PRODUCT、SUBTOTAL、AGGREGATE）の範囲が 1 列か 1 行で、その端のすぐ外のセル（`adjacent`）が数。外が文字、空、エラー、真偽値、日付の書式の数、小計の式、この式を読む式なら出さない。名前、範囲の和`(A1:A3,C1)`、OFFSET のような評価するまで指す先の決まらない参照を並べた集計と、条件付きの集計（SUMIF など）、SUMPRODUCT は見ない
+- `inconsistent-formula`: 上と下（か左と右）の式が、上の式を写した形で同じなのに、このセルだけ違う。`expected`は上（か左）の式をこのセルへ写した式、`formula`は今の式（どちらも`=`を付けない）。配列数式、こぼれる式、表の計算列のセル、列か行の端のセル、上と下がセルの参照も名前も無い式（`=1+2`）のときは出さない。どちらが正しいかはブックの意味で決まるので、直さない
+- `omits-adjacent`: 集計の関数（SUM、AVERAGE、COUNT、COUNTA、MIN、MAX、PRODUCT、SUBTOTAL、AGGREGATE）の範囲が 1 列か 1 行で、その端のすぐ外のセル（`adjacent`）が数。外が文字、空、エラー、真偽値、日付の書式の数、小計の式、この式を読む式、同じ式のほかの範囲が含むセルなら出さない。隣の式を写すと範囲が動く集計（B1 が`SUM(A1:A3)`、B2 が`SUM(A2:A4)`の動く窓）は、並びの端の式も出さない。名前、範囲の和`(A1:A3,C1)`、OFFSET のような評価するまで指す先の決まらない参照を並べた集計と、条件付きの集計（SUMIF など）、SUMPRODUCT は見ない
 
 規則の一覧（`xcel rules --markdown`と同じ。食い違えば scripts/check.sh が落ちる）:
 
