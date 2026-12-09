@@ -23,6 +23,8 @@ test "POST /api/rows/hidden と /api/cols/hidden: 隠れを替え、版を 1 上
     e,
   )
   assert_eq((status, changed, e.version.now), (200, true, 1))
+  // 画面が読む型（@view.HiddenReply）で、同じ JSON に読み戻せる
+  assert_eq(@view.HiddenReply::of_json(reply).map(r => r.to_json()), Ok(reply))
   assert_eq(get(reply, "axis"), "rows")
   assert_eq(get(reply, "hidden"), true)
   assert_eq(get(reply, "before"), [

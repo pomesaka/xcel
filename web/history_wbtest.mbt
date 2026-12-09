@@ -674,16 +674,64 @@ test "並べ替えの 1 歩: 返事の undo をそのまま送り、undo が nul
 }
 
 ///|
+/// テストの行と列の挿入と削除の返事。シートは S。
+fn edited_reply(
+  version : Int32,
+  edit : @core.LineEdit,
+  undo : @view.RowsBody?,
+  undo_blocked? : String,
+  restored? : @view.LinesRestored,
+) -> LineReply {
+  Edited({
+    version,
+    sheet: "S",
+    edit,
+    changed: 0,
+    comments_removed: [],
+    circular: Json::null(),
+    undo,
+    undo_blocked,
+    restored,
+    layout: { version, same: [version], },
+  })
+}
+
+///|
+/// テストの隠すの返事。シートは S、本文の hidden は hidden。
+fn hid_reply(
+  version : Int32,
+  hidden : Bool,
+  before : Array[@view.HiddenSpan],
+) -> LineReply {
+  Hid({
+    version,
+    sheet: "S",
+    axis: Rows,
+    at: 0,
+    count: 1,
+    hidden,
+    before,
+    skipped: [],
+    changed: 0,
+    circular: Json::null(),
+  })
+}
+
+///|
 test "line_step_of_reply: 挿入と削除は返事の undo を逆の口へ、隠すは before を 1 つずつ、大きさは before の並びを 1 つの本文で戻し、戻せない削除は歩にしない" {
   let ins = line_step_of_reply(
     @view.Route::Lines(Rows, Insert),
     { "sheet": "S", "at": 2, "count": 3 },
-    {
-      "version": 5,
-      "sheet": "S",
-      "edit": { "axis": "rows", "kind": "insert", "at": 2, "count": 3 },
-      "undo": { "sheet": "S", "at": 2, "count": 3, "base": 5 },
-    },
+    edited_reply(
+      5,
+      Insert(axis=Rows, at=2, count=3, across=Whole),
+      Some({
+        sheet: "S",
+        edit: Delete(axis=Rows, at=2, count=3, across=Whole),
+        base: Some(5),
+        deleted: None,
+      }),
+    ),
   ).unwrap()
   assert_eq(ins.undo, [
     (
@@ -700,12 +748,16 @@ test "line_step_of_reply: 挿入と削除は返事の undo を逆の口へ、隠
   let del = line_step_of_reply(
     @view.Route::Lines(Cols, Delete),
     { "sheet": "S", "at": 1, "count": 2 },
-    {
-      "version": 7,
-      "sheet": "S",
-      "edit": { "axis": "cols", "kind": "delete", "at": 1, "count": 2 },
-      "undo": { "sheet": "S", "at": 1, "count": 2, "base": 7, "deleted": 7 },
-    },
+    edited_reply(
+      7,
+      Delete(axis=Cols, at=1, count=2, across=Whole),
+      Some({
+        sheet: "S",
+        edit: Insert(axis=Cols, at=1, count=2, across=Whole),
+        base: Some(7),
+        deleted: Some(7),
+      }),
+    ),
   ).unwrap()
   assert_eq(del.undo, [
     (
@@ -722,25 +774,16 @@ test "line_step_of_reply: 挿入と削除は返事の undo を逆の口へ、隠
   let blocked = line_step_of_reply(
     @view.Route::Lines(Rows, Delete),
     { "sheet": "S", "at": 2 },
-    {
-      "version": 5,
-      "sheet": "S",
-      "edit": { "axis": "rows", "kind": "delete", "at": 2, "count": 1 },
-      "undo": null,
-    },
+    edited_reply(5, Delete(axis=Rows, at=2, count=1, across=Whole), None),
   )
   assert_true(blocked is None)
   let hid = line_step_of_reply(
     @view.Route::Hidden(Rows),
     { "sheet": "S", "at": 1, "count": 3, "hidden": true },
-    {
-      "version": 6,
-      "sheet": "S",
-      "before": [
-        { "at": 1, "count": 1, "hidden": false, "expect": true },
-        { "at": 2, "count": 2, "hidden": true, "expect": true },
-      ],
-    },
+    hid_reply(6, true, [
+      { at: 1, count: 1, hidden: false, },
+      { at: 2, count: 2, hidden: true, },
+    ]),
   ).unwrap()
   assert_eq(hid.undo.map(p => p.1), [
     {
@@ -761,36 +804,54 @@ test "line_step_of_reply: 挿入と削除は返事の undo を逆の口へ、隠
     },
   ])
   assert_true(
-    line_step_of_reply(@view.Route::Hidden(Rows), {}, {
-      "version": 6,
-      "sheet": "S",
-      "before": [],
-    })
+    line_step_of_reply(@view.Route::Hidden(Rows), {}, hid_reply(6, true, []))
     is None,
   )
   let widths : Json = {
     "sheet": "S",
     "widths": [{ "at": 4, "count": 1, "width": 8 }, { "at": 0, "width": 15 }],
   }
-  let before : Json = [
-    { "at": 4, "count": 1, "width": 20, "expect": 8 },
-    { "at": 0, "count": 1, "width": null, "expect": 15 },
-  ]
-  let size = line_step_of_reply(@view.Route::Size(Cols), widths, {
-    "version": 8,
-    "sheet": "S",
-    "before": before,
-    "skipped": [],
-  }).unwrap()
+  let sized = (version : Int32) => {
+    LineReply::Sized({
+      version,
+      sheet: "S",
+      axis: Cols,
+      single: None,
+      before: [
+        {
+          at: 4,
+          count: 1,
+          to: { size: Some(20), expect: Some(Some(8)), fit: false, },
+        },
+        {
+          at: 0,
+          count: 1,
+          to: { size: None, expect: Some(Some(15)), fit: false, },
+        },
+      ],
+      skipped: [],
+    })
+  }
+  let size = line_step_of_reply(@view.Route::Size(Cols), widths, sized(8)).unwrap()
   assert_eq(size.undo, [
-    (@view.Route::Size(Cols), { "sheet": "S", "widths": before, "base": 8 }),
+    (
+      @view.Route::Size(Cols),
+      {
+        "sheet": "S",
+        "widths": [
+          { "at": 4, "count": 1, "width": 20, "expect": 8 },
+          { "at": 0, "count": 1, "width": null, "expect": 15 },
+        ],
+        "base": 8,
+      },
+    ),
   ])
   // 版が本文の base から上がらない（同じ幅の書き直し）なら歩にしない
   assert_true(
     line_step_of_reply(
       @view.Route::Size(Cols),
       { "sheet": "S", "widths": [{ "at": 4, "width": 20 }], "base": 8 },
-      { "version": 8, "sheet": "S", "before": before, "skipped": [] },
+      sized(8),
     )
     is None,
   )
@@ -811,18 +872,6 @@ test "line_step_of_reply: 挿入と削除は返事の undo を逆の口へ、隠
 
 ///|
 test "next_line_step: 挿入と削除は最後の返事の undo を逆の本文にし、ほかは base を替え、やり直した削除が戻せなければ None" {
-  let del_edit : Json = {
-    "axis": "rows",
-    "kind": "delete",
-    "at": 2,
-    "count": 1,
-  }
-  let ins_edit : Json = {
-    "axis": "rows",
-    "kind": "insert",
-    "at": 2,
-    "count": 1,
-  }
   let step : LineStep = {
     sheet: "S",
     undo: [
@@ -862,7 +911,7 @@ test "next_line_step: 挿入と削除は最後の返事の undo を逆の本文�
       LineStep,
       Bool,
       Int32,
-      Json,
+      LineReply,
       (Array[(@view.Route, Json)], Array[(@view.Route, Json)])?,
     ),
   ] = [
@@ -871,10 +920,16 @@ test "next_line_step: 挿入と削除は最後の返事の undo を逆の本文�
       step,
       true,
       6,
-      {
-        "edit": ins_edit,
-        "undo": { "sheet": "S", "at": 2, "count": 1, "base": 6 },
-      },
+      edited_reply(
+        6,
+        Insert(axis=Rows, at=2, count=1, across=Whole),
+        Some({
+          sheet: "S",
+          edit: Delete(axis=Rows, at=2, count=1, across=Whole),
+          base: Some(6),
+          deleted: None,
+        }),
+      ),
       Some(
         (
           [
@@ -897,10 +952,16 @@ test "next_line_step: 挿入と削除は最後の返事の undo を逆の本文�
       step,
       false,
       7,
-      {
-        "edit": del_edit,
-        "undo": { "sheet": "S", "at": 2, "count": 1, "base": 7, "deleted": 7 },
-      },
+      edited_reply(
+        7,
+        Delete(axis=Rows, at=2, count=1, across=Whole),
+        Some({
+          sheet: "S",
+          edit: Insert(axis=Rows, at=2, count=1, across=Whole),
+          base: Some(7),
+          deleted: Some(7),
+        }),
+      ),
       Some(
         (
           [
@@ -923,7 +984,7 @@ test "next_line_step: 挿入と削除は最後の返事の undo を逆の本文�
       step,
       false,
       7,
-      { "edit": del_edit, "undo": null },
+      edited_reply(7, Delete(axis=Rows, at=2, count=1, across=Whole), None),
       None,
     ),
     (
@@ -931,7 +992,7 @@ test "next_line_step: 挿入と削除は最後の返事の undo を逆の本文�
       hid,
       true,
       4,
-      { "sheet": "S" },
+      hid_reply(4, false, []),
       Some(
         (
           [
@@ -954,7 +1015,7 @@ test "next_line_step: 挿入と削除は最後の返事の undo を逆の本文�
       hid,
       false,
       5,
-      { "sheet": "S" },
+      hid_reply(5, true, []),
       Some(
         (
           [
@@ -984,31 +1045,40 @@ test "next_line_step: 挿入と削除は最後の返事の undo を逆の本文�
 
 ///|
 test "delete_blocked と restore_skipped_text: undo が null の削除だけ戻せない、書き戻さなかった数を伝える" {
-  let edit = (kind : String) => {
-    let j : Json = { "axis": "cols", "kind": kind, "at": 0, "count": 1 }
-    j
+  let del : @core.LineEdit = Delete(axis=Cols, at=0, count=1, across=Whole)
+  let ins : @core.LineEdit = Insert(axis=Cols, at=0, count=1, across=Whole)
+  let back : @view.RowsBody = {
+    sheet: "S",
+    edit: ins,
+    base: Some(1),
+    deleted: Some(1),
   }
   assert_eq(
-    delete_blocked({
-      "edit": edit("delete"),
-      "undo": null,
-      "undo_blocked": "表に掛かる",
-    }),
+    delete_blocked(edited_reply(1, del, None, undo_blocked="表に掛かる")),
     Some("この削除は元に戻せない（表に掛かる）"),
   )
   assert_eq(
-    delete_blocked({ "edit": edit("delete"), "undo": null }),
+    delete_blocked(edited_reply(1, del, None)),
     Some("この削除は元に戻せない"),
   )
-  assert_eq(delete_blocked({ "edit": edit("insert"), "undo": null }), None)
-  assert_eq(delete_blocked({ "edit": edit("delete"), "undo": {} }), None)
-  assert_eq(restore_skipped_text({ "restored": { "skipped": [] } }), None)
+  assert_eq(delete_blocked(edited_reply(1, ins, None)), None)
+  assert_eq(delete_blocked(edited_reply(1, del, Some(back))), None)
   assert_eq(
-    restore_skipped_text({
-      "restored": {
-        "skipped": [{ "part": "names" }, { "sheet": "S", "at": "A1" }],
-      },
-    }),
+    restore_skipped_text(
+      edited_reply(1, ins, None, restored={ comments: [], skipped: [], }),
+    ),
+    None,
+  )
+  assert_eq(
+    restore_skipped_text(
+      edited_reply(1, ins, None, restored={
+        comments: [],
+        skipped: [
+          Part(sheet=None, part="names"),
+          Formula(sheet="S", at=@core.CellRef::parse("A1").unwrap()),
+        ],
+      }),
+    ),
     Some(
       "削除を元に戻したが、削除の後にほかで変わった 2 か所（結合、規則、名前、式など）は書き戻さなかった",
     ),
@@ -1437,16 +1507,56 @@ fn write_of(
 }
 
 ///|
-test "line_reply_note: 捨てた歩の知らせを先に、戻せない削除か書き戻さなかったセルを後につなぐ" {
-  let edit = (kind : String) => {
-    let j : Json = { "axis": "rows", "kind": kind, "at": 2, "count": 1 }
-    j
+test "LineReply::read: 送った口で読む型を決め、行と列でない口は読まない" {
+  let lines = edited_reply(
+    2,
+    Insert(axis=Rows, at=0, count=1, across=Whole),
+    Some({
+      sheet: "S",
+      edit: Delete(axis=Rows, at=0, count=1, across=Whole),
+      base: Some(2),
+      deleted: None,
+    }),
+  )
+  guard lines is Edited(l) else { fail("挿入の返事") }
+  let hid = hid_reply(2, true, [])
+  guard hid is Hid(h) else { fail("隠すの返事") }
+  let size : @view.SizeReply = {
+    version: 2,
+    sheet: "S",
+    axis: Rows,
+    single: None,
+    before: [],
+    skipped: [],
   }
-  let blocked : Json = { "edit": edit("delete"), "undo": null }
-  let restored : Json = { "restored": { "skipped": [{ "part": "names" }] } }
+  // (行, 口, 返事, 読めるか)
+  let cases : Array[(String, @view.Route, Json, Bool)] = [
+    ("大きさ", Size(Rows), size.to_json(), true),
+    ("隠す", Hidden(Rows), h.to_json(), true),
+    ("行の挿入", Lines(Rows, Insert), l.to_json(), true),
+    ("セルの挿入", ShiftCells(Insert), l.to_json(), true),
+    ("隠すの口に大きさの返事", Hidden(Rows), size.to_json(), false),
+    ("行と列でない口", Set, l.to_json(), false),
+  ]
+  for c in cases {
+    assert_eq(LineReply::read(c.1, c.2) is Ok(_), c.3, msg=c.0)
+  }
+}
+
+///|
+test "line_reply_note: 捨てた歩の知らせを先に、戻せない削除か書き戻さなかったセルを後につなぐ" {
+  let del : @core.LineEdit = Delete(axis=Rows, at=2, count=1, across=Whole)
+  let ins : @core.LineEdit = Insert(axis=Rows, at=2, count=1, across=Whole)
+  let blocked = Ok(edited_reply(3, del, None))
+  let restored = Ok(
+    edited_reply(3, ins, None, restored={
+      comments: [],
+      skipped: [Part(sheet=None, part="names")],
+    }),
+  )
   let skipped_note = "削除を元に戻したが、削除の後にほかで変わった 1 か所（結合、規則、名前、式など）は書き戻さなかった"
   // (行, 捨てた歩, 返事, 帯の知らせ)
-  let cases : Array[(String, String?, Json, String?)] = [
+  let cases : Array[(String, String?, Result[LineReply, String], String?)] = [
     (
       "捨てた歩あり、やり直した削除が戻せない",
       Some("D"),
@@ -1459,7 +1569,15 @@ test "line_reply_note: 捨てた歩の知らせを先に、戻せない削除か
       restored,
       Some(skipped_note),
     ),
-    ("どちらも無し", None, {}, None),
+    ("どちらも無し", None, Ok(hid_reply(3, true, [])), None),
+    (
+      "読めない返事",
+      Some("D"),
+      Err("version が無い"),
+      Some(
+        "D。書き込みの返事を読めなかった（version が無い）ので、続けて元に戻すかやり直すことはできない。xcel-serve と画面を同じ版でビルドし直す",
+      ),
+    ),
   ]
   for c in cases {
     assert_eq(line_reply_note(c.1, c.2), c.3, msg=c.0)

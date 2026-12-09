@@ -358,13 +358,20 @@ fn post_line(
       return
     }
     note_version(app, reply)
-    if line_step_of_reply(route, body, reply, layout=app.layout.version)
+    let read = match LineReply::read(route, reply) {
+      Ok(r) => r
+      Err(m) => {
+        app.notify(n => n.refused(unread_reply_text(m)))
+        return
+      }
+    }
+    if line_step_of_reply(route, body, read, layout=app.layout.version)
       is Some(step) {
       app.history.wrote(Lines(step))
     }
     // 表、メモ、図、ハイパーリンクに掛かる削除は、足し直しても保存で戻らないので、サーバーが undo を null にする
     // 通った書き込みの前の断りは app.post が消している
-    if delete_blocked(reply) is Some(text) {
+    if delete_blocked(read) is Some(text) {
       app.notify(n => n.refused(text))
     }
   })

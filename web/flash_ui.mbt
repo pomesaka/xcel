@@ -93,11 +93,7 @@ fn line_range(
 
 ///|
 fn axis_field(j : Json) -> @core.Axis? {
-  match str(field(j, "axis")) {
-    Some("rows") => Some(Rows)
-    Some("cols") => Some(Cols)
-    _ => None
-  }
+  str(field(j, "axis")).bind(@view.axis_of_name)
 }
 
 ///|

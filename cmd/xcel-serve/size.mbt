@@ -1,10 +1,7 @@
 ///|
 /// POST /api/rows/height と /api/cols/width。本文の形は @view.parse_size_body。変えたら Outcome::Changed を返し、event: size で流す。
-/// 返事は `{"version", "sheet", "axis": "rows"|"cols", "at", "count", "size", "before": [{"at", "count", "height" か "width", "expect",
-/// "fit"?}], "skipped": [{"at", "count", "height" か "width", "why"}]}`。at、count、size は範囲が 1 つの本文だけに付ける（並びの形で 1 つでも付ける）。
-/// before は替える前の大きさを、同じ大きさ（と種類）が続く行か列ごとにまとめ、本文の範囲の順につないだもの（null は既定）。
-/// 項目の expect はその範囲に書いた後の大きさで、fit は前の高さが中身に合わせた高さ（Fitted）だったときだけ true。
-/// 元に戻すは、before を範囲の並び（heights か widths）にして sheet を足し、1 回で送る（項目の欄は本文と同じ）。
+/// 返事の形は @view.SizeReply。before は替える前の大きさを、同じ大きさ（と種類）が続く行か列ごとにまとめ、本文の範囲の順に
+/// つないだもの。項目の expect はその範囲に書いた後の大きさで、fit は前の高さが中身に合わせた高さ（Fitted）だったときだけ true。
 /// 書かずに skipped に今の大きさを返す行か列は 2 つ。why が changed は、範囲の expect と今の大きさが違う（元に戻すが、後から
 /// ほかで変えた大きさを上書きしない）。why が custom は、expect の無い fit の範囲で、今の高さが手で決めた高さ（Custom）の行
 /// （中身に合わせる書き込みが、人の決めた高さを変えない）。expect の付いた fit（元に戻す）は、送り手が今の大きさを知っているので
@@ -41,7 +38,7 @@ fn handle_size(
   let size_of = (i : Int32) => written(i).0
   // 範囲は重ならない（parse_size_body が断る）ので、全部を読んでから書いても、範囲ごとに読んで書くのと同じ
   let plans : Array[SizePlan] = []
-  let skipped : Array[(Int32, Int32, Double?, String)] = []
+  let skipped : Array[(Int32, Int32, Double?, @view.SizeSkipWhy)] = []
   for sp in req.spans {
     let last = sp.at + sp.count - 1
     let (expected, changed_runs) = expected_runs(
@@ -51,7 +48,7 @@ fn handle_size(
       sp.to.expect,
     )
     for r in changed_runs {
-      skipped.push((r.0, r.1, r.2, "changed"))
+      skipped.push((r.0, r.1, r.2, Changed))
     }
     // expect の無い fit は、手で決めた高さの行を書かず、その範囲を今の高さごとに skipped へ入れる（expect が無いので
     // expected は範囲の全部）
@@ -61,7 +58,7 @@ fn handle_size(
       for r in runs_of(sp.at, last, custom) {
         if r.2 {
           for c in runs_of(r.0, r.0 + r.1 - 1, size_of) {
-            skipped.push((c.0, c.1, c.2, "custom"))
+            skipped.push((c.0, c.1, c.2, Custom))
           }
         } else {
           keep.push((r.0, r.0 + r.1 - 1))
@@ -107,45 +104,28 @@ fn handle_size(
     }
   }
   let bumped = edits.version.bump_if(fresh, changed)
-  let size_json = @view.size_json
-  let before_items = []
+  let before : Array[@view.SizeSpan] = []
   for p in plans {
     for b in p.before {
-      let j : Map[String, Json] = {
-        "at": Json::number(b.0.to_double()),
-        "count": Json::number(b.1.to_double()),
-        "expect": size_json(p.span.to.size),
-      }
-      j[@view.size_key(axis)] = size_json(b.2.0)
-      if b.2.1 {
-        j["fit"] = Json::boolean(true)
-      }
-      before_items.push(Json::object(j))
+      before.push({
+        at: b.0,
+        count: b.1,
+        to: { size: b.2.0, expect: Some(p.span.to.size), fit: b.2.1, },
+      })
     }
   }
-  let reply : Map[String, Json] = {
-    "version": Json::number(edits.version.now.to_double()),
-    "sheet": Json::string(sheet.name()),
-    "axis": Json::string(@view.axis_name(axis)),
-    "before": Json::array(before_items),
-    "skipped": Json::array(
-      skipped.map(b => {
-        let j : Map[String, Json] = {
-          "at": Json::number(b.0.to_double()),
-          "count": Json::number(b.1.to_double()),
-          "why": Json::string(b.3),
-        }
-        j[@view.size_key(axis)] = size_json(b.2)
-        Json::object(j)
-      }),
-    ),
+  let reply : @view.SizeReply = {
+    version: edits.version.now,
+    sheet: sheet.name(),
+    axis,
+    single: match req.spans {
+      [sp] => Some({ at: sp.at, count: sp.count, size: sp.to.size, })
+      _ => None
+    },
+    before,
+    skipped: skipped.map(b => { at: b.0, count: b.1, size: b.2, why: b.3, }),
   }
-  if req.spans is [sp] {
-    reply["at"] = Json::number(sp.at.to_double())
-    reply["count"] = Json::number(sp.count.to_double())
-    reply["size"] = size_json(sp.to.size)
-  }
-  Ok(Outcome::of(Json::object(reply), bumped))
+  Ok(Outcome::of(reply.to_json(), bumped))
 }
 
 ///|
