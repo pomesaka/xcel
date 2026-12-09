@@ -87,13 +87,6 @@ fn Axis::visible(
 }
 
 ///|
-/// Excel の列の幅（文字の幅を単位）をピクセルに。Calibri 11 の数字の幅 7 ピクセルと、左右の余白 5 ピクセル。
-/// 幅 8.43 は 64 ピクセルになる。
-fn col_px(width : Double) -> Double {
-  (width * 7.0 + 5.0).floor()
-}
-
-///|
 /// 行の高さ（ポイント）をピクセルに（96 dpi）。15 ポイントは 20 ピクセル。
 fn row_px(points : Double) -> Double {
   (points * 96.0 / 72.0).round()

@@ -487,3 +487,96 @@ test "POST /api/rows/height: 今の高さを expect に付けた fit（画面の
     assert_eq(get(reply, "skipped"), [], msg=c.0)
   }
 }
+
+///|
+/// 行 1〜6 に文字を置いた、行を中身に合わせるテストのシート Fit。書式 1 は折り返す。
+fn fit_state() -> State {
+  let wb = write_book()
+  wb.styles.cell_formats.push(@core.CellFormat::new(wrap=true)) // 1
+  let f = @core.SheetDraft::new("Fit")
+  let at = (a : String) => @core.CellRef::parse(a).unwrap()
+  let wrap = (t : String) => @core.Cell::new(Text(t), style=1)
+  f.set(at("A1"), wrap("一\n二")).unwrap()
+  f.set(at("B2"), wrap("一\n二\n三")).unwrap()
+  f.set(at("A3"), @core.Cell::new(Text("折り返さない\n改行"))).unwrap()
+  f.set(at("A5"), wrap("隠した\n行")).unwrap()
+  f.set(at("A6"), wrap("a\nb")).unwrap()
+  f.set_row_hidden(4, 4, true).unwrap()
+  wb.add_sheet(f) |> ignore
+  State::new("t.xlsx", Built(wb), 46024.0)
+}
+
+///|
+test "POST /api/rows/fit: 行ごとに文字の行の数で、2 行からは中身に合わせた高さ、1 行までは既定の高さにし、手で決めた高さも変え、隠した行は変えない" {
+  let s = fit_state()
+  let e = Edits::new()
+  let f = s.book.sheet("Fit").unwrap()
+  f.set_row_height(1, 1, Some(Custom(60.0))).unwrap()
+  f.set_row_height(2, 2, Some(Custom(45.0))).unwrap()
+  f.set_row_height(3, 3, Some(Fitted(30.0))).unwrap()
+  f.set_row_height(4, 4, Some(Custom(12.0))).unwrap()
+  let (status, reply, changed) = parts_of(
+    handle_fit_rows(s, e, "{\"sheet\":\"Fit\",\"at\":0,\"count\":5}"),
+    e,
+  )
+  assert_eq((status, changed, e.version.now), (200, true, 1))
+  // 2 行は 34 ピクセルの 25.5 ポイント、3 行は 48 ピクセルの 36 ポイント
+  assert_eq(kinds(f, [0, 1, 2, 3, 4]), [
+    ("fitted", 25.5),
+    ("fitted", 36.0),
+    ("none", 0.0),
+    ("none", 0.0),
+    ("custom", 12.0),
+  ])
+  assert_eq(get(reply, "axis"), "rows")
+  assert_eq(get(reply, "skipped"), [])
+  // 同じ行をもう一度合わせても、版は上がらない
+  let (_, _, changed) = parts_of(
+    handle_fit_rows(s, e, "{\"sheet\":\"Fit\",\"at\":0,\"count\":5}"),
+    e,
+  )
+  assert_eq((changed, e.version.now), (false, 1))
+  // 全部が隠した行の範囲は、何も変えずに 200 を返す
+  let (status, reply_hidden, changed) = parts_of(
+    handle_fit_rows(s, e, "{\"sheet\":\"Fit\",\"at\":4}"),
+    e,
+  )
+  assert_eq((status, changed, e.version.now), (200, false, 1))
+  assert_eq(get(reply_hidden, "before"), [])
+  // 返事の before を範囲の並びにして送ると、高さの種類まで元に戻る
+  let undo = Json::object({
+    "sheet": Json::string("Fit"),
+    "heights": get(reply, "before"),
+  })
+  let (_, _, changed) = parts_of(handle_size(s, e, Rows, undo.stringify()), e)
+  assert_true(changed)
+  assert_eq(kinds(f, [0, 1, 2, 3, 4]), [
+    ("none", 0.0),
+    ("custom", 60.0),
+    ("custom", 45.0),
+    ("fitted", 30.0),
+    ("custom", 12.0),
+  ])
+}
+
+///|
+test "POST /api/rows/fit: 誤った要求は断り、何も変えない" {
+  // (説明, 本文, 状態)
+  let cases : Array[(String, String, Int32)] = [
+    ("JSON でない", "{", 400),
+    ("at が無い", "{\"sheet\":\"Fit\"}", 400),
+    ("count が 0", "{\"sheet\":\"Fit\",\"at\":0,\"count\":0}", 400),
+    ("シートが無い", "{\"sheet\":\"無い\",\"at\":0}", 404),
+    (
+      "今の版より新しい base", "{\"sheet\":\"Fit\",\"at\":0,\"base\":5}",
+      400,
+    ),
+  ]
+  for c in cases {
+    let s = fit_state()
+    let e = Edits::new()
+    let (status, _, changed) = parts_of(handle_fit_rows(s, e, c.1), e)
+    assert_eq((status, changed, e.version.now), (c.2, false, 0), msg=c.0)
+    assert_eq(s.book.sheet("Fit").unwrap().row_info(0), None, msg=c.0)
+  }
+}

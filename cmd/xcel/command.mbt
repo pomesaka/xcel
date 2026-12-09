@@ -162,8 +162,8 @@ let commands : Array[CommandSpec] = [
   },
   {
     name: "row-height",
-    usage: "xcel row-height <book> [--sheet S] <行>[:<行>] <高さ|default>",
-    summary: "動いている xcel-serve を通して、行の高さ（ポイント、409 まで）を変える。default でシートの既定の高さに戻す",
+    usage: "xcel row-height <book> [--sheet S] <行>[:<行>] <高さ|default|fit>",
+    summary: "動いている xcel-serve を通して、行の高さ（ポイント、409 まで）を変える。default でシートの既定の高さに戻し、fit で中身に合わせる",
     kind: ThroughServer,
   },
   {

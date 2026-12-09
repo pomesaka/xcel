@@ -46,6 +46,10 @@ pub fn cell_align(@core.HAlign, @core.Value) -> Align
 
 pub fn cell_format(@core.Workbook, @core.Cell?, @core.ColorContext) -> CellFormatView
 
+pub fn cell_lines(String, Bool, Double, (String) -> Double) -> Int32
+
+pub let cell_pad : Double
+
 pub fn cell_view(@core.Workbook, @core.Sheet, @core.CellRef) -> CellView?
 
 pub let cell_write_limit : Int32
@@ -54,13 +58,21 @@ pub fn cf_rule_json(@core.CfEntry, @core.StyleTable) -> @json.Json
 
 pub fn circular_json(Array[(String, @core.CellRef)]) -> @json.Json
 
+pub fn col_px(Double) -> Double
+
+pub fn col_width_of_px(Double) -> Double
+
 pub fn current_region(@core.Sheet, @core.CellRef) -> @core.Range
 
 pub fn cycle_absolute(String, Int32) -> (String, Int32)?
 
+pub let default_col_width : Double
+
 pub fn diff_keyed(@core.Workbook, @core.Workbook, String, String, header? : HeaderRows) -> Result[KeyedDiff, ViewError]
 
 pub fn diff_positional(@core.Workbook, @core.Workbook) -> PositionalDiff
+
+pub fn drawn_wrapped(wrap~ : Bool, number~ : Bool) -> Bool
 
 pub fn dump(@core.Workbook) -> String
 
@@ -78,6 +90,8 @@ pub fn error_of_reply(@json.Json) -> String?
 
 pub fn escape_field(String) -> String
 
+pub fn estimate_px(String) -> Double
+
 pub fn fallback_text(@core.Value) -> String
 
 pub fn fill_down_target(@core.Sheet, @core.Range) -> @core.Range?
@@ -87,6 +101,16 @@ pub fn filter_to_json(@core.AutoFilter, with_xml? : Bool) -> @json.Json
 pub fn find_cells(@core.Workbook, @core.Sheet, FindQuery, (@core.CellRef) -> Bool, Int32) -> (Array[FindHit], Bool)
 
 pub fn first_row_with_value(@core.Workbook, @core.Sheet, @core.Range) -> Int32?
+
+pub fn fit_row_lines(Array[(String, Bool, Double, (String) -> Double)]) -> Int32
+
+pub fn fit_row_span(Int32, Int32, Double?) -> SizeSpan
+
+pub fn fit_row_spans(TextLayout, Array[Int32], (Int32) -> Double?, (String) -> Double) -> Array[SizeSpan]
+
+pub fn fit_rows(@core.Workbook, @core.Sheet, Int32, Int32, (String) -> Double) -> Array[SizeSpan]
+
+pub let font_px : Double
 
 pub fn formula_refs(String) -> Array[FormulaRef]
 
@@ -158,6 +182,8 @@ pub fn parse_filter(@json.Json, @core.AutoFilter?, allow_kept~ : Bool) -> Result
 
 pub fn parse_find_query((String) -> String?) -> Result[FindQuery, String]
 
+pub fn parse_fit_rows_body(@json.Json) -> Result[FitRowsBody, String]
+
 pub fn parse_format_body(@json.Json) -> Result[FormatBody, String]
 
 pub fn parse_hidden_body(@json.Json, @core.Axis) -> Result[HiddenBody, String]
@@ -206,6 +232,8 @@ pub fn revert_body(String, Array[Written], version~ : Int32?) -> SetBody
 
 pub let routes : ReadOnlyArray[Route]
 
+pub fn row_height_of_px(Double) -> Double
+
 pub fn row_number_json(Int32) -> @json.Json
 
 pub fn rows_json(Array[(Int32, Int32, Bool)]) -> @json.Json
@@ -249,6 +277,12 @@ pub fn undo_change(@core.CellRef, RecordedEntry, Entry) -> Result[CellWrite, Uni
 pub fn validation_json(@core.DataValidation, Int32, ev? : @core.ValidationEvaluator) -> @json.Json
 
 pub fn value_json(@core.Value) -> @json.Json
+
+pub let wrap_line_h : Double
+
+pub fn wrap_lines(String, Double, (String) -> Double) -> Array[String]
+
+pub fn wrap_rows_px(Int32) -> Double
 
 // Errors
 pub suberror ReadError {
@@ -503,6 +537,15 @@ pub fn FindQuery::replace(Self, String, String) -> String?
 pub fn FindQuery::to_params(Self) -> Array[(String, String)]
 
 #derive(Eq, @debug.Debug)
+pub(all) struct FitRowsBody {
+  sheet : String
+  at : Int32
+  count : Int32
+  base : Int32?
+}
+pub fn FitRowsBody::to_json(Self) -> @json.Json
+
+#derive(Eq, @debug.Debug)
 pub(all) enum FlatValue {
   FlatNumber(Double)
   FlatText(String)
@@ -620,6 +663,14 @@ pub(all) struct KeyedRow {
   row_index : Int32
   cells : Array[(String, CellView)]
   levels : Array[(String, Int32)]
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct LaidCell {
+  at : @core.CellRef
+  text : String
+  wrap : Bool
+  avail_px : Double
 }
 
 #derive(Eq, @debug.Debug)
@@ -785,6 +836,7 @@ pub(all) enum Route {
   Merge(MergeOp)
   Rules(RuleOp)
   Size(@core.Axis)
+  FitRows
   Hidden(@core.Axis)
   Lines(@core.Axis, LineOp)
   ShiftCells(LineOp)
@@ -1008,6 +1060,13 @@ pub(all) struct TableRow {
   cells : Array[(String, FlatValue)]
   levels : Array[(String, Int32)]
 }
+
+#derive(Eq, @debug.Debug)
+pub(all) struct TextLayout {
+  sheet : String
+  cells : Array[LaidCell]
+}
+pub fn TextLayout::of(@core.Workbook, @core.Sheet, within? : @core.Range) -> Self
 
 #derive(Eq, @debug.Debug)
 pub(all) enum TextPart {
