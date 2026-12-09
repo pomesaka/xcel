@@ -82,33 +82,60 @@ test "色の書き方" {
 }
 
 ///|
-test "styles: xf の横の揃えと折り返し。無い、知らない綴りは標準" {
-  // (alignment の書き方, 期待する揃え, warnings に出るか, 折り返すか)
-  let cases : Array[(String, @core.HAlign, Bool, Bool)] = [
-    ("", General, false, false),
-    ("<alignment vertical=\"top\"/>", General, false, false),
-    ("<alignment horizontal=\"center\"/>", Center, false, false),
+test "styles: xf の横と縦の揃えと折り返し。無い、知らない綴りは既定（横は標準、縦は下）" {
+  // (alignment の書き方, 期待する横の揃え, 縦の揃え, warnings に出るか, 折り返すか)
+  let cases : Array[(String, @core.HAlign, @core.VAlign, Bool, Bool)] = [
+    ("", General, Bottom, false, false),
+    ("<alignment vertical=\"top\"/>", General, Top, false, false),
+    ("<alignment vertical=\"center\"/>", General, Center, false, false),
+    ("<alignment vertical=\"bottom\"/>", General, Bottom, false, false),
+    ("<alignment vertical=\"justify\"/>", General, Justify, false, false),
     (
-      "<alignment horizontal=\"centerContinuous\"/>",
-      CenterContinuous,
+      "<alignment vertical=\"distributed\"/>",
+      General,
+      Distributed,
       false,
       false,
     ),
-    ("<alignment horizontal=\"right\" wrapText=\"1\"/>", Right, false, true),
-    ("<alignment wrapText=\"true\"/>", General, false, true),
-    ("<alignment wrapText=\"0\"/>", General, false, false),
-    ("<alignment horizontal=\"bogus\"/>", General, true, false),
+    ("<alignment vertical=\"bogus\"/>", General, Bottom, true, false),
+    (
+      "<alignment horizontal=\"center\" vertical=\"center\" wrapText=\"1\"/>",
+      Center,
+      Center,
+      false,
+      true,
+    ),
+    ("<alignment horizontal=\"center\"/>", Center, Bottom, false, false),
+    (
+      "<alignment horizontal=\"centerContinuous\"/>",
+      CenterContinuous,
+      Bottom,
+      false,
+      false,
+    ),
+    (
+      "<alignment horizontal=\"right\" wrapText=\"1\"/>",
+      Right,
+      Bottom,
+      false,
+      true,
+    ),
+    ("<alignment wrapText=\"true\"/>", General, Bottom, false, true),
+    ("<alignment wrapText=\"0\"/>", General, Bottom, false, false),
+    ("<alignment horizontal=\"bogus\"/>", General, Bottom, true, false),
   ]
   for c in cases {
     let book = open_sheet(
       "",
       styles="<cellXfs><xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\">\{c.0}</xf></cellXfs>",
     )
-    assert_eq(book.workbook.styles.cell_formats[0].horizontal, c.1, msg=c.0)
-    assert_eq(book.workbook.styles.cell_formats[0].wrap, c.3, msg=c.0)
+    let xf = book.workbook.styles.cell_formats[0]
+    assert_eq(xf.horizontal, c.1, msg=c.0)
+    assert_eq(xf.vertical, c.2, msg=c.0)
+    assert_eq(xf.wrap, c.4, msg=c.0)
     assert_eq(
       book.warnings().iter().any(w => w.contains("alignment")),
-      c.2,
+      c.3,
       msg=c.0,
     )
   }

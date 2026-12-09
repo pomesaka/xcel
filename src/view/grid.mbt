@@ -163,12 +163,39 @@ pub const FLAG_WRAP : Int32 = 32
 pub const FLAG_NOTE : Int32 = 64
 
 ///|
+/// 縦の揃えは 7 ビット目から 2 ビット（0 下、1 中央、2 上）。xf だけで決まるので、塊の xfs の見た目の flags に入る。
+/// 読むのは valign_of_flags。
+pub const FLAG_VALIGN_SHIFT : Int32 = 7
+
+///|
+/// 縦の揃え v を、塊の flags のビットにする。描き分けない揃えは近いものにする。両端揃えは上、均等割り付けは中央。
+/// FIXME: Excel は、両端揃えと均等割り付けの折り返した行をセルの高さいっぱいに広げて置く。今は 1 つの塊のまま置く
+pub fn valign_flags(v : @core.VAlign) -> Int32 {
+  let code = match v {
+    Bottom => 0
+    Center | Distributed => 1
+    Top | Justify => 2
+  }
+  code << FLAG_VALIGN_SHIFT
+}
+
+///|
+/// 塊の flags から、描く縦の揃え（Top、Center、Bottom のどれか）。valign_flags の逆。
+pub fn valign_of_flags(flags : Int32) -> @core.VAlign {
+  match (flags >> FLAG_VALIGN_SHIFT) & 3 {
+    1 => Center
+    2 => Top
+    _ => Bottom
+  }
+}
+
+///|
 /// range の中のセルを、画面が描く形にする。読むのは each_chunk_cell（画面とテストはこれを通す）。
 /// 戻りは {"xfs": {xf: [塗り, 文字の色, 見た目の flags, 罫線の位置]}, "borders": [border_json, ...],
 ///   "cells": [[行, 列, 表示の文字, xf, flags, 上書き?], ...], "runs": [[行, 始めの列, 終わりの列, xf], ...]}。
 /// - xfs は、塊に出たセルの書式（styles.xml の cellXfs の番号）だけを、色を解いて持つ。鍵は番号の文字
 ///   - 塗りと文字の色は #RRGGBB か null（null は塗り無し、文字は既定の色）
-///   - 見た目の flags は FLAG_BOLD、FLAG_ITALIC、FLAG_WRAP の和。罫線の位置は borders の位置か null
+///   - 見た目の flags は FLAG_BOLD、FLAG_ITALIC、FLAG_WRAP、縦の揃え（valign_flags）の和。罫線の位置は borders の位置か null
 /// - cells の flags は、揃え（FLAG_ALIGN_SHIFT から 2 ビット）、FLAG_NUMBER、FLAG_NOTE の和（値とセルで決まる分）
 /// - 上書きは、条件付き書式で見た目が xf と変わったセルだけに付く [塗り, 文字の色, FLAG_BOLD と FLAG_ITALIC の和]
 /// - runs は、文字もメモも上書きも無いセルのうち、同じ行で続く同じ xf のものを 1 件にまとめる（両端を含む）
@@ -212,7 +239,7 @@ pub fn grid_chunk(
       None => Json::null()
     }
   }
-  // 書式の番号から（塗り, 文字, 横の揃え, 折り返し, 罫線）
+  // 書式の番号から（塗り, 文字, 横の揃え, 縦の揃えと折り返しの flags, 罫線）
   let look = fn(style : Int32) {
     match st.cell_formats.get(style) {
       Some(xf) =>
@@ -223,7 +250,7 @@ pub fn grid_chunk(
           },
           st.fonts.get(xf.font_id).unwrap_or(@core.Font::default()),
           xf.horizontal,
-          xf.wrap,
+          valign_flags(xf.vertical) | (if xf.wrap { FLAG_WRAP } else { 0 }),
           st.borders.get(xf.border_id).unwrap_or(@core.Border::none()),
         )
       None =>
@@ -231,7 +258,7 @@ pub fn grid_chunk(
           None,
           @core.Font::default(),
           @core.HAlign::General,
-          false,
+          0,
           @core.Border::none(),
         )
     }
@@ -241,7 +268,7 @@ pub fn grid_chunk(
     style : Int32,
     base_fill : String?,
     font : @core.Font,
-    wrap : Bool,
+    layout : Int32,
     border : @core.Border,
   ) {
     if !xfs.contains(style) {
@@ -259,8 +286,7 @@ pub fn grid_chunk(
       } else {
         Json::null()
       }
-      let flags = font_flags(font.bold, font.italic) |
-        (if wrap { FLAG_WRAP } else { 0 })
+      let flags = font_flags(font.bold, font.italic) | layout
       xfs[style] = [
         opt(base_fill),
         opt(
@@ -294,7 +320,7 @@ pub fn grid_chunk(
       Some(c) => c.style
       None => 0
     }
-    let (base_fill, font, horizontal, wrap, border) = look(style)
+    let (base_fill, font, horizontal, layout, border) = look(style)
     let base_color = match font.color {
       Some(c) => c.to_hex(colors)
       None => None
@@ -336,7 +362,7 @@ pub fn grid_chunk(
     if text == "" && fill is None && !has_border && !has_note {
       return
     }
-    add_xf(style, base_fill, font, wrap, border)
+    add_xf(style, base_fill, font, layout, border)
     let changed = fill != base_fill ||
       color != base_color ||
       bold != font.bold ||
@@ -403,9 +429,9 @@ pub fn grid_chunk(
         seg.row == row &&
         seg.first == col &&
         no_rules(row, seg.first, seg.last) {
-        let (base_fill, font, _, wrap, border) = look(seg.style)
+        let (base_fill, font, _, layout, border) = look(seg.style)
         if base_fill is Some(_) || border != @core.Border::none() {
-          add_xf(seg.style, base_fill, font, wrap, border)
+          add_xf(seg.style, base_fill, font, layout, border)
           run = match run {
             Some((r, c0, c1, x)) if r == row &&
               c1 + 1 == seg.first &&
@@ -443,7 +469,7 @@ pub struct ChunkCell {
   text : String
   fill : String?
   color : String?
-  /// FLAG_BOLD、FLAG_ITALIC、揃え、FLAG_NUMBER、FLAG_WRAP、FLAG_NOTE の和
+  /// FLAG_BOLD、FLAG_ITALIC、横と縦の揃え、FLAG_NUMBER、FLAG_WRAP、FLAG_NOTE の和
   flags : Int32
   /// 塊の borders の位置。罫線が無ければ None
   border : Int32?
@@ -503,7 +529,9 @@ pub fn each_chunk_cell(j : Json, f : (ChunkCell) -> Unit) -> Unit {
           (
             str(u.get(0)),
             str(u.get(1)),
-            (look & FLAG_WRAP) | int(u.get(2)).unwrap_or(0),
+            // 上書きが替えるのは太字と斜体だけ。折り返しと縦の揃えは xf のまま
+            (look & (FLAG_BOLD | FLAG_ITALIC).lnot()) |
+            int(u.get(2)).unwrap_or(0),
           )
         _ => (fill, color, look)
       }

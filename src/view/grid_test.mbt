@@ -167,6 +167,11 @@ fn chunk_book() -> (@core.Workbook, @core.Sheet) {
     @core.CellFormat::new(num_fmt_id=0, font_id=2, fill_id=0),
   ) // 4
   st.cell_formats.push(@core.CellFormat::new(wrap=true)) // 5
+  st.cell_formats.push(@core.CellFormat::new(vertical=Top)) // 6
+  st.cell_formats.push(@core.CellFormat::new(vertical=Center)) // 7
+  st.cell_formats.push(@core.CellFormat::new(vertical=Justify)) // 8
+  st.cell_formats.push(@core.CellFormat::new(vertical=Distributed)) // 9
+  st.cell_formats.push(@core.CellFormat::new(vertical=Center, wrap=true)) // 10
   st.dxfs.push({
     num_fmt: None,
     bold: Some(true),
@@ -244,6 +249,38 @@ test "grid_chunk: 1 つのセルの文字、塗り、文字の色、flags" {
     assert_eq((c.0, got), (c.0, Some(c.4)))
   }
   assert_eq(cell_of(j, 10, 0), None)
+}
+
+///|
+test "grid_chunk: xf の縦の揃えを flags に入れ、描き分けない揃えは近いものにする" {
+  let (wb, s) = chunk_book()
+  // (書式, 期待する縦の揃えのビット, 読み戻した縦の揃え)
+  let cases : Array[(Int32, Int32, @core.VAlign)] = [
+    (0, 0, Bottom),
+    (6, 256, Top),
+    (7, 128, Center),
+    // 両端揃えは上、均等割り付けは中央に描く
+    (8, 256, Top),
+    (9, 128, Center),
+  ]
+  for i, c in cases {
+    wb
+    .setup_writer()
+    .set(s, { row: i, col: 0, }, @core.Cell::new(Text("t"), style=c.0))
+    .unwrap()
+  }
+  let j = @view.grid_chunk(
+    wb,
+    s,
+    @core.Range::parse("A1:A5").unwrap(),
+    { theme: [], indexed: None, },
+    None,
+  )
+  for i, c in cases {
+    let flags = cell_of(j, i, 0).unwrap().flags
+    assert_eq(flags & (3 << @view.FLAG_VALIGN_SHIFT), c.1, msg="xf \{c.0}")
+    assert_eq(@view.valign_of_flags(flags), c.2, msg="xf \{c.0}")
+  }
 }
 
 ///|
@@ -547,7 +584,7 @@ test "grid_chunk: 条件付き書式で見た目が変わったセルだけが�
 }
 
 ///|
-test "each_chunk_cell: 上書きのあるセルも xf の折り返しを残し、xfs に無い xf のセルは既定の見た目で文字を出す" {
+test "each_chunk_cell: 上書きのあるセルも xf の折り返しと縦の揃えを残し、xfs に無い xf のセルは既定の見た目で文字を出す" {
   let (wb, s) = chunk_book()
   // 書式 5 は折り返す
   wb
@@ -582,6 +619,26 @@ test "each_chunk_cell: 上書きのあるセルも xf の折り返しを残し�
   assert_eq(
     cell_of(j, 0, 0).map(d => (d.fill, d.flags)),
     Some((Some("#0000FF"), @view.FLAG_BOLD | @view.FLAG_WRAP)),
+  )
+  // 縦の揃えも、上書きのあるセルで xf のまま残る（書式 10 は中央で折り返す）
+  wb
+  .setup_writer()
+  .set(
+    s,
+    @core.CellRef::parse("A1").unwrap(),
+    @core.Cell::new(Text("w"), style=10),
+  )
+  .unwrap()
+  let j = @view.grid_chunk(
+    wb,
+    s,
+    @core.Range::parse("A1").unwrap(),
+    { theme: [], indexed: None, },
+    Some((@core.CfPlan::new(s), ev)),
+  )
+  assert_eq(
+    cell_of(j, 0, 0).map(d => d.flags),
+    Some(@view.FLAG_BOLD | @view.FLAG_WRAP | @view.valign_flags(Center)),
   )
   // xfs に無い xf 7 を指すセル
   let lost : Json = { "xfs": {}, "cells": [[0, 1, "t", 7, 0]], "runs": [] }

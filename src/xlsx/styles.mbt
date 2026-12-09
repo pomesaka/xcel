@@ -70,7 +70,7 @@ fn[P : PartSource] read_styles(
               | "applyFill"
               | "applyAlignment",
             ) => true
-            ("alignment", "horizontal" | "wrapText") => true
+            ("alignment", "horizontal" | "vertical" | "wrapText") => true
             _ => false
           }
         }),
@@ -81,6 +81,7 @@ fn[P : PartSource] read_styles(
         fill_id: attr_int(part, xf, "fillId").unwrap_or(0),
         border_id: attr_int(part, xf, "borderId").unwrap_or(0),
         horizontal: read_horizontal(part, xf, warnings),
+        vertical: read_vertical(part, xf, warnings),
         wrap: child(xf, "alignment")
         .bind(a => a.attr("wrapText"))
         .map(v => v == "1" || v == "true")
@@ -130,6 +131,25 @@ fn read_horizontal(
         "\{part}: unknown horizontal alignment \{h}, shown as general",
       )
       General
+    }
+  }
+}
+
+///|
+/// xf の `<alignment vertical>`。無ければ Bottom。知らない綴りは開くのを止めず、Bottom にして warnings に書く。
+fn read_vertical(
+  part : String,
+  xf : @xml.Element,
+  warnings : Array[String],
+) -> @core.VAlign {
+  guard child(xf, "alignment").bind(a => a.attr("vertical")) is Some(v) else {
+    return Bottom
+  }
+  match @core.VAlign::parse(v) {
+    Some(a) => a
+    None => {
+      warnings.push("\{part}: unknown vertical alignment \{v}, shown as bottom")
+      Bottom
     }
   }
 }

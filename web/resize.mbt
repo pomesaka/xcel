@@ -115,7 +115,7 @@ fn fit_text(
 
 ///|
 /// n 行に分けて描く文字に要る行の高さ（CSS ピクセル）。1 行ごとに wrap_line_h と、上下に 3 ピクセルずつ足す（1 行なら既定の
-/// 20 ピクセル。下揃えで描く wrap_baseline の、いちばん上の行の字がセルの上の端に掛からない高さ）。
+/// 20 ピクセル。wrap_baseline がどの縦の揃えでも n 行を全部描ける高さ）。
 fn wrap_rows_px(n : Int32) -> Double {
   n.to_double() * wrap_line_h + 6.0
 }

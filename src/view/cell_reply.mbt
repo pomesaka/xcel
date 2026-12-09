@@ -1,6 +1,7 @@
 ///|
 /// 書式の帯に出す、打つ先のセルの書式（GET /api/cell の format）。CellFormatView を帯のボタンの形に写したもの。
-/// `{"bold", "fill": "#RRGGBB" | null, "align": parse_align の綴り | null, "num_fmt": 文字 | null}`
+/// `{"bold", "fill": "#RRGGBB" | null, "align": parse_align の綴り | null, "valign": parse_valign の綴り | null,
+/// "num_fmt": 文字 | null}`
 #derive(Eq, Debug)
 pub(all) struct FormatShown {
   bold : Bool
@@ -8,6 +9,8 @@ pub(all) struct FormatShown {
   fill : String?
   /// 横の揃え。帯のボタンに無い揃え（繰り返し、両端など）は None
   align : @core.HAlign?
+  /// 縦の揃え。帯のボタンに無い揃え（両端揃え、均等割り付け）は None
+  valign : @core.VAlign?
   /// 表示の形式の文字。番号がどこにも無い書式は None
   num_fmt : String?
 }
@@ -19,6 +22,11 @@ pub fn CellFormatView::shown(self : CellFormatView) -> FormatShown {
     fill: self.fill,
     align: if align_name(self.horizontal) is Some(_) {
       Some(self.horizontal)
+    } else {
+      None
+    },
+    valign: if valign_name(self.vertical) is Some(_) {
+      Some(self.vertical)
     } else {
       None
     },
@@ -38,6 +46,7 @@ pub fn FormatShown::to_json(self : FormatShown) -> Json {
     "bold": Json::boolean(self.bold),
     "fill": text(self.fill),
     "align": text(self.align.bind(align_name)),
+    "valign": text(self.valign.bind(valign_name)),
     "num_fmt": text(self.num_fmt),
   }
 }
@@ -63,8 +72,18 @@ pub fn FormatShown::of_json(j : Json) -> Result[FormatShown, String] {
       }
     Err(m) => return Err(m)
   }
+  let valign = match text("valign") {
+    Ok(None) => None
+    Ok(Some(v)) =>
+      match parse_valign(v) {
+        Some(x) => Some(x)
+        None => return Err("format の valign を読めない: " + v)
+      }
+    Err(m) => return Err(m)
+  }
   match (text("fill"), text("num_fmt")) {
-    (Ok(fill), Ok(num_fmt)) => Ok({ bold: b is True, fill, align, num_fmt, })
+    (Ok(fill), Ok(num_fmt)) =>
+      Ok({ bold: b is True, fill, align, valign, num_fmt, })
     (Err(m), _) | (_, Err(m)) => Err(m)
   }
 }

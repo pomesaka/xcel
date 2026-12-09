@@ -22,6 +22,8 @@ pub const FLAG_NOTE : Int32 = 64
 
 pub const FLAG_NUMBER : Int32 = 16
 
+pub const FLAG_VALIGN_SHIFT : Int32 = 7
+
 pub const FLAG_WRAP : Int32 = 32
 
 pub fn align_name(@core.HAlign) -> String?
@@ -194,6 +196,8 @@ pub fn parse_sort_body(@json.Json) -> Result[SortBody, String]
 
 pub fn parse_validation(@json.Json) -> Result[@core.DataValidation, String]
 
+pub fn parse_valign(String) -> @core.VAlign?
+
 pub fn plan_write(CellWrite, CellNow, @core.StyleTable, can_add_formats~ : Bool) -> CellPlan
 
 pub fn put_levels(Map[String, @json.Json], Array[(String, Int32)]) -> Unit
@@ -252,6 +256,12 @@ pub fn undo_change(@core.CellRef, RecordedEntry, Entry) -> Result[CellWrite, Uni
 
 pub fn validation_json(@core.DataValidation, Int32, ev? : @core.ValidationEvaluator) -> @json.Json
 
+pub fn valign_flags(@core.VAlign) -> Int32
+
+pub fn valign_name(@core.VAlign) -> String?
+
+pub fn valign_of_flags(Int32) -> @core.VAlign
+
 pub fn value_json(@core.Value) -> @json.Json
 
 // Errors
@@ -303,6 +313,7 @@ pub(all) struct CellFormatView {
   bold : Bool
   fill : String?
   horizontal : @core.HAlign
+  vertical : @core.VAlign
   num_fmt : String?
 }
 pub fn CellFormatView::shown(Self) -> FormatShown
@@ -528,6 +539,7 @@ pub(all) struct FormatShown {
   bold : Bool
   fill : String?
   align : @core.HAlign?
+  valign : @core.VAlign?
   num_fmt : String?
 }
 pub fn FormatShown::of_json(@json.Json) -> Result[Self, String]

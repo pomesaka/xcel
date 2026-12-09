@@ -382,6 +382,12 @@ let pad = 2.5
 let font_px = 11.0
 
 ///|
+/// 1 行に描く文字のベースラインの y。セルの上の端が y、高さが h、縦の揃えは塊の flags から。
+fn line_baseline(flags : Int32, y : Double, h : Double) -> Double {
+  line_y(@view.valign_of_flags(flags), 1, 0, y, h, font_px)
+}
+
+///|
 /// 横の揃え（0 左、1 右、2 中央）。
 fn align_of(flags : Int32) -> Int32 {
   (flags >> @view.FLAG_ALIGN_SHIFT) & 3
@@ -815,7 +821,7 @@ fn draw_block(
             } else {
               x + pad
             },
-            y: y + h - 5.0,
+            y: line_baseline(d.flags, y, h),
             align,
             font: font_of(d.flags),
             color: d.color.unwrap_or("#1f1f1f"),
@@ -867,7 +873,8 @@ fn draw_block(
             }
           }
           for i, line in lines {
-            guard wrap_baseline(lines.length(), i, y, h, font_px) is Some(ly) else {
+            let v = @view.valign_of_flags(d.flags)
+            guard wrap_baseline(v, lines.length(), i, y, h, font_px) is Some(ly) else {
               continue
             }
             texts.push({
@@ -896,7 +903,7 @@ fn draw_block(
           texts.push({
             text: "#".repeat(@cmp.maximum(n, 1)),
             x: x + pad,
-            y: y + h - 5.0,
+            y: line_baseline(d.flags, y, h),
             align: 0,
             font,
             color,
@@ -915,7 +922,7 @@ fn draw_block(
         texts.push({
           text: d.text,
           x: x + pad,
-          y: y + h - 5.0,
+          y: line_baseline(d.flags, y, h),
           align: 0,
           font,
           color,
@@ -935,7 +942,7 @@ fn draw_block(
           } else {
             x + pad
           },
-          y: y + h - 5.0,
+          y: line_baseline(d.flags, y, h),
           align,
           font,
           color,
