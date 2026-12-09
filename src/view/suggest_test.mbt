@@ -45,6 +45,8 @@ fn brief(s : @view.Suggestion) -> String {
       "inconsistent \{sheet}!\{at.to_a1()} \{formula} -> \{expected}"
     OmitsAdjacent(sheet~, at~, adjacent~, ..) =>
       "omits \{sheet}!\{at.to_a1()} \{adjacent.to_a1()}"
+    // 段 B の規則は返事の JSON を 1 行で（規則ごとのテストは suggest_sheet_test.mbt）
+    _ => s.to_json().stringify()
   }
 }
 

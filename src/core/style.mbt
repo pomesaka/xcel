@@ -393,6 +393,9 @@ pub(all) struct FormatPatch {
   /// 表示の形式（`0.00`、`yyyy/mm/dd` の文字か、組み込みの番号）
   num_fmt : NumFmtSpec?
   bold : Bool?
+  /// 斜体。書式の口の本文（@view.FormatBody の JSON）には載せない。人と CLI に斜体を付ける操作を出さず、
+  /// 斜体を外すのは xcel check の直しだけにするため（hitomi-41e7 と合意、2026-12-09）
+  italic : Bool?
   fill : FillPatch?
   horizontal : HAlign?
   vertical : VAlign?
@@ -406,6 +409,7 @@ pub fn FormatPatch::none() -> FormatPatch {
   {
     num_fmt: None,
     bold: None,
+    italic: None,
     fill: None,
     horizontal: None,
     vertical: None,
@@ -416,7 +420,7 @@ pub fn FormatPatch::none() -> FormatPatch {
 ///|
 /// 書式 style の、patch に書いた項目だけを替えた書式の番号。何も変わらなければ style（表に無ければ 0）を返す。
 /// - 表示の形式は、言語に依らない組み込みの番号か numFmts に同じ文字があればその番号、無ければ 164 以上の空いた番号に足す
-/// - 太字は、読んだフォントのうち同じ組（set_kin）で同じ中身のものがあればそれ、無ければ元のフォントを写して太字だけ替えたフォントを足す
+/// - 太字と斜体は、読んだフォントのうち同じ組（set_kin）で同じ中身のものがあればそれ、無ければ元のフォントを写して太字と斜体だけ替えたフォントを足す
 /// - 塗りは、同じ値の塗りが表にあればそれを使い、無ければ足す
 /// - 罫線は、border（セルごとの辺の替え方。範囲の操作は border_patches で開いてから渡す）を今の罫線に当て、
 ///   border_with で番号を決める
@@ -433,10 +437,11 @@ pub fn StyleTable::with_checked(
   let cur = self.cell_formats[cur_style]
   let num_fmt_id = patch.num_fmt_id.unwrap_or(cur.num_fmt_id)
   let patch = patch.patch
-  let font_id = match patch.bold {
-    Some(b) => self.font_with_bold(cur.font_id, b)
-    None => cur.font_id
-  }
+  let font_id = self.font_with(
+    cur.font_id,
+    bold=patch.bold,
+    italic=patch.italic,
+  )
   let fill_id = match patch.fill {
     Some(f) => self.fill_id_for(f.to_fill())
     None => cur.fill_id
@@ -715,22 +720,31 @@ fn StyleTable::num_fmt_id_for(self : StyleTable, code : String) -> Int32 {
 }
 
 ///|
-/// フォント font_id の太字だけを bold にしたフォントの番号。
-fn StyleTable::font_with_bold(
+/// フォント font_id の太字と斜体だけを替えたフォントの番号（None の項目は替えない）。
+fn StyleTable::font_with(
   self : StyleTable,
   font_id : Int32,
-  bold : Bool,
+  bold~ : Bool?,
+  italic~ : Bool?,
 ) -> Int32 {
+  if bold is None && italic is None {
+    return font_id
+  }
   let id = if font_id >= 0 && font_id < self.fonts.length() {
     font_id
   } else {
     0
   }
-  if self.fonts[id].bold == bold {
+  let cur = self.fonts[id]
+  let f = {
+    ..cur,
+    bold: bold.unwrap_or(cur.bold),
+    italic: italic.unwrap_or(cur.italic),
+  }
+  if f == cur {
     return id
   }
   let base = self.derived_fonts.get(id).unwrap_or(id)
-  let f = { ..self.fonts[id], bold, }
   for i, g in self.fonts {
     if g == f &&
       !self.derived_fonts.contains(i) &&
@@ -762,7 +776,7 @@ fn StyleTable::fill_id_for(self : StyleTable, f : Fill) -> Int32 {
 }
 
 ///|
-/// 罫線 border_id に替え方 patch を当てた罫線の番号。font_with_bold と同じく、読んだ罫線のうち同じ組（set_kin）で
+/// 罫線 border_id に替え方 patch を当てた罫線の番号。font_with と同じく、読んだ罫線のうち同じ組（set_kin）で
 /// 同じ 4 辺のもの、同じ元から前に足したものの順に探し、無ければ元の罫線を元にして後ろに足す（元の罫線は書き換えない）。
 /// 組で探すのは、モデルが持たない斜線などを持つ罫線を、4 辺が同じだけで選ばないため。
 /// 表に無い番号（xf の borderId が borders の外）は 0 番として扱う。

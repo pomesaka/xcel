@@ -22,6 +22,41 @@ pub(all) enum Suggestion {
     formula~ : String,
     adjacent~ : @core.Range,
   )
+  MergedCells(SheetHits)
+  /// 手で隠した行と列。count は行と列の数、lines は続いた隠れの名前（xcel read の hidden_rows と同じ `5:9`、`12`、`B:D`）で、
+  /// 行を先、列を後に最初の 5 つ
+  HiddenLines(sheet~ : String, count~ : Int32, lines~ : Array[String])
+  DefaultSheetName(sheet~ : String)
+  EmptySheet(sheet~ : String)
+  /// 列の中の、打ち直せば数になる文字（set と同じ読み方）のセル。書き出したデータでは列ごと当たるので、列で 1 件
+  NumberAsText(ColumnHits)
+  /// 列の中の、先頭か末尾に空白のある文字のセル
+  PaddingSpaces(ColumnHits)
+  LeadingDecimalPoint(ColumnHits)
+  MissingThousandsSeparator(ColumnHits)
+  UnitInCell(ColumnHits, unit~ : String)
+  ItalicOrUnderline(SheetHits)
+  HeavyBorders(SheetHits)
+  LowContrast(SheetHits)
+}
+
+///|
+/// シートの単位の提案の中身。count は当たったセル（か行と列）の数、samples は最初の 5 つの範囲。
+#derive(Eq, Debug)
+pub(all) struct SheetHits {
+  sheet : String
+  count : Int32
+  samples : Array[@core.Range]
+}
+
+///|
+/// 列の単位の提案の中身。count はその列で当たったセルの数、samples は続いたセルをまとめた最初の 5 つの範囲。
+#derive(Eq, Debug)
+pub(all) struct ColumnHits {
+  sheet : String
+  col : Int32
+  count : Int32
+  samples : Array[@core.Range]
 }
 
 ///|
@@ -30,11 +65,44 @@ pub fn Suggestion::rule(self : Suggestion) -> CheckRule {
   match self {
     InconsistentFormula(..) => InconsistentFormula
     OmitsAdjacent(..) => OmitsAdjacent
+    MergedCells(_) => MergedCells
+    HiddenLines(..) => HiddenLines
+    DefaultSheetName(..) => DefaultSheetName
+    EmptySheet(..) => EmptySheet
+    NumberAsText(_) => NumberAsText
+    PaddingSpaces(_) => PaddingSpaces
+    LeadingDecimalPoint(_) => LeadingDecimalPoint
+    MissingThousandsSeparator(_) => MissingThousandsSeparator
+    UnitInCell(_, ..) => UnitInCell
+    ItalicOrUnderline(_) => ItalicOrUnderline
+    HeavyBorders(_) => HeavyBorders
+    LowContrast(_) => LowContrast
+  }
+}
+
+///|
+/// シートの中の並びの位置（行、列）。シートの単位は頭、列の単位はその次で列の順、セルは番地。
+fn Suggestion::position(self : Suggestion) -> (Int32, Int32) {
+  match self {
+    InconsistentFormula(at~, ..) | OmitsAdjacent(at~, ..) => (at.row, at.col)
+    NumberAsText(h)
+    | PaddingSpaces(h)
+    | LeadingDecimalPoint(h)
+    | MissingThousandsSeparator(h)
+    | UnitInCell(h, ..) => (-1, h.col)
+    MergedCells(_)
+    | HiddenLines(..)
+    | DefaultSheetName(..)
+    | EmptySheet(..)
+    | ItalicOrUnderline(_)
+    | HeavyBorders(_)
+    | LowContrast(_) => (-2, 0)
   }
 }
 
 ///|
 /// 返事の 1 件。`{"rule", "sheet", "at", "fix", …}`。式は read の formula と同じく `=` を付けない。
+/// シートの単位は `{"rule", "sheet", "count", "samples", "fix"}`、列の単位は `"at": "C:C"` に count と samples を付ける。
 pub fn Suggestion::to_json(self : Suggestion) -> Json {
   let spec = self.rule().spec()
   let o : Map[String, Json] = { "rule": Json::string(spec.name) }
@@ -50,6 +118,24 @@ pub fn Suggestion::to_json(self : Suggestion) -> Json {
       o["at"] = Json::string(at.to_a1())
       o["formula"] = Json::string(formula)
       o["adjacent"] = Json::string(adjacent.to_a1())
+    }
+    MergedCells(h) | ItalicOrUnderline(h) | HeavyBorders(h) | LowContrast(h) =>
+      h.put_json(o)
+    HiddenLines(sheet~, count~, lines~) => {
+      o["sheet"] = Json::string(sheet)
+      o["count"] = Json::number(count.to_double())
+      o["samples"] = Json::array(lines.map(Json::string))
+    }
+    // 数えるものが無いので count は 1、samples は空（シートの単位の形をそろえ、エージェントが単位で読み分けられる）
+    DefaultSheetName(sheet~) | EmptySheet(sheet~) =>
+      { sheet, count: 1, samples: [], }.put_json(o)
+    NumberAsText(h)
+    | PaddingSpaces(h)
+    | LeadingDecimalPoint(h)
+    | MissingThousandsSeparator(h) => h.put_json(o)
+    UnitInCell(h, unit~) => {
+      h.put_json(o)
+      o["unit"] = Json::string(unit)
     }
   }
   o["fix"] = Json::string(spec.fix.name())
@@ -96,13 +182,12 @@ pub fn suggestions(
     if rules.contains(CheckRule::OmitsAdjacent) {
       found.append(omits_adjacent(book, sheet))
     }
-    // 行、列、規則の順
+    found.append(sheet_suggestions(book, sheet, rules))
+    // 行、列、規則の順（シートの単位と列の単位は頭）
     let rule_order = CheckRule::all()
     found.sort_by_key(s => {
-      let at = match s {
-        InconsistentFormula(at~, ..) | OmitsAdjacent(at~, ..) => at
-      }
-      (at.row, at.col, rule_order.search(s.rule()).unwrap_or(0))
+      let (row, col) = s.position()
+      (row, col, rule_order.search(s.rule()).unwrap_or(0))
     })
     all.append(found)
   }

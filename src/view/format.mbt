@@ -238,7 +238,15 @@ pub fn parse_format_body(j : Json) -> Result[FormatBody, String] {
         Apply(
           sheet~,
           range~,
-          patch={ num_fmt, bold, fill, horizontal, vertical, wrap, },
+          patch={
+            ..@core.FormatPatch::none(),
+            num_fmt,
+            bold,
+            fill,
+            horizontal,
+            vertical,
+            wrap,
+          },
           border~,
           base~,
         ),

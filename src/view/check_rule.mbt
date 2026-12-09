@@ -13,20 +13,51 @@ pub(all) enum CheckRule {
   InconsistentFormula
   /// 規則 2。範囲から外れた集計
   OmitsAdjacent
+  /// セルを結合している
+  MergedCells
+  /// 行か列を隠したまま
+  HiddenLines
+  /// シートの名前が Sheet1 のまま
+  DefaultSheetName
+  /// 値も式も無いシート
+  EmptySheet
+  /// 数に読める文字
+  NumberAsText
+  /// 先頭か末尾の空白
+  PaddingSpaces
+  /// 1 未満の小数を 0 から書かない表示の形式
+  LeadingDecimalPoint
+  /// 1000 以上の数に桁区切りが無い
+  MissingThousandsSeparator
+  /// 数に単位を付けた文字
+  UnitInCell
+  /// 斜体（下線は段 E で足す。モデルがまだ読まない）
+  ItalicOrUnderline
+  /// 太い罫線か、全セルの格子
+  HeavyBorders
+  /// 文字と塗りのコントラストが低い
+  LowContrast
 }
 
 ///|
 /// 1 件の提案が何を指すか。設計の単位はブック、シート、表、列、行、セルで、規則を足す段で使う単位を足す。
 #derive(Eq, Debug)
 pub(all) enum RuleUnit {
+  /// 1 シートに 1 件。当たったセルの数（count）と最初の 5 つの範囲（samples）を付ける
+  Sheet
+  /// 1 列に 1 件（`"at": "C:C"`）。count と samples を付ける
+  Column
   Cell
 }
 
 ///|
-/// 規則に当たったものを直せるか。設計の値は、書式だけを直す、値を直す、案だけ、直し方を出さない、の 4 つで、
-/// xcel fix を足す段で残りを足す。
+/// 規則に当たったものを xcel fix で直せるか。設計の値の残りの「直し方を出さない」は、使う規則を足す段で足す。
 #derive(Eq, Debug)
 pub(all) enum Fixability {
+  /// 書式（表示の形式、斜体、罫線）だけを変えて直す。値は変えない
+  Fixes
+  /// セルの値を書き換えて直す。式が読む値が変わるので、--dry-run で先に見る
+  FixesValues
   /// 直さない。直し方の案を出すだけ
   Proposes
 }
@@ -59,6 +90,10 @@ pub(all) struct RuleSpec {
 /// 規則の属性。規則を足すときは CheckRule に構成子を足し、ここに 1 行を足す（網羅の match が書き忘れを止める）。
 pub fn CheckRule::spec(self : CheckRule) -> RuleSpec {
   let all_profiles = Profile::all()
+  // --profile を付けないとき（Default）は式の規則だけ。取引先のブックで check を打っても、書き方の提案は出さない
+  let both : Array[Profile] = [Report, Data]
+  // 見た目の規則（表示の形式、単位の書き方、斜体、罫線、色）は人が読む表だけ。機械に渡す表では読み手が人でない
+  let report : Array[Profile] = [Report]
   match self {
     // どちらの式が正しいかはブックの意味を知らないと決められないので、直さない（案だけ）
     InconsistentFormula =>
@@ -75,13 +110,85 @@ pub fn CheckRule::spec(self : CheckRule) -> RuleSpec {
         fix: Proposes,
         profiles: all_profiles,
       }
+    // 結合を外すと見た目が崩れ、何をどこへ寄せるかはシートの意味で決まるので、案だけ。以下のシートの規則も同じ
+    MergedCells =>
+      { name: "merged-cells", unit: Sheet, fix: Proposes, profiles: both, }
+    HiddenLines =>
+      { name: "hidden-lines", unit: Sheet, fix: Proposes, profiles: both, }
+    DefaultSheetName =>
+      {
+        name: "default-sheet-name",
+        unit: Sheet,
+        fix: Proposes,
+        profiles: both,
+      }
+    EmptySheet =>
+      { name: "empty-sheet", unit: Sheet, fix: Proposes, profiles: both, }
+    NumberAsText =>
+      {
+        name: "number-as-text",
+        unit: Column,
+        fix: FixesValues,
+        profiles: both,
+      }
+    PaddingSpaces =>
+      {
+        name: "padding-spaces",
+        unit: Column,
+        fix: FixesValues,
+        profiles: both,
+      }
+    LeadingDecimalPoint =>
+      {
+        name: "leading-decimal-point",
+        unit: Column,
+        fix: Fixes,
+        profiles: report,
+      }
+    MissingThousandsSeparator =>
+      {
+        name: "missing-thousands-separator",
+        unit: Column,
+        fix: Fixes,
+        profiles: report,
+      }
+    // 見出しに単位を書くには、見出しの行がどこかを知る必要がある（表の形は段 D）ので、案だけ
+    UnitInCell =>
+      { name: "unit-in-cell", unit: Column, fix: Proposes, profiles: report, }
+    ItalicOrUnderline =>
+      {
+        name: "italic-or-underline",
+        unit: Sheet,
+        fix: Fixes,
+        profiles: report,
+      }
+    HeavyBorders =>
+      { name: "heavy-borders", unit: Sheet, fix: Fixes, profiles: report, }
+    // どちらの色を変えるかは表の意図で決まるので、案だけ
+    LowContrast =>
+      { name: "low-contrast", unit: Sheet, fix: Proposes, profiles: report, }
   }
 }
 
 ///|
 /// 全部の規則。提案と `xcel rules` の並びはこの順。
 pub fn CheckRule::all() -> Array[CheckRule] {
-  [InconsistentFormula, OmitsAdjacent]
+  [
+    InconsistentFormula,
+    OmitsAdjacent,
+    MergedCells,
+    HiddenLines,
+    DefaultSheetName,
+    EmptySheet,
+    NumberAsText,
+    PaddingSpaces,
+    LeadingDecimalPoint,
+    MissingThousandsSeparator,
+    UnitInCell,
+    ItalicOrUnderline,
+    HeavyBorders,
+    LowContrast,
+  ]
 }
 
 ///|
@@ -96,6 +203,8 @@ pub fn CheckRule::parse(name : String) -> CheckRule? {
 /// JSON と CLI の綴り。
 pub fn RuleUnit::name(self : RuleUnit) -> String {
   match self {
+    Sheet => "sheet"
+    Column => "column"
     Cell => "cell"
   }
 }
@@ -104,6 +213,8 @@ pub fn RuleUnit::name(self : RuleUnit) -> String {
 /// 返事の fix の綴り。
 pub fn Fixability::name(self : Fixability) -> String {
   match self {
+    Fixes => "fix"
+    FixesValues => "fix-values"
     Proposes => "propose"
   }
 }

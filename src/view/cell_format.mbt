@@ -25,25 +25,12 @@ pub fn cell_format(
     Some(c) => c.style
     None => 0
   }
-  match st.cell_formats.get(style) {
-    Some(xf) =>
-      {
-        bold: st.fonts.get(xf.font_id).unwrap_or(@core.Font::default()).bold,
-        fill: match st.fills.get(xf.fill_id) {
-          Some(Solid(c)) => c.to_hex(colors)
-          _ => None
-        },
-        horizontal: xf.horizontal,
-        vertical: xf.vertical,
-        num_fmt: st.num_fmt_code(xf.num_fmt_id),
-      }
-    None =>
-      {
-        bold: false,
-        fill: None,
-        horizontal: General,
-        vertical: Bottom,
-        num_fmt: Some("General"),
-      }
+  let l = look_of(st, style)
+  {
+    bold: l.font.bold,
+    fill: l.fill_hex(colors),
+    horizontal: l.horizontal,
+    vertical: l.vertical,
+    num_fmt: st.num_fmt_code(l.num_fmt_id),
   }
 }
