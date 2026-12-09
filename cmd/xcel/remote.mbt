@@ -481,7 +481,7 @@ fn parse_command_op(
     "format" => {
       let (pos, flags) = parse_flags(
         rest,
-        ["sheet", "num-fmt", "fill", "align", "border", "line"],
+        ["sheet", "num-fmt", "fill", "align", "valign", "border", "line"],
         switches=["bold", "no-bold", "wrap", "no-wrap"],
       )
       guard pos is [path, r] else { raise bad() }
@@ -522,12 +522,21 @@ fn parse_command_op(
           }
         None => None
       }
+      let vertical = match flags.get("valign") {
+        Some(v) =>
+          match @view.parse_valign(v) {
+            Some(x) => Some(x)
+            None => raise UsageError("bad --valign \{v}: top, center or bottom")
+          }
+        None => None
+      }
       let patch : @core.FormatPatch = {
         // --num-fmt は書式の文字だけ（"0" は番号でなく、整数の書式の文字）
         num_fmt: flags.get("num-fmt").map(c => @core.NumFmtSpec::Code(c)),
         bold,
         fill,
         horizontal,
+        vertical,
         wrap,
       }
       // 名前の検査と line だけの指定は、本文と同じ @view.parse_range_border で断る
@@ -538,7 +547,7 @@ fn parse_command_op(
       }
       guard border is Some(_) || patch != @core.FormatPatch::none() else {
         raise UsageError(
-          "--num-fmt、--bold、--no-bold、--fill、--align、--wrap、--no-wrap、--border のどれかを渡す",
+          "--num-fmt、--bold、--no-bold、--fill、--align、--valign、--wrap、--no-wrap、--border のどれかを渡す",
         )
       }
       {

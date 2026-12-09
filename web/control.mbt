@@ -693,19 +693,17 @@ fn revert_now(app : App, r : Revert) -> Unit {
     return
   }
   if step is Lines(l) {
+    let sent = if undo { l.undo } else { l.redo }
     send_lines(
       app,
-      if undo {
-        l.undo
-      } else {
-        l.redo
-      },
+      sent,
       fn(v, last) {
-        let next = next_line_step(l, undo, v, last)
-        if next is Some(next) {
+        // 最後の返事は、最後に送った本文の口で読む
+        let read = LineReply::read(sent[sent.length() - 1].0, last)
+        if read is Ok(r) && next_line_step(l, undo, v, r) is Some(next) {
           push(Lines(next))
         }
-        app.notify(n => n.outcome(line_reply_note(dropped_note, last)))
+        app.notify(n => n.outcome(line_reply_note(dropped_note, read)))
       },
       fn() { list.push(step) },
       note?=dropped_note,

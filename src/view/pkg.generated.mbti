@@ -22,6 +22,8 @@ pub const FLAG_NOTE : Int32 = 64
 
 pub const FLAG_NUMBER : Int32 = 16
 
+pub const FLAG_VALIGN_SHIFT : Int32 = 7
+
 pub const FLAG_WRAP : Int32 = 32
 
 pub fn align_name(@core.HAlign) -> String?
@@ -29,6 +31,8 @@ pub fn align_name(@core.HAlign) -> String?
 pub fn answer(ReadQuery, ReadSource) -> @json.Json raise ReadError
 
 pub fn axis_name(@core.Axis) -> String
+
+pub fn axis_of_name(String) -> @core.Axis?
 
 pub fn border_json(@core.Border, @core.ColorContext) -> @json.Json
 
@@ -218,6 +222,8 @@ pub fn parse_sort_body(@json.Json) -> Result[SortBody, String]
 
 pub fn parse_validation(@json.Json) -> Result[@core.DataValidation, String]
 
+pub fn parse_valign(String) -> @core.VAlign?
+
 pub fn plan_write(CellWrite, CellNow, @core.StyleTable, can_add_formats~ : Bool) -> CellPlan
 
 pub fn put_levels(Map[String, @json.Json], Array[(String, Int32)]) -> Unit
@@ -227,6 +233,8 @@ pub fn read_failed(ReadQuery, @json.Json) -> Bool
 pub fn ref_insert_point(String, Int32) -> Bool
 
 pub fn resolve_keyed_cells(@core.Workbook, @json.Json) -> Result[@json.Json, String]
+
+pub fn reverse_line_edit(@core.LineEdit) -> @core.LineEdit
 
 pub fn revert_body(String, Array[Written], version~ : Int32?) -> SetBody
 
@@ -275,6 +283,12 @@ pub fn text_table(@core.Workbook, @core.Sheet, header? : HeaderRows, range? : @c
 pub fn undo_change(@core.CellRef, RecordedEntry, Entry) -> Result[CellWrite, Unit]
 
 pub fn validation_json(@core.DataValidation, Int32, ev? : @core.ValidationEvaluator) -> @json.Json
+
+pub fn valign_flags(@core.VAlign) -> Int32
+
+pub fn valign_name(@core.VAlign) -> String?
+
+pub fn valign_of_flags(Int32) -> @core.VAlign
 
 pub fn value_json(@core.Value) -> @json.Json
 
@@ -333,6 +347,7 @@ pub(all) struct CellFormatView {
   bold : Bool
   fill : String?
   horizontal : @core.HAlign
+  vertical : @core.VAlign
   num_fmt : String?
 }
 pub fn CellFormatView::shown(Self) -> FormatShown
@@ -567,6 +582,7 @@ pub(all) struct FormatShown {
   bold : Bool
   fill : String?
   align : @core.HAlign?
+  valign : @core.VAlign?
   num_fmt : String?
 }
 pub fn FormatShown::of_json(@json.Json) -> Result[Self, String]
@@ -630,6 +646,30 @@ pub(all) struct HiddenBody {
 pub fn HiddenBody::to_json(Self) -> @json.Json
 
 #derive(Eq, @debug.Debug)
+pub(all) struct HiddenReply {
+  version : Int32
+  sheet : String
+  axis : @core.Axis
+  at : Int32
+  count : Int32
+  hidden : Bool
+  before : Array[HiddenSpan]
+  skipped : Array[HiddenSpan]
+  changed : Int32
+  circular : @json.Json
+}
+pub fn HiddenReply::of_json(@json.Json) -> Result[Self, String]
+pub fn HiddenReply::to_json(Self) -> @json.Json
+pub fn HiddenReply::undo_bodies(Self) -> Array[HiddenBody]
+
+#derive(Eq, @debug.Debug)
+pub(all) struct HiddenSpan {
+  at : Int32
+  count : Int32
+  hidden : Bool
+}
+
+#derive(Eq, @debug.Debug)
 pub(all) struct Input {
   entry : Entry
   num_fmt : @core.NumFmtSpec?
@@ -680,6 +720,28 @@ pub(all) enum LineOp {
 }
 pub fn LineOp::line_edit(Self, @core.Axis) -> (Int32, Int32) -> @core.LineEdit
 pub fn LineOp::of_shift(@core.CellShift) -> Self
+
+#derive(Eq, @debug.Debug)
+pub(all) struct LinesReply {
+  version : Int32
+  sheet : String
+  edit : @core.LineEdit
+  changed : Int32
+  comments_removed : Array[String]
+  circular : @json.Json
+  undo : RowsBody?
+  undo_blocked : String?
+  restored : LinesRestored?
+  layout : RowsLayout
+}
+pub fn LinesReply::of_json(@json.Json) -> Result[Self, String]
+pub fn LinesReply::to_json(Self) -> @json.Json
+
+#derive(Eq, @debug.Debug)
+pub(all) struct LinesRestored {
+  comments : Array[String]
+  skipped : Array[RestoreSkip]
+}
 
 #derive(Eq, @debug.Debug)
 pub(all) enum LinkTarget {
@@ -850,6 +912,7 @@ pub fn Route::path(Self) -> String
 pub fn Route::url(Self, Array[(String, String)]) -> String
 pub fn Route::verb(Self) -> Method
 
+#derive(Eq, @debug.Debug)
 pub(all) struct RowsBody {
   sheet : String
   edit : @core.LineEdit
@@ -937,6 +1000,40 @@ pub(all) struct SizeBody {
 }
 pub fn SizeBody::single(String, @core.Axis, SizeSpan, Int32?) -> Self
 pub fn SizeBody::to_json(Self) -> @json.Json
+
+#derive(Eq, @debug.Debug)
+pub(all) struct SizeReply {
+  version : Int32
+  sheet : String
+  axis : @core.Axis
+  single : SizeSingle?
+  before : Array[SizeSpan]
+  skipped : Array[SizeSkip]
+}
+pub fn SizeReply::of_json(@json.Json) -> Result[Self, String]
+pub fn SizeReply::to_json(Self) -> @json.Json
+pub fn SizeReply::undo_body(Self) -> SizeBody?
+
+#derive(Eq, @debug.Debug)
+pub(all) struct SizeSingle {
+  at : Int32
+  count : Int32
+  size : Double?
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct SizeSkip {
+  at : Int32
+  count : Int32
+  size : Double?
+  why : SizeSkipWhy
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum SizeSkipWhy {
+  Changed
+  Custom
+}
 
 #derive(Eq, @debug.Debug)
 pub(all) struct SizeSpan {

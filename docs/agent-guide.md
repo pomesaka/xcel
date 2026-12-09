@@ -138,7 +138,7 @@ xcel table plan.xlsx --sheet WBS --header-rows 3 --range A3:F40 --as xwb \
 | `xcel set <book> [--sheet S] <A1> <入力>` | 1 つのセルに書き、再計算する。入力の読み方は下の表。返事は `{"version", "sheet", "written": [{"at", "before", "after", "style_before"?, "before_kind"?}], "skipped": [...], "cells": [{"at", "text"}], "circular": [{"sheet", "at"}]}`。`circular` はブック全体で今、循環参照になっている式（書いたセルと関係が無くても出す。無ければ `[]`）。`cells` は、書いたシートで書いたセルと再計算で変わったセルの表示の文字（別のシートで変わったセルは入らないので、要れば `read` で読む）。書けなかったセル（`skipped`）があれば終了コード 1 |
 | `xcel set <book> [--sheet S] --cells '<JSON>'` と `--cells -` | 複数のセルに 1 回で書く。JSON は番地と入力のオブジェクト（`{"A1": "=B1", "B2": "'12", "C3": ""}`。入力は 1 セルの `set` に打つ文字と同じで、数も `"12"` のように文字で書き、`""` で消す）。`-` なら同じ JSON を標準入力から読む（UTF-8 で渡す。先頭の BOM は落とす。読めなければ`--cells -: 標準入力を UTF-8 で読めない`で、サーバーにつなぐ前に断る）。空の文字は`{}`と同じく`--cells が空`で断る。1 回の呼び出しは 1 回の書き込みで、版は 1 つだけ上がり、画面のエージェントの変更の一覧でも 1 行になる。1 回に 65,536 セルまで。同じセルを 2 回書く JSON（`"a1"` と `"A1"` も同じセル）は断る。番地と入力の引数、`--key`、`--column`、`--header-rows` とは一緒に使えない。返事は 1 セルの `set` と同じ |
 | `xcel set <book> [--sheet S] --key 見出し=値 --column 見出し [--header-rows N\|N:M] <入力>` | キーの欄がその値の行の、`--column` の欄のセルに書く。見出しとキーの探し方は `xcel table --key` と同じ（見出しの全体か、一意な最下段の見出し。値は `table` が出す文字で比べる）。サーバーが書くときに番地を決めるので、読んだ後に人が行を足しても、書くときの行に当たる。当たる行が無いか 2 つ以上あるとき、欄が複数の列にまたがるときは断る。返事は番地で書いたときと同じで、書いた番地は `written[].at` にある |
-| `xcel format <book> [--sheet S] <範囲> [--num-fmt 書式] [--bold\|--no-bold] [--fill #RRGGBB\|none] [--align general\|left\|center\|right] [--wrap\|--no-wrap] [--border bottom\|top\|left\|right\|outside\|all\|none [--line thin\|medium]]` | 範囲（`B2:D4` か `B2`）の全部のセルの書式を変える。下の「書式を変える」を見る |
+| `xcel format <book> [--sheet S] <範囲> [--num-fmt 書式] [--bold\|--no-bold] [--fill #RRGGBB\|none] [--align general\|left\|center\|right] [--valign top\|center\|bottom] [--wrap\|--no-wrap] [--border bottom\|top\|left\|right\|outside\|all\|none [--line thin\|medium]]` | 範囲（`B2:D4` か `B2`）の全部のセルの書式を変える。下の「書式を変える」を見る |
 | `xcel add-sheet <book> <名前>` | 空のシートを末尾に足す。下の「シートの足し、名前の変更、削除」を見る |
 | `xcel rename-sheet <book> <シート> <新しい名前>` | シートの名前を変え、ブック中の式と名前の定義のシートの名前も書き換える |
 | `xcel delete-sheet <book> <シート>` | シートを消す。ほかの式でこのシートを指す参照は `#REF!` になる |
@@ -195,16 +195,16 @@ xcel table plan.xlsx --sheet WBS --header-rows 3 --range A3:F40 --as xwb \
 
 ## 書式を変える
 
-`xcel format`は、渡した項目だけを変え、ほかの書式（フォントの大きさ、縦の揃え、`--border`を渡さなければ罫線）は元のまま残す。値と式は変えない。
+`xcel format`は、渡した項目だけを変え、ほかの書式（フォントの大きさ、`--border`を渡さなければ罫線）は元のまま残す。値と式は変えない。
 
-- `--num-fmt`は表示の形式の文字（`0.00`、`yyyy/mm/dd`、`#,##0`）。読めない文字は断る。`--bold`と`--no-bold`は太字を付けるか外す。`--fill`は塗りの色か`none`（塗りを外す）。`--align`は横の揃え。`--wrap`と`--no-wrap`は、列の幅で折り返して見せるか（xlsx の`wrapText`）を付けるか外す
+- `--num-fmt`は表示の形式の文字（`0.00`、`yyyy/mm/dd`、`#,##0`）。読めない文字は断る。`--bold`と`--no-bold`は太字を付けるか外す。`--fill`は塗りの色か`none`（塗りを外す）。`--align`は横の揃え。`--valign`は縦の揃え（xlsx の`vertical`。Excel と同じく既定は`bottom`）。xlsx の縦の両端揃え（`justify`）と均等割り付け（`distributed`）は読んで画面に描く（両端揃えは上、均等割り付けは中央に置く）が、書けない。`--wrap`と`--no-wrap`は、列の幅で折り返して見せるか（xlsx の`wrapText`）を付けるか外す
 - `--border`は範囲に対する罫線の操作で、Excel の罫線のボタンと同じ。`bottom`、`top`、`left`、`right`は範囲のその縁、`outside`は 4 つの縁（内側は変えない）、`all`は縁と内側の境の全部、`none`は縁と内側の線を消す。`--line`は線（`thin`が既定、`medium`は太い線。太い外枠は`--border outside --line medium`）。色は自動（黒）だけ
 - 罫線は、触れる縁の外隣のセル（範囲の上の行、下の行、左の列、右の列）の向き合う辺を消す。境の線を範囲の側の 1 本にするためで、引くときも消すときも同じ。外隣のセルも`formatted`に入り、元に戻すで戻る
 - 範囲の空のセルも、書式だけのセルにする。範囲は 65,536 セルまで（`--border`を渡したときは、外隣の 1 行と 1 列も数える）
 - 返事は `{"version", "sheet", "range", "formatted": [{"at", "style_before", "style_after"}], "skipped": [], "cells": [{"at", "text"}]}`。`formatted`は書式が変わったセル、`cells`は表示の形式が変わって表示の文字が変わった、値のあるセル。何も変わらなければ版は上がらない
 - 書式の変更は`xcel changes`（人の変更の記録）に入らない
 - styles.xml の無いブックは断る。保存は、足した書式、フォント、塗り、罫線、表示の形式を styles.xml の後ろに足し、元の項目は書き換えない。ブックに同じ中身の書式（前の保存で足したものも）があればそれを使うので、開き直して同じ書式を当てても styles.xml は増えない
-- HTTP の`POST /api/format`は、同じ本文（`{"sheet", "range", "num_fmt"?, "bold"?, "fill"?, "align"?, "wrap"?, "border"?, "line"?, "base"?}`）を受ける。`border`と`line`は`--border`と`--line`と同じ綴りで、`line`だけを書くと 400。`num_fmt`は表示の形式の文字か、組み込みか numFmts の番号（`14` は開く Excel の言語の日付）。無い番号は 400。東アジアの番号（27〜36、50〜81）は、ブックの numFmts に無ければ地域に依らず 400（形式の文字で渡す）。元に戻すは`{"sheet", "restore": [{"at", "style": style_before, "expect": style_after}]}`で、今の書式の番号が`expect`と違うセルは戻さず`skipped`（`{"at", "why": "changed", "now"}`）に入れる
+- HTTP の`POST /api/format`は、同じ本文（`{"sheet", "range", "num_fmt"?, "bold"?, "fill"?, "align"?, "valign"?, "wrap"?, "border"?, "line"?, "base"?}`）を受ける。`border`と`line`は`--border`と`--line`と同じ綴りで、`line`だけを書くと 400。`num_fmt`は表示の形式の文字か、組み込みか numFmts の番号（`14` は開く Excel の言語の日付）。無い番号は 400。東アジアの番号（27〜36、50〜81）は、ブックの numFmts に無ければ地域に依らず 400（形式の文字で渡す）。元に戻すは`{"sheet", "restore": [{"at", "style": style_before, "expect": style_after}]}`で、今の書式の番号が`expect`と違うセルは戻さず`skipped`（`{"at", "why": "changed", "now"}`）に入れる
 
 ## シートの足し、名前の変更、削除
 

@@ -24,10 +24,13 @@
 - `xcel check` が、人が読む表の形の崩れ（幅の広すぎる列、折り返しの多すぎるセル、中身とずれた行の高さ、途中で切れる文字、折り返す行で下に揃ったセル）を、直し方の案と一緒に提案として出す（2026-12-09 に足した）
 - `xcel row-height <book> <行>[:<行>] fit` で、行の高さを中身に合わせられる（2026-12-09 に足した。CLI で改行入りの文字を書いたエージェントが高さを推して `row-height` に数を打ち、行が中身より高すぎるブックになった）
 - 提案は終了コードを変えない。今の `check` の終了コードの決まり（循環と broken_refs だけで 1）はそのまま
+- `xcel check` が、人が読む表の書き方の規則（dotclaude の skills/xcel/references/table-practices.md の「機械で検出する規則」、29 件）を、規則ごとに切り替えて出す。人が読む表と機械に渡す表で、既定の組を選べる（2026-12-09 に足した。pomesaka の要望）
+- 直せる規則は、`xcel fix` で規則を名指したときだけ直す。直しはサーバーの 1 点を通り、版を 1 つ上げ、元に戻せる（同上）
 
 ## Non-goals
 
-- 提案を自動で直すこと（`--fix`）。どちらが正しい式かは、ブックの意味を知らないと決められない
+- `check` が提案を直すこと（`check --fix`）。直すのは `xcel fix` で規則を名指したときだけ。式の規則 1 と 2 は、どちらが正しい式かはブックの意味を知らないと決められないので、`fix` でも直さない
+- table-practices.md の「書き手が判断する規則」（1 つのセルに 1 つのこと、見出しの名前の中身など）。機械で決まらないので、xcel のスキルで書き手が守る
 - Excel のエラーチェックの規則の残り（文字として入った数、式の列に混ざった値、ロックされていない式のセル、2 桁の年など）。今回の 2 つの形で作り、出来を見てから足す
 - CLI の `set` で値を書くたびに行の高さを合わせること。理由は「採らなかった案」にある
 - フォントの名前と大きさを読むこと。今のモデル（`@core.Font`）は太字、斜体、色だけを持ち、画面もどのセルも同じ大きさで描く
@@ -104,8 +107,10 @@ fn Suggestion::to_json(self) -> Json
 | `text-clipped` | 折り返さないセルの文字が置ける幅を超え、右のセルが空でないので途中で切れて見える | セル | `["format", "C7", "--wrap"]` |
 | `wrap-bottom-aligned` | 2 行以上に折り返すセルのある行に、縦の揃えが下（既定）の値のセルがある | 行（`5:5`） | `["format", "5:5", "--valign", "top"]` |
 
-- `fix` は、`xcel` に続けて打つ引数の並びで、ブックのパスと `--sheet` は入れない（エージェントが自分のパスを足す）。直し方が 1 つに決まらない規則は `fix: null` と `note`
+- 上の表の「直し方の案」は、`xcel fix --rule <名前>` が当てる直しの中身。返事の `fix` には引数の並びを出さず、登録の直せるか（`"fix"` など）だけを出す（「規則の登録と表の形」の「出力の形の変わる所」。2026-12-09 に変えた）。直し方が 1 つに決まらない規則は `fix: "none"` と `note`
 - `text-clipped` は、右のセルが空で文字がはみ出して見える場合を出さない。表の題（A1 に長い題を書き、右へはみ出させる）は、よくある書き方で間違いでない
+- `text-clipped` は文字の値のセルだけに当てる。Excel は列に収まらない数を途中で切らず `###` で見せる（2026-12-09 に足した）
+- `SheetLayout` と `LaidCell` と `sheet_layout` は、src/view/fit.mbt に置く（sana-94d7 と合わせた。row-height … fit のサーバー側も同じ `cells` を使い、測るセルの選び方を 1 か所にする）。セル 1 つの描く行の数は fit.mbt の `cell_lines` で数え、規則の側で数え直さない
 - `row-height-off` は、見積もりが画面の測りより広めなので、低すぎる側は 1 行のずれを出さない（`height_slack_lines` の分だけ許す）。高すぎる側も同じ幅で許す。手で決めた高さか中身に合わせた高さかは問わない（推して打った手で決めた高さを見つけるのが目的）
 - `wrap-bottom-aligned` は、縦の揃えをモデルに読む変更（maika-a16f が `--valign` で実装中）に依る。その欄の名前と型はそちらに合わせる。入るまで、この規則は作らない
 - 閾値は CLI の `xcel check --max-col-chars N --max-lines N --height-slack N` で変える。サーバーの `POST /api/read` の check も同じ欄を受け、`answer` に渡す。設定のファイルは作らない（xcel には設定のファイルが無く、1 つの閾値のために置き場を増やさない）
@@ -153,6 +158,189 @@ pub fn layout_suggestions(book : @core.Workbook, limits : LayoutLimits) -> Array
 ```
 
 `Suggestion` に構成子を 5 つ足す（`ColumnTooWide(sheet~, cols~ : (Int32, Int32), width~ : Double, limit~ : Double)`、`TooManyLines(sheet~, at~, lines~ : Int32)`、`RowHeightOff(sheet~, row~ : Int32, height~ : Double, fit~ : Double?)`、`TextClipped(sheet~, at~)`、`WrapBottomAligned(sheet~, row~ : Int32)`）。`fix` と `note` は `Suggestion::to_json` の網羅の match で決める。`row_height_off` の fit の高さは、`row-height … fit` と同じ `fit_row_lines` と `wrap_rows_height` から出し、別に計算しない。
+
+### 規則の登録と表の形（2026-12-09 に足した。table-practices.md の 29 の規則）
+
+モデルの変化: あり。新しい概念は 3 つ。
+
+1. 「表の形」（`TableShape`）。シートから導く、表の範囲、見出しの行、集計の行、表の上の題、範囲の中の空の行と列。xlsx の表（`@core.Table`）があればその写しで、無ければ値の塊から推す。守る決まりは「規則は表の範囲を自分で探さず、`table_shapes` の答えだけを受ける」
+2. 「規則の登録」（`CheckRule` と `RuleSpec`）。規則ごとの名前、単位、直せるか、どの型の表で既定に入るかを、網羅の match の 1 か所で持つ。CLI の切り替え、`xcel rules` の一覧、agent-guide の表はここから出す
+3. 「表の型」（`Profile`）。人が読む表（`report`）と機械に渡す表（`data`）。規則の既定の組を選ぶ名前で、ブックには書かない
+
+規則 1〜7 の `Suggestion` はそのまま使い、構成子を規則ごとに足す。`Suggestion::rule() -> CheckRule` を網羅の match で持ち、返事の `rule` の名前は登録から引く。
+
+#### 表の形
+
+```moonbit
+pub(all) enum ShapeSource {
+  Declared(name~ : String)   // xlsx の表（@core.Table）
+  Inferred                   // 値の塊から推した
+}
+pub(all) struct TableShape {
+  sheet : String
+  range : @core.Range          // 見出しと本体と集計の行を含む
+  header_rows : Int32          // Declared は headerRowCount、Inferred は推した数（0 もある）
+  totals_rows : Int32          // Declared は totalsRowCount、Inferred は 0
+  title : @core.Range?         // 表の上の題と説明（A1 の題、A2 の説明）。report で推したときだけ
+  gaps : Array[ShapeGap]       // 範囲の中の、値も書式も無い行と列
+  source : ShapeSource
+}
+pub(all) enum ShapeGap { Row(Int32); Col(Int32) }
+pub fn table_shapes(sheet : @core.Sheet, profile : Profile) -> Array[TableShape]   // 純粋。上、左の順
+pub fn TableShape::body(self : TableShape) -> @core.Range?   // 見出しと集計を除いた行。無ければ None
+```
+
+導き方（上から順に当てる）:
+
+1. xlsx の表は、その範囲と見出しと集計の行の数をそのまま使う（`Declared`）
+2. 残りの値か式のあるセルを、今の `current_region`（src/view/region.mbt。Excel のアクティブ セル領域と同じく斜めもつなぐ）で塊に分ける
+3. 列の範囲が重なり、間が 1 行（か 1 列）だけ空いた塊は、1 つの表にまとめ、間の行を `gaps` に入れる。2 行以上空いていれば別の表
+4. 塊の 1 行目が見出しかは、今の `guess_header` で決める。見出しの行が結合で 2 段になっていれば（結合が 1 行目から下へ延びる）、結合の下の端までを見出しの行とする（日本の帳票によくある 2 段の見出し）
+5. `report` では、一番上の表の上にある、A 列だけに値のある 1〜2 行の塊を `title` に入れ、表と数えない。`data` では入れず、別の塊として数える（機械に渡す表は見出しの行から始める。デジタル庁 L3-01）。表の型で規則が逆になる所は、この 1 か所と、下の表の既定の組に寄せる
+
+画面の ⌘A（`GET /api/region`）と並べ替えの範囲の推し方も同じ `current_region` と `guess_header` なので、表の形の推し方は画面と食い違わない。
+
+#### 規則の登録
+
+```moonbit
+pub(all) enum CheckRule { InconsistentFormula; OmitsAdjacent; MergedCells; ... }   // 規則ごとに 1 つ。引数を持たない
+pub(all) enum RuleUnit { Book; Sheet; Table; Column; Row; Cell }
+pub(all) enum Fixability {
+  Fixes          // 書式、幅、高さ、固定だけを変えて直す
+  FixesValues    // セルの値を書き換えて直す（文字の数を数に、空白を詰める）。式が読む値が変わる
+  Proposes       // 直し方の案を note に書くだけ
+  Cannot         // 直し方を出さない
+}
+pub(all) enum Profile { Report; Data }
+pub(all) struct RuleSpec {
+  name : String              // kebab-case。変えない約束
+  unit : RuleUnit
+  fix : Fixability
+  profiles : Array[Profile]  // 既定で入る表の型
+}
+pub fn CheckRule::spec(self : CheckRule) -> RuleSpec   // 網羅の match。規則の決まりの理由もここのコメントに書く
+pub fn CheckRule::all() -> Array[CheckRule]
+pub fn CheckRule::parse(name : String) -> CheckRule?
+```
+
+名前を `Rule` にしないのは、src/core/rules.mbt と src/view/rules.mbt の「規則」（条件付き書式と入力規則）と混ざるため。
+
+規則の一覧（単位、直せるか、既定に入る表の型、入れる順）:
+
+| 規則の名前 | table-practices.md の規則 | 単位 | 直す | report | data | 順 |
+|---|---|---|---|---|---|---|
+| `inconsistent-formula` | （規則 1） | セル | 案だけ | ○ | ○ | A |
+| `omits-adjacent` | （規則 2） | セル | 案だけ | ○ | ○ | A |
+| `merged-cells` | セルを結合しない（方眼紙も） | シート | 案だけ | ○ | ○ | B |
+| `hidden-lines` | 行や列を隠したまま残さない | シート | 案だけ | ○ | ○ | B |
+| `default-sheet-name` | シート名を `Sheet1` にしない | シート | 案だけ | ○ | ○ | B |
+| `empty-sheet` | 空のシートを残さない | シート | 案だけ | ○ | ○ | B |
+| `number-as-text` | 数値は数値の型で入れる | セル | 値を直す | ○ | ○ | B |
+| `padding-spaces` | 体裁のための空白を入れない | セル | 値を直す | ○ | ○ | B |
+| `leading-decimal-point` | 1 未満の小数は 0 から書く | 列 | 直す | ○ | | B |
+| `missing-thousands-separator` | 1000 以上に桁区切り | 列 | 直す | ○ | | B |
+| `unit-in-cell` | 単位を見出しの括弧に書く | 列 | 案だけ | ○ | | B |
+| `italic-or-underline` | 強調は太字。斜体と下線を使わない | シート | 直す | ○ | | B（下線は E） |
+| `heavy-borders` | 罫線を減らす。全セルの格子と太線をやめる | シート | 直す | ○ | | B |
+| `low-contrast` | 文字と塗りのコントラストを保つ | シート | 案だけ | ○ | | B |
+| `column-too-wide` | 列の幅は全角 30 字ほどまで | 列 | 直す | ○ | | C |
+| `too-many-lines` | 1 つのセルは折り返して 2 行まで | セル | 出さない | ○ | | C |
+| `row-height-off` | 行の高さを中身の行数に合わせる | 行 | 直す | ○ | | C |
+| `text-clipped` | （規則 6。一覧に無い） | セル | 直す | ○ | | C |
+| `wrap-bottom-aligned` | 折り返すセルのある行は上揃え | 行 | 直す | ○ | | C（縦の揃えの後） |
+| `multiple-tables` | 1 シートに表は 1 つ | シート | 出さない | ○ | ○ | D |
+| `outside-table` | 表の外に何も置かない | 表 | 案だけ | ○ | ○ | D |
+| `blank-line-in-table` | 表の中に空の行と列を入れない | 表 | 案だけ | ○ | ○ | D |
+| `header-not-unique` | 見出しの行は全列に一意な名前 | 表 | 出さない | ○ | ○ | D |
+| `header-not-distinct` | 見出しを太字か下の細線で分ける | 表 | 直す | ○ | | D |
+| `number-not-right-aligned` | 数値とその見出しは右揃え | 列 | 直す | ○ | | D |
+| `text-not-left-aligned` | 文字は左揃え | 列 | 直す | ○ | | D |
+| `mixed-decimals` | 小数の桁を列の中でそろえる | 列 | 直す | ○ | | D |
+| `mixed-date-formats` | 日付の書式を列でそろえる。和暦の略号を使わない | 列 | 直す（文字の日付は値を直す） | ○ | ○ | D |
+| `banded-rows` | 縞の塗りを付けない | 表 | 直す | ○ | | D |
+| `too-many-fills` | 塗りの色は少なく | シート | 案だけ | ○ | | D |
+| `header-not-frozen` | 見出しの行を固定する | 表 | 直す | ○ | | D |
+| `font-mixed` | 書体をそろえ、本文は 10pt 以上 | ブック | 直す | ○ | | E |
+| `superscript-note` | 注の印を上付きにしない | セル | 案だけ | ○ | | E |
+| `zoom-not-100` | ズームを 100% で保存する | シート | 直す | ○ | | E |
+
+- data の既定に入れないのは、見た目の規則（揃え、罫線、塗り、幅、固定）。機械に渡す表では、見出しの固定や A1 の題が逆の規則になる（table-practices.md の冒頭）。A1 の題は上の「表の形」の 5 で、見出しの固定は data の既定から外すことで扱う
+- 単位がシートの規則は、セルが多くても 1 シートに 1 件で、`count`（当たったセルの数）と `samples`（最初の 5 つの範囲）を付ける。結合、罫線、塗り、斜体は帳票では全セルに当たりうるので、セルごとに出さない
+- 単位が列と表の規則は、表の形の本体の列で数える（D）。B の列の規則（`leading-decimal-point` など）は、表の形を待たず、シートの列で数の値のあるセルを見る
+
+#### 切り替え
+
+```
+xcel check <book> [--sheet S] [--profile report|data] [--rule a,b] [--no-rule c,d] [--limit N]
+           [--max-col-chars N] [--max-lines N] [--height-slack N]
+xcel rules [--profile report|data]      # 登録の一覧を JSON で出す（名前、単位、直すか、既定の型）
+```
+
+- 当てる規則は、`--profile` の既定の組に `--rule` を足し、`--no-rule` を引いた組。`--profile` を付けなければ、式の規則（A の 2 つ）だけ。取引先のブックを開いたエージェントが `check` を打っても、書き方の提案は出ない
+- 知らない規則の名前は断る（終了コード 2、`xcel rules` を見るよう書く）。打ち間違えた規則が気づかれずに外れないため
+- サーバーの `POST /api/read` の check も同じ欄（`profile`、`rules`、`no_rules`、`limit`、閾値）を受け、`answer` に渡す（`ReadQuery::Check` に `CheckOptions` を持たせる）
+- 列の幅の上限などの閾値は、今の設計どおり CLI の引数で変える（`LayoutLimits`）。要望 3 の「設定で変えられる」はこれで受ける。ブックごとに覚えさせる置き場は作らない（未決の点）
+
+#### 出力の形の変わる所
+
+```json
+{
+  "suggestions": [
+    {"rule": "merged-cells", "sheet": "見積", "count": 42, "samples": ["A1:C1", "A3:A5"], "fix": "propose", "note": "…"},
+    {"rule": "number-not-right-aligned", "sheet": "見積", "at": "D:D", "fix": "fix"}
+  ],
+  "summary": {"merged-cells": 3, "number-not-right-aligned": 5},
+  "suggestions_truncated": false
+}
+```
+
+- `fix` は、登録の `Fixability` を `"fix"`、`"fix-values"`、`"propose"`、`"none"` で出す。規則 3〜7 で書いた、打つ引数の並び（`["col-width", "E", "…"]`）は出さない。直すのは下の `xcel fix` 1 つにする
+- `summary` は、上限で切る前の規則ごとの件数。エージェントは `summary` を見てから `--rule` で絞る
+- 上限は 1 規則につき `--limit`（既定 100）。前の設計の 1,000 件を下げるのは、取引先のブックで `too-many-lines` のような規則がセルごとに並ぶと、エージェントの読む量が増えるため
+
+#### 直すコマンド（xcel fix）
+
+```
+xcel fix <book> [--sheet S] --rule a[,b] [--range A1:H20] [--dry-run]
+```
+
+- `--rule` は必須で、`--profile` や「全部」は受けない。取引先のブックの書式を勝手に変えないため（要望 1）。`FixesValues` の規則は、名指したときも、`--dry-run` で何が変わるかを先に見るよう agent-guide に書く
+- HTTP は `POST /api/fix {"sheet"?, "rules", "range"?, "dry_run", "base"}` の 1 つの口。サーバーは受けた時点のブックで提案を出し直し、src/view の純粋な関数で直しの並びに変える
+
+```moonbit
+pub(all) enum FixEdit {
+  Format(range~ : @core.Range, patch~ : @core.FormatPatch)   // 揃え、太字、表示の形式、罫線、塗りを外す、斜体を外す、縦の揃え、折り返す
+  ColWidth(col~ : Int32, width~ : Double)
+  RowFit(row~ : Int32)
+  Freeze(@core.Freeze)
+  Value(at~ : @core.CellRef, entry~ : Entry, expect~ : Entry)  // set と同じ plan_write を通す
+}
+pub fn fix_edits(book : @core.Workbook, found : Array[Suggestion], limits : LayoutLimits) -> Array[(CheckRule, FixEdit)]
+```
+
+- 当てるのは今の口と同じ関数（書式は format.mbt の patch の当て方、値は `plan_write`、幅と高さは size.mbt）。`admit_body` で受け、全部を当ててから版を 1 つ上げる（`bump_if`）。どれかが断られたら何も当てずに断る
+- 返事は `{"version", "fixed": [{"rule", "sheet", "at", "before", "after"}], "skipped": [...]}`。`before` は今の format、size、set の返事と同じ形で、エージェントの変更の一覧（`agent-changes`）に載り、画面から 1 件ずつ戻せる
+- `--dry-run` は、版を上げずに同じ `fixed` を返す
+- 固定（`Freeze`）を書く口は今は無い（モデルの `Sheet::set_freeze` だけ）。`header-not-frozen` は fix の中でだけ固定を書く。固定を変えるコマンドを別に足すかは、今回は決めない
+
+#### 取引先のブックで件数が多くなることへの手当て
+
+- 既定（`--profile` なし）では書き方の提案を出さない
+- 帳票に多い結合、罫線、塗り、斜体はシート単位で 1 件にまとめ、`count` を付ける
+- `summary` で全体を見てから絞れる。上限は既定 100
+- 得たい結果のとおり、コーパスと取引先のブックで `--profile report` の件数を規則ごとに数え、多すぎる規則は既定の組から外すか、単位を粗くする。取引先のブックの値は写さず、件数だけを書く
+
+#### 入れる順
+
+| 段 | 中身 | 頼るもの |
+|---|---|---|
+| A | 登録（`CheckRule`、`RuleSpec`、`Profile`）、`--profile`、`--rule`、`summary`、`xcel rules`、agent-guide の表の検査、式の規則 1 と 2 | FnSpec の集計の属性（規則 2） |
+| B | セルとシートの属性だけで決まる規則 12 個と、`xcel fix`（書式と値の直し） | 今のモデル |
+| C | 幅と高さの規則 5 個（規則 3〜7） | sana-94d7 の fit（`estimate_px`、`SheetLayout`）。`wrap-bottom-aligned` は縦の揃え |
+| D | 表の形（`TableShape`）と、それを受ける規則 12 個 | 表の形 |
+| E | 書体の名前と大きさ、下線、上付き、ズームを読む規則 3 個と、`italic-or-underline` の下線 | src/xlsx と src/core に読む属性を足す変更（別のモデルの変化。段ごとに設計を足す） |
+
+A と B は今のモデルで作れ、当たる件数が多い。C は fit が main に入ってから。D は表の形の推し方をコーパスで確かめながら入れる。E はモデルに属性を足すので、着手の前に設計を足す。
 
 ### 列の幅を中身に合わせる（col-width の fit）
 
@@ -236,6 +424,10 @@ Excel が開いたときに `customHeight` の無い行の `ht` を使うか測�
 - **CLI の `set` で値を書くたびに、サーバーが行の高さを合わせる**: 画面は人が打った値の後に canvas で測って fit を送る（web/history.mbt の `with_fit`）ので、サーバーも合わせると画面の書き込みでは 2 回合わせることになる。画面の書き込みだけ外すには、呼び手で決まりを切り替える旗が要る。set の返事と元に戻すにも高さが混ざる。困りごとは、エージェントが合わせ方を知らずに数を推したことなので、`row-height … fit` と、ずれを見つける `row-height-off` の提案で足りる。手で決めた高さの行は、値を書いても合わせない（画面の fit の決まり）ので、自動にしても推して打った行は直らない
 - **行の分け方と見積もりを cmd/xcel-serve に置く**: 画面の決まり（web/wrap.mbt）と 2 か所になる。src/view に移して、画面は測りだけを渡す
 - **`xcel fit` という新しいコマンド**: 幅の書き込みは col-width と同じ口・返事・元に戻し方なので、値の 1 つ（`default` と並ぶ `fit`）にする
+- **提案の `fix` に、打つ引数の並び（`["format", "E:E", "--wrap"]`）を出し、エージェントがそれを打つ**: 新しい口が要らないが、直し 1 つが 1 回の書き込みと 1 つの版になり、途中で断られると半分だけ直ったブックが残る。固定を書く、斜体を外すのように今のコマンドに無い直しは、コマンドを 1 つずつ足すことになる。`xcel fix` で規則を名指し、サーバーが 1 つの版で当てる
+- **規則ごとの設定のファイル（`.xcel-lint.json` のような）**: xcel には設定のファイルが無く、置き場とその読み方が増える。表の型の既定の組と CLI の引数で足りるかを、使ってから決める（未決の点）
+- **規則ごとに表の範囲を探す**: 揃え、見出し、表の外の規則が、それぞれ塊の分け方と見出しの推し方を持つと、規則ごとに違う範囲を表と見る。`table_shapes` の 1 つに寄せる
+- **規則の名前と単位を、CLI の引数の表と agent-guide に別々に書く**: 規則を足すたびに 3 か所を直し、どれかが抜けても型検査は通る。`CheckRule::spec` から `xcel rules` で出し、agent-guide の表はその出力と比べる検査を check.sh に足す
 
 ## 未決の点
 
@@ -247,6 +439,12 @@ Excel が開いたときに `customHeight` の無い行の `ht` を使うか測�
 - 提案の上限（1 規則 1,000 件）の値。コーパスで件数を数えてから決める
 - 幅の測り方の精度が足りないとき（画面とのずれが 1 文字分を超えるなど）に、フォントの字形の幅の表（よく使う日本語フォントの代表値）を持つか。得たい結果の測りの後に PM が決める
 - FnSpec より前に着手するときの、集計の関数の判定の置き場
+- 表の型をブックかシートに覚えさせるか。今は打つたびに `--profile` を渡す。人が読むシートと機械に渡すシートが 1 つのブックに混ざるときは、`--sheet` で分けて 2 回打つ。覚えさせるなら、置き場はコメントと同じ `<book>.xlsx.xcel.json` が候補（xlsx には書かない）
+- 帳票（結合と罫線で組んだ日本の申請書の形）を 3 つめの型（`form`）にするか。コーパスと取引先のブックで `report` の件数を数えてから決める
+- `low-contrast` の閾値（WCAG の 4.5:1 か 3:1）と、テーマの色を色の値に解く所（`ColorContext`）で足りるか
+- 表の形の推し方の閾値（空いた 1 行でつなぐか、題を何行まで見るか）。コーパスで、推した表の数とシートの数を比べて決める
+- `xcel fix` の `before` から戻す口を CLI に足すか（今は画面のエージェントの変更の一覧から戻す）
+- 段 B の列の規則（`leading-decimal-point` など）を、表の形（段 D）の前はシートの列で数える。D が入った後に表の本体の列へ絞ると、件数が変わる
 
 ## 実装の前に確かめること
 

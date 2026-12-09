@@ -36,6 +36,8 @@ pub(all) struct CellFormat {
   border_id : Int32
   /// 横の揃え（`<alignment horizontal>`）。書かれていなければ General。
   horizontal : HAlign
+  /// 縦の揃え（`<alignment vertical>`）。書かれていなければ Bottom（Excel の既定）。
+  vertical : VAlign
   /// 折り返す（`<alignment wrapText>`）。書かれていなければ偽。
   wrap : Bool
 }
@@ -48,9 +50,10 @@ pub fn CellFormat::new(
   fill_id~ : Int32 = 0,
   border_id~ : Int32 = 0,
   horizontal~ : HAlign = General,
+  vertical~ : VAlign = Bottom,
   wrap~ : Bool = false,
 ) -> CellFormat {
-  { num_fmt_id, font_id, fill_id, border_id, horizontal, wrap, }
+  { num_fmt_id, font_id, fill_id, border_id, horizontal, vertical, wrap, }
 }
 
 ///|
@@ -167,6 +170,45 @@ pub fn HAlign::parse(s : StringView) -> HAlign? {
     "centerContinuous" => Some(CenterContinuous)
     "distributed" => Some(Distributed)
     _ => None
+  }
+}
+
+///|
+/// 縦の揃え。xlsx の ST_VerticalAlignment。
+#derive(Eq, Debug)
+pub(all) enum VAlign {
+  Top
+  Center
+  /// Excel の既定
+  Bottom
+  /// 折り返した行を上から下へ広げる
+  Justify
+  /// 折り返した行を上から下へ均等に置く
+  Distributed
+}
+
+///|
+/// `vertical` の属性の値から。知らない綴りは None。
+pub fn VAlign::parse(s : StringView) -> VAlign? {
+  match s {
+    "top" => Some(Top)
+    "center" => Some(Center)
+    "bottom" => Some(Bottom)
+    "justify" => Some(Justify)
+    "distributed" => Some(Distributed)
+    _ => None
+  }
+}
+
+///|
+/// `vertical` の属性の値（VAlign::parse の逆）。
+pub fn VAlign::to_attr(self : VAlign) -> String {
+  match self {
+    Top => "top"
+    Center => "center"
+    Bottom => "bottom"
+    Justify => "justify"
+    Distributed => "distributed"
   }
 }
 
@@ -353,6 +395,7 @@ pub(all) struct FormatPatch {
   bold : Bool?
   fill : FillPatch?
   horizontal : HAlign?
+  vertical : VAlign?
   /// 折り返す（wrapText）か
   wrap : Bool?
 }
@@ -360,7 +403,14 @@ pub(all) struct FormatPatch {
 ///|
 /// どの項目も替えない指定。
 pub fn FormatPatch::none() -> FormatPatch {
-  { num_fmt: None, bold: None, fill: None, horizontal: None, wrap: None, }
+  {
+    num_fmt: None,
+    bold: None,
+    fill: None,
+    horizontal: None,
+    vertical: None,
+    wrap: None,
+  }
 }
 
 ///|
@@ -401,6 +451,7 @@ pub fn StyleTable::with_checked(
     fill_id,
     border_id,
     horizontal: patch.horizontal.unwrap_or(cur.horizontal),
+    vertical: patch.vertical.unwrap_or(cur.vertical),
     wrap: patch.wrap.unwrap_or(cur.wrap),
   }
   if next == cur {

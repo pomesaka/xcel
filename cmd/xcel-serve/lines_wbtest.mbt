@@ -12,7 +12,17 @@ fn send_rows(
   } else {
     (at, count) => Delete(axis=Rows, at~, count~, across=Whole)
   }
-  parts_of(handle_rows(s, e, cs, make, body, writer=Agent), e)
+  let (status, reply, changed) = parts_of(
+    handle_rows(s, e, cs, make, body, writer=Agent),
+    e,
+  )
+  // 通った返事は、画面が読む型（@view.LinesReply）で、同じ JSON に読み戻せること
+  if status == 200 {
+    assert_eq(@view.LinesReply::of_json(reply).map(r => r.to_json()), Ok(reply)) catch {
+      e => abort(e.to_string())
+    }
+  }
+  (status, reply, changed)
 }
 
 ///|

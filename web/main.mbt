@@ -372,6 +372,12 @@ let gutter_w = 46.0
 let gutter_h = 22.0
 
 ///|
+/// 1 行に描く文字のベースラインの y。セルの上の端が y、高さが h、縦の揃えは塊の flags から。
+fn line_baseline(flags : Int32, y : Double, h : Double) -> Double {
+  line_y(@view.valign_of_flags(flags), 1, 0, y, h, @view.font_px)
+}
+
+///|
 /// 横の揃え（0 左、1 右、2 中央）。
 fn align_of(flags : Int32) -> Int32 {
   (flags >> @view.FLAG_ALIGN_SHIFT) & 3
@@ -814,7 +820,7 @@ fn draw_block(
             } else {
               x + @view.cell_pad
             },
-            y: y + h - 5.0,
+            y: line_baseline(d.flags, y, h),
             align,
             font: font_of(d.flags),
             color: d.color.unwrap_or("#1f1f1f"),
@@ -852,7 +858,7 @@ fn draw_block(
       let avail = w - 2.0 * @view.cell_pad
       let align = align_of(d.flags)
       let color = d.color.unwrap_or("#1f1f1f")
-      // 折り返すセルは、列の幅で行に分けて下揃えで描き、隣へはみ出さない
+      // 折り返すセルは、列の幅で行に分けて描き、隣へはみ出さない
       if drawn_wrapped(d.flags) {
         if c >= c0 {
           let lines = match d.wrapped {
@@ -866,7 +872,8 @@ fn draw_block(
             }
           }
           for i, line in lines {
-            guard wrap_baseline(lines.length(), i, y, h, @view.font_px)
+            let v = @view.valign_of_flags(d.flags)
+            guard wrap_baseline(v, lines.length(), i, y, h, @view.font_px)
               is Some(ly) else {
               continue
             }
@@ -896,7 +903,7 @@ fn draw_block(
           texts.push({
             text: "#".repeat(@cmp.maximum(n, 1)),
             x: x + @view.cell_pad,
-            y: y + h - 5.0,
+            y: line_baseline(d.flags, y, h),
             align: 0,
             font,
             color,
@@ -921,7 +928,7 @@ fn draw_block(
         texts.push({
           text: d.text,
           x: x + @view.cell_pad,
-          y: y + h - 5.0,
+          y: line_baseline(d.flags, y, h),
           align: 0,
           font,
           color,
@@ -941,7 +948,7 @@ fn draw_block(
           } else {
             x + @view.cell_pad
           },
-          y: y + h - 5.0,
+          y: line_baseline(d.flags, y, h),
           align,
           font,
           color,

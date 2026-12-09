@@ -44,7 +44,7 @@ pub fn row_height_of_px(px : Double) -> Double {
 
 ///|
 /// n 行に分けて描く文字に要る行の高さ（CSS ピクセル）。1 行ごとに wrap_line_h と、上下に 3 ピクセルずつ足す（1 行なら既定の
-/// 20 ピクセル。画面が下揃えで描く、いちばん上の行の字がセルの上の端に掛からない高さ）。
+/// 20 ピクセル。画面の wrap_baseline がどの縦の揃えでも n 行を全部描ける高さ）。
 pub fn wrap_rows_px(n : Int32) -> Double {
   n.to_double() * wrap_line_h + 6.0
 }
