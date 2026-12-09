@@ -1,6 +1,6 @@
 ///|
 /// POST /api/format。本文の形は @view.parse_format_body。変えたら Outcome::Changed を返し、event: format で流す。
-/// 返事は `{"version", "sheet", "range"?, "formatted": [{"at", "style_before", "style_after"}], "skipped": [{"at", "why": "changed", "now"}], "cells": [{"at", "text"}]}`。
+/// 返事の形は @view.FormatReply。
 /// 書式は値と式を変えないので、再計算せず、人の変更の記録（changes）にも入れない。断るとき（4xx）は何も変えない。
 fn handle_format(
   state : State,
@@ -129,37 +129,22 @@ fn apply_format(
     return Err(refused_of_model(e))
   }
   let bumped = edits.version.bump_if(fresh, !changes.is_empty())
-  let formatted = changes.map(c => {
-    let j : Json = {
-      "at": Json::string(c.0.to_a1()),
-      "style_before": Json::number(c.1.to_double()),
-      "style_after": Json::number(c.2.value.to_double()),
-    }
-    j
-  })
   // 表示の文字が変わったセルの今の文字
-  let cells : Array[Json] = []
+  let cells : Array[(@core.CellRef, String)] = []
   for i, c in changes {
     guard texts_before[i] is Some(before) else { continue }
     let after = text_of(c.0)
     if after != before {
-      cells.push({
-        "at": Json::string(c.0.to_a1()),
-        "text": Json::string(after),
-      })
+      cells.push((c.0, after))
     }
   }
-  let data : Map[String, Json] = {
-    "version": Json::number(edits.version.now.to_double()),
-    "sheet": Json::string(sheet.name()),
-    "formatted": Json::array(formatted),
-    "skipped": Json::array(
-      skipped.map(k => @view.StyleSkip::{ at: k.0, style_now: k.1, }.to_json()),
-    ),
-    "cells": Json::array(cells),
+  let reply : @view.FormatReply = {
+    version: edits.version.now,
+    sheet: sheet.name(),
+    range,
+    formatted: changes.map(c => { at: c.0, before: c.1, after: c.2.value, }),
+    skipped: skipped.map(k => { at: k.0, style_now: k.1, }),
+    cells,
   }
-  if range is Some(r) {
-    data["range"] = Json::string(r.to_a1())
-  }
-  Ok(Outcome::of(Json::object(data), bumped))
+  Ok(Outcome::of(reply.to_json(), bumped))
 }

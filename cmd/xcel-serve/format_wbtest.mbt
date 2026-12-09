@@ -12,6 +12,8 @@ test "POST /api/format: 範囲の書式を替え、版を 1 上げ、変わっ�
   assert_eq(status, 200)
   assert_true(changed)
   assert_eq(e.version.now, 1)
+  // 画面が読む型（@view.FormatReply）で、同じ JSON に読み戻せる
+  assert_eq(@view.FormatReply::of_json(reply).map(r => r.to_json()), Ok(reply))
   assert_eq(get(reply, "range"), "A1:B2")
   let st = s.book.styles
   let bold = st.cell_formats.length() - 1

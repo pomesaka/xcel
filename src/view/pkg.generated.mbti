@@ -242,8 +242,6 @@ pub fn size_list_key(@core.Axis) -> String
 
 pub let sse_events : ReadOnlyArray[SseEvent]
 
-pub fn style_skips_of_reply(@json.Json) -> Result[Array[StyleSkip], String]
-
 pub fn table(@core.Workbook, @core.Sheet, header? : HeaderRows, range? : @core.Range, key? : String) -> Result[Table, ViewError]
 
 pub fn text_parts(String, String, Array[String], @core.Range?) -> Array[TextPart]
@@ -549,6 +547,18 @@ pub(all) enum FormatBody {
 pub fn FormatBody::to_json(Self) -> @json.Json
 
 #derive(Eq, @debug.Debug)
+pub(all) struct FormatReply {
+  version : Int32
+  sheet : String
+  range : @core.Range?
+  formatted : Array[Restyle]
+  skipped : Array[StyleSkip]
+  cells : Array[(@core.CellRef, String)]
+}
+pub fn FormatReply::of_json(@json.Json) -> Result[Self, String]
+pub fn FormatReply::to_json(Self) -> @json.Json
+
+#derive(Eq, @debug.Debug)
 pub(all) struct FormatShown {
   bold : Bool
   fill : String?
@@ -848,6 +858,13 @@ pub(all) struct Restored {
 pub fn Restored::empty() -> Self
 pub fn Restored::of_json(@json.Json) -> Result[Self, String]
 pub fn Restored::to_json(Self) -> @json.Json
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Restyle {
+  at : @core.CellRef
+  before : Int32
+  after : Int32
+}
 
 #derive(Eq, @debug.Debug)
 pub(all) enum Route {
