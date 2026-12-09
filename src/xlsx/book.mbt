@@ -149,8 +149,9 @@ fn Book::open_package(archive : Package) -> Book raise XlsxError {
     sheet_parts.push(part)
     let ids = []
     let formulas = match part {
-      Some(p) =>
-        read_sheet(
+      Some(p) => {
+        let figures = []
+        let formulas = read_sheet(
           archive,
           p,
           draft,
@@ -159,7 +160,11 @@ fn Book::open_package(archive : Package) -> Book raise XlsxError {
           dynamic.cells,
           value_errors,
           table_ids=ids,
+          figures~,
         )
+        draft.set_has_drawings(has_drawings(archive, p, figures))
+        formulas
+      }
       None => { groups: {}, members: {}, }
     }
     table_ids.push(ids)

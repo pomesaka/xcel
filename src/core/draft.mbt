@@ -48,6 +48,12 @@ pub fn SheetDraft::remove(self : SheetDraft, at : CellRef) -> Unit {
 }
 
 ///|
+/// シートが図を持つかの事実を書く。ファイルを読む口が、部品を見て決める（Sheet::has_drawings）。
+pub fn SheetDraft::set_has_drawings(self : SheetDraft, has : Bool) -> Unit {
+  self.writable().has_drawings = has
+}
+
+///|
 /// ファイルを読む間に、行ごとに書式だけのセルを足す口。取った後にその行がシートから外れると、RowWriter は書くときに止まる。
 pub fn SheetDraft::row_writer(self : SheetDraft, row : Int32) -> RowWriter {
   let sheet = self.writable()

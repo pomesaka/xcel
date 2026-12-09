@@ -528,14 +528,8 @@ fn empty_drawing(
   part : String,
   child : TopChild,
 ) -> Bool raise XlsxError {
-  guard rel_id(child.attrs) is Some(id) else { return false }
   let rels = read_rels(archive, part)
-  guard rels.search_by(r => r.id == id) is Some(i) else { return false }
-  guard part_bytes(archive, rels[i].target) is Some(bytes) else { return false }
-  let text = @utf8.decode(@xml.strip_bom(bytes).1) catch { _ => return false }
-  !(text.contains("twoCellAnchor") ||
-  text.contains("oneCellAnchor") ||
-  text.contains("absoluteAnchor"))
+  drawing_anchored(archive, rels, rel_id(child.attrs)) is Some(false)
 }
 
 ///|

@@ -492,15 +492,20 @@ fn model_rewrites(
 ///|
 /// 開くときに、シートの部品の根の直下の子 e（種類が self。sheetData でないもの）を下書き draft に読む。モデルに
 /// 入れない子は何もしない。table_ids を渡すと、tableParts の関係の id を足す（表の部品はシートの関係の先にあり、ここでは
-/// 読めない）。
+/// 読めない）。figures を渡すと、図に当たる子（drawing_kind）の種類と関係の id を足す（図の部品も関係の先にある。
+/// 図を持つかは has_drawings が決める）。
 fn WorksheetChild::read_into(
   self : WorksheetChild,
   part : String,
   draft : @core.SheetDraft,
   e : @xml.Element,
   table_ids : Array[String]?,
+  figures : Array[(DrawingKind, String?)]?,
 ) -> Unit raise XlsxError {
   let sheet = draft.sheet()
+  if figures is Some(out) && self.drawing_kind() is Some(k) {
+    out.push((k, rel_id(element_attrs(e))))
+  }
   match self {
     SheetFormatPr => {
       if attr_double(part, e, "defaultRowHeight") is Some(h) {
@@ -554,11 +559,7 @@ fn WorksheetChild::read_into(
     TableParts =>
       if table_ids is Some(ids) {
         for t in children(e, "tablePart") {
-          let attrs : Map[String, String] = Map([])
-          for a in t.attrs {
-            attrs[a.name] = a.value()
-          }
-          if rel_id(attrs) is Some(id) {
+          if rel_id(element_attrs(t)) is Some(id) {
             ids.push(id)
           }
         }

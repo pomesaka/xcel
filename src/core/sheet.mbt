@@ -606,6 +606,9 @@ pub struct Sheet {
   priv mut name : String
   priv mut visibility : SheetVisibility
   priv mut kind : SheetKind
+  /// 開いたファイルで、シートが図（グラフ、画像、図形、フォームのコントロール）を持っていたか。図の中身と位置はモデルに
+  /// 入れず、xlsx の部品のまま残す。xcel の編集では変えない。SheetDraft::set_has_drawings で書く
+  priv mut has_drawings : Bool
   /// 行を外すか並びを入れ替えるのは drop_row と replace_rows だけで、そこで rows_detached を上げる
   priv rows : @sorted_map.SortedMap[Int32, RowData]
   /// rows から RowData を外した回数。前に取った RowWriter が、外れた RowData に書くのを止める
@@ -640,6 +643,7 @@ pub fn Sheet::new(name : String) -> Sheet {
     name,
     visibility: Visible,
     kind: Worksheet,
+    has_drawings: false,
     rows: @sorted_map.SortedMap([]),
     rows_detached: 0,
     columns: [],
@@ -1569,6 +1573,14 @@ pub fn Sheet::kind(self : Sheet) -> SheetKind {
 ///|
 pub fn Sheet::set_kind(self : Sheet, kind : SheetKind) -> Unit {
   self.kind = kind
+}
+
+///|
+/// 開いたファイルで、シートが図を持っていたか（Sheet の has_drawings の欄）。
+/// FIXME: 行と列の削除で図が丸ごと消えるときに Excel が図も消すかは確かめていない。開いたときの事実のまま変えないので、
+/// 間違えるなら「図を持つ」の向き
+pub fn Sheet::has_drawings(self : Sheet) -> Bool {
+  self.has_drawings
 }
 
 ///|

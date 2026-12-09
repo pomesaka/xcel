@@ -390,6 +390,16 @@ fn rel_id(attrs : Map[String, String]) -> String? {
 }
 
 ///|
+/// 要素の属性を、名前から値の表にする（rel_id に渡す形）。
+fn element_attrs(e : @xml.Element) -> Map[String, String] {
+  let attrs : Map[String, String] = Map([])
+  for a in e.attrs {
+    attrs[a.name] = a.value()
+  }
+  attrs
+}
+
+///|
 /// 関係の id（`r:id` などの属性）が指す部品。見つからなければ断る。
 fn rel_target(
   part : String,
@@ -422,11 +432,7 @@ fn read_placed(
       TableParts => {
         let e = element_of(part, src.slice(c.span.start, c.span.end))
         for t in children(e, "tablePart") {
-          let attrs : Map[String, String] = Map([])
-          for a in t.attrs {
-            attrs[a.name] = a.value()
-          }
-          let target = rel_target(part, rels, attrs)
+          let target = rel_target(part, rels, element_attrs(t))
           tables.push({
             ..read_table(archive, target),
             model: opened.get(target).map(x => x.name),

@@ -69,6 +69,7 @@ fn[P : PartSource] read_sheet(
   value_errors : Map[Int32, @core.ErrorValue],
   layout? : SheetSource,
   table_ids? : Array[String],
+  figures? : Array[(DrawingKind, String?)],
 ) -> SharedFormulas raise XlsxError {
   // 開くときは部品を展開しながら塊ごとに読む。保存（layout を渡す）は、書き戻しが元の部品の文字を切り出すので
   // 丸ごと展開し、写さずに読む（位置は BOM を外した l.src と同じに数える）。
@@ -123,6 +124,7 @@ fn[P : PartSource] read_sheet(
           draft,
           r.view(subtree_start, r.event_end()),
           table_ids?,
+          figures?,
         )
         subtree_start = -1
         r.keep(None)
@@ -164,6 +166,7 @@ fn[P : PartSource] read_sheet(
             draft,
             r.view(r.event_start(), r.event_end()),
             table_ids?,
+            figures?,
           )
         } else {
           // 終わりで木にして読むので、塊を受け取っても頭から残す
@@ -688,10 +691,11 @@ fn apply_subtree(
   draft : @core.SheetDraft,
   bytes : BytesView,
   table_ids? : Array[String],
+  figures? : Array[(DrawingKind, String?)],
 ) -> Unit raise XlsxError {
   let e = (@xml.parse_bytes(bytes) catch { err => raise fail(part, "\{err}") }).root()
   if WorksheetChild::parse(local_name(e.name)) is Some(kind) {
-    kind.read_into(part, draft, e, table_ids)
+    kind.read_into(part, draft, e, table_ids, figures)
   }
 }
 
