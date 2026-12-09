@@ -131,20 +131,20 @@ fn save_styles(
     let n = first("fonts", parts.fonts.length())
     for i, f in styles.fonts[n:] {
       match styles.font_derived_from(n + i).bind(base => old_fonts.get(base)) {
-        // フォントの大きさと名前をモデルが持たないので、元の <font> を写して太字だけを替える
-        Some(text) =>
-          items.write_string(
-            set_child(
-              part,
-              text,
-              "b",
-              if f.bold {
-                Some("<\{p}b/>")
-              } else {
-                None
-              },
-            ),
-          )
+        // フォントの大きさと名前をモデルが持たないので、元の <font> を写して太字と斜体だけを替える。CT_Font の子は
+        // 順を問わない（sml.xsd の CT_Font は xsd:choice maxOccurs="unbounded"。scripts/save-validate.sh が取る
+        // ECMA-376 の版で確かめた）ので、足す子は先頭に置いてよい
+        Some(text) => {
+          let flag = (on : Bool, name : String) => {
+            if on {
+              Some("<\{p}\{name}/>")
+            } else {
+              None
+            }
+          }
+          let text = set_child(part, text, "b", flag(f.bold, "b"))
+          items.write_string(set_child(part, text, "i", flag(f.italic, "i")))
+        }
         None if n == 0 => items.write_string(font_xml(p, f))
         None =>
           raise fail(

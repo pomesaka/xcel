@@ -1,12 +1,6 @@
 ///|
 test "format_patch: 操作を書式の差分にし、太字と揃えは打つ先の今の書式から決める" {
-  let none : @core.FormatPatch = {
-    num_fmt: None,
-    bold: None,
-    fill: None,
-    horizontal: None,
-    wrap: None,
-  }
+  let none = @core.FormatPatch::none()
   let plain : @view.FormatShown = {
     bold: false,
     fill: None,

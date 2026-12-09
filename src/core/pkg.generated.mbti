@@ -576,6 +576,7 @@ pub fn Font::default() -> Self
 pub(all) struct FormatPatch {
   num_fmt : NumFmtSpec?
   bold : Bool?
+  italic : Bool?
   fill : FillPatch?
   horizontal : HAlign?
   wrap : Bool?

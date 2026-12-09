@@ -42,6 +42,7 @@ test "num_fmt_id_of: 番号は表にあるものだけ、文字は組み込み�
 fn patch(
   num_fmt? : String,
   bold? : Bool,
+  italic? : Bool,
   fill? : @core.FillPatch,
   horizontal? : @core.HAlign,
   wrap? : Bool,
@@ -49,6 +50,7 @@ fn patch(
   {
     num_fmt: num_fmt.map(c => @core.NumFmtSpec::Code(c)),
     bold,
+    italic,
     fill,
     horizontal,
     wrap,
@@ -124,6 +126,20 @@ test "with_format: 書いた項目だけを替えた書式の番号" {
       patch(bold=false),
       3,
       @core.CellFormat::new(font_id=2, horizontal=Center),
+    ),
+    (
+      "斜体を付ける",
+      0,
+      patch(italic=true),
+      3,
+      @core.CellFormat::new(font_id=2),
+    ),
+    (
+      "斜体の無いフォントの斜体を外す",
+      2,
+      patch(italic=false),
+      2,
+      @core.CellFormat::new(font_id=1, horizontal=Center),
     ),
     (
       "表に無い番号は 0 番を元にする",
@@ -407,4 +423,35 @@ fn style_id(n : Int32) -> @core.StyleId {
     st.cell_formats.push(@core.CellFormat::new())
   }
   st.checked(n).unwrap()
+}
+
+///|
+test "with_format: 斜体と太字は、元のフォントのほかの項目を残して替える" {
+  // (名前, 元の書式, 指定, 期待するフォント)
+  let cases : Array[(String, Int32, @core.FormatPatch, @core.Font)] = [
+    (
+      "太字のまま斜体を付ける",
+      2,
+      patch(italic=true),
+      { ..@core.Font::default(), bold: true, italic: true, },
+    ),
+    (
+      "斜体を付けて太字を外す",
+      2,
+      patch(bold=false, italic=true),
+      { ..@core.Font::default(), italic: true, },
+    ),
+  ]
+  for c in cases {
+    let st = table()
+    let got = st.with_format(c.1, c.2).unwrap().value
+    assert_eq(st.fonts[st.cell_formats[got].font_id], c.3, msg=c.0)
+  }
+  // 付けて外すと、元と同じフォントの中身に戻る
+  let st = table()
+  let on = st.with_format(0, patch(italic=true)).unwrap().value
+  let fonts = st.fonts.length()
+  let off = st.with_format(on, patch(italic=false)).unwrap().value
+  assert_eq(st.cell_formats[off].font_id, 0)
+  assert_eq(st.fonts.length(), fonts)
 }

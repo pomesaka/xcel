@@ -507,6 +507,7 @@ fn parse_command_op(
         None => None
       }
       let patch : @core.FormatPatch = {
+        ..@core.FormatPatch::none(),
         // --num-fmt は書式の文字だけ（"0" は番号でなく、整数の書式の文字）
         num_fmt: flags.get("num-fmt").map(c => @core.NumFmtSpec::Code(c)),
         bold,

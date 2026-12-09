@@ -1004,6 +1004,7 @@ fn format_parts() -> Array[(String, String)] {
 fn patch(
   num_fmt? : String,
   bold? : Bool,
+  italic? : Bool,
   fill? : @core.FillPatch,
   horizontal? : @core.HAlign,
   wrap? : Bool,
@@ -1011,6 +1012,7 @@ fn patch(
   {
     num_fmt: num_fmt.map(c => @core.NumFmtSpec::Code(c)),
     bold,
+    italic,
     fill,
     horizontal,
     wrap,
@@ -1142,6 +1144,11 @@ test "with_format で足した書式は、保存して開き直すと同じ書�
         } else {
           Some(rand.int(limit=2) == 0)
         },
+        italic?=if rand.int(limit=2) == 0 {
+          None
+        } else {
+          Some(rand.int(limit=2) == 0)
+        },
         fill?=match rand.int(limit=3) {
           0 => None
           1 => Some(ClearFill)
@@ -1161,6 +1168,7 @@ test "with_format で足した書式は、保存して開き直すと同じ書�
       (
         st.num_fmt_code(f.num_fmt_id),
         st.fonts[f.font_id].bold,
+        st.fonts[f.font_id].italic,
         st.fills[f.fill_id],
         f.horizontal,
       )
@@ -1491,4 +1499,38 @@ test "オートフィルター、結合、条件付き書式、入力規則を 1
     fail("足した子が無い")
   }
   assert_true(f < m && m < c && c < v, msg="\{f} \{m} \{c} \{v}")
+}
+
+///|
+test "足したフォントは元の <font> を写して <i/> だけを替え、大きさと名前を残す" {
+  let parts = @testbook.with_part(
+    wb_parts(),
+    "xl/styles.xml",
+    Some(
+      @testbook.styles_xml(
+        "<fonts count=\"2\"><font><sz val=\"11\"/><name val=\"Calibri\"/></font><font><i val=\"1\"/><b/><sz val=\"9\"/><name val=\"Meiryo\"/></font></fonts>" +
+        "<fills count=\"2\"><fill><patternFill patternType=\"none\"/></fill><fill><patternFill patternType=\"gray125\"/></fill></fills>" +
+        "<borders count=\"1\"><border/></borders>" +
+        "<cellXfs count=\"2\"><xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\" xfId=\"0\"/>" +
+        "<xf numFmtId=\"0\" fontId=\"1\" fillId=\"0\" borderId=\"0\" xfId=\"0\"/></cellXfs>",
+      ),
+    ),
+  )
+  let book = @xlsx.Book::open(@testbook.build(parts))
+  let st = book.workbook.styles
+  assert_eq(st.fonts[1].italic, true)
+  assert_eq(st.with_format(1, patch(italic=false)).unwrap().value, 2)
+  assert_eq(st.with_format(0, patch(italic=true)).unwrap().value, 3)
+  let saved = book.save()
+  let styles = unzip(saved).get("xl/styles.xml").unwrap()
+  assert_true(
+    styles.contains(
+      "<font><b/><sz val=\"9\"/><name val=\"Meiryo\"/></font><font><i/><sz val=\"11\"/><name val=\"Calibri\"/></font></fonts>",
+    ),
+    msg=styles,
+  )
+  let reopened = @xlsx.Book::open(saved).workbook.styles
+  let font_of = (s : Int32) => reopened.fonts[reopened.cell_formats[s].font_id]
+  assert_eq(font_of(2), { ..@core.Font::default(), bold: true, })
+  assert_eq(font_of(3), { ..@core.Font::default(), italic: true, })
 }

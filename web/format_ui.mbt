@@ -53,13 +53,7 @@ fn format_patch(
   action : FormatAction,
   cur : @view.FormatShown?,
 ) -> @core.FormatPatch {
-  let none : @core.FormatPatch = {
-    num_fmt: None,
-    bold: None,
-    fill: None,
-    horizontal: None,
-    wrap: None,
-  }
+  let none = @core.FormatPatch::none()
   match action {
     ToggleBold => {
       let bold = match cur {
