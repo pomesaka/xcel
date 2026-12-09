@@ -98,3 +98,26 @@ fn arity_probe() -> Array[String] {
 test "仕様の数の外の数の引数は #VALUE! で断る" {
   assert_eq(arity_probe(), [])
 }
+
+///|
+test "aggregates_from: 集計の関数だけが、まとめる値の引数の始まりを持つ" {
+  let cases : Array[(String, Int32?)] = [
+    ("SUM", Some(0)),
+    ("AVERAGE", Some(0)),
+    ("COUNT", Some(0)),
+    ("COUNTA", Some(0)),
+    ("MIN", Some(0)),
+    ("MAX", Some(0)),
+    ("PRODUCT", Some(0)),
+    ("SUBTOTAL", Some(1)),
+    ("AGGREGATE", Some(2)),
+    ("SUMIF", None),
+    ("SUMIFS", None),
+    ("COUNTIF", None),
+    ("SUMPRODUCT", None),
+    ("NOPE", None),
+  ]
+  for c in cases {
+    assert_eq((c.0, aggregates_from(c.0)), (c.0, c.1))
+  }
+}

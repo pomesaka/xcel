@@ -29,8 +29,8 @@ pub(all) enum ReadQuery {
   Validations(sheet~ : String?)
   /// sheet を省けば全部のシート
   Find(sheet~ : String?, query~ : FindQuery)
-  /// 直さないと壊れたままのもの（今は循環参照）
-  Check
+  /// 直さないと壊れたままのもの（循環参照、指す先の無い構造化参照）と、提案（options で選んだ規則）
+  Check(options~ : CheckOptions)
 }
 
 ///|
@@ -92,12 +92,15 @@ pub fn answer(query : ReadQuery, src : ReadSource) -> Json raise ReadError {
     CfRules(sheet~) => cf_rules_json(src, sheet)
     Validations(sheet~) => validations_json(src, sheet)
     Find(sheet~, query~) => find_json(src, sheet, query)
-    Check =>
-      {
+    Check(options~) => {
+      let o : Map[String, Json] = {
         "circular": circular_json((src.circular)()),
         "broken_refs": broken_refs_json(broken_refs(src.book)),
         "warnings": Json::array(src.warnings.map(w => Json::string(w))),
       }
+      suggestions(src.book, options).put_json(o)
+      Json::object(o)
+    }
   }
   match body {
     Object(o) => {
@@ -117,7 +120,7 @@ pub fn answer(query : ReadQuery, src : ReadSource) -> Json raise ReadError {
 /// 答えが、終了コードを 1 にするものか（check が循環参照か、指す先の無い構造化参照を見つけた）。CLI は、サーバーの答えにもこれを当てる。
 pub fn read_failed(query : ReadQuery, reply : Json) -> Bool {
   match (query, reply) {
-    (Check, Object(o)) =>
+    (Check(..), Object(o)) =>
       ["circular", "broken_refs"]
       .iter()
       .any(k => o.get(k) is Some(Array(list)) && list.length() > 0)
@@ -189,7 +192,10 @@ pub fn ReadQuery::to_json(self : ReadQuery) -> Json {
       )
       "find"
     }
-    Check => "check"
+    Check(options~) => {
+      options.put_json(o)
+      "check"
+    }
   }
   o["command"] = Json::string(command)
   Json::object(o)
@@ -288,7 +294,11 @@ pub fn parse_read_query(j : Json) -> Result[ReadQuery, String] {
           Err(e) => raise Failure(e)
         }
       }
-      Some("check") => Check
+      Some("check") =>
+        match parse_check_options(o) {
+          Ok(options) => Check(options~)
+          Err(e) => raise Failure(e)
+        }
       Some(c) => raise Failure("知らない command: \{c}")
       None => raise Failure("command が無い")
     }

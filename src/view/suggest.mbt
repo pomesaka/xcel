@@ -1,0 +1,337 @@
+///|
+/// xcel check の提案。壊れてはいないが、たぶん間違いか、読みにくいもの。終了コードは変えない（read_failed は見ない）。
+/// 規則の登録は check_rule.mbt、設計は docs/design/book-lint-and-fit.md。
+/// WHY warnings に混ぜない: warnings は開いたときに読めなかった部品の文で、エージェントが規則で絞れない。
+/// WHY 終了コードを変えない: 提案は間違いと限らない（わざと 1 行だけ式を変えた表もある）。CI が check の終了コードで止まる。
+
+///|
+/// 1 件の提案。規則を足すときは構成子を足し、rule と to_json の網羅の match に書く。
+#derive(Eq, Debug)
+pub(all) enum Suggestion {
+  /// 上と下（か左と右）の式が同じ形なのに、このセルだけ違う。expected は上（か左）の式をこのセルへずらした式
+  InconsistentFormula(
+    sheet~ : String,
+    at~ : @core.CellRef,
+    expected~ : String,
+    formula~ : String,
+  )
+  /// 集計の式の範囲の端のすぐ外に、数のセルがある。adjacent はそのセル
+  OmitsAdjacent(
+    sheet~ : String,
+    at~ : @core.CellRef,
+    formula~ : String,
+    adjacent~ : @core.Range,
+  )
+}
+
+///|
+/// 提案の規則。
+pub fn Suggestion::rule(self : Suggestion) -> CheckRule {
+  match self {
+    InconsistentFormula(..) => InconsistentFormula
+    OmitsAdjacent(..) => OmitsAdjacent
+  }
+}
+
+///|
+/// 返事の 1 件。`{"rule", "sheet", "at", "fix", …}`。式は read の formula と同じく `=` を付けない。
+pub fn Suggestion::to_json(self : Suggestion) -> Json {
+  let spec = self.rule().spec()
+  let o : Map[String, Json] = { "rule": Json::string(spec.name) }
+  match self {
+    InconsistentFormula(sheet~, at~, expected~, formula~) => {
+      o["sheet"] = Json::string(sheet)
+      o["at"] = Json::string(at.to_a1())
+      o["expected"] = Json::string(expected)
+      o["formula"] = Json::string(formula)
+    }
+    OmitsAdjacent(sheet~, at~, formula~, adjacent~) => {
+      o["sheet"] = Json::string(sheet)
+      o["at"] = Json::string(at.to_a1())
+      o["formula"] = Json::string(formula)
+      o["adjacent"] = Json::string(adjacent.to_a1())
+    }
+  }
+  o["fix"] = Json::string(spec.fix.name())
+  Json::object(o)
+}
+
+///|
+/// 提案の並びと、規則ごとの件数。
+#derive(Eq, Debug)
+pub(all) struct Suggestions {
+  /// シートの順、行、列、規則の順。1 つの規則で CheckOptions の limit 件まで
+  found : Array[Suggestion]
+  /// 当てた規則ごとの、上限で切る前の件数。0 件の規則も入る
+  summary : Array[(CheckRule, Int32)]
+  /// どれかの規則が上限で切られた
+  truncated : Bool
+}
+
+///|
+/// 返事の "suggestions"、"summary"、"suggestions_truncated" を o に入れる。
+fn Suggestions::put_json(self : Suggestions, o : Map[String, Json]) -> Unit {
+  o["suggestions"] = Json::array(self.found.map(s => s.to_json()))
+  o["summary"] = Json::object(
+    Map::from_array(
+      self.summary.map(p => (p.0.spec().name, Json::number(p.1.to_double()))),
+    ),
+  )
+  o["suggestions_truncated"] = Json::boolean(self.truncated)
+}
+
+///|
+/// ブックの提案。純粋で、ブックを変えない。
+pub fn suggestions(
+  book : @core.Workbook,
+  options : CheckOptions,
+) -> Suggestions {
+  let rules = options.selected()
+  let all : Array[Suggestion] = []
+  for sheet in book.sheets() {
+    let found : Array[Suggestion] = []
+    if rules.contains(CheckRule::InconsistentFormula) {
+      found.append(inconsistent_formulas(sheet))
+    }
+    if rules.contains(CheckRule::OmitsAdjacent) {
+      found.append(omits_adjacent(book, sheet))
+    }
+    // 行、列、規則の順
+    let rule_order = CheckRule::all()
+    found.sort_by_key(s => {
+      let at = match s {
+        InconsistentFormula(at~, ..) | OmitsAdjacent(at~, ..) => at
+      }
+      (at.row, at.col, rule_order.search(s.rule()).unwrap_or(0))
+    })
+    all.append(found)
+  }
+  let counts : Map[String, Int32] = Map([])
+  let found = []
+  let mut truncated = false
+  for s in all {
+    let name = s.rule().spec().name
+    let n = counts.get(name).unwrap_or(0) + 1
+    counts[name] = n
+    if n <= options.limit {
+      found.push(s)
+    } else {
+      truncated = true
+    }
+  }
+  {
+    found,
+    summary: rules.map(r => (r, counts.get(r.spec().name).unwrap_or(0))),
+    truncated,
+  }
+}
+
+///|
+/// 普通の式（配列数式とこぼれる式でない）。
+fn normal_formula(sheet : @core.Sheet, at : @core.CellRef) -> String? {
+  if at.row < 0 ||
+    at.col < 0 ||
+    at.row >= @core.MAX_ROWS ||
+    at.col >= @core.MAX_COLS {
+    return None
+  }
+  match sheet.get(at) {
+    Some({ formula: Some({ text, kind: Normal, }), .. }) => Some(text)
+    _ => None
+  }
+}
+
+///|
+/// xlsx の表の計算列（calculatedColumnFormula）のデータのセル。
+/// WHY 外す: 計算列と違う式は、Excel では別の規則（表の計算列と矛盾する式）で、ここで同じ形と比べると二重に出る。
+fn calculated_cells(sheet : @core.Sheet) -> Array[@core.Range] {
+  let out = []
+  for t in sheet.tables() {
+    let first = t.range.start.row + t.header_rows
+    let last = t.range.end.row - t.totals_rows
+    for i, c in t.columns {
+      if c.calculated is Some(_) && first <= last {
+        let col = t.range.start.col + i
+        out.push(@core.Range::{
+          start: @core.CellRef::{ row: first, col, },
+          end: @core.CellRef::{ row: last, col, },
+        })
+      }
+    }
+  }
+  out
+}
+
+///|
+/// 規則 1（inconsistent-formula）。上の式を下へずらした式（@formula.shift_formula。Excel が式を写すのと同じく、
+/// `$` の無い参照をずらす。ほかのシートの参照もずらす）が下の式と同じなのに、上の式をこのセルへずらした式がこのセルの
+/// 式と違えば出す。縦で当たらなければ横（左と右）を見る。上、下、このセルのどれも普通の式（配列数式とこぼれる式でない）。
+/// 端のセル（片側しか比べられない）は出さない。Excel も両側が一致するときだけ知らせる。
+/// WHY diff の relative_formula で比べない: あれは行の挿入でずれない、ほかのシートの参照をずらさずに比べるので、
+/// `T!A1`、`T!A2`、`T!A3` と写した列を違う形と見る
+fn inconsistent_formulas(sheet : @core.Sheet) -> Array[Suggestion] {
+  let name = sheet.name()
+  let skip = calculated_cells(sheet)
+  // 綴りを、構文木から書き直した形にそろえる（空白や小文字の違いを同じと見る）
+  let canonical = (text : String) => {
+    @formula.parse(text).to_formula() catch {
+      _ => text
+    }
+  }
+  let out = []
+  for p in sheet.content_cells() {
+    let (at, _) = p
+    guard normal_formula(sheet, at) is Some(mine) else { continue }
+    if skip.iter().any(r => r.contains(at)) {
+      continue
+    }
+    let pairs : Array[(@core.CellRef, @core.CellRef)] = [
+      ({ row: at.row - 1, col: at.col, }, { row: at.row + 1, col: at.col, }),
+      ({ row: at.row, col: at.col - 1, }, { row: at.row, col: at.col + 1, }),
+    ]
+    for pair in pairs {
+      let (a, b) = pair
+      guard normal_formula(sheet, a) is Some(fa) &&
+        normal_formula(sheet, b) is Some(fb) else {
+        continue
+      }
+      // ずらせない（読めない式か、ずらすとシートの外に出る）なら出さない。expected の無い提案は直し方が分からない
+      let (to_b, expected) = (
+        @formula.shift_formula(fa, a, b),
+        @formula.shift_formula(fa, a, at),
+      ) catch {
+        _ => continue
+      }
+      if to_b == canonical(fb) && expected != canonical(mine) {
+        out.push(
+          Suggestion::InconsistentFormula(
+            sheet=name,
+            at~,
+            expected~,
+            formula=mine,
+          ),
+        )
+        break
+      }
+    }
+  }
+  out
+}
+
+///|
+/// 規則 2（omits-adjacent）。集計の関数のまとめる値の引数に、同じシートの 1 列か 1 行で 2 セル以上の書かれた範囲が
+/// ちょうど 1 つある式で、範囲の端のすぐ外の 1 セルが数（数の値か、数を返した式）なら出す。
+/// 範囲のほかに、評価するまで指す先の決まらない参照（名前、範囲の和、OFFSET など）がある呼び出しは見ない。そちらが
+/// 隣のセルを含んでいるかもしれない。
+/// 出さない: 外のセルが文字（見出し）、空、エラー、真偽値、日付（`2024/4/1` の見出しの行）。外のセルの式が集計の関数を呼ぶ（小計の段）。
+/// 外のセルの式がこの式のセルを読む（入れると循環になる）。外のセルがこの式のセル自身のときは、集計を呼ぶので小計と同じに外れる。
+fn omits_adjacent(
+  book : @core.Workbook,
+  sheet : @core.Sheet,
+) -> Array[Suggestion] {
+  let name = sheet.name()
+  let out = []
+  for p in sheet.content_cells() {
+    let (at, cell) = p
+    guard cell.formula is Some({ text, kind: Normal, }) else { continue }
+    let expr = @formula.parse(text) catch { _ => continue }
+    let found = []
+    for args in expr.aggregated_args() {
+      if args.contains(Unresolved) {
+        continue
+      }
+      let ranges = args.filter_map(a => {
+        if a is Range(r) {
+          Some(r)
+        } else {
+          None
+        }
+      })
+      guard ranges is [r] && on_sheet(r.sheet, name) else { continue }
+      // 上と下の両方が数でも 1 件（下か右を先に見る）。集計の行は範囲の下に置くことが多く、同じ式に同じ規則が
+      // 2 件並ぶと、summary の件数が式の数と食い違う
+      for c in outside_cells(r.range) {
+        if omitted(book, sheet, c, at) && !found.contains(c) {
+          found.push(c)
+          break
+        }
+      }
+    }
+    for c in found {
+      out.push(
+        Suggestion::OmitsAdjacent(sheet=name, at~, formula=text, adjacent={
+          start: c,
+          end: c,
+        }),
+      )
+    }
+  }
+  out
+}
+
+///|
+/// 1 列か 1 行で 2 セル以上の範囲の、端のすぐ外のセル（縦なら下と上、横なら右と左）。ほかの形の範囲は空。
+fn outside_cells(r : @core.Range) -> Array[@core.CellRef] {
+  let s = r.start
+  let e = r.end
+  let tall = s.col == e.col && e.row > s.row
+  let wide = s.row == e.row && e.col > s.col
+  let cells = if tall {
+    [
+      @core.CellRef::{ row: e.row + 1, col: s.col, },
+      @core.CellRef::{ row: s.row - 1, col: s.col, },
+    ]
+  } else if wide {
+    [
+      @core.CellRef::{ row: s.row, col: e.col + 1, },
+      @core.CellRef::{ row: s.row, col: s.col - 1, },
+    ]
+  } else {
+    []
+  }
+  cells.filter(c => {
+    c.row >= 0 && c.col >= 0 && c.row < @core.MAX_ROWS && c.col < @core.MAX_COLS
+  })
+}
+
+///|
+/// c が、at の集計が入れ忘れた数のセルか。
+fn omitted(
+  book : @core.Workbook,
+  sheet : @core.Sheet,
+  c : @core.CellRef,
+  at : @core.CellRef,
+) -> Bool {
+  guard sheet.get(c) is Some({ value: Number(_), formula, .. }) else {
+    return false
+  }
+  // 日付は数で持つが、範囲の上の見出し（月の初めの日付の行）によくあり、足す値でない
+  if cell_view(book, sheet, c).bind(v => v.date) is Some(_) {
+    return false
+  }
+  match formula {
+    None => true
+    Some({ text, .. }) => {
+      let expr = @formula.parse(text) catch { _ => return false }
+      let subtotal = expr
+        .function_names()
+        .iter()
+        .any(n => @formula.aggregates_from(n) is Some(_))
+      let reads_at = expr
+        .references()
+        .iter()
+        .any(u => on_sheet(u.sheet, sheet.name()) && u.range.contains(at))
+      !subtotal && !reads_at
+    }
+  }
+}
+
+///|
+/// 参照が、名前が name のシートを指すか。シート名は大文字と小文字を区別しない（Excel と同じ）。3D 参照は外す。
+fn on_sheet(r : @formula.RefSheet, name : String) -> Bool {
+  match r {
+    Here => true
+    Named(s) => s.to_lower() == name.to_lower()
+    Span(_) => false
+  }
+}

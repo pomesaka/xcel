@@ -134,6 +134,14 @@ priv struct FnSpec {
   varies_by_cell : Bool
   /// 行の見え方（Env の row_visibility）を読む（SUBTOTAL、AGGREGATE）。行を隠すか見せたときに計算し直す式を選ぶのに使う
   reads_row_visibility : Bool
+  /// 範囲の値を 1 つにまとめる集計の関数（SUM、AVERAGE、COUNT、COUNTA、MIN、MAX、PRODUCT、SUBTOTAL、AGGREGATE）なら、
+  /// まとめる値の引数が何番目（0 から）から始まるか。SUBTOTAL は 1 番目、AGGREGATE は 2 番目から（前は集計の種類と
+  /// 選び方の番号）。xcel check の omits-adjacent（範囲の隣を入れ忘れた集計）が、どの関数のどの引数を見るかに使う。
+  /// 条件付きの集計（SUMIF、SUMIFS、COUNTIF、COUNTIFS、AVERAGEIF、AVERAGEIFS、MAXIFS、MINIFS）と SUMPRODUCT は入れない。
+  /// どれも同じ大きさの範囲を 2 つ以上組む（条件の範囲と集計の範囲、掛け合わせる配列）ので、1 つの範囲の隣だけを見て
+  /// 伸ばせと言うと、組の範囲の大きさがずれる案になる。COUNTIF(A2:A10, …) の 1 つの範囲の形も、数える対象を条件で
+  /// 選んでいるので、隣の数を入れ忘れたとは限らない
+  aggregates_from : Int32?
   /// 関数の本体。呼ぶのは invoke だけで、引数の数が params の arity の範囲にあるときだけ呼ぶ。本体はそれを前提に
   /// 引数の配列を読む（数を確かめずに args[0] を読む）ので、ほかの所から呼ばない
   body : (Array[Expr], Ctx) -> Val raise Fail
@@ -153,6 +161,7 @@ fn spec(
   position_args~ : PositionArgs = NoArgs,
   varies_by_cell~ : Bool = false,
   reads_row_visibility~ : Bool = false,
+  aggregates_from~ : Int32? = None,
 ) -> FnSpec {
   {
     name,
@@ -165,6 +174,7 @@ fn spec(
     position_args,
     varies_by_cell,
     reads_row_visibility,
+    aggregates_from,
     body,
   }
 }
@@ -237,6 +247,15 @@ fn registry() -> Map[String, FnSpec] {
 /// 実装した関数の名前（大文字）。画面が式を打つときの候補に使う。
 pub fn implemented_function_names() -> Array[String] {
   registry().keys().collect()
+}
+
+///|
+/// 集計の関数（FnSpec の欄 aggregates_from）なら、まとめる値の引数が何番目（0 から）から始まるか。名前は大文字で引く。
+pub fn aggregates_from(name : String) -> Int32? {
+  match registry().get(name) {
+    Some(s) => s.aggregates_from
+    None => None
+  }
 }
 
 ///|

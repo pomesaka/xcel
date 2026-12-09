@@ -264,6 +264,15 @@ test "引数の誤りと読めないブックは UsageError か XlsxError" {
     ["check"],
     ["check", "a", "b"],
     ["check", "b", "--sheet", "S"],
+    ["check", "b", "--profile", "bogus"],
+    ["check", "b", "--rule", "bogus"],
+    ["check", "b", "--rule", "omits-adjacent,bogus"],
+    ["check", "b", "--no-rule", "bogus"],
+    ["check", "b", "--limit", "0"],
+    ["check", "b", "--limit", "a"],
+    ["check", "b", "--profile", "report", "--profile", "data"],
+    ["rules", "b.xlsx"],
+    ["rules", "--profile", "bogus"],
     ["cf", "b", "--today", "2027/02/22"],
     ["cf", "b", "--today", "2027-02-30"],
     ["cf", "b", "--header-row", "0"],
@@ -1326,18 +1335,18 @@ test "check は保存された値のある循環をファイルから見つけ�
   let cases : Array[(String, String, Bool)] = [
     (
       "<row r=\"1\"><c r=\"A1\"><f>B1+1</f><v>7</v></c><c r=\"B1\"><f>A1</f><v>7</v></c><c r=\"C1\"><f>A1+1</f><v>8</v></c></row>",
-      "{\"circular\":[{\"sheet\":\"S\",\"at\":\"A1\"},{\"sheet\":\"S\",\"at\":\"B1\"}],\"broken_refs\":[],\"warnings\":[],\"source\":\"file\"}",
+      "{\"circular\":[{\"sheet\":\"S\",\"at\":\"A1\"},{\"sheet\":\"S\",\"at\":\"B1\"}],\"broken_refs\":[],\"warnings\":[],\"suggestions\":[],\"summary\":{\"inconsistent-formula\":0,\"omits-adjacent\":0},\"suggestions_truncated\":false,\"source\":\"file\"}",
       true,
     ),
     (
       "<row r=\"1\"><c r=\"A1\"><v>1</v></c><c r=\"B1\"><f>A1</f><v>1</v></c></row>",
-      "{\"circular\":[],\"broken_refs\":[],\"warnings\":[],\"source\":\"file\"}",
+      "{\"circular\":[],\"broken_refs\":[],\"warnings\":[],\"suggestions\":[],\"summary\":{\"inconsistent-formula\":0,\"omits-adjacent\":0},\"suggestions_truncated\":false,\"source\":\"file\"}",
       false,
     ),
     // 上のセルを読む OFFSET の基準に自分を渡す式（能力の確かめのブックに多い形）は、循環でない
     (
       "<row r=\"1\"><c r=\"A1\"><v>1</v></c></row><row r=\"2\"><c r=\"A2\"><f>IF(OFFSET(A2,-1,0)=\"\",\"\",COUNTA(OFFSET($A$1,0,0,ROW(A2)-1,1)))</f><v>1</v></c></row>",
-      "{\"circular\":[],\"broken_refs\":[],\"warnings\":[],\"source\":\"file\"}",
+      "{\"circular\":[],\"broken_refs\":[],\"warnings\":[],\"suggestions\":[],\"summary\":{\"inconsistent-formula\":0,\"omits-adjacent\":0},\"suggestions_truncated\":false,\"source\":\"file\"}",
       false,
     ),
   ]
@@ -1598,4 +1607,59 @@ test "utf8_text: チャネルの 1 行は UTF-8 で読み、読めない行は N
     unreadable("標準入力の 1 行", b"\xff\xfe"),
     "標準入力の 1 行を UTF-8 で読めない（2 バイト）",
   )
+}
+
+///|
+test "check の引数を提案の選び方にし、知らない規則は xcel rules を見るよう断る" {
+  let d = @view.CheckOptions::default()
+  let cases : Array[(Array[String], @view.CheckOptions)] = [
+    ([], d),
+    (
+      [
+        "--profile", "report", "--rule", "omits-adjacent", "--no-rule", "inconsistent-formula",
+        "--limit", "5",
+      ],
+      {
+        profile: Report,
+        rules: [OmitsAdjacent],
+        no_rules: [InconsistentFormula],
+        limit: 5,
+      },
+    ),
+    (
+      ["--rule", "omits-adjacent, inconsistent-formula,"],
+      { ..d, rules: [OmitsAdjacent, InconsistentFormula], },
+    ),
+    (["--profile", "data"], { ..d, profile: Data, }),
+  ]
+  for c in cases {
+    assert_eq(
+      local_args(["check", "b.xlsx", ..c.0]),
+      Query(path="b.xlsx", query=Check(options=c.1), today=None),
+      msg=c.0.join(" "),
+    )
+  }
+  let e = try local_args(["check", "b.xlsx", "--rule", "bogus"]) catch {
+    UsageError(m) => m
+  } noraise {
+    _ => "通った"
+  }
+  assert_true(e.contains("xcel rules"), msg=e)
+}
+
+///|
+test "xcel rules はブックを読まずに規則の登録を出す" {
+  let never = fn(_ : String) -> Bytes raise {
+    raise Failure("ブックを読んだ")
+  }
+  let cases : Array[(Array[String], String)] = [
+    ([], @view.rules_json(None).stringify()),
+    (["--profile", "report"], @view.rules_json(Some(Report)).stringify()),
+    (["--markdown"], @view.rules_markdown()),
+  ]
+  for c in cases {
+    let out = execute(local_args(["rules", ..c.0]), never)
+    assert_eq(out.stdout, c.1, msg=c.0.join(" "))
+    assert_eq(out.failed, false)
+  }
 }

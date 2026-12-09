@@ -81,6 +81,9 @@ test "POST /api/read: check は書き込みで作った循環を返す" {
     ],
     "broken_refs": [],
     "warnings": [],
+    "suggestions": [],
+    "summary": { "inconsistent-formula": 0, "omits-adjacent": 0 },
+    "suggestions_truncated": false,
     "source": "server",
   })
 }

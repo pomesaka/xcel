@@ -182,6 +182,8 @@ pub fn parse_rows_body(@json.Json, (Int32, Int32) -> @core.LineEdit) -> Result[R
 
 pub fn parse_rule_body(@json.Json, RuleOp) -> Result[RuleBody, String]
 
+pub fn parse_rule_names(Array[String]) -> Result[Array[CheckRule], String]
+
 pub fn parse_set_body(@json.Json) -> Result[SetBody, String]
 
 pub fn parse_sheet_body(@json.Json, SheetOp) -> Result[SheetBody, String]
@@ -218,6 +220,10 @@ pub fn rule_expect_matches(@json.Json, @json.Json) -> Bool
 
 pub fn rule_key(RuleOp) -> String
 
+pub fn rules_json(Profile?) -> @json.Json
+
+pub fn rules_markdown() -> String
+
 pub fn sheet_edit_fields(@core.SheetEdit) -> Map[String, @json.Json]
 
 pub fn sheet_edit_of_reply(@json.Json) -> @core.SheetEdit?
@@ -241,6 +247,8 @@ pub fn size_list_key(@core.Axis) -> String
 pub let sse_events : ReadOnlyArray[SseEvent]
 
 pub fn style_skips_of_reply(@json.Json) -> Result[Array[StyleSkip], String]
+
+pub fn suggestions(@core.Workbook, CheckOptions) -> Suggestions
 
 pub fn table(@core.Workbook, @core.Sheet, header? : HeaderRows, range? : @core.Range, key? : String) -> Result[Table, ViewError]
 
@@ -414,6 +422,25 @@ pub(all) struct ChangedRow {
 }
 
 #derive(Eq, @debug.Debug)
+pub(all) struct CheckOptions {
+  profile : Profile
+  rules : Array[CheckRule]
+  no_rules : Array[CheckRule]
+  limit : Int32
+}
+pub fn CheckOptions::default() -> Self
+pub fn CheckOptions::selected(Self) -> Array[CheckRule]
+
+#derive(Eq, @debug.Debug)
+pub(all) enum CheckRule {
+  InconsistentFormula
+  OmitsAdjacent
+}
+pub fn CheckRule::all() -> Array[Self]
+pub fn CheckRule::parse(String) -> Self?
+pub fn CheckRule::spec(Self) -> RuleSpec
+
+#derive(Eq, @debug.Debug)
 pub struct ChunkCell {
   row : Int32
   col : Int32
@@ -505,6 +532,12 @@ pub(all) struct FindQuery {
 pub fn FindQuery::matches(Self, String) -> Bool
 pub fn FindQuery::replace(Self, String, String) -> String?
 pub fn FindQuery::to_params(Self) -> Array[(String, String)]
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Fixability {
+  Proposes
+}
+pub fn Fixability::name(Self) -> String
 
 #derive(Eq, @debug.Debug)
 pub(all) enum FlatValue {
@@ -743,6 +776,16 @@ pub(all) struct PositionalDiff {
 }
 
 #derive(Eq, @debug.Debug)
+pub(all) enum Profile {
+  Default
+  Report
+  Data
+}
+pub fn Profile::all() -> Array[Self]
+pub fn Profile::name(Self) -> String
+pub fn Profile::parse(String) -> Self?
+
+#derive(Eq, @debug.Debug)
 pub(all) enum ReadOrigin {
   Server
   File
@@ -757,7 +800,7 @@ pub(all) enum ReadQuery {
   CfRules(sheet~ : String?)
   Validations(sheet~ : String?)
   Find(sheet~ : String?, query~ : FindQuery)
-  Check
+  Check(options~ : CheckOptions)
 }
 pub fn ReadQuery::reads_values(Self) -> Bool
 pub fn ReadQuery::to_json(Self) -> @json.Json
@@ -889,6 +932,20 @@ pub(all) enum RuleOp {
   Validation
   Cf
 }
+
+#derive(Eq, @debug.Debug)
+pub(all) struct RuleSpec {
+  name : String
+  unit : RuleUnit
+  fix : Fixability
+  profiles : Array[Profile]
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum RuleUnit {
+  Cell
+}
+pub fn RuleUnit::name(Self) -> String
 
 #derive(Eq, @debug.Debug)
 pub(all) struct SetBody {
@@ -1065,6 +1122,21 @@ pub(all) enum StyleWrite {
   Typed(@core.NumFmtSpec)
   Restore(to~ : Int32, expect~ : Int32)
   Set(Int32)
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Suggestion {
+  InconsistentFormula(sheet~ : String, at~ : @core.CellRef, expected~ : String, formula~ : String)
+  OmitsAdjacent(sheet~ : String, at~ : @core.CellRef, formula~ : String, adjacent~ : @core.Range)
+}
+pub fn Suggestion::rule(Self) -> CheckRule
+pub fn Suggestion::to_json(Self) -> @json.Json
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Suggestions {
+  found : Array[Suggestion]
+  summary : Array[(CheckRule, Int32)]
+  truncated : Bool
 }
 
 #derive(Eq, @debug.Debug)

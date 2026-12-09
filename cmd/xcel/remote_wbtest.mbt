@@ -417,9 +417,27 @@ test "read_exit: 断った返事は標準エラーに出して 1、循環を見�
   let cases : Array[(String, @view.ReadQuery, Int32, Json, (Int32, Bool))] = [
     ("読めた", read, 200, { "cells": [] }, (0, false)),
     ("断った", read, 400, { "error": "no sheet named X" }, (1, true)),
-    ("check が循環を見つけた", Check, 200, found, (1, false)),
-    ("check で循環が無い", Check, 200, { "circular": [] }, (0, false)),
-    ("断った check", Check, 400, found, (1, true)),
+    (
+      "check が循環を見つけた",
+      Check(options=@view.CheckOptions::default()),
+      200,
+      found,
+      (1, false),
+    ),
+    (
+      "check で循環が無い",
+      Check(options=@view.CheckOptions::default()),
+      200,
+      { "circular": [] },
+      (0, false),
+    ),
+    (
+      "断った check",
+      Check(options=@view.CheckOptions::default()),
+      400,
+      found,
+      (1, true),
+    ),
   ]
   for c in cases {
     assert_eq(read_exit(c.1, c.2, c.3), c.4, msg=c.0)
