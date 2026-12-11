@@ -368,7 +368,7 @@ fn move_undo(
   for p in after {
     let (r, text, kind) = p
     // 逆向きの移動で、この式は動く前の番地へ戻る。戻った後の綴りを、逆向きの書き換えで求める
-    let moving = back.from_sheet.to_lower() == r.sheet.to_lower() &&
+    let moving = @core.same_name(back.from_sheet, r.sheet) &&
       back.from.contains(r.at)
     let f = if moving { rewrite.moving } else { rewrite.stay }
     guard f(text, r.sheet, 0, 0) is Some(undone) else { continue }

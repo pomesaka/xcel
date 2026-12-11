@@ -180,8 +180,8 @@ fn active_after_edits(name : String, edits : Array[@core.SheetEdit]) -> String? 
   let mut cur = name
   for e in edits {
     match e {
-      Rename(from~, to~) if from.to_lower() == cur.to_lower() => cur = to
-      Delete(name=gone) if gone.to_lower() == cur.to_lower() => return None
+      Rename(from~, to~) if @core.same_name(from, cur) => cur = to
+      Delete(name=gone) if @core.same_name(gone, cur) => return None
       Rename(..) | Delete(..) | Add(..) => ()
     }
   }

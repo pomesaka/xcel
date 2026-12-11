@@ -11,8 +11,10 @@ pub fn Expr::rename_sheet(
   to : String?,
   sheets~ : Array[String],
 ) -> Expr {
-  let target = from.to_lower()
-  let hits = (sheet : String?) => sheet is Some(s) && s.to_lower() == target
+  let target = @core.name_key(from)
+  let hits = (sheet : String?) => {
+    sheet is Some(s) && @core.name_key(s) == target
+  }
   fn go(e : Expr) -> Expr {
     match e {
       Cell(sheet, a) if hits(sheet) =>
@@ -35,7 +37,7 @@ pub fn Expr::rename_sheet(
         match to {
           Some(t) => {
             let rename = (s : String) => {
-              if s.to_lower() == target {
+              if @core.name_key(s) == target {
                 t
               } else {
                 s
@@ -101,8 +103,8 @@ pub fn SheetSpan::after_delete(
   sheets : Array[String],
 ) -> SpanAfterDelete {
   let find = (s : String) => {
-    let lower = s.to_lower()
-    sheets.search_by(n => n.to_lower() == lower)
+    let lower = @core.name_key(s)
+    sheets.search_by(n => @core.name_key(n) == lower)
   }
   guard (find(self.first), find(self.last), find(name))
     is (Some(i), Some(j), Some(k)) else {
@@ -162,8 +164,11 @@ pub fn sheet_rename_rewrite(from : String, to : String) -> @core.FormulaRewrite 
 /// 3D 参照の並びと、読めない式は偽。xlsx の保存が、消したシートを指すハイパーリンクの行き先を見分けるのに使う。
 pub fn refers_to_sheet(text : String, name : String) -> Bool {
   guard read_or_none(text) is Some(e) else { return false }
-  let lower = name.to_lower()
-  e.references().iter().any(u => u.sheet is Named(s) && s.to_lower() == lower)
+  let lower = @core.name_key(name)
+  e
+  .references()
+  .iter()
+  .any(u => u.sheet is Named(s) && @core.name_key(s) == lower)
 }
 
 ///|

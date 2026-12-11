@@ -11,11 +11,11 @@ pub fn Expr::edit_lines(
   home~ : String,
   edited~ : String,
 ) -> Expr {
-  let target = edited.to_lower()
+  let target = @core.name_key(edited)
   let hits = (sheet : String?) => {
     match sheet {
-      Some(s) => s.to_lower() == target
-      None => home.to_lower() == target
+      Some(s) => @core.name_key(s) == target
+      None => @core.name_key(home) == target
     }
   }
   let by_rows = edit.axis() is @core.Axis::Rows

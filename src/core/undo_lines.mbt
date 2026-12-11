@@ -296,10 +296,10 @@ fn Workbook::undo_deleted(
     self.defined_names.clear()
     self.defined_names.append(before)
   }
-  let target_lower = target.name.to_lower()
+  let target_lower = name_key(target.name)
   let added : Array[FormulaChange] = []
   for f in formulas {
-    let at = if f.sheet.to_lower() == target_lower {
+    let at = if name_key(f.sheet) == target_lower {
       insert.cell(f.at).unwrap_or(f.at)
     } else {
       f.at

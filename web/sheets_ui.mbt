@@ -7,7 +7,7 @@
 /// 足すシートの既定の名前。Excel と同じく「Sheet」に番号を付け、シートの数の次の番号から、使われていない番号を探す
 /// （大文字小文字を区別しない。非表示のシートの名前も避ける）。
 fn next_sheet_name(all : Array[String]) -> String {
-  let used = all.map(s => s.to_lower())
+  let used = all.map(s => @core.name_key(s))
   let mut n = all.length() + 1
   while used.contains("sheet\{n}") {
     n += 1
