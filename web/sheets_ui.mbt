@@ -140,20 +140,15 @@ fn show_tabs(app : App) -> Unit {
 }
 
 ///|
-/// /api/book のシートの一覧を読み、タブの並び（見えるシート）と全部のシートの名前を入れ直す。
-fn take_sheet_list(app : App, j : Json) -> Unit {
+/// /api/book のシートの一覧 sheets で、タブの並び（見えるシート）と全部のシートの名前を入れ直す。
+fn take_sheet_list(app : App, sheets : Array[@view.BookSheet]) -> Unit {
   app.tabs.names.clear()
   app.tabs.all_sheets.clear()
-  match field(j, "sheets") {
-    Some(Array(list)) =>
-      for s in list {
-        let name = str(field(s, "name")).unwrap_or("")
-        app.tabs.all_sheets.push(name)
-        if !(field(s, "hidden") is Some(True)) {
-          app.tabs.names.push(name)
-        }
-      }
-    _ => ()
+  for s in sheets {
+    app.tabs.all_sheets.push(s.name)
+    if !s.hidden {
+      app.tabs.names.push(s.name)
+    }
   }
 }
 
@@ -162,8 +157,14 @@ fn take_sheet_list(app : App, j : Json) -> Unit {
 fn reload_tabs(app : App, after~ : (App) -> Unit = _ => ()) -> Unit {
   fetch_text(@view.Route::Book, [], app.token, fn(status, body) {
     guard status == 200 else { return }
-    let j = @json.parse(body) catch { _ => return }
-    take_sheet_list(app, j)
+    let r = match read_book(body) {
+      Ok(r) => r
+      Err(m) => {
+        app.notify(n => n.refused(m))
+        return
+      }
+    }
+    take_sheet_list(app, r.sheets)
     after(app)
     match app.tabs.open_after_tabs {
       Some(name) if app.tabs.names.search(name) is Some(i) => {

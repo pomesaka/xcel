@@ -340,6 +340,29 @@ pub(all) struct AutoFilterBody {
 pub fn AutoFilterBody::to_json(Self) -> @json.Json
 
 #derive(Eq, @debug.Debug)
+pub(all) struct BookReply {
+  file : String
+  path : String?
+  sheets : Array[BookSheet]
+  circular : @json.Json
+  active : String?
+  version : Int32
+  saved_version : Int32
+  agent_writes : Int32
+  date1904 : Bool
+  today : Int32
+  can_format : Bool
+}
+pub fn BookReply::of_json(@json.Json) -> Result[Self, String]
+pub fn BookReply::to_json(Self) -> @json.Json
+
+#derive(Eq, @debug.Debug)
+pub(all) struct BookSheet {
+  name : String
+  hidden : Bool
+}
+
+#derive(Eq, @debug.Debug)
 pub(all) struct BorderFix {
   left : SideFix?
   right : SideFix?
@@ -1220,6 +1243,23 @@ pub(all) enum RuleUnit {
   Cell
 }
 pub fn RuleUnit::name(Self) -> String
+
+#derive(Eq, @debug.Debug)
+pub(all) struct SaveReply {
+  saved : String
+  version : Int32
+  full_calc_on_load : Bool
+}
+pub fn SaveReply::of_json(@json.Json) -> Result[Self, String]
+pub fn SaveReply::to_json(Self) -> @json.Json
+
+#derive(Eq, @debug.Debug)
+pub(all) struct SavedEvent {
+  version : Int32
+  saved_version : Int32
+}
+pub fn SavedEvent::of_json(@json.Json) -> Result[Self, String]
+pub fn SavedEvent::to_json(Self) -> @json.Json
 
 #derive(Eq, @debug.Debug)
 pub(all) struct SetBody {

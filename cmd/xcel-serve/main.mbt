@@ -160,7 +160,8 @@ async fn main {
       }
     }
     match route {
-      Book => send_json(conn, 200, book_reply(state, edits).stringify())
+      Book =>
+        send_json(conn, 200, book_reply(state, edits).to_json().stringify())
       Cell =>
         match
           (
@@ -242,11 +243,11 @@ async fn main {
         // xlsx を書けたら（後でコメントのファイルに失敗して 500 でも）、開いている画面の「保存していない」の印を消す。
         // CLI の xcel save も画面の保存もここを通る
         if edits.version.saved != before {
-          let saved : Json = {
-            "version": Json::number(edits.version.now.to_double()),
-            "saved_version": Json::number(edits.version.saved.to_double()),
+          let saved : @view.SavedEvent = {
+            version: edits.version.now,
+            saved_version: edits.version.saved,
           }
-          state.broadcast(@view.SseEvent::Saved.frame(saved))
+          state.broadcast(@view.SseEvent::Saved.frame(saved.to_json()))
         }
         send_json(conn, status, j.stringify())
       }
