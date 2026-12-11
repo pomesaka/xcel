@@ -27,7 +27,7 @@ mise を有効にしていないシェルでは、`mise exec -- moon …`の形�
 
 | パッケージ | 持つもの |
 |---|---|
-| `cmd/xcel` | CLI。引数の解釈、ファイルの読み書き、JSONの出力。`set`、`move`、`sort`、`fix`、`changes`、`save`、`comments`、`reply`、`resolve`は動いている`xcel-serve`を通す。読むコマンド（`sheets`、`read`、`table`、`cf`、`validations`、`find`、`check`）は、そのブックを開いた`xcel-serve`があれば`POST /api/read`で聞き、無ければファイルを読む（`remote.mbt`の`run_read`）。`xcel channel`はClaude CodeのチャネルのMCP stdioのサーバー（xwbと同じく届けるだけで、道具を持たない。返事は`xcel reply`と`xcel resolve`で書く）。動いている`xcel-serve`の全部につなぎ、2秒ごとに見直す。native |
+| `cmd/xcel` | CLI。引数の解釈、ファイルの読み書き、JSONの出力。`set`、`move`、`sort`、`fix`、`changes`、`save`、`comments`、`reply`、`resolve`は動いている`xcel-serve`を通す。`new`はまだ無いファイルに空のブックを作り、サーバーを通さない。読むコマンド（`sheets`、`read`、`table`、`cf`、`validations`、`find`、`check`）は、そのブックを開いた`xcel-serve`があれば`POST /api/read`で聞き、無ければファイルを読む（`remote.mbt`の`run_read`）。`xcel channel`はClaude CodeのチャネルのMCP stdioのサーバー（xwbと同じく届けるだけで、道具を持たない。返事は`xcel reply`と`xcel resolve`で書く）。動いている`xcel-serve`の全部につなぎ、2秒ごとに見直す。native |
 | `cmd/xcel-serve` | ローカルのHTTPサーバー。`xcel-serve <book.xlsx>`でブックを開いて再計算し、画面のjs、シートの形、64行×32列の塊ごとのセル、SSEの変更の口を出す。書き込みの口（`POST /api/set`、書式の`/api/format`、行と列の口、行の高さと列の幅の口、結合の`/api/merge`と`/api/unmerge`、入力規則と条件付き書式の規則の`/api/validations`と`/api/cf`、シートの`/api/sheets/*`）を持ち、版と人の変更の記録、最後に保存した版（`saved_version`。保存が通ると`event: saved`を流す）を持つ。書式の口は`format.mbt`、大きさの口は`size.mbt`、行と列の隠れの口（`/api/rows/hidden`、`/api/cols/hidden`）は`hidden.mbt`、オートフィルターの口（`POST /api/autofilter`）は`filter.mbt`、結合の口は`merge.mbt`、範囲の移動の口（`POST /api/move`）は`moves.mbt`、並べ替えの口（`POST /api/sort`）は`sort.mbt`、check の提案を直す口（`POST /api/fix`。値と書式を 1 つの版で当てる）は`fix.mbt`、検索の口（`GET /api/find`）は`find.mbt`、読むコマンドの口（`POST /api/read`）は`read.mbt`、規則の口は`rules.mbt`、シートの口は`sheets.mbt`。書き込みの口の形は`(String) -> Result[Outcome, Refused]`で、本文は`admit_body`で受ける（JSON と本文の形を読み、`Edits::admit`で base を確かめて`Fresh`を返す。`Version::admit`を呼ぶのは`Edits::admit`だけ）。断りの文と`Refused`は`refused.mbt`。コメントの口とチャネルの届け先は`comments.mbt`。人とエージェントの変更の記録は`changelog.mbt`の`ChangeLog`で、`Edits`が`human`（`GET /api/changes`）と`agent`（`GET /api/agent-changes`、`POST /api/agent-changes/clear`は画面の「一覧を空にする」）を持つ。`--demo`は手で組み立てたブック。native |
 | `cmd/xcel-serve/version` | サーバーのブックの版と最後に保存した版（`Version`）。欄は外から書けず、版を上げるのは`Version::bump`だけ。bump は、書き手が読んだ版（base）を確かめた証（`Fresh`。`Version::admit`だけが作る）を受け、上げた証（`Bumped`）を返す。native と js（止まるテストを js で確かめる） |
 | `cmd/local` | CLIとサーバーが同じに決める手元の決め（ポート、`~/.cache/xcel/token`の置き場、ブックの絶対パスの比べ方、動いている`xcel-serve`の記録。記録は`~/.cache/xcel/servers/<ポート>`にPIDを書き、生きているかは`process.c`のCスタブで見る）。native |
@@ -76,7 +76,7 @@ zipとdeflateは、標準ライブラリの`moonbitlang/core/archive/zip`（実�
 コードを書き始める前に決めたこと。理由は[docs/requirements.md](docs/requirements.md)にある。
 
 - **データの形と操作の置き場を1つのモジュールにする**。サーバー、CLI、ブラウザが同じMoonBitのコードを通す。数式の評価もここに置く
-- **書き込みはサーバーの1点を通す**。CLIも画面も、直接ファイルに書かない
+- **開いているブックへの書き込みはサーバーの1点を通す**。CLIも画面も、直接ファイルに書かない。例外は、まだ無いファイルを作る`xcel new`と、往復を確かめる`xcel resave`の書く先だけで、どちらも排他の作成1回で書く（理由はrequirementsにある）
 - **xlsxの解釈しない部品は、読んだバイト列のまま書き戻す**。解釈する部品を増やすときは、何も変えずに保存したファイルが元と同じに見えることを、テストのブックで確かめる
 - **機能を足すときは、検査とエージェント向けの文書も同じ変更で直す**。エージェントが間違えそうな使い方（指す先が無い、矛盾する指定）を挙げ、読み込みで断るか検査に足す
 
