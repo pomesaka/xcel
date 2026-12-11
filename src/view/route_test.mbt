@@ -48,6 +48,7 @@ fn spelled(r : @view.Route) -> String {
     Sheets(AddSheet) => "Post /api/sheets/add"
     Sheets(RenameSheet) => "Post /api/sheets/rename"
     Sheets(DeleteSheet) => "Post /api/sheets/delete"
+    Sheets(MoveSheet) => "Post /api/sheets/move"
     Merge(Merge) => "Post /api/merge"
     Merge(Unmerge) => "Post /api/unmerge"
     Rules(Validation) => "Post /api/validations"
@@ -76,7 +77,7 @@ fn spelled(r : @view.Route) -> String {
 
 ///|
 /// spelled の腕の数。
-let spelled_arms = 49
+let spelled_arms = 50
 
 ///|
 test "Route::path と verb は、これまでの口の綴りを変えず、routes はどの口も持つ" {

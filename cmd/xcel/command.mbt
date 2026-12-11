@@ -236,6 +236,12 @@ let commands : Array[CommandSpec] = [
     kind: ThroughServer,
   },
   {
+    name: "move-sheet",
+    usage: "xcel move-sheet <book> <シート> <位置>",
+    summary: "動いている xcel-serve を通して、シートを並びの位置（1 から数えた、xcel sheets の並びの番号。隠したシートも数える）へ移す",
+    kind: ThroughServer,
+  },
+  {
     name: "merge",
     usage: "xcel merge <book> [--sheet S] <範囲>",
     summary: "動いている xcel-serve を通して、範囲を結合する。左上のほかのセルに値か式があれば断る",

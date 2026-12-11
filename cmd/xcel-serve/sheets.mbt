@@ -1,9 +1,11 @@
 ///|
-/// POST /api/sheets/add、/api/sheets/rename、/api/sheets/delete。本文の形は @view.parse_sheet_body。
+/// POST /api/sheets/add、/api/sheets/rename、/api/sheets/delete、/api/sheets/move。本文の形は @view.parse_sheet_body。
 /// 変えたら Outcome::Changed を返し、event: sheets で流す。
 /// 返事の形は @view.SheetReply（comments_removed は消したシートにあった解決済みのコメントの id）。
 /// 編集は Calc::apply で当て、計算した値と循環の印は名前の変更に合わせて残す。計算し直すのは、削除で #REF! になった式と、
-/// 消したシートを読んでいた式（3D 参照と名前の定義を通すものも）と、その下流だけ。名前の変更と追加は計算しない。
+/// 消したシートを読んでいた式（3D 参照と名前の定義を通すものも）と、その下流だけ。並べ替えでは、並びの変わる 3D 参照の式と、
+/// SHEET と SHEETS の式と、その下流だけ。名前の変更と追加は計算しない。並べ替えは版を上げるが、セルの番地を変えないので
+/// 番地の並びの版（Edits の layout）を変えない。
 /// INDIRECT のように文字でシートを指す式を計算し直さないことは、src/calc/edits.mbt の Recalc の FIXME にある。
 /// 保存で書き戻せない編集（書き換えない部品が指す、消すシートに図などがある）と、未解決のコメントのあるシートの
 /// 削除は、モデルに当てる前に断る（当てると戻せないため）。名前を変えたシートのコメントは新しい名前に付け替える。
@@ -18,7 +20,10 @@ fn handle_sheet(
   let (req, fresh) = match
     admit_body(edits, body, parse, r => {
       match r {
-        Add(base~, ..) | Rename(base~, ..) | Delete(base~, ..) => base
+        Add(base~, ..)
+        | Rename(base~, ..)
+        | Delete(base~, ..)
+        | Move(base~, ..) => base
       }
     }) {
     Ok(p) => p
@@ -55,9 +60,21 @@ fn apply_sheet(
         Ok(name) => Delete(name~)
         Err(r) => return Err(r)
       }
+    // 元の位置は今の並びで決める（base を確かめた後なので、本文を書いた側が見た並びと同じ）
+    Move(sheet~, to~, ..) =>
+      match canonical(sheet) {
+        Ok(name) => {
+          let from = book.sheets().search_by(s => s.name() == name).unwrap()
+          Move(name~, from~, to~)
+        }
+        Err(r) => return Err(r)
+      }
   }
   if edit is Rename(from~, to~) && from == to {
-    return Ok(Unchanged(unchanged_reply(edits, book, from)))
+    return Ok(Unchanged(unchanged_reply(edits, book, edit)))
+  }
+  if edit is Move(from~, to~, ..) && from == to {
+    return Ok(Unchanged(unchanged_reply(edits, book, edit)))
   }
   if edit is Delete(name~) && comments.open_on_sheet(name) {
     return Err(
@@ -71,8 +88,10 @@ fn apply_sheet(
     Ok(w) => w
     Err(r) => return Err(r)
   }
-  let changed = match apply_edit(state, Do(writable)) {
-    Ok((report, _)) => report.changed.length()
+  let (changed, undoable) = match apply_edit(state, Do(writable)) {
+    // 並べ替えは、綴りを書き換えなければ逆の並べ替えで元に戻る（書き換えた 3D 参照の端は、並べ戻しても戻らない）
+    Ok((report, done)) =>
+      (report.changed.length(), edit is Move(..) && !done.report.rewrote)
     Err(r) => return Err(r)
   }
   for log in edits.both_logs() {
@@ -82,28 +101,42 @@ fn apply_sheet(
   let removed = comments.edit_sheet(edit)
   let bumped = edits.version.bump(fresh)
   let version = bumped.version
-  edits.shifted(version, Shifting::of(Sheet(edit), restoring=false))
+  // 並べ替えはセルの番地を変えないので、番地の並びの版を変えない（画面の行と列の元に戻すの歩も送れるまま）
+  if !(edit is Move(..)) {
+    edits.shifted(version, Shifting::of(Sheet(edit), restoring=false))
+  }
   let reply : @view.SheetReply = {
     version,
     edit,
     sheets: book.sheets().map(s => s.name()),
     changed,
     comments_removed: removed,
-    layout: Some(edits.layout),
+    // 並べ替えは番地をずらさないので、番地の並びを載せない（@view.Change::shifts_addresses）
+    layout: if edit is Move(..) {
+      None
+    } else {
+      Some(edits.layout)
+    },
+    undoable,
   }
   Ok(Changed(bumped, Sheets(reply)))
 }
 
 ///|
-/// 同じ綴りへの名前の変更の返事。版を上げず、流さない。
-fn unchanged_reply(edits : Edits, book : @core.Workbook, name : String) -> Json {
+/// 同じ綴りへの名前の変更と、同じ位置への並べ替えの返事。版を上げず、流さない。
+fn unchanged_reply(
+  edits : Edits,
+  book : @core.Workbook,
+  edit : @core.SheetEdit,
+) -> Json {
   @view.SheetReply::{
     version: edits.version.now,
-    edit: Rename(from=name, to=name),
+    edit,
     sheets: book.sheets().map(s => s.name()),
     changed: 0,
     comments_removed: [],
     layout: None,
+    undoable: false,
   }.to_json()
 }
 
@@ -114,7 +147,8 @@ fn rename_pending(
   edit : @core.SheetEdit,
 ) -> Unit {
   let (from, to) = match edit {
-    Add(..) => return
+    // 並べ替えは名前を変えないので、記録のセルは同じまま
+    Add(..) | Move(..) => return
     Rename(from~, to~) => (from, Some(to))
     Delete(name~) => (name, None)
   }
@@ -138,7 +172,7 @@ fn rename_pending(
 /// cells の before の式は、rename_pending の before と同じく書き換えない（人かエージェントが見た、そのときの綴り）。
 fn rename_removed(removed : Array[Removal], edit : @core.SheetEdit) -> Unit {
   let (from, to) = match edit {
-    Add(..) => return
+    Add(..) | Move(..) => return
     Rename(from~, to~) => (from, Some(to))
     Delete(name~) => (name, None)
   }
@@ -170,6 +204,15 @@ fn sheet_edit_refusal(m : @core.ModelError) -> Refused? {
       Some(refused(409, "同じ名前のシートがある: \{n}"))
     LastVisibleSheet(n) =>
       Some(refused(409, "\{n} を消すと見えるシートが無くなる"))
+    SheetPositionOutOfRange(at) =>
+      Some(
+        refused(
+          400,
+          "移す先の位置 \{at} がシートの並びの外（0 からシートの数 - 1 まで）",
+        ),
+      )
+    // サーバーは今の並びで元の位置を決めるので出ない（出たらサーバーの誤りで 500）
+    StaleSheetPosition(_, _) => None
     UnreadableFormula(at, f) =>
       Some(
         refused(

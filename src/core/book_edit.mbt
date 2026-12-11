@@ -60,6 +60,9 @@ pub(all) struct EditReport {
   /// WHY セルごとに並べない: 書式だけのセルも含めると実際のブックで 84 万件になり、下流を探すのに 200ms かかった
   changed : Array[(String, Range)]
   names : NamesChange
+  /// 式、規則の式、名前の定義の式のどれかの綴りを書き換えたか。シートの並べ替えは、書き換えたなら逆の並べ替えで元に戻らない
+  /// （3D 参照の端を替えた綴りは、並べ戻しても替えたまま）
+  rewrote : Bool
 }
 
 ///|
@@ -200,6 +203,8 @@ priv enum SheetListChange {
   Rename(Int32, String)
   /// 位置のシートを消す
   Remove(Int32)
+  /// 位置 from のシートを to へ移す
+  Move(Int32, Int32)
 }
 
 ///|
@@ -265,6 +270,11 @@ fn Workbook::commit(self : Workbook, plan : EditPlan) -> EditReport {
   for k, s in self.sheets {
     s.commit_change(plan.sheets[k])
   }
+  let rewrote = plan.sheets.iter().any(c => !(c is Untouched)) ||
+    (
+      plan.names is Some(after) &&
+      after.map(n => n.formula) != self.defined_names.map(n => n.formula)
+    )
   let names = match plan.names {
     Some(after) if after != self.defined_names => {
       let before = self.defined_names.copy()
@@ -279,6 +289,10 @@ fn Workbook::commit(self : Workbook, plan : EditPlan) -> EditReport {
     Add(name) => self.sheets.push(Sheet::new(name))
     Rename(i, name) => self.sheets[i].name = name
     Remove(i) => self.sheets.remove(i) |> ignore
+    Move(from, to) => {
+      let s = self.sheets.remove(from)
+      self.sheets.insert(to, s)
+    }
   }
   self.history.push(plan.edit)
   {
@@ -287,6 +301,7 @@ fn Workbook::commit(self : Workbook, plan : EditPlan) -> EditReport {
     moved: plan.moved,
     changed: plan.changed,
     names,
+    rewrote,
   }
 }
 
@@ -301,7 +316,15 @@ fn Workbook::apply(
 ) -> Result[EditReport, ModelError] {
   match self.plan(edit, rw, reach) {
     Err(e) => Err(e)
-    Ok(Noop) => Ok({ edit, formulas: [], moved: [], changed: [], names: Same, })
+    Ok(Noop) =>
+      Ok({
+        edit,
+        formulas: [],
+        moved: [],
+        changed: [],
+        names: Same,
+        rewrote: false,
+      })
     Ok(Apply(plan)) => Ok(self.commit(plan))
   }
 }
@@ -394,6 +417,7 @@ pub fn BookEdit::inverse(self : BookEdit) -> BookEdit? {
     Sheet(Add(name~)) => Some(Sheet(Delete(name~)))
     Sheet(Rename(from~, to~)) => Some(Sheet(Rename(from=to, to=from)))
     Sheet(Delete(..)) => None
+    Sheet(Move(name~, from~, to~)) => Some(Sheet(Move(name~, from=to, to=from)))
     Move(mv) => Some(Move(mv.reverse()))
     Sort(order) => Some(Sort(order.inverse()))
   }

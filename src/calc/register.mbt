@@ -157,6 +157,7 @@ fn Calc::register(self : Calc, key : CellKey, formula : @core.Formula) -> Unit {
   let mut excel_volatile = false
   let mut has_dynamic = false
   let mut reads_rows = false
+  let mut reads_sheet_order = false
   let missing : Missing = { functions: [], names: [], }
   let add = (to : Array[String], m : String) => {
     if !to.contains(m) {
@@ -173,6 +174,7 @@ fn Calc::register(self : Calc, key : CellKey, formula : @core.Formula) -> Unit {
       is_volatile = is_volatile || e.is_volatile()
       excel_volatile = excel_volatile || e.is_excel_volatile()
       reads_rows = reads_rows || e.reads_row_visibility()
+      reads_sheet_order = reads_sheet_order || e.reads_sheet_order()
       has_dynamic = has_dynamic || e.has_dynamic_refs()
     },
     (name, called, found) => {
@@ -223,6 +225,7 @@ fn Calc::register(self : Calc, key : CellKey, formula : @core.Formula) -> Unit {
     is_volatile,
     excel_volatile,
     reads_rows,
+    reads_sheet_order,
     precedents,
     value_reads,
     dynamic,

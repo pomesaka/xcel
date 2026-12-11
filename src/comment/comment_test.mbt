@@ -430,7 +430,7 @@ test "edit_sheet: 名前の変更でコメントの今のシートを付け替�
     let _ = cs.edit_sheet(Rename(from="タスク", to="Task"))
     let (edit, removed, left) = c
     let edit : @core.SheetEdit = match edit {
-      Add(..) | Delete(..) => edit
+      Add(..) | Delete(..) | Move(..) => edit
       Rename(to~, ..) => Rename(from="task", to~)
     }
     let left = left.map(p => {

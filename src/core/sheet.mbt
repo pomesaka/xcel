@@ -30,6 +30,10 @@ pub(all) enum ModelError {
   UnreadableFormula(String, String)
   /// 消すと見えるシートが無くなる（最後の 1 枚か、ほかが全部隠れている）。消そうとしたシートの名前
   LastVisibleSheet(String)
+  /// シートを移す編集の元の位置が、今のシートの位置と違う（見た後にほかの編集で並びが変わった）。(シートの名前, 編集の元の位置)
+  StaleSheetPosition(String, Int32)
+  /// シートを移す先の位置が、並びの外（0 から シートの数 - 1 まで）
+  SheetPositionOutOfRange(Int32)
   /// 入力規則の範囲が、ほかの入力規則と重なる（Excel は 1 つのセルに 1 つの規則しか許さない）。(足そうとした範囲, 重なった範囲)
   OverlappingValidation(Range, Range)
   /// 指した規則が無い。入力規則なら index、条件付き書式なら priority を文字にしたもの

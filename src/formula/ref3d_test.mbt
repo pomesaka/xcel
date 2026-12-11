@@ -133,3 +133,37 @@ test "sheet_edit_rewrite: 3D 参照の端の名前を変え、消した端を内
     )
   }
 }
+
+///|
+test "sheet_edit_rewrite: 並べ替えは、3D 参照の端をもう一方の端の向こうへ動かしたときだけ端を隣のシートに替える" {
+  let sheets = ["Sheet1", "Sheet2", "Sheet3", "Sheet4", "Sheet5", "Sheet6"]
+  // (式, 移すシート, 移した後の位置, 結果)。例は Microsoft の 3-D 参照の文書の Move an endpoint の節
+  let cases : Array[(String, String, Int32, String)] = [
+    // 端の順を入れ替えない並べ替えは、綴りを変えない（間の範囲は今の並びで決まる）
+    ("SUM(Sheet2:Sheet6!A1)", "Sheet4", 0, "SUM(Sheet2:Sheet6!A1)"),
+    ("SUM(Sheet2:Sheet6!A1)", "Sheet1", 3, "SUM(Sheet2:Sheet6!A1)"),
+    ("SUM(Sheet2:Sheet6!A1)", "Sheet2", 0, "SUM(Sheet2:Sheet6!A1)"),
+    ("SUM(Sheet2:Sheet6!A1)", "Sheet2", 4, "SUM(Sheet2:Sheet6!A1)"),
+    ("SUM(Sheet2:Sheet6!A1)", "Sheet6", 2, "SUM(Sheet2:Sheet6!A1)"),
+    ("SUM(Sheet2:Sheet6!A1)", "Sheet6", 1, "SUM(Sheet2:Sheet5!A1)"),
+    // 文書の例: Sheet2 を Sheet6 の後へ動かすと Sheet3:Sheet6、Sheet6 を Sheet2 の前へ動かすと Sheet2:Sheet5
+    ("SUM(Sheet2:Sheet6!A1)", "Sheet2", 5, "SUM(Sheet3:Sheet6!A1)"),
+    ("SUM(Sheet2:Sheet6!A1)", "Sheet6", 0, "SUM(Sheet2:Sheet5!A1)"),
+    ("SUM(sheet2:Sheet6!A1)", "SHEET2", 5, "SUM(Sheet3:Sheet6!A1)"),
+    // 隣り合う 2 枚の端を入れ替えると 1 枚のふつうの参照（文書に無い。未確認）
+    ("SUM(Sheet2:Sheet3!A1)", "Sheet2", 2, "SUM(Sheet3!A1)"),
+    // 3D 参照の無い式は変えない
+    ("Sheet2!A1+1", "Sheet2", 5, "Sheet2!A1+1"),
+  ]
+  for c in cases {
+    let (text, name, to, want) = c
+    let from = sheets.search_by(s => s.to_lower() == name.to_lower()).unwrap()
+    assert_eq(
+      @formula.sheet_edit_rewrite(Move(name~, from~, to~), sheets~)(
+        text, "Sheet1", 0, 0,
+      ),
+      Some(want),
+      msg="\{text} \{name}->\{to}",
+    )
+  }
+}

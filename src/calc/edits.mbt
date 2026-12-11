@@ -260,6 +260,11 @@ fn Calc::canonical_edit(
         Some(name) => Ok(Sheet(Delete(name~)))
         None => Err(NoSheet(name))
       }
+    Sheet(Move(name~, from~, to~)) =>
+      match self.canonical(name) {
+        Some(name) => Ok(Sheet(Move(name~, from~, to~)))
+        None => Err(NoSheet(name))
+      }
     Sheet(Add(..)) => Ok(edit)
   }
 }
@@ -370,6 +375,25 @@ fn Calc::before(self : Calc, edit : @core.BookEdit) -> Before {
     Sheet(Delete(name~)) => {
       recalc = IfSeeds
       for k in self.sheet_readers(name) {
+        readers.add(k)
+      }
+    }
+    // 並びの位置で値の変わる式。元と先の位置の間（両端を含む）のシートを読む式は、3D 参照の並びが変わりうる
+    // （3D 参照で並びが変わる式は、必ず端か間のシートを読む）。SHEET と SHEETS は参照を読まずに位置を返すことがあるので、
+    // 呼ぶ式を全部拾う。依存は編集の後の並びで作り直す
+    Sheet(Move(from~, to~, ..)) => {
+      recalc = IfSeeds
+      let names = self.book.sheets().map(s => s.name())
+      let lo = @cmp.minimum(from, to)
+      let hi = @cmp.maximum(from, to)
+      // 範囲の外の位置は、この後の Workbook::plan が断る（ここでは読める位置だけを拾う）
+      for i = lo; i <= hi; i = i + 1 {
+        guard names.get(i) is Some(name) else { continue }
+        for k in self.sheet_readers(name) {
+          readers.add(k)
+        }
+      }
+      for k in self.sheet_order_readers() {
         readers.add(k)
       }
     }

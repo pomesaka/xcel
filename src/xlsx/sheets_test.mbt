@@ -506,3 +506,110 @@ test "記録の無いシートの追加（編集を通さずに足したシー�
     Err(e) => assert_true("\{e}".contains("sheets"), msg="\{e}")
   }
 }
+
+///|
+/// 位置で指す属性を持つ 2 枚のブック（S、T）。a は S だけ、b は T だけの名前。activeTab と firstSheet は T（1）。
+fn move_parts() -> Array[(String, String)] {
+  @testbook.with_part(
+    cols_parts(),
+    "xl/workbook.xml",
+    Some(
+      @testbook.workbook_xml(
+        "<bookViews><workbookView firstSheet=\"1\" activeTab=\"1\"/></bookViews>" +
+        "<sheets><sheet name=\"S\" sheetId=\"1\" r:id=\"rId1\"/><sheet name=\"T\" sheetId=\"2\" r:id=\"rId2\"/></sheets>" +
+        "<definedNames><definedName name=\"a\" localSheetId=\"0\">S!$A$1</definedName>" +
+        "<definedName name=\"b\" localSheetId=\"1\">T!$A$1</definedName></definedNames>",
+      ),
+    ),
+  )
+}
+
+///|
+test "シートを並べ替えて保存すると、<sheet> を今の並びで書き、localSheetId、activeTab、firstSheet を同じシートに付け替える" {
+  // (名前, 編集, workbook.xml にあるはずの文字の並び（この順に現れる）)
+  let cases : Array[(String, Array[@core.SheetEdit], Array[String])] = [
+    (
+      "T を先頭へ",
+      [Move(name="T", from=1, to=0)],
+      [
+        "firstSheet=\"0\" activeTab=\"0\"", "<sheet name=\"T\" sheetId=\"2\" r:id=\"rId2\"/><sheet name=\"S\" sheetId=\"1\" r:id=\"rId1\"/>",
+        "<definedName name=\"a\" localSheetId=\"1\">S!$A$1</definedName>", "<definedName name=\"b\" localSheetId=\"0\">T!$A$1</definedName>",
+      ],
+    ),
+    (
+      "足したシートを先頭へ",
+      [Add(name="N"), Move(name="N", from=2, to=0)],
+      [
+        "firstSheet=\"2\" activeTab=\"2\"", "<sheet name=\"N\"", "<sheet name=\"S\" sheetId=\"1\" r:id=\"rId1\"/><sheet name=\"T\" sheetId=\"2\" r:id=\"rId2\"/>",
+        "<definedName name=\"a\" localSheetId=\"1\">", "<definedName name=\"b\" localSheetId=\"2\">",
+      ],
+    ),
+    (
+      "並べ替えた後に名前を変えて消す",
+      [Move(name="T", from=1, to=0), Rename(from="T", to="R"), Delete(name="S")],
+      [
+        "activeTab=\"0\"", "<sheet name=\"R\" sheetId=\"2\" r:id=\"rId2\"/></sheets>",
+        "<definedName name=\"b\" localSheetId=\"0\">R!$A$1</definedName>",
+      ],
+    ),
+  ]
+  for c in cases {
+    let (what, edits, wants) = c
+    let book = @xlsx.Book::open(@testbook.build(move_parts()))
+    for e in edits {
+      sheet_edit(book, e)
+    }
+    let out = book.save()
+    let wb = workbook_xml(out)
+    let mut at = 0
+    for t in wants {
+      guard wb.find(t) is Some(i) else {
+        fail("\{what}: \{t} が無い: \{wb}")
+      }
+      assert_true(i >= at, msg="\{what}: \{t} の順: \{wb}")
+      at = i
+    }
+    let reopened = @xlsx.Book::open(out).workbook
+    assert_eq(
+      reopened.sheets().map(s => s.name()),
+      book.workbook.sheets().map(s => s.name()),
+      msg=what,
+    )
+    assert_eq(
+      reopened.defined_names().map(n => (n.name, n.local_sheet)),
+      book.workbook.defined_names().map(n => (n.name, n.local_sheet)),
+      msg=what,
+    )
+  }
+}
+
+///|
+test "シートを並べ替えて元の並びに戻すと、元と同じバイト列" {
+  let orig = @testbook.build(move_parts())
+  let book = @xlsx.Book::open(orig)
+  sheet_edit(book, Move(name="T", from=1, to=0))
+  sheet_edit(book, Move(name="T", from=0, to=1))
+  assert_eq(book.save(), orig)
+}
+
+///|
+test "3D 参照の端をもう一方の端の向こうへ並べ替えて保存すると、式の端を書き換える" {
+  let parts = @testbook.with_part(
+    cols_parts(),
+    "xl/workbook.xml",
+    Some(
+      @testbook.workbook_xml(
+        "<sheets><sheet name=\"S\" sheetId=\"1\" r:id=\"rId1\"/><sheet name=\"T\" sheetId=\"2\" r:id=\"rId2\"/></sheets>" +
+        "<definedNames><definedName name=\"cube\">S:T!$A$1</definedName></definedNames>",
+      ),
+    ),
+  )
+  let book = @xlsx.Book::open(@testbook.build(parts))
+  sheet_edit(book, Move(name="S", from=0, to=1))
+  let wb = workbook_xml(book.save())
+  // 隣り合う 2 枚の端を入れ替えると 1 枚のふつうの参照（未確認）
+  assert_true(
+    wb.contains("<definedName name=\"cube\">T!$A$1</definedName>"),
+    msg=wb,
+  )
+}

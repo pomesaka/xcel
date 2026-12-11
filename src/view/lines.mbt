@@ -276,6 +276,8 @@ pub fn line_edit_refusal(e : @core.ModelError) -> String? {
     | EmptyRanges
     | NoSheet(_)
     | LastVisibleSheet(_)
+    | StaleSheetPosition(_, _)
+    | SheetPositionOutOfRange(_)
     | OverlappingValidation(_, _)
     | NoRule(_) => None
   }

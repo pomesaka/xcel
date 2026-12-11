@@ -55,7 +55,7 @@ pub fn Change::to_json(self : Change) -> Json {
 }
 
 ///|
-/// 種類 kind の event の data（返事と同じ形）を読む。番地のずれる編集（ChangeKind::shifts_addresses）の event は、版を上げた
+/// 種類 kind の event の data（返事と同じ形）を読む。番地のずれる編集（Change::shifts_addresses）の event は、版を上げた
 /// ときだけ流れて same_rows を必ず持つので、無ければ Err にする。
 pub fn Change::of_json(kind : ChangeKind, j : Json) -> Result[Change, String] {
   let read = match kind {
@@ -73,7 +73,7 @@ pub fn Change::of_json(kind : ChangeKind, j : Json) -> Result[Change, String] {
     Fix => FixReply::of_json(j).map(r => Change::Fix(r))
   }
   match read {
-    Ok(c) if kind.shifts_addresses() && c.layout() is None =>
+    Ok(c) if c.shifts_addresses() && c.layout() is None =>
       Err("same_rows が無い")
     _ => read
   }
@@ -99,7 +99,17 @@ pub fn Change::version(self : Change) -> Int32 {
 }
 
 ///|
-/// 番地のずれる編集（ChangeKind::shifts_addresses）の後の番地の並び。ほかの種類と、版を上げなかった返事は None。
+/// 番地のずれる編集か。種類で決まる（ChangeKind::shifts_addresses）が、シートの並べ替えはシートの event でもセルの番地を
+/// 変えないので外す（same_rows を持たず、画面は元に戻すの歩をそのまま送れる）。
+pub fn Change::shifts_addresses(self : Change) -> Bool {
+  match self {
+    Sheets({ edit: Move(..), .. }) => false
+    c => c.kind().shifts_addresses()
+  }
+}
+
+///|
+/// 番地のずれる編集（Change::shifts_addresses）の後の番地の並び。ほかの種類と、版を上げなかった返事は None。
 pub fn Change::layout(self : Change) -> RowsLayout? {
   match self {
     Lines(r) => Some(r.layout)

@@ -478,6 +478,7 @@ pub(all) enum Change {
 pub fn Change::kind(Self) -> ChangeKind
 pub fn Change::layout(Self) -> RowsLayout?
 pub fn Change::of_json(ChangeKind, @json.Json) -> Result[Self, String]
+pub fn Change::shifts_addresses(Self) -> Bool
 pub fn Change::to_json(Self) -> @json.Json
 pub fn Change::version(Self) -> Int32
 
@@ -1248,6 +1249,7 @@ pub(all) enum SheetBody {
   Add(name~ : String, base~ : Int32?)
   Rename(sheet~ : String, name~ : String, base~ : Int32?)
   Delete(sheet~ : String, base~ : Int32?)
+  Move(sheet~ : String, to~ : Int32, base~ : Int32?)
 }
 pub fn SheetBody::to_json(Self) -> @json.Json
 
@@ -1263,6 +1265,7 @@ pub(all) enum SheetOp {
   AddSheet
   RenameSheet
   DeleteSheet
+  MoveSheet
 }
 
 #derive(Eq, @debug.Debug)
@@ -1273,6 +1276,7 @@ pub(all) struct SheetReply {
   changed : Int32
   comments_removed : Array[String]
   layout : RowsLayout?
+  undoable : Bool
 }
 pub fn SheetReply::of_json(@json.Json) -> Result[Self, String]
 pub fn SheetReply::to_json(Self) -> @json.Json

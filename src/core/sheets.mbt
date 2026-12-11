@@ -8,6 +8,11 @@ pub(all) enum SheetEdit {
   Rename(from~ : String, to~ : String)
   /// シートを消す。ほかの式でこのシートを指す参照は #REF! にし、このシートだけの名前の定義は消す
   Delete(name~ : String)
+  /// シートを並びの from から to へ移す（どちらも 0 から数えた、隠したシートとグラフのシートを含む全部の並びの位置。
+  /// to は移した後の位置）。from は呼ぶ側が今の位置を入れる（元に戻すの逆の編集を、ブックを見ずに作れるように）。
+  /// 式の綴りは変えない（3D 参照の範囲は、今の並びで両端の間のシートになる）。定義された名前の localSheetId は、
+  /// 同じシートを指すように付け替える（names_after_sheet_move）
+  Move(name~ : String, from~ : Int32, to~ : Int32)
 }
 
 ///|
@@ -43,6 +48,37 @@ pub fn names_after_sheet_delete(
       _ => Some(d)
     }
   })
+}
+
+///|
+/// シートを from から to へ移した後の、定義された名前の並び。localSheetId を、同じシートの新しい位置に付け替える。
+/// xlsx の書き戻しも同じ決まりで当て直す。
+pub fn names_after_sheet_move(
+  names : Array[DefinedName],
+  from : Int32,
+  to : Int32,
+) -> Array[DefinedName] {
+  names.map(d => {
+    match d.local_sheet {
+      Some(k) =>
+        { ..d, local_sheet: Some(sheet_index_after_move(k, from, to)), }
+      None => d
+    }
+  })
+}
+
+///|
+/// シートを from から to へ移した後に、元の位置 k のシートがある位置。
+pub fn sheet_index_after_move(k : Int32, from : Int32, to : Int32) -> Int32 {
+  if k == from {
+    to
+  } else if from < to && k > from && k <= to {
+    k - 1
+  } else if to < from && k >= to && k < from {
+    k + 1
+  } else {
+    k
+  }
 }
 
 ///|
@@ -135,6 +171,30 @@ fn Workbook::plan_sheet_edit(
               sheets,
               Some(names_after_sheet_delete(names, i)),
               Remove(i),
+              self.changes_of(sheets, (_, at) => at),
+            ),
+          )
+      }
+    }
+    Move(name~, from~, to~) => {
+      guard self.find_index(name) is Some(i) else { return Err(NoSheet(name)) }
+      // from は呼ぶ側が見た位置。違えば、見た後にほかの編集で並びが変わったので断る
+      guard i == from else { return Err(StaleSheetPosition(name, from)) }
+      guard to >= 0 && to < self.sheets.length() else {
+        return Err(SheetPositionOutOfRange(to))
+      }
+      if from == to {
+        return Ok(Noop)
+      }
+      // 3D 参照の端を入れ替えたときだけ式が書き換わる（@formula.sheet_edit_rewrite）
+      match self.plan_rewrite_all(rw.stay, None) {
+        Err(e) => Err(e)
+        Ok((names, sheets)) =>
+          Ok(
+            plan(
+              sheets,
+              Some(names_after_sheet_move(names, from, to)),
+              Move(from, to),
               self.changes_of(sheets, (_, at) => at),
             ),
           )

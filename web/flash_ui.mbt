@@ -216,13 +216,15 @@ fn changed_of_event(change : @view.Change, now : String?) -> Changed? {
     Sort(r) => (r.sheet, [r.range], After("を並べ替えた"))
     Rules(r) =>
       (r.sheet, [], After("の条件付き書式か入力規則を変えた"))
-    // シートの足す、名前の変更、消すを分けて書く。シートの名前は文の中に書く
+    // シートの足す、名前の変更、消す、移すを分けて書く。シートの名前は文の中に書く
     Sheets(r) => {
       let (sheet, verb, reachable) = match r.edit {
         Add(name~) => (name, "シート \{name} を足した", true)
         Rename(from~, to~) =>
           (to, "シート \{from} の名前を \{to} に変えた", true)
         Delete(name~) => (name, "シート \{name} を消した", false)
+        // 位置は隠したシートも数えた番号で、タブの並びと違いうるので出さない（タブの並びで見える）
+        Move(name~, ..) => (name, "シート \{name} を移した", true)
       }
       return Some({ sheet, ranges: [], phrase: Named(verb), reachable, })
     }

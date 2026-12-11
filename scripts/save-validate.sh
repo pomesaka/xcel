@@ -179,9 +179,12 @@ case_sheets() {
   x rename-sheet '空白 入り' 'Sp 2'
   x delete-sheet Data
   x set --sheet New A1 '=Calc!A1'
+  x move-sheet New 1                # 足したシートを先頭へ（workbook.xml の <sheet> の並びと activeTab）
 }
 case_sheets_full() {
   x add-sheet C
+  x move-sheet B 1                  # localSheetId の名前の定義を持つシートを先頭へ（localSheetId を付け替える）
+  x move-sheet C 2                  # 足したシートを間へ
   x rename-sheet A Z
   x delete-sheet B                  # localSheetId の名前の定義を持つシート
 }
@@ -367,6 +370,7 @@ if [ "${1:-}" = "--book" ]; then
     x filter --sheet "$s" --clear
     x filter --sheet "$s" '{"range":"XA1:XB5","columns":[{"col":"XA","custom":{"all":false,"conds":[{"op":"equal","value":"2"}]}}]}'
     x add-sheet xcel-check
+    x move-sheet xcel-check 1
     x set --sheet xcel-check A1 '=SEQUENCE(3)'
   }
   # 並べ替え: 日付のセルがいちばん多い列を第 1 の鍵（昇順）、同じ行の範囲で値のいちばん多いほかの列を第 2 の鍵にし、

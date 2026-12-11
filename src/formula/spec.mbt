@@ -134,6 +134,9 @@ priv struct FnSpec {
   varies_by_cell : Bool
   /// 行の見え方（Env の row_visibility）を読む（SUBTOTAL、AGGREGATE）。行を隠すか見せたときに計算し直す式を選ぶのに使う
   reads_row_visibility : Bool
+  /// シートの並びの位置を読む（SHEET、SHEETS）。参照を読まずに位置を返すこと（SHEET()、SHEET("名前")）があるので、
+  /// シートを並べ替えたときに、計算し直す式を選ぶのに使う
+  reads_sheet_order : Bool
   /// 範囲の値を 1 つにまとめる集計の関数（SUM、AVERAGE、COUNT、COUNTA、MIN、MAX、PRODUCT、SUBTOTAL、AGGREGATE）なら、
   /// まとめる値の引数が何番目（0 から）から始まるか。SUBTOTAL は 1 番目、AGGREGATE は 2 番目から（前は集計の種類と
   /// 選び方の番号）。xcel check の omits-adjacent（範囲の隣を入れ忘れた集計）が、どの関数のどの引数を見るかに使う。
@@ -161,6 +164,7 @@ fn spec(
   position_args~ : PositionArgs = NoArgs,
   varies_by_cell~ : Bool = false,
   reads_row_visibility~ : Bool = false,
+  reads_sheet_order~ : Bool = false,
   aggregates_from~ : Int32? = None,
 ) -> FnSpec {
   {
@@ -174,6 +178,7 @@ fn spec(
     position_args,
     varies_by_cell,
     reads_row_visibility,
+    reads_sheet_order,
     aggregates_from,
     body,
   }

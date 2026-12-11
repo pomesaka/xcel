@@ -68,6 +68,7 @@ fn sheets_change(edit : @core.SheetEdit) -> @view.Change {
     changed: 0,
     comments_removed: [],
     layout: Some(sample_layout(5)),
+    undoable: false,
   })
 }
 

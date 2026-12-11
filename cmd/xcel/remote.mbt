@@ -363,6 +363,21 @@ fn parse_command_op(
       guard pos is [path, sheet] else { raise bad() }
       { path, op: SheetEdit(op=DeleteSheet, body=Delete(sheet~, base=None)), }
     }
+    "move-sheet" => {
+      let (pos, _) = parse_flags(rest, [])
+      guard pos is [path, sheet, at] else { raise bad() }
+      // 位置は xcel sheets の並びの番号（1 から）。口の to は 0 から数えるので 1 を引く
+      let n = @string.parse_int(at, radix=10) catch {
+        _ => raise UsageError("not a sheet position (1 or more): " + at)
+      }
+      guard n >= 1 else {
+        raise UsageError("not a sheet position (1 or more): " + at)
+      }
+      {
+        path,
+        op: SheetEdit(op=MoveSheet, body=Move(sheet~, to=n - 1, base=None)),
+      }
+    }
     "move" => {
       let (pos, flags) = parse_flags(rest, ["sheet", "to-sheet"])
       guard pos is [path, r, t] else { raise bad() }

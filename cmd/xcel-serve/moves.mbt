@@ -471,6 +471,8 @@ fn move_refusal(m : @core.ModelError) -> Refused? {
     | SplitsSpill(_, _)
     | SplitsFilter(_, _)
     | LastVisibleSheet(_)
+    | StaleSheetPosition(_, _)
+    | SheetPositionOutOfRange(_)
     | OverlappingValidation(_, _)
     | NoRule(_)
     | InvalidTable(_, _) => None

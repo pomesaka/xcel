@@ -285,6 +285,7 @@ fn step_rows(list : Array[Step]) -> Array[(String, Array[Int32])] {
       Filter(sheet~, ..) => (sheet, [])
       Sort(b) => (b.sheet, [b.range.start.row])
       Lines(l) => (l.sheet, [])
+      SheetMove(sheet~, ..) => (sheet, [])
     }
   })
 }
@@ -411,7 +412,7 @@ test "History::shift_lines: 列の編集は列をずらし、消えた列を書�
 fn written_of(s : Step) -> Array[@view.Written] {
   match s {
     Write(w) => w.written
-    Format(..) | Move(_) | Filter(..) | Sort(_) | Lines(_) => []
+    Format(..) | Move(_) | Filter(..) | Sort(_) | Lines(_) | SheetMove(..) => []
   }
 }
 
@@ -477,7 +478,7 @@ test "History::shift_lines: 書式の 1 歩も番地をずらし、消えた行�
 fn sheet_of(s : Step) -> String {
   match s {
     Write(w) => w.sheet
-    Format(sheet~, ..) | Filter(sheet~, ..) => sheet
+    Format(sheet~, ..) | Filter(sheet~, ..) | SheetMove(sheet~, ..) => sheet
     Move(b) => b.mv.from_sheet
     Sort(b) => b.sheet
     Lines(l) => l.sheet
@@ -1124,6 +1125,12 @@ test "行と列の 1 歩: 行の編集では捨てず（送るときに pop_send
       h => h.apply_sheet_edit(Rename(from="U", to="U2"), sheets=[]),
       false,
     ),
+    // 並べ替えは番地を変えないので、行と列の歩を残す
+    (
+      "シートの並べ替え",
+      h => h.apply_sheet_edit(Move(name="S", from=0, to=1), sheets=["S", "T"]),
+      true,
+    ),
   ]
   for c in cases {
     let h : History = { undo: [step()], redo: [step()], }
@@ -1691,4 +1698,119 @@ test "layout_after_event: 古い event は覚えず、新しい event の並び�
   for c in cases {
     assert_eq(layout_after_event(now, c.1), c.2, msg=c.0)
   }
+}
+
+///|
+test "シートの並べ替えの 1 歩: 返事から作り、元の位置へ戻す本文を送り、同じ位置の返事は積まない" {
+  let reply = (from : Int32, to : Int32, undoable : Bool) => {
+    @view.SheetReply::{
+      version: 4,
+      edit: Move(name="S", from~, to~),
+      sheets: ["S", "T"],
+      changed: 0,
+      comments_removed: [],
+      layout: None,
+      undoable,
+    }.to_json()
+  }
+  guard step_of_reply(SheetMoveApi, reply(1, 0, true)) is Some(step) else {
+    fail("歩にならない")
+  }
+  assert_true(step is SheetMove(sheet="S", from=1, to=0))
+  assert_eq(
+    revert_request(step),
+    @view.SheetBody::Move(sheet="S", to=1, base=None).to_json(),
+  )
+  assert_true(step.api() is SheetMoveApi)
+  assert_true(step_of_reply(SheetMoveApi, reply(0, 0, true)) is None)
+  // 3D 参照の端を書き換えた並べ替えは、逆の並べ替えで元に戻らないので積まない
+  assert_true(step_of_reply(SheetMoveApi, reply(1, 0, false)) is None)
+  assert_true(skipped_text(SheetMoveApi, reply(1, 0, false)) is Some(_))
+  assert_true(skipped_text(SheetMoveApi, reply(1, 0, true)) is None)
+  // 並べ替えた歩は、後で同じシートの名前を変えると新しい名前で戻す
+  let h : History = { undo: [step], redo: [], }
+  h.apply_sheet_edit(Rename(from="S", to="R"), sheets=["R", "T"]) |> ignore
+  assert_true(h.undo is [SheetMove(sheet="R", from=1, to=0)])
+}
+
+///|
+test "sheet_drop_index: タブの間に落とした所から、全部の並びの移した後の位置を決め、動かなければ None" {
+  let all = ["A", "h1", "B", "C", "h2", "D"]
+  let visible = ["A", "B", "C", "D"]
+  // (名前, 動かすタブ, 落とす隙間, 位置)
+  let cases : Array[(String, Int32, Int32, Int32?)] = [
+    ("先頭へ", 3, 0, Some(0)),
+    ("最後へ", 0, 4, Some(5)),
+    // 隠したシートは前の見えるタブとの前後を保ち、落としたシートは前の見えるタブのすぐ後に入る
+    ("C を A の後ろへ（h1 より前）", 2, 1, Some(1)),
+    ("A を B の後ろへ（h1 は B の前に残る）", 0, 2, Some(2)),
+    ("A を C の後ろへ（h2 より前）", 0, 3, Some(3)),
+    // 自分の両隣の隙間は動かない
+    ("B を自分の前へ", 1, 1, None),
+    ("B を自分の後ろへ", 1, 2, None),
+    ("A を先頭へ", 0, 0, None),
+    ("無いタブ", 9, 0, None),
+  ]
+  for c in cases {
+    let (what, moving, slot, want) = c
+    assert_eq(sheet_drop_index(all, visible, moving, slot), want, msg=what)
+  }
+  // 先頭が隠したシートなら、先頭へ落とすと最初の見えるタブのすぐ前（隠したシートの後ろ）
+  assert_eq(sheet_drop_index(["h", "A", "B"], ["A", "B"], 1, 0), Some(1))
+}
+
+///|
+test "History::apply_sheet_edit: 並べ替えの歩の戻す位置を、ほかの削除と並べ替えに合わせてずらし、自分の並べ替えでは動かさない" {
+  // 歩: S を 3 から 0 へ移した（今の並び S A h B C）
+  let before = ["S", "A", "h", "B", "C"]
+  // (名前, 編集, 編集の前の並び, 後の歩の from と to)
+  let cases : Array[(String, @core.SheetEdit, Array[String], (Int32, Int32))] = [
+    ("前のシートを消す", Delete(name="A"), before, (2, 0)),
+    ("後ろのシートを消す", Delete(name="C"), before, (3, 0)),
+    (
+      "末尾を消して戻す位置が外に出る",
+      Delete(name="C"),
+      ["S", "A", "B", "C"],
+      (2, 0),
+    ),
+    (
+      "ほかのシートを先頭へ",
+      Move(name="C", from=4, to=0),
+      before,
+      (4, 1),
+    ),
+    ("S 自身を後ろへ", Move(name="S", from=0, to=2), before, (3, 2)),
+    ("足す", Add(name="N"), before, (3, 0)),
+    // 歩を積んだ後に、その並べ替えの event が届いた（編集の前の並びでは S が 3 にある）
+    (
+      "自分の並べ替えの event",
+      Move(name="S", from=3, to=0),
+      ["A", "h", "B", "S", "C"],
+      (3, 0),
+    ),
+  ]
+  for c in cases {
+    let (what, edit, sheets, want) = c
+    let h : History = { undo: [SheetMove(sheet="S", from=3, to=0)], redo: [], }
+    h.apply_sheet_edit(edit, sheets~) |> ignore
+    guard h.undo is [SheetMove(from~, to~, ..)] else { fail(what) }
+    assert_eq((from, to), want, msg=what)
+  }
+}
+
+///|
+test "History::apply_sheet_edit: 並べ替えでは、隠したシートも数えた並びで 3D 参照の端を書き換える" {
+  // 並び A h B C。B を先頭へ移すと、A:B の端が入れ替わり、端の B を内側の隣 h に替える
+  let x : @view.Written = {
+    at: { row: 0, col: 0, },
+    before: Formula("SUM(A:B!A1)"),
+    after: Value(Number(1.0)),
+    style_before: None,
+    style_after: None,
+    before_kind: None,
+  }
+  let h : History = { undo: [write_of("C", [x], fit=[])], redo: [], }
+  h.apply_sheet_edit(Move(name="B", from=2, to=0), sheets=["A", "h", "B", "C"])
+  |> ignore
+  assert_eq(written_of(h.undo[0]).map(w => w.before), [Formula("SUM(A:h!A1)")])
 }

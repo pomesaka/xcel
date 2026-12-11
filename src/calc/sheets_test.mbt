@@ -132,3 +132,138 @@ test "Calc::apply のシートの編集は、消したシートを読む式と�
     }
   }
 }
+
+///|
+test "Calc::apply のシートの並べ替えは、並びの変わる 3D 参照の式とその下流だけを計算し直す" {
+  // (名前, 移すシート, 元の位置, 先の位置, B1 の値, B1 の綴り, 計算し直して値の変わる式)
+  let cases : Array[
+    (String, String, Int32, Int32, Double, String, Array[String]),
+  ] = [
+    (
+      "間のシートを並びの外へ出す",
+      "Sheet3",
+      2,
+      0,
+      6.0,
+      "SUM(Sheet2:Sheet4!A1)",
+      ["B1", "B2", "B3"],
+    ),
+    (
+      "外のシートを間へ入れる",
+      "Sheet1",
+      0,
+      2,
+      10.0,
+      "SUM(Sheet2:Sheet4!A1)",
+      ["B1", "B2", "B3"],
+    ),
+    (
+      "端の順を変えずに端を動かす",
+      "Sheet2",
+      1,
+      0,
+      10.0,
+      "SUM(Sheet2:Sheet4!A1)",
+      ["B1", "B2", "B3"],
+    ),
+    // 端を入れ替えると、動かした端を隣のシートに替える（Microsoft の 3-D 参照の文書の Move an endpoint の節）
+    (
+      "端をもう一方の端の向こうへ動かす",
+      "Sheet4",
+      3,
+      1,
+      5.0,
+      "SUM(Sheet2:Sheet3!A1)",
+      ["B1"],
+    ),
+  ]
+  for c in cases {
+    let (what, name, from, to, b1, text, changed) = c
+    let book = cube_book()
+    let calc = @calc.Calc::new(book, today=46000)
+    calc.recalc_all() |> ignore
+    let (r, _) = calc.apply(Sheet(Move(name~, from~, to~))).unwrap()
+    assert_eq(value(book, "B1"), n(b1), msg=what)
+    assert_eq(formula_text(book, "B1"), Some(text), msg=what)
+    // 3D 参照を読まない B4 は計算し直さない
+    let got = r.changed.filter(k => changed.map(key).contains(k))
+    assert_eq(got.length(), changed.length(), msg=what)
+    assert_true(!r.changed.contains(key("B4")), msg=what)
+  }
+}
+
+///|
+test "Calc::apply のシートの並べ替えの後は、今の並びで依存を作り直し、逆の並べ替えで値が戻る" {
+  let book = cube_book()
+  let calc = @calc.Calc::new(book, today=46000)
+  calc.recalc_all() |> ignore
+  // Sheet3 を並びの外へ出す。出したシートを書いても B1 は計算し直さず、残ったシートを書けば計算し直す
+  calc.apply(Sheet(Move(name="Sheet3", from=2, to=0))).unwrap() |> ignore
+  assert_eq(value(book, "B1"), n(6.0))
+  assert_true(
+    !set_value(calc, "Sheet3!A1", n(30.0)).changed.contains(key("B1")),
+  )
+  assert_true(set_value(calc, "Sheet2!A1", n(20.0)).changed.contains(key("B1")))
+  assert_eq(value(book, "B1"), n(24.0))
+  // 元の位置へ戻すと、Sheet3 がまた並びに入る
+  calc.apply(Sheet(Move(name="Sheet3", from=0, to=2))).unwrap() |> ignore
+  assert_eq(value(book, "B1"), n(54.0))
+}
+
+///|
+test "Calc::apply のシートの並べ替えは、SHEET と SHEETS の式を計算し直す" {
+  let book = book_of(
+    [
+      ("A2", F("SHEET(\"sheet3\")", Empty)),
+      ("Sheet3!A1", F("SHEET()", Empty)),
+      ("A3", F("SHEETS(Sheet1:Sheet2!A1)", Empty)),
+      ("A4", F("1+1", Empty)),
+    ],
+    sheets=["Sheet1", "Sheet2", "Sheet3"],
+  )
+  let calc = @calc.Calc::new(book, today=46000)
+  calc.recalc_all() |> ignore
+  assert_eq(value(book, "A2"), n(3.0))
+  assert_eq(value(book, "A3"), n(2.0))
+  let (r, _) = calc.apply(Sheet(Move(name="Sheet3", from=2, to=1))).unwrap()
+  assert_eq(value(book, "A2"), n(2.0))
+  assert_eq(value(book, "Sheet3!A1"), n(2.0))
+  // Sheet3 が Sheet1 と Sheet2 の間に入ったので、3D 参照の並びは 3 枚
+  assert_eq(value(book, "A3"), n(3.0))
+  assert_true(!r.changed.contains(key("A4")))
+}
+
+///|
+test "Calc::apply のシートの並べ替えは、並びの外の位置を断り、ブックを変えない" {
+  for to in [-1, 4, 100] {
+    let book = cube_book()
+    let calc = @calc.Calc::new(book, today=46000)
+    calc.recalc_all() |> ignore
+    assert_true(
+      calc.apply(Sheet(Move(name="Sheet2", from=1, to~)))
+      is Err(Model(SheetPositionOutOfRange(_))),
+      msg="\{to}",
+    )
+    assert_eq(book.sheets().map(s => s.name()), [
+      "Sheet1", "Sheet2", "Sheet3", "Sheet4",
+    ])
+  }
+}
+
+///|
+test "Calc::apply のシートの並べ替えは、3D 参照の端を入れ替えたときだけ綴りを書き換えたと報告する" {
+  // (移すシート, 元の位置, 先の位置, 書き換えたか)
+  let cases : Array[(String, Int32, Int32, Bool)] = [
+    ("Sheet3", 2, 0, false),
+    ("Sheet1", 0, 3, false),
+    ("Sheet4", 3, 1, true),
+  ]
+  for c in cases {
+    let (name, from, to, want) = c
+    let book = cube_book()
+    let calc = @calc.Calc::new(book, today=46000)
+    calc.recalc_all() |> ignore
+    let (_, done) = calc.apply(Sheet(Move(name~, from~, to~))).unwrap()
+    assert_eq(done.report.rewrote, want, msg="\{name} \{from}->\{to}")
+  }
+}

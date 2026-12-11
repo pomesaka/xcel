@@ -5,16 +5,19 @@ pub(all) enum SheetOp {
   AddSheet
   RenameSheet
   DeleteSheet
+  MoveSheet
 }
 
 ///|
 /// POST /api/sheets/add（`{"name"}`）、/api/sheets/rename（`{"sheet", "name"}`）、/api/sheets/delete（`{"sheet"}`）の本文。
-/// どれも `"base"?: 読んだ版` を受ける。
+/// /api/sheets/move（`{"sheet", "to"}`。to は移した後の位置で、0 から数えた、隠したシートとグラフのシートを含む全部の並びの
+/// 番号。CLI の move-sheet は 1 から数えるので、送る前に 1 を引く）。どれも `"base"?: 読んだ版` を受ける。
 #derive(Eq, Debug)
 pub(all) enum SheetBody {
   Add(name~ : String, base~ : Int32?)
   Rename(sheet~ : String, name~ : String, base~ : Int32?)
   Delete(sheet~ : String, base~ : Int32?)
+  Move(sheet~ : String, to~ : Int32, base~ : Int32?)
 }
 
 ///|
@@ -24,6 +27,7 @@ pub fn sheet_op_name(op : SheetOp) -> String {
     AddSheet => "add"
     RenameSheet => "rename"
     DeleteSheet => "delete"
+    MoveSheet => "move"
   }
 }
 
@@ -60,6 +64,15 @@ pub fn parse_sheet_body(j : Json, op : SheetOp) -> Result[SheetBody, String] {
       text("sheet", "消すシートの名前").map(sheet => {
         Delete(sheet~, base~)
       })
+    MoveSheet =>
+      match (text("sheet", "移すシートの名前"), int_field(o, "to")) {
+        (Ok(sheet), Some(to)) => Ok(Move(sheet~, to~, base~))
+        (Err(m), _) => Err(m)
+        (_, None) =>
+          Err(
+            "to に移した後の位置（0 から数えた、隠したシートを含む並びの番号）を書く",
+          )
+      }
   }
 }
 
@@ -80,6 +93,11 @@ pub fn SheetBody::to_json(self : SheetBody) -> Json {
       o["sheet"] = Json::string(sheet)
       base
     }
+    Move(sheet~, to~, base~) => {
+      o["sheet"] = Json::string(sheet)
+      o["to"] = Json::number(to.to_double())
+      base
+    }
   }
   if base is Some(b) {
     o["base"] = Json::number(b.to_double())
@@ -89,7 +107,8 @@ pub fn SheetBody::to_json(self : SheetBody) -> Json {
 
 ///|
 /// POST /api/sheets/* の返事と event: sheets の data。サーバーは to_json で書き、画面は of_json で読む。
-/// `{"version", "op": "add"|"rename"|"delete", "sheet": 足したか名前を変えた後か消したシートの名前, "from"?: 変える前の名前,
+/// `{"version", "op": "add"|"rename"|"delete"|"move", "sheet": 足したか名前を変えた後か消したか移したシートの名前, "from"?: 変える前の名前,
+/// "from_index"? と "to_index"?: 移す前と後の位置（move だけ。本文の to と同じく 0 から数える）,
 /// "sheets": [今のシートの名前], "changed": 値の変わったセルの数, "comments_removed": [id], "same_rows"?}`。
 /// same_rows は版を上げたときだけ書く（同じ綴りへの名前の変更は版を上げない）。
 #derive(Eq, Debug)
@@ -100,6 +119,9 @@ pub(all) struct SheetReply {
   changed : Int32
   comments_removed : Array[String]
   layout : RowsLayout?
+  /// 逆の編集で元に戻せるか（画面が元に戻すの歩を積むか）。並べ替えで、3D 参照の端を替えるなど式の綴りを書き換えなかった
+  /// ときだけ真。足す、名前の変更、削除は元に戻せないので偽
+  undoable : Bool
 }
 
 ///|
@@ -121,6 +143,13 @@ pub fn SheetReply::to_json(self : SheetReply) -> Json {
         "op": Json::string(sheet_op_name(DeleteSheet)),
         "sheet": Json::string(name),
       }
+    Move(name~, from~, to~) =>
+      {
+        "op": Json::string(sheet_op_name(MoveSheet)),
+        "sheet": Json::string(name),
+        "from_index": Json::number(from.to_double()),
+        "to_index": Json::number(to.to_double()),
+      }
   }
   o["version"] = Json::number(self.version.to_double())
   o["sheets"] = Json::array(self.sheets.map(s => Json::string(s)))
@@ -128,6 +157,7 @@ pub fn SheetReply::to_json(self : SheetReply) -> Json {
   o["comments_removed"] = Json::array(
     self.comments_removed.map(id => Json::string(id)),
   )
+  o["undoable"] = Json::boolean(self.undoable)
   if self.layout is Some(l) {
     l.put_same(o)
   }
@@ -144,7 +174,7 @@ pub fn SheetReply::of_json(j : Json) -> Result[SheetReply, String] {
   }
   let op = match o.get("op") {
     Some(String(name)) =>
-      [AddSheet, RenameSheet, DeleteSheet]
+      [AddSheet, RenameSheet, DeleteSheet, MoveSheet]
       .iter()
       .find_first(op => sheet_op_name(op) == name)
     _ => None
@@ -153,6 +183,11 @@ pub fn SheetReply::of_json(j : Json) -> Result[SheetReply, String] {
     (Some(AddSheet), _) => Add(name=sheet)
     (Some(RenameSheet), Some(String(from))) => Rename(from~, to=sheet)
     (Some(DeleteSheet), _) => Delete(name=sheet)
+    (Some(MoveSheet), _) =>
+      match (reply_int(o, "from_index"), reply_int(o, "to_index")) {
+        (Ok(from), Ok(to)) => Move(name=sheet, from~, to~)
+        (Err(m), _) | (_, Err(m)) => return Err(m)
+      }
     _ => return Err("op と from を読めない")
   }
   let version = match reply_int(o, "version") {
@@ -172,5 +207,16 @@ pub fn SheetReply::of_json(j : Json) -> Result[SheetReply, String] {
     Ok(l) => l
     Err(m) => return Err(m)
   }
-  Ok({ version, edit, sheets, changed, comments_removed, layout: layout_of(j), })
+  guard o.get("undoable") is Some(True | False as u) else {
+    return Err("undoable が真偽値でない")
+  }
+  Ok({
+    version,
+    edit,
+    sheets,
+    changed,
+    comments_removed,
+    layout: layout_of(j),
+    undoable: u is True,
+  })
 }

@@ -92,6 +92,15 @@ test "parse_remote: set、changes、save の引数" {
       ["delete-sheet", "b.xlsx", "First"],
       "b.xlsx POST /api/sheets/delete {\"sheet\":\"First\"}",
     ),
+    // 位置は 1 から数え、本文の to は 0 から数える
+    (
+      ["move-sheet", "b.xlsx", "First", "1"],
+      "b.xlsx POST /api/sheets/move {\"sheet\":\"First\",\"to\":0}",
+    ),
+    (
+      ["move-sheet", "b.xlsx", "My Sheet", "3"],
+      "b.xlsx POST /api/sheets/move {\"sheet\":\"My Sheet\",\"to\":2}",
+    ),
     (
       ["move", "b.xlsx", "a1:b2", "d5"],
       "b.xlsx POST /api/move {\"sheet\":\"First\",\"from\":\"A1:B2\",\"to\":\"D5\"}",
@@ -283,6 +292,12 @@ test "parse_remote: 引数の誤りを断る" {
     ["add-sheet", "b"],
     ["rename-sheet", "b", "First"],
     ["delete-sheet", "b", "First", "x"],
+    ["move-sheet", "b", "First"],
+    ["move-sheet", "b", "First", "0"],
+    ["move-sheet", "b", "First", "-1"],
+    ["move-sheet", "b", "First", "1.5"],
+    ["move-sheet", "b", "First", "x"],
+    ["move-sheet", "b", "First", "1", "2"],
     ["move", "b", "A1"],
     ["move", "b", "A1:", "C3"],
     ["move", "b", "A1", "C3", "x"],

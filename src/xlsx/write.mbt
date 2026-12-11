@@ -56,7 +56,7 @@ pub fn Book::save(
   } else {
     self.parts.sheets
   }
-  let replay : Replay = { lines: edits, renames: history.renames, }
+  let replay : Replay = { lines: edits, renames: history.renames(), }
   for i, cur in self.workbook.sheets() {
     guard parts.get(i) is Some(Some(part)) else { continue }
     // 足したシートは空の部品と比べる。元のシートの行の編集とシートの編集を当てない（同じ名前の元のシートを消したか

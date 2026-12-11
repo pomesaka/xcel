@@ -206,7 +206,7 @@ fn active_after_edits(name : String, edits : Array[@core.SheetEdit]) -> String? 
     match e {
       Rename(from~, to~) if from.to_lower() == cur.to_lower() => cur = to
       Delete(name=gone) if gone.to_lower() == cur.to_lower() => return None
-      Rename(..) | Delete(..) | Add(..) => ()
+      Rename(..) | Delete(..) | Add(..) | Move(..) => ()
     }
   }
   Some(cur)

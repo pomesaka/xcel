@@ -218,10 +218,10 @@ fn paste_source(
 }
 
 ///|
-/// SSE の event を受けたら、番地のずれる編集ならコピーか切り取りの範囲を捨てる（clip_after_event）。
-fn drop_clip_on_event(app : App, kind : @view.ChangeKind) -> Unit {
+/// SSE の event を受けたら、番地のずれる編集（shifts）ならコピーか切り取りの範囲を捨てる（clip_after_event）。
+fn drop_clip_on_event(app : App, shifts : Bool) -> Unit {
   guard app.clip is Some(_) else { return }
-  app.clip = clip_after_event(app.clip, kind)
+  app.clip = clip_after_event(app.clip, shifts)
   if app.clip is None {
     schedule(app)
   }
