@@ -47,13 +47,10 @@ pub(all) enum CommitStep {
 #derive(Eq, @debug.Debug)
 pub struct Edit {
   mode : EditMode
-  checks : Int32
 }
-pub fn Edit::answered(Self) -> Self
 pub fn Edit::arrived(Self) -> (Self, EditPlace?)
 pub fn Edit::commit(Self, needs_check~ : Bool, sheet~ : String, at~ : @core.CellRef, text~ : String) -> (Self, CommitStep)
 pub fn Edit::ended(Self) -> Self
-pub fn Edit::holds_input(Self) -> Bool
 pub fn Edit::is_typing(Self) -> Bool
 pub fn Edit::new() -> Self
 pub fn Edit::reopen(Self, clash? : EditClash?, same_sheet~ : Bool) -> Self?

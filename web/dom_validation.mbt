@@ -105,8 +105,7 @@ extern "js" fn show_dropdown_list(
 ///|
 /// 規則に合わない値の dialog を開く。labels のボタンを左から並べ、先頭に focus を置く。
 /// 押したボタンの位置で on_answer を呼ぶ。Esc は -1。閉じたら editor へ focus を戻す。
-/// FIXME: 確かめが 2 つ同時に走り（web/edit の Edit.checks が 2）、両方が断られると、1 つの #rule-dialog を使い回すので、
-/// ボタンは後の断りのものに置き換わり、close の聞き手は 2 つとも同じ答えで呼ばれる。断りの dialog を順に出す形にする
+/// 開いている間に呼ばない（1 つの #rule-dialog を使い回すので、前の断りのボタンが置き換わる）。順は Checks が持つ。
 extern "js" fn show_refusal(
   title : String,
   text : String,
@@ -145,7 +144,23 @@ extern "js" fn select_editor_text() -> Unit =
 
 ///|
 /// Refusal を dialog に出し、押した答えで on_answer を呼ぶ。Esc はキャンセル（Discard）。
-fn ask_refusal(r : Refusal, on_answer : (RefusalAnswer) -> Unit) -> Unit {
+/// ほかの断りの dialog が開いていれば、その答えの後に順に開く（Checks::asked）。
+fn ask_refusal(
+  app : App,
+  r : Refusal,
+  on_answer : (RefusalAnswer) -> Unit,
+) -> Unit {
+  if app.checks.asked(r, on_answer) {
+    open_refusal(app, r, on_answer)
+  }
+}
+
+///|
+fn open_refusal(
+  app : App,
+  r : Refusal,
+  on_answer : (RefusalAnswer) -> Unit,
+) -> Unit {
   show_refusal(
     r.title,
     r.text,
@@ -154,6 +169,9 @@ fn ask_refusal(r : Refusal, on_answer : (RefusalAnswer) -> Unit) -> Unit {
       match r.buttons.get(i) {
         Some((_, a)) => on_answer(a)
         None => on_answer(Discard)
+      }
+      if app.checks.answered() is Some((next, f)) {
+        open_refusal(app, next, f)
       }
     },
   )
