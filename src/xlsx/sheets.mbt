@@ -2,7 +2,8 @@
 /// シートの足し、名前の変更、削除の書き戻し。モデルはシートの編集を当てた順に記録し（@core.Workbook::sheet_edits）、
 /// 保存は開いたときの部品にそれを当て直す。
 ///
-/// - workbook.xml の `<sheets>` は、残るシートの元の `<sheet>` を写して name だけを直し、足したシートの `<sheet>` を足す。
+/// - workbook.xml の `<sheets>` は、残るシートの元の `<sheet>` を今の並びの順に写して name だけを直し、足したシートの
+///   `<sheet>` を足す（並べ替えは、この並びの順で書く。sheetId と関係の id は元のまま）。
 ///   bookViews の activeTab と firstSheet は、指すシートの新しい位置に直す（消したシートなら 0）
 /// - 足したシートは空のシートの部品を作り、workbook.xml.rels と [Content_Types].xml に項目を足す
 /// - 消したシートは、部品、その関係の部品、workbook.xml.rels と [Content_Types].xml の項目を外す。シートの部品の関係は、
@@ -13,18 +14,40 @@
 /// FIXME: docProps/app.xml のシートの名前の一覧（TitlesOfParts）は書き直さない。Excel は開くときにこれを読まない（未検証）
 
 ///|
+/// 並びの変わるシートの編集の 1 歩（SheetHistory::steps）。
+priv enum ListStep {
+  /// 末尾に足した（足したシートも並べ替えで間に入るので、位置を数えるのに要る）
+  Added(String)
+  /// 名前の変更（その時点の名前, 新しい名前）か削除（新しい名前が None）
+  Renamed(String, String?)
+  /// 並べ替え（その時点の位置, 移した後の位置）
+  Moved(Int32, Int32)
+}
+
+///|
 /// シートの編集の当て直しに要るもの。
 priv struct SheetHistory {
   /// 行の編集。シートの名前は開いたときの名前に直してある。足したシートの行の編集は入れない（元の部品が無い）
   lines : Array[(String, @core.LineEdit)]
-  /// シートの名前の変更と削除（その時点の名前, 新しい名前。消したら None）。当てた順
-  renames : Array[(String, String?)]
+  /// 並びの変わる編集（足す、名前の変更、削除、並べ替え）。当てた順。名前の定義の localSheetId を当て直すのに使う
+  steps : Array[ListStep]
   /// 今のシートごとの、開いたときの位置。足したシートは None
   origins : Array[Int32?]
   /// シートの編集を当て直した後の、今のシートの名前。モデルの名前と違えば、記録の無い名前の変更なので断る
   names : Array[String]
   /// シートの編集が 1 つでもあるか
   edited : Bool
+}
+
+///|
+/// シートの名前の変更と削除（その時点の名前, 新しい名前。消したら None）。当てた順。
+fn SheetHistory::renames(self : SheetHistory) -> Array[(String, String?)] {
+  self.steps.filter_map(s => {
+    match s {
+      Renamed(from, to) => Some((from, to))
+      Added(_) | Moved(_, _) => None
+    }
+  })
 }
 
 ///|
@@ -38,22 +61,31 @@ fn sheet_history(book : Book) -> SheetHistory {
     let lower = @core.name_key(name)
     cur.search_by(c => @core.name_key(c.1) == lower)
   }
-  let renames = []
-  let steps = book.workbook.sheet_edits()
+  let steps : Array[ListStep] = []
+  let edits = book.workbook.sheet_edits()
   let mut next = 0
   let apply = (until : Int32) => {
-    while next < steps.length() && steps[next].0 <= until {
-      match steps[next].1 {
-        Add(name~) => cur.push((None, name))
+    while next < edits.length() && edits[next].0 <= until {
+      match edits[next].1 {
+        Add(name~) => {
+          cur.push((None, name))
+          steps.push(Added(name))
+        }
         Rename(from~, to~) =>
           if find(from) is Some(i) {
-            renames.push((cur[i].1, Some(to)))
+            steps.push(Renamed(cur[i].1, Some(to)))
             cur[i] = (cur[i].0, to)
           }
         Delete(name~) =>
           if find(name) is Some(i) {
-            renames.push((cur[i].1, None))
+            steps.push(Renamed(cur[i].1, None))
             cur.remove(i) |> ignore
+          }
+        Move(name~, to~, ..) =>
+          if find(name) is Some(i) {
+            steps.push(Moved(i, to))
+            let c = cur.remove(i)
+            cur.insert(to, c)
           }
       }
       next += 1
@@ -69,10 +101,10 @@ fn sheet_history(book : Book) -> SheetHistory {
   apply(2147483647)
   {
     lines,
-    renames,
+    steps,
     origins: cur.map(c => c.0),
     names: cur.map(c => c.1),
-    edited: !steps.is_empty(),
+    edited: !edits.is_empty(),
   }
 }
 
@@ -98,16 +130,28 @@ fn names_after(
     )
   }
   let mut out = names.mapi((k, d) => (k, d))
-  for r in history.renames {
-    guard @core.find_name(sheets, r.0) is Some(i) else { continue }
-    match r.1 {
-      Some(to) => sheets = sheets.mapi((k, n) => if k == i { to } else { n })
-      None => {
-        let kept = @core.names_after_sheet_delete(out.map(p => p.1), i)
-        out = out
-          .filter(p => p.1.local_sheet != Some(i))
-          .mapi((k, p) => (p.0, kept[k]))
-        sheets = sheets.filter(n => !@core.same_name(n, r.0))
+  for step in history.steps {
+    match step {
+      Added(name) => sheets.push(name)
+      Moved(from, to) => {
+        let moved = @core.names_after_sheet_move(out.map(p => p.1), from, to)
+        out = out.mapi((k, p) => (p.0, moved[k]))
+        let s = sheets.remove(from)
+        sheets.insert(to, s)
+      }
+      Renamed(name, after) => {
+        guard @core.find_name(sheets, name) is Some(i) else { continue }
+        match after {
+          Some(to) =>
+            sheets = sheets.mapi((k, n) => if k == i { to } else { n })
+          None => {
+            let kept = @core.names_after_sheet_delete(out.map(p => p.1), i)
+            out = out
+              .filter(p => p.1.local_sheet != Some(i))
+              .mapi((k, p) => (p.0, kept[k]))
+            sheets = sheets.filter(n => !@core.same_name(n, name))
+          }
+        }
       }
     }
   }
@@ -121,10 +165,10 @@ fn check_renamed_refs(
   book : Book,
   history : SheetHistory,
 ) -> Unit raise XlsxError {
-  if history.renames.is_empty() {
+  if history.renames().is_empty() {
     return
   }
-  let names = history.renames.map(r => r.0)
+  let names = history.renames().map(r => r.0)
   check_outside_names(archive, names)
   for p in book.parts.sheets {
     guard p is Some(part) else { continue }
@@ -371,7 +415,8 @@ pub fn Book::check_sheet_edit(
   edit : @core.SheetEdit,
 ) -> Unit raise XlsxError {
   let name = match edit {
-    Add(..) => return
+    // 並べ替えは名前で指す部品を変えない
+    Add(..) | Move(..) => return
     Rename(from~, ..) => from
     Delete(name~) => name
   }
@@ -384,7 +429,7 @@ pub fn Book::check_sheet_edit(
   let origin = self.parts.sheet_names[k].0
   check_renamed_refs(archive, self, {
     lines: [],
-    renames: [(origin, None)],
+    steps: [Renamed(origin, None)],
     origins: [],
     names: [],
     edited: true,

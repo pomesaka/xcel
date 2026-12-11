@@ -1805,7 +1805,6 @@ fn on_layout_event(app : App, sheet : String) -> Unit {
 ///|
 /// 版を上げる event e を受けた。
 fn on_change_event(app : App, e : @view.ChangeEvent) -> Unit {
-  let kind = e.change.kind()
   take_version(app, e.change.version())
   // 番地のずれる編集。今と違う並びで作った歩は、送るときに捨てる（History::pop_sendable）
   if e.change.layout() is Some(l) {
@@ -1819,7 +1818,8 @@ fn on_change_event(app : App, e : @view.ChangeEvent) -> Unit {
   }
   clash_on_change(app, e)
   flash_event(app, e)
-  drop_clip_on_event(app, kind)
+  // シートの並べ替えは番地を変えないので、点線を残す（@view.Change::shifts_addresses）
+  drop_clip_on_event(app, e.change.shifts_addresses())
   // 数の文を今の中身で数え直す（版が変わったので取り直す）
   refresh_find(app)
   match e.change {
@@ -1877,8 +1877,9 @@ fn on_change_event(app : App, e : @view.ChangeEvent) -> Unit {
 /// 版を上げる event（種類 kind）の data を読めなかった（m は読めなかった訳）。何が変わったか分からないので、つなぎ直したときと
 /// 同じく全部を取り直す（reload_all）。番地のずれる編集なら、元に戻すの履歴の番地をずらせないので捨てる。
 fn unread_change_event(app : App, kind : @view.ChangeKind, m : String) -> Unit {
+  // 読めないので中身で決められない。種類が番地をずらしうるなら捨てる
   let shifts = kind.shifts_addresses()
-  drop_clip_on_event(app, kind)
+  drop_clip_on_event(app, shifts)
   if shifts {
     app.history.undo.clear()
     app.history.redo.clear()

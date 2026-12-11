@@ -375,7 +375,19 @@ test "clip_after_event: 番地のずれる編集で範囲を捨て、ほかの e
   }
   for c in cases {
     let want = if c.1 { Some(clip) } else { None }
-    assert_eq(clip_after_event(Some(clip), c.0), want, msg=c.0.event_name())
-    assert_eq(clip_after_event(None, c.0), None, msg=c.0.event_name())
+    let shifts = c.0.shifts_addresses()
+    assert_eq(clip_after_event(Some(clip), shifts), want, msg=c.0.event_name())
+    assert_eq(clip_after_event(None, shifts), None, msg=c.0.event_name())
   }
+  // シートの event のうち並べ替えは番地を変えないので残す
+  let moved : @view.Change = Sheets({
+    version: 2,
+    edit: Move(name="S", from=0, to=1),
+    sheets: ["T", "S"],
+    changed: 0,
+    comments_removed: [],
+    layout: None,
+    undoable: true,
+  })
+  assert_eq(clip_after_event(Some(clip), moved.shifts_addresses()), Some(clip))
 }

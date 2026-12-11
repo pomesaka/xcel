@@ -200,6 +200,7 @@ pub fn Expr::is_volatile(Self) -> Bool
 pub fn Expr::may_return_reference(Self) -> Bool
 pub fn Expr::move_range(Self, @core.RangeMove, home~ : String, out_home~ : String) -> Self
 pub fn Expr::reads_row_visibility(Self) -> Bool
+pub fn Expr::reads_sheet_order(Self) -> Bool
 pub fn Expr::references(Self) -> Array[RefUse]
 pub fn Expr::rename_sheet(Self, String, String?, sheets~ : Array[String]) -> Self
 pub fn Expr::sheet_names(Self) -> Array[(String, String)]
@@ -291,6 +292,7 @@ pub(all) struct SheetSpan {
   last : String
 }
 pub fn SheetSpan::after_delete(Self, String, Array[String]) -> SpanAfterDelete
+pub fn SheetSpan::after_move(Self, String, Int32, Array[String]) -> SpanAfterDelete
 pub fn SheetSpan::resolve(Self, Array[String]) -> Array[String]?
 
 pub struct ShiftMemo {

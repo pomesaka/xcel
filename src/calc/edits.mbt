@@ -106,13 +106,14 @@ priv enum MovedSeeds {
 /// FIXME: INDIRECT のように文字でシートを指す式は、シートの追加（その名前を指していた #REF! が読めるようになる）、
 /// 名前の変更、削除で値が変わりうるのに、ここでは計算し直さない（IfSeeds の削除も、参照で指す式だけを拾う）。
 /// cmd/xcel-serve/sheets.mbt の今の手順も同じ。シートを消しても INDIRECT("Zeta!A1") は前の値のまま、足しても
-/// INDIRECT("New!A1") は #REF! のままになる（全部を計算し直すと #REF! と 0 になる）
+/// INDIRECT("New!A1") は #REF! のままになる（全部を計算し直すと #REF! と 0 になる）。SHEET("名前") も同じく、名前の変更では
+/// 計算し直さない（追加、削除、並べ替えでは SHEET を呼ぶ式を全部拾う）
 priv enum Recalc {
   /// いつも（揮発性の関数と評価で決まる参照も計算し直す）
   Always
-  /// 計算し直す式があるときだけ（シートの削除。サーバーが読む式だけを書き直していた形と同じ）
+  /// 計算し直す式があるときだけ（シートの削除、並べ替え、追加。サーバーが読む式だけを書き直していた形と同じ）
   IfSeeds
-  /// 計算しない（シートの追加と名前の変更は、参照の先を変えない）
+  /// 計算しない（シートの名前の変更は、参照の先を変えない）
   Never
 }
 
@@ -260,6 +261,11 @@ fn Calc::canonical_edit(
         Some(name) => Ok(Sheet(Delete(name~)))
         None => Err(NoSheet(name))
       }
+    Sheet(Move(name~, from~, to~)) =>
+      match self.canonical(name) {
+        Some(name) => Ok(Sheet(Move(name~, from~, to~)))
+        None => Err(NoSheet(name))
+      }
     Sheet(Add(..)) => Ok(edit)
   }
 }
@@ -367,13 +373,44 @@ fn Calc::before(self : Calc, edit : @core.BookEdit) -> Before {
     }
     // 消すシートを読む式（3D 参照の並びの間に消すシートを持つ式は、綴りが変わらないので報告に入らない）。
     // 作り直した依存は消した後のものなので、消す前に取る
+    // 消すと後ろのシートの番号と数が変わるので、SHEET と SHEETS の式も計算し直す
     Sheet(Delete(name~)) => {
       recalc = IfSeeds
       for k in self.sheet_readers(name) {
         readers.add(k)
       }
+      for k in self.sheet_order_readers() {
+        readers.add(k)
+      }
     }
-    Sheet(Add(..) | Rename(..)) => recalc = Never
+    // 並びの位置で値の変わる式。元と先の位置の間（両端を含む）のシートを読む式は、3D 参照の並びが変わりうる
+    // （3D 参照で並びが変わる式は、必ず端か間のシートを読む）。SHEET と SHEETS は参照を読まずに位置を返すことがあるので、
+    // 呼ぶ式を全部拾う。依存は編集の後の並びで作り直す
+    Sheet(Move(from~, to~, ..)) => {
+      recalc = IfSeeds
+      let names = self.book.sheets().map(s => s.name())
+      let lo = @cmp.minimum(from, to)
+      let hi = @cmp.maximum(from, to)
+      // 範囲の外の位置は、この後の Workbook::plan が断る（ここでは読める位置だけを拾う）
+      for i = lo; i <= hi; i = i + 1 {
+        guard names.get(i) is Some(name) else { continue }
+        for k in self.sheet_readers(name) {
+          readers.add(k)
+        }
+      }
+      for k in self.sheet_order_readers() {
+        readers.add(k)
+      }
+    }
+    // 足すのは末尾なので、ほかのシートの番号は変わらないが、数（SHEETS）と、足した名前を文字で指す SHEET("名前")（#N/A から
+    // 番号へ）が変わる。SHEET を呼ぶ式も全部拾う
+    Sheet(Add(..)) => {
+      recalc = IfSeeds
+      for k in self.sheet_order_readers() {
+        readers.add(k)
+      }
+    }
+    Sheet(Rename(..)) => recalc = Never
   }
   { readers, spills, kept, moved, ranges, recalc, }
 }

@@ -67,6 +67,8 @@ pub fn name_key(String) -> String
 
 pub fn names_after_sheet_delete(Array[DefinedName], Int32) -> Array[DefinedName]
 
+pub fn names_after_sheet_move(Array[DefinedName], Int32, Int32) -> Array[DefinedName]
+
 pub fn parse_argb_hex(StringView) -> UInt32?
 
 pub fn parse_list_literal(String) -> Array[String]?
@@ -90,6 +92,8 @@ pub fn serial_to_date(Int32) -> Date?
 pub fn serial_to_datetime(Double, subsecond_digits? : Int32) -> DateTime?
 
 pub fn sheet_after(String, SheetEdit) -> SheetFate
+
+pub fn sheet_index_after_move(Int32, Int32, Int32) -> Int32
 
 pub fn step_decimals(String, Bool, shown~ : String) -> String?
 
@@ -488,6 +492,7 @@ pub(all) struct EditReport {
   moved : Array[(String, CellRef)]
   changed : Array[(String, Range)]
   names : NamesChange
+  rewrote : Bool
 }
 pub fn EditReport::move_report(Self) -> MoveReport
 
@@ -746,6 +751,8 @@ pub(all) enum ModelError {
   SplitsFilter(String, Range)
   UnreadableFormula(String, String)
   LastVisibleSheet(String)
+  StaleSheetPosition(String, Int32)
+  SheetPositionOutOfRange(Int32)
   OverlappingValidation(Range, Range)
   NoRule(String)
   InvalidTable(String, String)
@@ -1043,6 +1050,7 @@ pub(all) enum SheetEdit {
   Add(name~ : String)
   Rename(from~ : String, to~ : String)
   Delete(name~ : String)
+  Move(name~ : String, from~ : Int32, to~ : Int32)
 }
 
 #derive(Eq, @debug.Debug)

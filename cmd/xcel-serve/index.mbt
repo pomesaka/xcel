@@ -72,6 +72,12 @@ const INDEX_TAIL : String =
   #|    color: var(--header-muted-foreground); font-weight: var(--weight-control); }
   #|  #tabs button:hover, .band-btn:hover { color: var(--header-foreground); }
   #|  #tabs button[aria-selected="true"], .band-btn[aria-expanded="true"] { background: var(--header-accent); color: var(--header-accent-foreground); }
+  #|  /* タブのドラッグ（web/dom_sheets.mbt）。落とす所の縦の線は帯の上に重ねる。ドラッグの間はタブの文字を選ばない */
+  #|  #tabs { user-select: none; }
+  #|  #tabs.dragging, #tabs.dragging button { cursor: grabbing; }
+  #|  #tabs button[data-dragging] { opacity: var(--disabled-opacity); }
+  #|  #tab-drop { position: fixed; z-index: 6; width: 2px; background: var(--ring); pointer-events: none; }
+  #|  #tab-drop[hidden] { display: none; }
   #|  #tabs button:focus-visible, .band-btn:focus-visible { outline: var(--focus-outline-width) solid var(--ring); outline-offset: calc(var(--focus-outline-width) * -1); }
   #|  /* 状態と断りの文は帯の流れに入れず、帯の下の右に重ねる。長い文で帯が伸びて格子がずれないように。
   #|  右のパネルが開いていれば、その左に置く（重なるとパネルの見出しのボタンを覆う）。帯の外に置き、帯（3）と、狭い幅で下から出る
@@ -528,6 +534,8 @@ const INDEX_TAIL : String =
   #|  .fmt-item:hover, .fmt-item:focus-visible { background: var(--accent); color: var(--accent-foreground); }
   #|  .fmt-item:focus-visible { outline: var(--focus-outline-width) solid var(--ring); outline-offset: -2px; }
   #|  .fmt-item .ico { font-size: var(--icon-size-action); }
+  #|  .fmt-item[aria-disabled="true"] { opacity: var(--disabled-opacity); cursor: default; }
+  #|  .fmt-item[aria-disabled="true"]:hover { background: none; color: inherit; }
   #|  .fmt-none[aria-checked="true"] { background: var(--selected); color: var(--selected-foreground); box-shadow: inset 0 0 0 1px var(--selected-border); }
   #|
   #|  .fmt-list { min-width: 12rem; }
@@ -612,7 +620,8 @@ const INDEX_TAIL : String =
   #|<div id="filter-menu" role="dialog" aria-label="フィルター" hidden><div class="filter-sort"><button id="filter-asc" class="btn ghost" type="button">昇順に並べる</button><button id="filter-desc" class="btn ghost" type="button">降順に並べる</button></div><hr class="menu-sep"><div class="seg" id="filter-kind" role="radiogroup" aria-label="絞り方"><button type="button" role="radio" data-kind="values" aria-checked="true">値で選ぶ</button><button type="button" role="radio" data-kind="custom" aria-checked="false">比べる</button></div><div id="filter-values"><label class="filter-all"><input type="checkbox" id="filter-all">すべて</label><div id="filter-list" class="filter-list" role="group" aria-label="見せる値"></div></div><div id="filter-custom" hidden><div class="filter-cond"><select id="filter-op1" aria-label="1 つ目の比べ方"><option value="equal">等しい</option><option value="notEqual">等しくない</option><option value="greaterThan">より大きい</option><option value="greaterThanOrEqual">以上</option><option value="lessThan">より小さい</option><option value="lessThanOrEqual">以下</option></select><input id="filter-v1" aria-label="1 つ目の値" autocomplete="off"></div><div class="seg" id="filter-join" role="radiogroup" aria-label="2 つの条件のつなぎ方"><button type="button" role="radio" data-all="true" aria-checked="true">かつ</button><button type="button" role="radio" data-all="false" aria-checked="false">または</button></div><div class="filter-cond"><select id="filter-op2" aria-label="2 つ目の比べ方"><option value="equal">等しい</option><option value="notEqual">等しくない</option><option value="greaterThan">より大きい</option><option value="greaterThanOrEqual">以上</option><option value="lessThan">より小さい</option><option value="lessThanOrEqual">以下</option></select><input id="filter-v2" aria-label="2 つ目の値" autocomplete="off"></div></div><p id="filter-error" role="alert"></p><div class="filter-foot"><button id="filter-clear" class="btn ghost" type="button">条件を外す</button><span class="grow"></span><button id="filter-cancel" class="btn secondary" type="button">キャンセル</button><button id="filter-ok" class="btn primary" type="button">OK</button></div></div>
   #|<div id="line-menu" class="fmt-pop" role="menu" aria-label="行と列" hidden></div>
   #|<dialog id="size-dialog" aria-labelledby="size-dialog-title"><form method="dialog"><h2 id="size-dialog-title"></h2><label><span id="size-dialog-unit"></span><input id="size-dialog-value" inputmode="decimal" autocomplete="off"></label><div class="actions"><button class="btn secondary" value="cancel">やめる</button><button class="btn primary" value="ok">変える</button></div></form></dialog>
-  #|<div id="tab-menu" class="fmt-pop" role="menu" aria-label="シート" hidden><button class="fmt-item" role="menuitem" data-act="rename" type="button" tabindex="-1">名前を変える</button><hr class="menu-sep"><button class="fmt-item danger" role="menuitem" data-act="delete" type="button" tabindex="-1">削除</button></div>
+  #|<div id="tab-drop" aria-hidden="true" hidden></div>
+  #|<div id="tab-menu" class="fmt-pop" role="menu" aria-label="シート" hidden><button class="fmt-item" role="menuitem" data-act="rename" type="button" tabindex="-1">名前を変える</button><button class="fmt-item" role="menuitem" data-act="left" type="button" tabindex="-1">左へ移す</button><button class="fmt-item" role="menuitem" data-act="right" type="button" tabindex="-1">右へ移す</button><hr class="menu-sep"><button class="fmt-item danger" role="menuitem" data-act="delete" type="button" tabindex="-1">削除</button></div>
   #|<dialog id="sheet-dialog" aria-labelledby="sheet-dialog-title" aria-describedby="sheet-dialog-text"><form method="dialog"><h2 id="sheet-dialog-title"></h2><p id="sheet-dialog-text"></p><div class="actions"><button class="btn secondary" value="cancel" autofocus>やめる</button><button class="btn destructive" value="delete">シートを削除</button></div></form></dialog>
   #|<dialog id="rule-dialog" aria-labelledby="rule-dialog-title" aria-describedby="rule-dialog-text"><form method="dialog"><h2 id="rule-dialog-title"></h2><p id="rule-dialog-text"></p><div class="actions" id="rule-dialog-actions"></div></form></dialog>
   #|<div id="panel-sep" role="separator" aria-orientation="vertical" aria-controls="comments agent-changes" aria-label="パネルの幅" tabindex="0"></div>

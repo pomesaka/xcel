@@ -136,6 +136,22 @@ test "CellWriter::apply_sheet_edit: 断るときはブックを変えない" {
       InvalidSheetName("1234567890123456789012345678901234"),
     ),
     ("無いシートを消す", Delete(name="Z"), NoSheet("Z")),
+    ("無いシートを移す", Move(name="Z", from=0, to=1), NoSheet("Z")),
+    (
+      "見た位置と今の位置が違う",
+      Move(name="Old", from=0, to=2),
+      StaleSheetPosition("Old", 0),
+    ),
+    (
+      "移す先が先頭より前",
+      Move(name="Old", from=1, to=-1),
+      SheetPositionOutOfRange(-1),
+    ),
+    (
+      "移す先がシートの数",
+      Move(name="Old", from=1, to=3),
+      SheetPositionOutOfRange(3),
+    ),
   ]
   for c in cases {
     let wb = sheets_book()
@@ -331,4 +347,101 @@ test "シートの名前の変更は、式のセルの無いシートの、規�
     |> ignore
     assert_eq((c.2)(wb.sheet("C").unwrap()), c.3, msg=c.0)
   }
+}
+
+///|
+test "CellWriter::apply_sheet_edit: 並べ替えは並びを変え、localSheetId を同じシートに付け替え、式を変えない" {
+  // (名前, 編集, 後の並び, 後の名前ごとの localSheetId)
+  let cases : Array[(String, @core.SheetEdit, Array[String], Array[Int32?])] = [
+    (
+      "先頭を最後へ",
+      Move(name="A", from=0, to=2),
+      ["Old", "C", "A"],
+      [None, Some(0), Some(1)],
+    ),
+    (
+      "最後を先頭へ",
+      Move(name="c", from=2, to=0),
+      ["C", "A", "Old"],
+      [None, Some(2), Some(0)],
+    ),
+    (
+      "間を後ろへ",
+      Move(name="Old", from=1, to=2),
+      ["A", "C", "Old"],
+      [None, Some(2), Some(1)],
+    ),
+  ]
+  for c in cases {
+    let (what, edit, order, locals) = c
+    let wb = sheets_book()
+    // 書き換えない関数を渡す（3D 参照の端の書き換えは @formula の sheet_edit_rewrite が決める）
+    let r = wb.setup_writer().apply_sheet_edit(edit, fake_rewrite("Nope", None))
+    assert_true(r is Ok({ rewritten: [], }), msg=what)
+    assert_eq(wb.sheets().map(s => s.name()), order, msg=what)
+    assert_eq(wb.defined_names().map(d => d.local_sheet), locals, msg=what)
+    assert_eq(formula_at(wb, "A", "A1"), Some("Old!A1"), msg=what)
+    assert_eq(wb.sheet_edits(), [(0, edit)], msg=what)
+  }
+}
+
+///|
+test "CellWriter::apply_sheet_edit: 同じ位置への並べ替えは何もせず、記録しない" {
+  let wb = sheets_book()
+  let r = wb
+    .setup_writer()
+    .apply_sheet_edit(Move(name="Old", from=1, to=1), fake_rewrite("", None))
+  assert_true(r is Ok(_))
+  assert_eq(wb.sheets().map(s => s.name()), ["A", "Old", "C"])
+  assert_eq(wb.sheet_edits(), [])
+}
+
+///|
+test "sheet_index_after_move と names_after_sheet_move: 動かしたシートは to へ、間のシートは 1 つずれる" {
+  // (from, to, 元の位置ごとの後の位置)
+  let cases : Array[(Int32, Int32, Array[Int32])] = [
+    (0, 3, [3, 0, 1, 2, 4]),
+    (3, 0, [1, 2, 3, 0, 4]),
+    (1, 2, [0, 2, 1, 3, 4]),
+    (4, 4, [0, 1, 2, 3, 4]),
+  ]
+  for c in cases {
+    let (from, to, want) = c
+    let got = [0, 1, 2, 3, 4].map(k => @core.sheet_index_after_move(k, from, to))
+    assert_eq(got, want, msg="\{from}->\{to}")
+    let names : Array[@core.DefinedName] = [0, 1, 2, 3, 4].map(k => {
+      name: "n\{k}",
+      local_sheet: Some(k),
+      formula: "1",
+      hidden: false,
+    })
+    names.push({ name: "all", local_sheet: None, formula: "1", hidden: false, })
+    let after = @core.names_after_sheet_move(names, from, to)
+    assert_eq(after.map(d => d.local_sheet), want.map(k => Some(k)) + [None])
+  }
+}
+
+///|
+test "sheet_index_after_move: 移して逆に移すと元の位置に戻る（乱数）" {
+  let rand = @random.Rand()
+  for _ in 0..<200 {
+    let n = rand.int(limit=8) + 1
+    let from = rand.int(limit=n)
+    let to = rand.int(limit=n)
+    let all : Array[Int32] = (0).until(n).collect()
+    let after = all.map(k => @core.sheet_index_after_move(k, from, to))
+    // 位置は並びの入れ替え（重ならず、0..n-1 の全部）
+    let sorted = after.copy()
+    sorted.sort()
+    assert_eq(sorted, all)
+    let back = after.map(k => @core.sheet_index_after_move(k, to, from))
+    assert_eq(back, all)
+  }
+}
+
+///|
+test "BookEdit::inverse と locate: 並べ替えの逆は元の位置への並べ替えで、セルは動かない" {
+  let e : @core.BookEdit = Sheet(Move(name="S", from=1, to=3))
+  assert_eq(e.inverse(), Some(Sheet(Move(name="S", from=3, to=1))))
+  assert_eq(e.locate("S", @core.CellRef::parse("B2").unwrap()), Stays)
 }

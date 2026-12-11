@@ -180,7 +180,7 @@ fn lines_shift(
 
 ///|
 /// シートの名前の変更と削除。名前を変えたシートの範囲は新しい名前にし、消したシートの範囲は Gone。
-/// シートを足しても何も変わらない。シートの名前は大文字小文字を区別しない。
+/// シートを足すか移しても何も変わらない。シートの名前は大文字小文字を区別しない。
 fn sheet_shift(edit : @core.SheetEdit) -> (String, @core.Range) -> Shifted {
   fn(s, r) {
     match @core.sheet_after(s, edit) {
@@ -693,7 +693,7 @@ fn place_on_disk(
         if @core.name_key(name) == lower {
           return (now_sheet, now_range, false)
         }
-      Sheet(Delete(..)) => ()
+      Sheet(Delete(..) | Move(..)) => ()
       // FIXME: 範囲の移動と並べ替えは、今のサーバーからは届かない（State::unsaved_edits は行の編集とシートの編集だけを
       // 入れる）。届いても逆にたどらない。そのため、保存していない移動か並べ替えの後に、動いた先のセルへ足したコメント
       // （Added）と、Added のコメントを動かしたものは、ファイルに今の番地で書かれ、ディスクの xlsx の中身の番地とずれる。

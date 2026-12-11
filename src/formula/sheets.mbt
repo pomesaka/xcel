@@ -128,6 +128,110 @@ pub fn SheetSpan::after_delete(
 }
 
 ///|
+/// 3D 参照の並びの name のシートを、並びの位置 to（移した後の位置）へ移した後の並び。sheets は移す前のブックのシートの並び。
+/// 式の綴りは、端のシートをもう一方の端の向こうへ動かしたときだけ変える。動かした端を、もう一方の端の側で隣にあった
+/// シートに替える。ほかの並べ替えは綴りを変えず、並びの範囲は今の並びで両端の間のシートになる（計算は src/calc が今の並びで広げる）。
+/// 両端のどちらかが sheets に無い並びと、first が last より後ろにある並びは変えない。
+/// 根拠: 3D 参照の文書の Move an endpoint の節「端の順を入れ替えなければ新しい間のシートを計算に入れる。入れ替えると端が替わる。
+/// Sheet2 を Sheet6 の後へ動かすと Sheet3:Sheet6、Sheet6 を Sheet2 の前へ動かすと Sheet2:Sheet5」と、Move の節「間のシートを
+/// 並びの外へ動かすと計算から除く」
+/// （https://support.microsoft.com/en-us/office/create-a-3-d-reference-to-the-same-cell-range-on-multiple-worksheets-40ca91ff-9dcb-4ad1-99d2-787d0bc888b6 、
+/// 2026-12-11 に読んだ）。
+/// FIXME: 隣り合う 2 枚の並び（Sheet2:Sheet3）の端を入れ替えて 1 枚になったときの綴り（`Sheet3!A1` にする）は、
+/// 文書に無く、実機で確かめていない（未確認）
+pub fn SheetSpan::after_move(
+  self : SheetSpan,
+  name : String,
+  to : Int32,
+  sheets : Array[String],
+) -> SpanAfterDelete {
+  let find = (s : String) => @core.find_name(sheets, s)
+  guard (find(self.first), find(self.last), find(name))
+    is (Some(i), Some(j), Some(k)) else {
+    return Kept(self)
+  }
+  if i >= j || (k != i && k != j) {
+    return Kept(self)
+  }
+  // 動かさなかった端の、移した後の位置
+  let other = if k == i { j } else { i }
+  let other_after = @core.sheet_index_after_move(other, k, to)
+  let reversed = if k == i { to > other_after } else { to < other_after }
+  if !reversed {
+    return Kept(self)
+  }
+  let m = if k == i { i + 1 } else { j - 1 }
+  // 内側の隣がもう一方の端（隣り合う 2 枚）なら、1 枚になる
+  if m == other {
+    return Single(sheets[other])
+  }
+  let moved = sheets[m]
+  if k == i {
+    Kept({ ..self, first: moved, })
+  } else {
+    Kept({ ..self, last: moved, })
+  }
+}
+
+///|
+/// シートの並べ替えで式の綴りを書き換える関数。3D 参照の端の入れ替えだけを書き換える（SheetSpan::after_move）。
+fn sheet_move_rewrite(
+  name : String,
+  to : Int32,
+  sheets~ : Array[String],
+) -> @core.FormulaRewrite {
+  fn(text, _home, _drow, _dcol) {
+    guard read_rewritable(text, read_or_none) is Some(e) else { return None }
+    let out = e.map(x => x.map_ref3d(span => span.after_move(name, to, sheets)))
+    if out == e {
+      Some(text)
+    } else {
+      Some(out.to_formula())
+    }
+  }
+}
+
+///|
+/// 式の 3D 参照を f の並びに替える。並びが 1 枚になればふつうの参照に、無くなれば #REF! にする。
+fn Expr::map_ref3d(self : Expr, f : (SheetSpan) -> SpanAfterDelete) -> Expr {
+  fn go(e : Expr) -> Expr {
+    match e {
+      Ref3d(span, r) =>
+        match f(span) {
+          Kept(s) => if s == span { e } else { Ref3d(s, r) }
+          Single(s) =>
+            match r {
+              Cells(a, b) if a == b => Cell(Some(s), a)
+              _ => Area(Some(s), r)
+            }
+          Gone => Error(Ref)
+        }
+      Unary(op, x) => Unary(op, go(x))
+      Percent(x) => Percent(go(x))
+      Binary(op, l, r) => Binary(op, go(l), go(r))
+      Call(name, args) => Call(name, args.map(go))
+      Apply(g, args) => Apply(go(g), args.map(go))
+      Paren(x) => Paren(go(x))
+      Union(xs) => Union(xs.map(go))
+      Cell(_)
+      | Area(_)
+      | SheetName(_, _)
+      | External(_, _)
+      | Number(_)
+      | Text(_)
+      | Bool(_)
+      | Error(_)
+      | Name(_)
+      | Structured(_)
+      | OptionalParam(_)
+      | ArrayConst(_)
+      | Missing => e
+    }
+  }
+  go(self)
+}
+
+///|
 /// シートの名前の変更か削除に合わせて式の綴りを書き換える関数（@core.CellWriter::apply_sheet_edit に渡す）。
 /// 指す先の変わらない式は元の綴りのまま返す（綴りを作り直すと、空白や `_xlfn.` が変わるため）。読めない式は None。
 /// sheets は編集の前のブックのシートの並び（Expr::rename_sheet）。
@@ -172,7 +276,8 @@ pub fn refers_to_sheet(text : String, name : String) -> Bool {
 /// シートの編集で式を書き換える関数。CellWriter::apply_sheet_edit に渡すのはこれだけにする
 /// （編集と書き換えの組み合わせを呼ぶ側ごとに作ると、モデルと保存の当て直しが食い違うため）。
 /// sheets は編集を当てる前のブックのシートの並び（3D 参照の端を寄せるのに使う）。
-/// シートの追加はブックの末尾に足すので、3D 参照の間に入らず、式を変えない。
+/// シートの追加はブックの末尾に足すので、3D 参照の間に入らず、式を変えない。シートの並べ替えは、3D 参照の端を
+/// もう一方の端の向こうへ動かしたときだけ書き換える（SheetSpan::after_move）。
 pub fn sheet_edit_rewrite(
   edit : @core.SheetEdit,
   sheets~ : Array[String],
@@ -181,5 +286,6 @@ pub fn sheet_edit_rewrite(
     Add(..) => (_, _, _, _) => None
     Rename(from~, to~) => sheet_rewrite(from, Some(to), sheets~)
     Delete(name~) => sheet_rewrite(name, None, sheets~)
+    Move(name~, to~, ..) => sheet_move_rewrite(name, to, sheets~)
   }
 }

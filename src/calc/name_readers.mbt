@@ -61,6 +61,19 @@ fn names_used(e : @formula.Expr) -> Array[String] {
 }
 
 ///|
+/// シートの並びの位置を読む関数（SHEET、SHEETS）を、式か使う名前の中に含む式のセル。シートの並べ替えの前に呼ぶ。
+pub fn Calc::sheet_order_readers(self : Calc) -> Array[CellKey] {
+  let out = []
+  for key, f in self.formulas {
+    if f.reads_sheet_order {
+      out.push(key)
+    }
+  }
+  out.sort()
+  out
+}
+
+///|
 /// sheet のシートのセルを読む式のセル（3D 参照で並びの間に入るものも、評価で決まる参照で読むものも）。
 /// シートの削除の前の Calc で呼ぶ。消すシートを並びの間に持つ 3D 参照は綴りが変わらず、作り直した依存は消した後の
 /// 並びしか見ないので、ここで拾って計算し直す。シートの名前は大文字小文字を区別しない。順は CellKey の比べ方の順。

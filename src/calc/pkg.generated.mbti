@@ -32,6 +32,7 @@ pub fn Calc::set_auto_filter(Self, String, @core.AutoFilter?, rows? : Array[(Int
 pub fn Calc::set_cell(Self, String, @core.CellRef, @core.Cell) -> Result[Report, CalcError]
 pub fn Calc::set_hidden(Self, String, @core.Axis, Int32, Int32, Bool) -> Result[Report, CalcError]
 pub fn Calc::set_hidden_spans(Self, String, @core.Axis, Array[(Int32, Int32)], Bool) -> Result[Report, CalcError]
+pub fn Calc::sheet_order_readers(Self) -> Array[CellKey]
 pub fn Calc::sheet_readers(Self, String) -> Array[CellKey]
 pub fn Calc::sort_rows(Self, @core.RowOrder) -> Result[(Report, @core.RowOrderReport), CalcError]
 pub fn Calc::undo(Self, @core.Restorable) -> Result[(Report, EditDone), CalcError]

@@ -24,6 +24,10 @@ priv enum Step {
   /// 行と列の挿入、削除、隠す、大きさ（見出しのメニューとドラッグ）。送る本文の並びを持ち、戻すときは順に送る。
   /// 行の番号を持つので、そのシートのほかの行の編集で捨てる
   Lines(LineStep)
+  /// シートの並べ替え（タブのドラッグとメニュー）。from から to へ移した（0 から数えた全部の並びの位置）。戻すときは
+  /// 同じ口（POST /api/sheets/move）で from へ送る。シートは名前で指すので、ほかの編集で名前が変われば付け替え、
+  /// 消されれば捨てる
+  SheetMove(sheet~ : String, from~ : Int32, to~ : Int32)
 }
 
 ///|
@@ -306,6 +310,8 @@ priv enum Api {
   FilterApi
   /// POST /api/sort（並べ替えと、その元に戻す）
   SortApi
+  /// POST /api/sheets/move（シートの並べ替えと、その元に戻す）
+  SheetMoveApi
 }
 
 ///|
@@ -316,6 +322,7 @@ fn Api::route(self : Api) -> @view.Route {
     MoveApi | MoveBackApi => Move
     FilterApi => AutoFilter
     SortApi => Sort
+    SheetMoveApi => Sheets(MoveSheet)
   }
 }
 
@@ -339,6 +346,7 @@ fn Api::fail_text(self : Api, status : Int32, why : String) -> String {
       why +
       (if status == 409 { "。▼ から開き直す" } else { "" })
     SortApi => "並べ替えられなかった（\{status}）: " + why
+    SheetMoveApi => "シートを移せなかった（\{status}）: " + why
   }
 }
 
@@ -351,6 +359,7 @@ fn Step::api(self : Step) -> Api {
     Move(_) => MoveBackApi
     Filter(..) => FilterApi
     Sort(_) => SortApi
+    SheetMove(..) => SheetMoveApi
     // 行と列の歩は口を本文ごとに持ち、send_lines が送る（ここの口は使わない）
     Lines(_) => SetApi
   }
@@ -368,6 +377,19 @@ fn step_of_reply(api : Api, reply : Json) -> Step? {
       .to_option()
       .bind(r => r.undo)
       .map(b => Sort(b))
+  }
+  if api is SheetMoveApi {
+    // 同じ位置への移動は版を上げず、返事の from_index と to_index が同じ。戻す歩を積まない。
+    // 3D 参照の端を書き換えた並べ替えも、逆の並べ替えで元に戻らない（undoable が偽）ので積まない（skipped_text が知らせる）
+    return @view.SheetReply::of_json(reply)
+      .to_option()
+      .bind(r => {
+        match r.edit {
+          Move(name~, from~, to~) if from != to && r.undoable =>
+            Some(SheetMove(sheet=name, from~, to~))
+          _ => None
+        }
+      })
   }
   if api is FilterApi {
     // 条件も隠れも変わらない送り直しは、戻す歩を積まない。読めない返事は skipped_text が帯に出す
@@ -424,6 +446,9 @@ fn revert_request(step : Step) -> Json {
     Filter(body~, ..) => body
     // base は並べた後の版のまま送る（その後の番地のずれる編集をサーバーが断る）
     Sort(body) => body.to_json()
+    // 元の位置へ戻す。base は付けない（並べ替えは番地を変えないので、その後のセルの編集とは食い違わない）
+    SheetMove(sheet~, from~, ..) =>
+      @view.SheetBody::Move(sheet~, to=from, base=None).to_json()
     Lines(_) => Json::null()
   }
 }
@@ -510,6 +535,16 @@ fn skipped_text(api : Api, reply : Json) -> String? {
     SortApi =>
       match @view.SortReply::of_json(reply) {
         Ok(r) => restored_text(r.restored)
+        Err(m) => Some(unread_reply_text(m))
+      }
+    // シートの並べ替えの返事は、書かなかったセルを持たない。式の綴りを書き換えた並べ替えは元に戻せないと知らせる
+    SheetMoveApi =>
+      match @view.SheetReply::of_json(reply) {
+        Ok({ edit: Move(from~, to~, ..), undoable: false, .. }) if from != to =>
+          Some(
+            "3D 参照の端のシートを入れ替えて式を書き換えたので、このシートの並べ替えは元に戻せない",
+          )
+        Ok(_) => None
         Err(m) => Some(unread_reply_text(m))
       }
     // フィルターの返事は、書かなかったセルを持たない
@@ -726,6 +761,8 @@ fn History::shift_lines(
           }
         // 行と列の歩も、送るときに pop_sendable が並びで決める
         Lines(_) => out.push(step)
+        // 行の編集はシートの並びを変えない
+        SheetMove(..) => out.push(step)
       }
     }
     out
@@ -752,7 +789,7 @@ fn Step::rows_base(self : Step) -> Int32? {
     Sort(b) => b.base
     // 画面が作る移動の本文（revert_request）は base を持たない。shift_lines が編集したシートで捨てる
     Move(b) => b.base
-    Write(_) | Format(..) | Filter(..) => None
+    Write(_) | Format(..) | Filter(..) | SheetMove(..) => None
   }
 }
 
@@ -793,10 +830,12 @@ fn dropped_steps_text(dropped : Int32) -> String? {
 }
 
 ///|
-/// シートの足し、名前の変更、削除に合わせて、履歴を直す。サーバーが編集でしたのと同じことを、戻す中身にもする。
-/// - 書いた式の参照は、どのシートの 1 歩でも @formula.sheet_edit_rewrite で書き換える（名前を変えたシートを指せば新しい名前、消したシートなら #REF!）
+/// シートの足し、名前の変更、削除、並べ替えに合わせて、履歴を直す。サーバーが編集でしたのと同じことを、戻す中身にもする。
+/// - 書いた式の参照は、どのシートの 1 歩でも @formula.sheet_edit_rewrite で書き換える（名前を変えたシートを指せば新しい名前、消したシートなら #REF!、
+///   並べ替えで 3D 参照の端が入れ替われば隣のシート）
 /// - 名前を変えたシートの 1 歩は、新しい名前のシートの 1 歩にする。消したシートの 1 歩は、戻す先が無いので捨てる
-/// sheets は編集の前のシートの並び（3D 参照の端のシートを消したとき、端を寄せるのに使う）。
+/// - 並べ替えの 1 歩は、戻す位置をほかの削除と並べ替えに合わせてずらす
+/// sheets は編集の前の全部のシートの並び（隠したシートも数える。3D 参照の端と、並べ替えの位置はこの並びの番号）。
 /// 返すのは、元に戻すとやり直すの列から捨てた歩の数。
 fn History::apply_sheet_edit(
   self : History,
@@ -813,6 +852,19 @@ fn History::apply_sheet_edit(
           None => e
         }
       Value(_) => e
+    }
+  }
+  // 編集の前の並びの位置 k の、編集の後の位置（並べ替えの歩が戻す位置）。足すのは末尾なので前の位置は動かない
+  let position_after = fn(k : Int32) -> Int32 {
+    match edit {
+      Move(from=f, to=t, ..) => @core.sheet_index_after_move(k, f, t)
+      Delete(name~) =>
+        match @core.find_name(sheets, name) {
+          Some(d) if k > d => k - 1
+          // 末尾を消したら、末尾の位置へ戻す
+          _ => @cmp.minimum(k, sheets.length() - 2)
+        }
+      Add(..) | Rename(..) => k
     }
   }
   // 編集の後のシートの名前。消したシートなら None
@@ -842,7 +894,7 @@ fn History::apply_sheet_edit(
         // 移動の歩は、名前を変えたか消したシートに触れていれば捨てる（shift_lines と同じ）
         Move(body) =>
           match edit {
-            Add(..) => Some(step)
+            Add(..) | Move(..) => Some(step)
             Rename(from=name, ..) | Delete(name~) =>
               if body.touches(name) {
                 None
@@ -853,8 +905,17 @@ fn History::apply_sheet_edit(
         Sort(body) =>
           home_after(body.sheet).map(sheet => Sort({ ..body, sheet, }))
         // 行と列の歩は、シートの編集で並びが変わり送れなくなる（シートの編集は逆を持たない）。削除の控えは
-        // シートの名前でも照らすので名前を直して残せない
-        Lines(_) => None
+        // シートの名前でも照らすので名前を直して残せない。並べ替えは番地も名前も変えないので残す
+        Lines(_) => if edit is Move(..) { Some(step) } else { None }
+        SheetMove(sheet=home, from~, to~) =>
+          home_after(home).map(sheet => {
+            // 歩が編集の前の並びを表す（sheets の to の位置にこのシートがある）ときだけ、位置を付け替える。自分の並べ替えの
+            // event が、その歩を積んだ後に届いたときは、sheets はその並べ替えの前の並びなので付け替えない
+            guard sheets.get(to) is Some(n) && @core.same_name(n, home) else {
+              return SheetMove(sheet~, from~, to~)
+            }
+            SheetMove(sheet~, from=position_after(from), to=position_after(to))
+          })
         Filter(sheet=home, body~) =>
           home_after(home).map(sheet => {
             guard body is Object(o) else { return Filter(sheet~, body~) }

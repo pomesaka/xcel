@@ -32,7 +32,8 @@ pub fn sheet_after(name : String, edit : SheetEdit) -> SheetFate {
   match edit {
     Rename(from~, to~) if same_name(from, name) => Named(to)
     Delete(name=gone) if same_name(gone, name) => Gone
-    Rename(..) | Delete(..) | Add(..) => Named(name)
+    // 並べ替えは名前を変えない
+    Rename(..) | Delete(..) | Add(..) | Move(..) => Named(name)
   }
 }
 

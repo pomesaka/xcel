@@ -98,6 +98,7 @@ fn send_sheet(
     Rename(..) =>
       (@view.RenameSheet, "シートの名前を変えられなかった")
     Delete(..) => (@view.DeleteSheet, "シートを消せなかった")
+    Move(..) => (@view.MoveSheet, "シートを移せなかった")
   }
   app.post(@view.Route::Sheets(op), body.to_json().stringify(), fn(
     status,
@@ -134,9 +135,71 @@ fn show_tabs(app : App) -> Unit {
       match kind {
         "rename" => start_rename(app, j, app.tabs.names.get(j).unwrap_or(""))
         "delete" => ask_delete(app, j)
+        // メニューの左右は、隣のタブの前か後ろの隙間へ落としたのと同じ
+        "left" => move_sheet(app, j, j - 1)
+        "right" => move_sheet(app, j, j + 2)
+        // 帯の元に戻すとやり直すのボタンと同じ（打っている途中は断る）
+        "undo" | "redo" => format_action(app, kind, "")
         _ => ()
       }
     },
+    fn(j, slot) { move_sheet(app, j, slot) },
+  )
+}
+
+///|
+/// タブ（見えるシート）の moving 番目を、タブの間の slot 番目（0 は最初のタブの前、visible の長さは最後のタブの後。
+/// 動かすタブ自身の両隣も数える）へ落としたときの、移した後の全部の並びの位置（POST /api/sheets/move の to）。
+/// 隠したシートはタブに出ないので、落とした所の前の見えるタブのすぐ後に置く。前に見えるタブが無ければ（先頭に落とした）、
+/// 次の見えるタブのすぐ前に置く。隠したシートは、ほかのシートとの前後を保つ。タブの並びが変わらない（自分の両隣の隙間）か、
+/// 動かないなら None。
+/// all は全部のシートの名前の並び、visible はタブの並び（all の順の部分列）。
+fn sheet_drop_index(
+  all : Array[String],
+  visible : Array[String],
+  moving : Int32,
+  slot : Int32,
+) -> Int32? {
+  guard visible.get(moving) is Some(name) && all.search(name) is Some(from) else {
+    return None
+  }
+  // 自分の両隣の隙間はタブの並びが変わらない。隠したシートとの前後だけを変える送りはしない
+  if slot == moving || slot == moving + 1 {
+    return None
+  }
+  let rest = all.filter(n => n != name)
+  // 落とした所の前の、動かすタブでない見えるタブ
+  let mut prev = None
+  for k = @cmp.minimum(slot, visible.length()) - 1; k >= 0; k = k - 1 {
+    if k != moving {
+      prev = Some(visible[k])
+      break
+    }
+  }
+  let to = match prev {
+    Some(p) => rest.search(p).map(i => i + 1)
+    None => visible.iter().find_first(n => n != name).bind(n => rest.search(n))
+  }
+  match to {
+    Some(t) if t != from => Some(t)
+    _ => None
+  }
+}
+
+///|
+/// タブ i を、タブの間の slot 番目（sheet_drop_index）へ移す。タブのドラッグと、メニューの「左へ移す」「右へ移す」。
+/// 通ったら元に戻すの 1 歩を積む。タブは届いた event: sheets で取り直す（on_sheets）。
+fn move_sheet(app : App, i : Int32, slot : Int32) -> Unit {
+  guard app.tabs.names.get(i) is Some(sheet) &&
+    sheet_drop_index(app.tabs.all_sheets, app.tabs.names, i, slot) is Some(to) else {
+    return
+  }
+  send_step(
+    app,
+    SheetMoveApi,
+    @view.SheetBody::Move(sheet~, to~, base=Some(app.version)).to_json(),
+    fn(step) { app.history.wrote(step) },
+    fn() { () },
   )
 }
 
@@ -178,18 +241,27 @@ fn reload_tabs(app : App, after~ : (App) -> Unit = _ => ()) -> Unit {
 }
 
 ///|
-/// シートが足されたか、名前が変わったか、消された（event: sheets。自分の変更も、ほかの画面や CLI の変更も届く）。
-/// 元に戻すの列のシートの名前と式を直し、タブを取り直し、今のシートが消えたら隣のシートを開く。
+/// シートが足されたか、名前が変わったか、消されたか、並べ替えられた（event: sheets。自分の変更も、ほかの画面や CLI の変更も
+/// 届く）。元に戻すの列のシートの名前と式を直し（並べ替えでは行と列の歩を残す）、タブを取り直し、今のシートが消えたら隣のシートを開く。
 /// コメントの範囲のシートの名前もサーバーが直すので、読み直す。
 fn on_sheets(app : App, r : @view.SheetReply) -> Unit {
   let e = r.edit
   if dropped_sheet_steps_text(
-      app.history.apply_sheet_edit(e, sheets=app.tabs.names),
+      // 編集の前の全部の並び（隠したシートも数える。3D 参照の端と、並べ替えの歩の位置はこの並びの番号）
+      app.history.apply_sheet_edit(e, sheets=app.tabs.all_sheets),
     )
     is Some(text) {
     app.notify(n => n.refused(text))
   }
   load_comments(app)
+  // 計算し直して値の変わったセルがある（削除で #REF! になった式、並べ替えで並びの変わる 3D 参照と SHEET、その下流）。
+  // どのシートのセルかは返事に無いので、CellValues の event と同じく今のシートの見える塊を取り直す
+  if r.changed > 0 {
+    if !app.is_editing() {
+      load_input(app)
+    }
+    refetch_chunks(app)
+  }
   // 今のシートは、開く途中でも新しいシートを指す app.tabs.tab で決める
   let c = app.tabs.tab
   let at = app.tabs.names.search(c).unwrap_or(0)

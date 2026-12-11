@@ -17,6 +17,7 @@ test "ChangeEvent: 返事に client と agent_writes を足した data を読み
     "sheets": ["S", "T"],
     "changed": 0,
     "comments_removed": [],
+    "undoable": false,
     "client": "",
     "agent_writes": 0,
   }
@@ -126,4 +127,25 @@ test "ChangeKind::shifts_addresses: 番地のずれる編集は行と列、移�
       msg=event.name(),
     )
   }
+}
+
+///|
+test "Change::shifts_addresses: シートの event のうち、並べ替えだけは番地をずらさず、same_rows の無い data を読む" {
+  let reply = (edit : @core.SheetEdit, layout : @view.RowsLayout?) => @view.SheetReply::{
+    version: 2,
+    edit,
+    sheets: ["A", "B"],
+    changed: 0,
+    comments_removed: [],
+    layout,
+    undoable: false,
+  }
+  let moved = reply(Move(name="B", from=1, to=0), None)
+  let c : @view.Change = Sheets(moved)
+  assert_false(c.shifts_addresses())
+  assert_eq(@view.Change::of_json(Sheets, moved.to_json()), Ok(c))
+  // ほかのシートの編集は番地をずらし、same_rows が無ければ読まない
+  let renamed = reply(Rename(from="A", to="X"), None)
+  assert_true(@view.Change::Sheets(renamed).shifts_addresses())
+  assert_true(@view.Change::of_json(Sheets, renamed.to_json()) is Err(_))
 }

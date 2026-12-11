@@ -71,6 +71,11 @@ test "POST /api/sheets/*: 誤った要求は断り、何も変えない" {
     (RenameSheet, "{\"sheet\":\"Zeta\",\"name\":\"X\",\"base\":9}", 400),
     (DeleteSheet, "{\"sheet\":\"Nope\"}", 404),
     (DeleteSheet, "{\"sheet\":\"Zeta\",\"base\":\"x\"}", 400),
+    (MoveSheet, "{\"sheet\":\"Zeta\"}", 400),
+    (MoveSheet, "{\"sheet\":\"Nope\",\"to\":1}", 404),
+    (MoveSheet, "{\"sheet\":\"Zeta\",\"to\":2}", 400),
+    (MoveSheet, "{\"sheet\":\"Zeta\",\"to\":-1}", 400),
+    (MoveSheet, "{\"sheet\":\"Zeta\",\"to\":1,\"base\":9}", 400),
   ]
   for c in cases {
     let s = write_state()
@@ -622,4 +627,50 @@ test "シートの削除の changed は、消したシートを読む式とそ�
   assert_eq(status, 200, msg=reply.stringify())
   // #REF! になった Alpha!A1、D1、D2 と、D1 と D2 の両方の下流の D3
   assert_eq(get(reply, "changed"), 4)
+}
+
+///|
+test "POST /api/sheets/move: 並びを変えて版を 1 つ上げ、同じ位置なら版を上げず、並べ替えの前の base の書き込みも通る" {
+  let s = write_state()
+  let e = Edits::new()
+  let hub = @comment.Comments::new()
+  let (status, reply, changed) = parts_of(
+    handle_sheet(s, e, hub, MoveSheet, "{\"sheet\":\"alpha\",\"to\":0}"),
+    e,
+  )
+  assert_eq(
+    (status, changed, e.version.now),
+    (200, true, 1),
+    msg=reply.stringify(),
+  )
+  assert_eq(get(reply, "op"), "move")
+  assert_eq(get(reply, "sheet"), "Alpha")
+  assert_eq(get(reply, "from_index"), 1)
+  assert_eq(get(reply, "to_index"), 0)
+  // 式の綴りを書き換えない並べ替えは、逆の並べ替えで元に戻せる
+  assert_eq(get(reply, "undoable"), true)
+  assert_eq(get(reply, "sheets"), ["Alpha", "Zeta"])
+  // 番地は変わらないので、並べ替えの前に読んだ版の書き込みも通る
+  let (status, _, _) = send(
+    s, e, "{\"sheet\":\"Zeta\",\"cells\":[{\"at\":\"A1\",\"value\":5}],\"base\":0}",
+  )
+  assert_eq(status, 200)
+  // 同じ位置へは何もせず、版も上げない
+  let before = e.version.now
+  let (status, reply, changed) = parts_of(
+    handle_sheet(s, e, hub, MoveSheet, "{\"sheet\":\"Alpha\",\"to\":0}"),
+    e,
+  )
+  assert_eq(
+    (status, changed, e.version.now),
+    (200, false, before),
+    msg=reply.stringify(),
+  )
+  // 戻すと元の並び
+  let (status, _, _) = parts_of(
+    handle_sheet(s, e, hub, MoveSheet, "{\"sheet\":\"Alpha\",\"to\":1}"),
+    e,
+  )
+  assert_eq(status, 200)
+  assert_eq(s.book.sheets().map(x => x.name()), ["Zeta", "Alpha"])
 }

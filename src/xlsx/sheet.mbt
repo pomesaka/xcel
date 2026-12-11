@@ -533,6 +533,8 @@ fn[T] model(
       "the edit splits the auto filter \{r.to_a1()} on \{sheet}"
     UnreadableFormula(at, f) => "cannot read the formula at \{at}: \{f}"
     LastVisibleSheet(n) => "deleting \{n} leaves no visible sheet"
+    StaleSheetPosition(n, at) => "the sheet \{n} is no longer at \{at}"
+    SheetPositionOutOfRange(at) => "no sheet position \{at}"
     OverlappingValidation(a, b) =>
       "data validation \{a.to_a1()} overlaps \{b.to_a1()}"
     NoRule(r) => "no rule \{r}"

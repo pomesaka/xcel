@@ -111,6 +111,7 @@ pub let routes : ReadOnlyArray[Route] = [
   Sheets(AddSheet),
   Sheets(RenameSheet),
   Sheets(DeleteSheet),
+  Sheets(MoveSheet),
   Merge(Merge),
   Merge(Unmerge),
   Rules(Validation),
@@ -166,6 +167,7 @@ pub fn Route::path(self : Route) -> String {
     Sheets(AddSheet) => "/api/sheets/add"
     Sheets(RenameSheet) => "/api/sheets/rename"
     Sheets(DeleteSheet) => "/api/sheets/delete"
+    Sheets(MoveSheet) => "/api/sheets/move"
     Merge(Merge) => "/api/merge"
     Merge(Unmerge) => "/api/unmerge"
     Rules(Validation) => "/api/validations"

@@ -10,6 +10,19 @@
 /// 行の非表示が変わったときは、src/calc が Expr::reads_row_visibility の式を計算し直す。
 
 ///|
+/// 式がシートの並びの位置を読む関数（SHEET、SHEETS）を含むか。シートを並べ替えたときに、計算し直す式を選ぶのに使う。
+pub fn Expr::reads_sheet_order(self : Expr) -> Bool {
+  let mut v = false
+  self.each_node(e => {
+    if e is Call(name, _) &&
+      registry().get(name) is Some({ reads_sheet_order: true, .. }) {
+      v = true
+    }
+  })
+  v
+}
+
+///|
 /// 式が行の見え方を読む関数（SUBTOTAL、AGGREGATE）を含むか。行を隠すか見せたときに、計算し直す式を選ぶのに使う。
 pub fn Expr::reads_row_visibility(self : Expr) -> Bool {
   let mut v = false

@@ -63,6 +63,8 @@ priv struct FormulaCell {
   excel_volatile : Bool
   /// 行の見え方を読む関数（SUBTOTAL、AGGREGATE）を、式か使う名前の中に含むか。行を隠すか見せたときに計算し直す
   reads_rows : Bool
+  /// シートの並びの位置を読む関数（SHEET、SHEETS）を、式か使う名前の中に含むか。シートを並べ替えたときに計算し直す
+  reads_sheet_order : Bool
   /// 読む範囲（定義された名前の中の参照も含む）。シート名はブックの綴りに直してある。
   /// 前の value_reads 個が値を読む範囲（@formula.Expr::value_references）で、残りは OFFSET の基準や ROW の引数のように
   /// 位置だけを使う範囲。値を読む範囲は循環参照の判定だけが見る

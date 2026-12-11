@@ -55,7 +55,13 @@ fn info_specs() -> Array[FnSpec] {
         v => Scalar(Text(to_text(need(scalar(v, ctx)))))
       }
     }),
-    spec("SHEET", Documented(["[value]"]), fn_sheet, prefix=Xlfn),
+    spec(
+      "SHEET",
+      Documented(["[value]"]),
+      fn_sheet,
+      prefix=Xlfn,
+      reads_sheet_order=true,
+    ),
     // 根拠: SHEETS の文書「reference を省くとブックのシートの数。正しい値でなければ #REF!」
     // （https://support.microsoft.com/en-us/office/sheets-function-770515eb-e1e8-45ce-8066-b557e5e4b80b）。
     // 3D 参照は並びのシートの数（文書の例「Sheet2 と Sheet3 を含む 3D 参照の名前 My3DRef で 2」）。
@@ -76,6 +82,7 @@ fn info_specs() -> Array[FnSpec] {
       },
       prefix=Xlfn,
       position_args=All,
+      reads_sheet_order=true,
     ),
     spec(
       "WEEKNUM",
