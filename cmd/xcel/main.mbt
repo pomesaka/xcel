@@ -76,10 +76,10 @@ async fn main {
       now~,
       locale=@local.locale(),
     )
-    if out.file is Some((path, bytes)) {
-      let f = @fs.create(path, allow_existing=true)
-      f.write(bytes)
-      f.close()
+    match out.file {
+      Some(Replace(path, bytes)) => write_file(path, bytes)
+      Some(CreateNew(path, bytes)) => create_file(path, bytes)
+      None => ()
     }
     Ok(out)
   } catch {
@@ -116,4 +116,33 @@ async fn local_now() -> Double {
     }
   }
   day.to_double() + @core.time_to_fraction(int(h), int(mi), int(s).to_double())
+}
+
+///|
+/// bytes をファイル path に書く。あれば置き換える。
+async fn write_file(path : String, bytes : Bytes) -> Unit {
+  let f = @fs.create(path, allow_existing=true)
+  defer f.close()
+  f.write(bytes)
+}
+
+///|
+/// bytes を、まだ無いファイル path に作って書く。あるか、フォルダが無ければ理由を UsageError で返す。
+/// 作った後の書き込みに失敗したら、作ったファイルを消す（残すと、次の xcel new が「既にある」で断るため）。
+async fn create_file(path : String, bytes : Bytes) -> Unit {
+  let f = @fs.create(path, allow_existing=false) catch {
+    @os_error.OsError(AlreadyExists, ..) =>
+      raise UsageError(
+        "\{path} は既にある。上書きしないので、別の名前にするか、消してから作る",
+      )
+    @os_error.OsError(NotFound, ..) =>
+      raise UsageError(
+        "\{path} のフォルダが無い。フォルダは作らないので、先に作る",
+      )
+    e => raise e
+  }
+  // 後に書いたものが先に走るので、閉じてから消す
+  errdefer @fs.remove(path, allow_missing=true)
+  defer f.close()
+  f.write(bytes)
 }

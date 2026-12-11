@@ -1573,3 +1573,13 @@ test "足したフォントは元の <font> を写して <i/> だけを替え、
   assert_eq(font_of(2), { ..@core.Font::default(), bold: true, })
   assert_eq(font_of(3), { ..@core.Font::default(), italic: true, })
 }
+
+///|
+test "blank_book: Sheet1 だけの空のブックで、書式を足せ、何も変えずに保存すると同じバイト列" {
+  let bytes = @xlsx.blank_book()
+  let book = @xlsx.Book::open(bytes)
+  assert_eq(book.workbook.sheets().map(s => s.name()), ["Sheet1"])
+  assert_true(book.can_add_formats())
+  assert_eq(book.warnings(), [])
+  assert_true(book.save() == bytes)
+}

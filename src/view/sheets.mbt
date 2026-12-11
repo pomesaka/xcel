@@ -220,3 +220,17 @@ pub fn SheetReply::of_json(j : Json) -> Result[SheetReply, String] {
     undoable: u is True,
   })
 }
+
+///|
+/// シートの名前が決まりに合わないか重なるときの、人に見せる理由。ほかの誤りは None。
+/// サーバーのシートの口と `xcel new` が同じ文を出すために、ここに置く。
+pub fn sheet_name_refusal(m : @core.ModelError) -> String? {
+  match m {
+    InvalidSheetName(n) =>
+      Some(
+        "シートの名前が決まりに合わない（1〜31 文字、\\ / ? * [ ] : を含まない、' で始まらず終わらない、History でない）: \{n}",
+      )
+    DuplicateSheetName(n) => Some("同じ名前のシートがある: \{n}")
+    _ => None
+  }
+}

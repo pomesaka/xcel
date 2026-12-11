@@ -178,15 +178,9 @@ fn rename_removed(removed : Array[Removal], edit : @core.SheetEdit) -> Unit {
 /// シートの編集に決まる、calc の誤りの理由。ほかの誤りはシートの編集では出ない（EditStep::refused が 500 にする）。
 fn sheet_edit_refusal(m : @core.ModelError) -> Refused? {
   match m {
-    InvalidSheetName(n) =>
-      Some(
-        refused(
-          400,
-          "シートの名前が決まりに合わない（1〜31 文字、\\ / ? * [ ] : を含まない、' で始まらず終わらない、History でない）: \{n}",
-        ),
-      )
-    DuplicateSheetName(n) =>
-      Some(refused(409, "同じ名前のシートがある: \{n}"))
+    InvalidSheetName(_) => @view.sheet_name_refusal(m).map(w => refused(400, w))
+    DuplicateSheetName(_) =>
+      @view.sheet_name_refusal(m).map(w => refused(409, w))
     LastVisibleSheet(n) =>
       Some(refused(409, "\{n} を消すと見えるシートが無くなる"))
     SheetPositionOutOfRange(at) =>

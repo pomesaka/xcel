@@ -273,7 +273,7 @@ sample_detach_rows() {
 # 名前も扱うファイル（式の字句、構造化参照、関数の引数、表示の式、列の見出しの語）は、名前でない行だけを字面で除く
 rule_names() {
   rule '名前（シート、表、定義された名前、表の列、LET と LAMBDA の名前）は @core.name_key か @core.same_name（src/core/names.mbt）で比べる。.to_lower() で比べない。名前でない文字なら lint.sh の rule_names の除く型に足す' \
-    '^(src/core/(cf|filter|names|numfmt|validation)|src/formula/(coerce|criteria|lookup_table|regex|text|textsplit)|src/view/link|src/xlsx/(book|metadata)|web/(fill|filter))\.mbt:|^src/view/suggest_sheet\.mbt:[0-9]+:\s*let l = label\.to_lower\(\)$|^src/formula/parse\.mbt:[0-9]+:.*w\.to_lower\(\)\.(has|strip)_prefix\("_xl(op|pm)\."\)|^src/formula/structured\.mbt:[0-9]+:\s*match String::from_array\(self\.src\[from:self\.pos\]\)\.to_lower\(\) \{$|^src/formula/refs\.mbt:[0-9]+:.*t\.to_lower\(\) == "contents"|^src/formula/(funcs|refinfo)\.mbt:[0-9]+:.*text_arg\(args, 0, ctx\)\.to_lower\(\)|^src/formula/display\.mbt:[0-9]+:\s*(let lower = text|let l = w|while hidden_prefixes\.search_by\(h => w)\.to_lower\(\)|^src/formula/limits\.mbt:[0-9]+:\s*let word = String::from_array\(src\[i:i \+ 6\]\)\.to_lower\(\)$' \
+    '^(src/core/(cf|filter|names|numfmt|validation)|src/formula/(coerce|criteria|lookup_table|regex|text|textsplit)|src/view/link|src/xlsx/(book|metadata)|web/(fill|filter))\.mbt:|^src/view/suggest_sheet\.mbt:[0-9]+:\s*let l = label\.to_lower\(\)$|^src/formula/parse\.mbt:[0-9]+:.*w\.to_lower\(\)\.(has|strip)_prefix\("_xl(op|pm)\."\)|^src/formula/structured\.mbt:[0-9]+:\s*match String::from_array\(self\.src\[from:self\.pos\]\)\.to_lower\(\) \{$|^src/formula/refs\.mbt:[0-9]+:.*t\.to_lower\(\) == "contents"|^src/formula/(funcs|refinfo)\.mbt:[0-9]+:.*text_arg\(args, 0, ctx\)\.to_lower\(\)|^src/formula/display\.mbt:[0-9]+:\s*(let lower = text|let l = w|while hidden_prefixes\.search_by\(h => w)\.to_lower\(\)|^src/formula/limits\.mbt:[0-9]+:\s*let word = String::from_array\(src\[i:i \+ 6\]\)\.to_lower\(\)$|^cmd/xcel/command\.mbt:[0-9]+:\s*guard file\.length\(\) > 5 && path\.to_lower\(\)\.has_suffix\("\.xlsx"\) else \{$' \
     -e '\.to_lower\(' src cmd web
 }
 sample_names() {
@@ -292,6 +292,7 @@ sample_names() {
   sample names bad src/formula/structured.mbt '  if table.to_lower() == lower {'
   sample names bad src/formula/parse.mbt '  if name.to_lower() == other.to_lower() {'
   sample names good src/formula/x.mbt '  if @core.same_name(a, b) {'
+  sample names excepted cmd/xcel/command.mbt '      guard file.length() > 5 && path.to_lower().has_suffix(".xlsx") else {'
 }
 
 # run_rule <規則> <ディレクトリ> <LINT_NO_EXCEPT>: ディレクトリで規則を当て、立った failed（0 か 1）を出す。rg が失敗したら空

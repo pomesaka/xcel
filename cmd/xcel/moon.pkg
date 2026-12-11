@@ -1,5 +1,6 @@
 import {
   "moonbitlang/core/async/fs",
+  "moonbitlang/core/async/os_error",
   "moonbitlang/core/async/http",
   "pomesaka/xcel/cmd/local",
   "moonbitlang/core/async/process",

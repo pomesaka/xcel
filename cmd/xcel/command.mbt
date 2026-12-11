@@ -17,6 +17,8 @@ enum Command {
   Resave(input~ : String, output~ : String)
   /// `xcel rules`。check の規則の登録の一覧。ブックを読まない
   Rules(profile~ : @view.Profile?, markdown~ : Bool)
+  /// `xcel new`。sheets の名前の順のシートを持つ空のブックを、まだ無いファイル path に作る（空なら Sheet1 だけ）
+  New(path~ : String, sheets~ : Array[String])
 }
 
 ///|
@@ -26,7 +28,7 @@ fn Command::inputs(self : Command) -> Array[String] {
     Query(path~, ..) | Dump(path~) => [path]
     DiffKeyed(a~, b~, ..) | DiffPositional(a~, b~) => [a, b]
     Resave(input~, ..) => [input]
-    Rules(..) => []
+    Rules(..) | New(..) => []
   }
 }
 
@@ -35,7 +37,7 @@ fn Command::inputs(self : Command) -> Array[String] {
 /// 値を読むコマンドが計算の結果の無い式を計算して埋めるときに使う。
 fn Command::needs_today(self : Command) -> Bool {
   match self {
-    Resave(..) | Rules(..) => false
+    Resave(..) | Rules(..) | New(..) => false
     Query(query~, today~, ..) => today is None && query.reads_values()
     DiffKeyed(..) | DiffPositional(..) | Dump(..) => true
   }
@@ -45,9 +47,19 @@ fn Command::needs_today(self : Command) -> Bool {
 /// 実行の結果。標準出力に出す文字と、書き出すファイル。
 struct Output {
   stdout : String
-  file : (String, Bytes)?
+  file : FileOut?
   /// 終了コードを 1 にするか。出力は標準出力に出す（xcel check が壊れたものを見つけたとき）
   failed : Bool
+}
+
+///|
+/// 書き出すファイルと、その書き方。
+priv enum FileOut {
+  /// あれば置き換える（resave）
+  Replace(String, Bytes)
+  /// まだ無いときだけ作る。あれば断る（new）。無いことを確かめてから書く 2 段にせず、作る 1 回で決める
+  /// （間に作られたファイルを上書きしないため）
+  CreateNew(String, Bytes)
 }
 
 ///|
@@ -155,6 +167,12 @@ let commands : Array[CommandSpec] = [
     name: "resave",
     usage: "xcel resave <in> <out>",
     summary: "読んで何も変えずに書く（往復の確かめ）",
+    kind: OnFiles,
+  },
+  {
+    name: "new",
+    usage: "xcel new <book.xlsx> [--sheet 名前 [--sheet 名前 ...]]",
+    summary: "空のブックを作る。シートは --sheet の名前の順で、省くと Sheet1 だけ。ファイルが既にあるか、フォルダが無ければ断る。サーバーを通さない（まだ開いたサーバーが無いため）",
     kind: OnFiles,
   },
   {
@@ -417,6 +435,13 @@ fn help_text(topic : HelpTopic) -> String {
 priv struct Flags {
   values : Map[String, String]
   switches : Array[String]
+  /// くり返せるフラグ（parse_flags の repeatable）の値。渡した順
+  lists : Map[String, Array[String]]
+}
+
+///|
+fn Flags::all(self : Flags, name : String) -> Array[String] {
+  self.lists.get(name).unwrap_or([])
 }
 
 ///|
@@ -657,6 +682,22 @@ fn parse_local(name : String, rest : Array[String]) -> Command raise UsageError 
       guard pos is [input, output] else { raise bad() }
       Resave(input~, output~)
     }
+    "new" => {
+      let (pos, flags) = parse_flags(rest, [], repeatable=["sheet"])
+      guard pos is [path] else { raise bad() }
+      // .xlsm や .xltx で作ると、拡張子と中身（マクロの無いブック）が食い違う。`.xlsx` だけの名前は隠しファイルになる
+      let file = match path.rev_find("/") {
+        Some(i) => path.clamped_view(start=i + 1)
+        None => path.clamped_view()
+      }
+      guard file.length() > 5 && path.to_lower().has_suffix(".xlsx") else {
+        raise UsageError(
+          "作るブックの拡張子は .xlsx にする: \{path}\n" +
+          usage_of(name),
+        )
+      }
+      New(path~, sheets=flags.all("sheet"))
+    }
     // 届かない。表の OnFiles の名前は、どれも上で読む（テストの「表のどのコマンドも…」が止める）
     _ =>
       abort("表の OnFiles の名前を parse_local が読まない: " + name)
@@ -671,9 +712,11 @@ fn parse_flags(
   args : ArrayView[String],
   known : Array[String],
   switches~ : Array[String] = [],
+  repeatable~ : Array[String] = [],
 ) -> (Array[String], Flags) raise UsageError {
   let pos = []
   let values : Map[String, String] = Map([])
+  let lists : Map[String, Array[String]] = Map([])
   let on = []
   // `--` の後ろは、`--` で始まっても位置引数（reply の本文など）。前だけをフラグとして読む
   let flags_part = before_separator(args)
@@ -699,7 +742,7 @@ fn parse_flags(
       on.push(name)
       continue
     }
-    guard known.contains(name) else {
+    guard known.contains(name) || repeatable.contains(name) else {
       raise UsageError("unknown flag --\{name}")
     }
     let value = match inline {
@@ -712,6 +755,13 @@ fn parse_flags(
         args[i - 1]
       }
     }
+    if repeatable.contains(name) {
+      match lists.get(name) {
+        Some(l) => l.push(value)
+        None => lists[name] = [value]
+      }
+      continue
+    }
     guard !values.contains(name) else {
       raise UsageError("--\{name} given twice")
     }
@@ -721,7 +771,7 @@ fn parse_flags(
   for a in after[1:] {
     pos.push(a)
   }
-  (pos, { values, switches: on, })
+  (pos, { values, switches: on, lists, })
 }
 
 ///|
@@ -921,6 +971,19 @@ fn execute(
         file: None,
         failed: false,
       }
+    New(path~, sheets~) => {
+      let book = new_book(sheets)
+      {
+        stdout: Json::object({
+          "path": Json::string(path),
+          "sheets": Json::array(
+            book.workbook.sheets().map(s => Json::string(s.name())),
+          ),
+        }).stringify(),
+        file: Some(CreateNew(path, book.save())),
+        failed: false,
+      }
+    }
     Resave(input~, output~) => {
       let bytes = read(input)
       let out = @xlsx.Book::open(bytes).save()
@@ -930,7 +993,7 @@ fn execute(
           "out": Json::number(out.length().to_double()),
           "same": Json::boolean(bytes == out),
         }).stringify(),
-        file: Some((output, out)),
+        file: Some(Replace(output, out)),
         failed: false,
       }
     }
@@ -997,4 +1060,38 @@ fn fill_on_open(wb : @core.Workbook, now : Double) -> @calc.Calc? {
   let c = @calc.Calc::new(wb, today=now.floor().to_int(), now~)
   c.recalc_missing() |> ignore
   Some(c)
+}
+
+///|
+/// names の順のシートを持つ空のブック（names が空なら Sheet1 だけ）。空のブック（@xlsx.blank_book）を開き、1 つめの名前は
+/// Sheet1 の名前の変更、2 つめからはシートの追加として Calc::apply で当てる。サーバーの add-sheet と rename-sheet と
+/// 同じ関数を通るので、名前の決まり（長さ、使えない文字、History、大文字と小文字を区別しない重なり）を書き写さない。
+fn new_book(names : Array[String]) -> @xlsx.Book raise UsageError {
+  // 雛形は固定の部品なので、開くのは失敗しない
+  let book = @xlsx.Book::open(@xlsx.blank_book()) catch {
+    e => abort("blank_book: \{e}")
+  }
+  let calc = @calc.Calc::new(book.workbook, today=0)
+  for i, name in names {
+    let edit : @core.SheetEdit = if i == 0 {
+      Rename(from="Sheet1", to=name)
+    } else {
+      Add(name~)
+    }
+    // 同じ綴りへの名前の変更は、サーバーと同じく当てない
+    if edit is Rename(from~, to~) && from == to {
+      continue
+    }
+    // 空のブックへの名前の変更と追加が断られるのは、名前の決まりだけ
+    match calc.apply(Sheet(edit)) {
+      Ok(_) => ()
+      Err(Model(m)) if @view.sheet_name_refusal(m) is Some(why) =>
+        raise UsageError(why)
+      Err(_) =>
+        abort(
+          "new_book: 名前の決まりのほかの理由でシートの編集が断られた",
+        )
+    }
+  }
+  book
 }
