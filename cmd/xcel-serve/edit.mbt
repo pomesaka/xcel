@@ -248,7 +248,9 @@ fn handle_set(
   }
   apply_set(state, edits, req, writer~, Admitted(fresh)).map(res => {
     Outcome::of(
-      res.to_json(version=edits.version.now, circular=state.circular_json()),
+      CellValues(
+        res.reply(version=edits.version.now, circular=state.circular_json()),
+      ),
       res.bumped,
     )
   })
@@ -278,12 +280,12 @@ priv struct SetResult {
 
 ///|
 /// POST /api/set の返事。`{"version", "sheet", "written", "skipped", "cells": [{"at", "text"}], "circular", "renamed"?}`。
-fn SetResult::to_json(
+fn SetResult::reply(
   self : SetResult,
   version~ : Int32,
   circular~ : Json,
-) -> Json {
-  let reply : @view.SetReply = {
+) -> @view.SetReply {
+  {
     version,
     sheet: self.sheet,
     written: self.written,
@@ -292,7 +294,6 @@ fn SetResult::to_json(
     circular,
     renamed: self.renamed,
   }
-  reply.to_json()
 }
 
 ///|
@@ -1061,18 +1062,11 @@ fn Edits::same_layout(self : Edits, b : Int32) -> Bool {
 /// 足したもの。版を上げる event はどれもここで組む（画面がほかの書き手の変更を光らせるのに client を読むので、種類ごとに
 /// 組むと足し漏れた種類だけ光らない）。
 fn change_event(
-  kind : @view.ChangeKind,
-  reply : Json,
+  change : @view.Change,
   writer : Writer,
   agent_writes~ : Int32,
 ) -> String {
-  let data = match reply {
-    Object(o) => o.copy()
-    _ => Map([])
-  }
-  data["client"] = Json::string(writer.client())
-  data["agent_writes"] = Json::number(agent_writes.to_double())
-  @view.SseEvent::Changed(kind).frame(Json::object(data))
+  @view.ChangeEvent::{ change, client: writer.client(), agent_writes, }.frame()
 }
 
 ///|
@@ -1096,13 +1090,12 @@ async fn State::broadcast_change(
   self : State,
   edits : Edits,
   bumped : @version.Bumped,
-  kind : @view.ChangeKind,
-  reply : Json,
+  change : @view.Change,
   writer : Writer,
 ) -> Unit {
   edits.check_bumped(bumped)
   self.broadcast(
-    change_event(kind, reply, writer, agent_writes=agent_writes(self, edits)),
+    change_event(change, writer, agent_writes=agent_writes(self, edits)),
   )
 }
 

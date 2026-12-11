@@ -763,11 +763,12 @@ pub fn value_json(v : @core.Value) -> Json {
 }
 
 ///|
-/// POST /api/validations と /api/cf の返事。サーバーは to_json で書く（画面は規則を書かず、CLI は返事をそのまま出すので、
-/// 読む関数は持たない）。
+/// POST /api/validations と /api/cf の返事（event: rules の data も同じ形）。サーバーは to_json で書き、画面は event の data を
+/// of_json で読む。
 /// `{"version", "sheet", "kind": "validation"|"cf", "op": "add"|"replace"|"delete", "before"?: 前の規則, "rule"?: 書いた規則}`。
 /// before は置き換えか消した規則の読む形で、エージェントが元に戻すときの手がかり（規則の変更は xcel changes に入らない）。
 /// 今と同じ中身への置き換えは、rule に before と同じものを入れる。
+#derive(Eq, Debug)
 pub(all) struct RuleReply {
   version : Int32
   sheet : String
@@ -798,4 +799,36 @@ pub fn RuleReply::to_json(self : RuleReply) -> Json {
     o["rule"] = r
   }
   Json::object(o)
+}
+
+///|
+pub fn RuleReply::of_json(j : Json) -> Result[RuleReply, String] {
+  guard j is Object(o) else {
+    return Err("返事がオブジェクトでない")
+  }
+  let version = match reply_int(o, "version") {
+    Ok(v) => v
+    Err(m) => return Err(m)
+  }
+  let sheet = match reply_text(o, "sheet") {
+    Ok(s) => s
+    Err(m) => return Err(m)
+  }
+  let kind = match o.get("kind") {
+    Some(String("validation")) => RuleOp::Validation
+    Some(String("cf")) => Cf
+    _ => return Err("kind が validation でも cf でもない")
+  }
+  let action = match o.get("op") {
+    Some(String("add" | "replace" | "delete" as a)) => a
+    _ => return Err("op が add、replace、delete のどれでもない")
+  }
+  Ok({
+    version,
+    sheet,
+    kind,
+    action,
+    before: o.get("before"),
+    rule: o.get("rule"),
+  })
 }

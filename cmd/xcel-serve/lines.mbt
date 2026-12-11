@@ -277,7 +277,7 @@ fn apply_rows(
     }),
     layout: edits.layout,
   }
-  Ok(Changed(bumped, reply.to_json()))
+  Ok(Changed(bumped, Lines(reply)))
 }
 
 ///|

@@ -47,16 +47,5 @@ fn handle_merge(
     change,
     changed: report.changed.length(),
   }
-  Ok(Outcome::of(reply.to_json(), bumped))
-}
-
-///|
-/// SSE の event: merge の返事に足す data。返事に op（"merge" か "unmerge"）を足したもの。
-fn merge_data(reply : Json, op : @view.MergeOp) -> Json {
-  let data = match reply {
-    Object(o) => o.copy()
-    _ => {}
-  }
-  data["op"] = Json::string(@view.merge_op_name(op))
-  Json::object(data)
+  Ok(Outcome::of(Merge(reply), bumped))
 }

@@ -9,6 +9,15 @@ pub(all) enum MergeChange {
 }
 
 ///|
+/// 結合か解除か。
+pub fn MergeChange::op(self : MergeChange) -> MergeOp {
+  match self {
+    Merged(_) => Merge
+    Removed(_) => Unmerge
+  }
+}
+
+///|
 /// POST /api/merge と /api/unmerge の返事。サーバーは to_json で書き、画面は of_json で読む。
 /// 結合は `{"version", "sheet", "merged": "B2:D4", "changed"}`、解除は `{"version", "sheet", "removed": ["B2:D4", ...], "changed"}`。
 /// changed は計算し直して値の変わったセルの数。

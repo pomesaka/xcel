@@ -5,35 +5,53 @@
 /// 次の確定は届いた今の中身を expect にする（人が今の中身を見たうえで上書きする）。
 
 ///|
-/// 打っている (sheet, at) に、change の event の data が届いた後の衝突。data がほかの書き手の書き込みで、written に
-/// 打っているセルがあれば、衝突にし、札が新しく出たので Unseen にする（人が見ていた中身は、前の衝突の確定の expect か、
-/// 初めてなら written の before）。それ以外は prev のまま。own は自分の client、typed は届いたときに打っている文。
+/// 変更 change のうち、シート sheet の値を書いたセルの（番地, 書く前, 書いた後）。値の書き込みの written と、値の直し
+/// （直す前の中身が分かるものだけ）。
+fn wrote_cells(
+  change : @view.Change,
+  sheet : String,
+) -> Array[(@core.CellRef, @view.Entry, @view.Entry)] {
+  match change {
+    CellValues(r) if r.sheet == sheet =>
+      r.written.map(w => (w.at, w.before, w.after))
+    Fix(r) =>
+      r.fixed.filter_map(f => {
+        match f.change {
+          Value(before=Some(before), after~) if f.sheet == sheet =>
+            Some((f.at, before, after))
+          _ => None
+        }
+      })
+    _ => []
+  }
+}
+
+///|
+/// 打っている (sheet, at) に、版を上げた event e が届いた後の衝突。e がほかの書き手の書き込みで、打っているセルの値を
+/// 書いていれば（wrote_cells）、衝突にし、札が新しく出たので Unseen にする（人が見ていた中身は、前の衝突の確定の expect か、
+/// 初めてなら書く前の中身）。それ以外は prev のまま。own は自分の client、typed は届いたときに打っている文。
 fn clash_of_event(
   prev : EditClash?,
   sheet : String,
   at : @core.CellRef,
-  data : Json,
+  e : @view.ChangeEvent,
   own : String,
   typed : String,
 ) -> EditClash? {
-  guard str(field(data, "sheet")) is Some(s) &&
-    s == sheet &&
-    author_of(str(field(data, "client")).unwrap_or(""), own) is Some(author) &&
-    field(data, "written") is Some(Array(list)) else {
-    return prev
-  }
-  for w in list {
-    guard str(field(w, "at")).bind(a => @core.CellRef::parse(a)) is Some(a) &&
-      a == at &&
-      field(w, "before").map(@view.entry_of_json) is Some(Ok(before)) &&
-      field(w, "after").map(@view.entry_of_json) is Some(Ok(now)) else {
-      continue
-    }
+  guard author_of(e.client, own) is Some(author) else { return prev }
+  for w in wrote_cells(e.change, sheet) {
+    guard w.0 == at else { continue }
     let seen_before = match prev {
       Some(p) if p.sheet == sheet && p.at == at => p.commit_expect()
-      _ => before
+      _ => w.1
     }
-    return Some({ sheet, at, author, now, seen: Unseen(seen_before, typed), })
+    return Some({
+      sheet,
+      at,
+      author,
+      now: w.2,
+      seen: Unseen(seen_before, typed),
+    })
   }
   prev
 }
@@ -125,15 +143,15 @@ fn entry_body(
 
 ///|
 /// 打っている間に change が届いた。打っているセルが書かれていれば、札を出す。
-// FIXME: 拾うのは値の書き込み（event: change の written）だけ。ほかの書き手の範囲の移動、並べ替え、セルの挿入と削除で
+// FIXME: 拾うのは値の書き込みと値の直し（wrote_cells）だけ。ほかの書き手の範囲の移動、並べ替え、セルの挿入と削除で
 // 打っているセルの中身が替わっても札は出ず、確定はその中身を上書きする
-fn clash_on_change(app : App, data : Json) -> Unit {
+fn clash_on_change(app : App, e : @view.ChangeEvent) -> Unit {
   guard app.typing() is Some(t) && app.sheet is Some(sv) else { return }
   let next = clash_of_event(
     t.clash,
     sv.name,
     app.sel.cursor,
-    data,
+    e,
     app.client,
     input_text_now(),
   )

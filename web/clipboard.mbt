@@ -500,9 +500,9 @@ fn move_of_cut(
 /// シートの足し、名前の変更、削除の sheets）では捨てる（Excel も点線を消す）。控えた範囲は編集の前の番地なので、
 /// そのまま貼ると、ずれた別のセルを写すか動かすため。値、書式、大きさ、結合、規則、コメントの変更では番地が変わらないので残す。
 fn clip_after_event(clip : Clip?, kind : @view.ChangeKind) -> Clip? {
-  match kind {
-    Lines | Move | Sheets | Sort => None
-    CellValues | Format | Fix | Size | Merge | Rules | Hidden | AutoFilter =>
-      clip
+  if kind.shifts_addresses() {
+    None
+  } else {
+    clip
   }
 }

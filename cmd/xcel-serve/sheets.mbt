@@ -91,7 +91,7 @@ fn apply_sheet(
     comments_removed: removed,
     layout: Some(edits.layout),
   }
-  Ok(Changed(bumped, reply.to_json()))
+  Ok(Changed(bumped, Sheets(reply)))
 }
 
 ///|

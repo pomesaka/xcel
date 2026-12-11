@@ -327,13 +327,18 @@ async test "send_and_record: 届いた先が 1 つも無ければ、届いてい
 ///|
 /// テストが口の結果 result を（状態の番号, 返事, 変えたか）で受けるための形。route_write と同じく reply_of で分け、
 /// 変えたなら broadcast_change と同じ Edits::check_bumped で版を確かめる（1 回の書き込みで版を 2 回上げる口が、テストで落ちるように）。
+/// 流す event の data は、画面と同じ @view.ChangeEvent::of_json で読み戻して同じになることも確かめる。
 fn parts_of(
   result : Result[Outcome, Refused],
   e : Edits,
 ) -> (Int32, Json, Bool) {
   let (status, reply, flow) = reply_of(result)
-  if flow is Some((bumped, _)) {
+  if flow is Some((bumped, change)) {
     e.check_bumped(bumped)
+    let ev : @view.ChangeEvent = { change, client: "c1", agent_writes: 1, }
+    if @view.ChangeEvent::of_json(change.kind(), ev.to_json()) != Ok(ev) {
+      abort("event の data を読み戻せない: " + ev.to_json().stringify())
+    }
   }
   (status, reply, flow is Some(_))
 }
@@ -379,17 +384,24 @@ test "admit_body: JSON でない本文と読めない形は 400、今の版よ�
 }
 
 ///|
-test "reply_of: 断りは状態の番号と error と extra の欄を返し、変えたときだけ流し、data は流す本文だけを変える" {
+test "reply_of: 断りは状態の番号と error と extra の欄を返し、変えたときだけ流し、返事の本文は変えた中身から書く" {
   let v = @version.Version::new()
   let b = v.bump(v.admit(None, same_layout=_ => true).unwrap())
   let reply : Json = { "ok": true }
-  let data = (j : Json) => ({ "sent": j } : Json)
+  let change = @view.Change::Merge({
+    version: 1,
+    sheet: "S",
+    change: Removed([]),
+    changed: 0,
+  })
   let refused : Refused = {
     status: 409,
     message: "塞がれている",
     extra: { "blocking": ["A1"] },
   }
-  let cases : Array[(String, Result[Outcome, Refused], Int32, Json, Json?)] = [
+  let cases : Array[
+    (String, Result[Outcome, Refused], Int32, Json, @view.Change?),
+  ] = [
     (
       "断り",
       Err(refused),
@@ -398,18 +410,15 @@ test "reply_of: 断りは状態の番号と error と extra の欄を返し、�
       None,
     ),
     ("何も変えない", Ok(Unchanged(reply)), 200, reply, None),
-    ("変えた", Ok(Changed(b, reply)), 200, reply, Some({ "sent": reply })),
+    ("変えた", Ok(Changed(b, change)), 200, change.to_json(), Some(change)),
   ]
   for c in cases {
-    let (status, back, flow) = reply_of(c.1, data~)
+    let (status, back, flow) = reply_of(c.1)
     assert_eq(status, c.2, msg=c.0)
-    // 返事の本文は data で変えない
     assert_eq(back, c.3, msg=c.0)
     assert_eq(flow.map(p => p.1), c.4, msg=c.0)
     if flow is Some((bumped, _)) {
       assert_eq(bumped.version, b.version, msg=c.0)
     }
   }
-  // data を省くと、流す本文は返事と同じ
-  assert_eq(reply_of(Ok(Changed(b, reply))).2.map(p => p.1), Some(reply))
 }

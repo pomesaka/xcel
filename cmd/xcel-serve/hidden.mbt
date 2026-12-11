@@ -64,7 +64,7 @@ fn handle_hidden(
     changed: values_changed,
     circular: state.circular_json(),
   }
-  Ok(Outcome::of(reply.to_json(), bumped))
+  Ok(Outcome::of(Hidden(reply), bumped))
 }
 
 ///|

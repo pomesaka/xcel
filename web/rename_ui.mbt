@@ -1,12 +1,4 @@
 ///|
-/// event の renamed（ほかの書き手が表の見出しを書いて変えた列の名前）を読む。無いか読めない件は飛ばす。
-/// FIXME: event の型を作る段で、event: change の data を SetReply で読む
-fn read_renamed(j : Json) -> Array[@view.TableRename] {
-  guard field(j, "renamed") is Some(Array(list)) else { return [] }
-  list.filter_map(r => @view.TableRename::of_json(r).to_option())
-}
-
-///|
 /// 打っている文字を、列の名前の変更に合わせて直した結果。
 #warnings("-unused_value")
 #derive(Eq, Debug)
@@ -56,11 +48,11 @@ fn rename_draft(
 }
 
 ///|
-/// event: change の renamed を、打っている式に当てる。直せたら打っている欄の文字を差し替え（caret は同じ文字数だけ
-/// ずらす）、直せなければ帯で知らせる（そのまま確定すると #REF! になるため）。
-fn follow_renamed(app : App, j : Json) -> Unit {
+/// ほかの書き手が表の見出しを書いて変えた列の名前 renamed（値の書き込みと直しの返事の renamed）を、打っている式に当てる。
+/// 直せたら打っている欄の文字を差し替え（caret は同じ文字数だけずらす）、直せなければ帯で知らせる（そのまま確定すると
+/// #REF! になるため）。
+fn follow_renamed(app : App, renamed : Array[@view.TableRename]) -> Unit {
   guard app.is_editing() && app.sheet is Some(sv) else { return }
-  let renamed = read_renamed(j)
   if renamed.is_empty() {
     return
   }

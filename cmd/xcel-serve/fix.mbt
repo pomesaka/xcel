@@ -73,21 +73,19 @@ fn handle_fix(
     fixed : Array[@view.Fixed],
     failed : Array[@view.FixFailed],
     renamed : Array[@view.TableRename],
-  ) => {
-    @view.FixReply::{
-      version: edits.version.now,
-      sheet: first_sheet,
-      dry_run: req.dry_run,
-      fixed,
-      skipped: plan.skipped,
-      failed,
-      renamed,
-    }.to_json()
+  ) => @view.FixReply::{
+    version: edits.version.now,
+    sheet: first_sheet,
+    dry_run: req.dry_run,
+    fixed,
+    skipped: plan.skipped,
+    failed,
+    renamed,
   }
   if req.dry_run || plan.edits.is_empty() {
     return Ok(
       Unchanged(
-        reply(plan.edits.map(e => @view.Fixed::of_edit(e.0, e.1)), [], []),
+        reply(plan.edits.map(e => @view.Fixed::of_edit(e.0, e.1)), [], []).to_json(),
       ),
     )
   }
@@ -177,5 +175,5 @@ fn handle_fix(
       Value(sheet~, write~) => applied_values.get((sheet, write.at))
     }
   })
-  Ok(Changed(bumped, reply(fixed, failed, renamed)))
+  Ok(Changed(bumped, Fix(reply(fixed, failed, renamed))))
 }

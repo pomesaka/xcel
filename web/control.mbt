@@ -631,9 +631,14 @@ fn write_done(app : App) -> Unit {
 }
 
 ///|
-/// 返事か change の version を覚える。
+/// 返事の version を覚える。
 fn note_version(app : App, j : Json) -> Unit {
-  let v = num(field(j, "version")).to_int()
+  take_version(app, num(field(j, "version")).to_int())
+}
+
+///|
+/// 返事か event の版 v を覚える。今の版より古ければ覚えない。
+fn take_version(app : App, v : Int32) -> Unit {
   if v > app.version {
     app.version = v
     render_save(app)
@@ -641,10 +646,9 @@ fn note_version(app : App, j : Json) -> Unit {
 }
 
 ///|
-/// 番地のずれる編集の event（rows、move、sort、sheets）の version と same_rows を読み、今の並びの版を替える。
-fn shift_event(app : App, j : Json) -> Unit {
-  guard @view.RowsLayout::read_event(j) is Some((v, same)) else { return }
-  app.layout = layout_after_event(app.layout, v, same)
+/// 番地のずれる編集の event（rows、move、sort、sheets）の後の番地の並び layout で、今の並びの版を替える。
+fn shift_event(app : App, layout : @view.RowsLayout) -> Unit {
+  app.layout = layout_after_event(app.layout, layout)
 }
 
 ///|

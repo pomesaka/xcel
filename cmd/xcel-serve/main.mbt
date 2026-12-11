@@ -323,7 +323,6 @@ async fn main {
           state,
           edits,
           conn,
-          CellValues,
           body => handle_set(state, edits, body, writer~),
           writer,
         )
@@ -335,7 +334,6 @@ async fn main {
           edits,
           comments,
           conn,
-          Sheets,
           "シートの編集",
           body => handle_sheet(state, edits, comments.comments, op, body),
           writer,
@@ -345,10 +343,8 @@ async fn main {
           state,
           edits,
           conn,
-          Merge,
           body => handle_merge(state, edits, op, body),
           writer,
-          data=reply => merge_data(reply, op),
         )
         |> ignore
       Rules(op) =>
@@ -356,7 +352,6 @@ async fn main {
           state,
           edits,
           conn,
-          Rules,
           body => handle_rules(state, edits, op, body),
           writer,
         )
@@ -366,7 +361,6 @@ async fn main {
           state,
           edits,
           conn,
-          Size,
           body => handle_size(state, edits, axis, body),
           writer,
         )
@@ -376,7 +370,6 @@ async fn main {
           state,
           edits,
           conn,
-          Size,
           body => handle_fit(state, edits, axis, body),
           writer,
         )
@@ -386,7 +379,6 @@ async fn main {
           state,
           edits,
           conn,
-          Hidden,
           body => handle_hidden(state, edits, axis, body),
           writer,
         )
@@ -396,7 +388,6 @@ async fn main {
           state,
           edits,
           conn,
-          AutoFilter,
           body => handle_autofilter(state, edits, body),
           writer,
         )
@@ -406,7 +397,6 @@ async fn main {
           state,
           edits,
           conn,
-          Format,
           body => handle_format(state, edits, body),
           writer,
         )
@@ -416,7 +406,6 @@ async fn main {
           state,
           edits,
           conn,
-          Fix,
           body => handle_fix(state, edits, body, writer~),
           writer,
         )
@@ -427,7 +416,6 @@ async fn main {
           edits,
           comments,
           conn,
-          Lines,
           "行の編集",
           body => {
             handle_rows(
@@ -447,7 +435,6 @@ async fn main {
           edits,
           comments,
           conn,
-          Lines,
           "行の編集",
           body => {
             handle_cells(state, edits, comments.comments, op, body, writer~)
@@ -460,7 +447,6 @@ async fn main {
           edits,
           comments,
           conn,
-          Move,
           "範囲の移動",
           body => handle_move(state, edits, comments.comments, body, writer~),
           writer,
@@ -471,7 +457,6 @@ async fn main {
           edits,
           comments,
           conn,
-          Sort,
           "並べ替え",
           body => handle_sort(state, edits, comments.comments, body, writer~),
           writer,
@@ -692,36 +677,30 @@ async fn read_text(conn : @http.ServerConnection) -> String? {
 priv enum Outcome {
   /// 何も変えなかった。返事の状態の番号は 200
   Unchanged(Json)
-  /// ブックを変え、版を上げた。返事の状態の番号は 200
-  Changed(@version.Bumped, Json)
+  /// ブックを変え、版を上げた。返事の状態の番号は 200。返事の本文と流す event は、変えた中身から書く
+  Changed(@version.Bumped, @view.Change)
 }
 
 ///|
 /// 返事 reply と、この書き込みで上げた版（上げなければ None）から、口の結果を作る。
-fn Outcome::of(reply : Json, bumped : @version.Bumped?) -> Outcome {
+fn Outcome::of(reply : @view.Change, bumped : @version.Bumped?) -> Outcome {
   match bumped {
     Some(b) => Changed(b, reply)
-    None => Unchanged(reply)
+    None => Unchanged(reply.to_json())
   }
 }
 
 ///|
-/// 口の結果から、返事の状態の番号と本文、流すもの（上げた版の証と、data で変えた本文）を決める。流すのは変えたときだけで、
-/// 断りと何も変えなかった書き込みは流さない。data は流す本文だけを変え、返事の本文は変えない。
+/// 口の結果から、返事の状態の番号と本文、流すもの（上げた版の証と、変えた中身）を決める。流すのは変えたときだけで、
+/// 断りと何も変えなかった書き込みは流さない。
 fn reply_of(
   result : Result[Outcome, Refused],
-  data? : (Json) -> Json,
-) -> (Int32, Json, (@version.Bumped, Json)?) {
+) -> (Int32, Json, (@version.Bumped, @view.Change)?) {
   match result {
     Err(r) => (r.status, r.to_json(), None)
     Ok(Unchanged(reply)) => (200, reply, None)
-    Ok(Changed(bumped, reply)) => {
-      let sent = match data {
-        Some(f) => f(reply)
-        None => reply
-      }
-      (200, reply, Some((bumped, sent)))
-    }
+    Ok(Changed(bumped, change)) =>
+      (200, change.to_json(), Some((bumped, change)))
   }
 }
 
@@ -750,20 +729,18 @@ fn[T] admit_body(
 
 ///|
 /// 書き込みの口。本文を読んで handle に渡し、変わったら先に流してから返事を書く。返事を受けた書き手が続けて読んでも、
-/// 画面と同じ版を見る。流す data は返事（data で変えられる）。返すのは、変わったか。
+/// 画面と同じ版を見る。流す event の種類と data は、口が返した変えた中身（@view.Change）で決まる。返すのは、変わったか。
 async fn route_write(
   state : State,
   edits : Edits,
   conn : @http.ServerConnection,
-  kind : @view.ChangeKind,
   handle : (String) -> Result[Outcome, Refused],
   writer : Writer,
-  data? : (Json) -> Json,
 ) -> Bool {
   guard read_text(conn) is Some(body) else { return false }
-  let (status, reply, flow) = reply_of(handle(body), data?)
-  if flow is Some((bumped, sent)) {
-    state.broadcast_change(edits, bumped, kind, sent, writer)
+  let (status, reply, flow) = reply_of(handle(body))
+  if flow is Some((bumped, change)) {
+    state.broadcast_change(edits, bumped, change, writer)
   }
   send_json(conn, status, reply.stringify())
   flow is Some(_)
@@ -779,12 +756,11 @@ async fn route_edit(
   edits : Edits,
   comments : CommentHub,
   conn : @http.ServerConnection,
-  kind : @view.ChangeKind,
   what : String,
   handle : (String) -> Result[Outcome, Refused],
   writer : Writer,
 ) -> Unit {
-  if route_write(state, edits, conn, kind, handle, writer) {
+  if route_write(state, edits, conn, handle, writer) {
     comments.save(state.unsaved_edits()) catch {
       e =>
         eprintln(
