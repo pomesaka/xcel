@@ -27,8 +27,8 @@ fn check_sheet_movable(
 /// XML の文字が、式の参照の形（`名前!` か `'名前'!`）でシートを指すか。大文字小文字を区別しない。
 /// 実体参照（`&apos;` など）を戻してから照らす。`Sheet1!` は `Sheet10!` に当たらず、前が名前の続きの文字なら当てない。
 fn mentions_sheet(xml : String, name : String) -> Bool {
-  let text = @xml.unescape_text(xml).to_lower()
-  let lower = name.to_lower()
+  let text = @core.name_key(@xml.unescape_text(xml))
+  let lower = @core.name_key(name)
   let quoted = @formula.quoted_sheet_name(lower) + "!"
   if text.contains(quoted) {
     return true

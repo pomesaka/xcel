@@ -35,12 +35,6 @@ pub fn RangeMove::same_sheet(self : RangeMove) -> Bool {
 }
 
 ///|
-/// シート名が同じか（大文字と小文字を区別しない）。多くは同じ綴りで来るので、小文字にする前に比べる。
-fn same_name(a : String, b : String) -> Bool {
-  a == b || a.to_lower() == b.to_lower()
-}
-
-///|
 /// sheet の c のセルが動くなら、動いた先（to_sheet の上の番地）。動かないなら None。
 pub fn RangeMove::moved(
   self : RangeMove,

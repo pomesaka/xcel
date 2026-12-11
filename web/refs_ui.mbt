@@ -23,7 +23,7 @@ priv struct ColoredRef {
 fn color_refs(refs : Array[@view.FormulaRef]) -> Array[ColoredRef] {
   let seen : Map[String, Int32] = Map([])
   refs.map(f => {
-    let key = f.sheet.map(s => s.to_lower()).unwrap_or("") +
+    let key = f.sheet.map(s => @core.name_key(s)).unwrap_or("") +
       "!" +
       f.range.to_a1()
     let color = match seen.get(key) {
@@ -58,7 +58,7 @@ fn ref_frames(
 ) -> Array[(Int32, Int32, Int32, Int32, Int32)] {
   refs.filter_map(cr => {
     let f = cr.formula_ref
-    guard f.sheet.map(s => s.to_lower() == sheet.to_lower()).unwrap_or(true) &&
+    guard f.sheet.map(s => @core.same_name(s, sheet)).unwrap_or(true) &&
       f.range.start.row < rows &&
       f.range.start.col < cols else {
       return None

@@ -21,9 +21,9 @@ fn binds_name(name : String, args : Array[Expr], i : Int32) -> Bool {
 ///|
 /// 名前が scope で束縛されていれば、束縛した綴り。大文字小文字を区別しない。
 fn bound_spelling(scope : Array[String], name : String) -> String? {
-  let lower = name.to_lower()
+  let lower = @core.name_key(name)
   for i = scope.length() - 1; i >= 0; i = i - 1 {
-    if scope[i].to_lower() == lower {
+    if @core.name_key(scope[i]) == lower {
       return Some(scope[i])
     }
   }
@@ -109,11 +109,11 @@ fn fn_let(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
   }
   let mut locals = ctx.locals
   for i = 0; i < n - 1; i = i + 2 {
-    guard args[i] is Name(name) && !(name.to_lower() is ("r" | "c")) else {
+    guard args[i] is Name(name) && !(@core.name_key(name) is ("r" | "c")) else {
       raise Fail(Value)
     }
     let v = eval(args[i + 1], { ..ctx, locals, })
-    locals = [..locals, (name.to_lower(), Bound(v))]
+    locals = [..locals, (@core.name_key(name), Bound(v))]
   }
   eval(args[n - 1], { ..ctx, locals, })
 }
@@ -135,7 +135,7 @@ fn fn_lambda(args : Array[Expr], ctx : Ctx) -> Val raise Fail {
       OptionalParam(name) if is_name_spelling(name) => (name, true)
       _ => raise Fail(Value)
     }
-    let lower = name.to_lower()
+    let lower = @core.name_key(name)
     if name.contains(".") || params.iter().any(p => p.name == lower) {
       raise Fail(Value)
     }

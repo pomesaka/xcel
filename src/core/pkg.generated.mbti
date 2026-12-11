@@ -61,6 +61,8 @@ pub fn is_valid_sheet_name(String) -> Bool
 
 pub fn letters_to_col(StringView) -> Int32?
 
+pub fn name_key(String) -> String
+
 pub fn names_after_sheet_delete(Array[DefinedName], Int32) -> Array[DefinedName]
 
 pub fn parse_argb_hex(StringView) -> UInt32?
@@ -79,11 +81,11 @@ pub fn rgb_hex(UInt32) -> String
 
 pub fn round15(Double) -> Double
 
+pub fn same_name(String, String) -> Bool
+
 pub fn serial_to_date(Int32) -> Date?
 
 pub fn serial_to_datetime(Double, subsecond_digits? : Int32) -> DateTime?
-
-pub fn sheet_name_key(String) -> String
 
 pub fn step_decimals(String, Bool, shown~ : String) -> String?
 

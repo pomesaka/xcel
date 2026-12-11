@@ -455,7 +455,7 @@ fn omitted(
 fn on_sheet(r : @formula.RefSheet, name : String) -> Bool {
   match r {
     Here => true
-    Named(s) => s.to_lower() == name.to_lower()
+    Named(s) => @core.same_name(s, name)
     Span(_) => false
   }
 }

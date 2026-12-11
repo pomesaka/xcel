@@ -10,7 +10,7 @@ fn Calc::name_readers(
 ) -> Array[CellKey] {
   let old : Map[String, Array[String]] = Map([])
   for d in before {
-    let k = d.name.to_lower()
+    let k = @core.name_key(d.name)
     match old.get(k) {
       Some(a) => a.push(d.formula)
       None => old[k] = [d.formula]
@@ -19,7 +19,7 @@ fn Calc::name_readers(
   let names = self.book.defined_names()
   let affected : Set[String] = Set([])
   for d in names {
-    let k = d.name.to_lower()
+    let k = @core.name_key(d.name)
     if old.get(k) is Some(a) && !a.contains(d.formula) {
       affected.insert(k)
     }
@@ -29,7 +29,7 @@ fn Calc::name_readers(
   while grew {
     grew = false
     for d in names {
-      let k = d.name.to_lower()
+      let k = @core.name_key(d.name)
       if !affected.contains(k) &&
         self.parse_name(d.formula) is Some(e) &&
         names_used(e).iter().any(x => affected.contains(x)) {
@@ -57,7 +57,7 @@ fn names_used(e : @formula.Expr) -> Array[String] {
     ..e.defined_names(),
     ..e.sheet_names().map(q => q.1),
     ..e.unimplemented_functions(),
-  ].map(x => x.to_lower())
+  ].map(x => @core.name_key(x))
 }
 
 ///|

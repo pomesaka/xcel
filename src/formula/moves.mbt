@@ -28,10 +28,10 @@ pub fn Expr::move_range(
   // 参照の指す先のシートが target のとき、out_home に置く式でのシート名
   let name_for = (sheet : String?, target : String) => {
     match sheet {
-      Some(s) if s.to_lower() == target.to_lower() => Some(s)
+      Some(s) if @core.same_name(s, target) => Some(s)
       Some(_) => Some(target)
       None =>
-        if target.to_lower() == out_home.to_lower() {
+        if @core.same_name(target, out_home) {
           None
         } else {
           Some(target)

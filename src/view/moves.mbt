@@ -174,7 +174,7 @@ fn restore_to_json(restore : Array[(String, CellWrite)]) -> Json {
 /// 本文の restore を読む（restore_to_json の逆）。無ければ空。項目の並びは本文のまま。
 /// シートごとの項目を POST /api/set の cells と同じ検査（parse_cell_writes。同じセルの重なり）に通す。
 /// サーバーは restore をシートごとの書き込みとして当てるので、検査もシートごとにする。シートは、サーバーが探すのと同じく
-/// 大文字と小文字を区別せずにまとめる（@core.sheet_name_key）。"S" と "s" の同じセルも重なりとして断る。
+/// 大文字と小文字を区別せずにまとめる（@core.name_key）。"S" と "s" の同じセルも重なりとして断る。
 /// WHY 件数の上限を見ない: restore はサーバーが返事の undo に組んだもので、上書きしたセルと #REF! にした式の数だけある。
 /// 上限で断ると、サーバー自身が返した undo が送り返すと必ず断られる
 fn parse_restore(
@@ -200,7 +200,7 @@ fn parse_restore(
         cell[k] = v
       }
     }
-    let key = @core.sheet_name_key(s)
+    let key = @core.name_key(s)
     order.push((s, key))
     match by_sheet.get(key) {
       Some(list) => list.push(Json::object(cell))

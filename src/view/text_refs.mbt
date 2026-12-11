@@ -127,11 +127,11 @@ fn sheet_before(
   for name in names {
     let quoted = @formula.quoted_sheet_name(name)
     for written in [quoted, name] {
-      let w = written.to_lower().to_array()
+      let w = @core.name_key(written).to_array()
       let start = bang - w.length()
       if start < 0 ||
         (start > 0 && is_word(cs[start - 1])) ||
-        String::from_array(cs[start:bang].to_owned()).to_lower() !=
+        @core.name_key(String::from_array(cs[start:bang].to_owned())) !=
         String::from_array(w) {
         continue
       }

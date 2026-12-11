@@ -135,12 +135,12 @@ async fn main {
       .references()
       .iter()
       .any(r => {
-        let sheets = ref_sheets(r, key.sheet, wb).map(n => n.to_lower())
+        let sheets = ref_sheets(r, key.sheet, wb).map(n => @core.name_key(n))
         mismatched
         .iter()
         .any(o => {
           o.0 != key &&
-          sheets.contains(o.0.sheet.to_lower()) &&
+          sheets.contains(@core.name_key(o.0.sheet)) &&
           r.range.contains(o.0.at)
         })
       })

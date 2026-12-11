@@ -380,7 +380,7 @@ fn union(xs : Array[Expr], ctx : Ctx) -> Val {
     }
     match sheet {
       None => sheet = Some(s)
-      Some(t) if t.to_lower() != s.to_lower() => return Scalar(Error(Value))
+      Some(t) if !@core.same_name(t, s) => return Scalar(Error(Value))
       Some(_) => ()
     }
     ranges.append(rs)
@@ -413,7 +413,7 @@ fn intersect(left : Val, right : Val) -> Val {
     Ok(p) => p
     Err(e) => return Scalar(Error(e))
   }
-  if s1.to_lower() != s2.to_lower() {
+  if !@core.same_name(s1, s2) {
     return Scalar(Error(Value))
   }
   let out = []
@@ -437,7 +437,7 @@ fn binding_of(ctx : Ctx, name : String) -> Binding? {
   if ctx.locals.is_empty() {
     return None
   }
-  let lower = name.to_lower()
+  let lower = @core.name_key(name)
   for i = ctx.locals.length() - 1; i >= 0; i = i - 1 {
     if ctx.locals[i].0 == lower {
       return Some(ctx.locals[i].1)

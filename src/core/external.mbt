@@ -34,9 +34,9 @@ pub(all) struct ExternalName {
 ///|
 /// sheet の名前のシートの位置。大文字小文字を区別しない。
 pub fn ExternalBook::sheet_index(self : ExternalBook, sheet : String) -> Int32? {
-  let lower = sheet.to_lower()
+  let lower = name_key(sheet)
   for i, s in self.sheets {
-    if s.to_lower() == lower {
+    if name_key(s) == lower {
       return Some(i)
     }
   }
@@ -124,11 +124,11 @@ pub fn ExternalBook::name_text(
   sheet : String?,
   name : String,
 ) -> String? {
-  let lower = name.to_lower()
+  let lower = name_key(name)
   let here = sheet.bind(s => self.sheet_index(s))
   let mut global : String? = None
   for n in self.names {
-    if n.name.to_lower() != lower {
+    if name_key(n.name) != lower {
       continue
     }
     match n.sheet {

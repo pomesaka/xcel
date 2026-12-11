@@ -166,9 +166,9 @@ fn lines_shift(
   sheet : String,
   edit : @core.LineEdit,
 ) -> (String, @core.Range) -> Shifted {
-  let lower = sheet.to_lower()
+  let lower = @core.name_key(sheet)
   fn(s, r) {
-    if s.to_lower() != lower {
+    if @core.name_key(s) != lower {
       return Kept
     }
     match edit.range(r) {
@@ -186,12 +186,12 @@ fn sheet_shift(edit : @core.SheetEdit) -> (String, @core.Range) -> Shifted {
     match edit {
       Add(..) => Kept
       Rename(from~, to~) =>
-        if s.to_lower() == from.to_lower() {
+        if @core.same_name(s, from) {
           To(to, r)
         } else {
           Kept
         }
-      Delete(name~) => if s.to_lower() == name.to_lower() { Gone } else { Kept }
+      Delete(name~) => if @core.same_name(s, name) { Gone } else { Kept }
     }
   }
 }
@@ -681,18 +681,21 @@ fn place_on_disk(
   let mut range = now_range
   let mut snapped = false
   for i = unsaved.length() - 1; i >= 0; i = i - 1 {
-    let lower = sheet.to_lower()
+    let lower = @core.name_key(sheet)
     match unsaved[i] {
       Lines(s, edit) =>
-        if s.to_lower() == lower {
+        if @core.name_key(s) == lower {
           let (back, s) = edit.range_before(range)
           range = back
           snapped = snapped || s
         }
-      Sheet(Rename(from~, to~)) => if to.to_lower() == lower { sheet = from }
+      Sheet(Rename(from~, to~)) =>
+        if @core.name_key(to) == lower {
+          sheet = from
+        }
       // ディスクにそのシートは無いので、今の名前と範囲で書く
       Sheet(Add(name~)) =>
-        if name.to_lower() == lower {
+        if @core.name_key(name) == lower {
           return (now_sheet, now_range, false)
         }
       Sheet(Delete(..)) => ()
@@ -1162,8 +1165,8 @@ pub fn Comment::resolved_payload(
 /// sheet のシートに未解決のコメントがあるか。大文字小文字を区別しない。シートの削除を断るのに使う。
 /// 行か列の削除で範囲が消えて保存を待つコメント（gone）は数えない（画面と API に無く、人が読めないため）。
 pub fn Comments::open_on_sheet(self : Comments, sheet : String) -> Bool {
-  let lower = sheet.to_lower()
-  self.items.iter().any(c => c.sheet.to_lower() == lower && !c.resolved)
+  let lower = @core.name_key(sheet)
+  self.items.iter().any(c => @core.name_key(c.sheet) == lower && !c.resolved)
 }
 
 ///|

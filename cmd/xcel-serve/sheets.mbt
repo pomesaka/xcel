@@ -118,10 +118,10 @@ fn rename_pending(
     Rename(from~, to~) => (from, Some(to))
     Delete(name~) => (name, None)
   }
-  let lower = from.to_lower()
+  let lower = @core.name_key(from)
   let kept : Array[(@calc.CellKey, Tracked)] = []
   for key, before in pending {
-    if key.sheet.to_lower() != lower {
+    if @core.name_key(key.sheet) != lower {
       kept.push((key, before))
     } else if to is Some(t) {
       kept.push(({ ..key, sheet: t, }, before))
@@ -142,10 +142,10 @@ fn rename_removed(removed : Array[Removal], edit : @core.SheetEdit) -> Unit {
     Rename(from~, to~) => (from, Some(to))
     Delete(name~) => (name, None)
   }
-  let lower = from.to_lower()
+  let lower = @core.name_key(from)
   let kept = []
   for r in removed {
-    if r.sheet.to_lower() != lower {
+    if @core.name_key(r.sheet) != lower {
       kept.push(r)
     } else if to is Some(t) {
       kept.push({ ..r, sheet: t, })

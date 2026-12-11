@@ -267,6 +267,33 @@ sample_detach_rows() {
   sample detach_rows good src/core/x.mbt '  data.cells.remove(c)'
 }
 
+# 名前（シート、表、定義された名前、表の列、LET と LAMBDA の名前）は、src/core/names.mbt の name_key と same_name だけで比べる。
+# .to_lower() で比べると、比べ方が散らばり、Excel に合わせて畳み方を変えるとき（ASCII の外の文字）に片方だけが古いまま残る。
+# 名前を扱わず、値の文字だけを小文字にするファイル（値の文字の比較、表示の形式、拡張子と URI）は、ファイルごとに除く。
+# 名前も扱うファイル（式の字句、構造化参照、関数の引数、表示の式、列の見出しの語）は、名前でない行だけを字面で除く
+rule_names() {
+  rule '名前（シート、表、定義された名前、表の列、LET と LAMBDA の名前）は @core.name_key か @core.same_name（src/core/names.mbt）で比べる。.to_lower() で比べない。名前でない文字なら lint.sh の rule_names の除く型に足す' \
+    '^(src/core/(cf|filter|names|numfmt|validation)|src/formula/(coerce|criteria|lookup_table|regex|text|textsplit)|src/view/link|src/xlsx/(book|metadata)|web/(fill|filter))\.mbt:|^src/view/suggest_sheet\.mbt:[0-9]+:\s*let l = label\.to_lower\(\)$|^src/formula/parse\.mbt:[0-9]+:.*w\.to_lower\(\)\.(has|strip)_prefix\("_xl(op|pm)\."\)|^src/formula/structured\.mbt:[0-9]+:\s*match String::from_array\(self\.src\[from:self\.pos\]\)\.to_lower\(\) \{$|^src/formula/refs\.mbt:[0-9]+:.*t\.to_lower\(\) == "contents"|^src/formula/(funcs|refinfo)\.mbt:[0-9]+:.*text_arg\(args, 0, ctx\)\.to_lower\(\)|^src/formula/display\.mbt:[0-9]+:\s*(let lower = text|let l = w|while hidden_prefixes\.search_by\(h => w)\.to_lower\(\)|^src/formula/limits\.mbt:[0-9]+:\s*let word = String::from_array\(src\[i:i \+ 6\]\)\.to_lower\(\)$' \
+    -e '\.to_lower\(' src cmd web
+}
+sample_names() {
+  sample names bad cmd/xcel-serve/x.mbt '  if key.sheet.to_lower() != lower {'
+  sample names bad src/formula/sheets.mbt '  sheets.search_by(n => n.to_lower() == lower)'
+  sample names bad web/x.mbt '  let used = all.map(s => s.to_lower())'
+  sample names bad src/core/table.mbt '  let lower = name.to_lower()'
+  sample names bad src/view/suggest_sheet.mbt '  let lower = name.to_lower()'
+  sample names excepted src/core/names.mbt '  name.to_lower()'
+  sample names excepted src/core/filter.mbt '        let t = text.to_lower()'
+  sample names excepted src/formula/funcs.mbt '      Scalar(Text(text_arg(args, 0, ctx).to_lower()))'
+  sample names excepted web/fill.mbt '      let low = t.to_lower()'
+  sample names excepted src/view/suggest_sheet.mbt '  let l = label.to_lower()'
+  sample names excepted src/formula/parse.mbt '  if w.to_lower().has_prefix("_xlop.") {'
+  sample names excepted src/formula/refs.mbt '      i == 1 && !(args.get(0) is Some(Text(t)) && t.to_lower() == "contents")'
+  sample names bad src/formula/structured.mbt '  if table.to_lower() == lower {'
+  sample names bad src/formula/parse.mbt '  if name.to_lower() == other.to_lower() {'
+  sample names good src/formula/x.mbt '  if @core.same_name(a, b) {'
+}
+
 # run_rule <規則> <ディレクトリ> <LINT_NO_EXCEPT>: ディレクトリで規則を当て、立った failed（0 か 1）を出す。rg が失敗したら空
 run_rule() {
   (

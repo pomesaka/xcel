@@ -182,7 +182,7 @@ fn hidden_line_hits(sheet : @core.Sheet) -> Suggestion? {
 /// default-sheet-name。`Sheet` と ASCII の数字だけの名前（大文字と小文字は区別しない）。Excel と LibreOffice が新しい
 /// シートに付ける名前で、中身を表さない。
 fn default_sheet_name(name : String) -> Bool {
-  let lower = name.to_lower()
+  let lower = @core.name_key(name)
   guard lower.has_prefix("sheet") else { return false }
   let rest = lower.clamped_view(start=5)
   rest.length() > 0 && rest.iter().all(c => c >= '0' && c <= '9')
