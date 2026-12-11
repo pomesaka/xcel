@@ -17,8 +17,16 @@ fn fix_state() -> State {
 }
 
 ///|
-fn fix_send(s : State, e : Edits, body : String) -> (Int32, Json, Bool) {
-  parts_of(handle_fix(s, e, body, writer=Agent), e)
+/// 返事は、画面が読む @view.FixReply で読み戻して同じになることも確かめる。
+fn fix_send(s : State, e : Edits, body : String) -> (Int32, Json, Bool) raise {
+  let (status, reply, changed) = parts_of(
+    handle_fix(s, e, body, writer=Agent),
+    e,
+  )
+  if status == 200 {
+    assert_eq(@view.FixReply::of_json(reply).map(r => r.to_json()), Ok(reply))
+  }
+  (status, reply, changed)
 }
 
 ///|

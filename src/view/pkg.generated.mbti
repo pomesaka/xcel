@@ -340,6 +340,14 @@ pub(all) struct AutoFilterBody {
 pub fn AutoFilterBody::to_json(Self) -> @json.Json
 
 #derive(Eq, @debug.Debug)
+pub(all) struct BorderFix {
+  left : SideFix?
+  right : SideFix?
+  top : SideFix?
+  bottom : SideFix?
+}
+
+#derive(Eq, @debug.Debug)
 pub(all) enum BrokenPlace {
   Cell(String, @core.CellRef)
   Name(String)
@@ -649,7 +657,14 @@ pub(all) enum FixEdit {
   Format(sheet~ : String, at~ : @core.CellRef, patch~ : @core.FormatPatch, border~ : @core.BorderPatch?)
   Value(sheet~ : String, write~ : CellWrite)
 }
-pub fn FixEdit::to_json(Self, Array[CheckRule]) -> @json.Json
+
+#derive(Eq, @debug.Debug)
+pub(all) enum FixFailed {
+  Cell(sheet~ : String, skip~ : CellSkip)
+  Sheet(sheet~ : String, message~ : String)
+}
+pub fn FixFailed::of_json(@json.Json) -> Result[Self, String]
+pub fn FixFailed::to_json(Self) -> @json.Json
 
 #derive(Eq, @debug.Debug)
 pub(all) struct FixPlan {
@@ -658,12 +673,26 @@ pub(all) struct FixPlan {
 }
 
 #derive(Eq, @debug.Debug)
+pub(all) struct FixReply {
+  version : Int32
+  sheet : String?
+  dry_run : Bool
+  fixed : Array[Fixed]
+  skipped : Array[FixSkip]
+  failed : Array[FixFailed]
+  renamed : Array[TableRename]
+}
+pub fn FixReply::of_json(@json.Json) -> Result[Self, String]
+pub fn FixReply::to_json(Self) -> @json.Json
+
+#derive(Eq, @debug.Debug)
 pub(all) struct FixSkip {
   rule : CheckRule
   sheet : String
   at : @core.CellRef
   why : String
 }
+pub fn FixSkip::of_json(@json.Json) -> Result[Self, String]
 pub fn FixSkip::to_json(Self) -> @json.Json
 
 #derive(Eq, @debug.Debug)
@@ -673,6 +702,23 @@ pub(all) enum Fixability {
   Proposes
 }
 pub fn Fixability::name(Self) -> String
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Fixed {
+  rules : Array[CheckRule]
+  sheet : String
+  at : @core.CellRef
+  change : FixedChange
+}
+pub fn Fixed::of_edit(Array[CheckRule], FixEdit, styles? : (Int32, Int32)) -> Self
+pub fn Fixed::of_json(@json.Json) -> Result[Self, String]
+pub fn Fixed::to_json(Self) -> @json.Json
+
+#derive(Eq, @debug.Debug)
+pub(all) enum FixedChange {
+  Value(before~ : Entry?, after~ : Entry)
+  Format(num_fmt~ : @core.NumFmtSpec?, italic~ : Bool?, border~ : BorderFix?, styles~ : (Int32, Int32)?)
+}
 
 #derive(Eq, @debug.Debug)
 pub(all) enum FlatValue {
@@ -1195,6 +1241,12 @@ pub(all) struct SheetReply {
 }
 pub fn SheetReply::of_json(@json.Json) -> Result[Self, String]
 pub fn SheetReply::to_json(Self) -> @json.Json
+
+#derive(Eq, @debug.Debug)
+pub(all) enum SideFix {
+  Line(@core.LineStyle)
+  Erase
+}
 
 #derive(Eq, @debug.Debug)
 pub(all) struct SizeBody {

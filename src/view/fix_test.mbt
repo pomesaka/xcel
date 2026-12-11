@@ -6,7 +6,9 @@
 fn fixed_brief(plan : @view.FixPlan) -> Array[String] {
   plan.edits.map(e => {
     let rules = e.0.map(r => r.spec().name).join(",")
-    guard e.1.to_json(e.0) is Object(o) else { return "?" }
+    guard @view.Fixed::of_edit(e.0, e.1).to_json() is Object(o) else {
+      return "?"
+    }
     o.remove("rules")
     o.remove("sheet")
     o.remove("at")

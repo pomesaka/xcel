@@ -3,7 +3,7 @@
 /// 値の書き込み（POST /api/set と event: change）は CellSkip、書式（POST /api/format）は StyleSkip。同じ "skipped" でも、
 /// now の中身（セルの中身か書式の番号）が口で違うので型を分ける。
 /// 移動と並べ替えの restored.skipped は、CellSkip の欄に sheet を足した項目と、シートや部品の項目が混ざるので、
-/// まだ型で読まない（FIXME: 書き込みの返事の型を作る段で、sheet と部品の項目を持つ型にする）。
+/// RestoreSkip（restored.mbt）で読む。
 
 ///|
 /// 値の書き込みでセルを書かなかった理由。JSON の why は Changed と StyleChanged が "changed"、Merged が "merged"、

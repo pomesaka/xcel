@@ -2,9 +2,8 @@
 /// POST /api/fix。本文の形は @view.parse_fix_body。受けた時点のブックで、名指した規則の当たるセルを @view.fix_edits で
 /// 直しの並びにし、書式は POST /api/format と同じ with_checked で、値は POST /api/set と同じ apply_set（plan_write）で当てる。
 /// 値と書式とシートが混ざっても、版は 1 つだけ上げる。直すものが無いか dry_run なら、何も変えず版を上げない。
-/// 返事は `{"version", "sheet"?, "dry_run", "fixed", "skipped", "failed", "renamed"?}`。fixed は当てた直し（plan の並びで、
-/// 書式は FixEdit::to_json に style_before と style_after を足したもの）、skipped は fix_edits が直さないと決めたセル、
-/// failed は当てようとして書けなかったもの（set が書かなかったセルと、シートが断った書式）。sheet は直した最初のシート。
+/// 返事は @view.FixReply。fixed は当てた直し（plan の並び）、failed は当てようとして書けなかったもの（set が書かなかったセルと、
+/// シートが断った書式）。
 /// 版は当てる前に上げるので、どれも書けなかったときも 1 つ上がる（failed に理由が入る）。値の直しは書き手の記録（エージェントの変更の一覧）に入る。
 /// 書式の直しは記録に入らない（format と同じ）。戻すときは fixed の style_before を POST /api/format の restore で当てる。
 /// 断るとき（4xx）は何も変えない。
@@ -71,38 +70,37 @@ fn handle_fix(
       }
   }
   let reply = (
-    fixed : Array[Json],
-    failed : Array[Json],
+    fixed : Array[@view.Fixed],
+    failed : Array[@view.FixFailed],
     renamed : Array[@view.TableRename],
   ) => {
-    let o : Map[String, Json] = {
-      "version": Json::number(edits.version.now.to_double()),
-      "dry_run": Json::boolean(req.dry_run),
-      "fixed": Json::array(fixed),
-      "skipped": Json::array(plan.skipped.map(k => k.to_json())),
-      "failed": Json::array(failed),
-    }
-    if first_sheet is Some(s) {
-      o["sheet"] = Json::string(s)
-    }
-    if !renamed.is_empty() {
-      o["renamed"] = Json::array(renamed.map(r => r.to_json()))
-    }
-    Json::object(o)
+    @view.FixReply::{
+      version: edits.version.now,
+      sheet: first_sheet,
+      dry_run: req.dry_run,
+      fixed,
+      skipped: plan.skipped,
+      failed,
+      renamed,
+    }.to_json()
   }
   if req.dry_run || plan.edits.is_empty() {
-    return Ok(Unchanged(reply(plan.edits.map(e => e.1.to_json(e.0)), [], [])))
+    return Ok(
+      Unchanged(
+        reply(plan.edits.map(e => @view.Fixed::of_edit(e.0, e.1)), [], []),
+      ),
+    )
   }
   let bumped = edits.version.bump(fresh)
-  // 当てた直しの JSON。fixed は、当てたものだけを plan の並び（dry_run と同じ）で出す
-  let applied_formats : Map[(String, @core.CellRef), Json] = Map([])
-  let applied_values : Map[(String, @core.CellRef), Json] = Map([])
+  // 当てた直し。fixed は、当てたものだけを plan の並び（dry_run と同じ）で出す
+  let applied_formats : Map[(String, @core.CellRef), @view.Fixed] = Map([])
+  let applied_values : Map[(String, @core.CellRef), @view.Fixed] = Map([])
   // 書けなかったもの（set が書かなかったセル、シートが断った書式）。直さないと決めた skipped と分ける
-  let failed : Array[Json] = []
+  let failed : Array[@view.FixFailed] = []
   let renamed : Array[@view.TableRename] = []
   // 書式。シートごとに (番地, 後の番号) を集めて set_styles で書く
   let by_sheet : Map[String, Array[(@core.CellRef, @core.StyleId)]] = Map([])
-  let format_items : Map[String, Array[(@core.CellRef, Json)]] = Map([])
+  let format_items : Map[String, Array[(@core.CellRef, @view.Fixed)]] = Map([])
   for i, f in formats {
     let (rules, sheet, at, patch, border) = f
     let before = match state.book.sheet(sheet).bind(s => s.get(at)) {
@@ -113,14 +111,12 @@ fn handle_fix(
     // 書式が変わらないセル（同じ書式に当たった）は書かず、fixed にも入れない
     guard after.value != before else { continue }
     by_sheet.get_or_init(sheet, () => []).push((at, after))
-    let item = match
-      @view.FixEdit::Format(sheet~, at~, patch~, border~).to_json(rules) {
-      Object(o) => o.copy()
-      _ => Map([])
-    }
-    item["style_before"] = Json::number(before.to_double())
-    item["style_after"] = Json::number(after.value.to_double())
-    format_items.get_or_init(sheet, () => []).push((at, Json::object(item)))
+    let item = @view.Fixed::of_edit(
+      rules,
+      Format(sheet~, at~, patch~, border~),
+      styles=(before, after.value),
+    )
+    format_items.get_or_init(sheet, () => []).push((at, item))
   }
   for p in by_sheet {
     // 番地は fix_edits がシートのセルから取ったので、シートの外にならない。届けば、版を上げた後なので断らず failed に入れる
@@ -137,8 +133,7 @@ fn handle_fix(
         for it in format_items.get(p.0).unwrap_or([]) {
           applied_formats[(p.0, it.0)] = it.1
         }
-      Some(m) =>
-        failed.push({ "sheet": Json::string(p.0), "why": Json::string(m) })
+      Some(m) => failed.push(Sheet(sheet=p.0, message=m))
     }
   }
   // 値。シートごとに set と同じ道で書く（版は上で上げた 1 つ）
@@ -160,28 +155,20 @@ fn handle_fix(
       Ok(res) => {
         for v in mine {
           if res.written.iter().any(w => w.at == v.2.at) {
-            applied_values[(name, v.2.at)] = @view.FixEdit::Value(
-              sheet=name,
-              write=v.2,
-            ).to_json(v.0)
+            applied_values[(name, v.2.at)] = @view.Fixed::of_edit(
+              v.0,
+              Value(sheet=name, write=v.2),
+            )
           }
         }
         for k in res.skipped {
-          failed.push({
-            "sheet": Json::string(name),
-            "at": Json::string(k.at.to_a1()),
-            "why": k.to_json(),
-          })
+          failed.push(Cell(sheet=name, skip=k))
         }
         // 表の見出しの文字を直すと列の名前が変わる（画面は打っている式の綴りを直す）
         renamed.append(res.renamed)
       }
       // シートは fix_edits が引いたので無くならない。届けば、版を上げた後なので断らず failed に入れる
-      Err(r) =>
-        failed.push({
-          "sheet": Json::string(name),
-          "why": Json::string(r.message),
-        })
+      Err(r) => failed.push(Sheet(sheet=name, message=r.message))
     }
   }
   let fixed = plan.edits.filter_map(e => {
