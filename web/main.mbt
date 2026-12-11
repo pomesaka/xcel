@@ -1656,6 +1656,7 @@ fn main {
       },
     )
     setup_comment_panel(fn(kind, arg) { comment_action(app, kind, arg) })
+    setup_panel_resize()
     setup_sheet_add(fn() { add_sheet(app) })
     setup_clipboard(fn(cut) { copy_selection(app, cut) }, fn(html, text) {
       paste_clipboard(app, html, text)

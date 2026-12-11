@@ -231,9 +231,9 @@ const INDEX_TAIL : String =
   #|  .dd-item[aria-selected="true"] { font-weight: var(--weight-heading); }
   #|  @media (pointer: coarse) { .dd-item { min-height: var(--control-hit-size); } }
   #|  .dd-empty { padding: var(--space-2); color: var(--muted-foreground); }
-  #|  /* 格子は Excel に似せた白地のまま（明暗で変えない）。パネルを開くと、その幅だけ狭くなる */
+  #|  /* 格子は Excel に似せた白地のまま（明暗で変えない）。パネルを開くと、その幅だけ狭くなる。
+  #|     --panel-w は web/panel_width.mbt が px で入れる（人が境目で選んだ幅か、窓の幅から決まる既定の幅）。ここの値は js が動く前だけ使う */
   #|  :root { --panel-w: min(24rem, 45vw); --panel-open: 0px; }
-  #|  @media (max-width: 1023px) { :root { --panel-w: min(20rem, 45vw); } }
   #|  body.comments-open, body.agent-open { --panel-open: var(--panel-w); }
   #|  #scroller { position: absolute; top: var(--band-h); left: 0; right: var(--panel-open); bottom: 0; overflow: auto; background: #fff; }
   #|  /* canvas は見える大きさだけ。スクロールは下の scroller が受け、canvas は描き直すだけ */
@@ -244,6 +244,17 @@ const INDEX_TAIL : String =
   #|    display: flex; flex-direction: column; box-sizing: border-box;
   #|    background: var(--card); color: var(--card-foreground); border-left: 1px solid var(--border); }
   #|  #comments[hidden], #agent-changes[hidden] { display: none; }
+  #|  /* パネルの左の境目（web/dom_panel_width.mbt）。パネルを開いている間だけ出す。つかむ所はパネルの左の端の内側に置き、
+  #|     格子の縦のスクロールバーと右端の列を覆わない。指で押す画面でも広げない（見出しの戻るボタンの左の余白は --space-1 しかない）。
+  #|     FIXME: 指では 8px はつかみにくい。キーでは変えられる */
+  #|  #panel-sep { display: none; position: absolute; top: var(--band-h); bottom: 0; right: calc(var(--panel-open) - var(--space-2)); width: var(--space-2);
+  #|    z-index: 3; cursor: col-resize; touch-action: none; }
+  #|  body.comments-open #panel-sep, body.agent-open #panel-sep { display: block; }
+  #|  #panel-sep::after { content: ""; position: absolute; top: 0; bottom: 0; left: 0; width: 2px; background: transparent; }
+  #|  #panel-sep:hover::after, body.panel-resizing #panel-sep::after { background: var(--ring); }
+  #|  #panel-sep:focus-visible { outline: none; }
+  #|  #panel-sep:focus-visible::after { width: var(--focus-outline-width); background: var(--ring); }
+  #|  body.panel-resizing { cursor: col-resize; user-select: none; }
   #|  /* エージェントの変更の一覧（agent_ui.mbt）。行は区切り線で分け、押すとそのセルへ移る */
   #|  #agent-title { margin: 0; flex: 1; font: var(--weight-heading) var(--text-action)/var(--text-action-line-height) var(--font-control); }
   #|  #agent-title:focus { outline: none; }
@@ -279,6 +290,7 @@ const INDEX_TAIL : String =
   #|  :root { --sheet-h: min(85dvh, max(60dvh, 26rem)); }
   #|  @media (max-width: 639px) {
   #|    body.comments-open, body.agent-open { --panel-open: 0px; }
+  #|    body.comments-open #panel-sep, body.agent-open #panel-sep { display: none; }
   #|    #comments, #agent-changes { position: fixed; top: auto; left: 0; right: 0; bottom: 0; width: auto; height: var(--sheet-h); z-index: 4; border-left: 0;
   #|      border-top: 1px solid var(--border); border-radius: var(--radius-drawer) var(--radius-drawer) 0 0; box-shadow: var(--shadow-lg); }
   #|  }
@@ -603,6 +615,7 @@ const INDEX_TAIL : String =
   #|<div id="tab-menu" class="fmt-pop" role="menu" aria-label="シート" hidden><button class="fmt-item" role="menuitem" data-act="rename" type="button" tabindex="-1">名前を変える</button><hr class="menu-sep"><button class="fmt-item danger" role="menuitem" data-act="delete" type="button" tabindex="-1">削除</button></div>
   #|<dialog id="sheet-dialog" aria-labelledby="sheet-dialog-title" aria-describedby="sheet-dialog-text"><form method="dialog"><h2 id="sheet-dialog-title"></h2><p id="sheet-dialog-text"></p><div class="actions"><button class="btn secondary" value="cancel" autofocus>やめる</button><button class="btn destructive" value="delete">シートを削除</button></div></form></dialog>
   #|<dialog id="rule-dialog" aria-labelledby="rule-dialog-title" aria-describedby="rule-dialog-text"><form method="dialog"><h2 id="rule-dialog-title"></h2><p id="rule-dialog-text"></p><div class="actions" id="rule-dialog-actions"></div></form></dialog>
+  #|<div id="panel-sep" role="separator" aria-orientation="vertical" aria-controls="comments agent-changes" aria-label="パネルの幅" tabindex="0"></div>
   #|<aside id="agent-changes" aria-labelledby="agent-title" hidden>
   #|  <div class="panel-head"><h2 id="agent-title" tabindex="-1">エージェントの変更</h2><button class="btn secondary" id="agent-seen" type="button">一覧を空にする</button><button class="btn ghost icon close" type="button" aria-label="エージェントの変更を閉じる"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button></div>
   #|  <div id="agent-list"></div>
