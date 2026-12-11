@@ -1,5 +1,5 @@
 ///|
-test "sheet_layout: 大きさ、固定、結合" {
+test "SheetShape: 大きさ、固定、結合" {
   let wb = @core.Workbook::new()
   let st = wb.styles
   st.fonts.push({ bold: true, italic: false, color: None, })
@@ -61,11 +61,14 @@ test "sheet_layout: 大きさ、固定、結合" {
     "filter": null,
     "chunk": [64, 32],
   }
-  assert_eq(@view.sheet_layout(s.sheet()), want)
+  let got = @view.SheetShape::of_sheet(s.sheet())
+  assert_eq(got.to_json(), want)
+  // 画面が読む of_json で同じ値に戻る
+  assert_eq(@view.SheetShape::of_json(got.to_json()), Ok(got))
 }
 
 ///|
-test "sheet_layout: オートフィルターは filter_to_json の形で入る" {
+test "SheetShape: オートフィルターは filter_to_json の形で入る" {
   let s = @core.SheetDraft::new("F")
   let f : @core.AutoFilter = {
     range: @core.Range::parse("B2:D9").unwrap(),
@@ -73,16 +76,18 @@ test "sheet_layout: オートフィルターは filter_to_json の形で入る" 
   }
   s.set_auto_filter(Some(f)).unwrap()
   assert_eq(
-    field(@view.sheet_layout(s.sheet()), "filter"),
-    Some(@view.filter_to_json(f)),
+    @view.SheetShape::of_sheet(s.sheet()).filter,
+    @view.filter_to_json(f),
   )
+  let shape = @view.SheetShape::of_sheet(s.sheet())
+  assert_eq(@view.SheetShape::of_json(shape.to_json()), Ok(shape))
 }
 
 ///|
-test "sheet_layout: 空のシート、非表示の行と列" {
+test "SheetShape: 空のシート、非表示の行と列" {
   let empty = @core.SheetDraft::new("E")
-  let j = @view.sheet_layout(empty.sheet())
-  assert_eq((field(j, "rows"), field(j, "cols")), (Some(0), Some(0)))
+  let j = @view.SheetShape::of_sheet(empty.sheet())
+  assert_eq((j.rows, j.cols), (0, 0))
   let s = @core.SheetDraft::new("S")
   s.set({ row: 0, col: 0, }, @core.Cell::new(Text("a"))).unwrap()
   s
@@ -108,10 +113,45 @@ test "sheet_layout: 空のシート、非表示の行と列" {
     collapsed: false,
   })
   .unwrap()
-  let j = @view.sheet_layout(s.sheet())
-  assert_eq(field(j, "hidden_rows"), Some([3]))
-  assert_eq(field(j, "hidden_cols"), Some([[2, 4]]))
-  assert_eq(field(j, "merges"), Some([]))
+  let j = @view.SheetShape::of_sheet(s.sheet())
+  assert_eq(j.hidden_rows, [3])
+  assert_eq(j.hidden_cols, [(2, 4)])
+  assert_eq(j.merges, [])
+  assert_eq(@view.SheetShape::of_json(j.to_json()), Ok(j))
+}
+
+///|
+test "SheetShape::of_json: 欠けた欄と形の違う欄は失敗にする" {
+  let s = @core.SheetDraft::new("S")
+  s.set({ row: 0, col: 0, }, @core.Cell::new(Text("a"))).unwrap()
+  let good = @view.SheetShape::of_sheet(s.sheet()).to_json()
+  let change = (key : String, v : Json?) => {
+    guard good is Object(o) else { return Json::null() }
+    let o = o.copy()
+    match v {
+      Some(j) => o[key] = j
+      None => o.remove(key)
+    }
+    Json::object(o)
+  }
+  // (行, 返事)
+  let bad : Array[(String, Json)] = [
+    ("rows が無い", change("rows", None)),
+    ("default_row_height が無い", change("default_row_height", None)),
+    ("default_col_width が文字", change("default_col_width", Some("8"))),
+    ("freeze の数が足りない", change("freeze", Some([1]))),
+    ("merges の項目が 3 つ", change("merges", Some([[0, 0, 1]]))),
+    ("col_widths の項目が 2 つ", change("col_widths", Some([[0, 1]]))),
+    ("filter が無い", change("filter", None)),
+    ("hidden_rows が無い", change("hidden_rows", None)),
+    ("name が無い", change("name", None)),
+    ("row_heights の項目が 1 つ", change("row_heights", Some([[2]]))),
+    ("hidden_cols の項目が文字", change("hidden_cols", Some(["B:C"]))),
+    ("chunk が無い", change("chunk", None)),
+  ]
+  for c in bad {
+    assert_true(@view.SheetShape::of_json(c.1) is Err(_), msg=c.0)
+  }
 }
 
 ///|
@@ -355,15 +395,6 @@ test "grid_chunk: 条件付き書式をセルの書式より優先して重ね�
     (0, 0, "a", Some("#FF0000"), None, 0),
     (1, 0, "b", None, None, 0),
   ])
-}
-
-///|
-fn field(j : Json, key : String) -> Json? {
-  if j is Object(o) {
-    o.get(key)
-  } else {
-    None
-  }
 }
 
 ///|

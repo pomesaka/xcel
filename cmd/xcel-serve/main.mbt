@@ -4,7 +4,7 @@
 /// - GET /            画面の HTML（秘密が無いのでトークン無し）
 /// - GET /app.js      画面のスクリプト（web/ を js でビルドしたもの。起動したときに読んだもの。ETag が合えば 304。app_js.mbt）
 /// - GET /api/book    ファイル名、絶対パス、版、シートの一覧、ブックの循環参照（State::circular_json）
-/// - GET /api/sheet?name=S        シートの形（@view.sheet_layout）
+/// - GET /api/sheet?name=S        シートの形（@view.SheetShape）
 /// - GET /api/cells?name=S&r=R&c=C  塊 (R, C) のセル（@view.grid_chunk）
 /// - GET /api/cell?name=S&at=B3   数式バーに出す文字
 /// - POST /api/read  読むコマンド（xcel read、table、cf など）の問いに、今の値で答える（read.mbt の read_reply）
@@ -253,7 +253,12 @@ async fn main {
       }
       Sheet =>
         match sheet_of() {
-          Some(s) => send_json(conn, 200, @view.sheet_layout(s).stringify())
+          Some(s) =>
+            send_json(
+              conn,
+              200,
+              @view.SheetShape::of_sheet(s).to_json().stringify(),
+            )
           None => send_json(conn, 404, "{\"error\": \"シートが無い\"}")
         }
       Cells => {

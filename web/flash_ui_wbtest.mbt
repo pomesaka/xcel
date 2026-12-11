@@ -369,14 +369,10 @@ test "flash_ranges: 上限を超えたら全部を囲む 1 つにまとめる" {
 ///|
 test "flash_seen: 固定した行と列の下、隠した行、画面の外、別のシートは見えていない" {
   // 既定の行は 20px、列は 75px。1 行目と A 列を固定、5 行目（0 から 4）を隠す
-  let sv = SheetView::from_json({
-    "name": "S",
-    "rows": 0,
-    "cols": 0,
-    "default_row_height": 15,
-    "default_col_width": 10,
-    "freeze": [1, 1],
-    "hidden_rows": [4],
+  let sv = SheetView::of_shape({
+    ..blank_shape(),
+    freeze: (1, 1),
+    hidden_rows: [4],
   })
   let r = (s : String) => @core.Range::parse(s).unwrap()
   // (シート, 範囲, 縦のスクロール, 期待)
@@ -404,14 +400,10 @@ test "flash_seen: 固定した行と列の下、隠した行、画面の外、�
 test "flash_seen: 札（知らせ、狭い幅の断り）と一部でも重なる行は見えていない" {
   // 既定の行は 20px、列は 75px、列の見出しは 22px。1 行目を固定、5 行目（0 から 4）を隠す。
   // 行 k（k ≥ 5）の canvas の上端は 22 + 20(k-1)
-  let sv = SheetView::from_json({
-    "name": "S",
-    "rows": 0,
-    "cols": 0,
-    "default_row_height": 15,
-    "default_col_width": 10,
-    "freeze": [1, 0],
-    "hidden_rows": [4],
+  let sv = SheetView::of_shape({
+    ..blank_shape(),
+    freeze: (1, 0),
+    hidden_rows: [4],
   })
   let r = (s : String) => @core.Range::parse(s).unwrap()
   // 250〜290 は B13（242〜262）、B14、B15（282〜302）に重なる

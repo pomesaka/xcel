@@ -1,5 +1,5 @@
 ///|
-/// 画面が一度に取りにいくセルの塊の大きさ（行、列）。画面はこの値を sheet_layout の chunk から読む。
+/// 画面が一度に取りにいくセルの塊の大きさ（行、列）。画面はこの値を SheetShape の chunk から読む。
 /// WHY 塊にする: 1,200 行 × 700 列のシートを一度に JSON にすると、サーバーが数十 MB の文字列を作り、
 /// 画面は全部を読み終えるまで描けない。見える範囲（だいたい 40 行 × 30 列）が 1〜4 個の塊に収まる大きさにした。
 pub const CHUNK_ROWS : Int32 = 64
@@ -41,17 +41,42 @@ pub fn general_align(v : @core.Value) -> Align {
 }
 
 ///|
-/// 画面に送るシートの形。セルの中身は含めず、grid_chunk で塊ごとに取る。
-/// - rows、cols: 描く範囲の行と列の数（値か書式を持つセルと結合の最後まで。少なくとも固定した行と列まで）
-/// - default_row_height: ポイント。default_col_width: 文字の幅を単位にした幅か null
-/// - col_widths: [min, max, 幅]（列の番号は 0 から、両端を含む）。幅の無い列の情報は入れない
-/// - row_heights: [行, 高さ（ポイント）]
-/// - hidden_rows: [行, ...]。hidden_cols: [[min, max], ...]
-/// - freeze: [行の数, 列の数]
-/// - merges: [[r0, c0, r1, c1], ...]（両端を含む）
-/// - filter: オートフィルター（filter_to_json の形。kept の列の xml は入れない）か null。画面が見出しの ▼ と条件を出す
-/// - chunk: [CHUNK_ROWS, CHUNK_COLS]
-pub fn sheet_layout(sheet : @core.Sheet) -> Json {
+/// GET /api/sheet の返事。画面に送るシートの形で、セルの中身は含めず、grid_chunk で塊ごとに取る。サーバーは of_sheet で組んで
+/// to_json で書き、画面は of_json で読む。
+/// `{"name", "rows", "cols", "default_row_height", "default_col_width", "col_widths", "row_heights", "hidden_rows",
+/// "hidden_cols", "freeze", "merges", "filter", "chunk"}`。
+#derive(Eq, Debug)
+pub(all) struct SheetShape {
+  name : String
+  /// 描く範囲の行と列の数（値か書式を持つセルと結合の最後まで。少なくとも固定した行と列まで）
+  rows : Int32
+  cols : Int32
+  /// ポイント
+  default_row_height : Double
+  /// 文字の幅を単位にした幅。無ければ None（JSON は null）
+  default_col_width : Double?
+  /// (min, max, 幅)。列の番号は 0 から、両端を含む。幅の無い列は入れない。JSON は [min, max, 幅]
+  col_widths : Array[(Int32, Int32, Double)]
+  /// (行, 高さ（ポイント）)。JSON は [行, 高さ]
+  row_heights : Array[(Int32, Double)]
+  hidden_rows : Array[Int32]
+  /// (min, max)。JSON は [min, max]
+  hidden_cols : Array[(Int32, Int32)]
+  /// (行の数, 列の数)。JSON は [行の数, 列の数]
+  freeze : (Int32, Int32)
+  /// JSON は [r0, c0, r1, c1]（両端を含む）
+  merges : Array[@core.Range]
+  /// オートフィルター（filter_to_json の形。kept の列の xml は入れない）か null。画面が見出しの ▼ と条件を出す。
+  /// JSON のまま持つのは、画面が解釈しない条件の列（kept）を持つフィルターを、直せないフィルターとして読み分けるため
+  /// （web の sheet_filter_of_json）
+  filter : Json
+  /// (CHUNK_ROWS, CHUNK_COLS)
+  chunk : (Int32, Int32)
+}
+
+///|
+/// シート sheet の形。
+pub fn SheetShape::of_sheet(sheet : @core.Sheet) -> SheetShape {
   let mut last_row = -1
   let mut last_col = -1
   match sheet.used_range() {
@@ -61,82 +86,210 @@ pub fn sheet_layout(sheet : @core.Sheet) -> Json {
     }
     None => ()
   }
-  let merges : Array[Json] = []
-  for m in sheet.merges() {
+  let merges = sheet.merges()
+  for m in merges {
     last_row = @cmp.maximum(last_row, m.end.row)
     last_col = @cmp.maximum(last_col, m.end.col)
-    merges.push([
-      Json::number(m.start.row.to_double()),
-      Json::number(m.start.col.to_double()),
-      Json::number(m.end.row.to_double()),
-      Json::number(m.end.col.to_double()),
-    ])
   }
   let (frozen_rows, frozen_cols) = match sheet.freeze() {
     Some(f) => (f.rows, f.cols)
     None => (0, 0)
   }
-  let col_widths : Array[Json] = []
-  let hidden_cols : Array[Json] = []
+  let col_widths = []
+  let hidden_cols = []
   for c in sheet.columns() {
-    match c.width {
-      Some(w) =>
-        col_widths.push([
-          Json::number(c.min.to_double()),
-          Json::number(c.max.to_double()),
-          Json::number(w),
-        ])
-      None => ()
+    if c.width is Some(w) {
+      col_widths.push((c.min, c.max, w))
     }
     if c.hidden {
-      hidden_cols.push([
-        Json::number(c.min.to_double()),
-        Json::number(c.max.to_double()),
-      ])
+      hidden_cols.push((c.min, c.max))
     }
   }
-  let row_heights : Array[Json] = []
-  let hidden_rows : Array[Json] = []
+  let row_heights = []
+  let hidden_rows = []
   for p in sheet.rows_with_info() {
-    match p.1.height {
-      Some(h) =>
-        row_heights.push([
-          Json::number(p.0.to_double()),
-          Json::number(h.points()),
-        ])
-      None => ()
+    if p.1.height is Some(h) {
+      row_heights.push((p.0, h.points()))
     }
     if p.1.hidden {
-      hidden_rows.push(Json::number(p.0.to_double()))
+      hidden_rows.push(p.0)
     }
   }
   {
-    "name": Json::string(sheet.name()),
-    "rows": Json::number(@cmp.maximum(last_row + 1, frozen_rows).to_double()),
-    "cols": Json::number(@cmp.maximum(last_col + 1, frozen_cols).to_double()),
-    "default_row_height": Json::number(sheet.default_row_height()),
-    "default_col_width": match sheet.default_col_width() {
-      Some(w) => Json::number(w)
-      None => Json::null()
-    },
-    "col_widths": Json::array(col_widths),
-    "row_heights": Json::array(row_heights),
-    "hidden_rows": Json::array(hidden_rows),
-    "hidden_cols": Json::array(hidden_cols),
-    "freeze": [
-      Json::number(frozen_rows.to_double()),
-      Json::number(frozen_cols.to_double()),
-    ],
-    "merges": Json::array(merges),
-    "filter": match sheet.auto_filter() {
+    name: sheet.name(),
+    rows: @cmp.maximum(last_row + 1, frozen_rows),
+    cols: @cmp.maximum(last_col + 1, frozen_cols),
+    default_row_height: sheet.default_row_height(),
+    default_col_width: sheet.default_col_width(),
+    col_widths,
+    row_heights,
+    hidden_rows,
+    hidden_cols,
+    freeze: (frozen_rows, frozen_cols),
+    merges: merges.copy(),
+    filter: match sheet.auto_filter() {
       Some(f) => filter_to_json(f)
       None => Json::null()
     },
-    "chunk": [
-      Json::number(CHUNK_ROWS.to_double()),
-      Json::number(CHUNK_COLS.to_double()),
-    ],
+    chunk: (CHUNK_ROWS, CHUNK_COLS),
   }
+}
+
+///|
+pub fn SheetShape::to_json(self : SheetShape) -> Json {
+  let n = (i : Int32) => Json::number(i.to_double())
+  {
+    "name": Json::string(self.name),
+    "rows": n(self.rows),
+    "cols": n(self.cols),
+    "default_row_height": Json::number(self.default_row_height),
+    "default_col_width": match self.default_col_width {
+      Some(w) => Json::number(w)
+      None => Json::null()
+    },
+    "col_widths": Json::array(
+      self.col_widths.map(c => [n(c.0), n(c.1), Json::number(c.2)]),
+    ),
+    "row_heights": Json::array(
+      self.row_heights.map(r => [n(r.0), Json::number(r.1)]),
+    ),
+    "hidden_rows": Json::array(self.hidden_rows.map(n)),
+    "hidden_cols": Json::array(self.hidden_cols.map(c => [n(c.0), n(c.1)])),
+    "freeze": [n(self.freeze.0), n(self.freeze.1)],
+    "merges": Json::array(
+      self.merges.map(m => {
+        [n(m.start.row), n(m.start.col), n(m.end.row), n(m.end.col)]
+      }),
+    ),
+    "filter": self.filter,
+    "chunk": [n(self.chunk.0), n(self.chunk.1)],
+  }
+}
+
+///|
+pub fn SheetShape::of_json(j : Json) -> Result[SheetShape, String] {
+  guard j is Object(o) else {
+    return Err("返事がオブジェクトでない")
+  }
+  let int = (key : String) => reply_int(o, key)
+  let num = (x : Json) => {
+    match x {
+      Number(d, ..) => Some(d)
+      _ => None
+    }
+  }
+  let ints = (x : Json, len : Int32) => {
+    match x {
+      Array(list) if list.length() == len => {
+        let out = []
+        for v in list {
+          match v {
+            Number(d, ..) => out.push(d.to_int())
+            _ => return None
+          }
+        }
+        Some(out)
+      }
+      _ => None
+    }
+  }
+  let name = match reply_text(o, "name") {
+    Ok(s) => s
+    Err(m) => return Err(m)
+  }
+  let rows = match int("rows") {
+    Ok(v) => v
+    Err(m) => return Err(m)
+  }
+  let cols = match int("cols") {
+    Ok(v) => v
+    Err(m) => return Err(m)
+  }
+  guard o.get("default_row_height").bind(num) is Some(default_row_height) else {
+    return Err("default_row_height が数でない")
+  }
+  let default_col_width = match o.get("default_col_width") {
+    Some(Null) => None
+    Some(Number(w, ..)) => Some(w)
+    _ => return Err("default_col_width が数でも null でもない")
+  }
+  let col_widths = match
+    required_list(o, "col_widths", c => {
+      match c {
+        Array([Number(a, ..), Number(b, ..), Number(w, ..)]) =>
+          Ok((a.to_int(), b.to_int(), w))
+        _ => Err("col_widths の項目を読めない")
+      }
+    }) {
+    Ok(l) => l
+    Err(m) => return Err(m)
+  }
+  let row_heights = match
+    required_list(o, "row_heights", r => {
+      match r {
+        Array([Number(a, ..), Number(h, ..)]) => Ok((a.to_int(), h))
+        _ => Err("row_heights の項目を読めない")
+      }
+    }) {
+    Ok(l) => l
+    Err(m) => return Err(m)
+  }
+  let hidden_rows = match
+    required_list(o, "hidden_rows", r => {
+      match r {
+        Number(a, ..) => Ok(a.to_int())
+        _ => Err("hidden_rows の項目を読めない")
+      }
+    }) {
+    Ok(l) => l
+    Err(m) => return Err(m)
+  }
+  let hidden_cols = match
+    required_list(o, "hidden_cols", c => {
+      match ints(c, 2) {
+        Some(p) => Ok((p[0], p[1]))
+        None => Err("hidden_cols の項目を読めない")
+      }
+    }) {
+    Ok(l) => l
+    Err(m) => return Err(m)
+  }
+  guard o.get("freeze").bind(f => ints(f, 2)) is Some(freeze) else {
+    return Err("freeze を読めない")
+  }
+  let merges = match
+    required_list(o, "merges", m => {
+      match ints(m, 4) {
+        Some(p) =>
+          Ok(@core.Range::{
+            start: { row: p[0], col: p[1], },
+            end: { row: p[2], col: p[3], },
+          })
+        None => Err("merges の項目を読めない")
+      }
+    }) {
+    Ok(l) => l
+    Err(m) => return Err(m)
+  }
+  guard o.get("filter") is Some(filter) else { return Err("filter が無い") }
+  guard o.get("chunk").bind(c => ints(c, 2)) is Some(chunk) else {
+    return Err("chunk を読めない")
+  }
+  Ok({
+    name,
+    rows,
+    cols,
+    default_row_height,
+    default_col_width,
+    col_widths,
+    row_heights,
+    hidden_rows,
+    hidden_cols,
+    freeze: (freeze[0], freeze[1]),
+    merges,
+    filter,
+    chunk: (chunk[0], chunk[1]),
+  })
 }
 
 ///|

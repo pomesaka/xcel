@@ -270,8 +270,6 @@ pub fn rules_json(Profile?) -> @json.Json
 
 pub fn rules_markdown() -> String
 
-pub fn sheet_layout(@core.Sheet) -> @json.Json
-
 pub fn sheet_named(@core.Workbook, String?) -> @core.Sheet raise ReadError
 
 pub fn sheet_op_name(SheetOp) -> String
@@ -1316,6 +1314,26 @@ pub(all) struct SheetReply {
 }
 pub fn SheetReply::of_json(@json.Json) -> Result[Self, String]
 pub fn SheetReply::to_json(Self) -> @json.Json
+
+#derive(Eq, @debug.Debug)
+pub(all) struct SheetShape {
+  name : String
+  rows : Int32
+  cols : Int32
+  default_row_height : Double
+  default_col_width : Double?
+  col_widths : Array[(Int32, Int32, Double)]
+  row_heights : Array[(Int32, Double)]
+  hidden_rows : Array[Int32]
+  hidden_cols : Array[(Int32, Int32)]
+  freeze : (Int32, Int32)
+  merges : Array[@core.Range]
+  filter : @json.Json
+  chunk : (Int32, Int32)
+}
+pub fn SheetShape::of_json(@json.Json) -> Result[Self, String]
+pub fn SheetShape::of_sheet(@core.Sheet) -> Self
+pub fn SheetShape::to_json(Self) -> @json.Json
 
 #derive(Eq, @debug.Debug)
 pub(all) enum SideFix {

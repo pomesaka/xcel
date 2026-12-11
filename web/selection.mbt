@@ -175,7 +175,7 @@ fn Selection::clamp(self : Selection, rows : Int32, cols : Int32) -> Selection {
 }
 
 ///|
-/// 格子が覆わなければならない一番遠いセル（形を取り直すときに SheetView::from_json の reach に足す）。
+/// 格子が覆わなければならない一番遠いセル（形を取り直すときに SheetView::of_shape の reach に足す）。
 /// 格子の行と列の数は (rows, cols)。打つ先はいつも覆う（打っている文字の書き先を動かさない）。丸ごと選んだ行（列）の
 /// 範囲の角は、列（行）の向きには求めない。格子の端に付いていく（reshaped）ので、求めると取り直すたびに格子が伸びる。
 fn Selection::needs(

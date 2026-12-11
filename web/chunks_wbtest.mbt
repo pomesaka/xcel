@@ -21,9 +21,12 @@ fn put_marked(sv : SheetView, cr : Int32, cc : Int32, t : String) -> Unit {
 
 ///|
 test "evict_chunks: 上限を超えた分だけ、見える範囲の外の古い塊とそのセルを捨てる" {
-  let sv = SheetView::from_json(
-    @json.parse("{\"rows\":100000,\"cols\":100,\"chunk\":[2,2]}"),
-  )
+  let sv = SheetView::of_shape({
+    ..blank_shape(),
+    rows: 100000,
+    cols: 100,
+    chunk: (2, 2),
+  })
   // chunk_cap + 3 個の塊を、行の塊の番号の順に、描画 i で最後に見えたとして入れる
   let n = chunk_cap + 3
   for i in 0..<n {
