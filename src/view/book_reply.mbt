@@ -93,11 +93,7 @@ pub fn BookReply::of_json(j : Json) -> Result[BookReply, String] {
       _ => Err("sheets の項目を読めない")
     }
   }
-  // list_of は欄が無ければ空にするが、シートの並びは必ず書く（無ければシートの無いブックと取り違える）
-  guard o.get("sheets") is Some(Array(_)) else {
-    return Err("sheets が並びでない")
-  }
-  let sheets = match list_of(o, "sheets", sheet) {
+  let sheets = match required_list(o, "sheets", sheet) {
     Ok(l) => l
     Err(m) => return Err(m)
   }

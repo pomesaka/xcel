@@ -53,3 +53,16 @@ fn id_of_json(key : String) -> (Json) -> Result[String, String] {
     }
   }
 }
+
+///|
+/// o の key の並びを f で読む。list_of と違い、欄が無ければ空でなく失敗にする（無いと、シートや隠れや結合の無いブックと取り違える）。
+fn[T] required_list(
+  o : Map[String, Json],
+  key : String,
+  f : (Json) -> Result[T, String],
+) -> Result[Array[T], String] {
+  guard o.get(key) is Some(Array(_)) else {
+    return Err("\{key} が並びでない")
+  }
+  list_of(o, key, f)
+}
