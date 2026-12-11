@@ -20,8 +20,8 @@ priv struct AgentCell {
   /// 書き込みの前（式は種類つき。changes の before と before_kind）と後の中身（after）。一覧から元に戻す本文を作る
   before : @view.RecordedEntry
   after : @view.Entry
-  /// このセルを変えた操作（changes の op と styled）。無ければ（op を返す前のサーバー）None で、元に戻せないとみなす
-  op : @view.WriteOp?
+  /// このセルを変えた操作（changes の op と styled）
+  op : @view.WriteOp
 }
 
 ///|
@@ -32,8 +32,8 @@ priv struct AgentWrite {
   version : Int32
   /// 行に出すシート。消した帯があればそのシート、無ければシートの並びで最初に変わったシート
   sheet : String
-  /// 消した帯の（綴り「3〜5行目」, 移る先）。消していなければ None
-  removed : (String, @core.Range?)?
+  /// 消した帯。消していなければ None
+  removed : @view.RemovedSpan?
   /// 変わったセル。行、列の順
   cells : Array[AgentCell]
 }
@@ -43,7 +43,7 @@ priv struct AgentWrite {
 /// ほかのシートのセルも変えていれば「ほか N シート」を足す（どれかは開くと見える）。
 fn AgentWrite::place(self : AgentWrite) -> String {
   let at = match self.removed {
-    Some((text, _)) => text
+    Some(span) => removed_text(span)
     None =>
       match self.bounds() {
         Some(r) => r.to_a1()
@@ -106,7 +106,11 @@ fn AgentWrite::bounds(self : AgentWrite) -> @core.Range? {
 /// 押したときに移る先。消した帯は境のセル、セルは囲む範囲。
 fn AgentWrite::at(self : AgentWrite) -> @core.Range? {
   match self.removed {
-    Some((_, at)) => at
+    // 消した所は詰まって無いので、消した所の境（詰めた後の最初の行か列）へ移る
+    Some(span) => {
+      let a = span.top_left()
+      Some({ start: a, end: a, })
+    }
     None => self.bounds()
   }
 }
@@ -132,7 +136,7 @@ fn AgentWrite::revert_body(self : AgentWrite) -> @view.SetBody? {
   guard self.removed is None &&
     !self.cells.is_empty() &&
     self.cells.iter().all(c => c.sheet == self.sheet) &&
-    self.cells.iter().all(c => c.op.map(o => o.revertible()) == Some(true)) else {
+    self.cells.iter().all(c => c.op.revertible()) else {
     return None
   }
   let cells = []
@@ -177,21 +181,7 @@ fn AgentPanel::new() -> AgentPanel {
 }
 
 ///|
-/// changes の before と after（`{"value": …}` か `{"formula": …}`）の見せ方。空は「空」。
-fn entry_text(j : Json) -> String {
-  match (field(j, "formula"), field(j, "value")) {
-    (Some(String(f)), _) => "=" + f
-    (_, Some(Null)) | (_, None) => "空"
-    (_, Some(String(s))) => s
-    (_, Some(True)) => "TRUE"
-    (_, Some(False)) => "FALSE"
-    (_, Some(Number(n, ..))) => n.to_string()
-    (_, Some(v)) => v.stringify()
-  }
-}
-
-///|
-/// セルの中身 e の見せ方（entry_text の型で読んだ版）。空は「空」、エラー値は #N/A などの綴り。
+/// セルの中身 e の見せ方。空は「空」、エラー値は #N/A などの綴り。
 fn entry_shown(e : @view.Entry) -> String {
   match e {
     Formula(f) => "=" + f
@@ -204,82 +194,47 @@ fn entry_shown(e : @view.Entry) -> String {
 }
 
 ///|
-/// changes の 1 件 c の、before か after（j）の見せ方。サーバーがセルの表示の形式で作った文字（key の欄）を使い、
-/// 空の文字なら「空」。
-fn shown_text(c : Json, key : String, j : Json) -> String {
-  match str(field(c, key)) {
-    Some(t) if t != "" => t
-    _ => entry_text(j)
+/// 変わったセルの、前か後の見せ方。サーバーがセルの表示の形式で作った文字 shown を使い、空の文字なら中身 e から作る
+/// （空のセルは「空」）。
+fn shown_text(shown : String, e : @view.Entry) -> String {
+  if shown != "" {
+    shown
+  } else {
+    entry_shown(e)
   }
 }
 
 ///|
-/// GET /api/agent-changes の返事から、一覧の行。changes と removed を version でまとめ、新しい版から並べる。
-/// 同じ版の中は、出てきた順（changes はシートの並び、行、列の順）。version の無い件があれば None（画面と違う版の
-/// サーバー。別々の書き込みを 1 行にまとめて見せない）。
-fn agent_rows_of(j : Json) -> Array[AgentWrite]? {
-  let list = (key : String) => {
-    match field(j, key) {
-      Some(Array(a)) => a
-      _ => []
-    }
-  }
-  let version = (x : Json) => {
-    match field(x, "version") {
-      Some(Number(n, ..)) => Some(n.to_int())
-      _ => None
-    }
-  }
+/// GET /api/agent-changes の返事 r から、一覧の行。changes と removed を version でまとめ、新しい版から並べる。
+/// 同じ版の中は、出てきた順（changes はシートの並び、行、列の順）。
+fn agent_rows_of(r : @view.ChangesReply) -> Array[AgentWrite] {
   let out : Array[AgentWrite] = []
-  let index : Map[String, Int32] = Map([])
+  let index : Map[Int32, Int32] = Map([])
   let group = (v : Int32, sheet : String) => {
-    let key = v.to_string()
-    match index.get(key) {
+    match index.get(v) {
       Some(i) => i
       None => {
-        index[key] = out.length()
+        index[v] = out.length()
         out.push({ version: v, sheet, removed: None, cells: [], })
         out.length() - 1
       }
     }
   }
-  for c in list("changes") {
-    guard str(field(c, "sheet")) is Some(sheet) &&
-      str(field(c, "at")).bind(a => @core.CellRef::parse(a)) is Some(at) else {
-      continue
-    }
-    guard version(c) is Some(v) &&
-      field(c, "before") is Some(bj) &&
-      field(c, "after") is Some(aj) &&
-      @view.RecordedEntry::of_json(Some(bj), field(c, "before_kind"))
-      is Ok(before) &&
-      @view.entry_of_json(aj) is Ok(after) else {
-      return None
-    }
-    out[group(v, sheet)].cells.push({
-      sheet,
-      at,
-      what: shown_text(c, "before_text", bj) +
+  for c in r.changes {
+    out[group(c.version, c.sheet)].cells.push({
+      sheet: c.sheet,
+      at: c.at,
+      what: shown_text(c.before_text, c.before.entry()) +
       " → " +
-      shown_text(c, "after_text", aj),
-      before,
-      after,
-      op: @view.WriteOp::of_json(field(c, "op"), field(c, "styled")),
+      shown_text(c.after_text, c.after),
+      before: c.before,
+      after: c.after,
+      op: c.op,
     })
   }
-  for r in list("removed") {
-    guard str(field(r, "sheet")) is Some(sheet) &&
-      str(field(r, "range")) is Some(range) else {
-      continue
-    }
-    guard version(r) is Some(v) else { return None }
-    // 消した所は詰まって無いので、消した所の境（詰めた後の最初の行か列）へ移る
-    let i = group(v, sheet)
-    out[i] = {
-      ..out[i],
-      sheet,
-      removed: Some((removed_text(range), removed_at(range))),
-    }
+  for b in r.removed {
+    let i = group(b.version, b.sheet)
+    out[i] = { ..out[i], sheet: b.sheet, removed: Some(b.span), }
   }
   // 版の新しい順。同じ版は出てきた順を保つ（sort_by は安定でないので、出てきた順を後の鍵にする）
   let order = out.mapi((i, w) => (i, w))
@@ -291,48 +246,17 @@ fn agent_rows_of(j : Json) -> Array[AgentWrite]? {
       a.0.compare(b.0)
     }
   })
-  Some(order.map(p => p.1))
+  order.map(p => p.1)
 }
 
 ///|
-/// removed の range（「3:5」「B:C」「B2:C4」）の見せ方。行か列の丸ごとは帯の知らせと同じ「3〜5行目」「B〜C列」。
-fn removed_text(range : String) -> String {
-  let parts = range.split(":").map(p => p.to_owned()).collect()
-  guard parts is [a, b] else { return range }
-  let digits = (s : String) => {
-    s != "" && s.iter().all(ch => ch >= '0' && ch <= '9')
+/// 消した帯の見せ方。行か列の丸ごとは帯の知らせと同じ「3〜5行目」「B〜C列」、セルは「B2:C4」。
+fn removed_text(span : @view.RemovedSpan) -> String {
+  match span {
+    Rows(first~, last~) => lines_text(Rows, first, last)
+    Cols(first~, last~) => lines_text(Cols, first, last)
+    Cells(r, _) => r.to_a1()
   }
-  let letters = (s : String) => {
-    s != "" && s.iter().all(ch => ch >= 'A' && ch <= 'Z')
-  }
-  if digits(a) && digits(b) {
-    match (@core.CellRef::parse("A" + a), @core.CellRef::parse("A" + b)) {
-      (Some(x), Some(y)) => lines_text(Rows, x.row, y.row)
-      _ => range
-    }
-  } else if letters(a) && letters(b) {
-    match (@core.CellRef::parse(a + "1"), @core.CellRef::parse(b + "1")) {
-      (Some(x), Some(y)) => lines_text(Cols, x.col, y.col)
-      _ => range
-    }
-  } else {
-    range
-  }
-}
-
-///|
-/// removed の range（「3:5」「B:C」「B2:C4」）の左上のセルの範囲。
-fn removed_at(range : String) -> @core.Range? {
-  let first = match range.split(":").next() {
-    Some(f) => f.to_owned()
-    None => return None
-  }
-  let cell = match first {
-    s if s.iter().all(ch => ch >= '0' && ch <= '9') => "A" + s
-    s if s.iter().all(ch => ch >= 'A' && ch <= 'Z') => s + "1"
-    s => s
-  }
-  @core.CellRef::parse(cell).map(a => @core.Range::{ start: a, end: a, })
 }
 
 ///|
@@ -411,16 +335,18 @@ fn load_agent_changes(app : App) -> Unit {
         "エージェントの変更を読めなかった。xcel-serve が動いているかを確かめ、パネルを開き直す",
       )
     } else {
-      let j = @json.parse(body) catch { _ => Json::null() }
-      match agent_rows_of(j) {
-        Some(rows) => {
+      let read = @view.ChangesReply::of_json(@json.parse(body)) catch {
+        _ => Err("JSON でない")
+      }
+      match read.map(agent_rows_of) {
+        Ok(rows) => {
           p.load = Ready(rows)
           // 記録から消えた書き込みの開いた印を捨てる（一覧を空にする前でも、人の上書きで消えた書き込みがある）
           p.opened.retain(k => rows.iter().any(w => w.key() == k))
         }
-        None =>
+        Err(m) =>
           p.load = Failed(
-            "エージェントの変更の形を読めなかった。xcel-serve と画面を同じ版でビルドし直す",
+            "エージェントの変更の形を読めなかった（\{m}）。xcel-serve と画面を同じ版でビルドし直す",
           )
       }
     }

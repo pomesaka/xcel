@@ -38,41 +38,24 @@ priv struct Removal {
 }
 
 ///|
-/// changes の removed の 1 件の JSON。
-/// `{"sheet", "range": "3:5" | "B:C" | "B2:C4", "version", "shift": "up" | "left", "cells": [{"at", "before"}], "more"?}`。
-/// cells は先頭の REMOVED_CELLS_SHOWN 件までで、残りの件数を more に書く。
-fn Removal::to_json(self : Removal) -> Json {
+/// changes の removed の 1 件。cells は先頭の REMOVED_CELLS_SHOWN 件までで、残りの件数を more に書く。
+fn Removal::band(self : Removal) -> @view.RemovedBand {
   let r = lines_range(self.edit)
-  let range = match (self.edit.across(), self.edit.axis()) {
-    (Whole, Rows) => "\{r.start.row + 1}:\{r.end.row + 1}"
-    (Whole, Cols) =>
-      @core.col_to_letters(r.start.col) + ":" + @core.col_to_letters(r.end.col)
-    (Band(..), _) => r.to_a1()
+  let span : @view.RemovedSpan = match (self.edit.across(), self.edit.axis()) {
+    (Whole, Rows) => Rows(first=r.start.row, last=r.end.row)
+    (Whole, Cols) => Cols(first=r.start.col, last=r.end.col)
+    (Band(..), Rows) => Cells(r, Upward)
+    (Band(..), Cols) => Cells(r, Leftward)
   }
-  let cells : Array[Json] = []
-  for c in self.cells {
-    if cells.length() >= REMOVED_CELLS_SHOWN {
-      break
-    }
-    cells.push({ "at": Json::string(c.0.to_a1()), "before": c.1.to_json() })
-  }
-  let o : Map[String, Json] = {
-    "sheet": Json::string(self.sheet),
-    "range": Json::string(range),
+  let shown = self.cells.iter().take(REMOVED_CELLS_SHOWN).collect()
+  {
+    sheet: self.sheet,
+    span,
     // 削除した書き込みが上げた後の版。changes の version と同じ数え方で、同じ版は 1 回の書き込み
-    "version": Json::number(self.version.to_double()),
-    "shift": Json::string(
-      match self.edit.axis() {
-        Rows => "up"
-        Cols => "left"
-      },
-    ),
-    "cells": Json::array(cells),
+    version: self.version,
+    cells: shown,
+    more: self.cells.length() - shown.length(),
   }
-  if self.cells.length() > cells.length() {
-    o["more"] = Json::number((self.cells.length() - cells.length()).to_double())
-  }
-  Json::object(o)
 }
 
 ///|
@@ -515,13 +498,13 @@ fn agent_writes(state : State, edits : Edits) -> Int32 {
 
 ///|
 /// GET /api/changes（人の記録）と GET /api/agent-changes（エージェントの記録）の中身。clear なら返した後に記録を消す。
-fn changes_json(
+fn changes_reply(
   state : State,
   edits : Edits,
   log : ChangeLog,
   clear : Bool,
-) -> Json {
-  let list = pending_of(state, log).map(c => {
+) -> @view.ChangesReply {
+  let changes = pending_of(state, log).map(c => {
     let (key, t, after) = c
     let sheet = state.book.sheet(key.sheet)
     let text = match sheet {
@@ -539,31 +522,31 @@ fn changes_json(
         None => ""
       }
     }
-    let j : Map[String, Json] = {
-      "sheet": Json::string(key.sheet),
-      "at": Json::string(key.at.to_a1()),
-      "after": after.to_json(),
-      "text": Json::string(text),
-      "before_text": Json::string(shown(t.before.entry())),
-      "after_text": Json::string(shown(after)),
+    @view.ChangedCell::{
+      sheet: key.sheet,
+      at: key.at,
+      // 式ならその種類も（一覧から元に戻す人が、元の種類で書き戻す）
+      before: t.before,
+      after,
+      text,
+      before_text: shown(t.before.entry()),
+      after_text: shown(after),
       // 同じ版のセルは 1 回の書き込みで変わった
-      "version": Json::number(t.version.to_double()),
+      version: t.version,
+      // 一覧から元に戻せるかを決める
+      op: t.op,
     }
-    // before と、式ならその種類（一覧から元に戻す人が、元の種類で書き戻す）。op と styled は、一覧から元に戻せるかを決める
-    t.before.write_json(j)
-    t.op.write_json(j)
-    Json::object(j)
   })
-  let removed = log.removed.map(r => r.to_json())
+  let removed = log.removed.map(r => r.band())
   if clear {
     log.clear()
   }
   {
-    "version": Json::number(edits.version.now.to_double()),
+    version: edits.version.now,
     // 保存の要否をエージェントが判断できるよう、最後に保存した版も返す
-    "saved_version": Json::number(edits.version.saved.to_double()),
-    "changes": Json::array(list),
-    "removed": Json::array(removed),
+    saved_version: edits.version.saved,
+    changes,
+    removed,
   }
 }
 
