@@ -1545,6 +1545,7 @@ fn main {
         }
       },
       fn(x, y, w, h) { drag_tick(app, x, y, w, h) },
+      fn() { app.is_editing() },
     )
     setup_suggest(fn(k) { accept_suggest(app, k) }, fn() {
       if app.is_editing() {

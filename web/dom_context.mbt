@@ -11,13 +11,16 @@ extern "js" fn setup_context_menu(
 ) -> Unit =
   #|(on_context, on_item, on_close) => {
   #|  const sc = document.getElementById("scroller"), m = document.getElementById("line-menu");
-  #|  sc.addEventListener("contextmenu", (e) => {
+  #|  const context = (e) => {
   #|    const r = sc.getBoundingClientRect();
   #|    const x = e.clientX - r.left, y = e.clientY - r.top;
   #|    if (x >= sc.clientWidth || y >= sc.clientHeight) return;
   #|    e.preventDefault();
   #|    on_context(x, y, e.clientX, e.clientY);
-  #|  });
+  #|  };
+  #|  sc.addEventListener("contextmenu", context);
+  #|  // 打っていないのに editor が受けた右クリック（setup_editing の is_typing と同じ）は、格子の右クリックとして扱う
+  #|  document.getElementById("editor").addEventListener("contextmenu", (e) => { if (window.__xcelIsTyping && !window.__xcelIsTyping()) context(e); });
   #|  const close = () => { m.hidden = true; document.getElementById("editor").focus({ preventScroll: true }); };
   #|  const dismiss = () => { close(); on_close(); };
   #|  m.addEventListener("click", (e) => { const b = e.target.closest("[data-act]"); if (b) { close(); on_item(b.dataset.act); } });
