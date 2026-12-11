@@ -6,8 +6,9 @@ priv struct Checks {
   mut paid : Int32
   /// セル（シートと番地）ごとの、最後の確定の番号。確かめの返事か断りの答えで書く前に照らす
   last : Map[String, Int32]
-  /// 答えを待つ断り。先頭が開いている dialog（1 つの #rule-dialog を使い回すので、1 つずつ開く）
-  refusals : Array[(Refusal, (RefusalAnswer) -> Unit)]
+  /// 答えを待つ断りと、どのセルに何を打った断りか。先頭が開いている dialog（1 つの #rule-dialog を使い回すので、1 つずつ開く）。
+  /// 見出しの文は開く時点のシートで組むので、文を焼き込まずにセルを持つ
+  refusals : Array[(Refusal, Typed, (RefusalAnswer) -> Unit)]
 }
 
 ///|
@@ -49,15 +50,18 @@ fn Checks::is_last(
 fn Checks::asked(
   self : Checks,
   r : Refusal,
+  typed : Typed,
   on_answer : (RefusalAnswer) -> Unit,
 ) -> Bool {
-  self.refusals.push((r, on_answer))
+  self.refusals.push((r, typed, on_answer))
   self.refusals.length() == 1
 }
 
 ///|
 /// 開いていた断りに答えた。次に開く断りを返す。
-fn Checks::answered(self : Checks) -> (Refusal, (RefusalAnswer) -> Unit)? {
+fn Checks::answered(
+  self : Checks,
+) -> (Refusal, Typed, (RefusalAnswer) -> Unit)? {
   if !self.refusals.is_empty() {
     self.refusals.remove(0) |> ignore
   }
