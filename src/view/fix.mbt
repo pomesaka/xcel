@@ -444,59 +444,6 @@ pub fn parse_fix_body(j : Json) -> Result[FixBody, String] {
 }
 
 ///|
-/// 直し 1 件の JSON。`{"rules", "sheet", "at", …}`。値は `before` と `after`（set の written と同じ Entry::to_json の形）、
-/// 書式は替える所だけ（`num_fmt`、`italic`、`border`: 辺ごとに `"thin"` などの線か `"erase"`）。
-pub fn FixEdit::to_json(self : FixEdit, rules : Array[CheckRule]) -> Json {
-  let names = Json::array(rules.map(r => Json::string(r.spec().name)))
-  match self {
-    Value(sheet~, write~) => {
-      let before = match write.expect {
-        Some(e) => e.to_json()
-        None => Json::null()
-      }
-      {
-        "rules": names,
-        "sheet": Json::string(sheet),
-        "at": Json::string(write.at.to_a1()),
-        "before": before,
-        "after": write.entry.to_json(),
-      }
-    }
-    Format(sheet~, at~, patch~, border~) => {
-      let o : Map[String, Json] = {
-        "rules": names,
-        "sheet": Json::string(sheet),
-        "at": Json::string(at.to_a1()),
-      }
-      match patch.num_fmt {
-        Some(Code(c)) => o["num_fmt"] = Json::string(c)
-        Some(Builtin(n)) => o["num_fmt"] = Json::number(n.to_double())
-        None => ()
-      }
-      if patch.italic is Some(i) {
-        o["italic"] = Json::boolean(i)
-      }
-      if border is Some(b) {
-        let sides : Map[String, Json] = Map([])
-        let put = (name : String, p : @core.SidePatch?) => {
-          match p {
-            Some(Draw(side)) => sides[name] = Json::string(side.style.to_attr())
-            Some(Erase) => sides[name] = Json::string("erase")
-            None => ()
-          }
-        }
-        put("left", b.left)
-        put("right", b.right)
-        put("top", b.top)
-        put("bottom", b.bottom)
-        o["border"] = Json::object(sides)
-      }
-      Json::object(o)
-    }
-  }
-}
-
-///|
 /// 直せなかったセルの JSON。`{"rule", "sheet", "at", "why"}`。
 pub fn FixSkip::to_json(self : FixSkip) -> Json {
   {
