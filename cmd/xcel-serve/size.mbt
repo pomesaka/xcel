@@ -164,7 +164,7 @@ fn apply_size(
     before,
     skipped: skipped.map(b => { at: b.0, count: b.1, size: b.2, why: b.3, }),
   }
-  Ok(Outcome::of(reply.to_json(), bumped))
+  Ok(Outcome::of(Size(reply), bumped))
 }
 
 ///|

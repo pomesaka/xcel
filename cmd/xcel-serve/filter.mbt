@@ -60,7 +60,7 @@ fn handle_autofilter(
     changed: report.changed.length(),
     circular: state.circular_json(),
   }
-  Ok(Outcome::of(reply.to_json(), bumped))
+  Ok(Outcome::of(AutoFilter(reply), bumped))
 }
 
 ///|

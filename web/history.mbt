@@ -937,17 +937,17 @@ fn restore_skipped_text(reply : LineReply) -> String? {
 }
 
 ///|
-/// 番地のずれる event（rows、move、sort、sheets）が届いた後の、今の並びの版。前の event より古い event は覚えない
-/// （SSE と返事の届く順が入れ替わる画面だけの決まり）。same_rows の無い event（古いサーバー）は、版だけを今の並びとする。
+/// 番地のずれる event（rows、move、sort、sheets）が届いた後の、今の並びの版。届いた並びは layout。前の event より古い event は
+/// 覚えない（SSE と返事の届く順が入れ替わる画面だけの決まり）。
 fn layout_after_event(
   now : @view.RowsLayout,
-  version : Int32,
-  same : Array[Int32]?,
+  layout : @view.RowsLayout,
 ) -> @view.RowsLayout {
-  if version < now.version {
-    return now
+  if layout.version < now.version {
+    now
+  } else {
+    layout
   }
-  { version, same: same.unwrap_or([version]), }
 }
 
 ///|

@@ -301,7 +301,7 @@ fn apply_move(
     undo: Some(undo),
     layout: Some(edits.layout),
   }
-  Ok(Changed(bumped, reply.to_json()))
+  Ok(Changed(bumped, Move(reply)))
 }
 
 ///|

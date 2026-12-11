@@ -172,13 +172,13 @@ test "結合の中の左上のほかのセルには書かず、空にするの�
 
 ///|
 test "event: merge は返事に op と書いた画面の client を足して流す" {
-  let reply : Json = { "version": 1, "sheet": "S", "removed": ["A1:B2"] }
-  let ev = change_event(
-    Merge,
-    merge_data(reply, Unmerge),
-    Human(client="c1"),
-    agent_writes=0,
-  )
+  let reply : @view.MergeReply = {
+    version: 1,
+    sheet: "S",
+    change: Removed([@core.Range::parse("A1:B2").unwrap()]),
+    changed: 0,
+  }
+  let ev = change_event(Merge(reply), Human(client="c1"), agent_writes=0)
   assert_true(ev.has_prefix("event: merge\ndata: "), msg=ev)
   let data = @json.parse(
     ev.split("data: ").collect()[1].to_owned().trim_end(chars="\n").to_owned(),
@@ -189,6 +189,7 @@ test "event: merge は返事に op と書いた画面の client を足して流�
     "version": 1,
     "sheet": "S",
     "removed": ["A1:B2"],
+    "changed": 0,
     "op": "unmerge",
     "client": "c1",
     "agent_writes": 0,

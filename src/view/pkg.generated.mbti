@@ -461,6 +461,37 @@ pub(all) struct CfRuleSpec {
 }
 
 #derive(Eq, @debug.Debug)
+pub(all) enum Change {
+  CellValues(SetReply)
+  Lines(LinesReply)
+  Format(FormatReply)
+  Size(SizeReply)
+  Merge(MergeReply)
+  Sheets(SheetReply)
+  Rules(RuleReply)
+  Move(MoveReply)
+  Hidden(HiddenReply)
+  AutoFilter(FilterReply)
+  Sort(SortReply)
+  Fix(FixReply)
+}
+pub fn Change::kind(Self) -> ChangeKind
+pub fn Change::layout(Self) -> RowsLayout?
+pub fn Change::of_json(ChangeKind, @json.Json) -> Result[Self, String]
+pub fn Change::to_json(Self) -> @json.Json
+pub fn Change::version(Self) -> Int32
+
+#derive(Eq, @debug.Debug)
+pub(all) struct ChangeEvent {
+  change : Change
+  client : String
+  agent_writes : Int32
+}
+pub fn ChangeEvent::frame(Self) -> String
+pub fn ChangeEvent::of_json(ChangeKind, @json.Json) -> Result[Self, String]
+pub fn ChangeEvent::to_json(Self) -> @json.Json
+
+#derive(Eq, @debug.Debug)
 pub(all) enum ChangeKind {
   CellValues
   Lines
@@ -476,6 +507,7 @@ pub(all) enum ChangeKind {
   Fix
 }
 pub fn ChangeKind::event_name(Self) -> String
+pub fn ChangeKind::shifts_addresses(Self) -> Bool
 
 #derive(Eq, @debug.Debug)
 pub(all) struct ChangedRow {
@@ -935,6 +967,7 @@ pub(all) enum MergeChange {
   Merged(@core.Range)
   Removed(Array[@core.Range])
 }
+pub fn MergeChange::op(Self) -> MergeOp
 
 #derive(Eq, @debug.Debug)
 pub(all) enum MergeOp {
@@ -1160,6 +1193,7 @@ pub(all) enum RuleOp {
   Cf
 }
 
+#derive(Eq, @debug.Debug)
 pub(all) struct RuleReply {
   version : Int32
   sheet : String
@@ -1168,6 +1202,7 @@ pub(all) struct RuleReply {
   before : @json.Json?
   rule : @json.Json?
 }
+pub fn RuleReply::of_json(@json.Json) -> Result[Self, String]
 pub fn RuleReply::to_json(Self) -> @json.Json
 
 #derive(Eq, @debug.Debug)

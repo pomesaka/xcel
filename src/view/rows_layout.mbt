@@ -30,8 +30,8 @@ pub fn RowsLayout::put_same(self : RowsLayout, o : Map[String, Json]) -> Unit {
 }
 
 ///|
-/// 番地のずれる編集の返事か event から、版と same_rows の欄を読む。版が無ければ None、same_rows が無いか配列でなければ
-/// 組の 2 つめが None（古いサーバー）。
+/// 番地のずれる編集の返事から、版と same_rows の欄を読む。版が無ければ None、same_rows が無いか配列でなければ
+/// 組の 2 つめが None（版を上げなかった返事）。event は Change::of_json が same_rows の無いものを断る。
 pub fn RowsLayout::read_event(j : Json) -> (Int32, Array[Int32]?)? {
   guard j is Object(o) && o.get("version") is Some(Number(v, ..)) else {
     return None

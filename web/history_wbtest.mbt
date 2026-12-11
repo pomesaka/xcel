@@ -1672,16 +1672,23 @@ test "FitReverted::lists: 2 段の送りの結果ごとに、反対の列に積�
 }
 
 ///|
-test "layout_after_event: 古い event は覚えず、same_rows の無い event は版だけを今の並びにする" {
+test "layout_after_event: 古い event は覚えず、新しい event の並びを今の並びにする" {
   let now : @view.RowsLayout = { version: 5, same: [5, 2], }
-  // (名前, 版, same_rows, 次)
-  let cases : Array[(String, Int32, Array[Int32]?, @view.RowsLayout)] = [
-    ("後の event", 7, Some([7, 5]), { version: 7, same: [7, 5], }),
-    ("同じ版の event", 5, Some([5]), { version: 5, same: [5], }),
-    ("古い event は覚えない", 4, Some([4]), now),
-    ("same_rows の無い event", 8, None, { version: 8, same: [8], }),
+  // (名前, 届いた並び, 次)
+  let cases : Array[(String, @view.RowsLayout, @view.RowsLayout)] = [
+    (
+      "後の event",
+      { version: 7, same: [7, 5], },
+      { version: 7, same: [7, 5], },
+    ),
+    (
+      "同じ版の event",
+      { version: 5, same: [5], },
+      { version: 5, same: [5], },
+    ),
+    ("古い event は覚えない", { version: 4, same: [4], }, now),
   ]
   for c in cases {
-    assert_eq(layout_after_event(now, c.1, c.2), c.3, msg=c.0)
+    assert_eq(layout_after_event(now, c.1), c.2, msg=c.0)
   }
 }

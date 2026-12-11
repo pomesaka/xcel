@@ -146,5 +146,5 @@ fn apply_format(
     skipped: skipped.map(k => { at: k.0, style_now: k.1, }),
     cells,
   }
-  Ok(Outcome::of(reply.to_json(), bumped))
+  Ok(Outcome::of(Format(reply), bumped))
 }

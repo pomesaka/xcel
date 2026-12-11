@@ -1623,14 +1623,15 @@ fn main {
             agent_writes_event(app, Some(0))
             agent_changes_cleared(app)
           }
-          Changed(kind) =>
-            on_change_event(
-              app,
-              kind,
-              @json.parse(data) catch {
-                _ => Json::null()
-              },
-            )
+          Changed(kind) => {
+            let read = @view.ChangeEvent::of_json(kind, @json.parse(data)) catch {
+              _ => Err("data が JSON でない")
+            }
+            match read {
+              Ok(e) => on_change_event(app, e)
+              Err(m) => unread_change_event(app, kind, m)
+            }
+          }
         }
       },
       fn(connected) {
@@ -1639,15 +1640,7 @@ fn main {
           let (notices, rejoin) = app.notices.rejoined()
           app.notify(_ => notices)
           if rejoin is Resumed {
-            // サーバーを起動し直していれば、行の数や結合も変わりうるので、塊だけでなく形から取り直す
-            match app.sheet {
-              Some(sv) => reload_layout(app, sv.name, after=refit_selection)
-              None => refetch_chunks(app)
-            }
-            reload_version(app)
-            load_comments(app)
-            // 切れている間にシートが足されたか、名前が変わったか、消されたかもしれない
-            reload_tabs(app)
+            reload_all(app)
           }
         } else {
           app.notify(n => n.lost())
@@ -1695,18 +1688,21 @@ fn main {
 /// 元に戻すの履歴の番地はずらさない。ずらすには、移動の決まり（元と先の重なり、上書きで消えるセル、restore）を
 /// 画面にも写すことになり、サーバーと 2 か所で同じ決まりを持つため。ほかで動いたセルを指す歩は、戻すときにサーバーが
 /// expect で外れを見つけて飛ばす。編集中のセルも同じ番地のまま書く（ほかからの set と同じ扱い）。
-fn on_move(app : App, j : Json) -> Unit {
-  // 移動と並べ替えも番地のずれる編集。今と違う並びで作った歩は、送るときに捨てる（History::pop_sendable）
-  shift_event(app, j)
-  if field(j, "comments_moved") is Some(Array(ids)) && !ids.is_empty() {
+fn on_move(
+  app : App,
+  sheet : String,
+  to_sheet : String,
+  comments_moved : Array[String],
+) -> Unit {
+  if !comments_moved.is_empty() {
     load_comments(app)
   }
   if !app.is_editing() {
     load_input(app)
   }
   match app.sheet {
-    Some(sv) if str(field(j, "sheet")) == Some(sv.name) ||
-      str(field(j, "to_sheet")) == Some(sv.name) => reload_layout(app, sv.name)
+    Some(sv) if sheet == sv.name || to_sheet == sv.name =>
+      reload_layout(app, sv.name)
     _ => refetch_chunks(app)
   }
 }
@@ -1715,26 +1711,9 @@ fn on_move(app : App, j : Json) -> Unit {
 /// ほかから行か列を挿入か削除した（event: rows。edit の axis が rows か cols）。開いているシートなら、形と塊を取り直し、
 /// 選んだセルと元に戻すの履歴の番地をずらす。どのシートでも、コメントの範囲はサーバーがずらすので読み直す。
 /// 塊は refetch_chunks でなく形から取り直す（ずれた行のセルが、届くまで古い位置に残らないように）。
-fn on_rows(app : App, j : Json) -> Unit {
-  guard field(j, "sheet") is Some(String(sheet)) &&
-    field(j, "edit") is Some(e) &&
-    @view.parse_line_edit(e) is Ok(edit) else {
-    // どの行が動いたか分からない。形とコメントは取り直し、ずらせない履歴は捨てる
-    app.history.undo.clear()
-    app.history.redo.clear()
-    app.notify(n => {
-      n.refused(
-        "ほかから行が動いたが、どの行かを読めなかった。元に戻すの履歴を消した。xcel-serve と画面を同じ版でビルドし直す",
-      )
-    })
-    load_comments(app)
-    match app.sheet {
-      Some(sv) => reload_layout(app, sv.name)
-      None => ()
-    }
-    return
-  }
-  shift_event(app, j)
+fn on_rows(app : App, r : @view.LinesReply) -> Unit {
+  let sheet = r.sheet
+  let edit = r.edit
   // 番地がずれたので、札のメモを捨てる。打つ先のメモは下の load_input が取り直す
   forget_notes(app)
   let dropped = app.history.shift_lines(sheet, edit)
@@ -1806,9 +1785,9 @@ fn reload_version(app : App) -> Unit {
 /// 塊の数も見える範囲の分だけで、取り直しが安いため（/api/set の change と同じ扱い）。
 /// 打つ先の書式（帯のボタン）も取り直す。表示の形式で日付の打ち方（数式バーの中身）が変わることがあるので、
 /// 編集していなければ数式バーの中身ごと取り直し、編集の間は書式だけを取り直す（打っている文字を消さない）。
-fn on_format(app : App, j : Json) -> Unit {
-  match (app.sheet, field(j, "sheet")) {
-    (Some(sv), Some(String(sheet))) if sv.name == sheet => {
+fn on_format(app : App, sheet : String) -> Unit {
+  match app.sheet {
+    Some(sv) if sv.name == sheet => {
       refetch_chunks(app)
       if app.is_editing() {
         load_format(app)
@@ -1824,9 +1803,9 @@ fn on_format(app : App, j : Json) -> Unit {
 /// 行か列を隠した（event: hidden）か、オートフィルターを変えた（event: autofilter）か、結合した（event: merge）。
 /// 開いているシートなら形を取り直し、隠れた行と列を詰めて描く。隠れで SUBTOTAL と AGGREGATE の値が、結合でこぼれる式の
 /// 値が変わり、ほかのシートの式も読みうるので、どのシートでも見えている塊を取り直す（値の変わったセルは event に入らない）。
-fn on_layout_and_values(app : App, j : Json) -> Unit {
-  match (app.sheet, field(j, "sheet")) {
-    (Some(sv), Some(String(sheet))) if sv.name == sheet =>
+fn on_layout_and_values(app : App, sheet : String) -> Unit {
+  match app.sheet {
+    Some(sv) if sv.name == sheet =>
       // 取り直した形は塊を持たないので、描くときに塊を取り直す
       reload_layout(app, sheet)
     _ => refetch_chunks(app)
@@ -1836,44 +1815,47 @@ fn on_layout_and_values(app : App, j : Json) -> Unit {
 ///|
 /// 行の高さか列の幅（event: size）が変わった。自分の変更も、ほかの画面や CLI の変更も届く。
 /// 開いているシートなら形を取り直す。値は変わらないが、作り直した形は塊を持たないので、見える塊も取り直す。
-fn on_layout_event(app : App, j : Json) -> Unit {
-  match (app.sheet, field(j, "sheet")) {
-    (Some(sv), Some(String(sheet))) if sv.name == sheet =>
-      reload_layout(app, sheet)
+fn on_layout_event(app : App, sheet : String) -> Unit {
+  match app.sheet {
+    Some(sv) if sv.name == sheet => reload_layout(app, sheet)
     _ => ()
   }
 }
 
 ///|
-/// 版を上げる event（種類 kind と data の j）を受けた。
-fn on_change_event(app : App, kind : @view.ChangeKind, j : Json) -> Unit {
-  note_version(app, j)
-  // 直しはいくつかのシートにまたがるので、今のシートの分を data の sheet と written に取り出す（光らせ方と衝突は
-  // 1 つのシートの data を読む）
-  let j = match (kind, app.sheet) {
-    (Fix, Some(sv)) => fix_on_sheet(j, sv.name)
-    _ => j
+/// 版を上げる event e を受けた。
+fn on_change_event(app : App, e : @view.ChangeEvent) -> Unit {
+  let kind = e.change.kind()
+  take_version(app, e.change.version())
+  // 番地のずれる編集。今と違う並びで作った歩は、送るときに捨てる（History::pop_sendable）
+  if e.change.layout() is Some(l) {
+    shift_event(app, l)
   }
   // ほかの書き手が表の列の名前を変えたら、打っている式の綴りも直す
-  if kind is (CellValues | Fix) {
-    follow_renamed(app, j)
-    clash_on_change(app, j)
+  match e.change {
+    CellValues(r) => follow_renamed(app, r.renamed)
+    Fix(r) => follow_renamed(app, r.renamed)
+    _ => ()
   }
-  flash_event(app, kind, j)
+  clash_on_change(app, e)
+  flash_event(app, e)
   drop_clip_on_event(app, kind)
   // 数の文を今の中身で数え直す（版が変わったので取り直す）
   refresh_find(app)
-  match kind {
-    Lines => on_rows(app, j)
+  match e.change {
+    Lines(r) => on_rows(app, r)
+    Move(r) => on_move(app, r.sheet, r.to_sheet, r.comments_moved)
     // 並べ替えも、行と一緒にセルとコメントが動く（move と同じく読み直す）
-    Move | Sort => on_move(app, j)
-    Format => on_format(app, j)
-    Sheets => on_sheets(app, j)
-    Size => on_layout_event(app, j)
-    Hidden | AutoFilter | Merge => on_layout_and_values(app, j)
+    Sort(r) => on_move(app, r.sheet, r.sheet, r.comments_moved)
+    Format(r) => on_format(app, r.sheet)
+    Sheets(r) => on_sheets(app, r)
+    Size(r) => on_layout_event(app, r.sheet)
+    Hidden(r) => on_layout_and_values(app, r.sheet)
+    AutoFilter(r) => on_layout_and_values(app, r.sheet)
+    Merge(r) => on_layout_and_values(app, r.sheet)
     // xcel fix は値と書式を 1 つの版で、いくつかのシートにまたがって変える（大きさは変えない）。塊を取り直し、
     // 打つ先のセルの中身と書式も読み直す
-    Fix => {
+    Fix(_) => {
       refetch_chunks(app)
       if app.is_editing() {
         load_format(app)
@@ -1884,10 +1866,8 @@ fn on_change_event(app : App, kind : @view.ChangeKind, j : Json) -> Unit {
     // 条件付き書式か入力規則が変わった。開いているシートなら、塗りが変わりうるので塊を取り直し、
     // 選んだセルの規則（▼ の選択肢）も取り直す。編集中なら、確定のときに確かめる印だけを立てる。
     // 選択肢の範囲の値が変わったときは、下の CellValues の load_input で取り直す
-    Rules =>
-      if app.sheet is Some(sv) &&
-        field(j, "sheet") is Some(String(s)) &&
-        s == sv.name {
+    Rules(r) =>
+      if app.sheet is Some(sv) && r.sheet == sv.name {
         refetch_chunks(app)
         if app.is_editing() {
           app.cell.rules_changed()
@@ -1895,7 +1875,7 @@ fn on_change_event(app : App, kind : @view.ChangeKind, j : Json) -> Unit {
           load_input(app)
         }
       }
-    CellValues => {
+    CellValues(r) => {
       if !app.is_editing() {
         load_input(app)
       }
@@ -1905,10 +1885,43 @@ fn on_change_event(app : App, kind : @view.ChangeKind, j : Json) -> Unit {
         Some(sv) if outgrows(
             sv.rows.count(),
             sv.cols.count(),
-            changed_cells(j, sv.name),
+            changed_cells(r, sv.name),
           ) => reload_layout(app, sv.name)
         _ => refetch_chunks(app)
       }
     }
   }
+}
+
+///|
+/// 版を上げる event（種類 kind）の data を読めなかった（m は読めなかった訳）。何が変わったか分からないので、つなぎ直したときと
+/// 同じく全部を取り直す（reload_all）。番地のずれる編集なら、元に戻すの履歴の番地をずらせないので捨てる。
+fn unread_change_event(app : App, kind : @view.ChangeKind, m : String) -> Unit {
+  let shifts = kind.shifts_addresses()
+  drop_clip_on_event(app, kind)
+  if shifts {
+    app.history.undo.clear()
+    app.history.redo.clear()
+  }
+  let dropped = if shifts { "元に戻すの履歴を消した。" } else { "" }
+  app.notify(n => {
+    n.refused(
+      "ほかの書き手の変更（event: \{kind.event_name()}）を読めなかった（\{m}）。\{dropped}xcel-serve と画面を同じ版でビルドし直す",
+    )
+  })
+  reload_all(app)
+}
+
+///|
+/// 何が変わったか分からないときに、全部を取り直す（つなぎ直したときと、event の data を読めなかったとき）。
+/// サーバーを起動し直していれば、行の数や結合も変わりうるので、塊だけでなく形から取り直す。
+fn reload_all(app : App) -> Unit {
+  match app.sheet {
+    Some(sv) => reload_layout(app, sv.name, after=refit_selection)
+    None => refetch_chunks(app)
+  }
+  reload_version(app)
+  load_comments(app)
+  // シートが足されたか、名前が変わったか、消されたかもしれない
+  reload_tabs(app)
 }

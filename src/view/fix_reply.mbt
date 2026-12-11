@@ -288,8 +288,7 @@ pub fn FixFailed::of_json(j : Json) -> Result[FixFailed, String] {
 }
 
 ///|
-/// POST /api/fix の返事（event: fix の data も同じ形）。サーバーは to_json で書く。
-/// FIXME: 画面（web/flash_ui.mbt）が event: fix の data を of_json で読む
+/// POST /api/fix の返事（event: fix の data も同じ形）。サーバーは to_json で書き、画面は event の data を of_json で読む（ChangeEvent）。
 /// `{"version", "sheet"?, "dry_run", "fixed", "skipped", "failed", "renamed"?}`。sheet は直した最初のシート
 /// （直すものが無ければ本文の sheet）。skipped は fix_edits が直さないと決めたセル。
 #derive(Eq, Debug)

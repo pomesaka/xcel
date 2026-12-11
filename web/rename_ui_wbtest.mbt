@@ -28,23 +28,3 @@ test "rename_draft は、打っている式を列の名前の変更に合わせ�
     )
   }
 }
-
-///|
-test "read_renamed は event の renamed を読み、形の合わない件を飛ばす" {
-  let j : Json = {
-    "renamed": [
-      {
-        "sheet": "S",
-        "table": "Sales",
-        "range": "A1:B5",
-        "from": "b",
-        "to": "c",
-      },
-      { "sheet": "S", "table": "Sales", "range": "?", "from": "b", "to": "c" },
-    ],
-  }
-  assert_eq(read_renamed(j).map(r => (r.table, r.from, r.to)), [
-    ("Sales", "b", "c"),
-  ])
-  assert_eq(read_renamed({ "version": 1 }).length(), 0)
-}

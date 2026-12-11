@@ -179,41 +179,23 @@ fn reload_tabs(app : App, after~ : (App) -> Unit = _ => ()) -> Unit {
 /// シートが足されたか、名前が変わったか、消された（event: sheets。自分の変更も、ほかの画面や CLI の変更も届く）。
 /// 元に戻すの列のシートの名前と式を直し、タブを取り直し、今のシートが消えたら隣のシートを開く。
 /// コメントの範囲のシートの名前もサーバーが直すので、読み直す。
-fn on_sheets(app : App, j : Json) -> Unit {
-  let edit = @view.SheetReply::of_json(j).to_option().map(r => r.edit)
-  match edit {
-    Some(e) => {
-      // シートの編集も番地のずれる編集。今と違う並びで作った歩は、送るときに捨てる（History::pop_sendable）
-      shift_event(app, j)
-      let texts = [
-        dropped_sheet_steps_text(
-          app.history.apply_sheet_edit(e, sheets=app.tabs.names),
-        ),
-      ].filter_map(t => t)
-      if !texts.is_empty() {
-        app.notify(n => n.refused(texts.join("。")))
-      }
-    }
-    None => {
-      // どのシートが変わったか分からない。シートの名前を持つ履歴は戻せないので捨てる
-      app.history.undo.clear()
-      app.history.redo.clear()
-      app.notify(n => {
-        n.refused(
-          "ほかでシートが変わったが、どのシートかを読めなかった。元に戻すの履歴を消した。xcel-serve と画面を同じ版でビルドし直す",
-        )
-      })
-    }
+fn on_sheets(app : App, r : @view.SheetReply) -> Unit {
+  let e = r.edit
+  if dropped_sheet_steps_text(
+      app.history.apply_sheet_edit(e, sheets=app.tabs.names),
+    )
+    is Some(text) {
+    app.notify(n => n.refused(text))
   }
   load_comments(app)
   // 今のシートは、開く途中でも新しいシートを指す app.tabs.tab で決める
   let c = app.tabs.tab
   let at = app.tabs.names.search(c).unwrap_or(0)
-  if edit is Some(Rename(from~, to~)) && from == c {
+  if e is Rename(from~, to~) && from == c {
     app.tabs.tab = to
   }
   reload_tabs(app, after=app => {
-    guard c != "" && edit is Some(e) else { return }
+    guard c != "" else { return }
     match e {
       // 今のシートの名前が変わっただけなら、選んだセルとスクロールを残して形を取り直す
       Rename(from~, to~) if from == c => {

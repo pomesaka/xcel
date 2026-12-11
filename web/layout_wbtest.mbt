@@ -148,15 +148,15 @@ test "chunks_in_view: 見えるセルを含む塊がちょうど 1 回出て、�
 
 ///|
 test "changed_cells: 見ているシートの cells の番地だけ" {
-  let change = @json.parse(
-    "{\"sheet\":\"S\",\"cells\":[{\"at\":\"B3\",\"text\":\"x\"},{\"at\":\"bad\"},{\"at\":\"A1\"}]}",
-  )
+  guard set_change("S", []) is CellValues(r) else {
+    abort("値の書き込みでない")
+  }
+  let r = { ..r, cells: [(sample_cell("B3"), "x"), (sample_cell("A1"), "")], }
   // (見ているシート, 期待する番地)
   let cases : Array[(String, Array[String])] = [("S", ["B3", "A1"]), ("T", [])]
   for c in cases {
-    assert_eq(changed_cells(change, c.0).map(a => a.to_a1()), c.1, msg=c.0)
+    assert_eq(changed_cells(r, c.0).map(a => a.to_a1()), c.1, msg=c.0)
   }
-  assert_eq(changed_cells(Json::null(), "S"), [])
 }
 
 ///|

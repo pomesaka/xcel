@@ -92,11 +92,6 @@ fn line_range(
 }
 
 ///|
-fn axis_field(j : Json) -> @core.Axis? {
-  str(field(j, "axis")).bind(@view.axis_of_name)
-}
-
-///|
 fn range_at(j : Json?) -> Array[@core.Range] {
   match str(j).bind(s => @core.Range::parse(s)) {
     Some(r) => [r]
@@ -105,69 +100,77 @@ fn range_at(j : Json?) -> Array[@core.Range] {
 }
 
 ///|
-/// 版を上げる event（種類 kind と data の j）から、変えた所。読めなければ None。
-/// どの種類も、event の data（返事と同じ形）だけから決める。
-fn changed_of_event(kind : @view.ChangeKind, j : Json) -> Changed? {
-  guard str(field(j, "sheet")) is Some(sheet) else { return None }
-  let items = (key : String) => {
-    match field(j, key) {
-      Some(Array(list)) => list
-      _ => []
-    }
+/// 直しの知らせと光らせ方が見るシート。直しはいくつかのシートにまたがるので、開いているシート now に直しがあればそのシート、
+/// 無ければ返事の sheet（直した最初のシート）。
+fn fix_sheet(r : @view.FixReply, now : String?) -> String? {
+  match now {
+    Some(s) if r.fixed.iter().any(f => f.sheet == s) => Some(s)
+    _ => r.sheet
   }
+}
+
+///|
+/// 版を上げた変更 change の、変えた所。読めなければ None。now は開いているシートで、直し（fix_sheet）だけが見る。
+fn changed_of_event(change : @view.Change, now : String?) -> Changed? {
+  let cell = (at : @core.CellRef) => @core.Range::{ start: at, end: at, }
   // 大きさと隠れの before は、書いた行か列を同じ値ごとにまとめた並び。extra は後ろに足す本数
-  let lines_of_before = (extra : Int32) => {
-    guard axis_field(j) is Some(axis) else { return [] }
-    items("before").filter_map(b => {
-      match (field(b, "at"), field(b, "count")) {
-        (Some(Number(a, ..)), Some(Number(n, ..))) =>
-          Some(line_range(axis, a.to_int(), n.to_int() + extra, None))
-        _ => None
+  let lines_of = (
+    axis : @core.Axis,
+    spans : Array[(Int32, Int32)],
+    extra : Int32,
+  ) => spans.map(b => line_range(axis, b.0, b.1 + extra, None))
+  let (sheet, ranges, phrase) = match change {
+    CellValues(r) =>
+      (r.sheet, r.written.map(w => cell(w.at)), After("に書いた"))
+    Format(r) => {
+      let ranges = match r.range {
+        Some(range) => [range]
+        None => []
       }
-    })
-  }
-  let (ranges, phrase) = match kind {
-    CellValues =>
+      (r.sheet, ranges, After("の書式を変えた"))
+    }
+    Fix(r) => {
+      guard fix_sheet(r, now) is Some(sheet) else { return None }
       (
-        items("written").filter_map(w => {
-          str(field(w, "at"))
-          .bind(a => @core.CellRef::parse(a))
-          .map(at => @core.Range::{ start: at, end: at, })
-        }),
-        After("に書いた"),
-      )
-    Format => (range_at(field(j, "range")), After("の書式を変えた"))
-    // 直しはいくつかのシートにまたがる。data の sheet（返事の最初のシート）のセルだけを光らせる
-    Fix =>
-      (
-        items("fixed").filter_map(w => {
-          guard str(field(w, "sheet")) == Some(sheet) else { return None }
-          str(field(w, "at"))
-          .bind(a => @core.CellRef::parse(a))
-          .map(at => @core.Range::{ start: at, end: at, })
+        sheet,
+        r.fixed.filter_map(f => {
+          if f.sheet == sheet {
+            Some(cell(f.at))
+          } else {
+            None
+          }
         }),
         After("を直した"),
       )
-    Merge => {
-      let merged = range_at(field(j, "merged"))
-      let removed = items("removed")
-        .iter()
-        .flat_map(r => range_at(Some(r)).iter())
-        .collect()
-      (merged + removed, After("の結合を変えた"))
     }
-    Size => (lines_of_before(0), After("の大きさを変えた"))
-    // 隠した行か列は高さか幅が 0 で光らないので、すぐ後ろの 1 本も含めて、隠した所の境を光らせる
-    Hidden => (lines_of_before(1), After("の表示と非表示を変えた"))
-    AutoFilter =>
+    Merge(r) => {
+      let ranges = match r.change {
+        Merged(m) => [m]
+        Removed(list) => list
+      }
+      (r.sheet, ranges, After("の結合を変えた"))
+    }
+    Size(r) =>
       (
-        range_at(field(j, "filter").bind(f => field(f, "range"))),
+        r.sheet,
+        lines_of(r.axis, r.before.map(b => (b.at, b.count)), 0),
+        After("の大きさを変えた"),
+      )
+    // 隠した行か列は高さか幅が 0 で光らないので、すぐ後ろの 1 本も含めて、隠した所の境を光らせる
+    Hidden(r) =>
+      (
+        r.sheet,
+        lines_of(r.axis, r.before.map(b => (b.at, b.count)), 1),
+        After("の表示と非表示を変えた"),
+      )
+    AutoFilter(r) =>
+      (
+        r.sheet,
+        range_at(field(r.filter, "range")),
         After("のフィルターを変えた"),
       )
-    Lines => {
-      guard field(j, "edit") is Some(e) && @view.parse_line_edit(e) is Ok(edit) else {
-        return None
-      }
+    Lines(r) => {
+      let edit = r.edit
       let (axis, at, count, across, insert) = match edit {
         Insert(axis~, at~, count~, across~) => (axis, at, count, across, true)
         Delete(axis~, at~, count~, across~) => (axis, at, count, across, false)
@@ -183,6 +186,7 @@ fn changed_of_event(kind : @view.ChangeKind, j : Json) -> Changed? {
         // セルの帯は、範囲の綴りで場所を書く（「B3:C4 にセルを挿入した」）
         Some(_) =>
           (
+            r.sheet,
             ranges,
             After(
               if insert {
@@ -199,31 +203,26 @@ fn changed_of_event(kind : @view.ChangeKind, j : Json) -> Changed? {
             Cols => (@core.col_to_letters(at) + "列", "列")
           }
           let particle = if insert { "に" } else { "から" }
-          (ranges, Placed("\{place}\{particle}\{count}\{unit}を\{did}"))
+          (
+            r.sheet,
+            ranges,
+            Placed("\{place}\{particle}\{count}\{unit}を\{did}"),
+          )
         }
       }
     }
     // 空になった元の範囲でなく、中身の行き先を光らせる（人が追いたいのは中身）
-    Move => {
-      let to_sheet = str(field(j, "to_sheet")).unwrap_or(sheet)
-      return Some({
-        sheet: to_sheet,
-        ranges: range_at(field(j, "to")),
-        phrase: After("へ動かした"),
-        reachable: true,
-      })
-    }
-    Sort => (range_at(field(j, "range")), After("を並べ替えた"))
-    Rules => ([], After("の条件付き書式か入力規則を変えた"))
+    Move(r) => (r.to_sheet, [r.to], After("へ動かした"))
+    Sort(r) => (r.sheet, [r.range], After("を並べ替えた"))
+    Rules(r) =>
+      (r.sheet, [], After("の条件付き書式か入力規則を変えた"))
     // シートの足す、名前の変更、消すを分けて書く。シートの名前は文の中に書く
-    Sheets => {
-      let from = str(field(j, "from")).unwrap_or(sheet)
-      let (verb, reachable) = match str(field(j, "op")) {
-        Some("add") => ("シート \{sheet} を足した", true)
-        Some("rename") =>
-          ("シート \{from} の名前を \{sheet} に変えた", true)
-        Some("delete") => ("シート \{sheet} を消した", false)
-        _ => return None
+    Sheets(r) => {
+      let (sheet, verb, reachable) = match r.edit {
+        Add(name~) => (name, "シート \{name} を足した", true)
+        Rename(from~, to~) =>
+          (to, "シート \{from} の名前を \{to} に変えた", true)
+        Delete(name~) => (name, "シート \{name} を消した", false)
       }
       return Some({ sheet, ranges: [], phrase: Named(verb), reachable, })
     }
@@ -426,7 +425,7 @@ priv struct Notice {
 
 ///|
 /// エージェントの変更の記録（cmd/xcel-serve の ChangeLog）に入る event の種類。直し（Fix）は値の直しのあるときだけ入る
-/// （fixes_values）。
+/// （notice_of_event）。
 let listed_kinds : Array[@view.ChangeKind] = [CellValues, Lines, Move, Sort]
 
 ///|
@@ -557,18 +556,16 @@ fn notice_close(app : App) -> Unit {
 
 ///|
 /// 版を上げる event を受けた。ほかの書き手の変更なら、光らせる範囲に積み、次の描画で光らせるか帯に知らせる。
-fn flash_event(app : App, kind : @view.ChangeKind, j : Json) -> Unit {
+fn flash_event(app : App, e : @view.ChangeEvent) -> Unit {
   // 使っている範囲は変わったかもしれない。開いているやりとりの番地は、取り直してから描き直す
   if !app.comments.used.is_empty() {
     app.comments.used.clear()
     ask_used(app)
   }
-  let writes = match field(j, "agent_writes") {
-    Some(Number(n, ..)) => Some(n.to_int())
-    _ => None
+  agent_writes_event(app, Some(e.agent_writes))
+  guard notice_of_event(e, app.client, app.sheet.map(sv => sv.name)) is Some(n) else {
+    return
   }
-  agent_writes_event(app, writes)
-  guard notice_of_event(kind, j, app.client) is Some(n) else { return }
   app.flash.flashes.push({
     sheet: n.changed.sheet,
     ranges: flash_ranges(n.changed.ranges),
@@ -579,20 +576,28 @@ fn flash_event(app : App, kind : @view.ChangeKind, j : Json) -> Unit {
 }
 
 ///|
-/// 版を上げる event の data j から、光らせて帯に積む知らせ。me はこの画面の名乗り（App.client）。自分の書き込み、
-/// 名乗りの無い data（サーバーが client を付けない event）、変えた所を読めない data なら None。
-/// エージェントの変更の一覧に載る（listed）のは、CLI の書き込みで listed_kinds の種類のときだけ。
-fn notice_of_event(kind : @view.ChangeKind, j : Json, me : String) -> Notice? {
-  guard str(field(j, "client")) is Some(client) &&
-    author_of(client, me) is Some(author) &&
-    changed_of_event(kind, j) is Some(changed) else {
+/// 版を上げる event e から、光らせて帯に積む知らせ。me はこの画面の名乗り（App.client）、now は開いているシート。
+/// 自分の書き込みと、知らせるシートの決まらない直しなら None。
+/// エージェントの変更の一覧に載る（listed）のは、CLI の書き込みで listed_kinds の種類か、値の直しのときだけ。
+fn notice_of_event(
+  e : @view.ChangeEvent,
+  me : String,
+  now : String?,
+) -> Notice? {
+  guard author_of(e.client, me) is Some(author) &&
+    changed_of_event(e.change, now) is Some(changed) else {
     return None
+  }
+  // 直しは、値の直しがあるときだけ記録に入る（サーバーは、どのシートの値の直しも set と同じ道で記録する）
+  let fixes_values = match e.change {
+    Fix(r) => r.fixed.iter().any(f => f.change is Value(..))
+    _ => false
   }
   Some({
     author,
     changed,
     listed: author is Cli &&
-    (listed_kinds.contains(kind) || (kind is Fix && fixes_values(j))),
+    (listed_kinds.contains(e.change.kind()) || fixes_values),
   })
 }
 
@@ -704,29 +709,4 @@ priv struct Flashes {
   mut flashes : Array[Flash]
   /// 帯の下に積んだ知らせ。人が移るか閉じるまで残す
   mut notices : Array[Notice]
-}
-
-///|
-/// 直しの data j の fixed に、値の直し（after を持つ。書式の直しはエージェントの変更の一覧に載らない）があるか。
-fn fixes_values(j : Json) -> Bool {
-  match field(j, "fixed") {
-    Some(Array(list)) => list.iter().any(f => field(f, "after") is Some(_))
-    _ => false
-  }
-}
-
-///|
-/// 直しの data j のうち、シート sheet の分。sheet の直しがあれば、data の sheet をそれにし、fixed をそのシートに絞り、
-/// 値の直しを set の返事と同じ written（at、before、after）にも入れる（衝突の札が読む）。無ければ j のまま。
-fn fix_on_sheet(j : Json, sheet : String) -> Json {
-  guard j is Object(o) && field(j, "fixed") is Some(Array(list)) else {
-    return j
-  }
-  let mine = list.filter(f => str(field(f, "sheet")) == Some(sheet))
-  guard !mine.is_empty() else { return j }
-  let out = o.copy()
-  out["sheet"] = Json::string(sheet)
-  out["fixed"] = Json::array(mine)
-  out["written"] = Json::array(mine.filter(f => field(f, "after") is Some(_)))
-  Json::object(out)
 }

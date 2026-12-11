@@ -1,18 +1,15 @@
 ///|
-/// change の event の data。client が書き手、written は (番地, before, after)。
+/// 値の書き込みの event。client が書き手、written は (番地, before, after) を Entry::to_json の形で。
 fn clash_event(
   sheet : String,
   client : String,
   written : Array[(String, Json, Json)],
-) -> Json {
-  {
-    "version": 5,
-    "sheet": Json::string(sheet),
-    "client": Json::string(client),
-    "written": Json::array(
-      written.map(w => { "at": Json::string(w.0), "before": w.1, "after": w.2 }),
-    ),
-  }
+) -> @view.ChangeEvent {
+  let entry = (j : Json) => @view.entry_of_json(j).unwrap()
+  sample_event(
+    set_change(sheet, written.map(w => (w.0, entry(w.1), entry(w.2)))),
+    client,
+  )
 }
 
 ///|
@@ -30,7 +27,7 @@ test "clash_of_event: ほかの書き手が打っているセルを書いたと�
     })
   }
   // (名前, 前の衝突, event, 後の衝突)
-  let cases : Array[(String, EditClash?, Json, EditClash?)] = [
+  let cases : Array[(String, EditClash?, @view.ChangeEvent, EditClash?)] = [
     (
       "同じシートの同じセルを CLI が書いた",
       None,
@@ -66,6 +63,18 @@ test "clash_of_event: ほかの書き手が打っているセルを書いたと�
       clash(Cli, Value(Empty), Value(Text("x"))),
       clash_event("S", "", [("B3", x, { "value": 2 })]),
       clash(Cli, Value(Empty), Value(Number(2.0))),
+    ),
+    (
+      "値の直しも、打っているセルを書けば衝突",
+      None,
+      sample_event(fix_change(Some("S"), [("S", "B3", true)]), ""),
+      clash(Cli, Value(Text(" x")), Value(Text("x"))),
+    ),
+    (
+      "書式の直しは衝突にしない",
+      None,
+      sample_event(fix_change(Some("S"), [("S", "B3", false)]), ""),
+      None,
     ),
     (
       "関係の無い event では前の衝突のまま",

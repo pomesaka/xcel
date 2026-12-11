@@ -138,24 +138,14 @@ fn chunks_in_view(
 }
 
 ///|
-/// change の本文の cells のうち、シート sheet のセルの番地。番地が読めないものは除く。
+/// 値の書き込みの返事 r の cells（値の変わったセル）のうち、シート sheet のセルの番地。
 /// 書いたシートでないシートを見ているときは空（返事の cells は書いたシートのセルだけ）。
-fn changed_cells(change : Json, sheet : String) -> Array[@core.CellRef] {
-  guard change is Object(o) &&
-    o.get("sheet") is Some(String(s)) &&
-    s == sheet &&
-    o.get("cells") is Some(Array(list)) else {
-    return []
+fn changed_cells(r : @view.SetReply, sheet : String) -> Array[@core.CellRef] {
+  if r.sheet == sheet {
+    r.cells.map(c => c.0)
+  } else {
+    []
   }
-  let out = []
-  for c in list {
-    if c is Object(cell) &&
-      cell.get("at") is Some(String(a1)) &&
-      @core.CellRef::parse(a1) is Some(at) {
-      out.push(at)
-    }
-  }
-  out
 }
 
 ///|

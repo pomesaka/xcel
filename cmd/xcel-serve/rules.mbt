@@ -49,7 +49,7 @@ fn handle_rules(
         before: change.before,
         rule: change.rule,
       }
-      Ok(Outcome::of(reply.to_json(), bumped))
+      Ok(Outcome::of(Rules(reply), bumped))
     }
   }
 }

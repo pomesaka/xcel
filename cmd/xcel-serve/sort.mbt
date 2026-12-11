@@ -158,7 +158,7 @@ fn apply_sort(
     undo: Some({ ..undo, base: Some(version), undoes: Some(version), }),
     layout: Some(edits.layout),
   }
-  Ok(Changed(bumped, reply.to_json()))
+  Ok(Changed(bumped, Sort(reply)))
 }
 
 ///|

@@ -293,6 +293,17 @@ pub(all) enum ChangeKind {
 }
 
 ///|
+/// 番地のずれる編集（行と列とセルの挿入と削除、範囲の移動、並べ替え、シートの編集）か。この種類の event は番地の並び
+/// （same_rows）を持ち、画面は前の番地で控えたもの（切り取りの範囲、元に戻すの歩）をそのまま使えない。
+pub fn ChangeKind::shifts_addresses(self : ChangeKind) -> Bool {
+  match self {
+    Lines | Move | Sort | Sheets => true
+    CellValues | Format | Size | Merge | Rules | Hidden | AutoFilter | Fix =>
+      false
+  }
+}
+
+///|
 /// SSE の event の名前。
 pub fn ChangeKind::event_name(self : ChangeKind) -> String {
   match self {
@@ -316,7 +327,7 @@ pub fn ChangeKind::event_name(self : ChangeKind) -> String {
 /// SseEvent::frame だけにする。接続の初めの hello と、チャネル（GET /api/channel）の流れは入れない。
 #derive(Eq, Debug)
 pub(all) enum SseEvent {
-  /// 版を上げた変更。data は口の返事に client と agent_writes を足したもの
+  /// 版を上げた変更。data は ChangeEvent（口の返事に client と agent_writes を足したもの）
   Changed(ChangeKind)
   /// コメントが変わった。data は {"comment": …}
   CommentChanged
