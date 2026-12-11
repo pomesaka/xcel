@@ -249,8 +249,10 @@ priv struct App {
   mut layout : @view.RowsLayout
   /// 選んでいるセル（打つ先）と範囲。変えるのは selection.mbt の関数の結果を入れるときだけ。
   mut sel : Selection
-  /// 打つ先のセルの編集と、待っている入力規則の確かめの数（web/edit のパッケージ）。打っている間の参照の差し込み、候補、衝突もここにある
+  /// 打つ先のセルの編集（web/edit のパッケージ）。打っている間の参照の差し込み、候補、衝突もここにある
   mut edit : Edit
+  /// 入力規則の確かめの返事と答えを待つ間の、セルごとの最後の確定の番号と、答えを待つ断りの列（checks.mbt）
+  checks : Checks
   /// 格子で掴んでいる操作（gesture.mbt）
   mut gesture : Gesture
   /// 打つ先のセルの中身（/api/cell の返事。cell_load.mbt）。届く前の F2 は、届いてから中身を前へ足す（Typing.waiting）
@@ -1475,6 +1477,7 @@ fn main {
     layout: @view.RowsLayout::start(),
     sel: Selection::at([], { row: 0, col: 0, }),
     edit: Edit::new(),
+    checks: Checks::new(),
     gesture: Free,
     cell: CellLoad::new(),
     writes: Idle,

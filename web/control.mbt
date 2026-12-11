@@ -374,8 +374,9 @@ fn commit(app : App, dr : Int32, dc : Int32) -> Unit {
     date_system=app.book.date_system(),
     today=app.book.today,
   )
+  let n = app.checks.committed(sv.name, at)
   match step {
-    Check(clash) => check_then_write(app, sv.name, at, text, input, clash?)
+    Check(clash) => check_then_write(app, sv.name, at, n, text, input, clash?)
     Send(clash) => write_entry(app, sv.name, at, input, clash?)
     Wait => ()
   }
@@ -1022,11 +1023,6 @@ fn jump_to_edge(app : App, dir : @view.EdgeDir, wide : Bool) -> Unit {
 /// editor か数式バーの文字が変わった。編集していなければ、打った文字から編集を始める。
 /// 数式バーは focus しただけでは編集にしない（Tab で通り抜けたときに、確定して選んだセルを動かさないため）。
 fn on_input(app : App, from_bar : Bool) -> Unit {
-  // 前に打った値を確かめている間は、打った文字を捨てる（start_edit と同じ理由）
-  if app.edit.holds_input() {
-    set_input_text("")
-    return
-  }
   let started = !app.edit.is_typing()
   app.edit = app.edit.typed(
     from_bar~,

@@ -2,19 +2,16 @@
 /// 画面の、打つ先のセル（sel.cursor）の編集の状態と、その出来事の関数。
 /// web の App から分けて別のパッケージに置くのは、Edit と EditMode と Typing を外から組めなくするため（pub で pub(all) で
 /// ない型は、外のパッケージから match と欄の読み出しはできるが、構成子と字面で組めない）。web は出来事の関数の返した値でしか
-/// app.edit を置き換えられないので、Typing から出る道で、待っている確かめを数え損ねることが型検査で止まる。
+/// app.edit を置き換えられないので、中身を待つ印や衝突を、出来事の関数を通さずに書き換えることが型検査で止まる。
 /// editor と数式バーの DOM は、呼ぶ側（web の control.mbt と各 _ui）が返された結果に従って書く。
 
 ///|
 /// 打つ先のセルの編集。不変で、出来事の関数が返した値で置き換える。
-/// 「打っているか」（mode）と「返事を待っている入力規則の確かめの数」（checks）は別々に変わり、4 つの組はどれも起きる。
-/// 打っていて checks が 0 より大きいのは、確かめを待つ間に衝突の断りで編集に戻ったとき。
+/// 入力規則の確かめの返事を待つ間も、次のセルで打てる（打った文字を捨てると、Enter の後を待たずに続けて打った値が消える）。
+/// 確かめの答えで編集に戻る reopen は、ほかのセルで打っている編集を奪わない（None）。
 #derive(Eq, Debug)
 pub struct Edit {
   mode : EditMode
-  /// 返事か断りの dialog の答えを待っている確かめの数。0 より大きい間は編集を始めず、打っていなければ打った文字を捨てる
-  /// （答えが打ったセルへ選択を戻すので、次のセルに打っていた文字が別のセルに書かれるのを防ぐ）
-  checks : Int32
 }
 
 ///|
@@ -86,9 +83,9 @@ pub(all) enum CommitStep {
 }
 
 ///|
-/// 編集していず、確かめも待っていない。
+/// 編集していない。
 pub fn Edit::new() -> Edit {
-  { mode: Idle, checks: 0, }
+  { mode: Idle, }
 }
 
 ///|
@@ -116,30 +113,21 @@ pub fn Edit::typing(self : Edit) -> Typing? {
 }
 
 ///|
-/// 打っていず、確かめを待っている（打った文字は捨てる）。
-pub fn Edit::holds_input(self : Edit) -> Bool {
-  self.mode is Idle && self.checks > 0
-}
-
-///|
 /// 編集を始める（F2、ダブルクリック）。keep なら今の中身から、そうでなければ空から。ready は中身が届いているか。
-/// 確かめを待っている間は始めない（None。待ちながら打っている間も同じ）。打っている間のダブルクリックは、矢印を caret に戻して
-/// 中身から打ち直す。
+/// 打っている間のダブルクリックは、矢印を caret に戻して中身から打ち直す。
 pub fn Edit::start(self : Edit, keep~ : Bool, ready~ : Bool) -> Edit? {
-  guard self.checks == 0 else { return None }
   let wait = keep && !ready
   let t = match self.mode {
     Idle => Typing::new(Cell(arrows=Caret), waiting=wait)
     Typing(t) => { ..t, place: Cell(arrows=Caret), waiting: t.waiting || wait, }
   }
-  Some({ ..self, mode: Typing(t), })
+  Some({ mode: Typing(t), })
 }
 
 ///|
 /// editor か数式バー（from_bar）の文字が text に変わった。編集していなければ、打った文字から始める。
 /// セルに打つのは中身を置き換え、数式バーに打つのは中身を直す（届いていなければ、届いた中身の後ろへ足すので待つ）。
-/// 打った文字で、差し込んでいた参照は終わり、Esc で閉じた候補はまた出す。確かめを待っていて打っていなければ、そのまま
-/// （外は文字を捨てる）。
+/// 打った文字で、差し込んでいた参照は終わり、Esc で閉じた候補はまた出す。
 pub fn Edit::typed(
   self : Edit,
   from_bar~ : Bool,
@@ -147,17 +135,13 @@ pub fn Edit::typed(
   text~ : String,
 ) -> Edit {
   match self.mode {
-    Idle if self.checks > 0 => self
     Idle => {
       let place = if from_bar { Bar } else { Cell(arrows=Point) }
-      { ..self, mode: Typing(Typing::new(place, waiting=from_bar && !ready)), }
+      { mode: Typing(Typing::new(place, waiting=from_bar && !ready)), }
     }
     Typing(t) => {
       let suggest = if t.suggest is Hidden { Off } else { t.suggest }
-      {
-        ..self,
-        mode: Typing({ ..t.text_changed(text), point: None, suggest, }),
-      }
+      { mode: Typing({ ..t.text_changed(text), point: None, suggest, }), }
     }
   }
 }
@@ -167,14 +151,14 @@ pub fn Edit::typed(
 pub fn Edit::arrived(self : Edit) -> (Edit, EditPlace?) {
   match self.mode {
     Typing(t) if t.waiting =>
-      ({ ..self, mode: Typing({ ..t, waiting: false, }), }, Some(t.place))
+      ({ mode: Typing({ ..t, waiting: false, }), }, Some(t.place))
     _ => (self, None)
   }
 }
 
 ///|
 /// シート sheet のセル at に、打った文字 text を確定する。needs_check は書く前に規則を確かめるか（web の CellLoad::needs_check）。
-/// 次の状態は、待つならそのまま。そうでなければ打つのをやめ、確かめるなら待っている確かめを 1 つ足す。
+/// 次の状態は、待つならそのまま。そうでなければ打つのをやめる。
 pub fn Edit::commit(
   self : Edit,
   needs_check~ : Bool,
@@ -188,46 +172,31 @@ pub fn Edit::commit(
       Some({ clash: c, typed: text, })
     _ => None
   }
-  if needs_check {
-    ({ mode: Idle, checks: self.checks + 1, }, Check(clash))
-  } else {
-    ({ ..self, mode: Idle, }, Send(clash))
-  }
-}
-
-///|
-/// 確かめの返事か、断りの dialog の答えが出た。待っている確かめを 1 つ減らす（待っていなければそのまま）。
-pub fn Edit::answered(self : Edit) -> Edit {
-  if self.checks > 0 {
-    { ..self, checks: self.checks - 1, }
-  } else {
-    self
-  }
+  ({ mode: Idle, }, if needs_check { Check(clash) } else { Send(clash) })
 }
 
 ///|
 /// 確定したセルの編集に、打った文字のまま戻る（断りの Retry、衝突の確定の断り）。打っている間の衝突 clash も戻す。
 /// 戻った編集の矢印は caret を動かす。ほかのセルで打ち始めていたら、その編集を奪わない（None）。
 /// same_sheet は、確定したセルのシートを今も開いているか。別のシートへ移っていたら戻らない（None）。
-/// 確かめを待っている間でも戻る（別の確定の衝突の断りが届いた）。待っている確かめの数はそのまま残る。
 pub fn Edit::reopen(
   self : Edit,
   clash~ : EditClash? = None,
   same_sheet~ : Bool,
 ) -> Edit? {
   guard same_sheet && self.mode is Idle else { return None }
-  Some({ ..self, mode: Typing(Typing::new(Cell(arrows=Caret), clash~)), })
+  Some({ mode: Typing(Typing::new(Cell(arrows=Caret), clash~)), })
 }
 
 ///|
-/// 編集をやめた（Esc、確定、打つ先の行か列が消えた）。待っている確かめはそのまま残る。
-pub fn Edit::ended(self : Edit) -> Edit {
-  { ..self, mode: Idle, }
+/// 編集をやめた（Esc、確定、打つ先の行か列が消えた）。
+pub fn Edit::ended(_ : Edit) -> Edit {
+  { mode: Idle, }
 }
 
 ///|
 /// シートを開き直した。打っていた編集は捨てる（残すと、届いた中身と打った文字を、開いたシートのセルの編集として
-/// 受けてしまう）。待っている確かめは残す（返事が来るまで編集を始めない決まりは、シートを移っても同じ）。
+/// 受けてしまう）。
 pub fn Edit::sheet_opened(self : Edit) -> Edit {
   self.ended()
 }
@@ -236,7 +205,7 @@ pub fn Edit::sheet_opened(self : Edit) -> Edit {
 /// 打っている間なら、出来事の関数 f で打っている状態を置き換える。打っていなければそのまま。
 pub fn Edit::update_typing(self : Edit, f : (Typing) -> Typing) -> Edit {
   match self.mode {
-    Typing(t) => { ..self, mode: Typing(f(t)), }
+    Typing(t) => { mode: Typing(f(t)), }
     Idle => self
   }
 }
@@ -282,7 +251,7 @@ pub fn Typing::clashed(self : Typing, clash : EditClash?) -> Typing {
 /// やめ、やめたかを返す（外は editor を閉じて知らせる）。セルに打って置き換えている編集は、中身に依らないので続ける。
 pub fn Edit::unread(self : Edit) -> (Edit, Bool) {
   match self.mode {
-    Typing({ waiting: true, .. }) => ({ ..self, mode: Idle, }, true)
+    Typing({ waiting: true, .. }) => ({ mode: Idle, }, true)
     _ => (self, false)
   }
 }

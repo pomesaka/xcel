@@ -135,32 +135,29 @@ fn Refusal::of_rule(rule : Json) -> Refusal {
 ///|
 /// 打った文字 text をセル at に書く前に、入力規則に合うかをサーバーに確かめる。合えば書く。
 /// 合わなければ dialog で聞き、答えに従って書く、編集に戻る、やめる。確かめられなければ書いて、帯に理由を出す。
+/// n は確定の番号（Checks::committed）。返事か答えの前に同じセルへ書き直していたら、何もしない（新しい値を古い値で上書きしない）。
 fn check_then_write(
   app : App,
   sheet : String,
   at : @core.CellRef,
+  n : Int32,
   text : String,
   input : @view.Input,
   clash? : ClashCommit,
 ) -> Unit {
   let query = [("name", sheet), ("at", at.to_a1()), ("input", text)]
-  // 待っている確かめの数（app.edit.checks）は commit が足し、返事か dialog の答えで answered が減らす
   fetch_text(@view.Route::Validate, query, app.token, fn(status, body) {
+    guard app.checks.is_last(sheet, at, n) else { return }
     match Checked::of_reply(status, body) {
-      Accepted => {
-        app.edit = app.edit.answered()
-        write_entry(app, sheet, at, input, clash?)
-      }
+      Accepted => write_entry(app, sheet, at, input, clash?)
       Refused(r) =>
-        ask_refusal(r, fn(answer) {
-          app.edit = app.edit.answered()
+        ask_refusal(app, r, fn(answer) {
+          // 前の断りの答えを待つ間に、同じセルへ書き直していた
+          guard app.checks.is_last(sheet, at, n) else { return }
           answer_refusal(app, sheet, at, text, input, answer, clash?)
         })
       // 書けた後の帯に理由を残す（send_step は書けたときに帯を note で書き直す）
-      Unchecked(note) => {
-        app.edit = app.edit.answered()
-        write_entry(app, sheet, at, input, note~, clash?)
-      }
+      Unchecked(note) => write_entry(app, sheet, at, input, note~, clash?)
     }
   })
 }
@@ -205,13 +202,18 @@ fn answer_refusal(
     KeepInput => write_entry(app, sheet, at, input, clash?)
     // Excel と同じく、打った文字のまま編集に戻る。打っている間の衝突も戻す（次の確定も上書きせずに確かめる）
     Retry =>
-      if resume_edit(app, sheet, at, text, clash=clash.map(c => c.clash)) &&
-        clash is Some(c) {
-        show_clash(Some(c.clash))
+      if resume_edit(app, sheet, at, text, clash=clash.map(c => c.clash)) {
+        if clash is Some(c) {
+          show_clash(Some(c.clash))
+        }
+      } else {
+        // 返事を待つ間にほかのセルで打ち始めていたか、別のシートへ移った。打った文字は書いていない
+        app.notify(n => n.refused(unreturned_text(at, text)))
       }
     Discard =>
-      // 確定で動いた選択を、打ったセルへ戻す。別のシートへ移っていたら戻さない
-      if app.sheet is Some(sv) && sv.name == sheet {
+      // 確定で動いた選択を、打ったセルへ戻す。別のシートへ移っていたか、ほかのセルで打っていたら戻さない
+      // （打っている間に選択を動かすと、打っていた文字が戻した先のセルに書かれる）
+      if app.sheet is Some(sv) && sv.name == sheet && !app.edit.is_typing() {
         select_cell(app, at)
       }
   }
@@ -269,6 +271,13 @@ fn open_dropdown(app : App) -> Unit {
       i.input = c.text
     }
     set_bar_text(c.text)
+    app.checks.committed(sheet, at) |> ignore
     write_entry(app, sheet, at, c.entry)
   })
+}
+
+///|
+/// 断りの再試行で、打ったセル at の編集に戻れなかった（ほかのセルで打っているか、別のシートへ移った）ときの知らせ。
+fn unreturned_text(at : @core.CellRef, text : String) -> String {
+  "\{at.to_a1()} に打った「\{text}」は規則に合わないので書かなかった（編集に戻れなかった）"
 }
