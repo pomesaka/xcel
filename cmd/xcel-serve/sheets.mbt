@@ -113,18 +113,11 @@ fn rename_pending(
   pending : Map[@calc.CellKey, Tracked],
   edit : @core.SheetEdit,
 ) -> Unit {
-  let (from, to) = match edit {
-    Add(..) => return
-    Rename(from~, to~) => (from, Some(to))
-    Delete(name~) => (name, None)
-  }
-  let lower = @core.name_key(from)
   let kept : Array[(@calc.CellKey, Tracked)] = []
   for key, before in pending {
-    if @core.name_key(key.sheet) != lower {
-      kept.push((key, before))
-    } else if to is Some(t) {
-      kept.push(({ ..key, sheet: t, }, before))
+    match @core.sheet_after(key.sheet, edit) {
+      Named(t) => kept.push(({ ..key, sheet: t, }, before))
+      Gone => ()
     }
   }
   pending.clear()
@@ -137,18 +130,11 @@ fn rename_pending(
 /// 消した行と列の記録（ChangeLog::removed）を、シートの編集に合わせて付け替える。rename_pending と同じ決まり。
 /// cells の before の式は、rename_pending の before と同じく書き換えない（人かエージェントが見た、そのときの綴り）。
 fn rename_removed(removed : Array[Removal], edit : @core.SheetEdit) -> Unit {
-  let (from, to) = match edit {
-    Add(..) => return
-    Rename(from~, to~) => (from, Some(to))
-    Delete(name~) => (name, None)
-  }
-  let lower = @core.name_key(from)
   let kept = []
   for r in removed {
-    if @core.name_key(r.sheet) != lower {
-      kept.push(r)
-    } else if to is Some(t) {
-      kept.push({ ..r, sheet: t, })
+    match @core.sheet_after(r.sheet, edit) {
+      Named(t) => kept.push({ ..r, sheet: t, })
+      Gone => ()
     }
   }
   removed.clear()

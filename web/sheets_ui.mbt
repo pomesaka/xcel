@@ -24,9 +24,10 @@ fn sheet_after_edit(
   at : Int32,
   names : Array[String],
 ) -> String? {
-  let now = match edit {
-    Rename(from~, to~) if from == cur => to
-    _ => cur
+  // 今のシートが消されたら、名前は元のまま（タブに無いので、下で位置から選ぶ）
+  let now = match @core.sheet_after(cur, edit) {
+    Named(name) => name
+    Gone => cur
   }
   if names.contains(now) {
     return Some(now)
